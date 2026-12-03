@@ -7,6 +7,7 @@ import (
 	"nome/cssnamespace"
 	"nome/dom"
 	"nome/dombuild"
+	"nome/limits"
 	"nome/port"
 	"nome/svgdata"
 	"nome/tags"
@@ -1011,10 +1012,6 @@ func XrRead(source []byte, nodes *port.Cells, attrs *port.Cells, text *port.Cell
 	return root
 }
 
-func XrEntityBudget() int32 {
-	return 1048576
-}
-
 func XeEncoding() int32 {
 	return 1
 }
@@ -1023,8 +1020,58 @@ func XeNotWellFormed() int32 {
 	return 2
 }
 
-func XeEntityBudget() int32 {
-	return 3
+var xrPhrases [171]int32 = [171]int32{
+	5, 11, 28, 39, 9, 48, 2, 50, 77, 127, 44, 110, 111, 116, 32, 119,
+	101, 108, 108, 45, 102, 111, 114, 109, 101, 100, 32, 88, 77, 76, 32, 97,
+	116, 32, 108, 105, 110, 101, 32, 44, 32, 99, 111, 108, 117, 109, 110, 32,
+	58, 32, 116, 104, 101, 32, 98, 121, 116, 101, 115, 32, 97, 114, 101, 32,
+	110, 111, 116, 32, 85, 84, 70, 45, 56, 32, 111, 114, 32, 66, 79, 77,
+	45, 109, 97, 114, 107, 101, 100, 32, 85, 84, 70, 45, 49, 54, 44, 32,
+	111, 114, 32, 104, 111, 108, 100, 32, 97, 32, 99, 104, 97, 114, 97, 99,
+	116, 101, 114, 32, 88, 77, 76, 32, 102, 111, 114, 98, 105, 100, 115, 110,
+	111, 116, 32, 119, 101, 108, 108, 45, 102, 111, 114, 109, 101, 100, 32, 111,
+	114, 32, 110, 111, 116, 32, 110, 97, 109, 101, 115, 112, 97, 99, 101, 45,
+	119, 101, 108, 108, 45, 102, 111, 114, 109, 101, 100,
+}
+
+func xrSay(out *port.Bytes, k int32) int32 {
+	var start int32 = xrPhrases[1+(k*2)]
+	var n int32 = xrPhrases[2+(k*2)]
+	var i int32 = 0
+	for i < n {
+		port.BytesPush(out, xrPhrases[start+i])
+		i += 1
+	}
+	return 0
+}
+
+func xrNumber(out *port.Bytes, n int32) int32 {
+	if n >= 10 {
+		xrNumber(out, n/10)
+	}
+	port.BytesPush(out, 48+(n%10))
+	return 0
+}
+
+func XrErrorText(err *port.Cells, out *port.Bytes) int32 {
+	errV := err.V
+	// Why `xr-document` refused a document (`err` as it left it), as
+	// the sentence every host reports after `nome: tree: `; nothing for
+	// a document it read.
+	if int32(len(errV)) < 3 {
+		return 0
+	}
+	xrSay(out, 0)
+	xrNumber(out, errV[1])
+	xrSay(out, 1)
+	xrNumber(out, errV[2])
+	xrSay(out, 2)
+	if errV[0] == XeEncoding() {
+		xrSay(out, 3)
+	} else {
+		xrSay(out, 4)
+	}
+	return 0
 }
 
 func xrLineCol(s *port.Cells, pos int32, err *port.Cells, kind int32) int32 {
@@ -1063,7 +1110,7 @@ func XrDocument(source []byte, nodes *port.Cells, attrs *port.Cells, text *port.
 	var ctl *port.Cells = port.NewCells()
 	var root int32 = -1
 	var wide int32 = xrWide(source)
-	xrCtl(ctl, 1, 2147483647, XrEntityBudget())
+	xrCtl(ctl, 1, 2147483647, limits.LkBound(limits.LkEntities()))
 	if xrSource(source, s, 1) == 0 {
 		xrLineCol(s, port.CellsLen(s), err, XeEncoding())
 		port.CellsDrop(nodes, 0)
@@ -1074,10 +1121,10 @@ func XrDocument(source []byte, nodes *port.Cells, attrs *port.Cells, text *port.
 	root = xrParse(s, nodes, attrs, text, wide, ctl)
 	if root < 0 {
 		if port.CellsAt(ctl, 2) < 0 {
-			xrLineCol(s, port.CellsAt(ctl, 3), err, XeEntityBudget())
-		} else {
-			xrLineCol(s, port.CellsAt(ctl, 3), err, XeNotWellFormed())
+			var bound int32 = limits.LkBound(limits.LkEntities())
+			port.LimitBreachAt(limits.LkEntities(), limits.LkActual(int64(bound)+int64(1)), bound)
 		}
+		xrLineCol(s, port.CellsAt(ctl, 3), err, XeNotWellFormed())
 		port.CellsDrop(nodes, 0)
 		port.CellsDrop(attrs, 0)
 		port.CellsDrop(text, 0)

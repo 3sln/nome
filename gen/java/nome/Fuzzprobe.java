@@ -222,12 +222,12 @@ public final class Fuzzprobe {
         }
         return digest;
     }
-    public static final int[] FZ_LIMITS = {8, 8, 4096, 8388608, 16, 2097152, 64, 1048576, 4194304, 8, 32, 4, 300000};
+    public static final int[] FZ_LIMITS = {8, 8, 4096, 8388608, 16, 2097152, 64, 1048576, 4194304, 8, 32, 4, 300000, 65536};
     public static int fzMaxInput() {
         return 65536;
     }
     public static int fzLimit(int kind) {
-        if ((kind < 0) || (kind > 12)) {
+        if ((kind < 0) || (kind > 13)) {
             return 1000;
         }
         return FZ_LIMITS[kind];

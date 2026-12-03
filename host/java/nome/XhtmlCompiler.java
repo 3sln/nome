@@ -6,8 +6,11 @@ package nome;
  * already use, in its document mode. OPTIONAL: a build that leaves this one
  * file out (the Maven {@code noxhtml} profile) has no XHTML compiler, and
  * {@link Engine#compilerFor} answers null for {@code application/xhtml+xml}.
- * No DTD is loaded, no external entity fetched, entity expansion is budgeted;
- * the first well-formedness error is fatal and thrown with its line and column.
+ * No DTD is loaded, no external entity fetched, entity expansion is bounded by
+ * the {@code entities} limit (D1478, NOME_LIMIT_ENTITIES; a breach throws, as
+ * every limit's does); the first well-formedness error is fatal and thrown
+ * with its line and column, in kin's words ({@code xr-error-text}) after the
+ * {@code nome: tree: } every tree refusal starts with.
  */
 public final class XhtmlCompiler implements Compiler {
     @Override
@@ -15,13 +18,10 @@ public final class XhtmlCompiler implements Compiler {
         TreeBuilder t = TreeBuilder.forXml();
         nome.Port.Cells err = nome.Port.newCells();
         if (nome.Xmlread.xrDocument(source, t.nodes, t.attrs, t.text, err) < 0) {
-            int kind = nome.Port.cellsAt(err, 0);
-            String reason = kind == nome.Xmlread.xeEncoding()
-                ? "the bytes are not UTF-8 or BOM-marked UTF-16, or hold a character XML forbids"
-                : kind == nome.Xmlread.xeEntityBudget() ? "entity expansion exceeds nome's budget"
-                : "not well-formed or not namespace-well-formed";
-            throw new IllegalArgumentException("nome: not well-formed XML at line " + nome.Port.cellsAt(err, 1)
-                + ", column " + nome.Port.cellsAt(err, 2) + ": " + reason);
+            nome.Port.Bytes text = nome.Port.newBytes();
+            nome.Xmlread.xrErrorText(err, text);
+            throw new IllegalArgumentException("nome: tree: "
+                + new String(nome.Port.bytesBlob(text), java.nio.charset.StandardCharsets.UTF_8));
         }
         return t;
     }

@@ -1,0 +1,35 @@
+memo-ignores-time (kin/packreq.kin; unit go): RED rc=1
+  FAIL go
+  want 0
+  got  1
+  want 0
+  got  1
+  --- FAIL: TestPackCacheMemo (0.00s)
+  FAIL
+  FAIL	nome/packreqtest	1.299s
+evict-ignores-keep (kin/packreq.kin; unit go): RED rc=1
+  FAIL go
+  FAIL	nome/packreqtest [build failed]
+  FAIL
+evict-tie-reversed (kin/packreq.kin; unit go): RED rc=1
+  FAIL go
+  want 1
+  got  0
+  want 1
+  got  0
+  --- FAIL: TestPackCacheEviction (0.00s)
+  FAIL
+  FAIL	nome/packreqtest	1.307s
+error-text-no-column-word (kin/xmlread.kin; unit go): RED rc=1
+  FAIL go
+  want 1
+  got  0
+  want 1
+  got  0
+  --- FAIL: TestTheXmlErrorIsWordedOnce (0.00s)
+  FAIL
+  FAIL	nome/xhtmltest	1.500s
+entities-fixed-budget (kin/xmlread.kin; limits entities): RED rc=1
+  FAIL ENTITIES breaches when it is 10: expected something containing "NOME_LIMIT_ENTITIES"
+  got  no breach
+restored and re-emitted

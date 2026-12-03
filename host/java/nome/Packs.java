@@ -97,6 +97,7 @@ public final class Packs {
     private final java.util.List<String> notes = new java.util.ArrayList<>();
     private final java.util.Map<String, byte[]> memory = new java.util.HashMap<>();
     private boolean required;
+    private long cacheLimit;
 
     /** Mode NEVER, the default cache directory, no fetcher. */
     public Packs() { }
@@ -115,8 +116,16 @@ public final class Packs {
     /** The hook, asked for every request that is not present (unless NEVER). One that throws declines. */
     public Packs onPackNeeded(java.util.function.Function<PackRequest, PackDecision> f) { this.hook = f; return this; }
     public Packs fetcher(Fetcher f) { this.fetcher = f; return this; }
-    /** The cache root (null: none); files at ROOT/resources/sha256/HEX. */
+    /** The cache root (null: none); files at ROOT/resources/sha256/HEX, each
+     *  with its memo at ROOT/resources/memo/HEX (D1478): the size and
+     *  modification time it had when last hashed, so a file whose size and
+     *  time are unchanged is used without hashing it again. */
     public Packs cacheDir(java.nio.file.Path dir) { this.cacheDir = dir; return this; }
+    /** D1478: caps the cache at {@code bytes}; after a file is written the
+     *  least recently used others are deleted until it fits. 0, the default,
+     *  is no cap. */
+    public Packs cacheLimit(long bytes) { this.cacheLimit = bytes; return this; }
+    public long cacheLimit() { return cacheLimit; }
     /** The app's mirrors, after the catalogue's URLs or (replace) instead of
      *  them: a base (BASE/sha256/HEX) or a template with {sha}, {id}, {name}. */
     public Packs mirrors(java.util.List<String> list, boolean replace) { this.mirrors = String.join("\n", list); this.replace = replace; return this; }
@@ -239,17 +248,81 @@ public final class Packs {
         return cacheDir == null || sha.length() != 64 ? null : cacheDir.resolve("resources").resolve("sha256").resolve(sha);
     }
 
+    private java.nio.file.Path memoPath(String sha) {
+        return cacheDir == null || sha.length() != 64 ? null : cacheDir.resolve("resources").resolve("memo").resolve(sha);
+    }
+
+    /** A file's size and modification time in microseconds, or null. */
+    private static long[] stamp(java.nio.file.Path p) {
+        try {
+            var a = java.nio.file.Files.readAttributes(p, java.nio.file.attribute.BasicFileAttributes.class);
+            return new long[] { a.size(), a.lastModifiedTime().to(java.util.concurrent.TimeUnit.MICROSECONDS) };
+        } catch (java.io.IOException e) { return null; }
+    }
+
+    /** Records the cached file's size and time (kin's pq-memo); rewritten on
+     *  every use, so the memo's own time is the file's last use. */
+    private void memoWrite(String sha) {
+        java.nio.file.Path path = cachePath(sha), memo = memoPath(sha);
+        long[] s = path == null ? null : stamp(path);
+        if (s == null) return;
+        nome.Port.Bytes out = nome.Port.newBytes();
+        nome.Packreq.pqMemo(s[0], s[1], out);
+        try {
+            java.nio.file.Files.createDirectories(memo.getParent());
+            java.nio.file.Files.write(memo, nome.Port.bytesBlob(out));
+        } catch (java.io.IOException e) { }
+    }
+
+    /** D1478: a file its memo vouches for (pq-memo-trusted) is not hashed
+     *  again; any other is, and one that fails is removed. */
     private byte[] cacheRead(PackRequest r) {
         java.nio.file.Path path = cachePath(r.sha256);
         if (path == null) return null;
+        long[] s = stamp(path);
+        if (s == null) return null;
+        try {
+            byte[] m = java.nio.file.Files.readAllBytes(memoPath(r.sha256));
+            if (nome.Packreq.pqMemoTrusted(m, s[0], s[1], (int) r.bytes) == 1) {
+                byte[] b = java.nio.file.Files.readAllBytes(path);
+                if (b.length == r.bytes) { memoWrite(r.sha256); return b; }
+            }
+        } catch (java.io.IOException e) { }
         byte[] b;
         try { b = java.nio.file.Files.readAllBytes(path); } catch (java.io.IOException e) { return null; }
         status(r, VERIFYING, b.length, "", "", "cache");
         if (verify(b, r) != null) {
-            try { java.nio.file.Files.deleteIfExists(path); } catch (java.io.IOException e) { }
+            try { java.nio.file.Files.deleteIfExists(path); java.nio.file.Files.deleteIfExists(memoPath(r.sha256)); }
+            catch (java.io.IOException e) { }
             return null;
         }
+        memoWrite(r.sha256);
         return b;
+    }
+
+    /** D1478: keeps the cache under cacheLimit: kin (pq-evict) names the least
+     *  recently used files -- a use is the memo's time, else the file's own --
+     *  and never {@code keep}, the file just written. */
+    private void evict(String keep) {
+        if (cacheLimit <= 0 || cacheDir == null) return;
+        StringBuilder listing = new StringBuilder();
+        try (var files = java.nio.file.Files.newDirectoryStream(cacheDir.resolve("resources").resolve("sha256"))) {
+            for (java.nio.file.Path f : files) {
+                String name = f.getFileName().toString();
+                if (name.length() != 64 || !java.nio.file.Files.isRegularFile(f)) continue;
+                long[] s = stamp(f);
+                if (s == null) continue;
+                long[] m = stamp(memoPath(name));
+                listing.append(m != null ? m[1] : s[1]).append(' ').append(s[0]).append(' ').append(name).append('\n');
+            }
+        } catch (java.io.IOException e) { return; }
+        nome.Port.Bytes out = nome.Port.newBytes();
+        nome.Packreq.pqEvict(listing.toString().getBytes(UTF8), cacheLimit, keep.getBytes(UTF8), out);
+        for (String sha : new String(nome.Port.bytesBlob(out), UTF8).split("\n")) {
+            if (sha.isEmpty()) continue;
+            try { java.nio.file.Files.deleteIfExists(cachePath(sha)); java.nio.file.Files.deleteIfExists(memoPath(sha)); }
+            catch (java.io.IOException e) { }
+        }
     }
 
     private static final java.util.concurrent.atomic.AtomicLong NEXT = new java.util.concurrent.atomic.AtomicLong();
@@ -266,7 +339,10 @@ public final class Packs {
             java.nio.file.Files.move(part, dst, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
         } catch (Exception e) {
             try { java.nio.file.Files.deleteIfExists(part); } catch (java.io.IOException x) { }
+            return;
         }
+        memoWrite(r.sha256);
+        evict(r.sha256);
     }
 
     private byte[] keep(PackRequest r, byte[] data, String source) {

@@ -155,3 +155,59 @@ func TestPackNotes(t *testing.T) {
 	packreq.PqNote(packreq.PqNoteHashMismatch(), port.TextBlob("font/thai"), port.TextBlob("u: SHA-256 mismatch"), port.TextBlob("f"), out2)
 	port.AssertEq(t, has(port.BytesBlob(out2), port.TextBlob("pack-hash-mismatch:font/thai: u: SHA-256 mismatch; fallback: f")), 1, "a detail")
 }
+
+func memoIs(size int64, mtime int64, want []byte) int32 {
+	var out *port.Bytes = port.NewBytes()
+	var i int32 = 0
+	packreq.PqMemo(size, mtime, out)
+	if port.BytesLen(out) != port.BlobLen(want) {
+		return 0
+	}
+	for i < port.BytesLen(out) {
+		if port.BytesAt(out, i) != port.BlobU8(want, i) {
+			return 0
+		}
+		i += 1
+	}
+	return 1
+}
+
+func TestPackCacheMemo(t *testing.T) {
+	port.AssertEq(t, memoIs(int64(16777216), int64(1764759600123456), port.TextBlob("nome-pack-memo 16777216 1764759600123456\n")), 1, "the memo's form")
+	port.AssertEq(t, memoIs(int64(0), int64(0), port.TextBlob("nome-pack-memo 0 0\n")), 1, "zeros")
+	port.AssertEq(t, memoIs(int64(5), int64(-3), port.TextBlob("nome-pack-memo 5 -3\n")), 1, "a time before 1970")
+	var m []byte = port.TextBlob("nome-pack-memo 16777216 1764759600123456\n")
+	port.AssertEq(t, packreq.PqMemoTrusted(m, int64(16777216), int64(1764759600123456), 16777216), 1, "the same size and time: trusted")
+	port.AssertEq(t, packreq.PqMemoTrusted(m, int64(16777216), int64(1764759600123457), 16777216), 0, "another time: hashed again")
+	port.AssertEq(t, packreq.PqMemoTrusted(m, int64(16777215), int64(1764759600123456), 16777216), 0, "another size: hashed again")
+	port.AssertEq(t, packreq.PqMemoTrusted(m, int64(16777216), int64(1764759600123456), 16777215), 0, "not the pinned size: hashed again")
+	port.AssertEq(t, packreq.PqMemoTrusted(port.TextBlob("nome-pack-memo 16777216 1764759600123456"), int64(16777216), int64(1764759600123456), 16777216), 0, "a memo cut short")
+	port.AssertEq(t, packreq.PqMemoTrusted(port.TextBlob(""), int64(0), int64(0), 0), 0, "no memo")
+}
+
+func evicted(listing []byte, limit int64, keep []byte, want []byte) int32 {
+	var out *port.Bytes = port.NewBytes()
+	var i int32 = 0
+	packreq.PqEvict(listing, limit, keep, out)
+	if port.BytesLen(out) != port.BlobLen(want) {
+		return 0
+	}
+	for i < port.BytesLen(out) {
+		if port.BytesAt(out, i) != port.BlobU8(want, i) {
+			return 0
+		}
+		i += 1
+	}
+	return 1
+}
+
+func TestPackCacheEviction(t *testing.T) {
+	var l []byte = port.TextBlob("300 10 cc\n100 10 aa\n200 10 bb\n100 10 a0\n")
+	port.AssertEq(t, packreq.PqEvict(l, int64(40), port.TextBlob(""), port.NewBytes()), 0, "40 bytes fit a cap of 40")
+	port.AssertEq(t, evicted(l, int64(39), port.TextBlob(""), port.TextBlob("a0\n")), 1, "the oldest use, the lower digest first")
+	port.AssertEq(t, evicted(l, int64(20), port.TextBlob(""), port.TextBlob("a0\naa\n")), 1, "until the rest fit")
+	port.AssertEq(t, evicted(l, int64(15), port.TextBlob("aa"), port.TextBlob("a0\nbb\ncc\n")), 1, "never the one just written")
+	port.AssertEq(t, evicted(l, int64(0), port.TextBlob(""), port.TextBlob("")), 1, "a cap of 0 is none")
+	port.AssertEq(t, evicted(l, int64(-1), port.TextBlob(""), port.TextBlob("")), 1, "nor a negative one")
+	port.AssertEq(t, evicted(port.TextBlob("1764759600123456 3000000000 big\n1764759600123457 1 new"), int64(2147483648), port.TextBlob("new"), port.TextBlob("big\n")), 1, "sizes and times past 32 bits")
+}

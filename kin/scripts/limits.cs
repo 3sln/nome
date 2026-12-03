@@ -148,6 +148,11 @@ switch (which) {
                 xText, sib);
         });
         break;
+    // D1478: the XHTML compiler's entity budget, a limit.
+    case "entities":
+        msg = Caught(() => { nome.Engine.CompilerFor("application/xhtml+xml")
+            .Compile(System.Text.Encoding.UTF8.GetBytes("<!DOCTYPE a [<!ENTITY x '0123456789ABCDEF'>]><a>&x;</a>")); });
+        break;
     case "expansions":
         msg = Caught(() => {
             Setup();

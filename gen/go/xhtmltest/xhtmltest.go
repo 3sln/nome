@@ -89,7 +89,6 @@ func TestEntitiesAreBoundedAndNeverFetched(t *testing.T) {
 	port.AssertEq(t, xtKind(port.TextBlob("<!DOCTYPE a [<!ENTITY x 'y'>]><a>&x;</a>")), 0, "an internal entity")
 	port.AssertEq(t, xtKind(port.TextBlob("<!DOCTYPE a SYSTEM 'http://example.com/a.dtd'><a/>")), 0, "an external subset is not read")
 	port.AssertEq(t, xtKind(port.TextBlob("<!DOCTYPE a [<!ENTITY x SYSTEM 'file:///etc/passwd'>]><a>&x;</a>")), xmlread.XeNotWellFormed(), "an external entity is refused")
-	port.AssertEq(t, xtKind(port.TextBlob("<!DOCTYPE a [<!ENTITY a0 'lol'><!ENTITY a1 '&a0;&a0;&a0;&a0;&a0;&a0;&a0;&a0;&a0;&a0;'><!ENTITY a2 '&a1;&a1;&a1;&a1;&a1;&a1;&a1;&a1;&a1;&a1;'><!ENTITY a3 '&a2;&a2;&a2;&a2;&a2;&a2;&a2;&a2;&a2;&a2;'><!ENTITY a4 '&a3;&a3;&a3;&a3;&a3;&a3;&a3;&a3;&a3;&a3;'><!ENTITY a5 '&a4;&a4;&a4;&a4;&a4;&a4;&a4;&a4;&a4;&a4;'><!ENTITY a6 '&a5;&a5;&a5;&a5;&a5;&a5;&a5;&a5;&a5;&a5;'><!ENTITY a7 '&a6;&a6;&a6;&a6;&a6;&a6;&a6;&a6;&a6;&a6;'><!ENTITY a8 '&a7;&a7;&a7;&a7;&a7;&a7;&a7;&a7;&a7;&a7;'><!ENTITY a9 '&a8;&a8;&a8;&a8;&a8;&a8;&a8;&a8;&a8;&a8;'>]><a>&a9;</a>")), xmlread.XeEntityBudget(), "a billion laughs")
 	port.AssertEq(t, xtKind(port.TextBlob("<!DOCTYPE a [<!ENTITY a0 'lol'><!ENTITY a1 '&a0;&a0;&a0;&a0;&a0;&a0;&a0;&a0;&a0;&a0;'><!ENTITY a2 '&a1;&a1;&a1;&a1;&a1;&a1;&a1;&a1;&a1;&a1;'><!ENTITY a3 '&a2;&a2;&a2;&a2;&a2;&a2;&a2;&a2;&a2;&a2;'>]><a>&a3;</a>")), 0, "a thousand laughs is a document")
 }
 
@@ -103,4 +102,73 @@ func TestAnSvgImageIsReadAsItWas(t *testing.T) {
 	port.AssertEq(t, dom.FirstChild(n, 0), 1, "no comment kept")
 	var fo int32 = dom.FirstChild(n, root)
 	port.AssertEq(t, dom.NodeAt(n, fo, dom.NfTag()), -1, "tag ids as they were")
+}
+
+func TestTheEntityBudgetIsTheEntitiesLimit(t *testing.T) {
+	var n *port.Cells = port.NewCells()
+	var a *port.Cells = port.NewCells()
+	var tx *port.Cells = port.NewCells()
+	var e *port.Cells = port.NewCells()
+	port.AssertThrows(t, "a billion laughs breaches the entities limit", func() {
+		_ = xmlread.XrDocument(port.TextBlob("<!DOCTYPE a [<!ENTITY a0 'lol'><!ENTITY a1 '&a0;&a0;&a0;&a0;&a0;&a0;&a0;&a0;&a0;&a0;'><!ENTITY a2 '&a1;&a1;&a1;&a1;&a1;&a1;&a1;&a1;&a1;&a1;'><!ENTITY a3 '&a2;&a2;&a2;&a2;&a2;&a2;&a2;&a2;&a2;&a2;'><!ENTITY a4 '&a3;&a3;&a3;&a3;&a3;&a3;&a3;&a3;&a3;&a3;'><!ENTITY a5 '&a4;&a4;&a4;&a4;&a4;&a4;&a4;&a4;&a4;&a4;'><!ENTITY a6 '&a5;&a5;&a5;&a5;&a5;&a5;&a5;&a5;&a5;&a5;'><!ENTITY a7 '&a6;&a6;&a6;&a6;&a6;&a6;&a6;&a6;&a6;&a6;'><!ENTITY a8 '&a7;&a7;&a7;&a7;&a7;&a7;&a7;&a7;&a7;&a7;'><!ENTITY a9 '&a8;&a8;&a8;&a8;&a8;&a8;&a8;&a8;&a8;&a8;'>]><a>&a9;</a>"), n, a, tx, e)
+	})
+	port.AssertNoThrow(t, "one small entity does not", func() { _ = xmlread.XrDocument(port.TextBlob("<!DOCTYPE a [<!ENTITY x 'y'>]><a>&x;</a>"), n, a, tx, e) })
+}
+
+func xtSay(src []byte, at int32) int32 {
+	// Byte `at` of the error text `src` is refused with, -1 past its end.
+	var n *port.Cells = port.NewCells()
+	var a *port.Cells = port.NewCells()
+	var tx *port.Cells = port.NewCells()
+	var e *port.Cells = port.NewCells()
+	var out *port.Bytes = port.NewBytes()
+	xmlread.XrDocument(src, n, a, tx, e)
+	xmlread.XrErrorText(e, out)
+	if at >= port.BytesLen(out) {
+		return -1
+	}
+	return port.BytesAt(out, at)
+}
+
+func xtSays(src []byte, want []byte) int32 {
+	// 1 when the error text is exactly `want`.
+	var n *port.Cells = port.NewCells()
+	var a *port.Cells = port.NewCells()
+	var tx *port.Cells = port.NewCells()
+	var e *port.Cells = port.NewCells()
+	var out *port.Bytes = port.NewBytes()
+	var i int32 = 0
+	xmlread.XrDocument(src, n, a, tx, e)
+	xmlread.XrErrorText(e, out)
+	if port.BytesLen(out) != port.BlobLen(want) {
+		return 0
+	}
+	for i < port.BytesLen(out) {
+		if port.BytesAt(out, i) != port.BlobU8(want, i) {
+			return 0
+		}
+		i += 1
+	}
+	return 1
+}
+
+func xtBadUtf8Says(want []byte) int32 {
+	// `xt-says` of `<a>`, the byte 255 and `</a>`: not UTF-8.
+	var b *port.Bytes = port.NewBytes()
+	port.BytesPush(b, 60)
+	port.BytesPush(b, 97)
+	port.BytesPush(b, 62)
+	port.BytesPush(b, 255)
+	port.BytesPush(b, 60)
+	port.BytesPush(b, 47)
+	port.BytesPush(b, 97)
+	port.BytesPush(b, 62)
+	return xtSays(port.BytesBlob(b), want)
+}
+
+func TestTheXmlErrorIsWordedOnce(t *testing.T) {
+	port.AssertEq(t, xtSays(port.TextBlob("<a>\n  <b></a>"), port.TextBlob("not well-formed XML at line 2, column 6: not well-formed or not namespace-well-formed")), 1, "not well-formed")
+	port.AssertEq(t, xtSay(port.TextBlob("<a/><b/>"), 0), 110, "starts `not`")
+	port.AssertEq(t, xtBadUtf8Says(port.TextBlob("not well-formed XML at line 1, column 4: the bytes are not UTF-8 or BOM-marked UTF-16, or hold a character XML forbids")), 1, "an encoding error")
+	port.AssertEq(t, xtSays(port.TextBlob("<a/>"), port.TextBlob("")), 1, "a document read says nothing")
 }

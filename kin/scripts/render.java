@@ -222,6 +222,8 @@ public class Render {
         nome.Packs p = new nome.Packs().mode(mode).fetcher(nome.Packs.httpFetcher())
             .cacheDir(cache == null || cache.isEmpty() ? null : Path.of(cache))
             .required("1".equals(System.getenv("NOME_PACK_REQUIRED")));
+        String limit = System.getenv("NOME_PACK_CACHE_LIMIT");
+        if (limit != null && !limit.isEmpty()) p.cacheLimit(Long.parseLong(limit));
         String mirrors = System.getenv("NOME_PACK_MIRRORS");
         if (mirrors != null && !mirrors.isEmpty()) p.mirrors(java.util.Arrays.asList(mirrors.split(",")), true);
         String cat = System.getenv("NOME_PACK_CATALOGUE");

@@ -55,6 +55,7 @@ import (
  "nome/mathpass"
  "nome/otmath"
 	nomeapi "nome/nome"
+	"nome/limits"
 	"nome/port"
 	"nome/segreg"
 	"nome/segthai"
@@ -4200,7 +4201,7 @@ func main() {
 			panic(string(output))
 		}
 		reset := func() {
-			for k := int32(0); k < 13; k++ {
+			for k := int32(0); k < limits.LkCount(); k++ {
 				port.InstallLimit(k, 0, false)
 			}
 		}
@@ -4458,8 +4459,22 @@ func main() {
 			laughs += fmt.Sprintf("<!ENTITY a%d '%s'>", i, strings.Repeat(fmt.Sprintf("&a%d;", i-1), 10))
 		}
 		laughs += "]><a>&a9;</a>"
-		check("D1468 xhtml: a billion laughs is refused by the entity budget",
-			strings.SplitN(xmlErr(laughs), " ", 2)[1], "entity expansion exceeds nome's budget")
+		// The default bound: an engine publishes its limits as the unscoped
+		// defaults a compiler outside any engine reads, and rows before this
+		// one (the fuzz harness's lowered grants among them) leave theirs.
+		port.InstallLimit(limits.LkEntities(), 0, false)
+		laughed := func() (msg string) {
+			defer func() { msg = fmt.Sprint(recover()) }()
+			xc.Compile([]byte(laughs))
+			return
+		}()
+		check("D1478 xhtml: a billion laughs breaches the entities limit, by name",
+			laughed, "the entities limit is 1048576 and this document reached 1048577. Raise it with NOME_LIMIT_ENTITIES, "+
+				"or find out why the document needs that much -- a limit is a bound on nome, not a statement about the document.")
+		_, worded := xc.Compile([]byte("<a>\n  <b></a>"))
+		check("D1478 xhtml: the error is kin's sentence after nome: tree:", fmt.Sprint(worded),
+			"nome: tree: not well-formed XML at line 2, column 6: not well-formed or not namespace-well-formed")
+		check("D1478 xhtml: and wraps ErrTree", fmt.Sprint(errors.Is(worded, nomeapi.ErrTree)), "true")
 		check("D1468 xhtml: an external entity is never fetched",
 			strings.SplitN(xmlErr("<!DOCTYPE a [<!ENTITY x SYSTEM \"http://127.0.0.1:9/x\">]><a>&x;</a>"), " ", 2)[1],
 			"not well-formed or not namespace-well-formed")

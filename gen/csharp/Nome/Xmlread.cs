@@ -973,17 +973,60 @@ public static class Xmlread {
         }
         return root;
     }
-    public static int XrEntityBudget() {
-        return 1048576;
-    }
     public static int XeEncoding() {
         return 1;
     }
     public static int XeNotWellFormed() {
         return 2;
     }
-    public static int XeEntityBudget() {
-        return 3;
+    internal static readonly int[] XrPhrases = new int[] {
+        5, 11, 28, 39, 9, 48, 2, 50, 77, 127, 44, 110, 111, 116, 32, 119,
+        101, 108, 108, 45, 102, 111, 114, 109, 101, 100, 32, 88, 77, 76, 32, 97,
+        116, 32, 108, 105, 110, 101, 32, 44, 32, 99, 111, 108, 117, 109, 110, 32,
+        58, 32, 116, 104, 101, 32, 98, 121, 116, 101, 115, 32, 97, 114, 101, 32,
+        110, 111, 116, 32, 85, 84, 70, 45, 56, 32, 111, 114, 32, 66, 79, 77,
+        45, 109, 97, 114, 107, 101, 100, 32, 85, 84, 70, 45, 49, 54, 44, 32,
+        111, 114, 32, 104, 111, 108, 100, 32, 97, 32, 99, 104, 97, 114, 97, 99,
+        116, 101, 114, 32, 88, 77, 76, 32, 102, 111, 114, 98, 105, 100, 115, 110,
+        111, 116, 32, 119, 101, 108, 108, 45, 102, 111, 114, 109, 101, 100, 32, 111,
+        114, 32, 110, 111, 116, 32, 110, 97, 109, 101, 115, 112, 97, 99, 101, 45,
+        119, 101, 108, 108, 45, 102, 111, 114, 109, 101, 100
+    };
+    internal static int XrSay(nome.Port.Bytes @out, int k) {
+        int start = XrPhrases[1 + (k * 2)];
+        int n = XrPhrases[2 + (k * 2)];
+        int i = 0;
+        while (i < n) {
+            nome.Port.BytesPush(@out, XrPhrases[start + i]);
+            i += 1;
+        }
+        return 0;
+    }
+    internal static int XrNumber(nome.Port.Bytes @out, int n) {
+        if (n >= 10) {
+            XrNumber(@out, n / 10);
+        }
+        nome.Port.BytesPush(@out, 48 + (n % 10));
+        return 0;
+    }
+    public static int XrErrorText(nome.Port.Cells err, nome.Port.Bytes @out) {
+        // Why `xr-document` refused a document (`err` as it left it), as
+        // the sentence every host reports after `nome: tree: `; nothing for
+        // a document it read.
+        if (nome.Port.CellsLen(err) < 3) {
+            return 0;
+        }
+        XrSay(@out, 0);
+        XrNumber(@out, nome.Port.CellsAt(err, 1));
+        XrSay(@out, 1);
+        XrNumber(@out, nome.Port.CellsAt(err, 2));
+        XrSay(@out, 2);
+        if (nome.Port.CellsAt(err, 0) == XeEncoding()) {
+            XrSay(@out, 3);
+        } else {
+            XrSay(@out, 4);
+        }
+        return 0;
     }
     internal static int XrLineCol(nome.Port.Cells s, int pos, nome.Port.Cells err, int kind) {
         // `err` as kind, line, column (both from 1, in code points of the
@@ -1019,7 +1062,7 @@ public static class Xmlread {
         nome.Port.Cells ctl = nome.Port.NewCells();
         int root = -1;
         int wide = XrWide(source);
-        XrCtl(ctl, 1, 2147483647, XrEntityBudget());
+        XrCtl(ctl, 1, 2147483647, Limits.LkBound(Limits.LkEntities()));
         if (XrSource(source, s, 1) == 0) {
             XrLineCol(s, nome.Port.CellsLen(s), err, XeEncoding());
             nome.Port.CellsDrop(nodes, 0);
@@ -1030,10 +1073,10 @@ public static class Xmlread {
         root = XrParse(s, nodes, attrs, text, wide, ctl);
         if (root < 0) {
             if (nome.Port.CellsAt(ctl, 2) < 0) {
-                XrLineCol(s, nome.Port.CellsAt(ctl, 3), err, XeEntityBudget());
-            } else {
-                XrLineCol(s, nome.Port.CellsAt(ctl, 3), err, XeNotWellFormed());
+                int bound = Limits.LkBound(Limits.LkEntities());
+                nome.Port.LimitBreachAt(Limits.LkEntities(), Limits.LkActual(((long) bound) + ((long) 1)), bound);
             }
+            XrLineCol(s, nome.Port.CellsAt(ctl, 3), err, XeNotWellFormed());
             nome.Port.CellsDrop(nodes, 0);
             nome.Port.CellsDrop(attrs, 0);
             nome.Port.CellsDrop(text, 0);

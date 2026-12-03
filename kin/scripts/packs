@@ -24,6 +24,14 @@ character asks for the pack the fallback would draw it in, by its element's
 `lang` (zh-Hant and zh-HK: cjk-tc, ja: cjk-jp, ko: cjk-kr), Han no language
 places asking for nothing beside another CJK pack and for cjk-sc alone.
 
+D1478: THE CACHE'S MEMO AND CAP. A file written or hashed gets a memo
+(ROOT/resources/memo/HEX: `nome-pack-memo SIZE MTIME_US`), so a later cache
+hit whose size and time are unchanged is used without hashing (no
+`verifying` status) -- even bytes changed under a kept size and time, the
+documented residual risk, which is how the gate can tell -- while a moved
+time is hashed again; and NOME_PACK_CACHE_LIMIT evicts the least recently
+used files after a write, never the one just written.
+
   kin/scripts/packs [DRIVERS_DIR]
 """
 from pathlib import Path
@@ -154,7 +162,14 @@ def mirror(kind, pack):
     return f'{base}/{kind}/sha256/{s}'
 
 
-caches = {k: work / f'cache-{k}' for k in ['fetch', 'corrupt', 'auto', 'template', 'badfile']}
+caches = {k: work / f'cache-{k}' for k in ['fetch', 'corrupt', 'auto', 'template', 'badfile',
+                                           'memokept', 'memomoved', 'capped', 'capone']}
+# D1478: same size, other bytes -- a comment changed, so the patterns (and the
+# PDF) are the same; the font's other bytes are never registered.
+pl_kept = pl.replace(b'for Swedish', b'for Swedisk', 1)
+assert len(pl_kept) == len(pl) and pl_kept != pl
+dev_moved = bytes([dev[0] ^ 1]) + dev[1:]
+STALE = 'f' * 64
 good, corrupt, missing = f'{base}/good', f'{base}/corrupt', f'{base}/missing'
 # (name, env, PDF: 'base' or 'registered', expected log lines)
 SCENARIOS = [
@@ -177,9 +192,23 @@ SCENARIOS = [
     ('fetch downloads, verifies, caches and registers', {'NOME_PACK_MODE': 'auto', 'NOME_PACK_HOOK': 'fetch', 'NOME_PACK_MIRRORS': good,
                                                         'NOME_PACK_CACHE': '{fetch}'}, 'registered',
      [HOOK_PL % 1, *fetched(PL, mirror('good', PL)), HOOK_DV % 1, *fetched(DV, mirror('good', DV))]),
+    # D1478: the fetch wrote each file's memo, so the hit is not hashed again.
     ('a cache hit asks no hook and no server', {'NOME_PACK_MODE': 'auto', 'NOME_PACK_HOOK': 'decline', 'NOME_PACK_MIRRORS': good,
                                                'NOME_PACK_CACHE': '{fetch}'}, 'registered',
-     [f'status {PL} verifying cache', f'status {PL} ready cache', f'status {DV} verifying cache', f'status {DV} ready cache']),
+     [f'status {PL} ready cache', f'status {DV} ready cache']),
+    ('a memo with the same size and time is trusted without hashing', {'NOME_PACK_MODE': 'auto', 'NOME_PACK_HOOK': 'decline',
+                                                                      'NOME_PACK_MIRRORS': good, 'NOME_PACK_CACHE': '{memokept}'}, 'registered',
+     [f'status {PL} ready cache', f'status {DV} ready cache']),
+    ('a memo whose time moved is hashed again', {'NOME_PACK_MODE': 'auto', 'NOME_PACK_HOOK': 'decline',
+                                                'NOME_PACK_MIRRORS': good, 'NOME_PACK_CACHE': '{memomoved}'}, 'base',
+     [f'status {PL} verifying cache', HOOK_PL % 1, f'status {PL} declined', f'status {DV} verifying cache', HOOK_DV % 1,
+      f'status {DV} declined', f'note pack-declined:{PL}{FB_PL}', f'note pack-declined:{DV}{FB_DV}']),
+    ('over the cache limit the least recently used file goes', {'NOME_PACK_MODE': 'auto', 'NOME_PACK_HOOK': 'fetch', 'NOME_PACK_MIRRORS': good,
+                                                               'NOME_PACK_CACHE': '{capped}', 'NOME_PACK_CACHE_LIMIT': str(len(pl) + len(dev) + 5)},
+     'registered', [HOOK_PL % 1, *fetched(PL, mirror('good', PL)), HOOK_DV % 1, *fetched(DV, mirror('good', DV))]),
+    ('a cache limit never evicts the file just written', {'NOME_PACK_MODE': 'auto', 'NOME_PACK_HOOK': 'fetch', 'NOME_PACK_MIRRORS': good,
+                                                         'NOME_PACK_CACHE': '{capone}', 'NOME_PACK_CACHE_LIMIT': '1'},
+     'registered', [HOOK_PL % 1, *fetched(PL, mirror('good', PL)), HOOK_DV % 1, *fetched(DV, mirror('good', DV))]),
     ('a corrupt mirror is passed over for the next', {'NOME_PACK_MODE': 'auto', 'NOME_PACK_HOOK': 'fetch',
                                                      'NOME_PACK_MIRRORS': f'{corrupt},{good}', 'NOME_PACK_CACHE': '{corrupt}'}, 'registered',
      [HOOK_PL % 2, *fetched(PL, mirror('good', PL), [f'status {PL} downloading', f'event 1 {PL} {mirror("corrupt", PL)}',
@@ -216,6 +245,21 @@ SCENARIOS = [
 ]
 
 
+def seed(d, sha256, data, mtime_us, memo_us=None, memo_at_us=None):
+    """A cached file with a chosen time and (D1478) its memo."""
+    p = d / 'resources/sha256' / sha256; p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_bytes(data)
+    os.utime(p, ns=(mtime_us * 1000, mtime_us * 1000))
+    if memo_us is not None:
+        m = d / 'resources/memo' / sha256; m.parent.mkdir(parents=True, exist_ok=True)
+        m.write_bytes(f'nome-pack-memo {len(data)} {memo_us}\n'.encode())
+        if memo_at_us is not None:
+            os.utime(m, ns=(memo_at_us * 1000, memo_at_us * 1000))
+
+
+T0 = 1700000000123456  # microseconds, 2023
+
+
 def prepare(env, host):
     out = {}
     for k, v in env.items():
@@ -226,9 +270,23 @@ def prepare(env, host):
                 for b in (pl, dev):
                     p = d / 'resources/sha256' / sha(b); p.parent.mkdir(parents=True, exist_ok=True)
                     p.write_bytes(b'\0' * len(b))
+            if m[1] == 'memokept':
+                seed(d, sha(pl), pl_kept, T0, T0)
+                seed(d, sha(dev), dev, T0, T0)
+            if m[1] == 'memomoved':
+                seed(d, sha(pl), pl_kept, T0, T0 + 1)
+                seed(d, sha(dev), dev_moved, T0, T0 - 1)
+            if m[1] == 'capped':
+                seed(d, STALE, b'stale-file', T0, T0, T0)
             v = str(d)
         out[k] = v
     return out
+
+
+def held(d):
+    files = sorted(p.name for p in (d / 'resources/sha256').glob('*'))
+    memos = sorted(p.name for p in (d / 'resources/memo').glob('*'))
+    return files, memos
 
 
 wasm = '--wasm' in sys.argv or os.environ.get('NOME_PACKS_WASM') == '1'
@@ -275,6 +333,20 @@ try:
             if env.get('NOME_PACK_CACHE') == '{fetch}' and want_log and want_log[0].startswith('hook'):
                 cached = sorted(p.name for p in (caches['fetch'] / host / 'resources/sha256').glob('*'))
                 check(cached == sorted([sha(pl), sha(dev)]), f'{host}: {name}: the cache holds both, by SHA-256', str(cached))
+                check(held(caches['fetch'] / host)[1] == sorted([sha(pl), sha(dev)]), f'{host}: {name}: and a memo for each (D1478)',
+                      str(held(caches['fetch'] / host)))
+            if env.get('NOME_PACK_CACHE') == '{memokept}':
+                d = caches['memokept'] / host
+                check((d / 'resources/sha256' / sha(pl)).read_bytes() == pl_kept, f'{host}: {name}: the trusted file was not hashed (nor removed)')
+            if env.get('NOME_PACK_CACHE') == '{memomoved}':
+                check(held(caches['memomoved'] / host) == ([], []), f'{host}: {name}: the files that failed are gone, with their memos',
+                      str(held(caches['memomoved'] / host)))
+            if env.get('NOME_PACK_CACHE') == '{capped}':
+                check(held(caches['capped'] / host) == (sorted([sha(pl), sha(dev)]),) * 2,
+                      f'{host}: {name}: the stale file and its memo went, the two new ones stayed', str(held(caches['capped'] / host)))
+            if env.get('NOME_PACK_CACHE') == '{capone}':
+                check(held(caches['capone'] / host) == ([sha(dev)], [sha(dev)]),
+                      f'{host}: {name}: only the last file written is left', str(held(caches['capone'] / host)))
         if 'cache hit' in name:
             check(hits == before, f'{name}: no host asked the server', str({k: hits[k] - before.get(k, 0) for k in hits}))
         if 'refuses' in name:

@@ -1318,14 +1318,46 @@ export function httpPackFetcher() {
 }
 
 // A node directory in the `nome` command's layout: ROOT/resources/sha256/HEX,
-// written through a temporary file renamed into place.
+// written through a temporary file renamed into place, each file's memo at
+// ROOT/resources/memo/HEX (D1478: `stat`, `memo`, `setMemo` and `list` are
+// what lets `Packs` skip hashing an unchanged file and keep a size cap).
 export function nodePackCache(root) {
   let n = 0;
   const parts = async () => [await import("node:fs/promises"), await import("node:path")];
+  const stamp = async (fs, p) => {
+    try { const s = await fs.stat(p, { bigint: true }); return s.isFile() ? { size: Number(s.size), mtime: s.mtimeNs / 1000n } : null; }
+    catch { return null; }
+  };
   return {
     async get(sha) {
       const [fs, path] = await parts();
       try { return new Uint8Array(await fs.readFile(path.join(root, "resources", "sha256", sha))); } catch { return null; }
+    },
+    // The file's size and modification time (microseconds, a BigInt), or null.
+    async stat(sha) { const [fs, path] = await parts(); return stamp(fs, path.join(root, "resources", "sha256", sha)); },
+    async memo(sha) {
+      const [fs, path] = await parts();
+      try { return new Uint8Array(await fs.readFile(path.join(root, "resources", "memo", sha))); } catch { return null; }
+    },
+    async setMemo(sha, bytes) {
+      const [fs, path] = await parts();
+      await fs.mkdir(path.join(root, "resources", "memo"), { recursive: true });
+      await fs.writeFile(path.join(root, "resources", "memo", sha), bytes);
+    },
+    // Every cached file: its digest, size and last use (its memo's time, else its own).
+    async list() {
+      const [fs, path] = await parts();
+      let names = [];
+      try { names = await fs.readdir(path.join(root, "resources", "sha256")); } catch { return []; }
+      const out = [];
+      for (const sha of names) {
+        if (sha.length !== 64) continue;
+        const s = await stamp(fs, path.join(root, "resources", "sha256", sha));
+        if (!s) continue;
+        const m = await stamp(fs, path.join(root, "resources", "memo", sha));
+        out.push({ sha, size: s.size, used: m ? m.mtime : s.mtime });
+      }
+      return out;
     },
     async put(sha, bytes) {
       const [fs, path] = await parts();
@@ -1339,6 +1371,7 @@ export function nodePackCache(root) {
     async delete(sha) {
       const [fs, path] = await parts();
       await fs.rm(path.join(root, "resources", "sha256", sha), { force: true });
+      await fs.rm(path.join(root, "resources", "memo", sha), { force: true });
     },
   };
 }
@@ -1423,6 +1456,7 @@ export class Packs {
     this._memory = new Map();
     this._turn = Promise.resolve();
     this._required = false;
+    this._cacheLimit = 0;
   }
 
   // The turnkey set: `auto`, `httpPackFetcher` and the platform's cache.
@@ -1443,8 +1477,14 @@ export class Packs {
   // render that needs a pack.
   required(on = true) { this._required = !!on; return this; }
   fetcher(f) { this._fetcher = f; return this; }
-  // `{get(sha), put(sha, bytes), delete?(sha)}`, or null for none.
+  // `{get(sha), put(sha, bytes), delete?(sha)}`, or null for none; with
+  // `stat`, `memo` and `setMemo` (D1478, `nodePackCache`'s) an unchanged
+  // file its memo vouches for is not hashed again, and with `list` a cache
+  // limit can evict.
   cache(c) { this._cache = c; return this; }
+  // D1478: caps a cache that can `list` at `bytes`; after a file is written
+  // the least recently used others are deleted until it fits. 0 is no cap.
+  cacheLimit(bytes) { this._cacheLimit = Number(bytes) || 0; return this; }
   // The app's mirrors, after the catalogue's URLs or (replace) instead of
   // them: a base (BASE/sha256/HEX) or a template with {sha}, {id}, {name}.
   mirrors(list, replace = false) { this._mirrors = list.join("\n"); this._replace = replace; return this; }
@@ -1539,20 +1579,67 @@ export class Packs {
 
   async _keep(engine, r, data, source) {
     this._memory.set(r.sha256, data);
-    try { await this._cache?.put(r.sha256, data); } catch {}
+    try {
+      if (this._cache) {
+        await this._cache.put(r.sha256, data);
+        await this._remember(engine, r.sha256);
+        await this._evict(engine, r.sha256);
+      }
+    } catch {}
     this._status(r, 4, r.bytes, "", "", source);
     return data;
+  }
+  // D1478: the memo (the module's `pq-memo`) of a cached file just hashed,
+  // written, or used.
+  async _remember(engine, sha) {
+    const c = this._cache;
+    if (!c?.stat || !c.setMemo) return;
+    const st = await c.stat(sha);
+    if (!st) return;
+    const nome = engine._nome, x = engine._x;
+    const n = x.nome_pack_memo(BigInt(st.size), BigInt(st.mtime));
+    await c.setMemo(sha, new TextEncoder().encode(nome._said(n)));
+  }
+  async _trusted(engine, r) {
+    const c = this._cache;
+    if (!c?.stat || !c.memo) return false;
+    const st = await c.stat(r.sha256), memo = st && await c.memo(r.sha256);
+    if (!memo) return false;
+    const nome = engine._nome, x = engine._x;
+    const [p, n] = nome._send(memo);
+    try { return x.nome_pack_memo_trusted(p, n, BigInt(st.size), BigInt(st.mtime), r.bytes) === 1; }
+    finally { nome._free(p, n); }
+  }
+  async _evict(engine, keep) {
+    const c = this._cache;
+    if (!(this._cacheLimit > 0) || !c?.list) return;
+    const listing = (await c.list()).map((e) => `${e.used} ${e.size} ${e.sha}\n`).join("");
+    const nome = engine._nome, x = engine._x;
+    const parts = [listing, keep].map((v) => nome._send(v));
+    let gone;
+    try { gone = nome._said(x.nome_pack_evict(parts[0][0], parts[0][1], BigInt(Math.floor(this._cacheLimit)), parts[1][0], parts[1][1])); }
+    finally { for (const [p, n] of parts) nome._free(p, n); }
+    for (const sha of gone.split("\n")) if (sha) await c.delete?.(sha);
   }
 
   async _obtain(engine, r) {
     const nome = engine._nome, x = engine._x;
     const m = this._memory.get(r.sha256);
     if (m) { this._status(r, 4, r.bytes, "", "", "memory"); return m; }
-    let c = null;
+    let c = null, trusted = false;
+    try { trusted = await this._trusted(engine, r); } catch {}
     try { c = await this._cache?.get(r.sha256); } catch {}
+    if (c && trusted && c.length === r.bytes) {
+      // D1478: the memo vouches for it; not hashed again.
+      try { await this._remember(engine, r.sha256); } catch {}
+      this._memory.set(r.sha256, c);
+      this._status(r, 4, r.bytes, "", "", "cache");
+      return c;
+    }
     if (c) {
       this._status(r, 3, c.length, "", "", "cache");
       if (!this._verify(nome, x, c, r)) {
+        try { await this._remember(engine, r.sha256); } catch {}
         this._memory.set(r.sha256, c);
         this._status(r, 4, r.bytes, "", "", "cache");
         return c;

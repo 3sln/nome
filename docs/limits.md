@@ -20,6 +20,7 @@ bytes for a document that stays within it. A breach is a named error.
 | `tree-depth` | `NOME_LIMIT_TREE_DEPTH` | 128 | levels | DOM links, parser open elements and SVG instancing |
 | `import-depth` | `NOME_LIMIT_IMPORT_DEPTH` | 32 | levels | Acyclic stylesheet import chain |
 | `stage-ms` | `NOME_LIMIT_STAGE_MS` | 300,000 | milliseconds | Elapsed monotonic time per completed public stage |
+| `entities` | `NOME_LIMIT_ENTITIES` | 1,048,576 | code points | Entity replacement text read per XHTML document, at every depth |
 
 Bitmap dimensions are checked from PNG, WebP, GIF, JPEG and JP2 headers before
 pixel allocation. SVG stays vector where supported; allocated SVG/filter/mask

@@ -168,6 +168,7 @@ type Packs struct {
 	notes     []string
 	memory    map[string][]byte
 	required  bool
+	limit     int64
 }
 
 // NewPacks is mode NEVER with the default cache directory and no fetcher.
@@ -195,8 +196,16 @@ func (p *Packs) OnPackNeeded(f func(PackRequest) PackDecision) *Packs { p.hook =
 func (p *Packs) SetFetcher(f PackFetcher) *Packs { p.fetcher = f; return p }
 
 // SetCacheDir is the cache's root ("" for none): files live at
-// ROOT/resources/sha256/HEX, the `nome` command's layout.
+// ROOT/resources/sha256/HEX, the `nome` command's layout, each with its memo
+// at ROOT/resources/memo/HEX (D1478): the size and modification time it had
+// when it was last hashed, so a file whose size and time are unchanged is
+// used without hashing it again.
 func (p *Packs) SetCacheDir(dir string) *Packs { p.cacheDir = dir; return p }
+
+// SetCacheLimit caps the cache at `bytes` (D1478): after a file is written, the
+// least recently used others are deleted until the cache fits. 0, the
+// default, is no cap.
+func (p *Packs) SetCacheLimit(bytes int64) *Packs { p.limit = bytes; return p }
 
 // SetMirrors adds the app's mirrors after the catalogue's URLs (or, with
 // replace, instead of them): a base URL, asked as BASE/sha256/HEX, or a
@@ -490,13 +499,42 @@ func (p *Packs) cachePath(sha string) string {
 	return filepath.Join(p.cacheDir, "resources", "sha256", sha)
 }
 
+func (p *Packs) memoPath(sha string) string {
+	return filepath.Join(p.cacheDir, "resources", "memo", sha)
+}
+
+// memoWrite records the cached file's size and time (kin's `pq-memo`); it is
+// rewritten on every use, so its own time is the file's last use.
+func (p *Packs) memoWrite(sha string) {
+	fi, err := os.Stat(p.cachePath(sha))
+	if err != nil || os.MkdirAll(filepath.Dir(p.memoPath(sha)), 0o755) != nil {
+		return
+	}
+	out := port.NewBytes()
+	packreq.PqMemo(fi.Size(), fi.ModTime().UnixMicro(), out)
+	os.WriteFile(p.memoPath(sha), out.V, 0o644)
+}
+
 // cacheRead is a cached file that passes the check; one that does not is
-// removed and treated as absent.
+// removed and treated as absent. A file its memo vouches for (the pinned
+// size, and the size and time it had when last hashed: kin's
+// `pq-memo-trusted`) is not hashed again (D1478).
 func (p *Packs) cacheRead(r PackRequest) []byte {
 	if p.cacheDir == "" || len(r.SHA256) != 64 {
 		return nil
 	}
 	path := p.cachePath(r.SHA256)
+	fi, err := os.Stat(path)
+	if err != nil {
+		return nil
+	}
+	if m, err := os.ReadFile(p.memoPath(r.SHA256)); err == nil &&
+		packreq.PqMemoTrusted(m, fi.Size(), fi.ModTime().UnixMicro(), int32(r.Bytes)) == 1 {
+		if b, err := os.ReadFile(path); err == nil && int64(len(b)) == r.Bytes {
+			p.memoWrite(r.SHA256)
+			return b
+		}
+	}
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return nil
@@ -504,9 +542,43 @@ func (p *Packs) cacheRead(r PackRequest) []byte {
 	p.status(PackStatus{Pack: r.Pack, State: PackVerifying, Done: int64(len(b)), Total: r.Bytes, Source: "cache"})
 	if verifyPack(b, r) != "" {
 		os.Remove(path)
+		os.Remove(p.memoPath(r.SHA256))
 		return nil
 	}
+	p.memoWrite(r.SHA256)
 	return b
+}
+
+// evict keeps the cache under SetCacheLimit: kin (`pq-evict`) names the least
+// recently used files -- a file's use is its memo's time, else its own -- and
+// never `keep`, the file just written.
+func (p *Packs) evict(keep string) {
+	if p.limit <= 0 {
+		return
+	}
+	entries, err := os.ReadDir(filepath.Join(p.cacheDir, "resources", "sha256"))
+	if err != nil {
+		return
+	}
+	var listing strings.Builder
+	for _, e := range entries {
+		name := e.Name()
+		fi, err := e.Info()
+		if len(name) != 64 || err != nil || !fi.Mode().IsRegular() {
+			continue
+		}
+		use := fi.ModTime().UnixMicro()
+		if mi, err := os.Stat(p.memoPath(name)); err == nil {
+			use = mi.ModTime().UnixMicro()
+		}
+		fmt.Fprintf(&listing, "%d %d %s\n", use, fi.Size(), name)
+	}
+	out := port.NewBytes()
+	packreq.PqEvict([]byte(listing.String()), p.limit, []byte(keep), out)
+	for _, sha := range strings.Fields(string(out.V)) {
+		os.Remove(p.cachePath(sha))
+		os.Remove(p.memoPath(sha))
+	}
 }
 
 var packTmp atomic.Int64
@@ -529,7 +601,10 @@ func (p *Packs) cacheWrite(r PackRequest, b []byte) {
 	}
 	if os.Rename(part, dst) != nil {
 		os.Remove(part)
+		return
 	}
+	p.memoWrite(r.SHA256)
+	p.evict(r.SHA256)
 }
 
 // ------------------------------------------------------------- the fetcher

@@ -44,8 +44,8 @@ lo red
 p blue
 r rect
 quirks false
-bad nome: not well-formed XML at line 3, column 6: not well-formed or not namespace-well-formed
-laughs nome: not well-formed XML at line 1, column 532: entity expansion exceeds nome's budget
+bad nome: tree: not well-formed XML at line 3, column 6: not well-formed or not namespace-well-formed
+laughs the entities limit is 1048576 and this document reached 1048577. Raise it with NOME_LIMIT_ENTITIES, or find out why the document needs that much -- a limit is a bound on nome, not a statement about the document.
 WANT
 
 # ---- Go -----------------------------------------------------------------------
@@ -92,8 +92,17 @@ func main() {
 	fmt.Println("quirks", d.Quirks())
 	for _, f := range []string{"bad", "laughs"} {
 		b, _ := os.ReadFile(os.Args[2] + "/" + f + ".xhtml")
-		_, err := c.Compile(b)
-		fmt.Println(f, err)
+		func() {
+			// D1478: a billion laughs breaches the entities limit, a panic
+			// as every limit's breach is.
+			defer func() {
+				if r := recover(); r != nil {
+					fmt.Println(f, r)
+				}
+			}()
+			_, err := c.Compile(b)
+			fmt.Println(f, err)
+		}()
 	}
 }
 GO
@@ -168,7 +177,7 @@ public class Probe {
         System.out.println("quirks " + d.quirks());
         for (String f : new String[]{"bad", "laughs"}) {
             try { c.compile(Files.readAllBytes(Path.of(a[1], f + ".xhtml"))); System.out.println(f + " <nil>"); }
-            catch (IllegalArgumentException x) { System.out.println(f + " " + x.getMessage()); }
+            catch (RuntimeException x) { System.out.println(f + " " + x.getMessage()); }
         }
     }
 }
@@ -227,7 +236,7 @@ static class Probe {
         System.Console.WriteLine("quirks " + (d.Quirks() ? "true" : "false"));
         foreach (var f in new[] { "bad", "laughs" }) {
             try { c.Compile(System.IO.File.ReadAllBytes(System.IO.Path.Combine(a[1], f + ".xhtml"))); System.Console.WriteLine(f + " <nil>"); }
-            catch (System.ArgumentException x) { System.Console.WriteLine(f + " " + x.Message); }
+            catch (System.Exception x) { System.Console.WriteLine(f + " " + x.Message); }
         }
         return 0;
     }

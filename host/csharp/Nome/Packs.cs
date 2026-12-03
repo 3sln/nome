@@ -70,6 +70,7 @@ public sealed class Packs {
     readonly System.Collections.Generic.Dictionary<string, byte[]> memory = new();
     readonly object gate = new();
     bool required;
+    long cacheLimit;
 
     // Mode Never, the default cache directory, no fetcher.
     public Packs() { }
@@ -88,8 +89,15 @@ public sealed class Packs {
     // The hook, asked for every request that is not present (unless Never). One that throws declines.
     public Packs OnPackNeeded(System.Func<PackRequest, PackDecision> f) { hook = f; return this; }
     public Packs Fetcher(PackFetcher f) { fetcher = f; return this; }
-    // The cache root (null: none); files at ROOT/resources/sha256/HEX.
+    // The cache root (null: none); files at ROOT/resources/sha256/HEX, each with
+    // its memo at ROOT/resources/memo/HEX (D1478): the size and modification
+    // time it had when last hashed, so a file whose size and time are unchanged
+    // is used without hashing it again.
     public Packs CacheDir(string dir) { cacheDir = dir; return this; }
+    // D1478: caps the cache at `bytes`; after a file is written the least
+    // recently used others are deleted until it fits. 0, the default, is no cap.
+    public Packs CacheLimit(long bytes) { cacheLimit = bytes; return this; }
+    public long CacheLimit() => cacheLimit;
     // The app's mirrors, after the catalogue's URLs or (replace) instead of
     // them: a base (BASE/sha256/HEX) or a template with {sha}, {id}, {name}.
     public Packs Mirrors(System.Collections.Generic.IEnumerable<string> list, bool replace) {
@@ -211,17 +219,82 @@ public sealed class Packs {
     string CachePath(string sha) =>
         cacheDir == null || sha.Length != 64 ? null : System.IO.Path.Combine(cacheDir, "resources", "sha256", sha);
 
+    string MemoPath(string sha) =>
+        cacheDir == null || sha.Length != 64 ? null : System.IO.Path.Combine(cacheDir, "resources", "memo", sha);
+
+    // A file's size and modification time in microseconds, or null.
+    static long[] Stamp(string path) {
+        try {
+            var f = new System.IO.FileInfo(path);
+            if (!f.Exists) return null;
+            return new[] { f.Length, (f.LastWriteTimeUtc - System.DateTime.UnixEpoch).Ticks / 10 };
+        } catch (System.Exception) { return null; }
+    }
+
+    // Records the cached file's size and time (kin's pq-memo); rewritten on
+    // every use, so the memo's own time is the file's last use.
+    void MemoWrite(string sha) {
+        var path = CachePath(sha);
+        var s = path == null ? null : Stamp(path);
+        if (s == null) return;
+        var memo = MemoPath(sha);
+        var output = nome.Port.NewBytes();
+        nome.Packreq.PqMemo(s[0], s[1], output);
+        try {
+            System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(memo));
+            System.IO.File.WriteAllBytes(memo, nome.Port.BytesBlob(output));
+        } catch (System.Exception) { }
+    }
+
+    // D1478: a file its memo vouches for (pq-memo-trusted) is not hashed
+    // again; any other is, and one that fails is removed.
     byte[] CacheRead(PackRequest r) {
         var path = CachePath(r.Sha256);
         if (path == null || !System.IO.File.Exists(path)) return null;
+        var s = Stamp(path);
+        if (s == null) return null;
+        try {
+            var memo = MemoPath(r.Sha256);
+            if (System.IO.File.Exists(memo)
+                && nome.Packreq.PqMemoTrusted(System.IO.File.ReadAllBytes(memo), s[0], s[1], (int) r.Bytes) == 1) {
+                var t = System.IO.File.ReadAllBytes(path);
+                if (t.Length == r.Bytes) { MemoWrite(r.Sha256); return t; }
+            }
+        } catch (System.Exception) { }
         byte[] b;
         try { b = System.IO.File.ReadAllBytes(path); } catch (System.Exception) { return null; }
         Status(r, Verifying, b.Length, "", "", "cache");
         if (Verify(b, r) != null) {
-            try { System.IO.File.Delete(path); } catch (System.Exception) { }
+            try { System.IO.File.Delete(path); System.IO.File.Delete(MemoPath(r.Sha256)); } catch (System.Exception) { }
             return null;
         }
+        MemoWrite(r.Sha256);
         return b;
+    }
+
+    // D1478: keeps the cache under CacheLimit: kin (pq-evict) names the least
+    // recently used files -- a use is the memo's time, else the file's own --
+    // and never `keep`, the file just written.
+    void Evict(string keep) {
+        if (cacheLimit <= 0 || cacheDir == null) return;
+        var listing = new System.Text.StringBuilder();
+        try {
+            foreach (var f in System.IO.Directory.GetFiles(System.IO.Path.Combine(cacheDir, "resources", "sha256"))) {
+                var name = System.IO.Path.GetFileName(f);
+                if (name.Length != 64) continue;
+                var s = Stamp(f);
+                if (s == null) continue;
+                var m = Stamp(MemoPath(name));
+                listing.Append((m != null ? m[1] : s[1]).ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(' ')
+                    .Append(s[0].ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(' ').Append(name).Append('\n');
+            }
+        } catch (System.Exception) { return; }
+        var output = nome.Port.NewBytes();
+        nome.Packreq.PqEvict(U(listing.ToString()), cacheLimit, U(keep), output);
+        foreach (var sha in System.Text.Encoding.UTF8.GetString(nome.Port.BytesBlob(output)).Split('\n')) {
+            if (sha.Length == 0) continue;
+            try { System.IO.File.Delete(CachePath(sha)); System.IO.File.Delete(MemoPath(sha)); } catch (System.Exception) { }
+        }
     }
 
     static long next;
@@ -239,7 +312,10 @@ public sealed class Packs {
             System.IO.File.Move(part, dst, true);
         } catch (System.Exception) {
             try { System.IO.File.Delete(part); } catch (System.Exception) { }
+            return;
         }
+        MemoWrite(r.Sha256);
+        Evict(r.Sha256);
     }
 
     byte[] Keep(PackRequest r, byte[] data, string source) {

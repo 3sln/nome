@@ -149,16 +149,24 @@ reader nome uses for SVG images:
   as in any XML parser.
 - **Security.** No DTD is loaded. An external entity is refused and never
   fetched. Entity expansion is bounded: one document's entity replacement
-  may read at most 1,048,576 code points, nested at most 16 deep, from at
-  most 256 declarations. A billion-laughs document is refused at the budget.
-  The `nodes` and `tree-depth` limits apply as they do to HTML.
+  may read at most the `entities` limit's code points (1,048,576 by
+  default, `NOME_LIMIT_ENTITIES`; see [limits](../limits.md)), nested at
+  most 16 deep, from at most 256 declarations. A billion-laughs document
+  breaches the limit, a named error like every limit's (a panic in Go and
+  Rust, an exception in Java and C#). The `nodes` and `tree-depth` limits
+  apply as they do to HTML. A compiler runs before any engine, so it reads
+  these from the environment, or from what an engine has installed on the
+  calling thread (the CLI compiles under its `--limit` values).
 - **Errors.** The first well-formedness or namespace error is fatal, as XML
   1.0 2.8 requires, and it is reported with its line and column, counted in
-  characters. There is no recovery and no fallback to the HTML parser.
+  characters. There is no recovery and no fallback to the HTML parser. Every
+  host says the same sentence, worded by kin, after the `nome: tree: ` all
+  tree refusals start with: `nome: tree: not well-formed XML at line 3,
+  column 6: not well-formed or not namespace-well-formed`.
 
 ```go unverified: bb xhtml runs this compile in all four hosts
 compiler := nome.CompilerFor("application/xhtml+xml") // nil when built with -tags nome_noxhtml
-tree, err := compiler.Compile(source)                  // *nome.XMLError{Line, Column, Reason} when malformed
+tree, err := compiler.Compile(source)                  // *nome.XMLError{Line, Column, Reason} when malformed; errors.Is(err, nome.ErrTree)
 if err != nil { return err }
 doc := engine.ExpandTree(tree)
 ```

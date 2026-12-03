@@ -3083,6 +3083,11 @@ func packsFromEnv() *nomeapi.Packs {
 	p := nomeapi.NewPacks().SetMode(mode).SetFetcher(nomeapi.HTTPPackFetcher()).SetCacheDir(os.Getenv("NOME_PACK_CACHE"))
 	// D1473: NOME_PACK_REQUIRED=1 fails the render on a request left unanswered.
 	p.SetRequired(os.Getenv("NOME_PACK_REQUIRED") == "1")
+	// D1478: NOME_PACK_CACHE_LIMIT caps the cache, in bytes.
+	if l := os.Getenv("NOME_PACK_CACHE_LIMIT"); l != "" {
+		n, _ := strconv.ParseInt(l, 10, 64)
+		p.SetCacheLimit(n)
+	}
 	if m := os.Getenv("NOME_PACK_MIRRORS"); m != "" {
 		p.SetMirrors(strings.Split(m, ","), true)
 	}

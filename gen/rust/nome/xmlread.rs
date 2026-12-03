@@ -4,6 +4,7 @@
 use crate::nome::cssnamespace::*;
 use crate::nome::dom::*;
 use crate::nome::dombuild::*;
+use crate::nome::limits::*;
 use crate::nome::svgdata::*;
 use crate::nome::tags::*;
 
@@ -975,17 +976,60 @@ pub fn xr_read(source: &[u8], mut nodes: &mut crate::port::Cells, mut attrs: &mu
     }
     return root;
 }
-pub fn xr_entity_budget() -> i32 {
-    return 1048576;
-}
 pub fn xe_encoding() -> i32 {
     return 1;
 }
 pub fn xe_not_well_formed() -> i32 {
     return 2;
 }
-pub fn xe_entity_budget() -> i32 {
-    return 3;
+pub(crate) static XR_PHRASES: [i32; 171] = [
+    5, 11, 28, 39, 9, 48, 2, 50, 77, 127, 44, 110, 111, 116, 32, 119,
+    101, 108, 108, 45, 102, 111, 114, 109, 101, 100, 32, 88, 77, 76, 32, 97,
+    116, 32, 108, 105, 110, 101, 32, 44, 32, 99, 111, 108, 117, 109, 110, 32,
+    58, 32, 116, 104, 101, 32, 98, 121, 116, 101, 115, 32, 97, 114, 101, 32,
+    110, 111, 116, 32, 85, 84, 70, 45, 56, 32, 111, 114, 32, 66, 79, 77,
+    45, 109, 97, 114, 107, 101, 100, 32, 85, 84, 70, 45, 49, 54, 44, 32,
+    111, 114, 32, 104, 111, 108, 100, 32, 97, 32, 99, 104, 97, 114, 97, 99,
+    116, 101, 114, 32, 88, 77, 76, 32, 102, 111, 114, 98, 105, 100, 115, 110,
+    111, 116, 32, 119, 101, 108, 108, 45, 102, 111, 114, 109, 101, 100, 32, 111,
+    114, 32, 110, 111, 116, 32, 110, 97, 109, 101, 115, 112, 97, 99, 101, 45,
+    119, 101, 108, 108, 45, 102, 111, 114, 109, 101, 100
+];
+pub(crate) fn xr_say(mut out: &mut Vec<u8>, k: i32) -> i32 {
+    let start: i32 = XR_PHRASES[(1 + (k * 2)) as usize];
+    let n: i32 = XR_PHRASES[(2 + (k * 2)) as usize];
+    let mut i: i32 = 0;
+    while i < n {
+        crate::port::bytes_push(out, XR_PHRASES[(start + i) as usize]);
+        i += 1;
+    }
+    return 0;
+}
+pub(crate) fn xr_number(mut out: &mut Vec<u8>, n: i32) -> i32 {
+    if n >= 10 {
+        xr_number(out, n / 10);
+    }
+    crate::port::bytes_push(out, 48 + (n % 10));
+    return 0;
+}
+pub fn xr_error_text(err: &mut crate::port::Cells, mut out: &mut Vec<u8>) -> i32 {
+    // Why `xr-document` refused a document (`err` as it left it), as
+    // the sentence every host reports after `nome: tree: `; nothing for
+    // a document it read.
+    if crate::port::cells_len(err) < 3 {
+        return 0;
+    }
+    xr_say(out, 0);
+    xr_number(out, crate::port::cells_at(err, 1));
+    xr_say(out, 1);
+    xr_number(out, crate::port::cells_at(err, 2));
+    xr_say(out, 2);
+    if crate::port::cells_at(err, 0) == xe_encoding() {
+        xr_say(out, 3);
+    } else {
+        xr_say(out, 4);
+    }
+    return 0;
 }
 pub(crate) fn xr_line_col(s: &mut crate::port::Cells, pos: i32, mut err: &mut crate::port::Cells, kind: i32) -> i32 {
     // `err` as kind, line, column (both from 1, in code points of the
@@ -1021,7 +1065,7 @@ pub fn xr_document(source: &[u8], mut nodes: &mut crate::port::Cells, mut attrs:
     let ctl: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut root: i32 = -1;
     let wide: i32 = xr_wide(source);
-    xr_ctl(ctl, 1, 2147483647, xr_entity_budget());
+    xr_ctl(ctl, 1, 2147483647, lk_bound(lk_entities()));
     if xr_source(source, s, 1) == 0 {
         xr_line_col(s, crate::port::cells_len(s), err, xe_encoding());
         crate::port::cells_drop(nodes, 0);
@@ -1032,10 +1076,10 @@ pub fn xr_document(source: &[u8], mut nodes: &mut crate::port::Cells, mut attrs:
     root = xr_parse(s, nodes, attrs, text, wide, ctl);
     if root < 0 {
         if crate::port::cells_at(ctl, 2) < 0 {
-            xr_line_col(s, crate::port::cells_at(ctl, 3), err, xe_entity_budget());
-        } else {
-            xr_line_col(s, crate::port::cells_at(ctl, 3), err, xe_not_well_formed());
+            let bound: i32 = lk_bound(lk_entities());
+            crate::port::limit_breach_at(lk_entities(), lk_actual((bound as i64) + (1 as i64)), bound);
         }
+        xr_line_col(s, crate::port::cells_at(ctl, 3), err, xe_not_well_formed());
         crate::port::cells_drop(nodes, 0);
         crate::port::cells_drop(attrs, 0);
         crate::port::cells_drop(text, 0);

@@ -4,11 +4,13 @@
   [nome.lang :refer [I32 I64 Cells new-cells i32 i64]]
   [nome.port :refer [cells-at cells-len]]
   [nome.test :refer [deftest assert-eq text-blob]]
-  [nome.limits :refer [lk-count lk-default lk-find lk-pixels lk-pixels-total lk-fetches lk-tree-depth lk-import-depth lk-stage-ms lk-pixel-area lk-budget-init lk-budget-value lk-budget-set lk-charge-pixels lk-budget-copy lk-effective lk-nodes]]
+  [nome.limits :refer [lk-count lk-default lk-find lk-pixels lk-pixels-total lk-fetches lk-tree-depth lk-import-depth lk-stage-ms lk-entities lk-pixel-area lk-budget-init lk-budget-value lk-budget-set lk-charge-pixels lk-budget-copy lk-effective lk-nodes]]
   [nome.resourcepolicy :refer [rr-charge]]
   [kin.lang :refer [let]]))
 (deftest test-limits-catalog-is-complete-and-stable
- (assert-eq (lk-count) 13 "catalog includes six production bounds")
+ (assert-eq (lk-count) 14 "catalog includes six production bounds and D1478's entities")
+ (assert-eq (lk-default (lk-entities)) 1048576 "a megabyte of entity replacement text")
+ (assert-eq (lk-find (text-blob "entities")) 13 "the XHTML compiler's entity budget")
  (assert-eq (lk-default (lk-pixels)) 67108864 "64 Mpx per image")
  (assert-eq (lk-default (lk-pixels-total)) 268435456 "256 Mpx per document")
  (assert-eq (lk-default (lk-fetches)) 1024 "external attempts")

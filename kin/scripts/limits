@@ -157,9 +157,9 @@ agree() {                       # agree <label> <expected-substring>
   esac
 }
 
-for name in ROUNDS DEPTH NODES BYTES PAGES RESOURCE EXPANSIONS PIXELS PIXELS_TOTAL FETCHES TREE_DEPTH IMPORT_DEPTH STAGE_MS; do unset "NOME_LIMIT_$name"; done
+for name in ROUNDS DEPTH NODES BYTES PAGES RESOURCE EXPANSIONS PIXELS PIXELS_TOTAL FETCHES TREE_DEPTH IMPORT_DEPTH STAGE_MS ENTITIES; do unset "NOME_LIMIT_$name"; done
 run_all catalog
-agree "all thirteen native defaults equal kin's catalog" "no breach"
+agree "all fourteen native defaults equal kin's catalog" "no breach"
 
 for pair in "rounds ROUNDS 1" "nodes NODES 10" "pages PAGES 2" \
             "bytes BYTES 10" "resource RESOURCE 10" \
@@ -170,7 +170,7 @@ for pair in "rounds ROUNDS 1" "nodes NODES 10" "pages PAGES 2" \
             "prod-pixels-jp2 PIXELS 0" "prod-pixels-svg PIXELS 0" \
             "prod-pixels-total PIXELS_TOTAL 13" "prod-fetches FETCHES 1" \
             "prod-tree-depth TREE_DEPTH 0" "prod-import-depth IMPORT_DEPTH 0" \
-            "prod-stage-ms STAGE_MS 0"; do
+            "prod-stage-ms STAGE_MS 0" "entities ENTITIES 10"; do
   set -- $pair
   scenario=$1; name=$2; low=$3
   if [ -n "$selection" ] && [ "$selection" != "$scenario" ]; then continue; fi

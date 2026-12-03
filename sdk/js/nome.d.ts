@@ -114,7 +114,8 @@ export declare class Config {
   /** A file the PDF carries (D1300); see docs/settings.md. */
   attach(name: string, data: Uint8Array | string, options?: { mime?: string; relationship?: string; description?: string; modified?: string }): this;
   /** Bound names: rounds, depth, nodes, bytes, pages, resource, expansions,
-   * pixels, pixels-total, fetches, tree-depth, import-depth, stage-ms. */
+   * pixels, pixels-total, fetches, tree-depth, import-depth, stage-ms,
+   * entities. */
   limit(name: string, value: number): this;
   /** An extra sheet at an origin: 0 user-agent, 1 user, 2 author (SPEC §3.1). */
   sheet(css: string, origin: number): this;
@@ -421,6 +422,12 @@ export interface PackCache {
   get(sha256: string): Promise<Uint8Array | null>;
   put(sha256: string, bytes: Uint8Array): Promise<void>;
   delete?(sha256: string): Promise<void>;
+  /** D1478: the file's size and modification time in microseconds; with `memo` and `setMemo`, an unchanged file is not hashed again. */
+  stat?(sha256: string): Promise<{ size: number; mtime: bigint } | null>;
+  memo?(sha256: string): Promise<Uint8Array | null>;
+  setMemo?(sha256: string, bytes: Uint8Array): Promise<void>;
+  /** D1478: every cached file and its last use (microseconds), for `Packs.cacheLimit`. */
+  list?(): Promise<{ sha: string; size: number; used: bigint }[]>;
 }
 /** emon's pack SDK, for nome (D1462; docs/settings.md "Pack requests"). */
 export declare class Packs {
@@ -438,6 +445,8 @@ export declare class Packs {
   required(on?: boolean): this;
   fetcher(f: PackFetcher | null): this;
   cache(c: PackCache | null): this;
+  /** D1478: caps a cache that can `list` at `bytes`, least recently used first; 0 (the default) is no cap. */
+  cacheLimit(bytes: number): this;
   mirrors(list: string[], replace?: boolean): this;
   catalogue(tsv: Uint8Array | string | null): this;
   /** Answers an unsubscribe; an event callback answering true cancels the download. */

@@ -808,6 +808,7 @@ fn limit_spec(kind: i32) -> (&'static str, i32) {
         10 => ("TREE_DEPTH", 128),
         11 => ("IMPORT_DEPTH", 32),
         12 => ("STAGE_MS", 300000),
+        13 => ("ENTITIES", 1048576),
         _ => ("UNKNOWN", 0),
     }
 }

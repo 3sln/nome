@@ -18,8 +18,9 @@
 ;; 2 the entity budget left, 3 where the construct being read began (the
 ;; error's position), 4 spare.
 (ns nome.xmlread
-  (:require [nome.lang :refer [I32 Blob Cells new-cells]]
-            [nome.port :refer [blob-u8 blob-len cells-at cells-len cells-push cells-set cells-drop]]
+  (:require [nome.lang :refer [I32 Blob Cells Bytes new-cells bytes-push i64]]
+            [nome.port :refer [blob-u8 blob-len cells-at cells-len cells-push cells-set cells-drop limit-breach-at]]
+            [nome.limits :refer [lk-bound lk-entities lk-actual]]
             [nome.dom :refer [new-node new-element append-child add-attr attr-put attr-at node-at node-put
                               nk-document nk-text nk-comment nk-pi nf-data nf-data-span nf-doc-type dt-xml nf-ns nf-tag nf-start nf-span nf-parent nf-attrs
                               af-name af-name-span af-value af-value-span af-next af-ns]]
@@ -29,7 +30,7 @@
             [nome.svgdata :refer [sd-is sd-eq sd-white sn-svg-uri sn-xlink-uri sn-xml-uri sn-xmlns-uri
                                   sn-version sn-encoding sn-standalone sn-yes sn-no sn-upper-utf8 sn-utf8 sn-upper-utf16 sn-utf16 sn-system sn-public
                                   sn-xml sn-xmlns sn-amp sn-lt sn-gt sn-apos sn-quot sn-doctype sn-entity]]
-            [kin.lang :refer [defn declarefn return let set while if do comment + - * quot rem < > <= >= == != and or]]))
+            [kin.lang :refer [defdata defn declarefn return let set while if do comment + - * quot rem < > <= >= == != and or]]))
 (defn ^I32 xr-char [^Cells s ^I32 at]
   (if (or (< at 0) (>= at (cells-len s))) (return -1)) (return (cells-at s at)))
 (defn ^I32 xr-valid [^I32 cp]
@@ -416,14 +417,39 @@
 
 ;; ------------------------------------------------------- the XHTML compiler
 
-;; How many code points entity replacement may read in one document: a
-;; megabyte, which no real document's entities approach and which a
-;; billion-laughs document (10^9) reaches in its first millionth.
-(defn ^:pub ^I32 xr-entity-budget [] (return 1048576))
+;; How many code points entity replacement may read in one document is the
+;; `entities` LIMIT (D1478, SPEC 5.5; `lk-entities`, NOME_LIMIT_ENTITIES): a
+;; megabyte by default, which no real document's entities approach and which
+;; a billion-laughs document (10^9) reaches in its first millionth. Running
+;; out is a named breach, as every bound's is, not an XML error.
 ;; The error kinds `xr-document` reports.
 (defn ^:pub ^I32 xe-encoding [] (return 1))
 (defn ^:pub ^I32 xe-not-well-formed [] (return 2))
-(defn ^:pub ^I32 xe-entity-budget [] (return 3))
+
+;; D1478: THE ERROR'S WORDS ARE KIN'S, so every host says one sentence (Go,
+;; Java and C# said `nome: not well-formed XML...` where Rust, C and JS said
+;; `nome: tree: not well-formed XML...`); a host adds only `nome: tree: `.
+(defdata xr-phrases
+  :emitter nome.lang/phrases
+  :data ["not well-formed XML at line " ", column " ": "
+         "the bytes are not UTF-8 or BOM-marked UTF-16, or hold a character XML forbids"
+         "not well-formed or not namespace-well-formed"]
+  :accessors {^I32 xr-phrase-at [^I32 ignored ^I32 i]})
+(defn ^I32 xr-say [^:mut ^Bytes out ^I32 k]
+  (let [^I32 start (xr-phrase-at 0 (+ 1 (* k 2))) ^I32 n (xr-phrase-at 0 (+ 2 (* k 2))) ^:mut ^I32 i 0]
+    (while (< i n) (do (bytes-push out (xr-phrase-at 0 (+ start i))) (set i (+ i 1)))))
+  (return 0))
+(declarefn xr-number)
+(defn ^I32 xr-number [^:mut ^Bytes out ^I32 n]
+  (if (>= n 10) (xr-number out (quot n 10))) (bytes-push out (+ 48 (rem n 10))) (return 0))
+(defn ^:pub ^I32 xr-error-text [^Cells err ^:mut ^Bytes out]
+  (comment "Why `xr-document` refused a document (`err` as it left it), as")
+  (comment "the sentence every host reports after `nome: tree: `; nothing for")
+  (comment "a document it read.")
+  (if (< (cells-len err) 3) (return 0))
+  (xr-say out 0) (xr-number out (cells-at err 1)) (xr-say out 1) (xr-number out (cells-at err 2)) (xr-say out 2)
+  (if (== (cells-at err 0) (xe-encoding)) (xr-say out 3) (xr-say out 4))
+  (return 0))
 
 (defn ^I32 xr-line-col [^Cells s ^I32 pos ^:mut ^Cells err ^I32 kind]
   (comment "`err` as kind, line, column (both from 1, in code points of the")
@@ -443,7 +469,7 @@
   (comment "0 answered; or -1 with `err` holding kind, line and column.")
   (cells-drop nodes 0) (cells-drop attrs 0) (cells-drop text 0) (cells-drop err 0)
   (let [^Cells s (new-cells) ^Cells ctl (new-cells) ^:mut ^I32 root -1 ^I32 wide (xr-wide source)]
-    (xr-ctl ctl 1 2147483647 (xr-entity-budget))
+    (xr-ctl ctl 1 2147483647 (lk-bound (lk-entities)))
     (if (== (xr-source source s 1) 0)
       (do (xr-line-col s (cells-len s) err (xe-encoding))
           (cells-drop nodes 0) (cells-drop attrs 0) (cells-drop text 0)
@@ -451,8 +477,9 @@
     (set root (xr-parse s nodes attrs text wide ctl))
     (if (< root 0)
       (do (if (< (cells-at ctl 2) 0)
-            (xr-line-col s (cells-at ctl 3) err (xe-entity-budget))
-            (xr-line-col s (cells-at ctl 3) err (xe-not-well-formed)))
+            (let [^I32 bound (lk-bound (lk-entities))]
+              (limit-breach-at (lk-entities) (lk-actual (+ (i64 bound) (i64 1))) bound)))
+          (xr-line-col s (cells-at ctl 3) err (xe-not-well-formed))
           (cells-drop nodes 0) (cells-drop attrs 0) (cells-drop text 0)
           (return -1)))
     (db-finish nodes attrs text 0)

@@ -243,12 +243,12 @@ pub fn fz_probe(kind: i32, src: &[u8]) -> i32 {
     }
     return digest;
 }
-pub(crate) static FZ_LIMITS: [i32; 13] = [8, 8, 4096, 8388608, 16, 2097152, 64, 1048576, 4194304, 8, 32, 4, 300000];
+pub(crate) static FZ_LIMITS: [i32; 14] = [8, 8, 4096, 8388608, 16, 2097152, 64, 1048576, 4194304, 8, 32, 4, 300000, 65536];
 pub fn fz_max_input() -> i32 {
     return 65536;
 }
 pub fn fz_limit(kind: i32) -> i32 {
-    if (kind < 0) || (kind > 12) {
+    if (kind < 0) || (kind > 13) {
         return 1000;
     }
     return FZ_LIMITS[(kind) as usize];

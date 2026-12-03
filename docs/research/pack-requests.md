@@ -186,15 +186,9 @@ a document that needs nothing, and for any document without `Packs`.
 - ~~A strict setting~~ (D1473, section 7).
 - ~~`nome resources fetch` asks one URL~~ (D1473, section 7).
 - Status summaries and a JSON snapshot (emon's `PackSummary`, `status_json`).
-- Cache eviction (emon has none either) and an mtime memo for re-verifying
-  large cached faces: not done in D1473. The memo's trade-off, for whoever
-  takes it: a `HEX.ok` sidecar holding the file's size and mtime would let a
-  host skip the SHA-256 of a 16 MB CJK face on every process start (a pure
-  kin digest of 16 MB is the cost), at the price of trusting a file whose
-  size and mtime an attacker kept while changing its bytes -- the cache is
-  the user's own directory, so that is a local attacker who could equally
-  replace the binary. Eviction wants a size cap and a least-recently-used
-  order (atime is unreliable; touch on use), shared with the CLI's `prune`.
+- ~~Cache eviction and an mtime memo~~ (D1478, section 8). Left: a cap in
+  the C API (`nome_config_packs` takes no more arguments; a new call is
+  wanted), and `nome resources prune --max-bytes`.
 
 ## 7. D1473: the language's pack, a required mode, the CLI's URLs
 
@@ -232,3 +226,30 @@ a document that needs nothing, and for any document without `Packs`.
   jsDelivr for a GitHub raw URL, then `--mirror` bases or templates -- and
   tries them in order (HTTPS only, as the store always was), a 404, transport
   error or wrong byte moving to the next.
+
+## 8. D1478: the cache's memo and its limit
+
+**The memo.** Section 6's trade-off, taken. Not a `HEX.ok` beside the file
+but `ROOT/resources/memo/HEX`, so `resources/sha256/` still holds only cached
+files (the CLI's `list`, `verify` and `prune` walk it). Its text is kin's
+(`pq-memo`): `nome-pack-memo SIZE MTIME`, the modification time in
+microseconds since 1970 -- the finest unit all five hosts read (Go
+`UnixMicro`, Rust `as_micros`, Java `FileTime.to(MICROSECONDS)`, C# ticks / 10,
+node's BigInt `mtimeNs / 1000n`), so a memo one host wrote another trusts.
+`pq-memo-trusted` answers 1 only when the memo is exactly the one `pq-memo`
+writes for the file's stat now and the size is the pinned one; anything else
+-- a moved time, another size, a memo cut short, none -- is hashed again
+(`pq-verify`) and, when it passes, the memo rewritten; a failure removes the
+file and its memo. A trusted read emits no `verifying` status, which is how
+`bb packs` sees the memo work. The residual risk is section 6's: bytes
+changed under a kept size and time are used (the gate shows it, with a
+comment byte changed); the cache is the user's own directory.
+
+**The limit.** Off by default; set, it is checked after every write. A
+file's last use is its memo's modification time, because each host rewrites
+the memo on every use: atime is unreliable, and touching the cached file
+itself would move the time the memo vouches for. The host lists
+`USE SIZE HEX` a line; kin (`pq-evict`) names what goes: the oldest use
+first, the lower digest on a tie, never the file just written, until the
+rest fit. Sizes and times are 64-bit in kin.
+

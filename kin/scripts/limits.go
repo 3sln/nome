@@ -136,6 +136,12 @@ func main() {
 				carried = r.Charged()
 			}
 		})
+	// D1478: THE XHTML COMPILER'S ENTITY BUDGET, a limit: sixteen code
+	// points of replacement text against a bound of ten.
+	case "entities":
+		msg = caught(func() {
+			nome.CompilerFor("application/xhtml+xml").Compile([]byte("<!DOCTYPE a [<!ENTITY x '0123456789ABCDEF'>]><a>&x;</a>"))
+		})
 	case "bytes", "resource":
 		msg = caught(func() {
 			r := resources.New("")

@@ -678,6 +678,23 @@ them, emon's pack SDK in nome's names:
   `~/Library/Caches/nome`, `%LOCALAPPDATA%\nome\cache`, `~/.cache/nome`);
   the JavaScript SDK uses Cache Storage, IndexedDB or that directory under
   node, or a cache the embedder supplies (`get`, `put`, `delete`).
+- **Memo** (D1478). Beside each cached file, `ROOT/resources/memo/HEX` holds
+  the size and modification time (microseconds) the file had when it was last
+  hashed or written (`nome-pack-memo SIZE MTIME`, kin's `pq-memo`). A later
+  read whose file has that size, that time and the pinned size is used
+  without hashing it again (no `verifying` status); any other is hashed and
+  the memo rewritten. The residual risk is bytes changed under a kept size and
+  time, which only a writer to the user's own cache can do (one who could as
+  well replace the program); `nome resources verify` hashes everything. The
+  node directory cache keeps memos too (`stat`, `memo`, `setMemo`); Cache
+  Storage and IndexedDB hash every read.
+- **Cache limit** (D1478, off by default). Go `SetCacheLimit(bytes)`, Rust
+  `.cache_limit(bytes)`, Java `cacheLimit(bytes)`, C# `CacheLimit(bytes)`, JS
+  `.cacheLimit(bytes)` (a cache with `list`, as the node directory's), the CLI's
+  `--cache-limit BYTES`, the pod's eighth `config-packs` argument: after a file
+  is written, the least recently used other files are deleted until the cache
+  fits (kin's `pq-evict`; a use is the memo's time, rewritten on every use,
+  else the file's own; never the file just written). The C API has no cap yet.
 - **Status** (`PackStatus`): missing 0, queued 1, downloading 2, verifying 3,
   ready 4 (with `source` memory, cache, provided or download), failed 5,
   declined 6. **Events** (`PackEvent`, downloads): start 1, progress 2, done

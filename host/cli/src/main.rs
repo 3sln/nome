@@ -7,12 +7,12 @@ use nome::{Config, Engine, Medium, resources, migrate_prince, packs, compiler_fo
 use std::{env, fs, path::PathBuf};
 use store::{Kind, Store};
 const VERSION: &str = "0.1.0";
-const USAGE: &str = "nome input.html|input.xhtml -o out.pdf|out.png|out.svg [--format pdf|png|svg] [--input-format html|xhtml] [--setting NAME=VALUE] [--impose booklet|nup=N|none] [--limit NAME=INTEGER] [--root DIR] [--allow-host HOST] [--attach FILE[,RELATIONSHIP[,MIME[,DESCRIPTION]]]] [--output-intent PROFILE.icc] [--hyphenation TAG=PATH[:FORMAT]] [--segmentation TAG=PATH] [--font-pack NAME[=PATH]] [--pack NAME|PATH] [--offline|--no-fetch] [--accept-licences] [--fetch-fonts] [--require-packs] [--mirror URL] [--lockfile PATH] [--catalogue PATH] [--prince-compat] [--threads N]\n       nome resources list|fetch|verify|pin|prune [ID|TAG...] [--all] [--offline] [--mirror URL] [--lockfile PATH] [--catalogue PATH]\n       nome migrate --from prince input.css [-o output.css]";
+const USAGE: &str = "nome input.html|input.xhtml -o out.pdf|out.png|out.svg [--format pdf|png|svg] [--input-format html|xhtml] [--setting NAME=VALUE] [--impose booklet|nup=N|none] [--limit NAME=INTEGER] [--root DIR] [--allow-host HOST] [--attach FILE[,RELATIONSHIP[,MIME[,DESCRIPTION]]]] [--output-intent PROFILE.icc] [--hyphenation TAG=PATH[:FORMAT]] [--segmentation TAG=PATH] [--font-pack NAME[=PATH]] [--pack NAME|PATH] [--offline|--no-fetch] [--accept-licences] [--fetch-fonts] [--require-packs] [--cache-limit BYTES] [--mirror URL] [--lockfile PATH] [--catalogue PATH] [--prince-compat] [--threads N]\n       nome resources list|fetch|verify|pin|prune [ID|TAG...] [--all] [--offline] [--mirror URL] [--lockfile PATH] [--catalogue PATH]\n       nome migrate --from prince input.css [-o output.css]";
 const RESOURCES_USAGE: &str = "nome resources list                 the catalogue, what is cached and what is locked
 nome resources fetch ID|TAG|PACK... download into the cache (a pack: its members; none named: the lockfile's; --all: every entry)
 nome resources verify [ID|TAG...]   re-check cached files' size and SHA-256, and that locked ones are cached
 nome resources pin ID|TAG|PACK...   lock exactly these resources (a pack: its members) in ./nome-resources.lock (or --lockfile)
-nome resources prune [--all]        delete cached files no catalogue entry or lock names (--all: not locked)
+nome resources prune [--all]        delete cached files no catalogue entry or lock names (--all: not locked), and their memos
 options: --offline (never use the network), --mirror URL (after the catalogue's URLs; a base, asked as BASE/sha256/HEX, or a template with {sha}, {id}, {name}), --lockfile PATH, --catalogue PATH
 cache: NOME_CACHE_DIR, else $XDG_CACHE_HOME/nome, ~/Library/Caches/nome (macOS), %LOCALAPPDATA%\\nome\\cache (Windows), ~/.cache/nome";
 
@@ -85,10 +85,11 @@ fn render_once(cfg: &mut Config, source: &Input, packs: Option<&packs::Packs>) -
 /// terminal, declined otherwise -- and its licence and URL are shown either
 /// way. Font packs are fetched only with `--fetch-fonts` (a cached one is
 /// used). Downloads and cache repairs are reported on standard error.
-fn cli_packs(offline: bool, accept: bool, fonts: bool, catalogue: Option<Vec<u8>>, root: PathBuf, mirrors: &[String]) -> packs::Packs {
+fn cli_packs(offline: bool, accept: bool, fonts: bool, catalogue: Option<Vec<u8>>, root: PathBuf, mirrors: &[String], limit: u64) -> packs::Packs {
     use packs::*;
     use std::cell::RefCell;
-    let mut p = Packs::new().mode(if offline { Mode::Cache } else { Mode::Auto }).fetcher(curl_fetcher()).cache_dir(Some(root));
+    let mut p = Packs::new().mode(if offline { Mode::Cache } else { Mode::Auto }).fetcher(curl_fetcher()).cache_dir(Some(root))
+        .cache_limit(limit);
     if !mirrors.is_empty() { p = p.mirrors(&mirrors.iter().map(String::as_str).collect::<Vec<_>>(), false); }
     if let Some(c) = catalogue { p = p.catalogue(c); }
     p = p.on_pack_needed(move |r: &PackRequest| {
@@ -192,12 +193,19 @@ fn run() -> Result<(), String> {
     let (mut offline, mut lockfile, mut catalogue) = (false, None, None);
     let (mut accept_licences, mut fetch_fonts, mut require_packs) = (false, false, false);
     let mut mirrors: Vec<String> = Vec::new();
+    let mut cache_limit: u64 = 0;
     let mut input_format: Option<String> = None;
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--version" => { println!("nome {VERSION}"); return Ok(()); }
             // D1473: a request that ends without its bytes fails the render.
             "--require-packs" => require_packs = true,
+            // D1478: the cache's size cap; after a download the least
+            // recently used files go until it fits.
+            "--cache-limit" => {
+                let v = args.next().ok_or_else(|| format!("{arg} requires a value"))?;
+                cache_limit = v.parse().map_err(|_| format!("--cache-limit {v}: a number of bytes"))?;
+            }
             "--mirror" => mirrors.push(args.next().ok_or_else(|| format!("{arg} requires a value"))?.clone()),
             // D1462: copyleft-only resources are fetched only with consent.
             "--accept-licences" | "--accept-licence" => accept_licences = true,
@@ -307,6 +315,9 @@ fn run() -> Result<(), String> {
         let bytes = fs::read(&input).map_err(|e| e.to_string())?;
         let compiler = compiler_for("application/xhtml+xml")
             .ok_or("this nome was built without the XHTML compiler (the `noxhtml` feature); use --input-format html to read the file as HTML")?;
+        // D1478: under the configured limits (`--limit entities=N`), which
+        // an engine installs on this thread; the compiler runs before any.
+        let _limits = Engine::new(&cfg);
         compiler.compile(&bytes).map_err(|e| format!("{}: {e}", input.display()))?;
         Input::Xhtml(bytes)
     } else {
@@ -378,7 +389,7 @@ fn run() -> Result<(), String> {
     // already says what this render may use -- and the render again.
     let packs = if store.lock.is_none() {
         let text = match &catalogue { Some(p) => Some(fs::read(p).map_err(|e| format!("{}: {e}", p.display()))?), None => None };
-        Some(cli_packs(offline, accept_licences, fetch_fonts, text, store::cache_root()?, &mirrors))
+        Some(cli_packs(offline, accept_licences, fetch_fonts, text, store::cache_root()?, &mirrors, cache_limit))
     } else { None };
     let (mut bytes, mut glyphs, mut missing, prince, answered) = render_once(&mut cfg, &source, packs.as_ref());
     if answered > 0 {
@@ -592,6 +603,10 @@ fn resources_command(argv: &[String]) -> Result<(), String> {
             }
             for entry in fs::read_dir(store.cache.dir.join("tmp")).into_iter().flatten().flatten() {
                 if fs::remove_file(entry.path()).is_ok() { removed += 1; }
+            }
+            // D1478: a memo whose file is gone vouches for nothing.
+            for entry in fs::read_dir(store.cache.dir.join("memo")).into_iter().flatten().flatten() {
+                if !store.cache.dir.join("sha256").join(entry.file_name()).is_file() { let _ = fs::remove_file(entry.path()); }
             }
             println!("removed {removed} file(s) from {}", store.cache.dir.display());
             Ok(())

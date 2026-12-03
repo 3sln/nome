@@ -797,6 +797,8 @@ func limitSpec(kind int32) (string, int32) {
 		return "IMPORT_DEPTH", 32
 	case 12:
 		return "STAGE_MS", 300000
+	case 13:
+		return "ENTITIES", 1048576
 	}
 	return "UNKNOWN", 0
 }

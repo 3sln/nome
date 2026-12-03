@@ -7,7 +7,9 @@ namespace nome;
 public static class Limitstest {
     [Xunit.Fact]
     public static void TestLimitsCatalogIsCompleteAndStable() {
-        nome.Port.AssertEq(Limits.LkCount(), 13, "catalog includes six production bounds");
+        nome.Port.AssertEq(Limits.LkCount(), 14, "catalog includes six production bounds and D1478's entities");
+        nome.Port.AssertEq(Limits.LkDefault(Limits.LkEntities()), 1048576, "a megabyte of entity replacement text");
+        nome.Port.AssertEq(Limits.LkFind(nome.Port.TextBlob("entities")), 13, "the XHTML compiler's entity budget");
         nome.Port.AssertEq(Limits.LkDefault(Limits.LkPixels()), 67108864, "64 Mpx per image");
         nome.Port.AssertEq(Limits.LkDefault(Limits.LkPixelsTotal()), 268435456, "256 Mpx per document");
         nome.Port.AssertEq(Limits.LkDefault(Limits.LkFetches()), 1024, "external attempts");

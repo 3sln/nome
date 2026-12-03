@@ -1357,6 +1357,28 @@ pub unsafe extern "C" fn nome_pack_verify(dp: *const u8, dn: i32, size: i32, sp:
     nome::packreq::pq_verify(&bytes(dp, dn), size, &bytes(sp, sn))
 }
 
+/// D1478: the cache's memo (`pq-memo`), whether one vouches for a file of this
+/// size and time (`pq-memo-trusted`), and which files a cache over its limit
+/// evicts (`pq-evict`); the JS SDK's `Packs` does the cache's I/O.
+#[no_mangle]
+pub extern "C" fn nome_pack_memo(size: i64, mtime: i64) -> i32 {
+    let mut out = Vec::new();
+    nome::packreq::pq_memo(size, mtime, &mut out);
+    said(String::from_utf8_lossy(&out).into_owned())
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_pack_memo_trusted(mp: *const u8, mn: i32, size: i64, mtime: i64, pinned: i32) -> i32 {
+    nome::packreq::pq_memo_trusted(&bytes(mp, mn), size, mtime, pinned)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_pack_evict(lp: *const u8, ln: i32, limit: i64, kp: *const u8, kn: i32) -> i32 {
+    let mut out = Vec::new();
+    nome::packreq::pq_evict(&bytes(lp, ln), limit, &bytes(kp, kn), &mut out);
+    said(String::from_utf8_lossy(&out).into_owned())
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn nome_pack_note(what: i32, ip: *const u8, in_: i32, dp: *const u8, dn: i32,
                                         fp: *const u8, fln: i32) -> i32 {

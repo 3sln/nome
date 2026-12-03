@@ -444,6 +444,7 @@ public static class Port {
             case 10: return "TREE_DEPTH";
             case 11: return "IMPORT_DEPTH";
             case 12: return "STAGE_MS";
+            case 13: return "ENTITIES";
             default: return "UNKNOWN";
         }
     }
@@ -463,6 +464,7 @@ public static class Port {
             case 10: return 128;
             case 11: return 32;
             case 12: return 300000;
+            case 13: return 1048576;
             default: return 0;
         }
     }

@@ -389,10 +389,11 @@ As §3 designed it, with these as-built details:
     at every depth.
   - Errors are three kinds (encoding, not well-formed, entity budget), each
     with a line and column.
-- **The budget is a kin constant (`xr-entity-budget`), not a configurable
-  limit.** It is a safety ceiling in the sense of SPEC 5.5's tree-depth
-  ceiling, and no real document comes near it. Making it a `NOME_LIMIT_*`
-  is a follow-up if ever wanted.
+- **The budget was a kin constant (`xr-entity-budget`), not a configurable
+  limit.** D1478 made it the `entities` limit (`NOME_LIMIT_ENTITIES`,
+  default unchanged); running out is now a named breach, not an XML error,
+  and the errors are two kinds (encoding, not well-formed), worded by kin's
+  `xr-error-text`.
 - **Opt-outs.** Each opt-out is built and checked by `bb xhtml`:
   - Go `-tags nome_noxhtml`;
   - Java without `XhtmlCompiler.java`, found by name through reflection, so

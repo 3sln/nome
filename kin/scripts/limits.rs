@@ -174,6 +174,10 @@ fn main() {
             nome::expand::xd_force(&mut state, &mut reg, &mut port::Cells::new(),
                                    &mut nodes, &mut text, sib);
         }),
+        // D1478: the XHTML compiler's entity budget, a limit.
+        "entities" => caught(|| {
+            let _ = nome_api::compiler_for("application/xhtml+xml").unwrap().compile(b"<!DOCTYPE a [<!ENTITY x '0123456789ABCDEF'>]><a>&x;</a>");
+        }),
         "expansions" => caught(|| {
             let (mut nodes, mut text, mut state, mut reg, el) = expand_setup();
             apply_one(&mut state, &mut nodes, &mut text, el);

@@ -2,13 +2,14 @@
 ;; table (emon's `ad-pack-action`), the fetch policy, the integrity verdict
 ;; and the notes. Digests are FIPS 180-4's own `abc` example.
 (ns nome.packreqtest
-  (:require [nome.lang :refer [I32 Blob Cells Bytes new-cells new-bytes bytes-push bytes-blob bytes-len bytes-at]]
+  (:require [nome.lang :refer [I32 I64 Blob Cells Bytes new-cells new-bytes bytes-push bytes-blob bytes-len bytes-at i64]]
             [nome.port :refer [cells-at cells-len blob-len blob-u8]]
             [nome.test :refer [deftest assert-eq text-blob]]
             [nome.packreq :refer [pq-builtin pq-requests pq-action pq-verify pq-url-ok pq-note pq-font-packs
                                   pq-never pq-cache pq-auto pq-defer pq-fetch pq-provide pq-decline
                                   pq-go-unread pq-go-use pq-go-fetch pq-go-install pq-go-declined pq-go-unavailable
-                                  pq-note-declined pq-note-hash-mismatch pq-required]]
+                                  pq-note-declined pq-note-hash-mismatch pq-required
+                                  pq-memo pq-memo-trusted pq-evict]]
             [kin.lang :refer [defn return let set while if do comment + - * < >= == !=]]))
 
 (defn ^I32 has [^Blob hay ^Blob needle]
@@ -135,3 +136,46 @@
   (let [^Bytes out2 (new-bytes)]
     (pq-note (pq-note-hash-mismatch) (text-blob "font/thai") (text-blob "u: SHA-256 mismatch") (text-blob "f") out2)
     (assert-eq (has (bytes-blob out2) (text-blob "pack-hash-mismatch:font/thai: u: SHA-256 mismatch; fallback: f")) 1 "a detail")))
+
+;; D1478: THE CACHE'S MEMO. A cached file whose size and modification time are
+;; the ones its memo recorded when it was last hashed is trusted without
+;; hashing it again; a changed size or time, a pinned size the file does not
+;; have, or a memo in another form is hashed again.
+(defn ^I32 memo-is [^I64 size ^I64 mtime ^Blob want]
+  (let [^Bytes out (new-bytes) ^:mut ^I32 i 0]
+    (pq-memo size mtime out)
+    (if (!= (bytes-len out) (blob-len want)) (return 0))
+    (while (< i (bytes-len out))
+      (do (if (!= (bytes-at out i) (blob-u8 want i)) (return 0)) (set i (+ i 1))))
+    (return 1)))
+(deftest test-pack-cache-memo
+  (assert-eq (memo-is (i64 16777216) (i64 1764759600123456) (text-blob "nome-pack-memo 16777216 1764759600123456\n")) 1 "the memo's form")
+  (assert-eq (memo-is (i64 0) (i64 0) (text-blob "nome-pack-memo 0 0\n")) 1 "zeros")
+  (assert-eq (memo-is (i64 5) (i64 -3) (text-blob "nome-pack-memo 5 -3\n")) 1 "a time before 1970")
+  (let [^Blob m (text-blob "nome-pack-memo 16777216 1764759600123456\n")]
+    (assert-eq (pq-memo-trusted m (i64 16777216) (i64 1764759600123456) 16777216) 1 "the same size and time: trusted")
+    (assert-eq (pq-memo-trusted m (i64 16777216) (i64 1764759600123457) 16777216) 0 "another time: hashed again")
+    (assert-eq (pq-memo-trusted m (i64 16777215) (i64 1764759600123456) 16777216) 0 "another size: hashed again")
+    (assert-eq (pq-memo-trusted m (i64 16777216) (i64 1764759600123456) 16777215) 0 "not the pinned size: hashed again")
+    (assert-eq (pq-memo-trusted (text-blob "nome-pack-memo 16777216 1764759600123456") (i64 16777216) (i64 1764759600123456) 16777216) 0 "a memo cut short")
+    (assert-eq (pq-memo-trusted (text-blob "") (i64 0) (i64 0) 0) 0 "no memo")))
+
+;; D1478: EVICTION. Over the cap, the least recently used files go first (the
+;; oldest use; the lower digest on a tie) until the rest fit; the file just
+;; written is never evicted, and a cap of 0 or less is no cap.
+(defn ^I32 evicted [^Blob listing ^I64 limit ^Blob keep ^Blob want]
+  (let [^Bytes out (new-bytes) ^:mut ^I32 i 0]
+    (pq-evict listing limit keep out)
+    (if (!= (bytes-len out) (blob-len want)) (return 0))
+    (while (< i (bytes-len out))
+      (do (if (!= (bytes-at out i) (blob-u8 want i)) (return 0)) (set i (+ i 1))))
+    (return 1)))
+(deftest test-pack-cache-eviction
+  (let [^Blob l (text-blob "300 10 cc\n100 10 aa\n200 10 bb\n100 10 a0\n")]
+    (assert-eq (pq-evict l (i64 40) (text-blob "") (new-bytes)) 0 "40 bytes fit a cap of 40")
+    (assert-eq (evicted l (i64 39) (text-blob "") (text-blob "a0\n")) 1 "the oldest use, the lower digest first")
+    (assert-eq (evicted l (i64 20) (text-blob "") (text-blob "a0\naa\n")) 1 "until the rest fit")
+    (assert-eq (evicted l (i64 15) (text-blob "aa") (text-blob "a0\nbb\ncc\n")) 1 "never the one just written")
+    (assert-eq (evicted l (i64 0) (text-blob "") (text-blob "")) 1 "a cap of 0 is none")
+    (assert-eq (evicted l (i64 -1) (text-blob "") (text-blob "")) 1 "nor a negative one")
+    (assert-eq (evicted (text-blob "1764759600123456 3000000000 big\n1764759600123457 1 new") (i64 2147483648) (text-blob "new") (text-blob "big\n")) 1 "sizes and times past 32 bits")))

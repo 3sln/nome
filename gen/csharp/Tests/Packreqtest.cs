@@ -150,4 +150,58 @@ public static class Packreqtest {
         Packreq.PqNote(Packreq.PqNoteHashMismatch(), nome.Port.TextBlob("font/thai"), nome.Port.TextBlob("u: SHA-256 mismatch"), nome.Port.TextBlob("f"), out2);
         nome.Port.AssertEq(Has(nome.Port.BytesBlob(out2), nome.Port.TextBlob("pack-hash-mismatch:font/thai: u: SHA-256 mismatch; fallback: f")), 1, "a detail");
     }
+    internal static int MemoIs(long size, long mtime, byte[] want) {
+        nome.Port.Bytes @out = nome.Port.NewBytes();
+        int i = 0;
+        Packreq.PqMemo(size, mtime, @out);
+        if (nome.Port.BytesLen(@out) != nome.Port.BlobLen(want)) {
+            return 0;
+        }
+        while (i < nome.Port.BytesLen(@out)) {
+            if (nome.Port.BytesAt(@out, i) != nome.Port.BlobU8(want, i)) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    [Xunit.Fact]
+    public static void TestPackCacheMemo() {
+        nome.Port.AssertEq(MemoIs((long) 16777216, (long) 1764759600123456, nome.Port.TextBlob("nome-pack-memo 16777216 1764759600123456\n")), 1, "the memo's form");
+        nome.Port.AssertEq(MemoIs((long) 0, (long) 0, nome.Port.TextBlob("nome-pack-memo 0 0\n")), 1, "zeros");
+        nome.Port.AssertEq(MemoIs((long) 5, (long) -3, nome.Port.TextBlob("nome-pack-memo 5 -3\n")), 1, "a time before 1970");
+        byte[] m = nome.Port.TextBlob("nome-pack-memo 16777216 1764759600123456\n");
+        nome.Port.AssertEq(Packreq.PqMemoTrusted(m, (long) 16777216, (long) 1764759600123456, 16777216), 1, "the same size and time: trusted");
+        nome.Port.AssertEq(Packreq.PqMemoTrusted(m, (long) 16777216, (long) 1764759600123457, 16777216), 0, "another time: hashed again");
+        nome.Port.AssertEq(Packreq.PqMemoTrusted(m, (long) 16777215, (long) 1764759600123456, 16777216), 0, "another size: hashed again");
+        nome.Port.AssertEq(Packreq.PqMemoTrusted(m, (long) 16777216, (long) 1764759600123456, 16777215), 0, "not the pinned size: hashed again");
+        nome.Port.AssertEq(Packreq.PqMemoTrusted(nome.Port.TextBlob("nome-pack-memo 16777216 1764759600123456"), (long) 16777216, (long) 1764759600123456, 16777216), 0, "a memo cut short");
+        nome.Port.AssertEq(Packreq.PqMemoTrusted(nome.Port.TextBlob(""), (long) 0, (long) 0, 0), 0, "no memo");
+    }
+    internal static int Evicted(byte[] listing, long limit, byte[] keep, byte[] want) {
+        nome.Port.Bytes @out = nome.Port.NewBytes();
+        int i = 0;
+        Packreq.PqEvict(listing, limit, keep, @out);
+        if (nome.Port.BytesLen(@out) != nome.Port.BlobLen(want)) {
+            return 0;
+        }
+        while (i < nome.Port.BytesLen(@out)) {
+            if (nome.Port.BytesAt(@out, i) != nome.Port.BlobU8(want, i)) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    [Xunit.Fact]
+    public static void TestPackCacheEviction() {
+        byte[] l = nome.Port.TextBlob("300 10 cc\n100 10 aa\n200 10 bb\n100 10 a0\n");
+        nome.Port.AssertEq(Packreq.PqEvict(l, (long) 40, nome.Port.TextBlob(""), nome.Port.NewBytes()), 0, "40 bytes fit a cap of 40");
+        nome.Port.AssertEq(Evicted(l, (long) 39, nome.Port.TextBlob(""), nome.Port.TextBlob("a0\n")), 1, "the oldest use, the lower digest first");
+        nome.Port.AssertEq(Evicted(l, (long) 20, nome.Port.TextBlob(""), nome.Port.TextBlob("a0\naa\n")), 1, "until the rest fit");
+        nome.Port.AssertEq(Evicted(l, (long) 15, nome.Port.TextBlob("aa"), nome.Port.TextBlob("a0\nbb\ncc\n")), 1, "never the one just written");
+        nome.Port.AssertEq(Evicted(l, (long) 0, nome.Port.TextBlob(""), nome.Port.TextBlob("")), 1, "a cap of 0 is none");
+        nome.Port.AssertEq(Evicted(l, (long) -1, nome.Port.TextBlob(""), nome.Port.TextBlob("")), 1, "nor a negative one");
+        nome.Port.AssertEq(Evicted(nome.Port.TextBlob("1764759600123456 3000000000 big\n1764759600123457 1 new"), (long) 2147483648, nome.Port.TextBlob("new"), nome.Port.TextBlob("big\n")), 1, "sizes and times past 32 bits");
+    }
 }

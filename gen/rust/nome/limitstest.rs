@@ -8,7 +8,9 @@ use crate::nome::resourcepolicy::*;
 
 #[test]
 fn test_limits_catalog_is_complete_and_stable() {
-    crate::port::assert_eq(lk_count(), 13, "catalog includes six production bounds");
+    crate::port::assert_eq(lk_count(), 14, "catalog includes six production bounds and D1478's entities");
+    crate::port::assert_eq(lk_default(lk_entities()), 1048576, "a megabyte of entity replacement text");
+    crate::port::assert_eq(lk_find(&crate::port::text_blob("entities")[..]), 13, "the XHTML compiler's entity budget");
     crate::port::assert_eq(lk_default(lk_pixels()), 67108864, "64 Mpx per image");
     crate::port::assert_eq(lk_default(lk_pixels_total()), 268435456, "256 Mpx per document");
     crate::port::assert_eq(lk_default(lk_fetches()), 1024, "external attempts");

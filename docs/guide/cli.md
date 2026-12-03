@@ -81,7 +81,9 @@ base, asked as `BASE/sha256/HEX`, or a template with `{sha}`, `{id}`,
 `{name}`) is tried after those, by renders and by `nome resources fetch`
 alike (D1473). `--require-packs` makes a render whose request ended without
 its bytes an error that writes nothing (`pack-required: NOTE | NOTE`), its
-hints still printed. `--offline` (or `--no-fetch`)
+hints still printed. `--cache-limit BYTES` caps the cache: after a download
+the least recently used files are deleted until it fits (D1478; never the one
+just downloaded). `--offline` (or `--no-fetch`)
 never uses the network; the warning then names the command that would fetch
 it:
 
@@ -128,8 +130,12 @@ nome resources prune                         # drop stale or partial files
 The cache is per user: `NOME_CACHE_DIR`, else `$XDG_CACHE_HOME/nome`, else
 `~/Library/Caches/nome` (macOS), `%LOCALAPPDATA%\nome\cache` (Windows) or
 `~/.cache/nome`. Files are named by their SHA-256 and checked (size and digest)
-on every read; a download goes to a temporary file, is checked, then renamed,
-over HTTPS only, with no redirect followed. A corrupt file is removed.
+when read; a download goes to a temporary file, is checked, then renamed,
+over HTTPS only, with no redirect followed. A corrupt file is removed. A
+render does not hash a file again while its size and modification time are
+the ones `resources/memo/HEX` recorded when it was last checked (D1478);
+`nome resources verify` always hashes, and `prune` drops memos whose file
+is gone.
 
 **Reproducible builds.** `nome resources pin ID|TAG...` writes
 `nome-resources.lock` in the current directory (or `--lockfile PATH`): exact

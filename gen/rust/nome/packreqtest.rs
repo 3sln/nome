@@ -148,3 +148,57 @@ fn test_pack_notes() {
     pq_note(pq_note_hash_mismatch(), &crate::port::text_blob("font/thai")[..], &crate::port::text_blob("u: SHA-256 mismatch")[..], &crate::port::text_blob("f")[..], out2);
     crate::port::assert_eq(has(&(out2)[..], &crate::port::text_blob("pack-hash-mismatch:font/thai: u: SHA-256 mismatch; fallback: f")[..]), 1, "a detail");
 }
+pub(crate) fn memo_is(size: i64, mtime: i64, want: &[u8]) -> i32 {
+    let out: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let mut i: i32 = 0;
+    pq_memo(size, mtime, out);
+    if ((out).len() as i32) != crate::port::blob_len(want) {
+        return 0;
+    }
+    while i < ((out).len() as i32) {
+        if ((out)[(i) as usize] as i32) != crate::port::blob_u8(want, i) {
+            return 0;
+        }
+        i += 1;
+    }
+    return 1;
+}
+#[test]
+fn test_pack_cache_memo() {
+    crate::port::assert_eq(memo_is(16777216 as i64, 1764759600123456 as i64, &crate::port::text_blob("nome-pack-memo 16777216 1764759600123456\n")[..]), 1, "the memo's form");
+    crate::port::assert_eq(memo_is(0 as i64, 0 as i64, &crate::port::text_blob("nome-pack-memo 0 0\n")[..]), 1, "zeros");
+    crate::port::assert_eq(memo_is(5 as i64, -3 as i64, &crate::port::text_blob("nome-pack-memo 5 -3\n")[..]), 1, "a time before 1970");
+    let m: &[u8] = &crate::port::text_blob("nome-pack-memo 16777216 1764759600123456\n")[..];
+    crate::port::assert_eq(pq_memo_trusted(m, 16777216 as i64, 1764759600123456 as i64, 16777216), 1, "the same size and time: trusted");
+    crate::port::assert_eq(pq_memo_trusted(m, 16777216 as i64, 1764759600123457 as i64, 16777216), 0, "another time: hashed again");
+    crate::port::assert_eq(pq_memo_trusted(m, 16777215 as i64, 1764759600123456 as i64, 16777216), 0, "another size: hashed again");
+    crate::port::assert_eq(pq_memo_trusted(m, 16777216 as i64, 1764759600123456 as i64, 16777215), 0, "not the pinned size: hashed again");
+    crate::port::assert_eq(pq_memo_trusted(&crate::port::text_blob("nome-pack-memo 16777216 1764759600123456")[..], 16777216 as i64, 1764759600123456 as i64, 16777216), 0, "a memo cut short");
+    crate::port::assert_eq(pq_memo_trusted(&crate::port::text_blob("")[..], 0 as i64, 0 as i64, 0), 0, "no memo");
+}
+pub(crate) fn evicted(listing: &[u8], limit: i64, keep: &[u8], want: &[u8]) -> i32 {
+    let out: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let mut i: i32 = 0;
+    pq_evict(listing, limit, keep, out);
+    if ((out).len() as i32) != crate::port::blob_len(want) {
+        return 0;
+    }
+    while i < ((out).len() as i32) {
+        if ((out)[(i) as usize] as i32) != crate::port::blob_u8(want, i) {
+            return 0;
+        }
+        i += 1;
+    }
+    return 1;
+}
+#[test]
+fn test_pack_cache_eviction() {
+    let l: &[u8] = &crate::port::text_blob("300 10 cc\n100 10 aa\n200 10 bb\n100 10 a0\n")[..];
+    crate::port::assert_eq(pq_evict(l, 40 as i64, &crate::port::text_blob("")[..], &mut Vec::<u8>::new()), 0, "40 bytes fit a cap of 40");
+    crate::port::assert_eq(evicted(l, 39 as i64, &crate::port::text_blob("")[..], &crate::port::text_blob("a0\n")[..]), 1, "the oldest use, the lower digest first");
+    crate::port::assert_eq(evicted(l, 20 as i64, &crate::port::text_blob("")[..], &crate::port::text_blob("a0\naa\n")[..]), 1, "until the rest fit");
+    crate::port::assert_eq(evicted(l, 15 as i64, &crate::port::text_blob("aa")[..], &crate::port::text_blob("a0\nbb\ncc\n")[..]), 1, "never the one just written");
+    crate::port::assert_eq(evicted(l, 0 as i64, &crate::port::text_blob("")[..], &crate::port::text_blob("")[..]), 1, "a cap of 0 is none");
+    crate::port::assert_eq(evicted(l, -1 as i64, &crate::port::text_blob("")[..], &crate::port::text_blob("")[..]), 1, "nor a negative one");
+    crate::port::assert_eq(evicted(&crate::port::text_blob("1764759600123456 3000000000 big\n1764759600123457 1 new")[..], 2147483648 as i64, &crate::port::text_blob("new")[..], &crate::port::text_blob("big\n")[..]), 1, "sizes and times past 32 bits");
+}

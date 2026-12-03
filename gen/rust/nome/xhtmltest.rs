@@ -82,7 +82,6 @@ fn test_entities_are_bounded_and_never_fetched() {
     crate::port::assert_eq(xt_kind(&crate::port::text_blob("<!DOCTYPE a [<!ENTITY x 'y'>]><a>&x;</a>")[..]), 0, "an internal entity");
     crate::port::assert_eq(xt_kind(&crate::port::text_blob("<!DOCTYPE a SYSTEM 'http://example.com/a.dtd'><a/>")[..]), 0, "an external subset is not read");
     crate::port::assert_eq(xt_kind(&crate::port::text_blob("<!DOCTYPE a [<!ENTITY x SYSTEM 'file:///etc/passwd'>]><a>&x;</a>")[..]), xe_not_well_formed(), "an external entity is refused");
-    crate::port::assert_eq(xt_kind(&crate::port::text_blob("<!DOCTYPE a [<!ENTITY a0 'lol'><!ENTITY a1 '&a0;&a0;&a0;&a0;&a0;&a0;&a0;&a0;&a0;&a0;'><!ENTITY a2 '&a1;&a1;&a1;&a1;&a1;&a1;&a1;&a1;&a1;&a1;'><!ENTITY a3 '&a2;&a2;&a2;&a2;&a2;&a2;&a2;&a2;&a2;&a2;'><!ENTITY a4 '&a3;&a3;&a3;&a3;&a3;&a3;&a3;&a3;&a3;&a3;'><!ENTITY a5 '&a4;&a4;&a4;&a4;&a4;&a4;&a4;&a4;&a4;&a4;'><!ENTITY a6 '&a5;&a5;&a5;&a5;&a5;&a5;&a5;&a5;&a5;&a5;'><!ENTITY a7 '&a6;&a6;&a6;&a6;&a6;&a6;&a6;&a6;&a6;&a6;'><!ENTITY a8 '&a7;&a7;&a7;&a7;&a7;&a7;&a7;&a7;&a7;&a7;'><!ENTITY a9 '&a8;&a8;&a8;&a8;&a8;&a8;&a8;&a8;&a8;&a8;'>]><a>&a9;</a>")[..]), xe_entity_budget(), "a billion laughs");
     crate::port::assert_eq(xt_kind(&crate::port::text_blob("<!DOCTYPE a [<!ENTITY a0 'lol'><!ENTITY a1 '&a0;&a0;&a0;&a0;&a0;&a0;&a0;&a0;&a0;&a0;'><!ENTITY a2 '&a1;&a1;&a1;&a1;&a1;&a1;&a1;&a1;&a1;&a1;'><!ENTITY a3 '&a2;&a2;&a2;&a2;&a2;&a2;&a2;&a2;&a2;&a2;'>]><a>&a3;</a>")[..]), 0, "a thousand laughs is a document");
 }
 #[test]
@@ -96,4 +95,68 @@ fn test_an_svg_image_is_read_as_it_was() {
     crate::port::assert_eq(first_child(n, 0), 1, "no comment kept");
     let fo: i32 = first_child(n, root);
     crate::port::assert_eq(node_at(n, fo, nf_tag()), -1, "tag ids as they were");
+}
+#[test]
+fn test_the_entity_budget_is_the_entities_limit() {
+    let n: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let a: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let e: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::assert_throws("a billion laughs breaches the entities limit", || { xr_document(&crate::port::text_blob("<!DOCTYPE a [<!ENTITY a0 'lol'><!ENTITY a1 '&a0;&a0;&a0;&a0;&a0;&a0;&a0;&a0;&a0;&a0;'><!ENTITY a2 '&a1;&a1;&a1;&a1;&a1;&a1;&a1;&a1;&a1;&a1;'><!ENTITY a3 '&a2;&a2;&a2;&a2;&a2;&a2;&a2;&a2;&a2;&a2;'><!ENTITY a4 '&a3;&a3;&a3;&a3;&a3;&a3;&a3;&a3;&a3;&a3;'><!ENTITY a5 '&a4;&a4;&a4;&a4;&a4;&a4;&a4;&a4;&a4;&a4;'><!ENTITY a6 '&a5;&a5;&a5;&a5;&a5;&a5;&a5;&a5;&a5;&a5;'><!ENTITY a7 '&a6;&a6;&a6;&a6;&a6;&a6;&a6;&a6;&a6;&a6;'><!ENTITY a8 '&a7;&a7;&a7;&a7;&a7;&a7;&a7;&a7;&a7;&a7;'><!ENTITY a9 '&a8;&a8;&a8;&a8;&a8;&a8;&a8;&a8;&a8;&a8;'>]><a>&a9;</a>")[..], n, a, tx, e); });
+    crate::port::assert_no_throw("one small entity does not", || { xr_document(&crate::port::text_blob("<!DOCTYPE a [<!ENTITY x 'y'>]><a>&x;</a>")[..], n, a, tx, e); });
+}
+pub(crate) fn xt_say(src: &[u8], at: i32) -> i32 {
+    // Byte `at` of the error text `src` is refused with, -1 past its end.
+    let n: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let a: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let e: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut Vec<u8> = &mut Vec::<u8>::new();
+    xr_document(src, n, a, tx, e);
+    xr_error_text(e, out);
+    if at >= ((out).len() as i32) {
+        return -1;
+    }
+    return (out)[(at) as usize] as i32;
+}
+pub(crate) fn xt_says(src: &[u8], want: &[u8]) -> i32 {
+    // 1 when the error text is exactly `want`.
+    let n: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let a: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let e: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let mut i: i32 = 0;
+    xr_document(src, n, a, tx, e);
+    xr_error_text(e, out);
+    if ((out).len() as i32) != crate::port::blob_len(want) {
+        return 0;
+    }
+    while i < ((out).len() as i32) {
+        if ((out)[(i) as usize] as i32) != crate::port::blob_u8(want, i) {
+            return 0;
+        }
+        i += 1;
+    }
+    return 1;
+}
+pub(crate) fn xt_bad_utf8_says(want: &[u8]) -> i32 {
+    // `xt-says` of `<a>`, the byte 255 and `</a>`: not UTF-8.
+    let b: &mut Vec<u8> = &mut Vec::<u8>::new();
+    crate::port::bytes_push(b, 60);
+    crate::port::bytes_push(b, 97);
+    crate::port::bytes_push(b, 62);
+    crate::port::bytes_push(b, 255);
+    crate::port::bytes_push(b, 60);
+    crate::port::bytes_push(b, 47);
+    crate::port::bytes_push(b, 97);
+    crate::port::bytes_push(b, 62);
+    return xt_says(&(b)[..], want);
+}
+#[test]
+fn test_the_xml_error_is_worded_once() {
+    crate::port::assert_eq(xt_says(&crate::port::text_blob("<a>\n  <b></a>")[..], &crate::port::text_blob("not well-formed XML at line 2, column 6: not well-formed or not namespace-well-formed")[..]), 1, "not well-formed");
+    crate::port::assert_eq(xt_say(&crate::port::text_blob("<a/><b/>")[..], 0), 110, "starts `not`");
+    crate::port::assert_eq(xt_bad_utf8_says(&crate::port::text_blob("not well-formed XML at line 1, column 4: the bytes are not UTF-8 or BOM-marked UTF-16, or hold a character XML forbids")[..]), 1, "an encoding error");
+    crate::port::assert_eq(xt_says(&crate::port::text_blob("<a/>")[..], &crate::port::text_blob("")[..]), 1, "a document read says nothing");
 }

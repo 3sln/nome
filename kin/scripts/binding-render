@@ -177,7 +177,7 @@ fn main() {
     let c=config(false);let e=Engine::new(&c);let src=std::fs::read_to_string(format!("{root}/stock.html")).unwrap();
     std::fs::write(format!("{root}/rust-stock-control.pdf"),e.render(&src,Medium{inline:19200,first_room:12800,next_room:16000,mode:0,dir:0})).unwrap();
     // Read every configured kind through the actual port, including replacement.
-    for (i,name) in ["rounds","depth","nodes","bytes","pages","resource","expansions","pixels","pixels-total","fetches","tree-depth","import-depth","stage-ms"].iter().enumerate() {
+    for (i,name) in ["rounds","depth","nodes","bytes","pages","resource","expansions","pixels","pixels-total","fetches","tree-depth","import-depth","stage-ms","entities"].iter().enumerate() {
         let mut c=config(false); c.limit(name,123); c.limit(name,321);
         let _e=Engine::new(&c); assert_eq!(port::limit_of(i as i32),321);
         port::install_limit(i as i32,None);
@@ -565,7 +565,7 @@ func caught(f func())(s string){defer func(){if r:=recover();r!=nil{s=fmt.Sprint
 func main(){root:=os.Args[1];names:=[]string@@CASE_NAMES@@
  a:=[][5]int32@@GEOMETRY@@
  for i,name:=range names {c:=cfg(i==1||i==3);@@CASE_SETTINGS@@e:=nome.New(c);s,err:=os.ReadFile(root+"/"+name+".html");check(err==nil);m:=nome.Medium{Inline:a[i][0],FirstRoom:a[i][1],NextRoom:a[i][2],Mode:a[i][3],Dir:a[i][4]};check(os.WriteFile(fmt.Sprintf("%s/go-%d.pdf",root,i),e.Render(string(s),m),0600)==nil)}
- for i,name:=range []string{"rounds","depth","nodes","bytes","pages","resource","expansions","pixels","pixels-total","fetches","tree-depth","import-depth","stage-ms"}{c:=cfg(false);c.Limit(name,123);c.Limit(name,321);nome.New(c);check(port.LimitOf(int32(i))==321);port.InstallLimit(int32(i),0,false)}
+ for i,name:=range []string{"rounds","depth","nodes","bytes","pages","resource","expansions","pixels","pixels-total","fetches","tree-depth","import-depth","stage-ms","entities"}{c:=cfg(false);c.Limit(name,123);c.Limit(name,321);nome.New(c);check(port.LimitOf(int32(i))==321);port.InstallLimit(int32(i),0,false)}
  for _,name:=range []string{@@ERROR_NAMES@@}{c:=cfg(false);if name!="tree-100k" && name!="tagged-nup" && name!="unsupported-fold"{c.Limit(name,0)};@@ERROR_SETTINGS@@c.Resolver("file",resources.Files(root,resources.FileOptions{}));e:=nome.New(c);source,err:=os.ReadFile(root+"/prod-"+name+".html");check(err==nil);msg:=caught(func(){e.Render(string(source),nome.Medium{Inline:19200,FirstRoom:12800,NextRoom:16000})});check(msg!="no refusal");check(os.WriteFile(root+"/go-"+name+".txt",[]byte(msg),0600)==nil)}
  check(caught(func(){cfg(false).Limit("typo",1)})!="no refusal")
 }
@@ -579,7 +579,7 @@ public class BindingRender {
  String[]names=@@CASE_NAMES@@;
  int[][]a=@@GEOMETRY@@;
  for(int i=0;i<@@CASE_COUNT@@;i++){var c=cfg(i==1||i==3);@@CASE_SETTINGS@@var e=new nome.Engine(c);var bytes=e.render(Files.readString(Path.of(root,names[i]+".html")),new nome.Medium(a[i][0],a[i][1],a[i][2],a[i][3],a[i][4]));Files.write(Path.of(root,"java-"+i+".pdf"),bytes);}
- String[]limits={"rounds","depth","nodes","bytes","pages","resource","expansions","pixels","pixels-total","fetches","tree-depth","import-depth","stage-ms"};
+ String[]limits={"rounds","depth","nodes","bytes","pages","resource","expansions","pixels","pixels-total","fetches","tree-depth","import-depth","stage-ms","entities"};
  for(int i=0;i<limits.length;i++){var c=cfg(false);c.limit(limits[i],123).limit(limits[i],321);new nome.Engine(c);check(nome.Port.limitOf(i)==321);nome.Port.installLimit(i,0,false);}
  for(String name:new String[]{@@ERROR_NAMES@@}){var c=cfg(false);if(!name.equals("tree-100k") && !name.equals("tagged-nup") && !name.equals("unsupported-fold"))c.limit(name,0);@@ERROR_SETTINGS@@c.resolver("file",nome.Resources.files(root,new String[]{}));var e=new nome.Engine(c);boolean refused=false;try{e.render(Files.readString(Path.of(root,"prod-"+name+".html")),new nome.Medium(19200,12800,16000,0,0));}catch(RuntimeException err){refused=true;Files.writeString(Path.of(root,"java-"+name+".txt"),err.getMessage());}check(refused);}
  // A thread's engine must not change the invoking thread's settings or limits.
@@ -600,7 +600,7 @@ class BindingRender {
  static void Main(string[]args){string root=args[0];string[]names=@@CASE_NAMES@@;
  int[][]a=@@GEOMETRY@@;
  for(int i=0;i<@@CASE_COUNT@@;i++){var c=Cfg(i==1||i==3);@@CASE_SETTINGS@@var e=new nome.Engine(c);var bytes=e.Render(File.ReadAllText(Path.Combine(root,names[i]+".html")),new nome.Medium(a[i][0],a[i][1],a[i][2],a[i][3],a[i][4]));File.WriteAllBytes(Path.Combine(root,"csharp-"+i+".pdf"),bytes);}
- string[]limits={"rounds","depth","nodes","bytes","pages","resource","expansions","pixels","pixels-total","fetches","tree-depth","import-depth","stage-ms"};
+ string[]limits={"rounds","depth","nodes","bytes","pages","resource","expansions","pixels","pixels-total","fetches","tree-depth","import-depth","stage-ms","entities"};
  for(int i=0;i<limits.Length;i++){var c=Cfg(false);c.Limit(limits[i],123).Limit(limits[i],321);new nome.Engine(c);Check(nome.Port.LimitOf(i)==321);nome.Port.InstallLimit(i,0,false);}
  foreach(string name in new[]{@@ERROR_NAMES@@}){var c=Cfg(false);if(name!="tree-100k" && name!="tagged-nup" && name!="unsupported-fold")c.Limit(name,0);@@ERROR_SETTINGS@@c.Resolver("file",nome.Resources.Files(root,new string[]{}));var e=new nome.Engine(c);bool refused=false;try{e.Render(File.ReadAllText(Path.Combine(root,"prod-"+name+".html")),new nome.Medium(19200,12800,16000,0,0));}catch(Exception err){refused=true;File.WriteAllText(Path.Combine(root,"csharp-"+name+".txt"),err.Message);}Check(refused);}
  new nome.Engine(Cfg(true));Exception failure=null;
@@ -629,7 +629,7 @@ class BindingRender {
     (cs / "binding.csproj").write_text('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><Nullable>disable</Nullable></PropertyGroup><ItemGroup><Reference Include="csapi"><HintPath>' + str(build / "cs/out/csapi.dll") + '</HintPath></Reference></ItemGroup></Project>')
     run(["dotnet", "build", "-v", "q", "-o", "out"], cwd=cs)
     run(["dotnet", cs / "out/binding.dll", work]); compare("csharp")
-    print("  ok   native Config.limit: all thirteen names and replacement; Java/C# thread isolation")
+    print("  ok   native Config.limit: all fourteen names and replacement; Java/C# thread isolation")
 
 
 try:

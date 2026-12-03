@@ -82,7 +82,6 @@ public static class Xhtmltest {
         nome.Port.AssertEq(XtKind(nome.Port.TextBlob("<!DOCTYPE a [<!ENTITY x 'y'>]><a>&x;</a>")), 0, "an internal entity");
         nome.Port.AssertEq(XtKind(nome.Port.TextBlob("<!DOCTYPE a SYSTEM 'http://example.com/a.dtd'><a/>")), 0, "an external subset is not read");
         nome.Port.AssertEq(XtKind(nome.Port.TextBlob("<!DOCTYPE a [<!ENTITY x SYSTEM 'file:///etc/passwd'>]><a>&x;</a>")), Xmlread.XeNotWellFormed(), "an external entity is refused");
-        nome.Port.AssertEq(XtKind(nome.Port.TextBlob("<!DOCTYPE a [<!ENTITY a0 'lol'><!ENTITY a1 '&a0;&a0;&a0;&a0;&a0;&a0;&a0;&a0;&a0;&a0;'><!ENTITY a2 '&a1;&a1;&a1;&a1;&a1;&a1;&a1;&a1;&a1;&a1;'><!ENTITY a3 '&a2;&a2;&a2;&a2;&a2;&a2;&a2;&a2;&a2;&a2;'><!ENTITY a4 '&a3;&a3;&a3;&a3;&a3;&a3;&a3;&a3;&a3;&a3;'><!ENTITY a5 '&a4;&a4;&a4;&a4;&a4;&a4;&a4;&a4;&a4;&a4;'><!ENTITY a6 '&a5;&a5;&a5;&a5;&a5;&a5;&a5;&a5;&a5;&a5;'><!ENTITY a7 '&a6;&a6;&a6;&a6;&a6;&a6;&a6;&a6;&a6;&a6;'><!ENTITY a8 '&a7;&a7;&a7;&a7;&a7;&a7;&a7;&a7;&a7;&a7;'><!ENTITY a9 '&a8;&a8;&a8;&a8;&a8;&a8;&a8;&a8;&a8;&a8;'>]><a>&a9;</a>")), Xmlread.XeEntityBudget(), "a billion laughs");
         nome.Port.AssertEq(XtKind(nome.Port.TextBlob("<!DOCTYPE a [<!ENTITY a0 'lol'><!ENTITY a1 '&a0;&a0;&a0;&a0;&a0;&a0;&a0;&a0;&a0;&a0;'><!ENTITY a2 '&a1;&a1;&a1;&a1;&a1;&a1;&a1;&a1;&a1;&a1;'><!ENTITY a3 '&a2;&a2;&a2;&a2;&a2;&a2;&a2;&a2;&a2;&a2;'>]><a>&a3;</a>")), 0, "a thousand laughs is a document");
     }
     [Xunit.Fact]
@@ -96,5 +95,69 @@ public static class Xhtmltest {
         nome.Port.AssertEq(Dom.FirstChild(n, 0), 1, "no comment kept");
         int fo = Dom.FirstChild(n, root);
         nome.Port.AssertEq(Dom.NodeAt(n, fo, Dom.NfTag()), -1, "tag ids as they were");
+    }
+    [Xunit.Fact]
+    public static void TestTheEntityBudgetIsTheEntitiesLimit() {
+        nome.Port.Cells n = nome.Port.NewCells();
+        nome.Port.Cells a = nome.Port.NewCells();
+        nome.Port.Cells tx = nome.Port.NewCells();
+        nome.Port.Cells e = nome.Port.NewCells();
+        nome.Port.AssertThrows("a billion laughs breaches the entities limit", () => { _ = Xmlread.XrDocument(nome.Port.TextBlob("<!DOCTYPE a [<!ENTITY a0 'lol'><!ENTITY a1 '&a0;&a0;&a0;&a0;&a0;&a0;&a0;&a0;&a0;&a0;'><!ENTITY a2 '&a1;&a1;&a1;&a1;&a1;&a1;&a1;&a1;&a1;&a1;'><!ENTITY a3 '&a2;&a2;&a2;&a2;&a2;&a2;&a2;&a2;&a2;&a2;'><!ENTITY a4 '&a3;&a3;&a3;&a3;&a3;&a3;&a3;&a3;&a3;&a3;'><!ENTITY a5 '&a4;&a4;&a4;&a4;&a4;&a4;&a4;&a4;&a4;&a4;'><!ENTITY a6 '&a5;&a5;&a5;&a5;&a5;&a5;&a5;&a5;&a5;&a5;'><!ENTITY a7 '&a6;&a6;&a6;&a6;&a6;&a6;&a6;&a6;&a6;&a6;'><!ENTITY a8 '&a7;&a7;&a7;&a7;&a7;&a7;&a7;&a7;&a7;&a7;'><!ENTITY a9 '&a8;&a8;&a8;&a8;&a8;&a8;&a8;&a8;&a8;&a8;'>]><a>&a9;</a>"), n, a, tx, e); });
+        nome.Port.AssertNoThrow("one small entity does not", () => { _ = Xmlread.XrDocument(nome.Port.TextBlob("<!DOCTYPE a [<!ENTITY x 'y'>]><a>&x;</a>"), n, a, tx, e); });
+    }
+    internal static int XtSay(byte[] src, int at) {
+        // Byte `at` of the error text `src` is refused with, -1 past its end.
+        nome.Port.Cells n = nome.Port.NewCells();
+        nome.Port.Cells a = nome.Port.NewCells();
+        nome.Port.Cells tx = nome.Port.NewCells();
+        nome.Port.Cells e = nome.Port.NewCells();
+        nome.Port.Bytes @out = nome.Port.NewBytes();
+        Xmlread.XrDocument(src, n, a, tx, e);
+        Xmlread.XrErrorText(e, @out);
+        if (at >= nome.Port.BytesLen(@out)) {
+            return -1;
+        }
+        return nome.Port.BytesAt(@out, at);
+    }
+    internal static int XtSays(byte[] src, byte[] want) {
+        // 1 when the error text is exactly `want`.
+        nome.Port.Cells n = nome.Port.NewCells();
+        nome.Port.Cells a = nome.Port.NewCells();
+        nome.Port.Cells tx = nome.Port.NewCells();
+        nome.Port.Cells e = nome.Port.NewCells();
+        nome.Port.Bytes @out = nome.Port.NewBytes();
+        int i = 0;
+        Xmlread.XrDocument(src, n, a, tx, e);
+        Xmlread.XrErrorText(e, @out);
+        if (nome.Port.BytesLen(@out) != nome.Port.BlobLen(want)) {
+            return 0;
+        }
+        while (i < nome.Port.BytesLen(@out)) {
+            if (nome.Port.BytesAt(@out, i) != nome.Port.BlobU8(want, i)) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    internal static int XtBadUtf8Says(byte[] want) {
+        // `xt-says` of `<a>`, the byte 255 and `</a>`: not UTF-8.
+        nome.Port.Bytes b = nome.Port.NewBytes();
+        nome.Port.BytesPush(b, 60);
+        nome.Port.BytesPush(b, 97);
+        nome.Port.BytesPush(b, 62);
+        nome.Port.BytesPush(b, 255);
+        nome.Port.BytesPush(b, 60);
+        nome.Port.BytesPush(b, 47);
+        nome.Port.BytesPush(b, 97);
+        nome.Port.BytesPush(b, 62);
+        return XtSays(nome.Port.BytesBlob(b), want);
+    }
+    [Xunit.Fact]
+    public static void TestTheXmlErrorIsWordedOnce() {
+        nome.Port.AssertEq(XtSays(nome.Port.TextBlob("<a>\n  <b></a>"), nome.Port.TextBlob("not well-formed XML at line 2, column 6: not well-formed or not namespace-well-formed")), 1, "not well-formed");
+        nome.Port.AssertEq(XtSay(nome.Port.TextBlob("<a/><b/>"), 0), 110, "starts `not`");
+        nome.Port.AssertEq(XtBadUtf8Says(nome.Port.TextBlob("not well-formed XML at line 1, column 4: the bytes are not UTF-8 or BOM-marked UTF-16, or hold a character XML forbids")), 1, "an encoding error");
+        nome.Port.AssertEq(XtSays(nome.Port.TextBlob("<a/>"), nome.Port.TextBlob("")), 1, "a document read says nothing");
     }
 }

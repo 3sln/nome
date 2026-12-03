@@ -5,50 +5,51 @@ use crate::nome::bundledfonts::*;
 use crate::nome::digest::*;
 use crate::nome::packcat::*;
 
-pub(crate) static PQ_PHRASES: [i32; 682] = [
-    45, 91, 19, 110, 20, 130, 14, 144, 11, 155, 12, 167, 4, 171, 34, 205,
-    28, 233, 8, 241, 19, 260, 43, 303, 17, 320, 62, 382, 12, 394, 45, 439,
-    5, 444, 8, 452, 8, 460, 17, 477, 12, 489, 13, 502, 14, 516, 15, 531,
-    9, 540, 12, 552, 2, 554, 6, 560, 6, 566, 10, 576, 7, 583, 4, 587,
-    6, 593, 6, 599, 6, 605, 6, 611, 5, 616, 4, 620, 6, 626, 8, 634,
-    7, 641, 9, 650, 9, 659, 5, 664, 15, 679, 3, 109, 105, 115, 115, 105,
-    110, 103, 45, 104, 121, 112, 104, 101, 110, 97, 116, 105, 111, 110, 109, 105,
-    115, 115, 105, 110, 103, 45, 115, 101, 103, 109, 101, 110, 116, 97, 116, 105,
-    111, 110, 109, 105, 115, 115, 105, 110, 103, 45, 103, 108, 121, 112, 104, 115,
-    104, 121, 112, 104, 101, 110, 97, 116, 105, 111, 110, 115, 101, 103, 109, 101,
-    110, 116, 97, 116, 105, 111, 110, 102, 111, 110, 116, 104, 116, 116, 112, 115,
-    58, 47, 47, 114, 97, 119, 46, 103, 105, 116, 104, 117, 98, 117, 115, 101,
-    114, 99, 111, 110, 116, 101, 110, 116, 46, 99, 111, 109, 47, 104, 116, 116,
-    112, 115, 58, 47, 47, 99, 100, 110, 46, 106, 115, 100, 101, 108, 105, 118,
-    114, 46, 110, 101, 116, 47, 103, 104, 47, 47, 115, 104, 97, 50, 53, 54,
-    47, 110, 111, 32, 104, 121, 112, 104, 101, 110, 97, 116, 105, 111, 110, 32,
-    102, 111, 114, 32, 58, 32, 104, 121, 112, 104, 101, 110, 115, 58, 32, 97,
-    117, 116, 111, 32, 98, 114, 101, 97, 107, 115, 32, 111, 110, 108, 121, 32,
-    97, 116, 32, 115, 111, 102, 116, 32, 104, 121, 112, 104, 101, 110, 115, 110,
-    111, 32, 119, 111, 114, 100, 32, 108, 105, 115, 116, 32, 102, 111, 114, 32,
-    58, 32, 105, 116, 115, 32, 114, 117, 110, 115, 32, 98, 114, 101, 97, 107,
-    32, 111, 110, 108, 121, 32, 119, 104, 101, 114, 101, 32, 85, 65, 88, 32,
-    35, 49, 52, 32, 111, 114, 32, 111, 118, 101, 114, 102, 108, 111, 119, 45,
-    119, 114, 97, 112, 32, 108, 101, 116, 115, 32, 116, 104, 101, 109, 110, 111,
-    32, 102, 111, 110, 116, 32, 102, 111, 114, 32, 32, 116, 101, 120, 116, 58,
-    32, 105, 116, 115, 32, 99, 104, 97, 114, 97, 99, 116, 101, 114, 115, 32,
-    112, 114, 105, 110, 116, 32, 97, 115, 32, 109, 105, 115, 115, 105, 110, 103,
-    32, 103, 108, 121, 112, 104, 115, 112, 97, 99, 107, 45, 100, 101, 102, 101,
-    114, 114, 101, 100, 100, 101, 99, 108, 105, 110, 101, 100, 102, 101, 116, 99,
-    104, 45, 117, 110, 97, 118, 97, 105, 108, 97, 98, 108, 101, 102, 101, 116,
-    99, 104, 45, 102, 97, 105, 108, 101, 100, 104, 97, 115, 104, 45, 109, 105,
-    115, 109, 97, 116, 99, 104, 112, 114, 111, 118, 105, 100, 101, 45, 102, 97,
-    105, 108, 101, 100, 114, 101, 103, 105, 115, 116, 101, 114, 45, 102, 97, 105,
-    108, 101, 100, 99, 97, 110, 99, 101, 108, 108, 101, 100, 59, 32, 102, 97,
-    108, 108, 98, 97, 99, 107, 58, 32, 58, 32, 97, 114, 97, 98, 105, 99,
-    104, 101, 98, 114, 101, 119, 100, 101, 118, 97, 110, 97, 103, 97, 114, 105,
-    98, 101, 110, 103, 97, 108, 105, 116, 104, 97, 105, 99, 106, 107, 45, 106,
-    112, 99, 106, 107, 45, 107, 114, 99, 106, 107, 45, 115, 99, 99, 106, 107,
-    45, 116, 99, 123, 115, 104, 97, 125, 123, 105, 100, 125, 123, 110, 97, 109,
-    101, 125, 104, 116, 116, 112, 115, 58, 47, 47, 104, 116, 116, 112, 58, 47,
-    47, 49, 50, 55, 46, 48, 46, 48, 46, 49, 108, 111, 99, 97, 108, 104,
-    111, 115, 116, 91, 58, 58, 49, 93, 112, 97, 99, 107, 45, 114, 101, 113,
-    117, 105, 114, 101, 100, 58, 32, 32, 124, 32
+pub(crate) static PQ_PHRASES: [i32; 699] = [
+    46, 93, 19, 112, 20, 132, 14, 146, 11, 157, 12, 169, 4, 173, 34, 207,
+    28, 235, 8, 243, 19, 262, 43, 305, 17, 322, 62, 384, 12, 396, 45, 441,
+    5, 446, 8, 454, 8, 462, 17, 479, 12, 491, 13, 504, 14, 518, 15, 533,
+    9, 542, 12, 554, 2, 556, 6, 562, 6, 568, 10, 578, 7, 585, 4, 589,
+    6, 595, 6, 601, 6, 607, 6, 613, 5, 618, 4, 622, 6, 628, 8, 636,
+    7, 643, 9, 652, 9, 661, 5, 666, 15, 681, 3, 684, 15, 109, 105, 115,
+    115, 105, 110, 103, 45, 104, 121, 112, 104, 101, 110, 97, 116, 105, 111, 110,
+    109, 105, 115, 115, 105, 110, 103, 45, 115, 101, 103, 109, 101, 110, 116, 97,
+    116, 105, 111, 110, 109, 105, 115, 115, 105, 110, 103, 45, 103, 108, 121, 112,
+    104, 115, 104, 121, 112, 104, 101, 110, 97, 116, 105, 111, 110, 115, 101, 103,
+    109, 101, 110, 116, 97, 116, 105, 111, 110, 102, 111, 110, 116, 104, 116, 116,
+    112, 115, 58, 47, 47, 114, 97, 119, 46, 103, 105, 116, 104, 117, 98, 117,
+    115, 101, 114, 99, 111, 110, 116, 101, 110, 116, 46, 99, 111, 109, 47, 104,
+    116, 116, 112, 115, 58, 47, 47, 99, 100, 110, 46, 106, 115, 100, 101, 108,
+    105, 118, 114, 46, 110, 101, 116, 47, 103, 104, 47, 47, 115, 104, 97, 50,
+    53, 54, 47, 110, 111, 32, 104, 121, 112, 104, 101, 110, 97, 116, 105, 111,
+    110, 32, 102, 111, 114, 32, 58, 32, 104, 121, 112, 104, 101, 110, 115, 58,
+    32, 97, 117, 116, 111, 32, 98, 114, 101, 97, 107, 115, 32, 111, 110, 108,
+    121, 32, 97, 116, 32, 115, 111, 102, 116, 32, 104, 121, 112, 104, 101, 110,
+    115, 110, 111, 32, 119, 111, 114, 100, 32, 108, 105, 115, 116, 32, 102, 111,
+    114, 32, 58, 32, 105, 116, 115, 32, 114, 117, 110, 115, 32, 98, 114, 101,
+    97, 107, 32, 111, 110, 108, 121, 32, 119, 104, 101, 114, 101, 32, 85, 65,
+    88, 32, 35, 49, 52, 32, 111, 114, 32, 111, 118, 101, 114, 102, 108, 111,
+    119, 45, 119, 114, 97, 112, 32, 108, 101, 116, 115, 32, 116, 104, 101, 109,
+    110, 111, 32, 102, 111, 110, 116, 32, 102, 111, 114, 32, 32, 116, 101, 120,
+    116, 58, 32, 105, 116, 115, 32, 99, 104, 97, 114, 97, 99, 116, 101, 114,
+    115, 32, 112, 114, 105, 110, 116, 32, 97, 115, 32, 109, 105, 115, 115, 105,
+    110, 103, 32, 103, 108, 121, 112, 104, 115, 112, 97, 99, 107, 45, 100, 101,
+    102, 101, 114, 114, 101, 100, 100, 101, 99, 108, 105, 110, 101, 100, 102, 101,
+    116, 99, 104, 45, 117, 110, 97, 118, 97, 105, 108, 97, 98, 108, 101, 102,
+    101, 116, 99, 104, 45, 102, 97, 105, 108, 101, 100, 104, 97, 115, 104, 45,
+    109, 105, 115, 109, 97, 116, 99, 104, 112, 114, 111, 118, 105, 100, 101, 45,
+    102, 97, 105, 108, 101, 100, 114, 101, 103, 105, 115, 116, 101, 114, 45, 102,
+    97, 105, 108, 101, 100, 99, 97, 110, 99, 101, 108, 108, 101, 100, 59, 32,
+    102, 97, 108, 108, 98, 97, 99, 107, 58, 32, 58, 32, 97, 114, 97, 98,
+    105, 99, 104, 101, 98, 114, 101, 119, 100, 101, 118, 97, 110, 97, 103, 97,
+    114, 105, 98, 101, 110, 103, 97, 108, 105, 116, 104, 97, 105, 99, 106, 107,
+    45, 106, 112, 99, 106, 107, 45, 107, 114, 99, 106, 107, 45, 115, 99, 99,
+    106, 107, 45, 116, 99, 123, 115, 104, 97, 125, 123, 105, 100, 125, 123, 110,
+    97, 109, 101, 125, 104, 116, 116, 112, 115, 58, 47, 47, 104, 116, 116, 112,
+    58, 47, 47, 49, 50, 55, 46, 48, 46, 48, 46, 49, 108, 111, 99, 97,
+    108, 104, 111, 115, 116, 91, 58, 58, 49, 93, 112, 97, 99, 107, 45, 114,
+    101, 113, 117, 105, 114, 101, 100, 58, 32, 32, 124, 32, 110, 111, 109, 101,
+    45, 112, 97, 99, 107, 45, 109, 101, 109, 111, 32
 ];
 pub(crate) fn pq_p_reason() -> i32 {
     return 0;
@@ -106,6 +107,9 @@ pub(crate) fn pq_p_required() -> i32 {
 }
 pub(crate) fn pq_p_bar() -> i32 {
     return 44;
+}
+pub(crate) fn pq_p_memo() -> i32 {
+    return 45;
 }
 pub(crate) fn pq_say(mut out: &mut Vec<u8>, k: i32) -> i32 {
     let start: i32 = PQ_PHRASES[(1 + (k * 2)) as usize];
@@ -901,6 +905,174 @@ pub fn pq_required(notes: &[u8], mut out: &mut Vec<u8>) -> i32 {
             s = j + 1;
         }
         j += 1;
+    }
+    return count;
+}
+pub(crate) fn pq_decimal(mut out: &mut Vec<u8>, n: i64) -> i32 {
+    if n < (0 as i64) {
+        crate::port::bytes_push(out, 45);
+        if n < (-9 as i64) {
+            pq_decimal(out, (0 as i64) - (n / (10 as i64)));
+        }
+        crate::port::bytes_push(out, 48 + (((0 as i64) - (n % (10 as i64))) as i32));
+        return 0;
+    }
+    if n >= (10 as i64) {
+        pq_decimal(out, n / (10 as i64));
+    }
+    crate::port::bytes_push(out, 48 + ((n % (10 as i64)) as i32));
+    return 0;
+}
+pub fn pq_memo(size: i64, mtime: i64, mut out: &mut Vec<u8>) -> i32 {
+    // The memo a host writes beside a cached file it has just hashed or
+    // verified: `nome-pack-memo SIZE MTIME` and a newline, the file's
+    // size in bytes and modification time in microseconds since 1970.
+    pq_say(out, pq_p_memo());
+    pq_decimal(out, size);
+    crate::port::bytes_push(out, 32);
+    pq_decimal(out, mtime);
+    crate::port::bytes_push(out, 10);
+    return 0;
+}
+pub fn pq_memo_trusted(memo: &[u8], size: i64, mtime: i64, pinned: i32) -> i32 {
+    // 1 when a cached file of `size` bytes modified at `mtime` (its stat,
+    // taken by the host) may be used without hashing: the pinned size, and
+    // the very memo `pq-memo` writes for that size and time; else 0.
+    if size != (pinned as i64) {
+        return 0;
+    }
+    let want: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let mut i: i32 = 0;
+    pq_memo(size, mtime, want);
+    if ((want).len() as i32) != crate::port::blob_len(memo) {
+        return 0;
+    }
+    while i < ((want).len() as i32) {
+        if ((want)[(i) as usize] as i32) != crate::port::blob_u8(memo, i) {
+            return 0;
+        }
+        i += 1;
+    }
+    return 1;
+}
+pub(crate) fn pq_field(b: &[u8], at: i32, k: i32) -> i32 {
+    // Where field `k` (0, 1, 2) of the listing line at `at` begins.
+    let mut i: i32 = at;
+    let mut left: i32 = k;
+    while (left > 0) && (i < crate::port::blob_len(b)) && (crate::port::blob_u8(b, i) != 10) {
+        if crate::port::blob_u8(b, i) == 32 {
+            left -= 1;
+        }
+        i += 1;
+    }
+    return i;
+}
+pub(crate) fn pq_int64(b: &[u8], at: i32) -> i64 {
+    let mut i: i32 = at;
+    let mut v: i64 = 0 as i64;
+    let mut neg: i32 = 0;
+    if (i < crate::port::blob_len(b)) && (crate::port::blob_u8(b, i) == 45) {
+        neg = 1;
+        i += 1;
+    }
+    while (i < crate::port::blob_len(b)) && (crate::port::blob_u8(b, i) >= 48) && (crate::port::blob_u8(b, i) <= 57) {
+        v = (v * (10 as i64)) + ((crate::port::blob_u8(b, i) - 48) as i64);
+        i += 1;
+    }
+    if neg == 1 {
+        return (0 as i64) - v;
+    }
+    return v;
+}
+pub(crate) fn pq_word_end(b: &[u8], at: i32) -> i32 {
+    let mut i: i32 = at;
+    while (i < crate::port::blob_len(b)) && (crate::port::blob_u8(b, i) != 10) && (crate::port::blob_u8(b, i) != 32) {
+        i += 1;
+    }
+    return i;
+}
+pub(crate) fn pq_before(b: &[u8], x: i32, y: i32) -> i32 {
+    // 1 when the line at `x` was used before the line at `y`: the older
+    // use, and on a tie the lower digest (bytewise).
+    let ux: i64 = pq_int64(b, x);
+    let uy: i64 = pq_int64(b, y);
+    if ux < uy {
+        return 1;
+    }
+    if ux > uy {
+        return 0;
+    }
+    let hx: i32 = pq_field(b, x, 2);
+    let hy: i32 = pq_field(b, y, 2);
+    let nx: i32 = pq_word_end(b, hx) - hx;
+    let ny: i32 = pq_word_end(b, hy) - hy;
+    let mut i: i32 = 0;
+    while (i < nx) && (i < ny) {
+        if crate::port::blob_u8(b, hx + i) < crate::port::blob_u8(b, hy + i) {
+            return 1;
+        }
+        if crate::port::blob_u8(b, hx + i) > crate::port::blob_u8(b, hy + i) {
+            return 0;
+        }
+        i += 1;
+    }
+    if nx < ny {
+        return 1;
+    }
+    return 0;
+}
+pub fn pq_evict(listing: &[u8], limit: i64, keep: &[u8], mut out: &mut Vec<u8>) -> i32 {
+    // Which cached files go when the cache is over `limit` bytes: `listing`
+    // is one line a file, `USE SIZE HEX` (its last use and size, as the host
+    // read them), and `out` gets the HEX of each to delete, a line each, the
+    // least recently used first, until the rest fit. `keep` (the file just
+    // written) never goes; a cap of 0 or less is no cap. Answers how many.
+    if limit <= (0 as i64) {
+        return 0;
+    }
+    let starts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let gone: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut total: i64 = 0 as i64;
+    let mut i: i32 = 0;
+    let mut s: i32 = 0;
+    let mut count: i32 = 0;
+    let n: i32 = crate::port::blob_len(listing);
+    while i <= n {
+        if (i == n) || (crate::port::blob_u8(listing, i) == 10) {
+            if i > s {
+                crate::port::cells_push(starts, s);
+                crate::port::cells_push(gone, 0);
+                total += pq_int64(listing, pq_field(listing, s, 1));
+            }
+            s = i + 1;
+        }
+        i += 1;
+    }
+    while total > limit {
+        let mut best: i32 = -1;
+        let mut k: i32 = 0;
+        while k < crate::port::cells_len(starts) {
+            if crate::port::cells_at(gone, k) == 0 {
+                let h: i32 = pq_field(listing, crate::port::cells_at(starts, k), 2);
+                let hn: i32 = pq_word_end(listing, h) - h;
+                if pq_same(listing, h, hn, keep, 0, crate::port::blob_len(keep)) == 0 {
+                    if (best < 0) || (pq_before(listing, crate::port::cells_at(starts, k), crate::port::cells_at(starts, best)) == 1) {
+                        best = k;
+                    }
+                }
+            }
+            k += 1;
+        }
+        if best < 0 {
+            return count;
+        }
+        crate::port::cells_set(gone, best, 1);
+        let line: i32 = crate::port::cells_at(starts, best);
+        let digest: i32 = pq_field(listing, line, 2);
+        total -= pq_int64(listing, pq_field(listing, line, 1));
+        pq_copy(out, listing, digest, pq_word_end(listing, digest) - digest);
+        crate::port::bytes_push(out, 10);
+        count += 1;
     }
     return count;
 }

@@ -6,49 +6,50 @@ namespace nome;
 
 public static class Packreq {
     internal static readonly int[] PqPhrases = new int[] {
-        45, 91, 19, 110, 20, 130, 14, 144, 11, 155, 12, 167, 4, 171, 34, 205,
-        28, 233, 8, 241, 19, 260, 43, 303, 17, 320, 62, 382, 12, 394, 45, 439,
-        5, 444, 8, 452, 8, 460, 17, 477, 12, 489, 13, 502, 14, 516, 15, 531,
-        9, 540, 12, 552, 2, 554, 6, 560, 6, 566, 10, 576, 7, 583, 4, 587,
-        6, 593, 6, 599, 6, 605, 6, 611, 5, 616, 4, 620, 6, 626, 8, 634,
-        7, 641, 9, 650, 9, 659, 5, 664, 15, 679, 3, 109, 105, 115, 115, 105,
-        110, 103, 45, 104, 121, 112, 104, 101, 110, 97, 116, 105, 111, 110, 109, 105,
-        115, 115, 105, 110, 103, 45, 115, 101, 103, 109, 101, 110, 116, 97, 116, 105,
-        111, 110, 109, 105, 115, 115, 105, 110, 103, 45, 103, 108, 121, 112, 104, 115,
-        104, 121, 112, 104, 101, 110, 97, 116, 105, 111, 110, 115, 101, 103, 109, 101,
-        110, 116, 97, 116, 105, 111, 110, 102, 111, 110, 116, 104, 116, 116, 112, 115,
-        58, 47, 47, 114, 97, 119, 46, 103, 105, 116, 104, 117, 98, 117, 115, 101,
-        114, 99, 111, 110, 116, 101, 110, 116, 46, 99, 111, 109, 47, 104, 116, 116,
-        112, 115, 58, 47, 47, 99, 100, 110, 46, 106, 115, 100, 101, 108, 105, 118,
-        114, 46, 110, 101, 116, 47, 103, 104, 47, 47, 115, 104, 97, 50, 53, 54,
-        47, 110, 111, 32, 104, 121, 112, 104, 101, 110, 97, 116, 105, 111, 110, 32,
-        102, 111, 114, 32, 58, 32, 104, 121, 112, 104, 101, 110, 115, 58, 32, 97,
-        117, 116, 111, 32, 98, 114, 101, 97, 107, 115, 32, 111, 110, 108, 121, 32,
-        97, 116, 32, 115, 111, 102, 116, 32, 104, 121, 112, 104, 101, 110, 115, 110,
-        111, 32, 119, 111, 114, 100, 32, 108, 105, 115, 116, 32, 102, 111, 114, 32,
-        58, 32, 105, 116, 115, 32, 114, 117, 110, 115, 32, 98, 114, 101, 97, 107,
-        32, 111, 110, 108, 121, 32, 119, 104, 101, 114, 101, 32, 85, 65, 88, 32,
-        35, 49, 52, 32, 111, 114, 32, 111, 118, 101, 114, 102, 108, 111, 119, 45,
-        119, 114, 97, 112, 32, 108, 101, 116, 115, 32, 116, 104, 101, 109, 110, 111,
-        32, 102, 111, 110, 116, 32, 102, 111, 114, 32, 32, 116, 101, 120, 116, 58,
-        32, 105, 116, 115, 32, 99, 104, 97, 114, 97, 99, 116, 101, 114, 115, 32,
-        112, 114, 105, 110, 116, 32, 97, 115, 32, 109, 105, 115, 115, 105, 110, 103,
-        32, 103, 108, 121, 112, 104, 115, 112, 97, 99, 107, 45, 100, 101, 102, 101,
-        114, 114, 101, 100, 100, 101, 99, 108, 105, 110, 101, 100, 102, 101, 116, 99,
-        104, 45, 117, 110, 97, 118, 97, 105, 108, 97, 98, 108, 101, 102, 101, 116,
-        99, 104, 45, 102, 97, 105, 108, 101, 100, 104, 97, 115, 104, 45, 109, 105,
-        115, 109, 97, 116, 99, 104, 112, 114, 111, 118, 105, 100, 101, 45, 102, 97,
-        105, 108, 101, 100, 114, 101, 103, 105, 115, 116, 101, 114, 45, 102, 97, 105,
-        108, 101, 100, 99, 97, 110, 99, 101, 108, 108, 101, 100, 59, 32, 102, 97,
-        108, 108, 98, 97, 99, 107, 58, 32, 58, 32, 97, 114, 97, 98, 105, 99,
-        104, 101, 98, 114, 101, 119, 100, 101, 118, 97, 110, 97, 103, 97, 114, 105,
-        98, 101, 110, 103, 97, 108, 105, 116, 104, 97, 105, 99, 106, 107, 45, 106,
-        112, 99, 106, 107, 45, 107, 114, 99, 106, 107, 45, 115, 99, 99, 106, 107,
-        45, 116, 99, 123, 115, 104, 97, 125, 123, 105, 100, 125, 123, 110, 97, 109,
-        101, 125, 104, 116, 116, 112, 115, 58, 47, 47, 104, 116, 116, 112, 58, 47,
-        47, 49, 50, 55, 46, 48, 46, 48, 46, 49, 108, 111, 99, 97, 108, 104,
-        111, 115, 116, 91, 58, 58, 49, 93, 112, 97, 99, 107, 45, 114, 101, 113,
-        117, 105, 114, 101, 100, 58, 32, 32, 124, 32
+        46, 93, 19, 112, 20, 132, 14, 146, 11, 157, 12, 169, 4, 173, 34, 207,
+        28, 235, 8, 243, 19, 262, 43, 305, 17, 322, 62, 384, 12, 396, 45, 441,
+        5, 446, 8, 454, 8, 462, 17, 479, 12, 491, 13, 504, 14, 518, 15, 533,
+        9, 542, 12, 554, 2, 556, 6, 562, 6, 568, 10, 578, 7, 585, 4, 589,
+        6, 595, 6, 601, 6, 607, 6, 613, 5, 618, 4, 622, 6, 628, 8, 636,
+        7, 643, 9, 652, 9, 661, 5, 666, 15, 681, 3, 684, 15, 109, 105, 115,
+        115, 105, 110, 103, 45, 104, 121, 112, 104, 101, 110, 97, 116, 105, 111, 110,
+        109, 105, 115, 115, 105, 110, 103, 45, 115, 101, 103, 109, 101, 110, 116, 97,
+        116, 105, 111, 110, 109, 105, 115, 115, 105, 110, 103, 45, 103, 108, 121, 112,
+        104, 115, 104, 121, 112, 104, 101, 110, 97, 116, 105, 111, 110, 115, 101, 103,
+        109, 101, 110, 116, 97, 116, 105, 111, 110, 102, 111, 110, 116, 104, 116, 116,
+        112, 115, 58, 47, 47, 114, 97, 119, 46, 103, 105, 116, 104, 117, 98, 117,
+        115, 101, 114, 99, 111, 110, 116, 101, 110, 116, 46, 99, 111, 109, 47, 104,
+        116, 116, 112, 115, 58, 47, 47, 99, 100, 110, 46, 106, 115, 100, 101, 108,
+        105, 118, 114, 46, 110, 101, 116, 47, 103, 104, 47, 47, 115, 104, 97, 50,
+        53, 54, 47, 110, 111, 32, 104, 121, 112, 104, 101, 110, 97, 116, 105, 111,
+        110, 32, 102, 111, 114, 32, 58, 32, 104, 121, 112, 104, 101, 110, 115, 58,
+        32, 97, 117, 116, 111, 32, 98, 114, 101, 97, 107, 115, 32, 111, 110, 108,
+        121, 32, 97, 116, 32, 115, 111, 102, 116, 32, 104, 121, 112, 104, 101, 110,
+        115, 110, 111, 32, 119, 111, 114, 100, 32, 108, 105, 115, 116, 32, 102, 111,
+        114, 32, 58, 32, 105, 116, 115, 32, 114, 117, 110, 115, 32, 98, 114, 101,
+        97, 107, 32, 111, 110, 108, 121, 32, 119, 104, 101, 114, 101, 32, 85, 65,
+        88, 32, 35, 49, 52, 32, 111, 114, 32, 111, 118, 101, 114, 102, 108, 111,
+        119, 45, 119, 114, 97, 112, 32, 108, 101, 116, 115, 32, 116, 104, 101, 109,
+        110, 111, 32, 102, 111, 110, 116, 32, 102, 111, 114, 32, 32, 116, 101, 120,
+        116, 58, 32, 105, 116, 115, 32, 99, 104, 97, 114, 97, 99, 116, 101, 114,
+        115, 32, 112, 114, 105, 110, 116, 32, 97, 115, 32, 109, 105, 115, 115, 105,
+        110, 103, 32, 103, 108, 121, 112, 104, 115, 112, 97, 99, 107, 45, 100, 101,
+        102, 101, 114, 114, 101, 100, 100, 101, 99, 108, 105, 110, 101, 100, 102, 101,
+        116, 99, 104, 45, 117, 110, 97, 118, 97, 105, 108, 97, 98, 108, 101, 102,
+        101, 116, 99, 104, 45, 102, 97, 105, 108, 101, 100, 104, 97, 115, 104, 45,
+        109, 105, 115, 109, 97, 116, 99, 104, 112, 114, 111, 118, 105, 100, 101, 45,
+        102, 97, 105, 108, 101, 100, 114, 101, 103, 105, 115, 116, 101, 114, 45, 102,
+        97, 105, 108, 101, 100, 99, 97, 110, 99, 101, 108, 108, 101, 100, 59, 32,
+        102, 97, 108, 108, 98, 97, 99, 107, 58, 32, 58, 32, 97, 114, 97, 98,
+        105, 99, 104, 101, 98, 114, 101, 119, 100, 101, 118, 97, 110, 97, 103, 97,
+        114, 105, 98, 101, 110, 103, 97, 108, 105, 116, 104, 97, 105, 99, 106, 107,
+        45, 106, 112, 99, 106, 107, 45, 107, 114, 99, 106, 107, 45, 115, 99, 99,
+        106, 107, 45, 116, 99, 123, 115, 104, 97, 125, 123, 105, 100, 125, 123, 110,
+        97, 109, 101, 125, 104, 116, 116, 112, 115, 58, 47, 47, 104, 116, 116, 112,
+        58, 47, 47, 49, 50, 55, 46, 48, 46, 48, 46, 49, 108, 111, 99, 97,
+        108, 104, 111, 115, 116, 91, 58, 58, 49, 93, 112, 97, 99, 107, 45, 114,
+        101, 113, 117, 105, 114, 101, 100, 58, 32, 32, 124, 32, 110, 111, 109, 101,
+        45, 112, 97, 99, 107, 45, 109, 101, 109, 111, 32
     };
     internal static int PqPReason() {
         return 0;
@@ -106,6 +107,9 @@ public static class Packreq {
     }
     internal static int PqPBar() {
         return 44;
+    }
+    internal static int PqPMemo() {
+        return 45;
     }
     internal static int PqSay(nome.Port.Bytes @out, int k) {
         int start = PqPhrases[1 + (k * 2)];
@@ -901,6 +905,174 @@ public static class Packreq {
                 s = j + 1;
             }
             j += 1;
+        }
+        return count;
+    }
+    internal static int PqDecimal(nome.Port.Bytes @out, long n) {
+        if (n < ((long) 0)) {
+            nome.Port.BytesPush(@out, 45);
+            if (n < ((long) -9)) {
+                PqDecimal(@out, ((long) 0) - (n / ((long) 10)));
+            }
+            nome.Port.BytesPush(@out, 48 + ((int) (((long) 0) - (n % ((long) 10)))));
+            return 0;
+        }
+        if (n >= ((long) 10)) {
+            PqDecimal(@out, n / ((long) 10));
+        }
+        nome.Port.BytesPush(@out, 48 + ((int) (n % ((long) 10))));
+        return 0;
+    }
+    public static int PqMemo(long size, long mtime, nome.Port.Bytes @out) {
+        // The memo a host writes beside a cached file it has just hashed or
+        // verified: `nome-pack-memo SIZE MTIME` and a newline, the file's
+        // size in bytes and modification time in microseconds since 1970.
+        PqSay(@out, PqPMemo());
+        PqDecimal(@out, size);
+        nome.Port.BytesPush(@out, 32);
+        PqDecimal(@out, mtime);
+        nome.Port.BytesPush(@out, 10);
+        return 0;
+    }
+    public static int PqMemoTrusted(byte[] memo, long size, long mtime, int pinned) {
+        // 1 when a cached file of `size` bytes modified at `mtime` (its stat,
+        // taken by the host) may be used without hashing: the pinned size, and
+        // the very memo `pq-memo` writes for that size and time; else 0.
+        if (size != ((long) pinned)) {
+            return 0;
+        }
+        nome.Port.Bytes want = nome.Port.NewBytes();
+        int i = 0;
+        PqMemo(size, mtime, want);
+        if (nome.Port.BytesLen(want) != nome.Port.BlobLen(memo)) {
+            return 0;
+        }
+        while (i < nome.Port.BytesLen(want)) {
+            if (nome.Port.BytesAt(want, i) != nome.Port.BlobU8(memo, i)) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    internal static int PqField(byte[] b, int at, int k) {
+        // Where field `k` (0, 1, 2) of the listing line at `at` begins.
+        int i = at;
+        int left = k;
+        while ((left > 0) && (i < nome.Port.BlobLen(b)) && (nome.Port.BlobU8(b, i) != 10)) {
+            if (nome.Port.BlobU8(b, i) == 32) {
+                left -= 1;
+            }
+            i += 1;
+        }
+        return i;
+    }
+    internal static long PqInt64(byte[] b, int at) {
+        int i = at;
+        long v = (long) 0;
+        int neg = 0;
+        if ((i < nome.Port.BlobLen(b)) && (nome.Port.BlobU8(b, i) == 45)) {
+            neg = 1;
+            i += 1;
+        }
+        while ((i < nome.Port.BlobLen(b)) && (nome.Port.BlobU8(b, i) >= 48) && (nome.Port.BlobU8(b, i) <= 57)) {
+            v = (v * ((long) 10)) + ((long) (nome.Port.BlobU8(b, i) - 48));
+            i += 1;
+        }
+        if (neg == 1) {
+            return ((long) 0) - v;
+        }
+        return v;
+    }
+    internal static int PqWordEnd(byte[] b, int at) {
+        int i = at;
+        while ((i < nome.Port.BlobLen(b)) && (nome.Port.BlobU8(b, i) != 10) && (nome.Port.BlobU8(b, i) != 32)) {
+            i += 1;
+        }
+        return i;
+    }
+    internal static int PqBefore(byte[] b, int x, int y) {
+        // 1 when the line at `x` was used before the line at `y`: the older
+        // use, and on a tie the lower digest (bytewise).
+        long ux = PqInt64(b, x);
+        long uy = PqInt64(b, y);
+        if (ux < uy) {
+            return 1;
+        }
+        if (ux > uy) {
+            return 0;
+        }
+        int hx = PqField(b, x, 2);
+        int hy = PqField(b, y, 2);
+        int nx = PqWordEnd(b, hx) - hx;
+        int ny = PqWordEnd(b, hy) - hy;
+        int i = 0;
+        while ((i < nx) && (i < ny)) {
+            if (nome.Port.BlobU8(b, hx + i) < nome.Port.BlobU8(b, hy + i)) {
+                return 1;
+            }
+            if (nome.Port.BlobU8(b, hx + i) > nome.Port.BlobU8(b, hy + i)) {
+                return 0;
+            }
+            i += 1;
+        }
+        if (nx < ny) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int PqEvict(byte[] listing, long limit, byte[] keep, nome.Port.Bytes @out) {
+        // Which cached files go when the cache is over `limit` bytes: `listing`
+        // is one line a file, `USE SIZE HEX` (its last use and size, as the host
+        // read them), and `out` gets the HEX of each to delete, a line each, the
+        // least recently used first, until the rest fit. `keep` (the file just
+        // written) never goes; a cap of 0 or less is no cap. Answers how many.
+        if (limit <= ((long) 0)) {
+            return 0;
+        }
+        nome.Port.Cells starts = nome.Port.NewCells();
+        nome.Port.Cells gone = nome.Port.NewCells();
+        long total = (long) 0;
+        int i = 0;
+        int s = 0;
+        int count = 0;
+        int n = nome.Port.BlobLen(listing);
+        while (i <= n) {
+            if ((i == n) || (nome.Port.BlobU8(listing, i) == 10)) {
+                if (i > s) {
+                    nome.Port.CellsPush(starts, s);
+                    nome.Port.CellsPush(gone, 0);
+                    total += PqInt64(listing, PqField(listing, s, 1));
+                }
+                s = i + 1;
+            }
+            i += 1;
+        }
+        while (total > limit) {
+            int best = -1;
+            int k = 0;
+            while (k < nome.Port.CellsLen(starts)) {
+                if (nome.Port.CellsAt(gone, k) == 0) {
+                    int h = PqField(listing, nome.Port.CellsAt(starts, k), 2);
+                    int hn = PqWordEnd(listing, h) - h;
+                    if (PqSame(listing, h, hn, keep, 0, nome.Port.BlobLen(keep)) == 0) {
+                        if ((best < 0) || (PqBefore(listing, nome.Port.CellsAt(starts, k), nome.Port.CellsAt(starts, best)) == 1)) {
+                            best = k;
+                        }
+                    }
+                }
+                k += 1;
+            }
+            if (best < 0) {
+                return count;
+            }
+            nome.Port.CellsSet(gone, best, 1);
+            int line = nome.Port.CellsAt(starts, best);
+            int digest = PqField(listing, line, 2);
+            total -= PqInt64(listing, PqField(listing, line, 1));
+            PqCopy(@out, listing, digest, PqWordEnd(listing, digest) - digest);
+            nome.Port.BytesPush(@out, 10);
+            count += 1;
         }
         return count;
     }

@@ -126,11 +126,11 @@
 ;; one-page document fit; `stage-ms` keeps its default so a replayed answer
 ;; never depends on machine speed -- hangs are the replay process cap's job.
 (defdata fz-limits :emitter kin.lang/flat-array
- :data [8 8 4096 8388608 16 2097152 64 1048576 4194304 8 32 4 300000]
+ :data [8 8 4096 8388608 16 2097152 64 1048576 4194304 8 32 4 300000 65536]
  :accessors {^I32 fz-limits-at [^I32 ignored ^I32 i]})
 (defn ^:pub ^I32 fz-max-input [] (return 65536))
 (defn ^:pub ^I32 fz-limit [^I32 kind]
- (if (or (< kind 0) (> kind 12)) (return 1000))
+ (if (or (< kind 0) (> kind 13)) (return 1000))
  (return (fz-limits-at 0 kind)))
 
 ;; Kinds 19 and 20 render a document: 19 is the input itself, 20 wraps an

@@ -2,10 +2,10 @@
 ;; reader: a built XML DOM, the first error fatal with its line and column,
 ;; and the entity budget that refuses a billion laughs.
 (ns nome.xhtmltest
-  (:require [nome.lang :refer [I32 Blob Cells]]
-            [nome.port :refer [cells-at cells-len]]
-            [nome.test :refer [deftest assert-eq new-cells text-blob]]
-            [nome.xmlread :refer [xr-document xr-read xe-encoding xe-not-well-formed xe-entity-budget]]
+  (:require [nome.lang :refer [I32 Blob Cells Bytes new-bytes bytes-push bytes-blob bytes-at bytes-len]]
+            [nome.port :refer [cells-at cells-len blob-len blob-u8]]
+            [nome.test :refer [deftest assert-eq assert-throws assert-no-throw new-cells text-blob]]
+            [nome.xmlread :refer [xr-document xr-read xr-error-text xe-encoding xe-not-well-formed]]
             [nome.dom :refer [node-at first-child doc-xml nf-kind nf-tag nf-ns nf-next nf-span
                               nf-shadow nk-element nk-comment nk-pi nk-text ns-html ns-svg]]
             [nome.tags :refer [tag-html tag-foreignobject tag-template]]
@@ -67,7 +67,7 @@
   (assert-eq (xt-kind (text-blob "<!DOCTYPE a [<!ENTITY x 'y'>]><a>&x;</a>")) 0 "an internal entity")
   (assert-eq (xt-kind (text-blob "<!DOCTYPE a SYSTEM 'http://example.com/a.dtd'><a/>")) 0 "an external subset is not read")
   (assert-eq (xt-kind (text-blob "<!DOCTYPE a [<!ENTITY x SYSTEM 'file:///etc/passwd'>]><a>&x;</a>")) (xe-not-well-formed) "an external entity is refused")
-  (assert-eq (xt-kind (text-blob "<!DOCTYPE a [<!ENTITY a0 'lol'><!ENTITY a1 '&a0;&a0;&a0;&a0;&a0;&a0;&a0;&a0;&a0;&a0;'><!ENTITY a2 '&a1;&a1;&a1;&a1;&a1;&a1;&a1;&a1;&a1;&a1;'><!ENTITY a3 '&a2;&a2;&a2;&a2;&a2;&a2;&a2;&a2;&a2;&a2;'><!ENTITY a4 '&a3;&a3;&a3;&a3;&a3;&a3;&a3;&a3;&a3;&a3;'><!ENTITY a5 '&a4;&a4;&a4;&a4;&a4;&a4;&a4;&a4;&a4;&a4;'><!ENTITY a6 '&a5;&a5;&a5;&a5;&a5;&a5;&a5;&a5;&a5;&a5;'><!ENTITY a7 '&a6;&a6;&a6;&a6;&a6;&a6;&a6;&a6;&a6;&a6;'><!ENTITY a8 '&a7;&a7;&a7;&a7;&a7;&a7;&a7;&a7;&a7;&a7;'><!ENTITY a9 '&a8;&a8;&a8;&a8;&a8;&a8;&a8;&a8;&a8;&a8;'>]><a>&a9;</a>")) (xe-entity-budget) "a billion laughs")
+
   (assert-eq (xt-kind (text-blob "<!DOCTYPE a [<!ENTITY a0 'lol'><!ENTITY a1 '&a0;&a0;&a0;&a0;&a0;&a0;&a0;&a0;&a0;&a0;'><!ENTITY a2 '&a1;&a1;&a1;&a1;&a1;&a1;&a1;&a1;&a1;&a1;'><!ENTITY a3 '&a2;&a2;&a2;&a2;&a2;&a2;&a2;&a2;&a2;&a2;'>]><a>&a3;</a>")) 0 "a thousand laughs is a document"))
 
 (deftest test-an-svg-image-is-read-as-it-was
@@ -78,3 +78,48 @@
     (assert-eq (first-child n 0) 1 "no comment kept")
     (let [^I32 fo (first-child n root)]
       (assert-eq (node-at n fo (nf-tag)) -1 "tag ids as they were"))))
+
+;; D1478: THE BUDGET IS A LIMIT (`entities`, SPEC 5.5): a billion laughs is a
+;; named breach -- `limit-breach`, the sentence every bound says, naming
+;; NOME_LIMIT_ENTITIES -- and not an XML error; a thousand laughs (10,000 code
+;; points, under the 1,048,576 default) is a document.
+(deftest test-the-entity-budget-is-the-entities-limit
+  (let [^Cells n (new-cells) ^Cells a (new-cells) ^Cells tx (new-cells) ^Cells e (new-cells)]
+    (assert-throws (xr-document (text-blob "<!DOCTYPE a [<!ENTITY a0 'lol'><!ENTITY a1 '&a0;&a0;&a0;&a0;&a0;&a0;&a0;&a0;&a0;&a0;'><!ENTITY a2 '&a1;&a1;&a1;&a1;&a1;&a1;&a1;&a1;&a1;&a1;'><!ENTITY a3 '&a2;&a2;&a2;&a2;&a2;&a2;&a2;&a2;&a2;&a2;'><!ENTITY a4 '&a3;&a3;&a3;&a3;&a3;&a3;&a3;&a3;&a3;&a3;'><!ENTITY a5 '&a4;&a4;&a4;&a4;&a4;&a4;&a4;&a4;&a4;&a4;'><!ENTITY a6 '&a5;&a5;&a5;&a5;&a5;&a5;&a5;&a5;&a5;&a5;'><!ENTITY a7 '&a6;&a6;&a6;&a6;&a6;&a6;&a6;&a6;&a6;&a6;'><!ENTITY a8 '&a7;&a7;&a7;&a7;&a7;&a7;&a7;&a7;&a7;&a7;'><!ENTITY a9 '&a8;&a8;&a8;&a8;&a8;&a8;&a8;&a8;&a8;&a8;'>]><a>&a9;</a>") n a tx e)
+                   "a billion laughs breaches the entities limit")
+    (assert-no-throw (xr-document (text-blob "<!DOCTYPE a [<!ENTITY x 'y'>]><a>&x;</a>") n a tx e)
+                     "one small entity does not")))
+
+(defn ^I32 xt-say [^Blob src ^I32 at]
+  (comment "Byte `at` of the error text `src` is refused with, -1 past its end.")
+  (let [^Cells n (new-cells) ^Cells a (new-cells) ^Cells tx (new-cells) ^Cells e (new-cells) ^Bytes out (new-bytes)]
+    (xr-document src n a tx e)
+    (xr-error-text e out)
+    (if (>= at (bytes-len out)) (return -1))
+    (return (bytes-at out at))))
+(defn ^I32 xt-says [^Blob src ^Blob want]
+  (comment "1 when the error text is exactly `want`.")
+  (let [^Cells n (new-cells) ^Cells a (new-cells) ^Cells tx (new-cells) ^Cells e (new-cells) ^Bytes out (new-bytes)
+        ^:mut ^I32 i 0]
+    (xr-document src n a tx e)
+    (xr-error-text e out)
+    (if (!= (bytes-len out) (blob-len want)) (return 0))
+    (while (< i (bytes-len out))
+      (do (if (!= (bytes-at out i) (blob-u8 want i)) (return 0)) (set i (+ i 1))))
+    (return 1)))
+
+;; D1478: ONE SENTENCE IN EVERY HOST. Kin words the error; a host adds only
+;; its `nome: tree: ` prefix (Rust's TreeError, the C and JS ones it carries,
+;; and now Go's XMLError, Java's and C#'s exceptions).
+(defn ^I32 xt-bad-utf8-says [^Blob want]
+  (comment "`xt-says` of `<a>`, the byte 255 and `</a>`: not UTF-8.")
+  (let [^Bytes b (new-bytes)]
+    (bytes-push b 60) (bytes-push b 97) (bytes-push b 62) (bytes-push b 255)
+    (bytes-push b 60) (bytes-push b 47) (bytes-push b 97) (bytes-push b 62)
+    (return (xt-says (bytes-blob b) want))))
+
+(deftest test-the-xml-error-is-worded-once
+  (assert-eq (xt-says (text-blob "<a>\n  <b></a>") (text-blob "not well-formed XML at line 2, column 6: not well-formed or not namespace-well-formed")) 1 "not well-formed")
+  (assert-eq (xt-say (text-blob "<a/><b/>") 0) 110 "starts `not`")
+  (assert-eq (xt-bad-utf8-says (text-blob "not well-formed XML at line 1, column 4: the bytes are not UTF-8 or BOM-marked UTF-16, or hold a character XML forbids")) 1 "an encoding error")
+  (assert-eq (xt-says (text-blob "<a/>") (text-blob "")) 1 "a document read says nothing"))

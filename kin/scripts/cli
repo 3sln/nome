@@ -83,6 +83,18 @@ with tempfile.TemporaryDirectory(prefix='nome-cli-xhtml-') as tmp:
     b = run(binary, 'bad.xhtml', '-o', 'b.pdf')
     check(b.returncode != 0 and 'line 2, column 10' in b.stderr and not (app / 'b.pdf').exists(),
           'a malformed .xhtml fails with its line and column and writes nothing', b.stderr)
+    # D1478: every host says kin's sentence after `nome: tree: `.
+    check('bad.xhtml: nome: tree: not well-formed XML at line 2, column 10: not well-formed or not namespace-well-formed' in b.stderr,
+          'the malformed .xhtml says kin\'s sentence after nome: tree:', b.stderr)
+    # D1478: `entities` is a limit: --limit lowers it for the XHTML compiler,
+    # which runs before the render, and a breach names it.
+    (app / 'ent.xhtml').write_text('<!DOCTYPE html [<!ENTITY e "0123456789">]><html xmlns="http://www.w3.org/1999/xhtml"><body><p>&e;&e;</p></body></html>')
+    lo = run(binary, 'ent.xhtml', '-o', 'lo.pdf', '--limit', 'entities=19')
+    check(lo.returncode != 0 and 'the entities limit is 19 and this document reached 20' in lo.stderr
+          and 'NOME_LIMIT_ENTITIES' in lo.stderr and not (app / 'lo.pdf').exists(),
+          '--limit entities=19 refuses 20 code points of entity text by name', lo.stderr)
+    ok = run(binary, 'ent.xhtml', '-o', 'ok.pdf', '--limit', 'entities=20')
+    check(ok.returncode == 0 and (app / 'ok.pdf').exists(), 'and entities=20 reads them', ok.stderr)
     n = run(noxhtml_binary, 'page.xhtml', '-o', 'n.pdf')
     check(n.returncode != 0 and 'without the XHTML compiler' in n.stderr, 'a noxhtml CLI refuses .xhtml by name', n.stderr)
     m = run(noxhtml_binary, 'page.xhtml', '-o', 'm.pdf', '--input-format', 'html')

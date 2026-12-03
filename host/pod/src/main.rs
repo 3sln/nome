@@ -626,7 +626,8 @@ fn invoke(var: &str, a: &[Json]) -> Json {
         // decline the rest: the CLI's policy without a prompt) -- cache
         // directory (null: the `nome` command's, "": none), mirrors (a list)
         // and replace, then (D1473) required: true makes a request that ends
-        // without its bytes fail the render (`pack-required: ...`). A pod
+        // without its bytes fail the render (`pack-required: ...`), then
+        // (D1478) the cache's size cap in bytes. A pod
         // cannot call back, so the hook is a policy and the statuses, events
         // and notes are a log (`config-pack-log`).
         "config-packs" => {
@@ -638,6 +639,8 @@ fn invoke(var: &str, a: &[Json]) -> Json {
                 panic!("nome: pack policy `{policy}`: fetch, decline, defer or ship");
             }
             let mut p = Packs::new().mode(mode).required(matches!(arg(6), Json::Bool(true))).fetcher(curl_fetcher());
+            // D1478: the cache's size cap in bytes (absent, null or 0: none).
+            if let Json::Num(n) = arg(7) { if *n > 0.0 { p = p.cache_limit(*n as u64); } }
             if let Json::Str(d) = arg(3) { p = p.cache_dir(if d.is_empty() { None } else { Some(d.into()) }); }
             if let Json::Arr(list) = arg(4) {
                 let names: Vec<String> = list.iter().map(|m| m.text()).collect();

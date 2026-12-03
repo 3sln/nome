@@ -23,12 +23,12 @@
 ;; class), kind, id, tag, format, bytes, sha256, licence, use (`ship` or
 ;; `fetch-only`), version, URLs (space-separated) and the fallback.
 (ns nome.packreq
-  (:require [nome.lang :refer [I32 Cells Blob Bytes new-cells bytes-push]]
+  (:require [nome.lang :refer [I32 I64 Cells Blob Bytes new-cells new-bytes bytes-push bytes-len bytes-at i32 i64]]
             [nome.port :refer [cells-len cells-at cells-push cells-set cells-fill cells-drop blob-len blob-u8]]
             [nome.packcat :refer [pq-cat-size pq-cat-at]]
             [nome.digest :refer [dg-sha256]]
             [nome.bundledfonts :refer [bf-pack-script bs-han bs-kana bs-hangul bs-bopomofo]]
-            [kin.lang :refer [defdata defn return let set while if comment do
+            [kin.lang :refer [defdata defn declarefn return let set while if comment do
                               and or + - * < > <= >= == != quot rem]]))
 
 (defdata pq-phrases
@@ -46,7 +46,7 @@
          "arabic" "hebrew" "devanagari" "bengali" "thai" "cjk-jp" "cjk-kr" "cjk-sc" "cjk-tc"
          "{sha}" "{id}" "{name}"
          "https://" "http://" "127.0.0.1" "localhost" "[::1]"
-         "pack-required: " " | "]
+         "pack-required: " " | " "nome-pack-memo "]
   :accessors {^I32 pq-phrase-at [^I32 ignored ^I32 i]})
 
 (defn ^I32 pq-p-reason [] (return 0))
@@ -68,6 +68,7 @@
 (defn ^I32 pq-p-loop [] (return 40))
 (defn ^I32 pq-p-required [] (return 43))
 (defn ^I32 pq-p-bar [] (return 44))
+(defn ^I32 pq-p-memo [] (return 45))
 
 (defn ^I32 pq-say [^:mut ^Bytes out ^I32 k]
   (let [^I32 start (pq-phrase-at 0 (+ 1 (* k 2)))
@@ -571,4 +572,121 @@
                       (set count (+ count 1))))
                 (set s (+ j 1))))
           (set j (+ j 1))))
+    (return count)))
+
+;; ------------------------------------------------- the cache's memo and cap
+;;
+;; D1478 (docs/research/pack-requests.md section 6). A cached file is hashed
+;; (`pq-verify`) before it is used, and a 16 MB CJK face is a 16 MB digest in
+;; kin on every process start. THE MEMO: when a host has hashed a cached file
+;; (or written one it verified) it records the file's size and modification
+;; time beside it (ROOT/resources/memo/HEX, `pq-memo`), and a later read whose
+;; file has that size and time -- and the pinned size -- is trusted without
+;; hashing (`pq-memo-trusted`); any other size or time is hashed again and the
+;; memo rewritten. The residual risk: bytes changed under a kept size and
+;; time are not seen. The cache is the user's own directory, so that is a
+;; local writer who could as well replace the program; `nome resources verify`
+;; still hashes everything.
+;;
+;; THE CAP (off by default): after a host writes a file, a cache over its cap
+;; evicts the least recently used files (`pq-evict`). A use is the memo's
+;; modification time -- the host rewrites the memo on every use, since atime
+;; is unreliable and touching the file itself would change the time the memo
+;; vouches for -- or the file's own time when it has no memo.
+
+(declarefn pq-decimal)
+(defn ^I32 pq-decimal [^:mut ^Bytes out ^I64 n]
+  (if (< n (i64 0))
+    (do (bytes-push out 45)
+        (if (< n (i64 -9)) (pq-decimal out (- (i64 0) (quot n (i64 10)))))
+        (bytes-push out (+ 48 (i32 (- (i64 0) (rem n (i64 10))))))
+        (return 0)))
+  (if (>= n (i64 10)) (pq-decimal out (quot n (i64 10))))
+  (bytes-push out (+ 48 (i32 (rem n (i64 10)))))
+  (return 0))
+
+(defn ^:pub ^I32 pq-memo [^I64 size ^I64 mtime ^:mut ^Bytes out]
+  (comment "The memo a host writes beside a cached file it has just hashed or")
+  (comment "verified: `nome-pack-memo SIZE MTIME` and a newline, the file's")
+  (comment "size in bytes and modification time in microseconds since 1970.")
+  (pq-say out (pq-p-memo)) (pq-decimal out size) (bytes-push out 32) (pq-decimal out mtime) (bytes-push out 10)
+  (return 0))
+
+(defn ^:pub ^I32 pq-memo-trusted [^Blob memo ^I64 size ^I64 mtime ^I32 pinned]
+  (comment "1 when a cached file of `size` bytes modified at `mtime` (its stat,")
+  (comment "taken by the host) may be used without hashing: the pinned size, and")
+  (comment "the very memo `pq-memo` writes for that size and time; else 0.")
+  (if (!= size (i64 pinned)) (return 0))
+  (let [^Bytes want (new-bytes) ^:mut ^I32 i 0]
+    (pq-memo size mtime want)
+    (if (!= (bytes-len want) (blob-len memo)) (return 0))
+    (while (< i (bytes-len want))
+      (do (if (!= (bytes-at want i) (blob-u8 memo i)) (return 0)) (set i (+ i 1)))))
+  (return 1))
+
+(defn ^I32 pq-field [^Blob b ^I32 at ^I32 k]
+  (comment "Where field `k` (0, 1, 2) of the listing line at `at` begins.")
+  (let [^:mut ^I32 i at ^:mut ^I32 left k]
+    (while (and (> left 0) (< i (blob-len b)) (!= (blob-u8 b i) 10))
+      (do (if (== (blob-u8 b i) 32) (set left (- left 1)))
+          (set i (+ i 1))))
+    (return i)))
+(defn ^I64 pq-int64 [^Blob b ^I32 at]
+  (let [^:mut ^I32 i at ^:mut ^I64 v (i64 0) ^:mut ^I32 neg 0]
+    (if (and (< i (blob-len b)) (== (blob-u8 b i) 45)) (do (set neg 1) (set i (+ i 1))))
+    (while (and (< i (blob-len b)) (>= (blob-u8 b i) 48) (<= (blob-u8 b i) 57))
+      (do (set v (+ (* v (i64 10)) (i64 (- (blob-u8 b i) 48)))) (set i (+ i 1))))
+    (if (== neg 1) (return (- (i64 0) v)))
+    (return v)))
+(defn ^I32 pq-word-end [^Blob b ^I32 at]
+  (let [^:mut ^I32 i at]
+    (while (and (< i (blob-len b)) (!= (blob-u8 b i) 10) (!= (blob-u8 b i) 32)) (set i (+ i 1)))
+    (return i)))
+(defn ^I32 pq-before [^Blob b ^I32 x ^I32 y]
+  (comment "1 when the line at `x` was used before the line at `y`: the older")
+  (comment "use, and on a tie the lower digest (bytewise).")
+  (let [^I64 ux (pq-int64 b x) ^I64 uy (pq-int64 b y)]
+    (if (< ux uy) (return 1))
+    (if (> ux uy) (return 0))
+    (let [^I32 hx (pq-field b x 2) ^I32 hy (pq-field b y 2)
+          ^I32 nx (- (pq-word-end b hx) hx) ^I32 ny (- (pq-word-end b hy) hy) ^:mut ^I32 i 0]
+      (while (and (< i nx) (< i ny))
+        (do (if (< (blob-u8 b (+ hx i)) (blob-u8 b (+ hy i))) (return 1))
+            (if (> (blob-u8 b (+ hx i)) (blob-u8 b (+ hy i))) (return 0))
+            (set i (+ i 1))))
+      (if (< nx ny) (return 1))
+      (return 0))))
+
+(defn ^:pub ^I32 pq-evict [^Blob listing ^I64 limit ^Blob keep ^:mut ^Bytes out]
+  (comment "Which cached files go when the cache is over `limit` bytes: `listing`")
+  (comment "is one line a file, `USE SIZE HEX` (its last use and size, as the host")
+  (comment "read them), and `out` gets the HEX of each to delete, a line each, the")
+  (comment "least recently used first, until the rest fit. `keep` (the file just")
+  (comment "written) never goes; a cap of 0 or less is no cap. Answers how many.")
+  (if (<= limit (i64 0)) (return 0))
+  (let [^Cells starts (new-cells) ^Cells gone (new-cells) ^:mut ^I64 total (i64 0)
+        ^:mut ^I32 i 0 ^:mut ^I32 s 0 ^:mut ^I32 count 0 ^I32 n (blob-len listing)]
+    (while (<= i n)
+      (do (if (or (== i n) (== (blob-u8 listing i) 10))
+            (do (if (> i s)
+                  (do (cells-push starts s) (cells-push gone 0)
+                      (set total (+ total (pq-int64 listing (pq-field listing s 1))))))
+                (set s (+ i 1))))
+          (set i (+ i 1))))
+    (while (> total limit)
+      (let [^:mut ^I32 best -1 ^:mut ^I32 k 0]
+        (while (< k (cells-len starts))
+          (do (if (== (cells-at gone k) 0)
+                (let [^I32 h (pq-field listing (cells-at starts k) 2) ^I32 hn (- (pq-word-end listing h) h)]
+                  (if (== (pq-same listing h hn keep 0 (blob-len keep)) 0)
+                    (if (or (< best 0) (== (pq-before listing (cells-at starts k) (cells-at starts best)) 1))
+                      (set best k)))))
+              (set k (+ k 1))))
+        (if (< best 0) (return count))
+        (cells-set gone best 1)
+        (let [^I32 line (cells-at starts best) ^I32 digest (pq-field listing line 2)]
+          (set total (- total (pq-int64 listing (pq-field listing line 1))))
+          (pq-copy out listing digest (- (pq-word-end listing digest) digest))
+          (bytes-push out 10)
+          (set count (+ count 1)))))
     (return count)))

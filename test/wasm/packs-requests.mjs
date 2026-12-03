@@ -29,7 +29,8 @@ let packs = null;
 if (mode) {
   packs = new sdk.Packs().mode(mode).fetcher(sdk.httpPackFetcher())
     .cache(env.NOME_PACK_CACHE ? sdk.nodePackCache(env.NOME_PACK_CACHE) : null)
-    .required(env.NOME_PACK_REQUIRED === "1");
+    .required(env.NOME_PACK_REQUIRED === "1")
+    .cacheLimit(Number(env.NOME_PACK_CACHE_LIMIT || 0));
   if (env.NOME_PACK_MIRRORS) packs.mirrors(env.NOME_PACK_MIRRORS.split(","), true);
   if (env.NOME_PACK_CATALOGUE) packs.catalogue(new Uint8Array(await readFile(env.NOME_PACK_CATALOGUE)));
   const hook = env.NOME_PACK_HOOK ?? "";

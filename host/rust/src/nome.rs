@@ -4560,6 +4560,7 @@ pub mod packs {
         on_event: Option<Box<dyn Fn(&PackEvent) -> bool>>,
         on_status: Option<Box<dyn Fn(&PackStatus)>>,
         required: bool,
+        cache_limit: u64,
         inner: RefCell<Inner>,
     }
 
@@ -4631,7 +4632,7 @@ pub mod packs {
         /// `Mode::Never`, the default cache directory, no fetcher.
         pub fn new() -> Packs {
             Packs { mode: Mode::Never, hook: None, fetcher: None, cache_dir: default_cache_dir(), mirrors: String::new(),
-                    replace: false, catalogue: None, on_event: None, on_status: None, required: false,
+                    replace: false, catalogue: None, on_event: None, on_status: None, required: false, cache_limit: 0,
                     inner: RefCell::new(Inner { notes: Vec::new(), memory: HashMap::new() }) }
         }
         /// The turnkey set: `Mode::Auto`, `curl_fetcher` and the default cache.
@@ -4640,8 +4641,16 @@ pub mod packs {
         /// The hook, asked for every request that is not present (unless `Never`).
         pub fn on_pack_needed<F: Fn(&PackRequest) -> PackDecision + 'static>(mut self, f: F) -> Packs { self.hook = Some(Box::new(f)); self }
         pub fn fetcher(mut self, f: PackFetcher) -> Packs { self.fetcher = Some(f); self }
-        /// The cache root (`None`: no cache); files at ROOT/resources/sha256/HEX.
+        /// The cache root (`None`: no cache); files at ROOT/resources/sha256/HEX,
+        /// each with its memo at ROOT/resources/memo/HEX (D1478): the size and
+        /// modification time it had when last hashed, so a file whose size and
+        /// time are unchanged is used without hashing it again.
         pub fn cache_dir(mut self, dir: Option<PathBuf>) -> Packs { self.cache_dir = dir; self }
+        /// D1478: caps the cache at `bytes`; after a file is written the least
+        /// recently used others are deleted until it fits. 0, the default, is
+        /// no cap.
+        pub fn cache_limit(mut self, bytes: u64) -> Packs { self.cache_limit = bytes; self }
+        pub fn get_cache_limit(&self) -> u64 { self.cache_limit }
         /// The app's mirrors, after the catalogue's URLs or with `replace` instead
         /// of them: a base (BASE/sha256/HEX) or a template with {sha}, {id}, {name}.
         pub fn mirrors(mut self, list: &[&str], replace: bool) -> Packs { self.mirrors = list.join("\n"); self.replace = replace; self }
@@ -4747,12 +4756,77 @@ pub mod packs {
             self.cache_dir.as_ref().map(|d| d.join("resources").join("sha256").join(sha))
         }
 
+        fn memo_path(&self, sha: &str) -> Option<PathBuf> {
+            if sha.len() != 64 { return None; }
+            self.cache_dir.as_ref().map(|d| d.join("resources").join("memo").join(sha))
+        }
+
+        /// A file's size and modification time in microseconds.
+        fn stamp(path: &std::path::Path) -> Option<(i64, i64)> {
+            let m = std::fs::metadata(path).ok()?;
+            let t = m.modified().ok()?;
+            let us = match t.duration_since(std::time::UNIX_EPOCH) {
+                Ok(d) => d.as_micros() as i64,
+                Err(e) => -(e.duration().as_micros() as i64),
+            };
+            Some((m.len() as i64, us))
+        }
+
+        /// Records the cached file's size and time (kin's `pq-memo`); rewritten
+        /// on every use, so the memo's own time is the file's last use.
+        fn memo_write(&self, sha: &str) {
+            let (Some(path), Some(memo)) = (self.cache_path(sha), self.memo_path(sha)) else { return };
+            let Some((size, mtime)) = Self::stamp(&path) else { return };
+            if std::fs::create_dir_all(memo.parent().unwrap()).is_err() { return; }
+            let mut out = Vec::new();
+            pq::pq_memo(size, mtime, &mut out);
+            let _ = std::fs::write(&memo, out);
+        }
+
+        /// D1478: a file its memo vouches for (`pq-memo-trusted`) is not
+        /// hashed again; any other is, and one that fails is removed.
         fn cache_read(&self, r: &PackRequest) -> Option<Vec<u8>> {
             let path = self.cache_path(&r.sha256)?;
+            let (size, mtime) = Self::stamp(&path)?;
+            if let Some(m) = self.memo_path(&r.sha256).and_then(|p| std::fs::read(p).ok()) {
+                if pq::pq_memo_trusted(&m, size, mtime, r.bytes as i32) == 1 {
+                    if let Ok(b) = std::fs::read(&path) {
+                        if b.len() as u64 == r.bytes { self.memo_write(&r.sha256); return Some(b); }
+                    }
+                }
+            }
             let b = std::fs::read(&path).ok()?;
             self.status(r, PackState::Verifying, b.len() as u64, "", "", "cache");
-            if Self::verify(&b, r).is_some() { let _ = std::fs::remove_file(&path); return None; }
+            if Self::verify(&b, r).is_some() {
+                let _ = std::fs::remove_file(&path);
+                if let Some(m) = self.memo_path(&r.sha256) { let _ = std::fs::remove_file(m); }
+                return None;
+            }
+            self.memo_write(&r.sha256);
             Some(b)
+        }
+
+        /// D1478: keeps the cache under `cache_limit`: kin (`pq-evict`) names
+        /// the least recently used files -- a use is the memo's time, else the
+        /// file's own -- and never `keep`, the file just written.
+        fn evict(&self, keep: &str) {
+            if self.cache_limit == 0 { return; }
+            let Some(dir) = self.cache_dir.as_ref().map(|d| d.join("resources").join("sha256")) else { return };
+            let Ok(entries) = std::fs::read_dir(&dir) else { return };
+            let mut listing = String::new();
+            for e in entries.flatten() {
+                let name = e.file_name().to_string_lossy().into_owned();
+                if name.len() != 64 || !e.file_type().map(|t| t.is_file()).unwrap_or(false) { continue; }
+                let Some((size, mtime)) = Self::stamp(&e.path()) else { continue };
+                let used = self.memo_path(&name).and_then(|m| Self::stamp(&m)).map(|s| s.1).unwrap_or(mtime);
+                listing.push_str(&format!("{used} {size} {name}\n"));
+            }
+            let mut out = Vec::new();
+            pq::pq_evict(listing.as_bytes(), self.cache_limit.min(i64::MAX as u64) as i64, keep.as_bytes(), &mut out);
+            for sha in String::from_utf8_lossy(&out).split_whitespace() {
+                if let Some(p) = self.cache_path(sha) { let _ = std::fs::remove_file(p); }
+                if let Some(m) = self.memo_path(sha) { let _ = std::fs::remove_file(m); }
+            }
         }
 
         fn cache_write(&self, r: &PackRequest, b: &[u8]) {
@@ -4762,7 +4836,9 @@ pub mod packs {
             static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
             let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
             let part = tmp.join(format!("{}-{}-{}.part", std::process::id(), nanos, NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
-            if std::fs::write(&part, b).is_err() || std::fs::rename(&part, &dst).is_err() { let _ = std::fs::remove_file(&part); }
+            if std::fs::write(&part, b).is_err() || std::fs::rename(&part, &dst).is_err() { let _ = std::fs::remove_file(&part); return; }
+            self.memo_write(&r.sha256);
+            self.evict(&r.sha256);
         }
 
         fn keep(&self, r: &PackRequest, data: Vec<u8>, source: &str) -> Rc<Vec<u8>> {
@@ -5004,7 +5080,9 @@ pub fn compiler_for(content_type: &str) -> Option<Box<dyn Compiler>> {
 // mode. OPTIONAL: the `noxhtml` feature (`--cfg feature="noxhtml"` for a bare
 // rustc build) leaves it out, and `compiler_for("application/xhtml+xml")`
 // answers `None`. No DTD is loaded, no external entity fetched, and entity
-// expansion is budgeted (`xr-entity-budget`); the first error is fatal.
+// expansion is bounded by the `entities` limit (D1478, NOME_LIMIT_ENTITIES; a
+// breach panics, as every limit's does); the first error is fatal, worded by
+// kin (`xr-error-text`) so every host says the same sentence.
 #[cfg(not(feature = "noxhtml"))]
 pub struct XhtmlCompiler;
 
@@ -5015,16 +5093,9 @@ impl Compiler for XhtmlCompiler {
                                   doc: 0, xml: true, quirks: false, finished: true };
         let mut err = port::Cells::new();
         if crate::nome::xmlread::xr_document(source, &mut t.nodes, &mut t.attrs, &mut t.text, &mut err) < 0 {
-            let kind = port::cells_at(&err, 0);
-            let reason = if kind == crate::nome::xmlread::xe_encoding() {
-                "the bytes are not UTF-8 or BOM-marked UTF-16, or hold a character XML forbids"
-            } else if kind == crate::nome::xmlread::xe_entity_budget() {
-                "entity expansion exceeds nome's budget"
-            } else {
-                "not well-formed or not namespace-well-formed"
-            };
-            return Err(TreeError(format!("not well-formed XML at line {}, column {}: {}",
-                port::cells_at(&err, 1), port::cells_at(&err, 2), reason)));
+            let mut text = Vec::new();
+            crate::nome::xmlread::xr_error_text(&mut err, &mut text);
+            return Err(TreeError(String::from_utf8_lossy(&text).into_owned()));
         }
         Ok(t)
     }

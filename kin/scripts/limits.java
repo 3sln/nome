@@ -152,6 +152,11 @@ public class Main {
                         xNodes, xText, sib);
                 });
                 break;
+            // D1478: the XHTML compiler's entity budget, a limit.
+            case "entities":
+                msg = caught(() -> nome.Engine.compilerFor("application/xhtml+xml")
+                    .compile("<!DOCTYPE a [<!ENTITY x '0123456789ABCDEF'>]><a>&x;</a>".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+                break;
             case "expansions":
                 msg = caught(() -> {
                     setup();

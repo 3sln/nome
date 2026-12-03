@@ -659,9 +659,11 @@ exactly as before. The first well-formedness or namespace error is fatal (XML
 1.0 2.8) and is reported with its line and column; nothing is recovered and
 nothing falls back to the HTML parser. As untrusted input: no DTD is loaded
 and no external entity is fetched (one is refused); entity replacement is
-budgeted at 1,048,576 code points read per document (`xr-entity-budget`), 16
-levels and 256 declarations, so a billion-laughs document is refused; the
-`nodes` and `tree-depth` limits (§5.5) bind it. Each host can leave it out
+bounded by the `entities` limit (§5.5; 1,048,576 code points read per
+document by default, D1478), 16 levels and 256 declarations, so a
+billion-laughs document is a named breach; the `nodes` and `tree-depth`
+limits bind it too. Its error is worded once, by kin (`xr-error-text`): every
+host reports `nome: tree: not well-formed XML at line L, column C: REASON`. Each host can leave it out
 (Go tag `nome_noxhtml`, Cargo feature `noxhtml` for the crate, CLI, C library
 and Wasm module, Maven profile `noxhtml`, `NOME_NOXHTML` for C#); then
 `CompilerFor("application/xhtml+xml")` answers nothing. The CLI reads
@@ -5707,7 +5709,7 @@ default/environment precedence and task-worker inheritance under the race detect
 PDFs and geometry controls to the Rust host, require settings to move the bytes,
 and compare configured bounds under contradictory environment pokes, including
 the six production limits and a 100k-deep source. The native-host check exercises
-all thirteen limit names, replacement, and thread
+all fourteen limit names, replacement, and thread
 isolation where the host provides thread-local installation.
 
 ## 9. Conformance and testing
