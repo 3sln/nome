@@ -32,6 +32,14 @@ documented residual risk, which is how the gate can tell -- while a moved
 time is hashed again; and NOME_PACK_CACHE_LIMIT evicts the least recently
 used files after a write, never the one just written.
 
+D1483: STATUS SUMMARIES AND A JSON SNAPSHOT. Every driver ends its log with
+`summary TEXT` and `json TEXT` (the `Packs`' one-line summary and JSON
+snapshot, kin's `pq-status-report`); each scenario's are checked in every
+host against what the expected status lines imply (each pack's LAST status:
+requested, served, cached, declined, failed, unanswered; the JSON's packs in
+order of first sight with their state names and sources). A failure's reason
+and a mirror are host wording, so only their presence is checked.
+
   kin/scripts/packs [DRIVERS_DIR]
 """
 from pathlib import Path
@@ -118,7 +126,18 @@ def render(host, env, page=None, cat=True):
         return None, ['ERROR ' + r.stderr.decode(errors='replace')[:8000]]
     n = list(map(int, r.stdout.split()))
     lines = log.read_text().splitlines() if log.exists() else []
-    return bytes(n[1:]), [normal(l) for l in lines if l.strip()]
+    return bytes(n[1:]), apart(host, lines)
+
+
+reports = {}
+
+
+def apart(host, lines):
+    """D1483: the drivers end the log with `summary TEXT` and `json TEXT`
+    (`Packs` summary and status JSON); they are read here, not compared as
+    hook, status, event and note lines."""
+    reports[host] = {k: next((l[len(k) + 1:] for l in lines if l.startswith(k + ' ')), None) for k in ('summary', 'json')}
+    return [normal(l) for l in lines if l.strip() and not l.startswith(('summary ', 'json '))]
 
 
 def normal(line):
@@ -141,7 +160,7 @@ def wasm_render(env, page=None, cat=True):
         return None, ['ERROR ' + r.stderr.decode(errors='replace')[:8000]]
     pdf = r.stdout
     lines = log.read_text().splitlines() if log.exists() else []
-    return pdf, [normal(l) for l in lines if l.strip()]
+    return pdf, apart('wasm', lines)
 
 
 PL = 'test/pl'
@@ -245,6 +264,47 @@ SCENARIOS = [
 ]
 
 
+STATES = ['missing', 'queued', 'downloading', 'verifying', 'ready', 'failed', 'declined']
+
+
+def expected_report(want_log):
+    """D1483: what `Summary()` and `StatusJSON()` must say after a scenario,
+    from the expected status lines alone: each pack's LAST status."""
+    last = {}
+    for l in want_log:
+        m = re.fullmatch(r'status (\S+) (\w+)(?: (\w+))?', l)
+        if m: last[m[1]] = (m[2], m[3] or '')
+    n = lambda f: sum(1 for st, src in last.values() if f(st, src))
+    counts = {'requested': len(last), 'served': n(lambda st, s: st == 'ready'),
+              'cached': n(lambda st, s: st == 'ready' and s in ('memory', 'cache')),
+              'declined': n(lambda st, s: st == 'declined'), 'failed': n(lambda st, s: st == 'failed'),
+              'unanswered': n(lambda st, s: st not in ('ready', 'declined', 'failed'))}
+    text = (f"packs: {counts['requested']} requested, {counts['served']} served ({counts['cached']} cached), "
+            f"{counts['declined']} declined, {counts['failed']} failed, {counts['unanswered']} unanswered")
+    return text, counts, [(p, st, src) for p, (st, src) in last.items()]
+
+
+def check_report(host, name, want_log):
+    """The summary line, and the JSON's counts, packs (in order of first sight),
+    states and sources, are the ones the log implies. A failure's reason and a
+    mirror are host wording, so they are not compared across hosts."""
+    import json
+    text, counts, packs = expected_report(want_log)
+    got = reports.get(host, {})
+    check(got.get('summary') == text, f'{host}: {name}: the summary line', f'want {text!r}\n    got  {got.get("summary")!r}')
+    try:
+        snap = json.loads(got.get('json') or '')
+    except ValueError as e:
+        check(False, f'{host}: {name}: the JSON snapshot parses', f'{e}: {got.get("json")!r}')
+        return
+    have = {k: snap.get(k) for k in counts}
+    check(have == counts, f'{host}: {name}: the JSON counts', f'want {counts}\n    got  {have}')
+    seen = [(q['pack'], q['state'], q['source']) for q in snap.get('packs', [])]
+    check(seen == packs, f'{host}: {name}: the JSON packs, states and sources, in order of first sight', f'want {packs}\n    got  {seen}')
+    check(all(isinstance(q.get('total'), int) and q['total'] > 0 and q['state'] in STATES for q in snap.get('packs', [])),
+          f'{host}: {name}: each pack has its pinned size and a named state')
+
+
 def seed(d, sha256, data, mtime_us, memo_us=None, memo_at_us=None):
     """A cached file with a chosen time and (D1478) its memo."""
     p = d / 'resources/sha256' / sha256; p.parent.mkdir(parents=True, exist_ok=True)
@@ -327,6 +387,7 @@ try:
             check(pdf == ref, f'{host}: {name}: the {want_pdf} PDF', '\n    '.join(log[:12]))
             check(log == want_log, f'{host}: {name}: hooks, statuses, events and notes',
                   'want:\n      ' + '\n      '.join(want_log) + '\n    got:\n      ' + '\n      '.join(log))
+            check_report(host, name, want_log)
             if 'badfile' in str(env.get('NOME_PACK_CACHE', '')):
                 left = [p for p in (caches['badfile'] / host / 'resources/sha256').glob('*')]
                 check(not left, f'{host}: {name}: the bad cache files are gone', str(left))

@@ -9,7 +9,7 @@
                                   pq-never pq-cache pq-auto pq-defer pq-fetch pq-provide pq-decline
                                   pq-go-unread pq-go-use pq-go-fetch pq-go-install pq-go-declined pq-go-unavailable
                                   pq-note-declined pq-note-hash-mismatch pq-required
-                                  pq-memo pq-memo-trusted pq-evict]]
+                                  pq-memo pq-memo-trusted pq-evict pq-status-record pq-status-report]]
             [kin.lang :refer [defn return let set while if do comment + - * < >= == !=]]))
 
 (defn ^I32 has [^Blob hay ^Blob needle]
@@ -179,3 +179,56 @@
     (assert-eq (evicted l (i64 0) (text-blob "") (text-blob "")) 1 "a cap of 0 is none")
     (assert-eq (evicted l (i64 -1) (text-blob "") (text-blob "")) 1 "nor a negative one")
     (assert-eq (evicted (text-blob "1764759600123456 3000000000 big\n1764759600123457 1 new") (i64 2147483648) (text-blob "new") (text-blob "big\n")) 1 "sizes and times past 32 bits")))
+
+;; D1483: THE STATUS TABLE. A host records each status with `pq-status-record`
+;; (the pack's line is replaced, a new pack appended; a tab or newline in a text
+;; field is a space) and reads `pq-status-report` -- one summary line, or a JSON
+;; snapshot -- over the table. A pack counts by its LAST status.
+(defn ^I32 said [^Bytes out ^Blob want]
+  (let [^:mut ^I32 i 0]
+    (if (!= (bytes-len out) (blob-len want)) (return 0))
+    (while (< i (bytes-len out))
+      (do (if (!= (bytes-at out i) (blob-u8 want i)) (return 0)) (set i (+ i 1))))
+    (return 1)))
+(deftest test-pack-status-table
+  (let [^Bytes a (new-bytes) ^Bytes b (new-bytes) ^Bytes c (new-bytes) ^Bytes d (new-bytes)]
+    (assert-eq (pq-status-record (text-blob "") (text-blob "test/pl") 1 (i64 0) (i64 10) (text-blob "") (text-blob "") (text-blob "") a) 1 "one pack")
+    (assert-eq (said a (text-blob "test/pl\t1\t0\t10\t\t\t\n")) 1 "its line")
+    (assert-eq (pq-status-record (bytes-blob a) (text-blob "font/thai") 5 (i64 0) (i64 7) (text-blob "") (text-blob "a\tb\nc") (text-blob "") b) 2 "a second")
+    (assert-eq (said b (text-blob "test/pl\t1\t0\t10\t\t\t\nfont/thai\t5\t0\t7\t\ta b c\t\n")) 1 "a tab and a newline are spaces")
+    (assert-eq (pq-status-record (bytes-blob b) (text-blob "test/pl") 4 (i64 10) (i64 10) (text-blob "") (text-blob "") (text-blob "cache") c) 2 "the same pack again")
+    (assert-eq (said c (text-blob "test/pl\t4\t10\t10\t\t\tcache\nfont/thai\t5\t0\t7\t\ta b c\t\n")) 1 "replaced in place, order kept")
+    (assert-eq (pq-status-record (bytes-blob c) (text-blob "x/y") 6 (i64 0) (i64 1) (text-blob "") (text-blob "") (text-blob "") d) 3 "a third")))
+
+(deftest test-pack-status-summary
+  (let [^Bytes q (new-bytes) ^Bytes u (new-bytes) ^Bytes v (new-bytes) ^Bytes w (new-bytes) ^Bytes x (new-bytes) ^Bytes y (new-bytes) ^Bytes s (new-bytes)]
+    (assert-eq (pq-status-report (text-blob "") 0 s) 0 "nothing recorded")
+    (assert-eq (said s (text-blob "packs: 0 requested, 0 served (0 cached), 0 declined, 0 failed, 0 unanswered")) 1 "says so")
+    (pq-status-record (text-blob "") (text-blob "a") 4 (i64 5) (i64 5) (text-blob "") (text-blob "") (text-blob "cache") q)
+    (pq-status-record (bytes-blob q) (text-blob "b") 4 (i64 5) (i64 5) (text-blob "") (text-blob "") (text-blob "download") u)
+    (pq-status-record (bytes-blob u) (text-blob "c") 6 (i64 0) (i64 5) (text-blob "") (text-blob "") (text-blob "") v)
+    (pq-status-record (bytes-blob v) (text-blob "d") 5 (i64 0) (i64 5) (text-blob "") (text-blob "no") (text-blob "") w)
+    (pq-status-record (bytes-blob w) (text-blob "e") 2 (i64 1) (i64 5) (text-blob "https://m/x") (text-blob "") (text-blob "") x)
+    (pq-status-record (bytes-blob x) (text-blob "f") 0 (i64 0) (i64 5) (text-blob "") (text-blob "") (text-blob "") y)
+    (let [^Bytes z1 (new-bytes)]
+      (assert-eq (pq-status-report (bytes-blob y) 0 z1) 6 "six requested")
+      (assert-eq (said z1 (text-blob "packs: 6 requested, 2 served (1 cached), 1 declined, 1 failed, 2 unanswered")) 1 "ready from cache or memory is cached; in flight and missing are unanswered"))
+    (let [^Bytes m1 (new-bytes) ^Bytes z2 (new-bytes)]
+      (pq-status-record (text-blob "") (text-blob "a") 4 (i64 5) (i64 5) (text-blob "") (text-blob "") (text-blob "memory") m1)
+      (pq-status-report (bytes-blob m1) 0 z2)
+      (assert-eq (said z2 (text-blob "packs: 1 requested, 1 served (1 cached), 0 declined, 0 failed, 0 unanswered")) 1 "memory is cached too"))
+    (let [^Bytes m2 (new-bytes) ^Bytes n2 (new-bytes) ^Bytes z3 (new-bytes)]
+      (pq-status-record (text-blob "") (text-blob "a") 5 (i64 0) (i64 5) (text-blob "") (text-blob "x") (text-blob "") m2)
+      (pq-status-record (bytes-blob m2) (text-blob "a") 4 (i64 5) (i64 5) (text-blob "") (text-blob "") (text-blob "provided") n2)
+      (pq-status-report (bytes-blob n2) 0 z3)
+      (assert-eq (said z3 (text-blob "packs: 1 requested, 1 served (0 cached), 0 declined, 0 failed, 0 unanswered")) 1 "a later status replaces an earlier one"))))
+
+(deftest test-pack-status-json
+  (let [^Bytes q (new-bytes) ^Bytes u (new-bytes) ^Bytes j (new-bytes)]
+    (pq-status-record (text-blob "") (text-blob "test/pl") 4 (i64 10) (i64 10) (text-blob "") (text-blob "") (text-blob "download") q)
+    (pq-status-record (bytes-blob q) (text-blob "font/thai") 5 (i64 3000000000) (i64 3000000001) (text-blob "https://m/x?a=1") (text-blob "bad \"q\" \\ and \u0001") (text-blob "") u)
+    (assert-eq (pq-status-report (bytes-blob u) 1 j) 2 "two packs")
+    (assert-eq (said j (text-blob "{\"requested\":2,\"served\":1,\"cached\":0,\"declined\":0,\"failed\":1,\"unanswered\":0,\"packs\":[{\"pack\":\"test/pl\",\"state\":\"ready\",\"source\":\"download\",\"done\":10,\"total\":10,\"mirror\":\"\",\"reason\":\"\"},{\"pack\":\"font/thai\",\"state\":\"failed\",\"source\":\"\",\"done\":3000000000,\"total\":3000000001,\"mirror\":\"https://m/x?a=1\",\"reason\":\"bad \\\"q\\\" \\\\ and \\u0001\"}]}")) 1 "the snapshot")
+    (let [^Bytes e (new-bytes)]
+      (pq-status-report (text-blob "") 1 e)
+      (assert-eq (said e (text-blob "{\"requested\":0,\"served\":0,\"cached\":0,\"declined\":0,\"failed\":0,\"unanswered\":0,\"packs\":[]}")) 1 "an empty snapshot"))))

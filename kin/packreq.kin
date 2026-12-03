@@ -23,7 +23,7 @@
 ;; class), kind, id, tag, format, bytes, sha256, licence, use (`ship` or
 ;; `fetch-only`), version, URLs (space-separated) and the fallback.
 (ns nome.packreq
-  (:require [nome.lang :refer [I32 I64 Cells Blob Bytes new-cells new-bytes bytes-push bytes-len bytes-at i32 i64]]
+  (:require [nome.lang :refer [I32 I64 Cells Blob Bytes new-cells new-bytes bytes-push bytes-len bytes-at bytes-blob i32 i64]]
             [nome.port :refer [cells-len cells-at cells-push cells-set cells-fill cells-drop blob-len blob-u8]]
             [nome.packcat :refer [pq-cat-size pq-cat-at]]
             [nome.digest :refer [dg-sha256]]
@@ -46,7 +46,13 @@
          "arabic" "hebrew" "devanagari" "bengali" "thai" "cjk-jp" "cjk-kr" "cjk-sc" "cjk-tc"
          "{sha}" "{id}" "{name}"
          "https://" "http://" "127.0.0.1" "localhost" "[::1]"
-         "pack-required: " " | " "nome-pack-memo "]
+         "pack-required: " " | " "nome-pack-memo "
+         "packs: " " requested, " " served (" " cached), " " declined, " " failed, " " unanswered"
+         "{\"requested\":" ",\"served\":" ",\"cached\":" ",\"declined\":" ",\"failed\":" ",\"unanswered\":"
+         ",\"packs\":[" "{\"pack\":" ",\"state\":" ",\"source\":" ",\"done\":" ",\"total\":"
+         ",\"mirror\":" ",\"reason\":"
+         "missing" "queued" "downloading" "verifying" "ready" "failed" "declined"
+         "memory" "cache" "\\u00"]
   :accessors {^I32 pq-phrase-at [^I32 ignored ^I32 i]})
 
 (defn ^I32 pq-p-reason [] (return 0))
@@ -69,6 +75,11 @@
 (defn ^I32 pq-p-required [] (return 43))
 (defn ^I32 pq-p-bar [] (return 44))
 (defn ^I32 pq-p-memo [] (return 45))
+(defn ^I32 pq-p-packs [] (return 46))
+(defn ^I32 pq-p-state [] (return 67))
+(defn ^I32 pq-p-memory [] (return 74))
+(defn ^I32 pq-p-cache [] (return 75))
+(defn ^I32 pq-p-u00 [] (return 76))
 
 (defn ^I32 pq-say [^:mut ^Bytes out ^I32 k]
   (let [^I32 start (pq-phrase-at 0 (+ 1 (* k 2)))
@@ -690,3 +701,152 @@
           (bytes-push out 10)
           (set count (+ count 1)))))
     (return count)))
+
+;; ----------------------------------------------------- the status table
+;;
+;; D1483 (docs/research/pack-requests.md section 6; emon's `PackSummary` and
+;; `status_json`). Each status a `Packs` reports is also recorded in a TABLE
+;; the host holds as text: one line a pack, `PACK STATE DONE TOTAL MIRROR
+;; REASON SOURCE` separated by tabs (STATE is the status number, 0 missing to
+;; 6 declined). `pq-status-record` is the only writer: it replaces the pack's
+;; line (the order of first sight is kept) or appends one, and turns a tab or
+;; newline in a text field into a space. `pq-status-report` reads it as one
+;; summary line or as a JSON snapshot. A pack counts by its LAST status:
+;; SERVED is ready, CACHED a served one that came from memory or the cache,
+;; DECLINED and FAILED as the status says, UNANSWERED anything else (missing,
+;; queued, downloading, verifying).
+
+(defn ^I32 pq-tab-end [^Blob b ^I32 at]
+  (let [^:mut ^I32 i at]
+    (while (and (< i (blob-len b)) (!= (blob-u8 b i) 9) (!= (blob-u8 b i) 10)) (set i (+ i 1)))
+    (return i)))
+(defn ^I32 pq-line-end [^Blob b ^I32 at]
+  (let [^:mut ^I32 i at]
+    (while (and (< i (blob-len b)) (!= (blob-u8 b i) 10)) (set i (+ i 1)))
+    (return i)))
+(defn ^I32 pq-tab-field [^Blob b ^I32 at ^I32 k]
+  (comment "Where field `k` of the table line at `at` begins.")
+  (let [^:mut ^I32 i at ^:mut ^I32 left k]
+    (while (> left 0)
+      (do (set i (+ (pq-tab-end b i) 1))
+          (set left (- left 1))))
+    (return i)))
+(defn ^I32 pq-exact [^Blob a ^I32 aat ^I32 an ^Blob b ^I32 bat ^I32 bn]
+  (let [^:mut ^I32 i 0]
+    (if (!= an bn) (return 0))
+    (while (< i an)
+      (do (if (!= (blob-u8 a (+ aat i)) (blob-u8 b (+ bat i))) (return 0))
+          (set i (+ i 1))))
+    (return 1)))
+(defn ^I32 pq-clean [^:mut ^Bytes out ^Blob b]
+  (comment "`b` as a table field: a tab, newline or carriage return is a space.")
+  (let [^:mut ^I32 i 0]
+    (while (< i (blob-len b))
+      (do (if (or (== (blob-u8 b i) 9) (== (blob-u8 b i) 10) (== (blob-u8 b i) 13))
+            (bytes-push out 32)
+            (bytes-push out (blob-u8 b i)))
+          (set i (+ i 1))))
+    (return 0)))
+
+(defn ^:pub ^I32 pq-status-record [^Blob table ^Blob pack ^I32 state ^I64 done ^I64 total ^Blob mirror ^Blob reason ^Blob source ^:mut ^Bytes out]
+  (comment "`out` gets `table` with the pack's line replaced by one for this")
+  (comment "status (a new pack's appended). Answers how many packs it holds.")
+  (let [^Bytes line (new-bytes) ^:mut ^I32 s 0 ^:mut ^I32 count 0 ^:mut ^I32 found 0 ^I32 n (blob-len table)]
+    (pq-clean line pack) (bytes-push line 9)
+    (pq-decimal line (i64 state)) (bytes-push line 9)
+    (pq-decimal line done) (bytes-push line 9)
+    (pq-decimal line total) (bytes-push line 9)
+    (pq-clean line mirror) (bytes-push line 9)
+    (pq-clean line reason) (bytes-push line 9)
+    (pq-clean line source) (bytes-push line 10)
+    (while (< s n)
+      (let [^I32 e (pq-line-end table s) ^I32 k (pq-tab-end table s)]
+        (if (== (pq-exact table s (- k s) (bytes-blob line) 0 (pq-tab-end (bytes-blob line) 0)) 1)
+          (do (if (== found 0) (pq-copy out (bytes-blob line) 0 (bytes-len line)))
+              (set found 1))
+          (do (pq-copy out table s (- e s)) (bytes-push out 10)))
+        (set count (+ count 1))
+        (set s (+ e 1))))
+    (if (== found 0)
+      (do (pq-copy out (bytes-blob line) 0 (bytes-len line)) (set count (+ count 1))))
+    (return count)))
+
+(defn ^I32 pq-json-text [^:mut ^Bytes out ^Blob b ^I32 at ^I32 n]
+  (comment "`b[at..at+n]` as a JSON string.")
+  (bytes-push out 34)
+  (let [^:mut ^I32 i 0]
+    (while (< i n)
+      (let [^I32 c (blob-u8 b (+ at i))]
+        (if (or (== c 34) (== c 92)) (do (bytes-push out 92) (bytes-push out c))
+          (if (< c 32)
+            (let [^I32 d (rem c 16)]
+              (pq-say out (pq-p-u00))
+              (bytes-push out (+ 48 (quot c 16)))
+              (if (< d 10) (bytes-push out (+ 48 d)) (bytes-push out (+ 87 d))))
+            (bytes-push out c)))
+        (set i (+ i 1)))))
+  (bytes-push out 34)
+  (return 0))
+
+(defn ^I32 pq-json-field [^:mut ^Bytes out ^Blob table ^I32 at ^I32 k]
+  (let [^I32 f (pq-tab-field table at k)]
+    (pq-json-text out table f (- (pq-tab-end table f) f))
+    (return 0)))
+(defn ^I32 pq-json-number [^:mut ^Bytes out ^Blob table ^I32 at ^I32 k]
+  (pq-decimal out (pq-int64 table (pq-tab-field table at k)))
+  (return 0))
+
+(defn ^:pub ^I32 pq-status-report [^Blob table ^I32 json ^:mut ^Bytes out]
+  (comment "The table as one summary line (`json` 0) or a JSON snapshot (1):")
+  (comment "the counts, and for the snapshot each pack, in order of first sight,")
+  (comment "with its state name, source, bytes done and total, mirror and reason.")
+  (comment "Answers how many packs the table holds.")
+  (let [^:mut ^I32 requested 0 ^:mut ^I32 served 0 ^:mut ^I32 cached 0 ^:mut ^I32 declined 0
+        ^:mut ^I32 failed 0 ^:mut ^I32 unanswered 0 ^:mut ^I32 s 0 ^I32 n (blob-len table)]
+    (while (< s n)
+      (let [^I32 state (i32 (pq-int64 table (pq-tab-field table s 1)))
+            ^I32 src (pq-tab-field table s 6) ^I32 srcn (- (pq-line-end table src) src)]
+        (set requested (+ requested 1))
+        (if (== state 4)
+          (do (set served (+ served 1))
+              (if (or (== (pq-is-phrase table src srcn (pq-p-memory)) 1) (== (pq-is-phrase table src srcn (pq-p-cache)) 1))
+                (set cached (+ cached 1))))
+          (if (== state 6) (set declined (+ declined 1))
+            (if (== state 5) (set failed (+ failed 1))
+              (set unanswered (+ unanswered 1)))))
+        (set s (+ (pq-line-end table s) 1))))
+    (if (== json 0)
+      (do (pq-say out (pq-p-packs)) (pq-decimal out (i64 requested))
+          (pq-say out (+ (pq-p-packs) 1)) (pq-decimal out (i64 served))
+          (pq-say out (+ (pq-p-packs) 2)) (pq-decimal out (i64 cached))
+          (pq-say out (+ (pq-p-packs) 3)) (pq-decimal out (i64 declined))
+          (pq-say out (+ (pq-p-packs) 4)) (pq-decimal out (i64 failed))
+          (pq-say out (+ (pq-p-packs) 5)) (pq-decimal out (i64 unanswered))
+          (pq-say out (+ (pq-p-packs) 6))
+          (return requested)))
+    (pq-say out (+ (pq-p-packs) 7)) (pq-decimal out (i64 requested))
+    (pq-say out (+ (pq-p-packs) 8)) (pq-decimal out (i64 served))
+    (pq-say out (+ (pq-p-packs) 9)) (pq-decimal out (i64 cached))
+    (pq-say out (+ (pq-p-packs) 10)) (pq-decimal out (i64 declined))
+    (pq-say out (+ (pq-p-packs) 11)) (pq-decimal out (i64 failed))
+    (pq-say out (+ (pq-p-packs) 12)) (pq-decimal out (i64 unanswered))
+    (pq-say out (+ (pq-p-packs) 13))
+    (let [^:mut ^I32 at 0]
+      (while (< at n)
+        (let [^I32 st (i32 (pq-int64 table (pq-tab-field table at 1)))]
+          (if (> at 0) (bytes-push out 44))
+          (pq-say out (+ (pq-p-packs) 14))
+          (pq-json-field out table at 0)
+          (pq-say out (+ (pq-p-packs) 15))
+          (bytes-push out 34)
+          (if (and (>= st 0) (<= st 6)) (pq-say out (+ (pq-p-state) st)) (pq-say out (pq-p-state)))
+          (bytes-push out 34)
+          (pq-say out (+ (pq-p-packs) 16)) (pq-json-field out table at 6)
+          (pq-say out (+ (pq-p-packs) 17)) (pq-json-number out table at 2)
+          (pq-say out (+ (pq-p-packs) 18)) (pq-json-number out table at 3)
+          (pq-say out (+ (pq-p-packs) 19)) (pq-json-field out table at 4)
+          (pq-say out (+ (pq-p-packs) 20)) (pq-json-field out table at 5)
+          (bytes-push out 125)
+          (set at (+ (pq-line-end table at) 1)))))
+    (bytes-push out 93) (bytes-push out 125)
+    (return requested)))

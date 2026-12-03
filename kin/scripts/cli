@@ -420,6 +420,48 @@ try:
     r = nome('resources', 'prune', '--all', cwd=proj)
     check(r.returncode == 0 and cached(pl) and not cached(kw), '`resources prune --all` keeps only what the lock names', r.stdout)
 
+    # D1483: `prune --max-bytes N` evicts the least recently used files down to
+    # N bytes -- the runtime cap's own choice (kin's `pq-evict`): a use is the
+    # memo's time, else the file's own, the lower digest on a tie -- whatever
+    # names them.
+    def aged(data, seconds, memo=None):
+        f = cache / 'resources/sha256' / sha(data)
+        os.utime(f, (seconds, seconds))
+        m = cache / 'resources/memo' / sha(data)
+        if memo is None:
+            m.unlink(missing_ok=True)
+        else:
+            m.parent.mkdir(parents=True, exist_ok=True)
+            m.write_bytes(f'nome-pack-memo {len(data)} {memo * 1000000}\n'.encode())
+            os.utime(m, (memo, memo))
+    both_size = len(pl) + len(kw)
+    nome('resources', 'fetch', 'kw')
+    aged(pl, 1700000100); aged(kw, 1700000000)
+    r = nome('resources', 'prune', '--max-bytes', str(both_size), cwd=proj)
+    check(r.returncode == 0 and cached(pl) and cached(kw) and 'evicted 0 file(s)' in r.stdout, '`prune --max-bytes` leaves a cache that fits alone', r.stdout)
+    r = nome('resources', 'prune', '--max-bytes', str(both_size - 1), cwd=proj)
+    check(r.returncode == 0 and cached(pl) and not cached(kw) and 'evicted 1 file(s)' in r.stdout and f'to fit {both_size - 1} bytes' in r.stdout,
+          '`prune --max-bytes` evicts the oldest file until the rest fit', r.stdout)
+    nome('resources', 'fetch', 'kw')
+    aged(pl, 1700000000); aged(kw, 1700000100)
+    r = nome('resources', 'prune', '--max-bytes', str(both_size - 1), cwd=proj)
+    check(r.returncode == 0 and not cached(pl) and cached(kw), '`prune --max-bytes` goes by use, not by what the lock names: the older locked file goes', r.stdout)
+    nome('resources', 'fetch', 'kw'); nome('resources', 'fetch', cwd=proj)
+    aged(pl, 1700000100); aged(kw, 1700000000, memo=1700000200)
+    r = nome('resources', 'prune', '--max-bytes', str(both_size - 1), cwd=proj)
+    check(r.returncode == 0 and not cached(pl) and cached(kw), "a file's use is its memo's time: an old file with a newer memo stays", r.stdout)
+    check((cache / 'resources/memo' / sha(kw)).is_file() and not (cache / 'resources/memo' / sha(pl)).exists(), '`prune --max-bytes` keeps the memo of what stays')
+    nome('resources', 'fetch', 'kw'); nome('resources', 'fetch', cwd=proj)
+    aged(pl, 1700000300); aged(kw, 1700000300)
+    keeper = pl if sha(pl) > sha(kw) else kw
+    r = nome('resources', 'prune', '--max-bytes', str(len(keeper)), cwd=proj)
+    check(r.returncode == 0 and cached(keeper) and not cached(pl if keeper is kw else kw), 'on a tie the lower digest goes first', r.stdout)
+    for bad_args, why in [(['--max-bytes', 'lots'], 'a number of bytes'), (['--max-bytes', '0'], 'no cap'),
+                          (['--max-bytes', '5', '--all'], 'no --all')]:
+        r = nome('resources', 'prune', *bad_args, cwd=proj)
+        check(r.returncode != 0 and why in r.stderr, f'`prune {" ".join(bad_args)}` is refused: {why}', r.stderr)
+    nome('resources', 'prune', '--all', cwd=proj)
+
     # Font packs are resources too.
     packs_doc = ROOT / 'test/fonts/packs.html'
     r, nopack = render(packs_doc, '--offline')

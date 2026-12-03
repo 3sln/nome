@@ -134,6 +134,20 @@ public final class Packs {
     public Packs onPackEvent(java.util.function.Predicate<PackEvent> f) { this.onEvent = f; return this; }
     public Packs onPackStatus(java.util.function.Consumer<PackStatus> f) { this.onStatus = f; return this; }
 
+    private synchronized String report(int json) {
+        nome.Port.Bytes b = nome.Port.newBytes();
+        nome.Packreq.pqStatusReport(table, json, b);
+        return new String(nome.Port.bytesBlob(b), UTF8);
+    }
+
+    /** D1483: one line over every pack this Packs has answered, by its last status:
+     *  {@code packs: 3 requested, 2 served (1 cached), 0 declined, 1 failed, 0 unanswered}. */
+    public String summary() { return report(0); }
+
+    /** D1483: a JSON snapshot of the same table: the counts and, in order of first sight, each
+     *  pack's state name, source, bytes done and total, mirror and reason. */
+    public String statusJson() { return report(1); }
+
     /** Drains the diagnostics: {@code pack-WHAT:ID[: DETAIL]; fallback: ...}. */
     public synchronized java.util.List<String> takeNotes() {
         java.util.List<String> n = new java.util.ArrayList<>(notes);
@@ -223,7 +237,16 @@ public final class Packs {
         return n;
     }
 
+    private byte[] table = new byte[0];
+
     private void status(PackRequest r, int state, long done, String mirror, String reason, String source) {
+        // D1483: kin's table keeps the last status of each pack.
+        synchronized (this) {
+            nome.Port.Bytes b = nome.Port.newBytes();
+            nome.Packreq.pqStatusRecord(table, r.pack.getBytes(UTF8), state, done, r.bytes, mirror.getBytes(UTF8),
+                reason.getBytes(UTF8), source.getBytes(UTF8), b);
+            table = nome.Port.bytesBlob(b).clone();
+        }
         if (onStatus != null) onStatus.accept(new PackStatus(r.pack, state, done, r.bytes, mirror, reason, source));
     }
 

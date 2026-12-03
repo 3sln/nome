@@ -4545,6 +4545,7 @@ pub mod packs {
     struct Inner {
         notes: Vec<String>,
         memory: HashMap<String, Rc<Vec<u8>>>,
+        table: Vec<u8>,
     }
 
     /// Answers a config's pack requests. Configure it, then `Config::packs`
@@ -4560,7 +4561,7 @@ pub mod packs {
         on_event: Option<Box<dyn Fn(&PackEvent) -> bool>>,
         on_status: Option<Box<dyn Fn(&PackStatus)>>,
         required: bool,
-        cache_limit: u64,
+        cache_limit: std::cell::Cell<u64>,
         inner: RefCell<Inner>,
     }
 
@@ -4628,12 +4629,53 @@ pub mod packs {
         }).collect()
     }
 
+    /// D1483: deletes the least recently used files of the cache at `root`
+    /// (ROOT/resources/sha256) until the rest fit in `limit` bytes, and their
+    /// memos, never `keep` (a digest); answers how many went. Kin's `pq-evict`
+    /// chooses -- a use is the memo's modification time, else the file's own --
+    /// this only stats and deletes. The runtime cap and `nome resources prune
+    /// --max-bytes` are this one function.
+    pub fn evict_cache(root: &std::path::Path, limit: u64, keep: &str) -> usize {
+        if limit == 0 { return 0; }
+        let (files, memos) = (root.join("resources").join("sha256"), root.join("resources").join("memo"));
+        let Ok(entries) = std::fs::read_dir(&files) else { return 0 };
+        let mut listing = String::new();
+        for e in entries.flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if name.len() != 64 || !e.file_type().map(|t| t.is_file()).unwrap_or(false) { continue; }
+            let Some((size, mtime)) = stamp(&e.path()) else { continue };
+            let used = stamp(&memos.join(&name)).map(|s| s.1).unwrap_or(mtime);
+            listing.push_str(&format!("{used} {size} {name}\n"));
+        }
+        let mut out = Vec::new();
+        pq::pq_evict(listing.as_bytes(), limit.min(i64::MAX as u64) as i64, keep.as_bytes(), &mut out);
+        let mut gone = 0;
+        for sha in String::from_utf8_lossy(&out).split_whitespace() {
+            if sha.len() != 64 { continue; }
+            let _ = std::fs::remove_file(files.join(sha));
+            let _ = std::fs::remove_file(memos.join(sha));
+            gone += 1;
+        }
+        gone
+    }
+
+    /// A file's size and modification time in microseconds.
+    fn stamp(path: &std::path::Path) -> Option<(i64, i64)> {
+        let m = std::fs::metadata(path).ok()?;
+        let t = m.modified().ok()?;
+        let us = match t.duration_since(std::time::UNIX_EPOCH) {
+            Ok(d) => d.as_micros() as i64,
+            Err(e) => -(e.duration().as_micros() as i64),
+        };
+        Some((m.len() as i64, us))
+    }
+
     impl Packs {
         /// `Mode::Never`, the default cache directory, no fetcher.
         pub fn new() -> Packs {
             Packs { mode: Mode::Never, hook: None, fetcher: None, cache_dir: default_cache_dir(), mirrors: String::new(),
-                    replace: false, catalogue: None, on_event: None, on_status: None, required: false, cache_limit: 0,
-                    inner: RefCell::new(Inner { notes: Vec::new(), memory: HashMap::new() }) }
+                    replace: false, catalogue: None, on_event: None, on_status: None, required: false, cache_limit: std::cell::Cell::new(0),
+                    inner: RefCell::new(Inner { notes: Vec::new(), memory: HashMap::new(), table: Vec::new() }) }
         }
         /// The turnkey set: `Mode::Auto`, `curl_fetcher` and the default cache.
         pub fn defaults() -> Packs { Packs::new().mode(Mode::Auto).fetcher(curl_fetcher()) }
@@ -4649,8 +4691,11 @@ pub mod packs {
         /// D1478: caps the cache at `bytes`; after a file is written the least
         /// recently used others are deleted until it fits. 0, the default, is
         /// no cap.
-        pub fn cache_limit(mut self, bytes: u64) -> Packs { self.cache_limit = bytes; self }
-        pub fn get_cache_limit(&self) -> u64 { self.cache_limit }
+        pub fn cache_limit(self, bytes: u64) -> Packs { self.cache_limit.set(bytes); self }
+        pub fn get_cache_limit(&self) -> u64 { self.cache_limit.get() }
+        /// D1483: the same cap on a `Packs` already on a config (the C API's
+        /// `nome_config_pack_cache_limit`); it holds from the next write.
+        pub fn set_cache_limit(&self, bytes: u64) { self.cache_limit.set(bytes); }
         /// The app's mirrors, after the catalogue's URLs or with `replace` instead
         /// of them: a base (BASE/sha256/HEX) or a template with {sha}, {id}, {name}.
         pub fn mirrors(mut self, list: &[&str], replace: bool) -> Packs { self.mirrors = list.join("\n"); self.replace = replace; self }
@@ -4725,9 +4770,31 @@ pub mod packs {
         }
 
         fn status(&self, r: &PackRequest, state: PackState, done: u64, mirror: &str, reason: &str, source: &str) {
+            {
+                // D1483: kin's table keeps the last status of each pack.
+                let mut inner = self.inner.borrow_mut();
+                let mut out = Vec::new();
+                pq::pq_status_record(&inner.table, r.pack.as_bytes(), state as i32, done as i64, r.bytes as i64,
+                                     mirror.as_bytes(), reason.as_bytes(), source.as_bytes(), &mut out);
+                inner.table = out;
+            }
             if let Some(f) = &self.on_status {
                 f(&PackStatus { pack: r.pack.clone(), state, done, total: r.bytes, mirror: mirror.into(), reason: reason.into(), source: source.into() });
             }
+        }
+
+        /// D1483: one line over every pack this `Packs` has answered, by its last
+        /// status: `packs: 3 requested, 2 served (1 cached), 0 declined, 1 failed,
+        /// 0 unanswered` (kin's `pq-status-report`).
+        pub fn summary(&self) -> String { self.report(0) }
+        /// D1483: a JSON snapshot of the same table: the counts and, in order of
+        /// first sight, each pack's state name, source, bytes done and total,
+        /// mirror and reason.
+        pub fn status_json(&self) -> String { self.report(1) }
+        fn report(&self, json: i32) -> String {
+            let mut out = Vec::new();
+            pq::pq_status_report(&self.inner.borrow().table, json, &mut out);
+            String::from_utf8_lossy(&out).into_owned()
         }
 
         fn event(&self, r: &PackRequest, kind: PackEventKind, done: u64, mirror: &str, message: &str) -> bool {
@@ -4761,22 +4828,11 @@ pub mod packs {
             self.cache_dir.as_ref().map(|d| d.join("resources").join("memo").join(sha))
         }
 
-        /// A file's size and modification time in microseconds.
-        fn stamp(path: &std::path::Path) -> Option<(i64, i64)> {
-            let m = std::fs::metadata(path).ok()?;
-            let t = m.modified().ok()?;
-            let us = match t.duration_since(std::time::UNIX_EPOCH) {
-                Ok(d) => d.as_micros() as i64,
-                Err(e) => -(e.duration().as_micros() as i64),
-            };
-            Some((m.len() as i64, us))
-        }
-
         /// Records the cached file's size and time (kin's `pq-memo`); rewritten
         /// on every use, so the memo's own time is the file's last use.
         fn memo_write(&self, sha: &str) {
             let (Some(path), Some(memo)) = (self.cache_path(sha), self.memo_path(sha)) else { return };
-            let Some((size, mtime)) = Self::stamp(&path) else { return };
+            let Some((size, mtime)) = stamp(&path) else { return };
             if std::fs::create_dir_all(memo.parent().unwrap()).is_err() { return; }
             let mut out = Vec::new();
             pq::pq_memo(size, mtime, &mut out);
@@ -4787,7 +4843,7 @@ pub mod packs {
         /// hashed again; any other is, and one that fails is removed.
         fn cache_read(&self, r: &PackRequest) -> Option<Vec<u8>> {
             let path = self.cache_path(&r.sha256)?;
-            let (size, mtime) = Self::stamp(&path)?;
+            let (size, mtime) = stamp(&path)?;
             if let Some(m) = self.memo_path(&r.sha256).and_then(|p| std::fs::read(p).ok()) {
                 if pq::pq_memo_trusted(&m, size, mtime, r.bytes as i32) == 1 {
                     if let Ok(b) = std::fs::read(&path) {
@@ -4806,27 +4862,12 @@ pub mod packs {
             Some(b)
         }
 
-        /// D1478: keeps the cache under `cache_limit`: kin (`pq-evict`) names
-        /// the least recently used files -- a use is the memo's time, else the
-        /// file's own -- and never `keep`, the file just written.
+        /// D1478: keeps the cache under `cache_limit` (see `evict_cache`), never
+        /// `keep`, the file just written.
         fn evict(&self, keep: &str) {
-            if self.cache_limit == 0 { return; }
-            let Some(dir) = self.cache_dir.as_ref().map(|d| d.join("resources").join("sha256")) else { return };
-            let Ok(entries) = std::fs::read_dir(&dir) else { return };
-            let mut listing = String::new();
-            for e in entries.flatten() {
-                let name = e.file_name().to_string_lossy().into_owned();
-                if name.len() != 64 || !e.file_type().map(|t| t.is_file()).unwrap_or(false) { continue; }
-                let Some((size, mtime)) = Self::stamp(&e.path()) else { continue };
-                let used = self.memo_path(&name).and_then(|m| Self::stamp(&m)).map(|s| s.1).unwrap_or(mtime);
-                listing.push_str(&format!("{used} {size} {name}\n"));
-            }
-            let mut out = Vec::new();
-            pq::pq_evict(listing.as_bytes(), self.cache_limit.min(i64::MAX as u64) as i64, keep.as_bytes(), &mut out);
-            for sha in String::from_utf8_lossy(&out).split_whitespace() {
-                if let Some(p) = self.cache_path(sha) { let _ = std::fs::remove_file(p); }
-                if let Some(m) = self.memo_path(sha) { let _ = std::fs::remove_file(m); }
-            }
+            let limit = self.cache_limit.get();
+            if limit == 0 { return; }
+            if let Some(dir) = self.cache_dir.as_ref() { evict_cache(dir, limit, keep); }
         }
 
         fn cache_write(&self, r: &PackRequest, b: &[u8]) {

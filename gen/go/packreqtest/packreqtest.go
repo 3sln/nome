@@ -211,3 +211,77 @@ func TestPackCacheEviction(t *testing.T) {
 	port.AssertEq(t, evicted(l, int64(-1), port.TextBlob(""), port.TextBlob("")), 1, "nor a negative one")
 	port.AssertEq(t, evicted(port.TextBlob("1764759600123456 3000000000 big\n1764759600123457 1 new"), int64(2147483648), port.TextBlob("new"), port.TextBlob("big\n")), 1, "sizes and times past 32 bits")
 }
+
+func said(out *port.Bytes, want []byte) int32 {
+	var i int32 = 0
+	if port.BytesLen(out) != port.BlobLen(want) {
+		return 0
+	}
+	for i < port.BytesLen(out) {
+		if port.BytesAt(out, i) != port.BlobU8(want, i) {
+			return 0
+		}
+		i += 1
+	}
+	return 1
+}
+
+func TestPackStatusTable(t *testing.T) {
+	var a *port.Bytes = port.NewBytes()
+	var b *port.Bytes = port.NewBytes()
+	var c *port.Bytes = port.NewBytes()
+	var d *port.Bytes = port.NewBytes()
+	port.AssertEq(t, packreq.PqStatusRecord(port.TextBlob(""), port.TextBlob("test/pl"), 1, int64(0), int64(10), port.TextBlob(""), port.TextBlob(""), port.TextBlob(""), a), 1, "one pack")
+	port.AssertEq(t, said(a, port.TextBlob("test/pl\t1\t0\t10\t\t\t\n")), 1, "its line")
+	port.AssertEq(t, packreq.PqStatusRecord(port.BytesBlob(a), port.TextBlob("font/thai"), 5, int64(0), int64(7), port.TextBlob(""), port.TextBlob("a\tb\nc"), port.TextBlob(""), b), 2, "a second")
+	port.AssertEq(t, said(b, port.TextBlob("test/pl\t1\t0\t10\t\t\t\nfont/thai\t5\t0\t7\t\ta b c\t\n")), 1, "a tab and a newline are spaces")
+	port.AssertEq(t, packreq.PqStatusRecord(port.BytesBlob(b), port.TextBlob("test/pl"), 4, int64(10), int64(10), port.TextBlob(""), port.TextBlob(""), port.TextBlob("cache"), c), 2, "the same pack again")
+	port.AssertEq(t, said(c, port.TextBlob("test/pl\t4\t10\t10\t\t\tcache\nfont/thai\t5\t0\t7\t\ta b c\t\n")), 1, "replaced in place, order kept")
+	port.AssertEq(t, packreq.PqStatusRecord(port.BytesBlob(c), port.TextBlob("x/y"), 6, int64(0), int64(1), port.TextBlob(""), port.TextBlob(""), port.TextBlob(""), d), 3, "a third")
+}
+
+func TestPackStatusSummary(t *testing.T) {
+	var q *port.Bytes = port.NewBytes()
+	var u *port.Bytes = port.NewBytes()
+	var v *port.Bytes = port.NewBytes()
+	var w *port.Bytes = port.NewBytes()
+	var x *port.Bytes = port.NewBytes()
+	var y *port.Bytes = port.NewBytes()
+	var s *port.Bytes = port.NewBytes()
+	port.AssertEq(t, packreq.PqStatusReport(port.TextBlob(""), 0, s), 0, "nothing recorded")
+	port.AssertEq(t, said(s, port.TextBlob("packs: 0 requested, 0 served (0 cached), 0 declined, 0 failed, 0 unanswered")), 1, "says so")
+	packreq.PqStatusRecord(port.TextBlob(""), port.TextBlob("a"), 4, int64(5), int64(5), port.TextBlob(""), port.TextBlob(""), port.TextBlob("cache"), q)
+	packreq.PqStatusRecord(port.BytesBlob(q), port.TextBlob("b"), 4, int64(5), int64(5), port.TextBlob(""), port.TextBlob(""), port.TextBlob("download"), u)
+	packreq.PqStatusRecord(port.BytesBlob(u), port.TextBlob("c"), 6, int64(0), int64(5), port.TextBlob(""), port.TextBlob(""), port.TextBlob(""), v)
+	packreq.PqStatusRecord(port.BytesBlob(v), port.TextBlob("d"), 5, int64(0), int64(5), port.TextBlob(""), port.TextBlob("no"), port.TextBlob(""), w)
+	packreq.PqStatusRecord(port.BytesBlob(w), port.TextBlob("e"), 2, int64(1), int64(5), port.TextBlob("https://m/x"), port.TextBlob(""), port.TextBlob(""), x)
+	packreq.PqStatusRecord(port.BytesBlob(x), port.TextBlob("f"), 0, int64(0), int64(5), port.TextBlob(""), port.TextBlob(""), port.TextBlob(""), y)
+	var z1 *port.Bytes = port.NewBytes()
+	port.AssertEq(t, packreq.PqStatusReport(port.BytesBlob(y), 0, z1), 6, "six requested")
+	port.AssertEq(t, said(z1, port.TextBlob("packs: 6 requested, 2 served (1 cached), 1 declined, 1 failed, 2 unanswered")), 1, "ready from cache or memory is cached; in flight and missing are unanswered")
+	var m1 *port.Bytes = port.NewBytes()
+	var z2 *port.Bytes = port.NewBytes()
+	packreq.PqStatusRecord(port.TextBlob(""), port.TextBlob("a"), 4, int64(5), int64(5), port.TextBlob(""), port.TextBlob(""), port.TextBlob("memory"), m1)
+	packreq.PqStatusReport(port.BytesBlob(m1), 0, z2)
+	port.AssertEq(t, said(z2, port.TextBlob("packs: 1 requested, 1 served (1 cached), 0 declined, 0 failed, 0 unanswered")), 1, "memory is cached too")
+	var m2 *port.Bytes = port.NewBytes()
+	var n2 *port.Bytes = port.NewBytes()
+	var z3 *port.Bytes = port.NewBytes()
+	packreq.PqStatusRecord(port.TextBlob(""), port.TextBlob("a"), 5, int64(0), int64(5), port.TextBlob(""), port.TextBlob("x"), port.TextBlob(""), m2)
+	packreq.PqStatusRecord(port.BytesBlob(m2), port.TextBlob("a"), 4, int64(5), int64(5), port.TextBlob(""), port.TextBlob(""), port.TextBlob("provided"), n2)
+	packreq.PqStatusReport(port.BytesBlob(n2), 0, z3)
+	port.AssertEq(t, said(z3, port.TextBlob("packs: 1 requested, 1 served (0 cached), 0 declined, 0 failed, 0 unanswered")), 1, "a later status replaces an earlier one")
+}
+
+func TestPackStatusJson(t *testing.T) {
+	var q *port.Bytes = port.NewBytes()
+	var u *port.Bytes = port.NewBytes()
+	var j *port.Bytes = port.NewBytes()
+	packreq.PqStatusRecord(port.TextBlob(""), port.TextBlob("test/pl"), 4, int64(10), int64(10), port.TextBlob(""), port.TextBlob(""), port.TextBlob("download"), q)
+	packreq.PqStatusRecord(port.BytesBlob(q), port.TextBlob("font/thai"), 5, int64(3000000000), int64(3000000001), port.TextBlob("https://m/x?a=1"), port.TextBlob("bad \"q\" \\ and "), port.TextBlob(""), u)
+	port.AssertEq(t, packreq.PqStatusReport(port.BytesBlob(u), 1, j), 2, "two packs")
+	port.AssertEq(t, said(j, port.TextBlob("{\"requested\":2,\"served\":1,\"cached\":0,\"declined\":0,\"failed\":1,\"unanswered\":0,\"packs\":[{\"pack\":\"test/pl\",\"state\":\"ready\",\"source\":\"download\",\"done\":10,\"total\":10,\"mirror\":\"\",\"reason\":\"\"},{\"pack\":\"font/thai\",\"state\":\"failed\",\"source\":\"\",\"done\":3000000000,\"total\":3000000001,\"mirror\":\"https://m/x?a=1\",\"reason\":\"bad \\\"q\\\" \\\\ and \\u0001\"}]}")), 1, "the snapshot")
+	var e *port.Bytes = port.NewBytes()
+	packreq.PqStatusReport(port.TextBlob(""), 1, e)
+	port.AssertEq(t, said(e, port.TextBlob("{\"requested\":0,\"served\":0,\"cached\":0,\"declined\":0,\"failed\":0,\"unanswered\":0,\"packs\":[]}")), 1, "an empty snapshot")
+}

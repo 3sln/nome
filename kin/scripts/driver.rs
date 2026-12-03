@@ -542,6 +542,9 @@ fn main() {
             Some(ps) => {
                 let pdf = eng.render(&src, medium);
                 for n in ps.take_notes() { pack_log.borrow_mut().push(format!("note {n}")); }
+                // D1483: what the render's requests came to (`bb packs` reads these two).
+                pack_log.borrow_mut().push(format!("summary {}", ps.summary()));
+                pack_log.borrow_mut().push(format!("json {}", ps.status_json()));
                 if let Ok(path) = std::env::var("NOME_PACK_LOG") {
                     let mut text = pack_log.borrow().join("\n");
                     text.push('\n');

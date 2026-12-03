@@ -1084,3 +1084,40 @@ pub unsafe extern "C" fn nome_config_pack_notes(cfg: *const nome_api::Config) ->
         None => NomeStr::empty(),
     }
 }
+
+/// D1483: caps the cache of the `Packs` `nome_config_packs` installed at
+/// `bytes`: after a file is written the least recently used others are deleted
+/// until the cache fits (never the file just written); 0 is no cap. Answers 0,
+/// or -1 (`nome_last_error`) for a negative cap or a config with no Packs.
+#[no_mangle]
+pub unsafe extern "C" fn nome_config_pack_cache_limit(cfg: *const nome_api::Config, bytes: i64) -> i32 {
+    let fail = |m: &str| { LAST_ERROR.with(|e| *e.borrow_mut() = m.into()); -1 };
+    let Some(k) = cfg.as_ref() else { return -1 };
+    if bytes < 0 { return fail("the cache limit is a number of bytes, 0 or more"); }
+    match k.packs_of() {
+        Some(p) => { p.set_cache_limit(bytes as u64); 0 }
+        None => fail("the config has no Packs: call nome_config_packs first"),
+    }
+}
+
+/// D1483: one line over every pack the config's Packs has answered, by its
+/// last status (`packs: 3 requested, 2 served (1 cached), 0 declined, 1 failed,
+/// 0 unanswered`); empty with no Packs.
+#[no_mangle]
+pub unsafe extern "C" fn nome_config_pack_summary(cfg: *const nome_api::Config) -> NomeStr {
+    match cfg.as_ref().and_then(|k| k.packs_of()) {
+        Some(p) => NomeStr::new(p.summary()),
+        None => NomeStr::empty(),
+    }
+}
+
+/// D1483: the same table as a JSON snapshot: the counts and, in order of first
+/// sight, each pack's state name, source, bytes done and total, mirror and
+/// reason; empty with no Packs.
+#[no_mangle]
+pub unsafe extern "C" fn nome_config_pack_status_json(cfg: *const nome_api::Config) -> NomeStr {
+    match cfg.as_ref().and_then(|k| k.packs_of()) {
+        Some(p) => NomeStr::new(p.status_json()),
+        None => NomeStr::empty(),
+    }
+}

@@ -359,6 +359,31 @@ public:
         return out;
     }
 
+    /// D1483: caps the pack cache at `bytes` (0: no cap): after a write the
+    /// least recently used files go until it fits, never the one just
+    /// written. Needs `packs` first.
+    Config &pack_cache_limit(int64_t bytes) {
+        if (nome_config_pack_cache_limit(raw_, bytes) < 0)
+            throw Error(detail::last_error());
+        return *this;
+    }
+    /// D1483: one line over every pack requested, by its last status:
+    /// `packs: 3 requested, 2 served (1 cached), 0 declined, 1 failed, 0
+    /// unanswered`. Not drained.
+    std::string pack_summary() {
+        nome_str n = nome_config_pack_summary(raw_);
+        std::string out(n.ptr ? n.ptr : "", n.ptr ? static_cast<size_t>(n.len) : 0);
+        nome_str_free(n);
+        return out;
+    }
+    /// D1483: the same table as a JSON snapshot (see nome.h).
+    std::string pack_status_json() {
+        nome_str n = nome_config_pack_status_json(raw_);
+        std::string out(n.ptr ? n.ptr : "", n.ptr ? static_cast<size_t>(n.len) : 0);
+        nome_str_free(n);
+        return out;
+    }
+
     Config &sheet(std::string_view css, int32_t origin) {
         nome_config_sheet(raw_, css.data(), static_cast<int32_t>(css.size()),
                           origin);

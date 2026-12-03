@@ -189,6 +189,9 @@ public class Render {
         }
         if (packs != null) {
             for (String n : packs.takeNotes()) packLog.add("note " + n);
+            // D1483: what the render's requests came to (`bb packs` reads these two).
+            packLog.add("summary " + packs.summary());
+            packLog.add("json " + packs.statusJson());
             String logPath = System.getenv("NOME_PACK_LOG");
             if (logPath != null && !logPath.isEmpty())
                 Files.write(Path.of(logPath), (String.join("\n", packLog) + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));

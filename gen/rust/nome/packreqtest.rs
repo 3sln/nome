@@ -202,3 +202,76 @@ fn test_pack_cache_eviction() {
     crate::port::assert_eq(evicted(l, -1 as i64, &crate::port::text_blob("")[..], &crate::port::text_blob("")[..]), 1, "nor a negative one");
     crate::port::assert_eq(evicted(&crate::port::text_blob("1764759600123456 3000000000 big\n1764759600123457 1 new")[..], 2147483648 as i64, &crate::port::text_blob("new")[..], &crate::port::text_blob("big\n")[..]), 1, "sizes and times past 32 bits");
 }
+pub(crate) fn said(out: &mut Vec<u8>, want: &[u8]) -> i32 {
+    let mut i: i32 = 0;
+    if ((out).len() as i32) != crate::port::blob_len(want) {
+        return 0;
+    }
+    while i < ((out).len() as i32) {
+        if ((out)[(i) as usize] as i32) != crate::port::blob_u8(want, i) {
+            return 0;
+        }
+        i += 1;
+    }
+    return 1;
+}
+#[test]
+fn test_pack_status_table() {
+    let a: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let b: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let c: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let d: &mut Vec<u8> = &mut Vec::<u8>::new();
+    crate::port::assert_eq(pq_status_record(&crate::port::text_blob("")[..], &crate::port::text_blob("test/pl")[..], 1, 0 as i64, 10 as i64, &crate::port::text_blob("")[..], &crate::port::text_blob("")[..], &crate::port::text_blob("")[..], a), 1, "one pack");
+    crate::port::assert_eq(said(a, &crate::port::text_blob("test/pl\t1\t0\t10\t\t\t\n")[..]), 1, "its line");
+    crate::port::assert_eq(pq_status_record(&(a)[..], &crate::port::text_blob("font/thai")[..], 5, 0 as i64, 7 as i64, &crate::port::text_blob("")[..], &crate::port::text_blob("a\tb\nc")[..], &crate::port::text_blob("")[..], b), 2, "a second");
+    crate::port::assert_eq(said(b, &crate::port::text_blob("test/pl\t1\t0\t10\t\t\t\nfont/thai\t5\t0\t7\t\ta b c\t\n")[..]), 1, "a tab and a newline are spaces");
+    crate::port::assert_eq(pq_status_record(&(b)[..], &crate::port::text_blob("test/pl")[..], 4, 10 as i64, 10 as i64, &crate::port::text_blob("")[..], &crate::port::text_blob("")[..], &crate::port::text_blob("cache")[..], c), 2, "the same pack again");
+    crate::port::assert_eq(said(c, &crate::port::text_blob("test/pl\t4\t10\t10\t\t\tcache\nfont/thai\t5\t0\t7\t\ta b c\t\n")[..]), 1, "replaced in place, order kept");
+    crate::port::assert_eq(pq_status_record(&(c)[..], &crate::port::text_blob("x/y")[..], 6, 0 as i64, 1 as i64, &crate::port::text_blob("")[..], &crate::port::text_blob("")[..], &crate::port::text_blob("")[..], d), 3, "a third");
+}
+#[test]
+fn test_pack_status_summary() {
+    let q: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let u: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let v: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let w: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let x: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let y: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let s: &mut Vec<u8> = &mut Vec::<u8>::new();
+    crate::port::assert_eq(pq_status_report(&crate::port::text_blob("")[..], 0, s), 0, "nothing recorded");
+    crate::port::assert_eq(said(s, &crate::port::text_blob("packs: 0 requested, 0 served (0 cached), 0 declined, 0 failed, 0 unanswered")[..]), 1, "says so");
+    pq_status_record(&crate::port::text_blob("")[..], &crate::port::text_blob("a")[..], 4, 5 as i64, 5 as i64, &crate::port::text_blob("")[..], &crate::port::text_blob("")[..], &crate::port::text_blob("cache")[..], q);
+    pq_status_record(&(q)[..], &crate::port::text_blob("b")[..], 4, 5 as i64, 5 as i64, &crate::port::text_blob("")[..], &crate::port::text_blob("")[..], &crate::port::text_blob("download")[..], u);
+    pq_status_record(&(u)[..], &crate::port::text_blob("c")[..], 6, 0 as i64, 5 as i64, &crate::port::text_blob("")[..], &crate::port::text_blob("")[..], &crate::port::text_blob("")[..], v);
+    pq_status_record(&(v)[..], &crate::port::text_blob("d")[..], 5, 0 as i64, 5 as i64, &crate::port::text_blob("")[..], &crate::port::text_blob("no")[..], &crate::port::text_blob("")[..], w);
+    pq_status_record(&(w)[..], &crate::port::text_blob("e")[..], 2, 1 as i64, 5 as i64, &crate::port::text_blob("https://m/x")[..], &crate::port::text_blob("")[..], &crate::port::text_blob("")[..], x);
+    pq_status_record(&(x)[..], &crate::port::text_blob("f")[..], 0, 0 as i64, 5 as i64, &crate::port::text_blob("")[..], &crate::port::text_blob("")[..], &crate::port::text_blob("")[..], y);
+    let z1: &mut Vec<u8> = &mut Vec::<u8>::new();
+    crate::port::assert_eq(pq_status_report(&(y)[..], 0, z1), 6, "six requested");
+    crate::port::assert_eq(said(z1, &crate::port::text_blob("packs: 6 requested, 2 served (1 cached), 1 declined, 1 failed, 2 unanswered")[..]), 1, "ready from cache or memory is cached; in flight and missing are unanswered");
+    let m1: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let z2: &mut Vec<u8> = &mut Vec::<u8>::new();
+    pq_status_record(&crate::port::text_blob("")[..], &crate::port::text_blob("a")[..], 4, 5 as i64, 5 as i64, &crate::port::text_blob("")[..], &crate::port::text_blob("")[..], &crate::port::text_blob("memory")[..], m1);
+    pq_status_report(&(m1)[..], 0, z2);
+    crate::port::assert_eq(said(z2, &crate::port::text_blob("packs: 1 requested, 1 served (1 cached), 0 declined, 0 failed, 0 unanswered")[..]), 1, "memory is cached too");
+    let m2: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let n2: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let z3: &mut Vec<u8> = &mut Vec::<u8>::new();
+    pq_status_record(&crate::port::text_blob("")[..], &crate::port::text_blob("a")[..], 5, 0 as i64, 5 as i64, &crate::port::text_blob("")[..], &crate::port::text_blob("x")[..], &crate::port::text_blob("")[..], m2);
+    pq_status_record(&(m2)[..], &crate::port::text_blob("a")[..], 4, 5 as i64, 5 as i64, &crate::port::text_blob("")[..], &crate::port::text_blob("")[..], &crate::port::text_blob("provided")[..], n2);
+    pq_status_report(&(n2)[..], 0, z3);
+    crate::port::assert_eq(said(z3, &crate::port::text_blob("packs: 1 requested, 1 served (0 cached), 0 declined, 0 failed, 0 unanswered")[..]), 1, "a later status replaces an earlier one");
+}
+#[test]
+fn test_pack_status_json() {
+    let q: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let u: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let j: &mut Vec<u8> = &mut Vec::<u8>::new();
+    pq_status_record(&crate::port::text_blob("")[..], &crate::port::text_blob("test/pl")[..], 4, 10 as i64, 10 as i64, &crate::port::text_blob("")[..], &crate::port::text_blob("")[..], &crate::port::text_blob("download")[..], q);
+    pq_status_record(&(q)[..], &crate::port::text_blob("font/thai")[..], 5, 3000000000 as i64, 3000000001 as i64, &crate::port::text_blob("https://m/x?a=1")[..], &crate::port::text_blob("bad \"q\" \\ and ")[..], &crate::port::text_blob("")[..], u);
+    crate::port::assert_eq(pq_status_report(&(u)[..], 1, j), 2, "two packs");
+    crate::port::assert_eq(said(j, &crate::port::text_blob("{\"requested\":2,\"served\":1,\"cached\":0,\"declined\":0,\"failed\":1,\"unanswered\":0,\"packs\":[{\"pack\":\"test/pl\",\"state\":\"ready\",\"source\":\"download\",\"done\":10,\"total\":10,\"mirror\":\"\",\"reason\":\"\"},{\"pack\":\"font/thai\",\"state\":\"failed\",\"source\":\"\",\"done\":3000000000,\"total\":3000000001,\"mirror\":\"https://m/x?a=1\",\"reason\":\"bad \\\"q\\\" \\\\ and \\u0001\"}]}")[..]), 1, "the snapshot");
+    let e: &mut Vec<u8> = &mut Vec::<u8>::new();
+    pq_status_report(&crate::port::text_blob("")[..], 1, e);
+    crate::port::assert_eq(said(e, &crate::port::text_blob("{\"requested\":0,\"served\":0,\"cached\":0,\"declined\":0,\"failed\":0,\"unanswered\":0,\"packs\":[]}")[..]), 1, "an empty snapshot");
+}

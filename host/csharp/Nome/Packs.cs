@@ -108,6 +108,22 @@ public sealed class Packs {
     public Packs OnPackEvent(System.Func<PackEvent, bool> f) { onEvent = f; return this; }
     public Packs OnPackStatus(System.Action<PackStatus> f) { onStatus = f; return this; }
 
+    string Report(int json) {
+        lock (gate) {
+            var b = nome.Port.NewBytes();
+            nome.Packreq.PqStatusReport(table, json, b);
+            return System.Text.Encoding.UTF8.GetString(nome.Port.BytesBlob(b));
+        }
+    }
+
+    // D1483: one line over every pack this Packs has answered, by its last status:
+    // `packs: 3 requested, 2 served (1 cached), 0 declined, 1 failed, 0 unanswered`.
+    public string Summary() => Report(0);
+
+    // D1483: a JSON snapshot of the same table: the counts and, in order of first sight,
+    // each pack's state name, source, bytes done and total, mirror and reason.
+    public string StatusJson() => Report(1);
+
     // Drains the diagnostics: `pack-WHAT:ID[: DETAIL]; fallback: ...`.
     public System.Collections.Generic.List<string> TakeNotes() {
         lock (gate) { var n = new System.Collections.Generic.List<string>(notes); notes.Clear(); return n; }
@@ -197,8 +213,17 @@ public sealed class Packs {
         }
     }
 
-    void Status(PackRequest r, int state, long done, string mirror, string reason, string source) =>
+    byte[] table = System.Array.Empty<byte>();
+
+    void Status(PackRequest r, int state, long done, string mirror, string reason, string source) {
+        // D1483: kin's table keeps the last status of each pack.
+        lock (gate) {
+            var b = nome.Port.NewBytes();
+            nome.Packreq.PqStatusRecord(table, U(r.Pack), state, done, r.Bytes, U(mirror), U(reason), U(source), b);
+            table = (byte[])nome.Port.BytesBlob(b).Clone();
+        }
         onStatus?.Invoke(new PackStatus(r.Pack, state, done, r.Bytes, mirror, reason, source));
+    }
 
     bool Event(PackRequest r, int kind, long done, string mirror, string message) =>
         onEvent != null && onEvent(new PackEvent(kind, r.Pack, done, r.Bytes, mirror, message));

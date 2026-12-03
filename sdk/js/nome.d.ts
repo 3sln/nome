@@ -454,6 +454,10 @@ export declare class Packs {
   onPackStatus(f: (s: PackStatus) => void): () => void;
   /** Drains the notes: `pack-WHAT:ID[: DETAIL]; fallback: ...`. */
   takeNotes(): string[];
+  /** One line over every pack answered, by its last status: `packs: 3 requested, 2 served (1 cached), 0 declined, 1 failed, 0 unanswered`. Empty before `config.packs(this)`. */
+  summary(): string;
+  /** The same table as JSON text: the counts and each pack's state name, source, bytes done and total, mirror and reason, in order of first sight. Empty before `config.packs(this)`. */
+  statusJson(): string;
 }
 export declare class PackCancelled extends Error {}
 export function httpPackFetcher(): PackFetcher;

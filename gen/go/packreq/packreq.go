@@ -10,51 +10,72 @@ import (
 	"nome/port"
 )
 
-var pqPhrases [699]int32 = [699]int32{
-	46, 93, 19, 112, 20, 132, 14, 146, 11, 157, 12, 169, 4, 173, 34, 207,
-	28, 235, 8, 243, 19, 262, 43, 305, 17, 322, 62, 384, 12, 396, 45, 441,
-	5, 446, 8, 454, 8, 462, 17, 479, 12, 491, 13, 504, 14, 518, 15, 533,
-	9, 542, 12, 554, 2, 556, 6, 562, 6, 568, 10, 578, 7, 585, 4, 589,
-	6, 595, 6, 601, 6, 607, 6, 613, 5, 618, 4, 622, 6, 628, 8, 636,
-	7, 643, 9, 652, 9, 661, 5, 666, 15, 681, 3, 684, 15, 109, 105, 115,
-	115, 105, 110, 103, 45, 104, 121, 112, 104, 101, 110, 97, 116, 105, 111, 110,
-	109, 105, 115, 115, 105, 110, 103, 45, 115, 101, 103, 109, 101, 110, 116, 97,
-	116, 105, 111, 110, 109, 105, 115, 115, 105, 110, 103, 45, 103, 108, 121, 112,
-	104, 115, 104, 121, 112, 104, 101, 110, 97, 116, 105, 111, 110, 115, 101, 103,
-	109, 101, 110, 116, 97, 116, 105, 111, 110, 102, 111, 110, 116, 104, 116, 116,
-	112, 115, 58, 47, 47, 114, 97, 119, 46, 103, 105, 116, 104, 117, 98, 117,
-	115, 101, 114, 99, 111, 110, 116, 101, 110, 116, 46, 99, 111, 109, 47, 104,
-	116, 116, 112, 115, 58, 47, 47, 99, 100, 110, 46, 106, 115, 100, 101, 108,
-	105, 118, 114, 46, 110, 101, 116, 47, 103, 104, 47, 47, 115, 104, 97, 50,
-	53, 54, 47, 110, 111, 32, 104, 121, 112, 104, 101, 110, 97, 116, 105, 111,
-	110, 32, 102, 111, 114, 32, 58, 32, 104, 121, 112, 104, 101, 110, 115, 58,
-	32, 97, 117, 116, 111, 32, 98, 114, 101, 97, 107, 115, 32, 111, 110, 108,
-	121, 32, 97, 116, 32, 115, 111, 102, 116, 32, 104, 121, 112, 104, 101, 110,
-	115, 110, 111, 32, 119, 111, 114, 100, 32, 108, 105, 115, 116, 32, 102, 111,
-	114, 32, 58, 32, 105, 116, 115, 32, 114, 117, 110, 115, 32, 98, 114, 101,
-	97, 107, 32, 111, 110, 108, 121, 32, 119, 104, 101, 114, 101, 32, 85, 65,
-	88, 32, 35, 49, 52, 32, 111, 114, 32, 111, 118, 101, 114, 102, 108, 111,
-	119, 45, 119, 114, 97, 112, 32, 108, 101, 116, 115, 32, 116, 104, 101, 109,
-	110, 111, 32, 102, 111, 110, 116, 32, 102, 111, 114, 32, 32, 116, 101, 120,
-	116, 58, 32, 105, 116, 115, 32, 99, 104, 97, 114, 97, 99, 116, 101, 114,
-	115, 32, 112, 114, 105, 110, 116, 32, 97, 115, 32, 109, 105, 115, 115, 105,
-	110, 103, 32, 103, 108, 121, 112, 104, 115, 112, 97, 99, 107, 45, 100, 101,
-	102, 101, 114, 114, 101, 100, 100, 101, 99, 108, 105, 110, 101, 100, 102, 101,
-	116, 99, 104, 45, 117, 110, 97, 118, 97, 105, 108, 97, 98, 108, 101, 102,
-	101, 116, 99, 104, 45, 102, 97, 105, 108, 101, 100, 104, 97, 115, 104, 45,
-	109, 105, 115, 109, 97, 116, 99, 104, 112, 114, 111, 118, 105, 100, 101, 45,
-	102, 97, 105, 108, 101, 100, 114, 101, 103, 105, 115, 116, 101, 114, 45, 102,
-	97, 105, 108, 101, 100, 99, 97, 110, 99, 101, 108, 108, 101, 100, 59, 32,
-	102, 97, 108, 108, 98, 97, 99, 107, 58, 32, 58, 32, 97, 114, 97, 98,
-	105, 99, 104, 101, 98, 114, 101, 119, 100, 101, 118, 97, 110, 97, 103, 97,
-	114, 105, 98, 101, 110, 103, 97, 108, 105, 116, 104, 97, 105, 99, 106, 107,
-	45, 106, 112, 99, 106, 107, 45, 107, 114, 99, 106, 107, 45, 115, 99, 99,
-	106, 107, 45, 116, 99, 123, 115, 104, 97, 125, 123, 105, 100, 125, 123, 110,
-	97, 109, 101, 125, 104, 116, 116, 112, 115, 58, 47, 47, 104, 116, 116, 112,
-	58, 47, 47, 49, 50, 55, 46, 48, 46, 48, 46, 49, 108, 111, 99, 97,
-	108, 104, 111, 115, 116, 91, 58, 58, 49, 93, 112, 97, 99, 107, 45, 114,
-	101, 113, 117, 105, 114, 101, 100, 58, 32, 32, 124, 32, 110, 111, 109, 101,
-	45, 112, 97, 99, 107, 45, 109, 101, 109, 111, 32,
+var pqPhrases [1040]int32 = [1040]int32{
+	77, 155, 19, 174, 20, 194, 14, 208, 11, 219, 12, 231, 4, 235, 34, 269,
+	28, 297, 8, 305, 19, 324, 43, 367, 17, 384, 62, 446, 12, 458, 45, 503,
+	5, 508, 8, 516, 8, 524, 17, 541, 12, 553, 13, 566, 14, 580, 15, 595,
+	9, 604, 12, 616, 2, 618, 6, 624, 6, 630, 10, 640, 7, 647, 4, 651,
+	6, 657, 6, 663, 6, 669, 6, 675, 5, 680, 4, 684, 6, 690, 8, 698,
+	7, 705, 9, 714, 9, 723, 5, 728, 15, 743, 3, 746, 15, 761, 7, 768,
+	12, 780, 9, 789, 10, 799, 11, 810, 9, 819, 11, 830, 13, 843, 10, 853,
+	10, 863, 12, 875, 10, 885, 14, 899, 10, 909, 8, 917, 9, 926, 10, 936,
+	8, 944, 9, 953, 10, 963, 10, 973, 7, 980, 6, 986, 11, 997, 9, 1006,
+	5, 1011, 6, 1017, 8, 1025, 6, 1031, 5, 1036, 4, 109, 105, 115, 115, 105,
+	110, 103, 45, 104, 121, 112, 104, 101, 110, 97, 116, 105, 111, 110, 109, 105,
+	115, 115, 105, 110, 103, 45, 115, 101, 103, 109, 101, 110, 116, 97, 116, 105,
+	111, 110, 109, 105, 115, 115, 105, 110, 103, 45, 103, 108, 121, 112, 104, 115,
+	104, 121, 112, 104, 101, 110, 97, 116, 105, 111, 110, 115, 101, 103, 109, 101,
+	110, 116, 97, 116, 105, 111, 110, 102, 111, 110, 116, 104, 116, 116, 112, 115,
+	58, 47, 47, 114, 97, 119, 46, 103, 105, 116, 104, 117, 98, 117, 115, 101,
+	114, 99, 111, 110, 116, 101, 110, 116, 46, 99, 111, 109, 47, 104, 116, 116,
+	112, 115, 58, 47, 47, 99, 100, 110, 46, 106, 115, 100, 101, 108, 105, 118,
+	114, 46, 110, 101, 116, 47, 103, 104, 47, 47, 115, 104, 97, 50, 53, 54,
+	47, 110, 111, 32, 104, 121, 112, 104, 101, 110, 97, 116, 105, 111, 110, 32,
+	102, 111, 114, 32, 58, 32, 104, 121, 112, 104, 101, 110, 115, 58, 32, 97,
+	117, 116, 111, 32, 98, 114, 101, 97, 107, 115, 32, 111, 110, 108, 121, 32,
+	97, 116, 32, 115, 111, 102, 116, 32, 104, 121, 112, 104, 101, 110, 115, 110,
+	111, 32, 119, 111, 114, 100, 32, 108, 105, 115, 116, 32, 102, 111, 114, 32,
+	58, 32, 105, 116, 115, 32, 114, 117, 110, 115, 32, 98, 114, 101, 97, 107,
+	32, 111, 110, 108, 121, 32, 119, 104, 101, 114, 101, 32, 85, 65, 88, 32,
+	35, 49, 52, 32, 111, 114, 32, 111, 118, 101, 114, 102, 108, 111, 119, 45,
+	119, 114, 97, 112, 32, 108, 101, 116, 115, 32, 116, 104, 101, 109, 110, 111,
+	32, 102, 111, 110, 116, 32, 102, 111, 114, 32, 32, 116, 101, 120, 116, 58,
+	32, 105, 116, 115, 32, 99, 104, 97, 114, 97, 99, 116, 101, 114, 115, 32,
+	112, 114, 105, 110, 116, 32, 97, 115, 32, 109, 105, 115, 115, 105, 110, 103,
+	32, 103, 108, 121, 112, 104, 115, 112, 97, 99, 107, 45, 100, 101, 102, 101,
+	114, 114, 101, 100, 100, 101, 99, 108, 105, 110, 101, 100, 102, 101, 116, 99,
+	104, 45, 117, 110, 97, 118, 97, 105, 108, 97, 98, 108, 101, 102, 101, 116,
+	99, 104, 45, 102, 97, 105, 108, 101, 100, 104, 97, 115, 104, 45, 109, 105,
+	115, 109, 97, 116, 99, 104, 112, 114, 111, 118, 105, 100, 101, 45, 102, 97,
+	105, 108, 101, 100, 114, 101, 103, 105, 115, 116, 101, 114, 45, 102, 97, 105,
+	108, 101, 100, 99, 97, 110, 99, 101, 108, 108, 101, 100, 59, 32, 102, 97,
+	108, 108, 98, 97, 99, 107, 58, 32, 58, 32, 97, 114, 97, 98, 105, 99,
+	104, 101, 98, 114, 101, 119, 100, 101, 118, 97, 110, 97, 103, 97, 114, 105,
+	98, 101, 110, 103, 97, 108, 105, 116, 104, 97, 105, 99, 106, 107, 45, 106,
+	112, 99, 106, 107, 45, 107, 114, 99, 106, 107, 45, 115, 99, 99, 106, 107,
+	45, 116, 99, 123, 115, 104, 97, 125, 123, 105, 100, 125, 123, 110, 97, 109,
+	101, 125, 104, 116, 116, 112, 115, 58, 47, 47, 104, 116, 116, 112, 58, 47,
+	47, 49, 50, 55, 46, 48, 46, 48, 46, 49, 108, 111, 99, 97, 108, 104,
+	111, 115, 116, 91, 58, 58, 49, 93, 112, 97, 99, 107, 45, 114, 101, 113,
+	117, 105, 114, 101, 100, 58, 32, 32, 124, 32, 110, 111, 109, 101, 45, 112,
+	97, 99, 107, 45, 109, 101, 109, 111, 32, 112, 97, 99, 107, 115, 58, 32,
+	32, 114, 101, 113, 117, 101, 115, 116, 101, 100, 44, 32, 32, 115, 101, 114,
+	118, 101, 100, 32, 40, 32, 99, 97, 99, 104, 101, 100, 41, 44, 32, 32,
+	100, 101, 99, 108, 105, 110, 101, 100, 44, 32, 32, 102, 97, 105, 108, 101,
+	100, 44, 32, 32, 117, 110, 97, 110, 115, 119, 101, 114, 101, 100, 123, 34,
+	114, 101, 113, 117, 101, 115, 116, 101, 100, 34, 58, 44, 34, 115, 101, 114,
+	118, 101, 100, 34, 58, 44, 34, 99, 97, 99, 104, 101, 100, 34, 58, 44,
+	34, 100, 101, 99, 108, 105, 110, 101, 100, 34, 58, 44, 34, 102, 97, 105,
+	108, 101, 100, 34, 58, 44, 34, 117, 110, 97, 110, 115, 119, 101, 114, 101,
+	100, 34, 58, 44, 34, 112, 97, 99, 107, 115, 34, 58, 91, 123, 34, 112,
+	97, 99, 107, 34, 58, 44, 34, 115, 116, 97, 116, 101, 34, 58, 44, 34,
+	115, 111, 117, 114, 99, 101, 34, 58, 44, 34, 100, 111, 110, 101, 34, 58,
+	44, 34, 116, 111, 116, 97, 108, 34, 58, 44, 34, 109, 105, 114, 114, 111,
+	114, 34, 58, 44, 34, 114, 101, 97, 115, 111, 110, 34, 58, 109, 105, 115,
+	115, 105, 110, 103, 113, 117, 101, 117, 101, 100, 100, 111, 119, 110, 108, 111,
+	97, 100, 105, 110, 103, 118, 101, 114, 105, 102, 121, 105, 110, 103, 114, 101,
+	97, 100, 121, 102, 97, 105, 108, 101, 100, 100, 101, 99, 108, 105, 110, 101,
+	100, 109, 101, 109, 111, 114, 121, 99, 97, 99, 104, 101, 92, 117, 48, 48,
 }
 
 func pqPReason() int32 {
@@ -135,6 +156,26 @@ func pqPBar() int32 {
 
 func pqPMemo() int32 {
 	return 45
+}
+
+func pqPPacks() int32 {
+	return 46
+}
+
+func pqPState() int32 {
+	return 67
+}
+
+func pqPMemory() int32 {
+	return 74
+}
+
+func pqPCache() int32 {
+	return 75
+}
+
+func pqPU00() int32 {
+	return 76
 }
 
 func pqSay(out *port.Bytes, k int32) int32 {
@@ -1164,4 +1205,236 @@ func PqEvict(listing []byte, limit int64, keep []byte, out *port.Bytes) int32 {
 		count += 1
 	}
 	return count
+}
+
+func pqTabEnd(b []byte, at int32) int32 {
+	var i int32 = at
+	for (i < port.BlobLen(b)) && (port.BlobU8(b, i) != 9) && (port.BlobU8(b, i) != 10) {
+		i += 1
+	}
+	return i
+}
+
+func pqLineEnd(b []byte, at int32) int32 {
+	var i int32 = at
+	for (i < port.BlobLen(b)) && (port.BlobU8(b, i) != 10) {
+		i += 1
+	}
+	return i
+}
+
+func pqTabField(b []byte, at int32, k int32) int32 {
+	// Where field `k` of the table line at `at` begins.
+	var i int32 = at
+	var left int32 = k
+	for left > 0 {
+		i = pqTabEnd(b, i) + 1
+		left -= 1
+	}
+	return i
+}
+
+func pqExact(a []byte, aat int32, an int32, b []byte, bat int32, bn int32) int32 {
+	var i int32 = 0
+	if an != bn {
+		return 0
+	}
+	for i < an {
+		if port.BlobU8(a, aat+i) != port.BlobU8(b, bat+i) {
+			return 0
+		}
+		i += 1
+	}
+	return 1
+}
+
+func pqClean(out *port.Bytes, b []byte) int32 {
+	// `b` as a table field: a tab, newline or carriage return is a space.
+	var i int32 = 0
+	for i < port.BlobLen(b) {
+		if (port.BlobU8(b, i) == 9) || (port.BlobU8(b, i) == 10) || (port.BlobU8(b, i) == 13) {
+			port.BytesPush(out, 32)
+		} else {
+			port.BytesPush(out, port.BlobU8(b, i))
+		}
+		i += 1
+	}
+	return 0
+}
+
+func PqStatusRecord(table []byte, pack []byte, state int32, done int64, total int64, mirror []byte, reason []byte, source []byte, out *port.Bytes) int32 {
+	// `out` gets `table` with the pack's line replaced by one for this
+	// status (a new pack's appended). Answers how many packs it holds.
+	var line *port.Bytes = port.NewBytes()
+	var s int32 = 0
+	var count int32 = 0
+	var found int32 = 0
+	var n int32 = port.BlobLen(table)
+	pqClean(line, pack)
+	port.BytesPush(line, 9)
+	pqDecimal(line, int64(state))
+	port.BytesPush(line, 9)
+	pqDecimal(line, done)
+	port.BytesPush(line, 9)
+	pqDecimal(line, total)
+	port.BytesPush(line, 9)
+	pqClean(line, mirror)
+	port.BytesPush(line, 9)
+	pqClean(line, reason)
+	port.BytesPush(line, 9)
+	pqClean(line, source)
+	port.BytesPush(line, 10)
+	for s < n {
+		var e int32 = pqLineEnd(table, s)
+		var k int32 = pqTabEnd(table, s)
+		if pqExact(table, s, k-s, port.BytesBlob(line), 0, pqTabEnd(port.BytesBlob(line), 0)) == 1 {
+			if found == 0 {
+				pqCopy(out, port.BytesBlob(line), 0, port.BytesLen(line))
+			}
+			found = 1
+		} else {
+			pqCopy(out, table, s, e-s)
+			port.BytesPush(out, 10)
+		}
+		count += 1
+		s = e + 1
+	}
+	if found == 0 {
+		pqCopy(out, port.BytesBlob(line), 0, port.BytesLen(line))
+		count += 1
+	}
+	return count
+}
+
+func pqJsonText(out *port.Bytes, b []byte, at int32, n int32) int32 {
+	// `b[at..at+n]` as a JSON string.
+	port.BytesPush(out, 34)
+	var i int32 = 0
+	for i < n {
+		var c int32 = port.BlobU8(b, at+i)
+		if (c == 34) || (c == 92) {
+			port.BytesPush(out, 92)
+			port.BytesPush(out, c)
+		} else if c < 32 {
+			var d int32 = c % 16
+			pqSay(out, pqPU00())
+			port.BytesPush(out, 48+(c/16))
+			if d < 10 {
+				port.BytesPush(out, 48+d)
+			} else {
+				port.BytesPush(out, 87+d)
+			}
+		} else {
+			port.BytesPush(out, c)
+		}
+		i += 1
+	}
+	port.BytesPush(out, 34)
+	return 0
+}
+
+func pqJsonField(out *port.Bytes, table []byte, at int32, k int32) int32 {
+	var f int32 = pqTabField(table, at, k)
+	pqJsonText(out, table, f, pqTabEnd(table, f)-f)
+	return 0
+}
+
+func pqJsonNumber(out *port.Bytes, table []byte, at int32, k int32) int32 {
+	pqDecimal(out, pqInt64(table, pqTabField(table, at, k)))
+	return 0
+}
+
+func PqStatusReport(table []byte, json int32, out *port.Bytes) int32 {
+	// The table as one summary line (`json` 0) or a JSON snapshot (1):
+	// the counts, and for the snapshot each pack, in order of first sight,
+	// with its state name, source, bytes done and total, mirror and reason.
+	// Answers how many packs the table holds.
+	var requested int32 = 0
+	var served int32 = 0
+	var cached int32 = 0
+	var declined int32 = 0
+	var failed int32 = 0
+	var unanswered int32 = 0
+	var s int32 = 0
+	var n int32 = port.BlobLen(table)
+	for s < n {
+		var state int32 = int32(pqInt64(table, pqTabField(table, s, 1)))
+		var src int32 = pqTabField(table, s, 6)
+		var srcn int32 = pqLineEnd(table, src) - src
+		requested += 1
+		if state == 4 {
+			served += 1
+			if (pqIsPhrase(table, src, srcn, pqPMemory()) == 1) || (pqIsPhrase(table, src, srcn, pqPCache()) == 1) {
+				cached += 1
+			}
+		} else if state == 6 {
+			declined += 1
+		} else if state == 5 {
+			failed += 1
+		} else {
+			unanswered += 1
+		}
+		s = pqLineEnd(table, s) + 1
+	}
+	if json == 0 {
+		pqSay(out, pqPPacks())
+		pqDecimal(out, int64(requested))
+		pqSay(out, pqPPacks()+1)
+		pqDecimal(out, int64(served))
+		pqSay(out, pqPPacks()+2)
+		pqDecimal(out, int64(cached))
+		pqSay(out, pqPPacks()+3)
+		pqDecimal(out, int64(declined))
+		pqSay(out, pqPPacks()+4)
+		pqDecimal(out, int64(failed))
+		pqSay(out, pqPPacks()+5)
+		pqDecimal(out, int64(unanswered))
+		pqSay(out, pqPPacks()+6)
+		return requested
+	}
+	pqSay(out, pqPPacks()+7)
+	pqDecimal(out, int64(requested))
+	pqSay(out, pqPPacks()+8)
+	pqDecimal(out, int64(served))
+	pqSay(out, pqPPacks()+9)
+	pqDecimal(out, int64(cached))
+	pqSay(out, pqPPacks()+10)
+	pqDecimal(out, int64(declined))
+	pqSay(out, pqPPacks()+11)
+	pqDecimal(out, int64(failed))
+	pqSay(out, pqPPacks()+12)
+	pqDecimal(out, int64(unanswered))
+	pqSay(out, pqPPacks()+13)
+	var at int32 = 0
+	for at < n {
+		var st int32 = int32(pqInt64(table, pqTabField(table, at, 1)))
+		if at > 0 {
+			port.BytesPush(out, 44)
+		}
+		pqSay(out, pqPPacks()+14)
+		pqJsonField(out, table, at, 0)
+		pqSay(out, pqPPacks()+15)
+		port.BytesPush(out, 34)
+		if (st >= 0) && (st <= 6) {
+			pqSay(out, pqPState()+st)
+		} else {
+			pqSay(out, pqPState())
+		}
+		port.BytesPush(out, 34)
+		pqSay(out, pqPPacks()+16)
+		pqJsonField(out, table, at, 6)
+		pqSay(out, pqPPacks()+17)
+		pqJsonNumber(out, table, at, 2)
+		pqSay(out, pqPPacks()+18)
+		pqJsonNumber(out, table, at, 3)
+		pqSay(out, pqPPacks()+19)
+		pqJsonField(out, table, at, 4)
+		pqSay(out, pqPPacks()+20)
+		pqJsonField(out, table, at, 5)
+		port.BytesPush(out, 125)
+		at = pqLineEnd(table, at) + 1
+	}
+	port.BytesPush(out, 93)
+	port.BytesPush(out, 125)
+	return requested
 }

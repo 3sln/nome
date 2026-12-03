@@ -1605,6 +1605,9 @@ static class Driver {
         }
         if (PackSet != null) {
             foreach (var n in PackSet.TakeNotes()) PackLog.Add("note " + n);
+            // D1483: what the render's requests came to (`bb packs` reads these two).
+            PackLog.Add("summary " + PackSet.Summary());
+            PackLog.Add("json " + PackSet.StatusJson());
             var logPath = System.Environment.GetEnvironmentVariable("NOME_PACK_LOG");
             if (!string.IsNullOrEmpty(logPath)) System.IO.File.WriteAllText(logPath, string.Join("\n", PackLog) + "\n");
         }

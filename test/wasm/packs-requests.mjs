@@ -52,5 +52,7 @@ if (mode) {
 }
 const pdf = await config.build().render(await readFile(htmlPath, "utf8"), new sdk.Medium(40800, 52800, 52800));
 if (packs) for (const n of packs.takeNotes()) log.push("note " + n);
+// D1483: what the render's requests came to (`bb packs` reads these two).
+if (packs) log.push("summary " + packs.summary(), "json " + packs.statusJson());
 if (env.NOME_PACK_LOG) await writeFile(env.NOME_PACK_LOG, log.join("\n") + "\n");
 process.stdout.write(pdf);

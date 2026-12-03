@@ -1379,6 +1379,23 @@ pub unsafe extern "C" fn nome_pack_evict(lp: *const u8, ln: i32, limit: i64, kp:
     said(String::from_utf8_lossy(&out).into_owned())
 }
 
+/// D1483: the status table (`pq-status-record`, `pq-status-report`); the JS
+/// SDK's `Packs` holds the text.
+#[no_mangle]
+pub unsafe extern "C" fn nome_pack_status_record(tp: *const u8, tn: i32, pp: *const u8, pn: i32, state: i32, done: i64, total: i64,
+                                                 mp: *const u8, mn: i32, rp: *const u8, rn: i32, sp: *const u8, sn: i32) -> i32 {
+    let mut out = Vec::new();
+    nome::packreq::pq_status_record(&bytes(tp, tn), &bytes(pp, pn), state, done, total, &bytes(mp, mn), &bytes(rp, rn), &bytes(sp, sn), &mut out);
+    said(String::from_utf8_lossy(&out).into_owned())
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_pack_report(tp: *const u8, tn: i32, json: i32) -> i32 {
+    let mut out = Vec::new();
+    nome::packreq::pq_status_report(&bytes(tp, tn), json, &mut out);
+    said(String::from_utf8_lossy(&out).into_owned())
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn nome_pack_note(what: i32, ip: *const u8, in_: i32, dp: *const u8, dn: i32,
                                         fp: *const u8, fln: i32) -> i32 {

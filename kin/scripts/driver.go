@@ -3131,6 +3131,8 @@ func packLog(p *nomeapi.Packs) {
 	for _, n := range p.TakeNotes() {
 		packLines = append(packLines, "note "+n)
 	}
+	// D1483: what the render's requests came to (`bb packs` reads these two).
+	packLines = append(packLines, "summary "+p.Summary(), "json "+p.StatusJSON())
 	if path := os.Getenv("NOME_PACK_LOG"); path != "" {
 		if err := os.WriteFile(path, []byte(strings.Join(packLines, "\n")+"\n"), 0o644); err != nil {
 			die(err.Error())

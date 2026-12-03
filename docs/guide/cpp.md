@@ -95,5 +95,8 @@ cfg.packs(NOME_PACKS_AUTO, [](const nome_pack_request &r) {
 });
 // render, then:
 std::string notes = cfg.pack_notes();
+cfg.pack_cache_limit(200000000);            // D1483: cap the cache
+std::string summary = cfg.pack_summary();   // "packs: 3 requested, 2 served (1 cached), ..."
+std::string snapshot = cfg.pack_status_json();
 ```
 The document input is a built DOM; `Expand(html)` is the HTML compiler and `ExpandTree`. To feed a DOM from a parser you bring, see [Bring your own parser](dom-input.md).

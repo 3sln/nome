@@ -580,18 +580,24 @@ cat >> "$work/packs.clj" <<'CLJPACKS'
   (let [cfg (nome/config)]
     (setup cfg)
     (let [eng (nome/engine cfg) m (nome/medium 40800 52800 52800 0 0)]
-      [(nome/render eng html m) (nome/config-pack-log cfg)])))
-(let [[plain _] (render (fn [_]))
-      [never nlog] (render #(nome/config-packs % "never" "fetch" "" [] false))
-      [declined dlog] (render #(nome/config-packs % "cache" "decline" "" [] false))
-      [offline olog] (render #(nome/config-packs % "cache" "fetch" "" [] false))
+      [(nome/render eng html m) (nome/config-pack-log cfg) (nome/config-pack-status cfg)])))
+(let [[plain _ _] (render (fn [_]))
+      [never nlog nstat] (render #(nome/config-packs % "never" "fetch" "" [] false))
+      [declined dlog dstat] (render #(nome/config-packs % "cache" "decline" "" [] false))
+      [offline olog ostat] (render #(nome/config-packs % "cache" "fetch" "" [] false))
       ok (and (= plain never declined offline)
               (empty? (k nlog "log")) (empty? (k nlog "notes"))
               (some #{"status font/devanagari declined "} (k dlog "log"))
               (some #(.startsWith % "pack-declined:font/devanagari; fallback:") (k dlog "notes"))
-              (some #(.startsWith % "pack-fetch-unavailable:font/devanagari") (k olog "notes")))]
+              (some #(.startsWith % "pack-fetch-unavailable:font/devanagari") (k olog "notes"))
+              ;; D1483: the summary line and the JSON snapshot
+              (= (k nstat "summary") "packs: 0 requested, 0 served (0 cached), 0 declined, 0 failed, 0 unanswered")
+              (= (k dstat "summary") "packs: 1 requested, 0 served (0 cached), 1 declined, 0 failed, 0 unanswered")
+              (.contains (k dstat "status") "\"pack\":\"font/devanagari\",\"state\":\"declined\"")
+              (= (k ostat "summary") "packs: 1 requested, 0 served (0 cached), 0 declined, 1 failed, 0 unanswered")
+              (.contains (k ostat "status") "\"state\":\"failed\""))]
   (println (if ok "  ok   pod: config-packs' policies fall back with their notes; never asks nothing"
-                  (str "  FAIL pod: config-packs " (pr-str [nlog dlog olog]))))
+                  (str "  FAIL pod: config-packs " (pr-str [nlog dlog olog nstat dstat ostat]))))
   (System/exit (if ok 0 1)))
 CLJPACKS
 if ! guarded 300 "$work/packs.txt" "$work/packs.err" bb "$work/packs.clj"; then

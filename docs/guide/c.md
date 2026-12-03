@@ -125,6 +125,9 @@ static void on_pack(void *user, const nome_pack_request *r, nome_pack_decision *
 nome_config_packs(cfg, NOME_PACKS_AUTO, NULL, 0, NULL, 0, 0, on_pack, NULL, NULL, NULL);
 /* render, then: */
 nome_str notes = nome_config_pack_notes(cfg); /* one a line */
+nome_config_pack_cache_limit(cfg, 200000000);  /* D1483: cap the cache; LRU files go after a write */
+nome_str sum = nome_config_pack_summary(cfg);  /* "packs: 3 requested, 2 served (1 cached), ..." */
+nome_str js = nome_config_pack_status_json(cfg); /* the counts and each pack's state, as JSON */
 nome_str_free(notes);
 ```
 The document input is a built DOM; `Expand(html)` is the HTML compiler and `ExpandTree`. To feed a DOM from a parser you bring, see [Bring your own parser](dom-input.md).

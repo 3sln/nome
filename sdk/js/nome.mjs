@@ -334,7 +334,12 @@ export class Config {
 
   // Who answers this config's pack requests (D1462): a `Packs`, or null (the
   // default), which asks nothing.
-  packs(p) { this._packs = p ?? null; return this; }
+  packs(p) {
+    this._packs = p ?? null;
+    // D1483: the Packs reads kin's status table through this config's module.
+    if (p) p._kin = { nome: this._nome, x: this._x };
+    return this;
+  }
 
   // A copy of this config whose registrations may grow without touching it.
   _copy() {
@@ -1457,6 +1462,8 @@ export class Packs {
     this._turn = Promise.resolve();
     this._required = false;
     this._cacheLimit = 0;
+    this._table = "";
+    this._kin = null;
   }
 
   // The turnkey set: `auto`, `httpPackFetcher` and the platform's cache.
@@ -1496,7 +1503,32 @@ export class Packs {
   // Drains the diagnostics: `pack-WHAT:ID[: DETAIL]; fallback: ...`.
   takeNotes() { const n = this._notes; this._notes = []; return n; }
 
+  // D1483: one line over every pack this Packs has answered, by its last
+  // status: `packs: 3 requested, 2 served (1 cached), 0 declined, 1 failed, 0
+  // unanswered` (kin's `pq-status-report`). Empty before `config.packs(this)`.
+  summary() { return this._report(0); }
+  // D1483: the same table as a JSON text: the counts and, in order of first
+  // sight, each pack's state name, source, bytes done and total, mirror and
+  // reason. Empty before `config.packs(this)`.
+  statusJson() { return this._report(1); }
+  _report(json) {
+    if (!this._kin) return "";
+    const { nome, x } = this._kin, [p, n] = nome._send(this._table);
+    try { return nome._said(x.nome_pack_report(p, n, json)); } finally { nome._free(p, n); }
+  }
+  _record(r, state, done, mirror, reason, source) {
+    if (!this._kin) return;
+    const { nome, x } = this._kin;
+    const parts = [this._table, r.pack, mirror, reason, source].map((v) => nome._send(v));
+    try {
+      const [soFar, total] = [done, r.bytes].map((v) => BigInt(Math.floor(v)));
+      this._table = nome._said(x.nome_pack_status_record(parts[0][0], parts[0][1], parts[1][0], parts[1][1], state,
+        soFar, total, parts[2][0], parts[2][1], parts[3][0], parts[3][1], parts[4][0], parts[4][1]));
+    } finally { for (const [p, n] of parts) nome._free(p, n); }
+  }
+
   _status(r, state, done, mirror, reason, source) {
+    this._record(r, state, done, mirror, reason, source);
     for (const f of this._statuses) f({ pack: r.pack, state, done, total: r.bytes, mirror, reason, source });
   }
   _event(r, kind, done, mirror, message) {

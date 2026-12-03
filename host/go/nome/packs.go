@@ -169,6 +169,8 @@ type Packs struct {
 	memory    map[string][]byte
 	required  bool
 	limit     int64
+	smu       sync.Mutex
+	table     []byte
 }
 
 // NewPacks is mode NEVER with the default cache directory and no fetcher.
@@ -221,6 +223,34 @@ func (p *Packs) SetCatalogue(tsv []byte) *Packs { p.catalogue = tsv; return p }
 
 func (p *Packs) OnPackEvent(f func(PackEvent) bool) *Packs { p.onEvent = f; return p }
 func (p *Packs) OnPackStatus(f func(PackStatus)) *Packs   { p.onStatus = f; return p }
+
+// record keeps the last status of each pack in kin's table (D1483).
+func (p *Packs) record(s PackStatus) {
+	p.smu.Lock()
+	defer p.smu.Unlock()
+	out := port.NewBytes()
+	packreq.PqStatusRecord(p.table, []byte(s.Pack), int32(s.State), s.Done, s.Total, []byte(s.Mirror), []byte(s.Reason), []byte(s.Source), out)
+	p.table = out.V
+}
+
+func (p *Packs) report(json int32) string {
+	p.smu.Lock()
+	defer p.smu.Unlock()
+	out := port.NewBytes()
+	packreq.PqStatusReport(p.table, json, out)
+	return string(out.V)
+}
+
+// Summary is one line over every pack this Packs has answered, by its last
+// status (D1483): `packs: 3 requested, 2 served (1 cached), 0 declined, 1
+// failed, 0 unanswered`. Served is ready, cached a served one that came from
+// memory or the cache, unanswered anything not yet ready, declined or failed.
+func (p *Packs) Summary() string { return p.report(0) }
+
+// StatusJSON is a snapshot of the same table as JSON: the counts and, in order
+// of first sight, each pack's state name, source, bytes done and total,
+// mirror and reason (kin's `pq-status-report`).
+func (p *Packs) StatusJSON() string { return p.report(1) }
 
 // TakeNotes drains the diagnostics: `pack-WHAT:ID[: DETAIL]; fallback: ...`.
 func (p *Packs) TakeNotes() []string {
@@ -333,6 +363,7 @@ func registerPack(cfg *Config, r PackRequest, data []byte) (err error) {
 }
 
 func (p *Packs) status(s PackStatus) {
+	p.record(s)
 	if p.onStatus != nil {
 		p.onStatus(s)
 	}

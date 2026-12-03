@@ -6,50 +6,71 @@ package nome;
 
 public final class Packreq {
     public static final int[] PQ_PHRASES = {
-        46, 93, 19, 112, 20, 132, 14, 146, 11, 157, 12, 169, 4, 173, 34, 207,
-        28, 235, 8, 243, 19, 262, 43, 305, 17, 322, 62, 384, 12, 396, 45, 441,
-        5, 446, 8, 454, 8, 462, 17, 479, 12, 491, 13, 504, 14, 518, 15, 533,
-        9, 542, 12, 554, 2, 556, 6, 562, 6, 568, 10, 578, 7, 585, 4, 589,
-        6, 595, 6, 601, 6, 607, 6, 613, 5, 618, 4, 622, 6, 628, 8, 636,
-        7, 643, 9, 652, 9, 661, 5, 666, 15, 681, 3, 684, 15, 109, 105, 115,
-        115, 105, 110, 103, 45, 104, 121, 112, 104, 101, 110, 97, 116, 105, 111, 110,
-        109, 105, 115, 115, 105, 110, 103, 45, 115, 101, 103, 109, 101, 110, 116, 97,
-        116, 105, 111, 110, 109, 105, 115, 115, 105, 110, 103, 45, 103, 108, 121, 112,
-        104, 115, 104, 121, 112, 104, 101, 110, 97, 116, 105, 111, 110, 115, 101, 103,
-        109, 101, 110, 116, 97, 116, 105, 111, 110, 102, 111, 110, 116, 104, 116, 116,
-        112, 115, 58, 47, 47, 114, 97, 119, 46, 103, 105, 116, 104, 117, 98, 117,
-        115, 101, 114, 99, 111, 110, 116, 101, 110, 116, 46, 99, 111, 109, 47, 104,
-        116, 116, 112, 115, 58, 47, 47, 99, 100, 110, 46, 106, 115, 100, 101, 108,
-        105, 118, 114, 46, 110, 101, 116, 47, 103, 104, 47, 47, 115, 104, 97, 50,
-        53, 54, 47, 110, 111, 32, 104, 121, 112, 104, 101, 110, 97, 116, 105, 111,
-        110, 32, 102, 111, 114, 32, 58, 32, 104, 121, 112, 104, 101, 110, 115, 58,
-        32, 97, 117, 116, 111, 32, 98, 114, 101, 97, 107, 115, 32, 111, 110, 108,
-        121, 32, 97, 116, 32, 115, 111, 102, 116, 32, 104, 121, 112, 104, 101, 110,
-        115, 110, 111, 32, 119, 111, 114, 100, 32, 108, 105, 115, 116, 32, 102, 111,
-        114, 32, 58, 32, 105, 116, 115, 32, 114, 117, 110, 115, 32, 98, 114, 101,
-        97, 107, 32, 111, 110, 108, 121, 32, 119, 104, 101, 114, 101, 32, 85, 65,
-        88, 32, 35, 49, 52, 32, 111, 114, 32, 111, 118, 101, 114, 102, 108, 111,
-        119, 45, 119, 114, 97, 112, 32, 108, 101, 116, 115, 32, 116, 104, 101, 109,
-        110, 111, 32, 102, 111, 110, 116, 32, 102, 111, 114, 32, 32, 116, 101, 120,
-        116, 58, 32, 105, 116, 115, 32, 99, 104, 97, 114, 97, 99, 116, 101, 114,
-        115, 32, 112, 114, 105, 110, 116, 32, 97, 115, 32, 109, 105, 115, 115, 105,
-        110, 103, 32, 103, 108, 121, 112, 104, 115, 112, 97, 99, 107, 45, 100, 101,
-        102, 101, 114, 114, 101, 100, 100, 101, 99, 108, 105, 110, 101, 100, 102, 101,
-        116, 99, 104, 45, 117, 110, 97, 118, 97, 105, 108, 97, 98, 108, 101, 102,
-        101, 116, 99, 104, 45, 102, 97, 105, 108, 101, 100, 104, 97, 115, 104, 45,
-        109, 105, 115, 109, 97, 116, 99, 104, 112, 114, 111, 118, 105, 100, 101, 45,
-        102, 97, 105, 108, 101, 100, 114, 101, 103, 105, 115, 116, 101, 114, 45, 102,
-        97, 105, 108, 101, 100, 99, 97, 110, 99, 101, 108, 108, 101, 100, 59, 32,
-        102, 97, 108, 108, 98, 97, 99, 107, 58, 32, 58, 32, 97, 114, 97, 98,
-        105, 99, 104, 101, 98, 114, 101, 119, 100, 101, 118, 97, 110, 97, 103, 97,
-        114, 105, 98, 101, 110, 103, 97, 108, 105, 116, 104, 97, 105, 99, 106, 107,
-        45, 106, 112, 99, 106, 107, 45, 107, 114, 99, 106, 107, 45, 115, 99, 99,
-        106, 107, 45, 116, 99, 123, 115, 104, 97, 125, 123, 105, 100, 125, 123, 110,
-        97, 109, 101, 125, 104, 116, 116, 112, 115, 58, 47, 47, 104, 116, 116, 112,
-        58, 47, 47, 49, 50, 55, 46, 48, 46, 48, 46, 49, 108, 111, 99, 97,
-        108, 104, 111, 115, 116, 91, 58, 58, 49, 93, 112, 97, 99, 107, 45, 114,
-        101, 113, 117, 105, 114, 101, 100, 58, 32, 32, 124, 32, 110, 111, 109, 101,
-        45, 112, 97, 99, 107, 45, 109, 101, 109, 111, 32
+        77, 155, 19, 174, 20, 194, 14, 208, 11, 219, 12, 231, 4, 235, 34, 269,
+        28, 297, 8, 305, 19, 324, 43, 367, 17, 384, 62, 446, 12, 458, 45, 503,
+        5, 508, 8, 516, 8, 524, 17, 541, 12, 553, 13, 566, 14, 580, 15, 595,
+        9, 604, 12, 616, 2, 618, 6, 624, 6, 630, 10, 640, 7, 647, 4, 651,
+        6, 657, 6, 663, 6, 669, 6, 675, 5, 680, 4, 684, 6, 690, 8, 698,
+        7, 705, 9, 714, 9, 723, 5, 728, 15, 743, 3, 746, 15, 761, 7, 768,
+        12, 780, 9, 789, 10, 799, 11, 810, 9, 819, 11, 830, 13, 843, 10, 853,
+        10, 863, 12, 875, 10, 885, 14, 899, 10, 909, 8, 917, 9, 926, 10, 936,
+        8, 944, 9, 953, 10, 963, 10, 973, 7, 980, 6, 986, 11, 997, 9, 1006,
+        5, 1011, 6, 1017, 8, 1025, 6, 1031, 5, 1036, 4, 109, 105, 115, 115, 105,
+        110, 103, 45, 104, 121, 112, 104, 101, 110, 97, 116, 105, 111, 110, 109, 105,
+        115, 115, 105, 110, 103, 45, 115, 101, 103, 109, 101, 110, 116, 97, 116, 105,
+        111, 110, 109, 105, 115, 115, 105, 110, 103, 45, 103, 108, 121, 112, 104, 115,
+        104, 121, 112, 104, 101, 110, 97, 116, 105, 111, 110, 115, 101, 103, 109, 101,
+        110, 116, 97, 116, 105, 111, 110, 102, 111, 110, 116, 104, 116, 116, 112, 115,
+        58, 47, 47, 114, 97, 119, 46, 103, 105, 116, 104, 117, 98, 117, 115, 101,
+        114, 99, 111, 110, 116, 101, 110, 116, 46, 99, 111, 109, 47, 104, 116, 116,
+        112, 115, 58, 47, 47, 99, 100, 110, 46, 106, 115, 100, 101, 108, 105, 118,
+        114, 46, 110, 101, 116, 47, 103, 104, 47, 47, 115, 104, 97, 50, 53, 54,
+        47, 110, 111, 32, 104, 121, 112, 104, 101, 110, 97, 116, 105, 111, 110, 32,
+        102, 111, 114, 32, 58, 32, 104, 121, 112, 104, 101, 110, 115, 58, 32, 97,
+        117, 116, 111, 32, 98, 114, 101, 97, 107, 115, 32, 111, 110, 108, 121, 32,
+        97, 116, 32, 115, 111, 102, 116, 32, 104, 121, 112, 104, 101, 110, 115, 110,
+        111, 32, 119, 111, 114, 100, 32, 108, 105, 115, 116, 32, 102, 111, 114, 32,
+        58, 32, 105, 116, 115, 32, 114, 117, 110, 115, 32, 98, 114, 101, 97, 107,
+        32, 111, 110, 108, 121, 32, 119, 104, 101, 114, 101, 32, 85, 65, 88, 32,
+        35, 49, 52, 32, 111, 114, 32, 111, 118, 101, 114, 102, 108, 111, 119, 45,
+        119, 114, 97, 112, 32, 108, 101, 116, 115, 32, 116, 104, 101, 109, 110, 111,
+        32, 102, 111, 110, 116, 32, 102, 111, 114, 32, 32, 116, 101, 120, 116, 58,
+        32, 105, 116, 115, 32, 99, 104, 97, 114, 97, 99, 116, 101, 114, 115, 32,
+        112, 114, 105, 110, 116, 32, 97, 115, 32, 109, 105, 115, 115, 105, 110, 103,
+        32, 103, 108, 121, 112, 104, 115, 112, 97, 99, 107, 45, 100, 101, 102, 101,
+        114, 114, 101, 100, 100, 101, 99, 108, 105, 110, 101, 100, 102, 101, 116, 99,
+        104, 45, 117, 110, 97, 118, 97, 105, 108, 97, 98, 108, 101, 102, 101, 116,
+        99, 104, 45, 102, 97, 105, 108, 101, 100, 104, 97, 115, 104, 45, 109, 105,
+        115, 109, 97, 116, 99, 104, 112, 114, 111, 118, 105, 100, 101, 45, 102, 97,
+        105, 108, 101, 100, 114, 101, 103, 105, 115, 116, 101, 114, 45, 102, 97, 105,
+        108, 101, 100, 99, 97, 110, 99, 101, 108, 108, 101, 100, 59, 32, 102, 97,
+        108, 108, 98, 97, 99, 107, 58, 32, 58, 32, 97, 114, 97, 98, 105, 99,
+        104, 101, 98, 114, 101, 119, 100, 101, 118, 97, 110, 97, 103, 97, 114, 105,
+        98, 101, 110, 103, 97, 108, 105, 116, 104, 97, 105, 99, 106, 107, 45, 106,
+        112, 99, 106, 107, 45, 107, 114, 99, 106, 107, 45, 115, 99, 99, 106, 107,
+        45, 116, 99, 123, 115, 104, 97, 125, 123, 105, 100, 125, 123, 110, 97, 109,
+        101, 125, 104, 116, 116, 112, 115, 58, 47, 47, 104, 116, 116, 112, 58, 47,
+        47, 49, 50, 55, 46, 48, 46, 48, 46, 49, 108, 111, 99, 97, 108, 104,
+        111, 115, 116, 91, 58, 58, 49, 93, 112, 97, 99, 107, 45, 114, 101, 113,
+        117, 105, 114, 101, 100, 58, 32, 32, 124, 32, 110, 111, 109, 101, 45, 112,
+        97, 99, 107, 45, 109, 101, 109, 111, 32, 112, 97, 99, 107, 115, 58, 32,
+        32, 114, 101, 113, 117, 101, 115, 116, 101, 100, 44, 32, 32, 115, 101, 114,
+        118, 101, 100, 32, 40, 32, 99, 97, 99, 104, 101, 100, 41, 44, 32, 32,
+        100, 101, 99, 108, 105, 110, 101, 100, 44, 32, 32, 102, 97, 105, 108, 101,
+        100, 44, 32, 32, 117, 110, 97, 110, 115, 119, 101, 114, 101, 100, 123, 34,
+        114, 101, 113, 117, 101, 115, 116, 101, 100, 34, 58, 44, 34, 115, 101, 114,
+        118, 101, 100, 34, 58, 44, 34, 99, 97, 99, 104, 101, 100, 34, 58, 44,
+        34, 100, 101, 99, 108, 105, 110, 101, 100, 34, 58, 44, 34, 102, 97, 105,
+        108, 101, 100, 34, 58, 44, 34, 117, 110, 97, 110, 115, 119, 101, 114, 101,
+        100, 34, 58, 44, 34, 112, 97, 99, 107, 115, 34, 58, 91, 123, 34, 112,
+        97, 99, 107, 34, 58, 44, 34, 115, 116, 97, 116, 101, 34, 58, 44, 34,
+        115, 111, 117, 114, 99, 101, 34, 58, 44, 34, 100, 111, 110, 101, 34, 58,
+        44, 34, 116, 111, 116, 97, 108, 34, 58, 44, 34, 109, 105, 114, 114, 111,
+        114, 34, 58, 44, 34, 114, 101, 97, 115, 111, 110, 34, 58, 109, 105, 115,
+        115, 105, 110, 103, 113, 117, 101, 117, 101, 100, 100, 111, 119, 110, 108, 111,
+        97, 100, 105, 110, 103, 118, 101, 114, 105, 102, 121, 105, 110, 103, 114, 101,
+        97, 100, 121, 102, 97, 105, 108, 101, 100, 100, 101, 99, 108, 105, 110, 101,
+        100, 109, 101, 109, 111, 114, 121, 99, 97, 99, 104, 101, 92, 117, 48, 48
     };
     public static int pqPReason() {
         return 0;
@@ -110,6 +131,21 @@ public final class Packreq {
     }
     public static int pqPMemo() {
         return 45;
+    }
+    public static int pqPPacks() {
+        return 46;
+    }
+    public static int pqPState() {
+        return 67;
+    }
+    public static int pqPMemory() {
+        return 74;
+    }
+    public static int pqPCache() {
+        return 75;
+    }
+    public static int pqPU00() {
+        return 76;
     }
     public static int pqSay(nome.Port.Bytes out, int k) {
         int start = PQ_PHRASES[1 + (k * 2)];
@@ -1075,5 +1111,227 @@ public final class Packreq {
             count += 1;
         }
         return count;
+    }
+    public static int pqTabEnd(byte[] b, int at) {
+        int i = at;
+        while ((i < nome.Port.blobLen(b)) && (nome.Port.blobU8(b, i) != 9) && (nome.Port.blobU8(b, i) != 10)) {
+            i += 1;
+        }
+        return i;
+    }
+    public static int pqLineEnd(byte[] b, int at) {
+        int i = at;
+        while ((i < nome.Port.blobLen(b)) && (nome.Port.blobU8(b, i) != 10)) {
+            i += 1;
+        }
+        return i;
+    }
+    public static int pqTabField(byte[] b, int at, int k) {
+        // Where field `k` of the table line at `at` begins.
+        int i = at;
+        int left = k;
+        while (left > 0) {
+            i = pqTabEnd(b, i) + 1;
+            left -= 1;
+        }
+        return i;
+    }
+    public static int pqExact(byte[] a, int aat, int an, byte[] b, int bat, int bn) {
+        int i = 0;
+        if (an != bn) {
+            return 0;
+        }
+        while (i < an) {
+            if (nome.Port.blobU8(a, aat + i) != nome.Port.blobU8(b, bat + i)) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    public static int pqClean(nome.Port.Bytes out, byte[] b) {
+        // `b` as a table field: a tab, newline or carriage return is a space.
+        int i = 0;
+        while (i < nome.Port.blobLen(b)) {
+            if ((nome.Port.blobU8(b, i) == 9) || (nome.Port.blobU8(b, i) == 10) || (nome.Port.blobU8(b, i) == 13)) {
+                nome.Port.bytesPush(out, 32);
+            } else {
+                nome.Port.bytesPush(out, nome.Port.blobU8(b, i));
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    public static int pqStatusRecord(byte[] table, byte[] pack, int state, long done, long total, byte[] mirror, byte[] reason, byte[] source, nome.Port.Bytes out) {
+        // `out` gets `table` with the pack's line replaced by one for this
+        // status (a new pack's appended). Answers how many packs it holds.
+        nome.Port.Bytes line = nome.Port.newBytes();
+        int s = 0;
+        int count = 0;
+        int found = 0;
+        int n = nome.Port.blobLen(table);
+        pqClean(line, pack);
+        nome.Port.bytesPush(line, 9);
+        pqDecimal(line, (long) state);
+        nome.Port.bytesPush(line, 9);
+        pqDecimal(line, done);
+        nome.Port.bytesPush(line, 9);
+        pqDecimal(line, total);
+        nome.Port.bytesPush(line, 9);
+        pqClean(line, mirror);
+        nome.Port.bytesPush(line, 9);
+        pqClean(line, reason);
+        nome.Port.bytesPush(line, 9);
+        pqClean(line, source);
+        nome.Port.bytesPush(line, 10);
+        while (s < n) {
+            int e = pqLineEnd(table, s);
+            int k = pqTabEnd(table, s);
+            if (pqExact(table, s, k - s, nome.Port.bytesBlob(line), 0, pqTabEnd(nome.Port.bytesBlob(line), 0)) == 1) {
+                if (found == 0) {
+                    pqCopy(out, nome.Port.bytesBlob(line), 0, nome.Port.bytesLen(line));
+                }
+                found = 1;
+            } else {
+                pqCopy(out, table, s, e - s);
+                nome.Port.bytesPush(out, 10);
+            }
+            count += 1;
+            s = e + 1;
+        }
+        if (found == 0) {
+            pqCopy(out, nome.Port.bytesBlob(line), 0, nome.Port.bytesLen(line));
+            count += 1;
+        }
+        return count;
+    }
+    public static int pqJsonText(nome.Port.Bytes out, byte[] b, int at, int n) {
+        // `b[at..at+n]` as a JSON string.
+        nome.Port.bytesPush(out, 34);
+        int i = 0;
+        while (i < n) {
+            int c = nome.Port.blobU8(b, at + i);
+            if ((c == 34) || (c == 92)) {
+                nome.Port.bytesPush(out, 92);
+                nome.Port.bytesPush(out, c);
+            } else if (c < 32) {
+                int d = c % 16;
+                pqSay(out, pqPU00());
+                nome.Port.bytesPush(out, 48 + (c / 16));
+                if (d < 10) {
+                    nome.Port.bytesPush(out, 48 + d);
+                } else {
+                    nome.Port.bytesPush(out, 87 + d);
+                }
+            } else {
+                nome.Port.bytesPush(out, c);
+            }
+            i += 1;
+        }
+        nome.Port.bytesPush(out, 34);
+        return 0;
+    }
+    public static int pqJsonField(nome.Port.Bytes out, byte[] table, int at, int k) {
+        int f = pqTabField(table, at, k);
+        pqJsonText(out, table, f, pqTabEnd(table, f) - f);
+        return 0;
+    }
+    public static int pqJsonNumber(nome.Port.Bytes out, byte[] table, int at, int k) {
+        pqDecimal(out, pqInt64(table, pqTabField(table, at, k)));
+        return 0;
+    }
+    public static int pqStatusReport(byte[] table, int json, nome.Port.Bytes out) {
+        // The table as one summary line (`json` 0) or a JSON snapshot (1):
+        // the counts, and for the snapshot each pack, in order of first sight,
+        // with its state name, source, bytes done and total, mirror and reason.
+        // Answers how many packs the table holds.
+        int requested = 0;
+        int served = 0;
+        int cached = 0;
+        int declined = 0;
+        int failed = 0;
+        int unanswered = 0;
+        int s = 0;
+        int n = nome.Port.blobLen(table);
+        while (s < n) {
+            int state = (int) pqInt64(table, pqTabField(table, s, 1));
+            int src = pqTabField(table, s, 6);
+            int srcn = pqLineEnd(table, src) - src;
+            requested += 1;
+            if (state == 4) {
+                served += 1;
+                if ((pqIsPhrase(table, src, srcn, pqPMemory()) == 1) || (pqIsPhrase(table, src, srcn, pqPCache()) == 1)) {
+                    cached += 1;
+                }
+            } else if (state == 6) {
+                declined += 1;
+            } else if (state == 5) {
+                failed += 1;
+            } else {
+                unanswered += 1;
+            }
+            s = pqLineEnd(table, s) + 1;
+        }
+        if (json == 0) {
+            pqSay(out, pqPPacks());
+            pqDecimal(out, (long) requested);
+            pqSay(out, pqPPacks() + 1);
+            pqDecimal(out, (long) served);
+            pqSay(out, pqPPacks() + 2);
+            pqDecimal(out, (long) cached);
+            pqSay(out, pqPPacks() + 3);
+            pqDecimal(out, (long) declined);
+            pqSay(out, pqPPacks() + 4);
+            pqDecimal(out, (long) failed);
+            pqSay(out, pqPPacks() + 5);
+            pqDecimal(out, (long) unanswered);
+            pqSay(out, pqPPacks() + 6);
+            return requested;
+        }
+        pqSay(out, pqPPacks() + 7);
+        pqDecimal(out, (long) requested);
+        pqSay(out, pqPPacks() + 8);
+        pqDecimal(out, (long) served);
+        pqSay(out, pqPPacks() + 9);
+        pqDecimal(out, (long) cached);
+        pqSay(out, pqPPacks() + 10);
+        pqDecimal(out, (long) declined);
+        pqSay(out, pqPPacks() + 11);
+        pqDecimal(out, (long) failed);
+        pqSay(out, pqPPacks() + 12);
+        pqDecimal(out, (long) unanswered);
+        pqSay(out, pqPPacks() + 13);
+        int at = 0;
+        while (at < n) {
+            int st = (int) pqInt64(table, pqTabField(table, at, 1));
+            if (at > 0) {
+                nome.Port.bytesPush(out, 44);
+            }
+            pqSay(out, pqPPacks() + 14);
+            pqJsonField(out, table, at, 0);
+            pqSay(out, pqPPacks() + 15);
+            nome.Port.bytesPush(out, 34);
+            if ((st >= 0) && (st <= 6)) {
+                pqSay(out, pqPState() + st);
+            } else {
+                pqSay(out, pqPState());
+            }
+            nome.Port.bytesPush(out, 34);
+            pqSay(out, pqPPacks() + 16);
+            pqJsonField(out, table, at, 6);
+            pqSay(out, pqPPacks() + 17);
+            pqJsonNumber(out, table, at, 2);
+            pqSay(out, pqPPacks() + 18);
+            pqJsonNumber(out, table, at, 3);
+            pqSay(out, pqPPacks() + 19);
+            pqJsonField(out, table, at, 4);
+            pqSay(out, pqPPacks() + 20);
+            pqJsonField(out, table, at, 5);
+            nome.Port.bytesPush(out, 125);
+            at = pqLineEnd(table, at) + 1;
+        }
+        nome.Port.bytesPush(out, 93);
+        nome.Port.bytesPush(out, 125);
+        return requested;
     }
 }

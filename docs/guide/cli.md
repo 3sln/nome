@@ -83,7 +83,8 @@ alike (D1473). `--require-packs` makes a render whose request ended without
 its bytes an error that writes nothing (`pack-required: NOTE | NOTE`), its
 hints still printed. `--cache-limit BYTES` caps the cache: after a download
 the least recently used files are deleted until it fits (D1478; never the one
-just downloaded). `--offline` (or `--no-fetch`)
+just downloaded); `nome resources prune --max-bytes N` does the same once
+over what is cached, whatever names the files (D1483). `--offline` (or `--no-fetch`)
 never uses the network; the warning then names the command that would fetch
 it:
 
@@ -125,6 +126,7 @@ nome resources fetch cjk                     # a resource pack: its members
 nome resources verify                        # re-hash every cached file
 nome resources pin pl                        # write ./nome-resources.lock
 nome resources prune                         # drop stale or partial files
+nome resources prune --max-bytes 200000000   # or the least recently used until 200 MB fit
 ```
 
 The cache is per user: `NOME_CACHE_DIR`, else `$XDG_CACHE_HOME/nome`, else

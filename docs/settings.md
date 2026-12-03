@@ -694,7 +694,31 @@ them, emon's pack SDK in nome's names:
   `--cache-limit BYTES`, the pod's eighth `config-packs` argument: after a file
   is written, the least recently used other files are deleted until the cache
   fits (kin's `pq-evict`; a use is the memo's time, rewritten on every use,
-  else the file's own; never the file just written). The C API has no cap yet.
+  else the file's own; never the file just written). D1483: the C API's
+  `nome_config_pack_cache_limit(cfg, bytes)` (after `nome_config_packs`; 0 is no
+  cap, a negative one or a config with no Packs is -1) and C++
+  `Config::pack_cache_limit(bytes)`; and `nome resources prune --max-bytes N`
+  runs the same eviction once over the cache, whatever names the files (a
+  locked file goes if it is the least recently used; `nome resources fetch`
+  restores it), taking no `--all` and no names.
+- **Summary and snapshot** (D1483). Each `Packs` keeps the last status of every
+  pack it has answered in a table kin owns (`pq-status-record`; a tab or newline
+  in a reason is a space) and reads it two ways (`pq-status-report`): ONE LINE,
+  `packs: 3 requested, 2 served (1 cached), 0 declined, 1 failed, 0 unanswered`
+  -- served is ready, cached a served pack that came from memory or the cache,
+  unanswered anything not yet ready, declined or failed (missing, queued,
+  downloading, verifying) -- and a JSON SNAPSHOT, `{"requested":N,"served":N,
+  "cached":N,"declined":N,"failed":N,"unanswered":N,"packs":[{"pack":ID,
+  "state":NAME,"source":S,"done":N,"total":N,"mirror":URL,"reason":TEXT}]}`,
+  the packs in order of first sight. Go `Summary()` and `StatusJSON()`, Rust
+  `summary()` and `status_json()`, Java `summary()` and `statusJson()`, C#
+  `Summary()` and `StatusJson()`, JS `summary()` and `statusJson()` (empty
+  before `config.packs(p)`), C `nome_config_pack_summary` and
+  `nome_config_pack_status_json` (free with `nome_str_free`; empty with no
+  Packs), C++ `pack_summary()` and `pack_status_json()`, the pod's
+  `config-pack-status`. Neither drains: a pack counts by its latest status, so
+  the table is as long as the packs a program has asked for, not the renders it
+  has done; a new `Packs` starts a new count.
 - **Status** (`PackStatus`): missing 0, queued 1, downloading 2, verifying 3,
   ready 4 (with `source` memory, cache, provided or download), failed 5,
   declined 6. **Events** (`PackEvent`, downloads): start 1, progress 2, done

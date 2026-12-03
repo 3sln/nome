@@ -1,0 +1,8 @@
+RED  record never replaces: every status appends
+RED  cached ignores memory
+RED  declined counted as failed
+RED  json does not escape a backslash
+RED  tab in a field is kept
+RED  [cli] prune --max-bytes ignores the memo time (a use is the file time)  ["FAIL a file's use is its memo's time: an old file with a newer memo stays", 'FAIL `prune --max-bytes` keeps the memo of what stays']
+RED  [capi] nome_config_pack_cache_limit sets nothing  ['FAIL C: a cache limit evicts the least recently used file, not the one just written (D1483)', 'FAIL C: a cache limit of 1 still keeps the file just written (D1483)']
+RED  [packs] Java summary() answers the JSON  ['FAIL java: never asks nothing and prints the bytes no Packs prints: the summary line', "FAIL java: provide: the hook's bytes are verified and registered: the summary line"]

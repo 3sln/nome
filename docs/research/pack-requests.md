@@ -185,10 +185,9 @@ a document that needs nothing, and for any document without `Packs`.
 
 - ~~A strict setting~~ (D1473, section 7).
 - ~~`nome resources fetch` asks one URL~~ (D1473, section 7).
-- Status summaries and a JSON snapshot (emon's `PackSummary`, `status_json`).
-- ~~Cache eviction and an mtime memo~~ (D1478, section 8). Left: a cap in
-  the C API (`nome_config_packs` takes no more arguments; a new call is
-  wanted), and `nome resources prune --max-bytes`.
+- ~~Status summaries and a JSON snapshot~~ (D1483, section 9).
+- ~~Cache eviction and an mtime memo~~ (D1478, section 8); ~~a cap in the C
+  API and `nome resources prune --max-bytes`~~ (D1483, section 9).
 
 ## 7. D1473: the language's pack, a required mode, the CLI's URLs
 
@@ -253,3 +252,45 @@ itself would move the time the memo vouches for. The host lists
 first, the lower digest on a tie, never the file just written, until the
 rest fit. Sizes and times are 64-bit in kin.
 
+## 9. D1483: a cap in the C API, `prune --max-bytes`, summaries and a snapshot
+
+- **A new C call, not a longer one.** `nome_config_packs` has eleven
+  arguments and a stable ABI, so the cap is `nome_config_pack_cache_limit(cfg,
+  bytes)`, called after it: the Rust `Packs` the call installed keeps its cap in
+  a `Cell`, so a `Packs` already on a config can be capped (`set_cache_limit`).
+  -1 for a negative cap or a config with no Packs; C++ `Config::pack_cache_limit`
+  throws on the same.
+- **One eviction.** The stat-and-delete half of D1478's eviction is now a free
+  function, `packs::evict_cache(root, limit, keep)`: the runtime cap calls it
+  after a write with the file just written as `keep`, and `nome resources prune
+  --max-bytes N` calls it once with no `keep`. Kin's `pq-evict` is the only
+  chooser (least recently used first, a use being the memo's time, ties by
+  digest), so the command and the runtime cannot disagree. The command takes no
+  `--all` and no names and rejects 0 (a cap of 0 is no cap): a cap is a size,
+  not a judgement of what is wanted, so a locked file goes if it is the least
+  recently used and `nome resources fetch` restores it. It also empties `tmp`
+  and drops memos whose file is gone, as `prune` does.
+- **Status summaries and a snapshot (emon's `PackSummary` and `status_json`).**
+  Emon's summary is a live aggregate over packs in flight, for a progress bar;
+  nome's `Packs` is called at the end of a render and has no UI loop, so the
+  question it can answer is what a run came to. Every host that has a `Packs`
+  already funnels every status through one function; that function now also
+  records it in a TABLE kin owns, one line a pack (`pq-status-record`: the line
+  is replaced, so the table is as long as the distinct packs, never the number
+  of renders; fields are cleaned of tabs and newlines). Kin reads it
+  (`pq-status-report`) as a one-line summary (`packs: R requested, S served (C
+  cached), D declined, F failed, U unanswered`) or a JSON snapshot with the
+  counts and each pack's state name, source, bytes done and total, mirror and
+  reason. Served is ready; cached a served pack from memory or the cache;
+  refused is declined plus failed; unanswered anything that never reached one
+  of those (missing, queued, downloading, verifying). A pack counts by its LAST
+  status, so a pack that failed on one render and was served on the next is
+  served. The hosts keep the table's text, a lock and the call; no counting,
+  naming or escaping is in a host. Go `Summary()`/`StatusJSON()`, Rust
+  `summary()`/`status_json()`, Java `summary()`/`statusJson()`, C#
+  `Summary()`/`StatusJson()`, JS `summary()`/`statusJson()` (through two new
+  hidden exports, `nome_pack_status_record` and `nome_pack_report`), C
+  `nome_config_pack_summary`/`nome_config_pack_status_json`, C++
+  `pack_summary()`/`pack_status_json()`, the pod's `config-pack-status`. The CLI
+  keeps its stderr hints: it has one process per run and no embedder to read a
+  table.

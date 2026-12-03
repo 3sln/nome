@@ -185,6 +185,23 @@ int32_t nome_config_packs(nome_config *cfg, int32_t mode, const char *cache_dir,
 /* The notes pack requests left (`pack-WHAT:ID[: DETAIL]; fallback: ...`), one
  * a line, drained; free with nome_str_free. */
 nome_str nome_config_pack_notes(const nome_config *cfg);
+/* D1483: caps the cache of the Packs nome_config_packs installed: after a file
+ * is written the least recently used others are deleted (and their memos)
+ * until the cache fits in `bytes`, never the file just written; 0 is no cap,
+ * the default. Takes effect from the next write. Returns 0, or -1 for a
+ * negative cap or a config with no Packs (nome_last_error). */
+int32_t nome_config_pack_cache_limit(nome_config *cfg, int64_t bytes);
+/* D1483: one line over every pack the config's Packs has answered, by its last
+ * status: "packs: 3 requested, 2 served (1 cached), 0 declined, 1 failed, 0
+ * unanswered" (served is ready, cached a served one that came from memory or
+ * the cache, unanswered anything not yet ready, declined or failed). Not
+ * drained; free with nome_str_free. Empty with no Packs. */
+nome_str nome_config_pack_summary(const nome_config *cfg);
+/* D1483: the same table as a JSON snapshot: {"requested":N,"served":N,
+ * "cached":N,"declined":N,"failed":N,"unanswered":N,"packs":[{"pack":ID,
+ * "state":NAME,"source":S,"done":N,"total":N,"mirror":URL,"reason":TEXT},...]},
+ * packs in order of first sight; free with nome_str_free. Empty with no Packs. */
+nome_str nome_config_pack_status_json(const nome_config *cfg);
 
 /* Opt-in stock resolvers. Lists are newline-separated canonical names.
  * HTTP: max_bytes/timeout_ms=0 and max_redirects=-1 choose kin defaults;

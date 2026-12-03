@@ -204,4 +204,77 @@ public static class Packreqtest {
         nome.Port.AssertEq(Evicted(l, (long) -1, nome.Port.TextBlob(""), nome.Port.TextBlob("")), 1, "nor a negative one");
         nome.Port.AssertEq(Evicted(nome.Port.TextBlob("1764759600123456 3000000000 big\n1764759600123457 1 new"), (long) 2147483648, nome.Port.TextBlob("new"), nome.Port.TextBlob("big\n")), 1, "sizes and times past 32 bits");
     }
+    internal static int Said(nome.Port.Bytes @out, byte[] want) {
+        int i = 0;
+        if (nome.Port.BytesLen(@out) != nome.Port.BlobLen(want)) {
+            return 0;
+        }
+        while (i < nome.Port.BytesLen(@out)) {
+            if (nome.Port.BytesAt(@out, i) != nome.Port.BlobU8(want, i)) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    [Xunit.Fact]
+    public static void TestPackStatusTable() {
+        nome.Port.Bytes a = nome.Port.NewBytes();
+        nome.Port.Bytes b = nome.Port.NewBytes();
+        nome.Port.Bytes c = nome.Port.NewBytes();
+        nome.Port.Bytes d = nome.Port.NewBytes();
+        nome.Port.AssertEq(Packreq.PqStatusRecord(nome.Port.TextBlob(""), nome.Port.TextBlob("test/pl"), 1, (long) 0, (long) 10, nome.Port.TextBlob(""), nome.Port.TextBlob(""), nome.Port.TextBlob(""), a), 1, "one pack");
+        nome.Port.AssertEq(Said(a, nome.Port.TextBlob("test/pl\t1\t0\t10\t\t\t\n")), 1, "its line");
+        nome.Port.AssertEq(Packreq.PqStatusRecord(nome.Port.BytesBlob(a), nome.Port.TextBlob("font/thai"), 5, (long) 0, (long) 7, nome.Port.TextBlob(""), nome.Port.TextBlob("a\tb\nc"), nome.Port.TextBlob(""), b), 2, "a second");
+        nome.Port.AssertEq(Said(b, nome.Port.TextBlob("test/pl\t1\t0\t10\t\t\t\nfont/thai\t5\t0\t7\t\ta b c\t\n")), 1, "a tab and a newline are spaces");
+        nome.Port.AssertEq(Packreq.PqStatusRecord(nome.Port.BytesBlob(b), nome.Port.TextBlob("test/pl"), 4, (long) 10, (long) 10, nome.Port.TextBlob(""), nome.Port.TextBlob(""), nome.Port.TextBlob("cache"), c), 2, "the same pack again");
+        nome.Port.AssertEq(Said(c, nome.Port.TextBlob("test/pl\t4\t10\t10\t\t\tcache\nfont/thai\t5\t0\t7\t\ta b c\t\n")), 1, "replaced in place, order kept");
+        nome.Port.AssertEq(Packreq.PqStatusRecord(nome.Port.BytesBlob(c), nome.Port.TextBlob("x/y"), 6, (long) 0, (long) 1, nome.Port.TextBlob(""), nome.Port.TextBlob(""), nome.Port.TextBlob(""), d), 3, "a third");
+    }
+    [Xunit.Fact]
+    public static void TestPackStatusSummary() {
+        nome.Port.Bytes q = nome.Port.NewBytes();
+        nome.Port.Bytes u = nome.Port.NewBytes();
+        nome.Port.Bytes v = nome.Port.NewBytes();
+        nome.Port.Bytes w = nome.Port.NewBytes();
+        nome.Port.Bytes x = nome.Port.NewBytes();
+        nome.Port.Bytes y = nome.Port.NewBytes();
+        nome.Port.Bytes s = nome.Port.NewBytes();
+        nome.Port.AssertEq(Packreq.PqStatusReport(nome.Port.TextBlob(""), 0, s), 0, "nothing recorded");
+        nome.Port.AssertEq(Said(s, nome.Port.TextBlob("packs: 0 requested, 0 served (0 cached), 0 declined, 0 failed, 0 unanswered")), 1, "says so");
+        Packreq.PqStatusRecord(nome.Port.TextBlob(""), nome.Port.TextBlob("a"), 4, (long) 5, (long) 5, nome.Port.TextBlob(""), nome.Port.TextBlob(""), nome.Port.TextBlob("cache"), q);
+        Packreq.PqStatusRecord(nome.Port.BytesBlob(q), nome.Port.TextBlob("b"), 4, (long) 5, (long) 5, nome.Port.TextBlob(""), nome.Port.TextBlob(""), nome.Port.TextBlob("download"), u);
+        Packreq.PqStatusRecord(nome.Port.BytesBlob(u), nome.Port.TextBlob("c"), 6, (long) 0, (long) 5, nome.Port.TextBlob(""), nome.Port.TextBlob(""), nome.Port.TextBlob(""), v);
+        Packreq.PqStatusRecord(nome.Port.BytesBlob(v), nome.Port.TextBlob("d"), 5, (long) 0, (long) 5, nome.Port.TextBlob(""), nome.Port.TextBlob("no"), nome.Port.TextBlob(""), w);
+        Packreq.PqStatusRecord(nome.Port.BytesBlob(w), nome.Port.TextBlob("e"), 2, (long) 1, (long) 5, nome.Port.TextBlob("https://m/x"), nome.Port.TextBlob(""), nome.Port.TextBlob(""), x);
+        Packreq.PqStatusRecord(nome.Port.BytesBlob(x), nome.Port.TextBlob("f"), 0, (long) 0, (long) 5, nome.Port.TextBlob(""), nome.Port.TextBlob(""), nome.Port.TextBlob(""), y);
+        nome.Port.Bytes z1 = nome.Port.NewBytes();
+        nome.Port.AssertEq(Packreq.PqStatusReport(nome.Port.BytesBlob(y), 0, z1), 6, "six requested");
+        nome.Port.AssertEq(Said(z1, nome.Port.TextBlob("packs: 6 requested, 2 served (1 cached), 1 declined, 1 failed, 2 unanswered")), 1, "ready from cache or memory is cached; in flight and missing are unanswered");
+        nome.Port.Bytes m1 = nome.Port.NewBytes();
+        nome.Port.Bytes z2 = nome.Port.NewBytes();
+        Packreq.PqStatusRecord(nome.Port.TextBlob(""), nome.Port.TextBlob("a"), 4, (long) 5, (long) 5, nome.Port.TextBlob(""), nome.Port.TextBlob(""), nome.Port.TextBlob("memory"), m1);
+        Packreq.PqStatusReport(nome.Port.BytesBlob(m1), 0, z2);
+        nome.Port.AssertEq(Said(z2, nome.Port.TextBlob("packs: 1 requested, 1 served (1 cached), 0 declined, 0 failed, 0 unanswered")), 1, "memory is cached too");
+        nome.Port.Bytes m2 = nome.Port.NewBytes();
+        nome.Port.Bytes n2 = nome.Port.NewBytes();
+        nome.Port.Bytes z3 = nome.Port.NewBytes();
+        Packreq.PqStatusRecord(nome.Port.TextBlob(""), nome.Port.TextBlob("a"), 5, (long) 0, (long) 5, nome.Port.TextBlob(""), nome.Port.TextBlob("x"), nome.Port.TextBlob(""), m2);
+        Packreq.PqStatusRecord(nome.Port.BytesBlob(m2), nome.Port.TextBlob("a"), 4, (long) 5, (long) 5, nome.Port.TextBlob(""), nome.Port.TextBlob(""), nome.Port.TextBlob("provided"), n2);
+        Packreq.PqStatusReport(nome.Port.BytesBlob(n2), 0, z3);
+        nome.Port.AssertEq(Said(z3, nome.Port.TextBlob("packs: 1 requested, 1 served (0 cached), 0 declined, 0 failed, 0 unanswered")), 1, "a later status replaces an earlier one");
+    }
+    [Xunit.Fact]
+    public static void TestPackStatusJson() {
+        nome.Port.Bytes q = nome.Port.NewBytes();
+        nome.Port.Bytes u = nome.Port.NewBytes();
+        nome.Port.Bytes j = nome.Port.NewBytes();
+        Packreq.PqStatusRecord(nome.Port.TextBlob(""), nome.Port.TextBlob("test/pl"), 4, (long) 10, (long) 10, nome.Port.TextBlob(""), nome.Port.TextBlob(""), nome.Port.TextBlob("download"), q);
+        Packreq.PqStatusRecord(nome.Port.BytesBlob(q), nome.Port.TextBlob("font/thai"), 5, (long) 3000000000, (long) 3000000001, nome.Port.TextBlob("https://m/x?a=1"), nome.Port.TextBlob("bad \"q\" \\ and "), nome.Port.TextBlob(""), u);
+        nome.Port.AssertEq(Packreq.PqStatusReport(nome.Port.BytesBlob(u), 1, j), 2, "two packs");
+        nome.Port.AssertEq(Said(j, nome.Port.TextBlob("{\"requested\":2,\"served\":1,\"cached\":0,\"declined\":0,\"failed\":1,\"unanswered\":0,\"packs\":[{\"pack\":\"test/pl\",\"state\":\"ready\",\"source\":\"download\",\"done\":10,\"total\":10,\"mirror\":\"\",\"reason\":\"\"},{\"pack\":\"font/thai\",\"state\":\"failed\",\"source\":\"\",\"done\":3000000000,\"total\":3000000001,\"mirror\":\"https://m/x?a=1\",\"reason\":\"bad \\\"q\\\" \\\\ and \\u0001\"}]}")), 1, "the snapshot");
+        nome.Port.Bytes e = nome.Port.NewBytes();
+        Packreq.PqStatusReport(nome.Port.TextBlob(""), 1, e);
+        nome.Port.AssertEq(Said(e, nome.Port.TextBlob("{\"requested\":0,\"served\":0,\"cached\":0,\"declined\":0,\"failed\":0,\"unanswered\":0,\"packs\":[]}")), 1, "an empty snapshot");
+    }
 }

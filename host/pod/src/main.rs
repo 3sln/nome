@@ -513,7 +513,7 @@ const VARS: &[&str] = &[
     "engine", "expand", "parse", "settle", "resolve",
     "config-setting", "config-limit", "config-attach", "config-output-intent", "config-files", "config-http", "medium", "render", "emit",
     "config-hyphenation", "config-segmentation", "config-pack", "config-fixed-entropy", "config-threads",
-    "config-packs", "config-pack-log",
+    "config-packs", "config-pack-log", "config-pack-status",
     "driver", "driver-next", "driver-apply", "driver-drop",
     "driver-force", "driver-pending", "driver-has-expander", "driver-path",
     "is-custom", "live", "resource",
@@ -678,6 +678,15 @@ fn invoke(var: &str, a: &[Json]) -> Json {
             let notes = CONFIGS.with(|c| c.borrow().get(cfg as usize).and_then(|k| k.packs_of()).map(|p| p.take_notes())).unwrap_or_default();
             Json::Obj(vec![("log".into(), Json::Arr(log.into_iter().map(Json::Str).collect())),
                            ("notes".into(), Json::Arr(notes.into_iter().map(Json::Str).collect()))])
+        }
+        // D1483: what a config's pack requests came to, not drained: {"summary":
+        // "packs: 3 requested, ...", "status": "<the JSON snapshot>"} (kin's
+        // `pq-status-report`); both empty with no Packs.
+        "config-pack-status" => {
+            let cfg = arg(0).i32();
+            let (summary, status) = CONFIGS.with(|c| c.borrow().get(cfg as usize).and_then(|k| k.packs_of())
+                .map(|p| (p.summary(), p.status_json()))).unwrap_or_default();
+            Json::Obj(vec![("summary".into(), Json::Str(summary)), ("status".into(), Json::Str(status))])
         }
         "medium" => MEDIA.with(|ms| {
             let mut ms = ms.borrow_mut();

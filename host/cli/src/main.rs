@@ -13,6 +13,7 @@ nome resources fetch ID|TAG|PACK... download into the cache (a pack: its members
 nome resources verify [ID|TAG...]   re-check cached files' size and SHA-256, and that locked ones are cached
 nome resources pin ID|TAG|PACK...   lock exactly these resources (a pack: its members) in ./nome-resources.lock (or --lockfile)
 nome resources prune [--all]        delete cached files no catalogue entry or lock names (--all: not locked), and their memos
+nome resources prune --max-bytes N  instead delete the least recently used files until the cache fits in N bytes (the runtime's --cache-limit choice), whatever names them
 options: --offline (never use the network), --mirror URL (after the catalogue's URLs; a base, asked as BASE/sha256/HEX, or a template with {sha}, {id}, {name}), --lockfile PATH, --catalogue PATH
 cache: NOME_CACHE_DIR, else $XDG_CACHE_HOME/nome, ~/Library/Caches/nome (macOS), %LOCALAPPDATA%\\nome\\cache (Windows), ~/.cache/nome";
 
@@ -477,11 +478,17 @@ fn resources_command(argv: &[String]) -> Result<(), String> {
     if ["--help", "-h", "help"].contains(&sub) { println!("{RESOURCES_USAGE}"); return Ok(()); }
     let (mut offline, mut all, mut lockfile, mut catalogue, mut queries) = (false, false, None, None, Vec::new());
     let mut mirrors: Vec<String> = Vec::new();
+    let mut max_bytes: Option<u64> = None;
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--offline" | "--no-fetch" => offline = true,
             "--mirror" => mirrors.push(args.next().ok_or_else(|| format!("{arg} requires a value"))?.clone()),
             "--all" => all = true,
+            // D1483: prune down to a size instead of by what names a file.
+            "--max-bytes" => {
+                let v = args.next().ok_or_else(|| format!("{arg} requires a value"))?;
+                max_bytes = Some(v.parse().map_err(|_| format!("--max-bytes {v}: a number of bytes"))?);
+            }
             "--lockfile" | "--catalogue" => {
                 let value = PathBuf::from(args.next().ok_or_else(|| format!("{arg} requires a value"))?);
                 if arg == "--lockfile" { lockfile = Some(value) } else { catalogue = Some(value) }
@@ -589,6 +596,23 @@ fn resources_command(argv: &[String]) -> Result<(), String> {
             }
             store::write_atomic(&path, lock.render().as_bytes())?;
             println!("lockfile: {}", path.display());
+            Ok(())
+        }
+        "prune" if max_bytes.is_some() => {
+            // D1483: the runtime cap's own function (kin's `pq-evict`: the least
+            // recently used first, a use being the memo's time), run once, with
+            // nothing to keep: a cap is a size, not a judgement of what is wanted
+            // (`fetch` restores a locked file).
+            let limit = max_bytes.unwrap();
+            if limit == 0 { return Err("--max-bytes 0: a cap of 0 is no cap; `prune --all` removes what nothing locks".into()); }
+            if all || !queries.is_empty() { return Err("--max-bytes takes no --all and no names".into()); }
+            let root = store.cache.dir.parent().map(PathBuf::from).unwrap_or_default();
+            let removed = packs::evict_cache(&root, limit, "");
+            for entry in fs::read_dir(store.cache.dir.join("tmp")).into_iter().flatten().flatten() { let _ = fs::remove_file(entry.path()); }
+            for entry in fs::read_dir(store.cache.dir.join("memo")).into_iter().flatten().flatten() {
+                if !store.cache.dir.join("sha256").join(entry.file_name()).is_file() { let _ = fs::remove_file(entry.path()); }
+            }
+            println!("evicted {removed} file(s) from {} to fit {limit} bytes", store.cache.dir.display());
             Ok(())
         }
         "prune" => {

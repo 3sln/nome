@@ -90,4 +90,5 @@ element's `lang` as the fallback does (`zh-Hant` Han asks for cjk-tc).
 (pod.nome/config-packs cfg "auto" "ship" nil [] false) ; fetch what nome may ship, decline the rest
 ;; render, then:
 (pod.nome/config-pack-log cfg) ; {"log" [...] "notes" [...]}
+(pod.nome/config-pack-status cfg) ; {"summary" "packs: 3 requested, 2 served (1 cached), ..." "status" "<JSON snapshot>"}
 ```
