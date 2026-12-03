@@ -1017,3 +1017,12 @@ Only documents that need a third round pass on the page path take the new
 path: the stock books, colbook12 and gridbook12. Every other row is
 run-to-run spread. Raw numbers are in
 [data/d1463/perf-summary.txt](data/d1463/perf-summary.txt).
+
+### 12.2 D1469: BA10b′'s page steps
+
+Main 50ecb465 was compared against the working tree with D1469, using the
+same method. Every workload moved by −0.1% to +0.5% in instructions, in both
+hosts. That is inside run-to-run spread, and the bytes were equal on every
+workload. The steps cost one call a page, and nothing reads the new
+functions yet. Raw numbers are in
+[data/d1469/perf-summary.txt](data/d1469/perf-summary.txt).

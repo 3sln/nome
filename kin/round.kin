@@ -1531,7 +1531,29 @@
   (if (< (bl-root-margin model rootbox) room) (return 0))
   (return 1))
 
-(defn ^I32 rd-page-frags-core [^:mut ^Cells frags ^:mut ^Cells links
+;; B21 BA10b' (D1469, docs/research/break-in-layout.md §8.3): THE PAGE LOOP
+;; AS STEPS. `rd-page-frags-core` was one loop over pages; it is now
+;; `rd-pages-open`, one `rd-pages-step` a page and `rd-pages-close`, with the
+;; loop's own variables in `pst` (`rd-pst-*`), so a caller above `round` can
+;; lay out one page, look at it, and lay it out again. `rd-page-start-state` keeps a
+;; page's start state -- the token arena, the loop's variables and where every
+;; arena it appends to stood -- as one value, `rd-page-rewind` puts it back,
+;; and `rd-page-starts-same` compares two (D1465's PP6 compares a speculative
+;; chapter's start with the real one). On this path no float carries over a
+;; page (D978) and named pages, counters and footnotes take the frame path,
+;; so the tokens are the whole of what a page starts from.
+
+(defn ^:pub ^I32 rd-pst-going [] (return 0))
+(defn ^:pub ^I32 rd-pst-prevmark [] (return 1))
+(defn ^:pub ^I32 rd-pst-last-mark [] (return 2))
+(defn ^:pub ^I32 rd-pst-current [] (return 3))
+(defn ^:pub ^I32 rd-pst-laid [] (return 4))
+(defn ^:pub ^I32 rd-pst-copied [] (return 5))
+(defn ^:pub ^I32 rd-pst-lead [] (return 6))
+(defn ^:pub ^I32 rd-pst-capped [] (return 7))
+(defn ^:pub ^I32 rd-pst-stride [] (return 8))
+
+(defn ^:pub ^I32 rd-pages-open [^:mut ^Cells frags ^:mut ^Cells links
                                 ^:mut ^Cells results ^:mut ^Cells struts
                                 ^:mut ^Cells kidbuf ^:mut ^Cells pagefrags
                                 ^:mut ^Cells cands ^:mut ^Cells tokens
@@ -1545,7 +1567,8 @@
                                 ^:mut ^Cells records ^:mut ^Cells previous
                                 ^:mut ^Cells old-frags ^:mut ^Cells old-links
                                 ^:mut ^Cells old-results ^:mut ^Cells old-roots
-                                ^:mut ^Cells work]
+                                ^:mut ^Cells work
+                                ^:mut ^Cells pst]
   (comment "One fragment per page, in `pagefrags`. Answers how many pages.")
   (comment "`printed` omits the leading empty records; their count survives")
   (comment "only for spread parity. Sizes, limits and state use printed indices.")
@@ -1566,6 +1589,9 @@
   (cells-drop kidbuf 0)
   (cells-drop pagefrags 0)
   (cells-drop tokens 0)
+  (cells-drop pst 0)
+  (cells-fill pst (rd-pst-stride) 0)
+  (cells-set pst (rd-pst-current) -1)
   (if (< rootbox 0)
     (return 0))
   (comment "THE TOKEN IS AN ARENA AND IT IS REBUILT EACH PAGE, which is what")
@@ -1583,13 +1609,39 @@
     (while (and (== printed 0) (< l lead))
       (do (cells-push pagefrags -1)
           (set l (+ l 1))))
-    (let [^I32 most (limit-of (lk-pages))
-          ^I32 capped (rd-margins-safe-count model (bx-count boxes))
-          ^:mut ^I32 going 1
-          ^:mut ^I32 prevmark 0 ^:mut ^I32 last-mark 0
-          ^:mut ^I32 current -1 ^:mut ^I32 laid 0 ^:mut ^I32 copied 0]
-      (while (== going 1)
-        (do (let [^I32 mark (fr-count frags)]
+    (cells-set pst (rd-pst-lead) lead)
+    (cells-set pst (rd-pst-capped) (rd-margins-safe-count model (bx-count boxes)))
+    (cells-set pst (rd-pst-going) 1)
+    (return 1)))
+
+(defn ^:pub ^I32 rd-pages-step [^:mut ^Cells frags ^:mut ^Cells links
+                                ^:mut ^Cells results ^:mut ^Cells struts
+                                ^:mut ^Cells kidbuf ^:mut ^Cells pagefrags
+                                ^:mut ^Cells cands ^:mut ^Cells tokens
+                                ^:mut ^Cells intr ^:mut ^Cells heights
+                                ^Cells boxes ^Cells kids ^Cells facts
+                                ^Cells model ^:mut ^Cells flts ^Cells brk
+                                ^Cells lines ^Cells sizes
+                                ^I32 rootbox ^I32 avail ^I32 room ^I32 mode
+                                ^I32 dir ^I32 printed ^I32 section-root
+                                ^Cells path ^Cells starts ^Cells dirty
+                                ^:mut ^Cells records ^:mut ^Cells previous
+                                ^:mut ^Cells old-frags ^:mut ^Cells old-links
+                                ^:mut ^Cells old-results ^:mut ^Cells old-roots
+                                ^:mut ^Cells work
+                                ^:mut ^Cells pst]
+  (comment "One page: laid out from the token, or a clean segment's pages")
+  (comment "copied (BA5). Answers 1 while there is more to lay out.")
+  (let [^I32 lead (cells-at pst (rd-pst-lead))
+        ^I32 most (limit-of (lk-pages))
+        ^I32 capped (cells-at pst (rd-pst-capped))
+        ^:mut ^I32 going 1
+        ^:mut ^I32 prevmark (cells-at pst (rd-pst-prevmark))
+        ^:mut ^I32 last-mark (cells-at pst (rd-pst-last-mark))
+        ^:mut ^I32 current (cells-at pst (rd-pst-current))
+        ^:mut ^I32 laid (cells-at pst (rd-pst-laid))
+        ^:mut ^I32 copied (cells-at pst (rd-pst-copied))]
+    (do (let [^I32 mark (fr-count frags)]
               (comment "AND THIS PAGE'S OWN SIZE, which is `avail` and `room`")
               (comment "for a document whose pages are all alike and the arena's")
               (comment "row otherwise. THE PAGE BEING LAID OUT IS THE ONE")
@@ -1661,16 +1713,152 @@
                           (do (cells-push pagefrags -1)
                               (if (> (cells-len pagefrags) most)
                                 (limit-breach (lk-pages)
-                                              (cells-len pagefrags))))))))))))))))
-      (if (>= section-root 0)
-        (do (rd-segment-close records current (cells-len pagefrags) (fr-count frags)
-                             (fl-count links) last-mark)
-            (cells-push work laid) (cells-push work copied)))
-      (comment "AND THE PAGE'S ROOM COMES OFF AGAIN: what is left is the last")
-      (comment "page's token, one cell per box, as it always was.")
-      (if (> (cells-len tokens) (bx-count boxes))
-        (cells-drop tokens (bx-count boxes)))
-      (return (cells-len pagefrags)))))
+                                              (cells-len pagefrags)))))))))))))))
+    (cells-set pst (rd-pst-going) going)
+    (cells-set pst (rd-pst-prevmark) prevmark)
+    (cells-set pst (rd-pst-last-mark) last-mark)
+    (cells-set pst (rd-pst-current) current)
+    (cells-set pst (rd-pst-laid) laid)
+    (cells-set pst (rd-pst-copied) copied)
+    (return going)))
+
+(defn ^:pub ^I32 rd-pages-close [^:mut ^Cells frags ^:mut ^Cells links
+                                ^:mut ^Cells results ^:mut ^Cells struts
+                                ^:mut ^Cells kidbuf ^:mut ^Cells pagefrags
+                                ^:mut ^Cells cands ^:mut ^Cells tokens
+                                ^:mut ^Cells intr ^:mut ^Cells heights
+                                ^Cells boxes ^Cells kids ^Cells facts
+                                ^Cells model ^:mut ^Cells flts ^Cells brk
+                                ^Cells lines ^Cells sizes
+                                ^I32 rootbox ^I32 avail ^I32 room ^I32 mode
+                                ^I32 dir ^I32 printed ^I32 section-root
+                                ^Cells path ^Cells starts ^Cells dirty
+                                ^:mut ^Cells records ^:mut ^Cells previous
+                                ^:mut ^Cells old-frags ^:mut ^Cells old-links
+                                ^:mut ^Cells old-results ^:mut ^Cells old-roots
+                                ^:mut ^Cells work
+                                ^:mut ^Cells pst]
+  (comment "The open segment's record and the work counts (BA5), and the")
+  (comment "page's room off the token again: what is left is the last page's")
+  (comment "token, one cell per box, as it always was. Answers the pages.")
+  (let [^I32 current (cells-at pst (rd-pst-current))
+        ^I32 last-mark (cells-at pst (rd-pst-last-mark))
+        ^I32 laid (cells-at pst (rd-pst-laid))
+        ^I32 copied (cells-at pst (rd-pst-copied))]
+    (if (>= section-root 0)
+      (do (rd-segment-close records current (cells-len pagefrags) (fr-count frags)
+                           (fl-count links) last-mark)
+          (cells-push work laid) (cells-push work copied)))
+    (comment "AND THE PAGE'S ROOM COMES OFF AGAIN: what is left is the last")
+    (comment "page's token, one cell per box, as it always was.")
+    (if (> (cells-len tokens) (bx-count boxes))
+      (cells-drop tokens (bx-count boxes)))
+    (return (cells-len pagefrags))))
+
+(defn ^I32 rd-page-frags-core [^:mut ^Cells frags ^:mut ^Cells links
+                                ^:mut ^Cells results ^:mut ^Cells struts
+                                ^:mut ^Cells kidbuf ^:mut ^Cells pagefrags
+                                ^:mut ^Cells cands ^:mut ^Cells tokens
+                                ^:mut ^Cells intr ^:mut ^Cells heights
+                                ^Cells boxes ^Cells kids ^Cells facts
+                                ^Cells model ^:mut ^Cells flts ^Cells brk
+                                ^Cells lines ^Cells sizes
+                                ^I32 rootbox ^I32 avail ^I32 room ^I32 mode
+                                ^I32 dir ^I32 printed ^I32 section-root
+                                ^Cells path ^Cells starts ^Cells dirty
+                                ^:mut ^Cells records ^:mut ^Cells previous
+                                ^:mut ^Cells old-frags ^:mut ^Cells old-links
+                                ^:mut ^Cells old-results ^:mut ^Cells old-roots
+                                ^:mut ^Cells work]
+  (comment "One fragment per page, in `pagefrags`. Answers how many pages.")
+  (comment "`printed` omits the leading empty records; their count survives")
+  (comment "only for spread parity. Sizes, limits and state use printed indices.")
+  (let [^Cells pst (new-cells)]
+    (if (== (rd-pages-open frags links results struts kidbuf pagefrags cands tokens
+                           intr heights boxes kids facts model flts brk lines sizes
+                           rootbox avail room mode dir printed section-root path
+                           starts dirty records previous old-frags old-links
+                           old-results old-roots work pst) 0)
+      (return 0))
+    (while (== (rd-pages-step frags links results struts kidbuf pagefrags cands tokens
+                              intr heights boxes kids facts model flts brk lines sizes
+                              rootbox avail room mode dir printed section-root path
+                              starts dirty records previous old-frags old-links
+                              old-results old-roots work pst) 1)
+      (comment "the next page"))
+    (return (rd-pages-close frags links results struts kidbuf pagefrags cands tokens
+                            intr heights boxes kids facts model flts brk lines sizes
+                            rootbox avail room mode dir printed section-root path
+                            starts dirty records previous old-frags old-links
+                            old-results old-roots work pst))))
+
+;; A PAGE'S START STATE (D1469) as one value: eight cells of where the arenas
+;; a step appends to stood (fragments, links, results, struts, the kid buffer,
+;; page fragments) and the lengths of the segment records and the tokens, then
+;; the loop's variables, the records and the tokens.
+
+(defn ^:pub ^I32 rd-ps-header [] (return 8))
+
+(defn ^:pub ^I32 rd-page-start-state [^Cells frags ^Cells links ^Cells results
+                                ^Cells struts ^Cells kidbuf ^Cells pagefrags
+                                ^Cells records ^Cells tokens ^Cells pst
+                                ^:mut ^Cells out]
+  (comment "The state the next `rd-pages-step` starts from, into `out`.")
+  (cells-drop out 0)
+  (cells-push out (cells-len frags))
+  (cells-push out (cells-len links))
+  (cells-push out (cells-len results))
+  (cells-push out (cells-len struts))
+  (cells-push out (cells-len kidbuf))
+  (cells-push out (cells-len pagefrags))
+  (cells-push out (cells-len records))
+  (cells-push out (cells-len tokens))
+  (cells-append out pst 0 (rd-pst-stride))
+  (cells-append out records 0 (cells-len records))
+  (cells-append out tokens 0 (cells-len tokens))
+  (return (cells-len out)))
+
+(defn ^:pub ^I32 rd-page-rewind [^:mut ^Cells frags ^:mut ^Cells links
+                                 ^:mut ^Cells results ^:mut ^Cells struts
+                                 ^:mut ^Cells kidbuf ^:mut ^Cells pagefrags
+                                 ^:mut ^Cells records ^:mut ^Cells tokens
+                                 ^:mut ^Cells pst ^Cells saved]
+  (comment "Back to a start `rd-page-start-state` kept: every page laid out since")
+  (comment "is dropped, and the next step lays the page out again. Answers")
+  (comment "the page it starts.")
+  (let [^I32 h (rd-ps-header) ^I32 nrec (cells-at saved 6)
+        ^I32 ntok (cells-at saved 7) ^I32 at (+ h (rd-pst-stride))]
+    (cells-drop frags (cells-at saved 0))
+    (cells-drop links (cells-at saved 1))
+    (cells-drop results (cells-at saved 2))
+    (cells-drop struts (cells-at saved 3))
+    (cells-drop kidbuf (cells-at saved 4))
+    (cells-drop pagefrags (cells-at saved 5))
+    (cells-drop pst 0)
+    (cells-append pst saved h (rd-pst-stride))
+    (cells-drop records 0)
+    (cells-append records saved at nrec)
+    (cells-drop tokens 0)
+    (cells-append tokens saved (+ at nrec) ntok)
+    (return (cells-len pagefrags))))
+
+(defn ^:pub ^I32 rd-page-starts-same [^Cells a ^Cells b]
+  (comment "1 when two kept starts lay the same page out the same way: the")
+  (comment "same page, the loop still going, and the same tokens, whatever")
+  (comment "the arenas held before them (D1465's PP6 compares a speculative")
+  (comment "chapter's start with the one the pages before it reached).")
+  (let [^I32 h (rd-ps-header)
+        ^I32 ta (+ (+ h (rd-pst-stride)) (cells-at a 6))
+        ^I32 tb (+ (+ h (rd-pst-stride)) (cells-at b 6))
+        ^I32 n (cells-at a 7)
+        ^:mut ^I32 i 0]
+    (if (!= (cells-at a 5) (cells-at b 5)) (return 0))
+    (if (!= (cells-at a (+ h (rd-pst-going))) (cells-at b (+ h (rd-pst-going)))) (return 0))
+    (if (!= n (cells-at b 7)) (return 0))
+    (while (< i n)
+      (do (if (!= (cells-at a (+ ta i)) (cells-at b (+ tb i))) (return 0))
+          (set i (+ i 1))))
+    (return 1)))
 
 (defn ^:pub ^I32 rd-page-frags-mode [^:mut ^Cells frags ^:mut ^Cells links
                                 ^:mut ^Cells results ^:mut ^Cells struts
@@ -5060,6 +5248,29 @@
   (return (rd-frame-bands frags placed boxes kids facts model lines (new-cells)
                           windows shapes (new-cells) (new-cells) 0 (new-cells) out)))
 
+(defn ^:pub ^I32 rd-placed-on-page [^Cells placed ^I32 page ^:mut ^Cells out]
+  (comment "The placements on page `page`, in order (D1469). Answers how many.")
+  (cells-drop out 0)
+  (let [^I32 n (rd-fp-count placed) ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (cells-at placed (* i (rd-fp-stride))) page)
+            (cells-append out placed (* i (rd-fp-stride)) (rd-fp-stride)))
+          (set i (+ i 1))))
+    (return (rd-fp-count out))))
+
+(defn ^:pub ^I32 rd-page-bands-in [^Cells frags ^Cells placed ^Cells boxes
+                                   ^Cells kids ^Cells facts ^Cells model
+                                   ^Cells lines ^Cells windows ^Cells shapes
+                                   ^I32 page ^:mut ^Cells pplaced ^:mut ^Cells out]
+  (comment "B21 BA10b' (D1469): the bands of the paragraphs on page `page`,")
+  (comment "from the floats on that page alone -- `rd-para-bands` over the")
+  (comment "page's placements. A paragraph that starts on an earlier page is")
+  (comment "banded here by this page's floats, through this page's windows:")
+  (comment "a continuation is fitted against its own page (break-in-layout.md")
+  (comment "§3.4). Answers the rows.")
+  (rd-placed-on-page placed page pplaced)
+  (return (rd-para-bands frags pplaced boxes kids facts model lines windows shapes out)))
+
 (defn ^I32 rd-mirror-band-side [^I32 side]
   (if (>= side 3) (return (- 7 side)))
   (return (- 1 side)))
@@ -5588,6 +5799,21 @@
                                  ^:mut ^Cells placed]
   (return (rd-place-page-in frags links sizes (new-cells) (new-cells) pf page
                             avail room 0 placed)))
+
+(defn ^:pub ^I32 rd-page-bands [^Cells frags ^Cells links ^Cells pagefrags
+                                ^Cells sizes ^Cells boxes ^Cells kids
+                                ^Cells facts ^Cells model ^Cells lines
+                                ^Cells heights ^Cells brk ^Cells shapes
+                                ^I32 avail ^I32 room ^I32 page
+                                ^:mut ^Cells pplaced ^:mut ^Cells pwindows
+                                ^:mut ^Cells out]
+  (comment "`rd-page-bands-in` for a page just laid out: its placements")
+  (comment "(`rd-place-page-in`) and its line windows, then its bands.")
+  (cells-drop pplaced 0)
+  (rd-place-page-in frags links sizes model facts (cells-at pagefrags page) page
+                    avail room (rd-is-first page) pplaced)
+  (rd-line-windows frags pplaced lines heights model brk (new-cells) pwindows)
+  (return (rd-para-bands frags pplaced boxes kids facts model lines pwindows shapes out)))
 
 (defn ^:pub ^I32 rd-placements-in [^Cells frags ^Cells links ^Cells pagefrags
                                    ^Cells sizes ^Cells model ^Cells facts

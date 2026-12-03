@@ -350,3 +350,57 @@ The rows that never take the path are inside run-to-run spread.
 An O(changed) entry needs a way around `uni`'s traversal order first: a
 per-paragraph `uni` key, or a re-broken paragraph naming its glyphs after
 the last clean one.
+
+### 8.5 BA10b′ (D1469): the page loop as steps, a page's start as a value
+
+`rd-page-frags-core` (kin/round.kin) is now built from three steps, with the
+loop's variables kept in an arena `pst` (`rd-pst-*`):
+
+- `rd-pages-open`;
+- `rd-pages-step`, which lays out one page, or copies one clean segment's
+  pages (BA5);
+- `rd-pages-close`.
+
+The core calls them in a loop, so every caller lays its pages out as before.
+Three new functions give a caller above `round` what BA10c′ needs:
+
+- **`rd-page-start-state`** keeps the state the next step starts from, as one
+  value. It holds where every arena the step appends to stood (fragments,
+  links, results, struts, the kid buffer, page fragments), the loop's
+  variables, the segment records and the token arena.
+- **`rd-page-rewind`** puts a kept start back, so the next step lays that
+  page out again.
+- **`rd-page-starts-same`** compares two kept starts: the same page, the
+  loop still going, and the same tokens. This is the comparable start value
+  that D1465's PP6 asks for. On this path no float carries over a page
+  (D978), and named pages, counters and footnotes all take the frame path,
+  so the tokens are the whole of what a page starts from.
+
+The frame path (`fl-run`) needs the same split, with its carried notes,
+frame and named page in the value. That is left for BA10c′.
+
+**Per-page bands.**
+
+- `rd-page-bands` places a page just laid out (`rd-place-page-in`), takes
+  its line windows, and derives the bands of the paragraphs on it from the
+  floats on it.
+- `rd-page-bands-in` does the same from placements already made, through
+  `rd-placed-on-page`.
+
+A paragraph continued from an earlier page is banded by its own page's
+floats, through that page's windows (§3.4). Nothing reads either function
+yet.
+
+**Bytes.** The core is the same loop, so the output should not change. The
+remote inventory checks that: every input byte-identical, with
+`--expect-identical`.
+
+**What it showed for BA10c′.** The text pass is still a whole-document walk.
+After D1463, one round pass costs about 0.1–0.25 G instructions on
+book48: 3.9% of its samples over five passes, less what D1463 saved. Round
+1's bands touch paragraphs on 173 of its 384 pages. A page-local loop that
+re-fits each such page with today's pass would therefore run about 170
+passes, 17–40 G. That is half to all of what the whole book costs now
+(32 G). So BA10c′ needs
+the O(changed) re-fit first: the rest of BA10a′ in §8.4, including a way
+around `uni`'s traversal order.

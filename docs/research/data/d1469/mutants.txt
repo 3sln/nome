@@ -1,0 +1,12 @@
+rewind-tokens rc=1 failing=
+same-always rc=1 failing=--- FAIL: TestThePageLoopInStepsIsTheLoopAndAKeptStartLaysItsPageOutAgain 
+page-filter rc=1 failing=--- FAIL: TestRdParaBandsFiltersByOrderPageBfcAndOverlap 
+step-prevmark rc=0 failing=
+done
+rewind-tokens2 rc=1 failing=--- FAIL: TestAStepCarriesTheLoopSMarksToTheNextPage 
+step-prevmark2 rc=1 failing=--- FAIL: TestAStepCarriesTheLoopSMarksToTheNextPage 
+done2
+clean-unit rc=0
+rewind-tokens3 rc=1 failing=--- FAIL: TestThePageLoopInStepsIsTheLoopAndAKeptStartLaysItsPageOutAgain 
+step-prevmark3 rc=1 failing=--- FAIL: TestAStepCarriesTheLoopSMarksToTheNextPage 
+done3

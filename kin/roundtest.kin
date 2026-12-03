@@ -75,7 +75,11 @@
                                 rd-bands-inline-start rd-bands-inline-end
                                 rd-bands-block-start rd-bands-block-end
                                 rd-bands-digest rd-bands-same
-                                rd-push-band-digests]]
+                                rd-push-band-digests
+                                rd-pages-open rd-pages-step rd-pages-close
+                                rd-page-start-state rd-page-rewind
+                                rd-page-starts-same rd-page-bands-in
+                                rd-pst-prevmark]]
             [nome.impose :refer [im-cut im-fold im-flip-long]]
             [nome.breaks :refer [bk-slice bk-auto bk-avoid bk-page bk-left bk-right
                                  bk-recto bk-verso]]
@@ -3125,6 +3129,21 @@
     ;; the arena is cleared first and not appended to.
     (assert-eq (rd-para-bands frags placed boxes kids facts model lines nowin noshape out)
                1 "and asking twice answers the same count")
+    ;; D1469 (BA10b'): A PAGE'S OWN BANDS are the rows of the paragraphs on it
+    ;; from the floats on it: page 0 keeps the same row, and page 1, whose one
+    ;; float has no paragraph beside it, has none.
+    (let [^Cells pp (new-cells) ^Cells pout (new-cells)]
+      (assert-eq (rd-page-bands-in frags placed boxes kids facts model lines nowin noshape
+                                   0 pp pout)
+                 1 "page 0's bands are the paragraph's one row")
+      (assert-eq (rd-bands-at pout 0 (rd-bands-inline-start)) 65 "the same row")
+      (assert-eq (rd-bands-at pout 0 (rd-bands-block-end)) 77 "cell for cell")
+      (assert-eq (rd-page-bands-in frags placed boxes kids facts model lines nowin noshape
+                                   1 pp pout)
+                 0 "page 1 has a float and no paragraph beside it")
+      (assert-eq (rd-page-bands-in frags placed boxes kids facts model lines nowin noshape
+                                   2 pp pout)
+                 0 "and a page with nothing on it has no bands"))
     ;; `rd-para-flts` FILTERS BY BOX, into `nome.floats`' own five cells a
     ;; row -- ready for `pa-lines-band` with no conversion of its own.
     (assert-eq (rd-para-flts out 7 0 0 scratch) 1 "one float for the paragraph")
@@ -3589,3 +3608,152 @@
     (assert-eq (cells-len out) (* 2 (rd-link-stride)) "both rectangles are emitted")
     (assert-eq (cells-at out 0) 3 "the first placement is emitted first")
     (assert-eq (cells-at out (rd-link-stride)) 70 "the second follows it")))
+
+;; D1469 (BA10b', docs/research/break-in-layout.md §8.3): THE PAGE LOOP IN
+;; STEPS IS THE LOOP, and a kept start lays its page out again. The fixture is
+;; `test-a-continuation-is-not-above-the-top-of-its-page`'s: three blocks, a
+;; forced break before the second, which starts page two at its top.
+(deftest test-the-page-loop-in-steps-is-the-loop-and-a-kept-start-lays-its-page-out-again
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells brk (new-cells) ^Cells slotof (new-cells)
+        ^Cells text (new-cells) ^Cells flts (new-cells)
+        ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells scratch (new-cells) ^Cells fkids (new-cells)
+        ^Cells fstack (new-cells) ^Cells frags (new-cells)
+        ^Cells links (new-cells) ^Cells results (new-cells)
+        ^Cells struts (new-cells) ^Cells pagefrags (new-cells)
+        ^Cells kidbuf (new-cells) ^Cells cands (new-cells)
+        ^Cells tokens (new-cells) ^Cells intr (new-cells)
+        ^Cells heights (new-cells) ^Cells lines (new-cells)
+        ^Cells sizes (new-cells)
+        ^Cells sf (new-cells) ^Cells sl (new-cells) ^Cells sr (new-cells)
+        ^Cells ss (new-cells) ^Cells sk (new-cells) ^Cells sp (new-cells)
+        ^Cells st (new-cells)
+        ^Cells records (new-cells) ^Cells pst (new-cells) ^Cells work (new-cells)
+        ^Cells s0 (new-cells) ^Cells s1 (new-cells) ^Cells s2 (new-cells)]
+    (let [^I32 root (build-doc nodes disp facts model brk 3 3200)]
+      (cells-drop brk 0)
+      (push-break brk (bk-auto))
+      (push-break brk (bk-auto))
+      (push-break brk (bk-page))
+      (push-break brk (bk-auto))
+      (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
+                                   slotof text disp (new-cells) root)]
+        (assert-eq (rd-page-frags frags links results struts kidbuf
+                                  pagefrags cands tokens intr heights
+                                  boxes kids facts model flts brk lines
+                                  sizes rootbox 12800 6400
+                                  (wm-horizontal-tb) (wm-ltr))
+                   2 "the loop: two pages")
+        (assert-eq (rd-pages-open sf sl sr ss sk sp cands st intr heights boxes kids
+                                  facts model flts brk lines sizes rootbox 12800 6400
+                                  (wm-horizontal-tb) (wm-ltr) 0 -1 (new-cells)
+                                  (new-cells) (new-cells) records (new-cells)
+                                  (new-cells) (new-cells) (new-cells) (new-cells)
+                                  work pst)
+                   1 "opened")
+        (rd-page-start-state sf sl sr ss sk sp records st pst s0)
+        (assert-eq (rd-pages-step sf sl sr ss sk sp cands st intr heights boxes kids
+                                  facts model flts brk lines sizes rootbox 12800 6400
+                                  (wm-horizontal-tb) (wm-ltr) 0 -1 (new-cells)
+                                  (new-cells) (new-cells) records (new-cells)
+                                  (new-cells) (new-cells) (new-cells) (new-cells)
+                                  work pst)
+                   1 "page one, and more to come")
+        (rd-page-start-state sf sl sr ss sk sp records st pst s1)
+        (assert-eq (rd-pages-step sf sl sr ss sk sp cands st intr heights boxes kids
+                                  facts model flts brk lines sizes rootbox 12800 6400
+                                  (wm-horizontal-tb) (wm-ltr) 0 -1 (new-cells)
+                                  (new-cells) (new-cells) records (new-cells)
+                                  (new-cells) (new-cells) (new-cells) (new-cells)
+                                  work pst)
+                   0 "page two, the last")
+        (assert-eq (rd-pages-close sf sl sr ss sk sp cands st intr heights boxes kids
+                                   facts model flts brk lines sizes rootbox 12800 6400
+                                   (wm-horizontal-tb) (wm-ltr) 0 -1 (new-cells)
+                                   (new-cells) (new-cells) records (new-cells)
+                                   (new-cells) (new-cells) (new-cells) (new-cells)
+                                   work pst)
+                   2 "closed on the loop's two pages")
+        (assert-eq (cells-len sf) (cells-len frags) "the loop's fragments")
+        (assert-eq (cells-len st) (cells-len tokens) "and its last token")
+        (let [^:mut ^I32 i 0]
+          (while (< i (cells-len frags))
+            (do (assert-eq (cells-at sf i) (cells-at frags i) "cell for cell")
+                (set i (+ i 1)))))
+        (comment "BACK TO PAGE TWO'S START, and the page again.")
+        (assert-eq (rd-page-rewind sf sl sr ss sk sp records st pst s1) 1
+                   "one page kept")
+        (rd-page-start-state sf sl sr ss sk sp records st pst s2)
+        (assert-eq (rd-page-starts-same s1 s2) 1 "the start it was kept as")
+        (assert-eq (rd-page-starts-same s0 s1) 0 "not page one's")
+        (assert-eq (rd-pages-step sf sl sr ss sk sp cands st intr heights boxes kids
+                                  facts model flts brk lines sizes rootbox 12800 6400
+                                  (wm-horizontal-tb) (wm-ltr) 0 -1 (new-cells)
+                                  (new-cells) (new-cells) records (new-cells)
+                                  (new-cells) (new-cells) (new-cells) (new-cells)
+                                  work pst)
+                   0 "page two again, the last")
+        (assert-eq (rd-pages-close sf sl sr ss sk sp cands st intr heights boxes kids
+                                   facts model flts brk lines sizes rootbox 12800 6400
+                                   (wm-horizontal-tb) (wm-ltr) 0 -1 (new-cells)
+                                   (new-cells) (new-cells) records (new-cells)
+                                   (new-cells) (new-cells) (new-cells) (new-cells)
+                                   work pst)
+                   2 "two pages again")
+        (assert-eq (cells-len sf) (cells-len frags) "the same fragments")
+        (let [^:mut ^I32 j 0]
+          (while (< j (cells-len frags))
+            (do (assert-eq (cells-at sf j) (cells-at frags j) "cell for cell again")
+                (set j (+ j 1)))))
+        (assert-eq (cells-at sp 1) (cells-at pagefrags 1) "page two's fragment")))))
+
+(deftest test-a-step-carries-the-loop-s-marks-to-the-next-page
+  (comment "D1469: three pages, two forced breaks. A step leaves the mark")
+  (comment "the next page's tokens are read from: page two's start.")
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells brk (new-cells) ^Cells slotof (new-cells)
+        ^Cells text (new-cells) ^Cells flts (new-cells)
+        ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells scratch (new-cells) ^Cells fkids (new-cells)
+        ^Cells fstack (new-cells) ^Cells cands (new-cells)
+        ^Cells intr (new-cells) ^Cells heights (new-cells)
+        ^Cells lines (new-cells) ^Cells sizes (new-cells)
+        ^Cells sf (new-cells) ^Cells sl (new-cells) ^Cells sr (new-cells)
+        ^Cells ss (new-cells) ^Cells sk (new-cells) ^Cells sp (new-cells)
+        ^Cells st (new-cells) ^Cells records (new-cells) ^Cells pst (new-cells)
+        ^Cells work (new-cells) ^Cells s1 (new-cells)]
+    (let [^I32 root (build-doc nodes disp facts model brk 3 3200)]
+      (cells-drop brk 0)
+      (push-break brk (bk-auto))
+      (push-break brk (bk-auto))
+      (push-break brk (bk-page))
+      (push-break brk (bk-page))
+      (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
+                                   slotof text disp (new-cells) root)]
+        (rd-pages-open sf sl sr ss sk sp cands st intr heights boxes kids
+                       facts model flts brk lines sizes rootbox 12800 6400
+                       (wm-horizontal-tb) (wm-ltr) 0 -1 (new-cells)
+                       (new-cells) (new-cells) records (new-cells)
+                       (new-cells) (new-cells) (new-cells) (new-cells)
+                       work pst)
+        (rd-pages-step sf sl sr ss sk sp cands st intr heights boxes kids
+                       facts model flts brk lines sizes rootbox 12800 6400
+                       (wm-horizontal-tb) (wm-ltr) 0 -1 (new-cells)
+                       (new-cells) (new-cells) records (new-cells)
+                       (new-cells) (new-cells) (new-cells) (new-cells)
+                       work pst)
+        (rd-page-start-state sf sl sr ss sk sp records st pst s1)
+        (let [^I32 m2 (fr-count sf)]
+          (assert-eq (rd-pages-step sf sl sr ss sk sp cands st intr heights boxes kids
+                                    facts model flts brk lines sizes rootbox 12800 6400
+                                    (wm-horizontal-tb) (wm-ltr) 0 -1 (new-cells)
+                                    (new-cells) (new-cells) records (new-cells)
+                                    (new-cells) (new-cells) (new-cells) (new-cells)
+                                    work pst)
+                     1 "page two, and a third to come")
+          (assert-eq (cells-at pst (rd-pst-prevmark)) m2
+                     "the mark is the fragment page two began at")
+          (assert-that (> m2 0) "after page one's"))))))

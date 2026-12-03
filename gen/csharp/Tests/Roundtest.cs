@@ -2885,6 +2885,13 @@ public static class Roundtest {
         nome.Port.AssertEq(Round.RdBandsAt(@out, 0, Round.RdBandsBlockStart()), 42, "");
         nome.Port.AssertEq(Round.RdBandsAt(@out, 0, Round.RdBandsBlockEnd()), 77, "");
         nome.Port.AssertEq(Round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, noshape, @out), 1, "and asking twice answers the same count");
+        nome.Port.Cells pp = nome.Port.NewCells();
+        nome.Port.Cells pout = nome.Port.NewCells();
+        nome.Port.AssertEq(Round.RdPageBandsIn(frags, placed, boxes, kids, facts, model, lines, nowin, noshape, 0, pp, pout), 1, "page 0's bands are the paragraph's one row");
+        nome.Port.AssertEq(Round.RdBandsAt(pout, 0, Round.RdBandsInlineStart()), 65, "the same row");
+        nome.Port.AssertEq(Round.RdBandsAt(pout, 0, Round.RdBandsBlockEnd()), 77, "cell for cell");
+        nome.Port.AssertEq(Round.RdPageBandsIn(frags, placed, boxes, kids, facts, model, lines, nowin, noshape, 1, pp, pout), 0, "page 1 has a float and no paragraph beside it");
+        nome.Port.AssertEq(Round.RdPageBandsIn(frags, placed, boxes, kids, facts, model, lines, nowin, noshape, 2, pp, pout), 0, "and a page with nothing on it has no bands");
         nome.Port.AssertEq(Round.RdParaFlts(@out, 7, 0, 0, scratch), 1, "one float for the paragraph");
         nome.Port.AssertEq(nome.Port.CellsAt(scratch, 0), 0, "the side");
         nome.Port.AssertEq(nome.Port.CellsAt(scratch, 1), 65, "inline-start");
@@ -3334,5 +3341,129 @@ public static class Roundtest {
         nome.Port.AssertEq(nome.Port.CellsLen(@out), 2 * Round.RdLinkStride(), "both rectangles are emitted");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 3, "the first placement is emitted first");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, Round.RdLinkStride()), 70, "the second follows it");
+    }
+    [Xunit.Fact]
+    public static void TestThePageLoopInStepsIsTheLoopAndAKeptStartLaysItsPageOutAgain() {
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells disp = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells brk = nome.Port.NewCells();
+        nome.Port.Cells slotof = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells scratch = nome.Port.NewCells();
+        nome.Port.Cells fkids = nome.Port.NewCells();
+        nome.Port.Cells fstack = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells struts = nome.Port.NewCells();
+        nome.Port.Cells pagefrags = nome.Port.NewCells();
+        nome.Port.Cells kidbuf = nome.Port.NewCells();
+        nome.Port.Cells cands = nome.Port.NewCells();
+        nome.Port.Cells tokens = nome.Port.NewCells();
+        nome.Port.Cells intr = nome.Port.NewCells();
+        nome.Port.Cells heights = nome.Port.NewCells();
+        nome.Port.Cells lines = nome.Port.NewCells();
+        nome.Port.Cells sizes = nome.Port.NewCells();
+        nome.Port.Cells sf = nome.Port.NewCells();
+        nome.Port.Cells sl = nome.Port.NewCells();
+        nome.Port.Cells sr = nome.Port.NewCells();
+        nome.Port.Cells ss = nome.Port.NewCells();
+        nome.Port.Cells sk = nome.Port.NewCells();
+        nome.Port.Cells sp = nome.Port.NewCells();
+        nome.Port.Cells st = nome.Port.NewCells();
+        nome.Port.Cells records = nome.Port.NewCells();
+        nome.Port.Cells pst = nome.Port.NewCells();
+        nome.Port.Cells work = nome.Port.NewCells();
+        nome.Port.Cells s0 = nome.Port.NewCells();
+        nome.Port.Cells s1 = nome.Port.NewCells();
+        nome.Port.Cells s2 = nome.Port.NewCells();
+        int root = BuildDoc(nodes, disp, facts, model, brk, 3, 3200);
+        nome.Port.CellsDrop(brk, 0);
+        PushBreak(brk, Breaks.BkAuto());
+        PushBreak(brk, Breaks.BkAuto());
+        PushBreak(brk, Breaks.BkPage());
+        PushBreak(brk, Breaks.BkAuto());
+        int rootbox = Round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, nome.Port.NewCells(), root);
+        nome.Port.AssertEq(Round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, Wm.WmHorizontalTb(), Wm.WmLtr()), 2, "the loop: two pages");
+        nome.Port.AssertEq(Round.RdPagesOpen(sf, sl, sr, ss, sk, sp, cands, st, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, Wm.WmHorizontalTb(), Wm.WmLtr(), 0, -1, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), records, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), work, pst), 1, "opened");
+        Round.RdPageStartState(sf, sl, sr, ss, sk, sp, records, st, pst, s0);
+        nome.Port.AssertEq(Round.RdPagesStep(sf, sl, sr, ss, sk, sp, cands, st, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, Wm.WmHorizontalTb(), Wm.WmLtr(), 0, -1, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), records, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), work, pst), 1, "page one, and more to come");
+        Round.RdPageStartState(sf, sl, sr, ss, sk, sp, records, st, pst, s1);
+        nome.Port.AssertEq(Round.RdPagesStep(sf, sl, sr, ss, sk, sp, cands, st, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, Wm.WmHorizontalTb(), Wm.WmLtr(), 0, -1, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), records, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), work, pst), 0, "page two, the last");
+        nome.Port.AssertEq(Round.RdPagesClose(sf, sl, sr, ss, sk, sp, cands, st, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, Wm.WmHorizontalTb(), Wm.WmLtr(), 0, -1, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), records, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), work, pst), 2, "closed on the loop's two pages");
+        nome.Port.AssertEq(nome.Port.CellsLen(sf), nome.Port.CellsLen(frags), "the loop's fragments");
+        nome.Port.AssertEq(nome.Port.CellsLen(st), nome.Port.CellsLen(tokens), "and its last token");
+        int i = 0;
+        while (i < nome.Port.CellsLen(frags)) {
+            nome.Port.AssertEq(nome.Port.CellsAt(sf, i), nome.Port.CellsAt(frags, i), "cell for cell");
+            i += 1;
+        }
+        // BACK TO PAGE TWO'S START, and the page again.
+        nome.Port.AssertEq(Round.RdPageRewind(sf, sl, sr, ss, sk, sp, records, st, pst, s1), 1, "one page kept");
+        Round.RdPageStartState(sf, sl, sr, ss, sk, sp, records, st, pst, s2);
+        nome.Port.AssertEq(Round.RdPageStartsSame(s1, s2), 1, "the start it was kept as");
+        nome.Port.AssertEq(Round.RdPageStartsSame(s0, s1), 0, "not page one's");
+        nome.Port.AssertEq(Round.RdPagesStep(sf, sl, sr, ss, sk, sp, cands, st, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, Wm.WmHorizontalTb(), Wm.WmLtr(), 0, -1, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), records, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), work, pst), 0, "page two again, the last");
+        nome.Port.AssertEq(Round.RdPagesClose(sf, sl, sr, ss, sk, sp, cands, st, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, Wm.WmHorizontalTb(), Wm.WmLtr(), 0, -1, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), records, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), work, pst), 2, "two pages again");
+        nome.Port.AssertEq(nome.Port.CellsLen(sf), nome.Port.CellsLen(frags), "the same fragments");
+        int j = 0;
+        while (j < nome.Port.CellsLen(frags)) {
+            nome.Port.AssertEq(nome.Port.CellsAt(sf, j), nome.Port.CellsAt(frags, j), "cell for cell again");
+            j += 1;
+        }
+        nome.Port.AssertEq(nome.Port.CellsAt(sp, 1), nome.Port.CellsAt(pagefrags, 1), "page two's fragment");
+    }
+    [Xunit.Fact]
+    public static void TestAStepCarriesTheLoopSMarksToTheNextPage() {
+        // D1469: three pages, two forced breaks. A step leaves the mark
+        // the next page's tokens are read from: page two's start.
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells disp = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells brk = nome.Port.NewCells();
+        nome.Port.Cells slotof = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells scratch = nome.Port.NewCells();
+        nome.Port.Cells fkids = nome.Port.NewCells();
+        nome.Port.Cells fstack = nome.Port.NewCells();
+        nome.Port.Cells cands = nome.Port.NewCells();
+        nome.Port.Cells intr = nome.Port.NewCells();
+        nome.Port.Cells heights = nome.Port.NewCells();
+        nome.Port.Cells lines = nome.Port.NewCells();
+        nome.Port.Cells sizes = nome.Port.NewCells();
+        nome.Port.Cells sf = nome.Port.NewCells();
+        nome.Port.Cells sl = nome.Port.NewCells();
+        nome.Port.Cells sr = nome.Port.NewCells();
+        nome.Port.Cells ss = nome.Port.NewCells();
+        nome.Port.Cells sk = nome.Port.NewCells();
+        nome.Port.Cells sp = nome.Port.NewCells();
+        nome.Port.Cells st = nome.Port.NewCells();
+        nome.Port.Cells records = nome.Port.NewCells();
+        nome.Port.Cells pst = nome.Port.NewCells();
+        nome.Port.Cells work = nome.Port.NewCells();
+        nome.Port.Cells s1 = nome.Port.NewCells();
+        int root = BuildDoc(nodes, disp, facts, model, brk, 3, 3200);
+        nome.Port.CellsDrop(brk, 0);
+        PushBreak(brk, Breaks.BkAuto());
+        PushBreak(brk, Breaks.BkAuto());
+        PushBreak(brk, Breaks.BkPage());
+        PushBreak(brk, Breaks.BkPage());
+        int rootbox = Round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, nome.Port.NewCells(), root);
+        Round.RdPagesOpen(sf, sl, sr, ss, sk, sp, cands, st, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, Wm.WmHorizontalTb(), Wm.WmLtr(), 0, -1, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), records, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), work, pst);
+        Round.RdPagesStep(sf, sl, sr, ss, sk, sp, cands, st, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, Wm.WmHorizontalTb(), Wm.WmLtr(), 0, -1, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), records, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), work, pst);
+        Round.RdPageStartState(sf, sl, sr, ss, sk, sp, records, st, pst, s1);
+        int m2 = Fragment.FrCount(sf);
+        nome.Port.AssertEq(Round.RdPagesStep(sf, sl, sr, ss, sk, sp, cands, st, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, Wm.WmHorizontalTb(), Wm.WmLtr(), 0, -1, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), records, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), work, pst), 1, "page two, and a third to come");
+        nome.Port.AssertEq(nome.Port.CellsAt(pst, Round.RdPstPrevmark()), m2, "the mark is the fragment page two began at");
+        nome.Port.AssertThat(m2 > 0, "after page one's");
     }
 }
