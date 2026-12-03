@@ -49,7 +49,14 @@ word broken over two lines (hyphenated or not), two neighbours on one line
 (letter-spacing extracts a letter a word, a first letter splits off), a run of
 single letters, a reversed token (an RTL override extracts in visual order),
 and a PDF token that is two source tokens joined (`H<sub>2</sub>O`, a
-footnote call, two touching cells) credits both.
+footnote call, two touching cells) credits both. Extraction differs by
+poppler version on the very same PDF bytes (ubuntu-24.04's 24.02 against a
+dev machine's 26.08, D1482): 24.02 cuts a word of a text-combine-upright run
+into `t hi s` (so up to three neighbours on a line are credited as one word)
+and joins a fixed box's words into the lines under it at other places than
+26.08 (so a missing source word that is one half of a PDF token the
+extractor itself printed, the other half also a source word, is credited).
+The known counts are therefore the same on both.
 
 THE KNOWN LIST, test/textcomplete/known.json, names every input that is
 allowed to miss words and why (content clipped on purpose by `overflow`,
@@ -267,6 +274,11 @@ def pdf_tokens(text):
             bag[prev_last + toks[0]] += 1
         for a, b in zip(toks, toks[1:]):
             bag[a + b] += 1
+        # Three on a line: poppler 24.02 (ubuntu-24.04's package) cuts the
+        # one-word `this` of a text-combine-upright run into `t hi s`
+        # where 26.08 keeps it whole (same PDF bytes, D1482).
+        for a, b, c in zip(toks, toks[1:], toks[2:]):
+            bag[a + b + c] += 1
         run = ''
         for t in toks + ['..']:
             if len(t) == 1:
@@ -293,10 +305,28 @@ def pdf_tokens(text):
     return bag
 
 
-def credit_splits(missing, have, src):
+def credit_splits(missing, have, src, raw):
     """A PDF token the source does not have may be two source tokens that
     extraction joined (`H<sub>2</sub>O`, a footnote call, two touching
     cells, `border-` at a line end): credit both halves."""
+    # The join may also eat a word that is not itself missing (the bag is
+    # generous, so its other half is counted present): `onlypair` credits a
+    # missing `only` while `pair` is a source word that is still counted.
+    # poppler 24.02 and 26.08 join the words of a fixed box drawn over
+    # flowing lines at different places (D1482). Only a token the extractor
+    # itself printed counts (`raw`), never the bag's own neighbour joins,
+    # which exist for every adjacent pair and would excuse any lost word.
+    for t in list(raw):
+        extra = raw[t] - src.get(t, 0)
+        if extra <= 0 or len(t) < 2:
+            continue
+        for k in range(1, len(t)):
+            a, b = t[:k], t[k:]
+            if a in src and b in src and extra > 0 and (missing.get(a, 0) > 0 or missing.get(b, 0) > 0):
+                for w in (a, b):
+                    if missing.get(w, 0) > 0:
+                        missing[w] -= 1
+                extra -= 1
     for t in list(have):
         extra = have[t] - src.get(t, 0)
         if extra <= 0 or len(t) < 2:
@@ -413,7 +443,7 @@ def check(driver, name, path, root):
     seq = tokens(source_text(html))
     src = Counter(seq)
     have = pdf_tokens(text)
-    missing = credit_splits(src - have, have, src)
+    missing = credit_splits(src - have, have, src, Counter(tokens(text)))
     wants = asks(html)
     order = out_of_order(seq, text) if 'ordered' in wants else None
     dup = duplicated(src, set(tokens(repeated_text(html))), text) if 'once' in wants else None

@@ -1,12 +1,4 @@
 {
- "test/acceptance/manual/report-footnotes.html": {
-  "missing": 2,
-  "reason": "reader: footnote calls joined to words",
-  "sample": [
-   "descriptive",
-   "project"
-  ]
- },
  "test/acceptance/report-clipped-dispatch.html": {
   "missing": 3,
   "reason": "clipped on purpose: text-overflow:ellipsis in overflow:hidden",
@@ -36,29 +28,21 @@
    "a"
   ]
  },
- "test/acceptance/textshadowinput/probes.html": {
-  "missing": 2,
-  "reason": "clipped on purpose: overflow:hidden with text-overflow:ellipsis",
-  "sample": [
-   "ababab"
-  ]
- },
  "test/acceptance/textshadowinput/values.html": {
-  "missing": 7,
+  "missing": 5,
   "reason": "reader: 21 positioned copies at one spot; pdftotext drops overlapping duplicates",
   "sample": [
    "ab"
   ]
  },
  "test/adjoin/css2-box.html": {
-  "missing": 9,
+  "missing": 6,
   "reason": "reader: hyphen re-joins; <pre> examples wider than the page area, clipped by the page (CSS 2.1 13.2.3); D1464: HTML's UA body margin moves the text 8px right and narrows the measure 16px, so other hyphenated words fall at a line end and the clipped <pre> lines lose their last 8px (e.g. \"thic\" now \"thi\")",
   "sample": [
    "thick",
    "2em",
    "blue",
    "item",
-   "replaced",
    "sides"
   ]
  },
@@ -107,38 +91,13 @@
   ]
  },
  "test/chromediff/label-shipping.html": {
-  "missing": 5,
+  "missing": 4,
   "reason": "reader: letter-spaced tracking number",
   "sample": [
    "0620",
    "3301",
    "4417",
-   "5112",
    "9405"
-  ]
- },
- "test/chromediff/letter-block.html": {
-  "missing": 2,
-  "reason": "reader: letter-spacing extracts one letter a word",
-  "sample": [
-   "llp",
-   "vale"
-  ]
- },
- "test/chromediff/report-footnotes.html": {
-  "missing": 3,
-  "reason": "reader: footnote calls joined to words",
-  "sample": [
-   "850",
-   "mbps",
-   "procurement"
-  ]
- },
- "test/chromediff/report-two-column.html": {
-  "missing": 1,
-  "reason": "reader: superscript joined to a word",
-  "sample": [
-   "university"
   ]
  },
  "test/chromediff/repro/sub-sup-line-height.html": {
@@ -162,7 +121,7 @@
   "missing": 1,
   "reason": "reader: subscripts joined to words",
   "sample": [
-   "t"
+   "in"
   ]
  },
  "test/chromediff/table-fixed-layout.html": {
@@ -188,50 +147,26 @@
    "v"
   ]
  },
- "test/chromediff/ticket-event.html": {
-  "missing": 2,
-  "reason": "reader: letter-spacing extracts one letter a word",
-  "sample": [
-   "date",
-   "seat"
-  ]
- },
  "test/driver/render/doc.html": {
-  "missing": 12,
+  "missing": 6,
   "reason": "reader: bidi-override reversal, full-width transforms with Turkish casing, Arabic shaping and letter-spacing extract differently; the fixed box drawn over flowing lines joins words (D1357's orthogonal blocks moved the lines under it, so one join is three words)",
   "sample": [
-   "باب",
-   "percentage",
-   "after",
-   "href",
-   "is",
+   "grid",
    "istanbul",
-   "letter",
-   "padding",
    "paragraph",
+   "percentage",
    "spacing",
-   "text"
-  ]
- },
- "test/driver/render/footnote-report.html": {
-  "missing": 12,
-  "reason": "reader: footnote calls extract joined to the preceding word more than once a paragraph",
-  "sample": [
-   "plan"
+   "with"
   ]
  },
  "test/floats/css2-visuren.html": {
-  "missing": 11,
+  "missing": 4,
   "reason": "reader: hyphenated compounds re-joined by pdftotext; a few <pre> words wider than the page area, clipped by the page (CSS 2.1 13.2.3); D1464: HTML's UA body margin moves the text 8px right and narrows the measure 16px, so other hyphenated words fall at a line end and the clipped <pre> lines lose their last 8px (e.g. \"thic\" now \"thi\")",
   "sample": [
-   "floating",
-   "footer",
+   "5em",
+   "auto",
    "below",
-   "caption",
-   "header",
-   "inherited",
-   "re",
-   "span"
+   "floating"
   ]
  },
  "test/hyphen/bundled.html": {
@@ -265,29 +200,19 @@
   ]
  },
  "test/linebox/css2-visudet.html": {
-  "missing": 4,
+  "missing": 1,
   "reason": "reader: hyphen re-joins (max-width, min-height); D1464: HTML's UA body margin moves the text 8px right and narrows the measure 16px, so other hyphenated words fall at a line end and the clipped <pre> lines lose their last 8px (e.g. \"thic\" now \"thi\")",
   "sample": [
-   "max",
-   "x"
+   "replaced"
   ]
  },
  "test/png/png-3.html": {
-  "missing": 35,
+  "missing": 10,
   "reason": "reader: superscripts and inline code joined to words (`sample<sup>decoding_exponent</sup>`) and section numbers hung left of the page edge; the headings drawn below the page are gone (D1298)",
   "sample": [
-   "x",
-   "introduction",
    "m",
-   "balanced",
-   "bt",
-   "cipa",
-   "date",
-   "decoding_exponent",
-   "desired_sampledepth",
-   "difference",
-   "encoded",
-   "example"
+   "low",
+   "png"
   ]
  },
  "test/reftests/cell-inline-block/basic-ref.html": {
@@ -309,58 +234,54 @@
   ]
  },
  "test/sizing/css2-visudet.html": {
-  "missing": 4,
+  "missing": 1,
   "reason": "reader: hyphen re-joins (max-width, min-height); D1464: HTML's UA body margin moves the text 8px right and narrows the measure 16px, so other hyphenated words fall at a line end and the clipped <pre> lines lose their last 8px (e.g. \"thic\" now \"thi\")",
   "sample": [
-   "max",
-   "x"
+   "replaced"
   ]
  },
  "test/tables/css2-tables.html": {
-  "missing": 8,
+  "missing": 2,
   "reason": "reader: hyphen re-joins; a few <pre> words wider than the page area, clipped by the page (CSS 2.1 13.2.3); D1464: HTML's UA body margin moves the text 8px right and narrows the measure 16px, so other hyphenated words fall at a line end and the clipped <pre> lines lose their last 8px (e.g. \"thic\" now \"thi\")",
   "sample": [
-   "right",
-   "inheritable",
-   "left",
-   "pseudo",
-   "spanning"
+   "caption",
+   "td"
   ]
  },
  "test/ua/rendering.html": {
-  "missing": 98,
+  "missing": 85,
   "reason": "clipped by the page (CSS 2.1 13.2.3, content outside the page box; D1298): the style sheets in <pre> are wider than the page area, laid out as Chrome lays them out; D1464: HTML's UA body margin moves the text 8px right and narrows the measure 16px, so other hyphenated words fall at a line end and the clipped <pre> lines lose their last 8px (e.g. \"thic\" now \"thi\")",
   "sample": [
-   "em",
-   "px",
    "th",
+   "px",
+   "em",
+   "implications",
    "lh",
-   "bottom",
    "absmiddle",
    "aside",
    "baseline",
+   "thead",
    "abscenter",
    "based",
-   "changed",
-   "correctly"
+   "bidi"
   ]
  },
  "test/woff/woff1.html": {
-  "missing": 41,
+  "missing": 40,
   "reason": "clipped by the page (CSS 2.1 13.2.3, content outside the page box; D1298): XML metadata and struct <pre> wider than the page area, laid out as Chrome lays them out",
   "sample": [
+   "fontfont",
    "based",
-   "de",
    "family",
    "value",
+   "almost",
    "ascender",
    "attractive",
    "base",
-   "byte",
    "certificate",
    "combinations",
    "comme",
-   "der"
+   "de"
   ]
  },
  "test/woff2/woff2.html": {
@@ -480,20 +401,6 @@
   "reason": "reader: the ruby annotation \"PASS\" is drawn and extracts as nothing (docs/css-support.md Ruby, D1369)",
   "sample": [
    "pass"
-  ]
- },
- "test/wpt/css/css-multicol/multicol-span-all-004-ref.html": {
-  "missing": 1,
-  "reason": "reader: a word hyphen-broken across lines (\"non-\" / \"spanner\") extracts as two pieces that the source token does not match; every word is drawn",
-  "sample": [
-   "spanner"
-  ]
- },
- "test/wpt/css/css-multicol/multicol-span-all-004.html": {
-  "missing": 1,
-  "reason": "reader: a word hyphen-broken across lines (\"non-\" / \"spanner\") extracts as two pieces that the source token does not match; every word is drawn",
-  "sample": [
-   "spanner"
   ]
  },
  "test/wpt/css/css-overflow/line-clamp/block-ellipsis-001.html": {
@@ -694,7 +601,11 @@
   "sample": [
    "5",
    "a",
-   "b"
+   "b",
+   "c",
+   "d",
+   "line",
+   "test"
   ]
  },
  "test/wpt/css/css-overflow/line-clamp/line-clamp-009.html": {
@@ -703,7 +614,11 @@
   "sample": [
    "5",
    "a",
-   "b"
+   "b",
+   "c",
+   "d",
+   "line",
+   "test"
   ]
  },
  "test/wpt/css/css-overflow/line-clamp/line-clamp-011.html": {
@@ -1123,7 +1038,12 @@
   "sample": [
    "5",
    "abspos",
-   "be"
+   "be",
+   "line",
+   "shouldn",
+   "t",
+   "this",
+   "visible"
   ]
  },
  "test/wpt/css/css-overflow/line-clamp/line-clamp-with-block-in-inline-001.html": {
@@ -1227,7 +1147,8 @@
   "sample": [
    "line",
    "3",
-   "4"
+   "4",
+   "5"
   ]
  },
  "test/wpt/css/css-overflow/line-clamp/webkit-line-clamp-024.html": {
@@ -1273,20 +1194,6 @@
    "3",
    "word",
    "wordword"
-  ]
- },
- "test/wpt/css/css-text/letter-spacing/letter-spacing-percent-001.html": {
-  "missing": 8,
-  "reason": "reader: letter-spacing extracts \"AB C 123\" for ABC123 (the letters are drawn); since B24 (D1394) the percentage lines are spaced too, so all eight ABC123 split, and the WPT reftest passes",
-  "sample": [
-   "abc123"
-  ]
- },
- "test/wpt/css/css-text/letter-spacing/reference/letter-spacing-percent-001-ref.html": {
-  "missing": 8,
-  "reason": "reader: letter-spacing (em, the reference side) extracts ABC123 spaced into pieces; the letters are drawn",
-  "sample": [
-   "abc123"
   ]
  },
  "test/wpt/css/css-text/text-transform/text-transform-tailoring-003.html": {
