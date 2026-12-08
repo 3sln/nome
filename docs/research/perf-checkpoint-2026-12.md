@@ -1976,3 +1976,87 @@ not prove. Not built.
 - **The second frame model** (§19.4): an equivalence argument first.
 - **The layout itself** on the frame path (`fl_layout`, 12.7% of
   realistic48), BA10's frame-path slice.
+
+## 20. The fourth dense-row cell, measured alone (D1525)
+
+§19.2 left one measurement before building a keyword id kept with each
+text: the fourth dense-row cell's cost alone, with the bar set before it was
+taken -- build the id only if the small documents regress by no more than
+0.3% and the projected net on books is at least 1.5%. Data in
+[data/d1525/](data/d1525/).
+
+### 20.1 The build
+
+`ut-stride` 3 → 4, and every producer of computed-text rows writes the
+fourth cell: `su-fill`'s dense loop (-1), `sy-copy` (stride from
+`ut-stride`, the source's fourth cell copied), `su-footer-kept` and
+`su-footer-key`'s dense length, `mg-row-bytes` and `mg-row-initial` (-1),
+`mg-row-copy` and `mg-clone-rows` (the source's cell), `fp-root-row`'s
+note rows and its area padding. No reader changed. Nothing else in kin or
+the hosts hard-codes the stride for production rows (the test builders do,
+and were left: this build was for timing). Every workload's bytes are the
+same ([stride4-not-landed.patch](data/d1525/stride4-not-landed.patch)).
+
+### 20.2 What it costs
+
+Median retired instructions against main (ddccbc20), three interleaved
+rounds after a warm-up, Go with `GOGC=off`
+([bench-stride4.txt](data/d1525/bench-stride4.txt)):
+
+| Workload | Rust instr Δ | Go instr Δ |
+|---|---:|---:|
+| book12 / book48 / book192 | +0.69 / +0.41 / +0.57% | +0.36 / +0.33 / +0.36% |
+| realistic12 / realistic48 | +0.73 / +0.73% | +0.37 / +0.35% |
+| mixed (200) | +0.29% (+0.17% over 7 rounds) | +0.18% (+0.16%) |
+| invoices (100) | +0.39% (+0.51% over 7 rounds) | +0.23% (+0.19%) |
+
+Rust's invoices are over the bar: over seven rounds their samples do not
+overlap (main 7.854-7.888 G, stride 4 7.887-7.918 G). Every row is a third
+wider, so the fill, `sy-fill`'s copies and the reservation write a third
+more, and an invoice is mostly rows: few words asked of many nodes.
+
+### 20.3 What it would buy
+
+D1520 measured `ut-word`'s calls on book192 only. The same probe (each
+`ut-word` calls `kw-index` twice, the first through `black_box`), on every
+workload, in Rust ([kw-index-doubled-all.txt](data/d1525/kw-index-doubled-all.txt)):
+
+| Workload | `ut-word`'s calls, instructions | CPU |
+|---|---:|---:|
+| book12 / book48 / book192 | 2.85 / 3.15 / 3.02% | 2.0 / 3.0 / 4.0% |
+| realistic12 / realistic48 | 2.01 / 1.93% | 0.8 / 2.5% |
+| mixed / invoices | 2.19 / 2.82% | 2.5 / 0.6% |
+
+§19.2's reason for measuring the small documents first -- that they pay the
+wider table "while asking few words" -- does not hold: an invoice asks
+`ut-word` for about as large a share of its instructions as a book does.
+If an id read replaced each call at about a tenth of its cost (the cell and
+a (table, id) lookup against the ≥120 instructions of a call), the
+projected net in Rust is about 2.0-2.3% on books, 1.8-2.0% on the small
+documents and 1.0-1.1% on realistic books, before the direct `kw-index`
+callers (`ut-rtl`, `ul-box-edge`, `lo-facts-row` and the rest of §19.1's 30)
+are converted too. Go's cell costs half Rust's; its calls were not probed.
+
+### 20.4 Decision: not built
+
+By the bar set in advance, the id is not built: the cell alone costs Rust's
+invoices 0.4-0.5%, over 0.3%, though the projected net on books (about 2%)
+passes. §20.3 says the bar measured the wrong thing (the cell against no
+gain, when the small documents gain as much as the books from the id), so
+the measurement goes back to the owner rather than being read as "never".
+No code changed.
+
+### 20.5 What is left
+
+- **The keyword id** (§19.2, §20.3): a projected net of about 2% on books
+  and small documents, 1% on realistic books, in Rust. Built, it would be:
+  the id interned once a distinct text (`su-intern`'s chain record), the
+  fourth cell written by every producer in §20.1 and rewritten where a row's
+  text is (`ul-settle-row`, `fp-word`), a (table, id) map in
+  `nome.kwtable` so `ut-word` reads a cell and a table, a law that every
+  row's id answers `kw-index` of its text for every table, and the test
+  builders' hard-coded strides. A side arena of ids by text start would
+  avoid the wider rows but has to be carried to every reader with the text
+  blob, which is the expensive half §19.2 named.
+- **The second frame model** (§19.4) and **the frame-path layout** (§19.5)
+  stand.

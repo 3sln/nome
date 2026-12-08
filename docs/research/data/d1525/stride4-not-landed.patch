@@ -1,0 +1,148 @@
+diff --git a/kin/footpara.kin b/kin/footpara.kin
+index fdb3eaf3..6b3fb102 100644
+--- a/kin/footpara.kin
++++ b/kin/footpara.kin
+@@ -99,8 +99,9 @@
+           (let [^:mut ^I32 writer (cells-at ar (+ source 2))]
+             (if (== writer 0) (set writer rel))
+             (if (== (cells-at ar (+ source 2)) 1) (set writer node))
+-            (cells-push localrows writer)))
+-          (set i (+ i 3))))
++            (cells-push localrows writer))
++          (cells-push localrows (cells-at ar (+ source 3))))
++          (set i (+ i (ut-stride)))))
+     (return node)))
+ 
+ (defn ^I32 fp-break-value [^Blob t ^Cells rows ^I32 el ^I32 slot]
+@@ -285,7 +286,7 @@
+       (do (bytes-push mt (blob-u8 t i)) (set i (+ i 1))))
+     (let [^I32 area (new-element ns 0 0 -1 0)]
+       (while (< (cells-len localrows) (* (* area (ut-slot-count)) (ut-stride)))
+-        (do (cells-push localrows 0) (cells-push localrows 0) (cells-push localrows -1)))
++        (do (cells-push localrows 0) (cells-push localrows 0) (cells-push localrows -1) (cells-push localrows -1)))
+       (fp-root-row cpg cdt cdx cdb t rows rel area page prog mt localrows)
+       (if (< (ut-dense-len rows) (cells-len rows))
+         (let [^I32 dense (cells-len localrows) ^:mut ^I32 sparse (ut-dense-len rows)]
+diff --git a/kin/margin.kin b/kin/margin.kin
+index 0fa16ccb..57dbf39b 100644
+--- a/kin/margin.kin
++++ b/kin/margin.kin
+@@ -1159,6 +1159,7 @@
+     (cells-push rows at)
+     (cells-push rows (bytes-len v))
+     (cells-push rows writer)
++    (cells-push rows -1)
+     (return 0)))
+ 
+ (defn ^I32 mg-row-copy [^:mut ^Cells rows ^I32 node ^I32 slot ^I32 writer]
+@@ -1173,6 +1174,7 @@
+     (cells-push rows at)
+     (cells-push rows tlen)
+     (cells-push rows w)
++    (cells-push rows (cells-at rows (+ i 3)))
+     (return 0)))
+ 
+ (defn ^I32 mg-row-initial [^:mut ^Cells rows ^:mut ^Bytes mt
+@@ -1194,6 +1196,7 @@
+   (cells-push rows (cells-at icache (* slot 2)))
+   (cells-push rows (cells-at icache (+ (* slot 2) 1)))
+   (cells-push rows writer)
++  (cells-push rows -1)
+   (return 0))
+ 
+ (defn ^I32 mg-word-row [^:mut ^Cells rows ^:mut ^Bytes mt ^I32 w
+@@ -1386,7 +1389,8 @@
+             (cells-push mrows tl)
+             (if (== w orig)
+               (cells-push mrows c)
+-              (cells-push mrows (mg-pair-of pairs w top)))))
++              (cells-push mrows (mg-pair-of pairs w top)))
++            (cells-push mrows (cells-at rows (+ i 3)))))
+         (set s (+ s 1))))
+     (return 0)))
+ 
+diff --git a/kin/styleshare.kin b/kin/styleshare.kin
+index 8048b10e..860b0a42 100644
+--- a/kin/styleshare.kin
++++ b/kin/styleshare.kin
+@@ -448,11 +448,11 @@
+         ^I32 c (sy-class-of nodes-sy el)
+         ^I32 base (cells-len rows)
+         ^:mut ^I32 s 0]
+-    (cells-fill rows (* (ut-slot-count) 3) 0)
++    (cells-fill rows (* (ut-slot-count) (ut-stride)) 0)
+     (while (< s (ut-slot-count))
+       (do (let [^I32 i (ut-at rows r s)
+                 ^I32 d (sy-cls classes c (+ (sy-cf-dist) s))
+-                ^I32 o (+ base (* s 3))
++                ^I32 o (+ base (* s (ut-stride)))
+                 ^:mut ^I32 w el
+                 ^:mut ^I32 k 0]
+             (while (< k d)
+@@ -460,7 +460,8 @@
+                   (set k (+ k 1))))
+             (cells-set rows o (cells-at rows i))
+             (cells-set rows (+ o 1) (cells-at rows (+ i 1)))
+-            (cells-set rows (+ o 2) w))
++            (cells-set rows (+ o 2) w)
++            (cells-set rows (+ o 3) (cells-at rows (+ i 3))))
+           (set s (+ s 1))))
+     (return r)))
+ 
+diff --git a/kin/substitute.kin b/kin/substitute.kin
+index 64a754b9..9379a836 100644
+--- a/kin/substitute.kin
++++ b/kin/substitute.kin
+@@ -58,7 +58,7 @@
+             [nome.styleshare :refer [sy-fill]]
+             [nome.grammar :refer [api-ty-length api-ty-length-percentage]]
+             [nome.colorprofile :refer [cp-rewrite cp-active]]
+-            [nome.usedtext :refer [ut-slot-count ut-slot-row ut-extra-count ut-extra-prop ut-extra-field ut-sparse-push-presence
++            [nome.usedtext :refer [ut-slot-count ut-stride ut-slot-row ut-extra-count ut-extra-prop ut-extra-field ut-sparse-push-presence
+                                     ut-mixed-mark ut-magic-len ut-magic-at]]
+             [kin.lang :refer [defn declarefn return let set while if do
+                               comment quot rem bit-or bit-and + - * < > <= >= == != and
+@@ -1147,7 +1147,7 @@
+         ^I32 dense (su-dense-end rows)
+         ^Cells head (new-cells)]
+     (if (== end 0) (return 0))
+-    (if (!= dense (* (* (node-count nodes) (ut-slot-count)) 3)) (return 0))
++    (if (!= dense (* (* (node-count nodes) (ut-slot-count)) (ut-stride))) (return 0))
+     (let [^I32 hl (su-key-head style index nodes cnames ctext cdt cdx cdb rows
+                                seen profiles head)
+           ^:mut ^I32 i 0]
+@@ -1169,7 +1169,7 @@
+   (cells-drop key 0)
+   (let [^I32 end (cells-len rows)
+         ^I32 dense (su-dense-end rows)]
+-    (if (!= dense (* (* (node-count nodes) (ut-slot-count)) 3)) (return 0))
++    (if (!= dense (* (* (node-count nodes) (ut-slot-count)) (ut-stride))) (return 0))
+     (su-key-head style index nodes cnames ctext cdt cdx cdb rows seen profiles key)
+     (let [^:mut ^I32 i dense]
+       (while (< i end)
+@@ -1243,10 +1243,11 @@
+                 (cells-push rows (su-intern table seen v))
+                 (cells-push rows seen-len)
+                 (cells-push rows w)
++                (cells-push rows -1)
+                 (set s (+ s 1)))))
+           (set resolved (+ resolved 1))
+           (set el (sy-fill style nodes rows byel share classes buckets))))
+-    (if (== (cells-len rows) (* (* (node-count nodes) slots) 3))
++    (if (== (cells-len rows) (* (* (node-count nodes) slots) (ut-stride)))
+       (let [^I32 start (cells-len rows) ^:mut ^I32 node 0 ^:mut ^I32 count 0
+             ^Cells border-nodes (new-cells) ^Cells extra (new-cells) ^:mut ^I32 sr 0]
+         ;; Sparse extension: only nodes with a border image declaration pay
+diff --git a/kin/usedtext.kin b/kin/usedtext.kin
+index ba039408..bdeb3aa4 100644
+--- a/kin/usedtext.kin
++++ b/kin/usedtext.kin
+@@ -662,7 +662,7 @@
+ (defn ^:pub ^I32 ut-stride []
+   (comment "Cells per (node, slot): the answer's start, its length, and the")
+   (comment "element its declaration was written on (D1038).")
+-  (return 3))
++  (return 4))
+ 
+ (defn ^:pub ^I32 ut-slot-row [^I32 slot]
+   (comment "The property row a slot holds the computed value of.")

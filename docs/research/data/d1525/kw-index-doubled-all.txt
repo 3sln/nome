@@ -1,0 +1,17 @@
+# D1525: what ut-word's kw-index calls cost on every workload (D1520's book192 probe, widened).
+# Rust only: main ddccbc20's generated tree with ut_word calling kw_index twice, the first call's
+# arguments and answer through std::hint::black_box (patched into the driver build's usedtext.rs,
+# not kin), against main; compare.py, one warm-up and 3 alternating rounds. Raw: bench-ut-word-doubled.json.
+workload           instr main   instr p2  d instr cpu main   cpu p2   d cpu bytes
+rust-book12             4.308      4.431   +2.85%    0.327    0.334   +2.0% same
+rust-book48            16.731     17.259   +3.15%    1.262    1.300   +3.0% same
+rust-book192           69.016     71.103   +3.02%    5.496    5.717   +4.0% same
+rust-realistic12        8.297      8.464   +2.01%    0.630    0.635   +0.8% same
+rust-realistic48       33.175     33.815   +1.93%    2.504    2.566   +2.5% same
+rust-mixed             12.112     12.377   +2.19%    1.006    1.031   +2.5% same
+rust-invoices           7.877      8.099   +2.82%    0.605    0.609   +0.6% same
+# The patch, in the generated usedtext.rs:
+#     let span: i32 = crate::port::cells_at(rows, i + 1);
+#  +  std::hint::black_box(kw_index(std::hint::black_box(t), std::hint::black_box(at),
+#  +      std::hint::black_box(at + span), std::hint::black_box(table)));
+#     return kw_index(t, at, at + span, table);
