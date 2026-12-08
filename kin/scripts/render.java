@@ -180,7 +180,16 @@ public class Render {
         String html=source(file);
         nome.Medium medium=new nome.Medium(40800,52800,52800,nome.Wm.wmHorizontalTb(),nome.Wm.wmLtr());
         byte[] pdf;
-        if ("1".equals(System.getenv("NOME_DRIVER_TREE"))) {
+        // NOME_DRIVER_HISTORY=<file> (D1506): that document rendered first on
+        // this engine and the input resolved twice; driver.go has the rest.
+        String history = System.getenv("NOME_DRIVER_HISTORY");
+        if (history != null && !history.isEmpty()) {
+            eng.render(source(history), medium);
+            nome.Document hd = eng.expand(html);
+            hd.resolve(eng);
+            hd.resolve(eng);
+            pdf = eng.emit(eng.project(hd, medium), hd);
+        } else if ("1".equals(System.getenv("NOME_DRIVER_TREE"))) {
             nome.Document td = eng.expandTree(replayTree(html));
             td.resolve(eng);
             pdf = eng.emit(eng.project(td, medium), td);

@@ -568,6 +568,19 @@ func main() {
 	}
 
 	eng := mustNome(nomeapi.New(cfg))
+	// NOME_DRIVER_HISTORY=<file> (D1506): the engine renders that document
+	// FIRST and the input's document is resolved TWICE, and the PDF printed
+	// must be the one a fresh engine prints -- a render is a function of its
+	// own document and config, never of what the engine did before.
+	history := os.Getenv("NOME_DRIVER_HISTORY")
+	if history != "" {
+		prior, err := os.ReadFile(history)
+		if err != nil {
+			die(err.Error())
+		}
+		mustNome(eng.Render(string(prior), nomeapi.Medium{Inline: 40800, FirstRoom: 52800,
+			NextRoom: 52800, Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}))
+	}
 	var d *nomeapi.Document
 	if os.Getenv("NOME_DRIVER_TREE") == "1" {
 		d = mustNome(eng.ExpandTree(replayTree(src)))
@@ -577,6 +590,9 @@ func main() {
 	resolved := int32(0)
 	if o.root != "" {
 		resolved = int32(mustNome(d.Resolve(eng)))
+		if history != "" {
+			mustNome(d.Resolve(eng))
+		}
 	}
 	// THE WHOLE PIPELINE, LAST (D952): `--stage=render` is the document
 	// projected and emitted on one fixed medium, its PDF printed as its length

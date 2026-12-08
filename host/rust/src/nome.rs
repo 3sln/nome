@@ -3290,6 +3290,13 @@ impl Document {
         let mut raw:Vec<Vec<u8>>=Vec::new(); let mut fetched=Vec::new(); let mut image=0usize;
         let mut fetched_face:Option<&'static [u8]>=None;
         resolveloop::rs_begin(&mut st); self.deferred=0; self.profiles=port::Cells::new();
+        // D1506: EVERY ROUND APPENDS THE WHOLE FACE TABLE AGAIN (phase 10 walks
+        // every face row from the first), so the table starts empty each round,
+        // as the profiles do: a face found at once in a round that then deferred
+        // something (wasm, a bundled face already supplied to the instance) was
+        // otherwise appended twice, and the table -- `/Nome<i>`, `/F<i>` -- moved
+        // with what the instance had rendered before.
+        self.faces.clear(); self.derived.clear();
         loop {
             let cmd=resolveloop::rs_next(&mut st,self.sheets.len() as i32,&mut rows,&mut names,&mut pending,&mut url);
             if cmd==resolveloop::rs_done() { break; }

@@ -943,6 +943,11 @@ func (d *Document) resolveStage(e *Engine) int {
 	var fetched resources.Outcome
 	resolveloop.RsBegin(st)
 	d.profiles = port.NewCells()
+	// D1506: every round appends the whole face table again (phase 10 walks every
+	// face row from the first), so the table starts empty each round, as the
+	// profiles do; a second round (wasm's deferred faces, an embedder's second
+	// Resolve) otherwise appended a face twice and moved `/Nome<i>` and `/F<i>`.
+	d.faces, d.derived = nil, nil
 	d.deferred = 0
 	text := func(at, n int32) string { return string(names.V[at : at+n]) }
 	for {

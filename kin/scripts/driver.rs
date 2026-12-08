@@ -522,6 +522,17 @@ fn main() {
     }
 
     let eng = nome_api::Engine::new(&cfg);
+    // NOME_DRIVER_HISTORY=<file> (D1506): that document rendered first on this
+    // engine and the input resolved twice; the Go half's comment has the rest.
+    let history = std::env::var("NOME_DRIVER_HISTORY").unwrap_or_default();
+    if !history.is_empty() {
+        let prior = std::fs::read(&history).map(|b| String::from_utf8_lossy(&b).into_owned())
+            .unwrap_or_else(|e| die(&format!("{}", e)));
+        ok(eng.render(&prior, nome_api::Medium {
+            inline: 40800, first_room: 52800, next_room: 52800,
+            mode: nome::wm::wm_horizontal_tb(), dir: nome::wm::wm_ltr(),
+        }));
+    }
     let mut d = if std::env::var("NOME_DRIVER_TREE").map(|v| v == "1").unwrap_or(false) {
         ok(eng.expand_tree(replay_tree(&src)))
     } else {
@@ -530,6 +541,7 @@ fn main() {
     let mut resolved = 0;
     if !o.root.is_empty() {
         resolved = ok(d.resolve(&eng));
+        if !history.is_empty() { ok(d.resolve(&eng)); }
     }
     // THE WHOLE PIPELINE, LAST (D952); the Go half's comment has the rest.
     if o.stage == "render" {

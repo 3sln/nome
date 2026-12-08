@@ -438,6 +438,11 @@ public sealed class Document {
         System.Collections.Generic.List<byte[]> raw=new System.Collections.Generic.List<byte[]>();
         nome.Image im=null; nome.Face face=null; nome.Resources.Outcome fetched=null;
         nome.Resolveloop.RsBegin(st); deferredCount=0; nome.Port.CellsDrop(profiles,0);
+        // D1506: every round appends the whole face table again (phase 10 walks every
+        // face row from the first), so the table starts empty each round, as the
+        // profiles do; a second round (wasm's deferred faces, an embedder's second
+        // Resolve) otherwise appended a face twice and moved `/Nome<i>` and `/F<i>`.
+        faces.Clear(); derived.Clear();
         try {
         while (true) {
             int cmd=nome.Resolveloop.RsNext(st,Sheets.Count,rows,names,pending,url);

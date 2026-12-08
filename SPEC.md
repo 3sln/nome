@@ -5472,6 +5472,22 @@ run.** This is the project's central invariant, not a nicety, because it is
 simultaneously the cross-language conformance gate, the caching story, the
 regression-diff story and the reproducible-build story.
 
+**Precisely (D1506): a render's bytes are a function of its input and its
+config and of nothing else.** The input is the document (its source or tree,
+and the bytes its resolvers answer for it); the config is the engine's
+settings, sheets, limits, dictionaries, packs, the medium and the Entropy
+port's bytes (§8, which matter only to an encrypting emission). NOT inputs:
+the target (Go, Rust, Java, C#, Wasm, and every binding over them), the thread
+count, the order or interleaving of other renders, and the HISTORY of the
+engine, process or Wasm instance -- what it rendered before, which faces or
+resources its caches already hold, how many resolve rounds a deferring
+resolver took, or a second `Resolve` of the same document. So a font subset's
+name (`/ABCDEF+Nome<i>`) is its six-letter tag, a hash of the subset's own
+bytes (`pf-tag-of`), and the document's face index `i`; the face table is
+rebuilt by every resolve round, never appended to across rounds. A cache may
+make a render faster, never different. `bb driver` (`NOME_DRIVER_HISTORY`,
+four hosts) and `bb wasm` (`test/wasm/history.mjs`, one instance) ask it.
+
 What it costs:
 
 * **The process locale is never an input.** Host text/file/stdin boundaries

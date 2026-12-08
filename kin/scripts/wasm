@@ -1540,6 +1540,19 @@ fi
 
 if ! "$repo/kin/scripts/binding-render" wasm "$work"; then bad=1; fi
 
+# --- a render does not depend on what the instance rendered before (D1506) ------
+python3 "$repo/kin/scripts/threads-doc.py" > "$work/history-threads-doc.html"
+if guarded 600 "$work/history.out" "$work/history.err" "$NODE" \
+     "$repo/test/wasm/history.mjs" "$repo/sdk/js/nome.mjs" "$work/wasm/nome.wasm" \
+     "$repo/examples/invoice/index.html" "$repo/examples/report/index.html" \
+     "$work/history-threads-doc.html" "$repo/test/fonts/bundled.html"; then
+  echo "  $(cat "$work/history.out")"
+else
+  echo "  FAIL the instance history check"
+  sed 's/^/    /' "$work/history.out" "$work/history.err" | head -12
+  bad=1
+fi
+
 # --- the threaded module's arm (D1498) -------------------------------------------
 if [ -n "$tpid" ] && threads_built; then
   if guarded 900 "$work/threads.out" "$work/threads.err" "$NODE" \

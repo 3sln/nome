@@ -1601,7 +1601,16 @@ static class Driver {
         string html=Source(file);
         var medium=new nome.Medium(40800,52800,52800,nome.Wm.WmHorizontalTb(),nome.Wm.WmLtr());
         byte[] pdf;
-        if (System.Environment.GetEnvironmentVariable("NOME_DRIVER_TREE")=="1") {
+        // NOME_DRIVER_HISTORY=<file> (D1506): that document rendered first on
+        // this engine and the input resolved twice; driver.go has the rest.
+        var history = System.Environment.GetEnvironmentVariable("NOME_DRIVER_HISTORY");
+        if (!string.IsNullOrEmpty(history)) {
+            eng.Render(Source(history), medium);
+            var hd = eng.Expand(html);
+            hd.Resolve(eng);
+            hd.Resolve(eng);
+            pdf = eng.Emit(eng.Project(hd, medium), hd);
+        } else if (System.Environment.GetEnvironmentVariable("NOME_DRIVER_TREE")=="1") {
             var td = eng.ExpandTree(ReplayTree(html));
             td.Resolve(eng);
             pdf = eng.Emit(eng.Project(td, medium), td);

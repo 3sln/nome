@@ -561,6 +561,31 @@ for doc in "$repo/test/driver/render/doc.html" "$repo/test/driver/render/invoice
   fi
 done
 unset NOME_DRIVER_TREE
+# A RENDER IS A FUNCTION OF ITS DOCUMENT AND CONFIG, NOT OF THE ENGINE'S PAST
+# (D1506; SPEC §7). NOME_DRIVER_HISTORY=<file> makes every arm render another
+# document on the same engine first and resolve the input TWICE before it
+# projects; each arm must print the PDF a fresh engine prints. A face table
+# appended to by every resolve round -- never emptied -- put each face in twice
+# on a second round (wasm's deferred bundled faces, an embedder's second
+# `Resolve`), and `/Nome<i>` and `/F<i>` moved with it; `bb wasm` asks the
+# instance half, a document rendered after others on one module.
+for doc in "$repo/test/driver/render/doc.html" "$repo/test/driver/render/invoice.html" \
+           "$repo/test/driver/render/report.html"; do
+  root="$repo/test"
+  label="--stage=render history $(basename "$doc")"
+  "$out/driver-go" --base="$base" --root="$root" --stage=render "$doc" > "$out/fresh.txt"
+  export NOME_DRIVER_HISTORY="$repo/test/driver/render/footnote-report.html"
+  run --stage=render
+  compare "$label" assert
+  others "$label" --stage=render
+  unset NOME_DRIVER_HISTORY
+  if cmp -s "$out/fresh.txt" "$out/go.txt"; then
+    echo "  ok   a document rendered after another and resolved twice prints a fresh engine's PDF: $(basename "$doc")"
+  else
+    echo "  FAIL $(basename "$doc") after another document, resolved twice, is not a fresh engine's PDF"
+    fails=$((fails+1))
+  fi
+done
 # The same invoice and report, now requesting tagged output through the
 # existing configuration port. Compare the actual PDF across all four hosts.
 export NOME_SETTING_PROFILE_UA=1

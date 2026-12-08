@@ -173,16 +173,13 @@ docs.push(["pages-200", execFileSync("python3", [`${repo}/kin/scripts/threads-do
 {
   const stressDocs = [docs.find(d => d[0] === "threads-doc"), docs.find(d => d[0] === "pages-200"),
                       ...docs.filter(d => d[0].startsWith("examples/"))];
-  // EACH INSTANCE RENDERS THE SET ONCE FIRST: a face's subset name
-  // (`/BRDUBA+NomeN`) numbers the faces an instance has met, so a document's
-  // FIRST render in an instance depends on what that instance rendered before
-  // (serial module included) -- and interleaved renders have no fixed order.
-  const warm = await loadFrom(serial);
-  await renderAll(warm, stressDocs);
-  const want = await renderAll(warm, stressDocs);
+  // NO WARM-UP (D1506): a document's bytes do not depend on what its instance
+  // rendered before, so the serial answer is each document on a FRESH instance
+  // and every instance below starts cold.
+  const want = [];
+  for (const d of stressDocs) want.push(...await renderAll(await loadFrom(serial), [d]));
   // Interleaved on one instance: every render's resolve awaits, so they overlap.
   const one = await loadFrom(serial, { threads: 4, threadsModule: threaded });
-  await renderAll(one, stressDocs);
   const mixed = await Promise.all([0, 1].flatMap(() => stressDocs.map(async ([name, html]) => `${name} ${digest(await one.engine().render(html, A4))}`)));
   const wantTwice = [...want, ...want];
   const interleaved = mixed.every((l, i) => l === wantTwice[i]);
@@ -196,7 +193,6 @@ docs.push(["pages-200", execFileSync("python3", [`${repo}/kin/scripts/threads-do
       const { createHash } = require("node:crypto");
       const nome = await loadFrom(readFileSync(workerData.serial), { threads: workerData.threads, threadsModule: readFileSync(workerData.threadsPath) });
       const out = [];
-      for (const [, html] of workerData.docs) await nome.engine().render(html, new Medium(50816, 71872, 71872));
       for (let r = 0; r < 2; r++)
         for (const [name, html] of workerData.docs)
           out.push(name + " " + createHash("sha256").update(await nome.engine().render(html, new Medium(50816, 71872, 71872))).digest("hex").slice(0, 16));
