@@ -1212,6 +1212,15 @@ func PaRetab(text *port.Cells, buf *port.Cells, out *port.Cells, tabw int32, hal
 	if tabw <= 0 {
 		return 0
 	}
+	// D1510: NO TAB, NOTHING TO MEASURE AGAIN -- and no line table to
+	// build for a paragraph that has none, which is nearly every one.
+	var t9 int32 = 0
+	for (t9 < chars) && (textV[t9] != 9) {
+		t9 += 1
+	}
+	if t9 == chars {
+		return 0
+	}
 	var cline *port.Cells = port.NewCells()
 	var pens *port.Cells = port.NewCells()
 	var ok int32 = 1

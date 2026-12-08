@@ -271,4 +271,43 @@ public static class Casemaptest {
         nome.Port.AssertEq(Greek(940, -1, -1, -1, @out, Casemap.TtUppercase()), 1, "without the language");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 902, "ά is Ά");
     }
+    [Xunit.Fact]
+    public static void TestAPlainCharacterIsCopiedAndStillCased() {
+        nome.Port.Cells para = nome.Port.NewCells();
+        nome.Port.Cells modes = nome.Port.NewCells();
+        nome.Port.Cells owner = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells owned = nome.Port.NewCells();
+        int el = Casemap.TtUppercase() + Casemap.TtLangEl();
+        Fill(para, modes, owner, 949, Casemap.TtNone());
+        Fill(para, modes, owner, 942, el);
+        nome.Port.AssertEq(Casemap.CmTransform(modes, para, owner, @out, owned), 2, "two out");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 949, "the plain epsilon is itself");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 1), 919, "and the eta after it is in a word: H");
+        nome.Port.CellsDrop(para, 0);
+        nome.Port.CellsDrop(modes, 0);
+        nome.Port.CellsDrop(owner, 0);
+        Fill(para, modes, owner, 32, Casemap.TtNone());
+        Fill(para, modes, owner, 942, el);
+        Casemap.CmTransform(modes, para, owner, @out, owned);
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 1), 905, "after a space it keeps its tonos");
+        nome.Port.CellsDrop(para, 0);
+        nome.Port.CellsDrop(modes, 0);
+        nome.Port.CellsDrop(owner, 0);
+        nome.Port.CellsPush(para, 120);
+        nome.Port.CellsPush(modes, Casemap.TtNone());
+        nome.Port.CellsPush(owner, 7);
+        nome.Port.CellsPush(para, 223);
+        nome.Port.CellsPush(modes, Casemap.TtUppercase());
+        nome.Port.CellsPush(owner, 8);
+        nome.Port.CellsPush(para, 121);
+        nome.Port.CellsPush(modes, Casemap.TtNone());
+        nome.Port.CellsPush(owner, 9);
+        nome.Port.AssertEq(Casemap.CmTransform(modes, para, owner, @out, owned), 4, "x SS y");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 120, "x is x");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 3), 121, "y is y");
+        nome.Port.AssertEq(nome.Port.CellsAt(owned, 0), 7, "x keeps its owner");
+        nome.Port.AssertEq(nome.Port.CellsAt(owned, 2), 8, "the second S is the sharp s's");
+        nome.Port.AssertEq(nome.Port.CellsAt(owned, 3), 9, "and y keeps its own");
+    }
 }

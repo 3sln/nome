@@ -1114,6 +1114,15 @@ public final class Para {
         if (tabw <= 0) {
             return 0;
         }
+        // D1510: NO TAB, NOTHING TO MEASURE AGAIN -- and no line table to
+        // build for a paragraph that has none, which is nearly every one.
+        int t9 = 0;
+        while ((t9 < chars) && (nome.Port.cellsAt(text, t9) != 9)) {
+            t9 += 1;
+        }
+        if (t9 == chars) {
+            return 0;
+        }
         nome.Port.Cells cline = nome.Port.newCells();
         nome.Port.Cells pens = nome.Port.newCells();
         int ok = 1;

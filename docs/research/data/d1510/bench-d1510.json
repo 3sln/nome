@@ -1,0 +1,3214 @@
+{
+  "config": {
+    "rust-book12": {
+      "base": {
+        "command": [
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/h-base/rust-batch",
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/wl/book12",
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/wl/book12",
+          "1"
+        ],
+        "docs": 1,
+        "timeout": 1800
+      },
+      "a1": {
+        "command": [
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/h-a1/rust-batch",
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/wl/book12",
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/wl/book12",
+          "1"
+        ],
+        "docs": 1,
+        "timeout": 1800
+      }
+    },
+    "rust-book48": {
+      "base": {
+        "command": [
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/h-base/rust-batch",
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/wl/book48",
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/wl/book48",
+          "1"
+        ],
+        "docs": 1,
+        "timeout": 1800
+      },
+      "a1": {
+        "command": [
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/h-a1/rust-batch",
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/wl/book48",
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/wl/book48",
+          "1"
+        ],
+        "docs": 1,
+        "timeout": 1800
+      }
+    },
+    "rust-book192": {
+      "base": {
+        "command": [
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/h-base/rust-batch",
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/wl/book192",
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/wl/book192",
+          "1"
+        ],
+        "docs": 1,
+        "timeout": 1800
+      },
+      "a1": {
+        "command": [
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/h-a1/rust-batch",
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/wl/book192",
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/wl/book192",
+          "1"
+        ],
+        "docs": 1,
+        "timeout": 1800
+      }
+    },
+    "rust-realistic12": {
+      "base": {
+        "command": [
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/h-base/rust-batch",
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/wl/realistic12",
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/wl/realistic12",
+          "1"
+        ],
+        "docs": 1,
+        "timeout": 1800
+      },
+      "a1": {
+        "command": [
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/h-a1/rust-batch",
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/wl/realistic12",
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/wl/realistic12",
+          "1"
+        ],
+        "docs": 1,
+        "timeout": 1800
+      }
+    },
+    "rust-realistic48": {
+      "base": {
+        "command": [
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/h-base/rust-batch",
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/wl/realistic48",
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/wl/realistic48",
+          "1"
+        ],
+        "docs": 1,
+        "timeout": 1800
+      },
+      "a1": {
+        "command": [
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/h-a1/rust-batch",
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/wl/realistic48",
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/wl/realistic48",
+          "1"
+        ],
+        "docs": 1,
+        "timeout": 1800
+      }
+    },
+    "rust-mixed": {
+      "base": {
+        "command": [
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/h-base/rust-batch",
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/wl/mixed",
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/wl/mixed",
+          "200"
+        ],
+        "docs": 200,
+        "timeout": 1800
+      },
+      "a1": {
+        "command": [
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/h-a1/rust-batch",
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/wl/mixed",
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/wl/mixed",
+          "200"
+        ],
+        "docs": 200,
+        "timeout": 1800
+      }
+    },
+    "rust-invoices": {
+      "base": {
+        "command": [
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/h-base/rust-batch",
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/wl/invoices",
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/wl/invoices",
+          "100"
+        ],
+        "docs": 100,
+        "timeout": 1800
+      },
+      "a1": {
+        "command": [
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/h-a1/rust-batch",
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/wl/invoices",
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/wl/invoices",
+          "100"
+        ],
+        "docs": 100,
+        "timeout": 1800
+      }
+    },
+    "go-book12": {
+      "base": {
+        "command": [
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/h-base/go-batch",
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/wl/book12",
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/wl/book12",
+          "1"
+        ],
+        "docs": 1,
+        "timeout": 1800,
+        "env": {
+          "GOGC": "off"
+        }
+      },
+      "a1": {
+        "command": [
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/h-a1/go-batch",
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/wl/book12",
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/wl/book12",
+          "1"
+        ],
+        "docs": 1,
+        "timeout": 1800,
+        "env": {
+          "GOGC": "off"
+        }
+      }
+    },
+    "go-book48": {
+      "base": {
+        "command": [
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/h-base/go-batch",
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/wl/book48",
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/wl/book48",
+          "1"
+        ],
+        "docs": 1,
+        "timeout": 1800,
+        "env": {
+          "GOGC": "off"
+        }
+      },
+      "a1": {
+        "command": [
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/h-a1/go-batch",
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/wl/book48",
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/wl/book48",
+          "1"
+        ],
+        "docs": 1,
+        "timeout": 1800,
+        "env": {
+          "GOGC": "off"
+        }
+      }
+    },
+    "go-book192": {
+      "base": {
+        "command": [
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/h-base/go-batch",
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/wl/book192",
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/wl/book192",
+          "1"
+        ],
+        "docs": 1,
+        "timeout": 1800,
+        "env": {
+          "GOGC": "off"
+        }
+      },
+      "a1": {
+        "command": [
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/h-a1/go-batch",
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/wl/book192",
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/wl/book192",
+          "1"
+        ],
+        "docs": 1,
+        "timeout": 1800,
+        "env": {
+          "GOGC": "off"
+        }
+      }
+    },
+    "go-realistic12": {
+      "base": {
+        "command": [
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/h-base/go-batch",
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/wl/realistic12",
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/wl/realistic12",
+          "1"
+        ],
+        "docs": 1,
+        "timeout": 1800,
+        "env": {
+          "GOGC": "off"
+        }
+      },
+      "a1": {
+        "command": [
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/h-a1/go-batch",
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/wl/realistic12",
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/wl/realistic12",
+          "1"
+        ],
+        "docs": 1,
+        "timeout": 1800,
+        "env": {
+          "GOGC": "off"
+        }
+      }
+    },
+    "go-realistic48": {
+      "base": {
+        "command": [
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/h-base/go-batch",
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/wl/realistic48",
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/wl/realistic48",
+          "1"
+        ],
+        "docs": 1,
+        "timeout": 1800,
+        "env": {
+          "GOGC": "off"
+        }
+      },
+      "a1": {
+        "command": [
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/h-a1/go-batch",
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/wl/realistic48",
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/wl/realistic48",
+          "1"
+        ],
+        "docs": 1,
+        "timeout": 1800,
+        "env": {
+          "GOGC": "off"
+        }
+      }
+    },
+    "go-mixed": {
+      "base": {
+        "command": [
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/h-base/go-batch",
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/wl/mixed",
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/wl/mixed",
+          "200"
+        ],
+        "docs": 200,
+        "timeout": 1800,
+        "env": {
+          "GOGC": "off"
+        }
+      },
+      "a1": {
+        "command": [
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/h-a1/go-batch",
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/wl/mixed",
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/wl/mixed",
+          "200"
+        ],
+        "docs": 200,
+        "timeout": 1800,
+        "env": {
+          "GOGC": "off"
+        }
+      }
+    },
+    "go-invoices": {
+      "base": {
+        "command": [
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/h-base/go-batch",
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/wl/invoices",
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/wl/invoices",
+          "100"
+        ],
+        "docs": 100,
+        "timeout": 1800,
+        "env": {
+          "GOGC": "off"
+        }
+      },
+      "a1": {
+        "command": [
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/h-a1/go-batch",
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/wl/invoices",
+          "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1510/wl/invoices",
+          "100"
+        ],
+        "docs": 100,
+        "timeout": 1800,
+        "env": {
+          "GOGC": "off"
+        }
+      }
+    }
+  },
+  "samples": [
+    {
+      "workload": "rust-book12",
+      "tag": "a1",
+      "rep": -1,
+      "cpu": 0.334908,
+      "wall": 0.6332620419561863,
+      "load_before": [
+        8.103515625,
+        7.9208984375,
+        9.43017578125
+      ],
+      "load_after": [
+        7.93505859375,
+        7.888671875,
+        9.40966796875
+      ],
+      "pages": 96,
+      "bytes": 812137,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.331,
+      "instructions": 4439367774
+    },
+    {
+      "workload": "rust-book12",
+      "tag": "base",
+      "rep": -1,
+      "cpu": 0.349672,
+      "wall": 0.6414317497983575,
+      "load_before": [
+        7.93505859375,
+        7.888671875,
+        9.40966796875
+      ],
+      "load_after": [
+        7.93505859375,
+        7.888671875,
+        9.40966796875
+      ],
+      "pages": 96,
+      "bytes": 812137,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.3452,
+      "instructions": 4593649307
+    },
+    {
+      "workload": "rust-book12",
+      "tag": "base",
+      "rep": 0,
+      "cpu": 0.33873,
+      "wall": 0.341841290704906,
+      "load_before": [
+        7.93505859375,
+        7.888671875,
+        9.40966796875
+      ],
+      "load_after": [
+        7.93505859375,
+        7.888671875,
+        9.40966796875
+      ],
+      "pages": 96,
+      "bytes": 812137,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.3357,
+      "instructions": 4572568126
+    },
+    {
+      "workload": "rust-book12",
+      "tag": "a1",
+      "rep": 0,
+      "cpu": 0.32687399999999983,
+      "wall": 0.3303069584071636,
+      "load_before": [
+        7.93505859375,
+        7.888671875,
+        9.40966796875
+      ],
+      "load_after": [
+        7.93505859375,
+        7.888671875,
+        9.40966796875
+      ],
+      "pages": 96,
+      "bytes": 812137,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.3236,
+      "instructions": 4417870193
+    },
+    {
+      "workload": "rust-book12",
+      "tag": "a1",
+      "rep": 1,
+      "cpu": 0.3272890000000001,
+      "wall": 0.33122387435287237,
+      "load_before": [
+        7.93505859375,
+        7.888671875,
+        9.40966796875
+      ],
+      "load_after": [
+        7.93505859375,
+        7.888671875,
+        9.40966796875
+      ],
+      "pages": 96,
+      "bytes": 812137,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.3244,
+      "instructions": 4417741497
+    },
+    {
+      "workload": "rust-book12",
+      "tag": "base",
+      "rep": 1,
+      "cpu": 0.34578300000000006,
+      "wall": 0.35213066544383764,
+      "load_before": [
+        7.93505859375,
+        7.888671875,
+        9.40966796875
+      ],
+      "load_after": [
+        7.93505859375,
+        7.888671875,
+        9.40966796875
+      ],
+      "pages": 96,
+      "bytes": 812137,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.3429,
+      "instructions": 4587805176
+    },
+    {
+      "workload": "rust-book12",
+      "tag": "base",
+      "rep": 2,
+      "cpu": 0.33366700000000016,
+      "wall": 0.3372039580717683,
+      "load_before": [
+        7.93505859375,
+        7.888671875,
+        9.40966796875
+      ],
+      "load_after": [
+        7.93505859375,
+        7.888671875,
+        9.40966796875
+      ],
+      "pages": 96,
+      "bytes": 812137,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.3304,
+      "instructions": 4561829716
+    },
+    {
+      "workload": "rust-book12",
+      "tag": "a1",
+      "rep": 2,
+      "cpu": 0.32850200000000007,
+      "wall": 0.3324345834553242,
+      "load_before": [
+        7.93505859375,
+        7.888671875,
+        9.40966796875
+      ],
+      "load_after": [
+        7.93505859375,
+        7.888671875,
+        9.40966796875
+      ],
+      "pages": 96,
+      "bytes": 812137,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.3244,
+      "instructions": 4413317127
+    },
+    {
+      "workload": "rust-book48",
+      "tag": "a1",
+      "rep": -1,
+      "cpu": 1.289563,
+      "wall": 1.2967438325285912,
+      "load_before": [
+        7.93505859375,
+        7.888671875,
+        9.40966796875
+      ],
+      "load_after": [
+        7.93505859375,
+        7.888671875,
+        9.40966796875
+      ],
+      "pages": 384,
+      "bytes": 3355911,
+      "harness_clock": "cpu",
+      "harness_seconds": 1.2834,
+      "instructions": 17230557604
+    },
+    {
+      "workload": "rust-book48",
+      "tag": "base",
+      "rep": -1,
+      "cpu": 1.3398090000000007,
+      "wall": 1.3483426664024591,
+      "load_before": [
+        7.93505859375,
+        7.888671875,
+        9.40966796875
+      ],
+      "load_after": [
+        7.93994140625,
+        7.89013671875,
+        9.4013671875
+      ],
+      "pages": 384,
+      "bytes": 3355911,
+      "harness_clock": "cpu",
+      "harness_seconds": 1.3369,
+      "instructions": 17850927378
+    },
+    {
+      "workload": "rust-book48",
+      "tag": "base",
+      "rep": 0,
+      "cpu": 1.3389229999999996,
+      "wall": 1.3475258331745863,
+      "load_before": [
+        7.93994140625,
+        7.89013671875,
+        9.4013671875
+      ],
+      "load_after": [
+        7.93994140625,
+        7.89013671875,
+        9.4013671875
+      ],
+      "pages": 384,
+      "bytes": 3355911,
+      "harness_clock": "cpu",
+      "harness_seconds": 1.3354,
+      "instructions": 17815842677
+    },
+    {
+      "workload": "rust-book48",
+      "tag": "a1",
+      "rep": 0,
+      "cpu": 1.2975999999999999,
+      "wall": 1.3094367077574134,
+      "load_before": [
+        7.93994140625,
+        7.89013671875,
+        9.4013671875
+      ],
+      "load_after": [
+        7.93994140625,
+        7.89013671875,
+        9.4013671875
+      ],
+      "pages": 384,
+      "bytes": 3355911,
+      "harness_clock": "cpu",
+      "harness_seconds": 1.2936,
+      "instructions": 17221994818
+    },
+    {
+      "workload": "rust-book48",
+      "tag": "a1",
+      "rep": 1,
+      "cpu": 1.2908309999999994,
+      "wall": 1.3018119176849723,
+      "load_before": [
+        7.93994140625,
+        7.89013671875,
+        9.4013671875
+      ],
+      "load_after": [
+        7.93994140625,
+        7.89013671875,
+        9.4013671875
+      ],
+      "pages": 384,
+      "bytes": 3355911,
+      "harness_clock": "cpu",
+      "harness_seconds": 1.287,
+      "instructions": 17203781018
+    },
+    {
+      "workload": "rust-book48",
+      "tag": "base",
+      "rep": 1,
+      "cpu": 1.3327690000000008,
+      "wall": 1.3426859164610505,
+      "load_before": [
+        7.93994140625,
+        7.89013671875,
+        9.4013671875
+      ],
+      "load_after": [
+        7.8642578125,
+        7.875,
+        9.38720703125
+      ],
+      "pages": 384,
+      "bytes": 3355911,
+      "harness_clock": "cpu",
+      "harness_seconds": 1.3289,
+      "instructions": 17808954756
+    },
+    {
+      "workload": "rust-book48",
+      "tag": "base",
+      "rep": 2,
+      "cpu": 1.3361579999999995,
+      "wall": 1.3445247923955321,
+      "load_before": [
+        7.8642578125,
+        7.875,
+        9.38720703125
+      ],
+      "load_after": [
+        7.8642578125,
+        7.875,
+        9.38720703125
+      ],
+      "pages": 384,
+      "bytes": 3355911,
+      "harness_clock": "cpu",
+      "harness_seconds": 1.3329,
+      "instructions": 17851413956
+    },
+    {
+      "workload": "rust-book48",
+      "tag": "a1",
+      "rep": 2,
+      "cpu": 1.2763130000000005,
+      "wall": 1.2846258329227567,
+      "load_before": [
+        7.8642578125,
+        7.875,
+        9.38720703125
+      ],
+      "load_after": [
+        7.8642578125,
+        7.875,
+        9.38720703125
+      ],
+      "pages": 384,
+      "bytes": 3355911,
+      "harness_clock": "cpu",
+      "harness_seconds": 1.2733,
+      "instructions": 17250769760
+    },
+    {
+      "workload": "rust-book192",
+      "tag": "a1",
+      "rep": -1,
+      "cpu": 5.251795,
+      "wall": 5.261139875277877,
+      "load_before": [
+        7.8642578125,
+        7.875,
+        9.38720703125
+      ],
+      "load_after": [
+        7.875,
+        7.876953125,
+        9.37890625
+      ],
+      "pages": 1536,
+      "bytes": 13204138,
+      "harness_clock": "cpu",
+      "harness_seconds": 5.2412,
+      "instructions": 71129887970
+    },
+    {
+      "workload": "rust-book192",
+      "tag": "base",
+      "rep": -1,
+      "cpu": 5.437526999999999,
+      "wall": 5.487337582744658,
+      "load_before": [
+        7.875,
+        7.876953125,
+        9.37890625
+      ],
+      "load_after": [
+        7.8046875,
+        7.8623046875,
+        9.36474609375
+      ],
+      "pages": 1536,
+      "bytes": 13204138,
+      "harness_clock": "cpu",
+      "harness_seconds": 5.4282,
+      "instructions": 73445596990
+    },
+    {
+      "workload": "rust-book192",
+      "tag": "base",
+      "rep": 0,
+      "cpu": 5.450986,
+      "wall": 5.470603541471064,
+      "load_before": [
+        7.8046875,
+        7.8623046875,
+        9.36474609375
+      ],
+      "load_after": [
+        7.8203125,
+        7.8642578125,
+        9.3564453125
+      ],
+      "pages": 1536,
+      "bytes": 13204138,
+      "harness_clock": "cpu",
+      "harness_seconds": 5.4439,
+      "instructions": 73565897136
+    },
+    {
+      "workload": "rust-book192",
+      "tag": "a1",
+      "rep": 0,
+      "cpu": 5.269771000000001,
+      "wall": 5.319933291524649,
+      "load_before": [
+        7.8203125,
+        7.8642578125,
+        9.3564453125
+      ],
+      "load_after": [
+        7.75439453125,
+        7.849609375,
+        9.34228515625
+      ],
+      "pages": 1536,
+      "bytes": 13204138,
+      "harness_clock": "cpu",
+      "harness_seconds": 5.2588,
+      "instructions": 70972176110
+    },
+    {
+      "workload": "rust-book192",
+      "tag": "a1",
+      "rep": 1,
+      "cpu": 5.312849,
+      "wall": 5.36443733330816,
+      "load_before": [
+        7.75439453125,
+        7.849609375,
+        9.34228515625
+      ],
+      "load_after": [
+        7.71826171875,
+        7.837890625,
+        9.3203125
+      ],
+      "pages": 1536,
+      "bytes": 13204138,
+      "harness_clock": "cpu",
+      "harness_seconds": 5.3033,
+      "instructions": 71048027551
+    },
+    {
+      "workload": "rust-book192",
+      "tag": "base",
+      "rep": 1,
+      "cpu": 5.486059999999994,
+      "wall": 5.505877457559109,
+      "load_before": [
+        7.71826171875,
+        7.837890625,
+        9.3203125
+      ],
+      "load_after": [
+        7.50048828125,
+        7.79052734375,
+        9.294921875
+      ],
+      "pages": 1536,
+      "bytes": 13204138,
+      "harness_clock": "cpu",
+      "harness_seconds": 5.4732,
+      "instructions": 73604544450
+    },
+    {
+      "workload": "rust-book192",
+      "tag": "base",
+      "rep": 2,
+      "cpu": 5.494871999999997,
+      "wall": 5.642934124916792,
+      "load_before": [
+        7.50048828125,
+        7.79052734375,
+        9.294921875
+      ],
+      "load_after": [
+        7.2998046875,
+        7.744140625,
+        9.26953125
+      ],
+      "pages": 1536,
+      "bytes": 13204138,
+      "harness_clock": "cpu",
+      "harness_seconds": 5.4859,
+      "instructions": 73676328504
+    },
+    {
+      "workload": "rust-book192",
+      "tag": "a1",
+      "rep": 2,
+      "cpu": 5.469547000000002,
+      "wall": 7.4969362905249,
+      "load_before": [
+        7.2998046875,
+        7.744140625,
+        9.26953125
+      ],
+      "load_after": [
+        9.837890625,
+        8.2626953125,
+        9.443359375
+      ],
+      "pages": 1536,
+      "bytes": 13204138,
+      "harness_clock": "cpu",
+      "harness_seconds": 5.4619,
+      "instructions": 71109635223
+    },
+    {
+      "workload": "rust-realistic12",
+      "tag": "a1",
+      "rep": -1,
+      "cpu": 0.6380439999999936,
+      "wall": 0.6679682079702616,
+      "load_before": [
+        9.837890625,
+        8.2626953125,
+        9.443359375
+      ],
+      "load_after": [
+        9.837890625,
+        8.2626953125,
+        9.443359375
+      ],
+      "pages": 101,
+      "bytes": 1138524,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.6353,
+      "instructions": 8872898574
+    },
+    {
+      "workload": "rust-realistic12",
+      "tag": "base",
+      "rep": -1,
+      "cpu": 0.6640319999999975,
+      "wall": 0.6690575825050473,
+      "load_before": [
+        9.837890625,
+        8.2626953125,
+        9.443359375
+      ],
+      "load_after": [
+        9.6103515625,
+        8.24169921875,
+        9.4287109375
+      ],
+      "pages": 101,
+      "bytes": 1138524,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.6593,
+      "instructions": 9181793509
+    },
+    {
+      "workload": "rust-realistic12",
+      "tag": "base",
+      "rep": 0,
+      "cpu": 0.6553750000000038,
+      "wall": 0.6666637910529971,
+      "load_before": [
+        9.6103515625,
+        8.24169921875,
+        9.4287109375
+      ],
+      "load_after": [
+        9.6103515625,
+        8.24169921875,
+        9.4287109375
+      ],
+      "pages": 101,
+      "bytes": 1138524,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.6521,
+      "instructions": 9154131869
+    },
+    {
+      "workload": "rust-realistic12",
+      "tag": "a1",
+      "rep": 0,
+      "cpu": 0.6479159999999977,
+      "wall": 0.666911750100553,
+      "load_before": [
+        9.6103515625,
+        8.24169921875,
+        9.4287109375
+      ],
+      "load_after": [
+        9.6103515625,
+        8.24169921875,
+        9.4287109375
+      ],
+      "pages": 101,
+      "bytes": 1138524,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.6445,
+      "instructions": 8868195122
+    },
+    {
+      "workload": "rust-realistic12",
+      "tag": "a1",
+      "rep": 1,
+      "cpu": 0.6320729999999974,
+      "wall": 0.63868566788733,
+      "load_before": [
+        9.6103515625,
+        8.24169921875,
+        9.4287109375
+      ],
+      "load_after": [
+        9.6103515625,
+        8.24169921875,
+        9.4287109375
+      ],
+      "pages": 101,
+      "bytes": 1138524,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.6292,
+      "instructions": 8864307651
+    },
+    {
+      "workload": "rust-realistic12",
+      "tag": "base",
+      "rep": 1,
+      "cpu": 0.6587379999999969,
+      "wall": 0.6652136668562889,
+      "load_before": [
+        9.6103515625,
+        8.24169921875,
+        9.4287109375
+      ],
+      "load_after": [
+        9.6103515625,
+        8.24169921875,
+        9.4287109375
+      ],
+      "pages": 101,
+      "bytes": 1138524,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.6554,
+      "instructions": 9156635942
+    },
+    {
+      "workload": "rust-realistic12",
+      "tag": "base",
+      "rep": 2,
+      "cpu": 0.6581310000000089,
+      "wall": 0.6628628745675087,
+      "load_before": [
+        9.6103515625,
+        8.24169921875,
+        9.4287109375
+      ],
+      "load_after": [
+        9.6103515625,
+        8.24169921875,
+        9.4287109375
+      ],
+      "pages": 101,
+      "bytes": 1138524,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.6546,
+      "instructions": 9175771552
+    },
+    {
+      "workload": "rust-realistic12",
+      "tag": "a1",
+      "rep": 2,
+      "cpu": 0.6395229999999934,
+      "wall": 0.6445321245118976,
+      "load_before": [
+        9.6103515625,
+        8.24169921875,
+        9.4287109375
+      ],
+      "load_after": [
+        9.6103515625,
+        8.24169921875,
+        9.4287109375
+      ],
+      "pages": 101,
+      "bytes": 1138524,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.6362,
+      "instructions": 8913958926
+    },
+    {
+      "workload": "rust-realistic48",
+      "tag": "a1",
+      "rep": -1,
+      "cpu": 2.6092240000000038,
+      "wall": 2.618512375280261,
+      "load_before": [
+        9.6103515625,
+        8.24169921875,
+        9.4287109375
+      ],
+      "load_after": [
+        9.24072265625,
+        8.1875,
+        9.40234375
+      ],
+      "pages": 394,
+      "bytes": 4240281,
+      "harness_clock": "cpu",
+      "harness_seconds": 2.5996,
+      "instructions": 35831561760
+    },
+    {
+      "workload": "rust-realistic48",
+      "tag": "base",
+      "rep": -1,
+      "cpu": 2.742581000000005,
+      "wall": 2.762035417370498,
+      "load_before": [
+        9.24072265625,
+        8.1875,
+        9.40234375
+      ],
+      "load_after": [
+        9.24072265625,
+        8.1875,
+        9.40234375
+      ],
+      "pages": 394,
+      "bytes": 4240281,
+      "harness_clock": "cpu",
+      "harness_seconds": 2.7338,
+      "instructions": 37080070409
+    },
+    {
+      "workload": "rust-realistic48",
+      "tag": "base",
+      "rep": 0,
+      "cpu": 2.7642320000000087,
+      "wall": 2.785226874984801,
+      "load_before": [
+        9.24072265625,
+        8.1875,
+        9.40234375
+      ],
+      "load_after": [
+        9.14111328125,
+        8.18408203125,
+        9.39404296875
+      ],
+      "pages": 394,
+      "bytes": 4240281,
+      "harness_clock": "cpu",
+      "harness_seconds": 2.7503,
+      "instructions": 36982511850
+    },
+    {
+      "workload": "rust-realistic48",
+      "tag": "a1",
+      "rep": 0,
+      "cpu": 2.742955000000001,
+      "wall": 2.7912136670202017,
+      "load_before": [
+        9.14111328125,
+        8.18408203125,
+        9.39404296875
+      ],
+      "load_after": [
+        9.04931640625,
+        8.1806640625,
+        9.3857421875
+      ],
+      "pages": 394,
+      "bytes": 4240281,
+      "harness_clock": "cpu",
+      "harness_seconds": 2.7339,
+      "instructions": 35918526866
+    },
+    {
+      "workload": "rust-realistic48",
+      "tag": "a1",
+      "rep": 1,
+      "cpu": 2.734689999999987,
+      "wall": 2.843091499991715,
+      "load_before": [
+        9.04931640625,
+        8.1806640625,
+        9.3857421875
+      ],
+      "load_after": [
+        9.04931640625,
+        8.1806640625,
+        9.3857421875
+      ],
+      "pages": 394,
+      "bytes": 4240281,
+      "harness_clock": "cpu",
+      "harness_seconds": 2.7249,
+      "instructions": 35921674694
+    },
+    {
+      "workload": "rust-realistic48",
+      "tag": "base",
+      "rep": 1,
+      "cpu": 2.8809489999999975,
+      "wall": 3.439302667044103,
+      "load_before": [
+        9.04931640625,
+        8.1806640625,
+        9.3857421875
+      ],
+      "load_after": [
+        10.56640625,
+        8.50927734375,
+        9.49462890625
+      ],
+      "pages": 394,
+      "bytes": 4240281,
+      "harness_clock": "cpu",
+      "harness_seconds": 2.8701,
+      "instructions": 37131331141
+    },
+    {
+      "workload": "rust-realistic48",
+      "tag": "base",
+      "rep": 2,
+      "cpu": 2.9734900000000097,
+      "wall": 3.339378958567977,
+      "load_before": [
+        10.56640625,
+        8.50927734375,
+        9.49462890625
+      ],
+      "load_after": [
+        10.56640625,
+        8.50927734375,
+        9.49462890625
+      ],
+      "pages": 394,
+      "bytes": 4240281,
+      "harness_clock": "cpu",
+      "harness_seconds": 2.9637,
+      "instructions": 37159668408
+    },
+    {
+      "workload": "rust-realistic48",
+      "tag": "a1",
+      "rep": 2,
+      "cpu": 2.7821900000000026,
+      "wall": 2.918812958523631,
+      "load_before": [
+        10.56640625,
+        8.50927734375,
+        9.49462890625
+      ],
+      "load_after": [
+        10.44091796875,
+        8.51708984375,
+        9.49169921875
+      ],
+      "pages": 394,
+      "bytes": 4240281,
+      "harness_clock": "cpu",
+      "harness_seconds": 2.7707,
+      "instructions": 35945612121
+    },
+    {
+      "workload": "rust-mixed",
+      "tag": "a1",
+      "rep": -1,
+      "cpu": 1.145781999999996,
+      "wall": 1.3317790003493428,
+      "load_before": [
+        10.44091796875,
+        8.51708984375,
+        9.49169921875
+      ],
+      "load_after": [
+        10.44091796875,
+        8.51708984375,
+        9.49169921875
+      ],
+      "pages": 208,
+      "bytes": 4409148,
+      "harness_clock": "cpu",
+      "harness_seconds": 1.1426,
+      "instructions": 12232337172
+    },
+    {
+      "workload": "rust-mixed",
+      "tag": "base",
+      "rep": -1,
+      "cpu": 1.1171770000000034,
+      "wall": 1.3354098750278354,
+      "load_before": [
+        10.44091796875,
+        8.51708984375,
+        9.49169921875
+      ],
+      "load_after": [
+        10.4052734375,
+        8.54150390625,
+        9.49462890625
+      ],
+      "pages": 208,
+      "bytes": 4409148,
+      "harness_clock": "cpu",
+      "harness_seconds": 1.1119,
+      "instructions": 12315042074
+    },
+    {
+      "workload": "rust-mixed",
+      "tag": "base",
+      "rep": 0,
+      "cpu": 1.0839979999999887,
+      "wall": 1.2335828747600317,
+      "load_before": [
+        10.4052734375,
+        8.54150390625,
+        9.49462890625
+      ],
+      "load_after": [
+        10.4052734375,
+        8.54150390625,
+        9.49462890625
+      ],
+      "pages": 208,
+      "bytes": 4409148,
+      "harness_clock": "cpu",
+      "harness_seconds": 1.0808,
+      "instructions": 12313456235
+    },
+    {
+      "workload": "rust-mixed",
+      "tag": "a1",
+      "rep": 0,
+      "cpu": 1.1246100000000023,
+      "wall": 1.3625421253964305,
+      "load_before": [
+        10.4052734375,
+        8.54150390625,
+        9.49462890625
+      ],
+      "load_after": [
+        10.4052734375,
+        8.54150390625,
+        9.49462890625
+      ],
+      "pages": 208,
+      "bytes": 4409148,
+      "harness_clock": "cpu",
+      "harness_seconds": 1.1211,
+      "instructions": 12219298821
+    },
+    {
+      "workload": "rust-mixed",
+      "tag": "a1",
+      "rep": 1,
+      "cpu": 1.093174999999997,
+      "wall": 1.2182461246848106,
+      "load_before": [
+        10.4052734375,
+        8.54150390625,
+        9.49462890625
+      ],
+      "load_after": [
+        10.4052734375,
+        8.54150390625,
+        9.49462890625
+      ],
+      "pages": 208,
+      "bytes": 4409148,
+      "harness_clock": "cpu",
+      "harness_seconds": 1.0877,
+      "instructions": 12225056591
+    },
+    {
+      "workload": "rust-mixed",
+      "tag": "base",
+      "rep": 1,
+      "cpu": 1.1244910000000026,
+      "wall": 1.192365750670433,
+      "load_before": [
+        10.4052734375,
+        8.54150390625,
+        9.49462890625
+      ],
+      "load_after": [
+        10.29248046875,
+        8.548828125,
+        9.49169921875
+      ],
+      "pages": 208,
+      "bytes": 4409148,
+      "harness_clock": "cpu",
+      "harness_seconds": 1.1192,
+      "instructions": 12346592679
+    },
+    {
+      "workload": "rust-mixed",
+      "tag": "base",
+      "rep": 2,
+      "cpu": 1.0652950000000052,
+      "wall": 1.094828624278307,
+      "load_before": [
+        10.29248046875,
+        8.548828125,
+        9.49169921875
+      ],
+      "load_after": [
+        10.29248046875,
+        8.548828125,
+        9.49169921875
+      ],
+      "pages": 208,
+      "bytes": 4409148,
+      "harness_clock": "cpu",
+      "harness_seconds": 1.0604,
+      "instructions": 12304369795
+    },
+    {
+      "workload": "rust-mixed",
+      "tag": "a1",
+      "rep": 2,
+      "cpu": 1.0726339999999848,
+      "wall": 1.1490656659007072,
+      "load_before": [
+        10.29248046875,
+        8.548828125,
+        9.49169921875
+      ],
+      "load_after": [
+        10.29248046875,
+        8.548828125,
+        9.49169921875
+      ],
+      "pages": 208,
+      "bytes": 4409148,
+      "harness_clock": "cpu",
+      "harness_seconds": 1.0672,
+      "instructions": 12195667073
+    },
+    {
+      "workload": "rust-invoices",
+      "tag": "a1",
+      "rep": -1,
+      "cpu": 0.6887570000000025,
+      "wall": 0.7565515004098415,
+      "load_before": [
+        10.29248046875,
+        8.548828125,
+        9.49169921875
+      ],
+      "load_after": [
+        10.29248046875,
+        8.548828125,
+        9.49169921875
+      ],
+      "pages": 108,
+      "bytes": 2393128,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.6854,
+      "instructions": 7975534232
+    },
+    {
+      "workload": "rust-invoices",
+      "tag": "base",
+      "rep": -1,
+      "cpu": 0.6830060000000113,
+      "wall": 0.7367098331451416,
+      "load_before": [
+        10.29248046875,
+        8.548828125,
+        9.49169921875
+      ],
+      "load_after": [
+        10.29248046875,
+        8.548828125,
+        9.49169921875
+      ],
+      "pages": 108,
+      "bytes": 2393128,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.6777,
+      "instructions": 8026797256
+    },
+    {
+      "workload": "rust-invoices",
+      "tag": "base",
+      "rep": 0,
+      "cpu": 0.6686010000000024,
+      "wall": 0.678730083629489,
+      "load_before": [
+        10.29248046875,
+        8.548828125,
+        9.49169921875
+      ],
+      "load_after": [
+        10.29248046875,
+        8.548828125,
+        9.49169921875
+      ],
+      "pages": 108,
+      "bytes": 2393128,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.664,
+      "instructions": 8006587036
+    },
+    {
+      "workload": "rust-invoices",
+      "tag": "a1",
+      "rep": 0,
+      "cpu": 0.6561240000000002,
+      "wall": 0.6633873339742422,
+      "load_before": [
+        10.29248046875,
+        8.548828125,
+        9.49169921875
+      ],
+      "load_after": [
+        10.82958984375,
+        8.68896484375,
+        9.53564453125
+      ],
+      "pages": 108,
+      "bytes": 2393128,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.6532,
+      "instructions": 7949386489
+    },
+    {
+      "workload": "rust-invoices",
+      "tag": "a1",
+      "rep": 1,
+      "cpu": 0.6471379999999893,
+      "wall": 0.6522815003991127,
+      "load_before": [
+        10.82958984375,
+        8.68896484375,
+        9.53564453125
+      ],
+      "load_after": [
+        10.82958984375,
+        8.68896484375,
+        9.53564453125
+      ],
+      "pages": 108,
+      "bytes": 2393128,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.6437,
+      "instructions": 7954155843
+    },
+    {
+      "workload": "rust-invoices",
+      "tag": "base",
+      "rep": 1,
+      "cpu": 0.636395000000002,
+      "wall": 0.6421429999172688,
+      "load_before": [
+        10.82958984375,
+        8.68896484375,
+        9.53564453125
+      ],
+      "load_after": [
+        10.82958984375,
+        8.68896484375,
+        9.53564453125
+      ],
+      "pages": 108,
+      "bytes": 2393128,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.6333,
+      "instructions": 8015768598
+    },
+    {
+      "workload": "rust-invoices",
+      "tag": "base",
+      "rep": 2,
+      "cpu": 0.6456919999999968,
+      "wall": 0.6506023751571774,
+      "load_before": [
+        10.82958984375,
+        8.68896484375,
+        9.53564453125
+      ],
+      "load_after": [
+        10.82958984375,
+        8.68896484375,
+        9.53564453125
+      ],
+      "pages": 108,
+      "bytes": 2393128,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.6427,
+      "instructions": 8000989692
+    },
+    {
+      "workload": "rust-invoices",
+      "tag": "a1",
+      "rep": 2,
+      "cpu": 0.6311799999999987,
+      "wall": 0.6352784996852279,
+      "load_before": [
+        10.82958984375,
+        8.68896484375,
+        9.53564453125
+      ],
+      "load_after": [
+        10.82958984375,
+        8.68896484375,
+        9.53564453125
+      ],
+      "pages": 108,
+      "bytes": 2393128,
+      "harness_clock": "cpu",
+      "harness_seconds": 0.6274,
+      "instructions": 7950173765
+    },
+    {
+      "workload": "go-book12",
+      "tag": "a1",
+      "rep": -1,
+      "cpu": 0.5618300000000005,
+      "wall": 0.9576602503657341,
+      "load_before": [
+        10.82958984375,
+        8.68896484375,
+        9.53564453125
+      ],
+      "load_after": [
+        10.82958984375,
+        8.68896484375,
+        9.53564453125
+      ],
+      "pages": 96,
+      "bytes": 812137,
+      "harness_clock": "wall",
+      "harness_seconds": 0.5561,
+      "instructions": 7434193686
+    },
+    {
+      "workload": "go-book12",
+      "tag": "base",
+      "rep": -1,
+      "cpu": 0.5887330000000066,
+      "wall": 1.0101870838552713,
+      "load_before": [
+        10.82958984375,
+        8.68896484375,
+        9.53564453125
+      ],
+      "load_after": [
+        10.82958984375,
+        8.68896484375,
+        9.53564453125
+      ],
+      "pages": 96,
+      "bytes": 812137,
+      "harness_clock": "wall",
+      "harness_seconds": 0.5794,
+      "instructions": 7691797012
+    },
+    {
+      "workload": "go-book12",
+      "tag": "base",
+      "rep": 0,
+      "cpu": 0.5807500000000108,
+      "wall": 0.5865104580298066,
+      "load_before": [
+        10.82958984375,
+        8.68896484375,
+        9.53564453125
+      ],
+      "load_after": [
+        10.4423828125,
+        8.64404296875,
+        9.5146484375
+      ],
+      "pages": 96,
+      "bytes": 812137,
+      "harness_clock": "wall",
+      "harness_seconds": 0.5707,
+      "instructions": 7662471047
+    },
+    {
+      "workload": "go-book12",
+      "tag": "a1",
+      "rep": 0,
+      "cpu": 0.5585289999999965,
+      "wall": 0.5665462920442224,
+      "load_before": [
+        10.4423828125,
+        8.64404296875,
+        9.5146484375
+      ],
+      "load_after": [
+        10.4423828125,
+        8.64404296875,
+        9.5146484375
+      ],
+      "pages": 96,
+      "bytes": 812137,
+      "harness_clock": "wall",
+      "harness_seconds": 0.5503,
+      "instructions": 7405239077
+    },
+    {
+      "workload": "go-book12",
+      "tag": "a1",
+      "rep": 1,
+      "cpu": 0.5578910000000015,
+      "wall": 0.5648986669257283,
+      "load_before": [
+        10.4423828125,
+        8.64404296875,
+        9.5146484375
+      ],
+      "load_after": [
+        10.4423828125,
+        8.64404296875,
+        9.5146484375
+      ],
+      "pages": 96,
+      "bytes": 812137,
+      "harness_clock": "wall",
+      "harness_seconds": 0.5493,
+      "instructions": 7409541370
+    },
+    {
+      "workload": "go-book12",
+      "tag": "base",
+      "rep": 1,
+      "cpu": 0.5803200000000057,
+      "wall": 0.5854286253452301,
+      "load_before": [
+        10.4423828125,
+        8.64404296875,
+        9.5146484375
+      ],
+      "load_after": [
+        10.4423828125,
+        8.64404296875,
+        9.5146484375
+      ],
+      "pages": 96,
+      "bytes": 812137,
+      "harness_clock": "wall",
+      "harness_seconds": 0.5699,
+      "instructions": 7662005654
+    },
+    {
+      "workload": "go-book12",
+      "tag": "base",
+      "rep": 2,
+      "cpu": 0.5819879999999937,
+      "wall": 0.5890632504597306,
+      "load_before": [
+        10.4423828125,
+        8.64404296875,
+        9.5146484375
+      ],
+      "load_after": [
+        10.4423828125,
+        8.64404296875,
+        9.5146484375
+      ],
+      "pages": 96,
+      "bytes": 812137,
+      "harness_clock": "wall",
+      "harness_seconds": 0.5726,
+      "instructions": 7663826326
+    },
+    {
+      "workload": "go-book12",
+      "tag": "a1",
+      "rep": 2,
+      "cpu": 0.5663249999999902,
+      "wall": 0.5730742076411843,
+      "load_before": [
+        10.4423828125,
+        8.64404296875,
+        9.5146484375
+      ],
+      "load_after": [
+        10.4423828125,
+        8.64404296875,
+        9.5146484375
+      ],
+      "pages": 96,
+      "bytes": 812137,
+      "harness_clock": "wall",
+      "harness_seconds": 0.5582,
+      "instructions": 7411873005
+    },
+    {
+      "workload": "go-book48",
+      "tag": "a1",
+      "rep": -1,
+      "cpu": 2.1811230000000084,
+      "wall": 2.1895447494462132,
+      "load_before": [
+        10.4423828125,
+        8.64404296875,
+        9.5146484375
+      ],
+      "load_after": [
+        10.32666015625,
+        8.64990234375,
+        9.51123046875
+      ],
+      "pages": 384,
+      "bytes": 3355911,
+      "harness_clock": "wall",
+      "harness_seconds": 2.153,
+      "instructions": 28696864677
+    },
+    {
+      "workload": "go-book48",
+      "tag": "base",
+      "rep": -1,
+      "cpu": 2.246101999999997,
+      "wall": 2.2613480845466256,
+      "load_before": [
+        10.32666015625,
+        8.64990234375,
+        9.51123046875
+      ],
+      "load_after": [
+        10.32666015625,
+        8.64990234375,
+        9.51123046875
+      ],
+      "pages": 384,
+      "bytes": 3355911,
+      "harness_clock": "wall",
+      "harness_seconds": 2.2255,
+      "instructions": 29716094335
+    },
+    {
+      "workload": "go-book48",
+      "tag": "base",
+      "rep": 0,
+      "cpu": 2.25990100000001,
+      "wall": 2.264524540863931,
+      "load_before": [
+        10.32666015625,
+        8.64990234375,
+        9.51123046875
+      ],
+      "load_after": [
+        9.97998046875,
+        8.60546875,
+        9.490234375
+      ],
+      "pages": 384,
+      "bytes": 3355911,
+      "harness_clock": "wall",
+      "harness_seconds": 2.2254,
+      "instructions": 29718564801
+    },
+    {
+      "workload": "go-book48",
+      "tag": "a1",
+      "rep": 0,
+      "cpu": 2.1972839999999856,
+      "wall": 2.217516666278243,
+      "load_before": [
+        9.97998046875,
+        8.60546875,
+        9.490234375
+      ],
+      "load_after": [
+        9.97998046875,
+        8.60546875,
+        9.490234375
+      ],
+      "pages": 384,
+      "bytes": 3355911,
+      "harness_clock": "wall",
+      "harness_seconds": 2.177,
+      "instructions": 28705445641
+    },
+    {
+      "workload": "go-book48",
+      "tag": "a1",
+      "rep": 1,
+      "cpu": 2.1707670000000068,
+      "wall": 2.1831846665591,
+      "load_before": [
+        9.97998046875,
+        8.60546875,
+        9.490234375
+      ],
+      "load_after": [
+        9.97998046875,
+        8.60546875,
+        9.490234375
+      ],
+      "pages": 384,
+      "bytes": 3355911,
+      "harness_clock": "wall",
+      "harness_seconds": 2.1499,
+      "instructions": 28698549964
+    },
+    {
+      "workload": "go-book48",
+      "tag": "base",
+      "rep": 1,
+      "cpu": 2.264056999999994,
+      "wall": 2.286485374905169,
+      "load_before": [
+        9.97998046875,
+        8.60546875,
+        9.490234375
+      ],
+      "load_after": [
+        9.6611328125,
+        8.56201171875,
+        9.4697265625
+      ],
+      "pages": 384,
+      "bytes": 3355911,
+      "harness_clock": "wall",
+      "harness_seconds": 2.2505,
+      "instructions": 29710641772
+    },
+    {
+      "workload": "go-book48",
+      "tag": "base",
+      "rep": 2,
+      "cpu": 2.2821030000000047,
+      "wall": 2.298830958083272,
+      "load_before": [
+        9.6611328125,
+        8.56201171875,
+        9.4697265625
+      ],
+      "load_after": [
+        9.6611328125,
+        8.56201171875,
+        9.4697265625
+      ],
+      "pages": 384,
+      "bytes": 3355911,
+      "harness_clock": "wall",
+      "harness_seconds": 2.2643,
+      "instructions": 29711851035
+    },
+    {
+      "workload": "go-book48",
+      "tag": "a1",
+      "rep": 2,
+      "cpu": 2.196404000000001,
+      "wall": 2.208262207917869,
+      "load_before": [
+        9.6611328125,
+        8.56201171875,
+        9.4697265625
+      ],
+      "load_after": [
+        9.84814453125,
+        8.61865234375,
+        9.484375
+      ],
+      "pages": 384,
+      "bytes": 3355911,
+      "harness_clock": "wall",
+      "harness_seconds": 2.1726,
+      "instructions": 28700679241
+    },
+    {
+      "workload": "go-book192",
+      "tag": "a1",
+      "rep": -1,
+      "cpu": 9.32081899999999,
+      "wall": 9.446191208437085,
+      "load_before": [
+        9.84814453125,
+        8.61865234375,
+        9.484375
+      ],
+      "load_after": [
+        9.7236328125,
+        8.630859375,
+        9.478515625
+      ],
+      "pages": 1536,
+      "bytes": 13204138,
+      "harness_clock": "wall",
+      "harness_seconds": 9.2753,
+      "instructions": 118356222784
+    },
+    {
+      "workload": "go-book192",
+      "tag": "base",
+      "rep": -1,
+      "cpu": 9.510014999999997,
+      "wall": 9.679906666278839,
+      "load_before": [
+        9.7236328125,
+        8.630859375,
+        9.478515625
+      ],
+      "load_after": [
+        9.3779296875,
+        8.5927734375,
+        9.455078125
+      ],
+      "pages": 1536,
+      "bytes": 13204138,
+      "harness_clock": "wall",
+      "harness_seconds": 9.5014,
+      "instructions": 122405509463
+    },
+    {
+      "workload": "go-book192",
+      "tag": "base",
+      "rep": 0,
+      "cpu": 9.482652000000005,
+      "wall": 9.586435250006616,
+      "load_before": [
+        9.3779296875,
+        8.5927734375,
+        9.455078125
+      ],
+      "load_after": [
+        9.267578125,
+        8.58251953125,
+        9.4462890625
+      ],
+      "pages": 1536,
+      "bytes": 13204138,
+      "harness_clock": "wall",
+      "harness_seconds": 9.4253,
+      "instructions": 122365106995
+    },
+    {
+      "workload": "go-book192",
+      "tag": "a1",
+      "rep": 0,
+      "cpu": 9.067659,
+      "wall": 9.307120165787637,
+      "load_before": [
+        9.267578125,
+        8.58251953125,
+        9.4462890625
+      ],
+      "load_after": [
+        9.6328125,
+        8.67919921875,
+        9.4697265625
+      ],
+      "pages": 1536,
+      "bytes": 13204138,
+      "harness_clock": "wall",
+      "harness_seconds": 9.1366,
+      "instructions": 118330811666
+    },
+    {
+      "workload": "go-book192",
+      "tag": "a1",
+      "rep": 1,
+      "cpu": 8.98008000000002,
+      "wall": 9.093774874694645,
+      "load_before": [
+        9.6328125,
+        8.67919921875,
+        9.4697265625
+      ],
+      "load_after": [
+        9.1474609375,
+        8.6064453125,
+        9.4345703125
+      ],
+      "pages": 1536,
+      "bytes": 13204138,
+      "harness_clock": "wall",
+      "harness_seconds": 8.9494,
+      "instructions": 118272809252
+    },
+    {
+      "workload": "go-book192",
+      "tag": "base",
+      "rep": 1,
+      "cpu": 9.193760999999991,
+      "wall": 9.289083000272512,
+      "load_before": [
+        9.1474609375,
+        8.6064453125,
+        9.4345703125
+      ],
+      "load_after": [
+        8.5830078125,
+        8.50341796875,
+        9.38818359375
+      ],
+      "pages": 1536,
+      "bytes": 13204138,
+      "harness_clock": "wall",
+      "harness_seconds": 9.1574,
+      "instructions": 122249453384
+    },
+    {
+      "workload": "go-book192",
+      "tag": "base",
+      "rep": 2,
+      "cpu": 9.124828000000019,
+      "wall": 9.160143041051924,
+      "load_before": [
+        8.5830078125,
+        8.50341796875,
+        9.38818359375
+      ],
+      "load_after": [
+        8.62744140625,
+        8.51806640625,
+        9.38330078125
+      ],
+      "pages": 1536,
+      "bytes": 13204138,
+      "harness_clock": "wall",
+      "harness_seconds": 9.0343,
+      "instructions": 122240135427
+    },
+    {
+      "workload": "go-book192",
+      "tag": "a1",
+      "rep": 2,
+      "cpu": 9.237141999999977,
+      "wall": 11.895750790834427,
+      "load_before": [
+        8.62744140625,
+        8.51806640625,
+        9.38330078125
+      ],
+      "load_after": [
+        8.8251953125,
+        8.56591796875,
+        9.39013671875
+      ],
+      "pages": 1536,
+      "bytes": 13204138,
+      "harness_clock": "wall",
+      "harness_seconds": 11.7411,
+      "instructions": 118345479488
+    },
+    {
+      "workload": "go-realistic12",
+      "tag": "a1",
+      "rep": -1,
+      "cpu": 1.1610920000000284,
+      "wall": 1.1819244166836143,
+      "load_before": [
+        8.8251953125,
+        8.56591796875,
+        9.39013671875
+      ],
+      "load_after": [
+        8.8251953125,
+        8.56591796875,
+        9.39013671875
+      ],
+      "pages": 101,
+      "bytes": 1138524,
+      "harness_clock": "wall",
+      "harness_seconds": 1.1544,
+      "instructions": 15525136238
+    },
+    {
+      "workload": "go-realistic12",
+      "tag": "base",
+      "rep": -1,
+      "cpu": 1.2129890000000003,
+      "wall": 1.2492995830252767,
+      "load_before": [
+        8.8251953125,
+        8.56591796875,
+        9.39013671875
+      ],
+      "load_after": [
+        8.5185546875,
+        8.50634765625,
+        9.3642578125
+      ],
+      "pages": 101,
+      "bytes": 1138524,
+      "harness_clock": "wall",
+      "harness_seconds": 1.2161,
+      "instructions": 16041787738
+    },
+    {
+      "workload": "go-realistic12",
+      "tag": "base",
+      "rep": 0,
+      "cpu": 1.2185039999999994,
+      "wall": 1.239361459389329,
+      "load_before": [
+        8.5185546875,
+        8.50634765625,
+        9.3642578125
+      ],
+      "load_after": [
+        8.5185546875,
+        8.50634765625,
+        9.3642578125
+      ],
+      "pages": 101,
+      "bytes": 1138524,
+      "harness_clock": "wall",
+      "harness_seconds": 1.2117,
+      "instructions": 16003044734
+    },
+    {
+      "workload": "go-realistic12",
+      "tag": "a1",
+      "rep": 0,
+      "cpu": 1.1778479999999902,
+      "wall": 1.229596790857613,
+      "load_before": [
+        8.5185546875,
+        8.50634765625,
+        9.3642578125
+      ],
+      "load_after": [
+        8.5185546875,
+        8.50634765625,
+        9.3642578125
+      ],
+      "pages": 101,
+      "bytes": 1138524,
+      "harness_clock": "wall",
+      "harness_seconds": 1.2047,
+      "instructions": 15521340365
+    },
+    {
+      "workload": "go-realistic12",
+      "tag": "a1",
+      "rep": 1,
+      "cpu": 1.1487510000000043,
+      "wall": 1.1554942075163126,
+      "load_before": [
+        8.5185546875,
+        8.50634765625,
+        9.3642578125
+      ],
+      "load_after": [
+        8.5185546875,
+        8.50634765625,
+        9.3642578125
+      ],
+      "pages": 101,
+      "bytes": 1138524,
+      "harness_clock": "wall",
+      "harness_seconds": 1.1318,
+      "instructions": 15523243276
+    },
+    {
+      "workload": "go-realistic12",
+      "tag": "base",
+      "rep": 1,
+      "cpu": 1.1824539999999963,
+      "wall": 1.1969494577497244,
+      "load_before": [
+        8.5185546875,
+        8.50634765625,
+        9.3642578125
+      ],
+      "load_after": [
+        8.396484375,
+        8.48095703125,
+        9.35009765625
+      ],
+      "pages": 101,
+      "bytes": 1138524,
+      "harness_clock": "wall",
+      "harness_seconds": 1.1729,
+      "instructions": 16002305612
+    },
+    {
+      "workload": "go-realistic12",
+      "tag": "base",
+      "rep": 2,
+      "cpu": 1.1820000000000128,
+      "wall": 1.1890246253460646,
+      "load_before": [
+        8.396484375,
+        8.48095703125,
+        9.35009765625
+      ],
+      "load_after": [
+        8.396484375,
+        8.48095703125,
+        9.35009765625
+      ],
+      "pages": 101,
+      "bytes": 1138524,
+      "harness_clock": "wall",
+      "harness_seconds": 1.1638,
+      "instructions": 15997179547
+    },
+    {
+      "workload": "go-realistic12",
+      "tag": "a1",
+      "rep": 2,
+      "cpu": 1.1569869999999902,
+      "wall": 1.1652184994891286,
+      "load_before": [
+        8.396484375,
+        8.48095703125,
+        9.35009765625
+      ],
+      "load_after": [
+        8.396484375,
+        8.48095703125,
+        9.35009765625
+      ],
+      "pages": 101,
+      "bytes": 1138524,
+      "harness_clock": "wall",
+      "harness_seconds": 1.1371,
+      "instructions": 15518919375
+    },
+    {
+      "workload": "go-realistic48",
+      "tag": "a1",
+      "rep": -1,
+      "cpu": 4.726321999999982,
+      "wall": 4.930709750391543,
+      "load_before": [
+        8.396484375,
+        8.48095703125,
+        9.35009765625
+      ],
+      "load_after": [
+        8.2841796875,
+        8.4560546875,
+        9.3359375
+      ],
+      "pages": 394,
+      "bytes": 4240281,
+      "harness_clock": "wall",
+      "harness_seconds": 4.8453,
+      "instructions": 61971286192
+    },
+    {
+      "workload": "go-realistic48",
+      "tag": "base",
+      "rep": -1,
+      "cpu": 4.902717000000017,
+      "wall": 5.033910541795194,
+      "load_before": [
+        8.2841796875,
+        8.4560546875,
+        9.3359375
+      ],
+      "load_after": [
+        8.10107421875,
+        8.4150390625,
+        9.31591796875
+      ],
+      "pages": 394,
+      "bytes": 4240281,
+      "harness_clock": "wall",
+      "harness_seconds": 4.9549,
+      "instructions": 63947748096
+    },
+    {
+      "workload": "go-realistic48",
+      "tag": "base",
+      "rep": 0,
+      "cpu": 4.727509999999999,
+      "wall": 4.764427792280912,
+      "load_before": [
+        8.10107421875,
+        8.4150390625,
+        9.31591796875
+      ],
+      "load_after": [
+        7.9326171875,
+        8.37451171875,
+        9.29638671875
+      ],
+      "pages": 394,
+      "bytes": 4240281,
+      "harness_clock": "wall",
+      "harness_seconds": 4.6846,
+      "instructions": 63938390928
+    },
+    {
+      "workload": "go-realistic48",
+      "tag": "a1",
+      "rep": 0,
+      "cpu": 4.534514000000005,
+      "wall": 4.549590417183936,
+      "load_before": [
+        7.9326171875,
+        8.37451171875,
+        9.29638671875
+      ],
+      "load_after": [
+        7.85791015625,
+        8.3515625,
+        9.28271484375
+      ],
+      "pages": 394,
+      "bytes": 4240281,
+      "harness_clock": "wall",
+      "harness_seconds": 4.4739,
+      "instructions": 61926949162
+    },
+    {
+      "workload": "go-realistic48",
+      "tag": "a1",
+      "rep": 1,
+      "cpu": 4.581158999999996,
+      "wall": 4.596542959101498,
+      "load_before": [
+        7.85791015625,
+        8.3515625,
+        9.28271484375
+      ],
+      "load_after": [
+        7.708984375,
+        8.3125,
+        9.26318359375
+      ],
+      "pages": 394,
+      "bytes": 4240281,
+      "harness_clock": "wall",
+      "harness_seconds": 4.5136,
+      "instructions": 61918783599
+    },
+    {
+      "workload": "go-realistic48",
+      "tag": "base",
+      "rep": 1,
+      "cpu": 4.6818680000000015,
+      "wall": 4.69409208279103,
+      "load_before": [
+        7.708984375,
+        8.3125,
+        9.26318359375
+      ],
+      "load_after": [
+        7.41162109375,
+        8.24072265625,
+        9.23193359375
+      ],
+      "pages": 394,
+      "bytes": 4240281,
+      "harness_clock": "wall",
+      "harness_seconds": 4.6099,
+      "instructions": 63899271044
+    },
+    {
+      "workload": "go-realistic48",
+      "tag": "base",
+      "rep": 2,
+      "cpu": 4.682426000000028,
+      "wall": 4.69652562495321,
+      "load_before": [
+        7.41162109375,
+        8.24072265625,
+        9.23193359375
+      ],
+      "load_after": [
+        7.37841796875,
+        8.2197265625,
+        9.21875
+      ],
+      "pages": 394,
+      "bytes": 4240281,
+      "harness_clock": "wall",
+      "harness_seconds": 4.6202,
+      "instructions": 63902654460
+    },
+    {
+      "workload": "go-realistic48",
+      "tag": "a1",
+      "rep": 2,
+      "cpu": 4.535303999999975,
+      "wall": 4.555015042424202,
+      "load_before": [
+        7.37841796875,
+        8.2197265625,
+        9.21875
+      ],
+      "load_after": [
+        7.34765625,
+        8.19921875,
+        9.20556640625
+      ],
+      "pages": 394,
+      "bytes": 4240281,
+      "harness_clock": "wall",
+      "harness_seconds": 4.4805,
+      "instructions": 61926099532
+    },
+    {
+      "workload": "go-mixed",
+      "tag": "a1",
+      "rep": -1,
+      "cpu": 1.7934930000000122,
+      "wall": 1.8548004580661654,
+      "load_before": [
+        7.34765625,
+        8.19921875,
+        9.20556640625
+      ],
+      "load_after": [
+        7.34765625,
+        8.19921875,
+        9.20556640625
+      ],
+      "pages": 208,
+      "bytes": 4409148,
+      "harness_clock": "wall",
+      "harness_seconds": 1.8069,
+      "instructions": 20927938561
+    },
+    {
+      "workload": "go-mixed",
+      "tag": "base",
+      "rep": -1,
+      "cpu": 1.6889060000000136,
+      "wall": 1.698408916592598,
+      "load_before": [
+        7.34765625,
+        8.19921875,
+        9.20556640625
+      ],
+      "load_after": [
+        7.34765625,
+        8.19921875,
+        9.20556640625
+      ],
+      "pages": 208,
+      "bytes": 4409148,
+      "harness_clock": "wall",
+      "harness_seconds": 1.654,
+      "instructions": 21088550716
+    },
+    {
+      "workload": "go-mixed",
+      "tag": "base",
+      "rep": 0,
+      "cpu": 1.6698659999999919,
+      "wall": 1.6786680407822132,
+      "load_before": [
+        7.34765625,
+        8.19921875,
+        9.20556640625
+      ],
+      "load_after": [
+        7.2392578125,
+        8.16259765625,
+        9.1865234375
+      ],
+      "pages": 208,
+      "bytes": 4409148,
+      "harness_clock": "wall",
+      "harness_seconds": 1.6352,
+      "instructions": 21091068972
+    },
+    {
+      "workload": "go-mixed",
+      "tag": "a1",
+      "rep": 0,
+      "cpu": 1.6666970000000276,
+      "wall": 1.6733049992471933,
+      "load_before": [
+        7.2392578125,
+        8.16259765625,
+        9.1865234375
+      ],
+      "load_after": [
+        7.2392578125,
+        8.16259765625,
+        9.1865234375
+      ],
+      "pages": 208,
+      "bytes": 4409148,
+      "harness_clock": "wall",
+      "harness_seconds": 1.6291,
+      "instructions": 20893641745
+    },
+    {
+      "workload": "go-mixed",
+      "tag": "a1",
+      "rep": 1,
+      "cpu": 1.7030059999999985,
+      "wall": 1.7146328743547201,
+      "load_before": [
+        7.2392578125,
+        8.16259765625,
+        9.1865234375
+      ],
+      "load_after": [
+        7.2392578125,
+        8.16259765625,
+        9.1865234375
+      ],
+      "pages": 208,
+      "bytes": 4409148,
+      "harness_clock": "wall",
+      "harness_seconds": 1.6722,
+      "instructions": 20900101142
+    },
+    {
+      "workload": "go-mixed",
+      "tag": "base",
+      "rep": 1,
+      "cpu": 1.714067,
+      "wall": 1.7234277091920376,
+      "load_before": [
+        7.2392578125,
+        8.16259765625,
+        9.1865234375
+      ],
+      "load_after": [
+        7.2998046875,
+        8.15966796875,
+        9.17919921875
+      ],
+      "pages": 208,
+      "bytes": 4409148,
+      "harness_clock": "wall",
+      "harness_seconds": 1.6791,
+      "instructions": 21100095475
+    },
+    {
+      "workload": "go-mixed",
+      "tag": "base",
+      "rep": 2,
+      "cpu": 1.673706999999979,
+      "wall": 1.676360166631639,
+      "load_before": [
+        7.2998046875,
+        8.15966796875,
+        9.17919921875
+      ],
+      "load_after": [
+        7.2998046875,
+        8.15966796875,
+        9.17919921875
+      ],
+      "pages": 208,
+      "bytes": 4409148,
+      "harness_clock": "wall",
+      "harness_seconds": 1.6288,
+      "instructions": 21087476785
+    },
+    {
+      "workload": "go-mixed",
+      "tag": "a1",
+      "rep": 2,
+      "cpu": 1.667831999999997,
+      "wall": 1.695669542066753,
+      "load_before": [
+        7.2998046875,
+        8.15966796875,
+        9.17919921875
+      ],
+      "load_after": [
+        7.2998046875,
+        8.15966796875,
+        9.17919921875
+      ],
+      "pages": 208,
+      "bytes": 4409148,
+      "harness_clock": "wall",
+      "harness_seconds": 1.654,
+      "instructions": 20890990836
+    },
+    {
+      "workload": "go-invoices",
+      "tag": "a1",
+      "rep": -1,
+      "cpu": 1.060502999999997,
+      "wall": 1.08024762570858,
+      "load_before": [
+        7.2998046875,
+        8.15966796875,
+        9.17919921875
+      ],
+      "load_after": [
+        7.435546875,
+        8.17333984375,
+        9.177734375
+      ],
+      "pages": 108,
+      "bytes": 2393128,
+      "harness_clock": "wall",
+      "harness_seconds": 1.0541,
+      "instructions": 13704974840
+    },
+    {
+      "workload": "go-invoices",
+      "tag": "base",
+      "rep": -1,
+      "cpu": 1.0761430000000338,
+      "wall": 1.0921644167974591,
+      "load_before": [
+        7.435546875,
+        8.17333984375,
+        9.177734375
+      ],
+      "load_after": [
+        7.435546875,
+        8.17333984375,
+        9.177734375
+      ],
+      "pages": 108,
+      "bytes": 2393128,
+      "harness_clock": "wall",
+      "harness_seconds": 1.0656,
+      "instructions": 13797140421
+    },
+    {
+      "workload": "go-invoices",
+      "tag": "base",
+      "rep": 0,
+      "cpu": 1.0750369999999805,
+      "wall": 1.078375750221312,
+      "load_before": [
+        7.435546875,
+        8.17333984375,
+        9.177734375
+      ],
+      "load_after": [
+        7.435546875,
+        8.17333984375,
+        9.177734375
+      ],
+      "pages": 108,
+      "bytes": 2393128,
+      "harness_clock": "wall",
+      "harness_seconds": 1.0511,
+      "instructions": 13796227610
+    },
+    {
+      "workload": "go-invoices",
+      "tag": "a1",
+      "rep": 0,
+      "cpu": 1.0718199999999811,
+      "wall": 1.0753997499123216,
+      "load_before": [
+        7.435546875,
+        8.17333984375,
+        9.177734375
+      ],
+      "load_after": [
+        7.435546875,
+        8.17333984375,
+        9.177734375
+      ],
+      "pages": 108,
+      "bytes": 2393128,
+      "harness_clock": "wall",
+      "harness_seconds": 1.0495,
+      "instructions": 13693644212
+    },
+    {
+      "workload": "go-invoices",
+      "tag": "a1",
+      "rep": 1,
+      "cpu": 1.0683420000000154,
+      "wall": 1.0736234169453382,
+      "load_before": [
+        7.435546875,
+        8.17333984375,
+        9.177734375
+      ],
+      "load_after": [
+        7.3203125,
+        8.13720703125,
+        9.15869140625
+      ],
+      "pages": 108,
+      "bytes": 2393128,
+      "harness_clock": "wall",
+      "harness_seconds": 1.0451,
+      "instructions": 13691904811
+    },
+    {
+      "workload": "go-invoices",
+      "tag": "base",
+      "rep": 1,
+      "cpu": 1.0765020000000192,
+      "wall": 1.0802835412323475,
+      "load_before": [
+        7.3203125,
+        8.13720703125,
+        9.15869140625
+      ],
+      "load_after": [
+        7.3203125,
+        8.13720703125,
+        9.15869140625
+      ],
+      "pages": 108,
+      "bytes": 2393128,
+      "harness_clock": "wall",
+      "harness_seconds": 1.0518,
+      "instructions": 13794187581
+    },
+    {
+      "workload": "go-invoices",
+      "tag": "base",
+      "rep": 2,
+      "cpu": 1.0879299999999859,
+      "wall": 1.092171291820705,
+      "load_before": [
+        7.3203125,
+        8.13720703125,
+        9.15869140625
+      ],
+      "load_after": [
+        7.3203125,
+        8.13720703125,
+        9.15869140625
+      ],
+      "pages": 108,
+      "bytes": 2393128,
+      "harness_clock": "wall",
+      "harness_seconds": 1.0594,
+      "instructions": 13796299731
+    },
+    {
+      "workload": "go-invoices",
+      "tag": "a1",
+      "rep": 2,
+      "cpu": 1.0746210000000112,
+      "wall": 1.0784114999696612,
+      "load_before": [
+        7.3203125,
+        8.13720703125,
+        9.15869140625
+      ],
+      "load_after": [
+        7.3203125,
+        8.13720703125,
+        9.15869140625
+      ],
+      "pages": 108,
+      "bytes": 2393128,
+      "harness_clock": "wall",
+      "harness_seconds": 1.0512,
+      "instructions": 13693462858
+    }
+  ],
+  "summary": {
+    "rust-book12": {
+      "base": {
+        "cpu_min": 0.33366700000000016,
+        "cpu_median": 0.33873,
+        "wall_min": 0.3372039580717683,
+        "wall_median": 0.341841290704906,
+        "instructions_median": 4572568126,
+        "pages": 96,
+        "docs": 1,
+        "pages_per_cpu": 283.4115667345674,
+        "docs_per_cpu": 2.9522038201517433,
+        "load_min": 7.93505859375,
+        "load_max": 7.93505859375
+      },
+      "a1": {
+        "cpu_min": 0.32687399999999983,
+        "cpu_median": 0.3272890000000001,
+        "wall_min": 0.3303069584071636,
+        "wall_median": 0.33122387435287237,
+        "instructions_median": 4417741497,
+        "pages": 96,
+        "docs": 1,
+        "pages_per_cpu": 293.3187488733198,
+        "docs_per_cpu": 3.0554036340970816,
+        "load_min": 7.93505859375,
+        "load_max": 7.93505859375
+      }
+    },
+    "rust-book48": {
+      "base": {
+        "cpu_min": 1.3327690000000008,
+        "cpu_median": 1.3361579999999995,
+        "wall_min": 1.3426859164610505,
+        "wall_median": 1.3445247923955321,
+        "instructions_median": 17815842677,
+        "pages": 384,
+        "docs": 1,
+        "pages_per_cpu": 287.39116182367667,
+        "docs_per_cpu": 0.7484144839158245,
+        "load_min": 7.8642578125,
+        "load_max": 7.93994140625
+      },
+      "a1": {
+        "cpu_min": 1.2763130000000005,
+        "cpu_median": 1.2908309999999994,
+        "wall_min": 1.2846258329227567,
+        "wall_median": 1.3018119176849723,
+        "instructions_median": 17221994818,
+        "pages": 384,
+        "docs": 1,
+        "pages_per_cpu": 297.48278434589827,
+        "docs_per_cpu": 0.7746947509007767,
+        "load_min": 7.8642578125,
+        "load_max": 7.93994140625
+      }
+    },
+    "rust-book192": {
+      "base": {
+        "cpu_min": 5.450986,
+        "cpu_median": 5.486059999999994,
+        "wall_min": 5.470603541471064,
+        "wall_median": 5.505877457559109,
+        "instructions_median": 73604544450,
+        "pages": 1536,
+        "docs": 1,
+        "pages_per_cpu": 279.982355278652,
+        "docs_per_cpu": 0.1822801792178724,
+        "load_min": 7.50048828125,
+        "load_max": 7.8203125
+      },
+      "a1": {
+        "cpu_min": 5.269771000000001,
+        "cpu_median": 5.312849,
+        "wall_min": 5.319933291524649,
+        "wall_median": 5.36443733330816,
+        "instructions_median": 71048027551,
+        "pages": 1536,
+        "docs": 1,
+        "pages_per_cpu": 289.11041891083295,
+        "docs_per_cpu": 0.18822292897840687,
+        "load_min": 7.2998046875,
+        "load_max": 9.837890625
+      }
+    },
+    "rust-realistic12": {
+      "base": {
+        "cpu_min": 0.6553750000000038,
+        "cpu_median": 0.6581310000000089,
+        "wall_min": 0.6628628745675087,
+        "wall_median": 0.6652136668562889,
+        "instructions_median": 9156635942,
+        "pages": 101,
+        "docs": 1,
+        "pages_per_cpu": 153.46488768953085,
+        "docs_per_cpu": 1.5194543335597115,
+        "load_min": 9.6103515625,
+        "load_max": 9.6103515625
+      },
+      "a1": {
+        "cpu_min": 0.6320729999999974,
+        "cpu_median": 0.6395229999999934,
+        "wall_min": 0.63868566788733,
+        "wall_median": 0.6445321245118976,
+        "instructions_median": 8868195122,
+        "pages": 101,
+        "docs": 1,
+        "pages_per_cpu": 157.93020735767288,
+        "docs_per_cpu": 1.5636654193829,
+        "load_min": 9.6103515625,
+        "load_max": 9.6103515625
+      }
+    },
+    "rust-realistic48": {
+      "base": {
+        "cpu_min": 2.7642320000000087,
+        "cpu_median": 2.8809489999999975,
+        "wall_min": 2.785226874984801,
+        "wall_median": 3.339378958567977,
+        "instructions_median": 37131331141,
+        "pages": 394,
+        "docs": 1,
+        "pages_per_cpu": 136.76049107429543,
+        "docs_per_cpu": 0.34710784536623207,
+        "load_min": 9.04931640625,
+        "load_max": 10.56640625
+      },
+      "a1": {
+        "cpu_min": 2.734689999999987,
+        "cpu_median": 2.742955000000001,
+        "wall_min": 2.7912136670202017,
+        "wall_median": 2.843091499991715,
+        "instructions_median": 35921674694,
+        "pages": 394,
+        "docs": 1,
+        "pages_per_cpu": 143.64070865180065,
+        "docs_per_cpu": 0.3645703265274128,
+        "load_min": 9.04931640625,
+        "load_max": 10.44091796875
+      }
+    },
+    "rust-mixed": {
+      "base": {
+        "cpu_min": 1.0652950000000052,
+        "cpu_median": 1.0839979999999887,
+        "wall_min": 1.094828624278307,
+        "wall_median": 1.192365750670433,
+        "instructions_median": 12313456235,
+        "pages": 208,
+        "docs": 200,
+        "pages_per_cpu": 191.88227284552386,
+        "docs_per_cpu": 184.50218542838832,
+        "load_min": 10.29248046875,
+        "load_max": 10.4052734375
+      },
+      "a1": {
+        "cpu_min": 1.0726339999999848,
+        "cpu_median": 1.093174999999997,
+        "wall_min": 1.1490656659007072,
+        "wall_median": 1.2182461246848106,
+        "instructions_median": 12219298821,
+        "pages": 208,
+        "docs": 200,
+        "pages_per_cpu": 190.27145699453482,
+        "docs_per_cpu": 182.95332403320654,
+        "load_min": 10.29248046875,
+        "load_max": 10.4052734375
+      }
+    },
+    "rust-invoices": {
+      "base": {
+        "cpu_min": 0.636395000000002,
+        "cpu_median": 0.6456919999999968,
+        "wall_min": 0.6421429999172688,
+        "wall_median": 0.6506023751571774,
+        "instructions_median": 8006587036,
+        "pages": 108,
+        "docs": 100,
+        "pages_per_cpu": 167.2624099415829,
+        "docs_per_cpu": 154.87260179776192,
+        "load_min": 10.29248046875,
+        "load_max": 10.82958984375
+      },
+      "a1": {
+        "cpu_min": 0.6311799999999987,
+        "cpu_median": 0.6471379999999893,
+        "wall_min": 0.6352784996852279,
+        "wall_median": 0.6522815003991127,
+        "instructions_median": 7950173765,
+        "pages": 108,
+        "docs": 100,
+        "pages_per_cpu": 166.8886698045885,
+        "docs_per_cpu": 154.5265461153597,
+        "load_min": 10.29248046875,
+        "load_max": 10.82958984375
+      }
+    },
+    "go-book12": {
+      "base": {
+        "cpu_min": 0.5803200000000057,
+        "cpu_median": 0.5807500000000108,
+        "wall_min": 0.5854286253452301,
+        "wall_median": 0.5865104580298066,
+        "instructions_median": 7662471047,
+        "pages": 96,
+        "docs": 1,
+        "pages_per_cpu": 165.30348687042311,
+        "docs_per_cpu": 1.7219113215669075,
+        "load_min": 10.4423828125,
+        "load_max": 10.4423828125
+      },
+      "a1": {
+        "cpu_min": 0.5578910000000015,
+        "cpu_median": 0.5585289999999965,
+        "wall_min": 0.5648986669257283,
+        "wall_median": 0.5665462920442224,
+        "instructions_median": 7409541370,
+        "pages": 96,
+        "docs": 1,
+        "pages_per_cpu": 171.88006352400788,
+        "docs_per_cpu": 1.7904173283750822,
+        "load_min": 10.4423828125,
+        "load_max": 10.4423828125
+      }
+    },
+    "go-book48": {
+      "base": {
+        "cpu_min": 2.25990100000001,
+        "cpu_median": 2.264056999999994,
+        "wall_min": 2.264524540863931,
+        "wall_median": 2.286485374905169,
+        "instructions_median": 29711851035,
+        "pages": 384,
+        "docs": 1,
+        "pages_per_cpu": 169.60703727865553,
+        "docs_per_cpu": 0.4416849929131655,
+        "load_min": 9.6611328125,
+        "load_max": 9.97998046875
+      },
+      "a1": {
+        "cpu_min": 2.1707670000000068,
+        "cpu_median": 2.196404000000001,
+        "wall_min": 2.1831846665591,
+        "wall_median": 2.208262207917869,
+        "instructions_median": 28700679241,
+        "pages": 384,
+        "docs": 1,
+        "pages_per_cpu": 174.83122412816576,
+        "docs_per_cpu": 0.4552896461670983,
+        "load_min": 9.6611328125,
+        "load_max": 9.97998046875
+      }
+    },
+    "go-book192": {
+      "base": {
+        "cpu_min": 9.124828000000019,
+        "cpu_median": 9.193760999999991,
+        "wall_min": 9.160143041051924,
+        "wall_median": 9.289083000272512,
+        "instructions_median": 122249453384,
+        "pages": 1536,
+        "docs": 1,
+        "pages_per_cpu": 167.06982050109866,
+        "docs_per_cpu": 0.10876941438873612,
+        "load_min": 8.5830078125,
+        "load_max": 9.267578125
+      },
+      "a1": {
+        "cpu_min": 8.98008000000002,
+        "cpu_median": 9.067659,
+        "wall_min": 9.093774874694645,
+        "wall_median": 9.307120165787637,
+        "instructions_median": 118330811666,
+        "pages": 1536,
+        "docs": 1,
+        "pages_per_cpu": 169.39322486652839,
+        "docs_per_cpu": 0.11028204743914607,
+        "load_min": 8.62744140625,
+        "load_max": 9.6328125
+      }
+    },
+    "go-realistic12": {
+      "base": {
+        "cpu_min": 1.1820000000000128,
+        "cpu_median": 1.1824539999999963,
+        "wall_min": 1.1890246253460646,
+        "wall_median": 1.1969494577497244,
+        "instructions_median": 16002305612,
+        "pages": 101,
+        "docs": 1,
+        "pages_per_cpu": 85.41558487687497,
+        "docs_per_cpu": 0.8456988601670788,
+        "load_min": 8.396484375,
+        "load_max": 8.5185546875
+      },
+      "a1": {
+        "cpu_min": 1.1487510000000043,
+        "cpu_median": 1.1569869999999902,
+        "wall_min": 1.1554942075163126,
+        "wall_median": 1.1652184994891286,
+        "instructions_median": 15521340365,
+        "pages": 101,
+        "docs": 1,
+        "pages_per_cpu": 87.29570859482506,
+        "docs_per_cpu": 0.8643139464834164,
+        "load_min": 8.396484375,
+        "load_max": 8.5185546875
+      }
+    },
+    "go-realistic48": {
+      "base": {
+        "cpu_min": 4.6818680000000015,
+        "cpu_median": 4.682426000000028,
+        "wall_min": 4.69409208279103,
+        "wall_median": 4.69652562495321,
+        "instructions_median": 63902654460,
+        "pages": 394,
+        "docs": 1,
+        "pages_per_cpu": 84.14441573662833,
+        "docs_per_cpu": 0.21356450694575718,
+        "load_min": 7.41162109375,
+        "load_max": 7.9326171875
+      },
+      "a1": {
+        "cpu_min": 4.534514000000005,
+        "cpu_median": 4.535303999999975,
+        "wall_min": 4.549590417183936,
+        "wall_median": 4.555015042424202,
+        "instructions_median": 61926099532,
+        "pages": 394,
+        "docs": 1,
+        "pages_per_cpu": 86.87400006703017,
+        "docs_per_cpu": 0.22049238595692935,
+        "load_min": 7.37841796875,
+        "load_max": 7.85791015625
+      }
+    },
+    "go-mixed": {
+      "base": {
+        "cpu_min": 1.6698659999999919,
+        "cpu_median": 1.673706999999979,
+        "wall_min": 1.676360166631639,
+        "wall_median": 1.6786680407822132,
+        "instructions_median": 21091068972,
+        "pages": 208,
+        "docs": 200,
+        "pages_per_cpu": 124.27503738707111,
+        "docs_per_cpu": 119.49522825679914,
+        "load_min": 7.2392578125,
+        "load_max": 7.2998046875
+      },
+      "a1": {
+        "cpu_min": 1.6666970000000276,
+        "cpu_median": 1.667831999999997,
+        "wall_min": 1.6733049992471933,
+        "wall_median": 1.695669542066753,
+        "instructions_median": 20893641745,
+        "pages": 208,
+        "docs": 200,
+        "pages_per_cpu": 124.71280080967409,
+        "docs_per_cpu": 119.91615462468663,
+        "load_min": 7.2392578125,
+        "load_max": 7.2998046875
+      }
+    },
+    "go-invoices": {
+      "base": {
+        "cpu_min": 1.0750369999999805,
+        "cpu_median": 1.0765020000000192,
+        "wall_min": 1.078375750221312,
+        "wall_median": 1.0802835412323475,
+        "instructions_median": 13796227610,
+        "pages": 108,
+        "docs": 100,
+        "pages_per_cpu": 100.32494133777557,
+        "docs_per_cpu": 92.89346420164405,
+        "load_min": 7.3203125,
+        "load_max": 7.435546875
+      },
+      "a1": {
+        "cpu_min": 1.0683420000000154,
+        "cpu_median": 1.0718199999999811,
+        "wall_min": 1.0736234169453382,
+        "wall_median": 1.0753997499123216,
+        "instructions_median": 13693462858,
+        "pages": 108,
+        "docs": 100,
+        "pages_per_cpu": 100.76318784870772,
+        "docs_per_cpu": 93.2992480080627,
+        "load_min": 7.3203125,
+        "load_max": 7.435546875
+      }
+    }
+  }
+}

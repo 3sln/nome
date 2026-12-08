@@ -681,102 +681,127 @@ public final class Casemap {
         }
         return next + (4 * (k - (i + 1)));
     }
+    public static int cmPlain(nome.Port.Cells modes, int n) {
+        // 1 when none of the first `n` modes is a Greek uppercase -- the
+        // one rule that reads the state the characters before it leave
+        // (`cm-greek-upper`) -- so a character no mode touches can be
+        // copied without the state it would set.
+        int i = 0;
+        while (i < n) {
+            int whole = nome.Port.cellsAt(modes, i);
+            if (((whole % 4) == ttUppercase()) && (((whole / 16) % 4) == 3)) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
     public static int cmTransform(nome.Port.Cells modes, nome.Port.Cells para, nome.Port.Cells owner, nome.Port.Cells out, nome.Port.Cells owned) {
         // `para` transformed character by character by `modes` -- one
         // `tt-*` per character, each its own inline's -- into `out`, with
         // each output character's owner in `owned`. Answers the length.
+        // D1510: A CHARACTER NO MODE TOUCHES IS COPIED (`cm-plain`): no
+        // case, no width, no kana, so it is itself and its owner's, and the
+        // Greek state it would set is read only by a Greek uppercase.
         nome.Port.cellsDrop(out, 0);
         nome.Port.cellsDrop(owned, 0);
         int n = nome.Port.cellsLen(para);
+        int plain = cmPlain(modes, n);
         int i = 0;
         int greek = 0;
         while (i < n) {
-            int cp = nome.Port.cellsAt(para, i);
-            int extra = 0;
-            int after = -1;
-            int whole = nome.Port.cellsAt(modes, i);
-            int m = whole % 4;
-            int start = nome.Port.cellsLen(out);
-            int kind = -1;
-            if (m == ttUppercase()) {
-                kind = cmUpper();
-            }
-            if (m == ttLowercase()) {
-                kind = cmLower();
-            }
-            if (m == ttCapitalize()) {
-                if (cmLetter(cp) == 1) {
-                    if (i == 0) {
-                        kind = cmTitle();
-                    } else if (cmWordPart(nome.Port.cellsAt(para, i - 1)) == 0) {
-                        kind = cmTitle();
+            if ((plain == 1) && ((nome.Port.cellsAt(modes, i) % 16) == 0)) {
+                nome.Port.cellsPush(out, nome.Port.cellsAt(para, i));
+                nome.Port.cellsPush(owned, nome.Port.cellsAt(owner, i));
+                i += 1;
+            } else {
+                int cp = nome.Port.cellsAt(para, i);
+                int extra = 0;
+                int after = -1;
+                int whole = nome.Port.cellsAt(modes, i);
+                int m = whole % 4;
+                int start = nome.Port.cellsLen(out);
+                int kind = -1;
+                if (m == ttUppercase()) {
+                    kind = cmUpper();
+                }
+                if (m == ttLowercase()) {
+                    kind = cmLower();
+                }
+                if (m == ttCapitalize()) {
+                    if (cmLetter(cp) == 1) {
+                        if (i == 0) {
+                            kind = cmTitle();
+                        } else if (cmWordPart(nome.Port.cellsAt(para, i - 1)) == 0) {
+                            kind = cmTitle();
+                        }
                     }
                 }
-            }
-            // AND FINAL SIGMA (D910), the one conditional mapping
-            // that needs no language: a capital sigma ending a word
-            // lowercases to `ς`.
-            // AND THE LANGUAGE'S OWN RULES FIRST (D911), which answer
-            // how many more source characters they took, or -1.
-            int lang = (whole / 16) % 4;
-            int took = -1;
-            if ((lang == 3) && (kind == cmUpper())) {
-                int g = cmGreekUpper(para, i, greek, out);
-                if (g >= 0) {
-                    took = g / 4;
-                    after = g % 4;
+                // AND FINAL SIGMA (D910), the one conditional mapping
+                // that needs no language: a capital sigma ending a word
+                // lowercases to `ς`.
+                // AND THE LANGUAGE'S OWN RULES FIRST (D911), which answer
+                // how many more source characters they took, or -1.
+                int lang = (whole / 16) % 4;
+                int took = -1;
+                if ((lang == 3) && (kind == cmUpper())) {
+                    int g = cmGreekUpper(para, i, greek, out);
+                    if (g >= 0) {
+                        took = g / 4;
+                        after = g % 4;
+                    }
                 }
-            }
-            if ((kind >= 0) && (after < 0)) {
-                if ((lang > 0) && (lang < 3)) {
-                    took = cmLang(lang, kind, para, i, out);
+                if ((kind >= 0) && (after < 0)) {
+                    if ((lang > 0) && (lang < 3)) {
+                        took = cmLang(lang, kind, para, i, out);
+                    }
                 }
-            }
-            if (took < 0) {
-                if (kind < 0) {
-                    nome.Port.cellsPush(out, cp);
-                } else if ((kind == cmLower()) && ((cp == 931) && (cmFinalSigma(para, i) == 1))) {
-                    nome.Port.cellsPush(out, 962);
+                if (took < 0) {
+                    if (kind < 0) {
+                        nome.Port.cellsPush(out, cp);
+                    } else if ((kind == cmLower()) && ((cp == 931) && (cmFinalSigma(para, i) == 1))) {
+                        nome.Port.cellsPush(out, 962);
+                    } else {
+                        cmMap(kind, cp, out);
+                    }
+                }
+                if (took > 0) {
+                    extra = took;
+                }
+                // THEN THE WIDTH AND THE KANA, over every code point the
+                // case mapping wrote -- css-text-3 applies them after it.
+                int fw = (whole / 4) % 2;
+                int fk = (whole / 8) % 2;
+                int w = start;
+                while (w < nome.Port.cellsLen(out)) {
+                    if (fw == 1) {
+                        nome.Port.cellsSet(out, w, cmFullWidth(nome.Port.cellsAt(out, w)));
+                    }
+                    if (fk == 1) {
+                        nome.Port.cellsSet(out, w, cmKana(nome.Port.cellsAt(out, w)));
+                    }
+                    w += 1;
+                }
+                int added = nome.Port.cellsLen(out) - start;
+                int k = 0;
+                while (k < added) {
+                    nome.Port.cellsPush(owned, nome.Port.cellsAt(owner, i));
+                    k += 1;
+                }
+                // AND THE GREEK STATE for the next character: what the
+                // Greek rules answered, else ICU's -- a case-ignorable
+                // keeps `after a cased letter`, a cased one sets it.
+                if (after >= 0) {
+                    greek = after;
+                } else if (cmIgnorable(cp) == 1) {
+                    greek &= 1;
                 } else {
-                    cmMap(kind, cp, out);
+                    greek = cmCased(cp);
                 }
+                // AND PAST WHAT A RULE FOLDED IN, a U+0307 after `I`.
+                i += extra;
+                i += 1;
             }
-            if (took > 0) {
-                extra = took;
-            }
-            // THEN THE WIDTH AND THE KANA, over every code point the
-            // case mapping wrote -- css-text-3 applies them after it.
-            int fw = (whole / 4) % 2;
-            int fk = (whole / 8) % 2;
-            int w = start;
-            while (w < nome.Port.cellsLen(out)) {
-                if (fw == 1) {
-                    nome.Port.cellsSet(out, w, cmFullWidth(nome.Port.cellsAt(out, w)));
-                }
-                if (fk == 1) {
-                    nome.Port.cellsSet(out, w, cmKana(nome.Port.cellsAt(out, w)));
-                }
-                w += 1;
-            }
-            int added = nome.Port.cellsLen(out) - start;
-            int k = 0;
-            while (k < added) {
-                nome.Port.cellsPush(owned, nome.Port.cellsAt(owner, i));
-                k += 1;
-            }
-            // AND THE GREEK STATE for the next character: what the
-            // Greek rules answered, else ICU's -- a case-ignorable
-            // keeps `after a cased letter`, a cased one sets it.
-            if (after >= 0) {
-                greek = after;
-            } else if (cmIgnorable(cp) == 1) {
-                greek &= 1;
-            } else {
-                greek = cmCased(cp);
-            }
-            // AND PAST WHAT A RULE FOLDED IN, a U+0307 after `I`.
-            i += extra;
-            i += 1;
         }
         return nome.Port.cellsLen(out);
     }

@@ -257,3 +257,35 @@
     (assert-eq (greek 940 -1 -1 -1 out (tt-uppercase)) 1
                "without the language")
     (assert-eq (cells-at out 0) 902 "ά is Ά")))
+
+;; D1510: A CHARACTER NO MODE TOUCHES IS COPIED, and the Greek state it sets
+;; is kept whenever a Greek uppercase follows. An untransformed `ε` before a
+;; `ή` under `lang=el` uppercase is a cased letter, so the `ή` is in a word and
+;; loses its tonos (Η); an untransformed space leaves it alone, so it keeps it
+;; (Ή). Plain characters around a transformed one are themselves, each with
+;; its own owner.
+(deftest test-a-plain-character-is-copied-and-still-cased
+  (let [^:mut ^Cells para (new-cells) ^:mut ^Cells modes (new-cells)
+        ^:mut ^Cells owner (new-cells) ^:mut ^Cells out (new-cells)
+        ^:mut ^Cells owned (new-cells)
+        ^I32 el (+ (tt-uppercase) (tt-lang-el))]
+    (fill para modes owner 949 (tt-none))
+    (fill para modes owner 942 el)
+    (assert-eq (cm-transform modes para owner out owned) 2 "two out")
+    (assert-eq (cells-at out 0) 949 "the plain epsilon is itself")
+    (assert-eq (cells-at out 1) 919 "and the eta after it is in a word: H")
+    (cells-drop para 0) (cells-drop modes 0) (cells-drop owner 0)
+    (fill para modes owner 32 (tt-none))
+    (fill para modes owner 942 el)
+    (cm-transform modes para owner out owned)
+    (assert-eq (cells-at out 1) 905 "after a space it keeps its tonos")
+    (cells-drop para 0) (cells-drop modes 0) (cells-drop owner 0)
+    (cells-push para 120) (cells-push modes (tt-none)) (cells-push owner 7)
+    (cells-push para 223) (cells-push modes (tt-uppercase)) (cells-push owner 8)
+    (cells-push para 121) (cells-push modes (tt-none)) (cells-push owner 9)
+    (assert-eq (cm-transform modes para owner out owned) 4 "x SS y")
+    (assert-eq (cells-at out 0) 120 "x is x")
+    (assert-eq (cells-at out 3) 121 "y is y")
+    (assert-eq (cells-at owned 0) 7 "x keeps its owner")
+    (assert-eq (cells-at owned 2) 8 "the second S is the sharp s's")
+    (assert-eq (cells-at owned 3) 9 "and y keeps its own")))

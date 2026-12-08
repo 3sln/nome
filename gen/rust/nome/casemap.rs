@@ -681,102 +681,127 @@ pub(crate) fn cm_greek_upper(para: &mut crate::port::Cells, i: i32, state: i32, 
     }
     return next + (4 * (k - (i + 1)));
 }
+pub fn cm_plain(modes: &mut crate::port::Cells, n: i32) -> i32 {
+    // 1 when none of the first `n` modes is a Greek uppercase -- the
+    // one rule that reads the state the characters before it leave
+    // (`cm-greek-upper`) -- so a character no mode touches can be
+    // copied without the state it would set.
+    let mut i: i32 = 0;
+    while i < n {
+        let whole: i32 = crate::port::cells_at(modes, i);
+        if ((whole % 4) == tt_uppercase()) && (((whole / 16) % 4) == 3) {
+            return 0;
+        }
+        i += 1;
+    }
+    return 1;
+}
 pub fn cm_transform(modes: &mut crate::port::Cells, para: &mut crate::port::Cells, owner: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut owned: &mut crate::port::Cells) -> i32 {
     // `para` transformed character by character by `modes` -- one
     // `tt-*` per character, each its own inline's -- into `out`, with
     // each output character's owner in `owned`. Answers the length.
+    // D1510: A CHARACTER NO MODE TOUCHES IS COPIED (`cm-plain`): no
+    // case, no width, no kana, so it is itself and its owner's, and the
+    // Greek state it would set is read only by a Greek uppercase.
     crate::port::cells_drop(out, 0);
     crate::port::cells_drop(owned, 0);
     let n: i32 = crate::port::cells_len(para);
+    let plain: i32 = cm_plain(modes, n);
     let mut i: i32 = 0;
     let mut greek: i32 = 0;
     while i < n {
-        let cp: i32 = crate::port::cells_at(para, i);
-        let mut extra: i32 = 0;
-        let mut after: i32 = -1;
-        let whole: i32 = crate::port::cells_at(modes, i);
-        let m: i32 = whole % 4;
-        let start: i32 = crate::port::cells_len(out);
-        let mut kind: i32 = -1;
-        if m == tt_uppercase() {
-            kind = cm_upper();
-        }
-        if m == tt_lowercase() {
-            kind = cm_lower();
-        }
-        if m == tt_capitalize() {
-            if cm_letter(cp) == 1 {
-                if i == 0 {
-                    kind = cm_title();
-                } else if cm_word_part(crate::port::cells_at(para, i - 1)) == 0 {
-                    kind = cm_title();
+        if (plain == 1) && ((crate::port::cells_at(modes, i) % 16) == 0) {
+            crate::port::cells_push(out, crate::port::cells_at(para, i));
+            crate::port::cells_push(owned, crate::port::cells_at(owner, i));
+            i += 1;
+        } else {
+            let cp: i32 = crate::port::cells_at(para, i);
+            let mut extra: i32 = 0;
+            let mut after: i32 = -1;
+            let whole: i32 = crate::port::cells_at(modes, i);
+            let m: i32 = whole % 4;
+            let start: i32 = crate::port::cells_len(out);
+            let mut kind: i32 = -1;
+            if m == tt_uppercase() {
+                kind = cm_upper();
+            }
+            if m == tt_lowercase() {
+                kind = cm_lower();
+            }
+            if m == tt_capitalize() {
+                if cm_letter(cp) == 1 {
+                    if i == 0 {
+                        kind = cm_title();
+                    } else if cm_word_part(crate::port::cells_at(para, i - 1)) == 0 {
+                        kind = cm_title();
+                    }
                 }
             }
-        }
-        // AND FINAL SIGMA (D910), the one conditional mapping
-        // that needs no language: a capital sigma ending a word
-        // lowercases to `ς`.
-        // AND THE LANGUAGE'S OWN RULES FIRST (D911), which answer
-        // how many more source characters they took, or -1.
-        let lang: i32 = (whole / 16) % 4;
-        let mut took: i32 = -1;
-        if (lang == 3) && (kind == cm_upper()) {
-            let g: i32 = cm_greek_upper(para, i, greek, out);
-            if g >= 0 {
-                took = g / 4;
-                after = g % 4;
+            // AND FINAL SIGMA (D910), the one conditional mapping
+            // that needs no language: a capital sigma ending a word
+            // lowercases to `ς`.
+            // AND THE LANGUAGE'S OWN RULES FIRST (D911), which answer
+            // how many more source characters they took, or -1.
+            let lang: i32 = (whole / 16) % 4;
+            let mut took: i32 = -1;
+            if (lang == 3) && (kind == cm_upper()) {
+                let g: i32 = cm_greek_upper(para, i, greek, out);
+                if g >= 0 {
+                    took = g / 4;
+                    after = g % 4;
+                }
             }
-        }
-        if (kind >= 0) && (after < 0) {
-            if (lang > 0) && (lang < 3) {
-                took = cm_lang(lang, kind, para, i, out);
+            if (kind >= 0) && (after < 0) {
+                if (lang > 0) && (lang < 3) {
+                    took = cm_lang(lang, kind, para, i, out);
+                }
             }
-        }
-        if took < 0 {
-            if kind < 0 {
-                crate::port::cells_push(out, cp);
-            } else if (kind == cm_lower()) && ((cp == 931) && (cm_final_sigma(para, i) == 1)) {
-                crate::port::cells_push(out, 962);
+            if took < 0 {
+                if kind < 0 {
+                    crate::port::cells_push(out, cp);
+                } else if (kind == cm_lower()) && ((cp == 931) && (cm_final_sigma(para, i) == 1)) {
+                    crate::port::cells_push(out, 962);
+                } else {
+                    cm_map(kind, cp, out);
+                }
+            }
+            if took > 0 {
+                extra = took;
+            }
+            // THEN THE WIDTH AND THE KANA, over every code point the
+            // case mapping wrote -- css-text-3 applies them after it.
+            let fw: i32 = (whole / 4) % 2;
+            let fk: i32 = (whole / 8) % 2;
+            let mut w: i32 = start;
+            while w < crate::port::cells_len(out) {
+                if fw == 1 {
+                    crate::port::cells_set(out, w, cm_full_width(crate::port::cells_at(out, w)));
+                }
+                if fk == 1 {
+                    crate::port::cells_set(out, w, cm_kana(crate::port::cells_at(out, w)));
+                }
+                w += 1;
+            }
+            let added: i32 = crate::port::cells_len(out) - start;
+            let mut k: i32 = 0;
+            while k < added {
+                crate::port::cells_push(owned, crate::port::cells_at(owner, i));
+                k += 1;
+            }
+            // AND THE GREEK STATE for the next character: what the
+            // Greek rules answered, else ICU's -- a case-ignorable
+            // keeps `after a cased letter`, a cased one sets it.
+            if after >= 0 {
+                greek = after;
+            } else if cm_ignorable(cp) == 1 {
+                greek &= 1;
             } else {
-                cm_map(kind, cp, out);
+                greek = cm_cased(cp);
             }
+            // AND PAST WHAT A RULE FOLDED IN, a U+0307 after `I`.
+            i += extra;
+            i += 1;
         }
-        if took > 0 {
-            extra = took;
-        }
-        // THEN THE WIDTH AND THE KANA, over every code point the
-        // case mapping wrote -- css-text-3 applies them after it.
-        let fw: i32 = (whole / 4) % 2;
-        let fk: i32 = (whole / 8) % 2;
-        let mut w: i32 = start;
-        while w < crate::port::cells_len(out) {
-            if fw == 1 {
-                crate::port::cells_set(out, w, cm_full_width(crate::port::cells_at(out, w)));
-            }
-            if fk == 1 {
-                crate::port::cells_set(out, w, cm_kana(crate::port::cells_at(out, w)));
-            }
-            w += 1;
-        }
-        let added: i32 = crate::port::cells_len(out) - start;
-        let mut k: i32 = 0;
-        while k < added {
-            crate::port::cells_push(owned, crate::port::cells_at(owner, i));
-            k += 1;
-        }
-        // AND THE GREEK STATE for the next character: what the
-        // Greek rules answered, else ICU's -- a case-ignorable
-        // keeps `after a cased letter`, a cased one sets it.
-        if after >= 0 {
-            greek = after;
-        } else if cm_ignorable(cp) == 1 {
-            greek &= 1;
-        } else {
-            greek = cm_cased(cp);
-        }
-        // AND PAST WHAT A RULE FOLDED IN, a U+0307 after `I`.
-        i += extra;
-        i += 1;
     }
     return crate::port::cells_len(out);
 }

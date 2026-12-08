@@ -1131,6 +1131,15 @@ pub fn pa_retab(text: &mut crate::port::Cells, mut buf: &mut crate::port::Cells,
     if tabw <= 0 {
         return 0;
     }
+    // D1510: NO TAB, NOTHING TO MEASURE AGAIN -- and no line table to
+    // build for a paragraph that has none, which is nearly every one.
+    let mut t9: i32 = 0;
+    while (t9 < chars) && (crate::port::cells_at(text, t9) != 9) {
+        t9 += 1;
+    }
+    if t9 == chars {
+        return 0;
+    }
     let cline: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let pens: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut ok: i32 = 1;

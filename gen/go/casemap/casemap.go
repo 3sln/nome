@@ -726,6 +726,23 @@ func cmGreekUpper(para *port.Cells, i int32, state int32, out *port.Cells) int32
 	return next + (4 * (k - (i + 1)))
 }
 
+func CmPlain(modes *port.Cells, n int32) int32 {
+	modesV := modes.V
+	// 1 when none of the first `n` modes is a Greek uppercase -- the
+	// one rule that reads the state the characters before it leave
+	// (`cm-greek-upper`) -- so a character no mode touches can be
+	// copied without the state it would set.
+	var i int32 = 0
+	for i < n {
+		var whole int32 = modesV[i]
+		if ((whole % 4) == TtUppercase()) && (((whole / 16) % 4) == 3) {
+			return 0
+		}
+		i += 1
+	}
+	return 1
+}
+
 func CmTransform(modes *port.Cells, para *port.Cells, owner *port.Cells, out *port.Cells, owned *port.Cells) int32 {
 	modesV := modes.V
 	paraV := para.V
@@ -733,98 +750,108 @@ func CmTransform(modes *port.Cells, para *port.Cells, owner *port.Cells, out *po
 	// `para` transformed character by character by `modes` -- one
 	// `tt-*` per character, each its own inline's -- into `out`, with
 	// each output character's owner in `owned`. Answers the length.
+	// D1510: A CHARACTER NO MODE TOUCHES IS COPIED (`cm-plain`): no
+	// case, no width, no kana, so it is itself and its owner's, and the
+	// Greek state it would set is read only by a Greek uppercase.
 	port.CellsDrop(out, 0)
 	port.CellsDrop(owned, 0)
 	var n int32 = int32(len(paraV))
+	var plain int32 = CmPlain(modes, n)
 	var i int32 = 0
 	var greek int32 = 0
 	for i < n {
-		var cp int32 = paraV[i]
-		var extra int32 = 0
-		var after int32 = -1
-		var whole int32 = modesV[i]
-		var m int32 = whole % 4
-		var start int32 = port.CellsLen(out)
-		var kind int32 = -1
-		if m == TtUppercase() {
-			kind = CmUpper()
-		}
-		if m == TtLowercase() {
-			kind = CmLower()
-		}
-		if m == TtCapitalize() {
-			if cmLetter(cp) == 1 {
-				if i == 0 {
-					kind = CmTitle()
-				} else if cmWordPart(paraV[i-1]) == 0 {
-					kind = CmTitle()
+		if (plain == 1) && ((modesV[i] % 16) == 0) {
+			port.CellsPush(out, paraV[i])
+			port.CellsPush(owned, ownerV[i])
+			i += 1
+		} else {
+			var cp int32 = paraV[i]
+			var extra int32 = 0
+			var after int32 = -1
+			var whole int32 = modesV[i]
+			var m int32 = whole % 4
+			var start int32 = port.CellsLen(out)
+			var kind int32 = -1
+			if m == TtUppercase() {
+				kind = CmUpper()
+			}
+			if m == TtLowercase() {
+				kind = CmLower()
+			}
+			if m == TtCapitalize() {
+				if cmLetter(cp) == 1 {
+					if i == 0 {
+						kind = CmTitle()
+					} else if cmWordPart(paraV[i-1]) == 0 {
+						kind = CmTitle()
+					}
 				}
 			}
-		}
-		// AND FINAL SIGMA (D910), the one conditional mapping
-		// that needs no language: a capital sigma ending a word
-		// lowercases to `ς`.
-		// AND THE LANGUAGE'S OWN RULES FIRST (D911), which answer
-		// how many more source characters they took, or -1.
-		var lang int32 = (whole / 16) % 4
-		var took int32 = -1
-		if (lang == 3) && (kind == CmUpper()) {
-			var g int32 = cmGreekUpper(para, i, greek, out)
-			if g >= 0 {
-				took = g / 4
-				after = g % 4
+			// AND FINAL SIGMA (D910), the one conditional mapping
+			// that needs no language: a capital sigma ending a word
+			// lowercases to `ς`.
+			// AND THE LANGUAGE'S OWN RULES FIRST (D911), which answer
+			// how many more source characters they took, or -1.
+			var lang int32 = (whole / 16) % 4
+			var took int32 = -1
+			if (lang == 3) && (kind == CmUpper()) {
+				var g int32 = cmGreekUpper(para, i, greek, out)
+				if g >= 0 {
+					took = g / 4
+					after = g % 4
+				}
 			}
-		}
-		if (kind >= 0) && (after < 0) {
-			if (lang > 0) && (lang < 3) {
-				took = cmLang(lang, kind, para, i, out)
+			if (kind >= 0) && (after < 0) {
+				if (lang > 0) && (lang < 3) {
+					took = cmLang(lang, kind, para, i, out)
+				}
 			}
-		}
-		if took < 0 {
-			if kind < 0 {
-				port.CellsPush(out, cp)
-			} else if (kind == CmLower()) && ((cp == 931) && (cmFinalSigma(para, i) == 1)) {
-				port.CellsPush(out, 962)
+			if took < 0 {
+				if kind < 0 {
+					port.CellsPush(out, cp)
+				} else if (kind == CmLower()) && ((cp == 931) && (cmFinalSigma(para, i) == 1)) {
+					port.CellsPush(out, 962)
+				} else {
+					CmMap(kind, cp, out)
+				}
+			}
+			if took > 0 {
+				extra = took
+			}
+			// THEN THE WIDTH AND THE KANA, over every code point the
+			// case mapping wrote -- css-text-3 applies them after it.
+			var fw int32 = (whole / 4) % 2
+			var fk int32 = (whole / 8) % 2
+			var w int32 = start
+			for w < port.CellsLen(out) {
+				if fw == 1 {
+					port.CellsSet(out, w, cmFullWidth(port.CellsAt(out, w)))
+				}
+				if fk == 1 {
+					port.CellsSet(out, w, cmKana(port.CellsAt(out, w)))
+				}
+				w += 1
+			}
+			var added int32 = port.CellsLen(out) - start
+			var k int32 = 0
+			for k < added {
+				port.CellsPush(owned, ownerV[i])
+				k += 1
+			}
+			// AND THE GREEK STATE for the next character: what the
+			// Greek rules answered, else ICU's -- a case-ignorable
+			// keeps `after a cased letter`, a cased one sets it.
+			if after >= 0 {
+				greek = after
+			} else if cmIgnorable(cp) == 1 {
+				greek &= 1
 			} else {
-				CmMap(kind, cp, out)
+				greek = cmCased(cp)
 			}
+			// AND PAST WHAT A RULE FOLDED IN, a U+0307 after `I`.
+			i += extra
+			i += 1
 		}
-		if took > 0 {
-			extra = took
-		}
-		// THEN THE WIDTH AND THE KANA, over every code point the
-		// case mapping wrote -- css-text-3 applies them after it.
-		var fw int32 = (whole / 4) % 2
-		var fk int32 = (whole / 8) % 2
-		var w int32 = start
-		for w < port.CellsLen(out) {
-			if fw == 1 {
-				port.CellsSet(out, w, cmFullWidth(port.CellsAt(out, w)))
-			}
-			if fk == 1 {
-				port.CellsSet(out, w, cmKana(port.CellsAt(out, w)))
-			}
-			w += 1
-		}
-		var added int32 = port.CellsLen(out) - start
-		var k int32 = 0
-		for k < added {
-			port.CellsPush(owned, ownerV[i])
-			k += 1
-		}
-		// AND THE GREEK STATE for the next character: what the
-		// Greek rules answered, else ICU's -- a case-ignorable
-		// keeps `after a cased letter`, a cased one sets it.
-		if after >= 0 {
-			greek = after
-		} else if cmIgnorable(cp) == 1 {
-			greek &= 1
-		} else {
-			greek = cmCased(cp)
-		}
-		// AND PAST WHAT A RULE FOLDED IN, a U+0307 after `I`.
-		i += extra
-		i += 1
 	}
 	return port.CellsLen(out)
 }

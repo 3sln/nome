@@ -1,0 +1,17 @@
+[
+ {"name": "D1510-1 cm-plain always 1 (Greek state dropped after a plain character)",
+  "file": "kin/casemap.kin",
+  "old": "        (if (and (== (rem whole 4) (tt-uppercase)) (== (rem (quot whole 16) 4) 3))\n          (return 0))",
+  "new": "        (if (and (== (rem whole 4) (tt-uppercase)) (== (rem (quot whole 16) 4) 9))\n          (return 0))",
+  "gate": "kin/scripts/cap 900 kin/scripts/unit go"},
+ {"name": "D1510-2 every character copied when plain (mode test dropped)",
+  "file": "kin/casemap.kin",
+  "old": "      (if (and (== plain 1) (== (rem (cells-at modes i) 16) 0))",
+  "new": "      (if (and (== plain 1) (>= (rem (cells-at modes i) 16) 0))",
+  "gate": "kin/scripts/cap 900 kin/scripts/unit go"},
+ {"name": "D1510-3 pa-retab returns before measuring a paragraph with a tab",
+  "file": "kin/para.kin",
+  "old": "      (if (== t9 chars)\n        (return 0)))",
+  "new": "      (if (>= t9 0)\n        (return 0)))",
+  "gate": "kin/scripts/cap 900 kin/scripts/unit go"}
+]

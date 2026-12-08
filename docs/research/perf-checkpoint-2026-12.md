@@ -1468,3 +1468,177 @@ executor split is at 90% of its own 1.8x cap. B21's next gain is serial work
 at every thread count (items 1-3), not another executor slice, and none of it
 is a small byte-identical step the way PP4 and PP5 were: each wants §13-§15's
 measure-then-design treatment before any code.
+
+## 17. Serial hot spots after checkpoint 6b (D1510)
+
+§16.7 ranked the serial residual by its share of the 8-thread wall. This
+section profiles the top two, the style and box tables and the text pass's
+serial walk, line by line, for work a render does and does not need, before
+any code. A gain here is serial and holds at every thread count. Raw profiles,
+scripts and benchmark samples are in [data/d1510/](data/d1510/).
+
+### 17.1 Method
+
+- **Builds.** `kin/scripts/driver build` of main 1d28cd39 (D1507), and one
+  tree a change. The benchmark harnesses are `bench/path10x/native.sh`'s
+  (serial: no executor).
+- **Line attribution, Go.** A copy of `smalldocsgo.go` with
+  `runtime/pprof` (`data/d1510/goprof.go`), ten book48 renders and four
+  realistic48 renders a process, default collector. Darwin's profiler
+  over-weights system calls (§11), so `port.executionThreadID` is ignored.
+- **Attribution, Rust.** macOS `sample` at 1 ms on an uninstrumented
+  `stages.rs` build (`-C opt-level=3 -C codegen-units=1 -g`), three book192
+  and three realistic48 renders a process, folded into inclusive shares by
+  `data/d1510/incl.py` and into callers by `callers.py`. D1500's timers
+  (`instrument.py`) give the call counts only: on Darwin each timer is a
+  `thread_selfusage` call, and they were 12% of the samples of an
+  instrumented book192, so their shares of small functions are inflated.
+- **Measurement.** `bench/path10x/compare.py`, one warm-up and interleaved
+  rounds, median retired instructions (`/usr/bin/time -l`, Go with
+  `GOGC=off`) and CPU; every cell keeps its page and byte counts.
+
+### 17.2 Where a serial book goes (Rust, inclusive share of samples)
+
+| Where | book192 | realistic48 |
+|---|---:|---:|
+| the projection (`pj_project`) | 48.2% | 72.9% |
+| the text pass (`tp_text_pass_lift`) | 32.4% | 38.8% |
+| of it, the paragraphs (`tp_paragraph`) | 24.8% | 31.6% |
+| of those, `cm_transform` (`text-transform`, every character) | 3.0% | 3.6% |
+| of those, the first face lookup of an element (`tf_face_of`) | 2.4% | |
+| the frame path (`fl_run`, plus `fg_adjust` in `pj_run`) | 0 | 17.9% + 5.0% |
+| emit | 22.2% | 15.6% |
+| the box tree (`Document::box_tree`: generated content, the table) | 13.9% | 6.3% |
+| of it, the computed-text table (`Document::used`) | 9.1% | 3.8% |
+| of that, style sharing's copies (`sy_fill`) | 4.8% | 2.6% |
+| of that, the viewport settle (`uf_used_fill`) | 2.8% | |
+| generated content (`gn_generate`) | 3.3% | 2.1% |
+| the layout facts (`lo_layout_facts`) | 7.5% | 2.9% |
+| the cascade (`Engine::cascade`) | 3.7% | |
+| `kw_index` (keyword lookups, everywhere) | 5.3% | 3.1% |
+| `ut_at` (computed-text row lookups, everywhere) | 4.1% | 2.4% |
+
+### 17.3 Findings: the text pass
+
+1. **`cm-transform` runs the case mapping on every character** (3.0% of a
+   book, 3.6% of realistic48; Go: 0.53 s of book48's 18.4 s of samples, 77%
+   of `tp-para-text-of`). A paragraph's text goes through it whatever its
+   `text-transform`: for each character the case and width rules are asked,
+   and then ICU's Greek state for the next character is set from
+   `cm-ignorable` and `cm-cased`, two binary searches of the UCD class table.
+   The state is read only by a Greek uppercase (`cm-greek-upper`). With
+   `text-transform: none` (nearly every character of every document) the
+   answer is the character and its owner. **Fixed in D1510.**
+2. **`pa-retab` builds a line table for every paragraph** whose `tab-size`
+   is positive (all of them, by default), one cell a character, to find the
+   tabs again on wrapped lines, and finds none (Go: 0.11 s of 18.4 s, 0.6%).
+   **Fixed in D1510.**
+3. **`tf-face-of`'s first lookup of each element** (2.4% of book192): the
+   memo is per element, so every element tokenizes its `font` texts and runs
+   `fp-choose`, though elements of one style class ask the same question.
+   A memo by the interned texts it reads would serve them all. Not built here
+   (the key is five texts and the inherited weight; under 2.4%).
+4. **`pa-context`** is asked about 355,000 times a book48 render (each box
+   once a pass, again by the paragraph, again by the intrinsic folds), but
+   costs about 0.2 µs a call; with no timer around it, it is under 1%.
+   **`tp-inline-block-metrics`** (170,000 calls) returns at its first test
+   for every box but an inline-level one. Neither is worth an arena of its
+   own.
+5. **What is left is the paragraphs' own work**: line fitting
+   (`tp_para_lines` 9.3%), runs (5.0%), shaping (3.7%), the line index and
+   intrinsic sizes. Each paragraph is broken about 1.2 times in a render
+   (14,624 breaks against 21,385 replays and 11,569 geometry reuses in
+   book48's three passes), so the cache already holds.
+
+### 17.4 Findings: the style and box tables
+
+1. **`sy-copy` walks each slot's writer distance up the tree** (`sy_fill`
+   4.8% of book192, Go 1.6%): every node that shares its class's rows gets
+   125 slots, and for each the writer is found by stepping `d` parents from
+   the node, so a node three levels under the `<body>` that wrote its font
+   walks 125 times. The ancestors are the same for every slot. Built,
+   measured and not landed (§17.7).
+2. **The sparse footer's second build** (`su_row_text`/`su_value`, 1.2%):
+   the `used()` after generated content rebuilds every node's optional
+   values, not only the new nodes'. Building only the new nodes would be
+   correct only if no older node's answer can change, which a wrapper that
+   re-parents existing nodes (`::first-letter`) can break. Not built.
+3. **`kw-index` everywhere** (5.3%): `ut-word` re-reads an interned
+   text's keyword on every call (the layout facts, page geometry, edges,
+   `ut-rtl`, `ut-white-space`), and only BA8's memo callers keep the answer.
+   A memo keyed by the text's start needs an arena in every reader. Not
+   built; the largest item in this section, and spread over thirty callers.
+4. **`ut-at`** (4.1%): called from per-box readers (paint inputs,
+   `ut-blank`, `ut-container-type`, `ht-active`, `ut-clip-active`, `uf-mark`);
+   a slot past the dense 125 is a binary search of the sparse footer, and a
+   dense one a read at a random node of an arena of 375 cells a node (74 MB
+   for book48's 49,461 nodes). Its count, not its length, is the cost. Not
+   built.
+5. **`gn-generate`** (3.3%: `gn-li-values` parses `display` and the counter
+   properties of every element) and **the viewport settle** (2.8%) are
+   order-dependent and under the bar for this section.
+
+### 17.5 Findings: the frame path (ranked, not built)
+
+Realistic48, Rust samples (`fl_run` 17.9% and `fg_adjust` 5.0% of a serial
+render, 5 rounds):
+
+1. **Each frame's layout** (`fl_layout` → `bl_layout_body`, 11.1%): the
+   layout itself, a page at a time; BA10's frame-path slice (D1490's ≤6.5%)
+   is the known cut.
+2. **The layout model rebuilt twice a frame** (`fg_layout_model` 7.1%: 4.1%
+   from `fg_adjust`, 3.0% from `fl_run`): with tables or tracks and a width
+   other than the nominal one, it restores the whole model from the raw copy
+   (`fg_restore` 4.7%, every box's head, `mm_head_at` 2.0% of it) and redoes
+   the table and track widths, for each distinct frame geometry, in both
+   callers. Keeping the restored model across the two, or restoring only the
+   boxes the frame holds, is the largest waste in the path.
+3. **The footnote area's style** (`fa_style` 1.8%, `fa_box` 1.7%): a small
+   DOM and box model built from the `@footnote` rules once a page, though the
+   pages of a chapter share one rule set; a memo by the page's margin
+   context would serve them.
+4. **Growth** (`finish_grow`/`realloc` 0.7% inside `fl_run`, 3.3% overall
+   in realistic48): arenas grown a push at a time.
+
+### 17.6 D1510: the characters no mode touches
+
+`cm-transform` copies a character whose mode is nought below its language
+bits (no case, no width, no kana) with its owner, and sets no Greek state for
+it when the paragraph has no Greek uppercase (`cm-plain`, the one rule that
+reads the state). `pa-retab` returns nought before it builds its line table
+when the paragraph holds no tab. Both answers are the old ones by
+construction. Laws: `casemaptest`'s plain-character case (an untransformed
+`ε` before a Greek-uppercase `ή` still puts it in a word, Η, and a space does
+not, Ή; plain characters around `ß` keep their owners). Three mutants turn
+`bb unit` red ([data/d1510/mutations-d1510.txt](data/d1510/mutations-d1510.txt)).
+
+Median retired instructions (G) and CPU of three interleaved rounds after a
+warm-up, main (1d28cd39) against D1510; every cell's bytes are the same:
+
+| Workload | Rust instr | Δ | Rust CPU Δ | Go instr | Δ | Go CPU Δ |
+|---|---:|---:|---:|---:|---:|---:|
+| book12 | 4.573 → 4.418 | -3.4% | -3.4% | 7.662 → 7.410 | -3.3% | -3.8% |
+| book48 | 17.816 → 17.222 | -3.3% | -3.4% | 29.712 → 28.701 | -3.4% | -3.0% |
+| book192 | 73.605 → 71.048 | -3.5% | -3.2% | 122.249 → 118.331 | -3.2% | -1.4% |
+| realistic12 | 9.157 → 8.868 | -3.2% | -2.8% | 16.002 → 15.521 | -3.0% | -2.2% |
+| realistic48 | 37.131 → 35.922 | -3.3% | -4.8% | 63.903 → 61.926 | -3.1% | -3.1% |
+| mixed (200) | 12.313 → 12.219 | -0.8% | +0.8% | 21.091 → 20.894 | -0.9% | -0.4% |
+| invoices (100) | 8.007 → 7.950 | -0.7% | +0.2% | 13.796 → 13.693 | -0.7% | -0.4% |
+
+The small documents' CPU cells are inside the sitting's spread (load 7-12);
+their instructions fall 0.7-0.9%.
+
+### 17.7 Built and not landed: `sy-copy`'s ancestors found once a node
+
+`sy-copy-anc` kept the node and its ancestors up to the deepest distance
+asked in a scratch arena `sy-fill` hands every copy, so a slot's writer was
+one read, and read the representative's rows from its first slot's offset.
+Same bytes. Against D1510 (three rounds, median instructions): Rust book12
++0.1%, book48 +0.4%, book192 -0.1%, realistic12 +0.5%, realistic48 +0.1%,
+mixed -0.1%, invoices -0.3%; Go book12 -0.9%, book48 -1.0% (the rest of the
+Go rounds were stopped there). Rust's optimizer had already made the walk
+cheap; what `sy_fill`'s 4.8% pays for is the 375 cells a node it writes and
+the classification's hashes, which no change of the walk reaches. Under the
+bar in the host the books are measured on, so not landed
+([data/d1510/bench-sycopy-not-landed.txt](data/d1510/bench-sycopy-not-landed.txt)).
+

@@ -269,3 +269,42 @@ fn test_greek_uppercase_drops_accents() {
     crate::port::assert_eq(greek(940, -1, -1, -1, out, tt_uppercase()), 1, "without the language");
     crate::port::assert_eq(crate::port::cells_at(out, 0), 902, "ά is Ά");
 }
+#[test]
+fn test_a_plain_character_is_copied_and_still_cased() {
+    let mut para: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut modes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut owner: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut owned: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let el: i32 = tt_uppercase() + tt_lang_el();
+    fill(para, modes, owner, 949, tt_none());
+    fill(para, modes, owner, 942, el);
+    crate::port::assert_eq(cm_transform(modes, para, owner, out, owned), 2, "two out");
+    crate::port::assert_eq(crate::port::cells_at(out, 0), 949, "the plain epsilon is itself");
+    crate::port::assert_eq(crate::port::cells_at(out, 1), 919, "and the eta after it is in a word: H");
+    crate::port::cells_drop(para, 0);
+    crate::port::cells_drop(modes, 0);
+    crate::port::cells_drop(owner, 0);
+    fill(para, modes, owner, 32, tt_none());
+    fill(para, modes, owner, 942, el);
+    cm_transform(modes, para, owner, out, owned);
+    crate::port::assert_eq(crate::port::cells_at(out, 1), 905, "after a space it keeps its tonos");
+    crate::port::cells_drop(para, 0);
+    crate::port::cells_drop(modes, 0);
+    crate::port::cells_drop(owner, 0);
+    crate::port::cells_push(para, 120);
+    crate::port::cells_push(modes, tt_none());
+    crate::port::cells_push(owner, 7);
+    crate::port::cells_push(para, 223);
+    crate::port::cells_push(modes, tt_uppercase());
+    crate::port::cells_push(owner, 8);
+    crate::port::cells_push(para, 121);
+    crate::port::cells_push(modes, tt_none());
+    crate::port::cells_push(owner, 9);
+    crate::port::assert_eq(cm_transform(modes, para, owner, out, owned), 4, "x SS y");
+    crate::port::assert_eq(crate::port::cells_at(out, 0), 120, "x is x");
+    crate::port::assert_eq(crate::port::cells_at(out, 3), 121, "y is y");
+    crate::port::assert_eq(crate::port::cells_at(owned, 0), 7, "x keeps its owner");
+    crate::port::assert_eq(crate::port::cells_at(owned, 2), 8, "the second S is the sharp s's");
+    crate::port::assert_eq(crate::port::cells_at(owned, 3), 9, "and y keeps its own");
+}

@@ -1024,6 +1024,13 @@
         ^:mut ^I32 line 0]
     (if (<= tabw 0)
       (return 0))
+    (comment "D1510: NO TAB, NOTHING TO MEASURE AGAIN -- and no line table to")
+    (comment "build for a paragraph that has none, which is nearly every one.")
+    (let [^:mut ^I32 t9 0]
+      (while (and (< t9 chars) (!= (cells-at text t9) 9))
+        (set t9 (+ t9 1)))
+      (if (== t9 chars)
+        (return 0)))
     ;; ONE WALK WHEN THE LINES ARE DISJOINT (D1202): each line walked the
     ;; whole buffer for its own glyphs. A glyph's line is its cluster's, and
     ;; each line's pen still advances over its own glyphs in buffer order, so
