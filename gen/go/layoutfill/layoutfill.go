@@ -1048,6 +1048,16 @@ func loFactsRow(boxes *port.Cells, nodes *port.Cells, source *port.Cells, presen
 			blocklayout.BmSetExplicitMin(model, row)
 		}
 	}
+	// D1528: and the block axis's: `min-height: 0` says nought too.
+	var explicitBslot int32 = usedtext.UsMinHeight()
+	if wm.WmVertical(mode) == 1 {
+		explicitBslot = usedtext.UsMinWidth()
+	}
+	if usedtext.UtBlank(t, rows, el, explicitBslot) == 0 {
+		if lengthattach.MpAutoMin(t, rows, el, explicitBslot) == 0 {
+			blocklayout.BmSetExplicitMinBlock(model, row)
+		}
+	}
 	var block int32 = 0
 	var hauto int32 = 0
 	var hzero int32 = 0

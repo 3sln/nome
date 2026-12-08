@@ -1,0 +1,40 @@
+D1527/D1528 mutants: each applied to kin/blocklayout.kin, emitted, and local bb engine D152 -v (M9: D1433); the text of each is in the table below.
+M1 exit 1   engine: 35 of 39 (89.7%) 4 failing rows:     D1527 a 100px grid row's item overflow continues, the paragraph after it at 100px|    D1527 an item in the second 50px row stays on page one beside the first row's overflow|    D1527 and a 100px grid row's|    D1528 and an auto-height grid's|
+M2 exit 1   engine: 38 of 39 (97.4%) 1 failing rows:     D1527 a 100px grid whose 350px row passes the page keeps its height, a finished item 0 tall on page two|
+M3 exit 1  0 failing rows: 
+M4 exit 1   engine: 37 of 39 (94.9%) 2 failing rows:     D1527 a 100px row's item with its own 350px height is sliced over page two|    D1527 and a 100px grid row's|
+M5 exit 1   engine: 37 of 39 (94.9%) 2 failing rows:     D1527 a 100px row's item with its own 350px height is sliced over page two|    D1527 and a 100px grid row's|
+M6 exit 0   engine: 39 of 39 (100.0%) 0 failing rows: 
+M7 exit 1   engine: 38 of 39 (97.4%) 1 failing rows:     D1528 min-height:0 on the shell's main leaves the header its 20px|
+M8 exit 0   engine: 39 of 39 (100.0%) 0 failing rows: 
+M6 exit 0   engine: 40 of 40 (100.0%) 0 failing rows: 
+M6b exit 1   engine: 36 of 40 (90.0%) 4 failing rows:     D1528 an auto-height column's item overflow continues, the spent column 0 tall on page two|    D1528 and an auto-height row's|    D1528 and an auto-height grid's|    D1528 and a column whose height is a percentage of an auto height|
+M8 exit 1   engine: 39 of 40 (97.5%) 1 failing rows:     D1527 a 100px grid whose 350px row passes the page keeps its height, spent (0 tall) on page two with a finished item 0 tall|
+M9 exit 1   engine: 12 of 13 (92.3%) 1 failing rows:     D1433 capped column: a cut item whose basis stops short of the cap falls back|
+
+M3: the gate panics (index out of range in the shots helper: Project errs on the grid shell).
+M6 (the af-height-auto clause of bl-auto-cut) is equivalent: a percentage of an auto height is sz-auto in the model already; M6b (bl-auto-cut never) replaces it.
+M8 survived a first run (no background on its row: the spent continuation's extent showed nothing) and was RED once the row had a green background (the run above).
+
+M = {
+ # gocut never set
+ "M1": ("bl", "(set gocut 1))))))))))))", "(set gocut 0))))))))))))"),
+ # gkeep never set
+ "M2": ("bl", "(set gkeep 1))", "(set gkeep 0))"),
+ # spent grid continuation never recognised
+ "M3": ("bl", "  (if (< (bl-token-at tokens box) (bl-grid-cut-token)) (return 0))\n", "  (return 0)\n"),
+ # no slicing of an item no page holds
+ "M4": ("bl", "          (bl-band frags links f 0 room))))\n    (return f)))", "          (set size size))))\n    (return f)))"),
+ # a sliced item's continuation not shown from its band end
+ "M5": ("bl", "  (return (bl-consumed-at tokens boxes kid)))", "  (return 0))"),
+ # auto-height containers never cut
+ "M6": ("bl", "  (if (== (af-at facts box (af-height-auto)) 1) (return 1))\n  (return 0))", "  (return 0))"),
+ # auto-height containers never cut at all
+ "M6b": ("bl", "  (comment \"height is not definite: what it keeps when cut is its laid-out one.\")\n", "  (comment \"height is not definite: what it keeps when cut is its laid-out one.\")\n  (return 0)\n"),
+ # an auto column's continuation not cut for an item's overflow
+ "M9": ("bl", "                (== (bl-auto-cut boxes facts model box) 1))\n          (if (== reverse 0)", "                (and (== cresumed 0) (== (bl-auto-cut boxes facts model box) 1)))\n          (if (== reverse 0)"),
+ # explicit block minimum ignored
+ "M7": ("bl", "                 (== (bm-explicit-min-block model kb) 0))", "                 (>= (bm-explicit-min-block model kb) 0))"),
+ # gkeep's continuation not spent
+ "M8": ("bl", "  (if (>= (bl-token-at tokens box) (bl-grid-cut-token)) (return 0))\n  (if (== (bl-grid-flows", "  (return 0)\n  (if (== (bl-grid-flows"),
+}

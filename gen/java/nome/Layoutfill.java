@@ -977,6 +977,16 @@ public final class Layoutfill {
                 Blocklayout.bmSetExplicitMin(model, row);
             }
         }
+        // D1528: and the block axis's: `min-height: 0` says nought too.
+        int explicitBslot = Usedtext.usMinHeight();
+        if (Wm.wmVertical(mode) == 1) {
+            explicitBslot = Usedtext.usMinWidth();
+        }
+        if (Usedtext.utBlank(t, rows, el, explicitBslot) == 0) {
+            if (Lengthattach.mpAutoMin(t, rows, el, explicitBslot) == 0) {
+                Blocklayout.bmSetExplicitMinBlock(model, row);
+            }
+        }
         int block = 0;
         int hauto = 0;
         int hzero = 0;

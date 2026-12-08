@@ -1437,11 +1437,15 @@ func main() {
         // page two's window alone (150px) is below it, and the run falls back.
         g3:=`<div style="display:grid;min-height:250px"><div class=b style="height:150px"></div><div class=r style="height:150px"></div><div class=g></div></div>`
         check("D1431 bounded grid: a min-height the window's rows fall below is not applied",all(g3),"2 p0[b 0,0,25600,9600][r ][g ] p1[b ][r 0,0,25600,9600][g 0,9600,25600,0] sliced 0")
-        // `max-height:100px`: the body's measure is clamped to 100px and fits,
-        // so the 450px of rows overflow one page. A cut measure would have
-        // broken it (`bl-grid-cap`).
+        // `max-height:100px`: the body's measure is clamped to 100px and fits
+        // (a cut measure would have broken it, `bl-grid-cap`). D1528: the
+        // 450px of rows overflowing it no longer run off page one and are lost
+        // (css-break-3 2.1: overflow is a parallel flow): the grid records how
+        // far its items reach, is laid out again against the room, and its
+        // rows break between rows as any grid's (D1296: a row a fresh page
+        // holds moves whole). Chrome: 3 pages too, breaking inside the rows.
         g4:=`<div style="display:grid;max-height:100px"><div class=b style="height:150px"></div><div class=r style="height:150px"></div><div class=g style="height:150px"></div></div>`
-        check("D1431 bounded grid: a max-height keeps the measure whole",all(g4),"1 p0[b 0,0,25600,9600][r 0,9600,25600,9600][g 0,19200,25600,9600] sliced 0")
+        check("D1431 bounded grid: a max-height keeps the measure whole",all(g4),"3 p0[b 0,0,25600,9600][r ][g ] p1[b ][r 0,0,25600,9600][g ] p2[b ][r ][g 0,0,25600,9600] sliced 0")
         // A first row capped at 150px holds a 250px item, so the estimate
         // cuts the walk after it; the stop then lands on the cut row, whose
         // size the walk never took, and the run falls back.
@@ -1523,8 +1527,14 @@ func main() {
         // An item cut at its own cap whose `flex-basis:10px` (and no minimum)
         // leaves the sum under the column's cap: the cut tells nothing, and
         // the measure is made in full. Its 300px of content overflow it.
+        // D1528: `min-height:0` is an explicit minimum (css-flexbox-1 4.5), so
+        // the item is 10px, not its 300px content minimum, and green follows
+        // its box -- on page three, 10px below the column's continuation top,
+        // over the red overflow's last 50px (a parallel flow, css-break-3 2.1;
+        // it was at 50px). Chrome puts green at 50px (it grows a fragmented
+        // flex item); placing items after a cut item on page one is parked.
         m4:=`<div style="display:flex;flex-direction:column"><div class=b style="height:150px"></div><div style="flex-basis:10px;min-height:0"><div class=r style="height:150px"></div><div class=r style="height:150px"></div></div><div class=g style="height:100px"></div></div>`
-        check("D1433 capped column: a cut item whose basis stops short of the cap falls back",all(m4),"3 p0[b 0,0,25600,9600][r 0,9600,25600,3200][g ] p1[b ][r 0,0,25600,6400 0,6400,25600,6400][g ] p2[b ][r 0,0,25600,3200][g 0,3200,25600,6400] sliced 0")
+        check("D1433 capped column: a cut item whose basis stops short of the cap falls back",all(m4),"3 p0[b 0,0,25600,9600][r 0,9600,25600,3200][g ] p1[b ][r 0,0,25600,6400 0,6400,25600,6400][g ] p2[b ][r 0,0,25600,3200][g 0,640,25600,6400] sliced 0")
         // Below a paragraph, with padding and gaps: the cap is the room less
         // the paragraph.
         m5:=`<p style="height:50px"></p><div style="display:flex;flex-direction:column;row-gap:10px;padding-top:20px"><div class=b style="height:100px"></div><div class=r style="height:100px"></div><div class=g style="height:100px"></div></div>`
@@ -2743,6 +2753,44 @@ func main() {
         check("D1524 (control) 100% of a 100% root is definite (the page): the body clips to one page",shots("html{height:100%;overflow:hidden}body{height:100%;overflow:hidden}",three),"1 p0 [B0,0,25600,9600 R0,9600,25600,9600 B0,19200,25600,9600]")
         check("D1524 (control) a grid item's percentage is of its grid area: sliced",shots("",`<div style="display:grid"><div style="height:100%;overflow:hidden">`+tall+`</div></div><p>x</p>`),"2 p0 [B0,0,25600,22400] p1 [B0,-12800,25600,22400 G10513]")
         check("D1524 (control) 100% of a 300px parent is definite: sliced",shots("",`<div style="height:300px"><div style="height:100%;overflow:hidden">`+tall+`</div></div><p>x</p>`),"2 p0 [B0,0,25600,22400] p1 [B0,-12800,25600,22400 G7313]")
+        // D1527 (B25, "What D1523 and D1524 leave" (a), (b)): A GRID'S ITEM
+        // OVERFLOW PAST THE PAGE CONTINUES (css-break-3 2.1, css-grid-2 12): the
+        // grid app shell (`body { display: grid; grid-template-rows: auto 1fr }`)
+        // and a 100px grid holding 350px printed one page (Chrome 2, the same
+        // rectangles). Where the rows fit the room every item is a parallel flow
+        // cut at the room (`gocut`); where D1296's rows break past it the grid
+        // keeps its definite height (`gkeep`) and its continuation has spent it.
+        // AN ITEM NO PAGE HOLDS THAT CANNOT BREAK, in such a cut grid or flex
+        // row, is sliced at the room (`bl-row-item-cut`) and shown from the
+        // slice's end on the next page (it was drawn whole off the page).
+        g2:=`<div class=b style="height:150px"></div><div class=b style="height:150px"></div>`
+        check("D1527 the grid app shell breaks main's overflow onto page two",shots("html,body{height:100%}body{display:grid;grid-template-rows:auto 1fr}",`<header class=r style="height:20px"></header><main>`+g2+`</main>`),"2 p0 [R0,0,25600,1280 B0,1280,25600,9600 B0,10880,25600,1920] p1 [B0,0,25600,7680]")
+        check("D1527 the grid app shell with minmax(0, 1fr)",shots("html,body{height:100%}body{display:grid;grid-template-rows:auto minmax(0,1fr)}",`<header class=r style="height:20px"></header><main>`+g2+`</main>`),"2 p0 [R0,0,25600,1280 B0,1280,25600,9600 B0,10880,25600,1920] p1 [B0,0,25600,7680]")
+        check("D1527 the grid app shell: the footer row follows main's rest on page two",shots("html,body{height:100%}body{display:grid;grid-template-rows:auto 1fr auto}",`<header class=r style="height:20px"></header><main>`+g2+`</main><footer class=r style="height:20px"></footer>`),"2 p0 [R0,0,25600,1280 B0,1280,25600,9600 B0,10880,25600,1920] p1 [B0,0,25600,7680 R0,7680,25600,1280]")
+        check("D1527 a 100px grid row's item overflow continues, the paragraph after it at 100px",shots("",`<div style="height:100px;display:grid;grid-template-rows:100px"><div>`+tall+`</div></div><p>x</p>`),"2 p0 [B0,0,25600,12800 G7313] p1 [B0,0,25600,9600]")
+        check("D1527 a 100px grid whose 350px row passes the page keeps its height, spent (0 tall) on page two with a finished item 0 tall",shots("",`<div style="height:100px;display:grid;grid-template-columns:50px 50px;background:green"><div>`+tall+`</div><div class=r style="height:20px"></div></div><p>x</p>`),"2 p0 [Gr0,0,25600,6400 B0,0,3200,12800 R3200,0,3200,1280 G7313] p1 [Gr0,0,25600,0 B0,0,3200,9600 R3200,0,3200,0]")
+        check("D1527 an item in the second 50px row stays on page one beside the first row's overflow",shots("",`<div style="height:100px;display:grid;grid-template-rows:50px 50px"><div>`+tall+`</div><div class=r style="height:20px"></div></div><p>x</p>`),"2 p0 [B0,0,25600,12800 R0,3200,25600,1280 G7313] p1 [B0,0,25600,9600]")
+        check("D1527 (control) an overflow:hidden grid still clips: one page",shots("",`<div style="height:100px;display:grid;overflow:hidden"><div>`+tall+`</div></div><p>x</p>`),"1 p0 [B0,0,25600,22400 G7313]")
+        check("D1527 a 100px row's item with its own 350px height is sliced over page two",shots("",`<div style="height:100px;display:flex"><div class=b style="height:350px;width:50px"></div><div class=r style="width:50px"></div></div><p>x</p>`),"2 p0 [B0,0,3200,22400 R3200,0,3200,6400 G7313] p1 [B0,-12800,3200,22400 R3200,0,3200,0]")
+        check("D1527 and a 100px grid row's",shots("",`<div style="height:100px;display:grid;grid-template-rows:100px"><div class=b style="height:350px"></div></div><p>x</p>`),"2 p0 [B0,0,25600,22400 G7313] p1 [B0,-12800,25600,22400]")
+        check("D1527 (control) an auto-height row no page holds is sliced whole as before",shots("",`<div style="display:flex"><div class=b style="height:350px;width:50px"></div><div class=r style="width:50px"></div></div><p>x</p>`),"2 p0 [B0,0,3200,22400 R3200,0,3200,22400] p1 [B0,-12800,3200,22400 R3200,-12800,3200,22400 G10513]")
+        // D1528 (the same list's (c), (e)): AN `auto`-HEIGHT FLEX OR GRID
+        // CONTAINER whose item overflows its own definite height past the page
+        // keeps the height its layout gave it, cut inside its items' overflow,
+        // and its continuation has spent it (`bl-auto-cut`; it lost the
+        // overflow); Chrome 2 pages, the paragraph after it at 50px. And
+        // `min-height: 0` on a column item is an explicit minimum of nought
+        // (`bm-explicit-min-block`), so the shell's `main { flex: 1; min-height:
+        // 0 }` leaves the header its 20px (it shrank to 0; Chrome 20px).
+        o50:=`<div style="height:50px"><div class=b style="height:350px"></div></div>`
+        check("D1528 an auto-height column's item overflow continues, the spent column 0 tall on page two",shots("",`<div style="display:flex;flex-direction:column;background:green">`+o50+`</div><p>x</p>`),"2 p0 [Gr0,0,25600,3200 B0,0,25600,12800 G4113] p1 [Gr0,0,25600,0 B0,0,25600,9600]")
+        check("D1528 and an auto-height row's",shots("",`<div style="display:flex;background:green"><div style="height:50px;width:50px"><div class=b style="height:350px"></div></div></div><p>x</p>`),"2 p0 [Gr0,0,25600,3200 B0,0,3200,12800 G4113] p1 [Gr0,0,25600,0 B0,0,3200,9600]")
+        check("D1528 and an auto-height grid's",shots("",`<div style="display:grid;background:green">`+o50+`</div><p>x</p>`),"2 p0 [Gr0,0,25600,3200 B0,0,25600,12800 G4113] p1 [Gr0,0,25600,0 B0,0,25600,9600]")
+        check("D1528 and a column whose height is a percentage of an auto height",shots("",`<div><div style="height:50%;display:flex;flex-direction:column;background:green">`+o50+`</div></div><p>x</p>`),"2 p0 [Gr0,0,25600,3200 B0,0,25600,12800 G4113] p1 [Gr0,0,25600,0 B0,0,25600,9600]")
+        check("D1528 (control) overflow inside the page: one page",shots("",`<div style="display:flex;flex-direction:column;background:green"><div style="height:50px"><div class=b style="height:120px"></div></div></div><p>x</p>`),"1 p0 [Gr0,0,25600,3200 B0,0,25600,7680 G4113]")
+        check("D1528 (control) an overflow:hidden item clips: one page",shots("",`<div style="display:flex;flex-direction:column;background:green"><div style="height:50px;overflow:hidden"><div class=b style="height:350px"></div></div></div><p>x</p>`),"1 p0 [Gr0,0,25600,3200 B0,0,25600,22400 G4113]")
+        check("D1528 min-height:0 on the shell's main leaves the header its 20px",shots(shell+"main{min-height:0}",`<header class=r style="height:20px"></header><main>`+two+`</main>`),"2 p0 [R0,0,25600,1280 B0,1280,25600,9600 B0,10880,25600,1920] p1 [B0,0,25600,7680]")
+        check("D1528 (control) min-height:auto is the content minimum: the header shrinks to 0",shots(shell+"main{min-height:auto}",`<header class=r style="height:20px"></header><main>`+two+`</main>`),"2 p0 [R0,0,25600,0 B0,0,25600,9600 B0,9600,25600,3200] p1 [B0,0,25600,6400]")
     }
 
     // D1452 (B25, P8.1): (1) A FINISHED ITEM OF A SPLIT ROW IS NOUGHT TALL ON

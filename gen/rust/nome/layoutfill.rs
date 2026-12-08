@@ -1012,6 +1012,16 @@ pub(crate) fn lo_facts_row(boxes: &mut crate::port::Cells, nodes: &mut crate::po
             bm_set_explicit_min(model, row);
         }
     }
+    // D1528: and the block axis's: `min-height: 0` says nought too.
+    let mut explicit_bslot: i32 = us_min_height();
+    if wm_vertical(mode) == 1 {
+        explicit_bslot = us_min_width();
+    }
+    if ut_blank(t, rows, el, explicit_bslot) == 0 {
+        if mp_auto_min(t, rows, el, explicit_bslot) == 0 {
+            bm_set_explicit_min_block(model, row);
+        }
+    }
     let mut block: i32 = 0;
     let mut hauto: i32 = 0;
     let mut hzero: i32 = 0;

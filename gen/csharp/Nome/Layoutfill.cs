@@ -977,6 +977,16 @@ public static class Layoutfill {
                 Blocklayout.BmSetExplicitMin(model, row);
             }
         }
+        // D1528: and the block axis's: `min-height: 0` says nought too.
+        int explicitBslot = Usedtext.UsMinHeight();
+        if (Wm.WmVertical(mode) == 1) {
+            explicitBslot = Usedtext.UsMinWidth();
+        }
+        if (Usedtext.UtBlank(t, rows, el, explicitBslot) == 0) {
+            if (Lengthattach.MpAutoMin(t, rows, el, explicitBslot) == 0) {
+                Blocklayout.BmSetExplicitMinBlock(model, row);
+            }
+        }
         int block = 0;
         int hauto = 0;
         int hzero = 0;

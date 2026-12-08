@@ -2540,8 +2540,20 @@ consumes its own height so its parent carries on past it (`bl-overflows`), and
 its continuation is the items' rest over no extent of its own (`bl-col-spent`;
 the items after a column's cut item follow that rest) -- the flex app shell
 `html, body { height: 100% } body { display: flex; flex-direction: column }
-main { flex: 1 }` printed one page and lost the rest. A grid's items do not
-yet (parked). Floats, absolutely positioned and inline-level boxes, the root,
+main { flex: 1 }` printed one page and lost the rest. A grid too (D1527,
+`bl-grid-flows`): a definite one whose rows fit the room lays every item out as
+a parallel flow cut at the room (`gocut`, its token `bl-grid-cut-token`), keeps
+and consumes its height, and its continuation (`bl-grid-spent`) is the stopped
+items' rests at its top over no extent; one whose rows pass the room breaks
+them as D1296 does but keeps its definite height on its first page, its
+continuations having spent it (`gkeep`, `bl-grid-kept`) -- so the grid app
+shell `body { display: grid; grid-template-rows: auto 1fr }` paginates. In such
+a cut grid or flex row an item no page holds that cannot break (its own
+`height: 350px`) is sliced at the room and shown from the slice's end on the
+next page (`bl-row-item-cut`). An `auto`-height flex or grid container whose
+item overflows past the page keeps the height its layout gave it (D1528,
+`bl-auto-cut`; a consumed cell above nought marks its spent continuation).
+Floats, absolutely positioned and inline-level boxes, the root,
 and a root that clips keep their overflow whole as before. `overflow: clip`
 with a definite height is monolithic and never spills.
 So is a box whose `overflow-y` is anything but `visible` (`hidden`, `scroll`,
@@ -4084,7 +4096,11 @@ step 11), a ratio notwithstanding. A column item that is a SCROLL CONTAINER
 (`overflow` `hidden`, `auto` or `scroll` on either axis, `af-overflow` 1) has
 an automatic minimum height of nought (css-flexbox-1 4.5, D1524): it shrinks
 below its content as a `flex: 1; overflow: auto` main beside a header must;
-`visible` and `clip` items keep the content-based minimum.
+`visible` and `clip` items keep the content-based minimum. An authored
+`min-height` is not the automatic one (D1528, `bm-explicit-min-block`, bit
+4096 of the `box-sizing` cell, the block axis's twin of D1234's inline mark):
+`min-height: 0` on a column item is a minimum of nought, so `main { flex: 1;
+min-height: 0 }` shrinks to what its header leaves.
 Independent dimensions, constraints, production/browser probes and
 integer precision are recorded in [the ratio research](docs/research/css-aspect-ratio.md).
 

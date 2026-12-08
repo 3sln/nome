@@ -1,0 +1,88 @@
+D1527/D1528 fixtures, main e8c645c6 (before) and this change (after), and local headless Chrome
+(--print-to-pdf, @page 400px x 200px, margin 0). nome: a Go probe (Engine.Project + DisplayList over gen/go),
+no-quirks documents, body and p margin 0; per page blue (B), red (R), green (Gr) fills as x,y,w,h px (the
+unclipped path: a sliced item shows only its band) and glyph baselines G<px>. Chrome: vertical colour runs at
+x=10/75 px rasterised at 96 dpi, and each word's top (pdftotext -bbox). The engine rows D1527/D1528 use these bodies.
+
+html,body{height:100%}body{display:grid;grid-template-rows:auto 1fr}|||<header class=r style="height:20px"></header><main><div class=b style="height:150px"></div><div class=b style="height:150px"></div></main>
+  before    1 p0 [R0,0,400,20 B0,20,400,150 B0,170,400,150]
+  after     2 p0 [R0,0,400,20 B0,20,400,150 B0,170,400,30] p1 [B0,0,400,120]
+  chrome    2 p0: x10['R0-20', 'B20-200'] x75['R0-20', 'B20-200'] p1: x10['B0-120'] x75['B0-120']  text: | |
+html,body{height:100%}body{display:grid;grid-template-rows:auto minmax(0,1fr)}|||<header class=r style="height:20px"></header><main><div class=b style="height:150px"></div><div class=b style="height:150px"></div></main>
+  before    1 p0 [R0,0,400,20 B0,20,400,150 B0,170,400,150]
+  after     2 p0 [R0,0,400,20 B0,20,400,150 B0,170,400,30] p1 [B0,0,400,120]
+  chrome    2 p0: x10['R0-20', 'B20-200'] x75['R0-20', 'B20-200'] p1: x10['B0-120'] x75['B0-120']  text: | |
+html,body{height:100%}body{display:grid;grid-template-rows:auto 1fr auto}|||<header class=r style="height:20px"></header><main><div class=b style="height:150px"></div><div class=b style="height:150px"></div></main><footer class=r style="height:20px"></footer>
+  before    1 p0 [R0,0,400,20 B0,20,400,150 B0,170,400,150 R0,320,400,20]
+  after     2 p0 [R0,0,400,20 B0,20,400,150 B0,170,400,30] p1 [B0,0,400,120 R0,120,400,20]
+  chrome    2 p0: x10['R0-20', 'B20-200'] x75['R0-20', 'B20-200'] p1: x10['B0-120', 'R120-140'] x75['B0-120', 'R120-140']  text: | |
+|||<div style="height:100px;display:grid;grid-template-rows:100px"><div><div class=b style="height:350px"></div></div></div><p>x</p>
+  before    1 p0 [B0,0,400,350 G114]
+  after     2 p0 [B0,0,400,200 G114] p1 [B0,0,400,150]
+  chrome    2 p0: x10['B0-200'] x75['B0-200'] p1: x10['B0-150'] x75['B0-150']  text: | x@102 |
+|||<div style="height:100px;display:grid;grid-template-columns:50px 50px"><div><div class=b style="height:350px"></div></div><div class=r style="height:20px"></div></div><p>x</p>
+  before    1 p0 [B0,0,50,350 R50,0,50,20 G114]
+  after     2 p0 [B0,0,50,200 R50,0,50,20 G114] p1 [B0,0,50,150 R50,0,50,0]
+  chrome    2 p0: x10['B0-200'] x75['R0-20'] p1: x10['B0-150'] x75[]  text: | x@102 |
+|||<div style="height:100px;display:grid;grid-template-rows:50px 50px"><div><div class=b style="height:350px"></div></div><div class=r style="height:20px"></div></div><p>x</p>
+  before    1 p0 [B0,0,400,350 R0,50,400,20 G114]
+  after     2 p0 [B0,0,400,200 R0,50,400,20 G114] p1 [B0,0,400,150]
+  chrome    2 p0: x10['B0-50', 'R50-70', 'B70-200'] x75['B0-50', 'R50-70', 'B70-200'] p1: x10['B0-150'] x75['B0-150']  text: | x@102 |
+|||<div style="height:100px;display:grid;overflow:hidden"><div><div class=b style="height:350px"></div></div></div><p>x</p>
+  before    1 p0 [B0,0,400,350 G114]
+  after     1 p0 [B0,0,400,350 G114]
+  chrome    1 p0: x10['B0-100'] x75['B0-100']  text: | x@102
+|||<div style="height:100px;display:flex"><div class=b style="height:350px;width:50px"></div><div class=r style="width:50px"></div></div><p>x</p>
+  before    1 p0 [B0,0,50,350 R50,0,50,100 G114]
+  after     2 p0 [B0,0,50,350 R50,0,50,100 G114] p1 [B0,-200,50,350 R50,0,50,0]
+  chrome    2 p0: x10['B0-200'] x75['R0-100'] p1: x10['B0-150'] x75[]  text: | x@102 |
+|||<div style="height:100px;display:grid;grid-template-rows:100px"><div class=b style="height:350px"></div></div><p>x</p>
+  before    1 p0 [B0,0,400,350 G114]
+  after     2 p0 [B0,0,400,350 G114] p1 [B0,-200,400,350]
+  chrome    2 p0: x10['B0-200'] x75['B0-200'] p1: x10['B0-150'] x75['B0-150']  text: | x@102 |
+|||<div style="display:flex"><div class=b style="height:350px;width:50px"></div><div class=r style="width:50px"></div></div><p>x</p>
+  before    2 p0 [B0,0,50,350 R50,0,50,350] p1 [B0,-200,50,350 R50,-200,50,350 G164]
+  after     2 p0 [B0,0,50,350 R50,0,50,350] p1 [B0,-200,50,350 R50,-200,50,350 G164]
+  chrome    2 p0: x10['B0-200'] x75['R0-200'] p1: x10['B0-150'] x75['R0-150']  text: | | x@152
+|||<div style="display:flex;flex-direction:column;background:green"><div style="height:50px"><div class=b style="height:350px"></div></div></div><p>x</p>
+  before    1 p0 [Gr0,0,400,50 B0,0,400,350 G64]
+  after     2 p0 [Gr0,0,400,50 B0,0,400,200 G64] p1 [Gr0,0,400,0 B0,0,400,150]
+  chrome    2 p0: x10['B0-200'] x75['B0-200'] p1: x10['B0-150'] x75['B0-150']  text: | x@52 |
+|||<div style="display:flex;background:green"><div style="height:50px;width:50px"><div class=b style="height:350px"></div></div></div><p>x</p>
+  before    1 p0 [Gr0,0,400,50 B0,0,50,350 G64]
+  after     2 p0 [Gr0,0,400,50 B0,0,50,200 G64] p1 [Gr0,0,400,0 B0,0,50,150]
+  chrome    2 p0: x10['B0-200'] x75['G0-50'] p1: x10['B0-150'] x75[]  text: | x@52 |
+|||<div style="display:grid;background:green"><div style="height:50px"><div class=b style="height:350px"></div></div></div><p>x</p>
+  before    1 p0 [Gr0,0,400,50 B0,0,400,350 G64]
+  after     2 p0 [Gr0,0,400,50 B0,0,400,200 G64] p1 [Gr0,0,400,0 B0,0,400,150]
+  chrome    2 p0: x10['B0-200'] x75['B0-200'] p1: x10['B0-150'] x75['B0-150']  text: | x@52 |
+|||<div style="display:flex;flex-direction:column;background:green"><div style="height:50px"><div class=b style="height:120px"></div></div></div><p>x</p>
+  before    1 p0 [Gr0,0,400,50 B0,0,400,120 G64]
+  after     1 p0 [Gr0,0,400,50 B0,0,400,120 G64]
+  chrome    1 p0: x10['B0-120'] x75['B0-120']  text: | x@52
+|||<div style="display:flex;flex-direction:column;background:green"><div style="height:50px;overflow:hidden"><div class=b style="height:350px"></div></div></div><p>x</p>
+  before    1 p0 [Gr0,0,400,50 B0,0,400,350 G64]
+  after     1 p0 [Gr0,0,400,50 B0,0,400,350 G64]
+  chrome    1 p0: x10['B0-50'] x75['B0-50']  text: | x@52
+html,body{height:100%}body{display:flex;flex-direction:column}main{flex:1}main{min-height:0}|||<header class=r style="height:20px"></header><main><div class=b style="height:150px"></div><div class=b style="height:150px"></div></main>
+  before    2 p0 [R0,0,400,0 B0,0,400,150 B0,150,400,50] p1 [B0,0,400,100]
+  after     2 p0 [R0,0,400,20 B0,20,400,150 B0,170,400,30] p1 [B0,0,400,120]
+  chrome    2 p0: x10['R0-20', 'B20-200'] x75['R0-20', 'B20-200'] p1: x10['B0-120'] x75['B0-120']  text: | |
+html,body{height:100%}body{display:flex;flex-direction:column}main{flex:1}main{min-height:auto}|||<header class=r style="height:20px"></header><main><div class=b style="height:150px"></div><div class=b style="height:150px"></div></main>
+  before    2 p0 [R0,0,400,0 B0,0,400,150 B0,150,400,50] p1 [B0,0,400,100]
+  after     2 p0 [R0,0,400,0 B0,0,400,150 B0,150,400,50] p1 [B0,0,400,100]
+  chrome    2 p0: x10['B0-200'] x75['B0-200'] p1: x10['B0-100'] x75['B0-100']  text: | |
+|||<div style="height:100px;display:flex;flex-direction:column"><div style="height:50px;flex-shrink:0"><div class=b style="height:350px"></div></div><div class=r style="height:20px;flex-shrink:0"></div></div><p>x</p>
+  before    2 p0 [B0,0,400,200 G114] p1 [B0,0,400,150 R0,50,400,20]
+  after     2 p0 [B0,0,400,200 G114] p1 [B0,0,400,150 R0,50,400,20]
+  chrome    2 p0: x10['B0-50', 'R50-70', 'B70-200'] x75['B0-50', 'R50-70', 'B70-200'] p1: x10['B0-150'] x75['B0-150']  text: | x@102 |
+|||<div style="height:100px;display:grid;grid-template-columns:50px 50px"><div class=b style="height:350px"></div><div class=r></div></div><p>x</p>
+  before    1 p0 [B0,0,50,350 R50,0,50,350 G114]
+  after     2 p0 [B0,0,50,350 R50,0,50,350 G114] p1 [B0,-200,50,350]
+  chrome    2 p0: x10['B0-200'] x75['R0-200'] p1: x10['B0-150'] x75['R0-150']  text: | x@102 |
+
+D1431's max-height grid and D1433's flex-basis:10px;min-height:0 column, Chrome (lime green as G):
+.g{background:lime}|||<div style="display:grid;max-height:100px"><div class=b style="height:150px"></div><div class=r style="height:150px"></div><div class=g style="height:150px"></div></div>
+    3 p0: x10['B0-150', 'R150-200'] x75['B0-150', 'R150-200'] p1: x10['R0-100', 'G100-200'] x75['R0-100', 'G100-200'] p2: x10['G0-50'] x75['G0-50']  text: | | |
+.g{background:lime}|||<div style="display:flex;flex-direction:column"><div class=b style="height:150px"></div><div style="flex-basis:10px;min-height:0"><div class=r style="height:150px"></div><div class=r style="height:150px"></div></div><div class=g style="height:100px"></div></div>
+    3 p0: x10['B0-150', 'R150-200'] x75['B0-150', 'R150-200'] p1: x10['R0-200'] x75['R0-200'] p2: x10['R0-50', 'G50-150'] x75['R0-50', 'G50-150']  text: | | |

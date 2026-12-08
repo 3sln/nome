@@ -88,7 +88,7 @@
                                       bm-set-justify-self bm-set-grid-flow
                                       bm-set-border-box bm-set-picture bm-set-float
                                       bm-zero-auto-margins
-                                      bm-set-compressible bm-set-explicit-min
+                                      bm-set-compressible bm-set-explicit-min bm-set-explicit-min-block
                                       bm-at bm-mc-width bm-mc-count bm-mc-gap
                                       bm-mc-fill bm-set-ortho bm-stride
                                       bm-margin-block-start bm-float bm-block-size bm-block-pct]]
@@ -927,6 +927,12 @@
           (if (== (ut-blank t rows el explicit-slot) 0)
             (if (== (mp-auto-min t rows el explicit-slot) 0)
               (bm-set-explicit-min model row))))
+        (comment "D1528: and the block axis's: `min-height: 0` says nought too.")
+        (let [^:mut ^I32 explicit-bslot (us-min-height)]
+          (if (== (wm-vertical mode) 1) (set explicit-bslot (us-min-width)))
+          (if (== (ut-blank t rows el explicit-bslot) 0)
+            (if (== (mp-auto-min t rows el explicit-bslot) 0)
+              (bm-set-explicit-min-block model row))))
         (let [^:mut ^I32 block 0
               ^:mut ^I32 hauto 0
               ^:mut ^I32 hzero 0
