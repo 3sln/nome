@@ -565,6 +565,11 @@ type Config struct {
 	err error
 }
 
+// Version is the module's version, version.edn's as the module was packaged
+// (D1536): Rust's `nome::version()`, Java's `Engine.version()`, C#'s
+// `Engine.Version`, JS's `version`, C's `nome_version()`.
+func Version() string { return version }
+
 // Err is the first refusal a setter of this config met -- an unknown
 // setting, limit or font pack, a value a setting does not take -- or nil.
 // The setters chain, so they keep the refusal here rather than returning it;
@@ -692,8 +697,22 @@ func init() {
 	}
 }
 
-func (c *Config) Hyphenation(tag, format string, dictionary []byte) error {
-	return registered(func() error { return c.hyphenation(tag, format, dictionary) })
+// Hyphenation registers a hyphenation dictionary for a BCP 47 language tag
+// (B15): bytes in an open format, `tex`, `pat` or `dic`. Kin parses it here;
+// what nome's trie cannot hold is the config's error (`Err`, and `New`
+// returns it) with the reason, and the dictionary is not registered. The
+// setter chains like every other (D1534).
+func (c *Config) Hyphenation(tag, format string, dictionary []byte) *Config {
+	return c.kept(registered(func() error { return c.hyphenation(tag, format, dictionary) }))
+}
+
+// kept records a registration's refusal as the config's first error (D1534):
+// the registrations chain as every other setter does (D1484).
+func (c *Config) kept(err error) *Config {
+	if err != nil && c.err == nil {
+		c.err = err
+	}
+	return c
 }
 
 func (c *Config) hyphenation(tag, format string, dictionary []byte) error {
@@ -717,9 +736,10 @@ func (c *Config) hyphenation(tag, format string, dictionary []byte) error {
 // registered for a script answers its runs, a Thai one before the built-in
 // one. A later registration for the same tag replaces the earlier one. The
 // library never fetches one: a run no dictionary answers is not divided, and
-// `Projection.MissingSegmentation` says so.
-func (c *Config) Segmentation(tag, format string, words []byte) error {
-	return registered(func() error { return c.segmentation(tag, format, words) })
+// `Projection.MissingSegmentation` says so. A refusal is the config's error
+// (`Err`), and the setter chains (D1534).
+func (c *Config) Segmentation(tag, format string, words []byte) *Config {
+	return c.kept(registered(func() error { return c.segmentation(tag, format, words) }))
 }
 
 func (c *Config) segmentation(tag, format string, words []byte) error {
@@ -742,9 +762,10 @@ func (c *Config) segmentation(tag, format string, words []byte) error {
 // a malformed pack, a dictionary nome cannot read or a face that is not the
 // pinned one is an error naming it, and the config is then unchanged. A
 // later registration for a tag replaces an earlier one, whichever call made
-// it. Nothing is fetched.
-func (c *Config) Pack(pack []byte) error {
-	return registered(func() error { return c.pack(pack) })
+// it. Nothing is fetched. A refusal is the config's error (`Err`, and `New`
+// returns it), and the setter chains (D1534).
+func (c *Config) Pack(pack []byte) *Config {
+	return c.kept(registered(func() error { return c.pack(pack) }))
 }
 
 func (c *Config) pack(pack []byte) error {
@@ -809,8 +830,9 @@ type schemeResolver struct {
 // other side. Nothing is registered by default, and an unregistered scheme is
 // a NAMED ERROR rather than an empty resource (rule 2), which is the
 // registry's own rule and is gated by `bb resources`.
-func (c *Config) Resolver(scheme string, f resources.Resolver) {
+func (c *Config) Resolver(scheme string, f resources.Resolver) *Config {
 	c.resolvers = append(c.resolvers, schemeResolver{scheme, f})
+	return c
 }
 
 // FontPack registers an optional font pack: `arabic`, `hebrew`,

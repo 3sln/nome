@@ -110,3 +110,5 @@ byte[] pdf = new nome.Engine(cfg).render(source, medium);
 for (String n : pk.takeNotes()) System.err.println(n);
 ```
 The document input is a built DOM; `Expand(html)` is the HTML compiler and `ExpandTree`. To feed a DOM from a parser you bring, see [Bring your own parser](dom-input.md).
+
+The library's version is `nome.Engine.version()` (version.edn's, as the jar was packaged; D1536).

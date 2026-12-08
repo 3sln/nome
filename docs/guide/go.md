@@ -60,8 +60,10 @@ well-formedness errors are `*nome.XMLError`, which matches it too),
 `nome.ErrConfig` (a setting, limit or pack nome does not have),
 `nome.ErrExecutor` (`executor-contract`) and `nome.ErrInternal` (a bug in nome:
 or a panic in your own expander or resolver; the kind says so and `Stack` holds the stack). `Message` is the sentence
-every host prints for that diagnostic. The `Config` setters chain, so a
-refused setting is kept on the config (`cfg.Err()`) and returned by `New`. The
+every host prints for that diagnostic. The `Config` setters chain -- the
+registrations `Hyphenation`, `Segmentation` and `Pack` and `Resolver` too
+(D1534) -- so a refused setting or registration is kept on the config
+(`cfg.Err()`, the first one) and returned by `New`. The
 engine renders again after any of them.
 
 ```go unverified: a fragment; bb limits' errors scenario drives every kind in four hosts
@@ -129,7 +131,7 @@ copyleft-only and the end user's choice: show its licence and URL. See
 [settings](../settings.md#pack-requests).
 
 To fail instead of falling back (D1473), make the handler required with
-`pk.SetRequired(true)`: a render with a request that ended without its bytes returns the
+`pk.Required(true)`: a render with a request that ended without its bytes returns the
 error `pack-required: NOTE | NOTE` (`ErrRefused`). A character's font request follows its
 element's `lang` as the fallback does (`zh-Hant` Han asks for cjk-tc).
 
@@ -154,3 +156,5 @@ another; [settings](../settings.md#cmyk-and-pdfx)). A handler may provide a
 instead of bytes, holding the `.icc`, `.icm` or the publisher's `.zip`:
 `nome.PackDecision{Action: nome.PackProvide, Source: io.NewSectionReader(f, 0, size)}`.
 The document input is a built DOM; `Expand(html)` is the HTML compiler and `ExpandTree`. To feed a DOM from a parser you bring, see [Bring your own parser](dom-input.md).
+
+The library's version is `nome.Version()` (version.edn's, as the module was packaged; D1536).

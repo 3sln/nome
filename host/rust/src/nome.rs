@@ -537,6 +537,11 @@ pub use crate::port::{Executor, SerialExecutor, ThreadsExecutor};
 
 // ------------------------------------------------------------ errors (D1484)
 //
+/// The crate's version, `version.edn`'s as the package was stamped (D1536):
+/// Go's `nome.Version()`, Java's `Engine.version()`, C#'s `Engine.Version`,
+/// JS's `version`, C's `nome_version()`, C++'s `nome::version()`.
+pub fn version() -> &'static str { "0.0.0-dev" }
+
 // A LIBRARY NEVER PANICS AT ITS CALLER (D1474 (b); owner decision 2026-12-03).
 // Inside the engine a refusal, a limit breach or a broken executor contract
 // still never returns -- kin's `panic!`, the port's `limit_breach` -- because
@@ -547,7 +552,7 @@ pub use crate::port::{Executor, SerialExecutor, ThreadsExecutor};
 // unwind, so there a refusal still aborts the process: build with the default
 // `panic = "unwind"` to get the errors.
 
-/// What sort of failure an [`Error`] is. The words ([`ErrorKind::name`]) are
+/// What sort of failure an [`Error`] is. The words ([`ErrorKind::as_str`]) are
 /// the same in every SDK: Go's `nome.Kind`, Java's and C#'s
 /// `NomeException.kind()`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -572,8 +577,10 @@ pub enum ErrorKind {
 }
 
 impl ErrorKind {
-    /// The kind's word: `limit`, `refused`, `tree`, `config`, `executor`, `internal`.
-    pub fn name(&self) -> &'static str {
+    /// The kind's word: `limit`, `refused`, `tree`, `config`, `executor`,
+    /// `internal` (D1534: `as_str`, as `Error::name` is the diagnostic's name;
+    /// `Display` writes the same word).
+    pub fn as_str(&self) -> &'static str {
         match self {
             ErrorKind::Limit => "limit",
             ErrorKind::Refused => "refused",
@@ -608,7 +615,10 @@ pub struct Error {
 
 impl Error {
     /// The error for a diagnostic's sentence, by kin's table (`nome.diag`).
-    pub fn diagnosed(message: &str) -> Error {
+    /// Crate-private (D1534): an embedder receives errors and makes none, as
+    /// Java's and C#'s `NomeException` constructors are internal; the C, pod and
+    /// Wasm facades compile into this crate.
+    pub(crate) fn diagnosed(message: &str) -> Error {
         let mut word = Vec::new();
         crate::nome::diag::dg_kind_word(crate::nome::diag::dg_kind(message.as_bytes()), &mut word);
         let mut name = Vec::new();
@@ -617,13 +627,13 @@ impl Error {
                 message: message.to_string(), backtrace: None }
     }
     /// A configuration refusal: what a setter of `Config` answers.
-    pub fn config(message: &str) -> Error {
+    pub(crate) fn config(message: &str) -> Error {
         let mut e = Error::diagnosed(message);
         e.kind = ErrorKind::Config;
         e
     }
     /// A tree refusal, worded `nome: tree: WHAT` as every host words one.
-    pub fn tree(what: &str) -> Error {
+    pub(crate) fn tree(what: &str) -> Error {
         Error { kind: ErrorKind::Tree, name: String::new(),
                 message: format!("nome: tree: {}", what), backtrace: None }
     }
@@ -650,6 +660,10 @@ impl Error {
         }
         e
     }
+}
+
+impl std::fmt::Display for ErrorKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str(self.as_str()) }
 }
 
 impl std::fmt::Display for Error {
@@ -4931,7 +4945,10 @@ pub mod packs {
     /// The default fetcher: curl as transport (no `.curlrc`, no redirect,
     /// no proxy), a URL kin allows (HTTPS, or HTTP to a loopback host),
     /// connecting within 20 s, read as it arrives, refused past `max` bytes.
-    pub fn curl_fetcher() -> PackFetcher {
+    /// D1534: `http_fetcher`, every SDK's name for it (Java's and C#'s
+    /// `Packs.httpFetcher`, JS's `Packs.httpFetcher`, Go's `HTTPPackFetcher`);
+    /// curl is the transport, not the name.
+    pub fn http_fetcher() -> PackFetcher {
         Rc::new(|url: &str, max: u64, progress: &mut dyn FnMut(u64) -> bool| {
             use std::io::Read;
             if pq::pq_url_ok(url.as_bytes()) != 1 { return Err("not an https:// URL or a loopback http:// one".into()); }
@@ -5021,8 +5038,8 @@ pub mod packs {
                     replace: false, catalogue: None, on_event: None, on_status: None, required: false, cache_limit: std::cell::Cell::new(0),
                     inner: RefCell::new(Inner { notes: Vec::new(), memory: HashMap::new(), table: Vec::new() }) }
         }
-        /// The turnkey set: `Mode::Auto`, `curl_fetcher` and the default cache.
-        pub fn defaults() -> Packs { Packs::new().mode(Mode::Auto).fetcher(curl_fetcher()) }
+        /// The turnkey set: `Mode::Auto`, `http_fetcher` and the default cache.
+        pub fn defaults() -> Packs { Packs::new().mode(Mode::Auto).fetcher(http_fetcher()) }
         pub fn mode(mut self, m: Mode) -> Packs { self.mode = m; self }
         /// The hook, asked for every request that is not present (unless `Never`).
         pub fn on_pack_needed<F: Fn(&PackRequest) -> PackDecision + 'static>(mut self, f: F) -> Packs { self.hook = Some(Box::new(f)); self }
@@ -5036,6 +5053,9 @@ pub mod packs {
         /// recently used others are deleted until it fits. 0, the default, is
         /// no cap.
         pub fn cache_limit(self, bytes: u64) -> Packs { self.cache_limit.set(bytes); self }
+        /// D1534: THE READERS ARE `get_*` BECAUSE THE BUILDER HAS THE BARE NAME,
+        /// `std::process::Command`'s idiom (`arg`/`get_args`); Java and C#
+        /// overload one name, Go and JS have no readers.
         pub fn get_cache_limit(&self) -> u64 { self.cache_limit.get() }
         /// D1483: the same cap on a `Packs` already on a config (the C API's
         /// `nome_config_pack_cache_limit`); it holds from the next write.

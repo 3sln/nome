@@ -170,9 +170,9 @@ reader nome uses for SVG images:
 
 ```go unverified: bb xhtml runs this compile in all four hosts
 compiler := nome.CompilerFor("application/xhtml+xml") // nil when built with -tags nome_noxhtml
-tree, err := compiler.Compile(source)                  // *nome.XMLError{Line, Column, Reason} when malformed; errors.Is(err, nome.ErrTree)
+tree, err := engine.Compile(compiler, source) // under the engine's limits (D1499); *nome.XMLError{Line, Column, Reason} when malformed; errors.Is(err, nome.ErrTree)
 if err != nil { return err }
-doc := engine.ExpandTree(tree)
+doc, err := engine.ExpandTree(tree)
 ```
 
 | host | the compiler | leave it out at build time |
@@ -181,8 +181,8 @@ doc := engine.ExpandTree(tree)
 | Rust | `nome::XhtmlCompiler`, errors `TreeError` | the `noxhtml` Cargo feature (`--cfg feature="noxhtml"` for rustc) |
 | Java | `nome.XhtmlCompiler`, throws `IllegalArgumentException` | Maven profile `-Pnoxhtml` (leaves `XhtmlCompiler.java` out) |
 | C# | `nome.XhtmlCompiler`, throws `ArgumentException` | `dotnet build -p:NoXhtml=true` (defines `NOME_NOXHTML`) |
-| C / C++ | `nome_compile_xhtml(bytes, len)` → `nome_tree*`; `nome::TreeBuilder::from_xhtml` | a library built with the `noxhtml` feature; define `NOME_NO_XHTML` for the header |
-| Wasm / JS | `nome.compileXhtml(bytesOrText)` | `--cfg feature="noxhtml"`; `compileXhtml` then throws |
+| C / C++ | `nome_compile_xhtml(engine, bytes, len)` → `nome_tree*`; `engine.compile_xhtml(bytes)` | a library built with the `noxhtml` feature; define `NOME_NO_XHTML` for the header |
+| Wasm / JS | `engine.compileXhtml(bytesOrText)` | `--cfg feature="noxhtml"`; `compileXhtml` then throws |
 | CLI | `.xhtml` / `.xht` inputs, or `--input-format xhtml` | `cargo build --features noxhtml`; such input is then an error naming the feature |
 
 When the compiler is left out, `CompilerFor` returns nil (or its

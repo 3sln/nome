@@ -161,3 +161,39 @@ driver           Rust exposes the expansion loop's state as a value a host can
 # --- pack requests (D1462) ----------------------------------------------------
 packs_of     Rust only: the C API and the pod read a config's `Packs` back for
              its notes; a Go embedder keeps the *Packs it gave `Config.Packs`.
+
+# --- one vocabulary a language (D1534-D1536) ---------------------------------
+# What the 0.1.0 review (docs/research/release-readiness-0.1.0.md) found
+# spelled several ways, and the one spelling each language now uses:
+#
+# - Packs' setters chain under the bare name in every SDK (Go `Mode`,
+#   `Required`, `Fetcher`, `CacheDir`, `CacheLimit`, `Mirrors`, `Catalogue`;
+#   they were `SetMode`, ...), as Config's do. Reading one back: Java and C#
+#   overload the same name (`mode()`), Rust says `get_mode`/`get_required`/
+#   `get_cache_limit` because the consuming builder holds the bare name
+#   (`std::process::Command`'s `arg`/`get_args`), Go and JS have no readers.
+#   Rust's `set_cache_limit(&self)` is the one setter on a `Packs` already
+#   shared through an `Rc` (the C API's `nome_config_pack_cache_limit`).
+# - The default HTTP fetcher is `httpFetcher` on Packs: Java
+#   `Packs.httpFetcher()`, C# `Packs.HttpFetcher()`, JS `Packs.httpFetcher()`
+#   (was the export `httpPackFetcher`), Rust `packs::http_fetcher()` (was
+#   `curl_fetcher`: curl is the transport, not the name); Go has no static
+#   methods, so its package-level function keeps the qualifier,
+#   `HTTPPackFetcher()`.
+# - Go's registrations `Hyphenation`, `Segmentation`, `Pack` and `Resolver`
+#   chain and keep a refusal for `Err` like every other Go setter (they
+#   returned `error`, and `Resolver` nothing).
+# - The XHTML compiler runs for an engine everywhere: Go/Rust/Java/C#
+#   `Engine.Compile(compiler, bytes)` (D1499), C `nome_compile_xhtml(eng, ...)`,
+#   C++ `Engine::compile_xhtml`, JS `engine.compileXhtml` (were engine-less).
+# - The version: Go `nome.Version()`, Rust `nome::version()`, Java
+#   `Engine.version()`, C# `Engine.Version` (a property, C#'s idiom), JS's
+#   export `version`, C `nome_version()`, C++ `nome::version()`, Dart
+#   `Nome.version`, the pod's `capabilities`, the CLI's `--version`.
+# - Rust `ErrorKind::as_str()` is the kind's word (was `name()`, which is
+#   `Error::name()`'s word for the diagnostic); `Error`'s constructors are
+#   crate-private, as Java's and C#'s `NomeException`'s are internal.
+# - JS errors all carry `kind` and `code` (D1535), not only the module's traps.
+# - The pod's staged ops are `project` and `emit` as in every SDK (`emit`
+#   projected too); the CLI has one spelling a flag (`--offline`,
+#   `--accept-licences`; `--no-fetch` and `--accept-licence` are gone).

@@ -13294,7 +13294,7 @@ func main() {
 				} else if r[2] != "vowels" {
 					src = []byte(r[2])
 				}
-				if err := cfg.Hyphenation(r[0], r[1], src); err != nil {
+				if err := cfg.Hyphenation(r[0], r[1], src).Err(); err != nil {
 					return nil, nil, err
 				}
 			}
@@ -13369,23 +13369,23 @@ func main() {
 		check("registered hyphenation: an undefined TeX macro is refused",
 			regLines([][3]string{{"eo", "tex", `\patterns{a1 \v{a}}`}}, "eo", "bababa"),
 			"refused: hyphenation dictionary `eo`: a pattern has a TeX control sequence nome does not expand: \\v (line 1)")
-		// Refused at registration, with the reason, and the config unchanged.
+		// Refused at registration, with the reason. D1534: the registrations
+		// chain as every Go setter does (D1484), so the refusal is the
+		// config's error (`Err`), a later good registration does not clear
+		// it, and `New` returns it and builds no engine.
 		cfg := nomeapi.NewConfig()
-		okErr := cfg.Hyphenation("pl", "pat", vowels)
-		badErr := cfg.Hyphenation("pl", "pat", []byte("a12b"))
+		okErr := cfg.Hyphenation("pl", "pat", vowels).Err()
+		badErr := cfg.Hyphenation("pl", "pat", []byte("a12b")).Err()
 		check("registered hyphenation: a malformed dictionary is refused with its reason",
 			fmt.Sprint(okErr == nil, badErr), "true hyphenation dictionary `pl`: a pattern has two digits in a row: a12b (line 1)")
 		check("registered hyphenation: an unclosed block is refused",
 			regLines([][3]string{{"pl", "tex", "\\patterns{ a1"}}, "pl", "bababa"),
 			"refused: hyphenation dictionary `pl`: a \\patterns or \\hyphenation block has no closing }")
-		e := mustNome(nomeapi.New(cfg))
-		d := mustNome(e.Expand(`<p lang="pl" style="width:40px;font:16px monospace;hyphens:auto">bababa</p>`))
-		mustNome(d.Resolve(e))
-		pr := mustNome(e.Project(d, nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800,
-			Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}))
-		_ = mustNome(e.Emit(pr, d))
-		check("registered hyphenation: the refused registration did not replace the good one",
-			fmt.Sprint(pr.MissingHyphenation() == ""), "true")
+		{
+			e, newErr := nomeapi.New(cfg.Hyphenation("pl", "pat", vowels).Segmentation("lo", "icu", []byte("x\n")))
+			check("registered hyphenation: the refusal is the config's error and New returns it (D1534)",
+				fmt.Sprint(e == nil, errors.Is(newErr, nomeapi.ErrConfig), newErr == badErr, cfg.Err() == badErr), "true true true true")
+		}
 		// THE LIBRARY NEVER FETCHES: a language neither a registration nor a
 		// built-in dictionary answers is hyphenated by hand only, and the
 		// projection says which, once each, lower case, in document order.
@@ -13423,7 +13423,7 @@ func main() {
 		packLines := func(packs [][]byte, regs [][3]string, lang, word string) string {
 			cfg := nomeapi.NewConfig()
 			for _, p := range packs {
-				if err := cfg.Pack(p); err != nil {
+				if err := cfg.Pack(p).Err(); err != nil {
 					return "refused: " + err.Error()
 				}
 			}
@@ -13432,7 +13432,7 @@ func main() {
 				if r[2] == "never" {
 					src = never
 				}
-				if err := cfg.Hyphenation(r[0], r[1], src); err != nil {
+				if err := cfg.Hyphenation(r[0], r[1], src).Err(); err != nil {
 					return "refused: " + err.Error()
 				}
 			}
@@ -13470,18 +13470,14 @@ func main() {
 			packLines([][]byte{polishPack[:len(polishPack)-1]}, nil, "pl", "bababa"),
 			"refused: resource pack: entry 2 is cut short: the pack ends inside it")
 		{
+			// D1534: a refused pack is the config's error (the setters chain),
+			// which New returns.
 			cfg := nomeapi.NewConfig()
-			good := cfg.Pack(polishPack)
-			bad := cfg.Pack(mkpack("bad", entry(1, "pl", "pat", never), entry(2, "klingon", "", []byte("x"))))
-			g := mustNome(nomeapi.New(cfg))
-			d := mustNome(g.Expand(`<p lang="pl" style="width:40px;font:16px monospace;hyphens:auto">bababa</p>`))
-			mustNome(d.Resolve(g))
-			pr := mustNome(g.Project(d, nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800,
-				Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}))
-			out := readable(mustNome(g.Emit(pr, d)))
-			lines := len(regexp.MustCompile(`1 0 0 1 [0-9.]+ ([0-9.]+) Tm`).FindAllSubmatch(out, -1))
-			check("resource packs: a refused pack leaves the config as it was",
-				fmt.Sprint(good == nil, bad != nil && strings.Contains(bad.Error(), "not one of nome's pack faces"), lines > 1), "true true true")
+			good := cfg.Pack(polishPack).Err()
+			bad := cfg.Pack(mkpack("bad", entry(1, "pl", "pat", never), entry(2, "klingon", "", []byte("x")))).Err()
+			_, newErr := nomeapi.New(cfg.Resolver("https", nil))
+			check("resource packs: a refused pack is the config's error, which New returns",
+				fmt.Sprint(good == nil, bad != nil && strings.Contains(bad.Error(), "not one of nome's pack faces"), newErr == bad), "true true true")
 		}
 	}
 	limitChars := func(value, width string) int {
@@ -23382,7 +23378,7 @@ func main() {
           return "[" + m + "]"
         }
         reg := func(tag string, words []byte) func(*nomeapi.Config) error {
-          return func(c *nomeapi.Config) error { return c.Segmentation(tag, "icu", words) }
+          return func(c *nomeapi.Config) error { return c.Segmentation(tag, "icu", words).Err() }
         }
         laoText := "ເຈົ້າເວົ້າພາສາອັງກິດໄດ້ບໍ່"
         laoWords := "ເຈົ້າ|ເວົ້າ|ພາສາ|ອັງກິດ|ໄດ້|ບໍ່"
@@ -23421,7 +23417,7 @@ func main() {
             notice := append([]byte{3, 7}, "LICENSE"...)
             notice = append(append(notice, 0, 0, 0, 0, 3), "BSD"...)
             pack := append(append([]byte("NOMEPACK\x02\x03sea\x00\x02"), entry...), notice...)
-            return c.Pack(pack)
+            return c.Pack(pack).Err()
           }),
           wbr("NotoSansLaoSubset.ttf", "lo", laoWords))
         check("B14 SEA segmentation: a registered Thai list answers before the built-in one",
@@ -23437,7 +23433,7 @@ func main() {
           lines("NotoSansLaoSubset.ttf", "lo", "x", reg("lo", []byte("abc\n"))),
           "refused: segmentation dictionary `lo`: no word is in a script nome segments (Thai, Lao, Khmer or Myanmar)")
         check("B14 SEA segmentation: an unknown format is refused",
-          lines("NotoSansLaoSubset.ttf", "lo", "x", func(c *nomeapi.Config) error { return c.Segmentation("lo", "dic", lao) }),
+          lines("NotoSansLaoSubset.ttf", "lo", "x", func(c *nomeapi.Config) error { return c.Segmentation("lo", "dic", lao).Err() }),
           "refused: segmentation dictionary `lo`: the format is not one nome reads: say icu (ICU's word list, one word a line, as ICU's brkitr dictionaries are written)")
         // THE GENERATOR AND THE REGISTRATION AGREE: kin's packing of each
         // list is what `kin/scripts/segdict.py --units` prints (its SHA-256

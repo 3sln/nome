@@ -95,6 +95,17 @@ with tempfile.TemporaryDirectory(prefix='nome-cli-xhtml-') as tmp:
           '--limit entities=19 refuses 20 code points of entity text by name', lo.stderr)
     ok = run(binary, 'ent.xhtml', '-o', 'ok.pdf', '--limit', 'entities=20')
     check(ok.returncode == 0 and (app / 'ok.pdf').exists(), 'and entities=20 reads them', ok.stderr)
+    # D1534: one spelling a flag. `--no-fetch` and `--accept-licence` were
+    # aliases no doc or script used; each is now an unknown option, in a
+    # render and in `nome resources`.
+    for flag, args in [('--no-fetch', ['page.html', '-o', 'a.pdf']), ('--accept-licence', ['page.html', '-o', 'a.pdf']),
+                       ('--no-fetch', ['resources', 'list'])]:
+        r = run(binary, *args, flag)
+        check(r.returncode != 0 and f'unknown option {flag}' in r.stderr,
+              f'{flag} is not an option ({args[0]})', r.stderr)
+    usage = run(binary, '--help')
+    check('--no-fetch' not in usage.stdout + usage.stderr and '--offline' in usage.stdout + usage.stderr,
+          'the usage names --offline alone', (usage.stdout + usage.stderr)[:300])
     n = run(noxhtml_binary, 'page.xhtml', '-o', 'n.pdf')
     check(n.returncode != 0 and 'without the XHTML compiler' in n.stderr, 'a noxhtml CLI refuses .xhtml by name', n.stderr)
     m = run(noxhtml_binary, 'page.xhtml', '-o', 'm.pdf', '--input-format', 'html')

@@ -279,25 +279,104 @@ else
 fi
 
 # --- the XHTML compiler (D1468) ------------------------------------------------
+#
+# D1534: COMPILED FOR AN ENGINE (`engine.compileXhtml`, the native SDKs'
+# `Engine.compile`), so the config's `entities` limit is the one in force: 20
+# code points of entity text read under `entities: 20` and are refused under 19
+# (a trap, kind `limit`, so on a module of its own). Before D1534 the compiler
+# was the module's and ran under the default budget whatever the config said.
 cat > "$work/xhtml.mjs" <<JS
 import { load } from "$repo/sdk/js/nome.mjs";
-const nome = await load("$work/wasm/nome.wasm");
-const t = nome.compileXhtml('<html xmlns="http://www.w3.org/1999/xhtml"><head><style>div{color:red} DIV{color:green}</style></head><body><DIV id="up">x</DIV></body></html>');
-const doc = await nome.engine().expandTree(t);
+const WASM_PATH = "$work/wasm/nome.wasm";
+JS
+cat >> "$work/xhtml.mjs" <<'JS'
+const nome = await load(WASM_PATH);
+const eng = nome.engine();
+const t = eng.compileXhtml('<html xmlns="http://www.w3.org/1999/xhtml"><head><style>div{color:red} DIV{color:green}</style></head><body><DIV id="up">x</DIV></body></html>');
+const doc = await eng.expandTree(t);
 const up = doc.elements().filter((e) => doc.attr(e, "id") === "up")[0];
 let bad = "accepted";
-try { nome.compileXhtml("<a>\\n<b></a>"); } catch (e) { bad = e.message; }
+try { eng.compileXhtml("<a>\n<b></a>"); } catch (e) { bad = `${e.kind} ${e.message}`; }
 console.log([doc.value(up, "color"), bad].join(" | "));
+const ENT = '<!DOCTYPE html [<!ENTITY e "0123456789">]><html xmlns="http://www.w3.org/1999/xhtml"><body><p>&e;&e;</p></body></html>';
+let at20 = "refused";
+try { nome.config().limit("entities", 20).build().compileXhtml(ENT); at20 = "read"; } catch (e) { at20 = `${e.kind}:${e.code}`; }
+const lo = await load(WASM_PATH);
+let at19 = "read";
+try { lo.config().limit("entities", 19).build().compileXhtml(ENT); } catch (e) { at19 = `${e.kind}:${e.code} ${e.message}`; }
+console.log(`entities=20 ${at20}`);
+console.log(`entities=19 ${at19}`);
 JS
 if guarded 30 "$work/xhtml.out" "$work/xhtml.err" "$NODE" "$work/xhtml.mjs"; then
-  got=$(cat "$work/xhtml.out")
+  got=$(head -1 "$work/xhtml.out")
   case "$got" in
-    "green | nome: tree: not well-formed XML at line 2, column 4: not well-formed or not namespace-well-formed")
-      echo "  ok   the JavaScript SDK compiles XHTML -- $got" ;;
+    "green | tree nome: tree: not well-formed XML at line 2, column 4: not well-formed or not namespace-well-formed")
+      echo "  ok   the JavaScript SDK compiles XHTML for an engine -- $got" ;;
     *) echo "  FAIL the JavaScript XHTML compiler answered '$got'"; bad=1 ;;
   esac
+  if grep -qx 'entities=20 read' "$work/xhtml.out" \
+     && grep -q '^entities=19 limit:entities the entities limit is 19 and this document reached 20' "$work/xhtml.out"; then
+    echo "  ok   engine.compileXhtml reads the config's entities limit (20 read, 19 refused as limit:entities)"
+  else
+    echo "  FAIL engine.compileXhtml did not read the config's entities limit:"; tail -2 "$work/xhtml.out" | sed 's/^/    /'; bad=1
+  fi
 else
   echo "  FAIL the JavaScript XHTML compiler:"; sed 's/^/    /' < "$work/xhtml.err" | head -20; bad=1
+fi
+
+# --- every error the SDK throws carries a kind (D1535) ------------------------
+#
+# D1533 gave the module's traps their kind and name; the SDK's own checks (an
+# argument, a handle, a used tree) and the module's non-trapping refusals (a
+# registration kin refuses, a tree error) threw bare `Error`s. Each is now
+# `kind`/`code` as every SDK's is: a check before the module is `config`.
+cat > "$work/kinds.mjs" <<JS
+import { load, loadFrom, version } from "$repo/sdk/js/nome.mjs";
+const SDK = "$repo/sdk/js/nome.mjs";
+const DEVA = "$repo/test/packs/devanagari.html";
+const WASM_PATH = "$work/wasm/nome.wasm";
+JS
+cat >> "$work/kinds.mjs" <<'JS'
+const nome = await load(WASM_PATH);
+const out = [];
+const k = async (label, f) => {
+  try { await f(); out.push(`${label} none`); }
+  catch (e) { out.push(`${label} ${e.kind}:${e.code}${e instanceof TypeError ? ":type" : ""}`); }
+};
+await k("threads", () => loadFrom(new Uint8Array(0), { threads: -1 }));
+await k("font-pack", () => nome.config().fontPack("klingon", new Uint8Array(1)));
+await k("hyphenation", () => nome.config().hyphenation("pl", "pat", "a12b"));
+await k("pack", () => nome.config().pack(new Uint8Array([1, 2, 3])));
+const t = nome.tree(true);
+const root = t.element("", "a"); t.append(t.document, root);
+await k("tree-attr", () => { t.attr(root, "", "id", "x"); t.attr(root, "", "id", "y"); });
+await nome.engine().expandTree(t);
+await k("tree-used", () => t.text("late"));
+// A sentence the SDK raises without a trap, named by kin through `nome_diag`.
+const deva = await (await import("node:fs/promises")).readFile(DEVA, "utf8");
+const { Packs, Medium } = await import(SDK);
+await k("pack-required", () => nome.config().packs(new Packs().required(true)).build()
+  .render(deva, new Medium(40800, 52800, 52800)));
+out.push(`version ${version}`);
+console.log(out.join("\n"));
+JS
+if guarded 30 "$work/kinds.out" "$work/kinds.err" "$NODE" "$work/kinds.mjs"; then
+  want='threads config::type
+font-pack config:
+hyphenation config:
+pack config:
+tree-attr tree:
+tree-used tree:
+pack-required refused:pack-required
+version 0.0.0-dev'
+  if [ "$(cat "$work/kinds.out")" = "$want" ]; then
+    echo "  ok   the SDK's own checks and the module's refusals throw kind and code -- $(wc -l < "$work/kinds.out" | tr -d ' ') errors, and the version"
+  else
+    echo "$want" > "$work/kinds.want"
+    echo "  FAIL the SDK's errors' kinds:"; diff "$work/kinds.want" "$work/kinds.out" | sed 's/^/    /' || true; bad=1
+  fi
+else
+  echo "  FAIL the kinds check:"; sed 's/^/    /' < "$work/kinds.err" | head -20; bad=1
 fi
 
 # --- a named error reaches the embedder --------------------------------------

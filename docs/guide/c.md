@@ -133,3 +133,5 @@ nome_str js = nome_config_pack_status_json(cfg); /* the counts and each pack's s
 nome_str_free(notes);
 ```
 The document input is a built DOM; `Expand(html)` is the HTML compiler and `ExpandTree`. To feed a DOM from a parser you bring, see [Bring your own parser](dom-input.md).
+
+The library's version is `nome_version()` (version.edn's, as the archive was packaged).

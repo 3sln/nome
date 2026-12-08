@@ -33,7 +33,7 @@ const log = [];
 const mode = {never: sdk.Packs.NEVER, cache: sdk.Packs.CACHE, auto: sdk.Packs.AUTO}[env.NOME_PACK_MODE];
 let packs = null;
 if (mode) {
-  packs = new sdk.Packs().mode(mode).fetcher(sdk.httpPackFetcher())
+  packs = new sdk.Packs().mode(mode).fetcher(sdk.Packs.httpFetcher())
     .cache(env.NOME_PACK_CACHE ? sdk.nodePackCache(env.NOME_PACK_CACHE) : null)
     .required(env.NOME_PACK_REQUIRED === "1")
     .cacheLimit(Number(env.NOME_PACK_CACHE_LIMIT || 0));

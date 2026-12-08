@@ -10,7 +10,7 @@ fn said(e: nome::Error) -> String { e.message().to_string() }
 use std::{env, fs, path::PathBuf};
 use store::{Kind, Store};
 const VERSION: &str = "0.0.0-dev";
-const USAGE: &str = "nome input.html|input.xhtml -o out.pdf|out.png|out.svg [--format pdf|png|svg] [--input-format html|xhtml] [--setting NAME=VALUE] [--impose booklet|nup=N|none] [--limit NAME=INTEGER] [--root DIR] [--allow-host HOST] [--attach FILE[,RELATIONSHIP[,MIME[,DESCRIPTION]]]] [--output-intent PROFILE.icc] [--press-profile PROFILE.icc|.zip] [--hyphenation TAG=PATH[:FORMAT]] [--segmentation TAG=PATH] [--font-pack NAME[=PATH]] [--pack NAME|PATH] [--offline|--no-fetch] [--accept-licences] [--fetch-fonts] [--require-packs] [--cache-limit BYTES] [--mirror URL] [--lockfile PATH] [--catalogue PATH] [--prince-compat] [--threads N]\n       nome resources list|fetch|verify|pin|prune [ID|TAG...] [--all] [--offline] [--mirror URL] [--lockfile PATH] [--catalogue PATH]\n       nome migrate --from prince input.css [-o output.css]";
+const USAGE: &str = "nome input.html|input.xhtml -o out.pdf|out.png|out.svg [--format pdf|png|svg] [--input-format html|xhtml] [--setting NAME=VALUE] [--impose booklet|nup=N|none] [--limit NAME=INTEGER] [--root DIR] [--allow-host HOST] [--attach FILE[,RELATIONSHIP[,MIME[,DESCRIPTION]]]] [--output-intent PROFILE.icc] [--press-profile PROFILE.icc|.zip] [--hyphenation TAG=PATH[:FORMAT]] [--segmentation TAG=PATH] [--font-pack NAME[=PATH]] [--pack NAME|PATH] [--offline] [--accept-licences] [--fetch-fonts] [--require-packs] [--cache-limit BYTES] [--mirror URL] [--lockfile PATH] [--catalogue PATH] [--prince-compat] [--threads N]\n       nome resources list|fetch|verify|pin|prune [ID|TAG...] [--all] [--offline] [--mirror URL] [--lockfile PATH] [--catalogue PATH]\n       nome migrate --from prince input.css [-o output.css]";
 const RESOURCES_USAGE: &str = "nome resources list                 the catalogue, what is cached and what is locked
 nome resources fetch ID|TAG|PACK... download into the cache (a pack: its members; none named: the lockfile's; --all: every entry)
 nome resources verify [ID|TAG...]   re-check cached files' size and SHA-256, and that locked ones are cached
@@ -99,7 +99,7 @@ fn cli_packs(offline: bool, accept: bool, fonts: bool, catalogue: Option<Vec<u8>
              press: Option<Vec<u8>>) -> packs::Packs {
     use packs::*;
     use std::cell::RefCell;
-    let mut p = Packs::new().mode(if offline { Mode::Cache } else { Mode::Auto }).fetcher(curl_fetcher()).cache_dir(Some(root))
+    let mut p = Packs::new().mode(if offline { Mode::Cache } else { Mode::Auto }).fetcher(http_fetcher()).cache_dir(Some(root))
         .cache_limit(limit);
     if !mirrors.is_empty() { p = p.mirrors(&mirrors.iter().map(String::as_str).collect::<Vec<_>>(), false); }
     if let Some(c) = catalogue { p = p.catalogue(c); }
@@ -224,10 +224,10 @@ fn run() -> Result<(), String> {
             }
             "--mirror" => mirrors.push(args.next().ok_or_else(|| format!("{arg} requires a value"))?.clone()),
             // D1462: copyleft-only resources are fetched only with consent.
-            "--accept-licences" | "--accept-licence" => accept_licences = true,
+            "--accept-licences" => accept_licences = true,
             "--fetch-fonts" => fetch_fonts = true,
             "--help" | "-h" => { println!("{USAGE}"); return Ok(()); }
-            "--offline" | "--no-fetch" => offline = true,
+            "--offline" => offline = true,
             // D1468: which compiler reads the input; the file's extension
             // decides otherwise (`.xhtml` and `.xht` are XHTML).
             "--input-format" => input_format = Some(args.next().ok_or_else(|| format!("{arg} requires a value"))?),
@@ -501,7 +501,7 @@ fn resources_command(argv: &[String]) -> Result<(), String> {
     let mut max_bytes: Option<u64> = None;
     while let Some(arg) = args.next() {
         match arg.as_str() {
-            "--offline" | "--no-fetch" => offline = true,
+            "--offline" => offline = true,
             "--mirror" => mirrors.push(args.next().ok_or_else(|| format!("{arg} requires a value"))?.clone()),
             "--all" => all = true,
             // D1483: prune down to a size instead of by what names a file.

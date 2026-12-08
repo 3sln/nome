@@ -214,7 +214,7 @@ fn isolated_scenario() -> String {
     let big = "<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a";
     let untitled = "<!doctype html><html lang=\"en\"><p>untitled</p></html>";
     fn word<T>(r: Result<T, nome_api::Error>) -> String {
-        match r { Ok(_) => "ok".to_string(), Err(e) => format!("{}:{}", e.kind().name(), e.name()) }
+        match r { Ok(_) => "ok".to_string(), Err(e) => format!("{}:{}", e.kind().as_str(), e.name()) }
     }
     let plain = || { let mut c = Config::new(); c.setting("pdf-ua", "no").unwrap(); c };
     let seen = || (port::limit_of(nome::limits::lk_nodes()), port::setting_of(nome::settings::sk_profile_ua()));
@@ -250,7 +250,7 @@ fn errors_scenario(root: &str) -> String {
         match r {
             Ok(_) => out.push("no-error".to_string()),
             Err(e) => {
-                let mut w = format!("{}:{}", e.kind().name(), e.name());
+                let mut w = format!("{}:{}", e.kind().as_str(), e.name());
                 if e.kind() == ErrorKind::Internal && e.backtrace().is_some() { w.push_str("+stack"); }
                 out.push(w);
             }

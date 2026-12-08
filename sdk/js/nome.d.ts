@@ -9,6 +9,9 @@
 // AND THE NAMES ARE SPEC §8.1's, in TypeScript's spelling -- the same correspondence
 // the Java and C# ports made, one language further out.
 
+/** The package's version, `version.edn`'s as the package was stamped (D1536). */
+export const version: string;
+
 /** Load the module and answer a handle to it. */
 export function load(wasmPath: string, options?: LoadOptions): Promise<Nome>;
 
@@ -61,7 +64,10 @@ export interface NomeError extends Error {
   fatal?: boolean;
   /**
    * One of the six words every SDK uses (D1484): `limit`, `refused`, `tree`,
-   * `config`, `executor` or `internal` (a bug in nome). Set on a module's trap.
+   * `config`, `executor` or `internal` (a bug in nome). Set on every error the
+   * SDK throws (D1535): a module's trap, a refusal the module answers (a
+   * registration, a tree), and the SDK's own checks of an argument or a
+   * handle, which are `config` as the native SDKs' setters' are.
    */
   kind?: "limit" | "refused" | "tree" | "config" | "executor" | "internal";
   /**
@@ -88,11 +94,6 @@ export declare class Nome {
   config(): Config;
   /** A document's DOM to build node by node (D1467); `xml` makes an XML document. */
   tree(xml?: boolean): TreeBuilder;
-  /**
-   * nome's XHTML compiler (D1468): bytes or text into an XML tree. Throws with
-   * line, column and reason on a document that is not well-formed XML.
-   */
-  compileXhtml(source: Uint8Array | string): TreeBuilder;
 }
 
 /**
@@ -291,6 +292,15 @@ export declare class Engine {
    * which `expand(source)` is nome's HTML compiler. The tree is used up.
    */
   expandTree(tree: TreeBuilder): Promise<Document>;
+  /**
+   * nome's XHTML compiler (D1468) for this engine (D1534; the native SDKs'
+   * `Engine.compile`): bytes or text into an XML tree for `expandTree`, under
+   * this engine's limits, its config's `entities` among them. Throws kind
+   * `tree` with line, column and reason on a document that is not well-formed
+   * XML, kind `limit` past a limit (the module traps), kind `config` when the
+   * module was built without the compiler.
+   */
+  compileXhtml(source: Uint8Array | string): TreeBuilder;
 }
 
 /**
@@ -464,8 +474,10 @@ export declare class Packs {
   static readonly AUTO: 3;
   /** Mode `never`, the platform's cache, no fetcher. */
   constructor();
-  /** `auto`, `httpPackFetcher()` and the platform's cache. */
+  /** `auto`, `Packs.httpFetcher()` and the platform's cache. */
   static defaults(): Packs;
+  /** The default fetcher: a GET of a URL nome allows (HTTPS, or HTTP to a loopback host), no redirect, refused past `max` bytes (D1534: Java's and C#'s name). */
+  static httpFetcher(): PackFetcher;
   static stateName(state: number): string;
   mode(m: 1 | 2 | 3 | "never" | "cache" | "auto"): this;
   onPackNeeded(f: (r: PackRequest) => PackDecision | Promise<PackDecision>): this;
@@ -488,7 +500,6 @@ export declare class Packs {
   statusJson(): string;
 }
 export declare class PackCancelled extends Error {}
-export function httpPackFetcher(): PackFetcher;
 export function nodePackCache(root: string): PackCache;
 export function cacheStoragePackCache(name?: string): PackCache;
 export function indexedDBPackCache(name?: string): PackCache;

@@ -523,7 +523,7 @@ func main() {
 		if err != nil {
 			die(err.Error())
 		}
-		if err := cfg.Pack(b); err != nil {
+		if err := cfg.Pack(b).Err(); err != nil {
 			die(err.Error())
 		}
 	}
@@ -537,7 +537,7 @@ func main() {
 			if err != nil {
 				die(err.Error())
 			}
-			if err := cfg.Hyphenation(spec[:i], spec[i+1:j], b); err != nil {
+			if err := cfg.Hyphenation(spec[:i], spec[i+1:j], b).Err(); err != nil {
 				die(err.Error())
 			}
 		}
@@ -3106,23 +3106,23 @@ func packsFromEnv() *nomeapi.Packs {
 	if mode == 0 {
 		return nil
 	}
-	p := nomeapi.NewPacks().SetMode(mode).SetFetcher(nomeapi.HTTPPackFetcher()).SetCacheDir(os.Getenv("NOME_PACK_CACHE"))
+	p := nomeapi.NewPacks().Mode(mode).Fetcher(nomeapi.HTTPPackFetcher()).CacheDir(os.Getenv("NOME_PACK_CACHE"))
 	// D1473: NOME_PACK_REQUIRED=1 fails the render on a request left unanswered.
-	p.SetRequired(os.Getenv("NOME_PACK_REQUIRED") == "1")
+	p.Required(os.Getenv("NOME_PACK_REQUIRED") == "1")
 	// D1478: NOME_PACK_CACHE_LIMIT caps the cache, in bytes.
 	if l := os.Getenv("NOME_PACK_CACHE_LIMIT"); l != "" {
 		n, _ := strconv.ParseInt(l, 10, 64)
-		p.SetCacheLimit(n)
+		p.CacheLimit(n)
 	}
 	if m := os.Getenv("NOME_PACK_MIRRORS"); m != "" {
-		p.SetMirrors(strings.Split(m, ","), true)
+		p.Mirrors(strings.Split(m, ","), true)
 	}
 	if c := os.Getenv("NOME_PACK_CATALOGUE"); c != "" {
 		b, err := os.ReadFile(c)
 		if err != nil {
 			die(err.Error())
 		}
-		p.SetCatalogue(b)
+		p.Catalogue(b)
 	}
 	hook := os.Getenv("NOME_PACK_HOOK")
 	if hook != "" && hook != "none" {

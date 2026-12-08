@@ -100,3 +100,5 @@ byte[] pdf = new nome.Engine(cfg).Render(source, medium);
 foreach (var n in pk.TakeNotes()) Console.Error.WriteLine(n);
 ```
 The document input is a built DOM; `Expand(html)` is the HTML compiler and `ExpandTree`. To feed a DOM from a parser you bring, see [Bring your own parser](dom-input.md).
+
+The library's version is `nome.Engine.Version` (version.edn's, as the package was packed; D1536).

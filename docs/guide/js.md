@@ -32,7 +32,7 @@ Medium dimensions are **LayoutUnits (1/64 CSS pixel)**. This example supplies
 794×1123 CSS pixels, horizontal writing mode and LTR direction as the fallback.
 Author `@page` rules can replace that geometry.
 
-Await render: the SDK resolves resources and bundled fonts asynchronously and returns owned Uint8Array bytes. Browser use needs a served wasm URL, an import map for the fonts package, and permission to fetch its exported font URLs; loading the module alone fetches no fonts. Browser setup is unverified by the Node snippet. System fonts are unavailable. A fatal wasm trap invalidates that module instance; create a new one before rendering again. A failure the module raises is an `Error` with `fatal: true`, nome's own sentence as its `message`, `kind` one of the six words every SDK uses (D1484, D1533: `limit`, `refused`, `tree`, `config`, `executor` or `internal`) and `code` the diagnostic's name (`pixels-total`, `pdf-ua-title`; JavaScript's own `name` stays the constructor's).
+Await render: the SDK resolves resources and bundled fonts asynchronously and returns owned Uint8Array bytes. Browser use needs a served wasm URL, an import map for the fonts package, and permission to fetch its exported font URLs; loading the module alone fetches no fonts. Browser setup is unverified by the Node snippet. System fonts are unavailable. A fatal wasm trap invalidates that module instance; create a new one before rendering again. A failure the module raises is an `Error` with `fatal: true`, nome's own sentence as its `message`, `kind` one of the six words every SDK uses (D1484, D1533: `limit`, `refused`, `tree`, `config`, `executor` or `internal`) and `code` the diagnostic's name (`pixels-total`, `pdf-ua-title`; JavaScript's own `name` stays the constructor's). Every other error the SDK throws carries the same two fields (D1535): a refusal the module answers without trapping (a registration kin refuses, kind `config`; a tree, kind `tree`) and the SDK's own checks of an argument or a handle, kind `config`; those are not `fatal`.
 
 Use this binding’s Config setting/limit methods before constructing the engine.
 `forms` set to `interactive` makes HTML controls fillable PDF fields.
@@ -90,7 +90,7 @@ To fail instead of falling back (D1473), make the handler required with
 element's `lang` as the fallback does (`zh-Hant` Han asks for cjk-tc).
 
 ```js unverified: a sketch of the calls; bb packs drives them in every binding
-import {Packs, httpPackFetcher, detectPackCache} from "@3sln/nome";
+import {Packs, detectPackCache} from "@3sln/nome";
 const packs = Packs.defaults() // auto, fetch(), Cache Storage / IndexedDB / the node cache
   .onPackNeeded(async (r) => r.redistributable ? {action: "fetch"}
                                                : (await askUser(r.licence, r.urls[0])) ? {action: "fetch"} : {action: "decline"});
@@ -99,3 +99,5 @@ const pdf = await nome.config().packs(packs).build().render(source, medium);
 console.log(packs.takeNotes());
 ```
 The document input is a built DOM; `Expand(html)` is the HTML compiler and `ExpandTree`. To feed a DOM from a parser you bring, see [Bring your own parser](dom-input.md).
+
+The package's version is `version` (`import {version} from "@3sln/nome"`; version.edn's, as the package was packed; D1536).

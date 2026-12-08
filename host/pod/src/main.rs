@@ -440,6 +440,9 @@ thread_local! {
     static PACK_LOGS: RefCell<std::collections::HashMap<i32, Rc<RefCell<Vec<String>>>>> = RefCell::new(Default::default());
     static ENGINES: RefCell<Vec<nome_api::Engine>> = RefCell::new(Vec::new());
     static DOCS: RefCell<Vec<Option<nome_api::Document>>> = RefCell::new(Vec::new());
+    /// D1534: the staged API's projections, by handle (`project`, `emit`,
+    /// `projection-drop`).
+    static PROJECTIONS: RefCell<Vec<Option<nome_api::Projection>>> = RefCell::new(Vec::new());
     static DRIVERS: RefCell<Vec<Option<nome_api::Driver>>> = RefCell::new(Vec::new());
     /// WHAT THE CLIENT HAS ALREADY FETCHED, per document -- SPEC §5.3 rule 4's cache
     /// is for the RUN, and a run is one document.
@@ -511,7 +514,7 @@ const VARS: &[&str] = &[
     "capabilities", "config", "config-sheet", "config-base-url", "config-viewport",
     "config-expander", "config-resolver", "config-provider",
     "engine", "expand", "parse", "settle", "resolve",
-    "config-setting", "config-limit", "config-attach", "config-output-intent", "config-files", "config-http", "medium", "render", "emit",
+    "config-setting", "config-limit", "config-attach", "config-output-intent", "config-files", "config-http", "medium", "render", "project", "emit", "projection-drop",
     "config-hyphenation", "config-segmentation", "config-pack", "config-fixed-entropy", "config-threads",
     "config-packs", "config-pack-log", "config-pack-status",
     "driver", "driver-next", "driver-apply", "driver-drop",
@@ -644,7 +647,7 @@ fn invoke(var: &str, a: &[Json]) -> Json {
             if !["fetch", "decline", "defer", "ship"].contains(&policy.as_str()) {
                 panic!("nome: pack policy `{policy}`: fetch, decline, defer or ship");
             }
-            let mut p = Packs::new().mode(mode).required(matches!(arg(6), Json::Bool(true))).fetcher(curl_fetcher());
+            let mut p = Packs::new().mode(mode).required(matches!(arg(6), Json::Bool(true))).fetcher(http_fetcher());
             // D1478: the cache's size cap in bytes (absent, null or 0: none).
             if let Json::Num(n) = arg(7) { if *n > 0.0 { p = p.cache_limit(*n as u64); } }
             if let Json::Str(d) = arg(3) { p = p.cache_dir(if d.is_empty() { None } else { Some(d.into()) }); }
@@ -701,21 +704,51 @@ fn invoke(var: &str, a: &[Json]) -> Json {
             Json::Num((ms.len() - 1) as f64)
         }),
         // Emitted bytes use the same hex transport as supplied resources.
-        // Client-driven expansion/resolution ends with emit(engine, doc, medium).
-        "render" | "emit" => ENGINES.with(|es| MEDIA.with(|ms| {
+        "render" => ENGINES.with(|es| MEDIA.with(|ms| {
             match (es.borrow().get(arg(0).i32() as usize),
                    ms.borrow().get(arg(2).i32() as usize)) {
                 (Some(e), Some(m)) => {
-                    let bytes = if var == "render" { ok(e.render(&arg(1).text(), *m)) }
-                        else { with_doc(arg(1).i32(), Vec::new(), |d| {
-                            let mut projection = ok(e.project(d, *m));
-                            ok(e.emit(&mut projection, d))
-                        }) };
+                    let bytes = ok(e.render(&arg(1).text(), *m));
                     Json::Str(bytes.iter().map(|b| format!("{:02x}", b)).collect())
                 }
                 _ => Json::Null,
             }
         })),
+        // D1534: THE STAGED API'S TWO STEPS, as every other SDK spells them:
+        // (project engine doc medium) answers a projection's handle, and
+        // (emit engine projection doc) its bytes (hex). Until D1534 `emit` took
+        // (engine doc medium) and did both, so a client could not read a
+        // projection's warnings before emitting, nor emit one projection again.
+        "project" => ENGINES.with(|es| MEDIA.with(|ms| {
+            match (es.borrow().get(arg(0).i32() as usize),
+                   ms.borrow().get(arg(2).i32() as usize)) {
+                (Some(e), Some(m)) => match with_doc(arg(1).i32(), None, |d| Some(ok(e.project(d, *m)))) {
+                    Some(p) => PROJECTIONS.with(|ps| {
+                        let mut ps = ps.borrow_mut();
+                        ps.push(Some(p));
+                        Json::Num((ps.len() - 1) as f64)
+                    }),
+                    None => Json::Num(-1.0),
+                },
+                _ => Json::Num(-1.0),
+            }
+        })),
+        "emit" => ENGINES.with(|es| {
+            let es = es.borrow();
+            let Some(e) = es.get(arg(0).i32() as usize) else { return Json::Null };
+            PROJECTIONS.with(|ps| {
+                let mut ps = ps.borrow_mut();
+                let Some(Some(p)) = ps.get_mut(arg(1).i32() as usize) else { return Json::Null };
+                match with_doc(arg(2).i32(), None, |d| Some(ok(e.emit(p, d)))) {
+                    Some(b) => Json::Str(b.iter().map(|b| format!("{:02x}", b)).collect()),
+                    None => Json::Null,
+                }
+            })
+        }),
+        "projection-drop" => {
+            PROJECTIONS.with(|ps| { if let Some(slot) = ps.borrow_mut().get_mut(arg(0).i32() as usize) { *slot = None; } });
+            Json::Null
+        }
         "config-sheet" => {
             let (cfg, css, origin) = (arg(0).i32(), arg(1).text(), arg(2).i32());
             CONFIGS.with(|c| {
@@ -1141,7 +1174,7 @@ fn main() {
                             }),
                         };
                         let data = json_text(&Json::Obj(vec![
-                            ("kind".into(), Json::Str(err.kind().name().into())),
+                            ("kind".into(), Json::Str(err.kind().as_str().into())),
                             ("name".into(), Json::Str(err.name().into()))]));
                         Ben::Dict(vec![
                             (b"id".to_vec(), bstr(&id)),

@@ -100,3 +100,5 @@ std::string summary = cfg.pack_summary();   // "packs: 3 requested, 2 served (1 
 std::string snapshot = cfg.pack_status_json();
 ```
 The document input is a built DOM; `Expand(html)` is the HTML compiler and `ExpandTree`. To feed a DOM from a parser you bring, see [Bring your own parser](dom-input.md).
+
+The library's version is `nome::version()`, `nome_version()`'s (D1536).

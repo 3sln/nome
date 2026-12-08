@@ -37,7 +37,10 @@ def version(): return re.fullmatch(r'\{:version "([^"\n]+)"\}\s*', (ROOT/'versio
 PLACEHOLDER='0.0.0-dev'
 TEMPLATES={'sdk/js/package.json','sdk/fonts/package.json','sdk/hyphenation/package.json','release/pkg/rust/Cargo.toml',
            'host/cli/Cargo.toml','host/cli/src/main.rs','host/c/src/lib.rs','host/pod/src/main.rs',
-           'release/pkg/java/pom.xml','release/pkg/csharp/Nome.csproj'}
+           'release/pkg/java/pom.xml','release/pkg/csharp/Nome.csproj',
+           # D1536: each SDK's version accessor.
+           'host/rust/src/nome.rs','host/go/nome/version.go','host/java/nome/PackageVersion.java',
+           'host/csharp/Nome/PackageVersion.cs','sdk/js/nome.mjs'}
 def stamp(s): return s.replace(PLACEHOLDER, version())
 def template(src):
     try: return Path(src).resolve().relative_to(ROOT).as_posix() in TEMPLATES
@@ -136,7 +139,7 @@ def build(host, dist, target=None):
         for p in sorted((ROOT/'host/go').glob('*/*.go')):
             if p.name.endswith('_test.go') or p.name=='testport.go': continue
             rel=p.relative_to(ROOT/'host/go');rel=Path(*rel.parts[1:]) if rel.parts[0]=='nome' else rel
-            text(tree/rel,rewrite(p.read_text()))
+            text(tree/rel,rewrite(stamp(p.read_text()) if template(p) else p.read_text()))
         fonts(tree/'resources/fonts');run('go','build','./...',cwd=tree);run('go','vet','.', './resources',cwd=tree)
         # B15: the slim variant is the same module built with `-tags nome_slim`.
         run('go','build','-tags','nome_slim','./...',cwd=tree)
@@ -304,14 +307,16 @@ def unpack(artifact, dest):
     with (zipfile.ZipFile(artifact) if artifact.suffix=='.zip' else tarfile.open(artifact)) as z: z.extractall(dest,filter='data') if isinstance(z,tarfile.TarFile) else z.extractall(dest)
     return next(p for p in dest.iterdir() if p.is_dir())
 
-RUST='''use nome::{Config,Engine,Medium};fn main(){let c=Config::new();let pdf=Engine::new(&c).render(&std::fs::read_to_string("invoice.html").unwrap(),Medium{inline:50816,first_room:71872,next_room:71872,mode:0,dir:0}).unwrap();std::fs::write("out.pdf",pdf).unwrap();}'''
+# D1536: every consumer also checks its SDK's version accessor against the
+# stamped version (`VERSION` is replaced with it).
+RUST='''use nome::{Config,Engine,Medium};fn main(){assert_eq!(nome::version(),"VERSION");let c=Config::new();let pdf=Engine::new(&c).render(&std::fs::read_to_string("invoice.html").unwrap(),Medium{inline:50816,first_room:71872,next_room:71872,mode:0,dir:0}).unwrap();std::fs::write("out.pdf",pdf).unwrap();}'''
 GO='''package main
 import("os";nome "github.com/3sln/nome/go")
-func main(){s,e:=os.ReadFile("invoice.html");if e!=nil{panic(e)};g,e:=nome.New(nome.NewConfig());if e!=nil{panic(e)};p,e:=g.Render(string(s),nome.Medium{Inline:50816,FirstRoom:71872,NextRoom:71872});if e!=nil{panic(e)};if e=os.WriteFile("out.pdf",p,0600);e!=nil{panic(e)}}
+func main(){if nome.Version()!="VERSION"{panic(nome.Version())};s,e:=os.ReadFile("invoice.html");if e!=nil{panic(e)};g,e:=nome.New(nome.NewConfig());if e!=nil{panic(e)};p,e:=g.Render(string(s),nome.Medium{Inline:50816,FirstRoom:71872,NextRoom:71872});if e!=nil{panic(e)};if e=os.WriteFile("out.pdf",p,0600);e!=nil{panic(e)}}
 '''
-JAVA='''import java.nio.file.*;class Consumer { public static void main(String[] a)throws Exception {var e=new nome.Engine(nome.Engine.newConfig());Files.write(Path.of("out.pdf"),e.render(Files.readString(Path.of("invoice.html")),new nome.Medium(50816,71872,71872,0,0)));}}'''
-CS='''using System.IO;var e=new nome.Engine(nome.Engine.NewConfig());File.WriteAllBytes("out.pdf",e.Render(File.ReadAllText("invoice.html"),new nome.Medium(50816,71872,71872,0,0)));'''
-JS='''import {readFile,writeFile} from 'node:fs/promises';import {loadFrom,Medium} from '@3sln/nome';const n=await loadFrom(await readFile(new URL(import.meta.resolve('@3sln/nome/nome.wasm'))));await writeFile('out.pdf',await n.engine().render(await readFile('invoice.html','utf8'),new Medium(50816,71872,71872)));'''
+JAVA='''import java.nio.file.*;class Consumer { public static void main(String[] a)throws Exception {if(!nome.Engine.version().equals("VERSION"))throw new IllegalStateException(nome.Engine.version());var e=new nome.Engine(nome.Engine.newConfig());Files.write(Path.of("out.pdf"),e.render(Files.readString(Path.of("invoice.html")),new nome.Medium(50816,71872,71872,0,0)));}}'''
+CS='''using System.IO;if(nome.Engine.Version!="VERSION")throw new System.Exception(nome.Engine.Version);var e=new nome.Engine(nome.Engine.NewConfig());File.WriteAllBytes("out.pdf",e.Render(File.ReadAllText("invoice.html"),new nome.Medium(50816,71872,71872,0,0)));'''
+JS='''import {readFile,writeFile} from 'node:fs/promises';import {loadFrom,Medium,version} from '@3sln/nome';if(version!=='VERSION')throw new Error(version);const n=await loadFrom(await readFile(new URL(import.meta.resolve('@3sln/nome/nome.wasm'))));await writeFile('out.pdf',await n.engine().render(await readFile('invoice.html','utf8'),new Medium(50816,71872,71872)));'''
 JS_THREADS='''import {readFile,writeFile} from 'node:fs/promises';import {fileURLToPath} from 'node:url';import {load,Medium} from '@3sln/nome';const n=await load(fileURLToPath(import.meta.resolve('@3sln/nome/nome.wasm')),{threads:2});if(n.threads!==2)throw new Error('threads fell back: '+n.threadsFallback);await writeFile('out-threads.pdf',await n.engine().render(await readFile('invoice.html','utf8'),new Medium(50816,71872,71872)));'''
 C='''#include "nome.h"
 #include <stdio.h>
@@ -323,7 +328,7 @@ int main(){FILE*f=fopen("invoice.html","rb");fseek(f,0,SEEK_END);long n=ftell(f)
 def consume(host, files, dist, snippets=None, example='invoice'):
     v=version()
     def code(name, fallback):
-        return (snippets/name).read_text() if snippets else fallback
+        return (snippets/name).read_text() if snippets else fallback.replace('VERSION',v)
     with tempfile.TemporaryDirectory(prefix='nome-consumer-') as tmp:
         app=Path(tmp);put(ROOT/f'examples/{example}/index.html',app/'invoice.html')
         if host=='rust':
@@ -340,7 +345,11 @@ def consume(host, files, dist, snippets=None, example='invoice'):
             if host=='go': text(app/'main.go',code('go.go',GO))
             else:
                 for f in files: put(f,app/'packs'/f.name)
-                text(app/'main.go',GO.replace('p:=nome.New(nome.NewConfig())','c:=nome.NewConfig();ps,_:=os.ReadDir("packs");for _,f:=range ps{b,_:=os.ReadFile("packs/"+f.Name());if e:=c.Pack(b);e!=nil{panic(e)}};p:=nome.New(c)'))
+                # D1534: the replacement names GO's text (it named an older one and
+                # registered nothing); Pack chains, and New returns a refusal.
+                main=GO.replace('VERSION',v).replace('g,e:=nome.New(nome.NewConfig())','c:=nome.NewConfig();ps,_:=os.ReadDir("packs");for _,f:=range ps{b,_:=os.ReadFile("packs/"+f.Name());c.Pack(b)};g,e:=nome.New(c)')
+                assert main!=GO.replace('VERSION',v),'the packs consumer registers no pack'
+                text(app/'main.go',main)
             env={'GOPROXY':(app/'proxy').as_uri(),'GOSUMDB':'off','GOMODCACHE':str(app/'modcache')}
             run('go','get',MODULE+'@v'+v,cwd=app,env=env)
             run('go','run',*(['-tags','nome_slim'] if host=='packs' else []),'.',cwd=app,env=env)
@@ -374,7 +383,7 @@ def consume(host, files, dist, snippets=None, example='invoice'):
                 run('cc','-std=c11','-Werror','-I',tree,app/'consumer.c',tree/'libnome.a',*flags,'-o',app/'consumer',cwd=app)
                 run(app/'consumer',cwd=app)
                 # Independently compile and execute the C++ header from the archive.
-                text(app/'consumer.cpp',code('cpp.cpp','#include "nome.hpp"\n#include <fstream>\n#include <iterator>\nint main(){std::ifstream f("invoice.html");std::string s((std::istreambuf_iterator<char>(f)),{});nome::Config c;nome::Engine e(c);auto p=e.render(s,nome::Medium(50816,71872,71872));std::ofstream o("out-cpp.pdf",std::ios::binary);o.write((char*)p.data(),p.size());}\n'))
+                text(app/'consumer.cpp',code('cpp.cpp','#include "nome.hpp"\n#include <fstream>\n#include <iterator>\nint main(){if(nome::version()!="VERSION")return 1;std::ifstream f("invoice.html");std::string s((std::istreambuf_iterator<char>(f)),{});nome::Config c;nome::Engine e(c);auto p=e.render(s,nome::Medium(50816,71872,71872));std::ofstream o("out-cpp.pdf",std::ios::binary);o.write((char*)p.data(),p.size());}\n'))
                 run('c++','-std=c++17','-Werror','-I',tree,app/'consumer.cpp',tree/'libnome.a',*flags,'-o',app/'consumer-cpp',cwd=app);run(app/'consumer-cpp',cwd=app)
                 assert (app/'out.pdf').read_bytes()==(app/'out-cpp.pdf').read_bytes(),'C++ bytes'
             elif host=='pod':

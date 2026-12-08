@@ -694,6 +694,9 @@ them, emon's pack SDK in nome's names:
 | on the config | `Config.Packs(p)` | `Config::packs(Some(rc))` | `config.packs(p)` / `Config.Packs(p)` | `config.packs(p)` | `nome_config_packs` |
 | default | `NewPacks()`: NEVER | `Packs::new()` | `new Packs()` | `new Packs()` | mode 1 |
 | turnkey | `DefaultPacks()` | `Packs::defaults()` | `Packs.defaults()` / `Packs.Defaults()` | `Packs.defaults()` | mode 3 |
+| setters (chain) | `Mode`, `Required`, `Fetcher`, `CacheDir`, `CacheLimit`, `Mirrors`, `Catalogue` | `mode`, `required`, `fetcher`, `cache_dir`, `cache_limit`, `mirrors`, `catalogue` | `mode` / `Mode` ... (overloads read them back) | `mode`, `required`, `fetcher`, `cache`, `cacheLimit`, `mirrors`, `catalogue` | flags of `nome_config_packs` |
+| read back | none | `get_mode`, `get_required`, `get_cache_limit` (`std::process::Command`'s idiom: the builder has the bare name) | `mode()` / `Mode()`, `required()`, `cacheLimit()` | none | none |
+| HTTP fetcher | `HTTPPackFetcher()` | `packs::http_fetcher()` | `Packs.httpFetcher()` / `Packs.HttpFetcher()` | `Packs.httpFetcher()` | the default |
 | hook | `OnPackNeeded` | `on_pack_needed` | `onPackNeeded` / `OnPackNeeded` | `onPackNeeded` (may be async) | `hook` |
 | events, status | `OnPackEvent`, `OnPackStatus` | `on_pack_event`, `on_pack_status` | `onPackEvent`, `onPackStatus` | `onPackEvent`, `onPackStatus` | `event`, `status` |
 | notes | `TakeNotes()` | `take_notes()` | `takeNotes()` / `TakeNotes()` | `takeNotes()` | `nome_config_pack_notes` |

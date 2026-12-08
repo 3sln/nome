@@ -1447,6 +1447,104 @@ CXXTREE
   fi
 fi
 
+# --- the XHTML compiler, for an engine (D1534) -----------------------------------
+#
+# D1499 GAVE GO, RUST, JAVA AND C# `Engine.compile`, which runs a compiler under the
+# engine's limits; C's `nome_compile_xhtml` and C++'s `TreeBuilder::from_xhtml` ran
+# it with no engine, so a config's `entities` limit never applied (D1495 installs
+# nothing on the thread between calls). Now `nome_compile_xhtml(eng, ...)` and
+# `Engine::compile_xhtml`: 20 code points of entity text read under `entities: 20`
+# and are refused, kind `limit`, under 19; a malformed document is kind `tree`; a
+# NULL engine is NULL. And C++'s `nome::version()` is `nome_version()`.
+cat > "$work/carm/xhtml.c" <<'CXHTML'
+#include <stdio.h>
+#include <string.h>
+#include "nome.h"
+static const char *ENT = "<!DOCTYPE html [<!ENTITY e \"0123456789\">]><html xmlns=\"http://www.w3.org/1999/xhtml\"><body><p>&e;&e;</p></body></html>";
+static void at(int32_t limit) {
+    nome_config *cfg = nome_config_new();
+    nome_config_limit(cfg, "entities", 8, limit);
+    nome_engine *eng = nome_engine_new(cfg);
+    nome_config_free(cfg);
+    nome_tree *t = nome_compile_xhtml(eng, ENT, (int32_t)strlen(ENT));
+    if (t) { printf("entities=%d read\n", limit); nome_tree_free(t); }
+    else {
+        nome_str k = nome_last_error_kind(), m = nome_last_error();
+        printf("entities=%d %s %s\n", limit, k.ptr, m.ptr);
+        nome_str_free(k); nome_str_free(m);
+    }
+    nome_engine_free(eng);
+}
+int main(void) {
+    at(20);
+    at(19);
+    nome_config *cfg = nome_config_new();
+    nome_engine *eng = nome_engine_new(cfg);
+    nome_config_free(cfg);
+    nome_tree *bad = nome_compile_xhtml(eng, "<a>\n<b></a>", 11);
+    nome_str k = nome_last_error_kind();
+    printf("malformed %s %s\n", bad ? "compiled" : "NULL", k.ptr);
+    nome_str_free(k);
+    printf("no-engine %s\n", nome_compile_xhtml(NULL, ENT, (int32_t)strlen(ENT)) ? "compiled" : "NULL");
+    nome_engine_free(eng);
+    return 0;
+}
+CXHTML
+cat > "$work/xhtml.want" <<'XWANT'
+entities=20 read
+entities=19 limit the entities limit is 19 and this document reached 20. Raise it with NOME_LIMIT_ENTITIES, or find out why the document needs that much -- a limit is a bound on nome, not a statement about the document.
+malformed NULL tree
+no-engine NULL
+XWANT
+if "$CC" -std=c11 -O1 -I"$repo/host/c" -o "$work/carm/xhtml" \
+     "$work/carm/xhtml.c" "$work/c/libnome.a" > "$work/xhtml.err" 2>&1 &&
+   guarded 120 "$work/xhtml.c.txt" "$work/xhtml.err" "$work/carm/xhtml" &&
+   cmp -s "$work/xhtml.want" "$work/xhtml.c.txt"; then
+  echo "  ok   nome_compile_xhtml compiles for an engine: its entities limit (20 read, 19 refused as limit)"
+else
+  echo "  FAIL nome_compile_xhtml for an engine:"
+  diff "$work/xhtml.want" "$work/xhtml.c.txt" 2>/dev/null | sed 's/^/    /' | head -12
+  sed 's/^/    /' < "$work/xhtml.err" | head -12
+  bad=1
+fi
+if command -v "$CXX" > /dev/null; then
+  cat > "$work/carm/xhtml.cpp" <<'CXXXHTML'
+#include <cstdio>
+#include <cstring>
+#include "nome.hpp"
+static const char *ENT = "<!DOCTYPE html [<!ENTITY e \"0123456789\">]><html xmlns=\"http://www.w3.org/1999/xhtml\"><body><p>&e;&e;</p></body></html>";
+static void at(int32_t limit) {
+    nome::Config cfg;
+    cfg.limit("entities", limit);
+    nome::Engine eng(cfg);
+    try { nome::TreeBuilder t = eng.compile_xhtml(ENT); std::printf("entities=%d read\n", limit); }
+    catch (const nome::Error &e) { std::printf("entities=%d %s %s\n", limit, e.kind().c_str(), e.what()); }
+}
+int main() {
+    at(20);
+    at(19);
+    nome::Config cfg;
+    nome::Engine eng(cfg);
+    try { eng.compile_xhtml("<a>\n<b></a>"); std::printf("malformed compiled\n"); }
+    catch (const nome::Error &e) { std::printf("malformed NULL %s\n", e.kind().c_str()); }
+    std::printf("no-engine NULL\n");
+    if (nome::version() != nome_version()) std::printf("version %s\n", nome::version().c_str());
+    return 0;
+}
+CXXXHTML
+  if "$CXX" -std=c++17 -O1 -I"$repo/host/c" -I"$repo/sdk/cpp" -o "$work/carm/xhtmlxx" \
+       "$work/carm/xhtml.cpp" "$work/c/libnome.a" > "$work/xhtmlxx.err" 2>&1 &&
+     guarded 120 "$work/xhtml.cc.txt" "$work/xhtmlxx.err" "$work/carm/xhtmlxx" &&
+     cmp -s "$work/xhtml.want" "$work/xhtml.cc.txt"; then
+    echo "  ok   the C++ Engine::compile_xhtml answers what the C one does, and nome::version() is nome_version()"
+  else
+    echo "  FAIL the C++ XHTML compiler for an engine:"
+    diff "$work/xhtml.want" "$work/xhtml.cc.txt" 2>/dev/null | sed 's/^/    /' | head -12
+    sed 's/^/    /' < "$work/xhtmlxx.err" | head -12
+    bad=1
+  fi
+fi
+
 # --- the executor (PP0, D1472) ---------------------------------------------------
 #
 # A document with six PNGs sends its image decodes through the config's

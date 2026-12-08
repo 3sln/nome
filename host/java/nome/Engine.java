@@ -719,6 +719,9 @@ public final class Engine {
     /** The config's job table as it was when this engine was built (D1300). */
     final nome.Port.Cells job = nome.Port.newCells();
 
+    /// The library's version, version.edn's as the package was stamped (D1536).
+    public static String version() { return PackageVersion.VALUE; }
+
     /// A config with the defaults, which INCLUDE THE USER-AGENT SHEET because
     /// `display`'s initial value is `inline`: a document cascaded without one
     /// has no blocks in it, `<head>` renders and `<li>` is not a list item, so

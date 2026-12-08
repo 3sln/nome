@@ -12,7 +12,7 @@ package nome
 // answered is registered on a copy of the config and the document rendered
 // again; what is not falls back (no hyphenation for that language, UAX #14
 // breaking, the configured fonts) with a note, and the render goes on --
-// unless the `Packs` is REQUIRED (SetRequired, D1473), when it fails with
+// unless the `Packs` is REQUIRED (Required, D1473), when it fails with
 // `pack-required: NOTE | NOTE`.
 //
 // THE LIBRARY DEFAULT IS emon's: a config without `Packs`, or a `Packs` in
@@ -195,46 +195,49 @@ func NewPacks() *Packs {
 
 // DefaultPacks is the turnkey set: AUTO, HTTPPackFetcher and the default cache.
 func DefaultPacks() *Packs {
-	return NewPacks().SetMode(PacksAuto).SetFetcher(HTTPPackFetcher())
+	return NewPacks().Mode(PacksAuto).Fetcher(HTTPPackFetcher())
 }
 
-func (p *Packs) SetMode(m PacksMode) *Packs { p.mode = m; return p }
+// Mode sets who is asked and what is fetched: NEVER (the default) asks
+// nothing, CACHE uses what is present, AUTO fetches. The setters chain and
+// have Config's bare names (D1534; they were SetMode, SetRequired, ...).
+func (p *Packs) Mode(m PacksMode) *Packs { p.mode = m; return p }
 
-// SetRequired makes a request that ends without its bytes fail the render
+// Required makes a request that ends without its bytes fail the render
 // (a panic, `pack-required: NOTE | NOTE`, the notes those requests left)
 // instead of falling back (D1473). Off by default. In mode NEVER a required
 // Packs asks nothing and fails any render that needs a pack.
-func (p *Packs) SetRequired(on bool) *Packs { p.required = on; return p }
+func (p *Packs) Required(on bool) *Packs { p.required = on; return p }
 
 // OnPackNeeded sets the hook, asked for every request that is not present
 // (unless the mode is NEVER). A hook that panics declines.
 func (p *Packs) OnPackNeeded(f func(PackRequest) PackDecision) *Packs { p.hook = f; return p }
 
-func (p *Packs) SetFetcher(f PackFetcher) *Packs { p.fetcher = f; return p }
+func (p *Packs) Fetcher(f PackFetcher) *Packs { p.fetcher = f; return p }
 
-// SetCacheDir is the cache's root ("" for none): files live at
+// CacheDir is the cache's root ("" for none): files live at
 // ROOT/resources/sha256/HEX, the `nome` command's layout, each with its memo
 // at ROOT/resources/memo/HEX (D1478): the size and modification time it had
 // when it was last hashed, so a file whose size and time are unchanged is
 // used without hashing it again.
-func (p *Packs) SetCacheDir(dir string) *Packs { p.cacheDir = dir; return p }
+func (p *Packs) CacheDir(dir string) *Packs { p.cacheDir = dir; return p }
 
-// SetCacheLimit caps the cache at `bytes` (D1478): after a file is written, the
+// CacheLimit caps the cache at `bytes` (D1478): after a file is written, the
 // least recently used others are deleted until the cache fits. 0, the
 // default, is no cap.
-func (p *Packs) SetCacheLimit(bytes int64) *Packs { p.limit = bytes; return p }
+func (p *Packs) CacheLimit(bytes int64) *Packs { p.limit = bytes; return p }
 
-// SetMirrors adds the app's mirrors after the catalogue's URLs (or, with
+// Mirrors adds the app's mirrors after the catalogue's URLs (or, with
 // replace, instead of them): a base URL, asked as BASE/sha256/HEX, or a
 // template with {sha}, {id} and {name}.
-func (p *Packs) SetMirrors(mirrors []string, replace bool) *Packs {
+func (p *Packs) Mirrors(mirrors []string, replace bool) *Packs {
 	p.mirrors, p.replace = strings.Join(mirrors, "\n"), replace
 	return p
 }
 
-// SetCatalogue replaces nome's pinned catalogue (release/resources.tsv's
+// Catalogue replaces nome's pinned catalogue (release/resources.tsv's
 // format); nil restores it.
-func (p *Packs) SetCatalogue(tsv []byte) *Packs { p.catalogue = tsv; return p }
+func (p *Packs) Catalogue(tsv []byte) *Packs { p.catalogue = tsv; return p }
 
 func (p *Packs) OnPackEvent(f func(PackEvent) bool) *Packs { p.onEvent = f; return p }
 func (p *Packs) OnPackStatus(f func(PackStatus)) *Packs   { p.onStatus = f; return p }
@@ -403,9 +406,9 @@ func (p *Packs) answer(cfg *Config, proj *Projection) int {
 func registerPack(cfg *Config, r PackRequest, data []byte) (err error) {
 	switch r.Kind {
 	case "hyphenation":
-		return cfg.Hyphenation(r.Tag, r.Format, data)
+		return registered(func() error { return cfg.hyphenation(r.Tag, r.Format, data) })
 	case "segmentation":
-		return cfg.Segmentation(r.Tag, r.Format, data)
+		return registered(func() error { return cfg.segmentation(r.Tag, r.Format, data) })
 	case "font":
 		defer recovered(&err)
 		cfg.checkedFontPack(r.Tag, data)
@@ -689,7 +692,7 @@ func (p *Packs) cacheRead(r PackRequest) []byte {
 	return b
 }
 
-// evict keeps the cache under SetCacheLimit: kin (`pq-evict`) names the least
+// evict keeps the cache under CacheLimit: kin (`pq-evict`) names the least
 // recently used files -- a file's use is its memo's time, else its own -- and
 // never `keep`, the file just written.
 func (p *Packs) evict(keep string) {

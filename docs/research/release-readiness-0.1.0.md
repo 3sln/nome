@@ -62,34 +62,63 @@ INTENTIONAL DIFFERENCES (kept, each idiomatic or recorded already):
   project/emit; JS sets threads at `load`, not on the config (D1498).
 
 FOLLOW-UPS (accidental, worth a D-row before or soon after 0.1.0; not owner
-decisions):
+decisions). ALL SEVEN DONE in D1534-D1536 (2026-12-08), before the release;
+the one spelling each language now uses is in `host/api-differences.txt`
+("one vocabulary a language"):
 
 1. **The XHTML compiler outside an engine (D1499's gap in four bindings).** C
    `nome_compile_xhtml(src, len)`, the Wasm export and JS `Nome.compileXhtml`, and
    C++ `TreeBuilder::from_xhtml` compile with no engine, so a config's `entities`
    limit (and any other bound a compile reaches) is never the config's. Go, Rust,
    Java and C# have `Engine.compile`. The fix takes an engine in each (a C ABI
-   change: cheap now, a break later).
+   change: cheap now, a break later). DONE (D1534): `nome_compile_xhtml(eng,
+   src, len)`, the Wasm export `nome_compile_xhtml(eng, p, n)` and
+   `engine.compileXhtml` (moved from the module object), C++
+   `Engine::compile_xhtml` (replacing `TreeBuilder::from_xhtml`), each through
+   `Engine::compile`; `bb capi` (C and C++) and `bb wasm` read 20 code points
+   of entity text under `entities: 20` and refuse them under 19, kind
+   `limit`.
 2. **Go setter shapes.** `Config.Hyphenation`, `Segmentation` and `Pack` return
    `error` and `Resolver` returns nothing, where every other Go setter chains
-   `*Config` and keeps the first refusal for `Err()` (D1484).
+   `*Config` and keeps the first refusal for `Err()` (D1484). DONE (D1534):
+   all four chain; a refused registration is the config's `Err` and `New`
+   returns it (the engine rows say so).
 3. **Pack-hook naming.** Go `Packs.SetMode/SetRequired/...` against bare
    `mode`/`required` everywhere else; Rust's `get_mode`/`get_required`/
    `get_cache_limit` and `set_cache_limit` against Java/C#'s overloads; the HTTP
    fetcher is `HTTPPackFetcher`, `httpFetcher`, `HttpFetcher`, `httpPackFetcher`
-   and `curl_fetcher`.
+   and `curl_fetcher`. DONE (D1534): Go's setters are the bare names; the
+   fetcher is `httpFetcher` on `Packs` (Java, C#, JS `Packs.httpFetcher()`),
+   Rust `packs::http_fetcher`, Go `HTTPPackFetcher` (no statics); Rust keeps
+   `get_*` readers, `std::process::Command`'s idiom where the builder holds
+   the bare name.
 4. Rust `ErrorKind::name()` is the kind's word while `Error::name()` is the
    diagnostic's name (rename the first `as_str()`, add `Display`); Rust
    `Error::diagnosed`/`config`/`tree` are `pub` where Java/C# keep the
    constructors internal (`pub(crate)` works: the C, pod and Wasm facades compile
-   into the same crate).
+   into the same crate). DONE (D1534): `ErrorKind::as_str()` and `Display`;
+   the constructors are `pub(crate)`.
 5. JS-side validation in `nome.mjs` still throws plain `Error`s without a kind
-   (about twenty, all argument checks before the module is called).
+   (about twenty, all argument checks before the module is called). DONE
+   (D1535): every error the SDK throws carries `kind` and `code` -- its own
+   checks `config`, a tree `tree`, a registration kin refuses `config` with
+   kin's name (a new export, `nome_diag`, classifies a sentence by
+   `nome.diag`), an expansion cycle `refused`/`expansion-cycle` as the native
+   hosts word it. Left bare: the internal errors a resolver or a fetcher
+   throws and its caller turns into an outcome or a note.
 6. The pod's `emit` op projects and emits in one; the CLI accepts both
-   `--accept-licence`/`--accept-licences` and `--offline`/`--no-fetch`.
+   `--accept-licence`/`--accept-licences` and `--offline`/`--no-fetch`. DONE
+   (D1534): the pod has `project` (a projection handle), `emit (engine
+   projection doc)` and `projection-drop`; the CLI keeps `--offline` and
+   `--accept-licences` (no doc or script used the other two, so no hidden
+   alias).
 7. No version accessor in Go, Rust, Java, C#, C++ or JS (C has `nome_version()`,
    Dart `Nome.version`, the pod `capabilities`, the CLI `--version`); the packagers
-   already stamp `0.0.0-dev`, so a constant per SDK is small.
+   already stamp `0.0.0-dev`, so a constant per SDK is small. DONE (D1536):
+   Go `nome.Version()`, Rust `nome::version()`, Java `Engine.version()`, C#
+   `Engine.Version`, JS `version`, C++ `nome::version()`; each placeholder is
+   in `bb version`'s inventory and stamped by the packagers, and every
+   `bb package-check` consumer checks it against the stamped version.
 
 ## 2. Exported internals (owner decision)
 

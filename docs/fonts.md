@@ -319,7 +319,7 @@ registered with one call (SPEC "Registered dictionaries", rule 6):
 
 ```go unverified: an excerpt; the engine gate's resource-pack rows run the same call
 b, _ := os.ReadFile("nome-pack-europe-west.nomepack")
-if err := cfg.Pack(b); err != nil {
+if err := cfg.Pack(b).Err(); err != nil { // chains; New returns it too (D1534)
 	log.Fatal(err) // e.g. "resource pack: entry 3 is cut short: the pack ends inside it"
 }
 ```
@@ -354,7 +354,7 @@ dictionaries"):
 ```go unverified: an excerpt; the engine gate's registered-hyphenation rows run the same calls
 cfg := nome.NewConfig()
 pl, _ := os.ReadFile("hyph-pl.tex") // hyph-utf8
-if err := cfg.Hyphenation("pl", "tex", pl); err != nil {
+if err := cfg.Hyphenation("pl", "tex", pl).Err(); err != nil {
 	log.Fatal(err) // e.g. "hyphenation dictionary `pl`: a pattern has two digits in a row: a12b (line 40)"
 }
 ```
@@ -393,7 +393,7 @@ The format is ICU's brkitr dictionary source, one word a line:
 
 ```go unverified: an excerpt; the engine gate's B14 SEA segmentation rows run the same calls
 lo, _ := os.ReadFile("laodict.txt") // ICU release-76-1, icu4c/source/data/brkitr/dictionaries
-if err := cfg.Segmentation("lo", "icu", lo); err != nil {
+if err := cfg.Segmentation("lo", "icu", lo).Err(); err != nil {
 	log.Fatal(err)
 }
 ```

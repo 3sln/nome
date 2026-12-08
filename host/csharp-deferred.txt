@@ -155,3 +155,4 @@
 # them is compared against the Go arm over `test/engine/cascade.txt`.
 
 err  not deferred but different by design (D1484): Go keeps a refused setter on the chained config for New to return; this binding throws NomeException at the call.
+version  not deferred but different by design (D1536): a property, `Engine.Version`, C#'s idiom for a value with no argument, which this gate's method pattern does not count.

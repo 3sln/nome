@@ -16,6 +16,22 @@ const UTF8 = new TextEncoder();
 const FROM = new TextDecoder();
 const SHARED = typeof SharedArrayBuffer !== "undefined";
 
+// The package's version, `version.edn`'s as the package was stamped (D1536).
+export const version = "0.0.0-dev";
+
+// D1535: AN ERROR AS EVERY SDK GIVES ONE (D1484, D1533): `kind` is one of the
+// six words (`limit`, `refused`, `tree`, `config`, `executor`, `internal`) and
+// `code` the diagnostic's name ("" for none). A check this side makes before
+// the module is called -- an argument, a handle -- is `config`, as the native
+// SDKs' setters' are; what the module answered without trapping is classified
+// by kin (`Nome._error`).
+function kinded(message, kind, code = "", Kind = Error) {
+  const err = new Kind(message);
+  err.kind = kind;
+  err.code = code;
+  return err;
+}
+
 // Descriptors bind to the engine's policy module when registered. No stock
 // resolver is installed by load(), config() or engine().
 const FILE_ROOTS=new WeakMap();
@@ -158,7 +174,7 @@ export async function load(wasmPath, options) {
 // `nome.threadsFallback`. The bytes are the same either way.
 export async function loadFrom(bytes, options) {
   const threads = options?.threads ?? 0;
-  if (!Number.isInteger(threads) || threads < 0) throw new TypeError(`threads: ${threads} is not a worker count (0 or more)`);
+  if (!Number.isInteger(threads) || threads < 0) throw kinded(`threads: ${threads} is not a worker count (0 or more)`, "config", "", TypeError);
   let fallback = null;
   if (threads > 1) {
     const got = await threadedInstance(options.threadsModule, threads);
@@ -387,6 +403,20 @@ export class Nome {
   // limitation the SDK could paper over.
   get dead() { return this._dead; }
 
+  // D1535: an error for a sentence the module answered without trapping, or
+  // one this side words: its kind and name by kin's `nome.diag` (the module's
+  // `nome_diag`), as the native SDKs classify an error. `kind` overrides kin's,
+  // as a native setter's refusal is `config` whatever its name.
+  _error(message, kind) {
+    let info = "";
+    if (!this._dead && typeof this.#x.nome_diag === "function") {
+      const [p, n] = this.#send(message);
+      try { info = this.#said(this.#x.nome_diag(p, n)); } finally { this._free(p, n); }
+    }
+    const gap = info.indexOf(" ");
+    return kinded(message, kind ?? (gap < 0 ? "internal" : info.slice(0, gap)), gap < 0 ? "" : info.slice(gap + 1));
+  }
+
   // How many threads a render's units run on (1: the serial module), and
   // why a request for more fell back (null when it did not).
   get threads() { return this._threads; }
@@ -500,26 +530,6 @@ export class Nome {
     return new TreeBuilder(this, this.#x, this.#x.nome_tree_new(xml ? 1 : 0), xml);
   }
 
-  // nome's XHTML compiler (D1468): a document's bytes (or its text) into an XML
-  // tree for `engine.expandTree`. Throws with the line, column and reason when
-  // it is not well-formed XML, and says so when the module was built without it.
-  compileXhtml(source) {
-    if (typeof this.#x.nome_compile_xhtml !== "function") {
-      throw new Error("nome: this module was built without the XHTML compiler (noxhtml)");
-    }
-    const bytes = typeof source === "string" ? new TextEncoder().encode(source) : source;
-    const p = this.#x.nome_alloc(bytes.length);
-    new Uint8Array(this.#x.memory.buffer, p, bytes.length).set(bytes);
-    let h;
-    try {
-      h = this._guard(() => this.#x.nome_compile_xhtml(p, bytes.length));
-    } finally {
-      this.#x.nome_dealloc(p, bytes.length);
-    }
-    if (h < 0) throw new Error(this.#said(this.#x.nome_tree_error()));
-    return new TreeBuilder(this, this.#x, h, true);
-  }
-
   _guardCall(f) { return this._guard(f); }
   // `bb wasm`'s check of the threaded module's pool (D1498): `n` units,
   // two failing (-1: none) and one running a nested loop; answers how many
@@ -599,7 +609,7 @@ export class Config {
   // A copy of this config whose registrations may grow without touching it.
   _copy() {
     const id = this._x.nome_config_clone(this._id);
-    if (id < 0) throw new Error("nome: no such config");
+    if (id < 0) throw kinded("nome: no such config", "config");
     const c = new Config(this._nome, this._x, id);
     for (const [k, v] of this._expanders) c._expanders.set(k, v);
     for (const [k, v] of this._resolvers) c._resolvers.set(k, v);
@@ -743,7 +753,7 @@ export class Config {
       this._nome._free(p, n);
     }
     if (id < 0) {
-      throw new Error("nome: `" + pack + "` is not a font pack nome has: arabic, hebrew, devanagari, bengali, thai, cjk-jp, cjk-kr, cjk-sc, cjk-tc.");
+      throw this._nome._error("nome: `" + pack + "` is not a font pack nome has: arabic, hebrew, devanagari, bengali, thai, cjk-jp, cjk-kr, cjk-sc, cjk-tc.", "config");
     }
     this._fontPacks.set(id, { pack, source });
     return this;
@@ -765,7 +775,7 @@ export class Config {
     } finally {
       if (!this._nome.dead) for (const [p, len] of parts) this._nome._free(p, len);
     }
-    if (n > 0) throw new Error(this._nome._said(n));
+    if (n > 0) throw this._nome._error(this._nome._said(n), "config");
     return this;
   }
 
@@ -785,7 +795,7 @@ export class Config {
     } finally {
       if (!this._nome.dead) for (const [p, len] of parts) this._nome._free(p, len);
     }
-    if (n > 0) throw new Error(this._nome._said(n));
+    if (n > 0) throw this._nome._error(this._nome._said(n), "config");
     return this;
   }
 
@@ -803,7 +813,7 @@ export class Config {
     } finally {
       if (!this._nome.dead) this._nome._free(p, len);
     }
-    if (n < 0) throw new Error(this._nome._said(-n));
+    if (n < 0) throw this._nome._error(this._nome._said(-n), "config");
     const fonts = this._nome._said(n);
     const data = bytes instanceof Uint8Array ? bytes : new TextEncoder().encode(bytes);
     for (const line of fonts.split("\n")) {
@@ -818,7 +828,7 @@ export class Config {
   // reach an engine already built.
   build() {
     const id = this._x.nome_engine_from(this._id);
-    if (id < 0) throw new Error("nome: no such config");
+    if (id < 0) throw kinded("nome: no such config", "config");
     const e = new Engine(this._nome, this._x, id);
     for (const [tag, f] of this._expanders) e._expanders.set(tag, f);
     for (const [scheme, f] of this._resolvers) e._resolvers.set(scheme, f);
@@ -868,6 +878,28 @@ export class Engine {
     return this._fixpoint(h, started);
   }
 
+  // nome's XHTML compiler (D1468) for THIS engine (D1534; the native SDKs'
+  // `Engine.compile`): a document's bytes (or its text) into an XML tree for
+  // `expandTree`, under this engine's limits -- its config's `entities` among
+  // them. Throws kind `tree` with the line, column and reason when it is not
+  // well-formed XML, kind `limit` past a limit (a trap: the module is then
+  // dead, as for any breach), and kind `config` when the module was built
+  // without the compiler.
+  compileXhtml(source) {
+    if (typeof this._x.nome_compile_xhtml !== "function") {
+      throw kinded("nome: this module was built without the XHTML compiler (noxhtml)", "config");
+    }
+    const [p, n] = this._nome._send(source);
+    let h;
+    try {
+      h = this._nome._guardCall(() => this._x.nome_compile_xhtml(this._id, p, n));
+    } finally {
+      if (!this._nome.dead) this._nome._free(p, n);
+    }
+    if (h < 0) throw this._nome._error(this._nome._said(this._x.nome_tree_error()), "tree");
+    return new TreeBuilder(this._nome, this._x, h, true);
+  }
+
   // A BUILT TREE, expanded (D1467): the document input every front end feeds --
   // `expand(source)` is nome's HTML compiler and this. The tree is used up.
   async expandTree(tree) {
@@ -877,10 +909,10 @@ export class Engine {
   }
 
   async _fixpoint(h, started) {
-    if (h < 0) throw new Error("nome: the engine refused the document");
+    if (h < 0) throw kinded("nome: the engine refused the document", "internal");
     const doc = new Document(this._nome, this._x, h);
     const dr = this._x.nome_driver(this._id, h);
-    if (dr < 0) throw new Error("nome: the document has no driver");
+    if (dr < 0) throw kinded("nome: the document has no driver", "internal");
     try {
       for (;;) {
         const el = this._nome._guardCall(
@@ -893,7 +925,7 @@ export class Engine {
         // GROWS the path, can reach a cycle. `_step` below is where that happens and
         // where the message names the chain.
         if (el === -2) {
-          throw new Error("nome: the expansion does not terminate");
+          throw kinded("expansion-cycle: the expansion does not terminate", "refused", "expansion-cycle");
         }
         if (el < 0) break;
         await this._step(doc, dr, el);
@@ -930,7 +962,7 @@ export class Engine {
         for (;;) {
           let started=performance.now();
           projection=this._nome._guardCall(()=>this._x.nome_project(this._id,doc._h,m));
-          if(projection<0)throw new Error("nome: cannot project document");
+          if(projection<0)throw kinded("nome: cannot project document","internal");
           this._checkStage(started);
           // B15's warning, as the native hosts' projections carry it.
           this.missingHyphenation=this._nome._said(this._x.nome_projection_missing_hyphenation(projection));
@@ -957,7 +989,7 @@ export class Engine {
           started=performance.now();
           this._nome._entropy();
           const n=this._nome._guardCall(()=>this._x.nome_emit_projected(this._id,doc._h,projection));
-          if (n < 0) throw new Error("nome: cannot emit document");
+          if (n < 0) throw kinded("nome: cannot emit document", "internal");
           this._checkStage(started);
           // Copied before asking what was wanted: that answer reuses the result buffer.
           const out = new Uint8Array(this._x.memory.buffer, this._x.nome_result_ptr(), n).slice();
@@ -1038,7 +1070,7 @@ export class Engine {
     // reported by name (SPEC §5.5), and both are a trap in this build.
     const h = this._nome._guardCall(() => this._x.nome_expand(this._id, p, n));
     this._nome._free(p, n);
-    if (h < 0) throw new Error("nome: the engine refused the document");
+    if (h < 0) throw kinded("nome: the engine refused the document", "internal");
     this._checkStage(started);
     return new Document(this._nome, this._x, h);
   }
@@ -1090,7 +1122,7 @@ async function readPackedAsset(source, diagnostic) {
     return new Uint8Array(await fs.readFile(source));
   }
   const response = await fetch(source);
-  if (!response.ok) throw new Error(diagnostic + ": " + response.status);
+  if (!response.ok) throw kinded(diagnostic + ": " + response.status, "refused", diagnostic);
   return new Uint8Array(await response.arrayBuffer());
 }
 
@@ -1114,7 +1146,7 @@ async function supplyHyphenation(engine) {
       try {
         new Uint8Array(x.memory.buffer, at, data.length).set(data);
         if (x.nome_hyphenation_supply(at, data.length) !== 1) {
-          throw new Error("nome: hyphenation-pack-integrity");
+          throw kinded("nome: hyphenation-pack-integrity", "config", "hyphenation-pack-integrity");
         }
         return true;
       } finally {
@@ -1200,10 +1232,10 @@ async function resolveRounds(engine, doc) {
     // quietly would answer a half-resolved document as though it were finished.
     if (engine._x.nome_deferred(doc._h) === 0) return filled;
     if (await supplyWanted(engine, doc) === 0) {
-      throw new Error(
+      throw kinded(
         "nome: the resolve phase deferred " +
         engine._x.nome_deferred(doc._h) +
-        " positions and wanted nothing, which cannot both be true");
+        " positions and wanted nothing, which cannot both be true", "internal");
     }
   }
 }
@@ -1358,9 +1390,9 @@ export class ExpandContext {
       if (want === -2) {
         const chain = this._eng._nome._saidInts(x.nome_driver_path(this._dr))
           .map((n) => this._doc.tagName(n));
-        throw new Error(
-          "nome: `" + this._doc.tagName(node) + "` is already being expanded -- " +
-          chain.join(" -> ") + " -> " + this._doc.tagName(node));
+        throw kinded(
+          "expansion-cycle: `" + this._doc.tagName(node) + "` is already being expanded -- " +
+          chain.join(" -> ") + " -> " + this._doc.tagName(node), "refused", "expansion-cycle");
       }
       if (want < 0) break;
       await this._eng._step(this._doc, this._dr, want);
@@ -1404,12 +1436,12 @@ export class TreeBuilder {
 
   // A REFUSAL IS -1 AND A SENTENCE, not a trap: the module stays usable.
   _checked(r) {
-    if (r < 0) throw new Error(this._nome._said(this._x.nome_tree_error()));
+    if (r < 0) throw this._nome._error(this._nome._said(this._x.nome_tree_error()), "tree");
     return r;
   }
 
   _live() {
-    if (this._h < 0) throw new Error("nome: this tree has been expanded; build another");
+    if (this._h < 0) throw kinded("nome: tree: this tree has been expanded; build another", "tree");
     return this._h;
   }
 
@@ -1554,8 +1586,9 @@ export class PackCancelled extends Error {
 
 // The default fetcher: a GET of a URL the module allows (HTTPS, or HTTP to a
 // loopback host), no redirect followed, read as it arrives, refused past `max`
-// bytes; `progress(done)` answering true cancels.
-export function httpPackFetcher() {
+// bytes; `progress(done)` answering true cancels. `Packs.httpFetcher()`
+// (D1534: Java's and C#'s name; Rust's `packs::http_fetcher`).
+function httpFetcher() {
   return async (url, max, progress) => {
     const response = await fetch(url, { redirect: "manual" });
     if (response.status !== 200) throw new Error("HTTP " + response.status);
@@ -1721,8 +1754,11 @@ export class Packs {
     this._kin = null;
   }
 
-  // The turnkey set: `auto`, `httpPackFetcher` and the platform's cache.
-  static defaults() { return new Packs().mode("auto").fetcher(httpPackFetcher()); }
+  // The turnkey set: `auto`, `Packs.httpFetcher()` and the platform's cache.
+  static defaults() { return new Packs().mode("auto").fetcher(httpFetcher()); }
+  // The default fetcher (D1534: one name, `httpFetcher`, on `Packs` as in
+  // Java and C#).
+  static httpFetcher() { return httpFetcher(); }
 
   static stateName(state) { return PACK_STATES[state]; }
 
@@ -1910,7 +1946,7 @@ export class Packs {
         const nome = engine._nome, [p, n] = nome._send(this._notes.slice(before).join("\n"));
         let message;
         try { message = nome._said(engine._x.nome_pack_required(p, n)); } finally { nome._free(p, n); }
-        throw new Error(message);
+        throw engine._nome._error(message);
       }
       return next;
     });

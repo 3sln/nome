@@ -663,6 +663,9 @@ public sealed class Engine {
     // thread here and again by every stage that runs the text pass.
     internal readonly byte[] Hyph;
 
+    // The library's version, version.edn's as the package was stamped (D1536).
+    public static string Version => PackageVersion.Value;
+
     // A config with the defaults, which INCLUDE THE USER-AGENT SHEET because
     // `display`'s initial value is `inline`: a document cascaded without one has
     // no blocks in it, `<head>` renders and `<li>` is not a list item, so a

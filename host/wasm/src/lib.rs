@@ -157,6 +157,16 @@ pub extern "C" fn nome_panic_info_len_ptr() -> *const i32 {
     unsafe { std::ptr::addr_of!(PANIC_INFO_LEN) }
 }
 
+// D1535: `KIND NAME` for a sentence the module answered without trapping (a
+// registration's refusal, a tree's) or the SDK words itself, by kin's
+// `nome.diag` as the panic hook classifies one, so every JS error carries the
+// kind and name the native SDKs give it.
+#[no_mangle]
+pub unsafe extern "C" fn nome_diag(p: *const u8, n: i32) -> i32 {
+    let e = nome_api::Error::diagnosed(&text(p, n));
+    said(format!("{} {}", e.kind().as_str(), e.name()))
+}
+
 /// Installs the hook. IDEMPOTENT and called by the SDK at load, because a hook
 /// installed after the panic it was meant to catch is no hook at all.
 #[no_mangle]
@@ -185,7 +195,7 @@ pub extern "C" fn nome_install_panic_hook() {
         }
         let (kind, name) = PENDING_KIND.with(|p| p.borrow_mut().take()).unwrap_or_else(|| {
             let e = nome_api::Error::diagnosed(&msg);
-            (e.kind().name(), e.name().to_string())
+            (e.kind().as_str(), e.name().to_string())
         });
         let info = format!("{} {}", kind, name);
         let i = info.as_bytes();
@@ -232,7 +242,7 @@ fn ok<T>(r: Result<T, nome_api::Error>) -> T {
     match r {
         Ok(v) => v,
         Err(e) => {
-            PENDING_KIND.with(|p| *p.borrow_mut() = Some((e.kind().name(), e.name().to_string())));
+            PENDING_KIND.with(|p| *p.borrow_mut() = Some((e.kind().as_str(), e.name().to_string())));
             panic!("{}", e.message())
         }
     }
@@ -976,13 +986,16 @@ pub extern "C" fn nome_tree_append(t: i32, parent: i32, child: i32) -> i32 {
 
 // THE XHTML COMPILER (D1468): the document's bytes into a tree handle, or -1
 // with the line, column and reason for `nome_tree_error`. Absent from a module
-// built with `--cfg feature="noxhtml"`; the SDK then says so.
+// built with `--cfg feature="noxhtml"`; the SDK then says so. D1534: compiled
+// for engine `eng` (`Engine::compile`, D1499), so its config's `entities` limit
+// and every other bound a compile reaches are in force; -1 with no such engine.
 #[cfg(not(feature = "noxhtml"))]
 #[no_mangle]
-pub unsafe extern "C" fn nome_compile_xhtml(p: *const u8, n: i32) -> i32 {
-    use nome_api::Compiler;
+pub unsafe extern "C" fn nome_compile_xhtml(eng: i32, p: *const u8, n: i32) -> i32 {
     let bytes: &[u8] = if p.is_null() || n <= 0 { &[] } else { std::slice::from_raw_parts(p, n as usize) };
-    match nome_api::XhtmlCompiler.compile(bytes) {
+    let compiled = ENGINES.with(|e| e.borrow().get(eng as usize).map(|engine| engine.compile(&nome_api::XhtmlCompiler, bytes)));
+    let Some(compiled) = compiled else { return tree_refused("nome: no such engine".to_string()) };
+    match compiled {
         Ok(t) => TREES.with(|ts| {
             let mut ts = ts.borrow_mut();
             ts.push(Some(t));

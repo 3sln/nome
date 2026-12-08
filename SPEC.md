@@ -4585,11 +4585,11 @@ against the pinned length and CRC-32 (`hy-bundled-bytes`, `hy-bundled-crc`)
 -- and projects again; `engine.missingHyphenation` is rule 3's warning.
 
 **Registered dictionaries (B15).** A dictionary is also a resource an
-embedder supplies: `Config.Hyphenation(tag, format, bytes)` in Go (an
-`error`), `Config::hyphenation` in Rust (a `Result`), `Config.hyphenation`
+embedder supplies: `Config.Hyphenation(tag, format, bytes)` in Go (the
+config's `Err`, D1534), `Config::hyphenation` in Rust (a `Result`), `Config.hyphenation`
 in Java and `Config.Hyphenation` in C# (an `IllegalArgumentException` /
 `ArgumentException`), `config.hyphenation(tag, format, bytes)` in the
-WebAssembly SDK (an ordinary, non-fatal `Error`), `nome_config_hyphenation` in
+WebAssembly SDK (an ordinary, non-fatal `Error` of kind `config`), `nome_config_hyphenation` in
 the C API (-1 and `nome_last_error`), `Config::hyphenation` in the C++ SDK (a
 `nome::Error`) and `config-hyphenation` in the pod (an error; the bytes as
 hex). Word lists (`segmentation`) and resource packs (`pack`) are registered
@@ -4705,7 +4705,7 @@ it, as TeX's lccode makes it, except `.`, `-` and `‐`. The rules:
      catalogue). When a render reports missing dictionaries (rule 3) and
      there is no lockfile, the CLI answers them through rule 7's pack
      requests: each tag's catalogue dictionary by rule 2's lookup -- from the
-     cache, else fetched unless `--offline` / `--no-fetch` -- registered for
+     cache, else fetched unless `--offline` -- registered for
      the catalogue tag that matched, and the document rendered again. A
      `fetch-only` dictionary is fetched only with `--accept-licences` or a
      yes at the terminal prompt (its licence and URL are shown), a font pack
@@ -4741,7 +4741,7 @@ it, as TeX's lccode makes it, except `.`, `-` and `‐`. The rules:
 6. **Resource packs.** One file carries what a language or a region needs
    -- its hyphenation and segmentation dictionaries, its pack fonts (§5.3) and their licence
    notices -- and is registered with ONE call: `Config.Pack(bytes)` in Go
-   (an `error`), `Config::pack` in Rust (a `Result`), `Config.pack` /
+   (the config's `Err`, D1534), `Config::pack` in Rust (a `Result`), `Config.pack` /
    `Config.Pack` in Java and C# (an `IllegalArgumentException` /
    `ArgumentException`), `config.pack(bytes)` in the WebAssembly SDK. The
    format (`kin/respack.kin`, version 1, numbers big-endian): `NOMEPACK`, a
@@ -4843,8 +4843,8 @@ it, as TeX's lccode makes it, except `.`, `-` and `‐`. The rules:
 
 **Segmentation dictionaries (B14/B15).** A word list the Southeast Asian
 segmentation above splits runs by is a resource an embedder supplies, as a
-hyphenation dictionary is: `Config.Segmentation(tag, format, bytes)` in Go (an
-`error`), `Config::segmentation` in Rust (a `Result`), `Config.segmentation`
+hyphenation dictionary is: `Config.Segmentation(tag, format, bytes)` in Go (the
+config's `Err`, D1534), `Config::segmentation` in Rust (a `Result`), `Config.segmentation`
 in Java and `Config.Segmentation` in C# (an `IllegalArgumentException` /
 `ArgumentException`), `config.segmentation(tag, format, words)` in the
 WebAssembly SDK, or a pack's kind-4 entry. The one format, `icu`, is ICU's

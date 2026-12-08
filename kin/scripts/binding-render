@@ -191,7 +191,7 @@ fn main() {
         let got=e.render(&source,Medium{inline:19200,first_room:12800,next_room:16000,mode:0,dir:0});
         let err=got.expect_err("configured bound must breach");
         let msg=err.message().to_string();
-        std::fs::write(format!("{root}/rust-{name}.kind"),err.kind().name()).unwrap();
+        std::fs::write(format!("{root}/rust-{name}.kind"),err.kind().as_str()).unwrap();
         if name=="tagged-nup" {assert_eq!(msg,"imposition-tagged-pdf");}
         else if name=="unsupported-fold" {assert_eq!(msg,"imposition-unsupported-fold");}
         else {let expected=if name=="tree-100k"{"tree-depth"}else{name};
@@ -463,7 +463,7 @@ POD = r'''
     (check (= wanted ["mem:sheet"]))
     (n/supply d "mem:sheet" "626f64797b636f6c6f723a233138323633347d")
     (n/resolve e d)
-    (save (str root "/pod-async.pdf") (unhex (n/emit e d (n/medium 38400 51200 51200 0 0))))
+    (save (str root "/pod-async.pdf") (unhex (n/emit e (n/project e d (n/medium 38400 51200 51200 0 0)) d)))
     (n/drop d))
   ;; B22: registered dictionaries, word lists and packs; refusals in kin's words.
   (let [bytes-of (fn [f] (java.nio.file.Files/readAllBytes (java.nio.file.Paths/get root (into-array String [f]))))

@@ -84,7 +84,7 @@ its bytes an error that writes nothing (`pack-required: NOTE | NOTE`), its
 hints still printed. `--cache-limit BYTES` caps the cache: after a download
 the least recently used files are deleted until it fits (D1478; never the one
 just downloaded); `nome resources prune --max-bytes N` does the same once
-over what is cached, whatever names the files (D1483). `--offline` (or `--no-fetch`)
+over what is cached, whatever names the files (D1483). `--offline`
 never uses the network; the warning then names the command that would fetch
 it:
 

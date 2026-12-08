@@ -36,7 +36,7 @@ Medium dimensions are **LayoutUnits (1/64 CSS pixel)**. This example supplies
 794×1123 CSS pixels, horizontal writing mode and LTR direction as the fallback.
 Author `@page` rules can replace that geometry.
 
-The pod exposes config, engine, medium, render and staged expansion/resolve/emit operations. render returns hexadecimal PDF bytes; the snippet decodes them before writing. Keep the pod process alive while handles are in use. Resource resolution in the staged protocol remains client-controlled.
+The pod exposes config, engine, medium, render and the staged operations every SDK has: `expand`, `resolve`, `project` (a projection handle) and `emit` (`(emit engine projection doc)`, D1534; `projection-drop` frees one). render and emit return hexadecimal PDF bytes; the snippet decodes them before writing. Keep the pod process alive while handles are in use. Resource resolution in the staged protocol remains client-controlled.
 
 Use this binding’s Config setting/limit methods before constructing the engine.
 `forms` set to `interactive` makes HTML controls fillable PDF fields.

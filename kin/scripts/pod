@@ -619,6 +619,38 @@ if ! guarded 300 "$work/packs.txt" "$work/packs.err" bb "$work/packs.clj"; then
 fi
 cat "$work/packs.txt"
 
+# --- the staged API (D1534) ----------------------------------------------------
+# `project` answers a projection's handle and `emit` its bytes, as every SDK's
+# staged API: expand, resolve, project, emit is render's PDF, and one
+# projection emits twice to the same bytes. Until D1534 `emit` took
+# (engine doc medium) and projected inside.
+cat > "$work/staged.clj" <<CLJ
+(require '[babashka.pods :as pods])
+(pods/load-pod "$work/pod/nome-pod")
+(require '[pod.nome :as nome])
+(def html (slurp "$repo/examples/invoice/index.html"))
+CLJ
+cat >> "$work/staged.clj" <<'CLJSTAGED'
+(let [eng (nome/engine (nome/config))
+      m (nome/medium 50816 71872 71872 0 0)
+      whole (nome/render eng html m)
+      doc (nome/expand eng html)
+      _ (nome/resolve eng doc)
+      p (nome/project eng doc m)
+      once (nome/emit eng p doc)
+      twice (nome/emit eng p doc)
+      _ (nome/projection-drop p)
+      gone (nome/emit eng p doc)
+      ok (and (number? p) (>= p 0) (= whole once twice) (nil? gone))]
+  (println (if ok "  ok   pod: expand, resolve, project, emit is render's PDF; a projection emits twice the same, and is gone once dropped"
+                  (str "  FAIL pod: the staged API " (pr-str [p (count whole) (count once) (count twice) gone]))))
+  (System/exit (if ok 0 1)))
+CLJSTAGED
+if ! guarded 300 "$work/staged.txt" "$work/staged.err" bb "$work/staged.clj"; then
+  sed 's/^/    /' < "$work/staged.err" | head -20; bad=1
+fi
+cat "$work/staged.txt"
+
 if ! "$repo/kin/scripts/binding-render" pod "$work"; then bad=1; fi
 
 [ -n "$bad" ] && exit 1

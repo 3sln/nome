@@ -355,9 +355,12 @@ int32_t nome_tree_doctype(nome_tree *t, const char *name, int32_t name_len,
 int32_t nome_tree_append(nome_tree *t, int32_t parent, int32_t child);
 /* THE XHTML COMPILER (D1468): the document's bytes (UTF-8 or BOM-marked UTF-16)
  * into an XML tree, or NULL with line, column and reason in `nome_last_error`.
- * Absent from a library built without it; define NOME_NO_XHTML to match. */
+ * Compiled for `eng` (D1534): its config's `entities` limit, and every other
+ * limit a compile reaches, is in force for the compile (a breach is kind
+ * `limit`). Absent from a library built without it; define NOME_NO_XHTML to
+ * match. */
 #ifndef NOME_NO_XHTML
-nome_tree *nome_compile_xhtml(const char *src, int32_t len);
+nome_tree *nome_compile_xhtml(const nome_engine *eng, const char *src, int32_t len);
 #endif
 /* Stage 0 and stage 1 on a built tree. CONSUMES `t` (freed either way). */
 nome_document *nome_expand_tree(const nome_engine *eng, nome_tree *t);

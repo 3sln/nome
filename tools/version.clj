@@ -51,6 +51,17 @@
     :re #"(static VERSION: &\[u8\] = b\")([^\"\\]+)(\\0\")" :n 1}
    {:file "host/pod/src/main.rs" :what "pod capabilities version"
     :re #"(\"version\".into\(\), Json::Str\(\")([^\"]+)(\".into\(\)\))" :n 1}
+   ;; D1536: each SDK's version accessor (C's is nome_version() above, C++ wraps it)
+   {:file "host/rust/src/nome.rs" :what "Rust nome::version()"
+    :re #"(pub fn version\(\) -> &'static str \{ \")([^\"]+)(\" \})" :n 1}
+   {:file "host/go/nome/version.go" :what "Go nome.Version()"
+    :re #"(const version = \")([^\"]+)(\")" :n 1}
+   {:file "host/java/nome/PackageVersion.java" :what "Java Engine.version()"
+    :re #"(static final String VALUE = \")([^\"]+)(\")" :n 1}
+   {:file "host/csharp/Nome/PackageVersion.cs" :what "C# Engine.Version"
+    :re #"(internal const string Value = \")([^\"]+)(\")" :n 1}
+   {:file "sdk/js/nome.mjs" :what "JS version"
+    :re #"(export const version = \")([^\"]+)(\")" :n 1}
    {:file "release/pkg/java/pom.xml" :what "Maven"
     :re #"(<artifactId>nome</artifactId>\s*<version>)([^<]+)(</version>)" :n 1}
    {:file "release/pkg/csharp/Nome.csproj" :what "NuGet"
@@ -127,6 +138,12 @@
   {"release/pkg/rust/Cargo.toml" ["rust/Cargo.toml" "cli/rust/Cargo.toml"]
    "host/cli/Cargo.toml" ["cli/cli/Cargo.toml"]
    "host/cli/src/main.rs" ["cli/cli/src/main.rs"]
+   ;; D1536: the accessors, where each packager stages them
+   "host/rust/src/nome.rs" ["rust/src/nome_api.rs" "c/src/nome_api.rs" "pod/src/nome_api.rs" "cli/rust/src/nome_api.rs" "js/wasm/src/nome_api.rs"]
+   "host/go/nome/version.go" ["go/tree/go/version.go"]
+   "host/java/nome/PackageVersion.java" ["java/src/main/java/nome/PackageVersion.java"]
+   "host/csharp/Nome/PackageVersion.cs" ["csharp/src/host/PackageVersion.cs" "csharp-slim/src/host/PackageVersion.cs"]
+   "sdk/js/nome.mjs" ["js/nome.mjs"]
    "release/pkg/java/pom.xml" ["java/pom.xml"]
    "release/pkg/csharp/Nome.csproj" ["csharp/Nome.csproj" "csharp-slim/Nome.csproj"]
    "sdk/js/package.json" ["js/package.json"]

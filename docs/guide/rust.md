@@ -48,8 +48,9 @@ resolves.
 `emit`), the compilers, `Packs::answer` and the validating `Config` setters
 (`setting`, `limit`, `font_pack`, `attach`, `output_intent`, `hyphenation`,
 `segmentation`, `pack`) return `Result<_, nome::Error>`. `Error::kind()` is a
-`nome::ErrorKind` -- `Limit` (a [generated limit](../limits.md) reached;
-`name()` is the limit, `pixels-total`), `Refused` (a named refusal such as
+`nome::ErrorKind` (its word is `as_str()`, and `Display`) -- `Limit` (a
+[generated limit](../limits.md) reached; the error's `name()` is the limit,
+`pixels-total`), `Refused` (a named refusal such as
 `pdf-ua-figure-alt` or `pack-required`), `Tree` (a document that is not a tree;
 a `TreeBuilder`'s `TreeError` converts with `?`), `Config`, `Executor`
 (`executor-contract`) or `Internal` (a bug in nome, or a panic in your own
@@ -123,3 +124,5 @@ let pdf = nome::Engine::new(&cfg).render(&source, medium)?; // pack-required is 
 for n in pk.take_notes() { eprintln!("{n}"); }
 ```
 The document input is a built DOM; `Expand(html)` is the HTML compiler and `ExpandTree`. To feed a DOM from a parser you bring, see [Bring your own parser](dom-input.md).
+
+The library's version is `nome::version()` (version.edn's, as the crate was packaged; D1536).

@@ -41,6 +41,19 @@ code without script; optional font and dictionary packages and resource packs.
 Every SDK entry point returns an error of one of six kinds (`limit`, `refused`,
 `tree`, `config`, `executor`, `internal`) instead of panicking.
 
+**One spelling a language.** Each SDK reports its version (Go `nome.Version()`,
+Rust `nome::version()`, Java `Engine.version()`, C# `Engine.Version`, JS
+`version`, C `nome_version()`, C++ `nome::version()`). The XHTML compiler runs
+for an engine in every SDK, so a config's `entities` limit holds (C
+`nome_compile_xhtml(engine, ...)`, C++ `Engine::compile_xhtml`, JS
+`engine.compileXhtml`). Go's configuration setters all chain and keep the first
+refusal for `Config.Err()`, registrations included; `Packs` setters have one
+vocabulary (Go `Mode`, `Required`, ...; the HTTP fetcher is `httpFetcher` on
+`Packs`, Rust `packs::http_fetcher`, Go `HTTPPackFetcher`). Every JavaScript
+error carries `kind` and `code`. Rust's `ErrorKind` word is `as_str()`. The pod's
+staged ops are `project` and `emit`; the CLI has one spelling a flag
+([API differences](host/api-differences.txt)).
+
 **Moving from Prince.** The `prince-compat` setting reads style sheets written
 for Prince, and `nome migrate --from prince` rewrites them
 ([Prince compatibility](docs/prince-compat.md)).

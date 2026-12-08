@@ -88,7 +88,7 @@ pub extern "C" fn nome_last_error_kind() -> NomeStr {
 /// Records an engine `Error` as the last error, its sentence and its kind.
 fn failed(e: &nome_api::Error) {
     LAST_ERROR.with(|x| *x.borrow_mut() = e.message().to_string());
-    LAST_KIND.with(|x| *x.borrow_mut() = e.kind().name().to_string());
+    LAST_KIND.with(|x| *x.borrow_mut() = e.kind().as_str().to_string());
 }
 
 /// An entry point's `Result` as the C API answers it: the value, or `absent`
@@ -629,13 +629,19 @@ pub unsafe extern "C" fn nome_tree_append(t: *mut nome_api::TreeBuilder, parent:
 /// UTF-16, so not a C string) into an XML tree, or NULL with the line, column
 /// and reason in `nome_last_error`. Absent from a library built with the
 /// `noxhtml` feature, and `nome.h` hides it under `NOME_NO_XHTML`.
+///
+/// D1534: COMPILED FOR AN ENGINE (`Engine::compile`, D1499), so the config's
+/// `entities` limit and every other bound a compile reaches are the engine's.
+/// Nothing is installed on the thread between calls (D1495): a compile with no
+/// engine could only read the defaults.
 #[cfg(not(feature = "noxhtml"))]
 #[no_mangle]
-pub unsafe extern "C" fn nome_compile_xhtml(src: *const u8, len: i32) -> *mut nome_api::TreeBuilder {
+pub unsafe extern "C" fn nome_compile_xhtml(eng: *const nome_api::Engine, src: *const u8,
+                                            len: i32) -> *mut nome_api::TreeBuilder {
+    let Some(e) = eng.as_ref() else { return std::ptr::null_mut() };
     let bytes: &[u8] = if src.is_null() || len <= 0 { &[] } else { std::slice::from_raw_parts(src, len as usize) };
     guard(std::ptr::null_mut(), || {
-        use nome_api::Compiler;
-        match nome_api::XhtmlCompiler.compile(bytes) {
+        match e.compile(&nome_api::XhtmlCompiler, bytes) {
             Ok(t) => Box::into_raw(Box::new(t)),
             Err(e) => { failed(&e); std::ptr::null_mut() }
         }
@@ -1077,7 +1083,7 @@ pub unsafe extern "C" fn nome_config_packs(cfg: *mut nome_api::Config, mode: i32
         let required = mode & 16 != 0;
         let mode = match mode & !16 { 1 => Mode::Never, 2 => Mode::Cache, 3 => Mode::Auto,
             _ => { failed(&nome_api::Error::config("mode is 1 (never), 2 (cache) or 3 (auto), with 16 (required) or'd in or not")); return -1; } };
-        let mut p = Packs::new().mode(mode).required(required).fetcher(curl_fetcher());
+        let mut p = Packs::new().mode(mode).required(required).fetcher(http_fetcher());
         if !default_dir { p = p.cache_dir(if dir.is_empty() { None } else { Some(dir.into()) }); }
         let names: Vec<&str> = list.lines().filter(|l| !l.is_empty()).collect();
         if !names.is_empty() { p = p.mirrors(&names, replace != 0); }

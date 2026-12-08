@@ -79,6 +79,10 @@ inline Error last_failure() {
 
 } // namespace detail
 
+/// The library's version, `version.edn`'s as the package was stamped (D1536):
+/// the C library's `nome_version()`, which this header wraps.
+inline std::string version() { return nome_version(); }
+
 /// What an expander answers. Any part left empty is a part DECLINED (SPEC §2.0.1):
 /// a declined shadow root is not a failure, and the element is still recorded as
 /// expanded.
@@ -687,17 +691,8 @@ public:
     /// Hands the tree over; this object is empty after.
     nome_tree *release() { nome_tree *t = live(); raw_ = nullptr; return t; }
 
-#ifndef NOME_NO_XHTML
-    /// nome's XHTML compiler (D1468): the bytes into an XML tree. Throws with
-    /// the line, column and reason when they are not well-formed XML.
-    static TreeBuilder from_xhtml(std::string_view bytes) {
-        nome_tree *t = nome_compile_xhtml(bytes.data(), static_cast<int32_t>(bytes.size()));
-        if (!t) throw detail::last_failure();
-        return TreeBuilder(t);
-    }
-#endif
-
 private:
+    friend class Engine;
     explicit TreeBuilder(nome_tree *raw) : raw_(raw) {}
     nome_tree *live() const {
         if (!raw_) throw Error("nome: tree: this tree has been expanded; build another", "tree");
@@ -741,6 +736,19 @@ public:
         if (!d) throw detail::last_failure();
         return Document(d);
     }
+
+#ifndef NOME_NO_XHTML
+    /// nome's XHTML compiler (D1468) for THIS engine (D1534; Go's, Rust's,
+    /// Java's and C#'s `Engine.compile`): the bytes into an XML tree for
+    /// `expand_tree`, under this engine's limits -- its config's `entities`
+    /// among them. Throws with the line, column and reason when they are not
+    /// well-formed XML (kind `tree`), and kind `limit` past a limit.
+    TreeBuilder compile_xhtml(std::string_view bytes) const {
+        nome_tree *t = nome_compile_xhtml(raw_, bytes.data(), static_cast<int32_t>(bytes.size()));
+        if (!t) throw detail::last_failure();
+        return TreeBuilder(t);
+    }
+#endif
 
     std::vector<uint8_t> render(std::string_view source, Medium medium) const {
         int32_t n = 0;
