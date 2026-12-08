@@ -43,6 +43,7 @@ func blank(rows *port.Cells, n int32) int32 {
 		port.CellsPush(rows, 0)
 		port.CellsPush(rows, 0)
 		port.CellsPush(rows, -1)
+		port.CellsPush(rows, 0)
 		i += 1
 	}
 	return 0
@@ -114,6 +115,7 @@ func TestHidden(t *testing.T) {
 	var rows *port.Cells = port.NewCells()
 	var boxes *port.Cells = port.NewCells()
 	fixture(nodes, rows, boxes)
+	usedtext.UtIdsRefresh(txt, rows)
 	port.AssertEq(t, paintfill.PfHidden(txt, rows, nodes, 0), 1, "hidden")
 	port.AssertEq(t, paintfill.PfHidden(txt, rows, nodes, 1), 1, "a text node answers for its parent element")
 	port.AssertEq(t, paintfill.PfHidden(txt, rows, nodes, 2), 1, "COLLAPSE folds")
@@ -134,6 +136,7 @@ func TestColour(t *testing.T) {
 	var ctx *port.Cells = port.NewCells()
 	var out *port.Cells = port.NewCells()
 	fixture(nodes, rows, boxes)
+	usedtext.UtIdsRefresh(txt, rows)
 	port.AssertEq(t, paintfill.PfColour(txt, rows, toks, prog, ops, stack, ctx, out, 3, usedtext.UsBorderTopColor()), 1, "#336699 paints")
 	port.AssertEq(t, port.CellsAt(out, 0), -13408615, "as 0xFF336699, the alpha high")
 	port.AssertEq(t, paintfill.PfColour(txt, rows, toks, prog, ops, stack, ctx, out, 3, usedtext.UsColumnRuleColor()), 1, "currentcolor paints")
@@ -182,6 +185,7 @@ func TestColourMemo(t *testing.T) {
 	fixture(nodes, rows, boxes)
 	put(rows, 0, usedtext.UsColumnRuleColor(), 38, 12)
 	put(rows, 2, usedtext.UsBorderTopColor(), 0, 6)
+	usedtext.UtIdsRefresh(txt, rows)
 	for el < 5 {
 		var s int32 = 0
 		for s < usedtext.UtSlotCount() {
@@ -209,6 +213,7 @@ func TestColourMemoChecksTheLength(t *testing.T) {
 	fixture(nodes, rows, boxes)
 	put(rows, 3, usedtext.UsBorderTopColor(), 0, 7)
 	put(rows, 3, usedtext.UsBorderRightColor(), 0, 4)
+	usedtext.UtIdsRefresh(txt, rows)
 	port.AssertEq(t, paintfill.PfColourMemo(txt, rows, toks, prog, ops, stack, ctx, out, memo, 3, usedtext.UsBorderTopColor()), 1, "#00ff00 paints")
 	port.AssertEq(t, port.CellsAt(out, 0), -16711936, "green")
 	port.AssertEq(t, paintfill.PfColourMemo(txt, rows, toks, prog, ops, stack, ctx, out, memo, 3, usedtext.UsBorderRightColor()), 1, "#00f paints")
@@ -235,6 +240,7 @@ func TestBorders(t *testing.T) {
 	var col *port.Cells = port.NewCells()
 	var out *port.Cells = port.NewCells()
 	fixture(nodes, rows, boxes)
+	usedtext.UtIdsRefresh(txt, rows)
 	port.AssertEq(t, paintfill.PfBorders(boxes, nodes, txt, rows, lens, toks, prog, ops, stack, ctx, col, out), 4, "four boxes")
 	port.AssertEq(t, at4(out, 0, 0, 0), 320, "the top is thick, 5px")
 	port.AssertEq(t, at4(out, 0, 0, 1), border.BdSolid(), "and solid")
@@ -267,6 +273,7 @@ func TestBackgrounds(t *testing.T) {
 	var item *port.Cells = port.NewCells()
 	var out *port.Cells = port.NewCells()
 	fixture(nodes, rows, boxes)
+	usedtext.UtIdsRefresh(txt, rows)
 	port.AssertEq(t, paintfill.PfBackgrounds(boxes, nodes, txt, rows, lens, toks, prog, ops, stack, ctx, col, item, out), 4, "four boxes")
 	port.AssertEq(t, port.CellsAt(out, 0), displaylist.DlSrgb(), "box 0's background is sRGB")
 	port.AssertEq(t, port.CellsAt(out, 1), -16711936, "#00ff00")
@@ -293,6 +300,7 @@ func TestRadii(t *testing.T) {
 	var rout *port.Cells = port.NewCells()
 	var out *port.Cells = port.NewCells()
 	fixture(nodes, rows, boxes)
+	usedtext.UtIdsRefresh(txt, rows)
 	port.AssertEq(t, paintfill.PfRadii(boxes, nodes, txt, rows, sizes, port.NewCells(), toks, prog, ops, stack, ctx, rout, 1024, 51200, 38400, out), 4, "four boxes")
 	port.AssertEq(t, port.CellsAt(out, 0), radius.RdLength(), "box 0's top-left is a length")
 	port.AssertEq(t, port.CellsAt(out, 1), 640, "of 10px")
@@ -329,6 +337,7 @@ func TestZIndex(t *testing.T) {
 	var boxes *port.Cells = port.NewCells()
 	var auto int64 = int64(65536) * int64(65536)
 	fixture(nodes, rows, boxes)
+	usedtext.UtIdsRefresh(txt, rows)
 	port.AssertThat(t, paintfill.PfZIndex(txt, rows, 3) == int64(-12), "a trimmed negative")
 	port.AssertThat(t, paintfill.PfZIndex(txt, rows, 0) == int64(7), "a plus sign")
 	port.AssertThat(t, paintfill.PfZIndex(txt, rows, 2) == auto, "past 32 bits is auto")
@@ -346,10 +355,12 @@ func TestPaintBoxes(t *testing.T) {
 	var imgs *port.Cells = port.NewCells()
 	var out *port.Cells = port.NewCells()
 	fixture(nodes, rows, boxes)
+	usedtext.UtIdsRefresh(txt, rows)
 	// D1436: `z-index` applies only to a positioned box (or a flex or
 	// grid item), so the two boxes that declare one are `relative`.
 	put(rows, 3, usedtext.UsPosition(), 101, 8)
 	put(rows, 0, usedtext.UsPosition(), 101, 8)
+	usedtext.UtIdsRefresh(txt, rows)
 	images(imgs, 0)
 	// The anonymous box 2 holds boxes 0 and 3.
 	port.CellsSet(boxes, (2*boxtree.BoxStride())+4, 0)
@@ -388,6 +399,7 @@ func TestImages(t *testing.T) {
 	var pos *port.Cells = port.NewCells()
 	var out *port.Cells = port.NewCells()
 	fixture(nodes, rows, boxes)
+	usedtext.UtIdsRefresh(txt, rows)
 	images(imgs, 1)
 	port.AssertEq(t, paintfill.PfImages(boxes, nodes, txt, rows, sizes, port.NewCells(), imgs, item, words, group, toks, prog, ops, stack, ctx, pos, 1024, 51200, 38400, out), 4, "four boxes")
 	port.AssertEq(t, port.CellsAt(out, 0), 0, "box 0's picture is image 0")
@@ -419,6 +431,7 @@ func TestLattices(t *testing.T) {
 	var under *port.Cells = port.NewCells()
 	var out *port.Cells = port.NewCells()
 	fixture(nodes, rows, boxes)
+	usedtext.UtIdsRefresh(txt, rows)
 	// bgx: node 0 one layer at 0, nodes 1 and 2 none, node 3 three
 	// layers at 1, node 4 none; bgl: node 0's item 0 (5x5), then
 	// node 3's items 0 (10x20), 2 (5x5) and 3 (7x7). THREE, because
@@ -502,6 +515,7 @@ func TestLayerTables(t *testing.T) {
 	var bgl *port.Cells = port.NewCells()
 	var bgn *port.Cells = port.NewCells()
 	layerFixture(nodes, rows, cimg)
+	usedtext.UtIdsRefresh(txt, rows)
 	port.AssertEq(t, paintfill.PfLayerTables(nodes, txt, rows, cimg, bgx, bgl, bgn), 3, "three layers in all")
 	port.AssertEq(t, port.CellsLen(bgx), 10, "two cells a node")
 	port.AssertEq(t, port.CellsAt(bgx, 0), 0, "node 0's start")
@@ -533,6 +547,7 @@ func TestLayerTablesStartEmpty(t *testing.T) {
 	var bgl *port.Cells = port.NewCells()
 	var bgn *port.Cells = port.NewCells()
 	layerFixture(nodes, rows, cimg)
+	usedtext.UtIdsRefresh(txt, rows)
 	port.CellsPush(bgx, 5)
 	port.CellsPush(bgl, 5)
 	port.CellsPush(bgn, 5)
@@ -553,6 +568,7 @@ func TestBgPictures(t *testing.T) {
 	var boxes *port.Cells = port.NewCells()
 	var out *port.Cells = port.NewCells()
 	layerFixture(nodes, rows, cimg)
+	usedtext.UtIdsRefresh(txt, rows)
 	paintfill.PfLayerTables(nodes, txt, rows, cimg, bgx, bgl, bgn)
 	var b int32 = 0
 	for b < 4 {
@@ -634,6 +650,7 @@ func TestBoxRowsByRangeAreTheWholePass(t *testing.T) {
 	var bd3 *port.Cells = port.NewCells()
 	var ra3 *port.Cells = port.NewCells()
 	fixture(nodes, rows, boxes)
+	usedtext.UtIdsRefresh(txt, rows)
 	paintfill.PfBackgrounds(boxes, nodes, txt, rows, lens, toks, prog, ops, stack, ctx, col, item, bg)
 	paintfill.PfBorders(boxes, nodes, txt, rows, lens, toks, prog, ops, stack, ctx, col, bd)
 	paintfill.PfRadii(boxes, nodes, txt, rows, sizes, lens, toks, prog, ops, stack, ctx, rout, 1024, 51200, 38400, ra)

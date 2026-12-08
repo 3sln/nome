@@ -13,6 +13,7 @@ pub(crate) fn blank(mut rows: &mut crate::port::Cells, n: i32) -> i32 {
         crate::port::cells_push(rows, 0);
         crate::port::cells_push(rows, 0);
         crate::port::cells_push(rows, -1);
+        crate::port::cells_push(rows, 0);
         i += 1;
     }
     return 0;
@@ -50,6 +51,7 @@ fn test_decoration_lines_a_word_at_a_time() {
     put(rows, 0, us_text_decoration_line(), 0, 23);
     put(rows, 1, us_text_decoration_line(), 23, 8);
     put(rows, 2, us_text_decoration_line(), 31, 10);
+    ut_ids_refresh(txt, rows);
     crate::port::assert_eq(tp_decoration_lines(txt, rows, 0), 5, "a folded underline and a line-through, two spaces apart");
     crate::port::assert_eq(tp_decoration_lines(txt, rows, 1), 2, "overline");
     crate::port::assert_eq(tp_decoration_lines(txt, rows, 2), 0, "a near word is no line");
@@ -71,6 +73,7 @@ fn test_decorations_propagate_innermost_first() {
     put(rows, 1, us_text_decoration_line(), 22, 12);
     put(rows, 1, us_text_decoration_color(), 34, 7);
     put(rows, 1, us_text_decoration_style(), 41, 4);
+    ut_ids_refresh(txt, rows);
     crate::port::assert_eq(tp_decorations(txt, rows, nodes, &mut crate::port::Cells::new(), 2, decs), 2, "two decorating boxes");
     crate::port::assert_eq(crate::port::cells_at(decs, 0), 4, "the inner one strikes through");
     crate::port::assert_eq(crate::port::cells_at(decs, 1), -16711936, "in its own green");

@@ -20,11 +20,13 @@ public static class Inlineflowtest {
                 nome.Port.CellsPush(rows, 0);
             }
             nome.Port.CellsPush(rows, -1);
+            nome.Port.CellsPush(rows, 0);
             i += 1;
         }
         if (clone == 0) {
-            nome.Port.CellsSet(rows, Usedtext.UsBoxDecorationBreak() * 3, 5);
+            nome.Port.CellsSet(rows, Usedtext.UsBoxDecorationBreak() * Usedtext.UtStride(), 5);
         }
+        Usedtext.UtIdsRefresh(nome.Port.TextBlob("cloneslice"), rows);
         Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 4, 6, 0, 0);
         i = 0;
         while (i < 7) {

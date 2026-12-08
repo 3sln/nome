@@ -6,9 +6,12 @@ use crate::nome::computed::*;
 use crate::nome::csstokens::*;
 use crate::nome::custom::*;
 use crate::nome::dom::*;
+use crate::nome::kwtable::*;
+use crate::nome::margin::*;
 use crate::nome::props::*;
 use crate::nome::sheet::*;
 use crate::nome::substitute::*;
+use crate::nome::usedtext::*;
 use crate::nome::values::*;
 
 pub(crate) fn st_same(out: &mut Vec<u8>, want: &[u8]) -> i32 {
@@ -296,4 +299,69 @@ fn test_a_footer_kept_is_the_footer_rebuilt() {
     crate::port::assert_eq(su_fill(style, index, nodes, cnames, ctext, cdt, cdx, cdb, table, rows, seen, byel, share, classes, buckets, profiles, key), 1, "the new node is resolved");
     crate::port::assert_that(crate::port::cells_len(rows) > crate::port::cells_len(built), "its rows added");
     crate::port::assert_eq(crate::port::cells_at(rows, crate::port::cells_len(rows) - 1), -1156001, "and the footer remade after them");
+}
+#[test]
+fn test_every_filled_row_holds_its_keyword_id() {
+    let rules: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let decls: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cnames: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ctext: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cdt: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let cdx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cdb: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let style: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let index: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let table: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let seen: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let byel: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let share: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let classes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let buckets: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let profiles: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let key: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    st_sheet(&crate::port::text_blob("div { display: flex } p { float: RIGHT; border-top-style: dotted }")[..], rules, decls, cnames, ctext, cdt, cdx, cdb);
+    let div: i32 = new_node(nodes, nk_element(), 0, 0);
+    let p0: i32 = new_node(nodes, nk_element(), 0, 0);
+    let p1: i32 = new_node(nodes, nk_element(), 0, 0);
+    let p2: i32 = new_node(nodes, nk_element(), 0, 0);
+    append_child(nodes, div, p0);
+    append_child(nodes, div, p1);
+    append_child(nodes, div, p2);
+    st_row(style, decls, div, 0);
+    st_row(style, decls, p0, 1);
+    st_row(style, decls, p0, 2);
+    st_row(style, decls, p1, 1);
+    st_row(style, decls, p1, 2);
+    st_row(style, decls, p2, 1);
+    st_row(style, decls, p2, 2);
+    sv_index(style, index);
+    crate::port::assert_that(su_fill(style, index, nodes, cnames, ctext, cdt, cdx, cdb, table, rows, seen, byel, share, classes, buckets, profiles, key) > 0, "the nodes are resolved");
+    crate::port::assert_eq(ut_ids_wrong(&(table)[..], rows), 0, "every dense row's id is its text's");
+    crate::port::assert_eq(ut_word(&(table)[..], rows, p2, us_float(), kwt_float_side()), 1, "a copied row's RIGHT is right, read from its id");
+    crate::port::assert_eq(ut_word(&(table)[..], rows, p1, us_border_top_style(), kwt_border_style()), 1, "and dotted");
+    crate::port::assert_eq(ut_word(&(table)[..], rows, div, us_display(), kwt_flex_or_grid()), 0, "the resolved parent's flex");
+    crate::port::assert_eq(ut_word(&(table)[..], rows, p0, us_position(), kwt_positioned()), -1, "an initial static is no positioned word");
+    crate::port::assert_eq(ut_word(&(table)[..], rows, p0, us_overflow_x(), kwt_overflow()), 0, "an initial visible is the overflow table's first");
+}
+#[test]
+fn test_the_margin_root_rows_hold_their_keyword_ids() {
+    let drows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let icache: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mt: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let mut s: i32 = 0;
+    while s < ut_slot_count() {
+        crate::port::cells_push(drows, 0);
+        crate::port::cells_push(drows, 0);
+        crate::port::cells_push(drows, -1);
+        crate::port::cells_push(drows, 0);
+        s += 1;
+    }
+    mg_root_rows(rows, mt, icache, &crate::port::text_blob("")[..], drows, 0);
+    mg_root_rows(rows, mt, icache, &crate::port::text_blob("")[..], drows, 0);
+    crate::port::assert_eq(ut_ids_wrong(&(mt)[..], rows), 0, "every margin row's id is its text's, the cached initial values' too");
+    crate::port::assert_eq(ut_word(&(mt)[..], rows, 1, us_overflow_x(), kwt_overflow()), 0, "a cached initial visible is the overflow table's first");
+    crate::port::assert_eq(ut_word(&(mt)[..], rows, 0, us_display(), kwt_layout_word()), -1, "and block is no layout word");
 }

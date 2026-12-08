@@ -50,7 +50,7 @@
                                    us-grid-column-start us-grid-column-end us-grid-row-start us-grid-row-end us-justify-self us-justify-items us-grid-auto-flow us-box-sizing us-overflow-x us-overflow-y us-clear us-list-style-position
                                    us-content-visibility us-caption-side us-font-family us-font-weight us-font-style us-font-stretch us-text-decoration-line us-text-decoration-style us-background-image us-string-set
                                    ut-bg-repeat-half ut-box-code
-                                   ut-box-code-last ut-word ut-word-memo us-float us-position]]
+                                   ut-box-code-last ut-word ut-word-memo us-float us-position ut-ids-refresh]]
             [nome.props :refer [prop-direction prop-unicode-bidi prop-top
                                 prop-right prop-bottom prop-left
                                 prop-flex-basis prop-row-gap prop-column-gap
@@ -98,10 +98,12 @@
 
 (defn ^I32 span [^:mut ^Cells rows ^I32 at ^I32 n]
   (comment "One (node, slot) row: start, length, and -1 for the writer --")
-  (comment "the node itself, which no keyword here cares about (D1038).")
+  (comment "the node itself, which no keyword here cares about (D1038) --")
+  (comment "and a keyword id `ut-ids-refresh` writes once the rows are built.")
   (cells-push rows at)
   (cells-push rows n)
   (cells-push rows -1)
+  (cells-push rows 0)
   (return 0))
 
 (defn ^I32 pad [^:mut ^Cells rows ^I32 n]
@@ -134,6 +136,7 @@
   (span rows 0 0) (span rows 0 0) (span rows 0 0)
   (span rows 14 5) (span rows 0 0) (span rows 0 0)
   (pad rows (- (ut-slot-count) 10))
+  (ut-ids-refresh (text-blob "preservenowraprightrtlautouppercase full-widthbidi-overrideLeftinline-flexabsolute") rows)
   (return 0))
 
 (defn ^I32 ws [^Cells rows ^I32 el]
@@ -328,6 +331,7 @@
   (let [^Cells rows (new-cells)
         ^Blob text (text-blob "solidbogus")]
     (node24 rows 0 5 5 5 0 0 0 0 0 0 0 0)
+    (ut-ids-refresh text rows)
     (assert-eq (ut-border-style text rows 0 (us-border-top-style)) (bd-solid)
                "solid")
     (assert-eq (ut-border-style text rows 0 (us-border-left-style)) (bd-none)
@@ -357,6 +361,7 @@
       (node24 rows 0 0 0 0 14 6 0 0 0 0 0 0)
       (node24 rows 0 0 0 0 0 0 0 0 0 0 0 0)
       (node24 rows 0 0 0 0 20 6 0 0 0 0 0 0)
+      (ut-ids-refresh text rows)
       (append-child nodes c1 c0)
       (append-child nodes c1 c4)
       (assert-eq (ut-flex-align text rows nodes c0) (ca-baseline)
@@ -379,6 +384,7 @@
     (node24 rows 0 0 0 0 0 0 0 0 0 11 0 0)
     (node24 rows 0 0 0 0 0 0 0 0 11 11 27 5)
     (node24 rows 0 0 0 0 0 0 0 0 22 5 0 0)
+    (ut-ids-refresh text rows)
     (assert-eq (ut-writing-mode text rows 0) (wm-vertical-rl) "vertical-rl")
     (assert-eq (ut-writing-mode text rows 1) (wm-sideways-lr) "sideways-lr")
     (assert-eq (ut-writing-mode text rows 2) (wm-horizontal-tb)
@@ -439,6 +445,7 @@
   (span rows 0 0)
   (span rows 0 0)
   (pad rows (- (ut-slot-count) 74))
+  (ut-ids-refresh (text-blob "redcurrentcolor#336699bogus") rows)
   (return 0))
 
 (defn ^I32 cw [^Cells rows ^:mut ^Cells toks ^:mut ^Cells prog
@@ -557,6 +564,7 @@
     (pad rows (us-background-repeat))
     (span rows 0 32)
     (pad rows (- (ut-slot-count) (+ (us-background-repeat) 1)))
+    (ut-ids-refresh text rows)
     (assert-eq (ut-bg-repeat-half text rows item 0 0 0) (bg-repeat)
                "repeat-x's x axis repeats")
     (assert-eq (ut-bg-repeat-half text rows item 0 0 1) (bg-no-repeat)
@@ -587,6 +595,7 @@
     (pad rows (us-background-origin))
     (span rows 0 43)
     (pad rows (- (ut-slot-count) (+ (us-background-origin) 1)))
+    (ut-ids-refresh text rows)
     (assert-eq (ut-box-code text rows item 0 (us-background-origin) 0
                             (cp-padding))
                (cp-padding) "layer 0: padding-box")
@@ -616,6 +625,7 @@
     (pad rows (us-background-clip))
     (span rows 0 23)
     (pad rows (- (ut-slot-count) (+ (us-background-clip) 1)))
+    (ut-ids-refresh text rows)
     (assert-eq (ut-box-code-last text rows item 0 (us-background-clip)
                                  (cp-border))
                (cp-padding) "the LAST item, not the first")))

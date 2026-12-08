@@ -472,19 +472,19 @@ func SyRep(nodesSy *port.Cells, classes *port.Cells, rows *port.Cells, nodes *po
 
 func SyCopy(rows *port.Cells, nodesSy *port.Cells, classes *port.Cells, nodes *port.Cells, el int32) int32 {
 	// Push node `el`'s rows, `sy-rep` having answered an earlier node:
-	// that node's start and length for every slot, and as the writer
-	// `el`'s own ancestor at the class's distance.
+	// that node's start, length and keyword id for every slot, and as
+	// the writer `el`'s own ancestor at the class's distance.
 	// ONE GROWTH for the node's slots, then each one set: the rows
 	// are read from the same arena, so they cannot be appended.
 	var r int32 = SyRepOf(nodesSy, el)
 	var c int32 = SyClassOf(nodesSy, el)
 	var base int32 = port.CellsLen(rows)
 	var s int32 = 0
-	port.CellsFill(rows, usedtext.UtSlotCount()*3, 0)
+	port.CellsFill(rows, usedtext.UtSlotCount()*usedtext.UtStride(), 0)
 	for s < usedtext.UtSlotCount() {
 		var i int32 = usedtext.UtAt(rows, r, s)
 		var d int32 = SyCls(classes, c, SyCfDist()+s)
-		var o int32 = base + (s * 3)
+		var o int32 = base + (s * usedtext.UtStride())
 		var w int32 = el
 		var k int32 = 0
 		for k < d {
@@ -494,6 +494,7 @@ func SyCopy(rows *port.Cells, nodesSy *port.Cells, classes *port.Cells, nodes *p
 		port.CellsSet(rows, o, port.CellsAt(rows, i))
 		port.CellsSet(rows, o+1, port.CellsAt(rows, i+1))
 		port.CellsSet(rows, o+2, w)
+		port.CellsSet(rows, o+3, port.CellsAt(rows, i+3))
 		s += 1
 	}
 	return r

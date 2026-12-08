@@ -154,3 +154,71 @@ func TestFootnoteKeywordTables(t *testing.T) {
 	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("inline-block"), 0, 12, kwtable.KwtFootnoteAtomic()), 0, "atomic context")
 	port.AssertEq(t, kwtable.KwIndex(port.TextBlob("inline-table"), 0, 12, kwtable.KwtFootnoteAtomic()), 1, "inline table context")
 }
+
+func kwSpell(b *port.Bytes, table int32, w int32, extra int32) int32 {
+	port.BytesDrop(b, 0)
+	port.BytesPush(b, 32)
+	var k int32 = 0
+	for k < kwtable.KwWordLen(table, w) {
+		var c int32 = kwtable.KwWordByte(table, w, k)
+		if (c > 96) && (c < 123) {
+			port.BytesPush(b, c-32)
+		} else {
+			port.BytesPush(b, c)
+		}
+		k += 1
+	}
+	if extra == 1 {
+		port.BytesPush(b, 120)
+	}
+	port.BytesPush(b, 9)
+	return port.BytesLen(b)
+}
+
+func kwIdDisagreements(extra int32) int32 {
+	var b *port.Bytes = port.NewBytes()
+	var bad int32 = 0
+	var t int32 = 0
+	for t < kwtable.KwTableCount() {
+		var w int32 = 0
+		for w < kwtable.KwCount(t) {
+			var n int32 = kwSpell(b, t, w, extra)
+			var id int32 = kwtable.KwId(port.BytesBlob(b), 0, n)
+			var u int32 = 0
+			if id != kwtable.KwIdBytes(b, 0, n) {
+				bad += 1
+			}
+			if (extra == 0) && (id == 0) {
+				bad += 1
+			}
+			for u < kwtable.KwTableCount() {
+				if kwtable.KwOfId(u, id) != kwtable.KwIndex(port.BytesBlob(b), 0, n, u) {
+					bad += 1
+				}
+				u += 1
+			}
+			w += 1
+		}
+		t += 1
+	}
+	return bad
+}
+
+func TestAKeywordIdAnswersKwIndexForEveryTable(t *testing.T) {
+	port.AssertEq(t, kwtable.KwTableCount(), 77, "77 tables")
+	port.AssertEq(t, kwIdDisagreements(0), 0, "every word's id is every table's kw-index of it")
+	port.AssertEq(t, kwIdDisagreements(1), 0, "and a near miss is id 0, every table's -1")
+	port.AssertEq(t, kwtable.KwId(port.TextBlob("   "), 0, 3), 0, "nothing is no word")
+	port.AssertEq(t, kwtable.KwOfId(kwtable.KwtDirection(), 0), -1, "id 0 is no table's word")
+	var id int32 = 1
+	var bad int32 = 0
+	var b *port.Bytes = port.NewBytes()
+	for id < (kwtable.KwIdCount() + 1) {
+		var n int32 = kwSpell(b, kwtable.KwIdTable(id), kwtable.KwIdWord(id), 0)
+		if kwtable.KwId(port.BytesBlob(b), 0, n) != id {
+			bad += 1
+		}
+		id += 1
+	}
+	port.AssertEq(t, bad, 0, "each id's own word is that id: the ids are distinct words")
+}

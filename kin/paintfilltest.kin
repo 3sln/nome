@@ -15,7 +15,7 @@
   (:require [nome.lang :refer [I32 I64 Blob Cells i64]]
             [nome.test :refer [deftest assert-eq assert-that new-cells text-blob]]
             [nome.port :refer [cells-at cells-push cells-set cells-len]]
-            [nome.usedtext :refer [ut-slot-count ut-stride us-visibility
+            [nome.usedtext :refer [ut-ids-refresh ut-slot-count ut-stride us-visibility
                                    us-border-top-style us-border-right-style
                                    us-column-rule-style us-border-top-width
                                    us-border-top-color us-border-right-color
@@ -62,6 +62,7 @@
       (do (cells-push rows 0)
           (cells-push rows 0)
           (cells-push rows -1)
+          (cells-push rows 0)
           (set i (+ i 1)))))
   (return 0))
 
@@ -119,6 +120,7 @@
         ^Cells rows (new-cells)
         ^Cells boxes (new-cells)]
     (fixture nodes rows boxes)
+    (ut-ids-refresh txt rows)
     (assert-eq (pf-hidden txt rows nodes 0) 1 "hidden")
     (assert-eq (pf-hidden txt rows nodes 1) 1
                "a text node answers for its parent element")
@@ -140,6 +142,7 @@
         ^Cells ctx (new-cells)
         ^Cells out (new-cells)]
     (fixture nodes rows boxes)
+    (ut-ids-refresh txt rows)
     (assert-eq (pf-colour txt rows toks prog ops stack ctx out 3
                           (us-border-top-color)) 1 "#336699 paints")
     (assert-eq (cells-at out 0) -13408615 "as 0xFF336699, the alpha high")
@@ -195,6 +198,7 @@
     (fixture nodes rows boxes)
     (put rows 0 (us-column-rule-color) 38 12)
     (put rows 2 (us-border-top-color) 0 6)
+    (ut-ids-refresh txt rows)
     (while (< el 5)
       (do (let [^:mut ^I32 s 0]
             (while (< s (ut-slot-count))
@@ -226,6 +230,7 @@
     (fixture nodes rows boxes)
     (put rows 3 (us-border-top-color) 0 7)
     (put rows 3 (us-border-right-color) 0 4)
+    (ut-ids-refresh txt rows)
     (assert-eq (pf-colour-memo txt rows toks prog ops stack ctx out memo 3
                                (us-border-top-color)) 1 "#00ff00 paints")
     (assert-eq (cells-at out 0) -16711936 "green")
@@ -252,6 +257,7 @@
         ^Cells col (new-cells)
         ^Cells out (new-cells)]
     (fixture nodes rows boxes)
+    (ut-ids-refresh txt rows)
     (assert-eq (pf-borders boxes nodes txt rows lens toks prog ops stack
                            ctx col out) 4 "four boxes")
     (assert-eq (at4 out 0 0 0) 320 "the top is thick, 5px")
@@ -285,6 +291,7 @@
         ^Cells item (new-cells)
         ^Cells out (new-cells)]
     (fixture nodes rows boxes)
+    (ut-ids-refresh txt rows)
     (assert-eq (pf-backgrounds boxes nodes txt rows lens toks prog ops
                                stack ctx col item out) 4 "four boxes")
     (assert-eq (cells-at out 0) (dl-srgb) "box 0's background is sRGB")
@@ -313,6 +320,7 @@
         ^Cells rout (new-cells)
         ^Cells out (new-cells)]
     (fixture nodes rows boxes)
+    (ut-ids-refresh txt rows)
     (assert-eq (pf-radii boxes nodes txt rows sizes (new-cells) toks prog ops stack ctx
                          rout 1024 51200 38400 out) 4 "four boxes")
     (assert-eq (cells-at out 0) (rd-length) "box 0's top-left is a length")
@@ -346,6 +354,7 @@
         ^Cells boxes (new-cells)
         ^I64 auto (* (i64 65536) (i64 65536))]
     (fixture nodes rows boxes)
+    (ut-ids-refresh txt rows)
     (assert-that (== (pf-z-index txt rows 3) (i64 -12)) "a trimmed negative")
     (assert-that (== (pf-z-index txt rows 0) (i64 7)) "a plus sign")
     (assert-that (== (pf-z-index txt rows 2) auto) "past 32 bits is auto")
@@ -363,10 +372,12 @@
         ^Cells imgs (new-cells)
         ^Cells out (new-cells)]
     (fixture nodes rows boxes)
+    (ut-ids-refresh txt rows)
     (comment "D1436: `z-index` applies only to a positioned box (or a flex or")
     (comment "grid item), so the two boxes that declare one are `relative`.")
     (put rows 3 (us-position) 101 8)
     (put rows 0 (us-position) 101 8)
+    (ut-ids-refresh txt rows)
     (images imgs 0)
     (comment "The anonymous box 2 holds boxes 0 and 3.")
     (cells-set boxes (+ (* 2 (box-stride)) 4) 0)
@@ -406,6 +417,7 @@
         ^Cells pos (new-cells)
         ^Cells out (new-cells)]
     (fixture nodes rows boxes)
+    (ut-ids-refresh txt rows)
     (images imgs 1)
     (assert-eq (pf-images boxes nodes txt rows sizes (new-cells) imgs item words group toks
                           prog ops stack ctx pos 1024 51200 38400 out) 4
@@ -440,6 +452,7 @@
         ^Cells under (new-cells)
         ^Cells out (new-cells)]
     (fixture nodes rows boxes)
+    (ut-ids-refresh txt rows)
     (comment "bgx: node 0 one layer at 0, nodes 1 and 2 none, node 3 three")
     (comment "layers at 1, node 4 none; bgl: node 0's item 0 (5x5), then")
     (comment "node 3's items 0 (10x20), 2 (5x5) and 3 (7x7). THREE, because")
@@ -523,6 +536,7 @@
         ^Cells bgl (new-cells)
         ^Cells bgn (new-cells)]
     (layer-fixture nodes rows cimg)
+    (ut-ids-refresh txt rows)
     (assert-eq (pf-layer-tables nodes txt rows cimg bgx bgl bgn) 3
                "three layers in all")
     (assert-eq (cells-len bgx) 10 "two cells a node")
@@ -555,6 +569,7 @@
         ^Cells bgl (new-cells)
         ^Cells bgn (new-cells)]
     (layer-fixture nodes rows cimg)
+    (ut-ids-refresh txt rows)
     (cells-push bgx 5)
     (cells-push bgl 5)
     (cells-push bgn 5)
@@ -575,6 +590,7 @@
         ^Cells boxes (new-cells)
         ^Cells out (new-cells)]
     (layer-fixture nodes rows cimg)
+    (ut-ids-refresh txt rows)
     (pf-layer-tables nodes txt rows cimg bgx bgl bgn)
     (let [^:mut ^I32 b 0]
       (while (< b 4)
@@ -624,6 +640,7 @@
         ^Cells bg2 (new-cells) ^Cells bd2 (new-cells) ^Cells ra2 (new-cells)
         ^Cells bg3 (new-cells) ^Cells bd3 (new-cells) ^Cells ra3 (new-cells)]
     (fixture nodes rows boxes)
+    (ut-ids-refresh txt rows)
     (pf-backgrounds boxes nodes txt rows lens toks prog ops stack ctx col item bg)
     (pf-borders boxes nodes txt rows lens toks prog ops stack ctx col bd)
     (pf-radii boxes nodes txt rows sizes lens toks prog ops stack ctx rout 1024 51200 38400 ra)

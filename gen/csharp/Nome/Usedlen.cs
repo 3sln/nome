@@ -1245,7 +1245,14 @@ public static class Usedlen {
                 if (lw < 0) {
                     lw = el;
                 }
-                done += UlSettleRow(tb, rows, i, lw, 1, nodes, sizes, lens, um, cqv, root, vw, vh, toks, prog, ops, stack, ctx, split, mixed, lhs);
+                int did = UlSettleRow(tb, rows, i, lw, 1, nodes, sizes, lens, um, cqv, root, vw, vh, toks, prog, ops, stack, ctx, split, mixed, lhs);
+                // D1526: a dense row's new text, its new keyword id.
+                if (did == 1) {
+                    int nat = nome.Port.CellsAt(rows, i);
+                    int nid = Kwtable.KwIdBytes(tb, nat, nat + nome.Port.CellsAt(rows, i + 1));
+                    nome.Port.CellsSet(rows, i + 3, nid);
+                }
+                done += did;
                 s += 1;
             }
             el += 1;
@@ -1489,7 +1496,7 @@ public static class Usedlen {
         }
         int from = UlFrom(t, rows, i);
         int to = UlTo(t, rows, i);
-        int w = Kwtable.KwIndex(t, from, to, Kwtable.KwtVerticalAlign());
+        int w = Usedtext.UtRowWord(t, rows, i, Usedtext.UsVerticalAlign(), Kwtable.KwtVerticalAlign());
         if (from >= to) {
             return Linebox.LbBaseline();
         }
@@ -1552,7 +1559,9 @@ public static class Usedlen {
         if (i < 0) {
             return -1;
         }
-        return Kwtable.KwIndex(t, UlFrom(t, rows, i), UlTo(t, rows, i), Kwtable.KwtBoxLength());
+        // D1526: the row's keyword id; `kw-index` trims as `ul-from`
+        // and `ul-to` do, so the whole text's word is the trimmed one's.
+        return Usedtext.UtRowWord(t, rows, i, UlSlot(k), Kwtable.KwtBoxLength());
     }
     public static int UlBlank(byte[] t, nome.Port.Cells rows, int el, int k) {
         // 1 when slot `k`'s text is empty -- nothing the host filled.

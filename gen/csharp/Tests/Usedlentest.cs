@@ -6,9 +6,12 @@ namespace nome;
 
 public static class Usedlentest {
     internal static int Slot(nome.Port.Cells rows, int at, int n, int w) {
+        // A row's keyword id is written by `ut-ids-refresh` once a builder
+        // below has its text (D1526).
         nome.Port.CellsPush(rows, at);
         nome.Port.CellsPush(rows, n);
         nome.Port.CellsPush(rows, w);
+        nome.Port.CellsPush(rows, 0);
         return 0;
     }
     internal static int Blank(nome.Port.Cells rows, int n) {
@@ -33,6 +36,7 @@ public static class Usedlentest {
         Slot(rows, va, van, -1);
         Slot(rows, op, opn, -1);
         Blank(rows, Usedtext.UtSlotCount() - 31);
+        Usedtext.UtIdsRefresh(nome.Port.TextBlob("medium2em1.5150%20px0.350%42pxsupercalc(1.5)normal+.5e11.5d 3px Middle"), rows);
         return 0;
     }
     internal static int Box(nome.Port.Cells rows, int node) {
@@ -88,6 +92,7 @@ public static class Usedlentest {
             Slot(rows, 0, 0, -1);
         }
         Blank(rows, Usedtext.UtSlotCount() - 51);
+        Usedtext.UtIdsRefresh(nome.Port.TextBlob("auto10%calc(10% + 2px)5pxthinTHICKsolidnone50%calc(100% - 20px)min-content2em"), rows);
         return 0;
     }
     internal static int Boxfill(nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells sizes, nome.Port.Cells lens) {
@@ -346,6 +351,7 @@ public static class Usedlentest {
         Slot(rows, 0, 0, 10);
         Slot(rows, 0, 0, 11);
         Blank(rows, Usedtext.UtSlotCount() - 66);
+        Usedtext.UtIdsRefresh(nome.Port.TextBlob("10pxauto20%5px30px8pxnormal40px2pxcalc(10% + 3px)"), rows);
         return 0;
     }
     internal static int Remainingfill(nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells sizes, nome.Port.Cells lens) {
@@ -392,6 +398,7 @@ public static class Usedlentest {
         Blank(rows, 75);
         Slot(rows, 0, 29, -1);
         Blank(rows, Usedtext.UtSlotCount() - 76);
+        Usedtext.UtIdsRefresh(nome.Port.TextBlob("30px 20%,cover,10px,auto 15px"), rows);
         return 0;
     }
     [Xunit.Fact]
@@ -426,6 +433,7 @@ public static class Usedlentest {
         Blank(rows, 76);
         Slot(rows, 0, 76, -1);
         Blank(rows, Usedtext.UtSlotCount() - 77);
+        Usedtext.UtIdsRefresh(nome.Port.TextBlob("right,bottom,10px,20px 30%,bottom right,right 10px bottom 20px,bottom center"), rows);
         return 0;
     }
     [Xunit.Fact]
@@ -492,6 +500,7 @@ public static class Usedlentest {
         Slot(rows, 12, 0, -1);
         Slot(rows, 12, 2, -1);
         Blank(rows, Usedtext.UtSlotCount() - 84);
+        Usedtext.UtIdsRefresh(nome.Port.TextBlob("10px 20%15px5%"), rows);
         return 0;
     }
     [Xunit.Fact]

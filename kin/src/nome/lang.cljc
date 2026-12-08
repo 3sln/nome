@@ -204,9 +204,16 @@
 ;; THE LAYOUT, which `nome.kwtable` is the only reader of:
 ;;
 ;;     [0]            T, the number of tables
-;;     [1 .. T]       where table t's header starts
+;;     [1]            M, where the id map starts
+;;     [2]            D + 1, the ids a table row of the map holds
+;;     [3]            where the id list starts
+;;     [4 .. T+3]     where table t's header starts
 ;;     header         n, then a start and a length per word
-;;     the rest       every word's bytes, one number each
+;;     then           every word's bytes, one number each
+;;     the id list    for ids 1 .. D (each distinct word once, in the order
+;;                    it first appears), its first (table, index)
+;;     the id map     T rows of D + 1: at M + t (D + 1) + id, the index of
+;;                    word `id` in table t, or -1; id 0 is no word (D1526)
 ;;
 ;; A WORD IS LOWERCASE ASCII and that is checked here, because `kw-index`
 ;; folds only the TEXT it is asked about: a table word with a capital in it
@@ -234,7 +241,7 @@
                                 {:binding bound :word w})))))
         words (mapv (comp vec rest) tables)
         t (count words)
-        heads (reductions + (+ 1 t) (map #(+ 1 (* 2 (count %))) words))
+        heads (reductions + (+ 4 t) (map #(+ 1 (* 2 (count %))) words))
         bytes-at (last heads)
         starts (reductions + bytes-at (map count (apply concat words)))
         spans (partition-all 2 (interleave starts (map count (apply concat words))))
@@ -243,10 +250,26 @@
                 acc
                 (let [w (first ws) n (count w)]
                   (recur (rest ws) (drop n sp)
-                         (into (conj acc n) (apply concat (take n sp)))))))]
+                         (into (conj acc n) (apply concat (take n sp)))))))
+        chars (map int (apply str (apply concat words)))
+        ;; D1526: the keyword ids, every distinct word once in the order it
+        ;; first appears, from 1 (0 is no word), each as the (table, index)
+        ;; of its first appearance; then the map, a row of ids a table.
+        firsts (reduce (fn [m [ti wi w]] (if (contains? m w) m (assoc m w [ti wi])))
+                       {} (for [[ti ws] (map-indexed vector words)
+                                [wi w] (map-indexed vector ws)]
+                            [ti wi w]))
+        ids (vec (distinct (apply concat words)))
+        d1 (inc (count ids))
+        id-list-at (+ bytes-at (count chars))
+        map-at (+ id-list-at (* 2 (count ids)))
+        id-list (mapcat firsts ids)
+        id-map (for [ws words
+                     k (range d1)]
+                 (if (zero? k) -1 (.indexOf ^java.util.List ws (nth ids (dec k)))))]
     (kl/flat-array ctx (assoc decl :data
-                              (vec (concat [t] (butlast heads) out
-                                           (map int (apply str (apply concat words)))))))))
+                              (vec (concat [t map-at d1 id-list-at] (butlast heads) out
+                                           chars id-list id-map))))))
 
 ;; ----------------------------------------------------------------- phrases
 ;;

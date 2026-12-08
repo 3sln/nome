@@ -36,6 +36,7 @@ pub(crate) fn blank(mut rows: &mut crate::port::Cells, n: i32) -> i32 {
         crate::port::cells_push(rows, 0);
         crate::port::cells_push(rows, 0);
         crate::port::cells_push(rows, -1);
+        crate::port::cells_push(rows, 0);
         i += 1;
     }
     return 0;
@@ -104,6 +105,7 @@ fn test_hidden() {
     let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
     fixture(nodes, rows, boxes);
+    ut_ids_refresh(txt, rows);
     crate::port::assert_eq(pf_hidden(txt, rows, nodes, 0), 1, "hidden");
     crate::port::assert_eq(pf_hidden(txt, rows, nodes, 1), 1, "a text node answers for its parent element");
     crate::port::assert_eq(pf_hidden(txt, rows, nodes, 2), 1, "COLLAPSE folds");
@@ -124,6 +126,7 @@ fn test_colour() {
     let ctx: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
     fixture(nodes, rows, boxes);
+    ut_ids_refresh(txt, rows);
     crate::port::assert_eq(pf_colour(txt, rows, toks, prog, ops, stack, ctx, out, 3, us_border_top_color()), 1, "#336699 paints");
     crate::port::assert_eq(crate::port::cells_at(out, 0), -13408615, "as 0xFF336699, the alpha high");
     crate::port::assert_eq(pf_colour(txt, rows, toks, prog, ops, stack, ctx, out, 3, us_column_rule_color()), 1, "currentcolor paints");
@@ -171,6 +174,7 @@ fn test_colour_memo() {
     fixture(nodes, rows, boxes);
     put(rows, 0, us_column_rule_color(), 38, 12);
     put(rows, 2, us_border_top_color(), 0, 6);
+    ut_ids_refresh(txt, rows);
     while el < 5 {
         let mut s: i32 = 0;
         while s < ut_slot_count() {
@@ -198,6 +202,7 @@ fn test_colour_memo_checks_the_length() {
     fixture(nodes, rows, boxes);
     put(rows, 3, us_border_top_color(), 0, 7);
     put(rows, 3, us_border_right_color(), 0, 4);
+    ut_ids_refresh(txt, rows);
     crate::port::assert_eq(pf_colour_memo(txt, rows, toks, prog, ops, stack, ctx, out, memo, 3, us_border_top_color()), 1, "#00ff00 paints");
     crate::port::assert_eq(crate::port::cells_at(out, 0), -16711936, "green");
     crate::port::assert_eq(pf_colour_memo(txt, rows, toks, prog, ops, stack, ctx, out, memo, 3, us_border_right_color()), 1, "#00f paints");
@@ -222,6 +227,7 @@ fn test_borders() {
     let col: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
     fixture(nodes, rows, boxes);
+    ut_ids_refresh(txt, rows);
     crate::port::assert_eq(pf_borders(boxes, nodes, txt, rows, lens, toks, prog, ops, stack, ctx, col, out), 4, "four boxes");
     crate::port::assert_eq(at4(out, 0, 0, 0), 320, "the top is thick, 5px");
     crate::port::assert_eq(at4(out, 0, 0, 1), bd_solid(), "and solid");
@@ -254,6 +260,7 @@ fn test_backgrounds() {
     let item: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
     fixture(nodes, rows, boxes);
+    ut_ids_refresh(txt, rows);
     crate::port::assert_eq(pf_backgrounds(boxes, nodes, txt, rows, lens, toks, prog, ops, stack, ctx, col, item, out), 4, "four boxes");
     crate::port::assert_eq(crate::port::cells_at(out, 0), dl_srgb(), "box 0's background is sRGB");
     crate::port::assert_eq(crate::port::cells_at(out, 1), -16711936, "#00ff00");
@@ -280,6 +287,7 @@ fn test_radii() {
     let rout: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
     fixture(nodes, rows, boxes);
+    ut_ids_refresh(txt, rows);
     crate::port::assert_eq(pf_radii(boxes, nodes, txt, rows, sizes, &mut crate::port::Cells::new(), toks, prog, ops, stack, ctx, rout, 1024, 51200, 38400, out), 4, "four boxes");
     crate::port::assert_eq(crate::port::cells_at(out, 0), rd_length(), "box 0's top-left is a length");
     crate::port::assert_eq(crate::port::cells_at(out, 1), 640, "of 10px");
@@ -315,6 +323,7 @@ fn test_z_index() {
     let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let auto: i64 = (65536 as i64) * (65536 as i64);
     fixture(nodes, rows, boxes);
+    ut_ids_refresh(txt, rows);
     crate::port::assert_that(pf_z_index(txt, rows, 3) == (-12 as i64), "a trimmed negative");
     crate::port::assert_that(pf_z_index(txt, rows, 0) == (7 as i64), "a plus sign");
     crate::port::assert_that(pf_z_index(txt, rows, 2) == auto, "past 32 bits is auto");
@@ -332,10 +341,12 @@ fn test_paint_boxes() {
     let imgs: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
     fixture(nodes, rows, boxes);
+    ut_ids_refresh(txt, rows);
     // D1436: `z-index` applies only to a positioned box (or a flex or
     // grid item), so the two boxes that declare one are `relative`.
     put(rows, 3, us_position(), 101, 8);
     put(rows, 0, us_position(), 101, 8);
+    ut_ids_refresh(txt, rows);
     images(imgs, 0);
     // The anonymous box 2 holds boxes 0 and 3.
     crate::port::cells_set(boxes, (2 * box_stride()) + 4, 0);
@@ -374,6 +385,7 @@ fn test_images() {
     let pos: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
     fixture(nodes, rows, boxes);
+    ut_ids_refresh(txt, rows);
     images(imgs, 1);
     crate::port::assert_eq(pf_images(boxes, nodes, txt, rows, sizes, &mut crate::port::Cells::new(), imgs, item, words, group, toks, prog, ops, stack, ctx, pos, 1024, 51200, 38400, out), 4, "four boxes");
     crate::port::assert_eq(crate::port::cells_at(out, 0), 0, "box 0's picture is image 0");
@@ -405,6 +417,7 @@ fn test_lattices() {
     let under: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
     fixture(nodes, rows, boxes);
+    ut_ids_refresh(txt, rows);
     // bgx: node 0 one layer at 0, nodes 1 and 2 none, node 3 three
     // layers at 1, node 4 none; bgl: node 0's item 0 (5x5), then
     // node 3's items 0 (10x20), 2 (5x5) and 3 (7x7). THREE, because
@@ -486,6 +499,7 @@ fn test_layer_tables() {
     let bgl: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let bgn: &mut crate::port::Cells = &mut crate::port::Cells::new();
     layer_fixture(nodes, rows, cimg);
+    ut_ids_refresh(txt, rows);
     crate::port::assert_eq(pf_layer_tables(nodes, txt, rows, cimg, bgx, bgl, bgn), 3, "three layers in all");
     crate::port::assert_eq(crate::port::cells_len(bgx), 10, "two cells a node");
     crate::port::assert_eq(crate::port::cells_at(bgx, 0), 0, "node 0's start");
@@ -517,6 +531,7 @@ fn test_layer_tables_start_empty() {
     let bgl: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let bgn: &mut crate::port::Cells = &mut crate::port::Cells::new();
     layer_fixture(nodes, rows, cimg);
+    ut_ids_refresh(txt, rows);
     crate::port::cells_push(bgx, 5);
     crate::port::cells_push(bgl, 5);
     crate::port::cells_push(bgn, 5);
@@ -537,6 +552,7 @@ fn test_bg_pictures() {
     let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
     layer_fixture(nodes, rows, cimg);
+    ut_ids_refresh(txt, rows);
     pf_layer_tables(nodes, txt, rows, cimg, bgx, bgl, bgn);
     let mut b: i32 = 0;
     while b < 4 {
@@ -615,6 +631,7 @@ fn test_box_rows_by_range_are_the_whole_pass() {
     let bd3: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let ra3: &mut crate::port::Cells = &mut crate::port::Cells::new();
     fixture(nodes, rows, boxes);
+    ut_ids_refresh(txt, rows);
     pf_backgrounds(boxes, nodes, txt, rows, lens, toks, prog, ops, stack, ctx, col, item, bg);
     pf_borders(boxes, nodes, txt, rows, lens, toks, prog, ops, stack, ctx, col, bd);
     pf_radii(boxes, nodes, txt, rows, sizes, lens, toks, prog, ops, stack, ctx, rout, 1024, 51200, 38400, ra);

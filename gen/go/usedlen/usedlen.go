@@ -1345,7 +1345,14 @@ func UlSettle(tb *port.Bytes, rows *port.Cells, nodes *port.Cells, sizes *port.C
 			if lw < 0 {
 				lw = el
 			}
-			done += ulSettleRow(tb, rows, i, lw, 1, nodes, sizes, lens, um, cqv, root, vw, vh, toks, prog, ops, stack, ctx, split, mixed, lhs)
+			var did int32 = ulSettleRow(tb, rows, i, lw, 1, nodes, sizes, lens, um, cqv, root, vw, vh, toks, prog, ops, stack, ctx, split, mixed, lhs)
+			// D1526: a dense row's new text, its new keyword id.
+			if did == 1 {
+				var nat int32 = port.CellsAt(rows, i)
+				var nid int32 = kwtable.KwIdBytes(tb, nat, nat+port.CellsAt(rows, i+1))
+				port.CellsSet(rows, i+3, nid)
+			}
+			done += did
 			s += 1
 		}
 		el += 1
@@ -1612,7 +1619,7 @@ func UlAlign(t []byte, rows *port.Cells, lens *port.Cells, el int32) int32 {
 	}
 	var from int32 = ulFrom(t, rows, i)
 	var to int32 = ulTo(t, rows, i)
-	var w int32 = kwtable.KwIndex(t, from, to, kwtable.KwtVerticalAlign())
+	var w int32 = usedtext.UtRowWord(t, rows, i, usedtext.UsVerticalAlign(), kwtable.KwtVerticalAlign())
 	if from >= to {
 		return linebox.LbBaseline()
 	}
@@ -1677,7 +1684,9 @@ func UlWord(t []byte, rows *port.Cells, el int32, k int32) int32 {
 	if i < 0 {
 		return -1
 	}
-	return kwtable.KwIndex(t, ulFrom(t, rows, i), ulTo(t, rows, i), kwtable.KwtBoxLength())
+	// D1526: the row's keyword id; `kw-index` trims as `ul-from`
+	// and `ul-to` do, so the whole text's word is the trimmed one's.
+	return usedtext.UtRowWord(t, rows, i, UlSlot(k), kwtable.KwtBoxLength())
 }
 
 func UlBlank(t []byte, rows *port.Cells, el int32, k int32) int32 {

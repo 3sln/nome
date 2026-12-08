@@ -1388,6 +1388,7 @@ public final class Margin {
         nome.Port.cellsPush(rows, at);
         nome.Port.cellsPush(rows, nome.Port.bytesLen(v));
         nome.Port.cellsPush(rows, writer);
+        nome.Port.cellsPush(rows, Kwtable.kwIdBytes(v, 0, nome.Port.bytesLen(v)));
         return 0;
     }
     public static int mgRowCopy(nome.Port.Cells rows, int node, int slot, int writer) {
@@ -1403,14 +1404,16 @@ public final class Margin {
         nome.Port.cellsPush(rows, at);
         nome.Port.cellsPush(rows, tlen);
         nome.Port.cellsPush(rows, w);
+        nome.Port.cellsPush(rows, nome.Port.cellsAt(rows, i + 3));
         return 0;
     }
     public static int mgRowInitial(nome.Port.Cells rows, nome.Port.Bytes mt, nome.Port.Cells icache, int slot, int writer) {
-        // The slot's initial value, its bytes put in `mt` once a pass.
-        while (nome.Port.cellsLen(icache) < (Usedtext.utSlotCount() * 2)) {
+        // The slot's initial value, its bytes put in `mt` once a pass;
+        // `icache` keeps its start, length and keyword id a slot.
+        while (nome.Port.cellsLen(icache) < (Usedtext.utSlotCount() * 3)) {
             nome.Port.cellsPush(icache, -1);
         }
-        if (nome.Port.cellsAt(icache, slot * 2) < 0) {
+        if (nome.Port.cellsAt(icache, slot * 3) < 0) {
             nome.Port.Bytes iv = nome.Port.newBytes();
             int at = nome.Port.bytesLen(mt);
             Substitute.suInitialText(Usedtext.utSlotRow(slot), iv);
@@ -1420,12 +1423,14 @@ public final class Margin {
                 nome.Port.bytesPush(mt, c);
                 i += 1;
             }
-            nome.Port.cellsSet(icache, slot * 2, at);
-            nome.Port.cellsSet(icache, (slot * 2) + 1, nome.Port.bytesLen(iv));
+            nome.Port.cellsSet(icache, slot * 3, at);
+            nome.Port.cellsSet(icache, (slot * 3) + 1, nome.Port.bytesLen(iv));
+            nome.Port.cellsSet(icache, (slot * 3) + 2, Kwtable.kwIdBytes(iv, 0, nome.Port.bytesLen(iv)));
         }
-        nome.Port.cellsPush(rows, nome.Port.cellsAt(icache, slot * 2));
-        nome.Port.cellsPush(rows, nome.Port.cellsAt(icache, (slot * 2) + 1));
+        nome.Port.cellsPush(rows, nome.Port.cellsAt(icache, slot * 3));
+        nome.Port.cellsPush(rows, nome.Port.cellsAt(icache, (slot * 3) + 1));
         nome.Port.cellsPush(rows, writer);
+        nome.Port.cellsPush(rows, nome.Port.cellsAt(icache, (slot * 3) + 2));
         return 0;
     }
     public static int mgWordRow(nome.Port.Cells rows, nome.Port.Bytes mt, int w, int writer) {
@@ -1665,6 +1670,7 @@ public final class Margin {
                 } else {
                     nome.Port.cellsPush(mrows, mgPairOf(pairs, w, top));
                 }
+                nome.Port.cellsPush(mrows, nome.Port.cellsAt(rows, i + 3));
             }
             s += 1;
         }

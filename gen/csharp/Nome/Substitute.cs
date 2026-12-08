@@ -823,10 +823,11 @@ public static class Substitute {
         }
         return h;
     }
-    public static int SuIntern(nome.Port.Bytes table, nome.Port.Cells seen, nome.Port.Bytes v) {
-        // Where text `v` is in the table's interned texts, appending it
-        // the first time (every host's `utSeen`). `seen` is 4096 chain
-        // heads, then (start, length, next) a text. Answers the start.
+    public static int SuInternRec(nome.Port.Bytes table, nome.Port.Cells seen, nome.Port.Bytes v) {
+        // Text `v`'s record in the table's interned texts, appending it the
+        // first time (every host's `utSeen`). `seen` is 4096 chain heads,
+        // then (start, length, next, keyword id) a text; the id is -1 until
+        // `su-fill` asks it (D1526), once a distinct text.
         if (nome.Port.CellsLen(seen) == 0) {
             int z = 0;
             while (z < 4096) {
@@ -849,7 +850,7 @@ public static class Substitute {
                     k += 1;
                 }
                 if (same == 1) {
-                    return at;
+                    return e;
                 }
             }
             e = nome.Port.CellsAt(seen, e + 2);
@@ -860,8 +861,15 @@ public static class Substitute {
         nome.Port.CellsPush(seen, start);
         nome.Port.CellsPush(seen, n);
         nome.Port.CellsPush(seen, nome.Port.CellsAt(seen, slot));
+        nome.Port.CellsPush(seen, -1);
         nome.Port.CellsSet(seen, slot, rec);
-        return start;
+        return rec;
+    }
+    public static int SuIntern(nome.Port.Bytes table, nome.Port.Cells seen, nome.Port.Bytes v) {
+        // Where text `v` is in the table's interned texts, appending it
+        // the first time. Answers the start.
+        int rec = SuInternRec(table, seen, v);
+        return nome.Port.CellsAt(seen, rec);
     }
     internal static int SuExtraDefault(nome.Port.Bytes v, int field) {
         if (field < 3) {
@@ -1288,7 +1296,7 @@ public static class Substitute {
         if (end == 0) {
             return 0;
         }
-        if (dense != ((Dom.NodeCount(nodes) * Usedtext.UtSlotCount()) * 3)) {
+        if (dense != ((Dom.NodeCount(nodes) * Usedtext.UtSlotCount()) * Usedtext.UtStride())) {
             return 0;
         }
         int hl = SuKeyHead(style, index, nodes, cnames, ctext, cdt, cdx, cdb, rows, seen, profiles, head);
@@ -1317,7 +1325,7 @@ public static class Substitute {
         nome.Port.CellsDrop(key, 0);
         int end = nome.Port.CellsLen(rows);
         int dense = SuDenseEnd(rows);
-        if (dense != ((Dom.NodeCount(nodes) * Usedtext.UtSlotCount()) * 3)) {
+        if (dense != ((Dom.NodeCount(nodes) * Usedtext.UtSlotCount()) * Usedtext.UtStride())) {
             return 0;
         }
         SuKeyHead(style, index, nodes, cnames, ctext, cdt, cdx, cdb, rows, seen, profiles, key);
@@ -1394,15 +1402,24 @@ public static class Substitute {
                         SuMarkSuffix(style, index, nodes, cnames, ctext, cdt, cdx, cdb, mrow, was, marks, row, v);
                     }
                 }
-                nome.Port.CellsPush(rows, SuIntern(table, seen, v));
+                int trec = SuInternRec(table, seen, v);
+                int tat = nome.Port.CellsAt(seen, trec);
+                // D1526: the text's keyword id, asked once a
+                // distinct text and kept in its record.
+                if (nome.Port.CellsAt(seen, trec + 3) < 0) {
+                    int tid = Kwtable.KwIdBytes(table, tat, tat + seenLen);
+                    nome.Port.CellsSet(seen, trec + 3, tid);
+                }
+                nome.Port.CellsPush(rows, tat);
                 nome.Port.CellsPush(rows, seenLen);
                 nome.Port.CellsPush(rows, w);
+                nome.Port.CellsPush(rows, nome.Port.CellsAt(seen, trec + 3));
                 s += 1;
             }
             resolved += 1;
             el = Styleshare.SyFill(style, nodes, rows, byel, share, classes, buckets);
         }
-        if (nome.Port.CellsLen(rows) == ((Dom.NodeCount(nodes) * slots) * 3)) {
+        if (nome.Port.CellsLen(rows) == ((Dom.NodeCount(nodes) * slots) * Usedtext.UtStride())) {
             int start = nome.Port.CellsLen(rows);
             int node = 0;
             int count = 0;

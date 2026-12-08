@@ -823,10 +823,11 @@ public final class Substitute {
         }
         return h;
     }
-    public static int suIntern(nome.Port.Bytes table, nome.Port.Cells seen, nome.Port.Bytes v) {
-        // Where text `v` is in the table's interned texts, appending it
-        // the first time (every host's `utSeen`). `seen` is 4096 chain
-        // heads, then (start, length, next) a text. Answers the start.
+    public static int suInternRec(nome.Port.Bytes table, nome.Port.Cells seen, nome.Port.Bytes v) {
+        // Text `v`'s record in the table's interned texts, appending it the
+        // first time (every host's `utSeen`). `seen` is 4096 chain heads,
+        // then (start, length, next, keyword id) a text; the id is -1 until
+        // `su-fill` asks it (D1526), once a distinct text.
         if (nome.Port.cellsLen(seen) == 0) {
             int z = 0;
             while (z < 4096) {
@@ -849,7 +850,7 @@ public final class Substitute {
                     k += 1;
                 }
                 if (same == 1) {
-                    return at;
+                    return e;
                 }
             }
             e = nome.Port.cellsAt(seen, e + 2);
@@ -860,8 +861,15 @@ public final class Substitute {
         nome.Port.cellsPush(seen, start);
         nome.Port.cellsPush(seen, n);
         nome.Port.cellsPush(seen, nome.Port.cellsAt(seen, slot));
+        nome.Port.cellsPush(seen, -1);
         nome.Port.cellsSet(seen, slot, rec);
-        return start;
+        return rec;
+    }
+    public static int suIntern(nome.Port.Bytes table, nome.Port.Cells seen, nome.Port.Bytes v) {
+        // Where text `v` is in the table's interned texts, appending it
+        // the first time. Answers the start.
+        int rec = suInternRec(table, seen, v);
+        return nome.Port.cellsAt(seen, rec);
     }
     public static int suExtraDefault(nome.Port.Bytes v, int field) {
         if (field < 3) {
@@ -1288,7 +1296,7 @@ public final class Substitute {
         if (end == 0) {
             return 0;
         }
-        if (dense != ((Dom.nodeCount(nodes) * Usedtext.utSlotCount()) * 3)) {
+        if (dense != ((Dom.nodeCount(nodes) * Usedtext.utSlotCount()) * Usedtext.utStride())) {
             return 0;
         }
         int hl = suKeyHead(style, index, nodes, cnames, ctext, cdt, cdx, cdb, rows, seen, profiles, head);
@@ -1317,7 +1325,7 @@ public final class Substitute {
         nome.Port.cellsDrop(key, 0);
         int end = nome.Port.cellsLen(rows);
         int dense = suDenseEnd(rows);
-        if (dense != ((Dom.nodeCount(nodes) * Usedtext.utSlotCount()) * 3)) {
+        if (dense != ((Dom.nodeCount(nodes) * Usedtext.utSlotCount()) * Usedtext.utStride())) {
             return 0;
         }
         suKeyHead(style, index, nodes, cnames, ctext, cdt, cdx, cdb, rows, seen, profiles, key);
@@ -1394,15 +1402,24 @@ public final class Substitute {
                         suMarkSuffix(style, index, nodes, cnames, ctext, cdt, cdx, cdb, mrow, was, marks, row, v);
                     }
                 }
-                nome.Port.cellsPush(rows, suIntern(table, seen, v));
+                int trec = suInternRec(table, seen, v);
+                int tat = nome.Port.cellsAt(seen, trec);
+                // D1526: the text's keyword id, asked once a
+                // distinct text and kept in its record.
+                if (nome.Port.cellsAt(seen, trec + 3) < 0) {
+                    int tid = Kwtable.kwIdBytes(table, tat, tat + seenLen);
+                    nome.Port.cellsSet(seen, trec + 3, tid);
+                }
+                nome.Port.cellsPush(rows, tat);
                 nome.Port.cellsPush(rows, seenLen);
                 nome.Port.cellsPush(rows, w);
+                nome.Port.cellsPush(rows, nome.Port.cellsAt(seen, trec + 3));
                 s += 1;
             }
             resolved += 1;
             el = Styleshare.syFill(style, nodes, rows, byel, share, classes, buckets);
         }
-        if (nome.Port.cellsLen(rows) == ((Dom.nodeCount(nodes) * slots) * 3)) {
+        if (nome.Port.cellsLen(rows) == ((Dom.nodeCount(nodes) * slots) * Usedtext.utStride())) {
             int start = nome.Port.cellsLen(rows);
             int node = 0;
             int count = 0;

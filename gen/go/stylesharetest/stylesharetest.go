@@ -191,6 +191,7 @@ func stPushRows(rows *port.Cells, n int32, w0 int32, w1 int32, w2 int32) int32 {
 		} else {
 			port.CellsPush(rows, n)
 		}
+		port.CellsPush(rows, 0)
 		s += 1
 	}
 	return n
@@ -334,6 +335,7 @@ func TestUlFillCopiesASharedNode(t *testing.T) {
 		port.CellsPush(rows, 0)
 		port.CellsPush(rows, 0)
 		port.CellsPush(rows, n0)
+		port.CellsPush(rows, 0)
 		s += 1
 	}
 	styleshare.SyRep(sy, classes, rows, nodes, n1)
@@ -342,6 +344,7 @@ func TestUlFillCopiesASharedNode(t *testing.T) {
 		port.CellsPush(rows, 0)
 		port.CellsPush(rows, 3)
 		port.CellsPush(rows, n1)
+		port.CellsPush(rows, 0)
 		s += 1
 	}
 	port.AssertEq(t, styleshare.SyRep(sy, classes, rows, nodes, n2), n1, "2 takes 1")

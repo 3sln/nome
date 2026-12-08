@@ -425,19 +425,19 @@ pub fn sy_rep(mut nodes_sy: &mut crate::port::Cells, mut classes: &mut crate::po
 }
 pub fn sy_copy(mut rows: &mut crate::port::Cells, nodes_sy: &mut crate::port::Cells, classes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, el: i32) -> i32 {
     // Push node `el`'s rows, `sy-rep` having answered an earlier node:
-    // that node's start and length for every slot, and as the writer
-    // `el`'s own ancestor at the class's distance.
+    // that node's start, length and keyword id for every slot, and as
+    // the writer `el`'s own ancestor at the class's distance.
     // ONE GROWTH for the node's slots, then each one set: the rows
     // are read from the same arena, so they cannot be appended.
     let r: i32 = sy_rep_of(nodes_sy, el);
     let c: i32 = sy_class_of(nodes_sy, el);
     let base: i32 = crate::port::cells_len(rows);
     let mut s: i32 = 0;
-    crate::port::cells_fill(rows, ut_slot_count() * 3, 0);
+    crate::port::cells_fill(rows, ut_slot_count() * ut_stride(), 0);
     while s < ut_slot_count() {
         let i: i32 = ut_at(rows, r, s);
         let d: i32 = sy_cls(classes, c, sy_cf_dist() + s);
-        let o: i32 = base + (s * 3);
+        let o: i32 = base + (s * ut_stride());
         let mut w: i32 = el;
         let mut k: i32 = 0;
         while k < d {
@@ -447,6 +447,7 @@ pub fn sy_copy(mut rows: &mut crate::port::Cells, nodes_sy: &mut crate::port::Ce
         crate::port::cells_set(rows, o, crate::port::cells_at(rows, i));
         crate::port::cells_set(rows, o + 1, crate::port::cells_at(rows, i + 1));
         crate::port::cells_set(rows, o + 2, w);
+        crate::port::cells_set(rows, o + 3, crate::port::cells_at(rows, i + 3));
         s += 1;
     }
     return r;

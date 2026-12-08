@@ -28,6 +28,7 @@ public static class Paintfilltest {
             nome.Port.CellsPush(rows, 0);
             nome.Port.CellsPush(rows, 0);
             nome.Port.CellsPush(rows, -1);
+            nome.Port.CellsPush(rows, 0);
             i += 1;
         }
         return 0;
@@ -96,6 +97,7 @@ public static class Paintfilltest {
         nome.Port.Cells rows = nome.Port.NewCells();
         nome.Port.Cells boxes = nome.Port.NewCells();
         Fixture(nodes, rows, boxes);
+        Usedtext.UtIdsRefresh(txt, rows);
         nome.Port.AssertEq(Paintfill.PfHidden(txt, rows, nodes, 0), 1, "hidden");
         nome.Port.AssertEq(Paintfill.PfHidden(txt, rows, nodes, 1), 1, "a text node answers for its parent element");
         nome.Port.AssertEq(Paintfill.PfHidden(txt, rows, nodes, 2), 1, "COLLAPSE folds");
@@ -116,6 +118,7 @@ public static class Paintfilltest {
         nome.Port.Cells ctx = nome.Port.NewCells();
         nome.Port.Cells @out = nome.Port.NewCells();
         Fixture(nodes, rows, boxes);
+        Usedtext.UtIdsRefresh(txt, rows);
         nome.Port.AssertEq(Paintfill.PfColour(txt, rows, toks, prog, ops, stack, ctx, @out, 3, Usedtext.UsBorderTopColor()), 1, "#336699 paints");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), -13408615, "as 0xFF336699, the alpha high");
         nome.Port.AssertEq(Paintfill.PfColour(txt, rows, toks, prog, ops, stack, ctx, @out, 3, Usedtext.UsColumnRuleColor()), 1, "currentcolor paints");
@@ -163,6 +166,7 @@ public static class Paintfilltest {
         Fixture(nodes, rows, boxes);
         Put(rows, 0, Usedtext.UsColumnRuleColor(), 38, 12);
         Put(rows, 2, Usedtext.UsBorderTopColor(), 0, 6);
+        Usedtext.UtIdsRefresh(txt, rows);
         while (el < 5) {
             int s = 0;
             while (s < Usedtext.UtSlotCount()) {
@@ -190,6 +194,7 @@ public static class Paintfilltest {
         Fixture(nodes, rows, boxes);
         Put(rows, 3, Usedtext.UsBorderTopColor(), 0, 7);
         Put(rows, 3, Usedtext.UsBorderRightColor(), 0, 4);
+        Usedtext.UtIdsRefresh(txt, rows);
         nome.Port.AssertEq(Paintfill.PfColourMemo(txt, rows, toks, prog, ops, stack, ctx, @out, memo, 3, Usedtext.UsBorderTopColor()), 1, "#00ff00 paints");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), -16711936, "green");
         nome.Port.AssertEq(Paintfill.PfColourMemo(txt, rows, toks, prog, ops, stack, ctx, @out, memo, 3, Usedtext.UsBorderRightColor()), 1, "#00f paints");
@@ -214,6 +219,7 @@ public static class Paintfilltest {
         nome.Port.Cells col = nome.Port.NewCells();
         nome.Port.Cells @out = nome.Port.NewCells();
         Fixture(nodes, rows, boxes);
+        Usedtext.UtIdsRefresh(txt, rows);
         nome.Port.AssertEq(Paintfill.PfBorders(boxes, nodes, txt, rows, lens, toks, prog, ops, stack, ctx, col, @out), 4, "four boxes");
         nome.Port.AssertEq(At4(@out, 0, 0, 0), 320, "the top is thick, 5px");
         nome.Port.AssertEq(At4(@out, 0, 0, 1), Border.BdSolid(), "and solid");
@@ -246,6 +252,7 @@ public static class Paintfilltest {
         nome.Port.Cells item = nome.Port.NewCells();
         nome.Port.Cells @out = nome.Port.NewCells();
         Fixture(nodes, rows, boxes);
+        Usedtext.UtIdsRefresh(txt, rows);
         nome.Port.AssertEq(Paintfill.PfBackgrounds(boxes, nodes, txt, rows, lens, toks, prog, ops, stack, ctx, col, item, @out), 4, "four boxes");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), Displaylist.DlSrgb(), "box 0's background is sRGB");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 1), -16711936, "#00ff00");
@@ -272,6 +279,7 @@ public static class Paintfilltest {
         nome.Port.Cells rout = nome.Port.NewCells();
         nome.Port.Cells @out = nome.Port.NewCells();
         Fixture(nodes, rows, boxes);
+        Usedtext.UtIdsRefresh(txt, rows);
         nome.Port.AssertEq(Paintfill.PfRadii(boxes, nodes, txt, rows, sizes, nome.Port.NewCells(), toks, prog, ops, stack, ctx, rout, 1024, 51200, 38400, @out), 4, "four boxes");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), Radius.RdLength(), "box 0's top-left is a length");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 1), 640, "of 10px");
@@ -307,6 +315,7 @@ public static class Paintfilltest {
         nome.Port.Cells boxes = nome.Port.NewCells();
         long auto = ((long) 65536) * ((long) 65536);
         Fixture(nodes, rows, boxes);
+        Usedtext.UtIdsRefresh(txt, rows);
         nome.Port.AssertThat(Paintfill.PfZIndex(txt, rows, 3) == ((long) -12), "a trimmed negative");
         nome.Port.AssertThat(Paintfill.PfZIndex(txt, rows, 0) == ((long) 7), "a plus sign");
         nome.Port.AssertThat(Paintfill.PfZIndex(txt, rows, 2) == auto, "past 32 bits is auto");
@@ -324,10 +333,12 @@ public static class Paintfilltest {
         nome.Port.Cells imgs = nome.Port.NewCells();
         nome.Port.Cells @out = nome.Port.NewCells();
         Fixture(nodes, rows, boxes);
+        Usedtext.UtIdsRefresh(txt, rows);
         // D1436: `z-index` applies only to a positioned box (or a flex or
         // grid item), so the two boxes that declare one are `relative`.
         Put(rows, 3, Usedtext.UsPosition(), 101, 8);
         Put(rows, 0, Usedtext.UsPosition(), 101, 8);
+        Usedtext.UtIdsRefresh(txt, rows);
         Images(imgs, 0);
         // The anonymous box 2 holds boxes 0 and 3.
         nome.Port.CellsSet(boxes, (2 * Boxtree.BoxStride()) + 4, 0);
@@ -366,6 +377,7 @@ public static class Paintfilltest {
         nome.Port.Cells pos = nome.Port.NewCells();
         nome.Port.Cells @out = nome.Port.NewCells();
         Fixture(nodes, rows, boxes);
+        Usedtext.UtIdsRefresh(txt, rows);
         Images(imgs, 1);
         nome.Port.AssertEq(Paintfill.PfImages(boxes, nodes, txt, rows, sizes, nome.Port.NewCells(), imgs, item, words, group, toks, prog, ops, stack, ctx, pos, 1024, 51200, 38400, @out), 4, "four boxes");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 0, "box 0's picture is image 0");
@@ -397,6 +409,7 @@ public static class Paintfilltest {
         nome.Port.Cells under = nome.Port.NewCells();
         nome.Port.Cells @out = nome.Port.NewCells();
         Fixture(nodes, rows, boxes);
+        Usedtext.UtIdsRefresh(txt, rows);
         // bgx: node 0 one layer at 0, nodes 1 and 2 none, node 3 three
         // layers at 1, node 4 none; bgl: node 0's item 0 (5x5), then
         // node 3's items 0 (10x20), 2 (5x5) and 3 (7x7). THREE, because
@@ -478,6 +491,7 @@ public static class Paintfilltest {
         nome.Port.Cells bgl = nome.Port.NewCells();
         nome.Port.Cells bgn = nome.Port.NewCells();
         LayerFixture(nodes, rows, cimg);
+        Usedtext.UtIdsRefresh(txt, rows);
         nome.Port.AssertEq(Paintfill.PfLayerTables(nodes, txt, rows, cimg, bgx, bgl, bgn), 3, "three layers in all");
         nome.Port.AssertEq(nome.Port.CellsLen(bgx), 10, "two cells a node");
         nome.Port.AssertEq(nome.Port.CellsAt(bgx, 0), 0, "node 0's start");
@@ -509,6 +523,7 @@ public static class Paintfilltest {
         nome.Port.Cells bgl = nome.Port.NewCells();
         nome.Port.Cells bgn = nome.Port.NewCells();
         LayerFixture(nodes, rows, cimg);
+        Usedtext.UtIdsRefresh(txt, rows);
         nome.Port.CellsPush(bgx, 5);
         nome.Port.CellsPush(bgl, 5);
         nome.Port.CellsPush(bgn, 5);
@@ -529,6 +544,7 @@ public static class Paintfilltest {
         nome.Port.Cells boxes = nome.Port.NewCells();
         nome.Port.Cells @out = nome.Port.NewCells();
         LayerFixture(nodes, rows, cimg);
+        Usedtext.UtIdsRefresh(txt, rows);
         Paintfill.PfLayerTables(nodes, txt, rows, cimg, bgx, bgl, bgn);
         int b = 0;
         while (b < 4) {
@@ -607,6 +623,7 @@ public static class Paintfilltest {
         nome.Port.Cells bd3 = nome.Port.NewCells();
         nome.Port.Cells ra3 = nome.Port.NewCells();
         Fixture(nodes, rows, boxes);
+        Usedtext.UtIdsRefresh(txt, rows);
         Paintfill.PfBackgrounds(boxes, nodes, txt, rows, lens, toks, prog, ops, stack, ctx, col, item, bg);
         Paintfill.PfBorders(boxes, nodes, txt, rows, lens, toks, prog, ops, stack, ctx, col, bd);
         Paintfill.PfRadii(boxes, nodes, txt, rows, sizes, lens, toks, prog, ops, stack, ctx, rout, 1024, 51200, 38400, ra);

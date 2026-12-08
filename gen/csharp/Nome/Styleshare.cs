@@ -425,19 +425,19 @@ public static class Styleshare {
     }
     public static int SyCopy(nome.Port.Cells rows, nome.Port.Cells nodesSy, nome.Port.Cells classes, nome.Port.Cells nodes, int el) {
         // Push node `el`'s rows, `sy-rep` having answered an earlier node:
-        // that node's start and length for every slot, and as the writer
-        // `el`'s own ancestor at the class's distance.
+        // that node's start, length and keyword id for every slot, and as
+        // the writer `el`'s own ancestor at the class's distance.
         // ONE GROWTH for the node's slots, then each one set: the rows
         // are read from the same arena, so they cannot be appended.
         int r = SyRepOf(nodesSy, el);
         int c = SyClassOf(nodesSy, el);
         int @base = nome.Port.CellsLen(rows);
         int s = 0;
-        nome.Port.CellsFill(rows, Usedtext.UtSlotCount() * 3, 0);
+        nome.Port.CellsFill(rows, Usedtext.UtSlotCount() * Usedtext.UtStride(), 0);
         while (s < Usedtext.UtSlotCount()) {
             int i = Usedtext.UtAt(rows, r, s);
             int d = SyCls(classes, c, SyCfDist() + s);
-            int o = @base + (s * 3);
+            int o = @base + (s * Usedtext.UtStride());
             int w = el;
             int k = 0;
             while (k < d) {
@@ -447,6 +447,7 @@ public static class Styleshare {
             nome.Port.CellsSet(rows, o, nome.Port.CellsAt(rows, i));
             nome.Port.CellsSet(rows, o + 1, nome.Port.CellsAt(rows, i + 1));
             nome.Port.CellsSet(rows, o + 2, w);
+            nome.Port.CellsSet(rows, o + 3, nome.Port.CellsAt(rows, i + 3));
             s += 1;
         }
         return r;

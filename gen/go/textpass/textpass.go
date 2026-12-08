@@ -373,6 +373,21 @@ func TpDecorationLines(t []byte, rows *port.Cells, el int32) int32 {
 	if i < 0 {
 		return 0
 	}
+	// D1526: a text that is one keyword is that word alone.
+	var id int32 = usedtext.UtRowKw(t, rows, i, usedtext.UsTextDecorationLine())
+	if id > 0 {
+		var one int32 = kwtable.KwOfId(kwtable.KwtDecorationLine(), id)
+		if one == 0 {
+			return 1
+		}
+		if one == 1 {
+			return 2
+		}
+		if one == 2 {
+			return 4
+		}
+		return 0
+	}
 	var from int32 = rowsV[i]
 	var to int32 = from + rowsV[i+1]
 	var at int32 = from

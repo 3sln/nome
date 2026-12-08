@@ -1257,7 +1257,14 @@ pub fn ul_settle(mut tb: &mut Vec<u8>, mut rows: &mut crate::port::Cells, nodes:
             if lw < 0 {
                 lw = el;
             }
-            done += ul_settle_row(tb, rows, i, lw, 1, nodes, sizes, lens, um, cqv, root, vw, vh, toks, prog, ops, stack, ctx, split, mixed, lhs);
+            let did: i32 = ul_settle_row(tb, rows, i, lw, 1, nodes, sizes, lens, um, cqv, root, vw, vh, toks, prog, ops, stack, ctx, split, mixed, lhs);
+            // D1526: a dense row's new text, its new keyword id.
+            if did == 1 {
+                let nat: i32 = crate::port::cells_at(rows, i);
+                let nid: i32 = kw_id_bytes(tb, nat, nat + crate::port::cells_at(rows, i + 1));
+                crate::port::cells_set(rows, i + 3, nid);
+            }
+            done += did;
             s += 1;
         }
         el += 1;
@@ -1501,7 +1508,7 @@ pub fn ul_align(t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port:
     }
     let from: i32 = ul_from(t, rows, i);
     let to: i32 = ul_to(t, rows, i);
-    let w: i32 = kw_index(t, from, to, kwt_vertical_align());
+    let w: i32 = ut_row_word(t, rows, i, us_vertical_align(), kwt_vertical_align());
     if from >= to {
         return lb_baseline();
     }
@@ -1564,7 +1571,9 @@ pub fn ul_word(t: &[u8], rows: &mut crate::port::Cells, el: i32, k: i32) -> i32 
     if i < 0 {
         return -1;
     }
-    return kw_index(t, ul_from(t, rows, i), ul_to(t, rows, i), kwt_box_length());
+    // D1526: the row's keyword id; `kw-index` trims as `ul-from`
+    // and `ul-to` do, so the whole text's word is the trimmed one's.
+    return ut_row_word(t, rows, i, ul_slot(k), kwt_box_length());
 }
 pub fn ul_blank(t: &[u8], rows: &mut crate::port::Cells, el: i32, k: i32) -> i32 {
     // 1 when slot `k`'s text is empty -- nothing the host filled.

@@ -662,6 +662,21 @@ func LoJustifySelf(w int32) int32 {
 
 func LoGridFlow(t []byte, rows *port.Cells, el int32) int32 {
 	// `grid-auto-flow` as two bits (D969): 1 `dense`, 2 `column`.
+	// D1526: a text that is one keyword is that word alone.
+	var gi int32 = usedtext.UtAt(rows, el, usedtext.UsGridAutoFlow())
+	if gi >= 0 {
+		var gid int32 = usedtext.UtRowKw(t, rows, gi, usedtext.UsGridAutoFlow())
+		if gid > 0 {
+			var one int32 = kwtable.KwOfId(kwtable.KwtGridFlow(), gid)
+			if one == 2 {
+				return 1
+			}
+			if one == 1 {
+				return 2
+			}
+			return 0
+		}
+	}
 	var at int32 = usedtext.UtFrom(t, rows, el, usedtext.UsGridAutoFlow())
 	var to int32 = usedtext.UtTo(t, rows, el, usedtext.UsGridAutoFlow())
 	var bits int32 = 0

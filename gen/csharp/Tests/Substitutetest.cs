@@ -291,4 +291,69 @@ public static class Substitutetest {
         nome.Port.AssertThat(nome.Port.CellsLen(rows) > nome.Port.CellsLen(built), "its rows added");
         nome.Port.AssertEq(nome.Port.CellsAt(rows, nome.Port.CellsLen(rows) - 1), -1156001, "and the footer remade after them");
     }
+    [Xunit.Fact]
+    public static void TestEveryFilledRowHoldsItsKeywordId() {
+        nome.Port.Cells rules = nome.Port.NewCells();
+        nome.Port.Cells decls = nome.Port.NewCells();
+        nome.Port.Cells cnames = nome.Port.NewCells();
+        nome.Port.Cells ctext = nome.Port.NewCells();
+        nome.Port.Bytes cdt = nome.Port.NewBytes();
+        nome.Port.Cells cdx = nome.Port.NewCells();
+        nome.Port.Cells cdb = nome.Port.NewCells();
+        nome.Port.Cells style = nome.Port.NewCells();
+        nome.Port.Cells index = nome.Port.NewCells();
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Bytes table = nome.Port.NewBytes();
+        nome.Port.Cells rows = nome.Port.NewCells();
+        nome.Port.Cells seen = nome.Port.NewCells();
+        nome.Port.Cells byel = nome.Port.NewCells();
+        nome.Port.Cells share = nome.Port.NewCells();
+        nome.Port.Cells classes = nome.Port.NewCells();
+        nome.Port.Cells buckets = nome.Port.NewCells();
+        nome.Port.Cells profiles = nome.Port.NewCells();
+        nome.Port.Cells key = nome.Port.NewCells();
+        StSheet(nome.Port.TextBlob("div { display: flex } p { float: RIGHT; border-top-style: dotted }"), rules, decls, cnames, ctext, cdt, cdx, cdb);
+        int div = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        int p0 = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        int p1 = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        int p2 = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        Dom.AppendChild(nodes, div, p0);
+        Dom.AppendChild(nodes, div, p1);
+        Dom.AppendChild(nodes, div, p2);
+        StRow(style, decls, div, 0);
+        StRow(style, decls, p0, 1);
+        StRow(style, decls, p0, 2);
+        StRow(style, decls, p1, 1);
+        StRow(style, decls, p1, 2);
+        StRow(style, decls, p2, 1);
+        StRow(style, decls, p2, 2);
+        Computed.SvIndex(style, index);
+        nome.Port.AssertThat(Substitute.SuFill(style, index, nodes, cnames, ctext, cdt, cdx, cdb, table, rows, seen, byel, share, classes, buckets, profiles, key) > 0, "the nodes are resolved");
+        nome.Port.AssertEq(Usedtext.UtIdsWrong(nome.Port.BytesBlob(table), rows), 0, "every dense row's id is its text's");
+        nome.Port.AssertEq(Usedtext.UtWord(nome.Port.BytesBlob(table), rows, p2, Usedtext.UsFloat(), Kwtable.KwtFloatSide()), 1, "a copied row's RIGHT is right, read from its id");
+        nome.Port.AssertEq(Usedtext.UtWord(nome.Port.BytesBlob(table), rows, p1, Usedtext.UsBorderTopStyle(), Kwtable.KwtBorderStyle()), 1, "and dotted");
+        nome.Port.AssertEq(Usedtext.UtWord(nome.Port.BytesBlob(table), rows, div, Usedtext.UsDisplay(), Kwtable.KwtFlexOrGrid()), 0, "the resolved parent's flex");
+        nome.Port.AssertEq(Usedtext.UtWord(nome.Port.BytesBlob(table), rows, p0, Usedtext.UsPosition(), Kwtable.KwtPositioned()), -1, "an initial static is no positioned word");
+        nome.Port.AssertEq(Usedtext.UtWord(nome.Port.BytesBlob(table), rows, p0, Usedtext.UsOverflowX(), Kwtable.KwtOverflow()), 0, "an initial visible is the overflow table's first");
+    }
+    [Xunit.Fact]
+    public static void TestTheMarginRootRowsHoldTheirKeywordIds() {
+        nome.Port.Cells drows = nome.Port.NewCells();
+        nome.Port.Cells rows = nome.Port.NewCells();
+        nome.Port.Cells icache = nome.Port.NewCells();
+        nome.Port.Bytes mt = nome.Port.NewBytes();
+        int s = 0;
+        while (s < Usedtext.UtSlotCount()) {
+            nome.Port.CellsPush(drows, 0);
+            nome.Port.CellsPush(drows, 0);
+            nome.Port.CellsPush(drows, -1);
+            nome.Port.CellsPush(drows, 0);
+            s += 1;
+        }
+        Margin.MgRootRows(rows, mt, icache, nome.Port.TextBlob(""), drows, 0);
+        Margin.MgRootRows(rows, mt, icache, nome.Port.TextBlob(""), drows, 0);
+        nome.Port.AssertEq(Usedtext.UtIdsWrong(nome.Port.BytesBlob(mt), rows), 0, "every margin row's id is its text's, the cached initial values' too");
+        nome.Port.AssertEq(Usedtext.UtWord(nome.Port.BytesBlob(mt), rows, 1, Usedtext.UsOverflowX(), Kwtable.KwtOverflow()), 0, "a cached initial visible is the overflow table's first");
+        nome.Port.AssertEq(Usedtext.UtWord(nome.Port.BytesBlob(mt), rows, 0, Usedtext.UsDisplay(), Kwtable.KwtLayoutWord()), -1, "and block is no layout word");
+    }
 }

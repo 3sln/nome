@@ -37,7 +37,7 @@
             [nome.dom :refer [node-at nf-parent node-count nf-kind nk-element nf-ns ns-mathml ns-html nf-tag]]
             [nome.tags :refer [tag-th]]
             [nome.cascade :refer [or-ua]]
-            [nome.kwtable :refer [kw-index kwt-text-align]]
+            [nome.kwtable :refer [kw-index kw-id-bytes kwt-text-align]]
             [nome.props :refer [prop-font-size prop-line-height prop-text-align prop-math-style prop-math-depth prop-text-transform prop-border-image-source prop-border-image-slice prop-border-image-width prop-border-image-outset prop-border-image-repeat]]
             [nome.csstokens :refer [css-tokenize css-tokenize-range ct-whitespace ct-dimension]]
             [nome.cssvalues :refer [dim-kind-of is-cq lk-em lk-ex lk-ch lk-cap lk-ic lk-lh lk-rem lk-rlh]]
@@ -58,7 +58,7 @@
             [nome.styleshare :refer [sy-fill]]
             [nome.grammar :refer [api-ty-length api-ty-length-percentage]]
             [nome.colorprofile :refer [cp-rewrite cp-active]]
-            [nome.usedtext :refer [ut-slot-count ut-slot-row ut-extra-count ut-extra-prop ut-extra-field ut-sparse-push-presence
+            [nome.usedtext :refer [ut-slot-count ut-stride ut-slot-row ut-extra-count ut-extra-prop ut-extra-field ut-sparse-push-presence
                                     ut-mixed-mark ut-magic-len ut-magic-at]]
             [kin.lang :refer [defn declarefn return let set while if do
                               comment quot rem bit-or bit-and + - * < > <= >= == != and
@@ -807,10 +807,11 @@
           (set i (+ i 1))))
     (return h)))
 
-(defn ^:pub ^I32 su-intern [^:mut ^Bytes table ^:mut ^Cells seen ^Bytes v]
-  (comment "Where text `v` is in the table's interned texts, appending it")
-  (comment "the first time (every host's `utSeen`). `seen` is 4096 chain")
-  (comment "heads, then (start, length, next) a text. Answers the start.")
+(defn ^:pub ^I32 su-intern-rec [^:mut ^Bytes table ^:mut ^Cells seen ^Bytes v]
+  (comment "Text `v`'s record in the table's interned texts, appending it the")
+  (comment "first time (every host's `utSeen`). `seen` is 4096 chain heads,")
+  (comment "then (start, length, next, keyword id) a text; the id is -1 until")
+  (comment "`su-fill` asks it (D1526), once a distinct text.")
   (if (== (cells-len seen) 0)
     (let [^:mut ^I32 z 0]
       (while (< z 4096)
@@ -829,7 +830,7 @@
                     (set same 0))
                   (set k (+ k 1))))
             (if (== same 1)
-              (return at))))
+              (return e))))
         (set e (cells-at seen (+ e 2)))))
     (let [^I32 start (bytes-len table)
           ^I32 rec (cells-len seen)]
@@ -837,8 +838,15 @@
       (cells-push seen start)
       (cells-push seen n)
       (cells-push seen (cells-at seen slot))
+      (cells-push seen -1)
       (cells-set seen slot rec)
-      (return start))))
+      (return rec))))
+
+(defn ^:pub ^I32 su-intern [^:mut ^Bytes table ^:mut ^Cells seen ^Bytes v]
+  (comment "Where text `v` is in the table's interned texts, appending it")
+  (comment "the first time. Answers the start.")
+  (let [^I32 rec (su-intern-rec table seen v)]
+    (return (cells-at seen rec))))
 
 (defn ^I32 su-extra-default [^Bytes v ^I32 field]
   (if (< field 3) (return 0))
@@ -1147,7 +1155,7 @@
         ^I32 dense (su-dense-end rows)
         ^Cells head (new-cells)]
     (if (== end 0) (return 0))
-    (if (!= dense (* (* (node-count nodes) (ut-slot-count)) 3)) (return 0))
+    (if (!= dense (* (* (node-count nodes) (ut-slot-count)) (ut-stride))) (return 0))
     (let [^I32 hl (su-key-head style index nodes cnames ctext cdt cdx cdb rows
                                seen profiles head)
           ^:mut ^I32 i 0]
@@ -1169,7 +1177,7 @@
   (cells-drop key 0)
   (let [^I32 end (cells-len rows)
         ^I32 dense (su-dense-end rows)]
-    (if (!= dense (* (* (node-count nodes) (ut-slot-count)) 3)) (return 0))
+    (if (!= dense (* (* (node-count nodes) (ut-slot-count)) (ut-stride))) (return 0))
     (su-key-head style index nodes cnames ctext cdt cdx cdb rows seen profiles key)
     (let [^:mut ^I32 i dense]
       (while (< i end)
@@ -1240,13 +1248,21 @@
                     (if (and (>= mrow 0) (== w was))
                       (su-mark-suffix style index nodes cnames ctext cdt cdx cdb
                                       mrow was marks row v))))
-                (cells-push rows (su-intern table seen v))
-                (cells-push rows seen-len)
-                (cells-push rows w)
+                (let [^I32 trec (su-intern-rec table seen v)
+                      ^I32 tat (cells-at seen trec)]
+                  (comment "D1526: the text's keyword id, asked once a")
+                  (comment "distinct text and kept in its record.")
+                  (if (< (cells-at seen (+ trec 3)) 0)
+                    (let [^I32 tid (kw-id-bytes table tat (+ tat seen-len))]
+                      (cells-set seen (+ trec 3) tid)))
+                  (cells-push rows tat)
+                  (cells-push rows seen-len)
+                  (cells-push rows w)
+                  (cells-push rows (cells-at seen (+ trec 3))))
                 (set s (+ s 1)))))
           (set resolved (+ resolved 1))
           (set el (sy-fill style nodes rows byel share classes buckets))))
-    (if (== (cells-len rows) (* (* (node-count nodes) slots) 3))
+    (if (== (cells-len rows) (* (* (node-count nodes) slots) (ut-stride)))
       (let [^I32 start (cells-len rows) ^:mut ^I32 node 0 ^:mut ^I32 count 0
             ^Cells border-nodes (new-cells) ^Cells extra (new-cells) ^:mut ^I32 sr 0]
         ;; Sparse extension: only nodes with a border image declaration pay

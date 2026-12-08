@@ -29,6 +29,7 @@ func blank(rows *port.Cells, n int32) int32 {
 		port.CellsPush(rows, 0)
 		port.CellsPush(rows, 0)
 		port.CellsPush(rows, -1)
+		port.CellsPush(rows, 0)
 		i += 1
 	}
 	return 0
@@ -81,6 +82,7 @@ func TestFlexCells(t *testing.T) {
 	var nodes *port.Cells = port.NewCells()
 	var model *port.Cells = port.NewCells()
 	table(rows)
+	usedtext.UtIdsRefresh(txt, rows)
 	elements(nodes)
 	blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
 	blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
@@ -106,6 +108,7 @@ func TestMulticolCells(t *testing.T) {
 	var lens *port.Cells = port.NewCells()
 	var model *port.Cells = port.NewCells()
 	table(rows)
+	usedtext.UtIdsRefresh(txt, rows)
 	blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
 	blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
 	port.AssertEq(t, layoutfill.LoMulticolCells(txt, rows, sizes, lens, 0, display.ItFlow(), display.OtInline(), 0, 1024, model), 0, "an inline box is no multicol container")
@@ -134,6 +137,7 @@ func TestGridColumns(t *testing.T) {
 	var lines *port.Cells = port.NewCells()
 	var out *port.Cells = port.NewCells()
 	table(rows)
+	usedtext.UtIdsRefresh(txt, rows)
 	// Box 0 is node 0's grid container; box 1 node 1's block.
 	port.CellsPush(boxes, 0)
 	port.CellsPush(boxes, display.OtBlock())
@@ -171,6 +175,7 @@ func TestPositionedRows(t *testing.T) {
 	put(rows, 0, usedtext.UsPosition(), 0, 8)
 	put(rows, 1, usedtext.UsPosition(), 8, 8)
 	put(rows, 2, usedtext.UsPosition(), 16, 5)
+	usedtext.UtIdsRefresh(txt, rows)
 	port.CellsPush(wmd, 0)
 	port.CellsPush(wmd, wm.WmRtl())
 	port.CellsPush(wmd, 0)
@@ -255,6 +260,7 @@ func TestLayoutFacts(t *testing.T) {
 	put(rows, 1, usedtext.UsGridAutoFlow(), 33, 12)
 	put(rows, 2, usedtext.UsPosition(), 45, 8)
 	put(rows, 2, usedtext.UsFloat(), 53, 5)
+	usedtext.UtIdsRefresh(txt, rows)
 	port.CellsPush(wmd, 0)
 	port.CellsPush(wmd, wm.WmRtl())
 	port.CellsPush(wmd, 0)
@@ -363,6 +369,7 @@ func TestDisplay(t *testing.T) {
 	put(rows, 3, usedtext.UsListStylePosition(), 14, 6)
 	put(rows, 3, usedtext.UsContentVisibility(), 20, 6)
 	put(rows, 3, usedtext.UsCaptionSide(), 26, 6)
+	usedtext.UtIdsRefresh(txt, rows)
 	port.CellsPush(res, 0)
 	port.CellsPush(res, 0)
 	port.CellsPush(res, 0)
@@ -435,6 +442,7 @@ func TestFactsByBoxRangeAreTheLoopsRows(t *testing.T) {
 	put(rows, 2, usedtext.UsPosition(), 45, 8)
 	put(rows, 2, usedtext.UsFloat(), 53, 5)
 	put(rows, 2, usedtext.UsGridRowEnd(), 69, 4)
+	usedtext.UtIdsRefresh(txt, rows)
 	port.CellsPush(wmd, 0)
 	port.CellsPush(wmd, wm.WmRtl())
 	port.CellsPush(wmd, 0)

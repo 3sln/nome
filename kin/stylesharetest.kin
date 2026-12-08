@@ -216,6 +216,7 @@
               (if (== s 2)
                 (cells-push rows w2)
                 (cells-push rows n))))
+          (cells-push rows 0)
           (set s (+ s 1)))))
   (return n))
 
@@ -358,6 +359,7 @@
       (do (cells-push rows 0)
           (cells-push rows 0)
           (cells-push rows n0)
+          (cells-push rows 0)
           (set s (+ s 1))))
     (sy-rep sy classes rows nodes n1)
     (set s 0)
@@ -365,6 +367,7 @@
       (do (cells-push rows 0)
           (cells-push rows 3)
           (cells-push rows n1)
+          (cells-push rows 0)
           (set s (+ s 1))))
     (assert-eq (sy-rep sy classes rows nodes n2) n1 "2 takes 1")
     (sy-copy rows sy classes nodes n2)

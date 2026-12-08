@@ -1489,9 +1489,10 @@ func UtSlotCount() int32 {
 }
 
 func UtStride() int32 {
-	// Cells per (node, slot): the answer's start, its length, and the
-	// element its declaration was written on (D1038).
-	return 3
+	// Cells per (node, slot): the answer's start, its length, the
+	// element its declaration was written on (D1038), and the keyword
+	// id of its text (`nome.kwtable`'s `kw-id`, 0 for no word; D1526).
+	return 4
 }
 
 func UtSlotRow(slot int32) int32 {
@@ -2039,7 +2040,7 @@ func UtAt(rows *port.Cells, el int32, slot int32) int32 {
 	// sparse tail the dense index would land in (P8.9 CD30, a node
 	// generation made after the host filled the rows).
 	var i int32 = ((el * UtSlotCount()) + slot) * UtStride()
-	if (i + 2) >= UtDenseLen(rows) {
+	if (i + 3) >= UtDenseLen(rows) {
 		return -1
 	}
 	return i
@@ -2061,44 +2062,88 @@ func UtWriter(rows *port.Cells, el int32, slot int32) int32 {
 	return w
 }
 
-func UtWord(t []byte, rows *port.Cells, el int32, slot int32, table int32) int32 {
+func UtRowWord(t []byte, rows *port.Cells, i int32, slot int32, table int32) int32 {
 	rowsV := rows.V
+	// Which word of `table` the text of row `i` (`ut-at`'s answer for
+	// `slot`, not -1) is, or -1. D1526: a dense row's from its keyword
+	// id, the fourth cell; a sparse row (five cells, no id) asks
+	// `kw-index`.
+	if slot >= 125 {
+		var at int32 = rowsV[i]
+		return kwtable.KwIndex(t, at, at+rowsV[i+1], table)
+	}
+	return kwtable.KwOfId(table, rowsV[i+3])
+}
+
+func UtRowKw(t []byte, rows *port.Cells, i int32, slot int32) int32 {
+	rowsV := rows.V
+	// Row `i`'s keyword id (D1526): positive when its whole text, trimmed
+	// and folded, is one keyword -- so a reader that walks its words
+	// would see that one alone -- 0 when it is none, and -1 for a
+	// sparse row, which keeps no id.
+	if slot >= 125 {
+		return -1
+	}
+	return rowsV[i+3]
+}
+
+func UtWord(t []byte, rows *port.Cells, el int32, slot int32, table int32) int32 {
 	// Which word of `table` node `el`'s answer for `slot` is, or -1.
 	var i int32 = UtAt(rows, el, slot)
 	if i < 0 {
 		return -1
 	}
+	return UtRowWord(t, rows, i, slot, table)
+}
+
+func UtRowId(t []byte, rows *port.Cells, i int32) int32 {
+	rowsV := rows.V
+	// The keyword id row `i`'s text should hold: `kw-id` of it.
 	var at int32 = rowsV[i]
-	var span int32 = rowsV[i+1]
-	return kwtable.KwIndex(t, at, at+span, table)
+	return kwtable.KwId(t, at, at+rowsV[i+1])
+}
+
+func UtIdsWrong(t []byte, rows *port.Cells) int32 {
+	rowsV := rows.V
+	// D1526's law, counted: how many dense rows hold a keyword id that
+	// is not `kw-id` of their text. Nought for every table a producer
+	// made.
+	var dense int32 = UtDenseLen(rows)
+	var i int32 = 0
+	var wrong int32 = 0
+	for (i + 3) < dense {
+		if rowsV[i+3] != UtRowId(t, rows, i) {
+			wrong += 1
+		}
+		i += UtStride()
+	}
+	return wrong
+}
+
+func UtIdsRefresh(t []byte, rows *port.Cells) int32 {
+	rowsV := rows.V
+	// Every dense row's keyword id written from its text: for a table
+	// built by hand (the tests), not by a producer; a row whose span
+	// is past `t` (a fixture shared by tests over other texts) is no
+	// word. Answers the rows.
+	var dense int32 = UtDenseLen(rows)
+	var i int32 = 0
+	var n int32 = 0
+	for (i + 3) < dense {
+		if (rowsV[i] + rowsV[i+1]) <= port.BlobLen(t) {
+			var id int32 = UtRowId(t, rows, i)
+			rowsV[i+3] = id
+		} else {
+			rowsV[i+3] = 0
+		}
+		n += 1
+		i += UtStride()
+	}
+	return n
 }
 
 func UtWordMemo(t []byte, rows *port.Cells, el int32, slot int32, table int32, memo *port.Cells) int32 {
-	rowsV := rows.V
-	var i int32 = UtAt(rows, el, slot)
-	if i < 0 {
-		return -1
-	}
-	var at int32 = rowsV[i]
-	var span int32 = rowsV[i+1]
-	var key int32 = at * 3
-	if span <= 0 {
-		return kwtable.KwIndex(t, at, at+span, table)
-	}
-	if port.CellsLen(memo) < (key + 3) {
-		port.CellsFill(memo, ((port.BlobLen(t)+1)*3)-port.CellsLen(memo), 0)
-	}
-	if port.CellsLen(memo) < (key + 3) {
-		return kwtable.KwIndex(t, at, at+span, table)
-	}
-	if (port.CellsAt(memo, key) == span) && (port.CellsAt(memo, key+1) == (table + 1)) {
-		return port.CellsAt(memo, key+2)
-	}
-	var w int32 = kwtable.KwIndex(t, at, at+span, table)
-	port.CellsSet(memo, key, span)
-	port.CellsSet(memo, key+1, table+1)
-	port.CellsSet(memo, key+2, w)
-	return w
+	return UtWord(t, rows, el, slot, table)
 }
 
 func UtTextOrientation(t []byte, rows *port.Cells, el int32) int32 {
@@ -2127,10 +2172,11 @@ func UtTextCombineUpright(t []byte, rows *port.Cells, el int32) int32 {
 	}
 	var at int32 = rowsV[i]
 	var end int32 = at + rowsV[i+1]
-	if kwtable.KwIndex(t, at, end, kwtable.KwtTextCombineUpright()) == 1 {
+	var whole int32 = UtRowWord(t, rows, i, UsTextCombineUpright(), kwtable.KwtTextCombineUpright())
+	if whole == 1 {
 		return 1
 	}
-	if kwtable.KwIndex(t, at, end, kwtable.KwtTextCombineUpright()) == 2 {
+	if whole == 2 {
 		return 2
 	}
 	// `digits N`: the word, white space, one digit.
@@ -3434,13 +3480,12 @@ func UtWritingModeOf(b []byte, at int32, end int32) int32 {
 }
 
 func UtWritingMode(t []byte, rows *port.Cells, el int32) int32 {
-	rowsV := rows.V
 	// An element's computed `writing-mode`, from the table.
 	var i int32 = UtAt(rows, el, UsWritingMode())
 	if i < 0 {
 		return wm.WmHorizontalTb()
 	}
-	return UtWritingModeOf(t, rowsV[i], rowsV[i]+rowsV[i+1])
+	return UtRowWord(t, rows, i, UsWritingMode(), kwtable.KwtWritingMode()) + 1
 }
 
 func UtDirectionOf(b []byte, at int32, end int32) int32 {

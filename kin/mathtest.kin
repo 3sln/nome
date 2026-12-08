@@ -147,14 +147,14 @@
   (assert-eq (ml-constant b ctx 55 2400) 6000 "degree bottom raise 60 percent")))
 (deftest test-math-sparse-properties-preserve-html-stride
  (let [^Cells rows (new-cells) ^:mut ^I32 i 0]
-  (while (< i 750) (do (cells-push rows 0) (set i (+ i 1))))
+  (while (< i 1000) (do (cells-push rows 0) (set i (+ i 1))))
   (cells-push rows 1) (cells-push rows 125) (cells-push rows 17) (cells-push rows 7) (cells-push rows 1)
   (cells-push rows 1) (cells-push rows 126) (cells-push rows 24) (cells-push rows 1) (cells-push rows 1)
-  (cells-push rows 750) (cells-push rows 2) (cells-push rows -1156001)
+  (cells-push rows 1000) (cells-push rows 2) (cells-push rows -1156001)
   (assert-eq (ut-slot-count) 125 "MathML-free dense style table unchanged")
-  (assert-eq (ut-at rows 1 0) 375 "existing dense row")
-  (assert-eq (ut-at rows 1 (us-math-style)) 752 "sparse math-style triple")
-  (assert-eq (ut-at rows 1 (us-math-depth)) 757 "sparse math-depth triple")
+  (assert-eq (ut-at rows 1 0) 500 "existing dense row")
+  (assert-eq (ut-at rows 1 (us-math-style)) 1002 "sparse math-style triple")
+  (assert-eq (ut-at rows 1 (us-math-depth)) 1007 "sparse math-depth triple")
   (assert-eq (ut-at rows 0 (us-math-style)) -1 "no math property for HTML node")))
 (deftest test-math-production-mode-is-observable
  (let [^Cells texts (new-cells) ^:mut ^I32 i 0]
@@ -166,11 +166,11 @@
   (assert-eq (mp-mode texts 0) 6 "missing glyph and future construction bits")))
 (deftest test-math-many-sparse-rows-do-not-invent-dom-nodes
  (let [^Cells rows (new-cells) ^:mut ^I32 i 0]
-  (while (< i 750) (do (cells-push rows 0) (set i (+ i 1))))
-  (assert-eq (ut-dense-len rows) 750 "ordinary dense arena")
-  (while (< i 1200) (do (cells-push rows 0) (set i (+ i 1))))
-  (cells-push rows 750) (cells-push rows 90) (cells-push rows -1156001)
-  (assert-eq (ut-dense-len rows) 750 "large sparse footer cannot count as another dense node")
+  (while (< i 1000) (do (cells-push rows 0) (set i (+ i 1))))
+  (assert-eq (ut-dense-len rows) 1000 "ordinary dense arena")
+  (while (< i 1450) (do (cells-push rows 0) (set i (+ i 1))))
+  (cells-push rows 1000) (cells-push rows 90) (cells-push rows -1156001)
+  (assert-eq (ut-dense-len rows) 1000 "large sparse footer cannot count as another dense node")
   (assert-eq (ut-node-count rows) 2 "host cache guards see only real dense nodes")))
 
 ;; Relocate the exact STIX MATH bytes unchanged and add only a synthetic head

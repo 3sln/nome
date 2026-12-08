@@ -18,6 +18,7 @@ import (
 	"nome/fragment"
 	"nome/inlinerect"
 	"nome/intrinsic"
+	"nome/kwtable"
 	"nome/layoutfill"
 	"nome/margin"
 	"nome/pagectx"
@@ -59,6 +60,7 @@ func fpWord(rows *port.Cells, mt *port.Bytes, el int32, slot int32, from int32, 
 	rowsV[row] = at
 	rowsV[row+1] = count
 	rowsV[row+2] = el
+	rowsV[row+3] = kwtable.KwIdBytes(mt, at, at+count)
 	return 0
 }
 
@@ -106,7 +108,8 @@ func fpRootRow(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cell
 			writer = node
 		}
 		port.CellsPush(localrows, writer)
-		i += 3
+		port.CellsPush(localrows, port.CellsAt(ar, source+3))
+		i += usedtext.UtStride()
 	}
 	return node
 }
@@ -404,6 +407,7 @@ func FpLayout(sourceboxes *port.Cells, nodes *port.Cells, attrs *port.Cells, tex
 		port.CellsPush(localrows, 0)
 		port.CellsPush(localrows, 0)
 		port.CellsPush(localrows, -1)
+		port.CellsPush(localrows, 0)
 	}
 	fpRootRow(cpg, cdt, cdx, cdb, t, rows, rel, area, page, prog, mt, localrows)
 	if usedtext.UtDenseLen(rows) < int32(len(rowsV)) {

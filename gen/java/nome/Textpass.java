@@ -298,6 +298,21 @@ public final class Textpass {
         if (i < 0) {
             return 0;
         }
+        // D1526: a text that is one keyword is that word alone.
+        int id = Usedtext.utRowKw(t, rows, i, Usedtext.usTextDecorationLine());
+        if (id > 0) {
+            int one = Kwtable.kwOfId(Kwtable.kwtDecorationLine(), id);
+            if (one == 0) {
+                return 1;
+            }
+            if (one == 1) {
+                return 2;
+            }
+            if (one == 2) {
+                return 4;
+            }
+            return 0;
+        }
         int from = nome.Port.cellsAt(rows, i);
         int to = from + nome.Port.cellsAt(rows, i + 1);
         int at = from;

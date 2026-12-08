@@ -11,6 +11,7 @@ public static class Layoutfilltest {
             nome.Port.CellsPush(rows, 0);
             nome.Port.CellsPush(rows, 0);
             nome.Port.CellsPush(rows, -1);
+            nome.Port.CellsPush(rows, 0);
             i += 1;
         }
         return 0;
@@ -59,6 +60,7 @@ public static class Layoutfilltest {
         nome.Port.Cells nodes = nome.Port.NewCells();
         nome.Port.Cells model = nome.Port.NewCells();
         Table(rows);
+        Usedtext.UtIdsRefresh(txt, rows);
         Elements(nodes);
         Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
         Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
@@ -84,6 +86,7 @@ public static class Layoutfilltest {
         nome.Port.Cells lens = nome.Port.NewCells();
         nome.Port.Cells model = nome.Port.NewCells();
         Table(rows);
+        Usedtext.UtIdsRefresh(txt, rows);
         Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
         Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
         nome.Port.AssertEq(Layoutfill.LoMulticolCells(txt, rows, sizes, lens, 0, Display.ItFlow(), Display.OtInline(), 0, 1024, model), 0, "an inline box is no multicol container");
@@ -112,6 +115,7 @@ public static class Layoutfilltest {
         nome.Port.Cells lines = nome.Port.NewCells();
         nome.Port.Cells @out = nome.Port.NewCells();
         Table(rows);
+        Usedtext.UtIdsRefresh(txt, rows);
         // Box 0 is node 0's grid container; box 1 node 1's block.
         nome.Port.CellsPush(boxes, 0);
         nome.Port.CellsPush(boxes, Display.OtBlock());
@@ -149,6 +153,7 @@ public static class Layoutfilltest {
         Put(rows, 0, Usedtext.UsPosition(), 0, 8);
         Put(rows, 1, Usedtext.UsPosition(), 8, 8);
         Put(rows, 2, Usedtext.UsPosition(), 16, 5);
+        Usedtext.UtIdsRefresh(txt, rows);
         nome.Port.CellsPush(wmd, 0);
         nome.Port.CellsPush(wmd, Wm.WmRtl());
         nome.Port.CellsPush(wmd, 0);
@@ -232,6 +237,7 @@ public static class Layoutfilltest {
         Put(rows, 1, Usedtext.UsGridAutoFlow(), 33, 12);
         Put(rows, 2, Usedtext.UsPosition(), 45, 8);
         Put(rows, 2, Usedtext.UsFloat(), 53, 5);
+        Usedtext.UtIdsRefresh(txt, rows);
         nome.Port.CellsPush(wmd, 0);
         nome.Port.CellsPush(wmd, Wm.WmRtl());
         nome.Port.CellsPush(wmd, 0);
@@ -338,6 +344,7 @@ public static class Layoutfilltest {
         Put(rows, 3, Usedtext.UsListStylePosition(), 14, 6);
         Put(rows, 3, Usedtext.UsContentVisibility(), 20, 6);
         Put(rows, 3, Usedtext.UsCaptionSide(), 26, 6);
+        Usedtext.UtIdsRefresh(txt, rows);
         nome.Port.CellsPush(res, 0);
         nome.Port.CellsPush(res, 0);
         nome.Port.CellsPush(res, 0);
@@ -407,6 +414,7 @@ public static class Layoutfilltest {
         Put(rows, 2, Usedtext.UsPosition(), 45, 8);
         Put(rows, 2, Usedtext.UsFloat(), 53, 5);
         Put(rows, 2, Usedtext.UsGridRowEnd(), 69, 4);
+        Usedtext.UtIdsRefresh(txt, rows);
         nome.Port.CellsPush(wmd, 0);
         nome.Port.CellsPush(wmd, Wm.WmRtl());
         nome.Port.CellsPush(wmd, 0);

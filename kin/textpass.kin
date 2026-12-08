@@ -52,7 +52,7 @@
             [nome.cssvalues :refer [one]]
             [nome.floats :refer [fl-band-start fl-side-start]]
             [nome.wspace :refer [ws-collapses]]
-            [nome.usedtext :refer [ut-text-orientation ut-line-clamp ut-nowrap us-text-overflow ut-writing-mode ut-at ut-word ut-blank ut-white-space
+            [nome.usedtext :refer [ut-row-kw ut-text-orientation ut-line-clamp ut-nowrap us-text-overflow ut-writing-mode ut-at ut-word ut-blank ut-white-space
                                    us-initial-letter ut-initial-letter ut-initial-pseudo ut-sparse-count
                                    ut-text-transform ut-line-alignment ut-text-justify ut-rtl
                                    ut-unicode-bidi ut-hyphens ut-hyphen-limits ut-hyphen-language ut-ot-language us-text-emphasis-color us-text-emphasis-style
@@ -68,7 +68,7 @@
                                   ul-pct-of ul-tab-width ul-letter-spacing
                                   ul-deferred-value ul-word-spacing ul-text-indent ul-hyphen-zone-plan
                                   ul-text-decoration-thickness]]
-            [nome.kwtable :refer [kw-index kw-index-cells kw-space
+            [nome.kwtable :refer [kw-index kw-of-id kw-index-cells kw-space
                                   kw-word-end kwt-overflow kwt-text-overflow
                                   kwt-decoration-line kwt-decoration-style
                                   kwt-link-attr]]
@@ -406,6 +406,14 @@
   (let [^I32 i (ut-at rows el (us-text-decoration-line))]
     (if (< i 0)
       (return 0))
+    (comment "D1526: a text that is one keyword is that word alone.")
+    (let [^I32 id (ut-row-kw t rows i (us-text-decoration-line))]
+      (if (> id 0)
+        (let [^I32 one (kw-of-id (kwt-decoration-line) id)]
+          (if (== one 0) (return 1))
+          (if (== one 1) (return 2))
+          (if (== one 2) (return 4))
+          (return 0))))
     (let [^I32 from (cells-at rows i)
           ^I32 to (+ from (cells-at rows (+ i 1)))
           ^:mut ^I32 at from

@@ -5,7 +5,7 @@
             [nome.port :refer [cells-at cells-len cells-push cells-set]]
             [nome.boxtree :refer [box-stride bf-el]]
             [nome.blocklayout :refer [bm-push]]
-            [nome.usedtext :refer [ut-slot-count us-box-decoration-break]]
+            [nome.usedtext :refer [ut-ids-refresh ut-stride ut-slot-count us-box-decoration-break]]
             [nome.dom :refer [new-node nk-element nk-text]]
             [nome.para :refer [pa-white-space-inline]]
             [nome.shape :refer [sh-buffer-len sh-hidden-at sh-advance-at sh-reverse]]
@@ -23,8 +23,9 @@
     (while (< i (ut-slot-count))
       (do (cells-push rows 0)
           (if (== i (us-box-decoration-break)) (cells-push rows 5) (cells-push rows 0))
-          (cells-push rows -1) (set i (+ i 1))))
-    (if (== clone 0) (cells-set rows (* (us-box-decoration-break) 3) 5))
+          (cells-push rows -1) (cells-push rows 0) (set i (+ i 1))))
+    (if (== clone 0) (cells-set rows (* (us-box-decoration-break) (ut-stride)) 5))
+    (ut-ids-refresh (text-blob "cloneslice") rows)
     (bm-push model 0 0 0 0 0 0 4 6 0 0)
     (set i 0)
     (while (< i 7)

@@ -15,6 +15,7 @@
             [nome.pagectx :refer [pcx-footnote-box]]
             [nome.cascadeloop :refer [cw-margin-code]]
             [nome.propname :refer [inherits]]
+            [nome.kwtable :refer [kw-id-bytes]]
             [nome.usedtext :refer [ut-dense-len ut-slot-row ut-at ut-slot-count ut-stride us-float us-display
                                    us-break-before us-break-after us-break-inside
                                    us-orphans us-widows ut-integer ut-box-decoration-break]]
@@ -65,6 +66,7 @@
       (do (bytes-push mt (fp-byte 0 (+ from i))) (set i (+ i 1))))
     (cells-set rows row at) (cells-set rows (+ row 1) count)
     (cells-set rows (+ row 2) el)
+    (cells-set rows (+ row 3) (kw-id-bytes mt at (+ at count)))
     (return 0)))
 
 (defn ^I32 fp-under [^Cells nodes ^I32 node ^I32 ancestor]
@@ -99,8 +101,9 @@
           (let [^:mut ^I32 writer (cells-at ar (+ source 2))]
             (if (== writer 0) (set writer rel))
             (if (== (cells-at ar (+ source 2)) 1) (set writer node))
-            (cells-push localrows writer)))
-          (set i (+ i 3))))
+            (cells-push localrows writer))
+          (cells-push localrows (cells-at ar (+ source 3))))
+          (set i (+ i (ut-stride)))))
     (return node)))
 
 (defn ^I32 fp-break-value [^Blob t ^Cells rows ^I32 el ^I32 slot]
@@ -285,7 +288,8 @@
       (do (bytes-push mt (blob-u8 t i)) (set i (+ i 1))))
     (let [^I32 area (new-element ns 0 0 -1 0)]
       (while (< (cells-len localrows) (* (* area (ut-slot-count)) (ut-stride)))
-        (do (cells-push localrows 0) (cells-push localrows 0) (cells-push localrows -1)))
+        (do (cells-push localrows 0) (cells-push localrows 0) (cells-push localrows -1)
+            (cells-push localrows 0)))
       (fp-root-row cpg cdt cdx cdb t rows rel area page prog mt localrows)
       (if (< (ut-dense-len rows) (cells-len rows))
         (let [^I32 dense (cells-len localrows) ^:mut ^I32 sparse (ut-dense-len rows)]

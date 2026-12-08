@@ -878,10 +878,11 @@ func suHash(b *port.Bytes, from int32, to int32) int32 {
 	return h
 }
 
-func SuIntern(table *port.Bytes, seen *port.Cells, v *port.Bytes) int32 {
-	// Where text `v` is in the table's interned texts, appending it
-	// the first time (every host's `utSeen`). `seen` is 4096 chain
-	// heads, then (start, length, next) a text. Answers the start.
+func SuInternRec(table *port.Bytes, seen *port.Cells, v *port.Bytes) int32 {
+	// Text `v`'s record in the table's interned texts, appending it the
+	// first time (every host's `utSeen`). `seen` is 4096 chain heads,
+	// then (start, length, next, keyword id) a text; the id is -1 until
+	// `su-fill` asks it (D1526), once a distinct text.
 	if port.CellsLen(seen) == 0 {
 		var z int32 = 0
 		for z < 4096 {
@@ -904,7 +905,7 @@ func SuIntern(table *port.Bytes, seen *port.Cells, v *port.Bytes) int32 {
 				k += 1
 			}
 			if same == 1 {
-				return at
+				return e
 			}
 		}
 		e = port.CellsAt(seen, e+2)
@@ -915,8 +916,16 @@ func SuIntern(table *port.Bytes, seen *port.Cells, v *port.Bytes) int32 {
 	port.CellsPush(seen, start)
 	port.CellsPush(seen, n)
 	port.CellsPush(seen, port.CellsAt(seen, slot))
+	port.CellsPush(seen, -1)
 	port.CellsSet(seen, slot, rec)
-	return start
+	return rec
+}
+
+func SuIntern(table *port.Bytes, seen *port.Cells, v *port.Bytes) int32 {
+	// Where text `v` is in the table's interned texts, appending it
+	// the first time. Answers the start.
+	var rec int32 = SuInternRec(table, seen, v)
+	return port.CellsAt(seen, rec)
 }
 
 func suExtraDefault(v *port.Bytes, field int32) int32 {
@@ -1368,7 +1377,7 @@ func SuFooterKept(style *port.Cells, index *port.Cells, nodes *port.Cells, cname
 	if end == 0 {
 		return 0
 	}
-	if dense != ((dom.NodeCount(nodes) * usedtext.UtSlotCount()) * 3) {
+	if dense != ((dom.NodeCount(nodes) * usedtext.UtSlotCount()) * usedtext.UtStride()) {
 		return 0
 	}
 	var hl int32 = suKeyHead(style, index, nodes, cnames, ctext, cdt, cdx, cdb, rows, seen, profiles, head)
@@ -1399,7 +1408,7 @@ func suFooterKey(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames
 	port.CellsDrop(key, 0)
 	var end int32 = int32(len(rowsV))
 	var dense int32 = suDenseEnd(rows)
-	if dense != ((dom.NodeCount(nodes) * usedtext.UtSlotCount()) * 3) {
+	if dense != ((dom.NodeCount(nodes) * usedtext.UtSlotCount()) * usedtext.UtStride()) {
 		return 0
 	}
 	suKeyHead(style, index, nodes, cnames, ctext, cdt, cdx, cdb, rows, seen, profiles, key)
@@ -1477,15 +1486,24 @@ func SuFill(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *por
 					suMarkSuffix(style, index, nodes, cnames, ctext, cdt, cdx, cdb, mrow, was, marks, row, v)
 				}
 			}
-			port.CellsPush(rows, SuIntern(table, seen, v))
+			var trec int32 = SuInternRec(table, seen, v)
+			var tat int32 = port.CellsAt(seen, trec)
+			// D1526: the text's keyword id, asked once a
+			// distinct text and kept in its record.
+			if port.CellsAt(seen, trec+3) < 0 {
+				var tid int32 = kwtable.KwIdBytes(table, tat, tat+seenLen)
+				port.CellsSet(seen, trec+3, tid)
+			}
+			port.CellsPush(rows, tat)
 			port.CellsPush(rows, seenLen)
 			port.CellsPush(rows, w)
+			port.CellsPush(rows, port.CellsAt(seen, trec+3))
 			s += 1
 		}
 		resolved += 1
 		el = styleshare.SyFill(style, nodes, rows, byel, share, classes, buckets)
 	}
-	if port.CellsLen(rows) == ((dom.NodeCount(nodes) * slots) * 3) {
+	if port.CellsLen(rows) == ((dom.NodeCount(nodes) * slots) * usedtext.UtStride()) {
 		var start int32 = port.CellsLen(rows)
 		var node int32 = 0
 		var count int32 = 0

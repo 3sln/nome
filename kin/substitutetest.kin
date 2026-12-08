@@ -21,7 +21,7 @@
 ;;     moved is that call.
 (ns nome.substitutetest
   (:require [nome.lang :refer [I32 Blob Bytes Cells new-cells new-bytes
-                              bytes-len bytes-at bytes-push bytes-drop]]
+                              bytes-len bytes-at bytes-push bytes-drop bytes-blob]]
             [nome.test :refer [deftest assert-eq assert-that text-blob]]
             [nome.port :refer [cells-push cells-len cells-at cells-set cells-drop blob-u8 blob-len]]
             [nome.dom :refer [new-node append-child nk-element]]
@@ -34,6 +34,9 @@
                                 prop-border-top-color prop-background-image
                                 prop-border-image-source]]
             [nome.cascadeloop :refer [cw-sheet-texts cw-text-at cw-text-len]]
+            [nome.margin :refer [mg-root-rows]]
+            [nome.usedtext :refer [ut-slot-count ut-ids-wrong ut-word us-float us-border-top-style us-display us-position us-overflow-x]]
+            [nome.kwtable :refer [kwt-float-side kwt-border-style kwt-flex-or-grid kwt-positioned kwt-overflow kwt-layout-word]]
             [nome.substitute :refer [su-text su-value su-pseudo-value
                                      su-initial-text su-intern su-url-props
                                      su-decl-text su-token-append su-fill]]
@@ -319,3 +322,67 @@
         (assert-that (> (cells-len rows) (cells-len built)) "its rows added")
         (assert-eq (cells-at rows (- (cells-len rows) 1)) -1156001
                    "and the footer remade after them")))))
+
+;; D1526: EVERY ROW `su-fill` WRITES, RESOLVED OR COPIED, HOLDS ITS TEXT'S
+;; KEYWORD ID. Three siblings of one style class (the second and third copied
+;; by `sy-copy`) with `float: RIGHT` and `border-top-style: dotted`, their
+;; parent `display: flex`: every dense row's id is `kw-id` of its text
+;; (`ut-ids-wrong`), the copied rows' words are read from the id, and the
+;; initial values (`visible`, `static`) have ids too.
+(deftest test-every-filled-row-holds-its-keyword-id
+  (let [^Cells rules (new-cells) ^Cells decls (new-cells)
+        ^Cells cnames (new-cells) ^Cells ctext (new-cells)
+        ^Bytes cdt (new-bytes) ^Cells cdx (new-cells) ^Cells cdb (new-cells)
+        ^Cells style (new-cells) ^Cells index (new-cells) ^Cells nodes (new-cells)
+        ^Bytes table (new-bytes) ^Cells rows (new-cells) ^Cells seen (new-cells)
+        ^Cells byel (new-cells) ^Cells share (new-cells) ^Cells classes (new-cells)
+        ^Cells buckets (new-cells) ^Cells profiles (new-cells) ^Cells key (new-cells)]
+    (st-sheet (text-blob "div { display: flex } p { float: RIGHT; border-top-style: dotted }")
+              rules decls cnames ctext cdt cdx cdb)
+    (let [^I32 div (new-node nodes (nk-element) 0 0)
+          ^I32 p0 (new-node nodes (nk-element) 0 0)
+          ^I32 p1 (new-node nodes (nk-element) 0 0)
+          ^I32 p2 (new-node nodes (nk-element) 0 0)]
+      (append-child nodes div p0)
+      (append-child nodes div p1)
+      (append-child nodes div p2)
+      (st-row style decls div 0)
+      (st-row style decls p0 1) (st-row style decls p0 2)
+      (st-row style decls p1 1) (st-row style decls p1 2)
+      (st-row style decls p2 1) (st-row style decls p2 2)
+      (sv-index style index)
+      (assert-that (> (su-fill style index nodes cnames ctext cdt cdx cdb table rows seen
+                               byel share classes buckets profiles key) 0)
+                   "the nodes are resolved")
+      (assert-eq (ut-ids-wrong (bytes-blob table) rows) 0
+                 "every dense row's id is its text's")
+      (assert-eq (ut-word (bytes-blob table) rows p2 (us-float) (kwt-float-side)) 1
+                 "a copied row's RIGHT is right, read from its id")
+      (assert-eq (ut-word (bytes-blob table) rows p1 (us-border-top-style) (kwt-border-style)) 1
+                 "and dotted")
+      (assert-eq (ut-word (bytes-blob table) rows div (us-display) (kwt-flex-or-grid)) 0
+                 "the resolved parent's flex")
+      (assert-eq (ut-word (bytes-blob table) rows p0 (us-position) (kwt-positioned)) -1
+                 "an initial static is no positioned word")
+      (assert-eq (ut-word (bytes-blob table) rows p0 (us-overflow-x) (kwt-overflow)) 0
+                 "an initial visible is the overflow table's first"))))
+
+;; D1526: AND SO DOES EVERY ROW A MARGIN BOX'S ROOT CLONE IS GIVEN. Over a
+;; document node whose every text is empty, `mg-root-rows` copies each
+;; inherited slot (`mg-row-bytes`), writes `display: block` (`mg-word-row`) and
+;; every other slot's initial value, once a pass (`mg-row-initial`'s cache):
+;; each row's id is its text's, and the initial `visible` is read from it.
+(deftest test-the-margin-root-rows-hold-their-keyword-ids
+  (let [^Cells drows (new-cells) ^Cells rows (new-cells) ^Cells icache (new-cells)
+        ^Bytes mt (new-bytes) ^:mut ^I32 s 0]
+    (while (< s (ut-slot-count))
+      (do (cells-push drows 0) (cells-push drows 0) (cells-push drows -1) (cells-push drows 0)
+          (set s (+ s 1))))
+    (mg-root-rows rows mt icache (text-blob "") drows 0)
+    (mg-root-rows rows mt icache (text-blob "") drows 0)
+    (assert-eq (ut-ids-wrong (bytes-blob mt) rows) 0
+               "every margin row's id is its text's, the cached initial values' too")
+    (assert-eq (ut-word (bytes-blob mt) rows 1 (us-overflow-x) (kwt-overflow)) 0
+               "a cached initial visible is the overflow table's first")
+    (assert-eq (ut-word (bytes-blob mt) rows 0 (us-display) (kwt-layout-word)) -1
+               "and block is no layout word")))

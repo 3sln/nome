@@ -837,10 +837,11 @@ pub(crate) fn su_hash(b: &mut Vec<u8>, from: i32, to: i32) -> i32 {
     }
     return h;
 }
-pub fn su_intern(mut table: &mut Vec<u8>, mut seen: &mut crate::port::Cells, v: &mut Vec<u8>) -> i32 {
-    // Where text `v` is in the table's interned texts, appending it
-    // the first time (every host's `utSeen`). `seen` is 4096 chain
-    // heads, then (start, length, next) a text. Answers the start.
+pub fn su_intern_rec(mut table: &mut Vec<u8>, mut seen: &mut crate::port::Cells, v: &mut Vec<u8>) -> i32 {
+    // Text `v`'s record in the table's interned texts, appending it the
+    // first time (every host's `utSeen`). `seen` is 4096 chain heads,
+    // then (start, length, next, keyword id) a text; the id is -1 until
+    // `su-fill` asks it (D1526), once a distinct text.
     if crate::port::cells_len(seen) == 0 {
         let mut z: i32 = 0;
         while z < 4096 {
@@ -863,7 +864,7 @@ pub fn su_intern(mut table: &mut Vec<u8>, mut seen: &mut crate::port::Cells, v: 
                 k += 1;
             }
             if same == 1 {
-                return at;
+                return e;
             }
         }
         e = crate::port::cells_at(seen, e + 2);
@@ -874,8 +875,15 @@ pub fn su_intern(mut table: &mut Vec<u8>, mut seen: &mut crate::port::Cells, v: 
     crate::port::cells_push(seen, start);
     crate::port::cells_push(seen, n);
     crate::port::cells_push(seen, crate::port::cells_at(seen, slot));
+    crate::port::cells_push(seen, -1);
     crate::port::cells_set(seen, slot, rec);
-    return start;
+    return rec;
+}
+pub fn su_intern(mut table: &mut Vec<u8>, mut seen: &mut crate::port::Cells, v: &mut Vec<u8>) -> i32 {
+    // Where text `v` is in the table's interned texts, appending it
+    // the first time. Answers the start.
+    let rec: i32 = su_intern_rec(table, seen, v);
+    return crate::port::cells_at(seen, rec);
 }
 pub(crate) fn su_extra_default(v: &mut Vec<u8>, field: i32) -> i32 {
     if field < 3 {
@@ -1302,7 +1310,7 @@ pub fn su_footer_kept(style: &mut crate::port::Cells, index: &mut crate::port::C
     if end == 0 {
         return 0;
     }
-    if dense != ((node_count(nodes) * ut_slot_count()) * 3) {
+    if dense != ((node_count(nodes) * ut_slot_count()) * ut_stride()) {
         return 0;
     }
     let hl: i32 = su_key_head(style, index, nodes, cnames, ctext, cdt, cdx, cdb, rows, seen, profiles, head);
@@ -1331,7 +1339,7 @@ pub(crate) fn su_footer_key(style: &mut crate::port::Cells, index: &mut crate::p
     crate::port::cells_drop(key, 0);
     let end: i32 = crate::port::cells_len(rows);
     let dense: i32 = su_dense_end(rows);
-    if dense != ((node_count(nodes) * ut_slot_count()) * 3) {
+    if dense != ((node_count(nodes) * ut_slot_count()) * ut_stride()) {
         return 0;
     }
     su_key_head(style, index, nodes, cnames, ctext, cdt, cdx, cdb, rows, seen, profiles, key);
@@ -1408,15 +1416,24 @@ pub fn su_fill(style: &mut crate::port::Cells, index: &mut crate::port::Cells, n
                     su_mark_suffix(style, index, nodes, cnames, ctext, cdt, cdx, cdb, mrow, was, marks, row, v);
                 }
             }
-            crate::port::cells_push(rows, su_intern(table, seen, v));
+            let trec: i32 = su_intern_rec(table, seen, v);
+            let tat: i32 = crate::port::cells_at(seen, trec);
+            // D1526: the text's keyword id, asked once a
+            // distinct text and kept in its record.
+            if crate::port::cells_at(seen, trec + 3) < 0 {
+                let tid: i32 = kw_id_bytes(table, tat, tat + seen_len);
+                crate::port::cells_set(seen, trec + 3, tid);
+            }
+            crate::port::cells_push(rows, tat);
             crate::port::cells_push(rows, seen_len);
             crate::port::cells_push(rows, w);
+            crate::port::cells_push(rows, crate::port::cells_at(seen, trec + 3));
             s += 1;
         }
         resolved += 1;
         el = sy_fill(style, nodes, rows, byel, share, classes, buckets);
     }
-    if crate::port::cells_len(rows) == ((node_count(nodes) * slots) * 3) {
+    if crate::port::cells_len(rows) == ((node_count(nodes) * slots) * ut_stride()) {
         let start: i32 = crate::port::cells_len(rows);
         let mut node: i32 = 0;
         let mut count: i32 = 0;

@@ -597,6 +597,21 @@ public final class Layoutfill {
     }
     public static int loGridFlow(byte[] t, nome.Port.Cells rows, int el) {
         // `grid-auto-flow` as two bits (D969): 1 `dense`, 2 `column`.
+        // D1526: a text that is one keyword is that word alone.
+        int gi = Usedtext.utAt(rows, el, Usedtext.usGridAutoFlow());
+        if (gi >= 0) {
+            int gid = Usedtext.utRowKw(t, rows, gi, Usedtext.usGridAutoFlow());
+            if (gid > 0) {
+                int one = Kwtable.kwOfId(Kwtable.kwtGridFlow(), gid);
+                if (one == 2) {
+                    return 1;
+                }
+                if (one == 1) {
+                    return 2;
+                }
+                return 0;
+            }
+        }
         int at = Usedtext.utFrom(t, rows, el, Usedtext.usGridAutoFlow());
         int to = Usedtext.utTo(t, rows, el, Usedtext.usGridAutoFlow());
         int bits = 0;

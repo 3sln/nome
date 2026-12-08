@@ -71,6 +71,7 @@ func TestFootnoteCollectionExcludesTextSharingTheParentStyle(t *testing.T) {
 	var f1 int32 = usedtext.UtAt(rows, 1, usedtext.UsFloat())
 	port.CellsSet(rows, f0+1, 8)
 	port.CellsSet(rows, f1+1, 8)
+	usedtext.UtIdsRefresh(port.TextBlob("footnote"), rows)
 	i = 0
 	for i < (3 * boxtree.PgStride()) {
 		port.CellsPush(pgen, 0)

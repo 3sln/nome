@@ -19,10 +19,12 @@ use crate::nome::wm::*;
 
 pub(crate) fn span(mut rows: &mut crate::port::Cells, at: i32, n: i32) -> i32 {
     // One (node, slot) row: start, length, and -1 for the writer --
-    // the node itself, which no keyword here cares about (D1038).
+    // the node itself, which no keyword here cares about (D1038) --
+    // and a keyword id `ut-ids-refresh` writes once the rows are built.
     crate::port::cells_push(rows, at);
     crate::port::cells_push(rows, n);
     crate::port::cells_push(rows, -1);
+    crate::port::cells_push(rows, 0);
     return 0;
 }
 pub(crate) fn pad(mut rows: &mut crate::port::Cells, n: i32) -> i32 {
@@ -77,6 +79,7 @@ pub(crate) fn table(mut rows: &mut crate::port::Cells) -> i32 {
     span(rows, 0, 0);
     span(rows, 0, 0);
     pad(rows, ut_slot_count() - 10);
+    ut_ids_refresh(&crate::port::text_blob("preservenowraprightrtlautouppercase full-widthbidi-overrideLeftinline-flexabsolute")[..], rows);
     return 0;
 }
 pub(crate) fn ws(rows: &mut crate::port::Cells, el: i32) -> i32 {
@@ -253,6 +256,7 @@ fn test_border_style() {
     let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let text: &[u8] = &crate::port::text_blob("solidbogus")[..];
     node24(rows, 0, 5, 5, 5, 0, 0, 0, 0, 0, 0, 0, 0);
+    ut_ids_refresh(text, rows);
     crate::port::assert_eq(ut_border_style(text, rows, 0, us_border_top_style()), bd_solid(), "solid");
     crate::port::assert_eq(ut_border_style(text, rows, 0, us_border_left_style()), bd_none(), "an unrecognised word is none");
     crate::port::assert_eq(ut_border_style(text, rows, 0, us_column_rule_style()), bd_none(), "an empty slot is none too");
@@ -273,6 +277,7 @@ fn test_flex_align() {
     node24(rows, 0, 0, 0, 0, 14, 6, 0, 0, 0, 0, 0, 0);
     node24(rows, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
     node24(rows, 0, 0, 0, 0, 20, 6, 0, 0, 0, 0, 0, 0);
+    ut_ids_refresh(text, rows);
     append_child(nodes, c1, c0);
     append_child(nodes, c1, c4);
     crate::port::assert_eq(ut_flex_align(text, rows, nodes, c0), ca_baseline(), "an empty align-self looks at the parent's align-items");
@@ -287,6 +292,7 @@ fn test_writing_mode_and_box_decoration_break() {
     node24(rows, 0, 0, 0, 0, 0, 0, 0, 0, 0, 11, 0, 0);
     node24(rows, 0, 0, 0, 0, 0, 0, 0, 0, 11, 11, 27, 5);
     node24(rows, 0, 0, 0, 0, 0, 0, 0, 0, 22, 5, 0, 0);
+    ut_ids_refresh(text, rows);
     crate::port::assert_eq(ut_writing_mode(text, rows, 0), wm_vertical_rl(), "vertical-rl");
     crate::port::assert_eq(ut_writing_mode(text, rows, 1), wm_sideways_lr(), "sideways-lr");
     crate::port::assert_eq(ut_writing_mode(text, rows, 2), wm_horizontal_tb(), "an unrecognised word is horizontal-tb");
@@ -332,6 +338,7 @@ pub(crate) fn colourtable(mut rows: &mut crate::port::Cells) -> i32 {
     span(rows, 0, 0);
     span(rows, 0, 0);
     pad(rows, ut_slot_count() - 74);
+    ut_ids_refresh(&crate::port::text_blob("redcurrentcolor#336699bogus")[..], rows);
     return 0;
 }
 pub(crate) fn cw(rows: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, mut out: &mut crate::port::Cells, el: i32, slot: i32) -> i32 {
@@ -421,6 +428,7 @@ fn test_bg_repeat_half() {
     pad(rows, us_background_repeat());
     span(rows, 0, 32);
     pad(rows, ut_slot_count() - (us_background_repeat() + 1));
+    ut_ids_refresh(text, rows);
     crate::port::assert_eq(ut_bg_repeat_half(text, rows, item, 0, 0, 0), bg_repeat(), "repeat-x's x axis repeats");
     crate::port::assert_eq(ut_bg_repeat_half(text, rows, item, 0, 0, 1), bg_no_repeat(), "repeat-x's y axis does not");
     crate::port::assert_eq(ut_bg_repeat_half(text, rows, item, 0, 1, 0), bg_no_repeat(), "no-repeat space's first word, its x axis");
@@ -439,6 +447,7 @@ fn test_box_code() {
     pad(rows, us_background_origin());
     span(rows, 0, 43);
     pad(rows, ut_slot_count() - (us_background_origin() + 1));
+    ut_ids_refresh(text, rows);
     crate::port::assert_eq(ut_box_code(text, rows, item, 0, us_background_origin(), 0, cp_padding()), cp_padding(), "layer 0: padding-box");
     crate::port::assert_eq(ut_box_code(text, rows, item, 0, us_background_origin(), 1, cp_padding()), cp_content(), "layer 1: content-box");
     crate::port::assert_eq(ut_box_code(text, rows, item, 0, us_background_origin(), 2, cp_padding()), cp_border(), "layer 2: border-box");
@@ -455,6 +464,7 @@ fn test_box_code_last() {
     pad(rows, us_background_clip());
     span(rows, 0, 23);
     pad(rows, ut_slot_count() - (us_background_clip() + 1));
+    ut_ids_refresh(text, rows);
     crate::port::assert_eq(ut_box_code_last(text, rows, item, 0, us_background_clip(), cp_border()), cp_padding(), "the LAST item, not the first");
 }
 pub(crate) fn region_of(v: &[u8]) -> i32 {

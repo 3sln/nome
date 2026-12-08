@@ -148,3 +148,69 @@ fn test_footnote_keyword_tables() {
     crate::port::assert_eq(kw_index(&crate::port::text_blob("inline-block")[..], 0, 12, kwt_footnote_atomic()), 0, "atomic context");
     crate::port::assert_eq(kw_index(&crate::port::text_blob("inline-table")[..], 0, 12, kwt_footnote_atomic()), 1, "inline table context");
 }
+pub(crate) fn kw_spell(mut b: &mut Vec<u8>, table: i32, w: i32, extra: i32) -> i32 {
+    crate::port::bytes_drop(b, 0);
+    crate::port::bytes_push(b, 32);
+    let mut k: i32 = 0;
+    while k < kw_word_len(table, w) {
+        let c: i32 = kw_word_byte(table, w, k);
+        if (c > 96) && (c < 123) {
+            crate::port::bytes_push(b, c - 32);
+        } else {
+            crate::port::bytes_push(b, c);
+        }
+        k += 1;
+    }
+    if extra == 1 {
+        crate::port::bytes_push(b, 120);
+    }
+    crate::port::bytes_push(b, 9);
+    return (b).len() as i32;
+}
+pub(crate) fn kw_id_disagreements(extra: i32) -> i32 {
+    let b: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let mut bad: i32 = 0;
+    let mut t: i32 = 0;
+    while t < kw_table_count() {
+        let mut w: i32 = 0;
+        while w < kw_count(t) {
+            let n: i32 = kw_spell(b, t, w, extra);
+            let id: i32 = kw_id(&(b)[..], 0, n);
+            let mut u: i32 = 0;
+            if id != kw_id_bytes(b, 0, n) {
+                bad += 1;
+            }
+            if (extra == 0) && (id == 0) {
+                bad += 1;
+            }
+            while u < kw_table_count() {
+                if kw_of_id(u, id) != kw_index(&(b)[..], 0, n, u) {
+                    bad += 1;
+                }
+                u += 1;
+            }
+            w += 1;
+        }
+        t += 1;
+    }
+    return bad;
+}
+#[test]
+fn test_a_keyword_id_answers_kw_index_for_every_table() {
+    crate::port::assert_eq(kw_table_count(), 77, "77 tables");
+    crate::port::assert_eq(kw_id_disagreements(0), 0, "every word's id is every table's kw-index of it");
+    crate::port::assert_eq(kw_id_disagreements(1), 0, "and a near miss is id 0, every table's -1");
+    crate::port::assert_eq(kw_id(&crate::port::text_blob("   ")[..], 0, 3), 0, "nothing is no word");
+    crate::port::assert_eq(kw_of_id(kwt_direction(), 0), -1, "id 0 is no table's word");
+    let mut id: i32 = 1;
+    let mut bad: i32 = 0;
+    let b: &mut Vec<u8> = &mut Vec::<u8>::new();
+    while id < (kw_id_count() + 1) {
+        let n: i32 = kw_spell(b, kw_id_table(id), kw_id_word(id), 0);
+        if kw_id(&(b)[..], 0, n) != id {
+            bad += 1;
+        }
+        id += 1;
+    }
+    crate::port::assert_eq(bad, 0, "each id's own word is that id: the ids are distinct words");
+}

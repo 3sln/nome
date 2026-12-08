@@ -7,7 +7,7 @@
                                   bf-count bf-split pg-stride pg-size
                                   pg-footnote-call]]
             [nome.display :refer [ot-inline it-flow]]
-            [nome.usedtext :refer [ut-slot-count ut-stride ut-at us-float]]
+            [nome.usedtext :refer [ut-slot-count ut-stride ut-at us-float ut-ids-refresh]]
             [nome.adjoin :refer [af-push af-at af-flow af-bfc]]
             [nome.footnote :refer [fn-record fn-bind-line fn-record-count fn-record-at]]
             [nome.footflow :refer [fl-init fl-widths fl-policy-room fl-call-end fl-through-partial fl-called-prefix fl-body-mask
@@ -47,6 +47,7 @@
     (let [^I32 f0 (ut-at rows 0 (us-float)) ^I32 f1 (ut-at rows 1 (us-float))]
       (cells-set rows (+ f0 1) 8)
       (cells-set rows (+ f1 1) 8))
+    (ut-ids-refresh (text-blob "footnote") rows)
     (set i 0)
     (while (< i (* 3 (pg-stride)))
       (do (cells-push pgen 0) (set i (+ i 1))))

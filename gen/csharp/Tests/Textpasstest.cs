@@ -11,6 +11,7 @@ public static class Textpasstest {
             nome.Port.CellsPush(rows, 0);
             nome.Port.CellsPush(rows, 0);
             nome.Port.CellsPush(rows, -1);
+            nome.Port.CellsPush(rows, 0);
             i += 1;
         }
         return 0;
@@ -48,6 +49,7 @@ public static class Textpasstest {
         Put(rows, 0, Usedtext.UsTextDecorationLine(), 0, 23);
         Put(rows, 1, Usedtext.UsTextDecorationLine(), 23, 8);
         Put(rows, 2, Usedtext.UsTextDecorationLine(), 31, 10);
+        Usedtext.UtIdsRefresh(txt, rows);
         nome.Port.AssertEq(Textpass.TpDecorationLines(txt, rows, 0), 5, "a folded underline and a line-through, two spaces apart");
         nome.Port.AssertEq(Textpass.TpDecorationLines(txt, rows, 1), 2, "overline");
         nome.Port.AssertEq(Textpass.TpDecorationLines(txt, rows, 2), 0, "a near word is no line");
@@ -69,6 +71,7 @@ public static class Textpasstest {
         Put(rows, 1, Usedtext.UsTextDecorationLine(), 22, 12);
         Put(rows, 1, Usedtext.UsTextDecorationColor(), 34, 7);
         Put(rows, 1, Usedtext.UsTextDecorationStyle(), 41, 4);
+        Usedtext.UtIdsRefresh(txt, rows);
         nome.Port.AssertEq(Textpass.TpDecorations(txt, rows, nodes, nome.Port.NewCells(), 2, decs), 2, "two decorating boxes");
         nome.Port.AssertEq(nome.Port.CellsAt(decs, 0), 4, "the inner one strikes through");
         nome.Port.AssertEq(nome.Port.CellsAt(decs, 1), -16711936, "in its own green");

@@ -34,7 +34,7 @@
             [nome.cssbreak :refer [cb-index cb-opportunity cb-index-ws cb-common-el cb-chain-needed cb-optional]]
             [nome.lines :refer [ln-index ln-line-count ln-line-width ln-css-mode ln-paint-width-x ln-render-lines ln-visible-line-end ln-css-at ln-inline-marker]]
             [nome.intrinsic :refer [in-para-min-x in-para-max-x]]
-            [nome.usedtext :refer [us-initial-letter ut-sparse-push-presence ut-sparse-count ut-sparse-end ut-sparse-width]]
+            [nome.usedtext :refer [ut-ids-refresh us-initial-letter ut-sparse-push-presence ut-sparse-count ut-sparse-end ut-sparse-width]]
             [nome.filtervalue :refer [fv-enabled]]
             [nome.linebreak :refer [lb-tailor lb-loose lb-strict lb-wb-keep-all]]
             [kin.lang :refer [defn return let set while if do + - * < ==]]))
@@ -168,12 +168,13 @@
 
 (deftest test-default-guard-retains-intermediate-nowrap-ancestors
   (let [^Cells rows (new-cells) ^Cells nodes (new-cells) ^:mut ^I32 i 0]
-    (while (< i 1125) (do (cells-push rows 0) (set i (+ i 1))))
+    (while (< i 1500) (do (cells-push rows 0) (set i (+ i 1))))
     (set i 0)
     (while (< i 30) (do (cells-push nodes 0) (set i (+ i 1))))
     ;; root 0, nowrap inline 1, normal child 2. Slot 1 is text-wrap-mode.
     (cells-set nodes 3 -1) (cells-set nodes 13 0) (cells-set nodes 23 1)
-    (cells-set rows 379 6)
+    (cells-set rows 505 6)
+    (ut-ids-refresh (text-blob "nowrap") rows)
     (assert-eq (cb-chain-needed (text-blob "nowrap") rows nodes 1 0) 1 "normal children retain their non-normal common ancestor")
     (assert-eq (cb-chain-needed (text-blob "nowrap") rows nodes 0 0) 0 "the caller already checked the paragraph")
     (assert-eq (cb-chain-needed (text-blob "nowrap") rows nodes -1 0) 0 "an empty chain needs no optional index")))

@@ -9,10 +9,13 @@ import (
 	"nome/csstokens"
 	"nome/custom"
 	"nome/dom"
+	"nome/kwtable"
+	"nome/margin"
 	"nome/port"
 	"nome/props"
 	"nome/sheet"
 	"nome/substitute"
+	"nome/usedtext"
 	"nome/values"
 	"testing"
 )
@@ -309,4 +312,69 @@ func TestAFooterKeptIsTheFooterRebuilt(t *testing.T) {
 	port.AssertEq(t, substitute.SuFill(style, index, nodes, cnames, ctext, cdt, cdx, cdb, table, rows, seen, byel, share, classes, buckets, profiles, key), 1, "the new node is resolved")
 	port.AssertThat(t, port.CellsLen(rows) > port.CellsLen(built), "its rows added")
 	port.AssertEq(t, port.CellsAt(rows, port.CellsLen(rows)-1), -1156001, "and the footer remade after them")
+}
+
+func TestEveryFilledRowHoldsItsKeywordId(t *testing.T) {
+	var rules *port.Cells = port.NewCells()
+	var decls *port.Cells = port.NewCells()
+	var cnames *port.Cells = port.NewCells()
+	var ctext *port.Cells = port.NewCells()
+	var cdt *port.Bytes = port.NewBytes()
+	var cdx *port.Cells = port.NewCells()
+	var cdb *port.Cells = port.NewCells()
+	var style *port.Cells = port.NewCells()
+	var index *port.Cells = port.NewCells()
+	var nodes *port.Cells = port.NewCells()
+	var table *port.Bytes = port.NewBytes()
+	var rows *port.Cells = port.NewCells()
+	var seen *port.Cells = port.NewCells()
+	var byel *port.Cells = port.NewCells()
+	var share *port.Cells = port.NewCells()
+	var classes *port.Cells = port.NewCells()
+	var buckets *port.Cells = port.NewCells()
+	var profiles *port.Cells = port.NewCells()
+	var key *port.Cells = port.NewCells()
+	stSheet(port.TextBlob("div { display: flex } p { float: RIGHT; border-top-style: dotted }"), rules, decls, cnames, ctext, cdt, cdx, cdb)
+	var div int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	var p0 int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	var p1 int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	var p2 int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	dom.AppendChild(nodes, div, p0)
+	dom.AppendChild(nodes, div, p1)
+	dom.AppendChild(nodes, div, p2)
+	stRow(style, decls, div, 0)
+	stRow(style, decls, p0, 1)
+	stRow(style, decls, p0, 2)
+	stRow(style, decls, p1, 1)
+	stRow(style, decls, p1, 2)
+	stRow(style, decls, p2, 1)
+	stRow(style, decls, p2, 2)
+	computed.SvIndex(style, index)
+	port.AssertThat(t, substitute.SuFill(style, index, nodes, cnames, ctext, cdt, cdx, cdb, table, rows, seen, byel, share, classes, buckets, profiles, key) > 0, "the nodes are resolved")
+	port.AssertEq(t, usedtext.UtIdsWrong(port.BytesBlob(table), rows), 0, "every dense row's id is its text's")
+	port.AssertEq(t, usedtext.UtWord(port.BytesBlob(table), rows, p2, usedtext.UsFloat(), kwtable.KwtFloatSide()), 1, "a copied row's RIGHT is right, read from its id")
+	port.AssertEq(t, usedtext.UtWord(port.BytesBlob(table), rows, p1, usedtext.UsBorderTopStyle(), kwtable.KwtBorderStyle()), 1, "and dotted")
+	port.AssertEq(t, usedtext.UtWord(port.BytesBlob(table), rows, div, usedtext.UsDisplay(), kwtable.KwtFlexOrGrid()), 0, "the resolved parent's flex")
+	port.AssertEq(t, usedtext.UtWord(port.BytesBlob(table), rows, p0, usedtext.UsPosition(), kwtable.KwtPositioned()), -1, "an initial static is no positioned word")
+	port.AssertEq(t, usedtext.UtWord(port.BytesBlob(table), rows, p0, usedtext.UsOverflowX(), kwtable.KwtOverflow()), 0, "an initial visible is the overflow table's first")
+}
+
+func TestTheMarginRootRowsHoldTheirKeywordIds(t *testing.T) {
+	var drows *port.Cells = port.NewCells()
+	var rows *port.Cells = port.NewCells()
+	var icache *port.Cells = port.NewCells()
+	var mt *port.Bytes = port.NewBytes()
+	var s int32 = 0
+	for s < usedtext.UtSlotCount() {
+		port.CellsPush(drows, 0)
+		port.CellsPush(drows, 0)
+		port.CellsPush(drows, -1)
+		port.CellsPush(drows, 0)
+		s += 1
+	}
+	margin.MgRootRows(rows, mt, icache, port.TextBlob(""), drows, 0)
+	margin.MgRootRows(rows, mt, icache, port.TextBlob(""), drows, 0)
+	port.AssertEq(t, usedtext.UtIdsWrong(port.BytesBlob(mt), rows), 0, "every margin row's id is its text's, the cached initial values' too")
+	port.AssertEq(t, usedtext.UtWord(port.BytesBlob(mt), rows, 1, usedtext.UsOverflowX(), kwtable.KwtOverflow()), 0, "a cached initial visible is the overflow table's first")
+	port.AssertEq(t, usedtext.UtWord(port.BytesBlob(mt), rows, 0, usedtext.UsDisplay(), kwtable.KwtLayoutWord()), -1, "and block is no layout word")
 }

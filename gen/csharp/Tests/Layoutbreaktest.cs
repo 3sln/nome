@@ -50,6 +50,7 @@ public static class Layoutbreaktest {
             nome.Port.CellsPush(rows, 0);
             nome.Port.CellsPush(rows, 0);
             nome.Port.CellsPush(rows, -1);
+            nome.Port.CellsPush(rows, 0);
             i += 1;
         }
         Value(rows, 0, Usedtext.UsOrphans(), 0, 1);
@@ -60,6 +61,7 @@ public static class Layoutbreaktest {
         Value(rows, 1, Usedtext.UsOrphans(), 16, 1);
         Value(rows, 1, Usedtext.UsWidows(), 17, 1);
         Value(rows, 1, Usedtext.UsBoxDecorationBreak(), 2, 5);
+        Usedtext.UtIdsRefresh(source, rows);
         nome.Port.AssertEq(Layoutbreak.LbFill(boxes, kids, nodes, source, rows, @out), 4, "every box gets one break row");
         nome.Port.AssertEq(Blocklayout.BlBreakAt(@out, 0, Blocklayout.BlBefore()), Breaks.BkPage(), "element break values use their exact text spans");
         nome.Port.AssertEq(Blocklayout.BlBreakAt(@out, 0, Blocklayout.BlInside()), Breaks.BkAvoid(), "element avoidance is retained");

@@ -38,7 +38,7 @@
             [nome.styleshare :refer [sy-rep-of]]
             [nome.lengthplans :refer [lp-detach lp-attach lp-alias lp-save lp-branch
                                       lp-find lp-is-branch lp-eval lp-dense-size]]
-            [nome.usedtext :refer [ut-at ut-writer ut-mixed-at ut-mixed-mark ut-settled-mark ut-magic-len ut-magic-at ut-sparse-count us-hyphenate-limit-zone ut-slot-count ut-stride ut-node-count
+            [nome.usedtext :refer [ut-at ut-row-word ut-writer ut-mixed-at ut-mixed-mark ut-settled-mark ut-magic-len ut-magic-at ut-sparse-count us-hyphenate-limit-zone ut-slot-count ut-stride ut-node-count
                                    us-font-size us-line-height
                                    us-letter-spacing us-word-spacing
                                    us-tab-size us-vertical-align us-opacity
@@ -54,7 +54,7 @@
                                    us-border-top-right-radius
                                    us-border-bottom-right-radius
                                    us-border-bottom-left-radius]]
-            [nome.kwtable :refer [kw-index kw-space kwt-vertical-align
+            [nome.kwtable :refer [kw-index kw-id-bytes kw-space kwt-vertical-align
                                   kwt-box-length kwt-bg-size kw-trim-left
                                   kw-word-end kwt-position-keyword]]
             [nome.sizing :refer [sz-auto sz-no-max sz-pct-of-range sz-signed-pct-of-range]]
@@ -1168,8 +1168,14 @@
             (let [^I32 i (* (+ (* el slots) s) (ut-stride))
                   ^:mut ^I32 lw (cells-at rows (+ i 2))]
               (if (< lw 0) (set lw el))
-              (set done (+ done (ul-settle-row tb rows i lw 1 nodes sizes lens um cqv root vw vh
-                                               toks prog ops stack ctx split mixed lhs)))
+              (let [^I32 did (ul-settle-row tb rows i lw 1 nodes sizes lens um cqv root vw vh
+                                            toks prog ops stack ctx split mixed lhs)]
+                (comment "D1526: a dense row's new text, its new keyword id.")
+                (if (== did 1)
+                  (let [^I32 nat (cells-at rows i)
+                        ^I32 nid (kw-id-bytes tb nat (+ nat (cells-at rows (+ i 1))))]
+                    (cells-set rows (+ i 3) nid)))
+                (set done (+ done did)))
               (set s (+ s 1))))
           (set el (+ el 1))))
       (let [^I32 rl (cells-len rows)]
@@ -1390,7 +1396,7 @@
       (return (lb-baseline)))
     (let [^I32 from (ul-from t rows i)
           ^I32 to (ul-to t rows i)
-          ^I32 w (kw-index t from to (kwt-vertical-align))]
+          ^I32 w (ut-row-word t rows i (us-vertical-align) (kwt-vertical-align))]
       (if (>= from to) (return (lb-baseline)))
       (if (== w 0) (return (lb-baseline)))
       (if (== w 1) (return (lb-sub)))
@@ -1433,8 +1439,9 @@
   (let [^I32 i (ut-at rows el (ul-slot k))]
     (if (< i 0)
       (return -1))
-    (return (kw-index t (ul-from t rows i) (ul-to t rows i)
-                      (kwt-box-length)))))
+    (comment "D1526: the row's keyword id; `kw-index` trims as `ul-from`")
+    (comment "and `ul-to` do, so the whole text's word is the trimmed one's.")
+    (return (ut-row-word t rows i (ul-slot k) (kwt-box-length)))))
 
 (defn ^:pub ^I32 ul-blank [^Blob t ^Cells rows ^I32 el ^I32 k]
   (comment "1 when slot `k`'s text is empty -- nothing the host filled.")

@@ -29,6 +29,7 @@ pub(crate) fn blank(mut rows: &mut crate::port::Cells, n: i32) -> i32 {
         crate::port::cells_push(rows, 0);
         crate::port::cells_push(rows, 0);
         crate::port::cells_push(rows, -1);
+        crate::port::cells_push(rows, 0);
         i += 1;
     }
     return 0;
@@ -85,6 +86,7 @@ fn test_font_tokens_are_one_list_with_semicolons() {
     put(rows, 0, us_font_family(), 0, 4);
     put(rows, 0, us_font_weight(), 4, 4);
     put(rows, 0, us_font_style(), 8, 6);
+    ut_ids_refresh(txt, rows);
     crate::port::assert_eq(tf_font_tokens(txt, rows, 0, toks), 27, "nine tokens: four of the family, three semicolons, two words");
     crate::port::assert_eq(crate::port::cells_at(toks, 12), ct_semicolon(), "the family ends at a semicolon");
     crate::port::assert_eq(crate::port::cells_at(toks, 15), ct_ident(), "the weight follows it");
@@ -105,6 +107,7 @@ fn test_weight_walks_the_bolder_chain() {
     put(rows, 0, us_font_weight(), 0, 3);
     put(rows, 1, us_font_weight(), 3, 6);
     put(rows, 2, us_font_weight(), 3, 6);
+    ut_ids_refresh(txt, rows);
     tf_memo_init(memo, 4, 0);
     crate::port::assert_eq(tf_weight_of(txt, rows, nodes, memo, 2), 700 * fm_one(), "bolder of bolder of 300 is 700");
     crate::port::assert_eq(tf_weight_of(txt, rows, nodes, memo, 1), 400 * fm_one(), "bolder of 300 is 400");
@@ -139,6 +142,7 @@ fn test_face_of_by_family_and_weight() {
     put(rows, 2, us_font_family(), 5, 4);
     put(rows, 3, us_font_family(), 5, 7);
     put(rows, 3, us_font_weight(), 1, 4);
+    ut_ids_refresh(txt, rows);
     tf_memo_init(memo, 4, 2);
     crate::port::assert_eq(tf_face_of(txt, rows, nodes, ff, fnm, ftx, memo, 0), 1, "A at bold is the 700 face");
     crate::port::assert_eq(tf_face_of(txt, rows, nodes, ff, fnm, ftx, memo, 1), 0, "A at the initial weight is the 400 one");
@@ -257,6 +261,7 @@ fn test_a_variable_face_is_keyed_by_the_element_style() {
     put(rows, 3, us_font_stretch(), 22, 3);
     put(rows, 5, us_font_weight(), 1, 3);
     put(rows, 7, us_font_style(), 49, 13);
+    ut_ids_refresh(txt, rows);
     let start: i32 = crate::port::cells_len(rows);
     vk_sparse(rows, 4, us_font_variation_settings(), 25, 20);
     vk_sparse(rows, 5, us_font_optical_sizing(), 45, 4);
@@ -314,6 +319,7 @@ fn test_a_static_face_is_synthesized_where_it_lacks_the_style() {
     put(rows, 1, us_font_style(), 4, 6);
     put(rows, 2, us_font_weight(), 63, 4);
     put(rows, 3, us_font_weight(), 1, 3);
+    ut_ids_refresh(txt, rows);
     let start: i32 = crate::port::cells_len(rows);
     vk_sparse(rows, 2, us_font_synthesis_weight(), 45, 4);
     vk_sparse(rows, 3, us_font_synthesis(), 4, 0);
@@ -367,6 +373,7 @@ fn test_the_base_face_is_kept_by_its_texts() {
     put(rows, 4, us_font_family(), 0, 1);
     put(rows, 4, us_font_weight(), 1, 4);
     put(rows, 5, us_font_weight(), 12, 3);
+    ut_ids_refresh(txt, rows);
     let cut: i32 = tf_memo_init(memo, 6, 3);
     let base: i32 = cut - (tf_base_rows() * tf_base_stride());
     while r < tf_base_rows() {

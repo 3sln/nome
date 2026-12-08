@@ -265,7 +265,7 @@ fn test_default_guard_retains_intermediate_nowrap_ancestors() {
     let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut i: i32 = 0;
-    while i < 1125 {
+    while i < 1500 {
         crate::port::cells_push(rows, 0);
         i += 1;
     }
@@ -277,7 +277,8 @@ fn test_default_guard_retains_intermediate_nowrap_ancestors() {
     crate::port::cells_set(nodes, 3, -1);
     crate::port::cells_set(nodes, 13, 0);
     crate::port::cells_set(nodes, 23, 1);
-    crate::port::cells_set(rows, 379, 6);
+    crate::port::cells_set(rows, 505, 6);
+    ut_ids_refresh(&crate::port::text_blob("nowrap")[..], rows);
     crate::port::assert_eq(cb_chain_needed(&crate::port::text_blob("nowrap")[..], rows, nodes, 1, 0), 1, "normal children retain their non-normal common ancestor");
     crate::port::assert_eq(cb_chain_needed(&crate::port::text_blob("nowrap")[..], rows, nodes, 0, 0), 0, "the caller already checked the paragraph");
     crate::port::assert_eq(cb_chain_needed(&crate::port::text_blob("nowrap")[..], rows, nodes, -1, 0), 0, "an empty chain needs no optional index");

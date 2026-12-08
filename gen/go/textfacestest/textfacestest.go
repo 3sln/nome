@@ -36,6 +36,7 @@ func blank(rows *port.Cells, n int32) int32 {
 		port.CellsPush(rows, 0)
 		port.CellsPush(rows, 0)
 		port.CellsPush(rows, -1)
+		port.CellsPush(rows, 0)
 		i += 1
 	}
 	return 0
@@ -95,6 +96,7 @@ func TestFontTokensAreOneListWithSemicolons(t *testing.T) {
 	put(rows, 0, usedtext.UsFontFamily(), 0, 4)
 	put(rows, 0, usedtext.UsFontWeight(), 4, 4)
 	put(rows, 0, usedtext.UsFontStyle(), 8, 6)
+	usedtext.UtIdsRefresh(txt, rows)
 	port.AssertEq(t, textfaces.TfFontTokens(txt, rows, 0, toks), 27, "nine tokens: four of the family, three semicolons, two words")
 	port.AssertEq(t, port.CellsAt(toks, 12), csstokens.CtSemicolon(), "the family ends at a semicolon")
 	port.AssertEq(t, port.CellsAt(toks, 15), csstokens.CtIdent(), "the weight follows it")
@@ -115,6 +117,7 @@ func TestWeightWalksTheBolderChain(t *testing.T) {
 	put(rows, 0, usedtext.UsFontWeight(), 0, 3)
 	put(rows, 1, usedtext.UsFontWeight(), 3, 6)
 	put(rows, 2, usedtext.UsFontWeight(), 3, 6)
+	usedtext.UtIdsRefresh(txt, rows)
 	textfaces.TfMemoInit(memo, 4, 0)
 	port.AssertEq(t, textfaces.TfWeightOf(txt, rows, nodes, memo, 2), 700*fontmatch.FmOne(), "bolder of bolder of 300 is 700")
 	port.AssertEq(t, textfaces.TfWeightOf(txt, rows, nodes, memo, 1), 400*fontmatch.FmOne(), "bolder of 300 is 400")
@@ -149,6 +152,7 @@ func TestFaceOfByFamilyAndWeight(t *testing.T) {
 	put(rows, 2, usedtext.UsFontFamily(), 5, 4)
 	put(rows, 3, usedtext.UsFontFamily(), 5, 7)
 	put(rows, 3, usedtext.UsFontWeight(), 1, 4)
+	usedtext.UtIdsRefresh(txt, rows)
 	textfaces.TfMemoInit(memo, 4, 2)
 	port.AssertEq(t, textfaces.TfFaceOf(txt, rows, nodes, ff, fnm, ftx, memo, 0), 1, "A at bold is the 700 face")
 	port.AssertEq(t, textfaces.TfFaceOf(txt, rows, nodes, ff, fnm, ftx, memo, 1), 0, "A at the initial weight is the 400 one")
@@ -271,6 +275,7 @@ func TestAVariableFaceIsKeyedByTheElementStyle(t *testing.T) {
 	put(rows, 3, usedtext.UsFontStretch(), 22, 3)
 	put(rows, 5, usedtext.UsFontWeight(), 1, 3)
 	put(rows, 7, usedtext.UsFontStyle(), 49, 13)
+	usedtext.UtIdsRefresh(txt, rows)
 	var start int32 = port.CellsLen(rows)
 	vkSparse(rows, 4, usedtext.UsFontVariationSettings(), 25, 20)
 	vkSparse(rows, 5, usedtext.UsFontOpticalSizing(), 45, 4)
@@ -328,6 +333,7 @@ func TestAStaticFaceIsSynthesizedWhereItLacksTheStyle(t *testing.T) {
 	put(rows, 1, usedtext.UsFontStyle(), 4, 6)
 	put(rows, 2, usedtext.UsFontWeight(), 63, 4)
 	put(rows, 3, usedtext.UsFontWeight(), 1, 3)
+	usedtext.UtIdsRefresh(txt, rows)
 	var start int32 = port.CellsLen(rows)
 	vkSparse(rows, 2, usedtext.UsFontSynthesisWeight(), 45, 4)
 	vkSparse(rows, 3, usedtext.UsFontSynthesis(), 4, 0)
@@ -381,6 +387,7 @@ func TestTheBaseFaceIsKeptByItsTexts(t *testing.T) {
 	put(rows, 4, usedtext.UsFontFamily(), 0, 1)
 	put(rows, 4, usedtext.UsFontWeight(), 1, 4)
 	put(rows, 5, usedtext.UsFontWeight(), 12, 3)
+	usedtext.UtIdsRefresh(txt, rows)
 	var cut int32 = textfaces.TfMemoInit(memo, 6, 3)
 	var base int32 = cut - (textfaces.TfBaseRows() * textfaces.TfBaseStride())
 	for r < textfaces.TfBaseRows() {

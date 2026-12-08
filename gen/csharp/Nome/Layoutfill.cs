@@ -597,6 +597,21 @@ public static class Layoutfill {
     }
     public static int LoGridFlow(byte[] t, nome.Port.Cells rows, int el) {
         // `grid-auto-flow` as two bits (D969): 1 `dense`, 2 `column`.
+        // D1526: a text that is one keyword is that word alone.
+        int gi = Usedtext.UtAt(rows, el, Usedtext.UsGridAutoFlow());
+        if (gi >= 0) {
+            int gid = Usedtext.UtRowKw(t, rows, gi, Usedtext.UsGridAutoFlow());
+            if (gid > 0) {
+                int one = Kwtable.KwOfId(Kwtable.KwtGridFlow(), gid);
+                if (one == 2) {
+                    return 1;
+                }
+                if (one == 1) {
+                    return 2;
+                }
+                return 0;
+            }
+        }
         int at = Usedtext.UtFrom(t, rows, el, Usedtext.UsGridAutoFlow());
         int to = Usedtext.UtTo(t, rows, el, Usedtext.UsGridAutoFlow());
         int bits = 0;

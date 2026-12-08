@@ -1267,9 +1267,10 @@ pub fn ut_slot_count() -> i32 {
     return 125;
 }
 pub fn ut_stride() -> i32 {
-    // Cells per (node, slot): the answer's start, its length, and the
-    // element its declaration was written on (D1038).
-    return 3;
+    // Cells per (node, slot): the answer's start, its length, the
+    // element its declaration was written on (D1038), and the keyword
+    // id of its text (`nome.kwtable`'s `kw-id`, 0 for no word; D1526).
+    return 4;
 }
 pub fn ut_slot_row(slot: i32) -> i32 {
     // The property row a slot holds the computed value of.
@@ -1801,7 +1802,7 @@ pub fn ut_at(rows: &mut crate::port::Cells, el: i32, slot: i32) -> i32 {
     // sparse tail the dense index would land in (P8.9 CD30, a node
     // generation made after the host filled the rows).
     let i: i32 = ((el * ut_slot_count()) + slot) * ut_stride();
-    if (i + 2) >= ut_dense_len(rows) {
+    if (i + 3) >= ut_dense_len(rows) {
         return -1;
     }
     return i;
@@ -1820,41 +1821,77 @@ pub fn ut_writer(rows: &mut crate::port::Cells, el: i32, slot: i32) -> i32 {
     }
     return w;
 }
+pub fn ut_row_word(t: &[u8], rows: &mut crate::port::Cells, i: i32, slot: i32, table: i32) -> i32 {
+    // Which word of `table` the text of row `i` (`ut-at`'s answer for
+    // `slot`, not -1) is, or -1. D1526: a dense row's from its keyword
+    // id, the fourth cell; a sparse row (five cells, no id) asks
+    // `kw-index`.
+    if slot >= 125 {
+        let at: i32 = crate::port::cells_at(rows, i);
+        return kw_index(t, at, at + crate::port::cells_at(rows, i + 1), table);
+    }
+    return kw_of_id(table, crate::port::cells_at(rows, i + 3));
+}
+pub fn ut_row_kw(t: &[u8], rows: &mut crate::port::Cells, i: i32, slot: i32) -> i32 {
+    // Row `i`'s keyword id (D1526): positive when its whole text, trimmed
+    // and folded, is one keyword -- so a reader that walks its words
+    // would see that one alone -- 0 when it is none, and -1 for a
+    // sparse row, which keeps no id.
+    if slot >= 125 {
+        return -1;
+    }
+    return crate::port::cells_at(rows, i + 3);
+}
 pub fn ut_word(t: &[u8], rows: &mut crate::port::Cells, el: i32, slot: i32, table: i32) -> i32 {
     // Which word of `table` node `el`'s answer for `slot` is, or -1.
     let i: i32 = ut_at(rows, el, slot);
     if i < 0 {
         return -1;
     }
+    return ut_row_word(t, rows, i, slot, table);
+}
+pub fn ut_row_id(t: &[u8], rows: &mut crate::port::Cells, i: i32) -> i32 {
+    // The keyword id row `i`'s text should hold: `kw-id` of it.
     let at: i32 = crate::port::cells_at(rows, i);
-    let span: i32 = crate::port::cells_at(rows, i + 1);
-    return kw_index(t, at, at + span, table);
+    return kw_id(t, at, at + crate::port::cells_at(rows, i + 1));
+}
+pub fn ut_ids_wrong(t: &[u8], rows: &mut crate::port::Cells) -> i32 {
+    // D1526's law, counted: how many dense rows hold a keyword id that
+    // is not `kw-id` of their text. Nought for every table a producer
+    // made.
+    let dense: i32 = ut_dense_len(rows);
+    let mut i: i32 = 0;
+    let mut wrong: i32 = 0;
+    while (i + 3) < dense {
+        if crate::port::cells_at(rows, i + 3) != ut_row_id(t, rows, i) {
+            wrong += 1;
+        }
+        i += ut_stride();
+    }
+    return wrong;
+}
+pub fn ut_ids_refresh(t: &[u8], mut rows: &mut crate::port::Cells) -> i32 {
+    // Every dense row's keyword id written from its text: for a table
+    // built by hand (the tests), not by a producer; a row whose span
+    // is past `t` (a fixture shared by tests over other texts) is no
+    // word. Answers the rows.
+    let dense: i32 = ut_dense_len(rows);
+    let mut i: i32 = 0;
+    let mut n: i32 = 0;
+    while (i + 3) < dense {
+        if (crate::port::cells_at(rows, i) + crate::port::cells_at(rows, i + 1)) <= crate::port::blob_len(t) {
+            let id: i32 = ut_row_id(t, rows, i);
+            crate::port::cells_set(rows, i + 3, id);
+        } else {
+            crate::port::cells_set(rows, i + 3, 0);
+        }
+        n += 1;
+        i += ut_stride();
+    }
+    return n;
 }
 pub fn ut_word_memo(t: &[u8], rows: &mut crate::port::Cells, el: i32, slot: i32, table: i32, mut memo: &mut crate::port::Cells) -> i32 {
-    let i: i32 = ut_at(rows, el, slot);
-    if i < 0 {
-        return -1;
-    }
-    let at: i32 = crate::port::cells_at(rows, i);
-    let span: i32 = crate::port::cells_at(rows, i + 1);
-    let key: i32 = at * 3;
-    if span <= 0 {
-        return kw_index(t, at, at + span, table);
-    }
-    if crate::port::cells_len(memo) < (key + 3) {
-        crate::port::cells_fill(memo, ((crate::port::blob_len(t) + 1) * 3) - crate::port::cells_len(memo), 0);
-    }
-    if crate::port::cells_len(memo) < (key + 3) {
-        return kw_index(t, at, at + span, table);
-    }
-    if (crate::port::cells_at(memo, key) == span) && (crate::port::cells_at(memo, key + 1) == (table + 1)) {
-        return crate::port::cells_at(memo, key + 2);
-    }
-    let w: i32 = kw_index(t, at, at + span, table);
-    crate::port::cells_set(memo, key, span);
-    crate::port::cells_set(memo, key + 1, table + 1);
-    crate::port::cells_set(memo, key + 2, w);
-    return w;
+    return ut_word(t, rows, el, slot, table);
 }
 pub fn ut_text_orientation(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
     // B9: `text-orientation` as `nome.wm`'s code -- `wm-mixed` (the
@@ -1880,10 +1917,11 @@ pub fn ut_text_combine_upright(t: &[u8], rows: &mut crate::port::Cells, el: i32)
     }
     let at: i32 = crate::port::cells_at(rows, i);
     let end: i32 = at + crate::port::cells_at(rows, i + 1);
-    if kw_index(t, at, end, kwt_text_combine_upright()) == 1 {
+    let whole: i32 = ut_row_word(t, rows, i, us_text_combine_upright(), kwt_text_combine_upright());
+    if whole == 1 {
         return 1;
     }
-    if kw_index(t, at, end, kwt_text_combine_upright()) == 2 {
+    if whole == 2 {
         return 2;
     }
     // `digits N`: the word, white space, one digit.
@@ -3117,7 +3155,7 @@ pub fn ut_writing_mode(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 
     if i < 0 {
         return wm_horizontal_tb();
     }
-    return ut_writing_mode_of(t, crate::port::cells_at(rows, i), crate::port::cells_at(rows, i) + crate::port::cells_at(rows, i + 1));
+    return ut_row_word(t, rows, i, us_writing_mode(), kwt_writing_mode()) + 1;
 }
 pub fn ut_direction_of(b: &[u8], at: i32, end: i32) -> i32 {
     // A `direction` keyword straight off a span of text, as

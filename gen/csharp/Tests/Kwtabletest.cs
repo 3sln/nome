@@ -150,4 +150,70 @@ public static class Kwtabletest {
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("inline-block"), 0, 12, Kwtable.KwtFootnoteAtomic()), 0, "atomic context");
         nome.Port.AssertEq(Kwtable.KwIndex(nome.Port.TextBlob("inline-table"), 0, 12, Kwtable.KwtFootnoteAtomic()), 1, "inline table context");
     }
+    internal static int KwSpell(nome.Port.Bytes b, int table, int w, int extra) {
+        nome.Port.BytesDrop(b, 0);
+        nome.Port.BytesPush(b, 32);
+        int k = 0;
+        while (k < Kwtable.KwWordLen(table, w)) {
+            int c = Kwtable.KwWordByte(table, w, k);
+            if ((c > 96) && (c < 123)) {
+                nome.Port.BytesPush(b, c - 32);
+            } else {
+                nome.Port.BytesPush(b, c);
+            }
+            k += 1;
+        }
+        if (extra == 1) {
+            nome.Port.BytesPush(b, 120);
+        }
+        nome.Port.BytesPush(b, 9);
+        return nome.Port.BytesLen(b);
+    }
+    internal static int KwIdDisagreements(int extra) {
+        nome.Port.Bytes b = nome.Port.NewBytes();
+        int bad = 0;
+        int t = 0;
+        while (t < Kwtable.KwTableCount()) {
+            int w = 0;
+            while (w < Kwtable.KwCount(t)) {
+                int n = KwSpell(b, t, w, extra);
+                int id = Kwtable.KwId(nome.Port.BytesBlob(b), 0, n);
+                int u = 0;
+                if (id != Kwtable.KwIdBytes(b, 0, n)) {
+                    bad += 1;
+                }
+                if ((extra == 0) && (id == 0)) {
+                    bad += 1;
+                }
+                while (u < Kwtable.KwTableCount()) {
+                    if (Kwtable.KwOfId(u, id) != Kwtable.KwIndex(nome.Port.BytesBlob(b), 0, n, u)) {
+                        bad += 1;
+                    }
+                    u += 1;
+                }
+                w += 1;
+            }
+            t += 1;
+        }
+        return bad;
+    }
+    [Xunit.Fact]
+    public static void TestAKeywordIdAnswersKwIndexForEveryTable() {
+        nome.Port.AssertEq(Kwtable.KwTableCount(), 77, "77 tables");
+        nome.Port.AssertEq(KwIdDisagreements(0), 0, "every word's id is every table's kw-index of it");
+        nome.Port.AssertEq(KwIdDisagreements(1), 0, "and a near miss is id 0, every table's -1");
+        nome.Port.AssertEq(Kwtable.KwId(nome.Port.TextBlob("   "), 0, 3), 0, "nothing is no word");
+        nome.Port.AssertEq(Kwtable.KwOfId(Kwtable.KwtDirection(), 0), -1, "id 0 is no table's word");
+        int id = 1;
+        int bad = 0;
+        nome.Port.Bytes b = nome.Port.NewBytes();
+        while (id < (Kwtable.KwIdCount() + 1)) {
+            int n = KwSpell(b, Kwtable.KwIdTable(id), Kwtable.KwIdWord(id), 0);
+            if (Kwtable.KwId(nome.Port.BytesBlob(b), 0, n) != id) {
+                bad += 1;
+            }
+            id += 1;
+        }
+        nome.Port.AssertEq(bad, 0, "each id's own word is that id: the ids are distinct words");
+    }
 }

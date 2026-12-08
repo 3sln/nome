@@ -1388,6 +1388,7 @@ public static class Margin {
         nome.Port.CellsPush(rows, at);
         nome.Port.CellsPush(rows, nome.Port.BytesLen(v));
         nome.Port.CellsPush(rows, writer);
+        nome.Port.CellsPush(rows, Kwtable.KwIdBytes(v, 0, nome.Port.BytesLen(v)));
         return 0;
     }
     internal static int MgRowCopy(nome.Port.Cells rows, int node, int slot, int writer) {
@@ -1403,14 +1404,16 @@ public static class Margin {
         nome.Port.CellsPush(rows, at);
         nome.Port.CellsPush(rows, tlen);
         nome.Port.CellsPush(rows, w);
+        nome.Port.CellsPush(rows, nome.Port.CellsAt(rows, i + 3));
         return 0;
     }
     internal static int MgRowInitial(nome.Port.Cells rows, nome.Port.Bytes mt, nome.Port.Cells icache, int slot, int writer) {
-        // The slot's initial value, its bytes put in `mt` once a pass.
-        while (nome.Port.CellsLen(icache) < (Usedtext.UtSlotCount() * 2)) {
+        // The slot's initial value, its bytes put in `mt` once a pass;
+        // `icache` keeps its start, length and keyword id a slot.
+        while (nome.Port.CellsLen(icache) < (Usedtext.UtSlotCount() * 3)) {
             nome.Port.CellsPush(icache, -1);
         }
-        if (nome.Port.CellsAt(icache, slot * 2) < 0) {
+        if (nome.Port.CellsAt(icache, slot * 3) < 0) {
             nome.Port.Bytes iv = nome.Port.NewBytes();
             int at = nome.Port.BytesLen(mt);
             Substitute.SuInitialText(Usedtext.UtSlotRow(slot), iv);
@@ -1420,12 +1423,14 @@ public static class Margin {
                 nome.Port.BytesPush(mt, c);
                 i += 1;
             }
-            nome.Port.CellsSet(icache, slot * 2, at);
-            nome.Port.CellsSet(icache, (slot * 2) + 1, nome.Port.BytesLen(iv));
+            nome.Port.CellsSet(icache, slot * 3, at);
+            nome.Port.CellsSet(icache, (slot * 3) + 1, nome.Port.BytesLen(iv));
+            nome.Port.CellsSet(icache, (slot * 3) + 2, Kwtable.KwIdBytes(iv, 0, nome.Port.BytesLen(iv)));
         }
-        nome.Port.CellsPush(rows, nome.Port.CellsAt(icache, slot * 2));
-        nome.Port.CellsPush(rows, nome.Port.CellsAt(icache, (slot * 2) + 1));
+        nome.Port.CellsPush(rows, nome.Port.CellsAt(icache, slot * 3));
+        nome.Port.CellsPush(rows, nome.Port.CellsAt(icache, (slot * 3) + 1));
         nome.Port.CellsPush(rows, writer);
+        nome.Port.CellsPush(rows, nome.Port.CellsAt(icache, (slot * 3) + 2));
         return 0;
     }
     internal static int MgWordRow(nome.Port.Cells rows, nome.Port.Bytes mt, int w, int writer) {
@@ -1665,6 +1670,7 @@ public static class Margin {
                 } else {
                     nome.Port.CellsPush(mrows, MgPairOf(pairs, w, top));
                 }
+                nome.Port.CellsPush(mrows, nome.Port.CellsAt(rows, i + 3));
             }
             s += 1;
         }

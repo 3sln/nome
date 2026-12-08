@@ -632,6 +632,21 @@ pub fn lo_justify_self(w: i32) -> i32 {
 }
 pub fn lo_grid_flow(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
     // `grid-auto-flow` as two bits (D969): 1 `dense`, 2 `column`.
+    // D1526: a text that is one keyword is that word alone.
+    let gi: i32 = ut_at(rows, el, us_grid_auto_flow());
+    if gi >= 0 {
+        let gid: i32 = ut_row_kw(t, rows, gi, us_grid_auto_flow());
+        if gid > 0 {
+            let one: i32 = kw_of_id(kwt_grid_flow(), gid);
+            if one == 2 {
+                return 1;
+            }
+            if one == 1 {
+                return 2;
+            }
+            return 0;
+        }
+    }
     let mut at: i32 = ut_from(t, rows, el, us_grid_auto_flow());
     let to: i32 = ut_to(t, rows, el, us_grid_auto_flow());
     let mut bits: i32 = 0;

@@ -218,7 +218,7 @@ func TestMathFallbackConstants(t *testing.T) {
 func TestMathSparsePropertiesPreserveHtmlStride(t *testing.T) {
 	var rows *port.Cells = port.NewCells()
 	var i int32 = 0
-	for i < 750 {
+	for i < 1000 {
 		port.CellsPush(rows, 0)
 		i += 1
 	}
@@ -232,13 +232,13 @@ func TestMathSparsePropertiesPreserveHtmlStride(t *testing.T) {
 	port.CellsPush(rows, 24)
 	port.CellsPush(rows, 1)
 	port.CellsPush(rows, 1)
-	port.CellsPush(rows, 750)
+	port.CellsPush(rows, 1000)
 	port.CellsPush(rows, 2)
 	port.CellsPush(rows, -1156001)
 	port.AssertEq(t, usedtext.UtSlotCount(), 125, "MathML-free dense style table unchanged")
-	port.AssertEq(t, usedtext.UtAt(rows, 1, 0), 375, "existing dense row")
-	port.AssertEq(t, usedtext.UtAt(rows, 1, usedtext.UsMathStyle()), 752, "sparse math-style triple")
-	port.AssertEq(t, usedtext.UtAt(rows, 1, usedtext.UsMathDepth()), 757, "sparse math-depth triple")
+	port.AssertEq(t, usedtext.UtAt(rows, 1, 0), 500, "existing dense row")
+	port.AssertEq(t, usedtext.UtAt(rows, 1, usedtext.UsMathStyle()), 1002, "sparse math-style triple")
+	port.AssertEq(t, usedtext.UtAt(rows, 1, usedtext.UsMathDepth()), 1007, "sparse math-depth triple")
 	port.AssertEq(t, usedtext.UtAt(rows, 0, usedtext.UsMathStyle()), -1, "no math property for HTML node")
 }
 
@@ -259,19 +259,19 @@ func TestMathProductionModeIsObservable(t *testing.T) {
 func TestMathManySparseRowsDoNotInventDomNodes(t *testing.T) {
 	var rows *port.Cells = port.NewCells()
 	var i int32 = 0
-	for i < 750 {
+	for i < 1000 {
 		port.CellsPush(rows, 0)
 		i += 1
 	}
-	port.AssertEq(t, usedtext.UtDenseLen(rows), 750, "ordinary dense arena")
-	for i < 1200 {
+	port.AssertEq(t, usedtext.UtDenseLen(rows), 1000, "ordinary dense arena")
+	for i < 1450 {
 		port.CellsPush(rows, 0)
 		i += 1
 	}
-	port.CellsPush(rows, 750)
+	port.CellsPush(rows, 1000)
 	port.CellsPush(rows, 90)
 	port.CellsPush(rows, -1156001)
-	port.AssertEq(t, usedtext.UtDenseLen(rows), 750, "large sparse footer cannot count as another dense node")
+	port.AssertEq(t, usedtext.UtDenseLen(rows), 1000, "large sparse footer cannot count as another dense node")
 	port.AssertEq(t, usedtext.UtNodeCount(rows), 2, "host cache guards see only real dense nodes")
 }
 

@@ -183,6 +183,7 @@ pub(crate) fn st_push_rows(rows: &mut crate::port::Cells, n: i32, w0: i32, w1: i
         } else {
             crate::port::cells_push(rows, n);
         }
+        crate::port::cells_push(rows, 0);
         s += 1;
     }
     return n;
@@ -326,6 +327,7 @@ fn test_ul_fill_copies_a_shared_node() {
         crate::port::cells_push(rows, 0);
         crate::port::cells_push(rows, 0);
         crate::port::cells_push(rows, n0);
+        crate::port::cells_push(rows, 0);
         s += 1;
     }
     sy_rep(sy, classes, rows, nodes, n1);
@@ -334,6 +336,7 @@ fn test_ul_fill_copies_a_shared_node() {
         crate::port::cells_push(rows, 0);
         crate::port::cells_push(rows, 3);
         crate::port::cells_push(rows, n1);
+        crate::port::cells_push(rows, 0);
         s += 1;
     }
     crate::port::assert_eq(sy_rep(sy, classes, rows, nodes, n2), n1, "2 takes 1");

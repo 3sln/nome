@@ -1249,9 +1249,10 @@ public final class Usedtext {
         return 125;
     }
     public static int utStride() {
-        // Cells per (node, slot): the answer's start, its length, and the
-        // element its declaration was written on (D1038).
-        return 3;
+        // Cells per (node, slot): the answer's start, its length, the
+        // element its declaration was written on (D1038), and the keyword
+        // id of its text (`nome.kwtable`'s `kw-id`, 0 for no word; D1526).
+        return 4;
     }
     public static int utSlotRow(int slot) {
         // The property row a slot holds the computed value of.
@@ -1783,7 +1784,7 @@ public final class Usedtext {
         // sparse tail the dense index would land in (P8.9 CD30, a node
         // generation made after the host filled the rows).
         int i = ((el * utSlotCount()) + slot) * utStride();
-        if ((i + 2) >= utDenseLen(rows)) {
+        if ((i + 3) >= utDenseLen(rows)) {
             return -1;
         }
         return i;
@@ -1802,41 +1803,77 @@ public final class Usedtext {
         }
         return w;
     }
+    public static int utRowWord(byte[] t, nome.Port.Cells rows, int i, int slot, int table) {
+        // Which word of `table` the text of row `i` (`ut-at`'s answer for
+        // `slot`, not -1) is, or -1. D1526: a dense row's from its keyword
+        // id, the fourth cell; a sparse row (five cells, no id) asks
+        // `kw-index`.
+        if (slot >= 125) {
+            int at = nome.Port.cellsAt(rows, i);
+            return Kwtable.kwIndex(t, at, at + nome.Port.cellsAt(rows, i + 1), table);
+        }
+        return Kwtable.kwOfId(table, nome.Port.cellsAt(rows, i + 3));
+    }
+    public static int utRowKw(byte[] t, nome.Port.Cells rows, int i, int slot) {
+        // Row `i`'s keyword id (D1526): positive when its whole text, trimmed
+        // and folded, is one keyword -- so a reader that walks its words
+        // would see that one alone -- 0 when it is none, and -1 for a
+        // sparse row, which keeps no id.
+        if (slot >= 125) {
+            return -1;
+        }
+        return nome.Port.cellsAt(rows, i + 3);
+    }
     public static int utWord(byte[] t, nome.Port.Cells rows, int el, int slot, int table) {
         // Which word of `table` node `el`'s answer for `slot` is, or -1.
         int i = utAt(rows, el, slot);
         if (i < 0) {
             return -1;
         }
+        return utRowWord(t, rows, i, slot, table);
+    }
+    public static int utRowId(byte[] t, nome.Port.Cells rows, int i) {
+        // The keyword id row `i`'s text should hold: `kw-id` of it.
         int at = nome.Port.cellsAt(rows, i);
-        int span = nome.Port.cellsAt(rows, i + 1);
-        return Kwtable.kwIndex(t, at, at + span, table);
+        return Kwtable.kwId(t, at, at + nome.Port.cellsAt(rows, i + 1));
+    }
+    public static int utIdsWrong(byte[] t, nome.Port.Cells rows) {
+        // D1526's law, counted: how many dense rows hold a keyword id that
+        // is not `kw-id` of their text. Nought for every table a producer
+        // made.
+        int dense = utDenseLen(rows);
+        int i = 0;
+        int wrong = 0;
+        while ((i + 3) < dense) {
+            if (nome.Port.cellsAt(rows, i + 3) != utRowId(t, rows, i)) {
+                wrong += 1;
+            }
+            i += utStride();
+        }
+        return wrong;
+    }
+    public static int utIdsRefresh(byte[] t, nome.Port.Cells rows) {
+        // Every dense row's keyword id written from its text: for a table
+        // built by hand (the tests), not by a producer; a row whose span
+        // is past `t` (a fixture shared by tests over other texts) is no
+        // word. Answers the rows.
+        int dense = utDenseLen(rows);
+        int i = 0;
+        int n = 0;
+        while ((i + 3) < dense) {
+            if ((nome.Port.cellsAt(rows, i) + nome.Port.cellsAt(rows, i + 1)) <= nome.Port.blobLen(t)) {
+                int id = utRowId(t, rows, i);
+                nome.Port.cellsSet(rows, i + 3, id);
+            } else {
+                nome.Port.cellsSet(rows, i + 3, 0);
+            }
+            n += 1;
+            i += utStride();
+        }
+        return n;
     }
     public static int utWordMemo(byte[] t, nome.Port.Cells rows, int el, int slot, int table, nome.Port.Cells memo) {
-        int i = utAt(rows, el, slot);
-        if (i < 0) {
-            return -1;
-        }
-        int at = nome.Port.cellsAt(rows, i);
-        int span = nome.Port.cellsAt(rows, i + 1);
-        int key = at * 3;
-        if (span <= 0) {
-            return Kwtable.kwIndex(t, at, at + span, table);
-        }
-        if (nome.Port.cellsLen(memo) < (key + 3)) {
-            nome.Port.cellsFill(memo, ((nome.Port.blobLen(t) + 1) * 3) - nome.Port.cellsLen(memo), 0);
-        }
-        if (nome.Port.cellsLen(memo) < (key + 3)) {
-            return Kwtable.kwIndex(t, at, at + span, table);
-        }
-        if ((nome.Port.cellsAt(memo, key) == span) && (nome.Port.cellsAt(memo, key + 1) == (table + 1))) {
-            return nome.Port.cellsAt(memo, key + 2);
-        }
-        int w = Kwtable.kwIndex(t, at, at + span, table);
-        nome.Port.cellsSet(memo, key, span);
-        nome.Port.cellsSet(memo, key + 1, table + 1);
-        nome.Port.cellsSet(memo, key + 2, w);
-        return w;
+        return utWord(t, rows, el, slot, table);
     }
     public static int utTextOrientation(byte[] t, nome.Port.Cells rows, int el) {
         // B9: `text-orientation` as `nome.wm`'s code -- `wm-mixed` (the
@@ -1862,10 +1899,11 @@ public final class Usedtext {
         }
         int at = nome.Port.cellsAt(rows, i);
         int end = at + nome.Port.cellsAt(rows, i + 1);
-        if (Kwtable.kwIndex(t, at, end, Kwtable.kwtTextCombineUpright()) == 1) {
+        int whole = utRowWord(t, rows, i, usTextCombineUpright(), Kwtable.kwtTextCombineUpright());
+        if (whole == 1) {
             return 1;
         }
-        if (Kwtable.kwIndex(t, at, end, Kwtable.kwtTextCombineUpright()) == 2) {
+        if (whole == 2) {
             return 2;
         }
         // `digits N`: the word, white space, one digit.
@@ -3099,7 +3137,7 @@ public final class Usedtext {
         if (i < 0) {
             return Wm.wmHorizontalTb();
         }
-        return utWritingModeOf(t, nome.Port.cellsAt(rows, i), nome.Port.cellsAt(rows, i) + nome.Port.cellsAt(rows, i + 1));
+        return utRowWord(t, rows, i, usWritingMode(), Kwtable.kwtWritingMode()) + 1;
     }
     public static int utDirectionOf(byte[] b, int at, int end) {
         // A `direction` keyword straight off a span of text, as

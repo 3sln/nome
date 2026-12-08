@@ -25,11 +25,13 @@ pub(crate) fn fixture(mut boxes: &mut crate::port::Cells, mut rows: &mut crate::
             crate::port::cells_push(rows, 0);
         }
         crate::port::cells_push(rows, -1);
+        crate::port::cells_push(rows, 0);
         i += 1;
     }
     if clone == 0 {
-        crate::port::cells_set(rows, us_box_decoration_break() * 3, 5);
+        crate::port::cells_set(rows, us_box_decoration_break() * ut_stride(), 5);
     }
+    ut_ids_refresh(&crate::port::text_blob("cloneslice")[..], rows);
     bm_push(model, 0, 0, 0, 0, 0, 0, 4, 6, 0, 0);
     i = 0;
     while i < 7 {

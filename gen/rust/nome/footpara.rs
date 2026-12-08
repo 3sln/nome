@@ -15,6 +15,7 @@ use crate::nome::footnote::*;
 use crate::nome::fragment::*;
 use crate::nome::inlinerect::*;
 use crate::nome::intrinsic::*;
+use crate::nome::kwtable::*;
 use crate::nome::layoutfill::*;
 use crate::nome::margin::*;
 use crate::nome::pagectx::*;
@@ -50,6 +51,7 @@ pub(crate) fn fp_word(mut rows: &mut crate::port::Cells, mut mt: &mut Vec<u8>, e
     crate::port::cells_set(rows, row, at);
     crate::port::cells_set(rows, row + 1, count);
     crate::port::cells_set(rows, row + 2, el);
+    crate::port::cells_set(rows, row + 3, kw_id_bytes(mt, at, at + count));
     return 0;
 }
 pub(crate) fn fp_under(nodes: &mut crate::port::Cells, node: i32, ancestor: i32) -> i32 {
@@ -95,7 +97,8 @@ pub(crate) fn fp_root_row(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: 
             writer = node;
         }
         crate::port::cells_push(localrows, writer);
-        i += 3;
+        crate::port::cells_push(localrows, crate::port::cells_at(ar, source + 3));
+        i += ut_stride();
     }
     return node;
 }
@@ -376,6 +379,7 @@ pub fn fp_layout(sourceboxes: &mut crate::port::Cells, nodes: &mut crate::port::
         crate::port::cells_push(localrows, 0);
         crate::port::cells_push(localrows, 0);
         crate::port::cells_push(localrows, -1);
+        crate::port::cells_push(localrows, 0);
     }
     fp_root_row(cpg, cdt, cdx, cdb, t, rows, rel, area, page, prog, mt, localrows);
     if ut_dense_len(rows) < crate::port::cells_len(rows) {

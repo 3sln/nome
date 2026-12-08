@@ -1,0 +1,10 @@
+# D1526 mutants, each baked into the tree, emitted, Go arm of bb unit (full suite); mutate.py
+M1 su-fill writes id 0 RED ['--- FAIL: TestEveryFilledRowHoldsItsKeywordId (0.00s)', 'FAIL\tnome/substitutetest\t0.238s']
+M2 sy-copy drops the id RED ['--- FAIL: TestEveryFilledRowHoldsItsKeywordId (0.00s)', 'FAIL\tnome/substitutetest\t0.366s']
+M3 kw-id does not fold RED ['--- FAIL: TestAKeywordIdAnswersKwIndexForEveryTable (0.00s)', 'FAIL\tnome/kwtabletest\t0.323s', '--- FAIL: TestFlexCells (0.00s)', '--- FAIL: TestPositionedRows (0.00s)', 'FAIL\tnome/layoutfilltest\t0.652s', '--- FAIL: TestHidden (0.00s)']
+M4 kw-of-id off by one id RED ['--- FAIL: TestDefaultGuardRetainsIntermediateNowrapAncestors (0.00s)', 'FAIL\tnome/cssbreaktest\t0.203s', '--- FAIL: TestFootnoteCollectionExcludesTextSharingTheParentStyle (0.00s)', 'FAIL\tnome/footflowtest\t0.281s', '--- FAIL: TestCloneDebtsReserveContinuationStartsBeforeBreaking (0.00s)', '--- FAIL: TestCloneMaterializationConservesMeasuredWidthsAndHidesEdges (0.00s)']
+M5 the intern record keeps a stale id RED ['--- FAIL: TestEveryFilledRowHoldsItsKeywordId (0.00s)', 'FAIL\tnome/substitutetest\t0.217s']
+M6 decoration-line single word as overline RED ['--- FAIL: TestDecorationsPropagateInnermostFirst (0.00s)', 'FAIL\tnome/textpasstest\t0.258s']
+M7 ul-word reads a sparse slot as dense RED ['--- FAIL: TestOutlineAutoIsSolidAndHiddenIsNotAStyle (0.00s)', 'FAIL\tnome/cssoutlinetest\t0.209s']
+M8 mg-row-initial writes id 0 RED ['--- FAIL: TestTheMarginRootRowsHoldTheirKeywordIds (0.00s)', 'FAIL\tnome/substitutetest\t0.240s']
+# M8 survived the first run (no law built margin rows); test-the-margin-root-rows-hold-their-keyword-ids added, then RED.

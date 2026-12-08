@@ -181,6 +181,7 @@ public static class Stylesharetest {
             } else {
                 nome.Port.CellsPush(rows, n);
             }
+            nome.Port.CellsPush(rows, 0);
             s += 1;
         }
         return n;
@@ -324,6 +325,7 @@ public static class Stylesharetest {
             nome.Port.CellsPush(rows, 0);
             nome.Port.CellsPush(rows, 0);
             nome.Port.CellsPush(rows, n0);
+            nome.Port.CellsPush(rows, 0);
             s += 1;
         }
         Styleshare.SyRep(sy, classes, rows, nodes, n1);
@@ -332,6 +334,7 @@ public static class Stylesharetest {
             nome.Port.CellsPush(rows, 0);
             nome.Port.CellsPush(rows, 3);
             nome.Port.CellsPush(rows, n1);
+            nome.Port.CellsPush(rows, 0);
             s += 1;
         }
         nome.Port.AssertEq(Styleshare.SyRep(sy, classes, rows, nodes, n2), n1, "2 takes 1");

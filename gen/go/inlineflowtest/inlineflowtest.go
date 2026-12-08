@@ -31,11 +31,13 @@ func fixture(boxes *port.Cells, rows *port.Cells, model *port.Cells, cps *port.C
 			port.CellsPush(rows, 0)
 		}
 		port.CellsPush(rows, -1)
+		port.CellsPush(rows, 0)
 		i += 1
 	}
 	if clone == 0 {
-		port.CellsSet(rows, usedtext.UsBoxDecorationBreak()*3, 5)
+		port.CellsSet(rows, usedtext.UsBoxDecorationBreak()*usedtext.UtStride(), 5)
 	}
+	usedtext.UtIdsRefresh(port.TextBlob("cloneslice"), rows)
 	blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 4, 6, 0, 0)
 	i = 0
 	for i < 7 {

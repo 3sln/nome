@@ -18,7 +18,7 @@
 ;; rest. Escapes are NOT decoded: the text is a computed value's, and
 ;; `nome.leader`'s `kw-is` is the token-side reader for a stylesheet.
 (ns nome.kwtable
-  (:require [nome.lang :refer [I32 Blob Cells]]
+  (:require [nome.lang :refer [I32 Blob Bytes Cells bytes-at]]
             [nome.port :refer [blob-u8 cells-at]]
             [kin.lang :refer [defn defdata return let set while if do comment
                               + - * < > <= >= == != and or]]))
@@ -210,7 +210,7 @@
 
 (defn ^:pub ^I32 kw-count [^I32 table]
   (comment "How many words a table has.")
-  (return (kw-words-at 0 (kw-words-at 0 (+ 1 table)))))
+  (return (kw-words-at 0 (kw-words-at 0 (+ 4 table)))))
 
 (defn ^:pub ^I32 kwt-page-float-reference [] (return 59))
 (defn ^:pub ^I32 kwt-page-float-edge [] (return 60))
@@ -251,7 +251,7 @@
 (defn ^:pub ^I32 kwt-block-ellipsis [] (return 76))
 
 (defn ^I32 kw-head [^I32 table]
-  (return (kw-words-at 0 (+ 1 table))))
+  (return (kw-words-at 0 (+ 4 table))))
 
 (defn ^:pub ^I32 kw-word-len [^I32 table ^I32 w]
   (comment "The length of word `w` of a table.")
@@ -355,6 +355,93 @@
                 (return w))))
           (set w (+ w 1))))
     (return -1)))
+
+;; D1526: A KEYWORD ID ONCE A TEXT. Every distinct word of every table has an
+;; id, 1 up in the order it first appears in `kw-words` (0 is no word), and
+;; `nome.lang/keywords` lays out, after the words, each id's first (table,
+;; index) and a map, a row a table, from an id to its index in that table or
+;; -1. So `kw-index` of a text is `kw-of-id` of the text's id, for EVERY
+;; table: the id is the word the trimmed, folded text equals, and a table
+;; holds that word at the index `kw-index`'s walk finds first, or not at all.
+;; The computed-text table keeps a text's id in its row's fourth cell
+;; (`nome.usedtext`'s `ut-stride`), asked once a distinct text
+;; (`su-intern`), so a reader asks the map and not the walk.
+
+(defn ^:pub ^I32 kw-table-count []
+  (comment "How many tables there are.")
+  (return (kw-words-at 0 0)))
+
+(defn ^:pub ^I32 kw-id-count []
+  (comment "How many keyword ids there are, nought (no word) not counted.")
+  (return (- (kw-words-at 0 2) 1)))
+
+(defn ^:pub ^I32 kw-of-id [^I32 table ^I32 id]
+  (comment "Which word of `table` keyword id `id` is, or -1; id 0 is none.")
+  (return (kw-words-at 0 (+ (kw-words-at 0 1) (+ (* table (kw-words-at 0 2)) id)))))
+
+(defn ^:pub ^I32 kw-id-table [^I32 id]
+  (comment "The first table keyword id `id` (1 up) is a word of.")
+  (return (kw-words-at 0 (+ (kw-words-at 0 3) (* (- id 1) 2)))))
+
+(defn ^:pub ^I32 kw-id-word [^I32 id]
+  (comment "Its index there.")
+  (return (kw-words-at 0 (+ (+ (kw-words-at 0 3) (* (- id 1) 2)) 1))))
+
+(defn ^:pub ^I32 kw-id [^Blob b ^I32 at ^I32 end]
+  (comment "The keyword id of the bytes `at` to `end` of `b`, trimmed and")
+  (comment "folded as `kw-index` does: the id of the word they are, or 0.")
+  (let [^:mut ^I32 from at
+        ^:mut ^I32 to end]
+    (while (and (< from to) (== (kw-space (blob-u8 b from)) 1))
+      (set from (+ from 1)))
+    (while (and (< from to) (== (kw-space (blob-u8 b (- to 1))) 1))
+      (set to (- to 1)))
+    (if (== from to) (return 0))
+    (let [^I32 n (kw-id-count)
+          ^:mut ^I32 id 1]
+      (while (<= id n)
+        (let [^I32 table (kw-id-table id)
+              ^I32 w (kw-id-word id)]
+          (if (== (kw-word-len table w) (- to from))
+            (let [^:mut ^I32 k 0
+                  ^:mut ^I32 same 1]
+              (while (and (== same 1) (< k (- to from)))
+                (do (if (!= (kw-fold (blob-u8 b (+ from k)))
+                            (kw-word-byte table w k))
+                      (set same 0))
+                    (set k (+ k 1))))
+              (if (== same 1)
+                (return id))))
+          (set id (+ id 1))))
+      (return 0))))
+
+(defn ^:pub ^I32 kw-id-bytes [^Bytes b ^I32 at ^I32 end]
+  (comment "`kw-id` over an owned buffer, which Java and C# would copy to")
+  (comment "view as a blob.")
+  (let [^:mut ^I32 from at
+        ^:mut ^I32 to end]
+    (while (and (< from to) (== (kw-space (bytes-at b from)) 1))
+      (set from (+ from 1)))
+    (while (and (< from to) (== (kw-space (bytes-at b (- to 1))) 1))
+      (set to (- to 1)))
+    (if (== from to) (return 0))
+    (let [^I32 n (kw-id-count)
+          ^:mut ^I32 id 1]
+      (while (<= id n)
+        (let [^I32 table (kw-id-table id)
+              ^I32 w (kw-id-word id)]
+          (if (== (kw-word-len table w) (- to from))
+            (let [^:mut ^I32 k 0
+                  ^:mut ^I32 same 1]
+              (while (and (== same 1) (< k (- to from)))
+                (do (if (!= (kw-fold (bytes-at b (+ from k)))
+                            (kw-word-byte table w k))
+                      (set same 0))
+                    (set k (+ k 1))))
+              (if (== same 1)
+                (return id))))
+          (set id (+ id 1))))
+      (return 0))))
 
 (defn ^:pub ^I32 kwt-footnote-word [] (return 45))
 

@@ -25,6 +25,7 @@ public static class Textfacestest {
             nome.Port.CellsPush(rows, 0);
             nome.Port.CellsPush(rows, 0);
             nome.Port.CellsPush(rows, -1);
+            nome.Port.CellsPush(rows, 0);
             i += 1;
         }
         return 0;
@@ -81,6 +82,7 @@ public static class Textfacestest {
         Put(rows, 0, Usedtext.UsFontFamily(), 0, 4);
         Put(rows, 0, Usedtext.UsFontWeight(), 4, 4);
         Put(rows, 0, Usedtext.UsFontStyle(), 8, 6);
+        Usedtext.UtIdsRefresh(txt, rows);
         nome.Port.AssertEq(Textfaces.TfFontTokens(txt, rows, 0, toks), 27, "nine tokens: four of the family, three semicolons, two words");
         nome.Port.AssertEq(nome.Port.CellsAt(toks, 12), Csstokens.CtSemicolon(), "the family ends at a semicolon");
         nome.Port.AssertEq(nome.Port.CellsAt(toks, 15), Csstokens.CtIdent(), "the weight follows it");
@@ -101,6 +103,7 @@ public static class Textfacestest {
         Put(rows, 0, Usedtext.UsFontWeight(), 0, 3);
         Put(rows, 1, Usedtext.UsFontWeight(), 3, 6);
         Put(rows, 2, Usedtext.UsFontWeight(), 3, 6);
+        Usedtext.UtIdsRefresh(txt, rows);
         Textfaces.TfMemoInit(memo, 4, 0);
         nome.Port.AssertEq(Textfaces.TfWeightOf(txt, rows, nodes, memo, 2), 700 * Fontmatch.FmOne(), "bolder of bolder of 300 is 700");
         nome.Port.AssertEq(Textfaces.TfWeightOf(txt, rows, nodes, memo, 1), 400 * Fontmatch.FmOne(), "bolder of 300 is 400");
@@ -135,6 +138,7 @@ public static class Textfacestest {
         Put(rows, 2, Usedtext.UsFontFamily(), 5, 4);
         Put(rows, 3, Usedtext.UsFontFamily(), 5, 7);
         Put(rows, 3, Usedtext.UsFontWeight(), 1, 4);
+        Usedtext.UtIdsRefresh(txt, rows);
         Textfaces.TfMemoInit(memo, 4, 2);
         nome.Port.AssertEq(Textfaces.TfFaceOf(txt, rows, nodes, ff, fnm, ftx, memo, 0), 1, "A at bold is the 700 face");
         nome.Port.AssertEq(Textfaces.TfFaceOf(txt, rows, nodes, ff, fnm, ftx, memo, 1), 0, "A at the initial weight is the 400 one");
@@ -253,6 +257,7 @@ public static class Textfacestest {
         Put(rows, 3, Usedtext.UsFontStretch(), 22, 3);
         Put(rows, 5, Usedtext.UsFontWeight(), 1, 3);
         Put(rows, 7, Usedtext.UsFontStyle(), 49, 13);
+        Usedtext.UtIdsRefresh(txt, rows);
         int start = nome.Port.CellsLen(rows);
         VkSparse(rows, 4, Usedtext.UsFontVariationSettings(), 25, 20);
         VkSparse(rows, 5, Usedtext.UsFontOpticalSizing(), 45, 4);
@@ -310,6 +315,7 @@ public static class Textfacestest {
         Put(rows, 1, Usedtext.UsFontStyle(), 4, 6);
         Put(rows, 2, Usedtext.UsFontWeight(), 63, 4);
         Put(rows, 3, Usedtext.UsFontWeight(), 1, 3);
+        Usedtext.UtIdsRefresh(txt, rows);
         int start = nome.Port.CellsLen(rows);
         VkSparse(rows, 2, Usedtext.UsFontSynthesisWeight(), 45, 4);
         VkSparse(rows, 3, Usedtext.UsFontSynthesis(), 4, 0);
@@ -363,6 +369,7 @@ public static class Textfacestest {
         Put(rows, 4, Usedtext.UsFontFamily(), 0, 1);
         Put(rows, 4, Usedtext.UsFontWeight(), 1, 4);
         Put(rows, 5, Usedtext.UsFontWeight(), 12, 3);
+        Usedtext.UtIdsRefresh(txt, rows);
         int cut = Textfaces.TfMemoInit(memo, 6, 3);
         int @base = cut - (Textfaces.TfBaseRows() * Textfaces.TfBaseStride());
         while (r < Textfaces.TfBaseRows()) {

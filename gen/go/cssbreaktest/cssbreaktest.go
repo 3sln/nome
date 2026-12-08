@@ -271,7 +271,7 @@ func TestDefaultGuardRetainsIntermediateNowrapAncestors(t *testing.T) {
 	var rows *port.Cells = port.NewCells()
 	var nodes *port.Cells = port.NewCells()
 	var i int32 = 0
-	for i < 1125 {
+	for i < 1500 {
 		port.CellsPush(rows, 0)
 		i += 1
 	}
@@ -283,7 +283,8 @@ func TestDefaultGuardRetainsIntermediateNowrapAncestors(t *testing.T) {
 	port.CellsSet(nodes, 3, -1)
 	port.CellsSet(nodes, 13, 0)
 	port.CellsSet(nodes, 23, 1)
-	port.CellsSet(rows, 379, 6)
+	port.CellsSet(rows, 505, 6)
+	usedtext.UtIdsRefresh(port.TextBlob("nowrap"), rows)
 	port.AssertEq(t, cssbreak.CbChainNeeded(port.TextBlob("nowrap"), rows, nodes, 1, 0), 1, "normal children retain their non-normal common ancestor")
 	port.AssertEq(t, cssbreak.CbChainNeeded(port.TextBlob("nowrap"), rows, nodes, 0, 0), 0, "the caller already checked the paragraph")
 	port.AssertEq(t, cssbreak.CbChainNeeded(port.TextBlob("nowrap"), rows, nodes, -1, 0), 0, "an empty chain needs no optional index")

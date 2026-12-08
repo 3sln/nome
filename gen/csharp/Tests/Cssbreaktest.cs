@@ -260,7 +260,7 @@ public static class Cssbreaktest {
         nome.Port.Cells rows = nome.Port.NewCells();
         nome.Port.Cells nodes = nome.Port.NewCells();
         int i = 0;
-        while (i < 1125) {
+        while (i < 1500) {
             nome.Port.CellsPush(rows, 0);
             i += 1;
         }
@@ -272,7 +272,8 @@ public static class Cssbreaktest {
         nome.Port.CellsSet(nodes, 3, -1);
         nome.Port.CellsSet(nodes, 13, 0);
         nome.Port.CellsSet(nodes, 23, 1);
-        nome.Port.CellsSet(rows, 379, 6);
+        nome.Port.CellsSet(rows, 505, 6);
+        Usedtext.UtIdsRefresh(nome.Port.TextBlob("nowrap"), rows);
         nome.Port.AssertEq(Cssbreak.CbChainNeeded(nome.Port.TextBlob("nowrap"), rows, nodes, 1, 0), 1, "normal children retain their non-normal common ancestor");
         nome.Port.AssertEq(Cssbreak.CbChainNeeded(nome.Port.TextBlob("nowrap"), rows, nodes, 0, 0), 0, "the caller already checked the paragraph");
         nome.Port.AssertEq(Cssbreak.CbChainNeeded(nome.Port.TextBlob("nowrap"), rows, nodes, -1, 0), 0, "an empty chain needs no optional index");

@@ -53,6 +53,7 @@ fn test_anonymous_break_boxes_inherit_counts_without_inheriting_decoration() {
         crate::port::cells_push(rows, 0);
         crate::port::cells_push(rows, 0);
         crate::port::cells_push(rows, -1);
+        crate::port::cells_push(rows, 0);
         i += 1;
     }
     value(rows, 0, us_orphans(), 0, 1);
@@ -63,6 +64,7 @@ fn test_anonymous_break_boxes_inherit_counts_without_inheriting_decoration() {
     value(rows, 1, us_orphans(), 16, 1);
     value(rows, 1, us_widows(), 17, 1);
     value(rows, 1, us_box_decoration_break(), 2, 5);
+    ut_ids_refresh(source, rows);
     crate::port::assert_eq(lb_fill(boxes, kids, nodes, source, rows, out), 4, "every box gets one break row");
     crate::port::assert_eq(bl_break_at(out, 0, bl_before()), bk_page(), "element break values use their exact text spans");
     crate::port::assert_eq(bl_break_at(out, 0, bl_inside()), bk_avoid(), "element avoidance is retained");

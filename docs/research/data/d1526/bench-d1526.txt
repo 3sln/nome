@@ -1,0 +1,34 @@
+# D1526: the keyword id kept with each text -- main e8c645c6 (main2) against D1526 rebased on it (v3).
+# compare.py, one warm-up and 5 alternating rounds, median retired instructions (G) and CPU (s);
+# Go with GOGC=off. Load 4.7-7.4. Raw: bench-d1526.json. No workload's five samples overlap.
+workload           instr main2   instr v3  d instr cpu main2   cpu v3   d cpu bytes
+rust-book12             4.320      4.191   -2.98%    0.334    0.321   -3.9% same
+rust-book48            16.795     16.296   -2.97%    1.291    1.270   -1.6% same
+rust-book192           69.196     67.154   -2.95%    5.340    5.140   -3.7% same
+rust-realistic12        8.360      8.223   -1.63%    0.616    0.609   -1.1% same
+rust-realistic48       33.299     32.807   -1.48%    2.378    2.341   -1.5% same
+rust-mixed             12.087     11.933   -1.28%    0.960    0.964   +0.4% same
+rust-invoices           7.888      7.679   -2.65%    0.604    0.599   -0.9% same
+go-book12               7.208      7.067   -1.96%    0.553    0.538   -2.7% same
+go-book48              27.874     27.310   -2.02%    2.098    2.063   -1.7% same
+go-book192            114.658    112.429   -1.94%    8.675    8.457   -2.5% same
+go-realistic12         14.262     14.160   -0.72%    1.032    1.023   -0.8% same
+go-realistic48         56.865     56.394   -0.83%    4.156    4.099   -1.4% same
+go-mixed               20.721     20.566   -0.75%    1.708    1.714   +0.3% same
+go-invoices            13.563     13.355   -1.53%    1.165    1.162   -0.3% same
+
+# the five rounds' range (G)
+rust-book12        main 4.310-4.326  d1526 4.187-4.192
+rust-book48        main 16.757-16.845  d1526 16.254-16.323
+rust-book192       main 69.176-69.349  d1526 66.980-67.252
+rust-realistic12   main 8.323-8.367  d1526 8.191-8.236
+rust-realistic48   main 33.295-33.313  d1526 32.681-32.816
+rust-mixed         main 12.062-12.138  d1526 11.887-11.960
+rust-invoices      main 7.879-7.899  d1526 7.655-7.699
+go-book12          main 7.207-7.212  d1526 7.066-7.068
+go-book48          main 27.866-27.876  d1526 27.296-27.317
+go-book192         main 114.623-114.711  d1526 112.362-112.611
+go-realistic12     main 14.261-14.265  d1526 14.160-14.164
+go-realistic48     main 56.854-56.868  d1526 56.390-56.399
+go-mixed           main 20.714-20.728  d1526 20.553-20.579
+go-invoices        main 13.560-13.571  d1526 13.352-13.358

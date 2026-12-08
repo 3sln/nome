@@ -65,6 +65,7 @@ fn test_footnote_collection_excludes_text_sharing_the_parent_style() {
     let f1: i32 = ut_at(rows, 1, us_float());
     crate::port::cells_set(rows, f0 + 1, 8);
     crate::port::cells_set(rows, f1 + 1, 8);
+    ut_ids_refresh(&crate::port::text_blob("footnote")[..], rows);
     i = 0;
     while i < (3 * pg_stride()) {
         crate::port::cells_push(pgen, 0);

@@ -61,6 +61,7 @@ func TestAnonymousBreakBoxesInheritCountsWithoutInheritingDecoration(t *testing.
 		port.CellsPush(rows, 0)
 		port.CellsPush(rows, 0)
 		port.CellsPush(rows, -1)
+		port.CellsPush(rows, 0)
 		i += 1
 	}
 	value(rows, 0, usedtext.UsOrphans(), 0, 1)
@@ -71,6 +72,7 @@ func TestAnonymousBreakBoxesInheritCountsWithoutInheritingDecoration(t *testing.
 	value(rows, 1, usedtext.UsOrphans(), 16, 1)
 	value(rows, 1, usedtext.UsWidows(), 17, 1)
 	value(rows, 1, usedtext.UsBoxDecorationBreak(), 2, 5)
+	usedtext.UtIdsRefresh(source, rows)
 	port.AssertEq(t, layoutbreak.LbFill(boxes, kids, nodes, source, rows, out), 4, "every box gets one break row")
 	port.AssertEq(t, blocklayout.BlBreakAt(out, 0, blocklayout.BlBefore()), breaks.BkPage(), "element break values use their exact text spans")
 	port.AssertEq(t, blocklayout.BlBreakAt(out, 0, blocklayout.BlInside()), breaks.BkAvoid(), "element avoidance is retained")

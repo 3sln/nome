@@ -26,6 +26,7 @@ public final class Footpara {
         nome.Port.cellsSet(rows, row, at);
         nome.Port.cellsSet(rows, row + 1, count);
         nome.Port.cellsSet(rows, row + 2, el);
+        nome.Port.cellsSet(rows, row + 3, Kwtable.kwIdBytes(mt, at, at + count));
         return 0;
     }
     public static int fpUnder(nome.Port.Cells nodes, int node, int ancestor) {
@@ -71,7 +72,8 @@ public final class Footpara {
                 writer = node;
             }
             nome.Port.cellsPush(localrows, writer);
-            i += 3;
+            nome.Port.cellsPush(localrows, nome.Port.cellsAt(ar, source + 3));
+            i += Usedtext.utStride();
         }
         return node;
     }
@@ -352,6 +354,7 @@ public final class Footpara {
             nome.Port.cellsPush(localrows, 0);
             nome.Port.cellsPush(localrows, 0);
             nome.Port.cellsPush(localrows, -1);
+            nome.Port.cellsPush(localrows, 0);
         }
         fpRootRow(cpg, cdt, cdx, cdb, t, rows, rel, area, page, prog, mt, localrows);
         if (Usedtext.utDenseLen(rows) < nome.Port.cellsLen(rows)) {

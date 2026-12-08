@@ -12,9 +12,12 @@ use crate::nome::usedtext::*;
 use crate::nome::wm::*;
 
 pub(crate) fn slot(mut rows: &mut crate::port::Cells, at: i32, n: i32, w: i32) -> i32 {
+    // A row's keyword id is written by `ut-ids-refresh` once a builder
+    // below has its text (D1526).
     crate::port::cells_push(rows, at);
     crate::port::cells_push(rows, n);
     crate::port::cells_push(rows, w);
+    crate::port::cells_push(rows, 0);
     return 0;
 }
 pub(crate) fn blank(mut rows: &mut crate::port::Cells, n: i32) -> i32 {
@@ -39,6 +42,7 @@ pub(crate) fn node(mut rows: &mut crate::port::Cells, fs: i32, fsn: i32, fsw: i3
     slot(rows, va, van, -1);
     slot(rows, op, opn, -1);
     blank(rows, ut_slot_count() - 31);
+    ut_ids_refresh(&crate::port::text_blob("medium2em1.5150%20px0.350%42pxsupercalc(1.5)normal+.5e11.5d 3px Middle")[..], rows);
     return 0;
 }
 pub(crate) fn r#box(mut rows: &mut crate::port::Cells, node: i32) -> i32 {
@@ -94,6 +98,7 @@ pub(crate) fn r#box(mut rows: &mut crate::port::Cells, node: i32) -> i32 {
         slot(rows, 0, 0, -1);
     }
     blank(rows, ut_slot_count() - 51);
+    ut_ids_refresh(&crate::port::text_blob("auto10%calc(10% + 2px)5pxthinTHICKsolidnone50%calc(100% - 20px)min-content2em")[..], rows);
     return 0;
 }
 pub(crate) fn boxfill(rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut lens: &mut crate::port::Cells) -> i32 {
@@ -352,6 +357,7 @@ pub(crate) fn remaining(mut rows: &mut crate::port::Cells) -> i32 {
     slot(rows, 0, 0, 10);
     slot(rows, 0, 0, 11);
     blank(rows, ut_slot_count() - 66);
+    ut_ids_refresh(&crate::port::text_blob("10pxauto20%5px30px8pxnormal40px2pxcalc(10% + 3px)")[..], rows);
     return 0;
 }
 pub(crate) fn remainingfill(rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut lens: &mut crate::port::Cells) -> i32 {
@@ -398,6 +404,7 @@ pub(crate) fn bgsize(mut rows: &mut crate::port::Cells) -> i32 {
     blank(rows, 75);
     slot(rows, 0, 29, -1);
     blank(rows, ut_slot_count() - 76);
+    ut_ids_refresh(&crate::port::text_blob("30px 20%,cover,10px,auto 15px")[..], rows);
     return 0;
 }
 #[test]
@@ -432,6 +439,7 @@ pub(crate) fn bgpos(mut rows: &mut crate::port::Cells) -> i32 {
     blank(rows, 76);
     slot(rows, 0, 76, -1);
     blank(rows, ut_slot_count() - 77);
+    ut_ids_refresh(&crate::port::text_blob("right,bottom,10px,20px 30%,bottom right,right 10px bottom 20px,bottom center")[..], rows);
     return 0;
 }
 #[test]
@@ -498,6 +506,7 @@ pub(crate) fn radii(mut rows: &mut crate::port::Cells) -> i32 {
     slot(rows, 12, 0, -1);
     slot(rows, 12, 2, -1);
     blank(rows, ut_slot_count() - 84);
+    ut_ids_refresh(&crate::port::text_blob("10px 20%15px5%")[..], rows);
     return 0;
 }
 #[test]

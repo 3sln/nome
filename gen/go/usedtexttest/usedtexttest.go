@@ -25,10 +25,12 @@ import (
 
 func span(rows *port.Cells, at int32, n int32) int32 {
 	// One (node, slot) row: start, length, and -1 for the writer --
-	// the node itself, which no keyword here cares about (D1038).
+	// the node itself, which no keyword here cares about (D1038) --
+	// and a keyword id `ut-ids-refresh` writes once the rows are built.
 	port.CellsPush(rows, at)
 	port.CellsPush(rows, n)
 	port.CellsPush(rows, -1)
+	port.CellsPush(rows, 0)
 	return 0
 }
 
@@ -85,6 +87,7 @@ func table(rows *port.Cells) int32 {
 	span(rows, 0, 0)
 	span(rows, 0, 0)
 	pad(rows, usedtext.UtSlotCount()-10)
+	usedtext.UtIdsRefresh(port.TextBlob("preservenowraprightrtlautouppercase full-widthbidi-overrideLeftinline-flexabsolute"), rows)
 	return 0
 }
 
@@ -271,6 +274,7 @@ func TestBorderStyle(t *testing.T) {
 	var rows *port.Cells = port.NewCells()
 	var text []byte = port.TextBlob("solidbogus")
 	node24(rows, 0, 5, 5, 5, 0, 0, 0, 0, 0, 0, 0, 0)
+	usedtext.UtIdsRefresh(text, rows)
 	port.AssertEq(t, usedtext.UtBorderStyle(text, rows, 0, usedtext.UsBorderTopStyle()), border.BdSolid(), "solid")
 	port.AssertEq(t, usedtext.UtBorderStyle(text, rows, 0, usedtext.UsBorderLeftStyle()), border.BdNone(), "an unrecognised word is none")
 	port.AssertEq(t, usedtext.UtBorderStyle(text, rows, 0, usedtext.UsColumnRuleStyle()), border.BdNone(), "an empty slot is none too")
@@ -291,6 +295,7 @@ func TestFlexAlign(t *testing.T) {
 	node24(rows, 0, 0, 0, 0, 14, 6, 0, 0, 0, 0, 0, 0)
 	node24(rows, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
 	node24(rows, 0, 0, 0, 0, 20, 6, 0, 0, 0, 0, 0, 0)
+	usedtext.UtIdsRefresh(text, rows)
 	dom.AppendChild(nodes, c1, c0)
 	dom.AppendChild(nodes, c1, c4)
 	port.AssertEq(t, usedtext.UtFlexAlign(text, rows, nodes, c0), flexcross.CaBaseline(), "an empty align-self looks at the parent's align-items")
@@ -305,6 +310,7 @@ func TestWritingModeAndBoxDecorationBreak(t *testing.T) {
 	node24(rows, 0, 0, 0, 0, 0, 0, 0, 0, 0, 11, 0, 0)
 	node24(rows, 0, 0, 0, 0, 0, 0, 0, 0, 11, 11, 27, 5)
 	node24(rows, 0, 0, 0, 0, 0, 0, 0, 0, 22, 5, 0, 0)
+	usedtext.UtIdsRefresh(text, rows)
 	port.AssertEq(t, usedtext.UtWritingMode(text, rows, 0), wm.WmVerticalRl(), "vertical-rl")
 	port.AssertEq(t, usedtext.UtWritingMode(text, rows, 1), wm.WmSidewaysLr(), "sideways-lr")
 	port.AssertEq(t, usedtext.UtWritingMode(text, rows, 2), wm.WmHorizontalTb(), "an unrecognised word is horizontal-tb")
@@ -351,6 +357,7 @@ func colourtable(rows *port.Cells) int32 {
 	span(rows, 0, 0)
 	span(rows, 0, 0)
 	pad(rows, usedtext.UtSlotCount()-74)
+	usedtext.UtIdsRefresh(port.TextBlob("redcurrentcolor#336699bogus"), rows)
 	return 0
 }
 
@@ -441,6 +448,7 @@ func TestBgRepeatHalf(t *testing.T) {
 	pad(rows, usedtext.UsBackgroundRepeat())
 	span(rows, 0, 32)
 	pad(rows, usedtext.UtSlotCount()-(usedtext.UsBackgroundRepeat()+1))
+	usedtext.UtIdsRefresh(text, rows)
 	port.AssertEq(t, usedtext.UtBgRepeatHalf(text, rows, item, 0, 0, 0), background.BgRepeat(), "repeat-x's x axis repeats")
 	port.AssertEq(t, usedtext.UtBgRepeatHalf(text, rows, item, 0, 0, 1), background.BgNoRepeat(), "repeat-x's y axis does not")
 	port.AssertEq(t, usedtext.UtBgRepeatHalf(text, rows, item, 0, 1, 0), background.BgNoRepeat(), "no-repeat space's first word, its x axis")
@@ -459,6 +467,7 @@ func TestBoxCode(t *testing.T) {
 	pad(rows, usedtext.UsBackgroundOrigin())
 	span(rows, 0, 43)
 	pad(rows, usedtext.UtSlotCount()-(usedtext.UsBackgroundOrigin()+1))
+	usedtext.UtIdsRefresh(text, rows)
 	port.AssertEq(t, usedtext.UtBoxCode(text, rows, item, 0, usedtext.UsBackgroundOrigin(), 0, clip.CpPadding()), clip.CpPadding(), "layer 0: padding-box")
 	port.AssertEq(t, usedtext.UtBoxCode(text, rows, item, 0, usedtext.UsBackgroundOrigin(), 1, clip.CpPadding()), clip.CpContent(), "layer 1: content-box")
 	port.AssertEq(t, usedtext.UtBoxCode(text, rows, item, 0, usedtext.UsBackgroundOrigin(), 2, clip.CpPadding()), clip.CpBorder(), "layer 2: border-box")
@@ -475,6 +484,7 @@ func TestBoxCodeLast(t *testing.T) {
 	pad(rows, usedtext.UsBackgroundClip())
 	span(rows, 0, 23)
 	pad(rows, usedtext.UtSlotCount()-(usedtext.UsBackgroundClip()+1))
+	usedtext.UtIdsRefresh(text, rows)
 	port.AssertEq(t, usedtext.UtBoxCodeLast(text, rows, item, 0, usedtext.UsBackgroundClip(), clip.CpBorder()), clip.CpPadding(), "the LAST item, not the first")
 }
 

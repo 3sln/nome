@@ -213,7 +213,7 @@ fn test_math_fallback_constants() {
 fn test_math_sparse_properties_preserve_html_stride() {
     let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut i: i32 = 0;
-    while i < 750 {
+    while i < 1000 {
         crate::port::cells_push(rows, 0);
         i += 1;
     }
@@ -227,13 +227,13 @@ fn test_math_sparse_properties_preserve_html_stride() {
     crate::port::cells_push(rows, 24);
     crate::port::cells_push(rows, 1);
     crate::port::cells_push(rows, 1);
-    crate::port::cells_push(rows, 750);
+    crate::port::cells_push(rows, 1000);
     crate::port::cells_push(rows, 2);
     crate::port::cells_push(rows, -1156001);
     crate::port::assert_eq(ut_slot_count(), 125, "MathML-free dense style table unchanged");
-    crate::port::assert_eq(ut_at(rows, 1, 0), 375, "existing dense row");
-    crate::port::assert_eq(ut_at(rows, 1, us_math_style()), 752, "sparse math-style triple");
-    crate::port::assert_eq(ut_at(rows, 1, us_math_depth()), 757, "sparse math-depth triple");
+    crate::port::assert_eq(ut_at(rows, 1, 0), 500, "existing dense row");
+    crate::port::assert_eq(ut_at(rows, 1, us_math_style()), 1002, "sparse math-style triple");
+    crate::port::assert_eq(ut_at(rows, 1, us_math_depth()), 1007, "sparse math-depth triple");
     crate::port::assert_eq(ut_at(rows, 0, us_math_style()), -1, "no math property for HTML node");
 }
 #[test]
@@ -254,19 +254,19 @@ fn test_math_production_mode_is_observable() {
 fn test_math_many_sparse_rows_do_not_invent_dom_nodes() {
     let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut i: i32 = 0;
-    while i < 750 {
+    while i < 1000 {
         crate::port::cells_push(rows, 0);
         i += 1;
     }
-    crate::port::assert_eq(ut_dense_len(rows), 750, "ordinary dense arena");
-    while i < 1200 {
+    crate::port::assert_eq(ut_dense_len(rows), 1000, "ordinary dense arena");
+    while i < 1450 {
         crate::port::cells_push(rows, 0);
         i += 1;
     }
-    crate::port::cells_push(rows, 750);
+    crate::port::cells_push(rows, 1000);
     crate::port::cells_push(rows, 90);
     crate::port::cells_push(rows, -1156001);
-    crate::port::assert_eq(ut_dense_len(rows), 750, "large sparse footer cannot count as another dense node");
+    crate::port::assert_eq(ut_dense_len(rows), 1000, "large sparse footer cannot count as another dense node");
     crate::port::assert_eq(ut_node_count(rows), 2, "host cache guards see only real dense nodes");
 }
 pub(crate) fn mt_layout_font(mut out: &mut Vec<u8>) -> &[u8] {

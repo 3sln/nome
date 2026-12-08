@@ -1433,6 +1433,7 @@ pub(crate) fn mg_row_bytes(mut rows: &mut crate::port::Cells, mut mt: &mut Vec<u
     crate::port::cells_push(rows, at);
     crate::port::cells_push(rows, (v).len() as i32);
     crate::port::cells_push(rows, writer);
+    crate::port::cells_push(rows, kw_id_bytes(v, 0, (v).len() as i32));
     return 0;
 }
 pub(crate) fn mg_row_copy(mut rows: &mut crate::port::Cells, node: i32, slot: i32, writer: i32) -> i32 {
@@ -1448,14 +1449,16 @@ pub(crate) fn mg_row_copy(mut rows: &mut crate::port::Cells, node: i32, slot: i3
     crate::port::cells_push(rows, at);
     crate::port::cells_push(rows, tlen);
     crate::port::cells_push(rows, w);
+    crate::port::cells_push(rows, crate::port::cells_at(rows, i + 3));
     return 0;
 }
 pub(crate) fn mg_row_initial(mut rows: &mut crate::port::Cells, mut mt: &mut Vec<u8>, mut icache: &mut crate::port::Cells, slot: i32, writer: i32) -> i32 {
-    // The slot's initial value, its bytes put in `mt` once a pass.
-    while crate::port::cells_len(icache) < (ut_slot_count() * 2) {
+    // The slot's initial value, its bytes put in `mt` once a pass;
+    // `icache` keeps its start, length and keyword id a slot.
+    while crate::port::cells_len(icache) < (ut_slot_count() * 3) {
         crate::port::cells_push(icache, -1);
     }
-    if crate::port::cells_at(icache, slot * 2) < 0 {
+    if crate::port::cells_at(icache, slot * 3) < 0 {
         let iv: &mut Vec<u8> = &mut Vec::<u8>::new();
         let at: i32 = (mt).len() as i32;
         su_initial_text(ut_slot_row(slot), iv);
@@ -1465,12 +1468,14 @@ pub(crate) fn mg_row_initial(mut rows: &mut crate::port::Cells, mut mt: &mut Vec
             crate::port::bytes_push(mt, c);
             i += 1;
         }
-        crate::port::cells_set(icache, slot * 2, at);
-        crate::port::cells_set(icache, (slot * 2) + 1, (iv).len() as i32);
+        crate::port::cells_set(icache, slot * 3, at);
+        crate::port::cells_set(icache, (slot * 3) + 1, (iv).len() as i32);
+        crate::port::cells_set(icache, (slot * 3) + 2, kw_id_bytes(iv, 0, (iv).len() as i32));
     }
-    crate::port::cells_push(rows, crate::port::cells_at(icache, slot * 2));
-    crate::port::cells_push(rows, crate::port::cells_at(icache, (slot * 2) + 1));
+    crate::port::cells_push(rows, crate::port::cells_at(icache, slot * 3));
+    crate::port::cells_push(rows, crate::port::cells_at(icache, (slot * 3) + 1));
     crate::port::cells_push(rows, writer);
+    crate::port::cells_push(rows, crate::port::cells_at(icache, (slot * 3) + 2));
     return 0;
 }
 pub(crate) fn mg_word_row(mut rows: &mut crate::port::Cells, mut mt: &mut Vec<u8>, w: i32, writer: i32) -> i32 {
@@ -1710,6 +1715,7 @@ pub(crate) fn mg_clone_rows(t: &[u8], rows: &mut crate::port::Cells, mut mrows: 
             } else {
                 crate::port::cells_push(mrows, mg_pair_of(pairs, w, top));
             }
+            crate::port::cells_push(mrows, crate::port::cells_at(rows, i + 3));
         }
         s += 1;
     }

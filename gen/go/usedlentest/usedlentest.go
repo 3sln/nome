@@ -18,9 +18,12 @@ import (
 )
 
 func slot(rows *port.Cells, at int32, n int32, w int32) int32 {
+	// A row's keyword id is written by `ut-ids-refresh` once a builder
+	// below has its text (D1526).
 	port.CellsPush(rows, at)
 	port.CellsPush(rows, n)
 	port.CellsPush(rows, w)
+	port.CellsPush(rows, 0)
 	return 0
 }
 
@@ -47,6 +50,7 @@ func node(rows *port.Cells, fs int32, fsn int32, fsw int32, lh int32, lhn int32,
 	slot(rows, va, van, -1)
 	slot(rows, op, opn, -1)
 	blank(rows, usedtext.UtSlotCount()-31)
+	usedtext.UtIdsRefresh(port.TextBlob("medium2em1.5150%20px0.350%42pxsupercalc(1.5)normal+.5e11.5d 3px Middle"), rows)
 	return 0
 }
 
@@ -103,6 +107,7 @@ func box(rows *port.Cells, node int32) int32 {
 		slot(rows, 0, 0, -1)
 	}
 	blank(rows, usedtext.UtSlotCount()-51)
+	usedtext.UtIdsRefresh(port.TextBlob("auto10%calc(10% + 2px)5pxthinTHICKsolidnone50%calc(100% - 20px)min-content2em"), rows)
 	return 0
 }
 
@@ -371,6 +376,7 @@ func remaining(rows *port.Cells) int32 {
 	slot(rows, 0, 0, 10)
 	slot(rows, 0, 0, 11)
 	blank(rows, usedtext.UtSlotCount()-66)
+	usedtext.UtIdsRefresh(port.TextBlob("10pxauto20%5px30px8pxnormal40px2pxcalc(10% + 3px)"), rows)
 	return 0
 }
 
@@ -420,6 +426,7 @@ func bgsize(rows *port.Cells) int32 {
 	blank(rows, 75)
 	slot(rows, 0, 29, -1)
 	blank(rows, usedtext.UtSlotCount()-76)
+	usedtext.UtIdsRefresh(port.TextBlob("30px 20%,cover,10px,auto 15px"), rows)
 	return 0
 }
 
@@ -455,6 +462,7 @@ func bgpos(rows *port.Cells) int32 {
 	blank(rows, 76)
 	slot(rows, 0, 76, -1)
 	blank(rows, usedtext.UtSlotCount()-77)
+	usedtext.UtIdsRefresh(port.TextBlob("right,bottom,10px,20px 30%,bottom right,right 10px bottom 20px,bottom center"), rows)
 	return 0
 }
 
@@ -522,6 +530,7 @@ func radii(rows *port.Cells) int32 {
 	slot(rows, 12, 0, -1)
 	slot(rows, 12, 2, -1)
 	blank(rows, usedtext.UtSlotCount()-84)
+	usedtext.UtIdsRefresh(port.TextBlob("10px 20%15px5%"), rows)
 	return 0
 }
 

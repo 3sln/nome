@@ -36,7 +36,7 @@
             [nome.lu :refer [lu-from-px lu-scale]]
             [nome.geom :refer [gm-block-size gm-inline-size]]
             [nome.adjoin :refer [af-push af-set af-at af-dir af-overflow af-bfc af-flow aj-new-bfc af-height-auto af-height-zero af-stride]]
-            [nome.usedtext :refer [ut-text-orientation ut-clamp-continue us-visibility ut-legacy-flexbox ut-container-type ut-word ut-from ut-to ut-blank ut-has-byte
+            [nome.usedtext :refer [ut-row-kw ut-text-orientation ut-clamp-continue us-visibility ut-legacy-flexbox ut-container-type ut-word ut-from ut-to ut-blank ut-has-byte
                                    us-min-height us-min-width us-max-width ut-integer ut-writer ut-flex-align ut-items-align
                                    us-flex-grow us-flex-shrink us-flex-basis
                                    us-flex-direction us-justify-content
@@ -71,7 +71,7 @@
                                   kwt-box-length kwt-box-sizing kwt-overflow kwt-clear
                                   kwt-out-of-flow kwt-float-side
                                   kwt-flex-or-grid kw-trim-left kw-word-end
-                                  kw-index kw-index-cells kwt-display-word
+                                  kw-index kw-of-id kw-index-cells kwt-display-word
                                   kwt-replaced-attr]]
             [nome.cssvalues :refer [number-value ctx-fill]]
             [nome.csstokens :refer [css-tokenize-range]]
@@ -644,6 +644,15 @@
 
 (defn ^:pub ^I32 lo-grid-flow [^Blob t ^Cells rows ^I32 el]
   (comment "`grid-auto-flow` as two bits (D969): 1 `dense`, 2 `column`.")
+  (comment "D1526: a text that is one keyword is that word alone.")
+  (let [^I32 gi (ut-at rows el (us-grid-auto-flow))]
+    (if (>= gi 0)
+      (let [^I32 gid (ut-row-kw t rows gi (us-grid-auto-flow))]
+        (if (> gid 0)
+          (let [^I32 one (kw-of-id (kwt-grid-flow) gid)]
+            (if (== one 2) (return 1))
+            (if (== one 1) (return 2))
+            (return 0))))))
   (let [^:mut ^I32 at (ut-from t rows el (us-grid-auto-flow))
         ^I32 to (ut-to t rows el (us-grid-auto-flow))
         ^:mut ^I32 bits 0]

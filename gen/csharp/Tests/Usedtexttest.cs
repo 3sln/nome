@@ -7,10 +7,12 @@ namespace nome;
 public static class Usedtexttest {
     internal static int Span(nome.Port.Cells rows, int at, int n) {
         // One (node, slot) row: start, length, and -1 for the writer --
-        // the node itself, which no keyword here cares about (D1038).
+        // the node itself, which no keyword here cares about (D1038) --
+        // and a keyword id `ut-ids-refresh` writes once the rows are built.
         nome.Port.CellsPush(rows, at);
         nome.Port.CellsPush(rows, n);
         nome.Port.CellsPush(rows, -1);
+        nome.Port.CellsPush(rows, 0);
         return 0;
     }
     internal static int Pad(nome.Port.Cells rows, int n) {
@@ -65,6 +67,7 @@ public static class Usedtexttest {
         Span(rows, 0, 0);
         Span(rows, 0, 0);
         Pad(rows, Usedtext.UtSlotCount() - 10);
+        Usedtext.UtIdsRefresh(nome.Port.TextBlob("preservenowraprightrtlautouppercase full-widthbidi-overrideLeftinline-flexabsolute"), rows);
         return 0;
     }
     internal static int Ws(nome.Port.Cells rows, int el) {
@@ -241,6 +244,7 @@ public static class Usedtexttest {
         nome.Port.Cells rows = nome.Port.NewCells();
         byte[] text = nome.Port.TextBlob("solidbogus");
         Node24(rows, 0, 5, 5, 5, 0, 0, 0, 0, 0, 0, 0, 0);
+        Usedtext.UtIdsRefresh(text, rows);
         nome.Port.AssertEq(Usedtext.UtBorderStyle(text, rows, 0, Usedtext.UsBorderTopStyle()), Border.BdSolid(), "solid");
         nome.Port.AssertEq(Usedtext.UtBorderStyle(text, rows, 0, Usedtext.UsBorderLeftStyle()), Border.BdNone(), "an unrecognised word is none");
         nome.Port.AssertEq(Usedtext.UtBorderStyle(text, rows, 0, Usedtext.UsColumnRuleStyle()), Border.BdNone(), "an empty slot is none too");
@@ -261,6 +265,7 @@ public static class Usedtexttest {
         Node24(rows, 0, 0, 0, 0, 14, 6, 0, 0, 0, 0, 0, 0);
         Node24(rows, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
         Node24(rows, 0, 0, 0, 0, 20, 6, 0, 0, 0, 0, 0, 0);
+        Usedtext.UtIdsRefresh(text, rows);
         Dom.AppendChild(nodes, c1, c0);
         Dom.AppendChild(nodes, c1, c4);
         nome.Port.AssertEq(Usedtext.UtFlexAlign(text, rows, nodes, c0), Flexcross.CaBaseline(), "an empty align-self looks at the parent's align-items");
@@ -275,6 +280,7 @@ public static class Usedtexttest {
         Node24(rows, 0, 0, 0, 0, 0, 0, 0, 0, 0, 11, 0, 0);
         Node24(rows, 0, 0, 0, 0, 0, 0, 0, 0, 11, 11, 27, 5);
         Node24(rows, 0, 0, 0, 0, 0, 0, 0, 0, 22, 5, 0, 0);
+        Usedtext.UtIdsRefresh(text, rows);
         nome.Port.AssertEq(Usedtext.UtWritingMode(text, rows, 0), Wm.WmVerticalRl(), "vertical-rl");
         nome.Port.AssertEq(Usedtext.UtWritingMode(text, rows, 1), Wm.WmSidewaysLr(), "sideways-lr");
         nome.Port.AssertEq(Usedtext.UtWritingMode(text, rows, 2), Wm.WmHorizontalTb(), "an unrecognised word is horizontal-tb");
@@ -320,6 +326,7 @@ public static class Usedtexttest {
         Span(rows, 0, 0);
         Span(rows, 0, 0);
         Pad(rows, Usedtext.UtSlotCount() - 74);
+        Usedtext.UtIdsRefresh(nome.Port.TextBlob("redcurrentcolor#336699bogus"), rows);
         return 0;
     }
     internal static int Cw(nome.Port.Cells rows, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells @out, int el, int slot) {
@@ -409,6 +416,7 @@ public static class Usedtexttest {
         Pad(rows, Usedtext.UsBackgroundRepeat());
         Span(rows, 0, 32);
         Pad(rows, Usedtext.UtSlotCount() - (Usedtext.UsBackgroundRepeat() + 1));
+        Usedtext.UtIdsRefresh(text, rows);
         nome.Port.AssertEq(Usedtext.UtBgRepeatHalf(text, rows, item, 0, 0, 0), Background.BgRepeat(), "repeat-x's x axis repeats");
         nome.Port.AssertEq(Usedtext.UtBgRepeatHalf(text, rows, item, 0, 0, 1), Background.BgNoRepeat(), "repeat-x's y axis does not");
         nome.Port.AssertEq(Usedtext.UtBgRepeatHalf(text, rows, item, 0, 1, 0), Background.BgNoRepeat(), "no-repeat space's first word, its x axis");
@@ -427,6 +435,7 @@ public static class Usedtexttest {
         Pad(rows, Usedtext.UsBackgroundOrigin());
         Span(rows, 0, 43);
         Pad(rows, Usedtext.UtSlotCount() - (Usedtext.UsBackgroundOrigin() + 1));
+        Usedtext.UtIdsRefresh(text, rows);
         nome.Port.AssertEq(Usedtext.UtBoxCode(text, rows, item, 0, Usedtext.UsBackgroundOrigin(), 0, Clip.CpPadding()), Clip.CpPadding(), "layer 0: padding-box");
         nome.Port.AssertEq(Usedtext.UtBoxCode(text, rows, item, 0, Usedtext.UsBackgroundOrigin(), 1, Clip.CpPadding()), Clip.CpContent(), "layer 1: content-box");
         nome.Port.AssertEq(Usedtext.UtBoxCode(text, rows, item, 0, Usedtext.UsBackgroundOrigin(), 2, Clip.CpPadding()), Clip.CpBorder(), "layer 2: border-box");
@@ -443,6 +452,7 @@ public static class Usedtexttest {
         Pad(rows, Usedtext.UsBackgroundClip());
         Span(rows, 0, 23);
         Pad(rows, Usedtext.UtSlotCount() - (Usedtext.UsBackgroundClip() + 1));
+        Usedtext.UtIdsRefresh(text, rows);
         nome.Port.AssertEq(Usedtext.UtBoxCodeLast(text, rows, item, 0, Usedtext.UsBackgroundClip(), Clip.CpBorder()), Clip.CpPadding(), "the LAST item, not the first");
     }
     internal static int RegionOf(byte[] v) {

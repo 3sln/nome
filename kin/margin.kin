@@ -78,7 +78,7 @@
                                    us-background-color us-background-position us-border-top-color]]
             [nome.usedtext :refer [ut-bg-repeat-half ut-footnote]]
             [nome.valuelist :refer [vl-item]]
-            [nome.kwtable :refer [kw-index kwt-bg-attachment]]
+            [nome.kwtable :refer [kw-index kw-id-bytes kwt-bg-attachment]]
             [nome.substitute :refer [su-initial-text]]
             [nome.usedlen :refer [ul-count ul-stride ul-bg-size-half ul-bg-position-of ul-lh-known ul-normal-guess ul-sort ul-line-height ul-lh-unit]]
             [nome.background :refer [bg-layer]]
@@ -1145,8 +1145,9 @@
 
 ;; ------------------------------------------------------ the computed rows
 ;;
-;; THE ROWS ARE THE COMPUTED-TEXT TABLE'S (D1034), three cells a slot: where
-;; the text starts in `mt`, how long it is, and the node it was written on.
+;; THE ROWS ARE THE COMPUTED-TEXT TABLE'S (D1034), `ut-stride` cells a slot:
+;; where the text starts in `mt`, how long it is, the node it was written on
+;; and its keyword id (D1526).
 
 (defn ^I32 mg-row-bytes [^:mut ^Cells rows ^:mut ^Bytes mt ^Bytes v
                          ^I32 writer]
@@ -1159,6 +1160,7 @@
     (cells-push rows at)
     (cells-push rows (bytes-len v))
     (cells-push rows writer)
+    (cells-push rows (kw-id-bytes v 0 (bytes-len v)))
     (return 0)))
 
 (defn ^I32 mg-row-copy [^:mut ^Cells rows ^I32 node ^I32 slot ^I32 writer]
@@ -1173,14 +1175,16 @@
     (cells-push rows at)
     (cells-push rows tlen)
     (cells-push rows w)
+    (cells-push rows (cells-at rows (+ i 3)))
     (return 0)))
 
 (defn ^I32 mg-row-initial [^:mut ^Cells rows ^:mut ^Bytes mt
                            ^:mut ^Cells icache ^I32 slot ^I32 writer]
-  (comment "The slot's initial value, its bytes put in `mt` once a pass.")
-  (while (< (cells-len icache) (* (ut-slot-count) 2))
+  (comment "The slot's initial value, its bytes put in `mt` once a pass;")
+  (comment "`icache` keeps its start, length and keyword id a slot.")
+  (while (< (cells-len icache) (* (ut-slot-count) 3))
     (cells-push icache -1))
-  (if (< (cells-at icache (* slot 2)) 0)
+  (if (< (cells-at icache (* slot 3)) 0)
     (let [^Bytes iv (new-bytes)
           ^I32 at (bytes-len mt)]
       (su-initial-text (ut-slot-row slot) iv)
@@ -1189,11 +1193,13 @@
           (let [^I32 c (bytes-at iv i)]
             (bytes-push mt c)
             (set i (+ i 1)))))
-      (cells-set icache (* slot 2) at)
-      (cells-set icache (+ (* slot 2) 1) (bytes-len iv))))
-  (cells-push rows (cells-at icache (* slot 2)))
-  (cells-push rows (cells-at icache (+ (* slot 2) 1)))
+      (cells-set icache (* slot 3) at)
+      (cells-set icache (+ (* slot 3) 1) (bytes-len iv))
+      (cells-set icache (+ (* slot 3) 2) (kw-id-bytes iv 0 (bytes-len iv)))))
+  (cells-push rows (cells-at icache (* slot 3)))
+  (cells-push rows (cells-at icache (+ (* slot 3) 1)))
   (cells-push rows writer)
+  (cells-push rows (cells-at icache (+ (* slot 3) 2)))
   (return 0))
 
 (defn ^I32 mg-word-row [^:mut ^Cells rows ^:mut ^Bytes mt ^I32 w
@@ -1386,7 +1392,8 @@
             (cells-push mrows tl)
             (if (== w orig)
               (cells-push mrows c)
-              (cells-push mrows (mg-pair-of pairs w top)))))
+              (cells-push mrows (mg-pair-of pairs w top)))
+            (cells-push mrows (cells-at rows (+ i 3)))))
         (set s (+ s 1))))
     (return 0)))
 

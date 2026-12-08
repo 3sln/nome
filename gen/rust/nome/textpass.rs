@@ -354,6 +354,21 @@ pub fn tp_decoration_lines(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> 
     if i < 0 {
         return 0;
     }
+    // D1526: a text that is one keyword is that word alone.
+    let id: i32 = ut_row_kw(t, rows, i, us_text_decoration_line());
+    if id > 0 {
+        let one: i32 = kw_of_id(kwt_decoration_line(), id);
+        if one == 0 {
+            return 1;
+        }
+        if one == 1 {
+            return 2;
+        }
+        if one == 2 {
+            return 4;
+        }
+        return 0;
+    }
     let from: i32 = crate::port::cells_at(rows, i);
     let to: i32 = from + crate::port::cells_at(rows, i + 1);
     let mut at: i32 = from;

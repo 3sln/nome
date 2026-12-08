@@ -2060,3 +2060,125 @@ No code changed.
   blob, which is the expensive half §19.2 named.
 - **The second frame model** (§19.4) and **the frame-path layout** (§19.5)
   stand.
+
+## 21. The keyword id kept with each text (D1526)
+
+§20 measured the fourth dense-row cell against no gain and returned the
+decision; the owner's coordinator read §20.3 (the small documents spend as
+large a share on `ut-word`'s calls as the books) as a projected net gain on
+every workload and asked for the id built, landed only if the final build is
+fewer instructions on EVERY workload, Rust and Go, and byte-identical. Data
+in [data/d1526/](data/d1526/).
+
+### 21.1 The build
+
+- **The ids.** `nome.lang/keywords` numbers every distinct word of every
+  table from 1 in the order it first appears (0 is no word: 242 distinct words
+  over 77 tables) and lays out after the words each id's first (table,
+  index) and a map, a row of `D + 1` a table, from an id to the word's index
+  in that table or -1 (`kw-words` grows from 3,551 to 22,749 cells). The
+  layout's header names where the map starts and its row width, so
+  `kw-of-id` is three reads. `kw-id` (over a blob) and `kw-id-bytes` (over an
+  owned buffer, which Java and C# would copy to view) trim and fold as
+  `kw-index` does and answer the id of the word the span equals. So
+  `kw-of-id table (kw-id text)` is `kw-index text table` for every table: the
+  id names the one word the trimmed, folded text can equal, and a table holds
+  that word at the index `kw-index`'s walk finds first, or not at all.
+- **The fourth cell.** `ut-stride` is 4: start, length, writer, keyword id.
+  `su-intern`'s chain record is (start, length, next, id), the id -1 until
+  `su-fill` asks it, once a distinct text, over the text's length without
+  its registered-length suffix (the length the row carries).
+  Every producer writes the cell: `su-fill`'s dense loop (from the record),
+  `sy-copy` (the representative's), `mg-row-bytes` (`kw-id-bytes` of the
+  value), `mg-row-initial` (its cache grows to (start, length, id) a slot),
+  `mg-row-copy` and `mg-clone-rows` (the source row's), `fp-root-row` (the
+  margin rows') and its area padding (0); and every rewrite of a dense row's
+  text writes it again: `fp-word`, and `ul-settle` after `ul-settle-row`
+  settles a dense row. The sparse rows keep five cells and no id.
+- **The readers.** `ut-word` reads `kw-of-id` of the cell (`ut-row-word`; a
+  slot past the dense 125 still asks `kw-index`), so every one of its callers
+  and `ut-word-memo`'s (whose memo is no longer written) are converted at
+  once. Of the direct `kw-index` callers, those that ask a row's whole text
+  read the id: `ul-word` (box-length, 5.4 million calls a book192), `ul-align`,
+  `ut-writing-mode` and `ut-text-combine-upright`; two that walk a text's
+  words (`tp-decoration-lines`, `lo-grid-flow`) take a text that is one
+  keyword from its id (`ut-row-kw`) and walk only the rest. Callers that ask
+  a word inside a list (`background-*`, `text-autospace`, positions) are
+  unchanged.
+- **Tests.** The ten test builders that wrote three cells a row write four,
+  and `ut-ids-refresh` writes their ids once a builder has its text;
+  `cssbreaktest` and `mathtest`'s literal offsets (1125, 750) are four-cell.
+
+### 21.2 Laws, the check build, mutants
+
+- `kwtabletest`'s `test-a-keyword-id-answers-kw-index-for-every-table`: every
+  word of every table, upper-cased with white space around, has an id whose
+  `kw-of-id` is `kw-index` of the same span for all 77 tables, and the word
+  with a byte more has id 0, every table's -1; `kw-id-bytes` agrees with
+  `kw-id`; each id's own word is that id.
+- `substitutetest`'s `test-every-filled-row-holds-its-keyword-id`: three
+  siblings of one style class (two copied by `sy-copy`) under a flex parent,
+  `su-fill`ed: no dense row's id differs from `kw-id` of its text
+  (`ut-ids-wrong`), and copied, resolved and initial rows read their words
+  from it. `test-the-margin-root-rows-hold-their-keyword-ids`: the same for
+  `mg-root-rows`' rows, twice (the initial values' cache).
+- **The check build** ([checkbuild.py](data/d1526/checkbuild.py)):
+  `ut-row-word` and `ut-row-kw` also ask `kw-index` / `kw-id` of the row's
+  text and on any disagreement read cell -1,000,000 of an empty arena (a
+  panic or an index exception in every host). Its remote inventory against
+  main (run 48081517639): PASS, 1,799 inputs, 0 changed, the four hosts agree
+  ([inventory-summary-check-build.json](data/d1526/inventory-summary-check-build.json)),
+  so no id read on the corpus disagreed with the walk.
+- Eight mutants, all RED in `bb unit` ([mutations.txt](data/d1526/mutations.txt)):
+  `su-fill` writing 0, `sy-copy` dropping the id, the intern record never
+  asked, `kw-id` not folding, `kw-of-id` one id off, the decoration-line fast
+  path, `ut-row-word` reading a sparse row as dense, and `mg-row-initial`
+  writing 0 (it survived the first run: no law built margin rows, so the
+  margin law was added).
+
+### 21.3 What it buys
+
+Median retired instructions (G) and CPU of five interleaved rounds after a
+warm-up, main (e8c645c6, D1523/D1524) against D1526 rebased on it, Go with
+`GOGC=off`, load 4.7-7.4 ([bench-d1526.txt](data/d1526/bench-d1526.txt)); on
+every workload the five samples of each build do not overlap, and every
+cell's bytes are the same. The same measurement before the rebase, against
+5c8c9e5e, agreed within 0.3% on every workload
+([bench-d1526-before-rebase.txt](data/d1526/bench-d1526-before-rebase.txt)).
+
+| Workload | Rust instr | Δ | Rust CPU Δ | Go instr | Δ | Go CPU Δ |
+|---|---:|---:|---:|---:|---:|---:|
+| book12 | 4.320 → 4.191 | -3.0% | -3.9% | 7.208 → 7.067 | -2.0% | -2.7% |
+| book48 | 16.795 → 16.296 | -3.0% | -1.6% | 27.874 → 27.310 | -2.0% | -1.7% |
+| book192 | 69.196 → 67.154 | -3.0% | -3.7% | 114.658 → 112.429 | -1.9% | -2.5% |
+| realistic12 | 8.360 → 8.223 | -1.6% | -1.1% | 14.262 → 14.160 | -0.7% | -0.8% |
+| realistic48 | 33.299 → 32.807 | -1.5% | -1.5% | 56.865 → 56.394 | -0.8% | -1.4% |
+| mixed (200) | 12.087 → 11.933 | -1.3% | +0.4% | 20.721 → 20.566 | -0.7% | +0.3% |
+| invoices (100) | 7.888 → 7.679 | -2.7% | -0.9% | 13.563 → 13.355 | -1.5% | -0.3% |
+
+§20.3's projection (Rust, about 2.0-2.3% on books, 1.8-2.0% on the small
+documents, 1.0-1.1% realistic) was low on books and realistic books, where
+`ul-word`'s box-length calls (not `ut-word`'s, which the probe doubled) and
+the per-pass `ut-word-memo` arena the id made unnecessary add to it, and high
+on mixed. The fourth cell's own +0.3-0.7% (§20.2) is inside these numbers.
+Go gains less on every workload (its calls were not probed; its cell cost
+half Rust's, §20.2). A one-round measurement of the first build
+([bench-d1526-first-build.txt](data/d1526/bench-d1526-first-build.txt))
+agreed within 0.7%.
+
+### 21.4 Decision
+
+Landed: the final build is fewer instructions on every workload in Rust and
+Go (books -1.9 to -3.0%, realistic -0.7 to -1.6%, mixed -0.7 to -1.3%,
+invoices -1.5 to -2.7%), the samples not overlapping, and byte-identical:
+remote inventory against main e8c645c6 after the rebase (run 48093507133; before it, against 5c8c9e5e, run 48085786115): PASS, 1,799 inputs, 0 changed,
+the four hosts agree ([inventory-summary.json](data/d1526/inventory-summary.json)).
+
+### 21.5 What is left
+
+- The direct `kw-index` callers that ask one word of a list (background
+  layers, positions, `text-autospace`) and the generated-content readers
+  over texts that are not rows; none of them was in §19.1's profile above
+  1%.
+- **The second frame model** (§19.4) and **the frame-path layout** (§19.5)
+  stand.

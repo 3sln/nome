@@ -59,6 +59,7 @@ public static class Footflowtest {
         int f1 = Usedtext.UtAt(rows, 1, Usedtext.UsFloat());
         nome.Port.CellsSet(rows, f0 + 1, 8);
         nome.Port.CellsSet(rows, f1 + 1, 8);
+        Usedtext.UtIdsRefresh(nome.Port.TextBlob("footnote"), rows);
         i = 0;
         while (i < (3 * Boxtree.PgStride())) {
             nome.Port.CellsPush(pgen, 0);

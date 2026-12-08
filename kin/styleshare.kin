@@ -440,19 +440,19 @@
 (defn ^:pub ^I32 sy-copy [^:mut ^Cells rows ^Cells nodes-sy ^Cells classes
                           ^Cells nodes ^I32 el]
   (comment "Push node `el`'s rows, `sy-rep` having answered an earlier node:")
-  (comment "that node's start and length for every slot, and as the writer")
-  (comment "`el`'s own ancestor at the class's distance.")
+  (comment "that node's start, length and keyword id for every slot, and as")
+  (comment "the writer `el`'s own ancestor at the class's distance.")
   (comment "ONE GROWTH for the node's slots, then each one set: the rows")
   (comment "are read from the same arena, so they cannot be appended.")
   (let [^I32 r (sy-rep-of nodes-sy el)
         ^I32 c (sy-class-of nodes-sy el)
         ^I32 base (cells-len rows)
         ^:mut ^I32 s 0]
-    (cells-fill rows (* (ut-slot-count) 3) 0)
+    (cells-fill rows (* (ut-slot-count) (ut-stride)) 0)
     (while (< s (ut-slot-count))
       (do (let [^I32 i (ut-at rows r s)
                 ^I32 d (sy-cls classes c (+ (sy-cf-dist) s))
-                ^I32 o (+ base (* s 3))
+                ^I32 o (+ base (* s (ut-stride)))
                 ^:mut ^I32 w el
                 ^:mut ^I32 k 0]
             (while (< k d)
@@ -460,7 +460,8 @@
                   (set k (+ k 1))))
             (cells-set rows o (cells-at rows i))
             (cells-set rows (+ o 1) (cells-at rows (+ i 1)))
-            (cells-set rows (+ o 2) w))
+            (cells-set rows (+ o 2) w)
+            (cells-set rows (+ o 3) (cells-at rows (+ i 3))))
           (set s (+ s 1))))
     (return r)))
 

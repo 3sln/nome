@@ -19,6 +19,7 @@ func blank(rows *port.Cells, n int32) int32 {
 		port.CellsPush(rows, 0)
 		port.CellsPush(rows, 0)
 		port.CellsPush(rows, -1)
+		port.CellsPush(rows, 0)
 		i += 1
 	}
 	return 0
@@ -59,6 +60,7 @@ func TestDecorationLinesAWordAtATime(t *testing.T) {
 	put(rows, 0, usedtext.UsTextDecorationLine(), 0, 23)
 	put(rows, 1, usedtext.UsTextDecorationLine(), 23, 8)
 	put(rows, 2, usedtext.UsTextDecorationLine(), 31, 10)
+	usedtext.UtIdsRefresh(txt, rows)
 	port.AssertEq(t, textpass.TpDecorationLines(txt, rows, 0), 5, "a folded underline and a line-through, two spaces apart")
 	port.AssertEq(t, textpass.TpDecorationLines(txt, rows, 1), 2, "overline")
 	port.AssertEq(t, textpass.TpDecorationLines(txt, rows, 2), 0, "a near word is no line")
@@ -80,6 +82,7 @@ func TestDecorationsPropagateInnermostFirst(t *testing.T) {
 	put(rows, 1, usedtext.UsTextDecorationLine(), 22, 12)
 	put(rows, 1, usedtext.UsTextDecorationColor(), 34, 7)
 	put(rows, 1, usedtext.UsTextDecorationStyle(), 41, 4)
+	usedtext.UtIdsRefresh(txt, rows)
 	port.AssertEq(t, textpass.TpDecorations(txt, rows, nodes, port.NewCells(), 2, decs), 2, "two decorating boxes")
 	port.AssertEq(t, port.CellsAt(decs, 0), 4, "the inner one strikes through")
 	port.AssertEq(t, port.CellsAt(decs, 1), -16711936, "in its own green")

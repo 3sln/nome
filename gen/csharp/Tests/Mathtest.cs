@@ -210,7 +210,7 @@ public static class Mathtest {
     public static void TestMathSparsePropertiesPreserveHtmlStride() {
         nome.Port.Cells rows = nome.Port.NewCells();
         int i = 0;
-        while (i < 750) {
+        while (i < 1000) {
             nome.Port.CellsPush(rows, 0);
             i += 1;
         }
@@ -224,13 +224,13 @@ public static class Mathtest {
         nome.Port.CellsPush(rows, 24);
         nome.Port.CellsPush(rows, 1);
         nome.Port.CellsPush(rows, 1);
-        nome.Port.CellsPush(rows, 750);
+        nome.Port.CellsPush(rows, 1000);
         nome.Port.CellsPush(rows, 2);
         nome.Port.CellsPush(rows, -1156001);
         nome.Port.AssertEq(Usedtext.UtSlotCount(), 125, "MathML-free dense style table unchanged");
-        nome.Port.AssertEq(Usedtext.UtAt(rows, 1, 0), 375, "existing dense row");
-        nome.Port.AssertEq(Usedtext.UtAt(rows, 1, Usedtext.UsMathStyle()), 752, "sparse math-style triple");
-        nome.Port.AssertEq(Usedtext.UtAt(rows, 1, Usedtext.UsMathDepth()), 757, "sparse math-depth triple");
+        nome.Port.AssertEq(Usedtext.UtAt(rows, 1, 0), 500, "existing dense row");
+        nome.Port.AssertEq(Usedtext.UtAt(rows, 1, Usedtext.UsMathStyle()), 1002, "sparse math-style triple");
+        nome.Port.AssertEq(Usedtext.UtAt(rows, 1, Usedtext.UsMathDepth()), 1007, "sparse math-depth triple");
         nome.Port.AssertEq(Usedtext.UtAt(rows, 0, Usedtext.UsMathStyle()), -1, "no math property for HTML node");
     }
     [Xunit.Fact]
@@ -251,19 +251,19 @@ public static class Mathtest {
     public static void TestMathManySparseRowsDoNotInventDomNodes() {
         nome.Port.Cells rows = nome.Port.NewCells();
         int i = 0;
-        while (i < 750) {
+        while (i < 1000) {
             nome.Port.CellsPush(rows, 0);
             i += 1;
         }
-        nome.Port.AssertEq(Usedtext.UtDenseLen(rows), 750, "ordinary dense arena");
-        while (i < 1200) {
+        nome.Port.AssertEq(Usedtext.UtDenseLen(rows), 1000, "ordinary dense arena");
+        while (i < 1450) {
             nome.Port.CellsPush(rows, 0);
             i += 1;
         }
-        nome.Port.CellsPush(rows, 750);
+        nome.Port.CellsPush(rows, 1000);
         nome.Port.CellsPush(rows, 90);
         nome.Port.CellsPush(rows, -1156001);
-        nome.Port.AssertEq(Usedtext.UtDenseLen(rows), 750, "large sparse footer cannot count as another dense node");
+        nome.Port.AssertEq(Usedtext.UtDenseLen(rows), 1000, "large sparse footer cannot count as another dense node");
         nome.Port.AssertEq(Usedtext.UtNodeCount(rows), 2, "host cache guards see only real dense nodes");
     }
     internal static byte[] MtLayoutFont(nome.Port.Bytes @out) {

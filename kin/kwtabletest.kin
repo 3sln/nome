@@ -6,11 +6,12 @@
 ;; moves every decoder that names it; each law below asks for one table's
 ;; first and last word by that table's name, and goes red if either moved.
 (ns nome.kwtabletest
-  (:require [nome.lang :refer [I32 Cells]]
+  (:require [nome.lang :refer [I32 Cells Bytes new-bytes bytes-push bytes-drop bytes-blob bytes-len]]
             [nome.test :refer [deftest assert-eq new-cells text-blob]]
             [nome.port :refer [cells-push]]
             [nome.kwtable :refer [kw-index kw-index-cells kw-count kw-word-len
-                                  kw-word-byte
+                                  kw-word-byte kw-id kw-id-bytes kw-of-id kw-id-count
+                                  kw-id-table kw-id-word kw-table-count
                                   kwt-white-space-collapse kwt-text-wrap-mode
                                   kwt-text-align kwt-direction kwt-hyphens
                                   kwt-text-transform kwt-unicode-bidi
@@ -37,7 +38,7 @@
                                   kwt-text-emphasis-style kwt-text-emphasis-position
                                   kwt-hanging-punctuation kwt-hyphenate-limit-last kwt-float-defer
                                   kwt-continue kwt-block-ellipsis]]
-            [kin.lang :refer [defn return let set while if do comment + <]]))
+            [kin.lang :refer [defn return let set while if do comment + - < > == != and]]))
 
 (deftest test-each-table-is-the-one-its-name-says
   (assert-eq (kw-index (text-blob "collapse") 0 8 (kwt-white-space-collapse))
@@ -279,3 +280,58 @@
   (assert-eq (kw-index (text-blob "compact") 0 7 (kwt-footnote-word)) 4 "compact display")
   (assert-eq (kw-index (text-blob "inline-block") 0 12 (kwt-footnote-atomic)) 0 "atomic context")
   (assert-eq (kw-index (text-blob "inline-table") 0 12 (kwt-footnote-atomic)) 1 "inline table context"))
+
+;; D1526: A KEYWORD ID ANSWERS `kw-index` FOR EVERY TABLE. Every word of every
+;; table, written upper case with white space around (so the trim and the fold
+;; are asked too), has an id, and for EVERY table that id's `kw-of-id` is
+;; `kw-index` of the same span; a near miss (the word with a byte more) has id
+;; 0, which every table answers -1 for, as `kw-index` does. `kw-id-bytes` over
+;; the owned buffer agrees with `kw-id` over its view.
+(defn ^I32 kw-spell [^:mut ^Bytes b ^I32 table ^I32 w ^I32 extra]
+  (bytes-drop b 0)
+  (bytes-push b 32)
+  (let [^:mut ^I32 k 0]
+    (while (< k (kw-word-len table w))
+      (let [^I32 c (kw-word-byte table w k)]
+        (if (and (> c 96) (< c 123))
+          (bytes-push b (- c 32))
+          (bytes-push b c))
+        (set k (+ k 1)))))
+  (if (== extra 1) (bytes-push b 120))
+  (bytes-push b 9)
+  (return (bytes-len b)))
+
+(defn ^I32 kw-id-disagreements [^I32 extra]
+  (let [^Bytes b (new-bytes)
+        ^:mut ^I32 bad 0
+        ^:mut ^I32 t 0]
+    (while (< t (kw-table-count))
+      (let [^:mut ^I32 w 0]
+        (while (< w (kw-count t))
+          (let [^I32 n (kw-spell b t w extra)
+                ^I32 id (kw-id (bytes-blob b) 0 n)
+                ^:mut ^I32 u 0]
+            (if (!= id (kw-id-bytes b 0 n)) (set bad (+ bad 1)))
+            (if (and (== extra 0) (== id 0)) (set bad (+ bad 1)))
+            (while (< u (kw-table-count))
+              (do (if (!= (kw-of-id u id) (kw-index (bytes-blob b) 0 n u))
+                    (set bad (+ bad 1)))
+                  (set u (+ u 1))))
+            (set w (+ w 1)))))
+      (set t (+ t 1)))
+    (return bad)))
+
+(deftest test-a-keyword-id-answers-kw-index-for-every-table
+  (assert-eq (kw-table-count) 77 "77 tables")
+  (assert-eq (kw-id-disagreements 0) 0
+             "every word's id is every table's kw-index of it")
+  (assert-eq (kw-id-disagreements 1) 0
+             "and a near miss is id 0, every table's -1")
+  (assert-eq (kw-id (text-blob "   ") 0 3) 0 "nothing is no word")
+  (assert-eq (kw-of-id (kwt-direction) 0) -1 "id 0 is no table's word")
+  (let [^:mut ^I32 id 1 ^:mut ^I32 bad 0 ^Bytes b (new-bytes)]
+    (while (< id (+ (kw-id-count) 1))
+      (let [^I32 n (kw-spell b (kw-id-table id) (kw-id-word id) 0)]
+        (if (!= (kw-id (bytes-blob b) 0 n) id) (set bad (+ bad 1)))
+        (set id (+ id 1))))
+    (assert-eq bad 0 "each id's own word is that id: the ids are distinct words")))

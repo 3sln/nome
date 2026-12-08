@@ -1245,7 +1245,14 @@ public final class Usedlen {
                 if (lw < 0) {
                     lw = el;
                 }
-                done += ulSettleRow(tb, rows, i, lw, 1, nodes, sizes, lens, um, cqv, root, vw, vh, toks, prog, ops, stack, ctx, split, mixed, lhs);
+                int did = ulSettleRow(tb, rows, i, lw, 1, nodes, sizes, lens, um, cqv, root, vw, vh, toks, prog, ops, stack, ctx, split, mixed, lhs);
+                // D1526: a dense row's new text, its new keyword id.
+                if (did == 1) {
+                    int nat = nome.Port.cellsAt(rows, i);
+                    int nid = Kwtable.kwIdBytes(tb, nat, nat + nome.Port.cellsAt(rows, i + 1));
+                    nome.Port.cellsSet(rows, i + 3, nid);
+                }
+                done += did;
                 s += 1;
             }
             el += 1;
@@ -1489,7 +1496,7 @@ public final class Usedlen {
         }
         int from = ulFrom(t, rows, i);
         int to = ulTo(t, rows, i);
-        int w = Kwtable.kwIndex(t, from, to, Kwtable.kwtVerticalAlign());
+        int w = Usedtext.utRowWord(t, rows, i, Usedtext.usVerticalAlign(), Kwtable.kwtVerticalAlign());
         if (from >= to) {
             return Linebox.lbBaseline();
         }
@@ -1552,7 +1559,9 @@ public final class Usedlen {
         if (i < 0) {
             return -1;
         }
-        return Kwtable.kwIndex(t, ulFrom(t, rows, i), ulTo(t, rows, i), Kwtable.kwtBoxLength());
+        // D1526: the row's keyword id; `kw-index` trims as `ul-from`
+        // and `ul-to` do, so the whole text's word is the trimmed one's.
+        return Usedtext.utRowWord(t, rows, i, ulSlot(k), Kwtable.kwtBoxLength());
     }
     public static int ulBlank(byte[] t, nome.Port.Cells rows, int el, int k) {
         // 1 when slot `k`'s text is empty -- nothing the host filled.

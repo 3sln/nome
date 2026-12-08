@@ -1494,6 +1494,7 @@ func mgRowBytes(rows *port.Cells, mt *port.Bytes, v *port.Bytes, writer int32) i
 	port.CellsPush(rows, at)
 	port.CellsPush(rows, port.BytesLen(v))
 	port.CellsPush(rows, writer)
+	port.CellsPush(rows, kwtable.KwIdBytes(v, 0, port.BytesLen(v)))
 	return 0
 }
 
@@ -1510,15 +1511,17 @@ func mgRowCopy(rows *port.Cells, node int32, slot int32, writer int32) int32 {
 	port.CellsPush(rows, at)
 	port.CellsPush(rows, tlen)
 	port.CellsPush(rows, w)
+	port.CellsPush(rows, port.CellsAt(rows, i+3))
 	return 0
 }
 
 func mgRowInitial(rows *port.Cells, mt *port.Bytes, icache *port.Cells, slot int32, writer int32) int32 {
-	// The slot's initial value, its bytes put in `mt` once a pass.
-	for port.CellsLen(icache) < (usedtext.UtSlotCount() * 2) {
+	// The slot's initial value, its bytes put in `mt` once a pass;
+	// `icache` keeps its start, length and keyword id a slot.
+	for port.CellsLen(icache) < (usedtext.UtSlotCount() * 3) {
 		port.CellsPush(icache, -1)
 	}
-	if port.CellsAt(icache, slot*2) < 0 {
+	if port.CellsAt(icache, slot*3) < 0 {
 		var iv *port.Bytes = port.NewBytes()
 		var at int32 = port.BytesLen(mt)
 		substitute.SuInitialText(usedtext.UtSlotRow(slot), iv)
@@ -1528,12 +1531,14 @@ func mgRowInitial(rows *port.Cells, mt *port.Bytes, icache *port.Cells, slot int
 			port.BytesPush(mt, c)
 			i += 1
 		}
-		port.CellsSet(icache, slot*2, at)
-		port.CellsSet(icache, (slot*2)+1, port.BytesLen(iv))
+		port.CellsSet(icache, slot*3, at)
+		port.CellsSet(icache, (slot*3)+1, port.BytesLen(iv))
+		port.CellsSet(icache, (slot*3)+2, kwtable.KwIdBytes(iv, 0, port.BytesLen(iv)))
 	}
-	port.CellsPush(rows, port.CellsAt(icache, slot*2))
-	port.CellsPush(rows, port.CellsAt(icache, (slot*2)+1))
+	port.CellsPush(rows, port.CellsAt(icache, slot*3))
+	port.CellsPush(rows, port.CellsAt(icache, (slot*3)+1))
 	port.CellsPush(rows, writer)
+	port.CellsPush(rows, port.CellsAt(icache, (slot*3)+2))
 	return 0
 }
 
@@ -1784,6 +1789,7 @@ func mgCloneRows(t []byte, rows *port.Cells, mrows *port.Cells, mt *port.Bytes, 
 			} else {
 				port.CellsPush(mrows, mgPairOf(pairs, w, top))
 			}
+			port.CellsPush(mrows, rowsV[i+3])
 		}
 		s += 1
 	}

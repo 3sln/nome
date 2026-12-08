@@ -23,6 +23,7 @@ pub(crate) fn blank(mut rows: &mut crate::port::Cells, n: i32) -> i32 {
         crate::port::cells_push(rows, 0);
         crate::port::cells_push(rows, 0);
         crate::port::cells_push(rows, -1);
+        crate::port::cells_push(rows, 0);
         i += 1;
     }
     return 0;
@@ -71,6 +72,7 @@ fn test_flex_cells() {
     let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
     table(rows);
+    ut_ids_refresh(txt, rows);
     elements(nodes);
     bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
     bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
@@ -96,6 +98,7 @@ fn test_multicol_cells() {
     let lens: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
     table(rows);
+    ut_ids_refresh(txt, rows);
     bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
     bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
     crate::port::assert_eq(lo_multicol_cells(txt, rows, sizes, lens, 0, it_flow(), ot_inline(), 0, 1024, model), 0, "an inline box is no multicol container");
@@ -124,6 +127,7 @@ fn test_grid_columns() {
     let lines: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
     table(rows);
+    ut_ids_refresh(txt, rows);
     // Box 0 is node 0's grid container; box 1 node 1's block.
     crate::port::cells_push(boxes, 0);
     crate::port::cells_push(boxes, ot_block());
@@ -161,6 +165,7 @@ fn test_positioned_rows() {
     put(rows, 0, us_position(), 0, 8);
     put(rows, 1, us_position(), 8, 8);
     put(rows, 2, us_position(), 16, 5);
+    ut_ids_refresh(txt, rows);
     crate::port::cells_push(wmd, 0);
     crate::port::cells_push(wmd, wm_rtl());
     crate::port::cells_push(wmd, 0);
@@ -244,6 +249,7 @@ fn test_layout_facts() {
     put(rows, 1, us_grid_auto_flow(), 33, 12);
     put(rows, 2, us_position(), 45, 8);
     put(rows, 2, us_float(), 53, 5);
+    ut_ids_refresh(txt, rows);
     crate::port::cells_push(wmd, 0);
     crate::port::cells_push(wmd, wm_rtl());
     crate::port::cells_push(wmd, 0);
@@ -350,6 +356,7 @@ fn test_display() {
     put(rows, 3, us_list_style_position(), 14, 6);
     put(rows, 3, us_content_visibility(), 20, 6);
     put(rows, 3, us_caption_side(), 26, 6);
+    ut_ids_refresh(txt, rows);
     crate::port::cells_push(res, 0);
     crate::port::cells_push(res, 0);
     crate::port::cells_push(res, 0);
@@ -419,6 +426,7 @@ fn test_facts_by_box_range_are_the_loops_rows() {
     put(rows, 2, us_position(), 45, 8);
     put(rows, 2, us_float(), 53, 5);
     put(rows, 2, us_grid_row_end(), 69, 4);
+    ut_ids_refresh(txt, rows);
     crate::port::cells_push(wmd, 0);
     crate::port::cells_push(wmd, wm_rtl());
     crate::port::cells_push(wmd, 0);

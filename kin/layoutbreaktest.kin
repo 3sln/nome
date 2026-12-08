@@ -4,7 +4,7 @@
             [nome.port :refer [cells-at cells-len cells-push cells-set]]
             [nome.dom :refer [new-element new-node nk-text append-child]]
             [nome.boxtree :refer [box-stride bf-el bf-first bf-count]]
-            [nome.usedtext :refer [ut-at ut-slot-count us-orphans us-widows
+            [nome.usedtext :refer [ut-ids-refresh ut-at ut-slot-count us-orphans us-widows
                                    us-break-before us-break-inside us-box-decoration-break]]
             [nome.blocklayout :refer [bl-break-at bl-before bl-inside bl-orphans bl-widows bl-decoration]]
             [nome.layoutbreak :refer [lb-fill]]
@@ -35,12 +35,13 @@
     (cells-set boxes (+ (* 3 (box-stride)) (bf-el)) 2)
     (cells-push kids 1) (cells-push kids 3) (cells-push kids 2)
     (while (< i (* 3 (ut-slot-count)))
-      (do (cells-push rows 0) (cells-push rows 0) (cells-push rows -1) (set i (+ i 1))))
+      (do (cells-push rows 0) (cells-push rows 0) (cells-push rows -1) (cells-push rows 0) (set i (+ i 1))))
     (value rows 0 (us-orphans) 0 1) (value rows 0 (us-widows) 1 1)
     (value rows 0 (us-box-decoration-break) 2 5)
     (value rows 0 (us-break-before) 7 4) (value rows 0 (us-break-inside) 11 5)
     (value rows 1 (us-orphans) 16 1) (value rows 1 (us-widows) 17 1)
     (value rows 1 (us-box-decoration-break) 2 5)
+    (ut-ids-refresh source rows)
     (assert-eq (lb-fill boxes kids nodes source rows out) 4 "every box gets one break row")
     (assert-eq (bl-break-at out 0 (bl-before)) (bk-page) "element break values use their exact text spans")
     (assert-eq (bl-break-at out 0 (bl-inside)) (bk-avoid) "element avoidance is retained")

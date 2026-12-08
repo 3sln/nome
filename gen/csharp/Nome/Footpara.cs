@@ -26,6 +26,7 @@ public static class Footpara {
         nome.Port.CellsSet(rows, row, at);
         nome.Port.CellsSet(rows, row + 1, count);
         nome.Port.CellsSet(rows, row + 2, el);
+        nome.Port.CellsSet(rows, row + 3, Kwtable.KwIdBytes(mt, at, at + count));
         return 0;
     }
     internal static int FpUnder(nome.Port.Cells nodes, int node, int ancestor) {
@@ -71,7 +72,8 @@ public static class Footpara {
                 writer = node;
             }
             nome.Port.CellsPush(localrows, writer);
-            i += 3;
+            nome.Port.CellsPush(localrows, nome.Port.CellsAt(ar, source + 3));
+            i += Usedtext.UtStride();
         }
         return node;
     }
@@ -352,6 +354,7 @@ public static class Footpara {
             nome.Port.CellsPush(localrows, 0);
             nome.Port.CellsPush(localrows, 0);
             nome.Port.CellsPush(localrows, -1);
+            nome.Port.CellsPush(localrows, 0);
         }
         FpRootRow(cpg, cdt, cdx, cdb, t, rows, rel, area, page, prog, mt, localrows);
         if (Usedtext.UtDenseLen(rows) < nome.Port.CellsLen(rows)) {
