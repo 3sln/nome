@@ -558,7 +558,7 @@ with each item's spec section, evidence, size and dependencies (D1295). In order
   visibly (SPEC); every Formula has `/Alt` (aria-label, alttext, else a
   MathSpeak-like linearisation). PDF 2.0 MathML associated files are an
   owner decision (SPEC, parking lot).
-- [~] **B21 — Performance.** Perf checkpoint 5 first (due: ~30 commits since
+- [x] **B21 — Performance.** **Wound down for 0.1.0 (owner, 2026-12-08):** "we can wind down the perf track in preparation for our first release". Remaining opportunities stay ranked in perf-checkpoint-2026-12.md §16.7–§21 (frame path, style tables, text walk, emit's serial half; the PP6 frame path is the owner's [?]); reopen after the release, starting with a checkpoint that reruns Chrome. Perf checkpoint 5 first (due: ~30 commits since
   checkpoint 4, and required before 0.1.0); then BA6–BA8, R4 deflate and
   tagged-content cost, BA10 text breaking inside layout, S2 integer
   compares, per-face pending fills, precompiled packs; then S-E codegen (kin
