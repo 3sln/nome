@@ -59,7 +59,7 @@
             [nome.pdfdl :refer [pd-kind-svg-source pd-image-stride pd-kind-jpeg pd-png-decode pd-pages pd-font-write pd-forms-document-body pd-transform]]
             [nome.pdfwrite :refer [pw-begin]]
             [nome.round :refer [rd-place-links rd-link-stride rd-anchor-places rd-fp-at rd-fp-page rd-fp-block rd-first-placement]]
-            [nome.link :refer [lk-flip lk-goto lk-uri lk-widget]]
+            [nome.link :refer [lk-flip lk-clip lk-goto lk-uri lk-widget]]
             [nome.url :refer [clean parse field serialize uf-valid]]
             [nome.emitloop :refer [ep-page-bg-keys ep-page-bg-images ep-tagged-page-tape ep-lower-page ep-pages ep-pages-fields ep-pages-colour ep-one-up ep-copy ep-font-inputs ep-font-records ep-keep-count ep-link-row ep-bookmark-row ep-flip ep-page-geo]]
             [nome.footpayload :refer [fpd-links fpd-anchor]]
@@ -333,15 +333,20 @@
                 (ep-copy u data)))))))
   (return 0))
 
+(defn ^I32 ef-link-clip [^Cells geo ^I32 prog ^I32 pg ^:mut ^Cells rect]
+  (comment "D1502: a link's rectangle cut to its page's box (`lk-clip`).")
+  (return (lk-clip rect (ep-page-geo geo prog pg (pcx-geo-box-width))
+                   (ep-page-geo geo prog pg (pcx-geo-box-height)))))
+
 (defn ^:pub ^I32 ef-links [^Cells boxes ^Cells nodes ^Cells attrs ^Cells text
-                           ^Blob base ^Cells placed ^Cells windows ^Cells links
+                           ^Blob base ^Cells frags ^Cells placed ^Cells windows ^Cells links
                            ^Cells geo ^I32 prog ^Cells svgprepared ^:mut ^Cells annots ^:mut ^Cells data
                            ^:mut ^Cells tags]
   (let [^Cells pl (new-cells) ^Cells ids (new-cells) ^Cells anchors (new-cells)
         ^Cells state (new-cells) ^:mut ^I32 i 0 ^Cells fomaps (new-cells)]
     (cells-push state 0)
     (fo-link-maps boxes nodes svgprepared fomaps)
-    (rd-place-links placed windows links pl)
+    (rd-place-links frags placed windows links pl)
     (fpd-links geo pl)
     (while (< i (cells-len pl))
       (do (let [^I32 pg (cells-at pl i) ^I32 el (cells-at pl (+ i 1))
@@ -359,7 +364,7 @@
                 (lk-flip rect (+ (cells-at mapped 0) (ep-page-geo geo prog pg (pcx-geo-area-left)))
                          (cells-at mapped 1) (cells-at mapped 2) (cells-at mapped 3)
                          (ep-flip geo prog pg))))
-            (if (>= a 0)
+            (if (and (>= a 0) (== (ef-link-clip geo prog pg rect) 1))
               (let [^I32 from (attr-at attrs a (af-value)) ^I32 to (+ from (attr-at attrs a (af-value-span)))]
                 (ef-link-to boxes nodes attrs text base placed geo prog pg rect el from
                             to state ids anchors annots data tags))))
@@ -385,8 +390,9 @@
                                   (lk-flip rect (+ (cells-at svgprepared (+ at 5)) (ep-page-geo geo prog pg (pcx-geo-area-left)))
                                            (cells-at svgprepared (+ at 6)) (cells-at svgprepared (+ at 7))
                                            (cells-at svgprepared (+ at 8)) (ep-flip geo prog pg))
-                                  (ef-link-to boxes nodes attrs text base placed geo prog pg rect el from
-                                              upto state ids anchors annots data tags)))))))))
+                                  (if (== (ef-link-clip geo prog pg rect) 1)
+                                    (ef-link-to boxes nodes attrs text base placed geo prog pg rect el from
+                                                upto state ids anchors annots data tags))))))))))
                   (set at (+ at 3 count)))))))))
   (return 0))
 
@@ -677,7 +683,7 @@
                           ^Cells job ^Cells kids ^Cells pgen ^Cells gcx ^Cells state]
   (return (ef-file-sheeted faces keeps kspan uni streams index sizes alphas imgbytes images patterns gforms gbytes
                            boxes nodes attrs text t rows baseurl placed windows links geo prog tags out preferences
-                           fields job kids pgen gcx state (new-cells) (new-cells))))
+                           fields job kids pgen gcx state (new-cells) (new-cells) (new-cells))))
 
 (defn ^:pub ^I32 ef-file-sheeted [^Blobs faces ^Cells keeps ^Cells kspan ^Cells uni
                           ^Cells streams ^Cells index ^Cells sizes ^Cells alphas
@@ -685,7 +691,8 @@
                           ^Cells boxes ^Cells nodes ^Cells attrs ^:mut ^Cells text ^Blob t ^Cells rows
                           ^Blob baseurl ^Cells placed ^Cells windows ^Cells links ^Cells geo ^I32 prog
                           ^:mut ^Cells tags ^:mut ^Cells out ^Cells preferences ^:mut ^Cells fields
-                          ^Cells job ^Cells kids ^Cells pgen ^Cells gcx ^Cells state ^Cells psheet ^Cells svgprepared]
+                          ^Cells job ^Cells kids ^Cells pgen ^Cells gcx ^Cells state ^Cells psheet ^Cells svgprepared
+                          ^Cells frags]
   (comment "`ef-file-job` with P6.6's sheeting rows (`ip-sheet-stride` a page).")
   (if (<= (pd-pages index) 0) (return -1))
   (let [^Cells xref (new-cells) ^Cells base (new-cells) ^Cells tmp (new-cells)
@@ -716,7 +723,7 @@
           (set f (+ f 1))))
     (while (and (> (cells-len fonts) 0) (< (cells-at fonts (- (cells-len fonts) 1)) 0))
       (cells-drop fonts (- (cells-len fonts) 1)))
-    (ef-links boxes nodes attrs text baseurl placed windows links geo prog svgprepared annots abytes tags)
+    (ef-links boxes nodes attrs text baseurl frags placed windows links geo prog svgprepared annots abytes tags)
     (if (> (af-widgets fields) 0) (ef-widgets geo prog fields annots tags))
     (ef-bookmarks boxes nodes attrs text t rows placed geo prog (pd-pages index)
                   kids pgen gcx state marks mbytes)
@@ -835,7 +842,7 @@
     (ef-plain-pictures boxes t styles paintimages lattice bgbase (quot (blobs-len pictures) 3) plain)
     (ef-image-rows pictures plain data rows)
     (set svg (si-needed rows))
-    (ef-links boxes nodes attrs text baseurl placed windows links geo prog svgprepared annots linkdata (new-cells))
+    (ef-links boxes nodes attrs text baseurl frags placed windows links geo prog svgprepared annots linkdata (new-cells))
     (so-unimap uni unimap)
     (let [^I32 pidbase (- (quot (cells-len rows) (pd-image-stride)) bgbase page-pictures)]
       (while (< page pages)
@@ -927,7 +934,7 @@
                 (ef-wrap-one-up job)))
     (return (ef-file-sheeted faces keeps kspan uni streams index sizes alphas imgbytes images patterns
                     gforms gbytes boxes nodes attrs text t rows baseurl placed windows links
-                    geo prog tags out preferences fields job kids pgen gcx state psheet svgprepared))))
+                    geo prog tags out preferences fields job kids pgen gcx state psheet svgprepared frags))))
 
 (defn ^:pub ^I32 ef-emit [^Cells steps ^Cells colours ^Cells borders ^Cells radii
                           ^Cells paintimages ^Cells lattice ^Cells paintindex

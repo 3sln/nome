@@ -1,0 +1,23 @@
+D1502 engine rows (kin/scripts/engine.go 'D1502 ...') run by 'kin/scripts/engine D1502 -v' on main 62d39c1f with only engine.go replaced by this commit's: 7 RED, the 2 controls (a paragraph's link broken over two pages; an absolute box inside its page) pass.
+    D1502 a link in an absolute box straddling a page's foot is cut at the page area's end, its copy at the next one's start
+      want "p0[30 15 40.0078125 23.37890625] p1[30 126.62109375 40.0078125 135] p2[] p3[]"
+      got  "p0[30 6.62109375 40.0078125 23.37890625] p1[30 126.62109375 40.0078125 143.37890625] p2[] p3[]"
+    D1502 a box of the initial containing block over four pages: no rectangle on the pages its link is not on
+      want "p0[30 15 40.0078125 23.37890625] p1[30 126.62109375 40.0078125 135] p2[] p3[]"
+      got  "p0[30 6.62109375 40.0078125 23.37890625] p1[30 126.62109375 40.0078125 143.37890625] p2[30 246.62109375 40.0078125 263.37890625] p3[30 366.62109375 40.0078125 383.37890625]"
+    D1502 a link past the page box's corner is cut to it
+      want "p0[0 142.06640625 2.5078125 150]"
+      got  "p0[-7.5 142.06640625 2.5078125 150.4453125]"
+    D1502 a link wholly off the page box writes no annotation
+      want "p0[]"
+      got  "p0[-75 126.62109375 -64.9921875 143.37890625]"
+    D1502 under PDF/UA a dropped rectangle takes its /OBJR with it
+      want "2 2"
+      got  "4 4"
+    D1502 a vertical-rl paragraph's link stands along its line, at the page's right
+      want "p0[186.62109375 54.9375 203.37890625 135]"
+      got  "p0[180 111.62109375 260.0625 128.37890625]"
+    D1502 and its copy straddling a vertical page's edge is cut at the page area's left, then its right
+      want "p0[15 109.9921875 23.37890625 120] p1[201.62109375 109.9921875 210 120] p2[]"
+      got  "p0[0 96.62109375 10.0078125 113.37890625] p1[195 96.62109375 205.0078125 113.37890625] p2[390 96.62109375 400.0078125 113.37890625]"
+  engine: 2 of 9 (22.2%)

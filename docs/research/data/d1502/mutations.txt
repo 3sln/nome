@@ -1,0 +1,9 @@
+D1502 mutants, each baked into kin (round.kin, link.kin), re-emitted, a Go probe built (scratch build of gen/go + host/go) and the D1502 engine-row fixtures compared with the rows' expectations (rows: 1 straddle, 2 initial-containing-block box over four pages, 3 page-box corner, 4 wholly off, 5 vertical-rl line, 6 vertical straddle, 7-8 controls; the PDF/UA row is not in the probe). 7 of 7 RED; M6 first survived (a one-line vertical paragraph is as wide as its line, so rl and lr agree) and is RED through the second line added to row 5.
+M1 no band clip (rd-link-band answers 1 at once): RED rows 1,2,6
+M2 no page-box clip (lk-clip keeps everything): RED rows 3,4
+M3 page-box clip on y only: RED rows 3,4
+M4 an emptied band rectangle kept (zero extent): RED rows 2
+M5 vertical links laid as horizontal again: RED rows 5,6
+M6 vertical-rl stacked from the left (lr): SURVIVED (before the fixture fix)
+M7 vertical band clipped on y (the horizontal arm): RED rows 6
+M6 (after the fixture's second line): RED rows 5

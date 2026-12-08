@@ -5941,9 +5941,113 @@ pub(crate) fn rd_link_placement_index(placed: &mut crate::port::Cells, mut heads
     }
     return count;
 }
-pub fn rd_place_link_visits(placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, links: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn rd_link_clip_axis(mut out: &mut crate::port::Cells, at: i32, lo: i32, hi: i32) -> i32 {
+    // Clip the rectangle's axis at `out` cells `at` (start) and `at`+2
+    // (extent, either sign) to [lo, hi), written start first with a
+    // non-negative extent. Answers 0 where nothing of a rectangle that
+    // had an extent is left, else 1.
+    let v: i32 = crate::port::cells_at(out, at);
+    let e: i32 = crate::port::cells_at(out, at + 2);
+    let a: i32 = lu_min(v, lu_add(v, e));
+    let b: i32 = lu_max(v, lu_add(v, e));
+    let ca: i32 = lu_max(a, lo);
+    let cb: i32 = lu_min(b, hi);
+    if cb < ca {
+        return 0;
+    }
+    if (cb == ca) && (b > a) {
+        return 0;
+    }
+    if (ca == a) && (cb == b) {
+        return 1;
+    }
+    crate::port::cells_set(out, at, ca);
+    crate::port::cells_set(out, at + 2, cb - ca);
+    return 1;
+}
+pub fn rd_link_band(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, p: i32, mut out: &mut crate::port::Cells, at: i32) -> i32 {
+    // D1502: A LINK SHOWS WHERE ITS FRAGMENT SHOWS. A placement whose
+    // fragment carries a visible band (a slice, D1296; an absolute
+    // box's copy on a page it reaches, D1298/D1491/D1493) is drawn
+    // through that band only (`db-band-clip`), so the link rectangle
+    // at `out` cell `at` (x y w h, the page's frame) is cut to it
+    // along the fragment's physical block axis, as paint cuts the
+    // run. Answers 0 where nothing of it shows -- no annotation, as
+    // Chrome's (Skia's `drawAnnotation` intersects the rectangle with
+    // the clip and drops an empty one) -- else 1.
+    let f: i32 = rd_fp_at(placed, p, rd_fp_frag());
+    if (f < 0) || (f >= fr_count(frags)) {
+        return 1;
+    }
+    let size: i32 = fr_at(frags, f, ff_band_size());
+    if size < 0 {
+        return 1;
+    }
+    let start: i32 = fr_at(frags, f, ff_band_start());
+    let mode: i32 = fr_at(frags, f, ff_mode());
+    let px: i32 = rd_fp_at(placed, p, rd_fp_inline());
+    let py: i32 = rd_fp_at(placed, p, rd_fp_block());
+    let fw: i32 = gm_width(fr_at(frags, f, ff_inline_size()), fr_at(frags, f, ff_block_size()), mode);
+    if mode == wm_horizontal_tb() {
+        return rd_link_clip_axis(out, at + 1, py + start, (py + start) + size);
+    }
+    if mode == wm_vertical_rl() {
+        return rd_link_clip_axis(out, at, (px + fw) - (start + size), (px + fw) - start);
+    }
+    return rd_link_clip_axis(out, at, px + start, (px + start) + size);
+}
+pub fn rd_link_physical(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, p: i32, li: i32, lb: i32, iw: i32, bh: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // D1502: A LINK'S RECTANGLE ON THE PAGE, x y w h pushed onto `out`,
+    // from the text stage's, which is the paragraph's LOGICAL frame:
+    // `li` along its lines from the line-left edge, `lb` down its block
+    // axis from its block-start edge, `iw` and `bh` the two extents.
+    // A horizontal paragraph's frame is the page's; a vertical one's
+    // lines run down the page and stack leftward (`vertical-rl`,
+    // `sideways-rl`) or rightward (`vertical-lr`), and `sideways-lr`'s
+    // run up from its foot -- as `db-text` draws them. Every link in
+    // a vertical paragraph was written as though the paragraph were
+    // horizontal: lying across the lines, off the page's right edge.
+    // The fragment's flow mode (`ff-flow`) is the lines'; no fragment
+    // (an empty `frags`) is a horizontal one.
+    let px: i32 = rd_fp_at(placed, p, rd_fp_inline());
+    let py: i32 = rd_fp_at(placed, p, rd_fp_block());
+    let f: i32 = rd_fp_at(placed, p, rd_fp_frag());
+    let mut mode: i32 = wm_horizontal_tb();
+    if (f >= 0) && (f < fr_count(frags)) {
+        mode = fr_at(frags, f, ff_flow());
+    }
+    if mode == wm_horizontal_tb() {
+        crate::port::cells_push(out, px + li);
+        crate::port::cells_push(out, py + lb);
+        crate::port::cells_push(out, iw);
+        crate::port::cells_push(out, bh);
+        return 0;
+    }
+    let fw: i32 = gm_width(fr_at(frags, f, ff_inline_size()), fr_at(frags, f, ff_block_size()), fr_at(frags, f, ff_mode()));
+    let fh: i32 = gm_height(fr_at(frags, f, ff_inline_size()), fr_at(frags, f, ff_block_size()), fr_at(frags, f, ff_mode()));
+    let b0: i32 = lu_min(lb, lu_add(lb, bh));
+    let b1: i32 = lu_max(lb, lu_add(lb, bh));
+    let i0: i32 = lu_min(li, lu_add(li, iw));
+    let i1: i32 = lu_max(li, lu_add(li, iw));
+    if (mode == wm_vertical_lr()) || (mode == wm_sideways_lr()) {
+        crate::port::cells_push(out, px + b0);
+    } else {
+        crate::port::cells_push(out, (px + fw) - b1);
+    }
+    if mode == wm_sideways_lr() {
+        crate::port::cells_push(out, (py + fh) - i1);
+    } else {
+        crate::port::cells_push(out, py + i0);
+    }
+    crate::port::cells_push(out, b1 - b0);
+    crate::port::cells_push(out, i1 - i0);
+    return 0;
+}
+pub fn rd_place_link_visits(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, links: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // Every link rectangle on its page, in the original link and
     // placement order. Visits only the linked paragraph's placements.
+    // Each is cut to its fragment's visible band (`rd-link-band`) and
+    // left out where none of it shows.
     crate::port::cells_drop(out, 0);
     let rows: i32 = crate::port::cells_len(links) / rd_link_stride();
     let heads: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -5964,12 +6068,13 @@ pub fn rd_place_link_visits(placed: &mut crate::port::Cells, windows: &mut crate
         while p >= 0 {
             visits += 1;
             if (rd_lw_repeated(windows, p) == 0) && (rd_lw_holds(windows, p, crate::port::cells_at(links, at + 3), crate::port::cells_at(links, at + 5)) == 1) {
+                let row: i32 = crate::port::cells_len(out);
                 crate::port::cells_push(out, rd_fp_at(placed, p, rd_fp_page()));
                 crate::port::cells_push(out, crate::port::cells_at(links, at));
-                crate::port::cells_push(out, (rd_fp_at(placed, p, rd_fp_inline()) + crate::port::cells_at(links, at + 2)) + rd_lw_inline(windows, p));
-                crate::port::cells_push(out, (rd_fp_at(placed, p, rd_fp_block()) + crate::port::cells_at(links, at + 3)) + rd_lw_at(windows, p, rd_lw_shift()));
-                crate::port::cells_push(out, crate::port::cells_at(links, at + 4));
-                crate::port::cells_push(out, crate::port::cells_at(links, at + 5));
+                rd_link_physical(frags, placed, p, crate::port::cells_at(links, at + 2) + rd_lw_inline(windows, p), crate::port::cells_at(links, at + 3) + rd_lw_at(windows, p, rd_lw_shift()), crate::port::cells_at(links, at + 4), crate::port::cells_at(links, at + 5), out);
+                if rd_link_band(frags, placed, p, out, row + 2) == 0 {
+                    crate::port::cells_drop(out, row);
+                }
             }
             p = crate::port::cells_at(next, p);
         }
@@ -5977,8 +6082,8 @@ pub fn rd_place_link_visits(placed: &mut crate::port::Cells, windows: &mut crate
     }
     return visits;
 }
-pub fn rd_place_links(placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, links: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
-    rd_place_link_visits(placed, windows, links, out);
+pub fn rd_place_links(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, links: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    rd_place_link_visits(frags, placed, windows, links, out);
     return crate::port::cells_len(out) / rd_link_stride();
 }
 pub(crate) fn rd_side_shift(side: i32, off: i32, which: i32) -> i32 {

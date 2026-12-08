@@ -31,11 +31,9 @@ pub fn lk_flip(mut out: &mut crate::port::Cells, x: i32, y: i32, w: i32, h: i32,
     // it happens wherever a right-to-left inline is measured from
     // its own start, and the rectangle it names is the same one.
     // 
-    // AND A FRAGMENT OFF THE PAGE STAYS OFF IT. Nothing is clamped
-    // to the page box -- a link in a fragment that overflows is a
-    // link whose rectangle overflows, and a reader that wants it
-    // clipped can clip it. Clamping here would silently make two
-    // different annotations the same one.
+    // NOT CLIPPED HERE: `lk-clip` cuts the answer to the page box
+    // afterwards (D1502), and layout to a fragment's visible band
+    // before (`rd-link-band`).
     crate::port::cells_drop(out, 0);
     let x0: i32 = lu_min(x, lu_add(x, w));
     let x1: i32 = lu_max(x, lu_add(x, w));
@@ -46,6 +44,39 @@ pub fn lk_flip(mut out: &mut crate::port::Cells, x: i32, y: i32, w: i32, h: i32,
     crate::port::cells_push(out, x1);
     crate::port::cells_push(out, lu_sub(page, top));
     return 0;
+}
+pub(crate) fn lk_clip_axis(mut rect: &mut crate::port::Cells, i: i32, hi: i32) -> i32 {
+    let a: i32 = crate::port::cells_at(rect, i);
+    let b: i32 = crate::port::cells_at(rect, i + 2);
+    let ca: i32 = lu_max(a, 0);
+    let cb: i32 = lu_min(b, hi);
+    if cb < ca {
+        return 0;
+    }
+    if (cb == ca) && (b > a) {
+        return 0;
+    }
+    crate::port::cells_set(rect, i, ca);
+    crate::port::cells_set(rect, i + 2, cb);
+    return 1;
+}
+pub fn lk_clip(mut rect: &mut crate::port::Cells, w: i32, h: i32) -> i32 {
+    // D1502: A LINK IS WHERE IT CAN BE SEEN. `lk-flip`'s rectangle cut
+    // to the page box, `w` by `h` from its lower-left corner; answers
+    // 0 where nothing of a rectangle that had an area is left, and the
+    // caller writes no annotation. A fragment off its page -- a copy
+    // of an absolute box continued from the page before, an inset
+    // past the page's edge -- drew its rectangle where no reader
+    // shows it (above the media box, D1493), or, sheeted n-up, over
+    // the page beside it. Chrome's PDF writer does the same: Skia's
+    // `drawAnnotation` intersects the rectangle with the clip and
+    // drops an empty one. ISO 32000-1 12.5.2 places /Rect `on the
+    // page`; PDF/A and PDF/UA say nothing on it, and a dropped one
+    // takes its /OBJR with it (`ep-link-row` is never called).
+    if lk_clip_axis(rect, 0, w) == 0 {
+        return 0;
+    }
+    return lk_clip_axis(rect, 1, h);
 }
 pub fn lk_rects(mut out: &mut crate::port::Cells, frags: &mut crate::port::Cells, page: i32) -> i32 {
     // Every fragment's rectangle, four numbers each, in the order

@@ -500,7 +500,7 @@ public final class Footpara {
         nome.Port.cellsPush(info, complete);
         nome.Port.cellsPush(info, started);
         nome.Port.Cells absolute = nome.Port.newCells();
-        Round.rdPlaceLinks(placed, windows, plinks, absolute);
+        Round.rdPlaceLinks(frags, placed, windows, plinks, absolute);
         fpCopy(absolute, plinks);
         int inlineFrom = Fragment.frCount(frags);
         Inlinerect.irPlace(rects, frags, placed, windows, mode);

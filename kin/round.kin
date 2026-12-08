@@ -97,11 +97,11 @@
             [nome.positioned :refer [po-inline po-block po-start po-size
                                      po-parents po-container po-cb-inline
                                      po-cb-block po-auto po-margin-start]]
-            [nome.wm :refer [wm-ltr wm-rtl wm-vertical wm-vertical-lr
-                             wm-sideways-lr wm-horizontal-tb wm-physical
+            [nome.wm :refer [wm-ltr wm-rtl wm-vertical wm-vertical-lr wm-vertical-rl
+                             wm-sideways-lr wm-sideways-rl wm-horizontal-tb wm-physical
                              lg-block-start lg-block-end lg-inline-start lg-inline-end
                              px-top px-right px-bottom px-left]]
-            [nome.fragment :refer [fr-has-baseline fr-at fr-count fl-count fr-append fr-child fr-box-state fr-band-out ff-band-size
+            [nome.fragment :refer [fr-has-baseline fr-at fr-count fl-count fr-append fr-child fr-box-state fr-band-out ff-band-size ff-band-start
                                    fr-first-of fr-child-inline fr-child-block
                                    ff-baseline-first ff-box ff-block-size ff-count ff-break
                                    ff-inline-size ff-padding ff-border
@@ -5961,10 +5961,94 @@
         (set p (- p 1))))
     (return count)))
 
-(defn ^:pub ^I32 rd-place-link-visits [^Cells placed ^Cells windows ^Cells links
+(defn ^I32 rd-link-clip-axis [^:mut ^Cells out ^I32 at ^I32 lo ^I32 hi]
+  (comment "Clip the rectangle's axis at `out` cells `at` (start) and `at`+2")
+  (comment "(extent, either sign) to [lo, hi), written start first with a")
+  (comment "non-negative extent. Answers 0 where nothing of a rectangle that")
+  (comment "had an extent is left, else 1.")
+  (let [^I32 v (cells-at out at) ^I32 e (cells-at out (+ at 2))
+        ^I32 a (lu-min v (lu-add v e)) ^I32 b (lu-max v (lu-add v e))
+        ^I32 ca (lu-max a lo) ^I32 cb (lu-min b hi)]
+    (if (< cb ca) (return 0))
+    (if (and (== cb ca) (> b a)) (return 0))
+    (if (and (== ca a) (== cb b)) (return 1))
+    (cells-set out at ca)
+    (cells-set out (+ at 2) (- cb ca))
+    (return 1)))
+
+(defn ^:pub ^I32 rd-link-band [^Cells frags ^Cells placed ^I32 p ^:mut ^Cells out ^I32 at]
+  (comment "D1502: A LINK SHOWS WHERE ITS FRAGMENT SHOWS. A placement whose")
+  (comment "fragment carries a visible band (a slice, D1296; an absolute")
+  (comment "box's copy on a page it reaches, D1298/D1491/D1493) is drawn")
+  (comment "through that band only (`db-band-clip`), so the link rectangle")
+  (comment "at `out` cell `at` (x y w h, the page's frame) is cut to it")
+  (comment "along the fragment's physical block axis, as paint cuts the")
+  (comment "run. Answers 0 where nothing of it shows -- no annotation, as")
+  (comment "Chrome's (Skia's `drawAnnotation` intersects the rectangle with")
+  (comment "the clip and drops an empty one) -- else 1.")
+  (let [^I32 f (rd-fp-at placed p (rd-fp-frag))]
+    (if (or (< f 0) (>= f (fr-count frags))) (return 1))
+    (let [^I32 size (fr-at frags f (ff-band-size))]
+      (if (< size 0) (return 1))
+      (let [^I32 start (fr-at frags f (ff-band-start))
+            ^I32 mode (fr-at frags f (ff-mode))
+            ^I32 px (rd-fp-at placed p (rd-fp-inline))
+            ^I32 py (rd-fp-at placed p (rd-fp-block))
+            ^I32 fw (gm-width (fr-at frags f (ff-inline-size)) (fr-at frags f (ff-block-size)) mode)]
+        (if (== mode (wm-horizontal-tb))
+          (return (rd-link-clip-axis out (+ at 1) (+ py start) (+ (+ py start) size))))
+        (if (== mode (wm-vertical-rl))
+          (return (rd-link-clip-axis out at (- (+ px fw) (+ start size)) (- (+ px fw) start))))
+        (return (rd-link-clip-axis out at (+ px start) (+ (+ px start) size)))))))
+
+(defn ^:pub ^I32 rd-link-physical [^Cells frags ^Cells placed ^I32 p ^I32 li ^I32 lb
+                                    ^I32 iw ^I32 bh ^:mut ^Cells out]
+  (comment "D1502: A LINK'S RECTANGLE ON THE PAGE, x y w h pushed onto `out`,")
+  (comment "from the text stage's, which is the paragraph's LOGICAL frame:")
+  (comment "`li` along its lines from the line-left edge, `lb` down its block")
+  (comment "axis from its block-start edge, `iw` and `bh` the two extents.")
+  (comment "A horizontal paragraph's frame is the page's; a vertical one's")
+  (comment "lines run down the page and stack leftward (`vertical-rl`,")
+  (comment "`sideways-rl`) or rightward (`vertical-lr`), and `sideways-lr`'s")
+  (comment "run up from its foot -- as `db-text` draws them. Every link in")
+  (comment "a vertical paragraph was written as though the paragraph were")
+  (comment "horizontal: lying across the lines, off the page's right edge.")
+  (comment "The fragment's flow mode (`ff-flow`) is the lines'; no fragment")
+  (comment "(an empty `frags`) is a horizontal one.")
+  (let [^I32 px (rd-fp-at placed p (rd-fp-inline))
+        ^I32 py (rd-fp-at placed p (rd-fp-block))
+        ^I32 f (rd-fp-at placed p (rd-fp-frag))
+        ^:mut ^I32 mode (wm-horizontal-tb)]
+    (if (and (>= f 0) (< f (fr-count frags)))
+      (set mode (fr-at frags f (ff-flow))))
+    (if (== mode (wm-horizontal-tb))
+      (do (cells-push out (+ px li)) (cells-push out (+ py lb))
+          (cells-push out iw) (cells-push out bh)
+          (return 0)))
+    (let [^I32 fw (gm-width (fr-at frags f (ff-inline-size)) (fr-at frags f (ff-block-size))
+                            (fr-at frags f (ff-mode)))
+          ^I32 fh (gm-height (fr-at frags f (ff-inline-size)) (fr-at frags f (ff-block-size))
+                             (fr-at frags f (ff-mode)))
+          ^I32 b0 (lu-min lb (lu-add lb bh))
+          ^I32 b1 (lu-max lb (lu-add lb bh))
+          ^I32 i0 (lu-min li (lu-add li iw))
+          ^I32 i1 (lu-max li (lu-add li iw))]
+      (if (or (== mode (wm-vertical-lr)) (== mode (wm-sideways-lr)))
+        (cells-push out (+ px b0))
+        (cells-push out (- (+ px fw) b1)))
+      (if (== mode (wm-sideways-lr))
+        (cells-push out (- (+ py fh) i1))
+        (cells-push out (+ py i0)))
+      (cells-push out (- b1 b0))
+      (cells-push out (- i1 i0))))
+  (return 0))
+
+(defn ^:pub ^I32 rd-place-link-visits [^Cells frags ^Cells placed ^Cells windows ^Cells links
                                         ^:mut ^Cells out]
   (comment "Every link rectangle on its page, in the original link and")
   (comment "placement order. Visits only the linked paragraph's placements.")
+  (comment "Each is cut to its fragment's visible band (`rd-link-band`) and")
+  (comment "left out where none of it shows.")
   (cells-drop out 0)
   (let [^I32 rows (quot (cells-len links) (rd-link-stride))
         ^Cells heads (new-cells) ^Cells next (new-cells)
@@ -5982,22 +6066,22 @@
               (if (and (== (rd-lw-repeated windows p) 0)
                        (== (rd-lw-holds windows p (cells-at links (+ at 3))
                                        (cells-at links (+ at 5))) 1))
-                (do (cells-push out (rd-fp-at placed p (rd-fp-page)))
-                    (cells-push out (cells-at links at))
-                    (cells-push out (+ (+ (rd-fp-at placed p (rd-fp-inline))
-                                          (cells-at links (+ at 2))) (rd-lw-inline windows p)))
-                    (cells-push out (+ (+ (rd-fp-at placed p (rd-fp-block))
-                                          (cells-at links (+ at 3)))
-                                       (rd-lw-at windows p (rd-lw-shift))))
-                    (cells-push out (cells-at links (+ at 4)))
-                    (cells-push out (cells-at links (+ at 5)))))
+                (let [^I32 row (cells-len out)]
+                  (cells-push out (rd-fp-at placed p (rd-fp-page)))
+                  (cells-push out (cells-at links at))
+                  (rd-link-physical frags placed p
+                                    (+ (cells-at links (+ at 2)) (rd-lw-inline windows p))
+                                    (+ (cells-at links (+ at 3)) (rd-lw-at windows p (rd-lw-shift)))
+                                    (cells-at links (+ at 4)) (cells-at links (+ at 5)) out)
+                  (if (== (rd-link-band frags placed p out (+ row 2)) 0)
+                    (cells-drop out row))))
               (set p (cells-at next p))))
         (set r (+ r 1))))
     (return visits)))
 
-(defn ^:pub ^I32 rd-place-links [^Cells placed ^Cells windows ^Cells links
+(defn ^:pub ^I32 rd-place-links [^Cells frags ^Cells placed ^Cells windows ^Cells links
                                 ^:mut ^Cells out]
-  (rd-place-link-visits placed windows links out)
+  (rd-place-link-visits frags placed windows links out)
   (return (quot (cells-len out) (rd-link-stride))))
 
 (defn ^I32 rd-side-shift [^I32 side ^I32 off ^I32 which]

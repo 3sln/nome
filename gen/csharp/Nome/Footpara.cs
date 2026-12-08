@@ -500,7 +500,7 @@ public static class Footpara {
         nome.Port.CellsPush(info, complete);
         nome.Port.CellsPush(info, started);
         nome.Port.Cells absolute = nome.Port.NewCells();
-        Round.RdPlaceLinks(placed, windows, plinks, absolute);
+        Round.RdPlaceLinks(frags, placed, windows, plinks, absolute);
         FpCopy(absolute, plinks);
         int inlineFrom = Fragment.FrCount(frags);
         Inlinerect.IrPlace(rects, frags, placed, windows, mode);

@@ -3351,7 +3351,7 @@ public static class Roundtest {
         nome.Port.CellsPush(links, 2);
         nome.Port.CellsPush(links, 3);
         nome.Port.CellsPush(links, 4);
-        nome.Port.AssertEq(Round.RdPlaceLinkVisits(placed, windows, links, @out), 2, "only the two matching placements");
+        nome.Port.AssertEq(Round.RdPlaceLinkVisits(nome.Port.NewCells(), placed, windows, links, @out), 2, "only the two matching placements");
         nome.Port.AssertEq(nome.Port.CellsLen(@out), 2 * Round.RdLinkStride(), "both rectangles are emitted");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 3, "the first placement is emitted first");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, Round.RdLinkStride()), 70, "the second follows it");

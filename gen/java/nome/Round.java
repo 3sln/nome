@@ -5911,9 +5911,113 @@ public final class Round {
         }
         return count;
     }
-    public static int rdPlaceLinkVisits(nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells links, nome.Port.Cells out) {
+    public static int rdLinkClipAxis(nome.Port.Cells out, int at, int lo, int hi) {
+        // Clip the rectangle's axis at `out` cells `at` (start) and `at`+2
+        // (extent, either sign) to [lo, hi), written start first with a
+        // non-negative extent. Answers 0 where nothing of a rectangle that
+        // had an extent is left, else 1.
+        int v = nome.Port.cellsAt(out, at);
+        int e = nome.Port.cellsAt(out, at + 2);
+        int a = Lu.luMin(v, Lu.luAdd(v, e));
+        int b = Lu.luMax(v, Lu.luAdd(v, e));
+        int ca = Lu.luMax(a, lo);
+        int cb = Lu.luMin(b, hi);
+        if (cb < ca) {
+            return 0;
+        }
+        if ((cb == ca) && (b > a)) {
+            return 0;
+        }
+        if ((ca == a) && (cb == b)) {
+            return 1;
+        }
+        nome.Port.cellsSet(out, at, ca);
+        nome.Port.cellsSet(out, at + 2, cb - ca);
+        return 1;
+    }
+    public static int rdLinkBand(nome.Port.Cells frags, nome.Port.Cells placed, int p, nome.Port.Cells out, int at) {
+        // D1502: A LINK SHOWS WHERE ITS FRAGMENT SHOWS. A placement whose
+        // fragment carries a visible band (a slice, D1296; an absolute
+        // box's copy on a page it reaches, D1298/D1491/D1493) is drawn
+        // through that band only (`db-band-clip`), so the link rectangle
+        // at `out` cell `at` (x y w h, the page's frame) is cut to it
+        // along the fragment's physical block axis, as paint cuts the
+        // run. Answers 0 where nothing of it shows -- no annotation, as
+        // Chrome's (Skia's `drawAnnotation` intersects the rectangle with
+        // the clip and drops an empty one) -- else 1.
+        int f = rdFpAt(placed, p, rdFpFrag());
+        if ((f < 0) || (f >= Fragment.frCount(frags))) {
+            return 1;
+        }
+        int size = Fragment.frAt(frags, f, Fragment.ffBandSize());
+        if (size < 0) {
+            return 1;
+        }
+        int start = Fragment.frAt(frags, f, Fragment.ffBandStart());
+        int mode = Fragment.frAt(frags, f, Fragment.ffMode());
+        int px = rdFpAt(placed, p, rdFpInline());
+        int py = rdFpAt(placed, p, rdFpBlock());
+        int fw = Geom.gmWidth(Fragment.frAt(frags, f, Fragment.ffInlineSize()), Fragment.frAt(frags, f, Fragment.ffBlockSize()), mode);
+        if (mode == Wm.wmHorizontalTb()) {
+            return rdLinkClipAxis(out, at + 1, py + start, (py + start) + size);
+        }
+        if (mode == Wm.wmVerticalRl()) {
+            return rdLinkClipAxis(out, at, (px + fw) - (start + size), (px + fw) - start);
+        }
+        return rdLinkClipAxis(out, at, px + start, (px + start) + size);
+    }
+    public static int rdLinkPhysical(nome.Port.Cells frags, nome.Port.Cells placed, int p, int li, int lb, int iw, int bh, nome.Port.Cells out) {
+        // D1502: A LINK'S RECTANGLE ON THE PAGE, x y w h pushed onto `out`,
+        // from the text stage's, which is the paragraph's LOGICAL frame:
+        // `li` along its lines from the line-left edge, `lb` down its block
+        // axis from its block-start edge, `iw` and `bh` the two extents.
+        // A horizontal paragraph's frame is the page's; a vertical one's
+        // lines run down the page and stack leftward (`vertical-rl`,
+        // `sideways-rl`) or rightward (`vertical-lr`), and `sideways-lr`'s
+        // run up from its foot -- as `db-text` draws them. Every link in
+        // a vertical paragraph was written as though the paragraph were
+        // horizontal: lying across the lines, off the page's right edge.
+        // The fragment's flow mode (`ff-flow`) is the lines'; no fragment
+        // (an empty `frags`) is a horizontal one.
+        int px = rdFpAt(placed, p, rdFpInline());
+        int py = rdFpAt(placed, p, rdFpBlock());
+        int f = rdFpAt(placed, p, rdFpFrag());
+        int mode = Wm.wmHorizontalTb();
+        if ((f >= 0) && (f < Fragment.frCount(frags))) {
+            mode = Fragment.frAt(frags, f, Fragment.ffFlow());
+        }
+        if (mode == Wm.wmHorizontalTb()) {
+            nome.Port.cellsPush(out, px + li);
+            nome.Port.cellsPush(out, py + lb);
+            nome.Port.cellsPush(out, iw);
+            nome.Port.cellsPush(out, bh);
+            return 0;
+        }
+        int fw = Geom.gmWidth(Fragment.frAt(frags, f, Fragment.ffInlineSize()), Fragment.frAt(frags, f, Fragment.ffBlockSize()), Fragment.frAt(frags, f, Fragment.ffMode()));
+        int fh = Geom.gmHeight(Fragment.frAt(frags, f, Fragment.ffInlineSize()), Fragment.frAt(frags, f, Fragment.ffBlockSize()), Fragment.frAt(frags, f, Fragment.ffMode()));
+        int b0 = Lu.luMin(lb, Lu.luAdd(lb, bh));
+        int b1 = Lu.luMax(lb, Lu.luAdd(lb, bh));
+        int i0 = Lu.luMin(li, Lu.luAdd(li, iw));
+        int i1 = Lu.luMax(li, Lu.luAdd(li, iw));
+        if ((mode == Wm.wmVerticalLr()) || (mode == Wm.wmSidewaysLr())) {
+            nome.Port.cellsPush(out, px + b0);
+        } else {
+            nome.Port.cellsPush(out, (px + fw) - b1);
+        }
+        if (mode == Wm.wmSidewaysLr()) {
+            nome.Port.cellsPush(out, (py + fh) - i1);
+        } else {
+            nome.Port.cellsPush(out, py + i0);
+        }
+        nome.Port.cellsPush(out, b1 - b0);
+        nome.Port.cellsPush(out, i1 - i0);
+        return 0;
+    }
+    public static int rdPlaceLinkVisits(nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells links, nome.Port.Cells out) {
         // Every link rectangle on its page, in the original link and
         // placement order. Visits only the linked paragraph's placements.
+        // Each is cut to its fragment's visible band (`rd-link-band`) and
+        // left out where none of it shows.
         nome.Port.cellsDrop(out, 0);
         int rows = nome.Port.cellsLen(links) / rdLinkStride();
         nome.Port.Cells heads = nome.Port.newCells();
@@ -5934,12 +6038,13 @@ public final class Round {
             while (p >= 0) {
                 visits += 1;
                 if ((rdLwRepeated(windows, p) == 0) && (rdLwHolds(windows, p, nome.Port.cellsAt(links, at + 3), nome.Port.cellsAt(links, at + 5)) == 1)) {
+                    int row = nome.Port.cellsLen(out);
                     nome.Port.cellsPush(out, rdFpAt(placed, p, rdFpPage()));
                     nome.Port.cellsPush(out, nome.Port.cellsAt(links, at));
-                    nome.Port.cellsPush(out, (rdFpAt(placed, p, rdFpInline()) + nome.Port.cellsAt(links, at + 2)) + rdLwInline(windows, p));
-                    nome.Port.cellsPush(out, (rdFpAt(placed, p, rdFpBlock()) + nome.Port.cellsAt(links, at + 3)) + rdLwAt(windows, p, rdLwShift()));
-                    nome.Port.cellsPush(out, nome.Port.cellsAt(links, at + 4));
-                    nome.Port.cellsPush(out, nome.Port.cellsAt(links, at + 5));
+                    rdLinkPhysical(frags, placed, p, nome.Port.cellsAt(links, at + 2) + rdLwInline(windows, p), nome.Port.cellsAt(links, at + 3) + rdLwAt(windows, p, rdLwShift()), nome.Port.cellsAt(links, at + 4), nome.Port.cellsAt(links, at + 5), out);
+                    if (rdLinkBand(frags, placed, p, out, row + 2) == 0) {
+                        nome.Port.cellsDrop(out, row);
+                    }
                 }
                 p = nome.Port.cellsAt(next, p);
             }
@@ -5947,8 +6052,8 @@ public final class Round {
         }
         return visits;
     }
-    public static int rdPlaceLinks(nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells links, nome.Port.Cells out) {
-        rdPlaceLinkVisits(placed, windows, links, out);
+    public static int rdPlaceLinks(nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells links, nome.Port.Cells out) {
+        rdPlaceLinkVisits(frags, placed, windows, links, out);
         return nome.Port.cellsLen(out) / rdLinkStride();
     }
     public static int rdSideShift(int side, int off, int which) {

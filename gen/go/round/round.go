@@ -6307,10 +6307,118 @@ func rdLinkPlacementIndex(placed *port.Cells, heads *port.Cells, next *port.Cell
 	return count
 }
 
-func RdPlaceLinkVisits(placed *port.Cells, windows *port.Cells, links *port.Cells, out *port.Cells) int32 {
+func rdLinkClipAxis(out *port.Cells, at int32, lo int32, hi int32) int32 {
+	outV := out.V
+	// Clip the rectangle's axis at `out` cells `at` (start) and `at`+2
+	// (extent, either sign) to [lo, hi), written start first with a
+	// non-negative extent. Answers 0 where nothing of a rectangle that
+	// had an extent is left, else 1.
+	var v int32 = outV[at]
+	var e int32 = outV[at+2]
+	var a int32 = lu.LuMin(v, lu.LuAdd(v, e))
+	var b int32 = lu.LuMax(v, lu.LuAdd(v, e))
+	var ca int32 = lu.LuMax(a, lo)
+	var cb int32 = lu.LuMin(b, hi)
+	if cb < ca {
+		return 0
+	}
+	if (cb == ca) && (b > a) {
+		return 0
+	}
+	if (ca == a) && (cb == b) {
+		return 1
+	}
+	outV[at] = ca
+	outV[at+2] = (cb - ca)
+	return 1
+}
+
+func RdLinkBand(frags *port.Cells, placed *port.Cells, p int32, out *port.Cells, at int32) int32 {
+	// D1502: A LINK SHOWS WHERE ITS FRAGMENT SHOWS. A placement whose
+	// fragment carries a visible band (a slice, D1296; an absolute
+	// box's copy on a page it reaches, D1298/D1491/D1493) is drawn
+	// through that band only (`db-band-clip`), so the link rectangle
+	// at `out` cell `at` (x y w h, the page's frame) is cut to it
+	// along the fragment's physical block axis, as paint cuts the
+	// run. Answers 0 where nothing of it shows -- no annotation, as
+	// Chrome's (Skia's `drawAnnotation` intersects the rectangle with
+	// the clip and drops an empty one) -- else 1.
+	var f int32 = RdFpAt(placed, p, RdFpFrag())
+	if (f < 0) || (f >= fragment.FrCount(frags)) {
+		return 1
+	}
+	var size int32 = fragment.FrAt(frags, f, fragment.FfBandSize())
+	if size < 0 {
+		return 1
+	}
+	var start int32 = fragment.FrAt(frags, f, fragment.FfBandStart())
+	var mode int32 = fragment.FrAt(frags, f, fragment.FfMode())
+	var px int32 = RdFpAt(placed, p, RdFpInline())
+	var py int32 = RdFpAt(placed, p, RdFpBlock())
+	var fw int32 = geom.GmWidth(fragment.FrAt(frags, f, fragment.FfInlineSize()), fragment.FrAt(frags, f, fragment.FfBlockSize()), mode)
+	if mode == wm.WmHorizontalTb() {
+		return rdLinkClipAxis(out, at+1, py+start, (py+start)+size)
+	}
+	if mode == wm.WmVerticalRl() {
+		return rdLinkClipAxis(out, at, (px+fw)-(start+size), (px+fw)-start)
+	}
+	return rdLinkClipAxis(out, at, px+start, (px+start)+size)
+}
+
+func RdLinkPhysical(frags *port.Cells, placed *port.Cells, p int32, li int32, lb int32, iw int32, bh int32, out *port.Cells) int32 {
+	// D1502: A LINK'S RECTANGLE ON THE PAGE, x y w h pushed onto `out`,
+	// from the text stage's, which is the paragraph's LOGICAL frame:
+	// `li` along its lines from the line-left edge, `lb` down its block
+	// axis from its block-start edge, `iw` and `bh` the two extents.
+	// A horizontal paragraph's frame is the page's; a vertical one's
+	// lines run down the page and stack leftward (`vertical-rl`,
+	// `sideways-rl`) or rightward (`vertical-lr`), and `sideways-lr`'s
+	// run up from its foot -- as `db-text` draws them. Every link in
+	// a vertical paragraph was written as though the paragraph were
+	// horizontal: lying across the lines, off the page's right edge.
+	// The fragment's flow mode (`ff-flow`) is the lines'; no fragment
+	// (an empty `frags`) is a horizontal one.
+	var px int32 = RdFpAt(placed, p, RdFpInline())
+	var py int32 = RdFpAt(placed, p, RdFpBlock())
+	var f int32 = RdFpAt(placed, p, RdFpFrag())
+	var mode int32 = wm.WmHorizontalTb()
+	if (f >= 0) && (f < fragment.FrCount(frags)) {
+		mode = fragment.FrAt(frags, f, fragment.FfFlow())
+	}
+	if mode == wm.WmHorizontalTb() {
+		port.CellsPush(out, px+li)
+		port.CellsPush(out, py+lb)
+		port.CellsPush(out, iw)
+		port.CellsPush(out, bh)
+		return 0
+	}
+	var fw int32 = geom.GmWidth(fragment.FrAt(frags, f, fragment.FfInlineSize()), fragment.FrAt(frags, f, fragment.FfBlockSize()), fragment.FrAt(frags, f, fragment.FfMode()))
+	var fh int32 = geom.GmHeight(fragment.FrAt(frags, f, fragment.FfInlineSize()), fragment.FrAt(frags, f, fragment.FfBlockSize()), fragment.FrAt(frags, f, fragment.FfMode()))
+	var b0 int32 = lu.LuMin(lb, lu.LuAdd(lb, bh))
+	var b1 int32 = lu.LuMax(lb, lu.LuAdd(lb, bh))
+	var i0 int32 = lu.LuMin(li, lu.LuAdd(li, iw))
+	var i1 int32 = lu.LuMax(li, lu.LuAdd(li, iw))
+	if (mode == wm.WmVerticalLr()) || (mode == wm.WmSidewaysLr()) {
+		port.CellsPush(out, px+b0)
+	} else {
+		port.CellsPush(out, (px+fw)-b1)
+	}
+	if mode == wm.WmSidewaysLr() {
+		port.CellsPush(out, (py+fh)-i1)
+	} else {
+		port.CellsPush(out, py+i0)
+	}
+	port.CellsPush(out, b1-b0)
+	port.CellsPush(out, i1-i0)
+	return 0
+}
+
+func RdPlaceLinkVisits(frags *port.Cells, placed *port.Cells, windows *port.Cells, links *port.Cells, out *port.Cells) int32 {
 	linksV := links.V
 	// Every link rectangle on its page, in the original link and
 	// placement order. Visits only the linked paragraph's placements.
+	// Each is cut to its fragment's visible band (`rd-link-band`) and
+	// left out where none of it shows.
 	port.CellsDrop(out, 0)
 	var rows int32 = int32(len(linksV)) / RdLinkStride()
 	var heads *port.Cells = port.NewCells()
@@ -6331,12 +6439,13 @@ func RdPlaceLinkVisits(placed *port.Cells, windows *port.Cells, links *port.Cell
 		for p >= 0 {
 			visits += 1
 			if (RdLwRepeated(windows, p) == 0) && (RdLwHolds(windows, p, linksV[at+3], linksV[at+5]) == 1) {
+				var row int32 = port.CellsLen(out)
 				port.CellsPush(out, RdFpAt(placed, p, RdFpPage()))
 				port.CellsPush(out, linksV[at])
-				port.CellsPush(out, (RdFpAt(placed, p, RdFpInline())+linksV[at+2])+RdLwInline(windows, p))
-				port.CellsPush(out, (RdFpAt(placed, p, RdFpBlock())+linksV[at+3])+RdLwAt(windows, p, RdLwShift()))
-				port.CellsPush(out, linksV[at+4])
-				port.CellsPush(out, linksV[at+5])
+				RdLinkPhysical(frags, placed, p, linksV[at+2]+RdLwInline(windows, p), linksV[at+3]+RdLwAt(windows, p, RdLwShift()), linksV[at+4], linksV[at+5], out)
+				if RdLinkBand(frags, placed, p, out, row+2) == 0 {
+					port.CellsDrop(out, row)
+				}
 			}
 			p = port.CellsAt(next, p)
 		}
@@ -6345,8 +6454,8 @@ func RdPlaceLinkVisits(placed *port.Cells, windows *port.Cells, links *port.Cell
 	return visits
 }
 
-func RdPlaceLinks(placed *port.Cells, windows *port.Cells, links *port.Cells, out *port.Cells) int32 {
-	RdPlaceLinkVisits(placed, windows, links, out)
+func RdPlaceLinks(frags *port.Cells, placed *port.Cells, windows *port.Cells, links *port.Cells, out *port.Cells) int32 {
+	RdPlaceLinkVisits(frags, placed, windows, links, out)
 	return port.CellsLen(out) / RdLinkStride()
 }
 

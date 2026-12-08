@@ -1,0 +1,373 @@
+{
+ "baseline": "c41e5bc0059e079c7f6148464df94fd08b045fac",
+ "before": "c41e5bc0059e079c7f6148464df94fd08b045fac",
+ "after": "5b5a8d6daa673e59c109ea871a2c16489efabaac",
+ "hosts": [
+  "go",
+  "rust",
+  "java",
+  "csharp"
+ ],
+ "shards": {
+  "0": {
+   "file": "inventory-0.json",
+   "inputs": 57,
+   "identical": 55
+  },
+  "1": {
+   "file": "inventory-1.json",
+   "inputs": 57,
+   "identical": 53
+  },
+  "2": {
+   "file": "inventory-2.json",
+   "inputs": 57,
+   "identical": 54
+  },
+  "3": {
+   "file": "inventory-3.json",
+   "inputs": 57,
+   "identical": 55
+  },
+  "4": {
+   "file": "inventory-4.json",
+   "inputs": 57,
+   "identical": 55
+  },
+  "5": {
+   "file": "inventory-5.json",
+   "inputs": 57,
+   "identical": 55
+  },
+  "6": {
+   "file": "inventory-6.json",
+   "inputs": 57,
+   "identical": 55
+  },
+  "7": {
+   "file": "inventory-7.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "8": {
+   "file": "inventory-8.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "9": {
+   "file": "inventory-9.json",
+   "inputs": 56,
+   "identical": 55
+  },
+  "10": {
+   "file": "inventory-10.json",
+   "inputs": 56,
+   "identical": 55
+  },
+  "11": {
+   "file": "inventory-11.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "12": {
+   "file": "inventory-12.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "13": {
+   "file": "inventory-13.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "14": {
+   "file": "inventory-14.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "15": {
+   "file": "inventory-15.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "16": {
+   "file": "inventory-16.json",
+   "inputs": 56,
+   "identical": 55
+  },
+  "17": {
+   "file": "inventory-17.json",
+   "inputs": 56,
+   "identical": 54
+  },
+  "18": {
+   "file": "inventory-18.json",
+   "inputs": 56,
+   "identical": 55
+  },
+  "19": {
+   "file": "inventory-19.json",
+   "inputs": 56,
+   "identical": 53
+  },
+  "20": {
+   "file": "inventory-20.json",
+   "inputs": 56,
+   "identical": 55
+  },
+  "21": {
+   "file": "inventory-21.json",
+   "inputs": 56,
+   "identical": 55
+  },
+  "22": {
+   "file": "inventory-22.json",
+   "inputs": 56,
+   "identical": 55
+  },
+  "23": {
+   "file": "inventory-23.json",
+   "inputs": 56,
+   "identical": 55
+  },
+  "24": {
+   "file": "inventory-24.json",
+   "inputs": 56,
+   "identical": 53
+  },
+  "25": {
+   "file": "inventory-25.json",
+   "inputs": 56,
+   "identical": 55
+  },
+  "26": {
+   "file": "inventory-26.json",
+   "inputs": 56,
+   "identical": 55
+  },
+  "27": {
+   "file": "inventory-27.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "28": {
+   "file": "inventory-28.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "29": {
+   "file": "inventory-29.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "30": {
+   "file": "inventory-30.json",
+   "inputs": 56,
+   "identical": 55
+  },
+  "31": {
+   "file": "inventory-31.json",
+   "inputs": 56,
+   "identical": 54
+  }
+ },
+ "inputs": 1799,
+ "renders": 14392,
+ "identical": 1761,
+ "hosts_agree": true,
+ "changed": {
+  "book/192": {
+   "before": "56159df31a434884d4d9026f2ac7287a40f5ec8ea91570eec09aa6b8903c212d",
+   "after": "b3b2a76d13fa6d69897f38d165f94c0aa60dee6915e2900819ab6138bc00ab1c",
+   "hosts_agree": true
+  },
+  "book/96": {
+   "before": "e3a7bf47816239fb1a8078ec97cd962aa55529ccb41c49881e451c939e566950",
+   "after": "9de8fc2d2aab94afc5dea7468f2690998d6df4e53c1e16df16dce313dce84aeb",
+   "hosts_agree": true
+  },
+  "test/background/css-backgrounds-3.html": {
+   "before": "256b68e2578aa8bd2dfe9b4fb436f545386188f6c373883048e41aba483f2bd7",
+   "after": "a337981f52bb93b409d7a4687de90564ec1915ad91fc514578a88ae1499d54b8",
+   "hosts_agree": true
+  },
+  "test/background/css-images-3.html": {
+   "before": "67b9a82e6259793edd6537876b735fa30941a6d54b18def6778ec6d04503640f",
+   "after": "28388b55ec94c1ad683ffab3a018bd1d494b63a482a91ce175c35492e0ae8f90",
+   "hosts_agree": true
+  },
+  "test/bookmark/css-content-3.html": {
+   "before": "c2aa256eb0bb9f030c9887442f5904bb62088f39488045575b9b01cd433c6984",
+   "after": "bc35483efa0fea3ed665912f014fc1b0872b272250e7ea0ab493836b31feb334",
+   "hosts_agree": true
+  },
+  "test/bookmark/css-gcpm-3.html": {
+   "before": "33ddcd12200393aff59397e23cfa32032f5c5955099c7eea60100757336264f0",
+   "after": "43ffd3df2390071c4f32dc3643fe0ff6fd4a18989619cd04da4e1d92a902ee75",
+   "hosts_agree": true
+  },
+  "test/boxtree/css-display-3.html": {
+   "before": "fd1e11fb4a23a21436ed60999ded50c597e50a33771a3995ff61eb725dc164d3",
+   "after": "a0468e11f6492faa6b75d14ee658b32bfd9e701dbf185cc7d2678471caa04714",
+   "hosts_agree": true
+  },
+  "test/breaks/css-break-3.html": {
+   "before": "d276ca0461d8c9cb4bcd6b45ff4cffdf6cb0e51ffe89426446fa297c7dcdb198",
+   "after": "10c2f7cd3aa87975bb9c3e737070bc3e201edff8e3759530547474f29a352896",
+   "hosts_agree": true
+  },
+  "test/clip/css-masking-1.html": {
+   "before": "0a52ba52be4c0743d1060ace4772d8a5d4e5ef7841c5f3bd75f41e717399ed0f",
+   "after": "a1ca035156b5421c99abd3483039d4af8d9a1f35354e6d410355776564c46593",
+   "hosts_agree": true
+  },
+  "test/clip/css-shapes-1.html": {
+   "before": "0aab34dd9ea14f8c36e295023d887102f922ef5fa5b1334b583bd4f95ac0e313",
+   "after": "38827b92c6fe1dc3b1f93641ea59ce1c6527bc9ec5410c5f43566f0abf1f0ade",
+   "hosts_agree": true
+  },
+  "test/clip/filter-effects-1.html": {
+   "before": "0e4c08a0cd946d05d64551bf17f651ff23ad423ea9e0142eda245bf6977366a3",
+   "after": "57654d7968c54909ae7edf77795fcab43a227bde9673ccb5868c9645422c03fc",
+   "hosts_agree": true
+  },
+  "test/counters/css-counter-styles-3.html": {
+   "before": "caa17811b3f4599785533e42441993d9ecd3d4ae4efd5c080970408d1202aa1f",
+   "after": "75206b8a81ae40b375f3a6cc8df1cf06c537fbfbf41ce0933df9cad42c93cbbd",
+   "hosts_agree": true
+  },
+  "test/counters/css-lists-3-ed.html": {
+   "before": "59b0c77a1fd48d09e355c521e9524f8ca60b4b53ec252ef0a953aa130ddc16d0",
+   "after": "a24660cd94b6f3dbc6e2be3ecbea5ea381dd80f2dee995b13767f2815c303f11",
+   "hosts_agree": true
+  },
+  "test/counters/css-lists-3.html": {
+   "before": "fcbc8a66c2963623c4422d3405a822420a6068c562aeace02c4ba0e018ee36a9",
+   "after": "e9e07399b7a5e5c3326da0638355ffa36afe5b4b8758177a25bc87fbc8709497",
+   "hosts_agree": true
+  },
+  "test/firstletter/css-pseudo-4.html": {
+   "before": "689617af3a5a66169e9da4f79a48d72c232c443e5d191a6b075a22e35d9bd4be",
+   "after": "8460251acb6ddfaa9d73c29c084e7898886153b036813318f5f26f4e5950cb38",
+   "hosts_agree": true
+  },
+  "test/flex/css-flexbox-1.html": {
+   "before": "1349c396cc271f792bcecf8f045abcf017b4460efe67eda12e8676bd3d5bd212",
+   "after": "b08ad5de98386dfe7bfa799b9a18faf6bf1ef01a85f92efbc0a9221d63f69a49",
+   "hosts_agree": true
+  },
+  "test/gradient/css-images-4.html": {
+   "before": "393a495609ca900c902f1873b4cc87880cbcf314d4044b7b0e49fcc178239f5e",
+   "after": "f74c023d88faeab78e15df1acafd5f0e8d0c39ef29e983c01289d716413f7b3b",
+   "hosts_agree": true
+  },
+  "test/grid/css-grid-2.html": {
+   "before": "bb848612f6989f78ec03f0fd5a9394cb457491fb4fc32ca7573701ee9fe7b990",
+   "after": "671c6c0f25c57ce6279ecf829d7479357efe60d51d441ac2aebc851e8245ab74",
+   "hosts_agree": true
+  },
+  "test/logical/css-logical-1.html": {
+   "before": "0bcc554767f9e484251d1f30c9f5469c0e00a70f2148d6ca16251fd2898e6779",
+   "after": "bea0254aa4eabc23284091042f7c1ec21092715cb12344eaa35bb884f76ea343",
+   "hosts_agree": true
+  },
+  "test/mathfn/css-values-4.html": {
+   "before": "9631a6bdcfd7be16cf838a597be415b07f4ce47cb3bf48abc3fe61069cd0caf8",
+   "after": "338f89a1266a9cd840c75561f780ca38c48f0a6c2fa255d1a395177c9e8edfa5",
+   "hosts_agree": true
+  },
+  "test/multicol/css-multicol-1.html": {
+   "before": "18c9006cf414a7e45a825af21792b4d6e164237977734d1300127b314848b3f1",
+   "after": "09ba5929b08e3718a4da2917977a2b575663fa300d51abceb771e91816677701",
+   "hosts_agree": true
+  },
+  "test/pagebox/css-page-3.html": {
+   "before": "8a8f593df0f79df6707bf18208f4225c5a8210e926957fc3b74e99bcbe8b968a",
+   "after": "92e92b0a16c41e18e2c08081a329f05072f75b43160a38a7254a4c6850e00fce",
+   "hosts_agree": true
+  },
+  "test/pagefloats/css-page-floats-3.html": {
+   "before": "becdca8f5d2383b2e5d9f824a6af2482ece3a114fd41f594c6fccbd7aa40b784",
+   "after": "8df8bfac6e8ffd0b2ca855f60f98cee5280c52ef250c83d43337a315b88009d1",
+   "hosts_agree": true
+  },
+  "test/paint/css-contain-2.html": {
+   "before": "2e3e315027749fdcc9e0f2a4439b68c4f33811cafd376ec5c75cc7429e664cac",
+   "after": "f6741580a08e7b241e9894359f8315f507223e2e752d12191c9180d807eceb4d",
+   "hosts_agree": true
+  },
+  "test/paint/css-contain-3.html": {
+   "before": "fb2be65cc74548446a73832b6b7dd56c4d1976315c01b2a6a52f360009077793",
+   "after": "721e23fcecaecaf42fedb3db6741eed6b1268e44b82dbce5e84ccc5e77d88fa4",
+   "hosts_agree": true
+  },
+  "test/paint/css-position-3.html": {
+   "before": "79957d05ca38c4f6771ade801f0dfb69ca1bc0d01ac1741053bc26b2e8bc97bf",
+   "after": "d80c2a1702edca3769fe03c26208a7ae9617e3dca3ff4e3d05823ebbb4b09416",
+   "hosts_agree": true
+  },
+  "test/paint/css-will-change-1.html": {
+   "before": "2b624601f6093ba2338314fdd1b3f71b0443d7cb7ec0436ca77f5a27f0344301",
+   "after": "472a41ae4764e15090c278d3b98e99d78359db11ac367f9872472a2c62d2bca1",
+   "hosts_agree": true
+  },
+  "test/paint/filter-effects-2.html": {
+   "before": "6bd5071e63046a104fc05d4bc4e48ad669bc78de154edaa9e60d7848ef11e489",
+   "after": "b2a6df2421fe9e1cb87d4d5830b2325871051b0a346a78379965037f45954ea3",
+   "hosts_agree": true
+  },
+  "test/png/png-3.html": {
+   "before": "622eba079857118b325221783a9bdd7c60c092799ba8d1a55872b3b3a232a66c",
+   "after": "29bf9c041081518803e0e2ef47caff49eea6e767665c0876360787be72e67c46",
+   "hosts_agree": true
+  },
+  "test/running/css-gcpm-3.html": {
+   "before": "33ddcd12200393aff59397e23cfa32032f5c5955099c7eea60100757336264f0",
+   "after": "43ffd3df2390071c4f32dc3643fe0ff6fd4a18989619cd04da4e1d92a902ee75",
+   "hosts_agree": true
+  },
+  "test/selectors/selectors-4.html": {
+   "before": "0985c98b0f40adac03172a0ed3158f49706a5f2272c3ffe61d5763996f122a70",
+   "after": "ddd7239ddb606867a77b6dd212a88a38495b03a7e80437ac621eaba39191633c",
+   "hosts_agree": true
+  },
+  "test/surface/compositing-1.html": {
+   "before": "f77345ebf5ca8d2c123d9ef7d5fc6b3519185fb419fe6585e2d541a7871df9a3",
+   "after": "d0ab122bc6d1a4964f3f04a1295f1c43e901ddf1eadfe551d8989388908f96ee",
+   "hosts_agree": true
+  },
+  "test/transform/css-transforms-1.html": {
+   "before": "b7ee6a79a57707caf04234a2a3b6e21b4ce562f155a48931ca2fbe9c83e6fb3a",
+   "after": "cac6c01202a8a16609db79bf4bdbfad4a64f663be2f27b9d2a263cf811fdd125",
+   "hosts_agree": true
+  },
+  "test/transform/css-transforms-2.html": {
+   "before": "25ac4f7a8ba7c236f80481e3ae2239799ffdfb683a046e55cf3570c29ed54574",
+   "after": "c4de06d0a54be5c732287ddcb1d4156954de7ff1554edf818b8495578c44f723",
+   "hosts_agree": true
+  },
+  "test/ua/rendering.html": {
+   "before": "3d5727bb04aeb29d19dcf341eb99e3d7d9d28e423d8143480959f168d500abad",
+   "after": "a3ddbc5c6353041a0478fe0475932306319559676c9443befe31f7a502c7ae44",
+   "hosts_agree": true
+  },
+  "test/wm/css-writing-modes-4.html": {
+   "before": "c07b61ad3951857cbb45780637e4f37e71af112ab1d29fb1f6b04284e7cbf5a9",
+   "after": "26d9163acbb03efeb26b6baff149e8dab97ee95950fb38936db1d124c612326a",
+   "hosts_agree": true
+  },
+  "test/wspace/css-text-3.html": {
+   "before": "8e8dee7e45269a644ceacd265cc1ef16c4ec1c7593a470cad092fb3d56459f5b",
+   "after": "ed33aa1346fe09d7571f417e193f253270ebc0724e759af6854638363624ec1b",
+   "hosts_agree": true
+  },
+  "test/xref/css-content-3.html": {
+   "before": "c2aa256eb0bb9f030c9887442f5904bb62088f39488045575b9b01cd433c6984",
+   "after": "bc35483efa0fea3ed665912f014fc1b0872b272250e7ea0ab493836b31feb334",
+   "hosts_agree": true
+  }
+ },
+ "disagree": {},
+ "expect_after_identical": false,
+ "verdict": "PASS",
+ "reasons": []
+}

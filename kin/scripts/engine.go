@@ -2332,6 +2332,74 @@ func main() {
         check("D1493 column page float: (control) bottom goes to column two's end corner",shots(hz,`<div style="columns:2;column-gap:0;column-fill:auto;height:100px"><div class=r style="height:150px"></div><div class=b style="float:bottom;float-reference:column;width:10px;height:10px"></div></div>`),"1 p0 [24960,5760,640,640]")
     }
 
+    // D1502 (B25): A LINK IS ANNOTATED WHERE IT SHOWS. Each /Link rectangle
+    // is cut to its fragment's visible band (a copy of an absolute box on a
+    // page it reaches shows only that page's band, D1296/D1298/D1493) and to
+    // the page box, and none is written where nothing is left -- as paint
+    // clips the run, and as Chrome's PDF writer does (Skia's drawAnnotation
+    // intersects the rectangle with the clip and drops an empty one). D1493
+    // found the copy of a W3C heading's `a.self-link` writing its rectangle
+    // above the next page's top, outside the media box. 300px x 200px pages
+    // (225pt x 150pt), 20px margins: the page area is 15pt to 135pt up; a
+    // 20px/40px line's link rectangle is 16.7578125pt tall and centred in
+    // its 30pt line. Per page, each link's /Rect in pt. AND A VERTICAL
+    // PARAGRAPH'S LINK STANDS ALONG ITS LINE: the text stage's rectangle is
+    // in the paragraph's logical frame, and was written as though it were
+    // horizontal (eight Xs in vertical-rl lay 80pt across from x 180pt, past
+    // the 225pt page's edge); now 16.76pt across at the line's place, 80pt
+    // down from the area's top.
+    {
+        e:=mustNome(nomeapi.New(nomeapi.NewConfig()))
+        ua:=mustNome(nomeapi.New(nomeapi.NewConfig().Setting("pdf-ua","yes")))
+        med:=nomeapi.Medium{Inline:260*64,FirstRoom:160*64,NextRoom:160*64}
+        page:=func(eng *nomeapi.Engine,margin,body string) []byte {
+            return mustNome(eng.Render(`<!doctype html><html lang=en><head><title>L</title><style>@page{size:300px 200px;margin:`+margin+`}body{margin:0;font:20px/40px sans-serif}p{margin:0;orphans:1;widows:1}</style></head><body>`+body+`</body></html>`,med))
+        }
+        perPage:=func(pdf []byte) string {
+            s:=string(pdf);objs:=map[string]string{}
+            for _,m:=range regexp.MustCompile(`(?s)\n([0-9]+) 0 obj\s*(.*?)endobj`).FindAllStringSubmatch(s,-1) {objs[m[1]]=m[2]}
+            var out []string
+            for i,m:=range regexp.MustCompile(`<</Type /Page /Parent [^\n]*`).FindAllString(s,-1) {
+                var rs []string
+                if a:=regexp.MustCompile(`/Annots \[([^\]]*)\]`).FindStringSubmatch(m);a!=nil {
+                    for _,r:=range regexp.MustCompile(`([0-9]+) 0 R`).FindAllStringSubmatch(a[1],-1) {
+                        if l:=regexp.MustCompile(`/Subtype /Link /Rect \[([^\]]*)\]`).FindStringSubmatch(objs[r[1]]);l!=nil {rs=append(rs,l[1])}
+                    }
+                }
+                out=append(out,fmt.Sprint("p",i,"[",strings.Join(rs,"|"),"]"))
+            }
+            return strings.Join(out," ")
+        }
+        check("D1502 a link in an absolute box straddling a page's foot is cut at the page area's end, its copy at the next one's start",
+            perPage(page(e,"20px",`<div style="position:relative;height:500px"><div style="position:absolute;top:140px;left:20px"><a href="https://e.test/b">X</a></div></div>`)),
+            "p0[30 15 40.0078125 23.37890625] p1[30 126.62109375 40.0078125 135] p2[] p3[]")
+        check("D1502 a box of the initial containing block over four pages: no rectangle on the pages its link is not on",
+            perPage(page(e,"20px",`<div style="position:absolute;top:0;left:20px;height:600px"><div style="height:140px"></div><a href="https://e.test/icb">X</a></div>`)),
+            "p0[30 15 40.0078125 23.37890625] p1[30 126.62109375 40.0078125 135] p2[] p3[]")
+        check("D1502 a link past the page box's corner is cut to it",
+            perPage(page(e,"0",`<a href="https://e.test/off" style="position:absolute;left:-10px;top:-5px;font:10px/20px sans-serif">XX</a>`)),
+            "p0[0 142.06640625 2.5078125 150]")
+        check("D1502 a link wholly off the page box writes no annotation",
+            perPage(page(e,"0",`<a href="https://e.test/gone" style="position:absolute;left:-100px;top:0">X</a>`)),
+            "p0[]")
+        tagged:=string(readable(page(ua,"20px",`<div style="position:absolute;top:0;left:20px;height:600px"><div style="height:140px"></div><a href="https://e.test/icb">X</a></div>`)))
+        check("D1502 under PDF/UA a dropped rectangle takes its /OBJR with it",
+            fmt.Sprint(strings.Count(tagged,"/Subtype /Link")," ",strings.Count(tagged,"/Type /OBJR")),"2 2")
+        check("D1502 (control) a paragraph's link broken over two pages keeps a rectangle on each",
+            perPage(page(e,"20px",`<div style="height:120px"></div><p><a href="https://e.test/p">one two three four five six seven eight nine ten eleven twelve</a></p>`)),
+            "p0[15 21.62109375 185.953125 38.37890625] p1[15 111.62109375 197.671875 128.37890625|15 81.62109375 57.515625 98.37890625]")
+        rl:=`<style>:root{writing-mode:vertical-rl}</style>`
+        check("D1502 a vertical-rl paragraph's link stands along its line, its second line left of the first",
+            perPage(page(e,"20px",rl+`X<br><a href="https://e.test/v">XXXXXXXX</a>`)),
+            "p0[156.62109375 54.9375 173.37890625 135]")
+        check("D1502 and its copy straddling a vertical page's edge is cut at the page area's left, then its right",
+            perPage(page(e,"20px",rl+`<div style="position:absolute;top:20px;right:0;width:600px"><div style="width:240px"></div><a href="https://e.test/v">X</a></div>`)),
+            "p0[15 109.9921875 23.37890625 120] p1[201.62109375 109.9921875 210 120] p2[]")
+        check("D1502 (control) an absolute box inside its page is not cut",
+            perPage(page(e,"20px",`<div style="position:relative;height:100px"><div style="position:absolute;top:40px;left:20px"><a href="https://e.test/in">X</a></div></div>`)),
+            "p0[30 81.62109375 40.0078125 98.37890625]")
+    }
+
     // D1452 (B25, P8.1): (1) A FINISHED ITEM OF A SPLIT ROW IS NOUGHT TALL ON
     // THE CONTINUATION (css-break-3 4.4: its specified height was the first
     // fragment's to consume; D1449's finding): a 60px item beside one split
@@ -18501,7 +18569,8 @@ func main() {
 	// what it draws (SVG 2 16.1), mapped through the SVG's and the page's
 	// transforms; an SVG drawn as an image has no links (secure static mode).
 	// The 300px page is 225pt tall, a px 0.75pt; each box is the content's
-	// plus at most a layout unit (1/64 px) a side.
+	// plus at most a layout unit (1/64 px) a side, cut to the page box
+	// (D1502: the rotated box's layout unit past the page's top is gone).
 	{
 		linkPage := func(cfg *nomeapi.Config, body string) string {
 			page := `<!doctype html><html lang=en><head><title>L</title><style>@page{size:300px 300px;margin:0}body{margin:0}svg,img{display:block}</style></head><body>` + body + `</body></html>`
@@ -18529,7 +18598,7 @@ func main() {
 			annots(linkPage(nomeapi.NewConfig(), `<img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='50' height='20'%3E%3Ca href='https://e.test/img'%3E%3Crect width='10' height='10'/%3E%3C/a%3E%3C/svg%3E">`)), "")
 		check("svg b17: an SVG link under a CSS rotation is the rotated box",
 			annots(linkPage(nomeapi.NewConfig(), `<div style="transform:rotate(90deg);width:40px;height:40px;transform-origin:0 0;margin-left:100px"><svg width="40" height="20"><a href="https://e.test/rot"><rect width="20" height="10"/></a></svg></div>`)),
-			"67.48828125 209.98828125 75.01171875 225.01171875 /URI (https://e.test/rot)")
+			"67.48828125 209.98828125 75.01171875 225 /URI (https://e.test/rot)")
 		tagged := linkPage(nomeapi.NewConfig().Setting("pdf-ua", "yes"), `<svg width="100" height="50" role="img" aria-label="Pic"><a href="https://e.test/t"><rect width="10" height="10"/><title>Home</title></a></svg>`)
 		check("svg b17: under PDF/UA an SVG link is a Link element inside its Figure, owning the annotation, named",
 			fmt.Sprint(regexp.MustCompile(`/S /Link /P [0-9]+ 0 R +/K \[<</Type /OBJR /Obj [0-9]+ 0 R`).MatchString(tagged),

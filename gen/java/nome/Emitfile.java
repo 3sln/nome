@@ -372,7 +372,11 @@ public final class Emitfile {
         }
         return 0;
     }
-    public static int efLinks(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] base, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells links, nome.Port.Cells geo, int prog, nome.Port.Cells svgprepared, nome.Port.Cells annots, nome.Port.Cells data, nome.Port.Cells tags) {
+    public static int efLinkClip(nome.Port.Cells geo, int prog, int pg, nome.Port.Cells rect) {
+        // D1502: a link's rectangle cut to its page's box (`lk-clip`).
+        return Link.lkClip(rect, Emitloop.epPageGeo(geo, prog, pg, Pagectx.pcxGeoBoxWidth()), Emitloop.epPageGeo(geo, prog, pg, Pagectx.pcxGeoBoxHeight()));
+    }
+    public static int efLinks(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] base, nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells links, nome.Port.Cells geo, int prog, nome.Port.Cells svgprepared, nome.Port.Cells annots, nome.Port.Cells data, nome.Port.Cells tags) {
         nome.Port.Cells pl = nome.Port.newCells();
         nome.Port.Cells ids = nome.Port.newCells();
         nome.Port.Cells anchors = nome.Port.newCells();
@@ -381,7 +385,7 @@ public final class Emitfile {
         nome.Port.Cells fomaps = nome.Port.newCells();
         nome.Port.cellsPush(state, 0);
         Svgforeignlink.foLinkMaps(boxes, nodes, svgprepared, fomaps);
-        Round.rdPlaceLinks(placed, windows, links, pl);
+        Round.rdPlaceLinks(frags, placed, windows, links, pl);
         Footpayload.fpdLinks(geo, pl);
         while (i < nome.Port.cellsLen(pl)) {
             int pg = nome.Port.cellsAt(pl, i);
@@ -397,7 +401,7 @@ public final class Emitfile {
                 Svgforeignlink.foLinkRect(boxes, nodes, svgprepared, fomaps, el, nome.Port.cellsAt(pl, i + 2), nome.Port.cellsAt(pl, i + 3), nome.Port.cellsAt(pl, i + 4), nome.Port.cellsAt(pl, i + 5), mapped);
                 Link.lkFlip(rect, nome.Port.cellsAt(mapped, 0) + Emitloop.epPageGeo(geo, prog, pg, Pagectx.pcxGeoAreaLeft()), nome.Port.cellsAt(mapped, 1), nome.Port.cellsAt(mapped, 2), nome.Port.cellsAt(mapped, 3), Emitloop.epFlip(geo, prog, pg));
             }
-            if (a >= 0) {
+            if ((a >= 0) && (efLinkClip(geo, prog, pg, rect) == 1)) {
                 int from = Dom.attrAt(attrs, a, Dom.afValue());
                 int to = from + Dom.attrAt(attrs, a, Dom.afValueSpan());
                 efLinkTo(boxes, nodes, attrs, text, base, placed, geo, prog, pg, rect, el, from, to, state, ids, anchors, annots, data, tags);
@@ -429,7 +433,9 @@ public final class Emitfile {
                                     int from = Dom.attrAt(attrs, a, Dom.afValue());
                                     int upto = from + Dom.attrAt(attrs, a, Dom.afValueSpan());
                                     Link.lkFlip(rect, nome.Port.cellsAt(svgprepared, at + 5) + Emitloop.epPageGeo(geo, prog, pg, Pagectx.pcxGeoAreaLeft()), nome.Port.cellsAt(svgprepared, at + 6), nome.Port.cellsAt(svgprepared, at + 7), nome.Port.cellsAt(svgprepared, at + 8), Emitloop.epFlip(geo, prog, pg));
-                                    efLinkTo(boxes, nodes, attrs, text, base, placed, geo, prog, pg, rect, el, from, upto, state, ids, anchors, annots, data, tags);
+                                    if (efLinkClip(geo, prog, pg, rect) == 1) {
+                                        efLinkTo(boxes, nodes, attrs, text, base, placed, geo, prog, pg, rect, el, from, upto, state, ids, anchors, annots, data, tags);
+                                    }
                                 }
                             }
                         }
@@ -774,9 +780,9 @@ public final class Emitfile {
         return efFileJob(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, out, preferences, fields, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells());
     }
     public static int efFileJob(byte[][] faces, nome.Port.Cells keeps, nome.Port.Cells kspan, nome.Port.Cells uni, nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells patterns, nome.Port.Cells gforms, nome.Port.Cells gbytes, nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, byte[] baseurl, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells links, nome.Port.Cells geo, int prog, nome.Port.Cells tags, nome.Port.Cells out, nome.Port.Cells preferences, nome.Port.Cells fields, nome.Port.Cells job, nome.Port.Cells kids, nome.Port.Cells pgen, nome.Port.Cells gcx, nome.Port.Cells state) {
-        return efFileSheeted(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, out, preferences, fields, job, kids, pgen, gcx, state, nome.Port.newCells(), nome.Port.newCells());
+        return efFileSheeted(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, out, preferences, fields, job, kids, pgen, gcx, state, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells());
     }
-    public static int efFileSheeted(byte[][] faces, nome.Port.Cells keeps, nome.Port.Cells kspan, nome.Port.Cells uni, nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells patterns, nome.Port.Cells gforms, nome.Port.Cells gbytes, nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, byte[] baseurl, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells links, nome.Port.Cells geo, int prog, nome.Port.Cells tags, nome.Port.Cells out, nome.Port.Cells preferences, nome.Port.Cells fields, nome.Port.Cells job, nome.Port.Cells kids, nome.Port.Cells pgen, nome.Port.Cells gcx, nome.Port.Cells state, nome.Port.Cells psheet, nome.Port.Cells svgprepared) {
+    public static int efFileSheeted(byte[][] faces, nome.Port.Cells keeps, nome.Port.Cells kspan, nome.Port.Cells uni, nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells patterns, nome.Port.Cells gforms, nome.Port.Cells gbytes, nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, byte[] baseurl, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells links, nome.Port.Cells geo, int prog, nome.Port.Cells tags, nome.Port.Cells out, nome.Port.Cells preferences, nome.Port.Cells fields, nome.Port.Cells job, nome.Port.Cells kids, nome.Port.Cells pgen, nome.Port.Cells gcx, nome.Port.Cells state, nome.Port.Cells psheet, nome.Port.Cells svgprepared, nome.Port.Cells frags) {
         // `ef-file-job` with P6.6's sheeting rows (`ip-sheet-stride` a page).
         if (Pdfdl.pdPages(index) <= 0) {
             return -1;
@@ -833,7 +839,7 @@ public final class Emitfile {
         while ((nome.Port.cellsLen(fonts) > 0) && (nome.Port.cellsAt(fonts, nome.Port.cellsLen(fonts) - 1) < 0)) {
             nome.Port.cellsDrop(fonts, nome.Port.cellsLen(fonts) - 1);
         }
-        efLinks(boxes, nodes, attrs, text, baseurl, placed, windows, links, geo, prog, svgprepared, annots, abytes, tags);
+        efLinks(boxes, nodes, attrs, text, baseurl, frags, placed, windows, links, geo, prog, svgprepared, annots, abytes, tags);
         if (Acroform.afWidgets(fields) > 0) {
             efWidgets(geo, prog, fields, annots, tags);
         }
@@ -995,7 +1001,7 @@ public final class Emitfile {
         efPlainPictures(boxes, t, styles, paintimages, lattice, bgbase, (pictures).length / 3, plain);
         efImageRows(pictures, plain, data, rows);
         svg = Svgimage.siNeeded(rows);
-        efLinks(boxes, nodes, attrs, text, baseurl, placed, windows, links, geo, prog, svgprepared, annots, linkdata, nome.Port.newCells());
+        efLinks(boxes, nodes, attrs, text, baseurl, frags, placed, windows, links, geo, prog, svgprepared, annots, linkdata, nome.Port.newCells());
         Svgout.soUnimap(uni, unimap);
         int pidbase = (nome.Port.cellsLen(rows) / Pdfdl.pdImageStride()) - bgbase - pagePictures;
         while (page < pages) {
@@ -1087,7 +1093,7 @@ public final class Emitfile {
         nome.Port.Cells xform = nome.Port.newCells();
         Pdfdl.pdTransform(job, xform);
         Emitloop.epPagesColour(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, images, imgbytes, svgprepared, bgbase, faces, streams, index, sizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, xform, psheet, efWrapOneUp(job));
-        return efFileSheeted(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, out, preferences, fields, job, kids, pgen, gcx, state, psheet, svgprepared);
+        return efFileSheeted(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, out, preferences, fields, job, kids, pgen, gcx, state, psheet, svgprepared, frags);
     }
     public static int efEmit(nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells paintimages, nome.Port.Cells lattice, nome.Port.Cells paintindex, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells texts, nome.Port.Cells runs, int mode, nome.Port.Cells geo, int prog, int pages, byte[][] pictures, nome.Port.Cells svgprepared, int bgbase, byte[][] faces, nome.Port.Cells uni, nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] t, nome.Port.Cells rows, byte[] baseurl, nome.Port.Cells links, nome.Port.Cells tags, nome.Port.Cells out) {
         return efEmitBudget(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, boxes, nodes, attrs, text, t, rows, baseurl, links, tags, out, nome.Port.newCells(), nome.Port.newCells());

@@ -3623,7 +3623,7 @@
         (set i (+ i 1))))
     (cells-push links 2) (cells-push links 3) (cells-push links 1)
     (cells-push links 2) (cells-push links 3) (cells-push links 4)
-    (assert-eq (rd-place-link-visits placed windows links out) 2 "only the two matching placements")
+    (assert-eq (rd-place-link-visits (new-cells) placed windows links out) 2 "only the two matching placements")
     (assert-eq (cells-len out) (* 2 (rd-link-stride)) "both rectangles are emitted")
     (assert-eq (cells-at out 0) 3 "the first placement is emitted first")
     (assert-eq (cells-at out (rd-link-stride)) 70 "the second follows it")))

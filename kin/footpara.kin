@@ -425,7 +425,7 @@
                   (set i (+ i 1))))
             (cells-push info complete) (cells-push info started)
             (let [^Cells absolute (new-cells)]
-              (rd-place-links placed windows plinks absolute) (fp-copy absolute plinks))
+              (rd-place-links frags placed windows plinks absolute) (fp-copy absolute plinks))
             (let [^I32 inline-from (fr-count frags)]
               (ir-place rects frags placed windows mode)
               (ir-style boxes lt localrows frags inline-from))

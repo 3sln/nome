@@ -524,7 +524,7 @@ pub fn fp_layout(sourceboxes: &mut crate::port::Cells, nodes: &mut crate::port::
     crate::port::cells_push(info, complete);
     crate::port::cells_push(info, started);
     let absolute: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    rd_place_links(placed, windows, plinks, absolute);
+    rd_place_links(frags, placed, windows, plinks, absolute);
     fp_copy(absolute, plinks);
     let inline_from: i32 = fr_count(frags);
     ir_place(rects, frags, placed, windows, mode);

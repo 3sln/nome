@@ -20,7 +20,7 @@
 ;; never does it a second time and differently.
 (ns nome.link
   (:require [nome.lang :refer [I32 Cells new-cells]]
-            [nome.port :refer [cells-push cells-drop cells-at cells-len]]
+            [nome.port :refer [cells-push cells-drop cells-at cells-len cells-set]]
             [nome.settings :refer [sk-claim]]
             [nome.conform :refer [cn-part]]
             [nome.profilewords :refer [px-write px-print-flag]]
@@ -28,7 +28,7 @@
             [nome.pdfwrite :refer [pw-lu pw-array-open pw-array-close
                                    pw-dict-open pw-dict-close pw-space
                                    pw-name pw-string pw-ref pw-int]]
-            [kin.lang :refer [defn return let set while if comment do
+            [kin.lang :refer [defn return let set while if comment do and
                               + - * < > <= >= == != quot rem defdata]]))
 
 (defn ^:pub ^I32 lk-uri [] (return 0))
@@ -52,11 +52,9 @@
   (comment "it happens wherever a right-to-left inline is measured from")
   (comment "its own start, and the rectangle it names is the same one.")
   (comment "")
-  (comment "AND A FRAGMENT OFF THE PAGE STAYS OFF IT. Nothing is clamped")
-  (comment "to the page box -- a link in a fragment that overflows is a")
-  (comment "link whose rectangle overflows, and a reader that wants it")
-  (comment "clipped can clip it. Clamping here would silently make two")
-  (comment "different annotations the same one.")
+  (comment "NOT CLIPPED HERE: `lk-clip` cuts the answer to the page box")
+  (comment "afterwards (D1502), and layout to a fragment's visible band")
+  (comment "before (`rd-link-band`).")
   (cells-drop out 0)
   (let [^I32 x0 (lu-min x (lu-add x w))
         ^I32 x1 (lu-max x (lu-add x w))
@@ -67,6 +65,31 @@
     (cells-push out x1)
     (cells-push out (lu-sub page top)))
   (return 0))
+
+(defn ^I32 lk-clip-axis [^:mut ^Cells rect ^I32 i ^I32 hi]
+  (let [^I32 a (cells-at rect i) ^I32 b (cells-at rect (+ i 2))
+        ^I32 ca (lu-max a 0) ^I32 cb (lu-min b hi)]
+    (if (< cb ca) (return 0))
+    (if (and (== cb ca) (> b a)) (return 0))
+    (cells-set rect i ca)
+    (cells-set rect (+ i 2) cb)
+    (return 1)))
+
+(defn ^:pub ^I32 lk-clip [^:mut ^Cells rect ^I32 w ^I32 h]
+  (comment "D1502: A LINK IS WHERE IT CAN BE SEEN. `lk-flip`'s rectangle cut")
+  (comment "to the page box, `w` by `h` from its lower-left corner; answers")
+  (comment "0 where nothing of a rectangle that had an area is left, and the")
+  (comment "caller writes no annotation. A fragment off its page -- a copy")
+  (comment "of an absolute box continued from the page before, an inset")
+  (comment "past the page's edge -- drew its rectangle where no reader")
+  (comment "shows it (above the media box, D1493), or, sheeted n-up, over")
+  (comment "the page beside it. Chrome's PDF writer does the same: Skia's")
+  (comment "`drawAnnotation` intersects the rectangle with the clip and")
+  (comment "drops an empty one. ISO 32000-1 12.5.2 places /Rect `on the")
+  (comment "page`; PDF/A and PDF/UA say nothing on it, and a dropped one")
+  (comment "takes its /OBJR with it (`ep-link-row` is never called).")
+  (if (== (lk-clip-axis rect 0 w) 0) (return 0))
+  (return (lk-clip-axis rect 1 h)))
 
 (defn ^:pub ^I32 lk-rects [^:mut ^Cells out ^Cells frags ^I32 page]
   (comment "Every fragment's rectangle, four numbers each, in the order")

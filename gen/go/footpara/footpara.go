@@ -552,7 +552,7 @@ func FpLayout(sourceboxes *port.Cells, nodes *port.Cells, attrs *port.Cells, tex
 	port.CellsPush(info, complete)
 	port.CellsPush(info, started)
 	var absolute *port.Cells = port.NewCells()
-	round.RdPlaceLinks(placed, windows, plinks, absolute)
+	round.RdPlaceLinks(frags, placed, windows, plinks, absolute)
 	FpCopy(absolute, plinks)
 	var inlineFrom int32 = fragment.FrCount(frags)
 	inlinerect.IrPlace(rects, frags, placed, windows, mode)

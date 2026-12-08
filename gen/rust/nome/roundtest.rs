@@ -3366,7 +3366,7 @@ fn test_link_placement_visits_only_the_owners_in_original_order() {
     crate::port::cells_push(links, 2);
     crate::port::cells_push(links, 3);
     crate::port::cells_push(links, 4);
-    crate::port::assert_eq(rd_place_link_visits(placed, windows, links, out), 2, "only the two matching placements");
+    crate::port::assert_eq(rd_place_link_visits(&mut crate::port::Cells::new(), placed, windows, links, out), 2, "only the two matching placements");
     crate::port::assert_eq(crate::port::cells_len(out), 2 * rd_link_stride(), "both rectangles are emitted");
     crate::port::assert_eq(crate::port::cells_at(out, 0), 3, "the first placement is emitted first");
     crate::port::assert_eq(crate::port::cells_at(out, rd_link_stride()), 70, "the second follows it");

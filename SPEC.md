@@ -2973,7 +2973,13 @@ are additions rather than rewrites.
 * **Colour**: device and ICC-based spaces, transparency groups, blend modes,
   soft masks; device CMYK, conversion to an output intent and PDF/X (below).
 * **Structure**: link annotations from `<a href>`, outlines from headings,
-  tagged PDF from the box tree's semantics. Outlines come from css-content-3's
+  tagged PDF from the box tree's semantics. A link's annotation is one
+  rectangle a fragment of it, written where the fragment shows (D1502): cut
+  to the band a fragment shows on its page (a slice, a copy of an absolute
+  box on a page it reaches) and to the page box, and not written where
+  nothing is left -- as paint clips the run and as Chrome's PDF writer does
+  (Skia intersects the rectangle with the clip and drops an empty one).
+  Outlines come from css-content-3's
   `bookmark-level`, and "from headings" is nome's user-agent sheet giving
   `h1`–`h6` levels 1–6 after HTML's own rules — so an author's `bookmark-level`
   on any element, or `none` on a heading, decides as it would anywhere.

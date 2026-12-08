@@ -3388,7 +3388,7 @@ func TestLinkPlacementVisitsOnlyTheOwnersInOriginalOrder(t *testing.T) {
 	port.CellsPush(links, 2)
 	port.CellsPush(links, 3)
 	port.CellsPush(links, 4)
-	port.AssertEq(t, round.RdPlaceLinkVisits(placed, windows, links, out), 2, "only the two matching placements")
+	port.AssertEq(t, round.RdPlaceLinkVisits(port.NewCells(), placed, windows, links, out), 2, "only the two matching placements")
 	port.AssertEq(t, port.CellsLen(out), 2*round.RdLinkStride(), "both rectangles are emitted")
 	port.AssertEq(t, port.CellsAt(out, 0), 3, "the first placement is emitted first")
 	port.AssertEq(t, port.CellsAt(out, round.RdLinkStride()), 70, "the second follows it")
