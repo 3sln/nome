@@ -28,6 +28,22 @@ def main():
     law('draft pagination finds existing draft before create',ops.find_release('v0.1.0',lookup)==draft and len(pages)==2)
     law('missing release returns absence only after successful list',ops.find_release('missing',lambda _:[]) is None)
     law('ROADMAP rows are parsed, unticked rows excluded',notes.decisions('| [x] | D1197 | RELEASE | prose |\n| [ ] | D1198 | PARKED | p |\n')=={'D1197':'RELEASE'})
+    cl='# Changelog\n\n## 0.2.0\n\nTwo.\n\n## 0.1.0\n\nOne.\n'
+    law('release notes lead with the version\'s CHANGELOG section',notes.section(cl,'0.1.0')=='One.\n\n' and notes.section(cl,'0.2.0')=='Two.\n\n' and notes.section(cl,'0.3.0')=='')
+    later=notes.render('0.2.0','v0.1.0',cl,{'D10':'TEN','D9':'NINE','D2':'OLD'},{'D2':'OLD'})
+    law('later notes list new rows in number order',later.index('Two.')<later.index('- D9: NINE')<later.index('- D10: TEN') and 'OLD' not in later)
+    law('first-release notes list no rows','- D' not in notes.render('0.1.0','',cl,{'D1':'ONE'},{}))
+    law('the 0.1.0 CHANGELOG section exists',notes.section((ROOT/'CHANGELOG.md').read_text(),'0.1.0')!='')
+    # D1533: npm provenance refuses a package whose repository is not the workflow's;
+    # the nine font packs' generated manifests had none.
+    repo='https://github.com/3sln/nome.git'
+    law('every tracked npm manifest names the repository',all(json.loads((ROOT/p).read_text()).get('repository',{}).get('url')==repo for p in ['sdk/js/package.json','sdk/fonts/package.json','sdk/hyphenation/package.json']))
+    spec=importlib.util.spec_from_file_location('fontpacks',ROOT/'sdk/font-packs/prepare.py');fp=importlib.util.module_from_spec(spec);spec.loader.exec_module(fp)
+    fp.read_asset=lambda pin,cache,name:b'x'
+    packs=json.loads((ROOT/'release/font-packs.json').read_text())['packs']
+    with tempfile.TemporaryDirectory() as tmp:
+        made=[json.loads((fp.prepare(k,row,None,Path(tmp),None)/'package.json').read_text()) for k,row in packs.items()]
+    law('every font pack manifest names the repository',len(made)==9 and all(m.get('repository',{}).get('url')==repo for m in made))
     for path,before,after in [
       ('host/rust/src/nome.rs','pub fn render(&self, source: &str) -> Vec<u8> { 0 }','pub fn render(&self, source: &[u8]) -> Vec<u8> { 0 }'),
       ('host/go/nome/document.go','func (e *Engine) Render(s string) []byte { return nil }','func (e *Engine) Render(s []byte) []byte { return nil }'),

@@ -24,7 +24,7 @@ Registry eligibility and cross-platform release jobs remain unverified.
 | Rust | crates.io `nome` (provisional name) | Cargo `.crate` · [Rust](docs/guide/rust.md) |
 | Go | `github.com/3sln/nome/go`, `go/vX.Y.Z` tags | module-proxy zip · [Go](docs/guide/go.md) |
 | Java | Maven Central `com.3sln:nome` | jar/POM · [Java](docs/guide/java.md) |
-| C# | NuGet `Nome` | `.nupkg` · [C#](docs/guide/csharp.md) |
+| C# | NuGet `Nome` (or `Nome.Slim`, without the bundled dictionaries) | `.nupkg` · [C#](docs/guide/csharp.md) |
 | JavaScript / TypeScript | npm `@3sln/nome` + `@3sln/nome-fonts` | two local tarballs · [JS/TS](docs/guide/js.md) |
 | C | native release archive | static library + `nome.h` · [C](docs/guide/c.md) |
 | C++ | same native archive | library + `nome.hpp` · [C++](docs/guide/cpp.md) |
@@ -63,6 +63,7 @@ and wall-clock timestamps are not inserted into PDFs. See the full
 - [Conformance results](docs/conformance.md): acceptance evidence and selected WPT differences.
 - [SPEC](SPEC.md), [ROADMAP](ROADMAP.md), [testing](TESTING.md) and [research](docs/research/README.md).
 - [Local packaging and release runbook](docs/releasing.md); publication requires separate authorization.
+- [Changelog](CHANGELOG.md), [contributing](CONTRIBUTING.md) and the [security policy](SECURITY.md) (report vulnerabilities privately).
 
 MIT licensed engine; bundled fonts retain their own licenses. See [LICENSE](LICENSE)
 and [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES.md).

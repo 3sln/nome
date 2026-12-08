@@ -2,7 +2,7 @@
   "name": "@3sln/nome",
   "version": "0.0.0-dev",
   "type": "module",
-  "description": "Deterministic HTML/CSS to PDF with WebAssembly",
+  "description": "Deterministic HTML and CSS to paged PDF, without a browser (WebAssembly)",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -14,7 +14,8 @@
     "nome.wasm",
     "nome-threads.wasm",
     "LICENSE",
-    "THIRD_PARTY_NOTICES.md"
+    "THIRD_PARTY_NOTICES.md",
+    "licenses/"
   ],
   "exports": {
     ".": {
@@ -71,5 +72,17 @@
     "@3sln/nome-fonts-cjk-tc": {
       "optional": true
     }
+  },
+  "keywords": [
+    "pdf",
+    "html",
+    "css",
+    "paged-media",
+    "print",
+    "wasm"
+  ],
+  "homepage": "https://github.com/3sln/nome",
+  "bugs": {
+    "url": "https://github.com/3sln/nome/issues"
   }
 }

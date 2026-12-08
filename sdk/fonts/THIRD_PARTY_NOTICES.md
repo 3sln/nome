@@ -7,7 +7,8 @@ download URLs, SHA-256, lengths and CRC32 are pinned in [release/fonts.edn](font
   Copyright 2010 Google Inc. All Rights Reserved. Apache-2.0.
   [Licence](licenses/Croscore-LICENSE.txt), [notice](licenses/Croscore-NOTICE.txt).
 - **Noto Sans Symbols 2 2.003**, regular. Copyright 2017 Google Inc.
-  OFL-1.1. [Licence](licenses/NotoSansSymbols2-OFL.txt).
+  OFL-1.1. [Licence](licenses/NotoSansSymbols2-OFL.txt),
+  [notice](licenses/NotoSansSymbols2-NOTICE.txt).
 - **STIX Two Math 2.13**, regular, release v2.13b171. OFL-1.1.
   [Licence](licenses/STIXTwoMath-OFL.txt),
   [authors](licenses/STIXTwoMath-AUTHORS.txt),
@@ -24,6 +25,27 @@ resource packs that do (`segmentation-lo`, `segmentation-km`,
 the Unicode License V3, with the BSD-2-Clause terms of the Lao list (Brian
 Eugene Wilson, Robert Martin Campbell) and the BSD-3-Clause terms of the
 Burmese list (LeRoy Benjamin Sharon), which each file's header repeats.
+
+Data compiled into every engine (D1533 listed what had been missing here):
+
+- **sRGB2014.icc**, International Color Consortium, unmodified (the sRGB output
+  intent, `kin/profilewords.kin`); it may be copied, distributed and embedded
+  without restriction (an altered version must not carry its identification).
+  [Terms](licenses/sRGB2014-ICC.txt).
+- **Brotli static dictionary** (RFC 7932, `kin/brotlidict*.kin`, for WOFF2
+  fonts): Copyright (c) 2009, 2010, 2013-2016 by the Brotli Authors. MIT.
+  [Licence](licenses/Brotli-LICENSE.txt).
+- **MathML Core operator dictionary** (`kin/mathoperators.kin`): Copyright ©
+  2025 World Wide Web Consortium. W3C Document License (2023).
+  [Licence](licenses/MathML-Core-W3C-LICENSE.txt).
+- **Unicode Character Database and UTS #46 data** (line breaking, bidi classes,
+  scripts, normalization, IDNA mapping tables generated into `kin/`):
+  Copyright © Unicode, Inc. Unicode License V3, the text in
+  [ICU-LICENSE.txt](licenses/ICU-LICENSE.txt).
+- Tables generated from specifications: HTML's named character references and
+  its rendering-section user-agent style sheet (WHATWG HTML Living Standard,
+  © WHATWG, CC BY 4.0), the CSS Writing Modes mapping table and the media
+  feature list from w3c/webref (W3C), and property data from mdn/data (CC0).
 
 These notices cover the production font bundle; historical test-fixture licences
 and provenance remain alongside their fixtures under test/.

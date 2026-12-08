@@ -505,7 +505,7 @@ pub unsafe extern "C" fn nome_config_executor(cfg: *mut nome_api::Config, f: Nom
 pub unsafe extern "C" fn nome_config_threads(cfg: *mut nome_api::Config, threads: i32) -> i32 {
     let Some(k) = cfg.as_mut() else { return -1 };
     if threads < 0 {
-        LAST_ERROR.with(|e| *e.borrow_mut() = "threads is 0 (serial) or more".into());
+        failed(&nome_api::Error::config("threads is 0 (serial) or more"));
         return -1;
     }
     guard(-1, || { k.threads(threads as usize); 0 })
@@ -1076,7 +1076,7 @@ pub unsafe extern "C" fn nome_config_packs(cfg: *mut nome_api::Config, mode: i32
         // D1473: NOME_PACKS_REQUIRED (16) or'd in makes a failed request fail the render.
         let required = mode & 16 != 0;
         let mode = match mode & !16 { 1 => Mode::Never, 2 => Mode::Cache, 3 => Mode::Auto,
-            _ => { LAST_ERROR.with(|e| *e.borrow_mut() = "mode is 1 (never), 2 (cache) or 3 (auto), with 16 (required) or'd in or not".into()); return -1; } };
+            _ => { failed(&nome_api::Error::config("mode is 1 (never), 2 (cache) or 3 (auto), with 16 (required) or'd in or not")); return -1; } };
         let mut p = Packs::new().mode(mode).required(required).fetcher(curl_fetcher());
         if !default_dir { p = p.cache_dir(if dir.is_empty() { None } else { Some(dir.into()) }); }
         let names: Vec<&str> = list.lines().filter(|l| !l.is_empty()).collect();
@@ -1139,7 +1139,8 @@ pub unsafe extern "C" fn nome_config_pack_notes(cfg: *const nome_api::Config) ->
 /// or -1 (`nome_last_error`) for a negative cap or a config with no Packs.
 #[no_mangle]
 pub unsafe extern "C" fn nome_config_pack_cache_limit(cfg: *const nome_api::Config, bytes: i64) -> i32 {
-    let fail = |m: &str| { LAST_ERROR.with(|e| *e.borrow_mut() = m.into()); -1 };
+    // D1533: a config error with its kind, not the message alone beside a stale kind.
+    let fail = |m: &str| { failed(&nome_api::Error::config(m)); -1 };
     let Some(k) = cfg.as_ref() else { return -1 };
     if bytes < 0 { return fail("the cache limit is a number of bytes, 0 or more"); }
     match k.packs_of() {

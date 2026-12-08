@@ -23,8 +23,8 @@
     <Authors>raystubbs</Authors>
     <Company>3sln</Company>
     <Product>nome</Product>
-    <Description>Deterministic HTML and CSS to PDF, generated from one Kin source.</Description>
-    <PackageTags>pdf;html;ocr;scraping;document;semantic-html;tables</PackageTags>
+    <Description>Deterministic HTML and CSS to paged PDF, without a browser.</Description>
+    <PackageTags>pdf;html;css;paged-media;print;typesetting</PackageTags>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageProjectUrl>https://github.com/3sln/nome</PackageProjectUrl>

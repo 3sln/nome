@@ -17,5 +17,11 @@
   "repository": {
     "type": "git",
     "url": "https://github.com/3sln/nome.git"
-  }
+  },
+  "keywords": [
+    "nome",
+    "fonts",
+    "pdf"
+  ],
+  "homepage": "https://github.com/3sln/nome"
 }

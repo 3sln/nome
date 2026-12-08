@@ -4,6 +4,7 @@ version: 0.0.0-dev
 repository: https://github.com/3sln/nome
 homepage: https://github.com/3sln/nome
 publish_to: none
+topics: [pdf, html, css, ffi]
 
 environment:
   sdk: ^3.10.0

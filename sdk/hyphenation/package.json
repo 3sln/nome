@@ -12,6 +12,13 @@
   "files": [
     "index.mjs",
     "patterns.bin",
-    "THIRD_PARTY_NOTICES.md"
-  ]
+    "THIRD_PARTY_NOTICES.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "nome",
+    "hyphenation",
+    "pdf"
+  ],
+  "homepage": "https://github.com/3sln/nome"
 }

@@ -377,6 +377,8 @@ export class Nome {
     this.#x.nome_install_panic_hook();
     this._panicAt = this.#x.nome_panic_ptr();
     this._panicLenAt = this.#x.nome_panic_len_ptr();
+    this._infoAt = this.#x.nome_panic_info_ptr();
+    this._infoLenAt = this.#x.nome_panic_info_len_ptr();
     this._dead = false;
   }
 
@@ -422,6 +424,15 @@ export class Nome {
         ? FROM.decode(new Uint8Array(mem, this._panicAt, n).slice())
         : "the module trapped and said nothing";
       const err = new Error(said);
+      // D1533: the kind and diagnostic name every SDK gives an error (D1484), which the
+      // module's panic hook wrote beside the message; `internal` when it wrote none.
+      const m = new Int32Array(mem, this._infoLenAt, 1)[0];
+      const info = m > 0 ? FROM.decode(new Uint8Array(mem, this._infoAt, m).slice()) : "internal ";
+      const gap = info.indexOf(" ");
+      err.kind = gap < 0 ? info : info.slice(0, gap);
+      // The diagnostic's name is `code` (Node's idiom): `name` is JavaScript's own
+      // constructor name, which a stack trace prints in front of the message.
+      err.code = gap < 0 ? "" : info.slice(gap + 1);
       // FATAL AND SAID TO BE: the instance is finished, and an embedder that treated
       // this like an ordinary exception would call into a dead module.
       err.fatal = true;

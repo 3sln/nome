@@ -32,7 +32,7 @@ Medium dimensions are **LayoutUnits (1/64 CSS pixel)**. This example supplies
 794×1123 CSS pixels, horizontal writing mode and LTR direction as the fallback.
 Author `@page` rules can replace that geometry.
 
-Await render: the SDK resolves resources and bundled fonts asynchronously and returns owned Uint8Array bytes. Browser use needs a served wasm URL, an import map for the fonts package, and permission to fetch its exported font URLs; loading the module alone fetches no fonts. Browser setup is unverified by the Node snippet. System fonts are unavailable. A fatal wasm trap invalidates that module instance; create a new one before rendering again.
+Await render: the SDK resolves resources and bundled fonts asynchronously and returns owned Uint8Array bytes. Browser use needs a served wasm URL, an import map for the fonts package, and permission to fetch its exported font URLs; loading the module alone fetches no fonts. Browser setup is unverified by the Node snippet. System fonts are unavailable. A fatal wasm trap invalidates that module instance; create a new one before rendering again. A failure the module raises is an `Error` with `fatal: true`, nome's own sentence as its `message`, `kind` one of the six words every SDK uses (D1484, D1533: `limit`, `refused`, `tree`, `config`, `executor` or `internal`) and `code` the diagnostic's name (`pixels-total`, `pdf-ua-title`; JavaScript's own `name` stays the constructor's).
 
 Use this binding’s Config setting/limit methods before constructing the engine.
 `forms` set to `interactive` makes HTML controls fillable PDF fields.

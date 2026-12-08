@@ -59,6 +59,17 @@ export function loadFrom(bytes: BufferSource, options?: LoadOptions): Promise<No
  */
 export interface NomeError extends Error {
   fatal?: boolean;
+  /**
+   * One of the six words every SDK uses (D1484): `limit`, `refused`, `tree`,
+   * `config`, `executor` or `internal` (a bug in nome). Set on a module's trap.
+   */
+  kind?: "limit" | "refused" | "tree" | "config" | "executor" | "internal";
+  /**
+   * The diagnostic's name (`pixels-total`, `pdf-ua-title`), or "" for one with
+   * none -- what the other SDKs call the error's name; JavaScript's `name` is the
+   * constructor's.
+   */
+  code?: string;
 }
 
 /** An instantiated module. One instance holds many configs, engines and documents. */
@@ -85,10 +96,9 @@ export declare class Nome {
 }
 
 /**
- * What an engine is built with.
- *
- * Building an engine installs settings and limits. Callback functions stay in
- * the SDK, which drives the asynchronous expansion and resource protocols.
+ * What an engine is built with: its settings and limits are in force for its own
+ * calls only (D1495). Callback functions stay in the SDK, which drives the
+ * asynchronous expansion and resource protocols.
  */
 /** Page-area geometry in LayoutUnits (1/64 CSS px). */
 /**

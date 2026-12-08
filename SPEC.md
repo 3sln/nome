@@ -5186,9 +5186,10 @@ every signature in the call graph that might one day want it, and the modules
 that read a bound are the ones deepest in it.
 
 A host binds configured inputs where the port can read them. Rust, Java and C#
-install them per native execution thread when building an engine; the last
-installation on that thread lasts until replaced. Wasm installation belongs to
-its module instance.
+install an engine's settings, limits, dictionaries and executor on the calling
+thread for the length of each engine call and put back what the thread had when
+it returns or unwinds (D1495); nothing is left installed by building an engine.
+Wasm installation belongs to its module instance.
 
 **Go binds an immutable engine execution context at SDK entry.** Engines snapshot
 their own configured settings/limits; omitted inputs use environment/defaults,
@@ -5967,12 +5968,12 @@ The names are `rounds`, `depth`, `nodes`, `bytes`, `pages`, `resource`,
 `expansions`, `pixels`, `pixels-total`, `fetches`, `tree-depth`, `import-depth`
 and `stage-ms`; an unknown name is a named configuration error. A later assignment
 replaces that name's earlier value. Values reach the same kin checks as the
-`NOME_LIMIT_*` pokes, with the same defaults and named breach sentences. Building
-an engine installs them with settings (§5.5); configured values take precedence
-over environment variables. Wasm uses this configuration route without an
-environment. Rust, Java and C# installations last until replaced on their
-execution thread, including after an engine is dropped; wasm installation is
-local to its module instance. Go SDK calls bind their engine's execution context
+`NOME_LIMIT_*` pokes, with the same defaults and named breach sentences. An
+engine's calls are made with them in force, with its settings (§5.5, D1495);
+configured values take precedence over environment variables. Wasm uses this
+configuration route without an environment. Rust, Java and C# install them for
+the length of each engine call only, so a later engine on the same thread never
+inherits them; wasm installation is local to its module instance. Go SDK calls bind their engine's execution context
 and restore the previous one (§5.5); independent concurrent Go renders may use
 different settings/limits. `bb go-context` checks overlapping renders, nested and
 panic restoration, staged calls crossing goroutines, immutable snapshots,

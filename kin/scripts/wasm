@@ -312,7 +312,8 @@ fi
 # what an embedder would have seen before the panic hook existed.
 cat > "$work/refuse.mjs" <<JS
 import { load } from "$repo/sdk/js/nome.mjs";
-const nome = await load("$work/wasm/nome.wasm");
+const WASM_PATH = "$work/wasm/nome.wasm";
+const nome = await load(WASM_PATH);
 JS
 cat >> "$work/refuse.mjs" <<'JS'
 // TWO REGISTRY COMMENTS: two engines disagreeing about what this document was expanded
@@ -320,14 +321,23 @@ cat >> "$work/refuse.mjs" <<'JS'
 const src = "<!--nome:registry x-a--><!--nome:registry x-b--><p>hi</p>";
 let said = "nothing was thrown";
 let fatal = false;
+let kind = "none";
 try {
   nome.engine().expandSync(src);
 } catch (e) {
   said = e.message;
   fatal = e.fatal === true;
+  // D1533: the kind and diagnostic name every SDK gives an error (D1484).
+  kind = `${e.kind}:${e.code}`;
 }
 // AND THE INSTANCE IS FINISHED, which the SDK says rather than hides.
-process.stdout.write(`${fatal} ${nome.dead} ${said}
+process.stdout.write(`${fatal} ${nome.dead} ${kind} ${said}
+`);
+// D1533: a setting nome does not have is a `config` error.
+const again = await load(WASM_PATH);
+let k2 = "nothing-thrown";
+try { again.config().setting("no-such-setting", "x"); } catch (e) { k2 = `${e.kind}`; }
+process.stdout.write(`config-kind ${k2}
 `);
 JS
 if guarded 30 "$work/refuse.out" "$work/refuse.err" "$NODE" "$work/refuse.mjs"
@@ -337,13 +347,20 @@ then
     # AND THE MESSAGE STARTS WITH NOME'S OWN SENTENCE, with no `panicked at
     # nome_api.rs:1295:9` in front of it: the file and line are the host's
     # internals and an embedder cannot act on them.
-    "true true registry-comments: this document carries 2 registry comments"*"refuses"*)
-      echo "  ok   a refused document arrives with nome's own wording" ;;
+    "true true refused:registry-comments registry-comments: this document carries 2 registry comments"*"refuses"*)
+      echo "  ok   a refused document arrives with nome's own wording, kind and name" ;;
     *)
       echo "  FAIL a refusal did not arrive as a named error:"
       echo "    $got" | head -3
       bad=1 ;;
   esac
+  if grep -qx 'config-kind config' "$work/refuse.out"; then
+    echo "  ok   an unknown setting arrives as a config error"
+  else
+    echo "  FAIL an unknown setting did not arrive as a config error:"
+    grep config-kind "$work/refuse.out" | sed 's/^/    /'
+    bad=1
+  fi
 else
   echo "  FAIL the refusal check did not run:"
   sed 's/^/    /' < "$work/refuse.err" | head -10

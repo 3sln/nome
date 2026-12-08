@@ -1,0 +1,14 @@
+sRGB2014.icc, International Color Consortium, unmodified.
+Source: https://registry.color.org/rgb-registry/profiles/sRGB2014.icc
+Description: https://registry.color.org/rgb-registry/srgbprofiles
+Terms: https://registry.color.org/profile-library/
+Retrieved 2026-10-20. SHA256: 384b832de3412066743b52a75ee906b6fb9fb8d9e09e936fc2c43223815c6e0a
+
+This profile is made available by the International Color Consortium, and may
+be copied, distributed, embedded, made, used, and sold without restriction.
+Altered versions of this profile shall have the original identification and
+copyright information removed and shall not be misrepresented as the original
+profile.
+
+The ICC is unable to recommend profiles for particular applications, and
+accepts no responsibility for the performance of these profiles.

@@ -35,9 +35,11 @@ hooks:
 
 (`NOME_NATIVE_DIR` works too when the user-define is absent.) Copy
 [the invoice HTML](../../examples/invoice/index.html) into your working directory as
-`invoice.html`, save the program below as `bin/main.dart` and run `dart run`. It
+`invoice.html`, save the program below as `bin/main.dart` and run `dart run bin/main.dart`. It
 writes `out.pdf`, byte for byte the PDF every other binding writes for this input
-(`bb dart` checks that against `examples/invoice/output.pdf`).
+(`bb dart` checks that against `examples/invoice/output.pdf`). Settings change the
+bytes: `renderPdf(html, config: const NomeConfig(settings: {'pdf-ua': 'yes'}))`
+writes a tagged PDF/UA-1 file instead.
 
 ```dart unverified: the same calls bb dart's tests make (host/dart/nome/test/nome_test.dart)
 import 'dart:io';
@@ -47,7 +49,7 @@ import 'package:nome/nome.dart';
 void main() {
   final html = File('invoice.html').readAsStringSync();
   try {
-    final pdf = renderPdf(html, config: const NomeConfig(settings: {'pdf-ua': 'yes'}));
+    final pdf = renderPdf(html);
     File('out.pdf').writeAsBytesSync(pdf);
   } on NomeException catch (e) {
     stderr.writeln(e.message);

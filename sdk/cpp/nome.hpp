@@ -399,7 +399,7 @@ public:
     /// written. Needs `packs` first.
     Config &pack_cache_limit(int64_t bytes) {
         if (nome_config_pack_cache_limit(raw_, bytes) < 0)
-            throw Error(detail::last_error());
+            throw detail::last_failure();
         return *this;
     }
     /// D1483: one line over every pack requested, by its last status:

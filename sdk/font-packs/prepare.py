@@ -50,6 +50,11 @@ def prepare(pack, row, license_pin, output, cache):
             "version": version,
             "description": "Optional " + row["family"] + " face for nome",
             "license": "OFL-1.1",
+            "keywords": ["nome", "fonts", "noto", "pdf"],
+            "homepage": "https://github.com/3sln/nome",
+            # D1533: npm provenance (Trusted Publishing) refuses a package whose
+            # repository is not the workflow's.
+            "repository": {"type": "git", "url": "https://github.com/3sln/nome.git"},
             "type": "module",
             "exports": {".": "./index.mjs", "./font.css": "./font.css"},
             "files": ["index.mjs", "font.css", "fonts", "manifest.json", "OFL.txt"],

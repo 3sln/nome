@@ -187,6 +187,8 @@ def build(host, dist, target=None):
         slim=dist/'stage'/'csharp-slim'
         if slim.exists(): shutil.rmtree(slim)
         shutil.copytree(stage,slim,ignore=shutil.ignore_patterns('bin','obj'));(slim/'src/gen/Hyphdefaults.cs').unlink()
+        # D1533: the slim package says what it leaves out.
+        proj=slim/'Nome.csproj';proj.write_text(re.sub(r'<Description>(.*?)\.</Description>',r'<Description>\1. Nome without the bundled hyphenation dictionaries (register them as resource packs).</Description>',proj.read_text(),count=1))
         run('dotnet','pack','-c','Release','--nologo','-v','quiet','-p:PackageId=Nome.Slim','-o',out,cwd=slim)
         return [out/f'Nome.{v}.nupkg',out/f'Nome.{v}.snupkg',out/f'Nome.Slim.{v}.nupkg',out/f'Nome.Slim.{v}.snupkg']
     if host=='fonts':

@@ -10,7 +10,7 @@
   <packaging>jar</packaging>
 
   <name>nome</name>
-  <description>Deterministic HTML and CSS to PDF, generated from one Kin source.</description>
+  <description>Deterministic HTML and CSS to paged PDF, without a browser.</description>
   <url>https://github.com/3sln/nome</url>
   <inceptionYear>2026</inceptionYear>
   <organization>

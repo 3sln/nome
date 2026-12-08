@@ -1223,6 +1223,16 @@ int main(int argc, char **argv) {
         snprintf(cmd, sizeof cmd, "rm -rf '%s'", root); system(cmd);
         nome_config *bare = nome_config_new();
         CHECK(nome_config_pack_cache_limit(bare, 10) == -1, "a cache limit with no Packs is refused (D1483)");
+        {
+            // D1533: the refusal records its kind, not the message beside a stale or empty one.
+            nome_str k = nome_last_error_kind();
+            CHECK(k.ptr && strcmp(k.ptr, "config") == 0, "a cache limit with no Packs is a config error (D1533)");
+            nome_str_free(k);
+            CHECK(nome_config_threads(bare, -1) == -1, "negative threads are refused");
+            nome_str k2 = nome_last_error_kind();
+            CHECK(k2.ptr && strcmp(k2.ptr, "config") == 0, "negative threads are a config error (D1533)");
+            nome_str_free(k2);
+        }
         nome_config_packs(bare, NOME_PACKS_CACHE, "", 0, NULL, 0, 0, NULL, NULL, NULL, NULL);
         CHECK(nome_config_pack_cache_limit(bare, -1) == -1, "a negative cache limit is refused (D1483)");
         CHECK(nome_config_pack_cache_limit(bare, 0) == 0, "0 is no cap (D1483)");
@@ -1280,7 +1290,8 @@ int main(int argc, char **argv) {
     try { cfg.pack_cache_limit(1000000).pack_cache_limit(0); } catch (const nome::Error &) { limit = false; }
     nome::Config bare;
     bool refused = false;
-    try { bare.pack_cache_limit(5); } catch (const nome::Error &) { refused = true; }
+    // D1533: thrown with the kind the C API recorded, `config`.
+    try { bare.pack_cache_limit(5); } catch (const nome::Error &e) { refused = e.kind() == "config"; }
     std::printf("  %s C++: Config::pack_cache_limit sets, and a config with no Packs throws (D1483)\n", limit && refused ? "ok  " : "FAIL");
     // D1488: PackDecision::provide_source, a size and reads by offset.
     nome::Config src;

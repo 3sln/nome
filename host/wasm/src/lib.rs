@@ -135,6 +135,28 @@ pub extern "C" fn nome_panic_len_ptr() -> *const i32 {
     unsafe { std::ptr::addr_of!(PANIC_LEN) }
 }
 
+// D1533: THE ERROR'S KIND AND NAME (D1484's six words), written beside the message
+// before the trap as `KIND NAME` (NAME may be empty), so the JS SDK's error carries
+// `kind` and `name` as every other SDK's does. An engine `Err` raised by `ok` keeps
+// its own kind; any other panic is classified by kin's `nome.diag`, as the native
+// hosts classify a caught panic.
+const INFO_CAP: usize = 160;
+static mut PANIC_INFO: [u8; INFO_CAP] = [0; INFO_CAP];
+static mut PANIC_INFO_LEN: i32 = 0;
+thread_local! {
+    static PENDING_KIND: RefCell<Option<(&'static str, String)>> = RefCell::new(None);
+}
+
+#[no_mangle]
+pub extern "C" fn nome_panic_info_ptr() -> *const u8 {
+    unsafe { std::ptr::addr_of!(PANIC_INFO) as *const u8 }
+}
+
+#[no_mangle]
+pub extern "C" fn nome_panic_info_len_ptr() -> *const i32 {
+    unsafe { std::ptr::addr_of!(PANIC_INFO_LEN) }
+}
+
 /// Installs the hook. IDEMPOTENT and called by the SDK at load, because a hook
 /// installed after the panic it was meant to catch is no hook at all.
 #[no_mangle]
@@ -160,6 +182,17 @@ pub extern "C" fn nome_install_panic_hook() {
         unsafe {
             std::ptr::copy_nonoverlapping(b.as_ptr(), PANIC_MSG.as_mut_ptr(), n);
             PANIC_LEN = n as i32;
+        }
+        let (kind, name) = PENDING_KIND.with(|p| p.borrow_mut().take()).unwrap_or_else(|| {
+            let e = nome_api::Error::diagnosed(&msg);
+            (e.kind().name(), e.name().to_string())
+        });
+        let info = format!("{} {}", kind, name);
+        let i = info.as_bytes();
+        let n = i.len().min(INFO_CAP);
+        unsafe {
+            std::ptr::copy_nonoverlapping(i.as_ptr(), std::ptr::addr_of_mut!(PANIC_INFO) as *mut u8, n);
+            PANIC_INFO_LEN = n as i32;
         }
     }));
 }
@@ -198,7 +231,10 @@ pub extern "C" fn nome_result_ptr() -> *const u8 {
 fn ok<T>(r: Result<T, nome_api::Error>) -> T {
     match r {
         Ok(v) => v,
-        Err(e) => panic!("{}", e.message()),
+        Err(e) => {
+            PENDING_KIND.with(|p| *p.borrow_mut() = Some((e.kind().name(), e.name().to_string())));
+            panic!("{}", e.message())
+        }
     }
 }
 
