@@ -3025,7 +3025,7 @@ public final class Dlbuild {
         }
         return 0;
     }
-    public static int dbOverflowShape(nome.Port.Cells images, int start, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells radii, nome.Port.Cells colours, nome.Port.Cells borders, int box, int flags, int q, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
+    public static int dbClipRect(nome.Port.Cells images, int start, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells borders, int box, int flags, int q, nome.Port.Cells out) {
         int f = Round.rdFpAt(placed, q, Round.rdFpFrag());
         int mode = Fragment.frAt(frags, f, Fragment.ffMode());
         int ax = Round.rdFpAt(placed, q, Round.rdFpInline());
@@ -3039,11 +3039,6 @@ public final class Dlbuild {
         int right = bsWidth(borders, box, Border.bdRight());
         int bottom = bsWidth(borders, box, Border.bdBottom());
         int left = bsWidth(borders, box, Border.bdLeft());
-        int joined = 0;
-        int offset = 0;
-        int walk = head;
-        int reached = 0;
-        int wrote = 1;
         if (Fragment.frAt(frags, f, Fragment.ffBorder()) >= 0) {
             top = Fragment.frAt(frags, f, Fragment.ffBorder());
             right = Fragment.frAt(frags, f, Fragment.ffBorder() + 1);
@@ -3051,18 +3046,6 @@ public final class Dlbuild {
             left = Fragment.frAt(frags, f, Fragment.ffBorder() + 3);
         }
         if (clone == 0) {
-            while (walk >= 0) {
-                int wf = Round.rdFpAt(placed, walk, Round.rdFpFrag());
-                int size = Fragment.frAt(frags, wf, Fragment.ffBlockSize());
-                if (walk == q) {
-                    reached = 1;
-                }
-                if (reached == 0) {
-                    offset += size;
-                }
-                joined += size;
-                walk = Overflowpaint.ovNext(images, start, walk);
-            }
             if (head != q) {
                 if (mode == Wm.wmHorizontalTb()) {
                     top = 0;
@@ -3104,7 +3087,43 @@ public final class Dlbuild {
         if (ch < 0) {
             ch = 0;
         }
-        dbRect(path, cx, cy, cw, ch);
+        nome.Port.cellsPush(out, cx);
+        nome.Port.cellsPush(out, cy);
+        nome.Port.cellsPush(out, cw);
+        nome.Port.cellsPush(out, ch);
+        return 4;
+    }
+    public static int dbOverflowShape(nome.Port.Cells images, int start, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells radii, nome.Port.Cells colours, nome.Port.Cells borders, int box, int flags, int q, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
+        int f = Round.rdFpAt(placed, q, Round.rdFpFrag());
+        int mode = Fragment.frAt(frags, f, Fragment.ffMode());
+        int ax = Round.rdFpAt(placed, q, Round.rdFpInline());
+        int ay = Round.rdFpAt(placed, q, Round.rdFpBlock());
+        int aw = Geom.gmWidth(Fragment.frAt(frags, f, Fragment.ffInlineSize()), Fragment.frAt(frags, f, Fragment.ffBlockSize()), mode);
+        int ah = Geom.gmHeight(Fragment.frAt(frags, f, Fragment.ffInlineSize()), Fragment.frAt(frags, f, Fragment.ffBlockSize()), mode);
+        int head = Overflowpaint.ovCell(images, start, box, 3);
+        int clone = Overflowpaint.ovCell(images, start, box, 2);
+        nome.Port.Cells rect = nome.Port.newCells();
+        int joined = 0;
+        int offset = 0;
+        int walk = head;
+        int reached = 0;
+        int wrote = 1;
+        if ((clone == 0) && (flags == 3)) {
+            while (walk >= 0) {
+                int wf = Round.rdFpAt(placed, walk, Round.rdFpFrag());
+                int size = Fragment.frAt(frags, wf, Fragment.ffBlockSize());
+                if (walk == q) {
+                    reached = 1;
+                }
+                if (reached == 0) {
+                    offset += size;
+                }
+                joined += size;
+                walk = Overflowpaint.ovNext(images, start, walk);
+            }
+        }
+        dbClipRect(images, start, placed, frags, borders, box, flags, q, rect);
+        dbRect(path, nome.Port.cellsAt(rect, 0), nome.Port.cellsAt(rect, 1), nome.Port.cellsAt(rect, 2), nome.Port.cellsAt(rect, 3));
         Displaylist.dlPutClip(tape, Raster.raNonzero(), path);
         if (flags == 3) {
             int jx = ax;
@@ -3130,6 +3149,143 @@ public final class Dlbuild {
             }
         }
         return wrote;
+    }
+    public static int dbFloor16(int v) {
+        if (v >= 0) {
+            return v / 16;
+        }
+        return 0 - (((0 - v) + 15) / 16);
+    }
+    public static int dbClipPathBounds(nome.Port.Cells images, int start, int hcs, nome.Port.Cells placed, int box, int page, nome.Port.Cells out) {
+        int q = Overflowpaint.ovCell(images, start, box, 3);
+        int any = 0;
+        int x0 = 0;
+        int y0 = 0;
+        int x1 = 0;
+        int y1 = 0;
+        while (q >= 0) {
+            if (Round.rdFpAt(placed, q, Round.rdFpPage()) == page) {
+                int at = nome.Port.cellsAt(images, hcs + 3 + q);
+                if (at >= 0) {
+                    if (nome.Port.cellsAt(images, at) != 1) {
+                        return 2;
+                    }
+                    int end = at + 3 + nome.Port.cellsAt(images, at + 2);
+                    int seg = at + 3;
+                    while (seg < end) {
+                        int n = nome.Port.cellsAt(images, seg + 1);
+                        int k = 0;
+                        while ((k + 1) < n) {
+                            int x = nome.Port.cellsAt(images, seg + 2 + k);
+                            int y = nome.Port.cellsAt(images, seg + 3 + k);
+                            if ((any == 0) || (x < x0)) {
+                                x0 = x;
+                            }
+                            if ((any == 0) || (x > x1)) {
+                                x1 = x;
+                            }
+                            if ((any == 0) || (y < y0)) {
+                                y0 = y;
+                            }
+                            if ((any == 0) || (y > y1)) {
+                                y1 = y;
+                            }
+                            any = 1;
+                            k += 2;
+                        }
+                        seg = seg + 2 + n;
+                    }
+                }
+            }
+            q = Overflowpaint.ovNext(images, start, q);
+        }
+        if (any == 0) {
+            return 0;
+        }
+        nome.Port.cellsPush(out, dbFloor16(x0));
+        nome.Port.cellsPush(out, dbFloor16(y0));
+        nome.Port.cellsPush(out, 0 - dbFloor16(0 - x1));
+        nome.Port.cellsPush(out, 0 - dbFloor16(0 - y1));
+        return 1;
+    }
+    public static int dbTransformedAbove(nome.Port.Cells images, int start, nome.Port.Cells placed, nome.Port.Cells frags, int box, int p) {
+        // Whether a box from `box` up its parents (`ov-cell` 0, the chain
+        // `hc-matrix` composes a clip path's transform from) is transformed.
+        int b = box;
+        int depth = 0;
+        while ((b >= 0) && (depth < nome.Port.cellsAt(images, start))) {
+            int q = Overflowpaint.ovPick(images, start, placed, frags, b, p);
+            int hp = Transformpaint.hpAt(images, start, q);
+            if (hp >= 0) {
+                if (nome.Port.cellsAt(images, hp) == 1) {
+                    return 1;
+                }
+            }
+            b = Overflowpaint.ovCell(images, start, b, 0);
+            depth += 1;
+        }
+        return 0;
+    }
+    public static int dbLinkClip(nome.Port.Cells images, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells borders, int p, nome.Port.Cells out, int at) {
+        int start = Overflowpaint.ovStart(images);
+        if (start < 0) {
+            return 1;
+        }
+        nome.Port.Cells rect = nome.Port.newCells();
+        int n = nome.Port.cellsAt(images, start);
+        int hcs = Clipeffect.hcStart(images);
+        int page = Round.rdFpAt(placed, p, Round.rdFpPage());
+        int moved = Transformpaint.hpAt(images, start, 0);
+        int ancestor = Round.rdFpAt(placed, p, Round.rdFpBox());
+        int depth = 0;
+        while ((ancestor >= 0) && (depth < n)) {
+            int flags = Overflowpaint.ovClipFlags(Overflowpaint.ovCell(images, start, ancestor, 1));
+            int q = -1;
+            int hp = -1;
+            // The placement is looked for only where it is read: a
+            // clipping box's, or any box's where transforms are recorded.
+            if ((flags > 0) || (moved >= 0)) {
+                q = Overflowpaint.ovPick(images, start, placed, frags, ancestor, p);
+                hp = Transformpaint.hpAt(images, start, q);
+            }
+            if (hp >= 0) {
+                if (nome.Port.cellsAt(images, hp) == 2) {
+                    return 0;
+                }
+                if (nome.Port.cellsAt(images, hp) == 1) {
+                    return 1;
+                }
+            }
+            if (hcs >= 0) {
+                nome.Port.cellsDrop(rect, 0);
+                if (dbClipPathBounds(images, start, hcs, placed, ancestor, page, rect) == 1) {
+                    if ((moved < 0) || (dbTransformedAbove(images, start, placed, frags, ancestor, p) == 0)) {
+                        if (Round.rdLinkClipAxis(out, at, nome.Port.cellsAt(rect, 0), nome.Port.cellsAt(rect, 2)) == 0) {
+                            return 0;
+                        }
+                        if (Round.rdLinkClipAxis(out, at + 1, nome.Port.cellsAt(rect, 1), nome.Port.cellsAt(rect, 3)) == 0) {
+                            return 0;
+                        }
+                    }
+                }
+            }
+            if (flags > 0) {
+                if (q < 0) {
+                    return 0;
+                }
+                nome.Port.cellsDrop(rect, 0);
+                dbClipRect(images, start, placed, frags, borders, ancestor, flags, q, rect);
+                if (Round.rdLinkClipAxis(out, at, nome.Port.cellsAt(rect, 0), nome.Port.cellsAt(rect, 0) + nome.Port.cellsAt(rect, 2)) == 0) {
+                    return 0;
+                }
+                if (Round.rdLinkClipAxis(out, at + 1, nome.Port.cellsAt(rect, 1), nome.Port.cellsAt(rect, 1) + nome.Port.cellsAt(rect, 3)) == 0) {
+                    return 0;
+                }
+            }
+            ancestor = Overflowpaint.ovCell(images, start, ancestor, 4);
+            depth += 1;
+        }
+        return 1;
     }
     public static int dbClampClip(nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells borders, int box, int q, nome.Port.Cells path, nome.Port.Cells tape) {
         int f = Round.rdFpAt(placed, q, Round.rdFpFrag());

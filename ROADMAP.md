@@ -863,10 +863,14 @@ with each item's spec section, evidence, size and dependencies (D1295). In order
   `body { display: grid; grid-template-rows: auto 1fr }` paginates, and an item
   no page holds sliced in a cut grid or flex row (D1527); an `auto`-height flex
   or grid container's item overflow continuing, and `min-height: 0` on a
-  column item an explicit minimum (D1528).
-  Left (parking lots, "What B25 slice 3 leaves", "What B25 slice 5 (D1430) leaves",
-  "What B25 slice 6 (D1449) leaves", "What D1457 leaves"; D1452 did its (d)
-  and (c)'s `wrap-reverse`, D1457 its (a) and (b); "What D1491 leaves", "What D1493 leaves", "What D1502 leaves", "What D1503 leaves", "What D1508 leaves", "What D1513 and D1514 leave", "What D1518 and D1519 leave", "What D1523 and D1524 leave", "What D1527 and D1528 leave"): multicol baseline, scroll containers and min-content width,
+  column item an explicit minimum (D1528); a link's rectangle cut by the
+  clips its text is painted through -- an ancestor's `overflow` clip,
+  `contain: paint` and a `clip-path` shape's bounds -- so a `nowrap` link in
+  an `overflow: hidden` cell no longer reaches over its neighbours (D1529);
+  a stretched grid item whose area passes the page sliced over the pages its
+  row reaches, as Chrome paints it (D1530).
+  Left (parking lot "B25 leftovers", one list since D1529/D1530, and slices 1
+  and 2's lots): multicol baseline, scroll containers and min-content width,
   `wrap-flow` (`float-offset` done in D1419), wrapping orthogonal multicol, a split wrapping column's
   `align-content`, an orthogonal inline-block (perpendicular to its line),
   the static position of a box whose containing block is outside its
@@ -17714,379 +17718,141 @@ issues if nome ever needs them.
   rest of slice 1's list (`wrap-flow`, `float-offset`, `shape-outside`
   leftovers).
 
-- **What D1491 leaves.** (D1491 did nested absolutely positioned pages,
-  the absolute boxes in multicol, and static positions past a first
-  fragment. D1493 did (a), (b)'s first sentence and (d); see "What D1493
-  leaves".) (a) The static position is re-read only on horizontal pages,
-  for `ltr` parents and containing blocks, outside orthogonal flows; a
-  vertical page, an `rtl` parent and an orthogonal flow keep the first
-  fragment's (`rd-statics`). A fixed box's static position is the page's on
-  every page, deliberately. (b) A line's fragment is found by its break
-  tokens, and its lines are taken to start at the fragment's content top: a
-  `box-decoration-break: clone` continuation's cloned top edge is not added.
-  A static position after a sibling that ends exactly at a column's or
-  page's foot stays at that foot (whether the next fragmentainer starts it
-  is not specified). (c) An absolute box whose containing block is the
-  multicol container itself is placed against the container, not
-  fragmented into its columns (css-multicol leaves it open; Chrome's
-  LayoutNG does the same). (d) An absolute box whose containing block is
-  in flow and on one fragment, but which itself starts or runs past its
-  page (`top: 250px` in a 50px relative box on a 200px page), is drawn past
-  the page's foot and lost, not moved on or continued (only the initial
-  containing block's boxes and, since D1491, an absolute containing block's
-  are); css-break-3 2.1 would fragment it. Small: `rd-abs-pages`' walk from
-  the row's page applies, but it reaches more documents (inventory). So does
-  a box nested in such a box (its containing block's containing block in
-  flow), and one under an ancestor up to its containing block that clips
-  overflow stays clipped (D1491's `lo-overflow-clips`, wpt
-  abspos-in-clipped-overflow-print). (e) overflowing-block-print still
-  fails, now on the test's side: its `height: 100%` body leaves a 10px
-  continuation with its border on pages 2 and 3, and the overflowing div
-  draws its top border again at each page's top.
-
-- **What D1493 leaves.** (D1493 did D1491's (a), (d) and the line half of
-  (b), and B25's stale per-column floats entry. D1503 did (b); see "What
-  D1503 leaves".) (a) An absolute box whose
-  containing block is inside a multicol container, past that block's column,
-  stays where it is (drawn past the column's foot, `rd-abs-inflow` refuses
-  it): the next fragmentainer is the next column, not the next page, and
-  `rd-abs-pages` walks pages only. (b) A box whose containing block is
-  clipped by any box up to the root (but the root's and a propagated
-  `body`'s, the viewport's) stays on its first page, though a clipping
-  ancestor that itself spans pages would show it on its later fragments.
-  (c) The stitched block axis a broken containing block's box is walked on
-  takes each later fragment to start at its page's top; a `clone`
-  containing block's repeated top edge is not added there (a static
-  position's line is, D1493). (d) An orthogonal flow's root is sliced over
-  pages whole, so its boxes have no fragment past the first; the static
-  position of a box whose containing block is outside its parent's
-  orthogonal flow (on one page too) stays B25's own Left entry. (e) The
-  `rtl` static position's column move is from the right content edge by
-  whole pitches; a column narrower than the pitch's remainder is not
-  special-cased. (f) A fixed box's static position stays the page's.
-
-- **What D1508 leaves.** (D1508 did the unbalanced graphics state D1502
-  saw; D1503's (a) and D1502's (a) were confirmed and judged against each
-  other, neither attempted. D1513 did (a), D1514 (b) and (d); see "What
-  D1513 and D1514 leave".) (a) A DEFINITE-HEIGHT `overflow: hidden` BOX
-  TALLER THAN A PAGE WHOSE CHILD CROSSES A PAGE'S FOOT (found here, RED at
-  main 1d28cd39, Go probe on 200px pages): the box's content is broken at
-  the page as if the box were not monolithic AND the box is then sliced
-  as well, so the part past the foot is drawn twice and a page is added --
-  `<div style="height:400px;overflow:hidden"><div style="height:350px">`
-  makes 4 pages with `after` text where 3 hold it (the 350px child: 200px
-  on page one, the 150px rest at the top of page two, and a third page
-  showing the slice's band 200px-350px again); a 20px box after a 250px
-  spacer is drawn at 50px on pages two AND three. A box whose content fits
-  its first page (a 150px child) is right. The slice walk (`bl-slice-on`,
-  `bl-slice-in`, D1296) and the in-box break walk both act on the same
-  child; medium: decide which (css-break-3 4.1 lets a UA treat a clipping
-  box as monolithic; Chrome fragments `overflow: hidden` content) and make
-  the other stand down. MORE COMMON THAN (b) and probably the first to
-  take. (b) D1503's (a), AN ABSOLUTE BOX IN A SLICED MONOLITHIC BOX,
-  confirmed and narrowed: wrong under an `overflow: hidden` slice and in a
-  `nowrap` flex row (the box lands on the slice's LAST page at its offset
-  less 250px for a 50px containing block on 200px pages: `top: 100px` at
-  -150px on page two, `250px` at 0, a straddling one at -100px), right
-  under `contain: size` (not sliced: its content breaks and D1493's walk
-  takes the box down) and where the clipping box is itself the containing
-  block. The containing block's fragments are one copy a page, each laid
-  out whole (`bl-slice-in`), and the placement reads a copy that is not
-  the first (where exactly -- `rd-abs-page`, `rd-cb-origin` or
-  `rd-abs-move` -- not traced); a fix places the box against the first copy and
-  lets D1503's walk (limit: the slice's last page) take it on. Medium, and
-  its fixtures meet (a) first. (c) D1502's (a), a link cut by an
-  ancestor's clip: not attempted (unchanged; medium -- `rd-place-link-visits`
-  has no box tree, `oclip` or the ancestors' placements, which paint's
-  `db-overflow` reads from the overflow image table). (d) The refused
-  scope's content is drawn unscoped, as before: a CSS transform with a
-  matrix entry past 2048 (`transform: scale(3000)`) paints its box at
-  scale 1, and a `clip-path` polygon past `vp-limit` does not clip; the
-  `q`/`Q` are balanced now but the picture is not Chrome's (it scales;
-  the polygon there covers the box). Small: widen `pd-vector-transform`'s
-  bound to what `pw-real` writes. (e) `qbalance.py` reads a file through
-  `qpdf --json`; Type 3 glyphs and annotation appearances are checked but
-  no corpus input has either with a `q`; a `q`/`Q` split across a page's
-  `/Contents` array parts is legal and counted as one stream.
-
-- **What D1527 and D1528 leave.** (D1527 did "What D1523 and D1524 leave"
-  (a) and (b), D1528 its (c) and (e).) (a) ITEMS AFTER A COLUMN'S CUT ITEM
-  THAT FIT THE PAGE still go to the next page after the item's rest (the
-  previous list's (d), unchanged: `height: 100px` column, a `height: 50px` item
-  holding 350px, a 20px item after it -- Chrome keeps the 20px item at 50px on
-  page one). Small to medium: the column's continuation resumes at the cut
-  item's index and lays out every later item, and nothing tells an item placed
-  on the earlier page from one never placed (both `fr-complete`); a grid cut
-  inside its items' overflow (`gocut`) already keeps later rows on the page
-  (its continuation lays out only the stopped items), and the column could
-  follow it -- every item a parallel flow, the continuation laying out only
-  items whose token stopped -- at the cost of D1523's order of the rests (a
-  column's later items then overlap the cut item's rest, as Chrome's do only
-  where they fit). And only the first item whose overflow passes the room is
-  broken in a column; a second's past the same page is lost. (b) A STRETCHED
-  GRID ITEM'S AREA PAST THE PAGE: a 100px grid whose implicit row is 350px
-  (an item with its own `height: 350px`) slices that item, but a stretched
-  `auto`-height sibling 350px tall shows only its first page (Chrome paints its
-  background on page two too): the spent continuation lays out only items
-  that stopped or were sliced, and a stretched item is laid out at its content
-  size there. Small: band the stretched item as `bl-row-item-cut` does after
-  the stretch, and stretch it again on the continuation from the consumed
-  cell. No content is lost (an empty stretched box). (c) The previous list's (f)
-  stands (the list before it's (d) and (e)).
-
-- **What D1523 and D1524 leave.** (D1523 did "What D1518 and D1519 leave"
-  (a) for `flow-root` and flex, D1524 its (b) and (c).) (a) A GRID'S ITEM
-  OVERFLOW PAST ITS PAGE IS STILL LOST: the grid app shell `html, body {
-  height: 100% } body { display: grid; grid-template-rows: auto 1fr }` (and
-  `minmax(0, 1fr)`), or a `height: 100px; grid-template-rows: 100px` grid
-  holding a 350px item, prints one page (Chrome 2, checked with the local
-  headless Chrome). Medium to large: `bl-grid-at`'s window and `bl-grid-split`
-  take only a row no page holds; it needs D1523's reach and a fitting row
-  whose item's content passes the room split as parallel flows, keeping and
-  spending the grid's height, as the flex row does. (b) A DEFINITE ROW'S ITEM
-  WITH ITS OWN HEIGHT TALLER THAN THE PAGE (`height: 100px; display: flex`
-  holding a `height: 350px` item) is drawn whole off the page (Chrome 2
-  pages): a flex or grid item's definite size is not carried (`bl-flows` takes
-  `flow-root` only -- carrying an item's size changed 23 engine rows of
-  D1296/D1429/D1431/D1457's slicing and moving, judged out of scope), so the
-  row's split finds no item stopped; a column slices such an item (the same
-  pixels as Chrome's break). Small to medium: slice the item in the row's
-  split, as `bl-col-band` does. (c) AN `auto`-HEIGHT FLEX CONTAINER whose
-  item overflows its own definite height past the page (`display: flex;
-  flex-direction: column` holding a `height: 50px` item holding 350px) loses
-  the overflow as before: the reach is recorded only for a definite container,
-  which has a height to keep. Medium. (d) ITEMS AFTER A COLUMN'S CUT ITEM THAT
-  FIT THE PAGE go to the next page after the item's rest (Chrome keeps them):
-  a column cut inside an item's overflow drops the rows after it and its
-  continuation lays out the cut item and every later one, since an item an
-  earlier page placed reads `fr-complete` as one never placed does. Only an
-  item with its own definite height can leave room after its overflow (a
-  `flex: 1` item grows to its content minimum), so rare. Small: a per-item
-  placed mark. And only the first item whose overflow passes the room is
-  broken; a second's past the same page is lost. (e) `min-height: 0` ON A
-  COLUMN ITEM IS NOT READ AS AN EXPLICIT MINIMUM (found here, the same at
-  main): `main { flex: 1; min-height: 0 }` keeps its content minimum (lo 0 is
-  the automatic one in `bl-col-item`); Chrome shrinks it. Small: the block
-  axis's `bm-explicit-min`, as D1234 did inline. (f) The previous list's (d)
-  and (e) stand.
-
-- **What D1518 and D1519 leave.** (D1518 did "What D1513 and D1514 leave"
-  (a), D1519 its (f).) (a) A DEFINITE-HEIGHT FORMATTING-CONTEXT ROOT'S
-  VISIBLE OVERFLOW PAST ITS PAGE IS LOST (found here, the same at main): a
-  `display: flow-root`, flex or grid box 100px tall whose 350px child
-  overflows it draws the child whole on its page, off the page's foot, and
-  makes no page for the rest -- a plain block of the same size continues its
-  overflow on the next page (`bl-size-box` refuses a formatting-context
-  root). It reaches the FLEX APP SHELL: `html, body { height: 100% } body {
-  display: flex; flex-direction: column } main { flex: 1 }` (with or without
-  `overflow: hidden` on the body, which D1518 makes `visible`) prints one page
-  of `main`. Medium to large: carrying a formatting context's definite size
-  across pages, or slicing its overflow. (b) A COLUMN FLEX ITEM THAT IS A
-  SCROLL CONTAINER takes its content height as its minimum (css-flexbox-1
-  4.5: a scroll container's automatic minimum size is 0): in a 100px column
-  with a 20px header, `main { flex: 1; overflow: auto }` holding 150px is
-  150px tall and the header shrinks to 0 (Chrome: 80px and 20px). With it
-  fixed, the flex shell's scrolling `main` would be 180px and genuinely
-  clipped (css-overflow-3: a scroll container's content past its scrollport
-  is not painted; CSS 2.1 11.1.1 let `scroll` print its overflow, which
-  css-overflow-3 drops). (c) A PERCENTAGE HEIGHT AGAINST AN `auto` ONE IS
-  TAKEN AS DEFINITE for monolithic: `html { overflow: hidden } body { height:
-  100%; overflow: hidden }` (the root's height `auto`, so the body's behaves
-  as `auto`, css-sizing-3 5.2.1b) slices the body instead of breaking its
-  content -- the same pixels for blocks, lines cut by a band edge (`lb-fill`
-  runs before layout knows which percentages resolve). (d) The previous
-  list's (b)-(e) stand: links cut by an ancestor's clip, `max-height` in the
-  monolithic decision (judged: with it, a clipping box with `max-height`
-  would be broken AND sliced as D1513 found -- not taken until a broken
-  clipping box carries its size), clip shapes other than `polygon()` past
-  the limit, a static position in a slice. (e) D1519 leaves: a line drawn
-  on a page its band does not hold the middle of is an artifact only on the
-  horizontal glyph paths (`db-glyphs`, `db-feature-text`); a vertical
-  slice's cut line (`db-vertical-text`) and `color: transparent` text are
-  structure on both pages; an image or inline-block wholly outside the band
-  is still drawn (clipped); glyph ink past the line box (a `line-height`
-  below the content area) is not shown across a band edge the line box does
-  not meet (a descender's tip).
-
-- **What D1513 and D1514 leave.** (D1513 did "What D1508 leaves" (a),
-  D1514 its (b) and (d).) (a) A ROOT-HIGH CLIPPING BODY LOSES ITS CONTENT
-  (found on the way, the same at main): `html, body { height: 100% } body
-  { overflow: hidden }` -- a common app-shell pattern -- prints one page and
-  nothing past it: the body is a page-high formatting-context root (its own
-  `overflow`, though it goes to the viewport, css-overflow-3 3.3), so its
-  overflow neither spills nor is sliced. The body's `overflow` should be
-  `visible` once propagated (`af-bfc` and the clip read its own value);
-  medium, and it reaches every document with that shell. A taller clipping
-  body is sliced since D1513 (not broken). (b) D1502's (a), a link cut by
-  an ancestor's clip: not attempted (unchanged; medium --
-  `rd-place-link-visits` has no box tree, `oclip` or the ancestors'
-  placements, which paint's `db-overflow` reads from the overflow image
-  table). (c) `max-height` is not read: css-break-3 4.1 makes `overflow:
-  hidden` monolithic only with "no specified maximum logical height"; nome
-  takes any non-auto height (as for `clip` since D1218). (d) A clip path
-  other than `polygon()` past `vp-limit` (a `path()`, `shape()`, a circle
-  or ellipse with a radius past 131,072px) is still an error path and its
-  content drawn unclipped; and the far square is cut before the box's
-  transforms, so a polygon past the limit under a transform that shrinks it
-  more than 2x may show the square's edge. (e) A static position in a slice
-  is read in the first copy; a slice inside a broken box inside a slice is
-  not special-cased (no fixture). (f) A slice draws every line of the
-  sliced box on each page it crosses (D1296's `rd-line-windows` opens no
-  window for a band), so text outside a page's band is in that page's
-  content stream, clipped: invisible, but extracted twice (`HTML overflow
-  text: single marker in a tall declared box` counts 6 glyphs). Skipping
-  lines wholly outside the band is small; D1513 makes more boxes sliced
-  (none in the inventory).
-
-- **What D1503 leaves.** (D1503 did D1493's (b), judged the most valuable
-  of its leftovers for print: a clearfix wrapper around a whole document is
-  common, and it held every absolute box on its first page.) (a) AN
-  ABSOLUTE BOX IN A SLICED MONOLITHIC BOX (found on the way, RED at main
-  too, not this change's): in a 400px fixed-height `overflow: hidden` (or
-  `contain: size`) box sliced over 200px pages, a 50px relative box's
-  absolute child at `top: 100px` is drawn on page two at -150px (lost from
-  page one) and one at `top: 250px` on page two at 0 instead of 50px -- the
-  box is placed against the slice's last copy, shifted. Medium: the slice
-  walk (`bl-slice-in`, D1296) re-lays the box out per page, and the
-  absolute rows would need to follow each copy. (b) D1493's (a), a
-  containing block inside a multicol column whose box runs past the column
-  (the next fragmentainer is the next column): not attempted; medium to
-  large -- `rd-abs-pages` walks pages by their rooms, a column walk needs
-  the container's column geometry on each of its fragments (pitch, column
-  heights, a balanced last row) and copies clipped per column; rarer in
-  print (absolute decorations inside multi-column text). (c) D1493's (c),
-  (d), (e) and (f) unchanged: a `clone` containing block's repeated edge on
-  the stitched axis, the orthogonal static position, the `rtl` column move
-  by whole pitches, and a fixed box's static position (the page's; the
-  rarest -- a `position: fixed` box with `auto` insets is a print header
-  written for screens). (d) A clipping ancestor's limit is its LAST page;
-  one that breaks with a page between its fragments that it skips (a
-  column-spanning parent) is not considered.
-
-- **What D1502 leaves.** (D1502 did D1493's finding: the continued
-  absolute box's link annotation above the next page's top.) (a) A link's
-  rectangle is cut to its fragment's band and to the page box only; an
-  ancestor's `overflow` clip, `clip-path` or `contain: paint` does not cut
-  it (Chrome's would: Skia intersects with every clip). Emission would
-  need paint's overflow tables (`nome.dlbuild`'s `db-overflow`) per link;
-  medium. (b) The band cut mirrors `db-band-clip`, which treats
-  `sideways-rl` as it treats `vertical-lr` (paint's arm, so link and run
-  agree; whether paint is right there is unchecked). (c) The cut is to the
-  page box, not the bleed: a link drawn into the bleed loses that part
-  (it is trimmed off).
-
-- **What D1457 leaves.** (D1457 did slice 6's (a) and (b), D1452's grid
-  band finding and D1420's select width.) (a) A split wrapping column's
-  `align-content` (slice 6's (c)) and the orthogonal inline-block (slice 5's
-  (a)): not attempted. (b) The stretched-percentage relayout reads the
-  item's size from one unpaginated layout before pagination (`rd-stretch-pcts`),
-  so an item a page splits keeps its whole size for its children's
-  percentages, and an inline-block holding such a percentage height is
-  measured by the text pass with it `auto` (D1220's line reads it before);
-  the named-page flow (`fg-*`) re-resolves its frames from the raw model and
-  does not take it. A `calc()` percentage height (a layout plan) is not kept
-  either. (c) A box that stops before its avoid first child is moved whole
-  only where something precedes it (`bl-illegal-within`); at a page top
-  under an edge no ancestor names it keeps one empty fragment and the avoid
-  is relaxed on the next page.
-
-- **What B25 slice 6 (D1449) leaves.** (D1449 did slice 3's (a), (d) and
-  (e); D1457 did (a) and (b).) (a) DONE in D1457. A percentage height in a stretched item of a container whose
-  block size is `auto` (css-flexbox-1 9.8 item 1 with 9.4 step 11's
-  relayout), NOT ATTEMPTED AGAIN: `bm-resolve-blocks` resolves every
-  percentage height before layout and spends the cell (it becomes `auto`),
-  and the line's cross size is known only after the items are laid out, so
-  doing it needs the percentage kept and a per-layout overlay of the
-  stretched base, then the item laid out again at it (as `bl-flex-relay`
-  lays a flex container out again). (b) DONE in D1457. `break-inside: avoid` is relaxed
-  below the PARENT's start edge at a page top only: two nested padded
-  boxes, or an avoid box that is the first child of a box below other
-  content (the break before that box is not taken; the box is sliced, as
-  before), still slice. Doing more needs an at-top flag carried down the
-  walk (the frame flags, undone with the overlay). (c) A wrapping column's
-  `align-content` is not applied where it is split into stacks of lines
-  across pages. Its `wrap-reverse` lines are mirrored since D1452 (each
-  fragment of a split one within its own box), and a `wrap-reverse` row's
-  items by their margin boxes. (d) DONE in D1452: an item that finished on
-  an earlier page of a split row (flex row, wrapping row's line, grid row)
-  is nought tall on the continuation; it painted its specified `height`
-  again and made the row's part that tall. (e) The other 082 variants
-  (multi-line-row-flex-fragmentation-082b/c/d, propagation through a nested
-  row's first or last line) are not vendored. (f) Slice 5's (a)-(e) as they
-  were: the orthogonal inline-block (its own mode perpendicular to its
-  line) not attempted.
-
-- **What B25 slice 5 (D1430) leaves.** (D1430 did slice 4's (a), (c) and (b)
-  but its third case, and D1426's (a)-(c).) (a) An ORTHOGONAL inline-block --
-  its own mode perpendicular to its line's -- is still laid out in the page's
-  mode while the text pass measures it in its own (`tp-inline-block-metrics`);
-  css-writing-modes-4 7.3 makes it an orthogonal flow root, sized by 7.3.2
-  and turned. (b) The static position of a box whose parent is in an
-  orthogonal flow but whose containing block is outside it is still read on
-  the page's axes. (c) An out-of-flow containing block's own placement is
-  still read as a logical point (`rd-cb-origin`), and a vertical page's box
-  moved to a later page is turned within the first page area's width
-  (`rd-abs-move` has no page sizes; pages of other widths are off by the
-  difference). (d) A B2 page on the named-page path takes the previous page's
-  name and opens no page group; css-page-3 names no page without content.
-  (e) `:blank`'s fixed-box test does not ask whether the box falls inside the
-  page area, and an absolute box of the initial containing block that lands
-  on an inserted page (B2 positions it after pagination) does not unblank it.
-  (f) Slice 3's (a), (b), (d), (e) and (f) as they were.
-
-- **What B25 slice 4 (D1424) leaves.** (D1424 did slice 3's (c); D1430 did
-  (a), (c) and the first two cases of (b).) (a)
-  An `inline-block` inside an orthogonal flow is laid out in the page's
-  mode (`rd-inline-blocks` lays every atomic inline out in it): in a
-  vertical-rl div under a horizontal root, a `width:5px;height:50px` one is
-  drawn 50 wide and 5 tall, and available-size-006's green span is 12x22
-  for 22x12. (b) The static position in a vertical static-position
-  containing block whose inline axis starts at the bottom (`sideways-lr`,
-  `direction: rtl`), in a horizontal block under a vertical root, and of a
-  box whose parent is in an orthogonal flow but whose containing block is
-  outside it, is still read on the page's axes (`po-block` measures only
-  from the block-start). (c) Under a vertical root `rd-abs-move` and
-  `rd-abs-pages` still place every absolute box on its containing block's
-  first page (horizontal only), and an out-of-flow containing block's own
-  placement is read as a logical point. (d) available-size-006's move to
-  page two is conformant and stays: the 100vh vertical line box is the
-  orthogonal flow's whole block-axis extent and has no break opportunity
-  inside it (css-writing-modes-3 7.3.3, css-break-3 4.1), so the Class A
-  break before it is taken. (e) Slice 3's (a), (b), (d), (e) and (f) as
-  they were: not attempted.
-
-- **What B25 slice 3 (D1414) leaves.** (D1414 did slice 2's (a) for a
-  column -- forced breaks between its items and inside an item that fits,
-  propagation into a flex container -- and the grid `auto` margins, the
-  definite stretched item and the D1407 finding of (d) and of "What B24
-  leaves".) (a) A forced break inside a NESTED flex row that fits in an
-  outer flex ROW: the outer row lays its items out unbounded and is
-  windowed only where it overflows (`bl-split-wants`), so the inner row's
-  `bl-grid-forced-stop` is never asked; an outer column now asks
-  (`bl-inner-forced`). A `column-reverse` and a `wrap-reverse` row stay
-  exempt from propagation and cuts. (b) A percentage height in a stretched
-  item of a container whose block size is `auto` (css-flexbox-1 9.4 step
-  11's relayout: the line's size is known only after layout, and
-  `bm-resolve-blocks` has already spent the percentage); only a
-  single-line row of definite height is done. (c) available-size-006 is
-  not the available size, which D1359 already takes from the ICB (the line
-  wraps at 100vh): FINDING, a positioned box whose own mode is vertical in
-  a vertical containing block under a horizontal root has its insets turned
-  (`lo-out-row` writes them in the box's own logical order, `rd-fx-one`
-  reads them in the page's: `top:0;left:0` in `vertical-rl` lands at the
-  bottom left, `vertical-lr`'s are mirrored on the diagonal), and the 100vh
-  orthogonal root, monolithic, moves whole to the second page below the
-  paragraph -- DONE in D1424 (the insets; the page break is conformant). (d) The `break-inside: avoid` relaxation below an ancestor's
-  top padding or in an author-shortened column, and an empty inline-block
-  on the central baseline in a vertical line (slice 2's (b), (c)), not
-  attempted. (e) FINDING: a wrapping column's lines do not stretch with
-  `align-content: normal` (an auto-width item alone in the second line of a
-  100px-tall column is 0 wide, css-flexbox-1 9.4 step 15); the D1414 rows
-  set `align-content: flex-start`. (f) auto-margins-001's reference now
-  centres its squares, but its page-area text wraps into a taller middle
-  row than the test's, so it still differs. dimensions-001 is one pixel
-  (an antialiased corner, channel difference 1) from matching; no
-  tolerance (upstream has no fuzzy metadata).
+- **B25 leftovers (consolidated in D1529/D1530).** One list in place of the
+  lots "What B25 slice 3 (D1414) leaves" to "What B25 slice 6 (D1449)
+  leaves", "What D1457 leaves", "What D1491 leaves", "What D1493 leaves",
+  "What D1502 leaves", "What D1503 leaves", "What D1508 leaves", "What D1513
+  and D1514 leave", "What D1518 and D1519 leave", "What D1523 and D1524
+  leave" and "What D1527 and D1528 leave" (each item's origin in brackets;
+  done items dropped: D1452, D1457, D1491, D1493, D1502, D1503, D1513,
+  D1514, D1518, D1519, D1523, D1524, D1527, D1528, and D1529 the links cut by
+  an ancestor's clip, D1530 the stretched grid item past the page). Slices 1
+  and 2's lots above stay as they were. Roughly most valuable first for
+  print.
+  - FLEX AND GRID FRAGMENTATION.
+    (1) [D1527 (a), D1523 (d)] ITEMS AFTER A COLUMN'S CUT ITEM THAT FIT THE
+    PAGE go to the next page after the item's rest (a `height: 100px` column,
+    a `height: 50px` item holding 350px, a 20px item after it: Chrome keeps
+    the 20px item at 50px on page one; checked again on main de5b1560). Small
+    to medium: the column's continuation resumes at the cut item's index and
+    lays out every later item, and nothing tells an item an earlier page
+    placed from one never placed (both `fr-complete`); the column could follow
+    the cut grid (`gocut`: every item a parallel flow, the continuation laying
+    out only stopped items), at the cost of D1523's order of the rests. And
+    only the first item whose overflow passes the room is broken in a column;
+    a second's past the same page is lost.
+    (2) [found in D1530, the same at main] A 100px GRID WITH A SECOND ROW
+    after a row a monolithic item makes taller than the page
+    (`grid-template-rows: auto 20px`, a `height: 350px` item, a stretched
+    sibling spanning both rows, a 20px item in row two) draws the 350px item
+    whole off the page and prints two pages where Chrome prints three (the
+    item sliced over them, row two after it): content past the page's foot is
+    lost. Not `gocut` (the rows pass the room) nor D1296's split (no item
+    stops): `bl-row-item-cut`'s slice is not asked. Medium. Its twin (found
+    the same way): a 100px grid whose `height: 500px` item stands beside a
+    BREAKABLE sibling (`align-self: start` holding 350px) is cut by D1296's
+    split, and the 500px item is drawn whole on page one and 0 tall on page
+    two -- 300px of it lost (the split slices no monolithic item).
+    (3) [found in D1530] A BLOCK AFTER A CUT GRID PAINTS OVER THE GRID'S
+    ITEMS' OVERFLOW: grid items paint as inline blocks (css-grid-2 9.5's
+    "exactly the same as inline blocks", CSS 2.1 Appendix E step 7), after
+    every in-flow block's background (step 4), so Chrome shows a 250px item
+    of a 100px grid over the red paragraph after the grid; nome paints the
+    red over it. Paint order (`nome.paint`), small to medium.
+    (4) [slice 3 (a)] A forced break inside a NESTED flex row that fits in
+    an outer flex ROW (the outer row is windowed only where it overflows, so
+    the inner `bl-grid-forced-stop` is never asked); `column-reverse` and
+    `wrap-reverse` rows stay exempt from propagation and cuts.
+    (5) [slice 6 (c), D1457 (a)] A split wrapping column's `align-content`;
+    and [slice 3 (e)] a wrapping column's lines do not stretch with
+    `align-content: normal` (css-flexbox-1 9.4 step 15).
+    (6) [D1457 (b)] The stretched-percentage relayout reads the item's size
+    from one unpaginated layout (`rd-stretch-pcts`): a split item keeps its
+    whole size for its children's percentages, an inline-block holding such
+    a percentage height is measured `auto` by the text pass, the named-page
+    flow (`fg-*`) does not take it, nor is a `calc()` percentage kept.
+    (7) [slice 6 (e)] The other 082 variants (multi-line-row-flex-fragmentation
+    -082b/c/d) are not vendored.
+  - SLICES AND MONOLITHIC BOXES.
+    (8) [D1513 (c), D1518 (d)] `max-height` is not read in the monolithic
+    decision (css-break-3 4.1); with it a clipping box with `max-height`
+    would be broken and sliced at once until a broken clipping box carries
+    its size.
+    (9) [D1519 (e)] A line on a page its band does not hold the middle of is
+    an artifact only on the horizontal glyph paths: a vertical slice's cut
+    line (`db-vertical-text`) and `color: transparent` text are structure on
+    both pages; an image or inline-block wholly outside the band is still
+    drawn (clipped); glyph ink past the line box is not shown across a band
+    edge the line box does not meet.
+    (10) [D1513 (e)] A static position in a slice is read in the first copy;
+    a slice inside a broken box inside a slice is not special-cased.
+    (11) [D1513 (d), D1508 (d)] A clip path other than `polygon()` past
+    `vp-limit` (a `path()`, `shape()`, a circle or ellipse past 131,072px)
+    is an error path and its content drawn unclipped; the far square is cut
+    before the box's transforms; a CSS transform with an entry past 2048
+    paints at scale 1 (small: widen `pd-vector-transform`'s bound).
+    (12) [found in D1529, the same at main] A `clip-path: inset()` whose
+    opposing insets pass the box (`inset(0 200px 0 0)` on a 100px box) draws
+    its content unclipped; css-shapes-1 reduces them to the box's size, an
+    empty shape (Chrome draws nothing and writes no link). Small.
+  - ABSOLUTE BOXES ACROSS PAGES.
+    (13) [D1493 (a), D1503 (b)] An absolute box whose containing block is
+    inside a multicol column, past that column, stays drawn past the column's
+    foot: the next fragmentainer is the next column, and `rd-abs-pages` walks
+    pages only. Medium to large (the container's column geometry per
+    fragment); rare in print.
+    (14) [D1491 (b), D1493 (c)] A `clone` containing block's repeated top edge
+    is not added on the stitched axis a broken containing block's box is
+    walked on; a static position after a sibling ending exactly at a page's
+    or column's foot stays at that foot.
+    (15) [D1503 (d)] A clipping ancestor's limit is its LAST page; one that
+    skips a page between its fragments is not considered.
+    (16) [D1491 (c), (e)] An absolute box whose containing block is the
+    multicol container is placed against the container (as Chrome's);
+    overflowing-block-print fails on the test's side.
+    (17) [D1493 (e), (f)] The `rtl` static position's column move is by whole
+    pitches; a fixed box's static position is the page's.
+  - ORTHOGONAL FLOWS AND VERTICAL PAGES.
+    (18) [slice 4 (a), slice 5 (a)] An ORTHOGONAL inline-block is laid out in
+    the page's mode while the text pass measures it in its own
+    (css-writing-modes-4 7.3).
+    (19) [slice 4 (b), slice 5 (b), D1493 (d)] The static position of a box
+    whose parent is in an orthogonal flow but whose containing block is
+    outside it is read on the page's axes; an orthogonal flow's root is
+    sliced over pages whole, so its boxes have no later fragment.
+    (20) [slice 5 (c)] An out-of-flow containing block's own placement is
+    read as a logical point (`rd-cb-origin`), and a vertical page's box moved
+    to a later page is turned within the first page area's width (pages of
+    other widths off by the difference).
+    (21) [slice 3 (d), slice 2 (c)] An empty inline-block on the central
+    baseline in a vertical line keeps its bottom margin edge on the
+    alphabetic baseline.
+  - BREAK AVOIDANCE.
+    (22) [D1457 (c), slice 3 (d)] A box that stops before its `avoid` first
+    child is moved whole only where something precedes it; at a page top
+    under an edge no ancestor names it keeps one empty fragment and the avoid
+    is relaxed on the next page; the relaxation in an author-shortened column
+    is not asked.
+  - LINKS (D1529's own).
+    (23) A link under a CSS transform keeps its untransformed rectangle
+    (Chrome's is the transformed box's bounds), so D1529 does not read a
+    clip at or above a transformed box, nor a `clip-path` an ancestor's
+    transform moves; a `clip-path` naming an SVG `<clipPath>` does not cut a
+    link (its bounds are not known at emission); a link in a footnote area
+    (`nome.footpara`) is not cut by clips.
+    (24) [D1502 (b), (c)] The band cut treats `sideways-rl` as `vertical-lr`
+    (paint's arm); the cut is to the page box, not the bleed.
+  - PAGES.
+    (25) [slice 5 (d), (e)] A B2 page on the named-page path takes the
+    previous page's name and opens no page group; `:blank`'s fixed-box test
+    does not ask whether the box falls in the page area, and an ICB absolute
+    box landing on an inserted page does not unblank it.
+  - TESTS AND TOOLS.
+    (26) [slice 3 (f)] auto-margins-001's reference wraps into a taller
+    middle row; dimensions-001 is one antialiased pixel off.
+    (27) [D1508 (e)] `qbalance.py` reads a file through `qpdf --json`; Type 3
+    glyphs and annotation appearances are checked but no corpus input has a
+    `q` in either; a `q`/`Q` split across `/Contents` parts counts as one.
 
 - **What B23 (D1392, D1397) leaves.** (a) DONE in D1405: `@color-profile` with `color(--name
   ...)` (css-color-5): designed in docs/research/color-profile.md -- a sheet
@@ -20116,3 +19882,5 @@ Ideas raised and deliberately not scheduled. Kept so they are not re-derived.
 | [x] | D1526 | A KEYWORD ID KEPT WITH EACH TEXT: EVERY DISTINCT KEYWORD HAS AN ID AND A (TABLE, ID) MAP, THE COMPUTED-TEXT TABLE'S FOURTH DENSE-ROW CELL HOLDS A TEXT'S ID, AND `ut-word`, `ul-word` AND THE OTHER WHOLE-TEXT READERS READ THE MAP INSTEAD OF WALKING A TABLE; BOOKS -3.0% INSTRUCTIONS IN RUST AND -1.9 TO -2.0% IN GO, REALISTIC -1.5 TO -1.6% AND -0.7 TO -0.8%, MIXED -1.3% AND -0.7%, INVOICES -2.7% AND -1.5%, SAME BYTES | B21, docs/research/perf-checkpoint-2026-12.md §21 (§20.5's item, the owner's coordinator reading §20.3 as a net gain everywhere; landed only if every workload gained in Rust and Go and the bytes held). BUILT (kin and its data emitter; no host change): `nome.lang/keywords` numbers every distinct word of every table from 1 in first-appearance order (242; 0 is no word) and lays out each id's first (table, index) and a map of `D + 1` a table after the words, its start and width in the header (`kw-words` 3,551 -> 22,749 cells); `nome.kwtable`'s `kw-id`/`kw-id-bytes` (trim and fold as `kw-index`), `kw-of-id` (three reads), `kw-id-count`, `kw-id-table`, `kw-id-word`, `kw-table-count`; `ut-stride` 4 (start, length, writer, id); `su-intern-rec` keeps (start, length, next, id) a text and `su-fill` asks the id once a distinct text over the row's length (no registered-length suffix); the cell written by `su-fill`, `sy-copy`, `mg-row-bytes`, `mg-row-initial` (cache now three cells a slot), `mg-row-copy`, `mg-clone-rows`, `fp-root-row` and its padding, `fp-word`, and again by `ul-settle` for a dense row it settles; sparse rows keep five cells and ask `kw-index`. READERS: `ut-word` via `ut-row-word` (so every caller, and `ut-word-memo`, whose memo is no longer written), `ul-word`, `ul-align`, `ut-writing-mode`, `ut-text-combine-upright`; `tp-decoration-lines` and `lo-grid-flow` take a one-keyword text from its id (`ut-row-kw`) and walk only the rest. Ten test builders grown to four cells with `ut-ids-refresh` (`cssbreaktest`/`mathtest` literal offsets too). LAWS: `kwtabletest`'s `test-a-keyword-id-answers-kw-index-for-every-table` (every word of every table, upper-cased and padded, against all 77 tables; a byte more is id 0), `substitutetest`'s `test-every-filled-row-holds-its-keyword-id` (`su-fill` with style-shared copies: `ut-ids-wrong` 0) and `test-the-margin-root-rows-hold-their-keyword-ids`. CHECK BUILD (data/d1526/checkbuild.py: every id read also asks `kw-index`/`kw-id` and panics on a disagreement): remote inventory run 48081517639 PASS, 1,799 inputs, 0 changed. 8 mutants RED in `bb unit` (M8, `mg-row-initial` writing 0, survived until the margin law was added; data/d1526/mutations.txt). MEASURED (compare.py against main e8c645c6, rebased, 5 interleaved rounds after a warm-up, median, Go `GOGC=off`, load 4.7-7.4; data/d1526/bench-d1526.txt): Rust book12/48/192 -2.98/-2.97/-2.95%, realistic12/48 -1.63/-1.48%, mixed -1.28%, invoices -2.65%; Go -1.96/-2.02/-1.94%, -0.72/-0.83%, -0.75%, -1.53%; no workload's samples overlap; CPU -3.9 to +0.4%; before the rebase, against 5c8c9e5e, the same within 0.3% (bench-d1526-before-rebase.txt). GATES: remote inventory against main e8c645c6 after the rebase (run 48093507133, expect identical; before it, against 5c8c9e5e, run 48085786115, the same) PASS, 1,799 inputs, 0 changed, the four hosts agree (data/d1526/inventory-summary.json); engine, unit, limits, identity, driver, check, harnesses and fuzz-replay PASS remote in the same run; local api-diff, seams, release-check, docs --lint, gen kin/hello.kin, tables, research-index, engine (NOME_REQUIRE_TOOLS=1), settings, cli, go-context, taskport, textcomplete, fragassert, linebox, footnote, pagefloat, embedders, capi, pod, wasm, packs and docs --check, each exit 0 with no FAIL. KIN PROBLEMS: none. |
 | [x] | D1527 | A GRID'S ITEM OVERFLOW PAST THE PAGE FLOWS ON, SO THE GRID APP SHELL PAGINATES, AND AN ITEM NO PAGE HOLDS IN A CUT GRID OR FLEX ROW IS SLICED | B25, "What D1523 and D1524 leave" (a) and (b) (RED at main e8c645c6, data/d1527/red-at-head.txt). css-break-3 2.1 (overflow is a parallel flow that fragments; only monolithic content, 4.1, stays whole), css-grid-2 12 (a grid item's contents fragment as parallel flows), css-break-3 4.4 (a monolithic box no page holds may be sliced). A definite-height grid whose page held it was laid out whole and never met the room, so the GRID APP SHELL `html, body { height: 100% } body { display: grid; grid-template-rows: auto 1fr }` (and `minmax(0, 1fr)`) and a 100px grid holding 350px printed one page (Chrome 2) -- D1523 did this for `flow-root` and flex only. NEW (kin/blocklayout.kin): `bl-grid-flows` (a grid that does not clip, `bl-flows-ctx`), which `bl-definite` now takes; `bl-grid-items-reach` (how far the items reach from the grid's top, each at its area's top and `align-self` shift, as `bl-col-reach`); in `bl-grid-run` a whole definite grid records that reach (`br-reach`, so its parent lays it out again against the room, `bl-spills`), and where it fits the room and its rows do too -- or D1296's split of a row no page holds found only items that cannot break -- every item is a parallel flow laid out against the room below its own top (`gocut`, `bl-row-item-cut`), the grid keeps and consumes its height, and its token is `bl-grid-cut-token` (2097152, past every row token); its continuation (`bl-grid-spent`, `bl-grid-rest-run`) has no extent and lays out only the items that stopped or were sliced, at its top; an item that finished has no fragment there (Chrome draws none). Where the rows themselves pass the room (the shell's `1fr` row grows to main's 300px content minimum, a footer row after it) D1296's row breaks stand, but the definite grid keeps its own height on its first page (`gkeep`; it took the rows' 200px, so the paragraph after a 100px grid went to page two) and its continuations have spent it (`bl-grid-kept`: carried at least the height, content 0) -- so the shell's footer follows main's rest on page two at 120px, as Chrome's. `bl-overflows` takes any token of a grid (a row index may pass its child count). (b) A DEFINITE ROW'S ITEM WITH ITS OWN HEIGHT TALLER THAN THE PAGE (`height: 100px; display: flex` holding `height: 350px`) was drawn whole off the page: the row's split (D1523 `rsplit`) found no item stopped, since an item's own definite size is not carried (`bl-flows`, flow-root only; carrying it is what changed D1296/D1429/D1431/D1457's 23 rows, and is still not done). NEW `bl-row-item-cut` (used by `rsplit`/`rspent` and `gocut`/the grid's rest): an item that finished taller than the room and than a page is banded at the room (`bl-band`, as D1351's `bl-col-band`), counts as stopped (`bl-row-stops`: a break, or a band with more to show), `rd-tokens` carries the band's end in its consumed cell, and the spent continuation shows it from there (`bl-row-slice-in`, the caller placing it that far up) -- the same pixels as Chrome's break of an empty box. An `auto`-height row no page holds is still sliced whole by its parent as before (control row). SPEC 2.2.1 amended. CHROME (local headless `--print-to-pdf`, the same documents, data/d1527/red-at-head.txt): the shell (with `1fr`, `minmax(0, 1fr)`, and a footer row) 2 pages, header 20px, main's rest 120px on page two (the footer after it at 120px); a 100px grid's overflow 200px then 150px, the paragraph after it at 102px on page one; an item in a second 50px row stays at 50px on page one; the sliced 350px items 200px then 150px. Differences: a finished item 0 tall on page two (invisible); a stretched `auto` item 350px tall beside a sliced one shows only its first page (Chrome paints its background on page two, "What D1527 and D1528 leave" (b)). ENGINE ROWS 10 new (`D1527 ...`): the three shells, a 100px row's overflow, a grid whose 350px row passes the page (spent and 0 tall on page two, green background), an item in a second row staying on page one, a row's and a grid row's 350px item sliced; controls: an `overflow: hidden` grid clips (one page), an `auto`-height row no page holds sliced whole as before. MUTANTS (local `bb engine D152` per mutant, data/d1527/mutations.txt): `gocut` never (M1, 4 rows), `gkeep` never (M2), the cut grid's continuation not recognised (M3, the engine panics on the shell), no slice (M4), a slice's continuation not shown from its band's end (M5), `gkeep`'s continuation not spent (M8, RED once its row had a background; it survived without) -- all RED. KIN: no problem. INVENTORY, WPT, GATES: see D1528 (one tree). |
 | [x] | D1528 | AN `auto`-HEIGHT FLEX OR GRID CONTAINER'S ITEM OVERFLOW PAST THE PAGE FLOWS ON, AND `min-height: 0` ON A COLUMN ITEM IS AN EXPLICIT MINIMUM | B25, "What D1523 and D1524 leave" (c) and (e) (RED at main e8c645c6, data/d1527/red-at-head.txt). (c) css-break-3 2.1: a flex or grid container whose height is its items' (`auto`, or a percentage of an `auto` height) and whose item overflows its own definite height past the page -- `display: flex; flex-direction: column` holding a `height: 50px` item holding 350px -- drew the overflow whole off the page (Chrome 2 pages, the paragraph after the container at 52px on page one): D1523 recorded the reach only for a definite container, which has a height to keep. NEW `bl-auto-cut` (a flowing flex or grid container whose height is not definite), `bl-auto-spent`, `bl-auto-took` (kin/blocklayout.kin): such a container records its items' reach (column `creach`, row `rreach`, grid `greach` with its rows' extent clamped by `min-`/`max-height` as `bl-flex-auto-main`), is cut inside its items' overflow as D1523's and D1527's definite ones (`ocut`, `rsplit`, `gocut`) keeping the height its layout gave it, and consumes that extent (at least one unit: a consumed cell above nought is the mark, since a continuation cannot tell the height without a layout, and no other path sets a flex or grid container's consumed cell but a wrapping column's, which does not flow); `bl-overflows` reads such a container as stopped only inside its overflow, and its continuation is spent (`bl-col-spent`, the row's `rspent` -- now only where it consumed something, so a row no page holds split as D1296's is not spent --, `bl-grid-spent`). A column's continuation records its items' reach too, so an item's overflow past a later page is cut there as well. (e) css-flexbox-1 4.5: the content-based automatic minimum is only for `min-height: auto`; `bl-col-item` took a nought `bm-min-block` as automatic, so `main { flex: 1; min-height: 0 }` kept its content minimum and shrank the 20px header to 0 (Chrome 20px). NEW `bm-set-explicit-min-block`/`bm-explicit-min-block` (bit 4096 of the `box-sizing` cell, the block axis's twin of D1234's inline bit 16; set by kin/layoutfill.kin from an authored `min-height`, `min-width` in a vertical mode). TWO EXISTING ROWS CHANGED, each judged against the spec: "D1431 bounded grid: a max-height keeps the measure whole" -- a `max-height: 100px` grid of three 150px rows printed one page with 250px of rows run off its foot and lost; now its reach is recorded, it is laid out against the room and its rows break between rows (blue, red, green on pages one to three; a row a fresh page holds moves whole, D1128/D1296), no content lost (css-break-3 2.1; Chrome 3 pages too, breaking inside the rows); "D1433 capped column: a cut item whose basis stops short of the cap falls back" -- its `flex-basis: 10px; min-height: 0` item is now 10px (4.5, (e)), not its 300px content minimum, so green follows the item's box: on page three 10px below the column's continuation top, over the red overflow's last 50px (a parallel flow, css-break-3 2.1; it was at 50px); the red overflow on pages two and three is the same pixels (it would have run 50px off page two's foot without the continuation's reach above). Chrome puts green at 50px (it grows a fragmented flex item); an item after a cut item placed on the earlier page is parked ("What D1527 and D1528 leave" (a)). SPEC 2.2.1 and the flex-minimum paragraph amended. ENGINE ROWS 9 new (`D1528 ...`): an `auto`-height column, row and grid, and a column whose height is 50% of an `auto` height, each continuing its item's overflow (spent, 0 tall on page two); `min-height: 0` on the shell's main; controls: overflow inside the page (one page), an `overflow: hidden` item (one page), `min-height: auto` keeps the content minimum. MUTANTS: `bl-auto-cut` never (M6b, 4 rows), a column's continuation not cut (M9, D1433's row), the explicit minimum ignored (M7) -- all RED; M6 (`bl-auto-cut`'s `af-height-auto` clause removed) survived even with the 50% row and is equivalent (a percentage of an `auto` height is already `auto` in the model), replaced by M6b. KIN: no problem. INVENTORY (kin/scripts/remote-gates --inventory --base main --pdfs, run 48099138740, the tree rebased on main 18894bc4 after D1526; data/d1527/inventory-summary.json): 1,799 inputs, all 1,799 byte-identical, the four hosts agree, none unbalanced -- no tracked input has a definite grid, an `auto`-height flex or grid container whose item overflows past its page, a row item no page holds in a definite row, or `min-height: 0` on a column item with a content minimum above its flexed size; nothing to classify (both changes). WPT (canonical Linux pin, run 48099138740): 236 PASS of 297, unchanged; reftest 21 of 21, unchanged. GATES: one tree, both changes, rebased on main 18894bc4 (after D1526): the cheap sweep (api-diff, seams, release-check, docs --lint, gen kin/hello.kin, tables, research-index), `NOME_REQUIRE_TOOLS=1 bb engine` (5,943 rows, all passing), textcomplete, fragassert, linebox, multicol, pagecol, fragmentainer, breakprop, footnote, pagefloat, flexline, gridplace, positioned, settings, cli, conformsweep, acceptance --verify, docs --check and package-check locally; unit, limits, identity, driver, check, harnesses, wpt, reftest and fuzz-replay through kin/scripts/remote-gates beside the inventory (run 48099138740), all green. The engine rows added after that run (a percentage-height column, a background on the kept grid) change no kin. PERF: a definite or `auto`-height flowing grid walks its items once more for the reach; a flowing `auto`-height single-line flex container walks its items' child links once (as D1523's definite one); nothing for a block or a container that clips. |
+| [x] | D1529 | A LINK IS CUT BY THE CLIPS ITS TEXT IS PAINTED THROUGH: AN ANCESTOR'S `overflow` CLIP, `contain: paint` AND A `clip-path` SHAPE'S BOUNDS, NONE WRITTEN WHERE NOTHING IS LEFT | B25, "What D1502 leaves" (a) (also D1508's (c), D1513's (b)), judged the most valuable leftover for real print documents: a `nowrap` link (a URL) in an `overflow: hidden` table cell or card -- with or without `text-overflow` -- wrote a /Link rectangle reaching past the cell over its neighbours' text and links (a 100px cell's link reached 25pt past it in the fixture). RED at main de5b1560 (data/d1529/red-at-head.txt: main, this change and local headless Chrome for 26 link fixtures). DECISION: an annotation follows paint (D1502's rule): Chrome's PDF writer intersects the rectangle with the clip's bounds (Skia `SkPDFDevice::drawAnnotation`), and local headless Chrome gives the same rectangles to its 0.75pt rounding for every fixture (overflow hidden/clip, `overflow-x: clip` on x only, `contain: paint`, a bordered and padded box cut at its padding box, a 20px box cutting a 40px line's link at its foot, a link wholly clipped away dropped, an inline-block inside the clipping box, an absolute box under a clipping containing block cut and one whose containing block is outside not cut, a clipping box broken over two pages cutting on its second, `clip-path: inset()`/`circle()`/`polygon()` cut to the shape's bounds). (1) kin/round.kin: NEW `rd-place-link-rows` -- `rd-place-link-visits` that also pushes each row's placement (`which`), so emission can cut a row by its placement's clips; the old entry points wrap it (no change to `rd-link-stride` rows, `nome.footpara`'s or `fpd-links`'). `rd-link-clip-axis` is public. (2) kin/dlbuild.kin: NEW `db-clip-rect`, the overflow clip's rectangle (padding box of the clipping box's placement, a fragment's own borders where it carries them, a sliced fragment's sides at its breaks open, unbounded along an axis not clipped), now shared by paint's `db-overflow-shape` (which keeps its rounded-outline walk) and the links; NEW `db-link-clip` walks the link's paragraph box up its paint chain (`ov-cell` 4: an absolute box's goes to its containing block, as `db-overflow` does), and cuts the rectangle (page-area frame, before footnote rows and the flip) by every clipping box's `db-clip-rect` on its page (`ov-pick`; none there -> paint's empty clip -> dropped), and by every `clip-path` shape's bounds (NEW `db-clip-path-bounds`: the union of the control-point hulls `hc-build` recorded for the box's placements on the page, rounded out; an SVG `<clipPath>` reference is not read), stopping at a transformed box (the rectangle is not drawn in that space; NEW `db-transformed-above` keeps a clip path an ancestor's transform moved out), an empty transform dropping it; the placement is looked up only for a clipping box or where transforms are recorded, and nothing is done without an overflow table (`ov-start` -1: every document with no clip, transform, clip path or mask). (3) kin/emitfile.kin: `ef-links` takes paint's image table and border arena (`paintimages`, `borders`) and cuts each row with `db-link-clip` before `fpd-links`, dropping an emptied row (no /OBJR either, D1502); `ef-file-sheeted` takes them from `ef-emit-job` (`ef-file-job` and the older entry points pass none: no clip cut), `ef-svg-pages` passes its own (SVG output's `<a>`s cut alike). SPEC 2.3 (Structure) amended. ENGINE ROWS 14 new (`D1529 ...`, D1502's 300px x 200px pages): 11 RED at main, 3 controls pass. MUTANTS 8 RED of 8 that built (data/d1529/mutations.txt, a Go probe over the fixtures each baked into kin): x axis not cut, y axis not cut, the clip rectangle ignoring inline borders, an emptied rectangle kept, the cut's answer not used to drop a row, clip paths not read, a clip path under a transform read, the chain by parent rather than containing block; a first borders mutant did not compile (Go's unused variables) and was replaced. KIN: no problem in the language; two emitted-language snags fixed in nome's source on the way (a call `(hp-at images start (ov-pick images ...))` passed one arena twice, which Rust refuses -- the kin pitfall, bound to a local; a nested local `at` shadowing a later one, which C# refuses -- renamed `lat`). INVENTORY, WPT AND GATES: see D1530 (one run for both). PERF: nothing for documents without an overflow table; otherwise one walk up a link placement's paint chain per link. NOT DONE (ROADMAP "B25 leftovers" (12), (23), (24)): links under a CSS transform keep their untransformed rectangle (Chrome transforms them); an SVG `<clipPath>` reference; footnote-area links; `clip-path: inset()` past the box draws its content (paint's own bug, found here). |
+| [x] | D1530 | A STRETCHED GRID ITEM'S AREA PAST THE PAGE IS SLICED OVER THE PAGES ITS ROW REACHES; THE B25 PARKING LOTS ARE ONE LIST | B25, "What D1527 and D1528 leave" (b). A 100px grid cut inside its items' overflow (`gocut`, D1527) whose implicit row a `height: 350px` item makes 350px stretches its `auto`-height sibling to the row (css-grid-2 11.3, css-align-3 6.1). The sibling was laid out at its content size, so `bl-row-item-cut` had nothing to slice; the stretch then drew it 350px tall from page one (past the page area's foot, cut by the page box: lime to y 200 on a 200px page with 20px margins) and not at all on pages two and three, where Chrome paints its background on each (data/d1529/red-at-head.txt, rasterised colour runs: before, after, local headless Chrome; after = Chrome for the item before or after the tall one, a bottom border shown only on the last page, `min-height: 0`). (1) kin/blocklayout.kin: NEW `bl-stretch-cut` slices a stretched fragment at its room when the stretch takes it past both the room and a page (as `bl-row-item-cut` slices an item that cannot break), so its band's end rides in its consumed cell; (2) `bl-grid-rest-run` (the spent continuation) lays a stretched slice (NEW `bl-grid-stretched`: `auto` height, `align-self` stretch) out whole and, once its siblings' rests are placed, stretches it to the furthest a sibling sharing a row of its area reaches there (its own content's size at least) and bands it from the last band's end to the room, so it continues while the row does. Controls: `align-self: start`, an item with its own height, a sliced `align-self: start` item with `min-height: 350px` beside a 500px one keeps its own size, a row that fits the page. ENGINE ROWS 7 new (`D1530 ...`, the D1527 block's `shots`): 3 RED at main, 4 controls. MUTANTS 4 of 4 RED (no first-page cut, the continuation not stretched again, its band not cut at the room, the stretch test ignoring `align-self` -- SURVIVED first, RED with the `min-height` control). KIN: no problem. ROADMAP: the B25 parking lots "What B25 slice 3 (D1414) leaves" to "slice 6", "What D1457 leaves", "What D1491 leaves", "What D1493 leaves", "What D1502 leaves", "What D1503 leaves", "What D1508 leaves", "What D1513 and D1514 leave", "What D1518 and D1519 leave", "What D1523 and D1524 leave" and "What D1527 and D1528 leave" are one list, "B25 leftovers", 27 items grouped and each with its origin, done items dropped; B25's Left paragraph points to it. Found on the way and parked there: (2) a 100px grid with a second row after a monolithic item's row past the page loses the item's rest (two pages, Chrome three), and its twin under D1296's split with a breakable sibling (a 500px item 0 tall on page two); (3) a block after a cut grid paints over the grid items' overflow (grid items paint as inline blocks, after block backgrounds; Chrome right); (12) `clip-path: inset()` past the box. INVENTORY (kin/scripts/remote-gates --inventory --base main, run 48127195529, main de5b1560 vs this tree; every tracked test/ HTML, 200 small documents, books 3-192, 100 SVG invoices; data/d1529/inventory-summary.json, classification in data/d1529/classification.txt): 1,799 inputs, 1,791 byte-identical, the four hosts agree on every PDF; the 8 changed (vendored W3C specifications css-content-3 twice, filter-effects-1, css-flexbox-1, css-images-4, css-grid-2, css-values-4, css-contain-2) are all D1529 and correct, by qpdf --json: page counts equal, every page's decoded content streams byte-identical (so rasters too), the only difference 62 /Link rectangles cut at their right end to the padding box of an `overflow: auto` box (the specs' `pre.highlight` IDL blocks, whose overlong lines paint cuts there), each up to 6pt shorter; none dropped or added. D1530 changes no input. WPT (canonical Linux pin, same run): 236 PASS, unchanged; reftest, check, fuzz-replay green, no flip. GATES on this tree: remote (run 48127195529) engine, unit, limits, identity, driver, check, harnesses, wpt, reftest, fuzz-replay PASS; local api-diff, seams, release-check, docs --lint, gen kin/hello.kin, tables, textcomplete, fragassert, positioned, gridplace, flexline, multicol, pagecol, fragmentainer, breakprop, footnote, pagefloat, linebox, settings, cli, conformsweep, acceptance --verify, docs --check, package-check, research-index and engine with NOME_REQUIRE_TOOLS=1 green (exit 0, no FAIL); the first remote run (48122303839) found the Rust and C# snags D1529 names. PERF: no measurement (no layout or text-pass change for a document without a cut grid; one walk per stretched slice). |

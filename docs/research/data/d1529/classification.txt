@@ -1,0 +1,40 @@
+D1529/D1530 inventory (kin/scripts/remote-gates --inventory --base main, run 48127195529, main de5b1560 vs this change; 1,799 inputs, 1,791 byte-identical, the four hosts agree on every PDF): the 8 changed inputs' before/after PDFs (Go host) compared with qpdf --json (decoded content streams per page, each page's /Link annotations by /Rect and target). Every page's content streams are byte-identical and the page counts equal, so the rasters are too; the only difference is 62 /Link rectangles, each cut at its right end to x 472.125pt -- the right edge of the padding box of an `overflow: auto` box in a vendored W3C specification (its `pre.highlight` IDL blocks, whose overlong lines run past it and are cut there in paint) (e.g. filter-effects-1 p104, `SVGFilterPrimitiveStandardAttri`): the link rectangle of a type name in the clipped part reached up to 6pt past the visible box. None dropped, none added. D1530 changes no input (no corpus grid has a stretched item past the page). Per input, then up to six cut (-) rectangles -> their cut:
+test/bookmark/css-content-3.html.pdf pages 37->37 content identical {'cut by a clip': 4}
+  p8 - (464.8359, 567.8438, 478.125, 581.4492) -> (464.8359, 567.8438, 472.125, 581.4492) ["1429 0 R", "/XYZ", null, 520.32421875, null]
+  p18 - (414.3867, 462.7383, 478.125, 476.3438) -> (414.3867, 462.7383, 472.125, 476.3438) ["1437 0 R", "/XYZ", null, 537.5859375, null]
+  p18 - (436.0078, 354.6094, 478.125, 368.2148) -> (436.0078, 354.6094, 472.125, 368.2148) "u:https://www.w3.org/TR/css-values-4/#identifier-value"
+  p19 - (450.4219, 105.2461, 478.125, 118.8516) -> (450.4219, 105.2461, 472.125, 118.8516) "u:https://www.w3.org/TR/css-values-4/#identifier-value"
+test/clip/filter-effects-1.html.pdf pages 149->149 content identical {'cut by a clip': 34}
+  p103 - (255.832, 249.6211, 478.125, 263.2266) -> (255.832, 249.6211, 472.125, 263.2266) ["8830 0 R", "/XYZ", null, 102.8671875, null]
+  p104 - (299.0742, 385.0312, 478.125, 398.6367) -> (299.0742, 385.0312, 472.125, 398.6367) ["8830 0 R", "/XYZ", null, 102.8671875, null]
+  p106 - (234.2109, 229.6992, 478.125, 243.3047) -> (234.2109, 229.6992, 472.125, 243.3047) ["8834 0 R", "/XYZ", null, 250.546875, null]
+  p106 - (234.2109, 350.8477, 478.125, 364.4531) -> (234.2109, 350.8477, 472.125, 364.4531) ["8834 0 R", "/XYZ", null, 250.546875, null]
+  p106 - (234.2109, 471.9961, 478.125, 485.6016) -> (234.2109, 471.9961, 472.125, 485.6016) ["8834 0 R", "/XYZ", null, 250.546875, null]
+  p106 - (234.2109, 593.1445, 478.125, 606.75) -> (234.2109, 593.1445, 472.125, 606.75) ["8834 0 R", "/XYZ", null, 250.546875, null]
+test/flex/css-flexbox-1.html.pdf pages 120->120 content identical {'cut by a clip': 4}
+  p5 - (212.5898, 231.3633, 478.125, 244.9688) -> (212.5898, 231.3633, 472.125, 244.9688) ["8609 0 R", "/XYZ", null, 330.59765625, null]
+  p5 - (212.5898, 381.0234, 478.125, 394.6289) -> (212.5898, 381.0234, 472.125, 394.6289) ["8593 0 R", "/XYZ", null, 345.99609375, null]
+  p5 - (219.7969, 272.1797, 478.125, 285.7852) -> (219.7969, 272.1797, 472.125, 285.7852) ["8616 0 R", "/XYZ", null, 532.74609375, null]
+  p5 - (371.1445, 394.6289, 478.125, 408.2344) -> (371.1445, 394.6289, 472.125, 408.2344) ["8616 0 R", "/XYZ", null, 532.74609375, null]
+test/gradient/css-images-4.html.pdf pages 65->65 content identical {'cut by a clip': 9}
+  p3 - (472.043, 161.168, 478.125, 174.7734) -> (472.043, 161.168, 472.125, 174.7734) ["3086 0 R", "/XYZ", null, 618.75, null]
+  p22 - (378.3516, 194.8711, 478.125, 208.4766) -> (378.3516, 194.8711, 472.125, 208.4766) "u:https://www.w3.org/TR/css-color-4/#color-interpolation-me
+  p26 - (472.043, 480.7031, 478.125, 494.3086) -> (472.043, 480.7031, 472.125, 494.3086) "u:https://www.w3.org/TR/css-values-4/#typedef-length-percen
+  p27 - (457.6289, 334.9336, 478.125, 348.5391) -> (457.6289, 334.9336, 472.125, 348.5391) "u:https://www.w3.org/TR/css-color-4/#color-interpolation-me
+  p30 - (443.2148, 125.6016, 478.125, 139.207) -> (443.2148, 125.6016, 472.125, 139.207) ["3098 0 R", "/XYZ", null, 387.75, null]
+  p30 - (457.6289, 98.3906, 478.125, 111.9961) -> (457.6289, 98.3906, 472.125, 111.9961) ["3096 0 R", "/XYZ", null, 566.84765625, null]
+test/grid/css-grid-2.html.pdf pages 99->99 content identical {'cut by a clip': 1}
+  p6 - (414.3867, 292.2188, 478.125, 305.8242) -> (414.3867, 292.2188, 472.125, 305.8242) ["4302 0 R", "/XYZ", null, 490.51171875, null]
+test/mathfn/css-values-4.html.pdf pages 90->90 content identical {'cut by a clip': 2}
+  p51 - (421.5938, 46.957, 478.125, 60.5625) -> (421.5938, 46.957, 472.125, 60.5625) ["4088 0 R", "/XYZ", null, 113.37890625, null]
+  p51 - (472.043, 33.3516, 478.125, 46.957) -> (472.043, 33.3516, 472.125, 46.957) ["4043 0 R", "/XYZ", null, 174.5859375, null]
+test/paint/css-contain-2.html.pdf pages 35->35 content identical {'cut by a clip': 4}
+  p18 - (299.0742, 487.7227, 478.125, 501.3281) -> (299.0742, 487.7227, 472.125, 501.3281) ["1166 0 R", "/XYZ", null, 540.5390625, null]
+  p18 - (421.5938, 446.9062, 478.125, 460.5117) -> (421.5938, 446.9062, 472.125, 460.5117) "u:https://dom.spec.whatwg.org/#dictdef-eventinit"
+  p34 - (299.0742, 346.0078, 478.125, 359.6133) -> (299.0742, 346.0078, 472.125, 359.6133) ["1166 0 R", "/XYZ", null, 540.5390625, null]
+  p34 - (421.5938, 305.1914, 478.125, 318.7969) -> (421.5938, 305.1914, 472.125, 318.7969) "u:https://dom.spec.whatwg.org/#dictdef-eventinit"
+test/xref/css-content-3.html.pdf pages 37->37 content identical {'cut by a clip': 4}
+  p8 - (464.8359, 567.8438, 478.125, 581.4492) -> (464.8359, 567.8438, 472.125, 581.4492) ["1429 0 R", "/XYZ", null, 520.32421875, null]
+  p18 - (414.3867, 462.7383, 478.125, 476.3438) -> (414.3867, 462.7383, 472.125, 476.3438) ["1437 0 R", "/XYZ", null, 537.5859375, null]
+  p18 - (436.0078, 354.6094, 478.125, 368.2148) -> (436.0078, 354.6094, 472.125, 368.2148) "u:https://www.w3.org/TR/css-values-4/#identifier-value"
+  p19 - (450.4219, 105.2461, 478.125, 118.8516) -> (450.4219, 105.2461, 472.125, 118.8516) "u:https://www.w3.org/TR/css-values-4/#identifier-value"

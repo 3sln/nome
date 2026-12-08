@@ -7696,6 +7696,40 @@ func blGridItemsReach(frags *port.Cells, links *port.Cells, results *port.Cells,
 	return reach
 }
 
+func blStretchCut(frags *port.Cells, links *port.Cells, tokens *port.Cells, boxes *port.Cells, f int32, room int32) int32 {
+	var pageroom int32 = BlPageRoom(tokens, boxes)
+	var size int32 = fragment.FrAt(frags, f, fragment.FfBlockSize())
+	if (room == lu.LuNone()) || (pageroom == lu.LuNone()) {
+		return 0
+	}
+	if room <= 0 {
+		return 0
+	}
+	if fragment.FrAt(frags, f, fragment.FfBreak()) != fragment.FrComplete() {
+		return 0
+	}
+	if fragment.FrAt(frags, f, fragment.FfBandSize()) >= 0 {
+		return 0
+	}
+	if (size > room) && (size > pageroom) {
+		BlBand(frags, links, f, 0, room)
+		return 1
+	}
+	return 0
+}
+
+func blGridStretched(facts *port.Cells, model *port.Cells, kid int32) int32 {
+	// D1530: whether grid item `kid` is stretched along the block axis:
+	// an `auto` height and `align-self` (or its margins) `stretch`.
+	if blGridBlockAlign(model, kid) != flexcross.CaStretch() {
+		return 0
+	}
+	if adjoin.AfAt(facts, kid, adjoin.AfHeightAuto()) == 0 {
+		return 0
+	}
+	return 1
+}
+
 func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, room int32, upto int32, mode int32, dir int32, bound int32) int32 {
 	// `bl-grid`'s body. With `bound` 1 (D1431) the sizing walk skips the
 	// items wholly above the window and stops past the room or a
@@ -8422,6 +8456,13 @@ func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 		if blGridBlockAlign(model, kq) == flexcross.CaStretch() {
 			if adjoin.AfAt(facts, kq, adjoin.AfHeightAuto()) == 1 {
 				port.CellsSet(frags, (fq*fragment.FrStride())+fragment.FfBlockSize(), area-(top+bot))
+				// D1530: and in a grid cut inside its items'
+				// overflow, sliced where the stretch takes it past
+				// the room, as `bl-row-item-cut` slices an item
+				// its own height does (its rows are the area's).
+				if gocut == 1 {
+					blStretchCut(frags, links, tokens, boxes, fq, BlRoomLess(BlRoomLess(blRowRoom(model, brk, box, room, ebs), y-shift), top+bot))
+				}
 			}
 		}
 		// AND ANY OTHER `align-self` (D963) moves the item in
@@ -8606,14 +8647,30 @@ func blGridRestRun(frags *port.Cells, links *port.Cells, results *port.Cells, st
 	var linked int32 = 0
 	var out int32 = fragment.FrComplete()
 	var reach int32 = 0
+	var held *port.Cells = port.NewCells()
 	var k int32 = 0
 	for k < n {
 		var kid int32 = boxtree.BxKid(boxes, kids, box, k)
 		if adjoin.AfAt(facts, kid, adjoin.AfFlow()) == 1 {
 			if (BlTokenAt(tokens, kid) >= 0) || (blRowSliceIn(tokens, boxes, kid) > 0) {
 				var yin int32 = blRowSliceIn(tokens, boxes, kid)
-				var f int32 = blRowItemCut(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, rowroom, 1, mode, dir)
+				var stretched int32 = 0
+				var f int32 = -1
+				if yin > 0 {
+					stretched = blGridStretched(facts, model, kid)
+				}
+				if stretched == 1 {
+					f = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, lu.LuNone(), -1, breaks.BkTypePage(), mode, dir)
+				} else {
+					f = blRowItemCut(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, rowroom, 1, mode, dir)
+				}
 				var r int32 = (ebs + BlItemReach(frags, links, results, model, f)) - yin
+				// D1530: a stretched slice is stretched and banded
+				// below, once its siblings' rests are known.
+				if stretched == 1 {
+					port.CellsPush(held, linked)
+					port.CellsPush(held, yin)
+				}
 				blGridOrthoStretch(frags, model, kid, f)
 				blBuffer(kidbuf, f, eis+(BlGridCell(model, box, kid, BmGridX())+BlMargin(BmAt(model, kid, BmMarginInlineStart()))), ebs-yin)
 				if blRowStops(frags, f) == 1 {
@@ -8626,6 +8683,52 @@ func blGridRestRun(frags *port.Cells, links *port.Cells, results *port.Cells, st
 			}
 		}
 		k += 1
+	}
+	// D1530: each stretched slice to the furthest a sibling sharing a
+	// row of its area reaches here (its own content's size at least),
+	// shown from where the last page's band ended.
+	var h int32 = 0
+	for h < port.CellsLen(held) {
+		var q int32 = port.CellsAt(held, h)
+		var yin int32 = port.CellsAt(held, h+1)
+		var at int32 = kmark + (q * 3)
+		var f int32 = port.CellsAt(kidbuf, at)
+		var kid int32 = fragment.FrAt(frags, f, fragment.FfBox())
+		var y int32 = port.CellsAt(kidbuf, at+2)
+		var r0 int32 = BlGridCell(model, box, kid, BmGridRow())
+		var r1 int32 = r0 + BlGridCell(model, box, kid, BmGridRows())
+		var whole int32 = fragment.FrAt(frags, f, fragment.FfBlockSize())
+		var j int32 = 0
+		for j < linked {
+			if j != q {
+				var g int32 = port.CellsAt(kidbuf, kmark+(j*3))
+				var gk int32 = fragment.FrAt(frags, g, fragment.FfBox())
+				var g0 int32 = BlGridCell(model, box, gk, BmGridRow())
+				var g1 int32 = g0 + BlGridCell(model, box, gk, BmGridRows())
+				var gend int32 = port.CellsAt(kidbuf, (kmark+(j*3))+2) + fragment.FrAt(frags, g, fragment.FfBlockSize())
+				if (g0 < r1) && (r0 < g1) {
+					if (gend - y) > whole {
+						whole = gend - y
+					}
+				}
+			}
+			j += 1
+		}
+		port.CellsSet(frags, (f*fragment.FrStride())+fragment.FfBlockSize(), whole)
+		if (y + whole) > reach {
+			reach = y + whole
+		}
+		var hi int32 = whole
+		if rowroom != lu.LuNone() {
+			if (yin + rowroom) < whole {
+				hi = yin + rowroom
+			}
+		}
+		BlBand(frags, links, f, yin, hi)
+		if blRowStops(frags, f) == 1 {
+			out = BlGridCutToken()
+		}
+		h += 2
 	}
 	var span int32 = blFlush(links, kidbuf, kmark, frags, facts, box, isize)
 	var ebe int32 = BlEdgeEnd(model, brk, box, out)

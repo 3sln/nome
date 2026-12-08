@@ -7418,6 +7418,40 @@
           (set i (+ i 1))))
     (return reach)))
 
+;; D1530 (B25, "What D1527 and D1528 leave" (b)): A STRETCHED ITEM'S AREA
+;; PAST THE PAGE. A grid cut inside its items' overflow (`gocut`) whose row
+;; is taller than the room -- a `height: 350px` item in a 100px grid's
+;; implicit row -- stretches its `auto`-height sibling to the row (css-grid-2
+;; 11.3, css-align-3 6.1). That sibling was laid out at its content size, so
+;; `bl-row-item-cut` found nothing to slice, and the stretch then drew it 350px
+;; tall from the first page (past the page area's foot, cut by the page box)
+;; with nothing on the next pages, where Chrome paints its background on
+;; every page the row reaches. So the stretched fragment is sliced at the room
+;; (as an item no page holds that cannot break is, D1527; an empty box cannot
+;; break), its band's end carried in its consumed cell, and the spent
+;; continuation (`bl-grid-rest-run`) shows it from there, stretched again to
+;; the row's rest: the furthest any sibling sharing a row of its area reaches
+;; on that continuation. Only an item no page holds is sliced, as there.
+(defn ^I32 bl-stretch-cut [^:mut ^Cells frags ^Cells links ^Cells tokens ^Cells boxes
+                           ^I32 f ^I32 room]
+  (let [^I32 pageroom (bl-page-room tokens boxes)
+        ^I32 size (fr-at frags f (ff-block-size))]
+    (if (or (== room (lu-none)) (== pageroom (lu-none))) (return 0))
+    (if (<= room 0) (return 0))
+    (if (!= (fr-at frags f (ff-break)) (fr-complete)) (return 0))
+    (if (>= (fr-at frags f (ff-band-size)) 0) (return 0))
+    (if (and (> size room) (> size pageroom))
+      (do (bl-band frags links f 0 room)
+          (return 1))))
+  (return 0))
+
+(defn ^I32 bl-grid-stretched [^Cells facts ^Cells model ^I32 kid]
+  (comment "D1530: whether grid item `kid` is stretched along the block axis:")
+  (comment "an `auto` height and `align-self` (or its margins) `stretch`.")
+  (if (!= (bl-grid-block-align model kid) (ca-stretch)) (return 0))
+  (if (== (af-at facts kid (af-height-auto)) 0) (return 0))
+  (return 1))
+
 (defn ^I32 bl-grid-run [^:mut ^Cells frags ^:mut ^Cells links
                         ^:mut ^Cells results ^:mut ^Cells struts
                         ^:mut ^Cells kidbuf
@@ -8072,8 +8106,17 @@
                     (set j (+ j 1))))
               (if (== (bl-grid-block-align model kq) (ca-stretch))
                 (if (== (af-at facts kq (af-height-auto)) 1)
-                  (cells-set frags (+ (* fq (fr-stride)) (ff-block-size))
-                             (- area (+ top bot)))))
+                  (do (cells-set frags (+ (* fq (fr-stride)) (ff-block-size))
+                                 (- area (+ top bot)))
+                      (comment "D1530: and in a grid cut inside its items'")
+                      (comment "overflow, sliced where the stretch takes it past")
+                      (comment "the room, as `bl-row-item-cut` slices an item")
+                      (comment "its own height does (its rows are the area's).")
+                      (if (== gocut 1)
+                        (bl-stretch-cut frags links tokens boxes fq
+                                        (bl-room-less (bl-room-less (bl-row-room model brk box room ebs)
+                                                                    (- y shift))
+                                                      (+ top bot)))))))
               (comment "AND ANY OTHER `align-self` (D963) moves the item in")
               (comment "its area -- the space its margin box leaves, all of")
               (comment "it for `end` and half for `center` -- as its `auto`")
@@ -8234,6 +8277,7 @@
         ^:mut ^I32 linked 0
         ^:mut ^I32 out (fr-complete)
         ^:mut ^I32 reach 0
+        ^Cells held (new-cells)
         ^:mut ^I32 k 0]
     (while (< k n)
       (do (let [^I32 kid (bx-kid boxes kids box k)]
@@ -8241,11 +8285,23 @@
               (if (or (>= (bl-token-at tokens kid) 0)
                       (> (bl-row-slice-in tokens boxes kid) 0))
                 (let [^I32 yin (bl-row-slice-in tokens boxes kid)
-                      ^I32 f (bl-row-item-cut frags links results struts kidbuf boxes
-                                              kids facts cands model flts brk lines
-                                              tokens intr heights kid inner rowroom
-                                              1 mode dir)
-                      ^I32 r (- (+ ebs (bl-item-reach frags links results model f)) yin)]
+                      ^:mut ^I32 stretched 0
+                      ^:mut ^I32 f -1]
+                  (if (> yin 0) (set stretched (bl-grid-stretched facts model kid)))
+                  (if (== stretched 1)
+                    (set f (bl-isolated frags links results struts kidbuf boxes kids
+                                        facts cands model flts brk lines tokens intr
+                                        heights kid inner (lu-none) -1 (bk-type-page)
+                                        mode dir))
+                    (set f (bl-row-item-cut frags links results struts kidbuf boxes
+                                            kids facts cands model flts brk lines
+                                            tokens intr heights kid inner rowroom
+                                            1 mode dir)))
+                 (let [^I32 r (- (+ ebs (bl-item-reach frags links results model f)) yin)]
+                  (comment "D1530: a stretched slice is stretched and banded")
+                  (comment "below, once its siblings' rests are known.")
+                  (if (== stretched 1)
+                    (do (cells-push held linked) (cells-push held yin)))
                   (bl-grid-ortho-stretch frags model kid f)
                   (bl-buffer kidbuf f
                              (+ eis (+ (bl-grid-cell model box kid (bm-grid-x))
@@ -8256,8 +8312,43 @@
                     (set out (bl-grid-cut-token)))
                   (if (> r reach)
                     (set reach r))
-                  (set linked (+ linked 1))))))
+                  (set linked (+ linked 1)))))))
           (set k (+ k 1))))
+    (comment "D1530: each stretched slice to the furthest a sibling sharing a")
+    (comment "row of its area reaches here (its own content's size at least),")
+    (comment "shown from where the last page's band ended.")
+    (let [^:mut ^I32 h 0]
+      (while (< h (cells-len held))
+        (let [^I32 q (cells-at held h) ^I32 yin (cells-at held (+ h 1))
+              ^I32 at (+ kmark (* q 3)) ^I32 f (cells-at kidbuf at)
+              ^I32 kid (fr-at frags f (ff-box))
+              ^I32 y (cells-at kidbuf (+ at 2))
+              ^I32 r0 (bl-grid-cell model box kid (bm-grid-row))
+              ^I32 r1 (+ r0 (bl-grid-cell model box kid (bm-grid-rows)))
+              ^:mut ^I32 whole (fr-at frags f (ff-block-size))
+              ^:mut ^I32 j 0]
+          (while (< j linked)
+            (do (if (!= j q)
+                  (let [^I32 g (cells-at kidbuf (+ kmark (* j 3)))
+                        ^I32 gk (fr-at frags g (ff-box))
+                        ^I32 g0 (bl-grid-cell model box gk (bm-grid-row))
+                        ^I32 g1 (+ g0 (bl-grid-cell model box gk (bm-grid-rows)))
+                        ^I32 gend (+ (cells-at kidbuf (+ (+ kmark (* j 3)) 2))
+                                     (fr-at frags g (ff-block-size)))]
+                    (if (and (< g0 r1) (< r0 g1))
+                      (if (> (- gend y) whole)
+                        (set whole (- gend y))))))
+                (set j (+ j 1))))
+          (cells-set frags (+ (* f (fr-stride)) (ff-block-size)) whole)
+          (if (> (+ y whole) reach) (set reach (+ y whole)))
+          (let [^:mut ^I32 hi whole]
+            (if (!= rowroom (lu-none))
+              (if (< (+ yin rowroom) whole)
+                (set hi (+ yin rowroom))))
+            (bl-band frags links f yin hi))
+          (if (== (bl-row-stops frags f) 1)
+            (set out (bl-grid-cut-token)))
+          (set h (+ h 2)))))
     (let [^I32 span (bl-flush links kidbuf kmark frags facts box isize)
           ^I32 ebe (bl-edge-end model brk box out)
           ^I32 frag (bl-fragment model facts frags box isize (+ ebs ebe) mode span

@@ -44,7 +44,8 @@
             [nome.usedtext :refer [ut-at ut-integer ut-from ut-to ut-word ut-floats ut-out-of-flow
                                    us-display us-bookmark-level us-bookmark-state us-bookmark-label us-quotes
                                    ut-image-plain ut-any-image-plain]]
-            [nome.dlbuild :refer [im-id bi-id bi-at]]
+            [nome.dlbuild :refer [im-id bi-id bi-at db-link-clip]]
+            [nome.overflowpaint :refer [ov-start]]
             [nome.borderimage :refer [be-prefix be-stride]]
             [nome.kwtable :refer [kw-index kwt-image-kind kwt-bookmark-state kwt-layout-word]]
             [nome.docurl :refer [href-of]]
@@ -58,7 +59,7 @@
             [nome.svgasset :refer [sa-decode sa-copy]]
             [nome.pdfdl :refer [pd-kind-svg-source pd-image-stride pd-kind-jpeg pd-png-decode pd-pages pd-font-write pd-forms-document-body pd-transform]]
             [nome.pdfwrite :refer [pw-begin]]
-            [nome.round :refer [rd-place-links rd-link-stride rd-anchor-places rd-fp-at rd-fp-page rd-fp-block rd-first-placement]]
+            [nome.round :refer [rd-place-links rd-place-link-rows rd-link-stride rd-anchor-places rd-fp-at rd-fp-page rd-fp-block rd-first-placement]]
             [nome.link :refer [lk-flip lk-clip lk-goto lk-uri lk-widget]]
             [nome.url :refer [clean parse field serialize uf-valid]]
             [nome.emitloop :refer [ep-page-bg-keys ep-page-bg-images ep-tagged-page-tape ep-lower-page ep-pages ep-pages-fields ep-pages-colour ep-one-up ep-copy ep-font-inputs ep-font-records ep-keep-count ep-link-row ep-bookmark-row ep-flip ep-page-geo]]
@@ -341,12 +342,26 @@
 (defn ^:pub ^I32 ef-links [^Cells boxes ^Cells nodes ^Cells attrs ^Cells text
                            ^Blob base ^Cells frags ^Cells placed ^Cells windows ^Cells links
                            ^Cells geo ^I32 prog ^Cells svgprepared ^:mut ^Cells annots ^:mut ^Cells data
-                           ^:mut ^Cells tags]
+                           ^:mut ^Cells tags ^Cells paintimages ^Cells borders]
+  (comment "`paintimages` and `borders` are paint's (`ep-paint-inputs`); empty,")
+  (comment "a link is cut by no ancestor's clip.")
   (let [^Cells pl (new-cells) ^Cells ids (new-cells) ^Cells anchors (new-cells)
-        ^Cells state (new-cells) ^:mut ^I32 i 0 ^Cells fomaps (new-cells)]
+        ^Cells state (new-cells) ^:mut ^I32 i 0 ^Cells fomaps (new-cells)
+        ^Cells which (new-cells)]
     (cells-push state 0)
     (fo-link-maps boxes nodes svgprepared fomaps)
-    (rd-place-links frags placed windows links pl)
+    (rd-place-link-rows frags placed windows links pl which)
+    (comment "D1529: each row cut by the overflow clips paint draws its")
+    (comment "placement through (`db-link-clip`), and left out where none is left.")
+    (if (and (> (cells-len which) 0) (>= (ov-start paintimages) 0))
+      (let [^Cells kept (new-cells) ^:mut ^I32 r 0]
+        (while (< r (cells-len which))
+          (let [^I32 row (cells-len kept) ^I32 lat (* r (rd-link-stride)) ^:mut ^I32 k 0]
+            (while (< k (rd-link-stride)) (do (cells-push kept (cells-at pl (+ lat k))) (set k (+ k 1))))
+            (if (== (db-link-clip paintimages placed frags borders (cells-at which r) kept (+ row 2)) 0)
+              (cells-drop kept row))
+            (set r (+ r 1))))
+        (cells-drop pl 0) (ep-copy kept pl)))
     (fpd-links geo pl)
     (while (< i (cells-len pl))
       (do (let [^I32 pg (cells-at pl i) ^I32 el (cells-at pl (+ i 1))
@@ -683,7 +698,7 @@
                           ^Cells job ^Cells kids ^Cells pgen ^Cells gcx ^Cells state]
   (return (ef-file-sheeted faces keeps kspan uni streams index sizes alphas imgbytes images patterns gforms gbytes
                            boxes nodes attrs text t rows baseurl placed windows links geo prog tags out preferences
-                           fields job kids pgen gcx state (new-cells) (new-cells) (new-cells))))
+                           fields job kids pgen gcx state (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))))
 
 (defn ^:pub ^I32 ef-file-sheeted [^Blobs faces ^Cells keeps ^Cells kspan ^Cells uni
                           ^Cells streams ^Cells index ^Cells sizes ^Cells alphas
@@ -692,7 +707,7 @@
                           ^Blob baseurl ^Cells placed ^Cells windows ^Cells links ^Cells geo ^I32 prog
                           ^:mut ^Cells tags ^:mut ^Cells out ^Cells preferences ^:mut ^Cells fields
                           ^Cells job ^Cells kids ^Cells pgen ^Cells gcx ^Cells state ^Cells psheet ^Cells svgprepared
-                          ^Cells frags]
+                          ^Cells frags ^Cells paintimages ^Cells borders]
   (comment "`ef-file-job` with P6.6's sheeting rows (`ip-sheet-stride` a page).")
   (if (<= (pd-pages index) 0) (return -1))
   (let [^Cells xref (new-cells) ^Cells base (new-cells) ^Cells tmp (new-cells)
@@ -723,7 +738,8 @@
           (set f (+ f 1))))
     (while (and (> (cells-len fonts) 0) (< (cells-at fonts (- (cells-len fonts) 1)) 0))
       (cells-drop fonts (- (cells-len fonts) 1)))
-    (ef-links boxes nodes attrs text baseurl frags placed windows links geo prog svgprepared annots abytes tags)
+    (ef-links boxes nodes attrs text baseurl frags placed windows links geo prog svgprepared annots abytes tags
+              paintimages borders)
     (if (> (af-widgets fields) 0) (ef-widgets geo prog fields annots tags))
     (ef-bookmarks boxes nodes attrs text t rows placed geo prog (pd-pages index)
                   kids pgen gcx state marks mbytes)
@@ -842,7 +858,8 @@
     (ef-plain-pictures boxes t styles paintimages lattice bgbase (quot (blobs-len pictures) 3) plain)
     (ef-image-rows pictures plain data rows)
     (set svg (si-needed rows))
-    (ef-links boxes nodes attrs text baseurl frags placed windows links geo prog svgprepared annots linkdata (new-cells))
+    (ef-links boxes nodes attrs text baseurl frags placed windows links geo prog svgprepared annots linkdata (new-cells)
+              paintimages borders)
     (so-unimap uni unimap)
     (let [^I32 pidbase (- (quot (cells-len rows) (pd-image-stride)) bgbase page-pictures)]
       (while (< page pages)
@@ -934,7 +951,8 @@
                 (ef-wrap-one-up job)))
     (return (ef-file-sheeted faces keeps kspan uni streams index sizes alphas imgbytes images patterns
                     gforms gbytes boxes nodes attrs text t rows baseurl placed windows links
-                    geo prog tags out preferences fields job kids pgen gcx state psheet svgprepared frags))))
+                    geo prog tags out preferences fields job kids pgen gcx state psheet svgprepared frags
+                    paintimages borders))))
 
 (defn ^:pub ^I32 ef-emit [^Cells steps ^Cells colours ^Cells borders ^Cells radii
                           ^Cells paintimages ^Cells lattice ^Cells paintindex

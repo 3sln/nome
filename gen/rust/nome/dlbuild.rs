@@ -3052,7 +3052,7 @@ pub(crate) fn db_fragment_padding(frags: &mut crate::port::Cells, f: i32, r#box:
     }
     return 0;
 }
-pub(crate) fn db_overflow_shape(images: &mut crate::port::Cells, start: i32, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, radii: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, r#box: i32, flags: i32, q: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+pub(crate) fn db_clip_rect(images: &mut crate::port::Cells, start: i32, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, borders: &mut crate::port::Cells, r#box: i32, flags: i32, q: i32, mut out: &mut crate::port::Cells) -> i32 {
     let f: i32 = rd_fp_at(placed, q, rd_fp_frag());
     let mode: i32 = fr_at(frags, f, ff_mode());
     let ax: i32 = rd_fp_at(placed, q, rd_fp_inline());
@@ -3066,11 +3066,6 @@ pub(crate) fn db_overflow_shape(images: &mut crate::port::Cells, start: i32, pla
     let mut right: i32 = bs_width(borders, r#box, bd_right());
     let mut bottom: i32 = bs_width(borders, r#box, bd_bottom());
     let mut left: i32 = bs_width(borders, r#box, bd_left());
-    let mut joined: i32 = 0;
-    let mut offset: i32 = 0;
-    let mut walk: i32 = head;
-    let mut reached: i32 = 0;
-    let mut wrote: i32 = 1;
     if fr_at(frags, f, ff_border()) >= 0 {
         top = fr_at(frags, f, ff_border());
         right = fr_at(frags, f, ff_border() + 1);
@@ -3078,18 +3073,6 @@ pub(crate) fn db_overflow_shape(images: &mut crate::port::Cells, start: i32, pla
         left = fr_at(frags, f, ff_border() + 3);
     }
     if clone == 0 {
-        while walk >= 0 {
-            let wf: i32 = rd_fp_at(placed, walk, rd_fp_frag());
-            let size: i32 = fr_at(frags, wf, ff_block_size());
-            if walk == q {
-                reached = 1;
-            }
-            if reached == 0 {
-                offset += size;
-            }
-            joined += size;
-            walk = ov_next(images, start, walk);
-        }
         if head != q {
             if mode == wm_horizontal_tb() {
                 top = 0;
@@ -3131,7 +3114,43 @@ pub(crate) fn db_overflow_shape(images: &mut crate::port::Cells, start: i32, pla
     if ch < 0 {
         ch = 0;
     }
-    db_rect(path, cx, cy, cw, ch);
+    crate::port::cells_push(out, cx);
+    crate::port::cells_push(out, cy);
+    crate::port::cells_push(out, cw);
+    crate::port::cells_push(out, ch);
+    return 4;
+}
+pub(crate) fn db_overflow_shape(images: &mut crate::port::Cells, start: i32, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, radii: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, r#box: i32, flags: i32, q: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+    let f: i32 = rd_fp_at(placed, q, rd_fp_frag());
+    let mode: i32 = fr_at(frags, f, ff_mode());
+    let ax: i32 = rd_fp_at(placed, q, rd_fp_inline());
+    let ay: i32 = rd_fp_at(placed, q, rd_fp_block());
+    let aw: i32 = gm_width(fr_at(frags, f, ff_inline_size()), fr_at(frags, f, ff_block_size()), mode);
+    let ah: i32 = gm_height(fr_at(frags, f, ff_inline_size()), fr_at(frags, f, ff_block_size()), mode);
+    let head: i32 = ov_cell(images, start, r#box, 3);
+    let clone: i32 = ov_cell(images, start, r#box, 2);
+    let rect: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut joined: i32 = 0;
+    let mut offset: i32 = 0;
+    let mut walk: i32 = head;
+    let mut reached: i32 = 0;
+    let mut wrote: i32 = 1;
+    if (clone == 0) && (flags == 3) {
+        while walk >= 0 {
+            let wf: i32 = rd_fp_at(placed, walk, rd_fp_frag());
+            let size: i32 = fr_at(frags, wf, ff_block_size());
+            if walk == q {
+                reached = 1;
+            }
+            if reached == 0 {
+                offset += size;
+            }
+            joined += size;
+            walk = ov_next(images, start, walk);
+        }
+    }
+    db_clip_rect(images, start, placed, frags, borders, r#box, flags, q, rect);
+    db_rect(path, crate::port::cells_at(rect, 0), crate::port::cells_at(rect, 1), crate::port::cells_at(rect, 2), crate::port::cells_at(rect, 3));
     dl_put_clip(tape, ra_nonzero(), path);
     if flags == 3 {
         let mut jx: i32 = ax;
@@ -3157,6 +3176,143 @@ pub(crate) fn db_overflow_shape(images: &mut crate::port::Cells, start: i32, pla
         }
     }
     return wrote;
+}
+pub(crate) fn db_floor16(v: i32) -> i32 {
+    if v >= 0 {
+        return v / 16;
+    }
+    return 0 - (((0 - v) + 15) / 16);
+}
+pub(crate) fn db_clip_path_bounds(images: &mut crate::port::Cells, start: i32, hcs: i32, placed: &mut crate::port::Cells, r#box: i32, page: i32, mut out: &mut crate::port::Cells) -> i32 {
+    let mut q: i32 = ov_cell(images, start, r#box, 3);
+    let mut any: i32 = 0;
+    let mut x0: i32 = 0;
+    let mut y0: i32 = 0;
+    let mut x1: i32 = 0;
+    let mut y1: i32 = 0;
+    while q >= 0 {
+        if rd_fp_at(placed, q, rd_fp_page()) == page {
+            let at: i32 = crate::port::cells_at(images, hcs + 3 + q);
+            if at >= 0 {
+                if crate::port::cells_at(images, at) != 1 {
+                    return 2;
+                }
+                let end: i32 = at + 3 + crate::port::cells_at(images, at + 2);
+                let mut seg: i32 = at + 3;
+                while seg < end {
+                    let n: i32 = crate::port::cells_at(images, seg + 1);
+                    let mut k: i32 = 0;
+                    while (k + 1) < n {
+                        let x: i32 = crate::port::cells_at(images, seg + 2 + k);
+                        let y: i32 = crate::port::cells_at(images, seg + 3 + k);
+                        if (any == 0) || (x < x0) {
+                            x0 = x;
+                        }
+                        if (any == 0) || (x > x1) {
+                            x1 = x;
+                        }
+                        if (any == 0) || (y < y0) {
+                            y0 = y;
+                        }
+                        if (any == 0) || (y > y1) {
+                            y1 = y;
+                        }
+                        any = 1;
+                        k += 2;
+                    }
+                    seg = seg + 2 + n;
+                }
+            }
+        }
+        q = ov_next(images, start, q);
+    }
+    if any == 0 {
+        return 0;
+    }
+    crate::port::cells_push(out, db_floor16(x0));
+    crate::port::cells_push(out, db_floor16(y0));
+    crate::port::cells_push(out, 0 - db_floor16(0 - x1));
+    crate::port::cells_push(out, 0 - db_floor16(0 - y1));
+    return 1;
+}
+pub(crate) fn db_transformed_above(images: &mut crate::port::Cells, start: i32, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, r#box: i32, p: i32) -> i32 {
+    // Whether a box from `box` up its parents (`ov-cell` 0, the chain
+    // `hc-matrix` composes a clip path's transform from) is transformed.
+    let mut b: i32 = r#box;
+    let mut depth: i32 = 0;
+    while (b >= 0) && (depth < crate::port::cells_at(images, start)) {
+        let q: i32 = ov_pick(images, start, placed, frags, b, p);
+        let hp: i32 = hp_at(images, start, q);
+        if hp >= 0 {
+            if crate::port::cells_at(images, hp) == 1 {
+                return 1;
+            }
+        }
+        b = ov_cell(images, start, b, 0);
+        depth += 1;
+    }
+    return 0;
+}
+pub fn db_link_clip(images: &mut crate::port::Cells, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, borders: &mut crate::port::Cells, p: i32, mut out: &mut crate::port::Cells, at: i32) -> i32 {
+    let start: i32 = ov_start(images);
+    if start < 0 {
+        return 1;
+    }
+    let rect: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let n: i32 = crate::port::cells_at(images, start);
+    let hcs: i32 = hc_start(images);
+    let page: i32 = rd_fp_at(placed, p, rd_fp_page());
+    let moved: i32 = hp_at(images, start, 0);
+    let mut ancestor: i32 = rd_fp_at(placed, p, rd_fp_box());
+    let mut depth: i32 = 0;
+    while (ancestor >= 0) && (depth < n) {
+        let flags: i32 = ov_clip_flags(ov_cell(images, start, ancestor, 1));
+        let mut q: i32 = -1;
+        let mut hp: i32 = -1;
+        // The placement is looked for only where it is read: a
+        // clipping box's, or any box's where transforms are recorded.
+        if (flags > 0) || (moved >= 0) {
+            q = ov_pick(images, start, placed, frags, ancestor, p);
+            hp = hp_at(images, start, q);
+        }
+        if hp >= 0 {
+            if crate::port::cells_at(images, hp) == 2 {
+                return 0;
+            }
+            if crate::port::cells_at(images, hp) == 1 {
+                return 1;
+            }
+        }
+        if hcs >= 0 {
+            crate::port::cells_drop(rect, 0);
+            if db_clip_path_bounds(images, start, hcs, placed, ancestor, page, rect) == 1 {
+                if (moved < 0) || (db_transformed_above(images, start, placed, frags, ancestor, p) == 0) {
+                    if rd_link_clip_axis(out, at, crate::port::cells_at(rect, 0), crate::port::cells_at(rect, 2)) == 0 {
+                        return 0;
+                    }
+                    if rd_link_clip_axis(out, at + 1, crate::port::cells_at(rect, 1), crate::port::cells_at(rect, 3)) == 0 {
+                        return 0;
+                    }
+                }
+            }
+        }
+        if flags > 0 {
+            if q < 0 {
+                return 0;
+            }
+            crate::port::cells_drop(rect, 0);
+            db_clip_rect(images, start, placed, frags, borders, ancestor, flags, q, rect);
+            if rd_link_clip_axis(out, at, crate::port::cells_at(rect, 0), crate::port::cells_at(rect, 0) + crate::port::cells_at(rect, 2)) == 0 {
+                return 0;
+            }
+            if rd_link_clip_axis(out, at + 1, crate::port::cells_at(rect, 1), crate::port::cells_at(rect, 1) + crate::port::cells_at(rect, 3)) == 0 {
+                return 0;
+            }
+        }
+        ancestor = ov_cell(images, start, ancestor, 4);
+        depth += 1;
+    }
+    return 1;
 }
 pub(crate) fn db_clamp_clip(placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, borders: &mut crate::port::Cells, r#box: i32, q: i32, mut path: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     let f: i32 = rd_fp_at(placed, q, rd_fp_frag());

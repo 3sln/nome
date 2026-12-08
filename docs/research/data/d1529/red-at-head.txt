@@ -1,0 +1,161 @@
+D1529/D1530 fixtures: main de5b1560 (before), this change (after), local headless Chrome
+(--print-to-pdf). Links: @page 300px x 200px, margin 20px, body font 20px/40px sans-serif;
+per page each /Link /Rect in pt (Chrome rounds to 0.75pt). Grids: same page, colour runs
+(B blue, G lime, R red) down x=70 and x=170 px, rasterised at 96 dpi.
+
+.c{width:100px;overflow:hidden;white-space:nowrap}|||<div class=c><a href="https://e.test/a">XXXXXXXXXX</a></div>
+  before    p0[15 111.62109375 115.078125 128.37890625]
+  after     p0[15 111.62109375 90 128.37890625]
+     chrome p0[15.00 111.75 90.00 129.00]
+.c{width:100px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}|||<div class=c><a href="https://e.test/a">XXXXXXXXXX</a></div>
+  before    p0[15 111.62109375 65.0390625 128.37890625]
+  after     p0[15 111.62109375 65.0390625 128.37890625]
+     chrome p0[15.00 111.75 90.00 129.00|15.00 111.75 65.25 129.00|65.25 111.75 80.25 129.00]
+.c{width:100px;contain:paint;white-space:nowrap}|||<div class=c><a href="https://e.test/a">XXXXXXXXXX</a></div>
+  before    p0[15 111.62109375 115.078125 128.37890625]
+  after     p0[15 111.62109375 90 128.37890625]
+     chrome p0[15.00 111.75 90.00 129.00]
+.c{width:100px;overflow:clip;white-space:nowrap}|||<div class=c><a href="https://e.test/a">XXXXXXXXXX</a></div>
+  before    p0[15 111.62109375 115.078125 128.37890625]
+  after     p0[15 111.62109375 90 128.37890625]
+     chrome p0[15.00 111.75 90.00 129.00]
+.c{width:100px;overflow-x:clip;white-space:nowrap}|||<div class=c><a href="https://e.test/a">XXXXXXXXXX</a></div>
+  before    p0[15 111.62109375 115.078125 128.37890625]
+  after     p0[15 111.62109375 90 128.37890625]
+     chrome p0[15.00 111.75 90.00 129.00]
+.c{width:100px;clip-path:inset(0 20px 0 0);white-space:nowrap}|||<div class=c><a href="https://e.test/a">XXXXXXXXXX</a></div>
+  before    p0[15 111.62109375 115.078125 128.37890625]
+  after     p0[15 111.62109375 75 128.37890625]
+     chrome p0[15.00 111.75 75.00 129.00]
+.c{width:100px;padding:0 10px;border:5px solid;overflow:hidden;white-space:nowrap}|||<div class=c><a href="https://e.test/a">XXXXXXXXXX</a></div>
+  before    p0[26.25 107.87109375 126.328125 124.62890625]
+  after     p0[26.25 107.87109375 108.75 124.62890625]
+     chrome p0[26.25 108.00 108.75 125.25]
+.c{height:20px;overflow:hidden}|||<div class=c><a href="https://e.test/a">X</a></div>
+  before    p0[15 111.62109375 25.0078125 128.37890625]
+  after     p0[15 120 25.0078125 128.37890625]
+     chrome p0[15.00 120.00 24.75 129.00]
+.c{height:10px;overflow:hidden}|||<div style="height:20px"></div><div class=c><a href="https://e.test/a">X</a></div>
+  before    p0[15 96.62109375 25.0078125 113.37890625]
+  after     p0[15 112.5 25.0078125 113.37890625]
+     chrome p0[15.00 112.50 24.75 114.00]
+.c{width:100px;overflow:hidden;white-space:nowrap}|||<div class=c><a href="https://e.test/a" style="margin-left:150px">X</a></div>
+  before    p0[127.5 111.62109375 137.5078125 128.37890625]
+  after     p0[]
+     chrome p0[]
+.c{width:100px;overflow:hidden;white-space:nowrap}|||<div class=c><div><a href="https://e.test/a">XXXXXXXXXX</a></div></div>
+  before    p0[15 111.62109375 115.078125 128.37890625]
+  after     p0[15 111.62109375 90 128.37890625]
+     chrome p0[15.00 111.75 90.00 129.00]
+.c{width:100px;overflow:hidden;position:relative;height:100px}|||<div class=c><div style="position:absolute;left:80px;top:0;white-space:nowrap"><a href="https://e.test/a">XXX</a></div></div>
+  before    p0[75 111.62109375 105.0234375 128.37890625]
+  after     p0[75 111.62109375 90 128.37890625]
+     chrome p0[75.00 111.75 90.00 129.00]
+.c{width:100px;overflow:hidden;height:100px}|||<div class=c><div style="position:absolute;left:80px;top:0;white-space:nowrap"><a href="https://e.test/a">XXX</a></div></div>
+  before    p0[75 111.62109375 105.0234375 128.37890625]
+  after     p0[75 111.62109375 105.0234375 128.37890625]
+     chrome p0[75.00 111.75 105.00 129.00]
+table{border-collapse:collapse;width:200px;table-layout:fixed}td{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;padding:0}|||<table><tr><td><a href="https://e.test/a">XXXXXXXXXX</a></td><td><a href="https://e.test/b">YY</a></td></tr></table>
+  before    p0[90 111.62109375 110.015625 128.37890625|15 111.62109375 65.0390625 128.37890625]
+  after     p0[90 111.62109375 110.015625 128.37890625|15 111.62109375 65.0390625 128.37890625]
+     chrome p0[15.00 111.75 90.00 129.00|15.00 111.75 65.25 129.00|65.25 111.75 80.25 129.00|90.00 111.75 110.25 129.00]
+.c{width:100px;clip-path:inset(0 20px 0 0);white-space:nowrap}|||<div class=c><a href="https://e.test/a">XXXXXXXXXX</a></div>
+  before    p0[15 111.62109375 115.078125 128.37890625]
+  after     p0[15 111.62109375 75 128.37890625]
+     chrome p0[15.00 111.75 75.00 129.00]
+.c{width:100px;clip-path:circle(20px at 20px 20px);white-space:nowrap}|||<div class=c><a href="https://e.test/a">XXXXXXXXXX</a></div>
+  before    p0[15 111.62109375 115.078125 128.37890625]
+  after     p0[15 111.62109375 45 128.37890625]
+     chrome p0[15.00 111.75 45.00 129.00]
+.c{width:100px;clip-path:polygon(0 0,60px 0,60px 100%,0 100%);white-space:nowrap}|||<div class=c><a href="https://e.test/a">XXXXXXXXXX</a></div>
+  before    p0[15 111.62109375 115.078125 128.37890625]
+  after     p0[15 111.62109375 60 128.37890625]
+     chrome p0[15.00 111.75 60.00 129.00]
+.c{width:100px;clip-path:inset(0 20px 0 0);white-space:nowrap}|||<div style="transform:translateX(20px)"><div class=c><a href="https://e.test/a">XXXXXXXXXX</a></div></div>
+  before    p0[15 111.62109375 115.078125 128.37890625]
+  after     p0[15 111.62109375 115.078125 128.37890625]
+     chrome p0[28.93 113.41 84.64 129.43]
+.c{width:100px;clip-path:inset(0 20px 0 0);white-space:nowrap}|||<div class=c><span style="display:inline-block"><a href="https://e.test/a">XXXXXXXXXX</a></span></div>
+  before    p0[15 111.62109375 115.078125 128.37890625]
+  after     p0[15 111.62109375 75 128.37890625]
+     chrome p0[15.00 111.75 75.00 129.00]
+.c{width:100px;clip-path:inset(0 200px 0 0);white-space:nowrap}|||<div class=c><a href="https://e.test/a">XXXXXXXXXX</a></div>
+  before    p0[15 111.62109375 115.078125 128.37890625]
+  after     p0[15 111.62109375 115.078125 128.37890625]
+     chrome p0[]
+.c{width:100px;overflow:hidden;white-space:nowrap}|||<div class=c><span style="display:inline-block"><a href="https://e.test/a">XXXXXXXXXX</a></span></div>
+  before    p0[15 111.62109375 115.078125 128.37890625]
+  after     p0[15 111.62109375 90 128.37890625]
+     chrome p0[15.00 111.75 90.00 129.00]
+.c{height:250px;overflow:hidden}|||<div class=c><div style="height:140px"></div><a href="https://e.test/a">X</a></div>
+  before    p0[15 15 25.0078125 23.37890625] p1[15 126.62109375 25.0078125 135]
+  after     p0[15 15 25.0078125 23.37890625] p1[15 126.62109375 25.0078125 135]
+     chrome p0[] p1[15.00 111.75 24.75 129.00]
+.c{width:100px;overflow:hidden;white-space:nowrap}|||<div class=c><img alt="" style="width:10px;height:10px"><a href="https://e.test/a">XXXXXXXXXX</a></div>
+  before    p0[22.5 111.62109375 122.578125 128.37890625]
+  after     p0[22.5 111.62109375 90 128.37890625]
+     chrome p0[22.50 111.75 90.00 129.00]
+.c{width:100px;overflow:hidden;white-space:nowrap}|||<div class=c><div style="height:150px"></div><a href="https://e.test/a">XXXXXXXXXX</a></div>
+  before    p0[] p1[15 111.62109375 115.078125 128.37890625]
+  after     p0[] p1[15 111.62109375 90 128.37890625]
+     chrome p0[] p1[15.00 111.75 90.00 129.00]
+.c{width:100px;overflow:hidden;white-space:nowrap}|||<div class=c><a href="https://e.test/a">XXXX<br>XXXXXXXXXX<br>XXXXXXXXXX<br>XXXXXXXXXX<br>XXXXXXXXXX</a></div>
+  before    p0[15 111.62109375 55.03125 128.37890625|15 81.62109375 115.078125 98.37890625|15 51.62109375 115.078125 68.37890625] p1[15 111.62109375 115.078125 128.37890625|15 81.62109375 115.078125 98.37890625]
+  after     p0[15 111.62109375 55.03125 128.37890625|15 81.62109375 90 98.37890625|15 51.62109375 90 68.37890625] p1[15 111.62109375 90 128.37890625|15 81.62109375 90 98.37890625]
+     chrome p0[15.00 111.75 54.75 129.00|15.00 81.75 90.00 99.00|15.00 51.75 90.00 69.00] p1[15.00 111.75 90.00 129.00|15.00 81.75 90.00 99.00]
+.c{width:100px;overflow:hidden}|||<div class=c><a href="https://e.test/a" style="display:block;width:200px">XXXXXXXXXX</a></div>
+  before    p0[15 111.62109375 115.078125 128.37890625]
+  after     p0[15 111.62109375 90 128.37890625]
+     chrome p0[15.00 105.00 90.00 135.00]
+.b{background:blue}.g{background:lime}.r{background:red}|||<div style="height:100px;display:grid;grid-template-columns:100px 100px"><div class=b style="height:350px"></div><div class=g></div></div>
+  before p1: x70[B20-180] x170[G20-200] | p2: x70[B20-180] x170[] | p3: x70[B20-50] x170[]
+  after  p1: x70[B20-180] x170[G20-180] | p2: x70[B20-180] x170[G20-180] | p3: x70[B20-50] x170[G20-50]
+  chrome p1: x70[B20-180] x170[G20-180] | p2: x70[B20-180] x170[G20-180] | p3: x70[B20-50] x170[G20-50]
+.b{background:blue}.g{background:lime}.r{background:red}|||<div style="display:grid;grid-template-columns:100px 100px"><div class=b style="height:350px"></div><div class=g></div></div>
+  before p1: x70[B20-180] x170[G20-180] | p2: x70[B20-180] x170[G20-180] | p3: x70[B20-50] x170[G20-50]
+  after  p1: x70[B20-180] x170[G20-180] | p2: x70[B20-180] x170[G20-180] | p3: x70[B20-50] x170[G20-50]
+  chrome p1: x70[B20-180] x170[G20-180] | p2: x70[B20-180] x170[G20-180] | p3: x70[B20-50] x170[G20-50]
+.b{background:blue}.g{background:lime}.r{background:red}|||<div style="display:grid;grid-template-columns:100px 100px"><div><div class=b style="height:350px"></div></div><div class=g></div></div>
+  before p1: x70[B20-180] x170[G20-180] | p2: x70[B20-180] x170[G20-180] | p3: x70[B20-50] x170[G20-50]
+  after  p1: x70[B20-180] x170[G20-180] | p2: x70[B20-180] x170[G20-180] | p3: x70[B20-50] x170[G20-50]
+  chrome p1: x70[B20-180] x170[G20-180] | p2: x70[B20-180] x170[G20-180] | p3: x70[B20-50] x170[G20-50]
+.b{background:blue}.g{background:lime}.r{background:red}|||<div style="height:100px;display:flex"><div class=b style="height:350px;width:100px"></div><div class=g style="width:100px"></div></div>
+  before p1: x70[B20-180] x170[G20-120] | p2: x70[B20-180] x170[] | p3: x70[B20-50] x170[]
+  after  p1: x70[B20-180] x170[G20-120] | p2: x70[B20-180] x170[] | p3: x70[B20-50] x170[]
+  chrome p1: x70[B20-180] x170[G20-120] | p2: x70[B20-180] x170[] | p3: x70[B20-50] x170[]
+.b{background:blue}.g{background:lime}.r{background:red}|||<div style="height:100px;display:flex;flex-direction:column"><div style="height:50px"><div class=b style="height:350px"></div></div><div class=r style="height:20px"></div></div>
+  before p1: x70[B20-180] x170[B20-180] | p2: x70[B20-180] x170[B20-180] | p3: x70[B20-50 R70-90] x170[B20-50 R70-90]
+  after  p1: x70[B20-180] x170[B20-180] | p2: x70[B20-180] x170[B20-180] | p3: x70[B20-50 R70-90] x170[B20-50 R70-90]
+  chrome p1: x70[B20-70 R70-90 B90-180] x170[B20-70 R70-90 B90-180] | p2: x70[B20-180] x170[B20-180] | p3: x70[B20-50] x170[B20-50]
+.b{background:blue}.g{background:lime}.r{background:red}|||<div style="height:100px;display:grid;grid-template-columns:100px 100px"><div><div class=b style="height:350px"></div></div><div class=g></div></div>
+  before p1: x70[B20-180] x170[G20-180] | p2: x70[B20-180] x170[G20-180] | p3: x70[B20-50] x170[G20-50]
+  after  p1: x70[B20-180] x170[G20-180] | p2: x70[B20-180] x170[G20-180] | p3: x70[B20-50] x170[G20-50]
+  chrome p1: x70[B20-180] x170[G20-180] | p2: x70[B20-180] x170[G20-180] | p3: x70[B20-50] x170[G20-50]
+.b{background:blue}.g{background:lime}.r{background:red}|||<div style="height:100px;display:grid;grid-template-columns:100px 100px"><div class=b style="height:350px"></div><div class=g>x</div></div>
+  before p1: x70[B20-180] x170[G20-200] | p2: x70[B20-180] x170[] | p3: x70[B20-50] x170[]
+  after  p1: x70[B20-180] x170[G20-180] | p2: x70[B20-180] x170[G20-180] | p3: x70[B20-50] x170[G20-50]
+  chrome p1: x70[B20-180] x170[G20-180] | p2: x70[B20-180] x170[G20-180] | p3: x70[B20-50] x170[G20-50]
+.b{background:blue}.g{background:lime}.r{background:red}|||<div style="height:100px;display:grid;grid-template-columns:100px 100px"><div class=b style="height:350px"></div><div class=g style="align-self:start;height:30px"></div></div>
+  before p1: x70[B20-180] x170[G20-50] | p2: x70[B20-180] x170[] | p3: x70[B20-50] x170[]
+  after  p1: x70[B20-180] x170[G20-50] | p2: x70[B20-180] x170[] | p3: x70[B20-50] x170[]
+  chrome p1: x70[B20-180] x170[G20-50] | p2: x70[B20-180] x170[] | p3: x70[B20-50] x170[]
+.b{background:blue}.g{background:lime}.r{background:red}|||<div style="height:100px;display:grid;grid-template-columns:100px 100px"><div class=b style="height:350px"></div><div class=g style="border-bottom:10px solid red"></div></div>
+  before p1: x70[B20-180] x170[G20-200] | p2: x70[B20-180] x170[] | p3: x70[B20-50] x170[]
+  after  p1: x70[B20-180] x170[G20-180] | p2: x70[B20-180] x170[G20-180] | p3: x70[B20-50] x170[G20-40 R40-50]
+  chrome p1: x70[B20-180] x170[G20-180] | p2: x70[B20-180] x170[G20-180] | p3: x70[B20-50] x170[G20-40 R40-50]
+.b{background:blue}.g{background:lime}.r{background:red}|||<div style="height:100px;display:grid;grid-template-columns:100px 100px;grid-template-rows:auto 20px"><div class=b style="height:350px"></div><div class=g style="grid-row:span 2"></div><div class=r></div></div>
+  before p1: x70[B20-200] x170[G20-180] | p2: x70[R60-80] x170[G20-80]
+  after  p1: x70[B20-200] x170[G20-180] | p2: x70[R60-80] x170[G20-80]
+  chrome p1: x70[B20-180] x170[G20-180] | p2: x70[B20-180] x170[G20-180] | p3: x70[B20-50 R50-70] x170[G20-70]
+.b{background:blue}.g{background:lime}.r{background:red}|||<div style="height:100px;display:grid;grid-template-columns:100px 100px"><div class=b style="height:250px"></div><div class=g></div></div><div class=r style="height:20px"></div>
+  before p1: x70[B20-120 R120-140 B140-180] x170[G20-120 R120-140 G140-200] | p2: x70[B20-110] x170[]
+  after  p1: x70[B20-120 R120-140 B140-180] x170[G20-120 R120-140 G140-180] | p2: x70[B20-110] x170[G20-110]
+  chrome p1: x70[B20-180] x170[G20-180] | p2: x70[B20-110] x170[G20-110]
+.b{background:blue}.g{background:lime}.r{background:red}|||<div style="height:100px;display:grid;grid-template-columns:100px 100px"><div class=g></div><div class=b style="height:350px"></div></div>
+  before p1: x70[G20-200] x170[B20-180] | p2: x70[] x170[B20-180] | p3: x70[] x170[B20-50]
+  after  p1: x70[G20-180] x170[B20-180] | p2: x70[G20-180] x170[B20-180] | p3: x70[G20-50] x170[B20-50]
+  chrome p1: x70[G20-180] x170[B20-180] | p2: x70[G20-180] x170[B20-180] | p3: x70[G20-50] x170[B20-50]
+.b{background:blue}.g{background:lime}.r{background:red}|||<div style="height:100px;display:grid;grid-template-columns:100px 100px"><div class=b style="height:350px"></div><div class=g style="min-height:0"></div></div>
+  before p1: x70[B20-180] x170[G20-200] | p2: x70[B20-180] x170[] | p3: x70[B20-50] x170[]
+  after  p1: x70[B20-180] x170[G20-180] | p2: x70[B20-180] x170[G20-180] | p3: x70[B20-50] x170[G20-50]
+  chrome p1: x70[B20-180] x170[G20-180] | p2: x70[B20-180] x170[G20-180] | p3: x70[B20-50] x170[G20-50]

@@ -3232,7 +3232,7 @@ func dbFragmentPadding(frags *port.Cells, f int32, box int32, colours *port.Cell
 	return 0
 }
 
-func dbOverflowShape(images *port.Cells, start int32, placed *port.Cells, frags *port.Cells, radii *port.Cells, colours *port.Cells, borders *port.Cells, box int32, flags int32, q int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
+func dbClipRect(images *port.Cells, start int32, placed *port.Cells, frags *port.Cells, borders *port.Cells, box int32, flags int32, q int32, out *port.Cells) int32 {
 	var f int32 = round.RdFpAt(placed, q, round.RdFpFrag())
 	var mode int32 = fragment.FrAt(frags, f, fragment.FfMode())
 	var ax int32 = round.RdFpAt(placed, q, round.RdFpInline())
@@ -3246,11 +3246,6 @@ func dbOverflowShape(images *port.Cells, start int32, placed *port.Cells, frags 
 	var right int32 = BsWidth(borders, box, border.BdRight())
 	var bottom int32 = BsWidth(borders, box, border.BdBottom())
 	var left int32 = BsWidth(borders, box, border.BdLeft())
-	var joined int32 = 0
-	var offset int32 = 0
-	var walk int32 = head
-	var reached int32 = 0
-	var wrote int32 = 1
 	if fragment.FrAt(frags, f, fragment.FfBorder()) >= 0 {
 		top = fragment.FrAt(frags, f, fragment.FfBorder())
 		right = fragment.FrAt(frags, f, fragment.FfBorder()+1)
@@ -3258,18 +3253,6 @@ func dbOverflowShape(images *port.Cells, start int32, placed *port.Cells, frags 
 		left = fragment.FrAt(frags, f, fragment.FfBorder()+3)
 	}
 	if clone == 0 {
-		for walk >= 0 {
-			var wf int32 = round.RdFpAt(placed, walk, round.RdFpFrag())
-			var size int32 = fragment.FrAt(frags, wf, fragment.FfBlockSize())
-			if walk == q {
-				reached = 1
-			}
-			if reached == 0 {
-				offset += size
-			}
-			joined += size
-			walk = overflowpaint.OvNext(images, start, walk)
-		}
 		if head != q {
 			if mode == wm.WmHorizontalTb() {
 				top = 0
@@ -3311,7 +3294,44 @@ func dbOverflowShape(images *port.Cells, start int32, placed *port.Cells, frags 
 	if ch < 0 {
 		ch = 0
 	}
-	dbRect(path, cx, cy, cw, ch)
+	port.CellsPush(out, cx)
+	port.CellsPush(out, cy)
+	port.CellsPush(out, cw)
+	port.CellsPush(out, ch)
+	return 4
+}
+
+func dbOverflowShape(images *port.Cells, start int32, placed *port.Cells, frags *port.Cells, radii *port.Cells, colours *port.Cells, borders *port.Cells, box int32, flags int32, q int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
+	var f int32 = round.RdFpAt(placed, q, round.RdFpFrag())
+	var mode int32 = fragment.FrAt(frags, f, fragment.FfMode())
+	var ax int32 = round.RdFpAt(placed, q, round.RdFpInline())
+	var ay int32 = round.RdFpAt(placed, q, round.RdFpBlock())
+	var aw int32 = geom.GmWidth(fragment.FrAt(frags, f, fragment.FfInlineSize()), fragment.FrAt(frags, f, fragment.FfBlockSize()), mode)
+	var ah int32 = geom.GmHeight(fragment.FrAt(frags, f, fragment.FfInlineSize()), fragment.FrAt(frags, f, fragment.FfBlockSize()), mode)
+	var head int32 = overflowpaint.OvCell(images, start, box, 3)
+	var clone int32 = overflowpaint.OvCell(images, start, box, 2)
+	var rect *port.Cells = port.NewCells()
+	var joined int32 = 0
+	var offset int32 = 0
+	var walk int32 = head
+	var reached int32 = 0
+	var wrote int32 = 1
+	if (clone == 0) && (flags == 3) {
+		for walk >= 0 {
+			var wf int32 = round.RdFpAt(placed, walk, round.RdFpFrag())
+			var size int32 = fragment.FrAt(frags, wf, fragment.FfBlockSize())
+			if walk == q {
+				reached = 1
+			}
+			if reached == 0 {
+				offset += size
+			}
+			joined += size
+			walk = overflowpaint.OvNext(images, start, walk)
+		}
+	}
+	dbClipRect(images, start, placed, frags, borders, box, flags, q, rect)
+	dbRect(path, port.CellsAt(rect, 0), port.CellsAt(rect, 1), port.CellsAt(rect, 2), port.CellsAt(rect, 3))
 	displaylist.DlPutClip(tape, raster.RaNonzero(), path)
 	if flags == 3 {
 		var jx int32 = ax
@@ -3337,6 +3357,150 @@ func dbOverflowShape(images *port.Cells, start int32, placed *port.Cells, frags 
 		}
 	}
 	return wrote
+}
+
+func dbFloor16(v int32) int32 {
+	if v >= 0 {
+		return v / 16
+	}
+	return 0 - (((0 - v) + 15) / 16)
+}
+
+func dbClipPathBounds(images *port.Cells, start int32, hcs int32, placed *port.Cells, box int32, page int32, out *port.Cells) int32 {
+	imagesV := images.V
+	var q int32 = overflowpaint.OvCell(images, start, box, 3)
+	var any int32 = 0
+	var x0 int32 = 0
+	var y0 int32 = 0
+	var x1 int32 = 0
+	var y1 int32 = 0
+	for q >= 0 {
+		if round.RdFpAt(placed, q, round.RdFpPage()) == page {
+			var at int32 = imagesV[hcs+3+q]
+			if at >= 0 {
+				if imagesV[at] != 1 {
+					return 2
+				}
+				var end int32 = at + 3 + imagesV[at+2]
+				var seg int32 = at + 3
+				for seg < end {
+					var n int32 = imagesV[seg+1]
+					var k int32 = 0
+					for (k + 1) < n {
+						var x int32 = imagesV[seg+2+k]
+						var y int32 = imagesV[seg+3+k]
+						if (any == 0) || (x < x0) {
+							x0 = x
+						}
+						if (any == 0) || (x > x1) {
+							x1 = x
+						}
+						if (any == 0) || (y < y0) {
+							y0 = y
+						}
+						if (any == 0) || (y > y1) {
+							y1 = y
+						}
+						any = 1
+						k += 2
+					}
+					seg = seg + 2 + n
+				}
+			}
+		}
+		q = overflowpaint.OvNext(images, start, q)
+	}
+	if any == 0 {
+		return 0
+	}
+	port.CellsPush(out, dbFloor16(x0))
+	port.CellsPush(out, dbFloor16(y0))
+	port.CellsPush(out, 0-dbFloor16(0-x1))
+	port.CellsPush(out, 0-dbFloor16(0-y1))
+	return 1
+}
+
+func dbTransformedAbove(images *port.Cells, start int32, placed *port.Cells, frags *port.Cells, box int32, p int32) int32 {
+	imagesV := images.V
+	// Whether a box from `box` up its parents (`ov-cell` 0, the chain
+	// `hc-matrix` composes a clip path's transform from) is transformed.
+	var b int32 = box
+	var depth int32 = 0
+	for (b >= 0) && (depth < imagesV[start]) {
+		var q int32 = overflowpaint.OvPick(images, start, placed, frags, b, p)
+		var hp int32 = transformpaint.HpAt(images, start, q)
+		if hp >= 0 {
+			if imagesV[hp] == 1 {
+				return 1
+			}
+		}
+		b = overflowpaint.OvCell(images, start, b, 0)
+		depth += 1
+	}
+	return 0
+}
+
+func DbLinkClip(images *port.Cells, placed *port.Cells, frags *port.Cells, borders *port.Cells, p int32, out *port.Cells, at int32) int32 {
+	imagesV := images.V
+	var start int32 = overflowpaint.OvStart(images)
+	if start < 0 {
+		return 1
+	}
+	var rect *port.Cells = port.NewCells()
+	var n int32 = imagesV[start]
+	var hcs int32 = clipeffect.HcStart(images)
+	var page int32 = round.RdFpAt(placed, p, round.RdFpPage())
+	var moved int32 = transformpaint.HpAt(images, start, 0)
+	var ancestor int32 = round.RdFpAt(placed, p, round.RdFpBox())
+	var depth int32 = 0
+	for (ancestor >= 0) && (depth < n) {
+		var flags int32 = overflowpaint.OvClipFlags(overflowpaint.OvCell(images, start, ancestor, 1))
+		var q int32 = -1
+		var hp int32 = -1
+		// The placement is looked for only where it is read: a
+		// clipping box's, or any box's where transforms are recorded.
+		if (flags > 0) || (moved >= 0) {
+			q = overflowpaint.OvPick(images, start, placed, frags, ancestor, p)
+			hp = transformpaint.HpAt(images, start, q)
+		}
+		if hp >= 0 {
+			if imagesV[hp] == 2 {
+				return 0
+			}
+			if imagesV[hp] == 1 {
+				return 1
+			}
+		}
+		if hcs >= 0 {
+			port.CellsDrop(rect, 0)
+			if dbClipPathBounds(images, start, hcs, placed, ancestor, page, rect) == 1 {
+				if (moved < 0) || (dbTransformedAbove(images, start, placed, frags, ancestor, p) == 0) {
+					if round.RdLinkClipAxis(out, at, port.CellsAt(rect, 0), port.CellsAt(rect, 2)) == 0 {
+						return 0
+					}
+					if round.RdLinkClipAxis(out, at+1, port.CellsAt(rect, 1), port.CellsAt(rect, 3)) == 0 {
+						return 0
+					}
+				}
+			}
+		}
+		if flags > 0 {
+			if q < 0 {
+				return 0
+			}
+			port.CellsDrop(rect, 0)
+			dbClipRect(images, start, placed, frags, borders, ancestor, flags, q, rect)
+			if round.RdLinkClipAxis(out, at, port.CellsAt(rect, 0), port.CellsAt(rect, 0)+port.CellsAt(rect, 2)) == 0 {
+				return 0
+			}
+			if round.RdLinkClipAxis(out, at+1, port.CellsAt(rect, 1), port.CellsAt(rect, 1)+port.CellsAt(rect, 3)) == 0 {
+				return 0
+			}
+		}
+		ancestor = overflowpaint.OvCell(images, start, ancestor, 4)
+		depth += 1
+	}
+	return 1
 }
 
 func dbClampClip(placed *port.Cells, frags *port.Cells, borders *port.Cells, box int32, q int32, path *port.Cells, tape *port.Cells) int32 {

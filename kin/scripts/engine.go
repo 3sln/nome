@@ -2410,6 +2410,55 @@ func main() {
             "p0[30 81.62109375 40.0078125 98.37890625]")
     }
 
+    // D1529 (B25, "What D1502 leaves" (a)): A LINK IS CUT BY THE CLIPS ITS
+    // TEXT IS PAINTED THROUGH. Each /Link rectangle is cut to the padding box
+    // of every box up its paint chain whose `overflow` clips (`hidden`,
+    // `clip`, `contain: paint`), on the axes it clips, and to the bounds of a
+    // `clip-path` shape, and none is written where nothing is left -- as
+    // Chrome's PDF writer does (Skia's drawAnnotation intersects the rectangle
+    // with the clip's bounds; local headless Chrome gives the same rectangles
+    // to its 0.75pt rounding). A `nowrap` link in a 100px `overflow: hidden`
+    // cell reached 25pt past it, over its neighbours. The same 300px x 200px
+    // pages as D1502: the box's left edge is 15pt, its right 90pt.
+    {
+        e:=mustNome(nomeapi.New(nomeapi.NewConfig()))
+        med:=nomeapi.Medium{Inline:260*64,FirstRoom:160*64,NextRoom:160*64}
+        page:=func(head,body string) []byte {
+            return mustNome(e.Render(`<!doctype html><html lang=en><head><title>L</title><style>@page{size:300px 200px;margin:20px}body{margin:0;font:20px/40px sans-serif}p{margin:0;orphans:1;widows:1}`+head+`</style></head><body>`+body+`</body></html>`,med))
+        }
+        perPage:=func(pdf []byte) string {
+            s:=string(pdf);objs:=map[string]string{}
+            for _,m:=range regexp.MustCompile(`(?s)\n([0-9]+) 0 obj\s*(.*?)endobj`).FindAllStringSubmatch(s,-1) {objs[m[1]]=m[2]}
+            var out []string
+            for i,m:=range regexp.MustCompile(`<</Type /Page /Parent [^\n]*`).FindAllString(s,-1) {
+                var rs []string
+                if a:=regexp.MustCompile(`/Annots \[([^\]]*)\]`).FindStringSubmatch(m);a!=nil {
+                    for _,r:=range regexp.MustCompile(`([0-9]+) 0 R`).FindAllStringSubmatch(a[1],-1) {
+                        if l:=regexp.MustCompile(`/Subtype /Link /Rect \[([^\]]*)\]`).FindStringSubmatch(objs[r[1]]);l!=nil {rs=append(rs,l[1])}
+                    }
+                }
+                out=append(out,fmt.Sprint("p",i,"[",strings.Join(rs,"|"),"]"))
+            }
+            return strings.Join(out," ")
+        }
+        c:=func(css string) string {return ".c{width:100px;white-space:nowrap;"+css+"}"}
+        xs:=`<div class=c><a href="https://e.test/a">XXXXXXXXXX</a></div>`
+        check("D1529 a nowrap link in a 100px overflow:hidden box is cut at its right edge",perPage(page(c("overflow:hidden"),xs)),"p0[15 111.62109375 90 128.37890625]")
+        check("D1529 and in a contain:paint box",perPage(page(c("contain:paint"),xs)),"p0[15 111.62109375 90 128.37890625]")
+        check("D1529 and in an overflow-x:clip box (the x axis only)",perPage(page(c("overflow-x:clip"),xs)),"p0[15 111.62109375 90 128.37890625]")
+        check("D1529 to the padding box: a 5px border and 10px padding",perPage(page(c("overflow:hidden;padding:0 10px;border:5px solid"),xs)),"p0[26.25 107.87109375 108.75 124.62890625]")
+        check("D1529 a 20px overflow:hidden box cuts its 40px line's link at its foot",perPage(page(".c{height:20px;overflow:hidden}",`<div class=c><a href="https://e.test/a">X</a></div>`)),"p0[15 120 25.0078125 128.37890625]")
+        check("D1529 a link wholly clipped away writes no annotation",perPage(page(c("overflow:hidden"),`<div class=c><a href="https://e.test/a" style="margin-left:150px">X</a></div>`)),"p0[]")
+        check("D1529 a link in an inline-block inside the clipping box is cut",perPage(page(c("overflow:hidden"),`<div class=c><span style="display:inline-block"><a href="https://e.test/a">XXXXXXXXXX</a></span></div>`)),"p0[15 111.62109375 90 128.37890625]")
+        check("D1529 an absolute box whose containing block clips is cut",perPage(page(c("overflow:hidden;position:relative;height:100px"),`<div class=c><div style="position:absolute;left:80px;top:0"><a href="https://e.test/a">XXX</a></div></div>`)),"p0[75 111.62109375 90 128.37890625]")
+        check("D1529 (control) one whose containing block is outside the clipping box is not",perPage(page(c("overflow:hidden;height:100px"),`<div class=c><div style="position:absolute;left:80px;top:0"><a href="https://e.test/a">XXX</a></div></div>`)),"p0[75 111.62109375 105.0234375 128.37890625]")
+        check("D1529 a clipping box broken over two pages cuts the link on the second",perPage(page(c("overflow:hidden"),`<div class=c><div style="height:150px"></div><a href="https://e.test/a">XXXXXXXXXX</a></div>`)),"p0[] p1[15 111.62109375 90 128.37890625]")
+        check("D1529 a clip-path inset() cuts the link to its bounds",perPage(page(c("clip-path:inset(0 20px 0 0)"),xs)),"p0[15 111.62109375 75 128.37890625]")
+        check("D1529 and a circle()'s",perPage(page(c("clip-path:circle(20px at 20px 20px)"),xs)),"p0[15 111.62109375 45 128.37890625]")
+        check("D1529 (control) a clip-path under a transform is not read (the rectangle is not transformed)",perPage(page(c("clip-path:inset(0 20px 0 0)"),`<div style="transform:translateX(20px)">`+xs+`</div>`)),"p0[15 111.62109375 115.078125 128.37890625]")
+        check("D1529 (control) a visible box does not cut",perPage(page(c(""),xs)),"p0[15 111.62109375 115.078125 128.37890625]")
+    }
+
     // D1503 (B25, "What D1493 leaves" (b)): AN ABSOLUTE BOX UNDER A CLIPPING
     // ANCESTOR THAT SPANS PAGES goes on as far as that ancestor does. A
     // clearfix wrapper (`overflow: hidden`) around a document's content held
@@ -2791,6 +2840,22 @@ func main() {
         check("D1528 (control) an overflow:hidden item clips: one page",shots("",`<div style="display:flex;flex-direction:column;background:green"><div style="height:50px;overflow:hidden"><div class=b style="height:350px"></div></div></div><p>x</p>`),"1 p0 [Gr0,0,25600,3200 B0,0,25600,22400 G4113]")
         check("D1528 min-height:0 on the shell's main leaves the header its 20px",shots(shell+"main{min-height:0}",`<header class=r style="height:20px"></header><main>`+two+`</main>`),"2 p0 [R0,0,25600,1280 B0,1280,25600,9600 B0,10880,25600,1920] p1 [B0,0,25600,7680]")
         check("D1528 (control) min-height:auto is the content minimum: the header shrinks to 0",shots(shell+"main{min-height:auto}",`<header class=r style="height:20px"></header><main>`+two+`</main>`),"2 p0 [R0,0,25600,0 B0,0,25600,9600 B0,9600,25600,3200] p1 [B0,0,25600,6400]")
+        // D1530 (B25, "What D1527 and D1528 leave" (b)): A STRETCHED GRID ITEM'S
+        // AREA PAST THE PAGE. In a 100px grid cut inside its items' overflow, a
+        // stretched `auto`-height item beside a `height: 350px` one is sliced at
+        // the room as that item is and shown from the slice's end on the next
+        // page, stretched to the row's rest (it was drawn 350px tall from page
+        // one, off the page, and not at all on page two; Chrome paints it on
+        // both, the same rectangles). Fill paths are unclipped: a slice shows
+        // its band.
+        sg:=func(a,b string) string {return shots("",`<div style="height:100px;display:grid;grid-template-columns:50px 50px">`+a+b+`</div><p>x</p>`)}
+        check("D1530 a stretched item beside a 350px one is sliced over page two",sg(`<div class=b style="height:350px"></div>`,`<div class=r></div>`),"2 p0 [B0,0,3200,22400 R3200,0,3200,22400 G7313] p1 [B0,-12800,3200,22400 R3200,-12800,3200,22400]")
+        check("D1530 and before it",sg(`<div class=r></div>`,`<div class=b style="height:350px"></div>`),"2 p0 [R0,0,3200,22400 B3200,0,3200,22400 G7313] p1 [R0,-12800,3200,22400 B3200,-12800,3200,22400]")
+        check("D1530 and over three pages beside a 500px one",sg(`<div class=b style="height:500px"></div>`,`<div class=r></div>`),"3 p0 [B0,0,3200,32000 R3200,0,3200,32000 G7313] p1 [B0,-12800,3200,32000 R3200,-12800,3200,32000] p2 [B0,-25600,3200,32000 R3200,-25600,3200,32000]")
+        check("D1530 (control) align-self:start is not stretched: nothing on page two",sg(`<div class=b style="height:350px"></div>`,`<div class=r style="align-self:start"></div>`),"2 p0 [B0,0,3200,22400 R3200,0,3200,0 G7313] p1 [B0,-12800,3200,22400]")
+        check("D1530 (control) nor is a sliced align-self:start item: its own 350px beside a 500px one",sg(`<div class=b style="height:500px"></div>`,`<div class=r style="align-self:start;min-height:350px"></div>`),"3 p0 [B0,0,3200,32000 R3200,0,3200,22400 G7313] p1 [B0,-12800,3200,32000 R3200,-12800,3200,22400] p2 [B0,-25600,3200,32000]")
+        check("D1530 (control) nor is an item with its own height",sg(`<div class=b style="height:350px"></div>`,`<div class=r style="height:30px"></div>`),"2 p0 [B0,0,3200,22400 R3200,0,3200,1920 G7313] p1 [B0,-12800,3200,22400]")
+        check("D1530 (control) a stretched item whose row fits the page is whole",sg(`<div class=b style="height:180px"></div>`,`<div class=r></div>`),"1 p0 [B0,0,3200,11520 R3200,0,3200,11520 G7313]")
     }
 
     // D1452 (B25, P8.1): (1) A FINISHED ITEM OF A SPLIT ROW IS NOUGHT TALL ON

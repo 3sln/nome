@@ -50,7 +50,7 @@
             [nome.round :refer [rd-fp-count rd-fp-at rd-fp-page rd-fp-box
                                 rd-fp-frag rd-fp-inline rd-fp-block
                                 rd-lw-at rd-lw-holds rd-lw-from rd-lw-to rd-lw-home
-                                rd-lw-shift rd-lw-inline rd-lw-rules rd-lw-repeated rd-lw-rule-x
+                                rd-lw-shift rd-lw-inline rd-lw-rules rd-lw-repeated rd-lw-rule-x rd-link-clip-axis
                                 rd-lw-rule-step rd-lw-rule-y rd-lw-rule-h]]
             [nome.fragment :refer [fr-at fr-count fr-push ff-box ff-padding ff-border ff-inline-size ff-block-size ff-mode ff-flow ff-strip-offset ff-strip-size ff-band-start ff-band-size]]
             [nome.geom :refer [gm-width gm-height]]
@@ -2549,9 +2549,13 @@
             (set side (+ side 1))))))
   (return 0))
 
-(defn ^I32 db-overflow-shape [^Cells images ^I32 start ^Cells placed ^Cells frags
-                              ^Cells radii ^Cells colours ^Cells borders ^I32 box ^I32 flags ^I32 q
-                              ^:mut ^Cells path ^:mut ^Cells quad ^:mut ^Cells tape]
+;; D1529: THE OVERFLOW CLIP'S RECTANGLE, one for paint's clip and the link
+;; annotations cut by it: the padding box of the clipping box's placement `q`
+;; (a fragment's own borders where it carries them; a sliced, not cloned,
+;; fragment's sides at its breaks open), unbounded along an axis `flags` does
+;; not clip (1: x only, 2: y only), pushed x y w h onto `out`.
+(defn ^I32 db-clip-rect [^Cells images ^I32 start ^Cells placed ^Cells frags
+                         ^Cells borders ^I32 box ^I32 flags ^I32 q ^:mut ^Cells out]
   (let [^I32 f (rd-fp-at placed q (rd-fp-frag)) ^I32 mode (fr-at frags f (ff-mode))
         ^I32 ax (rd-fp-at placed q (rd-fp-inline)) ^I32 ay (rd-fp-at placed q (rd-fp-block))
         ^I32 aw (gm-width (fr-at frags f (ff-inline-size)) (fr-at frags f (ff-block-size)) mode)
@@ -2559,19 +2563,12 @@
         ^I32 head (ov-cell images start box 3) ^I32 next (ov-next images start q)
         ^I32 clone (ov-cell images start box 2)
         ^:mut ^I32 top (bs-width borders box (bd-top)) ^:mut ^I32 right (bs-width borders box (bd-right))
-        ^:mut ^I32 bottom (bs-width borders box (bd-bottom)) ^:mut ^I32 left (bs-width borders box (bd-left))
-        ^:mut ^I32 joined 0 ^:mut ^I32 offset 0 ^:mut ^I32 walk head ^:mut ^I32 reached 0
-        ^:mut ^I32 wrote 1]
+        ^:mut ^I32 bottom (bs-width borders box (bd-bottom)) ^:mut ^I32 left (bs-width borders box (bd-left))]
     (if (>= (fr-at frags f (ff-border)) 0)
       (do (set top (fr-at frags f (ff-border))) (set right (fr-at frags f (+ (ff-border) 1)))
           (set bottom (fr-at frags f (+ (ff-border) 2))) (set left (fr-at frags f (+ (ff-border) 3)))))
     (if (== clone 0)
-      (do (while (>= walk 0)
-            (let [^I32 wf (rd-fp-at placed walk (rd-fp-frag)) ^I32 size (fr-at frags wf (ff-block-size))]
-              (if (== walk q) (set reached 1))
-              (if (== reached 0) (set offset (+ offset size)))
-              (set joined (+ joined size)) (set walk (ov-next images start walk))))
-          (if (!= head q)
+      (do (if (!= head q)
             (do (if (== mode (wm-horizontal-tb)) (set top 0))
                 (if (== mode (wm-vertical-rl)) (set right 0))
                 (if (and (!= mode (wm-horizontal-tb)) (!= mode (wm-vertical-rl))) (set left 0))))
@@ -2584,7 +2581,30 @@
       (if (== flags 1) (do (set cy -134217728) (set ch 268435455)))
       (if (== flags 2) (do (set cx -134217728) (set cw 268435455)))
       (if (< cw 0) (set cw 0)) (if (< ch 0) (set ch 0))
-      (db-rect path cx cy cw ch) (dl-put-clip tape (ra-nonzero) path))
+      (cells-push out cx) (cells-push out cy) (cells-push out cw) (cells-push out ch)))
+  (return 4))
+
+(defn ^I32 db-overflow-shape [^Cells images ^I32 start ^Cells placed ^Cells frags
+                              ^Cells radii ^Cells colours ^Cells borders ^I32 box ^I32 flags ^I32 q
+                              ^:mut ^Cells path ^:mut ^Cells quad ^:mut ^Cells tape]
+  (let [^I32 f (rd-fp-at placed q (rd-fp-frag)) ^I32 mode (fr-at frags f (ff-mode))
+        ^I32 ax (rd-fp-at placed q (rd-fp-inline)) ^I32 ay (rd-fp-at placed q (rd-fp-block))
+        ^I32 aw (gm-width (fr-at frags f (ff-inline-size)) (fr-at frags f (ff-block-size)) mode)
+        ^I32 ah (gm-height (fr-at frags f (ff-inline-size)) (fr-at frags f (ff-block-size)) mode)
+        ^I32 head (ov-cell images start box 3)
+        ^I32 clone (ov-cell images start box 2)
+        ^Cells rect (new-cells)
+        ^:mut ^I32 joined 0 ^:mut ^I32 offset 0 ^:mut ^I32 walk head ^:mut ^I32 reached 0
+        ^:mut ^I32 wrote 1]
+    (if (and (== clone 0) (== flags 3))
+      (while (>= walk 0)
+        (let [^I32 wf (rd-fp-at placed walk (rd-fp-frag)) ^I32 size (fr-at frags wf (ff-block-size))]
+          (if (== walk q) (set reached 1))
+          (if (== reached 0) (set offset (+ offset size)))
+          (set joined (+ joined size)) (set walk (ov-next images start walk)))))
+    (db-clip-rect images start placed frags borders box flags q rect)
+    (db-rect path (cells-at rect 0) (cells-at rect 1) (cells-at rect 2) (cells-at rect 3))
+    (dl-put-clip tape (ra-nonzero) path)
     ;; A sliced rounded box uses its unbroken outline, intersected with this
     ;; fragment. This preserves curves that extend across the break itself.
     (if (== flags 3)
@@ -2597,6 +2617,102 @@
         (if (== (db-outline radii colours borders box (cp-padding) jx jy jw jh path quad) 1)
           (do (dl-put-clip tape (ra-nonzero) path) (set wrote (+ wrote 1))))))
     (return wrote)))
+
+(defn ^I32 db-floor16 [^I32 v]
+  (if (>= v 0) (return (quot v 16)))
+  (return (- 0 (quot (+ (- 0 v) 15) 16))))
+
+;; D1529: THE BOUNDS OF A BOX'S `clip-path` SHAPE ON A PAGE: the union of
+;; the shape paths `hc-build` recorded for the box's placements on `page`
+;; (`hc-wrap` clips the page's content by their union), pushed x0 y0 x1 y1 in
+;; layout units, the control points' hull rounded out. Answers 0 where the
+;; box has no shape there, 2 where one is an SVG `<clipPath>` mask (bounds not
+;; known here: no cut), else 1.
+(defn ^I32 db-clip-path-bounds [^Cells images ^I32 start ^I32 hcs ^Cells placed ^I32 box ^I32 page
+                                ^:mut ^Cells out]
+  (let [^:mut ^I32 q (ov-cell images start box 3) ^:mut ^I32 any 0
+        ^:mut ^I32 x0 0 ^:mut ^I32 y0 0 ^:mut ^I32 x1 0 ^:mut ^I32 y1 0]
+    (while (>= q 0)
+      (do (if (== (rd-fp-at placed q (rd-fp-page)) page)
+            (let [^I32 at (cells-at images (+ hcs 3 q))]
+              (if (>= at 0)
+                (do (if (!= (cells-at images at) 1) (return 2))
+                    (let [^I32 end (+ at 3 (cells-at images (+ at 2))) ^:mut ^I32 seg (+ at 3)]
+                      (while (< seg end)
+                        (let [^I32 n (cells-at images (+ seg 1)) ^:mut ^I32 k 0]
+                          (while (< (+ k 1) n)
+                            (let [^I32 x (cells-at images (+ seg 2 k)) ^I32 y (cells-at images (+ seg 3 k))]
+                              (if (or (== any 0) (< x x0)) (set x0 x))
+                              (if (or (== any 0) (> x x1)) (set x1 x))
+                              (if (or (== any 0) (< y y0)) (set y0 y))
+                              (if (or (== any 0) (> y y1)) (set y1 y))
+                              (set any 1) (set k (+ k 2))))
+                          (set seg (+ seg 2 n)))))))))
+          (set q (ov-next images start q))))
+    (if (== any 0) (return 0))
+    (cells-push out (db-floor16 x0)) (cells-push out (db-floor16 y0))
+    (cells-push out (- 0 (db-floor16 (- 0 x1)))) (cells-push out (- 0 (db-floor16 (- 0 y1))))
+    (return 1)))
+
+(defn ^I32 db-transformed-above [^Cells images ^I32 start ^Cells placed ^Cells frags ^I32 box ^I32 p]
+  (comment "Whether a box from `box` up its parents (`ov-cell` 0, the chain")
+  (comment "`hc-matrix` composes a clip path's transform from) is transformed.")
+  (let [^:mut ^I32 b box ^:mut ^I32 depth 0]
+    (while (and (>= b 0) (< depth (cells-at images start)))
+      (let [^I32 q (ov-pick images start placed frags b p) ^I32 hp (hp-at images start q)]
+        (if (>= hp 0) (if (== (cells-at images hp) 1) (return 1)))
+        (set b (ov-cell images start b 0)) (set depth (+ depth 1)))))
+  (return 0))
+
+;; D1529 (B25, "What D1502 leaves" (a)): A LINK IS CUT BY THE CLIPS PAINT
+;; DRAWS ITS TEXT THROUGH. Every box from the link's paragraph up its paint
+;; chain (`ov-cell` 4: an absolute box's goes to its containing block, as
+;; `db-overflow` walks it) whose `overflow` clips -- `hidden`, `clip`,
+;; `scroll`, `auto`, or `contain: paint` (D1436) -- cuts the rectangle at
+;; `out` cells `at`..`at`+3 (x y w h, the page area's frame) to its padding
+;; box on the axes it clips (`db-clip-rect`), and every box with a `clip-path`
+;; shape to that shape's bounds (`db-clip-path-bounds`; not one an ancestor's
+;; transform moves, nor an SVG `<clipPath>` reference), as Chrome's PDF writer does
+;; (Skia's `SkPDFDevice::drawAnnotation` intersects the rectangle with the
+;; clip's bounds). A clipping box with no placement on the page shows nothing
+;; there (paint's empty clip), nor does a box an empty transform hides; the
+;; walk stops at a transformed box, whose clips and those above it are in
+;; the transformed space the rectangle is not drawn in. Answers 0 where
+;; nothing is left, else 1. No overflow table (`ov-start` -1): untouched.
+(defn ^:pub ^I32 db-link-clip [^Cells images ^Cells placed ^Cells frags ^Cells borders
+                               ^I32 p ^:mut ^Cells out ^I32 at]
+  (let [^I32 start (ov-start images)]
+    (if (< start 0) (return 1))
+    (let [^Cells rect (new-cells) ^I32 n (cells-at images start) ^I32 hcs (hc-start images)
+          ^I32 page (rd-fp-at placed p (rd-fp-page)) ^I32 moved (hp-at images start 0)
+          ^:mut ^I32 ancestor (rd-fp-at placed p (rd-fp-box)) ^:mut ^I32 depth 0]
+      (while (and (>= ancestor 0) (< depth n))
+        (let [^I32 flags (ov-clip-flags (ov-cell images start ancestor 1))
+              ^:mut ^I32 q -1 ^:mut ^I32 hp -1]
+          (comment "The placement is looked for only where it is read: a")
+          (comment "clipping box's, or any box's where transforms are recorded.")
+          (if (or (> flags 0) (>= moved 0))
+            (do (set q (ov-pick images start placed frags ancestor p))
+                (set hp (hp-at images start q))))
+          (if (>= hp 0)
+            (do (if (== (cells-at images hp) 2) (return 0))
+                (if (== (cells-at images hp) 1) (return 1))))
+          (if (>= hcs 0)
+            (do (cells-drop rect 0)
+                (if (== (db-clip-path-bounds images start hcs placed ancestor page rect) 1)
+                  (if (or (< moved 0) (== (db-transformed-above images start placed frags ancestor p) 0))
+                    (do (if (== (rd-link-clip-axis out at (cells-at rect 0) (cells-at rect 2)) 0) (return 0))
+                        (if (== (rd-link-clip-axis out (+ at 1) (cells-at rect 1) (cells-at rect 3)) 0) (return 0)))))))
+          (if (> flags 0)
+            (do (if (< q 0) (return 0))
+                (cells-drop rect 0)
+                (db-clip-rect images start placed frags borders ancestor flags q rect)
+                (if (== (rd-link-clip-axis out at (cells-at rect 0) (+ (cells-at rect 0) (cells-at rect 2))) 0)
+                  (return 0))
+                (if (== (rd-link-clip-axis out (+ at 1) (cells-at rect 1) (+ (cells-at rect 1) (cells-at rect 3))) 0)
+                  (return 0))))
+          (set ancestor (ov-cell images start ancestor 4)) (set depth (+ depth 1))))))
+  (return 1))
 
 ;; D1435: A LINE-CLAMP CONTAINER CLIPS ITS FLOATS at its unshaped block-end
 ;; content edge (css-overflow-4 5.3.1), and at nothing else: the clip is the

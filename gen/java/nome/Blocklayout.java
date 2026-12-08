@@ -7196,6 +7196,38 @@ public final class Blocklayout {
         }
         return reach;
     }
+    public static int blStretchCut(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells tokens, nome.Port.Cells boxes, int f, int room) {
+        int pageroom = blPageRoom(tokens, boxes);
+        int size = Fragment.frAt(frags, f, Fragment.ffBlockSize());
+        if ((room == Lu.luNone()) || (pageroom == Lu.luNone())) {
+            return 0;
+        }
+        if (room <= 0) {
+            return 0;
+        }
+        if (Fragment.frAt(frags, f, Fragment.ffBreak()) != Fragment.frComplete()) {
+            return 0;
+        }
+        if (Fragment.frAt(frags, f, Fragment.ffBandSize()) >= 0) {
+            return 0;
+        }
+        if ((size > room) && (size > pageroom)) {
+            blBand(frags, links, f, 0, room);
+            return 1;
+        }
+        return 0;
+    }
+    public static int blGridStretched(nome.Port.Cells facts, nome.Port.Cells model, int kid) {
+        // D1530: whether grid item `kid` is stretched along the block axis:
+        // an `auto` height and `align-self` (or its margins) `stretch`.
+        if (blGridBlockAlign(model, kid) != Flexcross.caStretch()) {
+            return 0;
+        }
+        if (Adjoin.afAt(facts, kid, Adjoin.afHeightAuto()) == 0) {
+            return 0;
+        }
+        return 1;
+    }
     public static int blGridRun(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int avail, int room, int upto, int mode, int dir, int bound) {
         // `bl-grid`'s body. With `bound` 1 (D1431) the sizing walk skips the
         // items wholly above the window and stops past the room or a
@@ -7922,6 +7954,13 @@ public final class Blocklayout {
             if (blGridBlockAlign(model, kq) == Flexcross.caStretch()) {
                 if (Adjoin.afAt(facts, kq, Adjoin.afHeightAuto()) == 1) {
                     nome.Port.cellsSet(frags, (fq * Fragment.frStride()) + Fragment.ffBlockSize(), area - (top + bot));
+                    // D1530: and in a grid cut inside its items'
+                    // overflow, sliced where the stretch takes it past
+                    // the room, as `bl-row-item-cut` slices an item
+                    // its own height does (its rows are the area's).
+                    if (gocut == 1) {
+                        blStretchCut(frags, links, tokens, boxes, fq, blRoomLess(blRoomLess(blRowRoom(model, brk, box, room, ebs), y - shift), top + bot));
+                    }
                 }
             }
             // AND ANY OTHER `align-self` (D963) moves the item in
@@ -8104,14 +8143,30 @@ public final class Blocklayout {
         int linked = 0;
         int out = Fragment.frComplete();
         int reach = 0;
+        nome.Port.Cells held = nome.Port.newCells();
         int k = 0;
         while (k < n) {
             int kid = Boxtree.bxKid(boxes, kids, box, k);
             if (Adjoin.afAt(facts, kid, Adjoin.afFlow()) == 1) {
                 if ((blTokenAt(tokens, kid) >= 0) || (blRowSliceIn(tokens, boxes, kid) > 0)) {
                     int yin = blRowSliceIn(tokens, boxes, kid);
-                    int f = blRowItemCut(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, rowroom, 1, mode, dir);
+                    int stretched = 0;
+                    int f = -1;
+                    if (yin > 0) {
+                        stretched = blGridStretched(facts, model, kid);
+                    }
+                    if (stretched == 1) {
+                        f = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, Lu.luNone(), -1, Breaks.bkTypePage(), mode, dir);
+                    } else {
+                        f = blRowItemCut(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, rowroom, 1, mode, dir);
+                    }
                     int r = (ebs + blItemReach(frags, links, results, model, f)) - yin;
+                    // D1530: a stretched slice is stretched and banded
+                    // below, once its siblings' rests are known.
+                    if (stretched == 1) {
+                        nome.Port.cellsPush(held, linked);
+                        nome.Port.cellsPush(held, yin);
+                    }
                     blGridOrthoStretch(frags, model, kid, f);
                     blBuffer(kidbuf, f, eis + (blGridCell(model, box, kid, bmGridX()) + blMargin(bmAt(model, kid, bmMarginInlineStart()))), ebs - yin);
                     if (blRowStops(frags, f) == 1) {
@@ -8124,6 +8179,52 @@ public final class Blocklayout {
                 }
             }
             k += 1;
+        }
+        // D1530: each stretched slice to the furthest a sibling sharing a
+        // row of its area reaches here (its own content's size at least),
+        // shown from where the last page's band ended.
+        int h = 0;
+        while (h < nome.Port.cellsLen(held)) {
+            int q = nome.Port.cellsAt(held, h);
+            int yin = nome.Port.cellsAt(held, h + 1);
+            int at = kmark + (q * 3);
+            int f = nome.Port.cellsAt(kidbuf, at);
+            int kid = Fragment.frAt(frags, f, Fragment.ffBox());
+            int y = nome.Port.cellsAt(kidbuf, at + 2);
+            int r0 = blGridCell(model, box, kid, bmGridRow());
+            int r1 = r0 + blGridCell(model, box, kid, bmGridRows());
+            int whole = Fragment.frAt(frags, f, Fragment.ffBlockSize());
+            int j = 0;
+            while (j < linked) {
+                if (j != q) {
+                    int g = nome.Port.cellsAt(kidbuf, kmark + (j * 3));
+                    int gk = Fragment.frAt(frags, g, Fragment.ffBox());
+                    int g0 = blGridCell(model, box, gk, bmGridRow());
+                    int g1 = g0 + blGridCell(model, box, gk, bmGridRows());
+                    int gend = nome.Port.cellsAt(kidbuf, (kmark + (j * 3)) + 2) + Fragment.frAt(frags, g, Fragment.ffBlockSize());
+                    if ((g0 < r1) && (r0 < g1)) {
+                        if ((gend - y) > whole) {
+                            whole = gend - y;
+                        }
+                    }
+                }
+                j += 1;
+            }
+            nome.Port.cellsSet(frags, (f * Fragment.frStride()) + Fragment.ffBlockSize(), whole);
+            if ((y + whole) > reach) {
+                reach = y + whole;
+            }
+            int hi = whole;
+            if (rowroom != Lu.luNone()) {
+                if ((yin + rowroom) < whole) {
+                    hi = yin + rowroom;
+                }
+            }
+            blBand(frags, links, f, yin, hi);
+            if (blRowStops(frags, f) == 1) {
+                out = blGridCutToken();
+            }
+            h += 2;
         }
         int span = blFlush(links, kidbuf, kmark, frags, facts, box, isize);
         int ebe = blEdgeEnd(model, brk, box, out);

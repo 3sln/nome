@@ -1,0 +1,19 @@
+RED no link clip call: 1 fixture lines differ [9]
+RED overflow clip: x axis not cut: 13 fixture lines differ [0, 2, 3, 4, 6, 9]
+RED overflow clip: y axis not cut: 2 fixture lines differ [7, 8]
+BUILD-FAIL clip rect ignores borders: # nome/dlbuild
+dlbuild/dlbuild.go:3246:6: right declared and not used
+dlbuild/dlbuild.go:3248:6: left declared and not used
+
+RED emptied link kept: 1 fixture lines differ [9]
+RED clip-path not read: 5 fixture lines differ [5, 14, 15, 16, 18]
+RED clip-path under a transform read: 1 fixture lines differ [17]
+RED abspos chain by parent, not containing block: 1 fixture lines differ [12]
+RED no stretch cut: 3 fixture lines differ [26, 27, 28]
+RED continuation not stretched again: 3 fixture lines differ [26, 27, 28]
+RED continuation band not cut at the room: 1 fixture lines differ [28]
+SURVIVED stretched cut ignores align-self: 0 fixture lines differ []
+DONE
+RED clip rect ignores inline borders: 1 fixture lines differ [6]
+RED stretched cut ignores align-self: 2 fixture lines differ [33, 35]
+DONE

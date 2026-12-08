@@ -2550,7 +2550,10 @@ continuations having spent it (`gkeep`, `bl-grid-kept`) -- so the grid app
 shell `body { display: grid; grid-template-rows: auto 1fr }` paginates. In such
 a cut grid or flex row an item no page holds that cannot break (its own
 `height: 350px`) is sliced at the room and shown from the slice's end on the
-next page (`bl-row-item-cut`). An `auto`-height flex or grid container whose
+next page (`bl-row-item-cut`), and so is a stretched `auto`-height item the
+stretch takes past the room, stretched again on the continuation to the
+furthest a sibling sharing its rows reaches there (D1530, `bl-stretch-cut`).
+An `auto`-height flex or grid container whose
 item overflows past the page keeps the height its layout gave it (D1528,
 `bl-auto-cut`; a consumed cell above nought marks its spent continuation).
 Floats, absolutely positioned and inline-level boxes, the root,
@@ -3051,6 +3054,11 @@ are additions rather than rewrites.
   box on a page it reaches) and to the page box, and not written where
   nothing is left -- as paint clips the run and as Chrome's PDF writer does
   (Skia intersects the rectangle with the clip and drops an empty one).
+  And cut by the clips paint draws its text through (D1529,
+  `db-link-clip`): the padding box of every box up its paint chain whose
+  `overflow` clips (or `contain: paint`), on the axes it clips, and the
+  bounds of a `clip-path` shape -- up to a transformed box, whose space the
+  rectangle is not drawn in.
   Outlines come from css-content-3's
   `bookmark-level`, and "from headings" is nome's user-agent sheet giving
   `h1`–`h6` levels 1–6 after HTML's own rules — so an author's `bookmark-level`

@@ -6058,7 +6058,7 @@
         (set p (- p 1))))
     (return count)))
 
-(defn ^I32 rd-link-clip-axis [^:mut ^Cells out ^I32 at ^I32 lo ^I32 hi]
+(defn ^:pub ^I32 rd-link-clip-axis [^:mut ^Cells out ^I32 at ^I32 lo ^I32 hi]
   (comment "Clip the rectangle's axis at `out` cells `at` (start) and `at`+2")
   (comment "(extent, either sign) to [lo, hi), written start first with a")
   (comment "non-negative extent. Answers 0 where nothing of a rectangle that")
@@ -6140,13 +6140,13 @@
       (cells-push out (- i1 i0))))
   (return 0))
 
-(defn ^:pub ^I32 rd-place-link-visits [^Cells frags ^Cells placed ^Cells windows ^Cells links
-                                        ^:mut ^Cells out]
-  (comment "Every link rectangle on its page, in the original link and")
-  (comment "placement order. Visits only the linked paragraph's placements.")
-  (comment "Each is cut to its fragment's visible band (`rd-link-band`) and")
-  (comment "left out where none of it shows.")
+(defn ^:pub ^I32 rd-place-link-rows [^Cells frags ^Cells placed ^Cells windows ^Cells links
+                                     ^:mut ^Cells out ^:mut ^Cells which]
+  (comment "`rd-place-link-visits`, and D1529: each row's placement pushed")
+  (comment "onto `which`, one a row, so emission can cut the row by the")
+  (comment "clips paint draws that placement through (`db-link-clip`).")
   (cells-drop out 0)
+  (cells-drop which 0)
   (let [^I32 rows (quot (cells-len links) (rd-link-stride))
         ^Cells heads (new-cells) ^Cells next (new-cells)
         ^:mut ^I32 r 0 ^:mut ^I32 visits 0]
@@ -6171,10 +6171,19 @@
                                     (+ (cells-at links (+ at 3)) (rd-lw-at windows p (rd-lw-shift)))
                                     (cells-at links (+ at 4)) (cells-at links (+ at 5)) out)
                   (if (== (rd-link-band frags placed p out (+ row 2)) 0)
-                    (cells-drop out row))))
+                    (cells-drop out row)
+                    (cells-push which p))))
               (set p (cells-at next p))))
         (set r (+ r 1))))
     (return visits)))
+
+(defn ^:pub ^I32 rd-place-link-visits [^Cells frags ^Cells placed ^Cells windows ^Cells links
+                                        ^:mut ^Cells out]
+  (comment "Every link rectangle on its page, in the original link and")
+  (comment "placement order. Visits only the linked paragraph's placements.")
+  (comment "Each is cut to its fragment's visible band (`rd-link-band`) and")
+  (comment "left out where none of it shows.")
+  (return (rd-place-link-rows frags placed windows links out (new-cells))))
 
 (defn ^:pub ^I32 rd-place-links [^Cells frags ^Cells placed ^Cells windows ^Cells links
                                 ^:mut ^Cells out]

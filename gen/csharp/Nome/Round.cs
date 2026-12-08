@@ -6027,7 +6027,7 @@ public static class Round {
         }
         return count;
     }
-    internal static int RdLinkClipAxis(nome.Port.Cells @out, int at, int lo, int hi) {
+    public static int RdLinkClipAxis(nome.Port.Cells @out, int at, int lo, int hi) {
         // Clip the rectangle's axis at `out` cells `at` (start) and `at`+2
         // (extent, either sign) to [lo, hi), written start first with a
         // non-negative extent. Answers 0 where nothing of a rectangle that
@@ -6129,12 +6129,12 @@ public static class Round {
         nome.Port.CellsPush(@out, i1 - i0);
         return 0;
     }
-    public static int RdPlaceLinkVisits(nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells links, nome.Port.Cells @out) {
-        // Every link rectangle on its page, in the original link and
-        // placement order. Visits only the linked paragraph's placements.
-        // Each is cut to its fragment's visible band (`rd-link-band`) and
-        // left out where none of it shows.
+    public static int RdPlaceLinkRows(nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells links, nome.Port.Cells @out, nome.Port.Cells which) {
+        // `rd-place-link-visits`, and D1529: each row's placement pushed
+        // onto `which`, one a row, so emission can cut the row by the
+        // clips paint draws that placement through (`db-link-clip`).
         nome.Port.CellsDrop(@out, 0);
+        nome.Port.CellsDrop(which, 0);
         int rows = nome.Port.CellsLen(links) / RdLinkStride();
         nome.Port.Cells heads = nome.Port.NewCells();
         nome.Port.Cells next = nome.Port.NewCells();
@@ -6160,6 +6160,8 @@ public static class Round {
                     RdLinkPhysical(frags, placed, p, nome.Port.CellsAt(links, at + 2) + RdLwInline(windows, p), nome.Port.CellsAt(links, at + 3) + RdLwAt(windows, p, RdLwShift()), nome.Port.CellsAt(links, at + 4), nome.Port.CellsAt(links, at + 5), @out);
                     if (RdLinkBand(frags, placed, p, @out, row + 2) == 0) {
                         nome.Port.CellsDrop(@out, row);
+                    } else {
+                        nome.Port.CellsPush(which, p);
                     }
                 }
                 p = nome.Port.CellsAt(next, p);
@@ -6167,6 +6169,13 @@ public static class Round {
             r += 1;
         }
         return visits;
+    }
+    public static int RdPlaceLinkVisits(nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells links, nome.Port.Cells @out) {
+        // Every link rectangle on its page, in the original link and
+        // placement order. Visits only the linked paragraph's placements.
+        // Each is cut to its fragment's visible band (`rd-link-band`) and
+        // left out where none of it shows.
+        return RdPlaceLinkRows(frags, placed, windows, links, @out, nome.Port.NewCells());
     }
     public static int RdPlaceLinks(nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells links, nome.Port.Cells @out) {
         RdPlaceLinkVisits(frags, placed, windows, links, @out);

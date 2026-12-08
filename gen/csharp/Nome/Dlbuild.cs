@@ -3025,7 +3025,7 @@ public static class Dlbuild {
         }
         return 0;
     }
-    internal static int DbOverflowShape(nome.Port.Cells images, int start, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells radii, nome.Port.Cells colours, nome.Port.Cells borders, int box, int flags, int q, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
+    internal static int DbClipRect(nome.Port.Cells images, int start, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells borders, int box, int flags, int q, nome.Port.Cells @out) {
         int f = Round.RdFpAt(placed, q, Round.RdFpFrag());
         int mode = Fragment.FrAt(frags, f, Fragment.FfMode());
         int ax = Round.RdFpAt(placed, q, Round.RdFpInline());
@@ -3039,11 +3039,6 @@ public static class Dlbuild {
         int right = BsWidth(borders, box, Border.BdRight());
         int bottom = BsWidth(borders, box, Border.BdBottom());
         int left = BsWidth(borders, box, Border.BdLeft());
-        int joined = 0;
-        int offset = 0;
-        int walk = head;
-        int reached = 0;
-        int wrote = 1;
         if (Fragment.FrAt(frags, f, Fragment.FfBorder()) >= 0) {
             top = Fragment.FrAt(frags, f, Fragment.FfBorder());
             right = Fragment.FrAt(frags, f, Fragment.FfBorder() + 1);
@@ -3051,18 +3046,6 @@ public static class Dlbuild {
             left = Fragment.FrAt(frags, f, Fragment.FfBorder() + 3);
         }
         if (clone == 0) {
-            while (walk >= 0) {
-                int wf = Round.RdFpAt(placed, walk, Round.RdFpFrag());
-                int size = Fragment.FrAt(frags, wf, Fragment.FfBlockSize());
-                if (walk == q) {
-                    reached = 1;
-                }
-                if (reached == 0) {
-                    offset += size;
-                }
-                joined += size;
-                walk = Overflowpaint.OvNext(images, start, walk);
-            }
             if (head != q) {
                 if (mode == Wm.WmHorizontalTb()) {
                     top = 0;
@@ -3104,7 +3087,43 @@ public static class Dlbuild {
         if (ch < 0) {
             ch = 0;
         }
-        DbRect(path, cx, cy, cw, ch);
+        nome.Port.CellsPush(@out, cx);
+        nome.Port.CellsPush(@out, cy);
+        nome.Port.CellsPush(@out, cw);
+        nome.Port.CellsPush(@out, ch);
+        return 4;
+    }
+    internal static int DbOverflowShape(nome.Port.Cells images, int start, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells radii, nome.Port.Cells colours, nome.Port.Cells borders, int box, int flags, int q, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
+        int f = Round.RdFpAt(placed, q, Round.RdFpFrag());
+        int mode = Fragment.FrAt(frags, f, Fragment.FfMode());
+        int ax = Round.RdFpAt(placed, q, Round.RdFpInline());
+        int ay = Round.RdFpAt(placed, q, Round.RdFpBlock());
+        int aw = Geom.GmWidth(Fragment.FrAt(frags, f, Fragment.FfInlineSize()), Fragment.FrAt(frags, f, Fragment.FfBlockSize()), mode);
+        int ah = Geom.GmHeight(Fragment.FrAt(frags, f, Fragment.FfInlineSize()), Fragment.FrAt(frags, f, Fragment.FfBlockSize()), mode);
+        int head = Overflowpaint.OvCell(images, start, box, 3);
+        int clone = Overflowpaint.OvCell(images, start, box, 2);
+        nome.Port.Cells rect = nome.Port.NewCells();
+        int joined = 0;
+        int offset = 0;
+        int walk = head;
+        int reached = 0;
+        int wrote = 1;
+        if ((clone == 0) && (flags == 3)) {
+            while (walk >= 0) {
+                int wf = Round.RdFpAt(placed, walk, Round.RdFpFrag());
+                int size = Fragment.FrAt(frags, wf, Fragment.FfBlockSize());
+                if (walk == q) {
+                    reached = 1;
+                }
+                if (reached == 0) {
+                    offset += size;
+                }
+                joined += size;
+                walk = Overflowpaint.OvNext(images, start, walk);
+            }
+        }
+        DbClipRect(images, start, placed, frags, borders, box, flags, q, rect);
+        DbRect(path, nome.Port.CellsAt(rect, 0), nome.Port.CellsAt(rect, 1), nome.Port.CellsAt(rect, 2), nome.Port.CellsAt(rect, 3));
         Displaylist.DlPutClip(tape, Raster.RaNonzero(), path);
         if (flags == 3) {
             int jx = ax;
@@ -3130,6 +3149,143 @@ public static class Dlbuild {
             }
         }
         return wrote;
+    }
+    internal static int DbFloor16(int v) {
+        if (v >= 0) {
+            return v / 16;
+        }
+        return 0 - (((0 - v) + 15) / 16);
+    }
+    internal static int DbClipPathBounds(nome.Port.Cells images, int start, int hcs, nome.Port.Cells placed, int box, int page, nome.Port.Cells @out) {
+        int q = Overflowpaint.OvCell(images, start, box, 3);
+        int any = 0;
+        int x0 = 0;
+        int y0 = 0;
+        int x1 = 0;
+        int y1 = 0;
+        while (q >= 0) {
+            if (Round.RdFpAt(placed, q, Round.RdFpPage()) == page) {
+                int at = nome.Port.CellsAt(images, hcs + 3 + q);
+                if (at >= 0) {
+                    if (nome.Port.CellsAt(images, at) != 1) {
+                        return 2;
+                    }
+                    int end = at + 3 + nome.Port.CellsAt(images, at + 2);
+                    int seg = at + 3;
+                    while (seg < end) {
+                        int n = nome.Port.CellsAt(images, seg + 1);
+                        int k = 0;
+                        while ((k + 1) < n) {
+                            int x = nome.Port.CellsAt(images, seg + 2 + k);
+                            int y = nome.Port.CellsAt(images, seg + 3 + k);
+                            if ((any == 0) || (x < x0)) {
+                                x0 = x;
+                            }
+                            if ((any == 0) || (x > x1)) {
+                                x1 = x;
+                            }
+                            if ((any == 0) || (y < y0)) {
+                                y0 = y;
+                            }
+                            if ((any == 0) || (y > y1)) {
+                                y1 = y;
+                            }
+                            any = 1;
+                            k += 2;
+                        }
+                        seg = seg + 2 + n;
+                    }
+                }
+            }
+            q = Overflowpaint.OvNext(images, start, q);
+        }
+        if (any == 0) {
+            return 0;
+        }
+        nome.Port.CellsPush(@out, DbFloor16(x0));
+        nome.Port.CellsPush(@out, DbFloor16(y0));
+        nome.Port.CellsPush(@out, 0 - DbFloor16(0 - x1));
+        nome.Port.CellsPush(@out, 0 - DbFloor16(0 - y1));
+        return 1;
+    }
+    internal static int DbTransformedAbove(nome.Port.Cells images, int start, nome.Port.Cells placed, nome.Port.Cells frags, int box, int p) {
+        // Whether a box from `box` up its parents (`ov-cell` 0, the chain
+        // `hc-matrix` composes a clip path's transform from) is transformed.
+        int b = box;
+        int depth = 0;
+        while ((b >= 0) && (depth < nome.Port.CellsAt(images, start))) {
+            int q = Overflowpaint.OvPick(images, start, placed, frags, b, p);
+            int hp = Transformpaint.HpAt(images, start, q);
+            if (hp >= 0) {
+                if (nome.Port.CellsAt(images, hp) == 1) {
+                    return 1;
+                }
+            }
+            b = Overflowpaint.OvCell(images, start, b, 0);
+            depth += 1;
+        }
+        return 0;
+    }
+    public static int DbLinkClip(nome.Port.Cells images, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells borders, int p, nome.Port.Cells @out, int at) {
+        int start = Overflowpaint.OvStart(images);
+        if (start < 0) {
+            return 1;
+        }
+        nome.Port.Cells rect = nome.Port.NewCells();
+        int n = nome.Port.CellsAt(images, start);
+        int hcs = Clipeffect.HcStart(images);
+        int page = Round.RdFpAt(placed, p, Round.RdFpPage());
+        int moved = Transformpaint.HpAt(images, start, 0);
+        int ancestor = Round.RdFpAt(placed, p, Round.RdFpBox());
+        int depth = 0;
+        while ((ancestor >= 0) && (depth < n)) {
+            int flags = Overflowpaint.OvClipFlags(Overflowpaint.OvCell(images, start, ancestor, 1));
+            int q = -1;
+            int hp = -1;
+            // The placement is looked for only where it is read: a
+            // clipping box's, or any box's where transforms are recorded.
+            if ((flags > 0) || (moved >= 0)) {
+                q = Overflowpaint.OvPick(images, start, placed, frags, ancestor, p);
+                hp = Transformpaint.HpAt(images, start, q);
+            }
+            if (hp >= 0) {
+                if (nome.Port.CellsAt(images, hp) == 2) {
+                    return 0;
+                }
+                if (nome.Port.CellsAt(images, hp) == 1) {
+                    return 1;
+                }
+            }
+            if (hcs >= 0) {
+                nome.Port.CellsDrop(rect, 0);
+                if (DbClipPathBounds(images, start, hcs, placed, ancestor, page, rect) == 1) {
+                    if ((moved < 0) || (DbTransformedAbove(images, start, placed, frags, ancestor, p) == 0)) {
+                        if (Round.RdLinkClipAxis(@out, at, nome.Port.CellsAt(rect, 0), nome.Port.CellsAt(rect, 2)) == 0) {
+                            return 0;
+                        }
+                        if (Round.RdLinkClipAxis(@out, at + 1, nome.Port.CellsAt(rect, 1), nome.Port.CellsAt(rect, 3)) == 0) {
+                            return 0;
+                        }
+                    }
+                }
+            }
+            if (flags > 0) {
+                if (q < 0) {
+                    return 0;
+                }
+                nome.Port.CellsDrop(rect, 0);
+                DbClipRect(images, start, placed, frags, borders, ancestor, flags, q, rect);
+                if (Round.RdLinkClipAxis(@out, at, nome.Port.CellsAt(rect, 0), nome.Port.CellsAt(rect, 0) + nome.Port.CellsAt(rect, 2)) == 0) {
+                    return 0;
+                }
+                if (Round.RdLinkClipAxis(@out, at + 1, nome.Port.CellsAt(rect, 1), nome.Port.CellsAt(rect, 1) + nome.Port.CellsAt(rect, 3)) == 0) {
+                    return 0;
+                }
+            }
+            ancestor = Overflowpaint.OvCell(images, start, ancestor, 4);
+            depth += 1;
+        }
+        return 1;
     }
     internal static int DbClampClip(nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells borders, int box, int q, nome.Port.Cells path, nome.Port.Cells tape) {
         int f = Round.RdFpAt(placed, q, Round.RdFpFrag());

@@ -6129,12 +6129,12 @@ public final class Round {
         nome.Port.cellsPush(out, i1 - i0);
         return 0;
     }
-    public static int rdPlaceLinkVisits(nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells links, nome.Port.Cells out) {
-        // Every link rectangle on its page, in the original link and
-        // placement order. Visits only the linked paragraph's placements.
-        // Each is cut to its fragment's visible band (`rd-link-band`) and
-        // left out where none of it shows.
+    public static int rdPlaceLinkRows(nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells links, nome.Port.Cells out, nome.Port.Cells which) {
+        // `rd-place-link-visits`, and D1529: each row's placement pushed
+        // onto `which`, one a row, so emission can cut the row by the
+        // clips paint draws that placement through (`db-link-clip`).
         nome.Port.cellsDrop(out, 0);
+        nome.Port.cellsDrop(which, 0);
         int rows = nome.Port.cellsLen(links) / rdLinkStride();
         nome.Port.Cells heads = nome.Port.newCells();
         nome.Port.Cells next = nome.Port.newCells();
@@ -6160,6 +6160,8 @@ public final class Round {
                     rdLinkPhysical(frags, placed, p, nome.Port.cellsAt(links, at + 2) + rdLwInline(windows, p), nome.Port.cellsAt(links, at + 3) + rdLwAt(windows, p, rdLwShift()), nome.Port.cellsAt(links, at + 4), nome.Port.cellsAt(links, at + 5), out);
                     if (rdLinkBand(frags, placed, p, out, row + 2) == 0) {
                         nome.Port.cellsDrop(out, row);
+                    } else {
+                        nome.Port.cellsPush(which, p);
                     }
                 }
                 p = nome.Port.cellsAt(next, p);
@@ -6167,6 +6169,13 @@ public final class Round {
             r += 1;
         }
         return visits;
+    }
+    public static int rdPlaceLinkVisits(nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells links, nome.Port.Cells out) {
+        // Every link rectangle on its page, in the original link and
+        // placement order. Visits only the linked paragraph's placements.
+        // Each is cut to its fragment's visible band (`rd-link-band`) and
+        // left out where none of it shows.
+        return rdPlaceLinkRows(frags, placed, windows, links, out, nome.Port.newCells());
     }
     public static int rdPlaceLinks(nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells links, nome.Port.Cells out) {
         rdPlaceLinkVisits(frags, placed, windows, links, out);
