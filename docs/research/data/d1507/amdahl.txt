@@ -1,0 +1,24 @@
+
+## rust: Amdahl fit wall(k) = a + b/k on the min walls; Chrome from cp5 per-doc CPU (not rerun)
+| workload | a serial s | b parallel s | serial share of t1 | cap at infinite threads | Chrome ms/doc | nome t1 CPU ms/doc | x Chrome (t1 CPU) | nome t8 wall ms/doc | Chrome CPU / nome t8 wall |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| mixed | 0.988 | -0.032 | 103% | 0.97x | 85.8 | 4.8 | 17.97x | 5.0 | 17.24x |
+| invoices | 0.628 | 0.014 | 98% | 1.02x | 92.0 | 6.3 | 14.50x | 6.3 | 14.57x |
+| chromediff | 0.965 | 0.103 | 90% | 1.11x | 83.7 | 14.5 | 5.75x | 13.4 | 6.24x |
+| book12 | 0.194 | 0.144 | 57% | 1.74x | 379.8 | 333.5 | 1.14x | 211.6 | 1.80x |
+| book48 | 0.721 | 0.578 | 55% | 1.80x | 1365.8 | 1293.6 | 1.06x | 803.6 | 1.70x |
+| book192 | 2.989 | 2.383 | 56% | 1.80x | 6089.3 | 5359.1 | 1.14x | 3296.8 | 1.85x |
+| realistic12 | 0.423 | 0.206 | 67% | 1.49x | 320.0 | 622.4 | 0.51x | 451.8 | 0.71x |
+| realistic48 | 1.716 | 0.902 | 66% | 1.53x | 1257.9 | 2606.4 | 0.48x | 1832.0 | 0.69x |
+
+## go: Amdahl fit wall(k) = a + b/k on the min walls; Chrome from cp5 per-doc CPU (not rerun)
+| workload | a serial s | b parallel s | serial share of t1 | cap at infinite threads | Chrome ms/doc | nome t1 CPU ms/doc | x Chrome (t1 CPU) | nome t8 wall ms/doc | Chrome CPU / nome t8 wall |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| mixed | 1.457 | 0.022 | 98% | 1.02x | 85.8 | 7.5 | 11.43x | 7.3 | 11.77x |
+| invoices | 0.932 | 0.022 | 98% | 1.02x | 91.9 | 9.7 | 9.50x | 9.4 | 9.83x |
+| chromediff | 1.375 | 0.136 | 91% | 1.10x | 83.8 | 21.4 | 3.91x | 19.3 | 4.34x |
+| book12 | 0.328 | 0.213 | 61% | 1.65x | 380.1 | 538.6 | 0.71x | 359.3 | 1.06x |
+| book48 | 1.181 | 0.868 | 58% | 1.73x | 1366.0 | 2056.1 | 0.66x | 1307.1 | 1.05x |
+| book192 | 4.868 | 3.619 | 57% | 1.74x | 6124.6 | 8529.7 | 0.72x | 5388.8 | 1.14x |
+| realistic12 | 0.757 | 0.314 | 71% | 1.42x | 321.4 | 1080.6 | 0.30x | 797.9 | 0.40x |
+| realistic48 | 2.916 | 1.307 | 69% | 1.45x | 1267.8 | 4251.6 | 0.30x | 3089.7 | 0.41x |

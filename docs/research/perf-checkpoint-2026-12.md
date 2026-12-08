@@ -1161,3 +1161,310 @@ count. At 8 threads the whole render's wall time falls 12.0% on book48 and
 13.2% on book192 against main (about half each from D1500 and D1501) and
 3.3% on realistic48 (medians, 12/4/6 interleaved rounds). Raw numbers are in
 [data/d1500/](data/d1500/).
+
+## 16. Perf checkpoint 6b: after BA10 and PP (D1507)
+
+The checkpoint after the BA10 slices (D1470, D1471, D1475, D1490) and the PP
+track (D1472, D1479-D1481, D1487, D1496, D1498, D1500, D1501) on main
+fbd2fe0d, measured on Go and Rust at one thread and at 2, 4 and 8 executor
+threads, and on the Node Wasm module serial and threaded. Chrome was not
+rerun; its per-document CPU is checkpoint 5's (Chrome 158, §1 of
+[perf-checkpoint-2026-11b.md](perf-checkpoint-2026-11b.md)).
+
+**Result.**
+
+- **Serial** (no executor, CPU): since checkpoint 5 (D1389) the Rust books
+  are 10-13% faster (book48 262 -> 297 pages/s, book192 259 -> 287) and the
+  Go books 14-20% (book48 155 -> 187, book192 158 -> 180). Realistic books
+  gain 0-8% (Rust 144 -> 151 pages/s at 48 chapters, Go 86 -> 93), mixed and
+  invoices 3-22%. Against the start of December (D1425) the books gain 4-5%
+  (Rust) and 7-8% (Go) in instructions; small documents move -4% to +1%, the
+  realistic books 0 (Go) to +1.7% (Rust, not bisected).
+- **Scaling in pages is linear.** Serial CPU per page on the three stock
+  books is 3.47, 3.37 and 3.48 ms (Rust) and 5.62, 5.35 and 5.56 ms (Go) at 12,
+  48 and 192 chapters; at 8 threads 2.21, 2.09 and 2.15 ms of wall per page
+  (Rust).
+- **At 8 threads** a book renders 1.62-1.63x faster than serial in Rust
+  (book48 1.302 -> 0.804 s, 478 pages/s; book192 5.374 -> 3.297 s, 466
+  pages/s) and 1.57-1.58x in Go (294 and 285 pages/s), for 8-11% more CPU in
+  Rust and 7-20% in Go. In Node Wasm the threaded module is 2.16x (book48)
+  and 1.93x (book192) the serial one (§16.4). Realistic books gain 1.43x
+  (Rust) and 1.37x (Go). Small documents gain nothing from threads, as
+  designed: their unit is the document.
+- **Against D1389's serial CPU** a book at 8 threads is 1.8-1.9x faster
+  (Rust book48 1.466 -> 0.804 s, book192 5.93 -> 3.30 s; Go 2.48 -> 1.31 s
+  and 9.72 -> 5.39 s) and realistic48 1.5x.
+- **Goals.** Small documents are past SPEC §1.3's 10x on Rust (mixed 18.0x,
+  invoices 14.5x Chrome's CPU per document) and at it on Go (11.4x, 9.5x).
+  Books are at 1.06-1.14x Chrome serially in Rust and 0.66-0.72x in Go: about
+  half of §1.3's 2x target. Realistic books are at 0.48-0.51x (Rust) and
+  0.30x (Go). `path-to-10x.md`'s 1k pages/s serial target is at 29% (Rust
+  books 287-297 pages/s). SPEC §1.3 states no number that is now wrong (its
+  10x is a measurement and still holds, its 2x and 4x are targets), so it is
+  unchanged.
+- **What is left is serial.** An Amdahl fit of the four wall times puts 55-58%
+  of a book's serial time outside the executor, and 66-71% of a realistic
+  book's, so no thread count passes about 1.8x (books) and 1.5x (realistic);
+  the remainder is §16.5.
+
+### 16.1 Method
+
+- **Builds.** Three driver trees from `git archive`: D1389's commit 0e0e309f,
+  D1425's 6fbcc485 (checkpoint 6's end, 2026-12-01) and fbd2fe0d, assembled
+  like `kin/scripts/driver` does (`data/d1507/mkdrv.sh`, Go and Rust only).
+  The two frozen trees use their own commits' `native.sh` harnesses; for
+  fbd2fe0d the same harness reads `NOME_THREADS=k` and calls `cfg.threads(k)`
+  (`cfg.Threads(k)` in Go), and counts process CPU instead of thread CPU
+  (`multi.rs`, `multigo.go`), built with the driver's release flags and a
+  `GOCACHE` under the worktree. With no `NOME_THREADS` it is the frozen
+  harness's flow with no executor, the serial default: that is "1 thread".
+- **Runs.** `bench/path10x/compare.py`, one warm-up and five alternating
+  rounds, the six builds of one workload interleaved (D1389, D1425, then 1, 2,
+  4, 8 threads), Rust then Go. Instructions are `/usr/bin/time -l`'s retired
+  count. The workloads are `workloads.py`'s: mixed (200), invoices (100),
+  chromediff (73), books 12/48/192 and realistic 12/48. Every cell kept its
+  page count and byte total across rounds and thread counts (compare.py
+  asserts it).
+- **Wasm.** `kin/scripts/wasm --build-only` with `NOME_WASM_THREADS=1`, then a
+  Node 24 script that loads the serial module once and the threaded module at
+  2, 4 and 8 threads, and renders each of four rounds interleaved (reversed on
+  odd rounds) after one warm-up round. One PDF hash across all four counts.
+- **Load and spread.** The machine has 10 cores and its 1-minute load was 7-14
+  throughout, so 8 threads were never 8 free cores: every speedup here is a
+  lower bound. Instructions repeat to 0.2-0.5% (Rust) and 0.1-1.6% (Go, the
+  collector). Walls are reported as the minimum of five (the medians are in
+  the raw files): the median runs 0-8% above the minimum, except Go book48 at
+  4 threads (median 2.20 s, minimum 1.38 s, one load spike) and Go book192
+  serial (10.7 s median, 8.5 s minimum). Pages/s is pages over the minimum
+  CPU (serial) or the minimum wall (threads). Raw samples, scripts and the
+  tables are in [data/d1507/](data/d1507/).
+- **Profile.** D1500's `instrument.py` over the generated Rust, with the
+  timers changed to main-thread wall clock (a worker's calls are skipped, so
+  a function's time is what the calling thread spent in it, waiting on its
+  jobs included) and one more timer around the executor's `run` (`PAR_FOR`,
+  `data/d1507/patch.py`). Four rounds at 1 and 8 threads. The timers and the
+  sitting's load added 20-35% to the wall (book48 1.29 s at 8 threads against
+  0.80 s uninstrumented), so the shares below are shares of the instrumented
+  wall.
+
+### 16.2 Instructions and serial throughput
+
+Median retired instructions (G) of five rounds. "vs" is the change in
+instructions against D1389 and against D1425.
+
+| Workload | Pages | Go D1389 | Go D1425 | Go HEAD | Go vs | Rust D1389 | Rust D1425 | Rust HEAD | Rust vs |
+|---|---:|---:|---:|---:|---|---:|---:|---:|---|
+| mixed | 208 | 23.582 | 20.631 | 20.085 | -14.8% / -2.6% | 13.879 | 12.315 | 12.287 | -11.5% / -0.2% |
+| invoices | 108 | 16.677 | 13.782 | 13.248 | -20.6% / -3.9% | 9.663 | 8.058 | 7.999 | -17.2% / -0.7% |
+| chromediff | 93 | 23.055 | 20.575 | 20.593 | -10.7% / +0.1% | 13.863 | 12.775 | 12.904 | -6.9% / +1.0% |
+| book12 | 96 | 8.794 | 8.103 | 7.542 | -14.2% / -6.9% | 5.172 | 4.769 | 4.573 | -11.6% / -4.1% |
+| book48 | 384 | 34.514 | 31.693 | 29.201 | -15.4% / -7.9% | 20.418 | 18.747 | 17.836 | -12.6% / -4.9% |
+| book192 | 1536 | 138.394 | 129.537 | 120.412 | -13.0% / -7.0% | 82.259 | 76.804 | 73.556 | -10.6% / -4.2% |
+| realistic12 | 101 | 16.402 | 15.569 | 15.567 | -5.1% / 0.0% | 9.534 | 9.031 | 9.187 | -3.6% / +1.7% |
+| realistic48 | 394 | 68.269 | 62.083 | 62.030 | -9.1% / -0.1% | 40.142 | 36.476 | 37.048 | -7.7% / +1.6% |
+
+Most of the drop since D1389 landed in B21's slices 2-5 (D1393, D1395, D1398,
+D1403) before checkpoint 6, which measured D1403 -> D1425 flat. Since D1425
+the books gain the BA10 and PP5 work (D1475, D1490, D1500: -4 to -5% Rust, -7
+to -8% Go, growing with the book as §12.6 predicted). The realistic books gain
+nothing: they take the frame path, which BA10 does not touch. Serial
+throughput, CPU pages per second (minimum CPU of five):
+
+| Workload | Go D1389 | Go D1425 | Go HEAD | Rust D1389 | Rust D1425 | Rust HEAD |
+|---|---:|---:|---:|---:|---:|---:|
+| mixed | 121 | 136 | 138 | 212 | 228 | 218 |
+| invoices | 91 | 108 | 112 | 150 | 175 | 170 |
+| chromediff | 52 | 60 | 59 | 87 | 89 | 88 |
+| book12 | 154 | 165 | 178 | 263 | 276 | 288 |
+| book48 | 155 | 171 | 187 | 262 | 278 | 297 |
+| book192 | 158 | 164 | 180 | 259 | 271 | 287 |
+| realistic12 | 90 | 93 | 93 | 162 | 166 | 162 |
+| realistic48 | 86 | 91 | 93 | 144 | 153 | 151 |
+
+Rust's mixed and invoices pages/s are 3-4% below D1425's although their
+instructions are within 0.7%: that is CPU-time noise of a loaded sitting, and
+the instruction count is the figure to trust.
+
+An executor changes the instruction count little: at 8 threads Rust retires
+1.5-5.5% more than serial (books +1.5% to +5.1%, small documents +1.6% to
++5.5%), Go 1.0-5.3% more.
+
+### 16.3 Threads
+
+Wall seconds (minimum of five) and pages per wall-second. "x" is the serial
+wall over that thread count's wall; CPU is the median process CPU at 1 and at
+8 threads.
+
+| Workload | Host | 1 thread | 2 | 4 | 8 | x at 2 / 4 / 8 | pages/s 1 -> 8 | CPU 1 / 8 (s) |
+|---|---|---:|---:|---:|---:|---|---|---|
+| mixed | Rust | 0.960 | 0.964 | 0.970 | 0.996 | 1.00 / 0.99 / 0.96 | 217 -> 209 | 0.98 / 1.14 |
+| mixed | Go | 1.478 | 1.471 | 1.461 | 1.459 | 1.00 / 1.01 / 1.01 | 141 -> 143 | 1.53 / 1.61 |
+| invoices | Rust | 0.642 | 0.637 | 0.629 | 0.631 | 1.01 / 1.02 / 1.02 | 168 -> 171 | 0.64 / 0.72 |
+| invoices | Go | 0.953 | 0.947 | 0.934 | 0.935 | 1.01 / 1.02 / 1.02 | 113 -> 115 | 0.97 / 1.05 |
+| chromediff | Rust | 1.070 | 1.009 | 0.993 | 0.979 | 1.06 / 1.08 / 1.09 | 87 -> 95 | 1.08 / 1.14 |
+| chromediff | Go | 1.521 | 1.422 | 1.404 | 1.408 | 1.07 / 1.08 / 1.08 | 61 -> 66 | 1.62 / 1.64 |
+| book12 | Rust | 0.337 | 0.268 | 0.229 | 0.212 | 1.26 / 1.47 / 1.59 | 285 -> 454 | 0.34 / 0.38 |
+| book12 | Go | 0.541 | 0.435 | 0.374 | 0.359 | 1.24 / 1.45 / 1.50 | 178 -> 267 | 0.54 / 0.65 |
+| book48 | Rust | 1.302 | 1.008 | 0.856 | 0.804 | 1.29 / 1.52 / 1.62 | 295 -> 478 | 1.32 / 1.46 |
+| book48 | Go | 2.052 | 1.617 | 1.378 | 1.307 | 1.27 / 1.49 / 1.57 | 187 -> 294 | 2.08 / 2.47 |
+| book192 | Rust | 5.374 | 4.178 | 3.574 | 3.297 | 1.29 / 1.50 / 1.63 | 286 -> 466 | 5.41 / 5.87 |
+| book192 | Go | 8.506 | 6.654 | 5.709 | 5.389 | 1.28 / 1.49 / 1.58 | 181 -> 285 | 9.15 / 9.77 |
+| realistic12 | Rust | 0.628 | 0.531 | 0.468 | 0.452 | 1.18 / 1.34 / 1.39 | 161 -> 224 | 0.63 / 0.70 |
+| realistic12 | Go | 1.069 | 0.923 | 0.829 | 0.798 | 1.16 / 1.29 / 1.34 | 94 -> 127 | 1.09 / 1.25 |
+| realistic48 | Rust | 2.614 | 2.182 | 1.928 | 1.832 | 1.20 / 1.36 / 1.43 | 151 -> 215 | 2.66 / 2.87 |
+| realistic48 | Go | 4.218 | 3.587 | 3.217 | 3.090 | 1.18 / 1.31 / 1.37 | 93 -> 128 | 4.30 / 4.81 |
+
+A small document is one render with almost nothing in it to run in parallel
+(chromediff gains 6-9%, the others 0-2%): the parallelism a small-document
+service wants is the document, one engine per thread, with no state shared
+between engines. That was not measured here (on a loaded machine N concurrent
+processes measure the load); this sitting measured each render alone.
+
+**Linear in pages.** Serial CPU per page, book12 / book48 / book192: Rust 3.47 /
+3.37 / 3.48 ms, Go 5.62 / 5.35 / 5.56 ms; wall per page at 8 threads: Rust
+2.21 / 2.09 / 2.15 ms, Go 3.74 / 3.40 / 3.51 ms. All within the 3% of the
+spread; D1475 and D1490 removed the last superlinear term (the page-start
+copy), and no book length shows another.
+
+**Amdahl.** Fitting wall = a + b/k to the four minimums (`data/d1507/amdahl.txt`):
+
+| Workload | Rust serial share a | Rust cap at infinite threads | Go serial share | Go cap |
+|---|---:|---:|---:|---:|
+| book12 | 57% | 1.74x | 61% | 1.65x |
+| book48 | 55% | 1.80x | 58% | 1.73x |
+| book192 | 56% | 1.80x | 57% | 1.74x |
+| realistic12 | 67% | 1.49x | 71% | 1.42x |
+| realistic48 | 66% | 1.53x | 69% | 1.45x |
+
+The fit's `a` is wall time that no thread count reduces: book48 0.72 s of
+1.30 (Rust), book192 2.99 s of 5.37. The 8-thread result (1.62x of 1.80x) is
+already 90% of what the current executor split can give.
+
+### 16.4 Node Wasm
+
+`nome.wasm` against `nome-threads.wasm` at 2, 4 and 8 threads, Node 24, four
+interleaved rounds, minimum wall (the median is within 1-12%):
+
+| Workload | serial | 2 threads | 4 | 8 | x at 2 / 4 / 8 |
+|---|---:|---:|---:|---:|---|
+| book12 | 0.589 | 0.388 | 0.319 | 0.290 | 1.52 / 1.85 / 2.03 |
+| book48 | 2.218 | 1.425 | 1.154 | 1.025 | 1.56 / 1.92 / 2.16 |
+| book192 | 9.384 | 6.108 | 5.078 | 4.853 | 1.54 / 1.85 / 1.93 |
+| realistic48 | 4.548 | 3.129 | 2.730 | 2.582 | 1.45 / 1.67 / 1.76 |
+
+Serial Wasm is 1.70-1.75x Rust's serial wall (book48 2.22 s against 1.30 s);
+at 8 threads it is 1.27x (1.03 s against 0.80 s). Wasm's speedup is larger
+than native Rust's (2.16x against 1.62x on book48), and not all of it is
+threading: `kin/scripts/wasm` builds the serial module with the default
+nightly toolchain and the threaded one with stable, and a two-point Amdahl fit
+of the threaded module's 2- and 8-thread walls puts its one-thread time at
+1.96 s, 12% under the serial module's 2.22 s. Against that one-thread time the
+8-thread speedup is about 1.9x, still above native's 1.6-1.7x; this sitting
+does not explain the rest (a native book48 check minutes later, five
+interleaved runs, gave 1.67x). The bytes agree at every count.
+
+### 16.5 Where the 8-thread wall goes
+
+Rust, main-thread wall timers on fbd2fe0d, median of four rounds at 8
+threads, as shares of the instrumented wall (book48 1.29 s, book192 3.39 s,
+realistic48 1.89 s). Timers nest, so rows are not additive. `PAR_FOR` is the
+time the main thread spends inside the executor.
+
+| Where | book48 | book192 | realistic48 |
+|---|---:|---:|---:|
+| `pj_project` (the projection) | 49% | 50% | 72% |
+| of it, the text pass (`tp_text_pass_lift`) | 23% | 22% | 26% |
+| of that, the serial adopt walk (`tp_text_pass_inc`) | 20% | 20% | 13% |
+| of that, paragraphs the walk still breaks (`tp_paragraph`) | 10% | 11% | 14% |
+| page-path layout (`pj_page_local`) | 6.5% | 8.5% | 0 |
+| the frame path (`fl_run`) | 0 | 0 | 24% |
+| outside `pj_project`, the style and box tables: `su_fill` | 7.1% | 7.8% | 6.1% |
+| `sy_fill` | 5.5% | 6.0% | 5.1% |
+| `gn_generate` | 3.6% | 4.0% | 4.0% |
+| `cw_sheet` | 1.4% | 4.1% | 1.0% |
+| `uf_viewport_settle` | 2.2% | 3.2% | 1.3% |
+| everything outside `pj_project` and emit | 31% | 32% | 19% |
+| `lo_layout_facts` (parallel rows, serial rest) | 3.3% | 2.8% | 2.0% |
+| emit | 19.5% | 17.9% | 9.4% |
+| of it, `ep_pages_colour` | 10.3% | 8.4% | 4.5% |
+| paint inputs (`ep_tagged_paint_inputs`, serial) | 4.6% | 4.4% | 2.4% |
+| page deflate (`ep_flush_window`, parallel) | 5.3% | 3.9% | 2.1% |
+| `PAR_FOR`, all executor regions | 16.5% | 12.6% | 9.6% |
+
+At one thread (same builds) the executor regions are 19.7%, 16.2% and 10.3% of
+the wall, the text pass 36%, 31% and 37%, and emit 27%, 24% and 15%.
+
+So 83-90% of the 8-thread wall is the main thread working alone. The serial
+residual of a stock book, largest first: (1) the style and box tables outside
+the projection, 31-32% together with the cascade and the viewport settle, of
+which `su_fill` and `sy_fill` alone are 12-14%; (2) the text pass's adopt walk,
+about a fifth of the wall, with the paragraphs it still breaks (the non-leaf
+ones D1496's leaf-only rule does not lift) inside it; (3) emit's serial half,
+12-13% (paint inputs, the page loop, the cross-reference and trailer);
+(4) the page-path layout, 6.5-8.5%, which D1504 bounded at 8.5-9.8% saved
+by parallel chapters before their own cost. For a realistic book the frame path
+is the largest single serial piece (24% of the 8-thread wall, 17% of its
+serial one).
+
+### 16.6 Against SPEC §1.3
+
+Chrome's per-document CPU is checkpoint 5's (not rerun): mixed 85.8 ms,
+invoices 92.0, chromediff 83.7, book12 380, book48 1,366, book192 6,090,
+realistic12 320, realistic48 1,258 ms. "x Chrome" is Chrome's CPU over nome's
+serial CPU. "At 8 threads" is Chrome's CPU over nome's 8-thread wall, a
+different quantity (the wall of a loaded machine against CPU), shown because
+it is what a service with idle cores gets for one document's latency.
+
+| Workload | Rust x Chrome | Go x Chrome | Rust at 8 threads | Go at 8 threads | goal (SPEC §1.3) |
+|---|---:|---:|---:|---:|---|
+| mixed | 18.0x | 11.4x | 17.2x | 11.8x | about 10x |
+| invoices | 14.5x | 9.5x | 14.6x | 9.8x | about 10x |
+| chromediff | 5.8x | 3.9x | 6.2x | 4.3x | (heavier documents) |
+| book12 | 1.14x | 0.71x | 1.80x | 1.06x | 2x, staged toward 4x |
+| book48 | 1.06x | 0.66x | 1.70x | 1.05x | 2x, staged toward 4x |
+| book192 | 1.14x | 0.72x | 1.85x | 1.14x | 2x, staged toward 4x |
+| realistic12 | 0.51x | 0.30x | 0.71x | 0.40x | none stated |
+| realistic48 | 0.48x | 0.30x | 0.69x | 0.41x | none stated |
+
+Rust is at 53-57% of the books goal serially and 85-93% of it at 8 threads; Go
+is at 33-36% and 52-57%. The realistic books (tables, floats, footnotes, page
+references through the frame path) are where nome is furthest from Chrome and
+from any stated goal: the frame path alone is 17% of a realistic book's
+serial time. In pages per second the 1k single-thread target is 29% reached in
+Rust (287-297 on books, 151 realistic) and 18-19% in Go; at 8 threads the
+Rust books are at 47% of it (466-478 pages/s).
+
+SPEC §1.3 is unchanged: its 10x for short documents is true on Rust and, on
+Go, true for mixed and 5% under for invoices (9.5x); its book number is a
+target.
+
+### 16.7 What is left in B21
+
+Ranked by the share of the 8-thread wall they own, which is a ceiling, not
+a gain (§14's PP6 and §13's PP4 each kept well under their share):
+
+1. **The style and box tables** (31-32% of a book's 8-thread wall, 19% of a
+   realistic book's; `su_fill` + `sy_fill` 12-14%, `gn_generate` 4%, `cw_sheet`
+   1.4-4.1%, the viewport settle 2-3%). D1500 took the cheap half of
+   `su_fill`; what is left is order-dependent (the cascade, style-sharing
+   classes, generated content), so a gain here is a serial one and holds at
+   every thread count.
+2. **The text pass's serial adopt walk** (20% of a book's, 13% of a realistic
+   book's; PP4 lifted the leaf paragraphs). Not sized beyond its share.
+3. **The frame path** (realistic books: `fl_run` 17% serial, 24% of the
+   8-thread wall; PP6's frame-path owner question, BA10's frame-path slice,
+   which D1490 bounded at 6.5%): the largest single piece for the books nome
+   is furthest behind on, and the only gap that is goal-sized.
+4. **Emit's serial half** (12-13%, paint inputs 4.5% of it): the
+   cross-referencing builders D1487 left serial.
+5. **Page-path layout** (6.5-8.5%): PP6 as measured, at most 8.5-9.8% saved
+   and not built (§14).
+6. **The layout keyword memo** (about 0.5% of a serial book, as B21 recorded it) and **kin
+   #3 S-E codegen** (a kin-repository change; not measurable from this
+   sitting's data): last.
+
+Threads are exhausted for the stock books: at 8 of 10 loaded cores the
+executor split is at 90% of its own 1.8x cap. B21's next gain is serial work
+at every thread count (items 1-3), not another executor slice, and none of it
+is a small byte-identical step the way PP4 and PP5 were: each wants §13-§15's
+measure-then-design treatment before any code.
