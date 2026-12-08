@@ -1642,3 +1642,69 @@ the classification's hashes, which no change of the walk reaches. Under the
 bar in the host the books are measured on, so not landed
 ([data/d1510/bench-sycopy-not-landed.txt](data/d1510/bench-sycopy-not-landed.txt)).
 
+
+## 18. Three serial cuts from §17's ranking (D1515–D1517)
+
+§17.3–§17.5 ranked what was left after D1510 and built none of it. This
+section re-profiles main (61c8a08e, D1510) the same way (§17.1: Rust `sample`
+at 1 ms on an uninstrumented `stages.rs` build with `-g`, folded by
+`data/d1510/incl.py` and `callers.py`), writes the plan, and builds the three
+largest items that are byte-identical by construction, one commit each.
+Profiles, probes and benchmark samples are in [data/d1515/](data/d1515/).
+
+### 18.1 The plan, from a fresh profile
+
+A probe build that printed each call's arguments counted what the frame path
+does on realistic48 (394 pages, 5 rounds): `fg-layout-model` runs 11 times
+(once in `fl-run` and once in `fg-adjust` each round, once more in
+`fg-windows`), every time at the nominal width (`fg-rewidth`) over a model of
+4.4 million cells; `fa-style` runs 1,972 times, once a page each round, for
+four distinct answers (the first page and the left and right pages, all the
+same size).
+
+| Item (§17) | Where the time is (fresh profile) | Plan | Byte-identical because |
+|---|---|---|---|
+| The frame model rebuilt (§17.5.2) | realistic48: `fg_layout_model` 7.6%, of it `fg_restore` 5.0%: the model copied a cell at a time into an empty arena (`grow_one`/`realloc` 0.8%, `vm_copy`), and `bm-at`'s `bm-count` (the meta header, `mm_head_at` 1.5%) asked for every cell it reads | D1515: copy with one `cells-append`; ask `bm-count` once a restore (`fg-at`) | the same cells are written; `fg-at` is `bm-at` with its count passed in |
+| The two rebuilds a frame | `fg_adjust` 5.2% (its own `fg-layout-model` over a different source, `fg-content`'s copy of the model) | not built: the two sources differ by `bl-content-walk`'s writes, so one model for both needs an argument this section does not have | — |
+| The footnote area's style (§17.5.3) | `fa_style` 1.6% (with `fa_box`) | D1516: a memo in `fl-run` keyed by the page's name, margin context, width and height | those four and the run's own arguments are everything `fa-style` reads |
+| `ut-at` (§17.4.4) | book192: `ut_at` 4.7%, most of it the sparse slots' binary search (`ep_tagged_paint_inputs`, `ut_container_type`, `ut_blank`, `ut_clip_active`, `ht_active`, `ut_isolation`), for slots most documents never set | D1517: ask the presence table (`ut-sparse-count`) first; a count of nought is no row | a slot no sparse row names cannot be found by the search |
+| `kw-index` (§17.4.3) | book192 5.5%, realistic48 3.2%, over 30 callers (`lo_facts_row` 64 of 419 samples, `pj_page_geometry` 36, `ut_rtl` 34, `lo_positioned_rows` 34, `ut_white_space` 30, ...) | not built (§18.5) | — |
+| `tf-face-of` (§17.3.3) | book192 2.2% | not built (§18.5) | — |
+
+Every row below is three interleaved rounds after a warm-up
+(`bench/path10x/compare.py`, the D1510 configuration `data/d1510/mkcfg.py`),
+median retired instructions in billions and median CPU seconds, each change
+against the commit before it; every cell's pages and bytes are the same.
+
+### 18.2 D1515: the frame model restored without a push a cell
+
+`fg-copy` (the model's copy for each frame, `fg-raw`'s raw copy, `fg-bands`'
+and `fg-windows`' base) is one `cells-append` into the emptied arena, where
+it pushed 4.4 million cells one at a time into an arena grown from empty.
+`fg-restore` and `fg-track-inputs` read the raw and source models through
+`fg-at`, which is `bm-at` with the model's box count passed in: `bm-count`
+reads the meta header (`mm-row-count`, `mm-head-at`) and was asked about ten
+times a box, every box, every frame. Both are the old cells by construction.
+After it, `fg_layout_model` is 4.3% of realistic48 (from 7.6%), `fg_restore`
+1.8% (from 5.0%), and `mm_head_at` under it 0.6% (from 1.5%)
+([data/d1515/sample-realistic48-d1515.txt](data/d1515/sample-realistic48-d1515.txt)).
+
+| Workload | Rust instr | Δ | Rust CPU Δ | Go instr | Δ | Go CPU Δ |
+|---|---:|---:|---:|---:|---:|---:|
+| book12 | 4.404 → 4.415 | +0.2% | +1.8% | 7.424 → 7.428 | +0.1% | +2.0% |
+| book48 | 17.211 → 17.253 | +0.2% | +0.3% | 28.693 → 28.703 | +0.0% | +0.9% |
+| book192 | 71.071 → 71.040 | -0.0% | +0.9% | 118.348 → 118.326 | -0.0% | +0.6% |
+| realistic12 | 8.896 → 8.606 | -3.3% | -0.8% | 15.523 → 14.792 | -4.7% | -7.1% |
+| realistic48 | 35.828 → 34.415 | -4.0% | -5.3% | 61.922 → 59.045 | -4.6% | -8.2% |
+| mixed (200) | 12.212 → 12.210 | -0.0% | +0.1% | 20.896 → 20.893 | -0.0% | +0.6% |
+| invoices (100) | 7.958 → 7.956 | -0.0% | +2.7% | 13.694 → 13.697 | +0.0% | +0.7% |
+
+Only the realistic books take the frame path (footnotes); the rest do not
+run this code, and their CPU cells are the spread of a loaded machine (load
+6-12). Three mutants turn `bb unit` red: the last box read as past the count
+and the copy one cell short through `flowpagetest`'s frame laws, and the
+source read as an empty model through a new law (an `auto` border-box width
+an intrinsic algorithm assigned in the source is kept at the physical width),
+which the old laws let survive
+([data/d1515/mutations-d1515.txt](data/d1515/mutations-d1515.txt)).
+

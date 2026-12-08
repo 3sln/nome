@@ -141,6 +141,29 @@ fn test_border_box_style_dimensions_remeasure_at_the_physical_width() {
     crate::port::assert_eq(bm_at(raw, 0, bm_border_box()), 3, "the unresolved style retains both pending box-sizing axes");
 }
 #[test]
+fn test_an_assigned_border_box_width_survives_the_physical_width() {
+    let raw: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let nominal: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let actual: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    while i < box_stride() {
+        crate::port::cells_push(boxes, 0);
+        i += 1;
+    }
+    crate::port::cells_set(boxes, bf_outer(), ot_block());
+    crate::port::cells_set(boxes, bf_inner(), it_flow());
+    af_push(facts, 1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0);
+    bm_push(raw, 0, 0, 0, 0, 0, 0, 5, 5, 60, sz_auto());
+    bm_set_border_box(raw, 0);
+    fg_raw(raw, nominal);
+    crate::port::cells_set(nominal, bm_inline_size(), 70);
+    fg_rewidth(raw, nominal, boxes, kids, facts, &mut crate::port::Cells::new(), 0, 0, 100, 100, 0, actual);
+    crate::port::assert_eq(bm_used_inline(actual, 0, 100), 70, "the assigned content width is kept at the physical width");
+}
+#[test]
 fn test_percentage_clamps_use_physical_axes_without_mutating_source_facts() {
     let raw: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let nominal: &mut crate::port::Cells = &mut crate::port::Cells::new();

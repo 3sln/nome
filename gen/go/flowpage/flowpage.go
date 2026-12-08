@@ -586,13 +586,10 @@ func FgPastFrames(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.C
 }
 
 func fgCopy(source *port.Cells, out *port.Cells) int32 {
-	sourceV := source.V
+	// D1515: one append, not a push a cell (the model is 4.4 million
+	// cells for realistic48, grown from empty every frame).
 	port.CellsDrop(out, 0)
-	var i int32 = 0
-	for i < int32(len(sourceV)) {
-		port.CellsPush(out, sourceV[i])
-		i += 1
-	}
+	port.CellsAppend(out, source, 0, port.CellsLen(source))
 	return 0
 }
 
@@ -611,19 +608,30 @@ func FgRaw(source *port.Cells, out *port.Cells) int32 {
 	return fgCopy(source, out)
 }
 
-func fgStyleCell(raw *port.Cells, b int32, field int32, out *port.Cells) int32 {
+func fgAt(model *port.Cells, n int32, box int32, field int32) int32 {
+	modelV := model.V
+	if (box < 0) || (box >= n) {
+		return 0
+	}
+	if field == blocklayout.BmGridRowtab() {
+		return blocklayout.BmAt(model, box, field)
+	}
+	return modelV[(box*blocklayout.BmStride())+field]
+}
+
+func fgStyleCell(raw *port.Cells, rn int32, b int32, field int32, out *port.Cells) int32 {
 	outV := out.V
-	var v int32 = blocklayout.BmAt(raw, b, field)
+	var v int32 = fgAt(raw, rn, b, field)
 	outV[(b*blocklayout.BmStride())+field] = v
 	return 0
 }
 
-func fgStyleSize(raw *port.Cells, source *port.Cells, b int32, field int32, pct int32, before int32, after int32, out *port.Cells) int32 {
+func fgStyleSize(raw *port.Cells, rn int32, source *port.Cells, sn int32, b int32, field int32, pct int32, before int32, after int32, out *port.Cells) int32 {
 	outV := out.V
-	var v int32 = blocklayout.BmAt(raw, b, field)
-	if (v == sizing.SzAuto()) && (blocklayout.BmAt(raw, b, pct) == sizing.SzAuto()) {
-		if blocklayout.BmAt(source, b, field) != sizing.SzAuto() {
-			v = (blocklayout.BmAt(source, b, field) + blocklayout.BmAt(source, b, before)) + blocklayout.BmAt(source, b, after)
+	var v int32 = fgAt(raw, rn, b, field)
+	if (v == sizing.SzAuto()) && (fgAt(raw, rn, b, pct) == sizing.SzAuto()) {
+		if fgAt(source, sn, b, field) != sizing.SzAuto() {
+			v = (fgAt(source, sn, b, field) + fgAt(source, sn, b, before)) + fgAt(source, sn, b, after)
 		}
 	}
 	outV[(b*blocklayout.BmStride())+field] = v
@@ -759,40 +767,42 @@ func fgRestore(raw *port.Cells, source *port.Cells, boxes *port.Cells, out *port
 	rawV := raw.V
 	fgCopy(source, out)
 	var b int32 = 0
+	var rn int32 = blocklayout.BmCount(raw)
+	var sn int32 = blocklayout.BmCount(source)
 	for b < boxtree.BxCount(boxes) {
 		var k int32 = 0
 		var row int32 = b * blocklayout.BmStride()
-		var flags int32 = blocklayout.BmAt(raw, b, blocklayout.BmBorderBox())
+		var flags int32 = fgAt(raw, rn, b, blocklayout.BmBorderBox())
 		for k < 8 {
 			port.CellsSet(out, row+k, rawV[row+k])
 			port.CellsSet(out, (row+blocklayout.BmEdgePct())+k, rawV[(row+blocklayout.BmEdgePct())+k])
 			k += 1
 		}
 		if (flags & 1) == 1 {
-			fgStyleSize(raw, source, b, blocklayout.BmInlineSize(), blocklayout.BmInlinePct(), blocklayout.BmEdgesInlineStart(), blocklayout.BmEdgesInlineEnd(), out)
-			fgStyleCell(raw, b, blocklayout.BmInlinePct(), out)
-			fgStyleCell(raw, b, blocklayout.BmInlinePctAdd(), out)
+			fgStyleSize(raw, rn, source, sn, b, blocklayout.BmInlineSize(), blocklayout.BmInlinePct(), blocklayout.BmEdgesInlineStart(), blocklayout.BmEdgesInlineEnd(), out)
+			fgStyleCell(raw, rn, b, blocklayout.BmInlinePct(), out)
+			fgStyleCell(raw, rn, b, blocklayout.BmInlinePctAdd(), out)
 		}
 		if (flags & 2) == 2 {
-			fgStyleSize(raw, source, b, blocklayout.BmBlockSize(), blocklayout.BmBlockPct(), blocklayout.BmEdgesBlockStart(), blocklayout.BmEdgesBlockEnd(), out)
+			fgStyleSize(raw, rn, source, sn, b, blocklayout.BmBlockSize(), blocklayout.BmBlockPct(), blocklayout.BmEdgesBlockStart(), blocklayout.BmEdgesBlockEnd(), out)
 		}
-		if ((flags & 2) == 2) || (blocklayout.BmAt(raw, b, blocklayout.BmBlockPct()) != sizing.SzAuto()) {
-			fgStyleCell(raw, b, blocklayout.BmBlockPct(), out)
-			fgStyleCell(raw, b, blocklayout.BmBlockPctAdd(), out)
+		if ((flags & 2) == 2) || (fgAt(raw, rn, b, blocklayout.BmBlockPct()) != sizing.SzAuto()) {
+			fgStyleCell(raw, rn, b, blocklayout.BmBlockPct(), out)
+			fgStyleCell(raw, rn, b, blocklayout.BmBlockPctAdd(), out)
 		}
 		k = 0
 		for k < 2 {
-			if ((flags & 1) == 1) || (blocklayout.BmAt(raw, b, blocklayout.BmBoundPct()+k) != sizing.SzAuto()) {
-				fgStyleCell(raw, b, blocklayout.BmMinInlineSize()+k, out)
-				fgStyleCell(raw, b, blocklayout.BmBoundPct()+k, out)
+			if ((flags & 1) == 1) || (fgAt(raw, rn, b, blocklayout.BmBoundPct()+k) != sizing.SzAuto()) {
+				fgStyleCell(raw, rn, b, blocklayout.BmMinInlineSize()+k, out)
+				fgStyleCell(raw, rn, b, blocklayout.BmBoundPct()+k, out)
 			}
-			if ((flags & 2) == 2) || (blocklayout.BmAt(raw, b, blocklayout.BmBlockBoundPct()+k) != sizing.SzAuto()) {
-				fgStyleCell(raw, b, blocklayout.BmMinBlock()+k, out)
-				fgStyleCell(raw, b, blocklayout.BmBlockBoundPct()+k, out)
+			if ((flags & 2) == 2) || (fgAt(raw, rn, b, blocklayout.BmBlockBoundPct()+k) != sizing.SzAuto()) {
+				fgStyleCell(raw, rn, b, blocklayout.BmMinBlock()+k, out)
+				fgStyleCell(raw, rn, b, blocklayout.BmBlockBoundPct()+k, out)
 			}
 			k += 1
 		}
-		port.CellsSet(out, row+blocklayout.BmBorderBox(), (flags-(flags&512))+(blocklayout.BmAt(source, b, blocklayout.BmBorderBox())&512))
+		port.CellsSet(out, row+blocklayout.BmBorderBox(), (flags-(flags&512))+(fgAt(source, sn, b, blocklayout.BmBorderBox())&512))
 		b += 1
 	}
 	return 0
@@ -811,6 +821,7 @@ func FgRewidth(raw *port.Cells, source *port.Cells, boxes *port.Cells, kids *por
 
 func fgTrackInputs(raw *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, out *port.Cells) int32 {
 	var b int32 = 0
+	var rn int32 = blocklayout.BmCount(raw)
 	for b < boxtree.BxCount(boxes) {
 		var inner int32 = boxtree.BxAt(boxes, b, boxtree.BfInner())
 		if (inner == display.ItFlex()) || (inner == display.ItGrid()) {
@@ -819,14 +830,14 @@ func fgTrackInputs(raw *port.Cells, boxes *port.Cells, kids *port.Cells, facts *
 				var item int32 = boxtree.BxKid(boxes, kids, b, k)
 				if adjoin.AfAt(facts, item, adjoin.AfFlow()) == 1 {
 					var address int32 = layoutplans.MpAddress(item)
-					fgStyleCell(raw, item, blocklayout.BmInlineSize(), out)
-					fgStyleCell(raw, item, blocklayout.BmInlinePct(), out)
-					fgStyleCell(raw, item, blocklayout.BmInlinePctAdd(), out)
+					fgStyleCell(raw, rn, item, blocklayout.BmInlineSize(), out)
+					fgStyleCell(raw, rn, item, blocklayout.BmInlinePct(), out)
+					fgStyleCell(raw, rn, item, blocklayout.BmInlinePctAdd(), out)
 					if inner == display.ItGrid() {
-						fgStyleCell(raw, item, blocklayout.BmGridX(), out)
-						fgStyleCell(raw, item, blocklayout.BmGridRow(), out)
-						fgStyleCell(raw, item, blocklayout.BmGridRows(), out)
-						fgStyleCell(raw, item, blocklayout.BmGridW(), out)
+						fgStyleCell(raw, rn, item, blocklayout.BmGridX(), out)
+						fgStyleCell(raw, rn, item, blocklayout.BmGridRow(), out)
+						fgStyleCell(raw, rn, item, blocklayout.BmGridRows(), out)
+						fgStyleCell(raw, rn, item, blocklayout.BmGridW(), out)
 					}
 					modelmeta.MmSetFlagAt(out, address, 32, 0)
 					modelmeta.MmSetFlagAt(out, address, 128, (layoutplans.MpFlags(raw, item)&128)/128)

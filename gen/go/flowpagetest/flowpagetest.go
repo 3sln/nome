@@ -146,6 +146,29 @@ func TestBorderBoxStyleDimensionsRemeasureAtThePhysicalWidth(t *testing.T) {
 	port.AssertEq(t, blocklayout.BmAt(raw, 0, blocklayout.BmBorderBox()), 3, "the unresolved style retains both pending box-sizing axes")
 }
 
+func TestAnAssignedBorderBoxWidthSurvivesThePhysicalWidth(t *testing.T) {
+	var raw *port.Cells = port.NewCells()
+	var nominal *port.Cells = port.NewCells()
+	var actual *port.Cells = port.NewCells()
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var i int32 = 0
+	for i < boxtree.BoxStride() {
+		port.CellsPush(boxes, 0)
+		i += 1
+	}
+	port.CellsSet(boxes, boxtree.BfOuter(), display.OtBlock())
+	port.CellsSet(boxes, boxtree.BfInner(), display.ItFlow())
+	adjoin.AfPush(facts, 1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0)
+	blocklayout.BmPush(raw, 0, 0, 0, 0, 0, 0, 5, 5, 60, sizing.SzAuto())
+	blocklayout.BmSetBorderBox(raw, 0)
+	flowpage.FgRaw(raw, nominal)
+	port.CellsSet(nominal, blocklayout.BmInlineSize(), 70)
+	flowpage.FgRewidth(raw, nominal, boxes, kids, facts, port.NewCells(), 0, 0, 100, 100, 0, actual)
+	port.AssertEq(t, blocklayout.BmUsedInline(actual, 0, 100), 70, "the assigned content width is kept at the physical width")
+}
+
 func TestPercentageClampsUsePhysicalAxesWithoutMutatingSourceFacts(t *testing.T) {
 	var raw *port.Cells = port.NewCells()
 	var nominal *port.Cells = port.NewCells()

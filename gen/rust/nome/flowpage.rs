@@ -541,12 +541,10 @@ pub fn fg_past_frames(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut
     return to - from;
 }
 pub(crate) fn fg_copy(source: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // D1515: one append, not a push a cell (the model is 4.4 million
+    // cells for realistic48, grown from empty every frame).
     crate::port::cells_drop(out, 0);
-    let mut i: i32 = 0;
-    while i < crate::port::cells_len(source) {
-        crate::port::cells_push(out, crate::port::cells_at(source, i));
-        i += 1;
-    }
+    crate::port::cells_append(out, source, 0, crate::port::cells_len(source));
     return 0;
 }
 pub(crate) fn fg_content(mut model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, root: i32, width: i32, dir: i32, mut widths: &mut crate::port::Cells) -> i32 {
@@ -562,16 +560,25 @@ pub(crate) fn fg_content(mut model: &mut crate::port::Cells, boxes: &mut crate::
 pub fn fg_raw(source: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     return fg_copy(source, out);
 }
-pub(crate) fn fg_style_cell(raw: &mut crate::port::Cells, b: i32, field: i32, mut out: &mut crate::port::Cells) -> i32 {
-    let v: i32 = bm_at(raw, b, field);
+pub(crate) fn fg_at(model: &mut crate::port::Cells, n: i32, r#box: i32, field: i32) -> i32 {
+    if (r#box < 0) || (r#box >= n) {
+        return 0;
+    }
+    if field == bm_grid_rowtab() {
+        return bm_at(model, r#box, field);
+    }
+    return crate::port::cells_at(model, (r#box * bm_stride()) + field);
+}
+pub(crate) fn fg_style_cell(raw: &mut crate::port::Cells, rn: i32, b: i32, field: i32, mut out: &mut crate::port::Cells) -> i32 {
+    let v: i32 = fg_at(raw, rn, b, field);
     crate::port::cells_set(out, (b * bm_stride()) + field, v);
     return 0;
 }
-pub(crate) fn fg_style_size(raw: &mut crate::port::Cells, source: &mut crate::port::Cells, b: i32, field: i32, pct: i32, before: i32, after: i32, mut out: &mut crate::port::Cells) -> i32 {
-    let mut v: i32 = bm_at(raw, b, field);
-    if (v == sz_auto()) && (bm_at(raw, b, pct) == sz_auto()) {
-        if bm_at(source, b, field) != sz_auto() {
-            v = (bm_at(source, b, field) + bm_at(source, b, before)) + bm_at(source, b, after);
+pub(crate) fn fg_style_size(raw: &mut crate::port::Cells, rn: i32, source: &mut crate::port::Cells, sn: i32, b: i32, field: i32, pct: i32, before: i32, after: i32, mut out: &mut crate::port::Cells) -> i32 {
+    let mut v: i32 = fg_at(raw, rn, b, field);
+    if (v == sz_auto()) && (fg_at(raw, rn, b, pct) == sz_auto()) {
+        if fg_at(source, sn, b, field) != sz_auto() {
+            v = (fg_at(source, sn, b, field) + fg_at(source, sn, b, before)) + fg_at(source, sn, b, after);
         }
     }
     crate::port::cells_set(out, (b * bm_stride()) + field, v);
@@ -692,40 +699,42 @@ pub fn fg_apply_insets(insets: &mut crate::port::Cells, side: i32, facts: &mut c
 pub(crate) fn fg_restore(raw: &mut crate::port::Cells, source: &mut crate::port::Cells, boxes: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     fg_copy(source, out);
     let mut b: i32 = 0;
+    let rn: i32 = bm_count(raw);
+    let sn: i32 = bm_count(source);
     while b < bx_count(boxes) {
         let mut k: i32 = 0;
         let row: i32 = b * bm_stride();
-        let flags: i32 = bm_at(raw, b, bm_border_box());
+        let flags: i32 = fg_at(raw, rn, b, bm_border_box());
         while k < 8 {
             crate::port::cells_set(out, row + k, crate::port::cells_at(raw, row + k));
             crate::port::cells_set(out, (row + bm_edge_pct()) + k, crate::port::cells_at(raw, (row + bm_edge_pct()) + k));
             k += 1;
         }
         if (flags & 1) == 1 {
-            fg_style_size(raw, source, b, bm_inline_size(), bm_inline_pct(), bm_edges_inline_start(), bm_edges_inline_end(), out);
-            fg_style_cell(raw, b, bm_inline_pct(), out);
-            fg_style_cell(raw, b, bm_inline_pct_add(), out);
+            fg_style_size(raw, rn, source, sn, b, bm_inline_size(), bm_inline_pct(), bm_edges_inline_start(), bm_edges_inline_end(), out);
+            fg_style_cell(raw, rn, b, bm_inline_pct(), out);
+            fg_style_cell(raw, rn, b, bm_inline_pct_add(), out);
         }
         if (flags & 2) == 2 {
-            fg_style_size(raw, source, b, bm_block_size(), bm_block_pct(), bm_edges_block_start(), bm_edges_block_end(), out);
+            fg_style_size(raw, rn, source, sn, b, bm_block_size(), bm_block_pct(), bm_edges_block_start(), bm_edges_block_end(), out);
         }
-        if ((flags & 2) == 2) || (bm_at(raw, b, bm_block_pct()) != sz_auto()) {
-            fg_style_cell(raw, b, bm_block_pct(), out);
-            fg_style_cell(raw, b, bm_block_pct_add(), out);
+        if ((flags & 2) == 2) || (fg_at(raw, rn, b, bm_block_pct()) != sz_auto()) {
+            fg_style_cell(raw, rn, b, bm_block_pct(), out);
+            fg_style_cell(raw, rn, b, bm_block_pct_add(), out);
         }
         k = 0;
         while k < 2 {
-            if ((flags & 1) == 1) || (bm_at(raw, b, bm_bound_pct() + k) != sz_auto()) {
-                fg_style_cell(raw, b, bm_min_inline_size() + k, out);
-                fg_style_cell(raw, b, bm_bound_pct() + k, out);
+            if ((flags & 1) == 1) || (fg_at(raw, rn, b, bm_bound_pct() + k) != sz_auto()) {
+                fg_style_cell(raw, rn, b, bm_min_inline_size() + k, out);
+                fg_style_cell(raw, rn, b, bm_bound_pct() + k, out);
             }
-            if ((flags & 2) == 2) || (bm_at(raw, b, bm_block_bound_pct() + k) != sz_auto()) {
-                fg_style_cell(raw, b, bm_min_block() + k, out);
-                fg_style_cell(raw, b, bm_block_bound_pct() + k, out);
+            if ((flags & 2) == 2) || (fg_at(raw, rn, b, bm_block_bound_pct() + k) != sz_auto()) {
+                fg_style_cell(raw, rn, b, bm_min_block() + k, out);
+                fg_style_cell(raw, rn, b, bm_block_bound_pct() + k, out);
             }
             k += 1;
         }
-        crate::port::cells_set(out, row + bm_border_box(), (flags - (flags & 512)) + (bm_at(source, b, bm_border_box()) & 512));
+        crate::port::cells_set(out, row + bm_border_box(), (flags - (flags & 512)) + (fg_at(source, sn, b, bm_border_box()) & 512));
         b += 1;
     }
     return 0;
@@ -742,6 +751,7 @@ pub fn fg_rewidth(raw: &mut crate::port::Cells, source: &mut crate::port::Cells,
 }
 pub(crate) fn fg_track_inputs(raw: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     let mut b: i32 = 0;
+    let rn: i32 = bm_count(raw);
     while b < bx_count(boxes) {
         let inner: i32 = bx_at(boxes, b, bf_inner());
         if (inner == it_flex()) || (inner == it_grid()) {
@@ -750,14 +760,14 @@ pub(crate) fn fg_track_inputs(raw: &mut crate::port::Cells, boxes: &mut crate::p
                 let item: i32 = bx_kid(boxes, kids, b, k);
                 if af_at(facts, item, af_flow()) == 1 {
                     let address: i32 = mp_address(item);
-                    fg_style_cell(raw, item, bm_inline_size(), out);
-                    fg_style_cell(raw, item, bm_inline_pct(), out);
-                    fg_style_cell(raw, item, bm_inline_pct_add(), out);
+                    fg_style_cell(raw, rn, item, bm_inline_size(), out);
+                    fg_style_cell(raw, rn, item, bm_inline_pct(), out);
+                    fg_style_cell(raw, rn, item, bm_inline_pct_add(), out);
                     if inner == it_grid() {
-                        fg_style_cell(raw, item, bm_grid_x(), out);
-                        fg_style_cell(raw, item, bm_grid_row(), out);
-                        fg_style_cell(raw, item, bm_grid_rows(), out);
-                        fg_style_cell(raw, item, bm_grid_w(), out);
+                        fg_style_cell(raw, rn, item, bm_grid_x(), out);
+                        fg_style_cell(raw, rn, item, bm_grid_row(), out);
+                        fg_style_cell(raw, rn, item, bm_grid_rows(), out);
+                        fg_style_cell(raw, rn, item, bm_grid_w(), out);
                     }
                     mm_set_flag_at(out, address, 32, 0);
                     mm_set_flag_at(out, address, 128, (mp_flags(raw, item) & 128) / 128);

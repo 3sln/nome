@@ -1,0 +1,157 @@
+main total 7375
+  7379 100.1% Thread_456928017
+  7376 100.0% start
+  7375 100.0% main
+  7375 100.0% std::rt::lang_start_internal
+  7375 100.0% std::rt::lang_start::_$u7b$$u7b$closure$u7d$$u7d$
+  7375 100.0% std::sys::backtrace::__rust_begin_short_backtrace
+  7375 100.0% main::main
+  4945  67.1% main::nome_api::Engine::project_stage
+  4944  67.0% main::nome_api::Engine::project_once
+  3954  53.6% projloop::pj_project
+  3856  52.3% projloop::pj_run
+  2522  34.2% textpass::tp_text_pass_lift
+  2298  31.2% textpass::tp_text_pass_inc
+  2137  29.0% main::nome_api::Engine::emit_stage
+  2108  28.6% textpass::tp_paragraph_kept
+  2016  27.3% textpass::tp_paragraph
+  1569  21.3% emitfile::ef_emit_job
+  1490  20.2% main::port::par_for
+  1490  20.2% _$LT$main..port..SerialExecutor$u20$as$u20$main..port..Executor$GT$::run
+  1490  20.2% main::port::par_for::_$u7b$$u7b$closure$u7d$$u7d$
+  1458  19.8% emitloop::ep_pages_colour
+  1133  15.4% emitloop::ep_flush_window
+  1123  15.2% main::port::zlib_each::_$u7b$$u7b$closure$u7d$$u7d$
+  1110  15.1% deflate::dz_zlib
+   873  11.8% textpass::tp_para_lines
+   541   7.3% main::nome_api::Projection::paint_inputs
+   538   7.3% emitloop::ep_table_paint_inputs
+   488   6.6% textpass::tp_para_runs
+   446   6.0% main::nome_api::Document::box_tree
+   441   6.0% projloop::pj_page_local
+   437   5.9% layoutfill::lo_layout_facts
+   435   5.9% round::rd_pages_step
+   425   5.8% blocklayout::bl_layout_body
+   420   5.7% blocklayout::bl_kid
+   416   5.6% emitloop::ep_tagged_paint_inputs
+   412   5.6% layoutfill::lo_facts_box
+   409   5.5% kwtable::kw_index
+   402   5.5% layoutfill::lo_facts_row
+   357   4.8% cssshape::cs_shape
+   350   4.7% main::nome_api::Document::generated
+   345   4.7% usedtext::ut_at
+   290   3.9% main::nome_api::Document::used
+   237   3.2% main::port::rows_each::_$u7b$$u7b$closure$u7d$$u7d$
+   236   3.2% _platform_memmove
+   213   2.9% wordcache::wc_shape_append_x
+   199   2.7% round::rd_page_frags_core
+   185   2.5% modelmeta::mm_head_at
+   177   2.4% blocklayout::bl_content_walk
+   170   2.3% main::nome_api::Engine::settle_unguarded
+   168   2.3% paintfill::pf_rows_job
+   162   2.2% main::nome_api::Engine::cascade
+   162   2.2% main::nome_api::Engine::cascade_once
+   160   2.2% textfaces::tf_face_of
+   160   2.2% projloop::pj_page_geometry
+   160   2.2% pdfdl::pd_colour_ops
+   155   2.1% blocklayout::bl_content_inline
+   153   2.1% textpass::tp_para_text_of
+   151   2.0% styleshare::sy_fill
+   149   2.0% textfaces::tf_face_base
+   125   1.7% wordcache::wc_emit_into
+   125   1.7% main::port::tape_each::_$u7b$$u7b$closure$u7d$$u7d$
+   124   1.7% emitloop::ep_tagged_page_tape
+   123   1.7% lines::ln_index
+   122   1.7% csstokens::ident_like
+   122   1.7% dlbuild::db_page_area_owned
+   120   1.6% dlbuild::db_page_draw
+   111   1.5% csstokens::name_end
+   111   1.5% cascadeloop::cw_sheet_match
+   108   1.5% generated::gn_generate
+   107   1.5% emitfile::ef_file_sheeted
+   105   1.4% alloc::raw_vec::RawVecInner$LT$A$GT$::finish_grow
+   103   1.4% tablepaint::tp_paint_inputs
+   102   1.4% para::pa_unicode_faced
+   101   1.4% lines::ln_fit_ti_x
+    99   1.3% __bzero
+    95   1.3% generated::gn_base
+    94   1.3% _realloc
+    93   1.3% dom::utf8_cp
+    92   1.2% textpass::tp_refit_in
+    90   1.2% fontpick::fp_selected
+== kw_index callers
+total 419
+64 layoutfill::lo_facts_row
+36 projloop::pj_page_geometry
+34 usedtext::ut_rtl
+34 layoutfill::lo_positioned_rows
+30 usedtext::ut_white_space
+27 paintfill::pf_rows_job
+26 usedlen::ul_box_edge
+18 projloop::pj_run
+17 usedlen::ul_align
+16 usedtext::ut_footnote
+14 usedtext::ut_border_style
+14 lengthattach::mp_auto_min
+13 textpass::tp_para_runs
+8 usedlen::ul_max
+7 usedtext::ut_hyphens
+6 layoutfill::lo_layout_facts
+6 overflowpaint::ov_axis
+5 usedtext::ut_box_decoration_break
+4 usedtext::ut_align_word
+4 usedtext::ut_text_transform
+4 tablegrid::tg_build
+4 tableedges::te_edge_run
+3 usedtext::ut_writing_mode
+3 usedtext::ut_lang_in
+3 usedtext::ut_items_align
+== ut_at callers
+total 345
+49 emitloop::ep_tagged_paint_inputs
+43 usedtext::ut_container_type
+35 usedtext::ut_blank
+26 usedtext::ut_clip_active
+22 htmltransform::ht_active
+19 usedtext::ut_isolation
+13 unitfaces::uf_mark
+12 textpass::tp_paragraph
+11 usedtext::ut_has_byte
+11 cssshape::cs_shape
+10 usedlen::ul_word
+9 usedlen::ul_has_pct
+7 shadowvalue::sv_active
+7 paintfill::pf_colour_state
+6 textfaces::tf_synthesis_allows
+6 usedlen::ul_radius_half_lh
+5 stacking::sk_will
+5 fontfeatures::ff_word
+5 usedtext::ut_words_bits
+5 usedlen::ul_pct_of
+4 usedtext::ut_align_word
+4 fontfeatures::ff_variant
+4 textfaces::tf_said_none
+3 usedtext::ut_clamp_continue
+3 usedtext::ut_integer
+== under tf_face_of
+main total 7375
+   160   2.2% textfaces::tf_face_of
+   120   1.6% textfaces::tf_face_base
+    69   0.9% fontpick::fp_selected
+    45   0.6% textfaces::tf_font_tokens
+    42   0.6% csstokens::ident_like
+    40   0.5% csstokens::name_end
+    39   0.5% textfaces::tf_redirect
+    36   0.5% textfaces::tf_derive_key
+    22   0.3% fontmatch::spelled
+    22   0.3% dom::utf8_cp
+    17   0.2% dom::utf8_size
+    16   0.2% fontpick::fp_computed_weight
+    15   0.2% bundledfonts::bf_family
+    14   0.2% fontmatch::fm_sift
+    13   0.2% fontmatch::fm_style
+    13   0.2% textfaces::tf_weight_of
+    12   0.2% csstokens::css_step
+     9   0.1% fontmatch::fm_weight
+     9   0.1% fontpick::spelled
+     8   0.1% settings::sk_of

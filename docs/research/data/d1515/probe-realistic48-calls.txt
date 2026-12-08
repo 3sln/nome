@@ -1,0 +1,3 @@
+  11 FGLM w=40800 h=52800 side=0 nom=40800 tracks=0 tables=144 srclen=4427154
+fa_style calls: 1972
+1972 w=40800 h=52800

@@ -2,7 +2,7 @@
 ;; documents retain their established projection path and byte contract.
 (ns nome.flowpage
   (:require [nome.lang :refer [I32 Blob Bytes Cells new-cells new-bytes bytes-blob bytes-len bytes-push bytes-drop]]
-            [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop cells-fill blob-u8]]
+            [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop cells-fill cells-append blob-u8]]
             [nome.boxtree :refer [bx-count bx-at bx-kid bf-el bf-count bf-inner bf-outer]]
             [nome.dom :refer [node-at nf-kind nk-element]]
             [nome.display :refer [ot-block it-flow it-flow-root it-flex it-grid]]
@@ -26,7 +26,7 @@
                                 rd-lw-rule-x rd-lw-rule-step rd-lw-stride
                                 rd-line-windows rd-frame-bands rd-flex-widths rd-grid-widths]]
             [nome.blocklayout :refer [bl-break-at bl-before bl-stride bl-line-count
-                                      bl-content-inline bm-at bm-edges-inline-start bm-edges-block-start bm-stride bm-edge-pct bm-margin-block-start bm-inline-size bm-inline-pct bm-inline-pct-add bm-min-inline-size bm-max-inline-size
+                                      bl-content-inline bm-at bm-count bm-grid-rowtab bm-edges-inline-start bm-edges-block-start bm-stride bm-edge-pct bm-margin-block-start bm-inline-size bm-inline-pct bm-inline-pct-add bm-min-inline-size bm-max-inline-size
                                       bm-bound-pct bm-border-box bm-block-size bm-block-pct bm-block-pct-add
                                       bm-min-block bm-max-block bm-block-bound-pct bm-resolve-blocks
                                       bm-edges-inline-end bm-edges-block-end
@@ -460,10 +460,10 @@
     (return (- to from))))
 
 (defn ^I32 fg-copy [^Cells source ^:mut ^Cells out]
+  (comment "D1515: one append, not a push a cell (the model is 4.4 million")
+  (comment "cells for realistic48, grown from empty every frame).")
   (cells-drop out 0)
-  (let [^:mut ^I32 i 0]
-    (while (< i (cells-len source))
-      (do (cells-push out (cells-at source i)) (set i (+ i 1)))))
+  (cells-append out source 0 (cells-len source))
   (return 0))
 
 (defn ^I32 fg-content [^:mut ^Cells model ^Cells boxes ^Cells kids ^I32 root
@@ -477,18 +477,28 @@
 (defn ^:pub ^I32 fg-raw [^Cells source ^:mut ^Cells out]
   (return (fg-copy source out)))
 
-(defn ^I32 fg-style-cell [^Cells raw ^I32 b ^I32 field ^:mut ^Cells out]
-  (let [^I32 v (bm-at raw b field)] (cells-set out (+ (* b (bm-stride)) field) v))
+;; D1515: `bm-at` with the model's box count `n` (`bm-count`) asked once by
+;; the caller, not once a cell: `bm-count` reads the model's meta header
+;; (`mm-row-count`), and `fg-restore` read about ten cells a box, every box,
+;; every frame (`mm-head-at` was 1.5% of a realistic48 render under it). The
+;; same answer as `bm-at` whenever `n` is the model's `bm-count`.
+(defn ^I32 fg-at [^Cells model ^I32 n ^I32 box ^I32 field]
+  (if (or (< box 0) (>= box n)) (return 0))
+  (if (== field (bm-grid-rowtab)) (return (bm-at model box field)))
+  (return (cells-at model (+ (* box (bm-stride)) field))))
+
+(defn ^I32 fg-style-cell [^Cells raw ^I32 rn ^I32 b ^I32 field ^:mut ^Cells out]
+  (let [^I32 v (fg-at raw rn b field)] (cells-set out (+ (* b (bm-stride)) field) v))
   (return 0))
 
 ;; Explicit style sizes re-resolve. An auto size assigned by an intrinsic
 ;; formatting algorithm keeps that assignment as a border-box constraint.
-(defn ^I32 fg-style-size [^Cells raw ^Cells source ^I32 b ^I32 field ^I32 pct
+(defn ^I32 fg-style-size [^Cells raw ^I32 rn ^Cells source ^I32 sn ^I32 b ^I32 field ^I32 pct
                             ^I32 before ^I32 after ^:mut ^Cells out]
-  (let [^:mut ^I32 v (bm-at raw b field)]
-    (if (and (== v (sz-auto)) (== (bm-at raw b pct) (sz-auto)))
-      (if (!= (bm-at source b field) (sz-auto))
-        (set v (+ (+ (bm-at source b field) (bm-at source b before)) (bm-at source b after)))))
+  (let [^:mut ^I32 v (fg-at raw rn b field)]
+    (if (and (== v (sz-auto)) (== (fg-at raw rn b pct) (sz-auto)))
+      (if (!= (fg-at source sn b field) (sz-auto))
+        (set v (+ (+ (fg-at source sn b field) (fg-at source sn b before)) (fg-at source sn b after)))))
     (cells-set out (+ (* b (bm-stride)) field) v))
   (return 0))
 
@@ -599,42 +609,42 @@
 ;; facts prevent this candidate from mutating the source facts.
 (defn ^I32 fg-restore [^Cells raw ^Cells source ^Cells boxes ^:mut ^Cells out]
   (fg-copy source out)
-  (let [^:mut ^I32 b 0]
+  (let [^:mut ^I32 b 0 ^I32 rn (bm-count raw) ^I32 sn (bm-count source)]
     (while (< b (bx-count boxes))
       (do (let [^:mut ^I32 k 0 ^I32 row (* b (bm-stride))
-                ^I32 flags (bm-at raw b (bm-border-box))]
+                ^I32 flags (fg-at raw rn b (bm-border-box))]
             (while (< k 8)
               (do (cells-set out (+ row k) (cells-at raw (+ row k)))
                   (cells-set out (+ (+ row (bm-edge-pct)) k)
                                   (cells-at raw (+ (+ row (bm-edge-pct)) k)))
                   (set k (+ k 1))))
             (if (== (bit-and flags 1) 1)
-              (do (fg-style-size raw source b (bm-inline-size) (bm-inline-pct)
+              (do (fg-style-size raw rn source sn b (bm-inline-size) (bm-inline-pct)
                                   (bm-edges-inline-start) (bm-edges-inline-end) out)
-                  (fg-style-cell raw b (bm-inline-pct) out)
-                  (fg-style-cell raw b (bm-inline-pct-add) out)))
+                  (fg-style-cell raw rn b (bm-inline-pct) out)
+                  (fg-style-cell raw rn b (bm-inline-pct-add) out)))
             (if (== (bit-and flags 2) 2)
-              (fg-style-size raw source b (bm-block-size) (bm-block-pct)
+              (fg-style-size raw rn source sn b (bm-block-size) (bm-block-pct)
                              (bm-edges-block-start) (bm-edges-block-end) out))
-            (if (or (== (bit-and flags 2) 2) (!= (bm-at raw b (bm-block-pct)) (sz-auto)))
-              (do (fg-style-cell raw b (bm-block-pct) out)
-                  (fg-style-cell raw b (bm-block-pct-add) out)))
+            (if (or (== (bit-and flags 2) 2) (!= (fg-at raw rn b (bm-block-pct)) (sz-auto)))
+              (do (fg-style-cell raw rn b (bm-block-pct) out)
+                  (fg-style-cell raw rn b (bm-block-pct-add) out)))
             (set k 0)
             (while (< k 2)
               (do (if (or (== (bit-and flags 1) 1)
-                          (!= (bm-at raw b (+ (bm-bound-pct) k)) (sz-auto)))
-                    (do (fg-style-cell raw b (+ (bm-min-inline-size) k) out)
-                        (fg-style-cell raw b (+ (bm-bound-pct) k) out)))
+                          (!= (fg-at raw rn b (+ (bm-bound-pct) k)) (sz-auto)))
+                    (do (fg-style-cell raw rn b (+ (bm-min-inline-size) k) out)
+                        (fg-style-cell raw rn b (+ (bm-bound-pct) k) out)))
                   (if (or (== (bit-and flags 2) 2)
-                          (!= (bm-at raw b (+ (bm-block-bound-pct) k)) (sz-auto)))
-                    (do (fg-style-cell raw b (+ (bm-min-block) k) out)
-                        (fg-style-cell raw b (+ (bm-block-bound-pct) k) out)))
+                          (!= (fg-at raw rn b (+ (bm-block-bound-pct) k)) (sz-auto)))
+                    (do (fg-style-cell raw rn b (+ (bm-min-block) k) out)
+                        (fg-style-cell raw rn b (+ (bm-block-bound-pct) k) out)))
                   (set k (+ k 1))))
             ;; D1414: the column-stretch mark is the round's, not the
             ;; style's: kept from the model whose widths are kept.
             (cells-set out (+ row (bm-border-box))
                        (+ (- flags (bit-and flags 512))
-                          (bit-and (bm-at source b (bm-border-box)) 512))))
+                          (bit-and (fg-at source sn b (bm-border-box)) 512))))
           (set b (+ b 1)))))
   (return 0))
 
@@ -653,7 +663,7 @@
 ;; The nominal model already holds the used item sizes and can have consumed
 ;; the percentage width or marked it as owned by the flex algorithm.
 (defn ^I32 fg-track-inputs [^Cells raw ^Cells boxes ^Cells kids ^Cells facts ^:mut ^Cells out]
-  (let [^:mut ^I32 b 0]
+  (let [^:mut ^I32 b 0 ^I32 rn (bm-count raw)]
     (while (< b (bx-count boxes))
       (do (let [^I32 inner (bx-at boxes b (bf-inner))]
             (if (or (== inner (it-flex)) (== inner (it-grid)))
@@ -662,16 +672,16 @@
                   (do (let [^I32 item (bx-kid boxes kids b k)]
                         (if (== (af-at facts item (af-flow)) 1)
                           (let [^I32 address (mp-address item)]
-                            (fg-style-cell raw item (bm-inline-size) out)
-                            (fg-style-cell raw item (bm-inline-pct) out)
-                            (fg-style-cell raw item (bm-inline-pct-add) out)
+                            (fg-style-cell raw rn item (bm-inline-size) out)
+                            (fg-style-cell raw rn item (bm-inline-pct) out)
+                            (fg-style-cell raw rn item (bm-inline-pct-add) out)
                             ;; The grid pass reuses the authored line slots for
                             ;; placed offsets, spans, and lengths.
                             (if (== inner (it-grid))
-                              (do (fg-style-cell raw item (bm-grid-x) out)
-                                  (fg-style-cell raw item (bm-grid-row) out)
-                                  (fg-style-cell raw item (bm-grid-rows) out)
-                                  (fg-style-cell raw item (bm-grid-w) out)))
+                              (do (fg-style-cell raw rn item (bm-grid-x) out)
+                                  (fg-style-cell raw rn item (bm-grid-row) out)
+                                  (fg-style-cell raw rn item (bm-grid-rows) out)
+                                  (fg-style-cell raw rn item (bm-grid-w) out)))
                             (mm-set-flag-at out address 32 0)
                             (mm-set-flag-at out address 128 (quot (bit-and (mp-flags raw item) 128) 128)))))
                       (set k (+ k 1)))))))

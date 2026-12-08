@@ -135,6 +135,29 @@ public static class Flowpagetest {
         nome.Port.AssertEq(Blocklayout.BmAt(raw, 0, Blocklayout.BmBorderBox()), 3, "the unresolved style retains both pending box-sizing axes");
     }
     [Xunit.Fact]
+    public static void TestAnAssignedBorderBoxWidthSurvivesThePhysicalWidth() {
+        nome.Port.Cells raw = nome.Port.NewCells();
+        nome.Port.Cells nominal = nome.Port.NewCells();
+        nome.Port.Cells actual = nome.Port.NewCells();
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        int i = 0;
+        while (i < Boxtree.BoxStride()) {
+            nome.Port.CellsPush(boxes, 0);
+            i += 1;
+        }
+        nome.Port.CellsSet(boxes, Boxtree.BfOuter(), Display.OtBlock());
+        nome.Port.CellsSet(boxes, Boxtree.BfInner(), Display.ItFlow());
+        Adjoin.AfPush(facts, 1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0);
+        Blocklayout.BmPush(raw, 0, 0, 0, 0, 0, 0, 5, 5, 60, Sizing.SzAuto());
+        Blocklayout.BmSetBorderBox(raw, 0);
+        Flowpage.FgRaw(raw, nominal);
+        nome.Port.CellsSet(nominal, Blocklayout.BmInlineSize(), 70);
+        Flowpage.FgRewidth(raw, nominal, boxes, kids, facts, nome.Port.NewCells(), 0, 0, 100, 100, 0, actual);
+        nome.Port.AssertEq(Blocklayout.BmUsedInline(actual, 0, 100), 70, "the assigned content width is kept at the physical width");
+    }
+    [Xunit.Fact]
     public static void TestPercentageClampsUsePhysicalAxesWithoutMutatingSourceFacts() {
         nome.Port.Cells raw = nome.Port.NewCells();
         nome.Port.Cells nominal = nome.Port.NewCells();

@@ -5,7 +5,7 @@
             [nome.flowpage :refer [fg-cell fg-frame fg-raw fg-rewidth fg-apply-insets fg-page-side]]
             [nome.footpayload :refer [fpd-frame-stride]]
             [nome.blocklayout :refer [bm-push bm-set-edge-pct bm-set-pct bm-set-border-box bm-set-bound-pct bm-set-block-bound-pct
-                                      bm-used-inline bm-margin-inline-start bm-margin-inline-end bm-edge-pct bm-block-size bm-max-inline-size bm-min-block bm-border-box bm-resolve-blocks bm-at bm-edges-block-start bm-edges-inline-start bl-content-inline]]
+                                      bm-used-inline bm-margin-inline-start bm-margin-inline-end bm-edge-pct bm-block-size bm-max-inline-size bm-min-block bm-border-box bm-resolve-blocks bm-at bm-edges-block-start bm-edges-inline-start bm-inline-size bl-content-inline]]
             [nome.boxtree :refer [box-stride bf-outer bf-inner]]
             [nome.display :refer [ot-block it-flow]]
             [nome.sizing :refer [sz-auto]]
@@ -93,6 +93,25 @@
     (assert-eq (bm-at actual 0 (bm-block-size)) 40 "a sixty-unit authored height excludes only its actual twenty-unit edges")
     (assert-eq (bm-at nominal 0 (bm-block-size)) 20 "physical resolution leaves nominal metrics intact")
     (assert-eq (bm-at raw 0 (bm-border-box)) 3 "the unresolved style retains both pending box-sizing axes")))
+
+;; D1515: `fg-restore` reads the source model through `fg-at` with the
+;; source's own box count: an `auto` border-box width that an intrinsic
+;; formatting algorithm assigned in the source (seventy units of content
+;; inside five-unit paddings) is kept as an eighty-unit border-box constraint
+;; at the physical width, not re-resolved as `auto`.
+(deftest test-an-assigned-border-box-width-survives-the-physical-width
+  (let [^Cells raw (new-cells) ^Cells nominal (new-cells) ^Cells actual (new-cells)
+        ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^:mut ^I32 i 0]
+    (while (< i (box-stride)) (do (cells-push boxes 0) (set i (+ i 1))))
+    (cells-set boxes (bf-outer) (ot-block)) (cells-set boxes (bf-inner) (it-flow))
+    (af-push facts 1 1 0 0 0 0 0 1 0 0 1 0)
+    (bm-push raw 0 0 0 0 0 0 5 5 60 (sz-auto))
+    (bm-set-border-box raw 0)
+    (fg-raw raw nominal)
+    (cells-set nominal (bm-inline-size) 70)
+    (fg-rewidth raw nominal boxes kids facts (new-cells) 0 0 100 100 0 actual)
+    (assert-eq (bm-used-inline actual 0 100) 70 "the assigned content width is kept at the physical width")))
 
 (deftest test-percentage-clamps-use-physical-axes-without-mutating-source-facts
   (let [^Cells raw (new-cells) ^Cells nominal (new-cells) ^Cells actual (new-cells)

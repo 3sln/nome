@@ -1,0 +1,11 @@
+D1515-1 fg-at reads the model's last box as past its end: RED rc=1 |   FAIL go /     --- FAIL: TestBorderBoxStyleDimensionsRemeasureAtThePhysicalWidth (0.00s) /     --- FAIL: TestPercentageClampsUsePhysicalAxesWithoutMutatingSourceFacts (0.00s) /     FAIL
+D1515-2 fg-copy drops the model's last cell: RED rc=1 |   FAIL go /     --- FAIL: TestPercentageEdgesResolveOnceForEachPhysicalWidth (0.00s) /     --- FAIL: TestBorderBoxStyleDimensionsRemeasureAtThePhysicalWidth (0.00s) /     --- FAIL: TestPercentageClampsUsePhysicalAxesWithoutMutatingSourceFacts (0.00s)
+D1516-1 the area memo ignores the page width: RED rc=1 |   FAIL go /     --- FAIL: TestFootnoteAreaStyleMemoKeysNameContextAndSize (0.00s) /     FAIL /     FAIL	nome/footflowtest	1.352s
+D1516-2 the area memo ignores the margin context: RED rc=1 |   FAIL go /     --- FAIL: TestFootnoteAreaStyleMemoKeysNameContextAndSize (0.00s) /     FAIL /     FAIL	nome/footflowtest	1.281s
+D1516-3 the area memo has no cap: RED rc=1 |   FAIL go /     --- FAIL: TestFootnoteAreaStyleMemoKeysNameContextAndSize (0.00s) /     FAIL /     FAIL	nome/footflowtest	1.332s
+D1515-3 (first run, before test-an-assigned-border-box-width-survives-the-physical-width): SURVIVED rc=0
+D1515-3 fg-restore reads the source as an empty model: RED rc=1 |   FAIL go /     --- FAIL: TestAnAssignedBorderBoxWidthSurvivesThePhysicalWidth (0.00s) /     FAIL /     FAIL	nome/flowpagetest	1.287s
+# D1517 on the landed form (ut-at-sparse); the same three mutants on the not-landed in-place form were also all RED
+D1517-1 ut-at skips a slot counted once: RED rc=1 |   FAIL go /     --- FAIL: TestUtAtSkipsASparseSlotNoRowNames (0.00s) /     FAIL /     FAIL	nome/usedtexttest	1.191s
+D1517-2 ut-at searches a slot counted nought: RED rc=1 |   FAIL go /     --- FAIL: TestUtAtSkipsASparseSlotNoRowNames (0.00s) /     FAIL /     FAIL	nome/usedtexttest	1.258s
+D1517-3 ut-at takes a tail of any width for a presence table: RED rc=1 |   FAIL go /     --- FAIL: TestUtAtSkipsASparseSlotNoRowNames (0.00s) /     FAIL /     FAIL	nome/usedtexttest	1.105s

@@ -1,0 +1,65 @@
+[
+ {
+  "name": "D1515-1 fg-at reads the model's last box as past its end",
+  "file": "kin/flowpage.kin",
+  "old": "  (if (or (< box 0) (>= box n)) (return 0))",
+  "new": "  (if (or (< box 0) (>= box (- n 1))) (return 0))",
+  "gate": "kin/scripts/cap 900 kin/scripts/unit go"
+ },
+ {
+  "name": "D1515-2 fg-copy drops the model's last cell",
+  "file": "kin/flowpage.kin",
+  "old": "  (cells-append out source 0 (cells-len source))",
+  "new": "  (cells-append out source 0 (- (cells-len source) 1))",
+  "gate": "kin/scripts/cap 900 kin/scripts/unit go"
+ },
+ {
+  "name": "D1515-3 fg-restore reads the source as an empty model",
+  "file": "kin/flowpage.kin",
+  "old": "^I32 rn (bm-count raw) ^I32 sn (bm-count source)]",
+  "new": "^I32 rn (bm-count raw) ^I32 sn 0]",
+  "gate": "kin/scripts/cap 900 kin/scripts/unit go"
+ },
+ {
+  "name": "D1516-1 the area memo ignores the page width",
+  "file": "kin/footflow.kin",
+  "old": "(and (== (cells-at memo (+ at 2)) width) (== (cells-at memo (+ at 3)) height))",
+  "new": "(and (== width width) (== (cells-at memo (+ at 3)) height))",
+  "gate": "kin/scripts/cap 900 kin/scripts/unit go"
+ },
+ {
+  "name": "D1516-2 the area memo ignores the margin context",
+  "file": "kin/footflow.kin",
+  "old": "(== (cells-at memo (+ at 1)) ctx))",
+  "new": "(== ctx ctx))",
+  "gate": "kin/scripts/cap 900 kin/scripts/unit go"
+ },
+ {
+  "name": "D1516-3 the area memo has no cap",
+  "file": "kin/footflow.kin",
+  "old": "(if (and (< (cells-len memo) (* (fl-area-rows) (fl-area-stride)))",
+  "new": "(if (and (>= (cells-len memo) 0)",
+  "gate": "kin/scripts/cap 900 kin/scripts/unit go"
+ },
+ {
+  "name": "D1517-1 ut-at skips a slot counted once",
+  "file": "kin/usedtext.kin",
+  "old": "              (if (== (cells-at rows (+ table k)) 0) (return -1)))",
+  "new": "              (if (<= (cells-at rows (+ table k)) 1) (return -1)))",
+  "gate": "kin/scripts/cap 900 kin/scripts/unit go"
+ },
+ {
+  "name": "D1517-2 ut-at searches a slot counted nought",
+  "file": "kin/usedtext.kin",
+  "old": "              (if (== (cells-at rows (+ table k)) 0) (return -1)))",
+  "new": "              (if (== (cells-at rows (+ table k)) -1) (return -1)))",
+  "gate": "kin/scripts/cap 900 kin/scripts/unit go"
+ },
+ {
+  "name": "D1517-3 ut-at takes a tail of any width for a presence table",
+  "file": "kin/usedtext.kin",
+  "old": "      (if (or (== width (ut-sparse-width)) (== width (+ (ut-sparse-width) 1)))",
+  "new": "      (if (>= width -100)",
+  "gate": "kin/scripts/cap 900 kin/scripts/unit go"
+ }
+]
