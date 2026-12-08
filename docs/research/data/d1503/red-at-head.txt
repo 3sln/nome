@@ -1,0 +1,19 @@
+D1503 engine-row fixtures (kin/scripts/engine.go 'D1503 ...', same order and the D1493 rows' shots: blue fills x,y,w,h in LU per page, 200px x 400px pages) rendered by a Go probe built from main 62d39c1f (round.kin is the same at c41e5bc0 and a0b584f2). 4 RED; the nested row and the control are the same at main (the nested row is the inventory's finding against this change's first draft, RED under M6).
+RED  1 straddling
+  got:  3 p0 [1280,9600,640,6400] p1 [] p2 []
+  want: 3 p0 [1280,9600,640,6400] p1 [1280,-3200,640,6400] p2 []
+RED  2 past its page
+  got:  2 p0 [1280,16000,640,1280] p1 []
+  want: 2 p0 [] p1 [1280,3200,640,1280]
+RED  3 not past last page
+  got:  2 p0 [1280,28800,640,1280] p1 []
+  want: 2 p0 [] p1 [1280,16000,640,1280]
+RED  4 tall box
+  got:  2 p0 [1280,0,640,35200] p1 []
+  want: 2 p0 [1280,0,640,35200] p1 [1280,-12800,640,35200]
+same 5 nested in an absolute box under a page-high clip
+  got:  1 p0 [1280,1920,640,19200]
+  want: 1 p0 [1280,1920,640,19200]
+same 6 (control) one page
+  got:  1 p0 [1280,16000,640,1280]
+  want: 1 p0 [1280,16000,640,1280]

@@ -7089,13 +7089,72 @@ pub(crate) fn rd_abs_unclipped(parents: &mut crate::port::Cells, posn: &mut crat
     }
     return 0;
 }
+pub(crate) fn rd_abs_clip_last(parents: &mut crate::port::Cells, oclip: &mut crate::port::Cells, flow: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // D1503: the last page a box from `box`'s parent to the root that
+    // clips overflow is on (`oclip`), the earliest such page where
+    // several do; -1 where none clips, -2 where one has no placement
+    // in the flow (an absolute or a column-held one) to read it from.
+    // Past that page a clipping ancestor shows nothing of its
+    // absolute descendants, before it it shows each page's part of
+    // them through its fragment there (paint's overflow clip).
+    let nf: i32 = rd_fp_count(flow);
+    let mut limit: i32 = -1;
+    let mut at: i32 = crate::port::cells_at(parents, r#box);
+    let mut steps: i32 = 0;
+    while (at >= 0) && (steps < crate::port::cells_len(parents)) {
+        if (at < crate::port::cells_len(oclip)) && (crate::port::cells_at(oclip, at) == 1) {
+            let mut last: i32 = -1;
+            let mut r: i32 = 0;
+            while r < nf {
+                if rd_fp_at(flow, r, rd_fp_box()) == at {
+                    if rd_fp_at(flow, r, rd_fp_page()) > last {
+                        last = rd_fp_at(flow, r, rd_fp_page());
+                    }
+                }
+                r += 1;
+            }
+            if last < 0 {
+                return -2;
+            }
+            if (limit < 0) || (last < limit) {
+                limit = last;
+            }
+        }
+        at = crate::port::cells_at(parents, at);
+        steps += 1;
+    }
+    return limit;
+}
+pub(crate) fn rd_abs_cb_lim(abs: &mut crate::port::Cells, lims: &mut crate::port::Cells, cb: i32) -> i32 {
+    // D1503: the page limit of absolute box `cb`'s row in `lims`, -1
+    // where it has none or no row yet (rows are filled in tree order,
+    // an ancestor's first). A box nested in an absolute containing
+    // block is clipped by whatever clips that block (nothing between
+    // the two clips, `rd-abs-unclipped`), so it stops where that block
+    // does -- the inventory found a 500px ink box in an absolute probe
+    // under a page-high `overflow: hidden` sheet making a page of its own.
+    let n: i32 = rd_fx_count(abs);
+    let mut j: i32 = 0;
+    while (j < n) && (j < crate::port::cells_len(lims)) {
+        if rd_fx_at(abs, j, rd_fx_box()) == cb {
+            return crate::port::cells_at(lims, j);
+        }
+        j += 1;
+    }
+    return -1;
+}
 pub(crate) fn rd_abs_inflow(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, model: &mut crate::port::Cells, parents: &mut crate::port::Cells, oclip: &mut crate::port::Cells, state: &mut crate::port::Cells, flow: &mut crate::port::Cells, r#box: i32, cb: i32) -> i32 {
     // D1493: 1 when containing block `cb` is IN THE FLOW, its
     // fragments the pages' only -- a box of the flow's pages (`state`),
     // placed, a fragment with a parent, no multicol container above
-    // it -- and no box from `box`'s parent to
-    // the root clips overflow (`oclip`: a clip on any box the containing
-    // block is in holds its absolute descendants, css-overflow-3 3).
+    // it -- and no box from `box`'s parent to the root that clips
+    // overflow lacks a placement in the flow (`rd-abs-clip-last`).
+    // D1503: A CLIPPING ANCESTOR NO LONGER REFUSES IT (it held every
+    // absolute box under a clearfix `overflow: hidden` wrapper on its
+    // first page): the clip holds its absolute descendants to its own
+    // fragments (css-overflow-3 3), so `rd-abs-pages` walks the box no
+    // further than the clipping ancestor's last page, and paint clips
+    // each copy to the ancestor's fragment on that copy's page.
     // Then `box` is positioned on that fragment's page as if the pages
     // ran on, and `rd-abs-pages` takes it to the page it reaches.
     if rd_page_of(state, cb) < 0 {
@@ -7120,13 +7179,13 @@ pub(crate) fn rd_abs_inflow(frags: &mut crate::port::Cells, links: &mut crate::p
     if seen < 1 {
         return 0;
     }
+    if rd_abs_clip_last(parents, oclip, flow, r#box) == -2 {
+        return 0;
+    }
     let mut at: i32 = crate::port::cells_at(parents, r#box);
     let mut above: i32 = 0;
     let mut steps: i32 = 0;
     while (at >= 0) && (steps < crate::port::cells_len(parents)) {
-        if (at < crate::port::cells_len(oclip)) && (crate::port::cells_at(oclip, at) == 1) {
-            return 0;
-        }
         if above == 1 {
             if mu_is_multicol(bm_at(model, at, bm_mc_width()), bm_at(model, at, bm_mc_count())) == 1 {
                 return 0;
@@ -7189,6 +7248,7 @@ pub fn rd_abs_pages(mut frags: &mut crate::port::Cells, mut links: &mut crate::p
     let n: i32 = rd_fx_count(abs);
     let rows: i32 = rd_fp_count(placed);
     let nest: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lims: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut need: i32 = 0;
     let mut j: i32 = 0;
     let mut i: i32 = 0;
@@ -7199,16 +7259,19 @@ pub fn rd_abs_pages(mut frags: &mut crate::port::Cells, mut links: &mut crate::p
         let mut jw: i32 = avail;
         let mut jh: i32 = room;
         let mut jnest: i32 = 0;
+        let mut jlim: i32 = -1;
         if jcb >= 0 {
             let crow: i32 = rd_first_placement(placed, jcb);
             let cf: i32 = fr_first_of(frags, jcb);
             if (((crow >= 0) && (crow < rows)) && (cf >= 0)) && (rd_abs_unclipped(parents, posn, abs, oclip, nest, jbox, jcb) == 1) {
                 jnest = 1;
+                jlim = rd_abs_cb_lim(abs, lims, jcb);
                 joi = rd_cb_origin(frags, links, model, facts, placed, jcb, 0);
                 jw = po_cb_inline(frags, model, cf);
                 jh = po_cb_block(frags, model, cf);
             } else if (crow < 0) && (rd_abs_inflow(frags, links, model, parents, oclip, state, flow, jbox, jcb) == 1) {
                 jnest = 1;
+                jlim = rd_abs_clip_last(parents, oclip, flow, jbox);
                 joi = rd_cb_origin(frags, links, model, facts, placed, jcb, 0);
                 jw = po_cb_inline(frags, model, cf);
                 let first_jh: i32 = po_cb_block(frags, model, cf);
@@ -7219,6 +7282,7 @@ pub fn rd_abs_pages(mut frags: &mut crate::port::Cells, mut links: &mut crate::p
         crate::port::cells_push(nest, joi);
         crate::port::cells_push(nest, jw);
         crate::port::cells_push(nest, jh);
+        crate::port::cells_push(lims, jlim);
         j += 1;
     }
     while i < n {
@@ -7229,6 +7293,7 @@ pub fn rd_abs_pages(mut frags: &mut crate::port::Cells, mut links: &mut crate::p
         let coi: i32 = crate::port::cells_at(nest, (i * 4) + 1);
         let cw: i32 = crate::port::cells_at(nest, (i * 4) + 2);
         let ch: i32 = crate::port::cells_at(nest, (i * 4) + 3);
+        let lim: i32 = crate::port::cells_at(lims, i);
         if (cb < 0) || (nested == 1) {
             if (row >= 0) && (row < rows) {
                 let f: i32 = rd_fp_at(placed, row, rd_fp_frag());
@@ -7236,7 +7301,7 @@ pub fn rd_abs_pages(mut frags: &mut crate::port::Cells, mut links: &mut crate::p
                 let h: i32 = fr_at(frags, f, ff_block_size());
                 let mut p: i32 = rd_fp_at(placed, row, rd_fp_page());
                 let mut top: i32 = 0;
-                while (y >= (top + rd_abs_room(sizes, p, next))) && ((rd_abs_room(sizes, p, next) > 0) && (p < rd_abs_cap())) {
+                while (y >= (top + rd_abs_room(sizes, p, next))) && ((rd_abs_room(sizes, p, next) > 0) && ((p < rd_abs_cap()) && ((lim < 0) || (p < lim)))) {
                     top += rd_abs_room(sizes, p, next);
                     p += 1;
                 }
@@ -7250,9 +7315,9 @@ pub fn rd_abs_pages(mut frags: &mut crate::port::Cells, mut links: &mut crate::p
                 let proom: i32 = rd_abs_room(sizes, p, next);
                 let mut q: i32 = p + 1;
                 let mut qtop: i32 = top + proom;
-                if ((y + h) > qtop) && (proom > 0) {
+                if (((y + h) > qtop) && (proom > 0)) && ((lim < 0) || (q <= lim)) {
                     bl_band(frags, links, f, 0, qtop - y);
-                    while ((y + h) > qtop) && ((rd_abs_room(sizes, q, next) > 0) && (q < rd_abs_cap())) {
+                    while ((y + h) > qtop) && ((rd_abs_room(sizes, q, next) > 0) && ((q < rd_abs_cap()) && ((lim < 0) || (q <= lim)))) {
                         let qroom: i32 = rd_abs_room(sizes, q, next);
                         let g: i32 = rd_fx_one(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, q, i, cw, ch, mode, dir, coi, 0, avail, room);
                         let last: i32 = rd_fp_count(placed) - 1;

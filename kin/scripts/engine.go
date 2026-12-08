@@ -2400,6 +2400,50 @@ func main() {
             "p0[30 81.62109375 40.0078125 98.37890625]")
     }
 
+    // D1503 (B25, "What D1493 leaves" (b)): AN ABSOLUTE BOX UNDER A CLIPPING
+    // ANCESTOR THAT SPANS PAGES goes on as far as that ancestor does. A
+    // clearfix wrapper (`overflow: hidden`) around a document's content held
+    // every in-flow containing block's absolute box on its first page,
+    // drawn past the foot and cut there; css-overflow-3 3 clips it to the
+    // wrapper, whose fragments are on every page it reaches, so each copy
+    // shows through the wrapper's fragment on its page, and none goes past
+    // the wrapper's last page (no page is made for it). D1493's shots, 200px
+    // x 400px pages: a box straddling page one's foot (150px + 100px)
+    // continues on page two at -50px; one at 250px goes to page two at 50px
+    // (the wrapper is 400px); one at 450px under a 300px wrapper stops at
+    // the wrapper's last page, page two (250px, hidden there by the clip,
+    // and no third page); a 550px box under a 300px wrapper has copies on
+    // two pages only; a box nested in an absolute box under a page-high
+    // clipping sheet stops with it (the inventory's htmlclipinput sheet made
+    // a page for its 500px ink box before the nested row took its containing
+    // block's limit). Control (D1493's): a clipping ancestor on one page
+    // holds its box on that page.
+    {
+        e:=mustNome(nomeapi.New(nomeapi.NewConfig()))
+        hz:=nomeapi.Medium{Inline:25600,FirstRoom:12800,NextRoom:12800,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
+        shots:=func(med nomeapi.Medium,body string) string {
+            d:=mustNome(e.Expand(`<style>body{margin:0}p{margin:0}.b{background:blue}.r{background:red}</style>`+body))
+            mustNome(d.Resolve(e));pr:=mustNome(e.Project(d,med));all:=[]string{fmt.Sprint(pr.Pages())}
+            for pg:=int32(0);pg<pr.Pages();pg++ {
+                t:=port.NewCells();pr.DisplayList(e,d,pg,t);var out []string
+                for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
+                    if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=-16776961 {continue}
+                    p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
+                    for k:=int32(1);k<4;k++ {x,y:=port.CellsAt(t,p+2+k*2),port.CellsAt(t,p+3+k*2);if x<x0 {x0=x};if y<y0 {y0=y};if x>x1 {x1=x};if y>y1 {y1=y}}
+                    out=append(out,fmt.Sprint(x0,",",y0,",",x1-x0,",",y1-y0))
+                }
+                all=append(all,fmt.Sprint("p",pg," [",strings.Join(out," "),"]"))
+            }
+            return strings.Join(all," ")
+        }
+        check("D1503 clipping ancestor over pages: a box straddling a page's foot continues",shots(hz,`<div style="overflow:hidden"><div style="position:relative;height:500px"><div class=b style="position:absolute;top:150px;left:20px;width:10px;height:100px"></div></div></div>`),"3 p0 [1280,9600,640,6400] p1 [1280,-3200,640,6400] p2 []")
+        check("D1503 clipping ancestor over pages: a box past its page goes to the page it reaches",shots(hz,`<div style="overflow:hidden"><div style="position:relative;height:50px"><div class=b style="position:absolute;top:250px;left:20px;width:10px;height:20px"></div></div><div style="height:350px"></div></div>`),"2 p0 [] p1 [1280,3200,640,1280]")
+        check("D1503 clipping ancestor over pages: not past the ancestor's last page, and no page made",shots(hz,`<div style="overflow:hidden"><div style="position:relative;height:50px"><div class=b style="position:absolute;top:450px;left:20px;width:10px;height:20px"></div></div><div style="height:250px"></div></div>`),"2 p0 [] p1 [1280,16000,640,1280]")
+        check("D1503 clipping ancestor over pages: a tall box has copies only on the ancestor's pages",shots(hz,`<div style="overflow:hidden"><div style="position:relative;height:50px"><div class=b style="position:absolute;top:0;left:20px;width:10px;height:550px"></div></div><div style="height:250px"></div></div>`),"2 p0 [1280,0,640,35200] p1 [1280,-12800,640,35200]")
+        check("D1503 clipping ancestor: a box nested in an absolute box under a page-high clip stops with it (no page made)",shots(hz,`<div style="position:relative;height:200px;overflow:hidden"><div style="position:absolute;top:50px;left:0;width:100px;height:20px"><div class=b style="position:absolute;top:-20px;left:20px;width:10px;height:300px"></div></div></div>`),"1 p0 [1280,1920,640,19200]")
+        check("D1503 clipping ancestor: (control) one on a single page holds its box there",shots(hz,`<div style="overflow:clip;height:100px"><div style="position:relative;height:50px"><div class=b style="position:absolute;top:250px;left:20px;width:10px;height:20px"></div></div></div>`),"1 p0 [1280,16000,640,1280]")
+    }
+
     // D1452 (B25, P8.1): (1) A FINISHED ITEM OF A SPLIT ROW IS NOUGHT TALL ON
     // THE CONTINUATION (css-break-3 4.4: its specified height was the first
     // fragment's to consume; D1449's finding): a 60px item beside one split

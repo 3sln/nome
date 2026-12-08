@@ -1,0 +1,8 @@
+D1503 mutants, each baked into kin/round.kin, re-emitted, a Go probe built (scratch build of gen/go + host/go) and the D1503 engine-row fixtures compared with the rows' expectations (rows 1 straddling, 2 past its page, 3 not past the ancestor's last page, 4 tall box, 5 nested under a page-high clip, 6 control), run on the final code. 7 of 7 RED.
+M1 no limit (a clipping ancestor's last page ignored): RED rows 3,4,5,6
+M2 any clipping ancestor refuses again: RED rows 1,2,3,4
+M3 copies stop a page before the ancestor's last: RED rows 4
+M4 moved down past the ancestor's last page: RED rows 3,6
+M5 the ancestor's first page read as its last: RED rows 1,2,3,4
+M6 a nested box does not take its containing block's limit: RED rows 5
+M7 the band gate off by one (no copy on the ancestor's last page): RED rows 4

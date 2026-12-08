@@ -7059,13 +7059,72 @@ public final class Round {
         }
         return 0;
     }
+    public static int rdAbsClipLast(nome.Port.Cells parents, nome.Port.Cells oclip, nome.Port.Cells flow, int box) {
+        // D1503: the last page a box from `box`'s parent to the root that
+        // clips overflow is on (`oclip`), the earliest such page where
+        // several do; -1 where none clips, -2 where one has no placement
+        // in the flow (an absolute or a column-held one) to read it from.
+        // Past that page a clipping ancestor shows nothing of its
+        // absolute descendants, before it it shows each page's part of
+        // them through its fragment there (paint's overflow clip).
+        int nf = rdFpCount(flow);
+        int limit = -1;
+        int at = nome.Port.cellsAt(parents, box);
+        int steps = 0;
+        while ((at >= 0) && (steps < nome.Port.cellsLen(parents))) {
+            if ((at < nome.Port.cellsLen(oclip)) && (nome.Port.cellsAt(oclip, at) == 1)) {
+                int last = -1;
+                int r = 0;
+                while (r < nf) {
+                    if (rdFpAt(flow, r, rdFpBox()) == at) {
+                        if (rdFpAt(flow, r, rdFpPage()) > last) {
+                            last = rdFpAt(flow, r, rdFpPage());
+                        }
+                    }
+                    r += 1;
+                }
+                if (last < 0) {
+                    return -2;
+                }
+                if ((limit < 0) || (last < limit)) {
+                    limit = last;
+                }
+            }
+            at = nome.Port.cellsAt(parents, at);
+            steps += 1;
+        }
+        return limit;
+    }
+    public static int rdAbsCbLim(nome.Port.Cells abs, nome.Port.Cells lims, int cb) {
+        // D1503: the page limit of absolute box `cb`'s row in `lims`, -1
+        // where it has none or no row yet (rows are filled in tree order,
+        // an ancestor's first). A box nested in an absolute containing
+        // block is clipped by whatever clips that block (nothing between
+        // the two clips, `rd-abs-unclipped`), so it stops where that block
+        // does -- the inventory found a 500px ink box in an absolute probe
+        // under a page-high `overflow: hidden` sheet making a page of its own.
+        int n = rdFxCount(abs);
+        int j = 0;
+        while ((j < n) && (j < nome.Port.cellsLen(lims))) {
+            if (rdFxAt(abs, j, rdFxBox()) == cb) {
+                return nome.Port.cellsAt(lims, j);
+            }
+            j += 1;
+        }
+        return -1;
+    }
     public static int rdAbsInflow(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells model, nome.Port.Cells parents, nome.Port.Cells oclip, nome.Port.Cells state, nome.Port.Cells flow, int box, int cb) {
         // D1493: 1 when containing block `cb` is IN THE FLOW, its
         // fragments the pages' only -- a box of the flow's pages (`state`),
         // placed, a fragment with a parent, no multicol container above
-        // it -- and no box from `box`'s parent to
-        // the root clips overflow (`oclip`: a clip on any box the containing
-        // block is in holds its absolute descendants, css-overflow-3 3).
+        // it -- and no box from `box`'s parent to the root that clips
+        // overflow lacks a placement in the flow (`rd-abs-clip-last`).
+        // D1503: A CLIPPING ANCESTOR NO LONGER REFUSES IT (it held every
+        // absolute box under a clearfix `overflow: hidden` wrapper on its
+        // first page): the clip holds its absolute descendants to its own
+        // fragments (css-overflow-3 3), so `rd-abs-pages` walks the box no
+        // further than the clipping ancestor's last page, and paint clips
+        // each copy to the ancestor's fragment on that copy's page.
         // Then `box` is positioned on that fragment's page as if the pages
         // ran on, and `rd-abs-pages` takes it to the page it reaches.
         if (rdPageOf(state, cb) < 0) {
@@ -7090,13 +7149,13 @@ public final class Round {
         if (seen < 1) {
             return 0;
         }
+        if (rdAbsClipLast(parents, oclip, flow, box) == -2) {
+            return 0;
+        }
         int at = nome.Port.cellsAt(parents, box);
         int above = 0;
         int steps = 0;
         while ((at >= 0) && (steps < nome.Port.cellsLen(parents))) {
-            if ((at < nome.Port.cellsLen(oclip)) && (nome.Port.cellsAt(oclip, at) == 1)) {
-                return 0;
-            }
             if (above == 1) {
                 if (Multicol.muIsMulticol(Blocklayout.bmAt(model, at, Blocklayout.bmMcWidth()), Blocklayout.bmAt(model, at, Blocklayout.bmMcCount())) == 1) {
                     return 0;
@@ -7159,6 +7218,7 @@ public final class Round {
         int n = rdFxCount(abs);
         int rows = rdFpCount(placed);
         nome.Port.Cells nest = nome.Port.newCells();
+        nome.Port.Cells lims = nome.Port.newCells();
         int need = 0;
         int j = 0;
         int i = 0;
@@ -7169,16 +7229,19 @@ public final class Round {
             int jw = avail;
             int jh = room;
             int jnest = 0;
+            int jlim = -1;
             if (jcb >= 0) {
                 int crow = rdFirstPlacement(placed, jcb);
                 int cf = Fragment.frFirstOf(frags, jcb);
                 if ((((crow >= 0) && (crow < rows)) && (cf >= 0)) && (rdAbsUnclipped(parents, posn, abs, oclip, nest, jbox, jcb) == 1)) {
                     jnest = 1;
+                    jlim = rdAbsCbLim(abs, lims, jcb);
                     joi = rdCbOrigin(frags, links, model, facts, placed, jcb, 0);
                     jw = Positioned.poCbInline(frags, model, cf);
                     jh = Positioned.poCbBlock(frags, model, cf);
                 } else if ((crow < 0) && (rdAbsInflow(frags, links, model, parents, oclip, state, flow, jbox, jcb) == 1)) {
                     jnest = 1;
+                    jlim = rdAbsClipLast(parents, oclip, flow, jbox);
                     joi = rdCbOrigin(frags, links, model, facts, placed, jcb, 0);
                     jw = Positioned.poCbInline(frags, model, cf);
                     int firstJh = Positioned.poCbBlock(frags, model, cf);
@@ -7189,6 +7252,7 @@ public final class Round {
             nome.Port.cellsPush(nest, joi);
             nome.Port.cellsPush(nest, jw);
             nome.Port.cellsPush(nest, jh);
+            nome.Port.cellsPush(lims, jlim);
             j += 1;
         }
         while (i < n) {
@@ -7199,6 +7263,7 @@ public final class Round {
             int coi = nome.Port.cellsAt(nest, (i * 4) + 1);
             int cw = nome.Port.cellsAt(nest, (i * 4) + 2);
             int ch = nome.Port.cellsAt(nest, (i * 4) + 3);
+            int lim = nome.Port.cellsAt(lims, i);
             if ((cb < 0) || (nested == 1)) {
                 if ((row >= 0) && (row < rows)) {
                     int f = rdFpAt(placed, row, rdFpFrag());
@@ -7206,7 +7271,7 @@ public final class Round {
                     int h = Fragment.frAt(frags, f, Fragment.ffBlockSize());
                     int p = rdFpAt(placed, row, rdFpPage());
                     int top = 0;
-                    while ((y >= (top + rdAbsRoom(sizes, p, next))) && ((rdAbsRoom(sizes, p, next) > 0) && (p < rdAbsCap()))) {
+                    while ((y >= (top + rdAbsRoom(sizes, p, next))) && ((rdAbsRoom(sizes, p, next) > 0) && ((p < rdAbsCap()) && ((lim < 0) || (p < lim))))) {
                         top += rdAbsRoom(sizes, p, next);
                         p += 1;
                     }
@@ -7220,9 +7285,9 @@ public final class Round {
                     int proom = rdAbsRoom(sizes, p, next);
                     int q = p + 1;
                     int qtop = top + proom;
-                    if (((y + h) > qtop) && (proom > 0)) {
+                    if ((((y + h) > qtop) && (proom > 0)) && ((lim < 0) || (q <= lim))) {
                         Blocklayout.blBand(frags, links, f, 0, qtop - y);
-                        while (((y + h) > qtop) && ((rdAbsRoom(sizes, q, next) > 0) && (q < rdAbsCap()))) {
+                        while (((y + h) > qtop) && ((rdAbsRoom(sizes, q, next) > 0) && ((q < rdAbsCap()) && ((lim < 0) || (q <= lim))))) {
                             int qroom = rdAbsRoom(sizes, q, next);
                             int g = rdFxOne(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, q, i, cw, ch, mode, dir, coi, 0, avail, room);
                             int last = rdFpCount(placed) - 1;

@@ -7511,15 +7511,78 @@ func rdAbsUnclipped(parents *port.Cells, posn *port.Cells, abs *port.Cells, ocli
 	return 0
 }
 
-func rdAbsInflow(frags *port.Cells, links *port.Cells, model *port.Cells, parents *port.Cells, oclip *port.Cells, state *port.Cells, flow *port.Cells, box int32, cb int32) int32 {
+func rdAbsClipLast(parents *port.Cells, oclip *port.Cells, flow *port.Cells, box int32) int32 {
 	parentsV := parents.V
 	oclipV := oclip.V
+	// D1503: the last page a box from `box`'s parent to the root that
+	// clips overflow is on (`oclip`), the earliest such page where
+	// several do; -1 where none clips, -2 where one has no placement
+	// in the flow (an absolute or a column-held one) to read it from.
+	// Past that page a clipping ancestor shows nothing of its
+	// absolute descendants, before it it shows each page's part of
+	// them through its fragment there (paint's overflow clip).
+	var nf int32 = RdFpCount(flow)
+	var limit int32 = -1
+	var at int32 = parentsV[box]
+	var steps int32 = 0
+	for (at >= 0) && (steps < int32(len(parentsV))) {
+		if (at < int32(len(oclipV))) && (oclipV[at] == 1) {
+			var last int32 = -1
+			var r int32 = 0
+			for r < nf {
+				if RdFpAt(flow, r, RdFpBox()) == at {
+					if RdFpAt(flow, r, RdFpPage()) > last {
+						last = RdFpAt(flow, r, RdFpPage())
+					}
+				}
+				r += 1
+			}
+			if last < 0 {
+				return -2
+			}
+			if (limit < 0) || (last < limit) {
+				limit = last
+			}
+		}
+		at = parentsV[at]
+		steps += 1
+	}
+	return limit
+}
+
+func rdAbsCbLim(abs *port.Cells, lims *port.Cells, cb int32) int32 {
+	limsV := lims.V
+	// D1503: the page limit of absolute box `cb`'s row in `lims`, -1
+	// where it has none or no row yet (rows are filled in tree order,
+	// an ancestor's first). A box nested in an absolute containing
+	// block is clipped by whatever clips that block (nothing between
+	// the two clips, `rd-abs-unclipped`), so it stops where that block
+	// does -- the inventory found a 500px ink box in an absolute probe
+	// under a page-high `overflow: hidden` sheet making a page of its own.
+	var n int32 = RdFxCount(abs)
+	var j int32 = 0
+	for (j < n) && (j < int32(len(limsV))) {
+		if RdFxAt(abs, j, RdFxBox()) == cb {
+			return limsV[j]
+		}
+		j += 1
+	}
+	return -1
+}
+
+func rdAbsInflow(frags *port.Cells, links *port.Cells, model *port.Cells, parents *port.Cells, oclip *port.Cells, state *port.Cells, flow *port.Cells, box int32, cb int32) int32 {
+	parentsV := parents.V
 	// D1493: 1 when containing block `cb` is IN THE FLOW, its
 	// fragments the pages' only -- a box of the flow's pages (`state`),
 	// placed, a fragment with a parent, no multicol container above
-	// it -- and no box from `box`'s parent to
-	// the root clips overflow (`oclip`: a clip on any box the containing
-	// block is in holds its absolute descendants, css-overflow-3 3).
+	// it -- and no box from `box`'s parent to the root that clips
+	// overflow lacks a placement in the flow (`rd-abs-clip-last`).
+	// D1503: A CLIPPING ANCESTOR NO LONGER REFUSES IT (it held every
+	// absolute box under a clearfix `overflow: hidden` wrapper on its
+	// first page): the clip holds its absolute descendants to its own
+	// fragments (css-overflow-3 3), so `rd-abs-pages` walks the box no
+	// further than the clipping ancestor's last page, and paint clips
+	// each copy to the ancestor's fragment on that copy's page.
 	// Then `box` is positioned on that fragment's page as if the pages
 	// ran on, and `rd-abs-pages` takes it to the page it reaches.
 	if RdPageOf(state, cb) < 0 {
@@ -7544,13 +7607,13 @@ func rdAbsInflow(frags *port.Cells, links *port.Cells, model *port.Cells, parent
 	if seen < 1 {
 		return 0
 	}
+	if rdAbsClipLast(parents, oclip, flow, box) == -2 {
+		return 0
+	}
 	var at int32 = parentsV[box]
 	var above int32 = 0
 	var steps int32 = 0
 	for (at >= 0) && (steps < int32(len(parentsV))) {
-		if (at < int32(len(oclipV))) && (oclipV[at] == 1) {
-			return 0
-		}
 		if above == 1 {
 			if multicol.MuIsMulticol(blocklayout.BmAt(model, at, blocklayout.BmMcWidth()), blocklayout.BmAt(model, at, blocklayout.BmMcCount())) == 1 {
 				return 0
@@ -7614,6 +7677,7 @@ func RdAbsPages(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 	var n int32 = RdFxCount(abs)
 	var rows int32 = RdFpCount(placed)
 	var nest *port.Cells = port.NewCells()
+	var lims *port.Cells = port.NewCells()
 	var need int32 = 0
 	var j int32 = 0
 	var i int32 = 0
@@ -7624,16 +7688,19 @@ func RdAbsPages(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 		var jw int32 = avail
 		var jh int32 = room
 		var jnest int32 = 0
+		var jlim int32 = -1
 		if jcb >= 0 {
 			var crow int32 = RdFirstPlacement(placed, jcb)
 			var cf int32 = fragment.FrFirstOf(frags, jcb)
 			if (((crow >= 0) && (crow < rows)) && (cf >= 0)) && (rdAbsUnclipped(parents, posn, abs, oclip, nest, jbox, jcb) == 1) {
 				jnest = 1
+				jlim = rdAbsCbLim(abs, lims, jcb)
 				joi = rdCbOrigin(frags, links, model, facts, placed, jcb, 0)
 				jw = positioned.PoCbInline(frags, model, cf)
 				jh = positioned.PoCbBlock(frags, model, cf)
 			} else if (crow < 0) && (rdAbsInflow(frags, links, model, parents, oclip, state, flow, jbox, jcb) == 1) {
 				jnest = 1
+				jlim = rdAbsClipLast(parents, oclip, flow, jbox)
 				joi = rdCbOrigin(frags, links, model, facts, placed, jcb, 0)
 				jw = positioned.PoCbInline(frags, model, cf)
 				var firstJh int32 = positioned.PoCbBlock(frags, model, cf)
@@ -7644,6 +7711,7 @@ func RdAbsPages(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 		port.CellsPush(nest, joi)
 		port.CellsPush(nest, jw)
 		port.CellsPush(nest, jh)
+		port.CellsPush(lims, jlim)
 		j += 1
 	}
 	for i < n {
@@ -7654,6 +7722,7 @@ func RdAbsPages(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 		var coi int32 = port.CellsAt(nest, (i*4)+1)
 		var cw int32 = port.CellsAt(nest, (i*4)+2)
 		var ch int32 = port.CellsAt(nest, (i*4)+3)
+		var lim int32 = port.CellsAt(lims, i)
 		if (cb < 0) || (nested == 1) {
 			if (row >= 0) && (row < rows) {
 				var f int32 = RdFpAt(placed, row, RdFpFrag())
@@ -7661,7 +7730,7 @@ func RdAbsPages(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 				var h int32 = fragment.FrAt(frags, f, fragment.FfBlockSize())
 				var p int32 = RdFpAt(placed, row, RdFpPage())
 				var top int32 = 0
-				for (y >= (top + rdAbsRoom(sizes, p, next))) && ((rdAbsRoom(sizes, p, next) > 0) && (p < rdAbsCap())) {
+				for (y >= (top + rdAbsRoom(sizes, p, next))) && ((rdAbsRoom(sizes, p, next) > 0) && ((p < rdAbsCap()) && ((lim < 0) || (p < lim)))) {
 					top += rdAbsRoom(sizes, p, next)
 					p += 1
 				}
@@ -7675,9 +7744,9 @@ func RdAbsPages(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 				var proom int32 = rdAbsRoom(sizes, p, next)
 				var q int32 = p + 1
 				var qtop int32 = top + proom
-				if ((y + h) > qtop) && (proom > 0) {
+				if (((y + h) > qtop) && (proom > 0)) && ((lim < 0) || (q <= lim)) {
 					blocklayout.BlBand(frags, links, f, 0, qtop-y)
-					for ((y + h) > qtop) && ((rdAbsRoom(sizes, q, next) > 0) && (q < rdAbsCap())) {
+					for ((y + h) > qtop) && ((rdAbsRoom(sizes, q, next) > 0) && ((q < rdAbsCap()) && ((lim < 0) || (q <= lim)))) {
 						var qroom int32 = rdAbsRoom(sizes, q, next)
 						var g int32 = rdFxOne(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, q, i, cw, ch, mode, dir, coi, 0, avail, room)
 						var last int32 = RdFpCount(placed) - 1

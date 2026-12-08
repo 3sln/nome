@@ -7174,15 +7174,64 @@
           (set j (+ j 1)))))
   (return 0))
 
+(defn ^I32 rd-abs-clip-last [^Cells parents ^Cells oclip ^Cells flow ^I32 box]
+  (comment "D1503: the last page a box from `box`'s parent to the root that")
+  (comment "clips overflow is on (`oclip`), the earliest such page where")
+  (comment "several do; -1 where none clips, -2 where one has no placement")
+  (comment "in the flow (an absolute or a column-held one) to read it from.")
+  (comment "Past that page a clipping ancestor shows nothing of its")
+  (comment "absolute descendants, before it it shows each page's part of")
+  (comment "them through its fragment there (paint's overflow clip).")
+  (let [^I32 nf (rd-fp-count flow)
+        ^:mut ^I32 limit -1
+        ^:mut ^I32 at (cells-at parents box)
+        ^:mut ^I32 steps 0]
+    (while (and (>= at 0) (< steps (cells-len parents)))
+      (do (if (and (< at (cells-len oclip)) (== (cells-at oclip at) 1))
+            (let [^:mut ^I32 last -1 ^:mut ^I32 r 0]
+              (while (< r nf)
+                (do (if (== (rd-fp-at flow r (rd-fp-box)) at)
+                      (if (> (rd-fp-at flow r (rd-fp-page)) last)
+                        (set last (rd-fp-at flow r (rd-fp-page)))))
+                    (set r (+ r 1))))
+              (if (< last 0)
+                (return -2))
+              (if (or (< limit 0) (< last limit))
+                (set limit last))))
+          (set at (cells-at parents at))
+          (set steps (+ steps 1))))
+    (return limit)))
+
+(defn ^I32 rd-abs-cb-lim [^Cells abs ^Cells lims ^I32 cb]
+  (comment "D1503: the page limit of absolute box `cb`'s row in `lims`, -1")
+  (comment "where it has none or no row yet (rows are filled in tree order,")
+  (comment "an ancestor's first). A box nested in an absolute containing")
+  (comment "block is clipped by whatever clips that block (nothing between")
+  (comment "the two clips, `rd-abs-unclipped`), so it stops where that block")
+  (comment "does -- the inventory found a 500px ink box in an absolute probe")
+  (comment "under a page-high `overflow: hidden` sheet making a page of its own.")
+  (let [^I32 n (rd-fx-count abs)
+        ^:mut ^I32 j 0]
+    (while (and (< j n) (< j (cells-len lims)))
+      (do (if (== (rd-fx-at abs j (rd-fx-box)) cb)
+            (return (cells-at lims j)))
+          (set j (+ j 1)))))
+  (return -1))
+
 (defn ^I32 rd-abs-inflow [^Cells frags ^Cells links ^Cells model
                           ^Cells parents ^Cells oclip ^Cells state
                           ^Cells flow ^I32 box ^I32 cb]
   (comment "D1493: 1 when containing block `cb` is IN THE FLOW, its")
   (comment "fragments the pages' only -- a box of the flow's pages (`state`),")
   (comment "placed, a fragment with a parent, no multicol container above")
-  (comment "it -- and no box from `box`'s parent to")
-  (comment "the root clips overflow (`oclip`: a clip on any box the containing")
-  (comment "block is in holds its absolute descendants, css-overflow-3 3).")
+  (comment "it -- and no box from `box`'s parent to the root that clips")
+  (comment "overflow lacks a placement in the flow (`rd-abs-clip-last`).")
+  (comment "D1503: A CLIPPING ANCESTOR NO LONGER REFUSES IT (it held every")
+  (comment "absolute box under a clearfix `overflow: hidden` wrapper on its")
+  (comment "first page): the clip holds its absolute descendants to its own")
+  (comment "fragments (css-overflow-3 3), so `rd-abs-pages` walks the box no")
+  (comment "further than the clipping ancestor's last page, and paint clips")
+  (comment "each copy to the ancestor's fragment on that copy's page.")
   (comment "Then `box` is positioned on that fragment's page as if the pages")
   (comment "ran on, and `rd-abs-pages` takes it to the page it reaches.")
   (if (< (rd-page-of state cb) 0)
@@ -7201,13 +7250,13 @@
           (set r (+ r 1))))
     (if (< seen 1)
       (return 0)))
+  (if (== (rd-abs-clip-last parents oclip flow box) -2)
+    (return 0))
   (let [^:mut ^I32 at (cells-at parents box)
         ^:mut ^I32 above 0
         ^:mut ^I32 steps 0]
     (while (and (>= at 0) (< steps (cells-len parents)))
-      (do (if (and (< at (cells-len oclip)) (== (cells-at oclip at) 1))
-            (return 0))
-          (if (== above 1)
+      (do (if (== above 1)
             (if (== (mu-is-multicol (bm-at model at (bm-mc-width))
                                     (bm-at model at (bm-mc-count))) 1)
               (return 0)))
@@ -7277,6 +7326,7 @@
   (let [^I32 n (rd-fx-count abs)
         ^I32 rows (rd-fp-count placed)
         ^Cells nest (new-cells)
+        ^Cells lims (new-cells)
         ^:mut ^I32 need 0
         ^:mut ^I32 j 0
         ^:mut ^I32 i 0]
@@ -7286,13 +7336,15 @@
                 ^:mut ^I32 joi 0
                 ^:mut ^I32 jw avail
                 ^:mut ^I32 jh room
-                ^:mut ^I32 jnest 0]
+                ^:mut ^I32 jnest 0
+                ^:mut ^I32 jlim -1]
             (if (>= jcb 0)
               (let [^I32 crow (rd-first-placement placed jcb)
                     ^I32 cf (fr-first-of frags jcb)]
                 (if (and (and (and (>= crow 0) (< crow rows)) (>= cf 0))
                          (== (rd-abs-unclipped parents posn abs oclip nest jbox jcb) 1))
                   (do (set jnest 1)
+                      (set jlim (rd-abs-cb-lim abs lims jcb))
                       (set joi (rd-cb-origin frags links model facts placed jcb 0))
                       (set jw (po-cb-inline frags model cf))
                       (set jh (po-cb-block frags model cf)))
@@ -7300,6 +7352,7 @@
                            (== (rd-abs-inflow frags links model parents oclip state
                                               flow jbox jcb) 1))
                     (do (set jnest 1)
+                        (set jlim (rd-abs-clip-last parents oclip flow jbox))
                         (set joi (rd-cb-origin frags links model facts placed jcb 0))
                         (set jw (po-cb-inline frags model cf))
                         (let [^I32 first-jh (po-cb-block frags model cf)]
@@ -7307,7 +7360,8 @@
             (cells-push nest jnest)
             (cells-push nest joi)
             (cells-push nest jw)
-            (cells-push nest jh))
+            (cells-push nest jh)
+            (cells-push lims jlim))
           (set j (+ j 1))))
     (while (< i n)
       (do (let [^I32 box (rd-fx-at abs i (rd-fx-box))
@@ -7316,7 +7370,8 @@
                 ^I32 nested (cells-at nest (* i 4))
                 ^I32 coi (cells-at nest (+ (* i 4) 1))
                 ^I32 cw (cells-at nest (+ (* i 4) 2))
-                ^I32 ch (cells-at nest (+ (* i 4) 3))]
+                ^I32 ch (cells-at nest (+ (* i 4) 3))
+                ^I32 lim (cells-at lims i)]
             (if (or (< cb 0) (== nested 1))
               (if (and (>= row 0) (< row rows))
                 (let [^I32 f (rd-fp-at placed row (rd-fp-frag))
@@ -7328,7 +7383,8 @@
                   ;; positive, and `rd-abs-cap` pages at most).
                   (while (and (>= y (+ top (rd-abs-room sizes p next)))
                               (and (> (rd-abs-room sizes p next) 0)
-                                   (< p (rd-abs-cap))))
+                                   (and (< p (rd-abs-cap))
+                                        (or (< lim 0) (< p lim)))))
                     (do (set top (+ top (rd-abs-room sizes p next)))
                         (set p (+ p 1))))
                   (if (> p 0)
@@ -7338,15 +7394,20 @@
                                          (- y top))))
                   (if (> (+ p 1) need)
                     (set need (+ p 1)))
-                  ;; AND ON while it ends past the page.
+                  ;; AND ON while it ends past the page -- and, under a
+                  ;; clipping ancestor (D1503), only while that ancestor
+                  ;; reaches the next page: on its last page the box is
+                  ;; left whole, as before, the ancestor's clip its band.
                   (let [^I32 proom (rd-abs-room sizes p next)
                         ^:mut ^I32 q (+ p 1)
                         ^:mut ^I32 qtop (+ top proom)]
-                    (if (and (> (+ y h) qtop) (> proom 0))
+                    (if (and (and (> (+ y h) qtop) (> proom 0))
+                             (or (< lim 0) (<= q lim)))
                       (do (bl-band frags links f 0 (- qtop y))
                           (while (and (> (+ y h) qtop)
                                       (and (> (rd-abs-room sizes q next) 0)
-                                           (< q (rd-abs-cap))))
+                                           (and (< q (rd-abs-cap))
+                                                (or (< lim 0) (<= q lim)))))
                             (let [^I32 qroom (rd-abs-room sizes q next)
                                   ^I32 g (rd-fx-one frags links results struts kidbuf
                                                     placed abstokens cands poi pob

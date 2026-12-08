@@ -2643,11 +2643,12 @@ block is in the flow goes on the same way (D1493): positioned on the
 unbroken run of pages from the page its containing block's fragment (the
 one its offset falls in, where the block broke) is on, it goes to the page
 it reaches and is laid out again for each page it passes, against the
-containing block's padding box over all its fragments -- unless a box from
-its parent up to the root clips overflow (the root's and a propagated
-`body`'s `overflow` is the viewport's, which is the page, and clips
-nothing; css-overflow-3 3.3) or the block is inside a multicol container,
-whose columns are its fragmentainers. Content wider than the page area is
+containing block's padding box over all its fragments -- no further than
+the last page of a box from its parent up to the root that clips overflow,
+whose fragment on each page the copy there shows through (D1503; the root's
+and a propagated `body`'s `overflow` is the viewport's, which is the page,
+and clips nothing; css-overflow-3 3.3), and not where the block is inside
+a multicol container, whose columns are its fragmentainers. Content wider than the page area is
 clipped by the page (CSS 2.1 §13.2.3, "content outside the page box"): a
 `white-space: pre` line or a `nowrap` table wider than the page is laid out
 as Chrome lays it out, and its excess is not printed.
