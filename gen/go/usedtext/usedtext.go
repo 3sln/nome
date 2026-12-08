@@ -1974,39 +1974,65 @@ func UtNodeCount(rows *port.Cells) int32 {
 	return UtDenseLen(rows) / (UtSlotCount() * UtStride())
 }
 
-func UtAt(rows *port.Cells, el int32, slot int32) int32 {
+func utAtSparse(rows *port.Cells, el int32, slot int32) int32 {
 	rowsV := rows.V
+	// `ut-at` for a slot past the dense 125: the sparse rows' search.
+	// D1517: its own function, so `ut-at`'s dense read stays small.
+	var sparseLength int32 = int32(len(rowsV))
+	if sparseLength < 3 {
+		return -1
+	}
+	if rowsV[sparseLength-1] != -1156001 {
+		return -1
+	}
+	var start int32 = rowsV[sparseLength-3]
+	var records int32 = rowsV[sparseLength-2]
+	var table int32 = start + (records * 5)
+	var width int32 = (sparseLength - 3) - table
+	var k int32 = slot - UtSparseBase()
+	var lo int32 = 0
+	var hi int32 = records - 1
+	// D1517: a slot no sparse row names has no row for any node,
+	// so no search: `ut-sparse-count`'s nought, read in place. Most
+	// nodes ask most sparse slots and hold none, and each search was
+	// ~17 random reads of a book's half-million sparse cells. A
+	// table without the backdrop count (63 wide) has no backdrop
+	// row; any other width is no presence table, and is searched.
+	if (width == UtSparseWidth()) || (width == (UtSparseWidth() + 1)) {
+		if (k >= 0) && (k < width) {
+			if rowsV[table+k] == 0 {
+				return -1
+			}
+		}
+		if (width == UtSparseWidth()) && (slot == UsBackdropFilter()) {
+			return -1
+		}
+	}
+	for lo <= hi {
+		var mid int32 = (lo + hi) / 2
+		var rec int32 = start + (mid * 5)
+		var node int32 = rowsV[rec]
+		var field int32 = rowsV[rec+1]
+		if (node == el) && (field == slot) {
+			return rec + 2
+		}
+		if (node < el) || ((node == el) && (field < slot)) {
+			lo = mid + 1
+		} else {
+			hi = mid - 1
+		}
+	}
+	return -1
+}
+
+func UtAt(rows *port.Cells, el int32, slot int32) int32 {
 	// Where node `el`'s answer for `slot` starts in the rows, or -1
 	// for a node the host filled no row for.
 	if el < 0 {
 		return -1
 	}
 	if slot >= 125 {
-		var sparseLength int32 = int32(len(rowsV))
-		if sparseLength < 3 {
-			return -1
-		}
-		if rowsV[sparseLength-1] != -1156001 {
-			return -1
-		}
-		var start int32 = rowsV[sparseLength-3]
-		var lo int32 = 0
-		var hi int32 = rowsV[sparseLength-2] - 1
-		for lo <= hi {
-			var mid int32 = (lo + hi) / 2
-			var rec int32 = start + (mid * 5)
-			var node int32 = rowsV[rec]
-			var field int32 = rowsV[rec+1]
-			if (node == el) && (field == slot) {
-				return rec + 2
-			}
-			if (node < el) || ((node == el) && (field < slot)) {
-				lo = mid + 1
-			} else {
-				hi = mid - 1
-			}
-		}
-		return -1
+		return utAtSparse(rows, el, slot)
 	}
 	// A node past the dense rows has none: not even a row of the
 	// sparse tail the dense index would land in (P8.9 CD30, a node

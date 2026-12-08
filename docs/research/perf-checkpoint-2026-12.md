@@ -1732,3 +1732,91 @@ of the key, no cap) turn `bb unit` red.
 | mixed (200) | 12.177 → 12.203 | +0.2% | +2.6% | 20.896 → 20.901 | +0.0% | +2.1% |
 | invoices (100) | 7.940 → 7.947 | +0.1% | -0.1% | 13.704 → 13.715 | +0.1% | +6.2% |
 
+### 18.4 D1517: a sparse slot no row names, answered without a search
+
+`ut-at` of a slot past the dense 125 now goes through `ut-at-sparse`, which
+reads the presence table's count for the slot in place (`ut-sparse-count`'s
+answer: the table is 63 cells wide, or 64 with the backdrop count) and answers
+-1 for a count of nought before the binary search. A slot no sparse row names
+cannot be found by the search, so the answer is the search's by
+construction; a slot the table does not cover (below 128, or past it, B14's
+emphasis slots) and a tail of any other width are searched as before. Most
+nodes ask most sparse slots (`ut-container-type`, `ut-blank`,
+`ut-clip-active`, `ht-active`, `ut-isolation`, the tagged paint inputs) and
+hold none, and each search was about 17 dependent reads across a book's
+half-million sparse cells: `ut_at` falls from 4.7% to 2.6% of a Rust book192
+([data/d1515/sample-book192-d1517.txt](data/d1515/sample-book192-d1517.txt)).
+The law (`usedtexttest`) builds a sparse part with and without a presence
+table and with a ten-cell tail that is not one, and zeroes a slot's count to
+show it is read first; three mutants (a slot counted once skipped, a slot
+counted nought searched, any tail width taken for a table) turn `bb unit` red.
+
+The work saved is memory latency more than instructions, so CPU moves more
+than the instruction count:
+
+| Workload | Rust instr | Δ | Rust CPU min Δ | Go instr | Δ | Go CPU min Δ |
+|---|---:|---:|---:|---:|---:|---:|
+| book12 | 4.417 → 4.409 | -0.2% | -5.2% | 7.407 → 7.348 | -0.8% | -0.1% |
+| book48 | 17.211 → 17.102 | -0.6% | -1.3% | 28.707 → 28.401 | -1.1% | -2.6% |
+| book192 | 71.173 → 70.440 | -1.0% | -2.0% | 118.316 → 116.878 | -1.2% | -1.4% |
+| realistic12 | 8.444 → 8.410 | -0.4% | +0.2% | 14.526 → 14.431 | -0.7% | +2.5% |
+| realistic48 | 33.806 → 33.619 | -0.6% | -1.8% | 57.976 → 57.478 | -0.9% | -0.6% |
+| mixed (200) | 12.207 → 12.243 | +0.3% | +0.3% | 20.882 → 20.898 | +0.1% | -0.1% |
+| invoices (100) | 7.971 → 7.996 | +0.3% | -1.0% | 13.692 → 13.696 | +0.0% | +1.3% |
+
+Two forms were measured first and not landed: the search guarded by a call
+of `ut-sparse-count` inside `ut-at` (Rust book192 -0.4%, Go -1.0%;
+[data/d1515/bench-d1517-not-landed-search-first.txt](data/d1515/bench-d1517-not-landed-search-first.txt)),
+and the count read in place inside `ut-at` (Rust book192 -1.0%, Go -1.2%, but
+Rust's small documents +0.6%, `ut-at` no longer small;
+[data/d1515/bench-d1517-not-landed-inline.txt](data/d1515/bench-d1517-not-landed-inline.txt)).
+Moving the sparse half into its own function keeps the dense read small and
+halves the small documents' cost (+0.3% Rust, +0.0-0.1% Go); the books gain
+0.6-1.2% of instructions and 1.3-2.6% of CPU. It sits at the 1% bar on its
+target workloads and is one function, so it lands.
+
+### 18.5 Not built, and why
+
+1. **The second model a frame** (`fg_adjust`, 3.3% of realistic48 after
+   D1515). `fl-run` restores the model from the projection's `model`;
+   `fg-bands` and `fg-windows` restore it from a copy that `fg-content` has
+   already walked (`bl-content-walk` writes settled percentages, atomic
+   inline sizes, picture sizes, aspect-ratio heights and gap plans into it).
+   Nothing makes the two results the same, so handing `fl-run`'s model to `fg-adjust` is a semantic change
+   that needs its own argument (or `fl-run` restoring from the walked copy
+   too, which moves its bytes). Each round still restores the model twice;
+   after D1515 each restore is about 0.2% of a realistic48 render.
+2. **`kw-index`** (book192 5.5%, realistic48 3.2%; thirty callers, the top
+   five `lo-facts-row`, `pj-page-geometry`, `ut-rtl`, `lo-positioned-rows`
+   and `ut-white-space`, [data/d1515/sample-book192-main.txt](data/d1515/sample-book192-main.txt)).
+   A call is already cheap (length first, a byte at a time); the cost is
+   the count. The two clean designs are both wider than this section: a
+   keyword id interned with each text (a fourth cell a dense row, `ut-stride`
+   3 → 4, or a prefix before each interned text in the blob) has to be
+   written by every producer of a `(t, rows)` pair (the used table, the
+   sparse footer, `mg-root-rows`' margin tables, `fp-root-row`'s note rows)
+   and changes the arena every host and test reads by stride; one memo arena
+   kept beside the used table has to be passed to every reader. A memo in
+   `lo-layout-facts` alone (BA8's `ut-word-memo` pattern) reaches at most
+   1.3% of book192. Next step: the stride-4 design, measured first on the
+   used table's build cost.
+3. **`tf-face-of` by style class** (book192 2.2%). The first lookup of an
+   element reads its five font texts, its parent's inherited weight and,
+   through `tf-redirect`, the derived-face key (variation settings, synthesis,
+   optical size from the element's font size). A memo keyed by the style
+   class is only sound when the class covers all of those, and the face memo
+   (`tf-memo-*`) is laid out by node count with modules appending after it,
+   so a keyed region needs an arena of its own passed to the text pass.
+   Under 2.2% and not built.
+
+### 18.6 Together
+
+Against main (D1510), by the medians above chained: realistic48 35.83 → 33.62
+billion instructions in Rust (-6.2%) and 61.92 → 57.48 in Go (-7.2%),
+realistic12 -5.5% and -7.0%; book192 -1.0% and -1.2%, book48 -0.3% and
+-1.0%, book12 +0.1% and -0.7%; small documents +0.4-0.5% in Rust (D1516's
+and D1517's +0.2-0.3% each: D1516's code does not run on them, so that is
+code layout; D1517 adds a call to every sparse ask) and +0.1% in Go. Same bytes throughout: the remote inventory of the three together
+(§18 rows in ROADMAP) found every one of 1,799 inputs byte-identical in all
+four hosts. What is left of §17.5 for the realistic books is the layout itself
+(`fl_layout`, 12.7%) and the second model a frame (§18.5.1).

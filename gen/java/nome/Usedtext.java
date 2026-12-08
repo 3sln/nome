@@ -1721,6 +1721,55 @@ public final class Usedtext {
     public static int utNodeCount(nome.Port.Cells rows) {
         return utDenseLen(rows) / (utSlotCount() * utStride());
     }
+    public static int utAtSparse(nome.Port.Cells rows, int el, int slot) {
+        // `ut-at` for a slot past the dense 125: the sparse rows' search.
+        // D1517: its own function, so `ut-at`'s dense read stays small.
+        int sparseLength = nome.Port.cellsLen(rows);
+        if (sparseLength < 3) {
+            return -1;
+        }
+        if (nome.Port.cellsAt(rows, sparseLength - 1) != -1156001) {
+            return -1;
+        }
+        int start = nome.Port.cellsAt(rows, sparseLength - 3);
+        int records = nome.Port.cellsAt(rows, sparseLength - 2);
+        int table = start + (records * 5);
+        int width = (sparseLength - 3) - table;
+        int k = slot - utSparseBase();
+        int lo = 0;
+        int hi = records - 1;
+        // D1517: a slot no sparse row names has no row for any node,
+        // so no search: `ut-sparse-count`'s nought, read in place. Most
+        // nodes ask most sparse slots and hold none, and each search was
+        // ~17 random reads of a book's half-million sparse cells. A
+        // table without the backdrop count (63 wide) has no backdrop
+        // row; any other width is no presence table, and is searched.
+        if ((width == utSparseWidth()) || (width == (utSparseWidth() + 1))) {
+            if ((k >= 0) && (k < width)) {
+                if (nome.Port.cellsAt(rows, table + k) == 0) {
+                    return -1;
+                }
+            }
+            if ((width == utSparseWidth()) && (slot == usBackdropFilter())) {
+                return -1;
+            }
+        }
+        while (lo <= hi) {
+            int mid = (lo + hi) / 2;
+            int rec = start + (mid * 5);
+            int node = nome.Port.cellsAt(rows, rec);
+            int field = nome.Port.cellsAt(rows, rec + 1);
+            if ((node == el) && (field == slot)) {
+                return rec + 2;
+            }
+            if ((node < el) || ((node == el) && (field < slot))) {
+                lo = mid + 1;
+            } else {
+                hi = mid - 1;
+            }
+        }
+        return -1;
+    }
     public static int utAt(nome.Port.Cells rows, int el, int slot) {
         // Where node `el`'s answer for `slot` starts in the rows, or -1
         // for a node the host filled no row for.
@@ -1728,31 +1777,7 @@ public final class Usedtext {
             return -1;
         }
         if (slot >= 125) {
-            int sparseLength = nome.Port.cellsLen(rows);
-            if (sparseLength < 3) {
-                return -1;
-            }
-            if (nome.Port.cellsAt(rows, sparseLength - 1) != -1156001) {
-                return -1;
-            }
-            int start = nome.Port.cellsAt(rows, sparseLength - 3);
-            int lo = 0;
-            int hi = nome.Port.cellsAt(rows, sparseLength - 2) - 1;
-            while (lo <= hi) {
-                int mid = (lo + hi) / 2;
-                int rec = start + (mid * 5);
-                int node = nome.Port.cellsAt(rows, rec);
-                int field = nome.Port.cellsAt(rows, rec + 1);
-                if ((node == el) && (field == slot)) {
-                    return rec + 2;
-                }
-                if ((node < el) || ((node == el) && (field < slot))) {
-                    lo = mid + 1;
-                } else {
-                    hi = mid - 1;
-                }
-            }
-            return -1;
+            return utAtSparse(rows, el, slot);
         }
         // A node past the dense rows has none: not even a row of the
         // sparse tail the dense index would land in (P8.9 CD30, a node

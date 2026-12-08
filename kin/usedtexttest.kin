@@ -9,8 +9,8 @@
   (:require [nome.lang :refer [I32 Cells Blob Bytes new-bytes bytes-blob]]
             [nome.hyphenreg :refer [hr-register hr-pack]]
             [nome.test :refer [deftest assert-eq new-cells text-blob]]
-            [nome.port :refer [cells-push cells-at blob-len blob-u8]]
-            [nome.usedtext :refer [ut-white-space ut-text-align ut-rtl
+            [nome.port :refer [cells-push cells-at cells-set blob-len blob-u8]]
+            [nome.usedtext :refer [ut-at ut-sparse-push-presence ut-white-space ut-text-align ut-rtl
                                    ut-hyphens ut-unicode-bidi
                                    ut-text-transform ut-hyphen-language ut-bundled-language ut-cjk-region ut-slot-count
                                    ut-floats ut-out-of-flow
@@ -693,3 +693,43 @@
                (ut-word txt rows 3 (us-float) (kwt-float-side)) "right")
     (assert-eq (ut-word-memo txt rows 1 (us-float) (kwt-float-side) memo) -1 "an empty span")
     (assert-eq (ut-word-memo txt rows 4 (us-float) (kwt-float-side) memo) -1 "past the rows")))
+
+;; D1517: A SPARSE SLOT NO ROW NAMES IS NO ROW, WITHOUT A SEARCH. `ut-at` asks
+;; the presence table (`ut-sparse-count`) before it searches the sparse rows: a
+;; count of nought answers -1 for every node; a slot the table does not cover
+;; (below 128, or past it) and a table with no presence counts are searched as
+;; before, so every answer is the search's.
+(defn ^I32 sparse-row [^:mut ^Cells rows ^I32 node ^I32 slot ^I32 at]
+  (cells-push rows node) (cells-push rows slot) (cells-push rows at)
+  (cells-push rows 2) (cells-push rows node)
+  (return 0))
+
+(deftest test-ut-at-skips-a-sparse-slot-no-row-names
+  (let [^Cells rows (new-cells) ^Cells legacy (new-cells)]
+    (sparse-row rows 1 125 10) (sparse-row rows 1 134 20)
+    (sparse-row rows 2 169 30) (sparse-row rows 3 200 40)
+    (ut-sparse-push-presence rows 0 4)
+    (cells-push rows 0) (cells-push rows 4) (cells-push rows -1156001)
+    (assert-eq (ut-at rows 1 134) 7 "a counted slot is found")
+    (assert-eq (ut-at rows 2 169) 12 "a counted slot on another node is found")
+    (assert-eq (ut-at rows 2 134) -1 "a counted slot a node lacks is no row")
+    (assert-eq (ut-at rows 1 125) 2 "a slot below the table is searched")
+    (assert-eq (ut-at rows 3 200) 17 "a slot past the table is searched")
+    (assert-eq (ut-at rows 1 133) -1 "an uncounted slot is no row")
+    ;; THE COUNT IS READ FIRST: a slot whose count is set to nought is not
+    ;; searched for, though its row is still there.
+    (cells-set rows (+ 20 (- 134 128)) 0)
+    (assert-eq (ut-at rows 1 134) -1 "a slot counted nought is not searched")
+    ;; WITHOUT A PRESENCE TABLE every slot is searched.
+    (sparse-row legacy 1 134 20) (sparse-row legacy 2 169 30)
+    (cells-push legacy 0) (cells-push legacy 2) (cells-push legacy -1156001)
+    (assert-eq (ut-at legacy 1 134) 2 "no table: the row is found")
+    (assert-eq (ut-at legacy 2 169) 7 "no table: another row is found")
+    (assert-eq (ut-at legacy 2 134) -1 "no table: a missing row is none")
+    ;; NOR IS A TAIL OF ANOTHER WIDTH a presence table: its cells are not
+    ;; counts, and its noughts do not hide a row.
+    (let [^Cells other (new-cells) ^:mut ^I32 z 0]
+      (sparse-row other 1 134 20)
+      (while (< z 10) (do (cells-push other 0) (set z (+ z 1))))
+      (cells-push other 0) (cells-push other 1) (cells-push other -1156001)
+      (assert-eq (ut-at other 1 134) 2 "a ten-cell tail is no table: the row is found"))))

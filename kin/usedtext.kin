@@ -872,24 +872,44 @@
 (defn ^:pub ^I32 ut-node-count [^Cells rows]
   (return (quot (ut-dense-len rows) (* (ut-slot-count) (ut-stride)))))
 
+(defn ^I32 ut-at-sparse [^Cells rows ^I32 el ^I32 slot]
+  (comment "`ut-at` for a slot past the dense 125: the sparse rows' search.")
+  (comment "D1517: its own function, so `ut-at`'s dense read stays small.")
+  (let [^I32 sparse-length (cells-len rows)]
+    (if (< sparse-length 3) (return -1))
+    (if (!= (cells-at rows (- sparse-length 1)) -1156001) (return -1))
+    (let [^I32 start (cells-at rows (- sparse-length 3))
+          ^I32 records (cells-at rows (- sparse-length 2))
+          ^I32 table (+ start (* records 5))
+          ^I32 width (- (- sparse-length 3) table)
+          ^I32 k (- slot (ut-sparse-base))
+          ^:mut ^I32 lo 0 ^:mut ^I32 hi (- records 1)]
+      (comment "D1517: a slot no sparse row names has no row for any node,")
+      (comment "so no search: `ut-sparse-count`'s nought, read in place. Most")
+      (comment "nodes ask most sparse slots and hold none, and each search was")
+      (comment "~17 random reads of a book's half-million sparse cells. A")
+      (comment "table without the backdrop count (63 wide) has no backdrop")
+      (comment "row; any other width is no presence table, and is searched.")
+      (if (or (== width (ut-sparse-width)) (== width (+ (ut-sparse-width) 1)))
+        (do (if (and (>= k 0) (< k width))
+              (if (== (cells-at rows (+ table k)) 0) (return -1)))
+            (if (and (== width (ut-sparse-width)) (== slot (us-backdrop-filter)))
+              (return -1))))
+      (while (<= lo hi)
+        (let [^I32 mid (quot (+ lo hi) 2) ^I32 rec (+ start (* mid 5))
+              ^I32 node (cells-at rows rec) ^I32 field (cells-at rows (+ rec 1))]
+          (if (and (== node el) (== field slot)) (return (+ rec 2)))
+          (if (or (< node el) (and (== node el) (< field slot)))
+            (set lo (+ mid 1)) (set hi (- mid 1))))))
+    (return -1)))
+
 (defn ^:pub ^I32 ut-at [^Cells rows ^I32 el ^I32 slot]
   (comment "Where node `el`'s answer for `slot` starts in the rows, or -1")
   (comment "for a node the host filled no row for.")
   (if (< el 0)
     (return -1))
   (if (>= slot 125)
-    (let [^I32 sparse-length (cells-len rows)]
-      (if (< sparse-length 3) (return -1))
-      (if (!= (cells-at rows (- sparse-length 1)) -1156001) (return -1))
-      (let [^I32 start (cells-at rows (- sparse-length 3))
-            ^:mut ^I32 lo 0 ^:mut ^I32 hi (- (cells-at rows (- sparse-length 2)) 1)]
-        (while (<= lo hi)
-          (let [^I32 mid (quot (+ lo hi) 2) ^I32 rec (+ start (* mid 5))
-                ^I32 node (cells-at rows rec) ^I32 field (cells-at rows (+ rec 1))]
-            (if (and (== node el) (== field slot)) (return (+ rec 2)))
-            (if (or (< node el) (and (== node el) (< field slot)))
-              (set lo (+ mid 1)) (set hi (- mid 1))))))
-      (return -1)))
+    (return (ut-at-sparse rows el slot)))
   (comment "A node past the dense rows has none: not even a row of the")
   (comment "sparse tail the dense index would land in (P8.9 CD30, a node")
   (comment "generation made after the host filled the rows).")

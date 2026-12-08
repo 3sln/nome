@@ -1738,6 +1738,55 @@ pub fn ut_dense_len(rows: &mut crate::port::Cells) -> i32 {
 pub fn ut_node_count(rows: &mut crate::port::Cells) -> i32 {
     return ut_dense_len(rows) / (ut_slot_count() * ut_stride());
 }
+pub(crate) fn ut_at_sparse(rows: &mut crate::port::Cells, el: i32, slot: i32) -> i32 {
+    // `ut-at` for a slot past the dense 125: the sparse rows' search.
+    // D1517: its own function, so `ut-at`'s dense read stays small.
+    let sparse_length: i32 = crate::port::cells_len(rows);
+    if sparse_length < 3 {
+        return -1;
+    }
+    if crate::port::cells_at(rows, sparse_length - 1) != -1156001 {
+        return -1;
+    }
+    let start: i32 = crate::port::cells_at(rows, sparse_length - 3);
+    let records: i32 = crate::port::cells_at(rows, sparse_length - 2);
+    let table: i32 = start + (records * 5);
+    let width: i32 = (sparse_length - 3) - table;
+    let k: i32 = slot - ut_sparse_base();
+    let mut lo: i32 = 0;
+    let mut hi: i32 = records - 1;
+    // D1517: a slot no sparse row names has no row for any node,
+    // so no search: `ut-sparse-count`'s nought, read in place. Most
+    // nodes ask most sparse slots and hold none, and each search was
+    // ~17 random reads of a book's half-million sparse cells. A
+    // table without the backdrop count (63 wide) has no backdrop
+    // row; any other width is no presence table, and is searched.
+    if (width == ut_sparse_width()) || (width == (ut_sparse_width() + 1)) {
+        if (k >= 0) && (k < width) {
+            if crate::port::cells_at(rows, table + k) == 0 {
+                return -1;
+            }
+        }
+        if (width == ut_sparse_width()) && (slot == us_backdrop_filter()) {
+            return -1;
+        }
+    }
+    while lo <= hi {
+        let mid: i32 = (lo + hi) / 2;
+        let rec: i32 = start + (mid * 5);
+        let node: i32 = crate::port::cells_at(rows, rec);
+        let field: i32 = crate::port::cells_at(rows, rec + 1);
+        if (node == el) && (field == slot) {
+            return rec + 2;
+        }
+        if (node < el) || ((node == el) && (field < slot)) {
+            lo = mid + 1;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    return -1;
+}
 pub fn ut_at(rows: &mut crate::port::Cells, el: i32, slot: i32) -> i32 {
     // Where node `el`'s answer for `slot` starts in the rows, or -1
     // for a node the host filled no row for.
@@ -1745,31 +1794,7 @@ pub fn ut_at(rows: &mut crate::port::Cells, el: i32, slot: i32) -> i32 {
         return -1;
     }
     if slot >= 125 {
-        let sparse_length: i32 = crate::port::cells_len(rows);
-        if sparse_length < 3 {
-            return -1;
-        }
-        if crate::port::cells_at(rows, sparse_length - 1) != -1156001 {
-            return -1;
-        }
-        let start: i32 = crate::port::cells_at(rows, sparse_length - 3);
-        let mut lo: i32 = 0;
-        let mut hi: i32 = crate::port::cells_at(rows, sparse_length - 2) - 1;
-        while lo <= hi {
-            let mid: i32 = (lo + hi) / 2;
-            let rec: i32 = start + (mid * 5);
-            let node: i32 = crate::port::cells_at(rows, rec);
-            let field: i32 = crate::port::cells_at(rows, rec + 1);
-            if (node == el) && (field == slot) {
-                return rec + 2;
-            }
-            if (node < el) || ((node == el) && (field < slot)) {
-                lo = mid + 1;
-            } else {
-                hi = mid - 1;
-            }
-        }
-        return -1;
+        return ut_at_sparse(rows, el, slot);
     }
     // A node past the dense rows has none: not even a row of the
     // sparse tail the dense index would land in (P8.9 CD30, a node

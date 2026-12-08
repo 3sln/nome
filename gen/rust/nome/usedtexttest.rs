@@ -524,3 +524,51 @@ fn test_word_memo_is_ut_word_per_table() {
     crate::port::assert_eq(ut_word_memo(txt, rows, 1, us_float(), kwt_float_side(), memo), -1, "an empty span");
     crate::port::assert_eq(ut_word_memo(txt, rows, 4, us_float(), kwt_float_side(), memo), -1, "past the rows");
 }
+pub(crate) fn sparse_row(mut rows: &mut crate::port::Cells, node: i32, slot: i32, at: i32) -> i32 {
+    crate::port::cells_push(rows, node);
+    crate::port::cells_push(rows, slot);
+    crate::port::cells_push(rows, at);
+    crate::port::cells_push(rows, 2);
+    crate::port::cells_push(rows, node);
+    return 0;
+}
+#[test]
+fn test_ut_at_skips_a_sparse_slot_no_row_names() {
+    let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let legacy: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    sparse_row(rows, 1, 125, 10);
+    sparse_row(rows, 1, 134, 20);
+    sparse_row(rows, 2, 169, 30);
+    sparse_row(rows, 3, 200, 40);
+    ut_sparse_push_presence(rows, 0, 4);
+    crate::port::cells_push(rows, 0);
+    crate::port::cells_push(rows, 4);
+    crate::port::cells_push(rows, -1156001);
+    crate::port::assert_eq(ut_at(rows, 1, 134), 7, "a counted slot is found");
+    crate::port::assert_eq(ut_at(rows, 2, 169), 12, "a counted slot on another node is found");
+    crate::port::assert_eq(ut_at(rows, 2, 134), -1, "a counted slot a node lacks is no row");
+    crate::port::assert_eq(ut_at(rows, 1, 125), 2, "a slot below the table is searched");
+    crate::port::assert_eq(ut_at(rows, 3, 200), 17, "a slot past the table is searched");
+    crate::port::assert_eq(ut_at(rows, 1, 133), -1, "an uncounted slot is no row");
+    crate::port::cells_set(rows, 20 + (134 - 128), 0);
+    crate::port::assert_eq(ut_at(rows, 1, 134), -1, "a slot counted nought is not searched");
+    sparse_row(legacy, 1, 134, 20);
+    sparse_row(legacy, 2, 169, 30);
+    crate::port::cells_push(legacy, 0);
+    crate::port::cells_push(legacy, 2);
+    crate::port::cells_push(legacy, -1156001);
+    crate::port::assert_eq(ut_at(legacy, 1, 134), 2, "no table: the row is found");
+    crate::port::assert_eq(ut_at(legacy, 2, 169), 7, "no table: another row is found");
+    crate::port::assert_eq(ut_at(legacy, 2, 134), -1, "no table: a missing row is none");
+    let other: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut z: i32 = 0;
+    sparse_row(other, 1, 134, 20);
+    while z < 10 {
+        crate::port::cells_push(other, 0);
+        z += 1;
+    }
+    crate::port::cells_push(other, 0);
+    crate::port::cells_push(other, 1);
+    crate::port::cells_push(other, -1156001);
+    crate::port::assert_eq(ut_at(other, 1, 134), 2, "a ten-cell tail is no table: the row is found");
+}

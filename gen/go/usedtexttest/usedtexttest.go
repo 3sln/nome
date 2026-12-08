@@ -545,3 +545,52 @@ func TestWordMemoIsUtWordPerTable(t *testing.T) {
 	port.AssertEq(t, usedtext.UtWordMemo(txt, rows, 1, usedtext.UsFloat(), kwtable.KwtFloatSide(), memo), -1, "an empty span")
 	port.AssertEq(t, usedtext.UtWordMemo(txt, rows, 4, usedtext.UsFloat(), kwtable.KwtFloatSide(), memo), -1, "past the rows")
 }
+
+func sparseRow(rows *port.Cells, node int32, slot int32, at int32) int32 {
+	port.CellsPush(rows, node)
+	port.CellsPush(rows, slot)
+	port.CellsPush(rows, at)
+	port.CellsPush(rows, 2)
+	port.CellsPush(rows, node)
+	return 0
+}
+
+func TestUtAtSkipsASparseSlotNoRowNames(t *testing.T) {
+	var rows *port.Cells = port.NewCells()
+	var legacy *port.Cells = port.NewCells()
+	sparseRow(rows, 1, 125, 10)
+	sparseRow(rows, 1, 134, 20)
+	sparseRow(rows, 2, 169, 30)
+	sparseRow(rows, 3, 200, 40)
+	usedtext.UtSparsePushPresence(rows, 0, 4)
+	port.CellsPush(rows, 0)
+	port.CellsPush(rows, 4)
+	port.CellsPush(rows, -1156001)
+	port.AssertEq(t, usedtext.UtAt(rows, 1, 134), 7, "a counted slot is found")
+	port.AssertEq(t, usedtext.UtAt(rows, 2, 169), 12, "a counted slot on another node is found")
+	port.AssertEq(t, usedtext.UtAt(rows, 2, 134), -1, "a counted slot a node lacks is no row")
+	port.AssertEq(t, usedtext.UtAt(rows, 1, 125), 2, "a slot below the table is searched")
+	port.AssertEq(t, usedtext.UtAt(rows, 3, 200), 17, "a slot past the table is searched")
+	port.AssertEq(t, usedtext.UtAt(rows, 1, 133), -1, "an uncounted slot is no row")
+	port.CellsSet(rows, 20+(134-128), 0)
+	port.AssertEq(t, usedtext.UtAt(rows, 1, 134), -1, "a slot counted nought is not searched")
+	sparseRow(legacy, 1, 134, 20)
+	sparseRow(legacy, 2, 169, 30)
+	port.CellsPush(legacy, 0)
+	port.CellsPush(legacy, 2)
+	port.CellsPush(legacy, -1156001)
+	port.AssertEq(t, usedtext.UtAt(legacy, 1, 134), 2, "no table: the row is found")
+	port.AssertEq(t, usedtext.UtAt(legacy, 2, 169), 7, "no table: another row is found")
+	port.AssertEq(t, usedtext.UtAt(legacy, 2, 134), -1, "no table: a missing row is none")
+	var other *port.Cells = port.NewCells()
+	var z int32 = 0
+	sparseRow(other, 1, 134, 20)
+	for z < 10 {
+		port.CellsPush(other, 0)
+		z += 1
+	}
+	port.CellsPush(other, 0)
+	port.CellsPush(other, 1)
+	port.CellsPush(other, -1156001)
+	port.AssertEq(t, usedtext.UtAt(other, 1, 134), 2, "a ten-cell tail is no table: the row is found")
+}

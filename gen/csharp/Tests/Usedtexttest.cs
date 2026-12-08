@@ -512,4 +512,52 @@ public static class Usedtexttest {
         nome.Port.AssertEq(Usedtext.UtWordMemo(txt, rows, 1, Usedtext.UsFloat(), Kwtable.KwtFloatSide(), memo), -1, "an empty span");
         nome.Port.AssertEq(Usedtext.UtWordMemo(txt, rows, 4, Usedtext.UsFloat(), Kwtable.KwtFloatSide(), memo), -1, "past the rows");
     }
+    internal static int SparseRow(nome.Port.Cells rows, int node, int slot, int at) {
+        nome.Port.CellsPush(rows, node);
+        nome.Port.CellsPush(rows, slot);
+        nome.Port.CellsPush(rows, at);
+        nome.Port.CellsPush(rows, 2);
+        nome.Port.CellsPush(rows, node);
+        return 0;
+    }
+    [Xunit.Fact]
+    public static void TestUtAtSkipsASparseSlotNoRowNames() {
+        nome.Port.Cells rows = nome.Port.NewCells();
+        nome.Port.Cells legacy = nome.Port.NewCells();
+        SparseRow(rows, 1, 125, 10);
+        SparseRow(rows, 1, 134, 20);
+        SparseRow(rows, 2, 169, 30);
+        SparseRow(rows, 3, 200, 40);
+        Usedtext.UtSparsePushPresence(rows, 0, 4);
+        nome.Port.CellsPush(rows, 0);
+        nome.Port.CellsPush(rows, 4);
+        nome.Port.CellsPush(rows, -1156001);
+        nome.Port.AssertEq(Usedtext.UtAt(rows, 1, 134), 7, "a counted slot is found");
+        nome.Port.AssertEq(Usedtext.UtAt(rows, 2, 169), 12, "a counted slot on another node is found");
+        nome.Port.AssertEq(Usedtext.UtAt(rows, 2, 134), -1, "a counted slot a node lacks is no row");
+        nome.Port.AssertEq(Usedtext.UtAt(rows, 1, 125), 2, "a slot below the table is searched");
+        nome.Port.AssertEq(Usedtext.UtAt(rows, 3, 200), 17, "a slot past the table is searched");
+        nome.Port.AssertEq(Usedtext.UtAt(rows, 1, 133), -1, "an uncounted slot is no row");
+        nome.Port.CellsSet(rows, 20 + (134 - 128), 0);
+        nome.Port.AssertEq(Usedtext.UtAt(rows, 1, 134), -1, "a slot counted nought is not searched");
+        SparseRow(legacy, 1, 134, 20);
+        SparseRow(legacy, 2, 169, 30);
+        nome.Port.CellsPush(legacy, 0);
+        nome.Port.CellsPush(legacy, 2);
+        nome.Port.CellsPush(legacy, -1156001);
+        nome.Port.AssertEq(Usedtext.UtAt(legacy, 1, 134), 2, "no table: the row is found");
+        nome.Port.AssertEq(Usedtext.UtAt(legacy, 2, 169), 7, "no table: another row is found");
+        nome.Port.AssertEq(Usedtext.UtAt(legacy, 2, 134), -1, "no table: a missing row is none");
+        nome.Port.Cells other = nome.Port.NewCells();
+        int z = 0;
+        SparseRow(other, 1, 134, 20);
+        while (z < 10) {
+            nome.Port.CellsPush(other, 0);
+            z += 1;
+        }
+        nome.Port.CellsPush(other, 0);
+        nome.Port.CellsPush(other, 1);
+        nome.Port.CellsPush(other, -1156001);
+        nome.Port.AssertEq(Usedtext.UtAt(other, 1, 134), 2, "a ten-cell tail is no table: the row is found");
+    }
 }
