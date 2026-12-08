@@ -17263,6 +17263,7 @@ workaround and tick the row.
 | [ ] | [#4](https://github.com/3sln/kin/issues/4) | K-PAR: no checked parallel-for form | host port forms over the PP0 executor (`zlib-each` D1479, `tape-inputs`/`tape-each` D1480) |
 | [ ] | [#5](https://github.com/3sln/kin/issues/5) | templates take at most ten arguments (`{0}`–`{9}`) | D1480's port form split in two (`tape-inputs` hands over the inputs, `tape-each` runs the jobs) |
 | [ ] | [#6](https://github.com/3sln/kin/issues/6) | Rust passes read-only `Cells` as `&mut` | `shared_view` (one `unsafe` helper in the Rust port, D1480), sound because kin never writes a non-`^:mut` parameter; Go's race detector checks the same jobs |
+| [ ] | [#7](https://github.com/3sln/kin/issues/7) | `panic` takes only a string literal | `pd-transform` picks one of four literal refusal sentences per catalogued press condition via `jb-press-known` (D1488) |
 
 ### Older notes
 
