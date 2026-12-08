@@ -707,3 +707,111 @@ func TestARecordKeepsTheRunsItsPassCutFirstThenTheRest(t *testing.T) {
 	port.AssertEq(t, port.CellsAt(uni, 10), 5, "then the run the pass had")
 	port.AssertEq(t, port.CellsAt(uni, 11), 120, "as the paragraph named it")
 }
+
+func ctLifted(out *port.Cells, b int32, metadata int32) int32 {
+	// PP4 (D1496): `ct-record-one`'s paragraph as a job breaks it, into
+	// arenas of its own that started empty: two line heights from
+	// nought, five run cells, box 3's text row with its runs at nought
+	// and its strokes three cells in, two pairs, one atomic, one link.
+	// Answers the record's size.
+	var at int32 = port.CellsLen(out)
+	var c int32 = 0
+	port.CellsPush(out, b)
+	port.CellsPush(out, 1)
+	port.CellsPush(out, 1)
+	port.CellsPush(out, 2)
+	port.CellsPush(out, 0)
+	port.CellsPush(out, 2)
+	port.CellsPush(out, 5)
+	port.CellsPush(out, 2)
+	port.CellsPush(out, 6)
+	port.CellsPush(out, 6)
+	port.CellsPush(out, 0)
+	port.CellsPush(out, 1)
+	port.CellsPush(out, 100)
+	port.CellsPush(out, 200)
+	port.CellsPush(out, 1)
+	port.CellsPush(out, 2)
+	port.CellsPush(out, 3)
+	port.CellsPush(out, 4)
+	port.CellsPush(out, 5)
+	port.CellsPush(out, 65)
+	port.CellsPush(out, 66)
+	ctFill(out, 6, 4)
+	ctFill(out, 6, 3)
+	port.CellsPush(out, 3)
+	for c < dlbuild.TxStride() {
+		if c == 1 {
+			port.CellsPush(out, 2)
+		} else if c == 7 {
+			port.CellsPush(out, 3)
+		} else if c == 8 {
+			port.CellsPush(out, 1)
+		} else if c == 10 {
+			port.CellsPush(out, metadata)
+		} else {
+			port.CellsPush(out, 0)
+		}
+		c += 1
+	}
+	return port.CellsLen(out) - at
+}
+
+func TestALiftedRecordIsAdoptedAsAReplayWritesIt(t *testing.T) {
+	// PP4 (D1496): a paragraph a job broke into arenas of its own is
+	// adopted where the walk would break it, every offset moved by
+	// where its segment lands -- what `tc-replay` writes for the same
+	// paragraph recorded at another place (the replay law above).
+	var out *port.Cells = port.NewCells()
+	var heights *port.Cells = port.NewCells()
+	var runs *port.Cells = port.NewCells()
+	var uni *port.Cells = port.NewCells()
+	var atomics *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var texts *port.Cells = port.NewCells()
+	var lns *port.Cells = port.NewCells()
+	var wrote *port.Cells = port.NewCells()
+	var rects *port.Cells = port.NewCells()
+	port.AssertEq(t, ctLifted(out, 1, 4), 46, "twelve, two, five, two, six, six, thirteen")
+	port.AssertEq(t, textpass.TpLiftSize(out, 0), 46, "its size from its head")
+	ctFill(heights, 5, 0)
+	ctFill(runs, 10, 0)
+	ctFill(texts, 4*dlbuild.TxStride(), 0)
+	ctFill(lns, 8, 0)
+	port.AssertEq(t, textpass.TpLiftAdopt(out, 0, lns, heights, runs, uni, atomics, links, rects, texts, wrote, 2), -1, "another box's record is not adopted")
+	port.AssertEq(t, port.CellsLen(heights), 5, "and nothing is written")
+	port.AssertEq(t, textpass.TpLiftAdopt(out, 0, lns, heights, runs, uni, atomics, links, rects, texts, wrote, 1), 1, "the paragraph's own answer")
+	port.AssertEq(t, port.CellsAt(heights, 5), 100, "its heights, after the five there")
+	port.AssertEq(t, port.CellsAt(heights, 6), 200, "both")
+	port.AssertEq(t, port.CellsAt(lns, 2), 2, "two lines")
+	port.AssertEq(t, port.CellsAt(lns, 3), 5, "whose heights start where they now do")
+	port.AssertEq(t, port.CellsAt(texts, 3*dlbuild.TxStride()), 10, "box 3's runs start where they now do")
+	port.AssertEq(t, port.CellsAt(texts, (3*dlbuild.TxStride())+7), 13, "and its strokes, as far in as before")
+	port.AssertEq(t, port.CellsAt(texts, (3*dlbuild.TxStride())+1), 2, "a count is not an offset")
+	port.AssertEq(t, port.CellsAt(texts, (3*dlbuild.TxStride())+10), 14, "encoded metadata moves with its runs")
+	port.AssertEq(t, port.CellsAt(texts, (3*dlbuild.TxStride())+9), 0, "an absent cell stays absent")
+	port.AssertEq(t, port.CellsAt(runs, 14), 5, "the runs follow the ten there")
+	port.AssertEq(t, port.CellsLen(runs), 15, "five of them")
+	port.AssertEq(t, port.CellsLen(uni), 2, "its ToUnicode pairs, whole")
+	port.AssertEq(t, port.CellsLen(atomics), 6, "its atomic")
+	port.AssertEq(t, port.CellsLen(links), 6, "its link")
+	port.AssertEq(t, port.CellsLen(rects), 0, "no rectangles")
+	port.AssertEq(t, port.CellsLen(wrote), 1, "the text row it wrote")
+	port.AssertEq(t, port.CellsAt(wrote, 0), 3, "box 3's")
+}
+
+func TestALiftedRecordThatWroteNoLinesLeavesTheRow(t *testing.T) {
+	// PP4: a paragraph whose break left its `lines` row alone leaves it
+	// as the walk has it (nought, before a round's break).
+	var out *port.Cells = port.NewCells()
+	var lns *port.Cells = port.NewCells()
+	var ltexts *port.Cells = port.NewCells()
+	ctLifted(out, 1, 0)
+	port.CellsSet(out, 2, 0)
+	ctFill(lns, 8, 0)
+	ctFill(ltexts, 4*dlbuild.TxStride(), 0)
+	port.CellsSet(lns, 3, 9)
+	textpass.TpLiftAdopt(out, 0, lns, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), ltexts, port.NewCells(), 1)
+	port.AssertEq(t, port.CellsAt(lns, 2), 0, "no count written")
+	port.AssertEq(t, port.CellsAt(lns, 3), 9, "nor an offset")
+}

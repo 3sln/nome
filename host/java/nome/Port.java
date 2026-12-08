@@ -431,6 +431,80 @@ public final class Port {
         return 1;
     }
 
+    /** `nome.textpass`'s `tp-lift-job` (PP4, D1496), registered by the engine layer. */
+    @FunctionalInterface
+    public interface TextJob {
+        int run(Cells boxes, Cells kids, Cells nodes, Cells attrs, Cells text, byte[] t, Cells rows, Cells sizes,
+                Cells lens, byte[][] faces, Cells ff, Cells fnm, Cells ftx, Cells cover, Cells ranges, Cells memo,
+                Cells facts, Cells model, Cells lns, Cells texts, Cells intr, Cells bands, Cells auto, Cells widths,
+                Cells lmetrics, Cells lastBase, Cells up, Cells bparents, Cells ubidi, Cells bface, Cells seen,
+                Cells owidths, Cells lifted, int root, int rmode, int u, Cells wmemo, Cells wpd, Cells wwc, Cells out);
+    }
+
+    /** The registered paragraph job; null leaves textEach answering 0. */
+    public static volatile TextJob textJob;
+
+    /** textInputs' hand-over to the next textEach on this thread, thirty arenas in order. */
+    private static final ThreadLocal<java.util.ArrayList<Cells>> textInputs = ThreadLocal.withInitial(java.util.ArrayList::new);
+
+    // @kin:link:form:text-inputs: {:template "nome.Port.textInputs({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}, {8}, {9})" :arity 10}
+    /** Hands textEach ten more of its thirty arenas, in order (a form takes at most ten arguments). */
+    public static int textInputs(Cells a0, Cells a1, Cells a2, Cells a3, Cells a4, Cells a5, Cells a6, Cells a7,
+                                 Cells a8, Cells a9) {
+        java.util.ArrayList<Cells> in = textInputs.get();
+        if (in.size() >= 30) in.clear();
+        java.util.Collections.addAll(in, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9);
+        return 0;
+    }
+
+    /** Whether this thread's execution has a parallel executor: the installed one, or NOME_TASKS=parallel's. */
+    public static boolean parallelConfigured() {
+        return installedExecutor.get() != null || tasksParallel();
+    }
+
+    // @kin:link:form:text-each: {:template "nome.Port.textEach({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7})" :arity 8}
+    /**
+     * PP4's job form (D1496): `units` runs of the text pass's lifted
+     * paragraphs, each broken by `tp-lift-job` as an independent unit through
+     * the running executor (parFor), the records appended to `outs` IN UNIT
+     * ORDER with each unit's (start, length) pushed to `ospans`. The first
+     * thirty arenas came from textInputs; a unit writes only its own
+     * paragraphs' rows of the shared ones. A worker's caches (memo copy,
+     * positioning digests, word shapes) are fresh each call. Answers 1, or 0
+     * when no job is registered, nothing was handed over or the executor is
+     * serial: the walk then breaks every paragraph itself.
+     */
+    public static int textEach(Cells lifted, byte[] t, byte[][] faces, int root, int rmode, int units,
+                               Cells outs, Cells ospans) {
+        // A negative `units` only asks whether jobs would run, keeping the inputs.
+        if (units < 0) return textJob != null && parallelConfigured() ? 1 : 0;
+        java.util.ArrayList<Cells> list = textInputs.get();
+        Cells[] in = list.toArray(new Cells[0]);
+        list.clear();
+        TextJob j = textJob;
+        if (j == null || in.length != 30 || !parallelConfigured()) return 0;
+        int n = Math.max(0, units);
+        int[][] res = new int[n][];
+        java.util.concurrent.ConcurrentLinkedQueue<Cells[]> pool = new java.util.concurrent.ConcurrentLinkedQueue<>();
+        parFor(n, i -> {
+            Cells[] s = pool.poll();
+            if (s == null) s = new Cells[] {new Cells(), new Cells(), new Cells(), new Cells()};
+            s[3].n = 0;
+            j.run(in[0], in[1], in[2], in[3], in[4], t, in[5], in[6], in[7], faces,
+                  in[8], in[9], in[10], in[11], in[12], in[13], in[14], in[15], in[16], in[17], in[18], in[19],
+                  in[20], in[21], in[22], in[23], in[24], in[25], in[26], in[27], in[28], in[29], lifted,
+                  root, rmode, i, s[0], s[1], s[2], s[3]);
+            res[i] = java.util.Arrays.copyOf(s[3].v, s[3].n);
+            pool.offer(s);
+        });
+        for (int[] o : res) {
+            cellsPush(ospans, outs.n);
+            cellsPush(ospans, o.length);
+            for (int b : o) cellsPush(outs, b);
+        }
+        return 1;
+    }
+
     /** `nome.paintfill`'s `pf-rows-job` (PP3, D1487), registered by the engine layer. */
     @FunctionalInterface
     public interface RowsJob {

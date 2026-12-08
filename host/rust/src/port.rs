@@ -1003,6 +1003,124 @@ pub fn font_each(faces: &[&[u8]], keeps: &Cells, kspan: &Cells, uni: &Cells, fla
     1
 }
 
+/// `nome.textpass`'s `tp-lift-job` (PP4, D1496), registered by the engine
+/// layer. Unset, `text_each` answers 0 and the walk breaks every paragraph.
+pub type TextJobFn = fn(&mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells, &[u8], &mut Cells, &mut Cells,
+                        &mut Cells, &[&[u8]], &mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells,
+                        &mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells,
+                        &mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells,
+                        &mut Cells, i32, i32, i32, &mut Cells, &mut Cells, &mut Cells, &mut Cells) -> i32;
+static TEXT_JOB: std::sync::OnceLock<TextJobFn> = std::sync::OnceLock::new();
+
+pub fn set_text_job(f: TextJobFn) {
+    let _ = TEXT_JOB.set(f);
+}
+
+/// Every `text_each` call's number, so a worker's caches are its own for one
+/// call: a thread that finds another call's number in its scratch empties it.
+static TEXT_CALL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+thread_local! {
+    /// `text_inputs`' hand-over to the next `text_each` on this thread.
+    static TEXT_INPUTS: std::cell::RefCell<Vec<*mut Cells>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// One worker's caches (memo copy, positioning digests, word shapes) for
+    /// the call whose number is the first field.
+    static TEXT_SCRATCH: std::cell::RefCell<(u64, Vec<Cells>)> =
+        std::cell::RefCell::new((0, (0..3).map(|_| Cells::new()).collect()));
+}
+
+// @kin:link:form:text-inputs: {:template "crate::port::text_inputs({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}, {8}, {9})" :arity 10}
+//
+// Hands `text_each` ten more of its thirty arenas, in order (a form takes at
+// most ten arguments), for the call that follows on this thread, inside the
+// same kin function, while every one of them is still borrowed there.
+#[allow(clippy::too_many_arguments)]
+pub fn text_inputs(a0: &mut Cells, a1: &mut Cells, a2: &mut Cells, a3: &mut Cells, a4: &mut Cells, a5: &mut Cells,
+                   a6: &mut Cells, a7: &mut Cells, a8: &mut Cells, a9: &mut Cells) -> i32 {
+    TEXT_INPUTS.with(|t| {
+        let mut t = t.borrow_mut();
+        if t.len() >= 30 { t.clear(); }
+        t.extend_from_slice(&[a0 as *mut Cells, a1, a2, a3, a4, a5, a6, a7, a8, a9]);
+    });
+    0
+}
+
+/// Whether this thread's execution has a parallel executor: the installed
+/// one, or `NOME_TASKS=parallel`'s. A job form whose merge costs something at
+/// one thread (PP4) runs its jobs only then.
+pub fn parallel_configured() -> bool {
+    EXECUTOR.with(|x| x.borrow().is_some()) || tasks_parallel()
+}
+
+/// A VIEW of an arena a unit both reads and WRITES (PP4): `shared_view`'s
+/// header over the shared buffer, which nothing frees or grows. Sound only
+/// because each unit writes cells no other unit reads or writes -- its own
+/// paragraphs' rows, which every pass sizes before the walk -- and never grows
+/// a shared arena; Go's race detector checks both on the same jobs
+/// (`TestTextJobsGiveKinsBytes`). K-PAR (§7) would retire it.
+fn shared_view_mut(c: *mut Cells) -> std::mem::ManuallyDrop<Cells> {
+    // SAFETY: `c` came from a live `&mut Cells` in the kin function that
+    // called `text_inputs` and then `text_each`, which is still running.
+    let c = unsafe { &*c };
+    std::mem::ManuallyDrop::new(Cells { v: unsafe { Vec::from_raw_parts(c.v.as_ptr() as *mut i32, c.v.len(), c.v.capacity()) } })
+}
+
+// @kin:link:form:text-each: {:template "crate::port::text_each({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7})" :arity 8}
+//
+// PP4's job form (D1496): `units` runs of the text pass's lifted paragraphs,
+// each broken by `tp-lift-job` as an independent unit through the running
+// executor (`par_for`), the records appended to `outs` IN UNIT ORDER with each
+// unit's (start, length) pushed to `ospans`. The first thirty arenas came from
+// three `text_inputs`. Answers 1, or 0 when no job is registered, nothing was
+// handed over or the executor is serial: the walk then breaks every
+// paragraph itself, which is the byte reference.
+#[allow(clippy::too_many_arguments)]
+pub fn text_each(lifted: &Cells, t: &[u8], faces: &[&[u8]], root: i32, rmode: i32, units: i32,
+                 outs: &mut Cells, ospans: &mut Cells) -> i32 {
+    // A negative `units` only asks whether jobs would run, keeping the inputs.
+    if units < 0 { return (TEXT_JOB.get().is_some() && parallel_configured()) as i32; }
+    let inputs = TEXT_INPUTS.with(|t| std::mem::take(&mut *t.borrow_mut()));
+    let Some(job) = TEXT_JOB.get().copied() else { return 0 };
+    if inputs.len() != 30 || !parallel_configured() { return 0; }
+    let call = TEXT_CALL.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    struct Ptrs(Vec<*mut Cells>);
+    // SAFETY: the pointers are only turned into per-unit views (above).
+    unsafe impl Sync for Ptrs {}
+    impl Ptrs { fn all(&self) -> &[*mut Cells] { &self.0 } }
+    let ptrs = Ptrs(inputs);
+    let n = units.max(0) as usize;
+    let res: Vec<std::sync::Mutex<Vec<i32>>> = (0..n).map(|_| std::sync::Mutex::new(Vec::new())).collect();
+    par_for(n, &|i| {
+        let mut v: Vec<std::mem::ManuallyDrop<Cells>> = ptrs.all().iter().map(|&c| shared_view_mut(c)).collect();
+        let mut li = shared_view(lifted);
+        let out = TEXT_SCRATCH.with(|s| {
+            let mut s = s.borrow_mut();
+            let (gen, cells) = &mut *s;
+            if *gen != call {
+                for c in cells.iter_mut() { c.v.clear(); }
+                *gen = call;
+            }
+            let [wmemo, wpd, wwc] = &mut cells[..] else { unreachable!() };
+            let mut out = Cells::new();
+            let [boxes, kids, nodes, attrs, text, rows, sizes, lens, ff, fnm,
+                 ftx, cover, ranges, memo, facts, model, lns, texts, intr, bands,
+                 auto, widths, lmetrics, last_base, up, bparents, ubidi, bface, seen, owidths] = &mut v[..] else { unreachable!() };
+            job(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo,
+                facts, model, lns, texts, intr, bands, auto, widths, lmetrics, last_base, up, bparents, ubidi,
+                bface, seen, owidths, &mut li, root, rmode, i as i32, wmemo, wpd, wwc, &mut out);
+            std::mem::take(&mut out.v)
+        });
+        *res[i].lock().unwrap_or_else(|p| p.into_inner()) = out;
+    });
+    for o in res {
+        let o = o.into_inner().unwrap_or_else(|p| p.into_inner());
+        ospans.v.push(outs.v.len() as i32);
+        ospans.v.push(o.len() as i32);
+        outs.v.extend_from_slice(&o);
+    }
+    1
+}
+
 /// `nome.paintfill`'s `pf-rows-job` (PP3, D1487), registered by the engine
 /// layer. Unset, `rows_each` answers 0 and kin runs the units itself.
 pub type RowsJobFn = fn(&mut Cells, &mut Cells, &[u8], &mut Cells, &mut Cells, &mut Cells, &mut Cells, i32, &mut Cells) -> i32;

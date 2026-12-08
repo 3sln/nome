@@ -55,6 +55,7 @@ import (
 	"nome/segreg"
 	"nome/settings"
 	"nome/srcset"
+	"nome/textpass"
 	"nome/ua"
 )
 
@@ -679,6 +680,8 @@ func init() {
 	port.FontJob = emitloop.EpFontJob
 	// PP3 (D1487): the paint-row jobs' unit.
 	port.RowsJob = paintfill.PfRowsJob
+	// PP4 (D1496): the text pass's paragraph jobs' unit.
+	port.TextJob = textpass.TpLiftJob
 	port.HyphenationMerge = func(first, then []byte) []byte {
 		out := port.NewBytes()
 		hyphenreg.HrMerge(first, then, out)

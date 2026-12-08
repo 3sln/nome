@@ -5438,7 +5438,17 @@ in face order. Before any page, the paint inputs' background, border and radii
 rows -- fixed-stride, one a box, each reading only its own box -- are made a
 fixed run of boxes at a time, each run an independent job (PP3, D1487,
 `rows-each`), joined in box order; the body's background moves to the canvas
-after the join. B21's later jobs (PP4-PP6) join one slice at a time.
+after the join. Before a text pass walks its boxes, the paragraphs it will
+break that are leaves of the walk's dependencies -- nothing below them is a
+paragraph, an atomic inline, a float, an absolutely positioned box or a ruby
+column, and they are not math or in a line-clamp run -- are broken first,
+`tp-unit-paras` at a time, each run an independent job (PP4, D1496,
+`text-each`), into records with offsets relative to arenas of their own; the
+walk adopts each record where it would have broken the paragraph, so the
+pass's arenas and cache are the serial walk's cell for cell. A job writes only
+its own paragraphs' per-box rows and keeps exact caches of its worker's own;
+with no executor configured the walk breaks every paragraph itself. B21's
+later jobs (PP5-PP6) join one slice at a time.
 
 ---
 

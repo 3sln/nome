@@ -506,3 +506,89 @@ func TestRowJobsGiveKinsBytes(t *testing.T) {
 		t.Fatalf("only %d row units ran; three renders of at least two units (over 2,048 boxes) want 6", jobs.Load())
 	}
 }
+
+// PP4 (D1496): the text pass's leaf paragraphs are broken first as
+// independent jobs (`tp-lift-job` through `TextEach`), `tp-unit-paras` at a
+// time, and the walk adopts their records where it would have broken them;
+// any executor gives the bytes of the walk that breaks every paragraph itself
+// (no job registered), and the race detector sees each job write only its
+// own paragraphs' rows of the arenas the jobs share. The documents mix what
+// a job must not take (inline-blocks and their holders, floats beside the
+// text, a line-clamp run, outside markers, math) with what it must (links,
+// decorations, first lines, vertical text, painted inline boxes).
+func TestTextJobsGiveKinsBytes(t *testing.T) {
+	body := ""
+	for i := 0; i < 220; i++ {
+		switch i % 11 {
+		case 0:
+			body += fmt.Sprintf(`<div class=aside>Aside %d with a few words to wrap around.</div>`, i)
+		case 3:
+			body += fmt.Sprintf(`<p>Holder %d <span style="display:inline-block;width:70px">inner block text %d</span> after it.</p>`, i, i)
+		case 5:
+			body += fmt.Sprintf(`<ol><li>Item %d one</li><li>Item two %s</li></ol>`, i, strings.Repeat("more ", i%7))
+		case 7:
+			body += fmt.Sprintf(`<div class=clamp><p>Clamped %d %s</p><p>second %s</p></div>`, i, strings.Repeat("text ", 12), strings.Repeat("line ", 9))
+		case 9:
+			body += fmt.Sprintf(`<p class=v>縦書き %d テキスト</p><p><math><mi>x</mi><mo>+</mo><mn>%d</mn></math> and words</p>`, i, i)
+		default:
+			body += fmt.Sprintf(`<p>Paragraph %d: <a href="https://example.org/%d">a link</a>, <em>emphasis</em>, <span class=u>underlined words</span> %s.</p>`,
+				i, i, strings.Repeat("filler words go here ", 1+i%5))
+		}
+	}
+	style := `@page{size:300px 260px;margin:10px}body{margin:0;font-family:serif}p::first-line{font-weight:bold}` +
+		`.aside{float:right;width:40%;margin:2px}.u{text-decoration:underline}` +
+		`.clamp{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}` +
+		`.v{writing-mode:vertical-rl;height:80px}`
+	docs := map[string]string{
+		"plain":   `<!doctype html><html lang=en><title>Text</title><style>` + style + `</style><body>` + body + `</body></html>`,
+		"painted": `<!doctype html><html lang=en><title>Text</title><style>` + style + `em{background:#eef;border:1px solid #c00}</style><body>` + body + `</body></html>`,
+	}
+	medium := nome.Medium{Inline: 19200, FirstRoom: 16640, NextRoom: 16640}
+	saved := port.TextJob
+	if saved == nil {
+		t.Fatal("the engine layer registered no paragraph job")
+	}
+	want := map[string][32]byte{}
+	port.TextJob = nil
+	for name, src := range docs {
+		want[name] = sha256.Sum256(mustNome(mustNome(nome.New(scopeConfig("1", "off", "simplex", 200000))).Render(src, medium)))
+	}
+	var jobs atomic.Int64
+	port.TextJob = func(boxes, kids, nodes, attrs, text *port.Cells, tb []byte, rows, sizes, lens *port.Cells, faces [][]byte,
+		ff, fnm, ftx, cover, ranges, memo, facts, model, lns, texts, intr, bands, auto, widths, lmetrics,
+		lastBase, up, bparents, ubidi, bface, seen, owidths, lifted *port.Cells, root, rmode, u int32,
+		wmemo, wpd, wwc, out *port.Cells) int32 {
+		jobs.Add(1)
+		return saved(boxes, kids, nodes, attrs, text, tb, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo,
+			facts, model, lns, texts, intr, bands, auto, widths, lmetrics, lastBase, up, bparents, ubidi, bface,
+			seen, owidths, lifted, root, rmode, u, wmemo, wpd, wwc, out)
+	}
+	defer func() { port.TextJob = saved }()
+	serialLoop := func(n int, job func(int)) {
+		for i := 0; i < n; i++ {
+			job(i)
+		}
+	}
+	goroutineEach := func(n int, job func(int)) {
+		var wg sync.WaitGroup
+		wg.Add(n)
+		for i := 0; i < n; i++ {
+			go func(i int) { defer wg.Done(); job(i) }(i)
+		}
+		wg.Wait()
+	}
+	for name, src := range docs {
+		for arm, e := range map[string]nome.Executor{"default": nil, "serial executor": serialLoop, "workers": nome.Workers(8), "goroutines": goroutineEach} {
+			cfg := scopeConfig("1", "off", "simplex", 200000)
+			if e != nil {
+				cfg.Executor(e)
+			}
+			if got := sha256.Sum256(mustNome(mustNome(nome.New(cfg)).Render(src, medium))); got != want[name] {
+				t.Errorf("%s, %s: the paragraph jobs changed the PDF", name, arm)
+			}
+		}
+	}
+	if jobs.Load() < 2*3*2 {
+		t.Fatalf("only %d paragraph units ran; two documents on three executors of at least two units want 12", jobs.Load())
+	}
+}

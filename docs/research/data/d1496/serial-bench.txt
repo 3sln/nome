@@ -1,0 +1,24 @@
+base book48 rep 0 pages 384 rounds 3 bytes 3355911 | engine 0.000 expand 0.058 resolve 0.024 project 0.930 emit 0.362 total 1.374 cpu-s  pages/cpu-s 279.4
+base small rust-oneprocess docs 200 pages 208 bytes 4409148 cpu-s 0.9999 docs/cpu-s 200.0 pages/cpu-s 208.0
+after book48 rep 0 pages 384 rounds 3 bytes 3355911 | engine 0.000 expand 0.058 resolve 0.024 project 0.909 emit 0.355 total 1.345 cpu-s  pages/cpu-s 285.5
+after small rust-oneprocess docs 200 pages 208 bytes 4409148 cpu-s 0.9732 docs/cpu-s 205.5 pages/cpu-s 213.7
+base book48 rep 0 pages 384 rounds 3 bytes 3355911 | engine 0.000 expand 0.058 resolve 0.022 project 0.902 emit 0.351 total 1.334 cpu-s  pages/cpu-s 287.9
+base small rust-oneprocess docs 200 pages 208 bytes 4409148 cpu-s 0.9669 docs/cpu-s 206.8 pages/cpu-s 215.1
+after book48 rep 0 pages 384 rounds 3 bytes 3355911 | engine 0.000 expand 0.059 resolve 0.023 project 0.908 emit 0.356 total 1.346 cpu-s  pages/cpu-s 285.3
+after small rust-oneprocess docs 200 pages 208 bytes 4409148 cpu-s 1.0457 docs/cpu-s 191.3 pages/cpu-s 198.9
+base book48 rep 0 pages 384 rounds 3 bytes 3355911 | engine 0.000 expand 0.058 resolve 0.028 project 0.993 emit 0.374 total 1.452 cpu-s  pages/cpu-s 264.5
+base small rust-oneprocess docs 200 pages 208 bytes 4409148 cpu-s 1.1166 docs/cpu-s 179.1 pages/cpu-s 186.3
+after book48 rep 0 pages 384 rounds 3 bytes 3355911 | engine 0.000 expand 0.074 resolve 0.024 project 1.066 emit 0.389 total 1.553 cpu-s  pages/cpu-s 247.3
+after small rust-oneprocess docs 200 pages 208 bytes 4409148 cpu-s 1.1842 docs/cpu-s 168.9 pages/cpu-s 175.6
+base book48 rep 0 pages 384 rounds 3 bytes 3355911 | engine 0.000 expand 0.063 resolve 0.024 project 1.039 emit 0.415 total 1.541 cpu-s  pages/cpu-s 249.1
+base small rust-oneprocess docs 200 pages 208 bytes 4409148 cpu-s 1.1118 docs/cpu-s 179.9 pages/cpu-s 187.1
+after book48 rep 0 pages 384 rounds 3 bytes 3355911 | engine 0.000 expand 0.062 resolve 0.027 project 1.017 emit 0.367 total 1.472 cpu-s  pages/cpu-s 260.8
+after small rust-oneprocess docs 200 pages 208 bytes 4409148 cpu-s 1.0309 docs/cpu-s 194.0 pages/cpu-s 201.8
+base book48 rep 0 pages 384 rounds 3 bytes 3355911 | engine 0.000 expand 0.057 resolve 0.024 project 0.915 emit 0.360 total 1.356 cpu-s  pages/cpu-s 283.3
+base small rust-oneprocess docs 200 pages 208 bytes 4409148 cpu-s 0.9841 docs/cpu-s 203.2 pages/cpu-s 211.4
+after book48 rep 0 pages 384 rounds 3 bytes 3355911 | engine 0.000 expand 0.057 resolve 0.023 project 0.912 emit 0.352 total 1.343 cpu-s  pages/cpu-s 285.9
+after small rust-oneprocess docs 200 pages 208 bytes 4409148 cpu-s 0.9425 docs/cpu-s 212.2 pages/cpu-s 220.7
+base book48 rep 0 pages 384 rounds 3 bytes 3355911 | engine 0.000 expand 0.056 resolve 0.022 project 0.913 emit 0.360 total 1.352 cpu-s  pages/cpu-s 284.1
+base small rust-oneprocess docs 200 pages 208 bytes 4409148 cpu-s 0.9508 docs/cpu-s 210.3 pages/cpu-s 218.8
+after book48 rep 0 pages 384 rounds 3 bytes 3355911 | engine 0.000 expand 0.058 resolve 0.022 project 0.907 emit 0.359 total 1.346 cpu-s  pages/cpu-s 285.4
+after small rust-oneprocess docs 200 pages 208 bytes 4409148 cpu-s 0.9922 docs/cpu-s 201.6 pages/cpu-s 209.6

@@ -694,4 +694,111 @@ public static class Textcachetest {
         nome.Port.AssertEq(nome.Port.CellsAt(uni, 10), 5, "then the run the pass had");
         nome.Port.AssertEq(nome.Port.CellsAt(uni, 11), 120, "as the paragraph named it");
     }
+    internal static int CtLifted(nome.Port.Cells @out, int b, int metadata) {
+        // PP4 (D1496): `ct-record-one`'s paragraph as a job breaks it, into
+        // arenas of its own that started empty: two line heights from
+        // nought, five run cells, box 3's text row with its runs at nought
+        // and its strokes three cells in, two pairs, one atomic, one link.
+        // Answers the record's size.
+        int at = nome.Port.CellsLen(@out);
+        int c = 0;
+        nome.Port.CellsPush(@out, b);
+        nome.Port.CellsPush(@out, 1);
+        nome.Port.CellsPush(@out, 1);
+        nome.Port.CellsPush(@out, 2);
+        nome.Port.CellsPush(@out, 0);
+        nome.Port.CellsPush(@out, 2);
+        nome.Port.CellsPush(@out, 5);
+        nome.Port.CellsPush(@out, 2);
+        nome.Port.CellsPush(@out, 6);
+        nome.Port.CellsPush(@out, 6);
+        nome.Port.CellsPush(@out, 0);
+        nome.Port.CellsPush(@out, 1);
+        nome.Port.CellsPush(@out, 100);
+        nome.Port.CellsPush(@out, 200);
+        nome.Port.CellsPush(@out, 1);
+        nome.Port.CellsPush(@out, 2);
+        nome.Port.CellsPush(@out, 3);
+        nome.Port.CellsPush(@out, 4);
+        nome.Port.CellsPush(@out, 5);
+        nome.Port.CellsPush(@out, 65);
+        nome.Port.CellsPush(@out, 66);
+        CtFill(@out, 6, 4);
+        CtFill(@out, 6, 3);
+        nome.Port.CellsPush(@out, 3);
+        while (c < Dlbuild.TxStride()) {
+            if (c == 1) {
+                nome.Port.CellsPush(@out, 2);
+            } else if (c == 7) {
+                nome.Port.CellsPush(@out, 3);
+            } else if (c == 8) {
+                nome.Port.CellsPush(@out, 1);
+            } else if (c == 10) {
+                nome.Port.CellsPush(@out, metadata);
+            } else {
+                nome.Port.CellsPush(@out, 0);
+            }
+            c += 1;
+        }
+        return nome.Port.CellsLen(@out) - at;
+    }
+    [Xunit.Fact]
+    public static void TestALiftedRecordIsAdoptedAsAReplayWritesIt() {
+        // PP4 (D1496): a paragraph a job broke into arenas of its own is
+        // adopted where the walk would break it, every offset moved by
+        // where its segment lands -- what `tc-replay` writes for the same
+        // paragraph recorded at another place (the replay law above).
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells heights = nome.Port.NewCells();
+        nome.Port.Cells runs = nome.Port.NewCells();
+        nome.Port.Cells uni = nome.Port.NewCells();
+        nome.Port.Cells atomics = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells texts = nome.Port.NewCells();
+        nome.Port.Cells lns = nome.Port.NewCells();
+        nome.Port.Cells wrote = nome.Port.NewCells();
+        nome.Port.Cells rects = nome.Port.NewCells();
+        nome.Port.AssertEq(CtLifted(@out, 1, 4), 46, "twelve, two, five, two, six, six, thirteen");
+        nome.Port.AssertEq(Textpass.TpLiftSize(@out, 0), 46, "its size from its head");
+        CtFill(heights, 5, 0);
+        CtFill(runs, 10, 0);
+        CtFill(texts, 4 * Dlbuild.TxStride(), 0);
+        CtFill(lns, 8, 0);
+        nome.Port.AssertEq(Textpass.TpLiftAdopt(@out, 0, lns, heights, runs, uni, atomics, links, rects, texts, wrote, 2), -1, "another box's record is not adopted");
+        nome.Port.AssertEq(nome.Port.CellsLen(heights), 5, "and nothing is written");
+        nome.Port.AssertEq(Textpass.TpLiftAdopt(@out, 0, lns, heights, runs, uni, atomics, links, rects, texts, wrote, 1), 1, "the paragraph's own answer");
+        nome.Port.AssertEq(nome.Port.CellsAt(heights, 5), 100, "its heights, after the five there");
+        nome.Port.AssertEq(nome.Port.CellsAt(heights, 6), 200, "both");
+        nome.Port.AssertEq(nome.Port.CellsAt(lns, 2), 2, "two lines");
+        nome.Port.AssertEq(nome.Port.CellsAt(lns, 3), 5, "whose heights start where they now do");
+        nome.Port.AssertEq(nome.Port.CellsAt(texts, 3 * Dlbuild.TxStride()), 10, "box 3's runs start where they now do");
+        nome.Port.AssertEq(nome.Port.CellsAt(texts, (3 * Dlbuild.TxStride()) + 7), 13, "and its strokes, as far in as before");
+        nome.Port.AssertEq(nome.Port.CellsAt(texts, (3 * Dlbuild.TxStride()) + 1), 2, "a count is not an offset");
+        nome.Port.AssertEq(nome.Port.CellsAt(texts, (3 * Dlbuild.TxStride()) + 10), 14, "encoded metadata moves with its runs");
+        nome.Port.AssertEq(nome.Port.CellsAt(texts, (3 * Dlbuild.TxStride()) + 9), 0, "an absent cell stays absent");
+        nome.Port.AssertEq(nome.Port.CellsAt(runs, 14), 5, "the runs follow the ten there");
+        nome.Port.AssertEq(nome.Port.CellsLen(runs), 15, "five of them");
+        nome.Port.AssertEq(nome.Port.CellsLen(uni), 2, "its ToUnicode pairs, whole");
+        nome.Port.AssertEq(nome.Port.CellsLen(atomics), 6, "its atomic");
+        nome.Port.AssertEq(nome.Port.CellsLen(links), 6, "its link");
+        nome.Port.AssertEq(nome.Port.CellsLen(rects), 0, "no rectangles");
+        nome.Port.AssertEq(nome.Port.CellsLen(wrote), 1, "the text row it wrote");
+        nome.Port.AssertEq(nome.Port.CellsAt(wrote, 0), 3, "box 3's");
+    }
+    [Xunit.Fact]
+    public static void TestALiftedRecordThatWroteNoLinesLeavesTheRow() {
+        // PP4: a paragraph whose break left its `lines` row alone leaves it
+        // as the walk has it (nought, before a round's break).
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells lns = nome.Port.NewCells();
+        nome.Port.Cells ltexts = nome.Port.NewCells();
+        CtLifted(@out, 1, 0);
+        nome.Port.CellsSet(@out, 2, 0);
+        CtFill(lns, 8, 0);
+        CtFill(ltexts, 4 * Dlbuild.TxStride(), 0);
+        nome.Port.CellsSet(lns, 3, 9);
+        Textpass.TpLiftAdopt(@out, 0, lns, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), ltexts, nome.Port.NewCells(), 1);
+        nome.Port.AssertEq(nome.Port.CellsAt(lns, 2), 0, "no count written");
+        nome.Port.AssertEq(nome.Port.CellsAt(lns, 3), 9, "nor an offset");
+    }
 }

@@ -801,7 +801,10 @@ python3 "$repo/kin/scripts/threads-doc.py" > "$out/threads.html"
 # AND 150 PAGES (PP1, D1479): more than two 64-page windows, so the page
 # deflate runs as many units on every executor.
 python3 "$repo/kin/scripts/threads-doc.py" --pages 150 > "$out/pages.html"
-for sdoc in "$out/threads.html" "$out/pages.html" "$doc"; do
+# AND 200 MIXED PARAGRAPHS (PP4, D1496): the text pass's paragraph jobs run as
+# several units beside the paragraphs they leave to the walk.
+python3 "$repo/kin/scripts/threads-doc.py" --text 200 > "$out/text.html"
+for sdoc in "$out/threads.html" "$out/pages.html" "$out/text.html" "$doc"; do
   for a in $arms; do
     bin="$out/driver-$a"; [ "$a" != java ] || bin="$out/render-java"
     if said=$("$nome_cap" 900 "$bin" --stage=stress --base="$base" --root="$root" "$sdoc" 2>&1) && printf '%s' "$said" | grep -q '^stress ok'; then

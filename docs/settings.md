@@ -620,8 +620,9 @@ A render's independent units -- today a resolve's image decodes and the
 page streams' deflate and the pages' display lists, 64 pages at a time (PP1
 D1479, PP2 D1480), each embedded face's subset and streams (PP3 D1481), and the paint
 inputs' background, border and radii rows, 2,048 boxes at a time (PP3
-D1487); with B21's next slices the text pass
-by paragraph -- run where the config's **executor** puts them (PP0, D1472; SPEC §6). An
+D1487), and, when an executor is configured, the text pass's leaf paragraphs,
+32 at a time (PP4 D1496; with the serial default the walk breaks them itself)
+-- run where the config's **executor** puts them (PP0, D1472; SPEC §6). An
 executor is a fixed parallel-for: `run(n, job)` calls `job(i)` exactly once
 for every `i` in `[0, n)`, on any threads and in any order, and returns when
 every call has returned. **The default is serial**, one unit after another on

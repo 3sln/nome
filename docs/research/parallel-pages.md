@@ -592,3 +592,159 @@ At one thread the emit CPU is unchanged (0.406 → 0.393 s book48, 1.626 →
 1.534 s book192). That is the 3% the three builders were, run on the
 workers; the whole render moves by about that much, inside the load's
 spread.
+
+## 11. PP4: the text pass by paragraph (D1496)
+
+*Designed before any code, on main `087bb036` (D1490). Raw numbers:
+[data/d1496/](data/d1496/).*
+
+### 11.1 Measured first
+
+Rust thread-CPU timers around the text pass and its parts (scratch
+instrumentation of the generated code, nothing landed:
+[instrument.py](data/d1496/instrument.py) wraps named functions with an
+inclusive, recursion-safe timer; [profile-*.txt](data/d1496/)):
+
+| | book48 | book192 | realistic48 |
+|---|---:|---:|---:|
+| render (CPU s) | 1.72 | 7.41 | 3.46 |
+| every full text pass (`tp-text-pass-inc-changes`) | 0.667 (39%) | 2.865 (39%) | 1.404 (41%) |
+| of which breaking paragraphs (`tp-paragraph`) | 0.439 (26%) | 1.913 (26%) | 0.889 (26%) |
+| page-local re-fits (`tp-refit-in`) | 0.012 | 0.077 | 0 (frame path) |
+| full passes, paragraphs broken in each | 11,872 / 2,359 / 303 | 47,412 / 9,401 / 1,158 | 12,497 / 2,359 / 1,382 / 1,191 / 959 / 3 |
+| the first pass | 0.48 s | 2.05 s | 0.54 s |
+
+So after BA10 the text pass is still two fifths of a render, but only the
+breaking is per paragraph: a quarter of the render on all three. The rest is
+the pass's per-box floor -- `pa-context` over every box (0.27 s of book192),
+the inline-block metrics after every box (0.14 s), the line metrics, the
+content widths, the bidi rows, the record copies and the replays -- which is
+per box, not per paragraph, and stays serial here (it is PP5's kind of unit).
+Amdahl with p = 0.26: 1.15x at 2 threads, 1.24x at 4, 1.29x at 8. That is
+below D1465's 1.87x, which counted the whole pass and the rounds it no
+longer has, but above the 10% that justifies the slice.
+
+What is shared, from the pass's own cache contract (§ "the incremental
+pass" in `kin/textpass.kin`): a paragraph reads its own rows, its ancestors'
+(its width) and its descendants' (atomics, floats, inline-blocks, the
+inlines down to its text), and nothing else, except what a paragraph inside
+one of its atomics wrote this pass. The caches it writes -- the font
+fallback memo `memo`, the positioning digests `pd`, the word-shape cache
+`wc` -- are exact: a hit and a miss give the same cells (§3.2 rule 3).
+
+### 11.2 The unit and the merge
+
+**Lifted paragraphs.** Before the walk, the pass lists, in the walk's own
+order, the paragraphs it is about to break (a paragraph context with no
+record it may replay: invalid, tainted, other bands, other rectangle mode)
+that are LEAVES of the walk's dependencies: no box below them is a
+paragraph, an atomic inline (an inline box whose inner display is not
+`flow`), a float, an absolutely positioned box or a ruby column, and the
+paragraph is not math and not in a line-clamp run. Nothing the walk writes
+before such a paragraph is read by it, and no other paragraph reads what it
+writes before the walk reaches it, so whether it is broken, and what it
+writes, are known before the walk. (A taint goes up from a broken
+paragraph to its ancestors; a leaf has no paragraph below it, so nothing
+taints it during the walk.) A pass with the cursor, or with fewer than
+`tp-lift-least` lifted paragraphs, lifts none.
+
+**Units.** The lifted list cut every `tp-unit-paras` (32) paragraphs. The
+partition is the document's and the pass's, never the thread count's.
+
+**The job** (`tp-lift-job`, one unit): each paragraph broken by the same
+`tp-paragraph` call the walk makes, with its own empty `heights`, `runs`,
+`uni`, `atomics`, `links` and `rects` arenas (the rectangle marker first
+where the pass keeps rectangles) and its own scratch rows, and with the
+worker's copies of the three caches (`memo` copied from the pass's, `pd` and
+`wc` started empty; a worker keeps them unit after unit within one call).
+Its per-box rows -- the model and `auto` cells of its own box, its `lines`,
+`intr` and last-baseline cells, its text boxes' `texts` rows, its `bface`,
+`seen` and `owidths` cells -- it writes in place: they are rows only this
+paragraph writes and only it reads before the walk reaches it. Its record,
+appended to the unit's output: the box, the answer, whether it wrote its
+`lines` row, the six segments and its `wrote` list. The offsets it wrote
+are relative to its own arenas.
+
+**The merge** is the walk itself. Where the walk would break a lifted
+paragraph, it adopts the record instead (`tp-lift-adopt`): the segments
+appended to the pass's arenas, the `lines` row's heights offset and every
+written `texts` row's run and stroke offsets moved by where they landed --
+the same moves `tc-replay` makes (cells 0, 7, 9, 10, 11) -- and then
+everything after the break exactly as before (the glyph table cut against
+the table before it, the record kept, the taint). The arenas are therefore
+the serial pass's cell for cell, the record it keeps is the record the
+serial break keeps, and the rounds after it see the same state.
+
+**Determinism.** Units are slot-addressed outputs; the walk reads them in
+its own order; the shared per-box rows are written by exactly one unit and
+read by none of the others; the caches are per worker and exact. No byte
+depends on the thread count.
+
+**The host form.** A unit takes about forty arenas and a link form takes ten
+(kin issue #5), so the inputs are handed over first: `text-inputs` three
+times (ten each, kept on the calling thread in order, as D1480's
+`tape-inputs`), then `text-each` with the rest, the unit count and the
+outputs. A host with no job registered, or whose executor is serial,
+answers 0 and the walk breaks every paragraph itself: the serial pass is
+the reference and pays nothing. Generated Rust takes every arena as `&mut`,
+so each unit gets `shared_view` headers (kin issue #6), here over arenas it
+WRITES as well as reads: sound because the rows it writes are its own,
+which Go's race detector checks on the same jobs (kin issue #8: `^:mut` is
+not enforced, so this is the check). The jobs never grow a shared arena:
+the pass sizes every per-box row before the walk.
+
+**Not lifted, and why.** The pass's per-box floor (above); `tp-refit-in`'s
+re-fits (a page's handful of paragraphs, under 1% of a render); inline-block
+holders and their kin (they read rows the walk writes); clamp runs (one unit
+across several paragraphs, in tree order); math.
+
+**What landed beyond the design.** The host is asked first whether it would
+run jobs at all (`text-each` with `units` -1): a render with no executor
+configured does not even plan them, so the serial default is the walk it
+was, cell for cell and instruction for instruction (within the spread:
+book48 1.365 -> 1.346 CPU-s, 200 small documents 0.992 -> 1.012, medians of
+six interleaved rounds, [serial-bench.txt](data/d1496/serial-bench.txt)).
+The merge finds each record by its box (`lat`), not by its unit's place, so
+an executor's order cannot reach it -- a mutant appending the units in
+reverse order survived for that reason, and is equivalent.
+
+### 11.3 Measured
+
+Rust, `bench/path10x/threads.rs`'s render at 1/2/4/8 threads, main
+`eb3865e7` against this tree, interleaved (book48 10 rounds, realistic48 8,
+book192 6; load 15-30 on 10 cores; medians [min], seconds,
+[threads-summary.txt](data/d1496/threads-summary.txt)). Every PDF's hash
+is the same across both builds and all counts.
+
+| Workload | threads | wall before | wall after | change | CPU change |
+|---|---:|---:|---:|---:|---:|
+| book48 | 1 | 1.406 [1.348] | 1.397 [1.347] | -0.6% | -0.2% |
+| book48 | 2 | 1.253 [1.214] | 1.142 [1.076] | -8.9% | +3.6% |
+| book48 | 4 | 1.235 [1.165] | 0.980 [0.927] | -20.6% | +1.1% |
+| book48 | 8 | 1.251 [1.154] | 0.965 [0.889] | -22.9% | +5.6% |
+| book192 | 8 | 4.991 [4.803] | 4.048 [3.750] | -18.9% | +5.2% |
+| realistic48 | 4 | 2.523 [2.490] | 2.109 [2.061] | -16.4% | +2.5% |
+| realistic48 | 8 | 2.519 [2.451] | 2.112 [1.932] | -16.1% | +7.7% |
+
+So 1.20-1.30x of the whole render at 8 threads, against Amdahl's 1.29x for
+the breaks alone: most of what was lifted runs on the workers. The CPU that
+grows at 8 threads is the workers' cold caches (each starts its word shapes
+and digests empty) and the copies the adoption makes. On a loaded machine
+the scaling flattens after 4 threads.
+
+**Inventory.** The four-host inventory with the after side at
+`NOME_THREADS=8` against serial main: 1,799 of 1,799 byte-identical
+([inventory-summary-threads8.json](data/d1496/inventory-summary-threads8.json)).
+
+**Mutants** ([mutations.txt](data/d1496/mutations.txt)): adoption never
+moving a text row's run offset (`unit`, red); the plan lifting non-leaves
+(`go-context`, the PDF changed); adoption writing a `lines` row the break
+never wrote (`unit`, red); Go workers sharing one cache set (`go-context`,
+DATA RACE); the units appended in reverse (survived: equivalent, above).
+
+**Left.** The per-box floor of a pass (`pa-context` over every box, the
+inline-block metrics after every box, the line metrics, the bidi rows) is
+now the largest serial piece of the text stage; it is per box, so it
+belongs with PP5's element ranges. Inline-block holders and clamp runs stay
+in the walk. A worker's word-shape cache starts empty every pass; seeding it
+from the pass's would cost a copy per worker and was not measured.

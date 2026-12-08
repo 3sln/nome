@@ -400,6 +400,75 @@ public static class Port {
         return 1;
     }
 
+    /// `nome.textpass`'s `tp-lift-job` (PP4, D1496), registered by the engine layer.
+    public delegate int TextJobFn(Cells boxes, Cells kids, Cells nodes, Cells attrs, Cells text, byte[] t, Cells rows,
+                                  Cells sizes, Cells lens, byte[][] faces, Cells ff, Cells fnm, Cells ftx, Cells cover,
+                                  Cells ranges, Cells memo, Cells facts, Cells model, Cells lns, Cells texts, Cells intr,
+                                  Cells bands, Cells auto, Cells widths, Cells lmetrics, Cells lastBase, Cells up,
+                                  Cells bparents, Cells ubidi, Cells bface, Cells seen, Cells owidths, Cells lifted,
+                                  int root, int rmode, int u, Cells wmemo, Cells wpd, Cells wwc, Cells @out);
+
+    /// The registered paragraph job; null leaves TextEach answering 0.
+    public static volatile TextJobFn TextJob;
+
+    /// TextInputs' hand-over to the next TextEach on this thread, thirty arenas in order.
+    [System.ThreadStatic] private static System.Collections.Generic.List<Cells> textInputs;
+
+    // @kin:link:form:text-inputs: {:template "nome.Port.TextInputs({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}, {8}, {9})" :arity 10}
+    /// Hands TextEach ten more of its thirty arenas, in order (a form takes at most ten arguments).
+    public static int TextInputs(Cells a0, Cells a1, Cells a2, Cells a3, Cells a4, Cells a5, Cells a6, Cells a7,
+                                 Cells a8, Cells a9) {
+        textInputs ??= new System.Collections.Generic.List<Cells>();
+        if (textInputs.Count >= 30) textInputs.Clear();
+        textInputs.AddRange(new[] { a0, a1, a2, a3, a4, a5, a6, a7, a8, a9 });
+        return 0;
+    }
+
+    /// Whether this thread's execution has a parallel executor: the installed one, or NOME_TASKS=parallel's.
+    public static bool ParallelConfigured() {
+        return installedExecutor != null || TasksParallel();
+    }
+
+    // @kin:link:form:text-each: {:template "nome.Port.TextEach({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7})" :arity 8}
+    /// PP4's job form (D1496): `units` runs of the text pass's lifted
+    /// paragraphs, each broken by `tp-lift-job` as an independent unit through
+    /// the running executor (ParFor), the records appended to `outs` IN UNIT
+    /// ORDER with each unit's (start, length) pushed to `ospans`. The first
+    /// thirty arenas came from TextInputs; a unit writes only its own
+    /// paragraphs' rows of the shared ones. A worker's caches (memo copy,
+    /// positioning digests, word shapes) are fresh each call. Answers 1, or 0
+    /// when no job is registered, nothing was handed over or the executor is
+    /// serial: the walk then breaks every paragraph itself.
+    public static int TextEach(Cells lifted, byte[] t, byte[][] faces, int root, int rmode, int units,
+                               Cells outs, Cells ospans) {
+        // A negative `units` only asks whether jobs would run, keeping the inputs.
+        if (units < 0) return TextJob != null && ParallelConfigured() ? 1 : 0;
+        var inp = textInputs == null ? System.Array.Empty<Cells>() : textInputs.ToArray();
+        textInputs?.Clear();
+        var j = TextJob;
+        if (j == null || inp.Length != 30 || !ParallelConfigured()) return 0;
+        int n = System.Math.Max(0, units);
+        var res = new int[n][];
+        var pool = new System.Collections.Concurrent.ConcurrentBag<Cells[]>();
+        ParFor(n, i => {
+            if (!pool.TryTake(out var s)) s = new[] { new Cells(), new Cells(), new Cells(), new Cells() };
+            s[3].N = 0;
+            j(inp[0], inp[1], inp[2], inp[3], inp[4], t, inp[5], inp[6], inp[7], faces,
+              inp[8], inp[9], inp[10], inp[11], inp[12], inp[13], inp[14], inp[15], inp[16], inp[17], inp[18], inp[19],
+              inp[20], inp[21], inp[22], inp[23], inp[24], inp[25], inp[26], inp[27], inp[28], inp[29], lifted,
+              root, rmode, i, s[0], s[1], s[2], s[3]);
+            res[i] = new int[s[3].N];
+            System.Array.Copy(s[3].V, res[i], s[3].N);
+            pool.Add(s);
+        });
+        foreach (var o in res) {
+            CellsPush(ospans, outs.N);
+            CellsPush(ospans, o.Length);
+            foreach (int b in o) CellsPush(outs, b);
+        }
+        return 1;
+    }
+
     /// `nome.paintfill`'s `pf-rows-job` (PP3, D1487), registered by the engine layer.
     public delegate int RowsJobFn(Cells boxes, Cells nodes, byte[] t, Cells rows, Cells sizes, Cells lens, Cells dims, int i, Cells rec);
 

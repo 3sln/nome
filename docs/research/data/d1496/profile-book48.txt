@@ -1,0 +1,49 @@
+  PASS reuse 1 broken-total 11872 replayed-total 0 n 394870 dt 0.480
+  PASS reuse 1 broken-total 14231 replayed-total 9513 n 394870 dt 0.104
+  PASS reuse 2 broken-total 14534 replayed-total 21082 n 394870 dt 0.083
+  project_text_stage                  0.000 s         0 calls
+  tp_text_pass_inc_changes            0.667 s         3 calls
+  tp_refit_in                         0.012 s        71 calls
+  tp_paragraph                        0.439 s     14624 calls
+  tp_clamp_run                        0.000 s         0 calls
+  tp_inline_block_metrics             0.033 s    169614 calls
+  tc_replay                           0.014 s     21385 calls
+  tc_reuse_geometry                   0.000 s         0 calls
+  tc_record                           0.012 s     14624 calls
+  tc_compact                          0.000 s        74 calls
+  tf_line_metrics                     0.035 s         3 calls
+  tf_face_set                         0.000 s         2 calls
+  bl_content_inline                   0.025 s      2368 calls
+  tp_para_text                        0.076 s     13424 calls
+  tp_para_shape_langs                 0.000 s         0 calls
+  tp_para_lines                       0.158 s      9432 calls
+  tp_para_runs                        0.086 s      9432 calls
+  tp_para_levels                      0.004 s      9432 calls
+  tp_para_faces                       0.008 s      9432 calls
+  tp_para_intrinsic                   0.018 s      9432 calls
+  tp_hyphen_points                    0.000 s         0 calls
+  tp_hyphen_control_points            0.000 s         0 calls
+  tp_pack_text                        0.008 s         1 calls
+  mp_paragraph                        0.000 s         0 calls
+  tp_init_texts                       0.000 s         0 calls
+  tc_snap                             0.006 s         3 calls
+  tc_snap_taint                       0.008 s         3 calls
+  lc_plan                             0.000 s         3 calls
+  tp_uni_cut_order                    0.007 s     14534 calls
+  tp_uni_settle                       0.000 s        85 calls
+  tc_bands_same                       0.004 s     21475 calls
+  ir_build                            0.026 s      9432 calls
+  pa_context                          0.062 s    355052 calls
+  bl_layout                           0.069 s    133079 calls
+  rd_printed_frags_reusing            0.031 s         1 calls
+  pj_page_local                       0.000 s         0 calls
+  fl_run                              0.000 s         0 calls
+  ep_pages_colour                     0.237 s         1 calls
+  tp_select_intrinsic                 0.000 s         0 calls
+  tp_char_langs                       0.000 s         0 calls
+  tp_emphasis_plan                    0.003 s      9432 calls
+  tp_script_runs                      0.008 s      9432 calls
+  pa_tabs                             0.003 s      9432 calls
+  ln_refine                           0.006 s      9432 calls
+  ln_render_lines                     0.002 s      9432 calls
+rep 0 pages 384 rounds 3 bytes 3355911 | engine 0.000 expand 0.073 resolve 0.024 project 1.245 emit 0.373 total 1.715 cpu-s  pages/cpu-s 223.9

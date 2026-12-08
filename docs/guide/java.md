@@ -82,7 +82,7 @@ A long document's independent units run on the config's executor (PP0, D1472):
 cfg.executor(nome.Executor.workers(8)); // or nome.Executor.of(myExecutorService)
 ```
 
-The default is serial and is the byte reference; **any thread count gives the same bytes**. nome wraps each unit: it runs under the engine's settings on whatever thread runs it, its failure is caught, the lowest-index one is re-raised after the join, and an executor that skips, repeats or abandons a unit is refused with `executor-contract`. Today the units are a resolve's image decodes and, 64 pages at a time, the pages' display lists and their deflated streams (PP1, PP2), each embedded face's subset and streams, and the paint inputs' box rows, 2,048 boxes at a time (PP3); B21's later jobs join as they land ([threads](../settings.md#threads-the-executor)).
+The default is serial and is the byte reference; **any thread count gives the same bytes**. nome wraps each unit: it runs under the engine's settings on whatever thread runs it, its failure is caught, the lowest-index one is re-raised after the join, and an executor that skips, repeats or abandons a unit is refused with `executor-contract`. Today the units are a resolve's image decodes and, 64 pages at a time, the pages' display lists and their deflated streams (PP1, PP2), each embedded face's subset and streams, the paint inputs' box rows, 2,048 boxes at a time (PP3), and, when an executor is configured, the text pass's leaf paragraphs, 32 at a time (PP4); B21's later jobs join as they land ([threads](../settings.md#threads-the-executor)).
 
 ## Pack requests
 

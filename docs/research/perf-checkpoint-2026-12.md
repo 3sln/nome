@@ -1118,3 +1118,16 @@ below the round loop in both hosts. The realistic books take the frame path, whi
 does not touch. Their rounds are driven by page references, and a
 page-local fit there could save at most the last round, about 6% (§8.9).
 Raw numbers are in [data/d1490/perf-summary.txt](data/d1490/perf-summary.txt).
+
+## 13. B21 PP4: the text pass by paragraph (D1496)
+
+Rust thread-CPU timers on main 087bb036 put the full text passes at 39-41%
+of book48, book192 and realistic48, and the paragraph breaks inside them at
+26% of each ([parallel-pages.md §11](parallel-pages.md)). D1496 breaks the
+pass's leaf paragraphs first, 32 a job, on the configured executor, and the
+walk adopts their records. Same bytes at any thread count. With no executor
+configured nothing changes: book48 1.365 -> 1.346 CPU-s and 200 small
+documents 0.992 -> 1.012 CPU-s (medians of six interleaved rounds). At 8
+threads the whole render's wall time falls 22.9% on book48, 18.9% on book192
+and 16.1% on realistic48 (medians; 23.0%, 21.9%, 21.2% at the minimum), for
+5-8% more CPU. Raw numbers are in [data/d1496/](data/d1496/).

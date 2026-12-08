@@ -19,7 +19,7 @@
                                    tc-rects-on tc-rects-len
                                    tp-kept-ready tp-kept-store tp-kept-take
                                    tp-kept-math tp-kept-header tp-uni-settle tp-refit-ok tp-uni-cut-order
-                                   tp-band-index-sorted]]
+                                   tp-band-index-sorted tp-lift-adopt tp-lift-size tp-lift-head]]
             [nome.inlinerect :refer [ir-image-marker]]
             [nome.blocklayout :refer [bm-stride bm-border-box]]
             [nome.adjoin :refer [af-stride]]
@@ -578,3 +578,80 @@
     (assert-eq (cells-at uni 8) 11 "then 11")
     (assert-eq (cells-at uni 10) 5 "then the run the pass had")
     (assert-eq (cells-at uni 11) 120 "as the paragraph named it")))
+
+(defn ^I32 ct-lifted [^:mut ^Cells out ^I32 b ^I32 metadata]
+  (comment "PP4 (D1496): `ct-record-one`'s paragraph as a job breaks it, into")
+  (comment "arenas of its own that started empty: two line heights from")
+  (comment "nought, five run cells, box 3's text row with its runs at nought")
+  (comment "and its strokes three cells in, two pairs, one atomic, one link.")
+  (comment "Answers the record's size.")
+  (let [^I32 at (cells-len out) ^:mut ^I32 c 0]
+    (cells-push out b) (cells-push out 1) (cells-push out 1)
+    (cells-push out 2) (cells-push out 0)
+    (cells-push out 2) (cells-push out 5) (cells-push out 2)
+    (cells-push out 6) (cells-push out 6) (cells-push out 0) (cells-push out 1)
+    (cells-push out 100) (cells-push out 200)
+    (cells-push out 1) (cells-push out 2) (cells-push out 3) (cells-push out 4) (cells-push out 5)
+    (cells-push out 65) (cells-push out 66)
+    (ct-fill out 6 4)
+    (ct-fill out 6 3)
+    (cells-push out 3)
+    (while (< c (tx-stride))
+      (do (if (== c 1) (cells-push out 2)
+            (if (== c 7) (cells-push out 3)
+              (if (== c 8) (cells-push out 1)
+                (if (== c 10) (cells-push out metadata) (cells-push out 0)))))
+          (set c (+ c 1))))
+    (return (- (cells-len out) at))))
+
+(deftest test-a-lifted-record-is-adopted-as-a-replay-writes-it
+  (comment "PP4 (D1496): a paragraph a job broke into arenas of its own is")
+  (comment "adopted where the walk would break it, every offset moved by")
+  (comment "where its segment lands -- what `tc-replay` writes for the same")
+  (comment "paragraph recorded at another place (the replay law above).")
+  (let [^Cells out (new-cells) ^Cells heights (new-cells) ^Cells runs (new-cells)
+        ^Cells uni (new-cells) ^Cells atomics (new-cells) ^Cells links (new-cells)
+        ^Cells texts (new-cells) ^Cells lns (new-cells) ^Cells wrote (new-cells)
+        ^Cells rects (new-cells)]
+    (assert-eq (ct-lifted out 1 4) 46 "twelve, two, five, two, six, six, thirteen")
+    (assert-eq (tp-lift-size out 0) 46 "its size from its head")
+    (ct-fill heights 5 0)
+    (ct-fill runs 10 0)
+    (ct-fill texts (* 4 (tx-stride)) 0)
+    (ct-fill lns 8 0)
+    (assert-eq (tp-lift-adopt out 0 lns heights runs uni atomics links rects texts wrote 2)
+               -1 "another box's record is not adopted")
+    (assert-eq (cells-len heights) 5 "and nothing is written")
+    (assert-eq (tp-lift-adopt out 0 lns heights runs uni atomics links rects texts wrote 1)
+               1 "the paragraph's own answer")
+    (assert-eq (cells-at heights 5) 100 "its heights, after the five there")
+    (assert-eq (cells-at heights 6) 200 "both")
+    (assert-eq (cells-at lns 2) 2 "two lines")
+    (assert-eq (cells-at lns 3) 5 "whose heights start where they now do")
+    (assert-eq (cells-at texts (* 3 (tx-stride))) 10 "box 3's runs start where they now do")
+    (assert-eq (cells-at texts (+ (* 3 (tx-stride)) 7)) 13 "and its strokes, as far in as before")
+    (assert-eq (cells-at texts (+ (* 3 (tx-stride)) 1)) 2 "a count is not an offset")
+    (assert-eq (cells-at texts (+ (* 3 (tx-stride)) 10)) 14 "encoded metadata moves with its runs")
+    (assert-eq (cells-at texts (+ (* 3 (tx-stride)) 9)) 0 "an absent cell stays absent")
+    (assert-eq (cells-at runs 14) 5 "the runs follow the ten there")
+    (assert-eq (cells-len runs) 15 "five of them")
+    (assert-eq (cells-len uni) 2 "its ToUnicode pairs, whole")
+    (assert-eq (cells-len atomics) 6 "its atomic")
+    (assert-eq (cells-len links) 6 "its link")
+    (assert-eq (cells-len rects) 0 "no rectangles")
+    (assert-eq (cells-len wrote) 1 "the text row it wrote")
+    (assert-eq (cells-at wrote 0) 3 "box 3's")))
+
+(deftest test-a-lifted-record-that-wrote-no-lines-leaves-the-row
+  (comment "PP4: a paragraph whose break left its `lines` row alone leaves it")
+  (comment "as the walk has it (nought, before a round's break).")
+  (let [^Cells out (new-cells) ^Cells lns (new-cells) ^Cells ltexts (new-cells)]
+    (ct-lifted out 1 0)
+    (cells-set out 2 0)
+    (ct-fill lns 8 0)
+    (ct-fill ltexts (* 4 (tx-stride)) 0)
+    (cells-set lns 3 9)
+    (tp-lift-adopt out 0 lns (new-cells) (new-cells) (new-cells) (new-cells)
+                   (new-cells) (new-cells) ltexts (new-cells) 1)
+    (assert-eq (cells-at lns 2) 0 "no count written")
+    (assert-eq (cells-at lns 3) 9 "nor an offset")))

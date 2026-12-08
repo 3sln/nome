@@ -589,6 +589,92 @@ func RowsEach(boxes, nodes *Cells, t []byte, rows, sizes, lens, dims *Cells, uni
 	return 1
 }
 
+// TextJob is `nome.textpass`'s `tp-lift-job`, set by the engine layer (PP4,
+// D1496). Nil leaves `TextEach` answering 0, and the walk breaks every
+// paragraph itself.
+var TextJob func(boxes, kids, nodes, attrs, text *Cells, t []byte, rows, sizes, lens *Cells, faces [][]byte,
+	ff, fnm, ftx, cover, ranges, memo, facts, model, lns, texts, intr, bands, auto, widths, lmetrics,
+	lastBase, up, bparents, ubidi, bface, seen, owidths, lifted *Cells, root, rmode, u int32,
+	wmemo, wpd, wwc, out *Cells) int32
+
+// textScratch is one worker's caches for one `TextEach` call: the memo copy,
+// the positioning digests and the word-shape cache. A fresh pool each call,
+// so nothing a worker cached reaches another pass or document.
+type textScratch struct{ memo, pd, wc, out *Cells }
+
+// @kin:link:form:text-inputs: {:template "port.TextInputs({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}, {8}, {9})" :import "nome/port" :arity 10}
+//
+// TextInputs hands `TextEach` ten more of its thirty arenas, in order (a form
+// takes at most ten arguments). Kept on the calling thread's execution frame;
+// outside one it keeps nothing, and `TextEach` answers 0.
+func TextInputs(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9 *Cells) int32 {
+	if frame := currentFrame(); frame != nil {
+		if len(frame.textInputs) >= 30 {
+			frame.textInputs = nil
+		}
+		frame.textInputs = append(frame.textInputs, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9)
+	}
+	return 0
+}
+
+// ParallelConfigured reports whether this execution has a parallel executor:
+// the config's, or `NOME_TASKS=parallel`'s. A job form whose merge costs
+// something at one thread (PP4) runs its jobs only then.
+func ParallelConfigured() bool {
+	if frame := currentFrame(); frame != nil && frame.executor != nil {
+		return true
+	}
+	return TasksParallel()
+}
+
+// @kin:link:form:text-each: {:template "port.TextEach({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7})" :import "nome/port" :arity 8}
+//
+// TextEach is PP4's job form (D1496): `units` runs of the text pass's lifted
+// paragraphs, each broken by `tp-lift-job` as an independent unit through the
+// running executor (`ParallelFor`), the records appended to `outs` IN UNIT
+// ORDER with each unit's (start, length) pushed to `ospans`. Its first thirty
+// arenas came from three `TextInputs`; the job writes only its own
+// paragraphs' rows of the shared ones (the race detector checks it,
+// `TestTextJobsGiveKinsBytes`). Answers 1, or 0 when no job is registered,
+// nothing was handed over or the executor is serial: the walk then breaks
+// every paragraph itself, which is the byte reference. A negative `units`
+// only asks whether it would run jobs (1) or not (0), and keeps the inputs.
+func TextEach(lifted *Cells, t []byte, faces [][]byte, root, rmode, units int32, outs, ospans *Cells) int32 {
+	if units < 0 {
+		if TextJob != nil && ParallelConfigured() {
+			return 1
+		}
+		return 0
+	}
+	frame := currentFrame()
+	if frame == nil {
+		return 0
+	}
+	in := frame.textInputs
+	frame.textInputs = nil
+	if TextJob == nil || len(in) != 30 || !ParallelConfigured() {
+		return 0
+	}
+	n := int(units)
+	res := make([][]int32, n)
+	pool := sync.Pool{New: func() any { return &textScratch{NewCells(), NewCells(), NewCells(), NewCells()} }}
+	ParallelFor(n, func(i int) {
+		s := pool.Get().(*textScratch)
+		defer pool.Put(s)
+		s.out.V = s.out.V[:0]
+		TextJob(in[0], in[1], in[2], in[3], in[4], t, in[5], in[6], in[7], faces,
+			in[8], in[9], in[10], in[11], in[12], in[13], in[14], in[15], in[16], in[17], in[18], in[19],
+			in[20], in[21], in[22], in[23], in[24], in[25], in[26], in[27], in[28], in[29], lifted,
+			root, rmode, int32(i), s.memo, s.pd, s.wc, s.out)
+		res[i] = append([]int32(nil), s.out.V...)
+	})
+	for _, o := range res {
+		ospans.V = append(ospans.V, int32(len(outs.V)), int32(len(o)))
+		outs.V = append(outs.V, o...)
+	}
+	return 1
+}
+
 // TaskRun runs n independent units through `ParallelFor` and answers their
 // results IN SUBMISSION ORDER.
 //
@@ -632,6 +718,8 @@ type executionFrame struct {
 	executor Executor
 	// tapeInputs is `TapeInputs`' hand-over to the next `TapeEach` (PP2).
 	tapeInputs []*Cells
+	// textInputs is `TextInputs`' hand-over to the next `TextEach` (PP4).
+	textInputs []*Cells
 }
 
 // Hyphenation is an engine's registry blob (B15), built when a paragraph

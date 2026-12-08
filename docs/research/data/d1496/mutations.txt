@@ -1,0 +1,20 @@
+RED 0: adopt never moves a text row's runs offset (go)
+    FAIL go
+    --- FAIL: TestALiftedRecordIsAdoptedAsAReplayWritesIt (0.00s)
+    FAIL
+RED 1: the plan lifts paragraphs that are not leaves (TestTextJobsGiveKinsBytes)
+    isolation_test.go:587: plain, serial executor: the paragraph jobs changed the PDF
+    isolation_test.go:587: plain, workers: the paragraph jobs changed the PDF
+    isolation_test.go:587: plain, goroutines: the paragraph jobs changed the PDF
+SURVIVED 2: Go appends the units in reverse (TestTextJobsGiveKinsBytes)
+RED 3: the job keeps the lines row it wrote instead of putting it back (TestTextJobsGiveKinsBytes)
+    FAIL	nome/nome [build failed]
+    FAIL
+RED 4: adopt writes a lines row the break never wrote (go)
+    FAIL go
+    --- FAIL: TestALiftedRecordThatWroteNoLinesLeavesTheRow (0.00s)
+    FAIL
+RED 5: Go workers share one scratch set (TestTextJobsGiveKinsBytes)
+    WARNING: DATA RACE
+    WARNING: DATA RACE
+    WARNING: DATA RACE

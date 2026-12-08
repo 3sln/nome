@@ -696,3 +696,110 @@ fn test_a_record_keeps_the_runs_its_pass_cut_first_then_the_rest() {
     crate::port::assert_eq(crate::port::cells_at(uni, 10), 5, "then the run the pass had");
     crate::port::assert_eq(crate::port::cells_at(uni, 11), 120, "as the paragraph named it");
 }
+pub(crate) fn ct_lifted(mut out: &mut crate::port::Cells, b: i32, metadata: i32) -> i32 {
+    // PP4 (D1496): `ct-record-one`'s paragraph as a job breaks it, into
+    // arenas of its own that started empty: two line heights from
+    // nought, five run cells, box 3's text row with its runs at nought
+    // and its strokes three cells in, two pairs, one atomic, one link.
+    // Answers the record's size.
+    let at: i32 = crate::port::cells_len(out);
+    let mut c: i32 = 0;
+    crate::port::cells_push(out, b);
+    crate::port::cells_push(out, 1);
+    crate::port::cells_push(out, 1);
+    crate::port::cells_push(out, 2);
+    crate::port::cells_push(out, 0);
+    crate::port::cells_push(out, 2);
+    crate::port::cells_push(out, 5);
+    crate::port::cells_push(out, 2);
+    crate::port::cells_push(out, 6);
+    crate::port::cells_push(out, 6);
+    crate::port::cells_push(out, 0);
+    crate::port::cells_push(out, 1);
+    crate::port::cells_push(out, 100);
+    crate::port::cells_push(out, 200);
+    crate::port::cells_push(out, 1);
+    crate::port::cells_push(out, 2);
+    crate::port::cells_push(out, 3);
+    crate::port::cells_push(out, 4);
+    crate::port::cells_push(out, 5);
+    crate::port::cells_push(out, 65);
+    crate::port::cells_push(out, 66);
+    ct_fill(out, 6, 4);
+    ct_fill(out, 6, 3);
+    crate::port::cells_push(out, 3);
+    while c < tx_stride() {
+        if c == 1 {
+            crate::port::cells_push(out, 2);
+        } else if c == 7 {
+            crate::port::cells_push(out, 3);
+        } else if c == 8 {
+            crate::port::cells_push(out, 1);
+        } else if c == 10 {
+            crate::port::cells_push(out, metadata);
+        } else {
+            crate::port::cells_push(out, 0);
+        }
+        c += 1;
+    }
+    return crate::port::cells_len(out) - at;
+}
+#[test]
+fn test_a_lifted_record_is_adopted_as_a_replay_writes_it() {
+    // PP4 (D1496): a paragraph a job broke into arenas of its own is
+    // adopted where the walk would break it, every offset moved by
+    // where its segment lands -- what `tc-replay` writes for the same
+    // paragraph recorded at another place (the replay law above).
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let heights: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let runs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let uni: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let atomics: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let texts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lns: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let wrote: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rects: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::assert_eq(ct_lifted(out, 1, 4), 46, "twelve, two, five, two, six, six, thirteen");
+    crate::port::assert_eq(tp_lift_size(out, 0), 46, "its size from its head");
+    ct_fill(heights, 5, 0);
+    ct_fill(runs, 10, 0);
+    ct_fill(texts, 4 * tx_stride(), 0);
+    ct_fill(lns, 8, 0);
+    crate::port::assert_eq(tp_lift_adopt(out, 0, lns, heights, runs, uni, atomics, links, rects, texts, wrote, 2), -1, "another box's record is not adopted");
+    crate::port::assert_eq(crate::port::cells_len(heights), 5, "and nothing is written");
+    crate::port::assert_eq(tp_lift_adopt(out, 0, lns, heights, runs, uni, atomics, links, rects, texts, wrote, 1), 1, "the paragraph's own answer");
+    crate::port::assert_eq(crate::port::cells_at(heights, 5), 100, "its heights, after the five there");
+    crate::port::assert_eq(crate::port::cells_at(heights, 6), 200, "both");
+    crate::port::assert_eq(crate::port::cells_at(lns, 2), 2, "two lines");
+    crate::port::assert_eq(crate::port::cells_at(lns, 3), 5, "whose heights start where they now do");
+    crate::port::assert_eq(crate::port::cells_at(texts, 3 * tx_stride()), 10, "box 3's runs start where they now do");
+    crate::port::assert_eq(crate::port::cells_at(texts, (3 * tx_stride()) + 7), 13, "and its strokes, as far in as before");
+    crate::port::assert_eq(crate::port::cells_at(texts, (3 * tx_stride()) + 1), 2, "a count is not an offset");
+    crate::port::assert_eq(crate::port::cells_at(texts, (3 * tx_stride()) + 10), 14, "encoded metadata moves with its runs");
+    crate::port::assert_eq(crate::port::cells_at(texts, (3 * tx_stride()) + 9), 0, "an absent cell stays absent");
+    crate::port::assert_eq(crate::port::cells_at(runs, 14), 5, "the runs follow the ten there");
+    crate::port::assert_eq(crate::port::cells_len(runs), 15, "five of them");
+    crate::port::assert_eq(crate::port::cells_len(uni), 2, "its ToUnicode pairs, whole");
+    crate::port::assert_eq(crate::port::cells_len(atomics), 6, "its atomic");
+    crate::port::assert_eq(crate::port::cells_len(links), 6, "its link");
+    crate::port::assert_eq(crate::port::cells_len(rects), 0, "no rectangles");
+    crate::port::assert_eq(crate::port::cells_len(wrote), 1, "the text row it wrote");
+    crate::port::assert_eq(crate::port::cells_at(wrote, 0), 3, "box 3's");
+}
+#[test]
+fn test_a_lifted_record_that_wrote_no_lines_leaves_the_row() {
+    // PP4: a paragraph whose break left its `lines` row alone leaves it
+    // as the walk has it (nought, before a round's break).
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lns: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ltexts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    ct_lifted(out, 1, 0);
+    crate::port::cells_set(out, 2, 0);
+    ct_fill(lns, 8, 0);
+    ct_fill(ltexts, 4 * tx_stride(), 0);
+    crate::port::cells_set(lns, 3, 9);
+    tp_lift_adopt(out, 0, lns, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), ltexts, &mut crate::port::Cells::new(), 1);
+    crate::port::assert_eq(crate::port::cells_at(lns, 2), 0, "no count written");
+    crate::port::assert_eq(crate::port::cells_at(lns, 3), 9, "nor an offset");
+}
