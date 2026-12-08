@@ -1,0 +1,14 @@
+D1537/D1538 inventory (kin/scripts/remote-gates --inventory --base main --pdfs, run 48173930346,
+main 9f0aaaf5 vs this tree): 1,799 inputs, 1,797 byte-identical, the four hosts agree on every PDF.
+The two changed, both D1537 (a spanning grid item's extra size spread over its rows, css-grid-2 12.5):
+
+test/driver/render/doc.html -- page count equal (11); qpdf --qdf: one fill changed, the
+  background of `wide d` (grid row 2) 0.75pt (1px) taller: `tall e` (line-height 50px) spans
+  rows 2-3 (20px each, row-gap 8px) and needs 2px more, now 1px to each row instead of 2px to
+  row 3 (the `f` item, align-self: end, is drawn at the same place: row 3's foot is unchanged).
+  Local headless Chrome on the grid alone: row 2's item 21px tall (28-49px), as after.
+test/textcomplete/tall-grid-span.html -- page count equal (5); a long text item spanning rows
+  1-2 beside a short item in each row: the extra is shared between the rows, so the row-2 item
+  (`echo732`) starts half-way down the span (page 3, y 496pt) instead of right under row 1
+  (page 1, y 103pt). Local headless Chrome: `echo732` on page 3 too (its taller line boxes put
+  it at y 57pt). Text and order otherwise identical (pdftotext).

@@ -1012,6 +1012,20 @@ This stage owns:
   many implicit tracks in front, `grid-auto-*` cycled backwards from its last
   track (§7.6), and after the explicit grid cycled forwards. Rows before or
   after it are rows of the row table, flagged implicit (they do not flex).
+  **A grid's rows (D1537)** are sized from its laid-out items: an item of span
+  one sets its row's base size, then the spanning items by span, shortest
+  first, spread what they still need over the rows they span (css-grid-2
+  12.5 step 3, 12.5.1) -- first equally to the rows with an intrinsic minimum
+  up to their growth limits (a length maximum, or the row's own items; an
+  empty row's is unbounded), then equally to those with an intrinsic maximum.
+  An item crossing a flexible row gives nothing there (its automatic minimum
+  is 0, 6.6); an `auto`-height grid's flexible rows -- implicit `1fr` rows too
+  -- are then each their factor's share of the flex fraction, the largest of
+  each flexible row's base over its factor and each crossing item's `find
+  the size of an fr` (12.7, indefinite free space), so `grid-auto-rows: 1fr`
+  makes rows of equal height. A definite height's flexible rows share it as
+  before (D973).
+
   **A column subgrid (D1322, §9)** -- `grid-template-columns: subgrid` on a grid
   item that is a grid -- has no tracks of its own: its items are placed in the
   columns it spans and contribute to the parent's column sizing through
@@ -1955,7 +1969,7 @@ This stage owns:
   first row but spans into it is placed in that row with what is left of its
   span, and it and that row's own cells resume from their tokens and size the
   band's rows again (a table shares a spanning cell's excess equally, a grid
-  gives it to the last row, as unfragmented). A band a fresh page holds stays
+  spreads it over the rows as unfragmented, css-grid-2 12.5; D1537). A band a fresh page holds stays
   atomic. A line of a multi-line flex row no page holds splits the same way
   inside the line window, at the window's top or below the lines that fit,
   the lines after it following its part (D1350). The first header/footer groups reserve their complete frame on
@@ -2561,6 +2575,11 @@ row breaks with it -- another item stopped, a row follows it
 (`bl-grid-wantcut`), or it continues -- it is sliced at its room and shown from
 the slice's end, its rest sizing the row there; a last row of items that
 cannot break is still sliced whole with its container by the parent.
+Where such a row (or a split band of spanned rows) stops at the room, an item
+that cannot break and passes the room is sliced there even when a page would
+hold it, and shown from the slice's end on the next page (D1538,
+`bl-row-item-cut`'s `held`; a flex row's `bl-stretch-cut`): an image beside a
+long text in a grid or flex row was drawn whole past the page's foot.
 An `auto`-height flex or grid container whose
 item overflows past the page keeps the height its layout gave it (D1528,
 `bl-auto-cut`; a consumed cell above nought marks its spent continuation).

@@ -4460,7 +4460,7 @@ public final class Blocklayout {
                                 // breakable one was drawn whole, then 0 tall).
                                 if (((rsplit == 1) || (rspent == 1)) || (finside == 1)) {
                                     fyin = blRowSliceIn(tokens, boxes, fbox);
-                                    ff = blRowItemCut(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, fbox, inner, froom, finside, mode, dir);
+                                    ff = blRowItemCut(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, fbox, inner, froom, finside, 0, mode, dir);
                                     if (finside == 0) {
                                         fyin = 0;
                                     }
@@ -4485,6 +4485,8 @@ public final class Blocklayout {
                             // room and a page is sliced at its room, as the row
                             // goes on (`bl-stretch-cut`'s test); with none
                             // stopped the row is sliced whole by its parent.
+                            // D1537: one a page holds too (an image beside a
+                            // long text was drawn whole past the page).
                             if ((fstopped == 1) && (fwants == 1)) {
                                 if (((rsplit == 0) && (rspent == 0)) && (finside == 0)) {
                                     fj = 0;
@@ -4493,7 +4495,7 @@ public final class Blocklayout {
                                         int cfr = nome.Port.cellsAt(kidbuf, kmark + (fj * 3));
                                         int cy = nome.Port.cellsAt(kidbuf, (kmark + (fj * 3)) + 2) - ebs;
                                         int cbot = blMargin(bmAt(model, cbox, bmMarginBlockEnd()));
-                                        blStretchCut(frags, links, tokens, boxes, cfr, blRoomLess(frowroom, cy + cbot));
+                                        blStretchCut(frags, links, tokens, boxes, cfr, blRoomLess(frowroom, cy + cbot), 1);
                                         fj += 1;
                                     }
                                 }
@@ -6763,6 +6765,309 @@ public final class Blocklayout {
         }
         return 0;
     }
+    public static int blGridRowKind(nome.Port.Cells model, int gtab, int gexp, int row, int slot) {
+        // Row `row`'s minimum kind (`slot` 0), maximum kind (2) or its
+        // argument (3); every row is `auto` without a table.
+        if (gtab < 0) {
+            if (slot == 3) {
+                return 0;
+            }
+            return Gridtrack.gtAuto();
+        }
+        int at = blGridTrackAt(model, gtab, gexp, row);
+        return nome.Port.cellsAt(model, at + slot);
+    }
+    public static int blGridRowFlexes(nome.Port.Cells model, int gtab, int gexp, int row, int fdef) {
+        // A flexible row, as the sizing below reads it: under a definite
+        // height an implicit `1fr` row does not flex (D973).
+        if (blGridRowKind(model, gtab, gexp, row, 2) != Gridtrack.gtFlex()) {
+            return 0;
+        }
+        if ((fdef == 1) && (blGridRowImplicit(model, gtab, gexp, row) == 1)) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int blGridScale(int a, int num, int den) {
+        // a * num / den without the product passing 32 bits.
+        if (den <= 0) {
+            return 0;
+        }
+        return ((a / den) * num) + (((a % den) * num) / den);
+    }
+    public static int blGridRowIntrinsic(int kind) {
+        // `nome.gridtrack`'s `gt-intrinsic`: neither a length nor a flex.
+        if (kind == Gridtrack.gtLength()) {
+            return 0;
+        }
+        if (kind == Gridtrack.gtFlex()) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int blGridRowRoom(nome.Port.Cells model, nome.Port.Cells cands, int gtab, int gexp, int nrows, int row) {
+        // How far row `row`'s base size (with the item's increase so far)
+        // may grow up to its growth limit; -1 unbounded.
+        int maxk = blGridRowKind(model, gtab, gexp, row, 2);
+        int have = nome.Port.cellsAt(cands, row) + nome.Port.cellsAt(cands, (nrows * 3) + row);
+        if (maxk == Gridtrack.gtFlex()) {
+            return -1;
+        }
+        if (maxk == Gridtrack.gtLength()) {
+            int lim = blGridRowKind(model, gtab, gexp, row, 3);
+            if (lim > have) {
+                return lim - have;
+            }
+            return 0;
+        }
+        if (nome.Port.cellsAt(cands, (nrows * 2) + row) == 1) {
+            return 0;
+        }
+        return -1;
+    }
+    public static int blGridRowShare(nome.Port.Cells model, nome.Port.Cells cands, int gtab, int gexp, int nrows, int first, int span, int need, int phase) {
+        // Hands `need` out equally among the item's affected rows (an
+        // intrinsic minimum), phase 0 each up to its growth limit, phase 1
+        // to those with an intrinsic maximum (or all, if none has), without
+        // limit. Answers what is left.
+        int left = need;
+        int any = 0;
+        int j = 0;
+        if (phase == 1) {
+            while (j < span) {
+                int r = first + j;
+                if (blGridRowIntrinsic(blGridRowKind(model, gtab, gexp, r, 0)) == 1) {
+                    if (blGridRowIntrinsic(blGridRowKind(model, gtab, gexp, r, 2)) == 1) {
+                        any = 1;
+                    }
+                }
+                j += 1;
+            }
+        }
+        while (left > 0) {
+            int open = 0;
+            int k = 0;
+            while (k < span) {
+                int r = first + k;
+                int rm = blGridRowRoom(model, cands, gtab, gexp, nrows, r);
+                if (blGridRowIntrinsic(blGridRowKind(model, gtab, gexp, r, 0)) == 1) {
+                    if (phase == 0) {
+                        if (rm != 0) {
+                            open += 1;
+                        }
+                    } else if ((any == 0) || (blGridRowIntrinsic(blGridRowKind(model, gtab, gexp, r, 2)) == 1)) {
+                        open += 1;
+                    }
+                }
+                k += 1;
+            }
+            if (open == 0) {
+                return left;
+            }
+            int share = left / open;
+            int m = 0;
+            if (share == 0) {
+                share = 1;
+            }
+            while ((m < span) && (left > 0)) {
+                int r = first + m;
+                int rm = blGridRowRoom(model, cands, gtab, gexp, nrows, r);
+                int give = share;
+                if (blGridRowIntrinsic(blGridRowKind(model, gtab, gexp, r, 0)) == 1) {
+                    if (((phase == 0) && (rm != 0)) || ((phase == 1) && ((any == 0) || (blGridRowIntrinsic(blGridRowKind(model, gtab, gexp, r, 2)) == 1)))) {
+                        if ((phase == 0) && (rm > 0)) {
+                            if (give > rm) {
+                                give = rm;
+                            }
+                        }
+                        if (give > left) {
+                            give = left;
+                        }
+                        int at = (nrows * 3) + r;
+                        int was = nome.Port.cellsAt(cands, at);
+                        nome.Port.cellsSet(cands, at, was + give);
+                        left -= give;
+                    }
+                }
+                m += 1;
+            }
+        }
+        return left;
+    }
+    public static int blGridSpanGive(nome.Port.Cells model, nome.Port.Cells cands, int gtab, int gexp, int nrows, int rgap, int first, int span, int outer, int fdef) {
+        // One spanning item's extra size over rows `first`.. (`span` of
+        // them) into the group's planned increases, the largest kept.
+        // AN ITEM THAT CROSSES A FLEXIBLE ROW gives nothing here (12.5
+        // step 4 grows the flexible rows by its minimum contribution, and
+        // its automatic minimum is 0 there, css-grid-2 6.6; an author's
+        // `min-height` is not read): a definite height's flexible rows
+        // share it, an indefinite one's are sized by `bl-grid-fr-item`.
+        int have = rgap * (span - 1);
+        int j = 0;
+        if ((first + span) > nrows) {
+            return 0;
+        }
+        while (j < span) {
+            int r = first + j;
+            have += nome.Port.cellsAt(cands, r);
+            nome.Port.cellsSet(cands, (nrows * 3) + r, 0);
+            if (blGridRowFlexes(model, gtab, gexp, r, fdef) == 1) {
+                return 0;
+            }
+            j += 1;
+        }
+        if (outer <= have) {
+            return 0;
+        }
+        int rest = blGridRowShare(model, cands, gtab, gexp, nrows, first, span, outer - have, 0);
+        if (rest > 0) {
+            blGridRowShare(model, cands, gtab, gexp, nrows, first, span, rest, 1);
+        }
+        j = 0;
+        while (j < span) {
+            int r = first + j;
+            int inc = nome.Port.cellsAt(cands, (nrows * 3) + r);
+            if (inc > nome.Port.cellsAt(cands, nrows + r)) {
+                nome.Port.cellsSet(cands, nrows + r, inc);
+            }
+            j += 1;
+        }
+        return 1;
+    }
+    public static int blGridFrItem(nome.Port.Cells model, nome.Port.Cells cands, int gtab, int gexp, int nrows, int rgap, int first, int span, int outer) {
+        // css-grid-2 12.7.1, `find the size of an fr` for an item that
+        // crosses a flexible row of an indefinite height, its space to
+        // fill its outer size: what the other rows and the gaps leave,
+        // over the factors (a sum below 1 counts as 1), and a row whose
+        // base size is more than its share counted as inflexible, again.
+        // 0 for an item that crosses none.
+        if ((first + span) > nrows) {
+            return 0;
+        }
+        int left = outer - (rgap * (span - 1));
+        int fsum = 0;
+        int hyp = 0;
+        int again = 1;
+        int j = 0;
+        while (j < span) {
+            int r = first + j;
+            if (blGridRowFlexes(model, gtab, gexp, r, 0) == 1) {
+                fsum += blGridRowKind(model, gtab, gexp, r, 3);
+            } else {
+                left -= nome.Port.cellsAt(cands, r);
+            }
+            j += 1;
+        }
+        if (fsum == 0) {
+            return 0;
+        }
+        // Rows found inflexible are marked in the item's run of `cands`.
+        j = 0;
+        while (j < span) {
+            nome.Port.cellsSet(cands, (nrows * 3) + (first + j), 0);
+            j += 1;
+        }
+        while (again == 1) {
+            int fd = fsum;
+            again = 0;
+            if (fd < 1000) {
+                fd = 1000;
+            }
+            if (left <= 0) {
+                return 0;
+            }
+            hyp = blGridScale(left, 1000, fd);
+            j = 0;
+            while (j < span) {
+                int r = first + j;
+                if (blGridRowFlexes(model, gtab, gexp, r, 0) == 1) {
+                    if (nome.Port.cellsAt(cands, (nrows * 3) + r) == 0) {
+                        int fr = blGridRowKind(model, gtab, gexp, r, 3);
+                        if (nome.Port.cellsAt(cands, r) > blGridScale(hyp, fr, 1000)) {
+                            nome.Port.cellsSet(cands, (nrows * 3) + r, 1);
+                            left -= nome.Port.cellsAt(cands, r);
+                            fsum -= fr;
+                            again = 1;
+                        }
+                    }
+                }
+                j += 1;
+            }
+            if (fsum <= 0) {
+                return 0;
+            }
+        }
+        return hyp;
+    }
+    public static int blGridFrRows(nome.Port.Cells model, nome.Port.Cells cands, int gtab, int gexp, int nrows, int frac) {
+        // css-grid-2 12.7 for an indefinite height: the flex fraction is
+        // the largest of `frac` (the items' `bl-grid-fr-item`) and each
+        // flexible row's base size over its factor (the base itself for a
+        // factor below 1), and each flexible row grows to its factor's
+        // share of it. Implicit `1fr` rows too: equal-height rows.
+        int f = frac;
+        int r = 0;
+        while (r < nrows) {
+            if (blGridRowFlexes(model, gtab, gexp, r, 0) == 1) {
+                int fr = blGridRowKind(model, gtab, gexp, r, 3);
+                int c = nome.Port.cellsAt(cands, r);
+                if (fr > 1000) {
+                    c = blGridScale(c, 1000, fr);
+                }
+                if (c > f) {
+                    f = c;
+                }
+            }
+            r += 1;
+        }
+        r = 0;
+        while (r < nrows) {
+            if (blGridRowFlexes(model, gtab, gexp, r, 0) == 1) {
+                int want = blGridScale(f, blGridRowKind(model, gtab, gexp, r, 3), 1000);
+                if (want > nome.Port.cellsAt(cands, r)) {
+                    nome.Port.cellsSet(cands, r, want);
+                }
+            }
+            r += 1;
+        }
+        return f;
+    }
+    public static int blGridRowClamp(nome.Port.Cells model, nome.Port.Cells cands, int gtab, int gexp, int nrows) {
+        // Before the spanning items: a length maximum caps a row's base
+        // size, as after them (D973).
+        if (gtab < 0) {
+            return 0;
+        }
+        int r = 0;
+        while (r < nrows) {
+            if (blGridRowKind(model, gtab, gexp, r, 2) == Gridtrack.gtLength()) {
+                int rcap = blGridRowKind(model, gtab, gexp, r, 3);
+                if (nome.Port.cellsAt(cands, r) > rcap) {
+                    if ((blGridRowKind(model, gtab, gexp, r, 0) != Gridtrack.gtLength()) || (rcap >= blGridRowKind(model, gtab, gexp, r, 1))) {
+                        nome.Port.cellsSet(cands, r, rcap);
+                    }
+                }
+            }
+            r += 1;
+        }
+        return 0;
+    }
+    public static int blGridSpanApply(nome.Port.Cells cands, int nrows) {
+        // A span group's planned increases added to the base sizes; a row
+        // that grew has a finite growth limit now.
+        int r = 0;
+        while (r < nrows) {
+            int inc = nome.Port.cellsAt(cands, nrows + r);
+            if (inc > 0) {
+                int was = nome.Port.cellsAt(cands, r);
+                nome.Port.cellsSet(cands, r, was + inc);
+                nome.Port.cellsSet(cands, nrows + r, 0);
+                nome.Port.cellsSet(cands, (nrows * 2) + r, 1);
+            }
+            r += 1;
+        }
+        return 0;
+    }
     public static int blGridStartIn(nome.Port.Cells model, int box, int kid, int from, int carried) {
         // The row an item is placed in -- its own, or `from` for an item a
         // continuation carries (`carried` 1) that starts above it and spans
@@ -6897,7 +7202,7 @@ public final class Blocklayout {
                 if (blGridCell(model, box, gkid, bmGridRow()) == row) {
                     int gtop = blMargin(bmAt(model, gkid, bmMarginBlockStart()));
                     int gbot = blMargin(bmAt(model, gkid, bmMarginBlockEnd()));
-                    int gpf = blRowItemCut(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, gkid, inner, blRoomLess(room, gtop + gbot), inside, mode, dir);
+                    int gpf = blRowItemCut(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, gkid, inner, blRoomLess(room, gtop + gbot), inside, 0, mode, dir);
                     int gouter = (Fragment.frAt(frags, gpf, Fragment.ffBlockSize()) - blBandLo(frags, gpf)) + (gtop + gbot);
                     // D1531: a slice's continuation is its rest.
                     if (Fragment.frAt(frags, gpf, Fragment.ffBreak()) != Fragment.frComplete()) {
@@ -6998,10 +7303,10 @@ public final class Blocklayout {
         }
         return ls;
     }
-    public static int blSubContribute(nome.Port.Cells cands, nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells model, nome.Port.Cells facts, int kb, int f, int row, int rows, int rgap, int pass) {
+    public static int blSubContribute(nome.Port.Cells cands, nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells model, nome.Port.Cells facts, int kb, int f, int row, int rows, int rgap, int pass, int nrows, int gtab, int gexp, int fdef) {
         // Subgrid `kb`'s items (fragment `f`) as the parent's: pass 0 a
-        // one-row item's outer size in its row, pass 1 what a spanning one
-        // still needs on its last.
+        // one-row item's outer size in its row, pass p a spanning one's of
+        // span p+1 over its rows (D1537, `bl-grid-span-give`).
         int first = Fragment.frAt(frags, f, Fragment.ffFirst());
         int cnt = Fragment.frAt(frags, f, Fragment.ffCount());
         int j = 0;
@@ -7020,21 +7325,16 @@ public final class Blocklayout {
                         outer += bmAt(model, kb, bmEdgesBlockEnd()) + blMargin(bmAt(model, kb, bmMarginBlockEnd()));
                     }
                     if ((pass == 0) && (ls == 1)) {
-                        if (outer > nome.Port.cellsAt(cands, row + lr)) {
-                            nome.Port.cellsSet(cands, row + lr, outer);
+                        int pr = row + lr;
+                        if (pr < nrows) {
+                            nome.Port.cellsSet(cands, (nrows * 2) + pr, 1);
+                        }
+                        if (outer > nome.Port.cellsAt(cands, pr)) {
+                            nome.Port.cellsSet(cands, pr, outer);
                         }
                     }
-                    if ((pass == 1) && (ls > 1)) {
-                        int have = rgap * (ls - 1);
-                        int q = 0;
-                        while (q < ls) {
-                            have += nome.Port.cellsAt(cands, (row + lr) + q);
-                            q += 1;
-                        }
-                        if (outer > have) {
-                            int lastrow = ((row + lr) + ls) - 1;
-                            nome.Port.cellsSet(cands, lastrow, nome.Port.cellsAt(cands, lastrow) + (outer - have));
-                        }
+                    if ((pass > 0) && (ls == (pass + 1))) {
+                        blGridSpanGive(model, cands, gtab, gexp, nrows, rgap, row + lr, ls, outer, fdef);
                     }
                 }
             }
@@ -7327,7 +7627,7 @@ public final class Blocklayout {
         }
         return reach;
     }
-    public static int blStretchCut(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells tokens, nome.Port.Cells boxes, int f, int room) {
+    public static int blStretchCut(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells tokens, nome.Port.Cells boxes, int f, int room, int held) {
         int pageroom = blPageRoom(tokens, boxes);
         int size = Fragment.frAt(frags, f, Fragment.ffBlockSize());
         if ((room == Lu.luNone()) || (pageroom == Lu.luNone())) {
@@ -7342,7 +7642,8 @@ public final class Blocklayout {
         if (Fragment.frAt(frags, f, Fragment.ffBandSize()) >= 0) {
             return 0;
         }
-        if ((size > room) && (size > pageroom)) {
+        // D1537: `held` 1 slices one a page holds too (`bl-row-item-cut`).
+        if ((size > room) && ((held == 1) || (size > pageroom))) {
             blBand(frags, links, f, 0, room);
             return 1;
         }
@@ -7469,7 +7770,7 @@ public final class Blocklayout {
                     if ((gcarry == 1) && (blGridStartIn(model, box, kid, r0, 1) == r0)) {
                         int gdone = blRowFinished(tokens, kid);
                         int gyin = blRowSliceIn(tokens, boxes, kid);
-                        f = blRowItemCut(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, Lu.luNone(), 1, mode, dir);
+                        f = blRowItemCut(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, Lu.luNone(), 1, 0, mode, dir);
                         // D1531: a slice's continuation sizes its row by
                         // its rest (this sizing fragment is dropped).
                         if (gdone == 1) {
@@ -7528,16 +7829,33 @@ public final class Blocklayout {
             }
             vc += 1;
         }
-        // THE ROWS: the items in one row alone first, then what a
-        // spanning item still needs on its last row.
+        // THE ROWS: the items in one row alone first, then the spanning
+        // ones by span (D1537, `bl-grid-span-give`). A row whose minimum
+        // is a length starts at it (12.4); its maximum, if a length, caps
+        // what the items of span one give it before the spanning ones ask.
         nome.Port.cellsDrop(cands, 0);
         int r = 0;
-        while (r < nrows) {
+        while (r < (nrows * 4)) {
             nome.Port.cellsPush(cands, 0);
             r += 1;
         }
+        r = 0;
+        while (r < nrows) {
+            if (blGridRowKind(model, gtab, gexp, r, 0) == Gridtrack.gtLength()) {
+                nome.Port.cellsSet(cands, r, blGridRowKind(model, gtab, gexp, r, 1));
+            }
+            r += 1;
+        }
         int pass = 0;
-        while (pass < 2) {
+        int gspan = 2;
+        int gfdef = 0;
+        int gfrac = 0;
+        if (Adjoin.afAt(facts, box, Adjoin.afHeightAuto()) == 0) {
+            if (Sizing.szIsAuto(bmAt(model, box, bmBlockSize())) == 0) {
+                gfdef = 1;
+            }
+        }
+        while (pass < gspan) {
             int i = 0;
             while (i < count) {
                 int f = nome.Port.cellsAt(kidbuf, kmark + (i * 3));
@@ -7547,34 +7865,56 @@ public final class Blocklayout {
                 int outer = Fragment.frAt(frags, f, Fragment.ffBlockSize()) + (blMargin(bmAt(model, kb, bmMarginBlockStart())) + blMargin(bmAt(model, kb, bmMarginBlockEnd())));
                 int sub = blSubRows(model, kb);
                 // D1407: a row subgrid's items in its place.
+                if ((pass == 0) && (rows > gspan)) {
+                    gspan = rows;
+                }
                 if (sub == 1) {
-                    blSubContribute(cands, frags, links, model, facts, kb, f, row, rows, rgap, pass);
+                    blSubContribute(cands, frags, links, model, facts, kb, f, row, rows, rgap, pass, nrows, gtab, gexp, gfdef);
                 }
                 if ((pass == 0) && (sub == 0)) {
                     if (rows == 1) {
+                        if (row < nrows) {
+                            nome.Port.cellsSet(cands, (nrows * 2) + row, 1);
+                        }
                         if (outer > nome.Port.cellsAt(cands, row)) {
                             nome.Port.cellsSet(cands, row, outer);
                         }
                     }
                 }
-                if ((pass == 1) && (sub == 0)) {
-                    if (rows > 1) {
-                        int have = rgap * (rows - 1);
-                        int j = 0;
-                        while (j < rows) {
-                            have += nome.Port.cellsAt(cands, row + j);
-                            j += 1;
-                        }
-                        if (outer > have) {
-                            int lastrow = (row + rows) - 1;
-                            nome.Port.cellsSet(cands, lastrow, nome.Port.cellsAt(cands, lastrow) + (outer - have));
-                        }
+                if ((pass > 0) && (sub == 0)) {
+                    if (rows == (pass + 1)) {
+                        blGridSpanGive(model, cands, gtab, gexp, nrows, rgap, row, rows, outer, gfdef);
                     }
                 }
                 i += 1;
             }
+            if (pass == 0) {
+                blGridRowClamp(model, cands, gtab, gexp, nrows);
+            }
+            blGridSpanApply(cands, nrows);
             pass += 1;
         }
+        // D1537: an indefinite height's flexible rows (12.7), once
+        // every other row is sized.
+        if (gfdef == 0) {
+            int fi = 0;
+            while (fi < count) {
+                int ff = nome.Port.cellsAt(kidbuf, kmark + (fi * 3));
+                int fkb = Fragment.frAt(frags, ff, Fragment.ffBox());
+                int frow = blGridStartIn(model, box, fkb, r0, gcarry);
+                int frows = (blGridCell(model, box, fkb, bmGridRow()) + blGridCell(model, box, fkb, bmGridRows())) - frow;
+                int fouter = Fragment.frAt(frags, ff, Fragment.ffBlockSize()) + (blMargin(bmAt(model, fkb, bmMarginBlockStart())) + blMargin(bmAt(model, fkb, bmMarginBlockEnd())));
+                if (blSubRows(model, fkb) == 0) {
+                    int ghyp = blGridFrItem(model, cands, gtab, gexp, nrows, rgap, frow, frows, fouter);
+                    if (ghyp > gfrac) {
+                        gfrac = ghyp;
+                    }
+                }
+                fi += 1;
+            }
+            blGridFrRows(model, cands, gtab, gexp, nrows, gfrac);
+        }
+        nome.Port.cellsDrop(cands, nrows);
         // AND THE EXPLICIT TRACKS SAY WHAT THE CONTENT MAY NOT (D973): a
         // length maximum caps a row and a length minimum floors it -- so
         // `100px` is 100px whatever is in it -- and a flexible maximum
@@ -8022,9 +8362,9 @@ public final class Blocklayout {
                             // continuation shown from the slice's end.
                             if (wsplit == 1) {
                                 if (gocut == 1) {
-                                    wf = blRowItemCut(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, wkid, inner, wroom, 0, mode, dir);
+                                    wf = blRowItemCut(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, wkid, inner, wroom, 0, 0, mode, dir);
                                 } else if ((gstopped == 1) || (wsin == 1)) {
-                                    wf = blRowItemCut(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, wkid, inner, wroom, wsin, mode, dir);
+                                    wf = blRowItemCut(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, wkid, inner, wroom, wsin, gstopped, mode, dir);
                                 } else {
                                     wf = blRowItem(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, wkid, inner, wroom, wsin, mode, dir);
                                 }
@@ -8105,7 +8445,7 @@ public final class Blocklayout {
                     // the room, as `bl-row-item-cut` slices an item
                     // its own height does (its rows are the area's).
                     if (gocut == 1) {
-                        blStretchCut(frags, links, tokens, boxes, fq, blRoomLess(blRoomLess(blRowRoom(model, brk, box, room, ebs), y - shift), top + bot));
+                        blStretchCut(frags, links, tokens, boxes, fq, blRoomLess(blRoomLess(blRowRoom(model, brk, box, room, ebs), y - shift), top + bot), 0);
                     }
                 }
             }
@@ -8304,7 +8644,7 @@ public final class Blocklayout {
                     if (stretched == 1) {
                         f = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, Lu.luNone(), -1, Breaks.bkTypePage(), mode, dir);
                     } else {
-                        f = blRowItemCut(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, rowroom, 1, mode, dir);
+                        f = blRowItemCut(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, rowroom, 1, 0, mode, dir);
                     }
                     int r = (ebs + blItemReach(frags, links, results, model, f)) - yin;
                     // D1530: a stretched slice is stretched and banded
@@ -8616,12 +8956,16 @@ public final class Blocklayout {
         }
         return 0;
     }
-    public static int blRowItemCut(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int kid, int avail, int room, int inside, int mode, int dir) {
+    public static int blRowItemCut(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int kid, int avail, int room, int inside, int held, int mode, int dir) {
         // D1527: `bl-row-item` in a container cut inside its items'
         // overflow: an item a continuation shows from a slice's end is laid
         // out whole and banded from there (its caller places it that far
         // up); one that finished taller than the room and than a page is
-        // banded at the room.
+        // banded at the room. D1537: `held` 1 -- the row stops at the room
+        // (another of its items broke there, or a band of spanned rows is
+        // split) -- bands one a page holds too, as a parallel flow's
+        // monolithic content past the fragmentainer is sliced (css-break-3
+        // 4.4, 5.4.1): it was drawn whole past the page's foot.
         int yin = blRowSliceIn(tokens, boxes, kid);
         if ((inside == 1) && (yin > 0)) {
             int sf = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, Lu.luNone(), -1, Breaks.bkTypePage(), mode, dir);
@@ -8640,7 +8984,7 @@ public final class Blocklayout {
         int size = Fragment.frAt(frags, f, Fragment.ffBlockSize());
         if ((room != Lu.luNone()) && (pageroom != Lu.luNone())) {
             if ((room > 0) && (Fragment.frAt(frags, f, Fragment.ffBreak()) == Fragment.frComplete())) {
-                if ((size > room) && (size > pageroom)) {
+                if ((size > room) && ((held == 1) || (size > pageroom))) {
                     blBand(frags, links, f, 0, room);
                 }
             }

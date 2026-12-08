@@ -1196,20 +1196,24 @@ func main() {
         tb3:=`<style>table{border-spacing:0}td{padding:0}</style><table style="width:400px"><tr><td class=g style="width:50px;height:20px"></td><td rowspan=2><div style="height:480px"></div><div class=r style="height:20px"></div></td></tr><tr><td class=b></td></tr></table>`
         check("table band split: a band over three pages starts its rows where they reach (D1350)",pages(tb3)+" | "+green(tb3,0)+" | "+green(tb3,1)+" | "+blue(tb3,1)+" | "+blue(tb3,2)+" | "+red(tb3,2)+" | "+sliced(tb3),"3 | 0,0,3200,12800 | 0,0,3200,9600 | 0,9600,3200,3200 | 0,0,3200,6400 | 3200,5120,22400,1280 | 0")
         // The grid's band (css-grid-2 12): a 320px item spanning rows 0-1
-        // beside a 20px item gives rows of 20px and 300px (the excess on the
-        // last row); the room ends in row 1 (180px, blue stretched); its 120px
-        // rest continues in row 1 on page two, red at 100px.
+        // beside a 20px item gives rows of 170px and 150px (D1537: the excess
+        // spread equally, css-grid-2 12.5; it went to the last row); the room
+        // ends in row 1 (30px of blue stretched); its 120px rest continues in
+        // row 1 on page two, red at 100px. Local headless Chrome the same.
         gb:=`<div style="display:grid;grid-template-columns:50px 1fr"><div style="height:20px"></div><div style="grid-row:span 2"><div style="height:300px"></div><div class=r style="height:20px"></div></div><div class=b></div></div>`
-        check("grid band split: spanned rows no page holds break inside their items (D1350)",pages(gb)+" | "+blue(gb,0)+" | "+red(gb,1)+" | "+blue(gb,1)+" | "+sliced(gb),"2 | 0,1280,3200,11520 | 3200,6400,22400,1280 | 0,0,3200,7680 | 0")
+        check("grid band split: spanned rows no page holds break inside their items (D1350)",pages(gb)+" | "+blue(gb,0)+" | "+red(gb,1)+" | "+blue(gb,1)+" | "+sliced(gb),"2 | 0,10880,3200,1920 | 3200,6400,22400,1280 | 0,0,3200,7680 | 0")
         // A carried item whose rest no page holds splits again in the row it
         // was carried into: 620px spanning rows 0-1 -- 200px on page one, two
         // more pages of 200px in row 1, the last 20px (red) on page four.
         gb3:=`<div style="display:grid;grid-template-columns:50px 1fr"><div style="height:20px"></div><div style="grid-row:span 2"><div style="height:600px"></div><div class=r style="height:20px"></div></div><div class=b></div></div>`
         check("grid band split: a carried item no page holds splits again in its new row (D1350)",pages(gb3)+" | "+red(gb3,3)+" | "+sliced(gb3),"4 | 3200,0,22400,1280 | 0")
-        // Below a 50px row: rows 1-2 (20px, 300px) get the 150px left, which
-        // ends in row 2 (130px); the item's 170px rest is page two's row 2.
+        // Below a 50px row: rows 1-2 (170px, 150px since D1537) get the 150px
+        // left, which ends in row 1; page two re-sizes the band from the
+        // item's 170px rest, shared 85px each, blue at 85px. Chrome continues
+        // row 1's unfragmented 20px instead, blue at 20px (B25 leftovers (2):
+        // a band continuation's rows from the rests).
         gb2:=`<div style="display:grid;grid-template-columns:50px 1fr"><div style="height:50px"></div><div></div><div style="height:20px"></div><div style="grid-row:span 2"><div style="height:300px"></div><div class=r style="height:20px"></div></div><div class=b></div></div>`
-        check("grid band split: below the rows that fit, it starts on the same page (D1350)",pages(gb2)+" | "+blue(gb2,0)+" | "+red(gb2,1)+" | "+blue(gb2,1)+" | "+sliced(gb2),"2 | 0,4480,3200,8320 | 3200,9600,22400,1280 | 0,0,3200,10880 | 0")
+        check("grid band split: below the rows that fit, it starts on the same page (D1350)",pages(gb2)+" | "+blue(gb2,0)+" | "+red(gb2,1)+" | "+blue(gb2,1)+" | "+sliced(gb2),"2 |  | 3200,9600,22400,1280 | 0,5440,3200,5440 | 0")
     }
 
     // D1351 (B2 rest): a table cell whose lines are its own (text directly
@@ -1474,11 +1478,15 @@ func main() {
         check("D1431 bounded grid: a spanning item beside a row past the room",all(g9),"3 p0[b 0,0,6400,16000][r 6400,0,6400,13440][g ] p1[b 0,-12800,6400,16000][r 6400,-12800,6400,13440 6400,640,6400,19200][g ] p2[b 0,0,6400,0][r 6400,-12160,6400,19200][g 0,7040,6400,1280] sliced 6")
         // D1531: g9, g14 and g16's spanning items no page holds are sliced over
         // the pages their band reaches (they were drawn whole past page one,
-        // 50px, 200px and 200px of blue lost), as Chrome slices them; g14 and
-        // g16's later rows still differ from Chrome's (it spreads a spanning
-        // item's extra size over the rows; nome gives it to the last), and g16's
-        // 100px green item in the split band, which a page holds, is still drawn
-        // past page one's foot (B25 leftovers).
+        // 50px, 200px and 200px of blue lost), as Chrome slices them. D1537:
+        // g14 and g16's spanning item spreads its extra size over the rows it
+        // spans (css-grid-2 12.5; it went to the last), g14's greens at 93.3px
+        // and 146.7px on page two as Chrome's; D1538: g16's 100px green item in
+        // the split band, which a page holds, is sliced (50px on page two, as
+        // Chrome; it was drawn past page one's foot), and its 10px green is at
+        // 120px on page two, row three's unfragmented place (rows 150, 170, 80;
+        // Chrome draws it at 195px and the red row at 150px on page three,
+        // growing the rows by what it fragmented -- not the oracle there).
         // A row subgrid adds its items to the rows it spans only.
         g10:=`<div style="display:grid"><div class=b style="height:150px"></div><div style="display:grid;grid-row:span 2;grid-template-rows:subgrid"><div class=r style="height:100px"></div><div class=g style="height:100px"></div></div></div>`
         check("D1431 bounded grid: a row subgrid",all(g10),"2 p0[b 0,0,25600,9600][r ][g ] p1[b ][r 0,0,25600,6400][g 0,6400,25600,6400] sliced 0")
@@ -1495,7 +1503,7 @@ func main() {
         check("D1431 bounded grid: a forced row break past the room",all(g13),"3 p0[b 0,0,25600,7680][r ][g ] p1[b ][r 0,0,25600,7680][g ] p2[b 0,1280,25600,1280][r ][g 0,0,25600,1280] sliced 0")
         // A three-row span beside a 250px row.
         g14:=`<div style="display:grid;grid-template-columns:100px 100px"><div class=b style="grid-row:1/span 3;grid-column:1;height:400px"></div><div class=r style="grid-row:1;grid-column:2;height:250px"></div><div class=g style="grid-row:2;grid-column:2;height:10px"></div><div class=g style="grid-row:3;grid-column:2;height:10px"></div><div class=r style="grid-row:4;grid-column:1;height:20px"></div></div>`
-        check("D1431 bounded grid: a span of three rows",all(g14),"3 p0[b 0,0,6400,25600][r 6400,0,6400,16000][g ] p1[b 0,-12800,6400,25600][r 6400,-12800,6400,16000][g 6400,3200,6400,640 6400,3840,6400,640] p2[b ][r 0,0,6400,1280][g ] sliced 4")
+        check("D1431 bounded grid: a span of three rows",all(g14),"3 p0[b 0,0,6400,25600][r 6400,0,6400,16000][g ] p1[b 0,-12800,6400,25600][r 6400,-12800,6400,16000][g 6400,5974,6400,640 6400,9387,6400,640] p2[b ][r 0,0,6400,1280][g ] sliced 4")
         // The first child of a 100px-padded block: the first row does not fit
         // the 100px left and is not at the page top, so the whole grid is
         // taken and overflows; that needs every row, and the run falls back.
@@ -1504,7 +1512,7 @@ func main() {
         // A band of three spanned rows with a capped first row: the walk does
         // not cut inside the band (and the post-checks would fall back).
         g16:=`<div style="display:grid;grid-template-columns:100px 100px;grid-template-rows:minmax(0,150px)"><div class=b style="grid-row:1/span 3;grid-column:1;height:400px"></div><div class=r style="grid-row:1;grid-column:2;height:250px"></div><div class=g style="grid-row:2;grid-column:2;height:100px"></div><div class=g style="grid-row:3;grid-column:2;height:10px"></div><div class=r style="grid-row:4;grid-column:1;height:20px"></div></div>`
-        check("D1431 bounded grid: a band of spanned rows split at the room",all(g16),"3 p0[b 0,0,6400,25600][r 6400,0,6400,16000][g 6400,9600,6400,6400] p1[b 0,-12800,6400,25600][r ][g 6400,0,6400,0 6400,0,6400,640] p2[b ][r 0,0,6400,1280][g ] sliced 3")
+        check("D1431 bounded grid: a band of spanned rows split at the room",all(g16),"3 p0[b 0,0,6400,25600][r 6400,0,6400,16000][g 6400,9600,6400,6400] p1[b 0,-12800,6400,25600][r ][g 6400,-3200,6400,6400 6400,7680,6400,640] p2[b ][r 0,0,6400,1280][g ] sliced 5")
         // D1433 (B21): A COLUMN'S MEASURE STOPS AT THE CAP (`bl-col-bounds`,
         // `bl-col-cut`, `bl-kid-cap-in`), as D1431's grid's does. The body's
         // measure of a column, and the root's of the body, are cut once the
@@ -2924,6 +2932,39 @@ func main() {
         check("D1532 (control) a transformed flex item is painted once",shots("",`<div style="display:flex"><div class=b style="height:20px;width:50px;transform:translateX(10px)"></div></div>`),"1 p0 [B0,0,3200,1280]")
         check("D1532 (control) a positioned grid item is painted once",shots("",`<div style="display:grid"><div class=b style="height:20px;position:relative"></div></div>`),"1 p0 [B0,0,25600,1280]")
         check("D1532 (control) a flex item with float is painted once",shots("",`<div style="display:flex"><div class=b style="float:left;height:20px;width:50px"></div></div>`),"1 p0 [B0,0,3200,1280]")
+        // D1537 (B25 leftovers (2)): A SPANNING ITEM'S EXTRA SIZE IS SPREAD OVER
+        // THE ROWS IT SPANS (css-grid-2 12.5 step 3, 12.5.1), by span group, first
+        // up to the rows' growth limits, then over the intrinsic-maximum rows; it
+        // went to the last row. And an auto-height grid's flexible rows are sized
+        // (12.7, indefinite free space): `1fr` rows were their content. Local
+        // headless Chrome the same colour runs for every row (data/d1537).
+        // D1538 (B25 leftovers (2)): A MONOLITHIC ITEM A PAGE HOLDS, in a row that
+        // stops at the room (another item broke, or a split band), is sliced there
+        // (`bl-row-item-cut`'s `held`) and its rest shown on the next page; it
+        // was drawn whole past the page's foot (50px and 75px lost), as Chrome
+        // slices it.
+        check("D1537 a 150px item over three auto rows spreads its extra 80px equally (76.67px, 36.67px, 36.67px)",shots("",`<div style="display:grid;grid-template-columns:100px 100px"><div class=b style="grid-row:1/span 3;grid-column:1;height:150px"></div><div class=r style="grid-row:1;grid-column:2;height:50px"></div><div class=g style="grid-row:2;grid-column:2;height:10px"></div><div class=g style="grid-row:3;grid-column:2;height:10px"></div></div>`),"1 p0 [B0,0,6400,9600 R6400,0,6400,3200 Gr6400,4907,6400,640 Gr6400,7254,6400,640]")
+        check("D1537 span groups go shortest first: a two-row item's extra then a three-row item's, equally each",shots("",`<div style="display:grid;grid-template-columns:100px 100px 50px"><div class=b style="grid-row:1/span 3;grid-column:1;height:150px"></div><div class=r style="grid-row:1;grid-column:2;height:50px"></div><div class=g style="grid-row:2;grid-column:2;height:10px"></div><div class=r style="grid-row:3;grid-column:2;height:10px"></div><div class=b style="grid-row:1/span 2;grid-column:3;height:100px"></div></div>`),"1 p0 [B0,0,6400,9600 R6400,0,6400,3200 Gr6400,5334,6400,640 R6400,8107,6400,640 B12800,0,3200,6400]")
+        check("D1537 an empty row between takes all of a spanning item's extra (its growth limit is infinite)",shots("",`<div style="display:grid;grid-template-columns:100px 100px"><div class=b style="grid-row:1/span 3;grid-column:1;height:150px"></div><div class=r style="grid-row:1;grid-column:2;height:50px"></div><div class=g style="grid-row:3;grid-column:2;height:10px"></div></div>`),"1 p0 [B0,0,6400,9600 R6400,0,6400,3200 Gr6400,8960,6400,640]")
+        check("D1537 a minmax(auto,100px) row grows to its limit first, the auto row takes the rest",shots("",`<div style="display:grid;grid-template-columns:100px 100px;grid-template-rows:minmax(auto,100px) auto"><div class=b style="grid-row:1/span 2;grid-column:1;height:150px"></div><div class=r style="grid-row:1;grid-column:2;height:50px"></div><div class=g style="grid-row:2;grid-column:2;height:10px"></div></div>`),"1 p0 [B0,0,6400,9600 R6400,0,6400,3200 Gr6400,6400,6400,640]")
+        check("D1537 with row gaps: the gaps count toward what the spanning item covers",shots("",`<div style="display:grid;grid-template-columns:100px 100px;row-gap:10px"><div class=b style="grid-row:1/span 3;grid-column:1;height:150px"></div><div class=r style="grid-row:1;grid-column:2;height:50px"></div><div class=g style="grid-row:2;grid-column:2;height:10px"></div><div class=g style="grid-row:3;grid-column:2;height:10px"></div></div>`),"1 p0 [B0,0,6400,9600 R6400,0,6400,3200 Gr6400,5120,6400,640 Gr6400,7680,6400,640]")
+        check("D1537 a minmax(10px,auto) row has no intrinsic minimum: the auto row takes all",shots("",`<div style="display:grid;grid-template-columns:100px 100px;grid-template-rows:auto minmax(10px,auto)"><div class=b style="grid-row:1/span 2;grid-column:1;height:150px"></div><div class=r style="grid-row:1;grid-column:2;height:50px"></div><div class=g style="grid-row:2;grid-column:2;height:10px"></div></div>`),"1 p0 [B0,0,6400,9600 R6400,0,6400,3200 Gr6400,8960,6400,640]")
+        check("D1537 a 30px row counts its 30px under a spanning item: the grid is 150px, not 170px",shots("",`<div style="display:grid;grid-template-columns:100px 100px;grid-template-rows:auto 30px auto"><div class=b style="grid-row:1/span 3;grid-column:1;height:150px"></div><div class=r style="grid-row:1;grid-column:2;height:50px"></div><div class=g style="grid-row:2;grid-column:2;height:10px"></div><div class=g style="grid-row:3;grid-column:2;height:10px"></div></div><p class=r style="height:10px"></p>`),"1 p0 [R0,9600,25600,640 B0,0,6400,9600 R6400,0,6400,3200 Gr6400,5120,6400,640 Gr6400,7040,6400,640]")
+        check("D1537 (control) a definite grid's 1fr 2fr rows share its height; a spanning item gives them nothing",shots("",`<div style="display:grid;grid-template-columns:100px 100px;height:150px;grid-template-rows:1fr 2fr"><div class=b style="grid-row:1/span 2;grid-column:1;height:150px"></div><div class=r style="grid-row:1;grid-column:2;height:20px"></div><div class=g style="grid-row:2;grid-column:2;height:10px"></div></div>`),"1 p0 [B0,0,6400,9600 R6400,0,6400,1280 Gr6400,3200,6400,640]")
+        check("D1537 grid-auto-rows:1fr in an auto-height grid: rows of equal height (the tallest's)",shots("",`<div style="display:grid;grid-template-columns:100px 100px;grid-auto-rows:1fr"><div class=r style="height:50px"></div><div class=r style="height:20px"></div><div class=g style="height:10px"></div></div><p class=b style="height:10px"></p>`),"1 p0 [B0,6400,25600,640 R0,0,6400,3200 R6400,0,6400,1280 Gr0,3200,6400,640]")
+        check("D1537 1fr 2fr in an auto-height grid: the flex fraction is the largest base over its factor",shots("",`<div style="display:grid;grid-template-columns:100px 100px;grid-template-rows:1fr 2fr"><div class=r style="height:50px"></div><div class=r style="height:20px"></div><div class=g style="height:10px"></div></div><p class=b style="height:10px"></p>`),"1 p0 [B0,9600,25600,640 R0,0,6400,3200 R6400,0,6400,1280 Gr0,3200,6400,640]")
+        check("D1537 1fr 1fr under a 100px spanning item: 50px each (12.7.1, the item's fr)",shots("",`<div style="display:grid;grid-template-columns:100px 100px;grid-template-rows:1fr 1fr"><div class=b style="grid-row:span 2;height:100px"></div><div class=r style="height:20px"></div><div class=g style="height:10px"></div></div><p class=b style="height:10px"></p>`),"1 p0 [B0,6400,25600,640 B0,0,6400,6400 R6400,0,6400,1280 Gr6400,3200,6400,640]")
+        check("D1537 (control) a 20px row and an auto row: the auto row takes the extra",shots("",`<div style="display:grid;grid-template-columns:100px 100px;grid-template-rows:20px auto"><div class=b style="grid-row:1/span 2;grid-column:1;height:150px"></div><div class=r style="grid-row:1;grid-column:2;height:10px"></div><div class=g style="grid-row:2;grid-column:2;height:10px"></div></div>`),"1 p0 [B0,0,6400,9600 R6400,0,6400,640 Gr6400,1280,6400,640]")
+        check("D1537 a row a two-row item grew has a finite growth limit for the three-row item after it: equal shares",shots("",`<div style="display:grid;grid-template-columns:100px 100px 50px"><div class=b style="grid-row:1/span 3;grid-column:1;height:150px"></div><div class=r style="grid-row:1;grid-column:2;height:40px"></div><div class=g style="grid-row:3;grid-column:2;height:10px"></div><div class=b style="grid-row:1/span 2;grid-column:3;height:80px"></div></div>`),"1 p0 [B0,0,6400,9600 R6400,0,6400,2560 Gr6400,7680,6400,640 B12800,0,3200,5120]")
+        check("D1537 a 20px row holding a 50px item counts 20px under a spanning item",shots("",`<div style="display:grid;grid-template-columns:100px 100px;grid-template-rows:auto 20px auto"><div class=b style="grid-row:1/span 3;grid-column:1;height:150px"></div><div class=r style="grid-row:1;grid-column:2;height:50px"></div><div class=r style="grid-row:2;grid-column:2;height:50px;opacity:0.5"></div><div class=g style="grid-row:3;grid-column:2;height:10px"></div></div>`),"1 p0 [B0,0,6400,9600 R6400,0,6400,3200 Gr6400,6720,6400,640 R6400,5440,6400,3200]")
+        check("D1537 what a limited row cannot take goes to the auto row (an intrinsic maximum), not to it: the grid is 150px",shots("",`<div style="display:grid;grid-template-columns:100px 100px;grid-template-rows:minmax(auto,20px) auto"><div class=b style="grid-row:1/span 2;grid-column:1;height:150px"></div><div class=r style="grid-row:1;grid-column:2;height:10px"></div><div class=g style="grid-row:2;grid-column:2;height:10px"></div></div><p class=r style="height:10px"></p>`),"1 p0 [R0,9600,25600,640 B0,0,6400,9600 R6400,0,6400,640 Gr6400,1280,6400,640]")
+        check("D1537 0.5fr 1fr under a 100px item: the 40px row is inflexible (12.7.1's restart), rows 40px and 60px (Chrome skips the restart: 106.7px)",shots("",`<div style="display:grid;grid-template-columns:100px 100px;grid-template-rows:0.5fr 1fr"><div class=b style="grid-row:1/span 2;grid-column:1;height:100px"></div><div class=r style="grid-row:1;grid-column:2;height:40px"></div><div class=g style="grid-row:2;grid-column:2;height:10px"></div></div><p class=r style="height:10px"></p>`),"1 p0 [R0,6400,25600,640 B0,0,6400,6400 R6400,0,6400,2560 Gr6400,2560,6400,640]")
+        check("D1538 a 100px monolithic grid item beside a breakable one, in a row D1296 splits, is sliced at the room",shots("",`<div class=r style="height:150px"></div><div style="display:grid;grid-template-columns:100px 100px"><div><div class=b style="height:150px"></div><div class=b style="height:150px"></div></div><div class=g style="height:100px"></div></div>`),"3 p0 [R0,0,25600,9600 B0,9600,6400,3200 Gr6400,9600,6400,6400] p1 [B0,0,6400,6400 B0,6400,6400,6400 Gr6400,-3200,6400,6400] p2 [B0,0,6400,3200 Gr6400,0,6400,0]")
+        check("D1538 and in a flex row",shots("",`<div class=r style="height:150px"></div><div style="display:flex"><div style="width:100px"><div class=b style="height:150px"></div><div class=b style="height:150px"></div></div><div class=g style="height:100px;width:100px"></div></div>`),"3 p0 [R0,0,25600,9600 B0,9600,6400,3200 Gr6400,9600,6400,6400] p1 [B0,0,6400,6400 B0,6400,6400,6400 Gr6400,-3200,6400,6400] p2 [B0,0,6400,3200 Gr6400,0,6400,0]")
+        check("D1538 and in a band of spanned rows D1350 splits",shots("",`<div style="display:grid;grid-template-columns:100px 100px"><div class=b style="grid-row:1/span 2;grid-column:1;height:300px"></div><div class=r style="grid-row:1;grid-column:2;height:150px"></div><div class=g style="grid-row:2;grid-column:2;height:100px"></div></div>`),"2 p0 [B0,0,6400,19200 R6400,0,6400,9600 Gr6400,11200,6400,6400] p1 [B0,-12800,6400,19200 Gr6400,-1600,6400,6400]")
+        check("D1538 (control) a row of items a page holds moves to the next page whole",shots("",`<div class=r style="height:150px"></div><div style="display:grid;grid-template-columns:100px 100px"><div class=b style="height:100px"></div><div class=g style="height:100px"></div></div>`),"2 p0 [R0,0,25600,9600] p1 [B0,0,6400,6400 Gr6400,0,6400,6400]")
+        check("D1538 (control) a row with an item no page holds moves whole below content, as before",shots("",`<div class=r style="height:150px"></div><div style="display:grid;grid-template-columns:100px 100px"><div class=b style="height:300px"></div><div class=g style="height:100px"></div></div>`),"3 p0 [R0,0,25600,9600] p1 [B0,0,6400,19200 Gr6400,0,6400,6400] p2 [B0,-12800,6400,19200 Gr6400,-12800,6400,6400]")
+        check("D1538 (control) a breakable wrapper around the monolithic item breaks as before",shots("",`<div class=r style="height:150px"></div><div style="display:grid;grid-template-columns:100px 100px"><div><div class=b style="height:150px"></div><div class=b style="height:150px"></div></div><div><div class=g style="height:100px"></div></div></div>`),"3 p0 [R0,0,25600,9600 B0,9600,6400,3200 Gr6400,9600,6400,3200] p1 [B0,0,6400,6400 B0,6400,6400,6400 Gr6400,0,6400,3200] p2 [B0,0,6400,3200]")
     }
 
     // D1452 (B25, P8.1): (1) A FINISHED ITEM OF A SPLIT ROW IS NOUGHT TALL ON

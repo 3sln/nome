@@ -1,0 +1,23 @@
+D1537/D1538 mutants (scratchpad mutate.py): each baked into kin/blocklayout.kin, a Go probe
+built over gen/go and host/go, its output on the D1537/D1538 engine fixtures (the engine's
+shots) compared with this change's. M1 growth limits ignored; M2 a group's growth not making
+a row's limit finite; M3 spans not grouped; M4 the items' fr ignored; M5 implicit 1fr not
+flexing; M6 no clamp before the spanning items; M7 phase two's intrinsic-maximum preference
+dropped; M8 the grid window not passing held; M9 the flex row not passing it; M10 held ignored
+in bl-row-item-cut; M11 a length minimum not the base's start; M12 12.7.1's inflexible restart
+dropped. M7 and M12 SURVIVED the first run and are RED with the fixtures added for them
+(second run; fixture numbers shift by those additions).
+M1 RED rows 4
+M2 RED rows 13
+M3 RED rows 2,13
+M4 RED rows 11
+M5 RED rows 9
+M6 RED rows 14
+M7 SURVIVED
+M8 RED rows 15,17
+M9 RED rows 17
+M10 RED rows 16,18
+M11 RED rows 7
+M12 SURVIVED
+M7 RED rows 15
+M12 RED rows 16

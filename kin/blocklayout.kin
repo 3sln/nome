@@ -4711,7 +4711,7 @@
                                   (set ff (bl-row-item-cut frags links results struts kidbuf
                                                            boxes kids facts cands model flts
                                                            brk lines tokens intr heights fbox
-                                                           inner froom finside mode dir))
+                                                           inner froom finside 0 mode dir))
                                   (if (== finside 0) (set fyin 0))
                                   (if (> fyin 0)
                                     (cells-set kidbuf (+ (+ kmark (* fj 3)) 2)
@@ -4731,6 +4731,8 @@
                         (comment "room and a page is sliced at its room, as the row")
                         (comment "goes on (`bl-stretch-cut`'s test); with none")
                         (comment "stopped the row is sliced whole by its parent.")
+                        (comment "D1537: one a page holds too (an image beside a")
+                        (comment "long text was drawn whole past the page).")
                         (if (and (== fstopped 1) (== fwants 1))
                           (if (and (and (== rsplit 0) (== rspent 0)) (== finside 0))
                             (do (set fj 0)
@@ -4740,7 +4742,7 @@
                                         ^I32 cy (- (cells-at kidbuf (+ (+ kmark (* fj 3)) 2)) ebs)
                                         ^I32 cbot (bl-margin (bm-at model cbox (bm-margin-block-end)))]
                                     (bl-stretch-cut frags links tokens boxes cfr
-                                                    (bl-room-less frowroom (+ cy cbot)))
+                                                    (bl-room-less frowroom (+ cy cbot)) 1)
                                     (set fj (+ fj 1)))))))
                         (comment "D1449: a row split only for a forced break inside an")
                         (comment "item that fits ends with its tallest item's part here")
@@ -7034,6 +7036,251 @@
     (return 1))
   (return 0))
 
+;; D1537: A SPANNING ITEM'S EXTRA SIZE IS DISTRIBUTED OVER THE ROWS IT SPANS
+;; (css-grid-2 12.5 step 3 and 12.5.1), not added to its last row. While the
+;; rows are sized `cands` holds four runs of `nrows` cells: the base sizes,
+;; the span group's planned increases, whether a row's growth limit is
+;; finite (an item of span one sits in it, or a group grew it), and the item
+;; at hand's increases. Items go by span, the shortest first; within a group
+;; each item asks the sizes the group started with and a row grows by the
+;; largest any of them wants. An item that crosses a flexible row gives its
+;; extra to the flexible rows by factor (12.5 step 4); otherwise first equally
+;; to the rows with an intrinsic minimum up to their growth limits, and what
+;; is left equally to those of them with an intrinsic maximum (all of them if
+;; none has). In layout units, a remainder unit by unit from the first row.
+(defn ^I32 bl-grid-row-kind [^Cells model ^I32 gtab ^I32 gexp ^I32 row ^I32 slot]
+  (comment "Row `row`'s minimum kind (`slot` 0), maximum kind (2) or its")
+  (comment "argument (3); every row is `auto` without a table.")
+  (if (< gtab 0)
+    (do (if (== slot 3) (return 0))
+        (return (gt-auto))))
+  (let [^I32 at (bl-grid-track-at model gtab gexp row)]
+    (return (cells-at model (+ at slot)))))
+
+(defn ^I32 bl-grid-row-flexes [^Cells model ^I32 gtab ^I32 gexp ^I32 row
+                               ^I32 fdef]
+  (comment "A flexible row, as the sizing below reads it: under a definite")
+  (comment "height an implicit `1fr` row does not flex (D973).")
+  (if (!= (bl-grid-row-kind model gtab gexp row 2) (gt-flex)) (return 0))
+  (if (and (== fdef 1) (== (bl-grid-row-implicit model gtab gexp row) 1)) (return 0))
+  (return 1))
+
+(defn ^I32 bl-grid-scale [^I32 a ^I32 num ^I32 den]
+  (comment "a * num / den without the product passing 32 bits.")
+  (if (<= den 0) (return 0))
+  (return (+ (* (quot a den) num) (quot (* (rem a den) num) den))))
+
+(defn ^I32 bl-grid-row-intrinsic [^I32 kind]
+  (comment "`nome.gridtrack`'s `gt-intrinsic`: neither a length nor a flex.")
+  (if (== kind (gt-length)) (return 0))
+  (if (== kind (gt-flex)) (return 0))
+  (return 1))
+
+(defn ^I32 bl-grid-row-room [^Cells model ^Cells cands ^I32 gtab ^I32 gexp
+                             ^I32 nrows ^I32 row]
+  (comment "How far row `row`'s base size (with the item's increase so far)")
+  (comment "may grow up to its growth limit; -1 unbounded.")
+  (let [^I32 maxk (bl-grid-row-kind model gtab gexp row 2)
+        ^I32 have (+ (cells-at cands row) (cells-at cands (+ (* nrows 3) row)))]
+    (if (== maxk (gt-flex)) (return -1))
+    (if (== maxk (gt-length))
+      (let [^I32 lim (bl-grid-row-kind model gtab gexp row 3)]
+        (if (> lim have) (return (- lim have)))
+        (return 0)))
+    (if (== (cells-at cands (+ (* nrows 2) row)) 1) (return 0))
+    (return -1)))
+
+(defn ^I32 bl-grid-row-share [^Cells model ^:mut ^Cells cands ^I32 gtab ^I32 gexp
+                              ^I32 nrows ^I32 first ^I32 span ^I32 need
+                              ^I32 phase]
+  (comment "Hands `need` out equally among the item's affected rows (an")
+  (comment "intrinsic minimum), phase 0 each up to its growth limit, phase 1")
+  (comment "to those with an intrinsic maximum (or all, if none has), without")
+  (comment "limit. Answers what is left.")
+  (let [^:mut ^I32 left need
+        ^:mut ^I32 any 0
+        ^:mut ^I32 j 0]
+    (if (== phase 1)
+      (while (< j span)
+        (do (let [^I32 r (+ first j)]
+              (if (== (bl-grid-row-intrinsic (bl-grid-row-kind model gtab gexp r 0)) 1)
+                (if (== (bl-grid-row-intrinsic (bl-grid-row-kind model gtab gexp r 2)) 1)
+                  (set any 1))))
+            (set j (+ j 1)))))
+    (while (> left 0)
+      (let [^:mut ^I32 open 0
+            ^:mut ^I32 k 0]
+        (while (< k span)
+          (do (let [^I32 r (+ first k)
+                    ^I32 rm (bl-grid-row-room model cands gtab gexp nrows r)]
+                (if (== (bl-grid-row-intrinsic (bl-grid-row-kind model gtab gexp r 0)) 1)
+                  (if (== phase 0)
+                    (if (!= rm 0) (set open (+ open 1)))
+                    (if (or (== any 0)
+                            (== (bl-grid-row-intrinsic (bl-grid-row-kind model gtab gexp r 2)) 1))
+                      (set open (+ open 1))))))
+              (set k (+ k 1))))
+        (if (== open 0) (return left))
+        (let [^:mut ^I32 share (quot left open)
+              ^:mut ^I32 m 0]
+          (if (== share 0) (set share 1))
+          (while (and (< m span) (> left 0))
+            (do (let [^I32 r (+ first m)
+                      ^I32 rm (bl-grid-row-room model cands gtab gexp nrows r)
+                      ^:mut ^I32 give share]
+                  (if (== (bl-grid-row-intrinsic (bl-grid-row-kind model gtab gexp r 0)) 1)
+                    (if (or (and (== phase 0) (!= rm 0))
+                            (and (== phase 1)
+                                 (or (== any 0)
+                                     (== (bl-grid-row-intrinsic (bl-grid-row-kind model gtab gexp r 2)) 1))))
+                      (do (if (and (== phase 0) (> rm 0))
+                            (if (> give rm) (set give rm)))
+                          (if (> give left) (set give left))
+                          (let [^I32 at (+ (* nrows 3) r)
+                                ^I32 was (cells-at cands at)]
+                            (cells-set cands at (+ was give)))
+                          (set left (- left give))))))
+                (set m (+ m 1)))))))
+    (return left)))
+
+(defn ^I32 bl-grid-span-give [^Cells model ^:mut ^Cells cands ^I32 gtab ^I32 gexp
+                              ^I32 nrows ^I32 rgap ^I32 first ^I32 span
+                              ^I32 outer ^I32 fdef]
+  (comment "One spanning item's extra size over rows `first`.. (`span` of")
+  (comment "them) into the group's planned increases, the largest kept.")
+  (comment "AN ITEM THAT CROSSES A FLEXIBLE ROW gives nothing here (12.5")
+  (comment "step 4 grows the flexible rows by its minimum contribution, and")
+  (comment "its automatic minimum is 0 there, css-grid-2 6.6; an author's")
+  (comment "`min-height` is not read): a definite height's flexible rows")
+  (comment "share it, an indefinite one's are sized by `bl-grid-fr-item`.")
+  (let [^:mut ^I32 have (* rgap (- span 1))
+        ^:mut ^I32 j 0]
+    (if (> (+ first span) nrows) (return 0))
+    (while (< j span)
+      (do (let [^I32 r (+ first j)]
+            (set have (+ have (cells-at cands r)))
+            (cells-set cands (+ (* nrows 3) r) 0)
+            (if (== (bl-grid-row-flexes model gtab gexp r fdef) 1)
+              (return 0)))
+          (set j (+ j 1))))
+    (if (<= outer have) (return 0))
+    (let [^I32 rest (bl-grid-row-share model cands gtab gexp nrows first span
+                                       (- outer have) 0)]
+      (if (> rest 0)
+        (bl-grid-row-share model cands gtab gexp nrows first span rest 1)))
+    (set j 0)
+    (while (< j span)
+      (do (let [^I32 r (+ first j)
+                ^I32 inc (cells-at cands (+ (* nrows 3) r))]
+            (if (> inc (cells-at cands (+ nrows r)))
+              (cells-set cands (+ nrows r) inc)))
+          (set j (+ j 1))))
+    (return 1)))
+
+(defn ^I32 bl-grid-fr-item [^Cells model ^:mut ^Cells cands ^I32 gtab ^I32 gexp
+                            ^I32 nrows ^I32 rgap ^I32 first ^I32 span
+                            ^I32 outer]
+  (comment "css-grid-2 12.7.1, `find the size of an fr` for an item that")
+  (comment "crosses a flexible row of an indefinite height, its space to")
+  (comment "fill its outer size: what the other rows and the gaps leave,")
+  (comment "over the factors (a sum below 1 counts as 1), and a row whose")
+  (comment "base size is more than its share counted as inflexible, again.")
+  (comment "0 for an item that crosses none.")
+  (if (> (+ first span) nrows) (return 0))
+  (let [^:mut ^I32 left (- outer (* rgap (- span 1)))
+        ^:mut ^I32 fsum 0
+        ^:mut ^I32 hyp 0
+        ^:mut ^I32 again 1
+        ^:mut ^I32 j 0]
+    (while (< j span)
+      (do (let [^I32 r (+ first j)]
+            (if (== (bl-grid-row-flexes model gtab gexp r 0) 1)
+              (set fsum (+ fsum (bl-grid-row-kind model gtab gexp r 3)))
+              (set left (- left (cells-at cands r)))))
+          (set j (+ j 1))))
+    (if (== fsum 0) (return 0))
+    (comment "Rows found inflexible are marked in the item's run of `cands`.")
+    (set j 0)
+    (while (< j span)
+      (do (cells-set cands (+ (* nrows 3) (+ first j)) 0)
+          (set j (+ j 1))))
+    (while (== again 1)
+      (let [^:mut ^I32 fd fsum]
+        (set again 0)
+        (if (< fd 1000) (set fd 1000))
+        (if (<= left 0) (return 0))
+        (set hyp (bl-grid-scale left 1000 fd))
+        (set j 0)
+        (while (< j span)
+          (do (let [^I32 r (+ first j)]
+                (if (== (bl-grid-row-flexes model gtab gexp r 0) 1)
+                  (if (== (cells-at cands (+ (* nrows 3) r)) 0)
+                    (let [^I32 fr (bl-grid-row-kind model gtab gexp r 3)]
+                      (if (> (cells-at cands r) (bl-grid-scale hyp fr 1000))
+                        (do (cells-set cands (+ (* nrows 3) r) 1)
+                            (set left (- left (cells-at cands r)))
+                            (set fsum (- fsum fr))
+                            (set again 1)))))))
+              (set j (+ j 1))))
+        (if (<= fsum 0) (return 0))))
+    (return hyp)))
+
+(defn ^I32 bl-grid-fr-rows [^Cells model ^:mut ^Cells cands ^I32 gtab ^I32 gexp
+                            ^I32 nrows ^I32 frac]
+  (comment "css-grid-2 12.7 for an indefinite height: the flex fraction is")
+  (comment "the largest of `frac` (the items' `bl-grid-fr-item`) and each")
+  (comment "flexible row's base size over its factor (the base itself for a")
+  (comment "factor below 1), and each flexible row grows to its factor's")
+  (comment "share of it. Implicit `1fr` rows too: equal-height rows.")
+  (let [^:mut ^I32 f frac
+        ^:mut ^I32 r 0]
+    (while (< r nrows)
+      (do (if (== (bl-grid-row-flexes model gtab gexp r 0) 1)
+            (let [^I32 fr (bl-grid-row-kind model gtab gexp r 3)
+                  ^:mut ^I32 c (cells-at cands r)]
+              (if (> fr 1000)
+                (set c (bl-grid-scale c 1000 fr)))
+              (if (> c f) (set f c))))
+          (set r (+ r 1))))
+    (set r 0)
+    (while (< r nrows)
+      (do (if (== (bl-grid-row-flexes model gtab gexp r 0) 1)
+            (let [^I32 want (bl-grid-scale f (bl-grid-row-kind model gtab gexp r 3) 1000)]
+              (if (> want (cells-at cands r))
+                (cells-set cands r want))))
+          (set r (+ r 1))))
+    (return f)))
+
+(defn ^I32 bl-grid-row-clamp [^Cells model ^:mut ^Cells cands ^I32 gtab ^I32 gexp
+                             ^I32 nrows]
+  (comment "Before the spanning items: a length maximum caps a row's base")
+  (comment "size, as after them (D973).")
+  (if (< gtab 0) (return 0))
+  (let [^:mut ^I32 r 0]
+    (while (< r nrows)
+      (do (if (== (bl-grid-row-kind model gtab gexp r 2) (gt-length))
+            (let [^I32 rcap (bl-grid-row-kind model gtab gexp r 3)]
+              (if (> (cells-at cands r) rcap)
+                (if (or (!= (bl-grid-row-kind model gtab gexp r 0) (gt-length))
+                        (>= rcap (bl-grid-row-kind model gtab gexp r 1)))
+                  (cells-set cands r rcap)))))
+          (set r (+ r 1)))))
+  (return 0))
+
+(defn ^I32 bl-grid-span-apply [^:mut ^Cells cands ^I32 nrows]
+  (comment "A span group's planned increases added to the base sizes; a row")
+  (comment "that grew has a finite growth limit now.")
+  (let [^:mut ^I32 r 0]
+    (while (< r nrows)
+      (do (let [^I32 inc (cells-at cands (+ nrows r))]
+            (if (> inc 0)
+              (do (let [^I32 was (cells-at cands r)]
+                    (cells-set cands r (+ was inc)))
+                  (cells-set cands (+ nrows r) 0)
+                  (cells-set cands (+ (* nrows 2) r) 1))))
+          (set r (+ r 1))))
+    (return 0)))
+
 ;; D1350 (B2): a BAND of spanned grid rows no page holds, split as one row is.
 (defn ^I32 bl-grid-start-in [^Cells model ^I32 box ^I32 kid ^I32 from ^I32 carried]
   (comment "The row an item is placed in -- its own, or `from` for an item a")
@@ -7164,7 +7411,7 @@
                       ^I32 gpf (bl-row-item-cut frags links results struts kidbuf boxes
                                                 kids facts cands model flts brk lines
                                                 tokens intr heights gkid inner
-                                                (bl-room-less room (+ gtop gbot)) inside mode dir)
+                                                (bl-room-less room (+ gtop gbot)) inside 0 mode dir)
                       ^I32 gouter (+ (- (fr-at frags gpf (ff-block-size)) (bl-band-lo frags gpf))
                                      (+ gtop gbot))]
                   (comment "D1531: a slice's continuation is its rest.")
@@ -7246,10 +7493,11 @@
 
 (defn ^I32 bl-sub-contribute [^:mut ^Cells cands ^Cells frags ^Cells links
                               ^Cells model ^Cells facts ^I32 kb ^I32 f ^I32 row
-                              ^I32 rows ^I32 rgap ^I32 pass]
+                              ^I32 rows ^I32 rgap ^I32 pass ^I32 nrows ^I32 gtab
+                              ^I32 gexp ^I32 fdef]
   (comment "Subgrid `kb`'s items (fragment `f`) as the parent's: pass 0 a")
-  (comment "one-row item's outer size in its row, pass 1 what a spanning one")
-  (comment "still needs on its last.")
+  (comment "one-row item's outer size in its row, pass p a spanning one's of")
+  (comment "span p+1 over its rows (D1537, `bl-grid-span-give`).")
   (let [^I32 first (fr-at frags f (ff-first))
         ^I32 cnt (fr-at frags f (ff-count))
         ^:mut ^I32 j 0]
@@ -7270,18 +7518,14 @@
                     (set outer (+ outer (+ (bm-at model kb (bm-edges-block-end))
                                            (bl-margin (bm-at model kb (bm-margin-block-end)))))))
                   (if (and (== pass 0) (== ls 1))
-                    (if (> outer (cells-at cands (+ row lr)))
-                      (cells-set cands (+ row lr) outer)))
-                  (if (and (== pass 1) (> ls 1))
-                    (let [^:mut ^I32 have (* rgap (- ls 1))
-                          ^:mut ^I32 q 0]
-                      (while (< q ls)
-                        (do (set have (+ have (cells-at cands (+ (+ row lr) q))))
-                            (set q (+ q 1))))
-                      (if (> outer have)
-                        (let [^I32 lastrow (- (+ (+ row lr) ls) 1)]
-                          (cells-set cands lastrow
-                                     (+ (cells-at cands lastrow) (- outer have)))))))))))
+                    (let [^I32 pr (+ row lr)]
+                      (if (< pr nrows)
+                        (cells-set cands (+ (* nrows 2) pr) 1))
+                      (if (> outer (cells-at cands pr))
+                        (cells-set cands pr outer))))
+                  (if (and (> pass 0) (== ls (+ pass 1)))
+                    (bl-grid-span-give model cands gtab gexp nrows rgap (+ row lr) ls
+                                       outer fdef))))))
           (set j (+ j 1))))
     (return 0)))
 
@@ -7575,14 +7819,15 @@
 ;; the row's rest: the furthest any sibling sharing a row of its area reaches
 ;; on that continuation. Only an item no page holds is sliced, as there.
 (defn ^I32 bl-stretch-cut [^:mut ^Cells frags ^Cells links ^Cells tokens ^Cells boxes
-                           ^I32 f ^I32 room]
+                           ^I32 f ^I32 room ^I32 held]
   (let [^I32 pageroom (bl-page-room tokens boxes)
         ^I32 size (fr-at frags f (ff-block-size))]
     (if (or (== room (lu-none)) (== pageroom (lu-none))) (return 0))
     (if (<= room 0) (return 0))
     (if (!= (fr-at frags f (ff-break)) (fr-complete)) (return 0))
     (if (>= (fr-at frags f (ff-band-size)) 0) (return 0))
-    (if (and (> size room) (> size pageroom))
+    (comment "D1537: `held` 1 slices one a page holds too (`bl-row-item-cut`).")
+    (if (and (> size room) (or (== held 1) (> size pageroom)))
       (do (bl-band frags links f 0 room)
           (return 1))))
   (return 0))
@@ -7721,7 +7966,7 @@
                           (set f (bl-row-item-cut frags links results struts kidbuf boxes
                                                   kids facts cands model flts brk lines
                                                   tokens intr heights kid inner (lu-none)
-                                                  1 mode dir))
+                                                  1 0 mode dir))
                           (comment "D1531: a slice's continuation sizes its row by")
                           (comment "its rest (this sizing fragment is dropped).")
                           (if (== gdone 1)
@@ -7767,15 +8012,28 @@
         (do (if (== (bl-grid-row-collapsed model gtab gexp vc) 1)
               (set vis (- vis 1)))
             (set vc (+ vc 1)))))
-    (comment "THE ROWS: the items in one row alone first, then what a")
-    (comment "spanning item still needs on its last row.")
+    (comment "THE ROWS: the items in one row alone first, then the spanning")
+    (comment "ones by span (D1537, `bl-grid-span-give`). A row whose minimum")
+    (comment "is a length starts at it (12.4); its maximum, if a length, caps")
+    (comment "what the items of span one give it before the spanning ones ask.")
     (cells-drop cands 0)
     (let [^:mut ^I32 r 0]
-      (while (< r nrows)
+      (while (< r (* nrows 4))
         (do (cells-push cands 0)
+            (set r (+ r 1))))
+      (set r 0)
+      (while (< r nrows)
+        (do (if (== (bl-grid-row-kind model gtab gexp r 0) (gt-length))
+              (cells-set cands r (bl-grid-row-kind model gtab gexp r 1)))
             (set r (+ r 1)))))
-    (let [^:mut ^I32 pass 0]
-      (while (< pass 2)
+    (let [^:mut ^I32 pass 0
+          ^:mut ^I32 gspan 2
+          ^:mut ^I32 gfdef 0
+          ^:mut ^I32 gfrac 0]
+      (if (== (af-at facts box (af-height-auto)) 0)
+        (if (== (sz-is-auto (bm-at model box (bm-block-size))) 0)
+          (set gfdef 1)))
+      (while (< pass gspan)
         (do (let [^:mut ^I32 i 0]
               (while (< i count)
                 (do (let [^I32 f (cells-at kidbuf (+ kmark (* i 3)))
@@ -7789,27 +8047,47 @@
                                            (bl-margin (bm-at model kb (bm-margin-block-end)))))
                           ^I32 sub (bl-sub-rows model kb)]
                       (comment "D1407: a row subgrid's items in its place.")
+                      (if (and (== pass 0) (> rows gspan))
+                        (set gspan rows))
                       (if (== sub 1)
                         (bl-sub-contribute cands frags links model facts kb f row rows
-                                           rgap pass))
+                                           rgap pass nrows gtab gexp gfdef))
                       (if (and (== pass 0) (== sub 0))
                         (if (== rows 1)
-                          (if (> outer (cells-at cands row))
-                            (cells-set cands row outer))))
-                      (if (and (== pass 1) (== sub 0))
-                        (if (> rows 1)
-                          (let [^:mut ^I32 have (* rgap (- rows 1))
-                                ^:mut ^I32 j 0]
-                            (while (< j rows)
-                              (do (set have (+ have (cells-at cands (+ row j))))
-                                  (set j (+ j 1))))
-                            (if (> outer have)
-                              (let [^I32 lastrow (- (+ row rows) 1)]
-                                (cells-set cands lastrow
-                                           (+ (cells-at cands lastrow)
-                                              (- outer have)))))))))
+                          (do (if (< row nrows)
+                                (cells-set cands (+ (* nrows 2) row) 1))
+                              (if (> outer (cells-at cands row))
+                                (cells-set cands row outer)))))
+                      (if (and (> pass 0) (== sub 0))
+                        (if (== rows (+ pass 1))
+                          (bl-grid-span-give model cands gtab gexp nrows rgap row rows
+                                             outer gfdef))))
                     (set i (+ i 1)))))
-            (set pass (+ pass 1)))))
+            (if (== pass 0)
+              (bl-grid-row-clamp model cands gtab gexp nrows))
+            (bl-grid-span-apply cands nrows)
+            (set pass (+ pass 1))))
+      (comment "D1537: an indefinite height's flexible rows (12.7), once")
+      (comment "every other row is sized.")
+      (if (== gfdef 0)
+        (let [^:mut ^I32 fi 0]
+          (while (< fi count)
+            (do (let [^I32 ff (cells-at kidbuf (+ kmark (* fi 3)))
+                      ^I32 fkb (fr-at frags ff (ff-box))
+                      ^I32 frow (bl-grid-start-in model box fkb r0 gcarry)
+                      ^I32 frows (- (+ (bl-grid-cell model box fkb (bm-grid-row))
+                                       (bl-grid-cell model box fkb (bm-grid-rows)))
+                                    frow)
+                      ^I32 fouter (+ (fr-at frags ff (ff-block-size))
+                                     (+ (bl-margin (bm-at model fkb (bm-margin-block-start)))
+                                        (bl-margin (bm-at model fkb (bm-margin-block-end)))))]
+                  (if (== (bl-sub-rows model fkb) 0)
+                    (let [^I32 ghyp (bl-grid-fr-item model cands gtab gexp nrows rgap
+                                                     frow frows fouter)]
+                      (if (> ghyp gfrac) (set gfrac ghyp)))))
+                (set fi (+ fi 1))))
+          (bl-grid-fr-rows model cands gtab gexp nrows gfrac))))
+    (cells-drop cands nrows)
     (comment "AND THE EXPLICIT TRACKS SAY WHAT THE CONTENT MAY NOT (D973): a")
     (comment "length maximum caps a row and a length minimum floors it -- so")
     (comment "`100px` is 100px whatever is in it -- and a flexible maximum")
@@ -8196,13 +8474,13 @@
                                                          kidbuf boxes kids facts cands
                                                          model flts brk lines tokens
                                                          intr heights wkid inner wroom
-                                                         0 mode dir))
+                                                         0 0 mode dir))
                                 (if (or (== gstopped 1) (== wsin 1))
                                   (set wf (bl-row-item-cut frags links results struts
                                                            kidbuf boxes kids facts cands
                                                            model flts brk lines tokens
                                                            intr heights wkid inner wroom
-                                                           wsin mode dir))
+                                                           wsin gstopped mode dir))
                                   (set wf (bl-row-item frags links results struts
                                                        kidbuf boxes kids facts cands
                                                        model flts brk lines tokens
@@ -8282,7 +8560,8 @@
                         (bl-stretch-cut frags links tokens boxes fq
                                         (bl-room-less (bl-room-less (bl-row-room model brk box room ebs)
                                                                     (- y shift))
-                                                      (+ top bot)))))))
+                                                      (+ top bot))
+                                        0)))))
               (comment "AND ANY OTHER `align-self` (D963) moves the item in")
               (comment "its area -- the space its margin box leaves, all of")
               (comment "it for `end` and half for `center` -- as its `auto`")
@@ -8462,7 +8741,7 @@
                     (set f (bl-row-item-cut frags links results struts kidbuf boxes
                                             kids facts cands model flts brk lines
                                             tokens intr heights kid inner rowroom
-                                            1 mode dir)))
+                                            1 0 mode dir)))
                  (let [^I32 r (- (+ ebs (bl-item-reach frags links results model f)) yin)]
                   (comment "D1530: a stretched slice is stretched and banded")
                   (comment "below, once its siblings' rests are known.")
@@ -8857,12 +9136,16 @@
                             ^Cells lines ^:mut ^Cells tokens ^Cells intr
                             ^Cells heights
                             ^I32 kid ^I32 avail ^I32 room ^I32 inside
-                            ^I32 mode ^I32 dir]
+                            ^I32 held ^I32 mode ^I32 dir]
   (comment "D1527: `bl-row-item` in a container cut inside its items'")
   (comment "overflow: an item a continuation shows from a slice's end is laid")
   (comment "out whole and banded from there (its caller places it that far")
   (comment "up); one that finished taller than the room and than a page is")
-  (comment "banded at the room.")
+  (comment "banded at the room. D1537: `held` 1 -- the row stops at the room")
+  (comment "(another of its items broke there, or a band of spanned rows is")
+  (comment "split) -- bands one a page holds too, as a parallel flow's")
+  (comment "monolithic content past the fragmentainer is sliced (css-break-3")
+  (comment "4.4, 5.4.1): it was drawn whole past the page's foot.")
   (let [^I32 yin (bl-row-slice-in tokens boxes kid)]
     (if (and (== inside 1) (> yin 0))
       (let [^I32 sf (bl-isolated frags links results struts kidbuf boxes kids
@@ -8883,7 +9166,7 @@
         ^I32 size (fr-at frags f (ff-block-size))]
     (if (and (!= room (lu-none)) (!= pageroom (lu-none)))
       (if (and (> room 0) (== (fr-at frags f (ff-break)) (fr-complete)))
-        (if (and (> size room) (> size pageroom))
+        (if (and (> size room) (or (== held 1) (> size pageroom)))
           (bl-band frags links f 0 room))))
     (return f)))
 

@@ -4481,7 +4481,7 @@ pub(crate) fn bl_flex_row(mut frags: &mut crate::port::Cells, mut links: &mut cr
                             // breakable one was drawn whole, then 0 tall).
                             if ((rsplit == 1) || (rspent == 1)) || (finside == 1) {
                                 fyin = bl_row_slice_in(tokens, boxes, fbox);
-                                ff = bl_row_item_cut(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, fbox, inner, froom, finside, mode, dir);
+                                ff = bl_row_item_cut(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, fbox, inner, froom, finside, 0, mode, dir);
                                 if finside == 0 {
                                     fyin = 0;
                                 }
@@ -4506,6 +4506,8 @@ pub(crate) fn bl_flex_row(mut frags: &mut crate::port::Cells, mut links: &mut cr
                         // room and a page is sliced at its room, as the row
                         // goes on (`bl-stretch-cut`'s test); with none
                         // stopped the row is sliced whole by its parent.
+                        // D1537: one a page holds too (an image beside a
+                        // long text was drawn whole past the page).
                         if (fstopped == 1) && (fwants == 1) {
                             if ((rsplit == 0) && (rspent == 0)) && (finside == 0) {
                                 fj = 0;
@@ -4514,7 +4516,7 @@ pub(crate) fn bl_flex_row(mut frags: &mut crate::port::Cells, mut links: &mut cr
                                     let cfr: i32 = crate::port::cells_at(kidbuf, kmark + (fj * 3));
                                     let cy: i32 = crate::port::cells_at(kidbuf, (kmark + (fj * 3)) + 2) - ebs;
                                     let cbot: i32 = bl_margin(bm_at(model, cbox, bm_margin_block_end()));
-                                    bl_stretch_cut(frags, links, tokens, boxes, cfr, bl_room_less(frowroom, cy + cbot));
+                                    bl_stretch_cut(frags, links, tokens, boxes, cfr, bl_room_less(frowroom, cy + cbot), 1);
                                     fj += 1;
                                 }
                             }
@@ -6784,6 +6786,309 @@ pub(crate) fn bl_grid_row_implicit(model: &mut crate::port::Cells, gtab: i32, ge
     }
     return 0;
 }
+pub(crate) fn bl_grid_row_kind(model: &mut crate::port::Cells, gtab: i32, gexp: i32, row: i32, slot: i32) -> i32 {
+    // Row `row`'s minimum kind (`slot` 0), maximum kind (2) or its
+    // argument (3); every row is `auto` without a table.
+    if gtab < 0 {
+        if slot == 3 {
+            return 0;
+        }
+        return gt_auto();
+    }
+    let at: i32 = bl_grid_track_at(model, gtab, gexp, row);
+    return crate::port::cells_at(model, at + slot);
+}
+pub(crate) fn bl_grid_row_flexes(model: &mut crate::port::Cells, gtab: i32, gexp: i32, row: i32, fdef: i32) -> i32 {
+    // A flexible row, as the sizing below reads it: under a definite
+    // height an implicit `1fr` row does not flex (D973).
+    if bl_grid_row_kind(model, gtab, gexp, row, 2) != gt_flex() {
+        return 0;
+    }
+    if (fdef == 1) && (bl_grid_row_implicit(model, gtab, gexp, row) == 1) {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn bl_grid_scale(a: i32, num: i32, den: i32) -> i32 {
+    // a * num / den without the product passing 32 bits.
+    if den <= 0 {
+        return 0;
+    }
+    return ((a / den) * num) + (((a % den) * num) / den);
+}
+pub(crate) fn bl_grid_row_intrinsic(kind: i32) -> i32 {
+    // `nome.gridtrack`'s `gt-intrinsic`: neither a length nor a flex.
+    if kind == gt_length() {
+        return 0;
+    }
+    if kind == gt_flex() {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn bl_grid_row_room(model: &mut crate::port::Cells, cands: &mut crate::port::Cells, gtab: i32, gexp: i32, nrows: i32, row: i32) -> i32 {
+    // How far row `row`'s base size (with the item's increase so far)
+    // may grow up to its growth limit; -1 unbounded.
+    let maxk: i32 = bl_grid_row_kind(model, gtab, gexp, row, 2);
+    let have: i32 = crate::port::cells_at(cands, row) + crate::port::cells_at(cands, (nrows * 3) + row);
+    if maxk == gt_flex() {
+        return -1;
+    }
+    if maxk == gt_length() {
+        let lim: i32 = bl_grid_row_kind(model, gtab, gexp, row, 3);
+        if lim > have {
+            return lim - have;
+        }
+        return 0;
+    }
+    if crate::port::cells_at(cands, (nrows * 2) + row) == 1 {
+        return 0;
+    }
+    return -1;
+}
+pub(crate) fn bl_grid_row_share(model: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, gtab: i32, gexp: i32, nrows: i32, first: i32, span: i32, need: i32, phase: i32) -> i32 {
+    // Hands `need` out equally among the item's affected rows (an
+    // intrinsic minimum), phase 0 each up to its growth limit, phase 1
+    // to those with an intrinsic maximum (or all, if none has), without
+    // limit. Answers what is left.
+    let mut left: i32 = need;
+    let mut any: i32 = 0;
+    let mut j: i32 = 0;
+    if phase == 1 {
+        while j < span {
+            let r: i32 = first + j;
+            if bl_grid_row_intrinsic(bl_grid_row_kind(model, gtab, gexp, r, 0)) == 1 {
+                if bl_grid_row_intrinsic(bl_grid_row_kind(model, gtab, gexp, r, 2)) == 1 {
+                    any = 1;
+                }
+            }
+            j += 1;
+        }
+    }
+    while left > 0 {
+        let mut open: i32 = 0;
+        let mut k: i32 = 0;
+        while k < span {
+            let r: i32 = first + k;
+            let rm: i32 = bl_grid_row_room(model, cands, gtab, gexp, nrows, r);
+            if bl_grid_row_intrinsic(bl_grid_row_kind(model, gtab, gexp, r, 0)) == 1 {
+                if phase == 0 {
+                    if rm != 0 {
+                        open += 1;
+                    }
+                } else if (any == 0) || (bl_grid_row_intrinsic(bl_grid_row_kind(model, gtab, gexp, r, 2)) == 1) {
+                    open += 1;
+                }
+            }
+            k += 1;
+        }
+        if open == 0 {
+            return left;
+        }
+        let mut share: i32 = left / open;
+        let mut m: i32 = 0;
+        if share == 0 {
+            share = 1;
+        }
+        while (m < span) && (left > 0) {
+            let r: i32 = first + m;
+            let rm: i32 = bl_grid_row_room(model, cands, gtab, gexp, nrows, r);
+            let mut give: i32 = share;
+            if bl_grid_row_intrinsic(bl_grid_row_kind(model, gtab, gexp, r, 0)) == 1 {
+                if ((phase == 0) && (rm != 0)) || ((phase == 1) && ((any == 0) || (bl_grid_row_intrinsic(bl_grid_row_kind(model, gtab, gexp, r, 2)) == 1))) {
+                    if (phase == 0) && (rm > 0) {
+                        if give > rm {
+                            give = rm;
+                        }
+                    }
+                    if give > left {
+                        give = left;
+                    }
+                    let at: i32 = (nrows * 3) + r;
+                    let was: i32 = crate::port::cells_at(cands, at);
+                    crate::port::cells_set(cands, at, was + give);
+                    left -= give;
+                }
+            }
+            m += 1;
+        }
+    }
+    return left;
+}
+pub(crate) fn bl_grid_span_give(model: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, gtab: i32, gexp: i32, nrows: i32, rgap: i32, first: i32, span: i32, outer: i32, fdef: i32) -> i32 {
+    // One spanning item's extra size over rows `first`.. (`span` of
+    // them) into the group's planned increases, the largest kept.
+    // AN ITEM THAT CROSSES A FLEXIBLE ROW gives nothing here (12.5
+    // step 4 grows the flexible rows by its minimum contribution, and
+    // its automatic minimum is 0 there, css-grid-2 6.6; an author's
+    // `min-height` is not read): a definite height's flexible rows
+    // share it, an indefinite one's are sized by `bl-grid-fr-item`.
+    let mut have: i32 = rgap * (span - 1);
+    let mut j: i32 = 0;
+    if (first + span) > nrows {
+        return 0;
+    }
+    while j < span {
+        let r: i32 = first + j;
+        have += crate::port::cells_at(cands, r);
+        crate::port::cells_set(cands, (nrows * 3) + r, 0);
+        if bl_grid_row_flexes(model, gtab, gexp, r, fdef) == 1 {
+            return 0;
+        }
+        j += 1;
+    }
+    if outer <= have {
+        return 0;
+    }
+    let rest: i32 = bl_grid_row_share(model, cands, gtab, gexp, nrows, first, span, outer - have, 0);
+    if rest > 0 {
+        bl_grid_row_share(model, cands, gtab, gexp, nrows, first, span, rest, 1);
+    }
+    j = 0;
+    while j < span {
+        let r: i32 = first + j;
+        let inc: i32 = crate::port::cells_at(cands, (nrows * 3) + r);
+        if inc > crate::port::cells_at(cands, nrows + r) {
+            crate::port::cells_set(cands, nrows + r, inc);
+        }
+        j += 1;
+    }
+    return 1;
+}
+pub(crate) fn bl_grid_fr_item(model: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, gtab: i32, gexp: i32, nrows: i32, rgap: i32, first: i32, span: i32, outer: i32) -> i32 {
+    // css-grid-2 12.7.1, `find the size of an fr` for an item that
+    // crosses a flexible row of an indefinite height, its space to
+    // fill its outer size: what the other rows and the gaps leave,
+    // over the factors (a sum below 1 counts as 1), and a row whose
+    // base size is more than its share counted as inflexible, again.
+    // 0 for an item that crosses none.
+    if (first + span) > nrows {
+        return 0;
+    }
+    let mut left: i32 = outer - (rgap * (span - 1));
+    let mut fsum: i32 = 0;
+    let mut hyp: i32 = 0;
+    let mut again: i32 = 1;
+    let mut j: i32 = 0;
+    while j < span {
+        let r: i32 = first + j;
+        if bl_grid_row_flexes(model, gtab, gexp, r, 0) == 1 {
+            fsum += bl_grid_row_kind(model, gtab, gexp, r, 3);
+        } else {
+            left -= crate::port::cells_at(cands, r);
+        }
+        j += 1;
+    }
+    if fsum == 0 {
+        return 0;
+    }
+    // Rows found inflexible are marked in the item's run of `cands`.
+    j = 0;
+    while j < span {
+        crate::port::cells_set(cands, (nrows * 3) + (first + j), 0);
+        j += 1;
+    }
+    while again == 1 {
+        let mut fd: i32 = fsum;
+        again = 0;
+        if fd < 1000 {
+            fd = 1000;
+        }
+        if left <= 0 {
+            return 0;
+        }
+        hyp = bl_grid_scale(left, 1000, fd);
+        j = 0;
+        while j < span {
+            let r: i32 = first + j;
+            if bl_grid_row_flexes(model, gtab, gexp, r, 0) == 1 {
+                if crate::port::cells_at(cands, (nrows * 3) + r) == 0 {
+                    let fr: i32 = bl_grid_row_kind(model, gtab, gexp, r, 3);
+                    if crate::port::cells_at(cands, r) > bl_grid_scale(hyp, fr, 1000) {
+                        crate::port::cells_set(cands, (nrows * 3) + r, 1);
+                        left -= crate::port::cells_at(cands, r);
+                        fsum -= fr;
+                        again = 1;
+                    }
+                }
+            }
+            j += 1;
+        }
+        if fsum <= 0 {
+            return 0;
+        }
+    }
+    return hyp;
+}
+pub(crate) fn bl_grid_fr_rows(model: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, gtab: i32, gexp: i32, nrows: i32, frac: i32) -> i32 {
+    // css-grid-2 12.7 for an indefinite height: the flex fraction is
+    // the largest of `frac` (the items' `bl-grid-fr-item`) and each
+    // flexible row's base size over its factor (the base itself for a
+    // factor below 1), and each flexible row grows to its factor's
+    // share of it. Implicit `1fr` rows too: equal-height rows.
+    let mut f: i32 = frac;
+    let mut r: i32 = 0;
+    while r < nrows {
+        if bl_grid_row_flexes(model, gtab, gexp, r, 0) == 1 {
+            let fr: i32 = bl_grid_row_kind(model, gtab, gexp, r, 3);
+            let mut c: i32 = crate::port::cells_at(cands, r);
+            if fr > 1000 {
+                c = bl_grid_scale(c, 1000, fr);
+            }
+            if c > f {
+                f = c;
+            }
+        }
+        r += 1;
+    }
+    r = 0;
+    while r < nrows {
+        if bl_grid_row_flexes(model, gtab, gexp, r, 0) == 1 {
+            let want: i32 = bl_grid_scale(f, bl_grid_row_kind(model, gtab, gexp, r, 3), 1000);
+            if want > crate::port::cells_at(cands, r) {
+                crate::port::cells_set(cands, r, want);
+            }
+        }
+        r += 1;
+    }
+    return f;
+}
+pub(crate) fn bl_grid_row_clamp(model: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, gtab: i32, gexp: i32, nrows: i32) -> i32 {
+    // Before the spanning items: a length maximum caps a row's base
+    // size, as after them (D973).
+    if gtab < 0 {
+        return 0;
+    }
+    let mut r: i32 = 0;
+    while r < nrows {
+        if bl_grid_row_kind(model, gtab, gexp, r, 2) == gt_length() {
+            let rcap: i32 = bl_grid_row_kind(model, gtab, gexp, r, 3);
+            if crate::port::cells_at(cands, r) > rcap {
+                if (bl_grid_row_kind(model, gtab, gexp, r, 0) != gt_length()) || (rcap >= bl_grid_row_kind(model, gtab, gexp, r, 1)) {
+                    crate::port::cells_set(cands, r, rcap);
+                }
+            }
+        }
+        r += 1;
+    }
+    return 0;
+}
+pub(crate) fn bl_grid_span_apply(mut cands: &mut crate::port::Cells, nrows: i32) -> i32 {
+    // A span group's planned increases added to the base sizes; a row
+    // that grew has a finite growth limit now.
+    let mut r: i32 = 0;
+    while r < nrows {
+        let inc: i32 = crate::port::cells_at(cands, nrows + r);
+        if inc > 0 {
+            let was: i32 = crate::port::cells_at(cands, r);
+            crate::port::cells_set(cands, r, was + inc);
+            crate::port::cells_set(cands, nrows + r, 0);
+            crate::port::cells_set(cands, (nrows * 2) + r, 1);
+        }
+        r += 1;
+    }
+    return 0;
+}
 pub(crate) fn bl_grid_start_in(model: &mut crate::port::Cells, r#box: i32, kid: i32, from: i32, carried: i32) -> i32 {
     // The row an item is placed in -- its own, or `from` for an item a
     // continuation carries (`carried` 1) that starts above it and spans
@@ -6918,7 +7223,7 @@ pub(crate) fn bl_grid_split(mut frags: &mut crate::port::Cells, mut links: &mut 
             if bl_grid_cell(model, r#box, gkid, bm_grid_row()) == row {
                 let gtop: i32 = bl_margin(bm_at(model, gkid, bm_margin_block_start()));
                 let gbot: i32 = bl_margin(bm_at(model, gkid, bm_margin_block_end()));
-                let gpf: i32 = bl_row_item_cut(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, gkid, inner, bl_room_less(room, gtop + gbot), inside, mode, dir);
+                let gpf: i32 = bl_row_item_cut(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, gkid, inner, bl_room_less(room, gtop + gbot), inside, 0, mode, dir);
                 let gouter: i32 = (fr_at(frags, gpf, ff_block_size()) - bl_band_lo(frags, gpf)) + (gtop + gbot);
                 // D1531: a slice's continuation is its rest.
                 if fr_at(frags, gpf, ff_break()) != fr_complete() {
@@ -7019,10 +7324,10 @@ pub(crate) fn bl_sub_span(model: &mut crate::port::Cells, kb: i32, kc: i32, rows
     }
     return ls;
 }
-pub(crate) fn bl_sub_contribute(mut cands: &mut crate::port::Cells, frags: &mut crate::port::Cells, links: &mut crate::port::Cells, model: &mut crate::port::Cells, facts: &mut crate::port::Cells, kb: i32, f: i32, row: i32, rows: i32, rgap: i32, pass: i32) -> i32 {
+pub(crate) fn bl_sub_contribute(mut cands: &mut crate::port::Cells, frags: &mut crate::port::Cells, links: &mut crate::port::Cells, model: &mut crate::port::Cells, facts: &mut crate::port::Cells, kb: i32, f: i32, row: i32, rows: i32, rgap: i32, pass: i32, nrows: i32, gtab: i32, gexp: i32, fdef: i32) -> i32 {
     // Subgrid `kb`'s items (fragment `f`) as the parent's: pass 0 a
-    // one-row item's outer size in its row, pass 1 what a spanning one
-    // still needs on its last.
+    // one-row item's outer size in its row, pass p a spanning one's of
+    // span p+1 over its rows (D1537, `bl-grid-span-give`).
     let first: i32 = fr_at(frags, f, ff_first());
     let cnt: i32 = fr_at(frags, f, ff_count());
     let mut j: i32 = 0;
@@ -7041,21 +7346,16 @@ pub(crate) fn bl_sub_contribute(mut cands: &mut crate::port::Cells, frags: &mut 
                     outer += bm_at(model, kb, bm_edges_block_end()) + bl_margin(bm_at(model, kb, bm_margin_block_end()));
                 }
                 if (pass == 0) && (ls == 1) {
-                    if outer > crate::port::cells_at(cands, row + lr) {
-                        crate::port::cells_set(cands, row + lr, outer);
+                    let pr: i32 = row + lr;
+                    if pr < nrows {
+                        crate::port::cells_set(cands, (nrows * 2) + pr, 1);
+                    }
+                    if outer > crate::port::cells_at(cands, pr) {
+                        crate::port::cells_set(cands, pr, outer);
                     }
                 }
-                if (pass == 1) && (ls > 1) {
-                    let mut have: i32 = rgap * (ls - 1);
-                    let mut q: i32 = 0;
-                    while q < ls {
-                        have += crate::port::cells_at(cands, (row + lr) + q);
-                        q += 1;
-                    }
-                    if outer > have {
-                        let lastrow: i32 = ((row + lr) + ls) - 1;
-                        crate::port::cells_set(cands, lastrow, crate::port::cells_at(cands, lastrow) + (outer - have));
-                    }
+                if (pass > 0) && (ls == (pass + 1)) {
+                    bl_grid_span_give(model, cands, gtab, gexp, nrows, rgap, row + lr, ls, outer, fdef);
                 }
             }
         }
@@ -7348,7 +7648,7 @@ pub(crate) fn bl_grid_items_reach(frags: &mut crate::port::Cells, links: &mut cr
     }
     return reach;
 }
-pub(crate) fn bl_stretch_cut(mut frags: &mut crate::port::Cells, links: &mut crate::port::Cells, tokens: &mut crate::port::Cells, boxes: &mut crate::port::Cells, f: i32, room: i32) -> i32 {
+pub(crate) fn bl_stretch_cut(mut frags: &mut crate::port::Cells, links: &mut crate::port::Cells, tokens: &mut crate::port::Cells, boxes: &mut crate::port::Cells, f: i32, room: i32, held: i32) -> i32 {
     let pageroom: i32 = bl_page_room(tokens, boxes);
     let size: i32 = fr_at(frags, f, ff_block_size());
     if (room == lu_none()) || (pageroom == lu_none()) {
@@ -7363,7 +7663,8 @@ pub(crate) fn bl_stretch_cut(mut frags: &mut crate::port::Cells, links: &mut cra
     if fr_at(frags, f, ff_band_size()) >= 0 {
         return 0;
     }
-    if (size > room) && (size > pageroom) {
+    // D1537: `held` 1 slices one a page holds too (`bl-row-item-cut`).
+    if (size > room) && ((held == 1) || (size > pageroom)) {
         bl_band(frags, links, f, 0, room);
         return 1;
     }
@@ -7490,7 +7791,7 @@ pub(crate) fn bl_grid_run(mut frags: &mut crate::port::Cells, mut links: &mut cr
                 if (gcarry == 1) && (bl_grid_start_in(model, r#box, kid, r0, 1) == r0) {
                     let gdone: i32 = bl_row_finished(tokens, kid);
                     let gyin: i32 = bl_row_slice_in(tokens, boxes, kid);
-                    f = bl_row_item_cut(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, lu_none(), 1, mode, dir);
+                    f = bl_row_item_cut(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, lu_none(), 1, 0, mode, dir);
                     // D1531: a slice's continuation sizes its row by
                     // its rest (this sizing fragment is dropped).
                     if gdone == 1 {
@@ -7549,16 +7850,33 @@ pub(crate) fn bl_grid_run(mut frags: &mut crate::port::Cells, mut links: &mut cr
         }
         vc += 1;
     }
-    // THE ROWS: the items in one row alone first, then what a
-    // spanning item still needs on its last row.
+    // THE ROWS: the items in one row alone first, then the spanning
+    // ones by span (D1537, `bl-grid-span-give`). A row whose minimum
+    // is a length starts at it (12.4); its maximum, if a length, caps
+    // what the items of span one give it before the spanning ones ask.
     crate::port::cells_drop(cands, 0);
     let mut r: i32 = 0;
-    while r < nrows {
+    while r < (nrows * 4) {
         crate::port::cells_push(cands, 0);
         r += 1;
     }
+    r = 0;
+    while r < nrows {
+        if bl_grid_row_kind(model, gtab, gexp, r, 0) == gt_length() {
+            crate::port::cells_set(cands, r, bl_grid_row_kind(model, gtab, gexp, r, 1));
+        }
+        r += 1;
+    }
     let mut pass: i32 = 0;
-    while pass < 2 {
+    let mut gspan: i32 = 2;
+    let mut gfdef: i32 = 0;
+    let mut gfrac: i32 = 0;
+    if af_at(facts, r#box, af_height_auto()) == 0 {
+        if sz_is_auto(bm_at(model, r#box, bm_block_size())) == 0 {
+            gfdef = 1;
+        }
+    }
+    while pass < gspan {
         let mut i: i32 = 0;
         while i < count {
             let f: i32 = crate::port::cells_at(kidbuf, kmark + (i * 3));
@@ -7568,34 +7886,56 @@ pub(crate) fn bl_grid_run(mut frags: &mut crate::port::Cells, mut links: &mut cr
             let outer: i32 = fr_at(frags, f, ff_block_size()) + (bl_margin(bm_at(model, kb, bm_margin_block_start())) + bl_margin(bm_at(model, kb, bm_margin_block_end())));
             let sub: i32 = bl_sub_rows(model, kb);
             // D1407: a row subgrid's items in its place.
+            if (pass == 0) && (rows > gspan) {
+                gspan = rows;
+            }
             if sub == 1 {
-                bl_sub_contribute(cands, frags, links, model, facts, kb, f, row, rows, rgap, pass);
+                bl_sub_contribute(cands, frags, links, model, facts, kb, f, row, rows, rgap, pass, nrows, gtab, gexp, gfdef);
             }
             if (pass == 0) && (sub == 0) {
                 if rows == 1 {
+                    if row < nrows {
+                        crate::port::cells_set(cands, (nrows * 2) + row, 1);
+                    }
                     if outer > crate::port::cells_at(cands, row) {
                         crate::port::cells_set(cands, row, outer);
                     }
                 }
             }
-            if (pass == 1) && (sub == 0) {
-                if rows > 1 {
-                    let mut have: i32 = rgap * (rows - 1);
-                    let mut j: i32 = 0;
-                    while j < rows {
-                        have += crate::port::cells_at(cands, row + j);
-                        j += 1;
-                    }
-                    if outer > have {
-                        let lastrow: i32 = (row + rows) - 1;
-                        crate::port::cells_set(cands, lastrow, crate::port::cells_at(cands, lastrow) + (outer - have));
-                    }
+            if (pass > 0) && (sub == 0) {
+                if rows == (pass + 1) {
+                    bl_grid_span_give(model, cands, gtab, gexp, nrows, rgap, row, rows, outer, gfdef);
                 }
             }
             i += 1;
         }
+        if pass == 0 {
+            bl_grid_row_clamp(model, cands, gtab, gexp, nrows);
+        }
+        bl_grid_span_apply(cands, nrows);
         pass += 1;
     }
+    // D1537: an indefinite height's flexible rows (12.7), once
+    // every other row is sized.
+    if gfdef == 0 {
+        let mut fi: i32 = 0;
+        while fi < count {
+            let ff: i32 = crate::port::cells_at(kidbuf, kmark + (fi * 3));
+            let fkb: i32 = fr_at(frags, ff, ff_box());
+            let frow: i32 = bl_grid_start_in(model, r#box, fkb, r0, gcarry);
+            let frows: i32 = (bl_grid_cell(model, r#box, fkb, bm_grid_row()) + bl_grid_cell(model, r#box, fkb, bm_grid_rows())) - frow;
+            let fouter: i32 = fr_at(frags, ff, ff_block_size()) + (bl_margin(bm_at(model, fkb, bm_margin_block_start())) + bl_margin(bm_at(model, fkb, bm_margin_block_end())));
+            if bl_sub_rows(model, fkb) == 0 {
+                let ghyp: i32 = bl_grid_fr_item(model, cands, gtab, gexp, nrows, rgap, frow, frows, fouter);
+                if ghyp > gfrac {
+                    gfrac = ghyp;
+                }
+            }
+            fi += 1;
+        }
+        bl_grid_fr_rows(model, cands, gtab, gexp, nrows, gfrac);
+    }
+    crate::port::cells_drop(cands, nrows);
     // AND THE EXPLICIT TRACKS SAY WHAT THE CONTENT MAY NOT (D973): a
     // length maximum caps a row and a length minimum floors it -- so
     // `100px` is 100px whatever is in it -- and a flexible maximum
@@ -8043,9 +8383,9 @@ pub(crate) fn bl_grid_run(mut frags: &mut crate::port::Cells, mut links: &mut cr
                         // continuation shown from the slice's end.
                         if wsplit == 1 {
                             if gocut == 1 {
-                                wf = bl_row_item_cut(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, wkid, inner, wroom, 0, mode, dir);
+                                wf = bl_row_item_cut(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, wkid, inner, wroom, 0, 0, mode, dir);
                             } else if (gstopped == 1) || (wsin == 1) {
-                                wf = bl_row_item_cut(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, wkid, inner, wroom, wsin, mode, dir);
+                                wf = bl_row_item_cut(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, wkid, inner, wroom, wsin, gstopped, mode, dir);
                             } else {
                                 wf = bl_row_item(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, wkid, inner, wroom, wsin, mode, dir);
                             }
@@ -8126,7 +8466,7 @@ pub(crate) fn bl_grid_run(mut frags: &mut crate::port::Cells, mut links: &mut cr
                 // the room, as `bl-row-item-cut` slices an item
                 // its own height does (its rows are the area's).
                 if gocut == 1 {
-                    bl_stretch_cut(frags, links, tokens, boxes, fq, bl_room_less(bl_room_less(bl_row_room(model, brk, r#box, room, ebs), y - shift), top + bot));
+                    bl_stretch_cut(frags, links, tokens, boxes, fq, bl_room_less(bl_room_less(bl_row_room(model, brk, r#box, room, ebs), y - shift), top + bot), 0);
                 }
             }
         }
@@ -8325,7 +8665,7 @@ pub(crate) fn bl_grid_rest_run(mut frags: &mut crate::port::Cells, mut links: &m
                 if stretched == 1 {
                     f = bl_isolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, lu_none(), -1, bk_type_page(), mode, dir);
                 } else {
-                    f = bl_row_item_cut(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, rowroom, 1, mode, dir);
+                    f = bl_row_item_cut(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, rowroom, 1, 0, mode, dir);
                 }
                 let r: i32 = (ebs + bl_item_reach(frags, links, results, model, f)) - yin;
                 // D1530: a stretched slice is stretched and banded
@@ -8637,12 +8977,16 @@ pub(crate) fn bl_row_stops(frags: &mut crate::port::Cells, f: i32) -> i32 {
     }
     return 0;
 }
-pub(crate) fn bl_row_item_cut(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, kid: i32, avail: i32, room: i32, inside: i32, mode: i32, dir: i32) -> i32 {
+pub(crate) fn bl_row_item_cut(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, kid: i32, avail: i32, room: i32, inside: i32, held: i32, mode: i32, dir: i32) -> i32 {
     // D1527: `bl-row-item` in a container cut inside its items'
     // overflow: an item a continuation shows from a slice's end is laid
     // out whole and banded from there (its caller places it that far
     // up); one that finished taller than the room and than a page is
-    // banded at the room.
+    // banded at the room. D1537: `held` 1 -- the row stops at the room
+    // (another of its items broke there, or a band of spanned rows is
+    // split) -- bands one a page holds too, as a parallel flow's
+    // monolithic content past the fragmentainer is sliced (css-break-3
+    // 4.4, 5.4.1): it was drawn whole past the page's foot.
     let yin: i32 = bl_row_slice_in(tokens, boxes, kid);
     if (inside == 1) && (yin > 0) {
         let sf: i32 = bl_isolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, lu_none(), -1, bk_type_page(), mode, dir);
@@ -8661,7 +9005,7 @@ pub(crate) fn bl_row_item_cut(mut frags: &mut crate::port::Cells, mut links: &mu
     let size: i32 = fr_at(frags, f, ff_block_size());
     if (room != lu_none()) && (pageroom != lu_none()) {
         if (room > 0) && (fr_at(frags, f, ff_break()) == fr_complete()) {
-            if (size > room) && (size > pageroom) {
+            if (size > room) && ((held == 1) || (size > pageroom)) {
                 bl_band(frags, links, f, 0, room);
             }
         }
