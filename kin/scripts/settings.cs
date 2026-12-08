@@ -92,8 +92,9 @@ if (arg == "extensions-on") {
     var icfg = nome.Engine.NewConfig();
     icfg.Setting("conformance", "PDF/A-3u");
     icfg.Setting("pdf-ua", "yes");
-    new nome.Engine(icfg);
-    System.Console.WriteLine(nome.Settings.SkClaim());
+    // D1499: through an engine call -- see the Rust arm.
+    string ipdf = System.Text.Encoding.Latin1.GetString(new nome.Engine(icfg).Render("<!doctype html><html lang=en><head><title>Claim</title></head><body><p>x</p></body></html>", new nome.Medium(51200, 64000, 64000, 0, 0)));
+    System.Console.WriteLine(ipdf.Contains("pdfaid:part>3<") && ipdf.Contains("pdfaid:conformance>U<") && ipdf.Contains("pdfuaid:part>1<") ? "claim:3U+UA1" : "claim:missing");
 } else if (arg == "job-pdf") {
     // D1300: see the Go arm.
     string src = "<!doctype html><html lang=en><head><title>Job</title><meta name=\"dcterms.modified\" content=\"2025-01-31T09:30:00Z\"><style>@page{size:300px 200px;margin:20px}body{font:12px sans-serif}</style></head><body><p>Invoice total 100 EUR</p></body></html>";

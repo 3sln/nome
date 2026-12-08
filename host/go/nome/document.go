@@ -415,6 +415,16 @@ func (e *Engine) expand(source string) *Document {
 	return result
 }
 
+// Compile reads source with c under THIS engine's limits and settings (D1499):
+// a compiler runs before any engine call, and nothing is installed on the
+// thread between calls, so `entities` and the other limits a compile reaches
+// are the config's only through here.
+func (e *Engine) Compile(c Compiler, source []byte) (*TreeBuilder, error) {
+	leave := e.cfg.execution.Enter()
+	defer leave()
+	return c.Compile(source)
+}
+
 // ExpandTree is stage 0 and stage 1 (SPEC §8) on a built tree: what Expand
 // does once its HTML is parsed.
 func (e *Engine) ExpandTree(t *TreeBuilder) (d *Document, err error) {

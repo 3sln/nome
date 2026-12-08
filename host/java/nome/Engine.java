@@ -956,6 +956,16 @@ public final class Engine {
         return null;
     }
 
+    /**
+     * Reads {@code source} with {@code compiler} under THIS engine's limits and
+     * settings (D1499): a compiler runs before any engine call, and nothing is
+     * installed on the thread between calls, so {@code entities} and the other
+     * limits a compile reaches are the config's only through here.
+     */
+    public TreeBuilder compile(Compiler compiler, byte[] source) {
+        return NomeException.guard(() -> { try (var scope = scope()) { return compiler.compile(source); } });
+    }
+
     /** Stage 0 and stage 1 (SPEC 8) on a built tree: what {@code expand}
      *  does once its HTML is parsed. A TreeBuilder is expanded once. */
     public Document expandTree(TreeBuilder t) { return NomeException.guard(() -> { try (var scope = scope()) { return expandTreeTimed(t); } }); }

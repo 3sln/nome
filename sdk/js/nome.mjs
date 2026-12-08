@@ -610,7 +610,7 @@ export class Engine {
   // fixpoint in nought steps.
   _checkStage(started) {
     const elapsed=BigInt(Math.max(1,Math.floor((performance.now()-started)*1000000)));
-    this._nome._guardCall(()=>this._x.nome_stage_check(elapsed));
+    this._nome._guardCall(()=>this._x.nome_stage_check(this._id,elapsed));
   }
 
   async expand(source) {

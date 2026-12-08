@@ -92,8 +92,9 @@ public class Main {
             nome.Engine.Config cfg = nome.Engine.newConfig();
             cfg.setting("conformance", "PDF/A-3u");
             cfg.setting("pdf-ua", "yes");
-            new nome.Engine(cfg);
-            System.out.println(nome.Settings.skClaim());
+            // D1499: through an engine call -- see the Rust arm.
+            String pdf = new String(new nome.Engine(cfg).render("<!doctype html><html lang=en><head><title>Claim</title></head><body><p>x</p></body></html>", new nome.Medium(51200, 64000, 64000, 0, 0)), java.nio.charset.StandardCharsets.ISO_8859_1);
+            System.out.println(pdf.contains("pdfaid:part>3<") && pdf.contains("pdfaid:conformance>U<") && pdf.contains("pdfuaid:part>1<") ? "claim:3U+UA1" : "claim:missing");
         } else if (arg.equals("job-pdf")) {
             // D1300: see the Go arm.
             String src = "<!doctype html><html lang=en><head><title>Job</title><meta name=\"dcterms.modified\" content=\"2025-01-31T09:30:00Z\"><style>@page{size:300px 200px;margin:20px}body{font:12px sans-serif}</style></head><body><p>Invoice total 100 EUR</p></body></html>";

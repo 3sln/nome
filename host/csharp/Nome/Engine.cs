@@ -1065,6 +1065,8 @@ public sealed class Engine {
         return null;
     }
 
+    /// <summary>Reads <paramref name="source"/> with <paramref name="compiler"/> under THIS engine's limits and settings (D1499): a compiler runs before any engine call, and nothing is installed on the thread between calls, so <c>entities</c> and the other limits a compile reaches are the config's only through here.</summary>
+    public TreeBuilder Compile(ICompiler compiler, byte[] source) => NomeException.Guard(() => { using var scope = Scope(); return compiler.Compile(source); });
     /// <summary>Stage 0 and stage 1 (SPEC 8) on a built tree: what <c>Expand</c>
     /// does once its HTML is parsed. A TreeBuilder is expanded once.</summary>
     public Document ExpandTree(TreeBuilder t) => NomeException.Guard(() => { using var scope = Scope(); return ExpandTreeTimed(t); });

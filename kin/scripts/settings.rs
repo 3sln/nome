@@ -111,8 +111,12 @@ fn main() {
         let mut cfg = nome_api::Config::new();
         ok(cfg.setting("conformance", "PDF/A-3u"));
         ok(cfg.setting("pdf-ua", "yes"));
-        let _eng = nome_api::Engine::new(&cfg);
-        println!("{}", settings::sk_claim());
+        // D1499: THROUGH AN ENGINE CALL, which is where an engine's settings
+        // are in force (D1495 stopped installing them at construction): the
+        // PDF's metadata carries PDF/A-3u and PDF/UA-1.
+        let pdf = ok(nome_api::Engine::new(&cfg).render("<!doctype html><html lang=en><head><title>Claim</title></head><body><p>x</p></body></html>", nome_api::Medium { inline: 51200, first_room: 64000, next_room: 64000, mode: 0, dir: 0 }));
+        let has = |n: &str| pdf.windows(n.len()).any(|w| w == n.as_bytes());
+        println!("{}", if has("pdfaid:part>3<") && has("pdfaid:conformance>U<") && has("pdfuaid:part>1<") { "claim:3U+UA1" } else { "claim:missing" });
     } else if arg == "job-pdf" {
         // D1300: see the Go arm.
         let src = "<!doctype html><html lang=en><head><title>Job</title><meta name=\"dcterms.modified\" content=\"2025-01-31T09:30:00Z\"><style>@page{size:300px 200px;margin:20px}body{font:12px sans-serif}</style></head><body><p>Invoice total 100 EUR</p></body></html>";

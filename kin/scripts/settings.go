@@ -111,8 +111,13 @@ func main() {
 		cfg := nome.NewConfig()
 		cfg = cfg.Setting("conformance", "PDF/A-3u")
 		cfg = cfg.Setting("pdf-ua", "yes")
-		mustNome(nome.New(cfg))
-		fmt.Println(settings.SkClaim())
+		// D1499: through an engine call -- see the Rust arm.
+		pdf := string(mustNome(mustNome(nome.New(cfg)).Render("<!doctype html><html lang=en><head><title>Claim</title></head><body><p>x</p></body></html>", nome.Medium{Inline: 51200, FirstRoom: 64000, NextRoom: 64000})))
+		if strings.Contains(pdf, "pdfaid:part>3<") && strings.Contains(pdf, "pdfaid:conformance>U<") && strings.Contains(pdf, "pdfuaid:part>1<") {
+			fmt.Println("claim:3U+UA1")
+		} else {
+			fmt.Println("claim:missing")
+		}
 	case arg == "job-pdf":
 		// D1300: the job's non-numeric inputs reach the writer alike in four
 		// hosts -- encryption, permissions, object streams, an attachment, and

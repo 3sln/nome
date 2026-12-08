@@ -1272,7 +1272,10 @@ pub unsafe extern "C" fn nome_supply_outcome(h:i32,up:*const u8,un:i32,kind:i32,
 
 /// Host monotonic time at a completed public stage boundary, in nanoseconds.
 #[no_mangle]
-pub extern "C" fn nome_stage_check(elapsed:i64) {nome::limits::lk_stage(elapsed);}
+pub extern "C" fn nome_stage_check(eng:i32,elapsed:i64) {
+    // D1499: the stage-ms limit is the ENGINE's, in force for its calls (D1495), not whatever the thread holds.
+    ENGINES.with(|es| if let Some(e)=es.borrow().get(eng as usize) {e.check_stage(elapsed);});
+}
 
 /// Split stages let an import-free wasm embedder check its own clock between
 /// projection and emission. Existing fused convenience calls remain available.

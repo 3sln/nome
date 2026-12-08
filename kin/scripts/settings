@@ -206,12 +206,14 @@ agree "an embedder's spelling is the owning module's number" \
   "PDF/A-1a=0,1,2,0,0,1,0,0,0,0,96,0,0 PDF/A-2a=0,2,2,0,0,1,0,0,0,0,96,0,0 PDF/A-3u=0,3,1,0,0,1,0,0,0,0,96,0,0"
 
 # AND WHAT AN EMBEDDER SAID, READ THE WAY KIN READS IT -- which is the whole of
-# P7.7's second leaf. `sk-claim` goes through the port, so building an engine from a
-# config must put the config's settings where the port can see them, and the answer
-# must be THE SAME NUMBER the environment poke produces: PDF/A-3u with PDF/UA-1 is
-# 23 either way.
+# P7.7's second leaf. `sk-claim` goes through the port, so an engine's call must
+# put the config's settings where the port can see them. D1499: the gate used to
+# read `sk-claim` on the thread after constructing an engine, which asserted the
+# leak D1495 removed (settings are in force for an engine's calls, not installed
+# at construction); it now renders and reads the claim off the PDF's metadata:
+# PDF/A-3u with PDF/UA-1 (the number the poke produces is 23).
 run_all "installed"
-agree "an embedder's claim reaches the port as the poke's does" "23"
+agree "an embedder's claim is in force in the engine's calls, as the poke's is" "claim:3U+UA1"
 
 # AND AN UNKNOWN SPELLING IS A NAMED ERROR, in four languages: a host that passed a
 # word nome does not know has a bug, and a default would hide it behind a document

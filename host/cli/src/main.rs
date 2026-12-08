@@ -68,8 +68,8 @@ fn render_once(cfg: &mut Config, source: &Input, packs: Option<&packs::Packs>) -
     let engine = Engine::new(cfg);
     let mut doc = match source {
         Input::Html(s) => engine.expand(s),
-        Input::Xhtml(b) => engine.expand_tree(compiler_for("application/xhtml+xml")
-            .expect("checked before the first render").compile(b).map_err(said)?),
+        Input::Xhtml(b) => engine.expand_tree(engine.compile(&*compiler_for("application/xhtml+xml")
+            .expect("checked before the first render"), b).map_err(said)?),
     }.map_err(said)?;
     doc.resolve(&engine).map_err(said)?;
     let mut projection = engine.project(&mut doc, Medium {
@@ -337,10 +337,9 @@ fn run() -> Result<(), String> {
         let bytes = fs::read(&input).map_err(|e| e.to_string())?;
         let compiler = compiler_for("application/xhtml+xml")
             .ok_or("this nome was built without the XHTML compiler (the `noxhtml` feature); use --input-format html to read the file as HTML")?;
-        // D1478: under the configured limits (`--limit entities=N`), which
-        // an engine installs on this thread; the compiler runs before any.
-        let _limits = Engine::new(&cfg);
-        compiler.compile(&bytes).map_err(|e| if e.kind() == ErrorKind::Tree { format!("{}: {e}", input.display()) } else { said(e) })?;
+        // D1478, D1499: under the configured limits (`--limit entities=N`),
+        // through an engine built from them.
+        Engine::new(&cfg).compile(&*compiler, &bytes).map_err(|e| if e.kind() == ErrorKind::Tree { format!("{}: {e}", input.display()) } else { said(e) })?;
         Input::Xhtml(bytes)
     } else {
         Input::Html(fs::read_to_string(&input).map_err(|e| e.to_string())?)

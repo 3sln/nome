@@ -2582,6 +2582,22 @@ impl Engine {
         self.parse_built(t, false, true)
     }
 
+    /// A host-timed stage boundary (the Wasm module's `nome_stage_check`): the
+    /// `stage-ms` limit is this engine's, not the thread's (D1499).
+    pub(crate) fn check_stage(&self, elapsed_ns: i64) {
+        let _scope = self.scope();
+        crate::nome::limits::lk_stage(elapsed_ns);
+    }
+
+    /// Reads `source` with `compiler` under THIS engine's limits and settings
+    /// (D1499): a compiler runs before any engine call, and nothing is
+    /// installed on the thread between calls, so `entities` and the other
+    /// limits a compile reaches are the config's only through here.
+    pub fn compile(&self, compiler: &dyn Compiler, source: &[u8]) -> std::result::Result<TreeBuilder, Error> {
+        let _scope = self.scope();
+        compiler.compile(source)
+    }
+
     /// Stage 0 and stage 1 (SPEC §8) on a built tree: what `expand` does once
     /// its HTML is parsed.
     pub fn expand_tree(&self, t: TreeBuilder) -> std::result::Result<Document, Error> {
