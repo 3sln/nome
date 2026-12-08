@@ -707,6 +707,34 @@ public static class Footflow {
         }
         return 0;
     }
+    internal static int FlAreaRows() {
+        return 32;
+    }
+    internal static int FlAreaStride() {
+        return 14;
+    }
+    public static int FlAreaStyle(nome.Port.Cells memo, int name, nome.Port.Cells pageCpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, byte[] t, nome.Port.Cells rows, int rel, int page, int prog, int width, int height, int root, int vw, int vh, nome.Port.Cells info) {
+        int ctx = Margin.MgContext(page, prog);
+        int at = 0;
+        while (at < nome.Port.CellsLen(memo)) {
+            if (((nome.Port.CellsAt(memo, at) == name) && (nome.Port.CellsAt(memo, at + 1) == ctx)) && ((nome.Port.CellsAt(memo, at + 2) == width) && (nome.Port.CellsAt(memo, at + 3) == height))) {
+                nome.Port.CellsDrop(info, 0);
+                nome.Port.CellsAppend(info, memo, at + 5, FlAreaStride() - 5);
+                return nome.Port.CellsAt(memo, at + 4);
+            }
+            at += FlAreaStride();
+        }
+        int styled = Footarea.FaStyle(pageCpg, cdt, cdx, cdb, t, rows, rel, page, prog, width, height, root, vw, vh, info);
+        if ((nome.Port.CellsLen(memo) < (FlAreaRows() * FlAreaStride())) && (nome.Port.CellsLen(info) == (FlAreaStride() - 5))) {
+            nome.Port.CellsPush(memo, name);
+            nome.Port.CellsPush(memo, ctx);
+            nome.Port.CellsPush(memo, width);
+            nome.Port.CellsPush(memo, height);
+            nome.Port.CellsPush(memo, styled);
+            nome.Port.CellsAppend(memo, info, 0, nome.Port.CellsLen(info));
+        }
+        return styled;
+    }
     public static int FlFixedInk(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells text, nome.Port.Cells imgs) {
         // D1430: whether a `position: fixed` box, which CSS 2.1 9.6.1
         // draws on every page, holds printable content. Then no page is
@@ -749,6 +777,7 @@ public static class Footflow {
         nome.Port.Cells costs = nome.Port.NewCells();
         nome.Port.Cells complete = nome.Port.NewCells();
         nome.Port.Cells ainfo = nome.Port.NewCells();
+        nome.Port.Cells amemo = nome.Port.NewCells();
         nome.Port.Cells cursor = nome.Port.NewCells();
         nome.Port.Cells fstate = nome.Port.NewCells();
         nome.Port.Cells nc = nome.Port.NewCells();
@@ -847,7 +876,7 @@ public static class Footflow {
             int ph = Flowpage.FgVcell(cpg, pcache, vcache, name, page, prog, Pagectx.PcxGeoRoomField(mode));
             int pageRoom = Blocklayout.BlFragmentRoom(ph);
             int side = Flowpage.FgPageSide(insets, page, prog);
-            int styled = Footarea.FaStyle(pageCpg, cdt, cdx, cdb, t, rows, rel, page, prog, pw, ph, font, vw, vh, ainfo);
+            int styled = FlAreaStyle(amemo, name, pageCpg, cdt, cdx, cdb, t, rows, rel, page, prog, pw, ph, font, vw, vh, ainfo);
             int overhead = Footarea.FaOverhead(ainfo);
             int aw = nome.Port.CellsAt(ainfo, 0);
             int limit = Lu.LuMin(ph, Footarea.FaLimit(ainfo, ph, 1 - done));

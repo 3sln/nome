@@ -16,6 +16,7 @@ use crate::nome::fragment::*;
 use crate::nome::kwtable::*;
 use crate::nome::limits::*;
 use crate::nome::lu::*;
+use crate::nome::margin::*;
 use crate::nome::pagectx::*;
 use crate::nome::pagenames::*;
 use crate::nome::paintfill::*;
@@ -726,6 +727,34 @@ pub(crate) fn fl_box_ink(boxes: &mut crate::port::Cells, kids: &mut crate::port:
     }
     return 0;
 }
+pub(crate) fn fl_area_rows() -> i32 {
+    return 32;
+}
+pub(crate) fn fl_area_stride() -> i32 {
+    return 14;
+}
+pub fn fl_area_style(mut memo: &mut crate::port::Cells, name: i32, page_cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, rel: i32, page: i32, prog: i32, width: i32, height: i32, root: i32, vw: i32, vh: i32, mut info: &mut crate::port::Cells) -> i32 {
+    let ctx: i32 = mg_context(page, prog);
+    let mut at: i32 = 0;
+    while at < crate::port::cells_len(memo) {
+        if ((crate::port::cells_at(memo, at) == name) && (crate::port::cells_at(memo, at + 1) == ctx)) && ((crate::port::cells_at(memo, at + 2) == width) && (crate::port::cells_at(memo, at + 3) == height)) {
+            crate::port::cells_drop(info, 0);
+            crate::port::cells_append(info, memo, at + 5, fl_area_stride() - 5);
+            return crate::port::cells_at(memo, at + 4);
+        }
+        at += fl_area_stride();
+    }
+    let styled: i32 = fa_style(page_cpg, cdt, cdx, cdb, t, rows, rel, page, prog, width, height, root, vw, vh, info);
+    if (crate::port::cells_len(memo) < (fl_area_rows() * fl_area_stride())) && (crate::port::cells_len(info) == (fl_area_stride() - 5)) {
+        crate::port::cells_push(memo, name);
+        crate::port::cells_push(memo, ctx);
+        crate::port::cells_push(memo, width);
+        crate::port::cells_push(memo, height);
+        crate::port::cells_push(memo, styled);
+        crate::port::cells_append(memo, info, 0, crate::port::cells_len(info));
+    }
+    return styled;
+}
 pub fn fl_fixed_ink(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, text: &mut crate::port::Cells, imgs: &mut crate::port::Cells) -> i32 {
     // D1430: whether a `position: fixed` box, which CSS 2.1 9.6.1
     // draws on every page, holds printable content. Then no page is
@@ -768,6 +797,7 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
     let costs: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let complete: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let ainfo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let amemo: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let cursor: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let fstate: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let nc: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -866,7 +896,7 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
         let ph: i32 = fg_vcell(cpg, pcache, vcache, name, page, prog, pcx_geo_room_field(mode));
         let page_room: i32 = bl_fragment_room(ph);
         let side: i32 = fg_page_side(insets, page, prog);
-        let styled: i32 = fa_style(page_cpg, cdt, cdx, cdb, t, rows, rel, page, prog, pw, ph, font, vw, vh, ainfo);
+        let styled: i32 = fl_area_style(amemo, name, page_cpg, cdt, cdx, cdb, t, rows, rel, page, prog, pw, ph, font, vw, vh, ainfo);
         let overhead: i32 = fa_overhead(ainfo);
         let aw: i32 = crate::port::cells_at(ainfo, 0);
         let mut limit: i32 = lu_min(ph, fa_limit(ainfo, ph, 1 - done));

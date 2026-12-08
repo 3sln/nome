@@ -301,4 +301,39 @@ public static class Footflowtest {
         Footflow.FlCacheAdvance(cache, 1);
         nome.Port.AssertEq(Footflow.FlCosts(boxes, kids, facts, model, brk, lines, intr, heights, tokens, records, 1, 2, 80, 120, 0, 0, costs, complete, cache, bodies, children), 1, "only the continued body's changed token needs layout");
     }
+    internal static int Area(nome.Port.Cells memo, int name, int page, int width, int height, nome.Port.Cells info) {
+        return Footflow.FlAreaStyle(memo, name, nome.Port.NewCells(), nome.Port.NewBytes(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.TextBlob(""), nome.Port.NewCells(), -1, page, 0, width, height, 1024, 800, 600, info);
+    }
+    [Xunit.Fact]
+    public static void TestFootnoteAreaStyleMemoKeysNameContextAndSize() {
+        nome.Port.Cells memo = nome.Port.NewCells();
+        nome.Port.Cells info = nome.Port.NewCells();
+        int i = 0;
+        nome.Port.AssertEq(Area(memo, 0, 0, 200, 100, info), 0, "no rule: the plain area");
+        nome.Port.AssertEq(nome.Port.CellsAt(info, 0), 200, "styled: the page's width");
+        nome.Port.AssertEq(nome.Port.CellsLen(info), 9, "nine info cells");
+        nome.Port.AssertEq(nome.Port.CellsLen(memo), 14, "one row kept");
+        nome.Port.CellsSet(memo, 5, 777);
+        nome.Port.AssertEq(Area(memo, 0, 0, 200, 100, info), 0, "the same page kind");
+        nome.Port.AssertEq(nome.Port.CellsAt(info, 0), 777, "takes the kept row");
+        nome.Port.AssertEq(nome.Port.CellsLen(info), 9, "all nine cells");
+        Area(memo, 0, 2, 200, 100, info);
+        nome.Port.AssertEq(nome.Port.CellsAt(info, 0), 200, "another margin context is styled anew");
+        Area(memo, 0, 0, 300, 100, info);
+        nome.Port.AssertEq(nome.Port.CellsAt(info, 0), 300, "another width is styled anew");
+        Area(memo, 0, 0, 200, 120, info);
+        nome.Port.AssertEq(nome.Port.CellsAt(info, 0), 200, "another height is styled anew");
+        Area(memo, 1, 0, 200, 100, info);
+        nome.Port.AssertEq(nome.Port.CellsAt(info, 0), 200, "another page name is styled anew");
+        nome.Port.AssertEq(nome.Port.CellsLen(memo), 5 * 14, "five rows");
+        nome.Port.CellsSet(memo, 14 + 5, 555);
+        Area(memo, 0, 4, 200, 100, info);
+        nome.Port.AssertEq(nome.Port.CellsAt(info, 0), 555, "page 4 shares page 2's context");
+        while (i < 40) {
+            Area(memo, 0, 0, 1000 + i, 100, info);
+            i += 1;
+        }
+        nome.Port.AssertEq(nome.Port.CellsLen(memo), 32 * 14, "at most 32 rows");
+        nome.Port.AssertEq(nome.Port.CellsAt(info, 0), 1039, "a page past the cap is still styled");
+    }
 }

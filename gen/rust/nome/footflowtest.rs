@@ -307,3 +307,38 @@ fn test_footnote_layout_work_count_depends_on_the_candidate_prefix() {
     fl_cache_advance(cache, 1);
     crate::port::assert_eq(fl_costs(boxes, kids, facts, model, brk, lines, intr, heights, tokens, records, 1, 2, 80, 120, 0, 0, costs, complete, cache, bodies, children), 1, "only the continued body's changed token needs layout");
 }
+pub(crate) fn area(mut memo: &mut crate::port::Cells, name: i32, page: i32, width: i32, height: i32, mut info: &mut crate::port::Cells) -> i32 {
+    return fl_area_style(memo, name, &mut crate::port::Cells::new(), &mut Vec::<u8>::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &crate::port::text_blob("")[..], &mut crate::port::Cells::new(), -1, page, 0, width, height, 1024, 800, 600, info);
+}
+#[test]
+fn test_footnote_area_style_memo_keys_name_context_and_size() {
+    let memo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let info: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    crate::port::assert_eq(area(memo, 0, 0, 200, 100, info), 0, "no rule: the plain area");
+    crate::port::assert_eq(crate::port::cells_at(info, 0), 200, "styled: the page's width");
+    crate::port::assert_eq(crate::port::cells_len(info), 9, "nine info cells");
+    crate::port::assert_eq(crate::port::cells_len(memo), 14, "one row kept");
+    crate::port::cells_set(memo, 5, 777);
+    crate::port::assert_eq(area(memo, 0, 0, 200, 100, info), 0, "the same page kind");
+    crate::port::assert_eq(crate::port::cells_at(info, 0), 777, "takes the kept row");
+    crate::port::assert_eq(crate::port::cells_len(info), 9, "all nine cells");
+    area(memo, 0, 2, 200, 100, info);
+    crate::port::assert_eq(crate::port::cells_at(info, 0), 200, "another margin context is styled anew");
+    area(memo, 0, 0, 300, 100, info);
+    crate::port::assert_eq(crate::port::cells_at(info, 0), 300, "another width is styled anew");
+    area(memo, 0, 0, 200, 120, info);
+    crate::port::assert_eq(crate::port::cells_at(info, 0), 200, "another height is styled anew");
+    area(memo, 1, 0, 200, 100, info);
+    crate::port::assert_eq(crate::port::cells_at(info, 0), 200, "another page name is styled anew");
+    crate::port::assert_eq(crate::port::cells_len(memo), 5 * 14, "five rows");
+    crate::port::cells_set(memo, 14 + 5, 555);
+    area(memo, 0, 4, 200, 100, info);
+    crate::port::assert_eq(crate::port::cells_at(info, 0), 555, "page 4 shares page 2's context");
+    while i < 40 {
+        area(memo, 0, 0, 1000 + i, 100, info);
+        i += 1;
+    }
+    crate::port::assert_eq(crate::port::cells_len(memo), 32 * 14, "at most 32 rows");
+    crate::port::assert_eq(crate::port::cells_at(info, 0), 1039, "a page past the cap is still styled");
+}

@@ -1,5 +1,5 @@
 (ns nome.footflowtest
-  (:require [nome.lang :refer [I32 Cells]]
+  (:require [nome.lang :refer [I32 Cells new-bytes]]
             [nome.test :refer [deftest assert-eq new-cells text-blob]]
             [nome.port :refer [cells-push cells-set cells-at cells-len cells-fill]]
             [nome.dom :refer [new-node node-put nk-element nk-text nf-parent]]
@@ -11,7 +11,7 @@
             [nome.adjoin :refer [af-push af-at af-flow af-bfc]]
             [nome.footnote :refer [fn-record fn-bind-line fn-record-count fn-record-at]]
             [nome.footflow :refer [fl-init fl-widths fl-policy-room fl-call-end fl-through-partial fl-called-prefix fl-body-mask
-                                 fl-costs fl-cache-init fl-cache-advance]]
+                                 fl-costs fl-cache-init fl-cache-advance fl-area-style]]
             [nome.blocklayout :refer [bm-push bm-at bm-inline-size bl-inline-offset]]
             [nome.sizing :refer [sz-auto]]
             [kin.lang :refer [defn return let set while if do + - * < ==]]))
@@ -240,3 +240,40 @@
     (assert-eq (fl-costs boxes kids facts model brk lines intr heights tokens records
                          1 2 80 120 0 0 costs complete cache bodies children)
                1 "only the continued body's changed token needs layout")))
+
+;; D1516: THE FOOTNOTE AREA'S STYLE IS KEPT BY ITS FOUR PAGE INPUTS. With no
+;; `@footnote` rule `fa-style` answers the page's width as the area's, so a
+;; stored row whose width cell is overwritten shows whether a page took the
+;; row: the same name, margin context (page 0 is the first page, 2 and 4 the
+;; same side) and size take it; any other of the four is styled anew; a run
+;; keeps at most 32 rows.
+(defn ^I32 area [^:mut ^Cells memo ^I32 name ^I32 page ^I32 width ^I32 height ^:mut ^Cells info]
+  (return (fl-area-style memo name (new-cells) (new-bytes) (new-cells) (new-cells)
+                         (text-blob "") (new-cells) -1 page 0 width height 1024 800 600 info)))
+
+(deftest test-footnote-area-style-memo-keys-name-context-and-size
+  (let [^Cells memo (new-cells) ^Cells info (new-cells) ^:mut ^I32 i 0]
+    (assert-eq (area memo 0 0 200 100 info) 0 "no rule: the plain area")
+    (assert-eq (cells-at info 0) 200 "styled: the page's width")
+    (assert-eq (cells-len info) 9 "nine info cells")
+    (assert-eq (cells-len memo) 14 "one row kept")
+    (cells-set memo 5 777)
+    (assert-eq (area memo 0 0 200 100 info) 0 "the same page kind")
+    (assert-eq (cells-at info 0) 777 "takes the kept row")
+    (assert-eq (cells-len info) 9 "all nine cells")
+    (area memo 0 2 200 100 info)
+    (assert-eq (cells-at info 0) 200 "another margin context is styled anew")
+    (area memo 0 0 300 100 info)
+    (assert-eq (cells-at info 0) 300 "another width is styled anew")
+    (area memo 0 0 200 120 info)
+    (assert-eq (cells-at info 0) 200 "another height is styled anew")
+    (area memo 1 0 200 100 info)
+    (assert-eq (cells-at info 0) 200 "another page name is styled anew")
+    (assert-eq (cells-len memo) (* 5 14) "five rows")
+    (cells-set memo (+ 14 5) 555)
+    (area memo 0 4 200 100 info)
+    (assert-eq (cells-at info 0) 555 "page 4 shares page 2's context")
+    (while (< i 40)
+      (do (area memo 0 0 (+ 1000 i) 100 info) (set i (+ i 1))))
+    (assert-eq (cells-len memo) (* 32 14) "at most 32 rows")
+    (assert-eq (cells-at info 0) 1039 "a page past the cap is still styled")))

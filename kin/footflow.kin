@@ -17,6 +17,7 @@
             [nome.pagenames :refer [pn-context]]
             [nome.pagectx :refer [pcx-geo-inline-field pcx-geo-room-field]]
             [nome.footarea :refer [fa-style fa-overhead fa-limit]]
+            [nome.margin :refer [mg-context]]
             [nome.footpara :refer [fp-layout fp-costs]]
             [nome.display :refer [ot-block it-grid it-flex]]
             [nome.adjoin :refer [af-set af-at af-flow af-bfc af-height-auto]]
@@ -655,6 +656,38 @@
           (set k (+ k 1))))))
   (return 0))
 
+;; D1516: THE FOOTNOTE AREA'S STYLE ONCE A PAGE KIND, NOT ONCE A PAGE. Within
+;; one `fl-run` every input of `fa-style` but four is the run's own: the page's
+;; rules (`pn-context` of its name), its margin context (`mg-context`, the one
+;; thing `fa-style` and `fa-box` read the page number for: first, left or right),
+;; and its width and height. A row of the memo is those four, `fa-style`'s answer
+;; and its nine info cells; a page whose four match a row takes the row's. So the
+;; answer is `fa-style`'s by construction. A run keeps at most `fl-area-rows`
+;; rows (a document has a few page kinds; past that a page is styled as before).
+(defn ^I32 fl-area-rows [] (return 32))
+(defn ^I32 fl-area-stride [] (return 14))
+
+(defn ^:pub ^I32 fl-area-style [^:mut ^Cells memo ^I32 name ^Cells page-cpg ^Bytes cdt ^Cells cdx
+                                ^Cells cdb ^Blob t ^Cells rows ^I32 rel ^I32 page ^I32 prog
+                                ^I32 width ^I32 height ^I32 root ^I32 vw ^I32 vh
+                                ^:mut ^Cells info]
+  (let [^I32 ctx (mg-context page prog) ^:mut ^I32 at 0]
+    (while (< at (cells-len memo))
+      (do (if (and (and (== (cells-at memo at) name) (== (cells-at memo (+ at 1)) ctx))
+                   (and (== (cells-at memo (+ at 2)) width) (== (cells-at memo (+ at 3)) height)))
+            (do (cells-drop info 0)
+                (cells-append info memo (+ at 5) (- (fl-area-stride) 5))
+                (return (cells-at memo (+ at 4)))))
+          (set at (+ at (fl-area-stride)))))
+    (let [^I32 styled (fa-style page-cpg cdt cdx cdb t rows rel page prog width height
+                                root vw vh info)]
+      (if (and (< (cells-len memo) (* (fl-area-rows) (fl-area-stride)))
+               (== (cells-len info) (- (fl-area-stride) 5)))
+        (do (cells-push memo name) (cells-push memo ctx) (cells-push memo width)
+            (cells-push memo height) (cells-push memo styled)
+            (cells-append memo info 0 (cells-len info))))
+      (return styled))))
+
 (defn ^:pub ^I32 fl-fixed-ink [^Cells boxes ^Cells kids ^Cells nodes ^Blob t ^Cells rows
                                ^Cells text ^Cells imgs]
   (comment "D1430: whether a `position: fixed` box, which CSS 2.1 9.6.1")
@@ -699,7 +732,7 @@
   (fl-bind boxes kids nodes texts runs lines heights atomics records)
   (let [^Cells called (new-cells) ^Cells tokens (new-cells)
         ^Cells ntokens (new-cells) ^Cells costs (new-cells)
-        ^Cells complete (new-cells) ^Cells ainfo (new-cells)
+        ^Cells complete (new-cells) ^Cells ainfo (new-cells) ^Cells amemo (new-cells)
         ^Cells cursor (new-cells) ^Cells fstate (new-cells)
         ^Cells nc (new-cells) ^Cells ns (new-cells) ^Cells fstatus (new-cells)
         ^Cells finfo (new-cells) ^Cells ft (new-cells) ^Cells fl (new-cells)
@@ -756,8 +789,8 @@
             ^I32 ph (fg-vcell cpg pcache vcache name page prog (pcx-geo-room-field mode))
             ^I32 page-room (bl-fragment-room ph)
             ^I32 side (fg-page-side insets page prog)
-            ^I32 styled (fa-style page-cpg cdt cdx cdb t rows rel page prog pw ph
-                                  font vw vh ainfo)
+            ^I32 styled (fl-area-style amemo name page-cpg cdt cdx cdb t rows rel page prog pw ph
+                                       font vw vh ainfo)
             ^I32 overhead (fa-overhead ainfo)
             ^I32 aw (cells-at ainfo 0)
             ^:mut ^I32 limit (lu-min ph (fa-limit ainfo ph (- 1 done)))

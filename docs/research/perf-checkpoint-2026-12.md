@@ -1708,3 +1708,27 @@ an intrinsic algorithm assigned in the source is kept at the physical width),
 which the old laws let survive
 ([data/d1515/mutations-d1515.txt](data/d1515/mutations-d1515.txt)).
 
+### 18.3 D1516: the footnote area's style once a page kind
+
+`fl-run` styles the footnote area through `fl-area-style`, a memo of at
+most 32 rows: the page's name, its margin context (`mg-context`: first, left
+or right, the one thing `fa-style` and `fa-box` read the page number for), its
+width and height, `fa-style`'s answer and its nine info cells. Every other
+input of `fa-style` is the run's own, so the answer is `fa-style`'s by
+construction. realistic48 now styles the area four times a round instead of
+394. The law (`footflowtest`) overwrites a kept row's width cell and shows
+that only a page with the same four inputs takes it (page 4 shares page 2's
+context; another name, context, width or height is styled anew) and that a
+run keeps at most 32 rows; three mutants (the width or the context left out
+of the key, no cap) turn `bb unit` red.
+
+| Workload | Rust instr | Δ | Rust CPU Δ | Go instr | Δ | Go CPU Δ |
+|---|---:|---:|---:|---:|---:|---:|
+| book12 | 4.416 → 4.417 | +0.0% | -0.8% | 7.409 → 7.410 | +0.0% | +0.7% |
+| book48 | 17.217 → 17.229 | +0.1% | +1.6% | 28.697 → 28.701 | +0.0% | -0.3% |
+| book192 | 71.041 → 71.128 | +0.1% | -0.4% | 118.273 → 118.284 | +0.0% | +0.9% |
+| realistic12 | 8.604 → 8.439 | -1.9% | -2.2% | 14.782 → 14.516 | -1.8% | -1.7% |
+| realistic48 | 34.466 → 33.797 | -1.9% | -3.1% | 59.163 → 58.029 | -1.9% | -4.4% |
+| mixed (200) | 12.177 → 12.203 | +0.2% | +2.6% | 20.896 → 20.901 | +0.0% | +2.1% |
+| invoices (100) | 7.940 → 7.947 | +0.1% | -0.1% | 13.704 → 13.715 | +0.1% | +6.2% |
+

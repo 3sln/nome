@@ -19,6 +19,7 @@ import (
 	"nome/kwtable"
 	"nome/limits"
 	"nome/lu"
+	"nome/margin"
 	"nome/pagectx"
 	"nome/pagenames"
 	"nome/paintfill"
@@ -800,6 +801,37 @@ func flBoxInk(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port
 	return 0
 }
 
+func flAreaRows() int32 {
+	return 32
+}
+
+func flAreaStride() int32 {
+	return 14
+}
+
+func FlAreaStyle(memo *port.Cells, name int32, pageCpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, t []byte, rows *port.Cells, rel int32, page int32, prog int32, width int32, height int32, root int32, vw int32, vh int32, info *port.Cells) int32 {
+	var ctx int32 = margin.MgContext(page, prog)
+	var at int32 = 0
+	for at < port.CellsLen(memo) {
+		if ((port.CellsAt(memo, at) == name) && (port.CellsAt(memo, at+1) == ctx)) && ((port.CellsAt(memo, at+2) == width) && (port.CellsAt(memo, at+3) == height)) {
+			port.CellsDrop(info, 0)
+			port.CellsAppend(info, memo, at+5, flAreaStride()-5)
+			return port.CellsAt(memo, at+4)
+		}
+		at += flAreaStride()
+	}
+	var styled int32 = footarea.FaStyle(pageCpg, cdt, cdx, cdb, t, rows, rel, page, prog, width, height, root, vw, vh, info)
+	if (port.CellsLen(memo) < (flAreaRows() * flAreaStride())) && (port.CellsLen(info) == (flAreaStride() - 5)) {
+		port.CellsPush(memo, name)
+		port.CellsPush(memo, ctx)
+		port.CellsPush(memo, width)
+		port.CellsPush(memo, height)
+		port.CellsPush(memo, styled)
+		port.CellsAppend(memo, info, 0, port.CellsLen(info))
+	}
+	return styled
+}
+
 func FlFixedInk(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, text *port.Cells, imgs *port.Cells) int32 {
 	// D1430: whether a `position: fixed` box, which CSS 2.1 9.6.1
 	// draws on every page, holds printable content. Then no page is
@@ -844,6 +876,7 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 	var costs *port.Cells = port.NewCells()
 	var complete *port.Cells = port.NewCells()
 	var ainfo *port.Cells = port.NewCells()
+	var amemo *port.Cells = port.NewCells()
 	var cursor *port.Cells = port.NewCells()
 	var fstate *port.Cells = port.NewCells()
 	var nc *port.Cells = port.NewCells()
@@ -942,7 +975,7 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 		var ph int32 = flowpage.FgVcell(cpg, pcache, vcache, name, page, prog, pagectx.PcxGeoRoomField(mode))
 		var pageRoom int32 = blocklayout.BlFragmentRoom(ph)
 		var side int32 = flowpage.FgPageSide(insets, page, prog)
-		var styled int32 = footarea.FaStyle(pageCpg, cdt, cdx, cdb, t, rows, rel, page, prog, pw, ph, font, vw, vh, ainfo)
+		var styled int32 = FlAreaStyle(amemo, name, pageCpg, cdt, cdx, cdb, t, rows, rel, page, prog, pw, ph, font, vw, vh, ainfo)
 		var overhead int32 = footarea.FaOverhead(ainfo)
 		var aw int32 = port.CellsAt(ainfo, 0)
 		var limit int32 = lu.LuMin(ph, footarea.FaLimit(ainfo, ph, 1-done))

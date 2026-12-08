@@ -313,3 +313,39 @@ func TestFootnoteLayoutWorkCountDependsOnTheCandidatePrefix(t *testing.T) {
 	footflow.FlCacheAdvance(cache, 1)
 	port.AssertEq(t, footflow.FlCosts(boxes, kids, facts, model, brk, lines, intr, heights, tokens, records, 1, 2, 80, 120, 0, 0, costs, complete, cache, bodies, children), 1, "only the continued body's changed token needs layout")
 }
+
+func area(memo *port.Cells, name int32, page int32, width int32, height int32, info *port.Cells) int32 {
+	return footflow.FlAreaStyle(memo, name, port.NewCells(), port.NewBytes(), port.NewCells(), port.NewCells(), port.TextBlob(""), port.NewCells(), -1, page, 0, width, height, 1024, 800, 600, info)
+}
+
+func TestFootnoteAreaStyleMemoKeysNameContextAndSize(t *testing.T) {
+	var memo *port.Cells = port.NewCells()
+	var info *port.Cells = port.NewCells()
+	var i int32 = 0
+	port.AssertEq(t, area(memo, 0, 0, 200, 100, info), 0, "no rule: the plain area")
+	port.AssertEq(t, port.CellsAt(info, 0), 200, "styled: the page's width")
+	port.AssertEq(t, port.CellsLen(info), 9, "nine info cells")
+	port.AssertEq(t, port.CellsLen(memo), 14, "one row kept")
+	port.CellsSet(memo, 5, 777)
+	port.AssertEq(t, area(memo, 0, 0, 200, 100, info), 0, "the same page kind")
+	port.AssertEq(t, port.CellsAt(info, 0), 777, "takes the kept row")
+	port.AssertEq(t, port.CellsLen(info), 9, "all nine cells")
+	area(memo, 0, 2, 200, 100, info)
+	port.AssertEq(t, port.CellsAt(info, 0), 200, "another margin context is styled anew")
+	area(memo, 0, 0, 300, 100, info)
+	port.AssertEq(t, port.CellsAt(info, 0), 300, "another width is styled anew")
+	area(memo, 0, 0, 200, 120, info)
+	port.AssertEq(t, port.CellsAt(info, 0), 200, "another height is styled anew")
+	area(memo, 1, 0, 200, 100, info)
+	port.AssertEq(t, port.CellsAt(info, 0), 200, "another page name is styled anew")
+	port.AssertEq(t, port.CellsLen(memo), 5*14, "five rows")
+	port.CellsSet(memo, 14+5, 555)
+	area(memo, 0, 4, 200, 100, info)
+	port.AssertEq(t, port.CellsAt(info, 0), 555, "page 4 shares page 2's context")
+	for i < 40 {
+		area(memo, 0, 0, 1000+i, 100, info)
+		i += 1
+	}
+	port.AssertEq(t, port.CellsLen(memo), 32*14, "at most 32 rows")
+	port.AssertEq(t, port.CellsAt(info, 0), 1039, "a page past the cap is still styled")
+}

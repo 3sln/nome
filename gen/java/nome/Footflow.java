@@ -707,6 +707,34 @@ public final class Footflow {
         }
         return 0;
     }
+    public static int flAreaRows() {
+        return 32;
+    }
+    public static int flAreaStride() {
+        return 14;
+    }
+    public static int flAreaStyle(nome.Port.Cells memo, int name, nome.Port.Cells pageCpg, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, byte[] t, nome.Port.Cells rows, int rel, int page, int prog, int width, int height, int root, int vw, int vh, nome.Port.Cells info) {
+        int ctx = Margin.mgContext(page, prog);
+        int at = 0;
+        while (at < nome.Port.cellsLen(memo)) {
+            if (((nome.Port.cellsAt(memo, at) == name) && (nome.Port.cellsAt(memo, at + 1) == ctx)) && ((nome.Port.cellsAt(memo, at + 2) == width) && (nome.Port.cellsAt(memo, at + 3) == height))) {
+                nome.Port.cellsDrop(info, 0);
+                nome.Port.cellsAppend(info, memo, at + 5, flAreaStride() - 5);
+                return nome.Port.cellsAt(memo, at + 4);
+            }
+            at += flAreaStride();
+        }
+        int styled = Footarea.faStyle(pageCpg, cdt, cdx, cdb, t, rows, rel, page, prog, width, height, root, vw, vh, info);
+        if ((nome.Port.cellsLen(memo) < (flAreaRows() * flAreaStride())) && (nome.Port.cellsLen(info) == (flAreaStride() - 5))) {
+            nome.Port.cellsPush(memo, name);
+            nome.Port.cellsPush(memo, ctx);
+            nome.Port.cellsPush(memo, width);
+            nome.Port.cellsPush(memo, height);
+            nome.Port.cellsPush(memo, styled);
+            nome.Port.cellsAppend(memo, info, 0, nome.Port.cellsLen(info));
+        }
+        return styled;
+    }
     public static int flFixedInk(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells text, nome.Port.Cells imgs) {
         // D1430: whether a `position: fixed` box, which CSS 2.1 9.6.1
         // draws on every page, holds printable content. Then no page is
@@ -749,6 +777,7 @@ public final class Footflow {
         nome.Port.Cells costs = nome.Port.newCells();
         nome.Port.Cells complete = nome.Port.newCells();
         nome.Port.Cells ainfo = nome.Port.newCells();
+        nome.Port.Cells amemo = nome.Port.newCells();
         nome.Port.Cells cursor = nome.Port.newCells();
         nome.Port.Cells fstate = nome.Port.newCells();
         nome.Port.Cells nc = nome.Port.newCells();
@@ -847,7 +876,7 @@ public final class Footflow {
             int ph = Flowpage.fgVcell(cpg, pcache, vcache, name, page, prog, Pagectx.pcxGeoRoomField(mode));
             int pageRoom = Blocklayout.blFragmentRoom(ph);
             int side = Flowpage.fgPageSide(insets, page, prog);
-            int styled = Footarea.faStyle(pageCpg, cdt, cdx, cdb, t, rows, rel, page, prog, pw, ph, font, vw, vh, ainfo);
+            int styled = flAreaStyle(amemo, name, pageCpg, cdt, cdx, cdb, t, rows, rel, page, prog, pw, ph, font, vw, vh, ainfo);
             int overhead = Footarea.faOverhead(ainfo);
             int aw = nome.Port.cellsAt(ainfo, 0);
             int limit = Lu.luMin(ph, Footarea.faLimit(ainfo, ph, 1 - done));
