@@ -503,6 +503,31 @@
     (cells-push into (wm-ltr)))
   (return 0))
 
+(defn ^:pub ^I32 lo-overflow-clips [^Cells boxes ^Blob t ^Cells rows
+                                    ^:mut ^Cells out]
+  (comment "D1491: one cell a box, 1 where its element's `overflow-x` or")
+  (comment "`overflow-y` is not `visible` (`clip`, or one that scrolls:")
+  (comment "css-overflow-3 3, its descendants' overflow is clipped to it),")
+  (comment "else nought. Answers how many clip.")
+  (cells-drop out 0)
+  (let [^I32 n (bx-count boxes)
+        ^:mut ^I32 many 0
+        ^:mut ^I32 b 0]
+    (while (< b n)
+      (do (let [^I32 el (bx-at boxes b (bf-el))
+                ^:mut ^I32 clips 0]
+            (if (>= el 0)
+              (do (if (== (ut-blank t rows el (us-overflow-x)) 0)
+                    (if (!= (ut-word t rows el (us-overflow-x) (kwt-overflow)) 0)
+                      (set clips 1)))
+                  (if (== (ut-blank t rows el (us-overflow-y)) 0)
+                    (if (!= (ut-word t rows el (us-overflow-y) (kwt-overflow)) 0)
+                      (set clips 1)))))
+            (cells-push out clips)
+            (set many (+ many clips)))
+          (set b (+ b 1))))
+    (return many)))
+
 (defn ^:pub ^I32 lo-positioned-rows [^Cells boxes ^Blob t ^Cells rows
                                      ^Cells lens ^Cells wmd
                                      ^:mut ^Cells fixed ^:mut ^Cells abs

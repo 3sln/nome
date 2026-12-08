@@ -2621,7 +2621,20 @@ conditions its index meets, opens no page group and is not `:blank`. One
 flow only. In every writing mode (D1430): the offsets are the placement's
 logical block ones, so under a `vertical-rl` root a box past the flow goes on
 along the pages leftward; the same holds for an absolute box whose containing
-block fragments over pages (D1215). Content wider than the page area is
+block fragments over pages (D1215). An absolute box whose containing block is
+itself an absolute box is placed on the same unbroken run of pages from its
+containing block's first page, so it too goes to the page it reaches and is
+laid out again for each page it passes, against its containing block's
+padding box (D1491). A containing block split across a multicol's columns
+takes the box to the column its offset falls in, the fragment's inline
+offset with it (D1491). A static position (`auto` insets) is read in the
+parent fragment it falls in -- the one holding the previous in-flow
+sibling's last fragment, or the line the box is anchored on -- not the
+parent's first: past a block that broke it is on the page that block ends
+on, on a paragraph's line it is that line's page, and in a multicol parent
+it is the start of the column the sibling ends in (D1491; horizontal pages,
+`ltr` parents and containing blocks, not in an orthogonal flow; a fixed
+box's is the page's). Content wider than the page area is
 clipped by the page (CSS 2.1 §13.2.3, "content outside the page box"): a
 `white-space: pre` line or a `nowrap` table wider than the page is laid out
 as Chrome lays it out, and its excess is not printed.
@@ -6524,8 +6537,10 @@ Carried into `ROADMAP.md` rather than guessed at here.
    runs out, is not a fit (css-break-3 4.4). A multicol container inside a
    column fragments across the outer columns as any block does, an
    absolutely positioned box in columns is placed against its containing
-   block, and a `float: footnote` called from a column goes to the page's
-   footnote area (B8 fixtures), and a `-nome-column-footnote` to its
+   block -- in the column its offset falls in when that block is split
+   across columns, and at the start of the column the previous sibling
+   ends in for a static position (D1491, 2.2.1) -- and a `float:
+   footnote` called from a column goes to the page's footnote area (B8 fixtures), and a `-nome-column-footnote` to its
    column's foot (§12.2). **Not yet:** a spanner that is not a child
    of the container (css-multicol-1 6.1 allows a descendant in the same
    formatting context), a column footnote's body split across columns

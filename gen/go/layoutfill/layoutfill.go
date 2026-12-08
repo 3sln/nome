@@ -498,6 +498,37 @@ func loOutRow(t []byte, rows *port.Cells, lens *port.Cells, wmd *port.Cells, b i
 	return 0
 }
 
+func LoOverflowClips(boxes *port.Cells, t []byte, rows *port.Cells, out *port.Cells) int32 {
+	// D1491: one cell a box, 1 where its element's `overflow-x` or
+	// `overflow-y` is not `visible` (`clip`, or one that scrolls:
+	// css-overflow-3 3, its descendants' overflow is clipped to it),
+	// else nought. Answers how many clip.
+	port.CellsDrop(out, 0)
+	var n int32 = boxtree.BxCount(boxes)
+	var many int32 = 0
+	var b int32 = 0
+	for b < n {
+		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+		var clips int32 = 0
+		if el >= 0 {
+			if usedtext.UtBlank(t, rows, el, usedtext.UsOverflowX()) == 0 {
+				if usedtext.UtWord(t, rows, el, usedtext.UsOverflowX(), kwtable.KwtOverflow()) != 0 {
+					clips = 1
+				}
+			}
+			if usedtext.UtBlank(t, rows, el, usedtext.UsOverflowY()) == 0 {
+				if usedtext.UtWord(t, rows, el, usedtext.UsOverflowY(), kwtable.KwtOverflow()) != 0 {
+					clips = 1
+				}
+			}
+		}
+		port.CellsPush(out, clips)
+		many += clips
+		b += 1
+	}
+	return many
+}
+
 func LoPositionedRows(boxes *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, wmd *port.Cells, fixed *port.Cells, abs *port.Cells, posn *port.Cells, rel *port.Cells, relpct *port.Cells) int32 {
 	// `nome.round`'s positioned arenas, from each box's `position`:
 	// `posn` one cell a box (1 for any of the four positioned

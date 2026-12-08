@@ -215,7 +215,7 @@
    :suite "css-break",
    :expect "fail",
    :reason
-   "B25 (B18 triage): the test prints 3 pages (its 300%-tall box overflows to the next pages, as the title asks), but the reference, nested absolutely positioned html/body/div boxes 300% tall, prints 1: D1298's rd-abs-pages paginates only boxes of the initial containing block, not abspos descendants of abspos boxes. Page count 3 vs 1; the reference is the wrong half."}
+   "B25: since D1491 the reference (nested absolutely positioned html/body/div boxes, the inner one 300% tall) prints its 3 pages, the gray box continued over them; the test's 3 pages now differ in paint only: its fixed-height body (height 100%) leaves a 10px continuation with its orange border on pages 2 and 3, and the overflowing div repeats its top border at each page's top (box-decoration-break: slice draws none). The test is the wrong half now; parked in ROADMAP's \"What D1491 leaves\"."}
   {:test "css/css-break/root-margin-001-print.html",
    :suite "css-break",
    :expect "pass"}

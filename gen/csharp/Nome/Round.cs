@@ -6726,6 +6726,16 @@ public static class Round {
         nome.Port.CellsSet(placed, at + RdFpInline(), lb);
         return 0;
     }
+    internal static int RdPlShiftInline(nome.Port.Cells placed, int row, int mode, int dx) {
+        // D1491: placement `row` moved `dx` along a horizontal page's
+        // inline axis; a vertical page's is left alone.
+        if ((dx == 0) || (Wm.WmVertical(mode) != 0)) {
+            return 0;
+        }
+        int at = (row * RdFpStride()) + RdFpInline();
+        nome.Port.CellsSet(placed, at, nome.Port.CellsAt(placed, at) + dx);
+        return 0;
+    }
     internal static int RdAbsMove(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells model, nome.Port.Cells flow, nome.Port.Cells placed, int row, int cb, int ob, int mode, int pw) {
         // Move placement `row` to the fragment of `cb` its block offset
         // falls in: the offset from the first fragment's padding top is
@@ -6737,6 +6747,12 @@ public static class Round {
         // a `vertical-rl` page's boxes past their containing block's first
         // page go on along the pages leftward; this returned on any vertical
         // page, and every such box stayed on the first page, off its left edge.
+        // D1491: AND ALONG THE INLINE AXIS by as much as that fragment is
+        // from the first one (horizontal pages): a containing block split
+        // across a multicol's columns has its later fragments a column
+        // pitch along, and the box goes with the fragment it falls in
+        // (css-break-3 2.1); fragments one above another on successive
+        // pages are nought apart.
         if (cb < 0) {
             return 0;
         }
@@ -6747,15 +6763,19 @@ public static class Round {
         int lpage = -1;
         int lorigin = 0;
         int lc = 0;
+        int x0 = 0;
+        int lx = 0;
         int i = 0;
         while (i < n) {
             if (RdFpAt(flow, i, RdFpBox()) == cb) {
                 int f = RdFpAt(flow, i, RdFpFrag());
                 int size = Fragment.FrAt(frags, f, Fragment.FfBlockSize());
+                int fx = RdCarry(frags, links, f, -1, 0);
                 int ext = size;
                 int origin = ob;
                 if (seen == 0) {
                     ext = size - Blocklayout.BmAt(model, cb, Blocklayout.BmBorderBlockStart());
+                    x0 = fx;
                 } else {
                     origin = RdCarry(frags, links, f, -1, 1);
                 }
@@ -6765,11 +6785,13 @@ public static class Round {
                     }
                     nome.Port.CellsSet(placed, (row * RdFpStride()) + RdFpPage(), RdFpAt(flow, i, RdFpPage()));
                     RdPlSetBlock(frags, placed, row, mode, pw, origin + (off - c));
+                    RdPlShiftInline(placed, row, mode, fx - x0);
                     return 1;
                 }
                 lpage = RdFpAt(flow, i, RdFpPage());
                 lorigin = origin;
                 lc = c;
+                lx = fx;
                 seen += 1;
                 c += ext;
             }
@@ -6780,6 +6802,7 @@ public static class Round {
         }
         nome.Port.CellsSet(placed, (row * RdFpStride()) + RdFpPage(), lpage);
         RdPlSetBlock(frags, placed, row, mode, pw, lorigin + (off - lc));
+        RdPlShiftInline(placed, row, mode, lx - x0);
         return 1;
     }
     internal static int RdIcbRow(nome.Port.Cells boxes, nome.Port.Cells icb, int cb) {
@@ -6899,7 +6922,39 @@ public static class Round {
         // Page `p`'s block room: its own row in `sizes`, else `next`.
         return RdPageRoom(sizes, p, next);
     }
-    public static int RdAbsPages(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells placed, nome.Port.Cells abstokens, nome.Port.Cells cands, nome.Port.Cells poi, nome.Port.Cells pob, nome.Port.Cells parents, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells abs, nome.Port.Cells posn, nome.Port.Cells sizes, int avail, int room, int next, int mode, int dir) {
+    internal static int RdAbsUnclipped(nome.Port.Cells parents, nome.Port.Cells posn, nome.Port.Cells abs, nome.Port.Cells oclip, nome.Port.Cells nest, int box, int cb) {
+        // D1491: 1 when no box from `box`'s parent up to its containing
+        // block `cb` clips overflow, and `cb` -- where its own containing
+        // block is an absolute box -- goes on over pages itself (its row's
+        // first cell in `nest`, filled earlier: an ancestor's row comes
+        // first, `bt-build` numbering in tree order).
+        int at = nome.Port.CellsAt(parents, box);
+        int steps = 0;
+        while ((at >= 0) && (steps < nome.Port.CellsLen(parents))) {
+            if ((at < nome.Port.CellsLen(oclip)) && (nome.Port.CellsAt(oclip, at) == 1)) {
+                return 0;
+            }
+            if (at == cb) {
+                steps = nome.Port.CellsLen(parents);
+            } else {
+                at = nome.Port.CellsAt(parents, at);
+                steps += 1;
+            }
+        }
+        if (Positioned.PoContainer(parents, posn, cb) < 0) {
+            return 1;
+        }
+        int n = RdFxCount(abs);
+        int j = 0;
+        while ((j < n) && ((j * 4) < nome.Port.CellsLen(nest))) {
+            if (RdFxAt(abs, j, RdFxBox()) == cb) {
+                return nome.Port.CellsAt(nest, j * 4);
+            }
+            j += 1;
+        }
+        return 0;
+    }
+    public static int RdAbsPages(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells placed, nome.Port.Cells abstokens, nome.Port.Cells cands, nome.Port.Cells poi, nome.Port.Cells pob, nome.Port.Cells parents, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells abs, nome.Port.Cells posn, nome.Port.Cells oclip, nome.Port.Cells sizes, int avail, int room, int next, int mode, int dir) {
         // B2 (D1298): AN ABSOLUTE BOX OF THE INITIAL CONTAINING BLOCK BELOW
         // THE FIRST PAGE IS ON THE PAGE IT REACHES, and one taller than its
         // page continues on the next. css-position-3, absolute positioning
@@ -6918,21 +6973,66 @@ public static class Round {
         // are the placement's logical block ones (`rd-pl-block`), so a box
         // past a `vertical-rl` flow's last page reaches the pages after it,
         // leftward. `pw` is the page area's width on that page.
+        // D1491: AND AN ABSOLUTE BOX WHOSE CONTAINING BLOCK IS ITSELF AN
+        // ABSOLUTE BOX -- unless a box from its parent up to that one
+        // clips its overflow (`oclip`, `lo-overflow-clips`; wpt
+        // abspos-in-clipped-overflow-print: a 350vh box in a 10px
+        // `overflow: clip` one makes no page), or that one's own containing
+        // block is an absolute box that does not go on itself. The rest:
+        // ABSOLUTE BOX (overflowing-block-print's reference, nested
+        // absolutely positioned html, body and div): `rd-absolute` placed it
+        // against its containing block's placement before any moved, so its
+        // offset is on the same unbroken run of pages from the page that
+        // placement was on, and it goes down to the page it reaches and on
+        // while it ends past one just as a box of the initial containing
+        // block does -- each copy laid out against its containing block's
+        // padding box (`nest`: its inline origin, width and height, read
+        // before anything here moves it), not the page area. It was drawn
+        // on its containing block's first page, past the page's foot.
         Positioned.PoParents(boxes, kids, parents);
         int n = RdFxCount(abs);
         int rows = RdFpCount(placed);
+        nome.Port.Cells nest = nome.Port.NewCells();
         int need = 0;
+        int j = 0;
         int i = 0;
+        while (j < n) {
+            int jbox = RdFxAt(abs, j, RdFxBox());
+            int jcb = Positioned.PoContainer(parents, posn, jbox);
+            int joi = 0;
+            int jw = avail;
+            int jh = room;
+            int jnest = 0;
+            if (jcb >= 0) {
+                int crow = RdFirstPlacement(placed, jcb);
+                int cf = Fragment.FrFirstOf(frags, jcb);
+                if ((((crow >= 0) && (crow < rows)) && (cf >= 0)) && (RdAbsUnclipped(parents, posn, abs, oclip, nest, jbox, jcb) == 1)) {
+                    jnest = 1;
+                    joi = RdCbOrigin(frags, links, model, facts, placed, jcb, 0);
+                    jw = Positioned.PoCbInline(frags, model, cf);
+                    jh = Positioned.PoCbBlock(frags, model, cf);
+                }
+            }
+            nome.Port.CellsPush(nest, jnest);
+            nome.Port.CellsPush(nest, joi);
+            nome.Port.CellsPush(nest, jw);
+            nome.Port.CellsPush(nest, jh);
+            j += 1;
+        }
         while (i < n) {
             int box = RdFxAt(abs, i, RdFxBox());
             int cb = Positioned.PoContainer(parents, posn, box);
             int row = RdFirstPlacement(placed, box);
-            if (cb < 0) {
+            int nested = nome.Port.CellsAt(nest, i * 4);
+            int coi = nome.Port.CellsAt(nest, (i * 4) + 1);
+            int cw = nome.Port.CellsAt(nest, (i * 4) + 2);
+            int ch = nome.Port.CellsAt(nest, (i * 4) + 3);
+            if ((cb < 0) || (nested == 1)) {
                 if ((row >= 0) && (row < rows)) {
                     int f = RdFpAt(placed, row, RdFpFrag());
                     int y = RdPlBlock(frags, placed, row, mode, Geom.GmWidth(avail, room, mode));
                     int h = Fragment.FrAt(frags, f, Fragment.FfBlockSize());
-                    int p = 0;
+                    int p = RdFpAt(placed, row, RdFpPage());
                     int top = 0;
                     while ((y >= (top + RdAbsRoom(sizes, p, next))) && ((RdAbsRoom(sizes, p, next) > 0) && (p < RdAbsCap()))) {
                         top += RdAbsRoom(sizes, p, next);
@@ -6952,7 +7052,7 @@ public static class Round {
                         Blocklayout.BlBand(frags, links, f, 0, qtop - y);
                         while (((y + h) > qtop) && ((RdAbsRoom(sizes, q, next) > 0) && (q < RdAbsCap()))) {
                             int qroom = RdAbsRoom(sizes, q, next);
-                            int g = RdFxOne(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, q, i, avail, room, mode, dir, 0, 0, avail, room);
+                            int g = RdFxOne(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, q, i, cw, ch, mode, dir, coi, 0, avail, room);
                             int last = RdFpCount(placed) - 1;
                             RdPlSetBlock(frags, placed, last, mode, Geom.GmWidth(avail, qroom, mode), y - qtop);
                             Blocklayout.BlBand(frags, links, g, qtop - y, (qtop - y) + qroom);
@@ -6968,6 +7068,188 @@ public static class Round {
             i += 1;
         }
         return need;
+    }
+    internal static int RdSlKid(nome.Port.Cells frags, nome.Port.Cells links, int fp, int box, int last) {
+        // The child slot of `fp` whose box is the highest below `box` --
+        // the previous in-flow sibling -- the LAST such slot when `last` is
+        // 1 (a multicol's split sibling has a fragment in each column), the
+        // first when 0 (`rd-static-in`'s choice). -1 for none.
+        int count = Fragment.FrAt(frags, fp, Fragment.FfCount());
+        int best = -1;
+        int bestbox = -1;
+        int k = 0;
+        while (k < count) {
+            int kf = Fragment.FrChild(frags, links, fp, k);
+            int kbox = Fragment.FrAt(frags, kf, Fragment.FfBox());
+            if (kbox < box) {
+                if ((kbox > bestbox) || ((last == 1) && (kbox == bestbox))) {
+                    best = k;
+                    bestbox = kbox;
+                }
+            }
+            k += 1;
+        }
+        return best;
+    }
+    internal static int RdSlColumn(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells model, int fp, int slot) {
+        // The inline offset, from `fp`'s content edge, of the start of the
+        // column holding child `slot` when `fp` is a multicol container's
+        // fragment (its children's links carry `col * pitch`, `bl-mc-run`),
+        // else nought.
+        int pbox = Fragment.FrAt(frags, fp, Fragment.FfBox());
+        if (Multicol.MuIsMulticol(Blocklayout.BmAt(model, pbox, Blocklayout.BmMcWidth()), Blocklayout.BmAt(model, pbox, Blocklayout.BmMcCount())) == 0) {
+            return 0;
+        }
+        int es = Blocklayout.BmAt(model, pbox, Blocklayout.BmEdgesInlineStart());
+        int u = (Fragment.FrAt(frags, fp, Fragment.FfInlineSize()) - es) - Blocklayout.BmAt(model, pbox, Blocklayout.BmEdgesInlineEnd());
+        int pitch = Blocklayout.BlMcWidth(model, pbox, u) + Lu.LuClamp(Blocklayout.BmAt(model, pbox, Blocklayout.BmMcGap()));
+        int kx = Fragment.FrChildInline(frags, links, fp, slot) - es;
+        if ((pitch <= 0) || (kx < pitch)) {
+            return 0;
+        }
+        return (kx / pitch) * pitch;
+    }
+    internal static int RdStaticLater(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells model, nome.Port.Cells posn, nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells facts, nome.Port.Cells parents, nome.Port.Cells rows, nome.Port.Cells flow, nome.Port.Cells sizes, int next, int i, int box, int parent) {
+        // Row `i`'s static position re-read in the parent fragment it falls
+        // in. Answers 1 when the row changed.
+        int f0 = Fragment.FrFirstOf(frags, parent);
+        int nf = RdFpCount(flow);
+        int aline = Blocklayout.BmAt(model, box, Blocklayout.BmAnchorLine());
+        int lcount = Blocklayout.BlLineCount(lines, parent);
+        int fp = -1;
+        int fpage = 0;
+        int slot = -1;
+        int from = 0;
+        int lstart = 0;
+        int r = 0;
+        if (f0 < 0) {
+            return 0;
+        }
+        while (r < nf) {
+            if (RdFpAt(flow, r, RdFpBox()) == parent) {
+                int f = RdFpAt(flow, r, RdFpFrag());
+                if (aline >= 0) {
+                    // A LINE'S FRAGMENT: the last one starting at or
+                    // before the anchored line; each holds the lines
+                    // from where the one before stopped (its break).
+                    if (lstart <= aline) {
+                        fp = f;
+                        fpage = RdFpAt(flow, r, RdFpPage());
+                        from = lstart;
+                    }
+                    int stop = Fragment.FrAt(frags, f, Fragment.FfBreak());
+                    if ((stop >= 0) && (stop < lcount)) {
+                        lstart = stop;
+                    }
+                } else {
+                    int s = RdSlKid(frags, links, f, box, 1);
+                    if (s >= 0) {
+                        fp = f;
+                        fpage = RdFpAt(flow, r, RdFpPage());
+                        slot = s;
+                    }
+                }
+            }
+            r += 1;
+        }
+        if (fp < 0) {
+            return 0;
+        }
+        int pbox = Fragment.FrAt(frags, fp, Fragment.FfBox());
+        int si = Blocklayout.BmAt(model, pbox, Blocklayout.BmEdgesInlineStart());
+        int sb = 0;
+        if (aline >= 0) {
+            if (fp == f0) {
+                return 0;
+            }
+            si += Blocklayout.BmAt(model, box, Blocklayout.BmAnchorBefore());
+            sb = Blocklayout.BlLinesSpan(heights, Blocklayout.BlLineFirst(lines, pbox), from, aline - from);
+        } else {
+            int col = RdSlColumn(frags, links, model, fp, slot);
+            if ((fp == f0) && ((col == 0) && (slot == RdSlKid(frags, links, fp, box, 0)))) {
+                return 0;
+            }
+            int prev = Fragment.FrChild(frags, links, fp, slot);
+            int pb = Fragment.FrAt(frags, prev, Fragment.FfBox());
+            si += col;
+            sb = Fragment.FrChildBlock(frags, links, fp, slot) + (Fragment.FrAt(frags, prev, Fragment.FfBlockSize()) + RdCollapse(Blocklayout.BlMargin(Blocklayout.BmAt(model, pb, Blocklayout.BmMarginBlockEnd())), Blocklayout.BlMargin(Blocklayout.BmAt(model, box, Blocklayout.BmMarginBlockStart()))));
+        }
+        int cb = Positioned.PoContainer(parents, posn, box);
+        int at = i * RdFxStride();
+        int mt = Blocklayout.BlMargin(Blocklayout.BmAt(model, box, Blocklayout.BmMarginBlockStart()));
+        // THE INITIAL CONTAINING BLOCK: the page's rooms before it.
+        if (cb < 0) {
+            int off = sb + RdCarry(frags, links, fp, -1, 1);
+            int q = 0;
+            while (q < fpage) {
+                off += RdPageRoom(sizes, q, next);
+                q += 1;
+            }
+            nome.Port.CellsSet(rows, at + RdFxInlineHypo(), si + RdCarry(frags, links, fp, -1, 0));
+            nome.Port.CellsSet(rows, at + RdFxBlockHypo(), off - mt);
+            return 1;
+        }
+        if (Adjoin.AfAt(facts, cb, Adjoin.AfDir()) != Wm.WmLtr()) {
+            return 0;
+        }
+        // AN IN-FLOW CONTAINING BLOCK: its fragment above `fp`, and
+        // the content extents of the ones before it (`rd-abs-move`'s).
+        int cbk = fp;
+        while ((cbk >= 0) && (Fragment.FrAt(frags, cbk, Fragment.FfBox()) != cb)) {
+            cbk = RdParentFrag(frags, links, cbk);
+        }
+        if (cbk < 0) {
+            return 0;
+        }
+        int bstart = Blocklayout.BmAt(model, cb, Blocklayout.BmBorderBlockStart());
+        int c = 0;
+        int seen = 0;
+        int k = 0;
+        while (k < nf) {
+            if (RdFpAt(flow, k, RdFpBox()) == cb) {
+                int f = RdFpAt(flow, k, RdFpFrag());
+                int ext = Fragment.FrAt(frags, f, Fragment.FfBlockSize());
+                int edge = 0;
+                if (seen == 0) {
+                    edge = bstart;
+                }
+                if (f == cbk) {
+                    nome.Port.CellsSet(rows, at + RdFxInlineHypo(), (si + RdCarry(frags, links, fp, cbk, 0)) - Blocklayout.BmAt(model, cb, Blocklayout.BmBorderInlineStart()));
+                    nome.Port.CellsSet(rows, at + RdFxBlockHypo(), ((c + (sb + RdCarry(frags, links, fp, cbk, 1))) - edge) - mt);
+                    return 1;
+                }
+                c += ext - edge;
+                seen += 1;
+            }
+            k += 1;
+        }
+        return 0;
+    }
+    public static int RdStaticsLater(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells model, nome.Port.Cells posn, nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells facts, nome.Port.Cells parents, nome.Port.Cells rows, nome.Port.Cells flow, nome.Port.Cells sizes, int next, int mode) {
+        // Every absolute row's static position re-read past its parent's
+        // first fragment where it falls there (above). Answers how many rows
+        // changed. `parents` is scratch, the D740 index.
+        if (Wm.WmVertical(mode) != 0) {
+            return 0;
+        }
+        Positioned.PoParents(boxes, kids, parents);
+        int n = RdFxCount(rows);
+        int moved = 0;
+        int i = 0;
+        while (i < n) {
+            int box = RdFxAt(rows, i, RdFxBox());
+            int parent = -1;
+            if (box < nome.Port.CellsLen(parents)) {
+                parent = nome.Port.CellsAt(parents, box);
+            }
+            if (parent >= 0) {
+                if ((RdOrthoRoot(model, parents, parent) < 0) && (Adjoin.AfAt(facts, parent, Adjoin.AfDir()) == Wm.WmLtr())) {
+                    moved += RdStaticLater(frags, links, model, posn, lines, heights, facts, parents, rows, flow, sizes, next, i, box, parent);
+                }
+            }
+            i += 1;
+        }
+        return moved;
     }
     public static int RdPlaceOut(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells @out, nome.Port.Cells placed) {
         // Every fragment under every placement in `out`, appended to

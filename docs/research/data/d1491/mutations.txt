@@ -1,0 +1,11 @@
+D1491 mutants, each baked into kin/round.kin, re-emitted, a Go probe built and the nine fixtures (ten for M10, the clip control added with it) compared with the fixed tree's output (rows numbered as in red-at-head.txt). M2, M6 and M7 first failed to compile under Go (an unused local) and were rewritten to keep the local used; their second form is listed.
+M1 nested boxes not paginated: RED rows 1,2
+M3 no inline shift to the fragment: RED rows 7
+M4 statics-later off: RED rows 4,5,6,8
+M5 no column offset: RED rows 8
+M8 line fragment start not advanced: RED rows 6
+M9 last sibling fragment not preferred: RED rows 8
+M2 nested copies against the page area: RED rows 2
+M6 ICB rooms not stitched: RED rows 4,6
+M7 in-flow cb extents not summed: RED rows 5
+M10 clipping ancestors ignored: RED rows 10

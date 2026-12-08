@@ -1,0 +1,23 @@
+D1491 engine-row fixtures (kin/scripts/engine.go 'D1491 ...', same order) rendered by a Go probe built from main a0302f7b; blue fills in px, x,y,w,h per page (red fills elided). Rows 3 and 9 are controls (unchanged); the other seven differ from the rows' expectations.
+== 1
+p0 ff0000ff:20,250,10,20
+== 2
+p0 ff008000:10,100,10,0 ff0000ff:40,100,80,350
+== 3
+p0 ff0000ff:20,50,10,20
+== 4
+p0 
+p1  ff0000ff:0,0,10,10
+== 5
+p0 
+p1  ff0000ff:20,0,10,10
+== 6
+p0 
+p1 ff0000ff:0,10,10,10
+== 7
+p0 ff0000ff:10,20,10,10
+== 8
+p0   ff0000ff:0,100,10,10
+== 9
+p0  ff0000ff:0,50,10,10
+10 (control, M10 only): p0 ff0000ff:0,0,10,350

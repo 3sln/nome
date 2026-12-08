@@ -438,6 +438,36 @@ public static class Layoutfill {
         nome.Port.CellsPush(into, Wm.WmLtr());
         return 0;
     }
+    public static int LoOverflowClips(nome.Port.Cells boxes, byte[] t, nome.Port.Cells rows, nome.Port.Cells @out) {
+        // D1491: one cell a box, 1 where its element's `overflow-x` or
+        // `overflow-y` is not `visible` (`clip`, or one that scrolls:
+        // css-overflow-3 3, its descendants' overflow is clipped to it),
+        // else nought. Answers how many clip.
+        nome.Port.CellsDrop(@out, 0);
+        int n = Boxtree.BxCount(boxes);
+        int many = 0;
+        int b = 0;
+        while (b < n) {
+            int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+            int clips = 0;
+            if (el >= 0) {
+                if (Usedtext.UtBlank(t, rows, el, Usedtext.UsOverflowX()) == 0) {
+                    if (Usedtext.UtWord(t, rows, el, Usedtext.UsOverflowX(), Kwtable.KwtOverflow()) != 0) {
+                        clips = 1;
+                    }
+                }
+                if (Usedtext.UtBlank(t, rows, el, Usedtext.UsOverflowY()) == 0) {
+                    if (Usedtext.UtWord(t, rows, el, Usedtext.UsOverflowY(), Kwtable.KwtOverflow()) != 0) {
+                        clips = 1;
+                    }
+                }
+            }
+            nome.Port.CellsPush(@out, clips);
+            many += clips;
+            b += 1;
+        }
+        return many;
+    }
     public static int LoPositionedRows(nome.Port.Cells boxes, byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, nome.Port.Cells wmd, nome.Port.Cells @fixed, nome.Port.Cells abs, nome.Port.Cells posn, nome.Port.Cells rel, nome.Port.Cells relpct) {
         // `nome.round`'s positioned arenas, from each box's `position`:
         // `posn` one cell a box (1 for any of the four positioned

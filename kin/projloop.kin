@@ -73,7 +73,7 @@
             [nome.footnote :refer [fn-record-count]]
             [nome.blocklayout :refer [bm-resolve-blocks bm-resolve-blocks-keep bm-complete-fragment-edges bm-atomic-pct-blocks]]
             [nome.tablelayout :refer [tl-prepare tl-raw-parts tl-widths]]
-            [nome.layoutfill :refer [lo-positioned-rows lo-grid-columns lo-layout-facts]]
+            [nome.layoutfill :refer [lo-overflow-clips lo-positioned-rows lo-grid-columns lo-layout-facts]]
             [nome.limits :refer [lk-rounds]]
             [nome.settle :refer [se-running se-settled se-cycling se-push
                                  se-status se-rounds se-winner se-holds se-cycle-length]]
@@ -83,7 +83,7 @@
                                 rd-bands-same rd-push-band-digests
                                 rd-propagate-breaks rd-flex-widths
                                 rd-grid-widths rd-shrink-inline-blocks rd-settle-shrunk
-                                rd-table-repeat-windows rd-column-rules rd-place-atomics rd-place-atomics-from rd-place-atomics-wm rd-fp-count rd-abs-pages rd-fixed-from
+                                rd-table-repeat-windows rd-column-rules rd-place-atomics rd-place-atomics-from rd-place-atomics-wm rd-fp-count rd-abs-pages rd-statics-later rd-fixed-from
                                 rd-inline-blocks rd-inline-blocks-from rd-statics rd-fixed rd-place-out
                                 rd-place-out rd-absolute rd-rel-percent
                                 rd-place-shift rd-progression rd-projection-progression]]
@@ -1733,6 +1733,9 @@
           (rd-place-out frags links oof placed)
           (rd-statics frags links boxes kids model posn lines heights facts
                       (new-cells) abs 1 mode)
+          (comment "D1491: and where that is past the parent's first fragment.")
+          (rd-statics-later frags links boxes kids model posn lines heights facts
+                            (new-cells) abs placed psizes next-room mode)
           (comment "D1447: AN INLINE'S RECTANGLE for the boxes whose containing")
           (comment "block it is (css-position-3 2.1), from the text pass's line")
           (comment "pieces and the flow's placements.")
@@ -1749,11 +1752,13 @@
           (comment "too (`flow` 1: a named page, `:nth()`, `:blank`, a footnote),")
           (comment "which made none; its pages past the flow have no frame of their")
           (comment "own and take the unnamed page's geometry.")
-          (let [^:mut ^I32 reach 0]
+          (let [^:mut ^I32 reach 0
+                ^Cells oclip (new-cells)]
+            (lo-overflow-clips boxes t rows oclip)
             (set reach (rd-abs-pages frags links results struts kidbuf oof oftok
                                      cands poi pob (new-cells) boxes kids facts
                                      model flts brk lines intr heights abs posn
-                                     psizes inline first-room next-room mode dir))
+                                     oclip psizes inline first-room next-room mode dir))
             (rd-place-out frags links oof placed)
             (if (> reach used)
               (do (if (== flow 1)

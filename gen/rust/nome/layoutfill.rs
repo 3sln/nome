@@ -473,6 +473,36 @@ pub(crate) fn lo_out_row(t: &[u8], rows: &mut crate::port::Cells, lens: &mut cra
     crate::port::cells_push(into, wm_ltr());
     return 0;
 }
+pub fn lo_overflow_clips(boxes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // D1491: one cell a box, 1 where its element's `overflow-x` or
+    // `overflow-y` is not `visible` (`clip`, or one that scrolls:
+    // css-overflow-3 3, its descendants' overflow is clipped to it),
+    // else nought. Answers how many clip.
+    crate::port::cells_drop(out, 0);
+    let n: i32 = bx_count(boxes);
+    let mut many: i32 = 0;
+    let mut b: i32 = 0;
+    while b < n {
+        let el: i32 = bx_at(boxes, b, bf_el());
+        let mut clips: i32 = 0;
+        if el >= 0 {
+            if ut_blank(t, rows, el, us_overflow_x()) == 0 {
+                if ut_word(t, rows, el, us_overflow_x(), kwt_overflow()) != 0 {
+                    clips = 1;
+                }
+            }
+            if ut_blank(t, rows, el, us_overflow_y()) == 0 {
+                if ut_word(t, rows, el, us_overflow_y(), kwt_overflow()) != 0 {
+                    clips = 1;
+                }
+            }
+        }
+        crate::port::cells_push(out, clips);
+        many += clips;
+        b += 1;
+    }
+    return many;
+}
 pub fn lo_positioned_rows(boxes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, mut fixed: &mut crate::port::Cells, mut abs: &mut crate::port::Cells, mut posn: &mut crate::port::Cells, mut rel: &mut crate::port::Cells, mut relpct: &mut crate::port::Cells) -> i32 {
     // `nome.round`'s positioned arenas, from each box's `position`:
     // `posn` one cell a box (1 for any of the four positioned

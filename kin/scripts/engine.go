@@ -2192,6 +2192,58 @@ func main() {
         check("D1449 vertical line: (control) an empty one already was",one(vl+`<span style="display:inline-block;width:10px;height:10px;background:blue"></span>x</div>`),"p0 [24000,640,640,640]")
     }
 
+    // D1491 (B25): ABSOLUTE BOXES IN A FRAGMENTED FLOW (css-break-3 2.1,
+    // css-position-3 3.1: positioned as if the flow had not broken, then
+    // drawn in the fragmentainer that position falls in). 200px pages
+    // (12800 LU), 400px wide; blue fills x,y,w,h per page. (1) NESTED: a box
+    // whose containing block is itself an absolute box was drawn on its
+    // containing block's page past the foot, and never continued; now it
+    // goes on the page it reaches, and one taller than a page is laid out
+    // again on the next ones against its own containing block's padding box
+    // (x 10+10 border+20 = 40px, width 100-20 = 80px; 350px from 100px down
+    // spans three pages). (2) THE STATIC POSITION past the parent's first
+    // fragment: after a 300px block that broke, the box is on page two 100px
+    // down (it was at that page's top); in a relative containing block that
+    // broke, the same; on a paragraph's eighth 30px line, page two's second
+    // (six lines a page), 30px down (the unbroken run's 210px put it 10px
+    // down). (3) MULTICOL: a containing block split across two columns of
+    // 100px puts `top:120px` in column two, 20px down and a column (200px)
+    // along (it kept column one's x); a static position after a 150px
+    // sibling is column two's start, 210px along with a 20px gap, 50px down
+    // (it was column one's foot). Controls: a nested box inside its page,
+    // one in an `overflow: clip` box (wpt abspos-in-clipped-overflow-print:
+    // one page), a static position in column one.
+    {
+        e:=mustNome(nomeapi.New(nomeapi.NewConfig()))
+        med:=nomeapi.Medium{Inline:25600,FirstRoom:12800,NextRoom:12800,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
+        doc:=func(body string) *nomeapi.Document { return mustNome(e.Expand(`<style>body{margin:0}p{margin:0}.b{background:blue}.r{background:red}</style>`+body)) }
+        shots:=func(body string) string {
+            d:=doc(body);mustNome(d.Resolve(e));pr:=mustNome(e.Project(d,med));all:=[]string{fmt.Sprint(pr.Pages())}
+            for pg:=int32(0);pg<pr.Pages();pg++ {
+                t:=port.NewCells();pr.DisplayList(e,d,pg,t);var out []string
+                for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
+                    if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=-16776961 {continue}
+                    p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
+                    for k:=int32(1);k<4;k++ {x,y:=port.CellsAt(t,p+2+k*2),port.CellsAt(t,p+3+k*2);if x<x0 {x0=x};if y<y0 {y0=y};if x>x1 {x1=x};if y>y1 {y1=y}}
+                    out=append(out,fmt.Sprint(x0,",",y0,",",x1-x0,",",y1-y0))
+                }
+                all=append(all,fmt.Sprint("p",pg," [",strings.Join(out," "),"]"))
+            }
+            return strings.Join(all," ")
+        }
+        box:=`<div class=b style="position:absolute;width:10px;height:10px"></div>`
+        check("D1491 nested abspos: a box in an absolute box goes on the page it reaches",shots(`<p style="height:10px"></p><div style="position:absolute;top:0;left:0;width:100px"><div class=b style="position:absolute;top:250px;left:20px;width:10px;height:20px"></div></div>`),"2 p0 [] p1 [1280,3200,640,1280]")
+        check("D1491 nested abspos: one taller than a page continues against its containing block",shots(`<div style="position:absolute;top:100px;left:10px;width:100px;border-left:10px solid green"><div class=b style="position:absolute;top:0;left:20px;right:0;height:350px"></div></div>`),"3 p0 [2560,6400,5120,22400] p1 [2560,-6400,5120,22400] p2 [2560,-19200,5120,22400]")
+        check("D1491 nested abspos: (control) one inside its page stays",shots(`<div style="position:absolute;top:0;left:0;width:100px"><div class=b style="position:absolute;top:50px;left:20px;width:10px;height:20px"></div></div>`),"1 p0 [1280,3200,640,1280]")
+        check("D1491 nested abspos: (control) none past a containing block that clips",shots(`<div style="position:absolute;overflow:clip;width:10px;height:10px"><div class=b style="position:absolute;top:0;width:10px;height:350px"></div></div>`),"1 p0 [0,0,640,22400]")
+        check("D1491 static position: past a block that broke, on the page it ends on",shots(`<div class=r style="height:300px"></div>`+box),"2 p0 [] p1 [0,6400,640,640]")
+        check("D1491 static position: in a relative containing block that broke",shots(`<div style="position:relative"><div class=r style="height:300px"></div><div class=b style="position:absolute;left:20px;width:10px;height:10px"></div></div>`),"2 p0 [] p1 [1280,6400,640,640]")
+        check("D1491 static position: on a line page two holds",shots(`<p style="line-height:30px;orphans:1;widows:1">a<br>a<br>a<br>a<br>a<br>a<br>a<br><span class=b style="position:absolute;width:10px;height:10px"></span>z</p>`),"2 p0 [] p1 [0,1920,640,640]")
+        check("D1491 multicol: a containing block split across columns takes its box to column two",shots(`<div style="columns:2;column-gap:0;column-fill:auto;height:100px"><div style="position:relative;height:150px"><div class=b style="position:absolute;top:120px;left:10px;width:10px;height:10px"></div></div></div>`),"1 p0 [13440,1280,640,640]")
+        check("D1491 multicol: a static position after a sibling that broke is column two's",shots(`<div style="columns:2;column-gap:20px;column-fill:auto;height:100px"><div class=r style="height:150px"></div>`+box+`</div>`),"1 p0 [13440,3200,640,640]")
+        check("D1491 multicol: (control) a static position in column one",shots(`<div style="columns:2;column-gap:20px;column-fill:auto;height:100px"><div class=r style="height:50px"></div>`+box+`<div style="height:100px"></div></div>`),"1 p0 [0,3200,640,640]")
+    }
+
     // D1452 (B25, P8.1): (1) A FINISHED ITEM OF A SPLIT ROW IS NOUGHT TALL ON
     // THE CONTINUATION (css-break-3 4.4: its specified height was the first
     // fragment's to consume; D1449's finding): a 60px item beside one split
