@@ -45,6 +45,7 @@ import (
 	"nome/extension"
 	"nome/hyphenreg"
 	"nome/impose"
+	"nome/layoutfill"
 	"nome/limits"
 	"nome/paintfill"
 	"nome/pdfjob"
@@ -680,6 +681,8 @@ func init() {
 	port.FontJob = emitloop.EpFontJob
 	// PP3 (D1487): the paint-row jobs' unit.
 	port.RowsJob = paintfill.PfRowsJob
+	// PP5 (D1501): the layout-facts jobs' unit.
+	port.FactsJob = layoutfill.LoFactsJob
 	// PP4 (D1496): the text pass's paragraph jobs' unit.
 	port.TextJob = textpass.TpLiftJob
 	port.HyphenationMerge = func(first, then []byte) []byte {

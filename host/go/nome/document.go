@@ -253,7 +253,7 @@ type Document struct {
 	// Resolve and read by the computed-text table and the PDF writer.
 	profiles *port.Cells
 	utSeen          *port.Cells    // `su-intern`'s chains
-	utShare         [4]*port.Cells // `nome.styleshare`'s arenas over it (D1091)
+	utShare         [5]*port.Cells // `nome.styleshare`'s arenas over it (D1091), then `su-fill`'s footer key (D1500)
 	utSizes, utLens *port.Cells
 }
 
@@ -2112,15 +2112,15 @@ func (d *Document) used() ([]byte, *port.Cells) {
 		d.utRows, d.utSeen, d.utb = port.NewCells(), port.NewCells(),
 			port.NewBytes()
 		d.utSizes, d.utLens = port.NewCells(), port.NewCells()
-		d.utShare = [4]*port.Cells{port.NewCells(), port.NewCells(),
-			port.NewCells(), port.NewCells()}
+		d.utShare = [5]*port.Cells{port.NewCells(), port.NewCells(),
+			port.NewCells(), port.NewCells(), port.NewCells()}
 	}
 	sy := d.utShare
 	if d.profiles == nil {
 		d.profiles = port.NewCells()
 	}
 	substitute.SuFill(d.style, d.styleIndex, d.Nodes, d.cnames, d.ctext, d.cdt,
-		d.cw[3], d.cw[4], d.utb, d.utRows, d.utSeen, sy[0], sy[1], sy[2], sy[3], d.profiles)
+		d.cw[3], d.cw[4], d.utb, d.utRows, d.utSeen, sy[0], sy[1], sy[2], sy[3], d.profiles, sy[4])
 	if unitfaces.UfSettleWanted(d.utb.V, d.utRows, d.utSizes, d.Nodes, d.vp) == 1 {
 		d.withFaces(func() {
 			faces, fdesc, fspan := d.faceTable()

@@ -682,9 +682,11 @@ public sealed class Document {
     // Kin's viewport arena (`nome.cssvalues`' `vp-set`, D1226).
     private readonly nome.Port.Cells vp = nome.Port.NewCells();
     private readonly nome.Port.Cells utLens = nome.Port.NewCells();
-    // `nome.styleshare`'s four arenas over the table (D1091).
+    // `nome.styleshare`'s four arenas over the table (D1091), then
+    // `su-fill`'s footer key (D1500).
     private readonly nome.Port.Cells[] utShare = {nome.Port.NewCells(),
-        nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells()};
+        nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+        nome.Port.NewCells()};
 
     // Every `@font-face` the document declares, fetched and unwrapped, in the
     // order it declared them.
@@ -1536,7 +1538,7 @@ public sealed class Document {
                 < nome.Dom.NodeCount(Nodes)) {
             nome.Substitute.SuFill(Style, StyleIndex, Nodes, Cnames, Ctext, cdt,
                 cw[3], cw[4], utb, utRows, utSeen, utShare[0], utShare[1],
-                utShare[2], utShare[3], profiles);
+                utShare[2], utShare[3], profiles, utShare[4]);
             utText = nome.Port.BytesBlob(utb);
         }
         if (nome.Unitfaces.UfSettleWanted(utText, utRows, utSizes, Nodes, vp) != 1) {

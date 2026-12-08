@@ -675,6 +675,64 @@ func TextEach(lifted *Cells, t []byte, faces [][]byte, root, rmode, units int32,
 	return 1
 }
 
+// FactsJob is `nome.layoutfill`'s `lo-facts-job`, set by the engine layer
+// (PP5, D1501). Nil leaves `FactsEach` answering 0, and kin runs the units
+// itself (or, asked first, the loop).
+var FactsJob func(boxes, kids, nodes, source, rows, sizes, lens, imgs, wmd, present, parents *Cells, t []byte, dims *Cells, i int32, rec *Cells) int32
+
+// @kin:link:form:facts-inputs: {:template "port.FactsInputs({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}, {8}, {9})" :import "nome/port" :arity 10}
+//
+// FactsInputs hands `FactsEach` its first ten read-only inputs (a form takes
+// at most ten arguments). Kept on the calling thread's execution frame;
+// outside one it keeps nothing, and `FactsEach` answers 0.
+func FactsInputs(boxes, kids, nodes, source, rows, sizes, lens, imgs, wmd, present *Cells) int32 {
+	if frame := currentFrame(); frame != nil {
+		frame.factsInputs = []*Cells{boxes, kids, nodes, source, rows, sizes, lens, imgs, wmd, present}
+	}
+	return 0
+}
+
+// @kin:link:form:facts-each: {:template "port.FactsEach({0}, {1}, {2}, {3}, {4}, {5})" :import "nome/port" :arity 6}
+//
+// FactsEach is PP5's job form (D1501): `units` runs of boxes, each one's
+// layout facts and box-model rows made by `lo-facts-job` as an independent
+// unit through the running executor (`ParallelFor`), appended to `recs` IN
+// UNIT ORDER with each record's (start, length) pushed to `rspans`. Its first
+// ten inputs came from `FactsInputs`; all are shared and only read, and a
+// unit's record is its own. Answers 1, or 0 when no job is registered,
+// nothing was handed over or the executor is serial. A negative `units` only
+// asks whether it would run jobs (1) or not (0): with the serial default
+// kin's loop is the byte reference and nothing is planned.
+func FactsEach(parents *Cells, t []byte, dims *Cells, units int32, recs, rspans *Cells) int32 {
+	if units < 0 {
+		if FactsJob != nil && ParallelConfigured() {
+			return 1
+		}
+		return 0
+	}
+	frame := currentFrame()
+	if frame == nil {
+		return 0
+	}
+	in := frame.factsInputs
+	frame.factsInputs = nil
+	if FactsJob == nil || len(in) != 10 || !ParallelConfigured() {
+		return 0
+	}
+	n := int(units)
+	outs := make([][]int32, n)
+	ParallelFor(n, func(i int) {
+		rec := NewCells()
+		FactsJob(in[0], in[1], in[2], in[3], in[4], in[5], in[6], in[7], in[8], in[9], parents, t, dims, int32(i), rec)
+		outs[i] = rec.V
+	})
+	for _, o := range outs {
+		rspans.V = append(rspans.V, int32(len(recs.V)), int32(len(o)))
+		recs.V = append(recs.V, o...)
+	}
+	return 1
+}
+
 // TaskRun runs n independent units through `ParallelFor` and answers their
 // results IN SUBMISSION ORDER.
 //
@@ -720,6 +778,8 @@ type executionFrame struct {
 	tapeInputs []*Cells
 	// textInputs is `TextInputs`' hand-over to the next `TextEach` (PP4).
 	textInputs []*Cells
+	// factsInputs is `FactsInputs`' hand-over to the next `FactsEach` (PP5).
+	factsInputs []*Cells
 }
 
 // Hyphenation is an engine's registry blob (B15), built when a paragraph

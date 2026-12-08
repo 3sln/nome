@@ -1460,8 +1460,165 @@ func loTableWrapper(boxes *port.Cells, kids *port.Cells, b int32) int32 {
 	return 0
 }
 
+func LoFactBoxes() int32 {
+	return 2048
+}
+
+func LoFactsBox(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, source *port.Cells, present *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, imgs *port.Cells, wmd *port.Cells, parents *port.Cells, names *port.Cells, text *port.Cells, toks *port.Cells, b int32, first int32, rootBox int32, root int32, facts *port.Cells, model *port.Cells) int32 {
+	parentsV := parents.V
+	// Box `b`'s facts and model rows, appended: an anonymous box's
+	// (an in-flow block, or a flex or grid item's cells), else
+	// `lo-facts-row`'s. The arenas' rows start at box `first`.
+	var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+	var isroot int32 = 0
+	if b == rootBox {
+		isroot = 1
+	}
+	if el < 0 {
+		blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, sizing.SzAuto(), sizing.SzAuto())
+		adjoin.AfPush(facts, 1, 1, loTableWrapper(boxes, kids, b), 0, 0, 1, 0, 1, 0, 0, isroot, 0)
+		var up int32 = parentsV[b]
+		if up >= 0 {
+			if boxtree.BxAt(boxes, up, boxtree.BfInner()) >= display.ItFlex() {
+				if boxtree.BxAt(boxes, up, boxtree.BfInner()) <= display.ItGrid() {
+					if boxtree.BxAt(boxes, up, boxtree.BfEl()) >= 0 {
+						loAnonItem(t, rows, boxtree.BxAt(boxes, up, boxtree.BfEl()), b-first, model)
+					}
+				}
+			}
+		}
+	} else {
+		loFactsRow(boxes, nodes, source, present, t, rows, sizes, lens, imgs, wmd, names, text, toks, b, el, isroot, root, facts, model)
+	}
+	return b
+}
+
+func LoFactsJob(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, source *port.Cells, rows *port.Cells, sizes *port.Cells, lens *port.Cells, imgs *port.Cells, wmd *port.Cells, present *port.Cells, parents *port.Cells, t []byte, dims *port.Cells, i int32, rec *port.Cells) int32 {
+	dimsV := dims.V
+	// Unit `i`: boxes `i * per` up to the next unit's first (`dims` is
+	// the root box, the root element and `per`), their model rows, their
+	// facts rows and the boxes whose grid lines intern, each part as
+	// `[n cells...]` in `rec`. Its grid-name pair and token scratch are
+	// its own and thrown away. The pair is emptied before each box, so
+	// a box interned a name exactly when the pair is not empty after it
+	// (`tg-intern` on an empty pair always appends): only those boxes'
+	// rows depend on what the boxes before them named.
+	port.CellsDrop(rec, 0)
+	var per int32 = dimsV[2]
+	var b0 int32 = i * per
+	var b1 int32 = (i * per) + per
+	var model *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var listed *port.Cells = port.NewCells()
+	var names *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var toks *port.Cells = port.NewCells()
+	var b int32 = 0
+	if b1 > boxtree.BxCount(boxes) {
+		b1 = boxtree.BxCount(boxes)
+	}
+	b = b0
+	for b < b1 {
+		port.CellsDrop(names, 0)
+		port.CellsDrop(text, 0)
+		LoFactsBox(boxes, kids, nodes, source, present, t, rows, sizes, lens, imgs, wmd, parents, names, text, toks, b, b0, dimsV[0], dimsV[1], facts, model)
+		if (port.CellsLen(names) > 0) || (port.CellsLen(text) > 0) {
+			port.CellsPush(listed, b)
+		}
+		b += 1
+	}
+	port.CellsPush(rec, port.CellsLen(model))
+	port.CellsAppend(rec, model, 0, port.CellsLen(model))
+	port.CellsPush(rec, port.CellsLen(facts))
+	port.CellsAppend(rec, facts, 0, port.CellsLen(facts))
+	port.CellsPush(rec, port.CellsLen(listed))
+	port.CellsAppend(rec, listed, 0, port.CellsLen(listed))
+	return 0
+}
+
+func loFactsCopyRow(from *port.Cells, to *port.Cells, at int32, stride int32) int32 {
+	fromV := from.V
+	toV := to.V
+	// `from`'s first row over `to`'s row `at`.
+	var k int32 = 0
+	for k < stride {
+		toV[(at*stride)+k] = fromV[k]
+		k += 1
+	}
+	return at
+}
+
+func LoFactsUnits(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, source *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, imgs *port.Cells, wmd *port.Cells, present *port.Cells, parents *port.Cells, names *port.Cells, text *port.Cells, toks *port.Cells, rootBox int32, root int32, per int32, ask int32, facts *port.Cells, model *port.Cells) int32 {
+	// Every box's rows as `lo-layout-facts`'s loop appends them, cell
+	// for cell, made `per` boxes a job through the host's executor
+	// (`facts-each`) and joined in box order; a host with no job
+	// registered answers 0 and the units run here, one after another.
+	// With `ask` 1 the host is asked first whether it would run jobs at
+	// all, and a no -- the serial default -- or fewer than two units
+	// answers 0 having done nothing: the caller's loop is the
+	// reference. So do arenas that already hold rows, which the loop
+	// numbers from nought. Answers 1 when the rows were made here.
+	var n int32 = boxtree.BxCount(boxes)
+	var units int32 = (n + (per - 1)) / per
+	var dims *port.Cells = port.NewCells()
+	var recs *port.Cells = port.NewCells()
+	var rspans *port.Cells = port.NewCells()
+	var rec *port.Cells = port.NewCells()
+	var fa *port.Cells = port.NewCells()
+	var mo *port.Cells = port.NewCells()
+	if (port.CellsLen(facts) > 0) || (port.CellsLen(model) > 0) {
+		return 0
+	}
+	if ask == 1 {
+		if units < 2 {
+			return 0
+		}
+		if port.FactsEach(parents, t, dims, -1, recs, rspans) == 0 {
+			return 0
+		}
+	}
+	port.CellsPush(dims, rootBox)
+	port.CellsPush(dims, root)
+	port.CellsPush(dims, per)
+	port.FactsInputs(boxes, kids, nodes, source, rows, sizes, lens, imgs, wmd, present)
+	if port.FactsEach(parents, t, dims, units, recs, rspans) == 0 {
+		var u int32 = 0
+		for u < units {
+			LoFactsJob(boxes, kids, nodes, source, rows, sizes, lens, imgs, wmd, present, parents, t, dims, u, rec)
+			port.CellsPush(rspans, port.CellsLen(recs))
+			port.CellsPush(rspans, port.CellsLen(rec))
+			port.CellsAppend(recs, rec, 0, port.CellsLen(rec))
+			u += 1
+		}
+	}
+	var j int32 = 0
+	for j < units {
+		var at int32 = port.CellsAt(rspans, 2*j)
+		var nm int32 = port.CellsAt(recs, at)
+		var fat int32 = (at + 1) + nm
+		var nf int32 = port.CellsAt(recs, fat)
+		var dat int32 = (fat + 1) + nf
+		var nd int32 = port.CellsAt(recs, dat)
+		var q int32 = 0
+		port.CellsAppend(model, recs, at+1, nm)
+		port.CellsAppend(facts, recs, fat+1, nf)
+		// The listed boxes again, in box order, with the document's
+		// grid-name pair: the only place a name is interned.
+		for q < nd {
+			var db int32 = port.CellsAt(recs, (dat+1)+q)
+			port.CellsDrop(fa, 0)
+			port.CellsDrop(mo, 0)
+			LoFactsBox(boxes, kids, nodes, source, present, t, rows, sizes, lens, imgs, wmd, parents, names, text, toks, db, db, rootBox, root, fa, mo)
+			loFactsCopyRow(fa, facts, db, adjoin.AfStride())
+			loFactsCopyRow(mo, model, db, tabledata.TdModelStride())
+			q += 1
+		}
+		j += 1
+	}
+	return 1
+}
+
 func LoLayoutFacts(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, source *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, imgs *port.Cells, wmd *port.Cells, names *port.Cells, text *port.Cells, toks *port.Cells, rootBox int32, root int32, facts *port.Cells, model *port.Cells) int32 {
-	kidsV := kids.V
 	// `nome.adjoin`'s facts and `nome.blocklayout`'s box model, one
 	// row each a box -- every host's `LayoutFacts`. An anonymous box is
 	// an in-flow block with no edges and auto sizes. Otherwise, in the
@@ -1502,7 +1659,7 @@ func LoLayoutFacts(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, sourc
 		var kk int32 = 0
 		if kf >= 0 {
 			for kk < kc {
-				var kid int32 = kidsV[kf+kk]
+				var kid int32 = port.CellsAt(kids, kf+kk)
 				if (kid >= 0) && (kid < n) {
 					port.CellsSet(parents, kid, d)
 				}
@@ -1519,29 +1676,13 @@ func LoLayoutFacts(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, sourc
 		b += 1
 	}
 	b = 0
-	for b < n {
-		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
-		var isroot int32 = 0
-		if b == rootBox {
-			isroot = 1
+	// PP5 (D1501): every `lo-fact-boxes` boxes an independent job when
+	// the host would run them; else the loop, one box after another.
+	if LoFactsUnits(boxes, kids, nodes, source, t, rows, sizes, lens, imgs, wmd, present, parents, names, text, toks, rootBox, root, LoFactBoxes(), 1, facts, model) == 0 {
+		for b < n {
+			LoFactsBox(boxes, kids, nodes, source, present, t, rows, sizes, lens, imgs, wmd, parents, names, text, toks, b, 0, rootBox, root, facts, model)
+			b += 1
 		}
-		if el < 0 {
-			blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, sizing.SzAuto(), sizing.SzAuto())
-			adjoin.AfPush(facts, 1, 1, loTableWrapper(boxes, kids, b), 0, 0, 1, 0, 1, 0, 0, isroot, 0)
-			var up int32 = port.CellsAt(parents, b)
-			if up >= 0 {
-				if boxtree.BxAt(boxes, up, boxtree.BfInner()) >= display.ItFlex() {
-					if boxtree.BxAt(boxes, up, boxtree.BfInner()) <= display.ItGrid() {
-						if boxtree.BxAt(boxes, up, boxtree.BfEl()) >= 0 {
-							loAnonItem(t, rows, boxtree.BxAt(boxes, up, boxtree.BfEl()), b, model)
-						}
-					}
-				}
-			}
-		} else {
-			loFactsRow(boxes, nodes, source, present, t, rows, sizes, lens, imgs, wmd, names, text, toks, b, el, isroot, root, facts, model)
-		}
-		b += 1
 	}
 	loOrthogonal(boxes, nodes, imgs, t, rows, lens, wmd, parents, rootBox, facts, model)
 	loTableDirs(t, rows, wmd, boxes, parents, facts)

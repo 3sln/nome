@@ -219,3 +219,94 @@ func TestTokenSplicesDoNotRetokenize(t *testing.T) {
 	substitute.SuTokenAppend(left, right, 0, 3)
 	port.AssertEq(t, stSame(left, port.TextBlob("calc(2px")), 1, "nonmerging joins retain original bytes")
 }
+
+func stCellsSame(a *port.Cells, b *port.Cells) int32 {
+	aV := a.V
+	bV := b.V
+	// 1 when the two arenas hold the same cells.
+	if int32(len(aV)) != int32(len(bV)) {
+		return 0
+	}
+	var i int32 = 0
+	for i < int32(len(aV)) {
+		if aV[i] != bV[i] {
+			return 0
+		}
+		i += 1
+	}
+	return 1
+}
+
+func stCopy(from *port.Cells, to *port.Cells) int32 {
+	fromV := from.V
+	// `to` made a copy of `from`.
+	port.CellsDrop(to, 0)
+	var i int32 = 0
+	for i < int32(len(fromV)) {
+		port.CellsPush(to, fromV[i])
+		i += 1
+	}
+	return port.CellsLen(to)
+}
+
+func TestAFooterKeptIsTheFooterRebuilt(t *testing.T) {
+	var rules *port.Cells = port.NewCells()
+	var decls *port.Cells = port.NewCells()
+	var cnames *port.Cells = port.NewCells()
+	var ctext *port.Cells = port.NewCells()
+	var cdt *port.Bytes = port.NewBytes()
+	var cdx *port.Cells = port.NewCells()
+	var cdb *port.Cells = port.NewCells()
+	var style *port.Cells = port.NewCells()
+	var index *port.Cells = port.NewCells()
+	var nodes *port.Cells = port.NewCells()
+	var table *port.Bytes = port.NewBytes()
+	var rows *port.Cells = port.NewCells()
+	var seen *port.Cells = port.NewCells()
+	var byel *port.Cells = port.NewCells()
+	var share *port.Cells = port.NewCells()
+	var classes *port.Cells = port.NewCells()
+	var buckets *port.Cells = port.NewCells()
+	var profiles *port.Cells = port.NewCells()
+	var key *port.Cells = port.NewCells()
+	var built *port.Cells = port.NewCells()
+	var fresh *port.Cells = port.NewCells()
+	stSheet(port.TextBlob("div { border-image-source: url(a.png); color: red }"), rules, decls, cnames, ctext, cdt, cdx, cdb)
+	var html int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	var div int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	dom.AppendChild(nodes, html, div)
+	stRow(style, decls, div, 0)
+	stRow(style, decls, div, 1)
+	computed.SvIndex(style, index)
+	port.AssertEq(t, substitute.SuFill(style, index, nodes, cnames, ctext, cdt, cdx, cdb, table, rows, seen, byel, share, classes, buckets, profiles, key), 2, "the first call resolves both nodes")
+	port.AssertEq(t, port.CellsAt(rows, port.CellsLen(rows)-1), -1156001, "and ends the rows in a footer: the border-image rows")
+	port.AssertThat(t, port.CellsLen(key) > 0, "and keeps what it was built from")
+	stCopy(rows, built)
+	port.AssertEq(t, substitute.SuFill(style, index, nodes, cnames, ctext, cdt, cdx, cdb, table, rows, seen, byel, share, classes, buckets, profiles, key), 0, "a call with nothing new resolves nothing")
+	port.AssertEq(t, stCellsSame(rows, built), 1, "and leaves the rows as they were")
+	// The call it skipped: the same arenas, an empty key.
+	stCopy(key, fresh)
+	var none *port.Cells = port.NewCells()
+	port.AssertEq(t, substitute.SuFill(style, index, nodes, cnames, ctext, cdt, cdx, cdb, table, rows, seen, byel, share, classes, buckets, profiles, none), 0, "the rebuilding call resolves nothing either")
+	port.AssertEq(t, stCellsSame(rows, built), 1, "and rebuilds the footer cell for cell")
+	port.AssertEq(t, stCellsSame(none, fresh), 1, "and writes the same key")
+	// A footer rewritten in place (as `ul-settle` rewrites one) is
+	// not the footer the key was built from: rebuilt.
+	port.CellsSet(rows, port.CellsLen(rows)-4, 77)
+	substitute.SuFill(style, index, nodes, cnames, ctext, cdt, cdx, cdb, table, rows, seen, byel, share, classes, buckets, profiles, key)
+	port.AssertEq(t, stCellsSame(rows, built), 1, "a rewritten footer is rebuilt")
+	// A style row added for an element that has rows (the style
+	// arena's length moved, the DOM's did not): the footer is rebuilt
+	// and now holds the html's border-image rows too.
+	stRow(style, decls, html, 0)
+	computed.SvIndex(style, index)
+	substitute.SuFill(style, index, nodes, cnames, ctext, cdt, cdx, cdb, table, rows, seen, byel, share, classes, buckets, profiles, key)
+	port.AssertThat(t, port.CellsLen(rows) > port.CellsLen(built), "a moved style arena is rebuilt")
+	stCopy(rows, built)
+	// A DOM that grew is resolved and its footer remade.
+	var p int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	dom.AppendChild(nodes, div, p)
+	port.AssertEq(t, substitute.SuFill(style, index, nodes, cnames, ctext, cdt, cdx, cdb, table, rows, seen, byel, share, classes, buckets, profiles, key), 1, "the new node is resolved")
+	port.AssertThat(t, port.CellsLen(rows) > port.CellsLen(built), "its rows added")
+	port.AssertEq(t, port.CellsAt(rows, port.CellsLen(rows)-1), -1156001, "and the footer remade after them")
+}

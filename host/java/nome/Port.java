@@ -542,6 +542,59 @@ public final class Port {
         return 1;
     }
 
+    /** `nome.layoutfill`'s `lo-facts-job` (PP5, D1501), registered by the engine layer. */
+    @FunctionalInterface
+    public interface FactsJob {
+        int run(Cells boxes, Cells kids, Cells nodes, Cells source, Cells rows, Cells sizes, Cells lens, Cells imgs,
+                Cells wmd, Cells present, Cells parents, byte[] t, Cells dims, int i, Cells rec);
+    }
+
+    /** The registered layout-facts job; null leaves factsEach answering 0. */
+    public static volatile FactsJob factsJob;
+
+    /** factsInputs' hand-over to the next factsEach on this thread. */
+    private static final ThreadLocal<Cells[]> factsInputs = new ThreadLocal<>();
+
+    // @kin:link:form:facts-inputs: {:template "nome.Port.factsInputs({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}, {8}, {9})" :arity 10}
+    /** Hands factsEach its first ten read-only inputs (a form takes at most ten arguments). */
+    public static int factsInputs(Cells boxes, Cells kids, Cells nodes, Cells source, Cells rows, Cells sizes,
+                                  Cells lens, Cells imgs, Cells wmd, Cells present) {
+        factsInputs.set(new Cells[] {boxes, kids, nodes, source, rows, sizes, lens, imgs, wmd, present});
+        return 0;
+    }
+
+    // @kin:link:form:facts-each: {:template "nome.Port.factsEach({0}, {1}, {2}, {3}, {4}, {5})" :arity 6}
+    /**
+     * PP5's job form (D1501): `units` runs of boxes, each one's layout facts
+     * and box-model rows made by `lo-facts-job` as an independent unit
+     * through the running executor (parFor), appended to `recs` IN UNIT
+     * ORDER with each record's (start, length) pushed to `rspans`. The first
+     * ten inputs came from factsInputs; all are shared and only read.
+     * Answers 1, or 0 when no job is registered, nothing was handed over or
+     * the executor is serial. A negative `units` only asks whether it would
+     * run jobs.
+     */
+    public static int factsEach(Cells parents, byte[] t, Cells dims, int units, Cells recs, Cells rspans) {
+        if (units < 0) return factsJob != null && parallelConfigured() ? 1 : 0;
+        Cells[] in = factsInputs.get();
+        factsInputs.remove();
+        FactsJob j = factsJob;
+        if (j == null || in == null || !parallelConfigured()) return 0;
+        int n = Math.max(0, units);
+        int[][] outs = new int[n][];
+        parFor(n, i -> {
+            Cells rec = new Cells();
+            j.run(in[0], in[1], in[2], in[3], in[4], in[5], in[6], in[7], in[8], in[9], parents, t, dims, i, rec);
+            outs[i] = java.util.Arrays.copyOf(rec.v, rec.n);
+        });
+        for (int[] o : outs) {
+            cellsPush(rspans, recs.n);
+            cellsPush(rspans, o.length);
+            for (int b : o) cellsPush(recs, b);
+        }
+        return 1;
+    }
+
     /** `nome.emitloop`'s `ep-font-job` (PP3, D1481), registered by the engine layer. */
     @FunctionalInterface
     public interface FontJob {

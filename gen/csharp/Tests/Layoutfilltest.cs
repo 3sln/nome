@@ -358,4 +358,99 @@ public static class Layoutfilltest {
         nome.Port.AssertEq(nome.Port.CellsAt(disp, 4 * Display.DpSize()), Display.OtInline(), "the content pass's image node is an atomic inline");
         nome.Port.AssertEq(nome.Port.CellsAt(disp, (4 * Display.DpSize()) + 1), Display.ItFlowRoot(), "with a flow-root inside");
     }
+    internal static int SameCells(nome.Port.Cells a, nome.Port.Cells b) {
+        if (nome.Port.CellsLen(a) != nome.Port.CellsLen(b)) {
+            return 0;
+        }
+        int i = 0;
+        while (i < nome.Port.CellsLen(a)) {
+            if (nome.Port.CellsAt(a, i) != nome.Port.CellsAt(b, i)) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    [Xunit.Fact]
+    public static void TestFactsByBoxRangeAreTheLoopsRows() {
+        byte[] txt = nome.Port.TextBlob("blockleftbothhiddenborder-boxautocolumn denseabsoluterightcenteralphabeta");
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells rows = nome.Port.NewCells();
+        nome.Port.Cells sizes = nome.Port.NewCells();
+        nome.Port.Cells lens = nome.Port.NewCells();
+        nome.Port.Cells imgs = nome.Port.NewCells();
+        nome.Port.Cells wmd = nome.Port.NewCells();
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells present = nome.Port.NewCells();
+        nome.Port.Cells parents = nome.Port.NewCells();
+        nome.Port.Cells toks = nome.Port.NewCells();
+        nome.Port.Cells names = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells unames = nome.Port.NewCells();
+        nome.Port.Cells utext = nome.Port.NewCells();
+        nome.Port.Cells ufacts = nome.Port.NewCells();
+        nome.Port.Cells umodel = nome.Port.NewCells();
+        Family(nodes);
+        Blank(rows, 3);
+        Put(rows, 0, Usedtext.UsDisplay(), 0, 5);
+        Put(rows, 0, Usedtext.UsJustifyItems(), 58, 6);
+        Put(rows, 1, Usedtext.UsFloat(), 5, 4);
+        Put(rows, 1, Usedtext.UsClear(), 9, 4);
+        Put(rows, 1, Usedtext.UsOverflowX(), 13, 6);
+        Put(rows, 1, Usedtext.UsBoxSizing(), 19, 10);
+        Put(rows, 1, Usedtext.UsJustifySelf(), 29, 4);
+        Put(rows, 1, Usedtext.UsGridAutoFlow(), 33, 12);
+        Put(rows, 1, Usedtext.UsGridColumnStart(), 64, 5);
+        Put(rows, 2, Usedtext.UsPosition(), 45, 8);
+        Put(rows, 2, Usedtext.UsFloat(), 53, 5);
+        Put(rows, 2, Usedtext.UsGridRowEnd(), 69, 4);
+        nome.Port.CellsPush(wmd, 0);
+        nome.Port.CellsPush(wmd, Wm.WmRtl());
+        nome.Port.CellsPush(wmd, 0);
+        nome.Port.CellsPush(wmd, 0);
+        nome.Port.CellsPush(wmd, 0);
+        nome.Port.CellsPush(wmd, 0);
+        nome.Port.CellsPush(present, 1);
+        nome.Port.CellsPush(present, 1);
+        nome.Port.CellsPush(present, 1);
+        int b = 0;
+        while (b < 4) {
+            if (b < 3) {
+                nome.Port.CellsPush(boxes, b);
+            } else {
+                nome.Port.CellsPush(boxes, -1);
+            }
+            nome.Port.CellsPush(boxes, Display.OtBlock());
+            if (b == 0) {
+                nome.Port.CellsPush(boxes, Display.ItFlex());
+            } else {
+                nome.Port.CellsPush(boxes, Display.ItFlow());
+            }
+            nome.Port.CellsPush(boxes, -1);
+            nome.Port.CellsPush(boxes, -1);
+            nome.Port.CellsPush(boxes, 0);
+            nome.Port.CellsPush(boxes, -1);
+            if (b == 3) {
+                nome.Port.CellsPush(parents, 0);
+            } else {
+                nome.Port.CellsPush(parents, -1);
+            }
+            b += 1;
+        }
+        int k = 0;
+        while (k < 4) {
+            Layoutfill.LoFactsBox(boxes, kids, nodes, nome.Port.NewCells(), present, txt, rows, sizes, lens, imgs, wmd, parents, names, text, toks, k, 0, 0, 1024, facts, model);
+            k += 1;
+        }
+        nome.Port.AssertThat(nome.Port.CellsLen(names) > 0, "the loop interned the names");
+        nome.Port.AssertEq(Layoutfill.LoFactsUnits(boxes, kids, nodes, nome.Port.NewCells(), txt, rows, sizes, lens, imgs, wmd, present, parents, unames, utext, toks, 0, 1024, 1, 1, ufacts, umodel), 0, "asked first, a host with no job runs nothing");
+        nome.Port.AssertEq(Layoutfill.LoFactsUnits(boxes, kids, nodes, nome.Port.NewCells(), txt, rows, sizes, lens, imgs, wmd, present, parents, unames, utext, toks, 0, 1024, 1, 0, ufacts, umodel), 1, "not asked, the units run here");
+        nome.Port.AssertEq(SameCells(ufacts, facts), 1, "the facts rows, cell for cell");
+        nome.Port.AssertEq(SameCells(umodel, model), 1, "the model rows, cell for cell");
+        nome.Port.AssertEq(SameCells(unames, names), 1, "the names, interned in box order");
+        nome.Port.AssertEq(SameCells(utext, text), 1, "and their text");
+    }
 }

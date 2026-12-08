@@ -502,6 +502,56 @@ public static class Port {
         return 1;
     }
 
+    /// `nome.layoutfill`'s `lo-facts-job` (PP5, D1501), registered by the engine layer.
+    public delegate int FactsJobFn(Cells boxes, Cells kids, Cells nodes, Cells source, Cells rows, Cells sizes,
+                                   Cells lens, Cells imgs, Cells wmd, Cells present, Cells parents, byte[] t,
+                                   Cells dims, int i, Cells rec);
+
+    /// The registered layout-facts job; null leaves FactsEach answering 0.
+    public static volatile FactsJobFn FactsJob;
+
+    /// FactsInputs' hand-over to the next FactsEach on this thread.
+    [System.ThreadStatic] private static Cells[] factsInputs;
+
+    // @kin:link:form:facts-inputs: {:template "nome.Port.FactsInputs({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}, {8}, {9})" :arity 10}
+    /// Hands FactsEach its first ten read-only inputs (a form takes at most ten arguments).
+    public static int FactsInputs(Cells boxes, Cells kids, Cells nodes, Cells source, Cells rows, Cells sizes,
+                                  Cells lens, Cells imgs, Cells wmd, Cells present) {
+        factsInputs = new[] { boxes, kids, nodes, source, rows, sizes, lens, imgs, wmd, present };
+        return 0;
+    }
+
+    // @kin:link:form:facts-each: {:template "nome.Port.FactsEach({0}, {1}, {2}, {3}, {4}, {5})" :arity 6}
+    /// PP5's job form (D1501): `units` runs of boxes, each one's layout facts
+    /// and box-model rows made by `lo-facts-job` as an independent unit
+    /// through the running executor (ParFor), appended to `recs` IN UNIT
+    /// ORDER with each record's (start, length) pushed to `rspans`. The first
+    /// ten inputs came from FactsInputs; all are shared and only read.
+    /// Answers 1, or 0 when no job is registered, nothing was handed over or
+    /// the executor is serial. A negative `units` only asks whether it would
+    /// run jobs.
+    public static int FactsEach(Cells parents, byte[] t, Cells dims, int units, Cells recs, Cells rspans) {
+        if (units < 0) return FactsJob != null && ParallelConfigured() ? 1 : 0;
+        var inp = factsInputs;
+        factsInputs = null;
+        var j = FactsJob;
+        if (j == null || inp == null || !ParallelConfigured()) return 0;
+        int n = System.Math.Max(0, units);
+        var outs = new int[n][];
+        ParFor(n, i => {
+            var rec = new Cells();
+            j(inp[0], inp[1], inp[2], inp[3], inp[4], inp[5], inp[6], inp[7], inp[8], inp[9], parents, t, dims, i, rec);
+            outs[i] = new int[rec.N];
+            System.Array.Copy(rec.V, outs[i], rec.N);
+        });
+        foreach (var o in outs) {
+            CellsPush(rspans, recs.N);
+            CellsPush(rspans, o.Length);
+            foreach (int b in o) CellsPush(recs, b);
+        }
+        return 1;
+    }
+
     /// `nome.emitloop`'s `ep-font-job` (PP3, D1481), registered by the engine layer.
     public delegate int FontJobFn(byte[][] faces, Cells keeps, Cells kspan, Cells uni, int flate, int f, Cells rec);
 

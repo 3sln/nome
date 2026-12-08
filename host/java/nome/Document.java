@@ -127,9 +127,11 @@ public final class Document {
     // Kin's viewport arena (`nome.cssvalues`' `vp-set`, D1226).
     final nome.Port.Cells vp = nome.Port.newCells();
     private final nome.Port.Cells utLens = nome.Port.newCells();
-    /// `nome.styleshare`'s four arenas over the table (D1091).
+    /// `nome.styleshare`'s four arenas over the table (D1091), then
+    /// `su-fill`'s footer key (D1500).
     private final nome.Port.Cells[] utShare = {nome.Port.newCells(),
-        nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells()};
+        nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
+        nome.Port.newCells()};
 
     Document(nome.Port.Cells nodes, nome.Port.Cells attrs,
              nome.Port.Cells text, nome.Port.Cells slotOf, int root,
@@ -1885,7 +1887,7 @@ public final class Document {
                 < nome.Dom.nodeCount(nodes)) {
             nome.Substitute.suFill(style, styleIndex, nodes, cnames, ctext, cdt,
                 cw[3], cw[4], utb, utRows, utSeen, utShare[0], utShare[1],
-                utShare[2], utShare[3], profiles);
+                utShare[2], utShare[3], profiles, utShare[4]);
             utText = nome.Port.bytesBlob(utb);
         }
         if (nome.Unitfaces.ufSettleWanted(utText, utRows, utSizes, nodes, vp) != 1) {

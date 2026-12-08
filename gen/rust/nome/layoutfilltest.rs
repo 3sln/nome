@@ -370,3 +370,98 @@ fn test_display() {
     crate::port::assert_eq(crate::port::cells_at(disp, 4 * dp_size()), ot_inline(), "the content pass's image node is an atomic inline");
     crate::port::assert_eq(crate::port::cells_at(disp, (4 * dp_size()) + 1), it_flow_root(), "with a flow-root inside");
 }
+pub(crate) fn same_cells(a: &mut crate::port::Cells, b: &mut crate::port::Cells) -> i32 {
+    if crate::port::cells_len(a) != crate::port::cells_len(b) {
+        return 0;
+    }
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(a) {
+        if crate::port::cells_at(a, i) != crate::port::cells_at(b, i) {
+            return 0;
+        }
+        i += 1;
+    }
+    return 1;
+}
+#[test]
+fn test_facts_by_box_range_are_the_loops_rows() {
+    let txt: &[u8] = &crate::port::text_blob("blockleftbothhiddenborder-boxautocolumn denseabsoluterightcenteralphabeta")[..];
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sizes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let imgs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let wmd: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let present: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let parents: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let names: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let unames: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let utext: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ufacts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let umodel: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    family(nodes);
+    blank(rows, 3);
+    put(rows, 0, us_display(), 0, 5);
+    put(rows, 0, us_justify_items(), 58, 6);
+    put(rows, 1, us_float(), 5, 4);
+    put(rows, 1, us_clear(), 9, 4);
+    put(rows, 1, us_overflow_x(), 13, 6);
+    put(rows, 1, us_box_sizing(), 19, 10);
+    put(rows, 1, us_justify_self(), 29, 4);
+    put(rows, 1, us_grid_auto_flow(), 33, 12);
+    put(rows, 1, us_grid_column_start(), 64, 5);
+    put(rows, 2, us_position(), 45, 8);
+    put(rows, 2, us_float(), 53, 5);
+    put(rows, 2, us_grid_row_end(), 69, 4);
+    crate::port::cells_push(wmd, 0);
+    crate::port::cells_push(wmd, wm_rtl());
+    crate::port::cells_push(wmd, 0);
+    crate::port::cells_push(wmd, 0);
+    crate::port::cells_push(wmd, 0);
+    crate::port::cells_push(wmd, 0);
+    crate::port::cells_push(present, 1);
+    crate::port::cells_push(present, 1);
+    crate::port::cells_push(present, 1);
+    let mut b: i32 = 0;
+    while b < 4 {
+        if b < 3 {
+            crate::port::cells_push(boxes, b);
+        } else {
+            crate::port::cells_push(boxes, -1);
+        }
+        crate::port::cells_push(boxes, ot_block());
+        if b == 0 {
+            crate::port::cells_push(boxes, it_flex());
+        } else {
+            crate::port::cells_push(boxes, it_flow());
+        }
+        crate::port::cells_push(boxes, -1);
+        crate::port::cells_push(boxes, -1);
+        crate::port::cells_push(boxes, 0);
+        crate::port::cells_push(boxes, -1);
+        if b == 3 {
+            crate::port::cells_push(parents, 0);
+        } else {
+            crate::port::cells_push(parents, -1);
+        }
+        b += 1;
+    }
+    let mut k: i32 = 0;
+    while k < 4 {
+        lo_facts_box(boxes, kids, nodes, &mut crate::port::Cells::new(), present, txt, rows, sizes, lens, imgs, wmd, parents, names, text, toks, k, 0, 0, 1024, facts, model);
+        k += 1;
+    }
+    crate::port::assert_that(crate::port::cells_len(names) > 0, "the loop interned the names");
+    crate::port::assert_eq(lo_facts_units(boxes, kids, nodes, &mut crate::port::Cells::new(), txt, rows, sizes, lens, imgs, wmd, present, parents, unames, utext, toks, 0, 1024, 1, 1, ufacts, umodel), 0, "asked first, a host with no job runs nothing");
+    crate::port::assert_eq(lo_facts_units(boxes, kids, nodes, &mut crate::port::Cells::new(), txt, rows, sizes, lens, imgs, wmd, present, parents, unames, utext, toks, 0, 1024, 1, 0, ufacts, umodel), 1, "not asked, the units run here");
+    crate::port::assert_eq(same_cells(ufacts, facts), 1, "the facts rows, cell for cell");
+    crate::port::assert_eq(same_cells(umodel, model), 1, "the model rows, cell for cell");
+    crate::port::assert_eq(same_cells(unames, names), 1, "the names, interned in box order");
+    crate::port::assert_eq(same_cells(utext, text), 1, "and their text");
+}

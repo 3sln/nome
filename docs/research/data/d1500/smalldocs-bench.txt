@@ -1,0 +1,13 @@
+variant base rust-oneprocess docs 200 pages 208 bytes 4409148 cpu-s 1.1171 docs/cpu-s 179.0 pages/cpu-s 186.2
+variant after rust-oneprocess docs 200 pages 208 bytes 4409148 cpu-s 1.1153 docs/cpu-s 179.3 pages/cpu-s 186.5
+variant base rust-oneprocess docs 200 pages 208 bytes 4409148 cpu-s 1.1067 docs/cpu-s 180.7 pages/cpu-s 187.9
+variant after rust-oneprocess docs 200 pages 208 bytes 4409148 cpu-s 1.0937 docs/cpu-s 182.9 pages/cpu-s 190.2
+variant base rust-oneprocess docs 200 pages 208 bytes 4409148 cpu-s 1.0270 docs/cpu-s 194.7 pages/cpu-s 202.5
+variant after rust-oneprocess docs 200 pages 208 bytes 4409148 cpu-s 1.0200 docs/cpu-s 196.1 pages/cpu-s 203.9
+variant base rust-oneprocess docs 200 pages 208 bytes 4409148 cpu-s 0.9975 docs/cpu-s 200.5 pages/cpu-s 208.5
+variant after rust-oneprocess docs 200 pages 208 bytes 4409148 cpu-s 0.9861 docs/cpu-s 202.8 pages/cpu-s 210.9
+variant base rust-oneprocess docs 200 pages 208 bytes 4409148 cpu-s 0.9882 docs/cpu-s 202.4 pages/cpu-s 210.5
+variant after rust-oneprocess docs 200 pages 208 bytes 4409148 cpu-s 0.9981 docs/cpu-s 200.4 pages/cpu-s 208.4
+variant base rust-oneprocess docs 200 pages 208 bytes 4409148 cpu-s 1.0284 docs/cpu-s 194.5 pages/cpu-s 202.2
+variant after rust-oneprocess docs 200 pages 208 bytes 4409148 cpu-s 0.9642 docs/cpu-s 207.4 pages/cpu-s 215.7
+done

@@ -211,3 +211,89 @@ fn test_token_splices_do_not_retokenize() {
     su_token_append(left, right, 0, 3);
     crate::port::assert_eq(st_same(left, (&crate::port::text_blob("calc(2px")[..])), 1, "nonmerging joins retain original bytes");
 }
+pub(crate) fn st_cells_same(a: &mut crate::port::Cells, b: &mut crate::port::Cells) -> i32 {
+    // 1 when the two arenas hold the same cells.
+    if crate::port::cells_len(a) != crate::port::cells_len(b) {
+        return 0;
+    }
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(a) {
+        if crate::port::cells_at(a, i) != crate::port::cells_at(b, i) {
+            return 0;
+        }
+        i += 1;
+    }
+    return 1;
+}
+pub(crate) fn st_copy(from: &mut crate::port::Cells, mut to: &mut crate::port::Cells) -> i32 {
+    // `to` made a copy of `from`.
+    crate::port::cells_drop(to, 0);
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(from) {
+        crate::port::cells_push(to, crate::port::cells_at(from, i));
+        i += 1;
+    }
+    return crate::port::cells_len(to);
+}
+#[test]
+fn test_a_footer_kept_is_the_footer_rebuilt() {
+    let rules: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let decls: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cnames: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ctext: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cdt: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let cdx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cdb: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let style: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let index: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let table: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let seen: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let byel: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let share: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let classes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let buckets: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let profiles: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let key: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let built: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fresh: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    st_sheet(&crate::port::text_blob("div { border-image-source: url(a.png); color: red }")[..], rules, decls, cnames, ctext, cdt, cdx, cdb);
+    let html: i32 = new_node(nodes, nk_element(), 0, 0);
+    let div: i32 = new_node(nodes, nk_element(), 0, 0);
+    append_child(nodes, html, div);
+    st_row(style, decls, div, 0);
+    st_row(style, decls, div, 1);
+    sv_index(style, index);
+    crate::port::assert_eq(su_fill(style, index, nodes, cnames, ctext, cdt, cdx, cdb, table, rows, seen, byel, share, classes, buckets, profiles, key), 2, "the first call resolves both nodes");
+    crate::port::assert_eq(crate::port::cells_at(rows, crate::port::cells_len(rows) - 1), -1156001, "and ends the rows in a footer: the border-image rows");
+    crate::port::assert_that(crate::port::cells_len(key) > 0, "and keeps what it was built from");
+    st_copy(rows, built);
+    crate::port::assert_eq(su_fill(style, index, nodes, cnames, ctext, cdt, cdx, cdb, table, rows, seen, byel, share, classes, buckets, profiles, key), 0, "a call with nothing new resolves nothing");
+    crate::port::assert_eq(st_cells_same(rows, built), 1, "and leaves the rows as they were");
+    // The call it skipped: the same arenas, an empty key.
+    st_copy(key, fresh);
+    let none: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::assert_eq(su_fill(style, index, nodes, cnames, ctext, cdt, cdx, cdb, table, rows, seen, byel, share, classes, buckets, profiles, none), 0, "the rebuilding call resolves nothing either");
+    crate::port::assert_eq(st_cells_same(rows, built), 1, "and rebuilds the footer cell for cell");
+    crate::port::assert_eq(st_cells_same(none, fresh), 1, "and writes the same key");
+    // A footer rewritten in place (as `ul-settle` rewrites one) is
+    // not the footer the key was built from: rebuilt.
+    crate::port::cells_set(rows, crate::port::cells_len(rows) - 4, 77);
+    su_fill(style, index, nodes, cnames, ctext, cdt, cdx, cdb, table, rows, seen, byel, share, classes, buckets, profiles, key);
+    crate::port::assert_eq(st_cells_same(rows, built), 1, "a rewritten footer is rebuilt");
+    // A style row added for an element that has rows (the style
+    // arena's length moved, the DOM's did not): the footer is rebuilt
+    // and now holds the html's border-image rows too.
+    st_row(style, decls, html, 0);
+    sv_index(style, index);
+    su_fill(style, index, nodes, cnames, ctext, cdt, cdx, cdb, table, rows, seen, byel, share, classes, buckets, profiles, key);
+    crate::port::assert_that(crate::port::cells_len(rows) > crate::port::cells_len(built), "a moved style arena is rebuilt");
+    st_copy(rows, built);
+    // A DOM that grew is resolved and its footer remade.
+    let p: i32 = new_node(nodes, nk_element(), 0, 0);
+    append_child(nodes, div, p);
+    crate::port::assert_eq(su_fill(style, index, nodes, cnames, ctext, cdt, cdx, cdb, table, rows, seen, byel, share, classes, buckets, profiles, key), 1, "the new node is resolved");
+    crate::port::assert_that(crate::port::cells_len(rows) > crate::port::cells_len(built), "its rows added");
+    crate::port::assert_eq(crate::port::cells_at(rows, crate::port::cells_len(rows) - 1), -1156001, "and the footer remade after them");
+}

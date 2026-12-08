@@ -1376,6 +1376,155 @@ public final class Layoutfill {
         }
         return 0;
     }
+    public static int loFactBoxes() {
+        return 2048;
+    }
+    public static int loFactsBox(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells source, nome.Port.Cells present, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells imgs, nome.Port.Cells wmd, nome.Port.Cells parents, nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells toks, int b, int first, int rootBox, int root, nome.Port.Cells facts, nome.Port.Cells model) {
+        // Box `b`'s facts and model rows, appended: an anonymous box's
+        // (an in-flow block, or a flex or grid item's cells), else
+        // `lo-facts-row`'s. The arenas' rows start at box `first`.
+        int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
+        int isroot = 0;
+        if (b == rootBox) {
+            isroot = 1;
+        }
+        if (el < 0) {
+            Blocklayout.bmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, Sizing.szAuto(), Sizing.szAuto());
+            Adjoin.afPush(facts, 1, 1, loTableWrapper(boxes, kids, b), 0, 0, 1, 0, 1, 0, 0, isroot, 0);
+            int up = nome.Port.cellsAt(parents, b);
+            if (up >= 0) {
+                if (Boxtree.bxAt(boxes, up, Boxtree.bfInner()) >= Display.itFlex()) {
+                    if (Boxtree.bxAt(boxes, up, Boxtree.bfInner()) <= Display.itGrid()) {
+                        if (Boxtree.bxAt(boxes, up, Boxtree.bfEl()) >= 0) {
+                            loAnonItem(t, rows, Boxtree.bxAt(boxes, up, Boxtree.bfEl()), b - first, model);
+                        }
+                    }
+                }
+            }
+        } else {
+            loFactsRow(boxes, nodes, source, present, t, rows, sizes, lens, imgs, wmd, names, text, toks, b, el, isroot, root, facts, model);
+        }
+        return b;
+    }
+    public static int loFactsJob(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells source, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells imgs, nome.Port.Cells wmd, nome.Port.Cells present, nome.Port.Cells parents, byte[] t, nome.Port.Cells dims, int i, nome.Port.Cells rec) {
+        // Unit `i`: boxes `i * per` up to the next unit's first (`dims` is
+        // the root box, the root element and `per`), their model rows, their
+        // facts rows and the boxes whose grid lines intern, each part as
+        // `[n cells...]` in `rec`. Its grid-name pair and token scratch are
+        // its own and thrown away. The pair is emptied before each box, so
+        // a box interned a name exactly when the pair is not empty after it
+        // (`tg-intern` on an empty pair always appends): only those boxes'
+        // rows depend on what the boxes before them named.
+        nome.Port.cellsDrop(rec, 0);
+        int per = nome.Port.cellsAt(dims, 2);
+        int b0 = i * per;
+        int b1 = (i * per) + per;
+        nome.Port.Cells model = nome.Port.newCells();
+        nome.Port.Cells facts = nome.Port.newCells();
+        nome.Port.Cells listed = nome.Port.newCells();
+        nome.Port.Cells names = nome.Port.newCells();
+        nome.Port.Cells text = nome.Port.newCells();
+        nome.Port.Cells toks = nome.Port.newCells();
+        int b = 0;
+        if (b1 > Boxtree.bxCount(boxes)) {
+            b1 = Boxtree.bxCount(boxes);
+        }
+        b = b0;
+        while (b < b1) {
+            nome.Port.cellsDrop(names, 0);
+            nome.Port.cellsDrop(text, 0);
+            loFactsBox(boxes, kids, nodes, source, present, t, rows, sizes, lens, imgs, wmd, parents, names, text, toks, b, b0, nome.Port.cellsAt(dims, 0), nome.Port.cellsAt(dims, 1), facts, model);
+            if ((nome.Port.cellsLen(names) > 0) || (nome.Port.cellsLen(text) > 0)) {
+                nome.Port.cellsPush(listed, b);
+            }
+            b += 1;
+        }
+        nome.Port.cellsPush(rec, nome.Port.cellsLen(model));
+        nome.Port.cellsAppend(rec, model, 0, nome.Port.cellsLen(model));
+        nome.Port.cellsPush(rec, nome.Port.cellsLen(facts));
+        nome.Port.cellsAppend(rec, facts, 0, nome.Port.cellsLen(facts));
+        nome.Port.cellsPush(rec, nome.Port.cellsLen(listed));
+        nome.Port.cellsAppend(rec, listed, 0, nome.Port.cellsLen(listed));
+        return 0;
+    }
+    public static int loFactsCopyRow(nome.Port.Cells from, nome.Port.Cells to, int at, int stride) {
+        // `from`'s first row over `to`'s row `at`.
+        int k = 0;
+        while (k < stride) {
+            nome.Port.cellsSet(to, (at * stride) + k, nome.Port.cellsAt(from, k));
+            k += 1;
+        }
+        return at;
+    }
+    public static int loFactsUnits(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells source, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells imgs, nome.Port.Cells wmd, nome.Port.Cells present, nome.Port.Cells parents, nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells toks, int rootBox, int root, int per, int ask, nome.Port.Cells facts, nome.Port.Cells model) {
+        // Every box's rows as `lo-layout-facts`'s loop appends them, cell
+        // for cell, made `per` boxes a job through the host's executor
+        // (`facts-each`) and joined in box order; a host with no job
+        // registered answers 0 and the units run here, one after another.
+        // With `ask` 1 the host is asked first whether it would run jobs at
+        // all, and a no -- the serial default -- or fewer than two units
+        // answers 0 having done nothing: the caller's loop is the
+        // reference. So do arenas that already hold rows, which the loop
+        // numbers from nought. Answers 1 when the rows were made here.
+        int n = Boxtree.bxCount(boxes);
+        int units = (n + (per - 1)) / per;
+        nome.Port.Cells dims = nome.Port.newCells();
+        nome.Port.Cells recs = nome.Port.newCells();
+        nome.Port.Cells rspans = nome.Port.newCells();
+        nome.Port.Cells rec = nome.Port.newCells();
+        nome.Port.Cells fa = nome.Port.newCells();
+        nome.Port.Cells mo = nome.Port.newCells();
+        if ((nome.Port.cellsLen(facts) > 0) || (nome.Port.cellsLen(model) > 0)) {
+            return 0;
+        }
+        if (ask == 1) {
+            if (units < 2) {
+                return 0;
+            }
+            if (nome.Port.factsEach(parents, t, dims, -1, recs, rspans) == 0) {
+                return 0;
+            }
+        }
+        nome.Port.cellsPush(dims, rootBox);
+        nome.Port.cellsPush(dims, root);
+        nome.Port.cellsPush(dims, per);
+        nome.Port.factsInputs(boxes, kids, nodes, source, rows, sizes, lens, imgs, wmd, present);
+        if (nome.Port.factsEach(parents, t, dims, units, recs, rspans) == 0) {
+            int u = 0;
+            while (u < units) {
+                loFactsJob(boxes, kids, nodes, source, rows, sizes, lens, imgs, wmd, present, parents, t, dims, u, rec);
+                nome.Port.cellsPush(rspans, nome.Port.cellsLen(recs));
+                nome.Port.cellsPush(rspans, nome.Port.cellsLen(rec));
+                nome.Port.cellsAppend(recs, rec, 0, nome.Port.cellsLen(rec));
+                u += 1;
+            }
+        }
+        int j = 0;
+        while (j < units) {
+            int at = nome.Port.cellsAt(rspans, 2 * j);
+            int nm = nome.Port.cellsAt(recs, at);
+            int fat = (at + 1) + nm;
+            int nf = nome.Port.cellsAt(recs, fat);
+            int dat = (fat + 1) + nf;
+            int nd = nome.Port.cellsAt(recs, dat);
+            int q = 0;
+            nome.Port.cellsAppend(model, recs, at + 1, nm);
+            nome.Port.cellsAppend(facts, recs, fat + 1, nf);
+            // The listed boxes again, in box order, with the document's
+            // grid-name pair: the only place a name is interned.
+            while (q < nd) {
+                int db = nome.Port.cellsAt(recs, (dat + 1) + q);
+                nome.Port.cellsDrop(fa, 0);
+                nome.Port.cellsDrop(mo, 0);
+                loFactsBox(boxes, kids, nodes, source, present, t, rows, sizes, lens, imgs, wmd, parents, names, text, toks, db, db, rootBox, root, fa, mo);
+                loFactsCopyRow(fa, facts, db, Adjoin.afStride());
+                loFactsCopyRow(mo, model, db, Tabledata.tdModelStride());
+                q += 1;
+            }
+            j += 1;
+        }
+        return 1;
+    }
     public static int loLayoutFacts(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells source, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells imgs, nome.Port.Cells wmd, nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells toks, int rootBox, int root, nome.Port.Cells facts, nome.Port.Cells model) {
         // `nome.adjoin`'s facts and `nome.blocklayout`'s box model, one
         // row each a box -- every host's `LayoutFacts`. An anonymous box is
@@ -1433,29 +1582,13 @@ public final class Layoutfill {
             b += 1;
         }
         b = 0;
-        while (b < n) {
-            int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
-            int isroot = 0;
-            if (b == rootBox) {
-                isroot = 1;
+        // PP5 (D1501): every `lo-fact-boxes` boxes an independent job when
+        // the host would run them; else the loop, one box after another.
+        if (loFactsUnits(boxes, kids, nodes, source, t, rows, sizes, lens, imgs, wmd, present, parents, names, text, toks, rootBox, root, loFactBoxes(), 1, facts, model) == 0) {
+            while (b < n) {
+                loFactsBox(boxes, kids, nodes, source, present, t, rows, sizes, lens, imgs, wmd, parents, names, text, toks, b, 0, rootBox, root, facts, model);
+                b += 1;
             }
-            if (el < 0) {
-                Blocklayout.bmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, Sizing.szAuto(), Sizing.szAuto());
-                Adjoin.afPush(facts, 1, 1, loTableWrapper(boxes, kids, b), 0, 0, 1, 0, 1, 0, 0, isroot, 0);
-                int up = nome.Port.cellsAt(parents, b);
-                if (up >= 0) {
-                    if (Boxtree.bxAt(boxes, up, Boxtree.bfInner()) >= Display.itFlex()) {
-                        if (Boxtree.bxAt(boxes, up, Boxtree.bfInner()) <= Display.itGrid()) {
-                            if (Boxtree.bxAt(boxes, up, Boxtree.bfEl()) >= 0) {
-                                loAnonItem(t, rows, Boxtree.bxAt(boxes, up, Boxtree.bfEl()), b, model);
-                            }
-                        }
-                    }
-                }
-            } else {
-                loFactsRow(boxes, nodes, source, present, t, rows, sizes, lens, imgs, wmd, names, text, toks, b, el, isroot, root, facts, model);
-            }
-            b += 1;
         }
         loOrthogonal(boxes, nodes, imgs, t, rows, lens, wmd, parents, rootBox, facts, model);
         loTableDirs(t, rows, wmd, boxes, parents, facts);

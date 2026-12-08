@@ -26,6 +26,8 @@ public final class Engine {
         nome.Port.fontJob = nome.Emitloop::epFontJob;
         // PP3 (D1487): the paint-row jobs' unit.
         nome.Port.rowsJob = nome.Paintfill::pfRowsJob;
+        // PP5 (D1501): the layout-facts jobs' unit.
+        nome.Port.factsJob = nome.Layoutfill::loFactsJob;
         // PP4 (D1496): the text pass's paragraph jobs' unit.
         nome.Port.textJob = nome.Textpass::tpLiftJob;
         // B15: the port merges an engine's registry with the bundled one.

@@ -10,7 +10,13 @@ units.
 `--text N` (PP4, D1496) answers N paragraphs of mixed inline content --
 links, decorations, painted inline boxes, first lines -- among inline-blocks,
 floats, a line-clamp run and math, so the text pass's paragraph jobs run as
-many units beside what they must leave to the walk."""
+many units beside what they must leave to the walk.
+
+`--facts N` (PP5, D1501) answers N mixed blocks -- grid containers with
+named lines and areas, flex containers with anonymous items, floats, tables,
+multicol with spanners, absolute and vertical boxes, percentages and an
+image -- past 2,048 boxes, so the layout-facts jobs run as several units and
+the join makes the grid items' rows again in box order."""
 import base64,struct,zlib,sys
 def png(w,h,seed):
     raw=b"".join(b"\0"+bytes((seed*37+x*11+y*7+c)%256 for x in range(w) for c in range(3)) for y in range(h))
@@ -30,6 +36,23 @@ if len(sys.argv)>2 and sys.argv[1]=="--text":
         elif k==9: parts.append("<p><math><mi>x</mi><mo>+</mo><mn>%d</mn></math> and words</p>"%i)
         else: parts.append("<p>Paragraph %d: <a href=\"https://example.org/%d\">a link</a>, <em>emphasis</em>, <span class=u>underlined</span> %s.</p>"%(i,i,"filler words go here "*(1+i%5)))
     sys.stdout.write("<!doctype html><html lang=en><title>Text</title><style>@page{size:300px 260px;margin:10px}body{margin:0}p::first-line{font-weight:bold}.aside{float:right;width:40%;margin:2px}.u{text-decoration:underline}em{background:#eef}.clamp{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}</style>"+"".join(parts)+"</html>")
+    sys.exit(0)
+if len(sys.argv)>2 and sys.argv[1]=="--facts":
+    n=int(sys.argv[2]); parts=[]
+    gif="data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw=="
+    for i in range(n):
+        k=i%7
+        if k==0: parts.append("<div class=g><div class=a>head %d</div><div class=b>side</div><div style=\"grid-column: c%d / span 2\">named %d</div></div>"%(i,i%3,i))
+        elif k==1: parts.append("<div class=f>loose text %d<span>item</span> more loose text</div>"%i)
+        elif k==2: parts.append("<p><span class=fl>float %d</span>Paragraph with <em>words</em> and <b>more</b>.</p>"%i)
+        elif k==3: parts.append("<table><tr><td>cell %d</td><td style=\"width:30%%\">pct</td></tr></table>"%i)
+        elif k==4: parts.append("<div class=mc><p>column text %d</p><h3 class=sp>spanner</h3><p>after</p></div>"%i)
+        elif k==5: parts.append("<div class=rel><span class=abs>abs %d</span><p class=v>vertical %d</p></div>"%(i,i))
+        else: parts.append("<p style=\"margin: 1em 5%%; padding: 2px; min-height: 10%%\">sized %d <img src=\"%s\" width=10 height=5></p>"%(i,gif))
+    sys.stdout.write("<!doctype html><html lang=en><title>Facts</title><style>@page{size:400px 500px;margin:10px}body{margin:0}"
+        ".g{display:grid;grid-template-columns:[c0] 1fr [c1] 1fr [c2] 1fr [c3];grid-template-areas:\"h h s\"}.a{grid-area:h}.b{grid-row-start:1;grid-column-end:c3}"
+        ".f{display:flex;flex-wrap:wrap}.fl{float:left;width:50px}.mc{columns:2}.sp{column-span:all}"
+        ".rel{position:relative}.abs{position:absolute;right:0}.v{writing-mode:vertical-rl;height:60px}</style>"+"".join(parts)+"</html>")
     sys.exit(0)
 imgs="".join("<img src=\"data:image/png;base64,%s\">"%base64.b64encode(png(3+i,2+i,i)).decode() for i in range(6))
 sys.stdout.write("<!doctype html><html lang=en><title>Threads</title><style>@page{size:200px 160px;margin:0}body{margin:0}img{width:20px}</style><p>"+imgs+"</p></html>")

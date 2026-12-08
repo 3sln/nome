@@ -592,3 +592,77 @@ func TestTextJobsGiveKinsBytes(t *testing.T) {
 		t.Fatalf("only %d paragraph units ran; two documents on three executors of at least two units want 12", jobs.Load())
 	}
 }
+
+// PP5 (D1501): the layout facts and box-model rows are made `lo-fact-boxes`
+// boxes a job (`lo-facts-job` through `FactsEach`) and joined in box order;
+// any executor gives the bytes of the loop that makes every box's rows itself
+// (no job registered), and the race detector sees each job only read what the
+// jobs share. The document crosses several 2,048-box units with what the rows
+// read beside the box itself -- anonymous flex and grid items (the parent box's
+// cells), named grid lines and areas (interned in box order, so made again by
+// the join), floats, absolute boxes, tables, multicol, vertical text, an image
+// -- in every unit.
+func TestFactsJobsGiveKinsBytes(t *testing.T) {
+	body := ""
+	for i := 0; i < 380; i++ {
+		switch i % 7 {
+		case 0:
+			body += fmt.Sprintf(`<div class=g><div class=a>head %d</div><div class=b>side</div><div style="grid-column: c%d / span 2">named %d</div></div>`, i, i%3, i)
+		case 1:
+			body += fmt.Sprintf(`<div class=f>loose text %d<span>item</span> more loose text</div>`, i)
+		case 2:
+			body += fmt.Sprintf(`<p><span class=fl>float %d</span>Paragraph with <em>words</em> and <b>more</b>.</p>`, i)
+		case 3:
+			body += fmt.Sprintf(`<table><tr><td>cell %d</td><td style="width:30%%">pct</td></tr></table>`, i)
+		case 4:
+			body += fmt.Sprintf(`<div class=mc><p>column text %d</p><h3 class=sp>spanner</h3><p>after</p></div>`, i)
+		case 5:
+			body += fmt.Sprintf(`<div class=rel><span class=abs>abs %d</span><p class=v>縦 %d</p></div>`, i, i)
+		default:
+			body += fmt.Sprintf(`<p style="margin: 1em 5%%; padding: 2px; min-height: 10%%">sized %d <img src="data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==" width=10 height=5></p>`, i)
+		}
+	}
+	style := `@page{size:400px 500px;margin:10px}body{margin:0}` +
+		`.g{display:grid;grid-template-columns:[c0] 1fr [c1] 1fr [c2] 1fr [c3];grid-template-areas:"h h s"}.a{grid-area:h}.b{grid-row-start:1;grid-column-end:c3}` +
+		`.f{display:flex;flex-wrap:wrap}.fl{float:left;width:50px}.mc{columns:2}.sp{column-span:all}` +
+		`.rel{position:relative}.abs{position:absolute;right:0}.v{writing-mode:vertical-rl;height:60px}`
+	src := `<!doctype html><html lang=en><title>Facts</title><style>` + style + `</style><body>` + body + `</body></html>`
+	medium := nome.Medium{Inline: 25600, FirstRoom: 32000, NextRoom: 32000}
+	saved := port.FactsJob
+	if saved == nil {
+		t.Fatal("the engine layer registered no layout-facts job")
+	}
+	port.FactsJob = nil
+	want := sha256.Sum256(mustNome(mustNome(nome.New(scopeConfig("1", "off", "simplex", 200000))).Render(src, medium)))
+	var jobs atomic.Int64
+	port.FactsJob = func(boxes, kids, nodes, source, rows, sizes, lens, imgs, wmd, present, parents *port.Cells, tb []byte, dims *port.Cells, i int32, rec *port.Cells) int32 {
+		jobs.Add(1)
+		return saved(boxes, kids, nodes, source, rows, sizes, lens, imgs, wmd, present, parents, tb, dims, i, rec)
+	}
+	defer func() { port.FactsJob = saved }()
+	serialLoop := func(n int, job func(int)) {
+		for i := 0; i < n; i++ {
+			job(i)
+		}
+	}
+	goroutineEach := func(n int, job func(int)) {
+		var wg sync.WaitGroup
+		wg.Add(n)
+		for i := 0; i < n; i++ {
+			go func(i int) { defer wg.Done(); job(i) }(i)
+		}
+		wg.Wait()
+	}
+	for arm, e := range map[string]nome.Executor{"default": nil, "serial executor": serialLoop, "workers": nome.Workers(8), "goroutines": goroutineEach} {
+		cfg := scopeConfig("1", "off", "simplex", 200000)
+		if e != nil {
+			cfg.Executor(e)
+		}
+		if got := sha256.Sum256(mustNome(mustNome(nome.New(cfg)).Render(src, medium))); got != want {
+			t.Errorf("%s: the layout-facts jobs changed the PDF", arm)
+		}
+	}
+	if jobs.Load() < 3*2 {
+		t.Fatalf("only %d layout-facts units ran; three executors of at least two units (over 2,048 boxes) want 6", jobs.Load())
+	}
+}

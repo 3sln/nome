@@ -1,0 +1,32 @@
+RED 0: D1500: the kept footer is not compared with the key (a footer rewritten in place is kept) (go)
+    FAIL go
+    assert.go:43: a rewritten footer is rebuilt
+    want 1
+    got  0
+    --- FAIL: TestAFooterKeptIsTheFooterRebuilt (0.00s)
+    FAIL
+SURVIVED 1: D1500: a call keeps the footer without the dense rows being complete (a DOM that grew) (go)
+RED 2: D1500: the key leaves out the lengths of the arenas the footer reads (only the footer is compared) (go)
+    FAIL go
+    assert.go:105: a moved style arena is rebuilt
+    --- FAIL: TestAFooterKeptIsTheFooterRebuilt (0.00s)
+    FAIL
+    FAIL	nome/substitutetest	1.467s
+    FAIL
+RED 3: D1501: the join does not make the listed boxes again (names interned by the jobs' own pairs) (go)
+    FAIL go
+    assert.go:43: the model rows, cell for cell
+    want 1
+    got  0
+    --- FAIL: TestFactsByBoxRangeAreTheLoopsRows (0.00s)
+    FAIL
+RED 4: D1501: an anonymous item's cells written at its box number, not its row in the unit (go)
+    FAIL go
+    --- FAIL: TestFactsByBoxRangeAreTheLoopsRows (0.00s)
+    FAIL	nome/layoutfilltest	1.531s
+    FAIL
+RED 5: D1501: Go appends the units' records in reverse (TestFactsJobsGiveKinsBytes) (TestFactsJobs)
+    --- FAIL: TestFactsJobsGiveKinsBytes (8.60s)
+    FAIL	nome/nome	9.115s
+    FAIL
+SURVIVED 1 is EQUIVALENT: the key's node count and rows length already say the dense rows are those the footer was built after, and su-footer-key writes a key only when they were complete.

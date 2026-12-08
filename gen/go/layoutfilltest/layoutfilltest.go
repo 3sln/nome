@@ -383,3 +383,101 @@ func TestDisplay(t *testing.T) {
 	port.AssertEq(t, port.CellsAt(disp, 4*display.DpSize()), display.OtInline(), "the content pass's image node is an atomic inline")
 	port.AssertEq(t, port.CellsAt(disp, (4*display.DpSize())+1), display.ItFlowRoot(), "with a flow-root inside")
 }
+
+func sameCells(a *port.Cells, b *port.Cells) int32 {
+	aV := a.V
+	bV := b.V
+	if int32(len(aV)) != int32(len(bV)) {
+		return 0
+	}
+	var i int32 = 0
+	for i < int32(len(aV)) {
+		if aV[i] != bV[i] {
+			return 0
+		}
+		i += 1
+	}
+	return 1
+}
+
+func TestFactsByBoxRangeAreTheLoopsRows(t *testing.T) {
+	var txt []byte = port.TextBlob("blockleftbothhiddenborder-boxautocolumn denseabsoluterightcenteralphabeta")
+	var nodes *port.Cells = port.NewCells()
+	var rows *port.Cells = port.NewCells()
+	var sizes *port.Cells = port.NewCells()
+	var lens *port.Cells = port.NewCells()
+	var imgs *port.Cells = port.NewCells()
+	var wmd *port.Cells = port.NewCells()
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var present *port.Cells = port.NewCells()
+	var parents *port.Cells = port.NewCells()
+	var toks *port.Cells = port.NewCells()
+	var names *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var unames *port.Cells = port.NewCells()
+	var utext *port.Cells = port.NewCells()
+	var ufacts *port.Cells = port.NewCells()
+	var umodel *port.Cells = port.NewCells()
+	family(nodes)
+	blank(rows, 3)
+	put(rows, 0, usedtext.UsDisplay(), 0, 5)
+	put(rows, 0, usedtext.UsJustifyItems(), 58, 6)
+	put(rows, 1, usedtext.UsFloat(), 5, 4)
+	put(rows, 1, usedtext.UsClear(), 9, 4)
+	put(rows, 1, usedtext.UsOverflowX(), 13, 6)
+	put(rows, 1, usedtext.UsBoxSizing(), 19, 10)
+	put(rows, 1, usedtext.UsJustifySelf(), 29, 4)
+	put(rows, 1, usedtext.UsGridAutoFlow(), 33, 12)
+	put(rows, 1, usedtext.UsGridColumnStart(), 64, 5)
+	put(rows, 2, usedtext.UsPosition(), 45, 8)
+	put(rows, 2, usedtext.UsFloat(), 53, 5)
+	put(rows, 2, usedtext.UsGridRowEnd(), 69, 4)
+	port.CellsPush(wmd, 0)
+	port.CellsPush(wmd, wm.WmRtl())
+	port.CellsPush(wmd, 0)
+	port.CellsPush(wmd, 0)
+	port.CellsPush(wmd, 0)
+	port.CellsPush(wmd, 0)
+	port.CellsPush(present, 1)
+	port.CellsPush(present, 1)
+	port.CellsPush(present, 1)
+	var b int32 = 0
+	for b < 4 {
+		if b < 3 {
+			port.CellsPush(boxes, b)
+		} else {
+			port.CellsPush(boxes, -1)
+		}
+		port.CellsPush(boxes, display.OtBlock())
+		if b == 0 {
+			port.CellsPush(boxes, display.ItFlex())
+		} else {
+			port.CellsPush(boxes, display.ItFlow())
+		}
+		port.CellsPush(boxes, -1)
+		port.CellsPush(boxes, -1)
+		port.CellsPush(boxes, 0)
+		port.CellsPush(boxes, -1)
+		if b == 3 {
+			port.CellsPush(parents, 0)
+		} else {
+			port.CellsPush(parents, -1)
+		}
+		b += 1
+	}
+	var k int32 = 0
+	for k < 4 {
+		layoutfill.LoFactsBox(boxes, kids, nodes, port.NewCells(), present, txt, rows, sizes, lens, imgs, wmd, parents, names, text, toks, k, 0, 0, 1024, facts, model)
+		k += 1
+	}
+	port.AssertThat(t, port.CellsLen(names) > 0, "the loop interned the names")
+	port.AssertEq(t, layoutfill.LoFactsUnits(boxes, kids, nodes, port.NewCells(), txt, rows, sizes, lens, imgs, wmd, present, parents, unames, utext, toks, 0, 1024, 1, 1, ufacts, umodel), 0, "asked first, a host with no job runs nothing")
+	port.AssertEq(t, layoutfill.LoFactsUnits(boxes, kids, nodes, port.NewCells(), txt, rows, sizes, lens, imgs, wmd, present, parents, unames, utext, toks, 0, 1024, 1, 0, ufacts, umodel), 1, "not asked, the units run here")
+	port.AssertEq(t, sameCells(ufacts, facts), 1, "the facts rows, cell for cell")
+	port.AssertEq(t, sameCells(umodel, model), 1, "the model rows, cell for cell")
+	port.AssertEq(t, sameCells(unames, names), 1, "the names, interned in box order")
+	port.AssertEq(t, sameCells(utext, text), 1, "and their text")
+}

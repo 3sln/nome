@@ -19,7 +19,8 @@
             [nome.props :refer [prop-list-style-image prop-content]]
             [nome.lang :refer [I32 I64 Blob Cells i64 i32 new-cells cells-reserve]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop
-                               cells-set blob-u8]]
+                               cells-set cells-append blob-u8 facts-inputs
+                               facts-each]]
             [nome.boxtree :refer [bx-count bx-at bf-el bf-inner bf-outer
                                   bf-first bf-count bt-wrap-inline
                                   bt-column-sets bx-kid]]
@@ -34,7 +35,7 @@
             [nome.paintfill :refer [pf-image-width pf-image-height pf-natural]]
             [nome.lu :refer [lu-from-px lu-scale]]
             [nome.geom :refer [gm-block-size gm-inline-size]]
-            [nome.adjoin :refer [af-push af-set af-at af-dir af-bfc af-flow aj-new-bfc af-height-auto af-height-zero]]
+            [nome.adjoin :refer [af-push af-set af-at af-dir af-bfc af-flow aj-new-bfc af-height-auto af-height-zero af-stride]]
             [nome.usedtext :refer [ut-text-orientation ut-clamp-continue us-visibility ut-legacy-flexbox ut-container-type ut-word ut-from ut-to ut-blank ut-has-byte
                                    us-min-height us-min-width us-max-width ut-integer ut-writer ut-flex-align ut-items-align
                                    us-flex-grow us-flex-shrink us-flex-basis
@@ -1240,6 +1241,150 @@
         (set k (+ k 1))))
     (return 0)))
 
+;; ------------------------------------------- the layout facts as jobs (PP5)
+;;
+;; D1501 (parallel-pages.md §12.3). A box's facts row (13 cells) and model
+;; row (69) read only the box, its element, its parent box and the read-only
+;; tables, and no cell names another box or row: a fixed run of
+;; `lo-fact-boxes` boxes is an independent unit, and the arenas are the
+;; units' rows concatenated in box order. The one ordered effect is a
+;; non-blank grid line's name, interned into the document's pair
+;; (`lo-grid-line`) in box order: a unit computes such a box with a pair of
+;; its own and lists it, and the join makes its rows again, serially and in
+;; box order, with the document's. The partition is the box count's, never
+;; the thread count's.
+
+(defn ^:pub ^I32 lo-fact-boxes [] (return 2048))
+
+(defn ^:pub ^I32 lo-facts-box [^Cells boxes ^Cells kids ^Cells nodes ^Cells source
+                         ^Cells present ^Blob t ^Cells rows ^Cells sizes
+                         ^Cells lens ^Cells imgs ^Cells wmd ^Cells parents
+                         ^:mut ^Cells names ^:mut ^Cells text ^:mut ^Cells toks
+                         ^I32 b ^I32 first ^I32 root-box ^I32 root
+                         ^:mut ^Cells facts ^:mut ^Cells model]
+  (comment "Box `b`'s facts and model rows, appended: an anonymous box's")
+  (comment "(an in-flow block, or a flex or grid item's cells), else")
+  (comment "`lo-facts-row`'s. The arenas' rows start at box `first`.")
+  (let [^I32 el (bx-at boxes b (bf-el))
+        ^:mut ^I32 isroot 0]
+    (if (== b root-box)
+      (set isroot 1))
+    (if (< el 0)
+      (do (bm-push model 0 0 0 0 0 0 0 0 (sz-auto) (sz-auto))
+          (af-push facts 1 1 (lo-table-wrapper boxes kids b) 0 0 1 0 1 0 0 isroot 0)
+          (let [^I32 up (cells-at parents b)]
+            (if (>= up 0)
+              (if (>= (bx-at boxes up (bf-inner)) (it-flex))
+                (if (<= (bx-at boxes up (bf-inner)) (it-grid))
+                  (if (>= (bx-at boxes up (bf-el)) 0)
+                    (lo-anon-item t rows (bx-at boxes up (bf-el)) (- b first)
+                                  model)))))))
+      (lo-facts-row boxes nodes source present t rows sizes lens imgs wmd names text
+                    toks b el isroot root facts model)))
+  (return b))
+
+(defn ^:pub ^I32 lo-facts-job [^Cells boxes ^Cells kids ^Cells nodes ^Cells source
+                               ^Cells rows ^Cells sizes ^Cells lens ^Cells imgs
+                               ^Cells wmd ^Cells present ^Cells parents ^Blob t
+                               ^Cells dims ^I32 i ^:mut ^Cells rec]
+  (comment "Unit `i`: boxes `i * per` up to the next unit's first (`dims` is")
+  (comment "the root box, the root element and `per`), their model rows, their")
+  (comment "facts rows and the boxes whose grid lines intern, each part as")
+  (comment "`[n cells...]` in `rec`. Its grid-name pair and token scratch are")
+  (comment "its own and thrown away. The pair is emptied before each box, so")
+  (comment "a box interned a name exactly when the pair is not empty after it")
+  (comment "(`tg-intern` on an empty pair always appends): only those boxes'")
+  (comment "rows depend on what the boxes before them named.")
+  (cells-drop rec 0)
+  (let [^I32 per (cells-at dims 2)
+        ^I32 b0 (* i per)
+        ^:mut ^I32 b1 (+ (* i per) per)
+        ^Cells model (new-cells) ^Cells facts (new-cells) ^Cells listed (new-cells)
+        ^Cells names (new-cells) ^Cells text (new-cells) ^Cells toks (new-cells)
+        ^:mut ^I32 b 0]
+    (if (> b1 (bx-count boxes)) (set b1 (bx-count boxes)))
+    (set b b0)
+    (while (< b b1)
+      (do (cells-drop names 0)
+          (cells-drop text 0)
+          (lo-facts-box boxes kids nodes source present t rows sizes lens imgs wmd
+                        parents names text toks b b0 (cells-at dims 0) (cells-at dims 1)
+                        facts model)
+          (if (or (> (cells-len names) 0) (> (cells-len text) 0))
+            (cells-push listed b))
+          (set b (+ b 1))))
+    (cells-push rec (cells-len model))
+    (cells-append rec model 0 (cells-len model))
+    (cells-push rec (cells-len facts))
+    (cells-append rec facts 0 (cells-len facts))
+    (cells-push rec (cells-len listed))
+    (cells-append rec listed 0 (cells-len listed)))
+  (return 0))
+
+(defn ^I32 lo-facts-copy-row [^Cells from ^:mut ^Cells to ^I32 at ^I32 stride]
+  (comment "`from`'s first row over `to`'s row `at`.")
+  (let [^:mut ^I32 k 0]
+    (while (< k stride)
+      (do (cells-set to (+ (* at stride) k) (cells-at from k))
+          (set k (+ k 1)))))
+  (return at))
+
+(defn ^:pub ^I32 lo-facts-units [^Cells boxes ^Cells kids ^Cells nodes ^Cells source
+                                 ^Blob t ^Cells rows ^Cells sizes ^Cells lens
+                                 ^Cells imgs ^Cells wmd ^Cells present ^Cells parents
+                                 ^:mut ^Cells names ^:mut ^Cells text ^:mut ^Cells toks
+                                 ^I32 root-box ^I32 root ^I32 per ^I32 ask
+                                 ^:mut ^Cells facts ^:mut ^Cells model]
+  (comment "Every box's rows as `lo-layout-facts`'s loop appends them, cell")
+  (comment "for cell, made `per` boxes a job through the host's executor")
+  (comment "(`facts-each`) and joined in box order; a host with no job")
+  (comment "registered answers 0 and the units run here, one after another.")
+  (comment "With `ask` 1 the host is asked first whether it would run jobs at")
+  (comment "all, and a no -- the serial default -- or fewer than two units")
+  (comment "answers 0 having done nothing: the caller's loop is the")
+  (comment "reference. So do arenas that already hold rows, which the loop")
+  (comment "numbers from nought. Answers 1 when the rows were made here.")
+  (let [^I32 n (bx-count boxes)
+        ^I32 units (quot (+ n (- per 1)) per)
+        ^Cells dims (new-cells) ^Cells recs (new-cells) ^Cells rspans (new-cells)
+        ^Cells rec (new-cells) ^Cells fa (new-cells) ^Cells mo (new-cells)]
+    (if (or (> (cells-len facts) 0) (> (cells-len model) 0)) (return 0))
+    (if (== ask 1)
+      (do (if (< units 2) (return 0))
+          (if (== (facts-each parents t dims -1 recs rspans) 0) (return 0))))
+    (cells-push dims root-box) (cells-push dims root) (cells-push dims per)
+    (facts-inputs boxes kids nodes source rows sizes lens imgs wmd present)
+    (if (== (facts-each parents t dims units recs rspans) 0)
+      (let [^:mut ^I32 u 0]
+        (while (< u units)
+          (do (lo-facts-job boxes kids nodes source rows sizes lens imgs wmd present
+                            parents t dims u rec)
+              (cells-push rspans (cells-len recs))
+              (cells-push rspans (cells-len rec))
+              (cells-append recs rec 0 (cells-len rec))
+              (set u (+ u 1))))))
+    (let [^:mut ^I32 j 0]
+      (while (< j units)
+        (let [^I32 at (cells-at rspans (* 2 j)) ^I32 nm (cells-at recs at)
+              ^I32 fat (+ (+ at 1) nm) ^I32 nf (cells-at recs fat)
+              ^I32 dat (+ (+ fat 1) nf) ^I32 nd (cells-at recs dat)
+              ^:mut ^I32 q 0]
+          (cells-append model recs (+ at 1) nm)
+          (cells-append facts recs (+ fat 1) nf)
+          (comment "The listed boxes again, in box order, with the document's")
+          (comment "grid-name pair: the only place a name is interned.")
+          (while (< q nd)
+            (let [^I32 db (cells-at recs (+ (+ dat 1) q))]
+              (cells-drop fa 0)
+              (cells-drop mo 0)
+              (lo-facts-box boxes kids nodes source present t rows sizes lens imgs wmd
+                            parents names text toks db db root-box root fa mo)
+              (lo-facts-copy-row fa facts db (af-stride))
+              (lo-facts-copy-row mo model db (td-model-stride))
+              (set q (+ q 1))))
+          (set j (+ j 1)))))
+    (return 1)))
+
 (defn ^:pub ^I32 lo-layout-facts [^Cells boxes ^Cells kids ^Cells nodes ^Cells source ^Blob t
                                   ^Cells rows ^Cells sizes ^Cells lens
                                   ^Cells imgs ^Cells wmd ^:mut ^Cells names
@@ -1288,24 +1433,16 @@
               (cells-set present mapped-el 1)))
           (set b (+ b 1))))
     (set b 0)
-    (while (< b n)
-      (do (let [^I32 el (bx-at boxes b (bf-el))
-                ^:mut ^I32 isroot 0]
-            (if (== b root-box)
-              (set isroot 1))
-            (if (< el 0)
-              (do (bm-push model 0 0 0 0 0 0 0 0 (sz-auto) (sz-auto))
-                  (af-push facts 1 1 (lo-table-wrapper boxes kids b) 0 0 1 0 1 0 0 isroot 0)
-                  (let [^I32 up (cells-at parents b)]
-                    (if (>= up 0)
-                      (if (>= (bx-at boxes up (bf-inner)) (it-flex))
-                        (if (<= (bx-at boxes up (bf-inner)) (it-grid))
-                          (if (>= (bx-at boxes up (bf-el)) 0)
-                            (lo-anon-item t rows (bx-at boxes up (bf-el)) b
-                                          model)))))))
-              (lo-facts-row boxes nodes source present t rows sizes lens imgs wmd names text
-                            toks b el isroot root facts model)))
-          (set b (+ b 1))))
+    (comment "PP5 (D1501): every `lo-fact-boxes` boxes an independent job when")
+    (comment "the host would run them; else the loop, one box after another.")
+    (if (== (lo-facts-units boxes kids nodes source t rows sizes lens imgs wmd present
+                           parents names text toks root-box root (lo-fact-boxes) 1
+                           facts model)
+            0)
+      (while (< b n)
+        (do (lo-facts-box boxes kids nodes source present t rows sizes lens imgs wmd
+                          parents names text toks b 0 root-box root facts model)
+            (set b (+ b 1)))))
     (lo-orthogonal boxes nodes imgs t rows lens wmd parents root-box facts model)
     (lo-table-dirs t rows wmd boxes parents facts)
     (lo-cell-pct-blocks t rows imgs boxes parents facts model)

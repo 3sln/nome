@@ -44,6 +44,8 @@ fn install_hyphenation_hooks() {
     port::set_font_job(crate::nome::emitloop::ep_font_job);
     // PP3 (D1487): the paint-row jobs' unit.
     port::set_rows_job(crate::nome::paintfill::pf_rows_job);
+    // PP5 (D1501): the layout-facts jobs' unit.
+    port::set_facts_job(crate::nome::layoutfill::lo_facts_job);
     // PP4 (D1496): the text pass's paragraph jobs' unit.
     port::set_text_job(crate::nome::textpass::tp_lift_job);
     #[cfg(not(feature = "slim"))]
@@ -1729,7 +1731,7 @@ pub struct Document {
     /// Kin's viewport arena (`nome.cssvalues`' `vp-set`, D1226).
     vp: port::Cells,
     /// `nome.styleshare`'s four arenas over the table (D1091).
-    ut_share: [port::Cells; 4],
+    ut_share: [port::Cells; 5],
     /// The `list-item` counter's values and the predefined symbols, made the
     /// first time a marker asks (D862).
     /// The grid line names (D991), `tg_intern`'s two arenas for the document.
@@ -4378,14 +4380,14 @@ impl Document {
     /// `su-fill` (D1106) and extended to every node made since it was last
     /// asked; see the Go host's `used`.
     fn used(&mut self) {
-        let [byel, share, classes, buckets] = &mut self.ut_share;
+        let [byel, share, classes, buckets, key] = &mut self.ut_share;
         let [_, _, _, cw_dx, cw_db, _, _, _, _, _, _] = &mut self.cw;
         substitute::su_fill(&mut self.style, &mut self.style_index,
                             &mut self.nodes, &mut self.cnames, &mut self.ctext,
                             &mut self.cdt, cw_dx, cw_db,
                             &mut self.ut_text, &mut self.ut_rows,
                             &mut self.ut_seen, byel, share, classes, buckets,
-                            &mut self.profiles);
+                            &mut self.profiles, key);
         if unitfaces::uf_settle_wanted(&self.ut_text, &mut self.ut_rows, &mut self.ut_sizes, &mut self.nodes, &mut self.vp) == 1 {
             // R1: lengths measured against a pending face are measured again.
             loop {

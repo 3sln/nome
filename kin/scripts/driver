@@ -829,7 +829,10 @@ python3 "$repo/kin/scripts/threads-doc.py" --pages 150 > "$out/pages.html"
 # AND 200 MIXED PARAGRAPHS (PP4, D1496): the text pass's paragraph jobs run as
 # several units beside the paragraphs they leave to the walk.
 python3 "$repo/kin/scripts/threads-doc.py" --text 200 > "$out/text.html"
-for sdoc in "$out/threads.html" "$out/pages.html" "$out/text.html" "$doc"; do
+# AND 380 MIXED BLOCKS (PP5, D1501): past 2,048 boxes, so the layout-facts
+# jobs run as several units, grid items among them.
+python3 "$repo/kin/scripts/threads-doc.py" --facts 380 > "$out/facts.html"
+for sdoc in "$out/threads.html" "$out/pages.html" "$out/text.html" "$out/facts.html" "$doc"; do
   for a in $arms; do
     bin="$out/driver-$a"; [ "$a" != java ] || bin="$out/render-java"
     if said=$("$nome_cap" 900 "$bin" --stage=stress --base="$base" --root="$root" "$sdoc" 2>&1) && printf '%s' "$said" | grep -q '^stress ok'; then

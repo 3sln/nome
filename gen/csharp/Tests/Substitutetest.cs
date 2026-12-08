@@ -205,4 +205,90 @@ public static class Substitutetest {
         Substitute.SuTokenAppend(left, right, 0, 3);
         nome.Port.AssertEq(StSame(left, nome.Port.TextBlob("calc(2px")), 1, "nonmerging joins retain original bytes");
     }
+    internal static int StCellsSame(nome.Port.Cells a, nome.Port.Cells b) {
+        // 1 when the two arenas hold the same cells.
+        if (nome.Port.CellsLen(a) != nome.Port.CellsLen(b)) {
+            return 0;
+        }
+        int i = 0;
+        while (i < nome.Port.CellsLen(a)) {
+            if (nome.Port.CellsAt(a, i) != nome.Port.CellsAt(b, i)) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    internal static int StCopy(nome.Port.Cells from, nome.Port.Cells to) {
+        // `to` made a copy of `from`.
+        nome.Port.CellsDrop(to, 0);
+        int i = 0;
+        while (i < nome.Port.CellsLen(from)) {
+            nome.Port.CellsPush(to, nome.Port.CellsAt(from, i));
+            i += 1;
+        }
+        return nome.Port.CellsLen(to);
+    }
+    [Xunit.Fact]
+    public static void TestAFooterKeptIsTheFooterRebuilt() {
+        nome.Port.Cells rules = nome.Port.NewCells();
+        nome.Port.Cells decls = nome.Port.NewCells();
+        nome.Port.Cells cnames = nome.Port.NewCells();
+        nome.Port.Cells ctext = nome.Port.NewCells();
+        nome.Port.Bytes cdt = nome.Port.NewBytes();
+        nome.Port.Cells cdx = nome.Port.NewCells();
+        nome.Port.Cells cdb = nome.Port.NewCells();
+        nome.Port.Cells style = nome.Port.NewCells();
+        nome.Port.Cells index = nome.Port.NewCells();
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Bytes table = nome.Port.NewBytes();
+        nome.Port.Cells rows = nome.Port.NewCells();
+        nome.Port.Cells seen = nome.Port.NewCells();
+        nome.Port.Cells byel = nome.Port.NewCells();
+        nome.Port.Cells share = nome.Port.NewCells();
+        nome.Port.Cells classes = nome.Port.NewCells();
+        nome.Port.Cells buckets = nome.Port.NewCells();
+        nome.Port.Cells profiles = nome.Port.NewCells();
+        nome.Port.Cells key = nome.Port.NewCells();
+        nome.Port.Cells built = nome.Port.NewCells();
+        nome.Port.Cells fresh = nome.Port.NewCells();
+        StSheet(nome.Port.TextBlob("div { border-image-source: url(a.png); color: red }"), rules, decls, cnames, ctext, cdt, cdx, cdb);
+        int html = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        int div = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        Dom.AppendChild(nodes, html, div);
+        StRow(style, decls, div, 0);
+        StRow(style, decls, div, 1);
+        Computed.SvIndex(style, index);
+        nome.Port.AssertEq(Substitute.SuFill(style, index, nodes, cnames, ctext, cdt, cdx, cdb, table, rows, seen, byel, share, classes, buckets, profiles, key), 2, "the first call resolves both nodes");
+        nome.Port.AssertEq(nome.Port.CellsAt(rows, nome.Port.CellsLen(rows) - 1), -1156001, "and ends the rows in a footer: the border-image rows");
+        nome.Port.AssertThat(nome.Port.CellsLen(key) > 0, "and keeps what it was built from");
+        StCopy(rows, built);
+        nome.Port.AssertEq(Substitute.SuFill(style, index, nodes, cnames, ctext, cdt, cdx, cdb, table, rows, seen, byel, share, classes, buckets, profiles, key), 0, "a call with nothing new resolves nothing");
+        nome.Port.AssertEq(StCellsSame(rows, built), 1, "and leaves the rows as they were");
+        // The call it skipped: the same arenas, an empty key.
+        StCopy(key, fresh);
+        nome.Port.Cells none = nome.Port.NewCells();
+        nome.Port.AssertEq(Substitute.SuFill(style, index, nodes, cnames, ctext, cdt, cdx, cdb, table, rows, seen, byel, share, classes, buckets, profiles, none), 0, "the rebuilding call resolves nothing either");
+        nome.Port.AssertEq(StCellsSame(rows, built), 1, "and rebuilds the footer cell for cell");
+        nome.Port.AssertEq(StCellsSame(none, fresh), 1, "and writes the same key");
+        // A footer rewritten in place (as `ul-settle` rewrites one) is
+        // not the footer the key was built from: rebuilt.
+        nome.Port.CellsSet(rows, nome.Port.CellsLen(rows) - 4, 77);
+        Substitute.SuFill(style, index, nodes, cnames, ctext, cdt, cdx, cdb, table, rows, seen, byel, share, classes, buckets, profiles, key);
+        nome.Port.AssertEq(StCellsSame(rows, built), 1, "a rewritten footer is rebuilt");
+        // A style row added for an element that has rows (the style
+        // arena's length moved, the DOM's did not): the footer is rebuilt
+        // and now holds the html's border-image rows too.
+        StRow(style, decls, html, 0);
+        Computed.SvIndex(style, index);
+        Substitute.SuFill(style, index, nodes, cnames, ctext, cdt, cdx, cdb, table, rows, seen, byel, share, classes, buckets, profiles, key);
+        nome.Port.AssertThat(nome.Port.CellsLen(rows) > nome.Port.CellsLen(built), "a moved style arena is rebuilt");
+        StCopy(rows, built);
+        // A DOM that grew is resolved and its footer remade.
+        int p = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        Dom.AppendChild(nodes, div, p);
+        nome.Port.AssertEq(Substitute.SuFill(style, index, nodes, cnames, ctext, cdt, cdx, cdb, table, rows, seen, byel, share, classes, buckets, profiles, key), 1, "the new node is resolved");
+        nome.Port.AssertThat(nome.Port.CellsLen(rows) > nome.Port.CellsLen(built), "its rows added");
+        nome.Port.AssertEq(nome.Port.CellsAt(rows, nome.Port.CellsLen(rows) - 1), -1156001, "and the footer remade after them");
+    }
 }

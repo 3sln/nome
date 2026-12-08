@@ -1,0 +1,25 @@
+== first cut (every element deferred), base d3c922cc, 8 rounds
+hashes: all agree
+rounds 8
+         thr        base wall         mid wall       after wall     mid%   after% cpu mid% cpu aft%
+book48     1   1.444 [1.386]   1.423 [1.338]   1.479 [1.318]    -1.4%    +2.5%    -2.8%    -1.8%
+book48     2   1.135 [1.092]   1.108 [1.068]   1.188 [1.075]    -2.4%    +4.6%    -1.5%    +3.9%
+book48     4   1.007 [0.958]   0.972 [0.933]   1.015 [0.971]    -3.4%    +0.8%    -1.6%    +5.1%
+book48     8   0.962 [0.916]   0.929 [0.899]   0.960 [0.908]    -3.4%    -0.3%    -2.3%    +3.8%
+serial (no executor) base  cpu median 1.411 min 1.364 (n=8)
+serial (no executor) mid   cpu median 1.372 min 1.312 (n=8)
+serial (no executor) after cpu median 1.363 min 1.329 (n=8)
+serial after vs base: -3.4% (median), -2.6% (min)
+
+== fixed tree, base c41e5bc0, 8 rounds, bimodal under load (repeated as threads-summary.txt)
+hashes: all agree
+rounds 8
+         thr        base wall         mid wall       after wall     mid%   after% cpu mid% cpu aft%
+book48     1   1.379 [1.354]   1.323 [1.317]   1.383 [1.309]    -4.1%    +0.3%    -4.1%    -1.5%
+book48     2   1.115 [1.081]   1.039 [1.027]   1.027 [1.011]    -6.8%    -7.8%    -5.6%    -3.7%
+book48     4   0.950 [0.936]   0.909 [0.893]   1.099 [0.842]    -4.4%   +15.6%    -3.0%    +6.9%
+book48     8   0.895 [0.884]   0.863 [0.855]   0.945 [0.796]    -3.6%    +5.5%    -2.1%    +4.3%
+serial (no executor) base  cpu median 1.368 min 1.354 (n=8)
+serial (no executor) mid   cpu median 1.321 min 1.313 (n=8)
+serial (no executor) after cpu median 1.333 min 1.313 (n=8)
+serial after vs base: -2.6% (median), -3.0% (min)

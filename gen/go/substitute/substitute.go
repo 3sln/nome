@@ -1315,13 +1315,114 @@ func suTextLen(v *port.Bytes) int32 {
 	return j
 }
 
-func SuFill(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, table *port.Bytes, rows *port.Cells, seen *port.Cells, byel *port.Cells, share *port.Cells, classes *port.Cells, buckets *port.Cells, profiles *port.Cells) int32 {
+func suKeyHead(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, rows *port.Cells, seen *port.Cells, profiles *port.Cells, out *port.Cells) int32 {
+	styleV := style.V
+	indexV := index.V
+	cnamesV := cnames.V
+	ctextV := ctext.V
+	cdxV := cdx.V
+	cdbV := cdb.V
+	rowsV := rows.V
+	seenV := seen.V
+	profilesV := profiles.V
+	// The lengths a footer's key starts with, onto `out`.
+	port.CellsPush(out, dom.NodeCount(nodes))
+	port.CellsPush(out, int32(len(styleV)))
+	port.CellsPush(out, int32(len(indexV)))
+	port.CellsPush(out, port.BytesLen(cdt))
+	port.CellsPush(out, int32(len(cdxV)))
+	port.CellsPush(out, int32(len(cdbV)))
+	port.CellsPush(out, int32(len(cnamesV)))
+	port.CellsPush(out, int32(len(ctextV)))
+	port.CellsPush(out, int32(len(profilesV)))
+	port.CellsPush(out, int32(len(seenV)))
+	port.CellsPush(out, int32(len(rowsV)))
+	return port.CellsLen(out)
+}
+
+func suDenseEnd(rows *port.Cells) int32 {
+	rowsV := rows.V
+	// Where the rows' dense part ends: the footer's start, or the
+	// rows' length when they end in no footer.
+	var end int32 = int32(len(rowsV))
+	if end >= 3 {
+		if rowsV[end-1] == -1156001 {
+			return rowsV[end-3]
+		}
+	}
+	return end
+}
+
+func SuFooterKept(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, rows *port.Cells, seen *port.Cells, profiles *port.Cells, key *port.Cells) int32 {
+	rowsV := rows.V
+	keyV := key.V
+	// 1 when a `su-fill` call would change nothing: the dense rows are
+	// complete -- one row a slot a node, so `sy-fill` resolves and
+	// copies nothing -- and `key` says the footer after them was built
+	// from arenas of these lengths and is these cells. The call it
+	// skips would drop that footer, classify nothing new and rebuild
+	// it from the same inputs.
+	var end int32 = int32(len(rowsV))
+	var dense int32 = suDenseEnd(rows)
+	var head *port.Cells = port.NewCells()
+	if end == 0 {
+		return 0
+	}
+	if dense != ((dom.NodeCount(nodes) * usedtext.UtSlotCount()) * 3) {
+		return 0
+	}
+	var hl int32 = suKeyHead(style, index, nodes, cnames, ctext, cdt, cdx, cdb, rows, seen, profiles, head)
+	var i int32 = 0
+	if int32(len(keyV)) != (hl + (end - dense)) {
+		return 0
+	}
+	for i < hl {
+		if keyV[i] != port.CellsAt(head, i) {
+			return 0
+		}
+		i += 1
+	}
+	i = dense
+	for i < end {
+		if keyV[hl+(i-dense)] != rowsV[i] {
+			return 0
+		}
+		i += 1
+	}
+	return 1
+}
+
+func suFooterKey(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, rows *port.Cells, seen *port.Cells, profiles *port.Cells, key *port.Cells) int32 {
+	rowsV := rows.V
+	// `key` for the rows as a full call leaves them: empty when the
+	// dense rows are not complete, which `su-footer-kept` never keeps.
+	port.CellsDrop(key, 0)
+	var end int32 = int32(len(rowsV))
+	var dense int32 = suDenseEnd(rows)
+	if dense != ((dom.NodeCount(nodes) * usedtext.UtSlotCount()) * 3) {
+		return 0
+	}
+	suKeyHead(style, index, nodes, cnames, ctext, cdt, cdx, cdb, rows, seen, profiles, key)
+	var i int32 = dense
+	for i < end {
+		port.CellsPush(key, rowsV[i])
+		i += 1
+	}
+	return port.CellsLen(key)
+}
+
+func SuFill(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, table *port.Bytes, rows *port.Cells, seen *port.Cells, byel *port.Cells, share *port.Cells, classes *port.Cells, buckets *port.Cells, profiles *port.Cells, key *port.Cells) int32 {
 	// The computed-text table (D1034): every node `sy-fill` (D1091)
 	// cannot copy from an earlier node of its style class gets each
 	// slot's computed text -- the initial value when nothing declared
 	// it -- interned into `table`, and its row: start, length and the
 	// WRITER (D1038), where a relative length in it resolves. Every
-	// host's `used` loop. Answers how many nodes it resolved.
+	// host's `used` loop. Answers how many nodes it resolved. A call
+	// that would change nothing (`su-footer-kept`, D1500) answers 0 and
+	// leaves the rows; every other call writes `key` at its end.
+	if SuFooterKept(style, index, nodes, cnames, ctext, cdt, cdx, cdb, rows, seen, profiles, key) == 1 {
+		return 0
+	}
 	// Discard the sparse MathML footer before style sharing extends
 	// the dense arena after DOM growth; rebuild it below.
 	var end int32 = port.CellsLen(rows)
@@ -1505,6 +1606,7 @@ func SuFill(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *por
 			port.CellsPush(rows, -1156001)
 		}
 	}
+	suFooterKey(style, index, nodes, cnames, ctext, cdt, cdx, cdb, rows, seen, profiles, key)
 	return resolved
 }
 

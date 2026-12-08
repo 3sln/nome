@@ -1,0 +1,17 @@
+rep 0 pages 1536 rounds 3 bytes 13204158 | engine 0.000 expand 0.324 resolve 0.085 project 4.447 emit 1.734 total 6.590 cpu-s  pages/cpu-s 233.1
+  su_fill@substitute                  1.013 s         8 calls
+  sy_fill                             0.203 s       179 calls
+  su_value                            0.513 s   2180240 calls
+  sparse_block                        0.801 s         8 calls
+  lo_layout_facts                     0.406 s         1 calls
+  lo_facts_row                        0.351 s    203680 calls
+  gn_generate                         0.301 s         1 calls
+  tp_text_pass_lift                   1.822 s         3 calls
+  pj_project                          2.782 s         1 calls
+  ep_pages_colour                     0.960 s         1 calls
+  cw_sheet                            0.146 s         3 calls
+  cw_cascade                          0.057 s         1 calls
+  uf_viewport_settle                  0.123 s         2 calls
+  lo_display                          0.043 s         1 calls
+  bt_build                            0.008 s         1 calls
+  rd_printed_frags_reusing            0.126 s         1 calls

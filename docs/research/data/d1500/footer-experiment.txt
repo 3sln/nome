@@ -1,0 +1,21 @@
+== book48: the footer rebuilt on every call (main), then kept when the dense rows did not grow (SKIPX=1); cmp: same PDF
+rep 1 pages 384 rounds 3 bytes 3355911 | engine 0.000 expand 0.065 resolve 0.024 project 1.076 emit 0.413 total 1.577 cpu-s  pages/cpu-s 243.5
+  su_fill@substitute                  0.262 s         8 calls
+  sparse_block                        0.201 s         8 calls
+rep 1 pages 384 rounds 3 bytes 3355911 | engine 0.000 expand 0.059 resolve 0.018 project 1.001 emit 0.341 total 1.419 cpu-s  pages/cpu-s 270.7
+  su_fill@substitute                  0.107 s         8 calls
+  sparse_block                        0.049 s         2 calls
+== realistic48: the footer rebuilt on every call (main), then kept when the dense rows did not grow (SKIPX=1); cmp: same PDF
+rep 1 pages 394 rounds 5 bytes 4240281 | engine 0.000 expand 0.075 resolve 0.021 project 2.731 emit 0.520 total 3.347 cpu-s  pages/cpu-s 117.7
+  su_fill@substitute                  0.376 s         8 calls
+  sparse_block                        0.244 s         8 calls
+rep 1 pages 394 rounds 5 bytes 4240281 | engine 0.000 expand 0.065 resolve 0.020 project 2.394 emit 0.388 total 2.867 cpu-s  pages/cpu-s 137.4
+  su_fill@substitute                  0.179 s         8 calls
+  sparse_block                        0.052 s         2 calls
+== book192: the footer rebuilt on every call (main), then kept when the dense rows did not grow (SKIPX=1); cmp: same PDF
+rep 0 pages 1536 rounds 3 bytes 13204158 | engine 0.000 expand 0.324 resolve 0.085 project 4.447 emit 1.734 total 6.590 cpu-s  pages/cpu-s 233.1
+  su_fill@substitute                  1.013 s         8 calls
+  sparse_block                        0.801 s         8 calls
+rep 0 pages 1536 rounds 3 bytes 13204158 | engine 0.000 expand 0.321 resolve 0.081 project 4.164 emit 1.428 total 5.995 cpu-s  pages/cpu-s 256.2
+  su_fill@substitute                  0.408 s         8 calls
+  sparse_block                        0.194 s         2 calls

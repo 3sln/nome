@@ -19,6 +19,8 @@ public sealed class Engine {
         nome.Port.FontJob = nome.Emitloop.EpFontJob;
         // PP3 (D1487): the paint-row jobs' unit.
         nome.Port.RowsJob = nome.Paintfill.PfRowsJob;
+        // PP5 (D1501): the layout-facts jobs' unit.
+        nome.Port.FactsJob = nome.Layoutfill.LoFactsJob;
         // PP4 (D1496): the text pass's paragraph jobs' unit.
         nome.Port.TextJob = nome.Textpass.TpLiftJob;
         // B15: the port merges an engine's registry with the bundled one.

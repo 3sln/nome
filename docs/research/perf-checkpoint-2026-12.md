@@ -1144,3 +1144,20 @@ before the serial re-fits, the cross-chapter unwinds and the merge's copy.
 Realistic books take the frame path, where `fl-run` is 16-17% of
 realistic48's 8-thread wall; it is not steppable today. Not built. Raw
 numbers are in [data/d1504/](data/d1504/).
+
+## 15. B21 PP5: the style and box tables (D1500, D1501)
+
+Rust thread-CPU timers on main d3c922cc put the style and box tables at 31%
+of book48 and book192 and 23% of realistic48, but most of that is
+order-dependent (the cascade, the style-sharing classes, generated content;
+[parallel-pages.md §12](parallel-pages.md)). Its largest piece, `su-fill`'s
+sparse footer, was rebuilt on every one of a render's eight `used()` calls
+though two changed it. D1500 keeps it when nothing it reads has changed:
+with no executor configured book48 1.378 -> 1.332 CPU-s (-3.4%), book192
+5.769 -> 5.486 (-4.9%), realistic48 -1.2%, 200 small documents -1.8%
+(within the spread). D1501 makes the layout facts' and box model's rows
+2,048 boxes a job on the configured executor. Same bytes at any thread
+count. At 8 threads the whole render's wall time falls 12.0% on book48 and
+13.2% on book192 against main (about half each from D1500 and D1501) and
+3.3% on realistic48 (medians, 12/4/6 interleaved rounds). Raw numbers are in
+[data/d1500/](data/d1500/).

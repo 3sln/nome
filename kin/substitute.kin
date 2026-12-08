@@ -1099,18 +1099,101 @@
         (set j (+ j 1)))
       (return j))))
 
+;; D1500 (B21 PP5, parallel-pages.md §12.2): WHAT THE SPARSE FOOTER WAS
+;; BUILT FROM. `su-fill` runs on every `used()` -- eight a render -- and
+;; dropped and rebuilt the footer each time, though the dense rows grew in
+;; two of them: 12% of a book's CPU. `key` is the lengths of every arena the
+;; footer reads, then the footer's own cells (`[dense, end)` of the rows,
+;; empty when no sparse row was written), copied and not hashed, so a footer
+;; something rewrote in place (`ul-settle`) is not mistaken for the one built.
+
+(defn ^I32 su-key-head [^Cells style ^Cells index ^Cells nodes ^Cells cnames
+                        ^Cells ctext ^Bytes cdt ^Cells cdx ^Cells cdb
+                        ^Cells rows ^Cells seen ^Cells profiles ^:mut ^Cells out]
+  (comment "The lengths a footer's key starts with, onto `out`.")
+  (cells-push out (node-count nodes))
+  (cells-push out (cells-len style))
+  (cells-push out (cells-len index))
+  (cells-push out (bytes-len cdt))
+  (cells-push out (cells-len cdx))
+  (cells-push out (cells-len cdb))
+  (cells-push out (cells-len cnames))
+  (cells-push out (cells-len ctext))
+  (cells-push out (cells-len profiles))
+  (cells-push out (cells-len seen))
+  (cells-push out (cells-len rows))
+  (return (cells-len out)))
+
+(defn ^I32 su-dense-end [^Cells rows]
+  (comment "Where the rows' dense part ends: the footer's start, or the")
+  (comment "rows' length when they end in no footer.")
+  (let [^I32 end (cells-len rows)]
+    (if (>= end 3)
+      (if (== (cells-at rows (- end 1)) -1156001)
+        (return (cells-at rows (- end 3)))))
+    (return end)))
+
+(defn ^:pub ^I32 su-footer-kept [^Cells style ^Cells index ^Cells nodes
+                                 ^Cells cnames ^Cells ctext ^Bytes cdt
+                                 ^Cells cdx ^Cells cdb ^Cells rows ^Cells seen
+                                 ^Cells profiles ^Cells key]
+  (comment "1 when a `su-fill` call would change nothing: the dense rows are")
+  (comment "complete -- one row a slot a node, so `sy-fill` resolves and")
+  (comment "copies nothing -- and `key` says the footer after them was built")
+  (comment "from arenas of these lengths and is these cells. The call it")
+  (comment "skips would drop that footer, classify nothing new and rebuild")
+  (comment "it from the same inputs.")
+  (let [^I32 end (cells-len rows)
+        ^I32 dense (su-dense-end rows)
+        ^Cells head (new-cells)]
+    (if (== end 0) (return 0))
+    (if (!= dense (* (* (node-count nodes) (ut-slot-count)) 3)) (return 0))
+    (let [^I32 hl (su-key-head style index nodes cnames ctext cdt cdx cdb rows
+                               seen profiles head)
+          ^:mut ^I32 i 0]
+      (if (!= (cells-len key) (+ hl (- end dense))) (return 0))
+      (while (< i hl)
+        (do (if (!= (cells-at key i) (cells-at head i)) (return 0))
+            (set i (+ i 1))))
+      (set i dense)
+      (while (< i end)
+        (do (if (!= (cells-at key (+ hl (- i dense))) (cells-at rows i)) (return 0))
+            (set i (+ i 1))))
+      (return 1))))
+
+(defn ^I32 su-footer-key [^Cells style ^Cells index ^Cells nodes ^Cells cnames
+                          ^Cells ctext ^Bytes cdt ^Cells cdx ^Cells cdb
+                          ^Cells rows ^Cells seen ^Cells profiles ^:mut ^Cells key]
+  (comment "`key` for the rows as a full call leaves them: empty when the")
+  (comment "dense rows are not complete, which `su-footer-kept` never keeps.")
+  (cells-drop key 0)
+  (let [^I32 end (cells-len rows)
+        ^I32 dense (su-dense-end rows)]
+    (if (!= dense (* (* (node-count nodes) (ut-slot-count)) 3)) (return 0))
+    (su-key-head style index nodes cnames ctext cdt cdx cdb rows seen profiles key)
+    (let [^:mut ^I32 i dense]
+      (while (< i end)
+        (do (cells-push key (cells-at rows i))
+            (set i (+ i 1)))))
+    (return (cells-len key))))
+
 (defn ^:pub ^I32 su-fill [^Cells style ^Cells index ^Cells nodes ^Cells cnames
                           ^Cells ctext ^Bytes cdt ^Cells cdx ^Cells cdb
                           ^:mut ^Bytes table ^:mut ^Cells rows ^:mut ^Cells seen
                           ^:mut ^Cells byel ^:mut ^Cells share
                           ^:mut ^Cells classes ^:mut ^Cells buckets
-                          ^:mut ^Cells profiles]
+                          ^:mut ^Cells profiles ^:mut ^Cells key]
   (comment "The computed-text table (D1034): every node `sy-fill` (D1091)")
   (comment "cannot copy from an earlier node of its style class gets each")
   (comment "slot's computed text -- the initial value when nothing declared")
   (comment "it -- interned into `table`, and its row: start, length and the")
   (comment "WRITER (D1038), where a relative length in it resolves. Every")
-  (comment "host's `used` loop. Answers how many nodes it resolved.")
+  (comment "host's `used` loop. Answers how many nodes it resolved. A call")
+  (comment "that would change nothing (`su-footer-kept`, D1500) answers 0 and")
+  (comment "leaves the rows; every other call writes `key` at its end.")
+  (if (== (su-footer-kept style index nodes cnames ctext cdt cdx cdb rows seen
+                          profiles key) 1)
+    (return 0))
   (comment "Discard the sparse MathML footer before style sharing extends")
   (comment "the dense arena after DOM growth; rebuild it below.")
   (let [^I32 end (cells-len rows)]
@@ -1232,6 +1315,7 @@
               (set node (+ node 1))))
         (if (> count 0) (do (ut-sparse-push-presence rows start count)
                              (cells-push rows start) (cells-push rows count) (cells-push rows -1156001)))))
+    (su-footer-key style index nodes cnames ctext cdt cdx cdb rows seen profiles key)
     (return resolved)))
 
 ;; --------------------------------------------- which properties name a url

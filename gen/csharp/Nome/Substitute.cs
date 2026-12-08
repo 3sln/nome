@@ -1249,13 +1249,97 @@ public static class Substitute {
         }
         return j;
     }
-    public static int SuFill(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Bytes table, nome.Port.Cells rows, nome.Port.Cells seen, nome.Port.Cells byel, nome.Port.Cells share, nome.Port.Cells classes, nome.Port.Cells buckets, nome.Port.Cells profiles) {
+    internal static int SuKeyHead(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells rows, nome.Port.Cells seen, nome.Port.Cells profiles, nome.Port.Cells @out) {
+        // The lengths a footer's key starts with, onto `out`.
+        nome.Port.CellsPush(@out, Dom.NodeCount(nodes));
+        nome.Port.CellsPush(@out, nome.Port.CellsLen(style));
+        nome.Port.CellsPush(@out, nome.Port.CellsLen(index));
+        nome.Port.CellsPush(@out, nome.Port.BytesLen(cdt));
+        nome.Port.CellsPush(@out, nome.Port.CellsLen(cdx));
+        nome.Port.CellsPush(@out, nome.Port.CellsLen(cdb));
+        nome.Port.CellsPush(@out, nome.Port.CellsLen(cnames));
+        nome.Port.CellsPush(@out, nome.Port.CellsLen(ctext));
+        nome.Port.CellsPush(@out, nome.Port.CellsLen(profiles));
+        nome.Port.CellsPush(@out, nome.Port.CellsLen(seen));
+        nome.Port.CellsPush(@out, nome.Port.CellsLen(rows));
+        return nome.Port.CellsLen(@out);
+    }
+    internal static int SuDenseEnd(nome.Port.Cells rows) {
+        // Where the rows' dense part ends: the footer's start, or the
+        // rows' length when they end in no footer.
+        int end = nome.Port.CellsLen(rows);
+        if (end >= 3) {
+            if (nome.Port.CellsAt(rows, end - 1) == -1156001) {
+                return nome.Port.CellsAt(rows, end - 3);
+            }
+        }
+        return end;
+    }
+    public static int SuFooterKept(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells rows, nome.Port.Cells seen, nome.Port.Cells profiles, nome.Port.Cells key) {
+        // 1 when a `su-fill` call would change nothing: the dense rows are
+        // complete -- one row a slot a node, so `sy-fill` resolves and
+        // copies nothing -- and `key` says the footer after them was built
+        // from arenas of these lengths and is these cells. The call it
+        // skips would drop that footer, classify nothing new and rebuild
+        // it from the same inputs.
+        int end = nome.Port.CellsLen(rows);
+        int dense = SuDenseEnd(rows);
+        nome.Port.Cells head = nome.Port.NewCells();
+        if (end == 0) {
+            return 0;
+        }
+        if (dense != ((Dom.NodeCount(nodes) * Usedtext.UtSlotCount()) * 3)) {
+            return 0;
+        }
+        int hl = SuKeyHead(style, index, nodes, cnames, ctext, cdt, cdx, cdb, rows, seen, profiles, head);
+        int i = 0;
+        if (nome.Port.CellsLen(key) != (hl + (end - dense))) {
+            return 0;
+        }
+        while (i < hl) {
+            if (nome.Port.CellsAt(key, i) != nome.Port.CellsAt(head, i)) {
+                return 0;
+            }
+            i += 1;
+        }
+        i = dense;
+        while (i < end) {
+            if (nome.Port.CellsAt(key, hl + (i - dense)) != nome.Port.CellsAt(rows, i)) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    internal static int SuFooterKey(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells rows, nome.Port.Cells seen, nome.Port.Cells profiles, nome.Port.Cells key) {
+        // `key` for the rows as a full call leaves them: empty when the
+        // dense rows are not complete, which `su-footer-kept` never keeps.
+        nome.Port.CellsDrop(key, 0);
+        int end = nome.Port.CellsLen(rows);
+        int dense = SuDenseEnd(rows);
+        if (dense != ((Dom.NodeCount(nodes) * Usedtext.UtSlotCount()) * 3)) {
+            return 0;
+        }
+        SuKeyHead(style, index, nodes, cnames, ctext, cdt, cdx, cdb, rows, seen, profiles, key);
+        int i = dense;
+        while (i < end) {
+            nome.Port.CellsPush(key, nome.Port.CellsAt(rows, i));
+            i += 1;
+        }
+        return nome.Port.CellsLen(key);
+    }
+    public static int SuFill(nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells nodes, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Bytes table, nome.Port.Cells rows, nome.Port.Cells seen, nome.Port.Cells byel, nome.Port.Cells share, nome.Port.Cells classes, nome.Port.Cells buckets, nome.Port.Cells profiles, nome.Port.Cells key) {
         // The computed-text table (D1034): every node `sy-fill` (D1091)
         // cannot copy from an earlier node of its style class gets each
         // slot's computed text -- the initial value when nothing declared
         // it -- interned into `table`, and its row: start, length and the
         // WRITER (D1038), where a relative length in it resolves. Every
-        // host's `used` loop. Answers how many nodes it resolved.
+        // host's `used` loop. Answers how many nodes it resolved. A call
+        // that would change nothing (`su-footer-kept`, D1500) answers 0 and
+        // leaves the rows; every other call writes `key` at its end.
+        if (SuFooterKept(style, index, nodes, cnames, ctext, cdt, cdx, cdb, rows, seen, profiles, key) == 1) {
+            return 0;
+        }
         // Discard the sparse MathML footer before style sharing extends
         // the dense arena after DOM growth; rebuild it below.
         int end = nome.Port.CellsLen(rows);
@@ -1439,6 +1523,7 @@ public static class Substitute {
                 nome.Port.CellsPush(rows, -1156001);
             }
         }
+        SuFooterKey(style, index, nodes, cnames, ctext, cdt, cdx, cdb, rows, seen, profiles, key);
         return resolved;
     }
     public static int SuUrlProps(nome.Port.Cells style, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells @out) {

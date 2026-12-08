@@ -9,7 +9,7 @@
 ;;     58   62        71
 (ns nome.layoutfilltest
   (:require [nome.lang :refer [I32 Blob Cells]]
-            [nome.test :refer [deftest assert-eq new-cells text-blob]]
+            [nome.test :refer [deftest assert-eq assert-that new-cells text-blob]]
             [nome.port :refer [cells-at cells-push cells-set cells-len]]
             [nome.usedtext :refer [ut-slot-count ut-stride us-flex-grow
                                    us-flex-shrink us-flex-basis
@@ -23,13 +23,14 @@
                                    us-box-sizing us-justify-self
                                    us-justify-items us-grid-auto-flow
                                    us-list-style-position
-                                   us-content-visibility us-caption-side]]
+                                   us-content-visibility us-caption-side
+                                   us-grid-column-start us-grid-row-end]]
             [nome.boxtree :refer [box-stride]]
             [nome.dom :refer [node-stride nk-element nk-text]]
             [nome.layoutfill :refer [lo-flex-cells lo-multicol-cells
                                      lo-grid-columns lo-positioned-rows
                                      lo-layout-facts lo-display
-                                     lo-represents]]
+                                     lo-represents lo-facts-box lo-facts-units]]
             [nome.tags :refer [cn-text rp-text rp-resource rp-unsaid]]
             [nome.adjoin :refer [af-at af-flow af-clear af-bfc af-root af-dir]]
             [nome.positioned :refer [po-auto]]
@@ -47,11 +48,11 @@
             [nome.flexcross :refer [ca-flex-end ca-center]]
             [nome.multicol :refer [mu-auto]]
             [nome.pagecol :refer [pc-balance-all]]
-            [nome.display :refer [it-flow it-flow-root it-grid ot-block
+            [nome.display :refer [it-flow it-flow-root it-grid it-flex ot-block
                                   ot-inline dp-size dp-position dp-skips
                                   dp-caption-side lp-inside cp-bottom]]
             [kin.lang :refer [defn return let set while if do comment + - *
-                              < == quot]]))
+                              < > == != quot]]))
 
 (defn ^I32 blank [^:mut ^Cells rows ^I32 n]
   (let [^:mut ^I32 i 0]
@@ -387,3 +388,81 @@
                "the content pass's image node is an atomic inline")
     (assert-eq (cells-at disp (+ (* 4 (dp-size)) 1)) (it-flow-root)
                "with a flow-root inside")))
+
+;; PP5 (D1501): THE FACTS BY BOX RANGE are the loop's rows cell for cell, and
+;; the grid line names they intern are interned in the same order. Over the
+;; facts table with two names added -- node 1's `grid-column-start: alpha`
+;; and node 2's `grid-row-end: beta` -- and box 0 a flex container whose
+;; anonymous item is box 3 (its cells are written at its own row), one box a
+;; unit, so the two boxes that intern are in different units and the join
+;; must make them again in box order.
+(defn ^I32 same-cells [^Cells a ^Cells b]
+  (if (!= (cells-len a) (cells-len b)) (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len a))
+      (do (if (!= (cells-at a i) (cells-at b i)) (return 0))
+          (set i (+ i 1))))
+    (return 1)))
+
+(deftest test-facts-by-box-range-are-the-loops-rows
+  (let [^Blob txt (text-blob
+                   "blockleftbothhiddenborder-boxautocolumn denseabsoluterightcenteralphabeta")
+        ^Cells nodes (new-cells) ^Cells rows (new-cells) ^Cells sizes (new-cells)
+        ^Cells lens (new-cells) ^Cells imgs (new-cells) ^Cells wmd (new-cells)
+        ^Cells boxes (new-cells) ^Cells kids (new-cells) ^Cells present (new-cells)
+        ^Cells parents (new-cells) ^Cells toks (new-cells)
+        ^Cells names (new-cells) ^Cells text (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells unames (new-cells) ^Cells utext (new-cells)
+        ^Cells ufacts (new-cells) ^Cells umodel (new-cells)]
+    (family nodes)
+    (blank rows 3)
+    (put rows 0 (us-display) 0 5)
+    (put rows 0 (us-justify-items) 58 6)
+    (put rows 1 (us-float) 5 4)
+    (put rows 1 (us-clear) 9 4)
+    (put rows 1 (us-overflow-x) 13 6)
+    (put rows 1 (us-box-sizing) 19 10)
+    (put rows 1 (us-justify-self) 29 4)
+    (put rows 1 (us-grid-auto-flow) 33 12)
+    (put rows 1 (us-grid-column-start) 64 5)
+    (put rows 2 (us-position) 45 8)
+    (put rows 2 (us-float) 53 5)
+    (put rows 2 (us-grid-row-end) 69 4)
+    (cells-push wmd 0) (cells-push wmd (wm-rtl))
+    (cells-push wmd 0) (cells-push wmd 0)
+    (cells-push wmd 0) (cells-push wmd 0)
+    (cells-push present 1) (cells-push present 1) (cells-push present 1)
+    (let [^:mut ^I32 b 0]
+      (while (< b 4)
+        (do (if (< b 3)
+              (cells-push boxes b)
+              (cells-push boxes -1))
+            (cells-push boxes (ot-block))
+            (if (== b 0)
+              (cells-push boxes (it-flex))
+              (cells-push boxes (it-flow)))
+            (cells-push boxes -1)
+            (cells-push boxes -1)
+            (cells-push boxes 0)
+            (cells-push boxes -1)
+            (if (== b 3)
+              (cells-push parents 0)
+              (cells-push parents -1))
+            (set b (+ b 1)))))
+    (let [^:mut ^I32 k 0]
+      (while (< k 4)
+        (do (lo-facts-box boxes kids nodes (new-cells) present txt rows sizes lens imgs
+                          wmd parents names text toks k 0 0 1024 facts model)
+            (set k (+ k 1)))))
+    (assert-that (> (cells-len names) 0) "the loop interned the names")
+    (assert-eq (lo-facts-units boxes kids nodes (new-cells) txt rows sizes lens imgs wmd
+                               present parents unames utext toks 0 1024 1 1 ufacts umodel)
+               0 "asked first, a host with no job runs nothing")
+    (assert-eq (lo-facts-units boxes kids nodes (new-cells) txt rows sizes lens imgs wmd
+                               present parents unames utext toks 0 1024 1 0 ufacts umodel)
+               1 "not asked, the units run here")
+    (assert-eq (same-cells ufacts facts) 1 "the facts rows, cell for cell")
+    (assert-eq (same-cells umodel model) 1 "the model rows, cell for cell")
+    (assert-eq (same-cells unames names) 1 "the names, interned in box order")
+    (assert-eq (same-cells utext text) 1 "and their text")))

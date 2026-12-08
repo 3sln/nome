@@ -15,12 +15,15 @@
 ;;   * a pseudo-element's `inherit` and its `var()`s hand over to its
 ;;     element;
 ;;   * the table interns a text once, and the url walk names a property whose
-;;     winning text holds a `url()` or a `var()`, once.
+;;     winning text holds a `url()` or a `var()`, once;
+;;   * (D1500) a `su-fill` call that would change nothing leaves the rows as
+;;     the call it skips would have rebuilt them, and one whose footer or DOM
+;;     moved is that call.
 (ns nome.substitutetest
   (:require [nome.lang :refer [I32 Blob Bytes Cells new-cells new-bytes
                               bytes-len bytes-at bytes-push bytes-drop]]
             [nome.test :refer [deftest assert-eq assert-that text-blob]]
-            [nome.port :refer [cells-push cells-len cells-at blob-u8 blob-len]]
+            [nome.port :refer [cells-push cells-len cells-at cells-set cells-drop blob-u8 blob-len]]
             [nome.dom :refer [new-node append-child nk-element]]
             [nome.csstokens :refer [css-tokenize]]
             [nome.sheet :refer [build decl-at decl-count df-prop]]
@@ -28,11 +31,12 @@
             [nome.computed :refer [sv-add sv-index]]
             [nome.values :refer [wk-inherit]]
             [nome.props :refer [prop-color prop-width prop-background-color
-                                prop-border-top-color prop-background-image]]
+                                prop-border-top-color prop-background-image
+                                prop-border-image-source]]
             [nome.cascadeloop :refer [cw-sheet-texts cw-text-at cw-text-len]]
             [nome.substitute :refer [su-text su-value su-pseudo-value
                                      su-initial-text su-intern su-url-props
-                                     su-decl-text su-token-append]]
+                                     su-decl-text su-token-append su-fill]]
             [kin.lang :refer [defn return let set while if do comment
                               + - * < > <= >= == !=]]))
 
@@ -233,3 +237,85 @@
     (bytes-push right 50) (bytes-push right 112) (bytes-push right 120)
     (su-token-append left right 0 3)
     (assert-eq (st-same left (text-blob "calc(2px")) 1 "nonmerging joins retain original bytes")))
+
+(defn ^I32 st-cells-same [^Cells a ^Cells b]
+  (comment "1 when the two arenas hold the same cells.")
+  (if (!= (cells-len a) (cells-len b))
+    (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len a))
+      (do (if (!= (cells-at a i) (cells-at b i))
+            (return 0))
+          (set i (+ i 1))))
+    (return 1)))
+
+(defn ^I32 st-copy [^Cells from ^:mut ^Cells to]
+  (comment "`to` made a copy of `from`.")
+  (cells-drop to 0)
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len from))
+      (do (cells-push to (cells-at from i))
+          (set i (+ i 1))))
+    (return (cells-len to))))
+
+(deftest test-a-footer-kept-is-the-footer-rebuilt
+  (let [^Cells rules (new-cells) ^Cells decls (new-cells)
+        ^Cells cnames (new-cells) ^Cells ctext (new-cells)
+        ^Bytes cdt (new-bytes) ^Cells cdx (new-cells) ^Cells cdb (new-cells)
+        ^Cells style (new-cells) ^Cells index (new-cells) ^Cells nodes (new-cells)
+        ^Bytes table (new-bytes) ^Cells rows (new-cells) ^Cells seen (new-cells)
+        ^Cells byel (new-cells) ^Cells share (new-cells) ^Cells classes (new-cells)
+        ^Cells buckets (new-cells) ^Cells profiles (new-cells) ^Cells key (new-cells)
+        ^Cells built (new-cells) ^Cells fresh (new-cells)]
+    (st-sheet (text-blob "div { border-image-source: url(a.png); color: red }")
+              rules decls cnames ctext cdt cdx cdb)
+    (let [^I32 html (new-node nodes (nk-element) 0 0)
+          ^I32 div (new-node nodes (nk-element) 0 0)]
+      (append-child nodes html div)
+      (st-row style decls div 0)
+      (st-row style decls div 1)
+      (sv-index style index)
+      (assert-eq (su-fill style index nodes cnames ctext cdt cdx cdb table rows seen
+                          byel share classes buckets profiles key)
+                 2 "the first call resolves both nodes")
+      (assert-eq (cells-at rows (- (cells-len rows) 1)) -1156001
+                 "and ends the rows in a footer: the border-image rows")
+      (assert-that (> (cells-len key) 0) "and keeps what it was built from")
+      (st-copy rows built)
+      (assert-eq (su-fill style index nodes cnames ctext cdt cdx cdb table rows seen
+                          byel share classes buckets profiles key)
+                 0 "a call with nothing new resolves nothing")
+      (assert-eq (st-cells-same rows built) 1 "and leaves the rows as they were")
+      (comment "The call it skipped: the same arenas, an empty key.")
+      (st-copy key fresh)
+      (let [^Cells none (new-cells)]
+        (assert-eq (su-fill style index nodes cnames ctext cdt cdx cdb table rows seen
+                            byel share classes buckets profiles none)
+                   0 "the rebuilding call resolves nothing either")
+        (assert-eq (st-cells-same rows built) 1
+                   "and rebuilds the footer cell for cell")
+        (assert-eq (st-cells-same none fresh) 1 "and writes the same key"))
+      (comment "A footer rewritten in place (as `ul-settle` rewrites one) is")
+      (comment "not the footer the key was built from: rebuilt.")
+      (cells-set rows (- (cells-len rows) 4) 77)
+      (su-fill style index nodes cnames ctext cdt cdx cdb table rows seen
+               byel share classes buckets profiles key)
+      (assert-eq (st-cells-same rows built) 1 "a rewritten footer is rebuilt")
+      (comment "A style row added for an element that has rows (the style")
+      (comment "arena's length moved, the DOM's did not): the footer is rebuilt")
+      (comment "and now holds the html's border-image rows too.")
+      (st-row style decls html 0)
+      (sv-index style index)
+      (su-fill style index nodes cnames ctext cdt cdx cdb table rows seen
+               byel share classes buckets profiles key)
+      (assert-that (> (cells-len rows) (cells-len built)) "a moved style arena is rebuilt")
+      (st-copy rows built)
+      (comment "A DOM that grew is resolved and its footer remade.")
+      (let [^I32 p (new-node nodes (nk-element) 0 0)]
+        (append-child nodes div p)
+        (assert-eq (su-fill style index nodes cnames ctext cdt cdx cdb table rows seen
+                            byel share classes buckets profiles key)
+                   1 "the new node is resolved")
+        (assert-that (> (cells-len rows) (cells-len built)) "its rows added")
+        (assert-eq (cells-at rows (- (cells-len rows) 1)) -1156001
+                   "and the footer remade after them")))))

@@ -1411,6 +1411,155 @@ pub(crate) fn lo_table_wrapper(boxes: &mut crate::port::Cells, kids: &mut crate:
     }
     return 0;
 }
+pub fn lo_fact_boxes() -> i32 {
+    return 2048;
+}
+pub fn lo_facts_box(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, source: &mut crate::port::Cells, present: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, imgs: &mut crate::port::Cells, wmd: &mut crate::port::Cells, parents: &mut crate::port::Cells, mut names: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, b: i32, first: i32, root_box: i32, root: i32, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells) -> i32 {
+    // Box `b`'s facts and model rows, appended: an anonymous box's
+    // (an in-flow block, or a flex or grid item's cells), else
+    // `lo-facts-row`'s. The arenas' rows start at box `first`.
+    let el: i32 = bx_at(boxes, b, bf_el());
+    let mut isroot: i32 = 0;
+    if b == root_box {
+        isroot = 1;
+    }
+    if el < 0 {
+        bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, sz_auto(), sz_auto());
+        af_push(facts, 1, 1, lo_table_wrapper(boxes, kids, b), 0, 0, 1, 0, 1, 0, 0, isroot, 0);
+        let up: i32 = crate::port::cells_at(parents, b);
+        if up >= 0 {
+            if bx_at(boxes, up, bf_inner()) >= it_flex() {
+                if bx_at(boxes, up, bf_inner()) <= it_grid() {
+                    if bx_at(boxes, up, bf_el()) >= 0 {
+                        lo_anon_item(t, rows, bx_at(boxes, up, bf_el()), b - first, model);
+                    }
+                }
+            }
+        }
+    } else {
+        lo_facts_row(boxes, nodes, source, present, t, rows, sizes, lens, imgs, wmd, names, text, toks, b, el, isroot, root, facts, model);
+    }
+    return b;
+}
+pub fn lo_facts_job(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, source: &mut crate::port::Cells, rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, imgs: &mut crate::port::Cells, wmd: &mut crate::port::Cells, present: &mut crate::port::Cells, parents: &mut crate::port::Cells, t: &[u8], dims: &mut crate::port::Cells, i: i32, mut rec: &mut crate::port::Cells) -> i32 {
+    // Unit `i`: boxes `i * per` up to the next unit's first (`dims` is
+    // the root box, the root element and `per`), their model rows, their
+    // facts rows and the boxes whose grid lines intern, each part as
+    // `[n cells...]` in `rec`. Its grid-name pair and token scratch are
+    // its own and thrown away. The pair is emptied before each box, so
+    // a box interned a name exactly when the pair is not empty after it
+    // (`tg-intern` on an empty pair always appends): only those boxes'
+    // rows depend on what the boxes before them named.
+    crate::port::cells_drop(rec, 0);
+    let per: i32 = crate::port::cells_at(dims, 2);
+    let b0: i32 = i * per;
+    let mut b1: i32 = (i * per) + per;
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let listed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let names: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut b: i32 = 0;
+    if b1 > bx_count(boxes) {
+        b1 = bx_count(boxes);
+    }
+    b = b0;
+    while b < b1 {
+        crate::port::cells_drop(names, 0);
+        crate::port::cells_drop(text, 0);
+        lo_facts_box(boxes, kids, nodes, source, present, t, rows, sizes, lens, imgs, wmd, parents, names, text, toks, b, b0, crate::port::cells_at(dims, 0), crate::port::cells_at(dims, 1), facts, model);
+        if (crate::port::cells_len(names) > 0) || (crate::port::cells_len(text) > 0) {
+            crate::port::cells_push(listed, b);
+        }
+        b += 1;
+    }
+    crate::port::cells_push(rec, crate::port::cells_len(model));
+    crate::port::cells_append(rec, model, 0, crate::port::cells_len(model));
+    crate::port::cells_push(rec, crate::port::cells_len(facts));
+    crate::port::cells_append(rec, facts, 0, crate::port::cells_len(facts));
+    crate::port::cells_push(rec, crate::port::cells_len(listed));
+    crate::port::cells_append(rec, listed, 0, crate::port::cells_len(listed));
+    return 0;
+}
+pub(crate) fn lo_facts_copy_row(from: &mut crate::port::Cells, mut to: &mut crate::port::Cells, at: i32, stride: i32) -> i32 {
+    // `from`'s first row over `to`'s row `at`.
+    let mut k: i32 = 0;
+    while k < stride {
+        crate::port::cells_set(to, (at * stride) + k, crate::port::cells_at(from, k));
+        k += 1;
+    }
+    return at;
+}
+pub fn lo_facts_units(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, source: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, imgs: &mut crate::port::Cells, wmd: &mut crate::port::Cells, present: &mut crate::port::Cells, parents: &mut crate::port::Cells, mut names: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, root_box: i32, root: i32, per: i32, ask: i32, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells) -> i32 {
+    // Every box's rows as `lo-layout-facts`'s loop appends them, cell
+    // for cell, made `per` boxes a job through the host's executor
+    // (`facts-each`) and joined in box order; a host with no job
+    // registered answers 0 and the units run here, one after another.
+    // With `ask` 1 the host is asked first whether it would run jobs at
+    // all, and a no -- the serial default -- or fewer than two units
+    // answers 0 having done nothing: the caller's loop is the
+    // reference. So do arenas that already hold rows, which the loop
+    // numbers from nought. Answers 1 when the rows were made here.
+    let n: i32 = bx_count(boxes);
+    let units: i32 = (n + (per - 1)) / per;
+    let dims: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let recs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rspans: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rec: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fa: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    if (crate::port::cells_len(facts) > 0) || (crate::port::cells_len(model) > 0) {
+        return 0;
+    }
+    if ask == 1 {
+        if units < 2 {
+            return 0;
+        }
+        if crate::port::facts_each(parents, t, dims, -1, recs, rspans) == 0 {
+            return 0;
+        }
+    }
+    crate::port::cells_push(dims, root_box);
+    crate::port::cells_push(dims, root);
+    crate::port::cells_push(dims, per);
+    crate::port::facts_inputs(boxes, kids, nodes, source, rows, sizes, lens, imgs, wmd, present);
+    if crate::port::facts_each(parents, t, dims, units, recs, rspans) == 0 {
+        let mut u: i32 = 0;
+        while u < units {
+            lo_facts_job(boxes, kids, nodes, source, rows, sizes, lens, imgs, wmd, present, parents, t, dims, u, rec);
+            crate::port::cells_push(rspans, crate::port::cells_len(recs));
+            crate::port::cells_push(rspans, crate::port::cells_len(rec));
+            crate::port::cells_append(recs, rec, 0, crate::port::cells_len(rec));
+            u += 1;
+        }
+    }
+    let mut j: i32 = 0;
+    while j < units {
+        let at: i32 = crate::port::cells_at(rspans, 2 * j);
+        let nm: i32 = crate::port::cells_at(recs, at);
+        let fat: i32 = (at + 1) + nm;
+        let nf: i32 = crate::port::cells_at(recs, fat);
+        let dat: i32 = (fat + 1) + nf;
+        let nd: i32 = crate::port::cells_at(recs, dat);
+        let mut q: i32 = 0;
+        crate::port::cells_append(model, recs, at + 1, nm);
+        crate::port::cells_append(facts, recs, fat + 1, nf);
+        // The listed boxes again, in box order, with the document's
+        // grid-name pair: the only place a name is interned.
+        while q < nd {
+            let db: i32 = crate::port::cells_at(recs, (dat + 1) + q);
+            crate::port::cells_drop(fa, 0);
+            crate::port::cells_drop(mo, 0);
+            lo_facts_box(boxes, kids, nodes, source, present, t, rows, sizes, lens, imgs, wmd, parents, names, text, toks, db, db, root_box, root, fa, mo);
+            lo_facts_copy_row(fa, facts, db, af_stride());
+            lo_facts_copy_row(mo, model, db, td_model_stride());
+            q += 1;
+        }
+        j += 1;
+    }
+    return 1;
+}
 pub fn lo_layout_facts(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, source: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, imgs: &mut crate::port::Cells, wmd: &mut crate::port::Cells, mut names: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, root_box: i32, root: i32, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells) -> i32 {
     // `nome.adjoin`'s facts and `nome.blocklayout`'s box model, one
     // row each a box -- every host's `LayoutFacts`. An anonymous box is
@@ -1468,29 +1617,13 @@ pub fn lo_layout_facts(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
         b += 1;
     }
     b = 0;
-    while b < n {
-        let el: i32 = bx_at(boxes, b, bf_el());
-        let mut isroot: i32 = 0;
-        if b == root_box {
-            isroot = 1;
+    // PP5 (D1501): every `lo-fact-boxes` boxes an independent job when
+    // the host would run them; else the loop, one box after another.
+    if lo_facts_units(boxes, kids, nodes, source, t, rows, sizes, lens, imgs, wmd, present, parents, names, text, toks, root_box, root, lo_fact_boxes(), 1, facts, model) == 0 {
+        while b < n {
+            lo_facts_box(boxes, kids, nodes, source, present, t, rows, sizes, lens, imgs, wmd, parents, names, text, toks, b, 0, root_box, root, facts, model);
+            b += 1;
         }
-        if el < 0 {
-            bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, sz_auto(), sz_auto());
-            af_push(facts, 1, 1, lo_table_wrapper(boxes, kids, b), 0, 0, 1, 0, 1, 0, 0, isroot, 0);
-            let up: i32 = crate::port::cells_at(parents, b);
-            if up >= 0 {
-                if bx_at(boxes, up, bf_inner()) >= it_flex() {
-                    if bx_at(boxes, up, bf_inner()) <= it_grid() {
-                        if bx_at(boxes, up, bf_el()) >= 0 {
-                            lo_anon_item(t, rows, bx_at(boxes, up, bf_el()), b, model);
-                        }
-                    }
-                }
-            }
-        } else {
-            lo_facts_row(boxes, nodes, source, present, t, rows, sizes, lens, imgs, wmd, names, text, toks, b, el, isroot, root, facts, model);
-        }
-        b += 1;
     }
     lo_orthogonal(boxes, nodes, imgs, t, rows, lens, wmd, parents, root_box, facts, model);
     lo_table_dirs(t, rows, wmd, boxes, parents, facts);

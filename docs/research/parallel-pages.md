@@ -803,6 +803,217 @@ belongs with PP5's element ranges. Inline-block holders and clamp runs stay
 in the walk. A worker's word-shape cache starts empty every pass; seeding it
 from the pass's would cost a copy per worker and was not measured.
 
+## 12. PP5: the style and box tables (D1500, D1501)
+
+*Designed before any code, on main `d3c922cc` (D1496). Raw numbers:
+[data/d1500/](data/d1500/).*
+
+### 12.1 Measured first
+
+Rust thread-CPU timers around the stage's kin functions (D1496's
+instrumentation, extended to `pub(crate)` functions and to one function of a
+named module: [instrument.py](data/d1500/instrument.py); one timer was put by
+hand around `su-fill`'s sparse block). Coarse timers only for the shares
+below -- a timer on a function called half a million times (`su-value`)
+inflates its caller by a fifth, so those runs
+([profile-fine-*.txt](data/d1500/)) were used for call counts, not shares.
+CPU seconds of the third repetition ([profile-*.txt](data/d1500/)), serial
+(no executor), main `d3c922cc`:
+
+| | book48 | book192 | realistic48 |
+|---|---:|---:|---:|
+| render (CPU s) | 1.546 | 6.590 | 2.932 |
+| `su-fill` (the computed-text table, 8 calls a render) | 0.251 (16.2%) | 1.013 (15.4%) | 0.330 (11.3%) |
+| of which the sparse block (8 rebuilds) | 0.194 (12.5%) | 0.801 (12.2%) | 0.208 (7.1%) |
+| of which `sy-fill` (style-sharing classes, copies) | 0.048 (3.1%) | 0.203 (3.1%) | 0.103 (3.5%) |
+| `lo-layout-facts` | 0.094 (6.1%) | 0.406 (6.2%) | 0.119 (4.1%) |
+| of which `lo-facts-row`, one a box | 0.081 (5.2%) | 0.351 (5.3%) | 0.102 (3.5%) |
+| `gn-generate` (generated content) | 0.076 (4.9%) | 0.301 (4.6%) | 0.152 (5.2%) |
+| the cascade (`cw-sheet`, `cw-cascade`) | 0.029 (1.9%) | 0.203 (3.1%) | 0.031 (1.1%) |
+| `uf-viewport-settle` | 0.025 (1.6%) | 0.123 (1.9%) | 0.026 (0.9%) |
+| `lo-display` | 0.010 (0.6%) | 0.043 (0.7%) | 0.013 (0.4%) |
+| `bt-build` | 0.002 | 0.008 | 0.003 |
+| **the stage** | **~0.49 (31%)** | **~2.10 (32%)** | **~0.67 (23%)** |
+
+D1465's "~25%, ~3x for the stage" holds for the size of the stage, not for
+what in it is independent. Piece by piece:
+
+- **The cascade** appends style rows in element order and interns
+  declaration texts: order-dependent, and 1-3%. Serial.
+- **`sy-fill`** classifies each node as (its parent's class, its own key),
+  with class numbers given in first-seen order through hash buckets, and
+  copies a class's rows to its later nodes: a chain down the tree. 3%.
+  Serial.
+- **The dense rows** are resolved once a class (book48 resolves 361 nodes
+  of 56,000): small.
+- **The sparse block** (D1156/D1228: the MathML fields, `border-image-*`
+  and the optional properties, five cells a row, one row a node and field
+  that is not the default) is per node: each row reads only the style
+  arena, the DOM and the declarations, and only the interning of its text
+  (`su-intern`, first-seen offsets) is ordered. **But it is rebuilt on every
+  call.** `su-fill` runs on every `used()` -- eight a render -- and drops
+  and rebuilds the footer each time, though the dense rows grew in only two
+  of them. Keeping the footer when the dense rows did not grow gives the same
+  PDF on all three workloads and removes six of the eight rebuilds:
+  [footer-experiment.txt](data/d1500/footer-experiment.txt), book48 CPU
+  1.577 -> 1.419 s, book192 6.590 -> 5.995 s, realistic48 3.347 -> 2.867 s
+  (one run each, timers on). That is a serial fix, which pays at every
+  thread count, so it comes first (D1500). (The timers overstated it: a
+  timer on each of the block's half-million `su-value` calls is most of
+  what they saw. Without them the six rebuilds were 3% of book48, which is
+  what D1500 measured, §12.4.) The two rebuilds left are 0.016 s of book48
+  (wall, no timers inside): far below the bar for a job of their own.
+  Recorded, not built.
+- **`gn-generate`** keeps counter scopes and quote depth in document order
+  and grows the DOM (wrappers, markers, first letters, footnote calls) and
+  the style arena: order-dependent through and through. 5%. Serial.
+- **`lo-display`** and **`bt-build`** are under 1% together (the box tree
+  numbers boxes in preorder). Serial.
+- **`lo-layout-facts`'s rows** -- `nome.adjoin`'s facts (13 cells) and
+  `nome.blocklayout`'s model (69 cells), one row each a box -- are 5-6% of a
+  book and 3.5% of realistic48. A box's rows read the box, its element, its
+  parent box and the read-only tables (the computed-text table, the used
+  lengths, the images, the writing modes); no row names another by index.
+  One exception: a non-blank `grid-row-*`/`grid-column-*` interns its line
+  names into the document's pair (`lo-grid-line`, `names`/`text`), in box
+  order. This is the one piece built as a job (D1501).
+
+The text pass's per-box floor that D1496 named is the same kind of small:
+`pa-context` 0.06 / 0.26 / 0.18 s, the inline-block metrics 0.03 / 0.14 /
+0.08 s, the line metrics 0.03 / 0.15 / 0.05 s (book48 / book192 /
+realistic48, timers on, so smaller still). Each is under the bar, and each
+sits inside the walk, between paragraphs whose records it reads. Recorded,
+not built.
+
+### 12.2 D1500: the sparse footer kept when nothing it reads has changed
+
+`su-fill` takes one more arena, `key`: what the footer was built from --
+the lengths of the arenas it reads (the node count, the style arena's rows,
+its index, the declaration texts and their two tables, the custom-property
+names, the profiles, the intern table's chains) and the footer's own cells,
+copied. A call whose rows end in a footer, whose dense rows are complete
+(one row a slot a node, so `sy-fill` would resolve nothing) and whose key
+is the same answers 0 at once, leaving the rows as they are. Every other
+call is the call it was, and writes the key at its end. The serial call
+it skips would have dropped the footer, classified nothing new, resolved
+nothing and rebuilt the same footer, so the rows are the same cell for cell.
+
+The footer is copied into the key, not hashed, so a footer something else
+rewrote in place (`ul-settle` settles D1451's suffixed rows) is rebuilt as
+before. Content that changes without a length changing is the one thing the
+key does not see; nothing between two `used()` calls does that (a cascade
+empties the rows, generated content grows the DOM), and the inventory
+checks it on every input. The hosts keep `key` beside the four
+style-sharing arenas (thin plumbing).
+
+### 12.3 D1501: the layout facts by box range
+
+**The unit.** A fixed run of `lo-fact-boxes` (2,048) boxes in box order.
+The partition is the box count's, never the thread count's.
+
+**The job** (`lo-facts-job`, one unit): for each of its boxes, the anonymous
+box's rows or `lo-facts-row`, as the loop makes them, into a record of its
+own: `[model cells..][facts cells..][deferred boxes..]`, each part prefixed
+by its length. It reads `boxes`, `kids`, `nodes`, `source`, the
+computed-text table, `sizes`, `lens`, the images, the writing modes,
+`present` and `parents` (both built before the loop, as now), shared and
+only read. Its grid-name pair and token scratch are its own and thrown
+away. The pair is emptied before each box, so a box named a grid line
+exactly when the pair is not empty after it (`tg-intern` on an empty pair
+always appends); such a box is computed into the record anyway and listed
+as DEFERRED. (The first cut listed every box whose grid-line slots were not
+blank, and `auto` is not blank: every element was made twice and the join
+cost more than the jobs saved.)
+
+**The merge** (serial, unit order): append each record's model and facts
+rows -- concatenation, the strides are fixed and no cell is a box or row
+index -- then, for each deferred box in box order, make its rows again with
+the document's `names`/`text` into a one-row scratch and copy them over its
+place. Interning happens only there, so the names are interned in box order,
+as the loop interned them. Then everything after the loop (`lo-orthogonal`,
+the table directions, the cell percentages, the spanners, the deferred
+pictures) as before.
+
+**Determinism.** Fixed partition, slot-addressed records, a merge in unit
+order, the only ordered side effect done serially in box order, no caches.
+The bytes cannot depend on the thread count.
+
+**The host form.** Twelve arenas plus the blob and the counts are more than
+a form's ten arguments (kin issue #5), so `facts-inputs` hands ten over
+first (kept on the calling thread, as `tape-inputs`), then `facts-each`
+takes the rest, the unit count and the outputs. As D1496 does, `facts-each`
+with `units` -1 first asks whether the host would run jobs at all: with the
+serial default it answers 0 and the loop is the loop it was. Rust gets
+`shared_view`s of the inputs (kin #6); nothing shared is written (kin #8,
+checked by Go's race detector on the same jobs).
+
+**Expected.** At 8 threads, at most the rows' 5% of a book (3.5% of
+realistic48). Built because the books clear the bar; the measurement below
+says whether it held.
+
+### 12.4 Measured
+
+Rust, `bench/path10x/threads.rs` at 1/2/4/8 threads and `stages.rs` with no
+executor, interleaved round by round: main `c41e5bc0` (base), this tree
+with the facts jobs switched off in the generated Rust (mid: D1500 alone)
+and this tree (after). book48 12 rounds, realistic48 6, book192 4; load
+7-20 on 10 cores; medians [min], seconds
+([threads-summary.txt](data/d1500/threads-summary.txt), raw lines in
+[threads-bench.txt](data/d1500/threads-bench.txt)). Every PDF's hash is the
+same across the three builds and all four counts.
+
+| Workload | threads | base | mid (D1500) | after (D1500+D1501) | mid | after | D1501 alone |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| book48 | 1 | 1.385 [1.340] | 1.347 [1.284] | 1.327 [1.292] | -2.7% | -4.2% | -1.5% |
+| book48 | 4 | 0.966 [0.936] | 0.912 [0.874] | 0.865 [0.817] | -5.6% | -10.5% | -5.2% |
+| book48 | 8 | 0.914 [0.874] | 0.859 [0.811] | 0.804 [0.764] | -6.1% | -12.0% | -6.4% |
+| book192 | 4 | 4.104 [3.972] | 3.887 [3.766] | 3.668 [3.579] | -5.3% | -10.6% | -5.6% |
+| book192 | 8 | 3.974 [3.810] | 3.609 [3.573] | 3.448 [3.300] | -9.2% | -13.2% | -4.5% |
+| realistic48 | 4 | 2.051 [1.985] | 2.034 [1.951] | 1.950 [1.918] | -0.8% | -4.9% | -4.1% |
+| realistic48 | 8 | 1.948 [1.909] | 2.110 [1.886] | 1.883 [1.792] | (+8.3%, one slow round) | -3.3% | -10.8% |
+
+With no executor (the serial default, CPU s): book48 1.378 -> 1.332
+(-3.4%), book192 5.769 -> 5.486 (-4.9%), realistic48 2.669 -> 2.638 (-1.2%):
+D1500's footer kept, the facts loop unchanged. 200 small documents
+(`smalldocs.rs`, six interleaved rounds, CPU s): 1.028 -> 1.009 (-1.8%;
+min 0.988 -> 0.964), within the spread ([smalldocs-bench.txt](data/d1500/smalldocs-bench.txt)).
+
+So PP5 is worth 12-13% of a book's wall time at 8 threads, half of it the
+serial fix and half the jobs, and 3-5% of realistic48's -- not D1465's ~3x
+for the stage, because the stage's order-dependent pieces (the cascade,
+the style-sharing classes, generated content) are most of what is left of
+it. The first cut of the jobs, which listed every element as deferred
+(above), was 3% SLOWER at 8 threads than D1500 alone (8 rounds against
+`d3c922cc`, [bench-first-cut.txt](data/d1500/bench-first-cut.txt)): a
+wall-clock timer put the jobs at 0.015 s and the join at 0.075 s of the
+stage's 0.1 s, remaking 51,000 boxes' rows serially. An 8-round series of
+the fixed tree under heavier load was bimodal (four of eight after-renders
+at 1.3-1.9 s) and was repeated; the 12-round series above is stable.
+
+**Inventory.** The four-host inventory with the after side at
+`NOME_THREADS=8` against serial main `5e06cffd`: 1,799 of 1,799
+byte-identical, hosts agree
+([inventory-summary-threads8.json](data/d1500/inventory-summary-threads8.json),
+run 48004668418; before the last rebase, against `a0b584f2`, and the first
+cut, against `c41e5bc0`, likewise).
+
+**Mutants** ([mutations.txt](data/d1500/mutations.txt)): the kept footer
+not compared with the key (`unit`, red); the key without the input arenas'
+lengths (`unit`, red: a moved style arena kept); the join not making the
+listed boxes again (`unit`, red); an anonymous item's cells written at its
+box number instead of its row in the unit (`unit`, red, out of range -- the
+bug `TestFactsJobsGiveKinsBytes` found in the first cut, which the law then
+grew an anonymous flex item to catch); Go appending the records in reverse
+(`go-context`, red). Dropping the dense-rows-complete test survived and is
+equivalent: the key's node count and rows length already imply it.
+
+**Left.** The two footer builds a render still makes (0.016 s of book48),
+`sy-fill`'s classes, `gn-generate` and the cascade stay serial and are
+order-dependent; `pa-context`, the inline-block metrics and the line
+metrics inside the text walk are each under 5% and stay there. After PP5
+the serial remainder of a book at 8 threads is the layout rounds (PP6, measured and not built, §13) and
+the stage pieces above.
+
 ## 13. PP6: speculative chapter layout, measured and not built (D1504)
 
 *Measured before any design work was coded, on main `c41e5bc0` (D1499), with

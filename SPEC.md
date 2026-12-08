@@ -5460,8 +5460,15 @@ column, and they are not math or in a line-clamp run -- are broken first,
 walk adopts each record where it would have broken the paragraph, so the
 pass's arenas and cache are the serial walk's cell for cell. A job writes only
 its own paragraphs' per-box rows and keeps exact caches of its worker's own;
-with no executor configured the walk breaks every paragraph itself. B21's
-later jobs (PP5-PP6) join one slice at a time.
+with no executor configured the walk breaks every paragraph itself. Before
+the projection's rounds, the layout facts' and box model's rows -- fixed-stride,
+one a box, each reading its box, its element, its parent box and the read-only
+tables -- are made `lo-fact-boxes` boxes at a time, each run an independent job
+(PP5, D1501, `facts-inputs`/`facts-each`), joined in box order; a box whose
+grid lines name a line has its rows made again by the join, in box order, with
+the document's grid names, since naming one interns it. With no executor
+configured the loop makes every box's rows itself. B21's later job (PP6) joins
+as it lands.
 
 ---
 

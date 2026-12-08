@@ -1160,6 +1160,73 @@ pub fn rows_each(boxes: &Cells, nodes: &Cells, t: &[u8], rows: &Cells, sizes: &C
     1
 }
 
+/// `nome.layoutfill`'s `lo-facts-job` (PP5, D1501), registered by the engine
+/// layer. Unset, `facts_each` answers 0 and kin runs the units itself (or,
+/// asked first, its loop).
+pub type FactsJobFn = fn(&mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells, &mut Cells,
+                         &mut Cells, &mut Cells, &mut Cells, &mut Cells, &[u8], &mut Cells, i32, &mut Cells) -> i32;
+static FACTS_JOB: std::sync::OnceLock<FactsJobFn> = std::sync::OnceLock::new();
+
+pub fn set_facts_job(f: FactsJobFn) {
+    let _ = FACTS_JOB.set(f);
+}
+
+thread_local! {
+    /// `facts_inputs`' hand-over to the next `facts_each` on this thread.
+    static FACTS_INPUTS: std::cell::RefCell<Vec<*const Cells>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+// @kin:link:form:facts-inputs: {:template "crate::port::facts_inputs({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}, {8}, {9})" :arity 10}
+//
+// Hands `facts_each` its first ten read-only inputs (a form takes at most ten
+// arguments), for the call that follows on this thread, inside the same kin
+// function, while every one of them is still borrowed there.
+#[allow(clippy::too_many_arguments)]
+pub fn facts_inputs(boxes: &Cells, kids: &Cells, nodes: &Cells, source: &Cells, rows: &Cells, sizes: &Cells,
+                    lens: &Cells, imgs: &Cells, wmd: &Cells, present: &Cells) -> i32 {
+    FACTS_INPUTS.with(|t| *t.borrow_mut() = vec![boxes as *const Cells, kids, nodes, source, rows, sizes, lens, imgs, wmd, present]);
+    0
+}
+
+// @kin:link:form:facts-each: {:template "crate::port::facts_each({0}, {1}, {2}, {3}, {4}, {5})" :arity 6}
+//
+// PP5's job form (D1501): `units` runs of boxes, each one's layout facts and
+// box-model rows made by `lo-facts-job` as an independent unit through the
+// running executor (`par_for`), appended to `recs` IN UNIT ORDER with each
+// record's (start, length) pushed to `rspans`. The first ten inputs came from
+// `facts_inputs`; every input is shared and only read (`shared_view`, D1480);
+// a unit's record is its own. Answers 1, or 0 when no job is registered,
+// nothing was handed over or the executor is serial. A negative `units` only
+// asks whether it would run jobs, keeping nothing.
+pub fn facts_each(parents: &Cells, t: &[u8], dims: &Cells, units: i32, recs: &mut Cells, rspans: &mut Cells) -> i32 {
+    if units < 0 {
+        return if FACTS_JOB.get().is_some() && parallel_configured() { 1 } else { 0 };
+    }
+    let inputs = FACTS_INPUTS.with(|t| std::mem::take(&mut *t.borrow_mut()));
+    let Some(job) = FACTS_JOB.get().copied() else { return 0 };
+    if inputs.len() != 10 || !parallel_configured() { return 0; }
+    // SAFETY: `facts_inputs` took these from the same kin function's live
+    // borrows, immediately before this call; nothing writes them.
+    let inp: Vec<&Cells> = inputs.iter().map(|p| unsafe { &**p }).collect();
+    let n = units.max(0) as usize;
+    let outs: Vec<std::sync::Mutex<Vec<i32>>> = (0..n).map(|_| std::sync::Mutex::new(Vec::new())).collect();
+    par_for(n, &|i| {
+        let mut v: Vec<std::mem::ManuallyDrop<Cells>> = inp.iter().map(|c| shared_view(c)).collect();
+        let (mut pa, mut di) = (shared_view(parents), shared_view(dims));
+        let [bo, ki, no, so, ro, si, le, im, wm, pr] = &mut v[..] else { unreachable!() };
+        let mut rec = Cells::new();
+        job(bo, ki, no, so, ro, si, le, im, wm, pr, &mut pa, t, &mut di, i as i32, &mut rec);
+        *outs[i].lock().unwrap_or_else(|p| p.into_inner()) = std::mem::take(&mut rec.v);
+    });
+    for o in outs {
+        let o = o.into_inner().unwrap_or_else(|p| p.into_inner());
+        rspans.v.push(recs.v.len() as i32);
+        rspans.v.push(o.len() as i32);
+        recs.v.extend_from_slice(&o);
+    }
+    1
+}
+
 /// Runs `n` independent units through `par_for` and answers their results IN
 /// SUBMISSION ORDER.
 ///
