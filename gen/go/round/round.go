@@ -7402,7 +7402,61 @@ func rdAbsUnclipped(parents *port.Cells, posn *port.Cells, abs *port.Cells, ocli
 	return 0
 }
 
-func RdAbsPages(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, placed *port.Cells, abstokens *port.Cells, cands *port.Cells, poi *port.Cells, pob *port.Cells, parents *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, abs *port.Cells, posn *port.Cells, oclip *port.Cells, sizes *port.Cells, avail int32, room int32, next int32, mode int32, dir int32) int32 {
+func rdAbsInflow(frags *port.Cells, links *port.Cells, model *port.Cells, parents *port.Cells, oclip *port.Cells, state *port.Cells, flow *port.Cells, box int32, cb int32) int32 {
+	parentsV := parents.V
+	oclipV := oclip.V
+	// D1493: 1 when containing block `cb` is IN THE FLOW, its
+	// fragments the pages' only -- a box of the flow's pages (`state`),
+	// placed, a fragment with a parent, no multicol container above
+	// it -- and no box from `box`'s parent to
+	// the root clips overflow (`oclip`: a clip on any box the containing
+	// block is in holds its absolute descendants, css-overflow-3 3).
+	// Then `box` is positioned on that fragment's page as if the pages
+	// ran on, and `rd-abs-pages` takes it to the page it reaches.
+	if RdPageOf(state, cb) < 0 {
+		return 0
+	}
+	var cf int32 = fragment.FrFirstOf(frags, cb)
+	if cf < 0 {
+		return 0
+	}
+	if rdParentFrag(frags, links, cf) < 0 {
+		return 0
+	}
+	var nf int32 = RdFpCount(flow)
+	var seen int32 = 0
+	var r int32 = 0
+	for r < nf {
+		if RdFpAt(flow, r, RdFpBox()) == cb {
+			seen += 1
+		}
+		r += 1
+	}
+	if seen < 1 {
+		return 0
+	}
+	var at int32 = parentsV[box]
+	var above int32 = 0
+	var steps int32 = 0
+	for (at >= 0) && (steps < int32(len(parentsV))) {
+		if (at < int32(len(oclipV))) && (oclipV[at] == 1) {
+			return 0
+		}
+		if above == 1 {
+			if multicol.MuIsMulticol(blocklayout.BmAt(model, at, blocklayout.BmMcWidth()), blocklayout.BmAt(model, at, blocklayout.BmMcCount())) == 1 {
+				return 0
+			}
+		}
+		if at == cb {
+			above = 1
+		}
+		at = parentsV[at]
+		steps += 1
+	}
+	return 1
+}
+
+func RdAbsPages(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, placed *port.Cells, abstokens *port.Cells, cands *port.Cells, poi *port.Cells, pob *port.Cells, parents *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, abs *port.Cells, posn *port.Cells, oclip *port.Cells, sizes *port.Cells, state *port.Cells, flow *port.Cells, avail int32, room int32, next int32, mode int32, dir int32) int32 {
 	// B2 (D1298): AN ABSOLUTE BOX OF THE INITIAL CONTAINING BLOCK BELOW
 	// THE FIRST PAGE IS ON THE PAGE IT REACHES, and one taller than its
 	// page continues on the next. css-position-3, absolute positioning
@@ -7437,6 +7491,16 @@ func RdAbsPages(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 	// padding box (`nest`: its inline origin, width and height, read
 	// before anything here moves it), not the page area. It was drawn
 	// on its containing block's first page, past the page's foot.
+	// D1493: AND ONE WHOSE CONTAINING BLOCK IS IN THE FLOW
+	// (`rd-abs-inflow`; `top: 250px` in a 50px relative box on a 200px
+	// page): `rd-absolute` placed it on that block's page -- or, where
+	// the block broke, `rd-abs-move` on the page of the fragment it
+	// starts in -- at an offset on the same unbroken run of pages, and
+	// it was drawn past the page's foot and lost where it started past
+	// it or ran on (css-break-3 2.1 fragments it; P8.2 had kept it
+	// whole). It goes down and on as the nested box does, copies
+	// against the containing block's padding box, all its fragments
+	// tall (`rd-abs-tall`); a box nested in it goes on with it.
 	positioned.PoParents(boxes, kids, parents)
 	var n int32 = RdFxCount(abs)
 	var rows int32 = RdFpCount(placed)
@@ -7459,6 +7523,12 @@ func RdAbsPages(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 				joi = rdCbOrigin(frags, links, model, facts, placed, jcb, 0)
 				jw = positioned.PoCbInline(frags, model, cf)
 				jh = positioned.PoCbBlock(frags, model, cf)
+			} else if (crow < 0) && (rdAbsInflow(frags, links, model, parents, oclip, state, flow, jbox, jcb) == 1) {
+				jnest = 1
+				joi = rdCbOrigin(frags, links, model, facts, placed, jcb, 0)
+				jw = positioned.PoCbInline(frags, model, cf)
+				var firstJh int32 = positioned.PoCbBlock(frags, model, cf)
+				jh = rdAbsTall(frags, model, flow, jcb, firstJh)
 			}
 		}
 		port.CellsPush(nest, jnest)
@@ -7541,11 +7611,14 @@ func rdSlKid(frags *port.Cells, links *port.Cells, fp int32, box int32, last int
 	return best
 }
 
-func rdSlColumn(frags *port.Cells, links *port.Cells, model *port.Cells, fp int32, slot int32) int32 {
+func rdSlColumn(frags *port.Cells, links *port.Cells, model *port.Cells, fp int32, slot int32, rtl int32) int32 {
 	// The inline offset, from `fp`'s content edge, of the start of the
 	// column holding child `slot` when `fp` is a multicol container's
 	// fragment (its children's links carry `col * pitch`, `bl-mc-run`),
 	// else nought.
+	// D1493: AN `rtl` CONTAINER (`rtl` 1)'s columns run from its right
+	// content edge and its links are line-left (D1007): the column is
+	// how far the child's right edge is from that edge, in pitches.
 	var pbox int32 = fragment.FrAt(frags, fp, fragment.FfBox())
 	if multicol.MuIsMulticol(blocklayout.BmAt(model, pbox, blocklayout.BmMcWidth()), blocklayout.BmAt(model, pbox, blocklayout.BmMcCount())) == 0 {
 		return 0
@@ -7554,16 +7627,38 @@ func rdSlColumn(frags *port.Cells, links *port.Cells, model *port.Cells, fp int3
 	var u int32 = (fragment.FrAt(frags, fp, fragment.FfInlineSize()) - es) - blocklayout.BmAt(model, pbox, blocklayout.BmEdgesInlineEnd())
 	var pitch int32 = blocklayout.BlMcWidth(model, pbox, u) + lu.LuClamp(blocklayout.BmAt(model, pbox, blocklayout.BmMcGap()))
 	var kx int32 = fragment.FrChildInline(frags, links, fp, slot) - es
+	if rtl == 1 {
+		var kid int32 = fragment.FrChild(frags, links, fp, slot)
+		kx = (u - (fragment.FrChildInline(frags, links, fp, slot) - blocklayout.BmAt(model, pbox, blocklayout.BmEdgesInlineEnd()))) - fragment.FrAt(frags, kid, fragment.FfInlineSize())
+	}
 	if (pitch <= 0) || (kx < pitch) {
 		return 0
 	}
 	return (kx / pitch) * pitch
 }
 
-func rdStaticLater(frags *port.Cells, links *port.Cells, model *port.Cells, posn *port.Cells, lines *port.Cells, heights *port.Cells, facts *port.Cells, parents *port.Cells, rows *port.Cells, flow *port.Cells, sizes *port.Cells, next int32, i int32, box int32, parent int32) int32 {
+func rdLtrOf(facts *port.Cells, box int32) int32 {
+	// 1 when `box`'s `direction` is `ltr`.
+	if adjoin.AfAt(facts, box, adjoin.AfDir()) == wm.WmLtr() {
+		return 1
+	}
+	return 0
+}
+
+func rdStaticLater(frags *port.Cells, links *port.Cells, model *port.Cells, brk *port.Cells, posn *port.Cells, lines *port.Cells, heights *port.Cells, facts *port.Cells, parents *port.Cells, rows *port.Cells, flow *port.Cells, sizes *port.Cells, next int32, i int32, box int32, parent int32) int32 {
 	rowsV := rows.V
 	// Row `i`'s static position re-read in the parent fragment it falls
 	// in. Answers 1 when the row changed.
+	// D1493: IN EVERY WRITING MODE AND DIRECTION. The offsets here are
+	// logical ones (a fragment's links, its lines' heights, the pages'
+	// rooms) so a vertical page needs nothing else; and the inline
+	// offset is the first fragment's in any fragment one above another
+	// (`rd-statics`' answer, its `rtl` turn included), so where the
+	// parent or the containing block is `rtl` only the block offset is
+	// written -- unless a column moved it, which stays unhandled there.
+	// AND A CLONED CONTINUATION'S TOP EDGE: a line's fragment past the
+	// first starts below the border and padding it repeats
+	// (`bl-edge-start`, css-break-3 5.4).
 	var f0 int32 = fragment.FrFirstOf(frags, parent)
 	var nf int32 = RdFpCount(flow)
 	var aline int32 = blocklayout.BmAt(model, box, blocklayout.BmAnchorLine())
@@ -7574,8 +7669,14 @@ func rdStaticLater(frags *port.Cells, links *port.Cells, model *port.Cells, posn
 	var from int32 = 0
 	var lstart int32 = 0
 	var r int32 = 0
+	var cb0 int32 = positioned.PoContainer(parents, posn, box)
+	var ltr int32 = 1
+	var rcol int32 = 0
 	if f0 < 0 {
 		return 0
+	}
+	if (adjoin.AfAt(facts, parent, adjoin.AfDir()) != wm.WmLtr()) || ((cb0 >= 0) && (adjoin.AfAt(facts, cb0, adjoin.AfDir()) != wm.WmLtr())) {
+		ltr = 0
 	}
 	for r < nf {
 		if RdFpAt(flow, r, RdFpBox()) == parent {
@@ -7615,12 +7716,16 @@ func rdStaticLater(frags *port.Cells, links *port.Cells, model *port.Cells, posn
 			return 0
 		}
 		si += blocklayout.BmAt(model, box, blocklayout.BmAnchorBefore())
-		sb = blocklayout.BlLinesSpan(heights, blocklayout.BlLineFirst(lines, pbox), from, aline-from)
+		sb = blocklayout.BlEdgeStart(model, brk, pbox, 1) + blocklayout.BlLinesSpan(heights, blocklayout.BlLineFirst(lines, pbox), from, aline-from)
 	} else {
-		var col int32 = rdSlColumn(frags, links, model, fp, slot)
+		var col int32 = rdSlColumn(frags, links, model, fp, slot, 1-rdLtrOf(facts, parent))
 		if (fp == f0) && ((col == 0) && (slot == rdSlKid(frags, links, fp, box, 0))) {
 			return 0
 		}
+		// D1493: where the static position is `rtl` (`ltr` 0) the
+		// row's inline offset is `rd-statics`' from the containing
+		// block's far edge, and a column moves it on by as much.
+		rcol = col
 		var prev int32 = fragment.FrChild(frags, links, fp, slot)
 		var pb int32 = fragment.FrAt(frags, prev, fragment.FfBox())
 		si += col
@@ -7637,12 +7742,14 @@ func rdStaticLater(frags *port.Cells, links *port.Cells, model *port.Cells, posn
 			off += RdPageRoom(sizes, q, next)
 			q += 1
 		}
-		rowsV[at+RdFxInlineHypo()] = (si + rdCarry(frags, links, fp, -1, 0))
+		if ltr == 1 {
+			rowsV[at+RdFxInlineHypo()] = (si + rdCarry(frags, links, fp, -1, 0))
+		} else {
+			var ih int32 = rowsV[at+RdFxInlineHypo()] + rcol
+			rowsV[at+RdFxInlineHypo()] = ih
+		}
 		rowsV[at+RdFxBlockHypo()] = (off - mt)
 		return 1
-	}
-	if adjoin.AfAt(facts, cb, adjoin.AfDir()) != wm.WmLtr() {
-		return 0
 	}
 	// AN IN-FLOW CONTAINING BLOCK: its fragment above `fp`, and
 	// the content extents of the ones before it (`rd-abs-move`'s).
@@ -7666,7 +7773,12 @@ func rdStaticLater(frags *port.Cells, links *port.Cells, model *port.Cells, posn
 				edge = bstart
 			}
 			if f == cbk {
-				rowsV[at+RdFxInlineHypo()] = ((si + rdCarry(frags, links, fp, cbk, 0)) - blocklayout.BmAt(model, cb, blocklayout.BmBorderInlineStart()))
+				if ltr == 1 {
+					rowsV[at+RdFxInlineHypo()] = ((si + rdCarry(frags, links, fp, cbk, 0)) - blocklayout.BmAt(model, cb, blocklayout.BmBorderInlineStart()))
+				} else {
+					var ih2 int32 = rowsV[at+RdFxInlineHypo()] + rcol
+					rowsV[at+RdFxInlineHypo()] = ih2
+				}
 				rowsV[at+RdFxBlockHypo()] = (((c + (sb + rdCarry(frags, links, fp, cbk, 1))) - edge) - mt)
 				return 1
 			}
@@ -7678,13 +7790,15 @@ func rdStaticLater(frags *port.Cells, links *port.Cells, model *port.Cells, posn
 	return 0
 }
 
-func RdStaticsLater(frags *port.Cells, links *port.Cells, boxes *port.Cells, kids *port.Cells, model *port.Cells, posn *port.Cells, lines *port.Cells, heights *port.Cells, facts *port.Cells, parents *port.Cells, rows *port.Cells, flow *port.Cells, sizes *port.Cells, next int32, mode int32) int32 {
+func RdStaticsLater(frags *port.Cells, links *port.Cells, boxes *port.Cells, kids *port.Cells, model *port.Cells, brk *port.Cells, posn *port.Cells, lines *port.Cells, heights *port.Cells, facts *port.Cells, parents *port.Cells, rows *port.Cells, flow *port.Cells, sizes *port.Cells, next int32, mode int32) int32 {
 	// Every absolute row's static position re-read past its parent's
 	// first fragment where it falls there (above). Answers how many rows
 	// changed. `parents` is scratch, the D740 index.
-	if wm.WmVertical(mode) != 0 {
-		return 0
-	}
+	// D1493: every page mode and both directions (D1491 returned on a
+	// vertical page and passed over an `rtl` parent). NOT IN AN
+	// ORTHOGONAL FLOW, whose root is sliced across pages whole
+	// (css-writing-modes-4 7.3 leaves it monolithic here): its boxes
+	// have one fragment, the first, and nothing is past it.
 	positioned.PoParents(boxes, kids, parents)
 	var n int32 = RdFxCount(rows)
 	var moved int32 = 0
@@ -7696,8 +7810,8 @@ func RdStaticsLater(frags *port.Cells, links *port.Cells, boxes *port.Cells, kid
 			parent = port.CellsAt(parents, box)
 		}
 		if parent >= 0 {
-			if (rdOrthoRoot(model, parents, parent) < 0) && (adjoin.AfAt(facts, parent, adjoin.AfDir()) == wm.WmLtr()) {
-				moved += rdStaticLater(frags, links, model, posn, lines, heights, facts, parents, rows, flow, sizes, next, i, box, parent)
+			if rdOrthoRoot(model, parents, parent) < 0 {
+				moved += rdStaticLater(frags, links, model, brk, posn, lines, heights, facts, parents, rows, flow, sizes, next, i, box, parent)
 			}
 		}
 		i += 1

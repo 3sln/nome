@@ -438,11 +438,31 @@ public static class Layoutfill {
         nome.Port.CellsPush(into, Wm.WmLtr());
         return 0;
     }
-    public static int LoOverflowClips(nome.Port.Cells boxes, byte[] t, nome.Port.Cells rows, nome.Port.Cells @out) {
+    internal static int LoElClips(byte[] t, nome.Port.Cells rows, int el) {
+        // 1 where element `el`'s `overflow-x` or `-y` is not `visible`.
+        if (Usedtext.UtBlank(t, rows, el, Usedtext.UsOverflowX()) == 0) {
+            if (Usedtext.UtWord(t, rows, el, Usedtext.UsOverflowX(), Kwtable.KwtOverflow()) != 0) {
+                return 1;
+            }
+        }
+        if (Usedtext.UtBlank(t, rows, el, Usedtext.UsOverflowY()) == 0) {
+            if (Usedtext.UtWord(t, rows, el, Usedtext.UsOverflowY(), Kwtable.KwtOverflow()) != 0) {
+                return 1;
+            }
+        }
+        return 0;
+    }
+    public static int LoOverflowClips(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells @out) {
         // D1491: one cell a box, 1 where its element's `overflow-x` or
         // `overflow-y` is not `visible` (`clip`, or one that scrolls:
         // css-overflow-3 3, its descendants' overflow is clipped to it),
         // else nought. Answers how many clip.
+        // D1493: NOT THE ROOT'S, NOR A BODY'S THAT WENT TO THE VIEWPORT
+        // (css-overflow-3 3.3: the root element's `overflow` applies to the
+        // viewport, and `body`'s does when the root's is `visible`): in
+        // paged media the viewport is the page, which never clips the pages
+        // after it -- `body { overflow-x: hidden }` is common, and read as a
+        // clip it would keep every absolute box on its first page.
         nome.Port.CellsDrop(@out, 0);
         int n = Boxtree.BxCount(boxes);
         int many = 0;
@@ -451,14 +471,18 @@ public static class Layoutfill {
             int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
             int clips = 0;
             if (el >= 0) {
-                if (Usedtext.UtBlank(t, rows, el, Usedtext.UsOverflowX()) == 0) {
-                    if (Usedtext.UtWord(t, rows, el, Usedtext.UsOverflowX(), Kwtable.KwtOverflow()) != 0) {
-                        clips = 1;
-                    }
+                clips = LoElClips(t, rows, el);
+                if (Dom.NodeAt(nodes, el, Dom.NfTag()) == Tags.TagHtml()) {
+                    clips = 0;
                 }
-                if (Usedtext.UtBlank(t, rows, el, Usedtext.UsOverflowY()) == 0) {
-                    if (Usedtext.UtWord(t, rows, el, Usedtext.UsOverflowY(), Kwtable.KwtOverflow()) != 0) {
-                        clips = 1;
+                if (Dom.NodeAt(nodes, el, Dom.NfTag()) == Tags.TagBody()) {
+                    int up = Dom.NodeAt(nodes, el, Dom.NfParent());
+                    if (up >= 0) {
+                        if (Dom.NodeAt(nodes, up, Dom.NfTag()) == Tags.TagHtml()) {
+                            if (LoElClips(t, rows, up) == 0) {
+                                clips = 0;
+                            }
+                        }
                     }
                 }
             }

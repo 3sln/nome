@@ -2027,7 +2027,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		round.RdPlaceOut(frags, links, oof, placed)
 		round.RdStatics(frags, links, boxes, kids, model, posn, lines, heights, facts, port.NewCells(), abs, 1, mode)
 		// D1491: and where that is past the parent's first fragment.
-		round.RdStaticsLater(frags, links, boxes, kids, model, posn, lines, heights, facts, port.NewCells(), abs, placed, psizes, nextRoom, mode)
+		round.RdStaticsLater(frags, links, boxes, kids, model, brk, posn, lines, heights, facts, port.NewCells(), abs, placed, psizes, nextRoom, mode)
 		// D1447: AN INLINE'S RECTANGLE for the boxes whose containing
 		// block it is (css-position-3 2.1), from the text pass's line
 		// pieces and the flow's placements.
@@ -2044,8 +2044,8 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		// own and take the unnamed page's geometry.
 		var reach int32 = 0
 		var oclip *port.Cells = port.NewCells()
-		layoutfill.LoOverflowClips(boxes, t, rows, oclip)
-		reach = round.RdAbsPages(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, port.NewCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, oclip, psizes, inline, firstRoom, nextRoom, mode, dir)
+		layoutfill.LoOverflowClips(boxes, nodes, t, rows, oclip)
+		reach = round.RdAbsPages(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, port.NewCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, oclip, psizes, out, placed, inline, firstRoom, nextRoom, mode, dir)
 		round.RdPlaceOut(frags, links, oof, placed)
 		if reach > used {
 			if flow == 1 {

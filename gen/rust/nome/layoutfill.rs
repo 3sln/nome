@@ -473,11 +473,31 @@ pub(crate) fn lo_out_row(t: &[u8], rows: &mut crate::port::Cells, lens: &mut cra
     crate::port::cells_push(into, wm_ltr());
     return 0;
 }
-pub fn lo_overflow_clips(boxes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn lo_el_clips(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
+    // 1 where element `el`'s `overflow-x` or `-y` is not `visible`.
+    if ut_blank(t, rows, el, us_overflow_x()) == 0 {
+        if ut_word(t, rows, el, us_overflow_x(), kwt_overflow()) != 0 {
+            return 1;
+        }
+    }
+    if ut_blank(t, rows, el, us_overflow_y()) == 0 {
+        if ut_word(t, rows, el, us_overflow_y(), kwt_overflow()) != 0 {
+            return 1;
+        }
+    }
+    return 0;
+}
+pub fn lo_overflow_clips(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // D1491: one cell a box, 1 where its element's `overflow-x` or
     // `overflow-y` is not `visible` (`clip`, or one that scrolls:
     // css-overflow-3 3, its descendants' overflow is clipped to it),
     // else nought. Answers how many clip.
+    // D1493: NOT THE ROOT'S, NOR A BODY'S THAT WENT TO THE VIEWPORT
+    // (css-overflow-3 3.3: the root element's `overflow` applies to the
+    // viewport, and `body`'s does when the root's is `visible`): in
+    // paged media the viewport is the page, which never clips the pages
+    // after it -- `body { overflow-x: hidden }` is common, and read as a
+    // clip it would keep every absolute box on its first page.
     crate::port::cells_drop(out, 0);
     let n: i32 = bx_count(boxes);
     let mut many: i32 = 0;
@@ -486,14 +506,18 @@ pub fn lo_overflow_clips(boxes: &mut crate::port::Cells, t: &[u8], rows: &mut cr
         let el: i32 = bx_at(boxes, b, bf_el());
         let mut clips: i32 = 0;
         if el >= 0 {
-            if ut_blank(t, rows, el, us_overflow_x()) == 0 {
-                if ut_word(t, rows, el, us_overflow_x(), kwt_overflow()) != 0 {
-                    clips = 1;
-                }
+            clips = lo_el_clips(t, rows, el);
+            if node_at(nodes, el, nf_tag()) == tag_html() {
+                clips = 0;
             }
-            if ut_blank(t, rows, el, us_overflow_y()) == 0 {
-                if ut_word(t, rows, el, us_overflow_y(), kwt_overflow()) != 0 {
-                    clips = 1;
+            if node_at(nodes, el, nf_tag()) == tag_body() {
+                let up: i32 = node_at(nodes, el, nf_parent());
+                if up >= 0 {
+                    if node_at(nodes, up, nf_tag()) == tag_html() {
+                        if lo_el_clips(t, rows, up) == 0 {
+                            clips = 0;
+                        }
+                    }
                 }
             }
         }

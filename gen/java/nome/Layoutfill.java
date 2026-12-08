@@ -438,11 +438,31 @@ public final class Layoutfill {
         nome.Port.cellsPush(into, Wm.wmLtr());
         return 0;
     }
-    public static int loOverflowClips(nome.Port.Cells boxes, byte[] t, nome.Port.Cells rows, nome.Port.Cells out) {
+    public static int loElClips(byte[] t, nome.Port.Cells rows, int el) {
+        // 1 where element `el`'s `overflow-x` or `-y` is not `visible`.
+        if (Usedtext.utBlank(t, rows, el, Usedtext.usOverflowX()) == 0) {
+            if (Usedtext.utWord(t, rows, el, Usedtext.usOverflowX(), Kwtable.kwtOverflow()) != 0) {
+                return 1;
+            }
+        }
+        if (Usedtext.utBlank(t, rows, el, Usedtext.usOverflowY()) == 0) {
+            if (Usedtext.utWord(t, rows, el, Usedtext.usOverflowY(), Kwtable.kwtOverflow()) != 0) {
+                return 1;
+            }
+        }
+        return 0;
+    }
+    public static int loOverflowClips(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells out) {
         // D1491: one cell a box, 1 where its element's `overflow-x` or
         // `overflow-y` is not `visible` (`clip`, or one that scrolls:
         // css-overflow-3 3, its descendants' overflow is clipped to it),
         // else nought. Answers how many clip.
+        // D1493: NOT THE ROOT'S, NOR A BODY'S THAT WENT TO THE VIEWPORT
+        // (css-overflow-3 3.3: the root element's `overflow` applies to the
+        // viewport, and `body`'s does when the root's is `visible`): in
+        // paged media the viewport is the page, which never clips the pages
+        // after it -- `body { overflow-x: hidden }` is common, and read as a
+        // clip it would keep every absolute box on its first page.
         nome.Port.cellsDrop(out, 0);
         int n = Boxtree.bxCount(boxes);
         int many = 0;
@@ -451,14 +471,18 @@ public final class Layoutfill {
             int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
             int clips = 0;
             if (el >= 0) {
-                if (Usedtext.utBlank(t, rows, el, Usedtext.usOverflowX()) == 0) {
-                    if (Usedtext.utWord(t, rows, el, Usedtext.usOverflowX(), Kwtable.kwtOverflow()) != 0) {
-                        clips = 1;
-                    }
+                clips = loElClips(t, rows, el);
+                if (Dom.nodeAt(nodes, el, Dom.nfTag()) == Tags.tagHtml()) {
+                    clips = 0;
                 }
-                if (Usedtext.utBlank(t, rows, el, Usedtext.usOverflowY()) == 0) {
-                    if (Usedtext.utWord(t, rows, el, Usedtext.usOverflowY(), Kwtable.kwtOverflow()) != 0) {
-                        clips = 1;
+                if (Dom.nodeAt(nodes, el, Dom.nfTag()) == Tags.tagBody()) {
+                    int up = Dom.nodeAt(nodes, el, Dom.nfParent());
+                    if (up >= 0) {
+                        if (Dom.nodeAt(nodes, up, Dom.nfTag()) == Tags.tagHtml()) {
+                            if (loElClips(t, rows, up) == 0) {
+                                clips = 0;
+                            }
+                        }
                     }
                 }
             }

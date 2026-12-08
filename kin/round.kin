@@ -7090,6 +7090,49 @@
           (set j (+ j 1)))))
   (return 0))
 
+(defn ^I32 rd-abs-inflow [^Cells frags ^Cells links ^Cells model
+                          ^Cells parents ^Cells oclip ^Cells state
+                          ^Cells flow ^I32 box ^I32 cb]
+  (comment "D1493: 1 when containing block `cb` is IN THE FLOW, its")
+  (comment "fragments the pages' only -- a box of the flow's pages (`state`),")
+  (comment "placed, a fragment with a parent, no multicol container above")
+  (comment "it -- and no box from `box`'s parent to")
+  (comment "the root clips overflow (`oclip`: a clip on any box the containing")
+  (comment "block is in holds its absolute descendants, css-overflow-3 3).")
+  (comment "Then `box` is positioned on that fragment's page as if the pages")
+  (comment "ran on, and `rd-abs-pages` takes it to the page it reaches.")
+  (if (< (rd-page-of state cb) 0)
+    (return 0))
+  (let [^I32 cf (fr-first-of frags cb)]
+    (if (< cf 0)
+      (return 0))
+    (if (< (rd-parent-frag frags links cf) 0)
+      (return 0)))
+  (let [^I32 nf (rd-fp-count flow)
+        ^:mut ^I32 seen 0
+        ^:mut ^I32 r 0]
+    (while (< r nf)
+      (do (if (== (rd-fp-at flow r (rd-fp-box)) cb)
+            (set seen (+ seen 1)))
+          (set r (+ r 1))))
+    (if (< seen 1)
+      (return 0)))
+  (let [^:mut ^I32 at (cells-at parents box)
+        ^:mut ^I32 above 0
+        ^:mut ^I32 steps 0]
+    (while (and (>= at 0) (< steps (cells-len parents)))
+      (do (if (and (< at (cells-len oclip)) (== (cells-at oclip at) 1))
+            (return 0))
+          (if (== above 1)
+            (if (== (mu-is-multicol (bm-at model at (bm-mc-width))
+                                    (bm-at model at (bm-mc-count))) 1)
+              (return 0)))
+          (if (== at cb)
+            (set above 1))
+          (set at (cells-at parents at))
+          (set steps (+ steps 1)))))
+  (return 1))
+
 (defn ^:pub ^I32 rd-abs-pages [^:mut ^Cells frags ^:mut ^Cells links
                                ^:mut ^Cells results ^:mut ^Cells struts
                                ^:mut ^Cells kidbuf ^:mut ^Cells placed
@@ -7100,6 +7143,7 @@
                                ^Cells model ^:mut ^Cells flts ^Cells brk ^Cells lines
                                ^Cells intr ^Cells heights ^Cells abs
                                ^Cells posn ^Cells oclip ^Cells sizes
+                               ^Cells state ^Cells flow
                                ^I32 avail ^I32 room ^I32 next ^I32 mode ^I32 dir]
   (comment "B2 (D1298): AN ABSOLUTE BOX OF THE INITIAL CONTAINING BLOCK BELOW")
   (comment "THE FIRST PAGE IS ON THE PAGE IT REACHES, and one taller than its")
@@ -7135,6 +7179,16 @@
   (comment "padding box (`nest`: its inline origin, width and height, read")
   (comment "before anything here moves it), not the page area. It was drawn")
   (comment "on its containing block's first page, past the page's foot.")
+  (comment "D1493: AND ONE WHOSE CONTAINING BLOCK IS IN THE FLOW")
+  (comment "(`rd-abs-inflow`; `top: 250px` in a 50px relative box on a 200px")
+  (comment "page): `rd-absolute` placed it on that block's page -- or, where")
+  (comment "the block broke, `rd-abs-move` on the page of the fragment it")
+  (comment "starts in -- at an offset on the same unbroken run of pages, and")
+  (comment "it was drawn past the page's foot and lost where it started past")
+  (comment "it or ran on (css-break-3 2.1 fragments it; P8.2 had kept it")
+  (comment "whole). It goes down and on as the nested box does, copies")
+  (comment "against the containing block's padding box, all its fragments")
+  (comment "tall (`rd-abs-tall`); a box nested in it goes on with it.")
   (po-parents boxes kids parents)
   (let [^I32 n (rd-fx-count abs)
         ^I32 rows (rd-fp-count placed)
@@ -7157,7 +7211,15 @@
                   (do (set jnest 1)
                       (set joi (rd-cb-origin frags links model facts placed jcb 0))
                       (set jw (po-cb-inline frags model cf))
-                      (set jh (po-cb-block frags model cf))))))
+                      (set jh (po-cb-block frags model cf)))
+                  (if (and (< crow 0)
+                           (== (rd-abs-inflow frags links model parents oclip state
+                                              flow jbox jcb) 1))
+                    (do (set jnest 1)
+                        (set joi (rd-cb-origin frags links model facts placed jcb 0))
+                        (set jw (po-cb-inline frags model cf))
+                        (let [^I32 first-jh (po-cb-block frags model cf)]
+                          (set jh (rd-abs-tall frags model flow jcb first-jh))))))))
             (cells-push nest jnest)
             (cells-push nest joi)
             (cells-push nest jw)
@@ -7263,11 +7325,14 @@
     (return best)))
 
 (defn ^I32 rd-sl-column [^Cells frags ^Cells links ^Cells model ^I32 fp
-                         ^I32 slot]
+                         ^I32 slot ^I32 rtl]
   (comment "The inline offset, from `fp`'s content edge, of the start of the")
   (comment "column holding child `slot` when `fp` is a multicol container's")
   (comment "fragment (its children's links carry `col * pitch`, `bl-mc-run`),")
   (comment "else nought.")
+  (comment "D1493: AN `rtl` CONTAINER (`rtl` 1)'s columns run from its right")
+  (comment "content edge and its links are line-left (D1007): the column is")
+  (comment "how far the child's right edge is from that edge, in pitches.")
   (let [^I32 pbox (fr-at frags fp (ff-box))]
     (if (== (mu-is-multicol (bm-at model pbox (bm-mc-width))
                             (bm-at model pbox (bm-mc-count))) 0)
@@ -7277,18 +7342,39 @@
                     (bm-at model pbox (bm-edges-inline-end)))
           ^I32 pitch (+ (bl-mc-width model pbox u)
                         (lu-clamp (bm-at model pbox (bm-mc-gap))))
-          ^I32 kx (- (fr-child-inline frags links fp slot) es)]
+          ^:mut ^I32 kx (- (fr-child-inline frags links fp slot) es)]
+      (if (== rtl 1)
+        (let [^I32 kid (fr-child frags links fp slot)]
+          (set kx (- (- u (- (fr-child-inline frags links fp slot)
+                             (bm-at model pbox (bm-edges-inline-end))))
+                     (fr-at frags kid (ff-inline-size))))))
       (if (or (<= pitch 0) (< kx pitch))
         (return 0))
       (return (* (quot kx pitch) pitch)))))
 
+(defn ^I32 rd-ltr-of [^Cells facts ^I32 box]
+  (comment "1 when `box`'s `direction` is `ltr`.")
+  (if (== (af-at facts box (af-dir)) (wm-ltr))
+    (return 1))
+  (return 0))
+
 (defn ^I32 rd-static-later [^Cells frags ^Cells links ^Cells model
-                            ^Cells posn ^Cells lines ^Cells heights
+                            ^Cells brk ^Cells posn ^Cells lines ^Cells heights
                             ^Cells facts ^Cells parents ^:mut ^Cells rows
                             ^Cells flow ^Cells sizes ^I32 next ^I32 i
                             ^I32 box ^I32 parent]
   (comment "Row `i`'s static position re-read in the parent fragment it falls")
   (comment "in. Answers 1 when the row changed.")
+  (comment "D1493: IN EVERY WRITING MODE AND DIRECTION. The offsets here are")
+  (comment "logical ones (a fragment's links, its lines' heights, the pages'")
+  (comment "rooms) so a vertical page needs nothing else; and the inline")
+  (comment "offset is the first fragment's in any fragment one above another")
+  (comment "(`rd-statics`' answer, its `rtl` turn included), so where the")
+  (comment "parent or the containing block is `rtl` only the block offset is")
+  (comment "written -- unless a column moved it, which stays unhandled there.")
+  (comment "AND A CLONED CONTINUATION'S TOP EDGE: a line's fragment past the")
+  (comment "first starts below the border and padding it repeats")
+  (comment "(`bl-edge-start`, css-break-3 5.4).")
   (let [^I32 f0 (fr-first-of frags parent)
         ^I32 nf (rd-fp-count flow)
         ^I32 aline (bm-at model box (bm-anchor-line))
@@ -7298,9 +7384,15 @@
         ^:mut ^I32 slot -1
         ^:mut ^I32 from 0
         ^:mut ^I32 lstart 0
-        ^:mut ^I32 r 0]
+        ^:mut ^I32 r 0
+        ^I32 cb0 (po-container parents posn box)
+        ^:mut ^I32 ltr 1
+        ^:mut ^I32 rcol 0]
     (if (< f0 0)
       (return 0))
+    (if (or (!= (af-at facts parent (af-dir)) (wm-ltr))
+            (and (>= cb0 0) (!= (af-at facts cb0 (af-dir)) (wm-ltr))))
+      (set ltr 0))
     (while (< r nf)
       (do (if (== (rd-fp-at flow r (rd-fp-box)) parent)
             (let [^I32 f (rd-fp-at flow r (rd-fp-frag))]
@@ -7330,12 +7422,18 @@
         (do (if (== fp f0)
               (return 0))
             (set si (+ si (bm-at model box (bm-anchor-before))))
-            (set sb (bl-lines-span heights (bl-line-first lines pbox) from
-                                   (- aline from))))
-        (let [^I32 col (rd-sl-column frags links model fp slot)]
+            (set sb (+ (bl-edge-start model brk pbox 1)
+                       (bl-lines-span heights (bl-line-first lines pbox) from
+                                      (- aline from)))))
+        (let [^I32 col (rd-sl-column frags links model fp slot
+                                     (- 1 (rd-ltr-of facts parent)))]
           (if (and (== fp f0)
                    (and (== col 0) (== slot (rd-sl-kid frags links fp box 0))))
             (return 0))
+          (comment "D1493: where the static position is `rtl` (`ltr` 0) the")
+          (comment "row's inline offset is `rd-statics`' from the containing")
+          (comment "block's far edge, and a column moves it on by as much.")
+          (set rcol col)
           (let [^I32 prev (fr-child frags links fp slot)
                 ^I32 pb (fr-at frags prev (ff-box))]
             (set si (+ si col))
@@ -7353,12 +7451,13 @@
             (while (< q fpage)
               (do (set off (+ off (rd-page-room sizes q next)))
                   (set q (+ q 1))))
-            (cells-set rows (+ at (rd-fx-inline-hypo))
-                       (+ si (rd-carry frags links fp -1 0)))
+            (if (== ltr 1)
+              (cells-set rows (+ at (rd-fx-inline-hypo))
+                         (+ si (rd-carry frags links fp -1 0)))
+              (let [^I32 ih (+ (cells-at rows (+ at (rd-fx-inline-hypo))) rcol)]
+                (cells-set rows (+ at (rd-fx-inline-hypo)) ih)))
             (cells-set rows (+ at (rd-fx-block-hypo)) (- off mt))
             (return 1)))
-        (if (!= (af-at facts cb (af-dir)) (wm-ltr))
-          (return 0))
         (comment "AN IN-FLOW CONTAINING BLOCK: its fragment above `fp`, and")
         (comment "the content extents of the ones before it (`rd-abs-move`'s).")
         (let [^:mut ^I32 cbk fp]
@@ -7378,9 +7477,13 @@
                       (if (== seen 0)
                         (set edge bstart))
                       (if (== f cbk)
-                        (do (cells-set rows (+ at (rd-fx-inline-hypo))
-                                       (- (+ si (rd-carry frags links fp cbk 0))
-                                          (bm-at model cb (bm-border-inline-start))))
+                        (do (if (== ltr 1)
+                              (cells-set rows (+ at (rd-fx-inline-hypo))
+                                         (- (+ si (rd-carry frags links fp cbk 0))
+                                            (bm-at model cb (bm-border-inline-start))))
+                              (let [^I32 ih2 (+ (cells-at rows (+ at (rd-fx-inline-hypo)))
+                                                rcol)]
+                                (cells-set rows (+ at (rd-fx-inline-hypo)) ih2)))
                             (cells-set rows (+ at (rd-fx-block-hypo))
                                        (- (- (+ c (+ sb (rd-carry frags links fp cbk 1)))
                                              edge)
@@ -7392,7 +7495,7 @@
             (return 0)))))))
 
 (defn ^:pub ^I32 rd-statics-later [^Cells frags ^Cells links ^Cells boxes
-                                   ^Cells kids ^Cells model ^Cells posn
+                                   ^Cells kids ^Cells model ^Cells brk ^Cells posn
                                    ^Cells lines ^Cells heights ^Cells facts
                                    ^:mut ^Cells parents ^:mut ^Cells rows
                                    ^Cells flow ^Cells sizes ^I32 next
@@ -7400,8 +7503,11 @@
   (comment "Every absolute row's static position re-read past its parent's")
   (comment "first fragment where it falls there (above). Answers how many rows")
   (comment "changed. `parents` is scratch, the D740 index.")
-  (if (!= (wm-vertical mode) 0)
-    (return 0))
+  (comment "D1493: every page mode and both directions (D1491 returned on a")
+  (comment "vertical page and passed over an `rtl` parent). NOT IN AN")
+  (comment "ORTHOGONAL FLOW, whose root is sliced across pages whole")
+  (comment "(css-writing-modes-4 7.3 leaves it monolithic here): its boxes")
+  (comment "have one fragment, the first, and nothing is past it.")
   (po-parents boxes kids parents)
   (let [^I32 n (rd-fx-count rows)
         ^:mut ^I32 moved 0
@@ -7412,9 +7518,8 @@
             (if (< box (cells-len parents))
               (set parent (cells-at parents box)))
             (if (>= parent 0)
-              (if (and (< (rd-ortho-root model parents parent) 0)
-                       (== (af-at facts parent (af-dir)) (wm-ltr)))
-                (set moved (+ moved (rd-static-later frags links model posn lines
+              (if (< (rd-ortho-root model parents parent) 0)
+                (set moved (+ moved (rd-static-later frags links model brk posn lines
                                                      heights facts parents rows
                                                      flow sizes next i box
                                                      parent))))))

@@ -2244,6 +2244,94 @@ func main() {
         check("D1491 multicol: (control) a static position in column one",shots(`<div style="columns:2;column-gap:20px;column-fill:auto;height:100px"><div class=r style="height:50px"></div>`+box+`<div style="height:100px"></div></div>`),"1 p0 [0,3200,640,640]")
     }
 
+    // D1493 (B25): ABSOLUTE BOXES IN A FRAGMENTED FLOW, D1491 continued.
+    // Same 200px x 400px pages (vertical ones 400px wide, 200px tall); blue
+    // fills x,y,w,h in LU per page. (1) AN IN-FLOW CONTAINING BLOCK ON ONE
+    // FRAGMENT (css-break-3 2.1): `top:250px` in a 50px relative box 10px
+    // down is 260px down the unbroken run, page two 60px down (it was drawn
+    // at 260px on page one, past the foot); a 350px box from 100px down runs
+    // over three pages; a box nested in such a box goes on with it (450px:
+    // page three, 50px); a containing block on page two whose box reaches
+    // page three; on a vertical-rl page, leftward (`right:450px` from a 50px
+    // box at the right: 70px past the left edge, page two's 330px); a
+    // `body { overflow-x: hidden }` goes to the viewport and clips nothing
+    // (css-overflow-3 3.3). Controls: one inside its page; none past a
+    // containing block that clips, nor one under an ancestor that does, nor
+    // one inside a multicol column (that column's flow is not the pages'; a
+    // box past it stays where it is, parked). AND A CONTAINING BLOCK THAT
+    // BROKE: a box past its last fragment (350px in a 300px one: page two
+    // 150px, on to page three), one straddling a page's foot (150px + 100px:
+    // page one, then page two at -50px; P8.2 kept it whole on page one) and
+    // `top:0;bottom:0` (300px over both pages, sized by every fragment).
+    // (2) THE STATIC POSITION PAST A FIRST FRAGMENT in every mode: `rtl`
+    // (after a block that broke, its parent 100px in from the left, at the
+    // right, 390px; a parent 100px in from the right in a relative
+    // containing block that broke, 290px; on page two's second line), on vertical-rl and -lr pages
+    // (the block axis is x: after a 500px block, page two 100px in), a
+    // vertical-rl line (line 15 of 13 a page: page two's second, 30px in);
+    // a `clone` continuation's line below its repeated 20px border (50px);
+    // multicol columns in vertical-rl (column two 110px down) and `rtl`
+    // (column two at the left, 180px); control: a `clone` continuation
+    // after a block (140px, already right) and a sliced (not cloned)
+    // continuation's line, no border above it (30px). (3) PAGE FLOATS WITH
+    // `float-reference: column` (D1330's; controls for B25's Left list):
+    // `top` goes to column two's start, `bottom` to its block-end line-end
+    // corner (css-page-floats-3: `block-end ... line-end outer edges`).
+    {
+        e:=mustNome(nomeapi.New(nomeapi.NewConfig()))
+        hz:=nomeapi.Medium{Inline:25600,FirstRoom:12800,NextRoom:12800,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
+        vrl:=nomeapi.Medium{Inline:12800,FirstRoom:25600,NextRoom:25600,Mode:wm.WmVerticalRl(),Dir:wm.WmLtr()}
+        vlr:=nomeapi.Medium{Inline:12800,FirstRoom:25600,NextRoom:25600,Mode:wm.WmVerticalLr(),Dir:wm.WmLtr()}
+        shots:=func(med nomeapi.Medium,body string) string {
+            d:=mustNome(e.Expand(`<style>body{margin:0}p{margin:0}.b{background:blue}.r{background:red}</style>`+body))
+            mustNome(d.Resolve(e));pr:=mustNome(e.Project(d,med));all:=[]string{fmt.Sprint(pr.Pages())}
+            for pg:=int32(0);pg<pr.Pages();pg++ {
+                t:=port.NewCells();pr.DisplayList(e,d,pg,t);var out []string
+                for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
+                    if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=-16776961 {continue}
+                    p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
+                    for k:=int32(1);k<4;k++ {x,y:=port.CellsAt(t,p+2+k*2),port.CellsAt(t,p+3+k*2);if x<x0 {x0=x};if y<y0 {y0=y};if x>x1 {x1=x};if y>y1 {y1=y}}
+                    out=append(out,fmt.Sprint(x0,",",y0,",",x1-x0,",",y1-y0))
+                }
+                all=append(all,fmt.Sprint("p",pg," [",strings.Join(out," "),"]"))
+            }
+            return strings.Join(all," ")
+        }
+        rl:=`<style>:root{writing-mode:vertical-rl}</style>`
+        lr:=`<style>:root{writing-mode:vertical-lr}</style>`
+        box:=`<div class=b style="position:absolute;width:10px;height:10px"></div>`
+        lines:=func(n int) string { return strings.Repeat(`a<br>`,n) }
+        check("D1493 in-flow containing block: a box past its page goes on the page it reaches",shots(hz,`<p style="height:10px"></p><div style="position:relative;height:50px"><div class=b style="position:absolute;top:250px;left:20px;width:10px;height:20px"></div></div>`),"2 p0 [] p1 [1280,3840,640,1280]")
+        check("D1493 in-flow containing block: one taller than its page continues",shots(hz,`<div style="position:relative;height:50px;margin-top:100px"><div class=b style="position:absolute;top:0;left:20px;width:10px;height:350px"></div></div>`),"3 p0 [1280,6400,640,22400] p1 [1280,-6400,640,22400] p2 [1280,-19200,640,22400]")
+        check("D1493 in-flow containing block: a box nested in such a box goes on with it",shots(hz,`<div style="position:relative;height:50px"><div style="position:absolute;top:250px;left:0;width:100px;height:10px"><div class=b style="position:absolute;top:200px;left:20px;width:10px;height:10px"></div></div></div>`),"3 p0 [] p1 [] p2 [1280,3200,640,640]")
+        check("D1493 in-flow containing block: on page two, its box reaches page three",shots(hz,`<div style="height:300px"></div><div style="position:relative;height:20px"><div class=b style="position:absolute;top:150px;left:20px;width:10px;height:10px"></div></div>`),"3 p0 [] p1 [] p2 [1280,3200,640,640]")
+        check("D1493 broken containing block: a box past its last fragment goes on",shots(hz,`<div style="position:relative;height:300px"><div class=b style="position:absolute;top:350px;left:20px;width:10px;height:100px"></div></div>`),"3 p0 [] p1 [1280,9600,640,6400] p2 [1280,-3200,640,6400]")
+        check("D1493 broken containing block: one straddling a page's foot continues",shots(hz,`<div style="position:relative;height:500px"><div class=b style="position:absolute;top:150px;left:20px;width:10px;height:100px"></div></div>`),"3 p0 [1280,9600,640,6400] p1 [1280,-3200,640,6400] p2 []")
+        check("D1493 broken containing block: top:0;bottom:0 is all its fragments tall, on both pages",shots(hz,`<div style="position:relative;height:300px"><div class=b style="position:absolute;top:0;bottom:0;left:20px;width:10px"></div></div>`),"2 p0 [1280,0,640,19200] p1 [1280,-12800,640,19200]")
+        check("D1493 broken containing block: an auto-height one's top:0;bottom:0 box is all its fragments tall",shots(hz,`<div style="position:relative"><div style="height:300px"></div><div class=b style="position:absolute;top:0;bottom:0;left:20px;width:10px"></div></div>`),"2 p0 [1280,0,640,19200] p1 [1280,-12800,640,19200]")
+        check("D1493 in-flow containing block: (control) not from inside a multicol column",shots(hz,`<div style="columns:2;column-gap:0;column-fill:auto;height:100px"><div style="position:relative;height:50px"><div class=b style="position:absolute;top:250px;left:10px;width:10px;height:10px"></div></div></div>`),"1 p0 [640,16000,640,640]")
+        check("D1493 in-flow containing block: leftward on a vertical-rl page",shots(vrl,rl+`<div style="position:relative;width:50px"><div class=b style="position:absolute;right:450px;top:20px;width:20px;height:10px"></div></div>`),"2 p0 [] p1 [21120,1280,1280,640]")
+        check("D1493 in-flow containing block: a body's overflow is the viewport's and clips nothing",shots(hz,`<style>body{overflow-x:hidden}</style><div style="position:relative;height:50px"><div class=b style="position:absolute;top:250px;left:20px;width:10px;height:20px"></div></div>`),"2 p0 [] p1 [1280,3200,640,1280]")
+        check("D1493 in-flow containing block: (control) one inside its page stays",shots(hz,`<div style="position:relative;height:50px"><div class=b style="position:absolute;top:100px;left:20px;width:10px;height:20px"></div></div>`),"1 p0 [1280,6400,640,1280]")
+        check("D1493 in-flow containing block: (control) none past one that clips",shots(hz,`<div style="position:relative;height:50px;overflow:hidden"><div class=b style="position:absolute;top:250px;left:20px;width:10px;height:20px"></div></div>`),"1 p0 [1280,16000,640,1280]")
+        check("D1493 in-flow containing block: (control) none under an ancestor that clips",shots(hz,`<div style="overflow:clip;height:100px"><div style="position:relative;height:50px"><div class=b style="position:absolute;top:250px;left:20px;width:10px;height:20px"></div></div></div>`),"1 p0 [1280,16000,640,1280]")
+        check("D1493 static position rtl: past a block that broke",shots(hz,`<div dir=rtl style="margin-left:100px"><div class=r style="height:300px"></div>`+box+`</div>`),"2 p0 [] p1 [24960,6400,640,640]")
+        check("D1493 static position rtl: in a relative containing block that broke",shots(hz,`<div style="position:relative"><div dir=rtl style="margin-right:100px"><div class=r style="height:300px"></div>`+box+`</div></div>`),"2 p0 [] p1 [18560,6400,640,640]")
+        check("D1493 static position rtl: on a line page two holds",shots(hz,`<p dir=rtl style="line-height:30px;orphans:1;widows:1">`+lines(7)+`<span class=b style="position:absolute;width:10px;height:10px"></span>z</p>`),"2 p0 [] p1 [24960,1920,640,640]")
+        check("D1493 static position vertical-rl: past a block that broke",shots(vrl,rl+`<div class=r style="width:500px"></div>`+box),"2 p0 [] p1 [18560,0,640,640]")
+        check("D1493 static position vertical-lr: past a block that broke",shots(vlr,lr+`<div class=r style="width:500px"></div>`+box),"2 p0 [] p1 [6400,0,640,640]")
+        check("D1493 static position vertical-rl: in a relative containing block that broke",shots(vrl,rl+`<div style="position:relative"><div class=r style="width:500px"></div>`+box+`</div>`),"2 p0 [] p1 [18560,0,640,640]")
+        check("D1493 static position vertical-rl: on a line page two holds",shots(vrl,rl+`<p style="line-height:30px;orphans:1;widows:1">`+lines(14)+`<span class=b style="position:absolute;width:10px;height:10px"></span>z</p>`),"2 p0 [] p1 [23040,0,640,640]")
+        check("D1493 static position: below a clone continuation's repeated border",shots(hz,`<p style="box-decoration-break:clone;border-top:20px solid green;line-height:30px;orphans:1;widows:1">`+lines(7)+`<span class=b style="position:absolute;width:10px;height:10px"></span>z</p>`),"2 p0 [] p1 [0,3200,640,640]")
+        check("D1493 static position: (control) a sliced continuation's line has no border above it",shots(hz,`<p style="border-top:20px solid green;line-height:30px;orphans:1;widows:1">`+lines(7)+`<span class=b style="position:absolute;width:10px;height:10px"></span>z</p>`),"2 p0 [] p1 [0,1920,640,640]")
+        check("D1493 static position: (control) after a block in a clone continuation",shots(hz,`<div style="box-decoration-break:clone;border-top:20px solid green"><div class=r style="height:300px"></div>`+box+`</div>`),"2 p0 [] p1 [0,8960,640,640]")
+        check("D1493 static position: a vertical-rl multicol's column two",shots(vrl,rl+`<div style="columns:2;column-gap:20px;column-fill:auto;width:100px"><div class=r style="width:150px"></div>`+box+`</div>`),"1 p0 [21760,7040,640,640]")
+        check("D1493 static position: an rtl multicol's column two",shots(hz,`<div dir=rtl style="columns:2;column-gap:20px;column-fill:auto;height:100px"><div class=r style="height:150px"></div>`+box+`</div>`),"1 p0 [11520,3200,640,640]")
+        check("D1493 static position: an rtl multicol's column two in a relative one",shots(hz,`<div dir=rtl style="position:relative;columns:2;column-gap:20px;column-fill:auto;height:100px"><div class=r style="height:150px"></div>`+box+`</div>`),"1 p0 [11520,3200,640,640]")
+        check("D1493 column page float: (control) top goes to column two's start",shots(hz,`<div style="columns:2;column-gap:0;column-fill:auto;height:100px"><div class=r style="height:150px"></div><div class=b style="float:top;float-reference:column;width:10px;height:10px"></div></div>`),"1 p0 [12800,0,640,640]")
+        check("D1493 column page float: (control) bottom goes to column two's end corner",shots(hz,`<div style="columns:2;column-gap:0;column-fill:auto;height:100px"><div class=r style="height:150px"></div><div class=b style="float:bottom;float-reference:column;width:10px;height:10px"></div></div>`),"1 p0 [24960,5760,640,640]")
+    }
+
     // D1452 (B25, P8.1): (1) A FINISHED ITEM OF A SPLIT ROW IS NOUGHT TALL ON
     // THE CONTINUATION (css-break-3 4.4: its specified height was the first
     // fragment's to consume; D1449's finding): a 60px item beside one split

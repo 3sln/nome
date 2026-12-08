@@ -1734,7 +1734,7 @@
           (rd-statics frags links boxes kids model posn lines heights facts
                       (new-cells) abs 1 mode)
           (comment "D1491: and where that is past the parent's first fragment.")
-          (rd-statics-later frags links boxes kids model posn lines heights facts
+          (rd-statics-later frags links boxes kids model brk posn lines heights facts
                             (new-cells) abs placed psizes next-room mode)
           (comment "D1447: AN INLINE'S RECTANGLE for the boxes whose containing")
           (comment "block it is (css-position-3 2.1), from the text pass's line")
@@ -1754,11 +1754,12 @@
           (comment "own and take the unnamed page's geometry.")
           (let [^:mut ^I32 reach 0
                 ^Cells oclip (new-cells)]
-            (lo-overflow-clips boxes t rows oclip)
+            (lo-overflow-clips boxes nodes t rows oclip)
             (set reach (rd-abs-pages frags links results struts kidbuf oof oftok
                                      cands poi pob (new-cells) boxes kids facts
                                      model flts brk lines intr heights abs posn
-                                     oclip psizes inline first-room next-room mode dir))
+                                     oclip psizes out placed inline first-room next-room
+                                     mode dir))
             (rd-place-out frags links oof placed)
             (if (> reach used)
               (do (if (== flow 1)

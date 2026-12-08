@@ -23,14 +23,14 @@
             [nome.boxtree :refer [bx-count bx-at bf-el bf-inner bf-outer
                                   bf-first bf-count bt-wrap-inline
                                   bt-column-sets bx-kid]]
-            [nome.dom :refer [node-at nf-kind nf-parent nk-element nf-attrs
+            [nome.dom :refer [node-at nf-kind nf-parent nk-element nf-attrs nf-tag
                               nf-start nf-span nf-next nf-shadow first-child
                               node-count attr-at af-next af-name af-name-span
                               af-value-span]]
             [nome.tags :refer [un-none unusual-of unusual-cond un-effective
                                un-forces-none un-replaced cn-resource
                                cn-interface cn-text rp-resource rp-nothing
-                               rp-unsaid rp-text]]
+                               rp-unsaid rp-text tag-html tag-body]]
             [nome.paintfill :refer [pf-image-width pf-image-height pf-natural]]
             [nome.lu :refer [lu-from-px lu-scale]]
             [nome.geom :refer [gm-block-size gm-inline-size]]
@@ -503,12 +503,28 @@
     (cells-push into (wm-ltr)))
   (return 0))
 
-(defn ^:pub ^I32 lo-overflow-clips [^Cells boxes ^Blob t ^Cells rows
+(defn ^I32 lo-el-clips [^Blob t ^Cells rows ^I32 el]
+  (comment "1 where element `el`'s `overflow-x` or `-y` is not `visible`.")
+  (if (== (ut-blank t rows el (us-overflow-x)) 0)
+    (if (!= (ut-word t rows el (us-overflow-x) (kwt-overflow)) 0)
+      (return 1)))
+  (if (== (ut-blank t rows el (us-overflow-y)) 0)
+    (if (!= (ut-word t rows el (us-overflow-y) (kwt-overflow)) 0)
+      (return 1)))
+  (return 0))
+
+(defn ^:pub ^I32 lo-overflow-clips [^Cells boxes ^Cells nodes ^Blob t ^Cells rows
                                     ^:mut ^Cells out]
   (comment "D1491: one cell a box, 1 where its element's `overflow-x` or")
   (comment "`overflow-y` is not `visible` (`clip`, or one that scrolls:")
   (comment "css-overflow-3 3, its descendants' overflow is clipped to it),")
   (comment "else nought. Answers how many clip.")
+  (comment "D1493: NOT THE ROOT'S, NOR A BODY'S THAT WENT TO THE VIEWPORT")
+  (comment "(css-overflow-3 3.3: the root element's `overflow` applies to the")
+  (comment "viewport, and `body`'s does when the root's is `visible`): in")
+  (comment "paged media the viewport is the page, which never clips the pages")
+  (comment "after it -- `body { overflow-x: hidden }` is common, and read as a")
+  (comment "clip it would keep every absolute box on its first page.")
   (cells-drop out 0)
   (let [^I32 n (bx-count boxes)
         ^:mut ^I32 many 0
@@ -517,12 +533,15 @@
       (do (let [^I32 el (bx-at boxes b (bf-el))
                 ^:mut ^I32 clips 0]
             (if (>= el 0)
-              (do (if (== (ut-blank t rows el (us-overflow-x)) 0)
-                    (if (!= (ut-word t rows el (us-overflow-x) (kwt-overflow)) 0)
-                      (set clips 1)))
-                  (if (== (ut-blank t rows el (us-overflow-y)) 0)
-                    (if (!= (ut-word t rows el (us-overflow-y) (kwt-overflow)) 0)
-                      (set clips 1)))))
+              (do (set clips (lo-el-clips t rows el))
+                  (if (== (node-at nodes el (nf-tag)) (tag-html))
+                    (set clips 0))
+                  (if (== (node-at nodes el (nf-tag)) (tag-body))
+                    (let [^I32 up (node-at nodes el (nf-parent))]
+                      (if (>= up 0)
+                        (if (== (node-at nodes up (nf-tag)) (tag-html))
+                          (if (== (lo-el-clips t rows up) 0)
+                            (set clips 0))))))))
             (cells-push out clips)
             (set many (+ many clips)))
           (set b (+ b 1))))

@@ -498,11 +498,32 @@ func loOutRow(t []byte, rows *port.Cells, lens *port.Cells, wmd *port.Cells, b i
 	return 0
 }
 
-func LoOverflowClips(boxes *port.Cells, t []byte, rows *port.Cells, out *port.Cells) int32 {
+func loElClips(t []byte, rows *port.Cells, el int32) int32 {
+	// 1 where element `el`'s `overflow-x` or `-y` is not `visible`.
+	if usedtext.UtBlank(t, rows, el, usedtext.UsOverflowX()) == 0 {
+		if usedtext.UtWord(t, rows, el, usedtext.UsOverflowX(), kwtable.KwtOverflow()) != 0 {
+			return 1
+		}
+	}
+	if usedtext.UtBlank(t, rows, el, usedtext.UsOverflowY()) == 0 {
+		if usedtext.UtWord(t, rows, el, usedtext.UsOverflowY(), kwtable.KwtOverflow()) != 0 {
+			return 1
+		}
+	}
+	return 0
+}
+
+func LoOverflowClips(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, out *port.Cells) int32 {
 	// D1491: one cell a box, 1 where its element's `overflow-x` or
 	// `overflow-y` is not `visible` (`clip`, or one that scrolls:
 	// css-overflow-3 3, its descendants' overflow is clipped to it),
 	// else nought. Answers how many clip.
+	// D1493: NOT THE ROOT'S, NOR A BODY'S THAT WENT TO THE VIEWPORT
+	// (css-overflow-3 3.3: the root element's `overflow` applies to the
+	// viewport, and `body`'s does when the root's is `visible`): in
+	// paged media the viewport is the page, which never clips the pages
+	// after it -- `body { overflow-x: hidden }` is common, and read as a
+	// clip it would keep every absolute box on its first page.
 	port.CellsDrop(out, 0)
 	var n int32 = boxtree.BxCount(boxes)
 	var many int32 = 0
@@ -511,14 +532,18 @@ func LoOverflowClips(boxes *port.Cells, t []byte, rows *port.Cells, out *port.Ce
 		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
 		var clips int32 = 0
 		if el >= 0 {
-			if usedtext.UtBlank(t, rows, el, usedtext.UsOverflowX()) == 0 {
-				if usedtext.UtWord(t, rows, el, usedtext.UsOverflowX(), kwtable.KwtOverflow()) != 0 {
-					clips = 1
-				}
+			clips = loElClips(t, rows, el)
+			if dom.NodeAt(nodes, el, dom.NfTag()) == tags.TagHtml() {
+				clips = 0
 			}
-			if usedtext.UtBlank(t, rows, el, usedtext.UsOverflowY()) == 0 {
-				if usedtext.UtWord(t, rows, el, usedtext.UsOverflowY(), kwtable.KwtOverflow()) != 0 {
-					clips = 1
+			if dom.NodeAt(nodes, el, dom.NfTag()) == tags.TagBody() {
+				var up int32 = dom.NodeAt(nodes, el, dom.NfParent())
+				if up >= 0 {
+					if dom.NodeAt(nodes, up, dom.NfTag()) == tags.TagHtml() {
+						if loElClips(t, rows, up) == 0 {
+							clips = 0
+						}
+					}
 				}
 			}
 		}

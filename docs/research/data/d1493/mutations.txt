@@ -1,0 +1,14 @@
+D1493 mutants, each baked into kin (round.kin, layoutfill.kin), re-emitted, a Go probe built (scratch build of gen/go + host/go) and the 29 D1493 engine-row fixtures compared with the rows' expectations (rows numbered as in red-at-head.txt). 12 of 13 RED; M5 is equivalent: the first `rd-fx-one` (in `rd-absolute`, against the stitched height) writes the box's resolved size cells and the copies reuse them, their block offset re-set by `rd-pl-set-block`, so the copies' containing-block height is unobservable (it is kept all fragments tall for when that changes). M7 (`bl-edge-start` asked as a first fragment) first survived on the clone row alone and is RED through the sliced control added for it; M10 first survived on rtl rows whose parent filled its containing block and is RED through the 100px-in parents added for it.
+M1 in-flow containing blocks not paginated: RED rows 1,2,3,4,5,6,7,8,10,11
+M2 clip walk stops at the containing block: RED rows 9,14
+M3 body overflow not propagated: RED rows 11
+M4 multicol ancestor not refused: RED rows 9
+M5 copies one fragment tall: SURVIVED
+M7b cloned top edge dropped: RED rows 22
+M6 only single-fragment containing blocks: RED rows 5,6,7,8
+M7 cloned top edge not added: RED rows 23
+M8 rtl column not added: RED rows 26,27
+M9 rtl column counted from the left: RED rows 26,27
+M10 rtl inline overwritten as ltr: RED rows 15,16
+M11 vertical pages skipped again: RED rows 18,19,20,21,25
+M12 rtl parents skipped again: RED rows 15,16,17,26,27

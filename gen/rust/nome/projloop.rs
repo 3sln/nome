@@ -1934,7 +1934,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         rd_place_out(frags, links, oof, placed);
         rd_statics(frags, links, boxes, kids, model, posn, lines, heights, facts, &mut crate::port::Cells::new(), abs, 1, mode);
         // D1491: and where that is past the parent's first fragment.
-        rd_statics_later(frags, links, boxes, kids, model, posn, lines, heights, facts, &mut crate::port::Cells::new(), abs, placed, psizes, next_room, mode);
+        rd_statics_later(frags, links, boxes, kids, model, brk, posn, lines, heights, facts, &mut crate::port::Cells::new(), abs, placed, psizes, next_room, mode);
         // D1447: AN INLINE'S RECTANGLE for the boxes whose containing
         // block it is (css-position-3 2.1), from the text pass's line
         // pieces and the flow's placements.
@@ -1951,8 +1951,8 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         // own and take the unnamed page's geometry.
         let mut reach: i32 = 0;
         let oclip: &mut crate::port::Cells = &mut crate::port::Cells::new();
-        lo_overflow_clips(boxes, t, rows, oclip);
-        reach = rd_abs_pages(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, &mut crate::port::Cells::new(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, oclip, psizes, inline, first_room, next_room, mode, dir);
+        lo_overflow_clips(boxes, nodes, t, rows, oclip);
+        reach = rd_abs_pages(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, &mut crate::port::Cells::new(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, oclip, psizes, out, placed, inline, first_room, next_room, mode, dir);
         rd_place_out(frags, links, oof, placed);
         if reach > used {
             if flow == 1 {

@@ -2632,9 +2632,22 @@ parent fragment it falls in -- the one holding the previous in-flow
 sibling's last fragment, or the line the box is anchored on -- not the
 parent's first: past a block that broke it is on the page that block ends
 on, on a paragraph's line it is that line's page, and in a multicol parent
-it is the start of the column the sibling ends in (D1491; horizontal pages,
-`ltr` parents and containing blocks, not in an orthogonal flow; a fixed
-box's is the page's). Content wider than the page area is
+it is the start of the column the sibling ends in (D1491), in every writing
+mode and direction (D1493: on vertical pages along their block axis, in an
+`rtl` parent or containing block with the first fragment's inline offset,
+moved by the column where one moves it, and below a `box-decoration-break:
+clone` continuation's repeated border and padding on a later line; an
+orthogonal flow's root is sliced whole, so nothing in it is past a first
+fragment; a fixed box's is the page's). An absolute box whose containing
+block is in the flow goes on the same way (D1493): positioned on the
+unbroken run of pages from the page its containing block's fragment (the
+one its offset falls in, where the block broke) is on, it goes to the page
+it reaches and is laid out again for each page it passes, against the
+containing block's padding box over all its fragments -- unless a box from
+its parent up to the root clips overflow (the root's and a propagated
+`body`'s `overflow` is the viewport's, which is the page, and clips
+nothing; css-overflow-3 3.3) or the block is inside a multicol container,
+whose columns are its fragmentainers. Content wider than the page area is
 clipped by the page (CSS 2.1 §13.2.3, "content outside the page box"): a
 `white-space: pre` line or a `nowrap` table wider than the page is laid out
 as Chrome lays it out, and its excess is not printed.

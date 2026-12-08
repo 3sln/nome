@@ -1,0 +1,88 @@
+D1493 engine-row fixtures (kin/scripts/engine.go 'D1493 ...', same order) rendered by a Go probe built from main c27234db (8ac36f31, D1495, changed host thread state only); blue fills in LU, x,y,w,h per page, the rows' format. RED = differs from the row's expectation at main; the controls are the same. 21 RED, 8 controls.
+RED  D1493 in-flow containing block: a box past its page goes on the page it reaches
+  main: 1 p0 [1280,16640,640,1280]
+  want: 2 p0 [] p1 [1280,3840,640,1280]
+RED  D1493 in-flow containing block: one taller than its page continues
+  main: 1 p0 [1280,6400,640,22400]
+  want: 3 p0 [1280,6400,640,22400] p1 [1280,-6400,640,22400] p2 [1280,-19200,640,22400]
+RED  D1493 in-flow containing block: a box nested in such a box goes on with it
+  main: 1 p0 [1280,28800,640,640]
+  want: 3 p0 [] p1 [] p2 [1280,3200,640,640]
+RED  D1493 in-flow containing block: on page two, its box reaches page three
+  main: 2 p0 [] p1 [1280,16000,640,640]
+  want: 3 p0 [] p1 [] p2 [1280,3200,640,640]
+RED  D1493 broken containing block: a box past its last fragment goes on
+  main: 2 p0 [] p1 [1280,9600,640,6400]
+  want: 3 p0 [] p1 [1280,9600,640,6400] p2 [1280,-3200,640,6400]
+RED  D1493 broken containing block: one straddling a page's foot continues
+  main: 3 p0 [1280,9600,640,6400] p1 [] p2 []
+  want: 3 p0 [1280,9600,640,6400] p1 [1280,-3200,640,6400] p2 []
+RED  D1493 broken containing block: top:0;bottom:0 is all its fragments tall, on both pages
+  main: 2 p0 [1280,0,640,19200] p1 []
+  want: 2 p0 [1280,0,640,19200] p1 [1280,-12800,640,19200]
+RED  D1493 broken containing block: an auto-height one's top:0;bottom:0 box is all its fragments tall
+  main: 2 p0 [1280,0,640,19200] p1 []
+  want: 2 p0 [1280,0,640,19200] p1 [1280,-12800,640,19200]
+same D1493 in-flow containing block: (control) not from inside a multicol column
+  main: 1 p0 [640,16000,640,640]
+  want: 1 p0 [640,16000,640,640]
+RED  D1493 in-flow containing block: leftward on a vertical-rl page
+  main: 1 p0 [-4480,1280,1280,640]
+  want: 2 p0 [] p1 [21120,1280,1280,640]
+RED  D1493 in-flow containing block: a body's overflow is the viewport's and clips nothing
+  main: 1 p0 [1280,16000,640,1280]
+  want: 2 p0 [] p1 [1280,3200,640,1280]
+same D1493 in-flow containing block: (control) one inside its page stays
+  main: 1 p0 [1280,6400,640,1280]
+  want: 1 p0 [1280,6400,640,1280]
+same D1493 in-flow containing block: (control) none past one that clips
+  main: 1 p0 [1280,16000,640,1280]
+  want: 1 p0 [1280,16000,640,1280]
+same D1493 in-flow containing block: (control) none under an ancestor that clips
+  main: 1 p0 [1280,16000,640,1280]
+  want: 1 p0 [1280,16000,640,1280]
+RED  D1493 static position rtl: past a block that broke
+  main: 2 p0 [] p1 [24960,0,640,640]
+  want: 2 p0 [] p1 [24960,6400,640,640]
+RED  D1493 static position rtl: in a relative containing block that broke
+  main: 2 p0 [] p1 [18560,0,640,640]
+  want: 2 p0 [] p1 [18560,6400,640,640]
+RED  D1493 static position rtl: on a line page two holds
+  main: 2 p0 [] p1 [24960,640,640,640]
+  want: 2 p0 [] p1 [24960,1920,640,640]
+RED  D1493 static position vertical-rl: past a block that broke
+  main: 2 p0 [] p1 [24960,0,640,640]
+  want: 2 p0 [] p1 [18560,0,640,640]
+RED  D1493 static position vertical-lr: past a block that broke
+  main: 2 p0 [] p1 [0,0,640,640]
+  want: 2 p0 [] p1 [6400,0,640,640]
+RED  D1493 static position vertical-rl: in a relative containing block that broke
+  main: 2 p0 [] p1 [24960,0,640,640]
+  want: 2 p0 [] p1 [18560,0,640,640]
+RED  D1493 static position vertical-rl: on a line page two holds
+  main: 2 p0 [] p1 [23680,0,640,640]
+  want: 2 p0 [] p1 [23040,0,640,640]
+RED  D1493 static position: below a clone continuation's repeated border
+  main: 2 p0 [] p1 [0,1920,640,640]
+  want: 2 p0 [] p1 [0,3200,640,640]
+same D1493 static position: (control) a sliced continuation's line has no border above it
+  main: 2 p0 [] p1 [0,1920,640,640]
+  want: 2 p0 [] p1 [0,1920,640,640]
+same D1493 static position: (control) after a block in a clone continuation
+  main: 2 p0 [] p1 [0,8960,640,640]
+  want: 2 p0 [] p1 [0,8960,640,640]
+RED  D1493 static position: a vertical-rl multicol's column two
+  main: 1 p0 [18560,0,640,640]
+  want: 1 p0 [21760,7040,640,640]
+RED  D1493 static position: an rtl multicol's column two
+  main: 1 p0 [24960,6400,640,640]
+  want: 1 p0 [11520,3200,640,640]
+RED  D1493 static position: an rtl multicol's column two in a relative one
+  main: 1 p0 [24960,6400,640,640]
+  want: 1 p0 [11520,3200,640,640]
+same D1493 column page float: (control) top goes to column two's start
+  main: 1 p0 [12800,0,640,640]
+  want: 1 p0 [12800,0,640,640]
+same D1493 column page float: (control) bottom goes to column two's end corner
+  main: 1 p0 [24960,5760,640,640]
+  want: 1 p0 [24960,5760,640,640]

@@ -1889,7 +1889,7 @@ public final class Projloop {
             Round.rdPlaceOut(frags, links, oof, placed);
             Round.rdStatics(frags, links, boxes, kids, model, posn, lines, heights, facts, nome.Port.newCells(), abs, 1, mode);
             // D1491: and where that is past the parent's first fragment.
-            Round.rdStaticsLater(frags, links, boxes, kids, model, posn, lines, heights, facts, nome.Port.newCells(), abs, placed, psizes, nextRoom, mode);
+            Round.rdStaticsLater(frags, links, boxes, kids, model, brk, posn, lines, heights, facts, nome.Port.newCells(), abs, placed, psizes, nextRoom, mode);
             // D1447: AN INLINE'S RECTANGLE for the boxes whose containing
             // block it is (css-position-3 2.1), from the text pass's line
             // pieces and the flow's placements.
@@ -1906,8 +1906,8 @@ public final class Projloop {
             // own and take the unnamed page's geometry.
             int reach = 0;
             nome.Port.Cells oclip = nome.Port.newCells();
-            Layoutfill.loOverflowClips(boxes, t, rows, oclip);
-            reach = Round.rdAbsPages(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, nome.Port.newCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, oclip, psizes, inline, firstRoom, nextRoom, mode, dir);
+            Layoutfill.loOverflowClips(boxes, nodes, t, rows, oclip);
+            reach = Round.rdAbsPages(frags, links, results, struts, kidbuf, oof, oftok, cands, poi, pob, nome.Port.newCells(), boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, oclip, psizes, out, placed, inline, firstRoom, nextRoom, mode, dir);
             Round.rdPlaceOut(frags, links, oof, placed);
             if (reach > used) {
                 if (flow == 1) {
