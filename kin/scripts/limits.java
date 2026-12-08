@@ -59,6 +59,37 @@ public class Main {
         return String.join(" ", out);
     }
 
+    /** D1495: engines on one thread each answer under their own limits and settings. */
+    static String isolated() {
+        var m = new nome.Medium(19200, 12800, 16000, 0, 0);
+        String big = "<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a";
+        String untitled = "<!doctype html><html lang=\"en\"><p>untitled</p></html>";
+        var out = new java.util.ArrayList<String>();
+        int seenLimit = nome.Port.limitOf(nome.Limits.lkNodes()), seenSetting = nome.Port.settingOf(nome.Settings.skProfileUa());
+        var first = new nome.Engine(nome.Engine.newConfig().setting("pdf-ua", "no"));
+        var tight = new nome.Engine(nome.Engine.newConfig().setting("pdf-ua", "no").limit("nodes", 30));
+        var after = new nome.Engine(nome.Engine.newConfig().setting("pdf-ua", "no"));
+        out.add("first:" + word(() -> first.render(big, m)));
+        out.add("tight:" + word(() -> tight.render(big, m)));
+        out.add("after:" + word(() -> after.render(big, m)));
+        out.add("before:" + word(() -> first.render(big, m)));
+        out.add("tight2:" + word(() -> tight.render(big, m)));
+        var ua = new nome.Engine(nome.Engine.newConfig().setting("pdf-ua", "yes"));
+        var no = new nome.Engine(nome.Engine.newConfig().setting("pdf-ua", "no"));
+        out.add("ua:" + word(() -> ua.render(untitled, m)));
+        out.add("plain:" + word(() -> no.render(untitled, m)));
+        var both = new nome.Engine(nome.Engine.newConfig().setting("pdf-ua", "yes").limit("nodes", 30));
+        out.add("both:" + word(() -> both.render(untitled, m)));
+        out.add(nome.Port.limitOf(nome.Limits.lkNodes()) == seenLimit && nome.Port.settingOf(nome.Settings.skProfileUa()) == seenSetting ? "thread:clean" : "thread:stale");
+        return String.join(" ", out);
+    }
+
+    static String word(java.util.concurrent.Callable<Object> f) {
+        try { f.call(); return "ok"; }
+        catch (nome.NomeException x) { return x.kind() + ":" + x.name(); }
+        catch (Exception x) { return "other(" + x + ")"; }
+    }
+
     static String caught(Body b) {
         try {
             b.run();
@@ -221,6 +252,9 @@ public class Main {
                 break;
             // D1484: every kind of failure is a NomeException; nothing else
             // is caught here, so any other exception would end the program.
+            case "isolated":
+                msg = isolated();
+                break;
             case "errors":
                 msg = errors(args[1]);
                 break;

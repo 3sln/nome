@@ -343,12 +343,12 @@ public final class Document {
     /// does and is right for the same reason: a STAGE ends with the document
     /// consistent, and a lone sheet handed to a finished document does not.
     /// Resolving is a stage; adding a sheet is an edit.
-    public nome.StyleSheet addSheet(nome.Engine e, String src, int origin) {
+    public nome.StyleSheet addSheet(nome.Engine e, String src, int origin) { try (var scope = e.scope()) {
         nome.StyleSheet s = addSheetAt(
             src.getBytes(java.nio.charset.StandardCharsets.UTF_8), origin, 0);
         cascade(e);
         return s;
-    }
+    }}
 
     /// The layer arenas for an origin, made on first use.
     private void layerArenas(int origin) {
@@ -421,7 +421,7 @@ public final class Document {
     }
 
     // Native bindings for kin's suspended resolve program (SPEC 5.6).
-    public int resolve(nome.Engine e) { return NomeException.guard(() -> resolveTimed(e)); }
+    public int resolve(nome.Engine e) { return NomeException.guard(() -> { try (var scope = e.scope()) { return resolveTimed(e); } }); }
     private int resolveTimed(nome.Engine e) { nome.Executor was=nome.Port.installExecutor(e.executor); try { long started=System.nanoTime(); int result=resolveStage(e);nome.Limits.lkStage(System.nanoTime()-started); return result; } finally { nome.Port.installExecutor(was); } }
     private int resolveStage(nome.Engine e) {
         nome.Resources res = expandResources();
@@ -595,7 +595,7 @@ public final class Document {
      * AND THE CACHE IS A COST GUARD AND NOT A CORRECTNESS ONE -- rebuilding gives
      * the same tree. The correctness half is the INVALIDATION, in `resolve`.
      */
-    public int boxTree(nome.Engine e) {
+    public int boxTree(nome.Engine e) { try (var scope = e.scope()) {
         if (boxBuilt) {
             return boxRoot;
         }
@@ -612,7 +612,7 @@ public final class Document {
             cfg.rootFontSize, nome.Port.newCells());
         boxBuilt = true;
         return boxRoot;
-    }
+    }}
 
     /**
      * Fills the two arenas `rd-run` reads -- `nome.adjoin`'s facts and
@@ -626,19 +626,18 @@ public final class Document {
      */
     /** Kin fills layout facts from DOM, styles and images. */
     public int layoutFacts(nome.Engine e, nome.Port.Cells facts,
-                           nome.Port.Cells model) {
-        nome.Port.installHyphenation(e.hyph);
+                           nome.Port.Cells model) { try (var scope = e.scope()) {
         boxTree(e);
         used();
         return nome.Layoutfill.loLayoutFacts(boxes, boxKids, nodes, text, utText, utRows, utSizes, utLens,
             imageTable(), wmTable(), gridNames, gridText, nome.Port.newCells(), boxRoot,
             cfg.rootFontSize, facts, model);
-    }
+    }}
 
     public int textPass(nome.Engine e, nome.Port.Cells facts,
             nome.Port.Cells model, nome.Port.Cells lines, nome.Port.Cells heights,
             nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni,
-            nome.Port.Cells atomics, nome.Port.Cells intr, int inline, int dir) {
+            nome.Port.Cells atomics, nome.Port.Cells intr, int inline, int dir) { try (var scope = e.scope()) {
         // R1: a pass that asked for a pending face runs again once filled;
         // its outputs are the caller's arenas, so they are emptied first.
         if (pendingFaces() == 0) return textPassOnce(e, facts, model, lines, heights, texts, runs, uni, atomics, intr, inline, dir);
@@ -651,7 +650,7 @@ public final class Document {
             if (nome.Port.faceWants() == before || !refillFaces(before)) return n;
             for (int k = 0; k < outs.length; k++) nome.Port.cellsDrop(outs[k], marks[k]);
         }
-    }
+    }}
 
     private int textPassOnce(nome.Engine e, nome.Port.Cells facts,
             nome.Port.Cells model, nome.Port.Cells lines, nome.Port.Cells heights,
@@ -968,25 +967,25 @@ public final class Document {
     }
 
     /** {@code nome.paint}'s box arena: {@code pfPaintBoxes} (HK.2). */
-    public int paintBoxes(nome.Engine e, nome.Port.Cells out) {
+    public int paintBoxes(nome.Engine e, nome.Port.Cells out) { try (var scope = e.scope()) {
         boxTree(e);
         used();
         return nome.Paintfill.pfPaintBoxes(boxes, boxKids, nodes, utText, utRows,
             utLens, imageTable(), out);
-    }
+    }}
 
     /** {@code nome.dlbuild}'s colour arena: {@code pfBackgrounds} (HK.2). */
-    public int backgrounds(nome.Engine e, nome.Port.Cells out) {
+    public int backgrounds(nome.Engine e, nome.Port.Cells out) { try (var scope = e.scope()) {
         boxTree(e);
         used();
         return nome.Paintfill.pfBackgrounds(boxes, nodes, utText, utRows, utLens,
             nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
             nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
             nome.Port.newCells(), out);
-    }
+    }}
 
     /** {@code nome.dlbuild}'s image arena: {@code pfImages} (HK.2). */
-    public int images(nome.Engine e, nome.Port.Cells out) {
+    public int images(nome.Engine e, nome.Port.Cells out) { try (var scope = e.scope()) {
         boxTree(e);
         used();
         return nome.Paintfill.pfImages(boxes, nodes, utText, utRows, utSizes, utLens,
@@ -994,7 +993,7 @@ public final class Document {
             nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
             nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
             nome.Port.newCells(), cfg.rootFontSize, nome.Cssvalues.vpWidth(vp, cfg.viewportWidth), nome.Cssvalues.vpHeight(vp, cfg.viewportHeight), out);
-    }
+    }}
 
     /** An element's image as a PNG's bytes, or null for one that is not one. */
     byte[] pngOf(int el) {
@@ -1016,7 +1015,7 @@ public final class Document {
 
     /** {@code nome.dlbuild}'s background-image arena: {@code pfLattices}
      * (HK.2). */
-    public int lattices(nome.Engine e, nome.Port.Cells out) {
+    public int lattices(nome.Engine e, nome.Port.Cells out) { try (var scope = e.scope()) {
         boxTree(e);
         used();
         nome.Port.Cells[] lt = layerTables();
@@ -1026,45 +1025,45 @@ public final class Document {
             nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
             nome.Port.newCells(), nome.Port.newCells(), cfg.rootFontSize,
             nome.Cssvalues.vpWidth(vp, cfg.viewportWidth), nome.Cssvalues.vpHeight(vp, cfg.viewportHeight), out);
-    }
+    }}
 
     /** {@code nome.dlbuild}'s radii arena: {@code pfRadii} (HK.2). */
-    public int radii(nome.Engine e, nome.Port.Cells out) {
+    public int radii(nome.Engine e, nome.Port.Cells out) { try (var scope = e.scope()) {
         boxTree(e);
         used();
         return nome.Paintfill.pfRadii(boxes, nodes, utText, utRows, utSizes, utLens,
             nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
             nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
             cfg.rootFontSize, nome.Cssvalues.vpWidth(vp, cfg.viewportWidth), nome.Cssvalues.vpHeight(vp, cfg.viewportHeight), out);
-    }
+    }}
 
     /** {@code nome.dlbuild}'s border arena: {@code pfBorders} (HK.2). */
-    public int borders(nome.Engine e, nome.Port.Cells out) {
+    public int borders(nome.Engine e, nome.Port.Cells out) { try (var scope = e.scope()) {
         boxTree(e);
         used();
         return nome.Paintfill.pfBorders(boxes, nodes, utText, utRows, utLens,
             nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
             nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), out);
-    }
+    }}
 
     /** How many boxes the tree has. */
-    public int boxCount(nome.Engine e) {
+    public int boxCount(nome.Engine e) { try (var scope = e.scope()) {
         boxTree(e);
         return nome.Boxtree.bxCount(boxes);
-    }
+    }}
 
     /** One field of one box -- `Boxtree.bf*` names them. */
-    public int boxAt(nome.Engine e, int box, int field) {
+    public int boxAt(nome.Engine e, int box, int field) { try (var scope = e.scope()) {
         boxTree(e);
         return nome.Boxtree.bxAt(boxes, box, field);
-    }
+    }}
 
     /** The `i`th child of a box, by its position in that contiguous run. */
-    public int boxKid(nome.Engine e, int box, int i) {
+    public int boxKid(nome.Engine e, int box, int i) { try (var scope = e.scope()) {
         boxTree(e);
         return nome.Port.cellsAt(boxKids,
             nome.Boxtree.bxAt(boxes, box, nome.Boxtree.bfFirst()) + i);
-    }
+    }}
 
     /// Which index a sheet sits at, because `declText` takes one -- and a face's
     /// family descriptor is read through the same door every declaration is.
@@ -1294,7 +1293,7 @@ public final class Document {
     /// stay in the text arena whatever happens to the arena that names them, so
     /// a drop would leak them rather than undo them. The staging is the answer
     /// and the Go and Rust halves rely on it silently.
-    public nome.Port.Cells generated(nome.Engine e) {
+    public nome.Port.Cells generated(nome.Engine e) { try (var scope = e.scope()) {
         if (pgen != null) {
             return pgen;
         }
@@ -1311,11 +1310,11 @@ public final class Document {
         }
         pgen = out;
         return out;
-    }
+    }}
 
     /** {@code nome.display}'s arena: {@code loDisplay} (HK.2), over the resolve
      * phase's {@code res} table (SPEC 5.6) and the content pass's image nodes. */
-    public nome.Port.Cells display(nome.Engine e) {
+    public nome.Port.Cells display(nome.Engine e) { try (var scope = e.scope()) {
         if (disp != null) {
             return disp;
         }
@@ -1335,7 +1334,7 @@ public final class Document {
             root, pimg, nome.Port.newCells(), nome.Port.newCells(), out);
         disp = out;
         return disp;
-    }
+    }}
 
     /// The nodes an image `content` item made (`gn-generate`'s), so `display`
     /// can say they are replaced.
@@ -1795,7 +1794,7 @@ public final class Document {
     /// carries one sentence of CSS further -- so `p { color: red }` contributes
     /// NOTHING here for that `p`'s `::before`. D776.
     public String pseudoWinner(nome.Engine e, int el, String pseudo,
-                               String property) {
+                               String property) { try (var scope = e.scope()) {
         nome.Port.Cells st = pseudoStyle(e, pseudo);
         if (st == null) {
             return "";
@@ -1814,7 +1813,7 @@ public final class Document {
             nome.Computed.svAt(st, r, nome.Computed.vfDecl()), out);
         return new String(nome.Port.bytesBlob(out),
             java.nio.charset.StandardCharsets.UTF_8);
-    }
+    }}
 
     /// The COMPUTED value of a property on one of an element's pseudo-elements
     /// -- what the box that pseudo-element generates renders with.
@@ -1832,7 +1831,7 @@ public final class Document {
     /// one walks `nodes` and would read an ANCESTOR's `::before` where this must
     /// read the element -- it is the pseudo's own row and then a hand-over.
     public String pseudoValue(nome.Engine e, int el, String pseudo,
-                              String property) {
+                              String property) { try (var scope = e.scope()) {
         int row = propRow(property);
         if (row == NO_ROW) {
             return "";
@@ -1852,7 +1851,7 @@ public final class Document {
             row, out);
         return new String(nome.Port.bytesBlob(out),
             java.nio.charset.StandardCharsets.UTF_8);
-    }
+    }}
 
     /// The computed value of a property on an element, as CSS text -- or the
     /// property's initial value when nothing declared it.

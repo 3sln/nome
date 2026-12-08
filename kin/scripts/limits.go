@@ -17,6 +17,7 @@ import (
 	"nome/registry"
 	"nome/resources"
 	"nome/round"
+	"nome/settings"
 	"nome/tree"
 	"os"
 	"path/filepath"
@@ -178,6 +179,8 @@ func main() {
 	// D1484: EVERY KIND OF FAILURE IS AN ERROR THE SDK RETURNS. Nothing here
 	// recovers: a panic that escaped an entry point would end this program
 	// and the four arms would not agree.
+	case "isolated":
+		msg = isolatedScenario()
 	case "errors":
 		msg = errorsScenario(os.Args[2])
 	default:
@@ -197,6 +200,51 @@ func main() {
 	fmt.Println(msg)
 }
 
+
+// isolatedScenario is D1495: engines on one thread each answer under their own
+// limits and settings, whatever order they were made and run in.
+func isolatedScenario() string {
+	m := nome.Medium{Inline: 19200, FirstRoom: 12800, NextRoom: 16000}
+	big := "<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a"
+	untitled := "<!doctype html><html lang=\"en\"><p>untitled</p></html>"
+	word := func(err error) string {
+		var e *nome.Error
+		if err == nil {
+			return "ok"
+		}
+		if errors.As(err, &e) {
+			return string(e.Kind) + ":" + e.Name
+		}
+		return "other(" + err.Error() + ")"
+	}
+	plain := func() *nome.Config { return nome.NewConfig().Setting("pdf-ua", "no") }
+	seenLimit, seenSetting := port.LimitOf(limits.LkNodes()), port.SettingOf(settings.SkProfileUa())
+	first, _ := nome.New(plain())
+	tight, _ := nome.New(plain().Limit("nodes", 30))
+	after, _ := nome.New(plain())
+	var out []string
+	run := func(label string, e *nome.Engine, src string) {
+		_, err := e.Render(src, m)
+		out = append(out, label+":"+word(err))
+	}
+	run("first", first, big)
+	run("tight", tight, big)
+	run("after", after, big)
+	run("before", first, big)
+	run("tight2", tight, big)
+	ua, _ := nome.New(nome.NewConfig().Setting("pdf-ua", "yes"))
+	no, _ := nome.New(plain())
+	run("ua", ua, untitled)
+	run("plain", no, untitled)
+	both, _ := nome.New(nome.NewConfig().Setting("pdf-ua", "yes").Limit("nodes", 30))
+	run("both", both, untitled)
+	if port.LimitOf(limits.LkNodes()) == seenLimit && port.SettingOf(settings.SkProfileUa()) == seenSetting {
+		out = append(out, "thread:clean")
+	} else {
+		out = append(out, "thread:stale")
+	}
+	return strings.Join(out, " ")
+}
 
 // errorsScenario provokes one failure of each kind through the public API
 // and prints `kind:name` for each, then renders again on the engines that

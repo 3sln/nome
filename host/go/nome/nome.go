@@ -1282,7 +1282,9 @@ func newEngine(cfg *Config) *Engine {
 		port.CellsAppend(copied.hyph, cfg.hyph, 0, port.CellsLen(cfg.hyph))
 	}
 	copied.execution = port.NewExecutionContext(copied.settings, copied.limits).WithHyphenation(pack.V).WithExecutor(copied.executor)
-	copied.execution.PublishDefaults()
+	// NOT PUBLISHED as the process's unscoped defaults (D1495): an engine's limits and
+	// settings are its own calls', entered per call, so a later engine -- or a raw port
+	// read -- never finds an earlier engine's.
 	copied.expanders = append([]registration(nil), cfg.expanders...)
 	copied.resolvers = append([]schemeResolver(nil), cfg.resolvers...)
 	e := &Engine{cfg: &copied, byName: map[string]Expander{}, svgCache: port.NewCells()}

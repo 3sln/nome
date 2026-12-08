@@ -617,6 +617,60 @@ pub fn tasks_parallel() -> bool {
 }
 
 
+// ------------------------------------- an engine's installs, per call (D1495)
+//
+// A CONFIG'S LIMITS, SETTINGS, DICTIONARIES AND EXECUTOR BELONG TO THE CALLS OF
+// ITS ENGINE, not to the thread its constructor ran on: `Engine::new` installed
+// them and nothing took them back, so a second engine on the thread (a default
+// one after a tight `nodes` limit) answered under the first's. An entry point
+// now holds an `EngineInstall` for its duration; the guard puts back whatever
+// the thread had, by return or by unwind. Nested entry points of the one engine
+// (a render calling parse, project, emit) find it installed and do nothing.
+
+thread_local! {
+    static ENGINE_ID: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+static ENGINE_IDS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+/// A fresh identity for an engine (never 0, which is "none installed").
+pub(crate) fn next_engine_id() -> u64 { ENGINE_IDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) }
+
+pub(crate) struct EngineInstall(Option<(u64, Seed, Option<std::sync::Arc<dyn Executor>>)>);
+
+impl EngineInstall {
+    /// Puts this engine's installs in force on the thread unless they are.
+    pub(crate) fn enter(id: u64, settings: &[(i32, i32)], limits: &[(i32, i32)], hyphenation: &'static [u8],
+                 executor: &Option<std::sync::Arc<dyn Executor>>) -> EngineInstall {
+        if ENGINE_ID.with(|c| c.get()) == id { return EngineInstall(None); }
+        let was_id = ENGINE_ID.with(|c| c.replace(id));
+        let settings: std::collections::HashMap<i32, i32> = settings.iter().copied().collect();
+        let limits: std::collections::HashMap<i32, i32> = limits.iter().copied().collect();
+        let was = Seed {
+            settings: INSTALLED.with(|m| std::mem::replace(&mut *m.borrow_mut(), settings)),
+            limits: INSTALLED_LIMITS.with(|m| std::mem::replace(&mut *m.borrow_mut(), limits)),
+            hyphenation: installed_hyphenation(),
+            quiet: 0,
+        };
+        install_hyphenation(hyphenation);
+        let was_exec = install_executor(executor.clone());
+        EngineInstall(Some((was_id, was, was_exec)))
+    }
+}
+
+impl Drop for EngineInstall {
+    fn drop(&mut self) {
+        if let Some((id, was, exec)) = self.0.take() {
+            let Seed { settings, limits, hyphenation, .. } = was;
+            INSTALLED.with(|m| *m.borrow_mut() = settings);
+            INSTALLED_LIMITS.with(|m| *m.borrow_mut() = limits);
+            install_hyphenation(hyphenation);
+            install_executor(exec);
+            ENGINE_ID.with(|c| c.set(id));
+        }
+    }
+}
+
 // ----------------------------------------------- quiet panics (D1484)
 //
 // A REFUSAL IS THE CALLER'S TO REPORT. The SDK's entry points catch a stage's

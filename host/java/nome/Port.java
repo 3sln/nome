@@ -586,6 +586,53 @@ public final class Port {
         return mergedHyphenation.computeIfAbsent(user, u -> hyphenationMerge.apply(u, bundled));
     }
 
+    // ---------------------------------- an engine's installs, per call (D1495)
+    //
+    // A CONFIG'S LIMITS, SETTINGS AND DICTIONARIES BELONG TO THE CALLS OF ITS
+    // ENGINE, not to the thread its constructor ran on: the constructor used to
+    // install them and nothing took them back, so a default engine made after a
+    // tight `nodes` one answered under its limit. An entry point holds an
+    // EngineInstall for its duration; close() puts back what the thread had, by
+    // return or by exception. Nested entry points of the one engine find it
+    // installed and do nothing.
+    private static final ThreadLocal<Long> installedEngine = ThreadLocal.withInitial(() -> 0L);
+    private static final java.util.concurrent.atomic.AtomicLong engineIds = new java.util.concurrent.atomic.AtomicLong(1);
+
+    /** A fresh identity for an engine (never 0, which is "none installed"). */
+    static long nextEngineId() { return engineIds.getAndIncrement(); }
+
+    static final class EngineInstall implements AutoCloseable {
+        private final boolean active;
+        private long wasId;
+        private java.util.Map<Integer, Integer> wasSettings, wasLimits;
+        private byte[] wasHyphenation;
+        private EngineInstall(boolean active) { this.active = active; }
+
+        /** Puts this engine's installs in force on the thread unless they are. */
+        static EngineInstall enter(long id, java.util.Map<Integer, Integer> settings,
+                                          java.util.Map<Integer, Integer> limits, byte[] hyphenation) {
+            if (installedEngine.get() == id) return new EngineInstall(false);
+            EngineInstall in = new EngineInstall(true);
+            in.wasId = installedEngine.get();
+            in.wasSettings = installed.get();
+            in.wasLimits = installedLimits.get();
+            in.wasHyphenation = installedHyphenation.get();
+            installedEngine.set(id);
+            installed.set(new java.util.HashMap<>(settings));
+            installedLimits.set(new java.util.HashMap<>(limits));
+            installHyphenation(hyphenation);
+            return in;
+        }
+
+        @Override public void close() {
+            if (!active) return;
+            installed.set(wasSettings);
+            installedLimits.set(wasLimits);
+            installedHyphenation.set(wasHyphenation);
+            installedEngine.set(wasId);
+        }
+    }
+
     public static void installLimit(int kind, int value, boolean on) {
         if (on) { installedLimits.get().put(kind, value); } else { installedLimits.get().remove(kind); }
     }

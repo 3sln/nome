@@ -188,6 +188,7 @@ fn main() {
         }),
         // D1484: every kind of failure is an Err the SDK returns; nothing
         // here catches a panic, so one that escaped would end the program.
+        "isolated" => isolated_scenario(),
         "errors" => errors_scenario(&std::env::args().nth(2).unwrap()),
         _ => caught(|| {
           let root=std::env::args().nth(2).unwrap();let which=std::env::args().nth(1).unwrap();
@@ -202,6 +203,41 @@ fn main() {
 struct Skip;
 impl nome_api::Executor for Skip {
     fn run(&self, n: usize, job: &(dyn Fn(usize) + Sync)) { for i in 1..n { job(i); } }
+}
+
+/// D1495: engines on one thread each answer under their own limits and
+/// settings -- a default engine created before and after a tight one, a
+/// breach recovered from, and a pdf-ua engine beside one that says no.
+fn isolated_scenario() -> String {
+    use nome_api::{Config, Engine, Medium};
+    let m = || Medium { inline: 19200, first_room: 12800, next_room: 16000, mode: 0, dir: 0 };
+    let big = "<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a";
+    let untitled = "<!doctype html><html lang=\"en\"><p>untitled</p></html>";
+    fn word<T>(r: Result<T, nome_api::Error>) -> String {
+        match r { Ok(_) => "ok".to_string(), Err(e) => format!("{}:{}", e.kind().name(), e.name()) }
+    }
+    let plain = || { let mut c = Config::new(); c.setting("pdf-ua", "no").unwrap(); c };
+    let seen = || (port::limit_of(nome::limits::lk_nodes()), port::setting_of(nome::settings::sk_profile_ua()));
+    let at_start = seen();
+    let first = Engine::new(&plain());
+    let mut tc = plain(); tc.limit("nodes", 30).unwrap();
+    let tight = Engine::new(&tc);
+    let after = Engine::new(&plain());
+    let mut out = Vec::new();
+    out.push(format!("first:{}", word(first.render(big, m()))));
+    out.push(format!("tight:{}", word(tight.render(big, m()))));
+    out.push(format!("after:{}", word(after.render(big, m()))));
+    out.push(format!("before:{}", word(first.render(big, m()))));
+    out.push(format!("tight2:{}", word(tight.render(big, m()))));
+    let mut uc = Config::new(); uc.setting("pdf-ua", "yes").unwrap();
+    let ua = Engine::new(&uc);
+    let no = Engine::new(&plain());
+    out.push(format!("ua:{}", word(ua.render(untitled, m()))));
+    out.push(format!("plain:{}", word(no.render(untitled, m()))));
+    let mut bc = Config::new(); bc.setting("pdf-ua", "yes").unwrap(); bc.limit("nodes", 30).unwrap();
+    out.push(format!("both:{}", word(Engine::new(&bc).render(untitled, m()))));
+    out.push(if seen() == at_start { "thread:clean".to_string() } else { format!("thread:stale{:?}", seen()) });
+    out.join(" ")
 }
 
 /// One failure of each kind through the public API, `kind:name` each, then

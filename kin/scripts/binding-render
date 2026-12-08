@@ -179,8 +179,9 @@ fn main() {
     // Read every configured kind through the actual port, including replacement.
     for (i,name) in ["rounds","depth","nodes","bytes","pages","resource","expansions","pixels","pixels-total","fetches","tree-depth","import-depth","stage-ms","entities"].iter().enumerate() {
         let mut c=config(false); c.limit(name,123).unwrap(); c.limit(name,321).unwrap();
-        let _e=Engine::new(&c); assert_eq!(port::limit_of(i as i32),321);
-        port::install_limit(i as i32,None);
+        let _e=Engine::new(&c); assert_eq!(_e.limit_in_force(i as i32),321);
+        // D1495: and nothing is left on the thread (a limit is installed for a call, not at construction).
+        assert_ne!(port::limit_of(i as i32),321);
     }
     for name in [@@ERROR_NAMES@@] {
         let mut c=config(false);if name!="tree-100k" && name!="tagged-nup" && name!="unsupported-fold"{c.limit(name,0).unwrap();}
@@ -574,7 +575,7 @@ func must[T any](v T,err error)T{if err!=nil{panic(err)};return v}
 func main(){root:=os.Args[1];names:=[]string@@CASE_NAMES@@
  a:=[][5]int32@@GEOMETRY@@
  for i,name:=range names {c:=cfg(i==1||i==3);@@CASE_SETTINGS@@e:=must(nome.New(c));s,err:=os.ReadFile(root+"/"+name+".html");check(err==nil);m:=nome.Medium{Inline:a[i][0],FirstRoom:a[i][1],NextRoom:a[i][2],Mode:a[i][3],Dir:a[i][4]};check(os.WriteFile(fmt.Sprintf("%s/go-%d.pdf",root,i),must(e.Render(string(s),m)),0600)==nil)}
- for i,name:=range []string{"rounds","depth","nodes","bytes","pages","resource","expansions","pixels","pixels-total","fetches","tree-depth","import-depth","stage-ms","entities"}{c:=cfg(false);c.Limit(name,123);c.Limit(name,321);must(nome.New(c));check(port.LimitOf(int32(i))==321);port.InstallLimit(int32(i),0,false)}
+ for i,name:=range []string{"rounds","depth","nodes","bytes","pages","resource","expansions","pixels","pixels-total","fetches","tree-depth","import-depth","stage-ms","entities"}{c:=cfg(false);c.Limit(name,123);c.Limit(name,321);must(nome.New(c));check(port.LimitOf(int32(i))!=321)}
  for _,name:=range []string{@@ERROR_NAMES@@}{c:=cfg(false);if name!="tree-100k" && name!="tagged-nup" && name!="unsupported-fold"{c.Limit(name,0)};@@ERROR_SETTINGS@@c.Resolver("file",resources.Files(root,resources.FileOptions{}));e:=must(nome.New(c));source,err:=os.ReadFile(root+"/prod-"+name+".html");check(err==nil);_,err=e.Render(string(source),nome.Medium{Inline:19200,FirstRoom:12800,NextRoom:16000});var ne *nome.Error;check(errors.As(err,&ne));check(os.WriteFile(root+"/go-"+name+".txt",[]byte(ne.Message),0600)==nil);check(os.WriteFile(root+"/go-"+name+".kind",[]byte(ne.Kind),0600)==nil)}
  _,err:=nome.New(cfg(false).Limit("typo",1));check(errors.Is(err,nome.ErrConfig))
 }
@@ -589,14 +590,14 @@ public class BindingRender {
  int[][]a=@@GEOMETRY@@;
  for(int i=0;i<@@CASE_COUNT@@;i++){var c=cfg(i==1||i==3);@@CASE_SETTINGS@@var e=new nome.Engine(c);var bytes=e.render(Files.readString(Path.of(root,names[i]+".html")),new nome.Medium(a[i][0],a[i][1],a[i][2],a[i][3],a[i][4]));Files.write(Path.of(root,"java-"+i+".pdf"),bytes);}
  String[]limits={"rounds","depth","nodes","bytes","pages","resource","expansions","pixels","pixels-total","fetches","tree-depth","import-depth","stage-ms","entities"};
- for(int i=0;i<limits.length;i++){var c=cfg(false);c.limit(limits[i],123).limit(limits[i],321);new nome.Engine(c);check(nome.Port.limitOf(i)==321);nome.Port.installLimit(i,0,false);}
+ for(int i=0;i<limits.length;i++){var c=cfg(false);c.limit(limits[i],123).limit(limits[i],321);new nome.Engine(c);check(nome.Port.limitOf(i)!=321);}
  for(String name:new String[]{@@ERROR_NAMES@@}){var c=cfg(false);if(!name.equals("tree-100k") && !name.equals("tagged-nup") && !name.equals("unsupported-fold"))c.limit(name,0);@@ERROR_SETTINGS@@c.resolver("file",nome.Resources.files(root,new String[]{}));var e=new nome.Engine(c);boolean refused=false;try{e.render(Files.readString(Path.of(root,"prod-"+name+".html")),new nome.Medium(19200,12800,16000,0,0));}catch(nome.NomeException err){refused=true;Files.writeString(Path.of(root,"java-"+name+".txt"),err.getMessage());Files.writeString(Path.of(root,"java-"+name+".kind"),err.kind());}check(refused);}
- // A thread's engine must not change the invoking thread's settings or limits.
+ // D1495: constructing an engine installs nothing on any thread -- its limits and settings are in force for its calls only.
  new nome.Engine(cfg(true));
  var failure=new java.util.concurrent.atomic.AtomicReference<Throwable>();
- Thread t=new Thread(()->{try{check(nome.Port.limitOf(nome.Limits.lkNodes())==1);check(nome.Port.settingOf(nome.Settings.skProfileUa())==0);new nome.Engine(cfg(false).limit("nodes",5));check(nome.Port.limitOf(nome.Limits.lkNodes())==5);}catch(Throwable err){failure.set(err);}});
+ Thread t=new Thread(()->{try{check(nome.Port.limitOf(nome.Limits.lkNodes())==1);check(nome.Port.settingOf(nome.Settings.skProfileUa())==0);new nome.Engine(cfg(false).limit("nodes",5));check(nome.Port.limitOf(nome.Limits.lkNodes())==1);}catch(Throwable err){failure.set(err);}});
  t.start();t.join();if(failure.get()!=null)throw new AssertionError(failure.get());
- check(nome.Port.limitOf(nome.Limits.lkNodes())==20000);check(nome.Port.settingOf(nome.Settings.skProfileUa())==1);
+ check(nome.Port.limitOf(nome.Limits.lkNodes())==1);check(nome.Port.settingOf(nome.Settings.skProfileUa())==0);
  boolean refused=false;try{cfg(false).limit("typo",1);}catch(nome.NomeException err){refused=err.kind().equals("config");}check(refused);
  }
 }
@@ -610,12 +611,12 @@ class BindingRender {
  int[][]a=@@GEOMETRY@@;
  for(int i=0;i<@@CASE_COUNT@@;i++){var c=Cfg(i==1||i==3);@@CASE_SETTINGS@@var e=new nome.Engine(c);var bytes=e.Render(File.ReadAllText(Path.Combine(root,names[i]+".html")),new nome.Medium(a[i][0],a[i][1],a[i][2],a[i][3],a[i][4]));File.WriteAllBytes(Path.Combine(root,"csharp-"+i+".pdf"),bytes);}
  string[]limits={"rounds","depth","nodes","bytes","pages","resource","expansions","pixels","pixels-total","fetches","tree-depth","import-depth","stage-ms","entities"};
- for(int i=0;i<limits.Length;i++){var c=Cfg(false);c.Limit(limits[i],123).Limit(limits[i],321);new nome.Engine(c);Check(nome.Port.LimitOf(i)==321);nome.Port.InstallLimit(i,0,false);}
+ for(int i=0;i<limits.Length;i++){var c=Cfg(false);c.Limit(limits[i],123).Limit(limits[i],321);new nome.Engine(c);Check(nome.Port.LimitOf(i)!=321);}
  foreach(string name in new[]{@@ERROR_NAMES@@}){var c=Cfg(false);if(name!="tree-100k" && name!="tagged-nup" && name!="unsupported-fold")c.Limit(name,0);@@ERROR_SETTINGS@@c.Resolver("file",nome.Resources.Files(root,new string[]{}));var e=new nome.Engine(c);bool refused=false;try{e.Render(File.ReadAllText(Path.Combine(root,"prod-"+name+".html")),new nome.Medium(19200,12800,16000,0,0));}catch(nome.NomeException err){refused=true;File.WriteAllText(Path.Combine(root,"csharp-"+name+".txt"),err.Message);File.WriteAllText(Path.Combine(root,"csharp-"+name+".kind"),err.Kind);}Check(refused);}
  new nome.Engine(Cfg(true));Exception failure=null;
- var t=new System.Threading.Thread(()=>{try{Check(nome.Port.LimitOf(nome.Limits.LkNodes())==1);Check(nome.Port.SettingOf(nome.Settings.SkProfileUa())==0);new nome.Engine(Cfg(false).Limit("nodes",5));Check(nome.Port.LimitOf(nome.Limits.LkNodes())==5);}catch(Exception err){failure=err;}});
+ var t=new System.Threading.Thread(()=>{try{Check(nome.Port.LimitOf(nome.Limits.LkNodes())==1);Check(nome.Port.SettingOf(nome.Settings.SkProfileUa())==0);new nome.Engine(Cfg(false).Limit("nodes",5));Check(nome.Port.LimitOf(nome.Limits.LkNodes())==1);}catch(Exception err){failure=err;}});
  t.Start();t.Join();if(failure!=null)throw failure;
- Check(nome.Port.LimitOf(nome.Limits.LkNodes())==20000);Check(nome.Port.SettingOf(nome.Settings.SkProfileUa())==1);
+ Check(nome.Port.LimitOf(nome.Limits.LkNodes())==1);Check(nome.Port.SettingOf(nome.Settings.SkProfileUa())==0);
  bool bad=false;try{Cfg(false).Limit("typo",1);}catch(nome.NomeException err){bad=err.Kind=="config";}Check(bad);
  }
 }

@@ -659,7 +659,7 @@ impl From<TreeError> for Error {
 /// Runs one entry point's work and answers its panic as an `Error`.
 ///
 /// THE ENGINE IS LEFT REUSABLE: every thread-local a stage installs is put back
-/// by a guard's `Drop` (the executor by `ExecutorScope`, a worker's settings,
+/// by a guard's `Drop` (an engine's limits, settings, dictionaries and executor by `EngineInstall`, a worker's settings,
 /// limits and dictionaries by `par_for`'s `Unseed`, acquisitions by
 /// `ReleaseGuard`), each of which runs while the panic unwinds, and the parsed
 /// image cache's mutex is read through its poison. WHILE IT RUNS, nome's panic
@@ -681,18 +681,6 @@ fn guarded<T>(f: impl FnOnce() -> T) -> std::result::Result<T, Error> {
         Ok(v) => Ok(v),
         Err(payload) => Err(Error::from_panic(payload)),
     }
-}
-
-/// Puts an engine's executor in force on this thread for one stage and
-/// restores the thread's previous one when the stage ends.
-struct ExecutorScope(Option<std::sync::Arc<dyn Executor>>);
-impl ExecutorScope {
-    fn enter(e: &Option<std::sync::Arc<dyn Executor>>) -> ExecutorScope {
-        ExecutorScope(port::install_executor(e.clone()))
-    }
-}
-impl Drop for ExecutorScope {
-    fn drop(&mut self) { port::install_executor(self.0.take()); }
 }
 
 /// THE PLATFORM'S CSPRNG, the Entropy port's default (D1300, D1415):
@@ -1327,6 +1315,27 @@ pub struct Engine {
     /// The registered hyphenation dictionaries, packed (B15): installed on
     /// the thread by `new` and again by every stage that runs the text pass.
     hyph: &'static [u8],
+    /// This engine's identity, and the limits and settings it installs on the
+    /// thread for the length of each call (D1495).
+    id: u64,
+    installed_settings: Vec<(i32, i32)>,
+    installed_limits: Vec<(i32, i32)>,
+}
+
+impl Engine {
+    /// Puts this engine's limits, settings, dictionaries and executor in force
+    /// on the thread until the guard drops (D1495).
+    fn scope(&self) -> port::EngineInstall {
+        port::EngineInstall::enter(self.id, &self.installed_settings, &self.installed_limits, self.hyph, &self.cfg.executor)
+    }
+
+    /// The limit this engine's calls run under, for a harness (D1495): read
+    /// inside the scope, so what the config said and not what the thread holds.
+    #[allow(dead_code)]
+    pub(crate) fn limit_in_force(&self, kind: i32) -> i32 {
+        let _scope = self.scope();
+        port::limit_of(kind)
+    }
 }
 
 impl Engine {
@@ -1334,13 +1343,12 @@ impl Engine {
     /// mechanism: a setting is read through the port by a call that takes only its
     /// own name, so nothing hands one down the call graph -- the host installs it
     /// where the port can see it. The format and raster DPI are part of the
-    /// engine's emission job. Other numeric settings are installed per thread.
+    /// engine's emission job. Other numeric settings and the limits are kept on the engine and installed on the thread for the length of each call (`Engine::scope`, D1495).
     pub fn new(cfg: &Config) -> Engine {
         install_hyphenation_hooks();
         use crate::nome::settings as sk;
-        for (kind, v) in cfg.limits.iter() {
-            port::install_limit(*kind, Some(*v));
-        }
+        let installed_limits = cfg.limits.clone();
+        let mut installed_settings = Vec::new();
         // COPIED, for the reason the Go half gives: the func is shielded by
         // the map below, and the TOKEN is not — it reaches the document
         // through the registry comment, which is what staleness compares.
@@ -1350,7 +1358,7 @@ impl Engine {
                 || *kind == sk::sk_svg_text() {
                 crate::nome::pdfjob::jb_put_option(&mut cfg.job, *kind, *v);
             } else {
-                port::install_setting(*kind, Some(*v));
+                installed_settings.push((*kind, *v));
             }
         }
         let mut by_name = HashMap::new();
@@ -1360,8 +1368,8 @@ impl Engine {
         let mut pack = Vec::new();
         hyphenreg::hr_pack(&mut cfg.hyph, &mut pack);
         let hyph = port::intern_hyphenation(&pack);
-        port::install_hyphenation(hyph);
-        Engine { cfg, by_name,svg_cache:std::sync::Mutex::new(port::Cells::new()), hyph }
+        Engine { cfg, by_name,svg_cache:std::sync::Mutex::new(port::Cells::new()), hyph,
+                 id: port::next_engine_id(), installed_settings, installed_limits }
     }
 }
 
@@ -1604,6 +1612,7 @@ impl Projection {
     /// holds, and images need the resource ids.
     pub fn display_list(&mut self, e: &Engine, d: &mut Document, page: i32,
                         tape: &mut port::Cells) -> i32 {
+        let _scope=e.scope();
         let mut paint = self.paint_inputs(e, d);
         self.display_list_with(&mut paint, page, tape)
     }
@@ -2276,7 +2285,7 @@ impl Engine {
 
     fn emit_unguarded(&self, p: &mut Projection, d: &mut Document) -> Vec<u8> {
         let _stage_clock=StageClock::start();
-        let _executor=ExecutorScope::enter(&self.cfg.executor);
+        let _scope=self.scope();
         // R1: a stage that asked for a pending face runs again once filled.
         if d.pending_faces()==0 { return self.emit_stage(p, d); }
         loop {
@@ -2325,6 +2334,7 @@ impl Engine {
     }
 
     fn render_unguarded(&self, source: &str, m: Medium) -> Vec<u8> {
+        let _scope=self.scope();
         let mut d = self.expand_unguarded(source);
         d.resolve_unguarded(self);
         let mut p = self.project_unguarded(&mut d, m);
@@ -2354,8 +2364,7 @@ impl Engine {
 
     fn project_unguarded(&self, d: &mut Document, m: Medium) -> Projection {
         let _stage_clock=StageClock::start();
-        let _executor=ExecutorScope::enter(&self.cfg.executor);
-        port::install_hyphenation(self.hyph);
+        let _scope=self.scope();
         // R1: a stage that asked for a pending face runs again once filled.
         if d.pending_faces()==0 { return self.project_stage(d, m); }
         loop {
@@ -2523,6 +2532,7 @@ impl Engine {
     }
 
     fn expand_unguarded(&self, source: &str) -> Document {
+        let _scope=self.scope();
         let mut d = self.parse_unguarded(source);
         // EVERY ACQUISITION RELEASED WHEN THE RUN ENDS, INCLUDING WHEN IT ENDS IN AN
         // ERROR -- SPEC §2.0.2. Rust has no `defer`, so the sweep is a Drop: a panic
@@ -2545,6 +2555,7 @@ impl Engine {
     }
 
     fn parse_unguarded(&self, source: &str) -> Document {
+        let _scope=self.scope();
         let _stage_clock=StageClock::start();
         // THE REGISTRY COMMENT GOES INTO THE DOCUMENT — D225. Without it
         // every element the engine annotates reads as stale and is offered
@@ -2563,6 +2574,7 @@ impl Engine {
     }
 
     fn parse_tree_unguarded(&self, mut t: TreeBuilder) -> Document {
+        let _scope=self.scope();
         let _stage_clock=StageClock::start();
         t.finish();
         self.parse_built(t, false, true)
@@ -2619,6 +2631,7 @@ impl Engine {
     }
 
     fn settle_unguarded(&self, d: &mut Document) {
+        let _scope=self.scope();
         // THE USER-AGENT SHADOW TREES FIRST (D859): `<details>`' §15.5.5.
         slots::ua_shadows(&mut d.nodes, &mut d.attrs, &mut d.text);
         slots::assign(&mut d.slot_of, &mut d.nodes, &mut d.attrs, &mut d.text);
@@ -2682,6 +2695,7 @@ impl Engine {
     }
 
     fn step_unguarded(&self, d: &mut Document, dr: &mut Driver, el: i32) {
+        let _scope=self.scope();
         let tag = d.tag_name(el);
         let a = match self.by_name.get(&tag) {
             Some(f) => {
@@ -3241,12 +3255,13 @@ impl Document {
     ///
     /// A refusal, a breach or a bug is the `Err`, never a panic (D1484).
     pub fn resolve(&mut self, e: &Engine) -> std::result::Result<i32, Error> {
+        let _scope=e.scope();
         guarded(|| self.resolve_unguarded(e))
     }
 
     fn resolve_unguarded(&mut self, e: &Engine) -> i32 {
         let _stage_clock=StageClock::start();
-        let _executor=ExecutorScope::enter(&e.cfg.executor);
+        let _scope=e.scope();
         self.ensure_resources();
         let mut res=self.res.take().unwrap();
         let base=self.base_url().into_bytes();
@@ -3724,6 +3739,7 @@ impl Document {
     /// six answers.
     pub fn pseudo_value(&mut self, e: &Engine, el: i32, pseudo: &str,
                         property: &str) -> String {
+        let _scope=e.scope();
         let code = pseudo_code(pseudo);
         if code < 0 {
             return String::new();
@@ -3748,6 +3764,7 @@ impl Document {
     /// `nome.display`'s arena: `lo_display` (HK.2), over the resolve phase's
     /// `res` table (SPEC §5.6) and the content pass's image nodes.
     pub fn display(&mut self, e: &Engine) -> port::Cells {
+        let _scope=e.scope();
         if let Some(p) = &self.disp {
             return p.clone();
         }
@@ -3797,6 +3814,7 @@ impl Document {
     /// that do not move between two calls. The correctness half is the
     /// INVALIDATION, in `resolve`.
     pub fn box_tree(&mut self, e: &Engine) -> i32 {
+        let _scope=e.scope();
         if let Some((_, _, root)) = &self.boxes {
             return *root;
         }
@@ -3838,7 +3856,7 @@ impl Document {
     /// Layout facts from kin.
     pub fn layout_facts(&mut self, e: &Engine, facts: &mut port::Cells,
                         model: &mut port::Cells) -> i32 {
-        port::install_hyphenation(e.hyph);
+        let _scope=e.scope();
         self.box_tree(e);
         self.used();
         let mut imgs = self.image_table();
@@ -3858,6 +3876,7 @@ impl Document {
                      runs: &mut port::Cells, uni: &mut port::Cells,
                      atomics: &mut port::Cells, intr: &mut port::Cells,
                      inline: i32, dir: i32) -> i32 {
+        let _scope=e.scope();
         // R1: a pass that asked for a pending face runs again once filled.
         // Its outputs are the caller's arenas, so they are emptied first.
         if self.pending_faces()==0 { return self.text_pass_once(e, facts, model, lines, heights, texts, runs, uni, atomics, intr, inline, dir); }
@@ -4018,6 +4037,7 @@ impl Document {
 
     /// `nome.paint`'s box arena: `pf_paint_boxes` (HK.2).
     pub fn paint_boxes(&mut self, e: &Engine, out: &mut port::Cells) -> i32 {
+        let _scope=e.scope();
         self.box_tree(e);
         self.used();
         let mut imgs = self.image_table();
@@ -4030,6 +4050,7 @@ impl Document {
 
     /// `nome.dlbuild`'s colour arena: `pf_backgrounds` (HK.2).
     pub fn backgrounds(&mut self, e: &Engine, out: &mut port::Cells) -> i32 {
+        let _scope=e.scope();
         self.box_tree(e);
         self.used();
         let (mut boxes, kids, root) = self.boxes.take().unwrap();
@@ -4043,6 +4064,7 @@ impl Document {
 
     /// `nome.dlbuild`'s image arena: `pf_images` (HK.2).
     pub fn images(&mut self, e: &Engine, out: &mut port::Cells) -> i32 {
+        let _scope=e.scope();
         self.box_tree(e);
         self.used();
         let mut imgs = self.image_table();
@@ -4067,6 +4089,7 @@ impl Document {
 
     /// `nome.dlbuild`'s background-image arena: `pf_lattices` (HK.2).
     pub fn lattices(&mut self, e: &Engine, out: &mut port::Cells) -> i32 {
+        let _scope=e.scope();
         self.box_tree(e);
         self.used();
         let (mut bgx, mut bgl, _) = self.layer_tables();
@@ -4084,6 +4107,7 @@ impl Document {
 
     /// `nome.dlbuild`'s border arena: `pf_borders` (HK.2).
     pub fn borders(&mut self, e: &Engine, out: &mut port::Cells) -> i32 {
+        let _scope=e.scope();
         self.box_tree(e);
         self.used();
         let (mut boxes, kids, root) = self.boxes.take().unwrap();
@@ -4097,6 +4121,7 @@ impl Document {
 
     /// `nome.dlbuild`'s radii arena: `pf_radii` (HK.2).
     pub fn radii(&mut self, e: &Engine, out: &mut port::Cells) -> i32 {
+        let _scope=e.scope();
         self.box_tree(e);
         self.used();
         let (mut boxes, kids, root) = self.boxes.take().unwrap();
@@ -4111,6 +4136,7 @@ impl Document {
 
     /// How many boxes the tree has.
     pub fn box_count(&mut self, e: &Engine) -> i32 {
+        let _scope=e.scope();
         self.box_tree(e);
         let (mut boxes, kids, root) = self.boxes.take().unwrap();
         let n = boxtree::bx_count(&mut boxes);
@@ -4121,6 +4147,7 @@ impl Document {
     /// One field of one box -- `boxtree::bf_*` names them. A box's children are a
     /// CONTIGUOUS RUN in the kid arena, which `bf_first` and `bf_count` address.
     pub fn box_at(&mut self, e: &Engine, box_: i32, field: i32) -> i32 {
+        let _scope=e.scope();
         self.box_tree(e);
         let (mut boxes, kids, root) = self.boxes.take().unwrap();
         let v = boxtree::bx_at(&mut boxes, box_, field);
@@ -4130,6 +4157,7 @@ impl Document {
 
     /// The `i`th child of a box, by its position in that run.
     pub fn box_kid(&mut self, e: &Engine, box_: i32, i: i32) -> i32 {
+        let _scope=e.scope();
         self.box_tree(e);
         let (boxes, kids, _) = self.boxes.as_mut().unwrap();
         boxtree::bx_kid(boxes, kids, box_, i)
@@ -4247,6 +4275,7 @@ impl Document {
     /// has is not a question anything asks until something asks for one.
     pub fn pseudo_winner(&mut self, e: &Engine, el: i32, pseudo: &str,
                          property: &str) -> String {
+        let _scope=e.scope();
         let code = pseudo_code(pseudo);
         if code < 0 {
             return String::new();

@@ -199,6 +199,19 @@ if [ -z "$selection" ] || [ "$selection" = errors ]; then
     "limit:nodes refused:pdf-ua-title tree: config: executor:executor-contract internal:+stack refused:resolve-required resolved reused"
   [ "$fails" -eq 0 ] || exit 1
 fi
+# D1495: AN ENGINE'S LIMITS AND SETTINGS ARE ITS OWN CALLS, not its thread's.
+# A tight `nodes` limit, then a default engine on the same thread (created after
+# it and before it), a recovered breach, and a `pdf-ua` engine beside one that
+# says no: each engine answers under its own configuration, in all four hosts,
+# and the thread is left as it was found (nothing installed outlives a call: the
+# last engine to run has both a limit and a setting, so a leftover cannot hide
+# behind an empty one).
+if [ -z "$selection" ] || [ "$selection" = isolated ]; then
+  run_all isolated
+  agree "an engine does not inherit the limits or settings of another on its thread" \
+    "first:ok tight:limit:nodes after:ok before:ok tight2:limit:nodes ua:refused:pdf-ua-title plain:ok both:refused:pdf-ua-title thread:clean"
+  [ "$fails" -eq 0 ] || exit 1
+fi
 if [ -z "$selection" ]; then
 for scenario in prod-tree-100k prod-template-100k; do
  run_all "$scenario"

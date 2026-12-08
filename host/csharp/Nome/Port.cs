@@ -524,6 +524,53 @@ public static class Port {
         return mergedHyphenation.GetValue(user, u => HyphenationMerge(u, bundled));
     }
 
+    // ---------------------------------- an engine's installs, per call (D1495)
+    //
+    // A CONFIG'S LIMITS, SETTINGS AND DICTIONARIES BELONG TO THE CALLS OF ITS
+    // ENGINE, not to the thread its constructor ran on: the constructor used to
+    // install them and nothing took them back, so a default engine made after a
+    // tight `nodes` one answered under its limit. An entry point holds an
+    // EngineInstall for its duration; Dispose puts back what the thread had, by
+    // return or by exception. Nested entry points of the one engine find it
+    // installed and do nothing.
+    private static readonly System.Threading.ThreadLocal<long> installedEngine = new(() => 0L);
+    private static long engineIds = 0;
+
+    /// A fresh identity for an engine (never 0, which is "none installed").
+    internal static long NextEngineId() => System.Threading.Interlocked.Increment(ref engineIds);
+
+    internal sealed class EngineInstall : System.IDisposable {
+        private readonly bool active;
+        private long wasId;
+        private System.Collections.Generic.Dictionary<int, int> wasSettings, wasLimits;
+        private byte[] wasHyphenation;
+        private EngineInstall(bool active) { this.active = active; }
+
+        /// Puts this engine's installs in force on the thread unless they are.
+        internal static EngineInstall Enter(long id, System.Collections.Generic.Dictionary<int, int> settings,
+                                          System.Collections.Generic.Dictionary<int, int> limits, byte[] hyphenation) {
+            if (installedEngine.Value == id) return new EngineInstall(false);
+            var scope = new EngineInstall(true);
+            scope.wasId = installedEngine.Value;
+            scope.wasSettings = installed.Value;
+            scope.wasLimits = installedLimits.Value;
+            scope.wasHyphenation = installedHyphenation.Value;
+            installedEngine.Value = id;
+            installed.Value = new System.Collections.Generic.Dictionary<int, int>(settings);
+            installedLimits.Value = new System.Collections.Generic.Dictionary<int, int>(limits);
+            InstallHyphenation(hyphenation);
+            return scope;
+        }
+
+        public void Dispose() {
+            if (!active) return;
+            installed.Value = wasSettings;
+            installedLimits.Value = wasLimits;
+            installedHyphenation.Value = wasHyphenation;
+            installedEngine.Value = wasId;
+        }
+    }
+
     public static void InstallLimit(int kind, int value, bool on) {
         if (on) { installedLimits.Value[kind] = value; } else { installedLimits.Value.Remove(kind); }
     }

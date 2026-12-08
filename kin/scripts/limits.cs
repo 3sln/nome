@@ -53,6 +53,35 @@ static string Errors(string root) {
     return string.Join(" ", output);
 }
 
+// D1495: engines on one thread each answer under their own limits and settings.
+static string Isolated() {
+    var m = new nome.Medium(19200, 12800, 16000, 0, 0);
+    string big = "<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a";
+    string untitled = "<!doctype html><html lang=\"en\"><p>untitled</p></html>";
+    var output = new System.Collections.Generic.List<string>();
+    System.Func<System.Func<object>, string> word = f => {
+        try { f(); return "ok"; }
+        catch (nome.NomeException x) { return x.Kind + ":" + x.Name; }
+    };
+    int seenLimit = nome.Port.LimitOf(nome.Limits.LkNodes()), seenSetting = nome.Port.SettingOf(nome.Settings.SkProfileUa());
+    var first = new nome.Engine(nome.Engine.NewConfig().Setting("pdf-ua", "no"));
+    var tight = new nome.Engine(nome.Engine.NewConfig().Setting("pdf-ua", "no").Limit("nodes", 30));
+    var after = new nome.Engine(nome.Engine.NewConfig().Setting("pdf-ua", "no"));
+    output.Add("first:" + word(() => first.Render(big, m)));
+    output.Add("tight:" + word(() => tight.Render(big, m)));
+    output.Add("after:" + word(() => after.Render(big, m)));
+    output.Add("before:" + word(() => first.Render(big, m)));
+    output.Add("tight2:" + word(() => tight.Render(big, m)));
+    var ua = new nome.Engine(nome.Engine.NewConfig().Setting("pdf-ua", "yes"));
+    var no = new nome.Engine(nome.Engine.NewConfig().Setting("pdf-ua", "no"));
+    output.Add("ua:" + word(() => ua.Render(untitled, m)));
+    output.Add("plain:" + word(() => no.Render(untitled, m)));
+    var both = new nome.Engine(nome.Engine.NewConfig().Setting("pdf-ua", "yes").Limit("nodes", 30));
+    output.Add("both:" + word(() => both.Render(untitled, m)));
+    output.Add(nome.Port.LimitOf(nome.Limits.LkNodes()) == seenLimit && nome.Port.SettingOf(nome.Settings.SkProfileUa()) == seenSetting ? "thread:clean" : "thread:stale");
+    return string.Join(" ", output);
+}
+
 static string Caught(System.Action f) {
     try {
         f();
@@ -211,6 +240,9 @@ switch (which) {
         break;
     // D1484: every kind of failure is a NomeException; nothing else is
     // caught here, so any other exception would end the program.
+    case "isolated":
+        msg = Isolated();
+        break;
     case "errors":
         msg = Errors(System.Environment.GetCommandLineArgs()[2]);
         break;

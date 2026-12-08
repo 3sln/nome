@@ -16,6 +16,15 @@ void main() {
     expect(Nome.version, want);
   });
 
+  test('a breached limit is a NomeException naming the limit', () {
+    final nome = Nome(const NomeConfig(limits: {'nodes': 1}));
+    expect(
+      () => nome.render(_read('examples/invoice/index.html')),
+      throwsA(isA<NomeException>().having((e) => e.message, 'message', contains('nodes')).having((e) => e.kind, 'kind', 'limit')),
+    );
+    nome.close();
+  });
+
   for (final example in ['invoice', 'report']) {
     test('$example: the same bytes as examples/$example/output.pdf (every binding renders these)', () {
       final pdf = renderPdf(_read('examples/$example/index.html'));
@@ -106,25 +115,13 @@ void main() {
   test('the embedder\'s output intent: nothing is asked', () {
     var asked = 0;
     final profile = File.fromUri(_repo.resolve('test/icc/cmyk-lut16.icc')).readAsBytesSync();
-    // pdf-ua says no: an earlier test's engine leaves its settings on this thread (the Rust thread-state leak the limit test
-    // below notes), and PDF/X is refused beside PDF/UA.
-    final pdf = renderPdf(pdfx, config: NomeConfig(settings: const {'pdf-x': 'PDF/X-4', 'pdf-ua': 'no'}, outputIntent: profile,
+    final pdf = renderPdf(pdfx, config: NomeConfig(settings: const {'pdf-x': 'PDF/X-4'}, outputIntent: profile,
         packHandler: PackHandler(mode: PacksMode.cache, cacheDir: '', onPackNeeded: (r) {
           asked++;
           return const PackDecision.decline();
         })));
     expect(asked, 0);
     expect(String.fromCharCodes(pdf).contains('/GTS_PDFX'), isTrue);
-  });
-
-  // Last: an engine's limits stay installed on its thread (host/rust Engine::new), so an engine made after this one would inherit them.
-  test('a breached limit is a NomeException naming the limit', () {
-    final nome = Nome(const NomeConfig(limits: {'nodes': 1}));
-    expect(
-      () => nome.render(_read('examples/invoice/index.html')),
-      throwsA(isA<NomeException>().having((e) => e.message, 'message', contains('nodes')).having((e) => e.kind, 'kind', 'limit')),
-    );
-    nome.close();
   });
 }
 

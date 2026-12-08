@@ -601,28 +601,36 @@ public sealed class Engine {
     /// a setting is read through the port by a call that takes only its own name, so
     /// nothing hands one down the call graph -- the host installs it where the port
     /// can see it. The format and raster DPI belong to this engine's emission
-    /// job. Other numeric settings are installed per thread.
+    /// job. Other numeric settings and the limits are kept on the engine and installed on
+    /// the thread for the length of each call (Scope, D1495).
     public Engine(Config cfg) {
         nome.Port.CellsAppend(job, cfg.Job, 0, nome.Port.CellsLen(cfg.Job));
         foreach (var kv in cfg.Limits) {
-            nome.Port.InstallLimit(kv.Key, kv.Value, true);
+            installedLimits[kv.Key] = kv.Value;
         }
         foreach (var kv in cfg.Settings) {
             if (kv.Key == nome.Settings.SkOutputFormat() || kv.Key == nome.Settings.SkRasterDpi()
                     || kv.Key == nome.Settings.SkSvgText()) {
                 nome.Pdfjob.JbPutOption(job, kv.Key, kv.Value);
             } else {
-                nome.Port.InstallSetting(kv.Key, kv.Value, true);
+                installedSettings[kv.Key] = kv.Value;
             }
         }
         var pack = nome.Port.NewBytes();
         nome.Hyphenreg.HrPack(cfg.Hyph, pack);
         Hyph = (byte[])nome.Port.BytesBlob(pack).Clone();
-        nome.Port.InstallHyphenation(Hyph);
         entropy = cfg.EntropySource ?? (b => System.Security.Cryptography.RandomNumberGenerator.Fill(b));
         Executor = cfg.ExecutorRun;
         this.cfg = cfg;
     }
+
+    /// This engine's identity and the limits and settings it installs on the thread for each call (D1495).
+    private readonly long id = nome.Port.NextEngineId();
+    private readonly System.Collections.Generic.Dictionary<int, int> installedSettings = new();
+    private readonly System.Collections.Generic.Dictionary<int, int> installedLimits = new();
+
+    /// Puts this engine's limits, settings and dictionaries in force on the thread until disposed (D1495).
+    internal nome.Port.EngineInstall Scope() => nome.Port.EngineInstall.Enter(id, installedSettings, installedLimits, Hyph);
 
     /// Where this engine's stages run their independent units (PP0, D1472); null is serial.
     internal readonly nome.Executor Executor;
@@ -921,7 +929,7 @@ public sealed class Engine {
     /// bands, pins and settle check, and every placement after them. This builds
     /// its inputs -- the page geometry, the layout facts, the break values, the
     /// floats' shapes -- and reads the arenas a `Projection` keeps.
-    public nome.Projection Project(nome.Document d, nome.Medium given) => NomeException.Guard(() => ProjectTimed(d, given));
+    public nome.Projection Project(nome.Document d, nome.Medium given) => NomeException.Guard(() => { using var scope = Scope(); return ProjectTimed(d, given); });
     private nome.Projection ProjectTimed(nome.Document d, nome.Medium given) { var was=nome.Port.InstallExecutor(Executor); try { long started=System.Diagnostics.Stopwatch.GetTimestamp(); nome.Projection result=ProjectFaces(d,given);nome.Limits.LkStage(System.Diagnostics.Stopwatch.GetElapsedTime(started).Ticks*100); return result; } finally { nome.Port.InstallExecutor(was); } }
     // R1: a stage that asked for a pending face runs again once filled.
     private nome.Projection ProjectFaces(nome.Document d, nome.Medium given) {
@@ -944,7 +952,6 @@ public sealed class Engine {
     }
 
     private nome.Projection ProjectOnce(nome.Document d, nome.Medium given) {
-        nome.Port.InstallHyphenation(Hyph);
         d.Media(this, given);
         nome.Medium m = d.PageMedium(given);
         // The viewport is the first page's page area (D1225); see the Go host.
@@ -989,7 +996,7 @@ public sealed class Engine {
     /// <summary>SPEC 8's `emit(projection) -> bytes`, the configured PDF or page PNGs.</summary>
     ///
     /// Kin owns emission (HK.4); this binds pictures and the existing tables.
-    public byte[] Emit(nome.Projection p, nome.Document d) => NomeException.Guard(() => EmitTimed(p, d));
+    public byte[] Emit(nome.Projection p, nome.Document d) => NomeException.Guard(() => { using var scope = Scope(); return EmitTimed(p, d); });
     private byte[] EmitTimed(nome.Projection p, nome.Document d) { var was=nome.Port.InstallExecutor(Executor); try { long started=System.Diagnostics.Stopwatch.GetTimestamp(); byte[] result=EmitFaces(p,d);nome.Limits.LkStage(System.Diagnostics.Stopwatch.GetElapsedTime(started).Ticks*100); return result; } finally { nome.Port.InstallExecutor(was); } }
     private byte[] EmitFaces(nome.Projection p, nome.Document d) {
         if (d.PendingFaces()==0) return EmitStage(p,d);
@@ -1014,7 +1021,7 @@ public sealed class Engine {
     /// one call. A CONVENIENCE AND NOT A FIFTH STAGE. A refusal, a limit breach, a
     /// broken executor or a bug in nome is a <see cref="NomeException"/>, whose
     /// kind and name say which (D1484); the engine is reusable after one.</summary>
-    public byte[] Render(string source, nome.Medium m) => NomeException.Guard(() => RenderStage(source, m));
+    public byte[] Render(string source, nome.Medium m) => NomeException.Guard(() => { using var scope = Scope(); return RenderStage(source, m); });
     private byte[] RenderStage(string source, nome.Medium m) {
         nome.Document d = Expand(source);
         d.Resolve(this);
@@ -1031,7 +1038,7 @@ public sealed class Engine {
         return Emit(p, d);
     }
 
-    public Document Expand(string source) => NomeException.Guard(() => ExpandTimed(source));
+    public Document Expand(string source) => NomeException.Guard(() => { using var scope = Scope(); return ExpandTimed(source); });
     private Document ExpandTimed(string source) { long started=System.Diagnostics.Stopwatch.GetTimestamp(); Document result=ExpandStage(source);nome.Limits.LkStage(System.Diagnostics.Stopwatch.GetElapsedTime(started).Ticks*100); return result; }
     private Document ExpandStage(string source) {
         // THE REGISTRY COMMENT IS PREPENDED TO THE SOURCE rather than spliced into
@@ -1058,7 +1065,7 @@ public sealed class Engine {
 
     /// <summary>Stage 0 and stage 1 (SPEC 8) on a built tree: what <c>Expand</c>
     /// does once its HTML is parsed. A TreeBuilder is expanded once.</summary>
-    public Document ExpandTree(TreeBuilder t) => NomeException.Guard(() => ExpandTreeTimed(t));
+    public Document ExpandTree(TreeBuilder t) => NomeException.Guard(() => { using var scope = Scope(); return ExpandTreeTimed(t); });
     private Document ExpandTreeTimed(TreeBuilder t) {
         long started = System.Diagnostics.Stopwatch.GetTimestamp();
         t.Finish();

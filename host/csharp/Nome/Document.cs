@@ -303,7 +303,7 @@ public sealed class Document {
     // AND IT RE-CASCADES, which is the opposite of what the resolve phase does
     // and is right for the same reason: a STAGE ends with the document
     // consistent, and a lone sheet handed to a finished document does not.
-    public nome.StyleSheet AddSheet(nome.Engine e, string src, int origin) {
+    public nome.StyleSheet AddSheet(nome.Engine e, string src, int origin) { using var scope = e.Scope();
         nome.StyleSheet s = AddSheetAt(
             System.Text.Encoding.UTF8.GetBytes(src), origin, 0);
         Cascade(e);
@@ -427,7 +427,7 @@ public sealed class Document {
     internal readonly nome.Port.Cells LimitCounters=nome.Port.NewCells();
 
     // Native bindings for kin's suspended Resolve program (SPEC 5.6).
-    public int Resolve(nome.Engine e) => NomeException.Guard(() => ResolveTimed(e));
+    public int Resolve(nome.Engine e) => NomeException.Guard(() => { using var scope = e.Scope(); return ResolveTimed(e); });
     private int ResolveTimed(nome.Engine e) { var was=nome.Port.InstallExecutor(e.Executor); try { long started=System.Diagnostics.Stopwatch.GetTimestamp(); int result=ResolveStage(e);nome.Limits.LkStage(System.Diagnostics.Stopwatch.GetElapsedTime(started).Ticks*100); return result; } finally { nome.Port.InstallExecutor(was); } }
     private int ResolveStage(nome.Engine e) {
         nome.Resources res = ExpandResources();
@@ -690,7 +690,7 @@ public sealed class Document {
     /// FIRST CALLER OUTSIDE A GATE (D824). And the cache is a COST guard and not
     /// a correctness one -- rebuilding gives the same tree; the correctness half
     /// is the invalidation, in `Resolve`.
-    public int BoxTree(nome.Engine e) {
+    public int BoxTree(nome.Engine e) { using var scope = e.Scope();
         if (boxBuilt) {
             return boxRoot;
         }
@@ -718,8 +718,7 @@ public sealed class Document {
     /// would be a fifth copy of a table kin owns.
     /// <summary>Kin fills layout facts.</summary>
     public int LayoutFacts(nome.Engine e, nome.Port.Cells facts,
-                           nome.Port.Cells model) {
-        nome.Port.InstallHyphenation(e.Hyph);
+                           nome.Port.Cells model) { using var scope = e.Scope();
         BoxTree(e);
         Used();
         return nome.Layoutfill.LoLayoutFacts(boxes, boxKids, Nodes, Text, utText, utRows, utSizes, utLens,
@@ -730,7 +729,7 @@ public sealed class Document {
     public int TextPass(nome.Engine e, nome.Port.Cells facts,
         nome.Port.Cells model, nome.Port.Cells lines, nome.Port.Cells heights,
         nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni,
-        nome.Port.Cells atomics, nome.Port.Cells intr, int inline, int dir) {
+        nome.Port.Cells atomics, nome.Port.Cells intr, int inline, int dir) { using var scope = e.Scope();
         // R1: a pass that asked for a pending face runs again once filled;
         // its outputs are the caller's arenas, so they are emptied first.
         if (PendingFaces() == 0) return TextPassOnce(e, facts, model, lines, heights, texts, runs, uni, atomics, intr, inline, dir);
@@ -1054,7 +1053,7 @@ public sealed class Document {
     }
 
     /// <summary>`nome.paint`'s box arena: `PfPaintBoxes` (HK.2).</summary>
-    public int PaintBoxes(nome.Engine e, nome.Port.Cells outp) {
+    public int PaintBoxes(nome.Engine e, nome.Port.Cells outp) { using var scope = e.Scope();
         BoxTree(e);
         Used();
         return nome.Paintfill.PfPaintBoxes(boxes, boxKids, Nodes, utText, utRows,
@@ -1063,7 +1062,7 @@ public sealed class Document {
 
     /// <summary>`nome.dlbuild`'s colour arena: `PfBackgrounds`
     /// (HK.2).</summary>
-    public int Backgrounds(nome.Engine e, nome.Port.Cells outp) {
+    public int Backgrounds(nome.Engine e, nome.Port.Cells outp) { using var scope = e.Scope();
         BoxTree(e);
         Used();
         return nome.Paintfill.PfBackgrounds(boxes, Nodes, utText, utRows, utLens,
@@ -1073,7 +1072,7 @@ public sealed class Document {
     }
 
     /// <summary>`nome.dlbuild`'s image arena: `PfImages` (HK.2).</summary>
-    public int Images(nome.Engine e, nome.Port.Cells outp) {
+    public int Images(nome.Engine e, nome.Port.Cells outp) { using var scope = e.Scope();
         BoxTree(e);
         Used();
         return nome.Paintfill.PfImages(boxes, Nodes, utText, utRows, utSizes, utLens,
@@ -1103,7 +1102,7 @@ public sealed class Document {
 
     /// <summary>`nome.dlbuild`'s background-image arena: `PfLattices`
     /// (HK.2).</summary>
-    public int Lattices(nome.Engine e, nome.Port.Cells outp) {
+    public int Lattices(nome.Engine e, nome.Port.Cells outp) { using var scope = e.Scope();
         BoxTree(e);
         Used();
         nome.Port.Cells[] lt = LayerTables();
@@ -1116,7 +1115,7 @@ public sealed class Document {
     }
 
     /// <summary>`nome.dlbuild`'s radii arena: `PfRadii` (HK.2).</summary>
-    public int Radii(nome.Engine e, nome.Port.Cells outp) {
+    public int Radii(nome.Engine e, nome.Port.Cells outp) { using var scope = e.Scope();
         BoxTree(e);
         Used();
         return nome.Paintfill.PfRadii(boxes, Nodes, utText, utRows, utSizes, utLens,
@@ -1126,7 +1125,7 @@ public sealed class Document {
     }
 
     /// <summary>`nome.dlbuild`'s border arena: `PfBorders` (HK.2).</summary>
-    public int Borders(nome.Engine e, nome.Port.Cells outp) {
+    public int Borders(nome.Engine e, nome.Port.Cells outp) { using var scope = e.Scope();
         BoxTree(e);
         Used();
         return nome.Paintfill.PfBorders(boxes, Nodes, utText, utRows, utLens,
@@ -1135,19 +1134,19 @@ public sealed class Document {
     }
 
     /// <summary>How many boxes the tree has.</summary>
-    public int BoxCount(nome.Engine e) {
+    public int BoxCount(nome.Engine e) { using var scope = e.Scope();
         BoxTree(e);
         return nome.Boxtree.BxCount(boxes);
     }
 
     /// <summary>One field of one box -- `Boxtree.Bf*` names them.</summary>
-    public int BoxAt(nome.Engine e, int box, int field) {
+    public int BoxAt(nome.Engine e, int box, int field) { using var scope = e.Scope();
         BoxTree(e);
         return nome.Boxtree.BxAt(boxes, box, field);
     }
 
     /// <summary>The `i`th child of a box, by its place in that run.</summary>
-    public int BoxKid(nome.Engine e, int box, int i) {
+    public int BoxKid(nome.Engine e, int box, int i) { using var scope = e.Scope();
         BoxTree(e);
         return nome.Port.CellsAt(boxKids,
             nome.Boxtree.BxAt(boxes, box, nome.Boxtree.BfFirst()) + i);
@@ -1452,7 +1451,7 @@ public sealed class Document {
     // one sentence of CSS further -- so `p { color: red }` contributes NOTHING
     // here for that `p`'s `::before`. D776.
     public string PseudoWinner(nome.Engine e, int el, string pseudo,
-                               string property) {
+                               string property) { using var scope = e.Scope();
         nome.Port.Cells st = PseudoStyle(e, pseudo);
         if (st == null) {
             return "";
@@ -1486,7 +1485,7 @@ public sealed class Document {
     // not `cv-specified`'s -- that one walks `nodes` and would read an ANCESTOR's
     // `::before`.
     public string PseudoValue(nome.Engine e, int el, string pseudo,
-                              string property) {
+                              string property) { using var scope = e.Scope();
         int row = PropRow(property);
         if (row == NO_ROW) {
             return "";
@@ -1647,7 +1646,7 @@ public sealed class Document {
     // The `pgen` arena the box tree takes: what the cascade decided is in each
     // element's `::before`, `::after` and `::marker` and its own `content`, and
     // the nodes that content is in -- `gn-generate` (HK.5). ON DEMAND AND KEPT.
-    public nome.Port.Cells Generated(nome.Engine e) {
+    public nome.Port.Cells Generated(nome.Engine e) { using var scope = e.Scope();
         if (pgen != null) {
             return pgen;
         }
@@ -1669,7 +1668,7 @@ public sealed class Document {
     /// <summary>`nome.display`'s arena: `LoDisplay` (HK.2), over the resolve
     /// phase's `res` table (SPEC 5.6) and the content pass's image
     /// nodes.</summary>
-    public nome.Port.Cells Display(nome.Engine e) {
+    public nome.Port.Cells Display(nome.Engine e) { using var scope = e.Scope();
         if (disp != null) {
             return disp;
         }

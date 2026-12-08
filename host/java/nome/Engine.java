@@ -649,30 +649,36 @@ public final class Engine {
      * mechanism: a setting is read through the port by a call that takes only its
      * own name, so nothing hands one down the call graph -- the host installs it
      * where the port can see it. The format and raster DPI are part of this
-     * engine's emission job. Other numeric settings are installed per thread.
+     * engine's emission job. Other numeric settings and the limits are kept on the engine and installed on
+     * the thread for the length of each call (scope, D1495).
      */
     public Engine(Config cfg) {
         nome.Port.cellsAppend(this.job, cfg.job, 0, nome.Port.cellsLen(cfg.job));
-        for (java.util.Map.Entry<Integer, Integer> e : cfg.limits.entrySet()) {
-            nome.Port.installLimit(e.getKey(), e.getValue(), true);
-        }
+        this.installedLimits.putAll(cfg.limits);
         for (java.util.Map.Entry<Integer, Integer> e : cfg.settings.entrySet()) {
             int kind = e.getKey();
             if (kind == nome.Settings.skOutputFormat() || kind == nome.Settings.skRasterDpi()
                     || kind == nome.Settings.skSvgText()) {
                 nome.Pdfjob.jbPutOption(job, kind, e.getValue());
             } else {
-                nome.Port.installSetting(kind, e.getValue(), true);
+                this.installedSettings.put(kind, e.getValue());
             }
         }
         nome.Port.Bytes pack = nome.Port.newBytes();
         nome.Hyphenreg.hrPack(cfg.hyph, pack);
         this.hyph = nome.Port.bytesBlob(pack).clone();
-        nome.Port.installHyphenation(hyph);
         this.entropy = cfg.entropy != null ? cfg.entropy : PLATFORM_ENTROPY::nextBytes;
         this.executor = cfg.executor;
         this.cfg = cfg;
     }
+
+    /** This engine's identity and the limits and settings it installs on the thread for each call (D1495). */
+    private final long id = nome.Port.nextEngineId();
+    private final java.util.Map<Integer, Integer> installedSettings = new java.util.HashMap<>();
+    private final java.util.Map<Integer, Integer> installedLimits = new java.util.HashMap<>();
+
+    /** Puts this engine's limits, settings and dictionaries in force on the thread until closed (D1495). */
+    nome.Port.EngineInstall scope() { return nome.Port.EngineInstall.enter(id, installedSettings, installedLimits, hyph); }
 
     /** Where this engine's stages run their independent units (PP0, D1472); null is serial. */
     final nome.Executor executor;
@@ -804,7 +810,7 @@ public final class Engine {
      * builds its inputs -- the page geometry, the layout facts, the break values,
      * the floats' shapes -- and reads the arenas a `Projection` keeps.
      */
-    public nome.Projection project(nome.Document d, nome.Medium given) { return NomeException.guard(() -> projectTimed(d, given)); }
+    public nome.Projection project(nome.Document d, nome.Medium given) { return NomeException.guard(() -> { try (var scope = scope()) { return projectTimed(d, given); } }); }
     private nome.Projection projectTimed(nome.Document d, nome.Medium given) { nome.Executor was=nome.Port.installExecutor(executor); try { long started=System.nanoTime(); nome.Projection result=projectFaces(d,given);nome.Limits.lkStage(System.nanoTime()-started); return result; } finally { nome.Port.installExecutor(was); } }
     // R1: a stage that asked for a pending face runs again once filled.
     private nome.Projection projectFaces(nome.Document d, nome.Medium given) {
@@ -827,7 +833,6 @@ public final class Engine {
     }
 
     private nome.Projection projectOnce(nome.Document d, nome.Medium given) {
-        nome.Port.installHyphenation(hyph);
         d.media(this, given);
         nome.Medium m = d.pageMedium(given);
         // The viewport is the first page's page area (D1225); see the Go host.
@@ -874,7 +879,7 @@ public final class Engine {
      *
      * Kin owns emission (HK.4); this binds pictures and the existing tables.
      */
-    public byte[] emit(nome.Projection p, nome.Document d) { return NomeException.guard(() -> emitTimed(p, d)); }
+    public byte[] emit(nome.Projection p, nome.Document d) { return NomeException.guard(() -> { try (var scope = scope()) { return emitTimed(p, d); } }); }
     private byte[] emitTimed(nome.Projection p, nome.Document d) { nome.Executor was=nome.Port.installExecutor(executor); try { long started=System.nanoTime(); byte[] result=emitFaces(p,d);nome.Limits.lkStage(System.nanoTime()-started); return result; } finally { nome.Port.installExecutor(was); } }
     private byte[] emitFaces(nome.Projection p, nome.Document d) {
         if (d.pendingFaces()==0) return emitStage(p,d);
@@ -903,7 +908,7 @@ public final class Engine {
      * {@link NomeException}, whose kind and name say which (D1484); the engine
      * is reusable after one.
      */
-    public byte[] render(String source, nome.Medium m) { return NomeException.guard(() -> renderStage(source, m)); }
+    public byte[] render(String source, nome.Medium m) { return NomeException.guard(() -> { try (var scope = scope()) { return renderStage(source, m); } }); }
     private byte[] renderStage(String source, nome.Medium m) {
         nome.Document d = expand(source);
         d.resolve(this);
@@ -920,7 +925,7 @@ public final class Engine {
         return emit(p, d);
     }
 
-    public Document expand(String source) { return NomeException.guard(() -> expandTimed(source)); }
+    public Document expand(String source) { return NomeException.guard(() -> { try (var scope = scope()) { return expandTimed(source); } }); }
     private Document expandTimed(String source) { long started=System.nanoTime(); Document result=expandStage(source);nome.Limits.lkStage(System.nanoTime()-started); return result; }
     private Document expandStage(String source) {
         // THE REGISTRY COMMENT IS PREPENDED TO THE SOURCE rather than spliced
@@ -951,7 +956,7 @@ public final class Engine {
 
     /** Stage 0 and stage 1 (SPEC 8) on a built tree: what {@code expand}
      *  does once its HTML is parsed. A TreeBuilder is expanded once. */
-    public Document expandTree(TreeBuilder t) { return NomeException.guard(() -> expandTreeTimed(t)); }
+    public Document expandTree(TreeBuilder t) { return NomeException.guard(() -> { try (var scope = scope()) { return expandTreeTimed(t); } }); }
     private Document expandTreeTimed(TreeBuilder t) {
         long started = System.nanoTime();
         t.finish();
