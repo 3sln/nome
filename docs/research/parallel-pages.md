@@ -100,6 +100,9 @@ T5 and T6 are estimates. Their shares come from the same profiles, but
 nothing has been built to measure them. Realistic books gain less: `fl-run`
 (the frame path for named pages and footnotes, 18%) is serial today, and
 only BA10c′'s page-local loop on that path opens it to speculation.
+(D1504, §13: after BA10 and PP4, T6's page-path layout measured at most
+8.5% of book48's and 9.8% of book192's wall time at 8 threads, before any
+cost of its own, so it was not built.)
 
 **Small documents** (invoices, letters, mixed-200) are 1–3 pages long. They
 have nothing to split, and a fork/join costs more than a page of work (SPEC
@@ -748,3 +751,145 @@ now the largest serial piece of the text stage; it is per box, so it
 belongs with PP5's element ranges. Inline-block holders and clamp runs stay
 in the walk. A worker's word-shape cache starts empty every pass; seeding it
 from the pass's would cost a copy per worker and was not measured.
+
+## 13. PP6: speculative chapter layout, measured and not built (D1504)
+
+*Measured before any design work was coded, on main `c41e5bc0` (D1499), with
+PP1-PP4 landed. Raw numbers: [data/d1504/](data/d1504/). Nothing landed but
+this section and the data.*
+
+**Verdict.** At 8 threads, laying out a stock book's chapters in parallel
+could save at most **8.5% of book48's wall time and 9.8% of book192's**, if
+the parallelism were perfect, free and never missed. Both figures are under
+the 10% bar this slice was given. On the realistic books it saves nothing,
+because they take the frame path (`fl-run`), which the page-path speculation
+does not reach. PP6 as D1465 §5 described it is therefore not built. The
+only piece above the bar is the frame path's `fl-run`, at most about 14% of
+realistic48, and it depends on prerequisites D1490 measured and declined
+(below).
+
+### 13.1 Measured first
+
+Rust thread-CPU timers wrapped around named generated functions (D1496's
+`instrument.py`, now also matching `pub(crate) fn`:
+[instrument.py](data/d1504/instrument.py)). They were inside
+`bench/path10x/threads.rs`'s render, interleaved at 8 and 1 threads (book48
+5 rounds, book192 3, realistic48 2; load 11-23 on 10 cores;
+[profile-*.txt](data/d1504/), [ceiling.py](data/d1504/ceiling.py),
+[ceiling.txt](data/d1504/ceiling.txt)). Timers are inclusive and per
+thread. The layout functions run on the calling thread, so their time is
+time the wall clock waits for. The median render wall time is the
+denominator.
+
+| | book48 | book192 | realistic48 |
+|---|---:|---:|---:|
+| render wall, 1 thread (s) | 1.404 | 5.811 | 3.759 |
+| render wall, 8 threads (s) | 0.954 | 3.954 | 3.139 |
+| round 0's whole layout (`rd-printed-frags-reusing`) | 0.030 | 0.127 | 0 |
+| round 1's page-local loop (`pj-page-local`) | 0.061 | 0.300 | 0 |
+| of which re-fits (`tp-refit-in`) | 0.011 (71) | 0.062 (281) | 0 |
+| page steps (`rd-pages-step`, all rounds) | 0.069 (926) | 0.285 (3,695) | 0 |
+| page-path layout and band derivation, total | 0.093 | 0.445 | 0.002 |
+| frame-path layout (`fl-run`, 5 rounds) | 0 | 0 | 0.49-0.53 |
+| frame-path bands (`fg-bands`, 5 rounds) | 0 | 0 | 0.17 |
+| page-path layout's share of the 8-thread wall | 9.7% | 11.3% | 0.1% |
+| **Amdahl ceiling at 8 threads, page path** | **8.5%** | **9.8%** | **0.1%** |
+
+A page step costs 74-77 µs in both books, so layout is linear in pages.
+BA10 cut a book's 7-8 rounds to 2 (D1475), so layout is now two passes over
+the pages (round 0's and round 1's) plus about one page laid out again per
+re-fit. That is 6.6-7.8% of a serial render. D1465's T6 tier assumed ~15%
+of book48 was layout, before BA10, and that 70% of it could be speculated.
+PP4 shrank the rest of the render, so layout's share of the 8-thread wall
+rose to 10-11%, but an 8-way split saves only 7/8 of that.
+
+The ceiling above is optimistic. Below it:
+
+- **The re-fits are serial.** `tp-refit-in` writes the shared text arenas
+  (`texts`, `runs`, `uni`, the `lines` and `heights` rows). In a chapter job
+  it would need PP4's per-unit arenas and adoption. Otherwise it stays in
+  the merge: 12-14% of the page loop.
+- **A re-fit goes back to the page before the paragraph's first page**
+  (D1471). Where a chapter's first paragraph is re-fitted, that page is the
+  previous chapter's last page, so the two chapters are no longer
+  independent. That boundary is serial.
+- **The merge copies every fragment once more**: frags, links, results,
+  struts and the kid buffer, appended with fragment, link and page offsets
+  rebased. It is a cheap pass, but a serial one.
+- **Load balance.** 48 chapters on 8 workers balance well. A book with
+  fewer, uneven chapters does not.
+
+A realistic net is about two thirds of the ceiling: about 6% for book48,
+7% for book192 and nothing for realistic books. That is less than PP4 gave
+and less than the PP5 tier should give.
+
+### 13.2 The design, recorded for when the frame path is split
+
+This design was written before any code and kept so the next attempt
+starts from it.
+
+- **The unit is BA5's segment.** `rd-segment-plan` already cuts the root
+  flow at forced page breaks into chapters (`starts`, `owner`).
+  `rd-segment-entry` recognises a page that starts one from the tokens.
+  `rd-segment-carry-free` and `rd-segment-same-start` already state when a
+  chapter's layout does not depend on where it starts. The conditions are:
+  only the break's ancestors are unfinished, nothing is consumed or banded
+  across the break, and the start has the same parity and the same
+  first-page-ness. PP6's partition is these segments: a function of the
+  document, never of the thread count.
+- **The speculated state** of chapter *k* is the page-start value
+  `rd-page-start-state` keeps: the path's tokens pointing at slot
+  `starts⁻¹(k)` with every earlier child complete, the loop's variables
+  reset, and a page index. The page index is speculated as *odd/even
+  unknown, not first*. A chapter is laid out at a provisional index, and
+  its pages are renumbered in the merge. That is valid only where no input
+  reads the index: `psizes` alike past page 0, no spread break
+  (`pj-spread`), no root-margin page (D1385).
+- **The job** lays out its chapter with `rd-pages-step` from its speculated
+  start into its own arenas, starting from fragment 0. It stops when the
+  token enters chapter *k*+1, and it ends with its actual outgoing start.
+- **The check**, in chapter order in the merge, compares chapter *k*−1's
+  actual outgoing start with chapter *k*'s speculated start, using
+  `rd-page-starts-same` (the same page relative to the chapter, still
+  going, the same tokens), plus `rd-segment-carry-free` over *k*−1's last
+  page and the parity rule. On a hit, it appends with offsets rebased and
+  renumbers the pages. On a miss, it discards the job's output and lays the
+  chapter out serially from the real start: the serial loop is the
+  reference, so a miss costs time and never bytes.
+- **Page-number-dependent content** is not read inside a round's layout.
+  Page references (`target-counter`, D1113) are applied between rounds by
+  `xp-apply-plan` from the previous round's page assignments (SPEC §2.2.1).
+  So a chapter's later page numbers shifting is the next round's text
+  change, exactly as in the serial loop, and the round sequence and its
+  fixpoint are unchanged. On the frame path, counters, the named page,
+  `string-set` values and deferred footnotes are part of the start, so a
+  chapter after a page-count change or a carried note misses.
+- **Bytes stay independent of the thread count** because the merge reads
+  the jobs in chapter order and accepts only an exactly equal start. An
+  accepted chapter's output is then the serial loop's from that start,
+  since a page's layout is a function of the start and the content (D1469).
+  The forced-miss mutant (every check fails, all serial) must stay green,
+  and the accept-anything mutant must go red.
+
+### 13.3 The frame path, the only piece above the bar
+
+On realistic48, `fl-run` takes 0.49-0.53 s of thread CPU over its five
+rounds, 16-17% of the 8-thread wall. Its ceiling at 8 threads is about 14%.
+(`fg-bands`, 0.17 s, derives bands from placements and needs no
+speculation: it is an ordinary per-placement job, closer to PP3 or PP5.)
+To speculate there, the frame path needs what D1490 §8.9 listed and
+declined for a 2-3% gain:
+
+- `fl-run` as open, step and close, with its ~25 scalars and ~30 arenas
+  (per-node `cursor` and `fstate`, per-box tokens, progress extents) in a
+  start value with an undo log;
+- the start value extended with the page counter, counter resets, the
+  named page, running strings and carried footnotes.
+
+Its rounds 2-4 are page-reference rounds (D1490), so they offer a cheaper
+speculation: the previous round's chapter start pages. The work is the
+prerequisite plus PP6 together, for at most about 14% of a realistic book
+and less after the misses those carried values cause. That is an owner
+decision, not a slice. The larger serial remainders at 8 threads are the
+style and box tables (PP5) and the text pass's per-box floor (§11.3
+"Left").

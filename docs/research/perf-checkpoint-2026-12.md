@@ -1131,3 +1131,16 @@ documents 0.992 -> 1.012 CPU-s (medians of six interleaved rounds). At 8
 threads the whole render's wall time falls 22.9% on book48, 18.9% on book192
 and 16.1% on realistic48 (medians; 23.0%, 21.9%, 21.2% at the minimum), for
 5-8% more CPU. Raw numbers are in [data/d1496/](data/d1496/).
+
+## 14. B21 PP6: speculative chapter layout, measured and not built (D1504)
+
+Rust thread-CPU timers on main c41e5bc0, with PP1-PP4 landed
+([parallel-pages.md §13](parallel-pages.md)). A stock book's page-path layout
+(round 0's whole layout, round 1's page-local loop and its re-fits) is
+0.093 s of book48 and 0.445 s of book192: 6.6% and 7.8% of a serial render,
+and 9.7% and 11.3% of the 8-thread wall (0.954 s, 3.954 s). Laying chapters
+out in parallel on 8 threads could therefore save at most 8.5% and 9.8%,
+before the serial re-fits, the cross-chapter unwinds and the merge's copy.
+Realistic books take the frame path, where `fl-run` is 16-17% of
+realistic48's 8-thread wall; it is not steppable today. Not built. Raw
+numbers are in [data/d1504/](data/d1504/).

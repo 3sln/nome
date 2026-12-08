@@ -1,0 +1,6 @@
+profile-book48.txt threads 1 n=5 wall 1.404  page-path layout 0.093 (6.6%)  frame-path layout 0.000 (0.0%)  ceiling@8 page-path saves 5.8%  (incl. frame path 5.8%)
+profile-book48.txt threads 8 n=5 wall 0.954  page-path layout 0.093 (9.7%)  frame-path layout 0.000 (0.0%)  ceiling@8 page-path saves 8.5%  (incl. frame path 8.5%)
+profile-book192.txt threads 1 n=3 wall 5.811  page-path layout 0.453 (7.8%)  frame-path layout 0.000 (0.0%)  ceiling@8 page-path saves 6.8%  (incl. frame path 6.8%)
+profile-book192.txt threads 8 n=3 wall 3.954  page-path layout 0.445 (11.3%)  frame-path layout 0.000 (0.0%)  ceiling@8 page-path saves 9.8%  (incl. frame path 9.8%)
+profile-realistic48.txt threads 1 n=2 wall 3.759  page-path layout 0.002 (0.1%)  frame-path layout 0.688 (18.3%)  ceiling@8 page-path saves 0.0%  (incl. frame path 16.1%)
+profile-realistic48.txt threads 8 n=2 wall 3.139  page-path layout 0.002 (0.1%)  frame-path layout 0.683 (21.8%)  ceiling@8 page-path saves 0.1%  (incl. frame path 19.1%)
