@@ -337,6 +337,57 @@ C/C++/pod/CLI path's.**
   per-thread under real threads. Only the leader may touch them, and jobs
   never do, because a job receives arenas, not handles.
 
+**Landed (D1498), W1, with four departures from the sketch above.**
+
+1. **The pool is Rust's, not `std::thread::scope` per run.** A scope spawns
+   on every parallel-for, and a render makes dozens (PP1–PP3's 64-page
+   windows); a spawn here is a Worker plus a module instantiation. So
+   `host/wasm/src/threads.rs` starts `k - 1` std threads once
+   (`nome_threads_start`, the only caller of `wasi:thread-spawn`), parks
+   them on a `Condvar`, and `PoolExecutor::run` publishes the job, pulls
+   units on the leader too, and returns when every unit has ended and no
+   worker holds the job. The executor contract stays `port::par_for`'s.
+2. **The leader is the caller's thread, which must be allowed to block.**
+   Proxying the API to a dedicated Worker would make the synchronous
+   document queries (`doc.elements()`, `doc.value(...)`) asynchronous, an API
+   change. Instead the embedder loads nome in a Worker in a browser; on the
+   main thread `load` falls back to the serial module and says so. Node's
+   main thread may block.
+3. **A panic is an abort, so the pool does what `catch_unwind` cannot.** The
+   module's panic hook asks the pool first: a worker's unit records its
+   index and message, counts itself finished and parks for good; a leader's
+   unit waits for the rest. The error raised is the lowest-index unit's, as
+   the serial module's first failing unit would have raised it, and the
+   instance is finished either way. A worker that traps otherwise reports
+   through `nome_threads_stopped` (`threads-stopped`).
+4. **The leader needs wasi-libc's reactor start.** A `cdylib` for this
+   target exports no `_initialize`, and without it the leader's TLS is never
+   set up: the first `thread_local!` read spins forever. The build links the
+   target's `self-contained/crt1-reactor.o` and exports `_initialize`; the
+   memory's maximum is 4 GiB (`--max-memory`), what the serial module may
+   grow to.
+
+The module imports 21 things: the shared memory, `thread-spawn`, and 19
+WASI calls std links. Most are filesystem calls (`std::fs` is linked by
+paths a wasm build never takes), and the SDK's shim answers every one of
+those with EBADF, so there are no preopens, no files and no network; the
+rest are random bytes, an empty environment, the clocks, stderr and
+`sched_yield`. `bb wasm` pins the list.
+
+**Measured (Node 24, this machine at load 17–22; data/d1498/bench.txt).**
+Wall time of one render, minimum of runs: book48 2.28 s serial, 1.89 /
+1.81 / 1.79 s at 2 / 4 / 8 threads (1.27x); book192 9.45 s, 7.74 / 7.47 /
+7.41 s (1.28x). Against a serial module built by the same rustc (the
+shipped one is built by an older nightly) the gain is about 1.16x on
+book48. That is what PP1–PP3's units are worth -- about a fifth of a book
+-- and it flattens past 2 threads for the same reason. With PP4 (D1496)
+rebased in, its paragraph jobs reach the pool unchanged: book48 2.33 s ->
+1.57 / 1.30 / 1.22 s (1.9x), book192 9.69 s -> 6.59 / 5.62 / 5.03 s
+(1.93x), the same bytes. A headless Chrome check (data/d1498/browser/)
+renders the same bytes in a Worker of a cross-origin isolated page at 4
+threads, and reports the main thread's and a non-isolated page's fallback
+reasons.
+
 ---
 
 ## 4. Concurrency hazards in today's code

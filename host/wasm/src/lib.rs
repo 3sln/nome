@@ -20,6 +20,19 @@
 // trapping, because a trap takes the whole instance with it.
 
 mod hyphenation;
+// The threaded module's pool (D1498): `wasm32-wasip1-threads` only; the
+// import-free module has no threads and never compiles it.
+#[cfg(target_os = "wasi")]
+mod threads;
+
+/// The executor a config this module makes runs its units on: the threaded
+/// module's pool once the SDK has started it, else none (serial).
+fn module_executor() -> Option<std::sync::Arc<dyn crate::port::Executor>> {
+    #[cfg(target_os = "wasi")]
+    { threads::executor() }
+    #[cfg(not(target_os = "wasi"))]
+    { None }
+}
 
 use std::cell::RefCell;
 
@@ -138,6 +151,10 @@ pub extern "C" fn nome_install_panic_hook() {
                 None => info.to_string(),
             },
         };
+        // A UNIT'S PANIC IN THE THREADED MODULE (D1498): the pool records it,
+        // and the message raised is the lowest-index unit's.
+        #[cfg(target_os = "wasi")]
+        let msg = match threads::unit_panicked(&msg) { Some(m) => m, None => msg };
         let b = msg.as_bytes();
         let n = b.len().min(PANIC_CAP);
         unsafe {
@@ -237,6 +254,7 @@ pub extern "C" fn nome_config() -> i32 {
         let mut cfg=nome_api::Config::new();
         cfg.resolver("nome-font",deferred_resource);
         cfg.entropy(embedder_entropy);
+        cfg.executor(module_executor());
         c.push(cfg);
         (c.len() - 1) as i32
     })
@@ -735,6 +753,7 @@ pub extern "C" fn nome_engine() -> i32 {
     let mut cfg = nome_api::Config::new();
     cfg.resolver("nome-font",deferred_resource);
     cfg.entropy(embedder_entropy);
+    cfg.executor(module_executor());
     ENGINES.with(|e| {
         let mut e = e.borrow_mut();
         e.push(nome_api::Engine::new(&cfg));

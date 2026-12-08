@@ -80,6 +80,7 @@ def rust_tree(stage, facade=None, wasm=False):
         put(ROOT/'host/rust/src'/name,src/('nome_api.rs' if name=='nome.rs' else name))
     if wasm:
         put(ROOT/'host/wasm/src/hyphenation.rs', src/'hyphenation.rs')
+        put(ROOT/'host/wasm/src/threads.rs', src/'threads.rs')
     else:
         fonts(src/'fonts')
     declarations='#![allow(dead_code, unused_mut, unused_variables, unused_parens)]\npub mod port;\npub mod resources;\npub mod nome_api;\npub mod nome {\n'
@@ -248,6 +249,20 @@ def build(host, dist, target=None):
             tc=next((t for t in ['nightly','stable']+active[:1] if has_wasm(t)),None)
         assert tc,'install wasm32-unknown-unknown for a rustup toolchain'
         run('rustup','run',tc,'rustc','--target','wasm32-unknown-unknown','--crate-type','cdylib','--edition','2021','-O','-A','warnings','--cfg','feature="slim"','-o',stage/'nome.wasm',stage/'wasm/src/lib.rs')
+        # D1498: the threaded module beside it (wasm32-wasip1-threads, stable std
+        # with atomics), which `load(path, {threads})` reads; wasi-libc's reactor
+        # start sets up the leader thread, the memory may grow to 4 GiB.
+        ttc=os.environ.get('NOME_WASM_THREADS_TOOLCHAIN')
+        def reactor(t):
+            result=subprocess.run(['rustup','run',t,'rustc','--target','wasm32-wasip1-threads','--print','target-libdir'],text=True,capture_output=True)
+            path=Path(result.stdout.strip())/'self-contained/crt1-reactor.o'
+            return path if result.returncode==0 and path.exists() else None
+        if not ttc:
+            active=subprocess.run(['rustup','show','active-toolchain'],text=True,capture_output=True).stdout.split()
+            ttc=next((t for t in ['stable','nightly']+active[:1] if reactor(t)),None)
+        assert ttc and reactor(ttc),'install wasm32-wasip1-threads for a rustup toolchain'
+        run('rustup','run',ttc,'rustc','--target','wasm32-wasip1-threads','--crate-type','cdylib','--edition','2021','-O','-A','warnings','--cfg','feature="slim"',
+            '-C','link-arg='+str(reactor(ttc)),'-C','link-arg=--export=_initialize','-C','link-arg=--max-memory=4294967296','-o',stage/'nome-threads.wasm',stage/'wasm/src/lib.rs')
         return npm_pack(stage,out)
     target=native_target(target)
     if host=='cli':
@@ -295,6 +310,7 @@ func main(){s,e:=os.ReadFile("invoice.html");if e!=nil{panic(e)};g,e:=nome.New(n
 JAVA='''import java.nio.file.*;class Consumer { public static void main(String[] a)throws Exception {var e=new nome.Engine(nome.Engine.newConfig());Files.write(Path.of("out.pdf"),e.render(Files.readString(Path.of("invoice.html")),new nome.Medium(50816,71872,71872,0,0)));}}'''
 CS='''using System.IO;var e=new nome.Engine(nome.Engine.NewConfig());File.WriteAllBytes("out.pdf",e.Render(File.ReadAllText("invoice.html"),new nome.Medium(50816,71872,71872,0,0)));'''
 JS='''import {readFile,writeFile} from 'node:fs/promises';import {loadFrom,Medium} from '@3sln/nome';const n=await loadFrom(await readFile(new URL(import.meta.resolve('@3sln/nome/nome.wasm'))));await writeFile('out.pdf',await n.engine().render(await readFile('invoice.html','utf8'),new Medium(50816,71872,71872)));'''
+JS_THREADS='''import {readFile,writeFile} from 'node:fs/promises';import {fileURLToPath} from 'node:url';import {load,Medium} from '@3sln/nome';const n=await load(fileURLToPath(import.meta.resolve('@3sln/nome/nome.wasm')),{threads:2});if(n.threads!==2)throw new Error('threads fell back: '+n.threadsFallback);await writeFile('out-threads.pdf',await n.engine().render(await readFile('invoice.html','utf8'),new Medium(50816,71872,71872)));'''
 C='''#include "nome.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -344,6 +360,10 @@ def consume(host, files, dist, snippets=None, example='invoice'):
             extra=[] if host in ['js','fonts'] else files
             run('npm','install','--offline','--ignore-scripts',dist/f'fonts/3sln-nome-fonts-{v}.tgz',dist/f'js/3sln-nome-{v}.tgz',*extra,cwd=app)
             text(app/'consumer.mjs',code('js.mjs',JS));run('node','consumer.mjs',cwd=app)
+            if host=='js' and not snippets:
+                # D1498: the package's threaded module, found beside nome.wasm, the same bytes.
+                text(app/'threads.mjs',JS_THREADS);run('node','threads.mjs',cwd=app)
+                assert (app/'out-threads.pdf').read_bytes()==(app/'out.pdf').read_bytes(),'the threaded module renders other bytes'
         elif host in ['c','pod','cli']:
             tree=unpack(files[0],app/'artifact')
             if host=='c':

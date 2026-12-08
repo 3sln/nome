@@ -14,6 +14,7 @@
 
 const UTF8 = new TextEncoder();
 const FROM = new TextDecoder();
+const SHARED = typeof SharedArrayBuffer !== "undefined";
 
 // Descriptors bind to the engine's policy module when registered. No stock
 // resolver is installed by load(), config() or engine().
@@ -126,7 +127,16 @@ async function stockResolve(engine, options, url) {
 }
 
 export async function load(wasmPath, options) {
-  const bytes = await (await import("node:fs/promises")).readFile(wasmPath);
+  const fs = await import("node:fs/promises");
+  const bytes = await fs.readFile(wasmPath);
+  if ((options?.threads ?? 0) > 1 && options?.threadsModule === undefined) {
+    // THE THREADED MODULE SITS BESIDE THE SERIAL ONE (D1498): `nome.wasm`'s
+    // sibling `nome-threads.wasm`, as the npm package ships them.
+    const sibling = String(wasmPath).replace(/(\.wasm)?$/, m => "-threads" + (m || ".wasm"));
+    let threadsModule;
+    try { threadsModule = await fs.readFile(sibling); } catch (e) { threadsModule = `no threaded module at ${sibling}`; }
+    return loadFrom(bytes, { ...options, threadsModule });
+  }
   return loadFrom(bytes, options);
 }
 
@@ -137,25 +147,219 @@ export async function load(wasmPath, options) {
 // of the document and the seed, byte-identical to the native hosts'. Never in
 // production.
 //
-// `options.threads` (PP0, D1472) is ACCEPTED AND SERIAL FOR NOW: the module
-// is `wasm32-unknown-unknown`, which has no threads, so every render's
-// independent units run one after another on the calling thread -- the same
-// bytes any thread count gives. A threaded module (`wasm32-wasip1-threads`,
-// one shared memory, a Worker a thread; docs/research/parallel-pages.md §3.3)
-// will honour it where `crossOriginIsolated` allows, and fall back to this one.
+// `options.threads` (PP0 D1472, D1498) is how many threads a render's
+// independent units run on, the calling thread among them. Above 1 it asks
+// for THE THREADED MODULE (`options.threadsModule`: its bytes or a compiled
+// `WebAssembly.Module`; `load` reads `nome-threads.wasm` beside `nome.wasm`):
+// one shared memory, a Worker a thread, started once here and parked between
+// renders. Where that cannot run -- no SharedArrayBuffer, a page that is not
+// cross-origin isolated, a thread that may not block (a browser's main
+// thread), no threaded module -- this loads the serial module and says why in
+// `nome.threadsFallback`. The bytes are the same either way.
 export async function loadFrom(bytes, options) {
   const threads = options?.threads ?? 0;
   if (!Number.isInteger(threads) || threads < 0) throw new TypeError(`threads: ${threads} is not a worker count (0 or more)`);
+  let fallback = null;
+  if (threads > 1) {
+    const got = await threadedInstance(options.threadsModule, threads);
+    if (typeof got === "string") fallback = got;
+    else return new Nome(got.instance, options, got);
+  }
   const { instance } = await WebAssembly.instantiate(bytes, {});
-  return new Nome(instance, options);
+  return new Nome(instance, options, { fallback });
+}
+
+// --- the threaded module (D1498) ----------------------------------------------
+//
+// `wasm32-wasip1-threads`: the Rust host with std's threads, so the engine's
+// executor is a pool of Wasm threads (host/wasm/src/threads.rs). It imports
+// one shared memory, `wasi:thread-spawn`, and the WASI calls std links. THIS
+// SHIM IS ALL OF WASI IT GETS, AND IT IS AUDITED (`bb wasm` checks the import
+// list against it): random bytes, an empty environment, the clocks, stderr
+// for a panic's last words, yield -- and every file and directory call
+// answers EBADF, so the module has no filesystem and no network. Its source is
+// also the Workers' (stringified into WORKER_SOURCE), so it closes over
+// nothing.
+function wasiImports(memory, spawn) {
+  const EBADF = 8;
+  const view = () => new DataView(memory.buffer);
+  const refuse = () => EBADF;
+  let line = "";
+  return {
+    wasi: { "thread-spawn": spawn },
+    wasi_snapshot_preview1: {
+      // crypto.getRandomValues refuses a shared view, so a copy goes in.
+      random_get(p, n) {
+        const b = new Uint8Array(n);
+        for (let at = 0; at < n; at += 65536) globalThis.crypto.getRandomValues(b.subarray(at, Math.min(n, at + 65536)));
+        new Uint8Array(memory.buffer, p, n).set(b);
+        return 0;
+      },
+      environ_sizes_get(count, size) { view().setUint32(count, 0, true); view().setUint32(size, 0, true); return 0; },
+      environ_get() { return 0; },
+      clock_time_get(id, _precision, out) {
+        const ms = id === 0 ? Date.now() : performance.now();
+        view().setBigUint64(out, BigInt(Math.round(ms * 1e6)), true);
+        return 0;
+      },
+      // Only stderr and stdout, and only for a report std writes itself.
+      fd_write(fd, iovs, count, written) {
+        if (fd !== 1 && fd !== 2) return EBADF;
+        const v = view();
+        let total = 0;
+        for (let k = 0; k < count; k++) {
+          const p = v.getUint32(iovs + k * 8, true), n = v.getUint32(iovs + k * 8 + 4, true);
+          line += new TextDecoder().decode(new Uint8Array(memory.buffer, p, n).slice());
+          total += n;
+        }
+        const end = line.lastIndexOf("\n");
+        if (end >= 0) { console.error(line.slice(0, end)); line = line.slice(end + 1); }
+        v.setUint32(written, total, true);
+        return 0;
+      },
+      fd_close: refuse, fd_fdstat_get: refuse, fd_filestat_get: refuse, fd_prestat_get: refuse,
+      fd_prestat_dir_name: refuse, fd_read: refuse, fd_readdir: refuse, path_create_directory: refuse,
+      path_filestat_get: refuse, path_open: refuse, path_rename: refuse, path_unlink_file: refuse,
+      proc_exit(code) { throw new WebAssembly.RuntimeError(`nome: the threaded module exited (${code})`); },
+      sched_yield() { return 0; },
+    },
+  };
+}
+
+// A pool Worker: its own instance of the module against the shared memory,
+// running the thread std asked for (`wasi_thread_start`) -- the pool's loop,
+// which never returns. A trap outside a unit's panic says so through
+// `nome_threads_stopped`, which wakes the leader.
+function workerMain() {
+  const start = ({ module, memory, tid, arg }, post) => {
+    let instance;
+    try {
+      instance = new WebAssembly.Instance(module, { env: { memory }, ...wasiImports(memory, () => -6) });
+    } catch (e) { post({ failed: String(e) }); return; }
+    post({ ready: tid });
+    try { instance.exports.wasi_thread_start(tid, arg); }
+    catch (e) {
+      try { instance.exports.nome_threads_stopped(); } catch (_) { /* nothing more to say */ }
+    }
+  };
+  if (typeof process !== "undefined" && process.versions?.node) {
+    const { parentPort, workerData } = require("node:worker_threads");
+    start(workerData, m => parentPort.postMessage(m));
+  } else {
+    self.onmessage = e => start(e.data, m => self.postMessage(m));
+  }
+}
+const WORKER_SOURCE = `"use strict";\nconst wasiImports = ${wasiImports.toString()};\n(${workerMain.toString()})();\n`;
+
+// The memory import's limits, read from the module's import section: a shared
+// memory is made by this side and must be what the module declares.
+function memoryLimits(source) {
+  const b = ArrayBuffer.isView(source) ? new Uint8Array(source.buffer, source.byteOffset, source.byteLength) : new Uint8Array(source);
+  let at = 8;
+  const u = () => { let v = 0, shift = 0, x; do { x = b[at++]; v += (x & 127) * 2 ** shift; shift += 7; } while (x & 128); return v; };
+  const skipName = () => { const n = u(); at += n; };
+  while (at < b.length) {
+    const id = b[at++], size = u(), end = at + size;
+    if (id === 2) {
+      for (let k = u(); k > 0; k--) {
+        skipName(); skipName();
+        const kind = b[at++];
+        if (kind === 0) u();
+        else if (kind === 1) { at++; const f = b[at++]; u(); if (f & 1) u(); }
+        else if (kind === 2) { const f = b[at++]; const min = u(); const max = f & 1 ? u() : undefined; return { min, max, shared: !!(f & 2) }; }
+        else if (kind === 3) at += 2;
+        else if (kind === 4) { at++; u(); }
+      }
+    }
+    at = end;
+  }
+  return null;
+}
+
+// Why the threaded module cannot run here, or null.
+function threadsBlocked() {
+  const node = typeof process !== "undefined" && !!process.versions?.node;
+  if (!node && globalThis.crossOriginIsolated !== true) return "the page is not cross-origin isolated (serve it with Cross-Origin-Opener-Policy: same-origin and Cross-Origin-Embedder-Policy: require-corp)";
+  if (typeof SharedArrayBuffer === "undefined") return "SharedArrayBuffer is unavailable here";
+  if (!node && typeof Worker === "undefined") return "this context cannot start Workers";
+  try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 1, 0); }
+  catch (e) { return "this thread may not block (a browser's main thread); load nome from a Worker"; }
+  return null;
+}
+
+// The leader instance and its started pool, or the reason there is none.
+async function threadedInstance(source, threads) {
+  const blocked = threadsBlocked();
+  if (blocked) return blocked;
+  if (source === undefined || source === null) return "no threaded module was given (options.threadsModule)";
+  if (typeof source === "string") return source;
+  let module, limits;
+  try {
+    module = source instanceof WebAssembly.Module ? source : await WebAssembly.compile(source);
+    limits = source instanceof WebAssembly.Module ? { min: 1024, max: 65536, shared: true } : memoryLimits(source);
+  } catch (e) { return `the threaded module does not compile: ${e.message}`; }
+  if (!limits?.shared) return "the threaded module imports no shared memory";
+  let memory;
+  try { memory = new WebAssembly.Memory({ initial: limits.min, maximum: limits.max, shared: true }); }
+  catch (e) { return `a shared memory of ${limits.max} pages cannot be reserved: ${e.message}`; }
+  const node = typeof process !== "undefined" && !!process.versions?.node;
+  const NodeWorker = node ? (await import("node:worker_threads")).Worker : null;
+  const url = node ? null : URL.createObjectURL(new Blob([WORKER_SOURCE], { type: "text/javascript" }));
+  const workers = [], ready = [];
+  let tid = 0;
+  // `wasi:thread-spawn`, called by the leader inside `nome_threads_start`
+  // only: a Worker for the thread, its start posted with it. A Worker begins
+  // on its own; the leader does not wait for it here.
+  const spawn = arg => {
+    const id = ++tid, data = { module, memory, tid: id, arg };
+    try {
+      const w = node ? new NodeWorker(WORKER_SOURCE, { eval: true, workerData: data }) : new Worker(url);
+      if (!node) w.postMessage(data);
+      ready.push(new Promise((resolve, reject) => {
+        const on = m => {
+          const d = node ? m : m.data;
+          if (d.failed) { reject(new Error(d.failed)); return; }
+          // Ready, and silent from here: a Node pool Worker with no listener,
+          // unref'd, never holds the process open.
+          if (node) { w.off("message", on); w.off("error", reject); w.unref(); }
+          else { w.onmessage = null; w.onerror = null; }
+          resolve();
+        };
+        if (node) { w.on("message", on); w.on("error", reject); }
+        else { w.onmessage = on; w.onerror = e => reject(new Error(e.message ?? "a Worker failed")); }
+      }));
+      workers.push(w);
+      return id;
+    } catch (e) { return -6; }
+  };
+  let instance;
+  try {
+    instance = new WebAssembly.Instance(module, { env: { memory }, ...wasiImports(memory, spawn) });
+    instance.exports._initialize();
+  } catch (e) { return `the threaded module does not instantiate: ${e.message}`; }
+  const started = instance.exports.nome_threads_start(threads - 1);
+  try {
+    if (started < 1) throw new Error("no thread could be started");
+    await Promise.all(ready);
+  } catch (e) {
+    for (const w of workers) w.terminate();
+    return `the pool did not start: ${e.message}`;
+  } finally { if (url) URL.revokeObjectURL(url); }
+  return { instance, workers, threads: started + 1 };
 }
 
 // The module, wrapped. One instance holds many engines and many documents, which is
 // what the handle tables on the other side are for.
 export class Nome {
   #x;
-  constructor(instance, options = {}) {
+  #pool;
+  constructor(instance, options = {}, threaded = {}) {
     this.#x = instance.exports;
+    // THE THREADS IN FORCE (D1498): the pool's Workers, the count, and why a
+    // request for threads fell back to the serial module.
+    this.#pool = threaded.workers ?? [];
+    this._threads = threaded.threads ?? 1;
+    this._threadsFallback = threaded.fallback ?? null;
     // THE RANDOM SOURCE wasm32-unknown-unknown lacks (B22): a fixed seed for a
     // test, else `_entropy` hands the module the platform's CSPRNG bytes
     // before each emission.
@@ -181,6 +385,19 @@ export class Nome {
   // limitation the SDK could paper over.
   get dead() { return this._dead; }
 
+  // How many threads a render's units run on (1: the serial module), and
+  // why a request for more fell back (null when it did not).
+  get threads() { return this._threads; }
+  get threadsFallback() { return this._threadsFallback; }
+
+  // Ends the pool's Workers. A threaded instance cannot be called afterwards;
+  // the serial module has no pool and this does nothing there.
+  terminate() {
+    for (const w of this.#pool) w.terminate();
+    this.#pool = [];
+    if (this._threads > 1) this._dead = true;
+  }
+
   // Runs `f`, and turns a trap into an error carrying NOME'S OWN WORDING. The message
   // is read out of linear memory, which a trap does not invalidate.
   _guard(f) {
@@ -196,10 +413,13 @@ export class Nome {
       // a stale message as this error's own.
       if (!(e instanceof WebAssembly.RuntimeError)) throw e;
       this._dead = true;
+      // A trapped leader's pool has nothing left to run.
+      for (const w of this.#pool) w.terminate();
+      this.#pool = [];
       const mem = this.#x.memory.buffer;
       const n = new Int32Array(mem, this._panicLenAt, 1)[0];
       const said = n > 0
-        ? FROM.decode(new Uint8Array(mem, this._panicAt, n))
+        ? FROM.decode(new Uint8Array(mem, this._panicAt, n).slice())
         : "the module trapped and said nothing";
       const err = new Error(said);
       // FATAL AND SAID TO BE: the instance is finished, and an embedder that treated
@@ -230,7 +450,11 @@ export class Nome {
   #said(n) {
     if (n <= 0) return "";
     const p = this.#x.nome_result_ptr();
-    return FROM.decode(new Uint8Array(this.#x.memory.buffer, p, n));
+    const mem = this.#x.memory.buffer;
+    // A TextDecoder refuses a view of the threaded module's shared memory, so
+    // there the bytes are copied out first.
+    return FROM.decode(SHARED && mem instanceof SharedArrayBuffer
+      ? new Uint8Array(mem, p, n).slice() : new Uint8Array(mem, p, n));
   }
 
   // AND THIS `.slice()` IS LOAD-BEARING, for a reason the string path does not have:
@@ -286,6 +510,17 @@ export class Nome {
   }
 
   _guardCall(f) { return this._guard(f); }
+  // `bb wasm`'s check of the threaded module's pool (D1498): `n` units,
+  // two failing (-1: none) and one running a nested loop; answers how many
+  // threads ran a unit. Absent from the serial module.
+  _threadsCheck(n, failA, failB, nested) {
+    if (typeof this.#x.nome_threads_check !== "function") return 0;
+    return this._guard(() => this.#x.nome_threads_check(n, failA, failB, nested));
+  }
+  // Units the pool's workers have run so far (0 on the serial module).
+  _threadsUnits() {
+    return typeof this.#x.nome_threads_units === "function" ? this.#x.nome_threads_units() : 0;
+  }
   _send(s) { return this.#send(s); }
   _said(n) { return this.#said(n); }
   _saidInts(n) { return this.#saidInts(n); }

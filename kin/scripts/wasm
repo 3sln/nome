@@ -23,10 +23,11 @@ repo=$(pwd)
 # private temp directory is removed on exit.
 if [ -n "${NOME_WASM_DIR:-}" ]; then
   work="$NOME_WASM_DIR"
+  trap '[ -n "${tpid:-}" ] && kill "$tpid" 2>/dev/null' EXIT
   mkdir -p "$work"
 else
   work=$(mktemp -d "${TMPDIR:-/tmp}/nome-wasm.XXXXXX")
-  trap 'rm -rf "$work"' EXIT
+  trap '[ -n "${tpid:-}" ] && kill "$tpid" 2>/dev/null; rm -rf "$work"' EXIT
 fi
 bad=
 
@@ -43,11 +44,13 @@ if [ -z "$RUSTUP" ] || [ -z "$NODE" ]; then
   exit 0
 fi
 TC=
-for t in nightly stable; do
+# The active toolchain last: a CI runner pins one (gates.yml) beside an image stable.
+ACTIVE=$("$RUSTUP" show active-toolchain 2>/dev/null | cut -d" " -f1)
+for t in nightly stable $ACTIVE; do
   if "$RUSTUP" run "$t" rustc --print target-list 2>/dev/null \
        | grep -qx wasm32-unknown-unknown \
-     && "$RUSTUP" run "$t" rustc --target wasm32-unknown-unknown --print \
-          target-libdir >/dev/null 2>&1; then
+     && [ -d "$("$RUSTUP" run "$t" rustc --target wasm32-unknown-unknown --print \
+          target-libdir 2>/dev/null)" ]; then
     TC=$t
     break
   fi
@@ -98,6 +101,7 @@ cp gen/rust/nome/*.rs "$work/wasm/nome/"
 # the same registry blob, as the optional pattern pack.
 rm "$work/wasm/nome/hyphdefaults.rs"
 cp host/wasm/src/hyphenation.rs "$work/wasm/hyphenation.rs"
+cp host/wasm/src/threads.rs "$work/wasm/threads.rs"
 python3 kin/scripts/hyphen.py test/hyphen --defaults-blob "$work/wasm/patterns.bin"
 cp host/rust/src/port.rs "$work/wasm/port.rs"
 cp host/rust/src/resources.rs "$work/wasm/resources.rs"
@@ -121,6 +125,62 @@ else
   grep -E "^error" -A4 < "$work/build.err" | sed 's/^/    /' | head -30
   exit 1
 fi
+
+# --- the threaded module (D1498) -----------------------------------------------
+#
+# THE SECOND, OPT-IN MODULE: the same sources for `wasm32-wasip1-threads`
+# (stable std with atomics), so the engine's executor is a pool of Wasm
+# threads (host/wasm/src/threads.rs) and the SDK's `load(path, {threads})`
+# has something to run them on. It imports one shared memory (at most 4 GiB,
+# what the serial module may grow to), `wasi:thread-spawn` and the WASI calls
+# std links, all answered by the SDK's audited shim; wasi-libc's reactor
+# start (`crt1-reactor.o`, exported `_initialize`) sets up the leader's TLS.
+# Built beside the serial arm's checks, in the background, and checked by
+# kin/scripts/wasm-threads.mjs below. `--build-only` skips it unless
+# NOME_WASM_THREADS=1. A toolchain without the target SKIPS, as a missing
+# rustup does -- and FAILS under NOME_REQUIRE_TOOLS=1, as CI runs it.
+TTC=
+tpid=
+if [ "${1:-}" != "--build-only" ] || [ "${NOME_WASM_THREADS:-}" = 1 ]; then
+  for t in stable nightly $ACTIVE; do
+    if "$RUSTUP" run "$t" rustc --target wasm32-wasip1-threads --print target-libdir >/dev/null 2>&1 \
+       && [ -f "$("$RUSTUP" run "$t" rustc --target wasm32-wasip1-threads --print target-libdir)/self-contained/crt1-reactor.o" ]; then
+      TTC=$t
+      break
+    fi
+  done
+  if [ -z "$TTC" ]; then
+    if [ "${NOME_REQUIRE_TOOLS:-}" = 1 ]; then
+      echo "  FAIL no rustup toolchain has wasm32-wasip1-threads (rustup target add wasm32-wasip1-threads)"
+      bad=1
+    else
+      echo "  SKIP no rustup toolchain has wasm32-wasip1-threads, so the threaded module is not built (rustup target add wasm32-wasip1-threads)"
+    fi
+  else
+    reactor="$("$RUSTUP" run "$TTC" rustc --target wasm32-wasip1-threads --print target-libdir)/self-contained/crt1-reactor.o"
+    (cd "$work/wasm" && exec "$RUSTUP" run "$TTC" rustc \
+        --target wasm32-wasip1-threads --crate-type cdylib --edition 2021 -O \
+        --cfg 'feature="slim"' -C "link-arg=$reactor" -C link-arg=--export=_initialize \
+        -C link-arg=--max-memory=4294967296 -o nome-threads.wasm lib.rs \
+        > "$work/build-threads.err" 2>&1) &
+    tpid=$!
+  fi
+fi
+# Waits for the threaded build; answers whether it made the module.
+threads_built() {
+  [ -n "$tpid" ] || return 1
+  if wait "$tpid"; then
+    tpid=
+    echo "  ok   the threaded WASM module builds -- $(wc -c < "$work/wasm/nome-threads.wasm" \
+      | tr -d ' ') bytes, $TTC rustc, wasm32-wasip1-threads"
+    return 0
+  fi
+  tpid=
+  echo "  FAIL the threaded WASM module does not build:"
+  grep -E "^error" -A4 < "$work/build-threads.err" | sed 's/^/    /' | head -30
+  bad=1
+  return 1
+}
 # AND WITHOUT THE XHTML COMPILER (D1468): `--cfg feature="noxhtml"` builds, and
 # the module it makes exports no `nome_compile_xhtml` -- the SDK's
 # `compileXhtml` then says the module was built without it.
@@ -135,7 +195,10 @@ else
   bad=1
 fi
 
-if [ "${1:-}" = "--build-only" ]; then exit 0; fi
+if [ "${1:-}" = "--build-only" ]; then
+  if [ -n "$tpid" ]; then threads_built || exit 1; fi
+  exit 0
+fi
 
 # --- the SDK loads it --------------------------------------------------------
 #
@@ -1476,6 +1539,20 @@ else
 fi
 
 if ! "$repo/kin/scripts/binding-render" wasm "$work"; then bad=1; fi
+
+# --- the threaded module's arm (D1498) -------------------------------------------
+if [ -n "$tpid" ] && threads_built; then
+  if guarded 900 "$work/threads.out" "$work/threads.err" "$NODE" \
+       "$repo/kin/scripts/wasm-threads.mjs" "$repo" "$work/wasm/nome.wasm" \
+       "$work/wasm/nome-threads.wasm" "$work"; then
+    cat "$work/threads.out"
+  else
+    bad=1
+    cat "$work/threads.out"
+    grep -q FAIL "$work/threads.out" || echo "  FAIL the threaded arm did not finish:"
+    sed 's/^/    /' < "$work/threads.err" | head -20
+  fi
+fi
 
 [ -n "$bad" ] && exit 1
 exit 0

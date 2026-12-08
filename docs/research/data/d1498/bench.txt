@@ -1,0 +1,37 @@
+D1498: wall ms of one render (min of runs; each line a fresh node process: loadFrom(serial, {threads, threadsModule})), Node 24.6, M-series 10 cores at load 17-22, A4 medium, benchbook.py 48/192. threads 1 = the shipped serial module (nightly-2024-10 rustc); 2-8 = the threaded module (stable 1.98). Same-compiler serial (wasm32-unknown-unknown on stable 1.98), threads 1: book48 2140, 2080; book192 10606.
+
+book48 round1 {"threads":1,"min":2437,"all":[3034,2507,2437],"digest":"289b4e7d9ce44665"}
+book48 round1 {"threads":2,"min":2006,"all":[2550,2060,2006],"digest":"289b4e7d9ce44665"}
+book48 round1 {"threads":4,"min":1884,"all":[2469,1892,1884],"digest":"289b4e7d9ce44665"}
+book48 round1 {"threads":8,"min":1882,"all":[2524,1882,1926],"digest":"289b4e7d9ce44665"}
+book192 round1 {"threads":1,"min":14176,"all":[14176,14201],"digest":"17123f7a6ba8132e"}
+book192 round1 {"threads":2,"min":8099,"all":[9946,8099],"digest":"17123f7a6ba8132e"}
+book192 round1 {"threads":4,"min":7468,"all":[8593,7468],"digest":"17123f7a6ba8132e"}
+book192 round1 {"threads":8,"min":7408,"all":[8546,7408],"digest":"17123f7a6ba8132e"}
+book48 round2 {"threads":1,"min":2284,"all":[2712,2304,2284],"digest":"289b4e7d9ce44665"}
+book48 round2 {"threads":2,"min":1886,"all":[2281,1886,1892],"digest":"289b4e7d9ce44665"}
+book48 round2 {"threads":4,"min":1812,"all":[2240,1812,1812],"digest":"289b4e7d9ce44665"}
+book48 round2 {"threads":8,"min":1792,"all":[2197,1792,1793],"digest":"289b4e7d9ce44665"}
+book192 round2 {"threads":1,"min":9452,"all":[10569,9452],"digest":"17123f7a6ba8132e"}
+book192 round2 {"threads":2,"min":7735,"all":[8766,7735],"digest":"17123f7a6ba8132e"}
+book192 round2 {"threads":4,"min":7604,"all":[10240,7604],"digest":"17123f7a6ba8132e"}
+book192 round2 {"threads":8,"min":7661,"all":[8638,7661],"digest":"17123f7a6ba8132e"}
+
+AFTER REBASING ONTO D1496 (PP4, the text pass by paragraph, now on the pool too), load 23-25:
+
+book48 round1 {"threads":1,"min":2326,"all":[2758,2374,2326],"digest":"289b4e7d9ce44665"}
+book48 round1 {"threads":2,"min":1572,"all":[2031,1605,1572],"digest":"289b4e7d9ce44665"}
+book48 round1 {"threads":4,"min":1298,"all":[1759,1314,1298],"digest":"289b4e7d9ce44665"}
+book48 round1 {"threads":8,"min":1224,"all":[1715,1233,1224],"digest":"289b4e7d9ce44665"}
+book192 round1 {"threads":1,"min":10630,"all":[10630,11779],"digest":"17123f7a6ba8132e"}
+book192 round1 {"threads":2,"min":6783,"all":[7825,6783],"digest":"17123f7a6ba8132e"}
+book192 round1 {"threads":4,"min":5734,"all":[6837,5734],"digest":"17123f7a6ba8132e"}
+book192 round1 {"threads":8,"min":5486,"all":[6591,5486],"digest":"17123f7a6ba8132e"}
+book48 round2 {"threads":1,"min":2337,"all":[2957,2414,2337],"digest":"289b4e7d9ce44665"}
+book48 round2 {"threads":2,"min":1587,"all":[2104,1609,1587],"digest":"289b4e7d9ce44665"}
+book48 round2 {"threads":4,"min":1351,"all":[1886,1406,1351],"digest":"289b4e7d9ce44665"}
+book48 round2 {"threads":8,"min":1223,"all":[1805,1234,1223],"digest":"289b4e7d9ce44665"}
+book192 round2 {"threads":1,"min":9693,"all":[10779,9693],"digest":"17123f7a6ba8132e"}
+book192 round2 {"threads":2,"min":6589,"all":[7770,6589],"digest":"17123f7a6ba8132e"}
+book192 round2 {"threads":4,"min":5617,"all":[6798,5617],"digest":"17123f7a6ba8132e"}
+book192 round2 {"threads":8,"min":5030,"all":[6317,5030],"digest":"17123f7a6ba8132e"}

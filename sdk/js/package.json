@@ -12,6 +12,7 @@
     "nome.mjs",
     "nome.d.ts",
     "nome.wasm",
+    "nome-threads.wasm",
     "LICENSE",
     "THIRD_PARTY_NOTICES.md"
   ],
@@ -20,7 +21,8 @@
       "types": "./nome.d.ts",
       "import": "./nome.mjs"
     },
-    "./nome.wasm": "./nome.wasm"
+    "./nome.wasm": "./nome.wasm",
+    "./nome-threads.wasm": "./nome-threads.wasm"
   },
   "peerDependencies": {
     "@3sln/nome-fonts": "^0.0.0-dev",

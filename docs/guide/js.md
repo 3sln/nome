@@ -54,13 +54,21 @@ executed Windows/Linux validation.
 
 ## Threads
 
-A long document's independent units run on the config's executor (PP0, D1472):
+A long document's independent units run on the engine's executor (PP0, D1472). In JavaScript that is the **threaded module** (D1498): `nome-threads.wasm`, shipped beside `nome.wasm`, built for `wasm32-wasip1-threads` -- one shared memory, a pool Worker a thread, started once by `load` and parked between renders:
 
-```js unverified: a fragment of a config; bb driver's --stage=stress and bb capi drive the executor in every binding
-const nome = await load("nome.wasm", { threads: 8 }); // accepted; serial today
+```js unverified: needs a cross-origin isolated page or Node; bb wasm's threaded arm runs it
+const nome = await load("nome.wasm", { threads: 8 }); // reads nome-threads.wasm beside it
+console.log(nome.threads, nome.threadsFallback);      // 8 null -- or 1 and the reason
 ```
 
-The module is `wasm32-unknown-unknown`, which has no threads, so `threads` is accepted and every unit runs on the calling thread; a threaded module (docs/research/parallel-pages.md §3.3) will honour it.
+`threads` counts the calling thread, so 8 starts seven Workers; 0 and 1 load the serial module. `loadFrom(bytes, { threads, threadsModule })` takes the threaded module's bytes (or a compiled `WebAssembly.Module`) itself, since a browser fetches its own. `nome.terminate()` ends a threaded instance's Workers (a Node process exits without it).
+
+**Where threads run.** The module needs `SharedArrayBuffer` and a thread that may block:
+
+- **Node**: nothing to configure (`worker_threads`).
+- **Browsers**: the page must be cross-origin isolated (`crossOriginIsolated === true`) -- served with the headers `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp` (or `credentialless`) -- and nome must be loaded **in a Worker**: the main thread may not block, and a render waits for its units.
+
+Anywhere else `load` falls back to the import-free serial module and says why in `nome.threadsFallback` (no `SharedArrayBuffer`, a page that is not isolated, the main thread, no threaded module beside `nome.wasm`). **The fallback changes the speed, never the bytes.** The threaded module's WASI imports are answered by the SDK's own shim -- random bytes, an empty environment, the clocks, stderr -- and every file and directory call is refused, so it has no filesystem and no network. A unit's failure is fatal to the instance as on the serial module, with the same error: the lowest-index unit's.
 
 The default is serial and is the byte reference; **any thread count gives the same bytes**. nome wraps each unit: it runs under the engine's settings on whatever thread runs it, its failure is caught, the lowest-index one is re-raised after the join, and an executor that skips, repeats or abandons a unit is refused with `executor-contract`. Today the units are a resolve's image decodes and, 64 pages at a time, the pages' display lists and their deflated streams (PP1, PP2), each embedded face's subset and streams, the paint inputs' box rows, 2,048 boxes at a time (PP3), and, when an executor is configured, the text pass's leaf paragraphs, 32 at a time (PP4); B21's later jobs join as they land ([threads](../settings.md#threads-the-executor)).
 

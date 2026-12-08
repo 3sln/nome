@@ -640,7 +640,7 @@ merge reads them in index order.
 | C++ | `cfg.executor(fn)` | `cfg.threads(k)` |
 | pod | -- | `config-threads cfg k` |
 | CLI | -- | `--threads N` |
-| JavaScript | -- | `load(path, {threads})`: accepted, serial today |
+| JavaScript | -- | `load(path, {threads})`: the threaded module (`nome-threads.wasm`), else serial |
 
 nome wraps every job before an executor sees it. A unit runs under the
 engine's settings, limits and hyphenation dictionaries on whatever thread runs
@@ -658,11 +658,16 @@ lines in your code -- rayon `pool.install(|| (0..n).into_par_iter().for_each(|i|
 job(i)))`, an `errgroup` with `SetLimit`, TBB `parallel_for` -- and nome depends
 on none of them.
 
-The JavaScript module is `wasm32-unknown-unknown`, which has no threads, so
-`threads` is accepted and every unit runs on the calling thread with the same
-bytes. A threaded module (`wasm32-wasip1-threads`, one shared memory, a Worker
-a thread, cross-origin isolation in a browser) is designed in
-docs/research/parallel-pages.md §3.3 and will fall back to today's.
+JavaScript has two modules (D1498). The default, `nome.wasm`, is
+`wasm32-unknown-unknown` and imports nothing; it has no threads. `load(path,
+{threads: k})` with `k` above 1 loads `nome-threads.wasm` instead, built for
+`wasm32-wasip1-threads`: one shared memory, a pool of `k - 1` Workers started
+once and parked between renders, the calling thread the `k`th. It needs
+`SharedArrayBuffer` -- in a browser a cross-origin isolated page
+(`Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Embedder-Policy:
+require-corp`) and nome loaded in a Worker, since the main thread may not block
+-- and falls back to the serial module, saying why in `nome.threadsFallback`,
+where it cannot run. The bytes are the same either way.
 
 Small documents have nothing to split: for them a service runs N documents on
 N threads, which engines already allow (no global render lock). The executor is

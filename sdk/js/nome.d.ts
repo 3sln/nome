@@ -17,12 +17,23 @@ export function load(wasmPath: string, options?: LoadOptions): Promise<Nome>;
  * come from, as a native config's fixed entropy does -- for tests only. Without it
  * the SDK supplies `crypto.getRandomValues` bytes before each emission.
  *
- * `threads` (PP0, D1472) is the worker count for a render's independent units.
- * It is ACCEPTED AND SERIAL TODAY: the module is `wasm32-unknown-unknown`,
- * which has no threads, so units run one after another on the calling thread,
- * with the same bytes any count gives. A threaded module will honour it.
+ * `threads` (PP0 D1472, D1498) is how many threads a render's independent
+ * units run on, the calling thread among them. Above 1 it loads THE THREADED
+ * MODULE (`wasm32-wasip1-threads`): one shared memory, a pool Worker a thread,
+ * started once by `load` and parked between renders. `threadsModule` is its
+ * bytes or a compiled module (`load` reads `nome-threads.wasm` beside
+ * `nome.wasm`). It needs SharedArrayBuffer -- in a browser, a cross-origin
+ * isolated page (`Cross-Origin-Opener-Policy: same-origin`,
+ * `Cross-Origin-Embedder-Policy: require-corp`) and a Worker to load nome in,
+ * because the main thread may not block. Where it cannot run, the serial
+ * module is loaded and `Nome.threadsFallback` says why. The bytes are the same
+ * at any thread count.
  */
-export interface LoadOptions { fixedEntropy?: bigint | number | string; threads?: number; }
+export interface LoadOptions {
+  fixedEntropy?: bigint | number | string;
+  threads?: number;
+  threadsModule?: BufferSource | WebAssembly.Module;
+}
 
 /** Opt-in stock resolvers, registered with Config.resolver. Timeouts are ms. */
 export interface StockResolver { readonly stock: "files" | "http"; }
@@ -54,6 +65,12 @@ export interface NomeError extends Error {
 export declare class Nome {
   /** Whether this module has trapped. A trapped instance cannot be called again. */
   readonly dead: boolean;
+  /** How many threads a render's units run on: 1 is the serial module (D1498). */
+  readonly threads: number;
+  /** Why a request for threads loaded the serial module, or null. */
+  readonly threadsFallback: string | null;
+  /** Ends a threaded instance's pool Workers; the instance is then finished. Nothing on the serial module. */
+  terminate(): void;
   /** An engine with the defaults, including the user-agent sheet. */
   engine(): Engine;
   /** A config to configure, then `build()`. */

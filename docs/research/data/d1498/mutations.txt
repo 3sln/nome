@@ -1,0 +1,17 @@
+D1498 pool mutants: mutate.py applied to a build copy of host/wasm/src/threads.rs, the threaded module rebuilt, kin/scripts/wasm-threads.mjs (bb wasm's threaded arm) run against it; sources never touched. 6 of 6 RED. skip = a worker claims two indices and runs one: the leader waits for a unit nobody runs, so the arm hangs until its cap (bb wasm guards it at 900 s) -- RED, slowly. twice = a worker reruns some units (par_for executor-contract). order = highest-index failure raised. first = first-recorded failure raised. early = the leader returns before the last unit (and before workers leave). noseed (port.rs, after the D1499 rebase) = a worker runs its unit without the calling engine's installs: only the engine-scope check goes red.
+
+skip rc=124 FAIL lines: 1
+  FAIL capped after 600s: node /Users/raystubbs/Projects/@3sln/nome/.claude/worktrees/agent-a08ccf40403444d6a/kin/scripts/wasm-threads.mjs /Users/raystubbs/Projects/@3sln/nome/.claude/worktrees/agent-a08ccf40403444d6a /p
+twice rc=1 FAIL lines: 1
+  FAIL the pool's contract: threads=4 spread=Error: executor-contract: unit 3 of 64 had run 2 times when the executor returned; an executor runs every unit exactly once and returns after all have finished again=1 err=thr
+order rc=1 FAIL lines: 1
+  FAIL the pool's contract: threads=4 spread=2 again=1 err=threads-check: unit 1 failed fatal=true dead=true err8=threads-check: unit 9 failed
+first rc=1 FAIL lines: 1
+  FAIL the pool's contract: threads=4 spread=4 again=3 err=threads-check: unit 2 failed fatal=true dead=true err8=threads-check: unit 9 failed
+early rc=1 FAIL lines: 2
+  FAIL the pool's contract: threads=4 spread=4 again=2 err=threads-check: unit 2 failed fatal=true dead=true err8=threads-check: unit 3 failed
+  FAIL threaded and serial differ over the subset (4 worker units): examples/report/index.html ead06e6b03e11b11; test/acceptance/aligninput/values.html 4019cfdaf104f6c0; test/acceptance/blendinput/case-36.html 012fad7fa4
+
+noseed rc=1 FAIL lines: 1
+  FAIL engine scope on the pool's workers: serial 69302a147188d869 74ee2e5f00888c65 69302a147188d869 74ee2e5f00888c65 threaded 69302a147188d869 fe5835ea7c2c7a33 69302a147188d869 e8485c04d19c729d (719 worker units)
+

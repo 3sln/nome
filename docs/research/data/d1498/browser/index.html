@@ -1,0 +1,15 @@
+<!doctype html>
+<meta charset=utf-8>
+<title>nome threads</title>
+<script type=module>
+import { loadFrom } from "./nome.mjs";
+const report = s => fetch("/result", { method: "POST", body: s });
+try {
+  const serial = new Uint8Array(await (await fetch("nome.wasm")).arrayBuffer());
+  const threaded = new Uint8Array(await (await fetch("nome-threads.wasm")).arrayBuffer());
+  const main = await loadFrom(serial, { threads: 4, threadsModule: threaded });
+  const w = new Worker("worker.mjs", { type: "module" });
+  w.onmessage = e => report(`isolated=${globalThis.crossOriginIsolated} main thread: threads=${main.threads} fallback="${main.threadsFallback}" | worker: ${e.data}`);
+  w.onerror = e => report(`worker error ${e.message}`);
+} catch (e) { report(`page error ${e.stack}`); }
+</script>
