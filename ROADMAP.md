@@ -17271,6 +17271,7 @@ workaround and tick the row.
 | [ ] | [#5](https://github.com/3sln/kin/issues/5) | templates take at most ten arguments (`{0}`–`{9}`) | D1480's port form split in two (`tape-inputs` hands over the inputs, `tape-each` runs the jobs) |
 | [ ] | [#6](https://github.com/3sln/kin/issues/6) | Rust passes read-only `Cells` as `&mut` | `shared_view` (one `unsafe` helper in the Rust port, D1480), sound because kin never writes a non-`^:mut` parameter; Go's race detector checks the same jobs |
 | [ ] | [#7](https://github.com/3sln/kin/issues/7) | `panic` takes only a string literal | `pd-transform` picks one of four literal refusal sentences per catalogued press condition via `jb-press-known` (D1488) |
+| [ ] | [#8](https://github.com/3sln/kin/issues/8) | `^:mut` is not enforced (a non-mut parameter can be written through a callee) | none; `shared_view` (#6) relies on the convention, checked only by Go's race detector on the parallel jobs (D1481) |
 | [ ] | [#6](https://github.com/3sln/kin/issues/6) | Rust passes read-only `Cells` as `&mut` | `shared_view` (one `unsafe` helper in the Rust port, D1480; also `font_each` D1481), sound because kin never writes a non-`^:mut` parameter; Go's race detector checks the same jobs |
 | [ ] | [#6](https://github.com/3sln/kin/issues/6) | Rust passes read-only `Cells` as `&mut` | `shared_view` (one `unsafe` helper in the Rust port, D1480; also `font_each` D1481, `rows_each` D1487), sound because kin never writes a non-`^:mut` parameter; Go's race detector checks the same jobs |
 
