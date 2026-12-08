@@ -800,6 +800,11 @@ func HcBuild(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port
 			}
 			HcMatrix(images, os, placed, frags, box, p, matrix)
 			var rule int32 = HcShape(t, from, to, ctx, x, y, w, h, edges, radii, path)
+			if (rule >= 0) && (port.CellsLen(path) == 0) {
+				vectorpath.VpMove(path, x*16, y*16)
+				vectorpath.VpLine(path, x*16, y*16)
+				vectorpath.VpClose(path)
+			}
 			if rule >= 0 {
 				hcTransformPath(matrix, path)
 				port.CellsSet(offsets, p, port.CellsLen(records))

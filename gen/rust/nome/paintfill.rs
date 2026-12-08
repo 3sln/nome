@@ -1278,6 +1278,25 @@ pub fn pf_paint_boxes(boxes: &mut crate::port::Cells, kids: &mut crate::port::Ce
         posed = pa_as_positioned(posed, bits);
         z = pa_as_z(z, zauto, bits);
         zauto = pa_as_z_auto(zauto, bits);
+        // D1532: A FLEX OR GRID ITEM PAINTS AS AN INLINE-BLOCK
+        // (css-flexbox-1 5.4, css-grid-2 9.5: `exactly the same as
+        // inline blocks`): atomically, in its container's content
+        // phase (CSS 2.1 Appendix E step 7), after every in-flow
+        // block's background -- so a block after a cut grid no
+        // longer paints over its items' overflow. An anonymous item
+        // too; a table or replaced item keeps its kind, and so does a
+        // positioned one or one that makes a stacking context, which
+        // step 8 paints (as an inline-block it was painted twice).
+        // `float` does not apply to it (css-flexbox-1 3, css-grid-2
+        // 9): it is not also a step-5 float.
+        let iparent: i32 = crate::port::cells_at(parents, b);
+        if ((iparent >= 0) && (kind == pa_block())) && (posed == 0) {
+            let ipin: i32 = bx_at(boxes, iparent, bf_inner());
+            if (ipin == it_flex()) || (ipin == it_grid()) {
+                kind = pa_inline_block();
+                floats = 0;
+            }
+        }
         crate::port::cells_push(out, -1);
         crate::port::cells_push(out, kind);
         crate::port::cells_push(out, posed);

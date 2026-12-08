@@ -1348,6 +1348,25 @@ func PfPaintBoxes(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []by
 		posed = paint.PaAsPositioned(posed, bits)
 		z = paint.PaAsZ(z, zauto, bits)
 		zauto = paint.PaAsZAuto(zauto, bits)
+		// D1532: A FLEX OR GRID ITEM PAINTS AS AN INLINE-BLOCK
+		// (css-flexbox-1 5.4, css-grid-2 9.5: `exactly the same as
+		// inline blocks`): atomically, in its container's content
+		// phase (CSS 2.1 Appendix E step 7), after every in-flow
+		// block's background -- so a block after a cut grid no
+		// longer paints over its items' overflow. An anonymous item
+		// too; a table or replaced item keeps its kind, and so does a
+		// positioned one or one that makes a stacking context, which
+		// step 8 paints (as an inline-block it was painted twice).
+		// `float` does not apply to it (css-flexbox-1 3, css-grid-2
+		// 9): it is not also a step-5 float.
+		var iparent int32 = port.CellsAt(parents, b)
+		if ((iparent >= 0) && (kind == paint.PaBlock())) && (posed == 0) {
+			var ipin int32 = boxtree.BxAt(boxes, iparent, boxtree.BfInner())
+			if (ipin == display.ItFlex()) || (ipin == display.ItGrid()) {
+				kind = paint.PaInlineBlock()
+				floats = 0
+			}
+		}
 		port.CellsPush(out, -1)
 		port.CellsPush(out, kind)
 		port.CellsPush(out, posed)

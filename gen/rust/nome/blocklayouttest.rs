@@ -2245,8 +2245,8 @@ fn test_a_grid_at_the_page_top_takes_one_row_anyway() {
     }
     crate::port::cells_push(tokens, 2000);
     let r: i32 = lay_grid(frags, links, results, boxes, kids, facts, model, tokens, 2000);
-    crate::port::assert_eq(bsize(frags, r), 3200, "the start edge and one row, overflowing");
-    crate::port::assert_eq(fr_at(frags, r, ff_break()), 1, "and row 1 next");
+    crate::port::assert_eq(bsize(frags, r), 2000, "the start edge and row 0's slice, filling the room");
+    crate::port::assert_eq(fr_at(frags, r, ff_break()), 1048576, "and row 0's rest next (bl-split-base)");
 }
 #[test]
 fn test_a_grid_row_combines_every_items_break_before() {

@@ -1253,6 +1253,25 @@ public static class Paintfill {
             posed = Paint.PaAsPositioned(posed, bits);
             z = Paint.PaAsZ(z, zauto, bits);
             zauto = Paint.PaAsZAuto(zauto, bits);
+            // D1532: A FLEX OR GRID ITEM PAINTS AS AN INLINE-BLOCK
+            // (css-flexbox-1 5.4, css-grid-2 9.5: `exactly the same as
+            // inline blocks`): atomically, in its container's content
+            // phase (CSS 2.1 Appendix E step 7), after every in-flow
+            // block's background -- so a block after a cut grid no
+            // longer paints over its items' overflow. An anonymous item
+            // too; a table or replaced item keeps its kind, and so does a
+            // positioned one or one that makes a stacking context, which
+            // step 8 paints (as an inline-block it was painted twice).
+            // `float` does not apply to it (css-flexbox-1 3, css-grid-2
+            // 9): it is not also a step-5 float.
+            int iparent = nome.Port.CellsAt(parents, b);
+            if (((iparent >= 0) && (kind == Paint.PaBlock())) && (posed == 0)) {
+                int ipin = Boxtree.BxAt(boxes, iparent, Boxtree.BfInner());
+                if ((ipin == Display.ItFlex()) || (ipin == Display.ItGrid())) {
+                    kind = Paint.PaInlineBlock();
+                    floats = 0;
+                }
+            }
             nome.Port.CellsPush(@out, -1);
             nome.Port.CellsPush(@out, kind);
             nome.Port.CellsPush(@out, posed);

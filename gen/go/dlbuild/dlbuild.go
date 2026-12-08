@@ -3440,13 +3440,92 @@ func dbTransformedAbove(images *port.Cells, start int32, placed *port.Cells, fra
 	return 0
 }
 
-func DbLinkClip(images *port.Cells, placed *port.Cells, frags *port.Cells, borders *port.Cells, p int32, out *port.Cells, at int32) int32 {
+func dbLinkX(images *port.Cells, hp int32, x int32, y int32) int32 {
 	imagesV := images.V
+	return int32(((int64(imagesV[hp+1])*int64(x))+(int64(imagesV[hp+3])*int64(y)))/int64(65536)) + imagesV[hp+5]
+}
+
+func dbLinkY(images *port.Cells, hp int32, x int32, y int32) int32 {
+	imagesV := images.V
+	return int32(((int64(imagesV[hp+2])*int64(x))+(int64(imagesV[hp+4])*int64(y)))/int64(65536)) + imagesV[hp+6]
+}
+
+func dbLinkMap(images *port.Cells, hp int32, out *port.Cells, at int32) int32 {
+	outV := out.V
+	var x int32 = outV[at]
+	var y int32 = outV[at+1]
+	var x2 int32 = x + outV[at+2]
+	var y2 int32 = y + outV[at+3]
+	var ax int32 = dbLinkX(images, hp, x, y)
+	var ay int32 = dbLinkY(images, hp, x, y)
+	var bx int32 = dbLinkX(images, hp, x2, y)
+	var by int32 = dbLinkY(images, hp, x2, y)
+	var cx int32 = dbLinkX(images, hp, x, y2)
+	var cy int32 = dbLinkY(images, hp, x, y2)
+	var dx int32 = dbLinkX(images, hp, x2, y2)
+	var dy int32 = dbLinkY(images, hp, x2, y2)
+	var lx int32 = ax
+	var ly int32 = ay
+	var hx int32 = ax
+	var hy int32 = ay
+	if bx < lx {
+		lx = bx
+	}
+	if cx < lx {
+		lx = cx
+	}
+	if dx < lx {
+		lx = dx
+	}
+	if bx > hx {
+		hx = bx
+	}
+	if cx > hx {
+		hx = cx
+	}
+	if dx > hx {
+		hx = dx
+	}
+	if by < ly {
+		ly = by
+	}
+	if cy < ly {
+		ly = cy
+	}
+	if dy < ly {
+		ly = dy
+	}
+	if by > hy {
+		hy = by
+	}
+	if cy > hy {
+		hy = cy
+	}
+	if dy > hy {
+		hy = dy
+	}
+	outV[at] = lx
+	outV[at+1] = ly
+	outV[at+2] = (hx - lx)
+	outV[at+3] = (hy - ly)
+	return 1
+}
+
+func DbLinkClip(images *port.Cells, placed *port.Cells, frags *port.Cells, borders *port.Cells, p int32, out *port.Cells, at int32, xform int32) int32 {
+	imagesV := images.V
+	// D1532: with `xform` 1 a transformed box no longer ends the walk:
+	// its own clips cut the rectangle in its space, then its matrix
+	// maps the rectangle to its bounds in its parent's (`db-link-map`),
+	// and the walk goes on; a `clip-path`, whose bounds are recorded in
+	// the page's space, cuts it once every transform is applied. With
+	// `xform` 0 (a document with a foreignObject, whose links the
+	// emitter maps itself) the walk stops there, as D1529's did.
 	var start int32 = overflowpaint.OvStart(images)
 	if start < 0 {
 		return 1
 	}
 	var rect *port.Cells = port.NewCells()
+	var late *port.Cells = port.NewCells()
 	var n int32 = imagesV[start]
 	var hcs int32 = clipeffect.HcStart(images)
 	var page int32 = round.RdFpAt(placed, p, round.RdFpPage())
@@ -3467,14 +3546,19 @@ func DbLinkClip(images *port.Cells, placed *port.Cells, frags *port.Cells, borde
 			if imagesV[hp] == 2 {
 				return 0
 			}
-			if imagesV[hp] == 1 {
+			if (xform == 0) && (imagesV[hp] == 1) {
 				return 1
 			}
 		}
 		if hcs >= 0 {
 			port.CellsDrop(rect, 0)
 			if dbClipPathBounds(images, start, hcs, placed, ancestor, page, rect) == 1 {
-				if (moved < 0) || (dbTransformedAbove(images, start, placed, frags, ancestor, p) == 0) {
+				if xform == 1 {
+					port.CellsPush(late, port.CellsAt(rect, 0))
+					port.CellsPush(late, port.CellsAt(rect, 1))
+					port.CellsPush(late, port.CellsAt(rect, 2))
+					port.CellsPush(late, port.CellsAt(rect, 3))
+				} else if (moved < 0) || (dbTransformedAbove(images, start, placed, frags, ancestor, p) == 0) {
 					if round.RdLinkClipAxis(out, at, port.CellsAt(rect, 0), port.CellsAt(rect, 2)) == 0 {
 						return 0
 					}
@@ -3497,8 +3581,23 @@ func DbLinkClip(images *port.Cells, placed *port.Cells, frags *port.Cells, borde
 				return 0
 			}
 		}
+		if hp >= 0 {
+			if imagesV[hp] == 1 {
+				dbLinkMap(images, hp, out, at)
+			}
+		}
 		ancestor = overflowpaint.OvCell(images, start, ancestor, 4)
 		depth += 1
+	}
+	var j int32 = 0
+	for j < port.CellsLen(late) {
+		if round.RdLinkClipAxis(out, at, port.CellsAt(late, j), port.CellsAt(late, j+2)) == 0 {
+			return 0
+		}
+		if round.RdLinkClipAxis(out, at+1, port.CellsAt(late, j+1), port.CellsAt(late, j+3)) == 0 {
+			return 0
+		}
+		j += 4
 	}
 	return 1
 }

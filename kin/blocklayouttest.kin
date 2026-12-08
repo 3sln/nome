@@ -2610,7 +2610,11 @@
       (assert-eq (fr-at frags r (ff-break)) (fr-complete) "complete"))))
 
 ;; AND AT THE PAGE TOP ONE ROW IS FORCED: the room is the whole page's,
-;; which the token arena carries one cell past its last box.
+;; which the token arena carries one cell past its last box. D1531: a row no
+;; page holds whose items cannot break, with rows after it, is no longer taken
+;; whole and run past the page's foot (560 lost): its items are sliced at the
+;; room and the grid stops inside the row (`bl-split-base` plus row 0), its
+;; next fragment showing their rest before row 1.
 (deftest test-a-grid-at-the-page-top-takes-one-row-anyway
   (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
         ^Cells facts (new-cells) ^Cells model (new-cells)
@@ -2624,8 +2628,8 @@
     (cells-push tokens 2000)
     (let [^I32 r (lay-grid frags links results boxes kids facts model
                            tokens 2000)]
-      (assert-eq (bsize frags r) 3200 "the start edge and one row, overflowing")
-      (assert-eq (fr-at frags r (ff-break)) 1 "and row 1 next"))))
+      (assert-eq (bsize frags r) 2000 "the start edge and row 0's slice, filling the room")
+      (assert-eq (fr-at frags r (ff-break)) 1048576 "and row 0's rest next (bl-split-base)"))))
 
 ;; ------------------------------------- grid fragmentation S4 (P4.11, D1000+)
 ;;

@@ -3253,12 +3253,85 @@ pub(crate) fn db_transformed_above(images: &mut crate::port::Cells, start: i32, 
     }
     return 0;
 }
-pub fn db_link_clip(images: &mut crate::port::Cells, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, borders: &mut crate::port::Cells, p: i32, mut out: &mut crate::port::Cells, at: i32) -> i32 {
+pub(crate) fn db_link_x(images: &mut crate::port::Cells, hp: i32, x: i32, y: i32) -> i32 {
+    return (((((crate::port::cells_at(images, hp + 1) as i64) * (x as i64)) + ((crate::port::cells_at(images, hp + 3) as i64) * (y as i64))) / (65536 as i64)) as i32) + crate::port::cells_at(images, hp + 5);
+}
+pub(crate) fn db_link_y(images: &mut crate::port::Cells, hp: i32, x: i32, y: i32) -> i32 {
+    return (((((crate::port::cells_at(images, hp + 2) as i64) * (x as i64)) + ((crate::port::cells_at(images, hp + 4) as i64) * (y as i64))) / (65536 as i64)) as i32) + crate::port::cells_at(images, hp + 6);
+}
+pub(crate) fn db_link_map(images: &mut crate::port::Cells, hp: i32, mut out: &mut crate::port::Cells, at: i32) -> i32 {
+    let x: i32 = crate::port::cells_at(out, at);
+    let y: i32 = crate::port::cells_at(out, at + 1);
+    let x2: i32 = x + crate::port::cells_at(out, at + 2);
+    let y2: i32 = y + crate::port::cells_at(out, at + 3);
+    let ax: i32 = db_link_x(images, hp, x, y);
+    let ay: i32 = db_link_y(images, hp, x, y);
+    let bx: i32 = db_link_x(images, hp, x2, y);
+    let by: i32 = db_link_y(images, hp, x2, y);
+    let cx: i32 = db_link_x(images, hp, x, y2);
+    let cy: i32 = db_link_y(images, hp, x, y2);
+    let dx: i32 = db_link_x(images, hp, x2, y2);
+    let dy: i32 = db_link_y(images, hp, x2, y2);
+    let mut lx: i32 = ax;
+    let mut ly: i32 = ay;
+    let mut hx: i32 = ax;
+    let mut hy: i32 = ay;
+    if bx < lx {
+        lx = bx;
+    }
+    if cx < lx {
+        lx = cx;
+    }
+    if dx < lx {
+        lx = dx;
+    }
+    if bx > hx {
+        hx = bx;
+    }
+    if cx > hx {
+        hx = cx;
+    }
+    if dx > hx {
+        hx = dx;
+    }
+    if by < ly {
+        ly = by;
+    }
+    if cy < ly {
+        ly = cy;
+    }
+    if dy < ly {
+        ly = dy;
+    }
+    if by > hy {
+        hy = by;
+    }
+    if cy > hy {
+        hy = cy;
+    }
+    if dy > hy {
+        hy = dy;
+    }
+    crate::port::cells_set(out, at, lx);
+    crate::port::cells_set(out, at + 1, ly);
+    crate::port::cells_set(out, at + 2, hx - lx);
+    crate::port::cells_set(out, at + 3, hy - ly);
+    return 1;
+}
+pub fn db_link_clip(images: &mut crate::port::Cells, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, borders: &mut crate::port::Cells, p: i32, mut out: &mut crate::port::Cells, at: i32, xform: i32) -> i32 {
+    // D1532: with `xform` 1 a transformed box no longer ends the walk:
+    // its own clips cut the rectangle in its space, then its matrix
+    // maps the rectangle to its bounds in its parent's (`db-link-map`),
+    // and the walk goes on; a `clip-path`, whose bounds are recorded in
+    // the page's space, cuts it once every transform is applied. With
+    // `xform` 0 (a document with a foreignObject, whose links the
+    // emitter maps itself) the walk stops there, as D1529's did.
     let start: i32 = ov_start(images);
     if start < 0 {
         return 1;
     }
     let rect: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let late: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let n: i32 = crate::port::cells_at(images, start);
     let hcs: i32 = hc_start(images);
     let page: i32 = rd_fp_at(placed, p, rd_fp_page());
@@ -3279,14 +3352,19 @@ pub fn db_link_clip(images: &mut crate::port::Cells, placed: &mut crate::port::C
             if crate::port::cells_at(images, hp) == 2 {
                 return 0;
             }
-            if crate::port::cells_at(images, hp) == 1 {
+            if (xform == 0) && (crate::port::cells_at(images, hp) == 1) {
                 return 1;
             }
         }
         if hcs >= 0 {
             crate::port::cells_drop(rect, 0);
             if db_clip_path_bounds(images, start, hcs, placed, ancestor, page, rect) == 1 {
-                if (moved < 0) || (db_transformed_above(images, start, placed, frags, ancestor, p) == 0) {
+                if xform == 1 {
+                    crate::port::cells_push(late, crate::port::cells_at(rect, 0));
+                    crate::port::cells_push(late, crate::port::cells_at(rect, 1));
+                    crate::port::cells_push(late, crate::port::cells_at(rect, 2));
+                    crate::port::cells_push(late, crate::port::cells_at(rect, 3));
+                } else if (moved < 0) || (db_transformed_above(images, start, placed, frags, ancestor, p) == 0) {
                     if rd_link_clip_axis(out, at, crate::port::cells_at(rect, 0), crate::port::cells_at(rect, 2)) == 0 {
                         return 0;
                     }
@@ -3309,8 +3387,23 @@ pub fn db_link_clip(images: &mut crate::port::Cells, placed: &mut crate::port::C
                 return 0;
             }
         }
+        if hp >= 0 {
+            if crate::port::cells_at(images, hp) == 1 {
+                db_link_map(images, hp, out, at);
+            }
+        }
         ancestor = ov_cell(images, start, ancestor, 4);
         depth += 1;
+    }
+    let mut j: i32 = 0;
+    while j < crate::port::cells_len(late) {
+        if rd_link_clip_axis(out, at, crate::port::cells_at(late, j), crate::port::cells_at(late, j + 2)) == 0 {
+            return 0;
+        }
+        if rd_link_clip_axis(out, at + 1, crate::port::cells_at(late, j + 1), crate::port::cells_at(late, j + 3)) == 0 {
+            return 0;
+        }
+        j += 4;
     }
     return 1;
 }

@@ -2236,8 +2236,8 @@ public static class Blocklayouttest {
         }
         nome.Port.CellsPush(tokens, 2000);
         int r = LayGrid(frags, links, results, boxes, kids, facts, model, tokens, 2000);
-        nome.Port.AssertEq(Bsize(frags, r), 3200, "the start edge and one row, overflowing");
-        nome.Port.AssertEq(Fragment.FrAt(frags, r, Fragment.FfBreak()), 1, "and row 1 next");
+        nome.Port.AssertEq(Bsize(frags, r), 2000, "the start edge and row 0's slice, filling the room");
+        nome.Port.AssertEq(Fragment.FrAt(frags, r, Fragment.FfBreak()), 1048576, "and row 0's rest next (bl-split-base)");
     }
     [Xunit.Fact]
     public static void TestAGridRowCombinesEveryItemsBreakBefore() {

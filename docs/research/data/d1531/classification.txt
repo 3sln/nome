@@ -1,0 +1,97 @@
+D1531/D1532 inventory: kin/scripts/remote-gates --inventory --base main --pdfs, run 48161072248,
+main 55488878 vs this tree rebased on it (every tracked test/ HTML, 200 small documents, books
+3-192, 100 SVG invoices; 1,799 inputs; the four hosts agree on every PDF, none unbalanced).
+57 inputs changed, every one classified below; 1,742 byte-identical (no small document, book
+or invoice changed).
+
+Method per input (scratchpad classify.py / vdiff.py / vpix.py / v3.py): qpdf --json both PDFs;
+page counts; each page's decoded content streams compared as text and as a multiset of
+operator lines ("REORDERED(same ops)" = the same operators in another order); each page's
+/Link /Rect set; both rasterised with pdftoppm at 48 and at 96 dpi and compared byte for byte;
+where a raster differs, the differing pixels' colours and box, and the same box in local
+headless Chrome's print of the same file (colour classes; v3.py counts the differing pixels
+whose before or after class equals Chrome's).
+
+A. 53 inputs: paint order only (D1532). The same operators per page in another order (flex
+   and grid items now painted after the block backgrounds, atomically), no /Link change, the
+   rasters byte-identical at 48 and 96 dpi: nothing of an item overlaps a later block there.
+B. test/acceptance/layoutmathinput/values.html: paint order (D1532), the same operators,
+   4,800 pixels differ at 96 dpi in one 160x45px box (x 0-159, y 3206-3250) where flex items'
+   blue children were under red: of those pixels after = Chrome for 4,320, before for 480 --
+   correct.
+C. test/wpt/css/css-page/margin-boxes/dimensions-001-print-ref.html: paint order (D1532), the
+   same operators; one pixel at 96 dpi (100,300) 0x212121 -> 0x202020, two fills' antialiased
+   corners composed in the other order -- correct (the order is Appendix E's), invisible.
+   test/reftests/anonymous-items/basic.html: the same operators; 48 dpi differs by 2 bytes, 96
+   dpi identical -- the same antialias composition; reftest PASS.
+D. test/acceptance/htmlclipinput/values.html: D1531's empty clip, page 5 (index 4) only: its
+   `clip-path: inset(75%)` case drew the 400x400px probe UNCLIPPED (an empty basic shape left
+   no clip path); now nothing is drawn: 160,000 pixels, after = Chrome for 159,703 of them
+   (Chrome's page edge antialias the rest); the stream gains the clip point's two operators.
+No input's /Link rectangles changed (no tracked input has a link under a transform or in an
+empty clip shape); no page count changed.
+
+The first inventory of this work (run 48155000531, before the double-paint guard) had 61
+changed: its extra raster changes were items drawn twice (positioned/transformed items made
+inline-blocks also painted at step 8, a floated flex item also painted as a float: doubled
+dotted leaders in catalog-price-list, and eleven more), fixed in D1532 and guarded by three
+control rows and mutants M16/M17.
+
+Per input:
+test/acceptance/htmlclipinput/values.html pages 23->23 streams DIFFER raster DIFFERS pages [4] bytes 80097 links identical
+test/acceptance/layout-math-register.html pages 1->1 streams REORDERED(same ops) raster identical links identical
+test/acceptance/layoutmathinput/values.html pages 1->1 streams REORDERED(same ops) raster DIFFERS pages [0] bytes 2400 links identical
+test/acceptance/product-grid.html pages 1->1 streams REORDERED(same ops) raster identical links identical
+test/chromediff/badge-conference.html pages 1->1 streams REORDERED(same ops) raster identical links identical
+test/chromediff/catalog-grid-cards.html pages 1->1 streams REORDERED(same ops) raster identical links identical
+test/chromediff/catalog-price-list.html pages 1->1 streams REORDERED(same ops) raster identical links identical
+test/chromediff/catalog-product-detail.html pages 1->1 streams REORDERED(same ops) raster identical links identical
+test/chromediff/certificate-completion.html pages 1->1 streams REORDERED(same ops) raster identical links identical
+test/chromediff/form-application.html pages 1->1 streams REORDERED(same ops) raster identical links identical
+test/chromediff/form-tax-boxes.html pages 1->1 streams REORDERED(same ops) raster identical links identical
+test/chromediff/fw-flex-wrap-gap.html pages 1->1 streams REORDERED(same ops) raster identical links identical
+test/chromediff/fw-hero-centered.html pages 1->1 streams REORDERED(same ops) raster identical links identical
+test/chromediff/fw-navbar-cards.html pages 1->1 streams REORDERED(same ops) raster identical links identical
+test/chromediff/fw-pricing.html pages 1->1 streams REORDERED(same ops) raster identical links identical
+test/chromediff/fw-tailwind-utilities.html pages 1->1 streams REORDERED(same ops) raster identical links identical
+test/chromediff/invoice-bootstrap.html pages 1->1 streams REORDERED(same ops) raster identical links identical
+test/chromediff/invoice-grid-totals.html pages 1->1 streams REORDERED(same ops) raster identical links identical
+test/chromediff/invoice-tailwind.html pages 1->1 streams REORDERED(same ops) raster identical links identical
+test/chromediff/label-sheet.html pages 1->1 streams REORDERED(same ops) raster identical links identical
+test/chromediff/label-shipping.html pages 1->1 streams REORDERED(same ops) raster identical links identical
+test/chromediff/report-cover-page.html pages 2->2 streams REORDERED(same ops) raster identical links identical
+test/chromediff/report-figures.html pages 1->1 streams REORDERED(same ops) raster identical links identical
+test/chromediff/report-kpi-flex.html pages 1->1 streams REORDERED(same ops) raster identical links identical
+test/chromediff/repro/first-line-flex.html pages 1->1 streams REORDERED(same ops) raster identical links identical
+test/chromediff/repro/flex-in-flex-max-content.html pages 1->1 streams REORDERED(same ops) raster identical links identical
+test/chromediff/repro/flex-item-max-content.html pages 1->1 streams REORDERED(same ops) raster identical links identical
+test/chromediff/repro/flex-nested-definite.html pages 1->1 streams REORDERED(same ops) raster identical links identical
+test/chromediff/repro/flex-shorthand-zero-basis.html pages 1->1 streams REORDERED(same ops) raster identical links identical
+test/chromediff/repro/grid-auto-justify-start.html pages 1->1 streams REORDERED(same ops) raster identical links identical
+test/chromediff/repro/grid-flex-wrapped-pct-image.html pages 1->1 streams REORDERED(same ops) raster identical links identical
+test/chromediff/repro/grid-item-flex-grow.html pages 1->1 streams REORDERED(same ops) raster identical links identical
+test/chromediff/repro/grid-min-height.html pages 1->1 streams REORDERED(same ops) raster identical links identical
+test/chromediff/repro/grid-minmax-fr.html pages 1->1 streams REORDERED(same ops) raster identical links identical
+test/chromediff/repro/grid-stretched-flex-column.html pages 1->1 streams REORDERED(same ops) raster identical links identical
+test/chromediff/repro/pct-block-min-content.html pages 1->1 streams REORDERED(same ops) raster identical links identical
+test/chromediff/resume-timeline.html pages 1->1 streams REORDERED(same ops) raster identical links identical
+test/chromediff/spec-sheet.html pages 1->1 streams REORDERED(same ops) raster identical links identical
+test/chromediff/statement-bank.html pages 1->1 streams REORDERED(same ops) raster identical links identical
+test/chromediff/statement-utility.html pages 1->1 streams REORDERED(same ops) raster identical links identical
+test/chromediff/ticket-boarding-pass.html pages 1->1 streams REORDERED(same ops) raster identical links identical
+test/chromediff/ticket-event.html pages 1->1 streams REORDERED(same ops) raster identical links identical
+test/driver/render/doc.html pages 11->11 streams REORDERED(same ops) raster identical links identical
+test/reftests/anonymous-items/basic.html pages 1->1 streams REORDERED(same ops) raster DIFFERS pages [0] bytes 2 links identical
+test/reftests/float-pictures/basic.html pages 1->1 streams REORDERED(same ops) raster identical links identical
+test/reftests/replaced-in-atomic/basic.html pages 1->1 streams REORDERED(same ops) raster identical links identical
+test/textcomplete/tall-flex-row-backgrounds.html pages 7->7 streams REORDERED(same ops) raster identical links identical
+test/textcomplete/tall-grid-row-between.html pages 6->6 streams REORDERED(same ops) raster identical links identical
+test/wpt/css/css-break/flexbox/multi-line-row-flex-fragmentation-081a-print.html pages 2->2 streams REORDERED(same ops) raster identical links identical
+test/wpt/css/css-break/flexbox/multi-line-row-flex-fragmentation-082a-print.html pages 2->2 streams REORDERED(same ops) raster identical links identical
+test/wpt/css/css-break/flexbox/single-line-column-flex-fragmentation-065-print.html pages 2->2 streams REORDERED(same ops) raster identical links identical
+test/wpt/css/css-grid/grid-fragmentation-between-rows-001-print-ref.tentative.html pages 2->2 streams REORDERED(same ops) raster identical links identical
+test/wpt/css/css-grid/grid-fragmentation-between-rows-001-print.tentative.html pages 2->2 streams REORDERED(same ops) raster identical links identical
+test/wpt/css/css-multicol/baseline-000.html pages 1->1 streams REORDERED(same ops) raster identical links identical
+test/wpt/css/css-page/margin-boxes/auto-margins-001-print-ref.html pages 1->1 streams REORDERED(same ops) raster identical links identical
+test/wpt/css/css-page/margin-boxes/dimensions-001-print-ref.html pages 1->1 streams REORDERED(same ops) raster DIFFERS pages [0] bytes 3 links identical
+test/wpt/css/css-writing-modes/flexbox_align-items-stretch-writing-modes.html pages 1->1 streams REORDERED(same ops) raster identical links identical

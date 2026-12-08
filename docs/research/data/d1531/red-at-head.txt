@@ -1,0 +1,216 @@
+D1531/D1532 fixtures: main b4dc3cb2 (probe-main), this change (probe-new), local headless
+Chrome (--print-to-pdf). Layout and paint fixtures: rasterised at 96 dpi, the colour runs
+(B blue, G lime, R red, K dark) down the x columns named, per page; @page 300px x 200px
+margin 20px unless marked BIG (400px x 200px, margin 0). Links: each page's /Link /Rect in pt
+(Chrome rounds to 0.75pt).
+
+== grids and flex rows (D1531, B25 leftovers (2)); x = 70, 170
+.b{background:blue}.g{background:lime}.r{background:red}|||<div style="height:100px;display:grid;grid-template-columns:100px 100px;grid-template-rows:auto 20px"><div class=b style="height:350px"></div><div class=g style="grid-row:span 2"></div><div class=r></div></div>
+  probe-main p1: x70[B20-200] x170[G20-180] | p2: x70[R60-80] x170[G20-80]
+  probe-new p1: x70[B20-180] x170[G20-180] | p2: x70[B20-180] x170[G20-180] | p3: x70[B20-50 R50-70] x170[G20-70]
+  chrome p1: x70[B20-180] x170[G20-180] | p2: x70[B20-180] x170[G20-180] | p3: x70[B20-50 R50-70] x170[G20-70]
+.b{background:blue}.g{background:lime}.r{background:red}|||<div style="height:100px;display:grid;grid-template-columns:100px 100px;grid-template-rows:auto 20px"><div class=b style="height:350px"></div><div class=g style="grid-row:span 2"></div><div class=r></div></div><p class=r>x</p>
+  probe-main p1: x70[B20-120 R120-160 B160-200] x170[G20-120 R120-160 G160-180] | p2: x70[R60-80] x170[G20-80]
+  probe-new p1: x70[B20-180] x170[G20-180] | p2: x70[B20-180] x170[G20-180] | p3: x70[B20-50 R50-70] x170[G20-70]
+  chrome p1: x70[B20-180] x170[G20-180] | p2: x70[B20-180] x170[G20-180] | p3: x70[B20-50 R50-70] x170[G20-70]
+.b{background:blue}.g{background:lime}.r{background:red}|||<div style="height:100px;display:grid;grid-template-columns:100px 100px"><div class=b style="height:500px"></div><div style="align-self:start"><div class=g style="height:350px"></div></div></div>
+  probe-main p1: x70[B20-200] x170[G20-180] | p2: x70[] x170[G20-180] | p3: x70[] x170[G20-50]
+  probe-new p1: x70[B20-180] x170[G20-180] | p2: x70[B20-180] x170[G20-180] | p3: x70[B20-180] x170[G20-50] | p4: x70[B20-40] x170[]
+  chrome p1: x70[B20-180] x170[G20-180] | p2: x70[B20-180] x170[G20-180] | p3: x70[B20-180] x170[G20-50] | p4: x70[B20-40] x170[]
+.b{background:blue}.g{background:lime}.r{background:red}|||<div style="height:100px;display:grid;grid-template-columns:100px 100px;grid-template-rows:auto 20px"><div class=b style="height:350px"></div><div class=g></div><div class=r></div></div>
+  probe-main p1: x70[B20-200] x170[G20-200] | p2: x70[R20-40] x170[]
+  probe-new p1: x70[B20-180] x170[G20-180] | p2: x70[B20-180] x170[G20-180] | p3: x70[B20-50 R50-70] x170[G20-50]
+  chrome p1: x70[B20-180] x170[G20-180] | p2: x70[B20-180] x170[G20-180] | p3: x70[B20-50 R50-70] x170[G20-50]
+.b{background:blue}.g{background:lime}.r{background:red}|||<div style="display:grid;grid-template-columns:100px 100px;grid-template-rows:auto 20px"><div class=b style="height:350px"></div><div class=g style="grid-row:span 2"></div><div class=r></div></div>
+  probe-main p1: x70[B20-200] x170[G20-180] | p2: x70[R20-40] x170[G20-40]
+  probe-new p1: x70[B20-180] x170[G20-180] | p2: x70[B20-180] x170[G20-180] | p3: x70[B20-50 R50-70] x170[G20-70]
+  chrome p1: x70[B20-180] x170[G20-180] | p2: x70[B20-180] x170[G20-180] | p3: x70[B20-50 R50-70] x170[G20-70]
+.b{background:blue}.g{background:lime}.r{background:red}|||<div style="height:100px;display:flex"><div class=b style="height:500px;width:100px"></div><div style="align-self:flex-start;width:100px"><div class=g style="height:350px"></div></div></div>
+  probe-main p1: x70[B20-180] x170[G20-180] | p2: x70[B20-180] x170[G20-180] | p3: x70[B20-180] x170[G20-50] | p4: x70[B20-40] x170[]
+  probe-new p1: x70[B20-180] x170[G20-180] | p2: x70[B20-180] x170[G20-180] | p3: x70[B20-180] x170[G20-50] | p4: x70[B20-40] x170[]
+  chrome p1: x70[B20-180] x170[G20-180] | p2: x70[B20-180] x170[G20-180] | p3: x70[B20-180] x170[G20-50] | p4: x70[B20-40] x170[]
+.b{background:blue}.g{background:lime}.r{background:red}|||<div style="display:flex"><div class=b style="height:500px;width:100px"></div><div style="align-self:flex-start;width:100px"><div class=g style="height:350px"></div></div></div>
+  probe-main p1: x70[B20-200] x170[G20-180] | p2: x70[] x170[G20-180] | p3: x70[] x170[G20-50]
+  probe-new p1: x70[B20-180] x170[G20-180] | p2: x70[B20-180] x170[G20-180] | p3: x70[B20-180] x170[G20-50] | p4: x70[B20-40] x170[]
+  chrome p1: x70[B20-180] x170[G20-180] | p2: x70[B20-180] x170[G20-180] | p3: x70[B20-180] x170[G20-50] | p4: x70[B20-40] x170[]
+.b{background:blue}.g{background:lime}.r{background:red}|||<div style="display:grid;grid-template-columns:100px 100px"><div class=b style="height:500px"></div><div style="align-self:start"><div class=g style="height:350px"></div></div></div>
+  probe-main p1: x70[B20-200] x170[G20-180] | p2: x70[] x170[G20-180] | p3: x70[] x170[G20-50]
+  probe-new p1: x70[B20-180] x170[G20-180] | p2: x70[B20-180] x170[G20-180] | p3: x70[B20-180] x170[G20-50] | p4: x70[B20-40] x170[]
+  chrome p1: x70[B20-180] x170[G20-180] | p2: x70[B20-180] x170[G20-180] | p3: x70[B20-180] x170[G20-50] | p4: x70[B20-40] x170[]
+.b{background:blue}.g{background:lime}.r{background:red}|||<div style="display:grid;grid-template-columns:100px 100px"><div class=b style="height:350px"></div><div class=g></div></div>
+  probe-main p1: x70[B20-180] x170[G20-180] | p2: x70[B20-180] x170[G20-180] | p3: x70[B20-50] x170[G20-50]
+  probe-new p1: x70[B20-180] x170[G20-180] | p2: x70[B20-180] x170[G20-180] | p3: x70[B20-50] x170[G20-50]
+  chrome p1: x70[B20-180] x170[G20-180] | p2: x70[B20-180] x170[G20-180] | p3: x70[B20-50] x170[G20-50]
+== bands and spans (D1431/D1457 rows changed by D1531), BIG; x = 50, 150
+.b{background:blue}.r{background:red}.g{background:lime}|||<div style="display:grid;grid-template-columns:100px 100px"><div class=b style="grid-row:1/span 2;grid-column:1;height:250px"></div><div class=r style="grid-row:1;grid-column:2;height:210px"></div><div class=g style="grid-row:2;grid-column:2;height:300px"></div><div class=b style="grid-row:3;grid-column:1;height:20px"></div></div>
+  probe-main p1: x50[B0-200] x150[R0-200] | p2: x50[] x150[G0-200] | p3: x50[B0-20] x150[]
+  probe-new p1: x50[B0-200] x150[R0-200] | p2: x50[B0-50] x150[R0-10 G10-200] | p3: x50[B110-130] x150[G0-110]
+  chrome p1: x50[B0-200] x150[R0-200] | p2: x50[B0-50] x150[R0-10 G10-200] | p3: x50[B110-130] x150[G0-110]
+.b{background:blue}.r{background:red}.g{background:lime}|||<div style="display:grid;grid-template-columns:100px 100px"><div class=b style="grid-row:1/span 2;grid-column:1;height:250px"></div><div class=r style="grid-row:1;grid-column:2;height:210px"></div><div class=g style="grid-row:2;grid-column:2;height:100px"></div><div class=b style="grid-row:3;grid-column:1;height:20px"></div></div>
+  probe-main p1: x50[B0-200] x150[R0-200] | p2: x50[B100-120] x150[G0-100]
+  probe-new p1: x50[B0-200] x150[R0-200] | p2: x50[B0-50 B110-130] x150[R0-10 G10-110]
+  chrome p1: x50[B0-200] x150[R0-200] | p2: x50[B0-50 B110-130] x150[R0-10 G10-110]
+.b{background:blue}.r{background:red}.g{background:lime}|||<div style="display:grid;grid-template-rows:minmax(0,150px) minmax(100px,auto)"><div class=b style="height:250px"></div><div class=r style="height:300px"></div></div>
+  probe-main p1: x50[B0-150 R150-200] x150[B0-150 R150-200] | p2: x50[R0-200] x150[R0-200] | p3: x50[R0-50] x150[R0-50]
+  probe-new p1: x50[B0-150 R150-200] x150[B0-150 R150-200] | p2: x50[R0-200] x150[R0-200] | p3: x50[R0-50] x150[R0-50]
+  chrome p1: x50[B0-150 R150-200] x150[B0-150 R150-200] | p2: x50[R0-200] x150[R0-200] | p3: x50[R0-50] x150[R0-50]
+.b{background:blue}.r{background:red}.g{background:lime}|||<div style="display:grid;grid-template-columns:100px 100px"><div class=b style="grid-row:1/span 3;grid-column:1;height:400px"></div><div class=r style="grid-row:1;grid-column:2;height:250px"></div><div class=g style="grid-row:2;grid-column:2;height:10px"></div><div class=g style="grid-row:3;grid-column:2;height:10px"></div><div class=r sty
+  probe-main p1: x50[B0-200] x150[R0-200] | p2: x50[R20-40] x150[G0-20]
+  probe-new p1: x50[B0-200] x150[R0-200] | p2: x50[B0-200] x150[R0-50 G50-70] | p3: x50[R0-20] x150[]
+  chrome p1: x50[B0-200] x150[R0-200] | p2: x50[B0-200] x150[R0-50 G93-103 G147-157] | p3: x50[R0-20] x150[]
+.b{background:blue}.r{background:red}.g{background:lime}|||<div style="display:grid;grid-template-columns:100px 100px"><div class=b style="grid-row:1/span 2;grid-column:1;height:250px"></div><div class=r style="grid-row:1;grid-column:2;height:210px"></div><div class=r style="grid-row:2;grid-column:2;height:300px"></div><div class=g style="grid-row:3;grid-column:1;height:20px"></div></div>
+  probe-main p1: x50[B0-200] x150[R0-200] | p2: x50[] x150[R0-200] | p3: x50[G0-20] x150[]
+  probe-new p1: x50[B0-200] x150[R0-200] | p2: x50[B0-50] x150[R0-200] | p3: x50[G110-130] x150[R0-110]
+  chrome p1: x50[B0-200] x150[R0-200] | p2: x50[B0-50] x150[R0-200] | p3: x50[G110-130] x150[R0-110]
+.b{background:blue}.r{background:red}.g{background:lime}|||<div style="display:grid;grid-template-columns:100px 100px;grid-template-rows:minmax(0,150px)"><div class=b style="grid-row:1/span 3;grid-column:1;height:400px"></div><div class=r style="grid-row:1;grid-column:2;height:250px"></div><div class=g style="grid-row:2;grid-column:2;height:100px"></div><div class=g style="grid-row:3;grid-column:2
+  probe-main p1: x50[B0-200] x150[R0-150 G150-200] | p2: x50[R10-30] x150[G0-10]
+  probe-new p1: x50[B0-200] x150[R0-150 G150-200] | p2: x50[B0-200] x150[G0-10] | p3: x50[R0-20] x150[]
+  chrome p1: x50[B0-200] x150[R0-150 G150-200] | p2: x50[B0-200] x150[G0-50 G195-200] | p3: x50[R150-170] x150[G0-5]
+.b{background:blue}.r{background:red}.g{background:lime}|||<div style="display:grid;grid-template-columns:100px 100px"><div class=b style="grid-row:1/span 2;grid-column:1;height:250px"></div><div class=r style="grid-row:1;grid-column:2;height:210px"></div><div style="grid-row:2;grid-column:2"><div class=g style="height:150px"></div><div class=g style="height:150px"></div></div><div class=b style="
+  probe-main p1: x50[B0-200] x150[R0-200] | p2: x50[] x150[G0-200] | p3: x50[B100-120] x150[G0-100]
+  probe-new p1: x50[B0-200] x150[R0-200] | p2: x50[B0-50] x150[R0-10 G10-200] | p3: x50[B110-130] x150[G0-110]
+  chrome p1: x50[B0-200] x150[R0-200] | p2: x50[B0-50] x150[R0-10 G10-200] | p3: x50[B110-130] x150[G0-110]
+.b{background:blue}.r{background:red}.g{background:lime}|||<div style="display:flex;flex-direction:column"><div class=b style="height:150px"></div><div style="flex-basis:10px;min-height:0"><div class=r style="height:150px"></div><div class=r style="height:150px"></div></div><div class=g style="height:100px"></div></div>
+  probe-main p1: x50[B0-150 R150-200] | p2: x50[R0-200] | p3: x50[R0-10 G10-110]
+  probe-new p1: x50[B0-150 R150-200] | p2: x50[R0-200] | p3: x50[R0-10 G10-110]
+  chrome p1: x50[B0-150 R150-200] | p2: x50[R0-200] | p3: x50[R0-50 G50-150]
+== columns (D1531, B25 leftovers (1)); x = 70, 20
+.b{background:blue}.g{background:lime}.r{background:red}|||<div style="height:100px;display:flex;flex-direction:column"><div style="height:50px"><div class=b style="height:350px"></div></div><div class=r style="height:20px;flex:none"></div></div><p class=g>x</p>
+  probe-main p1: x70[B20-120 G120-160 B160-180] x20[B20-120 G120-160 B160-180] | p2: x70[B20-180] x20[B20-180] | p3: x70[B20-50 R70-90] x20[B20-50 R70-90]
+  probe-new p1: x70[B20-70 R70-90 B90-180] x20[B20-70 R70-90 B90-135 ?135-136 B136-145 ?145-146 B146-180] | p2: x70[B20-180] x20[B20-180] | p3: x70[B20-50] x20[B20-50]
+  chrome p1: x70[B20-70 R70-90 B90-180] x20[B20-70 R70-90 B90-134 ?134-136 B136-144 K144-145 B145-180] | p2: x70[B20-180] x20[B20-180] | p3: x70[B20-50] x20[B20-50]
+.b{background:blue}.g{background:lime}.r{background:red}|||<div style="display:flex;flex-direction:column"><div style="height:50px"><div class=b style="height:350px"></div></div><div class=r style="height:20px;flex:none"></div></div><p class=g>x</p>
+  probe-main p1: x70[B20-90 G90-130 B130-180] x20[B20-90 G90-130 B130-180] | p2: x70[B20-180] x20[B20-180] | p3: x70[B20-50 R70-90] x20[B20-50 R70-90]
+  probe-new p1: x70[B20-70 R70-90 B90-180] x20[B20-70 R70-90 B90-105 ?105-106 B106-115 ?115-116 B116-180] | p2: x70[B20-180] x20[B20-180] | p3: x70[B20-50] x20[B20-50]
+  chrome p1: x70[B20-70 R70-90 B90-180] x20[B20-70 R70-90 B90-104 ?104-106 B106-114 K114-115 B115-180] | p2: x70[B20-180] x20[B20-180] | p3: x70[B20-50] x20[B20-50]
+.b{background:blue}.g{background:lime}.r{background:red}|||<div style="height:100px;display:flex;flex-direction:column"><div style="height:50px;flex:none"><div class=b style="height:350px"></div></div><div class=r style="height:20px;flex:none"></div><div style="height:20px;flex:none"><div class=g style="height:300px"></div></div></div>
+  probe-main p1: x70[B20-180] x20[B20-180] | p2: x70[B20-180] x20[B20-180] | p3: x70[B20-50 R70-90 G90-180] x20[B20-50 R70-90 G90-180] | p4: x70[G20-180] x20[G20-180] | p5: x70[G20-70] x20[G20-70]
+  probe-new p1: x70[B20-70 R70-90 G90-180] x20[B20-70 R70-90 G90-180] | p2: x70[B20-70 G70-180] x20[B20-70 G70-180] | p3: x70[B20-50 G70-170] x20[B20-50 G70-170]
+  chrome p1: x70[B20-70 R70-90 G90-180] x20[B20-70 R70-90 G90-180] | p2: x70[G20-180] x20[G20-180] | p3: x70[G20-70] x20[G20-70]
+== paint order (D1532, B25 leftovers (3)); x = 70
+.b{background:blue}.g{background:lime}.r{background:red}|||<div style="height:100px;display:grid"><div class=b style="height:250px"></div></div><p class=r>x</p>
+  probe-main p1: x70[B20-120 R120-160 B160-180] | p2: x70[B20-110]
+  probe-new p1: x70[B20-180] | p2: x70[B20-110]
+  chrome p1: x70[B20-180] | p2: x70[B20-110]
+.b{background:blue}.g{background:lime}.r{background:red}|||<div style="display:flex"><div class=b style="height:50px;width:100px;margin-bottom:-30px"></div></div><p class=r style="height:50px"></p>
+  probe-main p1: x70[B20-40 R40-90]
+  probe-new p1: x70[B20-70 R70-90]
+  chrome p1: x70[B20-70 R70-90]
+.b{background:blue}.g{background:lime}.r{background:red}|||<div style="display:grid"><div style="height:50px;margin-bottom:-30px"><div class=b style="height:50px"></div></div></div><p class=r style="height:50px"></p>
+  probe-main p1: x70[B20-40 R40-90]
+  probe-new p1: x70[B20-70 R70-90]
+  chrome p1: x70[B20-70 R70-90]
+.b{background:blue}.g{background:lime}.r{background:red}|||<div style="display:block"><div class=b style="height:50px;margin-bottom:-30px"></div></div><p class=r style="height:50px"></p>
+  probe-main p1: x70[B20-40 R40-90]
+  probe-new p1: x70[B20-40 R40-90]
+  chrome p1: x70[B20-40 R40-90]
+.b{background:blue}.g{background:lime}.r{background:red}|||<div style="display:flex;flex-direction:column"><div class=b style="height:50px;margin-bottom:-30px"></div><div class=r style="height:50px"></div></div>
+  probe-main p1: x70[B20-40 R40-90]
+  probe-new p1: x70[B20-40 R40-90]
+  chrome p1: x70[B20-40 R40-90]
+.b{background:blue}.g{background:lime}.r{background:red}|||<div style="display:flex"><div class=b style="height:50px;width:100px"><div class=r style="height:20px;width:200px;float:left"></div></div><div class=g style="width:50px;margin-left:-60px">x</div></div>
+  probe-main p1: x70[R20-40 G40-70]
+  probe-new p1: x70[G20-70]
+  chrome p1: x70[G20-70]
+== empty clip-path shapes (D1531, B25 leftovers (12)); x = 40, 90
+.c{width:100px;height:50px;background:blue}|||<div class=c style="clip-path:inset(0 200px 0 0)"></div>
+  probe-main p1: x40[B20-70] x90[B20-70]
+  probe-new p1: x40[] x90[]
+  chrome p1: x40[] x90[]
+.c{width:100px;height:50px;background:blue}|||<div class=c style="clip-path:inset(0 100px 0 0)"></div>
+  probe-main p1: x40[B20-70] x90[B20-70]
+  probe-new p1: x40[] x90[]
+  chrome p1: x40[] x90[]
+.c{width:100px;height:50px;background:blue}|||<div class=c style="clip-path:inset(30px 0 30px 0)"></div>
+  probe-main p1: x40[B20-70] x90[B20-70]
+  probe-new p1: x40[] x90[]
+  chrome p1: x40[] x90[]
+.c{width:100px;height:50px;background:blue}|||<div class=c style="clip-path:inset(60%)"></div>
+  probe-main p1: x40[B20-70] x90[B20-70]
+  probe-new p1: x40[] x90[]
+  chrome p1: x40[] x90[]
+.c{width:100px;height:50px;background:blue}|||<div class=c style="clip-path:circle(0)"></div>
+  probe-main p1: x40[B20-70] x90[B20-70]
+  probe-new p1: x40[] x90[]
+  chrome p1: x40[] x90[]
+.c{width:100px;height:50px;background:blue}|||<div class=c style="clip-path:ellipse(0 20px)"></div>
+  probe-main p1: x40[B20-70] x90[B20-70]
+  probe-new p1: x40[] x90[]
+  chrome p1: x40[] x90[]
+.c{width:100px;height:50px;background:blue}|||<div class=c style="clip-path:polygon(0 0,50px 0,100px 0)"></div>
+  probe-main p1: x40[] x90[]
+  probe-new p1: x40[] x90[]
+  chrome p1: x40[] x90[]
+.c{width:100px;height:50px;background:blue}|||<div class=c style="clip-path:xywh(0 0 0 20px)"></div>
+  probe-main p1: x40[B20-70] x90[B20-70]
+  probe-new p1: x40[] x90[]
+  chrome p1: x40[] x90[]
+.c{width:100px;height:50px;background:blue}|||<div class=c style="clip-path:rect(0 0 20px 0)"></div>
+  probe-main p1: x40[B20-70] x90[B20-70]
+  probe-new p1: x40[] x90[]
+  chrome p1: x40[] x90[]
+.c{width:100px;height:50px;background:blue}|||<div class=c style="clip-path:inset(0 20px 0 0)"></div>
+  probe-main p1: x40[B20-70] x90[B20-70]
+  probe-new p1: x40[B20-70] x90[B20-70]
+  chrome p1: x40[B20-70] x90[B20-70]
+.c{width:100px;height:50px;background:blue}|||<div class=c style="clip-path:inset(0 50px 0 60px round 10px)"></div>
+  probe-main p1: x40[B20-70] x90[B20-70]
+  probe-new p1: x40[] x90[]
+  chrome p1: x40[] x90[]
+.c{width:100px;height:50px;background:blue}|||<div class=c style="clip-path:path('M0 0 L50 0 L90 0 Z')"></div>
+  probe-main p1: x40[] x90[]
+  probe-new p1: x40[] x90[]
+  chrome p1: x40[] x90[]
+.c{width:100px;height:50px;background:blue}|||<div class=c style="clip-path:inset(0 200px 0 0) border-box"></div>
+  probe-main p1: x40[B20-70] x90[B20-70]
+  probe-new p1: x40[] x90[]
+  chrome p1: x40[] x90[]
+== links (D1531 empty shapes, D1532 transforms)
+.c{width:100px;clip-path:inset(0 200px 0 0);white-space:nowrap}|||<div class=c><a href="https://e.test/a">XXXXXXXXXX</a></div>
+  main      p0[15 111.62109375 115.078125 128.37890625]
+  new       p0[]
+     chrome p0[]
+.c{width:100px;clip-path:circle(0);white-space:nowrap}|||<div class=c><a href="https://e.test/a">XXXXXXXXXX</a></div>
+  main      p0[15 111.62109375 115.078125 128.37890625]
+  new       p0[]
+     chrome p0[]
+.c{width:100px;clip-path:inset(0 100px 0 0);white-space:nowrap}|||<div class=c><a href="https://e.test/a">XXXXXXXXXX</a></div>
+  main      p0[15 111.62109375 115.078125 128.37890625]
+  new       p0[]
+     chrome p0[]
+.c{width:100px;white-space:nowrap}|||<div class=c><a href="https://e.test/a">XXXXXXXXXX</a></div>
+  main      p0[15 111.62109375 115.078125 128.37890625]
+  new       p0[15 111.62109375 115.078125 128.37890625]
+     chrome p0[15.00 111.75 114.75 129.00]
+.c{width:100px;white-space:nowrap}|||<div style="transform:translateX(20px)"><div class=c><a href="https://e.test/a">XXXXXXXXXX</a></div></div>
+  main      p0[15 111.62109375 115.078125 128.37890625]
+  new       p0[30 111.62109375 130.078125 128.37890625]
+     chrome p0[28.93 113.41 121.55 129.43]
+.c{width:100px;white-space:nowrap}|||<div style="transform:translate(20px,10px)"><div class=c><a href="https://e.test/a">XXX</a></div></div>
+  main      p0[15 111.62109375 45.0234375 128.37890625]
+  new       p0[30 104.12109375 60.0234375 120.87890625]
+     chrome p0[28.93 106.45 56.79 122.46]
+.c{width:100px;white-space:nowrap}|||<div style="transform:scale(2);transform-origin:0 0"><div class=c><a href="https://e.test/a">XXX</a></div></div>
+  main      p0[15 111.62109375 45.0234375 128.37890625]
+  new       p0[15 88.2421875 75.046875 121.7578125]
+     chrome p0[15.00 104.00 55.00 127.00]
+.c{width:100px;white-space:nowrap}|||<div style="transform:rotate(90deg);transform-origin:0 0;margin-left:100px"><div class=c><a href="https://e.test/a">XXX</a></div></div>
+  main      p0[90 111.62109375 120.0234375 128.37890625]
+  new       p0[66.62109375 104.9765625 83.37890625 135]
+     chrome p0[66.75 105.00 84.00 135.00]
+.c{width:100px;white-space:nowrap}|||<div style="transform:rotate(45deg)"><div class=c><a href="https://e.test/a">XXX</a></div></div>
+  main      p0[15 111.62109375 45.0234375 128.37890625]
+  new       p0[]
+     chrome p0[]
+.c{width:100px;white-space:nowrap;overflow:hidden}|||<div style="transform:translateX(20px)"><div class=c><a href="https://e.test/a">XXXXXXXXXX</a></div></div>
+  main      p0[15 111.62109375 90 128.37890625]
+  new       p0[30 111.62109375 105 128.37890625]
+     chrome p0[28.93 113.41 98.57 129.43]
+.c{width:100px;white-space:nowrap}|||<div style="overflow:hidden;width:100px"><div style="transform:translateX(20px)"><div class=c><a href="https://e.test/a">XXXXXXXXXX</a></div></div></div>
+  main      p0[15 111.62109375 115.078125 128.37890625]
+  new       p0[30 111.62109375 90 128.37890625]
+     chrome p0[30.00 111.75 90.00 129.00]
+.c{width:100px;white-space:nowrap;transform:translateX(20px)}|||<div class=c><a href="https://e.test/a">XXX</a></div>
+  main      p0[15 111.62109375 45.0234375 128.37890625]
+  new       p0[30 111.62109375 60.0234375 128.37890625]
+     chrome p0[30.00 111.75 60.00 129.00]

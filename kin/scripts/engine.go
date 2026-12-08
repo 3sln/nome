@@ -1021,7 +1021,7 @@ func main() {
         check("slice: one a fresh page holds still moves whole",blue(img,1)+" | "+red(img,1)+" | "+sliced(img),"0,0,25600,9600 | 0,9600,25600,3200 | 0")
         flex:=`<div style="display:flex"><div class=b style="width:50px"></div><div style="flex:1"><div style="height:300px"></div><div class=r style="height:20px"></div></div></div><p class=b style="height:10px"></p>`
         check("flex split: a one-line row's items break in parallel",red(flex,1),"3200,6400,22400,1280")
-        check("flex split: a stretched item fills each page's part of the line",blue(flex,0)+" | "+blue(flex,1),"0,0,3200,12800 | 0,0,3200,7680 0,7680,25600,640")
+        check("flex split: a stretched item fills each page's part of the line",blue(flex,0)+" | "+blue(flex,1),"0,0,3200,12800 | 0,7680,25600,640 0,0,3200,7680")
         check("flex split: and the row takes two pages, not one",pages(flex),"2")
         grid:=`<div style="display:grid;grid-template-columns:50px 1fr"><div class=b><div style="height:150px"></div></div><div><div style="height:300px"></div><div class=r style="height:20px"></div></div></div>`
         check("grid split: a row taller than the page breaks inside its items",red(grid,1),"3200,6400,22400,1280")
@@ -1471,7 +1471,14 @@ func main() {
         // as finished there and was nought tall (D1452) or painted again on
         // page three (before D1452).
         g9:=`<div style="display:grid;grid-template-columns:100px 100px"><div class=b style="grid-row:1/span 2;grid-column:1;height:250px"></div><div class=r style="grid-row:1;grid-column:2;height:210px"></div><div class=r style="grid-row:2;grid-column:2;height:300px"></div><div class=g style="grid-row:3;grid-column:1;height:20px"></div></div>`
-        check("D1431 bounded grid: a spanning item beside a row past the room",all(g9),"3 p0[b 0,0,6400,16000][r 6400,0,6400,13440][g ] p1[b 0,0,6400,0][r 6400,0,6400,0 6400,0,6400,19200][g ] p2[b 0,0,6400,0][r 6400,0,6400,0][g 0,0,6400,1280] sliced 0")
+        check("D1431 bounded grid: a spanning item beside a row past the room",all(g9),"3 p0[b 0,0,6400,16000][r 6400,0,6400,13440][g ] p1[b 0,-12800,6400,16000][r 6400,-12800,6400,13440 6400,640,6400,19200][g ] p2[b 0,0,6400,0][r 6400,-12160,6400,19200][g 0,7040,6400,1280] sliced 6")
+        // D1531: g9, g14 and g16's spanning items no page holds are sliced over
+        // the pages their band reaches (they were drawn whole past page one,
+        // 50px, 200px and 200px of blue lost), as Chrome slices them; g14 and
+        // g16's later rows still differ from Chrome's (it spreads a spanning
+        // item's extra size over the rows; nome gives it to the last), and g16's
+        // 100px green item in the split band, which a page holds, is still drawn
+        // past page one's foot (B25 leftovers).
         // A row subgrid adds its items to the rows it spans only.
         g10:=`<div style="display:grid"><div class=b style="height:150px"></div><div style="display:grid;grid-row:span 2;grid-template-rows:subgrid"><div class=r style="height:100px"></div><div class=g style="height:100px"></div></div></div>`
         check("D1431 bounded grid: a row subgrid",all(g10),"2 p0[b 0,0,25600,9600][r ][g ] p1[b ][r 0,0,25600,6400][g 0,6400,25600,6400] sliced 0")
@@ -1488,7 +1495,7 @@ func main() {
         check("D1431 bounded grid: a forced row break past the room",all(g13),"3 p0[b 0,0,25600,7680][r ][g ] p1[b ][r 0,0,25600,7680][g ] p2[b 0,1280,25600,1280][r ][g 0,0,25600,1280] sliced 0")
         // A three-row span beside a 250px row.
         g14:=`<div style="display:grid;grid-template-columns:100px 100px"><div class=b style="grid-row:1/span 3;grid-column:1;height:400px"></div><div class=r style="grid-row:1;grid-column:2;height:250px"></div><div class=g style="grid-row:2;grid-column:2;height:10px"></div><div class=g style="grid-row:3;grid-column:2;height:10px"></div><div class=r style="grid-row:4;grid-column:1;height:20px"></div></div>`
-        check("D1431 bounded grid: a span of three rows",all(g14),"2 p0[b 0,0,6400,25600][r 6400,0,6400,16000][g ] p1[b 0,0,6400,0][r 6400,0,6400,0 0,1280,6400,1280][g 6400,0,6400,640 6400,640,6400,640] sliced 0")
+        check("D1431 bounded grid: a span of three rows",all(g14),"3 p0[b 0,0,6400,25600][r 6400,0,6400,16000][g ] p1[b 0,-12800,6400,25600][r 6400,-12800,6400,16000][g 6400,3200,6400,640 6400,3840,6400,640] p2[b ][r 0,0,6400,1280][g ] sliced 4")
         // The first child of a 100px-padded block: the first row does not fit
         // the 100px left and is not at the page top, so the whole grid is
         // taken and overflows; that needs every row, and the run falls back.
@@ -1497,7 +1504,7 @@ func main() {
         // A band of three spanned rows with a capped first row: the walk does
         // not cut inside the band (and the post-checks would fall back).
         g16:=`<div style="display:grid;grid-template-columns:100px 100px;grid-template-rows:minmax(0,150px)"><div class=b style="grid-row:1/span 3;grid-column:1;height:400px"></div><div class=r style="grid-row:1;grid-column:2;height:250px"></div><div class=g style="grid-row:2;grid-column:2;height:100px"></div><div class=g style="grid-row:3;grid-column:2;height:10px"></div><div class=r style="grid-row:4;grid-column:1;height:20px"></div></div>`
-        check("D1431 bounded grid: a band of spanned rows split at the room",all(g16),"2 p0[b 0,0,6400,25600][r 6400,0,6400,16000][g 6400,9600,6400,6400] p1[b 0,0,6400,0][r 0,640,6400,1280][g 6400,0,6400,0 6400,0,6400,640] sliced 0")
+        check("D1431 bounded grid: a band of spanned rows split at the room",all(g16),"3 p0[b 0,0,6400,25600][r 6400,0,6400,16000][g 6400,9600,6400,6400] p1[b 0,-12800,6400,25600][r ][g 6400,0,6400,0 6400,0,6400,640] p2[b ][r 0,0,6400,1280][g ] sliced 3")
         // D1433 (B21): A COLUMN'S MEASURE STOPS AT THE CAP (`bl-col-bounds`,
         // `bl-col-cut`, `bl-kid-cap-in`), as D1431's grid's does. The body's
         // measure of a column, and the root's of the body, are cut once the
@@ -1523,7 +1530,7 @@ func main() {
         // An item crossing the cap, with a float in it, is measured to what
         // the cap leaves below its top.
         m3:=`<div style="display:flex;flex-direction:column"><div class=b style="height:100px"></div><div><div class=g style="float:right;width:50px;height:150px"></div><div class=r style="height:80px"></div><div class=r style="height:80px"></div></div><div class=g style="height:20px"></div></div>`
-        check("D1433 capped column: an item crossing the cap is measured to it",all(m3),"2 p0[b 0,0,25600,6400][r 0,6400,25600,5120 0,11520,25600,1280][g ] p1[b ][r 0,0,25600,3840][g 0,9600,25600,1280 22400,0,3200,9600] sliced 0")
+        check("D1433 capped column: an item crossing the cap is measured to it",all(m3),"2 p0[b 0,0,25600,6400][r 0,6400,25600,5120 0,11520,25600,1280][g ] p1[b ][r 0,0,25600,3840][g 22400,0,3200,9600 0,9600,25600,1280] sliced 0")
         // An item cut at its own cap whose `flex-basis:10px` (and no minimum)
         // leaves the sum under the column's cap: the cut tells nothing, and
         // the measure is made in full. Its 300px of content overflow it.
@@ -1869,10 +1876,10 @@ func main() {
             }
             return strings.Join(all," ")
         }
-        check("flex items: text beside a picture is its own item, before it",ink(`<div style="display:flex">ab<img src=a.png></div>`,`<div style="display:flex;flex-direction:column">ab<img src=a.png></div>`),"[I967,0,2560,1280 68@0,913 69@455,913] [I0,1135,2560,1280 68@0,913 69@455,913]")
+        check("flex items: text beside a picture is its own item, before it",ink(`<div style="display:flex">ab<img src=a.png></div>`,`<div style="display:flex;flex-direction:column">ab<img src=a.png></div>`),"[68@0,913 69@455,913 I967,0,2560,1280] [68@0,913 69@455,913 I0,1135,2560,1280]")
         check("flex items: an inline child is blockified, and justify-content moves it and the text",ink(`<div style="display:flex;justify-content:flex-end;width:200px">ab</div>`,`<div style="display:flex;justify-content:flex-end;width:200px"><span>ab</span></div>`,`<div style="display:flex;justify-content:space-between;width:200px">ab <b>ab</b></div>`),"[68@11833,913 69@12288,913] [68@11833,913 69@12288,913] [68@11833,913 69@12288,913 68@0,913 69@455,913]")
         check("flex items: a run of white space alone is no item",ink("<div style=\"display:flex;justify-content:space-between;width:200px\">\n <b>ab</b>\n <i>ab</i>\n</div>","<div style=\"display:flex;gap:10px\"> <b>ab</b> <i>ab</i> </div>"),"[68@0,913 69@455,913 68@11833,913 69@12288,913] [68@0,913 69@455,913 68@1607,913 69@2062,913]")
-        check("flex items: an anonymous item takes its container's align-items and justify-items",ink(`<div style="display:flex;flex-direction:column;align-items:center;width:200px">ab<img src=a.png></div>`,`<div style="display:grid;justify-items:end;width:200px">ab</div>`),"[I5120,1135,2560,1280 68@5916,913 69@6371,913] [68@11833,913 69@12288,913]")
+        check("flex items: an anonymous item takes its container's align-items and justify-items",ink(`<div style="display:flex;flex-direction:column;align-items:center;width:200px">ab<img src=a.png></div>`,`<div style="display:grid;justify-items:end;width:200px">ab</div>`),"[68@5916,913 69@6371,913 I5120,1135,2560,1280] [68@11833,913 69@12288,913]")
         check("flex items: a grid puts each text run and child in its own cell",ink(`<div style="display:grid">ab <b>ab</b></div>`,`<div style="display:grid;grid-template-columns:100px 100px">ab<b>ab</b></div>`),"[68@0,2048 69@455,2048 68@0,913 69@455,913] [68@6400,913 69@6855,913 68@0,913 69@455,913]")
         check("cell inline-block: an inline-block in an auto cell takes its max-content",ink(`<table><tr><td><span style="display:inline-block">aa bb</span></td></tr></table>`,`<table><tr><td>x<span style="display:inline-block">aa bb</span></td><td>cc</td></tr></table>`),"[68@192,1105 68@647,1105 3@1102,1105 69@1358,1105 69@1870,1105] [91@192,1105 68@704,1105 68@1159,1105 3@1614,1105 69@1870,1105 69@2382,1105 70@3150,1105 70@3605,1105]")
         check("cell inline-block: nested, with its edges, and a float's too",ink(`<table><tr><td><span style="display:inline-block"><span style="display:inline-block;padding:0 2px">aa bb</span></span></td></tr></table>`,`<table><tr><td><span style="display:inline-block;margin-left:10px;padding:1px">aa bb</span> cc</td></tr></table>`,`<table><tr><td><div style="float:left">aa bb</div></td></tr></table>`),"[68@320,1105 68@775,1105 3@1230,1105 69@1486,1105 69@1998,1105] [68@896,1169 68@1351,1169 3@1806,1169 69@2062,1169 69@2574,1169 3@3150,1169 70@3406,1169 70@3861,1169] [68@192,1105 68@647,1105 3@1102,1105 69@1358,1105 69@1870,1105]")
@@ -2455,8 +2462,26 @@ func main() {
         check("D1529 a clipping box broken over two pages cuts the link on the second",perPage(page(c("overflow:hidden"),`<div class=c><div style="height:150px"></div><a href="https://e.test/a">XXXXXXXXXX</a></div>`)),"p0[] p1[15 111.62109375 90 128.37890625]")
         check("D1529 a clip-path inset() cuts the link to its bounds",perPage(page(c("clip-path:inset(0 20px 0 0)"),xs)),"p0[15 111.62109375 75 128.37890625]")
         check("D1529 and a circle()'s",perPage(page(c("clip-path:circle(20px at 20px 20px)"),xs)),"p0[15 111.62109375 45 128.37890625]")
-        check("D1529 (control) a clip-path under a transform is not read (the rectangle is not transformed)",perPage(page(c("clip-path:inset(0 20px 0 0)"),`<div style="transform:translateX(20px)">`+xs+`</div>`)),"p0[15 111.62109375 115.078125 128.37890625]")
+        check("D1529 a clip-path under a transform cuts the transformed rectangle (D1532; it was not read)",perPage(page(c("clip-path:inset(0 20px 0 0)"),`<div style="transform:translateX(20px)">`+xs+`</div>`)),"p0[30 111.62109375 90 128.37890625]")
         check("D1529 (control) a visible box does not cut",perPage(page(c(""),xs)),"p0[15 111.62109375 115.078125 128.37890625]")
+        // D1531 (B25 leftovers (12)): an empty basic shape (`inset()` past the
+        // box, `circle(0)`) clips everything away and writes no link (Chrome).
+        check("D1531 an inset() whose insets pass the box writes no link",perPage(page(c("clip-path:inset(0 200px 0 0)"),xs)),"p0[]")
+        check("D1531 nor does circle(0)",perPage(page(c("clip-path:circle(0)"),xs)),"p0[]")
+        // D1532 (B25 leftovers (23)): A LINK UNDER A CSS TRANSFORM is its
+        // rectangle's bounds through the matrix (`db-link-map`), the clips of
+        // and below the transformed box cut in its space and those above in the
+        // page's. Local headless Chrome: rotate(90deg) and a transform on the
+        // clipping box the same; a transformed WRAPPER's rectangle is off there
+        // (28.93pt for 30pt, its text drawn at 30pt) -- not the oracle.
+        tw:=func(t,in string) string {return `<div style="`+t+`">`+in+`</div>`}
+        x3:=`<div class=c><a href="https://e.test/a">XXX</a></div>`
+        check("D1532 a translateX(20px) wrapper moves the link 15pt",perPage(page(c(""),tw("transform:translateX(20px)",xs))),"p0[30 111.62109375 130.078125 128.37890625]")
+        check("D1532 and translate(20px,10px) down too",perPage(page(c(""),tw("transform:translate(20px,10px)",x3))),"p0[30 104.12109375 60.0234375 120.87890625]")
+        check("D1532 a rotate(90deg) wrapper's link is the turned box",perPage(page(c(""),tw("transform:rotate(90deg);transform-origin:0 0;margin-left:100px",x3))),"p0[66.62109375 104.9765625 83.37890625 135]")
+        check("D1532 a clip inside the transform cuts before it",perPage(page(c("overflow:hidden"),tw("transform:translateX(20px)",xs))),"p0[30 111.62109375 105 128.37890625]")
+        check("D1532 a clip outside it cuts after",perPage(page(c(""),`<div style="overflow:hidden;width:100px">`+tw("transform:translateX(20px)",xs)+`</div>`)),"p0[30 111.62109375 90 128.37890625]")
+        check("D1532 a transform on the link's own block",perPage(page(c("transform:translateX(20px)"),x3)),"p0[30 111.62109375 60.0234375 128.37890625]")
     }
 
     // D1503 (B25, "What D1493 leaves" (b)): AN ABSOLUTE BOX UNDER A CLIPPING
@@ -2856,6 +2881,49 @@ func main() {
         check("D1530 (control) nor is a sliced align-self:start item: its own 350px beside a 500px one",sg(`<div class=b style="height:500px"></div>`,`<div class=r style="align-self:start;min-height:350px"></div>`),"3 p0 [B0,0,3200,32000 R3200,0,3200,22400 G7313] p1 [B0,-12800,3200,32000 R3200,-12800,3200,22400] p2 [B0,-25600,3200,32000]")
         check("D1530 (control) nor is an item with its own height",sg(`<div class=b style="height:350px"></div>`,`<div class=r style="height:30px"></div>`),"2 p0 [B0,0,3200,22400 R3200,0,3200,1920 G7313] p1 [B0,-12800,3200,22400]")
         check("D1530 (control) a stretched item whose row fits the page is whole",sg(`<div class=b style="height:180px"></div>`,`<div class=r></div>`),"1 p0 [B0,0,3200,11520 R3200,0,3200,11520 G7313]")
+        // D1531 (B25 leftovers (2)): AN ITEM NO PAGE HOLDS THAT CANNOT BREAK, IN
+        // A ROW D1296 SPLITS, IS SLICED (`bl-row-item-cut`, css-break-3 4.4) where
+        // the row breaks with it: a second row after it (`bl-grid-wantcut`),
+        // another item that stopped, or a continuation, which shows it from the
+        // slice's end. It was drawn whole off page one and nought tall after
+        // (300px of a 500px item lost; a 350px one's rest and the second row
+        // lost or put on the wrong page). Local headless Chrome: the same pages
+        // and colour runs (data/d1531/red-at-head.txt).
+        sl:=func(grid,a,b string) string {return shots("",`<div style="`+grid+`;grid-template-columns:50px 50px">`+a+b+`</div><p>x</p>`)}
+        check("D1531 a 100px grid's row two after a monolithic 350px item's row: the item sliced, row two after its rest",sl("height:100px;display:grid;grid-template-rows:auto 20px",`<div class=b style="height:350px"></div><div class=g style="grid-row:span 2"></div>`,`<div class=r></div>`),"2 p0 [B0,0,3200,22400 Gr3200,0,3200,12800 G7313] p1 [B0,-12800,3200,22400 Gr3200,0,3200,10880 R0,9600,3200,1280]")
+        check("D1531 and in an auto-height grid",sl("display:grid;grid-template-rows:auto 20px",`<div class=b style="height:350px"></div><div class=g style="grid-row:span 2"></div>`,`<div class=r></div>`),"2 p0 [B0,0,3200,22400 Gr3200,0,3200,12800] p1 [B0,-12800,3200,22400 Gr3200,0,3200,10880 R0,9600,3200,1280 G11793]")
+        check("D1531 and with no spanning item",sl("height:100px;display:grid;grid-template-rows:auto 20px",`<div class=b style="height:350px"></div><div class=g></div>`,`<div class=r></div>`),"2 p0 [B0,0,3200,22400 Gr3200,0,3200,12800 G7313] p1 [B0,-12800,3200,22400 Gr3200,0,3200,9600 R0,9600,3200,1280]")
+        // and over three pages: the rows' rest on page three (50px and 20px) is
+        // below the grid's spent 100px, which `align-content: normal` no longer
+        // stretches them to (`gspent`): red at 50px, as Chrome.
+        check("D1531 and over three pages, row two at the rest's end",sl("height:100px;display:grid;grid-template-rows:auto 20px",`<div class=b style="height:450px"></div><div class=g style="grid-row:span 2"></div>`,`<div class=r></div>`),"3 p0 [B0,0,3200,28800 Gr3200,0,3200,12800 G7313] p1 [B0,-12800,3200,28800 Gr3200,0,3200,12800] p2 [B0,-25600,3200,28800 Gr3200,0,3200,4480 R0,3200,3200,1280]")
+        check("D1531 a 500px item beside a breakable one in a 100px grid is sliced over three pages",sl("height:100px;display:grid",`<div class=b style="height:500px"></div>`,`<div style="align-self:start"><div class=g style="height:350px"></div></div>`),"3 p0 [B0,0,3200,32000 Gr3200,0,3200,12800 G7313] p1 [B0,-12800,3200,32000 Gr3200,0,3200,9600] p2 [B0,-25600,3200,32000]")
+        check("D1531 and the 500px item in an auto-height grid",sl("display:grid",`<div class=b style="height:500px"></div>`,`<div style="align-self:start"><div class=g style="height:350px"></div></div>`),"3 p0 [B0,0,3200,32000 Gr3200,0,3200,12800] p1 [B0,-12800,3200,32000 Gr3200,0,3200,9600] p2 [B0,-25600,3200,32000 G7313]")
+        check("D1531 and in an auto-height flex row",shots("",`<div style="display:flex"><div class=b style="height:500px;width:50px"></div><div style="align-self:flex-start;width:50px"><div class=g style="height:350px"></div></div></div><p>x</p>`),"3 p0 [B0,0,3200,32000 Gr3200,0,3200,12800] p1 [B0,-12800,3200,32000 Gr3200,0,3200,9600] p2 [B0,-25600,3200,32000 G7313]")
+        check("D1531 (control) an auto-height grid's last row of monolithic items is sliced whole as before",sl("display:grid",`<div class=b style="height:350px"></div>`,`<div class=r></div>`),"2 p0 [B0,0,3200,22400 R3200,0,3200,22400] p1 [B0,-12800,3200,22400 R3200,-12800,3200,22400 G10513]")
+        // D1531 (B25 leftovers (1)): ITEMS AFTER A COLUMN'S CUT ITEM THAT FIT THE
+        // PAGE STAY ON IT (`bl-col-rest-fits`, `bl-col-cut-token`): the 20px red
+        // item after a 50px item holding 350px was laid out on page two after
+        // the rest; Chrome keeps it at 50px on page one.
+        check("D1531 a 20px item after a column's cut item stays on page one",shots("",`<div style="height:100px;display:flex;flex-direction:column"><div style="height:50px"><div class=b style="height:350px"></div></div><div class=r style="height:20px;flex:none"></div></div><p>x</p>`),"2 p0 [B0,0,25600,12800 R0,3200,25600,1280 G7313] p1 [B0,0,25600,9600]")
+        check("D1531 and in an auto-height column",shots("",`<div style="display:flex;flex-direction:column"><div style="height:50px"><div class=b style="height:350px"></div></div><div class=r style="height:20px;flex:none"></div></div><p>x</p>`),"2 p0 [B0,0,25600,12800 R0,3200,25600,1280 G5393] p1 [B0,0,25600,9600]")
+        check("D1531 (control) a later item that does not fit the page goes on after the rest as before",shots("",`<div style="height:100px;display:flex;flex-direction:column"><div style="height:50px;flex:none"><div class=b style="height:350px"></div></div><div class=r style="height:200px;flex:none"></div></div><p>x</p>`),"2 p0 [B0,0,25600,12800 G7313] p1 [B0,0,25600,9600 R0,3200,25600,12800]")
+        // D1532 (B25 leftovers (3)): A FLEX OR GRID ITEM PAINTS AS AN INLINE-BLOCK
+        // (css-flexbox-1 5.4, css-grid-2 9.5; CSS 2.1 Appendix E step 7), after
+        // every in-flow block's background: the red paragraph after a cut grid
+        // was painted over its item's overflow. The fills in paint order.
+        check("D1532 a block after a cut grid paints under the grid item's overflow",shots("",`<div style="height:100px;display:grid"><div class=b style="height:250px"></div></div><p class=r>x</p>`),"2 p0 [R0,6400,25600,1135 B0,0,25600,16000 G7313] p1 [B0,-12800,25600,16000]")
+        check("D1532 a flex item's negative margin overlaps the block after it, on top",shots("",`<div style="display:flex"><div class=b style="height:50px;width:100px;margin-bottom:-30px"></div></div><p class=r style="height:50px"></p>`),"1 p0 [R0,1280,25600,3200 B0,0,6400,3200]")
+        check("D1532 and a grid item's content",shots("",`<div style="display:grid"><div style="height:50px;margin-bottom:-30px"><div class=b style="height:50px"></div></div></div><p class=r style="height:50px"></p>`),"1 p0 [R0,1280,25600,3200 B0,0,25600,3200]")
+        check("D1532 (control) a block's does not: the block after it paints on top",shots("",`<div><div class=b style="height:50px;margin-bottom:-30px"></div></div><p class=r style="height:50px"></p>`),"1 p0 [B0,0,25600,3200 R0,1280,25600,3200]")
+        check("D1532 (control) two items in tree order",shots("",`<div style="display:flex;flex-direction:column"><div class=b style="height:50px;margin-bottom:-30px"></div><div class=r style="height:50px"></div></div>`),"1 p0 [B0,0,25600,3200 R0,1280,25600,3200]")
+        // An item that is positioned or makes a stacking context keeps its
+        // block kind (step 8 paints it; as an inline-block it was painted twice,
+        // a dotted leader with a transform doubled in the inventory), and
+        // `float` on an item is not a step-5 float (it was painted twice too).
+        check("D1532 (control) a transformed flex item is painted once",shots("",`<div style="display:flex"><div class=b style="height:20px;width:50px;transform:translateX(10px)"></div></div>`),"1 p0 [B0,0,3200,1280]")
+        check("D1532 (control) a positioned grid item is painted once",shots("",`<div style="display:grid"><div class=b style="height:20px;position:relative"></div></div>`),"1 p0 [B0,0,25600,1280]")
+        check("D1532 (control) a flex item with float is painted once",shots("",`<div style="display:flex"><div class=b style="float:left;height:20px;width:50px"></div></div>`),"1 p0 [B0,0,3200,1280]")
     }
 
     // D1452 (B25, P8.1): (1) A FINISHED ITEM OF A SPLIT ROW IS NOUGHT TALL ON
@@ -2896,7 +2964,7 @@ func main() {
         fin:=`<div style="height:60px;width:50px;background:blue"></div>`
         rest:=func(h string) string {return `<div style="width:50px"><div style="height:`+h+`"></div></div>`}
         check("D1452 split row: a finished item with a height is nought tall on the continuation",pg(`<div style="display:flex">`+fin+rest("300px")+`</div>`),"p0 [0,0,3200,3840] p1 [0,0,3200,0]")
-        check("D1452 split row: and the row's part there is the split item's rest",pg(`<div style="display:flex">`+fin+rest("220px")+`</div><div style="height:10px;background:blue"></div>`),"p0 [0,0,3200,3840] p1 [0,0,3200,0 0,1280,25600,640]")
+        check("D1452 split row: and the row's part there is the split item's rest",pg(`<div style="display:flex">`+fin+rest("220px")+`</div><div style="height:10px;background:blue"></div>`),"p0 [0,0,3200,3840] p1 [0,1280,25600,640 0,0,3200,0]")
         check("D1452 split row: in a wrapping row's split line",pg(`<div style="display:flex;flex-wrap:wrap;width:100px">`+fin+rest("300px")+`</div>`),"p0 [0,0,3200,3840] p1 [0,0,3200,0]")
         check("D1452 split row: in a split grid row",pg(`<div style="display:grid;grid-template-columns:50px 50px">`+fin+rest("300px")+`</div>`),"p0 [0,0,3200,3840] p1 [0,0,3200,0]")
         check("D1452 split row: (control) a stretched auto item fills the row's part",pg(`<div style="display:flex"><div style="width:50px;background:blue"></div>`+rest("300px")+`</div>`),"p0 [0,0,3200,12800] p1 [0,0,3200,6400]")
@@ -3017,10 +3085,15 @@ func main() {
             }
             return fmt.Sprint(pr.Pages())+" "+strings.Join(r," ")
         }
+        // D1531: the 250px blue and 210px red items no page holds in the
+        // band's split first row are SLICED (they were drawn whole past page
+        // one's foot, 50px and 10px lost) and shown from the slice's end on page
+        // two, row two after red's rest -- local headless Chrome the same colour
+        // runs (data/d1531/red-at-head.txt).
         band:=func(second string) string {return all(`<div style="display:grid;grid-template-columns:100px 100px"><div class=b style="grid-row:1/span 2;grid-column:1;height:250px"></div><div class=r style="grid-row:1;grid-column:2;height:210px"></div>`+second+`<div class=b style="grid-row:3;grid-column:1;height:20px"></div></div>`)}
-        check("D1457 band continuation: a later row's item starts fresh",band(`<div class=g style="grid-row:2;grid-column:2;height:300px"></div>`),"3 p0[b 0,0,6400,16000][r 6400,0,6400,13440][g ] p1[b 0,0,6400,0][r 6400,0,6400,0][g 6400,0,6400,19200] p2[b 0,0,6400,0 0,0,6400,1280][r ][g 6400,0,6400,0]")
-        check("D1457 band continuation: and a breakable one breaks at the room",band(`<div style="grid-row:2;grid-column:2"><div class=g style="height:150px"></div><div class=g style="height:150px"></div></div>`),"3 p0[b 0,0,6400,16000][r 6400,0,6400,13440][g ] p1[b 0,0,6400,0][r 6400,0,6400,0][g 6400,0,6400,9600 6400,9600,6400,3200] p2[b 0,0,6400,0 0,6400,6400,1280][r ][g 6400,0,6400,6400]")
-        check("D1457 band continuation: (control) a row that fits the next page",band(`<div class=g style="grid-row:2;grid-column:2;height:100px"></div>`),"2 p0[b 0,0,6400,16000][r 6400,0,6400,13440][g ] p1[b 0,0,6400,0 0,6400,6400,1280][r 6400,0,6400,0][g 6400,0,6400,6400]")
+        check("D1457 band continuation: a later row's item starts fresh",band(`<div class=g style="grid-row:2;grid-column:2;height:300px"></div>`),"3 p0[b 0,0,6400,16000][r 6400,0,6400,13440][g ] p1[b 0,-12800,6400,16000][r 6400,-12800,6400,13440][g 6400,640,6400,19200] p2[b 0,0,6400,0 0,7040,6400,1280][r ][g 6400,-12160,6400,19200]")
+        check("D1457 band continuation: and a breakable one breaks at the room",band(`<div style="grid-row:2;grid-column:2"><div class=g style="height:150px"></div><div class=g style="height:150px"></div></div>`),"3 p0[b 0,0,6400,16000][r 6400,0,6400,13440][g ] p1[b 0,-12800,6400,16000][r 6400,-12800,6400,13440][g 6400,640,6400,9600 6400,10240,6400,2560] p2[b 0,0,6400,0 0,7040,6400,1280][r ][g 6400,0,6400,7040]")
+        check("D1457 band continuation: (control) a row that fits the next page",band(`<div class=g style="grid-row:2;grid-column:2;height:100px"></div>`),"2 p0[b 0,0,6400,16000][r 6400,0,6400,13440][g ] p1[b 0,-12800,6400,16000 0,7040,6400,1280][r 6400,-12800,6400,13440][g 6400,640,6400,6400]")
     }
 
     // D1452 (P8.1): (4) A STATIC PLACEHOLDER IS PRINTED (HTML 4.10.5.1.18,
@@ -3287,7 +3360,7 @@ func main() {
         }
         img:=`<img src=a.png style="width:100%;display:block">`
         check("percentage picture: three in 1fr columns share the row",ink(`<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">`+img+img+img+`</div>`),"[I0,0,8192,4096 I8704,0,8192,4096 I17408,0,8192,4096]")
-        check("percentage picture: a flex item holding one takes its share, min-width 0 or auto",ink(`<div style="display:flex;gap:8px"><div style="flex:1;min-width:0"><img src=a.png style="width:100%"></div><div class=b style="flex:1;height:5px"></div></div>`,`<div style="display:flex;gap:8px"><div style="flex:1"><img src=a.png style="width:100%"></div><div class=b style="flex:1;height:5px"></div></div>`),"[13056,0,12544,320 I0,0,12544,6272] [13056,0,12544,320 I0,0,12544,6272]")
+        check("percentage picture: a flex item holding one takes its share, min-width 0 or auto",ink(`<div style="display:flex;gap:8px"><div style="flex:1;min-width:0"><img src=a.png style="width:100%"></div><div class=b style="flex:1;height:5px"></div></div>`,`<div style="display:flex;gap:8px"><div style="flex:1"><img src=a.png style="width:100%"></div><div class=b style="flex:1;height:5px"></div></div>`),"[I0,0,12544,6272 13056,0,12544,320] [I0,0,12544,6272 13056,0,12544,320]")
         check("percentage picture: a max-width one contributes nothing at its minimum either",ink(`<div style="display:grid;grid-template-columns:1fr 1fr"><img src=a.png style="max-width:100%;display:block"><div class=b style="height:5px"></div></div>`),"[12800,0,12800,320 I0,0,12800,6400]")
         // CD25, css-sizing-3 5.2.1c and CSS 2.1 10.2/10.3.9: a percentage picture
         // under a shrink-to-fit box contributes as `auto` (its natural 400px) to
@@ -5983,11 +6056,11 @@ func main() {
 	// contexts. Child margins12+20px height+10=42px remain inside the item.
 	const itemMargins = `.f{display:flex}.item{flex:1}#a,.a{height:20px;margin:12px 0 10px;background:red}#b{height:10px;background:blue}`
 	const marginItem = `<div class=item><div id=a></div></div>`
-	check("item margins: flex row retains child leading and trailing margins",tableGeometry(itemMargins,`<div class=f>`+marginItem+`</div><div id=b></div>`),"-65536:0,768,12800,1280 -16776961:0,2688,12800,640")
-	check("item margins: column items do not leak adjoining child margins",tableGeometry(itemMargins+`.f{flex-direction:column}`,`<div class=f>`+marginItem+marginItem+`</div><div id=b></div>`),"-65536:0,768,12800,1280 -65536:0,3456,12800,1280 -16776961:0,5376,12800,640")
-	check("item margins: grid items retain the same independent context",tableGeometry(itemMargins+`.f{display:grid}`,`<div class=f>`+marginItem+`</div><div id=b></div>`),"-65536:0,768,12800,1280 -16776961:0,2688,12800,640")
-	check("item margins: outer item margins are additional to contained margins",tableGeometry(itemMargins+`.item{margin:5px 0 7px}`,`<div class=f>`+marginItem+`</div><div id=b></div>`),"-65536:0,1088,12800,1280 -16776961:0,3456,12800,640")
-	check("item margins: display contents does not hide the flex item parent",tableGeometry(itemMargins,`<div class=f><div style="display:contents">`+marginItem+`</div></div><div id=b></div>`),"-65536:0,768,12800,1280 -16776961:0,2688,12800,640")
+	check("item margins: flex row retains child leading and trailing margins",tableGeometry(itemMargins,`<div class=f>`+marginItem+`</div><div id=b></div>`),"-16776961:0,2688,12800,640 -65536:0,768,12800,1280")
+	check("item margins: column items do not leak adjoining child margins",tableGeometry(itemMargins+`.f{flex-direction:column}`,`<div class=f>`+marginItem+marginItem+`</div><div id=b></div>`),"-16776961:0,5376,12800,640 -65536:0,768,12800,1280 -65536:0,3456,12800,1280")
+	check("item margins: grid items retain the same independent context",tableGeometry(itemMargins+`.f{display:grid}`,`<div class=f>`+marginItem+`</div><div id=b></div>`),"-16776961:0,2688,12800,640 -65536:0,768,12800,1280")
+	check("item margins: outer item margins are additional to contained margins",tableGeometry(itemMargins+`.item{margin:5px 0 7px}`,`<div class=f>`+marginItem+`</div><div id=b></div>`),"-16776961:0,3456,12800,640 -65536:0,1088,12800,1280")
+	check("item margins: display contents does not hide the flex item parent",tableGeometry(itemMargins,`<div class=f><div style="display:contents">`+marginItem+`</div></div><div id=b></div>`),"-16776961:0,2688,12800,640 -65536:0,768,12800,1280")
 	check("item margins: ordinary block margins still collapse with their children",tableGeometry(itemMargins+`.item{margin:20px 0 30px}`,marginItem+`<div id=b></div>`),"-65536:0,1280,12800,1280 -16776961:0,4480,12800,640")
 	// css-tables-3 3.9.3/3.9.3.2: excess follows max-content,
 	// auto columns grow before constrained columns, percentages are a sizing
@@ -7274,7 +7347,7 @@ func main() {
 	atomicNote := footGeometry(``, `<p>A<span style="display:inline-block">B<span class=note>N</span></span>C<span class=note>M</span></p><div class=tail></div>`,6400,6400)
 	check("D1419 footnote contexts: a call inside an inline-block makes a note",atomicNote["notes"]+" "+atomicNote["tail"]+" "+atomicNote["ones"]+" "+atomicNote["twos"],"0:0,3840,12800,1280 0:0,5120,12800,1280 0:0,1280,12800,1280 2 2")
 	atomicNested := footGeometry(``, `<p>A<span style="display:inline-flex"><span style="display:inline-block">B<span class=note>N</span></span></span>C<span class=note>M</span></p>`,6400,6400)
-	check("D1419 footnote contexts: nested atomics take the outermost one's line",atomicNested["pages"]+" "+atomicNested["notes"],"1 0:0,3840,12800,1280 0:0,5120,12800,1280")
+	check("D1419 footnote contexts: nested atomics take the outermost one's line",atomicNested["pages"]+" "+atomicNested["notes"],"1 0:0,5120,12800,1280 0:0,3840,12800,1280")
 	atomicLine := footGeometry(`.note{footnote-policy:line}`, `<div style="height:70px"></div><p>A<span style="display:inline-block">B<span class=note>N</span></span></p>`,6400,6400)
 	check("D1419 footnote contexts: line policy moves the atomic's outer line with the body",atomicLine["one-pages"]+";"+atomicLine["notes"],"1 1;1:0,5120,12800,1280")
 	footAbsent := footGeometry(`.c::before{counter-increment:footnote;content:counter(footnote)}`, `<p><span class=c>A</span></p><p><span class=c>B</span></p>`,6400,6400)
@@ -17357,7 +17430,7 @@ func main() {
 					`<div style="background-color:#00ff00;grid-row:1"></div>`+
 					`<div style="background-color:#00ff00;grid-row:4"></div></div>`+
 					`<div style="height:10px;background-color:#00ff00"></div>`),
-				"F0,0 | F0,2560 F0,5120")
+				"F0,0 | F0,5120 F0,2560")
 			// --- P4.11 S4: BREAK VALUES. An item's `break-before` travels to
 			// its row (css-grid-2 §13 rule 1): the third of four items asks
 			// for one at line 1, which is legal, so the grid breaks exactly
@@ -17409,7 +17482,7 @@ func main() {
 			// follows its last line on page three.
 			check("and a flex row of five lines spans three pages, the block after it last",
 				paged(flex("", fi4+fi4+fi+fi)+`<div style="height:10px;background-color:#00ff00"></div>`),
-				"F0,0 F6400,0 F0,2560 F6400,2560 | F0,0 F6400,0 F0,2560 F6400,2560 | F0,0 F6400,0 F0,2560")
+				"F0,0 F6400,0 F0,2560 F6400,2560 | F0,0 F6400,0 F0,2560 F6400,2560 | F0,2560 F0,0 F6400,0")
 			// AND THE GAP AT THE BREAK IS TRUNCATED: with a 20px row-gap two
 			// lines and the gap between them fill the page exactly, and the
 			// third line starts page two at its top, not 20px down.
@@ -23813,6 +23886,9 @@ func main() {
 
     // D1181: Masking1 5.1 and Shapes1 3.1, independently derived in
     // htmlclipinput/cases.json; all coordinates are page-space LayoutUnits.
+    // D1531: "empty" is a clip with no area -- no path (which drew the
+    // content unclipped until D1531) or the single point an empty basic
+    // shape now is (which clips everything, as Chrome draws nothing).
     {
       var clipCases []struct{Name,CSS,Expected string}
       data,err:=os.ReadFile(filepath.Join(os.Args[1],"../acceptance/htmlclipinput/cases.json"));if err!=nil{panic(err)};if err=json.Unmarshal(data,&clipCases);err!=nil{panic(err)}
@@ -23820,7 +23896,7 @@ func main() {
       for _,r:=range clipCases{
         d:=mustNome(eng.Expand(`<style>body{margin:0}#probe{position:absolute;left:20px;top:20px;width:80px;height:40px;box-sizing:border-box;background:red;`+r.CSS+`}</style><div id=probe></div>`));mustNome(d.Resolve(eng));pr:=mustNome(eng.Project(d,nomeapi.Medium{Inline:300*64,FirstRoom:200*64,NextRoom:200*64}));t:=port.NewCells();pr.DisplayList(eng,d,0,t);got:=""
         for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a){if displaylist.DlOp(t,a)!=12{continue};first:=a+3;end:=a+2+displaylist.DlLen(t,a);lx,ly,hx,hy:=int32(1<<30),int32(1<<30),int32(-1<<30),int32(-1<<30);found:=false
-          for first<end{n:=port.CellsAt(t,first+1);for j:=int32(0);j<n;j+=2{x,y:=port.CellsAt(t,first+2+j)/16,port.CellsAt(t,first+3+j)/16;found=true;if x<lx{lx=x};if y<ly{ly=y};if x>hx{hx=x};if y>hy{hy=y}};first+=2+n};if !found{got=fmt.Sprintf("empty:%d",port.CellsAt(t,a+2))}else{got=fmt.Sprintf("%d,%d,%d,%d:%d",lx,ly,hx-lx,hy-ly,port.CellsAt(t,a+2))}
+          for first<end{n:=port.CellsAt(t,first+1);for j:=int32(0);j<n;j+=2{x,y:=port.CellsAt(t,first+2+j)/16,port.CellsAt(t,first+3+j)/16;found=true;if x<lx{lx=x};if y<ly{ly=y};if x>hx{hx=x};if y>hy{hy=y}};first+=2+n};if !found||(lx==hx&&ly==hy){got=fmt.Sprintf("empty:%d",port.CellsAt(t,a+2))}else{got=fmt.Sprintf("%d,%d,%d,%d:%d",lx,ly,hx-lx,hy-ly,port.CellsAt(t,a+2))}
         };check("HTML clip-path: "+r.Name,got,r.Expected)
         if r.Name=="polygon winding"{check("HTML clip-path: winding property reaches paint",d.Value(byID(d,"probe"),"clip-path"),"polygon(evenodd,0 0,100% 0,100% 100%,0 100%)")}
       }
@@ -23839,6 +23915,12 @@ func main() {
       // inset rectangle (5px, 320). The path's first point is the top edge where
       // the top-left curve ends: 20px + 8px = 1792. Was 1600.
       check("HTML clip-path: inset() round percentages are of the reference box",strings.SplitN(clipPts("clip-path:inset(0 30px 0 0 round 10%)"),";",2)[0],"1:1792,1280")
+      // D1531 (B25 leftovers (12)): AN EMPTY BASIC SHAPE IS AN EMPTY CLIP, a
+      // point at the box's corner: it left no path, and the content was drawn
+      // unclipped (Chrome draws nothing).
+      check("D1531 clip-path: inset() past the box clips to a point",clipPts("clip-path:inset(0 200px 0 0)"),"1:1280,1280; 2:1280,1280; 4: /0")
+      check("D1531 clip-path: circle(0) too",clipPts("clip-path:circle(0)"),"1:1280,1280; 2:1280,1280; 4: /0")
+      check("D1531 clip-path: a zero-width xywh() too",clipPts("clip-path:xywh(0 0 0 20px)"),"1:1280,1280; 2:1280,1280; 4: /0")
       // shape() (css-shapes-1 §3.1), read by the reader shape-outside shares.
       // Was "none": the function was not read and nothing clipped. A
       // `<relative-control-point>` hangs off the command's START unless it

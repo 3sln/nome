@@ -2679,11 +2679,52 @@
 ;; walk stops at a transformed box, whose clips and those above it are in
 ;; the transformed space the rectangle is not drawn in. Answers 0 where
 ;; nothing is left, else 1. No overflow table (`ov-start` -1): untouched.
+(defn ^I32 db-link-x [^Cells images ^I32 hp ^I32 x ^I32 y]
+  (return (+ (i32 (quot (+ (* (i64 (cells-at images (+ hp 1))) (i64 x))
+                           (* (i64 (cells-at images (+ hp 3))) (i64 y)))
+                        (i64 65536)))
+             (cells-at images (+ hp 5)))))
+
+(defn ^I32 db-link-y [^Cells images ^I32 hp ^I32 x ^I32 y]
+  (return (+ (i32 (quot (+ (* (i64 (cells-at images (+ hp 2))) (i64 x))
+                           (* (i64 (cells-at images (+ hp 4))) (i64 y)))
+                        (i64 65536)))
+             (cells-at images (+ hp 6)))))
+
+;; D1532 (B25 leftovers (23)): A LINK UNDER A CSS TRANSFORM is the bounds of
+;; its rectangle mapped through the box's matrix (`a b c d` in 16.16, `e f`
+;; in layout units, the placement's frame -- `nome.transformpaint`'s record),
+;; as paint draws its text: a `translateX(20px)` wrapper's link moved 15pt
+;; with the text, a rotated one is the axis-aligned box around it. The PDF
+;; /Rect stays that box (Chrome writes the same; /QuadPoints are parked).
+(defn ^I32 db-link-map [^Cells images ^I32 hp ^:mut ^Cells out ^I32 at]
+  (let [^I32 x (cells-at out at) ^I32 y (cells-at out (+ at 1))
+        ^I32 x2 (+ x (cells-at out (+ at 2))) ^I32 y2 (+ y (cells-at out (+ at 3)))
+        ^I32 ax (db-link-x images hp x y) ^I32 ay (db-link-y images hp x y)
+        ^I32 bx (db-link-x images hp x2 y) ^I32 by (db-link-y images hp x2 y)
+        ^I32 cx (db-link-x images hp x y2) ^I32 cy (db-link-y images hp x y2)
+        ^I32 dx (db-link-x images hp x2 y2) ^I32 dy (db-link-y images hp x2 y2)
+        ^:mut ^I32 lx ax ^:mut ^I32 ly ay ^:mut ^I32 hx ax ^:mut ^I32 hy ay]
+    (if (< bx lx) (set lx bx)) (if (< cx lx) (set lx cx)) (if (< dx lx) (set lx dx))
+    (if (> bx hx) (set hx bx)) (if (> cx hx) (set hx cx)) (if (> dx hx) (set hx dx))
+    (if (< by ly) (set ly by)) (if (< cy ly) (set ly cy)) (if (< dy ly) (set ly dy))
+    (if (> by hy) (set hy by)) (if (> cy hy) (set hy cy)) (if (> dy hy) (set hy dy))
+    (cells-set out at lx) (cells-set out (+ at 1) ly)
+    (cells-set out (+ at 2) (- hx lx)) (cells-set out (+ at 3) (- hy ly))
+    (return 1)))
+
 (defn ^:pub ^I32 db-link-clip [^Cells images ^Cells placed ^Cells frags ^Cells borders
-                               ^I32 p ^:mut ^Cells out ^I32 at]
+                               ^I32 p ^:mut ^Cells out ^I32 at ^I32 xform]
+  (comment "D1532: with `xform` 1 a transformed box no longer ends the walk:")
+  (comment "its own clips cut the rectangle in its space, then its matrix")
+  (comment "maps the rectangle to its bounds in its parent's (`db-link-map`),")
+  (comment "and the walk goes on; a `clip-path`, whose bounds are recorded in")
+  (comment "the page's space, cuts it once every transform is applied. With")
+  (comment "`xform` 0 (a document with a foreignObject, whose links the")
+  (comment "emitter maps itself) the walk stops there, as D1529's did.")
   (let [^I32 start (ov-start images)]
     (if (< start 0) (return 1))
-    (let [^Cells rect (new-cells) ^I32 n (cells-at images start) ^I32 hcs (hc-start images)
+    (let [^Cells rect (new-cells) ^Cells late (new-cells) ^I32 n (cells-at images start) ^I32 hcs (hc-start images)
           ^I32 page (rd-fp-at placed p (rd-fp-page)) ^I32 moved (hp-at images start 0)
           ^:mut ^I32 ancestor (rd-fp-at placed p (rd-fp-box)) ^:mut ^I32 depth 0]
       (while (and (>= ancestor 0) (< depth n))
@@ -2696,13 +2737,16 @@
                 (set hp (hp-at images start q))))
           (if (>= hp 0)
             (do (if (== (cells-at images hp) 2) (return 0))
-                (if (== (cells-at images hp) 1) (return 1))))
+                (if (and (== xform 0) (== (cells-at images hp) 1)) (return 1))))
           (if (>= hcs 0)
             (do (cells-drop rect 0)
                 (if (== (db-clip-path-bounds images start hcs placed ancestor page rect) 1)
-                  (if (or (< moved 0) (== (db-transformed-above images start placed frags ancestor p) 0))
-                    (do (if (== (rd-link-clip-axis out at (cells-at rect 0) (cells-at rect 2)) 0) (return 0))
-                        (if (== (rd-link-clip-axis out (+ at 1) (cells-at rect 1) (cells-at rect 3)) 0) (return 0)))))))
+                  (if (== xform 1)
+                    (do (cells-push late (cells-at rect 0)) (cells-push late (cells-at rect 1))
+                        (cells-push late (cells-at rect 2)) (cells-push late (cells-at rect 3)))
+                    (if (or (< moved 0) (== (db-transformed-above images start placed frags ancestor p) 0))
+                      (do (if (== (rd-link-clip-axis out at (cells-at rect 0) (cells-at rect 2)) 0) (return 0))
+                          (if (== (rd-link-clip-axis out (+ at 1) (cells-at rect 1) (cells-at rect 3)) 0) (return 0))))))))
           (if (> flags 0)
             (do (if (< q 0) (return 0))
                 (cells-drop rect 0)
@@ -2711,7 +2755,15 @@
                   (return 0))
                 (if (== (rd-link-clip-axis out (+ at 1) (cells-at rect 1) (+ (cells-at rect 1) (cells-at rect 3))) 0)
                   (return 0))))
-          (set ancestor (ov-cell images start ancestor 4)) (set depth (+ depth 1))))))
+          (if (>= hp 0)
+            (if (== (cells-at images hp) 1)
+              (db-link-map images hp out at)))
+          (set ancestor (ov-cell images start ancestor 4)) (set depth (+ depth 1))))
+      (let [^:mut ^I32 j 0]
+        (while (< j (cells-len late))
+          (do (if (== (rd-link-clip-axis out at (cells-at late j) (cells-at late (+ j 2))) 0) (return 0))
+              (if (== (rd-link-clip-axis out (+ at 1) (cells-at late (+ j 1)) (cells-at late (+ j 3))) 0) (return 0))
+              (set j (+ j 4)))))))
   (return 1))
 
 ;; D1435: A LINE-CLAMP CONTAINER CLIPS ITS FLOATS at its unshaped block-end

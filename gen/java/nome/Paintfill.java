@@ -1253,6 +1253,25 @@ public final class Paintfill {
             posed = Paint.paAsPositioned(posed, bits);
             z = Paint.paAsZ(z, zauto, bits);
             zauto = Paint.paAsZAuto(zauto, bits);
+            // D1532: A FLEX OR GRID ITEM PAINTS AS AN INLINE-BLOCK
+            // (css-flexbox-1 5.4, css-grid-2 9.5: `exactly the same as
+            // inline blocks`): atomically, in its container's content
+            // phase (CSS 2.1 Appendix E step 7), after every in-flow
+            // block's background -- so a block after a cut grid no
+            // longer paints over its items' overflow. An anonymous item
+            // too; a table or replaced item keeps its kind, and so does a
+            // positioned one or one that makes a stacking context, which
+            // step 8 paints (as an inline-block it was painted twice).
+            // `float` does not apply to it (css-flexbox-1 3, css-grid-2
+            // 9): it is not also a step-5 float.
+            int iparent = nome.Port.cellsAt(parents, b);
+            if (((iparent >= 0) && (kind == Paint.paBlock())) && (posed == 0)) {
+                int ipin = Boxtree.bxAt(boxes, iparent, Boxtree.bfInner());
+                if ((ipin == Display.itFlex()) || (ipin == Display.itGrid())) {
+                    kind = Paint.paInlineBlock();
+                    floats = 0;
+                }
+            }
             nome.Port.cellsPush(out, -1);
             nome.Port.cellsPush(out, kind);
             nome.Port.cellsPush(out, posed);

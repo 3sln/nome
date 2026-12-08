@@ -59,7 +59,7 @@
                                   ul-bg-size-half ul-bg-position-of]]
             [nome.kwtable :refer [kwt-visibility kwt-positioned kwt-float-side
                                   kwt-object-fit kw-space]]
-            [nome.paint :refer [pa-block pa-inline pa-inline-replaced
+            [nome.paint :refer [pa-block pa-inline pa-inline-replaced pa-inline-block
                                 pa-replaced pa-text pa-tr-opacity pa-tr-filter
                                 pa-tr-transform pa-tr-clip-path pa-tr-mask
                                 pa-tr-isolation pa-tr-blend pa-tr-position
@@ -1118,6 +1118,23 @@
             (set posed (pa-as-positioned posed bits))
             (set z (pa-as-z z zauto bits))
             (set zauto (pa-as-z-auto zauto bits))
+            (comment "D1532: A FLEX OR GRID ITEM PAINTS AS AN INLINE-BLOCK")
+            (comment "(css-flexbox-1 5.4, css-grid-2 9.5: `exactly the same as")
+            (comment "inline blocks`): atomically, in its container's content")
+            (comment "phase (CSS 2.1 Appendix E step 7), after every in-flow")
+            (comment "block's background -- so a block after a cut grid no")
+            (comment "longer paints over its items' overflow. An anonymous item")
+            (comment "too; a table or replaced item keeps its kind, and so does a")
+            (comment "positioned one or one that makes a stacking context, which")
+            (comment "step 8 paints (as an inline-block it was painted twice).")
+            (comment "`float` does not apply to it (css-flexbox-1 3, css-grid-2")
+            (comment "9): it is not also a step-5 float.")
+            (let [^I32 iparent (cells-at parents b)]
+              (if (and (and (>= iparent 0) (== kind (pa-block))) (== posed 0))
+                (let [^I32 ipin (bx-at boxes iparent (bf-inner))]
+                  (if (or (== ipin (it-flex)) (== ipin (it-grid)))
+                    (do (set kind (pa-inline-block))
+                        (set floats 0))))))
             (cells-push out -1)
             (cells-push out kind)
             (cells-push out posed)

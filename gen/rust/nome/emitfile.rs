@@ -439,8 +439,15 @@ pub fn ef_links(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
     let mut i: i32 = 0;
     let fomaps: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let which: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut xf: i32 = 1;
     crate::port::cells_push(state, 0);
     fo_link_maps(boxes, nodes, svgprepared, fomaps);
+    // D1532: a link under a transform is mapped through it
+    // (`db-link-clip`), but not in a document with a foreignObject,
+    // whose links `fo-link-rect` maps.
+    if crate::port::cells_len(fomaps) > 0 {
+        xf = 0;
+    }
     rd_place_link_rows(frags, placed, windows, links, pl, which);
     // D1529: each row cut by the overflow clips paint draws its
     // placement through (`db-link-clip`), and left out where none is left.
@@ -455,7 +462,7 @@ pub fn ef_links(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
                 crate::port::cells_push(kept, crate::port::cells_at(pl, lat + k));
                 k += 1;
             }
-            if db_link_clip(paintimages, placed, frags, borders, crate::port::cells_at(which, r), kept, row + 2) == 0 {
+            if db_link_clip(paintimages, placed, frags, borders, crate::port::cells_at(which, r), kept, row + 2, xf) == 0 {
                 crate::port::cells_drop(kept, row);
             }
             r += 1;

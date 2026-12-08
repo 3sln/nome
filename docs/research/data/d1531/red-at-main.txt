@@ -1,0 +1,56 @@
+D1531/D1532 engine rows at main b4dc3cb2: this change's kin/scripts/engine.go over main's
+tree (git archive main, local `bb engine "" -v`). The rows that FAIL there, i.e. RED at main.
+Rows were named D1531 for every item when this ran; the paint-order and transform rows are
+D1532 in the committed engine.go. Of the 27 new rows 23 are RED; the 4 controls pass ("an
+auto-height grid's last row of monolithic items is sliced whole as before", "a later item
+that does not fit the page goes on after the rest as before", "a block's does not", "two
+items in tree order"). "D1531 and over three pages, row two at the rest's end" was added
+after this run (mutant M7's survivor) and is RED at main by the Go probe (2 pages, blue 0
+tall on page two). The other RED rows are existing ones D1531/D1532 change on purpose: the
+D1431/D1457 band rows (content past page one's foot now sliced, not lost), D1529's
+clip-path-under-a-transform control (now mapped), and twelve paint-order permutations
+(the same fills, flex/grid items after the blocks' backgrounds).
+
+flex split: a stretched item fills each page's part of the line
+D1431 bounded grid: a spanning item beside a row past the room
+D1431 bounded grid: a span of three rows
+D1431 bounded grid: a band of spanned rows split at the room
+D1433 capped column: an item crossing the cap is measured to it
+flex items: text beside a picture is its own item, before it
+flex items: an anonymous item takes its container's align-items and justify-items
+D1529 a clip-path under a transform cuts the transformed rectangle (D1532; it was not read)
+D1531 an inset() whose insets pass the box writes no link
+D1531 nor does circle(0)
+D1532 a translateX(20px) wrapper moves the link 15pt
+D1532 and translate(20px,10px) down too
+D1532 a rotate(90deg) wrapper's link is the turned box
+D1532 a clip inside the transform cuts before it
+D1532 a clip outside it cuts after
+D1532 a transform on the link's own block
+D1531 a 100px grid's row two after a monolithic 350px item's row: the item sliced, row two after its rest
+D1531 and in an auto-height grid
+D1531 and with no spanning item
+D1531 a 500px item beside a breakable one in a 100px grid is sliced over three pages
+D1531 and the 500px item in an auto-height grid
+D1531 and in an auto-height flex row
+D1531 a 20px item after a column's cut item stays on page one
+D1531 and in an auto-height column
+D1532 a block after a cut grid paints under the grid item's overflow
+D1532 a flex item's negative margin overlaps the block after it, on top
+D1532 and a grid item's content
+D1452 split row: and the row's part there is the split item's rest
+D1457 band continuation: a later row's item starts fresh
+D1457 band continuation: and a breakable one breaks at the room
+D1457 band continuation: (control) a row that fits the next page
+percentage picture: a flex item holding one takes its share, min-width 0 or auto
+item margins: flex row retains child leading and trailing margins
+item margins: column items do not leak adjoining child margins
+item margins: grid items retain the same independent context
+item margins: outer item margins are additional to contained margins
+item margins: display contents does not hide the flex item parent
+D1419 footnote contexts: nested atomics take the outermost one's line
+and a grid with more rows than items still breaks between them
+and a flex row of five lines spans three pages, the block after it last
+D1531 clip-path: inset() past the box clips to a point
+D1531 clip-path: circle(0) too
+D1531 clip-path: a zero-width xywh() too

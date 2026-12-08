@@ -386,8 +386,15 @@ public static class Emitfile {
         int i = 0;
         nome.Port.Cells fomaps = nome.Port.NewCells();
         nome.Port.Cells which = nome.Port.NewCells();
+        int xf = 1;
         nome.Port.CellsPush(state, 0);
         Svgforeignlink.FoLinkMaps(boxes, nodes, svgprepared, fomaps);
+        // D1532: a link under a transform is mapped through it
+        // (`db-link-clip`), but not in a document with a foreignObject,
+        // whose links `fo-link-rect` maps.
+        if (nome.Port.CellsLen(fomaps) > 0) {
+            xf = 0;
+        }
         Round.RdPlaceLinkRows(frags, placed, windows, links, pl, which);
         // D1529: each row cut by the overflow clips paint draws its
         // placement through (`db-link-clip`), and left out where none is left.
@@ -402,7 +409,7 @@ public static class Emitfile {
                     nome.Port.CellsPush(kept, nome.Port.CellsAt(pl, lat + k));
                     k += 1;
                 }
-                if (Dlbuild.DbLinkClip(paintimages, placed, frags, borders, nome.Port.CellsAt(which, r), kept, row + 2) == 0) {
+                if (Dlbuild.DbLinkClip(paintimages, placed, frags, borders, nome.Port.CellsAt(which, r), kept, row + 2, xf) == 0) {
                     nome.Port.CellsDrop(kept, row);
                 }
                 r += 1;

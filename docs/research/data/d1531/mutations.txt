@@ -1,0 +1,35 @@
+D1531/D1532 mutants. Each baked into kin, the Go probe (gen/go + host/go, the fixtures of
+red-at-head.txt: SHOTS = the display list's fills in paint order on 400px x 200px pages;
+links = each page's /Link /Rect) built over it, the file restored, and every fixture's output
+compared with this change's. RED = some output differs.
+
+M1   bl-grid-wantcut: a row followed by rows no longer stops for its slices      RED g1
+M2   bl-grid-split: slices never stop the row (only another item's break does)   RED g1 g2
+M3   window: a continuation's item not laid out by bl-row-item-cut               RED g1 g2 e1 e2
+M4   placement: a slice not placed its band's start up                           RED g1 g2 e1 e2
+M5   sizing walk: a carried slice sizes its row 0 (as before), not its rest      RED g1 e1 e2
+     (first form, the subtraction dropped, did not compile: Go's unused `gyin`)
+M6   flex row: an item no page holds not sliced where another stopped           RED g2
+     (first form did not compile: unused locals; replaced by a 0 room)
+M7   align-content stretch on a spent continuation (`gspent` guard dropped)      RED g1
+     (SURVIVED first: no fixture's rest rows fell below the grid's 100px; RED
+     with "and over three pages", added to g1 and the engine rows)
+M8   bl-col-rest-fits always 0 (later items never stay)                          RED f1
+M9   conly filter lets finished items through again                              RED f1
+M10  paintfill: flex/grid items stay pa-block                                    RED g1 p1
+M11  htmlclip: an empty basic shape left with no path                            RED l1
+M12  db-link-map not applied                                                     RED l2
+M13  a deferred clip-path's x-axis emptiness not dropping the link               SURVIVED
+     (equivalent on the fixtures: the cut still applies, only an emptied x axis
+     would drop; replaced by M13b)
+M13b deferred clip-path bounds never applied                                     RED l1 l2
+M14  bl-col-fresh always 1 (an old-style continuation keeps later items)         RED e3
+     (with a green-coloured copy of D1433's row the probe can see)
+M15  a later item whose own overflow passes the room is not cut                  RED f1
+M16  a positioned or transformed item made an inline-block too (painted twice)   RED p1
+M17  a floated flex item still a step-5 float (painted twice)                    RED p1
+     (M16 and M17 guard what the first inventory found: 12 inputs whose
+     transformed or floated items were drawn twice; their engine rows are
+     controls that pass at main)
+
+17 of 18 built mutants RED; one equivalent survivor replaced.

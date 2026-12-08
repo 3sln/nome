@@ -743,6 +743,11 @@ public static class Htmlclip {
                 }
                 HcMatrix(images, os, placed, frags, box, p, matrix);
                 int rule = HcShape(t, from, to, ctx, x, y, w, h, edges, radii, path);
+                if ((rule >= 0) && (nome.Port.CellsLen(path) == 0)) {
+                    Vectorpath.VpMove(path, x * 16, y * 16);
+                    Vectorpath.VpLine(path, x * 16, y * 16);
+                    Vectorpath.VpClose(path);
+                }
                 if (rule >= 0) {
                     HcTransformPath(matrix, path);
                     nome.Port.CellsSet(offsets, p, nome.Port.CellsLen(records));

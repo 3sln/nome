@@ -743,6 +743,11 @@ public final class Htmlclip {
                 }
                 hcMatrix(images, os, placed, frags, box, p, matrix);
                 int rule = hcShape(t, from, to, ctx, x, y, w, h, edges, radii, path);
+                if ((rule >= 0) && (nome.Port.cellsLen(path) == 0)) {
+                    Vectorpath.vpMove(path, x * 16, y * 16);
+                    Vectorpath.vpLine(path, x * 16, y * 16);
+                    Vectorpath.vpClose(path);
+                }
                 if (rule >= 0) {
                     hcTransformPath(matrix, path);
                     nome.Port.cellsSet(offsets, p, nome.Port.cellsLen(records));

@@ -2987,6 +2987,8 @@
 (declarefn bl-row-item-cut)
 (declarefn bl-row-slice-in)
 (declarefn bl-row-stops)
+(declarefn bl-band-lo)
+(declarefn bl-stretch-cut)
 (declarefn bl-row-finished)
 (declarefn bl-split-base)
 (declarefn bl-split-wants)
@@ -4700,7 +4702,11 @@
                             (comment "overflow slices an item no page holds")
                             (comment "(`bl-row-item-cut`), its continuation showing")
                             (comment "it from the slice's end.")
-                            (if (or (== rsplit 1) (== rspent 1))
+                            (comment "D1531: and so does the continuation of a row no")
+                            (comment "page holds that D1296 split, which shows a slice")
+                            (comment "below from its end (a 500px item beside a")
+                            (comment "breakable one was drawn whole, then 0 tall).")
+                            (if (or (or (== rsplit 1) (== rspent 1)) (== finside 1))
                               (do (set fyin (bl-row-slice-in tokens boxes fbox))
                                   (set ff (bl-row-item-cut frags links results struts kidbuf
                                                            boxes kids facts cands model flts
@@ -4720,6 +4726,22 @@
                               (set fstopped 1))
                             (if (> fend ftall) (set ftall fend))
                             (set fj (+ fj 1)))))
+                        (comment "D1531: where an item stopped in a row no page")
+                        (comment "holds, an item that cannot break and passes the")
+                        (comment "room and a page is sliced at its room, as the row")
+                        (comment "goes on (`bl-stretch-cut`'s test); with none")
+                        (comment "stopped the row is sliced whole by its parent.")
+                        (if (and (== fstopped 1) (== fwants 1))
+                          (if (and (and (== rsplit 0) (== rspent 0)) (== finside 0))
+                            (do (set fj 0)
+                                (while (< fj count)
+                                  (let [^I32 cbox (cells-at kidbuf (+ fsave fj))
+                                        ^I32 cfr (cells-at kidbuf (+ kmark (* fj 3)))
+                                        ^I32 cy (- (cells-at kidbuf (+ (+ kmark (* fj 3)) 2)) ebs)
+                                        ^I32 cbot (bl-margin (bm-at model cbox (bm-margin-block-end)))]
+                                    (bl-stretch-cut frags links tokens boxes cfr
+                                                    (bl-room-less frowroom (+ cy cbot)))
+                                    (set fj (+ fj 1)))))))
                         (comment "D1449: a row split only for a forced break inside an")
                         (comment "item that fits ends with its tallest item's part here")
                         (comment "(no item reached the room), as a column's does.")
@@ -5765,6 +5787,80 @@
     (return 0))
   (return 1))
 
+;; D1531 (B25 leftovers (1)): ITEMS AFTER A COLUMN'S CUT ITEM THAT FIT THE
+;; PAGE stay there. A column cut inside an item's overflow (D1523's `ocut`,
+;; `keep`) kept only the items up to the cut one and laid every later item out
+;; on the next page after the cut item's rest, so a 20px item after a 50px one
+;; holding 350px went from 50px on page one (Chrome) to page three. Where
+;; every later item's box fits the room (and none holds a forced break), they
+;; stay; one whose own overflow passes the room is cut there too (a parallel
+;; flow, css-break-3 2.1); the column's token is `bl-col-cut-token`, and its
+;; continuation lays out only the items that stopped (their tokens), stacked
+;; as before. Where a later item does not fit, the old cut stands.
+(defn ^:pub ^I32 bl-col-cut-token [] (return 2097152))
+
+(defn ^I32 bl-col-fresh [^I32 cresumed ^I32 conly]
+  (comment "D1531: whether a column's later items may stay beside its cut")
+  (comment "one: on its first fragment, or a continuation of one that kept")
+  (comment "them (`conly`) -- not one that resumed at the cut item's index,")
+  (comment "whose later items an earlier page did not place.")
+  (if (== cresumed 0) (return 1))
+  (if (== conly 1) (return 1))
+  (return 0))
+
+(defn ^I32 bl-col-rest-fits [^Cells boxes ^Cells kids ^Cells facts ^Cells brk
+                             ^Cells model ^Cells frags ^Cells kidbuf ^I32 kmark
+                             ^I32 from ^I32 count ^I32 room]
+  (comment "D1531: whether every item row from `from` fits `room` (its margin")
+  (comment "box ends inside it) and none holds a forced break.")
+  (let [^:mut ^I32 j from]
+    (while (< j count)
+      (do (let [^I32 at (+ kmark (* j 3))
+                ^I32 f (cells-at kidbuf at)
+                ^I32 y (cells-at kidbuf (+ at 2))
+                ^I32 kb (fr-at frags f (ff-box))
+                ^I32 me (bl-margin (bm-at model kb (bm-margin-block-end)))]
+            (if (> (+ (+ y (fr-at frags f (ff-block-size))) me) room) (return 0))
+            (if (>= y room) (return 0))
+            (if (== (bl-inner-forced boxes kids facts brk kb 0) 1) (return 0)))
+          (set j (+ j 1))))
+    (return 1)))
+
+(defn ^I32 bl-col-rest-cut [^:mut ^Cells frags ^:mut ^Cells links
+                            ^:mut ^Cells results ^:mut ^Cells struts
+                            ^:mut ^Cells kidbuf
+                            ^Cells boxes ^Cells kids ^Cells facts
+                            ^:mut ^Cells cands
+                            ^Cells model ^:mut ^Cells flts ^Cells brk ^Cells lines
+                            ^:mut ^Cells tokens ^Cells intr ^Cells heights
+                            ^I32 inner ^I32 kmark ^I32 from ^I32 count ^I32 room
+                            ^I32 mode ^I32 dir]
+  (comment "D1531: each item row from `from` whose overflow passes `room` is")
+  (comment "laid out against the room below its top, and kept where it breaks.")
+  (let [^:mut ^I32 j from]
+    (while (< j count)
+      (do (let [^I32 at (+ kmark (* j 3))
+                ^I32 f (cells-at kidbuf at)
+                ^I32 y (cells-at kidbuf (+ at 2))
+                ^I32 kb (fr-at frags f (ff-box))]
+            (if (and (== (bl-flows-ctx boxes facts model kb) 1)
+                     (> (+ y (bl-item-reach frags links results model f)) room))
+              (let [^I32 jmark-f (cells-len frags)
+                    ^I32 jmark-l (cells-len links)
+                    ^I32 jmark-r (cells-len results)
+                    ^I32 jg (bl-isolated frags links results struts kidbuf
+                                         boxes kids facts cands model flts
+                                         brk lines tokens intr heights kb
+                                         inner (- room y) -1 (bk-type-page)
+                                         mode dir)]
+                (if (!= (fr-at frags jg (ff-break)) (fr-complete))
+                  (cells-set kidbuf at jg)
+                  (do (cells-drop frags jmark-f)
+                      (cells-drop links jmark-l)
+                      (cells-drop results jmark-r))))))
+          (set j (+ j 1))))
+    (return 0)))
+
 (defn ^I32 bl-col-split [^:mut ^Cells frags ^:mut ^Cells links
                          ^:mut ^Cells results ^:mut ^Cells struts
                          ^:mut ^Cells kidbuf
@@ -5773,7 +5869,7 @@
                          ^Cells model ^:mut ^Cells flts ^Cells brk ^Cells lines
                          ^:mut ^Cells tokens ^Cells intr ^Cells heights
                          ^I32 box ^I32 inner ^I32 kmark ^I32 count ^I32 room
-                         ^I32 mode ^I32 dir ^I32 reverse ^I32 keep]
+                         ^I32 mode ^I32 dir ^I32 reverse ^I32 keep ^I32 fresh]
   (comment "The items' rows (frag, inline, block offset from the border box)")
   (comment "on `kidbuf` from `kmark`, cut at the room: answers the child index")
   (comment "the container breaks at, the rows after it dropped, or")
@@ -5817,6 +5913,23 @@
                                              mode dir)]
                     (if (!= (fr-at frags ig (ff-break)) (fr-complete))
                       (do (cells-set kidbuf at ig)
+                          (comment "D1531: in a column cut inside its items'")
+                          (comment "overflow, the items after the cut one that")
+                          (comment "fit the room stay on this page (each a")
+                          (comment "parallel flow, cut too where its own overflow")
+                          (comment "passes the room), and the continuation lays")
+                          (comment "out only the items that stopped.")
+                          (if (and (and (== keep 1) (== fresh 1))
+                                   (== (bl-inner-forced boxes kids facts brk kb 0) 0))
+                            (if (== (bl-col-rest-fits boxes kids facts brk model frags
+                                                      kidbuf kmark (+ i 1) count room)
+                                    1)
+                              (do (bl-col-rest-cut frags links results struts kidbuf
+                                                   boxes kids facts cands model flts
+                                                   brk lines tokens intr heights
+                                                   inner kmark (+ i 1) count room
+                                                   mode dir)
+                                  (return (bl-col-cut-token)))))
                           (cells-drop kidbuf (+ at 3))
                           (return (bl-col-child boxes kids box kb))))
                     (cells-drop frags imark-f)
@@ -6055,7 +6168,13 @@
         ;; measure's cap -- and `iupto` the cap an item's own measure gets.
         ^:mut ^I32 lim room
         ^:mut ^I32 iupto -1
-        ^I32 cspent (bl-col-spent boxes facts model tokens box cresumed)]
+        ^I32 cspent (bl-col-spent boxes facts model tokens box cresumed)
+        ;; D1531: the continuation of a column whose later items stayed on
+        ;; the page before (`bl-col-cut-token`) lays out only the stopped.
+        ^:mut ^I32 conly 0]
+    (if (== cresumed 1)
+      (if (== (bl-token-at tokens box) (bl-col-cut-token))
+        (set conly 1)))
     (comment "D1349: a `column-reverse` continuation lays out the children up")
     (comment "to and including the one it was cut at (`bl-col-split`).")
     (comment "B16: not one whose lines were split (`bl-col-rev-visual`).")
@@ -6087,7 +6206,8 @@
                   (set bnd 0)))))
           (if (< k kend)
             (let [^I32 kid (bx-kid boxes kids box k)]
-              (if (== (af-at facts kid (af-flow)) 1)
+              (if (and (== (af-at facts kid (af-flow)) 1)
+                       (or (== conly 0) (>= (bl-token-at tokens kid) 0)))
                 (do (comment "D1433: IN A MEASURE, AN ITEM'S OWN MEASURE GETS")
                     (comment "WHAT THE CAP LEAVES below its earliest top, so")
                     (comment "the item crossing it stops too; its cut size is")
@@ -6419,7 +6539,8 @@
             (do (set stop (bl-col-split frags links results struts kidbuf boxes
                                         kids facts cands model flts brk lines
                                         tokens intr heights box inner kmark fcount
-                                        room mode dir reverse ocut))
+                                        room mode dir reverse ocut
+                                        (bl-col-fresh cresumed conly)))
                 (if (!= stop (fr-complete))
                   (do (set placed (quot (- (cells-len kidbuf) kmark) 3))
                       (comment "D1414: cut by a forced break inside an item")
@@ -7009,13 +7130,17 @@
                           ^Cells model ^:mut ^Cells flts ^Cells brk
                           ^Cells lines ^:mut ^Cells tokens ^Cells intr
                           ^Cells heights ^I32 box ^I32 row ^I32 inner
-                          ^I32 room ^I32 inside ^I32 mode ^I32 dir]
+                          ^I32 room ^I32 inside ^I32 wantcut ^I32 mode ^I32 dir]
   (comment "Lay `row`'s items out against `room` (`bl-row-item`) to size the")
   (comment "row, and drop them: the window lays them out again, pure, so")
   (comment "identically (D999's reason). The row sizes in `cands` are set")
   (comment "aside meanwhile, as the window does -- an item's own layout may")
   (comment "use `cands`. Answers twice the tallest item's margin box, plus 1")
   (comment "when an item stopped.")
+  (comment "D1531: an item no page holds that cannot break is sliced")
+  (comment "(`bl-row-item-cut`) and stops the row where something else in it")
+  (comment "does or `wantcut` says the row cannot be sliced whole by the")
+  (comment "grid's parent (a continuation, or rows after it).")
   (let [^I32 gmark-f (cells-len frags)
         ^I32 gmark-l (cells-len links)
         ^I32 gmark-r (cells-len results)
@@ -7024,6 +7149,7 @@
         ^I32 gn (bx-at boxes box (bf-count))
         ^:mut ^I32 gtall 0
         ^:mut ^I32 gstop 0
+        ^:mut ^I32 gslice 0
         ^:mut ^I32 gc 0
         ^:mut ^I32 gk2 0]
     (while (< gc gncands)
@@ -7035,13 +7161,17 @@
               (if (== (bl-grid-cell model box gkid (bm-grid-row)) row)
                 (let [^I32 gtop (bl-margin (bm-at model gkid (bm-margin-block-start)))
                       ^I32 gbot (bl-margin (bm-at model gkid (bm-margin-block-end)))
-                      ^I32 gpf (bl-row-item frags links results struts kidbuf boxes
-                                            kids facts cands model flts brk lines
-                                            tokens intr heights gkid inner
-                                            (bl-room-less room (+ gtop gbot)) inside mode dir)
-                      ^I32 gouter (+ (fr-at frags gpf (ff-block-size)) (+ gtop gbot))]
+                      ^I32 gpf (bl-row-item-cut frags links results struts kidbuf boxes
+                                                kids facts cands model flts brk lines
+                                                tokens intr heights gkid inner
+                                                (bl-room-less room (+ gtop gbot)) inside mode dir)
+                      ^I32 gouter (+ (- (fr-at frags gpf (ff-block-size)) (bl-band-lo frags gpf))
+                                     (+ gtop gbot))]
+                  (comment "D1531: a slice's continuation is its rest.")
                   (if (!= (fr-at frags gpf (ff-break)) (fr-complete))
                     (set gstop 1))
+                  (if (== (bl-row-stops frags gpf) 1)
+                    (set gslice 1))
                   (if (> gouter gtall) (set gtall gouter))))))
           (set gk2 (+ gk2 1))))
     (cells-drop frags gmark-f)
@@ -7053,7 +7183,19 @@
       (do (cells-push cands (cells-at kidbuf (+ gcbase gc)))
           (set gc (+ gc 1))))
     (cells-drop kidbuf gcbase)
+    (if (and (== gslice 1) (or (== gstop 1) (== wantcut 1)))
+      (set gstop 1))
     (return (+ (* gtall 2) gstop))))
+
+(defn ^I32 bl-grid-wantcut [^I32 inside ^I32 row ^I32 nrows]
+  (comment "D1531: whether a split row's slices stop it by themselves: on a")
+  (comment "continuation (a slice's rest), or where rows follow it -- the")
+  (comment "grid would break after the row, and a slice drawn whole past the")
+  (comment "page was lost. A last row on its first page is sliced whole with")
+  (comment "the grid by its parent, as before, unless another item stops.")
+  (if (== inside 1) (return 1))
+  (if (< (+ row 1) nrows) (return 1))
+  (return 0))
 
 (defn ^I32 bl-grid-ortho-stretch [^:mut ^Cells frags ^Cells model ^I32 kid ^I32 f]
   (comment "B9: AN ORTHOGONAL GRID ITEM's fragment, turned to the grid's axes by")
@@ -7574,13 +7716,17 @@
                 (if (== lay 1)
                   (do (if (and (== gcarry 1)
                                (== (bl-grid-start-in model box kid r0 1) r0))
-                        (let [^I32 gdone (bl-row-finished tokens kid)]
-                          (set f (bl-row-item frags links results struts kidbuf boxes
-                                              kids facts cands model flts brk lines
-                                              tokens intr heights kid inner (lu-none)
-                                              1 mode dir))
+                        (let [^I32 gdone (bl-row-finished tokens kid)
+                              ^I32 gyin (bl-row-slice-in tokens boxes kid)]
+                          (set f (bl-row-item-cut frags links results struts kidbuf boxes
+                                                  kids facts cands model flts brk lines
+                                                  tokens intr heights kid inner (lu-none)
+                                                  1 mode dir))
+                          (comment "D1531: a slice's continuation sizes its row by")
+                          (comment "its rest (this sizing fragment is dropped).")
                           (if (== gdone 1)
-                            (cells-set frags (+ (* f (fr-stride)) (ff-block-size)) 0)))
+                            (let [^I32 grest (- (fr-at frags f (ff-block-size)) gyin)]
+                              (cells-set frags (+ (* f (fr-stride)) (ff-block-size)) grest))))
                         (set f (bl-isolated frags links results struts kidbuf boxes
                                             kids facts cands model flts brk lines
                                             tokens intr heights kid inner (lu-none) -1
@@ -7719,7 +7865,9 @@
           ^I32 ac (bm-at model box (bm-align-content))
           ^:mut ^I32 ar 0
           ^:mut ^I32 vr 0]
-      (if (== (af-at facts box (af-height-auto)) 0)
+      (comment "D1531: not on a continuation that has spent it (`gspent`):")
+      (comment "its rows are overflow, and the whole grid's rows passed it.")
+      (if (and (== (af-at facts box (af-height-auto)) 0) (== gspent 0))
         (if (== (sz-is-auto (bm-at model box (bm-block-size))) 0)
           (set own (bm-at model box (bm-block-size)))))
       (while (< ar nrows)
@@ -7800,7 +7948,9 @@
                 (let [^I32 gans (bl-grid-split frags links results struts kidbuf
                                                boxes kids facts cands model flts
                                                brk lines tokens intr heights box
-                                               r0 inner growroom ginside mode dir)]
+                                               r0 inner growroom ginside
+                                               (bl-grid-wantcut ginside r0 nrows)
+                                               mode dir)]
                   (set gstopped (rem gans 2))
                   (if (== gstopped 1)
                     (cells-set cands r0 growroom)
@@ -7891,7 +8041,9 @@
                                                               kidbuf boxes kids facts cands
                                                               model flts brk lines tokens
                                                               intr heights box stop inner
-                                                              (- rowroom goff) 0 mode dir)]
+                                                              (- rowroom goff) 0
+                                                              (bl-grid-wantcut 0 stop nrows)
+                                                              mode dir)]
                                 (set gstopped (rem gans2 2))
                                 (if (== gstopped 1)
                                   (cells-set cands stop (- rowroom goff))
@@ -8035,6 +8187,9 @@
                             (comment "finished.")
                             (if (== wrow r0)
                               (set wsin ginside))
+                            (comment "D1531: and an item of a split row no page")
+                            (comment "holds that cannot break is sliced, its")
+                            (comment "continuation shown from the slice's end.")
                             (if (== wsplit 1)
                               (if (== gocut 1)
                                 (set wf (bl-row-item-cut frags links results struts
@@ -8042,11 +8197,17 @@
                                                          model flts brk lines tokens
                                                          intr heights wkid inner wroom
                                                          0 mode dir))
-                                (set wf (bl-row-item frags links results struts
-                                                     kidbuf boxes kids facts cands
-                                                     model flts brk lines tokens
-                                                     intr heights wkid inner wroom
-                                                     wsin mode dir)))
+                                (if (or (== gstopped 1) (== wsin 1))
+                                  (set wf (bl-row-item-cut frags links results struts
+                                                           kidbuf boxes kids facts cands
+                                                           model flts brk lines tokens
+                                                           intr heights wkid inner wroom
+                                                           wsin mode dir))
+                                  (set wf (bl-row-item frags links results struts
+                                                       kidbuf boxes kids facts cands
+                                                       model flts brk lines tokens
+                                                       intr heights wkid inner wroom
+                                                       wsin mode dir))))
                               (set wf (bl-isolated frags links results
                                                    struts kidbuf boxes kids
                                                    facts cands model flts
@@ -8104,7 +8265,12 @@
               (while (< j rows)
                 (do (set area (+ area (cells-at cands (+ row j))))
                     (set j (+ j 1))))
-              (if (== (bl-grid-block-align model kq) (ca-stretch))
+              (comment "D1531: a slice shown from its band's start is placed")
+              (comment "that far up, and is not stretched (it is taller than")
+              (comment "its area here).")
+              (set y (- y (bl-band-lo frags fq)))
+              (if (and (== (bl-grid-block-align model kq) (ca-stretch))
+                       (or (== gocut 1) (< (fr-at frags fq (ff-band-size)) 0)))
                 (if (== (af-at facts kq (af-height-auto)) 1)
                   (do (cells-set frags (+ (* fq (fr-stride)) (ff-block-size))
                                  (- area (+ top bot)))
@@ -8668,6 +8834,12 @@
   (if (>= (bl-token-at tokens kid) 0) (return 0))
   (if (== (bl-token-at tokens kid) (bl-frame-unstarted)) (return 0))
   (return (bl-consumed-at tokens boxes kid)))
+
+;; D1531: where a sliced item fragment's band starts (0 for one not sliced):
+;; a continuation shows it from there, placed that far up.
+(defn ^I32 bl-band-lo [^Cells frags ^I32 f]
+  (if (< (fr-at frags f (ff-band-size)) 0) (return 0))
+  (return (fr-at frags f (ff-band-start))))
 
 (defn ^I32 bl-row-stops [^Cells frags ^I32 f]
   (comment "D1527: whether item fragment `f` of a cut container goes on: it")

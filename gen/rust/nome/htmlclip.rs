@@ -763,6 +763,11 @@ pub fn hc_build(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
             }
             hc_matrix(images, os, placed, frags, r#box, p, matrix);
             let rule: i32 = hc_shape(t, from, to, ctx, x, y, w, h, edges, radii, path);
+            if (rule >= 0) && (crate::port::cells_len(path) == 0) {
+                vp_move(path, x * 16, y * 16);
+                vp_line(path, x * 16, y * 16);
+                vp_close(path);
+            }
             if rule >= 0 {
                 hc_transform_path(matrix, path);
                 crate::port::cells_set(offsets, p, crate::port::cells_len(records));

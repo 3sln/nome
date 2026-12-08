@@ -1,0 +1,469 @@
+{
+ "baseline": "554888780a1f8b003ed2dd395be9f3b92267bdc5",
+ "before": "554888780a1f8b003ed2dd395be9f3b92267bdc5",
+ "after": "9e12ed44c4422f651a25f2e7fc40ace04974af9d",
+ "hosts": [
+  "go",
+  "rust",
+  "java",
+  "csharp"
+ ],
+ "shards": {
+  "0": {
+   "file": "inventory-0.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "1": {
+   "file": "inventory-1.json",
+   "inputs": 57,
+   "identical": 56
+  },
+  "2": {
+   "file": "inventory-2.json",
+   "inputs": 57,
+   "identical": 55
+  },
+  "3": {
+   "file": "inventory-3.json",
+   "inputs": 57,
+   "identical": 55
+  },
+  "4": {
+   "file": "inventory-4.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "5": {
+   "file": "inventory-5.json",
+   "inputs": 57,
+   "identical": 56
+  },
+  "6": {
+   "file": "inventory-6.json",
+   "inputs": 57,
+   "identical": 54
+  },
+  "7": {
+   "file": "inventory-7.json",
+   "inputs": 56,
+   "identical": 53
+  },
+  "8": {
+   "file": "inventory-8.json",
+   "inputs": 56,
+   "identical": 53
+  },
+  "9": {
+   "file": "inventory-9.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "10": {
+   "file": "inventory-10.json",
+   "inputs": 56,
+   "identical": 53
+  },
+  "11": {
+   "file": "inventory-11.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "12": {
+   "file": "inventory-12.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "13": {
+   "file": "inventory-13.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "14": {
+   "file": "inventory-14.json",
+   "inputs": 56,
+   "identical": 54
+  },
+  "15": {
+   "file": "inventory-15.json",
+   "inputs": 56,
+   "identical": 54
+  },
+  "16": {
+   "file": "inventory-16.json",
+   "inputs": 56,
+   "identical": 54
+  },
+  "17": {
+   "file": "inventory-17.json",
+   "inputs": 56,
+   "identical": 54
+  },
+  "18": {
+   "file": "inventory-18.json",
+   "inputs": 56,
+   "identical": 53
+  },
+  "19": {
+   "file": "inventory-19.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "20": {
+   "file": "inventory-20.json",
+   "inputs": 56,
+   "identical": 53
+  },
+  "21": {
+   "file": "inventory-21.json",
+   "inputs": 56,
+   "identical": 52
+  },
+  "22": {
+   "file": "inventory-22.json",
+   "inputs": 56,
+   "identical": 54
+  },
+  "23": {
+   "file": "inventory-23.json",
+   "inputs": 56,
+   "identical": 50
+  },
+  "24": {
+   "file": "inventory-24.json",
+   "inputs": 56,
+   "identical": 52
+  },
+  "25": {
+   "file": "inventory-25.json",
+   "inputs": 56,
+   "identical": 52
+  },
+  "26": {
+   "file": "inventory-26.json",
+   "inputs": 56,
+   "identical": 54
+  },
+  "27": {
+   "file": "inventory-27.json",
+   "inputs": 56,
+   "identical": 55
+  },
+  "28": {
+   "file": "inventory-28.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "29": {
+   "file": "inventory-29.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "30": {
+   "file": "inventory-30.json",
+   "inputs": 56,
+   "identical": 55
+  },
+  "31": {
+   "file": "inventory-31.json",
+   "inputs": 56,
+   "identical": 55
+  }
+ },
+ "inputs": 1799,
+ "renders": 14392,
+ "identical": 1742,
+ "hosts_agree": true,
+ "changed": {
+  "test/acceptance/htmlclipinput/values.html": {
+   "before": "1f64c88616686279f0201d455178bc8e55efdaa0a794173333976df80a1a270e",
+   "after": "e0a44e0f11e48116fe535526ac25d0143f88d7cbb85186b524fcf7aa2feb46a1",
+   "hosts_agree": true
+  },
+  "test/acceptance/layout-math-register.html": {
+   "before": "1a1432772a0dd655de1386061b586686f28130985d0ac95c0f2d65149baa0b5f",
+   "after": "e513862589fd7f47f62415f76445aada280c8c5a013f8030277319db04f3a3c5",
+   "hosts_agree": true
+  },
+  "test/acceptance/layoutmathinput/values.html": {
+   "before": "3aa0a8e668482eb82bd27fbcdfd3b97a1acb0e99dfc5a7e16db509865fd4b4b5",
+   "after": "e23453562c5e71199ba8d1f68cd1d13929575809408f0cc7e05ae4a0adde5adf",
+   "hosts_agree": true
+  },
+  "test/acceptance/product-grid.html": {
+   "before": "b362bc62f2bd0ccb1743123db24426cec810e1f3870cf6595474af56541228a2",
+   "after": "5631c629db4a3095820cace9ebceabddd6793519b28d6ff6d88b72b13f03f1d3",
+   "hosts_agree": true
+  },
+  "test/chromediff/badge-conference.html": {
+   "before": "4a92ac36f27195141f433cfbdae181eb88c6fbed9acafcadb40ba26b009e05ef",
+   "after": "bc95d3aec4311e109e94bd7b9412b69196bf6e8e1e6a16425a09d0f449bc0ef4",
+   "hosts_agree": true
+  },
+  "test/chromediff/catalog-grid-cards.html": {
+   "before": "13853c7138c4b3479966c738184207a9c88a881d1ca9a37a6655fb5d54cb9ae6",
+   "after": "963344fe19686424ba13bab7735f3f5a7546aa92e1685cc92f41a24d5dc9abc2",
+   "hosts_agree": true
+  },
+  "test/chromediff/catalog-price-list.html": {
+   "before": "ec5b399851446124aa47f726291f906f0bb7e4d3d3575bb5e165e77338aee568",
+   "after": "c58a385761e217984a5638e6bc942095d9f112140d9e1e7de925bc8d93af7d2e",
+   "hosts_agree": true
+  },
+  "test/chromediff/catalog-product-detail.html": {
+   "before": "7aa40ffd31add8061b15398c0bb0bdc8644628f86f6383fd55d2f10a4723cfe4",
+   "after": "3d325f71ea77fd9623a6bc8e673b9d535e4cc62269a3d653a29a6e32c6a65438",
+   "hosts_agree": true
+  },
+  "test/chromediff/certificate-completion.html": {
+   "before": "0ce56377e6d8afd788d31ede9c5e8eaa597cbc15f60fe80417c0d66e4b380f1d",
+   "after": "fe6b7d6e34b27e93781ca46d09b14d001df458dd543b916163c0b1afd267f016",
+   "hosts_agree": true
+  },
+  "test/chromediff/form-application.html": {
+   "before": "4c2ee7d25fcba21fdfad740a6fd2990be2578cbd0b5823d2755188bad50a528a",
+   "after": "9b10d8f70997207445fd4dfd88c8e13facb93beaec612738983cc1417316b569",
+   "hosts_agree": true
+  },
+  "test/chromediff/form-tax-boxes.html": {
+   "before": "eb27be0b65c89f8d8b65df4d9ea1efba8184155271ae82edf3ec2078db935582",
+   "after": "9239755333ea52ca400f4cebfb22269dd75bea839fcd2e6ffdc0e8aa7a4498e1",
+   "hosts_agree": true
+  },
+  "test/chromediff/fw-flex-wrap-gap.html": {
+   "before": "d5ee2f333eef858c9d475040b3ab702f3cd34ec633355cce7653ed5529a8cdb7",
+   "after": "ca80a197bc6f9c141831c7abd30659c0826f70ef338df100ede46a9c849686d0",
+   "hosts_agree": true
+  },
+  "test/chromediff/fw-hero-centered.html": {
+   "before": "b569a65960ddb859bb3e403b44923c0d476c812c9f1e0f309534fe6aec84d192",
+   "after": "2c2a367163bd05ef57aee2ca29909106484181c035e75a364af985e5c0e111a0",
+   "hosts_agree": true
+  },
+  "test/chromediff/fw-navbar-cards.html": {
+   "before": "f13b50326913db11ec0f76ee2628295870cd02827076c38a50b116754afe250c",
+   "after": "84a08ae12f3b7d0b6078d39f4c39d86af052deafd65994e10f4a4bf71ddb2f23",
+   "hosts_agree": true
+  },
+  "test/chromediff/fw-pricing.html": {
+   "before": "ca102ec9bd9f4a21cf597263ec972a215a49559a6909cba7797e73b6c2ac2c92",
+   "after": "98c4857f68e5d60307bd70d2ade86b1d22df723bf30954063ad0de60f8397a9d",
+   "hosts_agree": true
+  },
+  "test/chromediff/fw-tailwind-utilities.html": {
+   "before": "7adc5bca64377f2da6448128be1930e3596ba6b88969914df23438622c2e9797",
+   "after": "0f83aac88bfed7e0effcf28b6807fb3f24cff8ec64afbd7f022b561f78bc8efe",
+   "hosts_agree": true
+  },
+  "test/chromediff/invoice-bootstrap.html": {
+   "before": "8804f2ecff9cfcb6264b98206838d83185f0c4ddcc78bda0bc6e379ca2e1d069",
+   "after": "f8a1939280a65aa0eaee7ade5a86d30effa650bb1158850243901e3d0a17c44b",
+   "hosts_agree": true
+  },
+  "test/chromediff/invoice-grid-totals.html": {
+   "before": "0aa3db27f460415b440cd2d73a64bc5b419013e5d3dc2d414be4efbe581eb101",
+   "after": "ca5dcaedacf039e9473dd2518a947ee62cf4f5e0656e0e7445411932dff3d553",
+   "hosts_agree": true
+  },
+  "test/chromediff/invoice-tailwind.html": {
+   "before": "2ecbba71d4dd4b5a2218a66c8d85776b34533b1b688aaca5d9e22a1e8622765a",
+   "after": "0969bca44cd068539725515fcc9c61c1160403ddd7a0df8914cef373969b165d",
+   "hosts_agree": true
+  },
+  "test/chromediff/label-sheet.html": {
+   "before": "0c2f3744c456b1d36385ba0f791aa792dc80fc0ce7029f2317457d31da022f97",
+   "after": "880a75553ef7df8d12f98f13587cdf2cbeceed9251667e6ed79ed6dfdcc42beb",
+   "hosts_agree": true
+  },
+  "test/chromediff/label-shipping.html": {
+   "before": "d74716d294ad90be4c08a4d815f58db95d9053a90c551fe688d515e047a15632",
+   "after": "dde00a47fe96960672c14e623320db55ec9d1259d7c80d349a0591f3cc2fe545",
+   "hosts_agree": true
+  },
+  "test/chromediff/report-cover-page.html": {
+   "before": "c6781a6c8ff4b8e221a99a34ea47cff25d04752b0938158fb48e7b6950eae1d6",
+   "after": "e8ac71ac42851b262c24f95541a8731d811a35937cea92b5eedc3e7f837b637d",
+   "hosts_agree": true
+  },
+  "test/chromediff/report-figures.html": {
+   "before": "cefa789b0e282967f440d340986c296d23b4648f908a9120a377098ef7dd5a3e",
+   "after": "5df2b4068bc95d8b5eb1bec594896b84860f3e1da8d6ff5eae07f22b7fea4789",
+   "hosts_agree": true
+  },
+  "test/chromediff/report-kpi-flex.html": {
+   "before": "2fd11bb74685a4287f5c100725791686e906574091142186536f9d27077cdc99",
+   "after": "f9c6eff31955e083ace4a3f3cc9776ea504ab59ab9224a653996644b14ab9c98",
+   "hosts_agree": true
+  },
+  "test/chromediff/repro/first-line-flex.html": {
+   "before": "a37767e96d785be104a05f8314c964ce84e44946d3450728b54b19e48399056c",
+   "after": "b8b0de4ef5cda032b81bb7e90023e0bbda050e5cbbb218e586bf676f33e7e538",
+   "hosts_agree": true
+  },
+  "test/chromediff/repro/flex-in-flex-max-content.html": {
+   "before": "e0683ce7e859e3e3ebeffcac7b115b4b7a23f632eb289f402a07f987bc3788a0",
+   "after": "2111ef73a877657cc4a6e381e559885239d1d36b979af8d4b633979938da8f14",
+   "hosts_agree": true
+  },
+  "test/chromediff/repro/flex-item-max-content.html": {
+   "before": "c9472878837b07bbb4a9702bc57c57b656b4d47e6947da068a68fd39224f5ae5",
+   "after": "e6b39b9d44ce80e94c5a99433520dfd5062efc49dbbe43aa14c94237a5dbebf0",
+   "hosts_agree": true
+  },
+  "test/chromediff/repro/flex-nested-definite.html": {
+   "before": "b23018517df423e0e9353fe6b4d38dd87d371f63970949e2039cef443cacd7a5",
+   "after": "b296b7c0db59244050d411d64164d461eabce193362126566cb8fba73e879de4",
+   "hosts_agree": true
+  },
+  "test/chromediff/repro/flex-shorthand-zero-basis.html": {
+   "before": "0c08cdd9a810bd68d714e3c833be636adcb5bf6e01648443fd312913a7b080f9",
+   "after": "93bf3ec4571e9d0cf959be19733329f7ffdf49f800684b916cc3bcf7a90349d9",
+   "hosts_agree": true
+  },
+  "test/chromediff/repro/grid-auto-justify-start.html": {
+   "before": "2e02694e1d0ee8f7fe6982c1dd4615c3d4bfb28fa21be91d396c9b19376b71bd",
+   "after": "3551c864067d86c61946c4cbe6f37722d4c22ae1756014d0d13ed5a433077633",
+   "hosts_agree": true
+  },
+  "test/chromediff/repro/grid-flex-wrapped-pct-image.html": {
+   "before": "fd213b77880ad215a6b7e5fb59e68bc7cc57066483777e1eaeae76cb510922fd",
+   "after": "958ab08d2d79b7f9c10a80dcf694cc7638c2c794b1d0efdf051afe8c735131f5",
+   "hosts_agree": true
+  },
+  "test/chromediff/repro/grid-item-flex-grow.html": {
+   "before": "c967dbb9908a76ca8167938a7e4ec86a7421e18ff5a6932f63b64e5bf2d29580",
+   "after": "e30e010692a18703afaf3f085d429fea521c877638c9f5e3dc624f8fa8301f89",
+   "hosts_agree": true
+  },
+  "test/chromediff/repro/grid-min-height.html": {
+   "before": "a99bdecca905c93cd6be95b053335ad9cf4c3a63a139b0b6f3883e32e2f27636",
+   "after": "7831a67d2f6967dbbeb1bd5f48d7380cfd52a11a79f47d5a8e10a798d10eeaa5",
+   "hosts_agree": true
+  },
+  "test/chromediff/repro/grid-minmax-fr.html": {
+   "before": "66fda4e5992225884a022805d829d700264c395eb9239a3e1f8f8c3217e5d108",
+   "after": "6b545b05ce807d2fd86d45d4420c26c21480d8b97c1b0befaba39a51a2c60644",
+   "hosts_agree": true
+  },
+  "test/chromediff/repro/grid-stretched-flex-column.html": {
+   "before": "3fd8f30a4efd2e479340562a4c5dbbe7e95988b3e436e2c93c5ef68484964e5d",
+   "after": "99c27f59bf6d38ff30e5c5b6a30785cb067ce9b631cc215f36abe8a3d7c9db9e",
+   "hosts_agree": true
+  },
+  "test/chromediff/repro/pct-block-min-content.html": {
+   "before": "b84eb0c1f1d78295733e5e621c3f6b53a15a884df2a376211065c6a6a70aa05c",
+   "after": "1d5f2cbe459e168c24aab223442c073b542d924da8d39aa917e7671353fbdf1f",
+   "hosts_agree": true
+  },
+  "test/chromediff/resume-timeline.html": {
+   "before": "1ec3d20f691467bf1ed5473a75b2173c5f8d9d48a751c93aa257e04711d9dad1",
+   "after": "1e6aab8693f589ad0762a4226c1f3dcbfddf5d1f6d361658e60acb9696ac81c3",
+   "hosts_agree": true
+  },
+  "test/chromediff/spec-sheet.html": {
+   "before": "5324443b8bb14d99c879902d06078b320ebbf7f0d9c5dc73e990ae7d946e2159",
+   "after": "93c5d0e16c5ddd4522a9e73f4744def8903c4de7373925b4a73ab0fc3fe6e933",
+   "hosts_agree": true
+  },
+  "test/chromediff/statement-bank.html": {
+   "before": "fef282e88dc48024fbb91e3bd1e0afeb91eb8a9f08730b002f0ae9a45580eb7c",
+   "after": "c3cc3aa80c55575a1bf950c60042088f42e1a1f7b631d973f2fa757be26e2534",
+   "hosts_agree": true
+  },
+  "test/chromediff/statement-utility.html": {
+   "before": "c338f15ea0d12963870595eaf72d008be56c10024d80cdd9490436f3cf5f7e8f",
+   "after": "2f3abd6d4b8f8a58546a376d1726097643bce7ed311ca6da100645c7a0e7e793",
+   "hosts_agree": true
+  },
+  "test/chromediff/ticket-boarding-pass.html": {
+   "before": "76df0e3cc5cc39e211f38474e17a4e02f3b47e64cc87fe624dbe7bb2b838abcf",
+   "after": "24961974fea9e5e13ff676c566b2ae87dadcf5296879df0af55e1b246d092bf5",
+   "hosts_agree": true
+  },
+  "test/chromediff/ticket-event.html": {
+   "before": "55141584d8afa37f5d1033ece9eb838b9d7bd937e45a7c762899742b9523786f",
+   "after": "589e67f6ca77819543cd5c44b0cf4b709ab86a4a24497b9578ab5ffe3aa1a475",
+   "hosts_agree": true
+  },
+  "test/driver/render/doc.html": {
+   "before": "eb4931d18dff247a6c82aa923fe61ce3cf67214c55015396485fba1bf16360c7",
+   "after": "94eddaf9d220816842929b8448b29af407fe1798dbc149c318054d68af31155f",
+   "hosts_agree": true
+  },
+  "test/reftests/anonymous-items/basic.html": {
+   "before": "80fdd9c4c131c0fda3e4fc7e702e5af0acff2283f4c03701c2921222a33607d4",
+   "after": "c042c770fa7845dea65743f5d772f2c8b0f8d44e76c05a2832aed0aa5ee76bf4",
+   "hosts_agree": true
+  },
+  "test/reftests/float-pictures/basic.html": {
+   "before": "02ed6f6cd1164ef53da84994ba9bf999ef12c2688c985343be5d2430c40402b0",
+   "after": "684819ee08e2aa90363cbbf10cb9f2bf3ac5a4ede422ea79a144e958b1ee4103",
+   "hosts_agree": true
+  },
+  "test/reftests/replaced-in-atomic/basic.html": {
+   "before": "785beca68e794b58623504ce3ef5f0b40c8e654cca65c501f3835f6cafc0eaa0",
+   "after": "dfec2c5cdb9554545306ae6ac4015938119037fcbd2f374882e19723f9381ef9",
+   "hosts_agree": true
+  },
+  "test/textcomplete/tall-flex-row-backgrounds.html": {
+   "before": "676a55867a51ac34480a22195f2e2976e1fdb457929da3ad7180af68a89ceb6b",
+   "after": "70e1bceb863162e38cd7d848ae36960492d821d2bdf721cc701b97e9f60019ea",
+   "hosts_agree": true
+  },
+  "test/textcomplete/tall-grid-row-between.html": {
+   "before": "a8c09cf41efeb4a05be15e7f46ccc492a50dcb163d4335dc387a33a36ca6e824",
+   "after": "0722e0b44e679ad6781125f17a3aedd1af45a2fd1a0b765774431e4d05db035d",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-break/flexbox/multi-line-row-flex-fragmentation-081a-print.html": {
+   "before": "04bdf9a1b45763df67ffe111e7aae10e951004f9765ae782f00bd47f115037b4",
+   "after": "27181c6b019b9514650aa60a20ebb8ff7fd344b95dc9f706ed7965f7b50342ce",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-break/flexbox/multi-line-row-flex-fragmentation-082a-print.html": {
+   "before": "567f47b67955eee84ea015067631c1bdffbc5983c451dfbdf470ed9a86cba663",
+   "after": "e3067203acdfe75e5d236d7f34d1b61c0b7f1d467f4ad1561e5fcfd245c68461",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-break/flexbox/single-line-column-flex-fragmentation-065-print.html": {
+   "before": "7c49bdf88609b41474740e974b6cab9fbaa301cf4a43e9021f14d0a6c1cdc80f",
+   "after": "5e03e437e3ab18ba54cd49eaa02aac959f349129394cdc43e045e81bc60788bc",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-grid/grid-fragmentation-between-rows-001-print-ref.tentative.html": {
+   "before": "7880acccca8c4b13adc85f9ce1fea7d2afa96784f7f54cd956f9be00f55e903c",
+   "after": "d7db94831ec0654687181fd373367982ec2a06b9e68522cca50b7be41bbfa68c",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-grid/grid-fragmentation-between-rows-001-print.tentative.html": {
+   "before": "7880acccca8c4b13adc85f9ce1fea7d2afa96784f7f54cd956f9be00f55e903c",
+   "after": "d7db94831ec0654687181fd373367982ec2a06b9e68522cca50b7be41bbfa68c",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-multicol/baseline-000.html": {
+   "before": "bf91a567d37627968bd042e033121c5bde6f6c3fa8e49196e1a09019ac334da2",
+   "after": "84c9592bb098b90d22c3720e556364d57eb03e335f060d2866893d939f5c737e",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-page/margin-boxes/auto-margins-001-print-ref.html": {
+   "before": "f55b458b0aa029db220852986fbf51effd690cc202364861918db2993407a57c",
+   "after": "a87bbb6fcddec035848a02f3de79e24ac0eb9d3e40d0c6f6fe5016d2fe6cfb6a",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-page/margin-boxes/dimensions-001-print-ref.html": {
+   "before": "fd41a6dda148755cad9de93018f89dcd2b7a8a047a5a0456b2c750f350d2e867",
+   "after": "7ddf8001d0c676e741c90612ce1ccf268f1367f509431ef895806665d656e0ce",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-writing-modes/flexbox_align-items-stretch-writing-modes.html": {
+   "before": "d79d2961829c70e8ab77efb94dfa06ffa496740d36ba592145e1c88a962deba7",
+   "after": "3aa7d3f34e880b071cc3fbe8042b5a07aef1219cf1c381689f324b6f411c08e7",
+   "hosts_agree": true
+  }
+ },
+ "disagree": {},
+ "expect_after_identical": false,
+ "unbalanced": {},
+ "verdict": "PASS",
+ "reasons": []
+}

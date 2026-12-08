@@ -470,8 +470,15 @@ func EfLinks(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port
 	var i int32 = 0
 	var fomaps *port.Cells = port.NewCells()
 	var which *port.Cells = port.NewCells()
+	var xf int32 = 1
 	port.CellsPush(state, 0)
 	svgforeignlink.FoLinkMaps(boxes, nodes, svgprepared, fomaps)
+	// D1532: a link under a transform is mapped through it
+	// (`db-link-clip`), but not in a document with a foreignObject,
+	// whose links `fo-link-rect` maps.
+	if port.CellsLen(fomaps) > 0 {
+		xf = 0
+	}
 	round.RdPlaceLinkRows(frags, placed, windows, links, pl, which)
 	// D1529: each row cut by the overflow clips paint draws its
 	// placement through (`db-link-clip`), and left out where none is left.
@@ -486,7 +493,7 @@ func EfLinks(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port
 				port.CellsPush(kept, port.CellsAt(pl, lat+k))
 				k += 1
 			}
-			if dlbuild.DbLinkClip(paintimages, placed, frags, borders, port.CellsAt(which, r), kept, row+2) == 0 {
+			if dlbuild.DbLinkClip(paintimages, placed, frags, borders, port.CellsAt(which, r), kept, row+2, xf) == 0 {
 				port.CellsDrop(kept, row)
 			}
 			r += 1

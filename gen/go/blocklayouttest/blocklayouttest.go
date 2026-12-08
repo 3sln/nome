@@ -2284,8 +2284,8 @@ func TestAGridAtThePageTopTakesOneRowAnyway(t *testing.T) {
 	}
 	port.CellsPush(tokens, 2000)
 	var r int32 = layGrid(frags, links, results, boxes, kids, facts, model, tokens, 2000)
-	port.AssertEq(t, bsize(frags, r), 3200, "the start edge and one row, overflowing")
-	port.AssertEq(t, fragment.FrAt(frags, r, fragment.FfBreak()), 1, "and row 1 next")
+	port.AssertEq(t, bsize(frags, r), 2000, "the start edge and row 0's slice, filling the room")
+	port.AssertEq(t, fragment.FrAt(frags, r, fragment.FfBreak()), 1048576, "and row 0's rest next (bl-split-base)")
 }
 
 func TestAGridRowCombinesEveryItemsBreakBefore(t *testing.T) {

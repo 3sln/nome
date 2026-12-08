@@ -347,9 +347,13 @@
   (comment "a link is cut by no ancestor's clip.")
   (let [^Cells pl (new-cells) ^Cells ids (new-cells) ^Cells anchors (new-cells)
         ^Cells state (new-cells) ^:mut ^I32 i 0 ^Cells fomaps (new-cells)
-        ^Cells which (new-cells)]
+        ^Cells which (new-cells) ^:mut ^I32 xf 1]
     (cells-push state 0)
     (fo-link-maps boxes nodes svgprepared fomaps)
+    (comment "D1532: a link under a transform is mapped through it")
+    (comment "(`db-link-clip`), but not in a document with a foreignObject,")
+    (comment "whose links `fo-link-rect` maps.")
+    (if (> (cells-len fomaps) 0) (set xf 0))
     (rd-place-link-rows frags placed windows links pl which)
     (comment "D1529: each row cut by the overflow clips paint draws its")
     (comment "placement through (`db-link-clip`), and left out where none is left.")
@@ -358,7 +362,9 @@
         (while (< r (cells-len which))
           (let [^I32 row (cells-len kept) ^I32 lat (* r (rd-link-stride)) ^:mut ^I32 k 0]
             (while (< k (rd-link-stride)) (do (cells-push kept (cells-at pl (+ lat k))) (set k (+ k 1))))
-            (if (== (db-link-clip paintimages placed frags borders (cells-at which r) kept (+ row 2)) 0)
+            (if (== (db-link-clip paintimages placed frags borders (cells-at which r) kept (+ row 2)
+                              xf)
+                    0)
               (cells-drop kept row))
             (set r (+ r 1))))
         (cells-drop pl 0) (ep-copy kept pl)))

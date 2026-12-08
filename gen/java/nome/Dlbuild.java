@@ -3226,12 +3226,85 @@ public final class Dlbuild {
         }
         return 0;
     }
-    public static int dbLinkClip(nome.Port.Cells images, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells borders, int p, nome.Port.Cells out, int at) {
+    public static int dbLinkX(nome.Port.Cells images, int hp, int x, int y) {
+        return ((int) (((((long) nome.Port.cellsAt(images, hp + 1)) * ((long) x)) + (((long) nome.Port.cellsAt(images, hp + 3)) * ((long) y))) / ((long) 65536))) + nome.Port.cellsAt(images, hp + 5);
+    }
+    public static int dbLinkY(nome.Port.Cells images, int hp, int x, int y) {
+        return ((int) (((((long) nome.Port.cellsAt(images, hp + 2)) * ((long) x)) + (((long) nome.Port.cellsAt(images, hp + 4)) * ((long) y))) / ((long) 65536))) + nome.Port.cellsAt(images, hp + 6);
+    }
+    public static int dbLinkMap(nome.Port.Cells images, int hp, nome.Port.Cells out, int at) {
+        int x = nome.Port.cellsAt(out, at);
+        int y = nome.Port.cellsAt(out, at + 1);
+        int x2 = x + nome.Port.cellsAt(out, at + 2);
+        int y2 = y + nome.Port.cellsAt(out, at + 3);
+        int ax = dbLinkX(images, hp, x, y);
+        int ay = dbLinkY(images, hp, x, y);
+        int bx = dbLinkX(images, hp, x2, y);
+        int by = dbLinkY(images, hp, x2, y);
+        int cx = dbLinkX(images, hp, x, y2);
+        int cy = dbLinkY(images, hp, x, y2);
+        int dx = dbLinkX(images, hp, x2, y2);
+        int dy = dbLinkY(images, hp, x2, y2);
+        int lx = ax;
+        int ly = ay;
+        int hx = ax;
+        int hy = ay;
+        if (bx < lx) {
+            lx = bx;
+        }
+        if (cx < lx) {
+            lx = cx;
+        }
+        if (dx < lx) {
+            lx = dx;
+        }
+        if (bx > hx) {
+            hx = bx;
+        }
+        if (cx > hx) {
+            hx = cx;
+        }
+        if (dx > hx) {
+            hx = dx;
+        }
+        if (by < ly) {
+            ly = by;
+        }
+        if (cy < ly) {
+            ly = cy;
+        }
+        if (dy < ly) {
+            ly = dy;
+        }
+        if (by > hy) {
+            hy = by;
+        }
+        if (cy > hy) {
+            hy = cy;
+        }
+        if (dy > hy) {
+            hy = dy;
+        }
+        nome.Port.cellsSet(out, at, lx);
+        nome.Port.cellsSet(out, at + 1, ly);
+        nome.Port.cellsSet(out, at + 2, hx - lx);
+        nome.Port.cellsSet(out, at + 3, hy - ly);
+        return 1;
+    }
+    public static int dbLinkClip(nome.Port.Cells images, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells borders, int p, nome.Port.Cells out, int at, int xform) {
+        // D1532: with `xform` 1 a transformed box no longer ends the walk:
+        // its own clips cut the rectangle in its space, then its matrix
+        // maps the rectangle to its bounds in its parent's (`db-link-map`),
+        // and the walk goes on; a `clip-path`, whose bounds are recorded in
+        // the page's space, cuts it once every transform is applied. With
+        // `xform` 0 (a document with a foreignObject, whose links the
+        // emitter maps itself) the walk stops there, as D1529's did.
         int start = Overflowpaint.ovStart(images);
         if (start < 0) {
             return 1;
         }
         nome.Port.Cells rect = nome.Port.newCells();
+        nome.Port.Cells late = nome.Port.newCells();
         int n = nome.Port.cellsAt(images, start);
         int hcs = Clipeffect.hcStart(images);
         int page = Round.rdFpAt(placed, p, Round.rdFpPage());
@@ -3252,14 +3325,19 @@ public final class Dlbuild {
                 if (nome.Port.cellsAt(images, hp) == 2) {
                     return 0;
                 }
-                if (nome.Port.cellsAt(images, hp) == 1) {
+                if ((xform == 0) && (nome.Port.cellsAt(images, hp) == 1)) {
                     return 1;
                 }
             }
             if (hcs >= 0) {
                 nome.Port.cellsDrop(rect, 0);
                 if (dbClipPathBounds(images, start, hcs, placed, ancestor, page, rect) == 1) {
-                    if ((moved < 0) || (dbTransformedAbove(images, start, placed, frags, ancestor, p) == 0)) {
+                    if (xform == 1) {
+                        nome.Port.cellsPush(late, nome.Port.cellsAt(rect, 0));
+                        nome.Port.cellsPush(late, nome.Port.cellsAt(rect, 1));
+                        nome.Port.cellsPush(late, nome.Port.cellsAt(rect, 2));
+                        nome.Port.cellsPush(late, nome.Port.cellsAt(rect, 3));
+                    } else if ((moved < 0) || (dbTransformedAbove(images, start, placed, frags, ancestor, p) == 0)) {
                         if (Round.rdLinkClipAxis(out, at, nome.Port.cellsAt(rect, 0), nome.Port.cellsAt(rect, 2)) == 0) {
                             return 0;
                         }
@@ -3282,8 +3360,23 @@ public final class Dlbuild {
                     return 0;
                 }
             }
+            if (hp >= 0) {
+                if (nome.Port.cellsAt(images, hp) == 1) {
+                    dbLinkMap(images, hp, out, at);
+                }
+            }
             ancestor = Overflowpaint.ovCell(images, start, ancestor, 4);
             depth += 1;
+        }
+        int j = 0;
+        while (j < nome.Port.cellsLen(late)) {
+            if (Round.rdLinkClipAxis(out, at, nome.Port.cellsAt(late, j), nome.Port.cellsAt(late, j + 2)) == 0) {
+                return 0;
+            }
+            if (Round.rdLinkClipAxis(out, at + 1, nome.Port.cellsAt(late, j + 1), nome.Port.cellsAt(late, j + 3)) == 0) {
+                return 0;
+            }
+            j += 4;
         }
         return 1;
     }

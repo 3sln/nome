@@ -366,6 +366,14 @@
       (while (< k 8) (do (cells-set radii k (* (cells-at radii k) 16)) (set k (+ k 1))))
       (hc-matrix images os placed frags box p matrix)
       (let [^I32 rule (hc-shape t from to ctx x y w h edges radii path)]
+       ;; D1531: a basic shape with no area -- `inset()` whose opposing
+       ;; insets reach past the box (css-shapes-1 3.1 reduces them to an
+       ;; empty rectangle), `circle(0)`, a zero `xywh()` -- leaves no path,
+       ;; which drew the content UNCLIPPED; it is an empty clip (Chrome
+       ;; draws nothing and writes no link there): a point at the box's
+       ;; corner, which clips everything away.
+       (if (and (>= rule 0) (== (cells-len path) 0))
+        (do (vp-move path (* x 16) (* y 16)) (vp-line path (* x 16) (* y 16)) (vp-close path)))
        (if (>= rule 0)
         (do (hc-transform-path matrix path) (cells-set offsets p (cells-len records))
          (cells-push records 1) (cells-push records rule) (cells-push records (cells-len path)) (sa-copy path 0 (cells-len path) records))

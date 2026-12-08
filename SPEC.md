@@ -2538,7 +2538,10 @@ against the room it breaks the first item whose content passes it (a column,
 `bl-col-split`'s `keep`) or every item as parallel flows (a row), keeps and
 consumes its own height so its parent carries on past it (`bl-overflows`), and
 its continuation is the items' rest over no extent of its own (`bl-col-spent`;
-the items after a column's cut item follow that rest) -- the flex app shell
+the items after a column's cut item that fit the room stay on its page, each
+cut too where its own overflow passes the room, and the continuation lays out
+only the items that stopped, D1531, `bl-col-cut-token`; where a later item does
+not fit it and those after it follow the rest) -- the flex app shell
 `html, body { height: 100% } body { display: flex; flex-direction: column }
 main { flex: 1 }` printed one page and lost the rest. A grid too (D1527,
 `bl-grid-flows`): a definite one whose rows fit the room lays every item out as
@@ -2553,6 +2556,11 @@ a cut grid or flex row an item no page holds that cannot break (its own
 next page (`bl-row-item-cut`), and so is a stretched `auto`-height item the
 stretch takes past the room, stretched again on the continuation to the
 furthest a sibling sharing its rows reaches there (D1530, `bl-stretch-cut`).
+So is such an item in a row no page holds that D1296 splits (D1531): where the
+row breaks with it -- another item stopped, a row follows it
+(`bl-grid-wantcut`), or it continues -- it is sliced at its room and shown from
+the slice's end, its rest sizing the row there; a last row of items that
+cannot break is still sliced whole with its container by the parent.
 An `auto`-height flex or grid container whose
 item overflows past the page keeps the height its layout gave it (D1528,
 `bl-auto-cut`; a consumed cell above nought marks its spent continuation).
@@ -2916,7 +2924,11 @@ are additions rather than rewrites.
   stacking context (`opacity`, a transform, …) is its own painting unit at
   Appendix E's step 8, an inline picture's background, border and picture
   together, never part of its line at step 7 (D1169, D1374); so an opacity
-  group holds exactly that element and its descendants.
+  group holds exactly that element and its descendants. A flex or grid item
+  that is a block box paints as an inline-block (css-flexbox-1 5.4, css-grid-2
+  9.5; D1531): atomically, in its container's content phase, after every
+  in-flow block's background -- a block after a cut grid paints under its
+  items' overflow.
   The stacking-context triggers are CSS 2.1's two (the root; a positioned box
   whose `z-index` is not `auto`) and every later one, each fed to Appendix E
   as a positioned box with `z-index: 0` where `z-index` was `auto` (D761):
@@ -3057,8 +3069,14 @@ are additions rather than rewrites.
   And cut by the clips paint draws its text through (D1529,
   `db-link-clip`): the padding box of every box up its paint chain whose
   `overflow` clips (or `contain: paint`), on the axes it clips, and the
-  bounds of a `clip-path` shape -- up to a transformed box, whose space the
-  rectangle is not drawn in.
+  bounds of a `clip-path` shape. Under a CSS transform the rectangle is its
+  bounds through the box's matrix (D1531, `db-link-map`): the clips of and
+  below the transformed box cut it in that box's space, those above it and a
+  `clip-path`'s (recorded in the page's space) after; /QuadPoints are not
+  written. In a document with an inline SVG `<foreignObject>` the walk still
+  stops at a transformed box (the emitter maps those links itself). An empty
+  basic shape (`inset()` past its box, `circle(0)`) is an empty clip: nothing
+  of the box is drawn and no link is written (D1531).
   Outlines come from css-content-3's
   `bookmark-level`, and "from headings" is nome's user-agent sheet giving
   `h1`–`h6` levels 1–6 after HTML's own rules — so an author's `bookmark-level`
