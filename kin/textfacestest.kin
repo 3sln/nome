@@ -19,7 +19,7 @@
                                     tf-font-tokens tf-weight-of tf-face-of
                                     tf-memo-init tf-covers tf-covers-memo
                                     tf-upem tf-vf-face tf-face-kind tf-face-sizes
-                                    tf-derive-key]]
+                                    tf-derive-key tf-base-rows tf-base-stride]]
             [kin.lang :refer [defn defdata return let set while if do comment + - *
                               < >= == !=]]))
 
@@ -179,11 +179,11 @@
         ^:mut ^I32 bad 0
         ^:mut ^I32 i 0
         ^I32 cut (tf-memo-init memo 4 2)]
-    (assert-eq cut (+ (+ (+ (+ 3 (* 2 4)) 2) (+ (* 3 1024) (* 2 128))) (+ (+ (* 2 2) 4) (+ 2 (* 2 256))))
-               "nodes, weights, em squares, the count, the hash rows, then 128 a face, then two a face, one a node and the missing-glyph list (D1299)")
+    (assert-eq cut (+ (+ (+ (+ 3 (* 2 4)) 2) (+ (* 3 1024) (* 2 128))) (+ (+ (+ (* 2 2) 4) (+ 2 (* 2 256))) (* 61 10)))
+               "nodes, weights, em squares, the count, the hash rows, then 128 a face, then two a face, one a node, the missing-glyph list (D1299) and the base faces (D1521)")
     (cells-set memo 10 1000)
     (cells-set memo 11 2048)
-    (while (< i (- (cells-len memo) (+ 256 (+ 8 514))))
+    (while (< i (- (cells-len memo) (+ 256 (+ 8 (+ 514 610)))))
       (do (cells-push before (cells-at memo i))
           (set i (+ i 1))))
     (let [^:mut ^I32 round 0]
@@ -207,7 +207,7 @@
           (set i (+ i 1))))
     (assert-eq bad 0 "and nothing before the coverage rows moved")
     (assert-eq (tf-upem memo 1) 2048 "face 1's em square is still its own")
-    (assert-eq (cells-at memo (- (cells-len memo) (+ 128 (+ 8 514)))) 0
+    (assert-eq (cells-at memo (- (cells-len memo) (+ 128 (+ 8 (+ 514 610))))) 0
                "face 1's NUL is held, an answer of nought")))
 
 ;; D1299: what a VARIABLE face is derived at, css-fonts-4 7.2, over a
@@ -313,3 +313,59 @@
     (assert-eq (vk-key out 0) 2 "italic in an upright face is a synthetic oblique")
     (assert-eq (tf-derive-key txt rows nodes ff memo 2 0 out) 0 "font-synthesis-weight: none")
     (assert-eq (tf-derive-key txt rows nodes ff memo 3 0 out) 1 "an empty font-synthesis names nothing to forbid")))
+
+;; D1521: THE BASE FACE IS KEPT BY ITS FONT TEXTS AND THE INHERITED WEIGHT.
+;; Every row of the base table is planted with element 0's key -- family `A`
+;; (0, 1), weight `bold` (1, 4), empty style and stretch (0, 0), inherited
+;; 400 -- and face 2 (`B`), which is not its answer (the 700 `A`). An element
+;; with that key takes face 2 whichever row it hashes to; one whose key differs in a single cell (a family one byte
+;; longer at the same start, no weight row, a parent of 300) is chosen anew.
+(deftest test-the-base-face-is-kept-by-its-texts
+  (let [^Blob txt (text-blob "Aboldnope, A300")
+        ^Blob d0 (text-blob "A;400;normal;normal")
+        ^Blob d1 (text-blob "A;700;normal;normal")
+        ^Blob d2 (text-blob "B;400;normal;normal")
+        ^Cells toks (new-cells) ^Cells toks1 (new-cells) ^Cells toks2 (new-cells)
+        ^Cells ff (new-cells) ^Cells fnm (new-cells) ^Cells ftx (new-cells)
+        ^Cells nodes (new-cells) ^Cells rows (new-cells) ^Cells memo (new-cells)
+        ^:mut ^I32 r 0]
+    (css-tokenize toks d0)
+    (fp-describe d0 toks ff fnm ftx (new-cells) (new-cells))
+    (css-tokenize toks1 d1)
+    (fp-describe d1 toks1 ff fnm ftx (new-cells) (new-cells))
+    (css-tokenize toks2 d2)
+    (fp-describe d2 toks2 ff fnm ftx (new-cells) (new-cells))
+    (node nodes (nk-element) -1)
+    (node nodes (nk-element) -1)
+    (node nodes (nk-element) -1)
+    (node nodes (nk-element) -1)
+    (node nodes (nk-element) 5)
+    (node nodes (nk-element) -1)
+    (blank rows 6)
+    (put rows 0 (us-font-family) 0 1) (put rows 0 (us-font-weight) 1 4)
+    (put rows 1 (us-font-family) 0 1) (put rows 1 (us-font-weight) 1 4)
+    (put rows 2 (us-font-family) 0 1)
+    (put rows 3 (us-font-family) 0 2) (put rows 3 (us-font-weight) 1 4)
+    (put rows 4 (us-font-family) 0 1) (put rows 4 (us-font-weight) 1 4)
+    (put rows 5 (us-font-weight) 12 3)
+    (let [^I32 cut (tf-memo-init memo 6 3)
+          ^I32 base (- cut (* (tf-base-rows) (tf-base-stride)))]
+      (while (< r (tf-base-rows))
+        (let [^I32 at (+ base (* r (tf-base-stride)))]
+          (cells-set memo at 0) (cells-set memo (+ at 1) 1)
+          (cells-set memo (+ at 2) 1) (cells-set memo (+ at 3) 4)
+          (cells-set memo (+ at 4) 0) (cells-set memo (+ at 5) 0)
+          (cells-set memo (+ at 6) 0) (cells-set memo (+ at 7) 0)
+          (cells-set memo (+ at 8) (* 400 (fm-one)))
+          (cells-set memo (+ at 9) 2)
+          (set r (+ r 1)))))
+    (assert-eq (tf-face-of txt rows nodes ff fnm ftx memo 0) 2
+               "the planted key's texts and weight take the planted face")
+    (assert-eq (tf-face-of txt rows nodes ff fnm ftx memo 1) 2
+               "and so does another element with them")
+    (assert-eq (tf-face-of txt rows nodes ff fnm ftx memo 2) 0
+               "no weight row is another key: the 400 face")
+    (assert-eq (tf-face-of txt rows nodes ff fnm ftx memo 3) 0
+               "a family one byte longer at the same start is another key")
+    (assert-eq (tf-face-of txt rows nodes ff fnm ftx memo 4) 1
+               "a parent of 300 is another key: chosen anew")))

@@ -129,6 +129,18 @@ func TfMissingCap() int32 {
 	return 256
 }
 
+func TfBaseRows() int32 {
+	return 61
+}
+
+func TfBaseStride() int32 {
+	return 10
+}
+
+func tfMemoBase(memo *port.Cells) int32 {
+	return (tfMemoMissing(memo) + 2) + (2 * TfMissingCap())
+}
+
 func TfFaceCount(memo *port.Cells) int32 {
 	memoV := memo.V
 	// How many faces the set was built over.
@@ -185,6 +197,9 @@ func TfMemoInit(memo *port.Cells, nodes int32, nf int32) int32 {
 	}
 	port.CellsFill(memo, nodes, -1)
 	port.CellsFill(memo, 2+(2*TfMissingCap()), 0)
+	// D1521: the base faces by their font texts, every row empty (a
+	// face of -1).
+	port.CellsFill(memo, TfBaseRows()*TfBaseStride(), -1)
 	return port.CellsLen(memo)
 }
 
@@ -462,17 +477,93 @@ func TfWeightOf(t []byte, rows *port.Cells, nodes *port.Cells, memo *port.Cells,
 	return w
 }
 
+func tfTextCell(rows *port.Cells, el int32, slot int32, part int32) int32 {
+	rowsV := rows.V
+	// The start (`part` 0) or length (1) of `el`'s text at `slot`;
+	// -1 for no row.
+	var i int32 = usedtext.UtAt(rows, el, slot)
+	if i < 0 {
+		return -1
+	}
+	return rowsV[i+part]
+}
+
+func tfBaseSlot(k int32) int32 {
+	if k == 0 {
+		return usedtext.UsFontFamily()
+	}
+	if k == 1 {
+		return usedtext.UsFontWeight()
+	}
+	if k == 2 {
+		return usedtext.UsFontStyle()
+	}
+	return usedtext.UsFontStretch()
+}
+
 func tfFaceBase(t []byte, rows *port.Cells, nodes *port.Cells, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, memo *port.Cells, el int32) int32 {
 	// The face an element's family, weight, style and stretch
 	// match (D898) -- before any derived face stands in for it.
 	var toks *port.Cells = port.NewCells()
 	var up int32 = dom.NodeAt(nodes, el, dom.NfParent())
 	var inherited int32 = TfWeightOf(t, rows, nodes, memo, up)
+	var base int32 = tfMemoBase(memo)
+	var h int32 = inherited
+	var k int32 = 0
+	var row int32 = -1
+	var same int32 = 1
 	var f int32 = -1
+	if port.CellsLen(memo) >= (base + (TfBaseRows() * TfBaseStride())) {
+		for k < 8 {
+			h = ((h % 1048573) * 31) + (tfTextCell(rows, el, tfBaseSlot(k/2), k%2) % 65536)
+			k += 1
+		}
+		h = h % TfBaseRows()
+		if h < 0 {
+			h += TfBaseRows()
+		}
+		// Up to four rows from the key's own: the first that holds
+		// the key answers, the first empty one is where it goes;
+		// with neither, the key's own row is overwritten.
+		var p int32 = 0
+		var probing int32 = 1
+		for (probing == 1) && (p < 4) {
+			var at int32 = base + (((h + p) % TfBaseRows()) * TfBaseStride())
+			if port.CellsAt(memo, at+9) < 0 {
+				row = at
+				probing = 0
+			} else {
+				k = 0
+				same = 1
+				for (same == 1) && (k < 8) {
+					if port.CellsAt(memo, at+k) != tfTextCell(rows, el, tfBaseSlot(k/2), k%2) {
+						same = 0
+					}
+					k += 1
+				}
+				if (same == 1) && (port.CellsAt(memo, at+8) == inherited) {
+					return port.CellsAt(memo, at+9)
+				}
+				p += 1
+			}
+		}
+		if row < 0 {
+			row = base + (h * TfBaseStride())
+		}
+	}
 	TfFontTokens(t, rows, el, toks)
 	f = fontpick.FpChoose(t, toks, ff, fnm, ftx, port.NewCells(), port.NewCells(), 0, inherited, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 	if f < 0 {
 		f = 0
+	}
+	if row >= 0 {
+		k = 0
+		for k < 8 {
+			port.CellsSet(memo, row+k, tfTextCell(rows, el, tfBaseSlot(k/2), k%2))
+			k += 1
+		}
+		port.CellsSet(memo, row+8, inherited)
+		port.CellsSet(memo, row+9, f)
 	}
 	return f
 }

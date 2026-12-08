@@ -1,0 +1,254 @@
+diff --git a/kin/kwtable.kin b/kin/kwtable.kin
+index b9cb96f9..aa2a37a0 100644
+--- a/kin/kwtable.kin
++++ b/kin/kwtable.kin
+@@ -21,7 +21,7 @@
+   (:require [nome.lang :refer [I32 Blob Cells]]
+             [nome.port :refer [blob-u8 cells-at]]
+             [kin.lang :refer [defn defdata return let set while if do comment
+-                              + - * < > <= >= == != and or]]))
++                              + - * < > <= >= == != and or bit-and]]))
+ 
+ (defdata ^:pub kw-words
+   :emitter nome.lang/keywords
+@@ -305,10 +305,17 @@
+       (set i (+ i 1)))
+     (return i)))
+ 
+-(defn ^:pub ^I32 kw-index [^Blob b ^I32 at ^I32 end ^I32 table]
+-  (comment "Which word of `table` the bytes `at` to `end` of `b` are, after")
+-  (comment "trimming ASCII white space from both ends and folding ASCII case;")
+-  (comment "-1 for none. An empty span is no word.")
++(defn ^:pub ^I32 kw-table-count []
++  (comment "How many tables there are.")
++  (return (kw-words-at 0 0)))
++
++(defn ^I32 kw-hash-head [^I32 table]
++  (comment "Where a table's perfect hash starts (`nome.lang/keywords`).")
++  (return (kw-words-at 0 (+ (+ 1 (kw-table-count)) table))))
++
++(defn ^:pub ^I32 kw-index-scan [^Blob b ^I32 at ^I32 end ^I32 table]
++  (comment "`kw-index` by walking the table: the answer the hash must give,")
++  (comment "kept for `kwtabletest`'s law that the two agree.")
+   (let [^:mut ^I32 from at
+         ^:mut ^I32 to end]
+     (while (and (< from to) (== (kw-space (blob-u8 b from)) 1))
+@@ -331,6 +338,42 @@
+             (set w (+ w 1))))
+       (return -1))))
+ 
++(defn ^:pub ^I32 kw-index [^Blob b ^I32 at ^I32 end ^I32 table]
++  (comment "Which word of `table` the bytes `at` to `end` of `b` are, after")
++  (comment "trimming ASCII white space from both ends and folding ASCII case;")
++  (comment "-1 for none. An empty span is no word.")
++  (comment "D1520: one slot of the table's perfect hash names the only word")
++  (comment "the text can be (a book asked 16 million times, walking about")
++  (comment "four words each, for 85 distinct answers).")
++  (let [^:mut ^I32 from at
++        ^:mut ^I32 to end]
++    (while (and (< from to) (== (kw-space (blob-u8 b from)) 1))
++      (set from (+ from 1)))
++    (while (and (< from to) (== (kw-space (blob-u8 b (- to 1))) 1))
++      (set to (- to 1)))
++    (let [^I32 span (- to from)
++          ^I32 h (kw-hash-head table)]
++      (if (or (<= span 0) (> span (kw-words-at 0 h)))
++        (return -1))
++      (let [^:mut ^I32 second from]
++        (if (> span 1) (set second (+ from 1)))
++        (let [^I32 slot (bit-and (+ (+ (+ (* (kw-fold (blob-u8 b from)) (kw-words-at 0 (+ h 2)))
++                                          (* (kw-fold (blob-u8 b second)) (kw-words-at 0 (+ h 3))))
++                                       (* (kw-fold (blob-u8 b (- to 1))) (kw-words-at 0 (+ h 4))))
++                                    span)
++                                 (kw-words-at 0 (+ h 1)))
++            ^I32 w (kw-words-at 0 (+ (+ h 5) slot))]
++        (if (< w 0)
++          (return -1))
++        (if (!= (kw-word-len table w) span)
++          (return -1))
++        (let [^:mut ^I32 k 0]
++          (while (< k span)
++            (do (if (!= (kw-fold (blob-u8 b (+ from k))) (kw-word-byte table w k))
++                  (return -1))
++                (set k (+ k 1)))))
++        (return w))))))
++
+ (defn ^:pub ^I32 kw-index-cells [^Cells c ^I32 at ^I32 end ^I32 table
+                                  ^I32 fold]
+   (comment "`kw-index` over code points in an arena -- the document's text,")
+diff --git a/kin/kwtabletest.kin b/kin/kwtabletest.kin
+index d2f3ab1e..6f593118 100644
+--- a/kin/kwtabletest.kin
++++ b/kin/kwtabletest.kin
+@@ -7,10 +7,10 @@
+ ;; first and last word by that table's name, and goes red if either moved.
+ (ns nome.kwtabletest
+   (:require [nome.lang :refer [I32 Cells]]
+-            [nome.test :refer [deftest assert-eq new-cells text-blob]]
+-            [nome.port :refer [cells-push]]
++            [nome.test :refer [deftest assert-eq new-cells text-blob cells-blob]]
++            [nome.port :refer [cells-push cells-len cells-drop]]
+             [nome.kwtable :refer [kw-index kw-index-cells kw-count kw-word-len
+-                                  kw-word-byte
++                                  kw-word-byte kw-index-scan kw-table-count
+                                   kwt-white-space-collapse kwt-text-wrap-mode
+                                   kwt-text-align kwt-direction kwt-hyphens
+                                   kwt-text-transform kwt-unicode-bidi
+@@ -37,7 +37,7 @@
+                                   kwt-text-emphasis-style kwt-text-emphasis-position
+                                   kwt-hanging-punctuation kwt-hyphenate-limit-last kwt-float-defer
+                                   kwt-continue kwt-block-ellipsis]]
+-            [kin.lang :refer [defn return let set while if do comment + <]]))
++            [kin.lang :refer [defn return let set while if do comment + - < > >= == != and]]))
+ 
+ (deftest test-each-table-is-the-one-its-name-says
+   (assert-eq (kw-index (text-blob "collapse") 0 8 (kwt-white-space-collapse))
+@@ -279,3 +279,65 @@
+   (assert-eq (kw-index (text-blob "compact") 0 7 (kwt-footnote-word)) 4 "compact display")
+   (assert-eq (kw-index (text-blob "inline-block") 0 12 (kwt-footnote-atomic)) 0 "atomic context")
+   (assert-eq (kw-index (text-blob "inline-table") 0 12 (kwt-footnote-atomic)) 1 "inline table context"))
++
++;; D1520: THE HASH ANSWERS WHAT THE WALK DID. `kw-index` asks one slot of a
++;; perfect hash `nome.lang/keywords` built; `kw-index-scan` is the walk it
++;; replaced. Every word of every table is asked of every table -- as it is,
++;; trimmed of the space around it, upper-cased, a byte short at either end
++;; and a byte long -- and the two must agree on all of them. A word asked of
++;; its own table is found at its first index, which the count of hits pins.
++(defn ^I32 kw-agree [^Cells text ^I32 at ^I32 end ^I32 table]
++  (let [^I32 hashed (kw-index (cells-blob text) at end table)
++        ^I32 walked (kw-index-scan (cells-blob text) at end table)]
++    (if (== hashed walked) (return 0))
++    (return 1)))
++
++(defn ^I32 kw-word-into [^:mut ^Cells c ^I32 table ^I32 w ^I32 upper]
++  (let [^I32 n (kw-word-len table w) ^:mut ^I32 k 0]
++    (while (< k n)
++      (let [^I32 ch (kw-word-byte table w k)]
++        (if (and (== upper 1) (and (>= ch 97) (< ch 123)))
++          (cells-push c (- ch 32))
++          (cells-push c ch))
++        (set k (+ k 1))))
++    (return n)))
++
++(defn ^I32 kw-disagreements [^I32 own-hits-only]
++  (let [^I32 nt (kw-table-count) ^:mut ^I32 bad 0 ^:mut ^I32 hits 0 ^:mut ^I32 st 0]
++    (while (< st nt)
++      (let [^:mut ^I32 w 0]
++        (while (< w (kw-count st))
++          (let [^Cells plain (new-cells) ^Cells upper (new-cells) ^:mut ^I32 tt 0]
++            (cells-push plain 32)
++            (let [^I32 n (kw-word-into plain st w 0)]
++              (cells-push plain 115) (cells-push plain 9)
++              (kw-word-into upper st w 1)
++              (while (< tt nt)
++                (do (set bad (+ bad (kw-agree plain 1 (+ 1 n) tt)))
++                    (set bad (+ bad (kw-agree plain 0 (+ 1 n) tt)))
++                    (set bad (+ bad (kw-agree plain 1 (+ 2 n) tt)))
++                    (set bad (+ bad (kw-agree plain 0 (+ 3 n) tt)))
++                    (set bad (+ bad (kw-agree plain 1 n tt)))
++                    (set bad (+ bad (kw-agree plain 2 (+ 1 n) tt)))
++                    (set bad (+ bad (kw-agree upper 0 n tt)))
++                    (set tt (+ tt 1))))
++              (if (== (kw-index (cells-blob upper) 0 n st) (kw-index-scan (cells-blob plain) 1 (+ 1 n) st))
++                (if (>= (kw-index (cells-blob plain) 0 (+ 1 n) st) 0) (set hits (+ hits 1)))))
++            (set w (+ w 1)))))
++      (set st (+ st 1)))
++    (if (== own-hits-only 1) (return hits))
++    (return bad)))
++
++(defn ^I32 kw-word-total []
++  (let [^:mut ^I32 n 0 ^:mut ^I32 t 0]
++    (while (< t (kw-table-count))
++      (do (set n (+ n (kw-count t))) (set t (+ t 1))))
++    (return n)))
++
++(deftest test-the-hash-answers-what-the-walk-did
++  (assert-eq (kw-disagreements 0) 0 "hash and walk agree on every variant")
++  (assert-eq (kw-disagreements 1) (kw-word-total) "every word is found in its own table")
++  (assert-eq (kw-table-count) 77 "seventy-seven tables were asked")
++  (assert-eq (kw-index (text-blob " Thick ") 0 7 (kwt-box-length)) 4 "a folded, trimmed word")
++  (assert-eq (kw-index (text-blob "thicker") 0 7 (kwt-box-length)) -1 "longer than the longest word")
++  (assert-eq (kw-index (text-blob "thinn") 0 5 (kwt-box-length)) -1 "a word that is not there"))
+diff --git a/kin/src/nome/lang.cljc b/kin/src/nome/lang.cljc
+index 709672fc..a9b4fd08 100644
+--- a/kin/src/nome/lang.cljc
++++ b/kin/src/nome/lang.cljc
+@@ -205,13 +205,51 @@
+ ;;
+ ;;     [0]            T, the number of tables
+ ;;     [1 .. T]       where table t's header starts
++;;     [T+1 .. 2T]    where table t's hash starts (D1520)
+ ;;     header         n, then a start and a length per word
+-;;     the rest       every word's bytes, one number each
++;;     then           every word's bytes, one number each
++;;     hash           the longest word's length, a mask, three factors a b c,
++;;                    then mask + 1 slots: a word's index, or -1
++;;
++;; THE HASH (D1520) is a perfect one, found here for each table: a word of
++;; length l whose first byte is f, second s (the first again for a one-byte
++;; word) and last z sits in slot (f*a + s*b + z*c + l) & mask, and no two of
++;; the table's words share a slot
++;; (a word that repeats keeps its first index, which is the one a scan
++;; finds). So `kw-index` asks one slot and compares one word instead of
++;; walking the table: a text that is word w hashes to w's slot, and one that
++;; is no word finds -1 or a word that differs from it.
+ ;;
+ ;; A WORD IS LOWERCASE ASCII and that is checked here, because `kw-index`
+ ;; folds only the TEXT it is asked about: a table word with a capital in it
+ ;; would match nothing, silently, for ever.
+ 
++(defn- keyword-slot [w a b c mask]
++  (bit-and (+ (* (int (first w)) a) (* (int (nth w (min 1 (dec (count w))))) b)
++              (* (int (last w)) c) (count w))
++           mask))
++
++(defn keyword-hash
++  "A table's perfect hash as `keywords` lays it out: [longest mask a b c
++  slot...], a slot being (f*a + s*b + z*c + l) & mask (see THE HASH). The slots hold each distinct word's first index; the factors are
++  the first, searched smallest mask first, that put no two words in a slot."
++  [words]
++  (let [firsts (vec (distinct words))
++        index (reduce (fn [m [i w]] (if (contains? m w) m (assoc m w i))) {}
++                      (map-indexed vector words))
++        size (loop [m 4] (if (< m (* 2 (count firsts))) (recur (* 2 m)) m))
++        found (first (for [m [size (* 2 size) (* 4 size) (* 8 size)]
++                           a (range 1 64) b (range 0 64) c (range 0 64)
++                           :when (apply distinct? (map #(keyword-slot % a b c (dec m)) firsts))]
++                       [m a b c]))
++        _ (when-not found
++            (throw (ex-info (str "nome.lang/keywords: no perfect hash for " (pr-str words))
++                            {:words words})))
++        [m a b c] found
++        slots (reduce (fn [v w] (assoc v (keyword-slot w a b c (dec m)) (index w)))
++                      (vec (repeat m -1)) firsts)]
++    (vec (concat [(apply max (map count words)) (dec m) a b c] slots))))
++
+ (defn keywords
+   "The `nome.lang/keywords` data emitter: a vector of word tables, laid out
+   as numbers and handed to `kin.lang/flat-array`."
+@@ -234,9 +272,12 @@
+                                 {:binding bound :word w})))))
+         words (mapv (comp vec rest) tables)
+         t (count words)
+-        heads (reductions + (+ 1 t) (map #(+ 1 (* 2 (count %))) words))
++        heads (reductions + (+ 1 (* 2 t)) (map #(+ 1 (* 2 (count %))) words))
+         bytes-at (last heads)
+         starts (reductions + bytes-at (map count (apply concat words)))
++        hashes (mapv keyword-hash words)
++        hashes-at (+ bytes-at (count (apply str (apply concat words))))
++        hash-heads (butlast (reductions + hashes-at (map count hashes)))
+         spans (partition-all 2 (interleave starts (map count (apply concat words))))
+         out (loop [ws words sp spans acc []]
+               (if (empty? ws)
+@@ -245,8 +286,9 @@
+                   (recur (rest ws) (drop n sp)
+                          (into (conj acc n) (apply concat (take n sp)))))))]
+     (kl/flat-array ctx (assoc decl :data
+-                              (vec (concat [t] (butlast heads) out
+-                                           (map int (apply str (apply concat words)))))))))
++                              (vec (concat [t] (butlast heads) hash-heads out
++                                           (map int (apply str (apply concat words)))
++                                           (apply concat hashes)))))))
+ 
+ ;; ----------------------------------------------------------------- phrases
+ ;;

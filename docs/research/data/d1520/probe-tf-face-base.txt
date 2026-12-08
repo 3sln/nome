@@ -1,0 +1,4 @@
+# D1521: tf-face-base calls and fp-choose runs (misses of the base table) a render, Rust stages.rs probe.
+# 64 direct-mapped rows (first build):     book192 111,593 calls, 13 misses; realistic48 32,824 calls, 2,080 misses
+# 1024 direct-mapped rows (probe only):    realistic48 32,824 calls, 17 misses   (the 2,080 were two keys sharing a row)
+# landed: 61 rows, four-row linear probe: book192 111,593 calls, 13 misses; realistic48 32,824 calls, 17 misses

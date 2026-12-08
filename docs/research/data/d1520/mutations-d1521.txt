@@ -1,0 +1,8 @@
+# D1521, on the landed form (61 rows, four-row probe); gate: kin/scripts/cap 900 kin/scripts/unit go
+D1521-1 the base-face key leaves out the inherited weight: RED rc=1 |   FAIL go /     --- FAIL: TestTheBaseFaceIsKeptByItsTexts (0.00s) /     FAIL /     FAIL	nome/textfacestest	1.390s
+D1521-2 the base-face key compares the texts' starts only: RED rc=1 |   FAIL go /     --- FAIL: TestTheBaseFaceIsKeptByItsTexts (0.00s) /     FAIL /     FAIL	nome/textfacestest	1.361s
+D1521-3 the base-face key compares the family alone: RED rc=1 |   FAIL go /     --- FAIL: TestTheBaseFaceIsKeptByItsTexts (0.00s) /     FAIL /     FAIL	nome/textfacestest	1.311s
+# the same three on the first build (64 direct-mapped rows), also all RED:
+D1521-1 the base-face key leaves out the inherited weight: RED rc=1 |   FAIL go /     --- FAIL: TestTheBaseFaceIsKeptByItsTexts (0.00s) /     FAIL /     FAIL	nome/textfacestest	1.410s
+D1521-2 the base-face key compares the texts' starts only: RED rc=1 |   FAIL go /     --- FAIL: TestTheBaseFaceIsKeptByItsTexts (0.00s) /     FAIL /     FAIL	nome/textfacestest	1.241s
+D1521-3 the base-face key compares the family alone: RED rc=1 |   FAIL go /     --- FAIL: TestFaceOfByFamilyAndWeight (0.00s) /     --- FAIL: TestTheBaseFaceIsKeptByItsTexts (0.00s) /     FAIL

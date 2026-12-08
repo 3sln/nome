@@ -164,6 +164,10 @@
 (defn ^I32 tf-memo-missing [^Cells memo]
   (return (+ (tf-memo-sizes memo) (cells-at memo 0))))
 (defn ^:pub ^I32 tf-missing-cap [] (return 256))
+(defn ^:pub ^I32 tf-base-rows [] (return 61))
+(defn ^:pub ^I32 tf-base-stride [] (return 10))
+(defn ^I32 tf-memo-base [^Cells memo]
+  (return (+ (+ (tf-memo-missing memo) 2) (* 2 (tf-missing-cap)))))
 
 (defn ^:pub ^I32 tf-face-count [^Cells memo]
   (comment "How many faces the set was built over.")
@@ -209,6 +213,9 @@
           (set v (+ v 1)))))
   (cells-fill memo nodes -1)
   (cells-fill memo (+ 2 (* 2 (tf-missing-cap))) 0)
+  (comment "D1521: the base faces by their font texts, every row empty (a")
+  (comment "face of -1).")
+  (cells-fill memo (* (tf-base-rows) (tf-base-stride)) -1)
   (return (cells-len memo)))
 
 (defn ^I32 tf-user-at [^I32 v ^I32 scale]
@@ -412,6 +419,31 @@
           (cells-set memo slot w))
         (return w)))))
 
+(defn ^I32 tf-text-cell [^Cells rows ^I32 el ^I32 slot ^I32 part]
+  (comment "The start (`part` 0) or length (1) of `el`'s text at `slot`;")
+  (comment "-1 for no row.")
+  (let [^I32 i (ut-at rows el slot)]
+    (if (< i 0) (return -1))
+    (return (cells-at rows (+ i part)))))
+
+(defn ^I32 tf-base-slot [^I32 k]
+  (if (== k 0) (return (us-font-family)))
+  (if (== k 1) (return (us-font-weight)))
+  (if (== k 2) (return (us-font-style)))
+  (return (us-font-stretch)))
+
+;; D1521: THE BASE FACE BY ITS INPUTS. `fp-choose` reads the face set (`ff`,
+;; `fnm`, `ftx`, built with the memo by `tf-face-set` and kept as long), the
+;; parent's computed weight and `tf-font-tokens`' list, which is the bytes of
+;; `t` at four (start, length) pairs of the element's rows. The rows' texts
+;; are interned in `t`, which a memo's life does not change (the per-element
+;; answers above rest on the same), so elements of one style class -- and any
+;; two with the same four texts and inherited weight -- have one answer. A
+;; book asked `fp-choose` once an element (111,593 times for book192); it
+;; now asks once a key (13 times), kept in `tf-base-rows` rows of [fa fs wa ws
+;; sa ss ta ts inherited face], probed from the key's hash four rows on, and
+;; a row overwritten when the four are full of other keys. A memo laid out
+;; before this table (shorter than it) is asked as before.
 (defn ^I32 tf-face-base [^Blob t ^Cells rows ^Cells nodes ^Cells ff
                          ^Cells fnm ^Cells ftx ^:mut ^Cells memo ^I32 el]
   (comment "The face an element's family, weight, style and stretch")
@@ -419,13 +451,50 @@
   (let [^Cells toks (new-cells)
         ^I32 up (node-at nodes el (nf-parent))
         ^I32 inherited (tf-weight-of t rows nodes memo up)
+        ^I32 base (tf-memo-base memo)
+        ^:mut ^I32 h inherited
+        ^:mut ^I32 k 0
+        ^:mut ^I32 row -1
+        ^:mut ^I32 same 1
         ^:mut ^I32 f -1]
+    (if (>= (cells-len memo) (+ base (* (tf-base-rows) (tf-base-stride))))
+      (do (while (< k 8)
+            (do (set h (+ (* (rem h 1048573) 31) (rem (tf-text-cell rows el (tf-base-slot (quot k 2)) (rem k 2)) 65536)))
+                (set k (+ k 1))))
+          (set h (rem h (tf-base-rows)))
+          (if (< h 0) (set h (+ h (tf-base-rows))))
+          (comment "Up to four rows from the key's own: the first that holds")
+          (comment "the key answers, the first empty one is where it goes;")
+          (comment "with neither, the key's own row is overwritten.")
+          (let [^:mut ^I32 p 0 ^:mut ^I32 probing 1]
+            (while (and (== probing 1) (< p 4))
+              (let [^I32 at (+ base (* (rem (+ h p) (tf-base-rows)) (tf-base-stride)))]
+                (if (< (cells-at memo (+ at 9)) 0)
+                  (do (set row at) (set probing 0))
+                  (do (set k 0) (set same 1)
+                      (while (and (== same 1) (< k 8))
+                        (do (if (!= (cells-at memo (+ at k))
+                                    (tf-text-cell rows el (tf-base-slot (quot k 2)) (rem k 2)))
+                              (set same 0))
+                            (set k (+ k 1))))
+                      (if (and (== same 1) (== (cells-at memo (+ at 8)) inherited))
+                        (return (cells-at memo (+ at 9))))
+                      (set p (+ p 1)))))))
+          (if (< row 0)
+            (set row (+ base (* h (tf-base-stride)))))))
     (tf-font-tokens t rows el toks)
     (set f (fp-choose t toks ff fnm ftx (new-cells) (new-cells) 0
                                 inherited (new-cells) (new-cells)
                                 (new-cells) (new-cells) (new-cells)))
     (if (< f 0)
       (set f 0))
+    (if (>= row 0)
+      (do (set k 0)
+          (while (< k 8)
+            (do (cells-set memo (+ row k) (tf-text-cell rows el (tf-base-slot (quot k 2)) (rem k 2)))
+                (set k (+ k 1))))
+          (cells-set memo (+ row 8) inherited)
+          (cells-set memo (+ row 9) f)))
     (return f)))
 
 ;; -------------------------------------------------------- derived faces

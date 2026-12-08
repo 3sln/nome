@@ -104,6 +104,15 @@ pub(crate) fn tf_memo_missing(memo: &mut crate::port::Cells) -> i32 {
 pub fn tf_missing_cap() -> i32 {
     return 256;
 }
+pub fn tf_base_rows() -> i32 {
+    return 61;
+}
+pub fn tf_base_stride() -> i32 {
+    return 10;
+}
+pub(crate) fn tf_memo_base(memo: &mut crate::port::Cells) -> i32 {
+    return (tf_memo_missing(memo) + 2) + (2 * tf_missing_cap());
+}
 pub fn tf_face_count(memo: &mut crate::port::Cells) -> i32 {
     // How many faces the set was built over.
     return crate::port::cells_at(memo, 1);
@@ -156,6 +165,9 @@ pub fn tf_memo_init(mut memo: &mut crate::port::Cells, nodes: i32, nf: i32) -> i
     }
     crate::port::cells_fill(memo, nodes, -1);
     crate::port::cells_fill(memo, 2 + (2 * tf_missing_cap()), 0);
+    // D1521: the base faces by their font texts, every row empty (a
+    // face of -1).
+    crate::port::cells_fill(memo, tf_base_rows() * tf_base_stride(), -1);
     return crate::port::cells_len(memo);
 }
 pub(crate) fn tf_user_at(v: i32, scale: i32) -> i32 {
@@ -418,17 +430,90 @@ pub fn tf_weight_of(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::
     }
     return w;
 }
+pub(crate) fn tf_text_cell(rows: &mut crate::port::Cells, el: i32, slot: i32, part: i32) -> i32 {
+    // The start (`part` 0) or length (1) of `el`'s text at `slot`;
+    // -1 for no row.
+    let i: i32 = ut_at(rows, el, slot);
+    if i < 0 {
+        return -1;
+    }
+    return crate::port::cells_at(rows, i + part);
+}
+pub(crate) fn tf_base_slot(k: i32) -> i32 {
+    if k == 0 {
+        return us_font_family();
+    }
+    if k == 1 {
+        return us_font_weight();
+    }
+    if k == 2 {
+        return us_font_style();
+    }
+    return us_font_stretch();
+}
 pub(crate) fn tf_face_base(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, ff: &mut crate::port::Cells, fnm: &mut crate::port::Cells, ftx: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, el: i32) -> i32 {
     // The face an element's family, weight, style and stretch
     // match (D898) -- before any derived face stands in for it.
     let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let up: i32 = node_at(nodes, el, nf_parent());
     let inherited: i32 = tf_weight_of(t, rows, nodes, memo, up);
+    let base: i32 = tf_memo_base(memo);
+    let mut h: i32 = inherited;
+    let mut k: i32 = 0;
+    let mut row: i32 = -1;
+    let mut same: i32 = 1;
     let mut f: i32 = -1;
+    if crate::port::cells_len(memo) >= (base + (tf_base_rows() * tf_base_stride())) {
+        while k < 8 {
+            h = ((h % 1048573) * 31) + (tf_text_cell(rows, el, tf_base_slot(k / 2), k % 2) % 65536);
+            k += 1;
+        }
+        h = h % tf_base_rows();
+        if h < 0 {
+            h += tf_base_rows();
+        }
+        // Up to four rows from the key's own: the first that holds
+        // the key answers, the first empty one is where it goes;
+        // with neither, the key's own row is overwritten.
+        let mut p: i32 = 0;
+        let mut probing: i32 = 1;
+        while (probing == 1) && (p < 4) {
+            let at: i32 = base + (((h + p) % tf_base_rows()) * tf_base_stride());
+            if crate::port::cells_at(memo, at + 9) < 0 {
+                row = at;
+                probing = 0;
+            } else {
+                k = 0;
+                same = 1;
+                while (same == 1) && (k < 8) {
+                    if crate::port::cells_at(memo, at + k) != tf_text_cell(rows, el, tf_base_slot(k / 2), k % 2) {
+                        same = 0;
+                    }
+                    k += 1;
+                }
+                if (same == 1) && (crate::port::cells_at(memo, at + 8) == inherited) {
+                    return crate::port::cells_at(memo, at + 9);
+                }
+                p += 1;
+            }
+        }
+        if row < 0 {
+            row = base + (h * tf_base_stride());
+        }
+    }
     tf_font_tokens(t, rows, el, toks);
     f = fp_choose(t, toks, ff, fnm, ftx, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, inherited, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
     if f < 0 {
         f = 0;
+    }
+    if row >= 0 {
+        k = 0;
+        while k < 8 {
+            crate::port::cells_set(memo, row + k, tf_text_cell(rows, el, tf_base_slot(k / 2), k % 2));
+            k += 1;
+        }
+        crate::port::cells_set(memo, row + 8, inherited);
+        crate::port::cells_set(memo, row + 9, f);
     }
     return f;
 }

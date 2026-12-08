@@ -1,0 +1,23 @@
+[
+ {
+  "name": "D1521-1 the base-face key leaves out the inherited weight",
+  "file": "kin/textfaces.kin",
+  "old": "(if (and (== same 1) (== (cells-at memo (+ at 8)) inherited))",
+  "new": "(if (and (== same 1) (>= inherited 0))",
+  "gate": "kin/scripts/cap 900 kin/scripts/unit go"
+ },
+ {
+  "name": "D1521-2 the base-face key compares the texts' starts only",
+  "file": "kin/textfaces.kin",
+  "old": "                                    (tf-text-cell rows el (tf-base-slot (quot k 2)) (rem k 2)))\n                              (set same 0))",
+  "new": "                                    (tf-text-cell rows el (tf-base-slot (quot k 2)) (* (rem k 2) 0)))\n                              (set same 0))",
+  "gate": "kin/scripts/cap 900 kin/scripts/unit go"
+ },
+ {
+  "name": "D1521-3 the base-face key compares the family alone",
+  "file": "kin/textfaces.kin",
+  "old": "(while (and (== same 1) (< k 8))",
+  "new": "(while (and (== same 1) (< k 2))",
+  "gate": "kin/scripts/cap 900 kin/scripts/unit go"
+ }
+]

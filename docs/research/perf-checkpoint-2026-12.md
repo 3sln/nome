@@ -1820,3 +1820,159 @@ code layout; D1517 adds a call to every sparse ask) and +0.1% in Go. Same bytes 
 (§18 rows in ROADMAP) found every one of 1,799 inputs byte-identical in all
 four hosts. What is left of §17.5 for the realistic books is the layout itself
 (`fl_layout`, 12.7%) and the second model a frame (§18.5.1).
+
+
+## 19. §18.5's three items, measured (D1520, D1521)
+
+§18.5 ranked three serial items and built none: `kw-index` (5.5% of a Rust
+book192), `tf-face-of` by style class (2.2%) and the second frame model
+(3.3% of realistic48). This section writes the plan for each from a fresh
+profile of main (95aa879c, D1517; the §17.1 method), builds what the plan
+says is byte-identical by construction, and lands what moves its targets by
+about 1% or more. Profiles, probes, patches and benchmark samples are in
+[data/d1520/](data/d1520/).
+
+### 19.1 The plan
+
+| Item | Fresh profile (Rust book192, 3 renders) | Design measured | Byte-identical because | Lands if |
+|---|---|---|---|---|
+| `kw-index` | 4.4% (469 of 10,654 samples), 30 callers, `lo_facts_row` 62, `lo_positioned_rows` 49, `pf_rows_job` 38, `ut_rtl` 36 | first: a perfect hash a table, built by `nome.lang/keywords`, so a call compares one word instead of walking the table; then the ceiling of a keyword id kept with each text | the slot holds the only word the folded, trimmed text can equal, its first index | ≥1% on books, small documents ≤ +0.3% |
+| `tf-face-of` | 1.5%, of it `tf_face_base` 1.2% (`fp_selected`, the tokenizer) | D1521: `tf-face-base`'s answer kept by its inputs in a table in the face memo | `fp-choose` reads the face set, the inherited weight and four interned texts, and nothing else | ≥1% on books |
+| the second frame model | realistic48 3.3% (§18.5.1) | none without an argument that `fg-adjust`'s model is `fl-run`'s | — | — |
+
+A probe build counted the calls (data/d1520/probe-kw-index-book192.txt):
+a book192 render calls `kw-index` 16,465,878 times for 85 distinct
+questions (blob, start, end, table), walking 60.5 million table words, 3.7
+a call. Box-length (`auto none thin medium thick`, 5.4 million calls),
+border style (1.1 million), overflow (1.1 million) and position (0.8
+million, every one a miss: `static` is in no table) lead.
+
+### 19.2 D1520: `kw-index`, measured and not landed
+
+**The hash.** `nome.lang/keywords` found, for every one of the 77 tables,
+factors `a b c` and a mask putting no two words in one slot of
+`(first*a + second*b + last*c + length) & mask` (first, second and last of
+the folded bytes; `dotted` and `dashed` share their first, last and length),
+and `kw-index` asked that slot and compared its one word. `kwtabletest`
+checked it against the walk on every word of every table asked of every
+table, as it is, trimmed, upper-cased, a byte short at either end and a byte
+long: no disagreement. Same bytes everywhere, but more instructions
+(data/d1520/bench-d1520-hash-not-landed.txt, against main, 3 rounds):
+
+| Workload | Rust instr Δ | Go instr Δ |
+|---|---:|---:|
+| book12 / book48 / book192 | +0.28 / +0.30 / +0.47% | +0.14 / +0.11 / +0.15% |
+| realistic12 / realistic48 | +0.28 / +0.35% | +0.14 / +0.17% |
+| mixed / invoices | +0.20 / +0.17% | +0.07 / +0.11% |
+
+The walk was never the cost: a miss stops at each word's length (about
+four compares) and a hit compares its word's bytes either way, and the hash
+adds three folds, three multiplies and five reads to every call. Not landed;
+the patch is [data/d1520/kw-hash-not-landed.patch](data/d1520/kw-hash-not-landed.patch).
+
+**What a call costs.** A build whose `ut-word` called `kw-index` twice (the
+first call's arguments and answer through `black_box`) ran 2.0-2.2 billion
+more instructions on book192 (+2.9%) and 0.21 s more CPU (+3.9%)
+([data/d1520/kw-index-doubled.txt](data/d1520/kw-index-doubled.txt)): at
+least 120 instructions a call (122 if all 16.5 million went through
+`ut-word`), at nearly the program's own rate, so the second
+call, with its row and text in cache, costs what the first does. The work is
+instructions (trimming, the length test, the byte compare with its fold and
+two bounds checks a byte), not the dense row's cache miss, and the only way
+to remove it is not to make the call: a word kept once a text. That is
+§18.5.2's design, and this measurement is its ceiling: at most about 3% of
+a book's instructions (the `ut-word` share; `ut-rtl` and the rest that call
+`kw-index` directly add to it).
+
+**What the id would cost.** The dense rows are written in one place
+(`su-fill`'s loop in `nome.substitute`: `su-intern`'s start, the
+length, the writer) and copied in another (`sy-copy`, which hard-codes
+three cells a slot), and read by 30-odd readers through `ut-at`; the sparse
+footer (five cells a row), `mg-root-rows`' margin tables, `fp-root-row`'s
+note rows, `footpara`'s local rows and about ten test files build their own.
+A fourth cell a dense row grows book192's table by a third (49,461 nodes of
+book48 hold 74 MB at three cells; the fill and `sy_fill`'s copies, 3.6% of
+a book192, write a third more), for a saving of at most the 3% above, and
+the small documents pay the wider table while asking few words. A word id
+interned with the text (`su-intern` keeps one per distinct text, so the id
+is asked once a text) is the cheap half; carrying it to the readers is the
+expensive one. Not built: the next step is the fourth cell's cost alone
+(the stride grown, the cell written as -1, no reader changed), measured on
+small documents first; if it is under 0.3% there, the id is worth building.
+
+### 19.3 D1521: the base face kept by its texts
+
+`tf-face-of` asked `tf-face-base` once an element a projection (the face
+memo's per-element answer), and `tf-face-base` tokenized the element's
+`font-family`, `font-weight`, `font-style` and `font-stretch` texts and ran
+`fp-choose` over the face set. Its inputs are the face set (`ff`, `fnm`,
+`ftx`, built with the memo by `tf-face-set` and kept as long), the parent's
+computed weight and the bytes of the four texts, which are interned in the
+table's blob: a (start, length) pair names its bytes for as long as the
+table, and a memo is laid out for one table. So the answer is a function of
+nine numbers, and elements of one style class share them.
+
+`tf-memo-init` lays out 61 more rows of ten cells after the missing-glyph
+list: the four (start, length) pairs, the inherited weight and the face,
+empty with a face of -1. `tf-face-base` hashes the nine, probes up to four
+rows from the key's own, answers from the row that holds the key, and
+otherwise chooses and writes the key into the first empty row (or the
+key's own when the four are full). A memo shorter than the table asks
+`fp-choose` as before. Book192 asked `fp-choose` 111,593 times a render and
+now asks it 13 times; realistic48 32,824 times, now 17
+(data/d1520/probe-tf-face-base.txt). A first build with 64 direct-mapped
+rows missed 2,080 times on realistic48, two keys sharing a row and evicting
+each other page after page; the probe is why it misses no more than 1,024
+direct-mapped rows would.
+
+The law (`textfacestest`'s `test-the-base-face-is-kept-by-its-texts`)
+plants every row with one key and a face that is not its answer: two
+elements with that key take the planted face wherever they hash, and three
+whose key differs in one cell (a family one byte longer at the same start,
+no weight, a parent of 300) are chosen anew. Three mutants (the inherited
+weight left out of the key, the texts' lengths left out, the family alone
+compared) turn `bb unit` red
+([data/d1520/mutations-d1521.txt](data/d1520/mutations-d1521.txt)).
+
+Median retired instructions (G) and CPU of three interleaved rounds after a
+warm-up, main (95aa879c) against D1521 (load 3.7-4.0); every cell's bytes
+are the same:
+
+| Workload | Rust instr | Δ | Rust CPU Δ | Go instr | Δ | Go CPU Δ |
+|---|---:|---:|---:|---:|---:|---:|
+| book12 | 4.395 → 4.307 | -2.0% | +1.3% | 7.351 → 7.194 | -2.1% | +1.1% |
+| book48 | 17.104 → 16.748 | -2.1% | -2.8% | 28.399 → 27.789 | -2.1% | -2.3% |
+| book192 | 70.491 → 69.001 | -2.1% | -4.1% | 116.797 → 114.380 | -2.1% | -2.0% |
+| realistic12 | 8.398 → 8.317 | -1.0% | -0.5% | 14.410 → 14.226 | -1.3% | -1.8% |
+| realistic48 | 33.655 → 33.240 | -1.2% | -0.4% | 57.452 → 56.741 | -1.2% | -1.2% |
+| mixed (200) | 12.236 → 12.105 | -1.1% | -0.9% | 20.889 → 20.696 | -0.9% | -1.8% |
+| invoices (100) | 7.981 → 7.877 | -1.3% | -2.1% | 13.696 → 13.527 | -1.2% | -3.1% |
+
+More than the profile's 1.2%: `fp-choose` and its tokenizing are partly
+inlined into `tf_face_of` and partly attributed to `csstokens` and
+`fontmatch`. The small documents gain about as much: their elements, like
+a book's, share a handful of keys, and the table's 610 cells a memo cost
+less than the choices they save. The first build's numbers
+(64 direct-mapped rows) were the same within 0.2%
+([data/d1520/bench-d1521-first-build-64-rows.txt](data/d1520/bench-d1521-first-build-64-rows.txt)).
+
+### 19.4 The second frame model: not built
+
+§18.5.1 stands. `fg-adjust` lays out a model per frame geometry from
+`fg-content`'s walked copy of the projection's model (`fg-windows`,
+`fg-bands`), `fl-run` one from the model itself; `fg-restore` keeps every
+cell of its source but the edges and the style sizes it rewrites from the
+raw copy, so the walk's writes (settled percentages, atomic inline sizes,
+picture sizes, aspect-ratio heights, gap plans) reach one model and not the
+other. Handing `fl-run`'s model to `fg-adjust` needs `fg-content` to be
+idempotent over a restored model, which no law states and this section did
+not prove. Not built.
+
+### 19.5 What is left
+
+- **`kw-index`'s calls** (§19.2): at most about 3% of a book's
+  instructions, and only a word kept once a text removes them. The fourth
+  dense-row cell's cost, measured alone on the small documents, decides it.
+- **The second frame model** (§19.4): an equivalence argument first.
+- **The layout itself** on the frame path (`fl_layout`, 12.7% of
+  realistic48), BA10's frame-path slice.

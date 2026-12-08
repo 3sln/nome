@@ -1,0 +1,12 @@
+# D1520: what ut-word's kw-index call costs, measured by doing it twice.
+# stages.rs (Rust, -g, driver rustflags) over main 95aa879c's generated tree; one book192 render a run,
+# alternated, /usr/bin/time -l. "probe2" is main with ut_word calling kw_index twice (the first call's
+# arguments and result through std::hint::black_box), so the second call finds the row and the text cached.
+main   rep 0 pages 1536 bytes 13204138 total 5.409 cpu-s   70,403,031,642 instructions retired
+probe2 rep 0 pages 1536 bytes 13204138 total 5.624 cpu-s   72,415,187,247 instructions retired
+main   rep 0 pages 1536 bytes 13204138 total 5.488 cpu-s   70,454,416,912 instructions retired
+probe2 rep 0 pages 1536 bytes 13204138 total 5.701 cpu-s   72,614,458,133 instructions retired
+# The second call: +2.0-2.2 G instructions (+2.9%), +0.21 s CPU (+3.9%), about the program's own rate
+# (12.9 G/s against 9.6 G/s), so ut-word's keyword work is instruction-bound, not the row's cache miss.
+# probe-kw-index-book192.txt: kw-index is called 16,465,878 times a book192 render, for 85 distinct
+# (blob, start, end, table) questions; 60.5 million table words walked (3.7 a call).

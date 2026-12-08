@@ -151,10 +151,10 @@ public static class Textfacestest {
         int bad = 0;
         int i = 0;
         int cut = Textfaces.TfMemoInit(memo, 4, 2);
-        nome.Port.AssertEq(cut, (((3 + (2 * 4)) + 2) + ((3 * 1024) + (2 * 128))) + (((2 * 2) + 4) + (2 + (2 * 256))), "nodes, weights, em squares, the count, the hash rows, then 128 a face, then two a face, one a node and the missing-glyph list (D1299)");
+        nome.Port.AssertEq(cut, (((3 + (2 * 4)) + 2) + ((3 * 1024) + (2 * 128))) + ((((2 * 2) + 4) + (2 + (2 * 256))) + (61 * 10)), "nodes, weights, em squares, the count, the hash rows, then 128 a face, then two a face, one a node, the missing-glyph list (D1299) and the base faces (D1521)");
         nome.Port.CellsSet(memo, 10, 1000);
         nome.Port.CellsSet(memo, 11, 2048);
-        while (i < (nome.Port.CellsLen(memo) - (256 + (8 + 514)))) {
+        while (i < (nome.Port.CellsLen(memo) - (256 + (8 + (514 + 610))))) {
             nome.Port.CellsPush(before, nome.Port.CellsAt(memo, i));
             i += 1;
         }
@@ -183,7 +183,7 @@ public static class Textfacestest {
         }
         nome.Port.AssertEq(bad, 0, "and nothing before the coverage rows moved");
         nome.Port.AssertEq(Textfaces.TfUpem(memo, 1), 2048, "face 1's em square is still its own");
-        nome.Port.AssertEq(nome.Port.CellsAt(memo, nome.Port.CellsLen(memo) - (128 + (8 + 514))), 0, "face 1's NUL is held, an answer of nought");
+        nome.Port.AssertEq(nome.Port.CellsAt(memo, nome.Port.CellsLen(memo) - (128 + (8 + (514 + 610)))), 0, "face 1's NUL is held, an answer of nought");
     }
     internal static readonly int[] VkFont = new int[] {
         0, 1, 0, 0, 0, 1, 0, 16, 0, 0, 0, 0, 102, 118, 97, 114,
@@ -323,5 +323,66 @@ public static class Textfacestest {
         nome.Port.AssertEq(VkKey(@out, 0), 2, "italic in an upright face is a synthetic oblique");
         nome.Port.AssertEq(Textfaces.TfDeriveKey(txt, rows, nodes, ff, memo, 2, 0, @out), 0, "font-synthesis-weight: none");
         nome.Port.AssertEq(Textfaces.TfDeriveKey(txt, rows, nodes, ff, memo, 3, 0, @out), 1, "an empty font-synthesis names nothing to forbid");
+    }
+    [Xunit.Fact]
+    public static void TestTheBaseFaceIsKeptByItsTexts() {
+        byte[] txt = nome.Port.TextBlob("Aboldnope, A300");
+        byte[] d0 = nome.Port.TextBlob("A;400;normal;normal");
+        byte[] d1 = nome.Port.TextBlob("A;700;normal;normal");
+        byte[] d2 = nome.Port.TextBlob("B;400;normal;normal");
+        nome.Port.Cells toks = nome.Port.NewCells();
+        nome.Port.Cells toks1 = nome.Port.NewCells();
+        nome.Port.Cells toks2 = nome.Port.NewCells();
+        nome.Port.Cells ff = nome.Port.NewCells();
+        nome.Port.Cells fnm = nome.Port.NewCells();
+        nome.Port.Cells ftx = nome.Port.NewCells();
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells rows = nome.Port.NewCells();
+        nome.Port.Cells memo = nome.Port.NewCells();
+        int r = 0;
+        Csstokens.CssTokenize(toks, d0);
+        Fontpick.FpDescribe(d0, toks, ff, fnm, ftx, nome.Port.NewCells(), nome.Port.NewCells());
+        Csstokens.CssTokenize(toks1, d1);
+        Fontpick.FpDescribe(d1, toks1, ff, fnm, ftx, nome.Port.NewCells(), nome.Port.NewCells());
+        Csstokens.CssTokenize(toks2, d2);
+        Fontpick.FpDescribe(d2, toks2, ff, fnm, ftx, nome.Port.NewCells(), nome.Port.NewCells());
+        Node(nodes, Dom.NkElement(), -1);
+        Node(nodes, Dom.NkElement(), -1);
+        Node(nodes, Dom.NkElement(), -1);
+        Node(nodes, Dom.NkElement(), -1);
+        Node(nodes, Dom.NkElement(), 5);
+        Node(nodes, Dom.NkElement(), -1);
+        Blank(rows, 6);
+        Put(rows, 0, Usedtext.UsFontFamily(), 0, 1);
+        Put(rows, 0, Usedtext.UsFontWeight(), 1, 4);
+        Put(rows, 1, Usedtext.UsFontFamily(), 0, 1);
+        Put(rows, 1, Usedtext.UsFontWeight(), 1, 4);
+        Put(rows, 2, Usedtext.UsFontFamily(), 0, 1);
+        Put(rows, 3, Usedtext.UsFontFamily(), 0, 2);
+        Put(rows, 3, Usedtext.UsFontWeight(), 1, 4);
+        Put(rows, 4, Usedtext.UsFontFamily(), 0, 1);
+        Put(rows, 4, Usedtext.UsFontWeight(), 1, 4);
+        Put(rows, 5, Usedtext.UsFontWeight(), 12, 3);
+        int cut = Textfaces.TfMemoInit(memo, 6, 3);
+        int @base = cut - (Textfaces.TfBaseRows() * Textfaces.TfBaseStride());
+        while (r < Textfaces.TfBaseRows()) {
+            int at = @base + (r * Textfaces.TfBaseStride());
+            nome.Port.CellsSet(memo, at, 0);
+            nome.Port.CellsSet(memo, at + 1, 1);
+            nome.Port.CellsSet(memo, at + 2, 1);
+            nome.Port.CellsSet(memo, at + 3, 4);
+            nome.Port.CellsSet(memo, at + 4, 0);
+            nome.Port.CellsSet(memo, at + 5, 0);
+            nome.Port.CellsSet(memo, at + 6, 0);
+            nome.Port.CellsSet(memo, at + 7, 0);
+            nome.Port.CellsSet(memo, at + 8, 400 * Fontmatch.FmOne());
+            nome.Port.CellsSet(memo, at + 9, 2);
+            r += 1;
+        }
+        nome.Port.AssertEq(Textfaces.TfFaceOf(txt, rows, nodes, ff, fnm, ftx, memo, 0), 2, "the planted key's texts and weight take the planted face");
+        nome.Port.AssertEq(Textfaces.TfFaceOf(txt, rows, nodes, ff, fnm, ftx, memo, 1), 2, "and so does another element with them");
+        nome.Port.AssertEq(Textfaces.TfFaceOf(txt, rows, nodes, ff, fnm, ftx, memo, 2), 0, "no weight row is another key: the 400 face");
+        nome.Port.AssertEq(Textfaces.TfFaceOf(txt, rows, nodes, ff, fnm, ftx, memo, 3), 0, "a family one byte longer at the same start is another key");
+        nome.Port.AssertEq(Textfaces.TfFaceOf(txt, rows, nodes, ff, fnm, ftx, memo, 4), 1, "a parent of 300 is another key: chosen anew");
     }
 }

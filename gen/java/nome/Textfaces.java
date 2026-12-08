@@ -79,6 +79,15 @@ public final class Textfaces {
     public static int tfMissingCap() {
         return 256;
     }
+    public static int tfBaseRows() {
+        return 61;
+    }
+    public static int tfBaseStride() {
+        return 10;
+    }
+    public static int tfMemoBase(nome.Port.Cells memo) {
+        return (tfMemoMissing(memo) + 2) + (2 * tfMissingCap());
+    }
     public static int tfFaceCount(nome.Port.Cells memo) {
         // How many faces the set was built over.
         return nome.Port.cellsAt(memo, 1);
@@ -131,6 +140,9 @@ public final class Textfaces {
         }
         nome.Port.cellsFill(memo, nodes, -1);
         nome.Port.cellsFill(memo, 2 + (2 * tfMissingCap()), 0);
+        // D1521: the base faces by their font texts, every row empty (a
+        // face of -1).
+        nome.Port.cellsFill(memo, tfBaseRows() * tfBaseStride(), -1);
         return nome.Port.cellsLen(memo);
     }
     public static int tfUserAt(int v, int scale) {
@@ -393,17 +405,90 @@ public final class Textfaces {
         }
         return w;
     }
+    public static int tfTextCell(nome.Port.Cells rows, int el, int slot, int part) {
+        // The start (`part` 0) or length (1) of `el`'s text at `slot`;
+        // -1 for no row.
+        int i = Usedtext.utAt(rows, el, slot);
+        if (i < 0) {
+            return -1;
+        }
+        return nome.Port.cellsAt(rows, i + part);
+    }
+    public static int tfBaseSlot(int k) {
+        if (k == 0) {
+            return Usedtext.usFontFamily();
+        }
+        if (k == 1) {
+            return Usedtext.usFontWeight();
+        }
+        if (k == 2) {
+            return Usedtext.usFontStyle();
+        }
+        return Usedtext.usFontStretch();
+    }
     public static int tfFaceBase(byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells ff, nome.Port.Cells fnm, nome.Port.Cells ftx, nome.Port.Cells memo, int el) {
         // The face an element's family, weight, style and stretch
         // match (D898) -- before any derived face stands in for it.
         nome.Port.Cells toks = nome.Port.newCells();
         int up = Dom.nodeAt(nodes, el, Dom.nfParent());
         int inherited = tfWeightOf(t, rows, nodes, memo, up);
+        int base = tfMemoBase(memo);
+        int h = inherited;
+        int k = 0;
+        int row = -1;
+        int same = 1;
         int f = -1;
+        if (nome.Port.cellsLen(memo) >= (base + (tfBaseRows() * tfBaseStride()))) {
+            while (k < 8) {
+                h = ((h % 1048573) * 31) + (tfTextCell(rows, el, tfBaseSlot(k / 2), k % 2) % 65536);
+                k += 1;
+            }
+            h = h % tfBaseRows();
+            if (h < 0) {
+                h += tfBaseRows();
+            }
+            // Up to four rows from the key's own: the first that holds
+            // the key answers, the first empty one is where it goes;
+            // with neither, the key's own row is overwritten.
+            int p = 0;
+            int probing = 1;
+            while ((probing == 1) && (p < 4)) {
+                int at = base + (((h + p) % tfBaseRows()) * tfBaseStride());
+                if (nome.Port.cellsAt(memo, at + 9) < 0) {
+                    row = at;
+                    probing = 0;
+                } else {
+                    k = 0;
+                    same = 1;
+                    while ((same == 1) && (k < 8)) {
+                        if (nome.Port.cellsAt(memo, at + k) != tfTextCell(rows, el, tfBaseSlot(k / 2), k % 2)) {
+                            same = 0;
+                        }
+                        k += 1;
+                    }
+                    if ((same == 1) && (nome.Port.cellsAt(memo, at + 8) == inherited)) {
+                        return nome.Port.cellsAt(memo, at + 9);
+                    }
+                    p += 1;
+                }
+            }
+            if (row < 0) {
+                row = base + (h * tfBaseStride());
+            }
+        }
         tfFontTokens(t, rows, el, toks);
         f = Fontpick.fpChoose(t, toks, ff, fnm, ftx, nome.Port.newCells(), nome.Port.newCells(), 0, inherited, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells());
         if (f < 0) {
             f = 0;
+        }
+        if (row >= 0) {
+            k = 0;
+            while (k < 8) {
+                nome.Port.cellsSet(memo, row + k, tfTextCell(rows, el, tfBaseSlot(k / 2), k % 2));
+                k += 1;
+            }
+            nome.Port.cellsSet(memo, row + 8, inherited);
+            nome.Port.cellsSet(memo, row + 9, f);
         }
         return f;
     }

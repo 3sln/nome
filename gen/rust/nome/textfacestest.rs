@@ -155,10 +155,10 @@ fn test_the_coverage_rows_are_past_the_rest_of_the_memo() {
     let mut bad: i32 = 0;
     let mut i: i32 = 0;
     let cut: i32 = tf_memo_init(memo, 4, 2);
-    crate::port::assert_eq(cut, (((3 + (2 * 4)) + 2) + ((3 * 1024) + (2 * 128))) + (((2 * 2) + 4) + (2 + (2 * 256))), "nodes, weights, em squares, the count, the hash rows, then 128 a face, then two a face, one a node and the missing-glyph list (D1299)");
+    crate::port::assert_eq(cut, (((3 + (2 * 4)) + 2) + ((3 * 1024) + (2 * 128))) + ((((2 * 2) + 4) + (2 + (2 * 256))) + (61 * 10)), "nodes, weights, em squares, the count, the hash rows, then 128 a face, then two a face, one a node, the missing-glyph list (D1299) and the base faces (D1521)");
     crate::port::cells_set(memo, 10, 1000);
     crate::port::cells_set(memo, 11, 2048);
-    while i < (crate::port::cells_len(memo) - (256 + (8 + 514))) {
+    while i < (crate::port::cells_len(memo) - (256 + (8 + (514 + 610)))) {
         crate::port::cells_push(before, crate::port::cells_at(memo, i));
         i += 1;
     }
@@ -187,7 +187,7 @@ fn test_the_coverage_rows_are_past_the_rest_of_the_memo() {
     }
     crate::port::assert_eq(bad, 0, "and nothing before the coverage rows moved");
     crate::port::assert_eq(tf_upem(memo, 1), 2048, "face 1's em square is still its own");
-    crate::port::assert_eq(crate::port::cells_at(memo, crate::port::cells_len(memo) - (128 + (8 + 514))), 0, "face 1's NUL is held, an answer of nought");
+    crate::port::assert_eq(crate::port::cells_at(memo, crate::port::cells_len(memo) - (128 + (8 + (514 + 610)))), 0, "face 1's NUL is held, an answer of nought");
 }
 pub(crate) static VK_FONT: [i32; 144] = [
     0, 1, 0, 0, 0, 1, 0, 16, 0, 0, 0, 0, 102, 118, 97, 114,
@@ -327,4 +327,65 @@ fn test_a_static_face_is_synthesized_where_it_lacks_the_style() {
     crate::port::assert_eq(vk_key(out, 0), 2, "italic in an upright face is a synthetic oblique");
     crate::port::assert_eq(tf_derive_key(txt, rows, nodes, ff, memo, 2, 0, out), 0, "font-synthesis-weight: none");
     crate::port::assert_eq(tf_derive_key(txt, rows, nodes, ff, memo, 3, 0, out), 1, "an empty font-synthesis names nothing to forbid");
+}
+#[test]
+fn test_the_base_face_is_kept_by_its_texts() {
+    let txt: &[u8] = &crate::port::text_blob("Aboldnope, A300")[..];
+    let d0: &[u8] = &crate::port::text_blob("A;400;normal;normal")[..];
+    let d1: &[u8] = &crate::port::text_blob("A;700;normal;normal")[..];
+    let d2: &[u8] = &crate::port::text_blob("B;400;normal;normal")[..];
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let toks1: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let toks2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ff: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fnm: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ftx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let memo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut r: i32 = 0;
+    css_tokenize(toks, d0);
+    fp_describe(d0, toks, ff, fnm, ftx, &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+    css_tokenize(toks1, d1);
+    fp_describe(d1, toks1, ff, fnm, ftx, &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+    css_tokenize(toks2, d2);
+    fp_describe(d2, toks2, ff, fnm, ftx, &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+    node(nodes, nk_element(), -1);
+    node(nodes, nk_element(), -1);
+    node(nodes, nk_element(), -1);
+    node(nodes, nk_element(), -1);
+    node(nodes, nk_element(), 5);
+    node(nodes, nk_element(), -1);
+    blank(rows, 6);
+    put(rows, 0, us_font_family(), 0, 1);
+    put(rows, 0, us_font_weight(), 1, 4);
+    put(rows, 1, us_font_family(), 0, 1);
+    put(rows, 1, us_font_weight(), 1, 4);
+    put(rows, 2, us_font_family(), 0, 1);
+    put(rows, 3, us_font_family(), 0, 2);
+    put(rows, 3, us_font_weight(), 1, 4);
+    put(rows, 4, us_font_family(), 0, 1);
+    put(rows, 4, us_font_weight(), 1, 4);
+    put(rows, 5, us_font_weight(), 12, 3);
+    let cut: i32 = tf_memo_init(memo, 6, 3);
+    let base: i32 = cut - (tf_base_rows() * tf_base_stride());
+    while r < tf_base_rows() {
+        let at: i32 = base + (r * tf_base_stride());
+        crate::port::cells_set(memo, at, 0);
+        crate::port::cells_set(memo, at + 1, 1);
+        crate::port::cells_set(memo, at + 2, 1);
+        crate::port::cells_set(memo, at + 3, 4);
+        crate::port::cells_set(memo, at + 4, 0);
+        crate::port::cells_set(memo, at + 5, 0);
+        crate::port::cells_set(memo, at + 6, 0);
+        crate::port::cells_set(memo, at + 7, 0);
+        crate::port::cells_set(memo, at + 8, 400 * fm_one());
+        crate::port::cells_set(memo, at + 9, 2);
+        r += 1;
+    }
+    crate::port::assert_eq(tf_face_of(txt, rows, nodes, ff, fnm, ftx, memo, 0), 2, "the planted key's texts and weight take the planted face");
+    crate::port::assert_eq(tf_face_of(txt, rows, nodes, ff, fnm, ftx, memo, 1), 2, "and so does another element with them");
+    crate::port::assert_eq(tf_face_of(txt, rows, nodes, ff, fnm, ftx, memo, 2), 0, "no weight row is another key: the 400 face");
+    crate::port::assert_eq(tf_face_of(txt, rows, nodes, ff, fnm, ftx, memo, 3), 0, "a family one byte longer at the same start is another key");
+    crate::port::assert_eq(tf_face_of(txt, rows, nodes, ff, fnm, ftx, memo, 4), 1, "a parent of 300 is another key: chosen anew");
 }

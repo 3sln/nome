@@ -165,10 +165,10 @@ func TestTheCoverageRowsArePastTheRestOfTheMemo(t *testing.T) {
 	var bad int32 = 0
 	var i int32 = 0
 	var cut int32 = textfaces.TfMemoInit(memo, 4, 2)
-	port.AssertEq(t, cut, (((3+(2*4))+2)+((3*1024)+(2*128)))+(((2*2)+4)+(2+(2*256))), "nodes, weights, em squares, the count, the hash rows, then 128 a face, then two a face, one a node and the missing-glyph list (D1299)")
+	port.AssertEq(t, cut, (((3+(2*4))+2)+((3*1024)+(2*128)))+((((2*2)+4)+(2+(2*256)))+(61*10)), "nodes, weights, em squares, the count, the hash rows, then 128 a face, then two a face, one a node, the missing-glyph list (D1299) and the base faces (D1521)")
 	port.CellsSet(memo, 10, 1000)
 	port.CellsSet(memo, 11, 2048)
-	for i < (port.CellsLen(memo) - (256 + (8 + 514))) {
+	for i < (port.CellsLen(memo) - (256 + (8 + (514 + 610)))) {
 		port.CellsPush(before, port.CellsAt(memo, i))
 		i += 1
 	}
@@ -197,7 +197,7 @@ func TestTheCoverageRowsArePastTheRestOfTheMemo(t *testing.T) {
 	}
 	port.AssertEq(t, bad, 0, "and nothing before the coverage rows moved")
 	port.AssertEq(t, textfaces.TfUpem(memo, 1), 2048, "face 1's em square is still its own")
-	port.AssertEq(t, port.CellsAt(memo, port.CellsLen(memo)-(128+(8+514))), 0, "face 1's NUL is held, an answer of nought")
+	port.AssertEq(t, port.CellsAt(memo, port.CellsLen(memo)-(128+(8+(514+610)))), 0, "face 1's NUL is held, an answer of nought")
 }
 
 var vkFont [144]int32 = [144]int32{
@@ -341,4 +341,65 @@ func TestAStaticFaceIsSynthesizedWhereItLacksTheStyle(t *testing.T) {
 	port.AssertEq(t, vkKey(out, 0), 2, "italic in an upright face is a synthetic oblique")
 	port.AssertEq(t, textfaces.TfDeriveKey(txt, rows, nodes, ff, memo, 2, 0, out), 0, "font-synthesis-weight: none")
 	port.AssertEq(t, textfaces.TfDeriveKey(txt, rows, nodes, ff, memo, 3, 0, out), 1, "an empty font-synthesis names nothing to forbid")
+}
+
+func TestTheBaseFaceIsKeptByItsTexts(t *testing.T) {
+	var txt []byte = port.TextBlob("Aboldnope, A300")
+	var d0 []byte = port.TextBlob("A;400;normal;normal")
+	var d1 []byte = port.TextBlob("A;700;normal;normal")
+	var d2 []byte = port.TextBlob("B;400;normal;normal")
+	var toks *port.Cells = port.NewCells()
+	var toks1 *port.Cells = port.NewCells()
+	var toks2 *port.Cells = port.NewCells()
+	var ff *port.Cells = port.NewCells()
+	var fnm *port.Cells = port.NewCells()
+	var ftx *port.Cells = port.NewCells()
+	var nodes *port.Cells = port.NewCells()
+	var rows *port.Cells = port.NewCells()
+	var memo *port.Cells = port.NewCells()
+	var r int32 = 0
+	csstokens.CssTokenize(toks, d0)
+	fontpick.FpDescribe(d0, toks, ff, fnm, ftx, port.NewCells(), port.NewCells())
+	csstokens.CssTokenize(toks1, d1)
+	fontpick.FpDescribe(d1, toks1, ff, fnm, ftx, port.NewCells(), port.NewCells())
+	csstokens.CssTokenize(toks2, d2)
+	fontpick.FpDescribe(d2, toks2, ff, fnm, ftx, port.NewCells(), port.NewCells())
+	node(nodes, dom.NkElement(), -1)
+	node(nodes, dom.NkElement(), -1)
+	node(nodes, dom.NkElement(), -1)
+	node(nodes, dom.NkElement(), -1)
+	node(nodes, dom.NkElement(), 5)
+	node(nodes, dom.NkElement(), -1)
+	blank(rows, 6)
+	put(rows, 0, usedtext.UsFontFamily(), 0, 1)
+	put(rows, 0, usedtext.UsFontWeight(), 1, 4)
+	put(rows, 1, usedtext.UsFontFamily(), 0, 1)
+	put(rows, 1, usedtext.UsFontWeight(), 1, 4)
+	put(rows, 2, usedtext.UsFontFamily(), 0, 1)
+	put(rows, 3, usedtext.UsFontFamily(), 0, 2)
+	put(rows, 3, usedtext.UsFontWeight(), 1, 4)
+	put(rows, 4, usedtext.UsFontFamily(), 0, 1)
+	put(rows, 4, usedtext.UsFontWeight(), 1, 4)
+	put(rows, 5, usedtext.UsFontWeight(), 12, 3)
+	var cut int32 = textfaces.TfMemoInit(memo, 6, 3)
+	var base int32 = cut - (textfaces.TfBaseRows() * textfaces.TfBaseStride())
+	for r < textfaces.TfBaseRows() {
+		var at int32 = base + (r * textfaces.TfBaseStride())
+		port.CellsSet(memo, at, 0)
+		port.CellsSet(memo, at+1, 1)
+		port.CellsSet(memo, at+2, 1)
+		port.CellsSet(memo, at+3, 4)
+		port.CellsSet(memo, at+4, 0)
+		port.CellsSet(memo, at+5, 0)
+		port.CellsSet(memo, at+6, 0)
+		port.CellsSet(memo, at+7, 0)
+		port.CellsSet(memo, at+8, 400*fontmatch.FmOne())
+		port.CellsSet(memo, at+9, 2)
+		r += 1
+	}
+	port.AssertEq(t, textfaces.TfFaceOf(txt, rows, nodes, ff, fnm, ftx, memo, 0), 2, "the planted key's texts and weight take the planted face")
+	port.AssertEq(t, textfaces.TfFaceOf(txt, rows, nodes, ff, fnm, ftx, memo, 1), 2, "and so does another element with them")
+	port.AssertEq(t, textfaces.TfFaceOf(txt, rows, nodes, ff, fnm, ftx, memo, 2), 0, "no weight row is another key: the 400 face")
+	port.AssertEq(t, textfaces.TfFaceOf(txt, rows, nodes, ff, fnm, ftx, memo, 3), 0, "a family one byte longer at the same start is another key")
+	port.AssertEq(t, textfaces.TfFaceOf(txt, rows, nodes, ff, fnm, ftx, memo, 4), 1, "a parent of 300 is another key: chosen anew")
 }
