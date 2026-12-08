@@ -24,6 +24,13 @@ fails the gate; a listed rule that passes is reported (`IMPROVED`) so the
 list can shrink. Refusals beyond those listed under `refused` also fail, so a
 claim cannot silently turn into a refusal.
 
+AND EVERY WRITTEN FILE SAVES AND RESTORES IN BALANCE (D1508): each page's
+content, form XObject, tiling pattern and Type 3 glyph pairs its `q` and `Q`
+and keeps both out of text objects (ISO 32000-1 8.4.2, 9.4), which veraPDF
+does not test; `kin/scripts/qbalance.py` (through qpdf) fails the gate on
+any fault, with no known list. The remote inventory checks every after-arm
+PDF the same way.
+
 The Go driver renders (the four hosts write identical bytes: `bb identity`,
 `bb wpt`); veraPDF is ~/.local/bin/verapdf or the one on PATH. veraPDF is
 GPLv3+/MPLv2+ and its validation profiles are CC BY 4.0; nothing of either is
@@ -35,7 +42,9 @@ vendored -- the gate runs the installed tool.
 """
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
-import argparse, json, os, re, runpy, shutil, subprocess, tempfile
+import argparse, json, os, re, runpy, shutil, subprocess, sys, tempfile
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import qbalance
 import xml.etree.ElementTree as ET
 
 REPO = Path(__file__).resolve().parents[2]
@@ -98,7 +107,8 @@ def main():
     drivers = a.drivers or api['build_drivers'](False)
     driver = drivers / 'driver-go'
     docs = sample()
-    results, failures, improved = {}, [], []
+    results, failures, improved, checked = {}, [], [], 0
+    assert shutil.which('qpdf'), 'qpdf is required (kin/scripts/qbalance.py)'
     with tempfile.TemporaryDirectory(prefix='nome-conformsweep-') as tmp:
         w = Path(tmp)
         for claim in a.claim or sorted(CLAIMS):
@@ -122,6 +132,13 @@ def main():
             with ThreadPoolExecutor(a.jobs) as ex:
                 rendered = list(ex.map(render, docs))
             made = {name: pdf for name, pdf, _ in rendered if pdf}
+            # D1508: every content stream's q/Q (and BT/ET) balance, ISO
+            # 32000-1 8.4.2 -- a rule veraPDF does not test and Poppler only
+            # warns about; kin/scripts/qbalance.py, which needs qpdf.
+            for name, pdf in made.items():
+                for fault in qbalance.faults(pdf.read_bytes()):
+                    failures.append((claim, name)); print('FAIL', claim, name, 'unbalanced:', fault, flush=True)
+            checked += len(made)
             for name, pdf, err in rendered:
                 if pdf:
                     continue
@@ -154,7 +171,7 @@ def main():
     if a.output:
         a.output.write_text(json.dumps(results, indent=1) + '\n')
     assert not failures, '%d claims fail beyond test/conformsweep/known.json' % len(failures)
-    print('conformsweep PASS (%d improved)' % len(improved), flush=True)
+    print('conformsweep PASS (%d improved; %d files balanced q/Q)' % (len(improved), checked), flush=True)
 
 
 if __name__ == '__main__':

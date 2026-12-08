@@ -3119,12 +3119,15 @@ public final class Dlbuild {
         Displaylist.dlPutClip(tape, Raster.raNonzero(), path);
         return 1;
     }
-    public static int dbBandClip(nome.Port.Cells frags, int f, int x, int y, int w, int h, nome.Port.Cells path, nome.Port.Cells tape) {
+    public static int dbBandClip(nome.Port.Cells frags, int f, int x, int y, int w, int h, int phase, nome.Port.Cells path, nome.Port.Cells tape) {
         int size = Fragment.frAt(frags, f, Fragment.ffBandSize());
         int start = Fragment.frAt(frags, f, Fragment.ffBandStart());
         int mode = Fragment.frAt(frags, f, Fragment.ffMode());
         if (size < 0) {
             return 0;
+        }
+        if (phase == Paint.paGroupEnd()) {
+            return 1;
         }
         if (mode == Wm.wmHorizontalTb()) {
             dbRect(path, -134217728, y + start, 268435455, size);
@@ -3343,7 +3346,7 @@ public final class Dlbuild {
                     int offset = Fragment.frAt(frags, f, Fragment.ffStripOffset());
                     int sliced = 0;
                     int shadowSliced = 0;
-                    int bandClip = dbBandClip(frags, f, x, y, w, h, path, tape);
+                    int bandClip = dbBandClip(frags, f, x, y, w, h, phase, path, tape);
                     int overflowClips = dbOverflow(images, overflowStart, placed, frags, radii, colours, borders, box, phase, p, path, quad, tape, effectScopes);
                     int sampleMode = bgSampling(colours, box);
                     if ((sampleMode > 0) && ((phase == Paint.paBgImage()) || ((phase == Paint.paBorder()) || (phase == Paint.paContent())))) {
@@ -3561,7 +3564,7 @@ public final class Dlbuild {
                         Imagerender.irPop(tape);
                     }
                     dbRestoreEffects(effectScopes, overflowClips, tape);
-                    if (bandClip == 1) {
+                    if ((bandClip == 1) && (phase != Paint.paGroupBegin())) {
                         Displaylist.dlPutUnclip(tape);
                     }
                     // A GROUP IS OPENED AND CLOSED ONCE A PAGE, at

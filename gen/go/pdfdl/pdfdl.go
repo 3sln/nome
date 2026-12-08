@@ -1727,6 +1727,17 @@ func PdColourOps(tape *port.Cells, height int32, images *port.Cells, tbase int32
 		if (vectorOp >= 10) && (vectorOp <= 14) {
 			if vectorOp == displaylist.DlTransform() {
 				var cm int32 = pdVectorTransform(tape, at, height, out)
+				// D1508: A REFUSED SCOPE STILL SAVES. The untransform's
+				// `Q` (and a curve clip's unclip) is written whatever
+				// its opener did, so an opener refused (a matrix entry
+				// past 2048, a path `vp-valid` rejects) writes its `q`
+				// alone: its content is drawn as before, unscoped, and
+				// the `Q` no longer pops a state it did not save
+				// (ISO 32000-1 8.4.2; `transform: scale(3000)` wrote
+				// three `Q` on an empty stack).
+				if cm == 0 {
+					pdOp1(out, 113)
+				}
 				pdCtmTransform(ctm, tape, at, cm)
 				wrote += cm
 			} else if vectorOp == displaylist.DlUntransform() {
@@ -1734,7 +1745,11 @@ func PdColourOps(tape *port.Cells, height int32, images *port.Cells, tbase int32
 				pdCtmPop(ctm)
 				wrote += 1
 			} else {
-				wrote += pdVector(tape, at, height, out, xform)
+				var drawn int32 = pdVector(tape, at, height, out, xform)
+				if (drawn == 0) && (vectorOp == displaylist.DlCurveClip()) {
+					pdOp1(out, 113)
+				}
+				wrote += drawn
 			}
 		}
 		if (displaylist.DlOp(tape, at) >= 25) && (displaylist.DlOp(tape, at) <= 26) {

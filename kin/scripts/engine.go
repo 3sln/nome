@@ -2444,6 +2444,38 @@ func main() {
         check("D1503 clipping ancestor: (control) one on a single page holds its box there",shots(hz,`<div style="overflow:clip;height:100px"><div style="position:relative;height:50px"><div class=b style="position:absolute;top:250px;left:20px;width:10px;height:20px"></div></div></div>`),"1 p0 [1280,16000,640,1280]")
     }
 
+    // D1508: EVERY CONTENT STREAM SAVES AND RESTORES IN BALANCE (ISO 32000-1
+    // 8.4.2: `q` and `Q` in balanced pairs within a stream; 9.4: neither
+    // inside BT/ET). An absolutely positioned box with opacity (a group, cut
+    // into a form XObject) straddling a page's foot -- the vendored W3C
+    // specifications' faded heading `a.self-link` continued by D1493 -- wrote
+    // its band clip's `Q` as its form's first operator and its other end's
+    // `q` as its last (23 specs; Poppler: "Restoring state when no valid
+    // states to pop"); with a blur the same tape refused to lower at all
+    // ("CSS filter lowering requires an admitted source composite", no PDF).
+    // A CSS transform whose matrix PDF emission refuses (an entry past 2048)
+    // wrote its untransform's `Q` with no `q`, once a painted phase, and a
+    // `clip-path` polygon with a coordinate past `vp-limit` its unclip's. Answers
+    // `qBalance`'s faults over the page contents and every form, or the error.
+    {
+        e:=mustNome(nomeapi.New(nomeapi.NewConfig()))
+        med:=nomeapi.Medium{Inline:260*64,FirstRoom:160*64,NextRoom:160*64}
+        bal:=func(body string) string {
+            pdf,err:=e.Render(`<!doctype html><html lang=en><head><title>Q</title><style>@page{size:300px 200px;margin:20px}body{margin:0;font:20px/40px sans-serif}</style></head><body>`+body+`</body></html>`,med)
+            if err!=nil {return "error: "+err.Error()}
+            return qBalance(pdf)
+        }
+        abs:=func(style string) string {return `<div style="position:relative;height:500px"><div style="position:absolute;top:140px;left:20px;`+style+`">X</div></div>`}
+        check("D1508 a faded absolute box straddling a page's foot: its forms balance",bal(abs("opacity:.5")),"balanced 6 streams")
+        check("D1508 a blended one (a group at full opacity) too",bal(abs("mix-blend-mode:multiply")),"balanced 6 streams")
+        check("D1508 a blurred one renders, balanced",bal(abs("filter:blur(1px)")),"balanced 6 streams")
+        check("D1508 a filtered one balances",bal(abs("filter:grayscale(1)")),"balanced 6 streams")
+        check("D1508 a transform PDF cannot write still saves before its restore",bal(`<div style="transform:scale(3000);width:1px;height:1px;background:red"></div>`),"balanced 1 streams")
+        check("D1508 a clip path PDF cannot write (a coordinate past the path limit) still saves before its restore",bal(`<div style="clip-path:polygon(0 0,3000000px 0,0 3000000px);width:50px;height:50px;background:red"></div>`),"balanced 1 streams")
+        check("D1508 (control) a faded absolute box inside its page",bal(`<div style="position:relative;height:100px"><div style="position:absolute;top:40px;left:20px;opacity:.5">X</div></div>`),"balanced 2 streams")
+        check("D1508 (control) a faded box sliced over pages",bal(`<div style="height:400px;overflow:hidden;opacity:.5;background:#ccc">A</div>`),"balanced 2 streams")
+    }
+
     // D1452 (B25, P8.1): (1) A FINISHED ITEM OF A SPLIT ROW IS NOUGHT TALL ON
     // THE CONTINUATION (css-break-3 4.4: its specified height was the first
     // fragment's to consume; D1449's finding): a 60px item beside one split
@@ -23837,6 +23869,152 @@ func oneJPEG(w, h int32) []byte {
 // readable is a PDF with its FlateDecode streams inflated in place and its text
 // segments written back out a glyph at a time (`perGlyph`, D1099).
 func readable(pdf []byte) []byte { return perGlyph(inflated(pdf)) }
+
+// qBalance (D1508): the q/Q and BT/ET faults of every page's /Contents and
+// every form XObject of `pdf`, "balanced N streams" when there are none.
+// Operators only: strings, names, comments and inline image data are skipped.
+// `kin/scripts/qbalance.py` is the same check over a whole corpus (through
+// qpdf), in `bb conformsweep` and the remote inventory.
+func qBalance(pdf []byte) string {
+	plain := inflated(pdf)
+	objs := map[string][2]string{}
+	for _, m := range regexp.MustCompile(`(?s)\n([0-9]+) 0 obj\n<<(.*?)>>\nstream\n(.*?)\nendstream`).FindAllSubmatch(plain, -1) {
+		objs[string(m[1])] = [2]string{string(m[2]), string(m[3])}
+	}
+	var names []string
+	streams := map[string]string{}
+	for _, m := range regexp.MustCompile(`/Type /Page /[^\n]*?/Contents (?:\[([^\]]*)\]|([0-9]+) 0 R)`).FindAllSubmatch(plain, -1) {
+		var parts []string
+		refs := string(m[1]) + " " + string(m[2]) + " 0 R"
+		for _, r := range regexp.MustCompile(`([0-9]+) 0 R`).FindAllStringSubmatch(refs, -1) {
+			if o, ok := objs[r[1]]; ok {
+				parts = append(parts, o[1])
+			}
+		}
+		n := fmt.Sprint("page", len(names))
+		names = append(names, n)
+		streams[n] = strings.Join(parts, "\n")
+	}
+	var forms []string
+	for k, o := range objs {
+		if strings.Contains(o[0], "/Subtype /Form") {
+			forms = append(forms, k)
+		}
+	}
+	sort.Strings(forms)
+	for _, k := range forms {
+		names = append(names, "form "+k)
+		streams["form "+k] = objs[k][1]
+	}
+	var faults []string
+	for _, n := range names {
+		for _, f := range qFaults([]byte(streams[n])) {
+			faults = append(faults, n+": "+f)
+		}
+	}
+	if len(faults) > 0 {
+		return strings.Join(faults, "; ")
+	}
+	return fmt.Sprint("balanced ", len(names), " streams")
+}
+
+func qFaults(d []byte) []string {
+	var out []string
+	depth, text := 0, false
+	white := func(c byte) bool { return c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\f' || c == 0 }
+	delim := func(c byte) bool { return strings.IndexByte("()<>[]{}/%", c) >= 0 }
+	for i, n := 0, len(d); i < n; {
+		c := d[i]
+		switch {
+		case white(c):
+			i++
+		case c == '%':
+			for i < n && d[i] != '\n' && d[i] != '\r' {
+				i++
+			}
+		case c == '(':
+			lvl := 1
+			for i++; i < n && lvl > 0; i++ {
+				if d[i] == '\\' {
+					i++
+				} else if d[i] == '(' {
+					lvl++
+				} else if d[i] == ')' {
+					lvl--
+				}
+			}
+		case c == '<' && i+1 < n && d[i+1] == '<':
+			i += 2
+		case c == '<':
+			for i < n && d[i] != '>' {
+				i++
+			}
+			i++
+		case strings.IndexByte(">[]{}", c) >= 0:
+			i++
+		case c == '/':
+			for i++; i < n && !white(d[i]) && !delim(d[i]); i++ {
+			}
+		default:
+			j := i
+			for j < n && !white(d[j]) && !delim(d[j]) {
+				j++
+			}
+			tok := string(d[i:j])
+			if j == i {
+				j++
+			}
+			i = j
+			switch tok {
+			case "q":
+				if text {
+					out = append(out, "q in BT")
+				}
+				depth++
+			case "Q":
+				if text {
+					out = append(out, "Q in BT")
+				}
+				if depth == 0 {
+					out = append(out, "Q with no saved state")
+				} else {
+					depth--
+				}
+			case "BT":
+				if text {
+					out = append(out, "BT in BT")
+				}
+				text = true
+			case "ET":
+				if !text {
+					out = append(out, "ET with no BT")
+				}
+				text = false
+			case "ID":
+				k := i
+				for {
+					e := bytes.Index(d[k:], []byte("EI"))
+					if e < 0 {
+						k = n
+						break
+					}
+					k += e + 2
+					if k >= n || white(d[k]) {
+						break
+					}
+				}
+				i = k
+			}
+		}
+	}
+	if text {
+		out = append(out, "BT not closed")
+	}
+	if depth > 0 {
+		out = append(out, fmt.Sprint(depth, " q not restored"))
+	}
+	return out
+}
 
 func inflated(pdf []byte) []byte {
 	length := regexp.MustCompile(`/Length (\d+)`)

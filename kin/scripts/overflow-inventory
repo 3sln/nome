@@ -16,9 +16,14 @@ and verdict, locally or remotely.
 D1472 added `--after-threads N`: the after arm's drivers render with
 `NOME_THREADS=N` (the stock executor at N workers, PP0), so the inventory
 compares the serial executor against N threads -- with `--before` and
-`--after` the same drivers, it is the serial/parallel byte-identity proof."""
+`--after` the same drivers, it is the serial/parallel byte-identity proof.
+
+D1508 added `qbalance` to each row: the after arm's q/Q and BT/ET faults
+(`kin/scripts/qbalance.py`, through qpdf), which `inventory-summary` fails
+on, so a PDF byte change cannot bring back an unbalanced stream."""
 from pathlib import Path
 import argparse,subprocess,hashlib,json,tempfile,shutil,sys,os
+sys.path.insert(0,str(Path(__file__).resolve().parent));import qbalance
 repo=Path(__file__).resolve().parents[2]
 p=argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDescriptionHelpFormatter);p.add_argument('--before',type=Path,required=True);p.add_argument('--after',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--baseline',default='HEAD');p.add_argument('--cohort',type=int,choices=range(4));p.add_argument('--shards',type=int);p.add_argument('--shard',type=int);p.add_argument('--inputs-root',type=Path,default=repo);p.add_argument('--keep-going',action='store_true');p.add_argument('--save-changed',type=Path);p.add_argument('--reuse-from',type=Path);p.add_argument('--reuse-arm',choices=['before','after'],default='after');p.add_argument('--expect-after-identical',action='store_true');p.add_argument('--render-timeout',type=int,default=180,help='seconds per render; D1214 raised it for the 1536-page book under load');p.add_argument('--after-threads',type=int,default=0,help='NOME_THREADS for the after arm (D1472); 0 renders it serially');p.add_argument('--listing',help='commit whose test/ tree lists the inputs (default: --baseline); it must list every baseline input (D1297), so it can only add inputs the baseline removed');a=p.parse_args()
 if a.cohort is not None:
@@ -104,6 +109,12 @@ with tempfile.TemporaryDirectory(prefix='nome-overflow-inventory-') as tmp:
     assert a.keep_going,(name,arm,hashes)
     row['hosts_agree']=False;disagreed.append((name,arm));print('DISAGREE',name,arm,hashes,flush=True)
    row[arm]=hashes
+   # D1508: the after arm's content streams balance q/Q (ISO 32000-1 8.4.2);
+   # one host's file is all of them when they agree, else each is checked.
+   if arm=='after':
+    faults=sorted(set(f for pdf in set(pdfs[arm].values()) for f in qbalance.faults(pdf)))
+    row['qbalance']=faults
+    if faults:print('UNBALANCED',name,faults[:3],flush=True)
   # Cached and freshly rendered baseline files obey the same byte contract.
   if a.expect_after_identical:assert row['after']==row['before'],(name,'refactor changed PDF bytes')
   row['unchanged']=row['before']==row['after'];results[name]=row

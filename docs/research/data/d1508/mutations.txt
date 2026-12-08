@@ -1,0 +1,12 @@
+D1508 mutants (each baked into kin, re-emitted, a Go probe renders the engine rows' fixtures,
+kin/scripts/qbalance.py checks every PDF; RED = a fixture unbalanced or failing to render)
+M1-end-pushes RED ['blur ERROR CSS filter lowering requires an admitted source composite', 'blend.pdf: 0 of 1 files balanced', 'gray.pdf: 0 of 1 files balanced', 'opacity.pdf: 0 of 1 files balanced']
+M2-begin-unclips RED ['blur ERROR CSS filter lowering requires an admitted source composite', 'blend.pdf: 0 of 1 files balanced', 'gray.pdf: 0 of 1 files balanced', 'opacity.pdf: 0 of 1 files balanced']
+M3-end-no-band RED ['blend.pdf: 0 of 1 files balanced', 'blur.pdf: 0 of 1 files balanced', 'gray.pdf: 0 of 1 files balanced', 'opacity.pdf: 0 of 1 files balanced']
+M4-transform-no-q RED ['transform.pdf: 0 of 1 files balanced']
+M5-curveclip-no-q RED ['clippath.pdf: 0 of 1 files balanced']
+EXIT 0
+
+inventory-summary's D1508 arms, on run 48018181925's 32 shard files:
+  one row given a qbalance fault: exit 1, 'FAIL 1 inputs with unbalanced q/Q', VERDICT FAIL
+  one row without the qbalance field: exit 1, 'FAIL 1 inputs without a q/Q check', VERDICT FAIL

@@ -390,6 +390,13 @@ jobs:
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc || true
           df -h /
 
+      # D1508: overflow-inventory checks each after-arm PDF's q/Q balance
+      # through qpdf (kin/scripts/qbalance.py).
+      - name: Install qpdf
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qpdf
+
       - name: Set up .NET
         uses: actions/setup-dotnet@v5
         with:

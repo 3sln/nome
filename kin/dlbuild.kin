@@ -2596,13 +2596,26 @@
 ;; axis the page shows (`ff-band-start`/`ff-band-size`); the clip is that band
 ;; across the whole inline axis, outermost, so nothing the box or its content
 ;; draws -- background, border, text, an image -- lands outside it.
-(defn ^I32 db-band-clip [^Cells frags ^I32 f ^I32 x ^I32 y ^I32 w ^I32 h
+;;
+;; D1508: A GROUP'S BAND SPANS THE GROUP. A step clips, paints and unclips,
+;; but a group's two ends are two steps, and its form (`pd-group-open` ..
+;; `pd-group-close`) is cut out of the page stream between them: the begin
+;; step's unclip landed inside the form (a `Q` with no `q` there) and the end
+;; step's clip at its end (a `q` never restored), ISO 32000-1 8.4.2's
+;; unbalanced pair, 23 vendored W3C specifications' faded `a.self-link`
+;; copies. So the begin step clips and leaves it open, and the end step
+;; (`phase` = `pa-group-end`) pushes nothing and answers 1 where the band is,
+;; so the step's closing unclip, after the ungroup, restores the begin's
+;; clip: `q W n q /A gs /Fm Do Q Q` on the page, as Poppler painted it.
+(defn ^I32 db-band-clip [^Cells frags ^I32 f ^I32 x ^I32 y ^I32 w ^I32 h ^I32 phase
                          ^:mut ^Cells path ^:mut ^Cells tape]
   (let [^I32 size (fr-at frags f (ff-band-size))
         ^I32 start (fr-at frags f (ff-band-start))
         ^I32 mode (fr-at frags f (ff-mode))]
     (if (< size 0)
       (return 0))
+    (if (== phase (pa-group-end))
+      (return 1))
     (if (== mode (wm-horizontal-tb))
       (db-rect path -134217728 (+ y start) 268435455 size)
       (if (== mode (wm-vertical-rl))
@@ -2755,7 +2768,7 @@
                         ^I32 strip (fr-at frags f (ff-strip-size))
                         ^I32 offset (fr-at frags f (ff-strip-offset))
                         ^:mut ^I32 sliced 0 ^:mut ^I32 shadow-sliced 0
-                        ^I32 band-clip (db-band-clip frags f x y w h path tape)
+                        ^I32 band-clip (db-band-clip frags f x y w h phase path tape)
                         ^I32 overflow-clips (db-overflow images overflow-start placed frags radii colours borders box phase p path quad tape effect-scopes)]
                     (let [^I32 sample-mode (bg-sampling colours box)]
                       (if (and (> sample-mode 0) (or (== phase (pa-bg-image)) (or (== phase (pa-border)) (== phase (pa-content))))) (ir-push tape sample-mode)))
@@ -2895,7 +2908,7 @@
                     (if (== sliced 1) (do (dl-put-unclip tape) (set wrote (+ wrote 2))))
                     (if (and (> (bg-sampling colours box) 0) (or (== phase (pa-bg-image)) (or (== phase (pa-border)) (== phase (pa-content))))) (ir-pop tape))
                     (db-restore-effects effect-scopes overflow-clips tape)
-                    (if (== band-clip 1) (dl-put-unclip tape)))
+                    (if (and (== band-clip 1) (!= phase (pa-group-begin))) (dl-put-unclip tape)))
                       (comment "A GROUP IS OPENED AND CLOSED ONCE A PAGE, at")
                       (comment "its first placement, so its opacity is")
                       (comment "applied once.")

@@ -1,0 +1,34 @@
+D1508 inventory run 48018181925 (main 1d28cd39 vs this change): 23 of 1,799 inputs changed, all vendored W3C specifications.
+Per input: qbalance.py faults before->after; form XObjects whose decoded stream before is exactly
+'Q\n' + after + 'q\n<band path>W\nn\n' (the begin step's unclip and the end step's clip moved out of the form);
+any other stream that differs ('other').
+
+test/background/css-backgrounds-3.html.pdf pages 69->69 faults 12->0 forms trimmed 6 other none
+test/background/css-images-3.html.pdf pages 41->41 faults 4->0 forms trimmed 2 other none
+test/bookmark/css-content-3.html.pdf pages 37->37 faults 4->0 forms trimmed 2 other none
+test/boxtree/css-display-3.html.pdf pages 44->44 faults 4->0 forms trimmed 2 other none
+test/breaks/css-break-3.html.pdf pages 29->29 faults 4->0 forms trimmed 2 other none
+test/clip/css-masking-1.html.pdf pages 64->64 faults 4->0 forms trimmed 2 other none
+test/clip/css-shapes-1.html.pdf pages 48->48 faults 4->0 forms trimmed 2 other none
+test/clip/filter-effects-1.html.pdf pages 149->149 faults 8->0 forms trimmed 4 other none
+test/counters/css-counter-styles-3.html.pdf pages 52->52 faults 8->0 forms trimmed 4 other none
+test/counters/css-lists-3-ed.html.pdf pages 40->40 faults 4->0 forms trimmed 2 other none
+test/flex/css-flexbox-1.html.pdf pages 120->120 faults 8->0 forms trimmed 4 other none
+test/grid/css-grid-2.html.pdf pages 99->99 faults 12->0 forms trimmed 6 other none
+test/logical/css-logical-1.html.pdf pages 33->33 faults 4->0 forms trimmed 2 other none
+test/mathfn/css-values-4.html.pdf pages 90->90 faults 8->0 forms trimmed 4 other none
+test/multicol/css-multicol-1.html.pdf pages 36->36 faults 4->0 forms trimmed 2 other none
+test/pagebox/css-page-3.html.pdf pages 50->50 faults 4->0 forms trimmed 2 other none
+test/pagefloats/css-page-floats-3.html.pdf pages 27->27 faults 4->0 forms trimmed 2 other none
+test/paint/css-position-3.html.pdf pages 39->39 faults 4->0 forms trimmed 2 other none
+test/selectors/selectors-4.html.pdf pages 84->84 faults 8->0 forms trimmed 4 other none
+test/transform/css-transforms-2.html.pdf pages 46->46 faults 4->0 forms trimmed 2 other none
+test/wm/css-writing-modes-4.html.pdf pages 64->64 faults 4->0 forms trimmed 2 other none
+test/wspace/css-text-3.html.pdf pages 71->71 faults 4->0 forms trimmed 2 other none
+test/xref/css-content-3.html.pdf pages 37->37 faults 4->0 forms trimmed 2 other none
+total forms trimmed 64
+
+Every page content stream and every other stream: byte-identical after decoding (no 'other').
+Rasterised (pdftoppm 30 dpi, Darwin pin): css-break-3, css-backgrounds-3, css-grid-2, filter-effects-1 --
+346 pages, 0 differ (Poppler dropped the stray Q and restored the open q at the form's end, so it painted
+what the balanced stream paints). Classification: all 23 correct, this change.

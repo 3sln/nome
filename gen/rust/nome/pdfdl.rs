@@ -1617,6 +1617,17 @@ pub fn pd_colour_ops(tape: &mut crate::port::Cells, height: i32, images: &mut cr
         if (vector_op >= 10) && (vector_op <= 14) {
             if vector_op == dl_transform() {
                 let cm: i32 = pd_vector_transform(tape, at, height, out);
+                // D1508: A REFUSED SCOPE STILL SAVES. The untransform's
+                // `Q` (and a curve clip's unclip) is written whatever
+                // its opener did, so an opener refused (a matrix entry
+                // past 2048, a path `vp-valid` rejects) writes its `q`
+                // alone: its content is drawn as before, unscoped, and
+                // the `Q` no longer pops a state it did not save
+                // (ISO 32000-1 8.4.2; `transform: scale(3000)` wrote
+                // three `Q` on an empty stack).
+                if cm == 0 {
+                    pd_op1(out, 113);
+                }
                 pd_ctm_transform(ctm, tape, at, cm);
                 wrote += cm;
             } else if vector_op == dl_untransform() {
@@ -1624,7 +1635,11 @@ pub fn pd_colour_ops(tape: &mut crate::port::Cells, height: i32, images: &mut cr
                 pd_ctm_pop(ctm);
                 wrote += 1;
             } else {
-                wrote += pd_vector(tape, at, height, out, xform);
+                let drawn: i32 = pd_vector(tape, at, height, out, xform);
+                if (drawn == 0) && (vector_op == dl_curve_clip()) {
+                    pd_op1(out, 113);
+                }
+                wrote += drawn;
             }
         }
         if (dl_op(tape, at) >= 25) && (dl_op(tape, at) <= 26) {

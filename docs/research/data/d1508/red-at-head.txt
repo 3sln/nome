@@ -1,0 +1,50 @@
+D1508 engine rows against main 35b9b9c5 (bb engine D1508 -v; the sliced control's
+expectation was then corrected to 2 streams, the clip-path row added after and RED
+at main by the Go driver: page 1 /Contents: Q with no saved state)
+    D1508 a faded absolute box straddling a page's foot: its forms balance
+      want "balanced 4 streams"
+      got  "form 4: Q with no saved state; form 4: 1 q not restored; form 7: Q with no saved state; form 7: 1 q not restored"
+    D1508 a blended one (a group at full opacity) too
+      want "balanced 4 streams"
+      got  "form 4: Q with no saved state; form 4: 1 q not restored; form 7: Q with no saved state; form 7: 1 q not restored"
+    D1508 a blurred one renders, balanced
+      want "balanced 4 streams"
+      got  "error: CSS filter lowering requires an admitted source composite"
+    D1508 a filtered one balances
+      want "balanced 4 streams"
+      got  "form 4: Q with no saved state; form 4: 1 q not restored; form 7: Q with no saved state; form 7: 1 q not restored"
+    D1508 a transform PDF cannot write still saves before its restore
+      want "balanced 1 streams"
+      got  "page0: Q with no saved state; page0: Q with no saved state; page0: Q with no saved state"
+    D1508 (control) a faded box sliced over pages
+      want "balanced 4 streams"
+      got  "balanced 2 streams"
+kin/scripts/engine: line 45: 71125 Terminated: 15          "$nome_cap" 3600 go run . "$repo/test/engine" "$1" "$2"
+
+Corpus sweep at main 35b9b9c5, Go driver, every tracked test/**/*.html (1,492):
+23 unbalanced (each: a form XObject opening with Q and ending with an open q, pairs per page)
+test/background/css-backgrounds-3.html
+test/background/css-images-3.html
+test/bookmark/css-content-3.html
+test/boxtree/css-display-3.html
+test/breaks/css-break-3.html
+test/clip/css-masking-1.html
+test/clip/css-shapes-1.html
+test/clip/filter-effects-1.html
+test/counters/css-counter-styles-3.html
+test/counters/css-lists-3-ed.html
+test/flex/css-flexbox-1.html
+test/grid/css-grid-2.html
+test/logical/css-logical-1.html
+test/mathfn/css-values-4.html
+test/multicol/css-multicol-1.html
+test/pagebox/css-page-3.html
+test/pagefloats/css-page-floats-3.html
+test/paint/css-position-3.html
+test/selectors/selectors-4.html
+test/transform/css-transforms-2.html
+test/wm/css-writing-modes-4.html
+test/wspace/css-text-3.html
+test/xref/css-content-3.html
+
+After this change: done 1492 bad 0

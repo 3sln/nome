@@ -8,8 +8,9 @@ into one summary and a verdict.
 The same script answers a local four-cohort run and the remote one
 (.github/workflows/gates.yml's inventory-merge job), so both report the same
 JSON and the same verdict. PASS = every shard present and complete, the four
-hosts agree on every PDF of both arms, and (with --expect-after-identical) no
-input changed bytes. Exit 0 on PASS, 1 on FAIL; the last line is
+hosts agree on every PDF of both arms, every after-arm PDF's content streams
+balance q/Q (D1508), and (with --expect-after-identical) no input changed
+bytes. Exit 0 on PASS, 1 on FAIL; the last line is
 `VERDICT PASS ...` or `VERDICT FAIL ...`."""
 from pathlib import Path
 import argparse,json,sys
@@ -53,13 +54,19 @@ for name,r in sorted(pdfs.items()):
  if not agree:disagree[name]={arm:r[arm] for arm in ['before','after'] if len(set(r[arm].values()))!=1}
  if not r['unchanged']:
   changed[name]=dict(before=r['before']['go'],after=r['after']['go'],hosts_agree=agree) if agree else dict(before=r['before'],after=r['after'],hosts_agree=False)
+# D1508: every after-arm PDF's content streams balance q/Q (overflow-inventory's
+# `qbalance`); a row without the field was not checked, which fails too.
+unbalanced={n:r['qbalance'] for n,r in sorted(pdfs.items()) if r.get('qbalance')}
+unchecked=sorted(n for n,r in pdfs.items() if 'qbalance' not in r)
+if unbalanced:reasons.append('%d inputs with unbalanced q/Q: %s'%(len(unbalanced),sorted(unbalanced)[:10]))
+if unchecked:reasons.append('%d inputs without a q/Q check: %s'%(len(unchecked),unchecked[:10]))
 if disagree:reasons.append('hosts disagree on %d inputs: %s'%(len(disagree),sorted(disagree)[:10]))
 if a.expect_after_identical and changed:reasons.append('--expect-after-identical but %d inputs changed: %s'%(len(changed),sorted(changed)[:10]))
 fresh=sum(('before_reused_from' not in r) for r in pdfs.values())
 summary=dict(baseline=sorted(baselines)[0] if baselines else None,before=a.before_label or None,after=a.after_label or None,hosts=hosts,
  shards={str(k):v for k,v in sorted(shards.items())},inputs=len(pdfs),renders=4*(len(pdfs)+fresh),
  identical=sum(r['unchanged'] for r in pdfs.values()),hosts_agree=not disagree,changed=changed,disagree=disagree,
- expect_after_identical=a.expect_after_identical,verdict='FAIL' if reasons else 'PASS',reasons=reasons)
+ expect_after_identical=a.expect_after_identical,unbalanced=unbalanced,verdict='FAIL' if reasons else 'PASS',reasons=reasons)
 a.output.parent.mkdir(parents=True,exist_ok=True);a.output.write_text(json.dumps(summary,indent=1)+'\n')
 print('inventory',len(pdfs),'inputs in',len(shards),'shards;',summary['identical'],'byte-identical;',
  'the four hosts agree on every PDF' if not disagree else 'hosts DISAGREE on %d'%len(disagree),'; changes:',sorted(changed))

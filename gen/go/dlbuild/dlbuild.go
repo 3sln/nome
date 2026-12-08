@@ -3326,12 +3326,15 @@ func dbClampClip(placed *port.Cells, frags *port.Cells, borders *port.Cells, box
 	return 1
 }
 
-func dbBandClip(frags *port.Cells, f int32, x int32, y int32, w int32, h int32, path *port.Cells, tape *port.Cells) int32 {
+func dbBandClip(frags *port.Cells, f int32, x int32, y int32, w int32, h int32, phase int32, path *port.Cells, tape *port.Cells) int32 {
 	var size int32 = fragment.FrAt(frags, f, fragment.FfBandSize())
 	var start int32 = fragment.FrAt(frags, f, fragment.FfBandStart())
 	var mode int32 = fragment.FrAt(frags, f, fragment.FfMode())
 	if size < 0 {
 		return 0
+	}
+	if phase == paint.PaGroupEnd() {
+		return 1
 	}
 	if mode == wm.WmHorizontalTb() {
 		dbRect(path, -134217728, y+start, 268435455, size)
@@ -3559,7 +3562,7 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 				var offset int32 = fragment.FrAt(frags, f, fragment.FfStripOffset())
 				var sliced int32 = 0
 				var shadowSliced int32 = 0
-				var bandClip int32 = dbBandClip(frags, f, x, y, w, h, path, tape)
+				var bandClip int32 = dbBandClip(frags, f, x, y, w, h, phase, path, tape)
 				var overflowClips int32 = dbOverflow(images, overflowStart, placed, frags, radii, colours, borders, box, phase, p, path, quad, tape, effectScopes)
 				var sampleMode int32 = bgSampling(colours, box)
 				if (sampleMode > 0) && ((phase == paint.PaBgImage()) || ((phase == paint.PaBorder()) || (phase == paint.PaContent()))) {
@@ -3777,7 +3780,7 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 					imagerender.IrPop(tape)
 				}
 				DbRestoreEffects(effectScopes, overflowClips, tape)
-				if bandClip == 1 {
+				if (bandClip == 1) && (phase != paint.PaGroupBegin()) {
 					displaylist.DlPutUnclip(tape)
 				}
 				// A GROUP IS OPENED AND CLOSED ONCE A PAGE, at

@@ -2896,6 +2896,17 @@ are additions rather than rewrites.
   back, and a solid fill rasterises to the same pixel as an image of its
   colour (D1408; before it a byte was over 256 and white was `0.99609375`).
   A CMYK ink or an ICC colour component is its thousandth (`0.25`, `1`).
+  EVERY CONTENT STREAM SAVES AND RESTORES IN BALANCE (ISO 32000-1 §8.4.2,
+  §9.4; D1508): a page's contents, each form XObject (a group cut from the
+  page at its ungroup), tiling pattern and Type 3 glyph pairs its `q` with a
+  `Q` in that same stream, never restores below its own first state, and
+  keeps both out of text objects. A clip or transform scope that spans a
+  group's two ends opens before the group's form and closes after its `Do`
+  (a sliced fragment's band, D1296); a scope whose opener the writer
+  refuses (a matrix entry past 2048, a path past `vp-limit`) still writes
+  its `q`, so the paired `Q` restores what it saved. `kin/scripts/qbalance.py`
+  checks it in `bb conformsweep` and on every after-arm PDF of the
+  inventory; `bb engine`'s D1508 rows on the shapes that broke it.
 * **Fonts**: embedding and subsetting, `CIDFontType2` / `CIDFontType0`, `ToUnicode`
   for extractable text. A CFF face is embedded as the bare CFF
   (`FontFile3` `/CIDFontType0C`). A name-keyed CFF keeps its glyph ids, a

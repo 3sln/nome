@@ -1579,6 +1579,17 @@ public static class Pdfdl {
             if ((vectorOp >= 10) && (vectorOp <= 14)) {
                 if (vectorOp == Displaylist.DlTransform()) {
                     int cm = PdVectorTransform(tape, at, height, @out);
+                    // D1508: A REFUSED SCOPE STILL SAVES. The untransform's
+                    // `Q` (and a curve clip's unclip) is written whatever
+                    // its opener did, so an opener refused (a matrix entry
+                    // past 2048, a path `vp-valid` rejects) writes its `q`
+                    // alone: its content is drawn as before, unscoped, and
+                    // the `Q` no longer pops a state it did not save
+                    // (ISO 32000-1 8.4.2; `transform: scale(3000)` wrote
+                    // three `Q` on an empty stack).
+                    if (cm == 0) {
+                        PdOp1(@out, 113);
+                    }
                     PdCtmTransform(ctm, tape, at, cm);
                     wrote += cm;
                 } else if (vectorOp == Displaylist.DlUntransform()) {
@@ -1586,7 +1597,11 @@ public static class Pdfdl {
                     PdCtmPop(ctm);
                     wrote += 1;
                 } else {
-                    wrote += PdVector(tape, at, height, @out, xform);
+                    int drawn = PdVector(tape, at, height, @out, xform);
+                    if ((drawn == 0) && (vectorOp == Displaylist.DlCurveClip())) {
+                        PdOp1(@out, 113);
+                    }
+                    wrote += drawn;
                 }
             }
             if ((Displaylist.DlOp(tape, at) >= 25) && (Displaylist.DlOp(tape, at) <= 26)) {
