@@ -1479,17 +1479,30 @@ public static class Pdfdl {
         }
         return 0;
     }
+    internal static int PdTransformEntry(nome.Port.Cells tape, int at, int i) {
+        // D1514: matrix entry `i` as the writer can hold it, clamped rather
+        // than refused: a, b, c, d (Q16) within 32,767, PDF/A-1's bound on
+        // a real (ISO 19005-1 6.1.13, ISO 32000-1 Annex C) and all a Q16
+        // cell holds anyway, so `transform: scale(3000)` is written as it
+        // is; e and f (path units) within `vp-limit`, which keeps
+        // `pd-vector-number`'s product in 32 bits -- a translation past it
+        // (over 98,304pt) is off any page either way.
+        int v = Displaylist.DlArg(tape, at, i);
+        int most = 134217728;
+        if (i < 4) {
+            most = 2147418112;
+        }
+        if (v > most) {
+            return most;
+        }
+        if (v < (0 - most)) {
+            return 0 - most;
+        }
+        return v;
+    }
     internal static int PdVectorTransform(nome.Port.Cells tape, int at, int height, nome.Port.Cells @out) {
         if (Displaylist.DlLen(tape, at) != 6) {
             return 0;
-        }
-        int i = 0;
-        while (i < 6) {
-            int v = Displaylist.DlArg(tape, at, i);
-            if ((v > 134217728) || (v < -134217728)) {
-                return 0;
-            }
-            i += 1;
         }
         PdOp1(@out, 113);
         // Conjugate the local CTM by the page flip. Curves and existing
@@ -1500,9 +1513,9 @@ public static class Pdfdl {
                 int mi = 0;
                 while (mi < 6) {
                     if (mi < 4) {
-                        Pdfwrite.PwReal(@out, Displaylist.DlArg(tape, at, mi), 16);
+                        Pdfwrite.PwReal(@out, PdTransformEntry(tape, at, mi), 16);
                     } else {
-                        PdVectorNumber(@out, Displaylist.DlArg(tape, at, mi));
+                        PdVectorNumber(@out, PdTransformEntry(tape, at, mi));
                     }
                     PdSp(@out);
                     mi += 1;
@@ -1586,7 +1599,9 @@ public static class Pdfdl {
                     // alone: its content is drawn as before, unscoped, and
                     // the `Q` no longer pops a state it did not save
                     // (ISO 32000-1 8.4.2; `transform: scale(3000)` wrote
-                    // three `Q` on an empty stack).
+                    // three `Q` on an empty stack). D1514: a transform is
+                    // refused only when malformed now; an entry past what
+                    // the writer holds is clamped (`pd-transform-entry`).
                     if (cm == 0) {
                         PdOp1(@out, 113);
                     }

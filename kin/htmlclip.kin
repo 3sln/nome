@@ -2,7 +2,7 @@
 ;; Optional placement metadata is built once; a painting context clips its
 ;; entire subtree, including its own border and outline, after native opacity.
 (ns nome.htmlclip
- (:require [nome.lang :refer [I32 Blob Bytes Cells new-cells new-bytes bytes-push bytes-blob]]
+ (:require [nome.lang :refer [I32 I64 Blob Bytes Cells new-cells new-bytes bytes-push bytes-blob i32 i64]]
            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set blob-u8 blob-len]]
            [nome.usedtext :refer [us-clip-path ut-clip-active ut-any-clip ut-from ut-to ut-at]]
            [nome.usedlen :refer [ul-font-size ul-lh-ctx ul-box-edge ul-margin ul-bg-position-words ul-bg-position-group ul-bg-position-axis]]
@@ -18,7 +18,8 @@
            [nome.svgparse :refer [sv-matrix]]
            [nome.svgclip :refer [sc-css-clip]]
            [nome.svgasset :refer [sa-copy]]
-           [nome.vectorpath :refer [vp-move vp-line vp-close vp-transform vp-compose]]
+           [nome.vectorpath :refer [vp-move vp-line vp-close vp-transform vp-compose vp-limit]]
+           [nome.lu :refer [lu-scale]]
            [nome.displaylist :refer [dl-put-curve-clip dl-put-unclip dl-put-transform dl-put-untransform dl-op dl-arg]]
            [nome.boxtree :refer [bx-at bf-el]]
            [nome.overflowpaint :refer [ov-start ov-magic ov-cell ov-pick]]
@@ -104,6 +105,92 @@
    (while (< k n) (do (cells-set path (+ cursor 2 k) (+ bx (cells-at path (+ cursor 2 k))))
                         (cells-set path (+ cursor 3 k) (+ by (cells-at path (+ cursor 3 k)))) (set k (+ k 2))))
    (set cursor (+ cursor 2 n))))) (return 0))
+
+;; D1514: A POLYGON PAST THE PATH LIMIT IS CUT TO A SQUARE, NOT REFUSED. A
+;; `clip-path: polygon()` vertex past `vp-limit` (131,072px) made every
+;; coordinate of the path `vp-error`, and every backend refused the clip: the
+;; content was drawn unclipped. The polygon is now clipped (Sutherland-Hodgman,
+;; exact for straight edges, either fill rule) to the square 65,536px either
+;; side of the page's origin -- half the limit, so a transform's translation
+;; still fits -- which leaves what any page can show unchanged. Only where a
+;; vertex is that far: other polygons keep their units.
+(defn ^I64 hc-far-cut [^I64 a0 ^I64 b0 ^I64 a1 ^I64 b1 ^I64 e]
+  (comment "Where the segment (a0, b0)-(a1, b1) crosses b = e, its a: b0 and")
+  (comment "b1 lie either side of e. By halving, so no product can overflow;")
+  (comment "the crossing is within a unit of b, a fraction of a pixel of a at")
+  (comment "the square's edge.")
+  (let [^:mut ^I64 pa a0 ^:mut ^I64 pb b0 ^:mut ^I64 qa a1 ^:mut ^I64 qb b1
+        ^:mut ^I32 steps 0]
+    (while (< steps 80)
+      (let [^I64 ma (quot (+ pa qa) (i64 2)) ^I64 mb (quot (+ pb qb) (i64 2))]
+        (if (== mb e) (return ma))
+        (if (or (and (< mb e) (< pb e)) (and (> mb e) (> pb e)))
+          (do (set pa ma) (set pb mb))
+          (do (set qa ma) (set qb mb)))
+        (set steps (+ steps 1))
+        (if (and (<= (- qb pb) (i64 1)) (>= (- qb pb) (i64 -1)))
+          (set steps 80))))
+    (return pa)))
+
+(defn ^I32 hc-far-in [^Cells pts ^I32 i ^I32 axis ^I32 side ^I32 bound]
+  (let [^I32 v (cells-at pts (+ (* i 2) axis))]
+    (if (== side 1) (if (<= v bound) (return 1)) (if (>= v (- 0 bound)) (return 1)))
+    (return 0)))
+
+(defn ^I32 hc-far-pass [^Cells src ^:mut ^Cells dst ^I32 axis ^I32 side ^I32 bound]
+  (comment "One edge of the square: the points of `src` (x, y pairs) on its")
+  (comment "inner side, and a point where each edge crosses it.")
+  (cells-drop dst 0)
+  (let [^I32 n (quot (cells-len src) 2) ^:mut ^I32 i 0 ^:mut ^I64 e (i64 bound)]
+    (if (== side 0) (set e (- (i64 0) (i64 bound))))
+    (while (< i n)
+      (let [^:mut ^I32 j (- i 1)]
+        (if (< j 0) (set j (- n 1)))
+        (let [^I32 cin (hc-far-in src i axis side bound) ^I32 pin (hc-far-in src j axis side bound)]
+          (if (!= cin pin)
+            (let [^I64 pb (i64 (cells-at src (+ (* j 2) axis)))
+                  ^I64 pa (i64 (cells-at src (+ (* j 2) (- 1 axis))))
+                  ^I64 cb (i64 (cells-at src (+ (* i 2) axis)))
+                  ^I64 ca (i64 (cells-at src (+ (* i 2) (- 1 axis))))
+                  ^I32 a (i32 (hc-far-cut pa pb ca cb e))]
+              (if (== axis 0)
+                (do (cells-push dst (i32 e)) (cells-push dst a))
+                (do (cells-push dst a) (cells-push dst (i32 e))))))
+          (if (== cin 1)
+            (do (cells-push dst (cells-at src (* i 2))) (cells-push dst (cells-at src (+ (* i 2) 1)))))
+          (set i (+ i 1))))))
+  (return (quot (cells-len dst) 2)))
+
+(defn ^I32 hc-far-polygon [^Cells pts ^:mut ^Cells path]
+  (comment "Points `pts` (LU, x, y pairs) clipped to the square and appended")
+  (comment "to `path` in its units; a polygon wholly outside is an empty one.")
+  (let [^Cells a (new-cells) ^Cells b (new-cells) ^I32 bound (quot (vp-limit) 32)]
+    (sa-copy pts 0 (cells-len pts) a)
+    (hc-far-pass a b 0 1 bound) (hc-far-pass b a 0 0 bound)
+    (hc-far-pass a b 1 1 bound) (hc-far-pass b a 1 0 bound)
+    (let [^I32 n (quot (cells-len a) 2) ^:mut ^I32 i 0]
+      (if (< n 3)
+        (do (vp-move path 0 0) (vp-close path) (return 0)))
+      (while (< i n)
+        (do (if (== i 0)
+              (vp-move path (* (cells-at a 0) 16) (* (cells-at a 1) 16))
+              (vp-line path (* (cells-at a (* i 2)) 16) (* (cells-at a (+ (* i 2) 1)) 16)))
+            (set i (+ i 1))))
+      (vp-close path)
+      (return 1))))
+
+(defn ^I64 hc-far-at [^Cells shape ^I32 j ^I32 basis ^I32 origin]
+  (comment "Polygon value `j` of `shape` against `basis` from `origin`, in the")
+  (comment "path's units, unbounded: `hc-pair`'s sum in 64 bits.")
+  (return (+ (+ (i64 origin) (i64 (lu-scale basis (cells-at shape j) 6400)))
+             (* (i64 (cells-at shape (+ j 1))) (i64 16)))))
+
+(defn ^I32 hc-lu-clamp [^I64 v]
+  (comment "A path-unit value in LU, held to 32 bits.")
+  (let [^I64 u (quot v (i64 16))]
+    (if (> u (i64 2147483647)) (return 2147483647))
+    (if (< u (i64 -2147483647)) (return -2147483647))
+    (return (i32 u))))
 
 (defn ^:pub ^I32 hc-shape [^Blob t ^I32 from ^I32 to ^Cells ctx0 ^I32 x ^I32 y ^I32 w ^I32 h ^Cells edges ^Cells box-radii ^:mut ^Cells path]
  (cells-drop path 0)
@@ -200,10 +287,18 @@
       (while (< k (cells-len fn-toks))
        (let [^I32 a (cells-at fn-toks (+ k 1)) ^I32 n (cells-at fn-toks (+ k 2))]
         (if (== (hc-is t a (+ a n) 9) 1) (set rule 1)) (set k (+ k 3))))
-      (while (< j (cells-len shape))
-       (let [^I32 px (+ bx (hc-pair shape j bw)) ^I32 py (+ by (hc-pair shape (+ j 2) bh))]
-        (if (== first 1) (vp-move path px py) (vp-line path px py)) (set first 0) (set j (+ j 4))))
-      (vp-close path)))
+      (let [^Cells far (new-cells) ^:mut ^I32 beyond 0 ^:mut ^I32 m 5 ^I64 lim (i64 (vp-limit))]
+       (while (< m (cells-len shape))
+        (let [^I64 fx (hc-far-at shape m bw bx) ^I64 fy (hc-far-at shape (+ m 2) bh by)]
+         (if (or (or (> fx lim) (< fx (- (i64 0) lim))) (or (> fy lim) (< fy (- (i64 0) lim))))
+          (set beyond 1))
+         (cells-push far (hc-lu-clamp fx)) (cells-push far (hc-lu-clamp fy)) (set m (+ m 4))))
+       (if (== beyond 1)
+        (hc-far-polygon far path)
+        (do (while (< j (cells-len shape))
+             (let [^I32 px (+ bx (hc-pair shape j bw)) ^I32 py (+ by (hc-pair shape (+ j 2) bh))]
+              (if (== first 1) (vp-move path px py) (vp-line path px py)) (set first 0) (set j (+ j 4))))
+            (vp-close path))))))
     ;; D1413: polygon(round r, ...), its corners the circles css-shapes-1
     ;; §3.1 names, through the geometry shape-outside shares.
     (if (== which 8)

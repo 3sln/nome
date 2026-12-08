@@ -2473,7 +2473,115 @@ func main() {
         check("D1508 a transform PDF cannot write still saves before its restore",bal(`<div style="transform:scale(3000);width:1px;height:1px;background:red"></div>`),"balanced 1 streams")
         check("D1508 a clip path PDF cannot write (a coordinate past the path limit) still saves before its restore",bal(`<div style="clip-path:polygon(0 0,3000000px 0,0 3000000px);width:50px;height:50px;background:red"></div>`),"balanced 1 streams")
         check("D1508 (control) a faded absolute box inside its page",bal(`<div style="position:relative;height:100px"><div style="position:absolute;top:40px;left:20px;opacity:.5">X</div></div>`),"balanced 2 streams")
-        check("D1508 (control) a faded box sliced over pages",bal(`<div style="height:400px;overflow:hidden;opacity:.5;background:#ccc">A</div>`),"balanced 2 streams")
+        // D1513: the 400px box was one page then (its content fit, so it was
+        // neither broken nor sliced, and its lower 200px fell off the page);
+        // monolithic now, it is sliced over two pages, each with its group.
+        check("D1508 (control) a faded box sliced over pages",bal(`<div style="height:400px;overflow:hidden;opacity:.5;background:#ccc">A</div>`),"balanced 6 streams")
+    }
+
+    // D1513 (B25, "What D1508 leaves" (a)): A DEFINITE-HEIGHT `overflow:
+    // hidden` (OR SCROLLING) BOX IS MONOLITHIC, as `overflow: clip`'s is
+    // (css-break-3 4.1: scrollable elements are, and a UA may take
+    // `overflow: hidden` with a non-auto height so). Its content broke at the
+    // page's foot AND the box was sliced, so the part past the foot was drawn
+    // twice and a page added: a 400px box holding a 350px child made 4 pages
+    // (child 200px on one, its 150px rest at the top of two, the slice's band
+    // again on three); now the box is laid out whole and sliced, the child
+    // drawn whole on each page through its band (0 and -200px), and the
+    // paragraph after it on page three. A 20px box after a 250px spacer is at
+    // 250px on page one (cut by the band) and 50px on two, not twice at 50px;
+    // a 550px child is clipped to the 400px box over two pages (four before);
+    // `overflow: auto` alike; a forced break inside it is not taken (a
+    // monolithic box has no break points, css-break-3 4.1, as `clip`'s).
+    // Controls: an `auto`-height clipping box breaks its content (not
+    // monolithic); a 150px child that fits page one; the root, whose
+    // `overflow` is the viewport's (css-overflow-3 3.3), breaks its content
+    // (a monolithic root would be one page). A 400px clipping `body` whose
+    // `overflow` goes to the viewport is a formatting context still, so it
+    // was broken and sliced too (3 pages); it is sliced once. 200px x 400px
+    // pages, blue boxes' rectangles in LU.
+    // D1514 (B25, "What D1508 leaves" (b), D1503's (a)): AN ABSOLUTE BOX IN A
+    // SLICED BOX is placed against the first copy of its containing block: a
+    // slice lays its content out whole on every page, and the copies were
+    // taken for fragments of a broken box (`rd-abs-tall` summed them,
+    // `rd-abs-move` walked them), so the box landed on the slice's last page
+    // at its offset less 50px a copy: `top: 100px` in a 50px relative box at
+    // -150px on page two (lost from page one), `250px` at 0 not 50px, a
+    // straddling one only on page two. Now at 100px on page one; at 50px on
+    // two; 150px on one and -50px on two; the same in a sliced `nowrap` flex
+    // row; `bottom: 0` in a 300px relative box at 80px on page two (three
+    // pages and page three before); a static position after a 250px spacer
+    // at 50px on page two (`rd-statics-later` read the last copy). Control:
+    // the clipping box its own containing block (right before).
+    {
+        e:=mustNome(nomeapi.New(nomeapi.NewConfig()))
+        hz:=nomeapi.Medium{Inline:25600,FirstRoom:12800,NextRoom:12800,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
+        shots:=func(head,body string) string {
+            d:=mustNome(e.Expand(`<style>body{margin:0}p{margin:0}.b{background:blue}`+head+`</style>`+body))
+            mustNome(d.Resolve(e));pr:=mustNome(e.Project(d,hz));all:=[]string{fmt.Sprint(pr.Pages())}
+            for pg:=int32(0);pg<pr.Pages();pg++ {
+                t:=port.NewCells();pr.DisplayList(e,d,pg,t);var out []string
+                for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
+                    if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=-16776961 {continue}
+                    p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
+                    for k:=int32(1);k<4;k++ {x,y:=port.CellsAt(t,p+2+k*2),port.CellsAt(t,p+3+k*2);if x<x0 {x0=x};if y<y0 {y0=y};if x>x1 {x1=x};if y>y1 {y1=y}}
+                    out=append(out,fmt.Sprint(x0,",",y0,",",x1-x0,",",y1-y0))
+                }
+                all=append(all,fmt.Sprint("p",pg," [",strings.Join(out," "),"]"))
+            }
+            return strings.Join(all," ")
+        }
+        check("D1513 a 400px overflow:hidden box over pages: its 350px child sliced whole, not broken and sliced (3 pages)",shots("",`<div style="height:400px;overflow:hidden"><div class=b style="height:350px"></div></div><p>after</p>`),"3 p0 [0,0,25600,22400] p1 [0,-12800,25600,22400] p2 []")
+        check("D1513 a box past the foot inside it is drawn once a page",shots("",`<div style="height:400px;overflow:hidden"><div style="height:250px"></div><div class=b style="height:20px"></div></div>`),"2 p0 [0,16000,25600,1280] p1 [0,3200,25600,1280]")
+        check("D1513 a 550px child clipped to the 400px box makes two pages",shots("",`<div style="height:400px;overflow:hidden"><div class=b style="height:550px"></div></div>`),"2 p0 [0,0,25600,35200] p1 [0,-12800,25600,35200]")
+        check("D1513 overflow:auto is monolithic too",shots("",`<div style="height:400px;overflow:auto"><div class=b style="height:350px"></div></div>`),"2 p0 [0,0,25600,22400] p1 [0,-12800,25600,22400]")
+        check("D1513 a forced break inside it is not taken",shots("",`<div style="height:400px;overflow:hidden"><div class=b style="height:100px"></div><div class=b style="height:100px;break-before:page"></div></div>`),"2 p0 [0,0,25600,6400 0,6400,25600,6400] p1 [0,-12800,25600,6400 0,-6400,25600,6400]")
+        check("D1513 (control) an auto-height clipping box breaks its content",shots("",`<div style="overflow:hidden"><div class=b style="height:350px"></div></div>`),"2 p0 [0,0,25600,12800] p1 [0,0,25600,9600]")
+        check("D1513 (control) a child that fits page one",shots("",`<div style="height:400px;overflow:hidden"><div class=b style="height:150px"></div></div>`),"2 p0 [0,0,25600,9600] p1 [0,-12800,25600,9600]")
+        check("D1513 a 400px clipping body (its overflow the viewport's) is sliced once, not broken and sliced",shots("body{height:400px;overflow:hidden}",`<div style="height:350px" class=b></div>`),"2 p0 [0,0,25600,22400] p1 [0,-12800,25600,22400]")
+        check("D1513 (control) the root's overflow is the page's: its content breaks",shots("html{height:400px;overflow:hidden}",`<div style="height:350px" class=b></div><p>x</p>`),"2 p0 [0,0,25600,12800] p1 [0,0,25600,9600]")
+        rel:=func(clip,abs string) string {return `<div style="height:400px;`+clip+`"><div style="position:relative;height:50px"><div class=b style="position:absolute;left:20px;width:10px;`+abs+`"></div></div></div>`}
+        check("D1514 an absolute box in a sliced box at 100px is on page one",shots("",rel("overflow:hidden","top:100px;height:20px")),"2 p0 [1280,6400,640,1280] p1 []")
+        check("D1514 one at 250px goes to page two at 50px",shots("",rel("overflow:hidden","top:250px;height:20px")),"2 p0 [] p1 [1280,3200,640,1280]")
+        check("D1514 one straddling the foot is on both pages",shots("",rel("overflow:hidden","top:150px;height:100px")),"2 p0 [1280,9600,640,6400] p1 [1280,-3200,640,6400]")
+        check("D1514 in a sliced nowrap flex row at 100px, page one",shots("",`<div style="display:flex">`+rel("","top:100px;height:20px")+`</div>`),"2 p0 [1280,6400,640,1280] p1 []")
+        check("D1514 in a sliced nowrap flex row at 250px, page two at 50px",shots("",`<div style="display:flex">`+rel("","top:250px;height:20px")+`</div>`),"2 p0 [] p1 [1280,3200,640,1280]")
+        check("D1514 bottom:0 in a 300px containing block in a slice (no third page)",shots("",`<div style="height:400px;overflow:hidden"><div style="position:relative;height:300px"><div class=b style="position:absolute;bottom:0;left:20px;width:10px;height:20px"></div></div></div>`),"2 p0 [] p1 [1280,5120,640,1280]")
+        check("D1514 a static position after a 250px spacer in a sliced containing block",shots("",`<div style="height:400px;overflow:hidden;position:relative"><div style="height:250px"></div><div class=b style="position:absolute;left:20px;width:10px;height:20px"></div></div>`),"2 p0 [] p1 [1280,3200,640,1280]")
+        check("D1514 (control) the clipping box its own containing block",shots("",`<div style="height:400px;overflow:hidden;position:relative"><div class=b style="position:absolute;top:250px;left:20px;width:10px;height:20px"></div></div>`),"2 p0 [] p1 [1280,3200,640,1280]")
+    }
+
+    // D1514 (B25, "What D1508 leaves" (d)): A SCOPE THE PDF WRITER REFUSED IS
+    // WRITTEN. A CSS transform with a matrix entry past 2048 (`scale(3000)`)
+    // was drawn at scale 1 (D1508 only balanced its `q`/`Q`); its entries are
+    // now written as the cell holds them, clamped to PDF/A-1's real bound. A
+    // `clip-path: polygon()` vertex past the path limit (131,072px) made the
+    // path `vp-error` and the content was drawn unclipped; the polygon is cut
+    // to a square 65,536px either side of the origin instead, which no page
+    // shows the difference of: the 50px box inside the huge triangle is
+    // clipped by the square (49152pt), still all drawn. Control: a polygon
+    // inside the limit keeps its vertices. Answers the page's operators from
+    // its first `q` to the first `W`, or to the transform's `cm`, joined.
+    {
+        e:=mustNome(nomeapi.New(nomeapi.NewConfig()))
+        med:=nomeapi.Medium{Inline:260*64,FirstRoom:160*64,NextRoom:160*64}
+        ops:=func(body string) string {
+            pdf,err:=e.Render(`<!doctype html><html lang=en><head><title>Q</title><style>@page{size:300px 200px;margin:20px}body{margin:0}</style></head><body>`+body+`</body></html>`,med)
+            if err!=nil {return "error: "+err.Error()}
+            var keep []string
+            for _,l:=range strings.Split(string(inflated(pdf)),"\n") {
+                if len(keep)==0 {
+                    if l=="q" {keep=append(keep,l)}
+                    continue
+                }
+                keep=append(keep,l)
+                if l=="W" || strings.HasPrefix(l,"3000 ") {break}
+            }
+            return strings.Join(keep," ")
+        }
+        check("D1514 a transform past 2048 is written",ops(`<div style="transform:scale(3000);width:1px;height:1px;background:red"></div>`),"q 1 0 0 -1 0 135 cm 3000 0 0 3000 -1124.625 -1124.625 cm")
+        check("D1514 a clip-path polygon past the path limit clips, cut to the square",ops(`<div style="clip-path:polygon(0 0,3000000px 0,0 3000000px);width:50px;height:50px;background:red"></div>`),"q 0 -49017 m 0 135 l 49152 135 l 49152 -49017 l h W")
+        check("D1514 (control) a polygon inside the limit keeps its vertices",ops(`<div style="clip-path:polygon(0 0,30000px 0,0 30000px);width:50px;height:50px;background:red"></div>`),"q 0 135 m 22500 135 l 0 -22365 l h W")
     }
 
     // D1452 (B25, P8.1): (1) A FINISHED ITEM OF A SPLIT ROW IS NOUGHT TALL ON
@@ -6540,7 +6648,11 @@ func main() {
 		s,_:=overflowProbe(`#box{overflow:hidden}`,`<div id=box><div style="width:160px;height:80px;background:red"></div><div style="width:160px;height:80px;background:red"></div></div>`,6400)
 		check("HTML overflow: fixed-height overflow stays on the clipped owner page",fmt.Sprint(s),"[0:[rect:128,128,7040,1920] 0:[rect:128,128,7040,1920]]")
 		_,ids:=overflowProbe(`p{margin:0;width:40px;height:200px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}`,`<p>AAAA</p>`,6400)
-		check("HTML overflow text: single marker in a tall declared box",fmt.Sprint(len(ids)),"3")
+		// D1513: the 200px box on 100px pages is monolithic now (css-break-3
+		// 4.1) and sliced: a slice draws all its lines on each page it
+		// crosses (D1296), page two's outside its band -- still one marker
+		// a page's band shows, its glyphs in the display list twice.
+		check("HTML overflow text: single marker in a tall declared box",fmt.Sprint(len(ids)),"6")
 	}
 	// D1170: CSS Text3 §§3,4.1,5.1,5.2,5.4. At 16px, A=11.5546875px,
 	// space=4.4453125px (bundled hmtx). Two As fit 24px, three do not.

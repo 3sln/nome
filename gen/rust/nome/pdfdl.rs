@@ -1517,17 +1517,30 @@ pub(crate) fn pd_svg_text(tape: &mut crate::port::Cells, at: i32, mut out: &mut 
     }
     return 0;
 }
+pub(crate) fn pd_transform_entry(tape: &mut crate::port::Cells, at: i32, i: i32) -> i32 {
+    // D1514: matrix entry `i` as the writer can hold it, clamped rather
+    // than refused: a, b, c, d (Q16) within 32,767, PDF/A-1's bound on
+    // a real (ISO 19005-1 6.1.13, ISO 32000-1 Annex C) and all a Q16
+    // cell holds anyway, so `transform: scale(3000)` is written as it
+    // is; e and f (path units) within `vp-limit`, which keeps
+    // `pd-vector-number`'s product in 32 bits -- a translation past it
+    // (over 98,304pt) is off any page either way.
+    let v: i32 = dl_arg(tape, at, i);
+    let mut most: i32 = 134217728;
+    if i < 4 {
+        most = 2147418112;
+    }
+    if v > most {
+        return most;
+    }
+    if v < (0 - most) {
+        return 0 - most;
+    }
+    return v;
+}
 pub(crate) fn pd_vector_transform(tape: &mut crate::port::Cells, at: i32, height: i32, mut out: &mut crate::port::Cells) -> i32 {
     if dl_len(tape, at) != 6 {
         return 0;
-    }
-    let mut i: i32 = 0;
-    while i < 6 {
-        let v: i32 = dl_arg(tape, at, i);
-        if (v > 134217728) || (v < -134217728) {
-            return 0;
-        }
-        i += 1;
     }
     pd_op1(out, 113);
     // Conjugate the local CTM by the page flip. Curves and existing
@@ -1538,9 +1551,9 @@ pub(crate) fn pd_vector_transform(tape: &mut crate::port::Cells, at: i32, height
             let mut mi: i32 = 0;
             while mi < 6 {
                 if mi < 4 {
-                    pw_real(out, dl_arg(tape, at, mi), 16);
+                    pw_real(out, pd_transform_entry(tape, at, mi), 16);
                 } else {
-                    pd_vector_number(out, dl_arg(tape, at, mi));
+                    pd_vector_number(out, pd_transform_entry(tape, at, mi));
                 }
                 pd_sp(out);
                 mi += 1;
@@ -1624,7 +1637,9 @@ pub fn pd_colour_ops(tape: &mut crate::port::Cells, height: i32, images: &mut cr
                 // alone: its content is drawn as before, unscoped, and
                 // the `Q` no longer pops a state it did not save
                 // (ISO 32000-1 8.4.2; `transform: scale(3000)` wrote
-                // three `Q` on an empty stack).
+                // three `Q` on an empty stack). D1514: a transform is
+                // refused only when malformed now; an entry past what
+                // the writer holds is clamped (`pd-transform-entry`).
                 if cm == 0 {
                     pd_op1(out, 113);
                 }

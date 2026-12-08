@@ -200,6 +200,131 @@ public static class Htmlclip {
         }
         return 0;
     }
+    internal static long HcFarCut(long a0, long b0, long a1, long b1, long e) {
+        // Where the segment (a0, b0)-(a1, b1) crosses b = e, its a: b0 and
+        // b1 lie either side of e. By halving, so no product can overflow;
+        // the crossing is within a unit of b, a fraction of a pixel of a at
+        // the square's edge.
+        long pa = a0;
+        long pb = b0;
+        long qa = a1;
+        long qb = b1;
+        int steps = 0;
+        while (steps < 80) {
+            long ma = (pa + qa) / ((long) 2);
+            long mb = (pb + qb) / ((long) 2);
+            if (mb == e) {
+                return ma;
+            }
+            if (((mb < e) && (pb < e)) || ((mb > e) && (pb > e))) {
+                pa = ma;
+                pb = mb;
+            } else {
+                qa = ma;
+                qb = mb;
+            }
+            steps += 1;
+            if (((qb - pb) <= ((long) 1)) && ((qb - pb) >= ((long) -1))) {
+                steps = 80;
+            }
+        }
+        return pa;
+    }
+    internal static int HcFarIn(nome.Port.Cells pts, int i, int axis, int side, int bound) {
+        int v = nome.Port.CellsAt(pts, (i * 2) + axis);
+        if (side == 1) {
+            if (v <= bound) {
+                return 1;
+            }
+        } else if (v >= (0 - bound)) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int HcFarPass(nome.Port.Cells src, nome.Port.Cells dst, int axis, int side, int bound) {
+        // One edge of the square: the points of `src` (x, y pairs) on its
+        // inner side, and a point where each edge crosses it.
+        nome.Port.CellsDrop(dst, 0);
+        int n = nome.Port.CellsLen(src) / 2;
+        int i = 0;
+        long e = (long) bound;
+        if (side == 0) {
+            e = ((long) 0) - ((long) bound);
+        }
+        while (i < n) {
+            int j = i - 1;
+            if (j < 0) {
+                j = n - 1;
+            }
+            int cin = HcFarIn(src, i, axis, side, bound);
+            int pin = HcFarIn(src, j, axis, side, bound);
+            if (cin != pin) {
+                long pb = (long) nome.Port.CellsAt(src, (j * 2) + axis);
+                long pa = (long) nome.Port.CellsAt(src, (j * 2) + (1 - axis));
+                long cb = (long) nome.Port.CellsAt(src, (i * 2) + axis);
+                long ca = (long) nome.Port.CellsAt(src, (i * 2) + (1 - axis));
+                int a = (int) HcFarCut(pa, pb, ca, cb, e);
+                if (axis == 0) {
+                    nome.Port.CellsPush(dst, (int) e);
+                    nome.Port.CellsPush(dst, a);
+                } else {
+                    nome.Port.CellsPush(dst, a);
+                    nome.Port.CellsPush(dst, (int) e);
+                }
+            }
+            if (cin == 1) {
+                nome.Port.CellsPush(dst, nome.Port.CellsAt(src, i * 2));
+                nome.Port.CellsPush(dst, nome.Port.CellsAt(src, (i * 2) + 1));
+            }
+            i += 1;
+        }
+        return nome.Port.CellsLen(dst) / 2;
+    }
+    internal static int HcFarPolygon(nome.Port.Cells pts, nome.Port.Cells path) {
+        // Points `pts` (LU, x, y pairs) clipped to the square and appended
+        // to `path` in its units; a polygon wholly outside is an empty one.
+        nome.Port.Cells a = nome.Port.NewCells();
+        nome.Port.Cells b = nome.Port.NewCells();
+        int bound = Vectorpath.VpLimit() / 32;
+        Svgasset.SaCopy(pts, 0, nome.Port.CellsLen(pts), a);
+        HcFarPass(a, b, 0, 1, bound);
+        HcFarPass(b, a, 0, 0, bound);
+        HcFarPass(a, b, 1, 1, bound);
+        HcFarPass(b, a, 1, 0, bound);
+        int n = nome.Port.CellsLen(a) / 2;
+        int i = 0;
+        if (n < 3) {
+            Vectorpath.VpMove(path, 0, 0);
+            Vectorpath.VpClose(path);
+            return 0;
+        }
+        while (i < n) {
+            if (i == 0) {
+                Vectorpath.VpMove(path, nome.Port.CellsAt(a, 0) * 16, nome.Port.CellsAt(a, 1) * 16);
+            } else {
+                Vectorpath.VpLine(path, nome.Port.CellsAt(a, i * 2) * 16, nome.Port.CellsAt(a, (i * 2) + 1) * 16);
+            }
+            i += 1;
+        }
+        Vectorpath.VpClose(path);
+        return 1;
+    }
+    internal static long HcFarAt(nome.Port.Cells shape, int j, int basis, int origin) {
+        // Polygon value `j` of `shape` against `basis` from `origin`, in the
+        // path's units, unbounded: `hc-pair`'s sum in 64 bits.
+        return (((long) origin) + ((long) Lu.LuScale(basis, nome.Port.CellsAt(shape, j), 6400))) + (((long) nome.Port.CellsAt(shape, j + 1)) * ((long) 16));
+    }
+    internal static int HcLuClamp(long v) {
+        // A path-unit value in LU, held to 32 bits.
+        long u = v / ((long) 16);
+        if (u > ((long) 2147483647)) {
+            return 2147483647;
+        }
+        if (u < ((long) -2147483647)) {
+            return -2147483647;
+        }
+        return (int) u;
+    }
     public static int HcShape(byte[] t, int from, int to, nome.Port.Cells ctx0, int x, int y, int w, int h, nome.Port.Cells edges, nome.Port.Cells boxRadii, nome.Port.Cells path) {
         nome.Port.CellsDrop(path, 0);
         nome.Port.Cells toks = nome.Port.NewCells();
@@ -439,18 +564,36 @@ public static class Htmlclip {
                 }
                 k += 3;
             }
-            while (j < nome.Port.CellsLen(shape)) {
-                int px = bx + HcPair(shape, j, bw);
-                int py = by + HcPair(shape, j + 2, bh);
-                if (first == 1) {
-                    Vectorpath.VpMove(path, px, py);
-                } else {
-                    Vectorpath.VpLine(path, px, py);
+            nome.Port.Cells far = nome.Port.NewCells();
+            int beyond = 0;
+            int m = 5;
+            long lim = (long) Vectorpath.VpLimit();
+            while (m < nome.Port.CellsLen(shape)) {
+                long fx = HcFarAt(shape, m, bw, bx);
+                long fy = HcFarAt(shape, m + 2, bh, by);
+                if (((fx > lim) || (fx < (((long) 0) - lim))) || ((fy > lim) || (fy < (((long) 0) - lim)))) {
+                    beyond = 1;
                 }
-                first = 0;
-                j += 4;
+                nome.Port.CellsPush(far, HcLuClamp(fx));
+                nome.Port.CellsPush(far, HcLuClamp(fy));
+                m += 4;
             }
-            Vectorpath.VpClose(path);
+            if (beyond == 1) {
+                HcFarPolygon(far, path);
+            } else {
+                while (j < nome.Port.CellsLen(shape)) {
+                    int px = bx + HcPair(shape, j, bw);
+                    int py = by + HcPair(shape, j + 2, bh);
+                    if (first == 1) {
+                        Vectorpath.VpMove(path, px, py);
+                    } else {
+                        Vectorpath.VpLine(path, px, py);
+                    }
+                    first = 0;
+                    j += 4;
+                }
+                Vectorpath.VpClose(path);
+            }
         }
         if (which == 8) {
             nome.Port.Cells pts = nome.Port.NewCells();

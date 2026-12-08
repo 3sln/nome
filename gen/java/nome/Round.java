@@ -6772,6 +6772,26 @@ public final class Round {
         }
         return at + edge;
     }
+    public static int rdFpCopy(nome.Port.Cells frags, nome.Port.Cells flow, int row) {
+        // 1 when flow row `row` is a later copy of a sliced box: its
+        // fragment shows a band (`ff-band-size`) and an earlier row of the
+        // same box does too.
+        int f = rdFpAt(flow, row, rdFpFrag());
+        int box = rdFpAt(flow, row, rdFpBox());
+        int r = 0;
+        if (Fragment.frAt(frags, f, Fragment.ffBandSize()) < 0) {
+            return 0;
+        }
+        while (r < row) {
+            if (rdFpAt(flow, r, rdFpBox()) == box) {
+                if (Fragment.frAt(frags, rdFpAt(flow, r, rdFpFrag()), Fragment.ffBandSize()) >= 0) {
+                    return 1;
+                }
+            }
+            r += 1;
+        }
+        return 0;
+    }
     public static int rdAbsTall(nome.Port.Cells frags, nome.Port.Cells model, nome.Port.Cells flow, int cb, int tall) {
         // The containing block's padding-box block size over EVERY
         // fragment the flow placed, or `tall` for one fragment or none.
@@ -6784,9 +6804,11 @@ public final class Round {
         int i = 0;
         while (i < n) {
             if (rdFpAt(flow, i, rdFpBox()) == cb) {
-                int f = rdFpAt(flow, i, rdFpFrag());
-                seen += 1;
-                sum += Fragment.frAt(frags, f, Fragment.ffBlockSize());
+                if (rdFpCopy(frags, flow, i) == 0) {
+                    int f = rdFpAt(flow, i, rdFpFrag());
+                    seen += 1;
+                    sum += Fragment.frAt(frags, f, Fragment.ffBlockSize());
+                }
             }
             i += 1;
         }
@@ -6872,7 +6894,7 @@ public final class Round {
         int lx = 0;
         int i = 0;
         while (i < n) {
-            if (rdFpAt(flow, i, rdFpBox()) == cb) {
+            if ((rdFpAt(flow, i, rdFpBox()) == cb) && (rdFpCopy(frags, flow, i) == 0)) {
                 int f = rdFpAt(flow, i, rdFpFrag());
                 int size = Fragment.frAt(frags, f, Fragment.ffBlockSize());
                 int fx = rdCarry(frags, links, f, -1, 0);
@@ -7393,7 +7415,7 @@ public final class Round {
             ltr = 0;
         }
         while (r < nf) {
-            if (rdFpAt(flow, r, rdFpBox()) == parent) {
+            if ((rdFpAt(flow, r, rdFpBox()) == parent) && (rdFpCopy(frags, flow, r) == 0)) {
                 int f = rdFpAt(flow, r, rdFpFrag());
                 if (aline >= 0) {
                     // A LINE'S FRAGMENT: the last one starting at or

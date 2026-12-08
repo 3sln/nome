@@ -6802,6 +6802,26 @@ pub(crate) fn rd_cb_origin(frags: &mut crate::port::Cells, links: &mut crate::po
     }
     return at + edge;
 }
+pub(crate) fn rd_fp_copy(frags: &mut crate::port::Cells, flow: &mut crate::port::Cells, row: i32) -> i32 {
+    // 1 when flow row `row` is a later copy of a sliced box: its
+    // fragment shows a band (`ff-band-size`) and an earlier row of the
+    // same box does too.
+    let f: i32 = rd_fp_at(flow, row, rd_fp_frag());
+    let r#box: i32 = rd_fp_at(flow, row, rd_fp_box());
+    let mut r: i32 = 0;
+    if fr_at(frags, f, ff_band_size()) < 0 {
+        return 0;
+    }
+    while r < row {
+        if rd_fp_at(flow, r, rd_fp_box()) == r#box {
+            if fr_at(frags, rd_fp_at(flow, r, rd_fp_frag()), ff_band_size()) >= 0 {
+                return 1;
+            }
+        }
+        r += 1;
+    }
+    return 0;
+}
 pub(crate) fn rd_abs_tall(frags: &mut crate::port::Cells, model: &mut crate::port::Cells, flow: &mut crate::port::Cells, cb: i32, tall: i32) -> i32 {
     // The containing block's padding-box block size over EVERY
     // fragment the flow placed, or `tall` for one fragment or none.
@@ -6814,9 +6834,11 @@ pub(crate) fn rd_abs_tall(frags: &mut crate::port::Cells, model: &mut crate::por
     let mut i: i32 = 0;
     while i < n {
         if rd_fp_at(flow, i, rd_fp_box()) == cb {
-            let f: i32 = rd_fp_at(flow, i, rd_fp_frag());
-            seen += 1;
-            sum += fr_at(frags, f, ff_block_size());
+            if rd_fp_copy(frags, flow, i) == 0 {
+                let f: i32 = rd_fp_at(flow, i, rd_fp_frag());
+                seen += 1;
+                sum += fr_at(frags, f, ff_block_size());
+            }
         }
         i += 1;
     }
@@ -6902,7 +6924,7 @@ pub(crate) fn rd_abs_move(frags: &mut crate::port::Cells, links: &mut crate::por
     let mut lx: i32 = 0;
     let mut i: i32 = 0;
     while i < n {
-        if rd_fp_at(flow, i, rd_fp_box()) == cb {
+        if (rd_fp_at(flow, i, rd_fp_box()) == cb) && (rd_fp_copy(frags, flow, i) == 0) {
             let f: i32 = rd_fp_at(flow, i, rd_fp_frag());
             let size: i32 = fr_at(frags, f, ff_block_size());
             let fx: i32 = rd_carry(frags, links, f, -1, 0);
@@ -7423,7 +7445,7 @@ pub(crate) fn rd_static_later(frags: &mut crate::port::Cells, links: &mut crate:
         ltr = 0;
     }
     while r < nf {
-        if rd_fp_at(flow, r, rd_fp_box()) == parent {
+        if (rd_fp_at(flow, r, rd_fp_box()) == parent) && (rd_fp_copy(frags, flow, r) == 0) {
             let f: i32 = rd_fp_at(flow, r, rd_fp_frag());
             if aline >= 0 {
                 // A LINE'S FRAGMENT: the last one starting at or

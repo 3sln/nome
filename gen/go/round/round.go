@@ -7205,6 +7205,27 @@ func rdCbOrigin(frags *port.Cells, links *port.Cells, model *port.Cells, facts *
 	return at + edge
 }
 
+func rdFpCopy(frags *port.Cells, flow *port.Cells, row int32) int32 {
+	// 1 when flow row `row` is a later copy of a sliced box: its
+	// fragment shows a band (`ff-band-size`) and an earlier row of the
+	// same box does too.
+	var f int32 = RdFpAt(flow, row, RdFpFrag())
+	var box int32 = RdFpAt(flow, row, RdFpBox())
+	var r int32 = 0
+	if fragment.FrAt(frags, f, fragment.FfBandSize()) < 0 {
+		return 0
+	}
+	for r < row {
+		if RdFpAt(flow, r, RdFpBox()) == box {
+			if fragment.FrAt(frags, RdFpAt(flow, r, RdFpFrag()), fragment.FfBandSize()) >= 0 {
+				return 1
+			}
+		}
+		r += 1
+	}
+	return 0
+}
+
 func rdAbsTall(frags *port.Cells, model *port.Cells, flow *port.Cells, cb int32, tall int32) int32 {
 	// The containing block's padding-box block size over EVERY
 	// fragment the flow placed, or `tall` for one fragment or none.
@@ -7217,9 +7238,11 @@ func rdAbsTall(frags *port.Cells, model *port.Cells, flow *port.Cells, cb int32,
 	var i int32 = 0
 	for i < n {
 		if RdFpAt(flow, i, RdFpBox()) == cb {
-			var f int32 = RdFpAt(flow, i, RdFpFrag())
-			seen += 1
-			sum += fragment.FrAt(frags, f, fragment.FfBlockSize())
+			if rdFpCopy(frags, flow, i) == 0 {
+				var f int32 = RdFpAt(flow, i, RdFpFrag())
+				seen += 1
+				sum += fragment.FrAt(frags, f, fragment.FfBlockSize())
+			}
 		}
 		i += 1
 	}
@@ -7313,7 +7336,7 @@ func rdAbsMove(frags *port.Cells, links *port.Cells, model *port.Cells, flow *po
 	var lx int32 = 0
 	var i int32 = 0
 	for i < n {
-		if RdFpAt(flow, i, RdFpBox()) == cb {
+		if (RdFpAt(flow, i, RdFpBox()) == cb) && (rdFpCopy(frags, flow, i) == 0) {
 			var f int32 = RdFpAt(flow, i, RdFpFrag())
 			var size int32 = fragment.FrAt(frags, f, fragment.FfBlockSize())
 			var fx int32 = rdCarry(frags, links, f, -1, 0)
@@ -7857,7 +7880,7 @@ func rdStaticLater(frags *port.Cells, links *port.Cells, model *port.Cells, brk 
 		ltr = 0
 	}
 	for r < nf {
-		if RdFpAt(flow, r, RdFpBox()) == parent {
+		if (RdFpAt(flow, r, RdFpBox()) == parent) && (rdFpCopy(frags, flow, r) == 0) {
 			var f int32 = RdFpAt(flow, r, RdFpFrag())
 			if aline >= 0 {
 				// A LINE'S FRAGMENT: the last one starting at or

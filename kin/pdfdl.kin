@@ -1384,13 +1384,22 @@
   (if (== op 26) (pd-op1 out 81))
 ) (return 0))
 
+(defn ^I32 pd-transform-entry [^Cells tape ^I32 at ^I32 i]
+  (comment "D1514: matrix entry `i` as the writer can hold it, clamped rather")
+  (comment "than refused: a, b, c, d (Q16) within 32,767, PDF/A-1's bound on")
+  (comment "a real (ISO 19005-1 6.1.13, ISO 32000-1 Annex C) and all a Q16")
+  (comment "cell holds anyway, so `transform: scale(3000)` is written as it")
+  (comment "is; e and f (path units) within `vp-limit`, which keeps")
+  (comment "`pd-vector-number`'s product in 32 bits -- a translation past it")
+  (comment "(over 98,304pt) is off any page either way.")
+  (let [^I32 v (dl-arg tape at i) ^:mut ^I32 most 134217728]
+    (if (< i 4) (set most 2147418112))
+    (if (> v most) (return most))
+    (if (< v (- 0 most)) (return (- 0 most)))
+    (return v)))
+
 (defn ^I32 pd-vector-transform [^Cells tape ^I32 at ^I32 height ^:mut ^Cells out]
   (if (!= (dl-len tape at) 6) (return 0))
-  (let [^:mut ^I32 i 0]
-    (while (< i 6)
-      (do (let [^I32 v (dl-arg tape at i)]
-            (if (or (> v 134217728) (< v -134217728)) (return 0)))
-          (set i (+ i 1)))))
   (pd-op1 out 113)
   (comment "Conjugate the local CTM by the page flip. Curves and existing")
   (comment "commands share one space; native stroking keeps nonuniform scale.")
@@ -1399,8 +1408,8 @@
       (do (if (== pass 1)
             (let [^:mut ^I32 mi 0]
               (while (< mi 6)
-                (do (if (< mi 4) (pw-real out (dl-arg tape at mi) 16)
-                        (pd-vector-number out (dl-arg tape at mi)))
+                (do (if (< mi 4) (pw-real out (pd-transform-entry tape at mi) 16)
+                        (pd-vector-number out (pd-transform-entry tape at mi)))
                     (pd-sp out) (set mi (+ mi 1)))))
             (do (pw-int out 1) (pd-sp out) (pw-int out 0) (pd-sp out)
                 (pw-int out 0) (pd-sp out) (pw-int out -1) (pd-sp out)
@@ -1473,7 +1482,9 @@
                   (comment "alone: its content is drawn as before, unscoped, and")
                   (comment "the `Q` no longer pops a state it did not save")
                   (comment "(ISO 32000-1 8.4.2; `transform: scale(3000)` wrote")
-                  (comment "three `Q` on an empty stack).")
+                  (comment "three `Q` on an empty stack). D1514: a transform is")
+                  (comment "refused only when malformed now; an entry past what")
+                  (comment "the writer holds is clamped (`pd-transform-entry`).")
                   (if (== cm 0) (pd-op1 out 113))
                   (pd-ctm-transform ctm tape at cm)
                   (set wrote (+ wrote cm)))

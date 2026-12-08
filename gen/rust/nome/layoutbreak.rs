@@ -11,6 +11,7 @@ use crate::nome::htmltransform::*;
 use crate::nome::kwtable::*;
 use crate::nome::pagefloat::*;
 use crate::nome::tablepage::*;
+use crate::nome::tags::*;
 use crate::nome::textfaces::*;
 use crate::nome::usedlen::*;
 use crate::nome::usedtext::*;
@@ -48,9 +49,26 @@ pub(crate) fn lb_monolith(boxes: &mut crate::port::Cells, nodes: &mut crate::por
     }
     return -1173001;
 }
+pub(crate) fn lb_not_visible(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
+    if ut_blank(t, rows, el, us_overflow_y()) == 1 {
+        return 0;
+    }
+    if ut_word(t, rows, el, us_overflow_y(), kwt_overflow()) == 0 {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn lb_root(nodes: &mut crate::port::Cells, el: i32) -> i32 {
+    // 1 where element `el` is the root (`html`), whose `overflow` is
+    // the viewport's (css-overflow-3 3.3): the page.
+    if node_at(nodes, el, nf_tag()) == tag_html() {
+        return 1;
+    }
+    return 0;
+}
 pub(crate) fn lb_inside(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, b: i32, el: i32) -> i32 {
-    if ut_blank(t, rows, el, us_overflow_y()) == 0 {
-        if ut_word(t, rows, el, us_overflow_y(), kwt_overflow()) == 1 {
+    if lb_not_visible(t, rows, el) == 1 {
+        if lb_root(nodes, el) == 0 {
             if lb_monolith(boxes, nodes, t, rows, b) == -1173001 {
                 return -1173001;
             }

@@ -2530,6 +2530,14 @@ float (`pending`) and lays it out again at the next fragmentainer's top, where
 a spent box takes no extent. A parent finds such overflow through each
 fragment's reach (`br-reach`, a fourth result cell). Formatting-context roots
 and `overflow: clip` with a definite height are monolithic and never spill.
+So is a box whose `overflow-y` is anything but `visible` (`hidden`, `scroll`,
+`auto`, `clip`) with a definite height (css-break-3 §4.1: scrollable elements
+are, and `overflow: hidden` with a non-auto height may be; D1513): its content
+does not break and a forced break inside it is not taken; taller than its
+page it is sliced (below). The root's and a `body`'s that goes to the
+viewport (css-overflow-3 §3.3) are the page's and break as before. Until
+D1513 such a box's content broke at the page AND the box was sliced, drawing
+the part past the page's foot twice.
 
 **And monolithic content taller than its page is sliced, never lost**
 (css-break-3 §4.4, D1296). A block child that no rule may break and that
@@ -2648,7 +2656,12 @@ the last page of a box from its parent up to the root that clips overflow,
 whose fragment on each page the copy there shows through (D1503; the root's
 and a propagated `body`'s `overflow` is the viewport's, which is the page,
 and clips nothing; css-overflow-3 3.3), and not where the block is inside
-a multicol container, whose columns are its fragmentainers. Content wider than the page area is
+a multicol container, whose columns are its fragmentainers. A containing
+block inside a sliced box (an `overflow: hidden` box or a `nowrap` flex row
+taller than its page) is laid out whole once a page the slice crosses; those
+copies are one box, not fragments, so the box is positioned against the
+first and walked on from there (D1514; the copies were summed and walked as
+continuations, and the box landed on the slice's last page). Content wider than the page area is
 clipped by the page (CSS 2.1 §13.2.3, "content outside the page box"): a
 `white-space: pre` line or a `nowrap` table wider than the page is laid out
 as Chrome lays it out, and its excess is not printed.
@@ -2903,8 +2916,14 @@ are additions rather than rewrites.
   keeps both out of text objects. A clip or transform scope that spans a
   group's two ends opens before the group's form and closes after its `Do`
   (a sliced fragment's band, D1296); a scope whose opener the writer
-  refuses (a matrix entry past 2048, a path past `vp-limit`) still writes
-  its `q`, so the paired `Q` restores what it saved. `kin/scripts/qbalance.py`
+  refuses (a malformed transform or path) still writes its `q`, so the
+  paired `Q` restores what it saved. A transform matrix is written as the
+  display list holds it, an entry clamped to PDF/A-1's real bound (32,767)
+  and a translation to `vp-limit`, never refused for its size (D1514; until
+  then an entry past 2048 drew the box at scale 1); a `clip-path: polygon()`
+  vertex past `vp-limit` cuts the polygon to the square 65,536px either side
+  of the origin (exact for straight edges, either fill rule) rather than
+  making the whole path an error and the content unclipped. `kin/scripts/qbalance.py`
   checks it in `bb conformsweep` and on every after-arm PDF of the
   inventory; `bb engine`'s D1508 rows on the shapes that broke it.
 * **Fonts**: embedding and subsetting, `CIDFontType2` / `CIDFontType0`, `ToUnicode`

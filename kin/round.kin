@@ -6909,6 +6909,34 @@
 ;; P8.2). Horizontal writing modes only; a vertical one keeps the first
 ;; fragment.
 
+;; D1514: A SLICE'S COPIES ARE ONE FRAGMENT. A box inside a sliced monolithic
+;; box (D1296: an `overflow: hidden` box or a `nowrap` flex row taller than
+;; its page) is laid out WHOLE once more on every page the slice crosses, each
+;; copy shown through its page's band -- so its flow placements are copies of
+;; one unbroken box, not fragments of a broken one. `rd-abs-tall` summed them
+;; and `rd-abs-move` walked them as continuations: an absolute box whose
+;; containing block was in a slice landed on the slice's LAST page at its
+;; offset less the containing block's height per page before it (`top: 100px`
+;; in a 50px relative box on 200px pages drawn at -150px on page two, lost
+;; from page one). Only the first copy counts: the box is placed against it,
+;; as if the pages ran on, and `rd-abs-pages` (D1493, D1503) takes it to the
+;; page it reaches.
+(defn ^I32 rd-fp-copy [^Cells frags ^Cells flow ^I32 row]
+  (comment "1 when flow row `row` is a later copy of a sliced box: its")
+  (comment "fragment shows a band (`ff-band-size`) and an earlier row of the")
+  (comment "same box does too.")
+  (let [^I32 f (rd-fp-at flow row (rd-fp-frag))
+        ^I32 box (rd-fp-at flow row (rd-fp-box))
+        ^:mut ^I32 r 0]
+    (if (< (fr-at frags f (ff-band-size)) 0)
+      (return 0))
+    (while (< r row)
+      (do (if (== (rd-fp-at flow r (rd-fp-box)) box)
+            (if (>= (fr-at frags (rd-fp-at flow r (rd-fp-frag)) (ff-band-size)) 0)
+              (return 1)))
+          (set r (+ r 1))))
+    (return 0)))
+
 (defn ^I32 rd-abs-tall [^Cells frags ^Cells model ^Cells flow ^I32 cb
                         ^I32 tall]
   (comment "The containing block's padding-box block size over EVERY")
@@ -6921,9 +6949,10 @@
         ^:mut ^I32 i 0]
     (while (< i n)
       (do (if (== (rd-fp-at flow i (rd-fp-box)) cb)
-            (let [^I32 f (rd-fp-at flow i (rd-fp-frag))]
-              (set seen (+ seen 1))
-              (set sum (+ sum (fr-at frags f (ff-block-size))))))
+            (if (== (rd-fp-copy frags flow i) 0)
+              (let [^I32 f (rd-fp-at flow i (rd-fp-frag))]
+                (set seen (+ seen 1))
+                (set sum (+ sum (fr-at frags f (ff-block-size)))))))
           (set i (+ i 1))))
     (if (< seen 2)
       (return tall))
@@ -7004,7 +7033,8 @@
         ^:mut ^I32 lx 0
         ^:mut ^I32 i 0]
     (while (< i n)
-      (do (if (== (rd-fp-at flow i (rd-fp-box)) cb)
+      (do (if (and (== (rd-fp-at flow i (rd-fp-box)) cb)
+                   (== (rd-fp-copy frags flow i) 0))
             (let [^I32 f (rd-fp-at flow i (rd-fp-frag))
                   ^I32 size (fr-at frags f (ff-block-size))
                   ^I32 fx (rd-carry frags links f -1 0)
@@ -7539,7 +7569,8 @@
             (and (>= cb0 0) (!= (af-at facts cb0 (af-dir)) (wm-ltr))))
       (set ltr 0))
     (while (< r nf)
-      (do (if (== (rd-fp-at flow r (rd-fp-box)) parent)
+      (do (if (and (== (rd-fp-at flow r (rd-fp-box)) parent)
+                   (== (rd-fp-copy frags flow r) 0))
             (let [^I32 f (rd-fp-at flow r (rd-fp-frag))]
               (if (>= aline 0)
                 (do (comment "A LINE'S FRAGMENT: the last one starting at or")

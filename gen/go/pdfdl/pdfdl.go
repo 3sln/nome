@@ -1624,17 +1624,31 @@ func pdSvgText(tape *port.Cells, at int32, out *port.Cells, xform *port.Cells) i
 	return 0
 }
 
+func pdTransformEntry(tape *port.Cells, at int32, i int32) int32 {
+	// D1514: matrix entry `i` as the writer can hold it, clamped rather
+	// than refused: a, b, c, d (Q16) within 32,767, PDF/A-1's bound on
+	// a real (ISO 19005-1 6.1.13, ISO 32000-1 Annex C) and all a Q16
+	// cell holds anyway, so `transform: scale(3000)` is written as it
+	// is; e and f (path units) within `vp-limit`, which keeps
+	// `pd-vector-number`'s product in 32 bits -- a translation past it
+	// (over 98,304pt) is off any page either way.
+	var v int32 = displaylist.DlArg(tape, at, i)
+	var most int32 = 134217728
+	if i < 4 {
+		most = 2147418112
+	}
+	if v > most {
+		return most
+	}
+	if v < (0 - most) {
+		return 0 - most
+	}
+	return v
+}
+
 func pdVectorTransform(tape *port.Cells, at int32, height int32, out *port.Cells) int32 {
 	if displaylist.DlLen(tape, at) != 6 {
 		return 0
-	}
-	var i int32 = 0
-	for i < 6 {
-		var v int32 = displaylist.DlArg(tape, at, i)
-		if (v > 134217728) || (v < -134217728) {
-			return 0
-		}
-		i += 1
 	}
 	pdOp1(out, 113)
 	// Conjugate the local CTM by the page flip. Curves and existing
@@ -1645,9 +1659,9 @@ func pdVectorTransform(tape *port.Cells, at int32, height int32, out *port.Cells
 			var mi int32 = 0
 			for mi < 6 {
 				if mi < 4 {
-					pdfwrite.PwReal(out, displaylist.DlArg(tape, at, mi), 16)
+					pdfwrite.PwReal(out, pdTransformEntry(tape, at, mi), 16)
 				} else {
-					pdVectorNumber(out, displaylist.DlArg(tape, at, mi))
+					pdVectorNumber(out, pdTransformEntry(tape, at, mi))
 				}
 				pdSp(out)
 				mi += 1
@@ -1734,7 +1748,9 @@ func PdColourOps(tape *port.Cells, height int32, images *port.Cells, tbase int32
 				// alone: its content is drawn as before, unscoped, and
 				// the `Q` no longer pops a state it did not save
 				// (ISO 32000-1 8.4.2; `transform: scale(3000)` wrote
-				// three `Q` on an empty stack).
+				// three `Q` on an empty stack). D1514: a transform is
+				// refused only when malformed now; an entry past what
+				// the writer holds is clamped (`pd-transform-entry`).
 				if cm == 0 {
 					pdOp1(out, 113)
 				}

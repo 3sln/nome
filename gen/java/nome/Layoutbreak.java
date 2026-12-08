@@ -35,9 +35,26 @@ public final class Layoutbreak {
         }
         return -1173001;
     }
+    public static int lbNotVisible(byte[] t, nome.Port.Cells rows, int el) {
+        if (Usedtext.utBlank(t, rows, el, Usedtext.usOverflowY()) == 1) {
+            return 0;
+        }
+        if (Usedtext.utWord(t, rows, el, Usedtext.usOverflowY(), Kwtable.kwtOverflow()) == 0) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int lbRoot(nome.Port.Cells nodes, int el) {
+        // 1 where element `el` is the root (`html`), whose `overflow` is
+        // the viewport's (css-overflow-3 3.3): the page.
+        if (Dom.nodeAt(nodes, el, Dom.nfTag()) == Tags.tagHtml()) {
+            return 1;
+        }
+        return 0;
+    }
     public static int lbInside(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, int b, int el) {
-        if (Usedtext.utBlank(t, rows, el, Usedtext.usOverflowY()) == 0) {
-            if (Usedtext.utWord(t, rows, el, Usedtext.usOverflowY(), Kwtable.kwtOverflow()) == 1) {
+        if (lbNotVisible(t, rows, el) == 1) {
+            if (lbRoot(nodes, el) == 0) {
                 if (lbMonolith(boxes, nodes, t, rows, b) == -1173001) {
                     return -1173001;
                 }

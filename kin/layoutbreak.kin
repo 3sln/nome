@@ -11,7 +11,8 @@
             [nome.valuelist :refer [vl-item vl-count]]
             [nome.lang :refer [I32 I64 Blob Cells new-cells i32 i64]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set cells-fill blob-u8]]
-            [nome.dom :refer [node-at nf-kind nk-element nk-text nf-start nf-span nf-parent]]
+            [nome.dom :refer [node-at nf-kind nk-element nk-text nf-start nf-span nf-parent nf-tag]]
+            [nome.tags :refer [tag-html]]
             [nome.boxtree :refer [bx-count bx-at bf-el bf-outer bf-inner bf-count bx-kid]]
             [nome.display :refer [ot-block it-table it-table-caption]]
             [nome.wspace :refer [ws-collapses ws-keeps-breaks]]
@@ -49,12 +50,38 @@
 ;; 4.1: content that is clipped is not fragmentable, and Chrome treats a
 ;; block-axis clip with a fixed block size so). Without the marker its
 ;; overflow would spill into later fragmentainers as a parallel flow, which
-;; is only `visible` overflow's. `hidden`, `scroll` and `auto` establish a
-;; formatting context, which layout already keeps from spilling.
+;; is only `visible` overflow's.
+;;
+;; D1513: AND SO ARE `hidden`, `scroll` AND `auto` with a definite height
+;; (css-break-3 4.1: "scrollable elements" are monolithic, and a UA "may
+;; consider as monolithic ... any elements with overflow: hidden and a
+;; non-auto logical height"). They establish a formatting context, which kept
+;; their overflow from spilling, but their CONTENT still broke at the page
+;; while the box, its size not carried (`bl-size-box` refuses a formatting-
+;; context root), was then sliced too: a 400px `overflow: hidden` box holding
+;; a 350px child drew the part past the page's foot twice and made a page. One
+;; rule now, `clip`'s: the box is laid out whole and sliced (D1296).
+;; NOT THE ROOT'S (css-overflow-3 3.3: it is the viewport's, the page's): a
+;; monolithic root is one page and its content past it lost. A `body` whose
+;; `overflow` went to the viewport IS taken as monolithic: it is still a
+;; formatting-context root here (`af-bfc` reads its own value), so breaking
+;; its content would slice it as well -- the double drawing above -- and a
+;; slice shows all of it once.
+(defn ^I32 lb-not-visible [^Blob t ^Cells rows ^I32 el]
+  (if (== (ut-blank t rows el (us-overflow-y)) 1) (return 0))
+  (if (== (ut-word t rows el (us-overflow-y) (kwt-overflow)) 0) (return 0))
+  (return 1))
+
+(defn ^I32 lb-root [^Cells nodes ^I32 el]
+  (comment "1 where element `el` is the root (`html`), whose `overflow` is")
+  (comment "the viewport's (css-overflow-3 3.3): the page.")
+  (if (== (node-at nodes el (nf-tag)) (tag-html)) (return 1))
+  (return 0))
+
 (defn ^I32 lb-inside [^Cells boxes ^Cells nodes ^Blob t ^Cells rows ^I32 b
                       ^I32 el]
-  (if (== (ut-blank t rows el (us-overflow-y)) 0)
-    (if (== (ut-word t rows el (us-overflow-y) (kwt-overflow)) 1)
+  (if (== (lb-not-visible t rows el) 1)
+    (if (== (lb-root nodes el) 0)
       (if (== (lb-monolith boxes nodes t rows b) -1173001)
         (return -1173001))))
   (return (lb-value t rows el (us-break-inside))))

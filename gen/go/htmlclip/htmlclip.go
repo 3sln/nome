@@ -14,6 +14,7 @@ import (
 	"nome/fragment"
 	"nome/geom"
 	"nome/kwtable"
+	"nome/lu"
 	"nome/overflowpaint"
 	"nome/port"
 	"nome/radius"
@@ -235,6 +236,141 @@ func hcOffset(path *port.Cells, bx int32, by int32) int32 {
 		cursor = cursor + 2 + n
 	}
 	return 0
+}
+
+func hcFarCut(a0 int64, b0 int64, a1 int64, b1 int64, e int64) int64 {
+	// Where the segment (a0, b0)-(a1, b1) crosses b = e, its a: b0 and
+	// b1 lie either side of e. By halving, so no product can overflow;
+	// the crossing is within a unit of b, a fraction of a pixel of a at
+	// the square's edge.
+	var pa int64 = a0
+	var pb int64 = b0
+	var qa int64 = a1
+	var qb int64 = b1
+	var steps int32 = 0
+	for steps < 80 {
+		var ma int64 = (pa + qa) / int64(2)
+		var mb int64 = (pb + qb) / int64(2)
+		if mb == e {
+			return ma
+		}
+		if ((mb < e) && (pb < e)) || ((mb > e) && (pb > e)) {
+			pa = ma
+			pb = mb
+		} else {
+			qa = ma
+			qb = mb
+		}
+		steps += 1
+		if ((qb - pb) <= int64(1)) && ((qb - pb) >= int64(-1)) {
+			steps = 80
+		}
+	}
+	return pa
+}
+
+func hcFarIn(pts *port.Cells, i int32, axis int32, side int32, bound int32) int32 {
+	ptsV := pts.V
+	var v int32 = ptsV[(i*2)+axis]
+	if side == 1 {
+		if v <= bound {
+			return 1
+		}
+	} else if v >= (0 - bound) {
+		return 1
+	}
+	return 0
+}
+
+func hcFarPass(src *port.Cells, dst *port.Cells, axis int32, side int32, bound int32) int32 {
+	srcV := src.V
+	// One edge of the square: the points of `src` (x, y pairs) on its
+	// inner side, and a point where each edge crosses it.
+	port.CellsDrop(dst, 0)
+	var n int32 = int32(len(srcV)) / 2
+	var i int32 = 0
+	var e int64 = int64(bound)
+	if side == 0 {
+		e = int64(0) - int64(bound)
+	}
+	for i < n {
+		var j int32 = i - 1
+		if j < 0 {
+			j = n - 1
+		}
+		var cin int32 = hcFarIn(src, i, axis, side, bound)
+		var pin int32 = hcFarIn(src, j, axis, side, bound)
+		if cin != pin {
+			var pb int64 = int64(srcV[(j*2)+axis])
+			var pa int64 = int64(srcV[(j*2)+(1-axis)])
+			var cb int64 = int64(srcV[(i*2)+axis])
+			var ca int64 = int64(srcV[(i*2)+(1-axis)])
+			var a int32 = int32(hcFarCut(pa, pb, ca, cb, e))
+			if axis == 0 {
+				port.CellsPush(dst, int32(e))
+				port.CellsPush(dst, a)
+			} else {
+				port.CellsPush(dst, a)
+				port.CellsPush(dst, int32(e))
+			}
+		}
+		if cin == 1 {
+			port.CellsPush(dst, srcV[i*2])
+			port.CellsPush(dst, srcV[(i*2)+1])
+		}
+		i += 1
+	}
+	return port.CellsLen(dst) / 2
+}
+
+func hcFarPolygon(pts *port.Cells, path *port.Cells) int32 {
+	ptsV := pts.V
+	// Points `pts` (LU, x, y pairs) clipped to the square and appended
+	// to `path` in its units; a polygon wholly outside is an empty one.
+	var a *port.Cells = port.NewCells()
+	var b *port.Cells = port.NewCells()
+	var bound int32 = vectorpath.VpLimit() / 32
+	svgasset.SaCopy(pts, 0, int32(len(ptsV)), a)
+	hcFarPass(a, b, 0, 1, bound)
+	hcFarPass(b, a, 0, 0, bound)
+	hcFarPass(a, b, 1, 1, bound)
+	hcFarPass(b, a, 1, 0, bound)
+	var n int32 = port.CellsLen(a) / 2
+	var i int32 = 0
+	if n < 3 {
+		vectorpath.VpMove(path, 0, 0)
+		vectorpath.VpClose(path)
+		return 0
+	}
+	for i < n {
+		if i == 0 {
+			vectorpath.VpMove(path, port.CellsAt(a, 0)*16, port.CellsAt(a, 1)*16)
+		} else {
+			vectorpath.VpLine(path, port.CellsAt(a, i*2)*16, port.CellsAt(a, (i*2)+1)*16)
+		}
+		i += 1
+	}
+	vectorpath.VpClose(path)
+	return 1
+}
+
+func hcFarAt(shape *port.Cells, j int32, basis int32, origin int32) int64 {
+	shapeV := shape.V
+	// Polygon value `j` of `shape` against `basis` from `origin`, in the
+	// path's units, unbounded: `hc-pair`'s sum in 64 bits.
+	return (int64(origin) + int64(lu.LuScale(basis, shapeV[j], 6400))) + (int64(shapeV[j+1]) * int64(16))
+}
+
+func hcLuClamp(v int64) int32 {
+	// A path-unit value in LU, held to 32 bits.
+	var u int64 = v / int64(16)
+	if u > int64(2147483647) {
+		return 2147483647
+	}
+	if u < int64(-2147483647) {
+		return -2147483647
+	}
+	return int32(u)
 }
 
 func HcShape(t []byte, from int32, to int32, ctx0 *port.Cells, x int32, y int32, w int32, h int32, edges *port.Cells, boxRadii *port.Cells, path *port.Cells) int32 {
@@ -478,18 +614,36 @@ func HcShape(t []byte, from int32, to int32, ctx0 *port.Cells, x int32, y int32,
 			}
 			k += 3
 		}
-		for j < port.CellsLen(shape) {
-			var px int32 = bx + hcPair(shape, j, bw)
-			var py int32 = by + hcPair(shape, j+2, bh)
-			if first == 1 {
-				vectorpath.VpMove(path, px, py)
-			} else {
-				vectorpath.VpLine(path, px, py)
+		var far *port.Cells = port.NewCells()
+		var beyond int32 = 0
+		var m int32 = 5
+		var lim int64 = int64(vectorpath.VpLimit())
+		for m < port.CellsLen(shape) {
+			var fx int64 = hcFarAt(shape, m, bw, bx)
+			var fy int64 = hcFarAt(shape, m+2, bh, by)
+			if ((fx > lim) || (fx < (int64(0) - lim))) || ((fy > lim) || (fy < (int64(0) - lim))) {
+				beyond = 1
 			}
-			first = 0
-			j += 4
+			port.CellsPush(far, hcLuClamp(fx))
+			port.CellsPush(far, hcLuClamp(fy))
+			m += 4
 		}
-		vectorpath.VpClose(path)
+		if beyond == 1 {
+			hcFarPolygon(far, path)
+		} else {
+			for j < port.CellsLen(shape) {
+				var px int32 = bx + hcPair(shape, j, bw)
+				var py int32 = by + hcPair(shape, j+2, bh)
+				if first == 1 {
+					vectorpath.VpMove(path, px, py)
+				} else {
+					vectorpath.VpLine(path, px, py)
+				}
+				first = 0
+				j += 4
+			}
+			vectorpath.VpClose(path)
+		}
 	}
 	if which == 8 {
 		var pts *port.Cells = port.NewCells()

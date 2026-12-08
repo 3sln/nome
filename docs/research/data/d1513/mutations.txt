@@ -1,0 +1,43 @@
+D1513/D1514 mutants: each baked into kin (kin/scripts/emit), `bb engine D151 -v`
+run on the tree, restored after; RED = some D151x row fails. M6 first SURVIVED:
+rd-static-later skipped copies twice (the parent's fragments AND the containing
+block's inverse walk), each alone enough; the inverse walk's skip was removed
+(the containing block's fragment above a first copy is a first copy) and M6
+rerun RED (the last entry).
+
+M1 only clip is monolithic again: RED ['engine: 12 of 20 (60.0%)']
+    D1513 a 400px overflow:hidden box over pages: its 350px child sliced whole, not broken and sliced (3 pages)
+    D1513 a box past the foot inside it is drawn once a page
+    D1513 a 550px child clipped to the 400px box makes two pages
+    D1513 overflow:auto is monolithic too
+    D1513 a forced break inside it is not taken
+    D1513 a 400px clipping body (its overflow the viewport's) is sliced once, not broken and sliced
+    D1514 bottom:0 in a 300px containing block in a slice (no third page)
+    D1514 a static position after a 250px spacer in a sliced containing block
+M2 the root taken as monolithic: RED ['engine: 19 of 20 (95.0%)']
+    D1513 (control) the root's overflow is the page's: its content breaks
+M3 no copy is a copy: RED ['engine: 15 of 20 (75.0%)']
+    D1514 an absolute box in a sliced box at 100px is on page one
+    D1514 one at 250px goes to page two at 50px
+    D1514 one straddling the foot is on both pages
+    D1514 in a sliced nowrap flex row at 100px, page one
+    D1514 in a sliced nowrap flex row at 250px, page two at 50px
+M4 rd-abs-move walks copies again: RED ['engine: 15 of 20 (75.0%)']
+    D1514 an absolute box in a sliced box at 100px is on page one
+    D1514 one at 250px goes to page two at 50px
+    D1514 one straddling the foot is on both pages
+    D1514 in a sliced nowrap flex row at 100px, page one
+    D1514 in a sliced nowrap flex row at 250px, page two at 50px
+M5 rd-abs-tall sums copies again: RED ['engine: 19 of 20 (95.0%)']
+    D1514 bottom:0 in a 300px containing block in a slice (no third page)
+M6 statics read the last copy again: SURVIVED ['engine: 20 of 20 (100.0%)']
+M7 matrix entries clamped at 2048: RED ['engine: 19 of 20 (95.0%)']
+    D1514 a transform past 2048 is written
+M8 far polygon not cut: RED ['engine: 19 of 20 (95.0%)']
+    D1514 a clip-path polygon past the path limit clips, cut to the square
+M9 crossing not halved (first end): RED ['engine: 19 of 20 (95.0%)']
+    D1514 a clip-path polygon past the path limit clips, cut to the square
+M10 square at the full limit (no room for a translation): RED ['engine: 19 of 20 (95.0%)']
+    D1514 a clip-path polygon past the path limit clips, cut to the square
+M6 statics read the last copy again: RED ['engine: 19 of 20 (95.0%)']
+    D1514 a static position after a 250px spacer in a sliced containing block

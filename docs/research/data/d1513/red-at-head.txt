@@ -1,0 +1,67 @@
+D1513/D1514 fixtures against main 0d433242: a Go probe (Engine.Project +
+DisplayList over gen/go at main), 400px x 200px pages, body margin 0; blue (B)
+and red (R) fills per page as x,y,w,h in px. The engine rows `D1513 ...` and
+`D1514 ...` use these bodies (rectangles in LU there); all 20 pass on the
+change, and every one but the controls is RED here.
+
+(d), PDF content at main (@page 400px 200px, margin 0):
+  transform:scale(3000) on a 1px box -> `q 1 0 0 rg 0 150 m 0.75 150 l ... f Q q Q q Q`
+    (no `cm`: drawn at scale 1; D1508 had only balanced the refused scope)
+  clip-path:polygon(0 0,3000000px 0,0 3000000px) -> `q 1 0 0 rg 0 150 m 37.5 150 l ... f Q`
+    (no `W`: unclipped; the tape's curve clip held 2147483647 (vp-error) for
+    every far coordinate); polygon(0 0,200000px 0,0 200000px) the same.
+
+<div class=r style="height:400px;overflow:hidden"><div class=b style="height:350px"></div></div><p>after</p>
+  => 4 p0 [R0,0,400,400 B0,0,400,200] p1 [R0,0,400,400 B0,0,400,150] p2 [R0,-200,400,400 B0,-200,400,350] p3 []
+<div style="height:400px;overflow:hidden"><div style="height:250px"></div><div class=b style="height:20px"></div></div>
+  => 3 p0 [] p1 [B0,50,400,20] p2 [B0,50,400,20]
+<div style="height:400px;overflow:hidden"><div class=b style="height:150px"></div></div>
+  => 2 p0 [B0,0,400,150] p1 [B0,-200,400,150]
+<div style="height:400px;overflow:hidden"><div class=b style="height:550px"></div></div>
+  => 4 p0 [B0,0,400,200] p1 [B0,0,400,200] p2 [B0,0,400,150] p3 [B0,-200,400,550]
+<div style="height:400px;overflow:clip"><div class=b style="height:350px"></div></div>
+  => 2 p0 [B0,0,400,350] p1 [B0,-200,400,350]
+<div style="height:400px;contain:size"><div class=b style="height:350px"></div></div>
+  => 2 p0 [B0,0,400,200] p1 [B0,0,400,150]
+<div style="height:400px"><div class=b style="height:350px"></div></div>
+  => 2 p0 [B0,0,400,200] p1 [B0,0,400,150]
+<div style="height:100px"></div><div style="height:150px;overflow:hidden"><div class=b style="height:120px"></div></div>
+  => 2 p0 [] p1 [B0,0,400,120]
+<div style="height:400px;overflow:auto"><div class=b style="height:350px"></div></div>
+  => 3 p0 [B0,0,400,200] p1 [B0,0,400,150] p2 [B0,-200,400,350]
+<div style="height:400px;overflow:hidden"><div class=b style="height:100px"></div><div class=b style="height:100px;break-before:page"></div></div>
+  => 3 p0 [B0,0,400,100] p1 [B0,0,400,100] p2 [B0,-200,400,100 B0,-100,400,100]
+<div style="overflow:hidden"><div class=b style="height:350px"></div></div>
+  => 2 p0 [B0,0,400,200] p1 [B0,0,400,150]
+<div style="height:400px;overflow:hidden"><div style="position:relative;height:50px"><div class=b style="position:absolute;top:100px;left:20px;width:10px;height:20px"></div></div></div>
+  => 2 p0 [] p1 [B20,-150,10,20]
+<div style="height:400px;overflow:hidden"><div style="position:relative;height:50px"><div class=b style="position:absolute;top:250px;left:20px;width:10px;height:20px"></div></div></div>
+  => 2 p0 [] p1 [B20,0,10,20]
+<div style="height:400px;overflow:hidden"><div style="position:relative;height:50px"><div class=b style="position:absolute;top:150px;left:20px;width:10px;height:100px"></div></div></div>
+  => 2 p0 [] p1 [B20,-100,10,100]
+<div style="height:400px;overflow:hidden;position:relative"><div class=b style="position:absolute;top:250px;left:20px;width:10px;height:20px"></div></div>
+  => 2 p0 [] p1 [B20,50,10,20]
+<div style="display:flex;flex-wrap:nowrap"><div style="height:400px"><div style="position:relative;height:50px"><div class=b style="position:absolute;top:100px;left:20px;width:10px;height:20px"></div></div></div></div>
+  => 2 p0 [] p1 [B20,-150,10,20]
+<div style="display:flex;flex-wrap:nowrap"><div style="height:400px"><div style="position:relative;height:50px"><div class=b style="position:absolute;top:250px;left:20px;width:10px;height:20px"></div></div></div></div>
+  => 2 p0 [] p1 [B20,0,10,20]
+<div style="height:400px;contain:size"><div style="position:relative;height:50px"><div class=b style="position:absolute;top:250px;left:20px;width:10px;height:20px"></div></div></div>
+  => 2 p0 [] p1 [B20,50,10,20]
+<div style="height:400px;overflow:hidden"><div style="height:100px"></div><div style="position:relative;height:50px"><div class=b style="position:absolute;top:150px;left:20px;width:10px;height:20px"></div></div></div>
+  => 2 p0 [] p1 [B20,0,10,20]
+<div style="height:400px;overflow:hidden;position:relative"><div class=b style="position:absolute;bottom:0;left:20px;width:10px;height:20px"></div></div>
+  => 2 p0 [] p1 [B20,180,10,20]
+<div style="height:400px;overflow:hidden"><div style="position:relative;height:300px"><div class=b style="position:absolute;bottom:0;left:20px;width:10px;height:20px"></div></div></div>
+  => 3 p0 [] p1 [] p2 [B20,80,10,20]
+<div style="height:400px;overflow:hidden;position:relative"><div style="height:250px"></div><div class=b style="position:absolute;left:20px;width:10px;height:20px"></div></div>
+  => 3 p0 [] p1 [] p2 [B20,50,10,20]
+<div style="height:400px;overflow:hidden"><div style="position:relative;height:50px"><div class=b style="position:absolute;top:500px;left:20px;width:10px;height:20px"></div></div></div><div style="height:400px"></div>
+  => 4 p0 [] p1 [B20,250,10,20] p2 [] p3 []
+<style>html{height:400px;overflow:hidden}</style><div style="height:350px" class=b></div><p>x</p>
+  => 2 p0 [B0,0,400,200] p1 [B0,0,400,150]
+<style>html{height:400px;overflow:hidden}</style><div style="height:550px" class=b></div><p>x</p>
+  => 3 p0 [B0,0,400,200] p1 [B0,0,400,200] p2 [B0,0,400,150]
+<style>body{height:400px;overflow:hidden}</style><div style="height:350px" class=b></div>
+  => 3 p0 [B0,0,400,200] p1 [B0,0,400,150] p2 [B0,-200,400,350]
+<style>html{overflow:hidden}body{height:400px;overflow:hidden}</style><div style="height:350px" class=b></div>
+  => 3 p0 [B0,0,400,200] p1 [B0,0,400,150] p2 [B0,-200,400,350]
