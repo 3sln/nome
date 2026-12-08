@@ -1313,16 +1313,81 @@ public final class Blocklayout {
         }
         return size;
     }
+    public static int blFlowsCtx(nome.Port.Cells boxes, nome.Port.Cells facts, nome.Port.Cells model, int box) {
+        // Whether `box` lets its overflow out whatever its inner display:
+        // not a formatting-context root, or an in-flow block-level one
+        // whose `overflow` is `visible` and that is not the root (D1523).
+        if (Adjoin.afAt(facts, box, Adjoin.afBfc()) != 1) {
+            return 1;
+        }
+        if (Adjoin.afAt(facts, box, Adjoin.afOverflow()) != 0) {
+            return 0;
+        }
+        if (Adjoin.afAt(facts, box, Adjoin.afRoot()) == 1) {
+            return 0;
+        }
+        if (Adjoin.afAt(facts, box, Adjoin.afFlow()) != 1) {
+            return 0;
+        }
+        if (bmAt(model, box, bmFloat()) != 0) {
+            return 0;
+        }
+        if (Boxtree.bxAt(boxes, box, Boxtree.bfEl()) < 0) {
+            return 0;
+        }
+        if (Boxtree.bxAt(boxes, box, Boxtree.bfOuter()) != Display.otBlock()) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int blFlows(nome.Port.Cells boxes, nome.Port.Cells facts, nome.Port.Cells model, int box) {
+        // Whether `box`'s overflow may continue past it into later
+        // fragmentainers as a block's does: not a formatting-context root,
+        // or a block container one that does not clip (D1523).
+        if (Adjoin.afAt(facts, box, Adjoin.afBfc()) != 1) {
+            return 1;
+        }
+        if (blFlowsCtx(boxes, facts, model, box) == 0) {
+            return 0;
+        }
+        // A `flow-root` only: a flex or grid item's own definite size is
+        // its container's to fragment (sliced or moved whole, D1296, D1457),
+        // and its overflow is the container's to break (`bl-col-reach`).
+        if (Boxtree.bxAt(boxes, box, Boxtree.bfInner()) == Display.itFlowRoot()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int blFlexFlows(nome.Port.Cells boxes, nome.Port.Cells facts, nome.Port.Cells model, int box) {
+        // D1523: whether `box` is a single-line (`nowrap`) flex container
+        // whose items' overflow past its definite height flows on
+        // (`bl-flex-col`, `bl-flex-row`).
+        if (Boxtree.bxAt(boxes, box, Boxtree.bfInner()) != Display.itFlex()) {
+            return 0;
+        }
+        if (bmAt(model, box, bmFlexWrap()) != 0) {
+            return 0;
+        }
+        return blFlowsCtx(boxes, facts, model, box);
+    }
+    public static int blColFlows(nome.Port.Cells boxes, nome.Port.Cells facts, nome.Port.Cells model, int box) {
+        // D1523: `bl-flex-flows` for a column.
+        if (bmAt(model, box, bmFlexDir()) < 2) {
+            return 0;
+        }
+        return blFlexFlows(boxes, facts, model, box);
+    }
     public static int brReachSet(nome.Port.Cells results, nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells boxes, nome.Port.Cells lines, nome.Port.Cells facts, nome.Port.Cells model, int box, int f) {
         // Record how far fragment `f`'s content reaches, when past it. A
         // box with a definite size reaches as far as any in-flow child does;
         // any other box only as far as a child that itself reaches past its
         // own size -- its children are inside it otherwise, and a child
         // placed below its last border edge (a margin collapsing through) is
-        // not overflow. A formatting-context root reports none: `overflow`
-        // other than `visible` clips (css-break-3 4.1 makes it monolithic).
+        // not overflow. A formatting-context root that clips reports none:
+        // `overflow` other than `visible` (css-break-3 4.1 makes it monolithic);
+        // a `visible` one reports its overflow as a block does (D1523).
         // Floats are not counted: where one goes is the float rules'.
-        if (Adjoin.afAt(facts, box, Adjoin.afBfc()) == 1) {
+        if (blFlows(boxes, facts, model, box) == 0) {
             return 0;
         }
         int first = Fragment.frAt(frags, f, Fragment.ffFirst());
@@ -3040,10 +3105,12 @@ public final class Blocklayout {
         if (Aspectratio.arContentMin(model, box) == 1) {
             return 0;
         }
-        // NOR A FORMATTING-CONTEXT ROOT: `overflow` other than `visible`
-        // with a definite size is monolithic (css-break-3 4.1), and the
-        // root, a float, a flow-root are kept whole as before.
-        if (Adjoin.afAt(facts, box, Adjoin.afBfc()) == 1) {
+        // NOR A FORMATTING-CONTEXT ROOT THAT CLIPS: `overflow` other than
+        // `visible` with a definite size is monolithic (css-break-3 4.1), and
+        // the root and a float are kept whole as before; a `visible`
+        // `flow-root` or flex or grid item carries its size as a block does
+        // (D1523, `bl-flows`).
+        if (blFlows(boxes, facts, model, box) == 0) {
             return 0;
         }
         if (Sizing.szIsAuto(bmAt(model, box, bmBlockSize())) == 1) {
@@ -3144,15 +3211,21 @@ public final class Blocklayout {
     public static int blDefinite(nome.Port.Cells boxes, nome.Port.Cells lines, nome.Port.Cells facts, nome.Port.Cells model, int box) {
         // A box with a definite block size whose overflow may be a
         // parallel flow: no lines, not monolithic, not a formatting-context
-        // root (`overflow` other than `visible` clips, css-break-3 4.1).
+        // root that clips (`overflow` other than `visible`, css-break-3 4.1;
+        // D1523: a `visible` one flows on, `bl-flows`).
+        // AND A SINGLE-LINE FLEX CONTAINER (D1523, `bl-flex-flows`), whose
+        // fragment stops inside an item's overflow with its whole height
+        // consumed (`bl-flex-col-run`, `bl-flex-row`).
         if (blLineCount(lines, box) > 0) {
             return 0;
         }
         if (Aspectratio.arContentMin(model, box) == 1) {
             return 0;
         }
-        if (Adjoin.afAt(facts, box, Adjoin.afBfc()) == 1) {
-            return 0;
+        if (blFlows(boxes, facts, model, box) == 0) {
+            if (blFlexFlows(boxes, facts, model, box) == 0) {
+                return 0;
+            }
         }
         if (Sizing.szIsAuto(bmAt(model, box, bmBlockSize())) == 1) {
             return 0;
@@ -3212,8 +3285,12 @@ public final class Blocklayout {
         if (b < 0) {
             return 0;
         }
+        // D1523: a row's token inside its line (`bl-split-base`, 1048576,
+        // defined with the row's split below).
         if (b >= Boxtree.bxAt(boxes, kid, Boxtree.bfCount())) {
-            return 0;
+            if ((b < 1048576) || (Boxtree.bxAt(boxes, kid, Boxtree.bfInner()) != Display.itFlex())) {
+                return 0;
+            }
         }
         if (blDefinite(boxes, lines, facts, model, kid) == 0) {
             return 0;
@@ -4217,6 +4294,24 @@ public final class Blocklayout {
         int lshift = 0;
         int lout = Fragment.frComplete();
         int content = cursor;
+        int rreach = 0;
+        int rsplit = 0;
+        int rspent = 0;
+        if ((finside == 1) && ((own != Flexcross.caNone()) && (single == 1))) {
+            rspent = blFlexFlows(boxes, facts, model, box);
+        }
+        if ((single == 1) && ((own != Flexcross.caNone()) && (finside == 0))) {
+            if (blFlexFlows(boxes, facts, model, box) == 1) {
+                rreach = blColReach(frags, links, results, boxes, facts, model, kidbuf, kmark, count);
+                if (room != Lu.luNone()) {
+                    if (((ebs + own) + blEdgeEnd(model, brk, box, Fragment.frComplete())) <= room) {
+                        if (rreach > room) {
+                            rsplit = 1;
+                        }
+                    }
+                }
+            }
+        }
         // B1 (D1296): A ONE-LINE ROW NO PAGE HOLDS IS SPLIT, its items
         // parallel flows (`bl-split-wants`): every item is laid out
         // again against what is left below its own top -- pure, so the
@@ -4227,14 +4322,14 @@ public final class Blocklayout {
         // its own. A `wrap-reverse` line too (D1349): its items' parts
         // are mirrored across this fragment's part of the line.
         if (nlines == 1) {
-            if (own == Flexcross.caNone()) {
+            if ((own == Flexcross.caNone()) || ((rsplit == 1) || (rspent == 1))) {
                 if ((room != Lu.luNone()) || (finside == 1)) {
                     int frowroom = blRowRoom(model, brk, box, room, ebs);
                     int fframe = room - frowroom;
                     if ((frowroom == Lu.luNone()) || (frowroom > 0)) {
                         int fwants = blSplitWants(cursor, room, pageroom, fframe);
                         int fonly = blRowForcedWants(boxes, kids, facts, brk, model, frags, kidbuf, kmark, count, -1, room, pageroom, finside, fwants);
-                        if (((finside + fwants) + fonly) >= 1) {
+                        if ((((finside + fwants) + fonly) + rsplit) >= 1) {
                             int fsave = nome.Port.cellsLen(kidbuf);
                             int fj = 0;
                             int ftall = 0;
@@ -4273,6 +4368,14 @@ public final class Blocklayout {
                                 if (fonly == 0) {
                                     ftall = frowroom;
                                 }
+                            }
+                            // D1523: a definite row split for its items' overflow
+                            // keeps its height, and its continuation has spent it.
+                            if (rsplit == 1) {
+                                ftall = own;
+                            }
+                            if (rspent == 1) {
+                                ftall = 0;
                             }
                             // AND STRETCHED ITEMS FILL THE LINE'S PART HERE.
                             fj = 0;
@@ -4533,6 +4636,10 @@ public final class Blocklayout {
                 }
             }
         }
+        // D1523: a spent row's continuation has no extent of its own.
+        if (rspent == 1) {
+            content = 0;
+        }
         // `wrap-reverse` (D949) STACKS THE LINES FROM THE FOOT: each
         // item's border box mirrored across the content box.
         // D1349: a window's own items only, each fragment stacking its
@@ -4556,6 +4663,19 @@ public final class Blocklayout {
         int ebe = blEdgeEnd(model, brk, box, lout);
         int frag = blFragment(model, facts, frags, box, isize, ebs + (content + ebe), mode, span, linked, Fragment.frNoBaseline(), Fragment.frNoBaseline(), lout);
         brSet(results, frag, blMargin(bmAt(model, box, bmMarginBlockStart())), blMargin(bmAt(model, box, bmMarginBlockEnd())), 0);
+        // D1523: a definite row stopped inside its items' overflow
+        // consumed its height (`bl-overflows`); one laid out whole
+        // records how far they reach (`bl-spills`).
+        if ((rsplit == 1) || (rspent == 1)) {
+            if (lout != Fragment.frComplete()) {
+                Fragment.frConsumedSet(frags, frag, Lu.luClamp(bmAt(model, box, bmBlockSize())));
+            }
+        }
+        if (lout == Fragment.frComplete()) {
+            if (rreach > (ebs + (content + ebe))) {
+                nome.Port.cellsSet(results, (frag * brStride()) + brReach(), rreach);
+            }
+        }
         return frag;
     }
     public static int blColItem(nome.Port.Cells cands, nome.Port.Cells frags, nome.Port.Cells model, nome.Port.Cells facts, int box, int f, int push) {
@@ -4601,9 +4721,16 @@ public final class Blocklayout {
             int mainBasis = bmAt(model, box, bmBlockSize());
             base = Layoutplans.mpEval(model, kb, 37, mainBasis, base);
         }
+        // D1524: A SCROLL CONTAINER'S AUTOMATIC MINIMUM IS NOUGHT
+        // (css-flexbox-1 4.5: the content-based minimum is only a flex item's
+        // `that is not a scroll container`): a `flex: 1; overflow: auto`
+        // `main` holding more than the column took its content height and
+        // shrank its siblings to nothing.
         if ((lo == 0) && ((Layoutplans.mpFlags(model, kb) == 0) || ((Layoutplans.mpFlags(model, kb) & 2) == 2))) {
             if (Adjoin.afAt(facts, kb, Adjoin.afHeightAuto()) == 1) {
-                lo = h;
+                if (Adjoin.afAt(facts, kb, Adjoin.afOverflow()) != 1) {
+                    lo = h;
+                }
             }
         }
         if (Aspectratio.arFlags(model, kb) != 0) {
@@ -5199,7 +5326,72 @@ public final class Blocklayout {
         }
         return 0;
     }
-    public static int blColSplit(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int inner, int kmark, int count, int room, int mode, int dir, int reverse) {
+    public static int blItemReach(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells model, int f) {
+        // How far item fragment `f`'s in-flow content reaches from its
+        // border-box top: its size, its recorded reach, or a child's bottom
+        // past them -- an item flexed or stretched to a size other than its
+        // content's had its fragment's size rewritten after its layout.
+        int first = Fragment.frAt(frags, f, Fragment.ffFirst());
+        int end = first + Fragment.frAt(frags, f, Fragment.ffCount());
+        int reach = brReachOf(frags, results, f);
+        int j = first;
+        while (j < end) {
+            int cf = Fragment.flAt(links, j, Fragment.flFrag());
+            int bottom = Fragment.flAt(links, j, Fragment.flBlockOffset()) + brReachOf(frags, results, cf);
+            if (bottom > reach) {
+                if (blIsFloat(model, Fragment.frAt(frags, cf, Fragment.ffBox())) == 0) {
+                    reach = bottom;
+                }
+            }
+            j += 1;
+        }
+        return reach;
+    }
+    public static int blColReach(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells boxes, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells kidbuf, int kmark, int count) {
+        // D1523: how far a column's `count` item rows on `kidbuf` reach,
+        // from its border-box top, counting only items whose overflow is
+        // not clipped (`bl-flows-ctx`).
+        int reach = 0;
+        int i = 0;
+        while (i < count) {
+            int at = kmark + (i * 3);
+            int f = nome.Port.cellsAt(kidbuf, at);
+            int kb = Fragment.frAt(frags, f, Fragment.ffBox());
+            int r = Fragment.frAt(frags, f, Fragment.ffBlockSize());
+            if (blFlowsCtx(boxes, facts, model, kb) == 1) {
+                r = blItemReach(frags, links, results, model, f);
+            }
+            if ((nome.Port.cellsAt(kidbuf, at + 2) + r) > reach) {
+                reach = nome.Port.cellsAt(kidbuf, at + 2) + r;
+            }
+            i += 1;
+        }
+        return reach;
+    }
+    public static int blColSpent(nome.Port.Cells boxes, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells tokens, int box, int cresumed) {
+        // D1523: whether this is the continuation of a column whose
+        // fragment stopped only inside an item's overflow with its whole
+        // definite height consumed: it lays out only that item, over no
+        // extent of its own (a wrapping column's carried height is its
+        // lines', D1349, which is not this).
+        if (cresumed == 0) {
+            return 0;
+        }
+        if (blColFlows(boxes, facts, model, box) == 0) {
+            return 0;
+        }
+        if (Sizing.szIsAuto(bmAt(model, box, bmBlockSize())) == 1) {
+            return 0;
+        }
+        if (Adjoin.afAt(facts, box, Adjoin.afHeightAuto()) == 1) {
+            return 0;
+        }
+        if (blSizeCarried(tokens, boxes, box) < Lu.luClamp(bmAt(model, box, bmBlockSize()))) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int blColSplit(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int inner, int kmark, int count, int room, int mode, int dir, int reverse, int keep) {
         // The items' rows (frag, inline, block offset from the border box)
         // on `kidbuf` from `kmark`, cut at the room: answers the child index
         // the container breaks at, the rows after it dropped, or
@@ -5210,6 +5402,9 @@ public final class Blocklayout {
         // items' own content flows down the page whichever way they are
         // stacked. The rows kept are then the ones from the cut item on,
         // and the continuation lays out the children up to it.
+        // D1523: `keep` 1 cuts inside an item's overflow only (the column
+        // keeps its height): where no item breaks or is sliced it does not
+        // split at all, rather than breaking before an item.
         int v = 0;
         while (v < count) {
             int i = v;
@@ -5225,8 +5420,9 @@ public final class Blocklayout {
             // D1414: AN ITEM THAT FITS BUT HOLDS A FORCED BREAK is laid
             // out against the room left; where it breaks the column
             // breaks with it, and where it does not the trial is dropped.
+            // D1523: AND ONE WHOSE OVERFLOW PASSES THE ROOM.
             if ((((y + sz) + me) <= room) && ((reverse == 0) && (y < room))) {
-                if (blInnerForced(boxes, kids, facts, brk, kb, 0) == 1) {
+                if ((blInnerForced(boxes, kids, facts, brk, kb, 0) == 1) || ((blFlowsCtx(boxes, facts, model, kb) == 1) && ((y + blItemReach(frags, links, results, model, f)) > room))) {
                     int imarkF = nome.Port.cellsLen(frags);
                     int imarkL = nome.Port.cellsLen(links);
                     int imarkR = nome.Port.cellsLen(results);
@@ -5244,6 +5440,9 @@ public final class Blocklayout {
             if (((y + sz) + me) > room) {
                 // One starting at or past the room goes whole.
                 if ((v > 0) && (y >= room)) {
+                    if (keep == 1) {
+                        return Fragment.frComplete();
+                    }
                     if (reverse != 0) {
                         blColKeep(kidbuf, kmark, i + 1, count);
                     } else {
@@ -5268,6 +5467,12 @@ public final class Blocklayout {
                 // for the first, the column moves whole -- unless
                 // no page holds it either (D1351).
                 if (v > 0) {
+                    if (keep == 1) {
+                        nome.Port.cellsDrop(frags, gmarkF);
+                        nome.Port.cellsDrop(links, gmarkL);
+                        nome.Port.cellsDrop(results, gmarkR);
+                        return Fragment.frComplete();
+                    }
                     if (reverse != 0) {
                         blColKeep(kidbuf, kmark, i + 1, count);
                     } else {
@@ -5458,6 +5663,7 @@ public final class Blocklayout {
         int yin0 = 0;
         int lim = room;
         int iupto = -1;
+        int cspent = blColSpent(boxes, facts, model, tokens, box, cresumed);
         // D1349: a `column-reverse` continuation lays out the children up
         // to and including the one it was cut at (`bl-col-split`).
         // B16: not one whose lines were split (`bl-col-rev-visual`).
@@ -5808,6 +6014,21 @@ public final class Blocklayout {
         int fstop = -1;
         int fcount = count;
         int wcons = 0;
+        int creach = 0;
+        int ocut = 0;
+        // D1523: a spent continuation has no extent of its own.
+        if (cspent == 1) {
+            total = 0;
+        }
+        // D1523: how far a definite (or spent) column's items reach,
+        // where its overflow flows on (`bl-col-flows`).
+        if ((definite == 1) || (cspent == 1)) {
+            if (reverse == 0) {
+                if (blColFlows(boxes, facts, model, box) == 1) {
+                    creach = blColReach(frags, links, results, boxes, facts, model, kidbuf, kmark, count);
+                }
+            }
+        }
         if (wbig >= 0) {
             int wb = blColBig(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, inner, kmark, wbig, room, mode, dir, reverse);
             if (wb >= 0) {
@@ -5842,17 +6063,34 @@ public final class Blocklayout {
                 }
             }
         }
+        // D1523: or only an item's overflow passes the room: the
+        // column keeps its own height and consumes it.
         if (splits == 1) {
-            if ((total > room) || ((reverse == 0) && (blColAnyInner(boxes, kids, facts, brk, frags, kidbuf, kmark, fcount, room) == 1))) {
-                stop = blColSplit(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, inner, kmark, fcount, room, mode, dir, reverse);
+            if (total <= room) {
+                if (creach > room) {
+                    if (blColAnyInner(boxes, kids, facts, brk, frags, kidbuf, kmark, fcount, room) == 0) {
+                        if (fstop < 0) {
+                            ocut = 1;
+                        }
+                    }
+                }
+            }
+        }
+        if (splits == 1) {
+            if (((total > room) || (ocut == 1)) || ((reverse == 0) && (blColAnyInner(boxes, kids, facts, brk, frags, kidbuf, kmark, fcount, room) == 1))) {
+                stop = blColSplit(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, inner, kmark, fcount, room, mode, dir, reverse, ocut);
                 if (stop != Fragment.frComplete()) {
                     placed = (nome.Port.cellsLen(kidbuf) - kmark) / 3;
                     // D1414: cut by a forced break inside an item
                     // that fits, the fragment ends at that item.
-                    if (total > room) {
-                        total = room;
-                    } else {
-                        total = blColExtent(frags, model, kidbuf, kmark, placed) + blEdgeEnd(model, brk, box, stop);
+                    // D1523: cut inside an item's overflow, it keeps
+                    // every item and its own height.
+                    if (ocut == 0) {
+                        if (total > room) {
+                            total = room;
+                        } else {
+                            total = blColExtent(frags, model, kidbuf, kmark, placed) + blEdgeEnd(model, brk, box, stop);
+                        }
                     }
                 }
             }
@@ -5877,7 +6115,20 @@ public final class Blocklayout {
         if (wcons == 1) {
             Fragment.frConsumedSet(frags, frag, wcarried + content);
         }
+        // D1523: a column cut inside an item's overflow consumed its
+        // whole height (`bl-overflows`).
+        if (ocut == 1) {
+            if (stop != Fragment.frComplete()) {
+                Fragment.frConsumedSet(frags, frag, Lu.luClamp(bmAt(model, box, bmBlockSize())));
+            }
+        }
         brSet(results, frag, blMargin(bmAt(model, box, bmMarginBlockStart())), blMargin(bmAt(model, box, bmMarginBlockEnd())), 0);
+        // D1523: and how far its items' overflow reaches past it.
+        if (creach > total) {
+            if (stop == Fragment.frComplete()) {
+                nome.Port.cellsSet(results, (frag * brStride()) + brReach(), creach);
+            }
+        }
         return frag;
     }
     public static int blFlexCol(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int avail, int room, int upto, int kind, int mode, int dir, int reverse, int forced) {

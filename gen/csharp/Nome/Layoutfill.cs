@@ -1092,6 +1092,16 @@ public static class Layoutfill {
         }
         int frow = Adjoin.AfPush(facts, flow, block, bfc, topEdge, bottomEdge, hauto, hzero, 1, 0, 0, isroot, clear);
         Adjoin.AfSet(facts, frow, Adjoin.AfDir(), LoDir(wmd, el));
+        // D1523: the used `overflow` layout reads (`af-overflow`):
+        // a scroll container, a box that clips, or `visible` -- the
+        // root's is the viewport's and a propagated body's went there.
+        if (isroot == 0) {
+            if (scrolls == 1) {
+                Adjoin.AfSet(facts, frow, Adjoin.AfOverflow(), 1);
+            } else if ((Usedtext.UtWord(t, rows, el, Usedtext.UsOverflowX(), Kwtable.KwtOverflow()) == 1) || ((Usedtext.UtWord(t, rows, el, Usedtext.UsOverflowY(), Kwtable.KwtOverflow()) == 1) || ((Stacking.SkBoxContain(boxes, t, rows, b) & Stacking.SkPaint()) == Stacking.SkPaint()))) {
+                Adjoin.AfSet(facts, frow, Adjoin.AfOverflow(), 2);
+            }
+        }
         return 0;
     }
     internal static int LoPictureDeferred(byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, int el) {

@@ -1531,6 +1531,74 @@ func brReachOf(frags *port.Cells, results *port.Cells, f int32) int32 {
 	return size
 }
 
+func BlFlowsCtx(boxes *port.Cells, facts *port.Cells, model *port.Cells, box int32) int32 {
+	// Whether `box` lets its overflow out whatever its inner display:
+	// not a formatting-context root, or an in-flow block-level one
+	// whose `overflow` is `visible` and that is not the root (D1523).
+	if adjoin.AfAt(facts, box, adjoin.AfBfc()) != 1 {
+		return 1
+	}
+	if adjoin.AfAt(facts, box, adjoin.AfOverflow()) != 0 {
+		return 0
+	}
+	if adjoin.AfAt(facts, box, adjoin.AfRoot()) == 1 {
+		return 0
+	}
+	if adjoin.AfAt(facts, box, adjoin.AfFlow()) != 1 {
+		return 0
+	}
+	if BmAt(model, box, BmFloat()) != 0 {
+		return 0
+	}
+	if boxtree.BxAt(boxes, box, boxtree.BfEl()) < 0 {
+		return 0
+	}
+	if boxtree.BxAt(boxes, box, boxtree.BfOuter()) != display.OtBlock() {
+		return 0
+	}
+	return 1
+}
+
+func BlFlows(boxes *port.Cells, facts *port.Cells, model *port.Cells, box int32) int32 {
+	// Whether `box`'s overflow may continue past it into later
+	// fragmentainers as a block's does: not a formatting-context root,
+	// or a block container one that does not clip (D1523).
+	if adjoin.AfAt(facts, box, adjoin.AfBfc()) != 1 {
+		return 1
+	}
+	if BlFlowsCtx(boxes, facts, model, box) == 0 {
+		return 0
+	}
+	// A `flow-root` only: a flex or grid item's own definite size is
+	// its container's to fragment (sliced or moved whole, D1296, D1457),
+	// and its overflow is the container's to break (`bl-col-reach`).
+	if boxtree.BxAt(boxes, box, boxtree.BfInner()) == display.ItFlowRoot() {
+		return 1
+	}
+	return 0
+}
+
+func blFlexFlows(boxes *port.Cells, facts *port.Cells, model *port.Cells, box int32) int32 {
+	// D1523: whether `box` is a single-line (`nowrap`) flex container
+	// whose items' overflow past its definite height flows on
+	// (`bl-flex-col`, `bl-flex-row`).
+	if boxtree.BxAt(boxes, box, boxtree.BfInner()) != display.ItFlex() {
+		return 0
+	}
+	if BmAt(model, box, BmFlexWrap()) != 0 {
+		return 0
+	}
+	return BlFlowsCtx(boxes, facts, model, box)
+}
+
+func blColFlows(boxes *port.Cells, facts *port.Cells, model *port.Cells, box int32) int32 {
+	// D1523: `bl-flex-flows` for a column.
+	if BmAt(model, box, BmFlexDir()) < 2 {
+		return 0
+	}
+	return blFlexFlows(boxes, facts, model, box)
+}
+
 func brReachSet(results *port.Cells, frags *port.Cells, links *port.Cells, boxes *port.Cells, lines *port.Cells, facts *port.Cells, model *port.Cells, box int32, f int32) int32 {
 	resultsV := results.V
 	// Record how far fragment `f`'s content reaches, when past it. A
@@ -1538,10 +1606,11 @@ func brReachSet(results *port.Cells, frags *port.Cells, links *port.Cells, boxes
 	// any other box only as far as a child that itself reaches past its
 	// own size -- its children are inside it otherwise, and a child
 	// placed below its last border edge (a margin collapsing through) is
-	// not overflow. A formatting-context root reports none: `overflow`
-	// other than `visible` clips (css-break-3 4.1 makes it monolithic).
+	// not overflow. A formatting-context root that clips reports none:
+	// `overflow` other than `visible` (css-break-3 4.1 makes it monolithic);
+	// a `visible` one reports its overflow as a block does (D1523).
 	// Floats are not counted: where one goes is the float rules'.
-	if adjoin.AfAt(facts, box, adjoin.AfBfc()) == 1 {
+	if BlFlows(boxes, facts, model, box) == 0 {
 		return 0
 	}
 	var first int32 = fragment.FrAt(frags, f, fragment.FfFirst())
@@ -3372,10 +3441,12 @@ func blSizeBox(boxes *port.Cells, lines *port.Cells, heights *port.Cells, facts 
 	if aspectratio.ArContentMin(model, box) == 1 {
 		return 0
 	}
-	// NOR A FORMATTING-CONTEXT ROOT: `overflow` other than `visible`
-	// with a definite size is monolithic (css-break-3 4.1), and the
-	// root, a float, a flow-root are kept whole as before.
-	if adjoin.AfAt(facts, box, adjoin.AfBfc()) == 1 {
+	// NOR A FORMATTING-CONTEXT ROOT THAT CLIPS: `overflow` other than
+	// `visible` with a definite size is monolithic (css-break-3 4.1), and
+	// the root and a float are kept whole as before; a `visible`
+	// `flow-root` or flex or grid item carries its size as a block does
+	// (D1523, `bl-flows`).
+	if BlFlows(boxes, facts, model, box) == 0 {
 		return 0
 	}
 	if sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 1 {
@@ -3483,15 +3554,21 @@ func blConsumedOut(model *port.Cells, brk *port.Cells, box int32, carries int32,
 func blDefinite(boxes *port.Cells, lines *port.Cells, facts *port.Cells, model *port.Cells, box int32) int32 {
 	// A box with a definite block size whose overflow may be a
 	// parallel flow: no lines, not monolithic, not a formatting-context
-	// root (`overflow` other than `visible` clips, css-break-3 4.1).
+	// root that clips (`overflow` other than `visible`, css-break-3 4.1;
+	// D1523: a `visible` one flows on, `bl-flows`).
+	// AND A SINGLE-LINE FLEX CONTAINER (D1523, `bl-flex-flows`), whose
+	// fragment stops inside an item's overflow with its whole height
+	// consumed (`bl-flex-col-run`, `bl-flex-row`).
 	if BlLineCount(lines, box) > 0 {
 		return 0
 	}
 	if aspectratio.ArContentMin(model, box) == 1 {
 		return 0
 	}
-	if adjoin.AfAt(facts, box, adjoin.AfBfc()) == 1 {
-		return 0
+	if BlFlows(boxes, facts, model, box) == 0 {
+		if blFlexFlows(boxes, facts, model, box) == 0 {
+			return 0
+		}
 	}
 	if sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 1 {
 		return 0
@@ -3555,8 +3632,12 @@ func BlOverflows(boxes *port.Cells, lines *port.Cells, facts *port.Cells, model 
 	if b < 0 {
 		return 0
 	}
+	// D1523: a row's token inside its line (`bl-split-base`, 1048576,
+	// defined with the row's split below).
 	if b >= boxtree.BxAt(boxes, kid, boxtree.BfCount()) {
-		return 0
+		if (b < 1048576) || (boxtree.BxAt(boxes, kid, boxtree.BfInner()) != display.ItFlex()) {
+			return 0
+		}
 	}
 	if blDefinite(boxes, lines, facts, model, kid) == 0 {
 		return 0
@@ -4593,6 +4674,24 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	var lshift int32 = 0
 	var lout int32 = fragment.FrComplete()
 	var content int32 = cursor
+	var rreach int32 = 0
+	var rsplit int32 = 0
+	var rspent int32 = 0
+	if (finside == 1) && ((own != flexcross.CaNone()) && (single == 1)) {
+		rspent = blFlexFlows(boxes, facts, model, box)
+	}
+	if (single == 1) && ((own != flexcross.CaNone()) && (finside == 0)) {
+		if blFlexFlows(boxes, facts, model, box) == 1 {
+			rreach = blColReach(frags, links, results, boxes, facts, model, kidbuf, kmark, count)
+			if room != lu.LuNone() {
+				if ((ebs + own) + BlEdgeEnd(model, brk, box, fragment.FrComplete())) <= room {
+					if rreach > room {
+						rsplit = 1
+					}
+				}
+			}
+		}
+	}
 	// B1 (D1296): A ONE-LINE ROW NO PAGE HOLDS IS SPLIT, its items
 	// parallel flows (`bl-split-wants`): every item is laid out
 	// again against what is left below its own top -- pure, so the
@@ -4603,14 +4702,14 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	// its own. A `wrap-reverse` line too (D1349): its items' parts
 	// are mirrored across this fragment's part of the line.
 	if nlines == 1 {
-		if own == flexcross.CaNone() {
+		if (own == flexcross.CaNone()) || ((rsplit == 1) || (rspent == 1)) {
 			if (room != lu.LuNone()) || (finside == 1) {
 				var frowroom int32 = blRowRoom(model, brk, box, room, ebs)
 				var fframe int32 = room - frowroom
 				if (frowroom == lu.LuNone()) || (frowroom > 0) {
 					var fwants int32 = BlSplitWants(cursor, room, pageroom, fframe)
 					var fonly int32 = blRowForcedWants(boxes, kids, facts, brk, model, frags, kidbuf, kmark, count, -1, room, pageroom, finside, fwants)
-					if ((finside + fwants) + fonly) >= 1 {
+					if (((finside + fwants) + fonly) + rsplit) >= 1 {
 						var fsave int32 = port.CellsLen(kidbuf)
 						var fj int32 = 0
 						var ftall int32 = 0
@@ -4649,6 +4748,14 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 							if fonly == 0 {
 								ftall = frowroom
 							}
+						}
+						// D1523: a definite row split for its items' overflow
+						// keeps its height, and its continuation has spent it.
+						if rsplit == 1 {
+							ftall = own
+						}
+						if rspent == 1 {
+							ftall = 0
 						}
 						// AND STRETCHED ITEMS FILL THE LINE'S PART HERE.
 						fj = 0
@@ -4909,6 +5016,10 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 			}
 		}
 	}
+	// D1523: a spent row's continuation has no extent of its own.
+	if rspent == 1 {
+		content = 0
+	}
 	// `wrap-reverse` (D949) STACKS THE LINES FROM THE FOOT: each
 	// item's border box mirrored across the content box.
 	// D1349: a window's own items only, each fragment stacking its
@@ -4932,6 +5043,19 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	var ebe int32 = BlEdgeEnd(model, brk, box, lout)
 	var frag int32 = blFragment(model, facts, frags, box, isize, ebs+(content+ebe), mode, span, linked, fragment.FrNoBaseline(), fragment.FrNoBaseline(), lout)
 	brSet(results, frag, BlMargin(BmAt(model, box, BmMarginBlockStart())), BlMargin(BmAt(model, box, BmMarginBlockEnd())), 0)
+	// D1523: a definite row stopped inside its items' overflow
+	// consumed its height (`bl-overflows`); one laid out whole
+	// records how far they reach (`bl-spills`).
+	if (rsplit == 1) || (rspent == 1) {
+		if lout != fragment.FrComplete() {
+			fragment.FrConsumedSet(frags, frag, lu.LuClamp(BmAt(model, box, BmBlockSize())))
+		}
+	}
+	if lout == fragment.FrComplete() {
+		if rreach > (ebs + (content + ebe)) {
+			port.CellsSet(results, (frag*BrStride())+BrReach(), rreach)
+		}
+	}
 	return frag
 }
 
@@ -4978,9 +5102,16 @@ func blColItem(cands *port.Cells, frags *port.Cells, model *port.Cells, facts *p
 		var mainBasis int32 = BmAt(model, box, BmBlockSize())
 		base = layoutplans.MpEval(model, kb, 37, mainBasis, base)
 	}
+	// D1524: A SCROLL CONTAINER'S AUTOMATIC MINIMUM IS NOUGHT
+	// (css-flexbox-1 4.5: the content-based minimum is only a flex item's
+	// `that is not a scroll container`): a `flex: 1; overflow: auto`
+	// `main` holding more than the column took its content height and
+	// shrank its siblings to nothing.
 	if (lo == 0) && ((layoutplans.MpFlags(model, kb) == 0) || ((layoutplans.MpFlags(model, kb) & 2) == 2)) {
 		if adjoin.AfAt(facts, kb, adjoin.AfHeightAuto()) == 1 {
-			lo = h
+			if adjoin.AfAt(facts, kb, adjoin.AfOverflow()) != 1 {
+				lo = h
+			}
 		}
 	}
 	if aspectratio.ArFlags(model, kb) != 0 {
@@ -5612,7 +5743,76 @@ func blRowForcedWants(boxes *port.Cells, kids *port.Cells, facts *port.Cells, br
 	return 0
 }
 
-func blColSplit(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, inner int32, kmark int32, count int32, room int32, mode int32, dir int32, reverse int32) int32 {
+func BlItemReach(frags *port.Cells, links *port.Cells, results *port.Cells, model *port.Cells, f int32) int32 {
+	// How far item fragment `f`'s in-flow content reaches from its
+	// border-box top: its size, its recorded reach, or a child's bottom
+	// past them -- an item flexed or stretched to a size other than its
+	// content's had its fragment's size rewritten after its layout.
+	var first int32 = fragment.FrAt(frags, f, fragment.FfFirst())
+	var end int32 = first + fragment.FrAt(frags, f, fragment.FfCount())
+	var reach int32 = brReachOf(frags, results, f)
+	var j int32 = first
+	for j < end {
+		var cf int32 = fragment.FlAt(links, j, fragment.FlFrag())
+		var bottom int32 = fragment.FlAt(links, j, fragment.FlBlockOffset()) + brReachOf(frags, results, cf)
+		if bottom > reach {
+			if blIsFloat(model, fragment.FrAt(frags, cf, fragment.FfBox())) == 0 {
+				reach = bottom
+			}
+		}
+		j += 1
+	}
+	return reach
+}
+
+func blColReach(frags *port.Cells, links *port.Cells, results *port.Cells, boxes *port.Cells, facts *port.Cells, model *port.Cells, kidbuf *port.Cells, kmark int32, count int32) int32 {
+	kidbufV := kidbuf.V
+	// D1523: how far a column's `count` item rows on `kidbuf` reach,
+	// from its border-box top, counting only items whose overflow is
+	// not clipped (`bl-flows-ctx`).
+	var reach int32 = 0
+	var i int32 = 0
+	for i < count {
+		var at int32 = kmark + (i * 3)
+		var f int32 = kidbufV[at]
+		var kb int32 = fragment.FrAt(frags, f, fragment.FfBox())
+		var r int32 = fragment.FrAt(frags, f, fragment.FfBlockSize())
+		if BlFlowsCtx(boxes, facts, model, kb) == 1 {
+			r = BlItemReach(frags, links, results, model, f)
+		}
+		if (kidbufV[at+2] + r) > reach {
+			reach = kidbufV[at+2] + r
+		}
+		i += 1
+	}
+	return reach
+}
+
+func blColSpent(boxes *port.Cells, facts *port.Cells, model *port.Cells, tokens *port.Cells, box int32, cresumed int32) int32 {
+	// D1523: whether this is the continuation of a column whose
+	// fragment stopped only inside an item's overflow with its whole
+	// definite height consumed: it lays out only that item, over no
+	// extent of its own (a wrapping column's carried height is its
+	// lines', D1349, which is not this).
+	if cresumed == 0 {
+		return 0
+	}
+	if blColFlows(boxes, facts, model, box) == 0 {
+		return 0
+	}
+	if sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 1 {
+		return 0
+	}
+	if adjoin.AfAt(facts, box, adjoin.AfHeightAuto()) == 1 {
+		return 0
+	}
+	if BlSizeCarried(tokens, boxes, box) < lu.LuClamp(BmAt(model, box, BmBlockSize())) {
+		return 0
+	}
+	return 1
+}
+
+func blColSplit(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, inner int32, kmark int32, count int32, room int32, mode int32, dir int32, reverse int32, keep int32) int32 {
 	// The items' rows (frag, inline, block offset from the border box)
 	// on `kidbuf` from `kmark`, cut at the room: answers the child index
 	// the container breaks at, the rows after it dropped, or
@@ -5623,6 +5823,9 @@ func blColSplit(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 	// items' own content flows down the page whichever way they are
 	// stacked. The rows kept are then the ones from the cut item on,
 	// and the continuation lays out the children up to it.
+	// D1523: `keep` 1 cuts inside an item's overflow only (the column
+	// keeps its height): where no item breaks or is sliced it does not
+	// split at all, rather than breaking before an item.
 	var v int32 = 0
 	for v < count {
 		var i int32 = v
@@ -5638,8 +5841,9 @@ func blColSplit(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 		// D1414: AN ITEM THAT FITS BUT HOLDS A FORCED BREAK is laid
 		// out against the room left; where it breaks the column
 		// breaks with it, and where it does not the trial is dropped.
+		// D1523: AND ONE WHOSE OVERFLOW PASSES THE ROOM.
 		if (((y + sz) + me) <= room) && ((reverse == 0) && (y < room)) {
-			if blInnerForced(boxes, kids, facts, brk, kb, 0) == 1 {
+			if (blInnerForced(boxes, kids, facts, brk, kb, 0) == 1) || ((BlFlowsCtx(boxes, facts, model, kb) == 1) && ((y + BlItemReach(frags, links, results, model, f)) > room)) {
 				var imarkF int32 = port.CellsLen(frags)
 				var imarkL int32 = port.CellsLen(links)
 				var imarkR int32 = port.CellsLen(results)
@@ -5657,6 +5861,9 @@ func blColSplit(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 		if ((y + sz) + me) > room {
 			// One starting at or past the room goes whole.
 			if (v > 0) && (y >= room) {
+				if keep == 1 {
+					return fragment.FrComplete()
+				}
 				if reverse != 0 {
 					blColKeep(kidbuf, kmark, i+1, count)
 				} else {
@@ -5681,6 +5888,12 @@ func blColSplit(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 			// for the first, the column moves whole -- unless
 			// no page holds it either (D1351).
 			if v > 0 {
+				if keep == 1 {
+					port.CellsDrop(frags, gmarkF)
+					port.CellsDrop(links, gmarkL)
+					port.CellsDrop(results, gmarkR)
+					return fragment.FrComplete()
+				}
 				if reverse != 0 {
 					blColKeep(kidbuf, kmark, i+1, count)
 				} else {
@@ -5878,6 +6091,7 @@ func blFlexColRun(frags *port.Cells, links *port.Cells, results *port.Cells, str
 	var yin0 int32 = 0
 	var lim int32 = room
 	var iupto int32 = -1
+	var cspent int32 = blColSpent(boxes, facts, model, tokens, box, cresumed)
 	// D1349: a `column-reverse` continuation lays out the children up
 	// to and including the one it was cut at (`bl-col-split`).
 	// B16: not one whose lines were split (`bl-col-rev-visual`).
@@ -6228,6 +6442,21 @@ func blFlexColRun(frags *port.Cells, links *port.Cells, results *port.Cells, str
 	var fstop int32 = -1
 	var fcount int32 = count
 	var wcons int32 = 0
+	var creach int32 = 0
+	var ocut int32 = 0
+	// D1523: a spent continuation has no extent of its own.
+	if cspent == 1 {
+		total = 0
+	}
+	// D1523: how far a definite (or spent) column's items reach,
+	// where its overflow flows on (`bl-col-flows`).
+	if (definite == 1) || (cspent == 1) {
+		if reverse == 0 {
+			if blColFlows(boxes, facts, model, box) == 1 {
+				creach = blColReach(frags, links, results, boxes, facts, model, kidbuf, kmark, count)
+			}
+		}
+	}
 	if wbig >= 0 {
 		var wb int32 = blColBig(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, inner, kmark, wbig, room, mode, dir, reverse)
 		if wb >= 0 {
@@ -6262,17 +6491,34 @@ func blFlexColRun(frags *port.Cells, links *port.Cells, results *port.Cells, str
 			}
 		}
 	}
+	// D1523: or only an item's overflow passes the room: the
+	// column keeps its own height and consumes it.
 	if splits == 1 {
-		if (total > room) || ((reverse == 0) && (blColAnyInner(boxes, kids, facts, brk, frags, kidbuf, kmark, fcount, room) == 1)) {
-			stop = blColSplit(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, inner, kmark, fcount, room, mode, dir, reverse)
+		if total <= room {
+			if creach > room {
+				if blColAnyInner(boxes, kids, facts, brk, frags, kidbuf, kmark, fcount, room) == 0 {
+					if fstop < 0 {
+						ocut = 1
+					}
+				}
+			}
+		}
+	}
+	if splits == 1 {
+		if ((total > room) || (ocut == 1)) || ((reverse == 0) && (blColAnyInner(boxes, kids, facts, brk, frags, kidbuf, kmark, fcount, room) == 1)) {
+			stop = blColSplit(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, inner, kmark, fcount, room, mode, dir, reverse, ocut)
 			if stop != fragment.FrComplete() {
 				placed = (port.CellsLen(kidbuf) - kmark) / 3
 				// D1414: cut by a forced break inside an item
 				// that fits, the fragment ends at that item.
-				if total > room {
-					total = room
-				} else {
-					total = blColExtent(frags, model, kidbuf, kmark, placed) + BlEdgeEnd(model, brk, box, stop)
+				// D1523: cut inside an item's overflow, it keeps
+				// every item and its own height.
+				if ocut == 0 {
+					if total > room {
+						total = room
+					} else {
+						total = blColExtent(frags, model, kidbuf, kmark, placed) + BlEdgeEnd(model, brk, box, stop)
+					}
 				}
 			}
 		}
@@ -6297,7 +6543,20 @@ func blFlexColRun(frags *port.Cells, links *port.Cells, results *port.Cells, str
 	if wcons == 1 {
 		fragment.FrConsumedSet(frags, frag, wcarried+content)
 	}
+	// D1523: a column cut inside an item's overflow consumed its
+	// whole height (`bl-overflows`).
+	if ocut == 1 {
+		if stop != fragment.FrComplete() {
+			fragment.FrConsumedSet(frags, frag, lu.LuClamp(BmAt(model, box, BmBlockSize())))
+		}
+	}
 	brSet(results, frag, BlMargin(BmAt(model, box, BmMarginBlockStart())), BlMargin(BmAt(model, box, BmMarginBlockEnd())), 0)
+	// D1523: and how far its items' overflow reaches past it.
+	if creach > total {
+		if stop == fragment.FrComplete() {
+			port.CellsSet(results, (frag*BrStride())+BrReach(), creach)
+		}
+	}
 	return frag
 }
 

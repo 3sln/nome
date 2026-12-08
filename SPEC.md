@@ -2528,11 +2528,29 @@ and what follows it keeps its place. The box's fragment stops at a child with
 its whole size consumed, so its parent carries on past it as for a deferred
 float (`pending`) and lays it out again at the next fragmentainer's top, where
 a spent box takes no extent. A parent finds such overflow through each
-fragment's reach (`br-reach`, a fourth result cell). Formatting-context roots
-and `overflow: clip` with a definite height are monolithic and never spill.
+fragment's reach (`br-reach`, a fourth result cell). A formatting-context
+root whose `overflow` is `visible` spills as a block does (D1523,
+`bl-flows`; the used value is the facts' fourteenth cell, `af-overflow`): an
+in-flow `flow-root`, or a flex or grid item that is a block container, carries
+its definite size and breaks its overflow; a single-line (`nowrap`) flex
+container records how far its items reach (`bl-col-reach`), and laid out
+against the room it breaks the first item whose content passes it (a column,
+`bl-col-split`'s `keep`) or every item as parallel flows (a row), keeps and
+consumes its own height so its parent carries on past it (`bl-overflows`), and
+its continuation is the items' rest over no extent of its own (`bl-col-spent`;
+the items after a column's cut item follow that rest) -- the flex app shell
+`html, body { height: 100% } body { display: flex; flex-direction: column }
+main { flex: 1 }` printed one page and lost the rest. A grid's items do not
+yet (parked). Floats, absolutely positioned and inline-level boxes, the root,
+and a root that clips keep their overflow whole as before. `overflow: clip`
+with a definite height is monolithic and never spills.
 So is a box whose `overflow-y` is anything but `visible` (`hidden`, `scroll`,
 `auto`, `clip`) with a definite height (css-break-3 §4.1: scrollable elements
-are, and `overflow: hidden` with a non-auto height may be; D1513): its content
+are, and `overflow: hidden` with a non-auto height may be; D1513), a
+percentage of an `auto` height not counting as one (CSS 2.1 §10.5, D1524,
+`lb-pct-auto`: it behaves as `auto` unless the box is absolutely positioned, a
+flex or grid item, or the root's child of a percentage chain ending at the
+page): its content
 does not break and a forced break inside it is not taken; taller than its
 page it is sliced (below). The root's `overflow` is the viewport's, the
 page's (css-overflow-3 §3.3), and its content breaks as before. So is a
@@ -4062,7 +4080,11 @@ A replaced element with no `aspect-ratio` declaration has its natural ratio
 (the initial `auto`, D1275), so a picture's automatic flex minimum is the
 smaller of its specified and content size suggestions (css-flexbox-1 4.5); a
 flex row still stretches an item whose `height` is `auto` to its line (9.4
-step 11), a ratio notwithstanding.
+step 11), a ratio notwithstanding. A column item that is a SCROLL CONTAINER
+(`overflow` `hidden`, `auto` or `scroll` on either axis, `af-overflow` 1) has
+an automatic minimum height of nought (css-flexbox-1 4.5, D1524): it shrinks
+below its content as a `flex: 1; overflow: auto` main beside a header must;
+`visible` and `clip` items keep the content-based minimum.
 Independent dimensions, constraints, production/browser probes and
 integer precision are recorded in [the ratio research](docs/research/css-aspect-ratio.md).
 

@@ -1127,6 +1127,16 @@ pub(crate) fn lo_facts_row(boxes: &mut crate::port::Cells, nodes: &mut crate::po
     }
     let frow: i32 = af_push(facts, flow, block, bfc, top_edge, bottom_edge, hauto, hzero, 1, 0, 0, isroot, clear);
     af_set(facts, frow, af_dir(), lo_dir(wmd, el));
+    // D1523: the used `overflow` layout reads (`af-overflow`):
+    // a scroll container, a box that clips, or `visible` -- the
+    // root's is the viewport's and a propagated body's went there.
+    if isroot == 0 {
+        if scrolls == 1 {
+            af_set(facts, frow, af_overflow(), 1);
+        } else if (ut_word(t, rows, el, us_overflow_x(), kwt_overflow()) == 1) || ((ut_word(t, rows, el, us_overflow_y(), kwt_overflow()) == 1) || ((sk_box_contain(boxes, t, rows, b) & sk_paint()) == sk_paint())) {
+            af_set(facts, frow, af_overflow(), 2);
+        }
+    }
     return 0;
 }
 pub(crate) fn lo_picture_deferred(t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, el: i32) -> i32 {

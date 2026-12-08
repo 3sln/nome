@@ -49,8 +49,8 @@
                                cells-set cells-fill cells-append]]
             [nome.lu :refer [lu-add lu-sub lu-mul lu-clamp lu-none lu-scale lu-max lu-one]]
             [nome.boxtree :refer [bx-at bx-kid bf-count bf-outer bf-inner
-                                  bx-count]]
-            [nome.display :refer [ot-inline it-flow it-flex it-grid it-table it-table-row
+                                  bx-count bf-el]]
+            [nome.display :refer [ot-inline ot-block it-flow it-flow-root it-flex it-grid it-table it-table-row
                                   it-table-column it-table-column-group]]
             [nome.flexmain :refer [mn-box]]
             [nome.flexline :refer [fx-resolve-at]]
@@ -66,7 +66,7 @@
                                  fl-block-end fl-place-block
                                  fl-lowest]]
             [nome.adjoin :refer [af-at af-flow af-clear af-bfc af-push aj-through
-                                 af-dir
+                                 af-dir af-overflow af-root
                                  af-set af-height-auto af-height-zero
                                  af-min-height-zero
                                  aj-parent-first
@@ -1356,6 +1356,58 @@
     (return size)))
 
 (declarefn bl-definite)
+(declarefn bl-col-reach)
+
+;; D1523: A FORMATTING-CONTEXT ROOT WHOSE OVERFLOW IS `visible` FLOWS ON. Its
+;; content past a definite size is a parallel flow across fragmentainers as
+;; any block's is (css-break-3 2.1: overflow fragments with its box's content;
+;; only a monolithic box, 4.1, is kept whole), and css-display-3 makes
+;; `flow-root` -- or a flex or grid item -- a context for floats and margins,
+;; not a clip. Until D1523 every context root was treated as clipping: a 100px
+;; `flow-root` holding 350px drew it whole past the page's foot and made no
+;; page for the rest. Still clipped (as before): `overflow` other than
+;; `visible` (`af-overflow`), the root (its overflow is the page's), a float
+;; or an absolute box (their own rules), an inline-level box (inside a line),
+;; and anything that is not a block container (tables, cells, a multicol's
+;; anonymous column set: `bf-el` below nought).
+(defn ^:pub ^I32 bl-flows-ctx [^Cells boxes ^Cells facts ^Cells model ^I32 box]
+  (comment "Whether `box` lets its overflow out whatever its inner display:")
+  (comment "not a formatting-context root, or an in-flow block-level one")
+  (comment "whose `overflow` is `visible` and that is not the root (D1523).")
+  (if (!= (af-at facts box (af-bfc)) 1) (return 1))
+  (if (!= (af-at facts box (af-overflow)) 0) (return 0))
+  (if (== (af-at facts box (af-root)) 1) (return 0))
+  (if (!= (af-at facts box (af-flow)) 1) (return 0))
+  (if (!= (bm-at model box (bm-float)) 0) (return 0))
+  (if (< (bx-at boxes box (bf-el)) 0) (return 0))
+  (if (!= (bx-at boxes box (bf-outer)) (ot-block)) (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 bl-flows [^Cells boxes ^Cells facts ^Cells model ^I32 box]
+  (comment "Whether `box`'s overflow may continue past it into later")
+  (comment "fragmentainers as a block's does: not a formatting-context root,")
+  (comment "or a block container one that does not clip (D1523).")
+  (if (!= (af-at facts box (af-bfc)) 1) (return 1))
+  (if (== (bl-flows-ctx boxes facts model box) 0) (return 0))
+  (comment "A `flow-root` only: a flex or grid item's own definite size is")
+  (comment "its container's to fragment (sliced or moved whole, D1296, D1457),")
+  (comment "and its overflow is the container's to break (`bl-col-reach`).")
+  (if (== (bx-at boxes box (bf-inner)) (it-flow-root))
+    (return 1))
+  (return 0))
+
+(defn ^I32 bl-flex-flows [^Cells boxes ^Cells facts ^Cells model ^I32 box]
+  (comment "D1523: whether `box` is a single-line (`nowrap`) flex container")
+  (comment "whose items' overflow past its definite height flows on")
+  (comment "(`bl-flex-col`, `bl-flex-row`).")
+  (if (!= (bx-at boxes box (bf-inner)) (it-flex)) (return 0))
+  (if (!= (bm-at model box (bm-flex-wrap)) 0) (return 0))
+  (return (bl-flows-ctx boxes facts model box)))
+
+(defn ^I32 bl-col-flows [^Cells boxes ^Cells facts ^Cells model ^I32 box]
+  (comment "D1523: `bl-flex-flows` for a column.")
+  (if (< (bm-at model box (bm-flex-dir)) 2) (return 0))
+  (return (bl-flex-flows boxes facts model box)))
 
 (defn ^I32 br-reach-set [^:mut ^Cells results ^Cells frags ^Cells links
                          ^Cells boxes ^Cells lines ^Cells facts ^Cells model
@@ -1365,10 +1417,11 @@
   (comment "any other box only as far as a child that itself reaches past its")
   (comment "own size -- its children are inside it otherwise, and a child")
   (comment "placed below its last border edge (a margin collapsing through) is")
-  (comment "not overflow. A formatting-context root reports none: `overflow`")
-  (comment "other than `visible` clips (css-break-3 4.1 makes it monolithic).")
+  (comment "not overflow. A formatting-context root that clips reports none:")
+  (comment "`overflow` other than `visible` (css-break-3 4.1 makes it monolithic);")
+  (comment "a `visible` one reports its overflow as a block does (D1523).")
   (comment "Floats are not counted: where one goes is the float rules'.")
-  (if (== (af-at facts box (af-bfc)) 1)
+  (if (== (bl-flows boxes facts model box) 0)
     (return 0))
   (let [^I32 first (fr-at frags f (ff-first))
         ^I32 end (+ first (fr-at frags f (ff-count)))
@@ -3250,10 +3303,12 @@
   (if (> (bl-line-count lines box) 0)
     (if (== (bl-para-sized lines heights facts model box) 0) (return 0)))
   (if (== (ar-content-min model box) 1) (return 0))
-  (comment "NOR A FORMATTING-CONTEXT ROOT: `overflow` other than `visible`")
-  (comment "with a definite size is monolithic (css-break-3 4.1), and the")
-  (comment "root, a float, a flow-root are kept whole as before.")
-  (if (== (af-at facts box (af-bfc)) 1) (return 0))
+  (comment "NOR A FORMATTING-CONTEXT ROOT THAT CLIPS: `overflow` other than")
+  (comment "`visible` with a definite size is monolithic (css-break-3 4.1), and")
+  (comment "the root and a float are kept whole as before; a `visible`")
+  (comment "`flow-root` or flex or grid item carries its size as a block does")
+  (comment "(D1523, `bl-flows`).")
+  (if (== (bl-flows boxes facts model box) 0) (return 0))
   (if (== (sz-is-auto (bm-at model box (bm-block-size))) 1)
     (if (<= (bm-at model box (bm-min-block)) 0)
       (return 0)))
@@ -3362,10 +3417,15 @@
                         ^I32 box]
   (comment "A box with a definite block size whose overflow may be a")
   (comment "parallel flow: no lines, not monolithic, not a formatting-context")
-  (comment "root (`overflow` other than `visible` clips, css-break-3 4.1).")
+  (comment "root that clips (`overflow` other than `visible`, css-break-3 4.1;")
+  (comment "D1523: a `visible` one flows on, `bl-flows`).")
+  (comment "AND A SINGLE-LINE FLEX CONTAINER (D1523, `bl-flex-flows`), whose")
+  (comment "fragment stops inside an item's overflow with its whole height")
+  (comment "consumed (`bl-flex-col-run`, `bl-flex-row`).")
   (if (> (bl-line-count lines box) 0) (return 0))
   (if (== (ar-content-min model box) 1) (return 0))
-  (if (== (af-at facts box (af-bfc)) 1) (return 0))
+  (if (== (bl-flows boxes facts model box) 0)
+    (if (== (bl-flex-flows boxes facts model box) 0) (return 0)))
   (if (== (sz-is-auto (bm-at model box (bm-block-size))) 1) (return 0))
   (return 1))
 
@@ -3413,7 +3473,12 @@
   (comment "carries on past it (`pending`) rather than breaking there.")
   (let [^I32 b (fr-at frags f (ff-break))]
     (if (< b 0) (return 0))
-    (if (>= b (bx-at boxes kid (bf-count))) (return 0))
+    (comment "D1523: a row's token inside its line (`bl-split-base`, 1048576,")
+    (comment "defined with the row's split below).")
+    (if (>= b (bx-at boxes kid (bf-count)))
+      (if (or (< b 1048576)
+              (!= (bx-at boxes kid (bf-inner)) (it-flex)))
+        (return 0)))
     (if (== (bl-definite boxes lines facts model kid) 0) (return 0))
     (if (< (fr-at frags f (ff-consumed))
            (lu-clamp (bm-at model kid (bm-block-size))))
@@ -4484,7 +4549,24 @@
             ^:mut ^I32 linked count
             ^:mut ^I32 lshift 0
             ^:mut ^I32 lout (fr-complete)
-            ^:mut ^I32 content cursor]
+            ^:mut ^I32 content cursor
+            ;; D1523: a single-line row with a definite height its page holds
+            ;; whose items' overflow passes the room (`rsplit`), or the
+            ;; continuation of one (`rspent`): split into parallel flows as a
+            ;; row no page holds is, keeping (then having spent) its height.
+            ^:mut ^I32 rreach 0
+            ^:mut ^I32 rsplit 0
+            ^:mut ^I32 rspent 0]
+        (if (and (== finside 1) (and (!= own (ca-none)) (== single 1)))
+          (set rspent (bl-flex-flows boxes facts model box)))
+        (if (and (== single 1) (and (!= own (ca-none)) (== finside 0)))
+          (if (== (bl-flex-flows boxes facts model box) 1)
+            (do (set rreach (bl-col-reach frags links results boxes facts model
+                                          kidbuf kmark count))
+                (if (!= room (lu-none))
+                  (if (<= (+ (+ ebs own) (bl-edge-end model brk box (fr-complete))) room)
+                    (if (> rreach room)
+                      (set rsplit 1)))))))
         (comment "B1 (D1296): A ONE-LINE ROW NO PAGE HOLDS IS SPLIT, its items")
         (comment "parallel flows (`bl-split-wants`): every item is laid out")
         (comment "again against what is left below its own top -- pure, so the")
@@ -4495,7 +4577,7 @@
         (comment "its own. A `wrap-reverse` line too (D1349): its items' parts")
         (comment "are mirrored across this fragment's part of the line.")
         (if (== nlines 1)
-            (if (== own (ca-none))
+            (if (or (== own (ca-none)) (or (== rsplit 1) (== rspent 1)))
               (if (or (!= room (lu-none)) (== finside 1))
                 (let [^I32 frowroom (bl-row-room model brk box room ebs)
                       ^I32 fframe (- room frowroom)]
@@ -4504,7 +4586,7 @@
                           ^I32 fonly (bl-row-forced-wants boxes kids facts brk model frags
                                                           kidbuf kmark count -1 room pageroom
                                                           finside fwants)]
-                    (if (>= (+ (+ finside fwants) fonly) 1)
+                    (if (>= (+ (+ (+ finside fwants) fonly) rsplit) 1)
                       (let [^I32 fsave (cells-len kidbuf)
                             ^:mut ^I32 fj 0
                             ^:mut ^I32 ftall 0]
@@ -4539,6 +4621,10 @@
                         (comment "(no item reached the room), as a column's does.")
                         (if (== fstopped 1)
                           (if (== fonly 0) (set ftall frowroom)))
+                        (comment "D1523: a definite row split for its items' overflow")
+                        (comment "keeps its height, and its continuation has spent it.")
+                        (if (== rsplit 1) (set ftall own))
+                        (if (== rspent 1) (set ftall 0))
                         (comment "AND STRETCHED ITEMS FILL THE LINE'S PART HERE.")
                         (set fj 0)
                         (while (< fj count)
@@ -4792,6 +4878,9 @@
                 (cells-drop kidbuf (+ kmark (* count 3)))
                 (if (!= own (ca-none))
                   (set content own)))))
+        (comment "D1523: a spent row's continuation has no extent of its own.")
+        (if (== rspent 1)
+          (set content 0))
         (comment "`wrap-reverse` (D949) STACKS THE LINES FROM THE FOOT: each")
         (comment "item's border box mirrored across the content box.")
         (comment "D1349: a window's own items only, each fragment stacking its")
@@ -4821,6 +4910,15 @@
           (br-set results frag
                   (bl-margin (bm-at model box (bm-margin-block-start)))
                   (bl-margin (bm-at model box (bm-margin-block-end))) 0)
+          (comment "D1523: a definite row stopped inside its items' overflow")
+          (comment "consumed its height (`bl-overflows`); one laid out whole")
+          (comment "records how far they reach (`bl-spills`).")
+          (if (or (== rsplit 1) (== rspent 1))
+            (if (!= lout (fr-complete))
+              (fr-consumed-set frags frag (lu-clamp (bm-at model box (bm-block-size))))))
+          (if (== lout (fr-complete))
+            (if (> rreach (+ ebs (+ content ebe)))
+              (cells-set results (+ (* frag (br-stride)) (br-reach)) rreach)))
           (return frag))))))
 
 ;; ------------------------------------------------------- a flex column (D948)
@@ -4876,9 +4974,15 @@
     (if (and (== (sz-is-auto (bm-at model box (bm-block-size))) 0) (== (af-at facts box (af-height-auto)) 0))
       (let [^I32 main-basis (bm-at model box (bm-block-size))]
         (set base (mp-eval model kb 37 main-basis base))))
+    (comment "D1524: A SCROLL CONTAINER'S AUTOMATIC MINIMUM IS NOUGHT")
+    (comment "(css-flexbox-1 4.5: the content-based minimum is only a flex item's")
+    (comment "`that is not a scroll container`): a `flex: 1; overflow: auto`")
+    (comment "`main` holding more than the column took its content height and")
+    (comment "shrank its siblings to nothing.")
     (if (and (== lo 0) (or (== (mp-flags model kb) 0) (== (bit-and (mp-flags model kb) 2) 2)))
       (if (== (af-at facts kb (af-height-auto)) 1)
-        (set lo h)))
+        (if (!= (af-at facts kb (af-overflow)) 1)
+          (set lo h))))
     (if (!= (ar-flags model kb) 0)
       (if (or (== (bm-at model kb (bm-min-block)) 0) (== (bit-and (ar-flags model kb) 64) 64))
         (set lo (ar-flex-block-minimum model kb h cross cross-definite))))
@@ -5473,6 +5577,74 @@
           (set i (+ i 1))))
     (return 0)))
 
+;; D1523: AN ITEM'S OVERFLOW PAST THE ROOM IS BROKEN THERE (css-break-3 2.1).
+;; A column with a definite height that its page holds was laid out whole and
+;; never met the room, so an item's `visible` overflow past the page's foot --
+;; the flex app shell's `main { flex: 1 }` holding more than the page, or a
+;; `flex-shrink: 0` item taller than the column -- was drawn off the page and
+;; lost. The column records how far its items' content reaches (`br-reach`),
+;; its parent lays it out again against the room (`bl-spills`), and the first
+;; item whose content passes the room is laid out against the room left and
+;; breaks there, as D1414's item holding a forced break does; the column's
+;; fragment keeps its own height and consumes it, so its parent carries on past
+;; it (`bl-overflows`) and the next page shows only that item's rest, over a
+;; column of no extent (`bl-col-spent`).
+(defn ^:pub ^I32 bl-item-reach [^Cells frags ^Cells links ^Cells results
+                                ^Cells model ^I32 f]
+  (comment "How far item fragment `f`'s in-flow content reaches from its")
+  (comment "border-box top: its size, its recorded reach, or a child's bottom")
+  (comment "past them -- an item flexed or stretched to a size other than its")
+  (comment "content's had its fragment's size rewritten after its layout.")
+  (let [^I32 first (fr-at frags f (ff-first))
+        ^I32 end (+ first (fr-at frags f (ff-count)))
+        ^:mut ^I32 reach (br-reach-of frags results f)
+        ^:mut ^I32 j first]
+    (while (< j end)
+      (do (let [^I32 cf (fl-at links j (fl-frag))
+                ^I32 bottom (+ (fl-at links j (fl-block-offset))
+                               (br-reach-of frags results cf))]
+            (if (> bottom reach)
+              (if (== (bl-is-float model (fr-at frags cf (ff-box))) 0)
+                (set reach bottom))))
+          (set j (+ j 1))))
+    (return reach)))
+
+(defn ^I32 bl-col-reach [^Cells frags ^Cells links ^Cells results
+                         ^Cells boxes ^Cells facts ^Cells model
+                         ^Cells kidbuf ^I32 kmark ^I32 count]
+  (comment "D1523: how far a column's `count` item rows on `kidbuf` reach,")
+  (comment "from its border-box top, counting only items whose overflow is")
+  (comment "not clipped (`bl-flows-ctx`).")
+  (let [^:mut ^I32 reach 0
+        ^:mut ^I32 i 0]
+    (while (< i count)
+      (do (let [^I32 at (+ kmark (* i 3))
+                ^I32 f (cells-at kidbuf at)
+                ^I32 kb (fr-at frags f (ff-box))
+                ^:mut ^I32 r (fr-at frags f (ff-block-size))]
+            (if (== (bl-flows-ctx boxes facts model kb) 1)
+              (set r (bl-item-reach frags links results model f)))
+            (if (> (+ (cells-at kidbuf (+ at 2)) r) reach)
+              (set reach (+ (cells-at kidbuf (+ at 2)) r))))
+          (set i (+ i 1))))
+    (return reach)))
+
+(defn ^I32 bl-col-spent [^Cells boxes ^Cells facts ^Cells model ^Cells tokens
+                         ^I32 box ^I32 cresumed]
+  (comment "D1523: whether this is the continuation of a column whose")
+  (comment "fragment stopped only inside an item's overflow with its whole")
+  (comment "definite height consumed: it lays out only that item, over no")
+  (comment "extent of its own (a wrapping column's carried height is its")
+  (comment "lines', D1349, which is not this).")
+  (if (== cresumed 0) (return 0))
+  (if (== (bl-col-flows boxes facts model box) 0) (return 0))
+  (if (== (sz-is-auto (bm-at model box (bm-block-size))) 1) (return 0))
+  (if (== (af-at facts box (af-height-auto)) 1) (return 0))
+  (if (< (bl-size-carried tokens boxes box)
+         (lu-clamp (bm-at model box (bm-block-size))))
+    (return 0))
+  (return 1))
+
 (defn ^I32 bl-col-split [^:mut ^Cells frags ^:mut ^Cells links
                          ^:mut ^Cells results ^:mut ^Cells struts
                          ^:mut ^Cells kidbuf
@@ -5481,7 +5653,7 @@
                          ^Cells model ^:mut ^Cells flts ^Cells brk ^Cells lines
                          ^:mut ^Cells tokens ^Cells intr ^Cells heights
                          ^I32 box ^I32 inner ^I32 kmark ^I32 count ^I32 room
-                         ^I32 mode ^I32 dir ^I32 reverse]
+                         ^I32 mode ^I32 dir ^I32 reverse ^I32 keep]
   (comment "The items' rows (frag, inline, block offset from the border box)")
   (comment "on `kidbuf` from `kmark`, cut at the room: answers the child index")
   (comment "the container breaks at, the rows after it dropped, or")
@@ -5492,6 +5664,9 @@
   (comment "items' own content flows down the page whichever way they are")
   (comment "stacked. The rows kept are then the ones from the cut item on,")
   (comment "and the continuation lays out the children up to it.")
+  (comment "D1523: `keep` 1 cuts inside an item's overflow only (the column")
+  (comment "keeps its height): where no item breaks or is sliced it does not")
+  (comment "split at all, rather than breaking before an item.")
   (let [^:mut ^I32 v 0]
     (while (< v count)
       (do (let [^:mut ^I32 i v]
@@ -5506,9 +5681,12 @@
               (comment "D1414: AN ITEM THAT FITS BUT HOLDS A FORCED BREAK is laid")
               (comment "out against the room left; where it breaks the column")
               (comment "breaks with it, and where it does not the trial is dropped.")
+              (comment "D1523: AND ONE WHOSE OVERFLOW PASSES THE ROOM.")
               (if (and (<= (+ (+ y sz) me) room)
                        (and (== reverse 0) (< y room)))
-                (if (== (bl-inner-forced boxes kids facts brk kb 0) 1)
+                (if (or (== (bl-inner-forced boxes kids facts brk kb 0) 1)
+                        (and (== (bl-flows-ctx boxes facts model kb) 1)
+                             (> (+ y (bl-item-reach frags links results model f)) room)))
                   (let [^I32 imark-f (cells-len frags)
                         ^I32 imark-l (cells-len links)
                         ^I32 imark-r (cells-len results)
@@ -5527,7 +5705,8 @@
               (if (> (+ (+ y sz) me) room)
                 (do (comment "One starting at or past the room goes whole.")
                     (if (and (> v 0) (>= y room))
-                      (do (if (!= reverse 0)
+                      (do (if (== keep 1) (return (fr-complete)))
+                          (if (!= reverse 0)
                             (bl-col-keep kidbuf kmark (+ i 1) count)
                             (cells-drop kidbuf at))
                           (return (bl-col-child boxes kids box kb))))
@@ -5549,7 +5728,12 @@
                       (comment "for the first, the column moves whole -- unless")
                       (comment "no page holds it either (D1351).")
                       (if (> v 0)
-                        (do (if (!= reverse 0)
+                        (do (if (== keep 1)
+                              (do (cells-drop frags gmark-f)
+                                  (cells-drop links gmark-l)
+                                  (cells-drop results gmark-r)
+                                  (return (fr-complete))))
+                            (if (!= reverse 0)
                               (bl-col-keep kidbuf kmark (+ i 1) count)
                               (cells-drop kidbuf at))
                             (return (bl-col-child boxes kids box kb))))
@@ -5750,13 +5934,15 @@
         ;; D1433: `lim` is what the walk stops past -- the room, or a
         ;; measure's cap -- and `iupto` the cap an item's own measure gets.
         ^:mut ^I32 lim room
-        ^:mut ^I32 iupto -1]
+        ^:mut ^I32 iupto -1
+        ^I32 cspent (bl-col-spent boxes facts model tokens box cresumed)]
     (comment "D1349: a `column-reverse` continuation lays out the children up")
     (comment "to and including the one it was cut at (`bl-col-split`).")
     (comment "B16: not one whose lines were split (`bl-col-rev-visual`).")
     (if (== crev 1)
       (do (set k 0)
           (set kend (+ k0 1))))
+
     (if (== bnd 1)
       (set yin0 (bl-col-yin tokens boxes kids facts box k0 cresumed)))
     (comment "D1433: A MEASURE'S BOUND IS ITS CAP (`bl-col-bounds` took one),")
@@ -6047,7 +6233,19 @@
             ^I32 splits (bl-col-splits model tokens boxes box room kind nl)
             ^:mut ^I32 fstop -1
             ^:mut ^I32 fcount count
-            ^:mut ^I32 wcons 0]
+            ^:mut ^I32 wcons 0
+            ^:mut ^I32 creach 0
+            ^:mut ^I32 ocut 0]
+        (comment "D1523: a spent continuation has no extent of its own.")
+        (if (== cspent 1)
+          (set total 0))
+        (comment "D1523: how far a definite (or spent) column's items reach,")
+        (comment "where its overflow flows on (`bl-col-flows`).")
+        (if (or (== definite 1) (== cspent 1))
+          (if (== reverse 0)
+            (if (== (bl-col-flows boxes facts model box) 1)
+              (set creach (bl-col-reach frags links results boxes facts model
+                                        kidbuf kmark count)))))
         (if (>= wbig 0)
           (let [^I32 wb (bl-col-big frags links results struts kidbuf boxes kids
                                     facts cands model flts brk lines tokens intr
@@ -6084,22 +6282,33 @@
                     (set fcount fb)
                     (set total (+ (bl-col-extent frags model kidbuf kmark fb)
                                   (bl-edge-end model brk box fstop))))))))
+        (comment "D1523: or only an item's overflow passes the room: the")
+        (comment "column keeps its own height and consumes it.")
         (if (== splits 1)
-          (if (or (> total room)
+          (if (<= total room)
+            (if (> creach room)
+              (if (== (bl-col-any-inner boxes kids facts brk frags kidbuf kmark fcount room) 0)
+                (if (< fstop 0)
+                  (set ocut 1))))))
+        (if (== splits 1)
+          (if (or (or (> total room) (== ocut 1))
                   (and (== reverse 0)
                        (== (bl-col-any-inner boxes kids facts brk frags kidbuf kmark fcount room) 1)))
             (do (set stop (bl-col-split frags links results struts kidbuf boxes
                                         kids facts cands model flts brk lines
                                         tokens intr heights box inner kmark fcount
-                                        room mode dir reverse))
+                                        room mode dir reverse ocut))
                 (if (!= stop (fr-complete))
                   (do (set placed (quot (- (cells-len kidbuf) kmark) 3))
                       (comment "D1414: cut by a forced break inside an item")
                       (comment "that fits, the fragment ends at that item.")
-                      (if (> total room)
-                        (set total room)
-                        (set total (+ (bl-col-extent frags model kidbuf kmark placed)
-                                      (bl-edge-end model brk box stop)))))))))
+                      (comment "D1523: cut inside an item's overflow, it keeps")
+                      (comment "every item and its own height.")
+                      (if (== ocut 0)
+                        (if (> total room)
+                          (set total room)
+                          (set total (+ (bl-col-extent frags model kidbuf kmark placed)
+                                        (bl-edge-end model brk box stop))))))))))
         (if (>= fstop 0)
           (if (== stop (fr-complete))
             (set stop fstop)))
@@ -6116,9 +6325,18 @@
                                  stop)]
           (if (== wcons 1)
             (fr-consumed-set frags frag (+ wcarried content)))
+          (comment "D1523: a column cut inside an item's overflow consumed its")
+          (comment "whole height (`bl-overflows`).")
+          (if (== ocut 1)
+            (if (!= stop (fr-complete))
+              (fr-consumed-set frags frag (lu-clamp (bm-at model box (bm-block-size))))))
           (br-set results frag
                   (bl-margin (bm-at model box (bm-margin-block-start)))
                   (bl-margin (bm-at model box (bm-margin-block-end))) 0)
+          (comment "D1523: and how far its items' overflow reaches past it.")
+          (if (> creach total)
+            (if (== stop (fr-complete))
+              (cells-set results (+ (* frag (br-stride)) (br-reach)) creach)))
           (return frag))))))
 
 (defn ^I32 bl-flex-col [^:mut ^Cells frags ^:mut ^Cells links

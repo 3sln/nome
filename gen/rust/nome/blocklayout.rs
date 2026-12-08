@@ -1334,16 +1334,81 @@ pub(crate) fn br_reach_of(frags: &mut crate::port::Cells, results: &mut crate::p
     }
     return size;
 }
+pub fn bl_flows_ctx(boxes: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // Whether `box` lets its overflow out whatever its inner display:
+    // not a formatting-context root, or an in-flow block-level one
+    // whose `overflow` is `visible` and that is not the root (D1523).
+    if af_at(facts, r#box, af_bfc()) != 1 {
+        return 1;
+    }
+    if af_at(facts, r#box, af_overflow()) != 0 {
+        return 0;
+    }
+    if af_at(facts, r#box, af_root()) == 1 {
+        return 0;
+    }
+    if af_at(facts, r#box, af_flow()) != 1 {
+        return 0;
+    }
+    if bm_at(model, r#box, bm_float()) != 0 {
+        return 0;
+    }
+    if bx_at(boxes, r#box, bf_el()) < 0 {
+        return 0;
+    }
+    if bx_at(boxes, r#box, bf_outer()) != ot_block() {
+        return 0;
+    }
+    return 1;
+}
+pub fn bl_flows(boxes: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // Whether `box`'s overflow may continue past it into later
+    // fragmentainers as a block's does: not a formatting-context root,
+    // or a block container one that does not clip (D1523).
+    if af_at(facts, r#box, af_bfc()) != 1 {
+        return 1;
+    }
+    if bl_flows_ctx(boxes, facts, model, r#box) == 0 {
+        return 0;
+    }
+    // A `flow-root` only: a flex or grid item's own definite size is
+    // its container's to fragment (sliced or moved whole, D1296, D1457),
+    // and its overflow is the container's to break (`bl-col-reach`).
+    if bx_at(boxes, r#box, bf_inner()) == it_flow_root() {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn bl_flex_flows(boxes: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // D1523: whether `box` is a single-line (`nowrap`) flex container
+    // whose items' overflow past its definite height flows on
+    // (`bl-flex-col`, `bl-flex-row`).
+    if bx_at(boxes, r#box, bf_inner()) != it_flex() {
+        return 0;
+    }
+    if bm_at(model, r#box, bm_flex_wrap()) != 0 {
+        return 0;
+    }
+    return bl_flows_ctx(boxes, facts, model, r#box);
+}
+pub(crate) fn bl_col_flows(boxes: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // D1523: `bl-flex-flows` for a column.
+    if bm_at(model, r#box, bm_flex_dir()) < 2 {
+        return 0;
+    }
+    return bl_flex_flows(boxes, facts, model, r#box);
+}
 pub(crate) fn br_reach_set(mut results: &mut crate::port::Cells, frags: &mut crate::port::Cells, links: &mut crate::port::Cells, boxes: &mut crate::port::Cells, lines: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, r#box: i32, f: i32) -> i32 {
     // Record how far fragment `f`'s content reaches, when past it. A
     // box with a definite size reaches as far as any in-flow child does;
     // any other box only as far as a child that itself reaches past its
     // own size -- its children are inside it otherwise, and a child
     // placed below its last border edge (a margin collapsing through) is
-    // not overflow. A formatting-context root reports none: `overflow`
-    // other than `visible` clips (css-break-3 4.1 makes it monolithic).
+    // not overflow. A formatting-context root that clips reports none:
+    // `overflow` other than `visible` (css-break-3 4.1 makes it monolithic);
+    // a `visible` one reports its overflow as a block does (D1523).
     // Floats are not counted: where one goes is the float rules'.
-    if af_at(facts, r#box, af_bfc()) == 1 {
+    if bl_flows(boxes, facts, model, r#box) == 0 {
         return 0;
     }
     let first: i32 = fr_at(frags, f, ff_first());
@@ -3061,10 +3126,12 @@ pub(crate) fn bl_size_box(boxes: &mut crate::port::Cells, lines: &mut crate::por
     if ar_content_min(model, r#box) == 1 {
         return 0;
     }
-    // NOR A FORMATTING-CONTEXT ROOT: `overflow` other than `visible`
-    // with a definite size is monolithic (css-break-3 4.1), and the
-    // root, a float, a flow-root are kept whole as before.
-    if af_at(facts, r#box, af_bfc()) == 1 {
+    // NOR A FORMATTING-CONTEXT ROOT THAT CLIPS: `overflow` other than
+    // `visible` with a definite size is monolithic (css-break-3 4.1), and
+    // the root and a float are kept whole as before; a `visible`
+    // `flow-root` or flex or grid item carries its size as a block does
+    // (D1523, `bl-flows`).
+    if bl_flows(boxes, facts, model, r#box) == 0 {
         return 0;
     }
     if sz_is_auto(bm_at(model, r#box, bm_block_size())) == 1 {
@@ -3165,15 +3232,21 @@ pub(crate) fn bl_consumed_out(model: &mut crate::port::Cells, brk: &mut crate::p
 pub(crate) fn bl_definite(boxes: &mut crate::port::Cells, lines: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, r#box: i32) -> i32 {
     // A box with a definite block size whose overflow may be a
     // parallel flow: no lines, not monolithic, not a formatting-context
-    // root (`overflow` other than `visible` clips, css-break-3 4.1).
+    // root that clips (`overflow` other than `visible`, css-break-3 4.1;
+    // D1523: a `visible` one flows on, `bl-flows`).
+    // AND A SINGLE-LINE FLEX CONTAINER (D1523, `bl-flex-flows`), whose
+    // fragment stops inside an item's overflow with its whole height
+    // consumed (`bl-flex-col-run`, `bl-flex-row`).
     if bl_line_count(lines, r#box) > 0 {
         return 0;
     }
     if ar_content_min(model, r#box) == 1 {
         return 0;
     }
-    if af_at(facts, r#box, af_bfc()) == 1 {
-        return 0;
+    if bl_flows(boxes, facts, model, r#box) == 0 {
+        if bl_flex_flows(boxes, facts, model, r#box) == 0 {
+            return 0;
+        }
     }
     if sz_is_auto(bm_at(model, r#box, bm_block_size())) == 1 {
         return 0;
@@ -3233,8 +3306,12 @@ pub fn bl_overflows(boxes: &mut crate::port::Cells, lines: &mut crate::port::Cel
     if b < 0 {
         return 0;
     }
+    // D1523: a row's token inside its line (`bl-split-base`, 1048576,
+    // defined with the row's split below).
     if b >= bx_at(boxes, kid, bf_count()) {
-        return 0;
+        if (b < 1048576) || (bx_at(boxes, kid, bf_inner()) != it_flex()) {
+            return 0;
+        }
     }
     if bl_definite(boxes, lines, facts, model, kid) == 0 {
         return 0;
@@ -4238,6 +4315,24 @@ pub(crate) fn bl_flex_row(mut frags: &mut crate::port::Cells, mut links: &mut cr
     let mut lshift: i32 = 0;
     let mut lout: i32 = fr_complete();
     let mut content: i32 = cursor;
+    let mut rreach: i32 = 0;
+    let mut rsplit: i32 = 0;
+    let mut rspent: i32 = 0;
+    if (finside == 1) && ((own != ca_none()) && (single == 1)) {
+        rspent = bl_flex_flows(boxes, facts, model, r#box);
+    }
+    if (single == 1) && ((own != ca_none()) && (finside == 0)) {
+        if bl_flex_flows(boxes, facts, model, r#box) == 1 {
+            rreach = bl_col_reach(frags, links, results, boxes, facts, model, kidbuf, kmark, count);
+            if room != lu_none() {
+                if ((ebs + own) + bl_edge_end(model, brk, r#box, fr_complete())) <= room {
+                    if rreach > room {
+                        rsplit = 1;
+                    }
+                }
+            }
+        }
+    }
     // B1 (D1296): A ONE-LINE ROW NO PAGE HOLDS IS SPLIT, its items
     // parallel flows (`bl-split-wants`): every item is laid out
     // again against what is left below its own top -- pure, so the
@@ -4248,14 +4343,14 @@ pub(crate) fn bl_flex_row(mut frags: &mut crate::port::Cells, mut links: &mut cr
     // its own. A `wrap-reverse` line too (D1349): its items' parts
     // are mirrored across this fragment's part of the line.
     if nlines == 1 {
-        if own == ca_none() {
+        if (own == ca_none()) || ((rsplit == 1) || (rspent == 1)) {
             if (room != lu_none()) || (finside == 1) {
                 let frowroom: i32 = bl_row_room(model, brk, r#box, room, ebs);
                 let fframe: i32 = room - frowroom;
                 if (frowroom == lu_none()) || (frowroom > 0) {
                     let fwants: i32 = bl_split_wants(cursor, room, pageroom, fframe);
                     let fonly: i32 = bl_row_forced_wants(boxes, kids, facts, brk, model, frags, kidbuf, kmark, count, -1, room, pageroom, finside, fwants);
-                    if ((finside + fwants) + fonly) >= 1 {
+                    if (((finside + fwants) + fonly) + rsplit) >= 1 {
                         let fsave: i32 = crate::port::cells_len(kidbuf);
                         let mut fj: i32 = 0;
                         let mut ftall: i32 = 0;
@@ -4294,6 +4389,14 @@ pub(crate) fn bl_flex_row(mut frags: &mut crate::port::Cells, mut links: &mut cr
                             if fonly == 0 {
                                 ftall = frowroom;
                             }
+                        }
+                        // D1523: a definite row split for its items' overflow
+                        // keeps its height, and its continuation has spent it.
+                        if rsplit == 1 {
+                            ftall = own;
+                        }
+                        if rspent == 1 {
+                            ftall = 0;
                         }
                         // AND STRETCHED ITEMS FILL THE LINE'S PART HERE.
                         fj = 0;
@@ -4554,6 +4657,10 @@ pub(crate) fn bl_flex_row(mut frags: &mut crate::port::Cells, mut links: &mut cr
             }
         }
     }
+    // D1523: a spent row's continuation has no extent of its own.
+    if rspent == 1 {
+        content = 0;
+    }
     // `wrap-reverse` (D949) STACKS THE LINES FROM THE FOOT: each
     // item's border box mirrored across the content box.
     // D1349: a window's own items only, each fragment stacking its
@@ -4577,6 +4684,19 @@ pub(crate) fn bl_flex_row(mut frags: &mut crate::port::Cells, mut links: &mut cr
     let ebe: i32 = bl_edge_end(model, brk, r#box, lout);
     let frag: i32 = bl_fragment(model, facts, frags, r#box, isize, ebs + (content + ebe), mode, span, linked, fr_no_baseline(), fr_no_baseline(), lout);
     br_set(results, frag, bl_margin(bm_at(model, r#box, bm_margin_block_start())), bl_margin(bm_at(model, r#box, bm_margin_block_end())), 0);
+    // D1523: a definite row stopped inside its items' overflow
+    // consumed its height (`bl-overflows`); one laid out whole
+    // records how far they reach (`bl-spills`).
+    if (rsplit == 1) || (rspent == 1) {
+        if lout != fr_complete() {
+            fr_consumed_set(frags, frag, lu_clamp(bm_at(model, r#box, bm_block_size())));
+        }
+    }
+    if lout == fr_complete() {
+        if rreach > (ebs + (content + ebe)) {
+            crate::port::cells_set(results, (frag * br_stride()) + br_reach(), rreach);
+        }
+    }
     return frag;
 }
 pub(crate) fn bl_col_item(mut cands: &mut crate::port::Cells, frags: &mut crate::port::Cells, model: &mut crate::port::Cells, facts: &mut crate::port::Cells, r#box: i32, f: i32, push: i32) -> i32 {
@@ -4622,9 +4742,16 @@ pub(crate) fn bl_col_item(mut cands: &mut crate::port::Cells, frags: &mut crate:
         let main_basis: i32 = bm_at(model, r#box, bm_block_size());
         base = mp_eval(model, kb, 37, main_basis, base);
     }
+    // D1524: A SCROLL CONTAINER'S AUTOMATIC MINIMUM IS NOUGHT
+    // (css-flexbox-1 4.5: the content-based minimum is only a flex item's
+    // `that is not a scroll container`): a `flex: 1; overflow: auto`
+    // `main` holding more than the column took its content height and
+    // shrank its siblings to nothing.
     if (lo == 0) && ((mp_flags(model, kb) == 0) || ((mp_flags(model, kb) & 2) == 2)) {
         if af_at(facts, kb, af_height_auto()) == 1 {
-            lo = h;
+            if af_at(facts, kb, af_overflow()) != 1 {
+                lo = h;
+            }
         }
     }
     if ar_flags(model, kb) != 0 {
@@ -5220,7 +5347,72 @@ pub(crate) fn bl_row_forced_wants(boxes: &mut crate::port::Cells, kids: &mut cra
     }
     return 0;
 }
-pub(crate) fn bl_col_split(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, inner: i32, kmark: i32, count: i32, room: i32, mode: i32, dir: i32, reverse: i32) -> i32 {
+pub fn bl_item_reach(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, results: &mut crate::port::Cells, model: &mut crate::port::Cells, f: i32) -> i32 {
+    // How far item fragment `f`'s in-flow content reaches from its
+    // border-box top: its size, its recorded reach, or a child's bottom
+    // past them -- an item flexed or stretched to a size other than its
+    // content's had its fragment's size rewritten after its layout.
+    let first: i32 = fr_at(frags, f, ff_first());
+    let end: i32 = first + fr_at(frags, f, ff_count());
+    let mut reach: i32 = br_reach_of(frags, results, f);
+    let mut j: i32 = first;
+    while j < end {
+        let cf: i32 = fl_at(links, j, fl_frag());
+        let bottom: i32 = fl_at(links, j, fl_block_offset()) + br_reach_of(frags, results, cf);
+        if bottom > reach {
+            if bl_is_float(model, fr_at(frags, cf, ff_box())) == 0 {
+                reach = bottom;
+            }
+        }
+        j += 1;
+    }
+    return reach;
+}
+pub(crate) fn bl_col_reach(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, results: &mut crate::port::Cells, boxes: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, kidbuf: &mut crate::port::Cells, kmark: i32, count: i32) -> i32 {
+    // D1523: how far a column's `count` item rows on `kidbuf` reach,
+    // from its border-box top, counting only items whose overflow is
+    // not clipped (`bl-flows-ctx`).
+    let mut reach: i32 = 0;
+    let mut i: i32 = 0;
+    while i < count {
+        let at: i32 = kmark + (i * 3);
+        let f: i32 = crate::port::cells_at(kidbuf, at);
+        let kb: i32 = fr_at(frags, f, ff_box());
+        let mut r: i32 = fr_at(frags, f, ff_block_size());
+        if bl_flows_ctx(boxes, facts, model, kb) == 1 {
+            r = bl_item_reach(frags, links, results, model, f);
+        }
+        if (crate::port::cells_at(kidbuf, at + 2) + r) > reach {
+            reach = crate::port::cells_at(kidbuf, at + 2) + r;
+        }
+        i += 1;
+    }
+    return reach;
+}
+pub(crate) fn bl_col_spent(boxes: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, tokens: &mut crate::port::Cells, r#box: i32, cresumed: i32) -> i32 {
+    // D1523: whether this is the continuation of a column whose
+    // fragment stopped only inside an item's overflow with its whole
+    // definite height consumed: it lays out only that item, over no
+    // extent of its own (a wrapping column's carried height is its
+    // lines', D1349, which is not this).
+    if cresumed == 0 {
+        return 0;
+    }
+    if bl_col_flows(boxes, facts, model, r#box) == 0 {
+        return 0;
+    }
+    if sz_is_auto(bm_at(model, r#box, bm_block_size())) == 1 {
+        return 0;
+    }
+    if af_at(facts, r#box, af_height_auto()) == 1 {
+        return 0;
+    }
+    if bl_size_carried(tokens, boxes, r#box) < lu_clamp(bm_at(model, r#box, bm_block_size())) {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn bl_col_split(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, inner: i32, kmark: i32, count: i32, room: i32, mode: i32, dir: i32, reverse: i32, keep: i32) -> i32 {
     // The items' rows (frag, inline, block offset from the border box)
     // on `kidbuf` from `kmark`, cut at the room: answers the child index
     // the container breaks at, the rows after it dropped, or
@@ -5231,6 +5423,9 @@ pub(crate) fn bl_col_split(mut frags: &mut crate::port::Cells, mut links: &mut c
     // items' own content flows down the page whichever way they are
     // stacked. The rows kept are then the ones from the cut item on,
     // and the continuation lays out the children up to it.
+    // D1523: `keep` 1 cuts inside an item's overflow only (the column
+    // keeps its height): where no item breaks or is sliced it does not
+    // split at all, rather than breaking before an item.
     let mut v: i32 = 0;
     while v < count {
         let mut i: i32 = v;
@@ -5246,8 +5441,9 @@ pub(crate) fn bl_col_split(mut frags: &mut crate::port::Cells, mut links: &mut c
         // D1414: AN ITEM THAT FITS BUT HOLDS A FORCED BREAK is laid
         // out against the room left; where it breaks the column
         // breaks with it, and where it does not the trial is dropped.
+        // D1523: AND ONE WHOSE OVERFLOW PASSES THE ROOM.
         if (((y + sz) + me) <= room) && ((reverse == 0) && (y < room)) {
-            if bl_inner_forced(boxes, kids, facts, brk, kb, 0) == 1 {
+            if (bl_inner_forced(boxes, kids, facts, brk, kb, 0) == 1) || ((bl_flows_ctx(boxes, facts, model, kb) == 1) && ((y + bl_item_reach(frags, links, results, model, f)) > room)) {
                 let imark_f: i32 = crate::port::cells_len(frags);
                 let imark_l: i32 = crate::port::cells_len(links);
                 let imark_r: i32 = crate::port::cells_len(results);
@@ -5265,6 +5461,9 @@ pub(crate) fn bl_col_split(mut frags: &mut crate::port::Cells, mut links: &mut c
         if ((y + sz) + me) > room {
             // One starting at or past the room goes whole.
             if (v > 0) && (y >= room) {
+                if keep == 1 {
+                    return fr_complete();
+                }
                 if reverse != 0 {
                     bl_col_keep(kidbuf, kmark, i + 1, count);
                 } else {
@@ -5289,6 +5488,12 @@ pub(crate) fn bl_col_split(mut frags: &mut crate::port::Cells, mut links: &mut c
             // for the first, the column moves whole -- unless
             // no page holds it either (D1351).
             if v > 0 {
+                if keep == 1 {
+                    crate::port::cells_drop(frags, gmark_f);
+                    crate::port::cells_drop(links, gmark_l);
+                    crate::port::cells_drop(results, gmark_r);
+                    return fr_complete();
+                }
                 if reverse != 0 {
                     bl_col_keep(kidbuf, kmark, i + 1, count);
                 } else {
@@ -5479,6 +5684,7 @@ pub(crate) fn bl_flex_col_run(mut frags: &mut crate::port::Cells, mut links: &mu
     let mut yin0: i32 = 0;
     let mut lim: i32 = room;
     let mut iupto: i32 = -1;
+    let cspent: i32 = bl_col_spent(boxes, facts, model, tokens, r#box, cresumed);
     // D1349: a `column-reverse` continuation lays out the children up
     // to and including the one it was cut at (`bl-col-split`).
     // B16: not one whose lines were split (`bl-col-rev-visual`).
@@ -5829,6 +6035,21 @@ pub(crate) fn bl_flex_col_run(mut frags: &mut crate::port::Cells, mut links: &mu
     let mut fstop: i32 = -1;
     let mut fcount: i32 = count;
     let mut wcons: i32 = 0;
+    let mut creach: i32 = 0;
+    let mut ocut: i32 = 0;
+    // D1523: a spent continuation has no extent of its own.
+    if cspent == 1 {
+        total = 0;
+    }
+    // D1523: how far a definite (or spent) column's items reach,
+    // where its overflow flows on (`bl-col-flows`).
+    if (definite == 1) || (cspent == 1) {
+        if reverse == 0 {
+            if bl_col_flows(boxes, facts, model, r#box) == 1 {
+                creach = bl_col_reach(frags, links, results, boxes, facts, model, kidbuf, kmark, count);
+            }
+        }
+    }
     if wbig >= 0 {
         let wb: i32 = bl_col_big(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, inner, kmark, wbig, room, mode, dir, reverse);
         if wb >= 0 {
@@ -5863,17 +6084,34 @@ pub(crate) fn bl_flex_col_run(mut frags: &mut crate::port::Cells, mut links: &mu
             }
         }
     }
+    // D1523: or only an item's overflow passes the room: the
+    // column keeps its own height and consumes it.
     if splits == 1 {
-        if (total > room) || ((reverse == 0) && (bl_col_any_inner(boxes, kids, facts, brk, frags, kidbuf, kmark, fcount, room) == 1)) {
-            stop = bl_col_split(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, inner, kmark, fcount, room, mode, dir, reverse);
+        if total <= room {
+            if creach > room {
+                if bl_col_any_inner(boxes, kids, facts, brk, frags, kidbuf, kmark, fcount, room) == 0 {
+                    if fstop < 0 {
+                        ocut = 1;
+                    }
+                }
+            }
+        }
+    }
+    if splits == 1 {
+        if ((total > room) || (ocut == 1)) || ((reverse == 0) && (bl_col_any_inner(boxes, kids, facts, brk, frags, kidbuf, kmark, fcount, room) == 1)) {
+            stop = bl_col_split(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, inner, kmark, fcount, room, mode, dir, reverse, ocut);
             if stop != fr_complete() {
                 placed = (crate::port::cells_len(kidbuf) - kmark) / 3;
                 // D1414: cut by a forced break inside an item
                 // that fits, the fragment ends at that item.
-                if total > room {
-                    total = room;
-                } else {
-                    total = bl_col_extent(frags, model, kidbuf, kmark, placed) + bl_edge_end(model, brk, r#box, stop);
+                // D1523: cut inside an item's overflow, it keeps
+                // every item and its own height.
+                if ocut == 0 {
+                    if total > room {
+                        total = room;
+                    } else {
+                        total = bl_col_extent(frags, model, kidbuf, kmark, placed) + bl_edge_end(model, brk, r#box, stop);
+                    }
                 }
             }
         }
@@ -5898,7 +6136,20 @@ pub(crate) fn bl_flex_col_run(mut frags: &mut crate::port::Cells, mut links: &mu
     if wcons == 1 {
         fr_consumed_set(frags, frag, wcarried + content);
     }
+    // D1523: a column cut inside an item's overflow consumed its
+    // whole height (`bl-overflows`).
+    if ocut == 1 {
+        if stop != fr_complete() {
+            fr_consumed_set(frags, frag, lu_clamp(bm_at(model, r#box, bm_block_size())));
+        }
+    }
     br_set(results, frag, bl_margin(bm_at(model, r#box, bm_margin_block_start())), bl_margin(bm_at(model, r#box, bm_margin_block_end())), 0);
+    // D1523: and how far its items' overflow reaches past it.
+    if creach > total {
+        if stop == fr_complete() {
+            crate::port::cells_set(results, (frag * br_stride()) + br_reach(), creach);
+        }
+    }
     return frag;
 }
 pub(crate) fn bl_flex_col(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, avail: i32, room: i32, upto: i32, kind: i32, mode: i32, dir: i32, reverse: i32, forced: i32) -> i32 {

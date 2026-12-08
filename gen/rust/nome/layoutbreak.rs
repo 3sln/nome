@@ -33,6 +33,47 @@ pub(crate) fn lb_value(t: &[u8], rows: &mut crate::port::Cells, el: i32, slot: i
     }
     return bk_value_span(t, crate::port::cells_at(rows, row), crate::port::cells_at(rows, row) + crate::port::cells_at(rows, row + 1));
 }
+pub(crate) fn lb_root(nodes: &mut crate::port::Cells, el: i32) -> i32 {
+    // 1 where element `el` is the root (`html`), whose `overflow` is
+    // the viewport's (css-overflow-3 3.3): the page.
+    if node_at(nodes, el, nf_tag()) == tag_html() {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn lb_pct_auto(nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, el: i32, slot: i32) -> i32 {
+    // 1 where element `el`'s block size `slot` holds a percentage that
+    // resolves against an `auto` height, so it behaves as `auto`.
+    let mut at: i32 = el;
+    let mut depth: i32 = 0;
+    while depth < 256 {
+        if ut_has_byte(t, rows, at, slot, 37) == 0 {
+            return 0;
+        }
+        if lb_root(nodes, at) == 1 {
+            return 0;
+        }
+        if ut_word(t, rows, at, us_position(), kwt_out_of_flow()) >= 0 {
+            return 0;
+        }
+        let up: i32 = node_at(nodes, at, nf_parent());
+        if up < 0 {
+            return 0;
+        }
+        if node_at(nodes, up, nf_kind()) != nk_element() {
+            return 0;
+        }
+        if ut_word(t, rows, up, us_display(), kwt_flex_or_grid()) >= 0 {
+            return 0;
+        }
+        if (ut_blank(t, rows, up, slot) == 1) || (ut_word(t, rows, up, slot, kwt_layout_word()) == 0) {
+            return 1;
+        }
+        at = up;
+        depth += 1;
+    }
+    return 0;
+}
 pub(crate) fn lb_monolith(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, b: i32) -> i32 {
     let el: i32 = bx_at(boxes, b, bf_el());
     let mut slot: i32 = us_height();
@@ -46,6 +87,9 @@ pub(crate) fn lb_monolith(boxes: &mut crate::port::Cells, nodes: &mut crate::por
         if (ut_blank(t, rows, el, slot) == 1) || (ut_word(t, rows, el, slot, kwt_layout_word()) == 0) {
             return -1173002;
         }
+        if lb_pct_auto(nodes, t, rows, el, slot) == 1 {
+            return -1173002;
+        }
     }
     return -1173001;
 }
@@ -57,14 +101,6 @@ pub(crate) fn lb_not_visible(t: &[u8], rows: &mut crate::port::Cells, el: i32) -
         return 0;
     }
     return 1;
-}
-pub(crate) fn lb_root(nodes: &mut crate::port::Cells, el: i32) -> i32 {
-    // 1 where element `el` is the root (`html`), whose `overflow` is
-    // the viewport's (css-overflow-3 3.3): the page.
-    if node_at(nodes, el, nf_tag()) == tag_html() {
-        return 1;
-    }
-    return 0;
 }
 pub(crate) fn lb_inside(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, b: i32, el: i32) -> i32 {
     if (lb_not_visible(t, rows, el) == 1) && (ut_overflow_moved(nodes, t, rows, el) == 0) {

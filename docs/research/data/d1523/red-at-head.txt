@@ -1,0 +1,85 @@
+D1523/D1524 fixtures, main b9e34c31 (before) and this change (after): a Go probe
+(Engine.Project + DisplayList over gen/go), no-quirks documents, 400px x 200px pages,
+body and p margin 0; per page blue (B), red (R) and green (Gr) fills as x,y,w,h in px
+and each glyph run as G<baseline px>. `=` marks an unchanged row. The engine rows
+`D1523 ...`/`D1524 ...` use these bodies (LU there). The 100px row holding a 350px item
+(its own height) is still one page: parked, "What D1523 and D1524 leave" (b).
+
+<style>html,body{height:100%}body{display:flex;flex-direction:column}main{flex:1}</style><header class=r style="height:20px;flex-shrink:0"></header><main><div class=b style="height:150px"></div><div class=b style="height:150px"></div></main>
+  before 1 p0 [R0,0,400,20 B0,20,400,150 B0,170,400,150]
+  after  2 p0 [R0,0,400,20 B0,20,400,150 B0,170,400,30] p1 [B0,0,400,120]
+<style>html,body{height:100%}body{display:flex;flex-direction:column}main{flex:1}</style><header class=r style="height:20px"></header><main><div class=b style="height:150px"></div><div class=b style="height:150px"></div></main>
+  before 1 p0 [R0,0,400,0 B0,0,400,150 B0,150,400,150]
+  after  2 p0 [R0,0,400,0 B0,0,400,150 B0,150,400,50] p1 [B0,0,400,100]
+<style>html,body{height:100%}body{display:flex;flex-direction:column}main{flex:1}</style><header class=r style="height:20px;flex-shrink:0"></header><main><div class=b style="height:150px"></div><div class=b style="height:150px"></div></main><footer class=r style="height:20px;flex-shrink:0"></footer>
+  before 1 p0 [R0,0,400,20 B0,20,400,150 B0,170,400,150 R0,320,400,20]
+  after  2 p0 [R0,0,400,20 B0,20,400,150 B0,170,400,30] p1 [B0,0,400,120 R0,120,400,20]
+<style>html,body{height:100%}body{display:flex;flex-direction:column}main{flex:1}</style><header class=r style="height:20px;flex-shrink:0"></header><main><div class=b style="height:500px"></div></main>
+  before 1 p0 [R0,0,400,20 B0,20,400,500]
+  after  3 p0 [R0,0,400,20 B0,20,400,180] p1 [B0,0,400,200] p2 [B0,0,400,120]
+<style>html,body{height:100%}body{display:flex;flex-direction:column}main{flex:1}</style><header class=r style="height:20px;flex-shrink:0"></header><main><p>one</p><div style="height:250px"></div><p>two</p></main>
+  before 1 p0 [R0,0,400,20 G34 G302]
+  after  2 p0 [R0,0,400,20 G34] p1 [G102]
+<div style="height:100px;display:flow-root"><div class=b style="height:350px"></div></div><p>x</p>
+  before 1 p0 [B0,0,400,350 G114]
+  after  2 p0 [B0,0,400,200 G114] p1 [B0,0,400,150]
+<div style="display:flow-root"><div style="height:100px"><div class=b style="height:350px"></div></div></div><p>x</p>
+  before 1 p0 [B0,0,400,350 G114]
+  after  2 p0 [B0,0,400,200 G114] p1 [B0,0,400,150]
+<div style="height:100px;display:flex;flex-direction:column"><div class=b style="height:350px;flex-shrink:0"></div><div class=r style="height:10px;flex-shrink:0"></div></div><p>x</p>
+  before 1 p0 [B0,0,400,350 R0,350,400,10 G114]
+  after  2 p0 [B0,0,400,350 G114] p1 [B0,-200,400,350 R0,150,400,10]
+<div style="height:100px;display:flex;flex-direction:column;background:green"><div style="height:50px;flex-shrink:0"><div class=b style="height:350px"></div></div></div><p>x</p>
+  before 1 p0 [Gr0,0,400,100 B0,0,400,350 G114]
+  after  2 p0 [Gr0,0,400,100 B0,0,400,200 G114] p1 [Gr0,0,400,0 B0,0,400,150]
+<div style="height:100px;display:flex"><div class=b style="height:350px;width:50px"></div><div class=r style="width:50px"></div></div><p>x</p>
+  = 1 p0 [B0,0,50,350 R50,0,50,100 G114]
+<div style="height:100px;display:flex;background:green"><div style="width:50px"><div class=b style="height:350px"></div></div><div class=r style="width:50px;height:20px"></div></div><p>x</p>
+  before 1 p0 [Gr0,0,400,100 B0,0,50,350 R50,0,50,20 G114]
+  after  2 p0 [Gr0,0,400,100 B0,0,50,200 R50,0,50,20 G114] p1 [Gr0,0,400,0 B0,0,50,150 R50,0,50,0]
+<div style="height:100px;display:flow-root;overflow:hidden"><div class=b style="height:350px"></div></div><p>x</p>
+  = 1 p0 [B0,0,400,350 G114]
+<div style="height:100px"><div class=b style="height:350px"></div></div><p>x</p>
+  = 2 p0 [B0,0,400,200 G114] p1 [B0,0,400,150]
+<div style="height:100px;display:flex;flex-direction:column"><div class=r style="height:20px"></div><div style="flex:1;overflow:auto"><div class=b style="height:150px"></div></div></div>
+  before 1 p0 [R0,0,400,0 B0,0,400,150]
+  after  1 p0 [R0,0,400,20 B0,20,400,150]
+<div style="height:100px;display:flex;flex-direction:column"><div class=r style="height:20px"></div><div style="flex:1;overflow:hidden"><div class=b style="height:150px"></div></div></div>
+  before 1 p0 [R0,0,400,0 B0,0,400,150]
+  after  1 p0 [R0,0,400,20 B0,20,400,150]
+<div style="height:100px;display:flex;flex-direction:column"><div class=r style="height:20px"></div><div style="flex:1"><div class=b style="height:150px"></div></div></div>
+  = 1 p0 [R0,0,400,0 B0,0,400,150]
+<div style="height:100px;display:flex;flex-direction:column"><div class=r style="height:20px"></div><div style="flex:1;overflow:clip"><div class=b style="height:150px"></div></div></div>
+  = 1 p0 [R0,0,400,0 B0,0,400,150]
+<style>html{overflow:hidden}body{height:100%;overflow:hidden}</style><div class=b style="height:150px"></div><div class=r style="height:150px"></div><div class=b style="height:150px"></div>
+  before 3 p0 [B0,0,400,150 R0,150,400,150 B0,300,400,150] p1 [B0,-200,400,150 R0,-50,400,150 B0,100,400,150] p2 [B0,-400,400,150 R0,-250,400,150 B0,-100,400,150]
+  after  3 p0 [B0,0,400,150 R0,150,400,50] p1 [R0,0,400,100 B0,100,400,100] p2 [B0,0,400,50]
+<div><div style="height:100%;overflow:hidden"><div class=b style="height:350px"></div></div></div><p>x</p>
+  before 2 p0 [B0,0,400,350] p1 [B0,-200,400,350 G164]
+  after  2 p0 [B0,0,400,200] p1 [B0,0,400,150 G164]
+<style>html{height:100%}body{height:100%;overflow:hidden}</style><div class=b style="height:150px"></div><div class=r style="height:150px"></div><div class=b style="height:150px"></div>
+  = 3 p0 [B0,0,400,150 R0,150,400,50] p1 [R0,0,400,100 B0,100,400,100] p2 [B0,0,400,50]
+<div style="height:300px"><div style="height:100%;overflow:hidden"><div class=b style="height:350px"></div></div></div><p>x</p>
+  = 2 p0 [B0,0,400,350] p1 [B0,-200,400,350 G114]
+<style>html{overflow:hidden}body{height:100%;overflow:hidden;font:20px/30px sans-serif}</style>l01<br>l02<br>l03<br>l04<br>l05<br>l06<br>l07<br>l08<br>l09<br>l10<br>l11<br>l12<br>l13
+  before 2 p0 [G21 G51 G81 G111 G141 G171 G201] p1 [G1 G31 G61 G91 G121 G151 G181]
+  after  3 p0 [G21 G51 G81 G111 G141 G171] p1 [G21 G51 G81 G111 G141] p2 [G21 G51]
+
+Chrome (local headless, --print-to-pdf, 400px x 200px pages, the same bodies; vertical colour runs at x=10/75 px, 96 dpi):
+  shell1: p-1: x10[R0-20 B20-200] x75[R0-20 B20-200] p-2: x10[B0-120 ] x75[B0-120 ] 
+  shell2: p-1: x10[B0-200] x75[B0-200] p-2: x10[B0-100 ] x75[B0-100 ] 
+  shellfoot: p-1: x10[R0-20 B20-200] x75[R0-20 B20-200] p-2: x10[B0-120 R120-140 ] x75[B0-120 R120-140 ] 
+  flowroot: p-1: x10[B0-200] x75[B0-200] p-2: x10[B0-150 ] x75[B0-150 ] 
+  colshrink: p-1: x10[B0-200] x75[B0-200] p-2: x10[B0-150 R150-160 ] x75[B0-150 R150-160 ] 
+  row: p-1: x10[B0-200] x75[R0-100 ] p-2: x10[B0-150 ] x75[] 
+  rowgreen: p-1: x10[B0-200] x75[R0-20 G20-100 ] p-2: x10[B0-150 ] x75[] 
+  scrollitem: p-1: x10[R0-20 B20-100 ] x75[R0-20 B20-100 ] 
+  pctauto: p-1: x10[B0-150 R150-200] x75[B0-150 R150-200] p-2: x10[R0-100 B100-200] x75[R0-100 B100-200] p-3: x10[B0-50 ] x75[B0-50 ] 
+  gridshell: p-1: x10[R0-20 B20-200] x75[R0-20 B20-200] p-2: x10[B0-120 ] x75[B0-120 ] 
+  gridshell0: p-1: x10[R0-20 B20-200] x75[R0-20 B20-200] p-2: x10[B0-120 ] x75[B0-120 ] 
+  grid: p-1: x10[B0-200] x75[B0-200] p-2: x10[B0-150 ] x75[B0-150 ] 
+  The 'x' paragraph after the 100px boxes (flowroot, colshrink, row): page 1, top 102px (pdftotext -bbox).
+  Cases: shell1/shell2/shellfoot the flex shell (header flex-shrink 0 / 1 / with a footer), flowroot,
+  colshrink (100px column, 350px flex-shrink:0 item, 10px red after: nome slices the item, same pixels),
+  row (100px row, 350px item: nome still 1 page, parked (b)), rowgreen, scrollitem (D1524: 20px header,
+  80px scroll item), pctauto (D1524 (c)), gridshell/gridshell0/grid (parked (a): nome 1 page).

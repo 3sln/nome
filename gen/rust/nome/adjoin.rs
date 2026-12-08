@@ -5,7 +5,7 @@ use crate::nome::boxtree::*;
 use crate::nome::wm::*;
 
 pub fn af_stride() -> i32 {
-    return 13;
+    return 14;
 }
 pub fn af_flow() -> i32 {
     return 0;
@@ -45,6 +45,9 @@ pub fn af_clear() -> i32 {
 }
 pub fn af_dir() -> i32 {
     return 12;
+}
+pub fn af_overflow() -> i32 {
+    return 13;
 }
 pub fn af_count(facts: &mut crate::port::Cells) -> i32 {
     return crate::port::cells_len(facts) / af_stride();
@@ -94,6 +97,7 @@ pub fn af_push(mut facts: &mut crate::port::Cells, flow: i32, block: i32, bfc: i
     crate::port::cells_push(facts, root);
     crate::port::cells_push(facts, clear);
     crate::port::cells_push(facts, wm_ltr());
+    crate::port::cells_push(facts, 0);
     return row;
 }
 pub fn aj_eligible(facts: &mut crate::port::Cells, r#box: i32) -> i32 {

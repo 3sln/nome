@@ -19,6 +19,47 @@ public static class Layoutbreak {
         }
         return Breaks.BkValueSpan(t, nome.Port.CellsAt(rows, row), nome.Port.CellsAt(rows, row) + nome.Port.CellsAt(rows, row + 1));
     }
+    internal static int LbRoot(nome.Port.Cells nodes, int el) {
+        // 1 where element `el` is the root (`html`), whose `overflow` is
+        // the viewport's (css-overflow-3 3.3): the page.
+        if (Dom.NodeAt(nodes, el, Dom.NfTag()) == Tags.TagHtml()) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int LbPctAuto(nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, int el, int slot) {
+        // 1 where element `el`'s block size `slot` holds a percentage that
+        // resolves against an `auto` height, so it behaves as `auto`.
+        int at = el;
+        int depth = 0;
+        while (depth < 256) {
+            if (Usedtext.UtHasByte(t, rows, at, slot, 37) == 0) {
+                return 0;
+            }
+            if (LbRoot(nodes, at) == 1) {
+                return 0;
+            }
+            if (Usedtext.UtWord(t, rows, at, Usedtext.UsPosition(), Kwtable.KwtOutOfFlow()) >= 0) {
+                return 0;
+            }
+            int up = Dom.NodeAt(nodes, at, Dom.NfParent());
+            if (up < 0) {
+                return 0;
+            }
+            if (Dom.NodeAt(nodes, up, Dom.NfKind()) != Dom.NkElement()) {
+                return 0;
+            }
+            if (Usedtext.UtWord(t, rows, up, Usedtext.UsDisplay(), Kwtable.KwtFlexOrGrid()) >= 0) {
+                return 0;
+            }
+            if ((Usedtext.UtBlank(t, rows, up, slot) == 1) || (Usedtext.UtWord(t, rows, up, slot, Kwtable.KwtLayoutWord()) == 0)) {
+                return 1;
+            }
+            at = up;
+            depth += 1;
+        }
+        return 0;
+    }
     internal static int LbMonolith(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, int b) {
         int el = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
         int slot = Usedtext.UsHeight();
@@ -32,6 +73,9 @@ public static class Layoutbreak {
             if ((Usedtext.UtBlank(t, rows, el, slot) == 1) || (Usedtext.UtWord(t, rows, el, slot, Kwtable.KwtLayoutWord()) == 0)) {
                 return -1173002;
             }
+            if (LbPctAuto(nodes, t, rows, el, slot) == 1) {
+                return -1173002;
+            }
         }
         return -1173001;
     }
@@ -43,14 +87,6 @@ public static class Layoutbreak {
             return 0;
         }
         return 1;
-    }
-    internal static int LbRoot(nome.Port.Cells nodes, int el) {
-        // 1 where element `el` is the root (`html`), whose `overflow` is
-        // the viewport's (css-overflow-3 3.3): the page.
-        if (Dom.NodeAt(nodes, el, Dom.NfTag()) == Tags.TagHtml()) {
-            return 1;
-        }
-        return 0;
     }
     internal static int LbInside(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, int b, int el) {
         if ((LbNotVisible(t, rows, el) == 1) && (Usedtext.UtOverflowMoved(nodes, t, rows, el) == 0)) {

@@ -18,10 +18,10 @@
             [nome.wspace :refer [ws-collapses ws-keeps-breaks]]
             [nome.textfaces :refer [tf-box-parents tf-ancestor-el]]
             [nome.usedtext :refer [ut-at ut-integer ut-box-decoration-break us-break-before
-                                   us-break-after us-break-inside us-orphans us-widows us-height us-width ut-word ut-blank ut-writing-mode ut-white-space us-overflow-y ut-overflow-moved
+                                   us-break-after us-break-inside us-orphans us-widows us-height us-width ut-word ut-blank ut-has-byte us-position us-display ut-writing-mode ut-white-space us-overflow-y ut-overflow-moved
                                    ut-page-float-reference ut-page-float-edge ut-sparse-count us-float-reference
                                    us-float ut-float-eligible ut-from ut-to us-caption-page ut-float-defer]]
-            [nome.kwtable :refer [kwt-layout-word kwt-overflow kwt-page-float-edge kwt-caption-page
+            [nome.kwtable :refer [kwt-layout-word kwt-overflow kwt-out-of-flow kwt-flex-or-grid kwt-page-float-edge kwt-caption-page
                                   kwt-text-align kw-index kw-trim-left kw-trim-right]]
             [nome.wm :refer [wm-horizontal-tb]]
             [nome.breaks :refer [bk-auto bk-slice bk-value-span]]
@@ -38,12 +38,51 @@
     (return (bk-value-span t (cells-at rows row)
                             (+ (cells-at rows row) (cells-at rows (+ row 1)))))))
 
+(defn ^I32 lb-root [^Cells nodes ^I32 el]
+  (comment "1 where element `el` is the root (`html`), whose `overflow` is")
+  (comment "the viewport's (css-overflow-3 3.3): the page.")
+  (if (== (node-at nodes el (nf-tag)) (tag-html)) (return 1))
+  (return 0))
+
+;; D1524: A PERCENTAGE OF AN `auto` HEIGHT IS NOT DEFINITE (CSS 2.1 10.5:
+;; where the containing block's height is not specified explicitly and the
+;; element is not absolutely positioned, the percentage computes to `auto`;
+;; css-sizing-3 5.2.1b, `behaves as auto`). `lb-monolith` took any non-`auto`
+;; value as a definite size, so `html { overflow: hidden } body { height:
+;; 100%; overflow: hidden }` -- the root's height `auto` -- made the body a
+;; monolithic box, sliced (D1513) where its content should break; layout itself
+;; already sized it by its content, so the slice only cut lines at the band.
+;; The walk goes up the containing blocks while each height is a percentage:
+;; an `auto` one (or none) makes it indefinite; a length, the root's (against
+;; the page, the initial containing block), an absolutely positioned box's, or
+;; a flex or grid item's (its container's size or grid area, css-flexbox-1
+;; 9.8, css-grid-1 11) keeps it as before.
+(defn ^I32 lb-pct-auto [^Cells nodes ^Blob t ^Cells rows ^I32 el ^I32 slot]
+  (comment "1 where element `el`'s block size `slot` holds a percentage that")
+  (comment "resolves against an `auto` height, so it behaves as `auto`.")
+  (let [^:mut ^I32 at el ^:mut ^I32 depth 0]
+    (while (< depth 256)
+      (do (if (== (ut-has-byte t rows at slot 37) 0) (return 0))
+          (if (== (lb-root nodes at) 1) (return 0))
+          (if (>= (ut-word t rows at (us-position) (kwt-out-of-flow)) 0) (return 0))
+          (let [^I32 up (node-at nodes at (nf-parent))]
+            (if (< up 0) (return 0))
+            (if (!= (node-at nodes up (nf-kind)) (nk-element)) (return 0))
+            (if (>= (ut-word t rows up (us-display) (kwt-flex-or-grid)) 0) (return 0))
+            (if (or (== (ut-blank t rows up slot) 1)
+                    (== (ut-word t rows up slot (kwt-layout-word)) 0))
+              (return 1))
+            (set at up))
+          (set depth (+ depth 1))))
+    (return 0)))
+
 (defn ^I32 lb-monolith [^Cells boxes ^Cells nodes ^Blob t ^Cells rows ^I32 b]
   (let [^I32 el (bx-at boxes b (bf-el)) ^:mut ^I32 slot (us-height)]
     (if (< el 0) (return -1173002))
     (if (== (node-at nodes el (nf-kind)) (nk-element))
       (do (if (> (ut-writing-mode t rows el) (wm-horizontal-tb)) (set slot (us-width)))
-          (if (or (== (ut-blank t rows el slot) 1) (== (ut-word t rows el slot (kwt-layout-word)) 0)) (return -1173002))))
+          (if (or (== (ut-blank t rows el slot) 1) (== (ut-word t rows el slot (kwt-layout-word)) 0)) (return -1173002))
+          (if (== (lb-pct-auto nodes t rows el slot) 1) (return -1173002))))
     (return -1173001)))
 
 ;; D1218: `overflow: clip` with a definite height is MONOLITHIC (css-break-3
@@ -72,12 +111,6 @@
   (if (== (ut-blank t rows el (us-overflow-y)) 1) (return 0))
   (if (== (ut-word t rows el (us-overflow-y) (kwt-overflow)) 0) (return 0))
   (return 1))
-
-(defn ^I32 lb-root [^Cells nodes ^I32 el]
-  (comment "1 where element `el` is the root (`html`), whose `overflow` is")
-  (comment "the viewport's (css-overflow-3 3.3): the page.")
-  (if (== (node-at nodes el (nf-tag)) (tag-html)) (return 1))
-  (return 0))
 
 (defn ^I32 lb-inside [^Cells boxes ^Cells nodes ^Blob t ^Cells rows ^I32 b
                       ^I32 el]

@@ -35,7 +35,7 @@
             [nome.paintfill :refer [pf-image-width pf-image-height pf-natural]]
             [nome.lu :refer [lu-from-px lu-scale]]
             [nome.geom :refer [gm-block-size gm-inline-size]]
-            [nome.adjoin :refer [af-push af-set af-at af-dir af-bfc af-flow aj-new-bfc af-height-auto af-height-zero af-stride]]
+            [nome.adjoin :refer [af-push af-set af-at af-dir af-overflow af-bfc af-flow aj-new-bfc af-height-auto af-height-zero af-stride]]
             [nome.usedtext :refer [ut-text-orientation ut-clamp-continue us-visibility ut-legacy-flexbox ut-container-type ut-word ut-from ut-to ut-blank ut-has-byte
                                    us-min-height us-min-width us-max-width ut-integer ut-writer ut-flex-align ut-items-align
                                    us-flex-grow us-flex-shrink us-flex-basis
@@ -100,7 +100,7 @@
                                     ca-stretch ca-space-between
                                     ca-space-around ca-space-evenly]]
             [nome.multicol :refer [mu-auto mu-is-multicol]]
-            [nome.stacking :refer [sk-independent sk-size-contained]]
+            [nome.stacking :refer [sk-independent sk-size-contained sk-box-contain sk-paint]]
             [nome.pagecol :refer [pc-balance-last pc-auto pc-balance-all]]
             [nome.display :refer [ot-contents it-flow it-flow-root it-flex it-grid it-table ot-inline it-table-row it-table-column-group it-table-cell it-table-caption
                                   ot-block ot-none dp-parse dp-inner dp-size
@@ -121,7 +121,7 @@
             [nome.round :refer [rd-rel-offset]]
             [nome.positioned :refer [po-auto]]
             [kin.lang :refer [defn return let set while if do comment quot rem
-                              + - * < > <= >= == != and or bit-or]]))
+                              + - * < > <= >= == != and or bit-or bit-and]]))
 
 (defn ^I32 lo-word [^Blob t ^Cells rows ^I32 el ^I32 slot]
   (comment "Which `kwt-layout-word` a slot's whole answer is -- 0 `auto`,")
@@ -1014,7 +1014,17 @@
                 (set bfc 1)))
             (let [^I32 frow (af-push facts flow block bfc top-edge bottom-edge
                                      hauto hzero 1 0 0 isroot clear)]
-              (af-set facts frow (af-dir) (lo-dir wmd el))))))))
+              (af-set facts frow (af-dir) (lo-dir wmd el))
+              (comment "D1523: the used `overflow` layout reads (`af-overflow`):")
+              (comment "a scroll container, a box that clips, or `visible` -- the")
+              (comment "root's is the viewport's and a propagated body's went there.")
+              (if (== isroot 0)
+                (if (== scrolls 1)
+                  (af-set facts frow (af-overflow) 1)
+                  (if (or (== (ut-word t rows el (us-overflow-x) (kwt-overflow)) 1)
+                          (or (== (ut-word t rows el (us-overflow-y) (kwt-overflow)) 1)
+                              (== (bit-and (sk-box-contain boxes t rows b) (sk-paint)) (sk-paint))))
+                    (af-set facts frow (af-overflow) 2))))))))))
   (return 0))
 
 (defn ^I32 lo-picture-deferred [^Blob t ^Cells rows ^Cells lens ^I32 el]

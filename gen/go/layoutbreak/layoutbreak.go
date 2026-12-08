@@ -41,6 +41,49 @@ func lbValue(t []byte, rows *port.Cells, el int32, slot int32) int32 {
 	return breaks.BkValueSpan(t, rowsV[row], rowsV[row]+rowsV[row+1])
 }
 
+func lbRoot(nodes *port.Cells, el int32) int32 {
+	// 1 where element `el` is the root (`html`), whose `overflow` is
+	// the viewport's (css-overflow-3 3.3): the page.
+	if dom.NodeAt(nodes, el, dom.NfTag()) == tags.TagHtml() {
+		return 1
+	}
+	return 0
+}
+
+func lbPctAuto(nodes *port.Cells, t []byte, rows *port.Cells, el int32, slot int32) int32 {
+	// 1 where element `el`'s block size `slot` holds a percentage that
+	// resolves against an `auto` height, so it behaves as `auto`.
+	var at int32 = el
+	var depth int32 = 0
+	for depth < 256 {
+		if usedtext.UtHasByte(t, rows, at, slot, 37) == 0 {
+			return 0
+		}
+		if lbRoot(nodes, at) == 1 {
+			return 0
+		}
+		if usedtext.UtWord(t, rows, at, usedtext.UsPosition(), kwtable.KwtOutOfFlow()) >= 0 {
+			return 0
+		}
+		var up int32 = dom.NodeAt(nodes, at, dom.NfParent())
+		if up < 0 {
+			return 0
+		}
+		if dom.NodeAt(nodes, up, dom.NfKind()) != dom.NkElement() {
+			return 0
+		}
+		if usedtext.UtWord(t, rows, up, usedtext.UsDisplay(), kwtable.KwtFlexOrGrid()) >= 0 {
+			return 0
+		}
+		if (usedtext.UtBlank(t, rows, up, slot) == 1) || (usedtext.UtWord(t, rows, up, slot, kwtable.KwtLayoutWord()) == 0) {
+			return 1
+		}
+		at = up
+		depth += 1
+	}
+	return 0
+}
+
 func lbMonolith(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, b int32) int32 {
 	var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
 	var slot int32 = usedtext.UsHeight()
@@ -52,6 +95,9 @@ func lbMonolith(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells
 			slot = usedtext.UsWidth()
 		}
 		if (usedtext.UtBlank(t, rows, el, slot) == 1) || (usedtext.UtWord(t, rows, el, slot, kwtable.KwtLayoutWord()) == 0) {
+			return -1173002
+		}
+		if lbPctAuto(nodes, t, rows, el, slot) == 1 {
 			return -1173002
 		}
 	}
@@ -66,15 +112,6 @@ func lbNotVisible(t []byte, rows *port.Cells, el int32) int32 {
 		return 0
 	}
 	return 1
-}
-
-func lbRoot(nodes *port.Cells, el int32) int32 {
-	// 1 where element `el` is the root (`html`), whose `overflow` is
-	// the viewport's (css-overflow-3 3.3): the page.
-	if dom.NodeAt(nodes, el, dom.NfTag()) == tags.TagHtml() {
-		return 1
-	}
-	return 0
 }
 
 func lbInside(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, b int32, el int32) int32 {

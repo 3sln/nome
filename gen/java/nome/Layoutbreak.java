@@ -19,6 +19,47 @@ public final class Layoutbreak {
         }
         return Breaks.bkValueSpan(t, nome.Port.cellsAt(rows, row), nome.Port.cellsAt(rows, row) + nome.Port.cellsAt(rows, row + 1));
     }
+    public static int lbRoot(nome.Port.Cells nodes, int el) {
+        // 1 where element `el` is the root (`html`), whose `overflow` is
+        // the viewport's (css-overflow-3 3.3): the page.
+        if (Dom.nodeAt(nodes, el, Dom.nfTag()) == Tags.tagHtml()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int lbPctAuto(nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, int el, int slot) {
+        // 1 where element `el`'s block size `slot` holds a percentage that
+        // resolves against an `auto` height, so it behaves as `auto`.
+        int at = el;
+        int depth = 0;
+        while (depth < 256) {
+            if (Usedtext.utHasByte(t, rows, at, slot, 37) == 0) {
+                return 0;
+            }
+            if (lbRoot(nodes, at) == 1) {
+                return 0;
+            }
+            if (Usedtext.utWord(t, rows, at, Usedtext.usPosition(), Kwtable.kwtOutOfFlow()) >= 0) {
+                return 0;
+            }
+            int up = Dom.nodeAt(nodes, at, Dom.nfParent());
+            if (up < 0) {
+                return 0;
+            }
+            if (Dom.nodeAt(nodes, up, Dom.nfKind()) != Dom.nkElement()) {
+                return 0;
+            }
+            if (Usedtext.utWord(t, rows, up, Usedtext.usDisplay(), Kwtable.kwtFlexOrGrid()) >= 0) {
+                return 0;
+            }
+            if ((Usedtext.utBlank(t, rows, up, slot) == 1) || (Usedtext.utWord(t, rows, up, slot, Kwtable.kwtLayoutWord()) == 0)) {
+                return 1;
+            }
+            at = up;
+            depth += 1;
+        }
+        return 0;
+    }
     public static int lbMonolith(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, int b) {
         int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
         int slot = Usedtext.usHeight();
@@ -32,6 +73,9 @@ public final class Layoutbreak {
             if ((Usedtext.utBlank(t, rows, el, slot) == 1) || (Usedtext.utWord(t, rows, el, slot, Kwtable.kwtLayoutWord()) == 0)) {
                 return -1173002;
             }
+            if (lbPctAuto(nodes, t, rows, el, slot) == 1) {
+                return -1173002;
+            }
         }
         return -1173001;
     }
@@ -43,14 +87,6 @@ public final class Layoutbreak {
             return 0;
         }
         return 1;
-    }
-    public static int lbRoot(nome.Port.Cells nodes, int el) {
-        // 1 where element `el` is the root (`html`), whose `overflow` is
-        // the viewport's (css-overflow-3 3.3): the page.
-        if (Dom.nodeAt(nodes, el, Dom.nfTag()) == Tags.tagHtml()) {
-            return 1;
-        }
-        return 0;
     }
     public static int lbInside(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, int b, int el) {
         if ((lbNotVisible(t, rows, el) == 1) && (Usedtext.utOverflowMoved(nodes, t, rows, el) == 0)) {

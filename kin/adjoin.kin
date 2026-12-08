@@ -31,7 +31,7 @@
 
 ;; --------------------------------------------------------------- the facts
 
-(defn ^:pub ^I32 af-stride [] (return 13))
+(defn ^:pub ^I32 af-stride [] (return 14))
 
 ;; IN-FLOW is not one property. 8.3.1's own note list says margins of floats
 ;; and of absolutely positioned boxes do not collapse, and both are "not in
@@ -90,6 +90,17 @@
 ;; `af-set` once it knows the box's own computed value, the same way a late
 ;; percentage height does (D883).
 (defn ^:pub ^I32 af-dir [] (return 12))
+;; THE BOX'S USED `overflow` AS LAYOUT NEEDS IT (D1523): 0 `visible` in both
+;; axes (or a root's or a propagated body's, whose value went to the viewport,
+;; css-overflow-3 3.3), 1 a SCROLL CONTAINER (`hidden`, `auto` or `scroll` on
+;; either axis), 2 a box that clips without scrolling (`clip` on either axis,
+;; or `contain: paint`). `af-bfc` cannot say it: a `flow-root`, a flex or grid
+;; item, a flex or grid container establish a context with `visible` overflow,
+;; which is a parallel flow across fragmentainers (css-break-3 2.1) as any
+;; block's is, and a scroll container's automatic minimum size is nought
+;; (css-flexbox-1 4.5) where a `visible` one's is its content's. `af-push`
+;; writes 0; the cascade's caller corrects it with `af-set`.
+(defn ^:pub ^I32 af-overflow [] (return 13))
 
 (defn ^:pub ^I32 af-count [^Cells facts]
   (return (quot (cells-len facts) (af-stride))))
@@ -139,6 +150,7 @@
     (cells-push facts root)
     (cells-push facts clear)
     (cells-push facts (wm-ltr))
+    (cells-push facts 0)
     (return row)))
 
 ;; ------------------------------------------------- the first of three tests

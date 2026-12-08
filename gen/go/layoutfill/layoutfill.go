@@ -1163,6 +1163,16 @@ func loFactsRow(boxes *port.Cells, nodes *port.Cells, source *port.Cells, presen
 	}
 	var frow int32 = adjoin.AfPush(facts, flow, block, bfc, topEdge, bottomEdge, hauto, hzero, 1, 0, 0, isroot, clear)
 	adjoin.AfSet(facts, frow, adjoin.AfDir(), LoDir(wmd, el))
+	// D1523: the used `overflow` layout reads (`af-overflow`):
+	// a scroll container, a box that clips, or `visible` -- the
+	// root's is the viewport's and a propagated body's went there.
+	if isroot == 0 {
+		if scrolls == 1 {
+			adjoin.AfSet(facts, frow, adjoin.AfOverflow(), 1)
+		} else if (usedtext.UtWord(t, rows, el, usedtext.UsOverflowX(), kwtable.KwtOverflow()) == 1) || ((usedtext.UtWord(t, rows, el, usedtext.UsOverflowY(), kwtable.KwtOverflow()) == 1) || ((stacking.SkBoxContain(boxes, t, rows, b) & stacking.SkPaint()) == stacking.SkPaint())) {
+			adjoin.AfSet(facts, frow, adjoin.AfOverflow(), 2)
+		}
+	}
 	return 0
 }
 

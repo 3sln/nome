@@ -1092,6 +1092,16 @@ public final class Layoutfill {
         }
         int frow = Adjoin.afPush(facts, flow, block, bfc, topEdge, bottomEdge, hauto, hzero, 1, 0, 0, isroot, clear);
         Adjoin.afSet(facts, frow, Adjoin.afDir(), loDir(wmd, el));
+        // D1523: the used `overflow` layout reads (`af-overflow`):
+        // a scroll container, a box that clips, or `visible` -- the
+        // root's is the viewport's and a propagated body's went there.
+        if (isroot == 0) {
+            if (scrolls == 1) {
+                Adjoin.afSet(facts, frow, Adjoin.afOverflow(), 1);
+            } else if ((Usedtext.utWord(t, rows, el, Usedtext.usOverflowX(), Kwtable.kwtOverflow()) == 1) || ((Usedtext.utWord(t, rows, el, Usedtext.usOverflowY(), Kwtable.kwtOverflow()) == 1) || ((Stacking.skBoxContain(boxes, t, rows, b) & Stacking.skPaint()) == Stacking.skPaint()))) {
+                Adjoin.afSet(facts, frow, Adjoin.afOverflow(), 2);
+            }
+        }
         return 0;
     }
     public static int loPictureDeferred(byte[] t, nome.Port.Cells rows, nome.Port.Cells lens, int el) {

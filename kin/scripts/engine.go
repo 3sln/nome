@@ -2667,6 +2667,84 @@ func main() {
         check("D1519 tagged: the cut line is structure on one page, an artifact on the other",marks(lines(13,"30px","height:400px")),"13 marked 1 artifact")
     }
 
+    // D1523 (B25, "What D1518 and D1519 leave" (a)): A FORMATTING-CONTEXT
+    // ROOT'S `visible` OVERFLOW FLOWS ON (css-break-3 2.1: content overflowing
+    // a fixed-size box is a parallel flow that fragments; 4.1: only monolithic
+    // content -- scrollable, clipped -- is kept whole). A definite-height
+    // `flow-root`, column or row flex container drew its content whole past the
+    // page's foot and made no page for the rest; the FLEX APP SHELL (`html, body
+    // { height: 100% } body { display: flex; flex-direction: column } main {
+    // flex: 1 }`, no `overflow` anywhere) printed one page. Now the content past
+    // the page breaks there and continues at the next page's top, the box ends
+    // where its height does and what follows it keeps its place (a paragraph
+    // after a 100px box at 100px on page one), and a spent box has no extent on
+    // the next page (a green column 0 tall there). Chrome (local headless,
+    // `--print-to-pdf`, the same documents) prints each on 2 pages with the
+    // same rectangles (the 500px `main` on 3). Controls: `overflow: hidden`
+    // still clips (one page); a plain block as before.
+    // D1524 (the same list's (b), (c)): A COLUMN FLEX ITEM THAT IS A SCROLL
+    // CONTAINER has an automatic minimum of nought (css-flexbox-1 4.5): `flex:
+    // 1; overflow: auto` (or `hidden`) beside a 20px header in a 100px column
+    // is 80px and the header 20px (it was 150px and the header 0); `visible`
+    // and `clip` are not scroll containers and keep the content minimum. A
+    // PERCENTAGE OF AN `auto` HEIGHT IS NOT DEFINITE for the monolithic test
+    // (CSS 2.1 10.5): `html { overflow: hidden } body { height: 100%; overflow:
+    // hidden }` -- the root's height `auto` -- breaks the body's content over
+    // three pages instead of slicing it (13 lines: 6, 5 and 2, `widows: 2`,
+    // where the slice cut the seventh); a percentage of a 300px parent is
+    // still definite (sliced).
+    {
+        e:=mustNome(nomeapi.New(nomeapi.NewConfig()))
+        hz:=nomeapi.Medium{Inline:25600,FirstRoom:12800,NextRoom:12800,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
+        shots:=func(head,body string) string {
+            d:=mustNome(e.Expand(`<!doctype html><style>body{margin:0}p{margin:0}.b{background:blue}.r{background:red}.g{background:green}`+head+`</style>`+body))
+            mustNome(d.Resolve(e));pr:=mustNome(e.Project(d,hz));all:=[]string{fmt.Sprint(pr.Pages())}
+            for pg:=int32(0);pg<pr.Pages();pg++ {
+                t:=port.NewCells();pr.DisplayList(e,d,pg,t);var out []string
+                for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
+                    op:=displaylist.DlOp(t,a)
+                    if op==displaylist.DlGlyphs() || op==29 {out=append(out,fmt.Sprint("G",displaylist.DlGlyphY(t,a,0)));continue}
+                    if op!=displaylist.DlFill() {continue}
+                    tag:="";c:=displaylist.DlFillColour(t,a)
+                    if c==-16776961 {tag="B"} else if c==-65536 {tag="R"} else if c==-16744448 {tag="Gr"} else {continue}
+                    p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
+                    for k:=int32(1);k<4;k++ {x,y:=port.CellsAt(t,p+2+k*2),port.CellsAt(t,p+3+k*2);if x<x0 {x0=x};if y<y0 {y0=y};if x>x1 {x1=x};if y>y1 {y1=y}}
+                    out=append(out,fmt.Sprint(tag,x0,",",y0,",",x1-x0,",",y1-y0))
+                }
+                all=append(all,fmt.Sprint("p",pg," [",strings.Join(out," "),"]"))
+            }
+            return strings.Join(all," ")
+        }
+        shell:="html,body{height:100%}body{display:flex;flex-direction:column}main{flex:1}"
+        hd:=`<header class=r style="height:20px;flex-shrink:0"></header>`
+        two:=`<div class=b style="height:150px"></div><div class=b style="height:150px"></div>`
+        tall:=`<div class=b style="height:350px"></div>`
+        check("D1523 the flex app shell breaks main's overflow onto page two",shots(shell,hd+`<main>`+two+`</main>`),"2 p0 [R0,0,25600,1280 B0,1280,25600,9600 B0,10880,25600,1920] p1 [B0,0,25600,7680]")
+        check("D1523 the flex app shell with a shrinking header (main's content minimum)",shots(shell,`<header class=r style="height:20px"></header><main>`+two+`</main>`),"2 p0 [R0,0,25600,0 B0,0,25600,9600 B0,9600,25600,3200] p1 [B0,0,25600,6400]")
+        check("D1523 the flex app shell: a footer past main's content follows it on page two",shots(shell,hd+`<main>`+two+`</main><footer class=r style="height:20px;flex-shrink:0"></footer>`),"2 p0 [R0,0,25600,1280 B0,1280,25600,9600 B0,10880,25600,1920] p1 [B0,0,25600,7680 R0,7680,25600,1280]")
+        check("D1523 the flex app shell: a 500px main over three pages",shots(shell,hd+`<main><div class=b style="height:500px"></div></main>`),"3 p0 [R0,0,25600,1280 B0,1280,25600,11520] p1 [B0,0,25600,12800] p2 [B0,0,25600,7680]")
+        check("D1523 the flex app shell: a paragraph past a 250px spacer is on page two",shots(shell,hd+`<main><p>one</p><div style="height:250px"></div><p>two</p></main>`),"2 p0 [R0,0,25600,1280 G2193] p1 [G6528]")
+        check("D1523 a 100px flow-root's overflow continues on page two, the paragraph after it at 100px",shots("",`<div style="height:100px;display:flow-root">`+tall+`</div><p>x</p>`),"2 p0 [B0,0,25600,12800 G7313] p1 [B0,0,25600,9600]")
+        check("D1523 a flow-root passes a child's overflow on",shots("",`<div style="display:flow-root"><div style="height:100px">`+tall+`</div></div><p>x</p>`),"2 p0 [B0,0,25600,12800 G7313] p1 [B0,0,25600,9600]")
+        check("D1523 a 100px column's flex-shrink:0 item is sliced over page two (no page holds it), the item after it there",shots("",`<div style="height:100px;display:flex;flex-direction:column"><div class=b style="height:350px;flex-shrink:0"></div><div class=r style="height:10px;flex-shrink:0"></div></div><p>x</p>`),"2 p0 [B0,0,25600,22400 G7313] p1 [B0,-12800,25600,22400 R0,9600,25600,640]")
+        check("D1523 a column's item overflow continues, the spent column 0 tall on page two",shots("",`<div style="height:100px;display:flex;flex-direction:column;background:green"><div style="height:50px;flex-shrink:0">`+tall+`</div></div><p>x</p>`),"2 p0 [Gr0,0,25600,6400 B0,0,25600,12800 G7313] p1 [Gr0,0,25600,0 B0,0,25600,9600]")
+        check("D1523 a row's item overflow continues, the spent row 0 tall on page two",shots("",`<div style="height:100px;display:flex;background:green"><div style="width:50px">`+tall+`</div><div class=r style="width:50px;height:20px"></div></div><p>x</p>`),"2 p0 [Gr0,0,25600,6400 B0,0,3200,12800 R3200,0,3200,1280 G7313] p1 [Gr0,0,25600,0 B0,0,3200,9600 R3200,0,3200,0]")
+        check("D1523 (control) an overflow:hidden flow-root still clips: one page",shots("",`<div style="height:100px;display:flow-root;overflow:hidden">`+tall+`</div><p>x</p>`),"1 p0 [B0,0,25600,22400 G7313]")
+        check("D1523 (control) a plain 100px block as before",shots("",`<div style="height:100px">`+tall+`</div><p>x</p>`),"2 p0 [B0,0,25600,12800 G7313] p1 [B0,0,25600,9600]")
+        col:=func(item string) string {return shots("",`<div style="height:100px;display:flex;flex-direction:column"><div class=r style="height:20px"></div><div style="flex:1;`+item+`"><div class=b style="height:150px"></div></div></div>`)}
+        check("D1524 a column's overflow:auto item has no content minimum: 80px beside a 20px header",col("overflow:auto"),"1 p0 [R0,0,25600,1280 B0,1280,25600,9600]")
+        check("D1524 and an overflow:hidden one",col("overflow:hidden"),"1 p0 [R0,0,25600,1280 B0,1280,25600,9600]")
+        check("D1524 (control) a visible item keeps its content minimum: the header shrinks to 0",col(""),"1 p0 [R0,0,25600,0 B0,0,25600,9600]")
+        check("D1524 (control) so does an overflow:clip one (not a scroll container)",col("overflow:clip"),"1 p0 [R0,0,25600,0 B0,0,25600,9600]")
+        three:=`<div class=b style="height:150px"></div><div class=r style="height:150px"></div><div class=b style="height:150px"></div>`
+        check("D1524 a body 100% of an auto root is not definite: its overflow:hidden content breaks",shots("html{overflow:hidden}body{height:100%;overflow:hidden}",three),"3 p0 [B0,0,25600,9600 R0,9600,25600,3200] p1 [R0,0,25600,6400 B0,6400,25600,6400] p2 [B0,0,25600,3200]")
+        check("D1524 and its lines break where the slice cut one",shots("html{overflow:hidden}body{height:100%;overflow:hidden;font:20px/30px sans-serif}","l01<br>l02<br>l03<br>l04<br>l05<br>l06<br>l07<br>l08<br>l09<br>l10<br>l11<br>l12<br>l13"),"3 p0 [G1404 G3324 G5244 G7164 G9084 G11004] p1 [G1404 G3324 G5244 G7164 G9084] p2 [G1404 G3324]")
+        check("D1524 a 100% box in an auto block breaks",shots("",`<div><div style="height:100%;overflow:hidden">`+tall+`</div></div><p>x</p>`),"2 p0 [B0,0,25600,12800] p1 [B0,0,25600,9600 G10513]")
+        check("D1524 (control) 100% of a 100% root is definite (the page): the body clips to one page",shots("html{height:100%;overflow:hidden}body{height:100%;overflow:hidden}",three),"1 p0 [B0,0,25600,9600 R0,9600,25600,9600 B0,19200,25600,9600]")
+        check("D1524 (control) a grid item's percentage is of its grid area: sliced",shots("",`<div style="display:grid"><div style="height:100%;overflow:hidden">`+tall+`</div></div><p>x</p>`),"2 p0 [B0,0,25600,22400] p1 [B0,-12800,25600,22400 G10513]")
+        check("D1524 (control) 100% of a 300px parent is definite: sliced",shots("",`<div style="height:300px"><div style="height:100%;overflow:hidden">`+tall+`</div></div><p>x</p>`),"2 p0 [B0,0,25600,22400] p1 [B0,-12800,25600,22400 G7313]")
+    }
+
     // D1452 (B25, P8.1): (1) A FINISHED ITEM OF A SPLIT ROW IS NOUGHT TALL ON
     // THE CONTINUATION (css-break-3 4.4: its specified height was the first
     // fragment's to consume; D1449's finding): a 60px item beside one split
