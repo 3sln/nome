@@ -510,15 +510,8 @@ pub fn lo_overflow_clips(boxes: &mut crate::port::Cells, nodes: &mut crate::port
             if node_at(nodes, el, nf_tag()) == tag_html() {
                 clips = 0;
             }
-            if node_at(nodes, el, nf_tag()) == tag_body() {
-                let up: i32 = node_at(nodes, el, nf_parent());
-                if up >= 0 {
-                    if node_at(nodes, up, nf_tag()) == tag_html() {
-                        if lo_el_clips(t, rows, up) == 0 {
-                            clips = 0;
-                        }
-                    }
-                }
+            if ut_overflow_moved(nodes, t, rows, el) == 1 {
+                clips = 0;
             }
         }
         crate::port::cells_push(out, clips);
@@ -1094,6 +1087,13 @@ pub(crate) fn lo_facts_row(boxes: &mut crate::port::Cells, nodes: &mut crate::po
     if ut_blank(t, rows, el, us_overflow_y()) == 0 {
         if ut_word(t, rows, el, us_overflow_y(), kwt_overflow()) < 0 {
             scrolls = 1;
+        }
+    }
+    // D1518: not a body whose `overflow` went to the viewport
+    // (`ut-overflow-moved`): its used value is `visible`.
+    if scrolls == 1 {
+        if ut_overflow_moved(nodes, t, rows, el) == 1 {
+            scrolls = 0;
         }
     }
     if cw < 2 {

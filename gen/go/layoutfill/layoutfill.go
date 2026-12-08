@@ -536,15 +536,8 @@ func LoOverflowClips(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.
 			if dom.NodeAt(nodes, el, dom.NfTag()) == tags.TagHtml() {
 				clips = 0
 			}
-			if dom.NodeAt(nodes, el, dom.NfTag()) == tags.TagBody() {
-				var up int32 = dom.NodeAt(nodes, el, dom.NfParent())
-				if up >= 0 {
-					if dom.NodeAt(nodes, up, dom.NfTag()) == tags.TagHtml() {
-						if loElClips(t, rows, up) == 0 {
-							clips = 0
-						}
-					}
-				}
+			if usedtext.UtOverflowMoved(nodes, t, rows, el) == 1 {
+				clips = 0
 			}
 		}
 		port.CellsPush(out, clips)
@@ -1130,6 +1123,13 @@ func loFactsRow(boxes *port.Cells, nodes *port.Cells, source *port.Cells, presen
 	if usedtext.UtBlank(t, rows, el, usedtext.UsOverflowY()) == 0 {
 		if usedtext.UtWord(t, rows, el, usedtext.UsOverflowY(), kwtable.KwtOverflow()) < 0 {
 			scrolls = 1
+		}
+	}
+	// D1518: not a body whose `overflow` went to the viewport
+	// (`ut-overflow-moved`): its used value is `visible`.
+	if scrolls == 1 {
+		if usedtext.UtOverflowMoved(nodes, t, rows, el) == 1 {
+			scrolls = 0
 		}
 	}
 	if cw < 2 {

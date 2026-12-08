@@ -18,7 +18,7 @@
             [nome.wspace :refer [ws-collapses ws-keeps-breaks]]
             [nome.textfaces :refer [tf-box-parents tf-ancestor-el]]
             [nome.usedtext :refer [ut-at ut-integer ut-box-decoration-break us-break-before
-                                   us-break-after us-break-inside us-orphans us-widows us-height us-width ut-word ut-blank ut-writing-mode ut-white-space us-overflow-y
+                                   us-break-after us-break-inside us-orphans us-widows us-height us-width ut-word ut-blank ut-writing-mode ut-white-space us-overflow-y ut-overflow-moved
                                    ut-page-float-reference ut-page-float-edge ut-sparse-count us-float-reference
                                    us-float ut-float-eligible ut-from ut-to us-caption-page ut-float-defer]]
             [nome.kwtable :refer [kwt-layout-word kwt-overflow kwt-page-float-edge kwt-caption-page
@@ -62,11 +62,12 @@
 ;; a 350px child drew the part past the page's foot twice and made a page. One
 ;; rule now, `clip`'s: the box is laid out whole and sliced (D1296).
 ;; NOT THE ROOT'S (css-overflow-3 3.3: it is the viewport's, the page's): a
-;; monolithic root is one page and its content past it lost. A `body` whose
-;; `overflow` went to the viewport IS taken as monolithic: it is still a
-;; formatting-context root here (`af-bfc` reads its own value), so breaking
-;; its content would slice it as well -- the double drawing above -- and a
-;; slice shows all of it once.
+;; monolithic root is one page and its content past it lost. NOR A `body`'S
+;; WHOSE `overflow` WENT TO THE VIEWPORT (D1518, `ut-overflow-moved`): its used
+;; value is `visible`, so it is no formatting-context root either, and its
+;; content breaks and runs on past a page-high body as any visible overflow
+;; does (D1513 took it as monolithic: one slice of a page-high body was all
+;; an app shell printed).
 (defn ^I32 lb-not-visible [^Blob t ^Cells rows ^I32 el]
   (if (== (ut-blank t rows el (us-overflow-y)) 1) (return 0))
   (if (== (ut-word t rows el (us-overflow-y) (kwt-overflow)) 0) (return 0))
@@ -80,7 +81,7 @@
 
 (defn ^I32 lb-inside [^Cells boxes ^Cells nodes ^Blob t ^Cells rows ^I32 b
                       ^I32 el]
-  (if (== (lb-not-visible t rows el) 1)
+  (if (and (== (lb-not-visible t rows el) 1) (== (ut-overflow-moved nodes t rows el) 0))
     (if (== (lb-root nodes el) 0)
       (if (== (lb-monolith boxes nodes t rows b) -1173001)
         (return -1173001))))

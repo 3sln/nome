@@ -820,7 +820,7 @@ public static class Flowpage {
                         int row = p * Round.RdLwStride();
                         int dx = Blocklayout.BmAt(actual, b, Blocklayout.BmEdgesInlineStart()) - Blocklayout.BmAt(@base, b, Blocklayout.BmEdgesInlineStart());
                         int dy = 0;
-                        if ((Round.RdLwAt(windows, p, Round.RdLwFrom()) == 0) || (Blocklayout.BlBreakAt(brk, b, Blocklayout.BlDecoration()) == Breaks.BkClone())) {
+                        if ((Round.RdLwContinues(windows, p) == 0) || (Blocklayout.BlBreakAt(brk, b, Blocklayout.BlDecoration()) == Breaks.BkClone())) {
                             dy = Blocklayout.BmAt(actual, b, Blocklayout.BmEdgesBlockStart()) - Blocklayout.BmAt(@base, b, Blocklayout.BmEdgesBlockStart());
                         }
                         nome.Port.CellsSet(windows, row + Round.RdLwRuleX(), dx);

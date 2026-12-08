@@ -19,6 +19,7 @@ use crate::nome::paintcolor::*;
 use crate::nome::para::*;
 use crate::nome::props::*;
 use crate::nome::sheet::*;
+use crate::nome::tags::*;
 use crate::nome::valuelist::*;
 use crate::nome::wm::*;
 
@@ -3325,6 +3326,39 @@ pub fn ut_blank(t: &[u8], rows: &mut crate::port::Cells, el: i32, slot: i32) -> 
         return 1;
     }
     return 0;
+}
+pub(crate) fn ut_overflow_visible(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
+    // 1 where element `el`'s `overflow-x` and `-y` are both `visible`.
+    if ut_blank(t, rows, el, us_overflow_x()) == 0 {
+        if ut_word(t, rows, el, us_overflow_x(), kwt_overflow()) != 0 {
+            return 0;
+        }
+    }
+    if ut_blank(t, rows, el, us_overflow_y()) == 0 {
+        if ut_word(t, rows, el, us_overflow_y(), kwt_overflow()) != 0 {
+            return 0;
+        }
+    }
+    return 1;
+}
+pub fn ut_overflow_moved(nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
+    // 1 where `el` is a `body` child of the `html` root whose own
+    // `overflow` is `visible` in both axes: its `overflow` is the
+    // viewport's and its used value `visible`.
+    if el < 0 {
+        return 0;
+    }
+    if node_at(nodes, el, nf_tag()) != tag_body() {
+        return 0;
+    }
+    let up: i32 = node_at(nodes, el, nf_parent());
+    if up < 0 {
+        return 0;
+    }
+    if node_at(nodes, up, nf_tag()) != tag_html() {
+        return 0;
+    }
+    return ut_overflow_visible(t, rows, up);
 }
 pub fn ut_has_byte(t: &[u8], rows: &mut crate::port::Cells, el: i32, slot: i32, c: i32) -> i32 {
     // 1 when a slot's answer holds the byte `c` anywhere -- `%` (37)

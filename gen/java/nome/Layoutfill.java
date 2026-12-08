@@ -475,15 +475,8 @@ public final class Layoutfill {
                 if (Dom.nodeAt(nodes, el, Dom.nfTag()) == Tags.tagHtml()) {
                     clips = 0;
                 }
-                if (Dom.nodeAt(nodes, el, Dom.nfTag()) == Tags.tagBody()) {
-                    int up = Dom.nodeAt(nodes, el, Dom.nfParent());
-                    if (up >= 0) {
-                        if (Dom.nodeAt(nodes, up, Dom.nfTag()) == Tags.tagHtml()) {
-                            if (loElClips(t, rows, up) == 0) {
-                                clips = 0;
-                            }
-                        }
-                    }
+                if (Usedtext.utOverflowMoved(nodes, t, rows, el) == 1) {
+                    clips = 0;
                 }
             }
             nome.Port.cellsPush(out, clips);
@@ -1059,6 +1052,13 @@ public final class Layoutfill {
         if (Usedtext.utBlank(t, rows, el, Usedtext.usOverflowY()) == 0) {
             if (Usedtext.utWord(t, rows, el, Usedtext.usOverflowY(), Kwtable.kwtOverflow()) < 0) {
                 scrolls = 1;
+            }
+        }
+        // D1518: not a body whose `overflow` went to the viewport
+        // (`ut-overflow-moved`): its used value is `visible`.
+        if (scrolls == 1) {
+            if (Usedtext.utOverflowMoved(nodes, t, rows, el) == 1) {
+                scrolls = 0;
             }
         }
         if (cw < 2) {

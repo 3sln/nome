@@ -52,7 +52,7 @@
                                    us-grid-row-start us-grid-row-end
                                    us-justify-self us-justify-items
                                    us-grid-auto-flow us-box-sizing
-                                   us-overflow-x us-overflow-y us-clear
+                                   us-overflow-x us-overflow-y us-clear ut-overflow-moved
                                    us-list-style-position
                                    us-content-visibility us-caption-side
                                    ut-at ut-floats ut-footnote ut-out-of-flow ut-ruby-position]]
@@ -537,12 +537,8 @@
               (do (set clips (lo-el-clips t rows el))
                   (if (== (node-at nodes el (nf-tag)) (tag-html))
                     (set clips 0))
-                  (if (== (node-at nodes el (nf-tag)) (tag-body))
-                    (let [^I32 up (node-at nodes el (nf-parent))]
-                      (if (>= up 0)
-                        (if (== (node-at nodes up (nf-tag)) (tag-html))
-                          (if (== (lo-el-clips t rows up) 0)
-                            (set clips 0))))))))
+                  (if (== (ut-overflow-moved nodes t rows el) 1)
+                    (set clips 0))))
             (cells-push out clips)
             (set many (+ many clips)))
           (set b (+ b 1))))
@@ -991,6 +987,11 @@
           (if (== (ut-blank t rows el (us-overflow-y)) 0)
             (if (< (ut-word t rows el (us-overflow-y) (kwt-overflow)) 0)
               (set scrolls 1)))
+          (comment "D1518: not a body whose `overflow` went to the viewport")
+          (comment "(`ut-overflow-moved`): its used value is `visible`.")
+          (if (== scrolls 1)
+            (if (== (ut-overflow-moved nodes t rows el) 1)
+              (set scrolls 0)))
           (if (< cw 2)
             (set clear (lo-side cw used)))
           (if (== cw 2) (set clear 1))

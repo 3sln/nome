@@ -475,15 +475,8 @@ public static class Layoutfill {
                 if (Dom.NodeAt(nodes, el, Dom.NfTag()) == Tags.TagHtml()) {
                     clips = 0;
                 }
-                if (Dom.NodeAt(nodes, el, Dom.NfTag()) == Tags.TagBody()) {
-                    int up = Dom.NodeAt(nodes, el, Dom.NfParent());
-                    if (up >= 0) {
-                        if (Dom.NodeAt(nodes, up, Dom.NfTag()) == Tags.TagHtml()) {
-                            if (LoElClips(t, rows, up) == 0) {
-                                clips = 0;
-                            }
-                        }
-                    }
+                if (Usedtext.UtOverflowMoved(nodes, t, rows, el) == 1) {
+                    clips = 0;
                 }
             }
             nome.Port.CellsPush(@out, clips);
@@ -1059,6 +1052,13 @@ public static class Layoutfill {
         if (Usedtext.UtBlank(t, rows, el, Usedtext.UsOverflowY()) == 0) {
             if (Usedtext.UtWord(t, rows, el, Usedtext.UsOverflowY(), Kwtable.KwtOverflow()) < 0) {
                 scrolls = 1;
+            }
+        }
+        // D1518: not a body whose `overflow` went to the viewport
+        // (`ut-overflow-moved`): its used value is `visible`.
+        if (scrolls == 1) {
+            if (Usedtext.UtOverflowMoved(nodes, t, rows, el) == 1) {
+                scrolls = 0;
             }
         }
         if (cw < 2) {

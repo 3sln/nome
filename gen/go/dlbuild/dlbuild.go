@@ -820,13 +820,30 @@ func DbMetaSize(size int32, code int32) int32 {
 	return shape.ShSynthesisSize(size, code)
 }
 
-func dbFeatureText(runs *port.Cells, lines int32, start int32, metaStart int32, font int32, size int32, space int32, colour int32, x int32, y int32, from int32, to int32, actual *port.Cells, tape *port.Cells) int32 {
+func dbLineOwner(windows *port.Cells, p int32, line int32, owner int32, aside int32, tape *port.Cells) int32 {
+	if owner < 0 {
+		return 0
+	}
+	var home int32 = round.RdLwHome(windows, p, line)
+	if (home == 0) && (aside == 0) {
+		displaylist.DlPutOwner(tape, -1)
+		return 1
+	}
+	if (home == 1) && (aside == 1) {
+		displaylist.DlPutOwner(tape, owner)
+		return 0
+	}
+	return aside
+}
+
+func dbFeatureText(runs *port.Cells, lines int32, start int32, metaStart int32, font int32, size int32, space int32, colour int32, x int32, y int32, from int32, to int32, windows *port.Cells, p int32, owner int32, actual *port.Cells, tape *port.Cells) int32 {
 	runsV := runs.V
 	var glyphs *port.Cells = port.NewCells()
 	var at int32 = start
 	var meta int32 = metaStart
 	var line int32 = 0
 	var wrote int32 = 0
+	var aside int32 = 0
 	for line < lines {
 		var count int32 = runsV[at]
 		var g int32 = 0
@@ -835,6 +852,9 @@ func dbFeatureText(runs *port.Cells, lines int32, start int32, metaStart int32, 
 			if (line < from) || (line >= to) {
 				shown = 0
 			}
+		}
+		if shown == 1 {
+			aside = dbLineOwner(windows, p, line, owner, aside, tape)
 		}
 		for g < count {
 			var code int32 = runsV[meta]
@@ -909,6 +929,9 @@ func dbFeatureText(runs *port.Cells, lines int32, start int32, metaStart int32, 
 		}
 		at = (at + 1) + (count * 3)
 		line += 1
+	}
+	if aside == 1 {
+		displaylist.DlPutOwner(tape, owner)
 	}
 	return wrote
 }
@@ -1320,7 +1343,7 @@ func dbVerticalText(texts *port.Cells, runs *port.Cells, windows *port.Cells, p 
 	return wrote
 }
 
-func dbGlyphs(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32, box int32, x int32, y0 int32, quad *port.Cells, tape *port.Cells) int32 {
+func dbGlyphs(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32, box int32, x int32, y0 int32, owner int32, quad *port.Cells, tape *port.Cells) int32 {
 	x += round.RdLwInline(windows, p)
 	// One box's text, as one glyph run per line. Answers how many
 	// commands it wrote.
@@ -1378,8 +1401,9 @@ func dbGlyphs(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32,
 	// fell back to a second face is two runs in two fonts, and a
 	// line in one face is the one run it always was.
 	if metadataAt > 0 {
-		wrote += dbFeatureText(runs, lines, at, metadataAt-1, font, size, space, colour, x, y, from, to, quad, tape)
+		wrote += dbFeatureText(runs, lines, at, metadataAt-1, font, size, space, colour, x, y, from, to, windows, p, owner, quad, tape)
 	} else {
+		var aside int32 = 0
 		for li < lines {
 			var count int32 = port.CellsAt(runs, at)
 			var g int32 = 0
@@ -1392,6 +1416,9 @@ func dbGlyphs(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32,
 				if li >= to {
 					g = count
 				}
+			}
+			if g < count {
+				aside = dbLineOwner(windows, p, li, owner, aside, tape)
 			}
 			for g < count {
 				var code int32 = port.CellsAt(runs, (at+1)+(g*3)) / 65536
@@ -1411,10 +1438,15 @@ func dbGlyphs(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32,
 			at = (at + 1) + (count * 3)
 			li += 1
 		}
+		if aside == 1 {
+			displaylist.DlPutOwner(tape, owner)
+		}
 	}
 	wrote += dbStrokes(texts, runs, windows, p, box, x, y, DkThrough(), quad, tape)
+	// D1519: and its marker only where a line is drawn: a slice's
+	// page whose band shows none of the box's lines draws none.
 	if textClip == 1 {
-		if (port.CellsAt(runs, paintRecord+1) >= 0) && (port.CellsAt(runs, paintRecord+9) == 0) {
+		if ((port.CellsAt(runs, paintRecord+1) >= 0) && (port.CellsAt(runs, paintRecord+9) == 0)) && ((to < 0) || (from < to)) {
 			var markerText *port.Cells = port.NewCells()
 			// D1435: a `block-ellipsis` STRING (`up` 2): its glyphs at
 			// their offsets from the marker, one run carrying its text.
@@ -1444,7 +1476,19 @@ func dbGlyphs(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32,
 	return wrote
 }
 
-func dbGlyphsIn(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32, box int32, x int32, y int32, w int32, h int32, mode int32, quad *port.Cells, tape *port.Cells) int32 {
+func dbStepOwner(windows *port.Cells, p int32, box int32, tagged int32) int32 {
+	// The box a step's text is owned by, as the step wrote it: -1
+	// untagged or for a repeated copy (D1518, `db-line-owner`).
+	if tagged == 0 {
+		return -1
+	}
+	if round.RdLwRepeated(windows, p) == 1 {
+		return -1
+	}
+	return box
+}
+
+func dbGlyphsIn(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32, box int32, x int32, y int32, w int32, h int32, mode int32, owner int32, quad *port.Cells, tape *port.Cells) int32 {
 	// `db-glyphs` in the fragment's writing mode (B9): a vertical
 	// fragment's text is turned onto the page (`db-vertical-text`) --
 	// a `-lr` one only where the text pass set it vertically
@@ -1455,7 +1499,7 @@ func dbGlyphsIn(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int3
 			return dbVerticalText(texts, runs, windows, p, box, x, y, w, h, mode, quad, tape)
 		}
 	}
-	return dbGlyphs(texts, runs, windows, p, box, x, y, quad, tape)
+	return dbGlyphs(texts, runs, windows, p, box, x, y, owner, quad, tape)
 }
 
 func DbTextCopies(src *port.Cells, dx int32, dy int32, color int32, out *port.Cells) int32 {
@@ -1573,7 +1617,7 @@ func dbTextShadows(radii *port.Cells, texts *port.Cells, runs *port.Cells, windo
 	}
 	port.CellsSet(local, 4, 0)
 	port.CellsSet(local, 5, -1)
-	dbGlyphsIn(local, runs, windows, p, 0, x, y, w, h, mode, quad, source)
+	dbGlyphsIn(local, runs, windows, p, 0, x, y, w, h, mode, -1, quad, source)
 	if port.CellsLen(source) == 0 {
 		return 0
 	}
@@ -1614,7 +1658,7 @@ func dbTransparentForeground(texts *port.Cells, runs *port.Cells, windows *port.
 	}
 	port.CellsSet(local, 4, 0)
 	port.CellsSet(local, 5, -16777216)
-	dbGlyphsIn(local, runs, windows, p, 0, x, y, w, h, mode, quad, source)
+	dbGlyphsIn(local, runs, windows, p, 0, x, y, w, h, mode, -1, quad, source)
 	if port.CellsLen(source) == 0 {
 		return 0
 	}
@@ -3762,7 +3806,8 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 								wrote += dbTransparentForeground(texts, runs, windows, p, box, x, y, w, h, tmode, quad, tape)
 							}
 						}
-						var g int32 = dbGlyphsIn(texts, runs, windows, p, box, x, y, w, h, tmode, quad, tape)
+						var towner int32 = dbStepOwner(windows, p, box, tagged)
+						var g int32 = dbGlyphsIn(texts, runs, windows, p, box, x, y, w, h, tmode, towner, quad, tape)
 						wrote += g
 					}
 					if clip >= 0 {

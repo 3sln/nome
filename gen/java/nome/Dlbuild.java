@@ -708,12 +708,28 @@ public final class Dlbuild {
         }
         return Shape.shSynthesisSize(size, code);
     }
-    public static int dbFeatureText(nome.Port.Cells runs, int lines, int start, int metaStart, int font, int size, int space, int colour, int x, int y, int from, int to, nome.Port.Cells actual, nome.Port.Cells tape) {
+    public static int dbLineOwner(nome.Port.Cells windows, int p, int line, int owner, int aside, nome.Port.Cells tape) {
+        if (owner < 0) {
+            return 0;
+        }
+        int home = Round.rdLwHome(windows, p, line);
+        if ((home == 0) && (aside == 0)) {
+            Displaylist.dlPutOwner(tape, -1);
+            return 1;
+        }
+        if ((home == 1) && (aside == 1)) {
+            Displaylist.dlPutOwner(tape, owner);
+            return 0;
+        }
+        return aside;
+    }
+    public static int dbFeatureText(nome.Port.Cells runs, int lines, int start, int metaStart, int font, int size, int space, int colour, int x, int y, int from, int to, nome.Port.Cells windows, int p, int owner, nome.Port.Cells actual, nome.Port.Cells tape) {
         nome.Port.Cells glyphs = nome.Port.newCells();
         int at = start;
         int meta = metaStart;
         int line = 0;
         int wrote = 0;
+        int aside = 0;
         while (line < lines) {
             int count = nome.Port.cellsAt(runs, at);
             int g = 0;
@@ -722,6 +738,9 @@ public final class Dlbuild {
                 if ((line < from) || (line >= to)) {
                     shown = 0;
                 }
+            }
+            if (shown == 1) {
+                aside = dbLineOwner(windows, p, line, owner, aside, tape);
             }
             while (g < count) {
                 int code = nome.Port.cellsAt(runs, meta);
@@ -796,6 +815,9 @@ public final class Dlbuild {
             }
             at = (at + 1) + (count * 3);
             line += 1;
+        }
+        if (aside == 1) {
+            Displaylist.dlPutOwner(tape, owner);
         }
         return wrote;
     }
@@ -1192,7 +1214,7 @@ public final class Dlbuild {
         }
         return wrote;
     }
-    public static int dbGlyphs(nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells windows, int p, int box, int x, int y0, nome.Port.Cells quad, nome.Port.Cells tape) {
+    public static int dbGlyphs(nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells windows, int p, int box, int x, int y0, int owner, nome.Port.Cells quad, nome.Port.Cells tape) {
         x += Round.rdLwInline(windows, p);
         // One box's text, as one glyph run per line. Answers how many
         // commands it wrote.
@@ -1250,8 +1272,9 @@ public final class Dlbuild {
         // fell back to a second face is two runs in two fonts, and a
         // line in one face is the one run it always was.
         if (metadataAt > 0) {
-            wrote += dbFeatureText(runs, lines, at, metadataAt - 1, font, size, space, colour, x, y, from, to, quad, tape);
+            wrote += dbFeatureText(runs, lines, at, metadataAt - 1, font, size, space, colour, x, y, from, to, windows, p, owner, quad, tape);
         } else {
+            int aside = 0;
             while (li < lines) {
                 int count = nome.Port.cellsAt(runs, at);
                 int g = 0;
@@ -1264,6 +1287,9 @@ public final class Dlbuild {
                     if (li >= to) {
                         g = count;
                     }
+                }
+                if (g < count) {
+                    aside = dbLineOwner(windows, p, li, owner, aside, tape);
                 }
                 while (g < count) {
                     int code = nome.Port.cellsAt(runs, (at + 1) + (g * 3)) / 65536;
@@ -1283,10 +1309,15 @@ public final class Dlbuild {
                 at = (at + 1) + (count * 3);
                 li += 1;
             }
+            if (aside == 1) {
+                Displaylist.dlPutOwner(tape, owner);
+            }
         }
         wrote += dbStrokes(texts, runs, windows, p, box, x, y, dkThrough(), quad, tape);
+        // D1519: and its marker only where a line is drawn: a slice's
+        // page whose band shows none of the box's lines draws none.
         if (textClip == 1) {
-            if ((nome.Port.cellsAt(runs, paintRecord + 1) >= 0) && (nome.Port.cellsAt(runs, paintRecord + 9) == 0)) {
+            if (((nome.Port.cellsAt(runs, paintRecord + 1) >= 0) && (nome.Port.cellsAt(runs, paintRecord + 9) == 0)) && ((to < 0) || (from < to))) {
                 nome.Port.Cells markerText = nome.Port.newCells();
                 // D1435: a `block-ellipsis` STRING (`up` 2): its glyphs at
                 // their offsets from the marker, one run carrying its text.
@@ -1315,7 +1346,18 @@ public final class Dlbuild {
         }
         return wrote;
     }
-    public static int dbGlyphsIn(nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells windows, int p, int box, int x, int y, int w, int h, int mode, nome.Port.Cells quad, nome.Port.Cells tape) {
+    public static int dbStepOwner(nome.Port.Cells windows, int p, int box, int tagged) {
+        // The box a step's text is owned by, as the step wrote it: -1
+        // untagged or for a repeated copy (D1518, `db-line-owner`).
+        if (tagged == 0) {
+            return -1;
+        }
+        if (Round.rdLwRepeated(windows, p) == 1) {
+            return -1;
+        }
+        return box;
+    }
+    public static int dbGlyphsIn(nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells windows, int p, int box, int x, int y, int w, int h, int mode, int owner, nome.Port.Cells quad, nome.Port.Cells tape) {
         // `db-glyphs` in the fragment's writing mode (B9): a vertical
         // fragment's text is turned onto the page (`db-vertical-text`) --
         // a `-lr` one only where the text pass set it vertically
@@ -1326,7 +1368,7 @@ public final class Dlbuild {
                 return dbVerticalText(texts, runs, windows, p, box, x, y, w, h, mode, quad, tape);
             }
         }
-        return dbGlyphs(texts, runs, windows, p, box, x, y, quad, tape);
+        return dbGlyphs(texts, runs, windows, p, box, x, y, owner, quad, tape);
     }
     public static int dbTextCopies(nome.Port.Cells src, int dx, int dy, int color, nome.Port.Cells out) {
         int at = 0;
@@ -1440,7 +1482,7 @@ public final class Dlbuild {
         }
         nome.Port.cellsSet(local, 4, 0);
         nome.Port.cellsSet(local, 5, -1);
-        dbGlyphsIn(local, runs, windows, p, 0, x, y, w, h, mode, quad, source);
+        dbGlyphsIn(local, runs, windows, p, 0, x, y, w, h, mode, -1, quad, source);
         if (nome.Port.cellsLen(source) == 0) {
             return 0;
         }
@@ -1480,7 +1522,7 @@ public final class Dlbuild {
         }
         nome.Port.cellsSet(local, 4, 0);
         nome.Port.cellsSet(local, 5, -16777216);
-        dbGlyphsIn(local, runs, windows, p, 0, x, y, w, h, mode, quad, source);
+        dbGlyphsIn(local, runs, windows, p, 0, x, y, w, h, mode, -1, quad, source);
         if (nome.Port.cellsLen(source) == 0) {
             return 0;
         }
@@ -3546,7 +3588,8 @@ public final class Dlbuild {
                                     wrote += dbTransparentForeground(texts, runs, windows, p, box, x, y, w, h, tmode, quad, tape);
                                 }
                             }
-                            int g = dbGlyphsIn(texts, runs, windows, p, box, x, y, w, h, tmode, quad, tape);
+                            int towner = dbStepOwner(windows, p, box, tagged);
+                            int g = dbGlyphsIn(texts, runs, windows, p, box, x, y, w, h, tmode, towner, quad, tape);
                             wrote += g;
                         }
                         if (clip >= 0) {

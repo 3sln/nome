@@ -22,7 +22,7 @@
             [nome.cascadeloop :refer [cw-page-geometry-progression]]
             [nome.pagectx :refer [pcx-geo-stride pcx-geo-inline-field pcx-geo-room-field]]
             [nome.round :refer [rd-page-left rd-fp-count rd-fp-at rd-fp-box rd-fp-page
-                                rd-lw-at rd-lw-from rd-lw-shift rd-lw-rules
+                                rd-lw-at rd-lw-from rd-lw-shift rd-lw-rules rd-lw-continues
                                 rd-lw-rule-x rd-lw-rule-step rd-lw-stride
                                 rd-line-windows rd-frame-bands rd-flex-widths rd-grid-widths]]
             [nome.blocklayout :refer [bl-break-at bl-before bl-stride bl-line-count
@@ -753,7 +753,7 @@
                       (let [^I32 row (* p (rd-lw-stride))
                             ^I32 dx (- (bm-at actual b (bm-edges-inline-start)) (bm-at base b (bm-edges-inline-start)))
                             ^:mut ^I32 dy 0]
-                        (if (or (== (rd-lw-at windows p (rd-lw-from)) 0)
+                        (if (or (== (rd-lw-continues windows p) 0)
                                 (== (bl-break-at brk b (bl-decoration)) (bk-clone)))
                           (set dy (- (bm-at actual b (bm-edges-block-start)) (bm-at base b (bm-edges-block-start)))))
                         (cells-set windows (+ row (rd-lw-rule-x)) dx)

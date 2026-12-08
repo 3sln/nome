@@ -1983,6 +1983,104 @@ pub fn rd_lw_holds(windows: &mut crate::port::Cells, p: i32, at: i32, size: i32)
     }
     return 1;
 }
+pub fn rd_lw_home_from() -> i32 {
+    return 8;
+}
+pub fn rd_lw_home_to() -> i32 {
+    return 9;
+}
+pub fn rd_lw_continues(windows: &mut crate::port::Cells, p: i32) -> i32 {
+    // 1 where placement `p` draws a broken paragraph's later lines,
+    // moved up by its shift: a window from a line past the first that
+    // is not a band's (whose lines stay where the whole box has them).
+    if rd_lw_at(windows, p, rd_lw_from()) == 0 {
+        return 0;
+    }
+    if (rd_lw_at(windows, p, rd_lw_rules()) == 0) && (rd_lw_at(windows, p, rd_lw_home_from()) > 0) {
+        return 0;
+    }
+    return 1;
+}
+pub fn rd_lw_home(windows: &mut crate::port::Cells, p: i32, line: i32) -> i32 {
+    // 1 where placement `p`'s line `line` is structure on this page:
+    // every line but a slice's other copies (D1518). Only a placement
+    // with no column rules carries the cells.
+    let rules: i32 = rd_lw_at(windows, p, rd_lw_rules());
+    let hf: i32 = rd_lw_at(windows, p, rd_lw_home_from());
+    if rules != 0 {
+        return 1;
+    }
+    if hf <= 0 {
+        return 1;
+    }
+    if line < (hf - 1) {
+        return 0;
+    }
+    if line >= (rd_lw_at(windows, p, rd_lw_home_to()) - 1) {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn rd_band_lines(frags: &mut crate::port::Cells, f: i32, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, model: &mut crate::port::Cells, r#box: i32, shift: i32, nb: i32, total: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // The lines placement fragment `f` of paragraph `box` draws and
+    // the ones it holds as structure, into `out` as four cells: from,
+    // to, home from, home to. Answers 0, `out` empty, where `f` has no
+    // band or every line is drawn and home; else 1.
+    crate::port::cells_drop(out, 0);
+    if fr_at(frags, f, ff_band_size()) < 0 {
+        return 0;
+    }
+    if total <= 0 {
+        return 0;
+    }
+    if r#box >= nb {
+        return 0;
+    }
+    let first: i32 = bl_line_first(lines, r#box);
+    let bs: i32 = fr_at(frags, f, ff_band_start());
+    let be: i32 = lu_add(bs, fr_at(frags, f, ff_band_size()));
+    let mut top: i32 = lu_add(lu_clamp(bm_at(model, r#box, bm_edges_block_start())), shift);
+    let mut k: i32 = 0;
+    let mut lo: i32 = -1;
+    let mut hi: i32 = 0;
+    let mut hlo: i32 = -1;
+    let mut hhi: i32 = 0;
+    while k < total {
+        let lh: i32 = bl_line_height_at(heights, first, k);
+        let bottom: i32 = lu_add(top, lh);
+        let mid: i32 = lu_add(top, lh / 2);
+        if (top < be) && (bottom > bs) {
+            if lo < 0 {
+                lo = k;
+            }
+            hi = k + 1;
+        }
+        if (mid >= bs) && (mid < be) {
+            if hlo < 0 {
+                hlo = k;
+            }
+            hhi = k + 1;
+        }
+        top = bottom;
+        k += 1;
+    }
+    if lo < 0 {
+        lo = 0;
+        hi = 0;
+    }
+    if hlo < 0 {
+        hlo = lo;
+        hhi = lo;
+    }
+    if ((lo == 0) && (hi == total)) && ((hlo == 0) && (hhi == total)) {
+        return 0;
+    }
+    crate::port::cells_push(out, lo);
+    crate::port::cells_push(out, hi);
+    crate::port::cells_push(out, hlo);
+    crate::port::cells_push(out, hhi);
+    return 1;
+}
 pub(crate) fn rd_line_windows_core(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, mut next: &mut crate::port::Cells, mut windows: &mut crate::port::Cells, trial: i32) -> i32 {
     // Every placement's window, in `rd-lw-*`'s first five cells, the
     // rule cells nought for `rd-column-rules`; `next` is
@@ -1991,6 +2089,7 @@ pub(crate) fn rd_line_windows_core(frags: &mut crate::port::Cells, placed: &mut 
     crate::port::cells_drop(windows, 0);
     let n: i32 = rd_fp_count(placed);
     let nb: i32 = crate::port::cells_len(lines) / bl_lines_stride();
+    let band: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut p: i32 = 0;
     let mut got: i32 = 0;
     while p < n {
@@ -2056,6 +2155,19 @@ pub(crate) fn rd_line_windows_core(frags: &mut crate::port::Cells, placed: &mut 
                 }
             }
         }
+        // D1518: BUT ONLY THE LINES ITS BAND SHOWS. Drawn whole, a
+        // slice's lines outside the band were clipped away on the page
+        // and still in its content stream: invisible, extracted once a
+        // page (`rd-band-lines`). Low and high stay open: nothing but
+        // lines is filtered here, the band clip does the rest.
+        crate::port::cells_drop(band, 0);
+        if fr_at(frags, f, ff_band_size()) >= 0 {
+            rd_band_lines(frags, f, lines, heights, model, r#box, shift, nb, total, band);
+        }
+        if crate::port::cells_len(band) > 0 {
+            from = crate::port::cells_at(band, 0);
+            to = crate::port::cells_at(band, 1);
+        }
         crate::port::cells_push(windows, from);
         crate::port::cells_push(windows, to);
         crate::port::cells_push(windows, low);
@@ -2078,6 +2190,10 @@ pub(crate) fn rd_line_windows_core(frags: &mut crate::port::Cells, placed: &mut 
         while rc < 5 {
             crate::port::cells_push(windows, 0);
             rc += 1;
+        }
+        if crate::port::cells_len(band) > 0 {
+            crate::port::cells_set(windows, (p * rd_lw_stride()) + rd_lw_home_from(), crate::port::cells_at(band, 2) + 1);
+            crate::port::cells_set(windows, (p * rd_lw_stride()) + rd_lw_home_to(), crate::port::cells_at(band, 3) + 1);
         }
         if to >= 0 {
             got += 1;
@@ -5218,7 +5334,7 @@ pub(crate) fn rd_frame_bands_one(frags: &mut crate::port::Cells, placed: &mut cr
         let p: i32 = rd_bix_placed(ix, m);
         let actual: i32 = rd_lw_width(windows, p, full);
         if actual != full {
-            let from: i32 = rd_lw_at(windows, p, rd_lw_from());
+            let from: i32 = rd_lw_at(windows, p, rd_lw_from()) * rd_lw_continues(windows, p);
             let page: i32 = rd_fp_at(placed, p, rd_fp_page());
             let top: i32 = rd_fp_at(placed, p, rd_fp_block());
             let start: i32 = bl_lines_span(heights, first, 0, from);

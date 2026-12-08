@@ -735,12 +735,28 @@ pub fn db_meta_size(size: i32, code: i32) -> i32 {
     }
     return sh_synthesis_size(size, code);
 }
-pub(crate) fn db_feature_text(runs: &mut crate::port::Cells, lines: i32, start: i32, meta_start: i32, font: i32, size: i32, space: i32, colour: i32, x: i32, y: i32, from: i32, to: i32, mut actual: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+pub(crate) fn db_line_owner(windows: &mut crate::port::Cells, p: i32, line: i32, owner: i32, aside: i32, mut tape: &mut crate::port::Cells) -> i32 {
+    if owner < 0 {
+        return 0;
+    }
+    let home: i32 = rd_lw_home(windows, p, line);
+    if (home == 0) && (aside == 0) {
+        dl_put_owner(tape, -1);
+        return 1;
+    }
+    if (home == 1) && (aside == 1) {
+        dl_put_owner(tape, owner);
+        return 0;
+    }
+    return aside;
+}
+pub(crate) fn db_feature_text(runs: &mut crate::port::Cells, lines: i32, start: i32, meta_start: i32, font: i32, size: i32, space: i32, colour: i32, x: i32, y: i32, from: i32, to: i32, windows: &mut crate::port::Cells, p: i32, owner: i32, mut actual: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     let glyphs: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut at: i32 = start;
     let mut meta: i32 = meta_start;
     let mut line: i32 = 0;
     let mut wrote: i32 = 0;
+    let mut aside: i32 = 0;
     while line < lines {
         let count: i32 = crate::port::cells_at(runs, at);
         let mut g: i32 = 0;
@@ -749,6 +765,9 @@ pub(crate) fn db_feature_text(runs: &mut crate::port::Cells, lines: i32, start: 
             if (line < from) || (line >= to) {
                 shown = 0;
             }
+        }
+        if shown == 1 {
+            aside = db_line_owner(windows, p, line, owner, aside, tape);
         }
         while g < count {
             let code: i32 = crate::port::cells_at(runs, meta);
@@ -823,6 +842,9 @@ pub(crate) fn db_feature_text(runs: &mut crate::port::Cells, lines: i32, start: 
         }
         at = (at + 1) + (count * 3);
         line += 1;
+    }
+    if aside == 1 {
+        dl_put_owner(tape, owner);
     }
     return wrote;
 }
@@ -1219,7 +1241,7 @@ pub(crate) fn db_vertical_text(texts: &mut crate::port::Cells, runs: &mut crate:
     }
     return wrote;
 }
-pub(crate) fn db_glyphs(texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, windows: &mut crate::port::Cells, p: i32, r#box: i32, mut x: i32, y0: i32, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+pub(crate) fn db_glyphs(texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, windows: &mut crate::port::Cells, p: i32, r#box: i32, mut x: i32, y0: i32, owner: i32, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     x += rd_lw_inline(windows, p);
     // One box's text, as one glyph run per line. Answers how many
     // commands it wrote.
@@ -1277,8 +1299,9 @@ pub(crate) fn db_glyphs(texts: &mut crate::port::Cells, runs: &mut crate::port::
     // fell back to a second face is two runs in two fonts, and a
     // line in one face is the one run it always was.
     if metadata_at > 0 {
-        wrote += db_feature_text(runs, lines, at, metadata_at - 1, font, size, space, colour, x, y, from, to, quad, tape);
+        wrote += db_feature_text(runs, lines, at, metadata_at - 1, font, size, space, colour, x, y, from, to, windows, p, owner, quad, tape);
     } else {
+        let mut aside: i32 = 0;
         while li < lines {
             let count: i32 = crate::port::cells_at(runs, at);
             let mut g: i32 = 0;
@@ -1291,6 +1314,9 @@ pub(crate) fn db_glyphs(texts: &mut crate::port::Cells, runs: &mut crate::port::
                 if li >= to {
                     g = count;
                 }
+            }
+            if g < count {
+                aside = db_line_owner(windows, p, li, owner, aside, tape);
             }
             while g < count {
                 let code: i32 = crate::port::cells_at(runs, (at + 1) + (g * 3)) / 65536;
@@ -1310,10 +1336,15 @@ pub(crate) fn db_glyphs(texts: &mut crate::port::Cells, runs: &mut crate::port::
             at = (at + 1) + (count * 3);
             li += 1;
         }
+        if aside == 1 {
+            dl_put_owner(tape, owner);
+        }
     }
     wrote += db_strokes(texts, runs, windows, p, r#box, x, y, dk_through(), quad, tape);
+    // D1519: and its marker only where a line is drawn: a slice's
+    // page whose band shows none of the box's lines draws none.
     if text_clip == 1 {
-        if (crate::port::cells_at(runs, paint_record + 1) >= 0) && (crate::port::cells_at(runs, paint_record + 9) == 0) {
+        if ((crate::port::cells_at(runs, paint_record + 1) >= 0) && (crate::port::cells_at(runs, paint_record + 9) == 0)) && ((to < 0) || (from < to)) {
             let marker_text: &mut crate::port::Cells = &mut crate::port::Cells::new();
             // D1435: a `block-ellipsis` STRING (`up` 2): its glyphs at
             // their offsets from the marker, one run carrying its text.
@@ -1342,7 +1373,18 @@ pub(crate) fn db_glyphs(texts: &mut crate::port::Cells, runs: &mut crate::port::
     }
     return wrote;
 }
-pub(crate) fn db_glyphs_in(texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, windows: &mut crate::port::Cells, p: i32, r#box: i32, x: i32, y: i32, w: i32, h: i32, mode: i32, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+pub(crate) fn db_step_owner(windows: &mut crate::port::Cells, p: i32, r#box: i32, tagged: i32) -> i32 {
+    // The box a step's text is owned by, as the step wrote it: -1
+    // untagged or for a repeated copy (D1518, `db-line-owner`).
+    if tagged == 0 {
+        return -1;
+    }
+    if rd_lw_repeated(windows, p) == 1 {
+        return -1;
+    }
+    return r#box;
+}
+pub(crate) fn db_glyphs_in(texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, windows: &mut crate::port::Cells, p: i32, r#box: i32, x: i32, y: i32, w: i32, h: i32, mode: i32, owner: i32, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     // `db-glyphs` in the fragment's writing mode (B9): a vertical
     // fragment's text is turned onto the page (`db-vertical-text`) --
     // a `-lr` one only where the text pass set it vertically
@@ -1353,7 +1395,7 @@ pub(crate) fn db_glyphs_in(texts: &mut crate::port::Cells, runs: &mut crate::por
             return db_vertical_text(texts, runs, windows, p, r#box, x, y, w, h, mode, quad, tape);
         }
     }
-    return db_glyphs(texts, runs, windows, p, r#box, x, y, quad, tape);
+    return db_glyphs(texts, runs, windows, p, r#box, x, y, owner, quad, tape);
 }
 pub fn db_text_copies(src: &mut crate::port::Cells, dx: i32, dy: i32, color: i32, mut out: &mut crate::port::Cells) -> i32 {
     let mut at: i32 = 0;
@@ -1467,7 +1509,7 @@ pub(crate) fn db_text_shadows(radii: &mut crate::port::Cells, texts: &mut crate:
     }
     crate::port::cells_set(local, 4, 0);
     crate::port::cells_set(local, 5, -1);
-    db_glyphs_in(local, runs, windows, p, 0, x, y, w, h, mode, quad, source);
+    db_glyphs_in(local, runs, windows, p, 0, x, y, w, h, mode, -1, quad, source);
     if crate::port::cells_len(source) == 0 {
         return 0;
     }
@@ -1507,7 +1549,7 @@ pub(crate) fn db_transparent_foreground(texts: &mut crate::port::Cells, runs: &m
     }
     crate::port::cells_set(local, 4, 0);
     crate::port::cells_set(local, 5, -16777216);
-    db_glyphs_in(local, runs, windows, p, 0, x, y, w, h, mode, quad, source);
+    db_glyphs_in(local, runs, windows, p, 0, x, y, w, h, mode, -1, quad, source);
     if crate::port::cells_len(source) == 0 {
         return 0;
     }
@@ -3573,7 +3615,8 @@ pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::p
                                 wrote += db_transparent_foreground(texts, runs, windows, p, r#box, x, y, w, h, tmode, quad, tape);
                             }
                         }
-                        let g: i32 = db_glyphs_in(texts, runs, windows, p, r#box, x, y, w, h, tmode, quad, tape);
+                        let towner: i32 = db_step_owner(windows, p, r#box, tagged);
+                        let g: i32 = db_glyphs_in(texts, runs, windows, p, r#box, x, y, w, h, tmode, towner, quad, tape);
                         wrote += g;
                     }
                     if clip >= 0 {

@@ -78,7 +78,7 @@ func lbRoot(nodes *port.Cells, el int32) int32 {
 }
 
 func lbInside(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, b int32, el int32) int32 {
-	if lbNotVisible(t, rows, el) == 1 {
+	if (lbNotVisible(t, rows, el) == 1) && (usedtext.UtOverflowMoved(nodes, t, rows, el) == 0) {
 		if lbRoot(nodes, el) == 0 {
 			if lbMonolith(boxes, nodes, t, rows, b) == -1173001 {
 				return -1173001

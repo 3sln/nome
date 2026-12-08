@@ -820,7 +820,7 @@ public final class Flowpage {
                         int row = p * Round.rdLwStride();
                         int dx = Blocklayout.bmAt(actual, b, Blocklayout.bmEdgesInlineStart()) - Blocklayout.bmAt(base, b, Blocklayout.bmEdgesInlineStart());
                         int dy = 0;
-                        if ((Round.rdLwAt(windows, p, Round.rdLwFrom()) == 0) || (Blocklayout.blBreakAt(brk, b, Blocklayout.blDecoration()) == Breaks.bkClone())) {
+                        if ((Round.rdLwContinues(windows, p) == 0) || (Blocklayout.blBreakAt(brk, b, Blocklayout.blDecoration()) == Breaks.bkClone())) {
                             dy = Blocklayout.bmAt(actual, b, Blocklayout.bmEdgesBlockStart()) - Blocklayout.bmAt(base, b, Blocklayout.bmEdgesBlockStart());
                         }
                         nome.Port.cellsSet(windows, row + Round.rdLwRuleX(), dx);

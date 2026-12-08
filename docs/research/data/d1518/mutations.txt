@@ -1,0 +1,18 @@
+D1518/D1519 mutants. M1-M7: each baked into kin, re-emitted, and pushed as its own
+snapshot to `kin/scripts/remote-gates engine` (Linux; the snapshot also carried a
+Rust borrow error fixed after, so the unmutated tree passed 5883 of 5884 there --
+the one failure `HTML overflow text: single marker in a tall declared box`,
+changed by D1519 and updated). RED = fewer than 5883 pass. M5b locally
+(`bb engine D1519 -v`).
+
+M1  ut-overflow-moved answers 0 (usedtext)                     5875 of 5884  RED
+M2  a moved body's overflow still makes a BFC (layoutfill)     5876 of 5884  RED
+M3  a moved body still monolithic (layoutbreak lb-inside)      5877 of 5884  RED
+M4  lines abutting the band drawn (<= / >=, rd-band-lines)     5881 of 5884  RED
+M5  (home = drawn range) left `mid` unused: Go refused to compile -- not a
+    kill; replaced by M5b
+M5b home from a line's height above the band (rd-band-lines)  4 of 5 D1519 rows  RED
+    (tagged row: "14 marked 0 artifact")
+M6  db-line-owner never writes an artifact (dlbuild)          5882 of 5884  RED
+M7  rd-band-lines never sets a band window (round)            5880 of 5884  RED
+After the runs: tree restored (cmp), re-emitted.

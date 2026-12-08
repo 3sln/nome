@@ -2538,7 +2538,9 @@ func main() {
         check("D1513 a forced break inside it is not taken",shots("",`<div style="height:400px;overflow:hidden"><div class=b style="height:100px"></div><div class=b style="height:100px;break-before:page"></div></div>`),"2 p0 [0,0,25600,6400 0,6400,25600,6400] p1 [0,-12800,25600,6400 0,-6400,25600,6400]")
         check("D1513 (control) an auto-height clipping box breaks its content",shots("",`<div style="overflow:hidden"><div class=b style="height:350px"></div></div>`),"2 p0 [0,0,25600,12800] p1 [0,0,25600,9600]")
         check("D1513 (control) a child that fits page one",shots("",`<div style="height:400px;overflow:hidden"><div class=b style="height:150px"></div></div>`),"2 p0 [0,0,25600,9600] p1 [0,-12800,25600,9600]")
-        check("D1513 a 400px clipping body (its overflow the viewport's) is sliced once, not broken and sliced",shots("body{height:400px;overflow:hidden}",`<div style="height:350px" class=b></div>`),"2 p0 [0,0,25600,22400] p1 [0,-12800,25600,22400]")
+        // D1518: and its `overflow` is the viewport's, its used value `visible`
+        // (css-overflow-3 3.3): no formatting context, its content breaks.
+        check("D1513 a 400px clipping body (its overflow the viewport's) is visible: its content breaks",shots("body{height:400px;overflow:hidden}",`<div style="height:350px" class=b></div>`),"2 p0 [0,0,25600,12800] p1 [0,0,25600,9600]")
         check("D1513 (control) the root's overflow is the page's: its content breaks",shots("html{height:400px;overflow:hidden}",`<div style="height:350px" class=b></div><p>x</p>`),"2 p0 [0,0,25600,12800] p1 [0,0,25600,9600]")
         rel:=func(clip,abs string) string {return `<div style="height:400px;`+clip+`"><div style="position:relative;height:50px"><div class=b style="position:absolute;left:20px;width:10px;`+abs+`"></div></div></div>`}
         check("D1514 an absolute box in a sliced box at 100px is on page one",shots("",rel("overflow:hidden","top:100px;height:20px")),"2 p0 [1280,6400,640,1280] p1 []")
@@ -2582,6 +2584,87 @@ func main() {
         check("D1514 a transform past 2048 is written",ops(`<div style="transform:scale(3000);width:1px;height:1px;background:red"></div>`),"q 1 0 0 -1 0 135 cm 3000 0 0 3000 -1124.625 -1124.625 cm")
         check("D1514 a clip-path polygon past the path limit clips, cut to the square",ops(`<div style="clip-path:polygon(0 0,3000000px 0,0 3000000px);width:50px;height:50px;background:red"></div>`),"q 0 -49017 m 0 135 l 49152 135 l 49152 -49017 l h W")
         check("D1514 (control) a polygon inside the limit keeps its vertices",ops(`<div style="clip-path:polygon(0 0,30000px 0,0 30000px);width:50px;height:50px;background:red"></div>`),"q 0 135 m 22500 135 l 0 -22365 l h W")
+    }
+
+    // D1518 (B25, "What D1513 and D1514 leave" (a)): A BODY WHOSE `overflow`
+    // WENT TO THE VIEWPORT IS `visible` (css-overflow-3 3.3: with the root's
+    // `visible`, the body's values apply to the viewport and its own used value
+    // is `visible`; in paged media the viewport is the page, which clips no
+    // page after it). The app shell `html, body { height: 100% } body {
+    // overflow: hidden }` made the body a page-high clipping formatting
+    // context: one page, its content past it lost (three 150px boxes on 200px
+    // pages: one page); now they break over three pages as with no `overflow`
+    // at all. `auto`, `scroll` and a `100vh` body alike; a paragraph past a
+    // 250px spacer is on page two. And the body is no formatting-context root:
+    // a child's 30px top margin collapses through a 10px-margin body (at 30px,
+    // not 40px). Controls, genuinely clipped: the root's `overflow` taken by
+    // the viewport leaves the body its own, so a page-high (`height: 100%` of
+    // a page-high root) `overflow: hidden` body clips its content to one page;
+    // `html, body { overflow: hidden }` the same. No-quirks documents, 200px x
+    // 400px pages; blue (B) and red (R) boxes' rectangles and each line's
+    // glyph-run baseline (G) in LU, per page.
+    // D1519 (B25, the same parking lot's (f)): A SLICE DRAWS THE LINES ITS
+    // BAND SHOWS. A sliced box (D1296) drew every line on each page it crosses,
+    // clipped, so its text was in each page's content stream: ten 40px lines in
+    // a 400px `overflow: hidden` box drew ten glyph runs on both pages (the
+    // first page's five past its foot, the second page's five above its top);
+    // now each page draws the five its band shows. Thirteen 30px lines: the
+    // seventh (180-210px) is cut by the band's edge and drawn on both pages;
+    // and in a tagged PDF it is structure on page one only (its middle,
+    // 195px, is in page one's band) and an artifact on page two: 7 + 6 marked
+    // lines, one `/Artifact`. Twenty lines in a 300px box: the ten clipped
+    // past its end are drawn on no page (all twenty on both before). Control:
+    // a paragraph that breaks (no slice) draws each line once.
+    {
+        e:=mustNome(nomeapi.New(nomeapi.NewConfig()))
+        hz:=nomeapi.Medium{Inline:25600,FirstRoom:12800,NextRoom:12800,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
+        shots:=func(head,body string) string {
+            d:=mustNome(e.Expand(`<!doctype html><style>body{margin:0}p{margin:0}.b{background:blue}.r{background:red}`+head+`</style>`+body))
+            mustNome(d.Resolve(e));pr:=mustNome(e.Project(d,hz));all:=[]string{fmt.Sprint(pr.Pages())}
+            for pg:=int32(0);pg<pr.Pages();pg++ {
+                t:=port.NewCells();pr.DisplayList(e,d,pg,t);var out []string
+                for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
+                    op:=displaylist.DlOp(t,a)
+                    if op==displaylist.DlGlyphs() || op==29 {out=append(out,fmt.Sprint("G",displaylist.DlGlyphY(t,a,0)));continue}
+                    if op!=displaylist.DlFill() {continue}
+                    tag:="";c:=displaylist.DlFillColour(t,a)
+                    if c==-16776961 {tag="B"} else if c==-65536 {tag="R"} else {continue}
+                    p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
+                    for k:=int32(1);k<4;k++ {x,y:=port.CellsAt(t,p+2+k*2),port.CellsAt(t,p+3+k*2);if x<x0 {x0=x};if y<y0 {y0=y};if x>x1 {x1=x};if y>y1 {y1=y}}
+                    out=append(out,fmt.Sprint(tag,x0,",",y0,",",x1-x0,",",y1-y0))
+                }
+                all=append(all,fmt.Sprint("p",pg," [",strings.Join(out," "),"]"))
+            }
+            return strings.Join(all," ")
+        }
+        three:=`<div class=b style="height:150px"></div><div class=r style="height:150px"></div><div class=b style="height:150px"></div>`
+        broken:="3 p0 [B0,0,25600,9600 R0,9600,25600,3200] p1 [R0,0,25600,6400 B0,6400,25600,6400] p2 [B0,0,25600,3200]"
+        check("D1518 the app shell (body overflow:hidden, html and body 100%) breaks its content over pages",shots("html,body{height:100%}body{overflow:hidden}",three),broken)
+        check("D1518 the app shell with overflow:auto on the body",shots("html,body{height:100%}body{overflow:auto}",three),broken)
+        check("D1518 the app shell with overflow:scroll on the body",shots("html,body{height:100%}body{overflow:scroll}",three),broken)
+        check("D1518 a 100vh overflow:hidden body",shots("body{height:100vh;overflow:hidden}",three),broken)
+        check("D1518 (control) the same shell with no overflow",shots("html,body{height:100%}",three),broken)
+        check("D1518 the app shell: a paragraph past a 250px spacer is on page two",shots("html,body{height:100%}body{overflow:hidden}",`<p>one</p><div style="height:250px"></div><p>two</p>`),"2 p0 [G913] p1 [G5248]")
+        check("D1518 a body whose overflow went to the viewport is no formatting-context root: its child's margin collapses through",shots("body{margin:10px;overflow:hidden}",`<div class=b style="margin-top:30px;height:10px"></div>`),"1 p0 [B640,1920,24320,640]")
+        check("D1518 (control) the root's overflow taken, a page-high overflow:hidden body clips to one page",shots("html{height:100%;overflow:hidden}body{height:100%;overflow:hidden}",three),"1 p0 [B0,0,25600,9600 R0,9600,25600,9600 B0,19200,25600,9600]")
+        check("D1518 (control) html, body { height: 100%; overflow: hidden }: the body clips",shots("html,body{height:100%;overflow:hidden}",three),"1 p0 [B0,0,25600,9600 R0,9600,25600,9600 B0,19200,25600,9600]")
+        lines:=func(n int,lh string,box string) string {
+            var b strings.Builder
+            for i:=1;i<=n;i++ {if i>1 {b.WriteString("<br>")};fmt.Fprintf(&b,"l%02d",i)}
+            return `<div style="`+box+`;overflow:hidden;font:20px/`+lh+` sans-serif">`+b.String()+`</div>`
+        }
+        check("D1519 a slice draws only the lines its band shows (ten 40px lines, five a page)",shots("",lines(10,"40px","height:400px")+`<p>after</p>`),"3 p0 [G1724 G4284 G6844 G9404 G11964] p1 [G1724 G4284 G6844 G9404 G11964] p2 [G913]")
+        check("D1519 a line the band's edge cuts is drawn on both pages",shots("",lines(13,"30px","height:400px")),"2 p0 [G1404 G3324 G5244 G7164 G9084 G11004 G12924] p1 [G124 G2044 G3964 G5884 G7804 G9724 G11644]")
+        check("D1519 lines clipped past the box's end are drawn on no page",shots("",lines(20,"30px","height:300px")),"2 p0 [G1404 G3324 G5244 G7164 G9084 G11004 G12924] p1 [G124 G2044 G3964 G5884]")
+        check("D1519 (control) a paragraph that breaks draws each line once",shots("",lines(10,"40px","")),"2 p0 [G1724 G4284 G6844 G9404 G11964] p1 [G1724 G4284 G6844 G9404 G11964]")
+        tcfg:=nomeapi.NewConfig();tcfg.Setting("pdf-ua","yes")
+        te:=mustNome(nomeapi.New(tcfg))
+        marks:=func(body string) string {
+            pdf,err:=te.Render(`<!doctype html><html lang=en><head><title>T</title><style>@page{size:400px 200px;margin:0}body{margin:0}</style></head><body>`+body+`</body></html>`,hz)
+            if err!=nil {return "error: "+err.Error()}
+            return fmt.Sprint(strings.Count(string(inflated(pdf)),"/Span <</MCID")," marked ",strings.Count(string(inflated(pdf)),"/Artifact BMC")," artifact")
+        }
+        check("D1519 tagged: the cut line is structure on one page, an artifact on the other",marks(lines(13,"30px","height:400px")),"13 marked 1 artifact")
     }
 
     // D1452 (B25, P8.1): (1) A FINISHED ITEM OF A SPLIT ROW IS NOUGHT TALL ON
@@ -6651,8 +6734,10 @@ func main() {
 		// D1513: the 200px box on 100px pages is monolithic now (css-break-3
 		// 4.1) and sliced: a slice draws all its lines on each page it
 		// crosses (D1296), page two's outside its band -- still one marker
-		// a page's band shows, its glyphs in the display list twice.
-		check("HTML overflow text: single marker in a tall declared box",fmt.Sprint(len(ids)),"6")
+		// a page's band shows, its glyphs in the display list twice. D1519:
+		// a slice draws only the lines its band shows, so the one line and
+		// its marker are on page one only, its glyphs in the list once.
+		check("HTML overflow text: single marker in a tall declared box",fmt.Sprint(len(ids)),"3")
 	}
 	// D1170: CSS Text3 §§3,4.1,5.1,5.2,5.4. At 16px, A=11.5546875px,
 	// space=4.4453125px (bundled hmtx). Two As fit 24px, three do not.

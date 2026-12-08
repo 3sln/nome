@@ -23,6 +23,7 @@ import (
 	"nome/port"
 	"nome/props"
 	"nome/sheet"
+	"nome/tags"
 	"nome/valuelist"
 	"nome/wm"
 )
@@ -3666,6 +3667,41 @@ func UtBlank(t []byte, rows *port.Cells, el int32, slot int32) int32 {
 		return 1
 	}
 	return 0
+}
+
+func utOverflowVisible(t []byte, rows *port.Cells, el int32) int32 {
+	// 1 where element `el`'s `overflow-x` and `-y` are both `visible`.
+	if UtBlank(t, rows, el, UsOverflowX()) == 0 {
+		if UtWord(t, rows, el, UsOverflowX(), kwtable.KwtOverflow()) != 0 {
+			return 0
+		}
+	}
+	if UtBlank(t, rows, el, UsOverflowY()) == 0 {
+		if UtWord(t, rows, el, UsOverflowY(), kwtable.KwtOverflow()) != 0 {
+			return 0
+		}
+	}
+	return 1
+}
+
+func UtOverflowMoved(nodes *port.Cells, t []byte, rows *port.Cells, el int32) int32 {
+	// 1 where `el` is a `body` child of the `html` root whose own
+	// `overflow` is `visible` in both axes: its `overflow` is the
+	// viewport's and its used value `visible`.
+	if el < 0 {
+		return 0
+	}
+	if dom.NodeAt(nodes, el, dom.NfTag()) != tags.TagBody() {
+		return 0
+	}
+	var up int32 = dom.NodeAt(nodes, el, dom.NfParent())
+	if up < 0 {
+		return 0
+	}
+	if dom.NodeAt(nodes, up, dom.NfTag()) != tags.TagHtml() {
+		return 0
+	}
+	return utOverflowVisible(t, rows, up)
 }
 
 func UtHasByte(t []byte, rows *port.Cells, el int32, slot int32, c int32) int32 {

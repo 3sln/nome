@@ -80,7 +80,7 @@
                                       bm-align-self bm-flex-line bm-flex-wrap
                                       bm-grid-x bm-grid-row bm-grid-rows bm-justify-self bm-justify bm-shrunk bm-grid-flow bm-grid-rowtab bm-set-grid-placed
                                       bm-grid-w bm-float bl-line-count
-                                      bl-line-first bl-lines-span
+                                      bl-line-first bl-lines-span bl-line-height-at
                                       bl-lines-stride bl-edge-start bl-decoration bl-tok-set
                                       bl-mc-columns bl-mc-width bm-mc-gap
                                       bm-anchor-line bm-anchor-before
@@ -2279,6 +2279,88 @@
       (return 0))
     (return 1)))
 
+;; D1518: A SLICE DRAWS THE LINES ITS BAND SHOWS. A slice (D1296) is laid out
+;; whole on every page it crosses and shown through its band; every line was
+;; drawn on each of those pages and clipped, so a sliced box's text was in the
+;; content stream once a page -- clipped, but extracted (and tagged) as many
+;; times, below the band where the box's clipped content runs on, or in a
+;; page margin above it. Now a placement with a band draws the lines whose
+;; LINE BOX meets the band, so a line cut by the band's edge is drawn on both
+;; pages, as it shows on both. The line box is where its ink is under
+;; `line-height: normal` (CSS 2.1 10.8.1: the line box holds each inline box's
+;; content area); a smaller `line-height` lets a glyph's descender reach a
+;; little past it, and a band edge in that sliver no longer shows the tip on
+;; the next page -- a wider test would draw the line beyond every band edge
+;; that meets a line edge, which a page-high slice of whole lines always does.
+;; And each line is
+;; STRUCTURE on one page only, the one whose band holds its middle (the rule
+;; `rd-lw-holds` gives a box): its other copies are artifacts (the window's
+;; `home` cells, one past each end, which only a band's placement sets and
+;; then always -- `rd-lw-continues` tells its window from a broken
+;; paragraph's; `db-glyphs`), so a reader of the tagged PDF meets it once. A paragraph past every edge draws
+;; no line (`to` 0). The window is set only where it leaves a line out, so a
+;; slice showing all its lines on a page is as before.
+;;
+(defn ^:pub ^I32 rd-lw-home-from [] (return 8))
+(defn ^:pub ^I32 rd-lw-home-to [] (return 9))
+
+(defn ^:pub ^I32 rd-lw-continues [^Cells windows ^I32 p]
+  (comment "1 where placement `p` draws a broken paragraph's later lines,")
+  (comment "moved up by its shift: a window from a line past the first that")
+  (comment "is not a band's (whose lines stay where the whole box has them).")
+  (if (== (rd-lw-at windows p (rd-lw-from)) 0) (return 0))
+  (if (and (== (rd-lw-at windows p (rd-lw-rules)) 0) (> (rd-lw-at windows p (rd-lw-home-from)) 0))
+    (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 rd-lw-home [^Cells windows ^I32 p ^I32 line]
+  (comment "1 where placement `p`'s line `line` is structure on this page:")
+  (comment "every line but a slice's other copies (D1518). Only a placement")
+  (comment "with no column rules carries the cells.")
+  (let [^I32 rules (rd-lw-at windows p (rd-lw-rules))
+        ^I32 hf (rd-lw-at windows p (rd-lw-home-from))]
+    (if (!= rules 0) (return 1))
+    (if (<= hf 0) (return 1))
+    (if (< line (- hf 1)) (return 0))
+    (if (>= line (- (rd-lw-at windows p (rd-lw-home-to)) 1)) (return 0))
+    (return 1)))
+
+(defn ^I32 rd-band-lines [^Cells frags ^I32 f ^Cells lines ^Cells heights
+                          ^Cells model ^I32 box ^I32 shift ^I32 nb ^I32 total
+                          ^:mut ^Cells out]
+  (comment "The lines placement fragment `f` of paragraph `box` draws and")
+  (comment "the ones it holds as structure, into `out` as four cells: from,")
+  (comment "to, home from, home to. Answers 0, `out` empty, where `f` has no")
+  (comment "band or every line is drawn and home; else 1.")
+  (cells-drop out 0)
+  (if (< (fr-at frags f (ff-band-size)) 0) (return 0))
+  (if (<= total 0) (return 0))
+  (if (>= box nb) (return 0))
+  (let [^I32 first (bl-line-first lines box)
+        ^I32 bs (fr-at frags f (ff-band-start))
+        ^I32 be (lu-add bs (fr-at frags f (ff-band-size)))
+        ^:mut ^I32 top (lu-add (lu-clamp (bm-at model box (bm-edges-block-start))) shift)
+        ^:mut ^I32 k 0
+        ^:mut ^I32 lo -1 ^:mut ^I32 hi 0 ^:mut ^I32 hlo -1 ^:mut ^I32 hhi 0]
+    (while (< k total)
+      (let [^I32 lh (bl-line-height-at heights first k)
+            ^I32 bottom (lu-add top lh)
+            ^I32 mid (lu-add top (quot lh 2))]
+        (if (and (< top be) (> bottom bs))
+          (do (if (< lo 0) (set lo k))
+              (set hi (+ k 1))))
+        (if (and (>= mid bs) (< mid be))
+          (do (if (< hlo 0) (set hlo k))
+              (set hhi (+ k 1))))
+        (set top bottom)
+        (set k (+ k 1))))
+    (if (< lo 0) (do (set lo 0) (set hi 0)))
+    (if (< hlo 0) (do (set hlo lo) (set hhi lo)))
+    (if (and (and (== lo 0) (== hi total)) (and (== hlo 0) (== hhi total)))
+      (return 0))
+    (cells-push out lo) (cells-push out hi) (cells-push out hlo) (cells-push out hhi)
+    (return 1)))
+
 (defn ^I32 rd-line-windows-core [^Cells frags ^Cells placed ^Cells lines
                                   ^Cells heights ^Cells model ^Cells brk
                                   ^:mut ^Cells next ^:mut ^Cells windows ^I32 trial]
@@ -2289,6 +2371,7 @@
   (cells-drop windows 0)
   (let [^I32 n (rd-fp-count placed)
         ^I32 nb (quot (cells-len lines) (bl-lines-stride))
+        ^Cells band (new-cells)
         ^:mut ^I32 p 0
         ^:mut ^I32 got 0]
     (while (< p n)
@@ -2340,6 +2423,17 @@
               (if (== (fr-has-baseline base) 1)
                 (if (== (fr-has-baseline used) 1)
                   (set shift (- used (+ base (bm-at model box (bm-edges-block-start))))))))))
+        (comment "D1518: BUT ONLY THE LINES ITS BAND SHOWS. Drawn whole, a")
+        (comment "slice's lines outside the band were clipped away on the page")
+        (comment "and still in its content stream: invisible, extracted once a")
+        (comment "page (`rd-band-lines`). Low and high stay open: nothing but")
+        (comment "lines is filtered here, the band clip does the rest.")
+        (cells-drop band 0)
+        (if (>= (fr-at frags f (ff-band-size)) 0)
+          (rd-band-lines frags f lines heights model box shift nb total band))
+        (if (> (cells-len band) 0)
+          (do (set from (cells-at band 0))
+              (set to (cells-at band 1))))
         (cells-push windows from)
         (cells-push windows to)
         (cells-push windows low)
@@ -2359,6 +2453,9 @@
           (while (< rc 5)
             (do (cells-push windows 0)
                 (set rc (+ rc 1)))))
+        (if (> (cells-len band) 0)
+          (do (cells-set windows (+ (* p (rd-lw-stride)) (rd-lw-home-from)) (+ (cells-at band 2) 1))
+              (cells-set windows (+ (* p (rd-lw-stride)) (rd-lw-home-to)) (+ (cells-at band 3) 1))))
         (if (>= to 0)
           (set got (+ got 1)))
         (set p (+ p 1))))
@@ -5309,7 +5406,7 @@
       (do (let [^I32 p (rd-bix-placed ix m)
                 ^I32 actual (rd-lw-width windows p full)]
             (if (!= actual full)
-              (let [^I32 from (rd-lw-at windows p (rd-lw-from))
+              (let [^I32 from (* (rd-lw-at windows p (rd-lw-from)) (rd-lw-continues windows p))
                     ^I32 page (rd-fp-at placed p (rd-fp-page))
                     ^I32 top (rd-fp-at placed p (rd-fp-block))
                     ^I32 start (bl-lines-span heights first 0 from)

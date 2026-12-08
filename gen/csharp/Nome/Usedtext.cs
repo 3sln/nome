@@ -3309,6 +3309,39 @@ public static class Usedtext {
         }
         return 0;
     }
+    internal static int UtOverflowVisible(byte[] t, nome.Port.Cells rows, int el) {
+        // 1 where element `el`'s `overflow-x` and `-y` are both `visible`.
+        if (UtBlank(t, rows, el, UsOverflowX()) == 0) {
+            if (UtWord(t, rows, el, UsOverflowX(), Kwtable.KwtOverflow()) != 0) {
+                return 0;
+            }
+        }
+        if (UtBlank(t, rows, el, UsOverflowY()) == 0) {
+            if (UtWord(t, rows, el, UsOverflowY(), Kwtable.KwtOverflow()) != 0) {
+                return 0;
+            }
+        }
+        return 1;
+    }
+    public static int UtOverflowMoved(nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, int el) {
+        // 1 where `el` is a `body` child of the `html` root whose own
+        // `overflow` is `visible` in both axes: its `overflow` is the
+        // viewport's and its used value `visible`.
+        if (el < 0) {
+            return 0;
+        }
+        if (Dom.NodeAt(nodes, el, Dom.NfTag()) != Tags.TagBody()) {
+            return 0;
+        }
+        int up = Dom.NodeAt(nodes, el, Dom.NfParent());
+        if (up < 0) {
+            return 0;
+        }
+        if (Dom.NodeAt(nodes, up, Dom.NfTag()) != Tags.TagHtml()) {
+            return 0;
+        }
+        return UtOverflowVisible(t, rows, up);
+    }
     public static int UtHasByte(byte[] t, nome.Port.Cells rows, int el, int slot, int c) {
         // 1 when a slot's answer holds the byte `c` anywhere -- `%` (37)
         // is how every host told a percentage from a length.

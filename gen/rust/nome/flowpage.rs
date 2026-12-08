@@ -845,7 +845,7 @@ pub(crate) fn fg_adjust(boxes: &mut crate::port::Cells, kids: &mut crate::port::
                     let row: i32 = p * rd_lw_stride();
                     let dx: i32 = bm_at(actual, b, bm_edges_inline_start()) - bm_at(base, b, bm_edges_inline_start());
                     let mut dy: i32 = 0;
-                    if (rd_lw_at(windows, p, rd_lw_from()) == 0) || (bl_break_at(brk, b, bl_decoration()) == bk_clone()) {
+                    if (rd_lw_continues(windows, p) == 0) || (bl_break_at(brk, b, bl_decoration()) == bk_clone()) {
                         dy = bm_at(actual, b, bm_edges_block_start()) - bm_at(base, b, bm_edges_block_start());
                     }
                     crate::port::cells_set(windows, row + rd_lw_rule_x(), dx);

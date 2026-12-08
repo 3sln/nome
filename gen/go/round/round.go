@@ -2170,6 +2170,109 @@ func RdLwHolds(windows *port.Cells, p int32, at int32, size int32) int32 {
 	return 1
 }
 
+func RdLwHomeFrom() int32 {
+	return 8
+}
+
+func RdLwHomeTo() int32 {
+	return 9
+}
+
+func RdLwContinues(windows *port.Cells, p int32) int32 {
+	// 1 where placement `p` draws a broken paragraph's later lines,
+	// moved up by its shift: a window from a line past the first that
+	// is not a band's (whose lines stay where the whole box has them).
+	if RdLwAt(windows, p, RdLwFrom()) == 0 {
+		return 0
+	}
+	if (RdLwAt(windows, p, RdLwRules()) == 0) && (RdLwAt(windows, p, RdLwHomeFrom()) > 0) {
+		return 0
+	}
+	return 1
+}
+
+func RdLwHome(windows *port.Cells, p int32, line int32) int32 {
+	// 1 where placement `p`'s line `line` is structure on this page:
+	// every line but a slice's other copies (D1518). Only a placement
+	// with no column rules carries the cells.
+	var rules int32 = RdLwAt(windows, p, RdLwRules())
+	var hf int32 = RdLwAt(windows, p, RdLwHomeFrom())
+	if rules != 0 {
+		return 1
+	}
+	if hf <= 0 {
+		return 1
+	}
+	if line < (hf - 1) {
+		return 0
+	}
+	if line >= (RdLwAt(windows, p, RdLwHomeTo()) - 1) {
+		return 0
+	}
+	return 1
+}
+
+func rdBandLines(frags *port.Cells, f int32, lines *port.Cells, heights *port.Cells, model *port.Cells, box int32, shift int32, nb int32, total int32, out *port.Cells) int32 {
+	// The lines placement fragment `f` of paragraph `box` draws and
+	// the ones it holds as structure, into `out` as four cells: from,
+	// to, home from, home to. Answers 0, `out` empty, where `f` has no
+	// band or every line is drawn and home; else 1.
+	port.CellsDrop(out, 0)
+	if fragment.FrAt(frags, f, fragment.FfBandSize()) < 0 {
+		return 0
+	}
+	if total <= 0 {
+		return 0
+	}
+	if box >= nb {
+		return 0
+	}
+	var first int32 = blocklayout.BlLineFirst(lines, box)
+	var bs int32 = fragment.FrAt(frags, f, fragment.FfBandStart())
+	var be int32 = lu.LuAdd(bs, fragment.FrAt(frags, f, fragment.FfBandSize()))
+	var top int32 = lu.LuAdd(lu.LuClamp(blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockStart())), shift)
+	var k int32 = 0
+	var lo int32 = -1
+	var hi int32 = 0
+	var hlo int32 = -1
+	var hhi int32 = 0
+	for k < total {
+		var lh int32 = blocklayout.BlLineHeightAt(heights, first, k)
+		var bottom int32 = lu.LuAdd(top, lh)
+		var mid int32 = lu.LuAdd(top, lh/2)
+		if (top < be) && (bottom > bs) {
+			if lo < 0 {
+				lo = k
+			}
+			hi = k + 1
+		}
+		if (mid >= bs) && (mid < be) {
+			if hlo < 0 {
+				hlo = k
+			}
+			hhi = k + 1
+		}
+		top = bottom
+		k += 1
+	}
+	if lo < 0 {
+		lo = 0
+		hi = 0
+	}
+	if hlo < 0 {
+		hlo = lo
+		hhi = lo
+	}
+	if ((lo == 0) && (hi == total)) && ((hlo == 0) && (hhi == total)) {
+		return 0
+	}
+	port.CellsPush(out, lo)
+	port.CellsPush(out, hi)
+	port.CellsPush(out, hlo)
+	port.CellsPush(out, hhi)
+	return 1
+}
+
 func rdLineWindowsCore(frags *port.Cells, placed *port.Cells, lines *port.Cells, heights *port.Cells, model *port.Cells, brk *port.Cells, next *port.Cells, windows *port.Cells, trial int32) int32 {
 	linesV := lines.V
 	// Every placement's window, in `rd-lw-*`'s first five cells, the
@@ -2179,6 +2282,7 @@ func rdLineWindowsCore(frags *port.Cells, placed *port.Cells, lines *port.Cells,
 	port.CellsDrop(windows, 0)
 	var n int32 = RdFpCount(placed)
 	var nb int32 = int32(len(linesV)) / blocklayout.BlLinesStride()
+	var band *port.Cells = port.NewCells()
 	var p int32 = 0
 	var got int32 = 0
 	for p < n {
@@ -2244,6 +2348,19 @@ func rdLineWindowsCore(frags *port.Cells, placed *port.Cells, lines *port.Cells,
 				}
 			}
 		}
+		// D1518: BUT ONLY THE LINES ITS BAND SHOWS. Drawn whole, a
+		// slice's lines outside the band were clipped away on the page
+		// and still in its content stream: invisible, extracted once a
+		// page (`rd-band-lines`). Low and high stay open: nothing but
+		// lines is filtered here, the band clip does the rest.
+		port.CellsDrop(band, 0)
+		if fragment.FrAt(frags, f, fragment.FfBandSize()) >= 0 {
+			rdBandLines(frags, f, lines, heights, model, box, shift, nb, total, band)
+		}
+		if port.CellsLen(band) > 0 {
+			from = port.CellsAt(band, 0)
+			to = port.CellsAt(band, 1)
+		}
 		port.CellsPush(windows, from)
 		port.CellsPush(windows, to)
 		port.CellsPush(windows, low)
@@ -2266,6 +2383,10 @@ func rdLineWindowsCore(frags *port.Cells, placed *port.Cells, lines *port.Cells,
 		for rc < 5 {
 			port.CellsPush(windows, 0)
 			rc += 1
+		}
+		if port.CellsLen(band) > 0 {
+			port.CellsSet(windows, (p*RdLwStride())+RdLwHomeFrom(), port.CellsAt(band, 2)+1)
+			port.CellsSet(windows, (p*RdLwStride())+RdLwHomeTo(), port.CellsAt(band, 3)+1)
 		}
 		if to >= 0 {
 			got += 1
@@ -5541,7 +5662,7 @@ func rdFrameBandsOne(frags *port.Cells, placed *port.Cells, boxes *port.Cells, f
 		var p int32 = RdBixPlaced(ix, m)
 		var actual int32 = RdLwWidth(windows, p, full)
 		if actual != full {
-			var from int32 = RdLwAt(windows, p, RdLwFrom())
+			var from int32 = RdLwAt(windows, p, RdLwFrom()) * RdLwContinues(windows, p)
 			var page int32 = RdFpAt(placed, p, RdFpPage())
 			var top int32 = RdFpAt(placed, p, RdFpBlock())
 			var start int32 = blocklayout.BlLinesSpan(heights, first, 0, from)

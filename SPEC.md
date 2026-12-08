@@ -2534,10 +2534,17 @@ So is a box whose `overflow-y` is anything but `visible` (`hidden`, `scroll`,
 `auto`, `clip`) with a definite height (css-break-3 §4.1: scrollable elements
 are, and `overflow: hidden` with a non-auto height may be; D1513): its content
 does not break and a forced break inside it is not taken; taller than its
-page it is sliced (below). The root's and a `body`'s that goes to the
-viewport (css-overflow-3 §3.3) are the page's and break as before. Until
-D1513 such a box's content broke at the page AND the box was sliced, drawing
-the part past the page's foot twice.
+page it is sliced (below). The root's `overflow` is the viewport's, the
+page's (css-overflow-3 §3.3), and its content breaks as before. So is a
+`body`'s that goes to the viewport (the root's is `visible`), whose own used
+value is then `visible` (D1518, `ut-overflow-moved`): it establishes no
+formatting context (its children's margins collapse through it), is not
+monolithic, and clips nothing, so the app shell `html, body { height: 100% }
+body { overflow: hidden }` breaks its content over pages as with no
+`overflow` (it printed one page and lost the rest); a body whose `overflow`
+the root's keeps (`html { overflow: hidden }`) is an ordinary clipping box.
+Until D1513 such a box's content broke at the page AND the box was sliced,
+drawing the part past the page's foot twice.
 
 **And monolithic content taller than its page is sliced, never lost**
 (css-break-3 §4.4, D1296). A block child that no rule may break and that
@@ -2548,7 +2555,11 @@ carry the visible band of their own block axis the page shows
 stays complete; `rd-tokens` carries the band's end in the child's consumed
 cell, and the next page lays the child out whole again, placed that far up.
 Only on a page (a column's overflow is css-multicol's), and every page takes a
-band, so it ends. The projection reports how many fragments show a slice
+band, so it ends. A sliced paragraph's placement draws only the lines whose
+line box meets its band (D1519, `rd-band-lines`): one the band's edge cuts on
+both pages, structure on the page whose band holds its middle and an artifact
+on the other (`rd-lw-home`, `db-line-owner`), so clipped text is in no
+content stream and a tagged reader meets each line once. The projection reports how many fragments show a slice
 (`pj-info-sliced`, Go `Projection.Sliced`). `bb textcomplete` asserts that
 every source word reaches the PDF over the inventory.
 

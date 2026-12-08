@@ -1953,6 +1953,104 @@ public final class Round {
         }
         return 1;
     }
+    public static int rdLwHomeFrom() {
+        return 8;
+    }
+    public static int rdLwHomeTo() {
+        return 9;
+    }
+    public static int rdLwContinues(nome.Port.Cells windows, int p) {
+        // 1 where placement `p` draws a broken paragraph's later lines,
+        // moved up by its shift: a window from a line past the first that
+        // is not a band's (whose lines stay where the whole box has them).
+        if (rdLwAt(windows, p, rdLwFrom()) == 0) {
+            return 0;
+        }
+        if ((rdLwAt(windows, p, rdLwRules()) == 0) && (rdLwAt(windows, p, rdLwHomeFrom()) > 0)) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int rdLwHome(nome.Port.Cells windows, int p, int line) {
+        // 1 where placement `p`'s line `line` is structure on this page:
+        // every line but a slice's other copies (D1518). Only a placement
+        // with no column rules carries the cells.
+        int rules = rdLwAt(windows, p, rdLwRules());
+        int hf = rdLwAt(windows, p, rdLwHomeFrom());
+        if (rules != 0) {
+            return 1;
+        }
+        if (hf <= 0) {
+            return 1;
+        }
+        if (line < (hf - 1)) {
+            return 0;
+        }
+        if (line >= (rdLwAt(windows, p, rdLwHomeTo()) - 1)) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int rdBandLines(nome.Port.Cells frags, int f, nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells model, int box, int shift, int nb, int total, nome.Port.Cells out) {
+        // The lines placement fragment `f` of paragraph `box` draws and
+        // the ones it holds as structure, into `out` as four cells: from,
+        // to, home from, home to. Answers 0, `out` empty, where `f` has no
+        // band or every line is drawn and home; else 1.
+        nome.Port.cellsDrop(out, 0);
+        if (Fragment.frAt(frags, f, Fragment.ffBandSize()) < 0) {
+            return 0;
+        }
+        if (total <= 0) {
+            return 0;
+        }
+        if (box >= nb) {
+            return 0;
+        }
+        int first = Blocklayout.blLineFirst(lines, box);
+        int bs = Fragment.frAt(frags, f, Fragment.ffBandStart());
+        int be = Lu.luAdd(bs, Fragment.frAt(frags, f, Fragment.ffBandSize()));
+        int top = Lu.luAdd(Lu.luClamp(Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockStart())), shift);
+        int k = 0;
+        int lo = -1;
+        int hi = 0;
+        int hlo = -1;
+        int hhi = 0;
+        while (k < total) {
+            int lh = Blocklayout.blLineHeightAt(heights, first, k);
+            int bottom = Lu.luAdd(top, lh);
+            int mid = Lu.luAdd(top, lh / 2);
+            if ((top < be) && (bottom > bs)) {
+                if (lo < 0) {
+                    lo = k;
+                }
+                hi = k + 1;
+            }
+            if ((mid >= bs) && (mid < be)) {
+                if (hlo < 0) {
+                    hlo = k;
+                }
+                hhi = k + 1;
+            }
+            top = bottom;
+            k += 1;
+        }
+        if (lo < 0) {
+            lo = 0;
+            hi = 0;
+        }
+        if (hlo < 0) {
+            hlo = lo;
+            hhi = lo;
+        }
+        if (((lo == 0) && (hi == total)) && ((hlo == 0) && (hhi == total))) {
+            return 0;
+        }
+        nome.Port.cellsPush(out, lo);
+        nome.Port.cellsPush(out, hi);
+        nome.Port.cellsPush(out, hlo);
+        nome.Port.cellsPush(out, hhi);
+        return 1;
+    }
     public static int rdLineWindowsCore(nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells next, nome.Port.Cells windows, int trial) {
         // Every placement's window, in `rd-lw-*`'s first five cells, the
         // rule cells nought for `rd-column-rules`; `next` is
@@ -1961,6 +2059,7 @@ public final class Round {
         nome.Port.cellsDrop(windows, 0);
         int n = rdFpCount(placed);
         int nb = nome.Port.cellsLen(lines) / Blocklayout.blLinesStride();
+        nome.Port.Cells band = nome.Port.newCells();
         int p = 0;
         int got = 0;
         while (p < n) {
@@ -2026,6 +2125,19 @@ public final class Round {
                     }
                 }
             }
+            // D1518: BUT ONLY THE LINES ITS BAND SHOWS. Drawn whole, a
+            // slice's lines outside the band were clipped away on the page
+            // and still in its content stream: invisible, extracted once a
+            // page (`rd-band-lines`). Low and high stay open: nothing but
+            // lines is filtered here, the band clip does the rest.
+            nome.Port.cellsDrop(band, 0);
+            if (Fragment.frAt(frags, f, Fragment.ffBandSize()) >= 0) {
+                rdBandLines(frags, f, lines, heights, model, box, shift, nb, total, band);
+            }
+            if (nome.Port.cellsLen(band) > 0) {
+                from = nome.Port.cellsAt(band, 0);
+                to = nome.Port.cellsAt(band, 1);
+            }
             nome.Port.cellsPush(windows, from);
             nome.Port.cellsPush(windows, to);
             nome.Port.cellsPush(windows, low);
@@ -2048,6 +2160,10 @@ public final class Round {
             while (rc < 5) {
                 nome.Port.cellsPush(windows, 0);
                 rc += 1;
+            }
+            if (nome.Port.cellsLen(band) > 0) {
+                nome.Port.cellsSet(windows, (p * rdLwStride()) + rdLwHomeFrom(), nome.Port.cellsAt(band, 2) + 1);
+                nome.Port.cellsSet(windows, (p * rdLwStride()) + rdLwHomeTo(), nome.Port.cellsAt(band, 3) + 1);
             }
             if (to >= 0) {
                 got += 1;
@@ -5188,7 +5304,7 @@ public final class Round {
             int p = rdBixPlaced(ix, m);
             int actual = rdLwWidth(windows, p, full);
             if (actual != full) {
-                int from = rdLwAt(windows, p, rdLwFrom());
+                int from = rdLwAt(windows, p, rdLwFrom()) * rdLwContinues(windows, p);
                 int page = rdFpAt(placed, p, rdFpPage());
                 int top = rdFpAt(placed, p, rdFpBlock());
                 int start = Blocklayout.blLinesSpan(heights, first, 0, from);

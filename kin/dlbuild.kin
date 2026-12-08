@@ -49,7 +49,7 @@
                                pa-group-begin pa-group-end]]
             [nome.round :refer [rd-fp-count rd-fp-at rd-fp-page rd-fp-box
                                 rd-fp-frag rd-fp-inline rd-fp-block
-                                rd-lw-at rd-lw-holds rd-lw-from rd-lw-to
+                                rd-lw-at rd-lw-holds rd-lw-from rd-lw-to rd-lw-home
                                 rd-lw-shift rd-lw-inline rd-lw-rules rd-lw-repeated rd-lw-rule-x
                                 rd-lw-rule-step rd-lw-rule-y rd-lw-rule-h]]
             [nome.fragment :refer [fr-at fr-count fr-push ff-box ff-padding ff-border ff-inline-size ff-block-size ff-mode ff-flow ff-strip-offset ff-strip-size ff-band-start ff-band-size]]
@@ -786,13 +786,33 @@
   (if (== code -2) (return (quot size 2)))
   (return (sh-synthesis-size size code)))
 
+;; D1518: A SLICE'S LINE IS STRUCTURE ON ONE PAGE. A line a slice's band cuts
+;; is drawn on both pages it shows on (`rd-band-lines`); the page whose band
+;; holds its middle owns it, and on the other its glyphs are an artifact, so
+;; a tagged PDF's reader meets the line once. `owner` is the box the step
+;; owns the tape for, -1 where nothing is owned (untagged, a repeated copy,
+;; a shadow's source): no owner is written then. `aside` is 1 while the tape
+;; is an artifact's; answers it for the next line.
+(defn ^I32 db-line-owner [^Cells windows ^I32 p ^I32 line ^I32 owner ^I32 aside
+                          ^:mut ^Cells tape]
+  (if (< owner 0) (return 0))
+  (let [^I32 home (rd-lw-home windows p line)]
+    (if (and (== home 0) (== aside 0))
+      (do (dl-put-owner tape -1) (return 1)))
+    (if (and (== home 1) (== aside 1))
+      (do (dl-put-owner tape owner) (return 0)))
+    (return aside)))
+
 (defn ^I32 db-feature-text [^Cells runs ^I32 lines ^I32 start ^I32 meta-start
                              ^I32 font ^I32 size ^I32 space ^I32 colour ^I32 x ^I32 y
-                             ^I32 from ^I32 to ^:mut ^Cells actual ^:mut ^Cells tape]
-  (let [^Cells glyphs (new-cells) ^:mut ^I32 at start ^:mut ^I32 meta meta-start ^:mut ^I32 line 0 ^:mut ^I32 wrote 0]
+                             ^I32 from ^I32 to ^Cells windows ^I32 p ^I32 owner
+                             ^:mut ^Cells actual ^:mut ^Cells tape]
+  (let [^Cells glyphs (new-cells) ^:mut ^I32 at start ^:mut ^I32 meta meta-start ^:mut ^I32 line 0 ^:mut ^I32 wrote 0
+        ^:mut ^I32 aside 0]
     (while (< line lines)
       (let [^I32 count (cells-at runs at) ^:mut ^I32 g 0 ^:mut ^I32 shown 1]
         (if (>= to 0) (if (or (< line from) (>= line to)) (set shown 0)))
+        (if (== shown 1) (set aside (db-line-owner windows p line owner aside tape)))
         (while (< g count)
           (let [^I32 code (cells-at runs meta)
                 ^I32 key (cells-at runs (+ (+ at 1) (* g 3)))
@@ -838,6 +858,7 @@
                     (dl-put-text-run tape face (db-meta-size size code) tint glyphs actual))
                   (set wrote (+ wrote 1))))))
         (set at (+ (+ at 1) (* count 3))) (set line (+ line 1))))
+    (if (== aside 1) (dl-put-owner tape owner))
     (return wrote)))
 
 (defn ^I32 db-turn [^:mut ^Cells quad ^I32 px ^I32 py ^:mut ^Cells tape]
@@ -1125,7 +1146,7 @@
     (return wrote)))
 
 (defn ^I32 db-glyphs [^Cells texts ^Cells runs ^Cells windows ^I32 p
-                      ^I32 box ^:mut ^I32 x ^I32 y0
+                      ^I32 box ^:mut ^I32 x ^I32 y0 ^I32 owner
                       ^:mut ^Cells quad ^:mut ^Cells tape]
   (set x (+ x (rd-lw-inline windows p)))
   (comment "One box's text, as one glyph run per line. Answers how many")
@@ -1178,7 +1199,8 @@
       (comment "fell back to a second face is two runs in two fonts, and a")
       (comment "line in one face is the one run it always was.")
       (if (> metadata-at 0)
-        (set wrote (+ wrote (db-feature-text runs lines at (- metadata-at 1) font size space colour x y from to quad tape)))
+        (set wrote (+ wrote (db-feature-text runs lines at (- metadata-at 1) font size space colour x y from to windows p owner quad tape)))
+        (let [^:mut ^I32 aside 0]
         (while (< li lines)
         (do (let [^I32 count (cells-at runs at)
                   ^:mut ^I32 g 0]
@@ -1188,6 +1210,7 @@
               (if (>= to 0)
                 (if (>= li to)
                   (set g count)))
+              (if (< g count) (set aside (db-line-owner windows p li owner aside tape)))
               (while (< g count)
                 (let [^I32 code (quot (cells-at runs (+ (+ at 1) (* g 3))) 65536)
                       ^:mut ^I32 e (+ g 1)
@@ -1204,11 +1227,15 @@
                   (set wrote (+ wrote 1))
                   (set g e)))
               (set at (+ (+ at 1) (* count 3))))
-            (set li (+ li 1)))))
+            (set li (+ li 1))))
+        (if (== aside 1) (dl-put-owner tape owner))))
       (set wrote (+ wrote (db-strokes texts runs windows p box x y
                                       (dk-through) quad tape)))
+      (comment "D1519: and its marker only where a line is drawn: a slice's")
+      (comment "page whose band shows none of the box's lines draws none.")
       (if (== text-clip 1)
-        (do (if (and (>= (cells-at runs (+ paint-record 1)) 0) (== (cells-at runs (+ paint-record 9)) 0))
+        (do (if (and (and (>= (cells-at runs (+ paint-record 1)) 0) (== (cells-at runs (+ paint-record 9)) 0))
+                     (or (< to 0) (< from to)))
               (let [^Cells marker-text (new-cells)]
                 (comment "D1435: a `block-ellipsis` STRING (`up` 2): its glyphs at")
                 (comment "their offsets from the marker, one run carrying its text.")
@@ -1234,8 +1261,15 @@
             (dl-put-unclip tape)))
       (return wrote))))
 
+(defn ^I32 db-step-owner [^Cells windows ^I32 p ^I32 box ^I32 tagged]
+  (comment "The box a step's text is owned by, as the step wrote it: -1")
+  (comment "untagged or for a repeated copy (D1518, `db-line-owner`).")
+  (if (== tagged 0) (return -1))
+  (if (== (rd-lw-repeated windows p) 1) (return -1))
+  (return box))
+
 (defn ^I32 db-glyphs-in [^Cells texts ^Cells runs ^Cells windows ^I32 p
-                         ^I32 box ^I32 x ^I32 y ^I32 w ^I32 h ^I32 mode
+                         ^I32 box ^I32 x ^I32 y ^I32 w ^I32 h ^I32 mode ^I32 owner
                          ^:mut ^Cells quad ^:mut ^Cells tape]
   (comment "`db-glyphs` in the fragment's writing mode (B9): a vertical")
   (comment "fragment's text is turned onto the page (`db-vertical-text`) --")
@@ -1247,7 +1281,7 @@
                (>= (tx-vflags texts box) 0)))
     (if (and (!= (tx-font texts box) -1157) (!= (tx-space texts box) (bg-none)))
       (return (db-vertical-text texts runs windows p box x y w h mode quad tape))))
-  (return (db-glyphs texts runs windows p box x y quad tape)))
+  (return (db-glyphs texts runs windows p box x y owner quad tape)))
 
 ;; Native glyph copies retain the original logical text, as Chrome prints
 ;; sharp text shadows. The producer marks them as artifacts in tagged PDFs;
@@ -1307,7 +1341,7 @@
  (let [^I32 start (sv-start radii) ^:mut ^I32 at (sv-last radii box) ^Cells local (new-cells) ^Cells source (new-cells) ^:mut ^I32 i 0 ^:mut ^I32 wrote 0]
   (while (< i (tx-stride)) (do (cells-push local (tx-cell texts box i 0)) (set i (+ i 1))))
   (cells-set local 4 0) (cells-set local 5 -1)
-  (db-glyphs-in local runs windows p 0 x y w h mode quad source)
+  (db-glyphs-in local runs windows p 0 x y w h mode -1 quad source)
   (if (== (cells-len source) 0) (return 0))
   (while (>= at start)
    (do (if (!= (cells-at radii at) box) (return wrote))
@@ -1322,7 +1356,7 @@
  (let [^Cells local (new-cells) ^Cells source (new-cells) ^:mut ^I32 i 0 ^:mut ^I32 at 0 ^:mut ^I32 written 2]
   (while (< i (tx-stride)) (do (cells-push local (tx-cell texts box i 0)) (set i (+ i 1))))
   (cells-set local 4 0) (cells-set local 5 -16777216)
-  (db-glyphs-in local runs windows p 0 x y w h mode quad source)
+  (db-glyphs-in local runs windows p 0 x y w h mode -1 quad source)
   (if (== (cells-len source) 0) (return 0))
   (dl-put-text-mode tape 3)
   (while (< at (cells-len source))
@@ -2901,7 +2935,8 @@
                                           (if (== (rd-lw-repeated windows p) 1) (dl-put-owner tape -1) (dl-put-owner tape box)))
                                         (if (== (tx-space texts box) (bg-none))
                                           (set wrote (+ wrote (db-transparent-foreground texts runs windows p box x y w h tmode quad tape))))))
-                                  (let [^I32 g (db-glyphs-in texts runs windows p box x y w h tmode quad tape)]
+                                  (let [^I32 towner (db-step-owner windows p box tagged)
+                                        ^I32 g (db-glyphs-in texts runs windows p box x y w h tmode towner quad tape)]
                                     (set wrote (+ wrote g)))))
                             (if (>= clip 0) (dl-put-unclip tape))
                             (if (== tagged 1) (dl-put-owner tape -1))))))

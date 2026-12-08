@@ -53,7 +53,7 @@ public final class Layoutbreak {
         return 0;
     }
     public static int lbInside(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, int b, int el) {
-        if (lbNotVisible(t, rows, el) == 1) {
+        if ((lbNotVisible(t, rows, el) == 1) && (Usedtext.utOverflowMoved(nodes, t, rows, el) == 0)) {
             if (lbRoot(nodes, el) == 0) {
                 if (lbMonolith(boxes, nodes, t, rows, b) == -1173001) {
                     return -1173001;

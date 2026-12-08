@@ -67,7 +67,7 @@ pub(crate) fn lb_root(nodes: &mut crate::port::Cells, el: i32) -> i32 {
     return 0;
 }
 pub(crate) fn lb_inside(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, b: i32, el: i32) -> i32 {
-    if lb_not_visible(t, rows, el) == 1 {
+    if (lb_not_visible(t, rows, el) == 1) && (ut_overflow_moved(nodes, t, rows, el) == 0) {
         if lb_root(nodes, el) == 0 {
             if lb_monolith(boxes, nodes, t, rows, b) == -1173001 {
                 return -1173001;

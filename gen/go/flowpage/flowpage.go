@@ -920,7 +920,7 @@ func fgAdjust(boxes *port.Cells, kids *port.Cells, facts *port.Cells, raw *port.
 					var row int32 = p * round.RdLwStride()
 					var dx int32 = blocklayout.BmAt(actual, b, blocklayout.BmEdgesInlineStart()) - blocklayout.BmAt(base, b, blocklayout.BmEdgesInlineStart())
 					var dy int32 = 0
-					if (round.RdLwAt(windows, p, round.RdLwFrom()) == 0) || (blocklayout.BlBreakAt(brk, b, blocklayout.BlDecoration()) == breaks.BkClone()) {
+					if (round.RdLwContinues(windows, p) == 0) || (blocklayout.BlBreakAt(brk, b, blocklayout.BlDecoration()) == breaks.BkClone()) {
 						dy = blocklayout.BmAt(actual, b, blocklayout.BmEdgesBlockStart()) - blocklayout.BmAt(base, b, blocklayout.BmEdgesBlockStart())
 					}
 					windowsV[row+round.RdLwRuleX()] = dx
