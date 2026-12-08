@@ -412,6 +412,11 @@ public:
         return *this;
     }
 
+    /// The strings an expander answers (and a resolver's bytes, and a pack hook's data)
+    /// are read by nome AFTER the callback returns (nome.h, MEMORY): this wrapper keeps
+    /// them in storage (thread-local, or the config's own for the pack hook) that lives until that callback's next call on the
+    /// thread, which is exactly what the C API asks of its callbacks.
+    ///
     /// An expander for a tag, AS A CLOSURE. The `std::function` lives here, and the
     /// `void *user` the C API carries is its address -- so this config must outlive
     /// every engine built from it. That is the one ownership rule this header adds

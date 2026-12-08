@@ -2265,6 +2265,7 @@ impl Engine {
     fn emit_stage(&self, p: &mut Projection, d: &mut Document) -> Vec<u8> {
         let baseurl=d.base_url();
         let mut paint = p.paint_inputs(self, d);
+        d.require_resolved();
         let (pictures,bg_base)=d.emission_pictures(self,&mut p.geo);
         let pb:Vec<&[u8]>=pictures.iter().flat_map(|(kind,bytes,vector)|[kind.as_slice(),bytes.as_slice(),vector.as_slice()]).collect();
         let (mut boxes,mut kids,root)=d.boxes.take().unwrap();
@@ -3894,6 +3895,19 @@ impl Document {
 
     /// `nome.paintfill`'s `imgs` arena (SPEC §5.6): each node's `image_of`,
     /// -1 and -1 for none.
+    /// D1494's rule for the staged API: `resolve` is what prepares a document's
+    /// pictures, so a document never resolved emits none of its img, inline svg or
+    /// object pictures (under PDF/UA, a Figure refusal that says the svg has no
+    /// alternative when it has one). `Engine::render` always resolves; a caller
+    /// that skipped `resolve` is told, by name. A document with no such element
+    /// emits unresolved as before.
+    fn require_resolved(&mut self) {
+        if self.resolved { return; }
+        let mut n=0;
+        for el in self.elements() { if matches!(self.tag_name(el).as_str(),"img"|"svg"|"object") { n+=1; } }
+        if n>0 { panic!("resolve-required: this document was never resolved, so its {} img, svg and object elements are not prepared and the PDF would leave them out: call Resolve on the document before Project and Emit",n); }
+    }
+
     fn emission_pictures(&mut self,e:&Engine,geo:&mut port::Cells) -> (Vec<(Vec<u8>,Vec<u8>,Vec<u8>)>,i32) {
         self.box_tree(e);
         let mut imgs = self.image_table();

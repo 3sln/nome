@@ -10,9 +10,13 @@ import 'bindings.dart' as c;
 /// What nome refused, by name: a breached limit (SPEC 5.5), a refused document (SPEC 2.0.1), an unknown setting or a bad value.
 /// [message] is nome's own sentence, the one every binding reports.
 class NomeException implements Exception {
-  NomeException(this.message);
+  NomeException(this.message, {this.kind = 'internal'});
 
   final String message;
+
+  /// What kind of failure it is (D1484), the words every SDK uses: `limit`, `refused`, `tree`, `config`, `executor` or
+  /// `internal` (a bug in nome), read from the C API's `nome_last_error_kind`. A kind the library did not give is `internal`.
+  final String kind;
 
   @override
   String toString() => 'NomeException: $message';
@@ -107,7 +111,7 @@ class Nome implements Finalizable {
     try {
       _configure(cfg, config);
       final eng = c.nome_engine_new(cfg);
-      if (eng == nullptr) throw NomeException(_lastError('the engine was not made'));
+      if (eng == nullptr) throw _failure('the engine was not made');
       final nome = Nome._(eng);
       _finalizer.attach(nome, eng.cast(), detach: nome);
       return nome;
@@ -131,7 +135,7 @@ class Nome implements Finalizable {
       final outLen = arena<Int32>();
       final m = c.nome_medium_new(medium.inlineSize, medium.firstRoom, medium.nextRoom, medium.mode, medium.dir);
       final pdf = c.nome_render(_engine, src, len, m, outLen);
-      if (pdf == nullptr) throw NomeException(_lastError('the render produced no PDF'));
+      if (pdf == nullptr) throw _failure('the render produced no PDF');
       try {
         return Uint8List.fromList(pdf.asTypedList(outLen.value));
       } finally {
@@ -175,21 +179,21 @@ void _configure(Pointer<c.nome_config> cfg, NomeConfig config) {
     for (final e in config.settings.entries) {
       final (np, nn) = _utf8(e.key, arena);
       final (vp, vn) = _utf8(e.value, arena);
-      if (c.nome_config_setting(cfg, np, nn, vp, vn) != 0) throw NomeException(_lastError('setting ${e.key} refused'));
+      if (c.nome_config_setting(cfg, np, nn, vp, vn) != 0) throw _failure('setting ${e.key} refused');
     }
     for (final e in config.limits.entries) {
       final (np, nn) = _utf8(e.key, arena);
-      if (c.nome_config_limit(cfg, np, nn, e.value) != 0) throw NomeException(_lastError('limit ${e.key} refused'));
+      if (c.nome_config_limit(cfg, np, nn, e.value) != 0) throw _failure('limit ${e.key} refused');
     }
     if (config.fileRoot != null) {
       final (rp, rn) = _utf8(config.fileRoot!, arena);
       final (ep, en) = _utf8(config.fileExtensions.join('\n'), arena);
-      if (c.nome_config_files(cfg, rp, rn, ep, en) != 0) throw NomeException(_lastError('file root refused'));
+      if (c.nome_config_files(cfg, rp, rn, ep, en) != 0) throw _failure('file root refused');
     }
     for (final pack in config.packs) {
       final p = arena<Uint8>(pack.isEmpty ? 1 : pack.length);
       p.asTypedList(pack.length).setAll(0, pack);
-      if (c.nome_config_pack(cfg, p, pack.length) != 0) throw NomeException(_lastError('pack refused'));
+      if (c.nome_config_pack(cfg, p, pack.length) != 0) throw _failure('pack refused');
     }
   });
 }
@@ -199,6 +203,17 @@ void _configure(Pointer<c.nome_config> cfg, NomeConfig config) {
   final p = arena<Uint8>(bytes.isEmpty ? 1 : bytes.length);
   p.asTypedList(bytes.length).setAll(0, bytes);
   return (p, bytes.length);
+}
+
+NomeException _failure(String fallback) {
+  final message = _lastError(fallback);
+  final k = c.nome_last_error_kind();
+  try {
+    final kind = k.ptr == nullptr || k.len <= 0 ? '' : utf8.decode(k.ptr.asTypedList(k.len), allowMalformed: true);
+    return NomeException(message, kind: kind.isEmpty ? 'internal' : kind);
+  } finally {
+    c.nome_str_free(k);
+  }
 }
 
 String _lastError(String fallback) {

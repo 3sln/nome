@@ -882,6 +882,7 @@ public final class Engine {
     private byte[] emitStage(nome.Projection p, nome.Document d) {
         nome.Projection.PaintInputs paint = p.paintInputs(this, d);
         nome.Port.Cells keys = nome.Port.newCells(), out = nome.Port.newCells();
+        d.requireResolved();
         byte[][] pictures = d.emissionPictures(this, keys, p.geoCells());
         int bgBase = nome.Emitfile.efBgBase(keys);
         d.emitFile(p, paint, pictures, bgBase, out, withEntropy(job));

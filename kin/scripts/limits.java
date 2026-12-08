@@ -45,6 +45,14 @@ public class Main {
         String images = java.nio.file.Files.readString(java.nio.file.Path.of(root, "errors-images.html"));
         say(out, () -> skip.render(images, m));
         say(out, () -> e.render("<x-bug></x-bug>", m));
+        // D1494: the staged API without Resolve leaves an svg unprepared; emit says so by name.
+        java.util.function.Function<Boolean, byte[]> staged = resolve -> {
+            var d = e.expand("<!doctype html><html lang=\"en\"><title>Staged</title><svg width=\"8\" height=\"8\"><title>Box</title><rect width=\"8\" height=\"8\"/></svg></html>");
+            if (resolve) d.resolve(e);
+            return e.emit(e.project(d, m), d);
+        };
+        say(out, () -> staged.apply(false));
+        try { staged.apply(true); out.add("resolved"); } catch (nome.NomeException x) { out.add("not-resolved(" + x.getMessage() + ")"); }
         byte[] again = e.render(doc, m);
         lim.render("<p>a", m);
         out.add(java.util.Arrays.equals(first, again) ? "reused" : "not-reused");

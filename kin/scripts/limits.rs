@@ -245,6 +245,15 @@ fn errors_scenario(root: &str) -> String {
     let images = std::fs::read_to_string(format!("{root}/errors-images.html")).unwrap();
     say(&mut out, Engine::new(&sc).render(&images, m()));
     say(&mut out, e.render("<x-bug></x-bug>", m()));
+    // D1494: the staged API without Resolve leaves an svg unprepared; emit says so by name.
+    let staged = |resolve: bool| -> Result<Vec<u8>, nome_api::Error> {
+        let mut d = e.expand("<!doctype html><html lang=\"en\"><title>Staged</title><svg width=\"8\" height=\"8\"><title>Box</title><rect width=\"8\" height=\"8\"/></svg></html>")?;
+        if resolve { d.resolve(&e)?; }
+        let mut p = e.project(&mut d, m())?;
+        e.emit(&mut p, &mut d)
+    };
+    say(&mut out, staged(false));
+    match staged(true) { Ok(_) => out.push("resolved".to_string()), Err(x) => out.push(format!("not-resolved({})", x)) }
     let again = e.render(doc, m());
     let small = lim.render("<p>a", m());
     match (again, small) {

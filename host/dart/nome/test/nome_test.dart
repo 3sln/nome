@@ -49,15 +49,25 @@ void main() {
   test('an unknown setting is a NomeException naming it', () {
     expect(
       () => Nome(const NomeConfig(settings: {'no-such-setting': 'x'})),
-      throwsA(isA<NomeException>().having((e) => e.message, 'message', contains('no-such-setting'))),
+      throwsA(isA<NomeException>().having((e) => e.message, 'message', contains('no-such-setting')).having((e) => e.kind, 'kind', 'config')),
     );
   });
 
+  test('a refused document is kind refused', () {
+    final nome = Nome(const NomeConfig(settings: {'pdf-ua': 'yes'}));
+    expect(
+      () => nome.render('<!doctype html><html><body><p>no title</p></body></html>'),
+      throwsA(isA<NomeException>().having((e) => e.kind, 'kind', 'refused').having((e) => e.message, 'message', contains('pdf-profile-lang'))),
+    );
+    nome.close();
+  });
+
+  // Last: an engine's limits stay installed on its thread (host/rust Engine::new), so an engine made after this one would inherit them.
   test('a breached limit is a NomeException naming the limit', () {
     final nome = Nome(const NomeConfig(limits: {'nodes': 1}));
     expect(
       () => nome.render(_read('examples/invoice/index.html')),
-      throwsA(isA<NomeException>().having((e) => e.message, 'message', contains('nodes'))),
+      throwsA(isA<NomeException>().having((e) => e.message, 'message', contains('nodes')).having((e) => e.kind, 'kind', 'limit')),
     );
     nome.close();
   });

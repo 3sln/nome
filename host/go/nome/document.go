@@ -3046,6 +3046,29 @@ func (d *Document) emissionPictures(e *Engine, geo *port.Cells) ([][]byte, int32
 	return pictures, bgBase
 }
 
+// requireResolved is D1494's rule for the staged API: Resolve is what prepares
+// a document's pictures (`d.images`), so a document never resolved emits none of
+// its img, inline svg or object pictures -- silently, or, under PDF/UA, as a
+// Figure refusal that says the svg has no alternative when it has one.
+// Engine.Render always resolves; a caller that skipped Resolve is told, by name,
+// instead. A document with no such element emits unresolved as before (CSS
+// images are prepared by the same pass but are not counted here).
+func (d *Document) requireResolved() {
+	if d.resolved {
+		return
+	}
+	n := 0
+	for _, el := range d.Elements() {
+		switch d.TagName(el) {
+		case "img", "svg", "object":
+			n++
+		}
+	}
+	if n > 0 {
+		panic("resolve-required: this document was never resolved, so its " + strconv.Itoa(n) + " img, svg and object elements are not prepared and the PDF would leave them out: call Resolve on the document before Project and Emit")
+	}
+}
+
 // Emit is stage 3, the file. A refusal, a breach or a bug is the error,
 // never a panic (D1484).
 func (e *Engine) Emit(p *Projection, d *Document) (pdf []byte, err error) {
@@ -3066,6 +3089,7 @@ func (e *Engine) emit(p *Projection, d *Document) []byte {
 func (e *Engine) emitStage(p *Projection, d *Document) []byte {
 	paint := p.paintInputs(e, d)
 	t, r := d.used()
+	d.requireResolved()
 	pictures, bgBase := d.emissionPictures(e, p.geo)
 	faces, _, _ := d.faceTable()
 	out := port.NewCells()

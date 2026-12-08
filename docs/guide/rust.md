@@ -37,6 +37,12 @@ Medium dimensions are **LayoutUnits (1/64 CSS pixel)**. This example supplies
 794×1123 CSS pixels, horizontal writing mode and LTR direction as the fallback.
 Author `@page` rules can replace that geometry.
 
+The staged API leaves `resolve` to you: it is what prepares a document's
+pictures, so `emit` refuses a never-resolved document that has an `img`, an
+inline `svg` or an `object` element with `resolve-required` (D1494) instead of
+leaving them out -- call `resolve` before `project` and `emit`. `render` always
+resolves.
+
 **nome never panics at its caller** (D1484): `render`, the stages (`expand`,
 `expand_tree`, `parse`, `parse_tree`, `settle`, `step`, `resolve`, `project`,
 `emit`), the compilers, `Packs::answer` and the validating `Config` setters

@@ -446,7 +446,7 @@
   ],
   "host/dart/nome/lib/src/api.dart": [
     "@override String toString()",
-    "NomeException(this.message)",
+    "NomeException(this.message, {this.kind = ''})",
     "Uint8List render(String html, {Medium medium = Medium.a4})",
     "Uint8List renderPdf(String html, {NomeConfig config = const NomeConfig(), Medium medium = Medium.a4})",
     "class Medium",
@@ -468,6 +468,7 @@
     "final Map<String, int> limits",
     "final SheetOrigin origin",
     "final String css",
+    "final String kind",
     "final String message",
     "final String? baseUrl",
     "final String? fileRoot",

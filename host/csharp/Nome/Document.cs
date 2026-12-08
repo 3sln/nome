@@ -963,6 +963,22 @@ public sealed class Document {
         return output;
     }
 
+    // D1494's rule for the staged API: Resolve is what prepares a document's
+    // pictures, so a document never resolved emits none of its img, inline svg or
+    // object pictures (under PDF/UA, a Figure refusal that says the svg has no
+    // alternative when it has one). Engine.Render always resolves; a caller that
+    // skipped it is told, by name. A document with no such element emits
+    // unresolved as before.
+    internal void RequireResolved() {
+        if (resolved) return;
+        int n = 0;
+        foreach (int el in Elements()) {
+            string tag = TagName(el);
+            if (tag == "img" || tag == "svg" || tag == "object") n++;
+        }
+        if (n > 0) throw new System.InvalidOperationException("resolve-required: this document was never resolved, so its " + n + " img, svg and object elements are not prepared and the PDF would leave them out: call Resolve on the document before Project and Emit");
+    }
+
     internal byte[][] EmissionPictures(nome.Engine e, nome.Port.Cells keys, nome.Port.Cells geo) {
         BoxTree(e);
         Used();

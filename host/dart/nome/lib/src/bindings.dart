@@ -38,6 +38,9 @@ external ffi.Pointer<ffi.Uint8> nome_version();
 @ffi.Native<nome_str Function()>()
 external nome_str nome_last_error();
 
+@ffi.Native<nome_str Function()>()
+external nome_str nome_last_error_kind();
+
 @ffi.Native<ffi.Void Function(nome_str)>()
 external void nome_str_free(nome_str s);
 

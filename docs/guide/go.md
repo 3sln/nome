@@ -41,6 +41,12 @@ Medium dimensions are **LayoutUnits (1/64 CSS pixel)**. This example supplies
 794×1123 CSS pixels, horizontal writing mode and LTR direction as the fallback.
 Author `@page` rules can replace that geometry.
 
+The staged API leaves `Resolve` to you: `Resolve` is what prepares a document's
+pictures, so `Emit` refuses a never-resolved document that has an `img`, an
+inline `svg` or an `object` element with `resolve-required` (D1494) instead of
+leaving them out -- call `Resolve` before `Project` and `Emit`. `Render` always
+resolves.
+
 **nome never panics at its caller** (D1484). `New`, `Render`, the stages
 (`Expand`, `ExpandTree`, `Resolve`, `Project`, `Emit`), the compilers, the
 `TreeBuilder`'s refusals and `Packs.Answer` return an `error`, which is a

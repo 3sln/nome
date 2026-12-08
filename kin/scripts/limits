@@ -196,7 +196,7 @@ echo "  ok   every WIRED bound of SPEC 5.5 is configurable and named alike"
 if [ -z "$selection" ] || [ "$selection" = errors ]; then
   run_all errors
   agree "every failure is a returned error of the same kind in four hosts, and the engine is reusable" \
-    "limit:nodes refused:pdf-ua-title tree: config: executor:executor-contract internal:+stack reused"
+    "limit:nodes refused:pdf-ua-title tree: config: executor:executor-contract internal:+stack refused:resolve-required resolved reused"
   [ "$fails" -eq 0 ] || exit 1
 fi
 if [ -z "$selection" ]; then

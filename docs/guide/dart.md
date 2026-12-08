@@ -71,7 +71,11 @@ void main() {
   `Medium.css(width, height)` takes CSS pixels. Author `@page` rules can replace it.
 - **Errors are exceptions.** An unknown setting, a refused value, a breached limit or
   a refused document throws `NomeException`, whose `message` is nome's own sentence
-  (`the nodes limit is 1 and this document reached 2. ...`).
+  (`the nodes limit is 1 and this document reached 2. ...`), and whose `kind` is one
+  of the six words every SDK uses (D1484): `limit`, `refused`, `tree`, `config`,
+  `executor` or `internal` (a bug in nome), read from the C API's
+  `nome_last_error_kind`. The C API gives no separate name, so there is no `name`
+  field; the sentence starts with it (`pdf-ua-title: ...`).
 - `Nome.version` is the loaded library's version.
 
 Rendering is synchronous and holds the calling isolate; run it with `Isolate.run`

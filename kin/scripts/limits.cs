@@ -39,6 +39,14 @@ static string Errors(string root) {
     string images = System.IO.File.ReadAllText(System.IO.Path.Combine(root, "errors-images.html"));
     Say(output, () => skip.Render(images, m));
     Say(output, () => e.Render("<x-bug></x-bug>", m));
+    // D1494: the staged API without Resolve leaves an svg unprepared; Emit says so by name.
+    System.Func<bool, object> staged = resolve => {
+        var d = e.Expand("<!doctype html><html lang=\"en\"><title>Staged</title><svg width=\"8\" height=\"8\"><title>Box</title><rect width=\"8\" height=\"8\"/></svg></html>");
+        if (resolve) d.Resolve(e);
+        return e.Emit(e.Project(d, m), d);
+    };
+    Say(output, () => staged(false));
+    try { staged(true); output.Add("resolved"); } catch (nome.NomeException x) { output.Add("not-resolved(" + x.Message + ")"); }
     byte[] again = e.Render(doc, m);
     lim.Render("<p>a", m);
     output.Add(System.Linq.Enumerable.SequenceEqual(first, again) ? "reused" : "not-reused");

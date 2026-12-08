@@ -67,6 +67,8 @@ Author `@page` rules can replace that geometry.
 Check NULL/-1 and read nome_last_error; nome_last_error_kind is its kind, the word every SDK uses (`limit`, `refused`, `tree`, `config`, `executor` or `internal`; D1484). Free returned strings with nome_str_free, PDFs with nome_bytes_free, and handles with their matching free function. Input strings are borrowed only for the call. The engine copies its configuration; callback user data must stay valid for
 any engine calls that use it.
 
+Callbacks have two lifetime rules (nome.h, MEMORY). What nome hands a callback (a url, a key, the strings of a pack request) is borrowed for that call only. What a callback answers by pointer (an expander's answer strings, a resolver's bytes, a pack decision's `data`) is read by nome after the callback returns and copied then, so it must still be valid after the return: never a pointer into the callback's own stack frame; keep it in a heap block or a buffer the callback frees or reuses at its next call.
+
 Use this binding’s Config setting/limit methods before constructing the engine.
 `forms` set to `interactive` makes HTML controls fillable PDF fields.
 `nome_config_attach` embeds a file (Factur-X with `factur-x` and `PDF/A-3b`), and

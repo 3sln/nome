@@ -24,7 +24,26 @@
  *
  * MEMORY. Every `nome_str` this library returns is OWNED BY THE CALLER and freed
  * with `nome_str_free`. Every string the caller passes in is BORROWED for the
- * length of the call and copied if nome keeps it. There is no third rule.
+ * length of the call and copied if nome keeps it. There is no third rule for
+ * calls; CALLBACKS have two (D1494), and they are exactly what the library does:
+ *   - What nome hands a callback (url, key, tag, strings in a request, status or
+ *     event struct, a job) is BORROWED for that one call and is not valid after
+ *     the callback returns: copy what you keep. The strings of a pack callback
+ *     are NUL-terminated; a resolver's `url` and a provider's `key` are not,
+ *     their length is authoritative.
+ *   - What a callback ANSWERS BY POINTER (an expander's `nome_answer` strings, a
+ *     resolver's bytes, a pack decision's `data`) is read by nome AFTER the
+ *     callback has returned and copied then, before nome calls anything of
+ *     yours again. So it must still be valid when the callback has returned: not
+ *     a pointer into the callback's own stack frame, and not storage the
+ *     callback frees before returning. Keep it in a heap block or a buffer the
+ *     callback owns and release or reuse it at the callback's NEXT call (or when
+ *     the engine is freed). A buffer shared by calls that nest (expanders do,
+ *     through `nome_ctx_expand`) is written by the inner call before the outer
+ *     one returns, so write the answer into it as the last step, or keep one per
+ *     call. A callback's answer is never read again once nome has copied it.
+ *   - `user` pointers must stay valid until the engine made from the config is
+ *     freed, and every callback may run on the thread that renders.
  *
  * ERRORS. nome reports a breached limit (SPEC §5.5) and a refused document (SPEC
  * §2.0.1) by name. The library answers every failure as an error, never a panic
@@ -148,7 +167,8 @@ int32_t nome_config_pack(nome_config *cfg, const uint8_t *data, int32_t data_len
  * warnings name a missing hyphenation dictionary, word list or font asks for
  * it from nome's pinned catalogue; the hook answers each request with
  * NOME_PACK_FETCH (the curl fetcher, under NOME_PACKS_AUTO), NOME_PACK_PROVIDE
- * (data/len, copied), NOME_PACK_DECLINE or NOME_PACK_DEFER (left missing for
+ * (data/len, which must stay valid after the hook returns; copied then),
+ * NOME_PACK_DECLINE or NOME_PACK_DEFER (left missing for
  * this render). Every byte is checked against the request's size and SHA-256
  * before it is cached or registered; what is obtained is registered on a copy
  * of the config and the document rendered again, and what is not falls back
@@ -158,7 +178,7 @@ int32_t nome_config_pack(nome_config *cfg, const uint8_t *data, int32_t data_len
  * newline-separated (a base, asked as BASE/sha256/HEX, or a template with
  * {sha}, {id}, {name}), after the catalogue's URLs or with replace=1 instead.
  * The callbacks run inline on the rendering thread; any may be NULL; every
- * string they see is NUL-terminated and borrowed for the call. An event
+ * string they see is NUL-terminated and borrowed for the call only. An event
  * callback answering nonzero cancels the download. */
 /* D1473: NOME_PACKS_REQUIRED or'd into the mode makes a request that ends
  * without its bytes fail the render (its error `pack-required: NOTE | NOTE`)
@@ -233,8 +253,9 @@ const uint8_t *nome_render(const nome_engine *eng, const char *source, int32_t l
 
 /* What an expander answers. EVERY PART IS OPTIONAL and an empty part is a part
  * DECLINED (SPEC §2.0.1): a declined shadow root is not a failure, and the
- * element is still recorded as expanded. The pointers are the expander's and are
- * copied before it returns. */
+ * element is still recorded as expanded. The pointers are the expander's and
+ * are read, and copied, right after it returns (not before): they must be valid
+ * then -- see MEMORY above. */
 typedef struct {
     const char *shadow;
     int32_t shadow_len;
@@ -251,7 +272,10 @@ typedef struct {
  * this call returns. So scratch storage an expander writes its answer into must be
  * per-call and not `static` -- a shared buffer is written by the callee and read by
  * the caller, and the symptom is one element answering another's shadow root. The
- * `out` pointers need only stay valid until this returns; nome copies them. */
+ * `out` pointers must stay valid AFTER this returns: nome copies them then, before
+ * it runs anything else of yours. A pointer into this function's own stack frame
+ * is invalid by then. Keep the strings in a heap block or a buffer the expander
+ * owns, freed or reused at its next call. */
 typedef void (*nome_expander_fn)(nome_context *ctx, nome_answer *out,
                                  void *user);
 
@@ -263,7 +287,11 @@ void nome_config_expander(nome_config *cfg, const char *tag, int32_t tag_len,
                           const char *token, int32_t token_len);
 
 /* A resolver for a scheme (SPEC §5.3). Answers the bytes, or NULL with
- * `*out_len` 0 for "there is nothing there" -- which is FINAL. */
+ * `*out_len` 0 for "there is nothing there" -- which is FINAL. `url` is borrowed
+ * for the call and is NOT NUL-terminated (`url_len` is). The returned bytes are
+ * copied after the resolver returns, so they must still be valid then (a heap
+ * block or a buffer freed or reused at the resolver's next call, never its own
+ * stack); nome never frees them. */
 typedef const uint8_t *(*nome_resolver_fn)(const char *url, int32_t url_len,
                                            int32_t *out_len, void *user);
 void nome_config_resolver(nome_config *cfg, const char *scheme, int32_t len,

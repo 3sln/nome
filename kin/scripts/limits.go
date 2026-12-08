@@ -251,6 +251,30 @@ func errorsScenario(root string) string {
 	say(err)
 	_, err = e.Render("<x-bug></x-bug>", m)
 	say(err)
+	// D1494: the staged API without Resolve leaves an svg unprepared; Emit says so by name.
+	staged := func(resolve bool) error {
+		d, err := e.Expand("<!doctype html><html lang=\"en\"><title>Staged</title><svg width=\"8\" height=\"8\"><title>Box</title><rect width=\"8\" height=\"8\"/></svg></html>")
+		if err != nil {
+			return err
+		}
+		if resolve {
+			if _, err = d.Resolve(e); err != nil {
+				return err
+			}
+		}
+		p, err := e.Project(d, m)
+		if err != nil {
+			return err
+		}
+		_, err = e.Emit(p, d)
+		return err
+	}
+	say(staged(false))
+	if err := staged(true); err != nil {
+		out = append(out, fmt.Sprintf("not-resolved(%v)", err))
+	} else {
+		out = append(out, "resolved")
+	}
 	again, err := e.Render(doc, m)
 	_, small := lim.Render("<p>a", m)
 	if err == nil && small == nil && bytes.Equal(first, again) {

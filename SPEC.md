@@ -5557,6 +5557,15 @@ Small, and the same shape in all four languages, allowing for spelling.
 serialized and read back, which is what makes the staged API worth exposing at
 all rather than hiding behind `render`.
 
+`render` resolves the document (§5.3) between expanding and projecting, and
+the staged API leaves that call to its embedder: `resolve(doc)` is what
+prepares a document's pictures. A document that was never resolved and has an
+`img`, an inline `svg` or an `object` element would be emitted without them
+(or, under PDF/UA, refused as a Figure with no alternative when its svg has
+one), so `emit` refuses it by name, `resolve-required` (kind `refused`,
+D1494): call `resolve` before `project` and `emit`. A document with none of
+those elements emits unresolved, as it always did.
+
 Ports are supplied on the config, with a default set per language. An embedder
 that wants a sandboxed resource loader, a fixed random source, or its own font
 source replaces one and keeps the rest. A port belongs to the config it was set
