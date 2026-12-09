@@ -2732,12 +2732,19 @@ ITEM THAT FITS BUT HOLDS A FORCED BREAK INSIDE splits its row as a flex
 row's does (D1549): the first row of the window of its own (no item spans
 into or out of it) whose item holds one is laid out as the parallel flows of
 a row no page holds (D1296), every item against the room below the row's
-top, the row filling the room and the rows after it the next fragment's; a
-row a spanning item crosses stays whole. BREAK PROPAGATION INTO A GRID
+top, the row filling the room and the rows after it the next fragment's. A
+BAND OF SPANNED ROWS whose spanning item holds one (D1551) is split as a band
+no page holds (D1350), the row the room ends in filling it; its continuation
+is sized by the carried item's rest (a forced break grows the item's
+content, css-grid-2 §13), not the unfragmented rows, and splits again where
+that rest stops at another forced break. A TABLE ROW OR BAND whose cell
+holds a forced break inside it is split the same way (D1551; D1296's row,
+D1350's band). BREAK PROPAGATION INTO A GRID
 (css-grid-2 §13, D1550): an item's `break-before` is its row's and its
 `break-after` its last row's, read in row order, not document order (the
 parent looks for them in any item, `bl-forced-within`); the first row's
-items' `break-before` and the last row's `break-after` are the grid's own,
+items' `break-before` and the last row's `break-after` are the grid's own
+(the last row counting the explicit rows, an empty one included, D1552),
 carried on outwards (§3.1.1) -- grids are placed only in the round, so the
 propagation runs again once they are (`rd-grid-breaks`). A
 `column-reverse` container is cut the same way in visual order -- the

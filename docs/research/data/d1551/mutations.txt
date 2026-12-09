@@ -1,0 +1,21 @@
+D1551/D1552 mutants (scratch mutate2.py: each baked into kin, emitted, the vis probe rebuilt and every fixture of
+fx.txt compared with the unmutated tree; RED = a fixture's colour runs changed; the engine rows are those fixtures'
+bodies). M1 no forced band found (grid); M2 the rows before the band not offset; M3 a forced band's continuation
+sized by the unfragmented rows (D1539's bl-grid-band-rows); M4 a second forced break in the band's continuation not
+seen (bl-grid-carry-stops); M5 no forced table row found; M6 the table rows before it not offset; M7 a table band
+split as one row; M8 a grid's explicit rows not counted for its last row (D1552).
+
+First run: M2 SURVIVED, M6 SURVIVED (D1542's fill / D1544's table fill grow the stopped container to the room
+whatever the cut row was given, so only an unclipped fixture shows the overflow); M4 did not build (Go: the mutant
+left `cstop` unused) and was rewritten to never set it. R_s8 and R_t10 (unclipped) added; second run all RED.
+
+M1 RED s1 | s2 | s3 | s4 | s5 | s7
+M2 RED R_s8
+M3 RED s1 | s2 | s4
+M4 RED s3
+M5 RED t1 | t2 | t3 | t4 | t5 | t6 | t7 | t8
+M6 RED R_t10
+M7 RED t6
+M8 RED e1 | e5
+
+Final: 8 of 8 RED.

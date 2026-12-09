@@ -7789,6 +7789,29 @@ pub(crate) fn bl_grid_forced_row(boxes: &mut crate::port::Cells, kids: &mut crat
     }
     return best;
 }
+pub(crate) fn bl_grid_forced_band(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, brk: &mut crate::port::Cells, kidbuf: &mut crate::port::Cells, kmark: i32, count: i32, frags: &mut crate::port::Cells, model: &mut crate::port::Cells, r#box: i32, r0: i32, stop: i32) -> i32 {
+    // The first row in [`r0`, `stop`) starting a band whose spanning
+    // item holds a forced break inside it, else -1.
+    let mut best: i32 = -1;
+    let mut gq: i32 = 0;
+    while gq < count {
+        let gf: i32 = crate::port::cells_at(kidbuf, kmark + (gq * 3));
+        let gk: i32 = fr_at(frags, gf, ff_box());
+        let grow: i32 = bl_grid_cell(model, r#box, gk, bm_grid_row());
+        let grows: i32 = bl_grid_cell(model, r#box, gk, bm_grid_rows());
+        if ((grow >= r0) && (grow < stop)) && (grows > 1) {
+            if (best < 0) || (grow < best) {
+                if bl_inner_forced(boxes, kids, facts, brk, gk, 0) == 1 {
+                    if bl_grid_carries(boxes, kids, facts, model, r#box, grow) == 0 {
+                        best = grow;
+                    }
+                }
+            }
+        }
+        gq += 1;
+    }
+    return best;
+}
 pub(crate) fn bl_grid_split(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, row: i32, inner: i32, room: i32, inside: i32, wantcut: i32, mode: i32, dir: i32) -> i32 {
     // Lay `row`'s items out against `room` (`bl-row-item`) to size the
     // row, and drop them: the window lays them out again, pure, so
@@ -8372,6 +8395,77 @@ pub(crate) fn bl_grid_end_row(boxes: &mut crate::port::Cells, brk: &mut crate::p
     }
     return any;
 }
+pub(crate) fn bl_grid_carry_forced(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, brk: &mut crate::port::Cells, model: &mut crate::port::Cells, r#box: i32, from: i32) -> i32 {
+    // D1551: whether an item carried into row `from` (starting above it
+    // and spanning into it) holds a forced break inside it.
+    let n: i32 = bx_at(boxes, r#box, bf_count());
+    let mut k: i32 = 0;
+    while k < n {
+        let kid: i32 = bx_kid(boxes, kids, r#box, k);
+        if af_at(facts, kid, af_flow()) == 1 {
+            let r: i32 = bl_grid_cell(model, r#box, kid, bm_grid_row());
+            if r < from {
+                if (r + bl_grid_cell(model, r#box, kid, bm_grid_rows())) > from {
+                    if bl_inner_forced(boxes, kids, facts, brk, kid, 0) == 1 {
+                        return 1;
+                    }
+                }
+            }
+        }
+        k += 1;
+    }
+    return 0;
+}
+pub(crate) fn bl_grid_carry_stops(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, from: i32, inner: i32, room: i32, mode: i32, dir: i32) -> i32 {
+    // D1551: whether an item carried into row `from` that holds a forced
+    // break inside it stops again against `room` -- a second forced
+    // break in a band's spanning item. Laid out and dropped, as
+    // `bl-grid-split` sizes a row (pure, so the window's own layout is
+    // the same); the row sizes set aside meanwhile.
+    let cmark_f: i32 = crate::port::cells_len(frags);
+    let cmark_l: i32 = crate::port::cells_len(links);
+    let cmark_r: i32 = crate::port::cells_len(results);
+    let cbase: i32 = crate::port::cells_len(kidbuf);
+    let cncands: i32 = crate::port::cells_len(cands);
+    let cn: i32 = bx_at(boxes, r#box, bf_count());
+    let mut cstop: i32 = 0;
+    let mut cc: i32 = 0;
+    let mut ck: i32 = 0;
+    while cc < cncands {
+        crate::port::cells_push(kidbuf, crate::port::cells_at(cands, cc));
+        cc += 1;
+    }
+    while ck < cn {
+        let ckid: i32 = bx_kid(boxes, kids, r#box, ck);
+        if af_at(facts, ckid, af_flow()) == 1 {
+            let cr: i32 = bl_grid_cell(model, r#box, ckid, bm_grid_row());
+            if cr < from {
+                if (cr + bl_grid_cell(model, r#box, ckid, bm_grid_rows())) > from {
+                    if bl_inner_forced(boxes, kids, facts, brk, ckid, 0) == 1 {
+                        let ctop: i32 = bl_margin(bm_at(model, ckid, bm_margin_block_start()));
+                        let cbot: i32 = bl_margin(bm_at(model, ckid, bm_margin_block_end()));
+                        let cf: i32 = bl_row_item(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, ckid, inner, bl_room_less(room, ctop + cbot), 1, mode, dir);
+                        if fr_at(frags, cf, ff_break()) != fr_complete() {
+                            cstop = 1;
+                        }
+                    }
+                }
+            }
+        }
+        ck += 1;
+    }
+    crate::port::cells_drop(frags, cmark_f);
+    crate::port::cells_drop(links, cmark_l);
+    crate::port::cells_drop(results, cmark_r);
+    crate::port::cells_drop(cands, 0);
+    cc = 0;
+    while cc < cncands {
+        crate::port::cells_push(cands, crate::port::cells_at(kidbuf, cbase + cc));
+        cc += 1;
+    }
+    crate::port::cells_drop(kidbuf, cbase);
+    return cstop;
+}
 pub(crate) fn bl_grid_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, avail: i32, room: i32, upto: i32, mode: i32, dir: i32, bound: i32, sizes: i32) -> i32 {
     // `bl-grid`'s body. With `bound` 1 (D1431) the sizing walk skips the
     // items wholly above the window and stops past the room or a
@@ -8779,8 +8873,15 @@ pub(crate) fn bl_grid_run(mut frags: &mut crate::port::Cells, mut links: &mut cr
     if sizes == 1 {
         return nrows;
     }
+    // D1551: but one whose carried item broke at a forced break inside
+    // it grew by it (css-grid-2 13: `effectively increases the size of
+    // its contents`), so its rest sizes the rows here, as the sizing
+    // walk laid it out -- the unfragmented rows overlapped it with the
+    // rows after the band.
     if gcarry == 1 {
-        bl_grid_band_rows(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, mode, dir, nrows, r0, gbend);
+        if bl_grid_carry_forced(boxes, kids, facts, brk, model, r#box, r0) == 0 {
+            bl_grid_band_rows(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, mode, dir, nrows, r0, gbend);
+        }
     }
     // D1350: A BAND OF SPANNED ROWS NO PAGE HOLDS, or one this
     // fragment continues inside, is split as one row is: the row the
@@ -8799,7 +8900,7 @@ pub(crate) fn bl_grid_run(mut frags: &mut crate::port::Cells, mut links: &mut cr
                 let gneed: i32 = bl_grid_off(cands, 0, r0, gbend, rgap) - rgap;
                 if growroom2 > 0 {
                     if (gcarry + bl_split_wants(gneed, room, pageroom, room - growroom2)) >= 1 {
-                        if gneed > growroom2 {
+                        if (gneed > growroom2) || ((gcarry == 1) && ((bl_grid_carry_forced(boxes, kids, facts, brk, model, r#box, r0) == 1) && (bl_grid_carry_stops(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, r0, inner, growroom2, mode, dir) == 1))) {
                             let grc: i32 = bl_grid_band_last(cands, r0, gbend, growroom2, rgap);
                             let gcoff: i32 = bl_grid_off(cands, 0, r0, grc, rgap);
                             crate::port::cells_set(cands, grc, growroom2 - gcoff);
@@ -8905,7 +9006,25 @@ pub(crate) fn bl_grid_run(mut frags: &mut crate::port::Cells, mut links: &mut cr
         // inside it is split there (`bl-grid-forced-row`), the rows
         // after it the next fragment's.
         if (gsplit < 0) && ((gcarry == 0) && (pageroom != lu_none())) {
-            let gfr: i32 = bl_grid_forced_row(boxes, kids, facts, brk, kidbuf, kmark, count, frags, model, r#box, r0, stop);
+            let gfr0: i32 = bl_grid_forced_row(boxes, kids, facts, brk, kidbuf, kmark, count, frags, model, r#box, r0, stop);
+            let gfb: i32 = bl_grid_forced_band(boxes, kids, facts, brk, kidbuf, kmark, count, frags, model, r#box, r0, stop);
+            let mut gfr: i32 = gfr0;
+            // D1551: a band before it is split as D1350's band.
+            if (gfb >= 0) && ((gfr0 < 0) || (gfb < gfr0)) {
+                let gfbend: i32 = bl_grid_reach(boxes, kids, facts, model, r#box, gfb, gfb + 1);
+                let gfboff: i32 = bl_grid_off(cands, 0, r0, gfb, rgap);
+                gfr = -1;
+                if (rowroom - gfboff) > 0 {
+                    let gfbc: i32 = bl_grid_band_last(cands, gfb, gfbend, rowroom - gfboff, rgap);
+                    let gfbcoff: i32 = bl_grid_off(cands, 0, gfb, gfbc, rgap);
+                    crate::port::cells_set(cands, gfbc, (rowroom - gfboff) - gfbcoff);
+                    gbandx = (rowroom - gfboff) - gfbcoff;
+                    gstopped = 1;
+                    gsplit = gfbc;
+                    gblo = gfb;
+                    stop = gfbc + 1;
+                }
+            }
             if gfr >= 0 {
                 let mut gfoff: i32 = 0;
                 let mut gfq: i32 = r0;
@@ -11254,6 +11373,28 @@ pub(crate) fn bl_table_fill(boxes: &mut crate::port::Cells, facts: &mut crate::p
     // which it draws on the last fragment only (D1545 decided).
     return bl_container_fill(boxes, facts, model, tokens, r#box, room, outgoing, 0, 0, size);
 }
+pub(crate) fn bl_table_forced_row(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, brk: &mut crate::port::Cells, model: &mut crate::port::Cells, cellboxes: &mut crate::port::Cells, from: i32, stop: i32) -> i32 {
+    // The first row in [`from`, `stop`) no cell is carried into from
+    // above whose own cell holds a forced break inside it, else -1.
+    let mut best: i32 = -1;
+    let mut ci: i32 = 0;
+    let cn: i32 = crate::port::cells_len(cellboxes);
+    while ci < cn {
+        let cell: i32 = crate::port::cells_at(cellboxes, ci);
+        let r: i32 = td_at(model, cell, td_row());
+        if (r >= from) && (r < stop) {
+            if (best < 0) || (r < best) {
+                if bl_inner_forced(boxes, kids, facts, brk, cell, 0) == 1 {
+                    if bl_table_carried_end(model, cellboxes, r) == r {
+                        best = r;
+                    }
+                }
+            }
+        }
+        ci += 1;
+    }
+    return best;
+}
 pub(crate) fn bl_table(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, avail: i32, room: i32, mode: i32, dir: i32) -> i32 {
     let nr: i32 = td_at(model, r#box, td_nrows());
     let rp: i32 = td_at(model, r#box, td_rows());
@@ -11504,6 +11645,53 @@ pub(crate) fn bl_table(mut frags: &mut crate::port::Cells, mut links: &mut crate
     stop = bl_table_window_of(boxes, model, cellboxes, rh, brk, r#box, from, body_end, room, page_room, tfirst, sliced);
     if splitstop == 1 {
         stop = split + 1;
+    }
+    // D1551: A ROW OR BAND OF THE WINDOW WHOSE CELL HOLDS A FORCED
+    // BREAK inside it is split there, the rows after it the next
+    // fragment's (`bl-table-forced-row`).
+    if (split < 0) && (carry == 0) {
+        if (room != lu_none()) && (page_room != lu_none()) {
+            let tfr: i32 = bl_table_forced_row(boxes, kids, facts, brk, model, cellboxes, from, stop);
+            if tfr >= 0 {
+                let fbend: i32 = bl_table_band_end(model, cellboxes, tfr, nr);
+                let fframe: i32 = bl_table_frame_of(model, brk, r#box, rh, head_count, body_end, nr, sy, tfirst, 0) + sy;
+                let foff: i32 = bl_table_span(rh, from, tfr - from, sy) + sy;
+                let fmax: i32 = room - (fframe + foff);
+                if fmax > 0 {
+                    if fbend == (tfr + 1) {
+                        let fans: i32 = bl_table_split(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, cellboxes, cellfrags, tfr, fmax, 0, mode, dir);
+                        splitstop = fans % 2;
+                        if splitstop == 1 {
+                            crate::port::cells_set(rh, tfr, fmax);
+                        } else {
+                            crate::port::cells_set(rh, tfr, fans / 2);
+                        }
+                        split = tfr;
+                        stop = tfr + 1;
+                    } else {
+                        bl_table_save(cellfrags, savedfrags);
+                        let fans2: i32 = bl_table_band_split(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, cellboxes, cellfrags, rh, tfr, fbend, fmax, sy, 0, mode, dir);
+                        let frc: i32 = fans2 / 2;
+                        bcut = bl_table_cut(fans2, fbend);
+                        if bcut < 0 {
+                            bl_table_save(savedfrags, cellfrags);
+                        } else {
+                            let foff2: i32 = bl_table_span(rh, tfr, frc - tfr, sy) + sy;
+                            if frc > tfr {
+                                crate::port::cells_set(rh, frc, fmax - foff2);
+                            } else {
+                                crate::port::cells_set(rh, frc, fmax);
+                            }
+                            splitstop = 1;
+                            split = frc;
+                            zlo = tfr;
+                            zhi = frc;
+                            stop = frc + 1;
+                        }
+                    }
+                }
+            }
+        }
     }
     // B1 (D1296): AND A ROW NO PAGE HOLDS STARTS HERE, below the rows
     // that fit, rather than leaving the rest of the page empty --

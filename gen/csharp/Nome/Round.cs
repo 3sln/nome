@@ -720,8 +720,9 @@ public static class Round {
         return 0;
     }
     internal static int RdPrGridEnd(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, int b) {
-        // A placed grid's last item row line (the end of its last row
-        // holding an in-flow item), or -1 where `b` is no placed grid.
+        // A placed grid's last row line (the end of its last row
+        // holding an in-flow item, or its last explicit row), or -1 where
+        // `b` is no placed grid.
         if (Boxtree.BxAt(boxes, b, Boxtree.BfInner()) != Display.ItGrid()) {
             return -1;
         }
@@ -743,6 +744,15 @@ public static class Round {
                 }
             }
             k += 1;
+        }
+        // D1551: AND ITS EXPLICIT ROWS, an empty last one included: an
+        // item above it is not in the last row, and its `break-after` is
+        // a break between rows, not the grid's (a blank page followed).
+        int gtab = Blocklayout.BmAt(model, b, Blocklayout.BmGridRowtab());
+        if ((gtab >= 0) && (gtab < nome.Port.CellsLen(model))) {
+            if (nome.Port.CellsAt(model, gtab) > end) {
+                end = nome.Port.CellsAt(model, gtab);
+            }
         }
         return end;
     }

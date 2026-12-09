@@ -809,8 +809,10 @@ func rdPrForces(v int32) int32 {
 }
 
 func rdPrGridEnd(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, b int32) int32 {
-	// A placed grid's last item row line (the end of its last row
-	// holding an in-flow item), or -1 where `b` is no placed grid.
+	modelV := model.V
+	// A placed grid's last row line (the end of its last row
+	// holding an in-flow item, or its last explicit row), or -1 where
+	// `b` is no placed grid.
 	if boxtree.BxAt(boxes, b, boxtree.BfInner()) != display.ItGrid() {
 		return -1
 	}
@@ -832,6 +834,15 @@ func rdPrGridEnd(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *
 			}
 		}
 		k += 1
+	}
+	// D1551: AND ITS EXPLICIT ROWS, an empty last one included: an
+	// item above it is not in the last row, and its `break-after` is
+	// a break between rows, not the grid's (a blank page followed).
+	var gtab int32 = blocklayout.BmAt(model, b, blocklayout.BmGridRowtab())
+	if (gtab >= 0) && (gtab < int32(len(modelV))) {
+		if modelV[gtab] > end {
+			end = modelV[gtab]
+		}
 	}
 	return end
 }

@@ -991,8 +991,9 @@
 
 (defn ^I32 rd-pr-grid-end [^Cells boxes ^Cells kids ^Cells facts ^Cells model
                            ^I32 b]
-  (comment "A placed grid's last item row line (the end of its last row")
-  (comment "holding an in-flow item), or -1 where `b` is no placed grid.")
+  (comment "A placed grid's last row line (the end of its last row")
+  (comment "holding an in-flow item, or its last explicit row), or -1 where")
+  (comment "`b` is no placed grid.")
   (if (!= (bx-at boxes b (bf-inner)) (it-grid)) (return -1))
   (if (!= (bit-and (bm-at model b (bm-grid-flow)) 4) 4) (return -1))
   (let [^I32 n (bx-count boxes)
@@ -1006,6 +1007,13 @@
                 (let [^I32 e (+ (bm-at model c (bm-grid-row)) (bm-at model c (bm-grid-rows)))]
                   (if (> e end) (set end e))))))
           (set k (+ k 1))))
+    (comment "D1551: AND ITS EXPLICIT ROWS, an empty last one included: an")
+    (comment "item above it is not in the last row, and its `break-after` is")
+    (comment "a break between rows, not the grid's (a blank page followed).")
+    (let [^I32 gtab (bm-at model b (bm-grid-rowtab))]
+      (if (and (>= gtab 0) (< gtab (cells-len model)))
+        (if (> (cells-at model gtab) end)
+          (set end (cells-at model gtab)))))
     (return end)))
 
 (defn ^:pub ^I32 rd-grid-breaks [^Cells boxes ^Cells kids ^Cells facts

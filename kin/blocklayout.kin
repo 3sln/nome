@@ -7956,6 +7956,33 @@
           (set gq (+ gq 1))))
     (return best)))
 
+;; D1551 (B25 leftovers (4)): AND ONE INSIDE AN ITEM SPANNING ROWS. A band
+;; of spanned rows stayed whole where the page held it, so the forced break
+;; inside its spanning item was never taken (Chrome takes it). The window's
+;; first band (rows from an item's own, none carried into it from above)
+;; whose spanning item holds a forced break inside it is split as D1350's
+;; band no page holds: the row the room ends in fills it, every item placed
+;; in the band up to that row a parallel flow against the room below it.
+(defn ^I32 bl-grid-forced-band [^Cells boxes ^Cells kids ^Cells facts ^Cells brk
+                                ^Cells kidbuf ^I32 kmark ^I32 count ^Cells frags
+                                ^Cells model ^I32 box ^I32 r0 ^I32 stop]
+  (comment "The first row in [`r0`, `stop`) starting a band whose spanning")
+  (comment "item holds a forced break inside it, else -1.")
+  (let [^:mut ^I32 best -1
+        ^:mut ^I32 gq 0]
+    (while (< gq count)
+      (do (let [^I32 gf (cells-at kidbuf (+ kmark (* gq 3)))
+                ^I32 gk (fr-at frags gf (ff-box))
+                ^I32 grow (bl-grid-cell model box gk (bm-grid-row))
+                ^I32 grows (bl-grid-cell model box gk (bm-grid-rows))]
+            (if (and (and (>= grow r0) (< grow stop)) (> grows 1))
+              (if (or (< best 0) (< grow best))
+                (if (== (bl-inner-forced boxes kids facts brk gk 0) 1)
+                  (if (== (bl-grid-carries boxes kids facts model box grow) 0)
+                    (set best grow))))))
+          (set gq (+ gq 1))))
+    (return best)))
+
 (defn ^I32 bl-grid-split [^:mut ^Cells frags ^:mut ^Cells links
                           ^:mut ^Cells results ^:mut ^Cells struts
                           ^:mut ^Cells kidbuf
@@ -8535,6 +8562,77 @@
           (set q (+ q 1))))
     (return any)))
 
+(defn ^I32 bl-grid-carry-forced [^Cells boxes ^Cells kids ^Cells facts ^Cells brk
+                                 ^Cells model ^I32 box ^I32 from]
+  (comment "D1551: whether an item carried into row `from` (starting above it")
+  (comment "and spanning into it) holds a forced break inside it.")
+  (let [^I32 n (bx-at boxes box (bf-count))
+        ^:mut ^I32 k 0]
+    (while (< k n)
+      (do (let [^I32 kid (bx-kid boxes kids box k)]
+            (if (== (af-at facts kid (af-flow)) 1)
+              (let [^I32 r (bl-grid-cell model box kid (bm-grid-row))]
+                (if (< r from)
+                  (if (> (+ r (bl-grid-cell model box kid (bm-grid-rows))) from)
+                    (if (== (bl-inner-forced boxes kids facts brk kid 0) 1)
+                      (return 1)))))))
+          (set k (+ k 1))))
+    (return 0)))
+
+(defn ^I32 bl-grid-carry-stops [^:mut ^Cells frags ^:mut ^Cells links
+                                ^:mut ^Cells results ^:mut ^Cells struts
+                                ^:mut ^Cells kidbuf
+                                ^Cells boxes ^Cells kids ^Cells facts
+                                ^:mut ^Cells cands
+                                ^Cells model ^:mut ^Cells flts ^Cells brk
+                                ^Cells lines ^:mut ^Cells tokens ^Cells intr
+                                ^Cells heights ^I32 box ^I32 from ^I32 inner
+                                ^I32 room ^I32 mode ^I32 dir]
+  (comment "D1551: whether an item carried into row `from` that holds a forced")
+  (comment "break inside it stops again against `room` -- a second forced")
+  (comment "break in a band's spanning item. Laid out and dropped, as")
+  (comment "`bl-grid-split` sizes a row (pure, so the window's own layout is")
+  (comment "the same); the row sizes set aside meanwhile.")
+  (let [^I32 cmark-f (cells-len frags)
+        ^I32 cmark-l (cells-len links)
+        ^I32 cmark-r (cells-len results)
+        ^I32 cbase (cells-len kidbuf)
+        ^I32 cncands (cells-len cands)
+        ^I32 cn (bx-at boxes box (bf-count))
+        ^:mut ^I32 cstop 0
+        ^:mut ^I32 cc 0
+        ^:mut ^I32 ck 0]
+    (while (< cc cncands)
+      (do (cells-push kidbuf (cells-at cands cc))
+          (set cc (+ cc 1))))
+    (while (< ck cn)
+      (do (let [^I32 ckid (bx-kid boxes kids box ck)]
+            (if (== (af-at facts ckid (af-flow)) 1)
+              (let [^I32 cr (bl-grid-cell model box ckid (bm-grid-row))]
+                (if (< cr from)
+                  (if (> (+ cr (bl-grid-cell model box ckid (bm-grid-rows))) from)
+                    (if (== (bl-inner-forced boxes kids facts brk ckid 0) 1)
+                      (let [^I32 ctop (bl-margin (bm-at model ckid (bm-margin-block-start)))
+                            ^I32 cbot (bl-margin (bm-at model ckid (bm-margin-block-end)))
+                            ^I32 cf (bl-row-item frags links results struts kidbuf boxes
+                                                 kids facts cands model flts brk lines
+                                                 tokens intr heights ckid inner
+                                                 (bl-room-less room (+ ctop cbot)) 1
+                                                 mode dir)]
+                        (if (!= (fr-at frags cf (ff-break)) (fr-complete))
+                          (set cstop 1)))))))))
+          (set ck (+ ck 1))))
+    (cells-drop frags cmark-f)
+    (cells-drop links cmark-l)
+    (cells-drop results cmark-r)
+    (cells-drop cands 0)
+    (set cc 0)
+    (while (< cc cncands)
+      (do (cells-push cands (cells-at kidbuf (+ cbase cc)))
+          (set cc (+ cc 1))))
+    (cells-drop kidbuf cbase)
+    (return cstop)))
+
 (defn ^I32 bl-grid-run [^:mut ^Cells frags ^:mut ^Cells links
                         ^:mut ^Cells results ^:mut ^Cells struts
                         ^:mut ^Cells kidbuf
@@ -8915,10 +9013,16 @@
     (comment "continuation inside a band takes the band's unfragmented rows.")
     (if (== sizes 1)
       (return nrows))
+    (comment "D1551: but one whose carried item broke at a forced break inside")
+    (comment "it grew by it (css-grid-2 13: `effectively increases the size of")
+    (comment "its contents`), so its rest sizes the rows here, as the sizing")
+    (comment "walk laid it out -- the unfragmented rows overlapped it with the")
+    (comment "rows after the band.")
     (if (== gcarry 1)
-      (bl-grid-band-rows frags links results struts kidbuf boxes kids facts cands
-                         model flts brk lines tokens intr heights box avail mode dir
-                         nrows r0 gbend))
+      (if (== (bl-grid-carry-forced boxes kids facts brk model box r0) 0)
+        (bl-grid-band-rows frags links results struts kidbuf boxes kids facts cands
+                           model flts brk lines tokens intr heights box avail mode dir
+                           nrows r0 gbend)))
     (comment "D1350: A BAND OF SPANNED ROWS NO PAGE HOLDS, or one this")
     (comment "fragment continues inside, is split as one row is: the row the")
     (comment "room ends in (`bl-grid-band-last`) fills it and ends the fragment,")
@@ -8935,7 +9039,14 @@
             (if (> growroom2 0)
               (if (>= (+ gcarry (bl-split-wants gneed room pageroom
                                                 (- room growroom2))) 1)
-                (if (> gneed growroom2)
+                (if (or (> gneed growroom2)
+                        (and (== gcarry 1)
+                             (and (== (bl-grid-carry-forced boxes kids facts brk model box r0) 1)
+                                  (== (bl-grid-carry-stops frags links results struts kidbuf
+                                                           boxes kids facts cands model flts
+                                                           brk lines tokens intr heights box
+                                                           r0 inner growroom2 mode dir)
+                                      1))))
                   (let [^I32 grc (bl-grid-band-last cands r0 gbend growroom2 rgap)
                         ^I32 gcoff (bl-grid-off cands 0 r0 grc rgap)]
                     (cells-set cands grc (- growroom2 gcoff))
@@ -9027,8 +9138,26 @@
             (comment "inside it is split there (`bl-grid-forced-row`), the rows")
             (comment "after it the next fragment's.")
             (if (and (< gsplit 0) (and (== gcarry 0) (!= pageroom (lu-none))))
-              (let [^I32 gfr (bl-grid-forced-row boxes kids facts brk kidbuf kmark
-                                                 count frags model box r0 stop)]
+              (let [^I32 gfr0 (bl-grid-forced-row boxes kids facts brk kidbuf kmark
+                                                  count frags model box r0 stop)
+                    ^I32 gfb (bl-grid-forced-band boxes kids facts brk kidbuf kmark
+                                                  count frags model box r0 stop)
+                    ^:mut ^I32 gfr gfr0]
+                (comment "D1551: a band before it is split as D1350's band.")
+                (if (and (>= gfb 0) (or (< gfr0 0) (< gfb gfr0)))
+                  (let [^I32 gfbend (bl-grid-reach boxes kids facts model box gfb (+ gfb 1))
+                        ^I32 gfboff (bl-grid-off cands 0 r0 gfb rgap)]
+                    (set gfr -1)
+                    (if (> (- rowroom gfboff) 0)
+                      (let [^I32 gfbc (bl-grid-band-last cands gfb gfbend
+                                                         (- rowroom gfboff) rgap)
+                            ^I32 gfbcoff (bl-grid-off cands 0 gfb gfbc rgap)]
+                        (cells-set cands gfbc (- (- rowroom gfboff) gfbcoff))
+                        (set gbandx (- (- rowroom gfboff) gfbcoff))
+                        (set gstopped 1)
+                        (set gsplit gfbc)
+                        (set gblo gfb)
+                        (set stop (+ gfbc 1))))))
                 (if (>= gfr 0)
                   (let [^:mut ^I32 gfoff 0
                         ^:mut ^I32 gfq r0]
@@ -11316,6 +11445,28 @@
   (comment "which it draws on the last fragment only (D1545 decided).")
   (return (bl-container-fill boxes facts model tokens box room outgoing 0 0 size)))
 
+;; D1551 (B25 leftovers (4)): A FORCED BREAK INSIDE A TABLE CELL (css-break-3
+;; 2.1 and 3.1: a row's cells are parallel flows that fragment as usual). A
+;; row, or a band of spanned rows, the page held was placed whole, its cells
+;; measured unbounded, so a `break-before: page` inside a cell was never
+;; taken and the content after it stayed on the page (local headless Chrome
+;; breaks). The window's first row or band whose cell holds one (D1414's
+;; `bl-inner-forced`) is split as D1296's row (D1350's band) no page holds.
+(defn ^I32 bl-table-forced-row [^Cells boxes ^Cells kids ^Cells facts ^Cells brk
+                                ^Cells model ^Cells cellboxes ^I32 from ^I32 stop]
+  (comment "The first row in [`from`, `stop`) no cell is carried into from")
+  (comment "above whose own cell holds a forced break inside it, else -1.")
+  (let [^:mut ^I32 best -1 ^:mut ^I32 ci 0 ^I32 cn (cells-len cellboxes)]
+    (while (< ci cn)
+      (do (let [^I32 cell (cells-at cellboxes ci) ^I32 r (td-at model cell (td-row))]
+            (if (and (>= r from) (< r stop))
+              (if (or (< best 0) (< r best))
+                (if (== (bl-inner-forced boxes kids facts brk cell 0) 1)
+                  (if (== (bl-table-carried-end model cellboxes r) r)
+                    (set best r))))))
+          (set ci (+ ci 1))))
+    (return best)))
+
 (defn ^I32 bl-table [^:mut ^Cells frags ^:mut ^Cells links ^:mut ^Cells results
                       ^:mut ^Cells struts ^:mut ^Cells kidbuf ^Cells boxes ^Cells kids
                       ^Cells facts ^:mut ^Cells cands ^Cells model ^:mut ^Cells flts
@@ -11505,6 +11656,49 @@
     (set stop (bl-table-window-of boxes model cellboxes rh brk box from body-end room page-room
                                   tfirst sliced))
     (if (== splitstop 1) (set stop (+ split 1)))
+    (comment "D1551: A ROW OR BAND OF THE WINDOW WHOSE CELL HOLDS A FORCED")
+    (comment "BREAK inside it is split there, the rows after it the next")
+    (comment "fragment's (`bl-table-forced-row`).")
+    (if (and (< split 0) (== carry 0))
+      (if (and (!= room (lu-none)) (!= page-room (lu-none)))
+        (let [^I32 tfr (bl-table-forced-row boxes kids facts brk model cellboxes from stop)]
+          (if (>= tfr 0)
+            (let [^I32 fbend (bl-table-band-end model cellboxes tfr nr)
+                  ^I32 fframe (+ (bl-table-frame-of model brk box rh head-count body-end nr sy tfirst 0) sy)
+                  ^I32 foff (+ (bl-table-span rh from (- tfr from) sy) sy)
+                  ^I32 fmax (- room (+ fframe foff))]
+              (if (> fmax 0)
+                (if (== fbend (+ tfr 1))
+                  (let [^I32 fans (bl-table-split frags links results struts kidbuf
+                                                  boxes kids facts cands model flts
+                                                  brk lines tokens intr heights
+                                                  cellboxes cellfrags tfr fmax 0
+                                                  mode dir)]
+                    (set splitstop (rem fans 2))
+                    (if (== splitstop 1)
+                      (cells-set rh tfr fmax)
+                      (cells-set rh tfr (quot fans 2)))
+                    (set split tfr)
+                    (set stop (+ tfr 1)))
+                  (do (bl-table-save cellfrags savedfrags)
+                      (let [^I32 fans2 (bl-table-band-split frags links results struts
+                                                            kidbuf boxes kids facts cands
+                                                            model flts brk lines tokens
+                                                            intr heights cellboxes cellfrags
+                                                            rh tfr fbend fmax sy 0 mode dir)
+                            ^I32 frc (quot fans2 2)]
+                        (set bcut (bl-table-cut fans2 fbend))
+                        (if (< bcut 0)
+                          (bl-table-save savedfrags cellfrags)
+                          (let [^I32 foff2 (+ (bl-table-span rh tfr (- frc tfr) sy) sy)]
+                            (if (> frc tfr)
+                              (cells-set rh frc (- fmax foff2))
+                              (cells-set rh frc fmax))
+                            (set splitstop 1)
+                            (set split frc)
+                            (set zlo tfr)
+                            (set zhi frc)
+                            (set stop (+ frc 1)))))))))))))
     (comment "B1 (D1296): AND A ROW NO PAGE HOLDS STARTS HERE, below the rows")
     (comment "that fit, rather than leaving the rest of the page empty --")
     (comment "where no forced break comes before it.")

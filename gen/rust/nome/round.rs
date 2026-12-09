@@ -750,8 +750,9 @@ pub(crate) fn rd_pr_forces(v: i32) -> i32 {
     return 0;
 }
 pub(crate) fn rd_pr_grid_end(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, b: i32) -> i32 {
-    // A placed grid's last item row line (the end of its last row
-    // holding an in-flow item), or -1 where `b` is no placed grid.
+    // A placed grid's last row line (the end of its last row
+    // holding an in-flow item, or its last explicit row), or -1 where
+    // `b` is no placed grid.
     if bx_at(boxes, b, bf_inner()) != it_grid() {
         return -1;
     }
@@ -773,6 +774,15 @@ pub(crate) fn rd_pr_grid_end(boxes: &mut crate::port::Cells, kids: &mut crate::p
             }
         }
         k += 1;
+    }
+    // D1551: AND ITS EXPLICIT ROWS, an empty last one included: an
+    // item above it is not in the last row, and its `break-after` is
+    // a break between rows, not the grid's (a blank page followed).
+    let gtab: i32 = bm_at(model, b, bm_grid_rowtab());
+    if (gtab >= 0) && (gtab < crate::port::cells_len(model)) {
+        if crate::port::cells_at(model, gtab) > end {
+            end = crate::port::cells_at(model, gtab);
+        }
     }
     return end;
 }
