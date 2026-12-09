@@ -1114,9 +1114,58 @@
    :suite "css-grid",
    :expect "fail",
    :reason
-   "reference transport (D1212, see angle-units-001): the shared ref-filled-green-100px-square.xht wraps its style in <![CDATA[, so as HTML the reference is blank. The test itself is right since D1555: at 96 dpi its page holds the whole 100px green square (10,000 pixels #008000) and no red pixel -- the later-ordered green item paints over the red one."}],
+   "reference transport (D1212, see angle-units-001): the shared ref-filled-green-100px-square.xht wraps its style in <![CDATA[, so as HTML the reference is blank. The test itself is right since D1555: at 96 dpi its page holds the whole 100px green square (10,000 pixels #008000) and no red pixel -- the later-ordered green item paints over the red one."}
+  {:test "css/css-flexbox/abspos/flex-abspos-staticpos-margin-001.html",
+   :suite "css-flexbox",
+   :expect "pass"}
+  {:test "css/css-flexbox/abspos/flex-abspos-staticpos-margin-002.html",
+   :suite "css-flexbox",
+   :expect "pass"}
+  {:test "css/css-flexbox/abspos/flex-abspos-staticpos-margin-003.html",
+   :suite "css-flexbox",
+   :expect "pass"}
+  {:test "css/css-flexbox/abspos/flex-abspos-staticpos-fallback-justify-content-001.html",
+   :suite "css-flexbox",
+   :expect "pass"}
+  {:test "css/css-flexbox/abspos/flexbox-abspos-child-001a.html",
+   :suite "css-flexbox",
+   :expect "pass"}
+  {:test "css/css-flexbox/abspos/flexbox-abspos-child-001b.html",
+   :suite "css-flexbox",
+   :expect "pass"}
+  {:test "css/css-flexbox/abspos/flexbox-abspos-child-002.html",
+   :suite "css-flexbox",
+   :expect "fail",
+   :reason
+   "D1557: the layout matches (every abspos child at the container's corner, `flex-basis` ignored), but the four `auto`-width children are 0px wide and nome still writes their teal background as a zero-width rectangle, which Poppler strokes as a one-pixel hairline at the left edge (44 pixels, x 8, rows of the four purple squares); Chrome writes no fill. A paint leftover, not static position's."}],
  :files
  {
+ "css/css-flexbox/abspos/flex-abspos-staticpos-margin-001.html"
+  "85332f180ad5a9ee9e3832722c97d54fcd0588f0de580bbdb682c193708a9612",
+ "css/css-flexbox/abspos/flex-abspos-staticpos-margin-002.html"
+  "0fbad39e26bcffc124167905c5f350ae966d7ce5e05f0bb63e9e4ba342760c7e",
+ "css/css-flexbox/abspos/flex-abspos-staticpos-margin-003.html"
+  "1af84162cc108d192eec883ec99b270792b631a2b80d4e8dd77eb88f0d22ba51",
+ "css/css-flexbox/abspos/flex-abspos-staticpos-fallback-justify-content-001.html"
+  "057f8b5359dbe9edbc3f7f09480e6a495b479a9d934773d3267ce8730e50d46c",
+ "css/css-flexbox/abspos/flexbox-abspos-child-001a.html"
+  "32a7f5fdcdd9e5b94a6f45d94de650cfec030678da79785b912bd7350fc3cbcc",
+ "css/css-flexbox/abspos/flexbox-abspos-child-001b.html"
+  "1ddd8b34563a170fea97118f97a5442d979f4f5eda55d5fab50d37e35345a212",
+ "css/css-flexbox/abspos/flexbox-abspos-child-002.html"
+  "d5a85547e9797ffdd3086efa6c397f9218026012468c1afac0f1c46dac2c160c",
+ "css/css-flexbox/abspos/flex-abspos-staticpos-margin-001-ref.html"
+  "4d259ea7180020f2a5d12c0ccfb5c231fe65d94715ba445ec1471401c6d26a98",
+ "css/css-flexbox/abspos/flex-abspos-staticpos-margin-002-ref.html"
+  "0a4a111a799b69c599859f12e9f9594572cb6c1e41c86055cbde99c830726b07",
+ "css/css-flexbox/abspos/flex-abspos-staticpos-margin-003-ref.html"
+  "b0d4af66cb1bb6eb362dc542a605f11476c1d18d7b3d0b3de49cabc466a2aa83",
+ "css/css-flexbox/abspos/flex-abspos-staticpos-fallback-justify-content-001-ref.html"
+  "5614fd2bb770183422025d14ba4dfc554a4812bc899d3d551d824b5caab75c71",
+ "css/css-flexbox/abspos/flexbox-abspos-child-001-ref.html"
+  "9fd986f3a07ac630503dcc689609660860c0ff14cd9f7cfef0e4615a58fc4cf8",
+ "css/css-flexbox/abspos/flexbox-abspos-child-002-ref.html"
+  "7a722b1eabca6a30054edbfc1fe8715ae256cb93de892abfa20b1d6f1e3065b8",
  "css/css-flexbox/order/order-with-row-reverse.html"
   "d0c5bf5c051f18d68bc03dc440c895dc0ee5c1714f9a35b27896e39315bf2c7f",
  "css/css-flexbox/order/order-with-column-reverse.html"

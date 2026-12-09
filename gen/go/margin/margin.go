@@ -1838,6 +1838,101 @@ func mgClone(dnodes *port.Cells, t []byte, rows *port.Cells, nodes *port.Cells, 
 	return c
 }
 
+func mgCloneWriter(dnodes *port.Cells, nodes *port.Cells, mark *port.Cells, o int32, c int32, w int32) int32 {
+	markV := mark.V
+	// The clone that stands for writer `w` of original `o` (clone `c`).
+	if (w < 0) || (w == o) {
+		return c
+	}
+	var a int32 = o
+	var b int32 = c
+	for a >= 0 {
+		var pb int32 = dom.NodeAt(nodes, b, dom.NfParent())
+		a = dom.NodeAt(dnodes, a, dom.NfParent())
+		if (pb < 0) || ((pb >= int32(len(markV))) || (markV[pb] == 0)) {
+			return b
+		}
+		b = pb
+		if a == w {
+			return b
+		}
+	}
+	return b
+}
+
+func mgCloneSparse(dnodes *port.Cells, t []byte, rows *port.Cells, nodes *port.Cells, mrows *port.Cells, mt *port.Bytes, pairs *port.Cells) int32 {
+	rowsV := rows.V
+	pairsV := pairs.V
+	// Every clone's sparse rows appended to `mrows` (above). Answers
+	// how many.
+	var dend int32 = usedtext.UtSparseEnd(rows)
+	if dend < 0 {
+		return 0
+	}
+	var dstart int32 = rowsV[int32(len(rowsV))-3]
+	var drecs int32 = rowsV[int32(len(rowsV))-2]
+	var n int32 = int32(len(pairsV)) / 2
+	var start int32 = port.CellsLen(mrows)
+	var mark *port.Cells = port.NewCells()
+	var count int32 = 0
+	var i int32 = 0
+	for i < dom.NodeCount(nodes) {
+		port.CellsPush(mark, 0)
+		i += 1
+	}
+	i = 0
+	for i < n {
+		var mc int32 = pairsV[(i*2)+1]
+		if mc < port.CellsLen(mark) {
+			port.CellsSet(mark, mc, 1)
+		}
+		i += 1
+	}
+	i = 0
+	for i < n {
+		var o int32 = pairsV[i*2]
+		var c int32 = pairsV[(i*2)+1]
+		var lo int32 = 0
+		var hi int32 = drecs
+		// The first of `o`'s rows: they are by node, then slot.
+		for lo < hi {
+			var mid int32 = (lo + hi) / 2
+			if rowsV[dstart+(mid*5)] < o {
+				lo = mid + 1
+			} else {
+				hi = mid
+			}
+		}
+		for (lo < drecs) && (rowsV[dstart+(lo*5)] == o) {
+			var rec int32 = dstart + (lo * 5)
+			var from int32 = rowsV[rec+2]
+			var tlen int32 = rowsV[rec+3]
+			var at int32 = port.BytesLen(mt)
+			var k int32 = from
+			for k < (from + tlen) {
+				port.BytesPush(mt, port.BlobU8(t, k))
+				k += 1
+			}
+			port.CellsPush(mrows, c)
+			port.CellsPush(mrows, rowsV[rec+1])
+			port.CellsPush(mrows, at)
+			port.CellsPush(mrows, tlen)
+			port.CellsPush(mrows, mgCloneWriter(dnodes, nodes, mark, o, c, rowsV[rec+4]))
+			count += 1
+			lo += 1
+		}
+		i += 1
+	}
+	if count == 0 {
+		return 0
+	}
+	usedtext.UtSparsePushPresence(mrows, start, count)
+	port.CellsPush(mrows, start)
+	port.CellsPush(mrows, count)
+	port.CellsPush(mrows, -1156001)
+	return count
+}
+
 func mgCloneGenerated(dnodes *port.Cells, t []byte, rows *port.Cells, dpgen *port.Cells, dpimg *port.Cells, dimgs *port.Cells, nodes *port.Cells, mrows *port.Cells, mt *port.Bytes, icache *port.Cells, pairs *port.Cells, pgen *port.Cells, pimg *port.Cells, imgs *port.Cells) int32 {
 	dpgenV := dpgen.V
 	dpimgV := dpimg.V
@@ -2500,6 +2595,9 @@ func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.
 	if mroot < 0 {
 		return 0
 	}
+	// D1558: a flex or grid container's items in order-modified
+	// document order, as the document's (`lo-wrap-multicol`).
+	layoutfill.LoOrderItems(boxes, kids, tb, mrows)
 	layoutfill.LoLayoutFacts(boxes, kids, nodes, text, tb, mrows, sizes, lens, imgs, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), mroot, root, facts, model)
 	// EACH ROW'S BOX, AND WHAT ITS MODEL SAID BEFORE A PASS WROTE IT.
 	var nb int32 = boxtree.BxCount(boxes)
@@ -3248,6 +3346,7 @@ func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, 
 		return 0
 	}
 	mgCloneGenerated(dnodes, t, rows, dpgen, dpimg, dimgs, nodes, mrows, mt, icache, pairs, pgen, pimg, imgs)
+	mgCloneSparse(dnodes, t, rows, nodes, mrows, mt, pairs)
 	var mcimg *port.Cells = port.NewCells()
 	var docbg int32 = 0
 	// B23: the margin boxes' pictures follow the document's own

@@ -93,10 +93,10 @@
                                     ex-rec-take ex-rec-prepare ex-ref-margin ex-ref-border
                                     ex-ref-padding]]
             [nome.flexcross :refer [ca-stretch ca-flex-start ca-flex-end ca-center]]
-            [nome.flexmain :refer [mn-spread mn-justify-normal]]
+            [nome.flexmain :refer [mn-spread mn-justify-normal mn-flex-end mn-center mn-space-around mn-space-evenly]]
             [nome.positioned :refer [po-inline po-block po-start po-size
                                      po-parents po-container po-cb-inline
-                                     po-cb-block po-auto po-margin-start]]
+                                     po-cb-block po-auto po-margin-start po-margin-end]]
             [nome.wm :refer [wm-ltr wm-rtl wm-vertical wm-vertical-lr wm-vertical-rl
                              wm-sideways-lr wm-sideways-rl wm-horizontal-tb wm-physical
                              lg-block-start lg-block-end lg-inline-start lg-inline-end
@@ -6599,6 +6599,85 @@
                    (+ (fr-at frags prev (ff-block-size))
                       (bl-margin (bm-at model bestbox (bm-margin-block-end))))))))))
 
+;; ------------------------------- the sole item's static position (D1557)
+;;
+;; AN ABSOLUTELY POSITIONED CHILD OF A FLEX OR GRID CONTAINER takes no part in
+;; its container's layout, and its static position is not where the block walk
+;; would have put it after the in-flow item before it: css-flexbox-1 4.1 places
+;; it `as if it were the sole flex item in the flex container, assuming both
+;; the child and the flex container were fixed-size boxes of their used size`,
+;; and css-grid-2 9.2 `as if it were the sole grid item in a grid area whose
+;; edges coincide with the content edges of the grid container`. So it starts
+;; at the container's content edge in both axes (in its FIRST fragment: there
+;; is no item before it to follow onto a later one), and the alignment that
+;; would place a sole item there moves it: `justify-content` along a flex
+;; container's main axis (a distributed value falls back to its css-align-3
+;; 5.3 default: `space-between` to start, `space-around`/`space-evenly` to
+;; centre; a reverse direction swaps start and end), the box's own resolved
+;; `align-self` along its cross axis (`stretch`, `normal` and `baseline` at
+;; the start; `wrap-reverse` swaps), and a grid's `justify-self`/`align-self`
+;; in the content box. A centred or end-aligned box needs its own size, which
+;; only its layout knows, so `rd-statics` writes the content edge plus half
+;; or all of the content box's size, and marks
+;; the row (`rd-fx-dir` bits 4/8 inline, 16/32 block: centre/end); the ladder
+;; takes half or all of the box's margin box off (`rd-fx-hypo-inline`,
+;; `rd-fx-hypo-block`).
+
+(defn ^I32 rd-sole [^Cells boxes ^I32 parent]
+  (comment "1 when `parent` is a flex or grid container (a legacy")
+  (comment "`-webkit-box` is a flex one here): its absolutely positioned")
+  (comment "children are placed as its sole item.")
+  (if (< parent 0)
+    (return 0))
+  (let [^I32 inner (bx-at boxes parent (bf-inner))]
+    (if (or (== inner (it-flex)) (== inner (it-grid)))
+      (return 1)))
+  (return 0))
+
+(defn ^I32 rd-sole-self [^I32 a]
+  (comment "A `nome.flexcross` alignment as 0 start, 1 centre, 2 end.")
+  (if (== a (ca-center))
+    (return 1))
+  (if (== a (ca-flex-end))
+    (return 2))
+  (return 0))
+
+(defn ^I32 rd-sole-align [^Cells boxes ^Cells model ^I32 parent ^I32 box
+                          ^I32 block]
+  (comment "Where a sole item `box` goes in `parent`'s content box along its")
+  (comment "inline (`block` 0) or block (1) axis: 0 start, 1 centre, 2 end.")
+  (if (== (bx-at boxes parent (bf-inner)) (it-grid))
+    (do (if (== block 0)
+          (return (rd-sole-self (bm-at model box (bm-justify-self)))))
+        (return (rd-sole-self (bm-at model box (bm-align-self))))))
+  (let [^I32 dir (bm-at model parent (bm-flex-dir))
+        ^:mut ^I32 column 0
+        ^:mut ^I32 code 0]
+    (if (>= dir 2)
+      (set column 1))
+    (if (== column block)
+      (let [^I32 j (bm-at model parent (bm-justify))]
+        (if (== j (mn-flex-end))
+          (set code 2))
+        (if (or (== j (mn-center))
+                (or (== j (mn-space-around)) (== j (mn-space-evenly))))
+          (set code 1))
+        (if (== (rem dir 2) 1)
+          (set code (- 2 code)))
+        (return code)))
+    (set code (rd-sole-self (bm-at model box (bm-align-self))))
+    (if (== (bm-at model parent (bm-flex-wrap)) 2)
+      (set code (- 2 code)))
+    (return code)))
+
+(defn ^I32 rd-static-edge-sole [^Cells frags ^Cells links ^Cells model
+                                ^Cells lines ^Cells heights ^I32 fp ^I32 box
+                                ^I32 sole]
+  (comment "`rd-static-edge`, or a sole item's content edge (D1557).")
+  (if (== sole 1)
+    (return (bm-at model (fr-at frags fp (ff-box)) (bm-edges-block-start))))
+  (return (rd-static-edge frags links model lines heights fp box)))
+
 (defn ^:pub ^I32 rd-statics [^Cells frags ^Cells links ^Cells boxes
                              ^Cells kids ^Cells model ^Cells posn
                              ^Cells lines ^Cells heights ^Cells facts
@@ -6633,11 +6712,34 @@
                         ^:mut ^I32 si (rd-static-in frags links model lines
                                                     heights fp box 0)
                         ^:mut ^I32 sb (rd-static-in frags links model lines
-                                                    heights fp box 1)]
+                                                    heights fp box 1)
+                        ^I32 sole (rd-sole boxes parent)
+                        ^:mut ^I32 shi 0
+                        ^:mut ^I32 shb 0
+                        ^:mut ^I32 sbits 0
+                        ^:mut ^I32 turned 0]
                     (if (== contained 1)
                       (set cb (po-container parents posn box)))
                     (if (>= cb 0)
                       (set top (fr-first-of frags cb)))
+                    (comment "D1557: A FLEX OR GRID CONTAINER'S CHILD is its sole")
+                    (comment "item: at the content edge, not past the item before it,")
+                    (comment "and moved by half or all of the content box (`shi`,")
+                    (comment "`shb`) where it is centred or end-aligned.")
+                    (if (== sole 1)
+                      (let [^I32 ki (rd-sole-align boxes model parent box 0)
+                            ^I32 kb (rd-sole-align boxes model parent box 1)
+                            ^I32 ci (- (- (fr-at frags fp (ff-inline-size))
+                                          (bm-at model parent (bm-edges-inline-start)))
+                                       (bm-at model parent (bm-edges-inline-end)))
+                            ^I32 cbk (- (- (fr-at frags fp (ff-block-size))
+                                           (bm-at model parent (bm-edges-block-start)))
+                                        (bm-at model parent (bm-edges-block-end)))]
+                        (set sb (+ (bm-at model parent (bm-edges-block-start))
+                                   (bl-margin (bm-at model box (bm-margin-block-start)))))
+                        (set shi (quot (* ki ci) 2))
+                        (set shb (quot (* kb cbk) 2))
+                        (set sbits (+ (* ki 4) (* kb 16)))))
                     (comment "THE INLINE CARRY IS LINE-LEFT SINCE D1007 (`bl-flush`")
                     (comment "mirrors an `rtl` box's links), and the ladder reads an")
                     (comment "`rtl` parent's static position as a distance from the")
@@ -6698,10 +6800,11 @@
                               ^I32 is (wm-physical (lg-inline-start) fm pdir)
                               ^I32 pbs (wm-physical (lg-block-start) mode (wm-ltr))]
                           (if (!= (wm-vertical fm) (wm-vertical mode))
-                            (do (set hi (- (+ (rd-static-edge frags links model lines heights fp box)
+                            (do (set hi (- (+ (rd-static-edge-sole frags links model lines heights fp box sole)
                                               (rd-carry frags links fp top 1))
                                            (bm-at model cb (bm-border-block-start))))
                                 (set hb si)
+                                (set turned 1)
                                 (set hd (wm-ltr))
                                 (if (!= (wm-physical (lg-block-start) fm (wm-ltr))
                                         (wm-physical (lg-inline-start) mode (wm-ltr)))
@@ -6719,6 +6822,12 @@
                                                   (bm-at model cb (bm-border-inline-end)))
                                                si))
                                     (set hd (+ hd 2))))))))
+                      (comment "D1557: a sole item's alignment, on the frame's own")
+                      (comment "axes only (a turned frame keeps its start).")
+                      (if (== turned 0)
+                        (do (set hi (+ hi shi))
+                            (set hb (+ hb shb))
+                            (set hd (+ hd sbits))))
                       (cells-set rows (+ at (rd-fx-inline-hypo)) hi)
                       (cells-set rows (+ at (rd-fx-block-hypo)) hb)
                       (cells-set rows (+ at (rd-fx-dir)) hd))
@@ -6766,11 +6875,25 @@
   (comment "start. D1430: where `rd-statics` set `rd-fx-dir`'s bit 2 the row")
   (comment "holds where the margin box ENDS (a frame read from the far edge), so")
   (comment "the box's laid-out border-box size `h` and its margins come off.")
-  (let [^I32 hb (rd-fx-at fixed i (rd-fx-block-hypo))]
+  (comment "D1557: bits 16 and 32 (a sole flex or grid item centred or")
+  (comment "end-aligned in the block axis) take half or all of it off.")
+  (let [^I32 hb (rd-fx-at fixed i (rd-fx-block-hypo))
+        ^I32 m (+ (+ h (bl-margin (bm-at model box (bm-margin-block-start))))
+                  (bl-margin (bm-at model box (bm-margin-block-end))))
+        ^I32 kb (quot (bit-and (rd-fx-at fixed i (rd-fx-dir)) 48) 16)]
+    (if (> kb 0)
+      (return (- hb (quot (* kb m) 2))))
     (if (== (bit-and (rd-fx-at fixed i (rd-fx-dir)) 2) 0)
       (return hb))
-    (return (- (- (- hb h) (bl-margin (bm-at model box (bm-margin-block-start))))
-               (bl-margin (bm-at model box (bm-margin-block-end)))))))
+    (return (- hb m))))
+
+(defn ^I32 rd-fx-hypo-inline [^Cells fixed ^I32 i ^I32 m]
+  (comment "Row `i`'s static inline offset for the ladder, less half or all")
+  (comment "of the box's margin-box inline size `m` where `rd-fx-dir`'s bits")
+  (comment "4 and 8 say a sole flex or grid item is centred or end-aligned")
+  (comment "(D1557).")
+  (let [^I32 ki (quot (bit-and (rd-fx-at fixed i (rd-fx-dir)) 12) 4)]
+    (return (- (rd-fx-at fixed i (rd-fx-inline-hypo)) (quot (* ki m) 2)))))
 
 (defn ^I32 rd-fx-ortho [^:mut ^Cells frags ^:mut ^Cells links
                         ^:mut ^Cells results ^:mut ^Cells struts
@@ -6799,7 +6922,10 @@
       (po-inline avail 0 0 0 0 w ls le
                  (bm-at model box (bm-margin-inline-start))
                  (bm-at model box (bm-margin-inline-end))
-                 (rd-fx-at fixed i (rd-fx-inline-hypo)) w w rtl poi)
+                 (rd-fx-hypo-inline fixed i
+                                    (+ (+ w (bl-margin (bm-at model box (bm-margin-inline-start))))
+                                       (bl-margin (bm-at model box (bm-margin-inline-end)))))
+                 w w rtl poi)
       (po-block room 0 0 0 0 h bs be
                 (bm-at model box (bm-margin-block-start))
                 (bm-at model box (bm-margin-block-end))
@@ -6872,7 +6998,25 @@
                (bm-at model box (bm-margin-inline-end))
                (rd-fx-at fixed i (rd-fx-inline-hypo))
                (bl-in-at intr box (bl-in-min))
-               (bl-in-at intr box (bl-in-max)) rtl poi))
+               (bl-in-at intr box (bl-in-max)) rtl poi)
+    (comment "D1557: A SOLE ITEM CENTRED OR END-ALIGNED inline is solved again")
+    (comment "from its static position less half or all of the margin box the")
+    (comment "first solve sized (`rd-fx-hypo-inline`).")
+    (if (!= (bit-and (rd-fx-at fixed i (rd-fx-dir)) 12) 0)
+      (let [^I32 mbox (+ (+ (po-size poi) (+ (bm-at model box (bm-edges-inline-start))
+                                             (bm-at model box (bm-edges-inline-end))))
+                         (+ (po-margin-start poi) (po-margin-end poi)))]
+        (po-inline avail
+                   (bm-at model box (bm-edges-inline-start)) 0 0
+                   (bm-at model box (bm-edges-inline-end))
+                   (rd-fx-size model box avail)
+                   ls
+                   le
+                   (bm-at model box (bm-margin-inline-start))
+                   (bm-at model box (bm-margin-inline-end))
+                   (rd-fx-hypo-inline fixed i mbox)
+                   (bl-in-at intr box (bl-in-min))
+                   (bl-in-at intr box (bl-in-max)) rtl poi))))
     (comment "AND THE CONTENTS IN EXACTLY THAT WIDTH. `bl-layout` resolves a")
     (comment "box's own inline size against the space it is given, so the")
     (comment "space to give it is the width the ladder chose plus the box's")
@@ -7970,7 +8114,9 @@
                 ^:mut ^I32 parent -1]
             (if (< box (cells-len parents))
               (set parent (cells-at parents box)))
-            (if (>= parent 0)
+            (comment "D1557: a flex or grid container's child is its sole item,")
+            (comment "in the first fragment (`rd-statics`).")
+            (if (and (>= parent 0) (== (rd-sole boxes parent) 0))
               (if (< (rd-ortho-root model parents parent) 0)
                 (set moved (+ moved (rd-static-later frags links model brk posn lines
                                                      heights facts parents rows

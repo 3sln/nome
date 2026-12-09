@@ -2822,7 +2822,17 @@ mode and direction (D1493: on vertical pages along their block axis, in an
 moved by the column where one moves it, and below a `box-decoration-break:
 clone` continuation's repeated border and padding on a later line; an
 orthogonal flow's root is sliced whole, so nothing in it is past a first
-fragment; a fixed box's is the page's). An absolute box whose containing
+fragment; a fixed box's is the page's). A FLEX OR GRID CONTAINER'S child
+is not in that walk (D1557, css-flexbox-1 4.1, css-grid-2 9.2): it is placed
+as the container's sole item -- at the content edge of its first fragment in
+both axes, moved by half or all of the content box less its margin box where
+that item would be centred or end-aligned (`justify-content` on a flex
+container's main axis, a distributed value at its fallback; the box's own
+resolved `align-self` on the cross axis, `wrap-reverse` and a reverse
+direction swapping start and end; a grid's `justify-self`/`align-self`):
+`rd-statics` writes the edge plus the content part and marks the row
+(`rd-fx-dir` bits 4/8, 16/32), and the ladder takes the margin-box part off
+once the box is sized (`rd-fx-hypo-inline`, `rd-fx-hypo-block`). An absolute box whose containing
 block is in the flow goes on the same way (D1493): positioned on the
 unbroken run of pages from the page its containing block's fragment (the
 one its offset falls in, where the block broke) is on, it goes to the page
@@ -3008,7 +3018,11 @@ argument from the other side: `position: running(<name>)` is a computed value,
 so the box tree leaves the element out of the page area whatever the
 pagination (`lo-running`, read as `disp` is built), and the margin box that
 names it with `element()` draws a CLONE of its subtree with the computed
-values and lengths it had where it stood -- an assignment on the page of the
+values and lengths it had where it stood (every one: D1558 copies the
+sparse extension's rows too, `mg-clone-sparse`, which the clone's arena
+lacked, so `order`, `transform`, shadows, `outline`, `clip-path`, `filter`
+and masks were dropped; its flex and grid containers' items are put in
+order-modified order, `lo-order-items`, as an inline footnote's are) -- an assignment on the page of the
 first box after it, chosen among a page's assignments by `nome.running`'s four
 keywords. **A named string** (css-gcpm-3 1.1, D1112) is assigned the same way
 -- `string-set` is a slot of the computed-text table, its value the strings and

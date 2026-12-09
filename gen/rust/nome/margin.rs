@@ -1762,6 +1762,96 @@ pub(crate) fn mg_clone(dnodes: &mut crate::port::Cells, t: &[u8], rows: &mut cra
     }
     return c;
 }
+pub(crate) fn mg_clone_writer(dnodes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mark: &mut crate::port::Cells, o: i32, c: i32, w: i32) -> i32 {
+    // The clone that stands for writer `w` of original `o` (clone `c`).
+    if (w < 0) || (w == o) {
+        return c;
+    }
+    let mut a: i32 = o;
+    let mut b: i32 = c;
+    while a >= 0 {
+        let pb: i32 = node_at(nodes, b, nf_parent());
+        a = node_at(dnodes, a, nf_parent());
+        if (pb < 0) || ((pb >= crate::port::cells_len(mark)) || (crate::port::cells_at(mark, pb) == 0)) {
+            return b;
+        }
+        b = pb;
+        if a == w {
+            return b;
+        }
+    }
+    return b;
+}
+pub(crate) fn mg_clone_sparse(dnodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut mrows: &mut crate::port::Cells, mut mt: &mut Vec<u8>, pairs: &mut crate::port::Cells) -> i32 {
+    // Every clone's sparse rows appended to `mrows` (above). Answers
+    // how many.
+    let dend: i32 = ut_sparse_end(rows);
+    if dend < 0 {
+        return 0;
+    }
+    let dstart: i32 = crate::port::cells_at(rows, crate::port::cells_len(rows) - 3);
+    let drecs: i32 = crate::port::cells_at(rows, crate::port::cells_len(rows) - 2);
+    let n: i32 = crate::port::cells_len(pairs) / 2;
+    let start: i32 = crate::port::cells_len(mrows);
+    let mark: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut count: i32 = 0;
+    let mut i: i32 = 0;
+    while i < node_count(nodes) {
+        crate::port::cells_push(mark, 0);
+        i += 1;
+    }
+    i = 0;
+    while i < n {
+        let mc: i32 = crate::port::cells_at(pairs, (i * 2) + 1);
+        if mc < crate::port::cells_len(mark) {
+            crate::port::cells_set(mark, mc, 1);
+        }
+        i += 1;
+    }
+    i = 0;
+    while i < n {
+        let o: i32 = crate::port::cells_at(pairs, i * 2);
+        let c: i32 = crate::port::cells_at(pairs, (i * 2) + 1);
+        let mut lo: i32 = 0;
+        let mut hi: i32 = drecs;
+        // The first of `o`'s rows: they are by node, then slot.
+        while lo < hi {
+            let mid: i32 = (lo + hi) / 2;
+            if crate::port::cells_at(rows, dstart + (mid * 5)) < o {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        while (lo < drecs) && (crate::port::cells_at(rows, dstart + (lo * 5)) == o) {
+            let rec: i32 = dstart + (lo * 5);
+            let from: i32 = crate::port::cells_at(rows, rec + 2);
+            let tlen: i32 = crate::port::cells_at(rows, rec + 3);
+            let at: i32 = (mt).len() as i32;
+            let mut k: i32 = from;
+            while k < (from + tlen) {
+                crate::port::bytes_push(mt, crate::port::blob_u8(t, k));
+                k += 1;
+            }
+            crate::port::cells_push(mrows, c);
+            crate::port::cells_push(mrows, crate::port::cells_at(rows, rec + 1));
+            crate::port::cells_push(mrows, at);
+            crate::port::cells_push(mrows, tlen);
+            crate::port::cells_push(mrows, mg_clone_writer(dnodes, nodes, mark, o, c, crate::port::cells_at(rows, rec + 4)));
+            count += 1;
+            lo += 1;
+        }
+        i += 1;
+    }
+    if count == 0 {
+        return 0;
+    }
+    ut_sparse_push_presence(mrows, start, count);
+    crate::port::cells_push(mrows, start);
+    crate::port::cells_push(mrows, count);
+    crate::port::cells_push(mrows, -1156001);
+    return count;
+}
 pub(crate) fn mg_clone_generated(dnodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, dpgen: &mut crate::port::Cells, dpimg: &mut crate::port::Cells, dimgs: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, mut mrows: &mut crate::port::Cells, mut mt: &mut Vec<u8>, mut icache: &mut crate::port::Cells, mut pairs: &mut crate::port::Cells, mut pgen: &mut crate::port::Cells, mut pimg: &mut crate::port::Cells, mut imgs: &mut crate::port::Cells) -> i32 {
     // Remap generated slots and image sizes through the clone pairs.
     let mut i: i32 = 0;
@@ -2369,6 +2459,9 @@ pub(crate) fn mg_boxes(mut inst: &mut crate::port::Cells, nodes: &mut crate::por
     if mroot < 0 {
         return 0;
     }
+    // D1558: a flex or grid container's items in order-modified
+    // document order, as the document's (`lo-wrap-multicol`).
+    lo_order_items(boxes, kids, tb, mrows);
     lo_layout_facts(boxes, kids, nodes, text, tb, mrows, sizes, lens, imgs, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), mroot, root, facts, model);
     // EACH ROW'S BOX, AND WHAT ITS MODEL SAID BEFORE A PASS WROTE IT.
     let nb: i32 = bx_count(boxes);
@@ -3103,6 +3196,7 @@ pub fn mg_pass(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate:
         return 0;
     }
     mg_clone_generated(dnodes, t, rows, dpgen, dpimg, dimgs, nodes, mrows, mt, icache, pairs, pgen, pimg, imgs);
+    mg_clone_sparse(dnodes, t, rows, nodes, mrows, mt, pairs);
     let mcimg: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut docbg: i32 = 0;
     // B23: the margin boxes' pictures follow the document's own

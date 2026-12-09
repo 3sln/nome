@@ -20,7 +20,7 @@
                                    us-break-before us-break-after us-break-inside
                                    us-orphans us-widows ut-integer ut-box-decoration-break]]
             [nome.unitfaces :refer [uf-used-fill]]
-            [nome.layoutfill :refer [lo-display lo-layout-facts]]
+            [nome.layoutfill :refer [lo-display lo-layout-facts lo-order-items]]
             [nome.adjoin :refer [af-set af-height-auto af-bfc]]
             [nome.blocklayout :refer [bm-at bm-stride bm-inline-size bm-block-size
                                       bm-edges-inline-start bm-edges-inline-end
@@ -335,6 +335,8 @@
               (set i (+ i 1))))
         (let [^I32 broot (bt-build boxes kids (new-cells) (new-cells) (new-cells)
                                    ns (new-cells) txt disp pg area)]
+          ;; D1558: order-modified document order, as the document's.
+          (lo-order-items boxes kids lt localrows)
           (lo-layout-facts boxes kids ns txt lt localrows sizes lens imgs wmd (new-cells)
                            (new-cells) (new-cells) broot root facts model)
           ;; Area edges/decorations are charged and painted separately once.

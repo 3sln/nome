@@ -1,0 +1,88 @@
+D1557: nome's expected vis runs (paint order, LU, 64 a px) and local headless Chrome's colour bounding boxes (alphabetical); 400x200px pages. 'nome ?' rows were written before the fix; the expectation is Chrome's (one row marked in engine.go).
+D1557 a flex row's absolute child is at the content start, not below the items
+  nome   ?
+  chrome 1 p0 [B0,0,6400,1280 R0,0,3200,640 Y6400,0,6400,1280]
+D1557 a flex column's
+  nome   ?
+  chrome 1 p0 [B0,0,25600,1280 R0,0,3200,640 Y0,1280,25600,1920]
+D1557 a grid's
+  nome   ?
+  chrome 1 p0 [B0,0,25600,1280 R0,0,3200,640 Y0,1280,25600,1920]
+D1557 one between items too
+  nome   ?
+  chrome 1 p0 [B0,0,25600,1280 R0,0,3200,640 Y0,1280,25600,1920]
+D1557 inside the container's border and padding, its own margin added
+  nome   ?
+  chrome 1 p0 [B1280,960,6400,1280 K0,0,25600,320 R1664,1216,3200,640]
+D1557 a grid's absolute child with a containing block above it
+  nome   ?
+  chrome 1 p0 [R640,1280,3200,640 Y640,1280,24960,1920]
+D1557 a flex column past the page: the absolute child stays at its top on page one
+  nome   ?
+  chrome 2 p0 [B0,0,25600,9600 R0,0,3200,640 Y0,9600,25600,3200] p1 [Y0,0,25600,3200]
+D1557 an rtl flex row's is at its right content edge
+  nome   ?
+  chrome 1 p0 [B18560,0,6400,1280 R21760,0,3200,640]
+D1557 top given, left from the static position
+  nome   ?
+  chrome 1 p0 [B1920,0,6400,1280 R1920,320,3200,640]
+D1557 a flex row's justify-content: center centres it
+  nome   ?
+  chrome 1 p0 [B9600,0,6400,1280 R11200,0,3200,640]
+D1557 align-items: center
+  nome   ?
+  chrome 1 p0 [B0,960,6400,1280 R0,1280,3200,640]
+D1557 justify-content: flex-end and align-items: flex-end
+  nome   ?
+  chrome 1 p0 [B19200,1920,6400,1280 R22400,2560,3200,640]
+D1557 its own align-self
+  nome   ?
+  chrome 1 p0 [B0,0,6400,1280 R0,2560,3200,640]
+D1557 a grid's align-items and justify-items
+  nome   ?
+  chrome 1 p0 [B19200,960,6400,1280 R22400,1280,3200,640]
+D1557 a column's justify-content: flex-end
+  nome   ?
+  chrome 1 p0 [B0,1920,6400,1280 R0,2560,3200,640]
+D1557 (control) a block container's absolute child is below the block before it
+  nome   ?
+  chrome 1 p0 [B0,0,25600,1280 R0,1280,3200,640]
+D1557 (control) one inside a flex item is the item's
+  nome   ?
+  chrome 1 p0 [B0,0,6400,1280 R6400,1280,3200,640 Y6400,0,6400,1280]
+D1557 (control) a legacy -webkit-box's
+  nome   ?
+  chrome 1 p0 [B0,0,6400,1280 R0,0,3200,640]
+D1557 row-reverse starts it at the right
+  nome   ?
+  chrome 1 p0 [B19200,0,6400,1280 R22400,0,3200,640]
+D1557 column-reverse at the bottom
+  nome   ?
+  chrome 1 p0 [B0,1920,6400,1280 R0,2560,3200,640]
+D1557 wrap-reverse swaps the cross start
+  nome   ?
+  chrome 1 p0 [B0,1920,6400,1280 R0,2560,3200,640]
+D1557 space-around centres a sole item, space-between does not
+  nome   ?
+  chrome 1 p0 [B0,1280,3200,640 R11200,0,3200,640]
+D1557 an rtl row's flex-end is its left
+  nome   ?
+  chrome 1 p0 [B0,0,6400,1280 R0,0,3200,640]
+D1557 centred with its margins
+  nome   ?
+  chrome 1 p0 [R10880,1408,3200,640]
+D1557 a grid item's own place-self
+  nome   ?
+  chrome 1 p0 [B0,0,6400,1280 R22400,1280,3200,640]
+D1557 a shrink-to-fit box is centred by its own width
+  nome   ?
+  chrome 1 p0 [R11840,0,1920,640]
+D1557 (control) a block container's absolute child is below the block before it
+  nome   1 p0 [B0,0,25600,1280 R0,1280,3200,640]
+  chrome 1 p0 [B0,0,25600,1280 R0,1280,3200,640]
+D1557 (control) one inside a flex item is the item's
+  nome   1 p0 [B0,0,6400,1280 Y6400,0,6400,1280 R6400,1280,3200,640]
+  chrome 1 p0 [B0,0,6400,1280 R6400,1280,3200,640 Y6400,0,6400,1280]
+D1557 (control) a legacy -webkit-box's
+  nome   1 p0 [B0,0,6400,1280 R0,0,3200,640]
+  chrome 1 p0 [B0,0,6400,1280 R0,0,3200,640]

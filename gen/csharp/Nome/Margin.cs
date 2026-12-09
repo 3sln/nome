@@ -1717,6 +1717,96 @@ public static class Margin {
         }
         return c;
     }
+    internal static int MgCloneWriter(nome.Port.Cells dnodes, nome.Port.Cells nodes, nome.Port.Cells mark, int o, int c, int w) {
+        // The clone that stands for writer `w` of original `o` (clone `c`).
+        if ((w < 0) || (w == o)) {
+            return c;
+        }
+        int a = o;
+        int b = c;
+        while (a >= 0) {
+            int pb = Dom.NodeAt(nodes, b, Dom.NfParent());
+            a = Dom.NodeAt(dnodes, a, Dom.NfParent());
+            if ((pb < 0) || ((pb >= nome.Port.CellsLen(mark)) || (nome.Port.CellsAt(mark, pb) == 0))) {
+                return b;
+            }
+            b = pb;
+            if (a == w) {
+                return b;
+            }
+        }
+        return b;
+    }
+    internal static int MgCloneSparse(nome.Port.Cells dnodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells mrows, nome.Port.Bytes mt, nome.Port.Cells pairs) {
+        // Every clone's sparse rows appended to `mrows` (above). Answers
+        // how many.
+        int dend = Usedtext.UtSparseEnd(rows);
+        if (dend < 0) {
+            return 0;
+        }
+        int dstart = nome.Port.CellsAt(rows, nome.Port.CellsLen(rows) - 3);
+        int drecs = nome.Port.CellsAt(rows, nome.Port.CellsLen(rows) - 2);
+        int n = nome.Port.CellsLen(pairs) / 2;
+        int start = nome.Port.CellsLen(mrows);
+        nome.Port.Cells mark = nome.Port.NewCells();
+        int count = 0;
+        int i = 0;
+        while (i < Dom.NodeCount(nodes)) {
+            nome.Port.CellsPush(mark, 0);
+            i += 1;
+        }
+        i = 0;
+        while (i < n) {
+            int mc = nome.Port.CellsAt(pairs, (i * 2) + 1);
+            if (mc < nome.Port.CellsLen(mark)) {
+                nome.Port.CellsSet(mark, mc, 1);
+            }
+            i += 1;
+        }
+        i = 0;
+        while (i < n) {
+            int o = nome.Port.CellsAt(pairs, i * 2);
+            int c = nome.Port.CellsAt(pairs, (i * 2) + 1);
+            int lo = 0;
+            int hi = drecs;
+            // The first of `o`'s rows: they are by node, then slot.
+            while (lo < hi) {
+                int mid = (lo + hi) / 2;
+                if (nome.Port.CellsAt(rows, dstart + (mid * 5)) < o) {
+                    lo = mid + 1;
+                } else {
+                    hi = mid;
+                }
+            }
+            while ((lo < drecs) && (nome.Port.CellsAt(rows, dstart + (lo * 5)) == o)) {
+                int rec = dstart + (lo * 5);
+                int from = nome.Port.CellsAt(rows, rec + 2);
+                int tlen = nome.Port.CellsAt(rows, rec + 3);
+                int at = nome.Port.BytesLen(mt);
+                int k = from;
+                while (k < (from + tlen)) {
+                    nome.Port.BytesPush(mt, nome.Port.BlobU8(t, k));
+                    k += 1;
+                }
+                nome.Port.CellsPush(mrows, c);
+                nome.Port.CellsPush(mrows, nome.Port.CellsAt(rows, rec + 1));
+                nome.Port.CellsPush(mrows, at);
+                nome.Port.CellsPush(mrows, tlen);
+                nome.Port.CellsPush(mrows, MgCloneWriter(dnodes, nodes, mark, o, c, nome.Port.CellsAt(rows, rec + 4)));
+                count += 1;
+                lo += 1;
+            }
+            i += 1;
+        }
+        if (count == 0) {
+            return 0;
+        }
+        Usedtext.UtSparsePushPresence(mrows, start, count);
+        nome.Port.CellsPush(mrows, start);
+        nome.Port.CellsPush(mrows, count);
+        nome.Port.CellsPush(mrows, -1156001);
+        return count;
+    }
     internal static int MgCloneGenerated(nome.Port.Cells dnodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells dpgen, nome.Port.Cells dpimg, nome.Port.Cells dimgs, nome.Port.Cells nodes, nome.Port.Cells mrows, nome.Port.Bytes mt, nome.Port.Cells icache, nome.Port.Cells pairs, nome.Port.Cells pgen, nome.Port.Cells pimg, nome.Port.Cells imgs) {
         // Remap generated slots and image sizes through the clone pairs.
         int i = 0;
@@ -2324,6 +2414,9 @@ public static class Margin {
         if (mroot < 0) {
             return 0;
         }
+        // D1558: a flex or grid container's items in order-modified
+        // document order, as the document's (`lo-wrap-multicol`).
+        Layoutfill.LoOrderItems(boxes, kids, tb, mrows);
         Layoutfill.LoLayoutFacts(boxes, kids, nodes, text, tb, mrows, sizes, lens, imgs, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), mroot, root, facts, model);
         // EACH ROW'S BOX, AND WHAT ITS MODEL SAID BEFORE A PASS WROTE IT.
         int nb = Boxtree.BxCount(boxes);
@@ -3058,6 +3151,7 @@ public static class Margin {
             return 0;
         }
         MgCloneGenerated(dnodes, t, rows, dpgen, dpimg, dimgs, nodes, mrows, mt, icache, pairs, pgen, pimg, imgs);
+        MgCloneSparse(dnodes, t, rows, nodes, mrows, mt, pairs);
         nome.Port.Cells mcimg = nome.Port.NewCells();
         int docbg = 0;
         // B23: the margin boxes' pictures follow the document's own

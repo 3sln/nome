@@ -6638,6 +6638,70 @@ pub(crate) fn rd_static_edge(frags: &mut crate::port::Cells, links: &mut crate::
     let prev: i32 = fr_child(frags, links, fp, best);
     return fr_child_block(frags, links, fp, best) + (fr_at(frags, prev, ff_block_size()) + bl_margin(bm_at(model, bestbox, bm_margin_block_end())));
 }
+pub(crate) fn rd_sole(boxes: &mut crate::port::Cells, parent: i32) -> i32 {
+    // 1 when `parent` is a flex or grid container (a legacy
+    // `-webkit-box` is a flex one here): its absolutely positioned
+    // children are placed as its sole item.
+    if parent < 0 {
+        return 0;
+    }
+    let inner: i32 = bx_at(boxes, parent, bf_inner());
+    if (inner == it_flex()) || (inner == it_grid()) {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn rd_sole_self(a: i32) -> i32 {
+    // A `nome.flexcross` alignment as 0 start, 1 centre, 2 end.
+    if a == ca_center() {
+        return 1;
+    }
+    if a == ca_flex_end() {
+        return 2;
+    }
+    return 0;
+}
+pub(crate) fn rd_sole_align(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, parent: i32, r#box: i32, block: i32) -> i32 {
+    // Where a sole item `box` goes in `parent`'s content box along its
+    // inline (`block` 0) or block (1) axis: 0 start, 1 centre, 2 end.
+    if bx_at(boxes, parent, bf_inner()) == it_grid() {
+        if block == 0 {
+            return rd_sole_self(bm_at(model, r#box, bm_justify_self()));
+        }
+        return rd_sole_self(bm_at(model, r#box, bm_align_self()));
+    }
+    let dir: i32 = bm_at(model, parent, bm_flex_dir());
+    let mut column: i32 = 0;
+    let mut code: i32 = 0;
+    if dir >= 2 {
+        column = 1;
+    }
+    if column == block {
+        let j: i32 = bm_at(model, parent, bm_justify());
+        if j == mn_flex_end() {
+            code = 2;
+        }
+        if (j == mn_center()) || ((j == mn_space_around()) || (j == mn_space_evenly())) {
+            code = 1;
+        }
+        if (dir % 2) == 1 {
+            code = 2 - code;
+        }
+        return code;
+    }
+    code = rd_sole_self(bm_at(model, r#box, bm_align_self()));
+    if bm_at(model, parent, bm_flex_wrap()) == 2 {
+        code = 2 - code;
+    }
+    return code;
+}
+pub(crate) fn rd_static_edge_sole(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, model: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, fp: i32, r#box: i32, sole: i32) -> i32 {
+    // `rd-static-edge`, or a sole item's content edge (D1557).
+    if sole == 1 {
+        return bm_at(model, fr_at(frags, fp, ff_box()), bm_edges_block_start());
+    }
+    return rd_static_edge(frags, links, model, lines, heights, fp, r#box);
+}
 pub fn rd_statics(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, model: &mut crate::port::Cells, posn: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut parents: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, contained: i32, mode: i32) -> i32 {
     // Fill `rd-fx-inline-hypo` and `rd-fx-block-hypo` in every row of
     // `rows`: against the nearest positioned ancestor's padding box when
@@ -6668,11 +6732,30 @@ pub fn rd_statics(frags: &mut crate::port::Cells, links: &mut crate::port::Cells
                 let mut top: i32 = -1;
                 let mut si: i32 = rd_static_in(frags, links, model, lines, heights, fp, r#box, 0);
                 let mut sb: i32 = rd_static_in(frags, links, model, lines, heights, fp, r#box, 1);
+                let sole: i32 = rd_sole(boxes, parent);
+                let mut shi: i32 = 0;
+                let mut shb: i32 = 0;
+                let mut sbits: i32 = 0;
+                let mut turned: i32 = 0;
                 if contained == 1 {
                     cb = po_container(parents, posn, r#box);
                 }
                 if cb >= 0 {
                     top = fr_first_of(frags, cb);
+                }
+                // D1557: A FLEX OR GRID CONTAINER'S CHILD is its sole
+                // item: at the content edge, not past the item before it,
+                // and moved by half or all of the content box (`shi`,
+                // `shb`) where it is centred or end-aligned.
+                if sole == 1 {
+                    let ki: i32 = rd_sole_align(boxes, model, parent, r#box, 0);
+                    let kb: i32 = rd_sole_align(boxes, model, parent, r#box, 1);
+                    let ci: i32 = (fr_at(frags, fp, ff_inline_size()) - bm_at(model, parent, bm_edges_inline_start())) - bm_at(model, parent, bm_edges_inline_end());
+                    let cbk: i32 = (fr_at(frags, fp, ff_block_size()) - bm_at(model, parent, bm_edges_block_start())) - bm_at(model, parent, bm_edges_block_end());
+                    sb = bm_at(model, parent, bm_edges_block_start()) + bl_margin(bm_at(model, r#box, bm_margin_block_start()));
+                    shi = (ki * ci) / 2;
+                    shb = (kb * cbk) / 2;
+                    sbits = (ki * 4) + (kb * 16);
                 }
                 // THE INLINE CARRY IS LINE-LEFT SINCE D1007 (`bl-flush`
                 // mirrors an `rtl` box's links), and the ladder reads an
@@ -6737,8 +6820,9 @@ pub fn rd_statics(frags: &mut crate::port::Cells, links: &mut crate::port::Cells
                     let is: i32 = wm_physical(lg_inline_start(), fm, pdir);
                     let pbs: i32 = wm_physical(lg_block_start(), mode, wm_ltr());
                     if wm_vertical(fm) != wm_vertical(mode) {
-                        hi = (rd_static_edge(frags, links, model, lines, heights, fp, r#box) + rd_carry(frags, links, fp, top, 1)) - bm_at(model, cb, bm_border_block_start());
+                        hi = (rd_static_edge_sole(frags, links, model, lines, heights, fp, r#box, sole) + rd_carry(frags, links, fp, top, 1)) - bm_at(model, cb, bm_border_block_start());
                         hb = si;
+                        turned = 1;
                         hd = wm_ltr();
                         if wm_physical(lg_block_start(), fm, wm_ltr()) != wm_physical(lg_inline_start(), mode, wm_ltr()) {
                             hd = wm_rtl();
@@ -6753,6 +6837,13 @@ pub fn rd_statics(frags: &mut crate::port::Cells, links: &mut crate::port::Cells
                             hd += 2;
                         }
                     }
+                }
+                // D1557: a sole item's alignment, on the frame's own
+                // axes only (a turned frame keeps its start).
+                if turned == 0 {
+                    hi += shi;
+                    hb += shb;
+                    hd += sbits;
                 }
                 crate::port::cells_set(rows, at + rd_fx_inline_hypo(), hi);
                 crate::port::cells_set(rows, at + rd_fx_block_hypo(), hb);
@@ -6805,11 +6896,26 @@ pub(crate) fn rd_fx_hypo_block(model: &mut crate::port::Cells, fixed: &mut crate
     // start. D1430: where `rd-statics` set `rd-fx-dir`'s bit 2 the row
     // holds where the margin box ENDS (a frame read from the far edge), so
     // the box's laid-out border-box size `h` and its margins come off.
+    // D1557: bits 16 and 32 (a sole flex or grid item centred or
+    // end-aligned in the block axis) take half or all of it off.
     let hb: i32 = rd_fx_at(fixed, i, rd_fx_block_hypo());
+    let m: i32 = (h + bl_margin(bm_at(model, r#box, bm_margin_block_start()))) + bl_margin(bm_at(model, r#box, bm_margin_block_end()));
+    let kb: i32 = (rd_fx_at(fixed, i, rd_fx_dir()) & 48) / 16;
+    if kb > 0 {
+        return hb - ((kb * m) / 2);
+    }
     if (rd_fx_at(fixed, i, rd_fx_dir()) & 2) == 0 {
         return hb;
     }
-    return ((hb - h) - bl_margin(bm_at(model, r#box, bm_margin_block_start()))) - bl_margin(bm_at(model, r#box, bm_margin_block_end()));
+    return hb - m;
+}
+pub(crate) fn rd_fx_hypo_inline(fixed: &mut crate::port::Cells, i: i32, m: i32) -> i32 {
+    // Row `i`'s static inline offset for the ladder, less half or all
+    // of the box's margin-box inline size `m` where `rd-fx-dir`'s bits
+    // 4 and 8 say a sole flex or grid item is centred or end-aligned
+    // (D1557).
+    let ki: i32 = (rd_fx_at(fixed, i, rd_fx_dir()) & 12) / 4;
+    return rd_fx_at(fixed, i, rd_fx_inline_hypo()) - ((ki * m) / 2);
 }
 pub(crate) fn rd_fx_ortho(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut fxtokens: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut poi: &mut crate::port::Cells, mut pob: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, fixed: &mut crate::port::Cells, page: i32, i: i32, avail: i32, room: i32, mode: i32, dir: i32, oi: i32, ob: i32, pga: i32, pgr: i32, rtl: i32) -> i32 {
     let r#box: i32 = rd_fx_at(fixed, i, rd_fx_box());
@@ -6823,7 +6929,7 @@ pub(crate) fn rd_fx_ortho(mut frags: &mut crate::port::Cells, mut links: &mut cr
     let le: i32 = rd_fx_turned_inset(model, r#box, fixed, i, om, mode, lg_inline_end(), avail);
     let bs: i32 = rd_fx_turned_inset(model, r#box, fixed, i, om, mode, lg_block_start(), room);
     let be: i32 = rd_fx_turned_inset(model, r#box, fixed, i, om, mode, lg_block_end(), room);
-    po_inline(avail, 0, 0, 0, 0, w, ls, le, bm_at(model, r#box, bm_margin_inline_start()), bm_at(model, r#box, bm_margin_inline_end()), rd_fx_at(fixed, i, rd_fx_inline_hypo()), w, w, rtl, poi);
+    po_inline(avail, 0, 0, 0, 0, w, ls, le, bm_at(model, r#box, bm_margin_inline_start()), bm_at(model, r#box, bm_margin_inline_end()), rd_fx_hypo_inline(fixed, i, (w + bl_margin(bm_at(model, r#box, bm_margin_inline_start()))) + bl_margin(bm_at(model, r#box, bm_margin_inline_end()))), w, w, rtl, poi);
     po_block(room, 0, 0, 0, 0, h, bs, be, bm_at(model, r#box, bm_margin_block_start()), bm_at(model, r#box, bm_margin_block_end()), rd_fx_hypo_block(model, fixed, i, r#box, h), h, pob);
     let pw: i32 = gm_width(pga, pgr, mode);
     let ph: i32 = gm_height(pga, pgr, mode);
@@ -6876,6 +6982,13 @@ pub(crate) fn rd_fx_one(mut frags: &mut crate::port::Cells, mut links: &mut crat
     // A WIDTH `rd-abs-widths` PRE-SOLVED (D1240) is `auto` again here,
     // solved against the containing block as laid out.
     po_inline(avail, bm_at(model, r#box, bm_edges_inline_start()), 0, 0, bm_at(model, r#box, bm_edges_inline_end()), rd_fx_size(model, r#box, avail), ls, le, bm_at(model, r#box, bm_margin_inline_start()), bm_at(model, r#box, bm_margin_inline_end()), rd_fx_at(fixed, i, rd_fx_inline_hypo()), bl_in_at(intr, r#box, bl_in_min()), bl_in_at(intr, r#box, bl_in_max()), rtl, poi);
+    // D1557: A SOLE ITEM CENTRED OR END-ALIGNED inline is solved again
+    // from its static position less half or all of the margin box the
+    // first solve sized (`rd-fx-hypo-inline`).
+    if (rd_fx_at(fixed, i, rd_fx_dir()) & 12) != 0 {
+        let mbox: i32 = (po_size(poi) + (bm_at(model, r#box, bm_edges_inline_start()) + bm_at(model, r#box, bm_edges_inline_end()))) + (po_margin_start(poi) + po_margin_end(poi));
+        po_inline(avail, bm_at(model, r#box, bm_edges_inline_start()), 0, 0, bm_at(model, r#box, bm_edges_inline_end()), rd_fx_size(model, r#box, avail), ls, le, bm_at(model, r#box, bm_margin_inline_start()), bm_at(model, r#box, bm_margin_inline_end()), rd_fx_hypo_inline(fixed, i, mbox), bl_in_at(intr, r#box, bl_in_min()), bl_in_at(intr, r#box, bl_in_max()), rtl, poi);
+    }
     // AND THE CONTENTS IN EXACTLY THAT WIDTH. `bl-layout` resolves a
     // box's own inline size against the space it is given, so the
     // space to give it is the width the ladder chose plus the box's
@@ -7887,7 +8000,9 @@ pub fn rd_statics_later(frags: &mut crate::port::Cells, links: &mut crate::port:
         if r#box < crate::port::cells_len(parents) {
             parent = crate::port::cells_at(parents, r#box);
         }
-        if parent >= 0 {
+        // D1557: a flex or grid container's child is its sole item,
+        // in the first fragment (`rd-statics`).
+        if (parent >= 0) && (rd_sole(boxes, parent) == 0) {
             if rd_ortho_root(model, parents, parent) < 0 {
                 moved += rd_static_later(frags, links, model, brk, posn, lines, heights, facts, parents, rows, flow, sizes, next, i, r#box, parent);
             }

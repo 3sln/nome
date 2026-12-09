@@ -6608,6 +6608,70 @@ public final class Round {
         int prev = Fragment.frChild(frags, links, fp, best);
         return Fragment.frChildBlock(frags, links, fp, best) + (Fragment.frAt(frags, prev, Fragment.ffBlockSize()) + Blocklayout.blMargin(Blocklayout.bmAt(model, bestbox, Blocklayout.bmMarginBlockEnd())));
     }
+    public static int rdSole(nome.Port.Cells boxes, int parent) {
+        // 1 when `parent` is a flex or grid container (a legacy
+        // `-webkit-box` is a flex one here): its absolutely positioned
+        // children are placed as its sole item.
+        if (parent < 0) {
+            return 0;
+        }
+        int inner = Boxtree.bxAt(boxes, parent, Boxtree.bfInner());
+        if ((inner == Display.itFlex()) || (inner == Display.itGrid())) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int rdSoleSelf(int a) {
+        // A `nome.flexcross` alignment as 0 start, 1 centre, 2 end.
+        if (a == Flexcross.caCenter()) {
+            return 1;
+        }
+        if (a == Flexcross.caFlexEnd()) {
+            return 2;
+        }
+        return 0;
+    }
+    public static int rdSoleAlign(nome.Port.Cells boxes, nome.Port.Cells model, int parent, int box, int block) {
+        // Where a sole item `box` goes in `parent`'s content box along its
+        // inline (`block` 0) or block (1) axis: 0 start, 1 centre, 2 end.
+        if (Boxtree.bxAt(boxes, parent, Boxtree.bfInner()) == Display.itGrid()) {
+            if (block == 0) {
+                return rdSoleSelf(Blocklayout.bmAt(model, box, Blocklayout.bmJustifySelf()));
+            }
+            return rdSoleSelf(Blocklayout.bmAt(model, box, Blocklayout.bmAlignSelf()));
+        }
+        int dir = Blocklayout.bmAt(model, parent, Blocklayout.bmFlexDir());
+        int column = 0;
+        int code = 0;
+        if (dir >= 2) {
+            column = 1;
+        }
+        if (column == block) {
+            int j = Blocklayout.bmAt(model, parent, Blocklayout.bmJustify());
+            if (j == Flexmain.mnFlexEnd()) {
+                code = 2;
+            }
+            if ((j == Flexmain.mnCenter()) || ((j == Flexmain.mnSpaceAround()) || (j == Flexmain.mnSpaceEvenly()))) {
+                code = 1;
+            }
+            if ((dir % 2) == 1) {
+                code = 2 - code;
+            }
+            return code;
+        }
+        code = rdSoleSelf(Blocklayout.bmAt(model, box, Blocklayout.bmAlignSelf()));
+        if (Blocklayout.bmAt(model, parent, Blocklayout.bmFlexWrap()) == 2) {
+            code = 2 - code;
+        }
+        return code;
+    }
+    public static int rdStaticEdgeSole(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells model, nome.Port.Cells lines, nome.Port.Cells heights, int fp, int box, int sole) {
+        // `rd-static-edge`, or a sole item's content edge (D1557).
+        if (sole == 1) {
+            return Blocklayout.bmAt(model, Fragment.frAt(frags, fp, Fragment.ffBox()), Blocklayout.bmEdgesBlockStart());
+        }
+        return rdStaticEdge(frags, links, model, lines, heights, fp, box);
+    }
     public static int rdStatics(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells model, nome.Port.Cells posn, nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells facts, nome.Port.Cells parents, nome.Port.Cells rows, int contained, int mode) {
         // Fill `rd-fx-inline-hypo` and `rd-fx-block-hypo` in every row of
         // `rows`: against the nearest positioned ancestor's padding box when
@@ -6638,11 +6702,30 @@ public final class Round {
                     int top = -1;
                     int si = rdStaticIn(frags, links, model, lines, heights, fp, box, 0);
                     int sb = rdStaticIn(frags, links, model, lines, heights, fp, box, 1);
+                    int sole = rdSole(boxes, parent);
+                    int shi = 0;
+                    int shb = 0;
+                    int sbits = 0;
+                    int turned = 0;
                     if (contained == 1) {
                         cb = Positioned.poContainer(parents, posn, box);
                     }
                     if (cb >= 0) {
                         top = Fragment.frFirstOf(frags, cb);
+                    }
+                    // D1557: A FLEX OR GRID CONTAINER'S CHILD is its sole
+                    // item: at the content edge, not past the item before it,
+                    // and moved by half or all of the content box (`shi`,
+                    // `shb`) where it is centred or end-aligned.
+                    if (sole == 1) {
+                        int ki = rdSoleAlign(boxes, model, parent, box, 0);
+                        int kb = rdSoleAlign(boxes, model, parent, box, 1);
+                        int ci = (Fragment.frAt(frags, fp, Fragment.ffInlineSize()) - Blocklayout.bmAt(model, parent, Blocklayout.bmEdgesInlineStart())) - Blocklayout.bmAt(model, parent, Blocklayout.bmEdgesInlineEnd());
+                        int cbk = (Fragment.frAt(frags, fp, Fragment.ffBlockSize()) - Blocklayout.bmAt(model, parent, Blocklayout.bmEdgesBlockStart())) - Blocklayout.bmAt(model, parent, Blocklayout.bmEdgesBlockEnd());
+                        sb = Blocklayout.bmAt(model, parent, Blocklayout.bmEdgesBlockStart()) + Blocklayout.blMargin(Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockStart()));
+                        shi = (ki * ci) / 2;
+                        shb = (kb * cbk) / 2;
+                        sbits = (ki * 4) + (kb * 16);
                     }
                     // THE INLINE CARRY IS LINE-LEFT SINCE D1007 (`bl-flush`
                     // mirrors an `rtl` box's links), and the ladder reads an
@@ -6707,8 +6790,9 @@ public final class Round {
                         int is = Wm.wmPhysical(Wm.lgInlineStart(), fm, pdir);
                         int pbs = Wm.wmPhysical(Wm.lgBlockStart(), mode, Wm.wmLtr());
                         if (Wm.wmVertical(fm) != Wm.wmVertical(mode)) {
-                            hi = (rdStaticEdge(frags, links, model, lines, heights, fp, box) + rdCarry(frags, links, fp, top, 1)) - Blocklayout.bmAt(model, cb, Blocklayout.bmBorderBlockStart());
+                            hi = (rdStaticEdgeSole(frags, links, model, lines, heights, fp, box, sole) + rdCarry(frags, links, fp, top, 1)) - Blocklayout.bmAt(model, cb, Blocklayout.bmBorderBlockStart());
                             hb = si;
+                            turned = 1;
                             hd = Wm.wmLtr();
                             if (Wm.wmPhysical(Wm.lgBlockStart(), fm, Wm.wmLtr()) != Wm.wmPhysical(Wm.lgInlineStart(), mode, Wm.wmLtr())) {
                                 hd = Wm.wmRtl();
@@ -6723,6 +6807,13 @@ public final class Round {
                                 hd += 2;
                             }
                         }
+                    }
+                    // D1557: a sole item's alignment, on the frame's own
+                    // axes only (a turned frame keeps its start).
+                    if (turned == 0) {
+                        hi += shi;
+                        hb += shb;
+                        hd += sbits;
                     }
                     nome.Port.cellsSet(rows, at + rdFxInlineHypo(), hi);
                     nome.Port.cellsSet(rows, at + rdFxBlockHypo(), hb);
@@ -6775,11 +6866,26 @@ public final class Round {
         // start. D1430: where `rd-statics` set `rd-fx-dir`'s bit 2 the row
         // holds where the margin box ENDS (a frame read from the far edge), so
         // the box's laid-out border-box size `h` and its margins come off.
+        // D1557: bits 16 and 32 (a sole flex or grid item centred or
+        // end-aligned in the block axis) take half or all of it off.
         int hb = rdFxAt(fixed, i, rdFxBlockHypo());
+        int m = (h + Blocklayout.blMargin(Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockStart()))) + Blocklayout.blMargin(Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockEnd()));
+        int kb = (rdFxAt(fixed, i, rdFxDir()) & 48) / 16;
+        if (kb > 0) {
+            return hb - ((kb * m) / 2);
+        }
         if ((rdFxAt(fixed, i, rdFxDir()) & 2) == 0) {
             return hb;
         }
-        return ((hb - h) - Blocklayout.blMargin(Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockStart()))) - Blocklayout.blMargin(Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockEnd()));
+        return hb - m;
+    }
+    public static int rdFxHypoInline(nome.Port.Cells fixed, int i, int m) {
+        // Row `i`'s static inline offset for the ladder, less half or all
+        // of the box's margin-box inline size `m` where `rd-fx-dir`'s bits
+        // 4 and 8 say a sole flex or grid item is centred or end-aligned
+        // (D1557).
+        int ki = (rdFxAt(fixed, i, rdFxDir()) & 12) / 4;
+        return rdFxAt(fixed, i, rdFxInlineHypo()) - ((ki * m) / 2);
     }
     public static int rdFxOrtho(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells placed, nome.Port.Cells fxtokens, nome.Port.Cells cands, nome.Port.Cells poi, nome.Port.Cells pob, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells fixed, int page, int i, int avail, int room, int mode, int dir, int oi, int ob, int pga, int pgr, int rtl) {
         int box = rdFxAt(fixed, i, rdFxBox());
@@ -6793,7 +6899,7 @@ public final class Round {
         int le = rdFxTurnedInset(model, box, fixed, i, om, mode, Wm.lgInlineEnd(), avail);
         int bs = rdFxTurnedInset(model, box, fixed, i, om, mode, Wm.lgBlockStart(), room);
         int be = rdFxTurnedInset(model, box, fixed, i, om, mode, Wm.lgBlockEnd(), room);
-        Positioned.poInline(avail, 0, 0, 0, 0, w, ls, le, Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineStart()), Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineEnd()), rdFxAt(fixed, i, rdFxInlineHypo()), w, w, rtl, poi);
+        Positioned.poInline(avail, 0, 0, 0, 0, w, ls, le, Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineStart()), Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineEnd()), rdFxHypoInline(fixed, i, (w + Blocklayout.blMargin(Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineStart()))) + Blocklayout.blMargin(Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineEnd()))), w, w, rtl, poi);
         Positioned.poBlock(room, 0, 0, 0, 0, h, bs, be, Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockStart()), Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockEnd()), rdFxHypoBlock(model, fixed, i, box, h), h, pob);
         int pw = Geom.gmWidth(pga, pgr, mode);
         int ph = Geom.gmHeight(pga, pgr, mode);
@@ -6846,6 +6952,13 @@ public final class Round {
         // A WIDTH `rd-abs-widths` PRE-SOLVED (D1240) is `auto` again here,
         // solved against the containing block as laid out.
         Positioned.poInline(avail, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineStart()), 0, 0, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineEnd()), rdFxSize(model, box, avail), ls, le, Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineStart()), Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineEnd()), rdFxAt(fixed, i, rdFxInlineHypo()), Blocklayout.blInAt(intr, box, Blocklayout.blInMin()), Blocklayout.blInAt(intr, box, Blocklayout.blInMax()), rtl, poi);
+        // D1557: A SOLE ITEM CENTRED OR END-ALIGNED inline is solved again
+        // from its static position less half or all of the margin box the
+        // first solve sized (`rd-fx-hypo-inline`).
+        if ((rdFxAt(fixed, i, rdFxDir()) & 12) != 0) {
+            int mbox = (Positioned.poSize(poi) + (Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineEnd()))) + (Positioned.poMarginStart(poi) + Positioned.poMarginEnd(poi));
+            Positioned.poInline(avail, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineStart()), 0, 0, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineEnd()), rdFxSize(model, box, avail), ls, le, Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineStart()), Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineEnd()), rdFxHypoInline(fixed, i, mbox), Blocklayout.blInAt(intr, box, Blocklayout.blInMin()), Blocklayout.blInAt(intr, box, Blocklayout.blInMax()), rtl, poi);
+        }
         // AND THE CONTENTS IN EXACTLY THAT WIDTH. `bl-layout` resolves a
         // box's own inline size against the space it is given, so the
         // space to give it is the width the ladder chose plus the box's
@@ -7857,7 +7970,9 @@ public final class Round {
             if (box < nome.Port.cellsLen(parents)) {
                 parent = nome.Port.cellsAt(parents, box);
             }
-            if (parent >= 0) {
+            // D1557: a flex or grid container's child is its sole item,
+            // in the first fragment (`rd-statics`).
+            if ((parent >= 0) && (rdSole(boxes, parent) == 0)) {
                 if (rdOrthoRoot(model, parents, parent) < 0) {
                     moved += rdStaticLater(frags, links, model, brk, posn, lines, heights, facts, parents, rows, flow, sizes, next, i, box, parent);
                 }

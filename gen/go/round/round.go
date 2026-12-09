@@ -7041,6 +7041,74 @@ func rdStaticEdge(frags *port.Cells, links *port.Cells, model *port.Cells, lines
 	return fragment.FrChildBlock(frags, links, fp, best) + (fragment.FrAt(frags, prev, fragment.FfBlockSize()) + blocklayout.BlMargin(blocklayout.BmAt(model, bestbox, blocklayout.BmMarginBlockEnd())))
 }
 
+func rdSole(boxes *port.Cells, parent int32) int32 {
+	// 1 when `parent` is a flex or grid container (a legacy
+	// `-webkit-box` is a flex one here): its absolutely positioned
+	// children are placed as its sole item.
+	if parent < 0 {
+		return 0
+	}
+	var inner int32 = boxtree.BxAt(boxes, parent, boxtree.BfInner())
+	if (inner == display.ItFlex()) || (inner == display.ItGrid()) {
+		return 1
+	}
+	return 0
+}
+
+func rdSoleSelf(a int32) int32 {
+	// A `nome.flexcross` alignment as 0 start, 1 centre, 2 end.
+	if a == flexcross.CaCenter() {
+		return 1
+	}
+	if a == flexcross.CaFlexEnd() {
+		return 2
+	}
+	return 0
+}
+
+func rdSoleAlign(boxes *port.Cells, model *port.Cells, parent int32, box int32, block int32) int32 {
+	// Where a sole item `box` goes in `parent`'s content box along its
+	// inline (`block` 0) or block (1) axis: 0 start, 1 centre, 2 end.
+	if boxtree.BxAt(boxes, parent, boxtree.BfInner()) == display.ItGrid() {
+		if block == 0 {
+			return rdSoleSelf(blocklayout.BmAt(model, box, blocklayout.BmJustifySelf()))
+		}
+		return rdSoleSelf(blocklayout.BmAt(model, box, blocklayout.BmAlignSelf()))
+	}
+	var dir int32 = blocklayout.BmAt(model, parent, blocklayout.BmFlexDir())
+	var column int32 = 0
+	var code int32 = 0
+	if dir >= 2 {
+		column = 1
+	}
+	if column == block {
+		var j int32 = blocklayout.BmAt(model, parent, blocklayout.BmJustify())
+		if j == flexmain.MnFlexEnd() {
+			code = 2
+		}
+		if (j == flexmain.MnCenter()) || ((j == flexmain.MnSpaceAround()) || (j == flexmain.MnSpaceEvenly())) {
+			code = 1
+		}
+		if (dir % 2) == 1 {
+			code = 2 - code
+		}
+		return code
+	}
+	code = rdSoleSelf(blocklayout.BmAt(model, box, blocklayout.BmAlignSelf()))
+	if blocklayout.BmAt(model, parent, blocklayout.BmFlexWrap()) == 2 {
+		code = 2 - code
+	}
+	return code
+}
+
+func rdStaticEdgeSole(frags *port.Cells, links *port.Cells, model *port.Cells, lines *port.Cells, heights *port.Cells, fp int32, box int32, sole int32) int32 {
+	// `rd-static-edge`, or a sole item's content edge (D1557).
+	if sole == 1 {
+		return blocklayout.BmAt(model, fragment.FrAt(frags, fp, fragment.FfBox()), blocklayout.BmEdgesBlockStart())
+	}
+	return rdStaticEdge(frags, links, model, lines, heights, fp, box)
+}
+
 func RdStatics(frags *port.Cells, links *port.Cells, boxes *port.Cells, kids *port.Cells, model *port.Cells, posn *port.Cells, lines *port.Cells, heights *port.Cells, facts *port.Cells, parents *port.Cells, rows *port.Cells, contained int32, mode int32) int32 {
 	rowsV := rows.V
 	// Fill `rd-fx-inline-hypo` and `rd-fx-block-hypo` in every row of
@@ -7072,11 +7140,30 @@ func RdStatics(frags *port.Cells, links *port.Cells, boxes *port.Cells, kids *po
 				var top int32 = -1
 				var si int32 = RdStaticIn(frags, links, model, lines, heights, fp, box, 0)
 				var sb int32 = RdStaticIn(frags, links, model, lines, heights, fp, box, 1)
+				var sole int32 = rdSole(boxes, parent)
+				var shi int32 = 0
+				var shb int32 = 0
+				var sbits int32 = 0
+				var turned int32 = 0
 				if contained == 1 {
 					cb = positioned.PoContainer(parents, posn, box)
 				}
 				if cb >= 0 {
 					top = fragment.FrFirstOf(frags, cb)
+				}
+				// D1557: A FLEX OR GRID CONTAINER'S CHILD is its sole
+				// item: at the content edge, not past the item before it,
+				// and moved by half or all of the content box (`shi`,
+				// `shb`) where it is centred or end-aligned.
+				if sole == 1 {
+					var ki int32 = rdSoleAlign(boxes, model, parent, box, 0)
+					var kb int32 = rdSoleAlign(boxes, model, parent, box, 1)
+					var ci int32 = (fragment.FrAt(frags, fp, fragment.FfInlineSize()) - blocklayout.BmAt(model, parent, blocklayout.BmEdgesInlineStart())) - blocklayout.BmAt(model, parent, blocklayout.BmEdgesInlineEnd())
+					var cbk int32 = (fragment.FrAt(frags, fp, fragment.FfBlockSize()) - blocklayout.BmAt(model, parent, blocklayout.BmEdgesBlockStart())) - blocklayout.BmAt(model, parent, blocklayout.BmEdgesBlockEnd())
+					sb = blocklayout.BmAt(model, parent, blocklayout.BmEdgesBlockStart()) + blocklayout.BlMargin(blocklayout.BmAt(model, box, blocklayout.BmMarginBlockStart()))
+					shi = (ki * ci) / 2
+					shb = (kb * cbk) / 2
+					sbits = (ki * 4) + (kb * 16)
 				}
 				// THE INLINE CARRY IS LINE-LEFT SINCE D1007 (`bl-flush`
 				// mirrors an `rtl` box's links), and the ladder reads an
@@ -7141,8 +7228,9 @@ func RdStatics(frags *port.Cells, links *port.Cells, boxes *port.Cells, kids *po
 					var is int32 = wm.WmPhysical(wm.LgInlineStart(), fm, pdir)
 					var pbs int32 = wm.WmPhysical(wm.LgBlockStart(), mode, wm.WmLtr())
 					if wm.WmVertical(fm) != wm.WmVertical(mode) {
-						hi = (rdStaticEdge(frags, links, model, lines, heights, fp, box) + rdCarry(frags, links, fp, top, 1)) - blocklayout.BmAt(model, cb, blocklayout.BmBorderBlockStart())
+						hi = (rdStaticEdgeSole(frags, links, model, lines, heights, fp, box, sole) + rdCarry(frags, links, fp, top, 1)) - blocklayout.BmAt(model, cb, blocklayout.BmBorderBlockStart())
 						hb = si
+						turned = 1
 						hd = wm.WmLtr()
 						if wm.WmPhysical(wm.LgBlockStart(), fm, wm.WmLtr()) != wm.WmPhysical(wm.LgInlineStart(), mode, wm.WmLtr()) {
 							hd = wm.WmRtl()
@@ -7157,6 +7245,13 @@ func RdStatics(frags *port.Cells, links *port.Cells, boxes *port.Cells, kids *po
 							hd += 2
 						}
 					}
+				}
+				// D1557: a sole item's alignment, on the frame's own
+				// axes only (a turned frame keeps its start).
+				if turned == 0 {
+					hi += shi
+					hb += shb
+					hd += sbits
 				}
 				rowsV[at+RdFxInlineHypo()] = hi
 				rowsV[at+RdFxBlockHypo()] = hb
@@ -7213,11 +7308,27 @@ func rdFxHypoBlock(model *port.Cells, fixed *port.Cells, i int32, box int32, h i
 	// start. D1430: where `rd-statics` set `rd-fx-dir`'s bit 2 the row
 	// holds where the margin box ENDS (a frame read from the far edge), so
 	// the box's laid-out border-box size `h` and its margins come off.
+	// D1557: bits 16 and 32 (a sole flex or grid item centred or
+	// end-aligned in the block axis) take half or all of it off.
 	var hb int32 = RdFxAt(fixed, i, RdFxBlockHypo())
+	var m int32 = (h + blocklayout.BlMargin(blocklayout.BmAt(model, box, blocklayout.BmMarginBlockStart()))) + blocklayout.BlMargin(blocklayout.BmAt(model, box, blocklayout.BmMarginBlockEnd()))
+	var kb int32 = (RdFxAt(fixed, i, RdFxDir()) & 48) / 16
+	if kb > 0 {
+		return hb - ((kb * m) / 2)
+	}
 	if (RdFxAt(fixed, i, RdFxDir()) & 2) == 0 {
 		return hb
 	}
-	return ((hb - h) - blocklayout.BlMargin(blocklayout.BmAt(model, box, blocklayout.BmMarginBlockStart()))) - blocklayout.BlMargin(blocklayout.BmAt(model, box, blocklayout.BmMarginBlockEnd()))
+	return hb - m
+}
+
+func rdFxHypoInline(fixed *port.Cells, i int32, m int32) int32 {
+	// Row `i`'s static inline offset for the ladder, less half or all
+	// of the box's margin-box inline size `m` where `rd-fx-dir`'s bits
+	// 4 and 8 say a sole flex or grid item is centred or end-aligned
+	// (D1557).
+	var ki int32 = (RdFxAt(fixed, i, RdFxDir()) & 12) / 4
+	return RdFxAt(fixed, i, RdFxInlineHypo()) - ((ki * m) / 2)
 }
 
 func rdFxOrtho(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, placed *port.Cells, fxtokens *port.Cells, cands *port.Cells, poi *port.Cells, pob *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, fixed *port.Cells, page int32, i int32, avail int32, room int32, mode int32, dir int32, oi int32, ob int32, pga int32, pgr int32, rtl int32) int32 {
@@ -7232,7 +7343,7 @@ func rdFxOrtho(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	var le int32 = rdFxTurnedInset(model, box, fixed, i, om, mode, wm.LgInlineEnd(), avail)
 	var bs int32 = rdFxTurnedInset(model, box, fixed, i, om, mode, wm.LgBlockStart(), room)
 	var be int32 = rdFxTurnedInset(model, box, fixed, i, om, mode, wm.LgBlockEnd(), room)
-	positioned.PoInline(avail, 0, 0, 0, 0, w, ls, le, blocklayout.BmAt(model, box, blocklayout.BmMarginInlineStart()), blocklayout.BmAt(model, box, blocklayout.BmMarginInlineEnd()), RdFxAt(fixed, i, RdFxInlineHypo()), w, w, rtl, poi)
+	positioned.PoInline(avail, 0, 0, 0, 0, w, ls, le, blocklayout.BmAt(model, box, blocklayout.BmMarginInlineStart()), blocklayout.BmAt(model, box, blocklayout.BmMarginInlineEnd()), rdFxHypoInline(fixed, i, (w+blocklayout.BlMargin(blocklayout.BmAt(model, box, blocklayout.BmMarginInlineStart())))+blocklayout.BlMargin(blocklayout.BmAt(model, box, blocklayout.BmMarginInlineEnd()))), w, w, rtl, poi)
 	positioned.PoBlock(room, 0, 0, 0, 0, h, bs, be, blocklayout.BmAt(model, box, blocklayout.BmMarginBlockStart()), blocklayout.BmAt(model, box, blocklayout.BmMarginBlockEnd()), rdFxHypoBlock(model, fixed, i, box, h), h, pob)
 	var pw int32 = geom.GmWidth(pga, pgr, mode)
 	var ph int32 = geom.GmHeight(pga, pgr, mode)
@@ -7286,6 +7397,13 @@ func rdFxOne(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 	// A WIDTH `rd-abs-widths` PRE-SOLVED (D1240) is `auto` again here,
 	// solved against the containing block as laid out.
 	positioned.PoInline(avail, blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineStart()), 0, 0, blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineEnd()), rdFxSize(model, box, avail), ls, le, blocklayout.BmAt(model, box, blocklayout.BmMarginInlineStart()), blocklayout.BmAt(model, box, blocklayout.BmMarginInlineEnd()), RdFxAt(fixed, i, RdFxInlineHypo()), blocklayout.BlInAt(intr, box, blocklayout.BlInMin()), blocklayout.BlInAt(intr, box, blocklayout.BlInMax()), rtl, poi)
+	// D1557: A SOLE ITEM CENTRED OR END-ALIGNED inline is solved again
+	// from its static position less half or all of the margin box the
+	// first solve sized (`rd-fx-hypo-inline`).
+	if (RdFxAt(fixed, i, RdFxDir()) & 12) != 0 {
+		var mbox int32 = (positioned.PoSize(poi) + (blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineEnd()))) + (positioned.PoMarginStart(poi) + positioned.PoMarginEnd(poi))
+		positioned.PoInline(avail, blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineStart()), 0, 0, blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineEnd()), rdFxSize(model, box, avail), ls, le, blocklayout.BmAt(model, box, blocklayout.BmMarginInlineStart()), blocklayout.BmAt(model, box, blocklayout.BmMarginInlineEnd()), rdFxHypoInline(fixed, i, mbox), blocklayout.BlInAt(intr, box, blocklayout.BlInMin()), blocklayout.BlInAt(intr, box, blocklayout.BlInMax()), rtl, poi)
+	}
 	// AND THE CONTENTS IN EXACTLY THAT WIDTH. `bl-layout` resolves a
 	// box's own inline size against the space it is given, so the
 	// space to give it is the width the ladder chose plus the box's
@@ -8338,7 +8456,9 @@ func RdStaticsLater(frags *port.Cells, links *port.Cells, boxes *port.Cells, kid
 		if box < port.CellsLen(parents) {
 			parent = port.CellsAt(parents, box)
 		}
-		if parent >= 0 {
+		// D1557: a flex or grid container's child is its sole item,
+		// in the first fragment (`rd-statics`).
+		if (parent >= 0) && (rdSole(boxes, parent) == 0) {
 			if rdOrthoRoot(model, parents, parent) < 0 {
 				moved += rdStaticLater(frags, links, model, brk, posn, lines, heights, facts, parents, rows, flow, sizes, next, i, box, parent)
 			}

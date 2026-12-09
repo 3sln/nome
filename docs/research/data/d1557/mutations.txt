@@ -1,0 +1,151 @@
+D1557/D1558 mutants (each baked into the tree, emitted, run through a Go probe over the 33 D1557/D1558 engine rows; name|file, old text, new text):
+m1-nosole|kin/round.kin
+----
+    (if (or (== inner (it-flex)) (== inner (it-grid)))
+      (return 1)))
+  (return 0))
+----
+    (if (or (== inner (it-flex)) (== inner (it-flex)))
+      (return 1)))
+  (return 0))
+====
+m2-noedge|kin/round.kin
+----
+                        (set sb (+ (bm-at model parent (bm-edges-block-start))
+                                   (bl-margin (bm-at model box (bm-margin-block-start)))))
+----
+                        (set sb (+ (bm-at model parent (bm-edges-block-start))
+                                   0))
+====
+m3-noinlineshift|kin/round.kin
+----
+                        (set shi (quot (* ki ci) 2))
+----
+                        (set shi 0)
+====
+m4-noreverse|kin/round.kin
+----
+        (if (== (rem dir 2) 1)
+          (set code (- 2 code)))
+----
+        (if (== (rem dir 2) 7)
+          (set code (- 2 code)))
+====
+m5-nowrapreverse|kin/round.kin
+----
+    (if (== (bm-at model parent (bm-flex-wrap)) 2)
+      (set code (- 2 code)))
+----
+    (if (== (bm-at model parent (bm-flex-wrap)) 7)
+      (set code (- 2 code)))
+====
+m6-noblockcentre|kin/round.kin
+----
+      (return (- hb (quot (* kb m) 2))))
+----
+      (return (- hb (quot (* kb m) 4))))
+====
+m7-noresolve|kin/round.kin
+----
+    (return (- (rd-fx-at fixed i (rd-fx-inline-hypo)) (quot (* ki m) 2)))))
+----
+    (return (rd-fx-at fixed i (rd-fx-inline-hypo)))))
+====
+m8-later|kin/round.kin
+----
+            (if (and (>= parent 0) (== (rd-sole boxes parent) 0))
+----
+            (if (>= parent 0)
+====
+m9-spacearound|kin/round.kin
+----
+                (or (== j (mn-space-around)) (== j (mn-space-evenly))))
+----
+                (or (== j (mn-space-evenly)) (== j (mn-space-evenly))))
+====
+m10-marginorder|kin/margin.kin
+----
+    (lo-order-items boxes kids tb mrows)
+----
+    (comment "x")
+====
+m11-nosparse|kin/margin.kin
+----
+    (mg-clone-sparse dnodes t rows nodes mrows mt pairs)
+----
+    (comment "x")
+====
+m12-footorder|kin/footpara.kin
+----
+          (lo-order-items boxes kids lt localrows)
+----
+          ;; x
+====
+m13-ownmargin|kin/round.kin
+----
+  (let [^I32 mbox (+ (+ (po-size poi) (+ (bm-at model box (bm-edges-inline-start))
+----
+  (let [^I32 mbox (+ (+ (po-size poi) (+ 0
+====
+m14-turned|kin/round.kin
+----
+                      (if (== turned 0)
+                        (do (set hi (+ hi shi))
+----
+                      (if (== turned 7)
+                        (do (set hi (+ hi shi))
+
+==== second batch
+m1b-nosole|kin/round.kin
+----
+  (comment "children are placed as its sole item.")
+  (if (< parent 0)
+    (return 0))
+----
+  (comment "children are placed as its sole item.")
+  (if (>= parent -1)
+    (return 0))
+====
+m3b-inlinehalf|kin/round.kin
+----
+                        (set shi (quot (* ki ci) 2))
+----
+                        (set shi (quot (* ki ci) 4))
+====
+m7b-noresolve|kin/round.kin
+----
+    (return (- (rd-fx-at fixed i (rd-fx-inline-hypo)) (quot (* ki m) 2)))))
+----
+    (return (- (rd-fx-at fixed i (rd-fx-inline-hypo)) (quot (* ki m) 200)))))
+====
+m15-gridself|kin/round.kin
+----
+          (return (rd-sole-self (bm-at model box (bm-justify-self)))))
+----
+          (return (rd-sole-self (bm-at model box (bm-align-self)))))
+
+==== results (m1's text matched twice and was replaced by m1b; m3 and m7 did not compile -- Go's unused variables -- and were replaced by m3b and m7b)
+m1-nosole TEXT COUNT 2
+m2-noedge RED 2 of 33 ["D1557 inside the container's border and padding, its own margin added", 'D1557 centred with its margins']
+m3-noinlineshift BUILD/RUN FAILED # nome/round
+round/round.go:7161:10: ci declared and not used
+
+m4-noreverse RED 2 of 33 ['D1557 row-reverse starts it at the right', 'D1557 column-reverse at the bottom']
+m5-nowrapreverse RED 1 of 33 ['D1557 wrap-reverse swaps the cross start']
+m6-noblockcentre RED 9 of 33 ['D1557 align-items: center', 'D1557 justify-content: flex-end and align-items: flex-end', 'D1557 its own align-self', "D1557 a grid's align-items and justify-items"]
+m7-noresolve BUILD/RUN FAILED # nome/round
+round/round.go:7330:6: ki declared and not used
+
+m8-later RED 1 of 33 ["D1557 a flex column past the page: the absolute child stays at its top on page one (Chrome the same; it slices the yellow item 50px + 50px where nome moves a column's sized empty item whole, B25 (1))"]
+m9-spacearound RED 1 of 33 ['D1557 space-around centres a sole item, space-between does not']
+m10-marginorder RED 1 of 33 ['D1558 and in a running element in a margin box']
+m11-nosparse RED 3 of 33 ['D1558 and in a running element in a margin box', "D1558 a running element keeps its sparse properties (D1228's extension, past the dense slots): its box-shadow", 'D1558 and its outline']
+m12-footorder RED 1 of 33 ["D1558 an inline footnote's inline-flex lays its items out in order-modified order"]
+m13-ownmargin RED 1 of 33 ['D1557 a shrink-to-fit box is centred by its own width']
+m14-turned RED 14 of 33 ["D1557 a flex row's justify-content: center centres it", 'D1557 align-items: center', 'D1557 justify-content: flex-end and align-items: flex-end', 'D1557 its own align-self']
+ALLDONE
+m1b-nosole RED 23 of 33 ["D1557 a flex row's absolute child is at the content start, not below the items", "D1557 a flex column's", "D1557 a grid's", 'D1557 one between items too']
+m3b-inlinehalf RED 9 of 33 ["D1557 a flex row's justify-content: center centres it", 'D1557 justify-content: flex-end and align-items: flex-end', "D1557 a grid's align-items and justify-items", 'D1557 row-reverse starts it at the right']
+m7b-noresolve RED 9 of 33 ["D1557 a flex row's justify-content: center centres it", 'D1557 justify-content: flex-end and align-items: flex-end', "D1557 a grid's align-items and justify-items", 'D1557 row-reverse starts it at the right']
+m15-gridself RED 2 of 33 ["D1557 a grid's align-items and justify-items", "D1557 a grid item's own place-self"]
+ALLDONE

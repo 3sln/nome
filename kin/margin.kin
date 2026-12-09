@@ -76,14 +76,14 @@
                                    us-display us-text-align us-vertical-align
                                    us-position us-float us-string-set
                                    us-background-color us-background-position us-border-top-color]]
-            [nome.usedtext :refer [ut-bg-repeat-half ut-footnote]]
+            [nome.usedtext :refer [ut-bg-repeat-half ut-footnote ut-sparse-end ut-sparse-push-presence]]
             [nome.valuelist :refer [vl-item]]
             [nome.kwtable :refer [kw-index kw-id-bytes kwt-bg-attachment]]
             [nome.substitute :refer [su-initial-text]]
             [nome.usedlen :refer [ul-count ul-stride ul-bg-size-half ul-bg-position-of ul-lh-known ul-normal-guess ul-sort ul-line-height ul-lh-unit]]
             [nome.background :refer [bg-layer]]
             [nome.unitfaces :refer [uf-used-fill]]
-            [nome.layoutfill :refer [lo-display lo-layout-facts lo-running]]
+            [nome.layoutfill :refer [lo-display lo-layout-facts lo-running lo-order-items]]
             [nome.textpass :refer [tp-text-pass]]
             [nome.intrinsic :refer [in-fill]]
             [nome.blocklayout :refer [bl-layout bm-at bm-stride bm-inline-of
@@ -1433,6 +1433,99 @@
               (set k (node-at dnodes k (nf-next))))))
       (return c))))
 
+;; ------------------------------------------- a clone's sparse rows (D1558)
+;;
+;; `mg-clone-rows` copies a running element's computed texts slot by slot up
+;; to `ut-slot-count`, the DENSE rows; every property past them lives in the
+;; sparse extension (D1228: `[node slot from length writer]` rows after the
+;; dense ones, a presence table and a `[start count -1156001]` trailer), which
+;; the margin boxes' synthetic arena never had -- so a running element lost
+;; its `order`, `transform`, `box-shadow`, `text-shadow`, `outline`,
+;; `clip-path`, `filter`, masks and the rest (css-gcpm-3 1.2 moves the element,
+;; it does not restyle it). Once every clone is made, this appends each
+;; clone's original's sparse rows in clone order (`pairs` is in creation
+;; order, so ascending, and an original's rows are by slot), their texts
+;; copied into the arena, a writer inside the clone's subtree turned to its
+;; clone by walking both trees up together and one above it to the top clone,
+;; as `mg-clone-rows` does; then the presence table and the trailer.
+
+(defn ^I32 mg-clone-writer [^Cells dnodes ^Cells nodes ^Cells mark ^I32 o
+                            ^I32 c ^I32 w]
+  (comment "The clone that stands for writer `w` of original `o` (clone `c`).")
+  (if (or (< w 0) (== w o))
+    (return c))
+  (let [^:mut ^I32 a o
+        ^:mut ^I32 b c]
+    (while (>= a 0)
+      (let [^I32 pb (node-at nodes b (nf-parent))]
+        (set a (node-at dnodes a (nf-parent)))
+        (if (or (< pb 0) (or (>= pb (cells-len mark)) (== (cells-at mark pb) 0)))
+          (return b))
+        (set b pb)
+        (if (== a w)
+          (return b))))
+    (return b)))
+
+(defn ^I32 mg-clone-sparse [^Cells dnodes ^Blob t ^Cells rows ^Cells nodes
+                            ^:mut ^Cells mrows ^:mut ^Bytes mt ^Cells pairs]
+  (comment "Every clone's sparse rows appended to `mrows` (above). Answers")
+  (comment "how many.")
+  (let [^I32 dend (ut-sparse-end rows)]
+    (if (< dend 0)
+      (return 0))
+    (let [^I32 dstart (cells-at rows (- (cells-len rows) 3))
+          ^I32 drecs (cells-at rows (- (cells-len rows) 2))
+          ^I32 n (quot (cells-len pairs) 2)
+          ^I32 start (cells-len mrows)
+          ^Cells mark (new-cells)
+          ^:mut ^I32 count 0
+          ^:mut ^I32 i 0]
+      (while (< i (node-count nodes))
+        (do (cells-push mark 0) (set i (+ i 1))))
+      (set i 0)
+      (while (< i n)
+        (do (let [^I32 mc (cells-at pairs (+ (* i 2) 1))]
+              (if (< mc (cells-len mark))
+                (cells-set mark mc 1)))
+            (set i (+ i 1))))
+      (set i 0)
+      (while (< i n)
+        (let [^I32 o (cells-at pairs (* i 2))
+              ^I32 c (cells-at pairs (+ (* i 2) 1))
+              ^:mut ^I32 lo 0
+              ^:mut ^I32 hi drecs]
+          (comment "The first of `o`'s rows: they are by node, then slot.")
+          (while (< lo hi)
+            (let [^I32 mid (quot (+ lo hi) 2)]
+              (if (< (cells-at rows (+ dstart (* mid 5))) o)
+                (set lo (+ mid 1))
+                (set hi mid))))
+          (while (and (< lo drecs) (== (cells-at rows (+ dstart (* lo 5))) o))
+            (let [^I32 rec (+ dstart (* lo 5))
+                  ^I32 from (cells-at rows (+ rec 2))
+                  ^I32 tlen (cells-at rows (+ rec 3))
+                  ^I32 at (bytes-len mt)
+                  ^:mut ^I32 k from]
+              (while (< k (+ from tlen))
+                (do (bytes-push mt (blob-u8 t k))
+                    (set k (+ k 1))))
+              (cells-push mrows c)
+              (cells-push mrows (cells-at rows (+ rec 1)))
+              (cells-push mrows at)
+              (cells-push mrows tlen)
+              (cells-push mrows (mg-clone-writer dnodes nodes mark o c
+                                                 (cells-at rows (+ rec 4))))
+              (set count (+ count 1))
+              (set lo (+ lo 1))))
+          (set i (+ i 1))))
+      (if (== count 0)
+        (return 0))
+      (ut-sparse-push-presence mrows start count)
+      (cells-push mrows start)
+      (cells-push mrows count)
+      (cells-push mrows -1156001)
+      (return count))))
+
 (defn ^I32 mg-clone-generated [^Cells dnodes ^Blob t ^Cells rows
                                 ^Cells dpgen ^Cells dpimg ^Cells dimgs
                                 ^:mut ^Cells nodes ^:mut ^Cells mrows
@@ -1960,6 +2053,9 @@
                          (new-cells) text disp pgen 0))
     (if (< mroot 0)
       (return 0))
+    (comment "D1558: a flex or grid container's items in order-modified")
+    (comment "document order, as the document's (`lo-wrap-multicol`).")
+    (lo-order-items boxes kids tb mrows)
     (lo-layout-facts boxes kids nodes text tb mrows sizes lens imgs (new-cells)
                      (new-cells) (new-cells) (new-cells) mroot root facts
                      model)
@@ -2575,6 +2671,7 @@
       (return 0))
     (mg-clone-generated dnodes t rows dpgen dpimg dimgs nodes mrows mt icache
                         pairs pgen pimg imgs)
+    (mg-clone-sparse dnodes t rows nodes mrows mt pairs)
     (let [^Cells mcimg (new-cells) ^:mut ^I32 docbg 0]
       (comment "B23: the margin boxes' pictures follow the document's own")
       (comment "background pictures, so their ids start at that count.")

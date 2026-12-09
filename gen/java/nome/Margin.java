@@ -1717,6 +1717,96 @@ public final class Margin {
         }
         return c;
     }
+    public static int mgCloneWriter(nome.Port.Cells dnodes, nome.Port.Cells nodes, nome.Port.Cells mark, int o, int c, int w) {
+        // The clone that stands for writer `w` of original `o` (clone `c`).
+        if ((w < 0) || (w == o)) {
+            return c;
+        }
+        int a = o;
+        int b = c;
+        while (a >= 0) {
+            int pb = Dom.nodeAt(nodes, b, Dom.nfParent());
+            a = Dom.nodeAt(dnodes, a, Dom.nfParent());
+            if ((pb < 0) || ((pb >= nome.Port.cellsLen(mark)) || (nome.Port.cellsAt(mark, pb) == 0))) {
+                return b;
+            }
+            b = pb;
+            if (a == w) {
+                return b;
+            }
+        }
+        return b;
+    }
+    public static int mgCloneSparse(nome.Port.Cells dnodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells nodes, nome.Port.Cells mrows, nome.Port.Bytes mt, nome.Port.Cells pairs) {
+        // Every clone's sparse rows appended to `mrows` (above). Answers
+        // how many.
+        int dend = Usedtext.utSparseEnd(rows);
+        if (dend < 0) {
+            return 0;
+        }
+        int dstart = nome.Port.cellsAt(rows, nome.Port.cellsLen(rows) - 3);
+        int drecs = nome.Port.cellsAt(rows, nome.Port.cellsLen(rows) - 2);
+        int n = nome.Port.cellsLen(pairs) / 2;
+        int start = nome.Port.cellsLen(mrows);
+        nome.Port.Cells mark = nome.Port.newCells();
+        int count = 0;
+        int i = 0;
+        while (i < Dom.nodeCount(nodes)) {
+            nome.Port.cellsPush(mark, 0);
+            i += 1;
+        }
+        i = 0;
+        while (i < n) {
+            int mc = nome.Port.cellsAt(pairs, (i * 2) + 1);
+            if (mc < nome.Port.cellsLen(mark)) {
+                nome.Port.cellsSet(mark, mc, 1);
+            }
+            i += 1;
+        }
+        i = 0;
+        while (i < n) {
+            int o = nome.Port.cellsAt(pairs, i * 2);
+            int c = nome.Port.cellsAt(pairs, (i * 2) + 1);
+            int lo = 0;
+            int hi = drecs;
+            // The first of `o`'s rows: they are by node, then slot.
+            while (lo < hi) {
+                int mid = (lo + hi) / 2;
+                if (nome.Port.cellsAt(rows, dstart + (mid * 5)) < o) {
+                    lo = mid + 1;
+                } else {
+                    hi = mid;
+                }
+            }
+            while ((lo < drecs) && (nome.Port.cellsAt(rows, dstart + (lo * 5)) == o)) {
+                int rec = dstart + (lo * 5);
+                int from = nome.Port.cellsAt(rows, rec + 2);
+                int tlen = nome.Port.cellsAt(rows, rec + 3);
+                int at = nome.Port.bytesLen(mt);
+                int k = from;
+                while (k < (from + tlen)) {
+                    nome.Port.bytesPush(mt, nome.Port.blobU8(t, k));
+                    k += 1;
+                }
+                nome.Port.cellsPush(mrows, c);
+                nome.Port.cellsPush(mrows, nome.Port.cellsAt(rows, rec + 1));
+                nome.Port.cellsPush(mrows, at);
+                nome.Port.cellsPush(mrows, tlen);
+                nome.Port.cellsPush(mrows, mgCloneWriter(dnodes, nodes, mark, o, c, nome.Port.cellsAt(rows, rec + 4)));
+                count += 1;
+                lo += 1;
+            }
+            i += 1;
+        }
+        if (count == 0) {
+            return 0;
+        }
+        Usedtext.utSparsePushPresence(mrows, start, count);
+        nome.Port.cellsPush(mrows, start);
+        nome.Port.cellsPush(mrows, count);
+        nome.Port.cellsPush(mrows, -1156001);
+        return count;
+    }
     public static int mgCloneGenerated(nome.Port.Cells dnodes, byte[] t, nome.Port.Cells rows, nome.Port.Cells dpgen, nome.Port.Cells dpimg, nome.Port.Cells dimgs, nome.Port.Cells nodes, nome.Port.Cells mrows, nome.Port.Bytes mt, nome.Port.Cells icache, nome.Port.Cells pairs, nome.Port.Cells pgen, nome.Port.Cells pimg, nome.Port.Cells imgs) {
         // Remap generated slots and image sizes through the clone pairs.
         int i = 0;
@@ -2324,6 +2414,9 @@ public final class Margin {
         if (mroot < 0) {
             return 0;
         }
+        // D1558: a flex or grid container's items in order-modified
+        // document order, as the document's (`lo-wrap-multicol`).
+        Layoutfill.loOrderItems(boxes, kids, tb, mrows);
         Layoutfill.loLayoutFacts(boxes, kids, nodes, text, tb, mrows, sizes, lens, imgs, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), mroot, root, facts, model);
         // EACH ROW'S BOX, AND WHAT ITS MODEL SAID BEFORE A PASS WROTE IT.
         int nb = Boxtree.bxCount(boxes);
@@ -3058,6 +3151,7 @@ public final class Margin {
             return 0;
         }
         mgCloneGenerated(dnodes, t, rows, dpgen, dpimg, dimgs, nodes, mrows, mt, icache, pairs, pgen, pimg, imgs);
+        mgCloneSparse(dnodes, t, rows, nodes, mrows, mt, pairs);
         nome.Port.Cells mcimg = nome.Port.newCells();
         int docbg = 0;
         // B23: the margin boxes' pictures follow the document's own

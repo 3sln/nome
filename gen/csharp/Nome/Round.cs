@@ -6608,6 +6608,70 @@ public static class Round {
         int prev = Fragment.FrChild(frags, links, fp, best);
         return Fragment.FrChildBlock(frags, links, fp, best) + (Fragment.FrAt(frags, prev, Fragment.FfBlockSize()) + Blocklayout.BlMargin(Blocklayout.BmAt(model, bestbox, Blocklayout.BmMarginBlockEnd())));
     }
+    internal static int RdSole(nome.Port.Cells boxes, int parent) {
+        // 1 when `parent` is a flex or grid container (a legacy
+        // `-webkit-box` is a flex one here): its absolutely positioned
+        // children are placed as its sole item.
+        if (parent < 0) {
+            return 0;
+        }
+        int inner = Boxtree.BxAt(boxes, parent, Boxtree.BfInner());
+        if ((inner == Display.ItFlex()) || (inner == Display.ItGrid())) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int RdSoleSelf(int a) {
+        // A `nome.flexcross` alignment as 0 start, 1 centre, 2 end.
+        if (a == Flexcross.CaCenter()) {
+            return 1;
+        }
+        if (a == Flexcross.CaFlexEnd()) {
+            return 2;
+        }
+        return 0;
+    }
+    internal static int RdSoleAlign(nome.Port.Cells boxes, nome.Port.Cells model, int parent, int box, int block) {
+        // Where a sole item `box` goes in `parent`'s content box along its
+        // inline (`block` 0) or block (1) axis: 0 start, 1 centre, 2 end.
+        if (Boxtree.BxAt(boxes, parent, Boxtree.BfInner()) == Display.ItGrid()) {
+            if (block == 0) {
+                return RdSoleSelf(Blocklayout.BmAt(model, box, Blocklayout.BmJustifySelf()));
+            }
+            return RdSoleSelf(Blocklayout.BmAt(model, box, Blocklayout.BmAlignSelf()));
+        }
+        int dir = Blocklayout.BmAt(model, parent, Blocklayout.BmFlexDir());
+        int column = 0;
+        int code = 0;
+        if (dir >= 2) {
+            column = 1;
+        }
+        if (column == block) {
+            int j = Blocklayout.BmAt(model, parent, Blocklayout.BmJustify());
+            if (j == Flexmain.MnFlexEnd()) {
+                code = 2;
+            }
+            if ((j == Flexmain.MnCenter()) || ((j == Flexmain.MnSpaceAround()) || (j == Flexmain.MnSpaceEvenly()))) {
+                code = 1;
+            }
+            if ((dir % 2) == 1) {
+                code = 2 - code;
+            }
+            return code;
+        }
+        code = RdSoleSelf(Blocklayout.BmAt(model, box, Blocklayout.BmAlignSelf()));
+        if (Blocklayout.BmAt(model, parent, Blocklayout.BmFlexWrap()) == 2) {
+            code = 2 - code;
+        }
+        return code;
+    }
+    internal static int RdStaticEdgeSole(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells model, nome.Port.Cells lines, nome.Port.Cells heights, int fp, int box, int sole) {
+        // `rd-static-edge`, or a sole item's content edge (D1557).
+        if (sole == 1) {
+            return Blocklayout.BmAt(model, Fragment.FrAt(frags, fp, Fragment.FfBox()), Blocklayout.BmEdgesBlockStart());
+        }
+        return RdStaticEdge(frags, links, model, lines, heights, fp, box);
+    }
     public static int RdStatics(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells model, nome.Port.Cells posn, nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells facts, nome.Port.Cells parents, nome.Port.Cells rows, int contained, int mode) {
         // Fill `rd-fx-inline-hypo` and `rd-fx-block-hypo` in every row of
         // `rows`: against the nearest positioned ancestor's padding box when
@@ -6638,11 +6702,30 @@ public static class Round {
                     int top = -1;
                     int si = RdStaticIn(frags, links, model, lines, heights, fp, box, 0);
                     int sb = RdStaticIn(frags, links, model, lines, heights, fp, box, 1);
+                    int sole = RdSole(boxes, parent);
+                    int shi = 0;
+                    int shb = 0;
+                    int sbits = 0;
+                    int turned = 0;
                     if (contained == 1) {
                         cb = Positioned.PoContainer(parents, posn, box);
                     }
                     if (cb >= 0) {
                         top = Fragment.FrFirstOf(frags, cb);
+                    }
+                    // D1557: A FLEX OR GRID CONTAINER'S CHILD is its sole
+                    // item: at the content edge, not past the item before it,
+                    // and moved by half or all of the content box (`shi`,
+                    // `shb`) where it is centred or end-aligned.
+                    if (sole == 1) {
+                        int ki = RdSoleAlign(boxes, model, parent, box, 0);
+                        int kb = RdSoleAlign(boxes, model, parent, box, 1);
+                        int ci = (Fragment.FrAt(frags, fp, Fragment.FfInlineSize()) - Blocklayout.BmAt(model, parent, Blocklayout.BmEdgesInlineStart())) - Blocklayout.BmAt(model, parent, Blocklayout.BmEdgesInlineEnd());
+                        int cbk = (Fragment.FrAt(frags, fp, Fragment.FfBlockSize()) - Blocklayout.BmAt(model, parent, Blocklayout.BmEdgesBlockStart())) - Blocklayout.BmAt(model, parent, Blocklayout.BmEdgesBlockEnd());
+                        sb = Blocklayout.BmAt(model, parent, Blocklayout.BmEdgesBlockStart()) + Blocklayout.BlMargin(Blocklayout.BmAt(model, box, Blocklayout.BmMarginBlockStart()));
+                        shi = (ki * ci) / 2;
+                        shb = (kb * cbk) / 2;
+                        sbits = (ki * 4) + (kb * 16);
                     }
                     // THE INLINE CARRY IS LINE-LEFT SINCE D1007 (`bl-flush`
                     // mirrors an `rtl` box's links), and the ladder reads an
@@ -6707,8 +6790,9 @@ public static class Round {
                         int @is = Wm.WmPhysical(Wm.LgInlineStart(), fm, pdir);
                         int pbs = Wm.WmPhysical(Wm.LgBlockStart(), mode, Wm.WmLtr());
                         if (Wm.WmVertical(fm) != Wm.WmVertical(mode)) {
-                            hi = (RdStaticEdge(frags, links, model, lines, heights, fp, box) + RdCarry(frags, links, fp, top, 1)) - Blocklayout.BmAt(model, cb, Blocklayout.BmBorderBlockStart());
+                            hi = (RdStaticEdgeSole(frags, links, model, lines, heights, fp, box, sole) + RdCarry(frags, links, fp, top, 1)) - Blocklayout.BmAt(model, cb, Blocklayout.BmBorderBlockStart());
                             hb = si;
+                            turned = 1;
                             hd = Wm.WmLtr();
                             if (Wm.WmPhysical(Wm.LgBlockStart(), fm, Wm.WmLtr()) != Wm.WmPhysical(Wm.LgInlineStart(), mode, Wm.WmLtr())) {
                                 hd = Wm.WmRtl();
@@ -6723,6 +6807,13 @@ public static class Round {
                                 hd += 2;
                             }
                         }
+                    }
+                    // D1557: a sole item's alignment, on the frame's own
+                    // axes only (a turned frame keeps its start).
+                    if (turned == 0) {
+                        hi += shi;
+                        hb += shb;
+                        hd += sbits;
                     }
                     nome.Port.CellsSet(rows, at + RdFxInlineHypo(), hi);
                     nome.Port.CellsSet(rows, at + RdFxBlockHypo(), hb);
@@ -6775,11 +6866,26 @@ public static class Round {
         // start. D1430: where `rd-statics` set `rd-fx-dir`'s bit 2 the row
         // holds where the margin box ENDS (a frame read from the far edge), so
         // the box's laid-out border-box size `h` and its margins come off.
+        // D1557: bits 16 and 32 (a sole flex or grid item centred or
+        // end-aligned in the block axis) take half or all of it off.
         int hb = RdFxAt(@fixed, i, RdFxBlockHypo());
+        int m = (h + Blocklayout.BlMargin(Blocklayout.BmAt(model, box, Blocklayout.BmMarginBlockStart()))) + Blocklayout.BlMargin(Blocklayout.BmAt(model, box, Blocklayout.BmMarginBlockEnd()));
+        int kb = (RdFxAt(@fixed, i, RdFxDir()) & 48) / 16;
+        if (kb > 0) {
+            return hb - ((kb * m) / 2);
+        }
         if ((RdFxAt(@fixed, i, RdFxDir()) & 2) == 0) {
             return hb;
         }
-        return ((hb - h) - Blocklayout.BlMargin(Blocklayout.BmAt(model, box, Blocklayout.BmMarginBlockStart()))) - Blocklayout.BlMargin(Blocklayout.BmAt(model, box, Blocklayout.BmMarginBlockEnd()));
+        return hb - m;
+    }
+    internal static int RdFxHypoInline(nome.Port.Cells @fixed, int i, int m) {
+        // Row `i`'s static inline offset for the ladder, less half or all
+        // of the box's margin-box inline size `m` where `rd-fx-dir`'s bits
+        // 4 and 8 say a sole flex or grid item is centred or end-aligned
+        // (D1557).
+        int ki = (RdFxAt(@fixed, i, RdFxDir()) & 12) / 4;
+        return RdFxAt(@fixed, i, RdFxInlineHypo()) - ((ki * m) / 2);
     }
     internal static int RdFxOrtho(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells placed, nome.Port.Cells fxtokens, nome.Port.Cells cands, nome.Port.Cells poi, nome.Port.Cells pob, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells @fixed, int page, int i, int avail, int room, int mode, int dir, int oi, int ob, int pga, int pgr, int rtl) {
         int box = RdFxAt(@fixed, i, RdFxBox());
@@ -6793,7 +6899,7 @@ public static class Round {
         int le = RdFxTurnedInset(model, box, @fixed, i, om, mode, Wm.LgInlineEnd(), avail);
         int bs = RdFxTurnedInset(model, box, @fixed, i, om, mode, Wm.LgBlockStart(), room);
         int be = RdFxTurnedInset(model, box, @fixed, i, om, mode, Wm.LgBlockEnd(), room);
-        Positioned.PoInline(avail, 0, 0, 0, 0, w, ls, le, Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineStart()), Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineEnd()), RdFxAt(@fixed, i, RdFxInlineHypo()), w, w, rtl, poi);
+        Positioned.PoInline(avail, 0, 0, 0, 0, w, ls, le, Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineStart()), Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineEnd()), RdFxHypoInline(@fixed, i, (w + Blocklayout.BlMargin(Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineStart()))) + Blocklayout.BlMargin(Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineEnd()))), w, w, rtl, poi);
         Positioned.PoBlock(room, 0, 0, 0, 0, h, bs, be, Blocklayout.BmAt(model, box, Blocklayout.BmMarginBlockStart()), Blocklayout.BmAt(model, box, Blocklayout.BmMarginBlockEnd()), RdFxHypoBlock(model, @fixed, i, box, h), h, pob);
         int pw = Geom.GmWidth(pga, pgr, mode);
         int ph = Geom.GmHeight(pga, pgr, mode);
@@ -6846,6 +6952,13 @@ public static class Round {
         // A WIDTH `rd-abs-widths` PRE-SOLVED (D1240) is `auto` again here,
         // solved against the containing block as laid out.
         Positioned.PoInline(avail, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineStart()), 0, 0, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineEnd()), RdFxSize(model, box, avail), ls, le, Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineStart()), Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineEnd()), RdFxAt(@fixed, i, RdFxInlineHypo()), Blocklayout.BlInAt(intr, box, Blocklayout.BlInMin()), Blocklayout.BlInAt(intr, box, Blocklayout.BlInMax()), rtl, poi);
+        // D1557: A SOLE ITEM CENTRED OR END-ALIGNED inline is solved again
+        // from its static position less half or all of the margin box the
+        // first solve sized (`rd-fx-hypo-inline`).
+        if ((RdFxAt(@fixed, i, RdFxDir()) & 12) != 0) {
+            int mbox = (Positioned.PoSize(poi) + (Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineEnd()))) + (Positioned.PoMarginStart(poi) + Positioned.PoMarginEnd(poi));
+            Positioned.PoInline(avail, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineStart()), 0, 0, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineEnd()), RdFxSize(model, box, avail), ls, le, Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineStart()), Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineEnd()), RdFxHypoInline(@fixed, i, mbox), Blocklayout.BlInAt(intr, box, Blocklayout.BlInMin()), Blocklayout.BlInAt(intr, box, Blocklayout.BlInMax()), rtl, poi);
+        }
         // AND THE CONTENTS IN EXACTLY THAT WIDTH. `bl-layout` resolves a
         // box's own inline size against the space it is given, so the
         // space to give it is the width the ladder chose plus the box's
@@ -7857,7 +7970,9 @@ public static class Round {
             if (box < nome.Port.CellsLen(parents)) {
                 parent = nome.Port.CellsAt(parents, box);
             }
-            if (parent >= 0) {
+            // D1557: a flex or grid container's child is its sole item,
+            // in the first fragment (`rd-statics`).
+            if ((parent >= 0) && (RdSole(boxes, parent) == 0)) {
                 if (RdOrthoRoot(model, parents, parent) < 0) {
                     moved += RdStaticLater(frags, links, model, brk, posn, lines, heights, facts, parents, rows, flow, sizes, next, i, box, parent);
                 }

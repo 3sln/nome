@@ -3481,6 +3481,62 @@ func main() {
         check("D1556 replaced items paint in order-modified order",vis(hz,oc,`<div style="display:flex"><img class=r style="width:100px;height:20px;order:1;margin-left:-100px" src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10'/>"><img class=b style="width:100px;height:20px" src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10'/>"></div>`,false),"1 p0 [B0,0,6400,1280 R0,0,6400,1280]")
         check("D1556 (control) a positioned replaced item is painted once, at step 8",vis(hz,oc,`<div style="display:flex"><img class=r style="width:100px;height:50px;margin-bottom:-30px;position:relative" src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10'/>"></div><div class=b style="height:50px"></div>`,false),"1 p0 [B0,1280,25600,3200 R0,0,6400,3200]")
         check("D1556 (control) a replaced block's background stays under the block after it",vis(hz,oc,`<div><img class=r style="display:block;width:100px;height:50px;margin-bottom:-30px" src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10'/>"></div><div class=b style="height:50px"></div>`,false),"1 p0 [R0,0,6400,3200 B0,1280,25600,3200]")
+        // D1557 (B25 leftovers (3)'s rest, found in D1555): AN ABSOLUTELY
+        // POSITIONED CHILD OF A FLEX OR GRID CONTAINER takes its static
+        // position as if it were the sole item (css-flexbox-1 4.1; css-grid-2
+        // 9.2: the sole item of an area at the container's content edges), not
+        // past the in-flow item before it in the block walk, and aligned as
+        // that sole item would be (`justify-content`, its own `align-self`, a
+        // grid's `justify-self`). Local headless Chrome the same on every row.
+        ap:=oc+`.a{position:absolute;width:50px;height:10px;background:red}.ff{display:flex}.gg{display:grid}`
+        check("D1557 a flex row's absolute child is at the content start, not below the items",vis(hz,ap,`<div class=ff><div class="b i"></div><div class="y i"></div><div class=a></div></div>`,false),"1 p0 [B0,0,6400,1280 Y6400,0,6400,1280 R0,0,3200,640]")
+        check("D1557 a flex column's",vis(hz,ap,`<div class=ff style="flex-direction:column"><div class=b style="height:20px"></div><div class=y style="height:30px"></div><div class=a></div></div>`,false),"1 p0 [B0,0,25600,1280 Y0,1280,25600,1920 R0,0,3200,640]")
+        check("D1557 a grid's",vis(hz,ap,`<div class=gg><div class=b style="height:20px"></div><div class=y style="height:30px"></div><div class=a></div></div>`,false),"1 p0 [B0,0,25600,1280 Y0,1280,25600,1920 R0,0,3200,640]")
+        check("D1557 one between items too",vis(hz,ap,`<div class=ff style="flex-direction:column"><div class=b style="height:20px"></div><div class=a></div><div class=y style="height:30px"></div></div>`,false),"1 p0 [B0,0,25600,1280 Y0,1280,25600,1920 R0,0,3200,640]")
+        check("D1557 inside the container's border and padding, its own margin added",vis(hz,ap,`<div class=ff style="position:relative;border-top:5px solid black;padding:10px 20px"><div class="b i"></div><div class=a style="margin:4px 6px"></div></div>`,false),"1 p0 [K0,0,25600,320 B1280,960,6400,1280 R1664,1216,3200,640]")
+        check("D1557 a grid's absolute child with a containing block above it",vis(hz,ap,`<div style="position:relative;padding-top:20px"><div class=gg style="padding-left:10px"><div class=y style="height:30px"></div><div class=a></div></div></div>`,false),"1 p0 [Y640,1280,24960,1920 R640,1280,3200,640]")
+        check("D1557 a flex column past the page: the absolute child stays at its top on page one (Chrome the same; it slices the yellow item 50px + 50px where nome moves a column's sized empty item whole, B25 (1))",vis(hz,ap,`<div class=ff style="flex-direction:column"><div class=b style="height:150px"></div><div class=y style="height:100px"></div><div class=a></div></div>`,false),"2 p0 [B0,0,25600,9600 R0,0,3200,640] p1 [Y0,0,25600,6400]")
+        check("D1557 an rtl flex row's is at its right content edge",vis(hz,ap,`<div class=ff dir=rtl style="padding:0 10px"><div class="b i"></div><div class=a></div></div>`,false),"1 p0 [B18560,0,6400,1280 R21760,0,3200,640]")
+        check("D1557 (control) top given, left from the static position",vis(hz,ap,`<div class=ff style="position:relative;padding-left:30px"><div class="b i"></div><div class=a style="top:5px"></div></div>`,false),"1 p0 [B1920,0,6400,1280 R1920,320,3200,640]")
+        check("D1557 a flex row's justify-content: center centres it",vis(hz,ap,`<div class=ff style="justify-content:center;height:50px"><div class="b i"></div><div class=a></div></div>`,false),"1 p0 [B9600,0,6400,1280 R11200,0,3200,640]")
+        check("D1557 align-items: center",vis(hz,ap,`<div class=ff style="align-items:center;height:50px"><div class="b i"></div><div class=a></div></div>`,false),"1 p0 [B0,960,6400,1280 R0,1280,3200,640]")
+        check("D1557 justify-content: flex-end and align-items: flex-end",vis(hz,ap,`<div class=ff style="justify-content:flex-end;align-items:flex-end;height:50px"><div class="b i"></div><div class=a></div></div>`,false),"1 p0 [B19200,1920,6400,1280 R22400,2560,3200,640]")
+        check("D1557 its own align-self",vis(hz,ap,`<div class=ff style="height:50px"><div class="b i"></div><div class=a style="align-self:end"></div></div>`,false),"1 p0 [B0,0,6400,1280 R0,2560,3200,640]")
+        check("D1557 a grid's align-items and justify-items",vis(hz,ap,`<div class=gg style="align-items:center;justify-items:end;height:50px"><div class="b i"></div><div class=a></div></div>`,false),"1 p0 [B19200,960,6400,1280 R22400,1280,3200,640]")
+        check("D1557 a column's justify-content: flex-end",vis(hz,ap,`<div class=ff style="flex-direction:column;justify-content:flex-end;height:50px"><div class="b i"></div><div class=a></div></div>`,false),"1 p0 [B0,1920,6400,1280 R0,2560,3200,640]")
+        check("D1557 row-reverse starts it at the right",vis(hz,ap,`<div class=ff style="flex-direction:row-reverse"><div class="b i"></div><div class=a></div></div>`,false),"1 p0 [B19200,0,6400,1280 R22400,0,3200,640]")
+        check("D1557 column-reverse at the bottom",vis(hz,ap,`<div class=ff style="flex-direction:column-reverse;height:50px"><div class="b i"></div><div class=a></div></div>`,false),"1 p0 [B0,1920,6400,1280 R0,2560,3200,640]")
+        check("D1557 wrap-reverse swaps the cross start",vis(hz,ap,`<div class=ff style="flex-wrap:wrap-reverse;height:50px"><div class="b i"></div><div class=a></div></div>`,false),"1 p0 [B0,1920,6400,1280 R0,2560,3200,640]")
+        check("D1557 space-around centres a sole item, space-between does not",vis(hz,ap,`<div class=ff style="justify-content:space-around;height:20px"><div class=a></div></div><div class=ff style="justify-content:space-between;height:20px"><div class=a style="background:blue"></div></div>`,false),"1 p0 [R11200,0,3200,640 B0,1280,3200,640]")
+        check("D1557 an rtl row's flex-end is its left",vis(hz,ap,`<div class=ff dir=rtl style="justify-content:flex-end"><div class="b i"></div><div class=a></div></div>`,false),"1 p0 [B0,0,6400,1280 R0,0,3200,640]")
+        check("D1557 centred with its margins",vis(hz,ap,`<div class=ff style="justify-content:center;align-items:center;height:50px"><div class=a style="margin:4px 10px 0 0"></div></div>`,false),"1 p0 [R10880,1408,3200,640]")
+        check("D1557 a grid item's own place-self",vis(hz,ap,`<div class=gg style="height:50px"><div class="b i"></div><div class=a style="place-self:center end"></div></div>`,false),"1 p0 [B0,0,6400,1280 R22400,1280,3200,640]")
+        check("D1557 a shrink-to-fit box is centred by its own width",vis(hz,ap,`<div class=ff style="justify-content:center"><div class=a style="width:auto;padding-left:30px"></div></div>`,false),"1 p0 [R11840,0,1920,640]")
+        // D1558 (B25 leftovers (3)'s rest): `order` IN THE BOX TREES BUILT
+        // OUTSIDE THE DOCUMENT'S -- an inline footnote's (`nome.footpara`) and
+        // a margin box's running element (`nome.margin`) -- is read as the
+        // document's is (`lo-order-items`); a block footnote body is laid out
+        // from the document's tree and already was. And A RUNNING ELEMENT
+        // KEEPS EVERY SPARSE PROPERTY: the margin boxes' synthetic rows copied
+        // the dense slots only, so `order`, `box-shadow`, `outline`,
+        // `transform`, `filter`, `clip-path` ... were lost (`mg-clone-sparse`).
+        // No Chrome comparison (Chrome has neither `float: footnote` nor
+        // running elements); the flex rows are D1555's in the flow, the
+        // shadow and outline the boxes' 5px rings (`raw`: the margin box is
+        // above the page area).
+        check("D1558 (control) a flex row in a footnote body already laid its items out in order-modified order (the document's tree)",vis(hz,oc+`@page{@footnote{background:yellow}}.n{float:footnote}.n::footnote-call{content:none}.n::footnote-marker{content:none}`,`<p>a<span class=n><span style="display:flex"><span class="r i" style="order:1"></span><span class="b i"></span></span></span></p>`,false),"1 p0 [Y0,11520,25600,1280 B0,11520,6400,1280 R6400,11520,6400,1280]")
+        check("D1558 an inline footnote's inline-flex lays its items out in order-modified order",vis(hz,oc+`@page{@footnote{background:yellow}}.n{float:footnote;footnote-display:inline}.n::footnote-call{content:none}.n::footnote-marker{content:none}`,`<p>a<span class=n><span style="display:inline-flex"><span class="r i" style="order:1"></span><span class="b i"></span></span></span></p>`,false),"1 p0 [Y0,10880,25600,1920 B0,10901,6400,1280 R6400,10901,6400,1280]")
+        check("D1558 and in a running element in a margin box",vis(hz,oc+`@page{margin-top:40px;@top-left{content:element(h);width:300px}}.h{position:running(h)}`,`<div class=h style="display:flex"><div class="r i" style="order:1"></div><div class="b i"></div></div><p>x</p>`,true),"1 p0 [B0,-1920,6400,1280 R6400,-1920,6400,1280]")
+        check("D1558 a running element keeps its sparse properties (D1228's extension, past the dense slots): its box-shadow",vis(hz,oc+`@page{margin-top:40px;@top-left{content:element(h);width:300px}}.h{position:running(h)}`,`<div class=h><div class="b i" style="box-shadow:0 0 0 5px red;margin:5px"></div></div><p>x</p>`,true),"1 p0 [R0,-2240,7040,1920 B320,-1920,6400,1280]")
+        check("D1558 and its outline",vis(hz,oc+`@page{margin-top:40px;@top-left{content:element(h);width:300px}}.h{position:running(h)}`,`<div class=h><div class="b i" style="outline:5px solid red;margin:5px"></div></div><p>x</p>`,true),"1 p0 [B320,-1920,6400,1280 R0,-2240,7040,1920]")
+        // B25 leftovers (5)'s second half (slice 3 (e)) FOUND WORKING: a
+        // wrapping column's lines stretch with `align-content: normal`
+        // (css-flexbox-1 9.4 step 15), as a row's do; local headless Chrome the same.
+        check("D1558 (control) a wrapping column's lines stretch with align-content: normal",vis(hz,oc,`<div style="display:flex;flex-direction:column;flex-wrap:wrap;height:100px;width:200px"><div class=b style="height:60px"></div><div class=r style="height:60px"></div></div>`,false),"1 p0 [B0,0,6400,3840 R6400,0,6400,3840]")
+        check("D1558 (control) as a wrapping row's do",vis(hz,oc,`<div style="display:flex;flex-wrap:wrap;height:100px;width:100px"><div class=b style="width:60px"></div><div class=r style="width:60px"></div></div>`,false),"1 p0 [B0,0,3840,3200 R0,3200,3840,3200]")
+        check("D1557 (control) a block container's absolute child is below the block before it",vis(hz,ap,`<div><div class=b style="height:20px"></div><div class=a></div></div>`,false),"1 p0 [B0,0,25600,1280 R0,1280,3200,640]")
+        check("D1557 (control) one inside a flex item is the item's",vis(hz,ap,`<div class=ff><div class="b i"></div><div style="width:100px"><div class=y style="height:20px"></div><div class=a></div></div></div>`,false),"1 p0 [B0,0,6400,1280 Y6400,0,6400,1280 R6400,1280,3200,640]")
+        check("D1557 (control) a legacy -webkit-box's",vis(hz,ap,`<div style="display:-webkit-box"><div class="b i"></div><div class=a></div></div>`,false),"1 p0 [B0,0,6400,1280 R0,0,3200,640]")
     }
 
     // D1452 (B25, P8.1): (1) A FINISHED ITEM OF A SPLIT ROW IS NOUGHT TALL ON
