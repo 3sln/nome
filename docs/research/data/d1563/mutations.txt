@@ -1,0 +1,18 @@
+D1563/D1564 mutants: each baked into kin, then kin/scripts/engine D156 (the D1561-D1564 rows); RED = a row failed. M7 and M12 survived the first run and are RED with the rows added for them (the second M7/M12 lines).
+
+M1 inline picture border not emitted (pa-unit): RED (rc 1, engine: 65 of 71 (91.5%))
+M2 inline picture background not emitted (pa-unit): RED (rc 1, engine: 63 of 71 (88.7%))
+M3 object data not planned: RED (rc 1, engine: 65 of 71 (91.5%))
+M4 embed src not planned: RED (rc 1, engine: 68 of 71 (95.8%))
+M5 video reads src not poster: RED (rc 1, engine: 66 of 71 (93.0%))
+M6 video width/height not mapped: RED (rc 1, engine: 70 of 71 (98.6%))
+M7 video aspect-ratio not mapped: SURVIVED (rc 0, engine: 71 of 71 (100.0%))
+M8 embed width/height not mapped: RED (rc 1, engine: 70 of 71 (98.6%))
+M9 definite rest never: RED (rc 1, engine: 66 of 71 (93.0%))
+M10 consumed not recorded: RED (rc 1, engine: 66 of 71 (93.0%))
+M11 rest-fits test off: RED (rc 1, engine: 70 of 71 (98.6%))
+M12 resumed item own height test off: SURVIVED (rc 0, engine: 71 of 71 (100.0%))
+M7 video aspect-ratio not mapped: RED (rc 1, engine: 72 of 73 (98.6%))
+M12 resumed item own height test off: RED (rc 1, engine: 72 of 73 (98.6%))
+M13 an object image row counts its deferral too: RED (rc 1, engine: 17 of 18 (94.4%))
+done

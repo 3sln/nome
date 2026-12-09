@@ -143,6 +143,15 @@ box 1 0 replaced
 box 2 0 text
 -> 0:cbgc 0:cbgi 0:bd 1:bgc 1:bgi 1:bd 2:con 1:con 0:out 1:out 2:out
 
+# AN INLINE-LEVEL REPLACED BOX takes its background and border IN ITS LINE,
+# in tree order, and then its content (7.2.1.4.1; D1563 -- only its content
+# was painted): after the text before it and before the text after it
+box 0 -1 block
+box 1 0 text
+box 2 0 inline-replaced
+box 3 0 text
+-> 0:cbgc 0:cbgi 0:bd 1:con 2:bgc 2:bgi 2:bd 2:con 3:con 0:out 1:out 2:out 3:out
+
 # THE ROOT'S BACKGROUND IS PAINTED ONCE, OVER THE WHOLE CANVAS, which is why
 # step 2 says `unless it is the root element` -- even a root that is a table
 # never gets an ordinary background phase

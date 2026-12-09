@@ -1058,17 +1058,53 @@ func ihDimension(text *port.Cells, at int32, span int32, out *port.Cells) int32 
 	return 1
 }
 
-func ihSelector(attrs *port.Cells, text *port.Cells, a int32, name int32, out *port.Cells) int32 {
-	lhPushFrag(out, 13)
+func ihTag(nodes *port.Cells, el int32) int32 {
+	// D1564: the element whose `width` and `height` HTML 15.4.3 maps to
+	// the dimension properties -- `embed`, `img`, `object`, `video` --
+	// as its tag, else -1 (only `img` was mapped, so a `<video
+	// width=640 height=360>` drew its poster at its natural size). Not
+	// yet `iframe` (nome lays it out without its 300x150 default) nor
+	// `input type=image` (not a picture here yet): ROADMAP B25 leftovers.
+	if lhIsTag(nodes, el, tags.TagImg()) == 1 {
+		return tags.TagImg()
+	}
+	if lhIsTag(nodes, el, tags.TagVideo()) == 1 {
+		return tags.TagVideo()
+	}
+	if lhIsTag(nodes, el, tags.TagObject()) == 1 {
+		return tags.TagObject()
+	}
+	if lhIsTag(nodes, el, tags.TagEmbed()) == 1 {
+		return tags.TagEmbed()
+	}
+	return -1
+}
+
+func ihSelector(attrs *port.Cells, text *port.Cells, tag int32, a int32, name int32, out *port.Cells) int32 {
+	// `:where(TAG[`: fragment 13 is `:where(img[`, so its first seven
+	// bytes and its last round the tag's own name.
+	var head int32 = lhFragSlots[13*2+0]
+	var hn int32 = lhFragSlots[13*2+1]
+	var i int32 = 0
+	for i < 7 {
+		port.CellsPush(out, lhFragBytes[head+i])
+		i += 1
+	}
+	i = 0
+	for i < tags.TagNameLen(tag) {
+		port.CellsPush(out, tags.TagNameAt(tag, i))
+		i += 1
+	}
+	port.CellsPush(out, lhFragBytes[head+(hn-1)])
 	lhPushFrag(out, name)
 	lhPushFrag(out, 14)
 	lhPushString(out, text, dom.AttrAt(attrs, a, dom.AfValue()), dom.AttrAt(attrs, a, dom.AfValueSpan()))
 	return 0
 }
 
-func ihRule(attrs *port.Cells, text *port.Cells, a int32, name int32, dim *port.Cells, out *port.Cells) int32 {
+func ihRule(attrs *port.Cells, text *port.Cells, tag int32, a int32, name int32, dim *port.Cells, out *port.Cells) int32 {
 	dimV := dim.V
-	ihSelector(attrs, text, a, name, out)
+	ihSelector(attrs, text, tag, a, name, out)
 	lhPushFrag(out, 15)
 	lhPushFrag(out, name)
 	lhPushFrag(out, 16)
@@ -1088,24 +1124,27 @@ func ihAppend(nodes *port.Cells, attrs *port.Cells, text *port.Cells, out *port.
 	var el int32 = 0
 	var rules int32 = 0
 	for el < n {
-		if lhIsTag(nodes, el, tags.TagImg()) == 1 {
+		if ihTag(nodes, el) >= 0 {
+			var tag int32 = ihTag(nodes, el)
 			var wa int32 = lhAttr(nodes, attrs, text, el, 11)
 			var ha int32 = lhAttr(nodes, attrs, text, el, 12)
 			port.CellsDrop(w, 0)
 			port.CellsDrop(h, 0)
 			if wa >= 0 {
 				if ihDimension(text, dom.AttrAt(attrs, wa, dom.AfValue()), dom.AttrAt(attrs, wa, dom.AfValueSpan()), w) == 1 {
-					rules += ihRule(attrs, text, wa, 11, w, out)
+					rules += ihRule(attrs, text, tag, wa, 11, w, out)
 				}
 			}
 			if ha >= 0 {
 				if ihDimension(text, dom.AttrAt(attrs, ha, dom.AfValue()), dom.AttrAt(attrs, ha, dom.AfValueSpan()), h) == 1 {
-					rules += ihRule(attrs, text, ha, 12, h, out)
+					rules += ihRule(attrs, text, tag, ha, 12, h, out)
 				}
 			}
-			if (port.CellsLen(w) == 3) && (port.CellsLen(h) == 3) {
+			// `aspect-ratio` (using dimension rules) for `img` and
+			// `video` only.
+			if ((port.CellsLen(w) == 3) && (port.CellsLen(h) == 3)) && ((tag == tags.TagImg()) || (tag == tags.TagVideo())) {
 				if (port.CellsAt(w, 2) == 0) && (port.CellsAt(h, 2) == 0) {
-					ihSelector(attrs, text, wa, 11, out)
+					ihSelector(attrs, text, tag, wa, 11, out)
 					lhPushFrag(out, 19)
 					lhPushString(out, text, dom.AttrAt(attrs, ha, dom.AfValue()), dom.AttrAt(attrs, ha, dom.AfValueSpan()))
 					lhPushFrag(out, 20)

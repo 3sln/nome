@@ -32,6 +32,11 @@ pub fn pa_text() -> i32 {
 pub fn pa_inline_replaced() -> i32 {
     // `For inline-level replaced elements: the replaced content,
     // atomically` -- painted in the line box rather than at step 4.
+    // D1563: AFTER ITS OWN BACKGROUND AND BORDER, which step 7.2.1.4.1
+    // gives every box of the line box in tree order (`background
+    // color of element ... background image ... border`) before its
+    // content; only the picture was painted, so an inline image's
+    // background, padding area and border were lost.
     return 6;
 }
 pub fn pa_atomic_replaced() -> i32 {
@@ -39,8 +44,7 @@ pub fn pa_atomic_replaced() -> i32 {
     // same as inline blocks` (css-flexbox-1 5.4, css-grid-2 9.5): a
     // pseudo stacking context in its container's content phase (step 7)
     // holding its background, border and picture -- where
-    // `pa-inline-replaced` paints no background and `pa-inline-block`'s
-    // walk no picture.
+    // `pa-inline-block`'s walk paints no picture.
     return 7;
 }
 pub fn pa_canvas_bg_color() -> i32 {
@@ -578,6 +582,9 @@ pub fn pa_unit_walk(boxes: &mut crate::port::Cells, g: i32, mode: i32, mut out: 
                     pa_emit(out, c, pa_content());
                 }
                 if pa_kind(boxes, c) == pa_inline_replaced() {
+                    pa_emit(out, c, pa_bg_color());
+                    pa_emit(out, c, pa_bg_image());
+                    pa_emit(out, c, pa_border());
                     pa_emit(out, c, pa_content());
                 }
                 if pa_kind(boxes, c) == pa_inline() {
@@ -938,6 +945,9 @@ pub fn pa_unit(boxes: &mut crate::port::Cells, ix: &mut crate::port::Cells, rank
                 pa_emit(out, c, pa_content());
             }
             if pa_kind(boxes, c) == pa_inline_replaced() {
+                pa_emit(out, c, pa_bg_color());
+                pa_emit(out, c, pa_bg_image());
+                pa_emit(out, c, pa_border());
                 pa_emit(out, c, pa_content());
             }
             if pa_kind(boxes, c) == pa_inline() {

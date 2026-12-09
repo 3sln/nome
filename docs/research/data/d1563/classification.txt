@@ -1,0 +1,31 @@
+D1563/D1564 inventory classification: remote run 48399987880 (main 624b4333 vs this tree), each changed input's before/after PDF rasterised at 96 dpi by Poppler 26.08; per page the differing pixels, their box and the most changed before/after colours. All 29 are D1563 and correct: three W3C specifications paint `svg.railroad-diagram { background-color: hsl(30,20%,95%) }` (f5f2f0) behind their inline railroad <svg>, the glyph pixels over it antialiased against the new colour; the other 26 rasterise identically (three more empty clip brackets per inline picture under an overflow:hidden ancestor).
+
+test/acceptance/blendinput/case-24.html.pdf pages 1->1 RASTERS IDENTICAL
+test/acceptance/blendinput/case-25.html.pdf pages 1->1 RASTERS IDENTICAL
+test/acceptance/blendinput/case-26.html.pdf pages 1->1 RASTERS IDENTICAL
+test/acceptance/blendinput/case-27.html.pdf pages 1->1 RASTERS IDENTICAL
+test/acceptance/blendinput/case-28.html.pdf pages 1->1 RASTERS IDENTICAL
+test/acceptance/blendinput/case-29.html.pdf pages 1->1 RASTERS IDENTICAL
+test/acceptance/blendinput/case-30.html.pdf pages 1->1 RASTERS IDENTICAL
+test/acceptance/blendinput/case-31.html.pdf pages 1->1 RASTERS IDENTICAL
+test/acceptance/blendinput/case-32.html.pdf pages 1->1 RASTERS IDENTICAL
+test/acceptance/blendinput/case-33.html.pdf pages 1->1 RASTERS IDENTICAL
+test/acceptance/blendinput/case-34.html.pdf pages 1->1 RASTERS IDENTICAL
+test/acceptance/blendinput/case-35.html.pdf pages 1->1 RASTERS IDENTICAL
+test/acceptance/blendinput/case-36.html.pdf pages 1->1 RASTERS IDENTICAL
+test/acceptance/blendinput/case-37.html.pdf pages 1->1 RASTERS IDENTICAL
+test/acceptance/blendinput/case-38.html.pdf pages 1->1 RASTERS IDENTICAL
+test/acceptance/blendinput/case-39.html.pdf pages 1->1 RASTERS IDENTICAL
+test/acceptance/blendinput/case-40.html.pdf pages 1->1 RASTERS IDENTICAL
+test/acceptance/blendinput/case-41.html.pdf pages 1->1 RASTERS IDENTICAL
+test/acceptance/blendinput/case-43.html.pdf pages 1->1 RASTERS IDENTICAL
+test/acceptance/blendinput/case-45.html.pdf pages 1->1 RASTERS IDENTICAL
+test/acceptance/blendinput/case-47.html.pdf pages 1->1 RASTERS IDENTICAL
+test/acceptance/blendinput/case-48.html.pdf pages 1->1 RASTERS IDENTICAL
+test/acceptance/blendinput/case-49.html.pdf pages 1->1 RASTERS IDENTICAL
+test/acceptance/blendinput/case-50.html.pdf pages 1->1 RASTERS IDENTICAL
+test/acceptance/blendinput/values.html.pdf pages 51->51 RASTERS IDENTICAL
+test/acceptance/svg-image-contexts.html.pdf pages 1->1 RASTERS IDENTICAL
+test/firstletter/css-pseudo-4.html.pdf pages 39->39 p8 70786px box 8,631 630x139 before ffffff:69643,595959:213 after f5f2f0:69643,555453:213
+test/gradient/css-images-4.html.pdf pages 65->65 p33 56742px box 8,0 630x112 before ffffff:56211,a5a5a5:73 after f5f2f0:56211,9e9c9b:73
+test/transform/css-transforms-1.html.pdf pages 44->44 p15 152386px box 48,160 590x614 before ffffff:147304,595959:1320 after f5f2f0:147304,555453:1320; p16 260193px box 48,34 590x732 before ffffff:252305,dfdfdf:2220 after f5f2f0:252305,d6d3d1:2221; p17 171434px box 48,0 590x595 before ffffff:165870,595959:1301 after f5f2f0:165870,555453:1301; p18 89112px box 48,0 444x563 before ffffff:87894,181818:118 after f5f2f0:87894,171616:118

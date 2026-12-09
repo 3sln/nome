@@ -6483,6 +6483,37 @@ public final class Blocklayout {
         }
         return blSliceIn(tokens, boxes, box, kid, k0, cresumed);
     }
+    public static int blColRestFlexes(nome.Port.Cells tokens, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, int box, int k0) {
+        // D1564: whether a single-line definite column's continuation may be
+        // laid out at what is left of its height: not where it resumes an
+        // item an earlier page SLICED (`bl-col-yin`: its slice is shown from
+        // the band's end of a size the continuation would not give it again)
+        // nor one with a definite height of its own (the flex line would
+        // take that whole height for its rest), nor past a column cut
+        // inside an item's overflow (`bl-col-cut-token`).
+        if (blTokenAt(tokens, box) == blColCutToken()) {
+            return 0;
+        }
+        if (k0 >= Boxtree.bxAt(boxes, box, Boxtree.bfCount())) {
+            return 0;
+        }
+        int kid = Boxtree.bxKid(boxes, kids, box, k0);
+        if (kid < 0) {
+            return 0;
+        }
+        if (Adjoin.afAt(facts, kid, Adjoin.afFlow()) != 1) {
+            return 0;
+        }
+        if (blSliceIn(tokens, boxes, box, kid, k0, 1) > 0) {
+            return 0;
+        }
+        if (blResumed(tokens, kid) == 1) {
+            if ((Sizing.szIsAuto(bmAt(model, kid, bmBlockSize())) == 0) || (Adjoin.afAt(facts, kid, Adjoin.afHeightAuto()) == 0)) {
+                return 0;
+            }
+        }
+        return 1;
+    }
     public static int blFlexColRun(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int avail, int room, int upto, int kind, int mode, int dir, int reverse, int forced, int bound) {
         // `bl-flex-col`, its item walk stopped at the room when `bound` is
         // 1 (D1429), or in a measure at the cap `upto` carries (D1433).
@@ -6660,11 +6691,41 @@ public final class Blocklayout {
         int cnl = 0;
         int cacontent = bmAt(model, box, bmAlignContent());
         int bclamp = 0;
+        int dcol = 0;
+        int drest = room;
         if (Sizing.szIsAuto(bmAt(model, box, bmBlockSize())) == 0) {
             if (Adjoin.afAt(facts, box, Adjoin.afHeightAuto()) == 0) {
                 if (cresumed == 0) {
                     definite = 1;
                     content = bmAt(model, box, bmBlockSize());
+                }
+            }
+        }
+        // D1564 (B25 leftovers (36)): A SINGLE-LINE CONTINUATION OF A
+        // DEFINITE COLUMN keeps what is left of its height (D1349's rule
+        // for a wrapping one, below): it was laid out content-sized, so a
+        // `flex: 1` item's rest was nought and the column's own background
+        // stopped at its items' (css-break-3 4.4: the box's size
+        // fragments; local headless Chrome draws the rest). One whose
+        // height is spent (`cspent`, D1523) is not this.
+        // Its fragments record what they consumed (`dcol`, below).
+        if ((wrap == 0) && (forced == Lu.luNone())) {
+            if (cspent == 0) {
+                if (Sizing.szIsAuto(bmAt(model, box, bmBlockSize())) == 0) {
+                    if (Adjoin.afAt(facts, box, Adjoin.afHeightAuto()) == 0) {
+                        if (wcarried < Lu.luClamp(bmAt(model, box, bmBlockSize()))) {
+                            dcol = 1;
+                            // Only where that rest is its last fragment: one
+                            // that breaks again keeps the content-sized walk.
+                            if (drest == Lu.luNone()) {
+                                drest = blPageRoom(tokens, boxes);
+                            }
+                            if (((cresumed == 1) && (drest != Lu.luNone())) && ((((ebs + ebe) + (bmAt(model, box, bmBlockSize()) - wcarried)) <= drest) && (blColRestFlexes(tokens, boxes, kids, facts, model, box, k0) == 1))) {
+                                definite = 1;
+                                content = bmAt(model, box, bmBlockSize()) - wcarried;
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -6990,6 +7051,14 @@ public final class Blocklayout {
         int frag = blFragment(model, facts, frags, box, isize, cfill, mode, span, placed, Fragment.frNoBaseline(), Fragment.frNoBaseline(), stop);
         if (wcons == 1) {
             Fragment.frConsumedSet(frags, frag, wcarried + content);
+        }
+        // D1564: a single-line definite column that broke consumed
+        // its content box down to the break, its continuation the
+        // rest of its height.
+        if ((dcol == 1) && (ocut == 0)) {
+            if (stop != Fragment.frComplete()) {
+                Fragment.frConsumedSet(frags, frag, wcarried + Lu.luMax(0, total - ebs));
+            }
         }
         // D1523: a column cut inside an item's overflow consumed its
         // whole height (`bl-overflows`).

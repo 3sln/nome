@@ -6504,6 +6504,37 @@ pub(crate) fn bl_col_yin(tokens: &mut crate::port::Cells, boxes: &mut crate::por
     }
     return bl_slice_in(tokens, boxes, r#box, kid, k0, cresumed);
 }
+pub(crate) fn bl_col_rest_flexes(tokens: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, r#box: i32, k0: i32) -> i32 {
+    // D1564: whether a single-line definite column's continuation may be
+    // laid out at what is left of its height: not where it resumes an
+    // item an earlier page SLICED (`bl-col-yin`: its slice is shown from
+    // the band's end of a size the continuation would not give it again)
+    // nor one with a definite height of its own (the flex line would
+    // take that whole height for its rest), nor past a column cut
+    // inside an item's overflow (`bl-col-cut-token`).
+    if bl_token_at(tokens, r#box) == bl_col_cut_token() {
+        return 0;
+    }
+    if k0 >= bx_at(boxes, r#box, bf_count()) {
+        return 0;
+    }
+    let kid: i32 = bx_kid(boxes, kids, r#box, k0);
+    if kid < 0 {
+        return 0;
+    }
+    if af_at(facts, kid, af_flow()) != 1 {
+        return 0;
+    }
+    if bl_slice_in(tokens, boxes, r#box, kid, k0, 1) > 0 {
+        return 0;
+    }
+    if bl_resumed(tokens, kid) == 1 {
+        if (sz_is_auto(bm_at(model, kid, bm_block_size())) == 0) || (af_at(facts, kid, af_height_auto()) == 0) {
+            return 0;
+        }
+    }
+    return 1;
+}
 pub(crate) fn bl_flex_col_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, avail: i32, room: i32, upto: i32, kind: i32, mode: i32, dir: i32, reverse: i32, forced: i32, bound: i32) -> i32 {
     // `bl-flex-col`, its item walk stopped at the room when `bound` is
     // 1 (D1429), or in a measure at the cap `upto` carries (D1433).
@@ -6681,11 +6712,41 @@ pub(crate) fn bl_flex_col_run(mut frags: &mut crate::port::Cells, mut links: &mu
     let mut cnl: i32 = 0;
     let cacontent: i32 = bm_at(model, r#box, bm_align_content());
     let mut bclamp: i32 = 0;
+    let mut dcol: i32 = 0;
+    let mut drest: i32 = room;
     if sz_is_auto(bm_at(model, r#box, bm_block_size())) == 0 {
         if af_at(facts, r#box, af_height_auto()) == 0 {
             if cresumed == 0 {
                 definite = 1;
                 content = bm_at(model, r#box, bm_block_size());
+            }
+        }
+    }
+    // D1564 (B25 leftovers (36)): A SINGLE-LINE CONTINUATION OF A
+    // DEFINITE COLUMN keeps what is left of its height (D1349's rule
+    // for a wrapping one, below): it was laid out content-sized, so a
+    // `flex: 1` item's rest was nought and the column's own background
+    // stopped at its items' (css-break-3 4.4: the box's size
+    // fragments; local headless Chrome draws the rest). One whose
+    // height is spent (`cspent`, D1523) is not this.
+    // Its fragments record what they consumed (`dcol`, below).
+    if (wrap == 0) && (forced == lu_none()) {
+        if cspent == 0 {
+            if sz_is_auto(bm_at(model, r#box, bm_block_size())) == 0 {
+                if af_at(facts, r#box, af_height_auto()) == 0 {
+                    if wcarried < lu_clamp(bm_at(model, r#box, bm_block_size())) {
+                        dcol = 1;
+                        // Only where that rest is its last fragment: one
+                        // that breaks again keeps the content-sized walk.
+                        if drest == lu_none() {
+                            drest = bl_page_room(tokens, boxes);
+                        }
+                        if ((cresumed == 1) && (drest != lu_none())) && ((((ebs + ebe) + (bm_at(model, r#box, bm_block_size()) - wcarried)) <= drest) && (bl_col_rest_flexes(tokens, boxes, kids, facts, model, r#box, k0) == 1)) {
+                            definite = 1;
+                            content = bm_at(model, r#box, bm_block_size()) - wcarried;
+                        }
+                    }
+                }
             }
         }
     }
@@ -7011,6 +7072,14 @@ pub(crate) fn bl_flex_col_run(mut frags: &mut crate::port::Cells, mut links: &mu
     let frag: i32 = bl_fragment(model, facts, frags, r#box, isize, cfill, mode, span, placed, fr_no_baseline(), fr_no_baseline(), stop);
     if wcons == 1 {
         fr_consumed_set(frags, frag, wcarried + content);
+    }
+    // D1564: a single-line definite column that broke consumed
+    // its content box down to the break, its continuation the
+    // rest of its height.
+    if (dcol == 1) && (ocut == 0) {
+        if stop != fr_complete() {
+            fr_consumed_set(frags, frag, wcarried + lu_max(0, total - ebs));
+        }
     }
     // D1523: a column cut inside an item's overflow consumed its
     // whole height (`bl-overflows`).

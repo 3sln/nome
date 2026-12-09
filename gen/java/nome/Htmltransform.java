@@ -102,7 +102,8 @@ public final class Htmltransform {
         }
         if ((Boxtree.bxAt(boxes, b, Boxtree.bfOuter()) == Display.otInline()) && (inner == Display.itFlow())) {
             int tag = Dom.nodeAt(nodes, el, Dom.nfTag());
-            if ((tag != Tags.tagImg()) && ((tag != Tags.tagSvg()) && ((tag != Tags.tagMath()) && ((tag != Tags.tagObject()) && (tag != Tags.tagIframe()))))) {
+            // D1564: an inline `embed` and `video` are replaced too.
+            if ((tag != Tags.tagImg()) && ((tag != Tags.tagSvg()) && ((tag != Tags.tagMath()) && ((tag != Tags.tagObject()) && ((tag != Tags.tagIframe()) && ((tag != Tags.tagEmbed()) && (tag != Tags.tagVideo()))))))) {
                 return -1;
             }
         }

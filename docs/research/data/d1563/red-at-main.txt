@@ -1,0 +1,77 @@
+D1563/D1564 engine rows over main 624b4333's gen/ and host/ (kin/scripts/engine.go of this change, filter D156): each row listed failed at main. The run ended on an unrelated missing corpus file after the D156 rows.
+
+    D1561 (control) a definite column keeps the whole move (Chrome slices); D1564: its flex:1 item fills the rest of its height on page two
+      want "2 p0 [B0,0,25600,9600 R0,9600,25600,640] p1 [Y0,0,25600,6400]"
+      got  "2 p0 [B0,0,25600,9600 R0,9600,25600,640] p1 []"
+    D1563 an inline image paints its background under its picture
+      want "1 p0 [Y0,0,4480,4480 I640,640,3200,3200]"
+      got  "1 p0 [I640,640,3200,3200]"
+    D1563 and its border
+      want "1 p0 [K0,0,3840,320 K3520,0,320,3840 K0,3520,3840,320 K0,0,320,3840 I320,320,3200,3200]"
+      got  "1 p0 [I320,320,3200,3200]"
+    D1563 an inline-block image
+      want "1 p0 [Y0,0,5120,5120 K0,0,5120,320 K4800,0,320,5120 K0,4800,5120,320 K0,0,320,5120 I960,960,3200,3200]"
+      got  "1 p0 [I960,960,3200,3200]"
+    D1563 an inline svg root
+      want "1 p0 [Y0,0,5120,5120 K0,0,5120,320 K4800,0,320,5120 K0,4800,5120,320 K0,0,320,5120 I960,960,3200,3200]"
+      got  "1 p0 [I960,960,3200,3200]"
+    D1563 a rounded border box's background
+      want "1 p0 [Y0,0,4480,4480 I640,640,3200,3200]"
+      got  "1 p0 [I640,640,3200,3200]"
+    D1563 in a line, after the paragraph's own background
+      want "1 p0 [R0,0,25600,4480 Y768,0,4480,4480 I1408,640,3200,3200]"
+      got  "1 p0 [R0,0,25600,4480 I1408,640,3200,3200]"
+    D1564 an object with image data shows it
+      want "1 p0 [I0,0,6400,6400]"
+      got  "1 p0 []"
+    D1564 its type sniffed when no type is said
+      want "1 p0 [I0,0,6400,6400]"
+      got  "1 p0 []"
+    D1564 at its natural size
+      want "1 p0 [I0,21,2560,1280]"
+      got  "1 p0 []"
+    D1564 sized by its width and height attributes
+      want "1 p0 [I0,0,5120,2560]"
+      got  "1 p0 []"
+    D1564 an embed shows its src
+      want "1 p0 [I0,0,6400,6400]"
+      got  "1 p0 []"
+    D1564 and its attributes size it
+      want "1 p0 [I0,0,5120,2560]"
+      got  "1 p0 []"
+    D1564 a video shows its poster
+      want "1 p0 [I0,1600,6400,3200]"
+      got  "1 p0 []"
+    D1564 at the poster's natural size
+      want "1 p0 [I0,21,2560,1280]"
+      got  "1 p0 []"
+    D1564 its attributes size it, the poster contained (object-fit: contain, HTML's UA sheet)
+      want "1 p0 [I0,640,5120,2560]"
+      got  "1 p0 []"
+    D1564 with a src too (no media is played)
+      want "1 p0 [I0,1600,6400,3200]"
+      got  "1 p0 []"
+    D1564 an inline object's background and border with its picture
+      want "1 p0 [Y0,0,5120,5120 K0,0,5120,320 K4800,0,320,5120 K0,4800,5120,320 K0,0,320,5120 I960,960,3200,3200]"
+      got  "1 p0 [Y0,235,5120,1920 K0,235,5120,320 K4800,235,320,1920 K0,1835,5120,320 K0,235,320,1920]"
+    D1564 an inline embed's
+      want "1 p0 [Y0,0,5120,5120 K0,0,5120,320 K4800,0,320,5120 K0,4800,5120,320 K0,0,320,5120 I960,960,3200,3200]"
+      got  "1 p0 [Y0,235,5120,1920 K0,235,5120,320 K4800,235,320,1920 K0,1835,5120,320 K0,235,320,1920]"
+    D1564 an inline video's
+      want "1 p0 [Y0,0,5120,5120 K0,0,5120,320 K4800,0,320,5120 K0,4800,5120,320 K0,0,320,5120 I960,1760,3200,1600]"
+      got  "1 p0 [Y0,235,5120,1920 K0,235,5120,320 K4800,235,320,1920 K0,1835,5120,320 K0,235,320,1920]"
+    D1564 an object picture is monolithic: a fresh page holds it whole (D1561)
+      want "2 p0 [B0,0,25600,9600] p1 [Y0,0,6400,6400 I0,0,6400,6400]"
+      got  "2 p0 [B0,0,25600,9600 Y0,9600,6400,3200] p1 [Y0,0,6400,3200]"
+    D1564 a definite column's flex:1 item fills its rest on the next page
+      want "2 p0 [B0,0,25600,9600 R0,9600,25600,640 Y0,10240,25600,2560 K0,10240,25600,2560] p1 [Y0,0,25600,6400 K0,0,25600,1280]"
+      got  "2 p0 [B0,0,25600,9600 R0,9600,25600,640 Y0,10240,25600,2560 K0,10240,25600,2560] p1 [Y0,0,25600,1280 K0,0,25600,1280]"
+    D1564 and the item after it at the column's end
+      want "2 p0 [B0,0,25600,9600 R0,9600,25600,640] p1 [Y0,0,25600,5760 K0,5760,25600,640]"
+      got  "2 p0 [B0,0,25600,9600 R0,9600,25600,640] p1 [Y0,0,25600,0 K0,0,25600,640]"
+    D1564 its block-end border below the rest
+      want "2 p0 [B0,0,25600,9600 R0,19200,25600,640 R0,9600,25600,640 Y0,10240,25600,2560 K0,10240,25600,2560] p1 [R0,6400,25600,640 Y0,0,25600,6400 K0,0,25600,1280]"
+      got  "2 p0 [B0,0,25600,9600 R0,14080,25600,640 R0,9600,25600,640 Y0,10240,25600,2560 K0,10240,25600,2560] p1 [R0,1280,25600,640 Y0,0,25600,1280 K0,0,25600,1280]"
+    D1564 its background over the rest
+      want "2 p0 [B0,0,25600,9600 K0,9600,25600,3200 R0,9600,25600,640 Y0,10240,25600,2560 R0,10240,25600,2560] p1 [K0,0,25600,6400 Y0,0,25600,6400 R0,0,25600,1280]"
+      got  "2 p0 [B0,0,25600,9600 K0,9600,25600,3200 R0,9600,25600,640 Y0,10240,25600,2560 R0,10240,25600,2560] p1 [K0,0,25600,1280 Y0,0,25600,1280 R0,0,25600,1280]"

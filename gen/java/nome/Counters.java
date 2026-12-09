@@ -964,15 +964,50 @@ public final class Counters {
         nome.Port.cellsPush(out, pct);
         return 1;
     }
-    public static int ihSelector(nome.Port.Cells attrs, nome.Port.Cells text, int a, int name, nome.Port.Cells out) {
-        lhPushFrag(out, 13);
+    public static int ihTag(nome.Port.Cells nodes, int el) {
+        // D1564: the element whose `width` and `height` HTML 15.4.3 maps to
+        // the dimension properties -- `embed`, `img`, `object`, `video` --
+        // as its tag, else -1 (only `img` was mapped, so a `<video
+        // width=640 height=360>` drew its poster at its natural size). Not
+        // yet `iframe` (nome lays it out without its 300x150 default) nor
+        // `input type=image` (not a picture here yet): ROADMAP B25 leftovers.
+        if (lhIsTag(nodes, el, Tags.tagImg()) == 1) {
+            return Tags.tagImg();
+        }
+        if (lhIsTag(nodes, el, Tags.tagVideo()) == 1) {
+            return Tags.tagVideo();
+        }
+        if (lhIsTag(nodes, el, Tags.tagObject()) == 1) {
+            return Tags.tagObject();
+        }
+        if (lhIsTag(nodes, el, Tags.tagEmbed()) == 1) {
+            return Tags.tagEmbed();
+        }
+        return -1;
+    }
+    public static int ihSelector(nome.Port.Cells attrs, nome.Port.Cells text, int tag, int a, int name, nome.Port.Cells out) {
+        // `:where(TAG[`: fragment 13 is `:where(img[`, so its first seven
+        // bytes and its last round the tag's own name.
+        int head = LH_FRAG_SLOTS[13 * 2 + 0];
+        int hn = LH_FRAG_SLOTS[13 * 2 + 1];
+        int i = 0;
+        while (i < 7) {
+            nome.Port.cellsPush(out, LH_FRAG_BYTES[head + i]);
+            i += 1;
+        }
+        i = 0;
+        while (i < Tags.tagNameLen(tag)) {
+            nome.Port.cellsPush(out, Tags.tagNameAt(tag, i));
+            i += 1;
+        }
+        nome.Port.cellsPush(out, LH_FRAG_BYTES[head + (hn - 1)]);
         lhPushFrag(out, name);
         lhPushFrag(out, 14);
         lhPushString(out, text, Dom.attrAt(attrs, a, Dom.afValue()), Dom.attrAt(attrs, a, Dom.afValueSpan()));
         return 0;
     }
-    public static int ihRule(nome.Port.Cells attrs, nome.Port.Cells text, int a, int name, nome.Port.Cells dim, nome.Port.Cells out) {
-        ihSelector(attrs, text, a, name, out);
+    public static int ihRule(nome.Port.Cells attrs, nome.Port.Cells text, int tag, int a, int name, nome.Port.Cells dim, nome.Port.Cells out) {
+        ihSelector(attrs, text, tag, a, name, out);
         lhPushFrag(out, 15);
         lhPushFrag(out, name);
         lhPushFrag(out, 16);
@@ -991,24 +1026,27 @@ public final class Counters {
         int el = 0;
         int rules = 0;
         while (el < n) {
-            if (lhIsTag(nodes, el, Tags.tagImg()) == 1) {
+            if (ihTag(nodes, el) >= 0) {
+                int tag = ihTag(nodes, el);
                 int wa = lhAttr(nodes, attrs, text, el, 11);
                 int ha = lhAttr(nodes, attrs, text, el, 12);
                 nome.Port.cellsDrop(w, 0);
                 nome.Port.cellsDrop(h, 0);
                 if (wa >= 0) {
                     if (ihDimension(text, Dom.attrAt(attrs, wa, Dom.afValue()), Dom.attrAt(attrs, wa, Dom.afValueSpan()), w) == 1) {
-                        rules += ihRule(attrs, text, wa, 11, w, out);
+                        rules += ihRule(attrs, text, tag, wa, 11, w, out);
                     }
                 }
                 if (ha >= 0) {
                     if (ihDimension(text, Dom.attrAt(attrs, ha, Dom.afValue()), Dom.attrAt(attrs, ha, Dom.afValueSpan()), h) == 1) {
-                        rules += ihRule(attrs, text, ha, 12, h, out);
+                        rules += ihRule(attrs, text, tag, ha, 12, h, out);
                     }
                 }
-                if ((nome.Port.cellsLen(w) == 3) && (nome.Port.cellsLen(h) == 3)) {
+                // `aspect-ratio` (using dimension rules) for `img` and
+                // `video` only.
+                if (((nome.Port.cellsLen(w) == 3) && (nome.Port.cellsLen(h) == 3)) && ((tag == Tags.tagImg()) || (tag == Tags.tagVideo()))) {
                     if ((nome.Port.cellsAt(w, 2) == 0) && (nome.Port.cellsAt(h, 2) == 0)) {
-                        ihSelector(attrs, text, wa, 11, out);
+                        ihSelector(attrs, text, tag, wa, 11, out);
                         lhPushFrag(out, 19);
                         lhPushString(out, text, Dom.attrAt(attrs, ha, Dom.afValue()), Dom.attrAt(attrs, ha, Dom.afValueSpan()));
                         lhPushFrag(out, 20);

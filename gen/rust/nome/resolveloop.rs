@@ -21,6 +21,7 @@ use crate::nome::resolveplan::*;
 use crate::nome::selectors::*;
 use crate::nome::settings::*;
 use crate::nome::sheet::*;
+use crate::nome::srcset::*;
 use crate::nome::substitute::*;
 use crate::nome::svginline::*;
 use crate::nome::svgresolve::*;
@@ -406,6 +407,37 @@ pub(crate) fn rs_inline_key(el: i32, mut out: &mut Vec<u8>) -> i32 {
     }
     return 0;
 }
+pub(crate) fn rs_object_row(rows: &mut crate::port::Cells, i: i32) -> i32 {
+    // D1564: whether image row `i` is an `object`'s `data` (element row,
+    // property -1, item 1): its deferral is the object phase's to count,
+    // so one deferred URL is one later round's, not two.
+    if ((i * 7) + 2) >= crate::port::cells_len(rows) {
+        return 0;
+    }
+    if (crate::port::cells_at(rows, (i * 7) + 1) == -1) && (crate::port::cells_at(rows, (i * 7) + 2) == 1) {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn rs_element_word(nodes: &mut crate::port::Cells, el: i32) -> i32 {
+    // D1564: which attribute names the picture an `object`, `embed` or
+    // `video` element shows (HTML 15.4.1, 4.8.8, 4.8.7, 4.8.9): an
+    // `object`'s `data` and an `embed`'s `src` when their resource is an
+    // image (the decoder answers), a `video`'s `poster` -- nome plays no
+    // media, so a video always shows its poster frame. -1 for any other
+    // element. `rp-words` table 0: 0 `src`, 5 `data`, 6 `poster`.
+    let tag: i32 = node_at(nodes, el, nf_tag());
+    if tag == tag_object() {
+        return 5;
+    }
+    if tag == tag_embed() {
+        return 0;
+    }
+    if tag == tag_video() {
+        return 6;
+    }
+    return -1;
+}
 pub fn rs_image_plan(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, els: &mut crate::port::Cells, viewport: i32, vh: i32, dpr: i32, root: i32, base: &[u8], mut rows: &mut crate::port::Cells, mut names: &mut Vec<u8>) -> i32 {
     // Against the config's page (`md-fill`, D1227): the resource stage
     // runs before any medium is known.
@@ -428,6 +460,25 @@ pub fn rs_image_plan(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Ce
             if ((r#ref).len() as i32) > 0 {
                 if rp_url(base, &(r#ref)[..], url) == 1 {
                     rp_want(rows, names, &(url)[..], el, -1, 0, 0, den);
+                }
+            }
+        }
+        let oword: i32 = rs_element_word(nodes, el);
+        if oword >= 0 {
+            let oraw: &mut Vec<u8> = &mut Vec::<u8>::new();
+            let oref: &mut Vec<u8> = &mut Vec::<u8>::new();
+            let ourl: &mut Vec<u8> = &mut Vec::<u8>::new();
+            rp_attr(nodes, attrs, text, el, oword, oraw);
+            rp_trim(&(oraw)[..], oref);
+            // An `object`'s row is item 1: its object phase fetches
+            // the URL again and counts a deferral (`rs-object-row`).
+            if ((oref).len() as i32) > 0 {
+                if rp_url(base, &(oref)[..], ourl) == 1 {
+                    if oword == 5 {
+                        rp_want(rows, names, &(ourl)[..], el, -1, 1, 0, ss_one());
+                    } else {
+                        rp_want(rows, names, &(ourl)[..], el, -1, 0, 0, ss_one());
+                    }
                 }
             }
         }
@@ -839,7 +890,9 @@ pub fn rs_apply(mut st: &mut crate::port::Cells, rows: &mut crate::port::Cells, 
         }
     }
     if cmd == rs_fetch_image() {
-        rs_defer(st, result);
+        if rs_object_row(rows, i) == 0 {
+            rs_defer(st, result);
+        }
         if result == 0 {
             if phase == 2 {
                 crate::port::cells_push(pending, crate::port::cells_at(rows, (i * 7) + 5));

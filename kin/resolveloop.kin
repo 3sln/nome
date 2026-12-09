@@ -12,7 +12,8 @@
             [nome.imagebudget :refer [ib-charge]] [nome.gradientcontext :refer [gc-normalize]]
             [nome.lang :refer [I32 Blob Blobs Cells Bytes new-cells new-bytes bytes-at bytes-len bytes-drop bytes-push bytes-blob blobs-at blobs-len]]
             [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop blob-len blob-u8]]
-            [nome.resolveplan :refer [rp-copy rp-url rp-source rp-want rp-value rp-imports rp-attr]]
+            [nome.resolveplan :refer [rp-copy rp-url rp-source rp-want rp-value rp-imports rp-attr rp-trim]]
+            [nome.srcset :refer [ss-one]]
             [nome.svgresolve :refer [sr-discover sr-step sr-inline sr-finish]]
             [nome.svginline :refer [sl-root sl-styled sl-attribute-text]]
             [nome.resolvefont :refer [rf-fonts]]
@@ -22,7 +23,7 @@
             [nome.media :refer [md-fill]]
             [nome.cssvalues :refer [ctx-fill cx-lh cx-rlh]]
             [nome.usedlen :refer [ul-normal-guess]]
-            [nome.tags :refer [tag-img tag-object]]
+            [nome.tags :refer [tag-img tag-object tag-embed tag-video]]
             [nome.substitute :refer [su-url-props su-value su-text su-pseudo-text]]
             [nome.computed :refer [sv-find sv-index sv-at vf-sheet]]
             [nome.selectors :refer [ps-before ps-after ps-marker selector-count selector-at]]
@@ -201,6 +202,27 @@
     (while (> value 0) (do (bytes-push digits (+ 48 (rem value 10))) (set value (quot value 10))))
     (set k (bytes-len digits))
     (while (> k 0) (do (set k (- k 1)) (bytes-push out (bytes-at digits k))))) (return 0))
+(defn ^I32 rs-object-row [^Cells rows ^I32 i]
+  (comment "D1564: whether image row `i` is an `object`'s `data` (element row,")
+  (comment "property -1, item 1): its deferral is the object phase's to count,")
+  (comment "so one deferred URL is one later round's, not two.")
+  (if (>= (+ (* i 7) 2) (cells-len rows)) (return 0))
+  (if (and (== (cells-at rows (+ (* i 7) 1)) -1) (== (cells-at rows (+ (* i 7) 2)) 1)) (return 1))
+  (return 0))
+
+(defn ^I32 rs-element-word [^Cells nodes ^I32 el]
+  (comment "D1564: which attribute names the picture an `object`, `embed` or")
+  (comment "`video` element shows (HTML 15.4.1, 4.8.8, 4.8.7, 4.8.9): an")
+  (comment "`object`'s `data` and an `embed`'s `src` when their resource is an")
+  (comment "image (the decoder answers), a `video`'s `poster` -- nome plays no")
+  (comment "media, so a video always shows its poster frame. -1 for any other")
+  (comment "element. `rp-words` table 0: 0 `src`, 5 `data`, 6 `poster`.")
+  (let [^I32 tag (node-at nodes el (nf-tag))]
+    (if (== tag (tag-object)) (return 5))
+    (if (== tag (tag-embed)) (return 0))
+    (if (== tag (tag-video)) (return 6)))
+  (return -1))
+
 (defn ^:pub ^I32 rs-image-plan [^Cells nodes ^Cells attrs ^Cells text ^Cells els ^I32 viewport ^I32 vh ^I32 dpr ^I32 root ^Blob base ^:mut ^Cells rows ^:mut ^Bytes names]
   (comment "Against the config's page (`md-fill`, D1227): the resource stage")
   (comment "runs before any medium is known.")
@@ -217,6 +239,17 @@
               (let [^Bytes ref (new-bytes) ^Bytes url (new-bytes) ^I32 den (rp-source nodes attrs text el medium ctx viewport dpr ref)]
                 (if (> (bytes-len ref) 0)
                   (if (== (rp-url base (bytes-blob ref) url) 1) (rp-want rows names (bytes-blob url) el -1 0 0 den)))))
+            (let [^I32 oword (rs-element-word nodes el)]
+              (if (>= oword 0)
+                (let [^Bytes oraw (new-bytes) ^Bytes oref (new-bytes) ^Bytes ourl (new-bytes)]
+                  (rp-attr nodes attrs text el oword oraw) (rp-trim (bytes-blob oraw) oref)
+                  (comment "An `object`'s row is item 1: its object phase fetches")
+                  (comment "the URL again and counts a deferral (`rs-object-row`).")
+                  (if (> (bytes-len oref) 0)
+                    (if (== (rp-url base (bytes-blob oref) ourl) 1)
+                      (if (== oword 5)
+                        (rp-want rows names (bytes-blob ourl) el -1 1 0 (ss-one))
+                        (rp-want rows names (bytes-blob ourl) el -1 0 0 (ss-one))))))))
             (if (== (sl-root nodes el) 1)
               (let [^Bytes key (new-bytes)] (rs-inline-key el key) (rp-want rows names (bytes-blob key) el -3 0 0 1000000))))
           (set i (+ i 1))))) (return 0))
@@ -424,7 +457,7 @@
           (rs-command st (rs-discover-image))
           (if (>= density 0) (rs-command st (rs-attach-css-density)) (rs-command st (rs-attach-css))))))
     (if (== cmd (rs-fetch-image))
-      (do (rs-defer st result)
+      (do (if (== (rs-object-row rows i) 0) (rs-defer st result))
           (if (== result 0)
             (if (== phase 2)
               (do (cells-push pending (cells-at rows (+ (* i 7) 5))) (cells-push pending (cells-at rows (+ (* i 7) 6))) (cells-push pending handle) (rs-advance st))

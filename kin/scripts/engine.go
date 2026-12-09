@@ -3581,7 +3581,7 @@ func main() {
         check("D1561 (control) break-inside:avoid moves it whole",vis(hz,oc,p150+`<div style="display:flex;flex-direction:column"><div class=r style="height:10px"></div><div class=y style="height:100px;break-inside:avoid"></div></div>`,false),"2 p0 [B0,0,25600,9600 R0,9600,25600,640] p1 [Y0,0,25600,6400]")
         check("D1561 (control) a clipping item moves whole (Chrome slices it)",vis(hz,oc,p150+`<div style="display:flex;flex-direction:column"><div class=r style="height:10px"></div><div class=y style="height:100px;overflow:hidden"></div></div>`,false),"2 p0 [B0,0,25600,9600 R0,9600,25600,640] p1 [Y0,0,25600,6400]")
         check("D1561 (control) content crossing the room: moved whole",vis(hz,oc,p150+`<div style="display:flex;flex-direction:column"><div class=r style="height:10px"></div><div class=y style="height:100px"><div class=k style="height:60px;overflow:hidden"></div></div></div>`,false),"2 p0 [B0,0,25600,9600 R0,9600,25600,640] p1 [Y0,0,25600,6400 K0,0,25600,3840]")
-        check("D1561 (control) a definite column keeps the whole move (Chrome slices; its flex:1 rest is not drawn on page two, B25 leftovers (36))",vis(hz,oc,p150+`<div style="display:flex;flex-direction:column;height:150px"><div class=r style="height:10px"></div><div class=y style="flex:1"></div></div>`,false),"2 p0 [B0,0,25600,9600 R0,9600,25600,640] p1 []")
+        check("D1561 (control) a definite column keeps the whole move (Chrome slices); D1564: its flex:1 item fills the rest of its height on page two",vis(hz,oc,p150+`<div style="display:flex;flex-direction:column;height:150px"><div class=r style="height:10px"></div><div class=y style="flex:1"></div></div>`,false),"2 p0 [B0,0,25600,9600 R0,9600,25600,640] p1 [Y0,0,25600,6400]")
         // D1561 (B25 leftovers (33)): A FLEX ROW NO PAGE HOLDS breaks at the
         // room where it starts: an item that breaks in its slack stops it too
         // (`bl-slack-item`), so D1296's split takes it; it was moved to the
@@ -3598,6 +3598,87 @@ func main() {
         check("D1561 (control) a row a fresh page holds moves whole (D1128; Chrome breaks it)",vis(hz,oc,p50+`<div style="display:flex"><div class=b style="width:50px;height:120px"></div><div class=y style="width:50px;height:180px"></div></div>`,false),"2 p0 [R0,0,25600,3200] p1 [B0,0,3200,7680 Y3200,0,3200,11520]")
         check("D1561 (control) a clipping item no page holds: moved, then sliced (Chrome slices it where it starts)",vis(hz,oc,p50+`<div style="display:flex"><div class=b style="width:50px;height:300px;overflow:hidden"></div></div>`,false),"3 p0 [R0,0,25600,3200] p1 [B0,0,3200,12800] p2 [B0,0,3200,6400]")
         check("D1561 a column item that finished on page one is not drawn again",vis(hz,oc,`<div style="display:flex"><div style="width:100px"><div class=b style="height:150px"></div><div class=b style="height:150px"></div></div><div style="display:flex;flex-direction:column;width:50px"><div class=y style="height:50px"></div></div></div>`,false),"2 p0 [B0,0,6400,9600 B0,9600,6400,3200 Y6400,0,3200,3200] p1 [B0,0,6400,6400]")
+        // D1563 (B25 leftovers (35)): AN INLINE REPLACED ELEMENT PAINTS ITS
+        // BACKGROUND AND BORDER (CSS 2.1 Appendix E 7.2.1.4.1: each box of a
+        // line box, in tree order, its background colour, background image
+        // and border, then for a replaced one its content atomically). Only
+        // the picture was painted, so an inline image's background, padding
+        // area and border were lost. `vi` lists the fills (B R Y K) and each
+        // picture (I x,y,w,h), raw, in paint order. Local headless Chrome the
+        // same picture on every row (data/d1563/chrome.txt).
+        vi:=func(head,body string) string {
+            d:=mustNome(e.Expand(`<!doctype html><style>body{margin:0;font:20px/30px monospace;color:transparent}p{margin:0}`+head+`</style>`+body))
+            mustNome(d.Resolve(e));pr:=mustNome(e.Project(d,hz));all:=[]string{fmt.Sprint(pr.Pages())}
+            for pg:=int32(0);pg<pr.Pages();pg++ {
+                t:=port.NewCells();pr.DisplayList(e,d,pg,t);var out []string
+                for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
+                    op:=displaylist.DlOp(t,a)
+                    if op==displaylist.DlImage() {out=append(out,fmt.Sprint("I",displaylist.DlImageX(t,a),",",displaylist.DlImageY(t,a),",",displaylist.DlImageW(t,a),",",displaylist.DlImageH(t,a)));continue}
+                    if op!=displaylist.DlFill() {continue}
+                    tag:=""
+                    switch displaylist.DlFillColour(t,a) {case -16776961:tag="B";case -65536:tag="R";case -16777216:tag="K";case -256:tag="Y";default:continue}
+                    p,n:=displaylist.DlFillPathAt(t,a),displaylist.DlFillPathLen(t,a)
+                    b:=[4]int32{1<<30,1<<30,-(1<<30),-(1<<30)};rings:=port.CellsAt(t,p);at:=p+1
+                    for r:=int32(0);r<rings && at<p+n;r++ {
+                        k:=port.CellsAt(t,at);at++
+                        for i:=int32(0);i<k;i++ {x,y:=port.CellsAt(t,at),port.CellsAt(t,at+1);at+=2;if x<b[0] {b[0]=x};if y<b[1] {b[1]=y};if x>b[2] {b[2]=x};if y>b[3] {b[3]=y}}
+                    }
+                    out=append(out,fmt.Sprint(tag,b[0],",",b[1],",",b[2]-b[0],",",b[3]-b[1]))
+                }
+                all=append(all,fmt.Sprint("p",pg," [",strings.Join(out," "),"]"))
+            }
+            return strings.Join(all," ")
+        }
+        sv:="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='40' height='20' viewBox='0 0 40 20'><rect width='40' height='20' fill='blue'/></svg>"
+        ib:=`width:50px;height:50px;padding:10px;background:yellow;border:5px solid black`
+        check("D1563 an inline image paints its background under its picture",vi(``,`<p><img style="width:50px;height:50px;padding:10px;background:yellow" src="`+sv+`"></p>`),"1 p0 [Y0,0,4480,4480 I640,640,3200,3200]")
+        check("D1563 and its border",vi(``,`<p><img style="width:50px;height:50px;border:5px solid black" src="`+sv+`"></p>`),"1 p0 [K0,0,3840,320 K3520,0,320,3840 K0,3520,3840,320 K0,0,320,3840 I320,320,3200,3200]")
+        check("D1563 an inline-block image",vi(``,`<p><img style="display:inline-block;`+ib+`" src="`+sv+`"></p>`),"1 p0 [Y0,0,5120,5120 K0,0,5120,320 K4800,0,320,5120 K0,4800,5120,320 K0,0,320,5120 I960,960,3200,3200]")
+        check("D1563 an inline svg root",vi(``,`<p><svg style="`+ib+`"><rect width="50" height="50" fill="blue"/></svg></p>`),"1 p0 [Y0,0,5120,5120 K0,0,5120,320 K4800,0,320,5120 K0,4800,5120,320 K0,0,320,5120 I960,960,3200,3200]")
+        check("D1563 a rounded border box's background",vi(``,`<p><img style="width:50px;height:50px;padding:10px;background:yellow;border-radius:20px" src="`+sv+`"></p>`),"1 p0 [Y0,0,4480,4480 I640,640,3200,3200]")
+        check("D1563 in a line, after the paragraph's own background",vi(``,`<p style="background:red;line-height:0">x<img style="width:50px;height:50px;padding:10px;background:yellow;vertical-align:top" src="`+sv+`">x</p>`),"1 p0 [R0,0,25600,4480 Y768,0,4480,4480 I1408,640,3200,3200]")
+        check("D1563 (control) a positioned inline image paints them as its own unit (D1374)",vi(``,`<p><img style="position:relative;width:50px;height:50px;padding:10px;background:yellow" src="`+sv+`"></p>`),"1 p0 [Y0,0,4480,4480 I640,640,3200,3200]")
+        check("D1563 (control) a floated image as a float",vi(``,`<p><img style="float:left;width:50px;height:50px;padding:10px;background:yellow" src="`+sv+`"></p>`),"1 p0 [Y0,0,4480,4480 I640,640,3200,3200]")
+        check("D1563 (control) a block image at step 4",vi(``,`<img style="display:block;width:50px;height:50px;padding:10px;background:yellow" src="`+sv+`">`),"1 p0 [Y0,0,4480,4480 I640,640,3200,3200]")
+        // D1564 (B25 leftovers (37)): AN `object` WITH AN IMAGE, AN `embed` AND
+        // A `video` POSTER SHOW THEIR PICTURE (HTML 15.4.1; 4.8.7, 4.8.8, 4.8.9:
+        // nome plays no media, so a video shows its poster frame): the image
+        // plan wanted only `img` and inline `svg` roots. Their `width` and
+        // `height` attributes map to the dimension properties (15.4.3; only
+        // `img` was mapped) and `video`'s to `aspect-ratio` as `img`'s. With
+        // D1563's paint, an inline one's background and border too.
+        check("D1564 an object with image data shows it",vi(``,`<object style="display:block;width:100px;height:100px" type="image/svg+xml" data="`+sv+`"></object>`),"1 p0 [I0,0,6400,6400]")
+        check("D1564 its type sniffed when no type is said",vi(``,`<object style="display:block;width:100px;height:100px" data="`+sv+`"></object>`),"1 p0 [I0,0,6400,6400]")
+        check("D1564 at its natural size",vi(``,`<object data="`+sv+`"></object>`),"1 p0 [I0,21,2560,1280]")
+        check("D1564 sized by its width and height attributes",vi(``,`<object width=80 height=40 data="`+sv+`"></object>`),"1 p0 [I0,0,5120,2560]")
+        check("D1564 an embed shows its src",vi(``,`<embed style="display:block;width:100px;height:100px" src="`+sv+`">`),"1 p0 [I0,0,6400,6400]")
+        check("D1564 and its attributes size it",vi(``,`<embed width=80 height=40 src="`+sv+`">`),"1 p0 [I0,0,5120,2560]")
+        check("D1564 a video shows its poster",vi(``,`<video style="display:block;width:100px;height:100px" poster="`+sv+`"></video>`),"1 p0 [I0,1600,6400,3200]")
+        check("D1564 at the poster's natural size",vi(``,`<video poster="`+sv+`"></video>`),"1 p0 [I0,21,2560,1280]")
+        check("D1564 its attributes size it, the poster contained (object-fit: contain, HTML's UA sheet)",vi(``,`<video width=80 height=60 poster="`+sv+`"></video>`),"1 p0 [I0,640,5120,2560]")
+        check("D1564 with a src too (no media is played)",vi(``,`<video style="display:block;width:100px;height:100px" src="x.mp4" poster="`+sv+`"><span style="display:block;width:30px;height:30px;background:red"></span></video>`),"1 p0 [I0,1600,6400,3200]")
+        check("D1564 an inline object's background and border with its picture",vi(``,`<p><object style="`+ib+`" type="image/svg+xml" data="`+sv+`"></object></p>`),"1 p0 [Y0,0,5120,5120 K0,0,5120,320 K4800,0,320,5120 K0,4800,5120,320 K0,0,320,5120 I960,960,3200,3200]")
+        check("D1564 an inline embed's",vi(``,`<p><embed style="`+ib+`" src="`+sv+`"></p>`),"1 p0 [Y0,0,5120,5120 K0,0,5120,320 K4800,0,320,5120 K0,4800,5120,320 K0,0,320,5120 I960,960,3200,3200]")
+        check("D1564 an inline video's",vi(``,`<p><video style="`+ib+`" poster="`+sv+`"></video></p>`),"1 p0 [Y0,0,5120,5120 K0,0,5120,320 K4800,0,320,5120 K0,4800,5120,320 K0,0,320,5120 I960,1760,3200,1600]")
+        check("D1564 an object picture is monolithic: a fresh page holds it whole (D1561)",vi(``,`<div style="height:150px;background:blue"></div><object style="display:block;width:100px;height:100px;background:yellow" data="`+sv+`"></object>`),"2 p0 [B0,0,25600,9600] p1 [Y0,0,6400,6400 I0,0,6400,6400]")
+        check("D1564 a video's width and height attributes give it an aspect-ratio (with no poster: its CSS width and that ratio)",vi(``,`<video width=80 height=40 style="display:block;width:100px;height:auto;background:yellow"></video>`),"1 p0 [Y0,0,6400,3200]")
+        check("D1564 (control) a video with no poster draws its background only",vi(``,`<video style="display:block;width:100px;height:100px;background:yellow"></video>`),"1 p0 [Y0,0,6400,6400]")
+        check("D1564 (control) a video whose poster does not arrive",vi(``,`<video style="display:block;width:100px;height:100px;background:yellow" poster="missing.png"></video>`),"1 p0 [Y0,0,6400,6400]")
+        check("D1564 (control) an object whose data is not an image draws no picture",vi(``,`<object style="display:block;width:100px;height:100px;background:yellow" data="data:text/html,<p>hi</p>"></object>`),"1 p0 [Y0,0,6400,6400]")
+        // D1564 (B25 leftovers (36)): A DEFINITE COLUMN'S LAST FRAGMENT KEEPS
+        // THE REST OF ITS HEIGHT: a `height: 150px` column broken 50px into
+        // it laid its continuation out content-sized, so a `flex: 1` item's
+        // rest (and the column's background) was not drawn. Its fragments now
+        // record what they consumed and a continuation whose rest fits the
+        // page is laid out at that rest (css-break-3 4.4).
+        col:=`<div class=b style="height:150px"></div>`
+        check("D1564 a definite column's flex:1 item fills its rest on the next page",vi(oc,col+`<div style="display:flex;flex-direction:column;height:150px"><div class=r style="height:10px"></div><div class=y style="flex:1"><div class=k style="height:60px"></div></div></div>`),"2 p0 [B0,0,25600,9600 R0,9600,25600,640 Y0,10240,25600,2560 K0,10240,25600,2560] p1 [Y0,0,25600,6400 K0,0,25600,1280]")
+        check("D1564 and the item after it at the column's end",vi(oc,col+`<div style="display:flex;flex-direction:column;height:150px"><div class=r style="height:10px"></div><div class=y style="flex:1"></div><div class=k style="height:10px"></div></div>`),"2 p0 [B0,0,25600,9600 R0,9600,25600,640] p1 [Y0,0,25600,5760 K0,5760,25600,640]")
+        check("D1564 its block-end border below the rest",vi(oc,col+`<div style="display:flex;flex-direction:column;height:150px;border-bottom:10px solid red"><div class=r style="height:10px"></div><div class=y style="flex:1"><div class=k style="height:60px"></div></div></div>`),"2 p0 [B0,0,25600,9600 R0,19200,25600,640 R0,9600,25600,640 Y0,10240,25600,2560 K0,10240,25600,2560] p1 [R0,6400,25600,640 Y0,0,25600,6400 K0,0,25600,1280]")
+        check("D1564 its background over the rest",vi(oc,col+`<div style="display:flex;flex-direction:column;height:150px;background:black"><div class=r style="height:10px"></div><div class=y style="flex:1"><div class=r style="height:60px"></div></div></div>`),"2 p0 [B0,0,25600,9600 K0,9600,25600,3200 R0,9600,25600,640 Y0,10240,25600,2560 R0,10240,25600,2560] p1 [K0,0,25600,6400 Y0,0,25600,6400 R0,0,25600,1280]")
+        check("D1564 (control) a resumed item with a height of its own whose rest fits keeps the content-sized walk",vi(oc,col+`<div style="display:flex;flex-direction:column;height:150px"><div class=r style="height:10px"></div><div class=y style="height:130px"><div class=k style="height:50px"></div><div class=k style="height:50px"></div></div></div>`),"2 p0 [B0,0,25600,9600 R0,9600,25600,640 Y0,10240,25600,8320 K0,10240,25600,2560] p1 [Y0,0,25600,8320 K0,0,25600,640 K0,640,25600,3200]")
+        check("D1564 (control) a rest that would break again keeps the content-sized walk (its flex:1 item's rest still lost there: B25 leftovers (36))",vi(oc,col+`<div style="display:flex;flex-direction:column;height:300px"><div class=r style="height:10px"></div><div class=y style="flex:1"><div class=k style="height:20px"></div></div><div class=b style="height:10px"></div></div>`),"2 p0 [B0,0,25600,9600 R0,9600,25600,640] p1 [Y0,0,25600,1280 K0,0,25600,1280 B0,1280,25600,640]")
+        check("D1564 (control) a resumed item with a height of its own keeps the content-sized walk",vi(oc,col+`<div style="display:flex;flex-direction:column;height:300px"><div class=r style="height:10px"></div><div class=y style="height:230px"><div class=k style="height:20px"></div></div><div class=b style="height:10px"></div></div>`),"3 p0 [B0,0,25600,9600 R0,9600,25600,640] p1 [Y0,0,25600,14720 K0,0,25600,1280] p2 [Y0,-12800,25600,14720 K0,-12800,25600,1280 B0,1920,25600,640]")
     }
 
     // D1452 (B25, P8.1): (1) A FINISHED ITEM OF A SPLIT ROW IS NOUGHT TALL ON

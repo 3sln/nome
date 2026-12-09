@@ -35,6 +35,11 @@ public final class Paint {
     public static int paInlineReplaced() {
         // `For inline-level replaced elements: the replaced content,
         // atomically` -- painted in the line box rather than at step 4.
+        // D1563: AFTER ITS OWN BACKGROUND AND BORDER, which step 7.2.1.4.1
+        // gives every box of the line box in tree order (`background
+        // color of element ... background image ... border`) before its
+        // content; only the picture was painted, so an inline image's
+        // background, padding area and border were lost.
         return 6;
     }
     public static int paAtomicReplaced() {
@@ -42,8 +47,7 @@ public final class Paint {
         // same as inline blocks` (css-flexbox-1 5.4, css-grid-2 9.5): a
         // pseudo stacking context in its container's content phase (step 7)
         // holding its background, border and picture -- where
-        // `pa-inline-replaced` paints no background and `pa-inline-block`'s
-        // walk no picture.
+        // `pa-inline-block`'s walk paints no picture.
         return 7;
     }
     public static int paCanvasBgColor() {
@@ -581,6 +585,9 @@ public final class Paint {
                         paEmit(out, c, paContent());
                     }
                     if (paKind(boxes, c) == paInlineReplaced()) {
+                        paEmit(out, c, paBgColor());
+                        paEmit(out, c, paBgImage());
+                        paEmit(out, c, paBorder());
                         paEmit(out, c, paContent());
                     }
                     if (paKind(boxes, c) == paInline()) {
@@ -941,6 +948,9 @@ public final class Paint {
                     paEmit(out, c, paContent());
                 }
                 if (paKind(boxes, c) == paInlineReplaced()) {
+                    paEmit(out, c, paBgColor());
+                    paEmit(out, c, paBgImage());
+                    paEmit(out, c, paBorder());
                     paEmit(out, c, paContent());
                 }
                 if (paKind(boxes, c) == paInline()) {

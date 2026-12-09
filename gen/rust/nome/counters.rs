@@ -965,15 +965,50 @@ pub(crate) fn ih_dimension(text: &mut crate::port::Cells, at: i32, span: i32, mu
     crate::port::cells_push(out, pct);
     return 1;
 }
-pub(crate) fn ih_selector(attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, a: i32, name: i32, mut out: &mut crate::port::Cells) -> i32 {
-    lh_push_frag(out, 13);
+pub(crate) fn ih_tag(nodes: &mut crate::port::Cells, el: i32) -> i32 {
+    // D1564: the element whose `width` and `height` HTML 15.4.3 maps to
+    // the dimension properties -- `embed`, `img`, `object`, `video` --
+    // as its tag, else -1 (only `img` was mapped, so a `<video
+    // width=640 height=360>` drew its poster at its natural size). Not
+    // yet `iframe` (nome lays it out without its 300x150 default) nor
+    // `input type=image` (not a picture here yet): ROADMAP B25 leftovers.
+    if lh_is_tag(nodes, el, tag_img()) == 1 {
+        return tag_img();
+    }
+    if lh_is_tag(nodes, el, tag_video()) == 1 {
+        return tag_video();
+    }
+    if lh_is_tag(nodes, el, tag_object()) == 1 {
+        return tag_object();
+    }
+    if lh_is_tag(nodes, el, tag_embed()) == 1 {
+        return tag_embed();
+    }
+    return -1;
+}
+pub(crate) fn ih_selector(attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, tag: i32, a: i32, name: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // `:where(TAG[`: fragment 13 is `:where(img[`, so its first seven
+    // bytes and its last round the tag's own name.
+    let head: i32 = LH_FRAG_SLOTS[(13 * 2 + 0) as usize];
+    let hn: i32 = LH_FRAG_SLOTS[(13 * 2 + 1) as usize];
+    let mut i: i32 = 0;
+    while i < 7 {
+        crate::port::cells_push(out, LH_FRAG_BYTES[(head + i) as usize]);
+        i += 1;
+    }
+    i = 0;
+    while i < tag_name_len(tag) {
+        crate::port::cells_push(out, tag_name_at(tag, i));
+        i += 1;
+    }
+    crate::port::cells_push(out, LH_FRAG_BYTES[(head + (hn - 1)) as usize]);
     lh_push_frag(out, name);
     lh_push_frag(out, 14);
     lh_push_string(out, text, attr_at(attrs, a, af_value()), attr_at(attrs, a, af_value_span()));
     return 0;
 }
-pub(crate) fn ih_rule(attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, a: i32, name: i32, dim: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
-    ih_selector(attrs, text, a, name, out);
+pub(crate) fn ih_rule(attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, tag: i32, a: i32, name: i32, dim: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    ih_selector(attrs, text, tag, a, name, out);
     lh_push_frag(out, 15);
     lh_push_frag(out, name);
     lh_push_frag(out, 16);
@@ -992,24 +1027,27 @@ pub(crate) fn ih_append(nodes: &mut crate::port::Cells, attrs: &mut crate::port:
     let mut el: i32 = 0;
     let mut rules: i32 = 0;
     while el < n {
-        if lh_is_tag(nodes, el, tag_img()) == 1 {
+        if ih_tag(nodes, el) >= 0 {
+            let tag: i32 = ih_tag(nodes, el);
             let wa: i32 = lh_attr(nodes, attrs, text, el, 11);
             let ha: i32 = lh_attr(nodes, attrs, text, el, 12);
             crate::port::cells_drop(w, 0);
             crate::port::cells_drop(h, 0);
             if wa >= 0 {
                 if ih_dimension(text, attr_at(attrs, wa, af_value()), attr_at(attrs, wa, af_value_span()), w) == 1 {
-                    rules += ih_rule(attrs, text, wa, 11, w, out);
+                    rules += ih_rule(attrs, text, tag, wa, 11, w, out);
                 }
             }
             if ha >= 0 {
                 if ih_dimension(text, attr_at(attrs, ha, af_value()), attr_at(attrs, ha, af_value_span()), h) == 1 {
-                    rules += ih_rule(attrs, text, ha, 12, h, out);
+                    rules += ih_rule(attrs, text, tag, ha, 12, h, out);
                 }
             }
-            if (crate::port::cells_len(w) == 3) && (crate::port::cells_len(h) == 3) {
+            // `aspect-ratio` (using dimension rules) for `img` and
+            // `video` only.
+            if ((crate::port::cells_len(w) == 3) && (crate::port::cells_len(h) == 3)) && ((tag == tag_img()) || (tag == tag_video())) {
                 if (crate::port::cells_at(w, 2) == 0) && (crate::port::cells_at(h, 2) == 0) {
-                    ih_selector(attrs, text, wa, 11, out);
+                    ih_selector(attrs, text, tag, wa, 11, out);
                     lh_push_frag(out, 19);
                     lh_push_string(out, text, attr_at(attrs, ha, af_value()), attr_at(attrs, ha, af_value_span()));
                     lh_push_frag(out, 20);

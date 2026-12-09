@@ -25,6 +25,7 @@ import (
 	"nome/selectors"
 	"nome/settings"
 	"nome/sheet"
+	"nome/srcset"
 	"nome/substitute"
 	"nome/svginline"
 	"nome/svgresolve"
@@ -496,6 +497,40 @@ func rsInlineKey(el int32, out *port.Bytes) int32 {
 	return 0
 }
 
+func rsObjectRow(rows *port.Cells, i int32) int32 {
+	rowsV := rows.V
+	// D1564: whether image row `i` is an `object`'s `data` (element row,
+	// property -1, item 1): its deferral is the object phase's to count,
+	// so one deferred URL is one later round's, not two.
+	if ((i * 7) + 2) >= int32(len(rowsV)) {
+		return 0
+	}
+	if (rowsV[(i*7)+1] == -1) && (rowsV[(i*7)+2] == 1) {
+		return 1
+	}
+	return 0
+}
+
+func rsElementWord(nodes *port.Cells, el int32) int32 {
+	// D1564: which attribute names the picture an `object`, `embed` or
+	// `video` element shows (HTML 15.4.1, 4.8.8, 4.8.7, 4.8.9): an
+	// `object`'s `data` and an `embed`'s `src` when their resource is an
+	// image (the decoder answers), a `video`'s `poster` -- nome plays no
+	// media, so a video always shows its poster frame. -1 for any other
+	// element. `rp-words` table 0: 0 `src`, 5 `data`, 6 `poster`.
+	var tag int32 = dom.NodeAt(nodes, el, dom.NfTag())
+	if tag == tags.TagObject() {
+		return 5
+	}
+	if tag == tags.TagEmbed() {
+		return 0
+	}
+	if tag == tags.TagVideo() {
+		return 6
+	}
+	return -1
+}
+
 func RsImagePlan(nodes *port.Cells, attrs *port.Cells, text *port.Cells, els *port.Cells, viewport int32, vh int32, dpr int32, root int32, base []byte, rows *port.Cells, names *port.Bytes) int32 {
 	elsV := els.V
 	// Against the config's page (`md-fill`, D1227): the resource stage
@@ -519,6 +554,25 @@ func RsImagePlan(nodes *port.Cells, attrs *port.Cells, text *port.Cells, els *po
 			if port.BytesLen(ref) > 0 {
 				if resolveplan.RpUrl(base, port.BytesBlob(ref), url) == 1 {
 					resolveplan.RpWant(rows, names, port.BytesBlob(url), el, -1, 0, 0, den)
+				}
+			}
+		}
+		var oword int32 = rsElementWord(nodes, el)
+		if oword >= 0 {
+			var oraw *port.Bytes = port.NewBytes()
+			var oref *port.Bytes = port.NewBytes()
+			var ourl *port.Bytes = port.NewBytes()
+			resolveplan.RpAttr(nodes, attrs, text, el, oword, oraw)
+			resolveplan.RpTrim(port.BytesBlob(oraw), oref)
+			// An `object`'s row is item 1: its object phase fetches
+			// the URL again and counts a deferral (`rs-object-row`).
+			if port.BytesLen(oref) > 0 {
+				if resolveplan.RpUrl(base, port.BytesBlob(oref), ourl) == 1 {
+					if oword == 5 {
+						resolveplan.RpWant(rows, names, port.BytesBlob(ourl), el, -1, 1, 0, srcset.SsOne())
+					} else {
+						resolveplan.RpWant(rows, names, port.BytesBlob(ourl), el, -1, 0, 0, srcset.SsOne())
+					}
 				}
 			}
 		}
@@ -944,7 +998,9 @@ func RsApply(st *port.Cells, rows *port.Cells, names *port.Bytes, pending *port.
 		}
 	}
 	if cmd == RsFetchImage() {
-		rsDefer(st, result)
+		if rsObjectRow(rows, i) == 0 {
+			rsDefer(st, result)
+		}
 		if result == 0 {
 			if phase == 2 {
 				port.CellsPush(pending, rowsV[(i*7)+5])

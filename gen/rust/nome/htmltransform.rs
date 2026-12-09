@@ -108,7 +108,8 @@ pub fn ht_transformable(boxes: &mut crate::port::Cells, nodes: &mut crate::port:
     }
     if (bx_at(boxes, b, bf_outer()) == ot_inline()) && (inner == it_flow()) {
         let tag: i32 = node_at(nodes, el, nf_tag());
-        if (tag != tag_img()) && ((tag != tag_svg()) && ((tag != tag_math()) && ((tag != tag_object()) && (tag != tag_iframe())))) {
+        // D1564: an inline `embed` and `video` are replaced too.
+        if (tag != tag_img()) && ((tag != tag_svg()) && ((tag != tag_math()) && ((tag != tag_object()) && ((tag != tag_iframe()) && ((tag != tag_embed()) && (tag != tag_video())))))) {
             return -1;
         }
     }

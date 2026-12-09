@@ -2686,7 +2686,9 @@ every source word reaches the PDF over the inventory.
 
 **And a replaced element is monolithic** (css-break-3 §4.1, D1561). Layout
 knows a replaced box (`af-replaced`: a picture -- an `img`, an `object` or
-`input type=image` showing one, a `content: url()` element --, an inline
+`input type=image` showing one, a `content: url()` element, and since D1564
+an `object`'s image `data`, an `embed`'s `src` and a `video`'s `poster`, which
+the resolve phase fetches as an `img`'s `src` --, an inline
 `<svg>` root, an `iframe`, `embed` or `video`; not a `canvas`, whose fallback
 children render since nome runs no script, nor a form control): D1216's size
 split never applies to it, so one a fresh page holds moves there whole (it was
@@ -3088,7 +3090,9 @@ are additions rather than rewrites.
   stacking context (`opacity`, a transform, …) is its own painting unit at
   Appendix E's step 8, an inline picture's background, border and picture
   together, never part of its line at step 7 (D1169, D1374); so an opacity
-  group holds exactly that element and its descendants. A flex or grid item
+  group holds exactly that element and its descendants. One in its line
+  paints its background, border and then its picture there, in tree order
+  (Appendix E 7.2.1.4.1, D1563). A flex or grid item
   that is a block box paints as an inline-block (css-flexbox-1 5.4, css-grid-2
   9.5; D1531): atomically, in its container's content phase, after every
   in-flow block's background -- a block after a cut grid paints under its

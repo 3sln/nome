@@ -7,7 +7,7 @@
             [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set blob-u8 blob-len]]
             [nome.boxtree :refer [bx-count bx-at bf-el bf-inner bf-outer]]
             [nome.dom :refer [node-at nf-kind nf-tag nk-element]]
-            [nome.tags :refer [tag-img tag-svg tag-math tag-object tag-iframe]]
+            [nome.tags :refer [tag-img tag-svg tag-math tag-object tag-iframe tag-embed tag-video]]
             [nome.display :refer [it-flow it-flow-root it-table it-table-column it-table-column-group ot-inline]]
             [nome.usedtext :refer [ut-from ut-to ut-at us-transform us-transform-origin us-transform-box ut-sparse-count ut-sparse-end]]
             [nome.csstokens :refer [css-tokenize-range ct-function ct-lparen ct-rparen ct-comma ct-whitespace ct-comment name-cp name-next]]
@@ -62,8 +62,10 @@
     (if (or (== inner (it-table-column)) (== inner (it-table-column-group))) (return -1))
     (if (and (== (bx-at boxes b (bf-outer)) (ot-inline)) (== inner (it-flow)))
       (let [^I32 tag (node-at nodes el (nf-tag))]
+        (comment "D1564: an inline `embed` and `video` are replaced too.")
         (if (and (!= tag (tag-img)) (and (!= tag (tag-svg)) (and (!= tag (tag-math))
-                 (and (!= tag (tag-object)) (!= tag (tag-iframe)))))) (return -1))))
+                 (and (!= tag (tag-object)) (and (!= tag (tag-iframe))
+                 (and (!= tag (tag-embed)) (!= tag (tag-video)))))))) (return -1))))
     (return el)))
 
 (defn ^:pub ^I32 ht-active [^Cells boxes ^Cells nodes ^Blob t ^Cells rows ^I32 b]

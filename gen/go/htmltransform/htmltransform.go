@@ -119,7 +119,8 @@ func HtTransformable(boxes *port.Cells, nodes *port.Cells, b int32) int32 {
 	}
 	if (boxtree.BxAt(boxes, b, boxtree.BfOuter()) == display.OtInline()) && (inner == display.ItFlow()) {
 		var tag int32 = dom.NodeAt(nodes, el, dom.NfTag())
-		if (tag != tags.TagImg()) && ((tag != tags.TagSvg()) && ((tag != tags.TagMath()) && ((tag != tags.TagObject()) && (tag != tags.TagIframe())))) {
+		// D1564: an inline `embed` and `video` are replaced too.
+		if (tag != tags.TagImg()) && ((tag != tags.TagSvg()) && ((tag != tags.TagMath()) && ((tag != tags.TagObject()) && ((tag != tags.TagIframe()) && ((tag != tags.TagEmbed()) && (tag != tags.TagVideo())))))) {
 			return -1
 		}
 	}

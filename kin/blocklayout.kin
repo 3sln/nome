@@ -6702,6 +6702,27 @@
     (if (!= (af-at facts kid (af-flow)) 1) (return 0))
     (return (bl-slice-in tokens boxes box kid k0 cresumed))))
 
+(defn ^I32 bl-col-rest-flexes [^Cells tokens ^Cells boxes ^Cells kids ^Cells facts
+                               ^Cells model ^I32 box ^I32 k0]
+  (comment "D1564: whether a single-line definite column's continuation may be")
+  (comment "laid out at what is left of its height: not where it resumes an")
+  (comment "item an earlier page SLICED (`bl-col-yin`: its slice is shown from")
+  (comment "the band's end of a size the continuation would not give it again)")
+  (comment "nor one with a definite height of its own (the flex line would")
+  (comment "take that whole height for its rest), nor past a column cut")
+  (comment "inside an item's overflow (`bl-col-cut-token`).")
+  (if (== (bl-token-at tokens box) (bl-col-cut-token)) (return 0))
+  (if (>= k0 (bx-at boxes box (bf-count))) (return 0))
+  (let [^I32 kid (bx-kid boxes kids box k0)]
+    (if (< kid 0) (return 0))
+    (if (!= (af-at facts kid (af-flow)) 1) (return 0))
+    (if (> (bl-slice-in tokens boxes box kid k0 1) 0) (return 0))
+    (if (== (bl-resumed tokens kid) 1)
+      (if (or (== (sz-is-auto (bm-at model kid (bm-block-size))) 0)
+              (== (af-at facts kid (af-height-auto)) 0))
+        (return 0))))
+  (return 1))
+
 (defn ^I32 bl-flex-col-run [^:mut ^Cells frags ^:mut ^Cells links
                             ^:mut ^Cells results ^:mut ^Cells struts
                             ^:mut ^Cells kidbuf
@@ -6877,12 +6898,37 @@
           ^:mut ^I32 ctotal -1
           ^:mut ^I32 cnl 0
           ^I32 cacontent (bm-at model box (bm-align-content))
-          ^:mut ^I32 bclamp 0]
+          ^:mut ^I32 bclamp 0
+          ^:mut ^I32 dcol 0
+          ^:mut ^I32 drest room]
       (if (== (sz-is-auto (bm-at model box (bm-block-size))) 0)
         (if (== (af-at facts box (af-height-auto)) 0)
           (if (== cresumed 0)
             (do (set definite 1)
                 (set content (bm-at model box (bm-block-size)))))))
+      (comment "D1564 (B25 leftovers (36)): A SINGLE-LINE CONTINUATION OF A")
+      (comment "DEFINITE COLUMN keeps what is left of its height (D1349's rule")
+      (comment "for a wrapping one, below): it was laid out content-sized, so a")
+      (comment "`flex: 1` item's rest was nought and the column's own background")
+      (comment "stopped at its items' (css-break-3 4.4: the box's size")
+      (comment "fragments; local headless Chrome draws the rest). One whose")
+      (comment "height is spent (`cspent`, D1523) is not this.")
+      (comment "Its fragments record what they consumed (`dcol`, below).")
+      (if (and (== wrap 0) (== forced (lu-none)))
+        (if (== cspent 0)
+          (if (== (sz-is-auto (bm-at model box (bm-block-size))) 0)
+            (if (== (af-at facts box (af-height-auto)) 0)
+              (if (< wcarried (lu-clamp (bm-at model box (bm-block-size))))
+                (do (set dcol 1)
+                    (comment "Only where that rest is its last fragment: one")
+                    (comment "that breaks again keeps the content-sized walk.")
+                    (if (== drest (lu-none))
+                      (set drest (bl-page-room tokens boxes)))
+                    (if (and (and (== cresumed 1) (!= drest (lu-none)))
+                             (and (<= (+ (+ ebs ebe) (- (bm-at model box (bm-block-size)) wcarried)) drest)
+                                  (== (bl-col-rest-flexes tokens boxes kids facts model box k0) 1)))
+                      (do (set definite 1)
+                          (set content (- (bm-at model box (bm-block-size)) wcarried))))))))))
       (comment "CD11, 9.8: a column laid out again as a flexed or stretched")
       (comment "item (`bl-flex-relay`) has that DEFINITE height.")
       (if (!= forced (lu-none))
@@ -7171,6 +7217,12 @@
                                  stop)]
           (if (== wcons 1)
             (fr-consumed-set frags frag (+ wcarried content)))
+          (comment "D1564: a single-line definite column that broke consumed")
+          (comment "its content box down to the break, its continuation the")
+          (comment "rest of its height.")
+          (if (and (== dcol 1) (== ocut 0))
+            (if (!= stop (fr-complete))
+              (fr-consumed-set frags frag (+ wcarried (lu-max 0 (- total ebs))))))
           (comment "D1523: a column cut inside an item's overflow consumed its")
           (comment "whole height (`bl-overflows`).")
           (comment "D1528: an `auto`-height one its laid-out extent (`bl-auto-took`),")

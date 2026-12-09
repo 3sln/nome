@@ -102,7 +102,8 @@ public static class Htmltransform {
         }
         if ((Boxtree.BxAt(boxes, b, Boxtree.BfOuter()) == Display.OtInline()) && (inner == Display.ItFlow())) {
             int tag = Dom.NodeAt(nodes, el, Dom.NfTag());
-            if ((tag != Tags.TagImg()) && ((tag != Tags.TagSvg()) && ((tag != Tags.TagMath()) && ((tag != Tags.TagObject()) && (tag != Tags.TagIframe()))))) {
+            // D1564: an inline `embed` and `video` are replaced too.
+            if ((tag != Tags.TagImg()) && ((tag != Tags.TagSvg()) && ((tag != Tags.TagMath()) && ((tag != Tags.TagObject()) && ((tag != Tags.TagIframe()) && ((tag != Tags.TagEmbed()) && (tag != Tags.TagVideo()))))))) {
                 return -1;
             }
         }

@@ -383,6 +383,37 @@ public static class Resolveloop {
         }
         return 0;
     }
+    internal static int RsObjectRow(nome.Port.Cells rows, int i) {
+        // D1564: whether image row `i` is an `object`'s `data` (element row,
+        // property -1, item 1): its deferral is the object phase's to count,
+        // so one deferred URL is one later round's, not two.
+        if (((i * 7) + 2) >= nome.Port.CellsLen(rows)) {
+            return 0;
+        }
+        if ((nome.Port.CellsAt(rows, (i * 7) + 1) == -1) && (nome.Port.CellsAt(rows, (i * 7) + 2) == 1)) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int RsElementWord(nome.Port.Cells nodes, int el) {
+        // D1564: which attribute names the picture an `object`, `embed` or
+        // `video` element shows (HTML 15.4.1, 4.8.8, 4.8.7, 4.8.9): an
+        // `object`'s `data` and an `embed`'s `src` when their resource is an
+        // image (the decoder answers), a `video`'s `poster` -- nome plays no
+        // media, so a video always shows its poster frame. -1 for any other
+        // element. `rp-words` table 0: 0 `src`, 5 `data`, 6 `poster`.
+        int tag = Dom.NodeAt(nodes, el, Dom.NfTag());
+        if (tag == Tags.TagObject()) {
+            return 5;
+        }
+        if (tag == Tags.TagEmbed()) {
+            return 0;
+        }
+        if (tag == Tags.TagVideo()) {
+            return 6;
+        }
+        return -1;
+    }
     public static int RsImagePlan(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells els, int viewport, int vh, int dpr, int root, byte[] @base, nome.Port.Cells rows, nome.Port.Bytes names) {
         // Against the config's page (`md-fill`, D1227): the resource stage
         // runs before any medium is known.
@@ -405,6 +436,25 @@ public static class Resolveloop {
                 if (nome.Port.BytesLen(@ref) > 0) {
                     if (Resolveplan.RpUrl(@base, nome.Port.BytesBlob(@ref), url) == 1) {
                         Resolveplan.RpWant(rows, names, nome.Port.BytesBlob(url), el, -1, 0, 0, den);
+                    }
+                }
+            }
+            int oword = RsElementWord(nodes, el);
+            if (oword >= 0) {
+                nome.Port.Bytes oraw = nome.Port.NewBytes();
+                nome.Port.Bytes oref = nome.Port.NewBytes();
+                nome.Port.Bytes ourl = nome.Port.NewBytes();
+                Resolveplan.RpAttr(nodes, attrs, text, el, oword, oraw);
+                Resolveplan.RpTrim(nome.Port.BytesBlob(oraw), oref);
+                // An `object`'s row is item 1: its object phase fetches
+                // the URL again and counts a deferral (`rs-object-row`).
+                if (nome.Port.BytesLen(oref) > 0) {
+                    if (Resolveplan.RpUrl(@base, nome.Port.BytesBlob(oref), ourl) == 1) {
+                        if (oword == 5) {
+                            Resolveplan.RpWant(rows, names, nome.Port.BytesBlob(ourl), el, -1, 1, 0, Srcset.SsOne());
+                        } else {
+                            Resolveplan.RpWant(rows, names, nome.Port.BytesBlob(ourl), el, -1, 0, 0, Srcset.SsOne());
+                        }
                     }
                 }
             }
@@ -816,7 +866,9 @@ public static class Resolveloop {
             }
         }
         if (cmd == RsFetchImage()) {
-            RsDefer(st, result);
+            if (RsObjectRow(rows, i) == 0) {
+                RsDefer(st, result);
+            }
             if (result == 0) {
                 if (phase == 2) {
                     nome.Port.CellsPush(pending, nome.Port.CellsAt(rows, (i * 7) + 5));

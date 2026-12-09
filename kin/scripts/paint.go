@@ -294,7 +294,13 @@ func (p *painter) line(g int32) {
 			continue
 		}
 		switch p.bs[j].kind {
-		case paint.PaText(), paint.PaInlineReplaced():
+		case paint.PaText():
+			p.emit(j, paint.PaContent())
+		case paint.PaInlineReplaced():
+			// D1563: 7.2.1.4.1 -- its background and border, then its content
+			p.emit(j, paint.PaBgColor())
+			p.emit(j, paint.PaBgImage())
+			p.emit(j, paint.PaBorder())
 			p.emit(j, paint.PaContent())
 		case paint.PaInline():
 			p.emit(j, paint.PaBgColor())

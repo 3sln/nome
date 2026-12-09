@@ -1,0 +1,329 @@
+{
+ "baseline": "624b4333c607cdbe3d3a93901f52c9874d3c1631",
+ "before": "624b4333c607cdbe3d3a93901f52c9874d3c1631",
+ "after": "8629dd2815ef0f0028f88a6273c9685ac52f2339",
+ "hosts": [
+  "go",
+  "rust",
+  "java",
+  "csharp"
+ ],
+ "shards": {
+  "0": {
+   "file": "inventory-0.json",
+   "inputs": 58,
+   "identical": 57
+  },
+  "1": {
+   "file": "inventory-1.json",
+   "inputs": 58,
+   "identical": 57
+  },
+  "2": {
+   "file": "inventory-2.json",
+   "inputs": 58,
+   "identical": 57
+  },
+  "3": {
+   "file": "inventory-3.json",
+   "inputs": 58,
+   "identical": 57
+  },
+  "4": {
+   "file": "inventory-4.json",
+   "inputs": 58,
+   "identical": 57
+  },
+  "5": {
+   "file": "inventory-5.json",
+   "inputs": 58,
+   "identical": 57
+  },
+  "6": {
+   "file": "inventory-6.json",
+   "inputs": 58,
+   "identical": 57
+  },
+  "7": {
+   "file": "inventory-7.json",
+   "inputs": 58,
+   "identical": 57
+  },
+  "8": {
+   "file": "inventory-8.json",
+   "inputs": 58,
+   "identical": 57
+  },
+  "9": {
+   "file": "inventory-9.json",
+   "inputs": 57,
+   "identical": 55
+  },
+  "10": {
+   "file": "inventory-10.json",
+   "inputs": 57,
+   "identical": 56
+  },
+  "11": {
+   "file": "inventory-11.json",
+   "inputs": 57,
+   "identical": 56
+  },
+  "12": {
+   "file": "inventory-12.json",
+   "inputs": 57,
+   "identical": 56
+  },
+  "13": {
+   "file": "inventory-13.json",
+   "inputs": 57,
+   "identical": 56
+  },
+  "14": {
+   "file": "inventory-14.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "15": {
+   "file": "inventory-15.json",
+   "inputs": 57,
+   "identical": 56
+  },
+  "16": {
+   "file": "inventory-16.json",
+   "inputs": 57,
+   "identical": 56
+  },
+  "17": {
+   "file": "inventory-17.json",
+   "inputs": 57,
+   "identical": 56
+  },
+  "18": {
+   "file": "inventory-18.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "19": {
+   "file": "inventory-19.json",
+   "inputs": 57,
+   "identical": 56
+  },
+  "20": {
+   "file": "inventory-20.json",
+   "inputs": 57,
+   "identical": 56
+  },
+  "21": {
+   "file": "inventory-21.json",
+   "inputs": 57,
+   "identical": 56
+  },
+  "22": {
+   "file": "inventory-22.json",
+   "inputs": 57,
+   "identical": 56
+  },
+  "23": {
+   "file": "inventory-23.json",
+   "inputs": 57,
+   "identical": 56
+  },
+  "24": {
+   "file": "inventory-24.json",
+   "inputs": 57,
+   "identical": 56
+  },
+  "25": {
+   "file": "inventory-25.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "26": {
+   "file": "inventory-26.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "27": {
+   "file": "inventory-27.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "28": {
+   "file": "inventory-28.json",
+   "inputs": 57,
+   "identical": 56
+  },
+  "29": {
+   "file": "inventory-29.json",
+   "inputs": 57,
+   "identical": 55
+  },
+  "30": {
+   "file": "inventory-30.json",
+   "inputs": 57,
+   "identical": 56
+  },
+  "31": {
+   "file": "inventory-31.json",
+   "inputs": 57,
+   "identical": 56
+  }
+ },
+ "inputs": 1833,
+ "renders": 14664,
+ "identical": 1804,
+ "hosts_agree": true,
+ "changed": {
+  "test/acceptance/blendinput/case-24.html": {
+   "before": "3778c8ac491799223011debb69c8ba065bb459fd1df1e9143c4902ff4b9b632b",
+   "after": "0191145e384ef8fb4d8bd632fda42bace9d6151588d28db7c50772bb12e25acb",
+   "hosts_agree": true
+  },
+  "test/acceptance/blendinput/case-25.html": {
+   "before": "cb6d8db85fec9689520296e7e18f6e9acef862d024072667e266484c8b20123a",
+   "after": "3b8b36ce080d950548159654bdb2e26fc17accfcc5330b5f3ef7a949ec19241e",
+   "hosts_agree": true
+  },
+  "test/acceptance/blendinput/case-26.html": {
+   "before": "fd1014a2fed6c126136e22a0d15b71f0d2233434a6e41752bdaa173df7e66807",
+   "after": "001e2aebb23481c41a3c8b1beb23103d1e0a84ed6cca5ed04ded6ea467514ecb",
+   "hosts_agree": true
+  },
+  "test/acceptance/blendinput/case-27.html": {
+   "before": "db737b0ee19f453a2c81621082fb58768bf8043b01867048182e7bd5857fa436",
+   "after": "48b7a68f4c1b97d924cab95851268ad16fe2da51be825d9a6a59e4c55f8cb251",
+   "hosts_agree": true
+  },
+  "test/acceptance/blendinput/case-28.html": {
+   "before": "cda48cb0ebb71ade22e668de0777be116fbf76ba6456690e345a2a5856658bea",
+   "after": "3ee87a7f785ad485d99f0da5c8f463b1481d5a9fbaf7a727608fc35c9f6b77ce",
+   "hosts_agree": true
+  },
+  "test/acceptance/blendinput/case-29.html": {
+   "before": "58cd69e4aa92d7ad384654c5479a93d8868c4c24f11950e9d9df7d5233d4174a",
+   "after": "7b79bd1ddb87237187422ebfda1ba869463e0612cd7ecb153dd3f2841ce9aa86",
+   "hosts_agree": true
+  },
+  "test/acceptance/blendinput/case-30.html": {
+   "before": "2b9d210e3a1e6322ecba6ef385332189b2bd194ead0ea7d627c7d060c982ba7f",
+   "after": "1a1831b28694927860526b12627ed29fc7640b42b8ff077f514eaa9aa02b903c",
+   "hosts_agree": true
+  },
+  "test/acceptance/blendinput/case-31.html": {
+   "before": "617dcf6e413741f9aac676384247546284ba3acb03cd235c0bf154d639e62ea7",
+   "after": "0a226edd6b2c65d55bd0c1ea62d0ce6d7bb054ca807068050cc7d5f678f2be24",
+   "hosts_agree": true
+  },
+  "test/acceptance/blendinput/case-32.html": {
+   "before": "379d8597f2be98e58bcb07280cbcbd102acde136e628e138218a2adc46cb6709",
+   "after": "2effa43704922a66b19522db105068e256e0c267e30e4970f7ef1f8de6e22b34",
+   "hosts_agree": true
+  },
+  "test/acceptance/blendinput/case-33.html": {
+   "before": "9e6152bcf879f223a441ebf2d1c63ed3508b85cb59a3d13a681dc53bf50bcea1",
+   "after": "efcae687a830baffc9d23165176184dfe8c0935fea6b160c5576ca068fed1038",
+   "hosts_agree": true
+  },
+  "test/acceptance/blendinput/case-34.html": {
+   "before": "b8c08f65153d5efead5fca5e580661000a72be85fac9c6b8f39f98a658b84bac",
+   "after": "4a5de02ba00224943eae7fd584719a5bd4609765efb22f1e29262aa13418dbc7",
+   "hosts_agree": true
+  },
+  "test/acceptance/blendinput/case-35.html": {
+   "before": "f21c47dc2936840a75206b4d7801eef6aeb28faa2a33ef3894a555a3bb8496f3",
+   "after": "02c7888ce21c1e0a7291097a9610b726392efdcdfd6d4080f6c87becfe15d95c",
+   "hosts_agree": true
+  },
+  "test/acceptance/blendinput/case-36.html": {
+   "before": "012fad7fa418637f2844ce5cdc2c69c25f968dd06d8356cdd17e115e55c0cedf",
+   "after": "1be171b83caa49cc72adec654bb958ab2dd13a5ff0cd72c3a24fc79a98196b37",
+   "hosts_agree": true
+  },
+  "test/acceptance/blendinput/case-37.html": {
+   "before": "4c35e544426251ea62cf4de4259c67977f94b5d14ba779486cea3dc355ae8b2d",
+   "after": "f63ea9078c7c1684fe014e1d4804a80d97c31bd7b13453692c08cd7c79284efe",
+   "hosts_agree": true
+  },
+  "test/acceptance/blendinput/case-38.html": {
+   "before": "c13f440a125613bf4cfed3dbca675f25a9ba2a876a1f729fbbf15e82774655a3",
+   "after": "89c8002e0d2d43980411aa0ca523b85f9eac331f27e471409f1194823f9e0a78",
+   "hosts_agree": true
+  },
+  "test/acceptance/blendinput/case-39.html": {
+   "before": "727964b3f7e24fdb595aa33272ce17825f2193624a1f78e75a8d72c5b67c3d4b",
+   "after": "3435773b8a96033a80137eadcbf8d96d1630726ef4a1dd60818e97fedb936bd6",
+   "hosts_agree": true
+  },
+  "test/acceptance/blendinput/case-40.html": {
+   "before": "4e9768405a750f3084adaf7b32408891cc3bd18cb17b7ffd599d98be58208873",
+   "after": "d101ab6ea3054c10a8413e4eebbf2e41b8ffeb44a4ec81586f9e4c010efaf1f1",
+   "hosts_agree": true
+  },
+  "test/acceptance/blendinput/case-41.html": {
+   "before": "f32c9e4b99cab54223b2d0d90630561cf44cc25b3b5f4750cc7e7f7ee7f694a6",
+   "after": "cea8dea28dd026bbb92a87a1f4d1166da7c84bf7184985f0fc1f4b2a051cbd14",
+   "hosts_agree": true
+  },
+  "test/acceptance/blendinput/case-43.html": {
+   "before": "595fc592b8d8a19e4cdbf3966d5e60a8ddc0ea9e62b78151a4bad93a962a12bc",
+   "after": "d32b7a8d650aa3196e4c6d0a9cde25751f55cc4c07a144033167cd7f00ed21d4",
+   "hosts_agree": true
+  },
+  "test/acceptance/blendinput/case-45.html": {
+   "before": "474bc802c744efe6467328ac0bb556c36a0ac1d5de104f8a21f0e3aa8a911baa",
+   "after": "816f441a0bee7348076cbb440705ac5301fcbc021399100cc1e65213e009330c",
+   "hosts_agree": true
+  },
+  "test/acceptance/blendinput/case-47.html": {
+   "before": "e9120df897b8f43725fe18b473f6f775003fd81463562ca0cc442b21d1d4e16e",
+   "after": "7491159dd7ea67080e14c1d66ae43d71fd15e7a51a0ab31157bda9073d50da13",
+   "hosts_agree": true
+  },
+  "test/acceptance/blendinput/case-48.html": {
+   "before": "58474dd8f01b0fa9914a418aeaa70aaa0fd9209bf7195b8e6c67e0ec7e88561b",
+   "after": "a6b4dcf59e02a7c3fcbd28850bdd9b4e64001c078dbdc1abeab09af478e82d1c",
+   "hosts_agree": true
+  },
+  "test/acceptance/blendinput/case-49.html": {
+   "before": "8b84db65ab028fa5b2055b6906161364d1f00d1d8118a192fc16e2ee9f149096",
+   "after": "870aba79d9ec884c893a8c8bf0198a2e4ebda550f696e6ec4f13ac0212fe6a88",
+   "hosts_agree": true
+  },
+  "test/acceptance/blendinput/case-50.html": {
+   "before": "209f0c61c6ffff4cbaf9e43917bb3ca197dadc47acfdacaa60d513af19accd4e",
+   "after": "d77f9150507aea4dad35b1592fc45288066854a4fce05a143e43cd7995e7f8e1",
+   "hosts_agree": true
+  },
+  "test/acceptance/blendinput/values.html": {
+   "before": "18943275ee4b97b9139834a8ea998f357dd662ba862647fd2112c03a609cf285",
+   "after": "56f2e139fcde7d0666ead5c312f0501545c849fb207585bc33c625f9331498c1",
+   "hosts_agree": true
+  },
+  "test/acceptance/svg-image-contexts.html": {
+   "before": "51892b1fed9b4329a8dc7d1ef42bce67888612db9df87e9b99e6a440fe7809e4",
+   "after": "38273a743d2740700a054d4b3bcd612d2af52fdef3711b0d610940139ca867b9",
+   "hosts_agree": true
+  },
+  "test/firstletter/css-pseudo-4.html": {
+   "before": "3306fa681dd73a2cd49ee6b6f183ab175dc38efe750b1aebd4164124e09d3504",
+   "after": "f3f81f5d1cf1d1ed30eb38bb9ce4a46fa97e4d1e4c21b37dc6744542f5bedf46",
+   "hosts_agree": true
+  },
+  "test/gradient/css-images-4.html": {
+   "before": "eee4ceea2bacc259c4cc3807bc9586f3a24600d2260482c9b604e91ea1379a4e",
+   "after": "711a65ba98e92525d58bc10fc2eba90ab49af249c9e3baa6ef4114b1ced867cf",
+   "hosts_agree": true
+  },
+  "test/transform/css-transforms-1.html": {
+   "before": "7cce032c926c7e0e2f22fd2c1e3c618556c87e2d96409befc8d2cf347ccd5461",
+   "after": "af7a4ebc2921d5e403289c800efe953596115dde1094e3fbfad60245c3c51962",
+   "hosts_agree": true
+  }
+ },
+ "disagree": {},
+ "expect_after_identical": false,
+ "unbalanced": {},
+ "verdict": "PASS",
+ "reasons": []
+}
