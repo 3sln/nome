@@ -1,0 +1,19 @@
+M1 replaced size split kept RED fy/img fy/svg fy/iframe fy/embed fy/video fy/mccol fy/c1img fy/imgwrap fy/flexcol fy/gimg
+M2 svg root not replaced SURVIVED
+M3 iframe/embed/video not replaced RED fy/iframe
+M4 multicol later column kept RED fy/mccol fy/mcoh
+M5 column slack never RED fy/c1 fy/c1first fe/q10 fe/m13
+M6 column container check off RED fy/c1grow fy/gbig
+M7 slack content end unchecked RED fy/c1mono
+M8 slack replaced unchecked RED fy/c1img fy/flexcol
+M9 row slack stop off RED fy/r1 fy/r2 fy/r6
+M10 row mono never RED fy/rimg fy/rcol
+M11 table mono never RED fy/timg2
+M12 column past-end resume off RED fy/rcol fy/rcoldup
+M13 first-mono no descent RED fy/rcol fy/timg2
+M14 slack overflow unchecked RED fy/c1 fy/c1first fy/r1 fy/r2 fy/r6 fe/q10 fe/m13
+M15 slack break-inside unchecked RED fy/c1avoid
+M4 multicol later column kept RED fy/mccol fy/mcoh
+M4b multicol fresh-page test off RED fy/mctall
+M14b slack overflow unchecked SURVIVED
+M14b slack overflow unchecked SURVIVED

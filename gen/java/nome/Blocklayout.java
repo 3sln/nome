@@ -3273,6 +3273,14 @@ public final class Blocklayout {
         if (blFlows(boxes, facts, model, box) == 0) {
             return 0;
         }
+        // NOR A REPLACED ELEMENT (D1561): css-break-3 4.1 makes it
+        // monolithic, with no break point in it, so one a fresh page holds
+        // moves there whole (Chrome the same); one no page holds is
+        // sliced (D1296). Its box is an empty `flow-root`, which `bl-flows`
+        // lets carry its size since D1523.
+        if (Adjoin.afAt(facts, box, Adjoin.afReplaced()) == 1) {
+            return 0;
+        }
         if (Sizing.szIsAuto(bmAt(model, box, bmBlockSize())) == 1) {
             if (bmAt(model, box, bmMinBlock()) <= 0) {
                 return 0;
@@ -4749,7 +4757,7 @@ public final class Blocklayout {
                     if ((frowroom == Lu.luNone()) || (frowroom > 0)) {
                         int fedge = blRowEndEdge(boxes, lines, facts, model, brk, tokens, box, room, cursor, own, finside, rsplit);
                         int fcut = blRowEdgeCut(cursor, fedge, room, pageroom, fframe);
-                        int fwants = blSplitOrCut(cursor, room, pageroom, fframe, fcut);
+                        int fwants = blSplitOrCut(cursor, room, pageroom, fframe, fcut) * (1 - blRowMonoMoves(frags, links, facts, model, kidbuf, kmark, count, ebs, frowroom, room, pageroom, fframe, finside, rsplit));
                         int fonly = blRowForcedWants(boxes, kids, facts, brk, model, frags, kidbuf, kmark, count, -1, room, pageroom, finside, fwants);
                         int fpass = nome.Port.cellsLen(tokens);
                         if ((((finside + fwants) + fonly) + rsplit) >= 1) {
@@ -4807,6 +4815,21 @@ public final class Blocklayout {
                                 nome.Port.cellsSet(kidbuf, kmark + (fj * 3), ff);
                                 if (blRowStops(frags, ff) == 1) {
                                     fstopped = 1;
+                                }
+                                // D1561 (B25 leftovers (33)): AN ITEM THAT BREAKS
+                                // IN ITS SLACK (`bl-slack-item`: a sized empty
+                                // box, or one whose content ends inside the room)
+                                // stops the row too, so a row no page holds breaks
+                                // at the room where it starts (each item a parallel
+                                // flow, css-break-3 2.1; sliced below by
+                                // `bl-stretch-cut`), not moved to the next page
+                                // first with the rest of this one left empty.
+                                if ((fwants == 1) && ((finside == 0) && ((rsplit == 0) && (rspent == 0)))) {
+                                    if ((froom != Lu.luNone()) && (Fragment.frAt(frags, ff, Fragment.ffBreak()) == Fragment.frComplete())) {
+                                        if (blSlackItem(boxes, lines, facts, brk, model, frags, links, fbox, ff, froom) == 1) {
+                                            fstopped = 1;
+                                        }
+                                    }
                                 }
                                 if (fend > ftall) {
                                     ftall = fend;
@@ -5606,6 +5629,17 @@ public final class Blocklayout {
         // The child a continuation starts at: its token. Only a column
         // `bl-col-split` broke has one; every other answers 0.
         int k = blResume(tokens, box);
+        // D1561: A COLUMN RESUMED PAST ITS LAST ITEM (`bl-end-token`: an
+        // item of a split row that finished on an earlier page, continued
+        // past its end by `bl-row-item`) walks nothing. It answered 0 and
+        // laid every item out again, drawing them twice.
+        if (k == Boxtree.bxAt(boxes, box, Boxtree.bfCount())) {
+            if (k > 0) {
+                if (blResumed(tokens, box) == 1) {
+                    return k;
+                }
+            }
+        }
         if (k >= Boxtree.bxAt(boxes, box, Boxtree.bfCount())) {
             return 0;
         }
@@ -5639,6 +5673,154 @@ public final class Blocklayout {
             return 1;
         }
         return 0;
+    }
+    public static int blFirstMono(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells facts, int f, int y, int room, int fcap) {
+        // D1561: whether fragment `f` placed at `y`, or its first child,
+        // that child's first child and so on down -- the boxes at the top
+        // of their walks, before which no break comes -- is a REPLACED
+        // element (`af-replaced`) that crosses `room` and is no taller than
+        // `cap` (a fresh page holds it).
+        int g = f;
+        int gy = y;
+        int depth = 0;
+        while (depth < 64) {
+            int gb = Fragment.frAt(frags, g, Fragment.ffBox());
+            int gsize = Fragment.frAt(frags, g, Fragment.ffBlockSize());
+            if (Adjoin.afAt(facts, gb, Adjoin.afReplaced()) == 1) {
+                if ((gy + gsize) > room) {
+                    if (gsize <= fcap) {
+                        return 1;
+                    }
+                }
+            }
+            if (Fragment.frAt(frags, g, Fragment.ffCount()) <= 0) {
+                return 0;
+            }
+            int l = Fragment.frAt(frags, g, Fragment.ffFirst());
+            gy += Fragment.flAt(links, l, Fragment.flBlockOffset());
+            g = Fragment.flAt(links, l, Fragment.flFrag());
+            depth += 1;
+        }
+        return 0;
+    }
+    public static int blTableRowMono(nome.Port.Cells model, nome.Port.Cells facts, nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells cellboxes, nome.Port.Cells cellfrags, int row, int rowroom, int room, int pageroom, int fcap) {
+        // D1561: `bl-row-mono-moves` for a table row: whether a fresh row
+        // no page holds, below other content on this page, is moved whole
+        // (its parent breaks before it) rather than split, since one of its
+        // cells begins with a replaced element crossing the room that a
+        // fresh page holds (`bl-first-mono`). Split, the cell's picture was
+        // drawn to the room and its rest lost (a cell that finished is
+        // continued empty).
+        if ((room == Lu.luNone()) || (pageroom == Lu.luNone())) {
+            return 0;
+        }
+        if (room >= pageroom) {
+            return 0;
+        }
+        int si = 0;
+        int sn = nome.Port.cellsLen(cellboxes);
+        while (si < sn) {
+            int scell = nome.Port.cellsAt(cellboxes, si);
+            if (Tabledata.tdAt(model, scell, Tabledata.tdRow()) == row) {
+                if (blFirstMono(frags, links, facts, nome.Port.cellsAt(cellfrags, si), 0, rowroom, fcap) == 1) {
+                    return 1;
+                }
+            }
+            si += 1;
+        }
+        return 0;
+    }
+    public static int blRowMonoMoves(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells kidbuf, int kmark, int count, int ebs, int rowroom, int room, int pageroom, int frame, int inside, int rsplit) {
+        // D1561: whether a fresh row no page holds is moved whole rather
+        // than split here: one of its items is a REPLACED element (monolithic,
+        // css-break-3 4.1) that crosses the room and that a fresh page holds,
+        // and something precedes the row on this page -- a break before the
+        // row keeps the picture whole, as block flow moves one (local headless
+        // Chrome the same); at the page top the row is split as before.
+        if (inside == 1) {
+            return 0;
+        }
+        if (rsplit == 1) {
+            return 0;
+        }
+        if ((room == Lu.luNone()) || (pageroom == Lu.luNone())) {
+            return 0;
+        }
+        if (rowroom == Lu.luNone()) {
+            return 0;
+        }
+        if (room >= pageroom) {
+            return 0;
+        }
+        int j = 0;
+        while (j < count) {
+            int f = nome.Port.cellsAt(kidbuf, kmark + (j * 3));
+            int y = nome.Port.cellsAt(kidbuf, (kmark + (j * 3)) + 2) - ebs;
+            if (blFirstMono(frags, links, facts, f, y, rowroom, pageroom - frame) == 1) {
+                return 1;
+            }
+            j += 1;
+        }
+        return 0;
+    }
+    public static int blSlackItem(nome.Port.Cells boxes, nome.Port.Cells lines, nome.Port.Cells facts, nome.Port.Cells brk, nome.Port.Cells model, nome.Port.Cells frags, nome.Port.Cells links, int kb, int f, int left) {
+        // D1561: whether flex item `kb` (its unfragmented fragment `f`),
+        // crossing the room `left` below its top with no break point in its
+        // content there, breaks in the slack its size leaves below that
+        // content (css-break-3 4.1's class C point, D1216's block rule):
+        // not replaced (`af-replaced`, monolithic), `overflow` `visible`, no
+        // lines of its own, not a table, `break-inside` letting a page break
+        // through, and every in-flow child's fragment ending inside `left`.
+        if (left <= 0) {
+            return 0;
+        }
+        if (Fragment.frAt(frags, f, Fragment.ffBlockSize()) <= left) {
+            return 0;
+        }
+        if (Adjoin.afAt(facts, kb, Adjoin.afReplaced()) == 1) {
+            return 0;
+        }
+        if (Adjoin.afAt(facts, kb, Adjoin.afOverflow()) != 0) {
+            return 0;
+        }
+        if (blLineCount(lines, kb) > 0) {
+            return 0;
+        }
+        if (Boxtree.bxAt(boxes, kb, Boxtree.bfInner()) == Display.itTable()) {
+            return 0;
+        }
+        if (blInsideOk(brk, kb, left, left, Breaks.bkTypePage()) == 0) {
+            return 0;
+        }
+        int first = Fragment.frAt(frags, f, Fragment.ffFirst());
+        int end = first + Fragment.frAt(frags, f, Fragment.ffCount());
+        int j = first;
+        while (j < end) {
+            int cf = Fragment.flAt(links, j, Fragment.flFrag());
+            if ((Fragment.flAt(links, j, Fragment.flBlockOffset()) + Fragment.frAt(frags, cf, Fragment.ffBlockSize())) > left) {
+                return 0;
+            }
+            j += 1;
+        }
+        return 1;
+    }
+    public static int blColSlack(nome.Port.Cells boxes, nome.Port.Cells lines, nome.Port.Cells facts, nome.Port.Cells brk, nome.Port.Cells model, nome.Port.Cells frags, nome.Port.Cells links, int box, int kb, int f, int left) {
+        // D1561 (B25 leftovers (1)): `bl-slack-item` for a column's item,
+        // ONLY IN A COLUMN WHOSE HEIGHT IS ITS ITEMS' (`auto`, no maximum):
+        // a definite one grows or shrinks its items, and its continuation,
+        // laid out in what is left of the height, would not give the sliced
+        // item the size its slice was cut from (a `flex: 1` item's rest is
+        // not drawn there, B25 leftovers (36)).
+        if ((Sizing.szIsAuto(bmAt(model, box, bmBlockSize())) == 0) && (Adjoin.afAt(facts, box, Adjoin.afHeightAuto()) == 0)) {
+            return 0;
+        }
+        int cmax = bmBlockMaxOf(model, box);
+        if (Sizing.szIsAuto(cmax) == 0) {
+            if (cmax != Sizing.szNoMax()) {
+                return 0;
+            }
+        }
+        return blSlackItem(boxes, lines, facts, brk, model, frags, links, kb, f, left);
     }
     public static int blColBand(nome.Port.Cells frags, nome.Port.Cells links, int f, int y, int room) {
         // D1351: item fragment `f`, placed at `y` in a column whose room is
@@ -6058,6 +6240,25 @@ public final class Blocklayout {
                 int g = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kb, inner, room - y, -1, Breaks.bkTypePage(), mode, dir);
                 if (Fragment.frAt(frags, g, Fragment.ffBreak()) != Fragment.frComplete()) {
                     nome.Port.cellsSet(kidbuf, at, g);
+                    if (reverse != 0) {
+                        blColKeep(kidbuf, kmark, i, count);
+                    } else {
+                        nome.Port.cellsDrop(kidbuf, at + 3);
+                    }
+                    return blColChild(boxes, kids, box, kb);
+                }
+                // D1561 (B25 leftovers (1)): ONE WHOSE CONTENT ENDS
+                // INSIDE THE ROOM breaks in the slack below it, as
+                // block flow's sized box does (D1216; css-flexbox-1 12:
+                // a single-line column paginates `very similarly to
+                // block flow`): it is sliced at the room, its rest on
+                // the next page -- unless it is monolithic (replaced,
+                // clipping) or `break-inside` avoids the page.
+                if ((keep == 0) && (blColSlack(boxes, lines, facts, brk, model, frags, links, box, kb, f, room - y) == 1)) {
+                    nome.Port.cellsDrop(frags, gmarkF);
+                    nome.Port.cellsDrop(links, gmarkL);
+                    nome.Port.cellsDrop(results, gmarkR);
+                    blColBand(frags, links, f, y, room);
                     if (reverse != 0) {
                         blColKeep(kidbuf, kmark, i, count);
                     } else {
@@ -10274,6 +10475,7 @@ public final class Blocklayout {
         int tallest = 0;
         int illegal = 0;
         int rtl = 0;
+        int pagebehind = blPageRoom(tokens, boxes);
         nome.Port.Cells notes = nome.Port.newCells();
         if (Adjoin.afAt(facts, box, Adjoin.afDir()) != Wm.wmLtr()) {
             rtl = 1;
@@ -10318,6 +10520,7 @@ public final class Blocklayout {
                     croom = Lu.luNone();
                 }
             }
+            int ctmark = nome.Port.cellsLen(tokens);
             int cf = blCnColumn(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, croom, retryRoom, mode, dir, notes);
             int cstop = Fragment.frAt(frags, cf, Fragment.ffBreak());
             int cisize = Fragment.frAt(frags, cf, Fragment.ffInlineSize());
@@ -10326,7 +10529,47 @@ public final class Blocklayout {
             int used = 0;
             int j = cfirst;
             int r = fm;
+            int skip = 0;
             nome.Port.cellsDrop(flts, fl0);
+            // D1561: A LATER COLUMN THAT OVERFLOWS A PAGE-BOUND HEIGHT --
+            // a monolithic box (a replaced element, a clipping box) at its
+            // top taller than what is left of the page -- is not begun:
+            // the columns go on on the next page (css-multicol-1 8.1),
+            // whose taller column may hold the box (css-break-3 4.4: a
+            // break before it, as block flow moves it; local headless
+            // Chrome the same). It overflowed the page and was lost until
+            // D1561. The first column keeps it (something must be placed in
+            // a fragmentainer), and so does a later column whose box no
+            // fresh page holds either (moving it gains nothing); a height
+            // the author's `height` bounds (`hown`) or no page behind keeps
+            // the old overflow.
+            if (col > 0) {
+                if ((croom != Lu.luNone()) && ((pagebehind != Lu.luNone()) && (h != hown))) {
+                    int cused = 0;
+                    int cj = cfirst;
+                    while (cj < cend) {
+                        int cjf = Fragment.flAt(links, cj, Fragment.flFrag());
+                        int cjb = Fragment.flAt(links, cj, Fragment.flBlockOffset()) + Fragment.frAt(frags, cjf, Fragment.ffBlockSize());
+                        if (cjb > cused) {
+                            cused = cjb;
+                        }
+                        cj += 1;
+                    }
+                    if ((cused > croom) && (cused <= pagebehind)) {
+                        nome.Port.cellsDrop(links, cfirst * Fragment.flStride());
+                        nome.Port.cellsDrop(frags, fm * Fragment.frStride());
+                        if (nome.Port.cellsLen(results) > (fm * brStride())) {
+                            nome.Port.cellsDrop(results, fm * brStride());
+                        }
+                        blTokUndo(tokens, ctmark);
+                        nome.Port.cellsDrop(notes, 0);
+                        skip = 1;
+                        going = 0;
+                        j = cend;
+                        r = cf + 1;
+                    }
+                }
+            }
             // A COLUMN THAT HOLDS ONLY EMPTY BOXES BEFORE THE CONTENT RUNS
             // OUT (D1259) -- an empty block or white space, and the
             // paragraph after it pushed whole to the next column, or a
@@ -10338,6 +10581,9 @@ public final class Blocklayout {
             // one no legal break fits, as `illegal` says.
             int lk = cfirst;
             int empty = 1;
+            if (skip == 1) {
+                empty = 0;
+            }
             while ((empty == 1) && (lk < cend)) {
                 if (Fragment.frAt(frags, Fragment.flAt(links, lk, Fragment.flFrag()), Fragment.ffBlockSize()) > 0) {
                     empty = 0;
@@ -10417,10 +10663,12 @@ public final class Blocklayout {
                 }
                 r += 1;
             }
-            nome.Port.cellsDrop(links, cfirst * Fragment.flStride());
-            nome.Port.cellsDrop(frags, cf * Fragment.frStride());
-            if (nome.Port.cellsLen(results) > (cf * brStride())) {
-                nome.Port.cellsDrop(results, cf * brStride());
+            if (skip == 0) {
+                nome.Port.cellsDrop(links, cfirst * Fragment.flStride());
+                nome.Port.cellsDrop(frags, cf * Fragment.frStride());
+                if (nome.Port.cellsLen(results) > (cf * brStride())) {
+                    nome.Port.cellsDrop(results, cf * brStride());
+                }
             }
             // AND ITS FOOTNOTES' BODIES AT ITS FOOT (SPEC 12.2).
             if (nome.Port.cellsLen(notes) > 0) {
@@ -10435,8 +10683,10 @@ public final class Blocklayout {
                     overflow = 1;
                 }
             }
-            col += 1;
-            if (cstop == Fragment.frComplete()) {
+            if (skip == 0) {
+                col += 1;
+            }
+            if ((skip == 0) && (cstop == Fragment.frComplete())) {
                 exhausted = 1;
                 going = 0;
             }
@@ -11606,7 +11856,7 @@ public final class Blocklayout {
                 if (carry == 0) {
                     int tframe = blTableFrameOf(model, brk, box, rh, headCount, bodyEnd, nr, sy, tfirst, 0) + sy;
                     int hmax = blRoomLess(room, tframe);
-                    if ((inside + blSplitWants(nome.Port.cellsAt(rh, from), room, pageRoom, tframe)) >= 1) {
+                    if ((inside + (blSplitWants(nome.Port.cellsAt(rh, from), room, pageRoom, tframe) * (1 - blTableRowMono(model, facts, frags, links, cellboxes, cellfrags, from, hmax, room, pageRoom, pageRoom - tframe)))) >= 1) {
                         if ((room == Lu.luNone()) || (hmax > 0)) {
                             int tans = blTableSplit(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, cellboxes, cellfrags, from, hmax, inside, mode, dir);
                             splitstop = tans % 2;
@@ -11690,7 +11940,9 @@ public final class Blocklayout {
                                     int toff = blTableSpan(rh, from, stop - from, sy) + sy;
                                     int hmax2 = room - (tframe3 + toff);
                                     // D1350: and a band of spanned rows the same way.
-                                    if (hmax2 > 0) {
+                                    // D1561: not a row that begins a cell with a
+                                    // picture a fresh page holds (`bl-table-row-mono`).
+                                    if ((hmax2 > 0) && (blTableRowMono(model, facts, frags, links, cellboxes, cellfrags, stop, hmax2, room, pageRoom, pageRoom - tframe2) == 0)) {
                                         if (tbend == (stop + 1)) {
                                             int tans2 = blTableSplit(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, cellboxes, cellfrags, stop, hmax2, 0, mode, dir);
                                             splitstop = tans2 % 2;

@@ -109,7 +109,7 @@
   (let [^Cells boxes (new-cells)
         ^Cells kids (new-cells)
         ^Cells ff (new-cells)]
-    (assert-eq (af-stride) 14 "the stride is fourteen")
+    (assert-eq (af-stride) 15 "the stride is fifteen")
     (push-block ff)
     (push-block ff)
     (build-tree boxes kids 2)

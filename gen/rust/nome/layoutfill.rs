@@ -940,6 +940,28 @@ pub(crate) fn lo_row_el(nodes: &mut crate::port::Cells, present: &mut crate::por
     }
     return pel;
 }
+pub(crate) fn lo_replaced(nodes: &mut crate::port::Cells, imgs: &mut crate::port::Cells, el: i32) -> i32 {
+    // D1561: whether element `el`'s box is a replaced element's (see
+    // `af-replaced`).
+    if el < 0 {
+        return 0;
+    }
+    if pf_image_width(imgs, el) >= 0 {
+        return 1;
+    }
+    if node_at(nodes, el, nf_kind()) == nk_element() {
+        if sl_root(nodes, el) == 1 {
+            return 1;
+        }
+        if node_at(nodes, el, nf_ns()) == ns_html() {
+            let tag: i32 = node_at(nodes, el, nf_tag());
+            if (tag == tag_iframe()) || ((tag == tag_embed()) || (tag == tag_video())) {
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
 pub(crate) fn lo_facts_row(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, source: &mut crate::port::Cells, present: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, imgs: &mut crate::port::Cells, wmd: &mut crate::port::Cells, mut names: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, b: i32, el: i32, isroot: i32, root: i32, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells) -> i32 {
     // One element's (or text node's) facts and model row; see
     // `lo-layout-facts`.
@@ -1372,6 +1394,15 @@ pub(crate) fn lo_facts_row(boxes: &mut crate::port::Cells, nodes: &mut crate::po
     }
     let frow: i32 = af_push(facts, flow, block, bfc, top_edge, bottom_edge, hauto, hzero, 1, 0, 0, isroot, clear);
     af_set(facts, frow, af_dir(), lo_dir(wmd, el));
+    // D1561: a REPLACED element's box (`af-replaced`), which
+    // css-break-3 4.1 makes monolithic: a picture (`imgs`), an
+    // inline `<svg>` root, or an `iframe`, `embed` or `video`,
+    // replaced whatever they show (HTML 15.4.1). Not a `canvas`
+    // (nome runs no script: its fallback is its children) nor a
+    // form control (a widget, not replaced).
+    if lo_replaced(nodes, imgs, el) == 1 {
+        af_set(facts, frow, af_replaced(), 1);
+    }
     // D1523: the used `overflow` layout reads (`af-overflow`):
     // a scroll container, a box that clips, or `visible` -- the
     // root's is the viewport's and a propagated body's went there.

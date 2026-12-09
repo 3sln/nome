@@ -66,7 +66,7 @@
                                  fl-block-end fl-place-block
                                  fl-lowest]]
             [nome.adjoin :refer [af-at af-flow af-clear af-bfc af-push aj-through
-                                 af-dir af-overflow af-root
+                                 af-dir af-overflow af-root af-replaced
                                  af-set af-height-auto af-height-zero
                                  af-min-height-zero
                                  aj-parent-first
@@ -3081,6 +3081,8 @@
 (declarefn bl-row-item-cut)
 (declarefn bl-row-slice-in)
 (declarefn bl-row-stops)
+(declarefn bl-slack-item)
+(declarefn bl-row-mono-moves)
 (declarefn bl-band-lo)
 (declarefn bl-stretch-cut)
 (declarefn bl-row-finished)
@@ -3476,6 +3478,12 @@
   (comment "`flow-root` or flex or grid item carries its size as a block does")
   (comment "(D1523, `bl-flows`).")
   (if (== (bl-flows boxes facts model box) 0) (return 0))
+  (comment "NOR A REPLACED ELEMENT (D1561): css-break-3 4.1 makes it")
+  (comment "monolithic, with no break point in it, so one a fresh page holds")
+  (comment "moves there whole (Chrome the same); one no page holds is")
+  (comment "sliced (D1296). Its box is an empty `flow-root`, which `bl-flows`")
+  (comment "lets carry its size since D1523.")
+  (if (== (af-at facts box (af-replaced)) 1) (return 0))
   (if (== (sz-is-auto (bm-at model box (bm-block-size))) 1)
     (if (<= (bm-at model box (bm-min-block)) 0)
       (return 0)))
@@ -4978,7 +4986,10 @@
                     (let [^I32 fedge (bl-row-end-edge boxes lines facts model brk tokens box room
                                                       cursor own finside rsplit)
                           ^I32 fcut (bl-row-edge-cut cursor fedge room pageroom fframe)
-                          ^I32 fwants (bl-split-or-cut cursor room pageroom fframe fcut)
+                          ^I32 fwants (* (bl-split-or-cut cursor room pageroom fframe fcut)
+                                         (- 1 (bl-row-mono-moves frags links facts model kidbuf kmark
+                                                                 count ebs frowroom room pageroom
+                                                                 fframe finside rsplit)))
                           ^I32 fonly (bl-row-forced-wants boxes kids facts brk model frags
                                                           kidbuf kmark count -1 room pageroom
                                                           finside fwants)
@@ -5037,6 +5048,20 @@
                             (cells-set kidbuf (+ kmark (* fj 3)) ff)
                             (if (== (bl-row-stops frags ff) 1)
                               (set fstopped 1))
+                            (comment "D1561 (B25 leftovers (33)): AN ITEM THAT BREAKS")
+                            (comment "IN ITS SLACK (`bl-slack-item`: a sized empty")
+                            (comment "box, or one whose content ends inside the room)")
+                            (comment "stops the row too, so a row no page holds breaks")
+                            (comment "at the room where it starts (each item a parallel")
+                            (comment "flow, css-break-3 2.1; sliced below by")
+                            (comment "`bl-stretch-cut`), not moved to the next page")
+                            (comment "first with the rest of this one left empty.")
+                            (if (and (== fwants 1) (and (== finside 0) (and (== rsplit 0) (== rspent 0))))
+                              (if (and (!= froom (lu-none)) (== (fr-at frags ff (ff-break)) (fr-complete)))
+                                (if (== (bl-slack-item boxes lines facts brk model frags links
+                                                       fbox ff froom)
+                                        1)
+                                  (set fstopped 1))))
                             (if (> fend ftall) (set ftall fend))
                             (set fj (+ fj 1)))))
                         (comment "D1531: where an item stopped in a row no page")
@@ -5847,6 +5872,14 @@
   (comment "The child a continuation starts at: its token. Only a column")
   (comment "`bl-col-split` broke has one; every other answers 0.")
   (let [^I32 k (bl-resume tokens box)]
+    (comment "D1561: A COLUMN RESUMED PAST ITS LAST ITEM (`bl-end-token`: an")
+    (comment "item of a split row that finished on an earlier page, continued")
+    (comment "past its end by `bl-row-item`) walks nothing. It answered 0 and")
+    (comment "laid every item out again, drawing them twice.")
+    (if (== k (bx-at boxes box (bf-count)))
+      (if (> k 0)
+        (if (== (bl-resumed tokens box) 1)
+          (return k))))
     (if (>= k (bx-at boxes box (bf-count)))
       (return 0))
     (return k)))
@@ -5873,6 +5906,120 @@
     (if (== pageroom (lu-none)) (return 0))
     (if (> sz pageroom) (return 1)))
   (return 0))
+
+(defn ^I32 bl-first-mono [^Cells frags ^Cells links ^Cells facts ^I32 f ^I32 y
+                          ^I32 room ^I32 fcap]
+  (comment "D1561: whether fragment `f` placed at `y`, or its first child,")
+  (comment "that child's first child and so on down -- the boxes at the top")
+  (comment "of their walks, before which no break comes -- is a REPLACED")
+  (comment "element (`af-replaced`) that crosses `room` and is no taller than")
+  (comment "`cap` (a fresh page holds it).")
+  (let [^:mut ^I32 g f
+        ^:mut ^I32 gy y
+        ^:mut ^I32 depth 0]
+    (while (< depth 64)
+      (do (let [^I32 gb (fr-at frags g (ff-box))
+                ^I32 gsize (fr-at frags g (ff-block-size))]
+            (if (== (af-at facts gb (af-replaced)) 1)
+              (if (> (+ gy gsize) room)
+                (if (<= gsize fcap)
+                  (return 1))))
+            (if (<= (fr-at frags g (ff-count)) 0) (return 0))
+            (let [^I32 l (fr-at frags g (ff-first))]
+              (set gy (+ gy (fl-at links l (fl-block-offset))))
+              (set g (fl-at links l (fl-frag)))))
+          (set depth (+ depth 1)))))
+  (return 0))
+
+(defn ^I32 bl-table-row-mono [^Cells model ^Cells facts ^Cells frags ^Cells links
+                              ^Cells cellboxes ^Cells cellfrags ^I32 row ^I32 rowroom
+                              ^I32 room ^I32 pageroom ^I32 fcap]
+  (comment "D1561: `bl-row-mono-moves` for a table row: whether a fresh row")
+  (comment "no page holds, below other content on this page, is moved whole")
+  (comment "(its parent breaks before it) rather than split, since one of its")
+  (comment "cells begins with a replaced element crossing the room that a")
+  (comment "fresh page holds (`bl-first-mono`). Split, the cell's picture was")
+  (comment "drawn to the room and its rest lost (a cell that finished is")
+  (comment "continued empty).")
+  (if (or (== room (lu-none)) (== pageroom (lu-none))) (return 0))
+  (if (>= room pageroom) (return 0))
+  (let [^:mut ^I32 si 0
+        ^I32 sn (cells-len cellboxes)]
+    (while (< si sn)
+      (do (let [^I32 scell (cells-at cellboxes si)]
+            (if (== (td-at model scell (td-row)) row)
+              (if (== (bl-first-mono frags links facts (cells-at cellfrags si) 0 rowroom fcap) 1)
+                (return 1))))
+          (set si (+ si 1)))))
+  (return 0))
+
+(defn ^I32 bl-row-mono-moves [^Cells frags ^Cells links ^Cells facts ^Cells model ^Cells kidbuf
+                              ^I32 kmark ^I32 count ^I32 ebs ^I32 rowroom ^I32 room
+                              ^I32 pageroom ^I32 frame ^I32 inside ^I32 rsplit]
+  (comment "D1561: whether a fresh row no page holds is moved whole rather")
+  (comment "than split here: one of its items is a REPLACED element (monolithic,")
+  (comment "css-break-3 4.1) that crosses the room and that a fresh page holds,")
+  (comment "and something precedes the row on this page -- a break before the")
+  (comment "row keeps the picture whole, as block flow moves one (local headless")
+  (comment "Chrome the same); at the page top the row is split as before.")
+  (if (== inside 1) (return 0))
+  (if (== rsplit 1) (return 0))
+  (if (or (== room (lu-none)) (== pageroom (lu-none))) (return 0))
+  (if (== rowroom (lu-none)) (return 0))
+  (if (>= room pageroom) (return 0))
+  (let [^:mut ^I32 j 0]
+    (while (< j count)
+      (do (let [^I32 f (cells-at kidbuf (+ kmark (* j 3)))
+                ^I32 y (- (cells-at kidbuf (+ (+ kmark (* j 3)) 2)) ebs)]
+            (if (== (bl-first-mono frags links facts f y rowroom (- pageroom frame)) 1)
+              (return 1)))
+          (set j (+ j 1)))))
+  (return 0))
+
+(defn ^I32 bl-slack-item [^Cells boxes ^Cells lines ^Cells facts ^Cells brk
+                          ^Cells model ^Cells frags ^Cells links ^I32 kb ^I32 f
+                          ^I32 left]
+  (comment "D1561: whether flex item `kb` (its unfragmented fragment `f`),")
+  (comment "crossing the room `left` below its top with no break point in its")
+  (comment "content there, breaks in the slack its size leaves below that")
+  (comment "content (css-break-3 4.1's class C point, D1216's block rule):")
+  (comment "not replaced (`af-replaced`, monolithic), `overflow` `visible`, no")
+  (comment "lines of its own, not a table, `break-inside` letting a page break")
+  (comment "through, and every in-flow child's fragment ending inside `left`.")
+  (if (<= left 0) (return 0))
+  (if (<= (fr-at frags f (ff-block-size)) left) (return 0))
+  (if (== (af-at facts kb (af-replaced)) 1) (return 0))
+  (if (!= (af-at facts kb (af-overflow)) 0) (return 0))
+  (if (> (bl-line-count lines kb) 0) (return 0))
+  (if (== (bx-at boxes kb (bf-inner)) (it-table)) (return 0))
+  (if (== (bl-inside-ok brk kb left left (bk-type-page)) 0) (return 0))
+  (let [^I32 first (fr-at frags f (ff-first))
+        ^I32 end (+ first (fr-at frags f (ff-count)))
+        ^:mut ^I32 j first]
+    (while (< j end)
+      (do (let [^I32 cf (fl-at links j (fl-frag))]
+            (if (> (+ (fl-at links j (fl-block-offset)) (fr-at frags cf (ff-block-size)))
+                   left)
+              (return 0)))
+          (set j (+ j 1)))))
+  (return 1))
+
+(defn ^I32 bl-col-slack [^Cells boxes ^Cells lines ^Cells facts ^Cells brk
+                         ^Cells model ^Cells frags ^Cells links ^I32 box ^I32 kb
+                         ^I32 f ^I32 left]
+  (comment "D1561 (B25 leftovers (1)): `bl-slack-item` for a column's item,")
+  (comment "ONLY IN A COLUMN WHOSE HEIGHT IS ITS ITEMS' (`auto`, no maximum):")
+  (comment "a definite one grows or shrinks its items, and its continuation,")
+  (comment "laid out in what is left of the height, would not give the sliced")
+  (comment "item the size its slice was cut from (a `flex: 1` item's rest is")
+  (comment "not drawn there, B25 leftovers (36)).")
+  (if (and (== (sz-is-auto (bm-at model box (bm-block-size))) 0)
+           (== (af-at facts box (af-height-auto)) 0))
+    (return 0))
+  (let [^I32 cmax (bm-block-max-of model box)]
+    (if (== (sz-is-auto cmax) 0)
+      (if (!= cmax (sz-no-max)) (return 0))))
+  (return (bl-slack-item boxes lines facts brk model frags links kb f left)))
 
 (defn ^I32 bl-col-band [^:mut ^Cells frags ^Cells links ^I32 f ^I32 y
                         ^I32 room]
@@ -6304,6 +6451,25 @@
                                               mode dir)]
                       (if (!= (fr-at frags g (ff-break)) (fr-complete))
                         (do (cells-set kidbuf at g)
+                            (if (!= reverse 0)
+                              (bl-col-keep kidbuf kmark i count)
+                              (cells-drop kidbuf (+ at 3)))
+                            (return (bl-col-child boxes kids box kb))))
+                      (comment "D1561 (B25 leftovers (1)): ONE WHOSE CONTENT ENDS")
+                      (comment "INSIDE THE ROOM breaks in the slack below it, as")
+                      (comment "block flow's sized box does (D1216; css-flexbox-1 12:")
+                      (comment "a single-line column paginates `very similarly to")
+                      (comment "block flow`): it is sliced at the room, its rest on")
+                      (comment "the next page -- unless it is monolithic (replaced,")
+                      (comment "clipping) or `break-inside` avoids the page.")
+                      (if (and (== keep 0)
+                               (== (bl-col-slack boxes lines facts brk model frags links
+                                                 box kb f (- room y))
+                                   1))
+                        (do (cells-drop frags gmark-f)
+                            (cells-drop links gmark-l)
+                            (cells-drop results gmark-r)
+                            (bl-col-band frags links f y room)
                             (if (!= reverse 0)
                               (bl-col-keep kidbuf kmark i count)
                               (cells-drop kidbuf (+ at 3)))
@@ -10470,6 +10636,7 @@
         ^:mut ^I32 tallest 0
         ^:mut ^I32 illegal 0
         ^:mut ^I32 rtl 0
+        ^I32 pagebehind (bl-page-room tokens boxes)
         ^Cells notes (new-cells)]
     (if (!= (af-at facts box (af-dir)) (wm-ltr))
       (set rtl 1))
@@ -10506,7 +10673,8 @@
         (if (and (== lastfree 1) (== bounds-floats 0))
           (if (== col (- ncol 1))
             (set croom (lu-none))))
-        (let [^I32 cf (bl-cn-column frags links results struts kidbuf boxes kids
+        (let [^I32 ctmark (cells-len tokens)
+              ^I32 cf (bl-cn-column frags links results struts kidbuf boxes kids
                                     facts cands model flts brk lines tokens intr
                                     heights box avail croom retry-room mode dir notes)
               ^I32 cstop (fr-at frags cf (ff-break))
@@ -10515,8 +10683,42 @@
               ^I32 cend (fl-count links)
               ^:mut ^I32 used 0
               ^:mut ^I32 j cfirst
-              ^:mut ^I32 r fm]
+              ^:mut ^I32 r fm
+              ^:mut ^I32 skip 0]
           (cells-drop flts fl0)
+          (comment "D1561: A LATER COLUMN THAT OVERFLOWS A PAGE-BOUND HEIGHT --")
+          (comment "a monolithic box (a replaced element, a clipping box) at its")
+          (comment "top taller than what is left of the page -- is not begun:")
+          (comment "the columns go on on the next page (css-multicol-1 8.1),")
+          (comment "whose taller column may hold the box (css-break-3 4.4: a")
+          (comment "break before it, as block flow moves it; local headless")
+          (comment "Chrome the same). It overflowed the page and was lost until")
+          (comment "D1561. The first column keeps it (something must be placed in")
+          (comment "a fragmentainer), and so does a later column whose box no")
+          (comment "fresh page holds either (moving it gains nothing); a height")
+          (comment "the author's `height` bounds (`hown`) or no page behind keeps")
+          (comment "the old overflow.")
+          (if (> col 0)
+            (if (and (!= croom (lu-none)) (and (!= pagebehind (lu-none)) (!= h hown)))
+              (let [^:mut ^I32 cused 0
+                    ^:mut ^I32 cj cfirst]
+                (while (< cj cend)
+                  (do (let [^I32 cjf (fl-at links cj (fl-frag))
+                            ^I32 cjb (+ (fl-at links cj (fl-block-offset))
+                                        (fr-at frags cjf (ff-block-size)))]
+                        (if (> cjb cused) (set cused cjb)))
+                      (set cj (+ cj 1))))
+                (if (and (> cused croom) (<= cused pagebehind))
+                  (do (cells-drop links (* cfirst (fl-stride)))
+                      (cells-drop frags (* fm (fr-stride)))
+                      (if (> (cells-len results) (* fm (br-stride)))
+                        (cells-drop results (* fm (br-stride))))
+                      (bl-tok-undo tokens ctmark)
+                      (cells-drop notes 0)
+                      (set skip 1)
+                      (set going 0)
+                      (set j cend)
+                      (set r (+ cf 1)))))))
           (comment "A COLUMN THAT HOLDS ONLY EMPTY BOXES BEFORE THE CONTENT RUNS")
           (comment "OUT (D1259) -- an empty block or white space, and the")
           (comment "paragraph after it pushed whole to the next column, or a")
@@ -10528,6 +10730,7 @@
           (comment "one no legal break fits, as `illegal` says.")
           (let [^:mut ^I32 lk cfirst
                 ^:mut ^I32 empty 1]
+            (if (== skip 1) (set empty 0))
             (while (and (== empty 1) (< lk cend))
               (do (if (> (fr-at frags (fl-at links lk (fl-frag)) (ff-block-size)) 0)
                     (set empty 0))
@@ -10592,10 +10795,11 @@
                         (if (!= (cells-at tokens rc) rv)
                           (bl-tok-set tokens rc rv))))))
                 (set r (+ r 1))))
-          (cells-drop links (* cfirst (fl-stride)))
-          (cells-drop frags (* cf (fr-stride)))
-          (if (> (cells-len results) (* cf (br-stride)))
-            (cells-drop results (* cf (br-stride))))
+          (if (== skip 0)
+            (do (cells-drop links (* cfirst (fl-stride)))
+                (cells-drop frags (* cf (fr-stride)))
+                (if (> (cells-len results) (* cf (br-stride)))
+                  (cells-drop results (* cf (br-stride))))))
           (comment "AND ITS FOOTNOTES' BODIES AT ITS FOOT (SPEC 12.2).")
           (if (> (cells-len notes) 0)
             (let [^I32 navail (bl-walk-avail model tokens boxes box cisize)]
@@ -10607,8 +10811,9 @@
           (if (!= croom (lu-none))
             (if (> used croom)
               (set overflow 1)))
-          (set col (+ col 1))
-          (if (== cstop (fr-complete))
+          (if (== skip 0)
+            (set col (+ col 1)))
+          (if (and (== skip 0) (== cstop (fr-complete)))
             (do (set exhausted 1)
                 (set going 0)))
           (if (== going 1)
@@ -11641,7 +11846,11 @@
        (if (== carry 0)
         (let [^I32 tframe (+ (bl-table-frame-of model brk box rh head-count body-end nr sy tfirst 0) sy)
               ^I32 hmax (bl-room-less room tframe)]
-          (if (>= (+ inside (bl-split-wants (cells-at rh from) room page-room tframe)) 1)
+          (if (>= (+ inside (* (bl-split-wants (cells-at rh from) room page-room tframe)
+                               (- 1 (bl-table-row-mono model facts frags links cellboxes
+                                                       cellfrags from hmax room page-room
+                                                       (- page-room tframe)))))
+                  1)
             (if (or (== room (lu-none)) (> hmax 0))
               (do
                 (let [^I32 tans (bl-table-split frags links results struts kidbuf boxes
@@ -11717,7 +11926,13 @@
                     (let [^I32 toff (+ (bl-table-span rh from (- stop from) sy) sy)
                           ^I32 hmax2 (- room (+ tframe3 toff))]
                       (comment "D1350: and a band of spanned rows the same way.")
-                      (if (> hmax2 0)
+                      (comment "D1561: not a row that begins a cell with a")
+                      (comment "picture a fresh page holds (`bl-table-row-mono`).")
+                      (if (and (> hmax2 0)
+                               (== (bl-table-row-mono model facts frags links cellboxes
+                                                      cellfrags stop hmax2 room page-room
+                                                      (- page-room tframe2))
+                                   0))
                         (if (== tbend (+ stop 1))
                           (let [^I32 tans2 (bl-table-split frags links results struts kidbuf
                                                            boxes kids facts cands model flts

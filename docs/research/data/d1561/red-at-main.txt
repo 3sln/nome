@@ -1,0 +1,93 @@
+    D1527 (control) an auto-height row no page holds: since D1561 its sized item stops the row at the room (each item sliced there, the same picture)
+      want "2 p0 [B0,0,3200,22400 R3200,0,3200,12800] p1 [B0,-12800,3200,22400 R3200,0,3200,9600 G10513]"
+      got  "2 p0 [B0,0,3200,22400 R3200,0,3200,22400] p1 [B0,-12800,3200,22400 R3200,-12800,3200,22400 G10513]"
+    D1555 a column's order-moved item takes the first page, the source-first one after it (since D1561 sliced in its slack 100px + 50px, as Chrome)
+      want "2 p0 [R0,0,25600,6400 Y0,6400,25600,6400] p1 [Y0,0,25600,3200]"
+      got  "2 p0 [R0,0,25600,6400] p1 [Y0,0,25600,9600]"
+    D1557 a flex column past the page: the absolute child stays at its top on page one (Chrome the same; the yellow item sliced 50px + 50px in its slack since D1561, as Chrome)
+      want "2 p0 [B0,0,25600,9600 Y0,9600,25600,3200 R0,0,3200,640] p1 [Y0,0,25600,3200]"
+      got  "2 p0 [B0,0,25600,9600 R0,0,3200,640] p1 [Y0,0,25600,6400]"
+    D1561 a block image a fresh page holds moves there whole
+      want "2 p0 [B0,0,25600,9600] p1 [Y0,0,6400,6400]"
+      got  "2 p0 [B0,0,25600,9600 Y0,9600,6400,3200] p1 [Y0,0,6400,3200]"
+    D1561 with its padding and border
+      want "2 p0 [B0,0,25600,9600] p1 [Y0,0,6400,6720 R0,6400,6400,320]"
+      got  "2 p0 [B0,0,25600,9600 Y0,9600,6400,3200] p1 [Y0,0,6400,3520 R0,3200,6400,320]"
+    D1561 sized by its ratio
+      want "2 p0 [B0,0,25600,9600] p1 [Y0,0,6400,6400]"
+      got  "2 p0 [B0,0,25600,9600 Y0,9600,6400,3200] p1 [Y0,0,6400,3200]"
+    D1561 with break-inside:auto said
+      want "2 p0 [B0,0,25600,9600] p1 [Y0,0,6400,6400]"
+      got  "2 p0 [B0,0,25600,9600 Y0,9600,6400,3200] p1 [Y0,0,6400,3200]"
+    D1561 its sized parent moves with it
+      want "2 p0 [B0,0,25600,9600] p1 [R0,0,25600,6400 Y0,0,6400,6400]"
+      got  "2 p0 [B0,0,25600,9600 R0,9600,25600,3200 Y0,9600,6400,3200] p1 [R0,0,25600,3200 Y0,0,6400,3200]"
+    D1561 an inline svg root
+      want "2 p0 [B0,0,25600,9600] p1 [Y0,0,6400,6400]"
+      got  "2 p0 [B0,0,25600,9600 Y0,9600,6400,3200] p1 [Y0,0,6400,3200]"
+    D1561 an iframe
+      want "2 p0 [B0,0,25600,9600] p1 [Y0,0,6400,6400]"
+      got  "2 p0 [B0,0,25600,9600 Y0,9600,6400,3200] p1 [Y0,0,6400,3200]"
+    D1561 an embed
+      want "2 p0 [B0,0,25600,9600] p1 [Y0,0,6400,6400]"
+      got  "2 p0 [B0,0,25600,9600 Y0,9600,6400,3200] p1 [Y0,0,6400,3200]"
+    D1561 a video
+      want "2 p0 [B0,0,25600,9600] p1 [Y0,0,6400,6400]"
+      got  "2 p0 [B0,0,25600,9600 Y0,9600,6400,3200] p1 [Y0,0,6400,3200]"
+    D1561 an image taller than a page is moved, then sliced (it was sliced where it starts)
+      want "3 p0 [B0,0,25600,9600] p1 [Y0,0,6400,12800] p2 [Y0,0,6400,6400]"
+      got  "3 p0 [B0,0,25600,9600 Y0,9600,6400,3200] p1 [Y0,0,6400,12800] p2 [Y0,0,6400,3200]"
+    D1561 an image item of a flex column moves whole, drawn once
+      want "2 p0 [B0,0,25600,9600] p1 [Y0,0,6400,6400]"
+      got  "2 p0 [B0,0,25600,9600 Y0,9600,6400,3200] p1 [Y0,0,6400,6400]"
+    D1561 and after another item
+      want "2 p0 [B0,0,25600,9600 R0,9600,25600,640] p1 [Y0,0,6400,6400]"
+      got  "2 p0 [B0,0,25600,9600 R0,9600,25600,640 Y0,10240,6400,2560] p1 [Y0,0,6400,6400]"
+    D1561 an image in a multicol column moves with the columns to the next page
+      want "2 p0 [B0,0,25600,9600 R0,9600,12800,1920] p1 [Y0,0,6400,6400]"
+      got  "2 p0 [B0,0,25600,9600 R0,9600,12800,1920 Y0,11520,6400,1280 Y12800,9600,6400,3200] p1 [Y0,0,6400,960 Y12800,0,6400,960]"
+    D1561 and a clipping box there (it overflowed the page, lost; Chrome slices it)
+      want "2 p0 [B0,0,25600,9600 R0,9600,12800,1920] p1 [Y0,0,6400,6400]"
+      got  "1 p0 [B0,0,25600,9600 R0,9600,12800,1920 Y12800,9600,6400,3200]"
+    D1561 an image goes to the next column of a fixed-height multicol
+      want "1 p0 [R0,0,12800,6400 Y12800,0,6400,6400]"
+      got  "1 p0 [R0,0,12800,6400 Y0,6400,6400,3200 Y12800,0,6400,3200]"
+    D1561 a column's later sized item breaks in its slack
+      want "2 p0 [B0,0,25600,9600 R0,9600,25600,640 Y0,10240,25600,2560] p1 [Y0,0,25600,3840]"
+      got  "2 p0 [B0,0,25600,9600 R0,9600,25600,640] p1 [Y0,0,25600,6400]"
+    D1561 and its first
+      want "2 p0 [B0,0,25600,9600 Y0,9600,25600,3200] p1 [Y0,0,25600,3200]"
+      got  "2 p0 [B0,0,25600,9600] p1 [Y0,0,25600,6400]"
+    D1561 with content ending inside the room
+      want "2 p0 [B0,0,25600,9600 R0,9600,25600,640 Y0,10240,25600,2560 K0,10240,25600,1280] p1 [Y0,0,25600,3840]"
+      got  "2 p0 [B0,0,25600,9600 R0,9600,25600,640] p1 [Y0,0,25600,6400 K0,0,25600,1280]"
+    D1561 its end border on its last fragment, the item after it below
+      want "2 p0 [B0,0,25600,9600 R0,9600,25600,640 Y0,10240,25600,2560] p1 [Y0,0,25600,3840 K0,2560,25600,1280 R0,3840,25600,640]"
+      got  "2 p0 [B0,0,25600,9600 R0,9600,25600,640] p1 [Y0,0,25600,6400 K0,5120,25600,1280 R0,6400,25600,640]"
+    D1561 a row no page holds of a sized item breaks where it starts
+      want "2 p0 [R0,0,25600,3200 B0,3200,3200,9600] p1 [B0,0,3200,9600]"
+      got  "3 p0 [R0,0,25600,3200] p1 [B0,0,3200,12800] p2 [B0,0,3200,6400]"
+    D1561 two sized items
+      want "2 p0 [R0,0,25600,3200 B0,3200,3200,9600 Y3200,3200,3200,9600] p1 [B0,0,3200,9600 Y3200,0,3200,6400]"
+      got  "3 p0 [R0,0,25600,3200] p1 [B0,0,3200,12800 Y3200,0,3200,12800] p2 [B0,0,3200,6400 Y3200,0,3200,3200]"
+    D1561 one with content
+      want "2 p0 [R0,0,25600,3200 B0,3200,3200,9600 K0,3200,3200,1280] p1 [B0,0,3200,9600]"
+      got  "3 p0 [R0,0,25600,3200] p1 [B0,0,3200,12800 K0,0,3200,1280] p2 [B0,0,3200,6400]"
+    D1561 beside a stretched item holding a percentage
+      want "2 p0 [R0,0,25600,3200 B0,3200,3200,9600 Y3200,3200,3200,9600] p1 [B0,0,3200,9600]"
+      got  "3 p0 [R0,0,25600,3200] p1 [B0,0,3200,12800 Y3200,0,3200,9600] p2 [B0,0,3200,6400]"
+    D1561 one beginning with a picture a fresh page holds moves whole
+      want "3 p0 [R0,0,25600,3200] p1 [B0,0,3200,12800 Y3200,0,3200,11520] p2 [B0,0,3200,6400]"
+      got  "2 p0 [R0,0,25600,3200 B0,3200,3200,9600 Y3200,3200,3200,9600] p1 [B0,0,3200,9600 Y3200,0,3200,1920]"
+    D1561 and one whose column item does
+      want "3 p0 [R0,0,25600,3200] p1 [B0,0,3200,12800 Y3200,0,3200,11520] p2 [B0,0,3200,6400]"
+      got  "2 p0 [R0,0,25600,3200 B0,3200,3200,9600 Y3200,3200,3200,9600] p1 [B0,0,3200,9600 Y3200,0,3200,3200]"
+    D1561 a table row whose cell does
+      want "3 p0 [R0,0,25600,3200 K0,3200,3200,1280] p1 [B0,0,3200,12800 Y3200,0,3200,9600] p2 [B0,0,3200,6400]"
+      got  "2 p0 [R0,0,25600,3200 K0,3200,3200,1280 B0,4480,3200,8320 Y3200,4480,3200,8320] p1 [B0,0,3200,10880 Y3200,0,3200,1280]"
+    D1561 a column item that finished on page one is not drawn again
+      want "2 p0 [B0,0,6400,9600 B0,9600,6400,3200 Y6400,0,3200,3200] p1 [B0,0,6400,6400]"
+      got  "2 p0 [B0,0,6400,9600 B0,9600,6400,3200 Y6400,0,3200,3200] p1 [B0,0,6400,6400 Y6400,0,3200,3200]"
+  engine: 9 of 39 (23.1%)
+exit status 1
+rc=1

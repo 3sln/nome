@@ -3294,6 +3294,14 @@ pub(crate) fn bl_size_box(boxes: &mut crate::port::Cells, lines: &mut crate::por
     if bl_flows(boxes, facts, model, r#box) == 0 {
         return 0;
     }
+    // NOR A REPLACED ELEMENT (D1561): css-break-3 4.1 makes it
+    // monolithic, with no break point in it, so one a fresh page holds
+    // moves there whole (Chrome the same); one no page holds is
+    // sliced (D1296). Its box is an empty `flow-root`, which `bl-flows`
+    // lets carry its size since D1523.
+    if af_at(facts, r#box, af_replaced()) == 1 {
+        return 0;
+    }
     if sz_is_auto(bm_at(model, r#box, bm_block_size())) == 1 {
         if bm_at(model, r#box, bm_min_block()) <= 0 {
             return 0;
@@ -4770,7 +4778,7 @@ pub(crate) fn bl_flex_row(mut frags: &mut crate::port::Cells, mut links: &mut cr
                 if (frowroom == lu_none()) || (frowroom > 0) {
                     let fedge: i32 = bl_row_end_edge(boxes, lines, facts, model, brk, tokens, r#box, room, cursor, own, finside, rsplit);
                     let fcut: i32 = bl_row_edge_cut(cursor, fedge, room, pageroom, fframe);
-                    let fwants: i32 = bl_split_or_cut(cursor, room, pageroom, fframe, fcut);
+                    let fwants: i32 = bl_split_or_cut(cursor, room, pageroom, fframe, fcut) * (1 - bl_row_mono_moves(frags, links, facts, model, kidbuf, kmark, count, ebs, frowroom, room, pageroom, fframe, finside, rsplit));
                     let fonly: i32 = bl_row_forced_wants(boxes, kids, facts, brk, model, frags, kidbuf, kmark, count, -1, room, pageroom, finside, fwants);
                     let fpass: i32 = crate::port::cells_len(tokens);
                     if (((finside + fwants) + fonly) + rsplit) >= 1 {
@@ -4828,6 +4836,21 @@ pub(crate) fn bl_flex_row(mut frags: &mut crate::port::Cells, mut links: &mut cr
                             crate::port::cells_set(kidbuf, kmark + (fj * 3), ff);
                             if bl_row_stops(frags, ff) == 1 {
                                 fstopped = 1;
+                            }
+                            // D1561 (B25 leftovers (33)): AN ITEM THAT BREAKS
+                            // IN ITS SLACK (`bl-slack-item`: a sized empty
+                            // box, or one whose content ends inside the room)
+                            // stops the row too, so a row no page holds breaks
+                            // at the room where it starts (each item a parallel
+                            // flow, css-break-3 2.1; sliced below by
+                            // `bl-stretch-cut`), not moved to the next page
+                            // first with the rest of this one left empty.
+                            if (fwants == 1) && ((finside == 0) && ((rsplit == 0) && (rspent == 0))) {
+                                if (froom != lu_none()) && (fr_at(frags, ff, ff_break()) == fr_complete()) {
+                                    if bl_slack_item(boxes, lines, facts, brk, model, frags, links, fbox, ff, froom) == 1 {
+                                        fstopped = 1;
+                                    }
+                                }
                             }
                             if fend > ftall {
                                 ftall = fend;
@@ -5627,6 +5650,17 @@ pub(crate) fn bl_col_resume(tokens: &mut crate::port::Cells, boxes: &mut crate::
     // The child a continuation starts at: its token. Only a column
     // `bl-col-split` broke has one; every other answers 0.
     let k: i32 = bl_resume(tokens, r#box);
+    // D1561: A COLUMN RESUMED PAST ITS LAST ITEM (`bl-end-token`: an
+    // item of a split row that finished on an earlier page, continued
+    // past its end by `bl-row-item`) walks nothing. It answered 0 and
+    // laid every item out again, drawing them twice.
+    if k == bx_at(boxes, r#box, bf_count()) {
+        if k > 0 {
+            if bl_resumed(tokens, r#box) == 1 {
+                return k;
+            }
+        }
+    }
     if k >= bx_at(boxes, r#box, bf_count()) {
         return 0;
     }
@@ -5660,6 +5694,154 @@ pub(crate) fn bl_col_slices(tokens: &mut crate::port::Cells, boxes: &mut crate::
         return 1;
     }
     return 0;
+}
+pub(crate) fn bl_first_mono(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, facts: &mut crate::port::Cells, f: i32, y: i32, room: i32, fcap: i32) -> i32 {
+    // D1561: whether fragment `f` placed at `y`, or its first child,
+    // that child's first child and so on down -- the boxes at the top
+    // of their walks, before which no break comes -- is a REPLACED
+    // element (`af-replaced`) that crosses `room` and is no taller than
+    // `cap` (a fresh page holds it).
+    let mut g: i32 = f;
+    let mut gy: i32 = y;
+    let mut depth: i32 = 0;
+    while depth < 64 {
+        let gb: i32 = fr_at(frags, g, ff_box());
+        let gsize: i32 = fr_at(frags, g, ff_block_size());
+        if af_at(facts, gb, af_replaced()) == 1 {
+            if (gy + gsize) > room {
+                if gsize <= fcap {
+                    return 1;
+                }
+            }
+        }
+        if fr_at(frags, g, ff_count()) <= 0 {
+            return 0;
+        }
+        let l: i32 = fr_at(frags, g, ff_first());
+        gy += fl_at(links, l, fl_block_offset());
+        g = fl_at(links, l, fl_frag());
+        depth += 1;
+    }
+    return 0;
+}
+pub(crate) fn bl_table_row_mono(model: &mut crate::port::Cells, facts: &mut crate::port::Cells, frags: &mut crate::port::Cells, links: &mut crate::port::Cells, cellboxes: &mut crate::port::Cells, cellfrags: &mut crate::port::Cells, row: i32, rowroom: i32, room: i32, pageroom: i32, fcap: i32) -> i32 {
+    // D1561: `bl-row-mono-moves` for a table row: whether a fresh row
+    // no page holds, below other content on this page, is moved whole
+    // (its parent breaks before it) rather than split, since one of its
+    // cells begins with a replaced element crossing the room that a
+    // fresh page holds (`bl-first-mono`). Split, the cell's picture was
+    // drawn to the room and its rest lost (a cell that finished is
+    // continued empty).
+    if (room == lu_none()) || (pageroom == lu_none()) {
+        return 0;
+    }
+    if room >= pageroom {
+        return 0;
+    }
+    let mut si: i32 = 0;
+    let sn: i32 = crate::port::cells_len(cellboxes);
+    while si < sn {
+        let scell: i32 = crate::port::cells_at(cellboxes, si);
+        if td_at(model, scell, td_row()) == row {
+            if bl_first_mono(frags, links, facts, crate::port::cells_at(cellfrags, si), 0, rowroom, fcap) == 1 {
+                return 1;
+            }
+        }
+        si += 1;
+    }
+    return 0;
+}
+pub(crate) fn bl_row_mono_moves(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, kidbuf: &mut crate::port::Cells, kmark: i32, count: i32, ebs: i32, rowroom: i32, room: i32, pageroom: i32, frame: i32, inside: i32, rsplit: i32) -> i32 {
+    // D1561: whether a fresh row no page holds is moved whole rather
+    // than split here: one of its items is a REPLACED element (monolithic,
+    // css-break-3 4.1) that crosses the room and that a fresh page holds,
+    // and something precedes the row on this page -- a break before the
+    // row keeps the picture whole, as block flow moves one (local headless
+    // Chrome the same); at the page top the row is split as before.
+    if inside == 1 {
+        return 0;
+    }
+    if rsplit == 1 {
+        return 0;
+    }
+    if (room == lu_none()) || (pageroom == lu_none()) {
+        return 0;
+    }
+    if rowroom == lu_none() {
+        return 0;
+    }
+    if room >= pageroom {
+        return 0;
+    }
+    let mut j: i32 = 0;
+    while j < count {
+        let f: i32 = crate::port::cells_at(kidbuf, kmark + (j * 3));
+        let y: i32 = crate::port::cells_at(kidbuf, (kmark + (j * 3)) + 2) - ebs;
+        if bl_first_mono(frags, links, facts, f, y, rowroom, pageroom - frame) == 1 {
+            return 1;
+        }
+        j += 1;
+    }
+    return 0;
+}
+pub(crate) fn bl_slack_item(boxes: &mut crate::port::Cells, lines: &mut crate::port::Cells, facts: &mut crate::port::Cells, brk: &mut crate::port::Cells, model: &mut crate::port::Cells, frags: &mut crate::port::Cells, links: &mut crate::port::Cells, kb: i32, f: i32, left: i32) -> i32 {
+    // D1561: whether flex item `kb` (its unfragmented fragment `f`),
+    // crossing the room `left` below its top with no break point in its
+    // content there, breaks in the slack its size leaves below that
+    // content (css-break-3 4.1's class C point, D1216's block rule):
+    // not replaced (`af-replaced`, monolithic), `overflow` `visible`, no
+    // lines of its own, not a table, `break-inside` letting a page break
+    // through, and every in-flow child's fragment ending inside `left`.
+    if left <= 0 {
+        return 0;
+    }
+    if fr_at(frags, f, ff_block_size()) <= left {
+        return 0;
+    }
+    if af_at(facts, kb, af_replaced()) == 1 {
+        return 0;
+    }
+    if af_at(facts, kb, af_overflow()) != 0 {
+        return 0;
+    }
+    if bl_line_count(lines, kb) > 0 {
+        return 0;
+    }
+    if bx_at(boxes, kb, bf_inner()) == it_table() {
+        return 0;
+    }
+    if bl_inside_ok(brk, kb, left, left, bk_type_page()) == 0 {
+        return 0;
+    }
+    let first: i32 = fr_at(frags, f, ff_first());
+    let end: i32 = first + fr_at(frags, f, ff_count());
+    let mut j: i32 = first;
+    while j < end {
+        let cf: i32 = fl_at(links, j, fl_frag());
+        if (fl_at(links, j, fl_block_offset()) + fr_at(frags, cf, ff_block_size())) > left {
+            return 0;
+        }
+        j += 1;
+    }
+    return 1;
+}
+pub(crate) fn bl_col_slack(boxes: &mut crate::port::Cells, lines: &mut crate::port::Cells, facts: &mut crate::port::Cells, brk: &mut crate::port::Cells, model: &mut crate::port::Cells, frags: &mut crate::port::Cells, links: &mut crate::port::Cells, r#box: i32, kb: i32, f: i32, left: i32) -> i32 {
+    // D1561 (B25 leftovers (1)): `bl-slack-item` for a column's item,
+    // ONLY IN A COLUMN WHOSE HEIGHT IS ITS ITEMS' (`auto`, no maximum):
+    // a definite one grows or shrinks its items, and its continuation,
+    // laid out in what is left of the height, would not give the sliced
+    // item the size its slice was cut from (a `flex: 1` item's rest is
+    // not drawn there, B25 leftovers (36)).
+    if (sz_is_auto(bm_at(model, r#box, bm_block_size())) == 0) && (af_at(facts, r#box, af_height_auto()) == 0) {
+        return 0;
+    }
+    let cmax: i32 = bm_block_max_of(model, r#box);
+    if sz_is_auto(cmax) == 0 {
+        if cmax != sz_no_max() {
+            return 0;
+        }
+    }
+    return bl_slack_item(boxes, lines, facts, brk, model, frags, links, kb, f, left);
 }
 pub(crate) fn bl_col_band(mut frags: &mut crate::port::Cells, links: &mut crate::port::Cells, f: i32, y: i32, room: i32) -> i32 {
     // D1351: item fragment `f`, placed at `y` in a column whose room is
@@ -6079,6 +6261,25 @@ pub(crate) fn bl_col_split(mut frags: &mut crate::port::Cells, mut links: &mut c
             let g: i32 = bl_isolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kb, inner, room - y, -1, bk_type_page(), mode, dir);
             if fr_at(frags, g, ff_break()) != fr_complete() {
                 crate::port::cells_set(kidbuf, at, g);
+                if reverse != 0 {
+                    bl_col_keep(kidbuf, kmark, i, count);
+                } else {
+                    crate::port::cells_drop(kidbuf, at + 3);
+                }
+                return bl_col_child(boxes, kids, r#box, kb);
+            }
+            // D1561 (B25 leftovers (1)): ONE WHOSE CONTENT ENDS
+            // INSIDE THE ROOM breaks in the slack below it, as
+            // block flow's sized box does (D1216; css-flexbox-1 12:
+            // a single-line column paginates `very similarly to
+            // block flow`): it is sliced at the room, its rest on
+            // the next page -- unless it is monolithic (replaced,
+            // clipping) or `break-inside` avoids the page.
+            if (keep == 0) && (bl_col_slack(boxes, lines, facts, brk, model, frags, links, r#box, kb, f, room - y) == 1) {
+                crate::port::cells_drop(frags, gmark_f);
+                crate::port::cells_drop(links, gmark_l);
+                crate::port::cells_drop(results, gmark_r);
+                bl_col_band(frags, links, f, y, room);
                 if reverse != 0 {
                     bl_col_keep(kidbuf, kmark, i, count);
                 } else {
@@ -10295,6 +10496,7 @@ pub(crate) fn bl_mc_run(mut frags: &mut crate::port::Cells, mut links: &mut crat
     let mut tallest: i32 = 0;
     let mut illegal: i32 = 0;
     let mut rtl: i32 = 0;
+    let pagebehind: i32 = bl_page_room(tokens, boxes);
     let notes: &mut crate::port::Cells = &mut crate::port::Cells::new();
     if af_at(facts, r#box, af_dir()) != wm_ltr() {
         rtl = 1;
@@ -10339,6 +10541,7 @@ pub(crate) fn bl_mc_run(mut frags: &mut crate::port::Cells, mut links: &mut crat
                 croom = lu_none();
             }
         }
+        let ctmark: i32 = crate::port::cells_len(tokens);
         let cf: i32 = bl_cn_column(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, croom, retry_room, mode, dir, notes);
         let cstop: i32 = fr_at(frags, cf, ff_break());
         let cisize: i32 = fr_at(frags, cf, ff_inline_size());
@@ -10347,7 +10550,47 @@ pub(crate) fn bl_mc_run(mut frags: &mut crate::port::Cells, mut links: &mut crat
         let mut used: i32 = 0;
         let mut j: i32 = cfirst;
         let mut r: i32 = fm;
+        let mut skip: i32 = 0;
         crate::port::cells_drop(flts, fl0);
+        // D1561: A LATER COLUMN THAT OVERFLOWS A PAGE-BOUND HEIGHT --
+        // a monolithic box (a replaced element, a clipping box) at its
+        // top taller than what is left of the page -- is not begun:
+        // the columns go on on the next page (css-multicol-1 8.1),
+        // whose taller column may hold the box (css-break-3 4.4: a
+        // break before it, as block flow moves it; local headless
+        // Chrome the same). It overflowed the page and was lost until
+        // D1561. The first column keeps it (something must be placed in
+        // a fragmentainer), and so does a later column whose box no
+        // fresh page holds either (moving it gains nothing); a height
+        // the author's `height` bounds (`hown`) or no page behind keeps
+        // the old overflow.
+        if col > 0 {
+            if (croom != lu_none()) && ((pagebehind != lu_none()) && (h != hown)) {
+                let mut cused: i32 = 0;
+                let mut cj: i32 = cfirst;
+                while cj < cend {
+                    let cjf: i32 = fl_at(links, cj, fl_frag());
+                    let cjb: i32 = fl_at(links, cj, fl_block_offset()) + fr_at(frags, cjf, ff_block_size());
+                    if cjb > cused {
+                        cused = cjb;
+                    }
+                    cj += 1;
+                }
+                if (cused > croom) && (cused <= pagebehind) {
+                    crate::port::cells_drop(links, cfirst * fl_stride());
+                    crate::port::cells_drop(frags, fm * fr_stride());
+                    if crate::port::cells_len(results) > (fm * br_stride()) {
+                        crate::port::cells_drop(results, fm * br_stride());
+                    }
+                    bl_tok_undo(tokens, ctmark);
+                    crate::port::cells_drop(notes, 0);
+                    skip = 1;
+                    going = 0;
+                    j = cend;
+                    r = cf + 1;
+                }
+            }
+        }
         // A COLUMN THAT HOLDS ONLY EMPTY BOXES BEFORE THE CONTENT RUNS
         // OUT (D1259) -- an empty block or white space, and the
         // paragraph after it pushed whole to the next column, or a
@@ -10359,6 +10602,9 @@ pub(crate) fn bl_mc_run(mut frags: &mut crate::port::Cells, mut links: &mut crat
         // one no legal break fits, as `illegal` says.
         let mut lk: i32 = cfirst;
         let mut empty: i32 = 1;
+        if skip == 1 {
+            empty = 0;
+        }
         while (empty == 1) && (lk < cend) {
             if fr_at(frags, fl_at(links, lk, fl_frag()), ff_block_size()) > 0 {
                 empty = 0;
@@ -10438,10 +10684,12 @@ pub(crate) fn bl_mc_run(mut frags: &mut crate::port::Cells, mut links: &mut crat
             }
             r += 1;
         }
-        crate::port::cells_drop(links, cfirst * fl_stride());
-        crate::port::cells_drop(frags, cf * fr_stride());
-        if crate::port::cells_len(results) > (cf * br_stride()) {
-            crate::port::cells_drop(results, cf * br_stride());
+        if skip == 0 {
+            crate::port::cells_drop(links, cfirst * fl_stride());
+            crate::port::cells_drop(frags, cf * fr_stride());
+            if crate::port::cells_len(results) > (cf * br_stride()) {
+                crate::port::cells_drop(results, cf * br_stride());
+            }
         }
         // AND ITS FOOTNOTES' BODIES AT ITS FOOT (SPEC 12.2).
         if crate::port::cells_len(notes) > 0 {
@@ -10456,8 +10704,10 @@ pub(crate) fn bl_mc_run(mut frags: &mut crate::port::Cells, mut links: &mut crat
                 overflow = 1;
             }
         }
-        col += 1;
-        if cstop == fr_complete() {
+        if skip == 0 {
+            col += 1;
+        }
+        if (skip == 0) && (cstop == fr_complete()) {
             exhausted = 1;
             going = 0;
         }
@@ -11627,7 +11877,7 @@ pub(crate) fn bl_table(mut frags: &mut crate::port::Cells, mut links: &mut crate
             if carry == 0 {
                 let tframe: i32 = bl_table_frame_of(model, brk, r#box, rh, head_count, body_end, nr, sy, tfirst, 0) + sy;
                 let hmax: i32 = bl_room_less(room, tframe);
-                if (inside + bl_split_wants(crate::port::cells_at(rh, from), room, page_room, tframe)) >= 1 {
+                if (inside + (bl_split_wants(crate::port::cells_at(rh, from), room, page_room, tframe) * (1 - bl_table_row_mono(model, facts, frags, links, cellboxes, cellfrags, from, hmax, room, page_room, page_room - tframe)))) >= 1 {
                     if (room == lu_none()) || (hmax > 0) {
                         let tans: i32 = bl_table_split(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, cellboxes, cellfrags, from, hmax, inside, mode, dir);
                         splitstop = tans % 2;
@@ -11711,7 +11961,9 @@ pub(crate) fn bl_table(mut frags: &mut crate::port::Cells, mut links: &mut crate
                                 let toff: i32 = bl_table_span(rh, from, stop - from, sy) + sy;
                                 let hmax2: i32 = room - (tframe3 + toff);
                                 // D1350: and a band of spanned rows the same way.
-                                if hmax2 > 0 {
+                                // D1561: not a row that begins a cell with a
+                                // picture a fresh page holds (`bl-table-row-mono`).
+                                if (hmax2 > 0) && (bl_table_row_mono(model, facts, frags, links, cellboxes, cellfrags, stop, hmax2, room, page_room, page_room - tframe2) == 0) {
                                     if tbend == (stop + 1) {
                                         let tans2: i32 = bl_table_split(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, cellboxes, cellfrags, stop, hmax2, 0, mode, dir);
                                         splitstop = tans2 % 2;

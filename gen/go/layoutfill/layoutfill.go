@@ -979,6 +979,29 @@ func loRowEl(nodes *port.Cells, present *port.Cells, imgs *port.Cells, wmd *port
 	return pel
 }
 
+func loReplaced(nodes *port.Cells, imgs *port.Cells, el int32) int32 {
+	// D1561: whether element `el`'s box is a replaced element's (see
+	// `af-replaced`).
+	if el < 0 {
+		return 0
+	}
+	if paintfill.PfImageWidth(imgs, el) >= 0 {
+		return 1
+	}
+	if dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement() {
+		if svginline.SlRoot(nodes, el) == 1 {
+			return 1
+		}
+		if dom.NodeAt(nodes, el, dom.NfNs()) == dom.NsHtml() {
+			var tag int32 = dom.NodeAt(nodes, el, dom.NfTag())
+			if (tag == tags.TagIframe()) || ((tag == tags.TagEmbed()) || (tag == tags.TagVideo())) {
+				return 1
+			}
+		}
+	}
+	return 0
+}
+
 func loFactsRow(boxes *port.Cells, nodes *port.Cells, source *port.Cells, present *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, imgs *port.Cells, wmd *port.Cells, names *port.Cells, text *port.Cells, toks *port.Cells, b int32, el int32, isroot int32, root int32, facts *port.Cells, model *port.Cells) int32 {
 	sourceV := source.V
 	// One element's (or text node's) facts and model row; see
@@ -1412,6 +1435,15 @@ func loFactsRow(boxes *port.Cells, nodes *port.Cells, source *port.Cells, presen
 	}
 	var frow int32 = adjoin.AfPush(facts, flow, block, bfc, topEdge, bottomEdge, hauto, hzero, 1, 0, 0, isroot, clear)
 	adjoin.AfSet(facts, frow, adjoin.AfDir(), LoDir(wmd, el))
+	// D1561: a REPLACED element's box (`af-replaced`), which
+	// css-break-3 4.1 makes monolithic: a picture (`imgs`), an
+	// inline `<svg>` root, or an `iframe`, `embed` or `video`,
+	// replaced whatever they show (HTML 15.4.1). Not a `canvas`
+	// (nome runs no script: its fallback is its children) nor a
+	// form control (a widget, not replaced).
+	if loReplaced(nodes, imgs, el) == 1 {
+		adjoin.AfSet(facts, frow, adjoin.AfReplaced(), 1)
+	}
 	// D1523: the used `overflow` layout reads (`af-overflow`):
 	// a scroll container, a box that clips, or `visible` -- the
 	// root's is the viewport's and a propagated body's went there.

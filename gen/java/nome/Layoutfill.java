@@ -905,6 +905,28 @@ public final class Layoutfill {
         }
         return pel;
     }
+    public static int loReplaced(nome.Port.Cells nodes, nome.Port.Cells imgs, int el) {
+        // D1561: whether element `el`'s box is a replaced element's (see
+        // `af-replaced`).
+        if (el < 0) {
+            return 0;
+        }
+        if (Paintfill.pfImageWidth(imgs, el) >= 0) {
+            return 1;
+        }
+        if (Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement()) {
+            if (Svginline.slRoot(nodes, el) == 1) {
+                return 1;
+            }
+            if (Dom.nodeAt(nodes, el, Dom.nfNs()) == Dom.nsHtml()) {
+                int tag = Dom.nodeAt(nodes, el, Dom.nfTag());
+                if ((tag == Tags.tagIframe()) || ((tag == Tags.tagEmbed()) || (tag == Tags.tagVideo()))) {
+                    return 1;
+                }
+            }
+        }
+        return 0;
+    }
     public static int loFactsRow(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells source, nome.Port.Cells present, byte[] t, nome.Port.Cells rows, nome.Port.Cells sizes, nome.Port.Cells lens, nome.Port.Cells imgs, nome.Port.Cells wmd, nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells toks, int b, int el, int isroot, int root, nome.Port.Cells facts, nome.Port.Cells model) {
         // One element's (or text node's) facts and model row; see
         // `lo-layout-facts`.
@@ -1337,6 +1359,15 @@ public final class Layoutfill {
         }
         int frow = Adjoin.afPush(facts, flow, block, bfc, topEdge, bottomEdge, hauto, hzero, 1, 0, 0, isroot, clear);
         Adjoin.afSet(facts, frow, Adjoin.afDir(), loDir(wmd, el));
+        // D1561: a REPLACED element's box (`af-replaced`), which
+        // css-break-3 4.1 makes monolithic: a picture (`imgs`), an
+        // inline `<svg>` root, or an `iframe`, `embed` or `video`,
+        // replaced whatever they show (HTML 15.4.1). Not a `canvas`
+        // (nome runs no script: its fallback is its children) nor a
+        // form control (a widget, not replaced).
+        if (loReplaced(nodes, imgs, el) == 1) {
+            Adjoin.afSet(facts, frow, Adjoin.afReplaced(), 1);
+        }
         // D1523: the used `overflow` layout reads (`af-overflow`):
         // a scroll container, a box that clips, or `visible` -- the
         // root's is the viewport's and a propagated body's went there.

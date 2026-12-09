@@ -6,7 +6,7 @@ package nome;
 
 public final class Adjoin {
     public static int afStride() {
-        return 14;
+        return 15;
     }
     public static int afFlow() {
         return 0;
@@ -49,6 +49,9 @@ public final class Adjoin {
     }
     public static int afOverflow() {
         return 13;
+    }
+    public static int afReplaced() {
+        return 14;
     }
     public static int afCount(nome.Port.Cells facts) {
         return nome.Port.cellsLen(facts) / afStride();
@@ -98,6 +101,7 @@ public final class Adjoin {
         nome.Port.cellsPush(facts, root);
         nome.Port.cellsPush(facts, clear);
         nome.Port.cellsPush(facts, Wm.wmLtr());
+        nome.Port.cellsPush(facts, 0);
         nome.Port.cellsPush(facts, 0);
         return row;
     }

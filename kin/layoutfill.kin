@@ -27,15 +27,16 @@
             [nome.dom :refer [node-at nf-kind nf-parent nk-element nf-attrs nf-tag
                               nf-start nf-span nf-next nf-shadow first-child
                               node-count attr-at af-next af-name af-name-span
-                              af-value-span]]
+                              af-value-span nf-ns ns-html]]
             [nome.tags :refer [un-none unusual-of unusual-cond un-effective
                                un-forces-none un-replaced cn-resource
                                cn-interface cn-text rp-resource rp-nothing
-                               rp-unsaid rp-text tag-html tag-body]]
+                               rp-unsaid rp-text tag-html tag-body
+                               tag-iframe tag-embed tag-video]]
             [nome.paintfill :refer [pf-image-width pf-image-height pf-natural]]
             [nome.lu :refer [lu-from-px lu-scale]]
             [nome.geom :refer [gm-block-size gm-inline-size]]
-            [nome.adjoin :refer [af-push af-set af-at af-dir af-overflow af-bfc af-flow aj-new-bfc af-height-auto af-height-zero af-stride]]
+            [nome.adjoin :refer [af-push af-set af-at af-dir af-overflow af-replaced af-bfc af-flow aj-new-bfc af-height-auto af-height-zero af-stride]]
             [nome.usedtext :refer [ut-row-kw ut-text-orientation ut-clamp-continue us-visibility ut-legacy-flexbox ut-container-type ut-word ut-from ut-to ut-blank ut-has-byte
                                    us-min-height us-min-width us-max-width ut-integer ut-writer ut-flex-align ut-items-align
                                    us-flex-grow us-flex-shrink us-flex-basis
@@ -899,6 +900,19 @@
     (if (== (or-perpendicular (lo-mode wmd el) (lo-mode wmd pel)) 0) (return el))
     (return pel)))
 
+(defn ^I32 lo-replaced [^Cells nodes ^Cells imgs ^I32 el]
+  (comment "D1561: whether element `el`'s box is a replaced element's (see")
+  (comment "`af-replaced`).")
+  (if (< el 0) (return 0))
+  (if (>= (pf-image-width imgs el) 0) (return 1))
+  (if (== (node-at nodes el (nf-kind)) (nk-element))
+    (do (if (== (sl-root nodes el) 1) (return 1))
+        (if (== (node-at nodes el (nf-ns)) (ns-html))
+          (let [^I32 tag (node-at nodes el (nf-tag))]
+            (if (or (== tag (tag-iframe)) (or (== tag (tag-embed)) (== tag (tag-video))))
+              (return 1))))))
+  (return 0))
+
 (defn ^I32 lo-facts-row [^Cells boxes ^Cells nodes ^Cells source ^Cells present ^Blob t ^Cells rows
                          ^Cells sizes ^Cells lens ^Cells imgs ^Cells wmd
                          ^:mut ^Cells names ^:mut ^Cells text
@@ -1226,6 +1240,14 @@
             (let [^I32 frow (af-push facts flow block bfc top-edge bottom-edge
                                      hauto hzero 1 0 0 isroot clear)]
               (af-set facts frow (af-dir) (lo-dir wmd el))
+              (comment "D1561: a REPLACED element's box (`af-replaced`), which")
+              (comment "css-break-3 4.1 makes monolithic: a picture (`imgs`), an")
+              (comment "inline `<svg>` root, or an `iframe`, `embed` or `video`,")
+              (comment "replaced whatever they show (HTML 15.4.1). Not a `canvas`")
+              (comment "(nome runs no script: its fallback is its children) nor a")
+              (comment "form control (a widget, not replaced).")
+              (if (== (lo-replaced nodes imgs el) 1)
+                (af-set facts frow (af-replaced) 1))
               (comment "D1523: the used `overflow` layout reads (`af-overflow`):")
               (comment "a scroll container, a box that clips, or `visible` -- the")
               (comment "root's is the viewport's and a propagated body's went there.")

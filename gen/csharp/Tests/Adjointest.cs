@@ -72,7 +72,7 @@ public static class Adjointest {
         nome.Port.Cells boxes = nome.Port.NewCells();
         nome.Port.Cells kids = nome.Port.NewCells();
         nome.Port.Cells ff = nome.Port.NewCells();
-        nome.Port.AssertEq(Adjoin.AfStride(), 14, "the stride is fourteen");
+        nome.Port.AssertEq(Adjoin.AfStride(), 15, "the stride is fifteen");
         PushBlock(ff);
         PushBlock(ff);
         BuildTree(boxes, kids, 2);

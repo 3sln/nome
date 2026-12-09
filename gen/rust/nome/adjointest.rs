@@ -70,7 +70,7 @@ fn test_the_definitions_own_shape() {
     let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let ff: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    crate::port::assert_eq(af_stride(), 14, "the stride is fourteen");
+    crate::port::assert_eq(af_stride(), 15, "the stride is fifteen");
     push_block(ff);
     push_block(ff);
     build_tree(boxes, kids, 2);

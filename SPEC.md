@@ -2684,6 +2684,26 @@ content stream and a tagged reader meets each line once. The projection reports 
 (`pj-info-sliced`, Go `Projection.Sliced`). `bb textcomplete` asserts that
 every source word reaches the PDF over the inventory.
 
+**And a replaced element is monolithic** (css-break-3 §4.1, D1561). Layout
+knows a replaced box (`af-replaced`: a picture -- an `img`, an `object` or
+`input type=image` showing one, a `content: url()` element --, an inline
+`<svg>` root, an `iframe`, `embed` or `video`; not a `canvas`, whose fallback
+children render since nome runs no script, nor a form control): D1216's size
+split never applies to it, so one a fresh page holds moves there whole (it was
+sliced across the page end as an empty sized `flow-root`), and one no page
+holds is moved, then sliced (above). In a multicol column a later column that
+overflows a page-bound height with such a box (or a clipping one) at its top is
+not begun, and the columns go on on the next page (`bl-mc-run`; it overflowed
+the page and was lost). A flex row or table row no page holds, below other
+content on its page, whose item or cell begins with a picture a fresh page
+holds (`bl-first-mono`) moves whole rather than splitting through the picture.
+A single-line column's item and a row-no-page-holds' item that is not
+monolithic and whose content ends inside the room break in the slack below
+that content as block flow's sized box does (`bl-slack-item`; css-flexbox-1
+§12): a column's is sliced at the room (only in a column whose height is its
+items', since a definite one grows them), and a row's stops the row there, so
+the row breaks where it starts instead of moving to the next page first.
+
 **And the flows fragment rather than overflow** (D1298, css-break-3 §4.4,
 CSS 2.1 §9.5, css-flexbox-1 §10). A child that broke but whose fragment still
 ends past the room -- a first box taller than the room taken whole one level

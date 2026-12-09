@@ -6,7 +6,7 @@ namespace nome;
 
 public static class Adjoin {
     public static int AfStride() {
-        return 14;
+        return 15;
     }
     public static int AfFlow() {
         return 0;
@@ -49,6 +49,9 @@ public static class Adjoin {
     }
     public static int AfOverflow() {
         return 13;
+    }
+    public static int AfReplaced() {
+        return 14;
     }
     public static int AfCount(nome.Port.Cells facts) {
         return nome.Port.CellsLen(facts) / AfStride();
@@ -98,6 +101,7 @@ public static class Adjoin {
         nome.Port.CellsPush(facts, root);
         nome.Port.CellsPush(facts, clear);
         nome.Port.CellsPush(facts, Wm.WmLtr());
+        nome.Port.CellsPush(facts, 0);
         nome.Port.CellsPush(facts, 0);
         return row;
     }

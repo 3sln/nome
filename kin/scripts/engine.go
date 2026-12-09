@@ -577,7 +577,7 @@ func main() {
             for b:=int32(0);b<d.BoxCount(e);b++ { if el:=d.BoxAt(e,b,boxtree.BfEl());el>=0&&d.TagName(el)==tag {out=append(out,fmt.Sprint(pr.PageOf(b)))} };return strings.Join(out," ") }
         check("page of: a table cell is on the page its row is drawn on",pageOfTag(`<div style="height:150px"></div><table><tr><td style="height:100px">a</td></tr><tr><td>b</td></tr></table>`,"td"),"1 1")
         check("page of: and a cell on the first page answers it",pageOfTag(`<table><tr><td>a</td></tr></table>`,"td"),"0")
-        check("page of: a column flex item likewise",pageOfTag(`<div style="height:150px"></div><div style="display:flex;flex-direction:column"><section style="height:100px"></section></div>`,"section"),"1")
+        check("page of: a column flex item likewise",pageOfTag(`<div style="height:150px"></div><div style="display:flex;flex-direction:column"><section style="height:100px"></section></div>`,"section"),"0")
         // D1385's rows and row groups that span the columns (CSS 2.1 17.5.1)
         // are not seen by paint, which draws a row group's background per
         // cell; `bb fragassert`'s outside-parent check holds them.
@@ -1359,6 +1359,8 @@ func main() {
         // inline end (x 400px).
         r5:=`<div style="display:flex;flex-direction:column-reverse;flex-wrap:wrap;height:400px"><div class=g style="width:200px;height:150px"></div><div class=b style="width:200px;height:150px"></div><div class=r style="width:200px;height:150px"></div></div>`
         check("column-reverse: a continuation of split lines draws each item once (B16)",all(r5),"2 p0[b 12800,3200,12800,9600][r ][g 0,3200,12800,9600] p1[b ][r 0,3200,12800,9600][g ] sliced 0")
+        // D1561: the sized empty items below that cross the room now break in
+        // their slack (B25 leftovers (1)), as local headless Chrome's do.
         // D1429 (B21): A BOUNDED COLUMN LAYS OUT ITS ITEMS ONLY TO THE ROOM
         // (`bl-col-bounds`, `bl-flex-col-run`). Each row below is one the
         // bound must leave alone or fall back on, and its answer is the
@@ -1382,7 +1384,7 @@ func main() {
         // `justify-content:center` has nothing to share: blue stays at 0,
         // not 75px, and red breaks 150px down, not 75px.
         q3:=`<div style="display:flex;flex-direction:column;min-height:400px;justify-content:center"><div class=b style="height:50px"></div><div><div class=r style="height:50px"></div><div class=r style="height:50px"></div><div class=r style="height:50px"></div><div class=r style="height:50px"></div></div><div class=g style="height:200px"></div></div>`
-        check("D1429 bounded column: a min-height only the first items fall below is not applied",all(q3),"3 p0[b 0,0,25600,3200][r 0,3200,25600,3200 0,6400,25600,3200 0,9600,25600,3200][g ] p1[b ][r 0,0,25600,3200][g ] p2[b ][r ][g 0,0,25600,12800] sliced 0")
+        check("D1429 bounded column: a min-height only the first items fall below is not applied",all(q3),"3 p0[b 0,0,25600,3200][r 0,3200,25600,3200 0,6400,25600,3200 0,9600,25600,3200][g ] p1[b ][r 0,0,25600,3200][g 0,3200,25600,12800] p2[b ][r ][g 0,-9600,25600,12800] sliced 2")
         // `max-height:300px` clamps the whole 450px column, so blue and green
         // (definite heights, shrinkable) shrink; the first 250px would not.
         q4:=`<div style="display:flex;flex-direction:column;max-height:300px"><div class=b style="height:150px"></div><div><div class=r style="height:50px"></div><div class=r style="height:50px"></div></div><div class=g style="height:200px"></div></div>`
@@ -1405,12 +1407,12 @@ func main() {
         // A nested column crossing the room is laid out bounded in its own
         // turn (the split lays it out against the room left).
         q9:=`<div style="display:flex;flex-direction:column"><div class=b style="height:100px"></div><div style="display:flex;flex-direction:column"><div class=r style="height:80px"></div><div class=g style="height:80px"></div><div class=r style="height:80px"></div></div><div class=b style="height:30px"></div></div>`
-        check("D1429 bounded column: a nested column crossing the room",all(q9),"2 p0[b 0,0,25600,6400][r 0,6400,25600,5120][g ] p1[b 0,10240,25600,1920][r 0,5120,25600,5120][g 0,0,25600,5120] sliced 0")
+        check("D1429 bounded column: a nested column crossing the room",all(q9),"2 p0[b 0,0,25600,6400][r 0,6400,25600,5120][g 0,11520,25600,5120] p1[b 0,8960,25600,1920][r 0,3840,25600,5120][g 0,-1280,25600,5120] sliced 2")
         // A continuation resuming at an item an earlier page sliced moves its
         // rows up by that slice (`bl-col-yin`): 300px unbreakable blue, then
         // red and green 150px each.
         q10:=`<div style="display:flex;flex-direction:column"><div class=b style="height:300px;overflow:hidden"></div><div class=r style="height:150px"></div><div class=g style="height:150px"></div></div>`
-        check("D1429 bounded column: a continuation after a slice",all(q10),"4 p0[b 0,0,25600,19200][r ][g ] p1[b 0,-12800,25600,19200][r ][g ] p2[b ][r 0,0,25600,9600][g ] p3[b ][r ][g 0,0,25600,9600] sliced 2")
+        check("D1429 bounded column: a continuation after a slice",all(q10),"3 p0[b 0,0,25600,19200][r ][g ] p1[b 0,-12800,25600,19200][r 0,6400,25600,9600][g ] p2[b ][r 0,-6400,25600,9600][g 0,3200,25600,9600] sliced 4")
         // Gaps and padding count toward the room: 20px padding, 30px gaps.
         q11:=`<div style="display:flex;flex-direction:column;padding-top:20px;row-gap:30px"><div class=b style="height:100px"></div><div><div class=r style="height:40px"></div><div class=r style="height:40px"></div></div><div class=g style="height:20px"></div></div>`
         check("D1429 bounded column: padding and gaps count toward the room",all(q11),"2 p0[b 0,1280,25600,6400][r 0,9600,25600,2560 0,12160,25600,640][g ] p1[b ][r 0,0,25600,1920][g 0,3840,25600,1280] sliced 0")
@@ -1563,34 +1565,36 @@ func main() {
         check("D1433 capped column: a cut item whose basis stops short of the cap falls back",all(m4),"3 p0[b 0,0,25600,9600][r 0,9600,25600,3200][g ] p1[b ][r 0,0,25600,6400 0,6400,25600,6400][g ] p2[b ][r 0,0,25600,3200][g 0,640,25600,6400] sliced 0")
         // Below a paragraph, with padding and gaps: the cap is the room less
         // the paragraph.
+        // D1561: m5-m13's sized items crossing the room break in their slack
+        // since D1561 (B25 leftovers (1)); local headless Chrome the same on each.
         m5:=`<p style="height:50px"></p><div style="display:flex;flex-direction:column;row-gap:10px;padding-top:20px"><div class=b style="height:100px"></div><div class=r style="height:100px"></div><div class=g style="height:100px"></div></div>`
-        check("D1433 capped column: padding and gaps count toward the cap",all(m5),"3 p0[b 0,4480,25600,6400][r ][g ] p1[b ][r 0,0,25600,6400][g ] p2[b ][r ][g 0,0,25600,6400] sliced 0")
+        check("D1433 capped column: padding and gaps count toward the cap",all(m5),"2 p0[b 0,4480,25600,6400][r 0,11520,25600,6400][g ] p1[b ][r 0,-1280,25600,6400][g 0,5760,25600,6400] sliced 2")
         // `min-height:400px` raises the whole column, never the cut sum past
         // what the whole is.
         m6:=`<div style="display:flex;flex-direction:column;min-height:400px"><div class=b style="height:150px"></div><div class=r style="height:150px"></div><div class=g style="height:20px"></div></div>`
-        check("D1433 capped column: a min-height",all(m6),"2 p0[b 0,0,25600,9600][r ][g ] p1[b ][r 0,0,25600,9600][g 0,9600,25600,1280] sliced 0")
+        check("D1433 capped column: a min-height",all(m6),"2 p0[b 0,0,25600,9600][r 0,9600,25600,9600][g ] p1[b ][r 0,-3200,25600,9600][g 0,6400,25600,1280] sliced 2")
         // Two levels of block above the column: each measure hands its cap on.
         m8:=`<div style="padding-top:30px"><div style="padding-top:10px"><div style="display:flex;flex-direction:column"><div class=b style="height:100px"></div><div class=r style="height:100px"></div><div class=g style="height:100px"></div></div></div></div>`
-        check("D1433 capped column: a column two blocks down",all(m8),"2 p0[b 0,2560,25600,6400][r ][g ] p1[b ][r 0,0,25600,6400][g 0,6400,25600,6400] sliced 0")
+        check("D1433 capped column: a column two blocks down",all(m8),"2 p0[b 0,2560,25600,6400][r 0,8960,25600,6400][g ] p1[b ][r 0,-3840,25600,6400][g 0,2560,25600,6400] sliced 2")
         // A column that fits under its cap is measured whole.
         m9:=`<p style="height:50px"></p><div style="display:flex;flex-direction:column"><div class=b style="height:50px"></div><div class=r style="height:50px"></div></div><div class=g style="height:100px"></div>`
         check("D1433 capped column: a column under its cap",all(m9),"2 p0[b 0,3200,25600,3200][r 0,6400,25600,3200][g 0,9600,25600,3200] p1[b ][r ][g 0,0,25600,3200] sliced 0")
         // A column item that is itself a column crossing the cap: the inner
         // column's measure is cut at what the outer one's cap leaves.
         m10:=`<div style="display:flex;flex-direction:column"><div class=b style="height:120px"></div><div style="display:flex;flex-direction:column;padding-top:10px"><div class=r style="height:60px"></div><div class=g style="height:60px"></div><div class=r style="height:60px"></div></div><div class=b style="height:20px"></div></div>`
-        check("D1433 capped column: a column item that is a column",all(m10),"2 p0[b 0,0,25600,7680][r 0,8320,25600,3840][g ] p1[b 0,7680,25600,1280][r 0,3840,25600,3840][g 0,0,25600,3840] sliced 0")
+        check("D1433 capped column: a column item that is a column",all(m10),"2 p0[b 0,0,25600,7680][r 0,8320,25600,3840][g 0,12160,25600,3840] p1[b 0,7040,25600,1280][r 0,3200,25600,3840][g 0,-640,25600,3840] sliced 2")
         // A `column-reverse` and a wrapping column ignore the cap.
         m11:=`<p style="height:20px"></p><div style="display:flex;flex-direction:column-reverse"><div class=g style="height:40px"></div><div class=r style="height:150px"></div><div class=b style="height:100px"></div></div>`
-        check("D1433 capped column: a column-reverse is measured whole",all(m11),"2 p0[b 0,1280,25600,6400][r ][g ] p1[b ][r 0,0,25600,9600][g 0,9600,25600,2560] sliced 0")
+        check("D1433 capped column: a column-reverse is measured whole",all(m11),"2 p0[b 0,1280,25600,6400][r 0,7680,25600,9600][g ] p1[b ][r 0,-5120,25600,9600][g 0,4480,25600,2560] sliced 2")
         m12:=`<p style="height:20px"></p><div style="display:flex;flex-direction:column;flex-wrap:wrap"><div class=g style="height:40px"></div><div class=r style="height:150px"></div><div class=b style="height:100px"></div></div>`
         // D1449: its one line is stretched to the container's width
         // (`align-content: normal`, css-flexbox-1 9.4 step 15), so its auto
         // items are 400px wide (they were 0); the pages are as before.
-        check("D1433 capped column: a wrapping column is measured whole",all(m12),"3 p0[b ][r ][g 0,1280,25600,2560] p1[b ][r 0,0,25600,9600][g ] p2[b 0,0,25600,6400][r ][g ] sliced 0")
+        check("D1433 capped column: a wrapping column is measured whole",all(m12),"2 p0[b ][r 0,3840,25600,9600][g 0,1280,25600,2560] p1[b 0,640,25600,6400][r 0,-8960,25600,9600][g ] sliced 2")
         // A continuation after a slice (`bl-col-yin`): the measure counts the
         // resumed item from the slice's end, so it is not cut.
         m13:=`<div style="display:flex;flex-direction:column"><div class=b style="height:300px;overflow:hidden"></div><div class=r style="height:50px"></div><div class=g style="height:150px"></div></div>`
-        check("D1433 capped column: a continuation after a slice is measured whole",all(m13),"3 p0[b 0,0,25600,19200][r ][g ] p1[b 0,-12800,25600,19200][r 0,6400,25600,3200][g ] p2[b ][r ][g 0,0,25600,9600] sliced 2")
+        check("D1433 capped column: a continuation after a slice is measured whole",all(m13),"3 p0[b 0,0,25600,19200][r ][g ] p1[b 0,-12800,25600,19200][r 0,6400,25600,3200][g 0,9600,25600,9600] p2[b ][r ][g 0,-3200,25600,9600] sliced 4")
     }
 
     // B16: FORM CONTROLS. A checkbox or radio button on a line is its own
@@ -2149,7 +2153,7 @@ func main() {
         }
         check("D1414 column flex breaks: a forced break between items of a column that fits",pblue(`<div style="height:20px"></div><div class=g style="display:flex;flex-direction:column;border:10px solid"><div style="height:20px"></div><div style="height:20px"></div><div style="break-before:page;height:20px"></div><div style="height:20px"></div></div>`),"p0 [640,1920,24320,1280 640,3200,24320,1280] p1 [640,0,24320,1280 640,1280,24320,1280]")
         check("D1414 column flex breaks: and a break-after",pblue(`<div style="height:20px"></div><div class=g style="display:flex;flex-direction:column"><div style="height:20px"></div><div style="height:20px;break-after:page"></div><div style="height:20px"></div></div>`),"p0 [0,1280,25600,1280 0,2560,25600,1280] p1 [0,0,25600,1280]")
-        check("D1414 column flex breaks: and in one that overflows, before the room cut",pblue(`<div style="height:20px"></div><div class=g style="display:flex;flex-direction:column;border:10px solid"><div style="height:20px"></div><div style="height:20px"></div><div style="break-before:page;height:20px"></div><div style="height:220px"></div></div>`),"p0 [640,1920,24320,1280 640,3200,24320,1280] p1 [640,0,24320,1280] p2 [640,0,24320,14080] p3 [640,-12800,24320,14080]")
+        check("D1414 column flex breaks: and in one that overflows, before the room cut",pblue(`<div style="height:20px"></div><div class=g style="display:flex;flex-direction:column;border:10px solid"><div style="height:20px"></div><div style="height:20px"></div><div style="break-before:page;height:20px"></div><div style="height:220px"></div></div>`),"p0 [640,1920,24320,1280 640,3200,24320,1280] p1 [640,0,24320,1280 640,1280,24320,14080] p2 [640,-11520,24320,14080]")
         check("D1414 column flex breaks: (control) a reversed column is not cut",pblue(`<div style="height:20px"></div><div class=g style="display:flex;flex-direction:column-reverse"><div style="height:20px"></div><div style="height:20px"></div><div style="break-before:page;height:20px"></div></div>`),"p0 [0,3840,25600,1280 0,2560,25600,1280 0,1280,25600,1280]")
         check("D1414 column flex breaks: inside a nested column that fits",pblue(`<div style="height:20px"></div><div style="display:flex;flex-direction:column"><div class=g style="display:flex;flex-direction:column"><div style="height:20px"></div><div style="height:20px;break-before:page"></div></div></div>`),"p0 [0,1280,25600,1280] p1 [0,0,25600,1280]")
         check("D1414 column flex breaks: and between the lines of a nested wrapping row",pblue(`<div style="height:20px"></div><div style="display:flex;flex-direction:column"><div class=g style="display:flex;flex-wrap:wrap;width:100px"><div style="height:20px;width:100%"></div><div style="height:20px;width:100%;break-before:page"></div></div></div>`),"p0 [0,1280,6400,1280] p1 [0,0,6400,1280]")
@@ -2870,7 +2874,7 @@ func main() {
         check("D1527 (control) an overflow:hidden grid still clips: one page",shots("",`<div style="height:100px;display:grid;overflow:hidden"><div>`+tall+`</div></div><p>x</p>`),"1 p0 [B0,0,25600,22400 G7313]")
         check("D1527 a 100px row's item with its own 350px height is sliced over page two",shots("",`<div style="height:100px;display:flex"><div class=b style="height:350px;width:50px"></div><div class=r style="width:50px"></div></div><p>x</p>`),"2 p0 [B0,0,3200,22400 R3200,0,3200,6400 G7313] p1 [B0,-12800,3200,22400 R3200,0,3200,0]")
         check("D1527 and a 100px grid row's",shots("",`<div style="height:100px;display:grid;grid-template-rows:100px"><div class=b style="height:350px"></div></div><p>x</p>`),"2 p0 [B0,0,25600,22400 G7313] p1 [B0,-12800,25600,22400]")
-        check("D1527 (control) an auto-height row no page holds is sliced whole as before",shots("",`<div style="display:flex"><div class=b style="height:350px;width:50px"></div><div class=r style="width:50px"></div></div><p>x</p>`),"2 p0 [B0,0,3200,22400 R3200,0,3200,22400] p1 [B0,-12800,3200,22400 R3200,-12800,3200,22400 G10513]")
+        check("D1527 (control) an auto-height row no page holds: since D1561 its sized item stops the row at the room (each item sliced there, the same picture)",shots("",`<div style="display:flex"><div class=b style="height:350px;width:50px"></div><div class=r style="width:50px"></div></div><p>x</p>`),"2 p0 [B0,0,3200,22400 R3200,0,3200,12800] p1 [B0,-12800,3200,22400 R3200,0,3200,9600 G10513]")
         // D1528 (the same list's (c), (e)): AN `auto`-HEIGHT FLEX OR GRID
         // CONTAINER whose item overflows its own definite height past the page
         // keeps the height its layout gave it, cut inside its items' overflow,
@@ -3459,7 +3463,7 @@ func main() {
         check("D1555 (control) order on a block container's children does nothing",vis(hz,oc,`<div><div class=r style="height:20px;order:1"></div><div class=b style="height:20px"></div></div>`,false),"1 p0 [R0,0,25600,1280 B0,1280,25600,1280]")
         check("D1555 (control) a legacy -webkit-box does not read order (its -webkit-box-ordinal-group is not read)",vis(hz,oc,`<div style="display:-webkit-box"><div class="r i" style="order:1"></div><div class="b i"></div></div>`,false),"1 p0 [R0,0,6400,1280 B6400,0,6400,1280]")
         check("D1555 (control) a non-integer order is invalid: document order",vis(hz,oc,`<div style="display:flex"><div class="r i" style="order:1.5"></div><div class="b i"></div></div>`,false),"1 p0 [R0,0,6400,1280 B6400,0,6400,1280]")
-        check("D1555 a column's order-moved item takes the first page, the source-first one the next (Chrome slices the yellow item 100px + 50px; nome moves a column's sized empty item whole in source order too, B25 (1))",vis(hz,oc,`<div style="display:flex;flex-direction:column"><div class=y style="height:150px"></div><div class=r style="height:100px;order:-1"></div></div>`,false),"2 p0 [R0,0,25600,6400] p1 [Y0,0,25600,9600]")
+        check("D1555 a column's order-moved item takes the first page, the source-first one after it (since D1561 sliced in its slack 100px + 50px, as Chrome)",vis(hz,oc,`<div style="display:flex;flex-direction:column"><div class=y style="height:150px"></div><div class=r style="height:100px;order:-1"></div></div>`,false),"2 p0 [R0,0,25600,6400 Y0,6400,25600,6400] p1 [Y0,0,25600,3200]")
         // D1556: AND THE EDGE ITEMS THE BREAK AND PAGE-VALUE PROPAGATION READS
         // (D1414, D1550, D1553; css-flexbox-1 10, css-grid-2 13) ARE THE
         // ORDER-MODIFIED ONES: a column's first and last item, a wrapping
@@ -3495,7 +3499,7 @@ func main() {
         check("D1557 one between items too",vis(hz,ap,`<div class=ff style="flex-direction:column"><div class=b style="height:20px"></div><div class=a></div><div class=y style="height:30px"></div></div>`,false),"1 p0 [B0,0,25600,1280 Y0,1280,25600,1920 R0,0,3200,640]")
         check("D1557 inside the container's border and padding, its own margin added",vis(hz,ap,`<div class=ff style="position:relative;border-top:5px solid black;padding:10px 20px"><div class="b i"></div><div class=a style="margin:4px 6px"></div></div>`,false),"1 p0 [K0,0,25600,320 B1280,960,6400,1280 R1664,1216,3200,640]")
         check("D1557 a grid's absolute child with a containing block above it",vis(hz,ap,`<div style="position:relative;padding-top:20px"><div class=gg style="padding-left:10px"><div class=y style="height:30px"></div><div class=a></div></div></div>`,false),"1 p0 [Y640,1280,24960,1920 R640,1280,3200,640]")
-        check("D1557 a flex column past the page: the absolute child stays at its top on page one (Chrome the same; it slices the yellow item 50px + 50px where nome moves a column's sized empty item whole, B25 (1))",vis(hz,ap,`<div class=ff style="flex-direction:column"><div class=b style="height:150px"></div><div class=y style="height:100px"></div><div class=a></div></div>`,false),"2 p0 [B0,0,25600,9600 R0,0,3200,640] p1 [Y0,0,25600,6400]")
+        check("D1557 a flex column past the page: the absolute child stays at its top on page one (Chrome the same; the yellow item sliced 50px + 50px in its slack since D1561, as Chrome)",vis(hz,ap,`<div class=ff style="flex-direction:column"><div class=b style="height:150px"></div><div class=y style="height:100px"></div><div class=a></div></div>`,false),"2 p0 [B0,0,25600,9600 Y0,9600,25600,3200 R0,0,3200,640] p1 [Y0,0,25600,3200]")
         check("D1557 an rtl flex row's is at its right content edge",vis(hz,ap,`<div class=ff dir=rtl style="padding:0 10px"><div class="b i"></div><div class=a></div></div>`,false),"1 p0 [B18560,0,6400,1280 R21760,0,3200,640]")
         check("D1557 (control) top given, left from the static position",vis(hz,ap,`<div class=ff style="position:relative;padding-left:30px"><div class="b i"></div><div class=a style="top:5px"></div></div>`,false),"1 p0 [B1920,0,6400,1280 R1920,320,3200,640]")
         check("D1557 a flex row's justify-content: center centres it",vis(hz,ap,`<div class=ff style="justify-content:center;height:50px"><div class="b i"></div><div class=a></div></div>`,false),"1 p0 [B9600,0,6400,1280 R11200,0,3200,640]")
@@ -3537,6 +3541,63 @@ func main() {
         check("D1557 (control) a block container's absolute child is below the block before it",vis(hz,ap,`<div><div class=b style="height:20px"></div><div class=a></div></div>`,false),"1 p0 [B0,0,25600,1280 R0,1280,3200,640]")
         check("D1557 (control) one inside a flex item is the item's",vis(hz,ap,`<div class=ff><div class="b i"></div><div style="width:100px"><div class=y style="height:20px"></div><div class=a></div></div></div>`,false),"1 p0 [B0,0,6400,1280 Y6400,0,6400,1280 R6400,1280,3200,640]")
         check("D1557 (control) a legacy -webkit-box's",vis(hz,ap,`<div style="display:-webkit-box"><div class="b i"></div><div class=a></div></div>`,false),"1 p0 [B0,0,6400,1280 R0,0,3200,640]")
+        // D1561 (B25 leftovers (32)): A REPLACED ELEMENT IS MONOLITHIC
+        // (css-break-3 4.1): one a fresh page holds moves there whole. A
+        // block-level picture 100px tall at 150px of a 200px page was sliced
+        // 50px + 50px by D1216's size split (an empty `flow-root` with a
+        // definite height); layout now knows a replaced box (`af-replaced`).
+        // Local headless Chrome the same on every row but the controls marked.
+        im:=`src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10'/>"`
+        p150:=`<div class=b style="height:150px"></div>`
+        p50:=`<div class=r style="height:50px"></div>`
+        check("D1561 a block image a fresh page holds moves there whole",vis(hz,oc,p150+`<img class=y style="display:block;width:100px;height:100px" `+im+`>`,false),"2 p0 [B0,0,25600,9600] p1 [Y0,0,6400,6400]")
+        check("D1561 with its padding and border",vis(hz,oc,p150+`<img class=y style="display:block;width:100px;height:60px;padding:20px 0;border-bottom:5px solid red" `+im+`>`,false),"2 p0 [B0,0,25600,9600] p1 [Y0,0,6400,6720 R0,6400,6400,320]")
+        check("D1561 sized by its ratio",vis(hz,oc,p150+`<img class=y style="display:block;width:100px" `+im+`>`,false),"2 p0 [B0,0,25600,9600] p1 [Y0,0,6400,6400]")
+        check("D1561 with break-inside:auto said",vis(hz,oc,p150+`<img class=y style="display:block;width:100px;height:100px;break-inside:auto" `+im+`>`,false),"2 p0 [B0,0,25600,9600] p1 [Y0,0,6400,6400]")
+        check("D1561 its sized parent moves with it",vis(hz,oc,p150+`<div class=r style="height:100px"><img class=y style="display:block;width:100px;height:100px" `+im+`></div>`,false),"2 p0 [B0,0,25600,9600] p1 [R0,0,25600,6400 Y0,0,6400,6400]")
+        check("D1561 an inline svg root",vis(hz,oc,p150+`<svg class=y style="display:block;width:100px;height:100px"></svg>`,false),"2 p0 [B0,0,25600,9600] p1 [Y0,0,6400,6400]")
+        check("D1561 an iframe",vis(hz,oc,p150+`<iframe class=y style="display:block;width:100px;height:100px;border:0" srcdoc=""></iframe>`,false),"2 p0 [B0,0,25600,9600] p1 [Y0,0,6400,6400]")
+        check("D1561 an embed",vis(hz,oc,p150+`<embed class=y style="display:block;width:100px;height:100px" type="image/svg+xml" `+im+`>`,false),"2 p0 [B0,0,25600,9600] p1 [Y0,0,6400,6400]")
+        check("D1561 a video",vis(hz,oc,p150+`<video class=y style="display:block;width:100px;height:100px"></video>`,false),"2 p0 [B0,0,25600,9600] p1 [Y0,0,6400,6400]")
+        check("D1561 an image taller than a page is moved, then sliced (it was sliced where it starts)",vis(hz,oc,p150+`<img class=y style="display:block;width:100px;height:300px" `+im+`>`,false),"3 p0 [B0,0,25600,9600] p1 [Y0,0,6400,12800] p2 [Y0,0,6400,6400]")
+        check("D1561 (control) a sized empty block still breaks in its slack",vis(hz,oc,p150+`<div class=y style="height:100px"></div>`,false),"2 p0 [B0,0,25600,9600 Y0,9600,25600,3200] p1 [Y0,0,25600,3200]")
+        check("D1561 (control) a canvas is an ordinary element (no script runs; Chrome moves it)",vis(hz,oc,p150+`<canvas class=y style="display:block;width:100px;height:100px"></canvas>`,false),"2 p0 [B0,0,25600,9600 Y0,9600,6400,3200] p1 [Y0,0,6400,3200]")
+        check("D1561 an image item of a flex column moves whole, drawn once",vis(hz,oc,p150+`<div style="display:flex;flex-direction:column"><img class=y style="width:100px;height:100px" `+im+`></div>`,false),"2 p0 [B0,0,25600,9600] p1 [Y0,0,6400,6400]")
+        check("D1561 and after another item",vis(hz,oc,p150+`<div style="display:flex;flex-direction:column"><div class=r style="height:10px"></div><img class=y style="width:100px;height:100px" `+im+`></div>`,false),"2 p0 [B0,0,25600,9600 R0,9600,25600,640] p1 [Y0,0,6400,6400]")
+        check("D1561 an image in a multicol column moves with the columns to the next page",vis(hz,oc,p150+`<div style="columns:2;column-gap:0"><div class=r style="height:30px"></div><img class=y style="display:block;width:100px;height:100px" `+im+`></div>`,false),"2 p0 [B0,0,25600,9600 R0,9600,12800,1920] p1 [Y0,0,6400,6400]")
+        check("D1561 and a clipping box there (it overflowed the page, lost; Chrome slices it)",vis(hz,oc,p150+`<div style="columns:2;column-gap:0"><div class=r style="height:30px"></div><div class=y style="width:100px;height:100px;overflow:hidden"></div></div>`,false),"2 p0 [B0,0,25600,9600 R0,9600,12800,1920] p1 [Y0,0,6400,6400]")
+        check("D1561 an image goes to the next column of a fixed-height multicol",vis(hz,oc,`<div style="columns:2;column-gap:0;height:150px;column-fill:auto"><div class=r style="height:100px"></div><img class=y style="display:block;width:100px;height:100px" `+im+`></div>`,false),"1 p0 [R0,0,12800,6400 Y12800,0,6400,6400]")
+        check("D1561 (control) a sized block there still breaks across the columns",vis(hz,oc,p150+`<div style="columns:2;column-gap:0"><div class=r style="height:30px"></div><div class=y style="width:100px;height:100px"></div></div>`,false),"2 p0 [B0,0,25600,9600 R0,9600,12800,1920 Y0,11520,6400,1280 Y12800,9600,6400,3200] p1 [Y0,0,6400,960 Y12800,0,6400,960]")
+        // D1561 (B25 leftovers (1)): A FLEX COLUMN'S SIZED ITEM BREAKS IN ITS
+        // SLACK as block flow's does (css-flexbox-1 12, css-break-3 4.1 class
+        // C; D1216): its content ends inside the room, so it is sliced at the
+        // room, the rest on the next page. Not a replaced, clipping or
+        // `break-inside: avoid` item, nor in a column with a definite height
+        // (it grows its items; its continuation draws no `flex: 1` rest).
+        check("D1561 a column's later sized item breaks in its slack",vis(hz,oc,p150+`<div style="display:flex;flex-direction:column"><div class=r style="height:10px"></div><div class=y style="height:100px"></div></div>`,false),"2 p0 [B0,0,25600,9600 R0,9600,25600,640 Y0,10240,25600,2560] p1 [Y0,0,25600,3840]")
+        check("D1561 and its first",vis(hz,oc,p150+`<div style="display:flex;flex-direction:column"><div class=y style="height:100px"></div></div>`,false),"2 p0 [B0,0,25600,9600 Y0,9600,25600,3200] p1 [Y0,0,25600,3200]")
+        check("D1561 with content ending inside the room",vis(hz,oc,p150+`<div style="display:flex;flex-direction:column"><div class=r style="height:10px"></div><div class=y style="height:100px"><div class=k style="height:20px"></div></div></div>`,false),"2 p0 [B0,0,25600,9600 R0,9600,25600,640 Y0,10240,25600,2560 K0,10240,25600,1280] p1 [Y0,0,25600,3840]")
+        check("D1561 its end border on its last fragment, the item after it below",vis(hz,oc,p150+`<div style="display:flex;flex-direction:column"><div class=r style="height:10px"></div><div class=y style="height:80px;border-bottom:20px solid black"></div><div class=r style="height:10px"></div></div>`,false),"2 p0 [B0,0,25600,9600 R0,9600,25600,640 Y0,10240,25600,2560] p1 [Y0,0,25600,3840 K0,2560,25600,1280 R0,3840,25600,640]")
+        check("D1561 (control) break-inside:avoid moves it whole",vis(hz,oc,p150+`<div style="display:flex;flex-direction:column"><div class=r style="height:10px"></div><div class=y style="height:100px;break-inside:avoid"></div></div>`,false),"2 p0 [B0,0,25600,9600 R0,9600,25600,640] p1 [Y0,0,25600,6400]")
+        check("D1561 (control) a clipping item moves whole (Chrome slices it)",vis(hz,oc,p150+`<div style="display:flex;flex-direction:column"><div class=r style="height:10px"></div><div class=y style="height:100px;overflow:hidden"></div></div>`,false),"2 p0 [B0,0,25600,9600 R0,9600,25600,640] p1 [Y0,0,25600,6400]")
+        check("D1561 (control) content crossing the room: moved whole",vis(hz,oc,p150+`<div style="display:flex;flex-direction:column"><div class=r style="height:10px"></div><div class=y style="height:100px"><div class=k style="height:60px;overflow:hidden"></div></div></div>`,false),"2 p0 [B0,0,25600,9600 R0,9600,25600,640] p1 [Y0,0,25600,6400 K0,0,25600,3840]")
+        check("D1561 (control) a definite column keeps the whole move (Chrome slices; its flex:1 rest is not drawn on page two, B25 leftovers (36))",vis(hz,oc,p150+`<div style="display:flex;flex-direction:column;height:150px"><div class=r style="height:10px"></div><div class=y style="flex:1"></div></div>`,false),"2 p0 [B0,0,25600,9600 R0,9600,25600,640] p1 []")
+        // D1561 (B25 leftovers (33)): A FLEX ROW NO PAGE HOLDS breaks at the
+        // room where it starts: an item that breaks in its slack stops it too
+        // (`bl-slack-item`), so D1296's split takes it; it was moved to the
+        // next page first, the rest of this one left empty. One beginning
+        // with a picture a fresh page holds (an item, or a table cell) is
+        // moved whole instead, so the picture is not sliced.
+        check("D1561 a row no page holds of a sized item breaks where it starts",vis(hz,oc,p50+`<div style="display:flex"><div class=b style="width:50px;height:300px"></div></div>`,false),"2 p0 [R0,0,25600,3200 B0,3200,3200,9600] p1 [B0,0,3200,9600]")
+        check("D1561 two sized items",vis(hz,oc,p50+`<div style="display:flex"><div class=b style="width:50px;height:300px"></div><div class=y style="width:50px;height:250px"></div></div>`,false),"2 p0 [R0,0,25600,3200 B0,3200,3200,9600 Y3200,3200,3200,9600] p1 [B0,0,3200,9600 Y3200,0,3200,6400]")
+        check("D1561 one with content",vis(hz,oc,p50+`<div style="display:flex"><div class=b style="width:50px;height:300px"><div class=k style="height:20px"></div></div></div>`,false),"2 p0 [R0,0,25600,3200 B0,3200,3200,9600 K0,3200,3200,1280] p1 [B0,0,3200,9600]")
+        check("D1561 beside a stretched item holding a percentage",vis(hz,oc,p50+`<div style="display:flex"><div class=b style="width:50px;height:300px"></div><div style="width:50px"><div class=y style="height:50%"></div></div></div>`,false),"2 p0 [R0,0,25600,3200 B0,3200,3200,9600 Y3200,3200,3200,9600] p1 [B0,0,3200,9600]")
+        check("D1561 one beginning with a picture a fresh page holds moves whole",vis(hz,oc,p50+`<div style="display:flex"><div class=b style="width:50px;height:300px"></div><img class=y style="width:50px;height:180px" `+im+`></div>`,false),"3 p0 [R0,0,25600,3200] p1 [B0,0,3200,12800 Y3200,0,3200,11520] p2 [B0,0,3200,6400]")
+        check("D1561 and one whose column item does",vis(hz,oc,p50+`<div style="display:flex"><div class=b style="width:50px;height:300px"></div><div style="display:flex;flex-direction:column;width:50px"><img class=y style="width:50px;height:180px" `+im+`></div></div>`,false),"3 p0 [R0,0,25600,3200] p1 [B0,0,3200,12800 Y3200,0,3200,11520] p2 [B0,0,3200,6400]")
+        check("D1561 a table row whose cell does",vis(hz,oc+`td{padding:0}`,p50+`<table style="border-spacing:0"><tr><td><div class=k style="width:50px;height:20px"></div></td></tr><tr><td><div class=b style="width:50px;height:300px"></div></td><td style="vertical-align:top"><img class=y style="display:block;width:50px;height:150px" `+im+`></td></tr></table>`,false),"3 p0 [R0,0,25600,3200 K0,3200,3200,1280] p1 [B0,0,3200,12800 Y3200,0,3200,9600] p2 [B0,0,3200,6400]")
+        check("D1561 (control) a row a fresh page holds moves whole (D1128; Chrome breaks it)",vis(hz,oc,p50+`<div style="display:flex"><div class=b style="width:50px;height:120px"></div><div class=y style="width:50px;height:180px"></div></div>`,false),"2 p0 [R0,0,25600,3200] p1 [B0,0,3200,7680 Y3200,0,3200,11520]")
+        check("D1561 (control) a clipping item no page holds: moved, then sliced (Chrome slices it where it starts)",vis(hz,oc,p50+`<div style="display:flex"><div class=b style="width:50px;height:300px;overflow:hidden"></div></div>`,false),"3 p0 [R0,0,25600,3200] p1 [B0,0,3200,12800] p2 [B0,0,3200,6400]")
+        check("D1561 a column item that finished on page one is not drawn again",vis(hz,oc,`<div style="display:flex"><div style="width:100px"><div class=b style="height:150px"></div><div class=b style="height:150px"></div></div><div style="display:flex;flex-direction:column;width:50px"><div class=y style="height:50px"></div></div></div>`,false),"2 p0 [B0,0,6400,9600 B0,9600,6400,3200 Y6400,0,3200,3200] p1 [B0,0,6400,6400]")
     }
 
     // D1452 (B25, P8.1): (1) A FINISHED ITEM OF A SPLIT ROW IS NOUGHT TALL ON
@@ -18233,10 +18294,11 @@ func main() {
 			// (css-flexbox-1 10.1, D1298); this one, `flex-wrap: wrap` with
 			// no height, is one line and broke the same way once D1349 let
 			// a one-line wrapping column fragment (it moved whole before):
-			// the first item fits below the 50px, the second goes on.
+			// the first item fits below the 50px, the second goes on --
+			// since D1561 broken in its slack, 10px + 30px (Chrome the same).
 			check("and a flex column breaks between its items (D1349)",
 				paged(`<div style="height:50px"></div>`+flex(";flex-direction:column", fi+fi)),
-				"F0,3200 | F0,0")
+				"F0,3200 F0,5760 | F0,-640")
 			// --- P4.8 MULTICOL S3 (D1005): A MULTICOL CONTAINER POURS ITS
 			// CHILDREN INTO COLUMNS, each child an atomic block (D326). A
 			// 200px container with no gap and two columns: W = 100px = 6400.

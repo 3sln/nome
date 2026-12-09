@@ -31,7 +31,7 @@
 
 ;; --------------------------------------------------------------- the facts
 
-(defn ^:pub ^I32 af-stride [] (return 14))
+(defn ^:pub ^I32 af-stride [] (return 15))
 
 ;; IN-FLOW is not one property. 8.3.1's own note list says margins of floats
 ;; and of absolutely positioned boxes do not collapse, and both are "not in
@@ -101,6 +101,16 @@
 ;; (css-flexbox-1 4.5) where a `visible` one's is its content's. `af-push`
 ;; writes 0; the cascade's caller corrects it with `af-set`.
 (defn ^:pub ^I32 af-overflow [] (return 13))
+;; D1561: WHETHER THE BOX IS A REPLACED ELEMENT'S (HTML 15.4.1: a picture --
+;; an `img`, an `object` or `input type=image` showing one, a `content:
+;; url()` element --, an `iframe`, `embed` or `video`, an inline `<svg>`
+;; root). css-break-3 4.1 makes such content MONOLITHIC: it contains no
+;; possible break point, so a size split (D1216's class C point in the slack
+;; below a definite size's content) never applies to it, and one a fresh
+;; page holds moves there whole. Only one no page holds is sliced (4.4,
+;; D1296). 1 replaced, 0 not; `af-push` writes 0 and `nome.layoutfill`
+;; corrects it with `af-set`.
+(defn ^:pub ^I32 af-replaced [] (return 14))
 
 (defn ^:pub ^I32 af-count [^Cells facts]
   (return (quot (cells-len facts) (af-stride))))
@@ -150,6 +160,7 @@
     (cells-push facts root)
     (cells-push facts clear)
     (cells-push facts (wm-ltr))
+    (cells-push facts 0)
     (cells-push facts 0)
     (return row)))
 
