@@ -1671,6 +1671,18 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         let legends: i32 = fl_resolve(boxes, kids, nodes, text, t, rows, lens, intr, model, broot, inline, dir);
         let shrunk: i32 = rd_shrink_inline_blocks(model, boxes, kids, facts, intr, &mut crate::port::Cells::new(), broot, inline, dir);
         let absw: i32 = pj_abs_widths(model, boxes, kids, intr, pfixed, pabs, pposn, broot, inline, dir);
+        // D1553: AND ITS EDGE ITEMS' PAGE VALUES (`fg-item-flags`): where
+        // one differs from the container's, the named-page breaks are
+        // forced again from the authored values, as the prelude did.
+        if flow == 1 {
+            if fg_item_flags(boxes, kids, facts, model, &(ptext)[..], pnames, pused) > 0 {
+                let fblank: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                lb_fill(boxes, kids, nodes, t, rows, brk);
+                fg_breaks(boxes, kids, &(ptext)[..], pnames, pused, brk);
+                lb_blank_blocks(boxes, kids, nodes, text, t, rows, fblank);
+                rd_propagate_breaks(boxes, kids, facts, model, broot, fblank, brk);
+            }
+        }
         // D1550: A PLACED GRID's first-row items' forced `break-before`
         // and last-row items' `break-after` are the grid's (css-grid-2
         // 13): the propagation runs again once, where one is pending.

@@ -24,6 +24,7 @@ use crate::nome::round::*;
 use crate::nome::settings::*;
 use crate::nome::sizing::*;
 use crate::nome::substitute::*;
+use crate::nome::tabledata::*;
 use crate::nome::tablelayout::*;
 use crate::nome::textfaces::*;
 use crate::nome::usedlen::*;
@@ -77,6 +78,30 @@ pub fn fg_declared(style: &mut crate::port::Cells) -> i32 {
     }
     return 0;
 }
+pub fn fg_item_wait() -> i32 {
+    return 2;
+}
+pub(crate) fn fg_table_applies(inner: i32, parent: i32) -> i32 {
+    if (parent != it_table()) && (parent != it_table_row_group()) && (parent != it_table_header_group()) && (parent != it_table_footer_group()) {
+        return 0;
+    }
+    if (inner == it_table_row()) || (inner == it_table_row_group()) {
+        return 1;
+    }
+    if (inner == it_table_header_group()) && (parent == it_table()) {
+        return np_start_only();
+    }
+    if (inner == it_table_footer_group()) && (parent == it_table()) {
+        return np_end_only();
+    }
+    return 0;
+}
+pub(crate) fn fg_item_parent(inner: i32) -> i32 {
+    if (inner == it_grid()) || (inner == it_flex()) {
+        return 1;
+    }
+    return 0;
+}
 pub fn fg_init(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, facts: &mut crate::port::Cells, style: &mut crate::port::Cells, index: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, blank: &mut crate::port::Cells, mut names: &mut Vec<u8>, mut pages: &mut crate::port::Cells, mut used: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(pages, 0);
     crate::port::bytes_drop(names, 0);
@@ -93,6 +118,10 @@ pub fn fg_init(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, no
                 applies = 1;
             } else if fg_flow(bx_at(boxes, parent, bf_inner())) == 1 {
                 applies = 1;
+            } else if fg_item_parent(bx_at(boxes, parent, bf_inner())) == 1 {
+                applies = fg_item_wait();
+            } else {
+                applies = fg_table_applies(bx_at(boxes, b, bf_inner()), bx_at(boxes, parent, bf_inner()));
             }
         }
         if b < crate::port::cells_len(blank) {
@@ -111,11 +140,149 @@ pub fn fg_init(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, no
     }
     return np_resolve(boxes, kids, pages, used);
 }
+pub(crate) fn fg_edge_of(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, b: i32, gend: i32, c: i32, last: i32) -> i32 {
+    // Whether item `c` of container `b` is on its first (`last` 0) or
+    // last (`last` 1) row or line: a placed grid's by its rows
+    // (`gend` its last row line), a flex container's as `rd-pr-flex`
+    // says (a single-line row's items all are; a column's or a
+    // wrapping row's first and last item are found by the caller; a
+    // reversed one is exempt).
+    if gend > 0 {
+        if last == 0 {
+            if bm_at(model, c, bm_grid_row()) == 0 {
+                return 1;
+            } else {
+                return 0;
+            }
+        } else if (bm_at(model, c, bm_grid_row()) + bm_at(model, c, bm_grid_rows())) == gend {
+            return 1;
+        } else {
+            return 0;
+        }
+    }
+    if rd_pr_flex(boxes, model, b) == 2 {
+        return 1;
+    }
+    return 0;
+}
+pub fn fg_item_flags(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, names: &[u8], mut pages: &mut crate::port::Cells, used: &mut crate::port::Cells) -> i32 {
+    // D1553: after placement, each grid's or flex container's start
+    // item (the first, in box order, on its first row or line whose
+    // start page value is not the container's used value) and end
+    // item (the last on its last row or line whose end value is not)
+    // applies `page`, so `np-start` and `np-end` reach them. Answers
+    // how many it turned on.
+    // LAST BOX FIRST: a container's items have higher indices, so a
+    // nested grid's edge items are turned on before its own container
+    // asks for its start value.
+    let n: i32 = bx_count(boxes);
+    let mut b: i32 = n - 1;
+    let mut count: i32 = 0;
+    while b >= 0 {
+        if fg_item_parent(bx_at(boxes, b, bf_inner())) == 1 {
+            let gend: i32 = rd_pr_grid_end(boxes, kids, facts, model, b);
+            let fl: i32 = rd_pr_flex(boxes, model, b);
+            let own: i32 = np_used(used, b);
+            let nk: i32 = bx_at(boxes, b, bf_count());
+            let mut lo: i32 = -1;
+            let mut hi: i32 = -1;
+            let mut first: i32 = -1;
+            let mut lastc: i32 = -1;
+            let mut k: i32 = 0;
+            // A grid not placed, or a reversed flex container, keeps
+            // its own value (`rd-pr-flex` 0 for either kind of grid).
+            if (gend > 0) || (fl > 0) {
+                while k < nk {
+                    let c: i32 = bx_kid(boxes, kids, b, k);
+                    if (c >= 0) && (c < n) {
+                        if np_applies(pages, c) == fg_item_wait() {
+                            if lo < 0 {
+                                lo = c;
+                            }
+                            hi = c;
+                            let st: i32 = np_start(boxes, kids, pages, used, c);
+                            if first < 0 {
+                                if fg_edge_of(boxes, model, b, gend, c, 0) == 1 {
+                                    if np_same(names, pages, st, own) == 0 {
+                                        first = c;
+                                    }
+                                }
+                            }
+                            let en: i32 = np_end(boxes, kids, pages, used, c);
+                            if fg_edge_of(boxes, model, b, gend, c, 1) == 1 {
+                                if np_same(names, pages, en, own) == 0 {
+                                    lastc = c;
+                                }
+                            }
+                        }
+                    }
+                    k += 1;
+                }
+                // A flex column's or wrapping row's first and last
+                // item are its first and last in box order.
+                if (gend < 0) && (fl == 1) {
+                    let lost: i32 = np_start(boxes, kids, pages, used, lo);
+                    let hien: i32 = np_end(boxes, kids, pages, used, hi);
+                    if lo >= 0 {
+                        if np_same(names, pages, lost, own) == 0 {
+                            first = lo;
+                        }
+                    }
+                    if hi >= 0 {
+                        if np_same(names, pages, hien, own) == 0 {
+                            lastc = hi;
+                        }
+                    }
+                }
+                // A FLEX COLUMN's items are its class A break points
+                // (css-flexbox-1 10, as css-break-3 4.1 lets a layout
+                // add them): each applies `page`, as a block's children
+                // do, and `fg-breaks` forces a break between two of them
+                // whose values differ.
+                if (gend < 0) && (bm_at(model, b, bm_flex_dir()) == 2) {
+                    let mut ck: i32 = 0;
+                    while ck < nk {
+                        let cc: i32 = bx_kid(boxes, kids, b, ck);
+                        if (cc >= 0) && (cc < n) {
+                            if np_applies(pages, cc) == fg_item_wait() {
+                                let cst: i32 = np_start(boxes, kids, pages, used, cc);
+                                let cen: i32 = np_end(boxes, kids, pages, used, cc);
+                                crate::port::cells_set(pages, cc * np_stride(), 1);
+                                // counted only where it can move a break
+                                if (np_same(names, pages, cst, own) == 0) || (np_same(names, pages, cen, own) == 0) {
+                                    count += 1;
+                                }
+                            }
+                        }
+                        ck += 1;
+                    }
+                    first = -1;
+                    lastc = -1;
+                }
+                if (first >= 0) && (first == lastc) {
+                    crate::port::cells_set(pages, first * np_stride(), 1);
+                    count += 1;
+                } else {
+                    if first >= 0 {
+                        crate::port::cells_set(pages, first * np_stride(), np_start_only());
+                        count += 1;
+                    }
+                    if lastc >= 0 {
+                        crate::port::cells_set(pages, lastc * np_stride(), np_end_only());
+                        count += 1;
+                    }
+                }
+            }
+        }
+        b -= 1;
+    }
+    return count;
+}
 pub fn fg_breaks(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, names: &[u8], pages: &mut crate::port::Cells, used: &mut crate::port::Cells, mut brk: &mut crate::port::Cells) -> i32 {
     let mut b: i32 = 0;
     let mut count: i32 = 0;
     while b < bx_count(boxes) {
-        if fg_flow(bx_at(boxes, b, bf_inner())) == 1 {
+        if ((fg_flow(bx_at(boxes, b, bf_inner())) == 1) || (bx_at(boxes, b, bf_inner()) == it_flex())) || ((bx_at(boxes, b, bf_inner()) == it_table()) || (bx_at(boxes, b, bf_inner()) == it_table_row_group())) {
             let mut k: i32 = 0;
             let mut prev: i32 = -1;
             while k < bx_at(boxes, b, bf_count()) {
@@ -152,34 +319,99 @@ pub fn fg_first(cpg: &mut crate::port::Cells, boxes: &mut crate::port::Cells, ki
     }
     return pn_find(cpg, names, np_from(pages, source), np_to(pages, source));
 }
-pub fn fg_pending(cpg: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, names: &[u8], pages: &mut crate::port::Cells, used: &mut crate::port::Cells, lines: &mut crate::port::Cells, tokens: &mut crate::port::Cells, root: i32) -> i32 {
+pub(crate) fn fg_edge_start(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, pages: &mut crate::port::Cells, tokens: &mut crate::port::Cells, at: i32) -> i32 {
+    if (fg_item_parent(bx_at(boxes, at, bf_inner())) == 0) && (fg_table_applies(it_table_row_group(), bx_at(boxes, at, bf_inner())) == 0) {
+        return -1;
+    }
+    if (at < crate::port::cells_len(tokens)) && (crate::port::cells_at(tokens, at) >= 0) {
+        return -1;
+    }
+    let mut k: i32 = 0;
+    while k < bx_at(boxes, at, bf_count()) {
+        let c: i32 = bx_kid(boxes, kids, at, k);
+        if (np_applies(pages, c) == 1) || (np_applies(pages, c) == np_start_only()) {
+            return c;
+        }
+        k += 1;
+    }
+    return -1;
+}
+pub(crate) fn fg_walks(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, at: i32) -> i32 {
+    // D1553: a flow container, or a flex column (whose items apply
+    // `page` and whose token is a child index, or past its children
+    // where a cut item's rest resumes).
+    if fg_flow(bx_at(boxes, at, bf_inner())) == 1 {
+        return 1;
+    }
+    if bx_at(boxes, at, bf_inner()) != it_flex() {
+        return 0;
+    }
+    if bm_at(model, at, bm_flex_dir()) == 2 {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn fg_table_row(model: &mut crate::port::Cells, tokens: &mut crate::port::Cells, at: i32) -> i32 {
+    // D1554: the row a table resumed at names the page (its token is a
+    // row index, past `bl-split-base` inside the row); -1 for a box
+    // that is no table resumed.
+    if td_base(model, at) < 0 {
+        return -1;
+    }
+    if at >= crate::port::cells_len(tokens) {
+        return -1;
+    }
+    let mut r: i32 = crate::port::cells_at(tokens, at);
+    if r < 0 {
+        return -1;
+    }
+    if r >= bl_split_base() {
+        r -= bl_split_base();
+    }
+    if r >= td_at(model, at, td_nrows()) {
+        return -1;
+    }
+    // Rust E0499/E0502: the row table's start bound first.
+    let rp: i32 = td_at(model, at, td_rows());
+    return crate::port::cells_at(model, rp + r);
+}
+pub fn fg_pending(cpg: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, names: &[u8], pages: &mut crate::port::Cells, used: &mut crate::port::Cells, lines: &mut crate::port::Cells, tokens: &mut crate::port::Cells, model: &mut crate::port::Cells, root: i32) -> i32 {
     let mut at: i32 = root;
     while at >= 0 {
         if bl_line_count(lines, at) > 0 {
             return fg_name(cpg, names, pages, used, at);
         }
-        if fg_flow(bx_at(boxes, at, bf_inner())) == 0 {
-            return fg_name(cpg, names, pages, used, at);
-        }
-        let mut k: i32 = 0;
-        let mut child: i32 = -1;
-        if at < crate::port::cells_len(tokens) {
-            k = crate::port::cells_at(tokens, at);
-        }
-        if k < 0 {
-            k = 0;
-        }
-        while (child < 0) && (k < bx_at(boxes, at, bf_count())) {
-            let candidate: i32 = bx_kid(boxes, kids, at, k);
-            if np_applies(pages, candidate) == 1 {
-                child = candidate;
+        if fg_walks(boxes, model, at) == 0 {
+            let trow: i32 = fg_table_row(model, tokens, at);
+            let edge: i32 = fg_edge_start(boxes, kids, pages, tokens, at);
+            if trow >= 0 {
+                return fg_name(cpg, names, pages, used, trow);
             }
-            k += 1;
+            if edge < 0 {
+                return fg_name(cpg, names, pages, used, at);
+            }
+            at = edge;
+        } else {
+            let mut k: i32 = 0;
+            let mut child: i32 = -1;
+            if at < crate::port::cells_len(tokens) {
+                k = crate::port::cells_at(tokens, at);
+            }
+            if k < 0 {
+                k = 0;
+            }
+            while (child < 0) && (k < bx_at(boxes, at, bf_count())) {
+                let candidate: i32 = bx_kid(boxes, kids, at, k);
+                if np_applies(pages, candidate) == 1 {
+                    child = candidate;
+                }
+                k += 1;
+            }
+            if child < 0 {
+                return fg_name(cpg, names, pages, used, at);
+            }
+            at = child;
         }
-        if child < 0 {
-            return fg_name(cpg, names, pages, used, at);
-        }
-        at = child;
     }
     return 0;
 }
@@ -382,7 +614,7 @@ pub fn fg_metrics(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut cra
     crate::port::cells_set(needed, first_name, 1);
     i = 0;
     while i < bx_count(boxes) {
-        if np_applies(pages, i) == 1 {
+        if np_applies(pages, i) >= 1 {
             if (pa_context(boxes, kids, facts, i) == 1) || (bx_at(boxes, i, bf_count()) == 0) || (fg_flow(bx_at(boxes, i, bf_inner())) == 0) {
                 let id: i32 = fg_name(cpg, names, pages, used, i);
                 crate::port::cells_set(needed, id, 1);

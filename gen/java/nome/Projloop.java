@@ -1626,6 +1626,18 @@ public final class Projloop {
             int legends = Formlayout.flResolve(boxes, kids, nodes, text, t, rows, lens, intr, model, broot, inline, dir);
             int shrunk = Round.rdShrinkInlineBlocks(model, boxes, kids, facts, intr, nome.Port.newCells(), broot, inline, dir);
             int absw = pjAbsWidths(model, boxes, kids, intr, pfixed, pabs, pposn, broot, inline, dir);
+            // D1553: AND ITS EDGE ITEMS' PAGE VALUES (`fg-item-flags`): where
+            // one differs from the container's, the named-page breaks are
+            // forced again from the authored values, as the prelude did.
+            if (flow == 1) {
+                if (Flowpage.fgItemFlags(boxes, kids, facts, model, nome.Port.bytesBlob(ptext), pnames, pused) > 0) {
+                    nome.Port.Cells fblank = nome.Port.newCells();
+                    Layoutbreak.lbFill(boxes, kids, nodes, t, rows, brk);
+                    Flowpage.fgBreaks(boxes, kids, nome.Port.bytesBlob(ptext), pnames, pused, brk);
+                    Layoutbreak.lbBlankBlocks(boxes, kids, nodes, text, t, rows, fblank);
+                    Round.rdPropagateBreaks(boxes, kids, facts, model, broot, fblank, brk);
+                }
+            }
             // D1550: A PLACED GRID's first-row items' forced `break-before`
             // and last-row items' `break-after` are the grid's (css-grid-2
             // 13): the propagation runs again once, where one is pending.

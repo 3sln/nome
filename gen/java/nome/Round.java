@@ -796,6 +796,35 @@ public final class Round {
         }
         return 0;
     }
+    public static int rdPrRowGroups(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells brk) {
+        int n = Boxtree.bxCount(boxes);
+        int g = 0;
+        while (g < n) {
+            if (Boxtree.bxAt(boxes, g, Boxtree.bfInner()) == Display.itTableRowGroup()) {
+                int nk = Boxtree.bxAt(boxes, g, Boxtree.bfCount());
+                if (nk > 0) {
+                    int first = Boxtree.bxKid(boxes, kids, g, 0);
+                    int last = Boxtree.bxKid(boxes, kids, g, nk - 1);
+                    int gb = Blocklayout.blBreakAt(brk, g, Blocklayout.blBefore());
+                    int ga = Blocklayout.blBreakAt(brk, g, Blocklayout.blAfter());
+                    if ((first >= 0) && (rdPrForces(gb) == 1)) {
+                        int fb = (first * Blocklayout.blStride()) + Blocklayout.blBefore();
+                        if (fb < nome.Port.cellsLen(brk)) {
+                            nome.Port.cellsSet(brk, fb, Breaks.bkCombine(gb, nome.Port.cellsAt(brk, fb)));
+                        }
+                    }
+                    if ((last >= 0) && (rdPrForces(ga) == 1)) {
+                        int la = (last * Blocklayout.blStride()) + Blocklayout.blAfter();
+                        if (la < nome.Port.cellsLen(brk)) {
+                            nome.Port.cellsSet(brk, la, Breaks.bkCombine(nome.Port.cellsAt(brk, la), ga));
+                        }
+                    }
+                }
+            }
+            g += 1;
+        }
+        return 0;
+    }
     public static int rdPropagateBreaks(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, int root, nome.Port.Cells blank, nome.Port.Cells brk) {
         int n = Boxtree.bxCount(boxes);
         nome.Port.Cells order = nome.Port.newCells();
@@ -815,6 +844,7 @@ public final class Round {
         if (root >= n) {
             return 0;
         }
+        rdPrRowGroups(boxes, kids, brk);
         while (i < n) {
             nome.Port.cellsPush(pos, -1);
             nome.Port.cellsPush(parent, -1);

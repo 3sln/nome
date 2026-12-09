@@ -25,6 +25,22 @@ pub fn np_applies(pages: &mut crate::port::Cells, r#box: i32) -> i32 {
     }
     return crate::port::cells_at(pages, at);
 }
+pub fn np_start_only() -> i32 {
+    // D1553: an `applies` cell for a box that propagates its START page
+    // value only (a grid's or flex container's first-row item), and
+    // the next for one that propagates its END value only.
+    return 3;
+}
+pub fn np_end_only() -> i32 {
+    return 4;
+}
+pub(crate) fn np_gives(pages: &mut crate::port::Cells, r#box: i32, only: i32) -> i32 {
+    let a: i32 = np_applies(pages, r#box);
+    if (a == 1) || (a == only) {
+        return 1;
+    }
+    return 0;
+}
 pub fn np_from(pages: &mut crate::port::Cells, r#box: i32) -> i32 {
     // Where this box's specified name begins, or -1 for `auto`.
     if r#box < 0 {
@@ -127,7 +143,7 @@ pub fn np_start(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, p
             if next < 0 {
                 let kid: i32 = bx_kid(boxes, kids, at, k);
                 if kid >= 0 {
-                    if np_applies(pages, kid) == 1 {
+                    if np_gives(pages, kid, np_start_only()) == 1 {
                         next = kid;
                     }
                 }
@@ -159,7 +175,7 @@ pub fn np_end(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, pag
         while k < many {
             let kid: i32 = bx_kid(boxes, kids, at, k);
             if kid >= 0 {
-                if np_applies(pages, kid) == 1 {
+                if np_gives(pages, kid, np_end_only()) == 1 {
                     next = kid;
                 }
             }

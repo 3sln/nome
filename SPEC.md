@@ -2746,7 +2746,32 @@ parent looks for them in any item, `bl-forced-within`); the first row's
 items' `break-before` and the last row's `break-after` are the grid's own
 (the last row counting the explicit rows, an empty one included, D1552),
 carried on outwards (§3.1.1) -- grids are placed only in the round, so the
-propagation runs again once they are (`rd-grid-breaks`). A
+propagation runs again once they are (`rd-grid-breaks`). NAMED PAGES
+THROUGH A GRID OR FLEX CONTAINER (D1553, css-page-3 §8.1 read with
+css-grid-2 §13 and css-flexbox-1 §10): `page` applies to boxes that make
+class A break points, and a grid's are between its rows, so as its forced
+breaks do, the first row's items give the grid its start page value and the
+last row's its end page value -- the first item in box order on the first
+row whose start value is not the grid's own used value, and the last on the
+last row whose end value is not; a single-line flex row's items are all on
+its first and last line, a column's or a wrapping row's first and last item
+are its first and last, and a reversed one is exempt. A flex column's items
+are class A break points themselves, so a change of name between two forces
+a page break and the next page takes the second's name. A page a grid or
+flex container begins afresh is named by its start item. Rows are known
+only after placement, so the round forces the named-page breaks again from
+the authored values once grids are placed (`fg-item-flags`). TABLE ROWS
+AND ROW GROUPS (D1554) make class A break points (css-break-3 §4.1), so
+`page` applies to them: a change of name between two rows or two body
+groups forces a page break, a header group gives the table its start value
+only and a footer group its end value only (they repeat on every page), and
+a page a table resumes on is named by the row it resumes at. A body group's
+own forced `break-before`/`break-after` is its first row's/last row's
+(combined, §4.3), since the table walk breaks between rows; one before a
+later body group was never taken. Not done: a
+name on a table cell (page applies to rows, not cells; Chrome breaks),
+`:nth()` page groups opened by such an item, and a name between two grid
+rows. A
 `column-reverse` container is cut the same way in visual order -- the
 unfragmented picture cut where the page ends, its continuation laying out
 the children up to the cut one, its visually first item (its last child)

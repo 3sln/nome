@@ -1,0 +1,17 @@
+D1553 mutants over the D1553 fixtures (scratch mutate.py: bake, emit, build the vis probe, diff every fixture):
+A1 RED c1 | c2 | c3 | c4 | c5 | c6 | c9 | c11 | q1 | q2 | q3 | q4 | q5 | q6 | q8 | q9 | q10 | q11
+A2 RED c1 | c2 | c3 | c4 | c6 | c8 | c9 | c11 | q1 | q2 | q8 | q9 | q10 | q11
+A3 RED c1 | c2 | c3 | c4 | c9 | q1 | q2 | q5 | q10 | q11
+A4 RED q3 | q4
+A5 RED c1 | c2 | c3 | c4 | c5 | c6 | c9 | c11 | q1 | q2 | q3 | q4 | q5 | q6 | q8 | q9 | q10 | q11
+A6 RED c6 | c8 | c11 | q5 | q9
+A7 RED c6 | c8 | q9
+A8 RED q4
+
+D1554 mutants over the D1554 fixtures:
+B1 RED t1 | t2 | t3 | t4 | t6 | t7
+B2 SURVIVED 
+B3 RED t2 | t4 | t6
+B4 RED t4 | u3 | u4
+B5 RED t1 | t2 | t4 | t6
+B2 equivalent: a header group's rows never break from the body (the table walk starts after the header rows), and a header group is first in box order, so start-only and applies-both agree.

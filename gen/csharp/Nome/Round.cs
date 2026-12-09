@@ -684,7 +684,7 @@ public static class Round {
         nome.Port.CellsSet(brk, pa, Breaks.BkAuto());
         return 1;
     }
-    internal static int RdPrFlex(nome.Port.Cells boxes, nome.Port.Cells model, int b) {
+    public static int RdPrFlex(nome.Port.Cells boxes, nome.Port.Cells model, int b) {
         // D1414: how flex container `b` takes its items' forced breaks
         // (css-flexbox-1 10): 2, a single-line row -- every item is on its
         // first and last line; 1, a column (its first and last item) or a
@@ -719,7 +719,7 @@ public static class Round {
         }
         return 0;
     }
-    internal static int RdPrGridEnd(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, int b) {
+    public static int RdPrGridEnd(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, int b) {
         // A placed grid's last row line (the end of its last row
         // holding an in-flow item, or its last explicit row), or -1 where
         // `b` is no placed grid.
@@ -796,6 +796,35 @@ public static class Round {
         }
         return 0;
     }
+    internal static int RdPrRowGroups(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells brk) {
+        int n = Boxtree.BxCount(boxes);
+        int g = 0;
+        while (g < n) {
+            if (Boxtree.BxAt(boxes, g, Boxtree.BfInner()) == Display.ItTableRowGroup()) {
+                int nk = Boxtree.BxAt(boxes, g, Boxtree.BfCount());
+                if (nk > 0) {
+                    int first = Boxtree.BxKid(boxes, kids, g, 0);
+                    int last = Boxtree.BxKid(boxes, kids, g, nk - 1);
+                    int gb = Blocklayout.BlBreakAt(brk, g, Blocklayout.BlBefore());
+                    int ga = Blocklayout.BlBreakAt(brk, g, Blocklayout.BlAfter());
+                    if ((first >= 0) && (RdPrForces(gb) == 1)) {
+                        int fb = (first * Blocklayout.BlStride()) + Blocklayout.BlBefore();
+                        if (fb < nome.Port.CellsLen(brk)) {
+                            nome.Port.CellsSet(brk, fb, Breaks.BkCombine(gb, nome.Port.CellsAt(brk, fb)));
+                        }
+                    }
+                    if ((last >= 0) && (RdPrForces(ga) == 1)) {
+                        int la = (last * Blocklayout.BlStride()) + Blocklayout.BlAfter();
+                        if (la < nome.Port.CellsLen(brk)) {
+                            nome.Port.CellsSet(brk, la, Breaks.BkCombine(nome.Port.CellsAt(brk, la), ga));
+                        }
+                    }
+                }
+            }
+            g += 1;
+        }
+        return 0;
+    }
     public static int RdPropagateBreaks(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, int root, nome.Port.Cells blank, nome.Port.Cells brk) {
         int n = Boxtree.BxCount(boxes);
         nome.Port.Cells order = nome.Port.NewCells();
@@ -815,6 +844,7 @@ public static class Round {
         if (root >= n) {
             return 0;
         }
+        RdPrRowGroups(boxes, kids, brk);
         while (i < n) {
             nome.Port.CellsPush(pos, -1);
             nome.Port.CellsPush(parent, -1);

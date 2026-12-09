@@ -771,7 +771,7 @@ func rdPrMerge(brk *port.Cells, prev int32, c int32) int32 {
 	return 1
 }
 
-func rdPrFlex(boxes *port.Cells, model *port.Cells, b int32) int32 {
+func RdPrFlex(boxes *port.Cells, model *port.Cells, b int32) int32 {
 	// D1414: how flex container `b` takes its items' forced breaks
 	// (css-flexbox-1 10): 2, a single-line row -- every item is on its
 	// first and last line; 1, a column (its first and last item) or a
@@ -808,7 +808,7 @@ func rdPrForces(v int32) int32 {
 	return 0
 }
 
-func rdPrGridEnd(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, b int32) int32 {
+func RdPrGridEnd(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, b int32) int32 {
 	modelV := model.V
 	// A placed grid's last row line (the end of its last row
 	// holding an in-flow item, or its last explicit row), or -1 where
@@ -854,7 +854,7 @@ func RdGridBreaks(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model 
 	var n int32 = boxtree.BxCount(boxes)
 	var b int32 = 0
 	for b < n {
-		var end int32 = rdPrGridEnd(boxes, kids, facts, model, b)
+		var end int32 = RdPrGridEnd(boxes, kids, facts, model, b)
 		if end > 0 {
 			var nk int32 = boxtree.BxAt(boxes, b, boxtree.BfCount())
 			var gb int32 = blocklayout.BlBreakAt(brk, b, blocklayout.BlBefore())
@@ -888,6 +888,37 @@ func RdGridBreaks(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model 
 	return 0
 }
 
+func rdPrRowGroups(boxes *port.Cells, kids *port.Cells, brk *port.Cells) int32 {
+	brkV := brk.V
+	var n int32 = boxtree.BxCount(boxes)
+	var g int32 = 0
+	for g < n {
+		if boxtree.BxAt(boxes, g, boxtree.BfInner()) == display.ItTableRowGroup() {
+			var nk int32 = boxtree.BxAt(boxes, g, boxtree.BfCount())
+			if nk > 0 {
+				var first int32 = boxtree.BxKid(boxes, kids, g, 0)
+				var last int32 = boxtree.BxKid(boxes, kids, g, nk-1)
+				var gb int32 = blocklayout.BlBreakAt(brk, g, blocklayout.BlBefore())
+				var ga int32 = blocklayout.BlBreakAt(brk, g, blocklayout.BlAfter())
+				if (first >= 0) && (rdPrForces(gb) == 1) {
+					var fb int32 = (first * blocklayout.BlStride()) + blocklayout.BlBefore()
+					if fb < int32(len(brkV)) {
+						brkV[fb] = breaks.BkCombine(gb, brkV[fb])
+					}
+				}
+				if (last >= 0) && (rdPrForces(ga) == 1) {
+					var la int32 = (last * blocklayout.BlStride()) + blocklayout.BlAfter()
+					if la < int32(len(brkV)) {
+						brkV[la] = breaks.BkCombine(brkV[la], ga)
+					}
+				}
+			}
+		}
+		g += 1
+	}
+	return 0
+}
+
 func RdPropagateBreaks(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, root int32, blank *port.Cells, brk *port.Cells) int32 {
 	brkV := brk.V
 	var n int32 = boxtree.BxCount(boxes)
@@ -908,6 +939,7 @@ func RdPropagateBreaks(boxes *port.Cells, kids *port.Cells, facts *port.Cells, m
 	if root >= n {
 		return 0
 	}
+	rdPrRowGroups(boxes, kids, brk)
 	for i < n {
 		port.CellsPush(pos, -1)
 		port.CellsPush(parent, -1)
@@ -958,7 +990,7 @@ func RdPropagateBreaks(boxes *port.Cells, kids *port.Cells, facts *port.Cells, m
 		// D1209: blank white-space blocks are no siblings, so the
 		// edge child they hide is first or last, and the break value
 		// it carries out is no longer a break before or after them.
-		if rdPrGridEnd(boxes, kids, facts, model, b) < 0 {
+		if RdPrGridEnd(boxes, kids, facts, model, b) < 0 {
 			if lo >= 0 {
 				port.CellsSet(firsts, lo, 1)
 				if lead == 1 {
@@ -976,7 +1008,7 @@ func RdPropagateBreaks(boxes *port.Cells, kids *port.Cells, facts *port.Cells, m
 		}
 		// D1550: A PLACED GRID's items in its first row are its first,
 		// those in its last row its last (css-grid-2 13).
-		var gend int32 = rdPrGridEnd(boxes, kids, facts, model, b)
+		var gend int32 = RdPrGridEnd(boxes, kids, facts, model, b)
 		if gend > 0 {
 			var gk int32 = 0
 			for gk < nk {
@@ -998,7 +1030,7 @@ func RdPropagateBreaks(boxes *port.Cells, kids *port.Cells, facts *port.Cells, m
 		// last line, so each one's forced value reaches the container
 		// (css-flexbox-1 10); a column's or a wrapping row's first and
 		// last item are the ones above (`rd-pr-flex`).
-		if rdPrFlex(boxes, model, b) == 2 {
+		if RdPrFlex(boxes, model, b) == 2 {
 			var fk int32 = 0
 			for fk < nk {
 				var fc int32 = boxtree.BxKid(boxes, kids, b, fk)
@@ -1034,12 +1066,12 @@ func RdPropagateBreaks(boxes *port.Cells, kids *port.Cells, facts *port.Cells, m
 			ctx = breaks.BkTypeColumn()
 		}
 		if boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItFlex() {
-			if rdPrFlex(boxes, model, b) == 0 {
+			if RdPrFlex(boxes, model, b) == 0 {
 				reorders = 1
 			}
 		}
 		if boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItGrid() {
-			if rdPrGridEnd(boxes, kids, facts, model, b) < 0 {
+			if RdPrGridEnd(boxes, kids, facts, model, b) < 0 {
 				reorders = 1
 			}
 		}

@@ -52,6 +52,30 @@ public static class Flowpage {
         }
         return 0;
     }
+    public static int FgItemWait() {
+        return 2;
+    }
+    internal static int FgTableApplies(int inner, int parent) {
+        if ((parent != Display.ItTable()) && (parent != Display.ItTableRowGroup()) && (parent != Display.ItTableHeaderGroup()) && (parent != Display.ItTableFooterGroup())) {
+            return 0;
+        }
+        if ((inner == Display.ItTableRow()) || (inner == Display.ItTableRowGroup())) {
+            return 1;
+        }
+        if ((inner == Display.ItTableHeaderGroup()) && (parent == Display.ItTable())) {
+            return Namedpage.NpStartOnly();
+        }
+        if ((inner == Display.ItTableFooterGroup()) && (parent == Display.ItTable())) {
+            return Namedpage.NpEndOnly();
+        }
+        return 0;
+    }
+    internal static int FgItemParent(int inner) {
+        if ((inner == Display.ItGrid()) || (inner == Display.ItFlex())) {
+            return 1;
+        }
+        return 0;
+    }
     public static int FgInit(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells facts, nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells blank, nome.Port.Bytes names, nome.Port.Cells pages, nome.Port.Cells used) {
         nome.Port.CellsDrop(pages, 0);
         nome.Port.BytesDrop(names, 0);
@@ -68,6 +92,10 @@ public static class Flowpage {
                     applies = 1;
                 } else if (FgFlow(Boxtree.BxAt(boxes, parent, Boxtree.BfInner())) == 1) {
                     applies = 1;
+                } else if (FgItemParent(Boxtree.BxAt(boxes, parent, Boxtree.BfInner())) == 1) {
+                    applies = FgItemWait();
+                } else {
+                    applies = FgTableApplies(Boxtree.BxAt(boxes, b, Boxtree.BfInner()), Boxtree.BxAt(boxes, parent, Boxtree.BfInner()));
                 }
             }
             if (b < nome.Port.CellsLen(blank)) {
@@ -86,11 +114,149 @@ public static class Flowpage {
         }
         return Namedpage.NpResolve(boxes, kids, pages, used);
     }
+    internal static int FgEdgeOf(nome.Port.Cells boxes, nome.Port.Cells model, int b, int gend, int c, int last) {
+        // Whether item `c` of container `b` is on its first (`last` 0) or
+        // last (`last` 1) row or line: a placed grid's by its rows
+        // (`gend` its last row line), a flex container's as `rd-pr-flex`
+        // says (a single-line row's items all are; a column's or a
+        // wrapping row's first and last item are found by the caller; a
+        // reversed one is exempt).
+        if (gend > 0) {
+            if (last == 0) {
+                if (Blocklayout.BmAt(model, c, Blocklayout.BmGridRow()) == 0) {
+                    return 1;
+                } else {
+                    return 0;
+                }
+            } else if ((Blocklayout.BmAt(model, c, Blocklayout.BmGridRow()) + Blocklayout.BmAt(model, c, Blocklayout.BmGridRows())) == gend) {
+                return 1;
+            } else {
+                return 0;
+            }
+        }
+        if (Round.RdPrFlex(boxes, model, b) == 2) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int FgItemFlags(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, byte[] names, nome.Port.Cells pages, nome.Port.Cells used) {
+        // D1553: after placement, each grid's or flex container's start
+        // item (the first, in box order, on its first row or line whose
+        // start page value is not the container's used value) and end
+        // item (the last on its last row or line whose end value is not)
+        // applies `page`, so `np-start` and `np-end` reach them. Answers
+        // how many it turned on.
+        // LAST BOX FIRST: a container's items have higher indices, so a
+        // nested grid's edge items are turned on before its own container
+        // asks for its start value.
+        int n = Boxtree.BxCount(boxes);
+        int b = n - 1;
+        int count = 0;
+        while (b >= 0) {
+            if (FgItemParent(Boxtree.BxAt(boxes, b, Boxtree.BfInner())) == 1) {
+                int gend = Round.RdPrGridEnd(boxes, kids, facts, model, b);
+                int fl = Round.RdPrFlex(boxes, model, b);
+                int own = Namedpage.NpUsed(used, b);
+                int nk = Boxtree.BxAt(boxes, b, Boxtree.BfCount());
+                int lo = -1;
+                int hi = -1;
+                int first = -1;
+                int lastc = -1;
+                int k = 0;
+                // A grid not placed, or a reversed flex container, keeps
+                // its own value (`rd-pr-flex` 0 for either kind of grid).
+                if ((gend > 0) || (fl > 0)) {
+                    while (k < nk) {
+                        int c = Boxtree.BxKid(boxes, kids, b, k);
+                        if ((c >= 0) && (c < n)) {
+                            if (Namedpage.NpApplies(pages, c) == FgItemWait()) {
+                                if (lo < 0) {
+                                    lo = c;
+                                }
+                                hi = c;
+                                int st = Namedpage.NpStart(boxes, kids, pages, used, c);
+                                if (first < 0) {
+                                    if (FgEdgeOf(boxes, model, b, gend, c, 0) == 1) {
+                                        if (Namedpage.NpSame(names, pages, st, own) == 0) {
+                                            first = c;
+                                        }
+                                    }
+                                }
+                                int en = Namedpage.NpEnd(boxes, kids, pages, used, c);
+                                if (FgEdgeOf(boxes, model, b, gend, c, 1) == 1) {
+                                    if (Namedpage.NpSame(names, pages, en, own) == 0) {
+                                        lastc = c;
+                                    }
+                                }
+                            }
+                        }
+                        k += 1;
+                    }
+                    // A flex column's or wrapping row's first and last
+                    // item are its first and last in box order.
+                    if ((gend < 0) && (fl == 1)) {
+                        int lost = Namedpage.NpStart(boxes, kids, pages, used, lo);
+                        int hien = Namedpage.NpEnd(boxes, kids, pages, used, hi);
+                        if (lo >= 0) {
+                            if (Namedpage.NpSame(names, pages, lost, own) == 0) {
+                                first = lo;
+                            }
+                        }
+                        if (hi >= 0) {
+                            if (Namedpage.NpSame(names, pages, hien, own) == 0) {
+                                lastc = hi;
+                            }
+                        }
+                    }
+                    // A FLEX COLUMN's items are its class A break points
+                    // (css-flexbox-1 10, as css-break-3 4.1 lets a layout
+                    // add them): each applies `page`, as a block's children
+                    // do, and `fg-breaks` forces a break between two of them
+                    // whose values differ.
+                    if ((gend < 0) && (Blocklayout.BmAt(model, b, Blocklayout.BmFlexDir()) == 2)) {
+                        int ck = 0;
+                        while (ck < nk) {
+                            int cc = Boxtree.BxKid(boxes, kids, b, ck);
+                            if ((cc >= 0) && (cc < n)) {
+                                if (Namedpage.NpApplies(pages, cc) == FgItemWait()) {
+                                    int cst = Namedpage.NpStart(boxes, kids, pages, used, cc);
+                                    int cen = Namedpage.NpEnd(boxes, kids, pages, used, cc);
+                                    nome.Port.CellsSet(pages, cc * Namedpage.NpStride(), 1);
+                                    // counted only where it can move a break
+                                    if ((Namedpage.NpSame(names, pages, cst, own) == 0) || (Namedpage.NpSame(names, pages, cen, own) == 0)) {
+                                        count += 1;
+                                    }
+                                }
+                            }
+                            ck += 1;
+                        }
+                        first = -1;
+                        lastc = -1;
+                    }
+                    if ((first >= 0) && (first == lastc)) {
+                        nome.Port.CellsSet(pages, first * Namedpage.NpStride(), 1);
+                        count += 1;
+                    } else {
+                        if (first >= 0) {
+                            nome.Port.CellsSet(pages, first * Namedpage.NpStride(), Namedpage.NpStartOnly());
+                            count += 1;
+                        }
+                        if (lastc >= 0) {
+                            nome.Port.CellsSet(pages, lastc * Namedpage.NpStride(), Namedpage.NpEndOnly());
+                            count += 1;
+                        }
+                    }
+                }
+            }
+            b -= 1;
+        }
+        return count;
+    }
     public static int FgBreaks(nome.Port.Cells boxes, nome.Port.Cells kids, byte[] names, nome.Port.Cells pages, nome.Port.Cells used, nome.Port.Cells brk) {
         int b = 0;
         int count = 0;
         while (b < Boxtree.BxCount(boxes)) {
-            if (FgFlow(Boxtree.BxAt(boxes, b, Boxtree.BfInner())) == 1) {
+            if (((FgFlow(Boxtree.BxAt(boxes, b, Boxtree.BfInner())) == 1) || (Boxtree.BxAt(boxes, b, Boxtree.BfInner()) == Display.ItFlex())) || ((Boxtree.BxAt(boxes, b, Boxtree.BfInner()) == Display.ItTable()) || (Boxtree.BxAt(boxes, b, Boxtree.BfInner()) == Display.ItTableRowGroup()))) {
                 int k = 0;
                 int prev = -1;
                 while (k < Boxtree.BxAt(boxes, b, Boxtree.BfCount())) {
@@ -127,34 +293,99 @@ public static class Flowpage {
         }
         return Pagenames.PnFind(cpg, names, Namedpage.NpFrom(pages, source), Namedpage.NpTo(pages, source));
     }
-    public static int FgPending(nome.Port.Cells cpg, nome.Port.Cells boxes, nome.Port.Cells kids, byte[] names, nome.Port.Cells pages, nome.Port.Cells used, nome.Port.Cells lines, nome.Port.Cells tokens, int root) {
+    internal static int FgEdgeStart(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells pages, nome.Port.Cells tokens, int at) {
+        if ((FgItemParent(Boxtree.BxAt(boxes, at, Boxtree.BfInner())) == 0) && (FgTableApplies(Display.ItTableRowGroup(), Boxtree.BxAt(boxes, at, Boxtree.BfInner())) == 0)) {
+            return -1;
+        }
+        if ((at < nome.Port.CellsLen(tokens)) && (nome.Port.CellsAt(tokens, at) >= 0)) {
+            return -1;
+        }
+        int k = 0;
+        while (k < Boxtree.BxAt(boxes, at, Boxtree.BfCount())) {
+            int c = Boxtree.BxKid(boxes, kids, at, k);
+            if ((Namedpage.NpApplies(pages, c) == 1) || (Namedpage.NpApplies(pages, c) == Namedpage.NpStartOnly())) {
+                return c;
+            }
+            k += 1;
+        }
+        return -1;
+    }
+    internal static int FgWalks(nome.Port.Cells boxes, nome.Port.Cells model, int at) {
+        // D1553: a flow container, or a flex column (whose items apply
+        // `page` and whose token is a child index, or past its children
+        // where a cut item's rest resumes).
+        if (FgFlow(Boxtree.BxAt(boxes, at, Boxtree.BfInner())) == 1) {
+            return 1;
+        }
+        if (Boxtree.BxAt(boxes, at, Boxtree.BfInner()) != Display.ItFlex()) {
+            return 0;
+        }
+        if (Blocklayout.BmAt(model, at, Blocklayout.BmFlexDir()) == 2) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int FgTableRow(nome.Port.Cells model, nome.Port.Cells tokens, int at) {
+        // D1554: the row a table resumed at names the page (its token is a
+        // row index, past `bl-split-base` inside the row); -1 for a box
+        // that is no table resumed.
+        if (Tabledata.TdBase(model, at) < 0) {
+            return -1;
+        }
+        if (at >= nome.Port.CellsLen(tokens)) {
+            return -1;
+        }
+        int r = nome.Port.CellsAt(tokens, at);
+        if (r < 0) {
+            return -1;
+        }
+        if (r >= Blocklayout.BlSplitBase()) {
+            r -= Blocklayout.BlSplitBase();
+        }
+        if (r >= Tabledata.TdAt(model, at, Tabledata.TdNrows())) {
+            return -1;
+        }
+        // Rust E0499/E0502: the row table's start bound first.
+        int rp = Tabledata.TdAt(model, at, Tabledata.TdRows());
+        return nome.Port.CellsAt(model, rp + r);
+    }
+    public static int FgPending(nome.Port.Cells cpg, nome.Port.Cells boxes, nome.Port.Cells kids, byte[] names, nome.Port.Cells pages, nome.Port.Cells used, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells model, int root) {
         int at = root;
         while (at >= 0) {
             if (Blocklayout.BlLineCount(lines, at) > 0) {
                 return FgName(cpg, names, pages, used, at);
             }
-            if (FgFlow(Boxtree.BxAt(boxes, at, Boxtree.BfInner())) == 0) {
-                return FgName(cpg, names, pages, used, at);
-            }
-            int k = 0;
-            int child = -1;
-            if (at < nome.Port.CellsLen(tokens)) {
-                k = nome.Port.CellsAt(tokens, at);
-            }
-            if (k < 0) {
-                k = 0;
-            }
-            while ((child < 0) && (k < Boxtree.BxAt(boxes, at, Boxtree.BfCount()))) {
-                int candidate = Boxtree.BxKid(boxes, kids, at, k);
-                if (Namedpage.NpApplies(pages, candidate) == 1) {
-                    child = candidate;
+            if (FgWalks(boxes, model, at) == 0) {
+                int trow = FgTableRow(model, tokens, at);
+                int edge = FgEdgeStart(boxes, kids, pages, tokens, at);
+                if (trow >= 0) {
+                    return FgName(cpg, names, pages, used, trow);
                 }
-                k += 1;
+                if (edge < 0) {
+                    return FgName(cpg, names, pages, used, at);
+                }
+                at = edge;
+            } else {
+                int k = 0;
+                int child = -1;
+                if (at < nome.Port.CellsLen(tokens)) {
+                    k = nome.Port.CellsAt(tokens, at);
+                }
+                if (k < 0) {
+                    k = 0;
+                }
+                while ((child < 0) && (k < Boxtree.BxAt(boxes, at, Boxtree.BfCount()))) {
+                    int candidate = Boxtree.BxKid(boxes, kids, at, k);
+                    if (Namedpage.NpApplies(pages, candidate) == 1) {
+                        child = candidate;
+                    }
+                    k += 1;
+                }
+                if (child < 0) {
+                    return FgName(cpg, names, pages, used, at);
+                }
+                at = child;
             }
-            if (child < 0) {
-                return FgName(cpg, names, pages, used, at);
-            }
-            at = child;
         }
         return 0;
     }
@@ -357,7 +588,7 @@ public static class Flowpage {
         nome.Port.CellsSet(needed, firstName, 1);
         i = 0;
         while (i < Boxtree.BxCount(boxes)) {
-            if (Namedpage.NpApplies(pages, i) == 1) {
+            if (Namedpage.NpApplies(pages, i) >= 1) {
                 if ((Para.PaContext(boxes, kids, facts, i) == 1) || (Boxtree.BxAt(boxes, i, Boxtree.BfCount()) == 0) || (FgFlow(Boxtree.BxAt(boxes, i, Boxtree.BfInner())) == 0)) {
                     int id = FgName(cpg, names, pages, used, i);
                     nome.Port.CellsSet(needed, id, 1);

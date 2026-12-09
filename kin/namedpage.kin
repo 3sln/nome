@@ -46,7 +46,7 @@
                                cells-drop]]
             [nome.boxtree :refer [bx-count bx-at bx-kid bf-count]]
             [nome.pagesel :refer [pm-same-name]]
-            [kin.lang :refer [defn return let set while if comment do
+            [kin.lang :refer [defn return let set while if comment do or
                               + - * < > <= >= == != quot]]))
 
 ;; A row is THREE CELLS: whether the property applies to this box, and where
@@ -70,6 +70,18 @@
     (if (>= at (cells-len pages))
       (return 0))
     (return (cells-at pages at))))
+
+(defn ^:pub ^I32 np-start-only []
+  (comment "D1553: an `applies` cell for a box that propagates its START page")
+  (comment "value only (a grid's or flex container's first-row item), and")
+  (comment "the next for one that propagates its END value only.")
+  (return 3))
+(defn ^:pub ^I32 np-end-only [] (return 4))
+
+(defn ^I32 np-gives [^Cells pages ^I32 box ^I32 only]
+  (let [^I32 a (np-applies pages box)]
+    (if (or (== a 1) (== a only)) (return 1))
+    (return 0)))
 
 (defn ^:pub ^I32 np-from [^Cells pages ^I32 box]
   (comment "Where this box's specified name begins, or -1 for `auto`.")
@@ -162,7 +174,7 @@
               (do (if (< next 0)
                     (let [^I32 kid (bx-kid boxes kids at k)]
                       (if (>= kid 0)
-                        (if (== (np-applies pages kid) 1)
+                        (if (== (np-gives pages kid (np-start-only)) 1)
                           (set next kid)))))
                   (set k (+ k 1))))
             (if (< next 0)
@@ -187,7 +199,7 @@
             (while (< k many)
               (do (let [^I32 kid (bx-kid boxes kids at k)]
                     (if (>= kid 0)
-                      (if (== (np-applies pages kid) 1)
+                      (if (== (np-gives pages kid (np-end-only)) 1)
                         (set next kid))))
                   (set k (+ k 1))))
             (if (< next 0)

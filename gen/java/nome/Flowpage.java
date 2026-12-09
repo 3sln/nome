@@ -52,6 +52,30 @@ public final class Flowpage {
         }
         return 0;
     }
+    public static int fgItemWait() {
+        return 2;
+    }
+    public static int fgTableApplies(int inner, int parent) {
+        if ((parent != Display.itTable()) && (parent != Display.itTableRowGroup()) && (parent != Display.itTableHeaderGroup()) && (parent != Display.itTableFooterGroup())) {
+            return 0;
+        }
+        if ((inner == Display.itTableRow()) || (inner == Display.itTableRowGroup())) {
+            return 1;
+        }
+        if ((inner == Display.itTableHeaderGroup()) && (parent == Display.itTable())) {
+            return Namedpage.npStartOnly();
+        }
+        if ((inner == Display.itTableFooterGroup()) && (parent == Display.itTable())) {
+            return Namedpage.npEndOnly();
+        }
+        return 0;
+    }
+    public static int fgItemParent(int inner) {
+        if ((inner == Display.itGrid()) || (inner == Display.itFlex())) {
+            return 1;
+        }
+        return 0;
+    }
     public static int fgInit(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells facts, nome.Port.Cells style, nome.Port.Cells index, nome.Port.Cells cnames, nome.Port.Cells ctext, nome.Port.Bytes cdt, nome.Port.Cells cdx, nome.Port.Cells cdb, nome.Port.Cells blank, nome.Port.Bytes names, nome.Port.Cells pages, nome.Port.Cells used) {
         nome.Port.cellsDrop(pages, 0);
         nome.Port.bytesDrop(names, 0);
@@ -68,6 +92,10 @@ public final class Flowpage {
                     applies = 1;
                 } else if (fgFlow(Boxtree.bxAt(boxes, parent, Boxtree.bfInner())) == 1) {
                     applies = 1;
+                } else if (fgItemParent(Boxtree.bxAt(boxes, parent, Boxtree.bfInner())) == 1) {
+                    applies = fgItemWait();
+                } else {
+                    applies = fgTableApplies(Boxtree.bxAt(boxes, b, Boxtree.bfInner()), Boxtree.bxAt(boxes, parent, Boxtree.bfInner()));
                 }
             }
             if (b < nome.Port.cellsLen(blank)) {
@@ -86,11 +114,149 @@ public final class Flowpage {
         }
         return Namedpage.npResolve(boxes, kids, pages, used);
     }
+    public static int fgEdgeOf(nome.Port.Cells boxes, nome.Port.Cells model, int b, int gend, int c, int last) {
+        // Whether item `c` of container `b` is on its first (`last` 0) or
+        // last (`last` 1) row or line: a placed grid's by its rows
+        // (`gend` its last row line), a flex container's as `rd-pr-flex`
+        // says (a single-line row's items all are; a column's or a
+        // wrapping row's first and last item are found by the caller; a
+        // reversed one is exempt).
+        if (gend > 0) {
+            if (last == 0) {
+                if (Blocklayout.bmAt(model, c, Blocklayout.bmGridRow()) == 0) {
+                    return 1;
+                } else {
+                    return 0;
+                }
+            } else if ((Blocklayout.bmAt(model, c, Blocklayout.bmGridRow()) + Blocklayout.bmAt(model, c, Blocklayout.bmGridRows())) == gend) {
+                return 1;
+            } else {
+                return 0;
+            }
+        }
+        if (Round.rdPrFlex(boxes, model, b) == 2) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int fgItemFlags(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, byte[] names, nome.Port.Cells pages, nome.Port.Cells used) {
+        // D1553: after placement, each grid's or flex container's start
+        // item (the first, in box order, on its first row or line whose
+        // start page value is not the container's used value) and end
+        // item (the last on its last row or line whose end value is not)
+        // applies `page`, so `np-start` and `np-end` reach them. Answers
+        // how many it turned on.
+        // LAST BOX FIRST: a container's items have higher indices, so a
+        // nested grid's edge items are turned on before its own container
+        // asks for its start value.
+        int n = Boxtree.bxCount(boxes);
+        int b = n - 1;
+        int count = 0;
+        while (b >= 0) {
+            if (fgItemParent(Boxtree.bxAt(boxes, b, Boxtree.bfInner())) == 1) {
+                int gend = Round.rdPrGridEnd(boxes, kids, facts, model, b);
+                int fl = Round.rdPrFlex(boxes, model, b);
+                int own = Namedpage.npUsed(used, b);
+                int nk = Boxtree.bxAt(boxes, b, Boxtree.bfCount());
+                int lo = -1;
+                int hi = -1;
+                int first = -1;
+                int lastc = -1;
+                int k = 0;
+                // A grid not placed, or a reversed flex container, keeps
+                // its own value (`rd-pr-flex` 0 for either kind of grid).
+                if ((gend > 0) || (fl > 0)) {
+                    while (k < nk) {
+                        int c = Boxtree.bxKid(boxes, kids, b, k);
+                        if ((c >= 0) && (c < n)) {
+                            if (Namedpage.npApplies(pages, c) == fgItemWait()) {
+                                if (lo < 0) {
+                                    lo = c;
+                                }
+                                hi = c;
+                                int st = Namedpage.npStart(boxes, kids, pages, used, c);
+                                if (first < 0) {
+                                    if (fgEdgeOf(boxes, model, b, gend, c, 0) == 1) {
+                                        if (Namedpage.npSame(names, pages, st, own) == 0) {
+                                            first = c;
+                                        }
+                                    }
+                                }
+                                int en = Namedpage.npEnd(boxes, kids, pages, used, c);
+                                if (fgEdgeOf(boxes, model, b, gend, c, 1) == 1) {
+                                    if (Namedpage.npSame(names, pages, en, own) == 0) {
+                                        lastc = c;
+                                    }
+                                }
+                            }
+                        }
+                        k += 1;
+                    }
+                    // A flex column's or wrapping row's first and last
+                    // item are its first and last in box order.
+                    if ((gend < 0) && (fl == 1)) {
+                        int lost = Namedpage.npStart(boxes, kids, pages, used, lo);
+                        int hien = Namedpage.npEnd(boxes, kids, pages, used, hi);
+                        if (lo >= 0) {
+                            if (Namedpage.npSame(names, pages, lost, own) == 0) {
+                                first = lo;
+                            }
+                        }
+                        if (hi >= 0) {
+                            if (Namedpage.npSame(names, pages, hien, own) == 0) {
+                                lastc = hi;
+                            }
+                        }
+                    }
+                    // A FLEX COLUMN's items are its class A break points
+                    // (css-flexbox-1 10, as css-break-3 4.1 lets a layout
+                    // add them): each applies `page`, as a block's children
+                    // do, and `fg-breaks` forces a break between two of them
+                    // whose values differ.
+                    if ((gend < 0) && (Blocklayout.bmAt(model, b, Blocklayout.bmFlexDir()) == 2)) {
+                        int ck = 0;
+                        while (ck < nk) {
+                            int cc = Boxtree.bxKid(boxes, kids, b, ck);
+                            if ((cc >= 0) && (cc < n)) {
+                                if (Namedpage.npApplies(pages, cc) == fgItemWait()) {
+                                    int cst = Namedpage.npStart(boxes, kids, pages, used, cc);
+                                    int cen = Namedpage.npEnd(boxes, kids, pages, used, cc);
+                                    nome.Port.cellsSet(pages, cc * Namedpage.npStride(), 1);
+                                    // counted only where it can move a break
+                                    if ((Namedpage.npSame(names, pages, cst, own) == 0) || (Namedpage.npSame(names, pages, cen, own) == 0)) {
+                                        count += 1;
+                                    }
+                                }
+                            }
+                            ck += 1;
+                        }
+                        first = -1;
+                        lastc = -1;
+                    }
+                    if ((first >= 0) && (first == lastc)) {
+                        nome.Port.cellsSet(pages, first * Namedpage.npStride(), 1);
+                        count += 1;
+                    } else {
+                        if (first >= 0) {
+                            nome.Port.cellsSet(pages, first * Namedpage.npStride(), Namedpage.npStartOnly());
+                            count += 1;
+                        }
+                        if (lastc >= 0) {
+                            nome.Port.cellsSet(pages, lastc * Namedpage.npStride(), Namedpage.npEndOnly());
+                            count += 1;
+                        }
+                    }
+                }
+            }
+            b -= 1;
+        }
+        return count;
+    }
     public static int fgBreaks(nome.Port.Cells boxes, nome.Port.Cells kids, byte[] names, nome.Port.Cells pages, nome.Port.Cells used, nome.Port.Cells brk) {
         int b = 0;
         int count = 0;
         while (b < Boxtree.bxCount(boxes)) {
-            if (fgFlow(Boxtree.bxAt(boxes, b, Boxtree.bfInner())) == 1) {
+            if (((fgFlow(Boxtree.bxAt(boxes, b, Boxtree.bfInner())) == 1) || (Boxtree.bxAt(boxes, b, Boxtree.bfInner()) == Display.itFlex())) || ((Boxtree.bxAt(boxes, b, Boxtree.bfInner()) == Display.itTable()) || (Boxtree.bxAt(boxes, b, Boxtree.bfInner()) == Display.itTableRowGroup()))) {
                 int k = 0;
                 int prev = -1;
                 while (k < Boxtree.bxAt(boxes, b, Boxtree.bfCount())) {
@@ -127,34 +293,99 @@ public final class Flowpage {
         }
         return Pagenames.pnFind(cpg, names, Namedpage.npFrom(pages, source), Namedpage.npTo(pages, source));
     }
-    public static int fgPending(nome.Port.Cells cpg, nome.Port.Cells boxes, nome.Port.Cells kids, byte[] names, nome.Port.Cells pages, nome.Port.Cells used, nome.Port.Cells lines, nome.Port.Cells tokens, int root) {
+    public static int fgEdgeStart(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells pages, nome.Port.Cells tokens, int at) {
+        if ((fgItemParent(Boxtree.bxAt(boxes, at, Boxtree.bfInner())) == 0) && (fgTableApplies(Display.itTableRowGroup(), Boxtree.bxAt(boxes, at, Boxtree.bfInner())) == 0)) {
+            return -1;
+        }
+        if ((at < nome.Port.cellsLen(tokens)) && (nome.Port.cellsAt(tokens, at) >= 0)) {
+            return -1;
+        }
+        int k = 0;
+        while (k < Boxtree.bxAt(boxes, at, Boxtree.bfCount())) {
+            int c = Boxtree.bxKid(boxes, kids, at, k);
+            if ((Namedpage.npApplies(pages, c) == 1) || (Namedpage.npApplies(pages, c) == Namedpage.npStartOnly())) {
+                return c;
+            }
+            k += 1;
+        }
+        return -1;
+    }
+    public static int fgWalks(nome.Port.Cells boxes, nome.Port.Cells model, int at) {
+        // D1553: a flow container, or a flex column (whose items apply
+        // `page` and whose token is a child index, or past its children
+        // where a cut item's rest resumes).
+        if (fgFlow(Boxtree.bxAt(boxes, at, Boxtree.bfInner())) == 1) {
+            return 1;
+        }
+        if (Boxtree.bxAt(boxes, at, Boxtree.bfInner()) != Display.itFlex()) {
+            return 0;
+        }
+        if (Blocklayout.bmAt(model, at, Blocklayout.bmFlexDir()) == 2) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int fgTableRow(nome.Port.Cells model, nome.Port.Cells tokens, int at) {
+        // D1554: the row a table resumed at names the page (its token is a
+        // row index, past `bl-split-base` inside the row); -1 for a box
+        // that is no table resumed.
+        if (Tabledata.tdBase(model, at) < 0) {
+            return -1;
+        }
+        if (at >= nome.Port.cellsLen(tokens)) {
+            return -1;
+        }
+        int r = nome.Port.cellsAt(tokens, at);
+        if (r < 0) {
+            return -1;
+        }
+        if (r >= Blocklayout.blSplitBase()) {
+            r -= Blocklayout.blSplitBase();
+        }
+        if (r >= Tabledata.tdAt(model, at, Tabledata.tdNrows())) {
+            return -1;
+        }
+        // Rust E0499/E0502: the row table's start bound first.
+        int rp = Tabledata.tdAt(model, at, Tabledata.tdRows());
+        return nome.Port.cellsAt(model, rp + r);
+    }
+    public static int fgPending(nome.Port.Cells cpg, nome.Port.Cells boxes, nome.Port.Cells kids, byte[] names, nome.Port.Cells pages, nome.Port.Cells used, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells model, int root) {
         int at = root;
         while (at >= 0) {
             if (Blocklayout.blLineCount(lines, at) > 0) {
                 return fgName(cpg, names, pages, used, at);
             }
-            if (fgFlow(Boxtree.bxAt(boxes, at, Boxtree.bfInner())) == 0) {
-                return fgName(cpg, names, pages, used, at);
-            }
-            int k = 0;
-            int child = -1;
-            if (at < nome.Port.cellsLen(tokens)) {
-                k = nome.Port.cellsAt(tokens, at);
-            }
-            if (k < 0) {
-                k = 0;
-            }
-            while ((child < 0) && (k < Boxtree.bxAt(boxes, at, Boxtree.bfCount()))) {
-                int candidate = Boxtree.bxKid(boxes, kids, at, k);
-                if (Namedpage.npApplies(pages, candidate) == 1) {
-                    child = candidate;
+            if (fgWalks(boxes, model, at) == 0) {
+                int trow = fgTableRow(model, tokens, at);
+                int edge = fgEdgeStart(boxes, kids, pages, tokens, at);
+                if (trow >= 0) {
+                    return fgName(cpg, names, pages, used, trow);
                 }
-                k += 1;
+                if (edge < 0) {
+                    return fgName(cpg, names, pages, used, at);
+                }
+                at = edge;
+            } else {
+                int k = 0;
+                int child = -1;
+                if (at < nome.Port.cellsLen(tokens)) {
+                    k = nome.Port.cellsAt(tokens, at);
+                }
+                if (k < 0) {
+                    k = 0;
+                }
+                while ((child < 0) && (k < Boxtree.bxAt(boxes, at, Boxtree.bfCount()))) {
+                    int candidate = Boxtree.bxKid(boxes, kids, at, k);
+                    if (Namedpage.npApplies(pages, candidate) == 1) {
+                        child = candidate;
+                    }
+                    k += 1;
+                }
+                if (child < 0) {
+                    return fgName(cpg, names, pages, used, at);
+                }
+                at = child;
             }
-            if (child < 0) {
-                return fgName(cpg, names, pages, used, at);
-            }
-            at = child;
         }
         return 0;
     }
@@ -357,7 +588,7 @@ public final class Flowpage {
         nome.Port.cellsSet(needed, firstName, 1);
         i = 0;
         while (i < Boxtree.bxCount(boxes)) {
-            if (Namedpage.npApplies(pages, i) == 1) {
+            if (Namedpage.npApplies(pages, i) >= 1) {
                 if ((Para.paContext(boxes, kids, facts, i) == 1) || (Boxtree.bxAt(boxes, i, Boxtree.bfCount()) == 0) || (fgFlow(Boxtree.bxAt(boxes, i, Boxtree.bfInner())) == 0)) {
                     int id = fgName(cpg, names, pages, used, i);
                     nome.Port.cellsSet(needed, id, 1);

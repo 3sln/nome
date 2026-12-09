@@ -26,6 +26,22 @@ public static class Namedpage {
         }
         return nome.Port.CellsAt(pages, at);
     }
+    public static int NpStartOnly() {
+        // D1553: an `applies` cell for a box that propagates its START page
+        // value only (a grid's or flex container's first-row item), and
+        // the next for one that propagates its END value only.
+        return 3;
+    }
+    public static int NpEndOnly() {
+        return 4;
+    }
+    internal static int NpGives(nome.Port.Cells pages, int box, int only) {
+        int a = NpApplies(pages, box);
+        if ((a == 1) || (a == only)) {
+            return 1;
+        }
+        return 0;
+    }
     public static int NpFrom(nome.Port.Cells pages, int box) {
         // Where this box's specified name begins, or -1 for `auto`.
         if (box < 0) {
@@ -128,7 +144,7 @@ public static class Namedpage {
                 if (next < 0) {
                     int kid = Boxtree.BxKid(boxes, kids, at, k);
                     if (kid >= 0) {
-                        if (NpApplies(pages, kid) == 1) {
+                        if (NpGives(pages, kid, NpStartOnly()) == 1) {
                             next = kid;
                         }
                     }
@@ -160,7 +176,7 @@ public static class Namedpage {
             while (k < many) {
                 int kid = Boxtree.BxKid(boxes, kids, at, k);
                 if (kid >= 0) {
-                    if (NpApplies(pages, kid) == 1) {
+                    if (NpGives(pages, kid, NpEndOnly()) == 1) {
                         next = kid;
                     }
                 }

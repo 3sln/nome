@@ -779,7 +779,7 @@
       (let [^I32 page (cells-len pagefrags) ^:mut ^I32 name last-name
             ^Cells page-cpg (new-cells)]
         (if (== done 0)
-          (set name (fg-pending cpg boxes kids ptext pnames pused lines tokens root)))
+          (set name (fg-pending cpg boxes kids ptext pnames pused lines tokens model root)))
         ;; D1421: and the `:nth()` conditions that hold on this page.
         (set name (fg-nth-name cpg boxes kids ptext pnames lines tokens root pgroups
                                gstart page 1 name))
@@ -991,7 +991,7 @@
                                           (+ (+ page 1) lead) (rd-progression mode dir)) 1)
               (let [^I32 blank (cells-len pagefrags)
                     ^I32 inked (fl-fixed-ink boxes kids nodes t rows text imgs)
-                    ^I32 pending-name (fg-pending cpg boxes kids ptext pnames pused lines tokens root)
+                    ^I32 pending-name (fg-pending cpg boxes kids ptext pnames pused lines tokens model root)
                     ^I32 next-name (fg-nth-name-blank cpg boxes kids ptext pnames lines tokens root
                                                       pgroups gstart blank 0
                                                       (- 1 inked)

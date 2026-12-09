@@ -28,6 +28,7 @@ import (
 	"nome/settings"
 	"nome/sizing"
 	"nome/substitute"
+	"nome/tabledata"
 	"nome/tablelayout"
 	"nome/textfaces"
 	"nome/usedlen"
@@ -85,6 +86,33 @@ func FgDeclared(style *port.Cells) int32 {
 	return 0
 }
 
+func FgItemWait() int32 {
+	return 2
+}
+
+func fgTableApplies(inner int32, parent int32) int32 {
+	if (parent != display.ItTable()) && (parent != display.ItTableRowGroup()) && (parent != display.ItTableHeaderGroup()) && (parent != display.ItTableFooterGroup()) {
+		return 0
+	}
+	if (inner == display.ItTableRow()) || (inner == display.ItTableRowGroup()) {
+		return 1
+	}
+	if (inner == display.ItTableHeaderGroup()) && (parent == display.ItTable()) {
+		return namedpage.NpStartOnly()
+	}
+	if (inner == display.ItTableFooterGroup()) && (parent == display.ItTable()) {
+		return namedpage.NpEndOnly()
+	}
+	return 0
+}
+
+func fgItemParent(inner int32) int32 {
+	if (inner == display.ItGrid()) || (inner == display.ItFlex()) {
+		return 1
+	}
+	return 0
+}
+
 func FgInit(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, facts *port.Cells, style *port.Cells, index *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, blank *port.Cells, names *port.Bytes, pages *port.Cells, used *port.Cells) int32 {
 	blankV := blank.V
 	port.CellsDrop(pages, 0)
@@ -102,6 +130,10 @@ func FgInit(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, facts *port.
 				applies = 1
 			} else if fgFlow(boxtree.BxAt(boxes, parent, boxtree.BfInner())) == 1 {
 				applies = 1
+			} else if fgItemParent(boxtree.BxAt(boxes, parent, boxtree.BfInner())) == 1 {
+				applies = FgItemWait()
+			} else {
+				applies = fgTableApplies(boxtree.BxAt(boxes, b, boxtree.BfInner()), boxtree.BxAt(boxes, parent, boxtree.BfInner()))
 			}
 		}
 		if b < int32(len(blankV)) {
@@ -121,12 +153,153 @@ func FgInit(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, facts *port.
 	return namedpage.NpResolve(boxes, kids, pages, used)
 }
 
+func fgEdgeOf(boxes *port.Cells, model *port.Cells, b int32, gend int32, c int32, last int32) int32 {
+	// Whether item `c` of container `b` is on its first (`last` 0) or
+	// last (`last` 1) row or line: a placed grid's by its rows
+	// (`gend` its last row line), a flex container's as `rd-pr-flex`
+	// says (a single-line row's items all are; a column's or a
+	// wrapping row's first and last item are found by the caller; a
+	// reversed one is exempt).
+	if gend > 0 {
+		if last == 0 {
+			if blocklayout.BmAt(model, c, blocklayout.BmGridRow()) == 0 {
+				return 1
+			} else {
+				return 0
+			}
+		} else if (blocklayout.BmAt(model, c, blocklayout.BmGridRow()) + blocklayout.BmAt(model, c, blocklayout.BmGridRows())) == gend {
+			return 1
+		} else {
+			return 0
+		}
+	}
+	if round.RdPrFlex(boxes, model, b) == 2 {
+		return 1
+	}
+	return 0
+}
+
+func FgItemFlags(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, names []byte, pages *port.Cells, used *port.Cells) int32 {
+	pagesV := pages.V
+	// D1553: after placement, each grid's or flex container's start
+	// item (the first, in box order, on its first row or line whose
+	// start page value is not the container's used value) and end
+	// item (the last on its last row or line whose end value is not)
+	// applies `page`, so `np-start` and `np-end` reach them. Answers
+	// how many it turned on.
+	// LAST BOX FIRST: a container's items have higher indices, so a
+	// nested grid's edge items are turned on before its own container
+	// asks for its start value.
+	var n int32 = boxtree.BxCount(boxes)
+	var b int32 = n - 1
+	var count int32 = 0
+	for b >= 0 {
+		if fgItemParent(boxtree.BxAt(boxes, b, boxtree.BfInner())) == 1 {
+			var gend int32 = round.RdPrGridEnd(boxes, kids, facts, model, b)
+			var fl int32 = round.RdPrFlex(boxes, model, b)
+			var own int32 = namedpage.NpUsed(used, b)
+			var nk int32 = boxtree.BxAt(boxes, b, boxtree.BfCount())
+			var lo int32 = -1
+			var hi int32 = -1
+			var first int32 = -1
+			var lastc int32 = -1
+			var k int32 = 0
+			// A grid not placed, or a reversed flex container, keeps
+			// its own value (`rd-pr-flex` 0 for either kind of grid).
+			if (gend > 0) || (fl > 0) {
+				for k < nk {
+					var c int32 = boxtree.BxKid(boxes, kids, b, k)
+					if (c >= 0) && (c < n) {
+						if namedpage.NpApplies(pages, c) == FgItemWait() {
+							if lo < 0 {
+								lo = c
+							}
+							hi = c
+							var st int32 = namedpage.NpStart(boxes, kids, pages, used, c)
+							if first < 0 {
+								if fgEdgeOf(boxes, model, b, gend, c, 0) == 1 {
+									if namedpage.NpSame(names, pages, st, own) == 0 {
+										first = c
+									}
+								}
+							}
+							var en int32 = namedpage.NpEnd(boxes, kids, pages, used, c)
+							if fgEdgeOf(boxes, model, b, gend, c, 1) == 1 {
+								if namedpage.NpSame(names, pages, en, own) == 0 {
+									lastc = c
+								}
+							}
+						}
+					}
+					k += 1
+				}
+				// A flex column's or wrapping row's first and last
+				// item are its first and last in box order.
+				if (gend < 0) && (fl == 1) {
+					var lost int32 = namedpage.NpStart(boxes, kids, pages, used, lo)
+					var hien int32 = namedpage.NpEnd(boxes, kids, pages, used, hi)
+					if lo >= 0 {
+						if namedpage.NpSame(names, pages, lost, own) == 0 {
+							first = lo
+						}
+					}
+					if hi >= 0 {
+						if namedpage.NpSame(names, pages, hien, own) == 0 {
+							lastc = hi
+						}
+					}
+				}
+				// A FLEX COLUMN's items are its class A break points
+				// (css-flexbox-1 10, as css-break-3 4.1 lets a layout
+				// add them): each applies `page`, as a block's children
+				// do, and `fg-breaks` forces a break between two of them
+				// whose values differ.
+				if (gend < 0) && (blocklayout.BmAt(model, b, blocklayout.BmFlexDir()) == 2) {
+					var ck int32 = 0
+					for ck < nk {
+						var cc int32 = boxtree.BxKid(boxes, kids, b, ck)
+						if (cc >= 0) && (cc < n) {
+							if namedpage.NpApplies(pages, cc) == FgItemWait() {
+								var cst int32 = namedpage.NpStart(boxes, kids, pages, used, cc)
+								var cen int32 = namedpage.NpEnd(boxes, kids, pages, used, cc)
+								pagesV[cc*namedpage.NpStride()] = 1
+								// counted only where it can move a break
+								if (namedpage.NpSame(names, pages, cst, own) == 0) || (namedpage.NpSame(names, pages, cen, own) == 0) {
+									count += 1
+								}
+							}
+						}
+						ck += 1
+					}
+					first = -1
+					lastc = -1
+				}
+				if (first >= 0) && (first == lastc) {
+					pagesV[first*namedpage.NpStride()] = 1
+					count += 1
+				} else {
+					if first >= 0 {
+						pagesV[first*namedpage.NpStride()] = namedpage.NpStartOnly()
+						count += 1
+					}
+					if lastc >= 0 {
+						pagesV[lastc*namedpage.NpStride()] = namedpage.NpEndOnly()
+						count += 1
+					}
+				}
+			}
+		}
+		b -= 1
+	}
+	return count
+}
+
 func FgBreaks(boxes *port.Cells, kids *port.Cells, names []byte, pages *port.Cells, used *port.Cells, brk *port.Cells) int32 {
 	brkV := brk.V
 	var b int32 = 0
 	var count int32 = 0
 	for b < boxtree.BxCount(boxes) {
-		if fgFlow(boxtree.BxAt(boxes, b, boxtree.BfInner())) == 1 {
+		if ((fgFlow(boxtree.BxAt(boxes, b, boxtree.BfInner())) == 1) || (boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItFlex())) || ((boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItTable()) || (boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItTableRowGroup())) {
 			var k int32 = 0
 			var prev int32 = -1
 			for k < boxtree.BxAt(boxes, b, boxtree.BfCount()) {
@@ -166,35 +339,106 @@ func FgFirst(cpg *port.Cells, boxes *port.Cells, kids *port.Cells, names []byte,
 	return pagenames.PnFind(cpg, names, namedpage.NpFrom(pages, source), namedpage.NpTo(pages, source))
 }
 
-func FgPending(cpg *port.Cells, boxes *port.Cells, kids *port.Cells, names []byte, pages *port.Cells, used *port.Cells, lines *port.Cells, tokens *port.Cells, root int32) int32 {
+func fgEdgeStart(boxes *port.Cells, kids *port.Cells, pages *port.Cells, tokens *port.Cells, at int32) int32 {
+	tokensV := tokens.V
+	if (fgItemParent(boxtree.BxAt(boxes, at, boxtree.BfInner())) == 0) && (fgTableApplies(display.ItTableRowGroup(), boxtree.BxAt(boxes, at, boxtree.BfInner())) == 0) {
+		return -1
+	}
+	if (at < int32(len(tokensV))) && (tokensV[at] >= 0) {
+		return -1
+	}
+	var k int32 = 0
+	for k < boxtree.BxAt(boxes, at, boxtree.BfCount()) {
+		var c int32 = boxtree.BxKid(boxes, kids, at, k)
+		if (namedpage.NpApplies(pages, c) == 1) || (namedpage.NpApplies(pages, c) == namedpage.NpStartOnly()) {
+			return c
+		}
+		k += 1
+	}
+	return -1
+}
+
+func fgWalks(boxes *port.Cells, model *port.Cells, at int32) int32 {
+	// D1553: a flow container, or a flex column (whose items apply
+	// `page` and whose token is a child index, or past its children
+	// where a cut item's rest resumes).
+	if fgFlow(boxtree.BxAt(boxes, at, boxtree.BfInner())) == 1 {
+		return 1
+	}
+	if boxtree.BxAt(boxes, at, boxtree.BfInner()) != display.ItFlex() {
+		return 0
+	}
+	if blocklayout.BmAt(model, at, blocklayout.BmFlexDir()) == 2 {
+		return 1
+	}
+	return 0
+}
+
+func fgTableRow(model *port.Cells, tokens *port.Cells, at int32) int32 {
+	modelV := model.V
+	tokensV := tokens.V
+	// D1554: the row a table resumed at names the page (its token is a
+	// row index, past `bl-split-base` inside the row); -1 for a box
+	// that is no table resumed.
+	if tabledata.TdBase(model, at) < 0 {
+		return -1
+	}
+	if at >= int32(len(tokensV)) {
+		return -1
+	}
+	var r int32 = tokensV[at]
+	if r < 0 {
+		return -1
+	}
+	if r >= blocklayout.BlSplitBase() {
+		r -= blocklayout.BlSplitBase()
+	}
+	if r >= tabledata.TdAt(model, at, tabledata.TdNrows()) {
+		return -1
+	}
+	// Rust E0499/E0502: the row table's start bound first.
+	var rp int32 = tabledata.TdAt(model, at, tabledata.TdRows())
+	return modelV[rp+r]
+}
+
+func FgPending(cpg *port.Cells, boxes *port.Cells, kids *port.Cells, names []byte, pages *port.Cells, used *port.Cells, lines *port.Cells, tokens *port.Cells, model *port.Cells, root int32) int32 {
 	tokensV := tokens.V
 	var at int32 = root
 	for at >= 0 {
 		if blocklayout.BlLineCount(lines, at) > 0 {
 			return FgName(cpg, names, pages, used, at)
 		}
-		if fgFlow(boxtree.BxAt(boxes, at, boxtree.BfInner())) == 0 {
-			return FgName(cpg, names, pages, used, at)
-		}
-		var k int32 = 0
-		var child int32 = -1
-		if at < int32(len(tokensV)) {
-			k = tokensV[at]
-		}
-		if k < 0 {
-			k = 0
-		}
-		for (child < 0) && (k < boxtree.BxAt(boxes, at, boxtree.BfCount())) {
-			var candidate int32 = boxtree.BxKid(boxes, kids, at, k)
-			if namedpage.NpApplies(pages, candidate) == 1 {
-				child = candidate
+		if fgWalks(boxes, model, at) == 0 {
+			var trow int32 = fgTableRow(model, tokens, at)
+			var edge int32 = fgEdgeStart(boxes, kids, pages, tokens, at)
+			if trow >= 0 {
+				return FgName(cpg, names, pages, used, trow)
 			}
-			k += 1
+			if edge < 0 {
+				return FgName(cpg, names, pages, used, at)
+			}
+			at = edge
+		} else {
+			var k int32 = 0
+			var child int32 = -1
+			if at < int32(len(tokensV)) {
+				k = tokensV[at]
+			}
+			if k < 0 {
+				k = 0
+			}
+			for (child < 0) && (k < boxtree.BxAt(boxes, at, boxtree.BfCount())) {
+				var candidate int32 = boxtree.BxKid(boxes, kids, at, k)
+				if namedpage.NpApplies(pages, candidate) == 1 {
+					child = candidate
+				}
+				k += 1
+			}
+			if child < 0 {
+				return FgName(cpg, names, pages, used, at)
+			}
+			at = child
 		}
-		if child < 0 {
-			return FgName(cpg, names, pages, used, at)
-		}
-		at = child
 	}
 	return 0
 }
@@ -420,7 +664,7 @@ func FgMetrics(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cell
 	port.CellsSet(needed, firstName, 1)
 	i = 0
 	for i < boxtree.BxCount(boxes) {
-		if namedpage.NpApplies(pages, i) == 1 {
+		if namedpage.NpApplies(pages, i) >= 1 {
 			if (para.PaContext(boxes, kids, facts, i) == 1) || (boxtree.BxAt(boxes, i, boxtree.BfCount()) == 0) || (fgFlow(boxtree.BxAt(boxes, i, boxtree.BfInner())) == 0) {
 				var id int32 = FgName(cpg, names, pages, used, i)
 				port.CellsSet(needed, id, 1)

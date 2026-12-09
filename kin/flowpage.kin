@@ -5,7 +5,8 @@
             [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop cells-fill cells-append blob-u8]]
             [nome.boxtree :refer [bx-count bx-at bx-kid bf-el bf-count bf-inner bf-outer]]
             [nome.dom :refer [node-at nf-kind nk-element]]
-            [nome.display :refer [ot-block it-flow it-flow-root it-flex it-grid]]
+            [nome.display :refer [ot-block it-flow it-flow-root it-flex it-grid it-table it-table-row
+                                  it-table-row-group it-table-header-group it-table-footer-group]]
             [nome.layoutplans :refer [mp-address mp-flags]]
             [nome.modelmeta :refer [mm-set-flag-at]]
             [nome.adjoin :refer [af-at af-flow af-dir]]
@@ -16,7 +17,8 @@
             [nome.csstokens :refer [css-tokenize]]
             [nome.pagesel :refer [pm-compile pm-name-start pm-name-end pm-flags pm-never
                                   pm-nth-conds pm-cond-mask]]
-            [nome.namedpage :refer [np-resolve np-used np-applies np-from np-to np-start np-forced]]
+            [nome.namedpage :refer [np-resolve np-used np-applies np-from np-to np-start np-end np-forced np-same np-stride
+                                     np-start-only np-end-only]]
             [nome.pagenames :refer [pn-count pn-find pn-context pn-vid pn-vid-id
                                     pn-vid-mask]]
             [nome.cascadeloop :refer [cw-page-geometry-progression]]
@@ -24,16 +26,19 @@
             [nome.round :refer [rd-page-left rd-fp-count rd-fp-at rd-fp-box rd-fp-page
                                 rd-lw-at rd-lw-from rd-lw-shift rd-lw-rules rd-lw-continues
                                 rd-lw-rule-x rd-lw-rule-step rd-lw-stride
-                                rd-line-windows rd-frame-bands rd-flex-widths rd-grid-widths]]
+                                rd-line-windows rd-frame-bands rd-flex-widths rd-grid-widths
+                                rd-pr-grid-end rd-pr-flex]]
             [nome.blocklayout :refer [bl-break-at bl-before bl-stride bl-line-count
                                       bl-content-inline bm-at bm-count bm-grid-rowtab bm-edges-inline-start bm-edges-block-start bm-stride bm-edge-pct bm-margin-block-start bm-inline-size bm-inline-pct bm-inline-pct-add bm-min-inline-size bm-max-inline-size
                                       bm-bound-pct bm-border-box bm-block-size bm-block-pct bm-block-pct-add
                                       bm-min-block bm-max-block bm-block-bound-pct bm-resolve-blocks
                                       bm-edges-inline-end bm-edges-block-end
-                                      bm-grid-x bm-grid-row bm-grid-rows bm-grid-w bl-decoration]]
+                                      bm-grid-x bm-grid-row bm-grid-rows bm-grid-w bl-decoration bm-flex-dir
+                                      bl-split-base]]
             [nome.sizing :refer [sz-auto]]
             [nome.fragment :refer [fr-at ff-inline-size]]
             [nome.tablelayout :refer [tl-restore-widths tl-widths]]
+            [nome.tabledata :refer [td-base td-at td-rows td-nrows]]
             [nome.breaks :refer [bk-page bk-forces bk-type-page bk-clone]]
             [nome.para :refer [pa-context]]
             [nome.footarea :refer [fa-style]]
@@ -79,6 +84,40 @@
           (set r (+ r 1)))))
   (return 0))
 
+;; D1553: A GRID'S OR FLEX CONTAINER'S EDGE ITEMS' PAGE VALUES ARE ITS OWN.
+;; css-grid-2 13 propagates a grid item's `break-before` to its row and the
+;; first row's to the grid (the last row's `break-after` likewise), and
+;; css-flexbox-1 10 a flex item's to the container the same way (D1414,
+;; D1550); `page` applies to boxes that create class A break points, and a
+;; grid's are between its rows (13), so a first-row item's start page value
+;; and a last-row item's end page value are the container's, as its forced
+;; breaks are. Rows are known only once the grid is placed, so `fg-init`
+;; marks an in-flow item `fg-item-wait` (counted for the page geometry a
+;; name needs, not yet walked by `np-start`/`np-end`), and `fg-item-flags`
+;; turns the one edge item on each side whose value differs from the
+;; container's used value into an ordinary `applies` after placement, and
+;; the round forces the breaks again (`pj-run`).
+(defn ^:pub ^I32 fg-item-wait [] (return 2))
+
+;; D1554: A TABLE'S ROWS AND ROW GROUPS make class A break points (css-break-3
+;; 4.1), so `page` applies to them (css-page-3 8.1): a row or body group in a
+;; table or row group applies it as a block does, and a change of name between
+;; two forces a page break; a header group gives the table its start value
+;; only and a footer group its end value only, since they repeat on every
+;; page rather than following the rows.
+(defn ^I32 fg-table-applies [^I32 inner ^I32 parent]
+  (if (and (!= parent (it-table)) (!= parent (it-table-row-group))
+           (!= parent (it-table-header-group)) (!= parent (it-table-footer-group)))
+    (return 0))
+  (if (or (== inner (it-table-row)) (== inner (it-table-row-group))) (return 1))
+  (if (and (== inner (it-table-header-group)) (== parent (it-table))) (return (np-start-only)))
+  (if (and (== inner (it-table-footer-group)) (== parent (it-table))) (return (np-end-only)))
+  (return 0))
+
+(defn ^I32 fg-item-parent [^I32 inner]
+  (if (or (== inner (it-grid)) (== inner (it-flex))) (return 1))
+  (return 0))
+
 ;; NP's three cells are applies/name-start/name-end. The source property is
 ;; resolved only for active footnote documents; no used-text slot is added.
 (defn ^:pub ^I32 fg-init [^Cells boxes ^Cells kids ^Cells nodes ^Cells facts
@@ -95,7 +134,11 @@
             (if (and (== (bx-at boxes b (bf-outer)) (ot-block))
                      (== (af-at facts b (af-flow)) 1))
               (if (< parent 0) (set applies 1)
-                (if (== (fg-flow (bx-at boxes parent (bf-inner))) 1) (set applies 1))))
+                (if (== (fg-flow (bx-at boxes parent (bf-inner))) 1) (set applies 1)
+                  (if (== (fg-item-parent (bx-at boxes parent (bf-inner))) 1)
+                    (set applies (fg-item-wait))
+                    (set applies (fg-table-applies (bx-at boxes b (bf-inner))
+                                                   (bx-at boxes parent (bf-inner))))))))
             ;; CD13: an anonymous block of nothing but collapsible white
             ;; space (`lb-blank-blocks`) is no box at all (CSS 2.1 9.2.1.1,
             ;; css-text-3 4.1.1), so it neither has a page value nor makes a
@@ -108,11 +151,112 @@
           (set b (+ b 1))))
     (return (np-resolve boxes kids pages used))))
 
+(defn ^I32 fg-edge-of [^Cells boxes ^Cells model ^I32 b ^I32 gend ^I32 c ^I32 last]
+  (comment "Whether item `c` of container `b` is on its first (`last` 0) or")
+  (comment "last (`last` 1) row or line: a placed grid's by its rows")
+  (comment "(`gend` its last row line), a flex container's as `rd-pr-flex`")
+  (comment "says (a single-line row's items all are; a column's or a")
+  (comment "wrapping row's first and last item are found by the caller; a")
+  (comment "reversed one is exempt).")
+  (if (> gend 0)
+    (if (== last 0)
+      (if (== (bm-at model c (bm-grid-row)) 0) (return 1) (return 0))
+      (if (== (+ (bm-at model c (bm-grid-row)) (bm-at model c (bm-grid-rows))) gend)
+        (return 1) (return 0))))
+  (if (== (rd-pr-flex boxes model b) 2) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 fg-item-flags [^Cells boxes ^Cells kids ^Cells facts ^Cells model
+                                ^Blob names ^:mut ^Cells pages ^Cells used]
+  (comment "D1553: after placement, each grid's or flex container's start")
+  (comment "item (the first, in box order, on its first row or line whose")
+  (comment "start page value is not the container's used value) and end")
+  (comment "item (the last on its last row or line whose end value is not)")
+  (comment "applies `page`, so `np-start` and `np-end` reach them. Answers")
+  (comment "how many it turned on.")
+  (comment "LAST BOX FIRST: a container's items have higher indices, so a")
+  (comment "nested grid's edge items are turned on before its own container")
+  (comment "asks for its start value.")
+  (let [^I32 n (bx-count boxes) ^:mut ^I32 b (- n 1) ^:mut ^I32 count 0]
+    (while (>= b 0)
+      (do (if (== (fg-item-parent (bx-at boxes b (bf-inner))) 1)
+            (let [^I32 gend (rd-pr-grid-end boxes kids facts model b)
+                  ^I32 fl (rd-pr-flex boxes model b)
+                  ^I32 own (np-used used b)
+                  ^I32 nk (bx-at boxes b (bf-count))
+                  ^:mut ^I32 lo -1 ^:mut ^I32 hi -1
+                  ^:mut ^I32 first -1 ^:mut ^I32 lastc -1
+                  ^:mut ^I32 k 0]
+              (comment "A grid not placed, or a reversed flex container, keeps")
+              (comment "its own value (`rd-pr-flex` 0 for either kind of grid).")
+              (if (or (> gend 0) (> fl 0))
+                (do (while (< k nk)
+                      (do (let [^I32 c (bx-kid boxes kids b k)]
+                            (if (and (>= c 0) (< c n))
+                              (if (== (np-applies pages c) (fg-item-wait))
+                                (do (if (< lo 0) (set lo c))
+                                    (set hi c)
+                                    (let [^I32 st (np-start boxes kids pages used c)]
+                                      (if (< first 0)
+                                        (if (== (fg-edge-of boxes model b gend c 0) 1)
+                                          (if (== (np-same names pages st own) 0)
+                                            (set first c)))))
+                                    (let [^I32 en (np-end boxes kids pages used c)]
+                                      (if (== (fg-edge-of boxes model b gend c 1) 1)
+                                        (if (== (np-same names pages en own) 0)
+                                          (set lastc c))))))))
+                          (set k (+ k 1))))
+                    (comment "A flex column's or wrapping row's first and last")
+                    (comment "item are its first and last in box order.")
+                    (if (and (< gend 0) (== fl 1))
+                      (let [^I32 lost (np-start boxes kids pages used lo)
+                            ^I32 hien (np-end boxes kids pages used hi)]
+                        (if (>= lo 0)
+                          (if (== (np-same names pages lost own) 0)
+                            (set first lo)))
+                        (if (>= hi 0)
+                          (if (== (np-same names pages hien own) 0)
+                            (set lastc hi)))))
+                    (comment "A FLEX COLUMN's items are its class A break points")
+                    (comment "(css-flexbox-1 10, as css-break-3 4.1 lets a layout")
+                    (comment "add them): each applies `page`, as a block's children")
+                    (comment "do, and `fg-breaks` forces a break between two of them")
+                    (comment "whose values differ.")
+                    (if (and (< gend 0) (== (bm-at model b (bm-flex-dir)) 2))
+                      (let [^:mut ^I32 ck 0]
+                        (while (< ck nk)
+                          (do (let [^I32 cc (bx-kid boxes kids b ck)]
+                                (if (and (>= cc 0) (< cc n))
+                                  (if (== (np-applies pages cc) (fg-item-wait))
+                                    (let [^I32 cst (np-start boxes kids pages used cc)
+                                          ^I32 cen (np-end boxes kids pages used cc)]
+                                      (cells-set pages (* cc (np-stride)) 1)
+                                      (comment "counted only where it can move a break")
+                                      (if (or (== (np-same names pages cst own) 0)
+                                              (== (np-same names pages cen own) 0))
+                                        (set count (+ count 1)))))))
+                              (set ck (+ ck 1))))
+                        (set first -1)
+                        (set lastc -1)))
+                    (if (and (>= first 0) (== first lastc))
+                      (do (cells-set pages (* first (np-stride)) 1) (set count (+ count 1)))
+                      (do (if (>= first 0)
+                            (do (cells-set pages (* first (np-stride)) (np-start-only))
+                                (set count (+ count 1))))
+                          (if (>= lastc 0)
+                            (do (cells-set pages (* lastc (np-stride)) (np-end-only))
+                                (set count (+ count 1))))))))))
+          (set b (- b 1))))
+    (return count)))
+
 (defn ^:pub ^I32 fg-breaks [^Cells boxes ^Cells kids ^Blob names ^Cells pages
                              ^Cells used ^:mut ^Cells brk]
   (let [^:mut ^I32 b 0 ^:mut ^I32 count 0]
     (while (< b (bx-count boxes))
-      (do (if (== (fg-flow (bx-at boxes b (bf-inner))) 1)
+      (do (if (or (or (== (fg-flow (bx-at boxes b (bf-inner))) 1)
+                      (== (bx-at boxes b (bf-inner)) (it-flex)))
+                  (or (== (bx-at boxes b (bf-inner)) (it-table))
+                      (== (bx-at boxes b (bf-inner)) (it-table-row-group))))
             (let [^:mut ^I32 k 0 ^:mut ^I32 prev -1]
               (while (< k (bx-at boxes b (bf-count)))
                 (do (let [^I32 child (bx-kid boxes kids b k)]
@@ -138,25 +282,68 @@
     (if (< source 0) (return 0))
     (return (pn-find cpg names (np-from pages source) (np-to pages source)))))
 
+;; D1553: a grid or flex container a page begins with afresh is named by its
+;; start item (`fg-item-flags`), the one item of it that applies `page`.
+(defn ^I32 fg-edge-start [^Cells boxes ^Cells kids ^Cells pages ^Cells tokens ^I32 at]
+  (if (and (== (fg-item-parent (bx-at boxes at (bf-inner))) 0)
+           (== (fg-table-applies (it-table-row-group) (bx-at boxes at (bf-inner))) 0))
+    (return -1))
+  (if (and (< at (cells-len tokens)) (>= (cells-at tokens at) 0)) (return -1))
+  (let [^:mut ^I32 k 0]
+    (while (< k (bx-at boxes at (bf-count)))
+      (do (let [^I32 c (bx-kid boxes kids at k)]
+            (if (or (== (np-applies pages c) 1) (== (np-applies pages c) (np-start-only)))
+              (return c)))
+          (set k (+ k 1)))))
+  (return -1))
+
 ;; A paragraph token is a line index, while a flow container token is a child
 ;; index. Follow only the latter; held main tokens keep their pending name.
+(defn ^I32 fg-walks [^Cells boxes ^Cells model ^I32 at]
+  (comment "D1553: a flow container, or a flex column (whose items apply")
+  (comment "`page` and whose token is a child index, or past its children")
+  (comment "where a cut item's rest resumes).")
+  (if (== (fg-flow (bx-at boxes at (bf-inner))) 1) (return 1))
+  (if (!= (bx-at boxes at (bf-inner)) (it-flex)) (return 0))
+  (if (== (bm-at model at (bm-flex-dir)) 2) (return 1))
+  (return 0))
+
+(defn ^I32 fg-table-row [^Cells model ^Cells tokens ^I32 at]
+  (comment "D1554: the row a table resumed at names the page (its token is a")
+  (comment "row index, past `bl-split-base` inside the row); -1 for a box")
+  (comment "that is no table resumed.")
+  (if (< (td-base model at) 0) (return -1))
+  (if (>= at (cells-len tokens)) (return -1))
+  (let [^:mut ^I32 r (cells-at tokens at)]
+    (if (< r 0) (return -1))
+    (if (>= r (bl-split-base)) (set r (- r (bl-split-base))))
+    (if (>= r (td-at model at (td-nrows))) (return -1))
+    (comment "Rust E0499/E0502: the row table's start bound first.")
+    (let [^I32 rp (td-at model at (td-rows))]
+      (return (cells-at model (+ rp r))))))
+
 (defn ^:pub ^I32 fg-pending [^Cells cpg ^Cells boxes ^Cells kids ^Blob names
-                              ^Cells pages ^Cells used ^Cells lines ^Cells tokens ^I32 root]
+                              ^Cells pages ^Cells used ^Cells lines ^Cells tokens
+                              ^Cells model ^I32 root]
   (let [^:mut ^I32 at root]
     (while (>= at 0)
       (do (if (> (bl-line-count lines at) 0) (return (fg-name cpg names pages used at)))
-          (if (== (fg-flow (bx-at boxes at (bf-inner))) 0)
-            (return (fg-name cpg names pages used at)))
-          (let [^:mut ^I32 k 0 ^:mut ^I32 child -1]
-            (if (< at (cells-len tokens)) (set k (cells-at tokens at)))
-            (if (< k 0) (set k 0))
-            (while (and (< child 0) (< k (bx-at boxes at (bf-count))))
-              (do (let [^I32 candidate (bx-kid boxes kids at k)]
-                    (if (== (np-applies pages candidate) 1)
-                      (set child candidate)))
-                  (set k (+ k 1))))
-            (if (< child 0) (return (fg-name cpg names pages used at)))
-            (set at child))))
+          (if (== (fg-walks boxes model at) 0)
+            (let [^I32 trow (fg-table-row model tokens at)
+                  ^I32 edge (fg-edge-start boxes kids pages tokens at)]
+              (if (>= trow 0) (return (fg-name cpg names pages used trow)))
+              (if (< edge 0) (return (fg-name cpg names pages used at)))
+              (set at edge))
+            (let [^:mut ^I32 k 0 ^:mut ^I32 child -1]
+              (if (< at (cells-len tokens)) (set k (cells-at tokens at)))
+              (if (< k 0) (set k 0))
+              (while (and (< child 0) (< k (bx-at boxes at (bf-count))))
+                (do (let [^I32 candidate (bx-kid boxes kids at k)]
+                      (if (== (np-applies pages candidate) 1)
+                        (set child candidate)))
+                    (set k (+ k 1))))
+              (if (< child 0) (return (fg-name cpg names pages used at)))
+              (set at child)))))
     (return 0)))
 
 (defn ^:pub ^I32 fg-cache [^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
@@ -339,7 +526,7 @@
     (while (< i n) (do (cells-push needed 0) (set i (+ i 1))))
     (cells-set needed first-name 1) (set i 0)
     (while (< i (bx-count boxes))
-      (do (if (== (np-applies pages i) 1)
+      (do (if (>= (np-applies pages i) 1)
             (if (or (== (pa-context boxes kids facts i) 1)
                     (== (bx-at boxes i (bf-count)) 0)
                     (== (fg-flow (bx-at boxes i (bf-inner))) 0))

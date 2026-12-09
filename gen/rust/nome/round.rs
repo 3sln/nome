@@ -714,7 +714,7 @@ pub(crate) fn rd_pr_merge(mut brk: &mut crate::port::Cells, prev: i32, c: i32) -
     crate::port::cells_set(brk, pa, bk_auto());
     return 1;
 }
-pub(crate) fn rd_pr_flex(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, b: i32) -> i32 {
+pub fn rd_pr_flex(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, b: i32) -> i32 {
     // D1414: how flex container `b` takes its items' forced breaks
     // (css-flexbox-1 10): 2, a single-line row -- every item is on its
     // first and last line; 1, a column (its first and last item) or a
@@ -749,7 +749,7 @@ pub(crate) fn rd_pr_forces(v: i32) -> i32 {
     }
     return 0;
 }
-pub(crate) fn rd_pr_grid_end(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, b: i32) -> i32 {
+pub fn rd_pr_grid_end(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, b: i32) -> i32 {
     // A placed grid's last row line (the end of its last row
     // holding an in-flow item, or its last explicit row), or -1 where
     // `b` is no placed grid.
@@ -826,6 +826,35 @@ pub fn rd_grid_breaks(boxes: &mut crate::port::Cells, kids: &mut crate::port::Ce
     }
     return 0;
 }
+pub(crate) fn rd_pr_row_groups(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, mut brk: &mut crate::port::Cells) -> i32 {
+    let n: i32 = bx_count(boxes);
+    let mut g: i32 = 0;
+    while g < n {
+        if bx_at(boxes, g, bf_inner()) == it_table_row_group() {
+            let nk: i32 = bx_at(boxes, g, bf_count());
+            if nk > 0 {
+                let first: i32 = bx_kid(boxes, kids, g, 0);
+                let last: i32 = bx_kid(boxes, kids, g, nk - 1);
+                let gb: i32 = bl_break_at(brk, g, bl_before());
+                let ga: i32 = bl_break_at(brk, g, bl_after());
+                if (first >= 0) && (rd_pr_forces(gb) == 1) {
+                    let fb: i32 = (first * bl_stride()) + bl_before();
+                    if fb < crate::port::cells_len(brk) {
+                        crate::port::cells_set(brk, fb, bk_combine(gb, crate::port::cells_at(brk, fb)));
+                    }
+                }
+                if (last >= 0) && (rd_pr_forces(ga) == 1) {
+                    let la: i32 = (last * bl_stride()) + bl_after();
+                    if la < crate::port::cells_len(brk) {
+                        crate::port::cells_set(brk, la, bk_combine(crate::port::cells_at(brk, la), ga));
+                    }
+                }
+            }
+        }
+        g += 1;
+    }
+    return 0;
+}
 pub fn rd_propagate_breaks(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, root: i32, blank: &mut crate::port::Cells, mut brk: &mut crate::port::Cells) -> i32 {
     let n: i32 = bx_count(boxes);
     let order: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -845,6 +874,7 @@ pub fn rd_propagate_breaks(boxes: &mut crate::port::Cells, kids: &mut crate::por
     if root >= n {
         return 0;
     }
+    rd_pr_row_groups(boxes, kids, brk);
     while i < n {
         crate::port::cells_push(pos, -1);
         crate::port::cells_push(parent, -1);

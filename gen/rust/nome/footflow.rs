@@ -887,7 +887,7 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
         let mut name: i32 = last_name;
         let page_cpg: &mut crate::port::Cells = &mut crate::port::Cells::new();
         if done == 0 {
-            name = fg_pending(cpg, boxes, kids, ptext, pnames, pused, lines, tokens, root);
+            name = fg_pending(cpg, boxes, kids, ptext, pnames, pused, lines, tokens, model, root);
         }
         name = fg_nth_name(cpg, boxes, kids, ptext, pnames, lines, tokens, root, pgroups, gstart, page, 1, name);
         fg_vensure(cpg, cdt, cdx, cdb, pgroups, mode, dir, prog, name, vcache);
@@ -1134,7 +1134,7 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
             if rd_table_blank_before(boxes, kids, brk, tokens, model, root, (page + 1) + lead, rd_progression(mode, dir)) == 1 {
                 let blank: i32 = crate::port::cells_len(pagefrags);
                 let inked: i32 = fl_fixed_ink(boxes, kids, nodes, t, rows, text, imgs);
-                let pending_name: i32 = fg_pending(cpg, boxes, kids, ptext, pnames, pused, lines, tokens, root);
+                let pending_name: i32 = fg_pending(cpg, boxes, kids, ptext, pnames, pused, lines, tokens, model, root);
                 let next_name: i32 = fg_nth_name_blank(cpg, boxes, kids, ptext, pnames, lines, tokens, root, pgroups, gstart, blank, 0, 1 - inked, pending_name);
                 let bw: i32 = fg_vblank(cpg, cdt, cdx, cdb, pcache, pgroups, mode, dir, prog, next_name, vcache, blank, pcx_geo_inline_field(mode));
                 let bh: i32 = fg_vcell(cpg, pcache, vcache, next_name, blank, prog, pcx_geo_room_field(mode));

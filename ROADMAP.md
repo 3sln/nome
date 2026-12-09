@@ -908,7 +908,10 @@ with each item's spec section, evidence, size and dependencies (D1295). In order
   in row order and its first and last rows' propagated to the grid (D1550);
   a forced break inside a table cell and inside a grid item spanning rows
   taken (D1551), and a grid's empty explicit last row seen for last-row
-  propagation (D1552).
+  propagation (D1552); a grid's and a flex container's edge items' page
+  values as its own, a flex column's items as class A points (D1553); table
+  rows and row groups applying `page`, and a later body group's forced break
+  taken (D1554).
   Left (parking lot "B25 leftovers", one list since D1529/D1530, and slices 1
   and 2's lots): multicol baseline, scroll containers and min-content width,
   `wrap-flow` (`float-offset` done in D1419), wrapping orthogonal multicol, a split wrapping column's
@@ -17784,7 +17787,10 @@ issues if nome ever needs them.
   did (30) and decided (28) (b), D1546 did (31); D1547 and D1548 did (28)
   (b), (c), (e), (f) and (30)'s rest; D1549 and D1550 did (4)'s grid form
   and (7), (4)'s flex form found working; D1551 and D1552 did (4)'s table
-  cell, grid band and empty last row, its named-page flow found working).
+  cell, grid band and empty last row, its named-page flow found working;
+  D1553 and D1554 did (4) (c), and the done items (7), (12) and (28)-(31)
+  were dropped; 25 items left after D1554, (1)-(6), (8)-(11) and
+  (13)-(27)).
   Slices 1
   and 2's lots above stay as they were. Roughly most valuable first for
   print.
@@ -17831,12 +17837,19 @@ issues if nome ever needs them.
     background, `pa-inline-block`'s unit walk no replaced content), so it
     needs one, and `order` needs the container's step-7 walk to visit its
     items in order-modified order (a sort over the line owner's children).
-    (D1532 did the block items.)
+    (D1532 did the block items.) Found in D1553: `order` is not read for
+    layout either (a flex column's and a grid's auto-placement follow
+    document order; docs/css-support.md lists it unsupported), so the
+    order-modified document order is a layout item before a paint one;
+    medium (a stable sort of each flex/grid container's items before
+    placement, kept for paint and for D1550's and D1553's first and last
+    items).
     (4) [slice 3 (a); its flex form found working at main in D1549 (D1449's
     split reaches a nested row, a nested wrapping row's lines and a row in a
     grid); its grid form DONE in D1549 and D1550; a table cell's and a grid
     band's forced break DONE in D1551, the empty explicit last row in D1552;
-    the named-page flow found running D1550's propagation (D1552's controls)]
+    the named-page flow found running D1550's propagation (D1552's controls);
+    (c) DONE in D1553 and D1554]
     Left: (a) MULTICOL: a `break-before: column` inside a flex or grid item,
     or between a flex column's items, in a multicol column is not taken, and
     a page break inside a grid item there ends the column rather than the
@@ -17857,10 +17870,16 @@ issues if nome ever needs them.
     placed. Medium for a rare document (one opening with a grid whose
     first-row item says `break-before: left`): the prelude must run again
     with the carried root value when the second propagation changes
-    `rd-lead-blanks`. (c) Found in D1552, small: a grid's first item's `page`
-    is not the grid's start page value (`np-start` stops at a grid's items),
-    so a grid whose first item names a page after unnamed content prints on
-    the same page (local headless Chrome breaks). Kept: Chrome puts a
+    `rd-lead-blanks`. (c) DONE in D1553 (a grid's and a flex container's
+    edge items' page values, a flex column's items as class A points) and
+    D1554 (table rows and row groups); its rest: `:nth()` page groups are
+    not opened by such an item or row (`fg-groups-init` reads the prelude's
+    `applies`), a name between two grid rows forces nothing, and a name on
+    a table cell's content is not the row's (spec: cells make no class A
+    break points; Chrome breaks), small each. Kept (D1553): Chrome takes a
+    grid's start page value from any item naming one (a second-row item, an
+    item placed later) where nome takes the first row's, and breaks after a
+    wrapping row whose unnamed last item ends it on a named page. Kept: Chrome puts a
     wrapping row's line after a forced break 50px down the next page, nome
     at its top; Chrome keeps the rows after a band whose item broke at a
     forced break on the page, nome puts them after the item's rest
@@ -17877,7 +17896,6 @@ issues if nome ever needs them.
     whole size for its children's percentages, an inline-block holding such
     a percentage height is measured `auto` by the text pass, the named-page
     flow (`fg-*`) does not take it, nor is a `calc()` percentage kept.
-    (7) DONE in D1550 (082b/c/d vendored).
   - SLICES AND MONOLITHIC BOXES.
     (8) [D1513 (c), D1518 (d)] `max-height` is not read in the monolithic
     decision (css-break-3 4.1); with it a clipping box with `max-height`
@@ -17896,7 +17914,6 @@ issues if nome ever needs them.
     is an error path and its content drawn unclipped; the far square is cut
     before the box's transforms; a CSS transform with an entry past 2048
     paints at scale 1 (small: widen `pd-vector-transform`'s bound).
-    (12) DONE in D1531 (an empty basic shape is an empty clip).
   - ABSOLUTE BOXES ACROSS PAGES.
     (13) [D1493 (a), D1503 (b)] An absolute box whose containing block is
     inside a multicol column, past that column, stays drawn past the column's
@@ -17956,73 +17973,12 @@ issues if nome ever needs them.
     (27) [D1508 (e)] `qbalance.py` reads a file through `qpdf --json`; Type 3
     glyphs and annotation appearances are checked but no corpus input has a
     `q` in either; a `q`/`Q` split across `/Contents` parts counts as one.
-  - DECORATIONS ACROSS PAGES (found in D1539; D1541 and D1542 did (28),
-    D1543 and D1544 (29) and (28) (a) and (d), D1547 and D1548 (28) (b),
-    (c), (e), (f) and (30)'s rest).
-    (28) DONE in D1541 (paint: a box broken over fragmentainers is drawn
-    unbroken and sliced, css-break-3 5.4/5.4.1) and D1542 (its fragment fills
-    the rest of the fragmentainer, 5.3). (a) DONE in D1544: a table that
-    broke fills its fragmentainer (not one that repeats a footer, nor a cloned
-    one: (b)). (d) DECIDED in D1544, kept: an outline is drawn round each
-    fragment, closed (css-ui-4 3.1 asks for `an outline or minimum set of
-    outlines` round a broken element and says nothing of fragmentainers;
-    local headless Chrome the same, in pages and columns). (b) DECIDED in
-    D1545, kept: a table that repeats its header keeps its block-start border
-    on every page and one that repeats its footer its block-end border --
-    css-tables-3 6.2 is normative there ("when the header rows are being
-    repeated, user agents must leave room and if needed render the table top
-    border. The same applies for footer rows and the table bottom border"),
-    and css-break-3 5.4's `slice` does not override a rule written for the
-    repeated rows; Chrome draws them on the first and last fragments only
-    and reserves no room (Chrome is not the oracle). Its rest DONE in D1548:
-    a table repeating its footer, and a cloned one, fill the fragmentainer,
-    the end edge at its end and the footer right after the last row
-    (css-tables-3 6.1; Chrome the same). (c) DONE in D1548: a footnote body
-    whose lines broke fills the footnote area to its cap (a box inside one
-    did already); no Chrome comparison (no `float: footnote`). (e) DONE in
-    D1547: each box inside a child an INSIDE or END upto retreated into that
-    broke and ended at its content's end grows with the child to the room
-    really left (`bl-fill-deeper`; Chrome the same). (f) DONE in D1547: the
-    canvas's images (the root's, or the body's sent to the canvas) are
-    positioned on D1541's joined strip, painted over the whole page area
-    (css-backgrounds-3 2.11.2 with css-break-3 5.4.1; Chrome the same on
-    horizontal pages); a `fixed` one stays the page area's on every page (CSS
-    2.1 14.2.1; Chrome joins it as a scrolling one). WPT
-    body-background-vrl-print stays a known difference, reversed: Chrome
-    stitches a vertical-rl root's fragments left to right (page one
-    lightgray) where its own vertical-rl blocks, D1541's strip and 5.4.1's
-    block axis go right to left (nome: page one white, page two lightgray).
-    (29) DONE in D1543: a box whose content fits but whose block-end edge
-    passes the room no longer finishes there (`bl-end-refused`); it breaks
-    inside its last child or before it, and a continuation with no earlier
-    point puts its end edge alone on the next page. The ghost page and the
-    blank page came from B1 slicing that too-tall continuation (laid out
-    again from its first child); a block or flex continuation is no longer
-    sliced.
-    (30) DONE in D1545: a flex column, a wrapping row and a grid refuse a
-    finish whose block-end edge passes the room as D1543's block does (a
-    column breaks inside its last item at its last legal point or before
-    it, `bl-col-end`; a grid's window ends inside its last row where each
-    item there that passes the room can break legally, else at the last
-    legal row line, a wrapping row's at the last line; a continuation with
-    no earlier point ends past its end, `bl-end-only-token`, its end edge
-    alone on the next page), and an `auto` height whose content reached its
-    minimum is refused too (it put its end border alone on the next page).
-    Its rest DONE in D1547: a fresh one-line flex ROW no page holds with its
-    end edge is split as D1296's row, its items breaking at their last legal
-    point where the edge fits (`bl-row-edge-cut`; Chrome slices it, the end
-    edge alone; one a later page holds is moved whole, as Chrome); and a
-    sized box inside an END retreat or such a row moves whole rather than
-    being cut in its slack (`bl-end-pass`; D1543's nested row, Chrome the
-    same). Kept: Chrome's grid never retreats (it puts the end edge alone on
-    the next page) where nome breaks between or inside rows.
-    (31) DONE in D1546: an absolute box placed above its containing block's
-    page (a W3C spec's closed `details` summary in a top margin a break
-    truncated) goes up to the foot of the page before, as css-position-3
-    3.1's continuous flow places it and local headless Chrome draws it;
-    under a clipping ancestor it shows through the ancestor's fragment on
-    that page, and goes no further up than the ancestor's first page
-    (`rd-abs-clip-first`; Chrome the same both ways).
+  - DECORATIONS ACROSS PAGES: (28)-(31) DONE in D1541-D1548 and dropped
+    (D1553); the decisions kept there stand in their D rows: an outline
+    closed round each fragment (D1544), a repeated header's/footer's table
+    border on every page (D1545, css-tables-3 6.2), Chrome's grid never
+    retreating (D1545), WPT body-background-vrl-print a known difference
+    (D1547).
 
 - **What B23 (D1392, D1397) leaves.** (a) DONE in D1405: `@color-profile` with `color(--name
   ...)` (css-color-5): designed in docs/research/color-profile.md -- a sheet
@@ -20076,3 +20032,5 @@ Ideas raised and deliberately not scheduled. Kept so they are not re-derived.
 | [x] | D1550 | A GRID ITEM'S FORCED BREAK IS READ IN ROW ORDER, AND ITS FIRST AND LAST ROWS' ARE THE GRID'S; THE OTHER 082 VARIANTS ARE VENDORED | B25 leftovers (4) (found with D1549) and (7). css-grid-2 13: `break-before`/`break-after` on a grid item are propagated to its row, the first row's `break-before` and the last row's `break-after` to the grid container. Two defects, both content left on the wrong page (local headless Chrome breaks in every case): (A) A GRID WAS EXEMPT FROM PROPAGATION (`rd-propagate-breaks` marks it reordering, css-break-3 3.1.1's exemption, and D1001's `bl-grid-container-before`/`-after` were never wired), so `break-before: page` on a grid's first item, or carried to it from the item's first child, and `break-after` on its last row's item, broke nothing: a grid after a heading kept the heading's page. Grids are placed only in the round (`rd-grid-widths`), after the geometry stage's propagation, so NEW `rd-grid-breaks` (kin/round.kin) says after placement whether a placed grid has a first-row item's forced before or a last-row item's forced after it does not have yet, and the round (kin/projloop.kin `pj-run`, after the widths) runs `rd-propagate-breaks` again once (blank blocks recomputed, `lb-blank-blocks`); there a placed grid (NEW `rd-pr-grid-end`, its items' furthest row line) takes part: its first-row items are its first children and its last-row items its last, so the values reach the grid and carry on outwards (a block around it, the root's rule). The second run only adds values (combining a forced value with itself keeps it; the blank-block moves found nothing left to move). (B) THE PARENT LOOKED FOR FORCED BREAKS BETWEEN ITEMS IN DOCUMENT ORDER: a fitting child is laid out again with the room only where `bl-forced-within` finds a forced break between two siblings, so an item placed in row two but first in the source (or one in row one last in the source) never sent the grid to its window, whose `bl-grid-forced-stop` reads rows; now any grid item's forced value does (kin/blocklayout.kin). Rows: a first-row item's before after content, one its first child carries, on to the block around the grid, one in the second column, a last-row item's after, one its last child carries, its last child's after a break inside it, an item spanning into the last row, items placed out of document order before and after their rows (four); controls: at the document's start no blank page, a first item's after between rows (worked), an unforced `avoid`, an inline grid's item. (7): multi-line-row-flex-fragmentation-082b/c/d vendored from the pinned upstream commit (BSD-3, test/wpt/MANIFEST.edn entries and hashes), all three pass (break-before on a later item of a nested row's line, break-after on a first and a last item). ENGINE ROWS 16 (`D1550 ...`, 12 RED at main, 4 controls). CHROME: the same colour runs on every row (data/d1549/chrome.txt). MUTANTS (both D rows; data/d1549/mutations.txt, scratch mutate.py over every fixture): 9 of 10 RED -- no forced-row split, only the window's first row, the rows before it not offset (RED once the unclipped row was added), `bl-forced-within`'s grid clause off, no second propagation, a placed grid still exempt, last-row items not last, the first row by document order, the pending check blind to an after; one EQUIVALENT (the split row's own size: D1542's fill grows a stopped grid's last row to the room either way). KIN: no problem. PERF (data/d1549/perf.txt, interleaved, 9 runs x 3): invoice-multipage, product-grid and css-break-3 unchanged (medians 0.031/0.007/0.255-0.266 s both trees). INVENTORY (`remote-gates --inventory --base main`, run 48266906014, data/d1549/inventory-summary.json): 1,799 inputs, 0 changed, four hosts agree -- nothing in the corpus puts a forced break inside a fitting grid or on a grid's edge row, so nothing to classify. WPT 236 -> 239 (the three vendored, run 48266906014; docs/css-support.md css-break row 14/16 -> 17/19 regenerated, its count had lagged). GATES: remote (run 48270856469, the final kin) engine, unit, limits, driver, check, harnesses, identity, fuzz-replay; wpt, reftest, check with the inventory (run 48266906014, the same kin); local engine (NOME_REQUIRE_TOOLS=1, 6,184 rows), textcomplete, fragassert (no count moved), settings, cli, linebox, multicol, pagecol, fragmentainer, breakprop, footnote, pagefloat, flexline, gridplace, positioned, driverboxtree, driverrows, acceptance --verify, conformsweep, docs --check, package-check and the cheap sweep (api-diff, seams, release-check, docs --lint, gen kin/hello.kin, tables, research-index): all green (exit 0, no FAIL) |
 | [x] | D1551 | A FORCED BREAK INSIDE A TABLE CELL, AND INSIDE A GRID ITEM SPANNING ROWS, IS TAKEN | B25 leftovers (4), the two content-on-the-wrong-page forms left after D1549 (local headless Chrome breaks in both): a table whose cell says `break-before: page` inside it (a report laid out in a table, a two-column layout table) printed the content after the break on the same page, and a grid item spanning two rows kept its band whole (D1549's parked control). css-break-3 2.1 and 3.1 (a row's cells and items are parallel flows that fragment as usual), css-grid-2 13 (`a forced break inside a grid item effectively increases the size of its contents`). Cause: a row or band the page held was placed whole, its cells/items measured unbounded; D1549 split only a grid row of its own. (1) kin/blocklayout.kin, tables: NEW `bl-table-forced-row`, the window's first row no cell is carried into whose own cell holds a forced break inside it (D1414's `bl-inner-forced`); `bl-table` splits it after the window is known, where nothing split already and a page is behind it -- a row as D1296's row no page holds (`bl-table-split` against the room below its top, the row filling the room), a band as D1350's (`bl-table-band-split`), the rows after it the next fragment's; a continuation inside the row splits again at a second break (D1296's `inside`). (2) grids: NEW `bl-grid-forced-band`, the window's first band (an item's own row, none carried into it) whose spanning item holds one, split as D1350's band no page holds (the row the room ends in fills it; `gblo`/`gbandx` as D1350's), taken before D1549's row where it comes first; on the continuation NEW `bl-grid-carry-forced` says a carried item holds a forced break, and then the band's rows are sized by the item's rest as the sizing walk laid it out, not D1539's unfragmented rows (`bl-grid-band-rows`; those let the item's 50px rest overlap the row after the band at 0px), and NEW `bl-grid-carry-stops` lays the carried item out against the room (dropped, as `bl-grid-split` does) so a second forced break splits the band again (the content after it was lost: two pages, Chrome three). ENGINE ROWS 18 `D1551 ...` (16 RED at main, 2 controls: an unforced `break-before: avoid` in a cell, a band with no forced break), two of them unclipped (the band and the table row below a 100px row fill only the 100px left); D1549's band control row replaced by the first D1551 grid row (same fixture). CHROME (data/d1551/chrome.txt, local headless `--print-to-pdf`, colour bands): the same on every row (one-cell, two-cell, three-row, break-after, two breaks, a rowspan cell, a repeated header, `border-spacing`; a band, content after the grid, two breaks, a band beside another row's break) but `s4` -- Chrome keeps the grid row after the band on page one at its unfragmented place and puts only the item's rest on page two; nome puts that row after the rest (13's grown content), kept -- and the fill (nome's split container fills the page, D1542; Chrome's band does not). MUTANTS: see D1552 (one run). KIN: no problem (one Go `declared and not used` in a mutant, not in the change). INVENTORY, WPT, GATES: see D1552 (one tree). |
 | [x] | D1552 | A GRID'S LAST ROW FOR PROPAGATION COUNTS ITS EXPLICIT ROWS; THE NAMED-PAGE FLOW ALREADY PROPAGATES; THE MULTICOL AND ROOT-SIDE FORMS PARKED | B25 leftovers (4)'s three small items. (A) D1550 took a grid's last row to be its items' furthest row line, so in `grid-template-rows: auto auto` (or `auto 30px`) with one item in row one saying `break-after: page`, the value broke between the rows AND was carried to the grid as its last row's: a blank page between (row two alone, 0px) or the empty sized row alone on a page before the content after the grid. kin/round.kin: `rd-pr-grid-end` takes the grid's explicit row count (`bm-grid-rowtab`) as well, so such an item is not in the last row; one in the last explicit row still is (control). css-grid-2 13; local headless Chrome takes no break before an empty explicit row at all (spec followed: the item's row is not the last; kept as a difference). (B) THE NAMED-PAGE FLOW (`fg-*`) not running D1550's propagation: found working at main -- `rd-grid-breaks` runs in `pj-run` for both flows, after `fg-breaks`; two controls (a first-row item's `break-before` and a last-row item's `break-after` inside a named page, Chrome the same). (C) PARKED with sized notes in B25 leftovers (4): (a) the multicol form -- a `break-before: column` inside a flex or grid item in a column is not taken and a page break inside a grid item there ends the column, one inside a flex column not taken at all (Chrome takes the column breaks, no page break); medium, three parts: the flex/grid/table layouts lay items out for pages (`(bk-type-page)` in `bl-isolated`/`bl-row-item`, `bl-slice-on` page-only), D1549/D1551's splits ask for a page behind them, and `bl-mc-forced` cannot read a stop inside a split row (`bl-split-base` tokens); (b) the root side -- a spread value D1550 carries to the root after placement moves every page's side but the first's geometry (a grid opening the document with `break-before: left` prints page one 150pt wide where `:left` is 75pt; the same in a block 75pt): `pj-viewport`/`pj-page-geometry` fix page one before grids are placed; medium, rare; (c) found: a grid's first item's `page` is not the grid's start page value (`np-start` stops at a grid's items; Chrome breaks), small. ENGINE ROWS 5 `D1552 ...` (2 RED at main, 3 controls). MUTANTS (both D rows; data/d1551/mutations.txt, scratch mutate2.py over every fixture): 8 of 8 RED -- no forced band, the rows before the band not offset (RED once the unclipped row was added; D1542's fill hid it), the forced band's continuation sized by the unfragmented rows, a second forced break in the band's continuation not seen, no forced table row, the table rows before it not offset (RED with the unclipped row), a table band split as one row, the explicit rows not counted. KIN: no problem. PERF: none measured -- no change to a document without a forced break inside a table cell or a grid item spanning rows, or a grid with an empty explicit last row; one `bl-inner-forced` walk per window of a table or grid (D1549's cost for grids already). INVENTORY (`remote-gates --inventory --base main`, run 48279069270, data/d1551/inventory-summary.json): 1,802 inputs, 0 changed, the four hosts agree -- nothing in the corpus breaks inside a cell or a spanning item or puts an item above an empty explicit row. WPT 239, unchanged (same run). GATES: remote (run 48279069270, the final kin) engine, unit, limits, identity, driver, check, harnesses, wpt, reftest, fuzz-replay; local on the final tree engine (NOME_REQUIRE_TOOLS=1, 6,209 rows), textcomplete, fragassert (no count moved), tablepage, gridplace, breakprop, flexline, multicol, pagecol, fragmentainer, footnote, pagefloat, positioned, linebox, driverboxtree, driverrows, settings, cli, conformsweep, acceptance --verify, docs --check, package-check and the cheap sweep (api-diff, seams, release-check, docs --lint, gen kin/hello.kin, tables, research-index): all green (exit 0, no FAIL) |
+| [x] | D1553 | A GRID'S AND A FLEX CONTAINER'S EDGE ITEMS' PAGE VALUES ARE ITS OWN; A FLEX COLUMN'S ITEMS ARE CLASS A BREAK POINTS THAT APPLY `page` | B25 leftovers (4)(c), found in D1552: `page` applied only to in-flow block-level children of a flow container (`fg-init`), so `np-start` stopped at a grid or flex container and a grid whose first item says `page: wide` after unnamed content printed on the same, unnamed page (local headless Chrome starts the named page). css-page-3 8.1 propagates a box's start/end page value from its first/last child "if and only if the page property applies to it", and `page` applies to boxes that create class A break points; css-grid-2 13 puts a grid's between its rows and propagates the first row's `break-before` and the last row's `break-after` to the grid (D1550), css-flexbox-1 10 a flex container's first and last items' (D1414), and css-break-3 4.1 lets flex layout add class A points (a column's items). DECISION: a grid's start page value is its first-row item's (the first in box order on row 1 whose start value is not the grid's own used value) and its end value its last-row item's (the last there whose end value is not); a single-line flex row's items are all first and last, a column's or wrapping row's first and last items its edges, a reversed one exempt (as D1414's breaks); a flex column's items apply `page` outright, so a change of name between two forces a break. (1) kin/namedpage.kin: NEW `np-start-only`/`np-end-only` applies cells (3, 4) and `np-gives`, so `np-start` walks into a box that propagates its start value only and `np-end` its end value only (an end item placed before the start item, or a start item alone, no longer captures the other side). (2) kin/flowpage.kin: `fg-init` marks an in-flow grid or flex item `fg-item-wait` (2: counted by `fg-metrics` for the page geometry its name needs, `>= 1`, not walked yet); NEW `fg-item-flags` after placement, last box first so a nested grid's edge is known to its container, turns each container's start and end item on (`fg-edge-of`: row 0 / `rd-pr-grid-end`'s last row line, or `rd-pr-flex`) and every flex column item; `fg-breaks` also walks flex containers; `fg-pending` names a page a grid or flex container begins afresh (token -1) by its start item (`fg-edge-start`) and walks a flex column as a flow (`fg-walks`; its token is a child index, past its children at a cut item's rest), taking `model` (footflow's two calls pass it). (3) kin/projloop.kin: where D1550's `rd-grid-breaks` runs, `fg-item-flags` > 0 refills the authored breaks (`lb-fill`), forces the named-page breaks again (`fg-breaks`) and propagates (`rd-propagate-breaks`, fresh blank blocks), so a break the prelude forced before a grid whose first item names the page before it is withdrawn. (4) kin/round.kin: `rd-pr-flex`, `rd-pr-grid-end` public. A document opening with such a grid gets the named first page (the page loop names page one by `fg-pending`). ENGINE ROWS 18 `D1553 ...` (16 RED at main, 2 controls; @page wide has a 100px left margin, so the page area's 19200 LU width shows the name). CHROME (data/d1553/chrome.txt, local headless, x=150 and x=50): the same pages and names on c1-c5, c9, c11, q1-q4, q6, q8; kept differences: Chrome takes a grid's start value from any item naming a page (a second-row item c6, an item placed in a later row c8/q9: Chrome breaks before the grid, nome only after it per 13's last row), and breaks after a wrapping row whose unnamed last item ends it on a named page (q5); `column-reverse` stays exempt (q7; Chrome breaks between its items). Found: `order` is not read for layout at all (a grid's and a flex column's items keep document order; Chrome reorders), logged under (3). MUTANTS (data/d1553/mutations.txt, scratch mutate.py over every fixture): 8 of 8 RED -- no item marked, row 1 read as row 2, no fresh-grid page name, no flex-column items, the round's re-force skipped, `np-start` taking end-only items, an end item flagged both ways, a flex column not walked for the page name. KIN: Java reserves `final` (a local renamed `lastc`); Rust E0502 on `(cells-at model (+ (td-at model ...) r))` (D1554's `fg-table-row`, bound to a local first) -- workarounds in source, no kin change asked. PERF: none measured -- only documents that declare `page` take the named-page path, and there one `fg-item-flags` pass (an `np-start`/`np-end` walk per grid or flex item) and, where it turns an item on, one more `lb-fill`/`fg-breaks`/propagation. INVENTORY, WPT, GATES: see D1554 (one tree). |
+| [x] | D1554 | TABLE ROWS AND ROW GROUPS APPLY `page`; A LATER BODY GROUP'S FORCED BREAK IS TAKEN | Found in D1553: `page` on a `<tr>` or `<tbody>` named nothing (fg-init applies it under flow containers only), though rows and row groups make class A break points (css-break-3 4.1) and local headless Chrome breaks between a named row and its neighbours and starts the named page. And a forced `break-before` on a body group after the first, or `break-after` on one before the last, was never taken (the table walk asks `bl-forced` between ROWS; css-break-3 3.1 applies the properties to row groups; Chrome takes both), which named groups need. (1) kin/flowpage.kin: NEW `fg-table-applies` -- a row or body group under a table or row group applies `page` (1), a header group gives the table its start value only and a footer group its end value only (`np-start-only`/`np-end-only`, D1553: they repeat on every page); `fg-breaks` walks tables and body row groups; `fg-edge-start` descends a fresh table or group to its first applying child; NEW `fg-table-row`: a page a table resumes on (its token a row index, past `bl-split-base` inside the row) is named by that row. (2) kin/round.kin: NEW `rd-pr-row-groups`, run at the start of `rd-propagate-breaks` (idempotent, so the round's second run is harmless): a body group's forced before/after is combined (4.3) into its first row's before / last row's after. ENGINE ROWS 14 `D1554 ...` (8 RED at main, 6 controls). CHROME (data/d1553/chrome.txt): the same on t1-t7 (t6: Chrome slices the second of two 150px named rows across pages where nome moves it whole -- an older difference -- with the same names and the break before the unnamed row), t9 and u1-u4; kept: a name on a cell's content is not the row's (t8: cells make no class A point; Chrome breaks), a footer group authored before the body is not the table's end in box order (t10: Chrome puts the footer alone on a named page between the body and what follows). MUTANTS: 4 of 5 RED -- rows not applying, the resumed row not naming the page, the group's breaks not moved to its rows, tables not walked by `fg-breaks`; 1 equivalent: a header group applying both ways instead of start-only (its rows never break from the body, `bl-table-window` starts after them, and it is first in box order). INVENTORY (`remote-gates --inventory --base main`, run 48294984633, data/d1553/inventory-summary.json): 1,802 inputs, 0 changed, the four hosts agree -- nothing in the corpus names a page on a grid, flex or table item or forces a break on a later body group. WPT 239, unchanged (same run; its NEW PASS dimensions-001-print is the Linux pin's, the inventory byte-identical). GATES: remote (run 48294984633, the final kin) engine, unit, limits, identity, driver, check, harnesses, wpt, reftest, fuzz-replay; local on the final tree engine (NOME_REQUIRE_TOOLS=1, 6,241 rows), textcomplete, fragassert (no count moved), breakprop, footnote, pagefloat, flexline, gridplace, tablepage, positioned, linebox, multicol, pagecol, fragmentainer, driverboxtree, driverrows, settings, cli, conformsweep, acceptance --verify, docs --check, package-check and the cheap sweep (api-diff, seams, release-check, docs --lint, gen kin/hello.kin, tables, research-index): all green (exit 0, no FAIL). The first remote push was cancelled: its Rust driver did not build (E0502 above). |

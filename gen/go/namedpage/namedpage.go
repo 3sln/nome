@@ -34,6 +34,25 @@ func NpApplies(pages *port.Cells, box int32) int32 {
 	return pagesV[at]
 }
 
+func NpStartOnly() int32 {
+	// D1553: an `applies` cell for a box that propagates its START page
+	// value only (a grid's or flex container's first-row item), and
+	// the next for one that propagates its END value only.
+	return 3
+}
+
+func NpEndOnly() int32 {
+	return 4
+}
+
+func npGives(pages *port.Cells, box int32, only int32) int32 {
+	var a int32 = NpApplies(pages, box)
+	if (a == 1) || (a == only) {
+		return 1
+	}
+	return 0
+}
+
 func NpFrom(pages *port.Cells, box int32) int32 {
 	pagesV := pages.V
 	// Where this box's specified name begins, or -1 for `auto`.
@@ -143,7 +162,7 @@ func NpStart(boxes *port.Cells, kids *port.Cells, pages *port.Cells, out *port.C
 			if next < 0 {
 				var kid int32 = boxtree.BxKid(boxes, kids, at, k)
 				if kid >= 0 {
-					if NpApplies(pages, kid) == 1 {
+					if npGives(pages, kid, NpStartOnly()) == 1 {
 						next = kid
 					}
 				}
@@ -176,7 +195,7 @@ func NpEnd(boxes *port.Cells, kids *port.Cells, pages *port.Cells, out *port.Cel
 		for k < many {
 			var kid int32 = boxtree.BxKid(boxes, kids, at, k)
 			if kid >= 0 {
-				if NpApplies(pages, kid) == 1 {
+				if npGives(pages, kid, NpEndOnly()) == 1 {
 					next = kid
 				}
 			}

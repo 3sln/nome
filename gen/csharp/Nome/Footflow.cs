@@ -867,7 +867,7 @@ public static class Footflow {
             int name = lastName;
             nome.Port.Cells pageCpg = nome.Port.NewCells();
             if (done == 0) {
-                name = Flowpage.FgPending(cpg, boxes, kids, ptext, pnames, pused, lines, tokens, root);
+                name = Flowpage.FgPending(cpg, boxes, kids, ptext, pnames, pused, lines, tokens, model, root);
             }
             name = Flowpage.FgNthName(cpg, boxes, kids, ptext, pnames, lines, tokens, root, pgroups, gstart, page, 1, name);
             Flowpage.FgVensure(cpg, cdt, cdx, cdb, pgroups, mode, dir, prog, name, vcache);
@@ -1114,7 +1114,7 @@ public static class Footflow {
                 if (Round.RdTableBlankBefore(boxes, kids, brk, tokens, model, root, (page + 1) + lead, Round.RdProgression(mode, dir)) == 1) {
                     int blank = nome.Port.CellsLen(pagefrags);
                     int inked = FlFixedInk(boxes, kids, nodes, t, rows, text, imgs);
-                    int pendingName = Flowpage.FgPending(cpg, boxes, kids, ptext, pnames, pused, lines, tokens, root);
+                    int pendingName = Flowpage.FgPending(cpg, boxes, kids, ptext, pnames, pused, lines, tokens, model, root);
                     int nextName = Flowpage.FgNthNameBlank(cpg, boxes, kids, ptext, pnames, lines, tokens, root, pgroups, gstart, blank, 0, 1 - inked, pendingName);
                     int bw = Flowpage.FgVblank(cpg, cdt, cdx, cdb, pcache, pgroups, mode, dir, prog, nextName, vcache, blank, Pagectx.PcxGeoInlineField(mode));
                     int bh = Flowpage.FgVcell(cpg, pcache, vcache, nextName, blank, prog, Pagectx.PcxGeoRoomField(mode));

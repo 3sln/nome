@@ -42,7 +42,7 @@
             [nome.dom :refer [node-count node-at nf-parent]]
             [nome.boxtree :refer [bt-build bx-count bx-at bx-kid bf-count
                                   bf-outer bf-el bx-marker bf-inner]]
-            [nome.display :refer [it-table-caption it-table-header-group it-table-footer-group it-table it-table-cell ot-inline it-flow it-flow-root it-flex it-grid it-ruby-segment]]
+            [nome.display :refer [it-table-caption it-table-header-group it-table-footer-group it-table it-table-cell it-table-row-group ot-inline it-flow it-flow-root it-flex it-grid it-ruby-segment]]
             [nome.gridtemplate :refer [tg-place-at tg-before-base tg-record tg-lines
                                        tg-subgrid-key tg-has
                                        tg-area-span tg-auto-repeat
@@ -961,7 +961,7 @@
       (cells-set brk pa (bk-auto))
       (return 1))))
 
-(defn ^I32 rd-pr-flex [^Cells boxes ^Cells model ^I32 b]
+(defn ^:pub ^I32 rd-pr-flex [^Cells boxes ^Cells model ^I32 b]
   (comment "D1414: how flex container `b` takes its items' forced breaks")
   (comment "(css-flexbox-1 10): 2, a single-line row -- every item is on its")
   (comment "first and last line; 1, a column (its first and last item) or a")
@@ -989,7 +989,7 @@
   (if (== (bk-forces v (bk-type-column)) 1) (return 1))
   (return 0))
 
-(defn ^I32 rd-pr-grid-end [^Cells boxes ^Cells kids ^Cells facts ^Cells model
+(defn ^:pub ^I32 rd-pr-grid-end [^Cells boxes ^Cells kids ^Cells facts ^Cells model
                            ^I32 b]
   (comment "A placed grid's last row line (the end of its last row")
   (comment "holding an in-flow item, or its last explicit row), or -1 where")
@@ -1044,6 +1044,35 @@
           (set b (+ b 1))))
     (return 0)))
 
+;; D1554: A ROW GROUP'S FORCED BREAK IS ITS EDGE ROWS'. `break-before` and
+;; `break-after` apply to table row groups (css-break-3 3.1), but the table
+;; walk asks for forced breaks between ROWS (`bl-table-window`), so one
+;; before a body group after the first, or after one before the last, was
+;; never taken (local headless Chrome takes both). A body group's forced
+;; value is combined (4.3) into its first row's `break-before` and its last
+;; row's `break-after`, the rows its own breaks are between. Idempotent, so
+;; the round's second propagation (D1550) may run it again.
+(defn ^I32 rd-pr-row-groups [^Cells boxes ^Cells kids ^:mut ^Cells brk]
+  (let [^I32 n (bx-count boxes) ^:mut ^I32 g 0]
+    (while (< g n)
+      (do (if (== (bx-at boxes g (bf-inner)) (it-table-row-group))
+            (let [^I32 nk (bx-at boxes g (bf-count))]
+              (if (> nk 0)
+                (let [^I32 first (bx-kid boxes kids g 0)
+                      ^I32 last (bx-kid boxes kids g (- nk 1))
+                      ^I32 gb (bl-break-at brk g (bl-before))
+                      ^I32 ga (bl-break-at brk g (bl-after))]
+                  (if (and (>= first 0) (== (rd-pr-forces gb) 1))
+                    (let [^I32 fb (+ (* first (bl-stride)) (bl-before))]
+                      (if (< fb (cells-len brk))
+                        (cells-set brk fb (bk-combine gb (cells-at brk fb))))))
+                  (if (and (>= last 0) (== (rd-pr-forces ga) 1))
+                    (let [^I32 la (+ (* last (bl-stride)) (bl-after))]
+                      (if (< la (cells-len brk))
+                        (cells-set brk la (bk-combine (cells-at brk la) ga)))))))))
+          (set g (+ g 1)))))
+  (return 0))
+
 (defn ^:pub ^I32 rd-propagate-breaks [^Cells boxes ^Cells kids ^Cells facts
                                       ^Cells model ^I32 root ^Cells blank
                                       ^:mut ^Cells brk]
@@ -1063,6 +1092,7 @@
       (return 0))
     (if (>= root n)
       (return 0))
+    (rd-pr-row-groups boxes kids brk)
     (while (< i n)
       (do (cells-push pos -1)
           (cells-push parent -1)

@@ -64,7 +64,7 @@
             [nome.pagefloat :refer [pf-style-stride]]
             [nome.layoutbreak :refer [lb-fill lb-blank-blocks lb-page-floats lb-caption-pages lb-float-offset]]
             [nome.flowpage :refer [fg-declared fg-init fg-breaks fg-first fg-cache fg-root-geo fg-metrics fg-bands fg-windows fg-raw fg-inset-flow fg-insets
-                                   fg-groups-init fg-nth-name fg-vgeo fg-past-frames]]
+                                   fg-groups-init fg-nth-name fg-vgeo fg-past-frames fg-item-flags]]
             [nome.intrinsic :refer [in-fill-c in-fill-changed in-replace-changed]]
             [nome.footflow :refer [fl-init fl-widths fl-body-mask fl-run]]
             [nome.footarea :refer [fa-style fa-tape]]
@@ -1462,6 +1462,16 @@
                                                    (new-cells) broot inline
                                                    dir)
               ^I32 absw (pj-abs-widths model boxes kids intr pfixed pabs pposn broot inline dir)]
+          (comment "D1553: AND ITS EDGE ITEMS' PAGE VALUES (`fg-item-flags`): where")
+          (comment "one differs from the container's, the named-page breaks are")
+          (comment "forced again from the authored values, as the prelude did.")
+          (if (== flow 1)
+            (if (> (fg-item-flags boxes kids facts model (bytes-blob ptext) pnames pused) 0)
+              (let [^Cells fblank (new-cells)]
+                (lb-fill boxes kids nodes t rows brk)
+                (fg-breaks boxes kids (bytes-blob ptext) pnames pused brk)
+                (lb-blank-blocks boxes kids nodes text t rows fblank)
+                (rd-propagate-breaks boxes kids facts model broot fblank brk))))
           (comment "D1550: A PLACED GRID's first-row items' forced `break-before`")
           (comment "and last-row items' `break-after` are the grid's (css-grid-2")
           (comment "13): the propagation runs again once, where one is pending.")

@@ -1764,6 +1764,18 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		var legends int32 = formlayout.FlResolve(boxes, kids, nodes, text, t, rows, lens, intr, model, broot, inline, dir)
 		var shrunk int32 = round.RdShrinkInlineBlocks(model, boxes, kids, facts, intr, port.NewCells(), broot, inline, dir)
 		var absw int32 = pjAbsWidths(model, boxes, kids, intr, pfixed, pabs, pposn, broot, inline, dir)
+		// D1553: AND ITS EDGE ITEMS' PAGE VALUES (`fg-item-flags`): where
+		// one differs from the container's, the named-page breaks are
+		// forced again from the authored values, as the prelude did.
+		if flow == 1 {
+			if flowpage.FgItemFlags(boxes, kids, facts, model, port.BytesBlob(ptext), pnames, pused) > 0 {
+				var fblank *port.Cells = port.NewCells()
+				layoutbreak.LbFill(boxes, kids, nodes, t, rows, brk)
+				flowpage.FgBreaks(boxes, kids, port.BytesBlob(ptext), pnames, pused, brk)
+				layoutbreak.LbBlankBlocks(boxes, kids, nodes, text, t, rows, fblank)
+				round.RdPropagateBreaks(boxes, kids, facts, model, broot, fblank, brk)
+			}
+		}
 		// D1550: A PLACED GRID's first-row items' forced `break-before`
 		// and last-row items' `break-after` are the grid's (css-grid-2
 		// 13): the propagation runs again once, where one is pending.
