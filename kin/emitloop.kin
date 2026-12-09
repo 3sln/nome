@@ -22,6 +22,7 @@
 ;; the same tapes, read in the same order, so the same lists.
 (ns nome.emitloop
   (:require [nome.formpaint :refer [fp-build fp-shells fp-fields fp-field-of fp-alternate]]
+            [nome.layoutfill :refer [lo-order-ranks]]
             [nome.acroform :refer [af-widgets af-w af-w-set af-button afw-page afw-el afw-kind afw-x afw-y afw-w afw-h afw-box
                                    afw-cur-at afw-cur-len afw-alt-at afw-alt-len afw-da-size afw-da-colour afw-da-font af-margin]]
             [nome.filterpaint :refer [fc-resolve fc-resolve-budget]]
@@ -48,7 +49,7 @@
             [nome.port :refer [cells-at cells-len cells-push cells-drop cells-fill cells-append
                                cells-set zlib-each tape-inputs tape-each font-each]]
             [nome.tablepaint :refer [tp-paint-inputs]]
-            [nome.paint :refer [pa-parent pa-makes-context pa-count pa-order pa-group-marks pa-steps pa-box-at pa-phase-at pa-outline pa-canvas-bg-color]]
+            [nome.paint :refer [pa-parent pa-makes-context pa-count pa-order pa-order-ranked pa-group-marks pa-steps pa-box-at pa-phase-at pa-outline pa-canvas-bg-color]]
             [nome.paintfill :refer [pf-paint-boxes pf-set-rules pf-canvas-fixed
                                     pf-box-rows pf-images pf-lattices pf-hidden]]
             [nome.footpayload :refer [fpd-after fpd-page-geo fpd-page-name fpd-body]]
@@ -171,7 +172,10 @@
     (pf-paint-boxes boxes kids nodes t rows lens imgs order)
     (comment "THE ORDER ARENA IS NOT THE BOX ARENA: `pa-order` reads six")
     (comment "cells a box and writes two a step.")
-    (pa-order order steps)
+    (comment "D1555: in order-modified document order (`lo-order-ranks`).")
+    (let [^Cells ranks (new-cells)]
+      (lo-order-ranks boxes kids t rows ranks)
+      (pa-order-ranked order ranks steps))
     (comment "PP3 (D1487): the background, border and radii rows at once, a")
     (comment "fixed run of boxes an independent job (`pf-box-rows`). The border")
     (comment "and radii rows are made here, before the groups below, which read")

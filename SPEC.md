@@ -3059,6 +3059,22 @@ are additions rather than rewrites.
   9.5; D1531): atomically, in its container's content phase, after every
   in-flow block's background -- a block after a cut grid paints under its
   items' overflow.
+  ORDER-MODIFIED DOCUMENT ORDER (D1555, css-flexbox-1 5.4, css-grid-2
+  8.5): a flex or grid container's items are laid out, fragmented and
+  painted in ascending `order`, document order among equals. The box tree's
+  child run of each such container is sorted once, stably, before layout
+  (`lo-order-items`, in the hosts' existing box-tree fix-up call), so line
+  collection, auto-placement, break and page-value propagation (D1414,
+  D1550, D1553's first and last items) follow it; an absolutely positioned
+  child sorts as `order: 0` and a legacy `-webkit-box` reads none (its
+  `-webkit-box-ordinal-group` is not read). Paint reads `tree order` as box
+  index order, and indices are fixed in document order, so the paint order
+  takes a RANK a box (`lo-order-ranks`, `pa-order-ranked`): the ranks each
+  reordered container's item subtrees held are dealt out again in the sorted
+  order. IT IS NOT THE READING ORDER (5.4.1): the structure tree stays in
+  DOM order (built by the node walk; `st-logical-order` repairs captions), so a tagged PDF, speech and text
+  extraction by structure keep the source order; the content stream follows
+  the paint order.
   The stacking-context triggers are CSS 2.1's two (the root; a positioned box
   whose `z-index` is not `auto`) and every later one, each fed to Appendix E
   as a positioned box with `z-index: 0` where `z-index` was `auto` (D761):

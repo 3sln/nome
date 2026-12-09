@@ -1897,6 +1897,9 @@ pub fn prop_perspective() -> i32 {
 pub fn prop_transform_style() -> i32 {
     return 485;
 }
+pub fn prop_order() -> i32 {
+    return 329;
+}
 pub fn prop_extension_start() -> i32 {
     return 515;
 }

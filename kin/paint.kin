@@ -64,6 +64,14 @@
   (comment "`For inline-level replaced elements: the replaced content,")
   (comment "atomically` -- painted in the line box rather than at step 4.")
   (return 6))
+(defn ^:pub ^I32 pa-atomic-replaced []
+  (comment "D1556: A REPLACED FLEX OR GRID ITEM, which paints `exactly the")
+  (comment "same as inline blocks` (css-flexbox-1 5.4, css-grid-2 9.5): a")
+  (comment "pseudo stacking context in its container's content phase (step 7)")
+  (comment "holding its background, border and picture -- where")
+  (comment "`pa-inline-replaced` paints no background and `pa-inline-block`'s")
+  (comment "walk no picture.")
+  (return 7))
 
 ;; The phases a box contributes, in the order Appendix E gives them.
 (defn ^:pub ^I32 pa-canvas-bg-color []
@@ -305,6 +313,8 @@
     (return 1))
   (if (== (pa-kind boxes i) (pa-inline-block))
     (return 1))
+  (if (== (pa-kind boxes i) (pa-atomic-replaced))
+    (return 1))
   (return 0))
 
 (defn ^:pub ^I32 pa-group [^Cells boxes ^I32 i]
@@ -385,6 +395,8 @@
   (if (== (pa-kind boxes i) (pa-text))
     (return 1))
   (if (== (pa-kind boxes i) (pa-inline-replaced))
+    (return 1))
+  (if (== (pa-kind boxes i) (pa-atomic-replaced))
     (return 1))
   (return 0))
 
@@ -555,7 +567,8 @@
           (comment "boxes and nothing to interleave.")
           (comment "AN INLINE PICTURE REACHES HERE ONLY AS ITS OWN UNIT")
           (comment "(positioned or translucent, D1374): its picture, the same.")
-          (if (or (== (pa-kind boxes g) (pa-replaced)) (== (pa-kind boxes g) (pa-inline-replaced)))
+          (if (or (or (== (pa-kind boxes g) (pa-replaced)) (== (pa-kind boxes g) (pa-inline-replaced)))
+                  (== (pa-kind boxes g) (pa-atomic-replaced)))
             (do (pa-emit out g (pa-content))
                 (return 0)))
           (comment "`Otherwise, for each line box of that element: for")
@@ -582,7 +595,8 @@
                           (do (pa-emit out c (pa-bg-color))
                               (pa-emit out c (pa-bg-image))
                               (pa-emit out c (pa-border))))
-                        (if (== (pa-kind boxes c) (pa-inline-block))
+                        (if (or (== (pa-kind boxes c) (pa-inline-block))
+                                (== (pa-kind boxes c) (pa-atomic-replaced)))
                           (pa-unit-walk boxes c 1 out))))
                   (set c (+ c 1)))))
           (return 0)))
@@ -717,7 +731,7 @@
 (defn ^:pub ^I32 pa-ix-owner [] (return 2))
 (defn ^:pub ^I32 pa-ix-context [] (return 3))
 
-(defn ^I32 pa-csr [^:mut ^Cells ix ^I32 which]
+(defn ^I32 pa-csr [^:mut ^Cells ix ^I32 which ^Cells byrank]
   (let [^I32 n (cells-at ix 0)
         ^I32 key (+ 4 (* (- which 1) n))
         ^I32 base (cells-len ix)
@@ -746,17 +760,25 @@
     (while (< i n)
       (do (cells-set ix (+ cur i) (cells-at ix (+ base i)))
           (set i (+ i 1))))
-    (comment "Fill in index order, so every list comes out ascending.")
+    (comment "Fill in index order, so every list comes out ascending -- or")
+    (comment "in RANK order (D1555) where `byrank` lists the boxes by rank.")
     (set i 0)
     (while (< i n)
-      (do (let [^I32 k2 (cells-at ix (+ key i))]
-            (if (>= k2 0)
-              (do (cells-set ix (+ mem (cells-at ix (+ cur k2))) i)
-                  (cells-set ix (+ cur k2) (+ (cells-at ix (+ cur k2)) 1)))))
+      (do (let [^:mut ^I32 b i]
+            (if (== (cells-len byrank) n) (set b (cells-at byrank i)))
+            (let [^I32 k2 (cells-at ix (+ key b))]
+              (if (>= k2 0)
+                (do (cells-set ix (+ mem (cells-at ix (+ cur k2))) b)
+                    (cells-set ix (+ cur k2) (+ (cells-at ix (+ cur k2)) 1))))))
           (set i (+ i 1))))
     (return 0)))
 
-(defn ^:pub ^I32 pa-index [^Cells boxes ^:mut ^Cells ix]
+(defn ^:pub ^I32 pa-index-ranked [^Cells boxes ^Cells ranks ^:mut ^Cells ix]
+  (comment "`pa-index` with every member list in RANK order (D1555): `ranks`")
+  (comment "one cell a box, the box's place in the paint's tree order, or")
+  (comment "EMPTY for index order. css-flexbox-1 5.4 paints flex and grid")
+  (comment "items in order-modified document order, which is not the order")
+  (comment "their boxes were made in.")
   (cells-drop ix 0)
   (let [^I32 n (pa-count boxes)
         ^:mut ^I32 i 0]
@@ -773,10 +795,21 @@
     (while (< i n)
       (do (cells-push ix (pa-context-of boxes i))
           (set i (+ i 1)))))
-  (pa-csr ix (pa-ix-group))
-  (pa-csr ix (pa-ix-owner))
-  (pa-csr ix (pa-ix-context))
+  (let [^Cells byrank (new-cells)
+        ^I32 nb (pa-count boxes)]
+    (if (== (cells-len ranks) nb)
+      (let [^:mut ^I32 r 0]
+        (while (< r nb) (do (cells-push byrank 0) (set r (+ r 1))))
+        (set r 0)
+        (while (< r nb)
+          (do (cells-set byrank (cells-at ranks r) r) (set r (+ r 1))))))
+    (pa-csr ix (pa-ix-group) byrank)
+    (pa-csr ix (pa-ix-owner) byrank)
+    (pa-csr ix (pa-ix-context) byrank))
   (return 0))
+
+(defn ^:pub ^I32 pa-index [^Cells boxes ^:mut ^Cells ix]
+  (return (pa-index-ranked boxes (new-cells) ix)))
 
 (defn ^:pub ^I32 pa-ix-key [^Cells ix ^I32 which ^I32 i]
   (return (cells-at ix (+ (+ 4 (* (- which 1) (cells-at ix 0))) i))))
@@ -793,7 +826,13 @@
   (let [^I32 n (cells-at ix 0)]
     (return (cells-at ix (+ (+ (cells-at ix which) (+ (* n 2) 1)) j)))))
 
-(defn ^I32 pa-least-in [^Cells boxes ^Cells ix ^I32 g ^I32 sign ^I32 after]
+(defn ^I32 pa-rank [^Cells ranks ^I32 i]
+  (comment "Box `i`'s place in tree order: its rank, or its index.")
+  (if (< i (cells-len ranks)) (return (cells-at ranks i)))
+  (return i))
+
+(defn ^I32 pa-least-in [^Cells boxes ^Cells ix ^Cells ranks ^I32 g ^I32 sign
+                        ^I32 after]
   (comment "`pa-least`, over the group's members instead of the tree.")
   (let [^I32 hi (pa-ix-hi ix (pa-ix-group) g)
         ^:mut ^I32 best -1
@@ -818,7 +857,7 @@
                     (do (if (> z (pa-z boxes after))
                           (set later 1))
                         (if (== z (pa-z boxes after))
-                          (if (> i after)
+                          (if (> (pa-rank ranks i) (pa-rank ranks after))
                             (set later 1)))))
                   (if (< best 0)
                     (set take 1))
@@ -826,7 +865,7 @@
                     (do (if (< z (pa-z boxes best))
                           (set take 1))
                         (if (== z (pa-z boxes best))
-                          (if (< i best)
+                          (if (< (pa-rank ranks i) (pa-rank ranks best))
                             (set take 1)))))
                   (if (== want 1)
                     (if (== later 1)
@@ -851,7 +890,7 @@
     (return 1))
   (return 0))
 
-(defn ^:pub ^I32 pa-unit [^Cells boxes ^Cells ix ^I32 g ^I32 mode
+(defn ^:pub ^I32 pa-unit [^Cells boxes ^Cells ix ^Cells ranks ^I32 g ^I32 mode
                           ^:mut ^Cells out]
   (comment "`pa-unit-walk`, step for step, each `for every box ... if it")
   (comment "belongs` scan replaced by the member list it was filtering")
@@ -859,7 +898,8 @@
   (let [^I32 glo (pa-ix-lo ix (pa-ix-group) g)
         ^I32 ghi (pa-ix-hi ix (pa-ix-group) g)]
     (if (== mode 2)
-      (do (if (or (== (pa-kind boxes g) (pa-replaced)) (== (pa-kind boxes g) (pa-inline-replaced)))
+      (do (if (or (or (== (pa-kind boxes g) (pa-replaced)) (== (pa-kind boxes g) (pa-inline-replaced)))
+                  (== (pa-kind boxes g) (pa-atomic-replaced)))
             (do (pa-emit out g (pa-content))
                 (return 0)))
           (let [^I32 ohi (pa-ix-hi ix (pa-ix-owner) g)
@@ -874,18 +914,19 @@
                       (do (pa-emit out c (pa-bg-color))
                           (pa-emit out c (pa-bg-image))
                           (pa-emit out c (pa-border))))
-                    (if (== (pa-kind boxes c) (pa-inline-block))
-                      (pa-unit boxes ix c 1 out)))
+                    (if (or (== (pa-kind boxes c) (pa-inline-block))
+                            (== (pa-kind boxes c) (pa-atomic-replaced)))
+                      (pa-unit boxes ix ranks c 1 out)))
                   (set oc (+ oc 1)))))
           (return 0)))
 
     (pa-backgrounds boxes g out)
 
     (if (== mode 0)
-      (let [^:mut ^I32 neg (pa-least-in boxes ix g -1 -1)]
+      (let [^:mut ^I32 neg (pa-least-in boxes ix ranks g -1 -1)]
         (while (>= neg 0)
-          (do (pa-unit boxes ix neg 0 out)
-              (set neg (pa-least-in boxes ix g -1 neg))))))
+          (do (pa-unit boxes ix ranks neg 0 out)
+              (set neg (pa-least-in boxes ix ranks g -1 neg))))))
 
     (let [^:mut ^I32 si glo]
       (while (< si ghi)
@@ -899,15 +940,15 @@
         (do (let [^I32 j (pa-ix-member ix (pa-ix-group) sj)]
               (if (== (pa-positioned boxes j) 0)
                 (if (== (pa-floating boxes j) 1)
-                  (pa-unit boxes ix j 1 out))))
+                  (pa-unit boxes ix ranks j 1 out))))
             (set sj (+ sj 1)))))
 
-    (pa-unit boxes ix g 2 out)
+    (pa-unit boxes ix ranks g 2 out)
     (let [^:mut ^I32 sk glo]
       (while (< sk ghi)
         (do (let [^I32 k (pa-ix-member ix (pa-ix-group) sk)]
               (if (== (pa-flowing boxes g k) 1)
-                (pa-unit boxes ix k 2 out)))
+                (pa-unit boxes ix ranks k 2 out)))
             (set sk (+ sk 1)))))
 
     (if (== mode 0)
@@ -916,17 +957,17 @@
           (do (let [^I32 p (pa-ix-member ix (pa-ix-group) sp)]
                 (if (== (pa-positioned boxes p) 1)
                   (do (if (== (pa-z-auto boxes p) 1)
-                        (pa-unit boxes ix p 1 out))
+                        (pa-unit boxes ix ranks p 1 out))
                       (if (== (pa-z-auto boxes p) 0)
                         (if (== (pa-z boxes p) 0)
-                          (pa-unit boxes ix p 0 out))))))
+                          (pa-unit boxes ix ranks p 0 out))))))
               (set sp (+ sp 1))))))
 
     (if (== mode 0)
-      (let [^:mut ^I32 pos (pa-least-in boxes ix g 1 -1)]
+      (let [^:mut ^I32 pos (pa-least-in boxes ix ranks g 1 -1)]
         (while (>= pos 0)
-          (do (pa-unit boxes ix pos 0 out)
-              (set pos (pa-least-in boxes ix g 1 pos))))))
+          (do (pa-unit boxes ix ranks pos 0 out)
+              (set pos (pa-least-in boxes ix ranks g 1 pos))))))
 
     (if (== mode 0)
       (do (pa-emit out g (pa-outline))
@@ -947,17 +988,22 @@
     (pa-unit-walk boxes 0 0 out))
   (return 0))
 
-(defn ^:pub ^I32 pa-order [^Cells boxes ^:mut ^Cells out]
+(defn ^:pub ^I32 pa-order-ranked [^Cells boxes ^Cells ranks ^:mut ^Cells out]
   (comment "The whole painting order, from the root down. The root always")
   (comment "makes a stacking context, so there is exactly one place to")
   (comment "start.")
   (comment "THE INDEX IS BUILT ONCE HERE (D1057) and every unit reads it.")
+  (comment "D1555: `tree order` is `ranks`' (empty: index order).")
   (cells-drop out 0)
   (if (> (pa-count boxes) 0)
     (let [^Cells ix (new-cells)]
-      (pa-index boxes ix)
-      (pa-unit boxes ix 0 0 out)))
+      (pa-index-ranked boxes ranks ix)
+      (pa-unit boxes ix ranks 0 0 out)))
   (return 0))
+
+(defn ^:pub ^I32 pa-order [^Cells boxes ^:mut ^Cells out]
+  (comment "`pa-order-ranked` in index order.")
+  (return (pa-order-ranked boxes (new-cells) out)))
 
 (defn ^:pub ^I32 pa-steps [^Cells out]
   (return (quot (cells-len out) 2)))

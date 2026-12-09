@@ -925,6 +925,16 @@ public final class Substitute {
             }
             return 1;
         }
+        // D1555: `order` starts 0.
+        if (field == 88) {
+            if (n != 1) {
+                return 0;
+            }
+            if (nome.Port.bytesAt(v, 0) != 48) {
+                return 0;
+            }
+            return 1;
+        }
         if (field == 87) {
             if (n != 4) {
                 return 0;

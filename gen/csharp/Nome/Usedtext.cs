@@ -644,10 +644,16 @@ public static class Usedtext {
     public static int UsTransformStyle() {
         return 220;
     }
+    public static int UsOrder() {
+        return 221;
+    }
     public static int UtExtraCount() {
-        return 88;
+        return 89;
     }
     public static int UtExtraProp(int field) {
+        if (field == 88) {
+            return Props.PropOrder();
+        }
         if (field >= 84) {
             if (field == 84) {
                 return Props.PropContain();
@@ -912,6 +918,9 @@ public static class Usedtext {
         return Props.PropColumnSpan();
     }
     public static int UtExtraField(int prop) {
+        if (prop == Props.PropOrder()) {
+            return 88;
+        }
         if (prop == Props.PropContain()) {
             return 84;
         }

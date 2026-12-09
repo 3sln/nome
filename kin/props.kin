@@ -1299,6 +1299,7 @@
 (defn ^:pub ^I32 prop-will-change [] (return 506))
 (defn ^:pub ^I32 prop-perspective [] (return 366))
 (defn ^:pub ^I32 prop-transform-style [] (return 485))
+(defn ^:pub ^I32 prop-order [] (return 329))
 (defn ^:pub ^I32 prop-extension-start [] (return 515))
 (defn ^:pub ^I32 prop-nome-caption-page [] (return 515))
 (defn ^:pub ^I32 prop-nome-hyphenate-patterns [] (return 516))

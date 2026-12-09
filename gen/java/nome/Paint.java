@@ -37,6 +37,15 @@ public final class Paint {
         // atomically` -- painted in the line box rather than at step 4.
         return 6;
     }
+    public static int paAtomicReplaced() {
+        // D1556: A REPLACED FLEX OR GRID ITEM, which paints `exactly the
+        // same as inline blocks` (css-flexbox-1 5.4, css-grid-2 9.5): a
+        // pseudo stacking context in its container's content phase (step 7)
+        // holding its background, border and picture -- where
+        // `pa-inline-replaced` paints no background and `pa-inline-block`'s
+        // walk no picture.
+        return 7;
+    }
     public static int paCanvasBgColor() {
         // `If the element is a root element: background color of element
         // OVER THE ENTIRE CANVAS` -- and E.3: `the background of the root
@@ -246,6 +255,9 @@ public final class Paint {
         if (paKind(boxes, i) == paInlineBlock()) {
             return 1;
         }
+        if (paKind(boxes, i) == paAtomicReplaced()) {
+            return 1;
+        }
         return 0;
     }
     public static int paGroup(nome.Port.Cells boxes, int i) {
@@ -344,6 +356,9 @@ public final class Paint {
             return 1;
         }
         if (paKind(boxes, i) == paInlineReplaced()) {
+            return 1;
+        }
+        if (paKind(boxes, i) == paAtomicReplaced()) {
             return 1;
         }
         return 0;
@@ -542,7 +557,7 @@ public final class Paint {
             // boxes and nothing to interleave.
             // AN INLINE PICTURE REACHES HERE ONLY AS ITS OWN UNIT
             // (positioned or translucent, D1374): its picture, the same.
-            if ((paKind(boxes, g) == paReplaced()) || (paKind(boxes, g) == paInlineReplaced())) {
+            if (((paKind(boxes, g) == paReplaced()) || (paKind(boxes, g) == paInlineReplaced())) || (paKind(boxes, g) == paAtomicReplaced())) {
                 paEmit(out, g, paContent());
                 return 0;
             }
@@ -573,7 +588,7 @@ public final class Paint {
                         paEmit(out, c, paBgImage());
                         paEmit(out, c, paBorder());
                     }
-                    if (paKind(boxes, c) == paInlineBlock()) {
+                    if ((paKind(boxes, c) == paInlineBlock()) || (paKind(boxes, c) == paAtomicReplaced())) {
                         paUnitWalk(boxes, c, 1, out);
                     }
                 }
@@ -703,7 +718,7 @@ public final class Paint {
     public static int paIxContext() {
         return 3;
     }
-    public static int paCsr(nome.Port.Cells ix, int which) {
+    public static int paCsr(nome.Port.Cells ix, int which, nome.Port.Cells byrank) {
         int n = nome.Port.cellsAt(ix, 0);
         int key = 4 + ((which - 1) * n);
         int base = nome.Port.cellsLen(ix);
@@ -735,19 +750,29 @@ public final class Paint {
             nome.Port.cellsSet(ix, cur + i, nome.Port.cellsAt(ix, base + i));
             i += 1;
         }
-        // Fill in index order, so every list comes out ascending.
+        // Fill in index order, so every list comes out ascending -- or
+        // in RANK order (D1555) where `byrank` lists the boxes by rank.
         i = 0;
         while (i < n) {
-            int k2 = nome.Port.cellsAt(ix, key + i);
+            int b = i;
+            if (nome.Port.cellsLen(byrank) == n) {
+                b = nome.Port.cellsAt(byrank, i);
+            }
+            int k2 = nome.Port.cellsAt(ix, key + b);
             if (k2 >= 0) {
-                nome.Port.cellsSet(ix, mem + nome.Port.cellsAt(ix, cur + k2), i);
+                nome.Port.cellsSet(ix, mem + nome.Port.cellsAt(ix, cur + k2), b);
                 nome.Port.cellsSet(ix, cur + k2, nome.Port.cellsAt(ix, cur + k2) + 1);
             }
             i += 1;
         }
         return 0;
     }
-    public static int paIndex(nome.Port.Cells boxes, nome.Port.Cells ix) {
+    public static int paIndexRanked(nome.Port.Cells boxes, nome.Port.Cells ranks, nome.Port.Cells ix) {
+        // `pa-index` with every member list in RANK order (D1555): `ranks`
+        // one cell a box, the box's place in the paint's tree order, or
+        // EMPTY for index order. css-flexbox-1 5.4 paints flex and grid
+        // items in order-modified document order, which is not the order
+        // their boxes were made in.
         nome.Port.cellsDrop(ix, 0);
         int n = paCount(boxes);
         int i = 0;
@@ -769,10 +794,27 @@ public final class Paint {
             nome.Port.cellsPush(ix, paContextOf(boxes, i));
             i += 1;
         }
-        paCsr(ix, paIxGroup());
-        paCsr(ix, paIxOwner());
-        paCsr(ix, paIxContext());
+        nome.Port.Cells byrank = nome.Port.newCells();
+        int nb = paCount(boxes);
+        if (nome.Port.cellsLen(ranks) == nb) {
+            int r = 0;
+            while (r < nb) {
+                nome.Port.cellsPush(byrank, 0);
+                r += 1;
+            }
+            r = 0;
+            while (r < nb) {
+                nome.Port.cellsSet(byrank, nome.Port.cellsAt(ranks, r), r);
+                r += 1;
+            }
+        }
+        paCsr(ix, paIxGroup(), byrank);
+        paCsr(ix, paIxOwner(), byrank);
+        paCsr(ix, paIxContext(), byrank);
         return 0;
+    }
+    public static int paIndex(nome.Port.Cells boxes, nome.Port.Cells ix) {
+        return paIndexRanked(boxes, nome.Port.newCells(), ix);
     }
     public static int paIxKey(nome.Port.Cells ix, int which, int i) {
         return nome.Port.cellsAt(ix, (4 + ((which - 1) * nome.Port.cellsAt(ix, 0))) + i);
@@ -789,7 +831,14 @@ public final class Paint {
         int n = nome.Port.cellsAt(ix, 0);
         return nome.Port.cellsAt(ix, (nome.Port.cellsAt(ix, which) + ((n * 2) + 1)) + j);
     }
-    public static int paLeastIn(nome.Port.Cells boxes, nome.Port.Cells ix, int g, int sign, int after) {
+    public static int paRank(nome.Port.Cells ranks, int i) {
+        // Box `i`'s place in tree order: its rank, or its index.
+        if (i < nome.Port.cellsLen(ranks)) {
+            return nome.Port.cellsAt(ranks, i);
+        }
+        return i;
+    }
+    public static int paLeastIn(nome.Port.Cells boxes, nome.Port.Cells ix, nome.Port.Cells ranks, int g, int sign, int after) {
         // `pa-least`, over the group's members instead of the tree.
         int hi = paIxHi(ix, paIxGroup(), g);
         int best = -1;
@@ -820,7 +869,7 @@ public final class Paint {
                             later = 1;
                         }
                         if (z == paZ(boxes, after)) {
-                            if (i > after) {
+                            if (paRank(ranks, i) > paRank(ranks, after)) {
                                 later = 1;
                             }
                         }
@@ -833,7 +882,7 @@ public final class Paint {
                             take = 1;
                         }
                         if (z == paZ(boxes, best)) {
-                            if (i < best) {
+                            if (paRank(ranks, i) < paRank(ranks, best)) {
                                 take = 1;
                             }
                         }
@@ -873,14 +922,14 @@ public final class Paint {
         }
         return 0;
     }
-    public static int paUnit(nome.Port.Cells boxes, nome.Port.Cells ix, int g, int mode, nome.Port.Cells out) {
+    public static int paUnit(nome.Port.Cells boxes, nome.Port.Cells ix, nome.Port.Cells ranks, int g, int mode, nome.Port.Cells out) {
         // `pa-unit-walk`, step for step, each `for every box ... if it
         // belongs` scan replaced by the member list it was filtering
         // for. The step comments are the walk's.
         int glo = paIxLo(ix, paIxGroup(), g);
         int ghi = paIxHi(ix, paIxGroup(), g);
         if (mode == 2) {
-            if ((paKind(boxes, g) == paReplaced()) || (paKind(boxes, g) == paInlineReplaced())) {
+            if (((paKind(boxes, g) == paReplaced()) || (paKind(boxes, g) == paInlineReplaced())) || (paKind(boxes, g) == paAtomicReplaced())) {
                 paEmit(out, g, paContent());
                 return 0;
             }
@@ -899,8 +948,8 @@ public final class Paint {
                     paEmit(out, c, paBgImage());
                     paEmit(out, c, paBorder());
                 }
-                if (paKind(boxes, c) == paInlineBlock()) {
-                    paUnit(boxes, ix, c, 1, out);
+                if ((paKind(boxes, c) == paInlineBlock()) || (paKind(boxes, c) == paAtomicReplaced())) {
+                    paUnit(boxes, ix, ranks, c, 1, out);
                 }
                 oc += 1;
             }
@@ -908,10 +957,10 @@ public final class Paint {
         }
         paBackgrounds(boxes, g, out);
         if (mode == 0) {
-            int neg = paLeastIn(boxes, ix, g, -1, -1);
+            int neg = paLeastIn(boxes, ix, ranks, g, -1, -1);
             while (neg >= 0) {
-                paUnit(boxes, ix, neg, 0, out);
-                neg = paLeastIn(boxes, ix, g, -1, neg);
+                paUnit(boxes, ix, ranks, neg, 0, out);
+                neg = paLeastIn(boxes, ix, ranks, g, -1, neg);
             }
         }
         int si = glo;
@@ -927,17 +976,17 @@ public final class Paint {
             int j = paIxMember(ix, paIxGroup(), sj);
             if (paPositioned(boxes, j) == 0) {
                 if (paFloating(boxes, j) == 1) {
-                    paUnit(boxes, ix, j, 1, out);
+                    paUnit(boxes, ix, ranks, j, 1, out);
                 }
             }
             sj += 1;
         }
-        paUnit(boxes, ix, g, 2, out);
+        paUnit(boxes, ix, ranks, g, 2, out);
         int sk = glo;
         while (sk < ghi) {
             int k = paIxMember(ix, paIxGroup(), sk);
             if (paFlowing(boxes, g, k) == 1) {
-                paUnit(boxes, ix, k, 2, out);
+                paUnit(boxes, ix, ranks, k, 2, out);
             }
             sk += 1;
         }
@@ -947,11 +996,11 @@ public final class Paint {
                 int p = paIxMember(ix, paIxGroup(), sp);
                 if (paPositioned(boxes, p) == 1) {
                     if (paZAuto(boxes, p) == 1) {
-                        paUnit(boxes, ix, p, 1, out);
+                        paUnit(boxes, ix, ranks, p, 1, out);
                     }
                     if (paZAuto(boxes, p) == 0) {
                         if (paZ(boxes, p) == 0) {
-                            paUnit(boxes, ix, p, 0, out);
+                            paUnit(boxes, ix, ranks, p, 0, out);
                         }
                     }
                 }
@@ -959,10 +1008,10 @@ public final class Paint {
             }
         }
         if (mode == 0) {
-            int pos = paLeastIn(boxes, ix, g, 1, -1);
+            int pos = paLeastIn(boxes, ix, ranks, g, 1, -1);
             while (pos >= 0) {
-                paUnit(boxes, ix, pos, 0, out);
-                pos = paLeastIn(boxes, ix, g, 1, pos);
+                paUnit(boxes, ix, ranks, pos, 0, out);
+                pos = paLeastIn(boxes, ix, ranks, g, 1, pos);
             }
         }
         if (mode == 0) {
@@ -988,18 +1037,23 @@ public final class Paint {
         }
         return 0;
     }
-    public static int paOrder(nome.Port.Cells boxes, nome.Port.Cells out) {
+    public static int paOrderRanked(nome.Port.Cells boxes, nome.Port.Cells ranks, nome.Port.Cells out) {
         // The whole painting order, from the root down. The root always
         // makes a stacking context, so there is exactly one place to
         // start.
         // THE INDEX IS BUILT ONCE HERE (D1057) and every unit reads it.
+        // D1555: `tree order` is `ranks`' (empty: index order).
         nome.Port.cellsDrop(out, 0);
         if (paCount(boxes) > 0) {
             nome.Port.Cells ix = nome.Port.newCells();
-            paIndex(boxes, ix);
-            paUnit(boxes, ix, 0, 0, out);
+            paIndexRanked(boxes, ranks, ix);
+            paUnit(boxes, ix, ranks, 0, 0, out);
         }
         return 0;
+    }
+    public static int paOrder(nome.Port.Cells boxes, nome.Port.Cells out) {
+        // `pa-order-ranked` in index order.
+        return paOrderRanked(boxes, nome.Port.newCells(), out);
     }
     public static int paSteps(nome.Port.Cells out) {
         return nome.Port.cellsLen(out) / 2;

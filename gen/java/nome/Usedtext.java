@@ -644,10 +644,16 @@ public final class Usedtext {
     public static int usTransformStyle() {
         return 220;
     }
+    public static int usOrder() {
+        return 221;
+    }
     public static int utExtraCount() {
-        return 88;
+        return 89;
     }
     public static int utExtraProp(int field) {
+        if (field == 88) {
+            return Props.propOrder();
+        }
         if (field >= 84) {
             if (field == 84) {
                 return Props.propContain();
@@ -912,6 +918,9 @@ public final class Usedtext {
         return Props.propColumnSpan();
     }
     public static int utExtraField(int prop) {
+        if (prop == Props.propOrder()) {
+            return 88;
+        }
         if (prop == Props.propContain()) {
             return 84;
         }

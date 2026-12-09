@@ -1354,16 +1354,23 @@ func PfPaintBoxes(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []by
 		// phase (CSS 2.1 Appendix E step 7), after every in-flow
 		// block's background -- so a block after a cut grid no
 		// longer paints over its items' overflow. An anonymous item
-		// too; a table or replaced item keeps its kind, and so does a
-		// positioned one or one that makes a stacking context, which
+		// too (a table's wrapper is one), a replaced one below; one
+		// positioned or making a stacking context keeps its kind, which
 		// step 8 paints (as an inline-block it was painted twice).
 		// `float` does not apply to it (css-flexbox-1 3, css-grid-2
 		// 9): it is not also a step-5 float.
+		// D1556: A REPLACED ITEM TOO, as `pa-atomic-replaced`: its
+		// background and border with its picture at step 7, not at
+		// step 4 under a later block's.
 		var iparent int32 = port.CellsAt(parents, b)
-		if ((iparent >= 0) && (kind == paint.PaBlock())) && (posed == 0) {
+		if ((iparent >= 0) && ((kind == paint.PaBlock()) || (kind == paint.PaReplaced()))) && (posed == 0) {
 			var ipin int32 = boxtree.BxAt(boxes, iparent, boxtree.BfInner())
 			if (ipin == display.ItFlex()) || (ipin == display.ItGrid()) {
-				kind = paint.PaInlineBlock()
+				if kind == paint.PaBlock() {
+					kind = paint.PaInlineBlock()
+				} else {
+					kind = paint.PaAtomicReplaced()
+				}
 				floats = 0
 			}
 		}

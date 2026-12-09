@@ -24,6 +24,7 @@ import (
 	"nome/htmlmask"
 	"nome/imagerender"
 	"nome/impose"
+	"nome/layoutfill"
 	"nome/maskeffect"
 	"nome/overflowpaint"
 	"nome/pagectx"
@@ -178,7 +179,10 @@ func EpTaggedPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells,
 	paintfill.PfPaintBoxes(boxes, kids, nodes, t, rows, lens, imgs, order)
 	// THE ORDER ARENA IS NOT THE BOX ARENA: `pa-order` reads six
 	// cells a box and writes two a step.
-	paint.PaOrder(order, steps)
+	// D1555: in order-modified document order (`lo-order-ranks`).
+	var ranks *port.Cells = port.NewCells()
+	layoutfill.LoOrderRanks(boxes, kids, t, rows, ranks)
+	paint.PaOrderRanked(order, ranks, steps)
 	// PP3 (D1487): the background, border and radii rows at once, a
 	// fixed run of boxes an independent job (`pf-box-rows`). The border
 	// and radii rows are made here, before the groups below, which read

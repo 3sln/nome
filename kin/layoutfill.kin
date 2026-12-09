@@ -23,7 +23,7 @@
                                facts-each]]
             [nome.boxtree :refer [bx-count bx-at bf-el bf-inner bf-outer
                                   bf-first bf-count bt-wrap-inline
-                                  bt-column-sets bx-kid]]
+                                  bt-column-sets bx-kid bx-marker]]
             [nome.dom :refer [node-at nf-kind nf-parent nk-element nf-attrs nf-tag
                               nf-start nf-span nf-next nf-shadow first-child
                               node-count attr-at af-next af-name af-name-span
@@ -55,7 +55,8 @@
                                    us-overflow-x us-overflow-y us-clear ut-overflow-moved
                                    us-list-style-position
                                    us-content-visibility us-caption-side
-                                   ut-at ut-floats ut-footnote ut-out-of-flow ut-ruby-position]]
+                                   ut-at ut-floats ut-footnote ut-out-of-flow ut-ruby-position
+                                   us-order ut-sparse-any]]
             [nome.usedlen :refer [ul-length ul-pct-of ul-inset-pct-of ul-font-size
                                   ul-flex-basis ul-row-gap ul-column-gap
                                   ul-column-width ul-size ul-top ul-edge
@@ -312,6 +313,196 @@
           (set k (+ k 1))))
     (return got)))
 
+;; ---------------------------------------------------------------- order
+;;
+;; D1555: css-flexbox-1 5.4 -- A FLEX OR GRID CONTAINER LAYS OUT AND PAINTS
+;; ITS ITEMS IN ORDER-MODIFIED DOCUMENT ORDER: ascending `order`, document
+;; order among equals (css-grid-2 8.5's auto-placement walks the same order,
+;; css-display-3 2.6 calls it the box tree's order). So the box tree's child
+;; run of each such container is sorted once, stably, before any layout: line
+;; collection, placement, fragmentation, break and page-value propagation
+;; (D1414, D1550, D1553's first and last items) and the paint walk all read
+;; the run, so all of them follow without a second order to keep. It is NOT
+;; the reading order: `nome.tagged` puts the structure tree back in DOM
+;; preorder (`st-logical-order`), and speech, navigation and the PDF's
+;; logical structure keep the source order, as 5.4.1 requires.
+
+(defn ^I32 lo-order-key [^Cells boxes ^Blob t ^Cells rows ^I32 k]
+  (comment "Child box `k`'s `order` as a sort key. An anonymous item (its")
+  (comment "text's), a generated box without a node of its own and a text")
+  (comment "box are 0, the initial value; an absolutely positioned child is")
+  (comment "0 too (5.4: it takes no part in flex layout and paints as")
+  (comment "`order: 0`); a list item's outside `::marker` stays ahead of")
+  (comment "every item (-2^31, which a value is clamped above). A value that")
+  (comment "is not an `<integer>` reads as 0 (`ut-integer`'s 2^32).")
+  (let [^I32 el (bx-at boxes k (bf-el))]
+    (if (== el (bx-marker)) (return (- -2147483647 1)))
+    (if (< el 0) (return 0))
+    (if (>= (ut-word t rows el (us-position) (kwt-out-of-flow)) 0)
+      (return 0))
+    (let [^I64 v (ut-integer t rows el (us-order))]
+      (if (> v (i64 2147483647))
+        (do (if (== v (* (i64 65536) (i64 65536))) (return 0))
+            (return 2147483647)))
+      (if (< v (i64 -2147483647)) (return -2147483647))
+      (return (i32 v)))))
+
+(defn ^:pub ^I32 lo-order-items [^Cells boxes ^:mut ^Cells kids ^Blob t
+                                 ^Cells rows]
+  (comment "Sorts the child run of every flex and grid container by")
+  (comment "`lo-order-key` -- not a LEGACY `-webkit-box` (B24), whose order")
+  (comment "is `-webkit-box-ordinal-group`'s, which nome does not read --")
+  (comment "`lo-order-key`, stably (an insertion sort: a run is short and")
+  (comment "mostly in order). Answers how many runs moved. A document that")
+  (comment "declares `order` nowhere -- its sparse rows name no `us-order` --")
+  (comment "costs one walk of those rows and changes nothing.")
+  (if (== (ut-sparse-any rows (us-order)) 0)
+    (return 0))
+  (let [^I32 n (bx-count boxes)
+        ^Cells keys (new-cells)
+        ^:mut ^I32 moved 0
+        ^:mut ^I32 b 0]
+    (while (< b n)
+      (do (let [^I32 inner (bx-at boxes b (bf-inner))
+                ^I32 count (bx-at boxes b (bf-count))]
+            (if (and (and (> count 1) (or (== inner (it-flex)) (== inner (it-grid))))
+                     (== (ut-legacy-flexbox t rows (bx-at boxes b (bf-el))) 0))
+              (let [^I32 run0 (bx-at boxes b (bf-first))
+                    ^:mut ^I32 any 0
+                    ^:mut ^I32 i 0]
+                (cells-drop keys 0)
+                (while (< i count)
+                  (do (let [^I32 kk (cells-at kids (+ run0 i))
+                            ^I32 key (lo-order-key boxes t rows kk)]
+                        (if (!= key 0) (set any 1))
+                        (cells-push keys key))
+                      (set i (+ i 1))))
+                (if (== any 1)
+                  (let [^:mut ^I32 j 1
+                        ^:mut ^I32 changed 0]
+                    (while (< j count)
+                      (do (let [^I32 kid (cells-at kids (+ run0 j))
+                                ^I32 key (cells-at keys j)
+                                ^:mut ^I32 at j]
+                            (comment "Strictly greater moves: equal keys keep")
+                            (comment "document order.")
+                            (while (and (> at 0) (> (cells-at keys (- at 1)) key))
+                              (do (cells-set kids (+ run0 at)
+                                             (cells-at kids (+ run0 (- at 1))))
+                                  (cells-set keys at (cells-at keys (- at 1)))
+                                  (set at (- at 1))
+                                  (set changed 1)))
+                            (cells-set kids (+ run0 at) kid)
+                            (cells-set keys at key))
+                          (set j (+ j 1))))
+                    (set moved (+ moved changed)))))))
+          (set b (+ b 1))))
+    (return moved)))
+
+(defn ^:pub ^I32 lo-order-ranks [^Cells boxes ^Cells kids ^Blob t ^Cells rows
+                                 ^:mut ^Cells ranks]
+  (comment "D1555: THE PAINT ORDER'S TREE ORDER. `nome.paint` reads `in tree")
+  (comment "order` as box index order, and a box's index is fixed when the tree")
+  (comment "is built, in document order -- so sorting a container's child run")
+  (comment "(`lo-order-items`) moves its items for layout but not for paint.")
+  (comment "This gives every box a RANK, its index except inside a flex or grid")
+  (comment "container whose items carry an `order` -- or whose child run is not")
+  (comment "in index order, as when an anonymous item (its text's, made after")
+  (comment "the element children) comes before an element item, which paints")
+  (comment "as an inline-block since D1532 and D1556: there the ranks its items'")
+  (comment "subtrees held are dealt out again, item by item in the sorted run,")
+  (comment "each subtree's boxes keeping their own relative rank -- css-flexbox-1")
+  (comment "5.4's order-modified document order, and nothing else moves. Outer")
+  (comment "containers first (an ancestor's box is made before its children's),")
+  (comment "so a nested one re-deals what its parent dealt it. Answers how many")
+  (comment "containers were re-ranked; nought leaves `ranks` EMPTY, which")
+  (comment "`pa-order-ranked` reads as index order.")
+  (cells-drop ranks 0)
+  (let [^I32 n (bx-count boxes)
+        ^Cells sub (new-cells)
+        ^Cells stack (new-cells)
+        ^Cells marks (new-cells)
+        ^Cells slots (new-cells)
+        ^I32 sparse (ut-sparse-any rows (us-order))
+        ^:mut ^I32 dealt 0
+        ^:mut ^I32 b 0]
+    (while (< b n)
+      (do (cells-push ranks b) (cells-push marks 0) (set b (+ b 1))))
+    (set b 0)
+    (while (< b n)
+      (do (let [^I32 inner (bx-at boxes b (bf-inner))
+                ^I32 count (bx-at boxes b (bf-count))
+                ^:mut ^I32 any 0]
+            (if (and (> count 1) (or (== inner (it-flex)) (== inner (it-grid))))
+              (let [^:mut ^I32 i 0
+                    ^I32 keyed (- 1 (ut-legacy-flexbox t rows (bx-at boxes b (bf-el))))]
+                (while (< i count)
+                  (do (let [^I32 ik (bx-kid boxes kids b i)]
+                        (comment "Bound first: Rust lends `boxes` once a call.")
+                        (if (and (> i 0) (< ik (bx-kid boxes kids b (- i 1))))
+                          (set any 1))
+                        (if (and (== keyed 1) (== sparse 1))
+                          (if (!= (lo-order-key boxes t rows ik) 0)
+                            (set any 1))))
+                      (set i (+ i 1))))))
+            (if (== any 1)
+              (let [^:mut ^I32 j 0
+                    ^:mut ^I32 lo n
+                    ^:mut ^I32 hi -1]
+                (cells-drop sub 0)
+                (comment "Each item's subtree, in the sorted run's order, its")
+                (comment "boxes by rank (an insertion sort over a run that the")
+                (comment "walk leaves nearly in order).")
+                (while (< j count)
+                  (do (let [^I32 start (cells-len sub)]
+                        (cells-drop stack 0)
+                        (cells-push stack (bx-kid boxes kids b j))
+                        (while (> (cells-len stack) 0)
+                          (let [^I32 top (- (cells-len stack) 1)
+                                ^I32 x (cells-at stack top)
+                                ^:mut ^I32 c 0]
+                            (cells-drop stack top)
+                            (if (and (>= x 0) (< x n))
+                              (do (cells-push sub x)
+                                  (while (< c (bx-at boxes x (bf-count)))
+                                    (do (cells-push stack (bx-kid boxes kids x c))
+                                        (set c (+ c 1))))))))
+                        (let [^:mut ^I32 p (+ start 1)]
+                          (while (< p (cells-len sub))
+                            (do (let [^I32 v (cells-at sub p)
+                                      ^I32 rv (cells-at ranks v)
+                                      ^:mut ^I32 q p]
+                                  (while (and (> q start)
+                                              (> (cells-at ranks (cells-at sub (- q 1))) rv))
+                                    (do (cells-set sub q (cells-at sub (- q 1)))
+                                        (set q (- q 1))))
+                                  (cells-set sub q v))
+                                (set p (+ p 1))))))
+                      (set j (+ j 1))))
+                (comment "The ranks they held, ascending: marked, then read off.")
+                (let [^:mut ^I32 m 0]
+                  (while (< m (cells-len sub))
+                    (do (let [^I32 r (cells-at ranks (cells-at sub m))]
+                          (cells-set marks r 1)
+                          (if (< r lo) (set lo r))
+                          (if (> r hi) (set hi r)))
+                        (set m (+ m 1)))))
+                (cells-drop slots 0)
+                (let [^:mut ^I32 r2 lo]
+                  (while (<= r2 hi)
+                    (do (if (== (cells-at marks r2) 1)
+                          (do (cells-push slots r2) (cells-set marks r2 0)))
+                        (set r2 (+ r2 1)))))
+                (let [^:mut ^I32 d 0]
+                  (while (< d (cells-len sub))
+                    (do (cells-set ranks (cells-at sub d) (cells-at slots d))
+                        (set d (+ d 1)))))
+                (set dealt (+ dealt 1)))))
+          (set b (+ b 1))))
+    (if (== dealt 0)
+      (cells-drop ranks 0))
+    (return dealt)))
+
 (defn ^:pub ^I32 lo-wrap-multicol [^:mut ^Cells boxes ^:mut ^Cells kids
                                    ^Blob t ^Cells rows ^Cells sizes
                                    ^Cells lens ^I32 root ^:mut ^Cells probe]
@@ -337,7 +528,12 @@
                       (if (> (lo-spans boxes kids t rows b spans) 0)
                         (bt-column-sets boxes kids b spans)))))))
           (set b (+ b 1))))
+    (comment "D1555: AND EACH FLEX AND GRID CONTAINER'S ITEMS IN ORDER-MODIFIED")
+    (comment "DOCUMENT ORDER -- the one other box-tree fix-up that needs the")
+    (comment "computed values, so every host's one call makes both.")
+    (lo-order-items boxes kids t rows)
     (return n)))
+
 
 ;; ----------------------------------------------------------------- grid
 

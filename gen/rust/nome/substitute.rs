@@ -939,6 +939,16 @@ pub(crate) fn su_extra_default(v: &mut Vec<u8>, field: i32) -> i32 {
         }
         return 1;
     }
+    // D1555: `order` starts 0.
+    if field == 88 {
+        if n != 1 {
+            return 0;
+        }
+        if ((v)[(0) as usize] as i32) != 48 {
+            return 0;
+        }
+        return 1;
+    }
     if field == 87 {
         if n != 4 {
             return 0;

@@ -1,0 +1,100 @@
+D1555/D1556: nome (the engine row's expected vis runs, LU, 64 a px, paint order) and local headless Chrome (each colour's visible bounding box, alphabetical; an overlap shows only the top colour). 400x200px pages; the wide page's runs are page-area relative in nome, page relative in Chrome (100px = 6400 left margin).
+D1555 a flex row lays its items out in order-modified document order
+  nome   1 p0 [B0,0,6400,1280 R6400,0,6400,1280]
+  chrome 1 p0 [B0,0,6400,1280 R6400,0,6400,1280]
+D1555 a negative order puts an item first in a column
+  nome   1 p0 [B0,0,25600,1920 R0,1920,25600,1280]
+  chrome 1 p0 [B0,0,25600,1920 R0,1920,25600,1280]
+D1555 equal values keep document order
+  nome   1 p0 [B0,0,6400,1280 R6400,0,6400,1280 Y12800,0,6400,1280]
+  chrome 1 p0 [B0,0,6400,1280 R6400,0,6400,1280 Y12800,0,6400,1280]
+D1555 row-reverse reverses the order-modified order
+  nome   1 p0 [B19200,0,6400,1280 R12800,0,6400,1280]
+  chrome 1 p0 [B19200,0,6400,1280 R12800,0,6400,1280]
+D1555 and column-reverse
+  nome   1 p0 [R0,1920,25600,1280 B0,0,25600,1920]
+  chrome 1 p0 [B0,0,25600,1920 R0,1920,25600,1280]
+D1555 a wrapping row's lines are filled in order-modified order
+  nome   1 p0 [B0,0,16000,1280 R0,1280,16000,1280 Y0,2560,16000,1280]
+  chrome 1 p0 [B0,0,16000,1280 R0,1280,16000,1280 Y0,2560,16000,1280]
+D1555 a grid auto-places its items in order-modified order
+  nome   1 p0 [R0,0,12800,1280 Y12800,0,12800,1280 B0,1280,12800,1280]
+  chrome 1 p0 [B0,1280,12800,1280 R0,0,12800,1280 Y12800,0,12800,1280]
+D1555 two grid items in one area paint in order-modified order
+  nome   1 p0 [B0,0,25600,1280 R0,0,25600,1280]
+  chrome 1 p0 [R0,0,25600,1280]
+D1555 an explicitly placed item keeps its cell, the auto-placed fill around it in order
+  nome   1 p0 [Y12800,0,12800,1280 R0,0,12800,1280 B0,1280,12800,1280]
+  chrome 1 p0 [B0,1280,12800,1280 R0,0,12800,1280 Y12800,0,12800,1280]
+D1555 an item of a display:contents child takes its own order
+  nome   1 p0 [B0,0,6400,1280 R6400,0,6400,1280]
+  chrome 1 p0 [B0,0,6400,1280 R6400,0,6400,1280]
+D1555 an inline-flex container too
+  nome   1 p0 [B0,21,6400,1280 R6400,21,6400,1280]
+  chrome 1 p0 [B0,128,6400,1280 R6400,128,6400,1280]
+D1555 overlapping relatively positioned items paint in order-modified order
+  nome   1 p0 [B0,0,6400,1280 R0,0,6400,1280]
+  chrome 1 p0 [R0,0,6400,1280]
+D1555 and unpositioned ones
+  nome   1 p0 [B0,0,6400,1280 R0,0,6400,1280]
+  chrome 1 p0 [R0,0,6400,1280]
+D1555 items with equal z-index paint in order-modified order
+  nome   1 p0 [B0,0,6400,1280 R0,0,6400,1280]
+  chrome 1 p0 [R0,0,6400,1280]
+D1555 nested containers each keep their own order
+  nome   1 p0 [B0,0,12800,1280 R0,0,6400,1280 Y0,0,6400,1280]
+  chrome 1 p0 [B6400,0,6400,1280 Y0,0,6400,1280]
+D1555 (control) absolutely positioned children paint as order 0, in document order
+  nome   1 p0 [B0,0,6400,1280 R0,0,6400,1280]
+  chrome 1 p0 [R0,0,6400,1280]
+D1555 (control) order on a block container's children does nothing
+  nome   1 p0 [R0,0,25600,1280 B0,1280,25600,1280]
+  chrome 1 p0 [B0,1280,25600,1280 R0,0,25600,1280]
+D1555 (control) a legacy -webkit-box does not read order (its -webkit-box-ordinal-group is not read)
+  nome   1 p0 [R0,0,6400,1280 B6400,0,6400,1280]
+  chrome 1 p0 [B6400,0,6400,1280 R0,0,6400,1280]
+D1555 (control) a non-integer order is invalid: document order
+  nome   1 p0 [R0,0,6400,1280 B6400,0,6400,1280]
+  chrome 1 p0 [B6400,0,6400,1280 R0,0,6400,1280]
+D1555 a column's order-moved item takes the first page, the source-first one the next (Chrome slices the yellow item 100px + 50px; nome moves a column's sized empty item whole in source order too, B25 (1))
+  nome   2 p0 [R0,0,25600,6400] p1 [Y0,0,25600,9600]
+  chrome 2 p0 [R0,0,25600,6400 Y0,6400,25600,6400] p1 [Y0,0,25600,3200]
+D1556 a column's order-modified first item's break-before is the column's
+  nome   2 p0 [B0,0,25600,1280] p1 [R0,0,25600,2560 Y0,2560,25600,1920]
+  chrome 2 p0 [B0,0,25600,1280] p1 [R0,0,25600,2560 Y0,2560,25600,1920]
+D1556 the source-first item moved last breaks between items
+  nome   2 p0 [B0,0,25600,1280 Y0,1280,25600,1920] p1 [R0,0,25600,2560]
+  chrome 2 p0 [B0,0,25600,1280 Y0,1280,25600,1920] p1 [R0,0,25600,2560]
+D1556 a column's order-modified last item's break-after is the column's
+  nome   2 p0 [Y0,0,25600,1920 R0,1920,25600,2560] p1 [Gr0,0,25600,1280]
+  chrome 2 p0 [R0,1920,25600,2560 Y0,0,25600,1920] p1 [Gr0,0,25600,1280]
+D1556 a wrapping row's first line is its order-modified first items'
+  nome   2 p0 [B0,0,25600,1280] p1 [R0,0,25600,2560 Y0,2560,25600,1920]
+  chrome 2 p0 [B0,0,25600,1280] p1 [R0,0,25600,2560 Y0,2560,25600,1920]
+D1556 a grid's first row by order-modified auto-placement propagates its break-before
+  nome   2 p0 [B0,0,25600,1280] p1 [R0,0,25600,2560 Y0,2560,25600,1920]
+  chrome 2 p0 [B0,0,25600,1280] p1 [R0,0,25600,2560 Y0,2560,25600,1920]
+D1556 a column's order-modified first item names its start page
+  nome   3 p0 [B0,0,25600,1280] p1 [R0,0,19200,2560] p2 [Y0,0,25600,1920]
+  chrome 3 p0 [B0,0,25600,1280] p1 [R6400,0,19200,2560] p2 [Y0,0,19200,1920]
+D1556 a grid item auto-placed into the first row by order names the grid's start page
+  nome   2 p0 [B0,0,25600,1280] p1 [R0,0,19200,2560 Y0,2560,19200,1920]
+  chrome 2 p0 [B0,0,25600,1280] p1 [R6400,0,19200,2560 Y6400,2560,19200,1920]
+D1556 a replaced flex item's background paints over the block after it
+  nome   1 p0 [B0,1280,25600,3200 R0,0,6400,3200]
+  chrome 1 p0 [B0,1280,25600,3200 R0,0,6400,3200]
+D1556 and a grid's
+  nome   1 p0 [B0,1280,25600,3200 R0,0,6400,3200]
+  chrome 1 p0 [B0,1280,25600,3200 R0,0,6400,3200]
+D1556 (control) a table item already did (D1532: its wrapper is an anonymous item)
+  nome   1 p0 [B0,1280,25600,3200 R0,0,6400,3200]
+  chrome 1 p0 [B0,1280,25600,3200 R0,0,6400,3200]
+D1556 replaced items paint in order-modified order
+  nome   1 p0 [B0,0,6400,1280 R0,0,6400,1280]
+  chrome 1 p0 [R0,0,6400,1280]
+D1556 (control) a positioned replaced item is painted once, at step 8
+  nome   1 p0 [B0,1280,25600,3200 R0,0,6400,3200]
+  chrome 1 p0 [B0,1280,25600,3200 R0,0,6400,3200]
+D1556 (control) a replaced block's background stays under the block after it
+  nome   1 p0 [R0,0,6400,3200 B0,1280,25600,3200]
+  chrome 1 p0 [B0,1280,25600,3200 R0,0,6400,1280]

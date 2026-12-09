@@ -310,6 +310,15 @@ byte-for-byte in `finally`, and remove `.mutation-lock`. Emission, unit and engi
 verification follow restoration. No historical acceptance reference, contract,
 metric or tolerance changes.
 
+D1555 added 14 `order` cases from the same pin (BSD-3), with their four
+references: css-flexbox `order/order-with-row-reverse`,
+`order-with-column-reverse`, `order-abs-children-painting-order` and
+`-different-container`, and css-grid `grid-items/grid-order-property-auto-placement-001`
+to `005` match (css-flexbox 1 -> 5 executed, 0 -> 4 passing; css-grid 7 of 12
+on the canonical Linux pin); `grid-order-property-painting-001` to `005` are
+documented failures for the reference transport alone (the XHTML green square,
+see angle-units-001) -- their pages hold the whole green square and no red.
+
 ## Verification receipts
 
 D1205 finishes 30 sequential checks/cohorts and the eight large-document host

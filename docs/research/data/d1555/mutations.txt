@@ -1,0 +1,89 @@
+D1555/D1556 mutants (each baked into a copy of the tree, emitted, `kin/scripts/engine <filter> -v`):
+== m1-abspos
+-- old:
+    (if (>= (ut-word t rows el (us-position) (kwt-out-of-flow)) 0)
+      (return 0))
+    (let [^I64 v (ut-integer t rows el (us-order))]
+-- new:
+    (let [^I64 v (ut-integer t rows el (us-order))]
+== m2-unstable
+-- old:
+(while (and (> at 0) (> (cells-at keys (- at 1)) key))
+-- new:
+(while (and (> at 0) (>= (cells-at keys (- at 1)) key))
+== m3-nolayout
+-- old:
+    (lo-order-items boxes kids t rows)
+    (return n)))
+-- new:
+    (return n)))
+== m4-norank
+-- old:
+      (pa-order-ranked order ranks steps))
+-- new:
+      (pa-order-ranked order (new-cells) steps))
+== m5-tieindex
+-- old:
+                          (if (> (pa-rank ranks i) (pa-rank ranks after))
+-- new:
+                          (if (> i after)
+== m6-legacy
+-- old:
+            (if (and (and (> count 1) (or (== inner (it-flex)) (== inner (it-grid))))
+                     (== (ut-legacy-flexbox t rows (bx-at boxes b (bf-el))) 0))
+              (let [^I32 run0
+-- new:
+            (if (and (> count 1) (or (== inner (it-flex)) (== inner (it-grid))))
+              (let [^I32 run0
+== m7-replaced
+-- old:
+(set kind (pa-atomic-replaced))
+-- new:
+(set kind (pa-replaced))
+== m8-default
+-- old:
+    (if (== field 88)
+      (do (if (!= n 1) (return 0))
+-- new:
+    (if (== field 88)
+      (do (return 1)
+== m9-deal
+-- old:
+(cells-set ranks (cells-at sub d) (cells-at slots d))
+-- new:
+(cells-set ranks (cells-at sub d) (cells-at slots (- (- (cells-len sub) 1) d)))
+== m10-structorder
+-- old:
+    (st-logical-order nodes tree)
+
+-- new:
+
+== m11-ascending
+-- old:
+                        (if (and (> i 0) (< ik (bx-kid boxes kids b (- i 1))))
+                          (set any 1))
+
+-- new:
+
+== results, first batch (m1 survived its first fixture: the order it gave put the two absolutely positioned children in document order anyway; the fixture now gives the source-first one order:1. m9's text did not match there and was rerun.)
+m1-abspos SURVIVED ['  engine: 107 of 107 (100.0%)'] []
+m2-unstable RED ['  engine: 105 of 107 (98.1%)'] ['D1555 equal values keep document order', 'D1555 a grid auto-places its items in order-modified order']
+m3-nolayout RED ['  engine: 82 of 107 (76.6%)'] ["D1555 a link in an order-moved flex item is placed with it: YYYY's 40pt first, XX's 20pt after", 'D1555 a flex row lays its items out in order-modified document order', 'D1555 a negative order puts an item first in a column', 'D1555 equal values keep document order', 'D1555 row-reverse reverses the order-modified order', 'D1555 and column-reverse']
+m4-norank RED ['  engine: 86 of 107 (80.4%)'] ['D1555 a flex row lays its items out in order-modified document order', 'D1555 a negative order puts an item first in a column', 'D1555 equal values keep document order', 'D1555 row-reverse reverses the order-modified order', 'D1555 and column-reverse', "D1555 a wrapping row's lines are filled in order-modified order"]
+m5-tieindex RED ['  engine: 106 of 107 (99.1%)'] ['D1555 items with equal z-index paint in order-modified order']
+m6-legacy RED ['  engine: 106 of 107 (99.1%)'] ['D1555 (control) a legacy -webkit-box does not read order (its -webkit-box-ordinal-group is not read)']
+m7-replaced RED ['  engine: 105 of 107 (98.1%)'] ["D1556 a replaced flex item's background paints over the block after it", "D1556 and a grid's"]
+m8-default RED ['  engine: 82 of 107 (76.6%)'] ["D1555 a link in an order-moved flex item is placed with it: YYYY's 40pt first, XX's 20pt after", 'D1555 a flex row lays its items out in order-modified document order', 'D1555 a negative order puts an item first in a column', 'D1555 equal values keep document order', 'D1555 row-reverse reverses the order-modified order', 'D1555 and column-reverse']
+Traceback (most recent call last):
+  File "/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1555/mutate.py", line 9, in <module>
+    assert orig.count(old) == 1, (name, orig.count(old))
+           ^^^^^^^^^^^^^^^^^^^^
+AssertionError: ('m9-deal', 0)
+ALLDONE
+
+== second batch, on the final tree (m10 equivalent: the structure tree is built by the node walk in DOM order, st-logical-order only repairs captions)
+m1-abspos RED ['  engine: 22 of 23 (95.7%)'] ['D1555 (control) absolutely positioned children paint as order 0, in document order']
+m10-structorder SURVIVED ['  engine: 1 of 1 (100.0%)'] []
+m11-ascending RED ['  engine: 1 of 5 (20.0%)'] []
+m9-deal RED ['  engine: 86 of 107 (80.4%)'] ['D1555 a flex row lays its items out in order-modified document order', 'D1555 a negative order puts an item first in a column', 'D1555 equal values keep document order', 'D1555 row-reverse reverses the order-modified order', 'D1555 and column-reverse', "D1555 a wrapping row's lines are filled in order-modified order"]
+ALLDONE

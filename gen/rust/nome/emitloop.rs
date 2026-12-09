@@ -21,6 +21,7 @@ use crate::nome::htmlfilter::*;
 use crate::nome::htmlmask::*;
 use crate::nome::imagerender::*;
 use crate::nome::impose::*;
+use crate::nome::layoutfill::*;
 use crate::nome::maskeffect::*;
 use crate::nome::overflowpaint::*;
 use crate::nome::pagectx::*;
@@ -165,7 +166,10 @@ pub fn ep_tagged_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::
     pf_paint_boxes(boxes, kids, nodes, t, rows, lens, imgs, order);
     // THE ORDER ARENA IS NOT THE BOX ARENA: `pa-order` reads six
     // cells a box and writes two a step.
-    pa_order(order, steps);
+    // D1555: in order-modified document order (`lo-order-ranks`).
+    let ranks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    lo_order_ranks(boxes, kids, t, rows, ranks);
+    pa_order_ranked(order, ranks, steps);
     // PP3 (D1487): the background, border and radii rows at once, a
     // fixed run of boxes an independent job (`pf-box-rows`). The border
     // and radii rows are made here, before the groups below, which read

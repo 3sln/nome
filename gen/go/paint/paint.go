@@ -47,6 +47,16 @@ func PaInlineReplaced() int32 {
 	return 6
 }
 
+func PaAtomicReplaced() int32 {
+	// D1556: A REPLACED FLEX OR GRID ITEM, which paints `exactly the
+	// same as inline blocks` (css-flexbox-1 5.4, css-grid-2 9.5): a
+	// pseudo stacking context in its container's content phase (step 7)
+	// holding its background, border and picture -- where
+	// `pa-inline-replaced` paints no background and `pa-inline-block`'s
+	// walk no picture.
+	return 7
+}
+
 func PaCanvasBgColor() int32 {
 	// `If the element is a root element: background color of element
 	// OVER THE ENTIRE CANVAS` -- and E.3: `the background of the root
@@ -298,6 +308,9 @@ func PaPseudo(boxes *port.Cells, i int32) int32 {
 	if PaKind(boxes, i) == PaInlineBlock() {
 		return 1
 	}
+	if PaKind(boxes, i) == PaAtomicReplaced() {
+		return 1
+	}
 	return 0
 }
 
@@ -402,6 +415,9 @@ func paInlineLevel(boxes *port.Cells, i int32) int32 {
 		return 1
 	}
 	if PaKind(boxes, i) == PaInlineReplaced() {
+		return 1
+	}
+	if PaKind(boxes, i) == PaAtomicReplaced() {
 		return 1
 	}
 	return 0
@@ -607,7 +623,7 @@ func PaUnitWalk(boxes *port.Cells, g int32, mode int32, out *port.Cells) int32 {
 		// boxes and nothing to interleave.
 		// AN INLINE PICTURE REACHES HERE ONLY AS ITS OWN UNIT
 		// (positioned or translucent, D1374): its picture, the same.
-		if (PaKind(boxes, g) == PaReplaced()) || (PaKind(boxes, g) == PaInlineReplaced()) {
+		if ((PaKind(boxes, g) == PaReplaced()) || (PaKind(boxes, g) == PaInlineReplaced())) || (PaKind(boxes, g) == PaAtomicReplaced()) {
 			paEmit(out, g, PaContent())
 			return 0
 		}
@@ -638,7 +654,7 @@ func PaUnitWalk(boxes *port.Cells, g int32, mode int32, out *port.Cells) int32 {
 					paEmit(out, c, PaBgImage())
 					paEmit(out, c, PaBorder())
 				}
-				if PaKind(boxes, c) == PaInlineBlock() {
+				if (PaKind(boxes, c) == PaInlineBlock()) || (PaKind(boxes, c) == PaAtomicReplaced()) {
 					PaUnitWalk(boxes, c, 1, out)
 				}
 			}
@@ -772,7 +788,8 @@ func PaIxContext() int32 {
 	return 3
 }
 
-func paCsr(ix *port.Cells, which int32) int32 {
+func paCsr(ix *port.Cells, which int32, byrank *port.Cells) int32 {
+	byrankV := byrank.V
 	var n int32 = port.CellsAt(ix, 0)
 	var key int32 = 4 + ((which - 1) * n)
 	var base int32 = port.CellsLen(ix)
@@ -804,12 +821,17 @@ func paCsr(ix *port.Cells, which int32) int32 {
 		port.CellsSet(ix, cur+i, port.CellsAt(ix, base+i))
 		i += 1
 	}
-	// Fill in index order, so every list comes out ascending.
+	// Fill in index order, so every list comes out ascending -- or
+	// in RANK order (D1555) where `byrank` lists the boxes by rank.
 	i = 0
 	for i < n {
-		var k2 int32 = port.CellsAt(ix, key+i)
+		var b int32 = i
+		if int32(len(byrankV)) == n {
+			b = byrankV[i]
+		}
+		var k2 int32 = port.CellsAt(ix, key+b)
 		if k2 >= 0 {
-			port.CellsSet(ix, mem+port.CellsAt(ix, cur+k2), i)
+			port.CellsSet(ix, mem+port.CellsAt(ix, cur+k2), b)
 			port.CellsSet(ix, cur+k2, port.CellsAt(ix, cur+k2)+1)
 		}
 		i += 1
@@ -817,7 +839,13 @@ func paCsr(ix *port.Cells, which int32) int32 {
 	return 0
 }
 
-func PaIndex(boxes *port.Cells, ix *port.Cells) int32 {
+func PaIndexRanked(boxes *port.Cells, ranks *port.Cells, ix *port.Cells) int32 {
+	ranksV := ranks.V
+	// `pa-index` with every member list in RANK order (D1555): `ranks`
+	// one cell a box, the box's place in the paint's tree order, or
+	// EMPTY for index order. css-flexbox-1 5.4 paints flex and grid
+	// items in order-modified document order, which is not the order
+	// their boxes were made in.
 	port.CellsDrop(ix, 0)
 	var n int32 = PaCount(boxes)
 	var i int32 = 0
@@ -839,10 +867,28 @@ func PaIndex(boxes *port.Cells, ix *port.Cells) int32 {
 		port.CellsPush(ix, PaContextOf(boxes, i))
 		i += 1
 	}
-	paCsr(ix, PaIxGroup())
-	paCsr(ix, PaIxOwner())
-	paCsr(ix, PaIxContext())
+	var byrank *port.Cells = port.NewCells()
+	var nb int32 = PaCount(boxes)
+	if int32(len(ranksV)) == nb {
+		var r int32 = 0
+		for r < nb {
+			port.CellsPush(byrank, 0)
+			r += 1
+		}
+		r = 0
+		for r < nb {
+			port.CellsSet(byrank, ranksV[r], r)
+			r += 1
+		}
+	}
+	paCsr(ix, PaIxGroup(), byrank)
+	paCsr(ix, PaIxOwner(), byrank)
+	paCsr(ix, PaIxContext(), byrank)
 	return 0
+}
+
+func PaIndex(boxes *port.Cells, ix *port.Cells) int32 {
+	return PaIndexRanked(boxes, port.NewCells(), ix)
 }
 
 func PaIxKey(ix *port.Cells, which int32, i int32) int32 {
@@ -868,7 +914,16 @@ func PaIxMember(ix *port.Cells, which int32, j int32) int32 {
 	return ixV[(ixV[which]+((n*2)+1))+j]
 }
 
-func paLeastIn(boxes *port.Cells, ix *port.Cells, g int32, sign int32, after int32) int32 {
+func paRank(ranks *port.Cells, i int32) int32 {
+	ranksV := ranks.V
+	// Box `i`'s place in tree order: its rank, or its index.
+	if i < int32(len(ranksV)) {
+		return ranksV[i]
+	}
+	return i
+}
+
+func paLeastIn(boxes *port.Cells, ix *port.Cells, ranks *port.Cells, g int32, sign int32, after int32) int32 {
 	// `pa-least`, over the group's members instead of the tree.
 	var hi int32 = PaIxHi(ix, PaIxGroup(), g)
 	var best int32 = -1
@@ -899,7 +954,7 @@ func paLeastIn(boxes *port.Cells, ix *port.Cells, g int32, sign int32, after int
 						later = 1
 					}
 					if z == PaZ(boxes, after) {
-						if i > after {
+						if paRank(ranks, i) > paRank(ranks, after) {
 							later = 1
 						}
 					}
@@ -912,7 +967,7 @@ func paLeastIn(boxes *port.Cells, ix *port.Cells, g int32, sign int32, after int
 						take = 1
 					}
 					if z == PaZ(boxes, best) {
-						if i < best {
+						if paRank(ranks, i) < paRank(ranks, best) {
 							take = 1
 						}
 					}
@@ -954,14 +1009,14 @@ func paFlowing(boxes *port.Cells, g int32, i int32) int32 {
 	return 0
 }
 
-func PaUnit(boxes *port.Cells, ix *port.Cells, g int32, mode int32, out *port.Cells) int32 {
+func PaUnit(boxes *port.Cells, ix *port.Cells, ranks *port.Cells, g int32, mode int32, out *port.Cells) int32 {
 	// `pa-unit-walk`, step for step, each `for every box ... if it
 	// belongs` scan replaced by the member list it was filtering
 	// for. The step comments are the walk's.
 	var glo int32 = PaIxLo(ix, PaIxGroup(), g)
 	var ghi int32 = PaIxHi(ix, PaIxGroup(), g)
 	if mode == 2 {
-		if (PaKind(boxes, g) == PaReplaced()) || (PaKind(boxes, g) == PaInlineReplaced()) {
+		if ((PaKind(boxes, g) == PaReplaced()) || (PaKind(boxes, g) == PaInlineReplaced())) || (PaKind(boxes, g) == PaAtomicReplaced()) {
 			paEmit(out, g, PaContent())
 			return 0
 		}
@@ -980,8 +1035,8 @@ func PaUnit(boxes *port.Cells, ix *port.Cells, g int32, mode int32, out *port.Ce
 				paEmit(out, c, PaBgImage())
 				paEmit(out, c, PaBorder())
 			}
-			if PaKind(boxes, c) == PaInlineBlock() {
-				PaUnit(boxes, ix, c, 1, out)
+			if (PaKind(boxes, c) == PaInlineBlock()) || (PaKind(boxes, c) == PaAtomicReplaced()) {
+				PaUnit(boxes, ix, ranks, c, 1, out)
 			}
 			oc += 1
 		}
@@ -989,10 +1044,10 @@ func PaUnit(boxes *port.Cells, ix *port.Cells, g int32, mode int32, out *port.Ce
 	}
 	paBackgrounds(boxes, g, out)
 	if mode == 0 {
-		var neg int32 = paLeastIn(boxes, ix, g, -1, -1)
+		var neg int32 = paLeastIn(boxes, ix, ranks, g, -1, -1)
 		for neg >= 0 {
-			PaUnit(boxes, ix, neg, 0, out)
-			neg = paLeastIn(boxes, ix, g, -1, neg)
+			PaUnit(boxes, ix, ranks, neg, 0, out)
+			neg = paLeastIn(boxes, ix, ranks, g, -1, neg)
 		}
 	}
 	var si int32 = glo
@@ -1008,17 +1063,17 @@ func PaUnit(boxes *port.Cells, ix *port.Cells, g int32, mode int32, out *port.Ce
 		var j int32 = PaIxMember(ix, PaIxGroup(), sj)
 		if PaPositioned(boxes, j) == 0 {
 			if PaFloating(boxes, j) == 1 {
-				PaUnit(boxes, ix, j, 1, out)
+				PaUnit(boxes, ix, ranks, j, 1, out)
 			}
 		}
 		sj += 1
 	}
-	PaUnit(boxes, ix, g, 2, out)
+	PaUnit(boxes, ix, ranks, g, 2, out)
 	var sk int32 = glo
 	for sk < ghi {
 		var k int32 = PaIxMember(ix, PaIxGroup(), sk)
 		if paFlowing(boxes, g, k) == 1 {
-			PaUnit(boxes, ix, k, 2, out)
+			PaUnit(boxes, ix, ranks, k, 2, out)
 		}
 		sk += 1
 	}
@@ -1028,11 +1083,11 @@ func PaUnit(boxes *port.Cells, ix *port.Cells, g int32, mode int32, out *port.Ce
 			var p int32 = PaIxMember(ix, PaIxGroup(), sp)
 			if PaPositioned(boxes, p) == 1 {
 				if PaZAuto(boxes, p) == 1 {
-					PaUnit(boxes, ix, p, 1, out)
+					PaUnit(boxes, ix, ranks, p, 1, out)
 				}
 				if PaZAuto(boxes, p) == 0 {
 					if PaZ(boxes, p) == 0 {
-						PaUnit(boxes, ix, p, 0, out)
+						PaUnit(boxes, ix, ranks, p, 0, out)
 					}
 				}
 			}
@@ -1040,10 +1095,10 @@ func PaUnit(boxes *port.Cells, ix *port.Cells, g int32, mode int32, out *port.Ce
 		}
 	}
 	if mode == 0 {
-		var pos int32 = paLeastIn(boxes, ix, g, 1, -1)
+		var pos int32 = paLeastIn(boxes, ix, ranks, g, 1, -1)
 		for pos >= 0 {
-			PaUnit(boxes, ix, pos, 0, out)
-			pos = paLeastIn(boxes, ix, g, 1, pos)
+			PaUnit(boxes, ix, ranks, pos, 0, out)
+			pos = paLeastIn(boxes, ix, ranks, g, 1, pos)
 		}
 	}
 	if mode == 0 {
@@ -1071,18 +1126,24 @@ func PaOrderWalk(boxes *port.Cells, out *port.Cells) int32 {
 	return 0
 }
 
-func PaOrder(boxes *port.Cells, out *port.Cells) int32 {
+func PaOrderRanked(boxes *port.Cells, ranks *port.Cells, out *port.Cells) int32 {
 	// The whole painting order, from the root down. The root always
 	// makes a stacking context, so there is exactly one place to
 	// start.
 	// THE INDEX IS BUILT ONCE HERE (D1057) and every unit reads it.
+	// D1555: `tree order` is `ranks`' (empty: index order).
 	port.CellsDrop(out, 0)
 	if PaCount(boxes) > 0 {
 		var ix *port.Cells = port.NewCells()
-		PaIndex(boxes, ix)
-		PaUnit(boxes, ix, 0, 0, out)
+		PaIndexRanked(boxes, ranks, ix)
+		PaUnit(boxes, ix, ranks, 0, 0, out)
 	}
 	return 0
+}
+
+func PaOrder(boxes *port.Cells, out *port.Cells) int32 {
+	// `pa-order-ranked` in index order.
+	return PaOrderRanked(boxes, port.NewCells(), out)
 }
 
 func PaSteps(out *port.Cells) int32 {

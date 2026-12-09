@@ -127,7 +127,10 @@ public static class Emitloop {
         Paintfill.PfPaintBoxes(boxes, kids, nodes, t, rows, lens, imgs, order);
         // THE ORDER ARENA IS NOT THE BOX ARENA: `pa-order` reads six
         // cells a box and writes two a step.
-        Paint.PaOrder(order, steps);
+        // D1555: in order-modified document order (`lo-order-ranks`).
+        nome.Port.Cells ranks = nome.Port.NewCells();
+        Layoutfill.LoOrderRanks(boxes, kids, t, rows, ranks);
+        Paint.PaOrderRanked(order, ranks, steps);
         // PP3 (D1487): the background, border and radii rows at once, a
         // fixed run of boxes an independent job (`pf-box-rows`). The border
         // and radii rows are made here, before the groups below, which read

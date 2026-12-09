@@ -1284,16 +1284,23 @@ pub fn pf_paint_boxes(boxes: &mut crate::port::Cells, kids: &mut crate::port::Ce
         // phase (CSS 2.1 Appendix E step 7), after every in-flow
         // block's background -- so a block after a cut grid no
         // longer paints over its items' overflow. An anonymous item
-        // too; a table or replaced item keeps its kind, and so does a
-        // positioned one or one that makes a stacking context, which
+        // too (a table's wrapper is one), a replaced one below; one
+        // positioned or making a stacking context keeps its kind, which
         // step 8 paints (as an inline-block it was painted twice).
         // `float` does not apply to it (css-flexbox-1 3, css-grid-2
         // 9): it is not also a step-5 float.
+        // D1556: A REPLACED ITEM TOO, as `pa-atomic-replaced`: its
+        // background and border with its picture at step 7, not at
+        // step 4 under a later block's.
         let iparent: i32 = crate::port::cells_at(parents, b);
-        if ((iparent >= 0) && (kind == pa_block())) && (posed == 0) {
+        if ((iparent >= 0) && ((kind == pa_block()) || (kind == pa_replaced()))) && (posed == 0) {
             let ipin: i32 = bx_at(boxes, iparent, bf_inner());
             if (ipin == it_flex()) || (ipin == it_grid()) {
-                kind = pa_inline_block();
+                if kind == pa_block() {
+                    kind = pa_inline_block();
+                } else {
+                    kind = pa_atomic_replaced();
+                }
                 floats = 0;
             }
         }

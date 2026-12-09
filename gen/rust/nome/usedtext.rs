@@ -662,10 +662,16 @@ pub fn us_perspective() -> i32 {
 pub fn us_transform_style() -> i32 {
     return 220;
 }
+pub fn us_order() -> i32 {
+    return 221;
+}
 pub fn ut_extra_count() -> i32 {
-    return 88;
+    return 89;
 }
 pub fn ut_extra_prop(field: i32) -> i32 {
+    if field == 88 {
+        return prop_order();
+    }
     if field >= 84 {
         if field == 84 {
             return prop_contain();
@@ -930,6 +936,9 @@ pub fn ut_extra_prop(field: i32) -> i32 {
     return prop_column_span();
 }
 pub fn ut_extra_field(prop: i32) -> i32 {
+    if prop == prop_order() {
+        return 88;
+    }
     if prop == prop_contain() {
         return 84;
     }

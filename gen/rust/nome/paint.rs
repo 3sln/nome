@@ -34,6 +34,15 @@ pub fn pa_inline_replaced() -> i32 {
     // atomically` -- painted in the line box rather than at step 4.
     return 6;
 }
+pub fn pa_atomic_replaced() -> i32 {
+    // D1556: A REPLACED FLEX OR GRID ITEM, which paints `exactly the
+    // same as inline blocks` (css-flexbox-1 5.4, css-grid-2 9.5): a
+    // pseudo stacking context in its container's content phase (step 7)
+    // holding its background, border and picture -- where
+    // `pa-inline-replaced` paints no background and `pa-inline-block`'s
+    // walk no picture.
+    return 7;
+}
 pub fn pa_canvas_bg_color() -> i32 {
     // `If the element is a root element: background color of element
     // OVER THE ENTIRE CANVAS` -- and E.3: `the background of the root
@@ -243,6 +252,9 @@ pub fn pa_pseudo(boxes: &mut crate::port::Cells, i: i32) -> i32 {
     if pa_kind(boxes, i) == pa_inline_block() {
         return 1;
     }
+    if pa_kind(boxes, i) == pa_atomic_replaced() {
+        return 1;
+    }
     return 0;
 }
 pub fn pa_group(boxes: &mut crate::port::Cells, i: i32) -> i32 {
@@ -341,6 +353,9 @@ pub(crate) fn pa_inline_level(boxes: &mut crate::port::Cells, i: i32) -> i32 {
         return 1;
     }
     if pa_kind(boxes, i) == pa_inline_replaced() {
+        return 1;
+    }
+    if pa_kind(boxes, i) == pa_atomic_replaced() {
         return 1;
     }
     return 0;
@@ -539,7 +554,7 @@ pub fn pa_unit_walk(boxes: &mut crate::port::Cells, g: i32, mode: i32, mut out: 
         // boxes and nothing to interleave.
         // AN INLINE PICTURE REACHES HERE ONLY AS ITS OWN UNIT
         // (positioned or translucent, D1374): its picture, the same.
-        if (pa_kind(boxes, g) == pa_replaced()) || (pa_kind(boxes, g) == pa_inline_replaced()) {
+        if ((pa_kind(boxes, g) == pa_replaced()) || (pa_kind(boxes, g) == pa_inline_replaced())) || (pa_kind(boxes, g) == pa_atomic_replaced()) {
             pa_emit(out, g, pa_content());
             return 0;
         }
@@ -570,7 +585,7 @@ pub fn pa_unit_walk(boxes: &mut crate::port::Cells, g: i32, mode: i32, mut out: 
                     pa_emit(out, c, pa_bg_image());
                     pa_emit(out, c, pa_border());
                 }
-                if pa_kind(boxes, c) == pa_inline_block() {
+                if (pa_kind(boxes, c) == pa_inline_block()) || (pa_kind(boxes, c) == pa_atomic_replaced()) {
                     pa_unit_walk(boxes, c, 1, out);
                 }
             }
@@ -700,7 +715,7 @@ pub fn pa_ix_owner() -> i32 {
 pub fn pa_ix_context() -> i32 {
     return 3;
 }
-pub(crate) fn pa_csr(mut ix: &mut crate::port::Cells, which: i32) -> i32 {
+pub(crate) fn pa_csr(mut ix: &mut crate::port::Cells, which: i32, byrank: &mut crate::port::Cells) -> i32 {
     let n: i32 = crate::port::cells_at(ix, 0);
     let key: i32 = 4 + ((which - 1) * n);
     let base: i32 = crate::port::cells_len(ix);
@@ -732,19 +747,29 @@ pub(crate) fn pa_csr(mut ix: &mut crate::port::Cells, which: i32) -> i32 {
         crate::port::cells_set(ix, cur + i, crate::port::cells_at(ix, base + i));
         i += 1;
     }
-    // Fill in index order, so every list comes out ascending.
+    // Fill in index order, so every list comes out ascending -- or
+    // in RANK order (D1555) where `byrank` lists the boxes by rank.
     i = 0;
     while i < n {
-        let k2: i32 = crate::port::cells_at(ix, key + i);
+        let mut b: i32 = i;
+        if crate::port::cells_len(byrank) == n {
+            b = crate::port::cells_at(byrank, i);
+        }
+        let k2: i32 = crate::port::cells_at(ix, key + b);
         if k2 >= 0 {
-            crate::port::cells_set(ix, mem + crate::port::cells_at(ix, cur + k2), i);
+            crate::port::cells_set(ix, mem + crate::port::cells_at(ix, cur + k2), b);
             crate::port::cells_set(ix, cur + k2, crate::port::cells_at(ix, cur + k2) + 1);
         }
         i += 1;
     }
     return 0;
 }
-pub fn pa_index(boxes: &mut crate::port::Cells, mut ix: &mut crate::port::Cells) -> i32 {
+pub fn pa_index_ranked(boxes: &mut crate::port::Cells, ranks: &mut crate::port::Cells, mut ix: &mut crate::port::Cells) -> i32 {
+    // `pa-index` with every member list in RANK order (D1555): `ranks`
+    // one cell a box, the box's place in the paint's tree order, or
+    // EMPTY for index order. css-flexbox-1 5.4 paints flex and grid
+    // items in order-modified document order, which is not the order
+    // their boxes were made in.
     crate::port::cells_drop(ix, 0);
     let n: i32 = pa_count(boxes);
     let mut i: i32 = 0;
@@ -766,10 +791,27 @@ pub fn pa_index(boxes: &mut crate::port::Cells, mut ix: &mut crate::port::Cells)
         crate::port::cells_push(ix, pa_context_of(boxes, i));
         i += 1;
     }
-    pa_csr(ix, pa_ix_group());
-    pa_csr(ix, pa_ix_owner());
-    pa_csr(ix, pa_ix_context());
+    let byrank: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let nb: i32 = pa_count(boxes);
+    if crate::port::cells_len(ranks) == nb {
+        let mut r: i32 = 0;
+        while r < nb {
+            crate::port::cells_push(byrank, 0);
+            r += 1;
+        }
+        r = 0;
+        while r < nb {
+            crate::port::cells_set(byrank, crate::port::cells_at(ranks, r), r);
+            r += 1;
+        }
+    }
+    pa_csr(ix, pa_ix_group(), byrank);
+    pa_csr(ix, pa_ix_owner(), byrank);
+    pa_csr(ix, pa_ix_context(), byrank);
     return 0;
+}
+pub fn pa_index(boxes: &mut crate::port::Cells, mut ix: &mut crate::port::Cells) -> i32 {
+    return pa_index_ranked(boxes, &mut crate::port::Cells::new(), ix);
 }
 pub fn pa_ix_key(ix: &mut crate::port::Cells, which: i32, i: i32) -> i32 {
     return crate::port::cells_at(ix, (4 + ((which - 1) * crate::port::cells_at(ix, 0))) + i);
@@ -786,7 +828,14 @@ pub fn pa_ix_member(ix: &mut crate::port::Cells, which: i32, j: i32) -> i32 {
     let n: i32 = crate::port::cells_at(ix, 0);
     return crate::port::cells_at(ix, (crate::port::cells_at(ix, which) + ((n * 2) + 1)) + j);
 }
-pub(crate) fn pa_least_in(boxes: &mut crate::port::Cells, ix: &mut crate::port::Cells, g: i32, sign: i32, after: i32) -> i32 {
+pub(crate) fn pa_rank(ranks: &mut crate::port::Cells, i: i32) -> i32 {
+    // Box `i`'s place in tree order: its rank, or its index.
+    if i < crate::port::cells_len(ranks) {
+        return crate::port::cells_at(ranks, i);
+    }
+    return i;
+}
+pub(crate) fn pa_least_in(boxes: &mut crate::port::Cells, ix: &mut crate::port::Cells, ranks: &mut crate::port::Cells, g: i32, sign: i32, after: i32) -> i32 {
     // `pa-least`, over the group's members instead of the tree.
     let hi: i32 = pa_ix_hi(ix, pa_ix_group(), g);
     let mut best: i32 = -1;
@@ -817,7 +866,7 @@ pub(crate) fn pa_least_in(boxes: &mut crate::port::Cells, ix: &mut crate::port::
                         later = 1;
                     }
                     if z == pa_z(boxes, after) {
-                        if i > after {
+                        if pa_rank(ranks, i) > pa_rank(ranks, after) {
                             later = 1;
                         }
                     }
@@ -830,7 +879,7 @@ pub(crate) fn pa_least_in(boxes: &mut crate::port::Cells, ix: &mut crate::port::
                         take = 1;
                     }
                     if z == pa_z(boxes, best) {
-                        if i < best {
+                        if pa_rank(ranks, i) < pa_rank(ranks, best) {
                             take = 1;
                         }
                     }
@@ -870,14 +919,14 @@ pub(crate) fn pa_flowing(boxes: &mut crate::port::Cells, g: i32, i: i32) -> i32 
     }
     return 0;
 }
-pub fn pa_unit(boxes: &mut crate::port::Cells, ix: &mut crate::port::Cells, g: i32, mode: i32, mut out: &mut crate::port::Cells) -> i32 {
+pub fn pa_unit(boxes: &mut crate::port::Cells, ix: &mut crate::port::Cells, ranks: &mut crate::port::Cells, g: i32, mode: i32, mut out: &mut crate::port::Cells) -> i32 {
     // `pa-unit-walk`, step for step, each `for every box ... if it
     // belongs` scan replaced by the member list it was filtering
     // for. The step comments are the walk's.
     let glo: i32 = pa_ix_lo(ix, pa_ix_group(), g);
     let ghi: i32 = pa_ix_hi(ix, pa_ix_group(), g);
     if mode == 2 {
-        if (pa_kind(boxes, g) == pa_replaced()) || (pa_kind(boxes, g) == pa_inline_replaced()) {
+        if ((pa_kind(boxes, g) == pa_replaced()) || (pa_kind(boxes, g) == pa_inline_replaced())) || (pa_kind(boxes, g) == pa_atomic_replaced()) {
             pa_emit(out, g, pa_content());
             return 0;
         }
@@ -896,8 +945,8 @@ pub fn pa_unit(boxes: &mut crate::port::Cells, ix: &mut crate::port::Cells, g: i
                 pa_emit(out, c, pa_bg_image());
                 pa_emit(out, c, pa_border());
             }
-            if pa_kind(boxes, c) == pa_inline_block() {
-                pa_unit(boxes, ix, c, 1, out);
+            if (pa_kind(boxes, c) == pa_inline_block()) || (pa_kind(boxes, c) == pa_atomic_replaced()) {
+                pa_unit(boxes, ix, ranks, c, 1, out);
             }
             oc += 1;
         }
@@ -905,10 +954,10 @@ pub fn pa_unit(boxes: &mut crate::port::Cells, ix: &mut crate::port::Cells, g: i
     }
     pa_backgrounds(boxes, g, out);
     if mode == 0 {
-        let mut neg: i32 = pa_least_in(boxes, ix, g, -1, -1);
+        let mut neg: i32 = pa_least_in(boxes, ix, ranks, g, -1, -1);
         while neg >= 0 {
-            pa_unit(boxes, ix, neg, 0, out);
-            neg = pa_least_in(boxes, ix, g, -1, neg);
+            pa_unit(boxes, ix, ranks, neg, 0, out);
+            neg = pa_least_in(boxes, ix, ranks, g, -1, neg);
         }
     }
     let mut si: i32 = glo;
@@ -924,17 +973,17 @@ pub fn pa_unit(boxes: &mut crate::port::Cells, ix: &mut crate::port::Cells, g: i
         let j: i32 = pa_ix_member(ix, pa_ix_group(), sj);
         if pa_positioned(boxes, j) == 0 {
             if pa_floating(boxes, j) == 1 {
-                pa_unit(boxes, ix, j, 1, out);
+                pa_unit(boxes, ix, ranks, j, 1, out);
             }
         }
         sj += 1;
     }
-    pa_unit(boxes, ix, g, 2, out);
+    pa_unit(boxes, ix, ranks, g, 2, out);
     let mut sk: i32 = glo;
     while sk < ghi {
         let k: i32 = pa_ix_member(ix, pa_ix_group(), sk);
         if pa_flowing(boxes, g, k) == 1 {
-            pa_unit(boxes, ix, k, 2, out);
+            pa_unit(boxes, ix, ranks, k, 2, out);
         }
         sk += 1;
     }
@@ -944,11 +993,11 @@ pub fn pa_unit(boxes: &mut crate::port::Cells, ix: &mut crate::port::Cells, g: i
             let p: i32 = pa_ix_member(ix, pa_ix_group(), sp);
             if pa_positioned(boxes, p) == 1 {
                 if pa_z_auto(boxes, p) == 1 {
-                    pa_unit(boxes, ix, p, 1, out);
+                    pa_unit(boxes, ix, ranks, p, 1, out);
                 }
                 if pa_z_auto(boxes, p) == 0 {
                     if pa_z(boxes, p) == 0 {
-                        pa_unit(boxes, ix, p, 0, out);
+                        pa_unit(boxes, ix, ranks, p, 0, out);
                     }
                 }
             }
@@ -956,10 +1005,10 @@ pub fn pa_unit(boxes: &mut crate::port::Cells, ix: &mut crate::port::Cells, g: i
         }
     }
     if mode == 0 {
-        let mut pos: i32 = pa_least_in(boxes, ix, g, 1, -1);
+        let mut pos: i32 = pa_least_in(boxes, ix, ranks, g, 1, -1);
         while pos >= 0 {
-            pa_unit(boxes, ix, pos, 0, out);
-            pos = pa_least_in(boxes, ix, g, 1, pos);
+            pa_unit(boxes, ix, ranks, pos, 0, out);
+            pos = pa_least_in(boxes, ix, ranks, g, 1, pos);
         }
     }
     if mode == 0 {
@@ -985,18 +1034,23 @@ pub fn pa_order_walk(boxes: &mut crate::port::Cells, mut out: &mut crate::port::
     }
     return 0;
 }
-pub fn pa_order(boxes: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+pub fn pa_order_ranked(boxes: &mut crate::port::Cells, ranks: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // The whole painting order, from the root down. The root always
     // makes a stacking context, so there is exactly one place to
     // start.
     // THE INDEX IS BUILT ONCE HERE (D1057) and every unit reads it.
+    // D1555: `tree order` is `ranks`' (empty: index order).
     crate::port::cells_drop(out, 0);
     if pa_count(boxes) > 0 {
         let ix: &mut crate::port::Cells = &mut crate::port::Cells::new();
-        pa_index(boxes, ix);
-        pa_unit(boxes, ix, 0, 0, out);
+        pa_index_ranked(boxes, ranks, ix);
+        pa_unit(boxes, ix, ranks, 0, 0, out);
     }
     return 0;
+}
+pub fn pa_order(boxes: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // `pa-order-ranked` in index order.
+    return pa_order_ranked(boxes, &mut crate::port::Cells::new(), out);
 }
 pub fn pa_steps(out: &mut crate::port::Cells) -> i32 {
     return crate::port::cells_len(out) / 2;

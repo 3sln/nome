@@ -283,6 +283,222 @@ pub(crate) fn lo_spans(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
     }
     return got;
 }
+pub(crate) fn lo_order_key(boxes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, k: i32) -> i32 {
+    // Child box `k`'s `order` as a sort key. An anonymous item (its
+    // text's), a generated box without a node of its own and a text
+    // box are 0, the initial value; an absolutely positioned child is
+    // 0 too (5.4: it takes no part in flex layout and paints as
+    // `order: 0`); a list item's outside `::marker` stays ahead of
+    // every item (-2^31, which a value is clamped above). A value that
+    // is not an `<integer>` reads as 0 (`ut-integer`'s 2^32).
+    let el: i32 = bx_at(boxes, k, bf_el());
+    if el == bx_marker() {
+        return -2147483647 - 1;
+    }
+    if el < 0 {
+        return 0;
+    }
+    if ut_word(t, rows, el, us_position(), kwt_out_of_flow()) >= 0 {
+        return 0;
+    }
+    let v: i64 = ut_integer(t, rows, el, us_order());
+    if v > (2147483647 as i64) {
+        if v == ((65536 as i64) * (65536 as i64)) {
+            return 0;
+        }
+        return 2147483647;
+    }
+    if v < (-2147483647 as i64) {
+        return -2147483647;
+    }
+    return v as i32;
+}
+pub fn lo_order_items(boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells) -> i32 {
+    // Sorts the child run of every flex and grid container by
+    // `lo-order-key` -- not a LEGACY `-webkit-box` (B24), whose order
+    // is `-webkit-box-ordinal-group`'s, which nome does not read --
+    // `lo-order-key`, stably (an insertion sort: a run is short and
+    // mostly in order). Answers how many runs moved. A document that
+    // declares `order` nowhere -- its sparse rows name no `us-order` --
+    // costs one walk of those rows and changes nothing.
+    if ut_sparse_any(rows, us_order()) == 0 {
+        return 0;
+    }
+    let n: i32 = bx_count(boxes);
+    let keys: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut moved: i32 = 0;
+    let mut b: i32 = 0;
+    while b < n {
+        let inner: i32 = bx_at(boxes, b, bf_inner());
+        let count: i32 = bx_at(boxes, b, bf_count());
+        if ((count > 1) && ((inner == it_flex()) || (inner == it_grid()))) && (ut_legacy_flexbox(t, rows, bx_at(boxes, b, bf_el())) == 0) {
+            let run0: i32 = bx_at(boxes, b, bf_first());
+            let mut any: i32 = 0;
+            let mut i: i32 = 0;
+            crate::port::cells_drop(keys, 0);
+            while i < count {
+                let kk: i32 = crate::port::cells_at(kids, run0 + i);
+                let key: i32 = lo_order_key(boxes, t, rows, kk);
+                if key != 0 {
+                    any = 1;
+                }
+                crate::port::cells_push(keys, key);
+                i += 1;
+            }
+            if any == 1 {
+                let mut j: i32 = 1;
+                let mut changed: i32 = 0;
+                while j < count {
+                    let kid: i32 = crate::port::cells_at(kids, run0 + j);
+                    let key: i32 = crate::port::cells_at(keys, j);
+                    let mut at: i32 = j;
+                    // Strictly greater moves: equal keys keep
+                    // document order.
+                    while (at > 0) && (crate::port::cells_at(keys, at - 1) > key) {
+                        crate::port::cells_set(kids, run0 + at, crate::port::cells_at(kids, run0 + (at - 1)));
+                        crate::port::cells_set(keys, at, crate::port::cells_at(keys, at - 1));
+                        at -= 1;
+                        changed = 1;
+                    }
+                    crate::port::cells_set(kids, run0 + at, kid);
+                    crate::port::cells_set(keys, at, key);
+                    j += 1;
+                }
+                moved += changed;
+            }
+        }
+        b += 1;
+    }
+    return moved;
+}
+pub fn lo_order_ranks(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, mut ranks: &mut crate::port::Cells) -> i32 {
+    // D1555: THE PAINT ORDER'S TREE ORDER. `nome.paint` reads `in tree
+    // order` as box index order, and a box's index is fixed when the tree
+    // is built, in document order -- so sorting a container's child run
+    // (`lo-order-items`) moves its items for layout but not for paint.
+    // This gives every box a RANK, its index except inside a flex or grid
+    // container whose items carry an `order` -- or whose child run is not
+    // in index order, as when an anonymous item (its text's, made after
+    // the element children) comes before an element item, which paints
+    // as an inline-block since D1532 and D1556: there the ranks its items'
+    // subtrees held are dealt out again, item by item in the sorted run,
+    // each subtree's boxes keeping their own relative rank -- css-flexbox-1
+    // 5.4's order-modified document order, and nothing else moves. Outer
+    // containers first (an ancestor's box is made before its children's),
+    // so a nested one re-deals what its parent dealt it. Answers how many
+    // containers were re-ranked; nought leaves `ranks` EMPTY, which
+    // `pa-order-ranked` reads as index order.
+    crate::port::cells_drop(ranks, 0);
+    let n: i32 = bx_count(boxes);
+    let sub: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let marks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let slots: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sparse: i32 = ut_sparse_any(rows, us_order());
+    let mut dealt: i32 = 0;
+    let mut b: i32 = 0;
+    while b < n {
+        crate::port::cells_push(ranks, b);
+        crate::port::cells_push(marks, 0);
+        b += 1;
+    }
+    b = 0;
+    while b < n {
+        let inner: i32 = bx_at(boxes, b, bf_inner());
+        let count: i32 = bx_at(boxes, b, bf_count());
+        let mut any: i32 = 0;
+        if (count > 1) && ((inner == it_flex()) || (inner == it_grid())) {
+            let mut i: i32 = 0;
+            let keyed: i32 = 1 - ut_legacy_flexbox(t, rows, bx_at(boxes, b, bf_el()));
+            while i < count {
+                let ik: i32 = bx_kid(boxes, kids, b, i);
+                // Bound first: Rust lends `boxes` once a call.
+                if (i > 0) && (ik < bx_kid(boxes, kids, b, i - 1)) {
+                    any = 1;
+                }
+                if (keyed == 1) && (sparse == 1) {
+                    if lo_order_key(boxes, t, rows, ik) != 0 {
+                        any = 1;
+                    }
+                }
+                i += 1;
+            }
+        }
+        if any == 1 {
+            let mut j: i32 = 0;
+            let mut lo: i32 = n;
+            let mut hi: i32 = -1;
+            crate::port::cells_drop(sub, 0);
+            // Each item's subtree, in the sorted run's order, its
+            // boxes by rank (an insertion sort over a run that the
+            // walk leaves nearly in order).
+            while j < count {
+                let start: i32 = crate::port::cells_len(sub);
+                crate::port::cells_drop(stack, 0);
+                crate::port::cells_push(stack, bx_kid(boxes, kids, b, j));
+                while crate::port::cells_len(stack) > 0 {
+                    let top: i32 = crate::port::cells_len(stack) - 1;
+                    let x: i32 = crate::port::cells_at(stack, top);
+                    let mut c: i32 = 0;
+                    crate::port::cells_drop(stack, top);
+                    if (x >= 0) && (x < n) {
+                        crate::port::cells_push(sub, x);
+                        while c < bx_at(boxes, x, bf_count()) {
+                            crate::port::cells_push(stack, bx_kid(boxes, kids, x, c));
+                            c += 1;
+                        }
+                    }
+                }
+                let mut p: i32 = start + 1;
+                while p < crate::port::cells_len(sub) {
+                    let v: i32 = crate::port::cells_at(sub, p);
+                    let rv: i32 = crate::port::cells_at(ranks, v);
+                    let mut q: i32 = p;
+                    while (q > start) && (crate::port::cells_at(ranks, crate::port::cells_at(sub, q - 1)) > rv) {
+                        crate::port::cells_set(sub, q, crate::port::cells_at(sub, q - 1));
+                        q -= 1;
+                    }
+                    crate::port::cells_set(sub, q, v);
+                    p += 1;
+                }
+                j += 1;
+            }
+            // The ranks they held, ascending: marked, then read off.
+            let mut m: i32 = 0;
+            while m < crate::port::cells_len(sub) {
+                let r: i32 = crate::port::cells_at(ranks, crate::port::cells_at(sub, m));
+                crate::port::cells_set(marks, r, 1);
+                if r < lo {
+                    lo = r;
+                }
+                if r > hi {
+                    hi = r;
+                }
+                m += 1;
+            }
+            crate::port::cells_drop(slots, 0);
+            let mut r2: i32 = lo;
+            while r2 <= hi {
+                if crate::port::cells_at(marks, r2) == 1 {
+                    crate::port::cells_push(slots, r2);
+                    crate::port::cells_set(marks, r2, 0);
+                }
+                r2 += 1;
+            }
+            let mut d: i32 = 0;
+            while d < crate::port::cells_len(sub) {
+                crate::port::cells_set(ranks, crate::port::cells_at(sub, d), crate::port::cells_at(slots, d));
+                d += 1;
+            }
+            dealt += 1;
+        }
+        b += 1;
+    }
+    if dealt == 0 {
+        crate::port::cells_drop(ranks, 0);
+    }
+    return dealt;
+}
 pub fn lo_wrap_multicol(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, root: i32, mut probe: &mut crate::port::Cells) -> i32 {
     // A MULTI-COLUMN CONTAINER HOLDS NO LINES OF ITS OWN (D1016): text
     // directly in one is moved into an anonymous block child, which the
@@ -309,6 +525,10 @@ pub fn lo_wrap_multicol(mut boxes: &mut crate::port::Cells, mut kids: &mut crate
         }
         b += 1;
     }
+    // D1555: AND EACH FLEX AND GRID CONTAINER'S ITEMS IN ORDER-MODIFIED
+    // DOCUMENT ORDER -- the one other box-tree fix-up that needs the
+    // computed values, so every host's one call makes both.
+    lo_order_items(boxes, kids, t, rows);
     return n;
 }
 pub(crate) fn lo_track_key(which: i32, b: i32) -> i32 {

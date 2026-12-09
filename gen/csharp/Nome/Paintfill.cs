@@ -1259,16 +1259,23 @@ public static class Paintfill {
             // phase (CSS 2.1 Appendix E step 7), after every in-flow
             // block's background -- so a block after a cut grid no
             // longer paints over its items' overflow. An anonymous item
-            // too; a table or replaced item keeps its kind, and so does a
-            // positioned one or one that makes a stacking context, which
+            // too (a table's wrapper is one), a replaced one below; one
+            // positioned or making a stacking context keeps its kind, which
             // step 8 paints (as an inline-block it was painted twice).
             // `float` does not apply to it (css-flexbox-1 3, css-grid-2
             // 9): it is not also a step-5 float.
+            // D1556: A REPLACED ITEM TOO, as `pa-atomic-replaced`: its
+            // background and border with its picture at step 7, not at
+            // step 4 under a later block's.
             int iparent = nome.Port.CellsAt(parents, b);
-            if (((iparent >= 0) && (kind == Paint.PaBlock())) && (posed == 0)) {
+            if (((iparent >= 0) && ((kind == Paint.PaBlock()) || (kind == Paint.PaReplaced()))) && (posed == 0)) {
                 int ipin = Boxtree.BxAt(boxes, iparent, Boxtree.BfInner());
                 if ((ipin == Display.ItFlex()) || (ipin == Display.ItGrid())) {
-                    kind = Paint.PaInlineBlock();
+                    if (kind == Paint.PaBlock()) {
+                        kind = Paint.PaInlineBlock();
+                    } else {
+                        kind = Paint.PaAtomicReplaced();
+                    }
                     floats = 0;
                 }
             }

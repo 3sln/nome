@@ -296,6 +296,226 @@ func loSpans(boxes *port.Cells, kids *port.Cells, t []byte, rows *port.Cells, b 
 	return got
 }
 
+func loOrderKey(boxes *port.Cells, t []byte, rows *port.Cells, k int32) int32 {
+	// Child box `k`'s `order` as a sort key. An anonymous item (its
+	// text's), a generated box without a node of its own and a text
+	// box are 0, the initial value; an absolutely positioned child is
+	// 0 too (5.4: it takes no part in flex layout and paints as
+	// `order: 0`); a list item's outside `::marker` stays ahead of
+	// every item (-2^31, which a value is clamped above). A value that
+	// is not an `<integer>` reads as 0 (`ut-integer`'s 2^32).
+	var el int32 = boxtree.BxAt(boxes, k, boxtree.BfEl())
+	if el == boxtree.BxMarker() {
+		return -2147483647 - 1
+	}
+	if el < 0 {
+		return 0
+	}
+	if usedtext.UtWord(t, rows, el, usedtext.UsPosition(), kwtable.KwtOutOfFlow()) >= 0 {
+		return 0
+	}
+	var v int64 = usedtext.UtInteger(t, rows, el, usedtext.UsOrder())
+	if v > int64(2147483647) {
+		if v == (int64(65536) * int64(65536)) {
+			return 0
+		}
+		return 2147483647
+	}
+	if v < int64(-2147483647) {
+		return -2147483647
+	}
+	return int32(v)
+}
+
+func LoOrderItems(boxes *port.Cells, kids *port.Cells, t []byte, rows *port.Cells) int32 {
+	kidsV := kids.V
+	// Sorts the child run of every flex and grid container by
+	// `lo-order-key` -- not a LEGACY `-webkit-box` (B24), whose order
+	// is `-webkit-box-ordinal-group`'s, which nome does not read --
+	// `lo-order-key`, stably (an insertion sort: a run is short and
+	// mostly in order). Answers how many runs moved. A document that
+	// declares `order` nowhere -- its sparse rows name no `us-order` --
+	// costs one walk of those rows and changes nothing.
+	if usedtext.UtSparseAny(rows, usedtext.UsOrder()) == 0 {
+		return 0
+	}
+	var n int32 = boxtree.BxCount(boxes)
+	var keys *port.Cells = port.NewCells()
+	var moved int32 = 0
+	var b int32 = 0
+	for b < n {
+		var inner int32 = boxtree.BxAt(boxes, b, boxtree.BfInner())
+		var count int32 = boxtree.BxAt(boxes, b, boxtree.BfCount())
+		if ((count > 1) && ((inner == display.ItFlex()) || (inner == display.ItGrid()))) && (usedtext.UtLegacyFlexbox(t, rows, boxtree.BxAt(boxes, b, boxtree.BfEl())) == 0) {
+			var run0 int32 = boxtree.BxAt(boxes, b, boxtree.BfFirst())
+			var any int32 = 0
+			var i int32 = 0
+			port.CellsDrop(keys, 0)
+			for i < count {
+				var kk int32 = kidsV[run0+i]
+				var key int32 = loOrderKey(boxes, t, rows, kk)
+				if key != 0 {
+					any = 1
+				}
+				port.CellsPush(keys, key)
+				i += 1
+			}
+			if any == 1 {
+				var j int32 = 1
+				var changed int32 = 0
+				for j < count {
+					var kid int32 = kidsV[run0+j]
+					var key int32 = port.CellsAt(keys, j)
+					var at int32 = j
+					// Strictly greater moves: equal keys keep
+					// document order.
+					for (at > 0) && (port.CellsAt(keys, at-1) > key) {
+						kidsV[run0+at] = kidsV[run0+(at-1)]
+						port.CellsSet(keys, at, port.CellsAt(keys, at-1))
+						at -= 1
+						changed = 1
+					}
+					kidsV[run0+at] = kid
+					port.CellsSet(keys, at, key)
+					j += 1
+				}
+				moved += changed
+			}
+		}
+		b += 1
+	}
+	return moved
+}
+
+func LoOrderRanks(boxes *port.Cells, kids *port.Cells, t []byte, rows *port.Cells, ranks *port.Cells) int32 {
+	// D1555: THE PAINT ORDER'S TREE ORDER. `nome.paint` reads `in tree
+	// order` as box index order, and a box's index is fixed when the tree
+	// is built, in document order -- so sorting a container's child run
+	// (`lo-order-items`) moves its items for layout but not for paint.
+	// This gives every box a RANK, its index except inside a flex or grid
+	// container whose items carry an `order` -- or whose child run is not
+	// in index order, as when an anonymous item (its text's, made after
+	// the element children) comes before an element item, which paints
+	// as an inline-block since D1532 and D1556: there the ranks its items'
+	// subtrees held are dealt out again, item by item in the sorted run,
+	// each subtree's boxes keeping their own relative rank -- css-flexbox-1
+	// 5.4's order-modified document order, and nothing else moves. Outer
+	// containers first (an ancestor's box is made before its children's),
+	// so a nested one re-deals what its parent dealt it. Answers how many
+	// containers were re-ranked; nought leaves `ranks` EMPTY, which
+	// `pa-order-ranked` reads as index order.
+	port.CellsDrop(ranks, 0)
+	var n int32 = boxtree.BxCount(boxes)
+	var sub *port.Cells = port.NewCells()
+	var stack *port.Cells = port.NewCells()
+	var marks *port.Cells = port.NewCells()
+	var slots *port.Cells = port.NewCells()
+	var sparse int32 = usedtext.UtSparseAny(rows, usedtext.UsOrder())
+	var dealt int32 = 0
+	var b int32 = 0
+	for b < n {
+		port.CellsPush(ranks, b)
+		port.CellsPush(marks, 0)
+		b += 1
+	}
+	b = 0
+	for b < n {
+		var inner int32 = boxtree.BxAt(boxes, b, boxtree.BfInner())
+		var count int32 = boxtree.BxAt(boxes, b, boxtree.BfCount())
+		var any int32 = 0
+		if (count > 1) && ((inner == display.ItFlex()) || (inner == display.ItGrid())) {
+			var i int32 = 0
+			var keyed int32 = 1 - usedtext.UtLegacyFlexbox(t, rows, boxtree.BxAt(boxes, b, boxtree.BfEl()))
+			for i < count {
+				var ik int32 = boxtree.BxKid(boxes, kids, b, i)
+				// Bound first: Rust lends `boxes` once a call.
+				if (i > 0) && (ik < boxtree.BxKid(boxes, kids, b, i-1)) {
+					any = 1
+				}
+				if (keyed == 1) && (sparse == 1) {
+					if loOrderKey(boxes, t, rows, ik) != 0 {
+						any = 1
+					}
+				}
+				i += 1
+			}
+		}
+		if any == 1 {
+			var j int32 = 0
+			var lo int32 = n
+			var hi int32 = -1
+			port.CellsDrop(sub, 0)
+			// Each item's subtree, in the sorted run's order, its
+			// boxes by rank (an insertion sort over a run that the
+			// walk leaves nearly in order).
+			for j < count {
+				var start int32 = port.CellsLen(sub)
+				port.CellsDrop(stack, 0)
+				port.CellsPush(stack, boxtree.BxKid(boxes, kids, b, j))
+				for port.CellsLen(stack) > 0 {
+					var top int32 = port.CellsLen(stack) - 1
+					var x int32 = port.CellsAt(stack, top)
+					var c int32 = 0
+					port.CellsDrop(stack, top)
+					if (x >= 0) && (x < n) {
+						port.CellsPush(sub, x)
+						for c < boxtree.BxAt(boxes, x, boxtree.BfCount()) {
+							port.CellsPush(stack, boxtree.BxKid(boxes, kids, x, c))
+							c += 1
+						}
+					}
+				}
+				var p int32 = start + 1
+				for p < port.CellsLen(sub) {
+					var v int32 = port.CellsAt(sub, p)
+					var rv int32 = port.CellsAt(ranks, v)
+					var q int32 = p
+					for (q > start) && (port.CellsAt(ranks, port.CellsAt(sub, q-1)) > rv) {
+						port.CellsSet(sub, q, port.CellsAt(sub, q-1))
+						q -= 1
+					}
+					port.CellsSet(sub, q, v)
+					p += 1
+				}
+				j += 1
+			}
+			// The ranks they held, ascending: marked, then read off.
+			var m int32 = 0
+			for m < port.CellsLen(sub) {
+				var r int32 = port.CellsAt(ranks, port.CellsAt(sub, m))
+				port.CellsSet(marks, r, 1)
+				if r < lo {
+					lo = r
+				}
+				if r > hi {
+					hi = r
+				}
+				m += 1
+			}
+			port.CellsDrop(slots, 0)
+			var r2 int32 = lo
+			for r2 <= hi {
+				if port.CellsAt(marks, r2) == 1 {
+					port.CellsPush(slots, r2)
+					port.CellsSet(marks, r2, 0)
+				}
+				r2 += 1
+			}
+			var d int32 = 0
+			for d < port.CellsLen(sub) {
+				port.CellsSet(ranks, port.CellsAt(sub, d), port.CellsAt(slots, d))
+				d += 1
+			}
+			dealt += 1
+		}
+		b += 1
+	}
+	if dealt == 0 {
+		port.CellsDrop(ranks, 0)
+	}
+	return dealt
+}
+
 func LoWrapMulticol(boxes *port.Cells, kids *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, root int32, probe *port.Cells) int32 {
 	// A MULTI-COLUMN CONTAINER HOLDS NO LINES OF ITS OWN (D1016): text
 	// directly in one is moved into an anonymous block child, which the
@@ -322,6 +542,10 @@ func LoWrapMulticol(boxes *port.Cells, kids *port.Cells, t []byte, rows *port.Ce
 		}
 		b += 1
 	}
+	// D1555: AND EACH FLEX AND GRID CONTAINER'S ITEMS IN ORDER-MODIFIED
+	// DOCUMENT ORDER -- the one other box-tree fix-up that needs the
+	// computed values, so every host's one call makes both.
+	LoOrderItems(boxes, kids, t, rows)
 	return n
 }
 

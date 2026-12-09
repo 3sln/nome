@@ -2688,6 +2688,9 @@ public final class Props {
     public static int propTransformStyle() {
         return 485;
     }
+    public static int propOrder() {
+        return 329;
+    }
     public static int propExtensionStart() {
         return 515;
     }

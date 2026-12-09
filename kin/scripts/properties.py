@@ -1641,6 +1641,9 @@ WELL_KNOWN += ["float-offset"]
 # css-contain-2's `contain`, css-will-change-1's `will-change`, and
 # css-transforms-2's `perspective` and `transform-style`.
 WELL_KNOWN += ["contain", "will-change", "perspective", "transform-style"]
+# D1555: css-flexbox-1 5.4's `order`, the order-modified document order
+# `nome.layoutfill` sorts each flex and grid container's items by.
+WELL_KNOWN += ["order"]
 for n in WELL_KNOWN:
     assert n in index, n
 known = "\n".join(

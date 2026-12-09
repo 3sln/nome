@@ -2146,6 +2146,10 @@ func PropTransformStyle() int32 {
 	return 485
 }
 
+func PropOrder() int32 {
+	return 329
+}
+
 func PropExtensionStart() int32 {
 	return 515
 }

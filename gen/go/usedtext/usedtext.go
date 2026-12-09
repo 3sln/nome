@@ -880,11 +880,18 @@ func UsTransformStyle() int32 {
 	return 220
 }
 
+func UsOrder() int32 {
+	return 221
+}
+
 func UtExtraCount() int32 {
-	return 88
+	return 89
 }
 
 func UtExtraProp(field int32) int32 {
+	if field == 88 {
+		return props.PropOrder()
+	}
 	if field >= 84 {
 		if field == 84 {
 			return props.PropContain()
@@ -1150,6 +1157,9 @@ func UtExtraProp(field int32) int32 {
 }
 
 func UtExtraField(prop int32) int32 {
+	if prop == props.PropOrder() {
+		return 88
+	}
 	if prop == props.PropContain() {
 		return 84
 	}
