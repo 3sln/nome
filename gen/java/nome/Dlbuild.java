@@ -3613,6 +3613,17 @@ public final class Dlbuild {
         }
         return 0;
     }
+    public static int dbCanvasJoined(nome.Port.Cells lattice, int box, int strip, int extent, int along) {
+        if (along != 1) {
+            return 0;
+        }
+        if (strip <= extent) {
+            return 0;
+        }
+        // A `fixed` canvas layer is positioned in the page area on every
+        // page and reads no box geometry (`db-fixed-layer`).
+        return dbCanvasBox(lattice, box);
+    }
     public static int dbStripExtent(nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells lattice, int box, int isize, int bsize, int along) {
         if (along == 1) {
             if (dbBlockDeco(colours, borders, radii, lattice, box) == 1) {
@@ -3752,6 +3763,17 @@ public final class Dlbuild {
                             }
                         }
                     }
+                    if (phase == Paint.paBgImage()) {
+                        if (dbCanvasJoined(lattice, box, strip, extent, along) == 1) {
+                            if (saxis == 0) {
+                                x -= offset;
+                                w = strip;
+                            } else {
+                                y -= offset;
+                                h = strip;
+                            }
+                        }
+                    }
                     if ((resolved == 1) && (target == box)) {
                         dbFragmentPadding(frags, f, box, colours);
                     }
@@ -3833,6 +3855,15 @@ public final class Dlbuild {
                     // page area. Only with a page area: margin boxes paint none.
                     if (phase == Paint.paCanvasBgImage()) {
                         if (aw > 0) {
+                            if (dbCanvasJoined(lattice, box, strip, extent, along) == 1) {
+                                if (saxis == 0) {
+                                    x -= offset;
+                                    w = strip;
+                                } else {
+                                    y -= offset;
+                                    h = strip;
+                                }
+                            }
                             int tc = dbLattice(lattice, colours, borders, radii, box, x, y, w, h, aw, ah, path, quad, tape);
                             wrote += tc;
                         }

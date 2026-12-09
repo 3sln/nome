@@ -2508,6 +2508,36 @@ public final class Blocklayout {
         }
         return 1;
     }
+    public static int blFillDeeper(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells model, nome.Port.Cells brk, int f, int old, int grow) {
+        if (grow <= 0) {
+            return 0;
+        }
+        int n = Fragment.frAt(frags, f, Fragment.ffCount());
+        int fmode = Fragment.frAt(frags, f, Fragment.ffMode());
+        int fbox = Fragment.frAt(frags, f, Fragment.ffBox());
+        int end = old;
+        int grown = 0;
+        int k = 0;
+        if (fbox >= 0) {
+            end = old - blEdgeEnd(model, brk, fbox, Fragment.frAt(frags, f, Fragment.ffBreak()));
+        }
+        while (k < n) {
+            int c = Fragment.frChild(frags, links, f, k);
+            int cb = Fragment.frChildBlock(frags, links, f, k);
+            if (c >= 0) {
+                if ((Fragment.frAt(frags, c, Fragment.ffBox()) >= 0) && ((Fragment.frAt(frags, c, Fragment.ffBreak()) != Fragment.frComplete()) && ((Fragment.frAt(frags, c, Fragment.ffConsumed()) == 0) && (Fragment.frAt(frags, c, Fragment.ffMode()) == fmode)))) {
+                    int csize = Fragment.frAt(frags, c, Fragment.ffBlockSize());
+                    if ((cb + csize) == end) {
+                        blFillDeeper(frags, links, model, brk, c, csize, grow);
+                        nome.Port.cellsSet(frags, (c * Fragment.frStride()) + Fragment.ffBlockSize(), csize + grow);
+                        grown += 1;
+                    }
+                }
+            }
+            k += 1;
+        }
+        return grown;
+    }
     public static int blInsideLeft(int upto, int k, int ksize, int left, int edge) {
         // The room an INSIDE upto's child is laid out again against: just
         // short of its whole size, so it breaks at its LAST legal break
@@ -2677,6 +2707,16 @@ public final class Blocklayout {
             return 0;
         }
         if ((nome.Port.cellsAt(tokens, at) & 64) == 64) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int blEndPass(nome.Port.Cells tokens, nome.Port.Cells boxes) {
+        int at = Boxtree.bxCount(boxes) + 2;
+        if (at >= nome.Port.cellsLen(tokens)) {
+            return 0;
+        }
+        if ((nome.Port.cellsAt(tokens, at) & 128) == 128) {
             return 1;
         }
         return 0;
@@ -3263,6 +3303,12 @@ public final class Blocklayout {
         if (blSizeBox(boxes, lines, heights, facts, model, tokens, box, room, walking, cut, kind) == 0) {
             return 0;
         }
+        // D1547: NOT INSIDE AN END RETREAT (`bl-end-pass`): there the room
+        // is cut short only to leave an ancestor's end edge room, and the
+        // box fitted it; it moves whole, as a sized last child does.
+        if (blEndPass(tokens, boxes) == 1) {
+            return 0;
+        }
         if (stopped != Fragment.frComplete()) {
             return 0;
         }
@@ -3380,12 +3426,6 @@ public final class Blocklayout {
     }
     public static int blBreakFill(nome.Port.Cells boxes, nome.Port.Cells facts, nome.Port.Cells tokens, int box, int room, int walking, int cut, int stopped, int pending, int kind, int carries, int bsize) {
         if (stopped < 0) {
-            return bsize;
-        }
-        // NOR A FOOTNOTE BODY (the parallel footnote flow, `af-flow` 2): its
-        // room is the footnote area's cap, which is not a fragmentainer's end,
-        // and the area is as tall as the notes it holds (css-gcpm-3 2.4).
-        if (Adjoin.afAt(facts, box, Adjoin.afFlow()) == 2) {
             return bsize;
         }
         if (pending == 1) {
@@ -4697,12 +4737,23 @@ public final class Blocklayout {
                     int frowroom = blRowRoom(model, brk, box, room, ebs);
                     int fframe = room - frowroom;
                     if ((frowroom == Lu.luNone()) || (frowroom > 0)) {
-                        int fwants = blSplitWants(cursor, room, pageroom, fframe);
+                        int fedge = blRowEndEdge(boxes, lines, facts, model, brk, tokens, box, room, cursor, own, finside, rsplit);
+                        int fcut = blRowEdgeCut(cursor, fedge, room, pageroom, fframe);
+                        int fwants = blSplitOrCut(cursor, room, pageroom, fframe, fcut);
                         int fonly = blRowForcedWants(boxes, kids, facts, brk, model, frags, kidbuf, kmark, count, -1, room, pageroom, finside, fwants);
+                        int fpass = nome.Port.cellsLen(tokens);
                         if ((((finside + fwants) + fonly) + rsplit) >= 1) {
                             int fsave = nome.Port.cellsLen(kidbuf);
                             int fj = 0;
                             int ftall = 0;
+                            // D1547: an edge-only split's items are told so
+                            // (`bl-end-pass`).
+                            if (fcut > 0) {
+                                if ((Boxtree.bxCount(boxes) + 2) < nome.Port.cellsLen(tokens)) {
+                                    int fflags = nome.Port.cellsAt(tokens, Boxtree.bxCount(boxes) + 2) | 128;
+                                    blTokSet(tokens, Boxtree.bxCount(boxes) + 2, fflags);
+                                }
+                            }
                             // Each item's box first: the drop below takes
                             // its fragment row with it.
                             while (fj < count) {
@@ -4719,7 +4770,7 @@ public final class Blocklayout {
                                 int fbox = nome.Port.cellsAt(kidbuf, fsave + fj);
                                 int fy = nome.Port.cellsAt(kidbuf, (kmark + (fj * 3)) + 2) - ebs;
                                 int fbot = blMargin(bmAt(model, fbox, bmMarginBlockEnd()));
-                                int froom = blRoomLess(frowroom, fy + fbot);
+                                int froom = blRoomLess(frowroom, (fy + fbot) + fcut);
                                 int ff = -1;
                                 int fyin = 0;
                                 // D1527: a definite row cut inside its items'
@@ -4809,6 +4860,7 @@ public final class Blocklayout {
                                 fj += 1;
                             }
                             nome.Port.cellsDrop(kidbuf, fsave);
+                            blTokUndo(tokens, fpass);
                             content = ftall;
                             fsplit = 0;
                             if (fstopped == 1) {
@@ -9580,6 +9632,41 @@ public final class Blocklayout {
         }
         return 1;
     }
+    public static int blRowEndEdge(nome.Port.Cells boxes, nome.Port.Cells lines, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells tokens, int box, int room, int need, int own, int finside, int rsplit) {
+        if (finside == 1) {
+            return 0;
+        }
+        if (rsplit == 1) {
+            return 0;
+        }
+        if (own != Flexcross.caNone()) {
+            return 0;
+        }
+        if (room == Lu.luNone()) {
+            return 0;
+        }
+        int ecroom = blCloneRoom(model, brk, box, room);
+        return blEndKeeps(boxes, lines, facts, model, brk, tokens, box, room, ecroom, 0, 0, Breaks.bkTypePage(), need);
+    }
+    public static int blRowEdgeCut(int need, int edge, int room, int pageroom, int frame) {
+        // The edge an edge-only split keeps its items clear of, or nought.
+        if (edge <= 0) {
+            return 0;
+        }
+        if (blSplitWants(need, room, pageroom, frame) == 1) {
+            return 0;
+        }
+        if (blSplitWants(need + edge, room, pageroom, frame) == 0) {
+            return 0;
+        }
+        return edge;
+    }
+    public static int blSplitOrCut(int need, int room, int pageroom, int frame, int cut) {
+        if (cut > 0) {
+            return 1;
+        }
+        return blSplitWants(need, room, pageroom, frame);
+    }
     public static int blRoomLess(int room, int v) {
         // `room` less `v`, where there is a room; no room stays none.
         if (room == Lu.luNone()) {
@@ -11070,17 +11157,22 @@ public final class Blocklayout {
         }
         return cursor - sy;
     }
-    public static int blTableFill(nome.Port.Cells boxes, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells tokens, int box, int room, int send, int outgoing, int size) {
+    public static int blTableFill(nome.Port.Cells boxes, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells tokens, int box, int room, int outgoing, int size) {
         // D1544 (B25 leftovers (28) (a)): A TABLE THAT BROKE FILLS THE REST OF
         // ITS FRAGMENTAINER, as D1542's blocks, flex and grid containers do
         // (css-break-3 5.3; local headless Chrome the same): its background
-        // and slice reach the page's end. Not one that repeats a footer, whose
-        // end edge D1420 keeps below the footer on every fragment, nor a
-        // cloned one (`send` 0 for both); an `auto` height with no minimum
+        // and slice reach the page's end; an `auto` height with no minimum
         // (`bl-container-fill`).
-        if (send == 0) {
-            return size;
-        }
+        // D1548 (B25 leftovers (28) (b)): AND ONE THAT KEEPS ITS END EDGE
+        // (`send` 0): a cloned table, and one repeating its footer, whose
+        // end edge D1420 keeps on every fragment (css-tables-3 6.2). 5.3
+        // fills `leaving room for any margins/borders/padding applied by
+        // box-decoration-break: clone`: the fragment's size already holds
+        // that edge, so filling the room puts it at the fragmentainer's end.
+        // The footer stays right after the last row, the gap after it
+        // (css-tables-3 6.1: `the footer comes right after the last row`).
+        // Local headless Chrome the same, but for the repeated end border,
+        // which it draws on the last fragment only (D1545 decided).
         return blContainerFill(boxes, facts, model, tokens, box, room, outgoing, 0, 0, size);
     }
     public static int blTable(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int avail, int room, int mode, int dir) {
@@ -11547,7 +11639,7 @@ public final class Blocklayout {
             }
         }
         int tableSpan = blFlush(links, kidbuf, gridMark, frags, facts, box, isize);
-        int tsize = blTableFill(boxes, facts, model, tokens, box, room, send, outgoing, blTableSize(cursor, ebe, sy, send, outgoing));
+        int tsize = blTableFill(boxes, facts, model, tokens, box, room, outgoing, blTableSize(cursor, ebe, sy, send, outgoing));
         int tableFragment = blFragment(model, facts, frags, box, isize, tsize, mode, tableSpan, attached, Fragment.frNoBaseline(), Fragment.frNoBaseline(), outgoing);
         brSet(results, tableFragment, 0, 0, 0);
         return tableFragment;
@@ -12622,6 +12714,14 @@ public final class Blocklayout {
                                     int topflags = blTopFlags(tokens, boxes, kid);
                                     blTokSet(tokens, Boxtree.bxCount(boxes) + 2, topflags);
                                 }
+                                // D1547: AN END RETREAT's child is told so
+                                // (`bl-end-pass`).
+                                if ((blInsideTarget(upto) == k) && (blInsideEnd(upto) == 1)) {
+                                    if ((Boxtree.bxCount(boxes) + 2) < nome.Port.cellsLen(tokens)) {
+                                        int endflags = nome.Port.cellsAt(tokens, Boxtree.bxCount(boxes) + 2) | 128;
+                                        blTokSet(tokens, Boxtree.bxCount(boxes) + 2, endflags);
+                                    }
+                                }
                                 kidfrag = blKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, kavail, left, -1, kind, mode, dir, qin, qtop);
                                 blTokUndo(tokens, tmark);
                                 kstart = blAfterBreak(brAt(results, kidfrag, brMarginStart()), resumed, attached, entryForced);
@@ -12634,6 +12734,7 @@ public final class Blocklayout {
                                 // fills the room really left instead.
                                 if ((Fragment.frAt(frags, kidfrag, Fragment.ffBreak()) != Fragment.frComplete()) && (ksize == left)) {
                                     if ((left < left0) && (Fragment.frAt(frags, kidfrag, Fragment.ffConsumed()) == 0)) {
+                                        blFillDeeper(frags, links, model, brk, kidfrag, left, left0 - left);
                                         nome.Port.cellsSet(frags, (kidfrag * Fragment.frStride()) + Fragment.ffBlockSize(), left0);
                                         ksize = left0;
                                     }

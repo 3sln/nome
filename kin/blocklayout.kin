@@ -2663,6 +2663,43 @@
   (if (>= endprev from) (return 0))
   (return 1))
 
+;; D1547 (B25 leftovers (28) (e)): AND ITS DESCENDANTS FILL THE ROOM REALLY
+;; LEFT TOO. An INSIDE (B8) or END (D1543) upto's child is laid out against a
+;; room cut short to make it break (`bl-inside-left`), and D1542 lengthened
+;; the child to the room really left, but each box inside it that broke and
+;; filled (css-break-3 5.3, `bl-break-fill`) filled the short room: a nested
+;; background stopped one unit, or the parent's end edge, above the page's
+;; foot. Each child of a fragment that grew by `grow` that broke, carries no
+;; consumed size and ended at that fragment's content end (`old` less its
+;; kept end edge) grows by as much, and so on down. Local headless Chrome the
+;; same.
+(defn ^I32 bl-fill-deeper [^:mut ^Cells frags ^Cells links ^Cells model ^Cells brk
+                           ^I32 f ^I32 old ^I32 grow]
+  (if (<= grow 0) (return 0))
+  (let [^I32 n (fr-at frags f (ff-count))
+        ^I32 fmode (fr-at frags f (ff-mode))
+        ^I32 fbox (fr-at frags f (ff-box))
+        ^:mut ^I32 end old
+        ^:mut ^I32 grown 0
+        ^:mut ^I32 k 0]
+    (if (>= fbox 0)
+      (set end (- old (bl-edge-end model brk fbox (fr-at frags f (ff-break))))))
+    (while (< k n)
+      (do (let [^I32 c (fr-child frags links f k)
+                ^I32 cb (fr-child-block frags links f k)]
+            (if (>= c 0)
+              (if (and (>= (fr-at frags c (ff-box)) 0)
+                       (and (!= (fr-at frags c (ff-break)) (fr-complete))
+                            (and (== (fr-at frags c (ff-consumed)) 0)
+                                 (== (fr-at frags c (ff-mode)) fmode))))
+                (let [^I32 csize (fr-at frags c (ff-block-size))]
+                  (if (== (+ cb csize) end)
+                    (do (bl-fill-deeper frags links model brk c csize grow)
+                        (cells-set frags (+ (* c (fr-stride)) (ff-block-size)) (+ csize grow))
+                        (set grown (+ grown 1))))))))
+          (set k (+ k 1))))
+    (return grown)))
+
 (defn ^I32 bl-inside-left [^I32 upto ^I32 k ^I32 ksize ^I32 left ^I32 edge]
   (comment "The room an INSIDE upto's child is laid out again against: just")
   (comment "short of its whole size, so it breaks at its LAST legal break")
@@ -2815,6 +2852,22 @@
   (let [^I32 at (+ (bx-count boxes) 2)]
     (if (>= at (cells-len tokens)) (return 0))
     (if (== (bit-and (cells-at tokens at) 64) 64) (return 1))
+    (return 0)))
+
+;; D1547 (B25 leftovers (30)): AN END RETREAT'S CHILD IS LAID OUT WITH ITS
+;; ROOM CUT BY ITS PARENT'S BLOCK-END EDGE ONLY (`bl-inside-left`): its
+;; content fitted the room, so a sized descendant that now crosses the cut
+;; room crosses it for the edge alone. D1216 broke such a box inside its slack
+;; (a nested empty `height` box cut 10px short of its end, its rest alone on
+;; the next page), where a direct sized child moves whole (`bl-end-inside`).
+;; css-break-3 4.1 gives a box with no content no break point of its own; a
+;; class A break before it comes first. Flag 128 of the frame flags cell
+;; marks the pass, overlaid for the child's layout and undone after it.
+;; Local headless Chrome the same (it breaks before the sized box).
+(defn ^I32 bl-end-pass [^Cells tokens ^Cells boxes]
+  (let [^I32 at (+ (bx-count boxes) 2)]
+    (if (>= at (cells-len tokens)) (return 0))
+    (if (== (bit-and (cells-at tokens at) 128) 128) (return 1))
     (return 0)))
 
 (defn ^I32 bl-avoid-relaxed [^Cells brk ^I32 kid ^I32 room ^I32 left ^I32 kind
@@ -3027,6 +3080,11 @@
 (declarefn bl-row-forced-wants)
 (declarefn bl-room-less)
 (declarefn bl-row-room)
+(declarefn bl-row-end-edge)
+(declarefn bl-row-edge-cut)
+(declarefn bl-split-or-cut)
+(declarefn bl-tok-set)
+(declarefn bl-tok-undo)
 
 ;; ------------------------------------------------- floats placed (D978)
 ;;
@@ -3448,6 +3506,10 @@
   (if (== (bl-size-box boxes lines heights facts model tokens box room
                        walking cut kind) 0)
     (return 0))
+  (comment "D1547: NOT INSIDE AN END RETREAT (`bl-end-pass`): there the room")
+  (comment "is cut short only to leave an ancestor's end edge room, and the")
+  (comment "box fitted it; it moves whole, as a sized last child does.")
+  (if (== (bl-end-pass tokens boxes) 1) (return 0))
   (if (!= stopped (fr-complete)) (return 0))
   (if (== pending 1) (return 0))
   (if (> content room) (return 0))
@@ -3575,10 +3637,6 @@
                           ^I32 walking ^I32 cut ^I32 stopped ^I32 pending ^I32 kind
                           ^I32 carries ^I32 bsize]
   (if (< stopped 0) (return bsize))
-  (comment "NOR A FOOTNOTE BODY (the parallel footnote flow, `af-flow` 2): its")
-  (comment "room is the footnote area's cap, which is not a fragmentainer's end,")
-  (comment "and the area is as tall as the notes it holds (css-gcpm-3 2.4).")
-  (if (== (af-at facts box (af-flow)) 2) (return bsize))
   (if (== pending 1) (return bsize))
   (if (> carries 0) (return bsize))
   (if (!= kind (bk-type-page))
@@ -4908,14 +4966,24 @@
                 (let [^I32 frowroom (bl-row-room model brk box room ebs)
                       ^I32 fframe (- room frowroom)]
                   (if (or (== frowroom (lu-none)) (> frowroom 0))
-                    (let [^I32 fwants (bl-split-wants cursor room pageroom fframe)
+                    (let [^I32 fedge (bl-row-end-edge boxes lines facts model brk tokens box room
+                                                      cursor own finside rsplit)
+                          ^I32 fcut (bl-row-edge-cut cursor fedge room pageroom fframe)
+                          ^I32 fwants (bl-split-or-cut cursor room pageroom fframe fcut)
                           ^I32 fonly (bl-row-forced-wants boxes kids facts brk model frags
                                                           kidbuf kmark count -1 room pageroom
-                                                          finside fwants)]
+                                                          finside fwants)
+                          ^I32 fpass (cells-len tokens)]
                     (if (>= (+ (+ (+ finside fwants) fonly) rsplit) 1)
                       (let [^I32 fsave (cells-len kidbuf)
                             ^:mut ^I32 fj 0
                             ^:mut ^I32 ftall 0]
+                        (comment "D1547: an edge-only split's items are told so")
+                        (comment "(`bl-end-pass`).")
+                        (if (> fcut 0)
+                          (if (< (+ (bx-count boxes) 2) (cells-len tokens))
+                            (let [^I32 fflags (bit-or (cells-at tokens (+ (bx-count boxes) 2)) 128)]
+                              (bl-tok-set tokens (+ (bx-count boxes) 2) fflags))))
                         (comment "Each item's box first: the drop below takes")
                         (comment "its fragment row with it.")
                         (while (< fj count)
@@ -4931,7 +4999,7 @@
                           (let [^I32 fbox (cells-at kidbuf (+ fsave fj))
                                 ^I32 fy (- (cells-at kidbuf (+ (+ kmark (* fj 3)) 2)) ebs)
                                 ^I32 fbot (bl-margin (bm-at model fbox (bm-margin-block-end)))
-                                ^I32 froom (bl-room-less frowroom (+ fy fbot))
+                                ^I32 froom (bl-room-less frowroom (+ (+ fy fbot) fcut))
                                 ^:mut ^I32 ff -1
                                 ^:mut ^I32 fyin 0]
                             (comment "D1527: a definite row cut inside its items'")
@@ -5006,6 +5074,7 @@
                                              (- ftall (+ sy0 sbot))))))
                             (set fj (+ fj 1))))
                         (cells-drop kidbuf fsave)
+                        (bl-tok-undo tokens fpass)
                         (set content ftall)
                         (set fsplit 0)
                         (if (== fstopped 1)
@@ -9732,6 +9801,38 @@
   (if (<= need (- pageroom frame)) (return 0))
   (return 1))
 
+;; D1547 (B25 leftovers (30)): A FRESH ONE-LINE ROW WHOSE ITEMS FIT BUT
+;; WHOSE BLOCK-END EDGE DOES NOT, where no page holds the row with its edge,
+;; is split as D1296's row no page holds is, its items parallel flows laid
+;; out again against the room less that edge (`fcut`), so each breaks at its
+;; last legal point where the edge still fits (css-break-3 4.3 puts the edge
+;; on the last fragment). Its parent sliced it whole, the end edge alone on
+;; the next page (local headless Chrome draws that). One a later page holds
+;; is moved whole by its parent (Chrome the same); a cloned, sized or
+;; continued row keeps its own paths; with no item stopped the row is its
+;; parent's as before.
+(defn ^I32 bl-row-end-edge [^Cells boxes ^Cells lines ^Cells facts ^Cells model ^Cells brk
+                            ^Cells tokens ^I32 box ^I32 room ^I32 need ^I32 own
+                            ^I32 finside ^I32 rsplit]
+  (if (== finside 1) (return 0))
+  (if (== rsplit 1) (return 0))
+  (if (!= own (ca-none)) (return 0))
+  (if (== room (lu-none)) (return 0))
+  (let [^I32 ecroom (bl-clone-room model brk box room)]
+    (return (bl-end-keeps boxes lines facts model brk tokens box room ecroom 0 0
+                          (bk-type-page) need))))
+
+(defn ^I32 bl-row-edge-cut [^I32 need ^I32 edge ^I32 room ^I32 pageroom ^I32 frame]
+  (comment "The edge an edge-only split keeps its items clear of, or nought.")
+  (if (<= edge 0) (return 0))
+  (if (== (bl-split-wants need room pageroom frame) 1) (return 0))
+  (if (== (bl-split-wants (+ need edge) room pageroom frame) 0) (return 0))
+  (return edge))
+
+(defn ^I32 bl-split-or-cut [^I32 need ^I32 room ^I32 pageroom ^I32 frame ^I32 cut]
+  (if (> cut 0) (return 1))
+  (return (bl-split-wants need room pageroom frame)))
+
 (defn ^:pub ^I32 bl-room-less [^I32 room ^I32 v]
   (comment "`room` less `v`, where there is a room; no room stays none.")
   (if (== room (lu-none))
@@ -11133,15 +11234,22 @@
   (return (- cursor sy)))
 
 (defn ^I32 bl-table-fill [^Cells boxes ^Cells facts ^Cells model ^Cells tokens
-                          ^I32 box ^I32 room ^I32 send ^I32 outgoing ^I32 size]
+                          ^I32 box ^I32 room ^I32 outgoing ^I32 size]
   (comment "D1544 (B25 leftovers (28) (a)): A TABLE THAT BROKE FILLS THE REST OF")
   (comment "ITS FRAGMENTAINER, as D1542's blocks, flex and grid containers do")
   (comment "(css-break-3 5.3; local headless Chrome the same): its background")
-  (comment "and slice reach the page's end. Not one that repeats a footer, whose")
-  (comment "end edge D1420 keeps below the footer on every fragment, nor a")
-  (comment "cloned one (`send` 0 for both); an `auto` height with no minimum")
+  (comment "and slice reach the page's end; an `auto` height with no minimum")
   (comment "(`bl-container-fill`).")
-  (if (== send 0) (return size))
+  (comment "D1548 (B25 leftovers (28) (b)): AND ONE THAT KEEPS ITS END EDGE")
+  (comment "(`send` 0): a cloned table, and one repeating its footer, whose")
+  (comment "end edge D1420 keeps on every fragment (css-tables-3 6.2). 5.3")
+  (comment "fills `leaving room for any margins/borders/padding applied by")
+  (comment "box-decoration-break: clone`: the fragment's size already holds")
+  (comment "that edge, so filling the room puts it at the fragmentainer's end.")
+  (comment "The footer stays right after the last row, the gap after it")
+  (comment "(css-tables-3 6.1: `the footer comes right after the last row`).")
+  (comment "Local headless Chrome the same, but for the repeated end border,")
+  (comment "which it draws on the last fragment only (D1545 decided).")
   (return (bl-container-fill boxes facts model tokens box room outgoing 0 0 size)))
 
 (defn ^I32 bl-table [^:mut ^Cells frags ^:mut ^Cells links ^:mut ^Cells results
@@ -11488,7 +11596,7 @@
         (if (== splitstop 1) (set outgoing (+ (bl-split-base) split)))
         (if (== splitstop 1) (if (>= bcut 0) (set outgoing (+ (bl-split-base) bcut))))
         (let [^I32 table-span (bl-flush links kidbuf grid-mark frags facts box isize)
-            ^I32 tsize (bl-table-fill boxes facts model tokens box room send outgoing
+            ^I32 tsize (bl-table-fill boxes facts model tokens box room outgoing
                                       (bl-table-size cursor ebe sy send outgoing))
             ^I32 table-fragment (bl-fragment model facts frags box isize tsize mode table-span attached
                             (fr-no-baseline) (fr-no-baseline) outgoing)]
@@ -12834,6 +12942,12 @@
                                 (if (and (== wattop 1) (< (+ (bx-count boxes) 2) (cells-len tokens)))
                                   (let [^I32 topflags (bl-top-flags tokens boxes kid)]
                                     (bl-tok-set tokens (+ (bx-count boxes) 2) topflags)))
+                                (comment "D1547: AN END RETREAT's child is told so")
+                                (comment "(`bl-end-pass`).")
+                                (if (and (== (bl-inside-target upto) k) (== (bl-inside-end upto) 1))
+                                  (if (< (+ (bx-count boxes) 2) (cells-len tokens))
+                                    (let [^I32 endflags (bit-or (cells-at tokens (+ (bx-count boxes) 2)) 128)]
+                                      (bl-tok-set tokens (+ (bx-count boxes) 2) endflags))))
                                 (set kidfrag
                                      (bl-kid frags links results struts
                                              kidbuf boxes kids facts cands
@@ -12860,7 +12974,8 @@
                                          (== ksize left))
                                   (if (and (< left left0)
                                            (== (fr-at frags kidfrag (ff-consumed)) 0))
-                                    (do (cells-set frags (+ (* kidfrag (fr-stride)) (ff-block-size)) left0)
+                                    (do (bl-fill-deeper frags links model brk kidfrag left (- left0 left))
+                                        (cells-set frags (+ (* kidfrag (fr-stride)) (ff-block-size)) left0)
                                         (set ksize left0))))
                                 (comment "A CHILD THAT STOPPED ONLY AT ITS END,")
                                 (comment "for a deferred float, did not break:")

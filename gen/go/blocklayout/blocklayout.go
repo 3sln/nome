@@ -2809,6 +2809,37 @@ func blEndHolds(upto int32, k int32, endprev int32, from int32) int32 {
 	return 1
 }
 
+func blFillDeeper(frags *port.Cells, links *port.Cells, model *port.Cells, brk *port.Cells, f int32, old int32, grow int32) int32 {
+	if grow <= 0 {
+		return 0
+	}
+	var n int32 = fragment.FrAt(frags, f, fragment.FfCount())
+	var fmode int32 = fragment.FrAt(frags, f, fragment.FfMode())
+	var fbox int32 = fragment.FrAt(frags, f, fragment.FfBox())
+	var end int32 = old
+	var grown int32 = 0
+	var k int32 = 0
+	if fbox >= 0 {
+		end = old - BlEdgeEnd(model, brk, fbox, fragment.FrAt(frags, f, fragment.FfBreak()))
+	}
+	for k < n {
+		var c int32 = fragment.FrChild(frags, links, f, k)
+		var cb int32 = fragment.FrChildBlock(frags, links, f, k)
+		if c >= 0 {
+			if (fragment.FrAt(frags, c, fragment.FfBox()) >= 0) && ((fragment.FrAt(frags, c, fragment.FfBreak()) != fragment.FrComplete()) && ((fragment.FrAt(frags, c, fragment.FfConsumed()) == 0) && (fragment.FrAt(frags, c, fragment.FfMode()) == fmode))) {
+				var csize int32 = fragment.FrAt(frags, c, fragment.FfBlockSize())
+				if (cb + csize) == end {
+					blFillDeeper(frags, links, model, brk, c, csize, grow)
+					port.CellsSet(frags, (c*fragment.FrStride())+fragment.FfBlockSize(), csize+grow)
+					grown += 1
+				}
+			}
+		}
+		k += 1
+	}
+	return grown
+}
+
 func blInsideLeft(upto int32, k int32, ksize int32, left int32, edge int32) int32 {
 	// The room an INSIDE upto's child is laid out again against: just
 	// short of its whole size, so it breaks at its LAST legal break
@@ -2988,6 +3019,18 @@ func blShortColumn(tokens *port.Cells, boxes *port.Cells) int32 {
 		return 0
 	}
 	if (tokensV[at] & 64) == 64 {
+		return 1
+	}
+	return 0
+}
+
+func blEndPass(tokens *port.Cells, boxes *port.Cells) int32 {
+	tokensV := tokens.V
+	var at int32 = boxtree.BxCount(boxes) + 2
+	if at >= int32(len(tokensV)) {
+		return 0
+	}
+	if (tokensV[at] & 128) == 128 {
 		return 1
 	}
 	return 0
@@ -3612,6 +3655,12 @@ func blSizeSplits(boxes *port.Cells, lines *port.Cells, heights *port.Cells, fac
 	if blSizeBox(boxes, lines, heights, facts, model, tokens, box, room, walking, cut, kind) == 0 {
 		return 0
 	}
+	// D1547: NOT INSIDE AN END RETREAT (`bl-end-pass`): there the room
+	// is cut short only to leave an ancestor's end edge room, and the
+	// box fitted it; it moves whole, as a sized last child does.
+	if blEndPass(tokens, boxes) == 1 {
+		return 0
+	}
 	if stopped != fragment.FrComplete() {
 		return 0
 	}
@@ -3737,12 +3786,6 @@ func blSizeEnds(boxes *port.Cells, lines *port.Cells, facts *port.Cells, model *
 
 func blBreakFill(boxes *port.Cells, facts *port.Cells, tokens *port.Cells, box int32, room int32, walking int32, cut int32, stopped int32, pending int32, kind int32, carries int32, bsize int32) int32 {
 	if stopped < 0 {
-		return bsize
-	}
-	// NOR A FOOTNOTE BODY (the parallel footnote flow, `af-flow` 2): its
-	// room is the footnote area's cap, which is not a fragmentainer's end,
-	// and the area is as tall as the notes it holds (css-gcpm-3 2.4).
-	if adjoin.AfAt(facts, box, adjoin.AfFlow()) == 2 {
 		return bsize
 	}
 	if pending == 1 {
@@ -5097,12 +5140,23 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 				var frowroom int32 = blRowRoom(model, brk, box, room, ebs)
 				var fframe int32 = room - frowroom
 				if (frowroom == lu.LuNone()) || (frowroom > 0) {
-					var fwants int32 = BlSplitWants(cursor, room, pageroom, fframe)
+					var fedge int32 = blRowEndEdge(boxes, lines, facts, model, brk, tokens, box, room, cursor, own, finside, rsplit)
+					var fcut int32 = blRowEdgeCut(cursor, fedge, room, pageroom, fframe)
+					var fwants int32 = blSplitOrCut(cursor, room, pageroom, fframe, fcut)
 					var fonly int32 = blRowForcedWants(boxes, kids, facts, brk, model, frags, kidbuf, kmark, count, -1, room, pageroom, finside, fwants)
+					var fpass int32 = port.CellsLen(tokens)
 					if (((finside + fwants) + fonly) + rsplit) >= 1 {
 						var fsave int32 = port.CellsLen(kidbuf)
 						var fj int32 = 0
 						var ftall int32 = 0
+						// D1547: an edge-only split's items are told so
+						// (`bl-end-pass`).
+						if fcut > 0 {
+							if (boxtree.BxCount(boxes) + 2) < port.CellsLen(tokens) {
+								var fflags int32 = port.CellsAt(tokens, boxtree.BxCount(boxes)+2) | 128
+								BlTokSet(tokens, boxtree.BxCount(boxes)+2, fflags)
+							}
+						}
 						// Each item's box first: the drop below takes
 						// its fragment row with it.
 						for fj < count {
@@ -5119,7 +5173,7 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 							var fbox int32 = port.CellsAt(kidbuf, fsave+fj)
 							var fy int32 = port.CellsAt(kidbuf, (kmark+(fj*3))+2) - ebs
 							var fbot int32 = BlMargin(BmAt(model, fbox, BmMarginBlockEnd()))
-							var froom int32 = BlRoomLess(frowroom, fy+fbot)
+							var froom int32 = BlRoomLess(frowroom, (fy+fbot)+fcut)
 							var ff int32 = -1
 							var fyin int32 = 0
 							// D1527: a definite row cut inside its items'
@@ -5209,6 +5263,7 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 							fj += 1
 						}
 						port.CellsDrop(kidbuf, fsave)
+						BlTokUndo(tokens, fpass)
 						content = ftall
 						fsplit = 0
 						if fstopped == 1 {
@@ -10149,6 +10204,44 @@ func BlSplitWants(need int32, room int32, pageroom int32, frame int32) int32 {
 	return 1
 }
 
+func blRowEndEdge(boxes *port.Cells, lines *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, tokens *port.Cells, box int32, room int32, need int32, own int32, finside int32, rsplit int32) int32 {
+	if finside == 1 {
+		return 0
+	}
+	if rsplit == 1 {
+		return 0
+	}
+	if own != flexcross.CaNone() {
+		return 0
+	}
+	if room == lu.LuNone() {
+		return 0
+	}
+	var ecroom int32 = blCloneRoom(model, brk, box, room)
+	return blEndKeeps(boxes, lines, facts, model, brk, tokens, box, room, ecroom, 0, 0, breaks.BkTypePage(), need)
+}
+
+func blRowEdgeCut(need int32, edge int32, room int32, pageroom int32, frame int32) int32 {
+	// The edge an edge-only split keeps its items clear of, or nought.
+	if edge <= 0 {
+		return 0
+	}
+	if BlSplitWants(need, room, pageroom, frame) == 1 {
+		return 0
+	}
+	if BlSplitWants(need+edge, room, pageroom, frame) == 0 {
+		return 0
+	}
+	return edge
+}
+
+func blSplitOrCut(need int32, room int32, pageroom int32, frame int32, cut int32) int32 {
+	if cut > 0 {
+		return 1
+	}
+	return BlSplitWants(need, room, pageroom, frame)
+}
+
 func BlRoomLess(room int32, v int32) int32 {
 	// `room` less `v`, where there is a room; no room stays none.
 	if room == lu.LuNone() {
@@ -11722,17 +11815,22 @@ func blTableSize(cursor int32, ebe int32, sy int32, sliced int32, outgoing int32
 	return cursor - sy
 }
 
-func blTableFill(boxes *port.Cells, facts *port.Cells, model *port.Cells, tokens *port.Cells, box int32, room int32, send int32, outgoing int32, size int32) int32 {
+func blTableFill(boxes *port.Cells, facts *port.Cells, model *port.Cells, tokens *port.Cells, box int32, room int32, outgoing int32, size int32) int32 {
 	// D1544 (B25 leftovers (28) (a)): A TABLE THAT BROKE FILLS THE REST OF
 	// ITS FRAGMENTAINER, as D1542's blocks, flex and grid containers do
 	// (css-break-3 5.3; local headless Chrome the same): its background
-	// and slice reach the page's end. Not one that repeats a footer, whose
-	// end edge D1420 keeps below the footer on every fragment, nor a
-	// cloned one (`send` 0 for both); an `auto` height with no minimum
+	// and slice reach the page's end; an `auto` height with no minimum
 	// (`bl-container-fill`).
-	if send == 0 {
-		return size
-	}
+	// D1548 (B25 leftovers (28) (b)): AND ONE THAT KEEPS ITS END EDGE
+	// (`send` 0): a cloned table, and one repeating its footer, whose
+	// end edge D1420 keeps on every fragment (css-tables-3 6.2). 5.3
+	// fills `leaving room for any margins/borders/padding applied by
+	// box-decoration-break: clone`: the fragment's size already holds
+	// that edge, so filling the room puts it at the fragmentainer's end.
+	// The footer stays right after the last row, the gap after it
+	// (css-tables-3 6.1: `the footer comes right after the last row`).
+	// Local headless Chrome the same, but for the repeated end border,
+	// which it draws on the last fragment only (D1545 decided).
 	return blContainerFill(boxes, facts, model, tokens, box, room, outgoing, 0, 0, size)
 }
 
@@ -12200,7 +12298,7 @@ func blTable(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 		}
 	}
 	var tableSpan int32 = blFlush(links, kidbuf, gridMark, frags, facts, box, isize)
-	var tsize int32 = blTableFill(boxes, facts, model, tokens, box, room, send, outgoing, blTableSize(cursor, ebe, sy, send, outgoing))
+	var tsize int32 = blTableFill(boxes, facts, model, tokens, box, room, outgoing, blTableSize(cursor, ebe, sy, send, outgoing))
 	var tableFragment int32 = blFragment(model, facts, frags, box, isize, tsize, mode, tableSpan, attached, fragment.FrNoBaseline(), fragment.FrNoBaseline(), outgoing)
 	brSet(results, tableFragment, 0, 0, 0)
 	return tableFragment
@@ -13311,6 +13409,14 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 								var topflags int32 = blTopFlags(tokens, boxes, kid)
 								BlTokSet(tokens, boxtree.BxCount(boxes)+2, topflags)
 							}
+							// D1547: AN END RETREAT's child is told so
+							// (`bl-end-pass`).
+							if (blInsideTarget(upto) == k) && (blInsideEnd(upto) == 1) {
+								if (boxtree.BxCount(boxes) + 2) < port.CellsLen(tokens) {
+									var endflags int32 = port.CellsAt(tokens, boxtree.BxCount(boxes)+2) | 128
+									BlTokSet(tokens, boxtree.BxCount(boxes)+2, endflags)
+								}
+							}
 							kidfrag = blKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, kavail, left, -1, kind, mode, dir, qin, qtop)
 							BlTokUndo(tokens, tmark)
 							kstart = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, entryForced)
@@ -13323,6 +13429,7 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 							// fills the room really left instead.
 							if (fragment.FrAt(frags, kidfrag, fragment.FfBreak()) != fragment.FrComplete()) && (ksize == left) {
 								if (left < left0) && (fragment.FrAt(frags, kidfrag, fragment.FfConsumed()) == 0) {
+									blFillDeeper(frags, links, model, brk, kidfrag, left, left0-left)
 									port.CellsSet(frags, (kidfrag*fragment.FrStride())+fragment.FfBlockSize(), left0)
 									ksize = left0
 								}

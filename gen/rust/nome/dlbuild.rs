@@ -3640,6 +3640,17 @@ pub(crate) fn db_canvas_box(lattice: &mut crate::port::Cells, r#box: i32) -> i32
     }
     return 0;
 }
+pub(crate) fn db_canvas_joined(lattice: &mut crate::port::Cells, r#box: i32, strip: i32, extent: i32, along: i32) -> i32 {
+    if along != 1 {
+        return 0;
+    }
+    if strip <= extent {
+        return 0;
+    }
+    // A `fixed` canvas layer is positioned in the page area on every
+    // page and reads no box geometry (`db-fixed-layer`).
+    return db_canvas_box(lattice, r#box);
+}
 pub(crate) fn db_strip_extent(colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, lattice: &mut crate::port::Cells, r#box: i32, isize: i32, bsize: i32, along: i32) -> i32 {
     if along == 1 {
         if db_block_deco(colours, borders, radii, lattice, r#box) == 1 {
@@ -3779,6 +3790,17 @@ pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::p
                         }
                     }
                 }
+                if phase == pa_bg_image() {
+                    if db_canvas_joined(lattice, r#box, strip, extent, along) == 1 {
+                        if saxis == 0 {
+                            x -= offset;
+                            w = strip;
+                        } else {
+                            y -= offset;
+                            h = strip;
+                        }
+                    }
+                }
                 if (resolved == 1) && (target == r#box) {
                     db_fragment_padding(frags, f, r#box, colours);
                 }
@@ -3860,6 +3882,15 @@ pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::p
                 // page area. Only with a page area: margin boxes paint none.
                 if phase == pa_canvas_bg_image() {
                     if aw > 0 {
+                        if db_canvas_joined(lattice, r#box, strip, extent, along) == 1 {
+                            if saxis == 0 {
+                                x -= offset;
+                                w = strip;
+                            } else {
+                                y -= offset;
+                                h = strip;
+                            }
+                        }
                         let tc: i32 = db_lattice(lattice, colours, borders, radii, r#box, x, y, w, h, aw, ah, path, quad, tape);
                         wrote += tc;
                     }

@@ -1,0 +1,19 @@
+D1547/D1548 inventory (remote runs 48254682217 and, on the final tree, 48258663900; base main ed98c7ab): 1,799 inputs,
+1,798 byte-identical, 1 changed, the four hosts agreeing on every PDF, qbalance clean, VERDICT PASS.
+
+test/wpt/css/css-page/body-background-vrl-print.html -- CORRECT (D1547, (28) (f)).
+  Rasterised before/after (24 dpi, a row at three quarters of the page, red channel):
+    before p1: 211 x9 then 255 x8   (lightgray left half, white right half: the body's 90deg gradient
+               positioned on the root's fragment of each page, restarting per page)
+    before p2: the same
+    after  p1: 255 throughout (white; one 233 antialiased pixel at x=0, the edge of the repeated tile)
+    after  p2: 211 throughout (lightgray)
+  The canvas gradient is now positioned on the root joined across its two pages (css-backgrounds-3
+  2.11.2 with css-break-3 5.4.1), its fragments stitched along the block axis -- right to left in
+  vertical-rl, as D1541's strips and local headless Chrome's own vertical-rl blocks are (data/chrome.txt
+  vrldiv) -- so page one is the joined box's right half (white) and page two its left half (lightgray).
+  The test's reference (page one lightgray) is Chrome's root-canvas stitching, left to right, which its own
+  vertical-rl blocks do not follow. Stays a known difference (it was one before, two half-and-half pages);
+  page count, text and every other drawing unchanged.
+
+No other input changed: D1547's (e)/(30) and D1548's table and footnote fills move no corpus input.

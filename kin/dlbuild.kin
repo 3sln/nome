@@ -2941,6 +2941,24 @@
     (if (<= origin -10) (return 1)))
   (return 0))
 
+;; D1547 (B25 leftovers (28) (f)): BUT POSITIONED ON THE BOX JOINED ACROSS
+;; ITS PAGES. css-backgrounds-3 2.11.2 sizes and positions the canvas's images
+;; `relative to the root element as if they were painted for that element
+;; alone`, and css-break-3 5.4.1 paints a `slice`d element as if unbroken: so
+;; a scrolling canvas layer's positioning area is D1541's joined block strip
+;; of its box (the root's, or the body's it came from), while it is still
+;; painted over the whole page area, uncut. They were positioned in each
+;; page's fragment, so a gradient restarted on every page. Local headless
+;; Chrome the same on horizontal pages; on vertical-rl ones Chrome stitches
+;; the root's fragments left to right where its own blocks (and 5.4.1's block
+;; axis) go right to left, and nome follows the block axis.
+(defn ^I32 db-canvas-joined [^Cells lattice ^I32 box ^I32 strip ^I32 extent ^I32 along]
+  (if (!= along 1) (return 0))
+  (if (<= strip extent) (return 0))
+  (comment "A `fixed` canvas layer is positioned in the page area on every")
+  (comment "page and reads no box geometry (`db-fixed-layer`).")
+  (return (db-canvas-box lattice box)))
+
 (defn ^I32 db-strip-extent [^Cells colours ^Cells borders ^Cells radii ^Cells lattice
                             ^I32 box ^I32 isize ^I32 bsize ^I32 along]
   (if (== along 1)
@@ -3055,6 +3073,11 @@
                             (if (== saxis 0)
                               (do (set x (- x offset)) (set w strip))
                               (do (set y (- y offset)) (set h strip))))))
+                    (if (== phase (pa-bg-image))
+                      (if (== (db-canvas-joined lattice box strip extent along) 1)
+                        (if (== saxis 0)
+                          (do (set x (- x offset)) (set w strip))
+                          (do (set y (- y offset)) (set h strip)))))
                     (if (and (== resolved 1) (== target box))
                       (db-fragment-padding frags f box colours))
                     (if (== tagged 1)
@@ -3109,8 +3132,12 @@
                     (comment "page area. Only with a page area: margin boxes paint none.")
                     (if (== phase (pa-canvas-bg-image))
                       (if (> aw 0)
-                        (let [^I32 tc (db-lattice lattice colours borders radii box x y w h aw ah path quad tape)]
-                          (set wrote (+ wrote tc)))))
+                        (do (if (== (db-canvas-joined lattice box strip extent along) 1)
+                              (if (== saxis 0)
+                                (do (set x (- x offset)) (set w strip))
+                                (do (set y (- y offset)) (set h strip))))
+                            (let [^I32 tc (db-lattice lattice colours borders radii box x y w h aw ah path quad tape)]
+                              (set wrote (+ wrote tc))))))
                     (comment "A GROUP'S TWO ENDS (D918), at the box's opacity.")
                     (comment "Both ask the SAME box's placement, so on a page")
                     (comment "the group lands on they pair, and on one it")

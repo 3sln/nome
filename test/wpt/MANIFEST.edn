@@ -177,7 +177,7 @@
    :suite "css-page",
    :expect "fail",
    :reason
-   "B25 (D1399: the vertical-rl root's writing mode is now the page's, css-writing-modes-4 8, and the test prints the reference's 2 pages with the blue and hotpink boxes in place): the canvas background, body's lightgray-white gradient sliced across the root's two vertical fragments, is positioned differently: page one is lightgray only in its middle and page two half lightgray, where the reference's first page is all lightgray and its second all white."}
+   "B25 (D1399: the vertical-rl root's writing mode is now the page's, css-writing-modes-4 8, and the test prints the reference's 2 pages with the blue and hotpink boxes in place): the canvas background, body's lightgray-white gradient, is positioned on the root joined across its two pages since D1547 (css-backgrounds-3 2.11.2 with css-break-3 5.4.1), its fragments stitched along the vertical-rl block axis, right to left (as D1541's strips and Chrome's own vertical-rl blocks are): page one is all white and page two all lightgray, where the reference (Chrome's root stitching, left to right) has page one lightgray and page two white."}
   {:test "css/css-break/abspos-in-clipped-overflow-print.html",
    :suite "css-break",
    :expect "pass"}

@@ -2549,11 +2549,16 @@ inside it, in a page or column with a bounded room, takes the room
 or column's end; a flex row, a flex column and a grid with an `auto` height
 and no minimum do the same (`bl-container-fill`). Not a box that carries a
 size (above), one finished with only a float pending, one cut only inside its
-items' overflow (the parallel flow below), a `wrap-reverse` row, a footnote
-body (its room is the footnote area's cap). A table that broke fills too
-(`bl-table-fill`, D1544), but not one that repeats a footer or is cloned. A
-child an INSIDE upto retreats into is laid out against a room cut short to
-force its break, so one that filled it is lengthened to the room really left.
+items' overflow (the parallel flow below), a `wrap-reverse` row. A footnote
+body that broke fills the footnote area to its cap, the room it was laid out
+against (D1548; a box inside one did already). A table that broke fills too
+(`bl-table-fill`, D1544), and so does one that keeps its end edge on every
+fragment -- a cloned one, and one repeating its footer (D1548), the edge at
+the fragmentainer's end and the footer right after the last row
+(css-tables-3 6.1). A child an INSIDE upto retreats into is laid out against
+a room cut short to force its break, so one that filled it is lengthened to
+the room really left, and each box inside it that broke and ended at its
+content's end with it (`bl-fill-deeper`, D1547).
 And a box does not FINISH where its block-end edge would pass the room
 (D1543, `bl-end-refused`): a walk that took every child, its content ending
 at or above the room and its block-end border and padding below it, breaks
@@ -2576,7 +2581,12 @@ room less the edge), else at the last legal row line where the edge fits; a
 wrapping row's window ends at the last such line. A continuation with no
 earlier point ends past its last item, row or line (`bl-end-only-token`) and
 its next fragment holds its end edge alone (`bl-end-only`); a fresh one is its
-parent's to move whole or slice.
+parent's to move whole or slice -- but a fresh one-line flex ROW no page holds
+with its end edge is split as D1296's row, its items laid out again against
+the room less the edge (D1547, `bl-row-edge-cut`). Inside an END retreat (and
+such a row's items) a box with a definite size and no content left that
+crosses the cut room is not broken inside its slack (D1216) but moves whole,
+a class A break before it (`bl-end-pass`, D1547).
 
 **And the root's margins apply inside the page area** (css-page-3 §3.3, CSS
 2.1 §8.3, D1385). The page fragment is the root's: it is placed at its
@@ -4321,7 +4331,11 @@ of a chain of two or more a block strip: the fragment row's last cell,
 offset counted from the strip's physical top or left (right-to-left block
 flow reversed). `clone` has no strip (every fragment decorated whole), and
 inline-level boxes keep D1169's inline strip. Border images keep their own
-joined slice (D1163).
+joined slice (D1163). The CANVAS's images (the root's, or the body's sent to
+the canvas) are positioned on that joined strip too (D1547, css-backgrounds-3
+2.11.2: `relative to the root element as if they were painted for that
+element alone`) but painted over the whole page area, uncut; a `fixed` one
+stays the page area's on every page (CSS 2.1 14.2.1).
 
 Border images (D1163; CSS Backgrounds 3 §5, formerly §6) resolve raster/SVG
 URLs and gradients in kin. Number/percentage cuts and optional center fill,

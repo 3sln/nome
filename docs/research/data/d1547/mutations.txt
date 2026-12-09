@@ -1,0 +1,29 @@
+D1547/D1548 mutants (scratch mutate.py: each baked into kin, emitted, the vis probe rebuilt and every fixture of
+data/chrome.txt compared with the unmutated tree; RED = a fixture's colour runs or tiles changed; each fixture is an
+engine row's body). M1 never joins the canvas (db-canvas-joined 0); M2 the body's canvas layer (bg-image phase) not
+joined; M3 the root's own (canvas phase) not joined; M4 bl-fill-deeper off; M5 one level only; M6 bl-end-pass never
+read; M7 never set in the block walk; M8 no edge split of a flex row; M9 its items not kept clear of the edge; M10 the
+split also where a later page holds the row; M11 the row's items not told it is an end pass; M12 a table keeping its
+end edge not filled; M13 footnote bodies excluded from the fill again.
+The first M3 (a `fixed` canvas layer joined too) SURVIVED: equivalent, a fixed layer reads no box geometry
+(db-fixed-layer); the check was dropped and M3 replaced. The first M5 SURVIVED: no fixture had three levels; the
+great-grandchild row was added, then RED. Final: 13 of 13 RED.
+
+M1 RED cbody | chtml | cpos
+M2 RED cbody
+M3 SURVIVED 
+M4 RED e1 | e2
+--- after simplification
+M1 RED cbody | chtml | cpos
+M3 RED chtml | cpos
+M5 SURVIVED 
+M6 RED e1 | s1 | s3 | f1 | f5
+--- e3 added
+M5 RED e3
+M7 RED e1 | s1 | s3 | e3
+M8 RED f1 | f2 | f5
+M9 RED f1 | f2 | f5
+M10 RED f4
+M11 RED f1 | f5
+M12 RED t1 | t2 | t3 | t4 | o1
+M13 RED n1

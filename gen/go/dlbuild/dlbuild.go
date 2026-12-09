@@ -3846,6 +3846,18 @@ func dbCanvasBox(lattice *port.Cells, box int32) int32 {
 	return 0
 }
 
+func dbCanvasJoined(lattice *port.Cells, box int32, strip int32, extent int32, along int32) int32 {
+	if along != 1 {
+		return 0
+	}
+	if strip <= extent {
+		return 0
+	}
+	// A `fixed` canvas layer is positioned in the page area on every
+	// page and reads no box geometry (`db-fixed-layer`).
+	return dbCanvasBox(lattice, box)
+}
+
 func dbStripExtent(colours *port.Cells, borders *port.Cells, radii *port.Cells, lattice *port.Cells, box int32, isize int32, bsize int32, along int32) int32 {
 	if along == 1 {
 		if dbBlockDeco(colours, borders, radii, lattice, box) == 1 {
@@ -3989,6 +4001,17 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 						}
 					}
 				}
+				if phase == paint.PaBgImage() {
+					if dbCanvasJoined(lattice, box, strip, extent, along) == 1 {
+						if saxis == 0 {
+							x -= offset
+							w = strip
+						} else {
+							y -= offset
+							h = strip
+						}
+					}
+				}
 				if (resolved == 1) && (target == box) {
 					dbFragmentPadding(frags, f, box, colours)
 				}
@@ -4070,6 +4093,15 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 				// page area. Only with a page area: margin boxes paint none.
 				if phase == paint.PaCanvasBgImage() {
 					if aw > 0 {
+						if dbCanvasJoined(lattice, box, strip, extent, along) == 1 {
+							if saxis == 0 {
+								x -= offset
+								w = strip
+							} else {
+								y -= offset
+								h = strip
+							}
+						}
 						var tc int32 = dbLattice(lattice, colours, borders, radii, box, x, y, w, h, aw, ah, path, quad, tape)
 						wrote += tc
 					}

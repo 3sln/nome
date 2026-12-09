@@ -3158,7 +3158,7 @@ func main() {
         check("D1543 (control) a paragraph with no legal point inside moves whole (orphans 2; Chrome breaks after its first line)",vis(hz,bx,`<div style="height:20px"></div><p class=x style="padding-top:110px">x<br>x</p>`,false),"2 p0 [] p1 [K0,0,25600,640 R0,11520,25600,640]")
         check("D1543 nested: the inner box breaks inside so the outer end border fits",vis(hz,bx+`.i{border-bottom:10px solid blue}`,`<div class=x><div style="height:60px"></div><div class=i><div style="height:60px"></div><div style="height:60px"></div></div></div>`,false),"2 p0 [K0,0,25600,640] p1 [R0,4480,25600,640 B0,3840,25600,640]")
         check("D1543 (control) a paragraph with no legal line where the end border fits, a white-space block before it: the box moves whole, no empty fragment (Chrome breaks it against widows)",vis(hz,bx,`<div style="height:100px"></div><div class=x>`+"\n"+`<p>x<br>x<br>x</p>`+"\n"+`</div>`,false),"2 p0 [] p1 [K0,0,25600,640 R0,6400,25600,640]")
-        check("D1543 nested with no end edge of its own: the inner box's last sized child is cut where the outer end border fits (D1216's slack; Chrome moves it whole: B25 leftovers (30))",vis(hz,bx+`.b{background:blue}.g{background:green}`,`<div class=x><div style="height:70px"></div><div><div class=b style="height:60px"></div><div class=g style="height:60px"></div></div></div>`,false),"2 p0 [K0,0,25600,640 B0,5120,25600,3840 Gr0,8960,25600,3200] p1 [R0,640,25600,640 Gr0,0,25600,640]")
+        check("D1543 nested with no end edge of its own: the inner box's last sized child moves whole for the outer end border (D1547: D1216's slack cut it; Chrome the same)",vis(hz,bx+`.b{background:blue}.g{background:green}`,`<div class=x><div style="height:70px"></div><div><div class=b style="height:60px"></div><div class=g style="height:60px"></div></div></div>`,false),"2 p0 [K0,0,25600,640 B0,5120,25600,3840] p1 [R0,3840,25600,640 Gr0,0,25600,3840]")
         check("D1543 (control) a paragraph alone at a page's top with no legal line where its end border fits is not broken against its orphans",vis(hz,bx,`<p class=x style="padding-top:130px">x<br>x</p>`,false),"2 p0 [K0,0,25600,640] p1 [R0,0,25600,640]")
         check("D1543 (control) a last child that cannot break where the end border fits, only a white-space block before it: the box moves whole, its end border not left alone",vis(hz,bx,`<div style="height:100px"></div><div class=x>`+"\n"+`<div><div style="height:90px;break-inside:avoid"></div></div>`+"\n"+`</div>`,false),"2 p0 [] p1 [K0,0,25600,640 R0,6400,25600,640]")
         check("D1543 a continuation with no earlier point: its end border alone on the next page",vis(hz,bx,`<div class=x><div style="height:190px"></div><div style="height:200px"></div></div>`,false),"3 p0 [K0,0,25600,640] p1 [] p2 [R0,0,25600,640]")
@@ -3173,7 +3173,7 @@ func main() {
         // same); D1543 left its end border past the page's end.
         check("D1543 a flex column's continuation is not sliced again from its start",vis(hz,bx+`.x{display:flex;flex-direction:column}`,`<div class=x>`+e3+`<div style="height:100px;break-inside:avoid"></div>`+e3+`</div>`,false),"3 p0 [K0,0,25600,640] p1 [] p2 [R0,6400,25600,640]")
         check("D1544 (control) a table that finishes is its rows' size",vis(hz,`table{background:yellow;border-spacing:0}td{padding:0;height:30px}`,`<table>`+strings.Repeat(`<tr><td>x</td></tr>`,3)+`</table><div style="height:300px"></div>`,false),"2 p0 [Y0,0,768,5760] p1 []")
-        check("D1544 (control) a table repeating its footer keeps its rows' size (D1420; Chrome fills it too: B25 leftovers (28) (b))",vis(hz,`table{background:yellow;border-spacing:0}td{padding:0;height:30px}`,`<table><tfoot><tr><td>f</td></tr></tfoot>`+strings.Repeat(`<tr><td>x</td></tr>`,8)+`</table>`,false),"2 p0 [Y0,0,768,11520] p1 [Y0,0,768,7680]")
+        check("D1544 a table repeating its footer fills page one too (D1548; Chrome the same)",vis(hz,`table{background:yellow;border-spacing:0}td{padding:0;height:30px}`,`<table><tfoot><tr><td>f</td></tr></tfoot>`+strings.Repeat(`<tr><td>x</td></tr>`,8)+`</table>`,false),"2 p0 [Y0,0,768,12800] p1 [Y0,0,768,7680]")
         // (28) (d): AN OUTLINE IS DRAWN ROUND EACH FRAGMENT. css-ui-4 3.1 asks
         // for `an outline or minimum set of outlines` round a broken element and
         // defines nothing for fragmentainers; local headless Chrome closes it
@@ -3218,7 +3218,7 @@ func main() {
         check("D1545 a flex row's continuation whose item ends at the page's end: its end border alone on the next page",vis(hz,bx+`.x{display:flex}`,`<div class=x><div style="width:50px"><div style="height:190px"></div>`+e3+e3+`</div></div>`,false),"3 p0 [K0,0,25600,640] p1 [] p2 [R0,0,25600,640]")
         check("D1545 a wrapping row breaks before its last line",vis(hz,bx+`.x{display:flex;flex-wrap:wrap}.x>div{width:100%}`,`<div class=x>`+e3+`<div style="height:100px;break-inside:avoid"></div>`+e3+`</div>`,false),"3 p0 [K0,0,25600,640] p1 [] p2 [R0,6400,25600,640]")
         check("D1545 and a fresh one",vis(hz,bx+`.x{display:flex;flex-wrap:wrap}.x>div{width:100%}`,`<div class=x><div style="height:90px"></div>`+e3+`</div>`,false),"2 p0 [K0,0,25600,640] p1 [R0,6400,25600,640]")
-        check("D1545 (control) a fresh one-line row at a page's top is sliced by its parent, as Chrome draws it",vis(hz,bx+`.x{display:flex}`,`<div class=x><div style="width:50px"><div style="height:90px"></div>`+e3+`</div></div>`,false),"2 p0 [K0,0,25600,640] p1 [R0,0,25600,640]")
+        check("D1545 a fresh one-line row at a page's top breaks inside its item for its end border (D1547; Chrome slices it, the end border alone)",vis(hz,bx+`.x{display:flex}`,`<div class=x><div style="width:50px"><div style="height:90px"></div>`+e3+`</div></div>`,false),"2 p0 [K0,0,25600,640] p1 [R0,6400,25600,640]")
         check("D1545 a block with a minimum its content reached breaks before its last child",vis(hz,bx,`<div class=x style="min-height:50px">`+e3+`<div style="height:100px;break-inside:avoid"></div>`+e3+`</div>`,false),"3 p0 [K0,0,25600,640] p1 [] p2 [R0,6400,25600,640]")
         check("D1545 and a fresh one",vis(hz,bx,`<div class=x style="min-height:50px"><div style="height:90px"></div>`+e3+`</div>`,false),"2 p0 [K0,0,25600,640] p1 [R0,6400,25600,640]")
         // D1546 (B25 leftovers (31)): AN ABSOLUTE BOX PLACED ABOVE ITS
@@ -3236,6 +3236,72 @@ func main() {
         check("D1546 under a clipping ancestor over both pages it shows through the ancestor's fragment there",vis(hz,ab+`.s{bottom:0;height:20px}`,`<div style="overflow:hidden"><div style="height:190px"></div><div class=d><div class=s></div></div><p>after</p></div>`,false),"2 p0 [R19200,11520,6400,1280] p1 []")
         check("D1546 (control) under a clipping containing block it stays clipped",vis(hz,ab+`.d{overflow:hidden}.s{bottom:0;height:20px}`,`<div style="height:190px"></div><div class=d><div class=s></div></div><p>after</p>`,false),"2 p0 [] p1 []")
         check("D1546 (control) above the first page there is no page before",vis(hz,ab+`.d{margin:0}.s{top:-10px;height:30px}`,`<div class=d><div class=s></div></div><p>after</p>`,false),"1 p0 [R19200,0,6400,1280]")
+        // D1547 (B25 leftovers (28) (f)): THE CANVAS'S IMAGES ARE POSITIONED
+        // ON THE ROOT JOINED ACROSS ITS PAGES (css-backgrounds-3 2.11.2,
+        // `relative to the root element as if they were painted for that
+        // element alone`, with css-break-3 5.4.1's slice): D1541's strip, and
+        // still painted over the whole page. Each page's tile restarted on the
+        // root's fragment there. `tl` lists each page's tiles: origin x,y and
+        // tile width,height (LU). Local headless Chrome the same (on vertical-rl
+        // pages it stitches the root's fragments left to right, nome on the
+        // block axis as its blocks do).
+        tl:=func(head,body string) string {
+            d:=mustNome(e.Expand(`<!doctype html><style>body{margin:0;font:20px/30px monospace;color:transparent}p{margin:0}`+head+`</style>`+body))
+            mustNome(d.Resolve(e));pr:=mustNome(e.Project(d,hz));all:=[]string{fmt.Sprint(pr.Pages())}
+            for pg:=int32(0);pg<pr.Pages();pg++ {
+                t:=port.NewCells();pr.DisplayList(e,d,pg,t);var out []string
+                for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
+                    if displaylist.DlOp(t,a)==displaylist.DlTile() {out=append(out,fmt.Sprint("T",displaylist.DlTileOx(t,a),",",displaylist.DlTileOy(t,a),",",displaylist.DlTileTw(t,a),",",displaylist.DlTileTh(t,a)))}
+                }
+                all=append(all,fmt.Sprint("p",pg," [",strings.Join(out," "),"]"))
+            }
+            return strings.Join(all," ")
+        }
+        k2:=`<div style="height:150px"></div><div style="height:200px"></div>`
+        check("D1547 the body's gradient on the canvas runs on across the break",tl(`body{background:linear-gradient(yellow 50%,blue 50%)}`,k2),"2 p0 [T0,0,25600,22400] p1 [T0,-12800,25600,22400]")
+        check("D1547 and the root's own",tl(`html{background:linear-gradient(yellow 50%,blue 50%)}`,k2),"2 p0 [T0,0,25600,22400] p1 [T0,-12800,25600,22400]")
+        check("D1547 an image positioned past page one's end is on page two",tl(`html{background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='50' height='50'%3E%3Crect width='50' height='50' fill='blue'/%3E%3C/svg%3E") no-repeat 100px 230px}`,k2),"2 p0 [T6400,14720,3200,3200] p1 [T6400,1920,3200,3200]")
+        check("D1547 (control) a fixed canvas image is the page's on every page (CSS 2.1 14.2.1; Chrome joins it as a scrolling one)",tl(`html{background:linear-gradient(yellow 50%,blue 50%) fixed}`,k2),"2 p0 [T0,0,25600,12800] p1 [T0,0,25600,12800]")
+        check("D1547 (control) a root on one page",tl(`html{background:linear-gradient(yellow 50%,blue 50%)}`,`<div style="height:150px"></div>`),"1 p0 [T0,0,25600,9600]")
+        // D1547 (B25 leftovers (28) (e)): A GRANDCHILD OF AN END RETREAT FILLS
+        // THE ROOM REALLY LEFT (`bl-fill-deeper`), not the room less its
+        // grandparent's end edge; and (30): A SIZED BOX INSIDE AN END RETREAT
+        // MOVES WHOLE (`bl-end-pass`), where D1216 cut its slack. Local
+        // headless Chrome the same on each.
+        check("D1547 a grandchild of a box an END retreat broke fills to the page's end",vis(hz,`.o{background:yellow}.i{background:blue}.j{background:green;margin:0 20px}`,`<div class=o style="border-bottom:10px solid red"><div style="height:50px"></div><div class=i><div class=j><div style="height:60px"></div><div style="height:90px"></div></div></div></div>`,false),"2 p0 [Y0,0,25600,12800 B0,3200,25600,9600 Gr1280,3200,23040,9600] p1 [Y0,0,25600,6400 R0,5760,25600,640 B0,0,25600,5760 Gr1280,0,23040,5760]")
+        check("D1547 and a great-grandchild",vis(hz,`.o{background:yellow}.i{background:blue}.j{background:green;margin:0 20px}.k{background:red;margin:0 20px}`,`<div class=o style="border-bottom:10px solid black"><div style="height:50px"></div><div class=i><div class=j><div class=k><div style="height:60px"></div><div style="height:90px"></div></div></div></div></div>`,false),"2 p0 [Y0,0,25600,12800 B0,3200,25600,9600 Gr1280,3200,23040,9600 R2560,3200,20480,9600] p1 [Y0,0,25600,6400 K0,5760,25600,640 B0,0,25600,5760 Gr1280,0,23040,5760 R2560,0,20480,5760]")
+        check("D1547 and with break-inside:avoid on the last one",vis(hz,`.o{background:yellow}.i{background:blue}.j{background:green;margin:0 20px}`,`<div class=o style="border-bottom:10px solid red"><div style="height:50px"></div><div class=i><div class=j><div style="height:60px"></div><div style="height:90px;break-inside:avoid"></div></div></div></div>`,false),"2 p0 [Y0,0,25600,12800 B0,3200,25600,9600 Gr1280,3200,23040,9600] p1 [Y0,0,25600,6400 R0,5760,25600,640 B0,0,25600,5760 Gr1280,0,23040,5760]")
+        check("D1547 a sized box two levels inside an END retreat moves whole",vis(hz,bx+`.b{background:blue}.g{background:green}`,`<div class=x><div style="height:70px"></div><div><div><div class=b style="height:60px"></div><div class=g style="height:60px"></div></div></div></div>`,false),"2 p0 [K0,0,25600,640 B0,5120,25600,3840] p1 [R0,3840,25600,640 Gr0,0,25600,3840]")
+        check("D1547 (control) one whose content passes the room is cut as D1216 cuts it",vis(hz,bx+`.b{background:blue}.g{background:green}`,`<div class=x><div style="height:70px"></div><div><div class=b style="height:60px"></div><div class=g style="height:65px"></div></div></div>`,false),"2 p0 [K0,0,25600,640 B0,5120,25600,3840 Gr0,8960,25600,3840] p1 [R0,640,25600,640 Gr0,0,25600,320]")
+        // D1547 (B25 leftovers (30)): A FRESH ONE-LINE FLEX ROW WHOSE ITEMS FIT
+        // BUT WHOSE END EDGE DOES NOT, where no page holds it with that edge, is
+        // split as D1296's row: its items break at their last legal point where
+        // the edge fits. Chrome slices it (the end edge alone on the next page),
+        // as nome did; a block's is broken so (D1543, Chrome the same).
+        fx:=bx+`.x{display:flex}.b{background:blue}.g{background:green}`
+        check("D1547 a fresh one-line row's items break before their last children for its end border (Chrome: the end border alone)",vis(hz,fx,`<div class=x><div style="width:50%"><div class=b style="height:90px"></div><div class=g style="height:100px"></div></div><div style="width:50%"><div class=b style="height:50px"></div><div class=g style="height:140px"></div></div></div>`,false),"2 p0 [K0,0,25600,640 B0,640,12800,5760 B12800,640,12800,3200] p1 [R0,8960,25600,640 Gr0,0,12800,6400 Gr12800,0,12800,8960]")
+        check("D1547 and an item's paragraph at its last legal line (Chrome: the end border alone)",vis(hz,fx,`<div class=x><p style="width:50px;padding-top:10px">x<br>x<br>x<br>x<br>x<br>x</p></div>`,false),"2 p0 [K0,0,25600,640] p1 [R0,3840,25600,640]")
+        check("D1547 (control) an item with no legal point: the row sliced by its parent, as Chrome",vis(hz,fx,`<div class=x><div class=g style="width:50px;height:190px;break-inside:avoid"></div></div>`,false),"2 p0 [K0,0,25600,640 Gr0,640,3200,12160] p1 [R0,0,25600,640]")
+        check("D1547 (control) a row a later page holds is moved whole, as Chrome",vis(hz,fx,`<div style="height:20px"></div><div class=x><div style="width:50px"><div style="height:70px"></div>`+e3+`</div></div>`,false),"2 p0 [] p1 [K0,0,25600,640 R0,11520,25600,640]")
+        // D1548 (B25 leftovers (28) (b)): A TABLE THAT KEEPS ITS END EDGE ON
+        // EVERY FRAGMENT FILLS ITS FRAGMENTAINER TOO -- one repeating its footer
+        // (D1420) and a cloned one -- the edge at the foot (css-break-3 5.3),
+        // the footer right after the last row and the gap after it
+        // (css-tables-3 6.1). Local headless Chrome the same but for the
+        // repeated end border (D1545 decided).
+        tf:=`table{width:100%;background:yellow;border-spacing:0}td{padding:0;height:30px}tfoot td{background:blue}`
+        r8:=strings.Repeat(`<tr><td>x</td></tr>`,8)
+        check("D1548 a table repeating its footer fills page one, the footer after its last row",vis(hz,tf,`<table><tfoot><tr><td>f</td></tr></tfoot>`+r8+`</table>`,false),"2 p0 [Y0,0,25600,12800 B0,9600,25600,1920] p1 [Y0,0,25600,7680 B0,5760,25600,1920]")
+        check("D1548 and its repeated end border at the foot",vis(hz,tf+`table{border-bottom:10px solid red}`,`<table><tfoot><tr><td>f</td></tr></tfoot>`+r8+`</table>`,false),"2 p0 [Y0,0,25600,12800 B0,9600,25600,1920 R0,12160,25600,640] p1 [Y0,0,25600,8320 B0,5760,25600,1920 R0,7680,25600,640]")
+        check("D1548 a cloned table's end border at the foot",vis(hz,tf+`table{border-bottom:10px solid red;box-decoration-break:clone}`,`<table>`+r8+`</table>`,false),"2 p0 [Y0,0,25600,12800 R0,12160,25600,640] p1 [Y0,0,25600,4480 R0,3840,25600,640]")
+        check("D1548 and in a column",vis(hz,tf,`<div style="columns:2;column-gap:0;column-fill:auto;height:200px"><table><tfoot><tr><td>f</td></tr></tfoot>`+r8+`</table></div>`,false),"1 p0 [Y0,0,12800,12800 Y12800,0,12800,7680 B0,9600,12800,1920 B12800,5760,12800,1920]")
+        // D1548 (B25 leftovers (28) (c)): A FOOTNOTE BODY THAT BROKE FILLS THE
+        // FOOTNOTE AREA TO ITS CAP (css-break-3 5.3 with the area's
+        // `max-height` as its fragmentainer's end), as a box inside it already
+        // did. No Chrome comparison (Chrome has no `float: footnote`).
+        fn:=`@page{@footnote{max-height:95px;background:red}}.n{float:footnote;background:yellow;orphans:1;widows:1}.n::footnote-call{content:none}.n::footnote-marker{content:none}`
+        check("D1548 a footnote body whose lines broke fills the area to its cap",vis(hz,fn,`<p>a<span class=n>x<br>x<br>x<br>x<br>x<br>x</span></p>`,false),"2 p0 [R0,6720,25600,6080 Y0,6720,25600,6080] p1 [R0,7040,25600,5760 Y0,7040,25600,5760]")
+        check("D1548 (control) as a block inside one did already",vis(hz,fn+`.i{display:block;background:blue;margin:0 20px}`,`<p>a<span class=n><span class=i>x<br>x<br>x<br>x<br>x<br>x</span></span></p>`,false),"2 p0 [R0,6720,25600,6080 Y0,6720,25600,6080 B1280,6720,23040,6080] p1 [R0,7040,25600,5760 Y0,7040,25600,5760 B1280,7040,23040,5760]")
     }
 
     // D1452 (B25, P8.1): (1) A FINISHED ITEM OF A SPLIT ROW IS NOUGHT TALL ON
@@ -7731,7 +7797,9 @@ func main() {
 	areaAbsent := footGeometry(`@page{@footnote{background:lime;border-top:2px solid black;padding:20px;max-height:1px}}`,`<p>a</p><div class=tail></div>`,6400,6400)
 	check("production footnote area: no note means no area or separator",areaAbsent["area"]+areaAbsent["separator-count"]+";"+areaAbsent["tail"],"0;0:0,1280,12800,1280")
 	areaPartial := footGeometry(`@page{@footnote{max-height:80px}}.note{height:auto;orphans:1;widows:2}.short{height:10px;widows:1}`,`<p>a<span class=note>a<br>b<br>c<br>d<br>e<br>f<br>g<br>h<br>i</span>b<span class="note short">M</span></p>`,6400,6400)
-	check("production footnote area: a continuing body ends the accepted reservation prefix",areaPartial["notes"],"0:0,1920,12800,4480 1:0,4480,12800,1280 1:0,5760,12800,640")
+	// D1548: the body that broke after its seventh line (widows 2) fills
+	// the area to its 80px cap (css-break-3 5.3), 70px before.
+	check("production footnote area: a continuing body ends the accepted reservation prefix",areaPartial["notes"],"0:0,1280,12800,5120 1:0,4480,12800,1280 1:0,5760,12800,640")
 	areaNegative := func() (answer map[string]string) {
 		priorPages, hadPages := os.LookupEnv("NOME_LIMIT_PAGES")
 		os.Setenv("NOME_LIMIT_PAGES","32")

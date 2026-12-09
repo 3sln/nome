@@ -1,0 +1,26 @@
+Each fixture (engine rows D1547/D1548 and the corrected D1543/D1544/D1545 rows) on main ed98c7ab against this change (vis probe):
+e1 RED at main
+e2 RED at main
+s1 RED at main
+s2 same at main (control)
+s3 RED at main
+f1 RED at main
+f2 RED at main
+f3 same at main (control)
+f4 same at main (control)
+f5 RED at main
+t1 RED at main
+t2 RED at main
+t3 RED at main
+t4 RED at main
+n1 RED at main
+n2 same at main (control)
+cbody RED at main
+chtml RED at main
+cpos RED at main
+cfixed same at main (control)
+cone same at main (control)
+cdiv same at main (control)
+e3 RED at main
+o1 RED at main
+o2 same at main (control)
