@@ -9,7 +9,7 @@ import (
 )
 
 func FrStride() int32 {
-	return 23
+	return 24
 }
 
 func FlStride() int32 {
@@ -88,6 +88,10 @@ func FfTurnedShift() int32 {
 	return FfBaselineLast()
 }
 
+func FfStripBlock() int32 {
+	return 23
+}
+
 func FrBandSet(frags *port.Cells, frag int32, start int32, size int32) int32 {
 	fragsV := frags.V
 	fragsV[(frag*FrStride())+FfBandStart()] = start
@@ -142,6 +146,13 @@ func FrStrip(frags *port.Cells, frag int32, offset int32, size int32) int32 {
 	fragsV := frags.V
 	fragsV[(frag*FrStride())+FfStripOffset()] = offset
 	fragsV[(frag*FrStride())+FfStripSize()] = size
+	return 0
+}
+
+func FrBlockStrip(frags *port.Cells, frag int32, offset int32, size int32) int32 {
+	fragsV := frags.V
+	FrStrip(frags, frag, offset, size)
+	fragsV[(frag*FrStride())+FfStripBlock()] = 1
 	return 0
 }
 
@@ -278,6 +289,7 @@ func FrPush(frags *port.Cells, box int32, inlineSize int32, blockSize int32, mod
 	port.CellsPush(frags, 0)
 	port.CellsPush(frags, -1)
 	port.CellsPush(frags, mode)
+	port.CellsPush(frags, 0)
 	return row
 }
 

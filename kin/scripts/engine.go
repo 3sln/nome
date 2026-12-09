@@ -612,7 +612,10 @@ func main() {
         forced:=`<div class=b style="height:400px"><div style="height:50px"></div><div style="height:20px;break-before:page"></div></div><div style="height:50px"></div>`
         check("consumed size: a forced break inside fills the page",blue(forced,0),"0,0,25600,12800")
         check("consumed size: and the rest of the size follows it",blue(forced,1)+" "+pages(forced),"0,0,25600,12800 3")
-        check("consumed size: the end border comes after the whole remainder",blue(`<div class=b style="height:400px;border-bottom:10px solid red"><div style="height:300px"></div></div>`,2),"0,0,25600,640")
+        // D1541: a bordered box broken over pages is drawn unbroken and cut
+        // (css-break-3 5.4): this page's blue is the joined 410px box at -400px,
+        // clipped to the fragment, so the 10px that shows is still 0..640.
+        check("consumed size: the end border comes after the whole remainder",blue(`<div class=b style="height:400px;border-bottom:10px solid red"><div style="height:300px"></div></div>`,2),"0,-25600,25600,26240")
     }
 
     // D1216: css-break-3 4.1/5.3 -- a box a fresh page would hold breaks at
@@ -691,11 +694,13 @@ func main() {
         three:=func(style string) string { return `<p class=b style="`+style+`">x<br>x<br>x</p>` }
         mc:=func(body string) string { return `<div style="columns:2;column-gap:0;column-fill:auto;height:100px"><div style="height:40px"></div>`+body+`</div>` }
         av:=mc(three("break-after:avoid")+`<div class=r style="height:50px"></div>`)
-        check("B8 avoid: a refused break at a column's foot breaks inside the paragraph before it",blue(av,0)+" | "+red(av,0),"0,2560,12800,2560 12800,0,12800,1280 | 12800,1280,12800,3200")
+        // D1542: the paragraph that broke fills the rest of its column (css-break-3
+        // 5.3), 60px from 40px; the rows below read the same way (a page's too).
+        check("B8 avoid: a refused break at a column's foot breaks inside the paragraph before it",blue(av,0)+" | "+red(av,0),"0,2560,12800,3840 12800,0,12800,1280 | 12800,1280,12800,3200")
         bv:=mc(three("")+`<div class=r style="height:50px;break-before:avoid"></div>`)
-        check("B8 avoid: break-before avoid on the next block the same",blue(bv,0),"0,2560,12800,2560 12800,0,12800,1280")
+        check("B8 avoid: break-before avoid on the next block the same",blue(bv,0),"0,2560,12800,3840 12800,0,12800,1280")
         check("B8 avoid: with no avoid the paragraph fills column one whole",blue(mc(three("")+`<div class=r style="height:50px"></div>`),0),"0,2560,12800,3840")
-        check("B8 avoid: widows 2 take the latest point they allow",blue(mc(three("break-after:avoid;widows:2")+`<div class=r style="height:50px"></div>`),0),"0,2560,12800,1280 12800,0,12800,2560")
+        check("B8 avoid: widows 2 take the latest point they allow",blue(mc(three("break-after:avoid;widows:2")+`<div class=r style="height:50px"></div>`),0),"0,2560,12800,3840 12800,0,12800,2560")
         check("B8 avoid: orphans and widows 2 leave no legal point inside, so it moves whole",blue(mc(three("break-after:avoid;orphans:2;widows:2")+`<div class=r style="height:50px"></div>`),0),"12800,0,12800,3840")
         check("B8 avoid: break-inside avoid moves it whole",blue(mc(three("break-after:avoid;break-inside:avoid")+`<div class=r style="height:50px"></div>`),0),"12800,0,12800,3840")
         // A block whose one line cannot break and whose bottom padding no
@@ -709,10 +714,10 @@ func main() {
         // `break-after: avoid` (D-B8). With two lines it breaks between
         // them; under orphans and widows 2 it moves to page two whole.
         dv:=func(style string) string { return `<div style="height:150px"></div><div class=b style="break-after:avoid"><p style="`+style+`">x<br>x</p></div><div class=r style="height:50px;break-inside:avoid"></div>` }
-        check("B8 avoid: a block with block children keeps its break-after avoid",blue(dv(""),0)+" | "+blue(dv(""),1)+" | "+red(dv(""),1),"0,9600,25600,1280 | 0,0,25600,1280 | 0,1280,25600,3200")
+        check("B8 avoid: a block with block children keeps its break-after avoid",blue(dv(""),0)+" | "+blue(dv(""),1)+" | "+red(dv(""),1),"0,9600,25600,3200 | 0,0,25600,1280 | 0,1280,25600,3200")
         check("B8 avoid: and moves whole where nothing inside it may break",blue(dv("orphans:2;widows:2"),0)+" | "+blue(dv("orphans:2;widows:2"),1)+" | "+red(dv("orphans:2;widows:2"),1)," | 0,0,25600,2560 | 0,2560,25600,3200")
         pg:=`<div style="height:140px"></div>`+three("break-after:avoid")+`<div class=r style="height:50px"></div>`
-        check("B8 avoid: and on a page",blue(pg,0)+" | "+blue(pg,1)+" | "+red(pg,1),"0,8960,25600,2560 | 0,0,25600,1280 | 0,1280,25600,3200")
+        check("B8 avoid: and on a page",blue(pg,0)+" | "+blue(pg,1)+" | "+red(pg,1),"0,8960,25600,3840 | 0,0,25600,1280 | 0,1280,25600,3200")
         // CD48, css-multicol-1 7.1: the balanced height is the shortest
         // that fits. 40px, the three-line avoid paragraph, 50px and 50px:
         // at 120px column one is 40px and two lines (80px) and column two
@@ -961,7 +966,11 @@ func main() {
         check("overflow flow: the overflow carries on at the next pages' tops",blue(spill,1)+" "+blue(spill,2)+" "+pages(spill),"0,0,25600,12800 0,0,25600,6400 3")
         check("overflow flow: the spent box takes no room there",red(spill,1),"0,0,25600,0")
         spillb:=`<div class=r style="height:100px;border-bottom:10px solid black"><div class=b style="height:500px"></div></div>`
-        check("overflow flow: and draws no second end edge where its overflow ends",red(spillb,0)+" | "+red(spillb,2),"0,0,25600,7040 | 0,0,25600,0")
+        // D1541: the spent fragments draw the box unbroken and cut (css-break-3
+        // 5.4): page three's red is the joined 110px box above the page, clipped to
+        // the nought-tall fragment, so nothing shows, as before; the box whose rest
+        // passes the page below likewise (its 50px and 60px parts of 110px).
+        check("overflow flow: and draws no second end edge where its overflow ends",red(spillb,0)+" | "+red(spillb,2),"0,0,25600,7040 | 0,-7040,25600,7040")
         gap:=`<div class=r style="height:100px"><div style="height:150px"></div><div class=b style="height:200px"></div></div><div class=r style="height:50px"></div>`
         check("overflow flow: an overflowing child crossing the page breaks there",blue(gap,0)+" | "+blue(gap,1),"0,9600,25600,3200 | 0,0,25600,9600")
         nest:=`<div><div class=r style="height:100px"><div class=b style="height:500px"></div></div></div><div class=r style="height:50px"></div>`
@@ -970,8 +979,8 @@ func main() {
         check("overflow flow: so does overflow clip with a height, which is monolithic",pages(`<div style="height:100px;overflow:clip"><div style="height:500px"></div></div>`),"1")
         check("overflow flow: a clipped box that does not fit moves whole",blue(`<div style="height:150px"></div><div class=b style="height:100px;overflow:clip"></div>`,1),"0,0,25600,6400")
         border:=`<div style="height:150px"></div><div class=r style="height:100px;border-bottom:10px solid black"><div class=b style="height:200px"></div></div><div class=r style="height:50px"></div>`
-        check("overflow flow: a box whose rest passes the page fills it first",red(border,0),"0,9600,25600,3200")
-        check("overflow flow: then ends with its border, its overflow beside what follows",red(border,1)+" | "+blue(border,1),"0,0,25600,3840 0,3840,25600,3200 | 0,0,25600,9600")
+        check("overflow flow: a box whose rest passes the page fills it first",red(border,0),"0,9600,25600,7040")
+        check("overflow flow: then ends with its border, its overflow beside what follows",red(border,1)+" | "+blue(border,1),"0,-3200,25600,7040 0,3840,25600,3200 | 0,0,25600,9600")
         cols:=`<div style="columns:4;column-gap:0;column-fill:auto;height:100px;width:400px"><div class=r style="height:50px"></div><div class=r style="height:100px"><div style="height:150px"></div><div class=b style="height:200px"></div></div><div class=r style="height:50px"></div></div>`
         check("overflow flow: in columns, what follows the box stays in column two",red(cols,0),"0,0,6400,3200 0,3200,6400,3200 6400,0,6400,3200 12800,0,6400,0 19200,0,6400,0 6400,3200,6400,3200")
         check("overflow flow: and the overflow takes columns three and four",blue(cols,0),"12800,0,6400,6400 19200,0,6400,6400")
@@ -2197,7 +2206,9 @@ func main() {
         check("D1449 row forced break: inside a nested wrapping row in a row that fits",pg(sp+`<div style="display:flex"><div class=g style="display:flex;flex-wrap:wrap;width:100px"><div style="height:20px;width:100%"></div><div style="height:20px;width:100%;break-before:page"></div></div><div style="width:50px;height:20px"></div></div>`),"p0 [0,1280,6400,1280] p1 [0,0,6400,1280]")
         check("D1449 row forced break: inside a block item",pg(sp+`<div style="display:flex"><div class=g style="width:100px">`+halves+`</div><div style="width:50px;height:20px"></div></div>`),"p0 [0,1280,6400,1280] p1 [0,0,6400,1280]")
         check("D1449 row forced break: inside a nested column item",pg(sp+`<div style="display:flex"><div class=g style="display:flex;flex-direction:column;width:100px">`+halves+`</div><div style="width:50px;height:20px"></div></div>`),"p0 [0,1280,6400,1280] p1 [0,0,6400,1280]")
-        check("D1449 row forced break: the other item is a parallel flow",pg(sp+`<div class=g style="display:flex"><div style="width:100px">`+halves+`</div><div style="width:50px"></div></div>`),"p0 [0,1280,6400,1280 6400,1280,3200,1280] p1 [0,0,6400,1280 6400,0,3200,1280]")
+        // D1542: the row that broke fills page one (css-break-3 5.3) and its items
+        // with it, 180px from 20px; local headless Chrome the same.
+        check("D1449 row forced break: the other item is a parallel flow",pg(sp+`<div class=g style="display:flex"><div style="width:100px">`+halves+`</div><div style="width:50px"></div></div>`),"p0 [0,1280,6400,11520 6400,1280,3200,11520] p1 [0,0,6400,1280 6400,0,3200,1280]")
         check("D1449 row forced break: in a wrapping row's first line",pg(sp+`<div style="display:flex;flex-wrap:wrap;width:100px"><div class=g style="width:100px">`+halves+`</div><div style="width:100px;height:20px;background:blue"></div></div>`),"p0 [0,1280,6400,1280] p1 [0,0,6400,1280 0,1280,6400,1280]")
         check("D1449 row forced break: in a wrapping row's later line",pg(sp+`<div style="display:flex;flex-wrap:wrap;width:100px"><div style="width:100px;height:20px;background:blue"></div><div class=g style="width:100px">`+halves+`</div><div style="width:100px;height:20px;background:blue"></div></div>`),"p0 [0,1280,6400,1280 0,2560,6400,1280] p1 [0,0,6400,1280 0,1280,6400,1280]")
         check("D1449 row forced break: (control) none inside, one page",pg(sp+`<div style="display:flex"><div class=g style="width:100px"><div style="height:20px"></div><div style="height:20px"></div></div><div style="width:50px;height:20px"></div></div>`),"p0 [0,1280,6400,1280 0,2560,6400,1280]")
@@ -3016,6 +3027,111 @@ func main() {
         check("D1540 20px auto in a 150px grid: the auto row takes all 130px of the slack (12.8; it took half)",shots("",`<div style="display:grid;grid-template-columns:100px 100px;height:150px;grid-template-rows:20px auto"><div class=r style="height:20px"></div><div class=b></div><div class=g style="height:20px"></div><div class=b></div></div>`),"1 p0 [R0,0,6400,1280 B6400,0,6400,1280 Gr0,1280,6400,1280 B6400,1280,6400,8320]")
         check("D1540 fit-content(100px) auto auto in a 150px grid: the auto rows share the slack, 65px each",shots("",`<div style="display:grid;grid-template-columns:100px 100px;height:150px;grid-template-rows:fit-content(100px) auto auto"><div class=r style="height:20px"></div><div class=b></div><div class=g style="height:20px"></div><div class=b></div><div class=r style="height:20px"></div><div class=b></div></div>`),"1 p0 [R0,0,6400,1280 B6400,0,6400,1280 Gr0,1280,6400,1280 B6400,1280,6400,4160 R0,5440,6400,1280 B6400,5440,6400,4160]")
         check("D1540 (control) two auto rows in a 150px grid share the slack equally",shots("",`<div style="display:grid;grid-template-columns:100px 100px;height:150px"><div class=r style="height:20px"></div><div class=b></div><div class=g style="height:20px"></div><div class=b></div></div>`),"1 p0 [R0,0,6400,1280 B6400,0,6400,4800 Gr0,4800,6400,1280 B6400,4800,6400,4800]")
+    }
+    // D1541 (B25 leftovers (28)): A BOX BROKEN OVER PAGES IS DRAWN UNBROKEN
+    // AND SLICED (css-break-3 5.4, `box-decoration-break: slice`, the initial
+    // value): its block-start border on its first fragment only, its block-end
+    // border on its last only, its background positioned on the joined strip,
+    // its shadow cut at the break. Paint drew every fragment as a whole box:
+    // both borders on every page (main painted them under the children's
+    // backgrounds, so a plain box showed them only where nothing covered
+    // them). `clone` repeats them (controls), as do boxes that are complete on
+    // every page (a fixed box, a band of a monolithic one). `vis` lists each
+    // fill's VISIBLE part (its bounding box less the clips around it and the
+    // page), K black, R red, B blue, Gr green, Y yellow; LU, 64 a px; 200px
+    // pages. Local headless Chrome the same for every row but the controls
+    // it differs on (marked).
+    {
+        e:=mustNome(nomeapi.New(nomeapi.NewConfig()))
+        hz:=nomeapi.Medium{Inline:25600,FirstRoom:12800,NextRoom:12800,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}
+        vrl:=nomeapi.Medium{Inline:12800,FirstRoom:25600,NextRoom:25600,Mode:wm.WmVerticalRl(),Dir:wm.WmLtr()}
+        vlr:=nomeapi.Medium{Inline:12800,FirstRoom:25600,NextRoom:25600,Mode:wm.WmVerticalLr(),Dir:wm.WmLtr()}
+        vis:=func(med nomeapi.Medium,head,body string,raw bool) string {
+            d:=mustNome(e.Expand(`<!doctype html><style>body{margin:0;font:20px/30px monospace;color:transparent}p{margin:0}`+head+`</style>`+body))
+            mustNome(d.Resolve(e));pr:=mustNome(e.Project(d,med));all:=[]string{fmt.Sprint(pr.Pages())}
+            pw,ph:=med.Inline,med.FirstRoom
+            if med.Mode!=wm.WmHorizontalTb() {pw,ph=med.FirstRoom,med.Inline}
+            box:=func(t *port.Cells,p,n int32) [4]int32 {
+                b:=[4]int32{1<<30,1<<30,-(1<<30),-(1<<30)};rings:=port.CellsAt(t,p);at:=p+1
+                for r:=int32(0);r<rings && at<p+n;r++ {
+                    k:=port.CellsAt(t,at);at++
+                    for i:=int32(0);i<k;i++ {x,y:=port.CellsAt(t,at),port.CellsAt(t,at+1);at+=2;if x<b[0] {b[0]=x};if y<b[1] {b[1]=y};if x>b[2] {b[2]=x};if y>b[3] {b[3]=y}}
+                }
+                return b
+            }
+            for pg:=int32(0);pg<pr.Pages();pg++ {
+                t:=port.NewCells();pr.DisplayList(e,d,pg,t);var out []string
+                stack:=[][4]int32{{0,0,pw,ph}}
+                for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
+                    op:=displaylist.DlOp(t,a)
+                    if op==displaylist.DlClipPush() {
+                        c:=box(t,displaylist.DlClipPathAt(t,a),displaylist.DlClipPathLen(t,a));top:=stack[len(stack)-1]
+                        if top[0]>c[0] {c[0]=top[0]};if top[1]>c[1] {c[1]=top[1]};if top[2]<c[2] {c[2]=top[2]};if top[3]<c[3] {c[3]=top[3]}
+                        stack=append(stack,c);continue
+                    }
+                    if op==displaylist.DlCurveClip() {stack=append(stack,stack[len(stack)-1]);continue}
+                    if op==displaylist.DlClipPop() {if len(stack)>1 {stack=stack[:len(stack)-1]};continue}
+                    if op!=displaylist.DlFill() {continue}
+                    tag:="";c:=displaylist.DlFillColour(t,a)
+                    switch c {case -16776961:tag="B";case -65536:tag="R";case -16744448:tag="Gr";case -16777216:tag="K";case -256:tag="Y";default:continue}
+                    f:=box(t,displaylist.DlFillPathAt(t,a),displaylist.DlFillPathLen(t,a))
+                    if !raw {
+                        top:=stack[len(stack)-1]
+                        if top[0]>f[0] {f[0]=top[0]};if top[1]>f[1] {f[1]=top[1]};if top[2]<f[2] {f[2]=top[2]};if top[3]<f[3] {f[3]=top[3]}
+                        if f[2]<=f[0] || f[3]<=f[1] {continue}
+                    }
+                    out=append(out,fmt.Sprint(tag,f[0],",",f[1],",",f[2]-f[0],",",f[3]-f[1]))
+                }
+                all=append(all,fmt.Sprint("p",pg," [",strings.Join(out," "),"]"))
+            }
+            return strings.Join(all," ")
+        }
+        bx:=`.x{border-top:10px solid black;border-bottom:10px solid red}`
+        k3:=`<div style="height:100px"></div><div style="height:100px"></div><div style="height:100px"></div>`
+        ln:=strings.Repeat(`x<br>`,8)+`x`
+        ln15:=strings.Repeat(`x<br>`,14)+`x`
+        check("D1541 a block broken over two pages: its top border on page one only, its bottom border on page two only",vis(hz,bx,`<div class=x>`+k3+`</div>`,false),"2 p0 [K0,0,25600,640] p1 [R0,7040,25600,640]")
+        check("D1541 and written out as box-decoration-break:slice",vis(hz,bx,`<div class=x style="box-decoration-break:slice">`+k3+`</div>`,false),"2 p0 [K0,0,25600,640] p1 [R0,7040,25600,640]")
+        check("D1541 and over lines, a background on each fragment",vis(hz,bx+`.x{background:yellow}`,`<div class=x>`+ln+`</div>`,false),"2 p0 [Y0,0,25600,12800 K0,0,25600,640] p1 [Y0,0,25600,6400 R0,5760,25600,640]")
+        check("D1541 over three pages: no border on the middle page",vis(hz,bx,`<div class=x>`+ln15+`</div>`,false),"3 p0 [K0,0,25600,640] p1 [] p2 [R0,5760,25600,640]")
+        check("D1541 nested: each box's top on its first page and bottom on its last",vis(hz,bx+`.i{border-top:10px solid blue;border-bottom:10px solid green;margin:0 20px}`,`<div class=x><div class=i>`+ln+`</div></div>`,false),"2 p0 [K0,0,25600,640 B1280,640,23040,640] p1 [R0,6400,25600,640 Gr1280,5760,23040,640]")
+        check("D1541 the left and right borders run on across the break",vis(hz,`.x{border:10px solid black;border-left-color:blue;border-right-color:green;border-bottom-color:red}`,`<div class=x>`+ln+`</div>`,false),"2 p0 [K0,0,25600,640 Gr24960,0,640,12800 B0,0,640,12800] p1 [Gr24960,0,640,6400 R0,5760,25600,640 B0,0,640,6400]")
+        check("D1541 the background is the unbroken box's, cut: page two's starts above the page",vis(hz,bx+`.x{background:yellow;padding:10px 0}`,`<div class=x>`+ln+`</div>`,true),"2 p0 [Y0,0,25600,19840 K0,0,25600,640 R0,19200,25600,640] p1 [Y0,-12800,25600,19840 K0,-12800,25600,640 R0,6400,25600,640]")
+        check("D1541 a box shadow is cut at the break and kept on the other sides",vis(hz,`.x{box-shadow:0 0 0 8px green;margin:25px}`,`<div class=x>`+ln+`</div>`,false),"2 p0 [Gr1088,1088,23424,11712] p1 [Gr1088,0,23424,8192]")
+        check("D1541 and in columns: no shadow below column one's fragment or above column two's",vis(hz,`.x{box-shadow:0 0 0 8px green;margin:0 25px}`,`<div style="columns:2;column-gap:0;height:150px;column-fill:auto"><div class=x>`+ln+`</div></div>`,false),"1 p0 [Gr1088,0,10624,9600 Gr13888,0,10624,8192]")
+        check("D1541 (control) box-decoration-break:clone draws both borders on every fragment",vis(hz,bx,`<div class=x style="box-decoration-break:clone">`+ln+`</div>`,false),"2 p0 [K0,0,25600,640 R0,12160,25600,640] p1 [K0,0,25600,640 R0,6400,25600,640]")
+        check("D1541 a table broken over pages",vis(hz,`table{border-top:10px solid black;border-bottom:10px solid red;border-spacing:0}td{padding:0;height:30px}`,`<table>`+strings.Repeat(`<tr><td>x</td></tr>`,8)+`</table>`,false),"2 p0 [K0,0,768,640] p1 [R0,3840,768,640]")
+        check("D1541 a column flex container",vis(hz,bx+`.x{display:flex;flex-direction:column}`,`<div class=x><div>`+ln+`</div></div>`,false),"2 p0 [K0,0,25600,640] p1 [R0,5760,25600,640]")
+        check("D1541 a grid container",vis(hz,bx+`.x{display:grid}`,`<div class=x><div>`+ln+`</div></div>`,false),"2 p0 [K0,0,25600,640] p1 [R0,5760,25600,640]")
+        check("D1541 a box broken over columns",vis(hz,bx,`<div style="columns:2;column-gap:0;height:180px;column-fill:auto"><div class=x>`+strings.Repeat(`x<br>`,8)+`x</div></div>`,false),"1 p0 [K0,0,12800,640 R12800,7680,12800,640]")
+        check("D1541 vertical-rl: block-start right, block-end left",vis(vrl,`.x{border-right:10px solid black;border-left:10px solid red}`,`<div class=x>`+ln15+`</div>`,false),"2 p0 [K24960,0,640,12800] p1 [R21760,0,640,12800]")
+        check("D1541 vertical-lr: block-start left, block-end right",vis(vlr,`.x{border-left:10px solid black;border-right:10px solid red}`,`<div class=x>`+ln15+`</div>`,false),"2 p0 [K0,0,640,12800] p1 [R3200,0,640,12800]")
+        check("D1541 (control) an inline box over lines keeps its inline slices",vis(hz,`span{border:4px solid black;border-left-color:red;border-right-color:blue}`,`<p style="width:150px">aa <span>bbb ccc ddd eee</span> ff</p>`,false),"1 p0 [K2304,0,5632,235 K2304,1685,5632,256 R2304,0,256,1941 K0,1899,5632,256 B5376,1899,256,1962 K0,3605,5632,256]")
+        check("D1541 (control) a fixed box is whole on every page",vis(hz,bx,`<div class=x style="position:fixed;top:0;height:20px;width:50px"></div>`+strings.Repeat(`x<br>`,9),false),"2 p0 [K0,0,3200,640 R0,1920,3200,640] p1 [K0,0,3200,640 R0,1920,3200,640]")
+        check("D1541 (control) a monolithic box too tall for its page is sliced through its band",vis(hz,bx,`<div class=x style="height:300px;overflow:hidden"></div>`,false),"2 p0 [K0,0,25600,640] p1 [R0,7040,25600,640]")
+        // D1542: A BOX WHOSE CONTENT BROKE FILLS THE REST OF ITS FRAGMENTAINER
+        // (css-break-3 5.3: `its content box extends to fill any remaining
+        // fragmentainer extent (leaving room for any margins/borders/padding
+        // applied by box-decoration-break: clone)`). D1214-D1216 did it for a
+        // box whose definite size or minimum is consumed; one sized by its
+        // content ended where its content stopped, so its background, a
+        // cloned end border and a cut shadow stopped short of the page's end.
+        // Local headless Chrome the same for every row but the table control
+        // (marked).
+        y:=`.x{background:yellow}`
+        check("D1542 a box whose lines broke fills page one: its background to the page's end",vis(hz,y,`<div style="height:50px"></div><p class=x style="widows:3;orphans:1">`+strings.Repeat(`x<br>`,6)+`x</p>`,false),"2 p0 [Y0,3200,25600,9600] p1 [Y0,0,25600,5760]")
+        check("D1542 and a forced break inside it",vis(hz,y,`<div class=x>a<div style="break-before:page">b</div></div>`,false),"2 p0 [Y0,0,25600,12800] p1 [Y0,0,25600,1920]")
+        check("D1542 a cloned box's end border lands at the page's end",vis(hz,bx+y+`.x{line-height:40px;box-decoration-break:clone}`,`<div class=x>`+strings.Repeat(`x<br>`,6)+`x</div>`,false),"2 p0 [Y0,0,25600,12800 K0,0,25600,640 R0,12160,25600,640] p1 [Y0,0,25600,8960 K0,0,25600,640 R0,8320,25600,640]")
+        check("D1542 a box and the box around it both fill",vis(hz,`.o{background:yellow}.i{background:green;margin:0 20px;line-height:35px}`,`<div class=o><div class=i>`+strings.Repeat(`x<br>`,6)+`x</div></div>`,false),"2 p0 [Y0,0,25600,12800 Gr1280,0,23040,12800] p1 [Y0,0,25600,4480 Gr1280,0,23040,4480]")
+        check("D1542 a box broken over columns fills its column",vis(hz,bx+y,`<div style="columns:2;column-gap:0;height:180px;column-fill:auto"><div class=x>`+strings.Repeat(`x<br>`,8)+`x</div></div>`,false),"1 p0 [Y0,0,12800,11520 Y12800,0,12800,8320 K0,0,12800,640 R12800,7680,12800,640]")
+        check("D1542 vertical-rl: the first fragment fills to the page's left",vis(vrl,y+`.x{line-height:35px}`,`<div class=x>`+strings.Repeat(`x<br>`,14)+`x</div>`,false),"2 p0 [Y0,0,25600,12800] p1 [Y16640,0,8960,12800]")
+        check("D1542 a wrapping flex row that broke fills page one (WPT multi-line-row-flex-fragmentation-081a)",vis(hz,y,`<div class=x style="display:flex;flex-wrap:wrap"><div style="width:50%;height:30px"></div><div style="width:50%;height:30px"></div><div style="width:50%;height:30px;break-before:page"></div><div style="width:50%;height:30px"></div></div>`,false),"2 p0 [Y0,0,25600,12800] p1 [Y0,0,25600,1920]")
+        check("D1542 a column flex container a forced break splits fills (WPT single-line-column-flex-fragmentation-068a)",vis(hz,y,`<div class=x style="display:flex;flex-direction:column"><div style="height:30px"></div><div style="height:30px;break-before:page"></div></div>`,false),"2 p0 [Y0,0,25600,12800] p1 [Y0,0,25600,1920]")
+        check("D1542 a grid broken between its rows fills",vis(hz,y,`<div class=x style="display:grid"><div style="height:80px"></div><div style="height:80px"></div><div style="height:80px"></div></div>`,false),"2 p0 [Y0,0,25600,12800] p1 [Y0,0,25600,5120]")
+        check("D1542 (control) a wrap-reverse row is its content's size",vis(hz,y,`<div class=x style="display:flex;flex-wrap:wrap-reverse"><div style="width:50%;height:30px"></div><div style="width:50%;height:30px"></div><div style="width:50%;height:30px;break-before:page"></div><div style="width:50%;height:30px"></div></div>`,false),"2 p0 [Y0,0,25600,1920] p1 [Y0,0,25600,1920]")
+        check("D1542 (control) a box that finishes on its page is its content's size",vis(hz,y,`<div class=x>x<br>x</div><div style="height:300px"></div>`,false),"2 p0 [Y0,0,25600,3840] p1 []")
+        check("D1542 (control) a definite-height box carries its size as D1214 does",vis(hz,y,`<div style="height:50px"></div><div class=x style="height:300px"></div>`,false),"2 p0 [Y0,3200,25600,9600] p1 [Y0,0,25600,9600]")
+        check("D1542 (control) a table's fragment is its rows' (Chrome fills it: B25 leftovers (28) (a))",vis(hz,`table{background:yellow;border-spacing:0}td{padding:0;height:30px}`,`<table>`+strings.Repeat(`<tr><td>x</td></tr>`,8)+`</table>`,false),"2 p0 [Y0,0,768,11520] p1 [Y0,0,768,3840]")
     }
 
     // D1452 (B25, P8.1): (1) A FINISHED ITEM OF A SPLIT ROW IS NOUGHT TALL ON
@@ -6453,6 +6569,21 @@ func main() {
 		fmt.Sprint(port.CellsAt(tapeV, vAt+7)-port.CellsAt(tapeV, vAt+3)),
 		"6400")
 
+	// D1541: THE BORDERED BOXES BELOW ARE 100px TALL PLUS THEIR BORDERS, more
+	// than `dl`'s 100px page, so each broke and its block-end border is (rightly)
+	// on page 1 now (css-break-3 5.4). They are about one whole box's bands, so
+	// they take a 200px page and stay whole on page 0, as they were read.
+	dlWhole := func(html string, page int32) (*port.Cells, *nomeapi.Projection) {
+		g := mustNome(nomeapi.New(nomeapi.NewConfig()))
+		doc := mustNome(g.Expand(html))
+		pr := mustNome(g.Project(doc, nomeapi.Medium{
+			Inline: 12800, FirstRoom: 12800, NextRoom: 12800,
+			Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr(),
+		}))
+		tape := port.NewCells()
+		pr.DisplayList(g, doc, page, tape)
+		return tape, pr
+	}
 	// AND BORDERS, which is the second phase the producer answers and the first
 	// whose geometry is not a rectangle. `nome.border` has answered the four
 	// bands since D406; what was missing was the caller and the arena.
@@ -6461,7 +6592,7 @@ func main() {
 		`border-top:1px solid #ff0000;border-right:2px solid #00ff00;` +
 		`border-bottom:3px solid #0000ff;border-left:4px solid #ffffff}` +
 		`</style></head><body><p>a</p></body></html>`
-	tapeBd, _ := dl(bdHTML, 0)
+	tapeBd, _ := dlWhole(bdHTML, 0)
 	check("a border becomes four bands", fmt.Sprint(displaylist.DlCount(tapeBd)),
 		"4")
 	check("and the tape walks", fmt.Sprint(displaylist.DlWalkable(tapeBd)), "1")
@@ -6492,7 +6623,7 @@ func main() {
 	// with no colour named takes the element's own `color` -- which is the row
 	// that says the host resolves it rather than reporting none. A border that
 	// did not would be a border that almost never painted.
-	tapeCur, _ := dl(`<html><head><style>body{margin:0;display:contents}`+
+	tapeCur, _ := dlWhole(`<html><head><style>body{margin:0;display:contents}`+
 		`p{height:100px;margin:0;color:#00ff00;border:1px solid}`+
 		`</style></head><body><p>a</p></body></html>`, 0)
 	check("and a border with no colour takes the element's own",
@@ -6501,21 +6632,21 @@ func main() {
 	// AND A STYLE OF `none` PAINTS NOTHING, which is §3.2's used width of nought
 	// -- and `border-width` defaults to `medium`, so a `border-color` alone is
 	// not a border.
-	tapeNoStyle, _ := dl(`<html><head><style>body{margin:0;display:contents}`+
+	tapeNoStyle, _ := dlWhole(`<html><head><style>body{margin:0;display:contents}`+
 		`p{height:100px;margin:0;border-color:#ff0000}`+
 		`</style></head><body><p>a</p></body></html>`, 0)
 	check("and a border with no style paints nothing",
 		fmt.Sprint(displaylist.DlCount(tapeNoStyle)), "0")
 	// AND A STYLE WITH NO WIDTH IS `medium`, 3px (D920) -- the commonest
 	// border there is, and until then it painted nothing.
-	tapeMedium, _ := dl(`<html><head><style>body{margin:0;display:contents}`+
+	tapeMedium, _ := dlWhole(`<html><head><style>body{margin:0;display:contents}`+
 		`p{height:100px;width:200px;margin:0;border:solid #ff0000}`+
 		`</style></head><body><p>a</p></body></html>`, 0)
 	// AND THE STYLES WITH PARTS (D921): a `double` side is two lines, a
 	// `groove` two halves in two shades, an `inset` one band in the dark shade
 	// on top. Only `dotted` and `dashed` are still not walked.
 	bordered := func(style string) *port.Cells {
-		t, _ := dl(`<html><head><style>body{margin:0;display:contents}`+
+		t, _ := dlWhole(`<html><head><style>body{margin:0;display:contents}`+
 			`p{height:100px;width:200px;margin:0;border:6px `+style+` #804020}`+
 			`</style></head><body><p>a</p></body></html>`, 0)
 		return t
@@ -6527,15 +6658,16 @@ func main() {
 	// its marks, and the unclip. The box is 212px by 112px at 6px: dashes of
 	// 12px, twelve across and seven down; dots of 6px, eighteen and ten.
 	// D1214: the 112px box is taller than `dl`'s 100px page, so page one
-	// holds its first 100px fragment (css-break-3 4.4) rather than the whole
-	// box overflowing: each vertical side is 12px shorter, one dash or one
-	// dot fewer a side.
+	// held its first 100px fragment (css-break-3 4.4): each vertical side 12px
+	// shorter, one dash or one dot fewer a side (44 and 62). D1541: on
+	// `dlWhole`'s 200px page the box is whole again, as D922 counted it:
+	// 2x12 + 2x7 dashes and 2x18 + 2x10 dots, and a clip and an unclip a side.
 	dsh, dtt := bordered("dashed"), bordered("dotted")
 	check("a dashed border is four runs of dashes in their bands",
 		fmt.Sprint(displaylist.DlCount(dsh), displaylist.DlOp(dsh, 0) == displaylist.DlClipPush()),
-		"44 true")
+		"46 true")
 	check("and a dotted one four runs of round dots",
-		fmt.Sprint(displaylist.DlCount(dtt)), "62")
+		fmt.Sprint(displaylist.DlCount(dtt)), "64")
 	check("and an inset border is four bands, dark on top and lit below",
 		fmt.Sprint(displaylist.DlCount(ins), displaylist.DlFillColour(ins, 0),
 			displaylist.DlFillColour(ins, displaylist.DlNext(ins, displaylist.DlNext(ins, 0)))),
@@ -6545,7 +6677,7 @@ func main() {
 	// 10px radius is 640 units from the corner, `/` sets the vertical radius
 	// apart from the horizontal, and a percentage is of the side it runs along.
 	roundTape := func(css string) *port.Cells {
-		t, _ := dl(`<html><head><style>body{margin:0;display:contents}`+
+		t, _ := dlWhole(`<html><head><style>body{margin:0;display:contents}`+
 			`p{height:100px;width:200px;margin:0;background:#00ff00;`+css+`}`+
 			`</style></head><body><p>a</p></body></html>`, 0)
 		return t
@@ -6581,7 +6713,7 @@ func main() {
 	// `border-left-width: 20px` that survived its `border-left-style: none` would
 	// pull the top band's inner edge 1280 units in from a corner that has nothing
 	// there. A surviving mutation asked for this row by name.
-	tapeMitre, _ := dl(`<html><head><style>body{margin:0;display:contents}`+
+	tapeMitre, _ := dlWhole(`<html><head><style>body{margin:0;display:contents}`+
 		`p{height:100px;width:200px;margin:0;border-top:10px solid #ff0000;`+
 		`border-left-width:20px;border-left-style:none}`+
 		`</style></head><body><p>a</p></body></html>`, 0)
@@ -6593,7 +6725,7 @@ func main() {
 	// AND A `dashed` SIDE IS A RUN AND A `solid` ONE BESIDE IT STILL A BAND
 	// (D922): three dashed sides and a solid left are three clipped runs and,
 	// last, one fill.
-	tapeDash, _ := dl(`<html><head><style>body{margin:0;display:contents}`+
+	tapeDash, _ := dlWhole(`<html><head><style>body{margin:0;display:contents}`+
 		`p{height:100px;margin:0;border:1px dashed #ff0000;`+
 		`border-left-style:solid}`+
 		`</style></head><body><p>a</p></body></html>`, 0)
@@ -6607,7 +6739,7 @@ func main() {
 	// AND A BACKGROUND AND A BORDER ARE BOTH PAINTED, IN THAT ORDER, which is
 	// Appendix E's step 2 before its step 4 -- and the row that says the two
 	// phases share one walk rather than being two producers.
-	tapeBoth, _ := dl(`<html><head><style>body{margin:0;display:contents}`+
+	tapeBoth, _ := dlWhole(`<html><head><style>body{margin:0;display:contents}`+
 		`p{height:100px;margin:0;background-color:#ff0000;`+
 		`border:1px solid #0000ff}`+
 		`</style></head><body><p>a</p></body></html>`, 0)
@@ -6948,7 +7080,8 @@ func main() {
 		// A clamped container across a page break: two lines on the first
 		// page, the third and its ellipsis on the second, and nothing after it
 		// takes a page.
-		check("line-clamp tree: a clamped container across a page break",treeProbe("line-clamp:3",`<p>AA AA</p><p>AA AA</p>`,2400),"pages=2 | h=2288 A=4 dots=0 dot=0,0 blue=0 lime=-1 | h=1144 A=2 dots=1 dot=1442,927 blue=0 lime=1144")
+		// D1542: the container that broke fills the 2400 room (css-break-3 5.3).
+		check("line-clamp tree: a clamped container across a page break",treeProbe("line-clamp:3",`<p>AA AA</p><p>AA AA</p>`,2400),"pages=2 | h=2400 A=4 dots=0 dot=0,0 blue=0 lime=-1 | h=1144 A=2 dots=1 dot=1442,927 blue=0 lime=1144")
 	}
 
 	// D1435: css-overflow-4 5.1/5.1.1, 4.2 and 5.3.1. `line-clamp` and
@@ -8207,11 +8340,16 @@ func main() {
     check("fixed background: a body's propagates to the canvas, painted outside the body box",b6Pages(fixedBody,2,[2]int{4,4},[2]int{15,4}),"red blue")
     // A 250px div over three 100px pages: its third fragment is 50px tall.
     // Centred and fixed, the picture is at the page area's centre (y 45..55,
-    // clipped to the fragment at 50); scrolling, at the fragment's (20..30).
+    // clipped to the fragment at 50); scrolling, at the joined box's (D1541).
     fixedDiv:=b6Render(`div{background:url(o1.jpg) no-repeat center fixed}`,b6Tall,nil)
     check("fixed background: an element's is page-anchored on each page it is on",b6Pages(fixedDiv,2,[2]int{95,50})+" | "+b6Pages(fixedDiv,3,[2]int{95,47},[2]int{95,25}),"red | red lime")
     scrollDiv:=b6Render(`div{background:url(o1.jpg) no-repeat center}`,b6Tall,nil)
-    check("fixed background: control, a scrolling one is anchored in each fragment",b6Pages(scrollDiv,3,[2]int{95,47},[2]int{95,25}),"lime red")
+    // D1541: a scrolling one is positioned in the box drawn unbroken
+    // (css-break-3 5.4.1, `slice`), not in each fragment: centred in the
+    // joined 250px, 125px down, so y 20..30 on page two and none on page
+    // three (it was centred in each fragment, page three's at 20..30; local
+    // headless Chrome the same as now).
+    check("fixed background: control, a scrolling one is anchored in the joined box (D1541)",b6Pages(scrollDiv,2,[2]int{95,25},[2]int{95,47})+" | "+b6Pages(scrollDiv,3,[2]int{95,25},[2]int{95,47}),"red lime | lime lime")
     fixedClip:=b6Render(`div.c{margin-left:50px;height:60px;background:url(o1.jpg) no-repeat 0 0 fixed}`,`<div class=c></div>`,nil)
     check("fixed background: an element's picture is painted only in its own box",b6Pages(fixedClip,1,[2]int{4,4},[2]int{55,4}),"lime lime")
     fixedPage:=b6Render(`@page{margin:10px 20px 30px 40px;background:url(o1.jpg) no-repeat 0 0 fixed}html{background:none}`,`<p>a</p>`,nil)

@@ -1,0 +1,81 @@
+D1541/D1542 inventory (remote run 48211698591, base main fb94942f): 1,799 inputs, 1,756 byte-identical,
+43 changed, the four hosts agree on every PDF, same page count everywhere. Every changed input rasterised
+before/after (pdftoppm 36 dpi, ImageMagick AE with 1% fuzz, the difference's bounding box WxH+X+Y in pixels
+of a page that many tall), the distinct kinds looked at side by side at 40-288 dpi, local headless Chrome
+beside the ones it can render the same way. Every change is classified CORRECT.
+
+KINDS
+(A) D1541, slice: a bordered (or rounded) box broken over pages no longer draws its block-end border at the
+    foot of a fragment that stopped, nor its block-start border at the top of a continuation; its sides run on.
+    Seen: css-values-4 p54-p66 (a rounded 1px algorithm frame over five pages: before closed on every page,
+    after open at each break, as Chrome), doc.html p6/p7 ("border-box origin"/"content-box clip" boxes),
+    certificate-award p1 (the frame a sliver past page one: before closed at the foot, after open with its
+    sides to the foot -- local Chrome the same), acceptance overflowinput/fragments (the blue rounded box: no
+    bottom border or rounded corners at the cut, as css-break-3 5.4 says), the textcomplete tall-* boxes
+    (a bordered overflow:hidden box and a table's cells broken over five pages), css2-visudet's containing-
+    block tables (closed at the page foot before), css-writing-modes-4 p4/p5 (the bordered figure).
+(B) D1542, 5.3: a box whose content broke now fills the rest of its page: a W3C specification's grey
+    "TESTS"/example/note box (css-shapes-1 p21 seen: its background now reaches the page foot, Chrome the
+    same), the books' blockquote-like left border running to the foot (book/48 p223 seen at 288 dpi), and
+    the bottom few pixels of the spec pages listed below. Two inputs (css-masking-1, filter-effects-2) are
+    raster-identical at 100 dpi: a broken box's fill now reaches the page foot (filter-effects-2 0.14pt further,
+    css-masking-1 9.6pt further) where nothing of it shows (white on white, or under later content).
+(C) WPT pairs that change together and still PASS (test and reference both broken boxes, both now sliced
+    and filled): css-break flexbox 081/081a, 082/082a, 065/065-ref, 068/068a, table-fragmentation-001a and
+    its reference. overflowing-block-print stays a KNOWN-DIFFERENCE but is closer: its page 1 is now
+    identical to the reference (AE 0, was 1752 at 48 dpi), pages 2-3 one orange line apart (was 3586/1834);
+    MANIFEST reason updated. body-background-vrl-print stays a KNOWN-DIFFERENCE: the root's fragment now
+    fills page one (5.3), so the canvas gradient positioned in it spans the page as on page two; Chrome
+    joins the canvas across the pages (page one lightgray, page two white) -- B25 leftovers (28) (f).
+
+PER INPUT (pages before->after, then each differing page: AE pixels [bbox page-height])
+
+(B) book/192.pdf pages 1536->1536 p223:3[0x309+0+307 310] p237:6[0x309+0+304 310] p285:10[0x309+0+300 310] p461:10[0x309+0+300 310] p717:3[0x309+0+307 310] p887:7[0x309+0+303 310] p925:8[0x309+0+302 310] p1076:10[0x309+0+300 310] p1281:9[0x309+0+301 310] p1282:5[0x309+0+305 310] p1367:3[0x309+0+307 310] p1452:6[0x309+0+304 310] p1479:3[0x309+0+307 310] p1535:2[0x309+0+308 310]
+(B) book/48.pdf pages 384->384 p223:3[0x309+0+307 310] p237:6[0x309+0+304 310] p285:10[0x309+0+300 310]
+(B) book/96.pdf pages 768->768 p223:3[0x309+0+307 310] p237:6[0x309+0+304 310] p285:10[0x309+0+300 310] p461:10[0x309+0+300 310] p717:3[0x309+0+307 310]
+(A) test/acceptance/overflowinput/fragments.html.pdf pages 2->2 p1:15[43x5+0+33 38] p2:14[43x5+0+0 38]
+(A/B) test/bookmark/css-content-3.html.pdf pages 37->37 p11:932[233x4+3+306 310] p21:1398[233x6+3+303 310] p23:932[233x4+3+305 310]
+(A) test/chromediff/certificate-award.html.pdf pages 2->2 p1:722[361x2+18+287 306] p2:6[360x1+18+18 306]
+(A/B) test/clip/css-masking-1.html.pdf pages 64->64 RASTER-IDENTICAL
+(A/B) test/clip/css-shapes-1.html.pdf pages 48->48 p21:699[233x3+3+307 310] p23:843[233x4+3+306 310] p25:466[233x2+3+308 310] p27:233[233x1+3+309 310] p28:932[233x4+3+306 310] p29:932[233x4+3+306 310] p30:932[233x4+3+306 310] p31:932[233x4+3+306 310] p32:932[233x4+3+306 310] p33:932[233x4+3+306 310]
+(A/B) test/clip/filter-effects-1.html.pdf pages 149->149 p23:699[233x3+3+306 310] p26:1165[233x5+3+304 310] p30:233[233x1+3+308 310] p36:1398[233x6+3+303 310] p41:233[233x1+3+308 310] p42:699[233x3+3+306 310] p43:699[233x3+3+306 310] p73:932[233x4+3+305 310] p81:233[233x1+3+308 310] p82:699[233x3+3+306 310] p83:699[233x3+3+306 310] p84:699[233x3+3+306 310] p87:932[233x4+3+305 310] p94:466[233x2+3+307 310] p95:1631[233x7+3+302 310] p101:82[86x1+85+298 310] p105:89[93x1+85+299 310]
+(A/B) test/counters/css-lists-3-ed.html.pdf pages 40->40 p11:699[233x3+3+306 310] p25:1165[233x5+3+304 310]
+(A/B) test/counters/css-lists-3.html.pdf pages 38->38 p3:699[233x3+3+306 310] p5:699[233x3+3+306 310] p11:699[233x3+3+306 310] p16:1165[233x5+3+304 310] p17:1398[233x6+3+303 310]
+(A) test/driver/render/doc.html.pdf pages 11->11 p6:114[49x9+24+326 350] p7:101[49x15+18+15 350]
+(A/B) test/firstletter/css-pseudo-4.html.pdf pages 40->40 p23:1165[233x5+3+304 310] p39:466[233x2+3+307 310]
+(A/B) test/flex/css-flexbox-1.html.pdf pages 120->120 p6:1165[233x5+3+304 310] p10:343[218x2+18+308 310] p11:872[218x4+18+306 310] p12:872[218x4+18+306 310] p13:233[233x1+3+309 310] p15:1398[233x6+3+304 310] p18:329[233x2+3+308 310] p21:233[233x1+3+308 310] p23:1165[233x5+3+305 310] p24:932[233x4+3+306 310] p25:932[233x4+3+306 310] p27:325[218x2+18+308 310] p28:654[218x3+18+307 310] p29:1481[233x7+3+303 310] p30:1165[233x5+3+305 310] p31:610[233x3+3+307 310] p32:932[233x4+3+306 310] p38:872[218x4+18+306 310] p39:1308[218x6+18+304 310] p40:218[218x1+18+309 310] p43:1316[233x6+3+304 310] p44:699[233x3+3+307 310] p45:699[233x3+3+307 310] p47:869[233x4+3+306 310] p49:1261[233x6+3+304 310] p52:300[233x2+3+308 310] p53:932[233x4+3+306 310] p54:1165[233x5+3+305 310] p58:828[233x4+3+306 310] p60:805[233x4+3+306 310] p61:466[233x2+3+308 310] p71:466[233x2+3+308 310] p72:932[233x4+3+306 310] p105:699[233x3+3+307 310] p106:1313[233x6+3+304 310]
+(A/B) test/gradient/css-images-4.html.pdf pages 65->65 p7:554[233x3+3+307 310] p17:872[218x4+18+305 310] p18:436[218x2+18+307 310] p19:233[233x1+3+308 310] p23:699[233x3+3+307 310] p28:699[233x3+3+307 310] p30:233[233x1+3+308 310] p35:233[233x1+3+309 310] p37:1631[233x7+3+303 310] p42:233[233x1+3+309 310] p43:932[233x4+3+306 310] p44:932[233x4+3+306 310]
+(A/B) test/grid/css-grid-2.html.pdf pages 99->99 p6:233[233x1+3+308 310] p8:1398[233x6+3+303 310] p16:932[233x4+3+305 310]
+(A) test/linebox/css2-visudet.html.pdf pages 21->21 p3:253[127x2+3+305 310] p4:251[127x2+3+0 310]
+(A) test/mathfn/css-values-4.html.pdf pages 90->90 p33:233[233x1+3+308 310] p52:598[233x3+3+306 310] p54:222[240x7+0+303 310] p55:243[240x1+0+1 310] p58:490[240x7+0+303 310] p59:733[240x309+0+1 310] p60:732[240x309+0+1 310] p61:489[240x309+0+1 310] p62:243[240x1+0+1 310] p63:216[240x8+0+302 310] p64:494[240x309+0+1 310] p65:495[240x309+0+1 310] p66:243[240x1+0+1 310]
+(A/B) test/paint/css-contain-2.html.pdf pages 35->35 p5:932[233x4+3+305 310] p7:2330[233x10+3+299 310] p9:1090[218x5+18+304 310] p23:699[233x3+3+306 310]
+(A/B) test/paint/css-contain-3.html.pdf pages 30->30 p11:932[233x4+3+305 310] p13:1165[233x5+3+304 310]
+(A/B) test/paint/css-position-3.html.pdf pages 39->39 p7:466[233x2+3+307 310] p24:1165[233x5+3+304 310]
+(A/B) test/paint/filter-effects-2.html.pdf pages 15->15 RASTER-IDENTICAL
+(A/B) test/png/png-3.html.pdf pages 122->122 p87:1165[233x5+3+304 310] p94:466[233x2+3+307 310] p95:2330[233x10+3+299 310] p111:233[233x1+3+308 310]
+(A) test/sizing/css2-visudet.html.pdf pages 21->21 p3:253[127x2+3+305 310] p4:251[127x2+3+0 310]
+(A/B) test/surface/compositing-1.html.pdf pages 36->36 p7:233[233x1+3+309 310] p10:1165[233x5+3+305 310]
+(A) test/textcomplete/tall-overflow-hidden.html.pdf pages 5->5 p1:1142[168x239+21+38 298] p2:1342[168x256+21+21 298] p3:3171[168x256+21+21 298] p4:2338[168x256+21+21 298] p5:370[168x19+21+21 298]
+(A) test/textcomplete/tall-table-row-between.html.pdf pages 5->5 p1:334[168x2+21+275 298] p2:485[168x246+21+31 298] p3:485[168x246+21+31 298] p4:485[168x246+21+31 298] p5:151[151x1+36+31 298]
+(A/B) test/transform/css-transforms-1.html.pdf pages 44->44 p9:1398[233x6+3+303 310] p14:1398[233x6+3+303 310]
+(A) test/wm/css-writing-modes-4.html.pdf pages 64->64 p4:196[98x147+133+163 310] p5:193[97x117+133+6 310]
+(A/B) test/woff/woff1.html.pdf pages 28->28 p10:406[203x2+18+307 310] p20:699[233x3+3+306 310] p22:932[233x4+3+305 310]
+(C) test/wpt/css/css-break/flexbox/multi-line-row-flex-fragmentation-081-print-ref.html.pdf pages 2->2 p1:1921[145x50+18+40 108] p2:1121[145x10+18+18 108]
+(C) test/wpt/css/css-break/flexbox/multi-line-row-flex-fragmentation-081a-print.html.pdf pages 2->2 p1:1921[145x50+18+40 108] p2:1121[145x10+18+18 108]
+(C) test/wpt/css/css-break/flexbox/multi-line-row-flex-fragmentation-082-print-ref.html.pdf pages 2->2 p1:1471[145x34+18+56 108] p2:991[145x10+18+18 108]
+(C) test/wpt/css/css-break/flexbox/multi-line-row-flex-fragmentation-082a-print.html.pdf pages 2->2 p1:1471[145x34+18+56 108] p2:991[145x10+18+18 108]
+(C) test/wpt/css/css-break/flexbox/single-line-column-flex-fragmentation-065-print-ref.html.pdf pages 2->2 p1:1136[145x10+18+81 108] p2:1262[145x55+18+18 108]
+(C) test/wpt/css/css-break/flexbox/single-line-column-flex-fragmentation-065-print.html.pdf pages 2->2 p1:1136[145x10+18+81 108] p2:1262[145x55+18+18 108]
+(C) test/wpt/css/css-break/flexbox/single-line-column-flex-fragmentation-068-print-ref.html.pdf pages 2->2 p1:1939[145x43+18+47 108] p2:1279[145x10+18+18 108]
+(C) test/wpt/css/css-break/flexbox/single-line-column-flex-fragmentation-068a-print.html.pdf pages 2->2 p1:1939[145x43+18+47 108] p2:1279[145x10+18+18 108]
+(C) test/wpt/css/css-break/overflowing-block-print.html.pdf pages 3->3 p1:1098[225x5+7+305 310] p2:2028[239x310+0+0 310] p3:930[239x4+0+0 310]
+(C) test/wpt/css/css-break/table/table-fragmentation-001a-print-ref.html.pdf pages 2->2 p1:470[109x10+18+81 108] p2:561[109x55+18+18 108]
+(C) test/wpt/css/css-break/table/table-fragmentation-001a-print.html.pdf pages 2->2 p1:470[109x10+18+81 108] p2:561[109x55+18+18 108]
+(C) test/wpt/css/css-page/body-background-vrl-print.html.pdf pages 2->2 p1:23794[113x225+75+0 225]
+(A/B) test/xref/css-content-3.html.pdf pages 37->37 p11:932[233x4+3+306 310] p21:1398[233x6+3+303 310] p23:932[233x4+3+305 310]
+
+(A/B): W3C specification documents whose differences are bands at a page's foot or top (a box broken
+there: its end border gone or its background/side border filled to the foot) -- css-content-3 (bookmark,
+xref), css-shapes-1, filter-effects-1, css-lists-3(-ed), css-pseudo-4, css-flexbox-1, css-images-4,
+css-grid-2, css-contain-2/3, css-position-3, png-3, compositing-1, css-transforms-1, woff1: every bounding
+box above is within a few pixels of a page edge, as in the pages looked at.

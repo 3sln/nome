@@ -4,7 +4,7 @@
 use crate::nome::lu::*;
 
 pub fn fr_stride() -> i32 {
-    return 23;
+    return 24;
 }
 pub fn fl_stride() -> i32 {
     return 3;
@@ -63,6 +63,9 @@ pub fn ff_flow() -> i32 {
 pub fn ff_turned_shift() -> i32 {
     return ff_baseline_last();
 }
+pub fn ff_strip_block() -> i32 {
+    return 23;
+}
 pub fn fr_band_set(mut frags: &mut crate::port::Cells, frag: i32, start: i32, size: i32) -> i32 {
     crate::port::cells_set(frags, (frag * fr_stride()) + ff_band_start(), start);
     crate::port::cells_set(frags, (frag * fr_stride()) + ff_band_size(), size);
@@ -110,6 +113,11 @@ pub fn fr_consumed_set(mut frags: &mut crate::port::Cells, frag: i32, v: i32) ->
 pub fn fr_strip(mut frags: &mut crate::port::Cells, frag: i32, offset: i32, size: i32) -> i32 {
     crate::port::cells_set(frags, (frag * fr_stride()) + ff_strip_offset(), offset);
     crate::port::cells_set(frags, (frag * fr_stride()) + ff_strip_size(), size);
+    return 0;
+}
+pub fn fr_block_strip(mut frags: &mut crate::port::Cells, frag: i32, offset: i32, size: i32) -> i32 {
+    fr_strip(frags, frag, offset, size);
+    crate::port::cells_set(frags, (frag * fr_stride()) + ff_strip_block(), 1);
     return 0;
 }
 pub fn fl_frag() -> i32 {
@@ -227,6 +235,7 @@ pub fn fr_push(mut frags: &mut crate::port::Cells, r#box: i32, inline_size: i32,
     crate::port::cells_push(frags, 0);
     crate::port::cells_push(frags, -1);
     crate::port::cells_push(frags, mode);
+    crate::port::cells_push(frags, 0);
     return row;
 }
 pub(crate) fn clamp_len(v: i32) -> i32 {

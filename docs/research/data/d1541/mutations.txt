@@ -1,0 +1,18 @@
+D1541/D1542 mutants: each baked into the tree, `bb engine` run remotely on GitHub (kin/scripts/remote-gates engine), the file restored;
+rows from the local probe of the D1541/D1542 engine rows (Go). Remote counts are of the 6,05x rows the Linux runner has the tools for.
+
+M1 inlinerect.kin: no block strip is written (ir-block-strips returns before writing) -- run 48205798799 FAIL (6033 of 6052 rows pass); probe rows RED: 14
+M2 inlinerect.kin: every placement of a box continues the one before it, stopped or not -- run 48205811446 FAIL (6051 of 6052 rows pass); probe rows RED: 1
+M3 inlinerect.kin: a right-to-left block flow counts its strip from the left -- run 48205820575 FAIL (6051 of 6052 rows pass); probe rows RED: 1
+M4 dlbuild.kin: a block strip runs along the inline axis -- run 48205830323 FAIL (6031 of 6052 rows pass); probe rows RED: 15
+M5 dlbuild.kin: a border does not ask for the strip -- run 48205841059 FAIL (6034 of 6052 rows pass); probe rows RED: 14
+M6 dlbuild.kin: a canvas layer is shifted and cut to the fragment -- run 48205850978 FAIL (6051 of 6052 rows pass)
+M7 inlinerect.kin: a repeated table header or footer does not keep its border -- run 48205861878 FAIL (6051 of 6052 rows pass)
+M8 blocklayout.kin: a box that broke never fills (css-break-3 5.3 off) -- run 48205872372 FAIL (6036 of 6052 rows pass); probe rows RED: 9
+M9 blocklayout.kin: an inside upto child keeps its cut-short room -- run 48205881023 FAIL (6047 of 6052 rows pass)
+M10 blocklayout.kin: a footnote body fills the footnote area cap -- run 48205891850 FAIL (6051 of 6052 rows pass)
+M11 inlinerect.kin: a clone box gets a strip too -- run 48205899430 FAIL (6050 of 6052 rows pass); probe rows RED: 2
+M12 dlbuild.kin: an outer shadow does not ask for the strip -- run 48207986334 FAIL (6052 of 6053 rows pass); probe rows RED: 1 (first run PASS: the page shadow row could not tell, D1542 fills the fragment to the page end; a column row added, then RED)
+M13 blocklayout.kin: a flex or grid container that broke does not fill -- run 48208835024 FAIL (6054 of 6057 rows pass)
+M14 blocklayout.kin: a flex/grid container cut only inside its items' overflow (rsplit/ocut/gocut) fills -- the tree before that exclusion: local `bb engine` 6071 of 6076, the five D1528/D1531 parallel-flow rows RED (the paragraph after the container moved to page two).
+After the runs: no mutant text in kin/, .mutation-lock removed, re-emitted; `bb engine` and `bb unit` green on the committed tree.

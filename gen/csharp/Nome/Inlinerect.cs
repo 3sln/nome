@@ -474,6 +474,119 @@ public static class Inlinerect {
         }
         return 0;
     }
+    internal static int IrTableRepeats(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells model, nome.Port.Cells brk, int box) {
+        if (Boxtree.BxAt(boxes, box, Boxtree.BfInner()) != Display.ItTable()) {
+            return 0;
+        }
+        int cpbase = Blocklayout.BlCpBase(brk, Boxtree.BxCount(boxes));
+        int k = 0;
+        int bits = 0;
+        while (k < Boxtree.BxAt(boxes, box, Boxtree.BfCount())) {
+            int kid = Boxtree.BxKid(boxes, kids, box, k);
+            if (Round.RdRepeatGroup(boxes, model, brk, cpbase, kid) == 1) {
+                if (Boxtree.BxAt(boxes, kid, Boxtree.BfInner()) == Display.ItTableHeaderGroup()) {
+                    if ((bits / 1) == ((bits / 2) * 2)) {
+                        bits += 1;
+                    }
+                }
+                if (Boxtree.BxAt(boxes, kid, Boxtree.BfInner()) == Display.ItTableFooterGroup()) {
+                    if (bits < 2) {
+                        bits += 2;
+                    }
+                }
+            }
+            k += 1;
+        }
+        return bits;
+    }
+    public static int IrBlockStrips(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells model, nome.Port.Cells brk, byte[] t, nome.Port.Cells rows, nome.Port.Cells frags, nome.Port.Cells placed) {
+        int n = Boxtree.BxCount(boxes);
+        int np = Round.RdFpCount(placed);
+        nome.Port.Cells last = nome.Port.NewCells();
+        nome.Port.Cells acc = nome.Port.NewCells();
+        nome.Port.Cells off = nome.Port.NewCells();
+        nome.Port.Cells head = nome.Port.NewCells();
+        nome.Port.Cells total = nome.Port.NewCells();
+        int b = 0;
+        int p = 0;
+        int chained = 0;
+        while (b < n) {
+            nome.Port.CellsPush(last, -1);
+            nome.Port.CellsPush(acc, 0);
+            b += 1;
+        }
+        while (p < np) {
+            int box = Round.RdFpAt(placed, p, Round.RdFpBox());
+            int f = Round.RdFpAt(placed, p, Round.RdFpFrag());
+            int ok = 0;
+            nome.Port.CellsPush(off, -1);
+            nome.Port.CellsPush(head, p);
+            nome.Port.CellsPush(total, 0);
+            if (((box >= 0) && (box < n)) && (f >= 0)) {
+                int el = Boxtree.BxAt(boxes, box, Boxtree.BfEl());
+                if ((el >= 0) && (Boxtree.BxAt(boxes, box, Boxtree.BfOuter()) != Display.OtInline())) {
+                    if ((Fragment.FrAt(frags, f, Fragment.FfStripSize()) < 0) && (Usedtext.UtBoxDecorationBreak(t, rows, el) == 0)) {
+                        ok = 1;
+                    }
+                }
+            }
+            if (ok == 1) {
+                int prior = nome.Port.CellsAt(last, box);
+                int start = p;
+                if (prior >= 0) {
+                    if (Fragment.FrAt(frags, Round.RdFpAt(placed, prior, Round.RdFpFrag()), Fragment.FfBreak()) >= 0) {
+                        start = nome.Port.CellsAt(head, prior);
+                        chained = 1;
+                    } else {
+                        nome.Port.CellsSet(acc, box, 0);
+                    }
+                } else {
+                    nome.Port.CellsSet(acc, box, 0);
+                }
+                nome.Port.CellsSet(off, p, nome.Port.CellsAt(acc, box));
+                nome.Port.CellsSet(head, p, start);
+                nome.Port.CellsSet(acc, box, nome.Port.CellsAt(acc, box) + Fragment.FrAt(frags, f, Fragment.FfBlockSize()));
+                nome.Port.CellsSet(total, start, nome.Port.CellsAt(acc, box));
+                nome.Port.CellsSet(last, box, p);
+            }
+            p += 1;
+        }
+        if (chained == 0) {
+            return 0;
+        }
+        p = 0;
+        while (p < np) {
+            int f = Round.RdFpAt(placed, p, Round.RdFpFrag());
+            int at = nome.Port.CellsAt(off, p);
+            int joined = nome.Port.CellsAt(total, nome.Port.CellsAt(head, p));
+            if (at >= 0) {
+                if (joined > Fragment.FrAt(frags, f, Fragment.FfBlockSize())) {
+                    int mode = Fragment.FrAt(frags, f, Fragment.FfMode());
+                    int own = Fragment.FrAt(frags, f, Fragment.FfBlockSize());
+                    int repeats = IrTableRepeats(boxes, kids, model, brk, Round.RdFpAt(placed, p, Round.RdFpBox()));
+                    int from = at;
+                    int span = joined;
+                    if (repeats == 1) {
+                        from = 0;
+                        span = joined - at;
+                    }
+                    if (repeats == 2) {
+                        span = at + own;
+                    }
+                    if (repeats < 3) {
+                        if (span > own) {
+                            if ((mode == Wm.WmVerticalRl()) || (mode == Wm.WmSidewaysRl())) {
+                                from = (span - from) - own;
+                            }
+                            Fragment.FrBlockStrip(frags, f, from, span);
+                        }
+                    }
+                }
+            }
+            p += 1;
+        }
+        return chained;
+    }
     internal static int IrOofUnder(nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, int el) {
         // Is there an absolutely positioned or fixed element in `el`'s
         // subtree? A walk of the DOM below it, stopping at the first.

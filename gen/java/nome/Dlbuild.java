@@ -3568,6 +3568,74 @@ public final class Dlbuild {
         }
         return count;
     }
+    public static int dbBlockDeco(nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells lattice, int box) {
+        int side = 0;
+        while (side < 4) {
+            if (bsWidth(borders, box, side) > 0) {
+                return 1;
+            }
+            side += 1;
+        }
+        if (biId(lattice, box) >= 0) {
+            return 1;
+        }
+        if (bgClipOf(colours, box) != Clip.cpBorder()) {
+            return 1;
+        }
+        if (Shadowvalue.svHas(radii, box, 0) == 1) {
+            return 1;
+        }
+        if (Shadowvalue.svHas(radii, box, 1) == 1) {
+            return 1;
+        }
+        int at = box * rrStride();
+        int k = 0;
+        if ((at + rrStride()) <= nome.Port.cellsLen(radii)) {
+            while (k < rrStride()) {
+                if (nome.Port.cellsAt(radii, at + k) != 0) {
+                    return 1;
+                }
+                k += 1;
+            }
+        }
+        return 0;
+    }
+    public static int dbCanvasBox(nome.Port.Cells lattice, int box) {
+        if (biId(lattice, box) < 0) {
+            return 0;
+        }
+        int origin = biAt(lattice, box, 17);
+        if (origin == dbCanvasFixed()) {
+            return 1;
+        }
+        if (origin <= -10) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int dbStripExtent(nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells lattice, int box, int isize, int bsize, int along) {
+        if (along == 1) {
+            if (dbBlockDeco(colours, borders, radii, lattice, box) == 1) {
+                return bsize;
+            } else {
+                return 2147483647;
+            }
+        }
+        return isize;
+    }
+    public static int dbStripAxis(int fmode, int along) {
+        if (along == 1) {
+            if (fmode == Wm.wmHorizontalTb()) {
+                return 1;
+            } else {
+                return 0;
+            }
+        }
+        if (fmode == Wm.wmHorizontalTb()) {
+            return 0;
+        }
+        return 1;
+    }
     public static int dbPageDraw(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape, nome.Port.Cells ix, int resolved, int aw, int ah, int owners) {
         // One page's display list, in PAINT ORDER. Answers how many
         // commands it wrote.
@@ -3635,6 +3703,9 @@ public final class Dlbuild {
                     int h = Geom.gmHeight(isize, bsize, fmode);
                     int strip = Fragment.frAt(frags, f, Fragment.ffStripSize());
                     int offset = Fragment.frAt(frags, f, Fragment.ffStripOffset());
+                    int along = Fragment.frAt(frags, f, Fragment.ffStripBlock());
+                    int extent = dbStripExtent(colours, borders, radii, lattice, box, isize, bsize, along);
+                    int saxis = dbStripAxis(fmode, along);
                     int sliced = 0;
                     int shadowSliced = 0;
                     int bandClip = dbBandClip(frags, f, x, y, w, h, phase, path, tape);
@@ -3643,16 +3714,16 @@ public final class Dlbuild {
                     if ((sampleMode > 0) && ((phase == Paint.paBgImage()) || ((phase == Paint.paBorder()) || (phase == Paint.paContent())))) {
                         Imagerender.irPush(tape, sampleMode);
                     }
-                    if ((shadowStart < nome.Port.cellsLen(radii)) && (strip > isize)) {
+                    if ((shadowStart < nome.Port.cellsLen(radii)) && (strip > extent)) {
                         if ((phase == Paint.paBgColor()) || (phase == Paint.paBorder())) {
                             int hx = x;
                             int hy = y;
                             int hw = w;
                             int hh = h;
                             int inset = 0;
-                            dbShadowWindow(path, fmode, offset, isize, strip, x, y, w, h);
+                            dbShadowWindow(path, saxis, offset, extent, strip, x, y, w, h);
                             Displaylist.dlPutClip(tape, Raster.raNonzero(), path);
-                            if (fmode == 0) {
+                            if (saxis == 0) {
                                 hx = x - offset;
                                 hw = strip;
                             } else {
@@ -3668,11 +3739,11 @@ public final class Dlbuild {
                         }
                     }
                     if ((phase == Paint.paBgColor()) || ((phase == Paint.paBgImage()) || (phase == Paint.paBorder()))) {
-                        if ((strip > isize) && ((phase != Paint.paBorder()) || (Borderimage.beFind(lattice, box) < 0))) {
+                        if (((strip > extent) && ((phase != Paint.paBgImage()) || (dbCanvasBox(lattice, box) == 0))) && ((phase != Paint.paBorder()) || (Borderimage.beFind(lattice, box) < 0))) {
                             dbRect(path, x, y, w, h);
                             Displaylist.dlPutClip(tape, Raster.raNonzero(), path);
                             sliced = 1;
-                            if (fmode == 0) {
+                            if (saxis == 0) {
                                 x -= offset;
                                 w = strip;
                             } else {

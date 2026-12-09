@@ -3595,6 +3595,74 @@ pub fn db_restore_effects(scopes: &mut crate::port::Cells, count: i32, mut tape:
     }
     return count;
 }
+pub(crate) fn db_block_deco(colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, lattice: &mut crate::port::Cells, r#box: i32) -> i32 {
+    let mut side: i32 = 0;
+    while side < 4 {
+        if bs_width(borders, r#box, side) > 0 {
+            return 1;
+        }
+        side += 1;
+    }
+    if bi_id(lattice, r#box) >= 0 {
+        return 1;
+    }
+    if bg_clip_of(colours, r#box) != cp_border() {
+        return 1;
+    }
+    if sv_has(radii, r#box, 0) == 1 {
+        return 1;
+    }
+    if sv_has(radii, r#box, 1) == 1 {
+        return 1;
+    }
+    let at: i32 = r#box * rr_stride();
+    let mut k: i32 = 0;
+    if (at + rr_stride()) <= crate::port::cells_len(radii) {
+        while k < rr_stride() {
+            if crate::port::cells_at(radii, at + k) != 0 {
+                return 1;
+            }
+            k += 1;
+        }
+    }
+    return 0;
+}
+pub(crate) fn db_canvas_box(lattice: &mut crate::port::Cells, r#box: i32) -> i32 {
+    if bi_id(lattice, r#box) < 0 {
+        return 0;
+    }
+    let origin: i32 = bi_at(lattice, r#box, 17);
+    if origin == db_canvas_fixed() {
+        return 1;
+    }
+    if origin <= -10 {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn db_strip_extent(colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, lattice: &mut crate::port::Cells, r#box: i32, isize: i32, bsize: i32, along: i32) -> i32 {
+    if along == 1 {
+        if db_block_deco(colours, borders, radii, lattice, r#box) == 1 {
+            return bsize;
+        } else {
+            return 2147483647;
+        }
+    }
+    return isize;
+}
+pub(crate) fn db_strip_axis(fmode: i32, along: i32) -> i32 {
+    if along == 1 {
+        if fmode == wm_horizontal_tb() {
+            return 1;
+        } else {
+            return 0;
+        }
+    }
+    if fmode == wm_horizontal_tb() {
+        return 0;
+    }
+    return 1;
+}
 pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, mut colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, images: &mut crate::port::Cells, lattice: &mut crate::port::Cells, page: i32, mode: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells, ix: &mut crate::port::Cells, resolved: i32, aw: i32, ah: i32, owners: i32) -> i32 {
     // One page's display list, in PAINT ORDER. Answers how many
     // commands it wrote.
@@ -3662,6 +3730,9 @@ pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::p
                 let mut h: i32 = gm_height(isize, bsize, fmode);
                 let strip: i32 = fr_at(frags, f, ff_strip_size());
                 let offset: i32 = fr_at(frags, f, ff_strip_offset());
+                let along: i32 = fr_at(frags, f, ff_strip_block());
+                let extent: i32 = db_strip_extent(colours, borders, radii, lattice, r#box, isize, bsize, along);
+                let saxis: i32 = db_strip_axis(fmode, along);
                 let mut sliced: i32 = 0;
                 let mut shadow_sliced: i32 = 0;
                 let band_clip: i32 = db_band_clip(frags, f, x, y, w, h, phase, path, tape);
@@ -3670,16 +3741,16 @@ pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::p
                 if (sample_mode > 0) && ((phase == pa_bg_image()) || ((phase == pa_border()) || (phase == pa_content()))) {
                     ir_push(tape, sample_mode);
                 }
-                if (shadow_start < crate::port::cells_len(radii)) && (strip > isize) {
+                if (shadow_start < crate::port::cells_len(radii)) && (strip > extent) {
                     if (phase == pa_bg_color()) || (phase == pa_border()) {
                         let mut hx: i32 = x;
                         let mut hy: i32 = y;
                         let mut hw: i32 = w;
                         let mut hh: i32 = h;
                         let mut inset: i32 = 0;
-                        db_shadow_window(path, fmode, offset, isize, strip, x, y, w, h);
+                        db_shadow_window(path, saxis, offset, extent, strip, x, y, w, h);
                         dl_put_clip(tape, ra_nonzero(), path);
-                        if fmode == 0 {
+                        if saxis == 0 {
                             hx = x - offset;
                             hw = strip;
                         } else {
@@ -3695,11 +3766,11 @@ pub(crate) fn db_page_draw(order: &mut crate::port::Cells, placed: &mut crate::p
                     }
                 }
                 if (phase == pa_bg_color()) || ((phase == pa_bg_image()) || (phase == pa_border())) {
-                    if (strip > isize) && ((phase != pa_border()) || (be_find(lattice, r#box) < 0)) {
+                    if ((strip > extent) && ((phase != pa_bg_image()) || (db_canvas_box(lattice, r#box) == 0))) && ((phase != pa_border()) || (be_find(lattice, r#box) < 0)) {
                         db_rect(path, x, y, w, h);
                         dl_put_clip(tape, ra_nonzero(), path);
                         sliced = 1;
-                        if fmode == 0 {
+                        if saxis == 0 {
                             x -= offset;
                             w = strip;
                         } else {

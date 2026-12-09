@@ -3337,6 +3337,59 @@ public final class Blocklayout {
         }
         return 1;
     }
+    public static int blBreakFill(nome.Port.Cells boxes, nome.Port.Cells facts, nome.Port.Cells tokens, int box, int room, int walking, int cut, int stopped, int pending, int kind, int carries, int bsize) {
+        if (stopped < 0) {
+            return bsize;
+        }
+        // NOR A FOOTNOTE BODY (the parallel footnote flow, `af-flow` 2): its
+        // room is the footnote area's cap, which is not a fragmentainer's end,
+        // and the area is as tall as the notes it holds (css-gcpm-3 2.4).
+        if (Adjoin.afAt(facts, box, Adjoin.afFlow()) == 2) {
+            return bsize;
+        }
+        if (pending == 1) {
+            return bsize;
+        }
+        if (carries > 0) {
+            return bsize;
+        }
+        if (kind != Breaks.bkTypePage()) {
+            if (kind != Breaks.bkTypeColumn()) {
+                return bsize;
+            }
+        }
+        if (blPageRoom(tokens, boxes) == Lu.luNone()) {
+            return bsize;
+        }
+        if (room == Lu.luNone()) {
+            return bsize;
+        }
+        if (walking == 1) {
+            return bsize;
+        }
+        if (cut == 1) {
+            return bsize;
+        }
+        if (room > bsize) {
+            return room;
+        }
+        return bsize;
+    }
+    public static int blContainerFill(nome.Port.Cells boxes, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells tokens, int box, int room, int stop, int cut, int spent, int size) {
+        if (cut == 1) {
+            return size;
+        }
+        if (spent > 0) {
+            return size;
+        }
+        if (Sizing.szIsAuto(bmAt(model, box, bmBlockSize())) == 0) {
+            return size;
+        }
+        if (bmAt(model, box, bmMinBlock()) > 0) {
+            return size;
+        }
+        return blBreakFill(boxes, facts, tokens, box, room, 0, 0, stop, 0, Breaks.bkTypePage(), 0, size);
+    }
     public static int blOverflowSize(nome.Port.Cells model, nome.Port.Cells brk, int box, int spent, int ends, int bsize, int top, int carried) {
         // A spent box's fragment is nought; one that ends here is what
         // was left of its size with its whole end edge.
@@ -4804,7 +4857,9 @@ public final class Blocklayout {
         }
         int span = blFlush(links, kidbuf, kmark, frags, facts, box, isize);
         int ebe = blEdgeEnd(model, brk, box, lout);
-        int frag = blFragment(model, facts, frags, box, isize, ebs + (content + ebe), mode, span, linked, Fragment.frNoBaseline(), Fragment.frNoBaseline(), lout);
+        int rreverse = bmAt(model, box, bmFlexWrap()) / 2;
+        int rfill = blContainerFill(boxes, facts, model, tokens, box, room, lout, 0, (rspent + rsplit) + rreverse, ebs + (content + ebe));
+        int frag = blFragment(model, facts, frags, box, isize, rfill, mode, span, linked, Fragment.frNoBaseline(), Fragment.frNoBaseline(), lout);
         brSet(results, frag, blMargin(bmAt(model, box, bmMarginBlockStart())), blMargin(bmAt(model, box, bmMarginBlockEnd())), 0);
         // D1523: a definite row stopped inside its items' overflow
         // consumed its height (`bl-overflows`); one laid out whole
@@ -6355,7 +6410,8 @@ public final class Blocklayout {
             blColWrapReverse(frags, kidbuf, model, kmark, placed, eis, inner);
         }
         int span = blFlush(links, kidbuf, kmark, frags, facts, box, isize);
-        int frag = blFragment(model, facts, frags, box, isize, total, mode, span, placed, Fragment.frNoBaseline(), Fragment.frNoBaseline(), stop);
+        int cfill = blContainerFill(boxes, facts, model, tokens, box, room, stop, cut, (wcons + ocut) + (wrap / 2), total);
+        int frag = blFragment(model, facts, frags, box, isize, cfill, mode, span, placed, Fragment.frNoBaseline(), Fragment.frNoBaseline(), stop);
         if (wcons == 1) {
             Fragment.frConsumedSet(frags, frag, wcarried + content);
         }
@@ -8783,7 +8839,8 @@ public final class Blocklayout {
         }
         int span = blFlush(links, kidbuf, ibase, frags, facts, box, isize);
         int ebe = blEdgeEnd(model, brk, box, out);
-        int frag = blFragment(model, facts, frags, box, isize, ebs + (content + ebe), mode, span, linked, Fragment.frNoBaseline(), Fragment.frNoBaseline(), out);
+        int gfill = blContainerFill(boxes, facts, model, tokens, box, room, out, 0, gspent + gocut, ebs + (content + ebe));
+        int frag = blFragment(model, facts, frags, box, isize, gfill, mode, span, linked, Fragment.frNoBaseline(), Fragment.frNoBaseline(), out);
         nome.Port.cellsDrop(kidbuf, kmark);
         brSet(results, frag, blMargin(bmAt(model, box, bmMarginBlockStart())), blMargin(bmAt(model, box, bmMarginBlockEnd())), 0);
         // D1539: a band split records its reach into the cut row.
@@ -12121,6 +12178,16 @@ public final class Blocklayout {
                                 kend = brAt(results, kidfrag, brMarginEnd());
                                 kthrough = brAt(results, kidfrag, brThrough());
                                 ksize = Fragment.frAt(frags, kidfrag, Fragment.ffBlockSize());
+                                // D1542: AN INSIDE UPTO'S ROOM IS CUT SHORT
+                                // to make the child break (`bl-inside-left`),
+                                // so one that filled it (css-break-3 5.3)
+                                // fills the room really left instead.
+                                if ((Fragment.frAt(frags, kidfrag, Fragment.ffBreak()) != Fragment.frComplete()) && (ksize == left)) {
+                                    if ((left < left0) && (Fragment.frAt(frags, kidfrag, Fragment.ffConsumed()) == 0)) {
+                                        nome.Port.cellsSet(frags, (kidfrag * Fragment.frStride()) + Fragment.ffBlockSize(), left0);
+                                        ksize = left0;
+                                    }
+                                }
                                 // A CHILD THAT STOPPED ONLY AT ITS END,
                                 // for a deferred float, did not break:
                                 // the walk carries on past it.
@@ -12436,10 +12503,11 @@ public final class Blocklayout {
         int spent = blSizeSpent(boxes, lines, facts, model, brk, tokens, box, carried);
         int ends = blSizeEnds(boxes, lines, facts, model, brk, box, broken, spent, room, topEdge, carried);
         int bsize = blOverflowSize(model, brk, box, spent, ends, blSplitPick(splits, room, blBrokenSize(broken, sized, room)), topEdge, carried);
+        int filled = blBreakFill(boxes, facts, tokens, box, room, walking, cut, stopped, pending, kind, (splits + broken) + spent, bsize);
         int consumed = blConsumedOut(model, brk, box, (splits + broken) + spent, bsize, topEdge, carried);
         int fstop = blSplitPick(splits, blEndToken(boxes, lines, box) + 1, blCutToken(cut, blFinalStop(boxes, lines, box, stopped, pending)));
         int through = Adjoin.ajThrough(boxes, kids, facts, box) * (1 - kidclear);
-        int frag = blFragment(model, facts, frags, box, isize, bsize, mode, span, attached + floated, Fragment.frNoBaseline(), Fragment.frNoBaseline(), fstop);
+        int frag = blFragment(model, facts, frags, box, isize, filled, mode, span, attached + floated, Fragment.frNoBaseline(), Fragment.frNoBaseline(), fstop);
         if (consumed > 0) {
             Fragment.frConsumedSet(frags, frag, consumed);
         }

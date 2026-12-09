@@ -44,7 +44,7 @@
 
 ;; --------------------------------------------------------------- the rows
 
-(defn ^:pub ^I32 fr-stride [] (return 23))
+(defn ^:pub ^I32 fr-stride [] (return 24))
 (defn ^:pub ^I32 fl-stride [] (return 3))
 
 ;; WHICH BOX THIS IS A FRAGMENT OF, or -1. A fragment with no box is one
@@ -116,6 +116,15 @@
 ;; from `rd-line-windows` as an inline translation.
 (defn ^:pub ^I32 ff-turned-shift [] (return (ff-baseline-last)))
 
+;; D1541: WHICH AXIS THE DECORATION STRIP RUNS ALONG: 0 for D1169's inline
+;; strip (an inline box over lines), 1 for a BLOCK strip -- a box broken over
+;; fragmentainers with `box-decoration-break: slice` (css-break-3 5.4), whose
+;; fragments are slices of the box drawn unbroken: `ff-strip-offset` is how
+;; far this fragment starts into the joined block extent (from its physical
+;; top or left, so a `vertical-rl` box counts from the strip's left end) and
+;; `ff-strip-size` that extent. Written after placement (`ir-block-strips`).
+(defn ^:pub ^I32 ff-strip-block [] (return 23))
+
 (defn ^:pub ^I32 fr-band-set [^:mut ^Cells frags ^I32 frag ^I32 start ^I32 size]
   (cells-set frags (+ (* frag (fr-stride)) (ff-band-start)) start)
   (cells-set frags (+ (* frag (fr-stride)) (ff-band-size)) size)
@@ -158,6 +167,11 @@
 (defn ^:pub ^I32 fr-strip [^:mut ^Cells frags ^I32 frag ^I32 offset ^I32 size]
   (cells-set frags (+ (* frag (fr-stride)) (ff-strip-offset)) offset)
   (cells-set frags (+ (* frag (fr-stride)) (ff-strip-size)) size)
+  (return 0))
+
+(defn ^:pub ^I32 fr-block-strip [^:mut ^Cells frags ^I32 frag ^I32 offset ^I32 size]
+  (fr-strip frags frag offset size)
+  (cells-set frags (+ (* frag (fr-stride)) (ff-strip-block)) 1)
   (return 0))
 
 ;; A link: which fragment, and where its block-start inline-start corner sits
@@ -265,6 +279,7 @@
     (cells-push frags 0)
     (cells-push frags 0) (cells-push frags -1)
     (cells-push frags mode)
+    (cells-push frags 0)
     (return row)))
 
 (defn ^I32 clamp-len [^I32 v]

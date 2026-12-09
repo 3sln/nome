@@ -2480,7 +2480,7 @@
   (comment "magnitude retains the real rule count, so nested multicol still paints.")
   (if (< (rd-lw-at windows p (rd-lw-rules)) 0) (return 1))
   (return 0))
-(defn ^I32 rd-repeat-group [^Cells boxes ^Cells model ^Cells brk ^I32 cpbase ^I32 box]
+(defn ^:pub ^I32 rd-repeat-group [^Cells boxes ^Cells model ^Cells brk ^I32 cpbase ^I32 box]
   ;; B12: a caption `-nome-caption-page` draws on more than one fragment
   ;; (D1362) repeats like a header: its later copies take the first copy's
   ;; line windows and carry the repeat bit.

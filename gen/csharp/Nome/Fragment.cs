@@ -6,7 +6,7 @@ namespace nome;
 
 public static class Fragment {
     public static int FrStride() {
-        return 23;
+        return 24;
     }
     public static int FlStride() {
         return 3;
@@ -65,6 +65,9 @@ public static class Fragment {
     public static int FfTurnedShift() {
         return FfBaselineLast();
     }
+    public static int FfStripBlock() {
+        return 23;
+    }
     public static int FrBandSet(nome.Port.Cells frags, int frag, int start, int size) {
         nome.Port.CellsSet(frags, (frag * FrStride()) + FfBandStart(), start);
         nome.Port.CellsSet(frags, (frag * FrStride()) + FfBandSize(), size);
@@ -112,6 +115,11 @@ public static class Fragment {
     public static int FrStrip(nome.Port.Cells frags, int frag, int offset, int size) {
         nome.Port.CellsSet(frags, (frag * FrStride()) + FfStripOffset(), offset);
         nome.Port.CellsSet(frags, (frag * FrStride()) + FfStripSize(), size);
+        return 0;
+    }
+    public static int FrBlockStrip(nome.Port.Cells frags, int frag, int offset, int size) {
+        FrStrip(frags, frag, offset, size);
+        nome.Port.CellsSet(frags, (frag * FrStride()) + FfStripBlock(), 1);
         return 0;
     }
     public static int FlFrag() {
@@ -229,6 +237,7 @@ public static class Fragment {
         nome.Port.CellsPush(frags, 0);
         nome.Port.CellsPush(frags, -1);
         nome.Port.CellsPush(frags, mode);
+        nome.Port.CellsPush(frags, 0);
         return row;
     }
     internal static int ClampLen(int v) {

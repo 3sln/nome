@@ -1935,6 +1935,8 @@ public final class Projloop {
         Stickyposition.spResolve(boxes, kids, t, rows, lens, wmd, model, frags, placed, inline, firstRoom, mode, rel);
         Round.rdPlaceShift(boxes, kids, rel, nome.Port.newCells(), placed);
         Blocklayout.bmCompleteFragmentEdges(model, facts, frags, mode);
+        // D1541: a box sliced over fragmentainers is drawn unbroken and cut.
+        Inlinerect.irBlockStrips(boxes, kids, model, brk, t, rows, frags, placed);
         if (tables > 0) {
             Round.rdTableRepeatWindows(boxes, kids, model, brk, frags, placed, windows);
         }

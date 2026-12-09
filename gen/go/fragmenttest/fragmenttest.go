@@ -46,6 +46,19 @@ func TestEveryFieldRoundTrips(t *testing.T) {
 	port.AssertEq(t, fragment.FrAt(fr, leaf, fragment.FfBreak()), done, "the break token")
 }
 
+func TestABlockStripSaysWhichAxis(t *testing.T) {
+	var fr *port.Cells = port.NewCells()
+	var lk *port.Cells = port.NewCells()
+	fragment.FrReset(fr, lk)
+	var f int32 = fragment.FrPush(fr, 3, 6400, 3200, 0, 0, 0, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fragment.FrComplete())
+	port.AssertEq(t, fragment.FrAt(fr, f, fragment.FfStripSize()), -1, "a new fragment has no strip")
+	port.AssertEq(t, fragment.FrAt(fr, f, fragment.FfStripBlock()), 0, "and any strip it gets is an inline one")
+	fragment.FrBlockStrip(fr, f, 1280, 9600)
+	port.AssertEq(t, fragment.FrAt(fr, f, fragment.FfStripOffset()), 1280, "a block strip's offset")
+	port.AssertEq(t, fragment.FrAt(fr, f, fragment.FfStripSize()), 9600, "its joined extent")
+	port.AssertEq(t, fragment.FrAt(fr, f, fragment.FfStripBlock()), 1, "and its axis, the block one")
+}
+
 func TestAFragmentOfNoBoxSaysSo(t *testing.T) {
 	var fr *port.Cells = port.NewCells()
 	var lk *port.Cells = port.NewCells()
@@ -175,7 +188,7 @@ func TestTheArenaIsAnOutputNotAStack(t *testing.T) {
 	port.AssertEq(t, extra, n, "and the row is the count before it")
 	fragment.FrAttach(lk, extra, 0, 0)
 	port.AssertEq(t, fragment.FlCount(lk), l+1, "attaching adds one link")
-	port.AssertEq(t, fragment.FrStride(), 23, "geometry, resolved physical edges, inline decoration strip, consumed block-size, visible band and flow mode")
+	port.AssertEq(t, fragment.FrStride(), 24, "geometry, resolved physical edges, inline or block decoration strip, consumed block-size, visible band and flow mode")
 	port.AssertEq(t, fragment.FlStride(), 3, "and a link is three")
 	fragment.FrReset(fr, lk)
 	port.AssertEq(t, fragment.FrCount(fr), 0, "reset empties the fragments")

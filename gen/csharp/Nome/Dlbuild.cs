@@ -3568,6 +3568,74 @@ public static class Dlbuild {
         }
         return count;
     }
+    internal static int DbBlockDeco(nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells lattice, int box) {
+        int side = 0;
+        while (side < 4) {
+            if (BsWidth(borders, box, side) > 0) {
+                return 1;
+            }
+            side += 1;
+        }
+        if (BiId(lattice, box) >= 0) {
+            return 1;
+        }
+        if (BgClipOf(colours, box) != Clip.CpBorder()) {
+            return 1;
+        }
+        if (Shadowvalue.SvHas(radii, box, 0) == 1) {
+            return 1;
+        }
+        if (Shadowvalue.SvHas(radii, box, 1) == 1) {
+            return 1;
+        }
+        int at = box * RrStride();
+        int k = 0;
+        if ((at + RrStride()) <= nome.Port.CellsLen(radii)) {
+            while (k < RrStride()) {
+                if (nome.Port.CellsAt(radii, at + k) != 0) {
+                    return 1;
+                }
+                k += 1;
+            }
+        }
+        return 0;
+    }
+    internal static int DbCanvasBox(nome.Port.Cells lattice, int box) {
+        if (BiId(lattice, box) < 0) {
+            return 0;
+        }
+        int origin = BiAt(lattice, box, 17);
+        if (origin == DbCanvasFixed()) {
+            return 1;
+        }
+        if (origin <= -10) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int DbStripExtent(nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells lattice, int box, int isize, int bsize, int along) {
+        if (along == 1) {
+            if (DbBlockDeco(colours, borders, radii, lattice, box) == 1) {
+                return bsize;
+            } else {
+                return 2147483647;
+            }
+        }
+        return isize;
+    }
+    internal static int DbStripAxis(int fmode, int along) {
+        if (along == 1) {
+            if (fmode == Wm.WmHorizontalTb()) {
+                return 1;
+            } else {
+                return 0;
+            }
+        }
+        if (fmode == Wm.WmHorizontalTb()) {
+            return 0;
+        }
+        return 1;
+    }
     internal static int DbPageDraw(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape, nome.Port.Cells ix, int resolved, int aw, int ah, int owners) {
         // One page's display list, in PAINT ORDER. Answers how many
         // commands it wrote.
@@ -3635,6 +3703,9 @@ public static class Dlbuild {
                     int h = Geom.GmHeight(isize, bsize, fmode);
                     int strip = Fragment.FrAt(frags, f, Fragment.FfStripSize());
                     int offset = Fragment.FrAt(frags, f, Fragment.FfStripOffset());
+                    int along = Fragment.FrAt(frags, f, Fragment.FfStripBlock());
+                    int extent = DbStripExtent(colours, borders, radii, lattice, box, isize, bsize, along);
+                    int saxis = DbStripAxis(fmode, along);
                     int sliced = 0;
                     int shadowSliced = 0;
                     int bandClip = DbBandClip(frags, f, x, y, w, h, phase, path, tape);
@@ -3643,16 +3714,16 @@ public static class Dlbuild {
                     if ((sampleMode > 0) && ((phase == Paint.PaBgImage()) || ((phase == Paint.PaBorder()) || (phase == Paint.PaContent())))) {
                         Imagerender.IrPush(tape, sampleMode);
                     }
-                    if ((shadowStart < nome.Port.CellsLen(radii)) && (strip > isize)) {
+                    if ((shadowStart < nome.Port.CellsLen(radii)) && (strip > extent)) {
                         if ((phase == Paint.PaBgColor()) || (phase == Paint.PaBorder())) {
                             int hx = x;
                             int hy = y;
                             int hw = w;
                             int hh = h;
                             int inset = 0;
-                            DbShadowWindow(path, fmode, offset, isize, strip, x, y, w, h);
+                            DbShadowWindow(path, saxis, offset, extent, strip, x, y, w, h);
                             Displaylist.DlPutClip(tape, Raster.RaNonzero(), path);
-                            if (fmode == 0) {
+                            if (saxis == 0) {
                                 hx = x - offset;
                                 hw = strip;
                             } else {
@@ -3668,11 +3739,11 @@ public static class Dlbuild {
                         }
                     }
                     if ((phase == Paint.PaBgColor()) || ((phase == Paint.PaBgImage()) || (phase == Paint.PaBorder()))) {
-                        if ((strip > isize) && ((phase != Paint.PaBorder()) || (Borderimage.BeFind(lattice, box) < 0))) {
+                        if (((strip > extent) && ((phase != Paint.PaBgImage()) || (DbCanvasBox(lattice, box) == 0))) && ((phase != Paint.PaBorder()) || (Borderimage.BeFind(lattice, box) < 0))) {
                             DbRect(path, x, y, w, h);
                             Displaylist.DlPutClip(tape, Raster.RaNonzero(), path);
                             sliced = 1;
-                            if (fmode == 0) {
+                            if (saxis == 0) {
                                 x -= offset;
                                 w = strip;
                             } else {

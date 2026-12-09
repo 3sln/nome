@@ -40,6 +40,19 @@ public static class Fragmenttest {
         nome.Port.AssertEq(Fragment.FrAt(fr, leaf, Fragment.FfBreak()), done, "the break token");
     }
     [Xunit.Fact]
+    public static void TestABlockStripSaysWhichAxis() {
+        nome.Port.Cells fr = nome.Port.NewCells();
+        nome.Port.Cells lk = nome.Port.NewCells();
+        Fragment.FrReset(fr, lk);
+        int f = Fragment.FrPush(fr, 3, 6400, 3200, 0, 0, 0, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), Fragment.FrComplete());
+        nome.Port.AssertEq(Fragment.FrAt(fr, f, Fragment.FfStripSize()), -1, "a new fragment has no strip");
+        nome.Port.AssertEq(Fragment.FrAt(fr, f, Fragment.FfStripBlock()), 0, "and any strip it gets is an inline one");
+        Fragment.FrBlockStrip(fr, f, 1280, 9600);
+        nome.Port.AssertEq(Fragment.FrAt(fr, f, Fragment.FfStripOffset()), 1280, "a block strip's offset");
+        nome.Port.AssertEq(Fragment.FrAt(fr, f, Fragment.FfStripSize()), 9600, "its joined extent");
+        nome.Port.AssertEq(Fragment.FrAt(fr, f, Fragment.FfStripBlock()), 1, "and its axis, the block one");
+    }
+    [Xunit.Fact]
     public static void TestAFragmentOfNoBoxSaysSo() {
         nome.Port.Cells fr = nome.Port.NewCells();
         nome.Port.Cells lk = nome.Port.NewCells();
@@ -169,7 +182,7 @@ public static class Fragmenttest {
         nome.Port.AssertEq(extra, n, "and the row is the count before it");
         Fragment.FrAttach(lk, extra, 0, 0);
         nome.Port.AssertEq(Fragment.FlCount(lk), l + 1, "attaching adds one link");
-        nome.Port.AssertEq(Fragment.FrStride(), 23, "geometry, resolved physical edges, inline decoration strip, consumed block-size, visible band and flow mode");
+        nome.Port.AssertEq(Fragment.FrStride(), 24, "geometry, resolved physical edges, inline or block decoration strip, consumed block-size, visible band and flow mode");
         nome.Port.AssertEq(Fragment.FlStride(), 3, "and a link is three");
         Fragment.FrReset(fr, lk);
         nome.Port.AssertEq(Fragment.FrCount(fr), 0, "reset empties the fragments");

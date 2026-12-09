@@ -37,7 +37,8 @@
                                    fl-count fr-at fr-child fr-child-inline
                                    fr-child-block fr-is-complete
                                    fr-resume-at fr-first-of fr-box-state
-                                   fr-deferred]]
+                                   fr-deferred ff-strip-offset ff-strip-size
+                                   ff-strip-block fr-block-strip]]
             [nome.lu :refer [lu-limit]]
             [nome.wm :refer [wm-vertical-rl]]
             [kin.lang :refer [defn return let set while if do comment
@@ -86,6 +87,21 @@
       (assert-eq (fr-at fr leaf (ff-baseline-first)) 256 "the first baseline")
       (assert-eq (fr-at fr leaf (ff-baseline-last)) 1024 "the last baseline")
       (assert-eq (fr-at fr leaf (ff-break)) done "the break token"))))
+
+;; D1541: a fragment's decoration strip says which axis it runs along -- the
+;; inline one (D1169) unless a box broken over fragmentainers set a block one.
+(deftest test-a-block-strip-says-which-axis
+  (let [^Cells fr (new-cells)
+        ^Cells lk (new-cells)]
+    (fr-reset fr lk)
+    (let [^I32 f (fr-push fr 3 6400 3200 0 0 0 (fr-no-baseline) (fr-no-baseline)
+                          (fr-complete))]
+      (assert-eq (fr-at fr f (ff-strip-size)) -1 "a new fragment has no strip")
+      (assert-eq (fr-at fr f (ff-strip-block)) 0 "and any strip it gets is an inline one")
+      (fr-block-strip fr f 1280 9600)
+      (assert-eq (fr-at fr f (ff-strip-offset)) 1280 "a block strip's offset")
+      (assert-eq (fr-at fr f (ff-strip-size)) 9600 "its joined extent")
+      (assert-eq (fr-at fr f (ff-strip-block)) 1 "and its axis, the block one"))))
 
 (deftest test-a-fragment-of-no-box-says-so
   (let [^Cells fr (new-cells)
@@ -263,7 +279,7 @@
       (assert-eq extra n "and the row is the count before it")
       (fr-attach lk extra 0 0)
       (assert-eq (fl-count lk) (+ l 1) "attaching adds one link"))
-    (assert-eq (fr-stride) 23 "geometry, resolved physical edges, inline decoration strip, consumed block-size, visible band and flow mode")
+    (assert-eq (fr-stride) 24 "geometry, resolved physical edges, inline or block decoration strip, consumed block-size, visible band and flow mode")
     (assert-eq (fl-stride) 3 "and a link is three")
     (fr-reset fr lk)
     (assert-eq (fr-count fr) 0 "reset empties the fragments")

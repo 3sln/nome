@@ -2220,7 +2220,7 @@ pub fn rd_lw_repeated(windows: &mut crate::port::Cells, p: i32) -> i32 {
     }
     return 0;
 }
-pub(crate) fn rd_repeat_group(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, cpbase: i32, r#box: i32) -> i32 {
+pub fn rd_repeat_group(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, cpbase: i32, r#box: i32) -> i32 {
     if bx_at(boxes, r#box, bf_inner()) == it_table_caption() {
         if bl_cp_code(brk, cpbase, r#box) != 0 {
             return 1;

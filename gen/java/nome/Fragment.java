@@ -6,7 +6,7 @@ package nome;
 
 public final class Fragment {
     public static int frStride() {
-        return 23;
+        return 24;
     }
     public static int flStride() {
         return 3;
@@ -65,6 +65,9 @@ public final class Fragment {
     public static int ffTurnedShift() {
         return ffBaselineLast();
     }
+    public static int ffStripBlock() {
+        return 23;
+    }
     public static int frBandSet(nome.Port.Cells frags, int frag, int start, int size) {
         nome.Port.cellsSet(frags, (frag * frStride()) + ffBandStart(), start);
         nome.Port.cellsSet(frags, (frag * frStride()) + ffBandSize(), size);
@@ -112,6 +115,11 @@ public final class Fragment {
     public static int frStrip(nome.Port.Cells frags, int frag, int offset, int size) {
         nome.Port.cellsSet(frags, (frag * frStride()) + ffStripOffset(), offset);
         nome.Port.cellsSet(frags, (frag * frStride()) + ffStripSize(), size);
+        return 0;
+    }
+    public static int frBlockStrip(nome.Port.Cells frags, int frag, int offset, int size) {
+        frStrip(frags, frag, offset, size);
+        nome.Port.cellsSet(frags, (frag * frStride()) + ffStripBlock(), 1);
         return 0;
     }
     public static int flFrag() {
@@ -229,6 +237,7 @@ public final class Fragment {
         nome.Port.cellsPush(frags, 0);
         nome.Port.cellsPush(frags, -1);
         nome.Port.cellsPush(frags, mode);
+        nome.Port.cellsPush(frags, 0);
         return row;
     }
     public static int clampLen(int v) {

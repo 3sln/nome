@@ -491,6 +491,119 @@ pub fn ir_image_place(stats: &mut crate::port::Cells, boxes: &mut crate::port::C
     }
     return 0;
 }
+pub(crate) fn ir_table_repeats(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, r#box: i32) -> i32 {
+    if bx_at(boxes, r#box, bf_inner()) != it_table() {
+        return 0;
+    }
+    let cpbase: i32 = bl_cp_base(brk, bx_count(boxes));
+    let mut k: i32 = 0;
+    let mut bits: i32 = 0;
+    while k < bx_at(boxes, r#box, bf_count()) {
+        let kid: i32 = bx_kid(boxes, kids, r#box, k);
+        if rd_repeat_group(boxes, model, brk, cpbase, kid) == 1 {
+            if bx_at(boxes, kid, bf_inner()) == it_table_header_group() {
+                if (bits / 1) == ((bits / 2) * 2) {
+                    bits += 1;
+                }
+            }
+            if bx_at(boxes, kid, bf_inner()) == it_table_footer_group() {
+                if bits < 2 {
+                    bits += 2;
+                }
+            }
+        }
+        k += 1;
+    }
+    return bits;
+}
+pub fn ir_block_strips(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, mut frags: &mut crate::port::Cells, placed: &mut crate::port::Cells) -> i32 {
+    let n: i32 = bx_count(boxes);
+    let np: i32 = rd_fp_count(placed);
+    let last: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let acc: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let off: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let head: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let total: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut b: i32 = 0;
+    let mut p: i32 = 0;
+    let mut chained: i32 = 0;
+    while b < n {
+        crate::port::cells_push(last, -1);
+        crate::port::cells_push(acc, 0);
+        b += 1;
+    }
+    while p < np {
+        let r#box: i32 = rd_fp_at(placed, p, rd_fp_box());
+        let f: i32 = rd_fp_at(placed, p, rd_fp_frag());
+        let mut ok: i32 = 0;
+        crate::port::cells_push(off, -1);
+        crate::port::cells_push(head, p);
+        crate::port::cells_push(total, 0);
+        if ((r#box >= 0) && (r#box < n)) && (f >= 0) {
+            let el: i32 = bx_at(boxes, r#box, bf_el());
+            if (el >= 0) && (bx_at(boxes, r#box, bf_outer()) != ot_inline()) {
+                if (fr_at(frags, f, ff_strip_size()) < 0) && (ut_box_decoration_break(t, rows, el) == 0) {
+                    ok = 1;
+                }
+            }
+        }
+        if ok == 1 {
+            let prior: i32 = crate::port::cells_at(last, r#box);
+            let mut start: i32 = p;
+            if prior >= 0 {
+                if fr_at(frags, rd_fp_at(placed, prior, rd_fp_frag()), ff_break()) >= 0 {
+                    start = crate::port::cells_at(head, prior);
+                    chained = 1;
+                } else {
+                    crate::port::cells_set(acc, r#box, 0);
+                }
+            } else {
+                crate::port::cells_set(acc, r#box, 0);
+            }
+            crate::port::cells_set(off, p, crate::port::cells_at(acc, r#box));
+            crate::port::cells_set(head, p, start);
+            crate::port::cells_set(acc, r#box, crate::port::cells_at(acc, r#box) + fr_at(frags, f, ff_block_size()));
+            crate::port::cells_set(total, start, crate::port::cells_at(acc, r#box));
+            crate::port::cells_set(last, r#box, p);
+        }
+        p += 1;
+    }
+    if chained == 0 {
+        return 0;
+    }
+    p = 0;
+    while p < np {
+        let f: i32 = rd_fp_at(placed, p, rd_fp_frag());
+        let at: i32 = crate::port::cells_at(off, p);
+        let joined: i32 = crate::port::cells_at(total, crate::port::cells_at(head, p));
+        if at >= 0 {
+            if joined > fr_at(frags, f, ff_block_size()) {
+                let mode: i32 = fr_at(frags, f, ff_mode());
+                let own: i32 = fr_at(frags, f, ff_block_size());
+                let repeats: i32 = ir_table_repeats(boxes, kids, model, brk, rd_fp_at(placed, p, rd_fp_box()));
+                let mut from: i32 = at;
+                let mut span: i32 = joined;
+                if repeats == 1 {
+                    from = 0;
+                    span = joined - at;
+                }
+                if repeats == 2 {
+                    span = at + own;
+                }
+                if repeats < 3 {
+                    if span > own {
+                        if (mode == wm_vertical_rl()) || (mode == wm_sideways_rl()) {
+                            from = (span - from) - own;
+                        }
+                        fr_block_strip(frags, f, from, span);
+                    }
+                }
+            }
+        }
+        p += 1;
+    }
+    return chained;
+}
 pub(crate) fn ir_oof_under(nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
     // Is there an absolutely positioned or fixed element in `el`'s
     // subtree? A walk of the DOM below it, stopping at the first.

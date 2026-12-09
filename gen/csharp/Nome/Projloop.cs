@@ -1935,6 +1935,8 @@ public static class Projloop {
         Stickyposition.SpResolve(boxes, kids, t, rows, lens, wmd, model, frags, placed, inline, firstRoom, mode, rel);
         Round.RdPlaceShift(boxes, kids, rel, nome.Port.NewCells(), placed);
         Blocklayout.BmCompleteFragmentEdges(model, facts, frags, mode);
+        // D1541: a box sliced over fragmentainers is drawn unbroken and cut.
+        Inlinerect.IrBlockStrips(boxes, kids, model, brk, t, rows, frags, placed);
         if (tables > 0) {
             Round.RdTableRepeatWindows(boxes, kids, model, brk, frags, placed, windows);
         }

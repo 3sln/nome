@@ -3337,6 +3337,59 @@ public static class Blocklayout {
         }
         return 1;
     }
+    internal static int BlBreakFill(nome.Port.Cells boxes, nome.Port.Cells facts, nome.Port.Cells tokens, int box, int room, int walking, int cut, int stopped, int pending, int kind, int carries, int bsize) {
+        if (stopped < 0) {
+            return bsize;
+        }
+        // NOR A FOOTNOTE BODY (the parallel footnote flow, `af-flow` 2): its
+        // room is the footnote area's cap, which is not a fragmentainer's end,
+        // and the area is as tall as the notes it holds (css-gcpm-3 2.4).
+        if (Adjoin.AfAt(facts, box, Adjoin.AfFlow()) == 2) {
+            return bsize;
+        }
+        if (pending == 1) {
+            return bsize;
+        }
+        if (carries > 0) {
+            return bsize;
+        }
+        if (kind != Breaks.BkTypePage()) {
+            if (kind != Breaks.BkTypeColumn()) {
+                return bsize;
+            }
+        }
+        if (BlPageRoom(tokens, boxes) == Lu.LuNone()) {
+            return bsize;
+        }
+        if (room == Lu.LuNone()) {
+            return bsize;
+        }
+        if (walking == 1) {
+            return bsize;
+        }
+        if (cut == 1) {
+            return bsize;
+        }
+        if (room > bsize) {
+            return room;
+        }
+        return bsize;
+    }
+    internal static int BlContainerFill(nome.Port.Cells boxes, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells tokens, int box, int room, int stop, int cut, int spent, int size) {
+        if (cut == 1) {
+            return size;
+        }
+        if (spent > 0) {
+            return size;
+        }
+        if (Sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0) {
+            return size;
+        }
+        if (BmAt(model, box, BmMinBlock()) > 0) {
+            return size;
+        }
+        return BlBreakFill(boxes, facts, tokens, box, room, 0, 0, stop, 0, Breaks.BkTypePage(), 0, size);
+    }
     internal static int BlOverflowSize(nome.Port.Cells model, nome.Port.Cells brk, int box, int spent, int ends, int bsize, int top, int carried) {
         // A spent box's fragment is nought; one that ends here is what
         // was left of its size with its whole end edge.
@@ -4804,7 +4857,9 @@ public static class Blocklayout {
         }
         int span = BlFlush(links, kidbuf, kmark, frags, facts, box, isize);
         int ebe = BlEdgeEnd(model, brk, box, lout);
-        int frag = BlFragment(model, facts, frags, box, isize, ebs + (content + ebe), mode, span, linked, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), lout);
+        int rreverse = BmAt(model, box, BmFlexWrap()) / 2;
+        int rfill = BlContainerFill(boxes, facts, model, tokens, box, room, lout, 0, (rspent + rsplit) + rreverse, ebs + (content + ebe));
+        int frag = BlFragment(model, facts, frags, box, isize, rfill, mode, span, linked, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), lout);
         BrSet(results, frag, BlMargin(BmAt(model, box, BmMarginBlockStart())), BlMargin(BmAt(model, box, BmMarginBlockEnd())), 0);
         // D1523: a definite row stopped inside its items' overflow
         // consumed its height (`bl-overflows`); one laid out whole
@@ -6355,7 +6410,8 @@ public static class Blocklayout {
             BlColWrapReverse(frags, kidbuf, model, kmark, placed, eis, inner);
         }
         int span = BlFlush(links, kidbuf, kmark, frags, facts, box, isize);
-        int frag = BlFragment(model, facts, frags, box, isize, total, mode, span, placed, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), stop);
+        int cfill = BlContainerFill(boxes, facts, model, tokens, box, room, stop, cut, (wcons + ocut) + (wrap / 2), total);
+        int frag = BlFragment(model, facts, frags, box, isize, cfill, mode, span, placed, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), stop);
         if (wcons == 1) {
             Fragment.FrConsumedSet(frags, frag, wcarried + content);
         }
@@ -8783,7 +8839,8 @@ public static class Blocklayout {
         }
         int span = BlFlush(links, kidbuf, ibase, frags, facts, box, isize);
         int ebe = BlEdgeEnd(model, brk, box, @out);
-        int frag = BlFragment(model, facts, frags, box, isize, ebs + (content + ebe), mode, span, linked, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), @out);
+        int gfill = BlContainerFill(boxes, facts, model, tokens, box, room, @out, 0, gspent + gocut, ebs + (content + ebe));
+        int frag = BlFragment(model, facts, frags, box, isize, gfill, mode, span, linked, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), @out);
         nome.Port.CellsDrop(kidbuf, kmark);
         BrSet(results, frag, BlMargin(BmAt(model, box, BmMarginBlockStart())), BlMargin(BmAt(model, box, BmMarginBlockEnd())), 0);
         // D1539: a band split records its reach into the cut row.
@@ -12121,6 +12178,16 @@ public static class Blocklayout {
                                 kend = BrAt(results, kidfrag, BrMarginEnd());
                                 kthrough = BrAt(results, kidfrag, BrThrough());
                                 ksize = Fragment.FrAt(frags, kidfrag, Fragment.FfBlockSize());
+                                // D1542: AN INSIDE UPTO'S ROOM IS CUT SHORT
+                                // to make the child break (`bl-inside-left`),
+                                // so one that filled it (css-break-3 5.3)
+                                // fills the room really left instead.
+                                if ((Fragment.FrAt(frags, kidfrag, Fragment.FfBreak()) != Fragment.FrComplete()) && (ksize == left)) {
+                                    if ((left < left0) && (Fragment.FrAt(frags, kidfrag, Fragment.FfConsumed()) == 0)) {
+                                        nome.Port.CellsSet(frags, (kidfrag * Fragment.FrStride()) + Fragment.FfBlockSize(), left0);
+                                        ksize = left0;
+                                    }
+                                }
                                 // A CHILD THAT STOPPED ONLY AT ITS END,
                                 // for a deferred float, did not break:
                                 // the walk carries on past it.
@@ -12436,10 +12503,11 @@ public static class Blocklayout {
         int spent = BlSizeSpent(boxes, lines, facts, model, brk, tokens, box, carried);
         int ends = BlSizeEnds(boxes, lines, facts, model, brk, box, broken, spent, room, topEdge, carried);
         int bsize = BlOverflowSize(model, brk, box, spent, ends, BlSplitPick(splits, room, BlBrokenSize(broken, sized, room)), topEdge, carried);
+        int filled = BlBreakFill(boxes, facts, tokens, box, room, walking, cut, stopped, pending, kind, (splits + broken) + spent, bsize);
         int consumed = BlConsumedOut(model, brk, box, (splits + broken) + spent, bsize, topEdge, carried);
         int fstop = BlSplitPick(splits, BlEndToken(boxes, lines, box) + 1, BlCutToken(cut, BlFinalStop(boxes, lines, box, stopped, pending)));
         int through = Adjoin.AjThrough(boxes, kids, facts, box) * (1 - kidclear);
-        int frag = BlFragment(model, facts, frags, box, isize, bsize, mode, span, attached + floated, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), fstop);
+        int frag = BlFragment(model, facts, frags, box, isize, filled, mode, span, attached + floated, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), fstop);
         if (consumed > 0) {
             Fragment.FrConsumedSet(frags, frag, consumed);
         }

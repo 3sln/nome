@@ -3358,6 +3358,59 @@ pub(crate) fn bl_size_ends(boxes: &mut crate::port::Cells, lines: &mut crate::po
     }
     return 1;
 }
+pub(crate) fn bl_break_fill(boxes: &mut crate::port::Cells, facts: &mut crate::port::Cells, tokens: &mut crate::port::Cells, r#box: i32, room: i32, walking: i32, cut: i32, stopped: i32, pending: i32, kind: i32, carries: i32, bsize: i32) -> i32 {
+    if stopped < 0 {
+        return bsize;
+    }
+    // NOR A FOOTNOTE BODY (the parallel footnote flow, `af-flow` 2): its
+    // room is the footnote area's cap, which is not a fragmentainer's end,
+    // and the area is as tall as the notes it holds (css-gcpm-3 2.4).
+    if af_at(facts, r#box, af_flow()) == 2 {
+        return bsize;
+    }
+    if pending == 1 {
+        return bsize;
+    }
+    if carries > 0 {
+        return bsize;
+    }
+    if kind != bk_type_page() {
+        if kind != bk_type_column() {
+            return bsize;
+        }
+    }
+    if bl_page_room(tokens, boxes) == lu_none() {
+        return bsize;
+    }
+    if room == lu_none() {
+        return bsize;
+    }
+    if walking == 1 {
+        return bsize;
+    }
+    if cut == 1 {
+        return bsize;
+    }
+    if room > bsize {
+        return room;
+    }
+    return bsize;
+}
+pub(crate) fn bl_container_fill(boxes: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, tokens: &mut crate::port::Cells, r#box: i32, room: i32, stop: i32, cut: i32, spent: i32, size: i32) -> i32 {
+    if cut == 1 {
+        return size;
+    }
+    if spent > 0 {
+        return size;
+    }
+    if sz_is_auto(bm_at(model, r#box, bm_block_size())) == 0 {
+        return size;
+    }
+    if bm_at(model, r#box, bm_min_block()) > 0 {
+        return size;
+    }
+    return bl_break_fill(boxes, facts, tokens, r#box, room, 0, 0, stop, 0, bk_type_page(), 0, size);
+}
 pub(crate) fn bl_overflow_size(model: &mut crate::port::Cells, brk: &mut crate::port::Cells, r#box: i32, spent: i32, ends: i32, bsize: i32, top: i32, carried: i32) -> i32 {
     // A spent box's fragment is nought; one that ends here is what
     // was left of its size with its whole end edge.
@@ -4825,7 +4878,9 @@ pub(crate) fn bl_flex_row(mut frags: &mut crate::port::Cells, mut links: &mut cr
     }
     let span: i32 = bl_flush(links, kidbuf, kmark, frags, facts, r#box, isize);
     let ebe: i32 = bl_edge_end(model, brk, r#box, lout);
-    let frag: i32 = bl_fragment(model, facts, frags, r#box, isize, ebs + (content + ebe), mode, span, linked, fr_no_baseline(), fr_no_baseline(), lout);
+    let rreverse: i32 = bm_at(model, r#box, bm_flex_wrap()) / 2;
+    let rfill: i32 = bl_container_fill(boxes, facts, model, tokens, r#box, room, lout, 0, (rspent + rsplit) + rreverse, ebs + (content + ebe));
+    let frag: i32 = bl_fragment(model, facts, frags, r#box, isize, rfill, mode, span, linked, fr_no_baseline(), fr_no_baseline(), lout);
     br_set(results, frag, bl_margin(bm_at(model, r#box, bm_margin_block_start())), bl_margin(bm_at(model, r#box, bm_margin_block_end())), 0);
     // D1523: a definite row stopped inside its items' overflow
     // consumed its height (`bl-overflows`); one laid out whole
@@ -6376,7 +6431,8 @@ pub(crate) fn bl_flex_col_run(mut frags: &mut crate::port::Cells, mut links: &mu
         bl_col_wrap_reverse(frags, kidbuf, model, kmark, placed, eis, inner);
     }
     let span: i32 = bl_flush(links, kidbuf, kmark, frags, facts, r#box, isize);
-    let frag: i32 = bl_fragment(model, facts, frags, r#box, isize, total, mode, span, placed, fr_no_baseline(), fr_no_baseline(), stop);
+    let cfill: i32 = bl_container_fill(boxes, facts, model, tokens, r#box, room, stop, cut, (wcons + ocut) + (wrap / 2), total);
+    let frag: i32 = bl_fragment(model, facts, frags, r#box, isize, cfill, mode, span, placed, fr_no_baseline(), fr_no_baseline(), stop);
     if wcons == 1 {
         fr_consumed_set(frags, frag, wcarried + content);
     }
@@ -8804,7 +8860,8 @@ pub(crate) fn bl_grid_run(mut frags: &mut crate::port::Cells, mut links: &mut cr
     }
     let span: i32 = bl_flush(links, kidbuf, ibase, frags, facts, r#box, isize);
     let ebe: i32 = bl_edge_end(model, brk, r#box, out);
-    let frag: i32 = bl_fragment(model, facts, frags, r#box, isize, ebs + (content + ebe), mode, span, linked, fr_no_baseline(), fr_no_baseline(), out);
+    let gfill: i32 = bl_container_fill(boxes, facts, model, tokens, r#box, room, out, 0, gspent + gocut, ebs + (content + ebe));
+    let frag: i32 = bl_fragment(model, facts, frags, r#box, isize, gfill, mode, span, linked, fr_no_baseline(), fr_no_baseline(), out);
     crate::port::cells_drop(kidbuf, kmark);
     br_set(results, frag, bl_margin(bm_at(model, r#box, bm_margin_block_start())), bl_margin(bm_at(model, r#box, bm_margin_block_end())), 0);
     // D1539: a band split records its reach into the cut row.
@@ -12142,6 +12199,16 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
                             kend = br_at(results, kidfrag, br_margin_end());
                             kthrough = br_at(results, kidfrag, br_through());
                             ksize = fr_at(frags, kidfrag, ff_block_size());
+                            // D1542: AN INSIDE UPTO'S ROOM IS CUT SHORT
+                            // to make the child break (`bl-inside-left`),
+                            // so one that filled it (css-break-3 5.3)
+                            // fills the room really left instead.
+                            if (fr_at(frags, kidfrag, ff_break()) != fr_complete()) && (ksize == left) {
+                                if (left < left0) && (fr_at(frags, kidfrag, ff_consumed()) == 0) {
+                                    crate::port::cells_set(frags, (kidfrag * fr_stride()) + ff_block_size(), left0);
+                                    ksize = left0;
+                                }
+                            }
                             // A CHILD THAT STOPPED ONLY AT ITS END,
                             // for a deferred float, did not break:
                             // the walk carries on past it.
@@ -12457,10 +12524,11 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
     let spent: i32 = bl_size_spent(boxes, lines, facts, model, brk, tokens, r#box, carried);
     let ends: i32 = bl_size_ends(boxes, lines, facts, model, brk, r#box, broken, spent, room, top_edge, carried);
     let bsize: i32 = bl_overflow_size(model, brk, r#box, spent, ends, bl_split_pick(splits, room, bl_broken_size(broken, sized, room)), top_edge, carried);
+    let filled: i32 = bl_break_fill(boxes, facts, tokens, r#box, room, walking, cut, stopped, pending, kind, (splits + broken) + spent, bsize);
     let consumed: i32 = bl_consumed_out(model, brk, r#box, (splits + broken) + spent, bsize, top_edge, carried);
     let fstop: i32 = bl_split_pick(splits, bl_end_token(boxes, lines, r#box) + 1, bl_cut_token(cut, bl_final_stop(boxes, lines, r#box, stopped, pending)));
     let through: i32 = aj_through(boxes, kids, facts, r#box) * (1 - kidclear);
-    let frag: i32 = bl_fragment(model, facts, frags, r#box, isize, bsize, mode, span, attached + floated, fr_no_baseline(), fr_no_baseline(), fstop);
+    let frag: i32 = bl_fragment(model, facts, frags, r#box, isize, filled, mode, span, attached + floated, fr_no_baseline(), fr_no_baseline(), fstop);
     if consumed > 0 {
         fr_consumed_set(frags, frag, consumed);
     }

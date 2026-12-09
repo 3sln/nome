@@ -2418,7 +2418,7 @@ func RdLwRepeated(windows *port.Cells, p int32) int32 {
 	return 0
 }
 
-func rdRepeatGroup(boxes *port.Cells, model *port.Cells, brk *port.Cells, cpbase int32, box int32) int32 {
+func RdRepeatGroup(boxes *port.Cells, model *port.Cells, brk *port.Cells, cpbase int32, box int32) int32 {
 	if boxtree.BxAt(boxes, box, boxtree.BfInner()) == display.ItTableCaption() {
 		if blocklayout.BlCpCode(brk, cpbase, box) != 0 {
 			return 1
@@ -2487,7 +2487,7 @@ func RdTableRepeatWindows(boxes *port.Cells, kids *port.Cells, model *port.Cells
 		var ancestor int32 = box
 		var group int32 = -1
 		for ancestor >= 0 {
-			if rdRepeatGroup(boxes, model, brk, cpbase, ancestor) == 1 {
+			if RdRepeatGroup(boxes, model, brk, cpbase, ancestor) == 1 {
 				group = ancestor
 				ancestor = -1
 			} else {

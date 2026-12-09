@@ -1,0 +1,166 @@
+D1541/D1542 engine rows at main fb94942f and at this change (the rows' Go probe; local headless Chrome compared on the matching fixtures).
+
+RED-at-main  D1541 a block broken over two pages: its top border on page one only, its bottom border on page two only
+RED-at-main  D1541 and written out as box-decoration-break:slice
+RED-at-main  D1541 and over lines, a background on each fragment
+RED-at-main  D1541 over three pages: no border on the middle page
+RED-at-main  D1541 nested: each box's top on its first page and bottom on its last
+RED-at-main  D1541 the left and right borders run on across the break
+RED-at-main  D1541 the background is the unbroken box's, cut: page two's starts above the page
+RED-at-main  D1541 a box shadow is cut at the break and kept on the other sides
+RED-at-main  D1541 and in columns: no shadow below column one's fragment or above column two's
+control/same D1541 (control) box-decoration-break:clone draws both borders on every fragment
+RED-at-main  D1541 a table broken over pages
+RED-at-main  D1541 a column flex container
+RED-at-main  D1541 a grid container
+RED-at-main  D1541 a box broken over columns
+RED-at-main  D1541 vertical-rl: block-start right, block-end left
+RED-at-main  D1541 vertical-lr: block-start left, block-end right
+control/same D1541 (control) an inline box over lines keeps its inline slices
+control/same D1541 (control) a fixed box is whole on every page
+control/same D1541 (control) a monolithic box too tall for its page is sliced through its band
+RED-at-main  D1542 a box whose lines broke fills page one: its background to the page's end
+RED-at-main  D1542 and a forced break inside it
+RED-at-main  D1542 a cloned box's end border lands at the page's end
+RED-at-main  D1542 a box and the box around it both fill
+RED-at-main  D1542 a box broken over columns fills its column
+RED-at-main  D1542 vertical-rl: the first fragment fills to the page's left
+RED-at-main  D1542 a wrapping flex row that broke fills page one (WPT multi-line-row-flex-fragmentation-081a)
+RED-at-main  D1542 a column flex container a forced break splits fills (WPT single-line-column-flex-fragmentation-068a)
+RED-at-main  D1542 a grid broken between its rows fills
+control/same D1542 (control) a wrap-reverse row is its content's size
+control/same D1542 (control) a box that finishes on its page is its content's size
+control/same D1542 (control) a definite-height box carries its size as D1214 does
+control/same D1542 (control) a table's fragment is its rows' (Chrome fills it: B25 leftovers (28) (a))
+
+-- main (fb94942f):
+D1541 a block broken over two pages: its top border on page one only, its bottom border on page two only
+    2 p0 [K0,0,25600,640 R0,12160,25600,640] p1 [K0,0,25600,640 R0,7040,25600,640]
+D1541 and written out as box-decoration-break:slice
+    2 p0 [K0,0,25600,640 R0,12160,25600,640] p1 [K0,0,25600,640 R0,7040,25600,640]
+D1541 and over lines, a background on each fragment
+    2 p0 [Y0,0,25600,12160 K0,0,25600,640 R0,11520,25600,640] p1 [Y0,0,25600,6400 K0,0,25600,640 R0,5760,25600,640]
+D1541 over three pages: no border on the middle page
+    3 p0 [K0,0,25600,640 R0,11520,25600,640] p1 [K0,0,25600,640 R0,10880,25600,640] p2 [K0,0,25600,640 R0,5760,25600,640]
+D1541 nested: each box's top on its first page and bottom on its last
+    2 p0 [K0,0,25600,640 R0,12160,25600,640 B1280,640,23040,640 Gr1280,12160,23040,640] p1 [K0,0,25600,640 R0,6400,25600,640 B1280,0,23040,640 Gr1280,5760,23040,640]
+D1541 the left and right borders run on across the break
+    2 p0 [K0,0,25600,640 Gr24960,0,640,12160 R0,11520,25600,640 B0,0,640,12160] p1 [K0,0,25600,640 Gr24960,0,640,6400 R0,5760,25600,640 B0,0,640,6400]
+D1541 the background is the unbroken box's, cut: page two's starts above the page
+    2 p0 [Y0,0,25600,12800 K0,0,25600,640 R0,12160,25600,640] p1 [Y0,0,25600,7040 K0,0,25600,640 R0,6400,25600,640]
+D1541 a box shadow is cut at the break and kept on the other sides
+    2 p0 [Gr1088,1088,23424,10624] p1 [Gr1088,0,23424,8192]
+D1541 and in columns: no shadow below column one's fragment or above column two's
+    1 p0 [Gr1088,0,10624,10112 Gr13888,0,10624,8192]
+D1541 (control) box-decoration-break:clone draws both borders on every fragment
+    2 p0 [K0,0,25600,640 R0,12160,25600,640] p1 [K0,0,25600,640 R0,6400,25600,640]
+D1541 a table broken over pages
+    2 p0 [K0,0,768,640 R0,11520,768,640] p1 [K0,0,768,640 R0,3840,768,640]
+D1541 a column flex container
+    2 p0 [K0,0,25600,640 R0,12160,25600,640] p1 [K0,0,25600,640 R0,5760,25600,640]
+D1541 a grid container
+    2 p0 [K0,0,25600,640 R0,12160,25600,640] p1 [K0,0,25600,640 R0,5760,25600,640]
+D1541 a box broken over columns
+    1 p0 [K0,0,12800,640 R0,9600,12800,640 K12800,0,12800,640 R12800,7680,12800,640]
+D1541 vertical-rl: block-start right, block-end left
+    2 p0 [K24960,0,640,12800 R640,0,640,12800] p1 [K24960,0,640,12800 R21760,0,640,12800]
+D1541 vertical-lr: block-start left, block-end right
+    2 p0 [R24320,0,640,12800 K0,0,640,12800] p1 [R3200,0,640,12800 K0,0,640,12800]
+D1541 (control) an inline box over lines keeps its inline slices
+    1 p0 [K2304,0,5632,235 K2304,1685,5632,256 R2304,0,256,1941 K0,1899,5632,256 B5376,1899,256,1962 K0,3605,5632,256]
+D1541 (control) a fixed box is whole on every page
+    2 p0 [K0,0,3200,640 R0,1920,3200,640] p1 [K0,0,3200,640 R0,1920,3200,640]
+D1541 (control) a monolithic box too tall for its page is sliced through its band
+    2 p0 [K0,0,25600,640] p1 [R0,7040,25600,640]
+D1542 a box whose lines broke fills page one: its background to the page's end
+    2 p0 [Y0,3200,25600,7680] p1 [Y0,0,25600,5760]
+D1542 and a forced break inside it
+    2 p0 [Y0,0,25600,1920] p1 [Y0,0,25600,1920]
+D1542 a cloned box's end border lands at the page's end
+    2 p0 [Y0,0,25600,11520 K0,0,25600,640 R0,10880,25600,640] p1 [Y0,0,25600,8960 K0,0,25600,640 R0,8320,25600,640]
+D1542 a box and the box around it both fill
+    2 p0 [Y0,0,25600,11200 Gr1280,0,23040,11200] p1 [Y0,0,25600,4480 Gr1280,0,23040,4480]
+D1542 a box broken over columns fills its column
+    1 p0 [Y0,0,12800,10240 Y12800,0,12800,8320 K0,0,12800,640 R0,9600,12800,640 K12800,0,12800,640 R12800,7680,12800,640]
+D1542 vertical-rl: the first fragment fills to the page's left
+    2 p0 [Y960,0,24640,12800] p1 [Y16640,0,8960,12800]
+D1542 a wrapping flex row that broke fills page one (WPT multi-line-row-flex-fragmentation-081a)
+    2 p0 [Y0,0,25600,1920] p1 [Y0,0,25600,1920]
+D1542 a column flex container a forced break splits fills (WPT single-line-column-flex-fragmentation-068a)
+    2 p0 [Y0,0,25600,1920] p1 [Y0,0,25600,1920]
+D1542 a grid broken between its rows fills
+    2 p0 [Y0,0,25600,10240] p1 [Y0,0,25600,5120]
+D1542 (control) a wrap-reverse row is its content's size
+    2 p0 [Y0,0,25600,1920] p1 [Y0,0,25600,1920]
+D1542 (control) a box that finishes on its page is its content's size
+    2 p0 [Y0,0,25600,3840] p1 []
+D1542 (control) a definite-height box carries its size as D1214 does
+    2 p0 [Y0,3200,25600,9600] p1 [Y0,0,25600,9600]
+D1542 (control) a table's fragment is its rows' (Chrome fills it: B25 leftovers (28) (a))
+    2 p0 [Y0,0,768,11520] p1 [Y0,0,768,3840]
+
+-- this change:
+D1541 a block broken over two pages: its top border on page one only, its bottom border on page two only
+    2 p0 [K0,0,25600,640] p1 [R0,7040,25600,640]
+D1541 and written out as box-decoration-break:slice
+    2 p0 [K0,0,25600,640] p1 [R0,7040,25600,640]
+D1541 and over lines, a background on each fragment
+    2 p0 [Y0,0,25600,12800 K0,0,25600,640] p1 [Y0,0,25600,6400 R0,5760,25600,640]
+D1541 over three pages: no border on the middle page
+    3 p0 [K0,0,25600,640] p1 [] p2 [R0,5760,25600,640]
+D1541 nested: each box's top on its first page and bottom on its last
+    2 p0 [K0,0,25600,640 B1280,640,23040,640] p1 [R0,6400,25600,640 Gr1280,5760,23040,640]
+D1541 the left and right borders run on across the break
+    2 p0 [K0,0,25600,640 Gr24960,0,640,12800 B0,0,640,12800] p1 [Gr24960,0,640,6400 R0,5760,25600,640 B0,0,640,6400]
+D1541 the background is the unbroken box's, cut: page two's starts above the page
+    2 p0 [Y0,0,25600,19840 K0,0,25600,640 R0,19200,25600,640] p1 [Y0,-12800,25600,19840 K0,-12800,25600,640 R0,6400,25600,640]
+D1541 a box shadow is cut at the break and kept on the other sides
+    2 p0 [Gr1088,1088,23424,11712] p1 [Gr1088,0,23424,8192]
+D1541 and in columns: no shadow below column one's fragment or above column two's
+    1 p0 [Gr1088,0,10624,9600 Gr13888,0,10624,8192]
+D1541 (control) box-decoration-break:clone draws both borders on every fragment
+    2 p0 [K0,0,25600,640 R0,12160,25600,640] p1 [K0,0,25600,640 R0,6400,25600,640]
+D1541 a table broken over pages
+    2 p0 [K0,0,768,640] p1 [R0,3840,768,640]
+D1541 a column flex container
+    2 p0 [K0,0,25600,640] p1 [R0,5760,25600,640]
+D1541 a grid container
+    2 p0 [K0,0,25600,640] p1 [R0,5760,25600,640]
+D1541 a box broken over columns
+    1 p0 [K0,0,12800,640 R12800,7680,12800,640]
+D1541 vertical-rl: block-start right, block-end left
+    2 p0 [K24960,0,640,12800] p1 [R21760,0,640,12800]
+D1541 vertical-lr: block-start left, block-end right
+    2 p0 [K0,0,640,12800] p1 [R3200,0,640,12800]
+D1541 (control) an inline box over lines keeps its inline slices
+    1 p0 [K2304,0,5632,235 K2304,1685,5632,256 R2304,0,256,1941 K0,1899,5632,256 B5376,1899,256,1962 K0,3605,5632,256]
+D1541 (control) a fixed box is whole on every page
+    2 p0 [K0,0,3200,640 R0,1920,3200,640] p1 [K0,0,3200,640 R0,1920,3200,640]
+D1541 (control) a monolithic box too tall for its page is sliced through its band
+    2 p0 [K0,0,25600,640] p1 [R0,7040,25600,640]
+D1542 a box whose lines broke fills page one: its background to the page's end
+    2 p0 [Y0,3200,25600,9600] p1 [Y0,0,25600,5760]
+D1542 and a forced break inside it
+    2 p0 [Y0,0,25600,12800] p1 [Y0,0,25600,1920]
+D1542 a cloned box's end border lands at the page's end
+    2 p0 [Y0,0,25600,12800 K0,0,25600,640 R0,12160,25600,640] p1 [Y0,0,25600,8960 K0,0,25600,640 R0,8320,25600,640]
+D1542 a box and the box around it both fill
+    2 p0 [Y0,0,25600,12800 Gr1280,0,23040,12800] p1 [Y0,0,25600,4480 Gr1280,0,23040,4480]
+D1542 a box broken over columns fills its column
+    1 p0 [Y0,0,12800,11520 Y12800,0,12800,8320 K0,0,12800,640 R12800,7680,12800,640]
+D1542 vertical-rl: the first fragment fills to the page's left
+    2 p0 [Y0,0,25600,12800] p1 [Y16640,0,8960,12800]
+D1542 a wrapping flex row that broke fills page one (WPT multi-line-row-flex-fragmentation-081a)
+    2 p0 [Y0,0,25600,12800] p1 [Y0,0,25600,1920]
+D1542 a column flex container a forced break splits fills (WPT single-line-column-flex-fragmentation-068a)
+    2 p0 [Y0,0,25600,12800] p1 [Y0,0,25600,1920]
+D1542 a grid broken between its rows fills
+    2 p0 [Y0,0,25600,12800] p1 [Y0,0,25600,5120]
+D1542 (control) a wrap-reverse row is its content's size
+    2 p0 [Y0,0,25600,1920] p1 [Y0,0,25600,1920]
+D1542 (control) a box that finishes on its page is its content's size
+    2 p0 [Y0,0,25600,3840] p1 []
+D1542 (control) a definite-height box carries its size as D1214 does
+    2 p0 [Y0,3200,25600,9600] p1 [Y0,0,25600,9600]
+D1542 (control) a table's fragment is its rows' (Chrome fills it: B25 leftovers (28) (a))
+    2 p0 [Y0,0,768,11520] p1 [Y0,0,768,3840]

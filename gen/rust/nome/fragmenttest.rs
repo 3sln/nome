@@ -40,6 +40,19 @@ fn test_every_field_round_trips() {
     crate::port::assert_eq(fr_at(fr, leaf, ff_break()), done, "the break token");
 }
 #[test]
+fn test_a_block_strip_says_which_axis() {
+    let fr: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lk: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    fr_reset(fr, lk);
+    let f: i32 = fr_push(fr, 3, 6400, 3200, 0, 0, 0, fr_no_baseline(), fr_no_baseline(), fr_complete());
+    crate::port::assert_eq(fr_at(fr, f, ff_strip_size()), -1, "a new fragment has no strip");
+    crate::port::assert_eq(fr_at(fr, f, ff_strip_block()), 0, "and any strip it gets is an inline one");
+    fr_block_strip(fr, f, 1280, 9600);
+    crate::port::assert_eq(fr_at(fr, f, ff_strip_offset()), 1280, "a block strip's offset");
+    crate::port::assert_eq(fr_at(fr, f, ff_strip_size()), 9600, "its joined extent");
+    crate::port::assert_eq(fr_at(fr, f, ff_strip_block()), 1, "and its axis, the block one");
+}
+#[test]
 fn test_a_fragment_of_no_box_says_so() {
     let fr: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let lk: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -169,7 +182,7 @@ fn test_the_arena_is_an_output_not_a_stack() {
     crate::port::assert_eq(extra, n, "and the row is the count before it");
     fr_attach(lk, extra, 0, 0);
     crate::port::assert_eq(fl_count(lk), l + 1, "attaching adds one link");
-    crate::port::assert_eq(fr_stride(), 23, "geometry, resolved physical edges, inline decoration strip, consumed block-size, visible band and flow mode");
+    crate::port::assert_eq(fr_stride(), 24, "geometry, resolved physical edges, inline or block decoration strip, consumed block-size, visible band and flow mode");
     crate::port::assert_eq(fl_stride(), 3, "and a link is three");
     fr_reset(fr, lk);
     crate::port::assert_eq(fr_count(fr), 0, "reset empties the fragments");

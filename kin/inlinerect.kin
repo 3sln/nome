@@ -7,13 +7,13 @@
             [nome.usedtext :refer [ut-has-byte ut-box-decoration-break ut-rtl us-box-shadow us-background-image us-background-color us-border-image-source ut-word us-position]]
             [nome.usedlen :refer [ul-alpha]]
             [nome.paintfill :refer [pf-colour]]
-            [nome.boxtree :refer [bx-count bx-at bf-el bf-outer]]
+            [nome.boxtree :refer [bx-count bx-at bx-kid bf-el bf-outer bf-inner bf-count]]
             [nome.dom :refer [node-at nf-kind nk-element nk-text nf-first nf-next nf-parent]]
             [nome.kwtable :refer [kwt-positioned]]
             [nome.stacking :refer [sk-contains-absolute]]
-            [nome.wm :refer [wm-physical wm-vertical wm-ltr wm-rtl lg-block-start lg-block-end
+            [nome.wm :refer [wm-physical wm-vertical wm-vertical-rl wm-sideways-rl wm-ltr wm-rtl lg-block-start lg-block-end
                              lg-inline-start lg-inline-end px-top px-right px-bottom px-left]]
-            [nome.display :refer [ot-inline]]
+            [nome.display :refer [ot-inline it-table it-table-header-group it-table-footer-group]]
             [nome.geom :refer [gm-x gm-y gm-width gm-height]]
             [nome.para :refer [pa-atomic-box pa-line-boxes pa-chain-len pa-visual-glyphs pa-inline-pieces-v
                                pa-line-offset pa-line-stretch pa-line-top-of
@@ -22,9 +22,9 @@
             [nome.shape :refer [sh-cluster-at]]
             [nome.linebox :refer [lb-baseline-from-top lb-row-baseline-from-top]]
             [nome.lines :refer [ln-line-count ln-line-start ln-line-end]]
-            [nome.blocklayout :refer [bm-at bm-edges-block-start bm-edges-block-end bm-edges-inline-start bm-edges-inline-end]]
-            [nome.fragment :refer [fr-push fr-complete fr-no-baseline fr-strip fr-count fr-at ff-box ff-strip-offset ff-strip-size ff-inline-size ff-block-size ff-mode ff-flow]]
-            [nome.round :refer [rd-fp-count rd-fp-at rd-fp-box rd-fp-page
+            [nome.blocklayout :refer [bl-cp-base bm-at bm-edges-block-start bm-edges-block-end bm-edges-inline-start bm-edges-inline-end]]
+            [nome.fragment :refer [fr-push fr-complete fr-no-baseline fr-strip fr-block-strip fr-count fr-at ff-box ff-strip-offset ff-strip-size ff-inline-size ff-block-size ff-mode ff-flow ff-break]]
+            [nome.round :refer [rd-repeat-group rd-fp-count rd-fp-at rd-fp-box rd-fp-page
                                 rd-fp-inline rd-fp-block rd-fp-frag rd-lw-at rd-lw-from
                                 rd-lw-to rd-lw-shift]]
             [kin.lang :refer [defn declarefn return let set while if do quot comment + - * < > <= >= == != and or]]))
@@ -366,6 +366,94 @@
           (ir-place rects frags placed windows mode)
           (ir-style boxes t rows frags from)))))
   (return 0))
+
+;; ------------------------------- a box sliced over fragmentainers (D1541)
+;;
+;; css-break-3 5.4: under `box-decoration-break: slice`, the initial value, a
+;; box broken over fragmentainers is drawn AS IF UNBROKEN and then cut, so its
+;; block-start border, padding and corners are on its first fragment, its
+;; block-end ones on its last, its background runs on across the break, and a
+;; shadow is cut where the box is. Layout already slices the EDGES' sizes
+;; (D692's `bl-edge-start`/`bl-edge-end`); paint drew every fragment as a
+;; whole box, both borders and four rounded corners on each page.
+;;
+;; THE CHAIN IS READ FROM THE PLACEMENTS, in their order (page by page): a
+;; box's placement continues the one before it when that one STOPPED (its
+;; fragment has an outgoing break token). A complete fragment ends a chain, so
+;; a `fixed` box repeated on every page, a repeated table header and a
+;; monolithic box shown through bands (each complete) are not joined. Each
+;; fragment of a chain of two or more gets a block strip (`fr-block-strip`):
+;; how far into the joined extent it starts and that extent, the sum of the
+;; fragments' block sizes, which paint draws the unbroken box through as it
+;; does D1169's inline strip. `clone` repeats the decorations on every
+;; fragment and so has no strip; inline-level boxes have D1169's own.
+;;
+;; A TABLE THAT REPEATS ITS HEADER keeps its block-start border on every
+;; fragment, and one that repeats its footer its block-end border (css-tables-3
+;; 6.2, `render the table top border`; D1420 keeps their room): each fragment's
+;; strip then starts at the fragment (header) or ends there (footer), and one
+;; that repeats both is whole on every fragment.
+(defn ^I32 ir-table-repeats [^Cells boxes ^Cells kids ^Cells model ^Cells brk ^I32 box]
+  (if (!= (bx-at boxes box (bf-inner)) (it-table)) (return 0))
+  (let [^I32 cpbase (bl-cp-base brk (bx-count boxes)) ^:mut ^I32 k 0 ^:mut ^I32 bits 0]
+    (while (< k (bx-at boxes box (bf-count)))
+      (let [^I32 kid (bx-kid boxes kids box k)]
+        (if (== (rd-repeat-group boxes model brk cpbase kid) 1)
+          (do (if (== (bx-at boxes kid (bf-inner)) (it-table-header-group))
+                (if (== (quot bits 1) (* (quot bits 2) 2)) (set bits (+ bits 1))))
+              (if (== (bx-at boxes kid (bf-inner)) (it-table-footer-group))
+                (if (< bits 2) (set bits (+ bits 2))))))
+        (set k (+ k 1))))
+    (return bits)))
+
+(defn ^:pub ^I32 ir-block-strips [^Cells boxes ^Cells kids ^Cells model ^Cells brk
+                                  ^Blob t ^Cells rows ^:mut ^Cells frags ^Cells placed]
+  (let [^I32 n (bx-count boxes) ^I32 np (rd-fp-count placed)
+        ^Cells last (new-cells) ^Cells acc (new-cells)
+        ^Cells off (new-cells) ^Cells head (new-cells) ^Cells total (new-cells)
+        ^:mut ^I32 b 0 ^:mut ^I32 p 0 ^:mut ^I32 chained 0]
+    (while (< b n) (do (cells-push last -1) (cells-push acc 0) (set b (+ b 1))))
+    (while (< p np)
+      (let [^I32 box (rd-fp-at placed p (rd-fp-box)) ^I32 f (rd-fp-at placed p (rd-fp-frag))
+            ^:mut ^I32 ok 0]
+        (cells-push off -1) (cells-push head p) (cells-push total 0)
+        (if (and (and (>= box 0) (< box n)) (>= f 0))
+          (let [^I32 el (bx-at boxes box (bf-el))]
+            (if (and (>= el 0) (!= (bx-at boxes box (bf-outer)) (ot-inline)))
+              (if (and (< (fr-at frags f (ff-strip-size)) 0)
+                       (== (ut-box-decoration-break t rows el) 0))
+                (set ok 1)))))
+        (if (== ok 1)
+          (let [^I32 prior (cells-at last box) ^:mut ^I32 start p]
+            (if (>= prior 0)
+              (if (>= (fr-at frags (rd-fp-at placed prior (rd-fp-frag)) (ff-break)) 0)
+                (do (set start (cells-at head prior)) (set chained 1))
+                (cells-set acc box 0))
+              (cells-set acc box 0))
+            (cells-set off p (cells-at acc box)) (cells-set head p start)
+            (cells-set acc box (+ (cells-at acc box) (fr-at frags f (ff-block-size))))
+            (cells-set total start (cells-at acc box))
+            (cells-set last box p)))
+        (set p (+ p 1))))
+    (if (== chained 0) (return 0))
+    (set p 0)
+    (while (< p np)
+      (let [^I32 f (rd-fp-at placed p (rd-fp-frag)) ^I32 at (cells-at off p)
+            ^I32 joined (cells-at total (cells-at head p))]
+        (if (>= at 0)
+          (if (> joined (fr-at frags f (ff-block-size)))
+            (let [^I32 mode (fr-at frags f (ff-mode)) ^I32 own (fr-at frags f (ff-block-size))
+                  ^I32 repeats (ir-table-repeats boxes kids model brk (rd-fp-at placed p (rd-fp-box)))
+                  ^:mut ^I32 from at ^:mut ^I32 span joined]
+              (if (== repeats 1) (do (set from 0) (set span (- joined at))))
+              (if (== repeats 2) (set span (+ at own)))
+              (if (< repeats 3)
+                (if (> span own)
+                  (do (if (or (== mode (wm-vertical-rl)) (== mode (wm-sideways-rl)))
+                        (set from (- (- span from) own)))
+                      (fr-block-strip frags f from span)))))))
+        (set p (+ p 1))))
+    (return chained)))
 
 ;; ------------------------------- an inline as a containing block (D1447)
 ;;

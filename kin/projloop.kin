@@ -30,7 +30,7 @@
             [nome.blocklayout :refer [bl-content-inline bl-break-at bl-stride bl-before bl-after bl-line-count]]
             [nome.transformlayout :refer [tl-position tl-inline-cb]]
             [nome.svgforeignbox :refer [fo-position]]
-            [nome.inlinerect :refer [ir-image-place ir-cb-rects]]
+            [nome.inlinerect :refer [ir-image-place ir-cb-rects ir-block-strips]]
             [nome.geom :refer [gm-width]]
             [nome.lang :refer [I32 I64 i64 Blob Blobs Bytes Cells new-cells new-bytes bytes-blob
                                bytes-len bytes-at bytes-push blobs-at blobs-len]]
@@ -1789,6 +1789,8 @@
       (sp-resolve boxes kids t rows lens wmd model frags placed inline first-room mode rel)
       (rd-place-shift boxes kids rel (new-cells) placed))
     (bm-complete-fragment-edges model facts frags mode)
+    (comment "D1541: a box sliced over fragmentainers is drawn unbroken and cut.")
+    (ir-block-strips boxes kids model brk t rows frags placed)
     (if (> tables 0) (rd-table-repeat-windows boxes kids model brk frags placed windows))
     (let [^:mut ^I32 u 0]
       (while (< u (cells-len funi))

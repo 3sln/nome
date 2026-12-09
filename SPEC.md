@@ -2541,6 +2541,18 @@ model less what was consumed, never by the lines one fragment took (an `auto`
 height the text pass wrote as the line total, `bm-content-block`, stays
 `auto`). A paragraph whose lines overflow its definite height keeps the line
 measure; that overflow is not yet the parallel flow below.
+A box sized by its content fills the rest of its fragmentainer too when its
+content breaks (css-break-3 §5.3, D1542: `its content box extends to fill any
+remaining fragmentainer extent`): a block fragment that stopped at a break
+inside it, in a page or column with a bounded room, takes the room
+(`bl-break-fill`), so its background and a `clone` end edge reach the page's
+or column's end; a flex row, a flex column and a grid with an `auto` height
+and no minimum do the same (`bl-container-fill`). Not a box that carries a
+size (above), one finished with only a float pending, one cut only inside its
+items' overflow (the parallel flow below), a `wrap-reverse` row, a footnote
+body (its room is the footnote area's cap), or a table (not yet). A child an
+INSIDE upto retreats into is laid out against a room cut short to force its
+break, so one that filled it is lengthened to the room really left.
 
 **And the root's margins apply inside the page area** (css-page-3 §3.3, CSS
 2.1 §8.3, D1385). The page fragment is the root's: it is placed at its
@@ -4066,8 +4078,10 @@ consumer sizing and independent Chrome discrepancies are recorded in
 Resolved decoration edges (D1164) belong to layout. Each production block,
 flex/grid and table fragment snapshots its padding and border widths on the
 four physical sides, after percentage resolution against its containing
-inline size. The fragment arena has nineteen cells per row (D1169): nine geometry
-cells, four padding widths, four border widths, and inline strip offset/size.
+inline size. The fragment arena has twenty-four cells per row: nine geometry
+cells, four padding widths, four border widths, the decoration strip's
+offset/size (D1169), the consumed block-size (D1215), the visible band (D1296),
+the flow mode (D1357) and whether the strip runs along the block axis (D1541).
 Synthetic fragments use
 -1 for unknown edges; projection completes atomic inline snapshots from their
 already-resolved box models without replacing any earlier snapshot. Paint reads each placed fragment's padding for background
@@ -4258,6 +4272,26 @@ Inline opacity encloses decoration and descendants in one group per page;
 nested opacity retains nested scopes. Hidden edge clusters never draw or enter
 PDF extraction. This policy lives in kin's paragraph, line-width, projection
 and display-list stages. See [inline box evidence](docs/research/inline-boxes.md).
+
+A box broken over fragmentainers (pages or columns) is drawn the same way
+(D1541, css-break-3 5.4 and 5.4.1): under `slice`, the initial value, its
+background, borders, corner radii and box shadow are those of the unbroken
+box -- the fragments joined in order along the block axis -- clipped to each
+fragment, so the block-start border and its corners are on the first fragment
+only, the block-end ones on the last only, a background image runs on across
+the break, and a shadow is cut at the break but kept on the other sides.
+Layout already carried only the edges a fragment has (D692); paint drew every
+fragment as a whole box, both borders on every page. After placement,
+`ir-block-strips` chains each box's placements in order -- one continues the
+one before it when that fragment stopped (an outgoing break token), so a
+`fixed` box repeated on every page, a repeated table header and a monolithic
+box shown through bands, each complete, stay whole -- and gives each fragment
+of a chain of two or more a block strip: the fragment row's last cell,
+`ff-strip-block`, marks D1169's strip offset/size as block-axis, the
+offset counted from the strip's physical top or left (right-to-left block
+flow reversed). `clone` has no strip (every fragment decorated whole), and
+inline-level boxes keep D1169's inline strip. Border images keep their own
+joined slice (D1163).
 
 Border images (D1163; CSS Backgrounds 3 §5, formerly §6) resolve raster/SVG
 URLs and gradients in kin. Number/percentage cuts and optional center fill,

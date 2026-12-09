@@ -2190,7 +2190,7 @@ public static class Round {
         }
         return 0;
     }
-    internal static int RdRepeatGroup(nome.Port.Cells boxes, nome.Port.Cells model, nome.Port.Cells brk, int cpbase, int box) {
+    public static int RdRepeatGroup(nome.Port.Cells boxes, nome.Port.Cells model, nome.Port.Cells brk, int cpbase, int box) {
         if (Boxtree.BxAt(boxes, box, Boxtree.BfInner()) == Display.ItTableCaption()) {
             if (Blocklayout.BlCpCode(brk, cpbase, box) != 0) {
                 return 1;

@@ -1980,6 +1980,8 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     sp_resolve(boxes, kids, t, rows, lens, wmd, model, frags, placed, inline, first_room, mode, rel);
     rd_place_shift(boxes, kids, rel, &mut crate::port::Cells::new(), placed);
     bm_complete_fragment_edges(model, facts, frags, mode);
+    // D1541: a box sliced over fragmentainers is drawn unbroken and cut.
+    ir_block_strips(boxes, kids, model, brk, t, rows, frags, placed);
     if tables > 0 {
         rd_table_repeat_windows(boxes, kids, model, brk, frags, placed, windows);
     }

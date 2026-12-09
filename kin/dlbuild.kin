@@ -52,7 +52,7 @@
                                 rd-lw-at rd-lw-holds rd-lw-from rd-lw-to rd-lw-home
                                 rd-lw-shift rd-lw-inline rd-lw-rules rd-lw-repeated rd-lw-rule-x rd-link-clip-axis
                                 rd-lw-rule-step rd-lw-rule-y rd-lw-rule-h]]
-            [nome.fragment :refer [fr-at fr-count fr-push ff-box ff-padding ff-border ff-inline-size ff-block-size ff-mode ff-flow ff-strip-offset ff-strip-size ff-band-start ff-band-size]]
+            [nome.fragment :refer [fr-at fr-count fr-push ff-box ff-padding ff-border ff-inline-size ff-block-size ff-mode ff-flow ff-strip-offset ff-strip-size ff-strip-block ff-band-start ff-band-size]]
             [nome.geom :refer [gm-width gm-height]]
             [nome.lu :refer [lu-add lu-sub lu-scale]]
             [nome.objectfit :refer [of-place]]
@@ -2903,6 +2903,58 @@
           (set popped (+ popped 1)))))
   (return count))
 
+;; D1541: A DECORATION STRIP'S LENGTH ON THIS FRAGMENT AND ITS PHYSICAL AXIS.
+;; D1169's inline strip runs along the fragment's inline axis; a block strip
+;; (`ff-strip-block`, a box `slice`d over fragmentainers, css-break-3 5.4)
+;; along its block axis. The axis is 0 for x, 1 for y, as `db-shadow-window`
+;; reads it; a length no fragment reaches turns the strip off.
+;;
+;; AND A BLOCK STRIP ONLY WHERE IT CAN BE SEEN: the joined strip, clipped, draws the same
+;; pixels as the fragment's own rectangle for a box with no border, no round
+;; corner, no background image, no shadow and a border-box background clip --
+;; a plain coloured block, the common case -- so that box keeps its own
+;; rectangle and the display list it always had.
+(defn ^I32 db-block-deco [^Cells colours ^Cells borders ^Cells radii ^Cells lattice ^I32 box]
+  (let [^:mut ^I32 side 0]
+    (while (< side 4)
+      (do (if (> (bs-width borders box side) 0) (return 1))
+          (set side (+ side 1)))))
+  (if (>= (bi-id lattice box) 0) (return 1))
+  (if (!= (bg-clip-of colours box) (cp-border)) (return 1))
+  (if (== (sv-has radii box 0) 1) (return 1))
+  (if (== (sv-has radii box 1) 1) (return 1))
+  (let [^I32 at (* box (rr-stride)) ^:mut ^I32 k 0]
+    (if (<= (+ at (rr-stride)) (cells-len radii))
+      (while (< k (rr-stride))
+        (do (if (!= (cells-at radii (+ at k)) 0) (return 1))
+            (set k (+ k 1))))))
+  (return 0))
+
+;; AND NOT A CANVAS'S PICTURE: the root's background layers, and the body's
+;; when they go to the canvas (`pf-canvas-mark`), are painted over the page
+;; area wherever the box is (B6), so they are neither shifted to the strip nor
+;; cut to the fragment. Their box's borders still are.
+(defn ^I32 db-canvas-box [^Cells lattice ^I32 box]
+  (if (< (bi-id lattice box) 0) (return 0))
+  (let [^I32 origin (bi-at lattice box 17)]
+    (if (== origin (db-canvas-fixed)) (return 1))
+    (if (<= origin -10) (return 1)))
+  (return 0))
+
+(defn ^I32 db-strip-extent [^Cells colours ^Cells borders ^Cells radii ^Cells lattice
+                            ^I32 box ^I32 isize ^I32 bsize ^I32 along]
+  (if (== along 1)
+    (if (== (db-block-deco colours borders radii lattice box) 1)
+      (return bsize)
+      (return 2147483647)))
+  (return isize))
+
+(defn ^I32 db-strip-axis [^I32 fmode ^I32 along]
+  (if (== along 1)
+    (if (== fmode (wm-horizontal-tb)) (return 1) (return 0)))
+  (if (== fmode (wm-horizontal-tb)) (return 0))
+  (return 1))
+
 (defn ^I32 db-page-draw [^Cells order ^Cells placed ^Cells windows
                              ^Cells frags
                              ^:mut ^Cells colours ^Cells borders ^Cells radii
@@ -2969,17 +3021,21 @@
                         ^:mut ^I32 h (gm-height isize bsize fmode)
                         ^I32 strip (fr-at frags f (ff-strip-size))
                         ^I32 offset (fr-at frags f (ff-strip-offset))
+                        ^I32 along (fr-at frags f (ff-strip-block))
+                        ^I32 extent (db-strip-extent colours borders radii lattice box
+                                                     isize bsize along)
+                        ^I32 saxis (db-strip-axis fmode along)
                         ^:mut ^I32 sliced 0 ^:mut ^I32 shadow-sliced 0
                         ^I32 band-clip (db-band-clip frags f x y w h phase path tape)
                         ^I32 overflow-clips (db-overflow images overflow-start placed frags radii colours borders box phase p path quad tape effect-scopes)]
                     (let [^I32 sample-mode (bg-sampling colours box)]
                       (if (and (> sample-mode 0) (or (== phase (pa-bg-image)) (or (== phase (pa-border)) (== phase (pa-content))))) (ir-push tape sample-mode)))
-                    (if (and (< shadow-start (cells-len radii)) (> strip isize))
+                    (if (and (< shadow-start (cells-len radii)) (> strip extent))
                       (if (or (== phase (pa-bg-color)) (== phase (pa-border)))
                         (let [^:mut ^I32 hx x ^:mut ^I32 hy y ^:mut ^I32 hw w ^:mut ^I32 hh h ^:mut ^I32 inset 0]
-                          (db-shadow-window path fmode offset isize strip x y w h)
+                          (db-shadow-window path saxis offset extent strip x y w h)
                           (dl-put-clip tape (ra-nonzero) path)
-                          (if (== fmode 0) (do (set hx (- x offset)) (set hw strip))
+                          (if (== saxis 0) (do (set hx (- x offset)) (set hw strip))
                             (do (set hy (- y offset)) (set hh strip)))
                           (if (== phase (pa-border)) (set inset 1))
                           (set wrote (+ (+ wrote 2) (db-shadows radii colours borders box inset hx hy hw hh path quad tape)))
@@ -2991,11 +3047,12 @@
                       ;; Image borders retain their outset-aware slice clip in
                       ;; db-image-border; its source strip already joins the
                       ;; same placements. Ordinary borders use this box clip.
-                      (if (and (> strip isize)
+                      (if (and (and (> strip extent)
+                                    (or (!= phase (pa-bg-image)) (== (db-canvas-box lattice box) 0)))
                                (or (!= phase (pa-border)) (< (be-find lattice box) 0)))
                         (do (db-rect path x y w h) (dl-put-clip tape (ra-nonzero) path)
                             (set sliced 1)
-                            (if (== fmode 0)
+                            (if (== saxis 0)
                               (do (set x (- x offset)) (set w strip))
                               (do (set y (- y offset)) (set h strip))))))
                     (if (and (== resolved 1) (== target box))

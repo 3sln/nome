@@ -3526,6 +3526,53 @@
       (return 0))
     (return 1)))
 
+;; D1542: css-break-3 5.3, `when a box breaks, its content box extends to fill
+;; any remaining fragmentainer extent (leaving room for any margins/borders/
+;; padding applied by box-decoration-break: clone) before the content resumes
+;; on the next fragmentainer`. D1214-D1216 did this for a box whose definite
+;; size (or minimum) is consumed across fragments; a box sized by its content
+;; ended its fragment where its content stopped, so its background and a
+;; cloned end border stopped short of the page's end (D1541's slice draws the
+;; joined strip from these fragments). Only a fragment that STOPPED at a break
+;; inside it, in a page or column with a bounded room, outside a column walk or
+;; a cut measure; one that carries a size on (`carries`, the sized paths
+;; above), one finished with only a float pending, and a block-end edge a
+;; cloned box keeps back are left as they are: the room is the border box's,
+;; so the cloned end edge lands at the fragmentainer's end.
+(defn ^I32 bl-break-fill [^Cells boxes ^Cells facts ^Cells tokens ^I32 box ^I32 room
+                          ^I32 walking ^I32 cut ^I32 stopped ^I32 pending ^I32 kind
+                          ^I32 carries ^I32 bsize]
+  (if (< stopped 0) (return bsize))
+  (comment "NOR A FOOTNOTE BODY (the parallel footnote flow, `af-flow` 2): its")
+  (comment "room is the footnote area's cap, which is not a fragmentainer's end,")
+  (comment "and the area is as tall as the notes it holds (css-gcpm-3 2.4).")
+  (if (== (af-at facts box (af-flow)) 2) (return bsize))
+  (if (== pending 1) (return bsize))
+  (if (> carries 0) (return bsize))
+  (if (!= kind (bk-type-page))
+    (if (!= kind (bk-type-column)) (return bsize)))
+  (if (== (bl-page-room tokens boxes) (lu-none)) (return bsize))
+  (if (== room (lu-none)) (return bsize))
+  (if (== walking 1) (return bsize))
+  (if (== cut 1) (return bsize))
+  (if (> room bsize) (return room))
+  (return bsize))
+
+;; AND A FLEX OR GRID CONTAINER that broke, by the same rule: its own
+;; algorithm sizes its fragment, so it asks here -- an `auto` height with no
+;; minimum only (a definite one is consumed, D1523/D1528), not a spent
+;; continuation, not one cut only inside its items' overflow (D1528's
+;; `rsplit`/`ocut`/`gocut`: it finished, and what follows it stays on the
+;; page beside the parallel flow), not a cut measure, and not a `wrap-reverse`
+;; row, whose lines stack from the content's foot. Chrome fills each.
+(defn ^I32 bl-container-fill [^Cells boxes ^Cells facts ^Cells model ^Cells tokens
+                              ^I32 box ^I32 room ^I32 stop ^I32 cut ^I32 spent ^I32 size]
+  (if (== cut 1) (return size))
+  (if (> spent 0) (return size))
+  (if (== (sz-is-auto (bm-at model box (bm-block-size))) 0) (return size))
+  (if (> (bm-at model box (bm-min-block)) 0) (return size))
+  (return (bl-break-fill boxes facts tokens box room 0 0 stop 0 (bk-type-page) 0 size)))
+
 (defn ^I32 bl-overflow-size [^Cells model ^Cells brk ^I32 box ^I32 spent
                              ^I32 ends ^I32 bsize ^I32 top ^I32 carried]
   (comment "A spent box's fragment is nought; one that ends here is what")
@@ -5035,7 +5082,12 @@
                   (set r (+ r 1))))))
         (let [^I32 span (bl-flush links kidbuf kmark frags facts box isize)
               ^I32 ebe (bl-edge-end model brk box lout)
-              ^I32 frag (bl-fragment model facts frags box isize (+ ebs (+ content ebe)) mode span
+              ;; D1542: a row that broke fills its fragmentainer (css-break-3 5.3).
+              ;; Bound to a local: Rust refuses `model` twice in one call (E0499).
+              ^I32 rreverse (quot (bm-at model box (bm-flex-wrap)) 2)
+              ^I32 rfill (bl-container-fill boxes facts model tokens box room lout 0
+                                            (+ (+ rspent rsplit) rreverse) (+ ebs (+ content ebe)))
+              ^I32 frag (bl-fragment model facts frags box isize rfill mode span
                                  linked (fr-no-baseline) (fr-no-baseline)
                                  lout)]
           (br-set results frag
@@ -6565,7 +6617,10 @@
         (if (== wrap 2)
           (bl-col-wrap-reverse frags kidbuf model kmark placed eis inner))
         (let [^I32 span (bl-flush links kidbuf kmark frags facts box isize)
-              ^I32 frag (bl-fragment model facts frags box isize total mode span
+              ;; D1542: a column that broke fills its fragmentainer (css-break-3 5.3).
+              ^I32 cfill (bl-container-fill boxes facts model tokens box room stop cut
+                                            (+ (+ wcons ocut) (quot wrap 2)) total)
+              ^I32 frag (bl-fragment model facts frags box isize cfill mode span
                                  placed (fr-no-baseline) (fr-no-baseline)
                                  stop)]
           (if (== wcons 1)
@@ -8877,7 +8932,10 @@
                 (set content (bl-flex-auto-main model box content))))))
       (let [^I32 span (bl-flush links kidbuf ibase frags facts box isize)
             ^I32 ebe (bl-edge-end model brk box out)
-            ^I32 frag (bl-fragment model facts frags box isize (+ ebs (+ content ebe)) mode span
+            ;; D1542: a grid that broke fills its fragmentainer (css-break-3 5.3).
+            ^I32 gfill (bl-container-fill boxes facts model tokens box room out 0 (+ gspent gocut)
+                                          (+ ebs (+ content ebe)))
+            ^I32 frag (bl-fragment model facts frags box isize gfill mode span
                                linked (fr-no-baseline) (fr-no-baseline)
                                out)]
         (cells-drop kidbuf kmark)
@@ -12349,6 +12407,16 @@
                                                      (br-through)))
                                 (set ksize (fr-at frags kidfrag
                                                   (ff-block-size)))
+                                (comment "D1542: AN INSIDE UPTO'S ROOM IS CUT SHORT")
+                                (comment "to make the child break (`bl-inside-left`),")
+                                (comment "so one that filled it (css-break-3 5.3)")
+                                (comment "fills the room really left instead.")
+                                (if (and (!= (fr-at frags kidfrag (ff-break)) (fr-complete))
+                                         (== ksize left))
+                                  (if (and (< left left0)
+                                           (== (fr-at frags kidfrag (ff-consumed)) 0))
+                                    (do (cells-set frags (+ (* kidfrag (fr-stride)) (ff-block-size)) left0)
+                                        (set ksize left0))))
                                 (comment "A CHILD THAT STOPPED ONLY AT ITS END,")
                                 (comment "for a deferred float, did not break:")
                                 (comment "the walk carries on past it.")
@@ -12837,6 +12905,11 @@
                                                       (bl-broken-size broken
                                                                       sized room))
                                        top-edge carried)
+          ;; D1542: a box whose content broke fills the rest of the
+          ;; fragmentainer (css-break-3 5.3).
+          ^I32 filled (bl-break-fill boxes facts tokens box room walking cut
+                                     stopped pending kind (+ (+ splits broken) spent)
+                                     bsize)
           ^I32 consumed (bl-consumed-out model brk box
                                          (+ (+ splits broken) spent)
                                          bsize top-edge carried)
@@ -12847,7 +12920,7 @@
           ;; of 8.3.1's separators, between this box's top margin and that
           ;; child's, so the box's own two margins are not adjoining.
           ^I32 through (* (aj-through boxes kids facts box) (- 1 kidclear))
-          ^I32 frag (bl-fragment model facts frags box isize bsize mode span
+          ^I32 frag (bl-fragment model facts frags box isize filled mode span
                              (+ attached floated)
                              (fr-no-baseline) (fr-no-baseline)
                              fstop)]

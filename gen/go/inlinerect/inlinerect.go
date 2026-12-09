@@ -520,6 +520,121 @@ func IrImagePlace(stats *port.Cells, boxes *port.Cells, t []byte, rows *port.Cel
 	return 0
 }
 
+func irTableRepeats(boxes *port.Cells, kids *port.Cells, model *port.Cells, brk *port.Cells, box int32) int32 {
+	if boxtree.BxAt(boxes, box, boxtree.BfInner()) != display.ItTable() {
+		return 0
+	}
+	var cpbase int32 = blocklayout.BlCpBase(brk, boxtree.BxCount(boxes))
+	var k int32 = 0
+	var bits int32 = 0
+	for k < boxtree.BxAt(boxes, box, boxtree.BfCount()) {
+		var kid int32 = boxtree.BxKid(boxes, kids, box, k)
+		if round.RdRepeatGroup(boxes, model, brk, cpbase, kid) == 1 {
+			if boxtree.BxAt(boxes, kid, boxtree.BfInner()) == display.ItTableHeaderGroup() {
+				if (bits / 1) == ((bits / 2) * 2) {
+					bits += 1
+				}
+			}
+			if boxtree.BxAt(boxes, kid, boxtree.BfInner()) == display.ItTableFooterGroup() {
+				if bits < 2 {
+					bits += 2
+				}
+			}
+		}
+		k += 1
+	}
+	return bits
+}
+
+func IrBlockStrips(boxes *port.Cells, kids *port.Cells, model *port.Cells, brk *port.Cells, t []byte, rows *port.Cells, frags *port.Cells, placed *port.Cells) int32 {
+	var n int32 = boxtree.BxCount(boxes)
+	var np int32 = round.RdFpCount(placed)
+	var last *port.Cells = port.NewCells()
+	var acc *port.Cells = port.NewCells()
+	var off *port.Cells = port.NewCells()
+	var head *port.Cells = port.NewCells()
+	var total *port.Cells = port.NewCells()
+	var b int32 = 0
+	var p int32 = 0
+	var chained int32 = 0
+	for b < n {
+		port.CellsPush(last, -1)
+		port.CellsPush(acc, 0)
+		b += 1
+	}
+	for p < np {
+		var box int32 = round.RdFpAt(placed, p, round.RdFpBox())
+		var f int32 = round.RdFpAt(placed, p, round.RdFpFrag())
+		var ok int32 = 0
+		port.CellsPush(off, -1)
+		port.CellsPush(head, p)
+		port.CellsPush(total, 0)
+		if ((box >= 0) && (box < n)) && (f >= 0) {
+			var el int32 = boxtree.BxAt(boxes, box, boxtree.BfEl())
+			if (el >= 0) && (boxtree.BxAt(boxes, box, boxtree.BfOuter()) != display.OtInline()) {
+				if (fragment.FrAt(frags, f, fragment.FfStripSize()) < 0) && (usedtext.UtBoxDecorationBreak(t, rows, el) == 0) {
+					ok = 1
+				}
+			}
+		}
+		if ok == 1 {
+			var prior int32 = port.CellsAt(last, box)
+			var start int32 = p
+			if prior >= 0 {
+				if fragment.FrAt(frags, round.RdFpAt(placed, prior, round.RdFpFrag()), fragment.FfBreak()) >= 0 {
+					start = port.CellsAt(head, prior)
+					chained = 1
+				} else {
+					port.CellsSet(acc, box, 0)
+				}
+			} else {
+				port.CellsSet(acc, box, 0)
+			}
+			port.CellsSet(off, p, port.CellsAt(acc, box))
+			port.CellsSet(head, p, start)
+			port.CellsSet(acc, box, port.CellsAt(acc, box)+fragment.FrAt(frags, f, fragment.FfBlockSize()))
+			port.CellsSet(total, start, port.CellsAt(acc, box))
+			port.CellsSet(last, box, p)
+		}
+		p += 1
+	}
+	if chained == 0 {
+		return 0
+	}
+	p = 0
+	for p < np {
+		var f int32 = round.RdFpAt(placed, p, round.RdFpFrag())
+		var at int32 = port.CellsAt(off, p)
+		var joined int32 = port.CellsAt(total, port.CellsAt(head, p))
+		if at >= 0 {
+			if joined > fragment.FrAt(frags, f, fragment.FfBlockSize()) {
+				var mode int32 = fragment.FrAt(frags, f, fragment.FfMode())
+				var own int32 = fragment.FrAt(frags, f, fragment.FfBlockSize())
+				var repeats int32 = irTableRepeats(boxes, kids, model, brk, round.RdFpAt(placed, p, round.RdFpBox()))
+				var from int32 = at
+				var span int32 = joined
+				if repeats == 1 {
+					from = 0
+					span = joined - at
+				}
+				if repeats == 2 {
+					span = at + own
+				}
+				if repeats < 3 {
+					if span > own {
+						if (mode == wm.WmVerticalRl()) || (mode == wm.WmSidewaysRl()) {
+							from = (span - from) - own
+						}
+						fragment.FrBlockStrip(frags, f, from, span)
+					}
+				}
+			}
+		}
+		p += 1
+	}
+	return chained
+}
+
 func irOofUnder(nodes *port.Cells, t []byte, rows *port.Cells, el int32) int32 {
 	// Is there an absolutely positioned or fixed element in `el`'s
 	// subtree? A walk of the DOM below it, stopping at the first.

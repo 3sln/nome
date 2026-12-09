@@ -3691,6 +3691,61 @@ func blSizeEnds(boxes *port.Cells, lines *port.Cells, facts *port.Cells, model *
 	return 1
 }
 
+func blBreakFill(boxes *port.Cells, facts *port.Cells, tokens *port.Cells, box int32, room int32, walking int32, cut int32, stopped int32, pending int32, kind int32, carries int32, bsize int32) int32 {
+	if stopped < 0 {
+		return bsize
+	}
+	// NOR A FOOTNOTE BODY (the parallel footnote flow, `af-flow` 2): its
+	// room is the footnote area's cap, which is not a fragmentainer's end,
+	// and the area is as tall as the notes it holds (css-gcpm-3 2.4).
+	if adjoin.AfAt(facts, box, adjoin.AfFlow()) == 2 {
+		return bsize
+	}
+	if pending == 1 {
+		return bsize
+	}
+	if carries > 0 {
+		return bsize
+	}
+	if kind != breaks.BkTypePage() {
+		if kind != breaks.BkTypeColumn() {
+			return bsize
+		}
+	}
+	if BlPageRoom(tokens, boxes) == lu.LuNone() {
+		return bsize
+	}
+	if room == lu.LuNone() {
+		return bsize
+	}
+	if walking == 1 {
+		return bsize
+	}
+	if cut == 1 {
+		return bsize
+	}
+	if room > bsize {
+		return room
+	}
+	return bsize
+}
+
+func blContainerFill(boxes *port.Cells, facts *port.Cells, model *port.Cells, tokens *port.Cells, box int32, room int32, stop int32, cut int32, spent int32, size int32) int32 {
+	if cut == 1 {
+		return size
+	}
+	if spent > 0 {
+		return size
+	}
+	if sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0 {
+		return size
+	}
+	if BmAt(model, box, BmMinBlock()) > 0 {
+		return size
+	}
+	return blBreakFill(boxes, facts, tokens, box, room, 0, 0, stop, 0, breaks.BkTypePage(), 0, size)
+}
+
 func blOverflowSize(model *port.Cells, brk *port.Cells, box int32, spent int32, ends int32, bsize int32, top int32, carried int32) int32 {
 	// A spent box's fragment is nought; one that ends here is what
 	// was left of its size with its whole end edge.
@@ -5192,7 +5247,9 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	}
 	var span int32 = blFlush(links, kidbuf, kmark, frags, facts, box, isize)
 	var ebe int32 = BlEdgeEnd(model, brk, box, lout)
-	var frag int32 = blFragment(model, facts, frags, box, isize, ebs+(content+ebe), mode, span, linked, fragment.FrNoBaseline(), fragment.FrNoBaseline(), lout)
+	var rreverse int32 = BmAt(model, box, BmFlexWrap()) / 2
+	var rfill int32 = blContainerFill(boxes, facts, model, tokens, box, room, lout, 0, (rspent+rsplit)+rreverse, ebs+(content+ebe))
+	var frag int32 = blFragment(model, facts, frags, box, isize, rfill, mode, span, linked, fragment.FrNoBaseline(), fragment.FrNoBaseline(), lout)
 	brSet(results, frag, BlMargin(BmAt(model, box, BmMarginBlockStart())), BlMargin(BmAt(model, box, BmMarginBlockEnd())), 0)
 	// D1523: a definite row stopped inside its items' overflow
 	// consumed its height (`bl-overflows`); one laid out whole
@@ -6796,7 +6853,8 @@ func blFlexColRun(frags *port.Cells, links *port.Cells, results *port.Cells, str
 		blColWrapReverse(frags, kidbuf, model, kmark, placed, eis, inner)
 	}
 	var span int32 = blFlush(links, kidbuf, kmark, frags, facts, box, isize)
-	var frag int32 = blFragment(model, facts, frags, box, isize, total, mode, span, placed, fragment.FrNoBaseline(), fragment.FrNoBaseline(), stop)
+	var cfill int32 = blContainerFill(boxes, facts, model, tokens, box, room, stop, cut, (wcons+ocut)+(wrap/2), total)
+	var frag int32 = blFragment(model, facts, frags, box, isize, cfill, mode, span, placed, fragment.FrNoBaseline(), fragment.FrNoBaseline(), stop)
 	if wcons == 1 {
 		fragment.FrConsumedSet(frags, frag, wcarried+content)
 	}
@@ -9319,7 +9377,8 @@ func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	}
 	var span int32 = blFlush(links, kidbuf, ibase, frags, facts, box, isize)
 	var ebe int32 = BlEdgeEnd(model, brk, box, out)
-	var frag int32 = blFragment(model, facts, frags, box, isize, ebs+(content+ebe), mode, span, linked, fragment.FrNoBaseline(), fragment.FrNoBaseline(), out)
+	var gfill int32 = blContainerFill(boxes, facts, model, tokens, box, room, out, 0, gspent+gocut, ebs+(content+ebe))
+	var frag int32 = blFragment(model, facts, frags, box, isize, gfill, mode, span, linked, fragment.FrNoBaseline(), fragment.FrNoBaseline(), out)
 	port.CellsDrop(kidbuf, kmark)
 	brSet(results, frag, BlMargin(BmAt(model, box, BmMarginBlockStart())), BlMargin(BmAt(model, box, BmMarginBlockEnd())), 0)
 	// D1539: a band split records its reach into the cut row.
@@ -12793,6 +12852,16 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 							kend = BrAt(results, kidfrag, BrMarginEnd())
 							kthrough = BrAt(results, kidfrag, BrThrough())
 							ksize = fragment.FrAt(frags, kidfrag, fragment.FfBlockSize())
+							// D1542: AN INSIDE UPTO'S ROOM IS CUT SHORT
+							// to make the child break (`bl-inside-left`),
+							// so one that filled it (css-break-3 5.3)
+							// fills the room really left instead.
+							if (fragment.FrAt(frags, kidfrag, fragment.FfBreak()) != fragment.FrComplete()) && (ksize == left) {
+								if (left < left0) && (fragment.FrAt(frags, kidfrag, fragment.FfConsumed()) == 0) {
+									port.CellsSet(frags, (kidfrag*fragment.FrStride())+fragment.FfBlockSize(), left0)
+									ksize = left0
+								}
+							}
 							// A CHILD THAT STOPPED ONLY AT ITS END,
 							// for a deferred float, did not break:
 							// the walk carries on past it.
@@ -13108,10 +13177,11 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 	var spent int32 = blSizeSpent(boxes, lines, facts, model, brk, tokens, box, carried)
 	var ends int32 = blSizeEnds(boxes, lines, facts, model, brk, box, broken, spent, room, topEdge, carried)
 	var bsize int32 = blOverflowSize(model, brk, box, spent, ends, blSplitPick(splits, room, blBrokenSize(broken, sized, room)), topEdge, carried)
+	var filled int32 = blBreakFill(boxes, facts, tokens, box, room, walking, cut, stopped, pending, kind, (splits+broken)+spent, bsize)
 	var consumed int32 = blConsumedOut(model, brk, box, (splits+broken)+spent, bsize, topEdge, carried)
 	var fstop int32 = blSplitPick(splits, blEndToken(boxes, lines, box)+1, BlCutToken(cut, blFinalStop(boxes, lines, box, stopped, pending)))
 	var through int32 = adjoin.AjThrough(boxes, kids, facts, box) * (1 - kidclear)
-	var frag int32 = blFragment(model, facts, frags, box, isize, bsize, mode, span, attached+floated, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fstop)
+	var frag int32 = blFragment(model, facts, frags, box, isize, filled, mode, span, attached+floated, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fstop)
 	if consumed > 0 {
 		fragment.FrConsumedSet(frags, frag, consumed)
 	}

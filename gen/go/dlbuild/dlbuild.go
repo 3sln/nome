@@ -3798,6 +3798,79 @@ func DbRestoreEffects(scopes *port.Cells, count int32, tape *port.Cells) int32 {
 	return count
 }
 
+func dbBlockDeco(colours *port.Cells, borders *port.Cells, radii *port.Cells, lattice *port.Cells, box int32) int32 {
+	radiiV := radii.V
+	var side int32 = 0
+	for side < 4 {
+		if BsWidth(borders, box, side) > 0 {
+			return 1
+		}
+		side += 1
+	}
+	if BiId(lattice, box) >= 0 {
+		return 1
+	}
+	if BgClipOf(colours, box) != clip.CpBorder() {
+		return 1
+	}
+	if shadowvalue.SvHas(radii, box, 0) == 1 {
+		return 1
+	}
+	if shadowvalue.SvHas(radii, box, 1) == 1 {
+		return 1
+	}
+	var at int32 = box * RrStride()
+	var k int32 = 0
+	if (at + RrStride()) <= int32(len(radiiV)) {
+		for k < RrStride() {
+			if radiiV[at+k] != 0 {
+				return 1
+			}
+			k += 1
+		}
+	}
+	return 0
+}
+
+func dbCanvasBox(lattice *port.Cells, box int32) int32 {
+	if BiId(lattice, box) < 0 {
+		return 0
+	}
+	var origin int32 = BiAt(lattice, box, 17)
+	if origin == DbCanvasFixed() {
+		return 1
+	}
+	if origin <= -10 {
+		return 1
+	}
+	return 0
+}
+
+func dbStripExtent(colours *port.Cells, borders *port.Cells, radii *port.Cells, lattice *port.Cells, box int32, isize int32, bsize int32, along int32) int32 {
+	if along == 1 {
+		if dbBlockDeco(colours, borders, radii, lattice, box) == 1 {
+			return bsize
+		} else {
+			return 2147483647
+		}
+	}
+	return isize
+}
+
+func dbStripAxis(fmode int32, along int32) int32 {
+	if along == 1 {
+		if fmode == wm.WmHorizontalTb() {
+			return 1
+		} else {
+			return 0
+		}
+	}
+	if fmode == wm.WmHorizontalTb() {
+		return 0
+	}
+	return 1
+}
+
 func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, texts *port.Cells, runs *port.Cells, images *port.Cells, lattice *port.Cells, page int32, mode int32, path *port.Cells, quad *port.Cells, tape *port.Cells, ix *port.Cells, resolved int32, aw int32, ah int32, owners int32) int32 {
 	imagesV := images.V
 	ixV := ix.V
@@ -3867,6 +3940,9 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 				var h int32 = geom.GmHeight(isize, bsize, fmode)
 				var strip int32 = fragment.FrAt(frags, f, fragment.FfStripSize())
 				var offset int32 = fragment.FrAt(frags, f, fragment.FfStripOffset())
+				var along int32 = fragment.FrAt(frags, f, fragment.FfStripBlock())
+				var extent int32 = dbStripExtent(colours, borders, radii, lattice, box, isize, bsize, along)
+				var saxis int32 = dbStripAxis(fmode, along)
 				var sliced int32 = 0
 				var shadowSliced int32 = 0
 				var bandClip int32 = dbBandClip(frags, f, x, y, w, h, phase, path, tape)
@@ -3875,16 +3951,16 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 				if (sampleMode > 0) && ((phase == paint.PaBgImage()) || ((phase == paint.PaBorder()) || (phase == paint.PaContent()))) {
 					imagerender.IrPush(tape, sampleMode)
 				}
-				if (shadowStart < port.CellsLen(radii)) && (strip > isize) {
+				if (shadowStart < port.CellsLen(radii)) && (strip > extent) {
 					if (phase == paint.PaBgColor()) || (phase == paint.PaBorder()) {
 						var hx int32 = x
 						var hy int32 = y
 						var hw int32 = w
 						var hh int32 = h
 						var inset int32 = 0
-						DbShadowWindow(path, fmode, offset, isize, strip, x, y, w, h)
+						DbShadowWindow(path, saxis, offset, extent, strip, x, y, w, h)
 						displaylist.DlPutClip(tape, raster.RaNonzero(), path)
-						if fmode == 0 {
+						if saxis == 0 {
 							hx = x - offset
 							hw = strip
 						} else {
@@ -3900,11 +3976,11 @@ func dbPageDraw(order *port.Cells, placed *port.Cells, windows *port.Cells, frag
 					}
 				}
 				if (phase == paint.PaBgColor()) || ((phase == paint.PaBgImage()) || (phase == paint.PaBorder())) {
-					if (strip > isize) && ((phase != paint.PaBorder()) || (borderimage.BeFind(lattice, box) < 0)) {
+					if ((strip > extent) && ((phase != paint.PaBgImage()) || (dbCanvasBox(lattice, box) == 0))) && ((phase != paint.PaBorder()) || (borderimage.BeFind(lattice, box) < 0)) {
 						dbRect(path, x, y, w, h)
 						displaylist.DlPutClip(tape, raster.RaNonzero(), path)
 						sliced = 1
-						if fmode == 0 {
+						if saxis == 0 {
 							x -= offset
 							w = strip
 						} else {

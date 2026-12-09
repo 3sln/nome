@@ -2073,6 +2073,8 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	stickyposition.SpResolve(boxes, kids, t, rows, lens, wmd, model, frags, placed, inline, firstRoom, mode, rel)
 	round.RdPlaceShift(boxes, kids, rel, port.NewCells(), placed)
 	blocklayout.BmCompleteFragmentEdges(model, facts, frags, mode)
+	// D1541: a box sliced over fragmentainers is drawn unbroken and cut.
+	inlinerect.IrBlockStrips(boxes, kids, model, brk, t, rows, frags, placed)
 	if tables > 0 {
 		round.RdTableRepeatWindows(boxes, kids, model, brk, frags, placed, windows)
 	}

@@ -474,6 +474,119 @@ public final class Inlinerect {
         }
         return 0;
     }
+    public static int irTableRepeats(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells model, nome.Port.Cells brk, int box) {
+        if (Boxtree.bxAt(boxes, box, Boxtree.bfInner()) != Display.itTable()) {
+            return 0;
+        }
+        int cpbase = Blocklayout.blCpBase(brk, Boxtree.bxCount(boxes));
+        int k = 0;
+        int bits = 0;
+        while (k < Boxtree.bxAt(boxes, box, Boxtree.bfCount())) {
+            int kid = Boxtree.bxKid(boxes, kids, box, k);
+            if (Round.rdRepeatGroup(boxes, model, brk, cpbase, kid) == 1) {
+                if (Boxtree.bxAt(boxes, kid, Boxtree.bfInner()) == Display.itTableHeaderGroup()) {
+                    if ((bits / 1) == ((bits / 2) * 2)) {
+                        bits += 1;
+                    }
+                }
+                if (Boxtree.bxAt(boxes, kid, Boxtree.bfInner()) == Display.itTableFooterGroup()) {
+                    if (bits < 2) {
+                        bits += 2;
+                    }
+                }
+            }
+            k += 1;
+        }
+        return bits;
+    }
+    public static int irBlockStrips(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells model, nome.Port.Cells brk, byte[] t, nome.Port.Cells rows, nome.Port.Cells frags, nome.Port.Cells placed) {
+        int n = Boxtree.bxCount(boxes);
+        int np = Round.rdFpCount(placed);
+        nome.Port.Cells last = nome.Port.newCells();
+        nome.Port.Cells acc = nome.Port.newCells();
+        nome.Port.Cells off = nome.Port.newCells();
+        nome.Port.Cells head = nome.Port.newCells();
+        nome.Port.Cells total = nome.Port.newCells();
+        int b = 0;
+        int p = 0;
+        int chained = 0;
+        while (b < n) {
+            nome.Port.cellsPush(last, -1);
+            nome.Port.cellsPush(acc, 0);
+            b += 1;
+        }
+        while (p < np) {
+            int box = Round.rdFpAt(placed, p, Round.rdFpBox());
+            int f = Round.rdFpAt(placed, p, Round.rdFpFrag());
+            int ok = 0;
+            nome.Port.cellsPush(off, -1);
+            nome.Port.cellsPush(head, p);
+            nome.Port.cellsPush(total, 0);
+            if (((box >= 0) && (box < n)) && (f >= 0)) {
+                int el = Boxtree.bxAt(boxes, box, Boxtree.bfEl());
+                if ((el >= 0) && (Boxtree.bxAt(boxes, box, Boxtree.bfOuter()) != Display.otInline())) {
+                    if ((Fragment.frAt(frags, f, Fragment.ffStripSize()) < 0) && (Usedtext.utBoxDecorationBreak(t, rows, el) == 0)) {
+                        ok = 1;
+                    }
+                }
+            }
+            if (ok == 1) {
+                int prior = nome.Port.cellsAt(last, box);
+                int start = p;
+                if (prior >= 0) {
+                    if (Fragment.frAt(frags, Round.rdFpAt(placed, prior, Round.rdFpFrag()), Fragment.ffBreak()) >= 0) {
+                        start = nome.Port.cellsAt(head, prior);
+                        chained = 1;
+                    } else {
+                        nome.Port.cellsSet(acc, box, 0);
+                    }
+                } else {
+                    nome.Port.cellsSet(acc, box, 0);
+                }
+                nome.Port.cellsSet(off, p, nome.Port.cellsAt(acc, box));
+                nome.Port.cellsSet(head, p, start);
+                nome.Port.cellsSet(acc, box, nome.Port.cellsAt(acc, box) + Fragment.frAt(frags, f, Fragment.ffBlockSize()));
+                nome.Port.cellsSet(total, start, nome.Port.cellsAt(acc, box));
+                nome.Port.cellsSet(last, box, p);
+            }
+            p += 1;
+        }
+        if (chained == 0) {
+            return 0;
+        }
+        p = 0;
+        while (p < np) {
+            int f = Round.rdFpAt(placed, p, Round.rdFpFrag());
+            int at = nome.Port.cellsAt(off, p);
+            int joined = nome.Port.cellsAt(total, nome.Port.cellsAt(head, p));
+            if (at >= 0) {
+                if (joined > Fragment.frAt(frags, f, Fragment.ffBlockSize())) {
+                    int mode = Fragment.frAt(frags, f, Fragment.ffMode());
+                    int own = Fragment.frAt(frags, f, Fragment.ffBlockSize());
+                    int repeats = irTableRepeats(boxes, kids, model, brk, Round.rdFpAt(placed, p, Round.rdFpBox()));
+                    int from = at;
+                    int span = joined;
+                    if (repeats == 1) {
+                        from = 0;
+                        span = joined - at;
+                    }
+                    if (repeats == 2) {
+                        span = at + own;
+                    }
+                    if (repeats < 3) {
+                        if (span > own) {
+                            if ((mode == Wm.wmVerticalRl()) || (mode == Wm.wmSidewaysRl())) {
+                                from = (span - from) - own;
+                            }
+                            Fragment.frBlockStrip(frags, f, from, span);
+                        }
+                    }
+                }
+            }
+            p += 1;
+        }
+        return chained;
+    }
     public static int irOofUnder(nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, int el) {
         // Is there an absolutely positioned or fixed element in `el`'s
         // subtree? A walk of the DOM below it, stopping at the first.
