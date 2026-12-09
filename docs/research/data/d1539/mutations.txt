@@ -1,0 +1,35 @@
+D1539/D1540 mutants (scratchpad mutate.py): each baked into kin/blocklayout.kin, a Go probe
+built over gen/go and host/go, its output on the D1539/D1540 engine fixtures (the engine's
+shots: rows 1-7 D1539, 8-27 D1540, 28 the D1537 0.5fr restart row with an auto-height item,
+29 D1350's gb2, 30 the D1537 0.5fr row with a height:100px item) compared with this change's.
+B1 the band continuation keeps the rests' rows (`bl-grid-band-rows` answers at once)
+B2 the reach into the cut row not carried across pages (a band over four pages)
+B3 the band's later rows not taken from the unfragmented sizing
+B4 a band split below the rows that fit records no reach
+R1 implicit flexible rows do not flex
+R2 12.7.1's inflexible restart dropped (`bl-grid-fr-item`)
+R3 no floor from the items of span one (`bl-grid-item-floor` nought)
+R4 12.5 step 4 gives nothing (`bl-grid-flex-give`)
+R5 no redo for min-height
+R6 no redo for max-height
+R7 the slack counted over every row
+R8 an item's min-height not its minimum contribution
+R9 the length maximum after sizing ignores the floor
+R10 the length maximum before the spanning items ignores the floor
+R11 an item with a definite height counts as auto
+B1 RED rows 1,2,3,4,5,6,29
+B2 RED rows 6
+B3 RED rows 2,29
+B4 RED rows 29
+R1 RED rows 8,9,10
+R2 RED rows 11,21,28
+R3 RED rows 12,13,14,15
+R4 RED rows 18,19,30
+R5 RED rows 22,23
+R6 RED rows 21
+R7 RED rows 25,26
+R8 RED rows 13,18
+R9 RED rows 12,13,14,15
+R10 RED rows 12,13,14,15
+R11 RED rows 12,15,19,30
+15 of 15 RED.

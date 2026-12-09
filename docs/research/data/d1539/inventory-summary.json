@@ -1,0 +1,194 @@
+{
+ "baseline": "fe5c1796cc444c23e4aeab542e2c6702d93ebd42",
+ "before": "fe5c1796cc444c23e4aeab542e2c6702d93ebd42",
+ "after": "cea88361524e2e3a76791f633aaa7ff5bd715ae0",
+ "hosts": [
+  "go",
+  "rust",
+  "java",
+  "csharp"
+ ],
+ "shards": {
+  "0": {
+   "file": "inventory-0.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "1": {
+   "file": "inventory-1.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "2": {
+   "file": "inventory-2.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "3": {
+   "file": "inventory-3.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "4": {
+   "file": "inventory-4.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "5": {
+   "file": "inventory-5.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "6": {
+   "file": "inventory-6.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "7": {
+   "file": "inventory-7.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "8": {
+   "file": "inventory-8.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "9": {
+   "file": "inventory-9.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "10": {
+   "file": "inventory-10.json",
+   "inputs": 56,
+   "identical": 55
+  },
+  "11": {
+   "file": "inventory-11.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "12": {
+   "file": "inventory-12.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "13": {
+   "file": "inventory-13.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "14": {
+   "file": "inventory-14.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "15": {
+   "file": "inventory-15.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "16": {
+   "file": "inventory-16.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "17": {
+   "file": "inventory-17.json",
+   "inputs": 56,
+   "identical": 55
+  },
+  "18": {
+   "file": "inventory-18.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "19": {
+   "file": "inventory-19.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "20": {
+   "file": "inventory-20.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "21": {
+   "file": "inventory-21.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "22": {
+   "file": "inventory-22.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "23": {
+   "file": "inventory-23.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "24": {
+   "file": "inventory-24.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "25": {
+   "file": "inventory-25.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "26": {
+   "file": "inventory-26.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "27": {
+   "file": "inventory-27.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "28": {
+   "file": "inventory-28.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "29": {
+   "file": "inventory-29.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "30": {
+   "file": "inventory-30.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "31": {
+   "file": "inventory-31.json",
+   "inputs": 56,
+   "identical": 56
+  }
+ },
+ "inputs": 1799,
+ "renders": 14392,
+ "identical": 1797,
+ "hosts_agree": true,
+ "changed": {
+  "test/textcomplete/tall-grid-span.html": {
+   "before": "f197a331c3d7f23f504bfd048ec9b51773db23c28fc3aba03995f7dfa1a4ec27",
+   "after": "fd5d716f746daa1e398402735a1eefc23e8ebf4c8c9ee5ce3ca48afc45699729",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-page/margin-boxes/auto-margins-001-print-ref.html": {
+   "before": "a87bbb6fcddec035848a02f3de79e24ac0eb9d3e40d0c6f6fe5016d2fe6cfb6a",
+   "after": "635bb113facf3ad84913cc3af5a558164f7277251ded3bf1d575b33a1d9905f3",
+   "hosts_agree": true
+  }
+ },
+ "disagree": {},
+ "expect_after_identical": false,
+ "unbalanced": {},
+ "verdict": "PASS",
+ "reasons": []
+}

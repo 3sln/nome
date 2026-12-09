@@ -6778,15 +6778,52 @@ public final class Blocklayout {
         return nome.Port.cellsAt(model, at + slot);
     }
     public static int blGridRowFlexes(nome.Port.Cells model, int gtab, int gexp, int row, int fdef) {
-        // A flexible row, as the sizing below reads it: under a definite
-        // height an implicit `1fr` row does not flex (D973).
+        // A flexible row. D1539: an implicit `1fr` row flexes under a
+        // definite height too (css-grid-2 12.7 sizes every flexible track;
+        // D973 left it at its content), so `fdef` no longer matters.
         if (blGridRowKind(model, gtab, gexp, row, 2) != Gridtrack.gtFlex()) {
             return 0;
         }
-        if ((fdef == 1) && (blGridRowImplicit(model, gtab, gexp, row) == 1)) {
+        if (fdef < 0) {
             return 0;
         }
         return 1;
+    }
+    public static int blGridItemMin(nome.Port.Cells model, nome.Port.Cells facts, int kb, int outer) {
+        // D1539: item `kb`'s minimum contribution to a row (css-grid-2
+        // 12.3, outer size `outer`): its min-content contribution -- the
+        // outer size -- where its height is definite; where it behaves as
+        // `auto`, the outer size its `min-height` would give it as its
+        // height; else its automatic minimum, which the callers take as
+        // nought (6.6: zero over a flexible row, clamped to a fixed one).
+        if ((Adjoin.afAt(facts, kb, Adjoin.afHeightAuto()) == 0) && (Sizing.szIsAuto(bmAt(model, kb, bmBlockSize())) == 0)) {
+            return outer;
+        }
+        int lo = bmAt(model, kb, bmMinBlock());
+        if (lo <= 0) {
+            return 0;
+        }
+        int m = (lo + (bmAt(model, kb, bmEdgesBlockStart()) + bmAt(model, kb, bmEdgesBlockEnd()))) + (blMargin(bmAt(model, kb, bmMarginBlockStart())) + blMargin(bmAt(model, kb, bmMarginBlockEnd())));
+        if (m < outer) {
+            return m;
+        }
+        return outer;
+    }
+    public static int blGridItemFloor(nome.Port.Cells model, nome.Port.Cells facts, int kb, int outer, int mink) {
+        // D1539: what a length maximum may not cap a row's base below, for
+        // an item of span one in it: with a `min-content`/`max-content`
+        // minimum its content (12.5 step 2), with `auto` its minimum
+        // contribution (`bl-grid-item-min`), with a length nothing.
+        if (mink == Gridtrack.gtLength()) {
+            return 0;
+        }
+        if (mink == Gridtrack.gtFlex()) {
+            return 0;
+        }
+        if (mink == Gridtrack.gtAuto()) {
+            return blGridItemMin(model, facts, kb, outer);
+        }
+        return outer;
     }
     public static int blGridScale(int a, int num, int den) {
         // a * num / den without the product passing 32 bits.
@@ -6894,7 +6931,63 @@ public final class Blocklayout {
         }
         return left;
     }
-    public static int blGridSpanGive(nome.Port.Cells model, nome.Port.Cells cands, int gtab, int gexp, int nrows, int rgap, int first, int span, int outer, int fdef) {
+    public static int blGridFlexGive(nome.Port.Cells model, nome.Port.Cells cands, int gtab, int gexp, int nrows, int rgap, int first, int span, int cmin) {
+        // D1539: css-grid-2 12.5 step 4 for an item crossing a flexible
+        // row: its minimum contribution `cmin`, past the other rows it spans
+        // and the flexible rows' own starts (the items are taken together,
+        // so not the sizes the rows' items of span one gave them), goes to
+        // its flexible rows with an intrinsic minimum by factor -- equally
+        // where the factors sum below 1 -- as the group's planned increases.
+        int have = rgap * (span - 1);
+        int fsum = 0;
+        int nflex = 0;
+        int j = 0;
+        while (j < span) {
+            int r = first + j;
+            if (blGridRowFlexes(model, gtab, gexp, r, 0) == 1) {
+                if (blGridRowKind(model, gtab, gexp, r, 0) == Gridtrack.gtLength()) {
+                    have += blGridRowKind(model, gtab, gexp, r, 1);
+                } else {
+                    fsum += blGridRowKind(model, gtab, gexp, r, 3);
+                    nflex += 1;
+                }
+            } else {
+                have += nome.Port.cellsAt(cands, r);
+            }
+            j += 1;
+        }
+        if (cmin <= have) {
+            return 0;
+        }
+        if (nflex == 0) {
+            return 0;
+        }
+        int extra = cmin - have;
+        int left = extra;
+        int seen = 0;
+        j = 0;
+        while (j < span) {
+            int r = first + j;
+            if ((blGridRowFlexes(model, gtab, gexp, r, 0) == 1) && (blGridRowKind(model, gtab, gexp, r, 0) != Gridtrack.gtLength())) {
+                int give = extra / nflex;
+                if (fsum >= 1000) {
+                    give = blGridScale(extra, blGridRowKind(model, gtab, gexp, r, 3), fsum);
+                }
+                seen += 1;
+                if (seen == nflex) {
+                    give = left;
+                }
+                left -= give;
+                int inc = give - nome.Port.cellsAt(cands, r);
+                if (inc > nome.Port.cellsAt(cands, nrows + r)) {
+                    nome.Port.cellsSet(cands, nrows + r, inc);
+                }
+            }
+            j += 1;
+        }
+        return 1;
+    }
+    public static int blGridSpanGive(nome.Port.Cells model, nome.Port.Cells cands, int gtab, int gexp, int nrows, int rgap, int first, int span, int outer, int fdef, int cmin) {
         // One spanning item's extra size over rows `first`.. (`span` of
         // them) into the group's planned increases, the largest kept.
         // AN ITEM THAT CROSSES A FLEXIBLE ROW gives nothing here (12.5
@@ -6902,6 +6995,8 @@ public final class Blocklayout {
         // its automatic minimum is 0 there, css-grid-2 6.6; an author's
         // `min-height` is not read): a definite height's flexible rows
         // share it, an indefinite one's are sized by `bl-grid-fr-item`.
+        // D1539: an author's `min-height`, or a definite height, is its
+        // minimum contribution there (`cmin`, `bl-grid-flex-give`).
         int have = rgap * (span - 1);
         int j = 0;
         if ((first + span) > nrows) {
@@ -6912,7 +7007,7 @@ public final class Blocklayout {
             have += nome.Port.cellsAt(cands, r);
             nome.Port.cellsSet(cands, (nrows * 3) + r, 0);
             if (blGridRowFlexes(model, gtab, gexp, r, fdef) == 1) {
-                return 0;
+                return blGridFlexGive(model, cands, gtab, gexp, nrows, rgap, first, span, cmin);
             }
             j += 1;
         }
@@ -7020,21 +7115,62 @@ public final class Blocklayout {
             }
             r += 1;
         }
-        r = 0;
+        return f;
+    }
+    public static int blGridFrApply(nome.Port.Cells model, nome.Port.Cells cands, int gtab, int gexp, int nrows, int f, int dry) {
+        // D1539: each flexible row grown to its factor's share of flex
+        // fraction `f` (12.7's last step); with `dry` 1 nothing is set and
+        // the answer is the rows' sum so, else 0.
+        int sum = 0;
+        int r = 0;
         while (r < nrows) {
+            int v = nome.Port.cellsAt(cands, r);
             if (blGridRowFlexes(model, gtab, gexp, r, 0) == 1) {
                 int want = blGridScale(f, blGridRowKind(model, gtab, gexp, r, 3), 1000);
-                if (want > nome.Port.cellsAt(cands, r)) {
-                    nome.Port.cellsSet(cands, r, want);
+                if (want > v) {
+                    v = want;
+                    if (dry == 0) {
+                        nome.Port.cellsSet(cands, r, want);
+                    }
                 }
             }
+            sum += v;
             r += 1;
+        }
+        if (dry == 1) {
+            return sum;
+        }
+        return 0;
+    }
+    public static int blGridAnyFlex(nome.Port.Cells model, int gtab, int gexp, int nrows) {
+        // D1539: whether any of the `nrows` rows is flexible.
+        int r = 0;
+        while (r < nrows) {
+            if (blGridRowFlexes(model, gtab, gexp, r, 0) == 1) {
+                return 1;
+            }
+            r += 1;
+        }
+        return 0;
+    }
+    public static int blGridFrRedo(nome.Port.Cells model, nome.Port.Cells cands, int gtab, int gexp, int nrows, int rgap, int gaps, int f, int lo, int hi) {
+        // D1539: css-grid-2 12.7's redo for an indefinite height: where flex
+        // fraction `f` makes the rows (with `gaps`) shorter than the grid's
+        // `min-height` `lo` or taller than its `max-height` `hi` (`sz-no-max`
+        // none), the fraction is found for that height as for a definite one.
+        int total = gaps + blGridFrApply(model, cands, gtab, gexp, nrows, f, 1);
+        if ((lo > 0) && (total < lo)) {
+            return blGridFrItem(model, cands, gtab, gexp, nrows, rgap, 0, nrows, (lo - gaps) + (rgap * (nrows - 1)));
+        }
+        if ((hi != Sizing.szNoMax()) && (total > hi)) {
+            return blGridFrItem(model, cands, gtab, gexp, nrows, rgap, 0, nrows, (hi - gaps) + (rgap * (nrows - 1)));
         }
         return f;
     }
     public static int blGridRowClamp(nome.Port.Cells model, nome.Port.Cells cands, int gtab, int gexp, int nrows) {
         // Before the spanning items: a length maximum caps a row's base
-        // size, as after them (D973).
+        // size, as after them (D973). D1539: never below the floor its
+        // items of span one put in the fifth run (`bl-grid-item-floor`).
         if (gtab < 0) {
             return 0;
         }
@@ -7042,6 +7178,9 @@ public final class Blocklayout {
         while (r < nrows) {
             if (blGridRowKind(model, gtab, gexp, r, 2) == Gridtrack.gtLength()) {
                 int rcap = blGridRowKind(model, gtab, gexp, r, 3);
+                if (nome.Port.cellsAt(cands, (nrows * 4) + r) > rcap) {
+                    rcap = nome.Port.cellsAt(cands, (nrows * 4) + r);
+                }
                 if (nome.Port.cellsAt(cands, r) > rcap) {
                     if ((blGridRowKind(model, gtab, gexp, r, 0) != Gridtrack.gtLength()) || (rcap >= blGridRowKind(model, gtab, gexp, r, 1))) {
                         nome.Port.cellsSet(cands, r, rcap);
@@ -7334,7 +7473,7 @@ public final class Blocklayout {
                         }
                     }
                     if ((pass > 0) && (ls == (pass + 1))) {
-                        blGridSpanGive(model, cands, gtab, gexp, nrows, rgap, row + lr, ls, outer, fdef);
+                        blGridSpanGive(model, cands, gtab, gexp, nrows, rgap, row + lr, ls, outer, fdef, 0);
                     }
                 }
             }
@@ -7660,11 +7799,55 @@ public final class Blocklayout {
         }
         return 1;
     }
-    public static int blGridRun(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int avail, int room, int upto, int mode, int dir, int bound) {
+    public static int blGridBandRows(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int avail, int mode, int dir, int nrows, int r0, int gbend) {
+        // Re-size continuation rows `r0`..`gbend` in `cands` from the grid's
+        // unfragmented rows and the cut row's reach the token arena carries.
+        int carried = blSizeCarried(tokens, boxes, box);
+        if (carried >= 0) {
+            return 0;
+        }
+        int gx = -1 - carried;
+        int sbase = nome.Port.cellsLen(kidbuf);
+        int nsave = nome.Port.cellsLen(cands);
+        int fm = nome.Port.cellsLen(frags);
+        int lm = nome.Port.cellsLen(links);
+        int rm = nome.Port.cellsLen(results);
+        int sm = nome.Port.cellsLen(struts);
+        int j = 0;
+        while (j < nsave) {
+            nome.Port.cellsPush(kidbuf, nome.Port.cellsAt(cands, j));
+            j += 1;
+        }
+        int nu = blGridRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, nome.Port.newCells(), intr, heights, box, avail, Lu.luNone(), -1, mode, dir, 0, 1);
+        int jr = r0;
+        while ((jr < gbend) && ((jr < nu) && (jr < nrows))) {
+            if (jr == r0) {
+                nome.Port.cellsSet(kidbuf, sbase + jr, Lu.luMax(0, nome.Port.cellsAt(cands, jr) - gx));
+            } else {
+                nome.Port.cellsSet(kidbuf, sbase + jr, nome.Port.cellsAt(cands, jr));
+            }
+            jr += 1;
+        }
+        nome.Port.cellsDrop(frags, fm);
+        nome.Port.cellsDrop(links, lm);
+        nome.Port.cellsDrop(results, rm);
+        nome.Port.cellsDrop(struts, sm);
+        nome.Port.cellsDrop(cands, 0);
+        j = 0;
+        while (j < nsave) {
+            nome.Port.cellsPush(cands, nome.Port.cellsAt(kidbuf, sbase + j));
+            j += 1;
+        }
+        nome.Port.cellsDrop(kidbuf, sbase);
+        return 1;
+    }
+    public static int blGridRun(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int avail, int room, int upto, int mode, int dir, int bound, int sizes) {
         // `bl-grid`'s body. With `bound` 1 (D1431) the sizing walk skips the
         // items wholly above the window and stops past the room or a
         // measure's cap (`bl-grid-bounds`), and answers -1 where the rows it
         // sized cannot be shown to give the unbounded answer.
+        // D1539: with `sizes` 1 it answers the row count once the rows are
+        // sized, their sizes in `cands` (`bl-grid-full`).
         int isize = blInlineSize(model, box, avail, dir);
         int inner = blContentAvail(model, box, isize);
         int n = Boxtree.bxAt(boxes, box, Boxtree.bfCount());
@@ -7679,6 +7862,7 @@ public final class Blocklayout {
         int gcarry = 0;
         int gbend = 0;
         int gblo = -1;
+        int gbandx = -1;
         int ebs = blEdgeStart(model, brk, box, resumed);
         int pageroom = blPageRoom(tokens, boxes);
         int emarkF = nome.Port.cellsLen(frags);
@@ -7835,7 +8019,7 @@ public final class Blocklayout {
         // what the items of span one give it before the spanning ones ask.
         nome.Port.cellsDrop(cands, 0);
         int r = 0;
-        while (r < (nrows * 4)) {
+        while (r < (nrows * 5)) {
             nome.Port.cellsPush(cands, 0);
             r += 1;
         }
@@ -7874,7 +8058,12 @@ public final class Blocklayout {
                 if ((pass == 0) && (sub == 0)) {
                     if (rows == 1) {
                         if (row < nrows) {
+                            int gmk = blGridRowKind(model, gtab, gexp, row, 0);
+                            int gfl = blGridItemFloor(model, facts, kb, outer, gmk);
                             nome.Port.cellsSet(cands, (nrows * 2) + row, 1);
+                            if (gfl > nome.Port.cellsAt(cands, (nrows * 4) + row)) {
+                                nome.Port.cellsSet(cands, (nrows * 4) + row, gfl);
+                            }
                         }
                         if (outer > nome.Port.cellsAt(cands, row)) {
                             nome.Port.cellsSet(cands, row, outer);
@@ -7883,7 +8072,8 @@ public final class Blocklayout {
                 }
                 if ((pass > 0) && (sub == 0)) {
                     if (rows == (pass + 1)) {
-                        blGridSpanGive(model, cands, gtab, gexp, nrows, rgap, row, rows, outer, gfdef);
+                        int gcm = blGridItemMin(model, facts, kb, outer);
+                        blGridSpanGive(model, cands, gtab, gexp, nrows, rgap, row, rows, outer, gfdef, gcm);
                     }
                 }
                 i += 1;
@@ -7912,28 +8102,47 @@ public final class Blocklayout {
                 }
                 fi += 1;
             }
-            blGridFrRows(model, cands, gtab, gexp, nrows, gfrac);
+            int glo = bmAt(model, box, bmMinBlock());
+            int ghi = bmBlockMaxOf(model, box);
+            int gf = blGridFrRows(model, cands, gtab, gexp, nrows, gfrac);
+            // D1539: and redone for the grid's `min-height` or
+            // `max-height` where the fraction passes them (12.7).
+            if (((glo > 0) || (ghi != Sizing.szNoMax())) && (blGridAnyFlex(model, gtab, gexp, nrows) == 1)) {
+                if (partial == 1) {
+                    return -1;
+                }
+                gf = blGridFrRedo(model, cands, gtab, gexp, nrows, rgap, rgap * (vis - 1), gf, glo, ghi);
+            }
+            blGridFrApply(model, cands, gtab, gexp, nrows, gf, 0);
         }
-        nome.Port.cellsDrop(cands, nrows);
         // AND THE EXPLICIT TRACKS SAY WHAT THE CONTENT MAY NOT (D973): a
         // length maximum caps a row and a length minimum floors it -- so
         // `100px` is 100px whatever is in it -- and a flexible maximum
         // shares what a DEFINITE height leaves after every other row, by
-        // factor, never shrinking a row below its content (§12.7's
-        // `hypothetical fr size` with the content as its floor).
+        // factor. D1539: never capping a row below what its items' minimum
+        // contributions floor it at (the fifth run), and the share is
+        // 12.7.1's `find the size of an fr` over every row, implicit `1fr`
+        // rows too: a row whose content passes its share is inflexible and
+        // the share found again without it (`bl-grid-fr-item`).
         if (gtab >= 0) {
             int gi = 0;
             int fsum = 0;
-            int rigid = rgap * (vis - 1);
             while (gi < nrows) {
                 int gat = blGridTrackAt(model, gtab, gexp, gi);
                 int mink = nome.Port.cellsAt(model, gat);
                 int minv = nome.Port.cellsAt(model, gat + 1);
                 int maxk = nome.Port.cellsAt(model, gat + 2);
                 int maxv = nome.Port.cellsAt(model, gat + 3);
+                int gfloor = nome.Port.cellsAt(cands, (nrows * 4) + gi);
                 if (maxk == Gridtrack.gtLength()) {
                     if (nome.Port.cellsAt(cands, gi) > maxv) {
-                        nome.Port.cellsSet(cands, gi, maxv);
+                        if (gfloor > maxv) {
+                            if (nome.Port.cellsAt(cands, gi) > gfloor) {
+                                nome.Port.cellsSet(cands, gi, gfloor);
+                            }
+                        } else {
+                            nome.Port.cellsSet(cands, gi, maxv);
+                        }
                     }
                 }
                 if (mink == Gridtrack.gtLength()) {
@@ -7941,39 +8150,22 @@ public final class Blocklayout {
                         nome.Port.cellsSet(cands, gi, minv);
                     }
                 }
-                // AN IMPLICIT ROW DOES NOT FLEX: `grid-auto-rows:
-                // 1fr` is a share only §12.7 over every row would
-                // decide, so it is sized by its content here.
                 if (maxk == Gridtrack.gtFlex()) {
-                    if (blGridRowImplicit(model, gtab, gexp, gi) == 0) {
-                        fsum += maxv;
-                    } else {
-                        rigid += nome.Port.cellsAt(cands, gi);
-                    }
-                } else {
-                    rigid += nome.Port.cellsAt(cands, gi);
+                    fsum += maxv;
                 }
                 gi += 1;
             }
             if (fsum > 0) {
                 if (Adjoin.afAt(facts, box, Adjoin.afHeightAuto()) == 0) {
                     if (Sizing.szIsAuto(bmAt(model, box, bmBlockSize())) == 0) {
-                        int left = bmAt(model, box, bmBlockSize()) - rigid;
-                        int fj = 0;
-                        while (fj < gexp) {
-                            int fat = (gtab + 1) + (fj * 4);
-                            if ((nome.Port.cellsAt(model, fat + 2) == Gridtrack.gtFlex()) && (blGridRowImplicit(model, gtab, gexp, fj) == 0)) {
-                                int share = (left * nome.Port.cellsAt(model, fat + 3)) / fsum;
-                                if (share > nome.Port.cellsAt(cands, fj)) {
-                                    nome.Port.cellsSet(cands, fj, share);
-                                }
-                            }
-                            fj += 1;
-                        }
+                        int gdefh = bmAt(model, box, bmBlockSize());
+                        int gshare = blGridFrItem(model, cands, gtab, gexp, nrows, rgap, 0, nrows, (gdefh - (rgap * (vis - 1))) + (rgap * (nrows - 1)));
+                        blGridFrApply(model, cands, gtab, gexp, nrows, gshare, 0);
                     }
                 }
             }
         }
+        nome.Port.cellsDrop(cands, nrows);
         // `align-content` (D964), the rows' share of a definite height:
         // `normal` stretches, which every row being `auto` lets it do --
         // `ca-stretch-lines` grows each by an equal part of the slack --
@@ -8014,16 +8206,27 @@ public final class Blocklayout {
             }
         }
         ar = 0;
+        // D1539: THE SLACK IS SHARED BY THE `auto` ROWS ALONE (12.8,
+        // `dividing any remaining positive, definite free space equally
+        // amongst them`): counted over every row, `20px auto` in a 150px
+        // grid gave its `auto` row half of the 110px it was owed.
+        int nauto = 0;
+        int ai = 0;
+        while (ar < nrows) {
+            if (blGridRowAuto(model, gtab, gexp, ar) == 1) {
+                nauto += 1;
+            }
+            ar += 1;
+        }
+        ar = 0;
         while (ar < nrows) {
             // EXPLICIT ROWS ARE NOT STRETCHED (D973): their sizes are
             // the author's, and only `auto` tracks stretch (§12.8).
             // A COLLAPSED ROW (D994) IS NEVER ONE: its track is the
             // repeat's own length, not `auto`.
             if (blGridRowAuto(model, gtab, gexp, ar) == 1) {
-                nome.Port.cellsSet(cands, ar, nome.Port.cellsAt(cands, ar) + Flexcross.caStretchLines(vis, rsum, own, ac, vr));
-            }
-            if (blGridRowCollapsed(model, gtab, gexp, ar) == 0) {
-                vr += 1;
+                nome.Port.cellsSet(cands, ar, nome.Port.cellsAt(cands, ar) + Flexcross.caStretchLines(nauto, rsum, own, ac, ai));
+                ai += 1;
             }
             ar += 1;
         }
@@ -8037,6 +8240,14 @@ public final class Blocklayout {
                 vr += 1;
             }
             ar += 1;
+        }
+        // D1539: the rows sized is all `bl-grid-band-rows` asks; and a
+        // continuation inside a band takes the band's unfragmented rows.
+        if (sizes == 1) {
+            return nrows;
+        }
+        if (gcarry == 1) {
+            blGridBandRows(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, mode, dir, nrows, r0, gbend);
         }
         // D1350: A BAND OF SPANNED ROWS NO PAGE HOLDS, or one this
         // fragment continues inside, is split as one row is: the row the
@@ -8059,6 +8270,17 @@ public final class Blocklayout {
                                 int grc = blGridBandLast(cands, r0, gbend, growroom2, rgap);
                                 int gcoff = blGridOff(cands, 0, r0, grc, rgap);
                                 nome.Port.cellsSet(cands, grc, growroom2 - gcoff);
+                                // D1539: how far into the cut row, from where the
+                                // unfragmented row starts.
+                                gbandx = growroom2 - gcoff;
+                                if ((gcarry == 1) && (grc == r0)) {
+                                    int gxprev = blSizeCarried(tokens, boxes, box);
+                                    if (gxprev < 0) {
+                                        gbandx += -1 - gxprev;
+                                    } else {
+                                        gbandx = -1;
+                                    }
+                                }
                                 gsplit = grc;
                                 gblo = r0;
                                 gstopped = 1;
@@ -8162,6 +8384,7 @@ public final class Blocklayout {
                                             int grc2 = blGridBandLast(cands, stop, gbend2, rowroom - goff2, rgap);
                                             int gcoff2 = blGridOff(cands, 0, stop, grc2, rgap);
                                             nome.Port.cellsSet(cands, grc2, (rowroom - goff2) - gcoff2);
+                                            gbandx = (rowroom - goff2) - gcoff2;
                                             gstopped = 1;
                                             gsplit = grc2;
                                             gblo = stop;
@@ -8563,6 +8786,10 @@ public final class Blocklayout {
         int frag = blFragment(model, facts, frags, box, isize, ebs + (content + ebe), mode, span, linked, Fragment.frNoBaseline(), Fragment.frNoBaseline(), out);
         nome.Port.cellsDrop(kidbuf, kmark);
         brSet(results, frag, blMargin(bmAt(model, box, bmMarginBlockStart())), blMargin(bmAt(model, box, bmMarginBlockEnd())), 0);
+        // D1539: a band split records its reach into the cut row.
+        if ((gbandx >= 0) && (out != Fragment.frComplete())) {
+            Fragment.frConsumedSet(frags, frag, -1 - gbandx);
+        }
         // D1527: a grid cut inside its items' overflow consumed its
         // whole height (`bl-overflows`); one laid out whole records how
         // far they reach (`bl-spills`).
@@ -8745,7 +8972,7 @@ public final class Blocklayout {
             int gmarkR = nome.Port.cellsLen(results);
             int gmarkK = nome.Port.cellsLen(kidbuf);
             int gmarkS = nome.Port.cellsLen(struts);
-            int gb = blGridRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, upto, mode, dir, 1);
+            int gb = blGridRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, upto, mode, dir, 1, 0);
             if (gb >= 0) {
                 return gb;
             }
@@ -8755,7 +8982,7 @@ public final class Blocklayout {
             nome.Port.cellsDrop(kidbuf, gmarkK);
             nome.Port.cellsDrop(struts, gmarkS);
         }
-        return blGridRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, upto, mode, dir, 0);
+        return blGridRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, upto, mode, dir, 0, 0);
     }
     public static int blGrid(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int avail, int room, int mode, int dir) {
         return blGridAt(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, -1, mode, dir);

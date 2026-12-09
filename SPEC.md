@@ -1018,13 +1018,24 @@ This stage owns:
   12.5 step 3, 12.5.1) -- first equally to the rows with an intrinsic minimum
   up to their growth limits (a length maximum, or the row's own items; an
   empty row's is unbounded), then equally to those with an intrinsic maximum.
-  An item crossing a flexible row gives nothing there (its automatic minimum
-  is 0, 6.6); an `auto`-height grid's flexible rows -- implicit `1fr` rows too
-  -- are then each their factor's share of the flex fraction, the largest of
-  each flexible row's base over its factor and each crossing item's `find
-  the size of an fr` (12.7, indefinite free space), so `grid-auto-rows: 1fr`
-  makes rows of equal height. A definite height's flexible rows share it as
-  before (D973).
+  An item crossing a flexible row gives its flexible rows with an intrinsic
+  minimum its minimum contribution by factor (12.5 step 4, against those
+  rows' own starts; D1540) -- nothing for an `auto` height without a
+  `min-height` (its automatic minimum is 0 there, 6.6); an `auto`-height
+  grid's flexible rows are then each their factor's share of the flex
+  fraction, the largest of each flexible row's base over its factor and each
+  crossing item's `find the size of an fr` (12.7, indefinite free space), so
+  `grid-auto-rows: 1fr` makes rows of equal height, and that fraction is
+  found again for the grid's `min-height` or `max-height` where it would
+  pass them (D1540). A definite height's flexible rows -- implicit ones too
+  (D1540) -- take 12.7.1's `find the size of an fr` over every row: a row
+  whose base passes its share is inflexible and the share is found again
+  without it. A length maximum caps a row, but not below its items' minimum
+  contributions (D1540, 12.5 step 2): an item with a definite height counts
+  whole, one with a `min-height` that, a `min-content`/`max-content` minimum
+  its content; an `auto` item's automatic minimum is clamped to the maximum
+  (6.6). A definite height's slack goes to its `auto` rows alone, equally
+  (12.8; D1540).
 
   **A column subgrid (D1322, §9)** -- `grid-template-columns: subgrid` on a grid
   item that is a grid -- has no tracks of its own: its items are placed in the
@@ -1968,8 +1979,12 @@ This stage owns:
   plus that row; on the continuation a cell or item that starts above its
   first row but spans into it is placed in that row with what is left of its
   span, and it and that row's own cells resume from their tokens and size the
-  band's rows again (a table shares a spanning cell's excess equally, a grid
-  spreads it over the rows as unfragmented, css-grid-2 12.5; D1537). A band a fresh page holds stays
+  band's rows again (a table shares a spanning cell's excess equally). A
+  grid's band keeps its unfragmented rows instead (css-grid-2 13; D1539):
+  the split records in the grid's consumed cell (below nought) how far into
+  the cut row's unfragmented size the fragments reached, and the
+  continuation sizes the rows unfragmented and takes what is left of the cut
+  row and the band's later rows from them, as Chrome. A band a fresh page holds stays
   atomic. A line of a multi-line flex row no page holds splits the same way
   inside the line window, at the window's top or below the lines that fit,
   the lines after it following its part (D1350). The first header/footer groups reserve their complete frame on

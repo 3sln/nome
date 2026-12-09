@@ -1,0 +1,20 @@
+D1539/D1540 inventory: every changed input, rasterised before/after (pdftoppm) beside local
+headless Chrome, and the qpdf-level page and content-stream diff.
+
+test/textcomplete/tall-grid-span.html -- D1539, correct. A text item spanning rows 1-2 beside
+  4-line items in rows 1 and 2, over five A5 pages (a band split on every page). Before, each
+  continuation re-sized the band from the spanning item's rest, which put row 2's item
+  (`echo732`) on page 3 at y=496pt; after, the continuation keeps the band's unfragmented rows,
+  and row 2 starts where its unfragmented row does: from the words' boxes the spanning item is
+  about 2,004pt tall (four pages of 510pt content less 37pt), rows of about 61pt each, so row 2
+  starts about 1,000pt down the grid -- page 2, y=524pt, where `echo732` now is (its item splits
+  onto page 3, `papa743`). Local Chrome puts `echo732` on page 3 at y=57pt: its text runs 5%
+  taller (12.75pt lines to nome's 12.19pt; its spanning item ends on page 5), so its row 2 starts
+  about 1,040pt down -- the same rule on its own metrics. Same five pages, the spanning item's
+  text and every other word on the same pages; no /Link.
+test/wpt/css/css-page/margin-boxes/auto-margins-001-print-ref.html -- D1540, correct. `body`
+  is a 400px grid of rows `100px auto 100px`; the `auto` row took a third of the slack (12.8's
+  stretch shared over every row), so the middle band of margin-box squares was short and the
+  page-area box crowded; after it takes all of it (200px), the raster the same as local Chrome's.
+  One page, one content stream; the test itself (auto-margins-001-print.html) stays a known
+  difference in `bb wpt` (B25 leftovers (26)).

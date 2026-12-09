@@ -7249,15 +7249,54 @@ func blGridRowKind(model *port.Cells, gtab int32, gexp int32, row int32, slot in
 }
 
 func blGridRowFlexes(model *port.Cells, gtab int32, gexp int32, row int32, fdef int32) int32 {
-	// A flexible row, as the sizing below reads it: under a definite
-	// height an implicit `1fr` row does not flex (D973).
+	// A flexible row. D1539: an implicit `1fr` row flexes under a
+	// definite height too (css-grid-2 12.7 sizes every flexible track;
+	// D973 left it at its content), so `fdef` no longer matters.
 	if blGridRowKind(model, gtab, gexp, row, 2) != gridtrack.GtFlex() {
 		return 0
 	}
-	if (fdef == 1) && (blGridRowImplicit(model, gtab, gexp, row) == 1) {
+	if fdef < 0 {
 		return 0
 	}
 	return 1
+}
+
+func blGridItemMin(model *port.Cells, facts *port.Cells, kb int32, outer int32) int32 {
+	// D1539: item `kb`'s minimum contribution to a row (css-grid-2
+	// 12.3, outer size `outer`): its min-content contribution -- the
+	// outer size -- where its height is definite; where it behaves as
+	// `auto`, the outer size its `min-height` would give it as its
+	// height; else its automatic minimum, which the callers take as
+	// nought (6.6: zero over a flexible row, clamped to a fixed one).
+	if (adjoin.AfAt(facts, kb, adjoin.AfHeightAuto()) == 0) && (sizing.SzIsAuto(BmAt(model, kb, BmBlockSize())) == 0) {
+		return outer
+	}
+	var lo int32 = BmAt(model, kb, BmMinBlock())
+	if lo <= 0 {
+		return 0
+	}
+	var m int32 = (lo + (BmAt(model, kb, BmEdgesBlockStart()) + BmAt(model, kb, BmEdgesBlockEnd()))) + (BlMargin(BmAt(model, kb, BmMarginBlockStart())) + BlMargin(BmAt(model, kb, BmMarginBlockEnd())))
+	if m < outer {
+		return m
+	}
+	return outer
+}
+
+func blGridItemFloor(model *port.Cells, facts *port.Cells, kb int32, outer int32, mink int32) int32 {
+	// D1539: what a length maximum may not cap a row's base below, for
+	// an item of span one in it: with a `min-content`/`max-content`
+	// minimum its content (12.5 step 2), with `auto` its minimum
+	// contribution (`bl-grid-item-min`), with a length nothing.
+	if mink == gridtrack.GtLength() {
+		return 0
+	}
+	if mink == gridtrack.GtFlex() {
+		return 0
+	}
+	if mink == gridtrack.GtAuto() {
+		return blGridItemMin(model, facts, kb, outer)
+	}
+	return outer
 }
 
 func blGridScale(a int32, num int32, den int32) int32 {
@@ -7372,7 +7411,65 @@ func blGridRowShare(model *port.Cells, cands *port.Cells, gtab int32, gexp int32
 	return left
 }
 
-func blGridSpanGive(model *port.Cells, cands *port.Cells, gtab int32, gexp int32, nrows int32, rgap int32, first int32, span int32, outer int32, fdef int32) int32 {
+func blGridFlexGive(model *port.Cells, cands *port.Cells, gtab int32, gexp int32, nrows int32, rgap int32, first int32, span int32, cmin int32) int32 {
+	candsV := cands.V
+	// D1539: css-grid-2 12.5 step 4 for an item crossing a flexible
+	// row: its minimum contribution `cmin`, past the other rows it spans
+	// and the flexible rows' own starts (the items are taken together,
+	// so not the sizes the rows' items of span one gave them), goes to
+	// its flexible rows with an intrinsic minimum by factor -- equally
+	// where the factors sum below 1 -- as the group's planned increases.
+	var have int32 = rgap * (span - 1)
+	var fsum int32 = 0
+	var nflex int32 = 0
+	var j int32 = 0
+	for j < span {
+		var r int32 = first + j
+		if blGridRowFlexes(model, gtab, gexp, r, 0) == 1 {
+			if blGridRowKind(model, gtab, gexp, r, 0) == gridtrack.GtLength() {
+				have += blGridRowKind(model, gtab, gexp, r, 1)
+			} else {
+				fsum += blGridRowKind(model, gtab, gexp, r, 3)
+				nflex += 1
+			}
+		} else {
+			have += candsV[r]
+		}
+		j += 1
+	}
+	if cmin <= have {
+		return 0
+	}
+	if nflex == 0 {
+		return 0
+	}
+	var extra int32 = cmin - have
+	var left int32 = extra
+	var seen int32 = 0
+	j = 0
+	for j < span {
+		var r int32 = first + j
+		if (blGridRowFlexes(model, gtab, gexp, r, 0) == 1) && (blGridRowKind(model, gtab, gexp, r, 0) != gridtrack.GtLength()) {
+			var give int32 = extra / nflex
+			if fsum >= 1000 {
+				give = blGridScale(extra, blGridRowKind(model, gtab, gexp, r, 3), fsum)
+			}
+			seen += 1
+			if seen == nflex {
+				give = left
+			}
+			left -= give
+			var inc int32 = give - candsV[r]
+			if inc > candsV[nrows+r] {
+				candsV[nrows+r] = inc
+			}
+		}
+		j += 1
+	}
+	return 1
+}
+
+func blGridSpanGive(model *port.Cells, cands *port.Cells, gtab int32, gexp int32, nrows int32, rgap int32, first int32, span int32, outer int32, fdef int32, cmin int32) int32 {
 	candsV := cands.V
 	// One spanning item's extra size over rows `first`.. (`span` of
 	// them) into the group's planned increases, the largest kept.
@@ -7381,6 +7478,8 @@ func blGridSpanGive(model *port.Cells, cands *port.Cells, gtab int32, gexp int32
 	// its automatic minimum is 0 there, css-grid-2 6.6; an author's
 	// `min-height` is not read): a definite height's flexible rows
 	// share it, an indefinite one's are sized by `bl-grid-fr-item`.
+	// D1539: an author's `min-height`, or a definite height, is its
+	// minimum contribution there (`cmin`, `bl-grid-flex-give`).
 	var have int32 = rgap * (span - 1)
 	var j int32 = 0
 	if (first + span) > nrows {
@@ -7391,7 +7490,7 @@ func blGridSpanGive(model *port.Cells, cands *port.Cells, gtab int32, gexp int32
 		have += candsV[r]
 		candsV[(nrows*3)+r] = 0
 		if blGridRowFlexes(model, gtab, gexp, r, fdef) == 1 {
-			return 0
+			return blGridFlexGive(model, cands, gtab, gexp, nrows, rgap, first, span, cmin)
 		}
 		j += 1
 	}
@@ -7503,15 +7602,59 @@ func blGridFrRows(model *port.Cells, cands *port.Cells, gtab int32, gexp int32, 
 		}
 		r += 1
 	}
-	r = 0
+	return f
+}
+
+func blGridFrApply(model *port.Cells, cands *port.Cells, gtab int32, gexp int32, nrows int32, f int32, dry int32) int32 {
+	candsV := cands.V
+	// D1539: each flexible row grown to its factor's share of flex
+	// fraction `f` (12.7's last step); with `dry` 1 nothing is set and
+	// the answer is the rows' sum so, else 0.
+	var sum int32 = 0
+	var r int32 = 0
 	for r < nrows {
+		var v int32 = candsV[r]
 		if blGridRowFlexes(model, gtab, gexp, r, 0) == 1 {
 			var want int32 = blGridScale(f, blGridRowKind(model, gtab, gexp, r, 3), 1000)
-			if want > candsV[r] {
-				candsV[r] = want
+			if want > v {
+				v = want
+				if dry == 0 {
+					candsV[r] = want
+				}
 			}
 		}
+		sum += v
 		r += 1
+	}
+	if dry == 1 {
+		return sum
+	}
+	return 0
+}
+
+func blGridAnyFlex(model *port.Cells, gtab int32, gexp int32, nrows int32) int32 {
+	// D1539: whether any of the `nrows` rows is flexible.
+	var r int32 = 0
+	for r < nrows {
+		if blGridRowFlexes(model, gtab, gexp, r, 0) == 1 {
+			return 1
+		}
+		r += 1
+	}
+	return 0
+}
+
+func blGridFrRedo(model *port.Cells, cands *port.Cells, gtab int32, gexp int32, nrows int32, rgap int32, gaps int32, f int32, lo int32, hi int32) int32 {
+	// D1539: css-grid-2 12.7's redo for an indefinite height: where flex
+	// fraction `f` makes the rows (with `gaps`) shorter than the grid's
+	// `min-height` `lo` or taller than its `max-height` `hi` (`sz-no-max`
+	// none), the fraction is found for that height as for a definite one.
+	var total int32 = gaps + blGridFrApply(model, cands, gtab, gexp, nrows, f, 1)
+	if (lo > 0) && (total < lo) {
+		return blGridFrItem(model, cands, gtab, gexp, nrows, rgap, 0, nrows, (lo-gaps)+(rgap*(nrows-1)))
+	}
+	if (hi != sizing.SzNoMax()) && (total > hi) {
+		return blGridFrItem(model, cands, gtab, gexp, nrows, rgap, 0, nrows, (hi-gaps)+(rgap*(nrows-1)))
 	}
 	return f
 }
@@ -7519,7 +7662,8 @@ func blGridFrRows(model *port.Cells, cands *port.Cells, gtab int32, gexp int32, 
 func blGridRowClamp(model *port.Cells, cands *port.Cells, gtab int32, gexp int32, nrows int32) int32 {
 	candsV := cands.V
 	// Before the spanning items: a length maximum caps a row's base
-	// size, as after them (D973).
+	// size, as after them (D973). D1539: never below the floor its
+	// items of span one put in the fifth run (`bl-grid-item-floor`).
 	if gtab < 0 {
 		return 0
 	}
@@ -7527,6 +7671,9 @@ func blGridRowClamp(model *port.Cells, cands *port.Cells, gtab int32, gexp int32
 	for r < nrows {
 		if blGridRowKind(model, gtab, gexp, r, 2) == gridtrack.GtLength() {
 			var rcap int32 = blGridRowKind(model, gtab, gexp, r, 3)
+			if candsV[(nrows*4)+r] > rcap {
+				rcap = candsV[(nrows*4)+r]
+			}
 			if candsV[r] > rcap {
 				if (blGridRowKind(model, gtab, gexp, r, 0) != gridtrack.GtLength()) || (rcap >= blGridRowKind(model, gtab, gexp, r, 1)) {
 					candsV[r] = rcap
@@ -7838,7 +7985,7 @@ func blSubContribute(cands *port.Cells, frags *port.Cells, links *port.Cells, mo
 					}
 				}
 				if (pass > 0) && (ls == (pass + 1)) {
-					blGridSpanGive(model, cands, gtab, gexp, nrows, rgap, row+lr, ls, outer, fdef)
+					blGridSpanGive(model, cands, gtab, gexp, nrows, rgap, row+lr, ls, outer, fdef, 0)
 				}
 			}
 		}
@@ -8187,11 +8334,56 @@ func blGridStretched(facts *port.Cells, model *port.Cells, kid int32) int32 {
 	return 1
 }
 
-func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, room int32, upto int32, mode int32, dir int32, bound int32) int32 {
+func blGridBandRows(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, mode int32, dir int32, nrows int32, r0 int32, gbend int32) int32 {
+	// Re-size continuation rows `r0`..`gbend` in `cands` from the grid's
+	// unfragmented rows and the cut row's reach the token arena carries.
+	var carried int32 = BlSizeCarried(tokens, boxes, box)
+	if carried >= 0 {
+		return 0
+	}
+	var gx int32 = -1 - carried
+	var sbase int32 = port.CellsLen(kidbuf)
+	var nsave int32 = port.CellsLen(cands)
+	var fm int32 = port.CellsLen(frags)
+	var lm int32 = port.CellsLen(links)
+	var rm int32 = port.CellsLen(results)
+	var sm int32 = port.CellsLen(struts)
+	var j int32 = 0
+	for j < nsave {
+		port.CellsPush(kidbuf, port.CellsAt(cands, j))
+		j += 1
+	}
+	var nu int32 = blGridRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, port.NewCells(), intr, heights, box, avail, lu.LuNone(), -1, mode, dir, 0, 1)
+	var jr int32 = r0
+	for (jr < gbend) && ((jr < nu) && (jr < nrows)) {
+		if jr == r0 {
+			port.CellsSet(kidbuf, sbase+jr, lu.LuMax(0, port.CellsAt(cands, jr)-gx))
+		} else {
+			port.CellsSet(kidbuf, sbase+jr, port.CellsAt(cands, jr))
+		}
+		jr += 1
+	}
+	port.CellsDrop(frags, fm)
+	port.CellsDrop(links, lm)
+	port.CellsDrop(results, rm)
+	port.CellsDrop(struts, sm)
+	port.CellsDrop(cands, 0)
+	j = 0
+	for j < nsave {
+		port.CellsPush(cands, port.CellsAt(kidbuf, sbase+j))
+		j += 1
+	}
+	port.CellsDrop(kidbuf, sbase)
+	return 1
+}
+
+func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, room int32, upto int32, mode int32, dir int32, bound int32, sizes int32) int32 {
 	// `bl-grid`'s body. With `bound` 1 (D1431) the sizing walk skips the
 	// items wholly above the window and stops past the room or a
 	// measure's cap (`bl-grid-bounds`), and answers -1 where the rows it
 	// sized cannot be shown to give the unbounded answer.
+	// D1539: with `sizes` 1 it answers the row count once the rows are
+	// sized, their sizes in `cands` (`bl-grid-full`).
 	var isize int32 = BlInlineSize(model, box, avail, dir)
 	var inner int32 = BlContentAvail(model, box, isize)
 	var n int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
@@ -8206,6 +8398,7 @@ func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	var gcarry int32 = 0
 	var gbend int32 = 0
 	var gblo int32 = -1
+	var gbandx int32 = -1
 	var ebs int32 = BlEdgeStart(model, brk, box, resumed)
 	var pageroom int32 = BlPageRoom(tokens, boxes)
 	var emarkF int32 = port.CellsLen(frags)
@@ -8362,7 +8555,7 @@ func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	// what the items of span one give it before the spanning ones ask.
 	port.CellsDrop(cands, 0)
 	var r int32 = 0
-	for r < (nrows * 4) {
+	for r < (nrows * 5) {
 		port.CellsPush(cands, 0)
 		r += 1
 	}
@@ -8401,7 +8594,12 @@ func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 			if (pass == 0) && (sub == 0) {
 				if rows == 1 {
 					if row < nrows {
+						var gmk int32 = blGridRowKind(model, gtab, gexp, row, 0)
+						var gfl int32 = blGridItemFloor(model, facts, kb, outer, gmk)
 						port.CellsSet(cands, (nrows*2)+row, 1)
+						if gfl > port.CellsAt(cands, (nrows*4)+row) {
+							port.CellsSet(cands, (nrows*4)+row, gfl)
+						}
 					}
 					if outer > port.CellsAt(cands, row) {
 						port.CellsSet(cands, row, outer)
@@ -8410,7 +8608,8 @@ func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 			}
 			if (pass > 0) && (sub == 0) {
 				if rows == (pass + 1) {
-					blGridSpanGive(model, cands, gtab, gexp, nrows, rgap, row, rows, outer, gfdef)
+					var gcm int32 = blGridItemMin(model, facts, kb, outer)
+					blGridSpanGive(model, cands, gtab, gexp, nrows, rgap, row, rows, outer, gfdef, gcm)
 				}
 			}
 			i += 1
@@ -8439,28 +8638,47 @@ func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 			}
 			fi += 1
 		}
-		blGridFrRows(model, cands, gtab, gexp, nrows, gfrac)
+		var glo int32 = BmAt(model, box, BmMinBlock())
+		var ghi int32 = bmBlockMaxOf(model, box)
+		var gf int32 = blGridFrRows(model, cands, gtab, gexp, nrows, gfrac)
+		// D1539: and redone for the grid's `min-height` or
+		// `max-height` where the fraction passes them (12.7).
+		if ((glo > 0) || (ghi != sizing.SzNoMax())) && (blGridAnyFlex(model, gtab, gexp, nrows) == 1) {
+			if partial == 1 {
+				return -1
+			}
+			gf = blGridFrRedo(model, cands, gtab, gexp, nrows, rgap, rgap*(vis-1), gf, glo, ghi)
+		}
+		blGridFrApply(model, cands, gtab, gexp, nrows, gf, 0)
 	}
-	port.CellsDrop(cands, nrows)
 	// AND THE EXPLICIT TRACKS SAY WHAT THE CONTENT MAY NOT (D973): a
 	// length maximum caps a row and a length minimum floors it -- so
 	// `100px` is 100px whatever is in it -- and a flexible maximum
 	// shares what a DEFINITE height leaves after every other row, by
-	// factor, never shrinking a row below its content (§12.7's
-	// `hypothetical fr size` with the content as its floor).
+	// factor. D1539: never capping a row below what its items' minimum
+	// contributions floor it at (the fifth run), and the share is
+	// 12.7.1's `find the size of an fr` over every row, implicit `1fr`
+	// rows too: a row whose content passes its share is inflexible and
+	// the share found again without it (`bl-grid-fr-item`).
 	if gtab >= 0 {
 		var gi int32 = 0
 		var fsum int32 = 0
-		var rigid int32 = rgap * (vis - 1)
 		for gi < nrows {
 			var gat int32 = blGridTrackAt(model, gtab, gexp, gi)
 			var mink int32 = port.CellsAt(model, gat)
 			var minv int32 = port.CellsAt(model, gat+1)
 			var maxk int32 = port.CellsAt(model, gat+2)
 			var maxv int32 = port.CellsAt(model, gat+3)
+			var gfloor int32 = port.CellsAt(cands, (nrows*4)+gi)
 			if maxk == gridtrack.GtLength() {
 				if port.CellsAt(cands, gi) > maxv {
-					port.CellsSet(cands, gi, maxv)
+					if gfloor > maxv {
+						if port.CellsAt(cands, gi) > gfloor {
+							port.CellsSet(cands, gi, gfloor)
+						}
+					} else {
+						port.CellsSet(cands, gi, maxv)
+					}
 				}
 			}
 			if mink == gridtrack.GtLength() {
@@ -8468,39 +8686,22 @@ func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 					port.CellsSet(cands, gi, minv)
 				}
 			}
-			// AN IMPLICIT ROW DOES NOT FLEX: `grid-auto-rows:
-			// 1fr` is a share only §12.7 over every row would
-			// decide, so it is sized by its content here.
 			if maxk == gridtrack.GtFlex() {
-				if blGridRowImplicit(model, gtab, gexp, gi) == 0 {
-					fsum += maxv
-				} else {
-					rigid += port.CellsAt(cands, gi)
-				}
-			} else {
-				rigid += port.CellsAt(cands, gi)
+				fsum += maxv
 			}
 			gi += 1
 		}
 		if fsum > 0 {
 			if adjoin.AfAt(facts, box, adjoin.AfHeightAuto()) == 0 {
 				if sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0 {
-					var left int32 = BmAt(model, box, BmBlockSize()) - rigid
-					var fj int32 = 0
-					for fj < gexp {
-						var fat int32 = (gtab + 1) + (fj * 4)
-						if (port.CellsAt(model, fat+2) == gridtrack.GtFlex()) && (blGridRowImplicit(model, gtab, gexp, fj) == 0) {
-							var share int32 = (left * port.CellsAt(model, fat+3)) / fsum
-							if share > port.CellsAt(cands, fj) {
-								port.CellsSet(cands, fj, share)
-							}
-						}
-						fj += 1
-					}
+					var gdefh int32 = BmAt(model, box, BmBlockSize())
+					var gshare int32 = blGridFrItem(model, cands, gtab, gexp, nrows, rgap, 0, nrows, (gdefh-(rgap*(vis-1)))+(rgap*(nrows-1)))
+					blGridFrApply(model, cands, gtab, gexp, nrows, gshare, 0)
 				}
 			}
 		}
 	}
+	port.CellsDrop(cands, nrows)
 	// `align-content` (D964), the rows' share of a definite height:
 	// `normal` stretches, which every row being `auto` lets it do --
 	// `ca-stretch-lines` grows each by an equal part of the slack --
@@ -8541,16 +8742,27 @@ func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 		}
 	}
 	ar = 0
+	// D1539: THE SLACK IS SHARED BY THE `auto` ROWS ALONE (12.8,
+	// `dividing any remaining positive, definite free space equally
+	// amongst them`): counted over every row, `20px auto` in a 150px
+	// grid gave its `auto` row half of the 110px it was owed.
+	var nauto int32 = 0
+	var ai int32 = 0
+	for ar < nrows {
+		if blGridRowAuto(model, gtab, gexp, ar) == 1 {
+			nauto += 1
+		}
+		ar += 1
+	}
+	ar = 0
 	for ar < nrows {
 		// EXPLICIT ROWS ARE NOT STRETCHED (D973): their sizes are
 		// the author's, and only `auto` tracks stretch (§12.8).
 		// A COLLAPSED ROW (D994) IS NEVER ONE: its track is the
 		// repeat's own length, not `auto`.
 		if blGridRowAuto(model, gtab, gexp, ar) == 1 {
-			port.CellsSet(cands, ar, port.CellsAt(cands, ar)+flexcross.CaStretchLines(vis, rsum, own, ac, vr))
-		}
-		if blGridRowCollapsed(model, gtab, gexp, ar) == 0 {
-			vr += 1
+			port.CellsSet(cands, ar, port.CellsAt(cands, ar)+flexcross.CaStretchLines(nauto, rsum, own, ac, ai))
+			ai += 1
 		}
 		ar += 1
 	}
@@ -8564,6 +8776,14 @@ func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 			vr += 1
 		}
 		ar += 1
+	}
+	// D1539: the rows sized is all `bl-grid-band-rows` asks; and a
+	// continuation inside a band takes the band's unfragmented rows.
+	if sizes == 1 {
+		return nrows
+	}
+	if gcarry == 1 {
+		blGridBandRows(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, mode, dir, nrows, r0, gbend)
 	}
 	// D1350: A BAND OF SPANNED ROWS NO PAGE HOLDS, or one this
 	// fragment continues inside, is split as one row is: the row the
@@ -8586,6 +8806,17 @@ func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 							var grc int32 = blGridBandLast(cands, r0, gbend, growroom2, rgap)
 							var gcoff int32 = blGridOff(cands, 0, r0, grc, rgap)
 							port.CellsSet(cands, grc, growroom2-gcoff)
+							// D1539: how far into the cut row, from where the
+							// unfragmented row starts.
+							gbandx = growroom2 - gcoff
+							if (gcarry == 1) && (grc == r0) {
+								var gxprev int32 = BlSizeCarried(tokens, boxes, box)
+								if gxprev < 0 {
+									gbandx += -1 - gxprev
+								} else {
+									gbandx = -1
+								}
+							}
 							gsplit = grc
 							gblo = r0
 							gstopped = 1
@@ -8689,6 +8920,7 @@ func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 										var grc2 int32 = blGridBandLast(cands, stop, gbend2, rowroom-goff2, rgap)
 										var gcoff2 int32 = blGridOff(cands, 0, stop, grc2, rgap)
 										port.CellsSet(cands, grc2, (rowroom-goff2)-gcoff2)
+										gbandx = (rowroom - goff2) - gcoff2
 										gstopped = 1
 										gsplit = grc2
 										gblo = stop
@@ -9090,6 +9322,10 @@ func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	var frag int32 = blFragment(model, facts, frags, box, isize, ebs+(content+ebe), mode, span, linked, fragment.FrNoBaseline(), fragment.FrNoBaseline(), out)
 	port.CellsDrop(kidbuf, kmark)
 	brSet(results, frag, BlMargin(BmAt(model, box, BmMarginBlockStart())), BlMargin(BmAt(model, box, BmMarginBlockEnd())), 0)
+	// D1539: a band split records its reach into the cut row.
+	if (gbandx >= 0) && (out != fragment.FrComplete()) {
+		fragment.FrConsumedSet(frags, frag, -1-gbandx)
+	}
 	// D1527: a grid cut inside its items' overflow consumed its
 	// whole height (`bl-overflows`); one laid out whole records how
 	// far they reach (`bl-spills`).
@@ -9275,7 +9511,7 @@ func blGridAt(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 		var gmarkR int32 = port.CellsLen(results)
 		var gmarkK int32 = port.CellsLen(kidbuf)
 		var gmarkS int32 = port.CellsLen(struts)
-		var gb int32 = blGridRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, upto, mode, dir, 1)
+		var gb int32 = blGridRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, upto, mode, dir, 1, 0)
 		if gb >= 0 {
 			return gb
 		}
@@ -9285,7 +9521,7 @@ func blGridAt(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 		port.CellsDrop(kidbuf, gmarkK)
 		port.CellsDrop(struts, gmarkS)
 	}
-	return blGridRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, upto, mode, dir, 0)
+	return blGridRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, upto, mode, dir, 0, 0)
 }
 
 func BlGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, room int32, mode int32, dir int32) int32 {
