@@ -1,0 +1,43 @@
+D1543/D1544 engine rows (`kin/scripts/engine D154 -v`) on main 1deecd8e's kin and gen with this change's engine.go: the 13 RED rows (12 of D1543's 19, 1 of D1544's 4); the 7 + 3 controls and every D1541/D1542 row pass on both.
+
+    D1544 a table that broke fills page one (css-break-3 5.3, as D1542's blocks)
+      want "2 p0 [Y0,0,768,12800] p1 [Y0,0,768,3840]"
+      got  "2 p0 [Y0,0,768,11520] p1 [Y0,0,768,3840]"
+    D1543 (29) a break-inside:avoid middle child of a bordered box: three pages, no ghost
+      want "3 p0 [K0,0,25600,640] p1 [] p2 [R0,6400,25600,640]"
+      got  "4 p0 [K0,0,25600,640] p1 [] p2 [K0,0,25600,640] p3 [K0,0,25600,640]"
+    D1543 and with no avoid where page one is full: the last child moves, the end border with it
+      want "3 p0 [K0,0,25600,640] p1 [] p2 [R0,6400,25600,640]"
+      got  "4 p0 [K0,0,25600,640] p1 [] p2 [K0,0,25600,640] p3 [K0,0,25600,640]"
+    D1543 a fresh box whose end border passes the page breaks before its last child
+      want "2 p0 [K0,0,25600,640] p1 [R0,6400,25600,640]"
+      got  "2 p0 [K0,0,25600,640] p1 [R0,0,25600,640]"
+    D1543 and before it with break-before:avoid on it (relaxed: no other point)
+      want "2 p0 [K0,0,25600,640] p1 [R0,6400,25600,640]"
+      got  "2 p0 [K0,0,25600,640] p1 [R0,0,25600,640]"
+    D1543 a trailing white-space block takes no room: the break goes before the last child that does
+      want "2 p0 [K0,0,25600,640] p1 [R0,6400,25600,640]"
+      got  "2 p0 [K0,0,25600,640] p1 [R0,0,25600,640]"
+    D1543 a last paragraph breaks at its last legal line, widows 2
+      want "2 p0 [K0,0,25600,640] p1 [R0,3840,25600,640]"
+      got  "2 p0 [K0,0,25600,640] p1 [R0,0,25600,640]"
+    D1543 a paragraph's own end border: it breaks between its lines
+      want "2 p0 [K0,0,25600,640] p1 [R0,3840,25600,640]"
+      got  "2 p0 [K0,0,25600,640] p1 [R0,0,25600,640]"
+    D1543 nested: the inner box breaks inside so the outer end border fits
+      want "2 p0 [K0,0,25600,640] p1 [R0,4480,25600,640 B0,3840,25600,640]"
+      got  "2 p0 [K0,0,25600,640 B0,12160,25600,640] p1 [R0,0,25600,640]"
+    D1543 nested with no end edge of its own: the inner box's last sized child is cut where the outer end border fits (D1216's slack; Chrome moves it whole: B25 leftovers (30))
+      want "2 p0 [K0,0,25600,640 B0,5120,25600,3840 Gr0,8960,25600,3200] p1 [R0,640,25600,640 Gr0,0,25600,640]"
+      got  "2 p0 [K0,0,25600,640 B0,5120,25600,3840 Gr0,8960,25600,3840] p1 [R0,0,25600,640]"
+    D1543 a continuation with no earlier point: its end border alone on the next page
+      want "3 p0 [K0,0,25600,640] p1 [] p2 [R0,0,25600,640]"
+      got  "4 p0 [K0,0,25600,640] p1 [] p2 [K0,0,25600,640] p3 [K0,0,25600,640]"
+    D1543 in a column
+      want "1 p0 [K0,0,12800,640 R12800,6400,12800,640]"
+      got  "1 p0 [K0,0,12800,640]"
+    D1543 a flex column's continuation is not sliced again from its start
+      want "2 p0 [K0,0,25600,640] p1 []"
+      got  "3 p0 [K0,0,25600,640] p1 [] p2 [R0,7040,25600,640]"
+  engine: 63 of 76 (82.9%)
+exit status 1

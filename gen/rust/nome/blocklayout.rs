@@ -2455,14 +2455,31 @@ pub(crate) fn bl_illegal_within(frags: &mut crate::port::Cells, brk: &mut crate:
 pub fn bl_inside_base() -> i32 {
     return 536870912;
 }
+pub fn bl_end_base() -> i32 {
+    return 268435456;
+}
 pub(crate) fn bl_inside_target(upto: i32) -> i32 {
     // The child an INSIDE upto names (B8), or -1: a second pass told to
     // break inside child `j` rather than before an earlier one carries
     // `bl-inside-base` plus `j`, above any child index a plain upto is.
+    // D1543: an END upto (`bl-end-base` above that) names it the same.
     if upto >= bl_inside_base() {
-        return upto - bl_inside_base();
+        let j: i32 = upto - bl_inside_base();
+        if j >= bl_end_base() {
+            return j - bl_end_base();
+        }
+        return j;
     }
     return -1;
+}
+pub(crate) fn bl_inside_end(upto: i32) -> i32 {
+    // Whether an INSIDE upto is an END one (D1543, `bl-end-refused`):
+    // its child breaks where its parent's block-end edge still fits
+    // below it, not one unit short of its own end.
+    if upto >= (bl_inside_base() + bl_end_base()) {
+        return 1;
+    }
+    return 0;
 }
 pub(crate) fn bl_capped(upto: i32, k: i32, attached: i32) -> i32 {
     // Whether the walk ends here because a SECOND PASS was told to end
@@ -2494,11 +2511,35 @@ pub(crate) fn bl_capped(upto: i32, k: i32, attached: i32) -> i32 {
     }
     return 0;
 }
-pub(crate) fn bl_inside_left(upto: i32, k: i32, ksize: i32, left: i32) -> i32 {
+pub(crate) fn bl_end_holds(upto: i32, k: i32, endprev: i32, from: i32) -> i32 {
+    // D1543: whether an END upto's child, which did not break, leaves
+    // the walk uncapped: nothing before it took room on this fragment,
+    // so no break before it moves anything (a collapsed white-space
+    // block takes none), and stopping after it would carry only the
+    // block-end edge on. The box finishes too tall instead and its
+    // parent moves it whole, as before D1543.
+    if bl_inside_end(upto) == 0 {
+        return 0;
+    }
+    if bl_inside_target(upto) != (k - 1) {
+        return 0;
+    }
+    if endprev >= from {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn bl_inside_left(upto: i32, k: i32, ksize: i32, left: i32, edge: i32) -> i32 {
     // The room an INSIDE upto's child is laid out again against: just
     // short of its whole size, so it breaks at its LAST legal break
-    // point inside, or `left` for any other child.
+    // point inside, or `left` for any other child. An END upto's child
+    // (D1543) gets the room less the parent's block-end `edge`: a
+    // sized descendant's slack (D1216) would otherwise break one unit
+    // short of its end.
     if bl_inside_target(upto) == k {
+        if bl_inside_end(upto) == 1 {
+            return left - edge;
+        }
         if (ksize - 1) < left {
             return ksize - 1;
         }
@@ -3411,6 +3452,135 @@ pub(crate) fn bl_container_fill(boxes: &mut crate::port::Cells, facts: &mut crat
     }
     return bl_break_fill(boxes, facts, tokens, r#box, room, 0, 0, stop, 0, bk_type_page(), 0, size);
 }
+pub(crate) fn bl_end_keeps(boxes: &mut crate::port::Cells, lines: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, tokens: &mut crate::port::Cells, r#box: i32, room: i32, kidroom: i32, walking: i32, cut: i32, kind: i32) -> i32 {
+    // The block-end edge a finish here must keep inside the room, or
+    // nought where none is asked for (`bl-end-refused`'s conditions).
+    if cut == 1 {
+        return 0;
+    }
+    if walking == 1 {
+        return 0;
+    }
+    if kind != bk_type_page() {
+        if kind != bk_type_column() {
+            return 0;
+        }
+    }
+    if room == lu_none() {
+        return 0;
+    }
+    if kidroom == lu_none() {
+        return 0;
+    }
+    if kidroom != room {
+        return 0;
+    }
+    if bl_page_room(tokens, boxes) == lu_none() {
+        return 0;
+    }
+    if af_at(facts, r#box, af_flow()) == 2 {
+        return 0;
+    }
+    // A paragraph's `auto` height is the line total the text pass wrote
+    // (D1240), which `bl-para-auto` tells from an author's.
+    if bl_line_count(lines, r#box) > 0 {
+        if bl_para_auto(facts, model, r#box) == 0 {
+            return 0;
+        }
+    } else if sz_is_auto(bm_at(model, r#box, bm_block_size())) == 0 {
+        return 0;
+    }
+    if bm_at(model, r#box, bm_min_block()) > 0 {
+        return 0;
+    }
+    if bl_size_carried(tokens, boxes, r#box) > 0 {
+        return 0;
+    }
+    return lu_max(bl_edge_end(model, brk, r#box, fr_complete()), 0);
+}
+pub(crate) fn bl_end_inside(boxes: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, tokens: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, kid: i32, left: i32, kind: i32) -> i32 {
+    // Whether a refused finish tries a break INSIDE its last child: one
+    // with break points of its own (`bl-inside-worth`: lines, or
+    // children) and an `auto` size. A sized child's only point past its
+    // content is its size's slack (D1216), which an INSIDE pass would
+    // cut one unit short of its end; it moves whole (local headless
+    // Chrome the same).
+    // A PARAGRAPH only where its lines have a LEGAL point that leaves
+    // the end edge room (`left` is its border box's room so): an INSIDE
+    // pass would otherwise take the last resort's illegal one, and D1017
+    // then moves the child, which a collapsed white-space block before it
+    // lets leave an empty fragment behind.
+    if bl_inside_worth(brk, lines, tokens, kid, kind) == 0 {
+        return 0;
+    }
+    if bl_line_count(lines, kid) > 0 {
+        let total: i32 = bl_line_count(lines, kid);
+        let start: i32 = bl_at_most(bl_resume(tokens, kid), total);
+        let ktop: i32 = bl_edge_start(model, brk, kid, bl_resumed(tokens, kid));
+        let take: i32 = bl_lines_take(brk, lines, heights, kid, left - ktop, start, kind);
+        if take <= 0 {
+            return 0;
+        }
+        if (start + take) >= total {
+            return 0;
+        }
+        if bl_lines_legal(brk, kid, take, start, total, kind, 0) == bk_no() {
+            return 0;
+        }
+        return bl_para_auto(facts, model, kid);
+    }
+    if bx_at(boxes, kid, bf_count()) == 0 {
+        return 0;
+    }
+    if sz_is_auto(bm_at(model, kid, bm_block_size())) == 0 {
+        return 0;
+    }
+    if bm_at(model, kid, bm_min_block()) > 0 {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn bl_past_end_size(boxes: &mut crate::port::Cells, lines: &mut crate::port::Cells, tokens: &mut crate::port::Cells, r#box: i32, size: i32, top: i32, end: i32) -> i32 {
+    // A block continuation resumed PAST its last child with no size
+    // carried holds only its block-end edge (`bl-end-refused`'s
+    // fallback): `top` plus `end`, and not the box's whole block-start
+    // edge, which an empty walk's size reads (`bl-block-size`) and a
+    // continuation does not carry.
+    if bl_resume(tokens, r#box) <= bx_at(boxes, r#box, bf_count()) {
+        return size;
+    }
+    if bl_line_count(lines, r#box) > 0 {
+        return size;
+    }
+    if bl_size_carried(tokens, boxes, r#box) > 0 {
+        return size;
+    }
+    return top + end;
+}
+pub(crate) fn bl_end_refused(boxes: &mut crate::port::Cells, lines: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, tokens: &mut crate::port::Cells, r#box: i32, room: i32, kidroom: i32, walking: i32, cut: i32, stopped: i32, pending: i32, kind: i32, lastborder: i32, lastbottom: i32) -> i32 {
+    // Whether a walk that took every child finished where its block-end
+    // edge passes the room, its content ending at or above it.
+    if stopped != fr_complete() {
+        return 0;
+    }
+    if pending == 1 {
+        return 0;
+    }
+    if lastborder < 0 {
+        return 0;
+    }
+    if lastborder > room {
+        return 0;
+    }
+    let edge: i32 = bl_end_keeps(boxes, lines, facts, model, brk, tokens, r#box, room, kidroom, walking, cut, kind);
+    if edge <= 0 {
+        return 0;
+    }
+    if (lu_max(lastborder, lastbottom) + edge) <= room {
+        return 0;
+    }
+    return 1;
+}
 pub(crate) fn bl_overflow_size(model: &mut crate::port::Cells, brk: &mut crate::port::Cells, r#box: i32, spent: i32, ends: i32, bsize: i32, top: i32, carried: i32) -> i32 {
     // A spent box's fragment is nought; one that ends here is what
     // was left of its size with its whole end edge.
@@ -3490,6 +3660,20 @@ pub(crate) fn bl_slice_on(tokens: &mut crate::port::Cells, boxes: &mut crate::po
         return 0;
     }
     if walking == 1 {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn bl_slice_cont(boxes: &mut crate::port::Cells, tokens: &mut crate::port::Cells, kid: i32) -> i32 {
+    // D1543: whether child `kid` is a block or flex continuation, which
+    // B1 does not slice (its slice was laid out again from its start).
+    if bl_resumed(tokens, kid) == 0 {
+        return 0;
+    }
+    if bx_at(boxes, kid, bf_inner()) == it_grid() {
+        return 0;
+    }
+    if bx_at(boxes, kid, bf_inner()) == it_table() {
         return 0;
     }
     return 1;
@@ -10664,6 +10848,19 @@ pub(crate) fn bl_table_size(cursor: i32, ebe: i32, sy: i32, sliced: i32, outgoin
     }
     return cursor - sy;
 }
+pub(crate) fn bl_table_fill(boxes: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, tokens: &mut crate::port::Cells, r#box: i32, room: i32, send: i32, outgoing: i32, size: i32) -> i32 {
+    // D1544 (B25 leftovers (28) (a)): A TABLE THAT BROKE FILLS THE REST OF
+    // ITS FRAGMENTAINER, as D1542's blocks, flex and grid containers do
+    // (css-break-3 5.3; local headless Chrome the same): its background
+    // and slice reach the page's end. Not one that repeats a footer, whose
+    // end edge D1420 keeps below the footer on every fragment, nor a
+    // cloned one (`send` 0 for both); an `auto` height with no minimum
+    // (`bl-container-fill`).
+    if send == 0 {
+        return size;
+    }
+    return bl_container_fill(boxes, facts, model, tokens, r#box, room, outgoing, 0, 0, size);
+}
 pub(crate) fn bl_table(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, avail: i32, room: i32, mode: i32, dir: i32) -> i32 {
     let nr: i32 = td_at(model, r#box, td_nrows());
     let rp: i32 = td_at(model, r#box, td_rows());
@@ -11128,7 +11325,7 @@ pub(crate) fn bl_table(mut frags: &mut crate::port::Cells, mut links: &mut crate
         }
     }
     let table_span: i32 = bl_flush(links, kidbuf, grid_mark, frags, facts, r#box, isize);
-    let tsize: i32 = bl_table_size(cursor, ebe, sy, send, outgoing);
+    let tsize: i32 = bl_table_fill(boxes, facts, model, tokens, r#box, room, send, outgoing, bl_table_size(cursor, ebe, sy, send, outgoing));
     let table_fragment: i32 = bl_fragment(model, facts, frags, r#box, isize, tsize, mode, table_span, attached, fr_no_baseline(), fr_no_baseline(), outgoing);
     br_set(results, table_fragment, 0, 0, 0);
     return table_fragment;
@@ -11833,6 +12030,10 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
     let emark_q: i32 = crate::port::cells_len(flts);
     let mut prev: i32 = -1;
     let mut prevk: i32 = -1;
+    let mut endk: i32 = -1;
+    let mut endkid: i32 = -1;
+    let mut endprev: i32 = -1;
+    let mut endtop: i32 = 0;
     let mut retreat: i32 = -1;
     let mut paralines: i32 = -1;
     let mut parafrom: i32 = 0;
@@ -11953,11 +12154,17 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
                 floated += 1;
             }
         } else {
-            if bl_capped(upto, k, attached) == 1 {
+            if (bl_capped(upto, k, attached) - bl_end_holds(upto, k, endprev, bl_resume(tokens, r#box))) == 1 {
                 st_reset(struts, oend);
                 lastbottom = lastborder;
                 if bl_inside_target(upto) == (k - 1) {
-                    retreat = bl_retreat_to(boxes, kids, brk, r#box, cands, bl_resume(tokens, r#box), k, kind);
+                    if bl_inside_end(upto) == 1 {
+                        if endprev >= bl_resume(tokens, r#box) {
+                            retreat = bl_retreat_to(boxes, kids, brk, r#box, cands, bl_resume(tokens, r#box), k - 1, kind);
+                        }
+                    } else {
+                        retreat = bl_retreat_to(boxes, kids, brk, r#box, cands, bl_resume(tokens, r#box), k, kind);
+                    }
                 }
                 stopped = k;
                 k = n;
@@ -12178,7 +12385,7 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
                     }
                     if again == 1 {
                         let left0: i32 = bl_room_left(struts, inner, kidroom, content, escaping, cleared, kstart);
-                        let left: i32 = bl_inside_left(upto, k, ksize, left0);
+                        let left: i32 = bl_inside_left(upto, k, ksize, left0, bl_edge_end(model, brk, r#box, fr_complete()));
                         let wattop: i32 = bl_walk_at_top(room, prev, bl_page_room(tokens, boxes), tokens, boxes, r#box);
                         if (bl_again_ok(brk, kid, kidroom, left, kind, floatsonly) == 1) || (bl_avoid_relaxed(brk, kid, kidroom, left, kind, bl_page_room(tokens, boxes), bl_short_column(tokens, boxes), wattop) == 1) {
                             let tmark: i32 = crate::port::cells_len(tokens);
@@ -12334,7 +12541,7 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
                             if bl_slice_on(tokens, boxes, kidroom, kind, walking) == 1 {
                                 if content > kidroom {
                                     if ktop < kidroom {
-                                        if (yin > 0) || ((ksize - yin) > (kidroom + (pageroom - room))) {
+                                        if (yin > 0) || ((bl_slice_cont(boxes, tokens, kid) == 0) && ((ksize - yin) > (kidroom + (pageroom - room)))) {
                                             bl_band(frags, links, kidfrag, yin, yin + (kidroom - ktop));
                                             st_reset(struts, oend);
                                             content = kidroom;
@@ -12361,6 +12568,16 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
                     }
                     prev = kid;
                     prevk = k;
+                    let eb: i32 = crate::port::cells_len(kidbuf) - 3;
+                    if eb >= kmark {
+                        let ef: i32 = crate::port::cells_at(kidbuf, eb);
+                        if (fr_at(frags, ef, ff_box()) == kid) && (fr_at(frags, ef, ff_block_size()) > 0) {
+                            endprev = endk;
+                            endtop = crate::port::cells_at(kidbuf, eb + 2);
+                            endk = k;
+                            endkid = kid;
+                        }
+                    }
                     if owncap >= 0 {
                         if bl_cuts(kidcut, escaping, lastborder, owncap) == 1 {
                             cut = 1;
@@ -12389,9 +12606,34 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
         if room != lu_none() {
             let total: i32 = bl_line_count(lines, r#box);
             let start: i32 = bl_at_most(bl_resume(tokens, r#box), total);
-            let taken: i32 = bl_lines_take(brk, lines, heights, r#box, kidroom - top_edge, start, kind);
+            let mut taken: i32 = bl_lines_take(brk, lines, heights, r#box, kidroom - top_edge, start, kind);
+            let mut pfloor: i32 = 0;
+            let pedge: i32 = bl_end_keeps(boxes, lines, facts, model, brk, tokens, r#box, room, kidroom, walking, cut, kind);
+            if pedge > 0 {
+                if (start + taken) == total {
+                    if ((top_edge + bl_lines_span(heights, bl_line_first(lines, r#box), start, taken)) + pedge) > kidroom {
+                        let etaken: i32 = bl_lines_take(brk, lines, heights, r#box, (kidroom - top_edge) - pedge, start, kind);
+                        if (etaken > 0) && ((start + etaken) < total) {
+                            if bl_lines_legal(brk, r#box, etaken, start, total, kind, 0) != bk_no() {
+                                taken = etaken;
+                            } else {
+                                pfloor = 1;
+                            }
+                        } else {
+                            pfloor = 1;
+                        }
+                    }
+                }
+            }
             if (start + taken) < total {
                 stopped = start + taken;
+            }
+            if pfloor == 1 {
+                if taken > 0 {
+                    if bl_resumed(tokens, r#box) == 1 {
+                        stopped = bl_end_token(boxes, lines, r#box) + 1;
+                    }
+                }
             }
             parafrom = start;
             paralines = taken;
@@ -12458,6 +12700,34 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
             }
         }
     }
+    if retreat < 0 {
+        if bl_end_refused(boxes, lines, facts, model, brk, tokens, r#box, room, kidroom, walking, cut, stopped, pending, kind, lastborder, lastbottom) == 1 {
+            let efrom: i32 = bl_resume(tokens, r#box);
+            let eedge: i32 = bl_edge_end(model, brk, r#box, fr_complete());
+            if endk >= efrom {
+                if upto < 0 {
+                    if bl_end_inside(boxes, brk, lines, heights, tokens, facts, model, endkid, (room - eedge) - endtop, kind) == 1 {
+                        retreat = (bl_inside_base() + bl_end_base()) + endk;
+                    } else if endprev >= efrom {
+                        retreat = bl_retreat_to(boxes, kids, brk, r#box, cands, efrom, endk, kind);
+                    }
+                } else if bl_inside_target(upto) == endk {
+                    if endprev >= efrom {
+                        retreat = bl_retreat_to(boxes, kids, brk, r#box, cands, efrom, endk, kind);
+                    }
+                }
+            }
+            if retreat < 0 {
+                if endk >= 0 {
+                    if bl_resumed(tokens, r#box) == 1 {
+                        st_reset(struts, oend);
+                        lastbottom = lastborder;
+                        stopped = bl_end_token(boxes, lines, r#box) + 1;
+                    }
+                }
+            }
+        }
+    }
     if retreat >= 0 {
         if retreat != stopped {
             crate::port::cells_drop(frags, emark_f);
@@ -12513,7 +12783,8 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
     let span: i32 = bl_flush(links, kidbuf, kmark, frags, facts, r#box, isize);
     let end_edge: i32 = bl_walk_pick(bl_pend_edge(boxes, lines, tokens, r#box, bl_edge_end(model, brk, r#box, stopped)), 0, walking);
     let whole: i32 = bl_para_whole(boxes, lines, heights, facts, model, tokens, r#box, room, walking, cut, kind);
-    let raw_size: i32 = bl_para_size(boxes, kids, facts, model, lines, heights, r#box, content, lastborder, lastbottom, top_edge, end_edge, escaping, parafrom, paralines, whole);
+    let para_size: i32 = bl_para_size(boxes, kids, facts, model, lines, heights, r#box, content, lastborder, lastbottom, top_edge, end_edge, escaping, parafrom, paralines, whole);
+    let raw_size: i32 = bl_past_end_size(boxes, lines, tokens, r#box, para_size, top_edge, end_edge);
     let bsize0: i32 = bl_cut_size(cut, lastborder, bl_contain(facts, model, flts, r#box, raw_size, top_edge, end_edge, emark_q / 5));
     let carried: i32 = bl_size_carried(tokens, boxes, r#box);
     let sized_less: i32 = bl_size_less(bsize0, lu_clamp(bm_at(model, r#box, bm_edges_block_start())), top_edge, end_edge, carried);

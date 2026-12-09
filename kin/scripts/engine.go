@@ -873,7 +873,10 @@ func main() {
         // caption reserved, so two rows (0-60px) and the caption at 60-80px;
         // the last part is two rows and the caption again at 60-80px.
         thin:=`<table><caption style="caption-side:bottom;-nome-caption-page:all">c</caption>`+strings.Repeat(`<tr><td style="height:30px"></td></tr>`,4)+`</table>`
-        check("B12 capage: an all bottom caption is reserved on every page",blue(thin,0)+" | "+blue(thin,1)+" | "+pages(thin),"0,3840,12800,1280 | 0,3840,12800,1280 | 2")
+        // D1544: the table that broke fills page one's room above the reserve
+        // (css-break-3 5.3, B25 leftovers (28) (a)), so page one's caption
+        // follows it at 80-100px.
+        check("B12 capage: an all bottom caption is reserved on every page",blue(thin,0)+" | "+blue(thin,1)+" | "+pages(thin),"0,5120,12800,1280 | 0,3840,12800,1280 | 2")
         // A repeated caption draws its text too: the copy takes the first
         // copy's line window (`rd-table-repeat-windows`), one glyph run a page.
         glyphs:=func(body string, page int32) int { d:=mustNome(e.Expand(sheet+body));mustNome(d.Resolve(e));pr:=mustNome(e.Project(d,med));t:=port.NewCells();pr.DisplayList(e,d,page,t);n:=0
@@ -3131,7 +3134,52 @@ func main() {
         check("D1542 (control) a wrap-reverse row is its content's size",vis(hz,y,`<div class=x style="display:flex;flex-wrap:wrap-reverse"><div style="width:50%;height:30px"></div><div style="width:50%;height:30px"></div><div style="width:50%;height:30px;break-before:page"></div><div style="width:50%;height:30px"></div></div>`,false),"2 p0 [Y0,0,25600,1920] p1 [Y0,0,25600,1920]")
         check("D1542 (control) a box that finishes on its page is its content's size",vis(hz,y,`<div class=x>x<br>x</div><div style="height:300px"></div>`,false),"2 p0 [Y0,0,25600,3840] p1 []")
         check("D1542 (control) a definite-height box carries its size as D1214 does",vis(hz,y,`<div style="height:50px"></div><div class=x style="height:300px"></div>`,false),"2 p0 [Y0,3200,25600,9600] p1 [Y0,0,25600,9600]")
-        check("D1542 (control) a table's fragment is its rows' (Chrome fills it: B25 leftovers (28) (a))",vis(hz,`table{background:yellow;border-spacing:0}td{padding:0;height:30px}`,`<table>`+strings.Repeat(`<tr><td>x</td></tr>`,8)+`</table>`,false),"2 p0 [Y0,0,768,11520] p1 [Y0,0,768,3840]")
+        // D1544: a table that broke fills page one too (B25 leftovers (28) (a)).
+        check("D1544 a table that broke fills page one (css-break-3 5.3, as D1542's blocks)",vis(hz,`table{background:yellow;border-spacing:0}td{padding:0;height:30px}`,`<table>`+strings.Repeat(`<tr><td>x</td></tr>`,8)+`</table>`,false),"2 p0 [Y0,0,768,12800] p1 [Y0,0,768,3840]")
+        // D1543 (B25 leftovers (29)): A BOX WHOSE CONTENT FITS BUT WHOSE
+        // BLOCK-END EDGE DOES NOT HAS NOT FINISHED (css-break-3 4.3: the end
+        // border is the last fragment's). The walk took every child, the box
+        // came back complete and too tall, and its parent took it for a
+        // monolith no page holds and sliced it (B1): a fresh box drawn twice,
+        // a continuation laid out again from its first child on a ghost page,
+        // then a blank one. Now the finish is refused and the walk breaks
+        // inside its last child at the last point it may, else before it; a
+        // continuation with no earlier point ends after its last child, its
+        // end edge alone on the next page. Local headless Chrome the same for
+        // every row but the orphans control (marked).
+        e3:=`<div style="height:100px"></div>`
+        check("D1543 (29) a break-inside:avoid middle child of a bordered box: three pages, no ghost",vis(hz,bx,`<div class=x>`+e3+`<div style="height:100px;break-inside:avoid"></div>`+e3+`</div>`,false),"3 p0 [K0,0,25600,640] p1 [] p2 [R0,6400,25600,640]")
+        check("D1543 and with no avoid where page one is full: the last child moves, the end border with it",vis(hz,bx,`<div class=x><div style="height:190px"></div>`+e3+e3+`</div>`,false),"3 p0 [K0,0,25600,640] p1 [] p2 [R0,6400,25600,640]")
+        check("D1543 a fresh box whose end border passes the page breaks before its last child",vis(hz,bx,`<div class=x><div style="height:90px"></div>`+e3+`</div>`,false),"2 p0 [K0,0,25600,640] p1 [R0,6400,25600,640]")
+        check("D1543 and before it with break-before:avoid on it (relaxed: no other point)",vis(hz,bx,`<div class=x><div style="height:90px"></div><div style="height:100px;break-before:avoid"></div></div>`,false),"2 p0 [K0,0,25600,640] p1 [R0,6400,25600,640]")
+        check("D1543 a trailing white-space block takes no room: the break goes before the last child that does",vis(hz,bx,`<div class=x><div style="height:90px"></div>`+e3+"\n</div>",false),"2 p0 [K0,0,25600,640] p1 [R0,6400,25600,640]")
+        check("D1543 a last paragraph breaks at its last legal line, widows 2",vis(hz,bx,`<div class=x><div style="height:10px"></div><p>`+strings.Repeat(`x<br>`,5)+`x</p></div>`,false),"2 p0 [K0,0,25600,640] p1 [R0,3840,25600,640]")
+        check("D1543 a paragraph's own end border: it breaks between its lines",vis(hz,bx,`<p class=x style="padding-top:10px">`+strings.Repeat(`x<br>`,5)+`x</p>`,false),"2 p0 [K0,0,25600,640] p1 [R0,3840,25600,640]")
+        check("D1543 (control) a paragraph with no legal point inside moves whole (orphans 2; Chrome breaks after its first line)",vis(hz,bx,`<div style="height:20px"></div><p class=x style="padding-top:110px">x<br>x</p>`,false),"2 p0 [] p1 [K0,0,25600,640 R0,11520,25600,640]")
+        check("D1543 nested: the inner box breaks inside so the outer end border fits",vis(hz,bx+`.i{border-bottom:10px solid blue}`,`<div class=x><div style="height:60px"></div><div class=i><div style="height:60px"></div><div style="height:60px"></div></div></div>`,false),"2 p0 [K0,0,25600,640] p1 [R0,4480,25600,640 B0,3840,25600,640]")
+        check("D1543 (control) a paragraph with no legal line where the end border fits, a white-space block before it: the box moves whole, no empty fragment (Chrome breaks it against widows)",vis(hz,bx,`<div style="height:100px"></div><div class=x>`+"\n"+`<p>x<br>x<br>x</p>`+"\n"+`</div>`,false),"2 p0 [] p1 [K0,0,25600,640 R0,6400,25600,640]")
+        check("D1543 nested with no end edge of its own: the inner box's last sized child is cut where the outer end border fits (D1216's slack; Chrome moves it whole: B25 leftovers (30))",vis(hz,bx+`.b{background:blue}.g{background:green}`,`<div class=x><div style="height:70px"></div><div><div class=b style="height:60px"></div><div class=g style="height:60px"></div></div></div>`,false),"2 p0 [K0,0,25600,640 B0,5120,25600,3840 Gr0,8960,25600,3200] p1 [R0,640,25600,640 Gr0,0,25600,640]")
+        check("D1543 (control) a paragraph alone at a page's top with no legal line where its end border fits is not broken against its orphans",vis(hz,bx,`<p class=x style="padding-top:130px">x<br>x</p>`,false),"2 p0 [K0,0,25600,640] p1 [R0,0,25600,640]")
+        check("D1543 (control) a last child that cannot break where the end border fits, only a white-space block before it: the box moves whole, its end border not left alone",vis(hz,bx,`<div style="height:100px"></div><div class=x>`+"\n"+`<div><div style="height:90px;break-inside:avoid"></div></div>`+"\n"+`</div>`,false),"2 p0 [] p1 [K0,0,25600,640 R0,6400,25600,640]")
+        check("D1543 a continuation with no earlier point: its end border alone on the next page",vis(hz,bx,`<div class=x><div style="height:190px"></div><div style="height:200px"></div></div>`,false),"3 p0 [K0,0,25600,640] p1 [] p2 [R0,0,25600,640]")
+        check("D1543 in a column",vis(hz,bx,`<div style="columns:2;column-gap:0;column-fill:auto;height:200px"><div class=x><div style="height:90px"></div>`+e3+`</div></div>`,false),"1 p0 [K0,0,12800,640 R12800,6400,12800,640]")
+        check("D1543 (control) content and end border that fit exactly stay",vis(hz,bx,`<div class=x><div style="height:180px"></div></div>`,false),"1 p0 [K0,0,25600,640 R0,12160,25600,640]")
+        check("D1543 (control) a cloned box keeps its end border back from the room already",vis(hz,bx,`<div class=x style="box-decoration-break:clone"><div style="height:90px"></div>`+e3+`</div>`,false),"2 p0 [K0,0,25600,640 R0,12160,25600,640] p1 [K0,0,25600,640 R0,1280,25600,640]")
+        check("D1543 (control) a definite height carries its size (D1214)",vis(hz,bx,`<div class=x style="height:190px"><div style="height:90px"></div>`+e3+`</div>`,false),"2 p0 [K0,0,25600,640] p1 [R0,0,25600,640]")
+        // A FLEX COLUMN CONTINUATION too tall by its end edge (its own algorithm
+        // does not refuse the finish yet: B25 leftovers (30)) is not taken for a
+        // monolith and laid out again from its first item: main drew its items
+        // again on a third page (the last one twice); its end border now passes
+        // the page's end (Chrome: it breaks before its last item). A grid's is
+        // still sliced (D1431), ghost and all: (30).
+        check("D1543 a flex column's continuation is not sliced again from its start",vis(hz,bx+`.x{display:flex;flex-direction:column}`,`<div class=x>`+e3+`<div style="height:100px;break-inside:avoid"></div>`+e3+`</div>`,false),"2 p0 [K0,0,25600,640] p1 []")
+        check("D1544 (control) a table that finishes is its rows' size",vis(hz,`table{background:yellow;border-spacing:0}td{padding:0;height:30px}`,`<table>`+strings.Repeat(`<tr><td>x</td></tr>`,3)+`</table><div style="height:300px"></div>`,false),"2 p0 [Y0,0,768,5760] p1 []")
+        check("D1544 (control) a table repeating its footer keeps its rows' size (D1420; Chrome fills it too: B25 leftovers (28) (b))",vis(hz,`table{background:yellow;border-spacing:0}td{padding:0;height:30px}`,`<table><tfoot><tr><td>f</td></tr></tfoot>`+strings.Repeat(`<tr><td>x</td></tr>`,8)+`</table>`,false),"2 p0 [Y0,0,768,11520] p1 [Y0,0,768,7680]")
+        // (28) (d): AN OUTLINE IS DRAWN ROUND EACH FRAGMENT. css-ui-4 3.1 asks
+        // for `an outline or minimum set of outlines` round a broken element and
+        // defines nothing for fragmentainers; local headless Chrome closes it
+        // round each column's and page's fragment, as nome does (kept).
+        check("D1544 (control) an outline is closed round each column's fragment (Chrome the same)",vis(hz,`.o{outline:5px solid red;margin:0 20px}`,`<div style="columns:2;column-gap:40px;column-fill:auto;height:150px;margin-top:20px"><div class=o><div style="height:150px"></div><div style="height:100px"></div></div></div>`,false),"1 p0 [R960,960,9600,10240 R15040,960,9600,7040]")
     }
 
     // D1452 (B25, P8.1): (1) A FINISHED ITEM OF A SPLIT ROW IS NOUGHT TALL ON

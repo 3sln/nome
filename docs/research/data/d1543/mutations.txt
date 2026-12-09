@@ -1,0 +1,22 @@
+D1543/D1544 mutants of kin/blocklayout.kin, each a `bb engine` run; all fourteen RED.
+M1-M8 and M10-M13 ran on GitHub, one run each, on the tree before the last two rows were added
+(runs 48228113847 48228125285 48228132961 48228141992 48228150357 48228158424 48228168266
+48228175855 48228183658 48228191632 48228200341 48228209158 48228217507 48228228031; the gate
+prints only its count, so the number of failing checks is given, out of 6077 there).
+M9 and M14 survived there; a row was added for each and both were re-run locally
+(`kin/scripts/engine D1543 -v`), RED on the row named.
+
+M1  bl-end-refused never refuses                                   RED, 10 checks fail
+M2  bl-end-inside never tries a break inside                       RED, 3
+M3  an END upto's child gets ksize-1, not the room less the edge   RED, 1
+M4  bl-slice-cont ignored (B1 slices block and flex continuations) RED, 1
+M5  bl-past-end-size keeps the empty walk's size                   RED, 1
+M6  bl-table-fill fills a table that repeats its footer            RED, 1
+M7  bl-table-fill never fills                                      RED, 2
+M8  endk counts a zero-height child                                RED, 2
+M9  a paragraph's own END take ignores its legality                RED (local): "a paragraph alone at a page's top ..."
+M10 a continuation with no earlier point never ends past its end   RED, 1
+M11 bl-slice-cont exempts no grid or table                         RED, 2
+M12 the class-A retreat without a sized child before the last      RED, 1
+M13 bl-end-inside ignores the paragraph's legality                 RED, 1
+M14 bl-end-holds never holds                                       RED (local): "a last child that cannot break ..."

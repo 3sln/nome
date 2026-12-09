@@ -1,0 +1,44 @@
+D1543/D1544 inventory, remote run 48232867166 (base main 1deecd8e, after = the final tree's snapshot 9a58175c):
+1,799 inputs, 1,790 byte-identical, 9 changed, the four hosts agree on every PDF. Each changed input's
+before/after PDFs rasterised (40 and 50 dpi) page by page and the first changed page of every run of
+changes looked at side by side; every page after the first change in a document is that change's
+reflow (the same content, moved by the pages it shifted). Three kinds, all correct:
+
+K1  D1544, a table that broke fills its page (css-break-3 5.3; local headless Chrome the same): its
+    border box reaches the page's foot, so a bordered table's side borders run to the foot.
+    test/linebox/css2-visudet.html and test/sizing/css2-visudet.html (the same document): page 3's
+    last three raster rows only (the table's border), text unchanged, 21 pages both.
+    Tables with no background or border filled too (counters css-lists-3-ed pages 6, 8, 11, 13 in the
+    placements): raster-identical.
+
+K2  D1543, a box whose lines fit but whose block-end padding does not -- a W3C spec's code block
+    (`pre.highlight`: padding 1em, lines that reach the page's foot) -- no longer finishes too tall and
+    moves whole to the next page, leaving the rest of the page empty; it breaks between its lines at
+    the last legal point (widows 2) and fills the page (local headless Chrome breaks such a box between
+    its lines too, D1543's `a paragraph's own end border` row):
+    test/counters/css-lists-3-ed.html   p24 (40 -> 39 pages)
+    test/firstletter/css-pseudo-4.html  p7  (40 -> 39 pages)
+    test/gradient/css-images-4.html     p38 (65 pages both)
+    test/mathfn/css-values-4.html       p39 (90 pages both)
+    test/multicol/css-multicol-1.html   p4 and p21 (36 pages both)
+    test/png/png-3.html                 p26 and p110 (122 -> 121 pages)
+
+K3  D1543, a box whose content fits but whose block-end edge does not breaks inside or before its
+    last child instead of moving whole: test/flex/css-flexbox-1.html p63 (120 -> 119 pages), a
+    `details` TESTS box (padding, a list of links) that moved whole to page 64 and left page 63 two
+    thirds empty now starts on page 63 and puts its last link on page 64 (Chrome breaks before the
+    last child likewise, D1543's `a fresh box ...` row).
+
+Text (pdftotext of every page, whitespace-split, compared as multisets): the same words in gradient,
+mathfn, png-3 and both css2-visudet; and otherwise only
+  counters css-lists-3-ed +15 words, flex css-flexbox-1 +9 words: a table's header row repeated once
+    more (D1420), the table now crossing one more page (flex p80, the axis-mapping table);
+  multicol css-multicol-1 +2 words, firstletter css-pseudo-4 -4 words: the "TESTS" summary of a
+    CLOSED WPT tests `details` (zero height, position: relative, the summary absolutely positioned in
+    its 1em top margin, per the spec documents' own sheet). A details that a page break puts at a
+    page's top has that margin truncated (css-break-3 5.2) and its summary is drawn above the page,
+    clipped: a pre-existing, pagination-dependent effect (main itself loses two in multicol, pages 16
+    and 23; after, one there and two in firstletter, pages 15 and 22, where the reflow moved a break
+    onto such a details). Logged as B25 leftovers (31).
+No empty fragment is left (an intermediate tree left a note box's padding alone on a page,
+test/woff/woff1.html: fixed by `endprev` and `bl-end-holds`; unchanged now).

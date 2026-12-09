@@ -65,8 +65,8 @@
  },
  "test/counters/css-lists-3-ed.html": {
   "outside-parent": {
-   "count": 2,
-   "reason": "content wider than its auto-sized container (a wide table, pre, image or calc() margin) overflows it, overflow: visible (CSS 2.1 11.1). A table in a <div class=big-element-wrapper> wider than the wrapper, on the two pages it spans. D1464: HTML's UA `body { margin: 8px }` starts this content 8px further right in a 16px narrower page area, so a wide table or <pre> reaches further past its auto-sized wrapper and the page box, and page breaks move."
+   "count": 3,
+   "reason": "content wider than its auto-sized container (a wide table, pre, image or calc() margin) overflows it, overflow: visible (CSS 2.1 11.1). A table in a <div class=big-element-wrapper> wider than the wrapper, on the pages it spans (three since D1543: a code block earlier now breaks between its lines rather than moving whole, so the table starts lower and crosses one more page). D1464: HTML's UA `body { margin: 8px }` starts this content 8px further right in a 16px narrower page area, so a wide table or <pre> reaches further past its auto-sized wrapper and the page box, and page breaks move."
   }
  },
  "test/counters/css-lists-3.html": {

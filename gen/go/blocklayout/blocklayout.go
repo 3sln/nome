@@ -2730,14 +2730,33 @@ func BlInsideBase() int32 {
 	return 536870912
 }
 
+func BlEndBase() int32 {
+	return 268435456
+}
+
 func blInsideTarget(upto int32) int32 {
 	// The child an INSIDE upto names (B8), or -1: a second pass told to
 	// break inside child `j` rather than before an earlier one carries
 	// `bl-inside-base` plus `j`, above any child index a plain upto is.
+	// D1543: an END upto (`bl-end-base` above that) names it the same.
 	if upto >= BlInsideBase() {
-		return upto - BlInsideBase()
+		var j int32 = upto - BlInsideBase()
+		if j >= BlEndBase() {
+			return j - BlEndBase()
+		}
+		return j
 	}
 	return -1
+}
+
+func blInsideEnd(upto int32) int32 {
+	// Whether an INSIDE upto is an END one (D1543, `bl-end-refused`):
+	// its child breaks where its parent's block-end edge still fits
+	// below it, not one unit short of its own end.
+	if upto >= (BlInsideBase() + BlEndBase()) {
+		return 1
+	}
+	return 0
 }
 
 func blCapped(upto int32, k int32, attached int32) int32 {
@@ -2771,11 +2790,36 @@ func blCapped(upto int32, k int32, attached int32) int32 {
 	return 0
 }
 
-func blInsideLeft(upto int32, k int32, ksize int32, left int32) int32 {
+func blEndHolds(upto int32, k int32, endprev int32, from int32) int32 {
+	// D1543: whether an END upto's child, which did not break, leaves
+	// the walk uncapped: nothing before it took room on this fragment,
+	// so no break before it moves anything (a collapsed white-space
+	// block takes none), and stopping after it would carry only the
+	// block-end edge on. The box finishes too tall instead and its
+	// parent moves it whole, as before D1543.
+	if blInsideEnd(upto) == 0 {
+		return 0
+	}
+	if blInsideTarget(upto) != (k - 1) {
+		return 0
+	}
+	if endprev >= from {
+		return 0
+	}
+	return 1
+}
+
+func blInsideLeft(upto int32, k int32, ksize int32, left int32, edge int32) int32 {
 	// The room an INSIDE upto's child is laid out again against: just
 	// short of its whole size, so it breaks at its LAST legal break
-	// point inside, or `left` for any other child.
+	// point inside, or `left` for any other child. An END upto's child
+	// (D1543) gets the room less the parent's block-end `edge`: a
+	// sized descendant's slack (D1216) would otherwise break one unit
+	// short of its end.
 	if blInsideTarget(upto) == k {
+		if blInsideEnd(upto) == 1 {
+			return left - edge
+		}
 		if (ksize - 1) < left {
 			return ksize - 1
 		}
@@ -3746,6 +3790,139 @@ func blContainerFill(boxes *port.Cells, facts *port.Cells, model *port.Cells, to
 	return blBreakFill(boxes, facts, tokens, box, room, 0, 0, stop, 0, breaks.BkTypePage(), 0, size)
 }
 
+func blEndKeeps(boxes *port.Cells, lines *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, tokens *port.Cells, box int32, room int32, kidroom int32, walking int32, cut int32, kind int32) int32 {
+	// The block-end edge a finish here must keep inside the room, or
+	// nought where none is asked for (`bl-end-refused`'s conditions).
+	if cut == 1 {
+		return 0
+	}
+	if walking == 1 {
+		return 0
+	}
+	if kind != breaks.BkTypePage() {
+		if kind != breaks.BkTypeColumn() {
+			return 0
+		}
+	}
+	if room == lu.LuNone() {
+		return 0
+	}
+	if kidroom == lu.LuNone() {
+		return 0
+	}
+	if kidroom != room {
+		return 0
+	}
+	if BlPageRoom(tokens, boxes) == lu.LuNone() {
+		return 0
+	}
+	if adjoin.AfAt(facts, box, adjoin.AfFlow()) == 2 {
+		return 0
+	}
+	// A paragraph's `auto` height is the line total the text pass wrote
+	// (D1240), which `bl-para-auto` tells from an author's.
+	if BlLineCount(lines, box) > 0 {
+		if blParaAuto(facts, model, box) == 0 {
+			return 0
+		}
+	} else if sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0 {
+		return 0
+	}
+	if BmAt(model, box, BmMinBlock()) > 0 {
+		return 0
+	}
+	if BlSizeCarried(tokens, boxes, box) > 0 {
+		return 0
+	}
+	return lu.LuMax(BlEdgeEnd(model, brk, box, fragment.FrComplete()), 0)
+}
+
+func blEndInside(boxes *port.Cells, brk *port.Cells, lines *port.Cells, heights *port.Cells, tokens *port.Cells, facts *port.Cells, model *port.Cells, kid int32, left int32, kind int32) int32 {
+	// Whether a refused finish tries a break INSIDE its last child: one
+	// with break points of its own (`bl-inside-worth`: lines, or
+	// children) and an `auto` size. A sized child's only point past its
+	// content is its size's slack (D1216), which an INSIDE pass would
+	// cut one unit short of its end; it moves whole (local headless
+	// Chrome the same).
+	// A PARAGRAPH only where its lines have a LEGAL point that leaves
+	// the end edge room (`left` is its border box's room so): an INSIDE
+	// pass would otherwise take the last resort's illegal one, and D1017
+	// then moves the child, which a collapsed white-space block before it
+	// lets leave an empty fragment behind.
+	if blInsideWorth(brk, lines, tokens, kid, kind) == 0 {
+		return 0
+	}
+	if BlLineCount(lines, kid) > 0 {
+		var total int32 = BlLineCount(lines, kid)
+		var start int32 = blAtMost(BlResume(tokens, kid), total)
+		var ktop int32 = BlEdgeStart(model, brk, kid, BlResumed(tokens, kid))
+		var take int32 = BlLinesTake(brk, lines, heights, kid, left-ktop, start, kind)
+		if take <= 0 {
+			return 0
+		}
+		if (start + take) >= total {
+			return 0
+		}
+		if BlLinesLegal(brk, kid, take, start, total, kind, 0) == breaks.BkNo() {
+			return 0
+		}
+		return blParaAuto(facts, model, kid)
+	}
+	if boxtree.BxAt(boxes, kid, boxtree.BfCount()) == 0 {
+		return 0
+	}
+	if sizing.SzIsAuto(BmAt(model, kid, BmBlockSize())) == 0 {
+		return 0
+	}
+	if BmAt(model, kid, BmMinBlock()) > 0 {
+		return 0
+	}
+	return 1
+}
+
+func blPastEndSize(boxes *port.Cells, lines *port.Cells, tokens *port.Cells, box int32, size int32, top int32, end int32) int32 {
+	// A block continuation resumed PAST its last child with no size
+	// carried holds only its block-end edge (`bl-end-refused`'s
+	// fallback): `top` plus `end`, and not the box's whole block-start
+	// edge, which an empty walk's size reads (`bl-block-size`) and a
+	// continuation does not carry.
+	if BlResume(tokens, box) <= boxtree.BxAt(boxes, box, boxtree.BfCount()) {
+		return size
+	}
+	if BlLineCount(lines, box) > 0 {
+		return size
+	}
+	if BlSizeCarried(tokens, boxes, box) > 0 {
+		return size
+	}
+	return top + end
+}
+
+func blEndRefused(boxes *port.Cells, lines *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, tokens *port.Cells, box int32, room int32, kidroom int32, walking int32, cut int32, stopped int32, pending int32, kind int32, lastborder int32, lastbottom int32) int32 {
+	// Whether a walk that took every child finished where its block-end
+	// edge passes the room, its content ending at or above it.
+	if stopped != fragment.FrComplete() {
+		return 0
+	}
+	if pending == 1 {
+		return 0
+	}
+	if lastborder < 0 {
+		return 0
+	}
+	if lastborder > room {
+		return 0
+	}
+	var edge int32 = blEndKeeps(boxes, lines, facts, model, brk, tokens, box, room, kidroom, walking, cut, kind)
+	if edge <= 0 {
+		return 0
+	}
+	if (lu.LuMax(lastborder, lastbottom) + edge) <= room {
+		return 0
+	}
+	return 1
+}
+
 func blOverflowSize(model *port.Cells, brk *port.Cells, box int32, spent int32, ends int32, bsize int32, top int32, carried int32) int32 {
 	// A spent box's fragment is nought; one that ends here is what
 	// was left of its size with its whole end edge.
@@ -3829,6 +4006,21 @@ func blSliceOn(tokens *port.Cells, boxes *port.Cells, room int32, kind int32, wa
 		return 0
 	}
 	if walking == 1 {
+		return 0
+	}
+	return 1
+}
+
+func blSliceCont(boxes *port.Cells, tokens *port.Cells, kid int32) int32 {
+	// D1543: whether child `kid` is a block or flex continuation, which
+	// B1 does not slice (its slice was laid out again from its start).
+	if BlResumed(tokens, kid) == 0 {
+		return 0
+	}
+	if boxtree.BxAt(boxes, kid, boxtree.BfInner()) == display.ItGrid() {
+		return 0
+	}
+	if boxtree.BxAt(boxes, kid, boxtree.BfInner()) == display.ItTable() {
 		return 0
 	}
 	return 1
@@ -11281,6 +11473,20 @@ func blTableSize(cursor int32, ebe int32, sy int32, sliced int32, outgoing int32
 	return cursor - sy
 }
 
+func blTableFill(boxes *port.Cells, facts *port.Cells, model *port.Cells, tokens *port.Cells, box int32, room int32, send int32, outgoing int32, size int32) int32 {
+	// D1544 (B25 leftovers (28) (a)): A TABLE THAT BROKE FILLS THE REST OF
+	// ITS FRAGMENTAINER, as D1542's blocks, flex and grid containers do
+	// (css-break-3 5.3; local headless Chrome the same): its background
+	// and slice reach the page's end. Not one that repeats a footer, whose
+	// end edge D1420 keeps below the footer on every fragment, nor a
+	// cloned one (`send` 0 for both); an `auto` height with no minimum
+	// (`bl-container-fill`).
+	if send == 0 {
+		return size
+	}
+	return blContainerFill(boxes, facts, model, tokens, box, room, outgoing, 0, 0, size)
+}
+
 func blTable(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, room int32, mode int32, dir int32) int32 {
 	var nr int32 = tabledata.TdAt(model, box, tabledata.TdNrows())
 	var rp int32 = tabledata.TdAt(model, box, tabledata.TdRows())
@@ -11745,7 +11951,7 @@ func blTable(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 		}
 	}
 	var tableSpan int32 = blFlush(links, kidbuf, gridMark, frags, facts, box, isize)
-	var tsize int32 = blTableSize(cursor, ebe, sy, send, outgoing)
+	var tsize int32 = blTableFill(boxes, facts, model, tokens, box, room, send, outgoing, blTableSize(cursor, ebe, sy, send, outgoing))
 	var tableFragment int32 = blFragment(model, facts, frags, box, isize, tsize, mode, tableSpan, attached, fragment.FrNoBaseline(), fragment.FrNoBaseline(), outgoing)
 	brSet(results, tableFragment, 0, 0, 0)
 	return tableFragment
@@ -12486,6 +12692,10 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 	var emarkQ int32 = port.CellsLen(flts)
 	var prev int32 = -1
 	var prevk int32 = -1
+	var endk int32 = -1
+	var endkid int32 = -1
+	var endprev int32 = -1
+	var endtop int32 = 0
 	var retreat int32 = -1
 	var paralines int32 = -1
 	var parafrom int32 = 0
@@ -12606,11 +12816,17 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 				floated += 1
 			}
 		} else {
-			if blCapped(upto, k, attached) == 1 {
+			if (blCapped(upto, k, attached) - blEndHolds(upto, k, endprev, BlResume(tokens, box))) == 1 {
 				strut.StReset(struts, oend)
 				lastbottom = lastborder
 				if blInsideTarget(upto) == (k - 1) {
-					retreat = blRetreatTo(boxes, kids, brk, box, cands, BlResume(tokens, box), k, kind)
+					if blInsideEnd(upto) == 1 {
+						if endprev >= BlResume(tokens, box) {
+							retreat = blRetreatTo(boxes, kids, brk, box, cands, BlResume(tokens, box), k-1, kind)
+						}
+					} else {
+						retreat = blRetreatTo(boxes, kids, brk, box, cands, BlResume(tokens, box), k, kind)
+					}
 				}
 				stopped = k
 				k = n
@@ -12831,7 +13047,7 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 					}
 					if again == 1 {
 						var left0 int32 = blRoomLeft(struts, inner, kidroom, content, escaping, cleared, kstart)
-						var left int32 = blInsideLeft(upto, k, ksize, left0)
+						var left int32 = blInsideLeft(upto, k, ksize, left0, BlEdgeEnd(model, brk, box, fragment.FrComplete()))
 						var wattop int32 = blWalkAtTop(room, prev, BlPageRoom(tokens, boxes), tokens, boxes, box)
 						if (blAgainOk(brk, kid, kidroom, left, kind, floatsonly) == 1) || (blAvoidRelaxed(brk, kid, kidroom, left, kind, BlPageRoom(tokens, boxes), blShortColumn(tokens, boxes), wattop) == 1) {
 							var tmark int32 = port.CellsLen(tokens)
@@ -12987,7 +13203,7 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 							if blSliceOn(tokens, boxes, kidroom, kind, walking) == 1 {
 								if content > kidroom {
 									if ktop < kidroom {
-										if (yin > 0) || ((ksize - yin) > (kidroom + (pageroom - room))) {
+										if (yin > 0) || ((blSliceCont(boxes, tokens, kid) == 0) && ((ksize - yin) > (kidroom + (pageroom - room)))) {
 											BlBand(frags, links, kidfrag, yin, yin+(kidroom-ktop))
 											strut.StReset(struts, oend)
 											content = kidroom
@@ -13014,6 +13230,16 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 					}
 					prev = kid
 					prevk = k
+					var eb int32 = port.CellsLen(kidbuf) - 3
+					if eb >= kmark {
+						var ef int32 = port.CellsAt(kidbuf, eb)
+						if (fragment.FrAt(frags, ef, fragment.FfBox()) == kid) && (fragment.FrAt(frags, ef, fragment.FfBlockSize()) > 0) {
+							endprev = endk
+							endtop = port.CellsAt(kidbuf, eb+2)
+							endk = k
+							endkid = kid
+						}
+					}
 					if owncap >= 0 {
 						if BlCuts(kidcut, escaping, lastborder, owncap) == 1 {
 							cut = 1
@@ -13043,8 +13269,33 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 			var total int32 = BlLineCount(lines, box)
 			var start int32 = blAtMost(BlResume(tokens, box), total)
 			var taken int32 = BlLinesTake(brk, lines, heights, box, kidroom-topEdge, start, kind)
+			var pfloor int32 = 0
+			var pedge int32 = blEndKeeps(boxes, lines, facts, model, brk, tokens, box, room, kidroom, walking, cut, kind)
+			if pedge > 0 {
+				if (start + taken) == total {
+					if ((topEdge + BlLinesSpan(heights, BlLineFirst(lines, box), start, taken)) + pedge) > kidroom {
+						var etaken int32 = BlLinesTake(brk, lines, heights, box, (kidroom-topEdge)-pedge, start, kind)
+						if (etaken > 0) && ((start + etaken) < total) {
+							if BlLinesLegal(brk, box, etaken, start, total, kind, 0) != breaks.BkNo() {
+								taken = etaken
+							} else {
+								pfloor = 1
+							}
+						} else {
+							pfloor = 1
+						}
+					}
+				}
+			}
 			if (start + taken) < total {
 				stopped = start + taken
+			}
+			if pfloor == 1 {
+				if taken > 0 {
+					if BlResumed(tokens, box) == 1 {
+						stopped = blEndToken(boxes, lines, box) + 1
+					}
+				}
 			}
 			parafrom = start
 			paralines = taken
@@ -13111,6 +13362,34 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 			}
 		}
 	}
+	if retreat < 0 {
+		if blEndRefused(boxes, lines, facts, model, brk, tokens, box, room, kidroom, walking, cut, stopped, pending, kind, lastborder, lastbottom) == 1 {
+			var efrom int32 = BlResume(tokens, box)
+			var eedge int32 = BlEdgeEnd(model, brk, box, fragment.FrComplete())
+			if endk >= efrom {
+				if upto < 0 {
+					if blEndInside(boxes, brk, lines, heights, tokens, facts, model, endkid, (room-eedge)-endtop, kind) == 1 {
+						retreat = (BlInsideBase() + BlEndBase()) + endk
+					} else if endprev >= efrom {
+						retreat = blRetreatTo(boxes, kids, brk, box, cands, efrom, endk, kind)
+					}
+				} else if blInsideTarget(upto) == endk {
+					if endprev >= efrom {
+						retreat = blRetreatTo(boxes, kids, brk, box, cands, efrom, endk, kind)
+					}
+				}
+			}
+			if retreat < 0 {
+				if endk >= 0 {
+					if BlResumed(tokens, box) == 1 {
+						strut.StReset(struts, oend)
+						lastbottom = lastborder
+						stopped = blEndToken(boxes, lines, box) + 1
+					}
+				}
+			}
+		}
+	}
 	if retreat >= 0 {
 		if retreat != stopped {
 			port.CellsDrop(frags, emarkF)
@@ -13166,7 +13445,8 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 	var span int32 = blFlush(links, kidbuf, kmark, frags, facts, box, isize)
 	var endEdge int32 = blWalkPick(blPendEdge(boxes, lines, tokens, box, BlEdgeEnd(model, brk, box, stopped)), 0, walking)
 	var whole int32 = blParaWhole(boxes, lines, heights, facts, model, tokens, box, room, walking, cut, kind)
-	var rawSize int32 = blParaSize(boxes, kids, facts, model, lines, heights, box, content, lastborder, lastbottom, topEdge, endEdge, escaping, parafrom, paralines, whole)
+	var paraSize int32 = blParaSize(boxes, kids, facts, model, lines, heights, box, content, lastborder, lastbottom, topEdge, endEdge, escaping, parafrom, paralines, whole)
+	var rawSize int32 = blPastEndSize(boxes, lines, tokens, box, paraSize, topEdge, endEdge)
 	var bsize0 int32 = BlCutSize(cut, lastborder, blContain(facts, model, flts, box, rawSize, topEdge, endEdge, emarkQ/5))
 	var carried int32 = BlSizeCarried(tokens, boxes, box)
 	var sizedLess int32 = blSizeLess(bsize0, lu.LuClamp(BmAt(model, box, BmEdgesBlockStart())), topEdge, endEdge, carried)

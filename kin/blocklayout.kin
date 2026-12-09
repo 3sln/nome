@@ -2605,14 +2605,27 @@
     (return 0)))
 
 (defn ^:pub ^I32 bl-inside-base [] (return 536870912))
+(defn ^:pub ^I32 bl-end-base [] (return 268435456))
 
 (defn ^I32 bl-inside-target [^I32 upto]
   (comment "The child an INSIDE upto names (B8), or -1: a second pass told to")
   (comment "break inside child `j` rather than before an earlier one carries")
   (comment "`bl-inside-base` plus `j`, above any child index a plain upto is.")
+  (comment "D1543: an END upto (`bl-end-base` above that) names it the same.")
   (if (>= upto (bl-inside-base))
-    (return (- upto (bl-inside-base))))
+    (let [^I32 j (- upto (bl-inside-base))]
+      (if (>= j (bl-end-base))
+        (return (- j (bl-end-base))))
+      (return j)))
   (return -1))
+
+(defn ^I32 bl-inside-end [^I32 upto]
+  (comment "Whether an INSIDE upto is an END one (D1543, `bl-end-refused`):")
+  (comment "its child breaks where its parent's block-end edge still fits")
+  (comment "below it, not one unit short of its own end.")
+  (if (>= upto (+ (bl-inside-base) (bl-end-base)))
+    (return 1))
+  (return 0))
 
 (defn ^I32 bl-capped [^I32 upto ^I32 k ^I32 attached]
   (comment "Whether the walk ends here because a SECOND PASS was told to end")
@@ -2638,13 +2651,30 @@
     (return 1))
   (return 0))
 
-(defn ^I32 bl-inside-left [^I32 upto ^I32 k ^I32 ksize ^I32 left]
+(defn ^I32 bl-end-holds [^I32 upto ^I32 k ^I32 endprev ^I32 from]
+  (comment "D1543: whether an END upto's child, which did not break, leaves")
+  (comment "the walk uncapped: nothing before it took room on this fragment,")
+  (comment "so no break before it moves anything (a collapsed white-space")
+  (comment "block takes none), and stopping after it would carry only the")
+  (comment "block-end edge on. The box finishes too tall instead and its")
+  (comment "parent moves it whole, as before D1543.")
+  (if (== (bl-inside-end upto) 0) (return 0))
+  (if (!= (bl-inside-target upto) (- k 1)) (return 0))
+  (if (>= endprev from) (return 0))
+  (return 1))
+
+(defn ^I32 bl-inside-left [^I32 upto ^I32 k ^I32 ksize ^I32 left ^I32 edge]
   (comment "The room an INSIDE upto's child is laid out again against: just")
   (comment "short of its whole size, so it breaks at its LAST legal break")
-  (comment "point inside, or `left` for any other child.")
+  (comment "point inside, or `left` for any other child. An END upto's child")
+  (comment "(D1543) gets the room less the parent's block-end `edge`: a")
+  (comment "sized descendant's slack (D1216) would otherwise break one unit")
+  (comment "short of its end.")
   (if (== (bl-inside-target upto) k)
-    (if (< (- ksize 1) left)
-      (return (- ksize 1))))
+    (do (if (== (bl-inside-end upto) 1)
+          (return (- left edge)))
+        (if (< (- ksize 1) left)
+          (return (- ksize 1)))))
   (return left))
 
 (defn ^I32 bl-inside-worth [^Cells brk ^Cells lines ^Cells tokens ^I32 kid
@@ -3573,6 +3603,108 @@
   (if (> (bm-at model box (bm-min-block)) 0) (return size))
   (return (bl-break-fill boxes facts tokens box room 0 0 stop 0 (bk-type-page) 0 size)))
 
+;; D1543: A BOX WHOSE CONTENT FITS BUT WHOSE BLOCK-END EDGE DOES NOT HAS NOT
+;; FINISHED HERE. Its block-end border and padding belong to its last
+;; fragment (css-break-3 4.3, `box-decoration-break: slice`), so a walk that
+;; took every child -- its content ending at or above the room -- and left
+;; that edge past the room's end finished in a place it may not: the edge
+;; would be drawn off the page. Until D1543 the box came back complete and
+;; too tall, and its parent then took it for a monolithic box no page holds
+;; and SLICED it (B1, D1296): a fresh box was drawn twice over two pages, a
+;; continuation was laid out again from its first child on a page of its own
+;; -- the ghost page and the blank page of B25 leftovers (29). The finish is
+;; refused like any other break the room refuses, and the walk retreats: into
+;; its last child at the last point that child may break (an INSIDE upto,
+;; B8), else before it (`bl-retreat-to`), so the end edge goes on to the next
+;; fragment with what follows (local headless Chrome the same). Only an
+;; `auto` height with no minimum and no consumed size (a sized box keeps
+;; D1214's paths), not a cloned one (its end edge is kept back from the room
+;; already), on a page or in a column with a bounded room, outside a column
+;; walk or a cut measure, and not a footnote body (its room is the area's
+;; cap).
+(defn ^I32 bl-end-keeps [^Cells boxes ^Cells lines ^Cells facts ^Cells model
+                         ^Cells brk ^Cells tokens ^I32 box ^I32 room ^I32 kidroom
+                         ^I32 walking ^I32 cut ^I32 kind]
+  (comment "The block-end edge a finish here must keep inside the room, or")
+  (comment "nought where none is asked for (`bl-end-refused`'s conditions).")
+  (if (== cut 1) (return 0))
+  (if (== walking 1) (return 0))
+  (if (!= kind (bk-type-page))
+    (if (!= kind (bk-type-column)) (return 0)))
+  (if (== room (lu-none)) (return 0))
+  (if (== kidroom (lu-none)) (return 0))
+  (if (!= kidroom room) (return 0))
+  (if (== (bl-page-room tokens boxes) (lu-none)) (return 0))
+  (if (== (af-at facts box (af-flow)) 2) (return 0))
+  (comment "A paragraph's `auto` height is the line total the text pass wrote")
+  (comment "(D1240), which `bl-para-auto` tells from an author's.")
+  (if (> (bl-line-count lines box) 0)
+    (if (== (bl-para-auto facts model box) 0) (return 0))
+    (if (== (sz-is-auto (bm-at model box (bm-block-size))) 0) (return 0)))
+  (if (> (bm-at model box (bm-min-block)) 0) (return 0))
+  (if (> (bl-size-carried tokens boxes box) 0) (return 0))
+  (return (lu-max (bl-edge-end model brk box (fr-complete)) 0)))
+
+(defn ^I32 bl-end-inside [^Cells boxes ^Cells brk ^Cells lines ^Cells heights
+                          ^Cells tokens ^Cells facts ^Cells model ^I32 kid
+                          ^I32 left ^I32 kind]
+  (comment "Whether a refused finish tries a break INSIDE its last child: one")
+  (comment "with break points of its own (`bl-inside-worth`: lines, or")
+  (comment "children) and an `auto` size. A sized child's only point past its")
+  (comment "content is its size's slack (D1216), which an INSIDE pass would")
+  (comment "cut one unit short of its end; it moves whole (local headless")
+  (comment "Chrome the same).")
+  (comment "A PARAGRAPH only where its lines have a LEGAL point that leaves")
+  (comment "the end edge room (`left` is its border box's room so): an INSIDE")
+  (comment "pass would otherwise take the last resort's illegal one, and D1017")
+  (comment "then moves the child, which a collapsed white-space block before it")
+  (comment "lets leave an empty fragment behind.")
+  (if (== (bl-inside-worth brk lines tokens kid kind) 0) (return 0))
+  (if (> (bl-line-count lines kid) 0)
+    (let [^I32 total (bl-line-count lines kid)
+          ^I32 start (bl-at-most (bl-resume tokens kid) total)
+          ;; Bound to a local: Rust refuses `brk` borrowed for two calls in
+          ;; one (E0499).
+          ^I32 ktop (bl-edge-start model brk kid (bl-resumed tokens kid))
+          ^I32 take (bl-lines-take brk lines heights kid (- left ktop) start
+                                   kind)]
+      (if (<= take 0) (return 0))
+      (if (>= (+ start take) total) (return 0))
+      (if (== (bl-lines-legal brk kid take start total kind 0) (bk-no)) (return 0))
+      (return (bl-para-auto facts model kid))))
+  (if (== (bx-at boxes kid (bf-count)) 0) (return 0))
+  (if (== (sz-is-auto (bm-at model kid (bm-block-size))) 0) (return 0))
+  (if (> (bm-at model kid (bm-min-block)) 0) (return 0))
+  (return 1))
+
+(defn ^I32 bl-past-end-size [^Cells boxes ^Cells lines ^Cells tokens ^I32 box
+                             ^I32 size ^I32 top ^I32 end]
+  (comment "A block continuation resumed PAST its last child with no size")
+  (comment "carried holds only its block-end edge (`bl-end-refused`'s")
+  (comment "fallback): `top` plus `end`, and not the box's whole block-start")
+  (comment "edge, which an empty walk's size reads (`bl-block-size`) and a")
+  (comment "continuation does not carry.")
+  (if (<= (bl-resume tokens box) (bx-at boxes box (bf-count))) (return size))
+  (if (> (bl-line-count lines box) 0) (return size))
+  (if (> (bl-size-carried tokens boxes box) 0) (return size))
+  (return (+ top end)))
+
+(defn ^I32 bl-end-refused [^Cells boxes ^Cells lines ^Cells facts ^Cells model ^Cells brk
+                           ^Cells tokens ^I32 box ^I32 room ^I32 kidroom
+                           ^I32 walking ^I32 cut ^I32 stopped ^I32 pending
+                           ^I32 kind ^I32 lastborder ^I32 lastbottom]
+  (comment "Whether a walk that took every child finished where its block-end")
+  (comment "edge passes the room, its content ending at or above it.")
+  (if (!= stopped (fr-complete)) (return 0))
+  (if (== pending 1) (return 0))
+  (if (< lastborder 0) (return 0))
+  (if (> lastborder room) (return 0))
+  (let [^I32 edge (bl-end-keeps boxes lines facts model brk tokens box room kidroom
+                                walking cut kind)]
+    (if (<= edge 0) (return 0))
+    (if (<= (+ (lu-max lastborder lastbottom) edge) room) (return 0))
+    (return 1)))
+
 (defn ^I32 bl-overflow-size [^Cells model ^Cells brk ^I32 box ^I32 spent
                              ^I32 ends ^I32 bsize ^I32 top ^I32 carried]
   (comment "A spent box's fragment is nought; one that ends here is what")
@@ -3668,6 +3800,14 @@
   (if (== room (lu-none)) (return 0))
   (if (== (bl-page-room tokens boxes) (lu-none)) (return 0))
   (if (== walking 1) (return 0))
+  (return 1))
+
+(defn ^I32 bl-slice-cont [^Cells boxes ^Cells tokens ^I32 kid]
+  (comment "D1543: whether child `kid` is a block or flex continuation, which")
+  (comment "B1 does not slice (its slice was laid out again from its start).")
+  (if (== (bl-resumed tokens kid) 0) (return 0))
+  (if (== (bx-at boxes kid (bf-inner)) (it-grid)) (return 0))
+  (if (== (bx-at boxes kid (bf-inner)) (it-table)) (return 0))
   (return 1))
 
 (defn ^I32 bl-slice-in [^Cells tokens ^Cells boxes ^I32 box ^I32 kid ^I32 k
@@ -10718,6 +10858,18 @@
   (if (< cursor sy) (return 0))
   (return (- cursor sy)))
 
+(defn ^I32 bl-table-fill [^Cells boxes ^Cells facts ^Cells model ^Cells tokens
+                          ^I32 box ^I32 room ^I32 send ^I32 outgoing ^I32 size]
+  (comment "D1544 (B25 leftovers (28) (a)): A TABLE THAT BROKE FILLS THE REST OF")
+  (comment "ITS FRAGMENTAINER, as D1542's blocks, flex and grid containers do")
+  (comment "(css-break-3 5.3; local headless Chrome the same): its background")
+  (comment "and slice reach the page's end. Not one that repeats a footer, whose")
+  (comment "end edge D1420 keeps below the footer on every fragment, nor a")
+  (comment "cloned one (`send` 0 for both); an `auto` height with no minimum")
+  (comment "(`bl-container-fill`).")
+  (if (== send 0) (return size))
+  (return (bl-container-fill boxes facts model tokens box room outgoing 0 0 size)))
+
 (defn ^I32 bl-table [^:mut ^Cells frags ^:mut ^Cells links ^:mut ^Cells results
                       ^:mut ^Cells struts ^:mut ^Cells kidbuf ^Cells boxes ^Cells kids
                       ^Cells facts ^:mut ^Cells cands ^Cells model ^:mut ^Cells flts
@@ -11062,7 +11214,8 @@
         (if (== splitstop 1) (set outgoing (+ (bl-split-base) split)))
         (if (== splitstop 1) (if (>= bcut 0) (set outgoing (+ (bl-split-base) bcut))))
         (let [^I32 table-span (bl-flush links kidbuf grid-mark frags facts box isize)
-            ^I32 tsize (bl-table-size cursor ebe sy send outgoing)
+            ^I32 tsize (bl-table-fill boxes facts model tokens box room send outgoing
+                                      (bl-table-size cursor ebe sy send outgoing))
             ^I32 table-fragment (bl-fragment model facts frags box isize tsize mode table-span attached
                             (fr-no-baseline) (fr-no-baseline) outgoing)]
         (br-set results table-fragment 0 0 0) (return table-fragment))))))
@@ -11766,6 +11919,13 @@
         ^:mut ^I32 prev -1
         ;; AND ITS CHILD INDEX (B8), for a break inside it.
         ^:mut ^I32 prevk -1
+        ;; D1543: AND THE LAST ONE THAT TOOK ROOM, which a refused finish
+        ;; retreats into or before (a trailing collapsed whitespace block takes
+        ;; none, and breaking before it moves nothing).
+        ^:mut ^I32 endk -1
+        ^:mut ^I32 endkid -1
+        ^:mut ^I32 endprev -1
+        ^:mut ^I32 endtop 0
         ^:mut ^I32 retreat -1
         ^:mut ^I32 paralines -1
         ;; WHERE THE LINES THIS FRAGMENT TOOK BEGIN, which the size needs
@@ -11941,16 +12101,25 @@
             ;; child of a fragment is a break at the fragment's own edge and
             ;; travels outward, which is `nome.breakprop`'s answer and not
             ;; this file's.
-            (if (== (bl-capped upto k attached) 1)
+            (if (== (- (bl-capped upto k attached)
+                       (bl-end-holds upto k endprev (bl-resume tokens box)))
+                    1)
               (do (st-reset struts oend)
                   (set lastbottom lastborder)
                   ;; AN INSIDE UPTO WHOSE CHILD DID NOT BREAK (B8): the break
                   ;; after it is still the one the first pass refused, so
                   ;; the walk retreats as that pass would have.
+                  ;; D1543: AN END UPTO'S CHILD that did not break goes
+                  ;; to the next fragment itself, the end edge with it.
                   (if (== (bl-inside-target upto) (- k 1))
-                    (set retreat (bl-retreat-to boxes kids brk box cands
-                                                (bl-resume tokens box) k
-                                                kind)))
+                    (if (== (bl-inside-end upto) 1)
+                      (if (>= endprev (bl-resume tokens box))
+                        (set retreat (bl-retreat-to boxes kids brk box cands
+                                                    (bl-resume tokens box)
+                                                    (- k 1) kind)))
+                      (set retreat (bl-retreat-to boxes kids brk box cands
+                                                  (bl-resume tokens box) k
+                                                  kind))))
                   (set stopped k)
                   (set k n))
             (if (== (bl-stops brk box prev kid kidroom attached kind) 1)
@@ -12368,7 +12537,9 @@
                         (let [^I32 left0 (bl-room-left struts inner kidroom
                                                        content escaping cleared
                                                        kstart)
-                              ^I32 left (bl-inside-left upto k ksize left0)
+                              ^I32 left (bl-inside-left upto k ksize left0
+                                                        (bl-edge-end model brk box
+                                                                     (fr-complete)))
                               ^I32 wattop (bl-walk-at-top room prev
                                                           (bl-page-room tokens boxes)
                                                           tokens boxes box)]
@@ -12612,9 +12783,18 @@
                                                    walking) 1)
                                 (if (> content kidroom)
                                   (if (< ktop kidroom)
+                                    ;; D1543: NOT A BLOCK OR FLEX
+                                    ;; CONTINUATION. One this fragment resumes
+                                    ;; is no monolith: sliced, it was laid out
+                                    ;; again whole from its first child on the
+                                    ;; next page, a ghost of the pages before
+                                    ;; (B25 leftovers (29)). A table's or a
+                                    ;; grid's continuation is still sliced
+                                    ;; (D1296, D1431).
                                     (if (or (> yin 0)
-                                            (> (- ksize yin)
-                                               (+ kidroom (- pageroom room))))
+                                            (and (== (bl-slice-cont boxes tokens kid) 0)
+                                                 (> (- ksize yin)
+                                                    (+ kidroom (- pageroom room)))))
                                     (do (bl-band frags links kidfrag yin
                                                  (+ yin (- kidroom ktop)))
                                         (st-reset struts oend)
@@ -12653,6 +12833,15 @@
                   ;; that knows both.
                   (set prev kid)
                   (set prevk k)
+                  (let [^I32 eb (- (cells-len kidbuf) 3)]
+                    (if (>= eb kmark)
+                      (let [^I32 ef (cells-at kidbuf eb)]
+                        (if (and (== (fr-at frags ef (ff-box)) kid)
+                                 (> (fr-at frags ef (ff-block-size)) 0))
+                          (do (set endprev endk)
+                              (set endtop (cells-at kidbuf (+ eb 2)))
+                              (set endk k)
+                              (set endkid kid))))))
                   ;; A CAPPED MEASURE STOPS once it is past its cap (D1064).
                   (if (>= owncap 0)
                     (if (== (bl-cuts kidcut escaping lastborder owncap) 1)
@@ -12708,10 +12897,37 @@
       (if (!= room (lu-none))
         (let [^I32 total (bl-line-count lines box)
               ^I32 start (bl-at-most (bl-resume tokens box) total)
-              ^I32 taken (bl-lines-take brk lines heights box
-                                        (- kidroom top-edge) start kind)]
+              ^:mut ^I32 taken (bl-lines-take brk lines heights box
+                                             (- kidroom top-edge) start kind)
+              ^:mut ^I32 pfloor 0
+              ;; D1543: AND A PARAGRAPH WHOSE LAST LINE FITS BUT WHOSE
+              ;; BLOCK-END EDGE DOES NOT breaks at the last legal point that
+              ;; leaves the edge room on the next page (`bl-end-keeps`).
+              ^I32 pedge (bl-end-keeps boxes lines facts model brk tokens box room
+                                       kidroom walking cut kind)]
+          (if (> pedge 0)
+            (if (== (+ start taken) total)
+              (if (> (+ (+ top-edge (bl-lines-span heights (bl-line-first lines box)
+                                                     start taken))
+                        pedge)
+                     kidroom)
+                (let [^I32 etaken (bl-lines-take brk lines heights box
+                                                 (- (- kidroom top-edge) pedge)
+                                                 start kind)]
+                  (if (and (> etaken 0) (< (+ start etaken) total))
+                    (if (!= (bl-lines-legal brk box etaken start total kind 0)
+                            (bk-no))
+                      (set taken etaken)
+                      (set pfloor 1))
+                    (set pfloor 1))))))
           (if (< (+ start taken) total)
             (set stopped (+ start taken)))
+          ;; AND A CONTINUATION WITH NO SUCH POINT ends after its last line,
+          ;; its block-end edge alone on the next fragment (`bl-end-alone`).
+          (if (== pfloor 1)
+            (if (> taken 0)
+              (if (== (bl-resumed tokens box) 1)
+                (set stopped (+ (bl-end-token boxes lines box) 1)))))
           (set parafrom start)
           (set paralines taken))))
     ;; AND A PARAGRAPH RESUMED PAST ITS LAST LINE -- only for a float it
@@ -12788,6 +13004,45 @@
             (set floated (+ floated zn))
             (if (== (bl-deferred-since frags zdm) 1)
               (set pending 1)))))))
+    ;; D1543: A FINISH WHOSE BLOCK-END EDGE PASSES THE ROOM IS REFUSED
+    ;; (`bl-end-refused`): the walk breaks inside its last child, at that
+    ;; child's last legal point, where it has one (an INSIDE upto), and before
+    ;; it otherwise -- or when the INSIDE pass found no point in it. One child
+    ;; resumed alone on this fragment has no earlier point, and stays.
+    (if (< retreat 0)
+      (if (== (bl-end-refused boxes lines facts model brk tokens box room kidroom
+                              walking cut stopped pending kind lastborder
+                              lastbottom)
+              1)
+        (let [^I32 efrom (bl-resume tokens box)
+              ;; Bound to a local: Rust refuses `model` and `brk` borrowed
+              ;; for two calls in one (E0499).
+              ^I32 eedge (bl-edge-end model brk box (fr-complete))]
+          (if (>= endk efrom)
+            (if (< upto 0)
+              (if (== (bl-end-inside boxes brk lines heights tokens facts model
+                                     endkid (- (- room eedge) endtop) kind)
+                      1)
+                (set retreat (+ (+ (bl-inside-base) (bl-end-base)) endk))
+                (if (>= endprev efrom)
+                  (set retreat (bl-retreat-to boxes kids brk box cands efrom
+                                              endk kind))))
+              (if (== (bl-inside-target upto) endk)
+                (if (>= endprev efrom)
+                  (set retreat (bl-retreat-to boxes kids brk box cands efrom
+                                              endk kind))))))
+          ;; A CONTINUATION WITH NO EARLIER POINT cannot move: it ends after
+          ;; its last child and its block-end edge goes on alone (local
+          ;; headless Chrome the same), past the end like D1214's size
+          ;; continuation (`bl-end-token` plus one), not AT it, which is a
+          ;; pending float's. A box that starts here is its parent's to move
+          ;; whole (`bl-defer`), or B1's to slice at a page's top.
+          (if (< retreat 0)
+            (if (>= endk 0)
+              (if (== (bl-resumed tokens box) 1)
+                (do (st-reset struts oend)
+                    (set lastbottom lastborder)
+                    (set stopped (+ (bl-end-token boxes lines box) 1)))))))))
     ;; THE SECOND PASS. The first one found a stop the break rules refused and
     ;; `retreat` names an earlier child; everything goes back to where this call
     ;; began and the walk runs once more with that child as a upto. The recursion
@@ -12870,10 +13125,14 @@
           ^I32 whole (bl-para-whole boxes lines heights facts model tokens
                                     box room walking cut kind)
           ;; AND A FORMATTING CONTEXT'S ROOT HOLDS ITS FLOATS (D978, §10.6.7).
-          ^I32 raw-size (bl-para-size boxes kids facts model lines heights
-                                      box content lastborder lastbottom
-                                      top-edge end-edge escaping parafrom
-                                      paralines whole)
+          ;; Bound to a local: Rust refuses `boxes` and `lines` borrowed
+          ;; for two calls in one (E0499).
+          ^I32 para-size (bl-para-size boxes kids facts model lines heights
+                                       box content lastborder lastbottom
+                                       top-edge end-edge escaping parafrom
+                                       paralines whole)
+          ^I32 raw-size (bl-past-end-size boxes lines tokens box para-size
+                                          top-edge end-edge)
           ^I32 bsize0 (bl-cut-size cut lastborder
                                    (bl-contain facts model flts box raw-size
                                                top-edge end-edge

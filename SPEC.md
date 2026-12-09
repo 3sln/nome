@@ -2550,9 +2550,22 @@ or column's end; a flex row, a flex column and a grid with an `auto` height
 and no minimum do the same (`bl-container-fill`). Not a box that carries a
 size (above), one finished with only a float pending, one cut only inside its
 items' overflow (the parallel flow below), a `wrap-reverse` row, a footnote
-body (its room is the footnote area's cap), or a table (not yet). A child an
-INSIDE upto retreats into is laid out against a room cut short to force its
-break, so one that filled it is lengthened to the room really left.
+body (its room is the footnote area's cap). A table that broke fills too
+(`bl-table-fill`, D1544), but not one that repeats a footer or is cloned. A
+child an INSIDE upto retreats into is laid out against a room cut short to
+force its break, so one that filled it is lengthened to the room really left.
+And a box does not FINISH where its block-end edge would pass the room
+(D1543, `bl-end-refused`): a walk that took every child, its content ending
+at or above the room and its block-end border and padding below it, breaks
+inside its last child that took room at that child's last legal point where
+the edge still fits (an END upto: the child gets the room less the edge), or
+before it, as long as a child before it took room on this fragment; a
+paragraph's own lines take the last legal count that leaves the edge room. A
+continuation with no earlier point ends past its last child and its end edge
+goes alone to the next fragmentainer; otherwise the box finishes too tall and
+its parent moves it whole, as before. Only an `auto` height with no minimum,
+not a cloned box. B1 slices no block or flex continuation (its slice would be
+laid out again from its first child): only a table's or a grid's.
 
 **And the root's margins apply inside the page area** (css-page-3 §3.3, CSS
 2.1 §8.3, D1385). The page fragment is the root's: it is placed at its
