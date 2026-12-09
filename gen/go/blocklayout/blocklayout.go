@@ -2894,6 +2894,16 @@ func blForcedWithin(boxes *port.Cells, kids *port.Cells, brk *port.Cells, box in
 				return 1
 			}
 		}
+		// D1550: A GRID's items break between ROWS (css-grid-2 13),
+		// not between siblings in document order: an item placed
+		// below its first sibling had its `break-before` read
+		// nowhere. Any item's forced value sends the grid to the
+		// room, where its window finds the row line.
+		if boxtree.BxAt(boxes, box, boxtree.BfInner()) == display.ItGrid() {
+			if (breaks.BkForces(BlBreakAt(brk, kid, BlBefore()), kind) == 1) || (breaks.BkForces(BlBreakAt(brk, kid, BlAfter()), kind) == 1) {
+				return 1
+			}
+		}
 		if blForcedWithin(boxes, kids, brk, kid, kind) == 1 {
 			return 1
 		}
@@ -8255,6 +8265,31 @@ func blGridSingle(kidbuf *port.Cells, kmark int32, count int32, frags *port.Cell
 	return 1
 }
 
+func blGridForcedRow(boxes *port.Cells, kids *port.Cells, facts *port.Cells, brk *port.Cells, kidbuf *port.Cells, kmark int32, count int32, frags *port.Cells, model *port.Cells, box int32, r0 int32, stop int32) int32 {
+	kidbufV := kidbuf.V
+	// The first row in [`r0`, `stop`) of its own whose item holds a
+	// forced break inside it, else -1.
+	var best int32 = -1
+	var gq int32 = 0
+	for gq < count {
+		var gf int32 = kidbufV[kmark+(gq*3)]
+		var gk int32 = fragment.FrAt(frags, gf, fragment.FfBox())
+		var grow int32 = BlGridCell(model, box, gk, BmGridRow())
+		var grows int32 = BlGridCell(model, box, gk, BmGridRows())
+		if ((grow >= r0) && (grow < stop)) && (grows == 1) {
+			if (best < 0) || (grow < best) {
+				if blInnerForced(boxes, kids, facts, brk, gk, 0) == 1 {
+					if blGridSingle(kidbuf, kmark, count, frags, model, box, grow) == 1 {
+						best = grow
+					}
+				}
+			}
+		}
+		gq += 1
+	}
+	return best
+}
+
 func blGridSplit(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, row int32, inner int32, room int32, inside int32, wantcut int32, mode int32, dir int32) int32 {
 	// Lay `row`'s items out against `room` (`bl-row-item`) to size the
 	// row, and drop them: the window lays them out again, pure, so
@@ -9402,6 +9437,31 @@ func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 			}
 		}
 		stop = BlGridForcedStop(stop, r0, kidbuf, fbase, count, BlBreakAt(brk, box, BlInside()), breaks.BkTypePage())
+		// D1549: A ROW OF THE WINDOW WHOSE ITEM HOLDS A FORCED BREAK
+		// inside it is split there (`bl-grid-forced-row`), the rows
+		// after it the next fragment's.
+		if (gsplit < 0) && ((gcarry == 0) && (pageroom != lu.LuNone())) {
+			var gfr int32 = blGridForcedRow(boxes, kids, facts, brk, kidbuf, kmark, count, frags, model, box, r0, stop)
+			if gfr >= 0 {
+				var gfoff int32 = 0
+				var gfq int32 = r0
+				for gfq < gfr {
+					gfoff += port.CellsAt(cands, gfq) + rgap
+					gfq += 1
+				}
+				if (rowroom - gfoff) > 0 {
+					var gfans int32 = blGridSplit(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, gfr, inner, rowroom-gfoff, 0, blGridWantcut(0, gfr, nrows), mode, dir)
+					gstopped = gfans % 2
+					if gstopped == 1 {
+						port.CellsSet(cands, gfr, rowroom-gfoff)
+					} else {
+						port.CellsSet(cands, gfr, gfans/2)
+					}
+					gsplit = gfr
+					stop = gfr + 1
+				}
+			}
+		}
 		// B1 (D1296): AND A ROW NO PAGE HOLDS STARTS HERE, below
 		// the rows that fit, rather than leaving the rest of the
 		// page empty -- where nothing forced the break before it.

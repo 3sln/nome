@@ -977,6 +977,65 @@
     (if (== fwrap 0) (return 2))
     (return 1)))
 
+;; D1550: A GRID ITEM'S FORCED BREAK IN ITS FIRST OR LAST ROW IS THE GRID'S
+;; (css-grid-2 13: `break-before`/`break-after` on a grid item propagate to
+;; its row, and the first row's `break-before` and the last row's
+;; `break-after` to the grid container). Rows are known only once
+;; `rd-grid-widths` has placed the grid (bit 4 of `bm-grid-flow`), so the
+;; first propagation leaves a grid alone (it reorders its children, 3.1.1)
+;; and the round runs it again once grids are placed (`rd-grid-breaks`).
+(defn ^I32 rd-pr-forces [^I32 v]
+  (if (== (bk-forces v (bk-type-page)) 1) (return 1))
+  (if (== (bk-forces v (bk-type-column)) 1) (return 1))
+  (return 0))
+
+(defn ^I32 rd-pr-grid-end [^Cells boxes ^Cells kids ^Cells facts ^Cells model
+                           ^I32 b]
+  (comment "A placed grid's last item row line (the end of its last row")
+  (comment "holding an in-flow item), or -1 where `b` is no placed grid.")
+  (if (!= (bx-at boxes b (bf-inner)) (it-grid)) (return -1))
+  (if (!= (bit-and (bm-at model b (bm-grid-flow)) 4) 4) (return -1))
+  (let [^I32 n (bx-count boxes)
+        ^I32 nk (bx-at boxes b (bf-count))
+        ^:mut ^I32 end 0
+        ^:mut ^I32 k 0]
+    (while (< k nk)
+      (do (let [^I32 c (bx-kid boxes kids b k)]
+            (if (and (>= c 0) (< c n))
+              (if (== (rd-pr-takes boxes facts c) 1)
+                (let [^I32 e (+ (bm-at model c (bm-grid-row)) (bm-at model c (bm-grid-rows)))]
+                  (if (> e end) (set end e))))))
+          (set k (+ k 1))))
+    (return end)))
+
+(defn ^:pub ^I32 rd-grid-breaks [^Cells boxes ^Cells kids ^Cells facts
+                                 ^Cells model ^Cells brk]
+  (comment "D1550: whether a placed grid's item in its first row forces a")
+  (comment "break before it, or one in its last row after it, that the grid")
+  (comment "does not have yet -- the round's cue to propagate again.")
+  (let [^I32 n (bx-count boxes)
+        ^:mut ^I32 b 0]
+    (while (< b n)
+      (do (let [^I32 end (rd-pr-grid-end boxes kids facts model b)]
+            (if (> end 0)
+              (let [^I32 nk (bx-at boxes b (bf-count))
+                    ^I32 gb (bl-break-at brk b (bl-before))
+                    ^I32 ga (bl-break-at brk b (bl-after))
+                    ^:mut ^I32 k 0]
+                (while (< k nk)
+                  (do (let [^I32 c (bx-kid boxes kids b k)]
+                        (if (and (>= c 0) (< c n))
+                          (if (== (rd-pr-takes boxes facts c) 1)
+                            (do (if (== (bm-at model c (bm-grid-row)) 0)
+                                  (if (== (rd-pr-forces (bl-break-at brk c (bl-before))) 1)
+                                    (if (== (rd-pr-forces gb) 0) (return 1))))
+                                (if (== (+ (bm-at model c (bm-grid-row)) (bm-at model c (bm-grid-rows))) end)
+                                  (if (== (rd-pr-forces (bl-break-at brk c (bl-after))) 1)
+                                    (if (== (rd-pr-forces ga) 0) (return 1))))))))
+                      (set k (+ k 1)))))))
+          (set b (+ b 1))))
+    (return 0)))
+
 (defn ^:pub ^I32 rd-propagate-breaks [^Cells boxes ^Cells kids ^Cells facts
                                       ^Cells model ^I32 root ^Cells blank
                                       ^:mut ^Cells brk]
@@ -1034,12 +1093,29 @@
             (comment "D1209: blank white-space blocks are no siblings, so the")
             (comment "edge child they hide is first or last, and the break value")
             (comment "it carries out is no longer a break before or after them.")
-            (if (>= lo 0)
-              (do (cells-set firsts lo 1)
-                  (if (== lead 1) (do (cells-push moot lo) (cells-push moot 0)))))
-            (if (>= hi 0)
-              (do (cells-set lasts hi 1)
-                  (if (== trail 1) (do (cells-push moot hi) (cells-push moot 1)))))
+            (if (< (rd-pr-grid-end boxes kids facts model b) 0)
+              (do (if (>= lo 0)
+                    (do (cells-set firsts lo 1)
+                        (if (== lead 1) (do (cells-push moot lo) (cells-push moot 0)))))
+                  (if (>= hi 0)
+                    (do (cells-set lasts hi 1)
+                        (if (== trail 1) (do (cells-push moot hi) (cells-push moot 1)))))))
+            (comment "D1550: A PLACED GRID's items in its first row are its first,")
+            (comment "those in its last row its last (css-grid-2 13).")
+            (let [^I32 gend (rd-pr-grid-end boxes kids facts model b)]
+              (if (> gend 0)
+                (let [^:mut ^I32 gk 0]
+                  (while (< gk nk)
+                    (do (let [^I32 gc (bx-kid boxes kids b gk)]
+                          (if (and (>= gc 0) (< gc n))
+                            (if (== (rd-pr-takes boxes facts gc) 1)
+                              (do (if (== (bm-at model gc (bm-grid-row)) 0)
+                                    (cells-set firsts gc 1))
+                                  (if (== (+ (bm-at model gc (bm-grid-row))
+                                             (bm-at model gc (bm-grid-rows)))
+                                          gend)
+                                    (cells-set lasts gc 1))))))
+                        (set gk (+ gk 1)))))))
             (comment "D1414: A SINGLE-LINE ROW's items are all on its first and")
             (comment "last line, so each one's forced value reaches the container")
             (comment "(css-flexbox-1 10); a column's or a wrapping row's first and")
@@ -1077,7 +1153,8 @@
               (if (== (rd-pr-flex boxes model b) 0)
                 (set reorders 1)))
             (if (== (bx-at boxes b (bf-inner)) (it-grid))
-              (set reorders 1))
+              (if (< (rd-pr-grid-end boxes kids facts model b) 0)
+                (set reorders 1)))
             (cells-push arena pp)
             (cells-push arena (bl-break-at brk b (bl-before)))
             (cells-push arena (bl-break-at brk b (bl-after)))

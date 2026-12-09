@@ -81,7 +81,7 @@
                                 rd-segment-plan rd-token-pages rd-placements rd-placements-in rd-line-windows
                                 rd-para-bands rd-bands-begin rd-bands-step
                                 rd-bands-same rd-push-band-digests
-                                rd-propagate-breaks rd-flex-widths
+                                rd-propagate-breaks rd-grid-breaks rd-flex-widths
                                 rd-grid-widths rd-shrink-inline-blocks rd-settle-shrunk
                                 rd-table-repeat-windows rd-column-rules rd-place-atomics rd-place-atomics-from rd-place-atomics-wm rd-fp-count rd-abs-pages rd-statics-later rd-fixed-from
                                 rd-inline-blocks rd-inline-blocks-from rd-statics rd-fixed rd-place-out
@@ -1462,6 +1462,13 @@
                                                    (new-cells) broot inline
                                                    dir)
               ^I32 absw (pj-abs-widths model boxes kids intr pfixed pabs pposn broot inline dir)]
+          (comment "D1550: A PLACED GRID's first-row items' forced `break-before`")
+          (comment "and last-row items' `break-after` are the grid's (css-grid-2")
+          (comment "13): the propagation runs again once, where one is pending.")
+          (if (== (rd-grid-breaks boxes kids facts model brk) 1)
+            (let [^Cells gblank (new-cells)]
+              (lb-blank-blocks boxes kids nodes text t rows gblank)
+              (rd-propagate-breaks boxes kids facts model broot gblank brk)))
           (if (== flow 1) (set tracks (+ (+ flexed gridded) gridflexed)))
           (let [^:mut ^I32 tabled 0]
             (if (> tables 0) (set tabled (tl-widths boxes kids facts intr broot inline dir model)))

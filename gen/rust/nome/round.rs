@@ -740,6 +740,82 @@ pub(crate) fn rd_pr_flex(boxes: &mut crate::port::Cells, model: &mut crate::port
     }
     return 1;
 }
+pub(crate) fn rd_pr_forces(v: i32) -> i32 {
+    if bk_forces(v, bk_type_page()) == 1 {
+        return 1;
+    }
+    if bk_forces(v, bk_type_column()) == 1 {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn rd_pr_grid_end(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, b: i32) -> i32 {
+    // A placed grid's last item row line (the end of its last row
+    // holding an in-flow item), or -1 where `b` is no placed grid.
+    if bx_at(boxes, b, bf_inner()) != it_grid() {
+        return -1;
+    }
+    if (bm_at(model, b, bm_grid_flow()) & 4) != 4 {
+        return -1;
+    }
+    let n: i32 = bx_count(boxes);
+    let nk: i32 = bx_at(boxes, b, bf_count());
+    let mut end: i32 = 0;
+    let mut k: i32 = 0;
+    while k < nk {
+        let c: i32 = bx_kid(boxes, kids, b, k);
+        if (c >= 0) && (c < n) {
+            if rd_pr_takes(boxes, facts, c) == 1 {
+                let e: i32 = bm_at(model, c, bm_grid_row()) + bm_at(model, c, bm_grid_rows());
+                if e > end {
+                    end = e;
+                }
+            }
+        }
+        k += 1;
+    }
+    return end;
+}
+pub fn rd_grid_breaks(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells) -> i32 {
+    // D1550: whether a placed grid's item in its first row forces a
+    // break before it, or one in its last row after it, that the grid
+    // does not have yet -- the round's cue to propagate again.
+    let n: i32 = bx_count(boxes);
+    let mut b: i32 = 0;
+    while b < n {
+        let end: i32 = rd_pr_grid_end(boxes, kids, facts, model, b);
+        if end > 0 {
+            let nk: i32 = bx_at(boxes, b, bf_count());
+            let gb: i32 = bl_break_at(brk, b, bl_before());
+            let ga: i32 = bl_break_at(brk, b, bl_after());
+            let mut k: i32 = 0;
+            while k < nk {
+                let c: i32 = bx_kid(boxes, kids, b, k);
+                if (c >= 0) && (c < n) {
+                    if rd_pr_takes(boxes, facts, c) == 1 {
+                        if bm_at(model, c, bm_grid_row()) == 0 {
+                            if rd_pr_forces(bl_break_at(brk, c, bl_before())) == 1 {
+                                if rd_pr_forces(gb) == 0 {
+                                    return 1;
+                                }
+                            }
+                        }
+                        if (bm_at(model, c, bm_grid_row()) + bm_at(model, c, bm_grid_rows())) == end {
+                            if rd_pr_forces(bl_break_at(brk, c, bl_after())) == 1 {
+                                if rd_pr_forces(ga) == 0 {
+                                    return 1;
+                                }
+                            }
+                        }
+                    }
+                }
+                k += 1;
+            }
+        }
+        b += 1;
+    }
+    return 0;
+}
 pub fn rd_propagate_breaks(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, root: i32, blank: &mut crate::port::Cells, mut brk: &mut crate::port::Cells) -> i32 {
     let n: i32 = bx_count(boxes);
     let order: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -809,18 +885,40 @@ pub fn rd_propagate_breaks(boxes: &mut crate::port::Cells, kids: &mut crate::por
         // D1209: blank white-space blocks are no siblings, so the
         // edge child they hide is first or last, and the break value
         // it carries out is no longer a break before or after them.
-        if lo >= 0 {
-            crate::port::cells_set(firsts, lo, 1);
-            if lead == 1 {
-                crate::port::cells_push(moot, lo);
-                crate::port::cells_push(moot, 0);
+        if rd_pr_grid_end(boxes, kids, facts, model, b) < 0 {
+            if lo >= 0 {
+                crate::port::cells_set(firsts, lo, 1);
+                if lead == 1 {
+                    crate::port::cells_push(moot, lo);
+                    crate::port::cells_push(moot, 0);
+                }
+            }
+            if hi >= 0 {
+                crate::port::cells_set(lasts, hi, 1);
+                if trail == 1 {
+                    crate::port::cells_push(moot, hi);
+                    crate::port::cells_push(moot, 1);
+                }
             }
         }
-        if hi >= 0 {
-            crate::port::cells_set(lasts, hi, 1);
-            if trail == 1 {
-                crate::port::cells_push(moot, hi);
-                crate::port::cells_push(moot, 1);
+        // D1550: A PLACED GRID's items in its first row are its first,
+        // those in its last row its last (css-grid-2 13).
+        let gend: i32 = rd_pr_grid_end(boxes, kids, facts, model, b);
+        if gend > 0 {
+            let mut gk: i32 = 0;
+            while gk < nk {
+                let gc: i32 = bx_kid(boxes, kids, b, gk);
+                if (gc >= 0) && (gc < n) {
+                    if rd_pr_takes(boxes, facts, gc) == 1 {
+                        if bm_at(model, gc, bm_grid_row()) == 0 {
+                            crate::port::cells_set(firsts, gc, 1);
+                        }
+                        if (bm_at(model, gc, bm_grid_row()) + bm_at(model, gc, bm_grid_rows())) == gend {
+                            crate::port::cells_set(lasts, gc, 1);
+                        }
+                    }
+                }
+                gk += 1;
             }
         }
         // D1414: A SINGLE-LINE ROW's items are all on its first and
@@ -868,7 +966,9 @@ pub fn rd_propagate_breaks(boxes: &mut crate::port::Cells, kids: &mut crate::por
             }
         }
         if bx_at(boxes, b, bf_inner()) == it_grid() {
-            reorders = 1;
+            if rd_pr_grid_end(boxes, kids, facts, model, b) < 0 {
+                reorders = 1;
+            }
         }
         crate::port::cells_push(arena, pp);
         crate::port::cells_push(arena, bl_break_at(brk, b, bl_before()));

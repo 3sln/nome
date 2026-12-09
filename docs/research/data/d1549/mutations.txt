@@ -1,0 +1,27 @@
+D1549/D1550 mutants (scratch mutate.py: each baked into kin, emitted, the vis probe rebuilt and every fixture of
+data/d1549/chrome.txt compared with the unmutated tree; RED = a fixture's colour runs changed; the engine rows are
+those fixtures' bodies). M1 no forced-row split; M2 only the window's first row; M3 the split row not filled to the
+room; M4 the rows before it not offset; M5 bl-forced-within's grid clause off; M6 no second propagation
+(rd-grid-breaks never pending); M7 a placed grid still exempt from propagation; M8 last-row items not the grid's last;
+M9 the first row by document order; M10 the pending check blind to a last-row break-after.
+M3 SURVIVED (three runs): EQUIVALENT -- D1542's fill (bl-container-fill) grows a stopped grid's last row to the room
+whatever size the split gave it (the unclipped fixture R_h10 is the same either way); kept for symmetry with D1296's
+later-row split. M4 SURVIVED until the unclipped row R_h10 (the split row's overflow past the page) was added, then
+RED. Final: 9 of 10 RED, 1 equivalent.
+
+M1 RED n5 | g1 | g2 | g3 | g5 | g7 | g8 | g13 | g14 | h1 | h2 | h5 | h6 | h3p | w5
+M2 RED g14 | h1
+M3 SURVIVED
+M4 SURVIVED
+M5 RED p3 | p4 | s5 | s6
+M6 RED h7 | g7d | g7e | g7f | g7b | p1 | p2 | p7
+M7 RED h7 | g7d | g7e | g7f | g7b | p1 | p2 | p7
+M8 RED h7 | g7f | g7b | p7
+M9 RED p2
+M10 RED h7 | g7f | g7b | p7
+--- h8, h9 added
+M3 SURVIVED
+M4 SURVIVED
+--- R_h10 (unclipped) added
+M3 SURVIVED
+M4 RED R_h10

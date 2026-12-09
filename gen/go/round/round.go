@@ -798,6 +798,85 @@ func rdPrFlex(boxes *port.Cells, model *port.Cells, b int32) int32 {
 	return 1
 }
 
+func rdPrForces(v int32) int32 {
+	if breaks.BkForces(v, breaks.BkTypePage()) == 1 {
+		return 1
+	}
+	if breaks.BkForces(v, breaks.BkTypeColumn()) == 1 {
+		return 1
+	}
+	return 0
+}
+
+func rdPrGridEnd(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, b int32) int32 {
+	// A placed grid's last item row line (the end of its last row
+	// holding an in-flow item), or -1 where `b` is no placed grid.
+	if boxtree.BxAt(boxes, b, boxtree.BfInner()) != display.ItGrid() {
+		return -1
+	}
+	if (blocklayout.BmAt(model, b, blocklayout.BmGridFlow()) & 4) != 4 {
+		return -1
+	}
+	var n int32 = boxtree.BxCount(boxes)
+	var nk int32 = boxtree.BxAt(boxes, b, boxtree.BfCount())
+	var end int32 = 0
+	var k int32 = 0
+	for k < nk {
+		var c int32 = boxtree.BxKid(boxes, kids, b, k)
+		if (c >= 0) && (c < n) {
+			if rdPrTakes(boxes, facts, c) == 1 {
+				var e int32 = blocklayout.BmAt(model, c, blocklayout.BmGridRow()) + blocklayout.BmAt(model, c, blocklayout.BmGridRows())
+				if e > end {
+					end = e
+				}
+			}
+		}
+		k += 1
+	}
+	return end
+}
+
+func RdGridBreaks(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells) int32 {
+	// D1550: whether a placed grid's item in its first row forces a
+	// break before it, or one in its last row after it, that the grid
+	// does not have yet -- the round's cue to propagate again.
+	var n int32 = boxtree.BxCount(boxes)
+	var b int32 = 0
+	for b < n {
+		var end int32 = rdPrGridEnd(boxes, kids, facts, model, b)
+		if end > 0 {
+			var nk int32 = boxtree.BxAt(boxes, b, boxtree.BfCount())
+			var gb int32 = blocklayout.BlBreakAt(brk, b, blocklayout.BlBefore())
+			var ga int32 = blocklayout.BlBreakAt(brk, b, blocklayout.BlAfter())
+			var k int32 = 0
+			for k < nk {
+				var c int32 = boxtree.BxKid(boxes, kids, b, k)
+				if (c >= 0) && (c < n) {
+					if rdPrTakes(boxes, facts, c) == 1 {
+						if blocklayout.BmAt(model, c, blocklayout.BmGridRow()) == 0 {
+							if rdPrForces(blocklayout.BlBreakAt(brk, c, blocklayout.BlBefore())) == 1 {
+								if rdPrForces(gb) == 0 {
+									return 1
+								}
+							}
+						}
+						if (blocklayout.BmAt(model, c, blocklayout.BmGridRow()) + blocklayout.BmAt(model, c, blocklayout.BmGridRows())) == end {
+							if rdPrForces(blocklayout.BlBreakAt(brk, c, blocklayout.BlAfter())) == 1 {
+								if rdPrForces(ga) == 0 {
+									return 1
+								}
+							}
+						}
+					}
+				}
+				k += 1
+			}
+		}
+		b += 1
+	}
+	return 0
+}
+
 func RdPropagateBreaks(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, root int32, blank *port.Cells, brk *port.Cells) int32 {
 	brkV := brk.V
 	var n int32 = boxtree.BxCount(boxes)
@@ -868,18 +947,40 @@ func RdPropagateBreaks(boxes *port.Cells, kids *port.Cells, facts *port.Cells, m
 		// D1209: blank white-space blocks are no siblings, so the
 		// edge child they hide is first or last, and the break value
 		// it carries out is no longer a break before or after them.
-		if lo >= 0 {
-			port.CellsSet(firsts, lo, 1)
-			if lead == 1 {
-				port.CellsPush(moot, lo)
-				port.CellsPush(moot, 0)
+		if rdPrGridEnd(boxes, kids, facts, model, b) < 0 {
+			if lo >= 0 {
+				port.CellsSet(firsts, lo, 1)
+				if lead == 1 {
+					port.CellsPush(moot, lo)
+					port.CellsPush(moot, 0)
+				}
+			}
+			if hi >= 0 {
+				port.CellsSet(lasts, hi, 1)
+				if trail == 1 {
+					port.CellsPush(moot, hi)
+					port.CellsPush(moot, 1)
+				}
 			}
 		}
-		if hi >= 0 {
-			port.CellsSet(lasts, hi, 1)
-			if trail == 1 {
-				port.CellsPush(moot, hi)
-				port.CellsPush(moot, 1)
+		// D1550: A PLACED GRID's items in its first row are its first,
+		// those in its last row its last (css-grid-2 13).
+		var gend int32 = rdPrGridEnd(boxes, kids, facts, model, b)
+		if gend > 0 {
+			var gk int32 = 0
+			for gk < nk {
+				var gc int32 = boxtree.BxKid(boxes, kids, b, gk)
+				if (gc >= 0) && (gc < n) {
+					if rdPrTakes(boxes, facts, gc) == 1 {
+						if blocklayout.BmAt(model, gc, blocklayout.BmGridRow()) == 0 {
+							port.CellsSet(firsts, gc, 1)
+						}
+						if (blocklayout.BmAt(model, gc, blocklayout.BmGridRow()) + blocklayout.BmAt(model, gc, blocklayout.BmGridRows())) == gend {
+							port.CellsSet(lasts, gc, 1)
+						}
+					}
+				}
+				gk += 1
 			}
 		}
 		// D1414: A SINGLE-LINE ROW's items are all on its first and
@@ -927,7 +1028,9 @@ func RdPropagateBreaks(boxes *port.Cells, kids *port.Cells, facts *port.Cells, m
 			}
 		}
 		if boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItGrid() {
-			reorders = 1
+			if rdPrGridEnd(boxes, kids, facts, model, b) < 0 {
+				reorders = 1
+			}
 		}
 		port.CellsPush(arena, pp)
 		port.CellsPush(arena, blocklayout.BlBreakAt(brk, b, blocklayout.BlBefore()))

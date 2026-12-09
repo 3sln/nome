@@ -2611,6 +2611,16 @@ pub(crate) fn bl_forced_within(boxes: &mut crate::port::Cells, kids: &mut crate:
                 return 1;
             }
         }
+        // D1550: A GRID's items break between ROWS (css-grid-2 13),
+        // not between siblings in document order: an item placed
+        // below its first sibling had its `break-before` read
+        // nowhere. Any item's forced value sends the grid to the
+        // room, where its window finds the row line.
+        if bx_at(boxes, r#box, bf_inner()) == it_grid() {
+            if (bk_forces(bl_break_at(brk, kid, bl_before()), kind) == 1) || (bk_forces(bl_break_at(brk, kid, bl_after()), kind) == 1) {
+                return 1;
+            }
+        }
         if bl_forced_within(boxes, kids, brk, kid, kind) == 1 {
             return 1;
         }
@@ -7756,6 +7766,29 @@ pub(crate) fn bl_grid_single(kidbuf: &mut crate::port::Cells, kmark: i32, count:
     }
     return 1;
 }
+pub(crate) fn bl_grid_forced_row(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, brk: &mut crate::port::Cells, kidbuf: &mut crate::port::Cells, kmark: i32, count: i32, frags: &mut crate::port::Cells, model: &mut crate::port::Cells, r#box: i32, r0: i32, stop: i32) -> i32 {
+    // The first row in [`r0`, `stop`) of its own whose item holds a
+    // forced break inside it, else -1.
+    let mut best: i32 = -1;
+    let mut gq: i32 = 0;
+    while gq < count {
+        let gf: i32 = crate::port::cells_at(kidbuf, kmark + (gq * 3));
+        let gk: i32 = fr_at(frags, gf, ff_box());
+        let grow: i32 = bl_grid_cell(model, r#box, gk, bm_grid_row());
+        let grows: i32 = bl_grid_cell(model, r#box, gk, bm_grid_rows());
+        if ((grow >= r0) && (grow < stop)) && (grows == 1) {
+            if (best < 0) || (grow < best) {
+                if bl_inner_forced(boxes, kids, facts, brk, gk, 0) == 1 {
+                    if bl_grid_single(kidbuf, kmark, count, frags, model, r#box, grow) == 1 {
+                        best = grow;
+                    }
+                }
+            }
+        }
+        gq += 1;
+    }
+    return best;
+}
 pub(crate) fn bl_grid_split(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, row: i32, inner: i32, room: i32, inside: i32, wantcut: i32, mode: i32, dir: i32) -> i32 {
     // Lay `row`'s items out against `room` (`bl-row-item`) to size the
     // row, and drop them: the window lays them out again, pure, so
@@ -8868,6 +8901,31 @@ pub(crate) fn bl_grid_run(mut frags: &mut crate::port::Cells, mut links: &mut cr
             }
         }
         stop = bl_grid_forced_stop(stop, r0, kidbuf, fbase, count, bl_break_at(brk, r#box, bl_inside()), bk_type_page());
+        // D1549: A ROW OF THE WINDOW WHOSE ITEM HOLDS A FORCED BREAK
+        // inside it is split there (`bl-grid-forced-row`), the rows
+        // after it the next fragment's.
+        if (gsplit < 0) && ((gcarry == 0) && (pageroom != lu_none())) {
+            let gfr: i32 = bl_grid_forced_row(boxes, kids, facts, brk, kidbuf, kmark, count, frags, model, r#box, r0, stop);
+            if gfr >= 0 {
+                let mut gfoff: i32 = 0;
+                let mut gfq: i32 = r0;
+                while gfq < gfr {
+                    gfoff += crate::port::cells_at(cands, gfq) + rgap;
+                    gfq += 1;
+                }
+                if (rowroom - gfoff) > 0 {
+                    let gfans: i32 = bl_grid_split(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, gfr, inner, rowroom - gfoff, 0, bl_grid_wantcut(0, gfr, nrows), mode, dir);
+                    gstopped = gfans % 2;
+                    if gstopped == 1 {
+                        crate::port::cells_set(cands, gfr, rowroom - gfoff);
+                    } else {
+                        crate::port::cells_set(cands, gfr, gfans / 2);
+                    }
+                    gsplit = gfr;
+                    stop = gfr + 1;
+                }
+            }
+        }
         // B1 (D1296): AND A ROW NO PAGE HOLDS STARTS HERE, below
         // the rows that fit, rather than leaving the rest of the
         // page empty -- where nothing forced the break before it.

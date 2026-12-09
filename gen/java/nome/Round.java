@@ -710,6 +710,82 @@ public final class Round {
         }
         return 1;
     }
+    public static int rdPrForces(int v) {
+        if (Breaks.bkForces(v, Breaks.bkTypePage()) == 1) {
+            return 1;
+        }
+        if (Breaks.bkForces(v, Breaks.bkTypeColumn()) == 1) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int rdPrGridEnd(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, int b) {
+        // A placed grid's last item row line (the end of its last row
+        // holding an in-flow item), or -1 where `b` is no placed grid.
+        if (Boxtree.bxAt(boxes, b, Boxtree.bfInner()) != Display.itGrid()) {
+            return -1;
+        }
+        if ((Blocklayout.bmAt(model, b, Blocklayout.bmGridFlow()) & 4) != 4) {
+            return -1;
+        }
+        int n = Boxtree.bxCount(boxes);
+        int nk = Boxtree.bxAt(boxes, b, Boxtree.bfCount());
+        int end = 0;
+        int k = 0;
+        while (k < nk) {
+            int c = Boxtree.bxKid(boxes, kids, b, k);
+            if ((c >= 0) && (c < n)) {
+                if (rdPrTakes(boxes, facts, c) == 1) {
+                    int e = Blocklayout.bmAt(model, c, Blocklayout.bmGridRow()) + Blocklayout.bmAt(model, c, Blocklayout.bmGridRows());
+                    if (e > end) {
+                        end = e;
+                    }
+                }
+            }
+            k += 1;
+        }
+        return end;
+    }
+    public static int rdGridBreaks(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk) {
+        // D1550: whether a placed grid's item in its first row forces a
+        // break before it, or one in its last row after it, that the grid
+        // does not have yet -- the round's cue to propagate again.
+        int n = Boxtree.bxCount(boxes);
+        int b = 0;
+        while (b < n) {
+            int end = rdPrGridEnd(boxes, kids, facts, model, b);
+            if (end > 0) {
+                int nk = Boxtree.bxAt(boxes, b, Boxtree.bfCount());
+                int gb = Blocklayout.blBreakAt(brk, b, Blocklayout.blBefore());
+                int ga = Blocklayout.blBreakAt(brk, b, Blocklayout.blAfter());
+                int k = 0;
+                while (k < nk) {
+                    int c = Boxtree.bxKid(boxes, kids, b, k);
+                    if ((c >= 0) && (c < n)) {
+                        if (rdPrTakes(boxes, facts, c) == 1) {
+                            if (Blocklayout.bmAt(model, c, Blocklayout.bmGridRow()) == 0) {
+                                if (rdPrForces(Blocklayout.blBreakAt(brk, c, Blocklayout.blBefore())) == 1) {
+                                    if (rdPrForces(gb) == 0) {
+                                        return 1;
+                                    }
+                                }
+                            }
+                            if ((Blocklayout.bmAt(model, c, Blocklayout.bmGridRow()) + Blocklayout.bmAt(model, c, Blocklayout.bmGridRows())) == end) {
+                                if (rdPrForces(Blocklayout.blBreakAt(brk, c, Blocklayout.blAfter())) == 1) {
+                                    if (rdPrForces(ga) == 0) {
+                                        return 1;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    k += 1;
+                }
+            }
+            b += 1;
+        }
+        return 0;
+    }
     public static int rdPropagateBreaks(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, int root, nome.Port.Cells blank, nome.Port.Cells brk) {
         int n = Boxtree.bxCount(boxes);
         nome.Port.Cells order = nome.Port.newCells();
@@ -779,18 +855,40 @@ public final class Round {
             // D1209: blank white-space blocks are no siblings, so the
             // edge child they hide is first or last, and the break value
             // it carries out is no longer a break before or after them.
-            if (lo >= 0) {
-                nome.Port.cellsSet(firsts, lo, 1);
-                if (lead == 1) {
-                    nome.Port.cellsPush(moot, lo);
-                    nome.Port.cellsPush(moot, 0);
+            if (rdPrGridEnd(boxes, kids, facts, model, b) < 0) {
+                if (lo >= 0) {
+                    nome.Port.cellsSet(firsts, lo, 1);
+                    if (lead == 1) {
+                        nome.Port.cellsPush(moot, lo);
+                        nome.Port.cellsPush(moot, 0);
+                    }
+                }
+                if (hi >= 0) {
+                    nome.Port.cellsSet(lasts, hi, 1);
+                    if (trail == 1) {
+                        nome.Port.cellsPush(moot, hi);
+                        nome.Port.cellsPush(moot, 1);
+                    }
                 }
             }
-            if (hi >= 0) {
-                nome.Port.cellsSet(lasts, hi, 1);
-                if (trail == 1) {
-                    nome.Port.cellsPush(moot, hi);
-                    nome.Port.cellsPush(moot, 1);
+            // D1550: A PLACED GRID's items in its first row are its first,
+            // those in its last row its last (css-grid-2 13).
+            int gend = rdPrGridEnd(boxes, kids, facts, model, b);
+            if (gend > 0) {
+                int gk = 0;
+                while (gk < nk) {
+                    int gc = Boxtree.bxKid(boxes, kids, b, gk);
+                    if ((gc >= 0) && (gc < n)) {
+                        if (rdPrTakes(boxes, facts, gc) == 1) {
+                            if (Blocklayout.bmAt(model, gc, Blocklayout.bmGridRow()) == 0) {
+                                nome.Port.cellsSet(firsts, gc, 1);
+                            }
+                            if ((Blocklayout.bmAt(model, gc, Blocklayout.bmGridRow()) + Blocklayout.bmAt(model, gc, Blocklayout.bmGridRows())) == gend) {
+                                nome.Port.cellsSet(lasts, gc, 1);
+                            }
+                        }
+                    }
+                    gk += 1;
                 }
             }
             // D1414: A SINGLE-LINE ROW's items are all on its first and
@@ -838,7 +936,9 @@ public final class Round {
                 }
             }
             if (Boxtree.bxAt(boxes, b, Boxtree.bfInner()) == Display.itGrid()) {
-                reorders = 1;
+                if (rdPrGridEnd(boxes, kids, facts, model, b) < 0) {
+                    reorders = 1;
+                }
             }
             nome.Port.cellsPush(arena, pp);
             nome.Port.cellsPush(arena, Blocklayout.blBreakAt(brk, b, Blocklayout.blBefore()));

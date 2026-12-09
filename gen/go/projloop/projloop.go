@@ -1764,6 +1764,14 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		var legends int32 = formlayout.FlResolve(boxes, kids, nodes, text, t, rows, lens, intr, model, broot, inline, dir)
 		var shrunk int32 = round.RdShrinkInlineBlocks(model, boxes, kids, facts, intr, port.NewCells(), broot, inline, dir)
 		var absw int32 = pjAbsWidths(model, boxes, kids, intr, pfixed, pabs, pposn, broot, inline, dir)
+		// D1550: A PLACED GRID's first-row items' forced `break-before`
+		// and last-row items' `break-after` are the grid's (css-grid-2
+		// 13): the propagation runs again once, where one is pending.
+		if round.RdGridBreaks(boxes, kids, facts, model, brk) == 1 {
+			var gblank *port.Cells = port.NewCells()
+			layoutbreak.LbBlankBlocks(boxes, kids, nodes, text, t, rows, gblank)
+			round.RdPropagateBreaks(boxes, kids, facts, model, broot, gblank, brk)
+		}
 		if flow == 1 {
 			tracks = (flexed + gridded) + gridflexed
 		}

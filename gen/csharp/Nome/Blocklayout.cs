@@ -2590,6 +2590,16 @@ public static class Blocklayout {
                     return 1;
                 }
             }
+            // D1550: A GRID's items break between ROWS (css-grid-2 13),
+            // not between siblings in document order: an item placed
+            // below its first sibling had its `break-before` read
+            // nowhere. Any item's forced value sends the grid to the
+            // room, where its window finds the row line.
+            if (Boxtree.BxAt(boxes, box, Boxtree.BfInner()) == Display.ItGrid()) {
+                if ((Breaks.BkForces(BlBreakAt(brk, kid, BlBefore()), kind) == 1) || (Breaks.BkForces(BlBreakAt(brk, kid, BlAfter()), kind) == 1)) {
+                    return 1;
+                }
+            }
             if (BlForcedWithin(boxes, kids, brk, kid, kind) == 1) {
                 return 1;
             }
@@ -7735,6 +7745,29 @@ public static class Blocklayout {
         }
         return 1;
     }
+    internal static int BlGridForcedRow(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells brk, nome.Port.Cells kidbuf, int kmark, int count, nome.Port.Cells frags, nome.Port.Cells model, int box, int r0, int stop) {
+        // The first row in [`r0`, `stop`) of its own whose item holds a
+        // forced break inside it, else -1.
+        int best = -1;
+        int gq = 0;
+        while (gq < count) {
+            int gf = nome.Port.CellsAt(kidbuf, kmark + (gq * 3));
+            int gk = Fragment.FrAt(frags, gf, Fragment.FfBox());
+            int grow = BlGridCell(model, box, gk, BmGridRow());
+            int grows = BlGridCell(model, box, gk, BmGridRows());
+            if (((grow >= r0) && (grow < stop)) && (grows == 1)) {
+                if ((best < 0) || (grow < best)) {
+                    if (BlInnerForced(boxes, kids, facts, brk, gk, 0) == 1) {
+                        if (BlGridSingle(kidbuf, kmark, count, frags, model, box, grow) == 1) {
+                            best = grow;
+                        }
+                    }
+                }
+            }
+            gq += 1;
+        }
+        return best;
+    }
     internal static int BlGridSplit(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int row, int inner, int room, int inside, int wantcut, int mode, int dir) {
         // Lay `row`'s items out against `room` (`bl-row-item`) to size the
         // row, and drop them: the window lays them out again, pure, so
@@ -8847,6 +8880,31 @@ public static class Blocklayout {
                 }
             }
             stop = BlGridForcedStop(stop, r0, kidbuf, fbase, count, BlBreakAt(brk, box, BlInside()), Breaks.BkTypePage());
+            // D1549: A ROW OF THE WINDOW WHOSE ITEM HOLDS A FORCED BREAK
+            // inside it is split there (`bl-grid-forced-row`), the rows
+            // after it the next fragment's.
+            if ((gsplit < 0) && ((gcarry == 0) && (pageroom != Lu.LuNone()))) {
+                int gfr = BlGridForcedRow(boxes, kids, facts, brk, kidbuf, kmark, count, frags, model, box, r0, stop);
+                if (gfr >= 0) {
+                    int gfoff = 0;
+                    int gfq = r0;
+                    while (gfq < gfr) {
+                        gfoff += nome.Port.CellsAt(cands, gfq) + rgap;
+                        gfq += 1;
+                    }
+                    if ((rowroom - gfoff) > 0) {
+                        int gfans = BlGridSplit(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, gfr, inner, rowroom - gfoff, 0, BlGridWantcut(0, gfr, nrows), mode, dir);
+                        gstopped = gfans % 2;
+                        if (gstopped == 1) {
+                            nome.Port.CellsSet(cands, gfr, rowroom - gfoff);
+                        } else {
+                            nome.Port.CellsSet(cands, gfr, gfans / 2);
+                        }
+                        gsplit = gfr;
+                        stop = gfr + 1;
+                    }
+                }
+            }
             // B1 (D1296): AND A ROW NO PAGE HOLDS STARTS HERE, below
             // the rows that fit, rather than leaving the rest of the
             // page empty -- where nothing forced the break before it.

@@ -211,6 +211,15 @@
   {:test "css/css-break/flexbox/multi-line-row-flex-fragmentation-082a-print.html",
    :suite "css-break",
    :expect "pass"}
+  {:test "css/css-break/flexbox/multi-line-row-flex-fragmentation-082b-print.html",
+   :suite "css-break",
+   :expect "pass"}
+  {:test "css/css-break/flexbox/multi-line-row-flex-fragmentation-082c-print.html",
+   :suite "css-break",
+   :expect "pass"}
+  {:test "css/css-break/flexbox/multi-line-row-flex-fragmentation-082d-print.html",
+   :suite "css-break",
+   :expect "pass"}
   {:test "css/css-break/overflowing-block-print.html",
    :suite "css-break",
    :expect "fail",
@@ -1345,6 +1354,12 @@
   "1d8c569224435f50622dcfd24cf6bc1308c25f0fcfca09d58ccbc6a79228818b",
   "css/css-break/flexbox/multi-line-row-flex-fragmentation-082a-print.html"
   "e7acbc8ab442c250e7b76ae0a0430d8709ca57f6bf8fea17f3b7b1b9dc3d5f3f",
+  "css/css-break/flexbox/multi-line-row-flex-fragmentation-082b-print.html"
+  "01177c569dc3984a2e964583789a51fd3167cdb468efb1c545881df27d078190",
+  "css/css-break/flexbox/multi-line-row-flex-fragmentation-082c-print.html"
+  "31971ecee3214c5deb6d3f4f5e6a74bb4a05df25b52f2420f30737c0b584933c",
+  "css/css-break/flexbox/multi-line-row-flex-fragmentation-082d-print.html"
+  "ad3bbc9e9d568f6228c0f586fc50a4fccb6478598c72b81aec5a5ae2f16b0a62",
   "css/css-break/flexbox/single-line-column-flex-fragmentation-065-print-ref.html"
   "52c1e398ac8138372bdfbad1afd306c15201809e2eba275febfb660e9923d611",
   "css/css-break/flexbox/single-line-column-flex-fragmentation-065-print.html"

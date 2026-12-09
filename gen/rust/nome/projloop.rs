@@ -1671,6 +1671,14 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         let legends: i32 = fl_resolve(boxes, kids, nodes, text, t, rows, lens, intr, model, broot, inline, dir);
         let shrunk: i32 = rd_shrink_inline_blocks(model, boxes, kids, facts, intr, &mut crate::port::Cells::new(), broot, inline, dir);
         let absw: i32 = pj_abs_widths(model, boxes, kids, intr, pfixed, pabs, pposn, broot, inline, dir);
+        // D1550: A PLACED GRID's first-row items' forced `break-before`
+        // and last-row items' `break-after` are the grid's (css-grid-2
+        // 13): the propagation runs again once, where one is pending.
+        if rd_grid_breaks(boxes, kids, facts, model, brk) == 1 {
+            let gblank: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            lb_blank_blocks(boxes, kids, nodes, text, t, rows, gblank);
+            rd_propagate_breaks(boxes, kids, facts, model, broot, gblank, brk);
+        }
         if flow == 1 {
             tracks = (flexed + gridded) + gridflexed;
         }

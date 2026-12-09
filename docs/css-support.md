@@ -20,7 +20,7 @@ The counts below derive from committed expectations, not a new WPT run.
 | WPT suite | Expected matches / executed | Skipped |
 | --- | ---: | ---: |
 | css-backgrounds | 1 / 2 | 0 |
-| css-break | 14 / 16 | 0 |
+| css-break | 17 / 19 | 0 |
 | css-color | 2 / 2 | 0 |
 | css-contain | 41 / 61 | 0 |
 | css-counter-styles | 2 / 2 | 0 |

@@ -2727,7 +2727,19 @@ column's first item's `break-before` and last item's `break-after`, every
 item's of a single-line row (all are on its first and last line), and a
 wrapping row's first item's `break-before` and last item's `break-after`
 are its own (css-break-3 §3.1.1's propagation), so they break before or
-after it; a `column-reverse` and a `wrap-reverse` row stay exempt. A
+after it; a `column-reverse` and a `wrap-reverse` row stay exempt. A GRID
+ITEM THAT FITS BUT HOLDS A FORCED BREAK INSIDE splits its row as a flex
+row's does (D1549): the first row of the window of its own (no item spans
+into or out of it) whose item holds one is laid out as the parallel flows of
+a row no page holds (D1296), every item against the room below the row's
+top, the row filling the room and the rows after it the next fragment's; a
+row a spanning item crosses stays whole. BREAK PROPAGATION INTO A GRID
+(css-grid-2 §13, D1550): an item's `break-before` is its row's and its
+`break-after` its last row's, read in row order, not document order (the
+parent looks for them in any item, `bl-forced-within`); the first row's
+items' `break-before` and the last row's `break-after` are the grid's own,
+carried on outwards (§3.1.1) -- grids are placed only in the round, so the
+propagation runs again once they are (`rd-grid-breaks`). A
 `column-reverse` container is cut the same way in visual order -- the
 unfragmented picture cut where the page ends, its continuation laying out
 the children up to the cut one, its visually first item (its last child)

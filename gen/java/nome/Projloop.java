@@ -1626,6 +1626,14 @@ public final class Projloop {
             int legends = Formlayout.flResolve(boxes, kids, nodes, text, t, rows, lens, intr, model, broot, inline, dir);
             int shrunk = Round.rdShrinkInlineBlocks(model, boxes, kids, facts, intr, nome.Port.newCells(), broot, inline, dir);
             int absw = pjAbsWidths(model, boxes, kids, intr, pfixed, pabs, pposn, broot, inline, dir);
+            // D1550: A PLACED GRID's first-row items' forced `break-before`
+            // and last-row items' `break-after` are the grid's (css-grid-2
+            // 13): the propagation runs again once, where one is pending.
+            if (Round.rdGridBreaks(boxes, kids, facts, model, brk) == 1) {
+                nome.Port.Cells gblank = nome.Port.newCells();
+                Layoutbreak.lbBlankBlocks(boxes, kids, nodes, text, t, rows, gblank);
+                Round.rdPropagateBreaks(boxes, kids, facts, model, broot, gblank, brk);
+            }
             if (flow == 1) {
                 tracks = (flexed + gridded) + gridflexed;
             }

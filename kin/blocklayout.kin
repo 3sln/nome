@@ -2744,6 +2744,15 @@
               (if (== (bl-forced brk box (bx-kid boxes kids box (- k 1)) kid kind)
                       1)
                 (return 1)))
+            (comment "D1550: A GRID's items break between ROWS (css-grid-2 13),")
+            (comment "not between siblings in document order: an item placed")
+            (comment "below its first sibling had its `break-before` read")
+            (comment "nowhere. Any item's forced value sends the grid to the")
+            (comment "room, where its window finds the row line.")
+            (if (== (bx-at boxes box (bf-inner)) (it-grid))
+              (if (or (== (bk-forces (bl-break-at brk kid (bl-before)) kind) 1)
+                      (== (bk-forces (bl-break-at brk kid (bl-after)) kind) 1))
+                (return 1)))
             (if (== (bl-forced-within boxes kids brk kid kind) 1)
               (return 1)))
           (set k (+ k 1))))
@@ -7918,6 +7927,35 @@
           (set gq (+ gq 1))))
     (return 1)))
 
+;; D1549 (B25 leftovers (4)): A FORCED BREAK INSIDE AN ITEM OF A GRID THAT
+;; FITS (css-break-3 2.1 and 3.1, css-grid-2 13). A grid's items are laid out
+;; unbounded and a row is split into parallel flows only where no page holds
+;; it (D1296), so a forced break inside an item of a grid the page held -- a
+;; block's, a nested flex row's or grid's -- was never taken, and the content
+;; after it stayed on the page. As D1449's flex row: the first row of the
+;; window, of its own (no item spans into or out of it), that holds an item
+;; with a forced break inside it (`bl-inner-forced`) is split as one too tall,
+;; every item laid out against the room below the row's top.
+(defn ^I32 bl-grid-forced-row [^Cells boxes ^Cells kids ^Cells facts ^Cells brk
+                               ^Cells kidbuf ^I32 kmark ^I32 count ^Cells frags
+                               ^Cells model ^I32 box ^I32 r0 ^I32 stop]
+  (comment "The first row in [`r0`, `stop`) of its own whose item holds a")
+  (comment "forced break inside it, else -1.")
+  (let [^:mut ^I32 best -1
+        ^:mut ^I32 gq 0]
+    (while (< gq count)
+      (do (let [^I32 gf (cells-at kidbuf (+ kmark (* gq 3)))
+                ^I32 gk (fr-at frags gf (ff-box))
+                ^I32 grow (bl-grid-cell model box gk (bm-grid-row))
+                ^I32 grows (bl-grid-cell model box gk (bm-grid-rows))]
+            (if (and (and (>= grow r0) (< grow stop)) (== grows 1))
+              (if (or (< best 0) (< grow best))
+                (if (== (bl-inner-forced boxes kids facts brk gk 0) 1)
+                  (if (== (bl-grid-single kidbuf kmark count frags model box grow) 1)
+                    (set best grow))))))
+          (set gq (+ gq 1))))
+    (return best)))
+
 (defn ^I32 bl-grid-split [^:mut ^Cells frags ^:mut ^Cells links
                           ^:mut ^Cells results ^:mut ^Cells struts
                           ^:mut ^Cells kidbuf
@@ -8985,6 +9023,32 @@
             (set stop (bl-grid-forced-stop stop r0 kidbuf fbase count
                                            (bl-break-at brk box (bl-inside))
                                            (bk-type-page)))
+            (comment "D1549: A ROW OF THE WINDOW WHOSE ITEM HOLDS A FORCED BREAK")
+            (comment "inside it is split there (`bl-grid-forced-row`), the rows")
+            (comment "after it the next fragment's.")
+            (if (and (< gsplit 0) (and (== gcarry 0) (!= pageroom (lu-none))))
+              (let [^I32 gfr (bl-grid-forced-row boxes kids facts brk kidbuf kmark
+                                                 count frags model box r0 stop)]
+                (if (>= gfr 0)
+                  (let [^:mut ^I32 gfoff 0
+                        ^:mut ^I32 gfq r0]
+                    (while (< gfq gfr)
+                      (do (set gfoff (+ gfoff (+ (cells-at cands gfq) rgap)))
+                          (set gfq (+ gfq 1))))
+                    (if (> (- rowroom gfoff) 0)
+                      (let [^I32 gfans (bl-grid-split frags links results struts
+                                                      kidbuf boxes kids facts cands
+                                                      model flts brk lines tokens
+                                                      intr heights box gfr inner
+                                                      (- rowroom gfoff) 0
+                                                      (bl-grid-wantcut 0 gfr nrows)
+                                                      mode dir)]
+                        (set gstopped (rem gfans 2))
+                        (if (== gstopped 1)
+                          (cells-set cands gfr (- rowroom gfoff))
+                          (cells-set cands gfr (quot gfans 2)))
+                        (set gsplit gfr)
+                        (set stop (+ gfr 1))))))))
             (comment "B1 (D1296): AND A ROW NO PAGE HOLDS STARTS HERE, below")
             (comment "the rows that fit, rather than leaving the rest of the")
             (comment "page empty -- where nothing forced the break before it.")
