@@ -2563,9 +2563,20 @@ before it, as long as a child before it took room on this fragment; a
 paragraph's own lines take the last legal count that leaves the edge room. A
 continuation with no earlier point ends past its last child and its end edge
 goes alone to the next fragmentainer; otherwise the box finishes too tall and
-its parent moves it whole, as before. Only an `auto` height with no minimum,
-not a cloned box. B1 slices no block or flex continuation (its slice would be
-laid out again from its first child): only a table's or a grid's.
+its parent moves it whole, as before. Only an `auto` height with no minimum
+-- or one whose content has reached its minimum (D1545) -- not a cloned box.
+B1 slices no block or flex continuation (its slice would be laid out again
+from its first child): only a table's or a grid's. A FLEX OR GRID CONTAINER
+refuses the same finish in its own algorithm (D1545): a column breaks inside
+its last item that took room at its last legal point where the edge fits
+(`bl-col-end`), else before it where an item before it took room; a grid's
+window ends inside its last row where each item there that passes the room
+left can break legally (a D1296 split, its items laid out again against the
+room less the edge), else at the last legal row line where the edge fits; a
+wrapping row's window ends at the last such line. A continuation with no
+earlier point ends past its last item, row or line (`bl-end-only-token`) and
+its next fragment holds its end edge alone (`bl-end-only`); a fresh one is its
+parent's to move whole or slice.
 
 **And the root's margins apply inside the page area** (css-page-3 §3.3, CSS
 2.1 §8.3, D1385). The page fragment is the root's: it is placed at its
@@ -2767,8 +2778,14 @@ the last page of a box from its parent up to the root that clips overflow,
 whose fragment on each page the copy there shows through (D1503; the root's
 and a propagated `body`'s `overflow` is the viewport's, which is the page,
 and clips nothing; css-overflow-3 3.3), and not where the block is inside
-a multicol container, whose columns are its fragmentainers. A containing
-block inside a sliced box (an `overflow: hidden` box or a `nowrap` flex row
+a multicol container, whose columns are its fragmentainers. One placed
+ABOVE its page goes up the same way to the foot of the page before, whole
+rooms up (D1546: a W3C spec's closed `details`, zero tall at a page's top,
+its summary `bottom: 0` in a top margin the break truncated), shown through
+a clipping ancestor's fragment on that page as below, and no further up than
+every clipping ancestor's first page (`rd-abs-clip-first`; before it the
+ancestor shows nothing); above the first page there is none. A
+containing block inside a sliced box (an `overflow: hidden` box or a `nowrap` flex row
 taller than its page) is laid out whole once a page the slice crosses; those
 copies are one box, not fragments, so the box is positioned against the
 first and walked on from there (D1514; the copies were summed and walked as

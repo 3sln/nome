@@ -7242,6 +7242,41 @@ public final class Round {
         }
         return limit;
     }
+    public static int rdAbsClipFirst(nome.Port.Cells parents, nome.Port.Cells oclip, nome.Port.Cells flow, int box) {
+        // D1546: the first page every box from `box`'s parent to the root
+        // that clips overflow is on -- the latest such first page -- or 0
+        // where none clips; past every page where one has no placement in
+        // the flow (nothing goes up). An
+        // absolute box above its page goes no further up than that: before
+        // it the clipping ancestor has no fragment to show it through.
+        int nf = rdFpCount(flow);
+        int floor = 0;
+        int at = nome.Port.cellsAt(parents, box);
+        int steps = 0;
+        while ((at >= 0) && (steps < nome.Port.cellsLen(parents))) {
+            if ((at < nome.Port.cellsLen(oclip)) && (nome.Port.cellsAt(oclip, at) == 1)) {
+                int first = -1;
+                int r = 0;
+                while (r < nf) {
+                    if (rdFpAt(flow, r, rdFpBox()) == at) {
+                        if ((first < 0) || (rdFpAt(flow, r, rdFpPage()) < first)) {
+                            first = rdFpAt(flow, r, rdFpPage());
+                        }
+                    }
+                    r += 1;
+                }
+                if (first < 0) {
+                    return 1073741824;
+                }
+                if (first > floor) {
+                    floor = first;
+                }
+            }
+            at = nome.Port.cellsAt(parents, at);
+            steps += 1;
+        }
+        return floor;
+    }
     public static int rdAbsCbLim(nome.Port.Cells abs, nome.Port.Cells lims, int cb) {
         // D1503: the page limit of absolute box `cb`'s row in `lims`, -1
         // where it has none or no row yet (rows are filled in tree order,
@@ -7421,6 +7456,19 @@ public final class Round {
                     while ((y >= (top + rdAbsRoom(sizes, p, next))) && ((rdAbsRoom(sizes, p, next) > 0) && ((p < rdAbsCap()) && ((lim < 0) || (p < lim))))) {
                         top += rdAbsRoom(sizes, p, next);
                         p += 1;
+                    }
+                    if ((nested == 1) && (y < top)) {
+                        int ups = 0;
+                        int floor = rdAbsClipFirst(parents, oclip, flow, box);
+                        while ((y < top) && ((p > floor) && ((rdAbsRoom(sizes, p - 1, next) > 0) && (ups < rdAbsCap())))) {
+                            p -= 1;
+                            top -= rdAbsRoom(sizes, p, next);
+                            ups += 1;
+                        }
+                        if (top < 0) {
+                            nome.Port.cellsSet(placed, (row * rdFpStride()) + rdFpPage(), p);
+                            rdPlSetBlock(frags, placed, row, mode, Geom.gmWidth(avail, rdAbsRoom(sizes, p, next), mode), y - top);
+                        }
                     }
                     if (p > 0) {
                         nome.Port.cellsSet(placed, (row * rdFpStride()) + rdFpPage(), p);

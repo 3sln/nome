@@ -1,0 +1,21 @@
+D1545/D1546 inventory (kin/scripts/remote-gates --inventory --base main, run 48246571041; main 1b28e8ea vs this tree):
+1,799 inputs, 1,795 byte-identical, the four hosts agree on every PDF; 4 changed, all D1546 and correct.
+
+Each changed PDF rasterised before/after at 48 dpi (pdftoppm), pages compared by digest, words by pdftotext multiset:
+  test/firstletter/css-pseudo-4.html  39 -> 39 pages, pages 15 and 22 differ, words +2 "▸ TESTS"
+  test/logical/css-logical-1.html     33 -> 33 pages, page 16 differs,         words +1 "▸ TESTS"
+  test/multicol/css-multicol-1.html   36 -> 36 pages, page 16 differs,         words +1 "▸ TESTS"
+  test/selectors/selectors-4.html     84 -> 84 pages, pages 5 and 55 differ,   words +2 "▸ TESTS"
+K1 (D1546): on each differing page the only change is a closed WPT tests `details` summary ("▸ TESTS", grey, right-
+  aligned) now drawn at the page's foot. Its details is at the top of the next page (its 1em top margin truncated by
+  the break, css-break-3 5.2) and the summary, `position: absolute; bottom: 0` in that margin, was drawn above that
+  page and cut away; css-position-3 3.1's continuous flow and local headless Chrome put it at the foot of the page
+  before. No word lost, none moved; every other page raster-identical; page counts equal.
+
+D1545 changes no input: no corpus document has a flex column, a wrapping row or a grid whose items end within a
+page's room while its block-end edge passes it, nor a box with a minimum its content reached ending so.
+
+An intermediate tree (run 48242638547) also changed test/acceptance/htmlclipinput/values.html in bytes only (rasters
+and words identical): the probes' 500px ink boxes at `top: -200px` in a page-high `overflow: hidden` sheet were
+copied, invisible, onto the page before; `rd-abs-clip-first` (no further up than a clipping ancestor's first page)
+removed that, and the final run leaves the file byte-identical.

@@ -1,0 +1,204 @@
+{
+ "baseline": "1b28e8ea7649d4c4189b2aff5d6f7cc777346192",
+ "before": "1b28e8ea7649d4c4189b2aff5d6f7cc777346192",
+ "after": "c40d7b6d2e3826509c8b43f82ffd4a2376ac4677",
+ "hosts": [
+  "go",
+  "rust",
+  "java",
+  "csharp"
+ ],
+ "shards": {
+  "0": {
+   "file": "inventory-0.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "1": {
+   "file": "inventory-1.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "2": {
+   "file": "inventory-2.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "3": {
+   "file": "inventory-3.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "4": {
+   "file": "inventory-4.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "5": {
+   "file": "inventory-5.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "6": {
+   "file": "inventory-6.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "7": {
+   "file": "inventory-7.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "8": {
+   "file": "inventory-8.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "9": {
+   "file": "inventory-9.json",
+   "inputs": 56,
+   "identical": 55
+  },
+  "10": {
+   "file": "inventory-10.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "11": {
+   "file": "inventory-11.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "12": {
+   "file": "inventory-12.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "13": {
+   "file": "inventory-13.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "14": {
+   "file": "inventory-14.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "15": {
+   "file": "inventory-15.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "16": {
+   "file": "inventory-16.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "17": {
+   "file": "inventory-17.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "18": {
+   "file": "inventory-18.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "19": {
+   "file": "inventory-19.json",
+   "inputs": 56,
+   "identical": 55
+  },
+  "20": {
+   "file": "inventory-20.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "21": {
+   "file": "inventory-21.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "22": {
+   "file": "inventory-22.json",
+   "inputs": 56,
+   "identical": 55
+  },
+  "23": {
+   "file": "inventory-23.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "24": {
+   "file": "inventory-24.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "25": {
+   "file": "inventory-25.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "26": {
+   "file": "inventory-26.json",
+   "inputs": 56,
+   "identical": 55
+  },
+  "27": {
+   "file": "inventory-27.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "28": {
+   "file": "inventory-28.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "29": {
+   "file": "inventory-29.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "30": {
+   "file": "inventory-30.json",
+   "inputs": 56,
+   "identical": 56
+  },
+  "31": {
+   "file": "inventory-31.json",
+   "inputs": 56,
+   "identical": 56
+  }
+ },
+ "inputs": 1799,
+ "renders": 14392,
+ "identical": 1795,
+ "hosts_agree": true,
+ "changed": {
+  "test/firstletter/css-pseudo-4.html": {
+   "before": "7e4c7740b92b30b167b86c77a9d7d1eeec6aab7632abf8a4cf9a63994cb3520e",
+   "after": "180114fa1865a8f35052921b3b4f7b43a96050ffd25fbe608be253cadf88f96d",
+   "hosts_agree": true
+  },
+  "test/logical/css-logical-1.html": {
+   "before": "44a973b354d67e2bc7816a5fa8f3259fb020da1ae6fa203b7c28dd7144bb52aa",
+   "after": "5719b432404bd37d89d744aa266b508e8a618b8903e2165a98116f3e78b580c0",
+   "hosts_agree": true
+  },
+  "test/multicol/css-multicol-1.html": {
+   "before": "dc177d62c752a32b37b89ca0f266cf53012a3373874dd50fcec3cca6e87893cb",
+   "after": "8707657ce44ea43ebb420aa486354d79fbb250afa899e3e352aba5bdf8beca5a",
+   "hosts_agree": true
+  },
+  "test/selectors/selectors-4.html": {
+   "before": "440a318854ad5465286025e1686465f1d2048a71917061a30546a818aadc844e",
+   "after": "24e1ebaf8ebebd1a51e0d89f149ba3df6c0e7b2bce4b8ef94d715810c160a30a",
+   "hosts_agree": true
+  }
+ },
+ "disagree": {},
+ "expect_after_identical": false,
+ "unbalanced": {},
+ "verdict": "PASS",
+ "reasons": []
+}

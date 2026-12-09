@@ -1,0 +1,174 @@
+Every D1545/D1546 fixture (the engine rows' bodies and a few more, 400x200px pages): the vis colour runs (LU, 64 a px)
+on main and with this change, and local headless Chrome's colour bands (CSS px, sampled at x=150 and x=300).
+
+main   blk29: 3 p0 [K0,0,25600,640] p1 [] p2 [R0,6400,25600,640]
+after  blk29: 3 p0 [K0,0,25600,640] p1 [] p2 [R0,6400,25600,640]
+chrome blk29 x150: p-1.ppm K0-10 p-2.ppm  p-3.ppm R100-110  | x300: =
+
+main   fc29: 2 p0 [K0,0,25600,640] p1 []
+after  fc29: 3 p0 [K0,0,25600,640] p1 [] p2 [R0,6400,25600,640]
+chrome fc29 x150: p-1.ppm K0-10 p-2.ppm  p-3.ppm R100-110  | x300: =
+
+main   fcfresh: 2 p0 [K0,0,25600,640] p1 [R0,0,25600,640]
+after  fcfresh: 2 p0 [K0,0,25600,640] p1 [R0,6400,25600,640]
+chrome fcfresh x150: p-1.ppm K0-10 p-2.ppm R100-110  | x300: =
+
+main   fcfull: 2 p0 [K0,0,25600,640] p1 []
+after  fcfull: 3 p0 [K0,0,25600,640] p1 [] p2 [R0,6400,25600,640]
+chrome fcfull x150: p-1.ppm K0-10 p-2.ppm  p-3.ppm R100-110  | x300: =
+
+main   fcnoearlier: 2 p0 [K0,0,25600,640] p1 []
+after  fcnoearlier: 3 p0 [K0,0,25600,640] p1 [] p2 [R0,0,25600,640]
+chrome fcnoearlier x150: p-1.ppm K0-10 p-2.ppm  p-3.ppm R0-10  | x300: =
+
+main   fcpara: 2 p0 [K0,0,25600,640] p1 [R0,0,25600,640]
+after  fcpara: 2 p0 [K0,0,25600,640] p1 [R0,3840,25600,640]
+chrome fcpara x150: p-1.ppm K0-10 p-2.ppm R60-70  | x300: =
+
+main   g29: 3 p0 [K0,0,25600,640] p1 [] p2 [R0,7040,25600,640]
+after  g29: 3 p0 [K0,0,25600,640] p1 [] p2 [R0,6400,25600,640]
+chrome g29 x150: p-1.ppm K0-10 p-2.ppm  p-3.ppm R0-10  | x300: =
+
+main   gfresh: 2 p0 [K0,0,25600,640] p1 [R0,0,25600,640]
+after  gfresh: 2 p0 [K0,0,25600,640] p1 [R0,6400,25600,640]
+chrome gfresh x150: p-1.ppm K0-10 p-2.ppm R0-10  | x300: =
+
+main   gfull: 4 p0 [K0,0,25600,640] p1 [] p2 [] p3 [R0,0,25600,640]
+after  gfull: 3 p0 [K0,0,25600,640] p1 [] p2 [R0,6400,25600,640]
+chrome gfull x150: p-1.ppm K0-10 p-2.ppm  p-3.ppm R0-10  | x300: =
+
+main   gnoearlier: 4 p0 [K0,0,25600,640] p1 [] p2 [] p3 [R0,0,25600,640]
+after  gnoearlier: 3 p0 [K0,0,25600,640] p1 [] p2 [R0,0,25600,640]
+chrome gnoearlier x150: p-1.ppm K0-10 p-2.ppm  p-3.ppm R0-10  | x300: =
+
+main   gpara: 2 p0 [K0,0,25600,640] p1 [R0,0,25600,640]
+after  gpara: 2 p0 [K0,0,25600,640] p1 [R0,3840,25600,640]
+chrome gpara x150: p-1.ppm K0-10 p-2.ppm R0-10  | x300: =
+
+main   fr1: 2 p0 [K0,0,25600,640] p1 []
+after  fr1: 3 p0 [K0,0,25600,640] p1 [] p2 [R0,0,25600,640]
+chrome fr1 x150: p-1.ppm K0-10 p-2.ppm  p-3.ppm R0-10  | x300: =
+
+main   frpara: 1 p0 [K0,0,25600,640 R0,12160,25600,640]
+after  frpara: 1 p0 [K0,0,25600,640 R0,12160,25600,640]
+chrome frpara x150: p-1.ppm K0-10 R190-200  | x300: =
+
+main   minh29: 3 p0 [K0,0,25600,640] p1 [] p2 [R0,0,25600,640]
+after  minh29: 3 p0 [K0,0,25600,640] p1 [] p2 [R0,6400,25600,640]
+chrome minh29 x150: p-1.ppm K0-10 p-2.ppm  p-3.ppm R100-110  | x300: =
+
+main   minhfull: 3 p0 [K0,0,25600,640] p1 [] p2 [R0,0,25600,640]
+after  minhfull: 3 p0 [K0,0,25600,640] p1 [] p2 [R0,6400,25600,640]
+chrome minhfull x150: p-1.ppm K0-10 p-2.ppm  p-3.ppm R100-110  | x300: =
+
+main   minhfresh: 2 p0 [K0,0,25600,640] p1 [R0,0,25600,640]
+after  minhfresh: 2 p0 [K0,0,25600,640] p1 [R0,6400,25600,640]
+chrome minhfresh x150: p-1.ppm K0-10 p-2.ppm R100-110  | x300: =
+
+main   frfresh: 2 p0 [K0,0,25600,640] p1 [R0,0,25600,640]
+after  frfresh: 2 p0 [K0,0,25600,640] p1 [R0,0,25600,640]
+chrome frfresh x150: p-1.ppm K0-10 p-2.ppm R0-10  | x300: =
+
+main   frwrap: 2 p0 [K0,0,25600,640] p1 []
+after  frwrap: 3 p0 [K0,0,25600,640] p1 [] p2 [R0,6400,25600,640]
+chrome frwrap x150: p-1.ppm K0-10 p-2.ppm  p-3.ppm R100-110  | x300: =
+
+main   frwrapfresh: 2 p0 [K0,0,25600,640] p1 [R0,0,25600,640]
+after  frwrapfresh: 2 p0 [K0,0,25600,640] p1 [R0,6400,25600,640]
+chrome frwrapfresh x150: p-1.ppm K0-10 p-2.ppm R100-110  | x300: =
+
+main   fcclone: 2 p0 [K0,0,25600,640] p1 [R0,0,25600,640]
+after  fcclone: 2 p0 [K0,0,25600,640] p1 [R0,0,25600,640]
+chrome fcclone x150: p-1.ppm K0-10 R190-200 p-2.ppm K0-10 R20-30  | x300: =
+
+main   fcfit: 1 p0 [K0,0,25600,640 R0,12160,25600,640]
+after  fcfit: 1 p0 [K0,0,25600,640 R0,12160,25600,640]
+chrome fcfit x150: p-1.ppm K0-10 R190-200  | x300: =
+
+main   fcdef: 2 p0 [K0,0,25600,640] p1 [R0,0,25600,640]
+after  fcdef: 2 p0 [K0,0,25600,640] p1 [R0,0,25600,640]
+chrome fcdef x150: p-1.ppm K0-10 p-2.ppm R0-10  | x300: =
+
+main   fcminnot: 2 p0 [K0,0,25600,640] p1 [R0,7040,25600,640]
+after  fcminnot: 2 p0 [K0,0,25600,640] p1 [R0,7040,25600,640]
+chrome fcminnot x150: p-1.ppm K0-10 p-2.ppm R110-120  | x300: =
+
+main   gclone: 2 p0 [K0,0,25600,640 R0,12160,25600,640] p1 [K0,0,25600,640 R0,7040,25600,640]
+after  gclone: 2 p0 [K0,0,25600,640 R0,12160,25600,640] p1 [K0,0,25600,640 R0,7040,25600,640]
+chrome gclone x150: p-1.ppm K0-10 R190-200 p-2.ppm K0-10 R20-30  | x300: =
+
+main   gfit: 1 p0 [K0,0,25600,640 R0,12160,25600,640]
+after  gfit: 1 p0 [K0,0,25600,640 R0,12160,25600,640]
+chrome gfit x150: p-1.ppm K0-10 R190-200  | x300: =
+
+main   gdef: 2 p0 [K0,0,25600,640] p1 [R0,0,25600,640]
+after  gdef: 2 p0 [K0,0,25600,640] p1 [R0,0,25600,640]
+chrome gdef x150: p-1.ppm K0-10 p-2.ppm R0-10  | x300: =
+
+main   gspan: 2 p0 [K0,0,25600,640] p1 [R0,0,25600,640]
+after  gspan: 2 p0 [K0,0,25600,640] p1 [R0,6400,25600,640]
+chrome gspan x150: p-1.ppm K0-10 p-2.ppm R0-10  | x300: =
+
+main   gminh: 3 p0 [K0,0,25600,640] p1 [] p2 [R0,7040,25600,640]
+after  gminh: 3 p0 [K0,0,25600,640] p1 [] p2 [R0,6400,25600,640]
+chrome gminh x150: p-1.ppm K0-10 p-2.ppm  p-3.ppm R0-10  | x300: =
+
+main   gwrapped: 2 p0 [] p1 [K0,0,25600,640 R0,9600,25600,640]
+after  gwrapped: 2 p0 [K0,3200,25600,640] p1 [R0,3200,25600,640]
+chrome gwrapped x150: p-1.ppm  p-2.ppm K0-10 R150-160  | x300: =
+
+main   gpara: 2 p0 [K0,0,25600,640] p1 [R0,0,25600,640]
+after  gpara: 2 p0 [K0,0,25600,640] p1 [R0,3840,25600,640]
+chrome gpara x150: p-1.ppm K0-10 p-2.ppm R0-10  | x300: =
+
+main   gparaonly: 2 p0 [K0,0,25600,640] p1 [R0,0,25600,640]
+after  gparaonly: 2 p0 [K0,0,25600,640] p1 [R0,3840,25600,640]
+chrome gparaonly x150: p-1.ppm K0-10 p-2.ppm R0-10  | x300: =
+
+main   gparamono: 2 p0 [K0,0,25600,640] p1 [R0,0,25600,640]
+after  gparamono: 2 p0 [K0,0,25600,640] p1 [R0,11520,25600,640]
+chrome gparamono x150: p-1.ppm K0-10 p-2.ppm R0-10  | x300: =
+
+main   gparatwo: 2 p0 [K0,0,25600,640] p1 [R0,0,25600,640]
+after  gparatwo: 2 p0 [K0,0,25600,640] p1 [R0,3840,25600,640]
+chrome gparatwo x150: p-1.ppm K0-10 p-2.ppm R0-10  | x300: =
+
+main   gparacont: 2 p0 [K0,0,25600,640] p1 [R0,11520,25600,640]
+after  gparacont: 2 p0 [K0,0,25600,640] p1 [R0,11520,25600,640]
+chrome gparacont x150: p-1.ppm K0-10 p-2.ppm R180-190  | x300: =
+
+main   gnolegal: 2 p0 [K0,0,25600,640] p1 [R0,0,25600,640]
+after  gnolegal: 2 p0 [K0,0,25600,640] p1 [R0,3840,25600,640]
+chrome gnolegal x150: p-1.ppm K0-10 p-2.ppm R0-10  | x300: =
+
+main   det: 2 p0 [] p1 []
+after  det: 2 p0 [R19200,11520,6400,1280] p1 []
+chrome det x150: p-1.ppm  p-2.ppm   | x300: p-1.ppm R180-181 R183-200 p-2.ppm  
+
+main   detmid: 1 p0 [R19200,7040,6400,1280]
+after  detmid: 1 p0 [R19200,7040,6400,1280]
+chrome detmid x150: p-1.ppm   | x300: p-1.ppm R110-111 R113-130 
+
+main   divabs: 2 p0 [] p1 []
+after  divabs: 2 p0 [R19200,11520,6400,1280] p1 []
+chrome divabs x150: p-1.ppm  p-2.ppm   | x300: p-1.ppm R180-200 p-2.ppm  
+
+main   divabs2: 2 p0 [] p1 []
+after  divabs2: 2 p0 [R19200,11520,6400,1280] p1 []
+chrome divabs2 x150: p-1.ppm  p-2.ppm   | x300: p-1.ppm R180-200 p-2.ppm  
+
+main   straddle: 2 p0 [] p1 [R19200,0,6400,1280]
+after  straddle: 2 p0 [R19200,12160,6400,640] p1 [R19200,0,6400,1280]
+chrome straddle x150: p-1.ppm  p-2.ppm   | x300: p-1.ppm R190-200 p-2.ppm R0-20 
+
+main   clipped: 2 p0 [] p1 []
+after  clipped: 2 p0 [] p1 []
+chrome clipped x150: p-1.ppm  p-2.ppm   | x300: =
+
+main   onfirst: 1 p0 [R19200,0,6400,1280]
+after  onfirst: 1 p0 [R19200,0,6400,1280]
+chrome onfirst x150: p-1.ppm   | x300: p-1.ppm R0-20 
+
+main   wrapclip: 2 p0 [] p1 []
+after  wrapclip: 2 p0 [R19200,11520,6400,1280] p1 []
+chrome wrapclip x150: p-1.ppm  p-2.ppm   | x300: p-1.ppm R180-200 p-2.ppm  

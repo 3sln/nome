@@ -3012,6 +3012,8 @@
 (declarefn bl-layout-frame)
 (declarefn bl-pf-metadata)
 (declarefn bl-grid-stop)
+(declarefn bl-grid-off)
+(declarefn bl-grid-end-edge)
 (declarefn bl-grid-forced-stop)
 (declarefn bl-row-item)
 (declarefn bl-row-item-cut)
@@ -3624,9 +3626,11 @@
 ;; cap).
 (defn ^I32 bl-end-keeps [^Cells boxes ^Cells lines ^Cells facts ^Cells model
                          ^Cells brk ^Cells tokens ^I32 box ^I32 room ^I32 kidroom
-                         ^I32 walking ^I32 cut ^I32 kind]
+                         ^I32 walking ^I32 cut ^I32 kind ^I32 took]
   (comment "The block-end edge a finish here must keep inside the room, or")
   (comment "nought where none is asked for (`bl-end-refused`'s conditions).")
+  (comment "D1545: `took` is the content extent the box's fragments up to")
+  (comment "this one hold, or -1 where it is not known (a paragraph's lines).")
   (if (== cut 1) (return 0))
   (if (== walking 1) (return 0))
   (if (!= kind (bk-type-page))
@@ -3641,8 +3645,15 @@
   (if (> (bl-line-count lines box) 0)
     (if (== (bl-para-auto facts model box) 0) (return 0))
     (if (== (sz-is-auto (bm-at model box (bm-block-size))) 0) (return 0)))
-  (if (> (bm-at model box (bm-min-block)) 0) (return 0))
-  (if (> (bl-size-carried tokens boxes box) 0) (return 0))
+  (comment "D1545 (B25 leftovers (30)): AN `auto` HEIGHT WITH A MINIMUM whose")
+  (comment "content has reached it is sized by that content here, as a box")
+  (comment "with none (css-sizing-3 5.2: the minimum only floors it): its end")
+  (comment "edge ends where its content does, so its finish is refused alike")
+  (comment "(local headless Chrome breaks before its last child). One whose")
+  (comment "minimum is not reached yet keeps D1215's consumed size.")
+  (if (or (> (bm-at model box (bm-min-block)) 0)
+          (> (bl-size-carried tokens boxes box) 0))
+    (if (< took (lu-clamp (bm-at model box (bm-min-block)))) (return 0)))
   (return (lu-max (bl-edge-end model brk box (fr-complete)) 0)))
 
 (defn ^I32 bl-end-inside [^Cells boxes ^Cells brk ^Cells lines ^Cells heights
@@ -3689,18 +3700,52 @@
   (if (> (bl-size-carried tokens boxes box) 0) (return size))
   (return (+ top end)))
 
+;; D1545 (B25 leftovers (30)): A FLEX OR GRID CONTAINER WHOSE ITEMS FIT BUT
+;; WHOSE BLOCK-END EDGE DOES NOT has not finished, as D1543's block
+;; (`bl-end-refused`). Where it has no earlier point to break at, a
+;; continuation ends past its last row or line with this token, and the next
+;; fragment holds only its block-end edge (`bl-end-only`), as a block's
+;; continuation past its last child does (local headless Chrome the same).
+(defn ^:pub ^I32 bl-end-only-token [] (return 4194304))
+
+(defn ^I32 bl-end-only [^:mut ^Cells frags ^:mut ^Cells links
+                        ^:mut ^Cells results ^:mut ^Cells kidbuf
+                        ^Cells boxes ^Cells facts ^Cells model ^Cells brk
+                        ^Cells tokens ^I32 box ^I32 avail ^I32 mode ^I32 dir]
+  (comment "The fragment of a flex or grid continuation resumed past its last")
+  (comment "line or row (`bl-end-only-token`): its block-end edge alone, or")
+  (comment "-1 for any other.")
+  (if (!= (bl-resume tokens box) (bl-end-only-token)) (return -1))
+  (if (== (bl-resumed tokens box) 0) (return -1))
+  (let [^I32 isize (bl-inline-size model box avail dir)
+        ^I32 kmark (cells-len kidbuf)
+        ^I32 span (bl-flush links kidbuf kmark frags facts box isize)
+        ^I32 size (+ (bl-edge-start model brk box 1)
+                     (bl-edge-end model brk box (fr-complete)))
+        ^I32 frag (bl-fragment model facts frags box isize size mode span 0
+                               (fr-no-baseline) (fr-no-baseline) (fr-complete))]
+    (br-set results frag
+            (bl-margin (bm-at model box (bm-margin-block-start)))
+            (bl-margin (bm-at model box (bm-margin-block-end))) 0)
+    (return frag)))
+
 (defn ^I32 bl-end-refused [^Cells boxes ^Cells lines ^Cells facts ^Cells model ^Cells brk
                            ^Cells tokens ^I32 box ^I32 room ^I32 kidroom
                            ^I32 walking ^I32 cut ^I32 stopped ^I32 pending
-                           ^I32 kind ^I32 lastborder ^I32 lastbottom]
+                           ^I32 kind ^I32 lastborder ^I32 lastbottom ^I32 top]
   (comment "Whether a walk that took every child finished where its block-end")
-  (comment "edge passes the room, its content ending at or above it.")
+  (comment "edge passes the room, its content ending at or above it. `top` is")
+  (comment "the block-start edge this fragment carries.")
   (if (!= stopped (fr-complete)) (return 0))
   (if (== pending 1) (return 0))
   (if (< lastborder 0) (return 0))
   (if (> lastborder room) (return 0))
-  (let [^I32 edge (bl-end-keeps boxes lines facts model brk tokens box room kidroom
-                                walking cut kind)]
+  ;; Bound to a local: Rust refuses `tokens` and `boxes` borrowed for two
+  ;; calls in one (E0499).
+  (let [^I32 etook (+ (bl-size-carried tokens boxes box)
+                      (- (lu-max lastborder lastbottom) top))
+        ^I32 edge (bl-end-keeps boxes lines facts model brk tokens box room kidroom
+                                walking cut kind etook)]
     (if (<= edge 0) (return 0))
     (if (<= (+ (lu-max lastborder lastbottom) edge) room) (return 0))
     (return 1)))
@@ -4596,6 +4641,10 @@
                         ^:mut ^Cells tokens ^Cells intr ^Cells heights
                         ^I32 box ^I32 avail ^I32 room ^I32 mode ^I32 dir
                         ^I32 reverse ^I32 forced]
+  (comment "D1545: one resumed past its last line holds its end edge alone.")
+  (let [^I32 ronly (bl-end-only frags links results kidbuf boxes facts model brk
+                                tokens box avail mode dir)]
+    (if (>= ronly 0) (return ronly)))
   (let [^I32 isize (bl-inline-size model box avail dir)
         ^I32 inner (bl-content-avail model box isize)
         ^I32 n (bx-at boxes box (bf-count))
@@ -5004,6 +5053,19 @@
                     (set si (+ si 1))))
               (set stop (bl-grid-stop cands nlines cgap kidbuf (cells-len kidbuf)
                                       0 l0 rowroom attop))
+              (comment "D1545 (B25 leftovers (30)): LINES THAT FIT WITH A BLOCK-END")
+              (comment "EDGE THAT DOES NOT end the window at the last line where")
+              (comment "the edge still fits below it (a grid's rows' rule).")
+              (if (and (== stop nlines) (< fsl 0))
+                (let [^I32 redge (bl-grid-end-edge boxes lines facts model brk tokens
+                                                   box room cands nlines cgap l0 ebs)]
+                  (if (> redge 0)
+                    (let [^I32 rstop2 (bl-grid-stop cands nlines cgap kidbuf
+                                                    (cells-len kidbuf) 0 l0
+                                                    (- rowroom redge) 0)]
+                      (if (and (> rstop2 l0) (< rstop2 nlines))
+                        (if (> (bl-grid-off cands 0 l0 rstop2 0) 0)
+                          (set stop rstop2)))))))
               (comment "AND A FORCED BREAK: an item's `break-before`/")
               (comment "`break-after` travel to its LINE (css-flexbox-1 §10")
               (comment "rule 1, `lx-line-before`/`lx-line-after`), read by the")
@@ -5220,6 +5282,23 @@
                                                               rfoot)))
                                          rhead))))
                   (set r (+ r 1))))))
+        (comment "D1545 (B25 leftovers (30)): A CONTINUATION WHOSE LINES FIT BUT")
+        (comment "WHOSE BLOCK-END EDGE DOES NOT, with no earlier line to break")
+        (comment "at, ends past its last line: its end edge alone on the next")
+        (comment "fragment (as a block's, `bl-end-only`). A fresh row is its")
+        (comment "parent's to move whole.")
+        (if (and (and (== lout (fr-complete)) (== resumed 1))
+                 (and (== rspent 0) (!= room (lu-none))))
+          (let [^I32 rcroom (bl-clone-room model brk box room)
+                ;; Bound to a local: Rust refuses `tokens` and `boxes`
+                ;; borrowed for two calls in one (E0499).
+                ^I32 rtook (+ (bl-size-carried tokens boxes box) content)
+                ^I32 redge2 (bl-end-keeps boxes lines facts model brk tokens box room
+                                          rcroom 0 0 (bk-type-page) rtook)]
+            (if (> redge2 0)
+              (if (and (<= (+ ebs content) room)
+                       (> (+ (+ ebs content) redge2) room))
+                (set lout (bl-end-only-token))))))
         (let [^I32 span (bl-flush links kidbuf kmark frags facts box isize)
               ^I32 ebe (bl-edge-end model brk box lout)
               ;; D1542: a row that broke fills its fragmentainer (css-break-3 5.3).
@@ -6179,6 +6258,66 @@
           (set v (+ v 1))))
     (return (fr-complete))))
 
+;; D1545 (B25 leftovers (30)): A COLUMN WHOSE ITEMS FIT BUT WHOSE BLOCK-END
+;; EDGE DOES NOT HAS NOT FINISHED, as D1543's block (`bl-end-refused`): its
+;; end border and padding belong to its last fragment (css-break-3 4.3), and
+;; until D1545 the column came back complete and too tall -- a continuation's
+;; end border drawn off the page, a fresh column sliced by its parent. The
+;; column breaks inside its last item that took room, at that item's last
+;; legal point where the end edge still fits (`bl-end-inside`: lines with a
+;; legal take there, or children, and an `auto` size), else before it where an
+;; item before it took room on this fragment; with neither, a continuation
+;; ends past its last item and its end edge goes alone to the next page (as a
+;; block's), and a fresh column is its parent's to move whole. Local headless
+;; Chrome the same.
+(defn ^I32 bl-col-end [^:mut ^Cells frags ^:mut ^Cells links
+                       ^:mut ^Cells results ^:mut ^Cells struts
+                       ^:mut ^Cells kidbuf
+                       ^Cells boxes ^Cells kids ^Cells facts
+                       ^:mut ^Cells cands
+                       ^Cells model ^:mut ^Cells flts ^Cells brk ^Cells lines
+                       ^:mut ^Cells tokens ^Cells intr ^Cells heights
+                       ^I32 box ^I32 inner ^I32 kmark ^I32 count ^I32 room
+                       ^I32 edge ^I32 mode ^I32 dir]
+  (comment "The child index the column breaks at, its rows after the break")
+  (comment "dropped, or `fr-complete` where it has no earlier point.")
+  (let [^:mut ^I32 last -1
+        ^:mut ^I32 prior 0
+        ^:mut ^I32 i 0]
+    (while (< i count)
+      (do (if (> (fr-at frags (cells-at kidbuf (+ kmark (* i 3))) (ff-block-size)) 0)
+            (do (if (>= last 0) (set prior 1))
+                (set last i)))
+          (set i (+ i 1))))
+    (if (< last 0) (return (fr-complete)))
+    (let [^I32 at (+ kmark (* last 3))
+          ^I32 f (cells-at kidbuf at)
+          ^I32 y (cells-at kidbuf (+ at 2))
+          ^I32 kb (fr-at frags f (ff-box))
+          ^I32 left (- (- room edge) y)]
+      (if (> left 0)
+        (if (== (bl-end-inside boxes brk lines heights tokens facts model kb left
+                               (bk-type-page))
+                1)
+          (let [^I32 gmark-f (cells-len frags)
+                ^I32 gmark-l (cells-len links)
+                ^I32 gmark-r (cells-len results)
+                ^I32 g (bl-isolated frags links results struts kidbuf boxes kids
+                                    facts cands model flts brk lines tokens intr
+                                    heights kb inner left -1 (bk-type-page)
+                                    mode dir)]
+            (if (!= (fr-at frags g (ff-break)) (fr-complete))
+              (do (cells-set kidbuf at g)
+                  (cells-drop kidbuf (+ at 3))
+                  (return (bl-col-child boxes kids box kb))))
+            (cells-drop frags gmark-f)
+            (cells-drop links gmark-l)
+            (cells-drop results gmark-r))))
+      (if (== prior 1)
+        (do (cells-drop kidbuf at)
+            (return (bl-col-child boxes kids box kb))))
+      (return (fr-complete)))))
+
 ;; B16: A REVERSED COLUMN'S CONTINUATION IS ONE OF TWO KINDS. Cut in visual
 ;; order (one line, `bl-col-split`), it lays its items out again up to the cut
 ;; one, which is drawn at the top; split into stacks of lines (D1349, a
@@ -6669,7 +6808,9 @@
             ^:mut ^I32 fcount count
             ^:mut ^I32 wcons 0
             ^:mut ^I32 creach 0
-            ^:mut ^I32 ocut 0]
+            ^:mut ^I32 ocut 0
+            ;; D1545: the room a cloned column's content has (`bl-col-end`).
+            ^I32 ecroom (bl-clone-room model brk box room)]
         (comment "D1523: a spent continuation has no extent of its own.")
         (if (== cspent 1)
           (set total 0))
@@ -6749,6 +6890,27 @@
         (if (>= fstop 0)
           (if (== stop (fr-complete))
             (set stop fstop)))
+        (comment "D1545: AND ONE WHOSE ITEMS FIT BUT WHOSE BLOCK-END EDGE DOES")
+        (comment "NOT has not finished (`bl-col-end`).")
+        (if (and (== stop (fr-complete)) (== splits 1))
+          (if (and (and (== reverse 0) (== definite 0))
+                   (and (== cut 0) (== cspent 0)))
+            (if (and (> total room) (<= (- total ebe) room))
+              (if (> (bl-end-keeps boxes lines facts model brk tokens box room
+                                   ecroom 0 0 kind (+ wcarried content))
+                     0)
+                (let [^I32 cend (bl-col-end frags links results struts kidbuf
+                                            boxes kids facts cands model flts brk
+                                            lines tokens intr heights box inner
+                                            kmark placed room ebe mode dir)]
+                  (if (!= cend (fr-complete))
+                    (do (set stop cend)
+                        (set placed (quot (- (cells-len kidbuf) kmark) 3))
+                        (set total (+ (bl-col-extent frags model kidbuf kmark placed)
+                                      (bl-edge-end model brk box stop))))
+                    (if (== cresumed 1)
+                      (do (set stop (bl-end-only-token))
+                          (set total (- total ebe))))))))))
         (comment "D1429: and one not cut after all -- its first item moves")
         (comment "the column whole, which is every item.")
         (if (== cut 1)
@@ -6798,6 +6960,10 @@
   (comment "measure at its cap (D1433), where `bl-col-bounds` allows it, and")
   (comment "laid out again unbounded where the bounded run answers that it")
   (comment "could not tell (D1429).")
+  (comment "D1545: one resumed past its last item holds its end edge alone.")
+  (let [^I32 conly (bl-end-only frags links results kidbuf boxes facts model brk
+                                tokens box avail mode dir)]
+    (if (>= conly 0) (return conly)))
   (if (== (bl-col-bounds model facts tokens boxes box room upto kind reverse
                          forced)
           1)
@@ -8216,6 +8382,52 @@
       (cells-drop kidbuf sbase)
       (return 1))))
 
+(defn ^I32 bl-grid-end-edge [^Cells boxes ^Cells lines ^Cells facts ^Cells model
+                             ^Cells brk ^Cells tokens ^I32 box ^I32 room
+                             ^Cells cands ^I32 nrows ^I32 rgap ^I32 r0 ^I32 ebs]
+  (comment "The block-end edge a grid window that takes every row from `r0`")
+  (comment "must keep inside the room, where its rows fit and the edge does")
+  (comment "not; nought otherwise (`bl-end-keeps`' conditions, an `auto`")
+  (comment "height whose minimum its rows reach).")
+  (if (== room (lu-none)) (return 0))
+  (if (>= r0 nrows) (return 0))
+  (let [^I32 croom (bl-clone-room model brk box room)
+        ^I32 rows (- (bl-grid-off cands 0 r0 nrows rgap) rgap)
+        ;; Bound to a local (Rust, E0499).
+        ^I32 gtook (+ (bl-size-carried tokens boxes box) rows)
+        ^I32 edge (bl-end-keeps boxes lines facts model brk tokens box room croom
+                                0 0 (bk-type-page) gtook)]
+    (if (<= edge 0) (return 0))
+    (if (> (+ ebs rows) room) (return 0))
+    (if (<= (+ (+ ebs rows) edge) room) (return 0))
+    (return edge)))
+
+(defn ^I32 bl-grid-end-row [^Cells boxes ^Cells brk ^Cells lines ^Cells heights
+                            ^Cells tokens ^Cells facts ^Cells model ^Cells frags
+                            ^Cells kidbuf ^I32 kmark ^I32 count ^I32 box ^I32 row
+                            ^I32 left]
+  (comment "D1545: whether row `row` may break inside for a grid's end edge:")
+  (comment "it holds an item, and each item in it whose margin box passes")
+  (comment "`left` can break at a legal point there (`bl-end-inside`). A")
+  (comment "sized or monolithic one moves the row (local headless Chrome")
+  (comment "the same for a block's last child).")
+  (let [^:mut ^I32 any 0
+        ^:mut ^I32 q 0]
+    (while (< q count)
+      (do (let [^I32 f (cells-at kidbuf (+ kmark (* q 3)))
+                ^I32 kb (fr-at frags f (ff-box))]
+            (if (== (bl-grid-cell model box kb (bm-grid-row)) row)
+              (let [^I32 top (bl-margin (bm-at model kb (bm-margin-block-start)))
+                    ^I32 bot (bl-margin (bm-at model kb (bm-margin-block-end)))]
+                (set any 1)
+                (if (> (+ (fr-at frags f (ff-block-size)) (+ top bot)) left)
+                  (if (== (bl-end-inside boxes brk lines heights tokens facts model kb
+                                         (- left (+ top bot)) (bk-type-page))
+                          0)
+                    (return 0))))))
+          (set q (+ q 1))))
+    (return any)))
+
 (defn ^I32 bl-grid-run [^:mut ^Cells frags ^:mut ^Cells links
                         ^:mut ^Cells results ^:mut ^Cells struts
                         ^:mut ^Cells kidbuf
@@ -8285,7 +8497,12 @@
         ;; past the room (`gkeep`), or is the continuation of one that did
         ;; and has spent it (`gspent`).
         ^:mut ^I32 gkeep 0
-        ^I32 gspent (bl-grid-kept boxes facts model tokens box)]
+        ^I32 gspent (bl-grid-kept boxes facts model tokens box)
+        ;; D1545: whether this continuation ends past its last row, its end
+        ;; edge alone on the next fragment (`bl-grid-end-edge`).
+        ^:mut ^I32 gend 0
+        ;; and the end edge a last row split for it keeps back (`gecut`).
+        ^:mut ^I32 gecut 0]
     (comment "B1 (D1296): a token past `bl-split-base` resumes INSIDE a row.")
     (if (>= r0 (bl-split-base))
       (do (set ginside 1)
@@ -8745,6 +8962,53 @@
                                   (cells-set cands stop (quot gans2 2)))
                                 (set gsplit stop)
                                 (set stop (+ stop 1))))))))))))))))
+        ;; D1545 (B25 leftovers (30)): A GRID WHOSE ROWS FIT BUT WHOSE
+        ;; BLOCK-END EDGE DOES NOT has not finished, as D1543's block: the
+        ;; window ends at the last legal row line where the edge still fits
+        ;; below it, rows before it holding something (`bl-grid-end-stop`);
+        ;; a continuation with none ends past its last row (`gend`), its end
+        ;; edge alone on the next fragment. A fresh grid with none is its
+        ;; parent's, as before.
+        (if (and (and (== stop nrows) (< gsplit 0))
+                 (and (== gcarry 0) (< cutat 0)))
+          (let [^I32 gedge (bl-grid-end-edge boxes lines facts model brk tokens box
+                                             room cands nrows rgap r0 ebs)]
+            (if (> gedge 0)
+              (let [^I32 glast (- nrows 1)
+                    ^I32 gleft (- (- rowroom gedge) (bl-grid-off cands 0 r0 glast rgap))
+                    ^:mut ^I32 ginrow 0
+                    ^:mut ^I32 gin2 0]
+                (comment "INSIDE ITS LAST ROW first, where that row is a row of its")
+                (comment "own and each of its items that passes the room left can")
+                (comment "break there (`bl-grid-end-row`): split as D1296's rows")
+                (comment "are, its items laid out again against the room less the")
+                (comment "end edge (`gecut`).")
+                (if (== glast r0)
+                  (set gin2 ginside))
+                (if (> gleft 0)
+                  (if (== (bl-grid-line-ok kidbuf sbase count glast) 1)
+                    (if (== (bl-grid-end-row boxes brk lines heights tokens facts model
+                                             frags kidbuf kmark count box glast gleft)
+                            1)
+                      (let [^I32 gins (bl-grid-split frags links results struts kidbuf
+                                                     boxes kids facts cands model flts
+                                                     brk lines tokens intr heights box
+                                                     glast inner gleft gin2
+                                                     0 mode dir)]
+                        (if (== (rem gins 2) 1)
+                          (do (cells-set cands glast gleft)
+                              (set gstopped 1)
+                              (set gsplit glast)
+                              (set gecut gedge)
+                              (set ginrow 1)))))))
+                (if (== ginrow 0)
+                  (let [^I32 gstop2 (bl-grid-stop cands nrows rgap kidbuf sbase count r0
+                                                  (- rowroom gedge) 0)]
+                    (if (and (> gstop2 r0) (< gstop2 nrows))
+                      (if (> (bl-grid-off cands 0 r0 gstop2 0) 0)
+                        (set stop gstop2)
+                        (set gend resumed))
+                      (set gend resumed))))))))
         (cells-drop kidbuf sbase)))
     (if (== gstopped 1)
       (set stop (+ gsplit 1)))
@@ -8855,10 +9119,14 @@
                           (let [^:mut ^I32 wf -1
                                 ^:mut ^I32 wsplit 0
                                 ^:mut ^I32 wsin 0
-                                ^I32 wroom (bl-room-less (bl-room-less (bl-row-room model brk box room ebs)
+                                ^:mut ^I32 wroom (bl-room-less (bl-room-less (bl-row-room model brk box room ebs)
                                                                       (bl-grid-off kidbuf kmark r0 wrow rgap))
                                                         (+ (bl-margin (bm-at model wkid (bm-margin-block-start)))
                                                            (bl-margin (bm-at model wkid (bm-margin-block-end)))))]
+                            (comment "D1545: a last row split for the end edge")
+                            (comment "keeps it back.")
+                            (if (and (> gecut 0) (== wrow gsplit))
+                              (set wroom (bl-room-less wroom gecut)))
                             (comment "D1350: every item placed in a split band's rows")
                             (comment "up to the cut, and a carried continuation's first")
                             (comment "row, is a parallel flow; one placed in `r0` of a")
@@ -9028,6 +9296,8 @@
             (set rr (+ rr 1))))
       (if (< stop nrows)
         (set out stop))
+      (if (== gend 1)
+        (set out (bl-end-only-token)))
       (if (== gstopped 1)
         (set out (+ (bl-split-base) gsplit)))
       (comment "D1527: a grid cut inside its items' overflow stops where an")
@@ -9246,6 +9516,10 @@
   (comment "A grid (D951): its sizing walk bounded where `bl-grid-bounds`")
   (comment "allows it, and laid out again unbounded where the bounded run")
   (comment "answers that it could not tell (D1431).")
+  (comment "D1545: one resumed past its last row holds its end edge alone.")
+  (let [^I32 gonly (bl-end-only frags links results kidbuf boxes facts model brk
+                                tokens box avail mode dir)]
+    (if (>= gonly 0) (return gonly)))
   (comment "D1527: a spent grid's continuation lays out its items' rests.")
   (if (== (bl-grid-spent boxes facts model tokens box) 1)
     (return (bl-grid-rest-run frags links results struts kidbuf boxes kids facts
@@ -12904,7 +13178,7 @@
               ;; BLOCK-END EDGE DOES NOT breaks at the last legal point that
               ;; leaves the edge room on the next page (`bl-end-keeps`).
               ^I32 pedge (bl-end-keeps boxes lines facts model brk tokens box room
-                                       kidroom walking cut kind)]
+                                       kidroom walking cut kind -1)]
           (if (> pedge 0)
             (if (== (+ start taken) total)
               (if (> (+ (+ top-edge (bl-lines-span heights (bl-line-first lines box)
@@ -13012,7 +13286,7 @@
     (if (< retreat 0)
       (if (== (bl-end-refused boxes lines facts model brk tokens box room kidroom
                               walking cut stopped pending kind lastborder
-                              lastbottom)
+                              lastbottom top-edge)
               1)
         (let [^I32 efrom (bl-resume tokens box)
               ;; Bound to a local: Rust refuses `model` and `brk` borrowed
@@ -13037,8 +13311,9 @@
           ;; continuation (`bl-end-token` plus one), not AT it, which is a
           ;; pending float's. A box that starts here is its parent's to move
           ;; whole (`bl-defer`), or B1's to slice at a page's top.
+          ;; D1545: not a box with a minimum, whose size D1215 carries on.
           (if (< retreat 0)
-            (if (>= endk 0)
+            (if (and (>= endk 0) (<= (bm-at model box (bm-min-block)) 0))
               (if (== (bl-resumed tokens box) 1)
                 (do (st-reset struts oend)
                     (set lastbottom lastborder)

@@ -1,0 +1,74 @@
+D1545/D1546 engine rows (kin/scripts/engine D154 -v) on main 1b28e8ea's kin and gen with this change's engine.go
+(before the clipping-ancestor row was added): 23 RED -- 19 of D1545's, 3 of D1546's and D1543's flex column row whose
+expectation D1545 changes; every control and every D1541-D1544 row passes on both. The later row
+`D1546 under a clipping ancestor over both pages ...` is RED at main too (the box is drawn nowhere there).
+
+    D1543 a flex column's continuation is not sliced again from its start
+      want "3 p0 [K0,0,25600,640] p1 [] p2 [R0,6400,25600,640]"
+      got  "2 p0 [K0,0,25600,640] p1 []"
+    D1545 a fresh flex column whose end border passes the page breaks before its last item
+      want "2 p0 [K0,0,25600,640] p1 [R0,6400,25600,640]"
+      got  "2 p0 [K0,0,25600,640] p1 [R0,0,25600,640]"
+    D1545 a flex column whose items fill page two breaks before its last item
+      want "3 p0 [K0,0,25600,640] p1 [] p2 [R0,6400,25600,640]"
+      got  "2 p0 [K0,0,25600,640] p1 []"
+    D1545 a flex column's last paragraph breaks at its last legal line, widows 2
+      want "2 p0 [K0,0,25600,640] p1 [R0,3840,25600,640]"
+      got  "2 p0 [K0,0,25600,640] p1 [R0,0,25600,640]"
+    D1545 a flex column continuation with no earlier point: its end border alone on the next page
+      want "3 p0 [K0,0,25600,640] p1 [] p2 [R0,0,25600,640]"
+      got  "2 p0 [K0,0,25600,640] p1 []"
+    D1545 the (29) repro as a grid: three pages, no ghost (Chrome: the end border alone on page three)
+      want "3 p0 [K0,0,25600,640] p1 [] p2 [R0,6400,25600,640]"
+      got  "3 p0 [K0,0,25600,640] p1 [] p2 [R0,7040,25600,640]"
+    D1545 a grid whose rows fill page two breaks before its last row, no ghost (Chrome: the end border alone)
+      want "3 p0 [K0,0,25600,640] p1 [] p2 [R0,6400,25600,640]"
+      got  "4 p0 [K0,0,25600,640] p1 [] p2 [] p3 [R0,0,25600,640]"
+    D1545 a fresh grid whose end border passes the page breaks before its last row (Chrome: the end border alone)
+      want "2 p0 [K0,0,25600,640] p1 [R0,6400,25600,640]"
+      got  "2 p0 [K0,0,25600,640] p1 [R0,0,25600,640]"
+    D1545 a grid continuation with no earlier point: its end border alone on the next page, no ghost
+      want "3 p0 [K0,0,25600,640] p1 [] p2 [R0,0,25600,640]"
+      got  "4 p0 [K0,0,25600,640] p1 [] p2 [] p3 [R0,0,25600,640]"
+    D1545 a grid breaks inside its last row's paragraph at its last legal line (Chrome: the end border alone)
+      want "2 p0 [K0,0,25600,640] p1 [R0,3840,25600,640]"
+      got  "2 p0 [K0,0,25600,640] p1 [R0,0,25600,640]"
+    D1545 and with that row its only one (Chrome: the end border alone)
+      want "2 p0 [K0,0,25600,640] p1 [R0,3840,25600,640]"
+      got  "2 p0 [K0,0,25600,640] p1 [R0,0,25600,640]"
+    D1545 a last row holding an item that cannot break there moves (Chrome: the end border alone)
+      want "2 p0 [K0,0,25600,640] p1 [R0,11520,25600,640]"
+      got  "2 p0 [K0,0,25600,640] p1 [R0,0,25600,640]"
+    D1545 a last paragraph with no legal line where the end border fits moves its row (Chrome: the end border alone)
+      want "2 p0 [K0,0,25600,640] p1 [R0,3840,25600,640]"
+      got  "2 p0 [K0,0,25600,640] p1 [R0,0,25600,640]"
+    D1545 a spanning item keeps its rows together: the break goes before them (Chrome: the end border alone)
+      want "2 p0 [K0,0,25600,640] p1 [R0,6400,25600,640]"
+      got  "2 p0 [K0,0,25600,640] p1 [R0,0,25600,640]"
+    D1545 a grid with a minimum its rows reach breaks before its last row (Chrome: the end border alone)
+      want "3 p0 [K0,0,25600,640] p1 [] p2 [R0,6400,25600,640]"
+      got  "3 p0 [K0,0,25600,640] p1 [] p2 [R0,7040,25600,640]"
+    D1545 a flex row's continuation whose item ends at the page's end: its end border alone on the next page
+      want "3 p0 [K0,0,25600,640] p1 [] p2 [R0,0,25600,640]"
+      got  "2 p0 [K0,0,25600,640] p1 []"
+    D1545 a wrapping row breaks before its last line
+      want "3 p0 [K0,0,25600,640] p1 [] p2 [R0,6400,25600,640]"
+      got  "2 p0 [K0,0,25600,640] p1 []"
+    D1545 and a fresh one
+      want "2 p0 [K0,0,25600,640] p1 [R0,6400,25600,640]"
+      got  "2 p0 [K0,0,25600,640] p1 [R0,0,25600,640]"
+    D1545 a block with a minimum its content reached breaks before its last child
+      want "3 p0 [K0,0,25600,640] p1 [] p2 [R0,6400,25600,640]"
+      got  "3 p0 [K0,0,25600,640] p1 [] p2 [R0,0,25600,640]"
+    D1545 and a fresh one
+      want "2 p0 [K0,0,25600,640] p1 [R0,6400,25600,640]"
+      got  "2 p0 [K0,0,25600,640] p1 [R0,0,25600,640]"
+    D1546 a closed details' summary in a truncated top margin is on the page before's foot
+      want "2 p0 [R19200,11520,6400,1280] p1 []"
+      got  "2 p0 [] p1 []"
+    D1546 an absolute box above its containing block's page goes up a page
+      want "2 p0 [R19200,11520,6400,1280] p1 []"
+      got  "2 p0 [] p1 []"
+    D1546 and one reaching into its containing block's page is shown on both
+      want "2 p0 [R19200,12160,6400,640] p1 [R19200,0,6400,1280]"
+      got  "2 p0 [] p1 [R19200,0,6400,1280]"

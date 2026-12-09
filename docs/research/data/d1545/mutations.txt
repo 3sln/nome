@@ -1,0 +1,29 @@
+D1545/D1546 mutants (scratchpad mutate.py: each baked into kin/blocklayout.kin or kin/round.kin, emitted, and a Go
+probe rendering every fixture compared with the unmutated tree; RED = some fixture differs). 16 of 16 RED.
+M1 no break inside a column's last item; M2 no end-only token for a column; M3 a column breaks before its only
+item (RED by a panic: an empty row list read at -3, the guard keeps it in bounds); M4 no grid row-line retreat;
+M5 no split inside the grid's last row; M6 the split row's items not laid out less the edge; M7 a last row with
+an item that cannot break split anyway; M8 no grid end-only token; M9 a minimum refused as before; M10 no flex
+row end-only token; M11 no wrapping-row retreat; M12 the end-only fragment without its edge; M13 no move up;
+M14 a clipping ancestor's first page taken one too late (history: a first form of the change refused any box under
+a clipping ancestor; its mutant SURVIVED because the clipped control could not tell, and local headless Chrome
+draws the box through a clipping ancestor over both pages, so that guard was replaced by `rd-abs-clip-first` and
+a row added; a first form of this M14 SURVIVED too, changing nothing for an ancestor starting on page 0, and was
+made to); M15 moved a page too far; M16 put on the wrong page.
+
+M1 RED fcpara: 2 p0 [K0,0,25600,640] p1 [R0,3840,25600,640] -> 2 p0 [K0,0,25600,640] p1 [R0,11520,25600,640]
+M2 RED fcnoearlier: 3 p0 [K0,0,25600,640] p1 [] p2 [R0,0,25600,640] -> 2 p0 [K0,0,25600,640] p1 []
+M3 RED fcnoearlier: 3 p0 [K0,0,25600,640] p1 [] p2 [R0,0,25600,640] -> PANIC runtime error: index out of range [-3]
+M4 RED g29: 3 p0 [K0,0,25600,640] p1 [] p2 [R0,6400,25600,640] -> 3 p0 [K0,0,25600,640] p1 [] p2 [R0,7040,25600,640]; gfresh: 2 p0 [K0,0,25600,640] p1 [R0,6400,25600,640] -> 2 p0 [K0,0,25600,640] p1 [R0,0,25600,640]; gfull: 3 p0 [K0,0,25600,640] p1 [] p2 [R0,6400,25600,640] -> 4 p0 [K0,0,25600,640] p1 [] p2 [] p3 [R0,0,25600,640]
+M5 RED gpara: 2 p0 [K0,0,25600,640] p1 [R0,3840,25600,640] -> 2 p0 [K0,0,25600,640] p1 [R0,11520,25600,640]; gpara: 2 p0 [K0,0,25600,640] p1 [R0,3840,25600,640] -> 2 p0 [K0,0,25600,640] p1 [R0,11520,25600,640]; gparaonly: 2 p0 [K0,0,25600,640] p1 [R0,3840,25600,640] -> 2 p0 [K0,0,25600,640] p1 [R0,0,25600,640]
+M6 RED gpara: 2 p0 [K0,0,25600,640] p1 [R0,3840,25600,640] -> 2 p0 [K0,0,25600,640] p1 [R0,0,25600,640]; gpara: 2 p0 [K0,0,25600,640] p1 [R0,3840,25600,640] -> 2 p0 [K0,0,25600,640] p1 [R0,0,25600,640]; gparaonly: 2 p0 [K0,0,25600,640] p1 [R0,3840,25600,640] -> 2 p0 [K0,0,25600,640] p1 [R0,0,25600,640]
+M7 RED gparamono: 2 p0 [K0,0,25600,640] p1 [R0,11520,25600,640] -> 2 p0 [K0,0,25600,640] p1 [R0,3840,25600,640]; gnolegal: 2 p0 [K0,0,25600,640] p1 [R0,3840,25600,640] -> 2 p0 [K0,0,25600,640] p1 [R0,1920,25600,640]
+M8 RED gnoearlier: 3 p0 [K0,0,25600,640] p1 [] p2 [R0,0,25600,640] -> 4 p0 [K0,0,25600,640] p1 [] p2 [] p3 [R0,0,25600,640]
+M9 RED minh29: 3 p0 [K0,0,25600,640] p1 [] p2 [R0,6400,25600,640] -> 3 p0 [K0,0,25600,640] p1 [] p2 [R0,0,25600,640]; minhfull: 3 p0 [K0,0,25600,640] p1 [] p2 [R0,6400,25600,640] -> 3 p0 [K0,0,25600,640] p1 [] p2 [R0,0,25600,640]; minhfresh: 2 p0 [K0,0,25600,640] p1 [R0,6400,25600,640] -> 2 p0 [K0,0,25600,640] p1 [R0,0,25600,640]
+M10 RED fr1: 3 p0 [K0,0,25600,640] p1 [] p2 [R0,0,25600,640] -> 2 p0 [K0,0,25600,640] p1 []
+M11 RED frwrap: 3 p0 [K0,0,25600,640] p1 [] p2 [R0,6400,25600,640] -> 3 p0 [K0,0,25600,640] p1 [] p2 [R0,0,25600,640]; frwrapfresh: 2 p0 [K0,0,25600,640] p1 [R0,6400,25600,640] -> 2 p0 [K0,0,25600,640] p1 [R0,0,25600,640]
+M12 RED fcnoearlier: 3 p0 [K0,0,25600,640] p1 [] p2 [R0,0,25600,640] -> 3 p0 [K0,0,25600,640] p1 [R0,12160,25600,640] p2 []; gnoearlier: 3 p0 [K0,0,25600,640] p1 [] p2 [R0,0,25600,640] -> 3 p0 [K0,0,25600,640] p1 [R0,12160,25600,640] p2 []; fr1: 3 p0 [K0,0,25600,640] p1 [] p2 [R0,0,25600,640] -> 3 p0 [K0,0,25600,640] p1 [R0,12160,25600,640] p2 []
+M13 RED det: 2 p0 [R19200,11520,6400,1280] p1 [] -> 2 p0 [] p1 []; divabs: 2 p0 [R19200,11520,6400,1280] p1 [] -> 2 p0 [] p1 []; divabs2: 2 p0 [R19200,11520,6400,1280] p1 [] -> 2 p0 [] p1 []
+M15 RED det: 2 p0 [R19200,11520,6400,1280] p1 [] -> 2 p0 [] p1 [R19200,11520,6400,1280]; divabs: 2 p0 [R19200,11520,6400,1280] p1 [] -> 2 p0 [] p1 [R19200,11520,6400,1280]; divabs2: 2 p0 [R19200,11520,6400,1280] p1 [] -> 2 p0 [] p1 [R19200,11520,6400,1280]
+M16 RED det: 2 p0 [R19200,11520,6400,1280] p1 [] -> 2 p0 [] p1 [R19200,11520,6400,1280]; divabs: 2 p0 [R19200,11520,6400,1280] p1 [] -> 2 p0 [] p1 [R19200,11520,6400,1280]; divabs2: 2 p0 [R19200,11520,6400,1280] p1 [] -> 2 p0 [] p1 [R19200,11520,6400,1280]
+M14 RED wrapclip: 2 p0 [R19200,11520,6400,1280] p1 [] -> 2 p0 [] p1 []

@@ -7272,6 +7272,41 @@ pub(crate) fn rd_abs_clip_last(parents: &mut crate::port::Cells, oclip: &mut cra
     }
     return limit;
 }
+pub(crate) fn rd_abs_clip_first(parents: &mut crate::port::Cells, oclip: &mut crate::port::Cells, flow: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // D1546: the first page every box from `box`'s parent to the root
+    // that clips overflow is on -- the latest such first page -- or 0
+    // where none clips; past every page where one has no placement in
+    // the flow (nothing goes up). An
+    // absolute box above its page goes no further up than that: before
+    // it the clipping ancestor has no fragment to show it through.
+    let nf: i32 = rd_fp_count(flow);
+    let mut floor: i32 = 0;
+    let mut at: i32 = crate::port::cells_at(parents, r#box);
+    let mut steps: i32 = 0;
+    while (at >= 0) && (steps < crate::port::cells_len(parents)) {
+        if (at < crate::port::cells_len(oclip)) && (crate::port::cells_at(oclip, at) == 1) {
+            let mut first: i32 = -1;
+            let mut r: i32 = 0;
+            while r < nf {
+                if rd_fp_at(flow, r, rd_fp_box()) == at {
+                    if (first < 0) || (rd_fp_at(flow, r, rd_fp_page()) < first) {
+                        first = rd_fp_at(flow, r, rd_fp_page());
+                    }
+                }
+                r += 1;
+            }
+            if first < 0 {
+                return 1073741824;
+            }
+            if first > floor {
+                floor = first;
+            }
+        }
+        at = crate::port::cells_at(parents, at);
+        steps += 1;
+    }
+    return floor;
+}
 pub(crate) fn rd_abs_cb_lim(abs: &mut crate::port::Cells, lims: &mut crate::port::Cells, cb: i32) -> i32 {
     // D1503: the page limit of absolute box `cb`'s row in `lims`, -1
     // where it has none or no row yet (rows are filled in tree order,
@@ -7451,6 +7486,19 @@ pub fn rd_abs_pages(mut frags: &mut crate::port::Cells, mut links: &mut crate::p
                 while (y >= (top + rd_abs_room(sizes, p, next))) && ((rd_abs_room(sizes, p, next) > 0) && ((p < rd_abs_cap()) && ((lim < 0) || (p < lim)))) {
                     top += rd_abs_room(sizes, p, next);
                     p += 1;
+                }
+                if (nested == 1) && (y < top) {
+                    let mut ups: i32 = 0;
+                    let floor: i32 = rd_abs_clip_first(parents, oclip, flow, r#box);
+                    while (y < top) && ((p > floor) && ((rd_abs_room(sizes, p - 1, next) > 0) && (ups < rd_abs_cap()))) {
+                        p -= 1;
+                        top -= rd_abs_room(sizes, p, next);
+                        ups += 1;
+                    }
+                    if top < 0 {
+                        crate::port::cells_set(placed, (row * rd_fp_stride()) + rd_fp_page(), p);
+                        rd_pl_set_block(frags, placed, row, mode, gm_width(avail, rd_abs_room(sizes, p, next), mode), y - top);
+                    }
                 }
                 if p > 0 {
                     crate::port::cells_set(placed, (row * rd_fp_stride()) + rd_fp_page(), p);

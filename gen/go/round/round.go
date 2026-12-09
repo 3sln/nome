@@ -7704,6 +7704,44 @@ func rdAbsClipLast(parents *port.Cells, oclip *port.Cells, flow *port.Cells, box
 	return limit
 }
 
+func rdAbsClipFirst(parents *port.Cells, oclip *port.Cells, flow *port.Cells, box int32) int32 {
+	parentsV := parents.V
+	oclipV := oclip.V
+	// D1546: the first page every box from `box`'s parent to the root
+	// that clips overflow is on -- the latest such first page -- or 0
+	// where none clips; past every page where one has no placement in
+	// the flow (nothing goes up). An
+	// absolute box above its page goes no further up than that: before
+	// it the clipping ancestor has no fragment to show it through.
+	var nf int32 = RdFpCount(flow)
+	var floor int32 = 0
+	var at int32 = parentsV[box]
+	var steps int32 = 0
+	for (at >= 0) && (steps < int32(len(parentsV))) {
+		if (at < int32(len(oclipV))) && (oclipV[at] == 1) {
+			var first int32 = -1
+			var r int32 = 0
+			for r < nf {
+				if RdFpAt(flow, r, RdFpBox()) == at {
+					if (first < 0) || (RdFpAt(flow, r, RdFpPage()) < first) {
+						first = RdFpAt(flow, r, RdFpPage())
+					}
+				}
+				r += 1
+			}
+			if first < 0 {
+				return 1073741824
+			}
+			if first > floor {
+				floor = first
+			}
+		}
+		at = parentsV[at]
+		steps += 1
+	}
+	return floor
+}
+
 func rdAbsCbLim(abs *port.Cells, lims *port.Cells, cb int32) int32 {
 	limsV := lims.V
 	// D1503: the page limit of absolute box `cb`'s row in `lims`, -1
@@ -7887,6 +7925,19 @@ func RdAbsPages(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 				for (y >= (top + rdAbsRoom(sizes, p, next))) && ((rdAbsRoom(sizes, p, next) > 0) && ((p < rdAbsCap()) && ((lim < 0) || (p < lim)))) {
 					top += rdAbsRoom(sizes, p, next)
 					p += 1
+				}
+				if (nested == 1) && (y < top) {
+					var ups int32 = 0
+					var floor int32 = rdAbsClipFirst(parents, oclip, flow, box)
+					for (y < top) && ((p > floor) && ((rdAbsRoom(sizes, p-1, next) > 0) && (ups < rdAbsCap()))) {
+						p -= 1
+						top -= rdAbsRoom(sizes, p, next)
+						ups += 1
+					}
+					if top < 0 {
+						port.CellsSet(placed, (row*RdFpStride())+RdFpPage(), p)
+						rdPlSetBlock(frags, placed, row, mode, geom.GmWidth(avail, rdAbsRoom(sizes, p, next), mode), y-top)
+					}
 				}
 				if p > 0 {
 					port.CellsSet(placed, (row*RdFpStride())+RdFpPage(), p)

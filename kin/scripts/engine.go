@@ -3166,13 +3166,12 @@ func main() {
         check("D1543 (control) content and end border that fit exactly stay",vis(hz,bx,`<div class=x><div style="height:180px"></div></div>`,false),"1 p0 [K0,0,25600,640 R0,12160,25600,640]")
         check("D1543 (control) a cloned box keeps its end border back from the room already",vis(hz,bx,`<div class=x style="box-decoration-break:clone"><div style="height:90px"></div>`+e3+`</div>`,false),"2 p0 [K0,0,25600,640 R0,12160,25600,640] p1 [K0,0,25600,640 R0,1280,25600,640]")
         check("D1543 (control) a definite height carries its size (D1214)",vis(hz,bx,`<div class=x style="height:190px"><div style="height:90px"></div>`+e3+`</div>`,false),"2 p0 [K0,0,25600,640] p1 [R0,0,25600,640]")
-        // A FLEX COLUMN CONTINUATION too tall by its end edge (its own algorithm
-        // does not refuse the finish yet: B25 leftovers (30)) is not taken for a
+        // A FLEX COLUMN CONTINUATION too tall by its end edge is not taken for a
         // monolith and laid out again from its first item: main drew its items
-        // again on a third page (the last one twice); its end border now passes
-        // the page's end (Chrome: it breaks before its last item). A grid's is
-        // still sliced (D1431), ghost and all: (30).
-        check("D1543 a flex column's continuation is not sliced again from its start",vis(hz,bx+`.x{display:flex;flex-direction:column}`,`<div class=x>`+e3+`<div style="height:100px;break-inside:avoid"></div>`+e3+`</div>`,false),"2 p0 [K0,0,25600,640] p1 []")
+        // again on a third page (the last one twice). D1545: its own algorithm
+        // refuses the finish now, so it breaks before its last item (Chrome the
+        // same); D1543 left its end border past the page's end.
+        check("D1543 a flex column's continuation is not sliced again from its start",vis(hz,bx+`.x{display:flex;flex-direction:column}`,`<div class=x>`+e3+`<div style="height:100px;break-inside:avoid"></div>`+e3+`</div>`,false),"3 p0 [K0,0,25600,640] p1 [] p2 [R0,6400,25600,640]")
         check("D1544 (control) a table that finishes is its rows' size",vis(hz,`table{background:yellow;border-spacing:0}td{padding:0;height:30px}`,`<table>`+strings.Repeat(`<tr><td>x</td></tr>`,3)+`</table><div style="height:300px"></div>`,false),"2 p0 [Y0,0,768,5760] p1 []")
         check("D1544 (control) a table repeating its footer keeps its rows' size (D1420; Chrome fills it too: B25 leftovers (28) (b))",vis(hz,`table{background:yellow;border-spacing:0}td{padding:0;height:30px}`,`<table><tfoot><tr><td>f</td></tr></tfoot>`+strings.Repeat(`<tr><td>x</td></tr>`,8)+`</table>`,false),"2 p0 [Y0,0,768,11520] p1 [Y0,0,768,7680]")
         // (28) (d): AN OUTLINE IS DRAWN ROUND EACH FRAGMENT. css-ui-4 3.1 asks
@@ -3180,6 +3179,63 @@ func main() {
         // defines nothing for fragmentainers; local headless Chrome closes it
         // round each column's and page's fragment, as nome does (kept).
         check("D1544 (control) an outline is closed round each column's fragment (Chrome the same)",vis(hz,`.o{outline:5px solid red;margin:0 20px}`,`<div style="columns:2;column-gap:40px;column-fill:auto;height:150px;margin-top:20px"><div class=o><div style="height:150px"></div><div style="height:100px"></div></div></div>`,false),"1 p0 [R960,960,9600,10240 R15040,960,9600,7040]")
+        // D1545 (B25 leftovers (30)): A FLEX OR GRID CONTAINER WHOSE ITEMS FIT
+        // BUT WHOSE BLOCK-END EDGE DOES NOT HAS NOT FINISHED, as D1543's block:
+        // a column breaks inside its last item at its last legal point where
+        // the edge fits, else before it; a grid's or a wrapping row's window
+        // ends inside its last row (each item there that passes the room can
+        // break) or at the last row line where the edge fits; a continuation
+        // with no earlier point ends past its last item, row or line, its end
+        // edge alone on the next page. And an `auto` height whose minimum its
+        // content reached does the same (D1215's consumed size kept it from
+        // D1543). Local headless Chrome the same colour runs on every row but
+        // those marked: Chrome's grid never retreats, it puts the end edge
+        // alone on the next page (the grid rows below follow css-break-3 4.4's
+        // break point between rows or inside the last one, as a block does).
+        fc:=bx+`.x{display:flex;flex-direction:column}`
+        gd:=bx+`.x{display:grid}`
+        p6:=`<p>`+strings.Repeat(`x<br>`,5)+`x</p>`
+        check("D1545 a fresh flex column whose end border passes the page breaks before its last item",vis(hz,fc,`<div class=x><div style="height:90px"></div>`+e3+`</div>`,false),"2 p0 [K0,0,25600,640] p1 [R0,6400,25600,640]")
+        check("D1545 a flex column whose items fill page two breaks before its last item",vis(hz,fc,`<div class=x><div style="height:190px"></div>`+e3+e3+`</div>`,false),"3 p0 [K0,0,25600,640] p1 [] p2 [R0,6400,25600,640]")
+        check("D1545 a flex column's last paragraph breaks at its last legal line, widows 2",vis(hz,fc,`<div class=x><div style="height:10px"></div>`+p6+`</div>`,false),"2 p0 [K0,0,25600,640] p1 [R0,3840,25600,640]")
+        check("D1545 a flex column continuation with no earlier point: its end border alone on the next page",vis(hz,fc,`<div class=x><div style="height:190px"></div><div style="height:200px"></div></div>`,false),"3 p0 [K0,0,25600,640] p1 [] p2 [R0,0,25600,640]")
+        check("D1545 (control) a flex column whose items and end border fit exactly stays",vis(hz,fc,`<div class=x><div style="height:180px"></div></div>`,false),"1 p0 [K0,0,25600,640 R0,12160,25600,640]")
+        check("D1545 (control) a flex column with a definite height carries it",vis(hz,fc,`<div class=x style="height:190px"><div style="height:90px"></div>`+e3+`</div>`,false),"2 p0 [K0,0,25600,640] p1 [R0,0,25600,640]")
+        check("D1545 (control) a flex column whose minimum its items do not reach keeps it",vis(hz,fc,`<div class=x style="min-height:300px"><div style="height:90px"></div>`+e3+`</div>`,false),"2 p0 [K0,0,25600,640] p1 [R0,7040,25600,640]")
+        check("D1545 the (29) repro as a grid: three pages, no ghost (Chrome: the end border alone on page three)",vis(hz,gd,`<div class=x>`+e3+`<div style="height:100px;break-inside:avoid"></div>`+e3+`</div>`,false),"3 p0 [K0,0,25600,640] p1 [] p2 [R0,6400,25600,640]")
+        check("D1545 a grid whose rows fill page two breaks before its last row, no ghost (Chrome: the end border alone)",vis(hz,gd,`<div class=x><div style="height:190px"></div>`+e3+e3+`</div>`,false),"3 p0 [K0,0,25600,640] p1 [] p2 [R0,6400,25600,640]")
+        check("D1545 a fresh grid whose end border passes the page breaks before its last row (Chrome: the end border alone)",vis(hz,gd,`<div class=x><div style="height:90px"></div>`+e3+`</div>`,false),"2 p0 [K0,0,25600,640] p1 [R0,6400,25600,640]")
+        check("D1545 a grid continuation with no earlier point: its end border alone on the next page, no ghost",vis(hz,gd,`<div class=x><div style="height:190px"></div><div style="height:200px"></div></div>`,false),"3 p0 [K0,0,25600,640] p1 [] p2 [R0,0,25600,640]")
+        check("D1545 a grid breaks inside its last row's paragraph at its last legal line (Chrome: the end border alone)",vis(hz,gd,`<div class=x><div style="height:10px"></div>`+p6+`</div>`,false),"2 p0 [K0,0,25600,640] p1 [R0,3840,25600,640]")
+        check("D1545 and with that row its only one (Chrome: the end border alone)",vis(hz,gd,`<div class=x><p style="padding-top:10px">`+strings.Repeat(`x<br>`,5)+`x</p></div>`,false),"2 p0 [K0,0,25600,640] p1 [R0,3840,25600,640]")
+        check("D1545 a last row holding an item that cannot break there moves (Chrome: the end border alone)",vis(hz,bx+`.x{display:grid;grid-template-columns:1fr 1fr}`,`<div class=x><div style="height:10px"></div><div></div>`+p6+`<div style="height:180px"></div></div>`,false),"2 p0 [K0,0,25600,640] p1 [R0,11520,25600,640]")
+        check("D1545 a last paragraph with no legal line where the end border fits moves its row (Chrome: the end border alone)",vis(hz,gd,`<div class=x><div style="height:130px"></div><p>x<br>x</p></div>`,false),"2 p0 [K0,0,25600,640] p1 [R0,3840,25600,640]")
+        check("D1545 a spanning item keeps its rows together: the break goes before them (Chrome: the end border alone)",vis(hz,bx+`.x{display:grid;grid-template-columns:1fr 1fr}`,`<div class=x><div style="height:90px"></div><div style="height:90px"></div><div style="height:50px"></div><div style="grid-row:span 2;height:100px"></div><div style="height:50px"></div></div>`,false),"2 p0 [K0,0,25600,640] p1 [R0,6400,25600,640]")
+        check("D1545 (control) a grid continuation whose last row and end border fit stays",vis(hz,gd,`<div class=x><div style="height:190px"></div>`+p6+`</div>`,false),"2 p0 [K0,0,25600,640] p1 [R0,11520,25600,640]")
+        check("D1545 (control) a grid whose rows and end border fit exactly stays",vis(hz,gd,`<div class=x><div style="height:180px"></div></div>`,false),"1 p0 [K0,0,25600,640 R0,12160,25600,640]")
+        check("D1545 (control) a grid with a definite height carries it",vis(hz,gd,`<div class=x style="height:190px"><div style="height:90px"></div>`+e3+`</div>`,false),"2 p0 [K0,0,25600,640] p1 [R0,0,25600,640]")
+        check("D1545 a grid with a minimum its rows reach breaks before its last row (Chrome: the end border alone)",vis(hz,bx+`.x{display:grid;min-height:50px}`,`<div class=x>`+e3+`<div style="height:100px;break-inside:avoid"></div>`+e3+`</div>`,false),"3 p0 [K0,0,25600,640] p1 [] p2 [R0,6400,25600,640]")
+        check("D1545 a flex row's continuation whose item ends at the page's end: its end border alone on the next page",vis(hz,bx+`.x{display:flex}`,`<div class=x><div style="width:50px"><div style="height:190px"></div>`+e3+e3+`</div></div>`,false),"3 p0 [K0,0,25600,640] p1 [] p2 [R0,0,25600,640]")
+        check("D1545 a wrapping row breaks before its last line",vis(hz,bx+`.x{display:flex;flex-wrap:wrap}.x>div{width:100%}`,`<div class=x>`+e3+`<div style="height:100px;break-inside:avoid"></div>`+e3+`</div>`,false),"3 p0 [K0,0,25600,640] p1 [] p2 [R0,6400,25600,640]")
+        check("D1545 and a fresh one",vis(hz,bx+`.x{display:flex;flex-wrap:wrap}.x>div{width:100%}`,`<div class=x><div style="height:90px"></div>`+e3+`</div>`,false),"2 p0 [K0,0,25600,640] p1 [R0,6400,25600,640]")
+        check("D1545 (control) a fresh one-line row at a page's top is sliced by its parent, as Chrome draws it",vis(hz,bx+`.x{display:flex}`,`<div class=x><div style="width:50px"><div style="height:90px"></div>`+e3+`</div></div>`,false),"2 p0 [K0,0,25600,640] p1 [R0,0,25600,640]")
+        check("D1545 a block with a minimum its content reached breaks before its last child",vis(hz,bx,`<div class=x style="min-height:50px">`+e3+`<div style="height:100px;break-inside:avoid"></div>`+e3+`</div>`,false),"3 p0 [K0,0,25600,640] p1 [] p2 [R0,6400,25600,640]")
+        check("D1545 and a fresh one",vis(hz,bx,`<div class=x style="min-height:50px"><div style="height:90px"></div>`+e3+`</div>`,false),"2 p0 [K0,0,25600,640] p1 [R0,6400,25600,640]")
+        // D1546 (B25 leftovers (31)): AN ABSOLUTE BOX PLACED ABOVE ITS
+        // CONTAINING BLOCK'S PAGE is on the foot of the page before. A W3C
+        // spec's closed WPT `details` is zero tall, `position: relative`, its
+        // summary `bottom: 0` in a top margin a page break truncates
+        // (css-break-3 5.2): the summary was drawn above the page and cut
+        // away. css-position-3 3.1 positions it in the one continuous flow,
+        // where that is the previous page's foot. Local headless Chrome the
+        // same for every row.
+        ab:=`.d{position:relative;margin:30px 0 0}.s{position:absolute;right:0;background:red;width:100px}`
+        check("D1546 a closed details' summary in a truncated top margin is on the page before's foot",vis(hz,`.d{position:relative;margin:30px 0 0;line-height:1}.d summary{position:absolute;right:0;bottom:0;display:block;background:red;width:100px;height:20px}`,`<div style="height:190px"></div><details class=d><summary>Tests</summary><p>hidden</p></details><p>after</p>`,false),"2 p0 [R19200,11520,6400,1280] p1 []")
+        check("D1546 an absolute box above its containing block's page goes up a page",vis(hz,ab+`.s{bottom:0;height:20px}`,`<div style="height:175px"></div><div class=d><div class=s></div></div><p>after</p>`,false),"2 p0 [R19200,11520,6400,1280] p1 []")
+        check("D1546 and one reaching into its containing block's page is shown on both",vis(hz,ab+`.s{top:-10px;height:30px}`,`<div style="height:190px"></div><div class=d><div class=s></div></div><p>after</p>`,false),"2 p0 [R19200,12160,6400,640] p1 [R19200,0,6400,1280]")
+        check("D1546 under a clipping ancestor over both pages it shows through the ancestor's fragment there",vis(hz,ab+`.s{bottom:0;height:20px}`,`<div style="overflow:hidden"><div style="height:190px"></div><div class=d><div class=s></div></div><p>after</p></div>`,false),"2 p0 [R19200,11520,6400,1280] p1 []")
+        check("D1546 (control) under a clipping containing block it stays clipped",vis(hz,ab+`.d{overflow:hidden}.s{bottom:0;height:20px}`,`<div style="height:190px"></div><div class=d><div class=s></div></div><p>after</p>`,false),"2 p0 [] p1 []")
+        check("D1546 (control) above the first page there is no page before",vis(hz,ab+`.d{margin:0}.s{top:-10px;height:30px}`,`<div class=d><div class=s></div></div><p>after</p>`,false),"1 p0 [R19200,0,6400,1280]")
     }
 
     // D1452 (B25, P8.1): (1) A FINISHED ITEM OF A SPLIT ROW IS NOUGHT TALL ON

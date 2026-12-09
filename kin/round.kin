@@ -7338,6 +7338,33 @@
           (set steps (+ steps 1))))
     (return limit)))
 
+(defn ^I32 rd-abs-clip-first [^Cells parents ^Cells oclip ^Cells flow ^I32 box]
+  (comment "D1546: the first page every box from `box`'s parent to the root")
+  (comment "that clips overflow is on -- the latest such first page -- or 0")
+  (comment "where none clips; past every page where one has no placement in")
+  (comment "the flow (nothing goes up). An")
+  (comment "absolute box above its page goes no further up than that: before")
+  (comment "it the clipping ancestor has no fragment to show it through.")
+  (let [^I32 nf (rd-fp-count flow)
+        ^:mut ^I32 floor 0
+        ^:mut ^I32 at (cells-at parents box)
+        ^:mut ^I32 steps 0]
+    (while (and (>= at 0) (< steps (cells-len parents)))
+      (do (if (and (< at (cells-len oclip)) (== (cells-at oclip at) 1))
+            (let [^:mut ^I32 first -1 ^:mut ^I32 r 0]
+              (while (< r nf)
+                (do (if (== (rd-fp-at flow r (rd-fp-box)) at)
+                      (if (or (< first 0) (< (rd-fp-at flow r (rd-fp-page)) first))
+                        (set first (rd-fp-at flow r (rd-fp-page)))))
+                    (set r (+ r 1))))
+              (if (< first 0)
+                (return 1073741824))
+              (if (> first floor)
+                (set floor first))))
+          (set at (cells-at parents at))
+          (set steps (+ steps 1))))
+    (return floor)))
+
 (defn ^I32 rd-abs-cb-lim [^Cells abs ^Cells lims ^I32 cb]
   (comment "D1503: the page limit of absolute box `cb`'s row in `lims`, -1")
   (comment "where it has none or no row yet (rows are filled in tree order,")
@@ -7523,6 +7550,35 @@
                                         (or (< lim 0) (< p lim)))))
                     (do (set top (+ top (rd-abs-room sizes p next)))
                         (set p (+ p 1))))
+                  ;; D1545 (B25 leftovers (31)): AND UP to the page it starts
+                  ;; on where it starts above its page -- a containing block
+                  ;; in the flow at a page's top whose box is placed above it
+                  ;; (a W3C spec's closed `details`, zero tall, its summary
+                  ;; `bottom: 0` in a top margin the break truncated): in the
+                  ;; one continuous flow it is positioned in (css-position-3
+                  ;; 3.1's fragmented flow), what is above the page is the
+                  ;; foot of the page before, whole rooms up. It was drawn
+                  ;; above the page, cut away. Under a clipping ancestor too,
+                  ;; as far up as its first page (`rd-abs-clip-first`): paint
+                  ;; clips the copy to that ancestor's fragment there, and
+                  ;; before it the ancestor shows nothing (local headless
+                  ;; Chrome the same both ways). Not a box of the initial
+                  ;; containing block (none before page 0).
+                  (if (and (== nested 1) (< y top))
+                    (let [^:mut ^I32 ups 0
+                          ^I32 floor (rd-abs-clip-first parents oclip flow box)]
+                      (while (and (< y top)
+                                  (and (> p floor)
+                                       (and (> (rd-abs-room sizes (- p 1) next) 0)
+                                            (< ups (rd-abs-cap)))))
+                        (do (set p (- p 1))
+                            (set top (- top (rd-abs-room sizes p next)))
+                            (set ups (+ ups 1))))
+                      (if (< top 0)
+                        (do (cells-set placed (+ (* row (rd-fp-stride)) (rd-fp-page)) p)
+                            (rd-pl-set-block frags placed row mode
+                                             (gm-width avail (rd-abs-room sizes p next) mode)
+                                             (- y top))))))
                   (if (> p 0)
                     (do (cells-set placed (+ (* row (rd-fp-stride)) (rd-fp-page)) p)
                         (rd-pl-set-block frags placed row mode
