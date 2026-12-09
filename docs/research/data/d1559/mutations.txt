@@ -1,0 +1,68 @@
+D1559 mutants: each baked into the tree, emitted, and `bb engine D1559` run (kin/scripts mutation driver in the session scratchpad); name|file, old text, new text below. Results, in run order:
+
+m2-ring-or: RED engine: 7 of 15 (46.7%) D1559 a 0px-wide box's background is not written; D1559 nor a 0px-tall one's; D1559 nor a translucent one's; D1559 nor a rounded one's
+m3-clip-ring-kept: RED engine: 13 of 15 (86.7%) D1559 a 0px-wide overflow:hidden box's clip lets nothing through; D1559 nor a rounded one's
+m4-curve-kept: RED engine: 14 of 15 (93.3%) D1559 an SVG line's and flat path's and polygon's fill is not written
+m5-tile-kept: RED engine: 14 of 15 (93.3%) D1559 a 0px-wide background image tile is not written
+m6-curve-clip-kept: RED engine: 14 of 15 (93.3%) D1559 nor a clip-path's
+m7-vp-last-subpath: SURVIVED engine: 15 of 15 (100.0%)   [first run: no curve-fill control]
+m8-gradient-clip-kept: SURVIVED engine: 15 of 15 (100.0%)
+m7-vp-last-subpath: RED engine: 15 of 16 (93.8%) D1559 (control) an SVG circle's fill paints   [after the control was added]
+m1b-fill-kept: RED engine: 10 of 16 (62.5%) D1559 a 0px-wide box's background is not written; D1559 nor a 0px-tall one's; D1559 nor a translucent one's; D1559 nor a rounded one's
+
+m1-fill-kept (its first form, `(return 0)`) did not compile in Go (`from` unused) and was replaced by m1b.
+m8 (an empty-path guard in pdfgradient's `pg-paint`) SURVIVED: no input reaches the gradient writer over an empty area
+(nome.dlbuild and nome.svgpaint drop such a gradient first; control row "a gradient over no area"), so the guard was
+removed rather than kept unobservable. 7 of 7 kept mutants RED.
+
+m1b-fill-kept|kin/pdfdl.kin
+----
+        (return (dl-encloses-nothing tape from))))
+----
+        (return (* 0 (dl-encloses-nothing tape from)))))
+====
+m2-ring-or|kin/displaylist.kin
+----
+                (if (and (> maxx minx) (> maxy miny)) (return 0))))
+----
+                (if (or (> maxx minx) (> maxy miny)) (return 0))))
+====
+m3-clip-ring-kept|kin/pdfdl.kin
+----
+                  (if (== (dl-encloses-nothing tape from) 1)
+----
+                  (if (== (dl-encloses-nothing tape from) 2)
+====
+m4-curve-kept|kin/pdfdl.kin
+----
+            (return (vp-encloses-nothing tape from count))))))
+----
+            (return 0)))))
+====
+m5-tile-kept|kin/pdfdl.kin
+----
+      (if (or (<= (dl-tile-w tape at) 0) (<= (dl-tile-h tape at) 0))
+        (return 1))))
+----
+      (if (or (<= (dl-tile-w tape at) 0) (<= (dl-tile-h tape at) 0))
+        (return 0))))
+====
+m6-curve-clip-kept|kin/pdfdl.kin
+----
+            (if (== (vp-encloses-nothing tape from count) 1)
+----
+            (if (== (vp-encloses-nothing tape from count) 2)
+====
+m7-vp-last-subpath|kin/vectorpath.kin
+----
+    (if (== open 1)
+      (if (and (> maxx minx) (> maxy miny)) (return 0)))
+    (return 1)))
+----
+    (return 1)))
+====
+m8-gradient-clip-kept|kin/pdfgradient.kin (guard since removed)
+----
+    (do (if (== (vp-encloses-nothing tape (+ at 4) (cells-at tape (+ at 3))) 1)
+----
+    (do (if (== (vp-encloses-nothing tape (+ at 4) (cells-at tape (+ at 3))) 2)

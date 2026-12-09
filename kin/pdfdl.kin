@@ -33,7 +33,7 @@
             [nome.borderimage :refer [be-scale]]
             [nome.pdfpattern :refer [pp-paint pp-objects pp-resources]]
             [nome.pdfsvgstate :refer [ps-resources ps-open ps-close ps-group]]
-            [nome.pdfgradient :refer [pg-paint pg-masks pg-colour-masks pg-resources pg-colour-resources pg-transparent]]
+            [nome.pdfgradient :refer [pg-paint pg-empty-path pg-masks pg-colour-masks pg-resources pg-colour-resources pg-transparent]]
             [nome.cmyk :refer [cy-is cy-write cy-write-space cy-base cy-write-mille]]
             [nome.colorprofile :refer [cp-colour-at cp-profile-at cp-status cp-channels cp-intent cp-version
                                        cp-src-at cp-xi-at cp-ok cp-profiles cp-space-base]]
@@ -47,7 +47,7 @@
             [nome.displaylist :refer [dl-mask-push dl-mask-pop dl-op dl-len dl-next dl-fill dl-glyphs
                                       dl-image dl-tile dl-crop-tile dl-clip-push
                                       dl-clip-pop dl-fill-rule dl-fill-colour dl-fill-space dl-glyph-space dl-srgb
-                                      dl-fill-path-at dl-glyph-font
+                                      dl-fill-path-at dl-encloses-nothing dl-glyph-font
                                       dl-glyph-size dl-glyph-colour
                                       dl-actual-count dl-actual-at dl-glyph-count dl-glyph-id dl-glyph-x
                                       dl-glyph-y dl-image-id dl-image-x
@@ -60,7 +60,7 @@
                                       dl-curve dl-stroke dl-curve-clip dl-transform dl-untransform
                                       dl-group-alpha dl-put-group
                                       dl-put-ungroup dl-owner dl-arg]]
-            [nome.vectorpath :refer [vp-valid vp-compose vp-transform vp-error vp-limit vp-abs]]
+            [nome.vectorpath :refer [vp-valid vp-compose vp-transform vp-error vp-limit vp-abs vp-encloses-nothing]]
             [nome.pdfprofile :refer [pm-collect pm-write pm-catalog pm-catalog-job pm-id pm-trailer-keys pm-issue pm-figure-issue pm-refuse pm-unicode pm-notdef pm-at pm-len pm-date]]
             [nome.pdfjob :refer [jb-profile-table jb-intent-of jb-bpc-of jb-signature-of jb-creep-of jb-sheet-of jb-converting jb-has-intent jb-press-known jb-pdfx jb-text jb-output-intent jb-encrypting jb-perms jb-attachments jb-fx-level jb-packed jb-text-at
                                  jb-user-password jb-owner-password jb-permissions]]
@@ -1359,7 +1359,10 @@
       (if (or (< height 0) (> height 4194304)) (return 0))
       (if (== op (dl-stroke)) (return (pd-vector-stroke tape at from height out xform)))
       (if (== op (dl-curve-clip))
-        (do (pd-op1 out 113) (pd-vector-path tape from count height out)
+        (do (pd-op1 out 113)
+            (if (== (vp-encloses-nothing tape from count) 1)
+              (pg-empty-path out)
+              (pd-vector-path tape from count height out))
             (if (== (dl-arg tape at 0) (ra-evenodd)) (pd-op2 out 87 42) (pd-op1 out 87))
             (pd-op1 out 110) (return 1)))
       (let [^I32 opened (pd-translucent-open out (dl-arg tape at 2))]
@@ -1417,6 +1420,31 @@
           (pd-op2 out 99 109) (set pass (+ pass 1)))))
   (return 1))
 
+;; D1559: A COMMAND THAT DRAWS NOTHING IS NOT WRITTEN. A fill (or curve
+;; fill) whose path encloses nothing (`dl-encloses-nothing`,
+;; `vp-encloses-nothing`: a 0px-wide or 0px-tall box's background, a border
+;; side of no width) paints no pixel (ISO 32000-1 8.5.3.3), but Poppler draws
+;; it as a one-pixel hairline (WPT flexbox-abspos-child-002; Chrome writes no
+;; fill); and a tile with no area is a pattern `re f` that does the same. Such
+;; a command is skipped whole, artifact marks included. A clip that encloses
+;; nothing is still written, as `0 0 0 0 re` (`pg-empty-path`), since its scope
+;; holds commands that must stay balanced and tagged; an image into an empty
+;; rectangle Poppler already leaves undrawn (`cm` of rank 1).
+(defn ^:pub ^I32 pd-draws-nothing [^Cells tape ^I32 at]
+  (let [^I32 op (dl-op tape at) ^I32 oplen (dl-len tape at)]
+    (if (== op (dl-fill))
+      (let [^I32 from (dl-fill-path-at tape at)]
+        (return (dl-encloses-nothing tape from))))
+    (if (== op (dl-curve))
+      (if (>= oplen 3)
+        (let [^I32 from (+ at 5) ^I32 count (- oplen 3)]
+          (if (== (vp-valid tape from count) 1)
+            (return (vp-encloses-nothing tape from count))))))
+    (if (or (== op (dl-tile)) (== op (dl-crop-tile)))
+      (if (or (<= (dl-tile-w tape at) 0) (<= (dl-tile-h tape at) 0))
+        (return 1))))
+  (return 0))
+
 (declarefn pd-colour-ops)
 
 (defn ^:pub ^I32 pd-tagged-ops [^Cells tape ^I32 height ^Cells images
@@ -1460,6 +1488,7 @@
               (set owner raw)
               (set pagination 0)
               (if (< raw -1) (set pagination (- (- raw) 1)))))
+          (if (== (pd-draws-nothing tape at) 0)
           (let [^I32 op (dl-op tape at)
                 ^:mut ^I32 mark-open 0]
             (if (> (cells-len tags) 0)
@@ -1540,7 +1569,11 @@
                 (comment "BOUND FIRST: kin emits `&mut` for a read, so")
                 (comment "`f(tape, g(tape))` is two borrows Rust refuses.")
                 (let [^I32 from (dl-clip-path-at tape at)]
-                  (pd-ring out tape from height))
+                  (comment "D1559: a ring path enclosing nothing is written as")
+                  (comment "`0 0 0 0 re`, the same empty region (`pg-empty-path`).")
+                  (if (== (dl-encloses-nothing tape from) 1)
+                    (pg-empty-path out)
+                    (pd-ring out tape from height)))
                 (if (== (dl-clip-rule tape at) (ra-evenodd))
                   (pd-op2 out 87 42)
                   (pd-op1 out 87))
@@ -1562,7 +1595,7 @@
                                                    (dl-group-alpha tape at))))))
           (if (== (dl-op tape at) (dl-ungroup))
             (do (pd-ctm-pop ctm) (set wrote (+ wrote (pd-group-close forms gbytes out)))))
-          (if (== mark-open 1) (st-emc out)))
+          (if (== mark-open 1) (st-emc out))))
           (set at (dl-next tape at))))
     (comment "A GROUP THE TAPE NEVER CLOSED IS CLOSED AT THE PAGE'S END, so")
     (comment "a cut-short tape still has every form row finished: an open row")

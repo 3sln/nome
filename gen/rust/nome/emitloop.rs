@@ -1144,7 +1144,7 @@ pub fn ep_pages_colour(steps: &mut crate::port::Cells, colours: &mut crate::port
                     crate::port::cells_push(alphas, key);
                 }
             }
-            if op == dl_fill() {
+            if (op == dl_fill()) && (pd_draws_nothing(tape, at) == 0) {
                 ep_note_alpha(alphas, aseen, pd_alpha(dl_fill_colour(tape, at)));
             }
             // A GROUP'S ALPHA IS A BYTE AND NOT A WORD: the one

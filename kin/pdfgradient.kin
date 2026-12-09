@@ -99,6 +99,14 @@
     (while (< i n) (do (pg-number out (cells-at tape (+ at 2 i))) (pg-word out 1) (set i (+ i 1))))
     (if (== op 1) (pg-word out 17)) (if (== op 2) (pg-word out 18)) (if (== op 3) (pg-word out 19)) (if (== op 4) (pg-word out 20))
     (set at (+ at 2 n))))) (return 0))
+(defn ^:pub ^I32 pg-empty-path [^:mut ^Cells out]
+ (comment "D1559: `0 0 0 0 re`, a clipping path that encloses nothing, for one")
+ (comment "whose own (`vp-encloses-nothing`) Poppler would let a hairline")
+ (comment "through: the same region, empty, in the form every reader keeps")
+ (comment "empty.")
+ (let [^:mut ^I32 i 0]
+  (while (< i 4) (do (cells-push out 48) (cells-push out 32) (set i (+ i 1)))))
+ (cells-push out 114) (cells-push out 101) (cells-push out 10) (return 0))
 (defn ^:pub ^I32 pg-paint [^Cells tape ^I32 at ^I32 height ^:mut ^Cells out]
  (let [^I32 record (pg-record tape at)]
   (pg-word out 21) (pw-real out (* height 3) 8) (pg-word out 22)

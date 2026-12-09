@@ -1135,9 +1135,7 @@
    :expect "pass"}
   {:test "css/css-flexbox/abspos/flexbox-abspos-child-002.html",
    :suite "css-flexbox",
-   :expect "fail",
-   :reason
-   "D1557: the layout matches (every abspos child at the container's corner, `flex-basis` ignored), but the four `auto`-width children are 0px wide and nome still writes their teal background as a zero-width rectangle, which Poppler strokes as a one-pixel hairline at the left edge (44 pixels, x 8, rows of the four purple squares); Chrome writes no fill. A paint leftover, not static position's."}],
+   :expect "pass"}],
  :files
  {
  "css/css-flexbox/abspos/flex-abspos-staticpos-margin-001.html"

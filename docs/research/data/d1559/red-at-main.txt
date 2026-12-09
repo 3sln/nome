@@ -1,0 +1,33 @@
+    D1559 a 0px-wide box's background is not written
+      want "px 0 fills 0 clips 0"
+      got  "px 51 fills 1 clips 0"
+    D1559 nor a 0px-tall one's
+      want "px 0 fills 0 clips 0"
+      got  "px 51 fills 1 clips 0"
+    D1559 nor a translucent one's
+      want "px 0 fills 0 clips 0"
+      got  "px 51 fills 1 clips 0"
+    D1559 nor a rounded one's
+      want "px 0 fills 0 clips 0"
+      got  "px 51 fills 1 clips 0"
+    D1559 nor one under opacity
+      want "px 0 fills 0 clips 0"
+      got  "px 51 fills 1 clips 0"
+    D1559 a 0px-wide box's top border band has no width
+      want "px 0 fills 0 clips 0"
+      got  "px 6 fills 1 clips 0"
+    D1559 a 0px-wide background image tile is not written
+      want "px 0 fills 0 clips 0"
+      got  "px 50 fills 1 clips 0"
+    D1559 a 0px-wide overflow:hidden box's clip lets nothing through
+      want "px 0 fills 0 clips 0"
+      got  "px 0 fills 0 clips 3"
+    D1559 nor a clip-path's
+      want "px 0 fills 0 clips 0"
+      got  "px 0 fills 0 clips 1"
+    D1559 an SVG line's and flat path's and polygon's fill is not written
+      want "px 0 fills 0 clips 0"
+      got  "px 153 fills 3 clips 0"
+  engine: 3 of 13 (23.1%)
+exit status 1
+Error while executing task: engine

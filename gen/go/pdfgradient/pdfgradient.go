@@ -348,6 +348,23 @@ func PgPath(tape *port.Cells, from int32, count int32, out *port.Cells) int32 {
 	return 0
 }
 
+func PgEmptyPath(out *port.Cells) int32 {
+	// D1559: `0 0 0 0 re`, a clipping path that encloses nothing, for one
+	// whose own (`vp-encloses-nothing`) Poppler would let a hairline
+	// through: the same region, empty, in the form every reader keeps
+	// empty.
+	var i int32 = 0
+	for i < 4 {
+		port.CellsPush(out, 48)
+		port.CellsPush(out, 32)
+		i += 1
+	}
+	port.CellsPush(out, 114)
+	port.CellsPush(out, 101)
+	port.CellsPush(out, 10)
+	return 0
+}
+
 func PgPaint(tape *port.Cells, at int32, height int32, out *port.Cells) int32 {
 	tapeV := tape.V
 	var record int32 = PgRecord(tape, at)

@@ -290,6 +290,56 @@ public final class Vectorpath {
         nome.Port.cellsPush(out, y1);
         return 1;
     }
+    public static int vpEnclosesNothing(nome.Port.Cells p, int from, int count) {
+        int end = from + count;
+        int at = from;
+        int open = 0;
+        int minx = 0;
+        int miny = 0;
+        int maxx = 0;
+        int maxy = 0;
+        while (at < end) {
+            int op = nome.Port.cellsAt(p, at);
+            int n = nome.Port.cellsAt(p, at + 1);
+            int i = 0;
+            if (op == 1) {
+                if (open == 1) {
+                    if ((maxx > minx) && (maxy > miny)) {
+                        return 0;
+                    }
+                }
+                open = 1;
+                minx = nome.Port.cellsAt(p, at + 2);
+                maxx = minx;
+                miny = nome.Port.cellsAt(p, at + 3);
+                maxy = miny;
+            }
+            while (i < n) {
+                int x = nome.Port.cellsAt(p, at + 2 + i);
+                int y = nome.Port.cellsAt(p, at + 3 + i);
+                if (x < minx) {
+                    minx = x;
+                }
+                if (x > maxx) {
+                    maxx = x;
+                }
+                if (y < miny) {
+                    miny = y;
+                }
+                if (y > maxy) {
+                    maxy = y;
+                }
+                i += 2;
+            }
+            at = at + 2 + n;
+        }
+        if (open == 1) {
+            if ((maxx > minx) && (maxy > miny)) {
+                return 0;
+            }
+        }
+        return 1;
+    }
     public static int vpLocalTolerance(nome.Port.Cells m, int wanted) {
         // An output L-infinity error budget, pulled through the CTM's
         // maximum absolute row sum. Floor rather than round a budget up.

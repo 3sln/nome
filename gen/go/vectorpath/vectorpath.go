@@ -319,6 +319,58 @@ func VpBounds(p *port.Cells, pad int32, out *port.Cells) int32 {
 	return 1
 }
 
+func VpEnclosesNothing(p *port.Cells, from int32, count int32) int32 {
+	pV := p.V
+	var end int32 = from + count
+	var at int32 = from
+	var open int32 = 0
+	var minx int32 = 0
+	var miny int32 = 0
+	var maxx int32 = 0
+	var maxy int32 = 0
+	for at < end {
+		var op int32 = pV[at]
+		var n int32 = pV[at+1]
+		var i int32 = 0
+		if op == 1 {
+			if open == 1 {
+				if (maxx > minx) && (maxy > miny) {
+					return 0
+				}
+			}
+			open = 1
+			minx = pV[at+2]
+			maxx = minx
+			miny = pV[at+3]
+			maxy = miny
+		}
+		for i < n {
+			var x int32 = pV[at+2+i]
+			var y int32 = pV[at+3+i]
+			if x < minx {
+				minx = x
+			}
+			if x > maxx {
+				maxx = x
+			}
+			if y < miny {
+				miny = y
+			}
+			if y > maxy {
+				maxy = y
+			}
+			i += 2
+		}
+		at = at + 2 + n
+	}
+	if open == 1 {
+		if (maxx > minx) && (maxy > miny) {
+			return 0
+		}
+	}
+	return 1
+}
+
 func VpLocalTolerance(m *port.Cells, wanted int32) int32 {
 	mV := m.V
 	// An output L-infinity error budget, pulled through the CTM's

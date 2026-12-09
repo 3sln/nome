@@ -1561,7 +1561,11 @@ func pdVector(tape *port.Cells, at int32, height int32, out *port.Cells, xform *
 	}
 	if op == displaylist.DlCurveClip() {
 		pdOp1(out, 113)
-		pdVectorPath(tape, from, count, height, out)
+		if vectorpath.VpEnclosesNothing(tape, from, count) == 1 {
+			pdfgradient.PgEmptyPath(out)
+		} else {
+			pdVectorPath(tape, from, count, height, out)
+		}
 		if displaylist.DlArg(tape, at, 0) == raster.RaEvenodd() {
 			pdOp2(out, 87, 42)
 		} else {
@@ -1686,6 +1690,30 @@ func pdVectorTransform(tape *port.Cells, at int32, height int32, out *port.Cells
 	return 1
 }
 
+func PdDrawsNothing(tape *port.Cells, at int32) int32 {
+	var op int32 = displaylist.DlOp(tape, at)
+	var oplen int32 = displaylist.DlLen(tape, at)
+	if op == displaylist.DlFill() {
+		var from int32 = displaylist.DlFillPathAt(tape, at)
+		return displaylist.DlEnclosesNothing(tape, from)
+	}
+	if op == displaylist.DlCurve() {
+		if oplen >= 3 {
+			var from int32 = at + 5
+			var count int32 = oplen - 3
+			if vectorpath.VpValid(tape, from, count) == 1 {
+				return vectorpath.VpEnclosesNothing(tape, from, count)
+			}
+		}
+	}
+	if (op == displaylist.DlTile()) || (op == displaylist.DlCropTile()) {
+		if (displaylist.DlTileW(tape, at) <= 0) || (displaylist.DlTileH(tape, at) <= 0) {
+			return 1
+		}
+	}
+	return 0
+}
+
 func PdTaggedOps(tape *port.Cells, height int32, images *port.Cells, tbase int32, page int32, patterns *port.Cells, out *port.Cells, forms *port.Cells, gbytes *port.Cells, left int32, widths *port.Cells, tags *port.Cells) int32 {
 	return PdColourOps(tape, height, images, tbase, page, patterns, out, forms, gbytes, left, widths, tags, port.NewCells())
 }
@@ -1725,161 +1753,169 @@ func PdColourOps(tape *port.Cells, height int32, images *port.Cells, tbase int32
 				pagination = -raw - 1
 			}
 		}
-		var op int32 = displaylist.DlOp(tape, at)
-		var markOpen int32 = 0
-		if port.CellsLen(tags) > 0 {
-			if (((op == displaylist.DlGlyphs()) || (op == 29)) || (op == displaylist.DlImage())) || (((op == displaylist.DlFill()) || ((op == displaylist.DlTile()) || (op == displaylist.DlCropTile()))) || ((op == displaylist.DlCurve()) || (op == displaylist.DlStroke()))) {
-				if (owner >= 0) && (((op == displaylist.DlGlyphs()) || (op == 29)) || (op == displaylist.DlImage())) {
-					var fm int32 = pdOpenForm(forms)
-					markOpen = tagged.StBegin(tags, out, owner, page, fm)
+		if PdDrawsNothing(tape, at) == 0 {
+			var op int32 = displaylist.DlOp(tape, at)
+			var markOpen int32 = 0
+			if port.CellsLen(tags) > 0 {
+				if (((op == displaylist.DlGlyphs()) || (op == 29)) || (op == displaylist.DlImage())) || (((op == displaylist.DlFill()) || ((op == displaylist.DlTile()) || (op == displaylist.DlCropTile()))) || ((op == displaylist.DlCurve()) || (op == displaylist.DlStroke()))) {
+					if (owner >= 0) && (((op == displaylist.DlGlyphs()) || (op == 29)) || (op == displaylist.DlImage())) {
+						var fm int32 = pdOpenForm(forms)
+						markOpen = tagged.StBegin(tags, out, owner, page, fm)
+					} else {
+						markOpen = tagged.StArtifact(out, pagination)
+					}
+				}
+			}
+			var vectorOp int32 = displaylist.DlOp(tape, at)
+			if (vectorOp >= 10) && (vectorOp <= 14) {
+				if vectorOp == displaylist.DlTransform() {
+					var cm int32 = pdVectorTransform(tape, at, height, out)
+					// D1508: A REFUSED SCOPE STILL SAVES. The untransform's
+					// `Q` (and a curve clip's unclip) is written whatever
+					// its opener did, so an opener refused (a matrix entry
+					// past 2048, a path `vp-valid` rejects) writes its `q`
+					// alone: its content is drawn as before, unscoped, and
+					// the `Q` no longer pops a state it did not save
+					// (ISO 32000-1 8.4.2; `transform: scale(3000)` wrote
+					// three `Q` on an empty stack). D1514: a transform is
+					// refused only when malformed now; an entry past what
+					// the writer holds is clamped (`pd-transform-entry`).
+					if cm == 0 {
+						pdOp1(out, 113)
+					}
+					pdCtmTransform(ctm, tape, at, cm)
+					wrote += cm
+				} else if vectorOp == displaylist.DlUntransform() {
+					pdOp1(out, 81)
+					pdCtmPop(ctm)
+					wrote += 1
 				} else {
-					markOpen = tagged.StArtifact(out, pagination)
+					var drawn int32 = pdVector(tape, at, height, out, xform)
+					if (drawn == 0) && (vectorOp == displaylist.DlCurveClip()) {
+						pdOp1(out, 113)
+					}
+					wrote += drawn
 				}
 			}
-		}
-		var vectorOp int32 = displaylist.DlOp(tape, at)
-		if (vectorOp >= 10) && (vectorOp <= 14) {
-			if vectorOp == displaylist.DlTransform() {
-				var cm int32 = pdVectorTransform(tape, at, height, out)
-				// D1508: A REFUSED SCOPE STILL SAVES. The untransform's
-				// `Q` (and a curve clip's unclip) is written whatever
-				// its opener did, so an opener refused (a matrix entry
-				// past 2048, a path `vp-valid` rejects) writes its `q`
-				// alone: its content is drawn as before, unscoped, and
-				// the `Q` no longer pops a state it did not save
-				// (ISO 32000-1 8.4.2; `transform: scale(3000)` wrote
-				// three `Q` on an empty stack). D1514: a transform is
-				// refused only when malformed now; an entry past what
-				// the writer holds is clamped (`pd-transform-entry`).
-				if cm == 0 {
-					pdOp1(out, 113)
-				}
-				pdCtmTransform(ctm, tape, at, cm)
-				wrote += cm
-			} else if vectorOp == displaylist.DlUntransform() {
+			if (displaylist.DlOp(tape, at) >= 25) && (displaylist.DlOp(tape, at) <= 26) {
+				pdSvgText(tape, at, out, xform)
+			}
+			if displaylist.DlOp(tape, at) == 43 {
+				pdfblend.PbOpen(out, displaylist.DlArg(tape, at, 0))
+			}
+			if displaylist.DlOp(tape, at) == 44 {
+				pdfsvgstate.PsClose(out)
+			}
+			if displaylist.DlOp(tape, at) == 18 {
+				pdfsvgstate.PsOpen(out, 0, displaylist.DlArg(tape, at, 0))
+			}
+			if displaylist.DlOp(tape, at) == 19 {
+				pdfsvgstate.PsClose(out)
+			}
+			if displaylist.DlOp(tape, at) == 21 {
+				pdOp1(out, 113)
+				pdfwrite.PwLu(out, displaylist.DlArg(tape, at, 2))
+				pdSp(out)
+				pdfwrite.PwInt(out, 0)
+				pdSp(out)
+				pdfwrite.PwInt(out, 0)
+				pdSp(out)
+				pdfwrite.PwLu(out, displaylist.DlArg(tape, at, 3))
+				pdSp(out)
+				pdfwrite.PwInt(out, 0)
+				pdSp(out)
+				pdfwrite.PwLu(out, height-displaylist.DlArg(tape, at, 3))
+				pdSp(out)
+				pdOp2(out, 99, 109)
+				pdfsvgstate.PsOpen(out, 1, at)
+				pdImageName(out, displaylist.DlArg(tape, at, 0))
+				pdSp(out)
+				pdOp2(out, 68, 111)
+				pdfsvgstate.PsClose(out)
 				pdOp1(out, 81)
-				pdCtmPop(ctm)
-				wrote += 1
-			} else {
-				var drawn int32 = pdVector(tape, at, height, out, xform)
-				if (drawn == 0) && (vectorOp == displaylist.DlCurveClip()) {
-					pdOp1(out, 113)
+			}
+			if displaylist.DlOp(tape, at) == 31 {
+				wrote += pdfpattern.PpPaint(tape, at, height, out)
+			}
+			if displaylist.DlOp(tape, at) == 17 {
+				wrote += pdfgradient.PgPaint(tape, at, height, out)
+			}
+			if displaylist.DlOp(tape, at) == displaylist.DlFill() {
+				var opened int32 = pdTranslucentOpen(out, displaylist.DlFillColour(tape, at))
+				pdInk(out, displaylist.DlFillSpace(tape, at), displaylist.DlFillColour(tape, at), 0, xform)
+				var from int32 = displaylist.DlFillPathAt(tape, at)
+				pdRing(out, tape, from, height)
+				// §8.5.3.1: `f` fills with the NONZERO winding
+				// number rule and `f*` with the EVEN-ODD rule. The
+				// display list carries the rule per command because
+				// `nome.raster` does, and the two modules agree.
+				if displaylist.DlFillRule(tape, at) == raster.RaEvenodd() {
+					pdOp2(out, 102, 42)
+				} else {
+					pdOp1(out, 102)
 				}
-				wrote += drawn
+				pdTranslucentClose(out, opened)
+				wrote += 1
 			}
-		}
-		if (displaylist.DlOp(tape, at) >= 25) && (displaylist.DlOp(tape, at) <= 26) {
-			pdSvgText(tape, at, out, xform)
-		}
-		if displaylist.DlOp(tape, at) == 43 {
-			pdfblend.PbOpen(out, displaylist.DlArg(tape, at, 0))
-		}
-		if displaylist.DlOp(tape, at) == 44 {
-			pdfsvgstate.PsClose(out)
-		}
-		if displaylist.DlOp(tape, at) == 18 {
-			pdfsvgstate.PsOpen(out, 0, displaylist.DlArg(tape, at, 0))
-		}
-		if displaylist.DlOp(tape, at) == 19 {
-			pdfsvgstate.PsClose(out)
-		}
-		if displaylist.DlOp(tape, at) == 21 {
-			pdOp1(out, 113)
-			pdfwrite.PwLu(out, displaylist.DlArg(tape, at, 2))
-			pdSp(out)
-			pdfwrite.PwInt(out, 0)
-			pdSp(out)
-			pdfwrite.PwInt(out, 0)
-			pdSp(out)
-			pdfwrite.PwLu(out, displaylist.DlArg(tape, at, 3))
-			pdSp(out)
-			pdfwrite.PwInt(out, 0)
-			pdSp(out)
-			pdfwrite.PwLu(out, height-displaylist.DlArg(tape, at, 3))
-			pdSp(out)
-			pdOp2(out, 99, 109)
-			pdfsvgstate.PsOpen(out, 1, at)
-			pdImageName(out, displaylist.DlArg(tape, at, 0))
-			pdSp(out)
-			pdOp2(out, 68, 111)
-			pdfsvgstate.PsClose(out)
-			pdOp1(out, 81)
-		}
-		if displaylist.DlOp(tape, at) == 31 {
-			wrote += pdfpattern.PpPaint(tape, at, height, out)
-		}
-		if displaylist.DlOp(tape, at) == 17 {
-			wrote += pdfgradient.PgPaint(tape, at, height, out)
-		}
-		if displaylist.DlOp(tape, at) == displaylist.DlFill() {
-			var opened int32 = pdTranslucentOpen(out, displaylist.DlFillColour(tape, at))
-			pdInk(out, displaylist.DlFillSpace(tape, at), displaylist.DlFillColour(tape, at), 0, xform)
-			var from int32 = displaylist.DlFillPathAt(tape, at)
-			pdRing(out, tape, from, height)
-			// §8.5.3.1: `f` fills with the NONZERO winding
-			// number rule and `f*` with the EVEN-ODD rule. The
-			// display list carries the rule per command because
-			// `nome.raster` does, and the two modules agree.
-			if displaylist.DlFillRule(tape, at) == raster.RaEvenodd() {
-				pdOp2(out, 102, 42)
-			} else {
-				pdOp1(out, 102)
+			if (displaylist.DlOp(tape, at) == displaylist.DlGlyphs()) || (displaylist.DlOp(tape, at) == 29) {
+				wrote += pdText(tape, at, height, left, widths, out, xform)
 			}
-			pdTranslucentClose(out, opened)
-			wrote += 1
-		}
-		if (displaylist.DlOp(tape, at) == displaylist.DlGlyphs()) || (displaylist.DlOp(tape, at) == 29) {
-			wrote += pdText(tape, at, height, left, widths, out, xform)
-		}
-		if displaylist.DlOp(tape, at) == displaylist.DlImage() {
-			wrote += pdImage(tape, at, height, images, out)
-		}
-		if (displaylist.DlOp(tape, at) == displaylist.DlTile()) || (displaylist.DlOp(tape, at) == displaylist.DlCropTile()) {
-			wrote += pdTile(tape, at, height, images, tbase, page, ctm, patterns, out)
-		}
-		// A CLIP IS `q`, ITS PATH, AND `W n` -- 8.5.4's clipping path
-		// operator, which INTERSECTS the current clip with the path, and
-		// `n` ends the path without painting it. The `q` is what lets
-		// the matching pop's `Q` undo it: a clip can only be widened by
-		// restoring the state it was narrowed in.
-		if displaylist.DlOp(tape, at) == displaylist.DlClipPush() {
-			pdOp1(out, 113)
-			// BOUND FIRST: kin emits `&mut` for a read, so
-			// `f(tape, g(tape))` is two borrows Rust refuses.
-			var from int32 = displaylist.DlClipPathAt(tape, at)
-			pdRing(out, tape, from, height)
-			if displaylist.DlClipRule(tape, at) == raster.RaEvenodd() {
-				pdOp2(out, 87, 42)
-			} else {
-				pdOp1(out, 87)
+			if displaylist.DlOp(tape, at) == displaylist.DlImage() {
+				wrote += pdImage(tape, at, height, images, out)
 			}
-			pdOp1(out, 110)
-			wrote += 1
-		}
-		if displaylist.DlOp(tape, at) == displaylist.DlClipPop() {
-			pdOp1(out, 81)
-			wrote += 1
-		}
-		// A GROUP IS A FORM, whose space is the CTM at its `Do`: its
-		// tiles' frame starts again from the identity with no shift.
-		if displaylist.DlOp(tape, at) == displaylist.DlMaskPush() {
-			pdCtmPush(ctm, 65536, 0, 0, 65536, 0, 0, 0)
-			wrote += pdGroupOpen(forms, out, page, 0-((displaylist.DlArg(tape, at, 0)*2)+displaylist.DlArg(tape, at, 1)+1))
-		}
-		if displaylist.DlOp(tape, at) == displaylist.DlMaskPop() {
-			pdCtmPop(ctm)
-			wrote += pdGroupClose(forms, gbytes, out)
-		}
-		if displaylist.DlOp(tape, at) == displaylist.DlGroup() {
-			pdCtmPush(ctm, 65536, 0, 0, 65536, 0, 0, 0)
-			wrote += pdGroupOpen(forms, out, page, displaylist.DlGroupAlpha(tape, at))
-		}
-		if displaylist.DlOp(tape, at) == displaylist.DlUngroup() {
-			pdCtmPop(ctm)
-			wrote += pdGroupClose(forms, gbytes, out)
-		}
-		if markOpen == 1 {
-			tagged.StEmc(out)
+			if (displaylist.DlOp(tape, at) == displaylist.DlTile()) || (displaylist.DlOp(tape, at) == displaylist.DlCropTile()) {
+				wrote += pdTile(tape, at, height, images, tbase, page, ctm, patterns, out)
+			}
+			// A CLIP IS `q`, ITS PATH, AND `W n` -- 8.5.4's clipping path
+			// operator, which INTERSECTS the current clip with the path, and
+			// `n` ends the path without painting it. The `q` is what lets
+			// the matching pop's `Q` undo it: a clip can only be widened by
+			// restoring the state it was narrowed in.
+			if displaylist.DlOp(tape, at) == displaylist.DlClipPush() {
+				pdOp1(out, 113)
+				// BOUND FIRST: kin emits `&mut` for a read, so
+				// `f(tape, g(tape))` is two borrows Rust refuses.
+				var from int32 = displaylist.DlClipPathAt(tape, at)
+				// D1559: a ring path enclosing nothing is written as
+				// `0 0 0 0 re`, the same empty region (`pg-empty-path`).
+				if displaylist.DlEnclosesNothing(tape, from) == 1 {
+					pdfgradient.PgEmptyPath(out)
+				} else {
+					pdRing(out, tape, from, height)
+				}
+				if displaylist.DlClipRule(tape, at) == raster.RaEvenodd() {
+					pdOp2(out, 87, 42)
+				} else {
+					pdOp1(out, 87)
+				}
+				pdOp1(out, 110)
+				wrote += 1
+			}
+			if displaylist.DlOp(tape, at) == displaylist.DlClipPop() {
+				pdOp1(out, 81)
+				wrote += 1
+			}
+			// A GROUP IS A FORM, whose space is the CTM at its `Do`: its
+			// tiles' frame starts again from the identity with no shift.
+			if displaylist.DlOp(tape, at) == displaylist.DlMaskPush() {
+				pdCtmPush(ctm, 65536, 0, 0, 65536, 0, 0, 0)
+				wrote += pdGroupOpen(forms, out, page, 0-((displaylist.DlArg(tape, at, 0)*2)+displaylist.DlArg(tape, at, 1)+1))
+			}
+			if displaylist.DlOp(tape, at) == displaylist.DlMaskPop() {
+				pdCtmPop(ctm)
+				wrote += pdGroupClose(forms, gbytes, out)
+			}
+			if displaylist.DlOp(tape, at) == displaylist.DlGroup() {
+				pdCtmPush(ctm, 65536, 0, 0, 65536, 0, 0, 0)
+				wrote += pdGroupOpen(forms, out, page, displaylist.DlGroupAlpha(tape, at))
+			}
+			if displaylist.DlOp(tape, at) == displaylist.DlUngroup() {
+				pdCtmPop(ctm)
+				wrote += pdGroupClose(forms, gbytes, out)
+			}
+			if markOpen == 1 {
+				tagged.StEmc(out)
+			}
 		}
 		at = displaylist.DlNext(tape, at)
 	}

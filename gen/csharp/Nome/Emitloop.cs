@@ -1105,7 +1105,7 @@ public static class Emitloop {
                         nome.Port.CellsPush(alphas, key);
                     }
                 }
-                if (op == Displaylist.DlFill()) {
+                if ((op == Displaylist.DlFill()) && (Pdfdl.PdDrawsNothing(tape, at) == 0)) {
                     EpNoteAlpha(alphas, aseen, Pdfdl.PdAlpha(Displaylist.DlFillColour(tape, at)));
                 }
                 // A GROUP'S ALPHA IS A BYTE AND NOT A WORD: the one

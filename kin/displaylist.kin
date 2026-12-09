@@ -359,6 +359,31 @@
 (defn ^:pub ^I32 dl-fill-path-len [^Cells tape ^I32 at]
   (return (- (dl-len tape at) 3)))
 
+;; D1559: A RING PATH THAT ENCLOSES NOTHING: every ring's points lie on one
+;; horizontal or one vertical line (or there are none), as `vp-encloses-nothing`
+;; asks of a curve path. `from` is a tape index (`dl-fill-path-at`).
+(defn ^:pub ^I32 dl-encloses-nothing [^Cells tape ^I32 from]
+  (let [^I32 rings (cells-at tape from)
+        ^:mut ^I32 r 0
+        ^:mut ^I32 i (+ from 1)]
+    (while (< r rings)
+      (do (let [^I32 points (cells-at tape i)
+                ^:mut ^I32 p 1]
+            (set i (+ i 1))
+            (if (> points 0)
+              (let [^:mut ^I32 minx (cells-at tape i) ^:mut ^I32 maxx (cells-at tape i)
+                    ^:mut ^I32 miny (cells-at tape (+ i 1)) ^:mut ^I32 maxy (cells-at tape (+ i 1))]
+                (while (< p points)
+                  (do (let [^I32 x (cells-at tape (+ i (* p 2)))
+                            ^I32 y (cells-at tape (+ i (+ (* p 2) 1)))]
+                        (if (< x minx) (set minx x)) (if (> x maxx) (set maxx x))
+                        (if (< y miny) (set miny y)) (if (> y maxy) (set maxy y)))
+                      (set p (+ p 1))))
+                (if (and (> maxx minx) (> maxy miny)) (return 0))))
+            (set i (+ i (* points 2))))
+          (set r (+ r 1))))
+    (return 1)))
+
 (defn ^:pub ^I32 dl-clip-rule [^Cells tape ^I32 at]
   (return (dl-arg tape at 0)))
 

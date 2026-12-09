@@ -3142,6 +3142,19 @@ are additions rather than rewrites.
   making the whole path an error and the content unclipped. `kin/scripts/qbalance.py`
   checks it in `bb conformsweep` and on every after-arm PDF of the
   inventory; `bb engine`'s D1508 rows on the shapes that broke it.
+  A COMMAND THAT DRAWS NOTHING IS NOT WRITTEN (D1559): a fill or curve fill
+  whose every subpath lies on one horizontal or one vertical line (a 0px-wide
+  or 0px-tall box's background, a border band of no width, an SVG `<line>`'s
+  fill) and a background tile with no area are skipped whole, artifact marks
+  included, since ISO 32000-1 §8.5.3.3 paints no pixel for them and Poppler
+  drew each as a one-pixel hairline; a clip whose path encloses nothing (a
+  0px-wide `overflow: hidden` box or `clip-path`) is written
+  `0 0 0 0 re W n`, the same empty region in the form Poppler keeps empty,
+  so its scope stays balanced and tagged (`pd-draws-nothing`,
+  `dl-encloses-nothing`, `vp-encloses-nothing`, `pg-empty-path`). An image
+  into an empty rectangle is written as before (Poppler draws nothing), and
+  a gradient over no area never reaches the writer (`nome.dlbuild` and
+  `nome.svgpaint` drop it).
 * **Fonts**: embedding and subsetting, `CIDFontType2` / `CIDFontType0`, `ToUnicode`
   for extractable text. A CFF face is embedded as the bare CFF
   (`FontFile3` `/CIDFontType0C`). A name-keyed CFF keeps its glyph ids, a

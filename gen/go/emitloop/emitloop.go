@@ -1211,7 +1211,7 @@ func EpPagesColour(steps *port.Cells, colours *port.Cells, borders *port.Cells, 
 					port.CellsPush(alphas, key)
 				}
 			}
-			if op == displaylist.DlFill() {
+			if (op == displaylist.DlFill()) && (pdfdl.PdDrawsNothing(tape, at) == 0) {
 				EpNoteAlpha(alphas, aseen, pdfdl.PdAlpha(displaylist.DlFillColour(tape, at)))
 			}
 			// A GROUP'S ALPHA IS A BYTE AND NOT A WORD: the one

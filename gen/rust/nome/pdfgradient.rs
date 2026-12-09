@@ -320,6 +320,22 @@ pub fn pg_path(tape: &mut crate::port::Cells, from: i32, count: i32, mut out: &m
     }
     return 0;
 }
+pub fn pg_empty_path(mut out: &mut crate::port::Cells) -> i32 {
+    // D1559: `0 0 0 0 re`, a clipping path that encloses nothing, for one
+    // whose own (`vp-encloses-nothing`) Poppler would let a hairline
+    // through: the same region, empty, in the form every reader keeps
+    // empty.
+    let mut i: i32 = 0;
+    while i < 4 {
+        crate::port::cells_push(out, 48);
+        crate::port::cells_push(out, 32);
+        i += 1;
+    }
+    crate::port::cells_push(out, 114);
+    crate::port::cells_push(out, 101);
+    crate::port::cells_push(out, 10);
+    return 0;
+}
 pub fn pg_paint(tape: &mut crate::port::Cells, at: i32, height: i32, mut out: &mut crate::port::Cells) -> i32 {
     let record: i32 = pg_record(tape, at);
     pg_word(out, 21);

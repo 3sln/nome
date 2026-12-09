@@ -1418,7 +1418,11 @@ public static class Pdfdl {
         }
         if (op == Displaylist.DlCurveClip()) {
             PdOp1(@out, 113);
-            PdVectorPath(tape, from, count, height, @out);
+            if (Vectorpath.VpEnclosesNothing(tape, from, count) == 1) {
+                Pdfgradient.PgEmptyPath(@out);
+            } else {
+                PdVectorPath(tape, from, count, height, @out);
+            }
             if (Displaylist.DlArg(tape, at, 0) == Raster.RaEvenodd()) {
                 PdOp2(@out, 87, 42);
             } else {
@@ -1539,6 +1543,29 @@ public static class Pdfdl {
         }
         return 1;
     }
+    public static int PdDrawsNothing(nome.Port.Cells tape, int at) {
+        int op = Displaylist.DlOp(tape, at);
+        int oplen = Displaylist.DlLen(tape, at);
+        if (op == Displaylist.DlFill()) {
+            int from = Displaylist.DlFillPathAt(tape, at);
+            return Displaylist.DlEnclosesNothing(tape, from);
+        }
+        if (op == Displaylist.DlCurve()) {
+            if (oplen >= 3) {
+                int from = at + 5;
+                int count = oplen - 3;
+                if (Vectorpath.VpValid(tape, from, count) == 1) {
+                    return Vectorpath.VpEnclosesNothing(tape, from, count);
+                }
+            }
+        }
+        if ((op == Displaylist.DlTile()) || (op == Displaylist.DlCropTile())) {
+            if ((Displaylist.DlTileW(tape, at) <= 0) || (Displaylist.DlTileH(tape, at) <= 0)) {
+                return 1;
+            }
+        }
+        return 0;
+    }
     public static int PdTaggedOps(nome.Port.Cells tape, int height, nome.Port.Cells images, int tbase, int page, nome.Port.Cells patterns, nome.Port.Cells @out, nome.Port.Cells forms, nome.Port.Cells gbytes, int left, nome.Port.Cells widths, nome.Port.Cells tags) {
         return PdColourOps(tape, height, images, tbase, page, patterns, @out, forms, gbytes, left, widths, tags, nome.Port.NewCells());
     }
@@ -1576,161 +1603,169 @@ public static class Pdfdl {
                     pagination = -raw - 1;
                 }
             }
-            int op = Displaylist.DlOp(tape, at);
-            int markOpen = 0;
-            if (nome.Port.CellsLen(tags) > 0) {
-                if ((((op == Displaylist.DlGlyphs()) || (op == 29)) || (op == Displaylist.DlImage())) || (((op == Displaylist.DlFill()) || ((op == Displaylist.DlTile()) || (op == Displaylist.DlCropTile()))) || ((op == Displaylist.DlCurve()) || (op == Displaylist.DlStroke())))) {
-                    if ((owner >= 0) && (((op == Displaylist.DlGlyphs()) || (op == 29)) || (op == Displaylist.DlImage()))) {
-                        int fm = PdOpenForm(forms);
-                        markOpen = Tagged.StBegin(tags, @out, owner, page, fm);
+            if (PdDrawsNothing(tape, at) == 0) {
+                int op = Displaylist.DlOp(tape, at);
+                int markOpen = 0;
+                if (nome.Port.CellsLen(tags) > 0) {
+                    if ((((op == Displaylist.DlGlyphs()) || (op == 29)) || (op == Displaylist.DlImage())) || (((op == Displaylist.DlFill()) || ((op == Displaylist.DlTile()) || (op == Displaylist.DlCropTile()))) || ((op == Displaylist.DlCurve()) || (op == Displaylist.DlStroke())))) {
+                        if ((owner >= 0) && (((op == Displaylist.DlGlyphs()) || (op == 29)) || (op == Displaylist.DlImage()))) {
+                            int fm = PdOpenForm(forms);
+                            markOpen = Tagged.StBegin(tags, @out, owner, page, fm);
+                        } else {
+                            markOpen = Tagged.StArtifact(@out, pagination);
+                        }
+                    }
+                }
+                int vectorOp = Displaylist.DlOp(tape, at);
+                if ((vectorOp >= 10) && (vectorOp <= 14)) {
+                    if (vectorOp == Displaylist.DlTransform()) {
+                        int cm = PdVectorTransform(tape, at, height, @out);
+                        // D1508: A REFUSED SCOPE STILL SAVES. The untransform's
+                        // `Q` (and a curve clip's unclip) is written whatever
+                        // its opener did, so an opener refused (a matrix entry
+                        // past 2048, a path `vp-valid` rejects) writes its `q`
+                        // alone: its content is drawn as before, unscoped, and
+                        // the `Q` no longer pops a state it did not save
+                        // (ISO 32000-1 8.4.2; `transform: scale(3000)` wrote
+                        // three `Q` on an empty stack). D1514: a transform is
+                        // refused only when malformed now; an entry past what
+                        // the writer holds is clamped (`pd-transform-entry`).
+                        if (cm == 0) {
+                            PdOp1(@out, 113);
+                        }
+                        PdCtmTransform(ctm, tape, at, cm);
+                        wrote += cm;
+                    } else if (vectorOp == Displaylist.DlUntransform()) {
+                        PdOp1(@out, 81);
+                        PdCtmPop(ctm);
+                        wrote += 1;
                     } else {
-                        markOpen = Tagged.StArtifact(@out, pagination);
+                        int drawn = PdVector(tape, at, height, @out, xform);
+                        if ((drawn == 0) && (vectorOp == Displaylist.DlCurveClip())) {
+                            PdOp1(@out, 113);
+                        }
+                        wrote += drawn;
                     }
                 }
-            }
-            int vectorOp = Displaylist.DlOp(tape, at);
-            if ((vectorOp >= 10) && (vectorOp <= 14)) {
-                if (vectorOp == Displaylist.DlTransform()) {
-                    int cm = PdVectorTransform(tape, at, height, @out);
-                    // D1508: A REFUSED SCOPE STILL SAVES. The untransform's
-                    // `Q` (and a curve clip's unclip) is written whatever
-                    // its opener did, so an opener refused (a matrix entry
-                    // past 2048, a path `vp-valid` rejects) writes its `q`
-                    // alone: its content is drawn as before, unscoped, and
-                    // the `Q` no longer pops a state it did not save
-                    // (ISO 32000-1 8.4.2; `transform: scale(3000)` wrote
-                    // three `Q` on an empty stack). D1514: a transform is
-                    // refused only when malformed now; an entry past what
-                    // the writer holds is clamped (`pd-transform-entry`).
-                    if (cm == 0) {
-                        PdOp1(@out, 113);
-                    }
-                    PdCtmTransform(ctm, tape, at, cm);
-                    wrote += cm;
-                } else if (vectorOp == Displaylist.DlUntransform()) {
+                if ((Displaylist.DlOp(tape, at) >= 25) && (Displaylist.DlOp(tape, at) <= 26)) {
+                    PdSvgText(tape, at, @out, xform);
+                }
+                if (Displaylist.DlOp(tape, at) == 43) {
+                    Pdfblend.PbOpen(@out, Displaylist.DlArg(tape, at, 0));
+                }
+                if (Displaylist.DlOp(tape, at) == 44) {
+                    Pdfsvgstate.PsClose(@out);
+                }
+                if (Displaylist.DlOp(tape, at) == 18) {
+                    Pdfsvgstate.PsOpen(@out, 0, Displaylist.DlArg(tape, at, 0));
+                }
+                if (Displaylist.DlOp(tape, at) == 19) {
+                    Pdfsvgstate.PsClose(@out);
+                }
+                if (Displaylist.DlOp(tape, at) == 21) {
+                    PdOp1(@out, 113);
+                    Pdfwrite.PwLu(@out, Displaylist.DlArg(tape, at, 2));
+                    PdSp(@out);
+                    Pdfwrite.PwInt(@out, 0);
+                    PdSp(@out);
+                    Pdfwrite.PwInt(@out, 0);
+                    PdSp(@out);
+                    Pdfwrite.PwLu(@out, Displaylist.DlArg(tape, at, 3));
+                    PdSp(@out);
+                    Pdfwrite.PwInt(@out, 0);
+                    PdSp(@out);
+                    Pdfwrite.PwLu(@out, height - Displaylist.DlArg(tape, at, 3));
+                    PdSp(@out);
+                    PdOp2(@out, 99, 109);
+                    Pdfsvgstate.PsOpen(@out, 1, at);
+                    PdImageName(@out, Displaylist.DlArg(tape, at, 0));
+                    PdSp(@out);
+                    PdOp2(@out, 68, 111);
+                    Pdfsvgstate.PsClose(@out);
                     PdOp1(@out, 81);
-                    PdCtmPop(ctm);
-                    wrote += 1;
-                } else {
-                    int drawn = PdVector(tape, at, height, @out, xform);
-                    if ((drawn == 0) && (vectorOp == Displaylist.DlCurveClip())) {
-                        PdOp1(@out, 113);
+                }
+                if (Displaylist.DlOp(tape, at) == 31) {
+                    wrote += Pdfpattern.PpPaint(tape, at, height, @out);
+                }
+                if (Displaylist.DlOp(tape, at) == 17) {
+                    wrote += Pdfgradient.PgPaint(tape, at, height, @out);
+                }
+                if (Displaylist.DlOp(tape, at) == Displaylist.DlFill()) {
+                    int opened = PdTranslucentOpen(@out, Displaylist.DlFillColour(tape, at));
+                    PdInk(@out, Displaylist.DlFillSpace(tape, at), Displaylist.DlFillColour(tape, at), 0, xform);
+                    int from = Displaylist.DlFillPathAt(tape, at);
+                    PdRing(@out, tape, from, height);
+                    // §8.5.3.1: `f` fills with the NONZERO winding
+                    // number rule and `f*` with the EVEN-ODD rule. The
+                    // display list carries the rule per command because
+                    // `nome.raster` does, and the two modules agree.
+                    if (Displaylist.DlFillRule(tape, at) == Raster.RaEvenodd()) {
+                        PdOp2(@out, 102, 42);
+                    } else {
+                        PdOp1(@out, 102);
                     }
-                    wrote += drawn;
+                    PdTranslucentClose(@out, opened);
+                    wrote += 1;
                 }
-            }
-            if ((Displaylist.DlOp(tape, at) >= 25) && (Displaylist.DlOp(tape, at) <= 26)) {
-                PdSvgText(tape, at, @out, xform);
-            }
-            if (Displaylist.DlOp(tape, at) == 43) {
-                Pdfblend.PbOpen(@out, Displaylist.DlArg(tape, at, 0));
-            }
-            if (Displaylist.DlOp(tape, at) == 44) {
-                Pdfsvgstate.PsClose(@out);
-            }
-            if (Displaylist.DlOp(tape, at) == 18) {
-                Pdfsvgstate.PsOpen(@out, 0, Displaylist.DlArg(tape, at, 0));
-            }
-            if (Displaylist.DlOp(tape, at) == 19) {
-                Pdfsvgstate.PsClose(@out);
-            }
-            if (Displaylist.DlOp(tape, at) == 21) {
-                PdOp1(@out, 113);
-                Pdfwrite.PwLu(@out, Displaylist.DlArg(tape, at, 2));
-                PdSp(@out);
-                Pdfwrite.PwInt(@out, 0);
-                PdSp(@out);
-                Pdfwrite.PwInt(@out, 0);
-                PdSp(@out);
-                Pdfwrite.PwLu(@out, Displaylist.DlArg(tape, at, 3));
-                PdSp(@out);
-                Pdfwrite.PwInt(@out, 0);
-                PdSp(@out);
-                Pdfwrite.PwLu(@out, height - Displaylist.DlArg(tape, at, 3));
-                PdSp(@out);
-                PdOp2(@out, 99, 109);
-                Pdfsvgstate.PsOpen(@out, 1, at);
-                PdImageName(@out, Displaylist.DlArg(tape, at, 0));
-                PdSp(@out);
-                PdOp2(@out, 68, 111);
-                Pdfsvgstate.PsClose(@out);
-                PdOp1(@out, 81);
-            }
-            if (Displaylist.DlOp(tape, at) == 31) {
-                wrote += Pdfpattern.PpPaint(tape, at, height, @out);
-            }
-            if (Displaylist.DlOp(tape, at) == 17) {
-                wrote += Pdfgradient.PgPaint(tape, at, height, @out);
-            }
-            if (Displaylist.DlOp(tape, at) == Displaylist.DlFill()) {
-                int opened = PdTranslucentOpen(@out, Displaylist.DlFillColour(tape, at));
-                PdInk(@out, Displaylist.DlFillSpace(tape, at), Displaylist.DlFillColour(tape, at), 0, xform);
-                int from = Displaylist.DlFillPathAt(tape, at);
-                PdRing(@out, tape, from, height);
-                // §8.5.3.1: `f` fills with the NONZERO winding
-                // number rule and `f*` with the EVEN-ODD rule. The
-                // display list carries the rule per command because
-                // `nome.raster` does, and the two modules agree.
-                if (Displaylist.DlFillRule(tape, at) == Raster.RaEvenodd()) {
-                    PdOp2(@out, 102, 42);
-                } else {
-                    PdOp1(@out, 102);
+                if ((Displaylist.DlOp(tape, at) == Displaylist.DlGlyphs()) || (Displaylist.DlOp(tape, at) == 29)) {
+                    wrote += PdText(tape, at, height, left, widths, @out, xform);
                 }
-                PdTranslucentClose(@out, opened);
-                wrote += 1;
-            }
-            if ((Displaylist.DlOp(tape, at) == Displaylist.DlGlyphs()) || (Displaylist.DlOp(tape, at) == 29)) {
-                wrote += PdText(tape, at, height, left, widths, @out, xform);
-            }
-            if (Displaylist.DlOp(tape, at) == Displaylist.DlImage()) {
-                wrote += PdImage(tape, at, height, images, @out);
-            }
-            if ((Displaylist.DlOp(tape, at) == Displaylist.DlTile()) || (Displaylist.DlOp(tape, at) == Displaylist.DlCropTile())) {
-                wrote += PdTile(tape, at, height, images, tbase, page, ctm, patterns, @out);
-            }
-            // A CLIP IS `q`, ITS PATH, AND `W n` -- 8.5.4's clipping path
-            // operator, which INTERSECTS the current clip with the path, and
-            // `n` ends the path without painting it. The `q` is what lets
-            // the matching pop's `Q` undo it: a clip can only be widened by
-            // restoring the state it was narrowed in.
-            if (Displaylist.DlOp(tape, at) == Displaylist.DlClipPush()) {
-                PdOp1(@out, 113);
-                // BOUND FIRST: kin emits `&mut` for a read, so
-                // `f(tape, g(tape))` is two borrows Rust refuses.
-                int from = Displaylist.DlClipPathAt(tape, at);
-                PdRing(@out, tape, from, height);
-                if (Displaylist.DlClipRule(tape, at) == Raster.RaEvenodd()) {
-                    PdOp2(@out, 87, 42);
-                } else {
-                    PdOp1(@out, 87);
+                if (Displaylist.DlOp(tape, at) == Displaylist.DlImage()) {
+                    wrote += PdImage(tape, at, height, images, @out);
                 }
-                PdOp1(@out, 110);
-                wrote += 1;
-            }
-            if (Displaylist.DlOp(tape, at) == Displaylist.DlClipPop()) {
-                PdOp1(@out, 81);
-                wrote += 1;
-            }
-            // A GROUP IS A FORM, whose space is the CTM at its `Do`: its
-            // tiles' frame starts again from the identity with no shift.
-            if (Displaylist.DlOp(tape, at) == Displaylist.DlMaskPush()) {
-                PdCtmPush(ctm, 65536, 0, 0, 65536, 0, 0, 0);
-                wrote += PdGroupOpen(forms, @out, page, 0 - ((Displaylist.DlArg(tape, at, 0) * 2) + Displaylist.DlArg(tape, at, 1) + 1));
-            }
-            if (Displaylist.DlOp(tape, at) == Displaylist.DlMaskPop()) {
-                PdCtmPop(ctm);
-                wrote += PdGroupClose(forms, gbytes, @out);
-            }
-            if (Displaylist.DlOp(tape, at) == Displaylist.DlGroup()) {
-                PdCtmPush(ctm, 65536, 0, 0, 65536, 0, 0, 0);
-                wrote += PdGroupOpen(forms, @out, page, Displaylist.DlGroupAlpha(tape, at));
-            }
-            if (Displaylist.DlOp(tape, at) == Displaylist.DlUngroup()) {
-                PdCtmPop(ctm);
-                wrote += PdGroupClose(forms, gbytes, @out);
-            }
-            if (markOpen == 1) {
-                Tagged.StEmc(@out);
+                if ((Displaylist.DlOp(tape, at) == Displaylist.DlTile()) || (Displaylist.DlOp(tape, at) == Displaylist.DlCropTile())) {
+                    wrote += PdTile(tape, at, height, images, tbase, page, ctm, patterns, @out);
+                }
+                // A CLIP IS `q`, ITS PATH, AND `W n` -- 8.5.4's clipping path
+                // operator, which INTERSECTS the current clip with the path, and
+                // `n` ends the path without painting it. The `q` is what lets
+                // the matching pop's `Q` undo it: a clip can only be widened by
+                // restoring the state it was narrowed in.
+                if (Displaylist.DlOp(tape, at) == Displaylist.DlClipPush()) {
+                    PdOp1(@out, 113);
+                    // BOUND FIRST: kin emits `&mut` for a read, so
+                    // `f(tape, g(tape))` is two borrows Rust refuses.
+                    int from = Displaylist.DlClipPathAt(tape, at);
+                    // D1559: a ring path enclosing nothing is written as
+                    // `0 0 0 0 re`, the same empty region (`pg-empty-path`).
+                    if (Displaylist.DlEnclosesNothing(tape, from) == 1) {
+                        Pdfgradient.PgEmptyPath(@out);
+                    } else {
+                        PdRing(@out, tape, from, height);
+                    }
+                    if (Displaylist.DlClipRule(tape, at) == Raster.RaEvenodd()) {
+                        PdOp2(@out, 87, 42);
+                    } else {
+                        PdOp1(@out, 87);
+                    }
+                    PdOp1(@out, 110);
+                    wrote += 1;
+                }
+                if (Displaylist.DlOp(tape, at) == Displaylist.DlClipPop()) {
+                    PdOp1(@out, 81);
+                    wrote += 1;
+                }
+                // A GROUP IS A FORM, whose space is the CTM at its `Do`: its
+                // tiles' frame starts again from the identity with no shift.
+                if (Displaylist.DlOp(tape, at) == Displaylist.DlMaskPush()) {
+                    PdCtmPush(ctm, 65536, 0, 0, 65536, 0, 0, 0);
+                    wrote += PdGroupOpen(forms, @out, page, 0 - ((Displaylist.DlArg(tape, at, 0) * 2) + Displaylist.DlArg(tape, at, 1) + 1));
+                }
+                if (Displaylist.DlOp(tape, at) == Displaylist.DlMaskPop()) {
+                    PdCtmPop(ctm);
+                    wrote += PdGroupClose(forms, gbytes, @out);
+                }
+                if (Displaylist.DlOp(tape, at) == Displaylist.DlGroup()) {
+                    PdCtmPush(ctm, 65536, 0, 0, 65536, 0, 0, 0);
+                    wrote += PdGroupOpen(forms, @out, page, Displaylist.DlGroupAlpha(tape, at));
+                }
+                if (Displaylist.DlOp(tape, at) == Displaylist.DlUngroup()) {
+                    PdCtmPop(ctm);
+                    wrote += PdGroupClose(forms, gbytes, @out);
+                }
+                if (markOpen == 1) {
+                    Tagged.StEmc(@out);
+                }
             }
             at = Displaylist.DlNext(tape, at);
         }

@@ -323,6 +323,45 @@ public static class Displaylist {
     public static int DlFillPathLen(nome.Port.Cells tape, int at) {
         return DlLen(tape, at) - 3;
     }
+    public static int DlEnclosesNothing(nome.Port.Cells tape, int from) {
+        int rings = nome.Port.CellsAt(tape, from);
+        int r = 0;
+        int i = from + 1;
+        while (r < rings) {
+            int points = nome.Port.CellsAt(tape, i);
+            int p = 1;
+            i += 1;
+            if (points > 0) {
+                int minx = nome.Port.CellsAt(tape, i);
+                int maxx = nome.Port.CellsAt(tape, i);
+                int miny = nome.Port.CellsAt(tape, i + 1);
+                int maxy = nome.Port.CellsAt(tape, i + 1);
+                while (p < points) {
+                    int x = nome.Port.CellsAt(tape, i + (p * 2));
+                    int y = nome.Port.CellsAt(tape, i + ((p * 2) + 1));
+                    if (x < minx) {
+                        minx = x;
+                    }
+                    if (x > maxx) {
+                        maxx = x;
+                    }
+                    if (y < miny) {
+                        miny = y;
+                    }
+                    if (y > maxy) {
+                        maxy = y;
+                    }
+                    p += 1;
+                }
+                if ((maxx > minx) && (maxy > miny)) {
+                    return 0;
+                }
+            }
+            i += points * 2;
+            r += 1;
+        }
+        return 1;
+    }
     public static int DlClipRule(nome.Port.Cells tape, int at) {
         return DlArg(tape, at, 0);
     }

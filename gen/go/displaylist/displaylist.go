@@ -369,6 +369,47 @@ func DlFillPathLen(tape *port.Cells, at int32) int32 {
 	return DlLen(tape, at) - 3
 }
 
+func DlEnclosesNothing(tape *port.Cells, from int32) int32 {
+	tapeV := tape.V
+	var rings int32 = tapeV[from]
+	var r int32 = 0
+	var i int32 = from + 1
+	for r < rings {
+		var points int32 = tapeV[i]
+		var p int32 = 1
+		i += 1
+		if points > 0 {
+			var minx int32 = tapeV[i]
+			var maxx int32 = tapeV[i]
+			var miny int32 = tapeV[i+1]
+			var maxy int32 = tapeV[i+1]
+			for p < points {
+				var x int32 = tapeV[i+(p*2)]
+				var y int32 = tapeV[i+((p*2)+1)]
+				if x < minx {
+					minx = x
+				}
+				if x > maxx {
+					maxx = x
+				}
+				if y < miny {
+					miny = y
+				}
+				if y > maxy {
+					maxy = y
+				}
+				p += 1
+			}
+			if (maxx > minx) && (maxy > miny) {
+				return 0
+			}
+		}
+		i += points * 2
+		r += 1
+	}
+	return 1
+}
+
 func DlClipRule(tape *port.Cells, at int32) int32 {
 	return DlArg(tape, at, 0)
 }

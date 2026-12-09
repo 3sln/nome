@@ -8588,6 +8588,85 @@ func main() {
         }
         check("D1408: Poppler draws a solid fill as the same pixel as a PNG of its colour",same(),"true true true true true true true true true true")
     }
+    // D1559 (B25 leftovers (3)'s paint finding, WPT flexbox-abspos-child-002):
+    // A COMMAND THAT DRAWS NOTHING IS NOT WRITTEN. A fill whose path encloses
+    // nothing -- a 0px-wide or 0px-tall box's background, a border band of no
+    // width, an SVG `<line>`'s or one-dimensional path's fill -- paints no
+    // pixel (ISO 32000-1 8.5.3.3), and Poppler drew each as a one-pixel
+    // hairline; a clip that encloses nothing let a hairline of its content
+    // through, so it is written `0 0 0 0 re` (Poppler keeps that empty). On
+    // the lime page: `px` the pixels that are not lime, `fills` the fills
+    // whose every subpath is flat, `clips` the flat clips other than
+    // `0 0 0 0 re`, over every stream. Local headless Chrome paints no pixel
+    // for any of these boxes (data/d1559/chrome.txt).
+    {
+        d1559:=func(body string) string {
+            pdf:=b6Render("",body,nil)
+            fills,clips:=0,0
+            var nums []float64
+            var subs [][4]float64
+            var ops []string
+            text:=""
+            add:=func(x,y float64) {
+                if len(subs)==0 {subs=append(subs,[4]float64{x,y,x,y})}
+                b:=&subs[len(subs)-1]
+                if x<b[0] {b[0]=x};if y<b[1] {b[1]=y};if x>b[2] {b[2]=x};if y>b[3] {b[3]=y}
+            }
+            flat:=func() bool {
+                if len(subs)==0 {return false}
+                for _,b:=range subs {if b[2]>b[0]&&b[3]>b[1] {return false}}
+                return true
+            }
+            for _,tok:=range strings.Fields(string(readable(pdf))) {
+                if v,err:=strconv.ParseFloat(tok,64);err==nil {nums=append(nums,v);ops=append(ops,tok);continue}
+                k:=len(nums)
+                switch tok {
+                case "m": if k>=2 {subs=append(subs,[4]float64{nums[k-2],nums[k-1],nums[k-2],nums[k-1]})}
+                case "l": if k>=2 {add(nums[k-2],nums[k-1])}
+                case "c": if k>=6 {for i:=6;i>0;i-=2 {add(nums[k-i],nums[k-i+1])}}
+                case "re": if k>=4 {x,y:=nums[k-4],nums[k-3];subs=append(subs,[4]float64{x,y,x,y});add(x+nums[k-2],y+nums[k-1])}
+                case "f","f*","F","B","B*": if flat() {fills++}
+                case "W","W*": if flat() && text!="0 0 0 0 re" {clips++}
+                }
+                switch tok {
+                case "m","l","c","re","h": text=strings.TrimSpace(text+" "+strings.Join(ops,` `)+" "+tok)
+                case "W","W*":
+                default: subs=nil;text=""
+                }
+                nums=nil;ops=nil
+            }
+            px:=""
+            if need("pdftoppm") {
+                f,err:=os.CreateTemp("","nome-engine-d1559-*.pdf");if err!=nil {panic(err)}
+                f.Write(pdf);f.Close();defer os.Remove(f.Name())
+                if err:=exec.Command("pdftoppm","-r","96","-singlefile","-f","1","-l","1",f.Name(),f.Name()).Run();err!=nil {return "raster failed"}
+                img,err:=os.ReadFile(f.Name()+".ppm");os.Remove(f.Name()+".ppm");if err!=nil {return "no raster"}
+                hdr,nl:=0,0
+                for i,c:=range img {if c=='\n' {nl++;if nl==3 {hdr=i+1;break}}}
+                n:=0
+                for at:=hdr;at+2<len(img);at+=3 {if !(img[at]==0&&img[at+1]==255&&img[at+2]==0) {n++}}
+                px=fmt.Sprint("px ",n," ")
+            }
+            return fmt.Sprint(px,"fills ",fills," clips ",clips)
+        }
+        ab:=func(css string) string {return `<div style="position:absolute;left:10.5px;top:10px;width:0;height:50px;`+css+`"></div>`}
+        check("D1559 a 0px-wide box's background is not written",d1559(ab(`background:teal`)),"px 0 fills 0 clips 0")
+        check("D1559 nor a 0px-tall one's",d1559(`<div style="position:absolute;left:10px;top:10.5px;width:50px;height:0;background:teal"></div>`),"px 0 fills 0 clips 0")
+        check("D1559 nor a translucent one's",d1559(ab(`background:rgba(255,0,0,.5)`)),"px 0 fills 0 clips 0")
+        check("D1559 nor a rounded one's",d1559(ab(`background:red;border-radius:5px`)),"px 0 fills 0 clips 0")
+        check("D1559 nor one under opacity",d1559(ab(`background:red;opacity:.5`)),"px 0 fills 0 clips 0")
+        check("D1559 a 0px-wide box's top border band has no width",d1559(ab(`border-top:5px solid red`)),"px 0 fills 0 clips 0")
+        check("D1559 a 0px-wide background image tile is not written",d1559(ab(`background:url('data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2210%22 height=%2210%22><rect width=%2210%22 height=%2210%22 fill=%22red%22/></svg>')`)),"px 0 fills 0 clips 0")
+        check("D1559 a 0px-wide overflow:hidden box's clip lets nothing through",d1559(ab(`overflow:hidden`)[:len(ab(`overflow:hidden`))-6]+`<div style="width:30px;height:30px;background:red"></div></div>`),"px 0 fills 0 clips 0")
+        check("D1559 nor a rounded one's",d1559(ab(`overflow:hidden;border-radius:4px`)[:len(ab(`overflow:hidden;border-radius:4px`))-6]+`<div style="width:30px;height:30px;background:red"></div></div>`),"px 0 fills 0 clips 0")
+        check("D1559 nor a clip-path's",d1559(ab(`clip-path:inset(0)`)[:len(ab(`clip-path:inset(0)`))-6]+`<div style="width:30px;height:30px;background:red"></div></div>`),"px 0 fills 0 clips 0")
+        check("D1559 an SVG line's and flat path's and polygon's fill is not written",d1559(`<svg width="100" height="80"><path d="M10.5 10 L10.5 60" fill="red"/><polygon points="50.5,10 50.5,60" fill="red"/><line x1="70" y1="10" x2="70" y2="60" stroke="red" stroke-width="0"/></svg>`),"px 0 fills 0 clips 0")
+        check("D1559 (control) a 1px-wide box paints its column",d1559(`<div style="position:absolute;left:10px;top:10px;width:1px;height:50px;background:red"></div>`),"px 50 fills 0 clips 0")
+        check("D1559 (control) an SVG circle's fill paints",d1559(`<svg width="40" height="40"><circle cx="20" cy="20" r="10" fill="red"/></svg>`),"px 348 fills 0 clips 0")
+        check("D1559 (control) a gradient over no area was already not written (nome.dlbuild and nome.svgpaint drop it before the writer)",d1559(ab(`background:linear-gradient(red,blue)`)+`<div style="position:absolute;left:50px;top:10px;width:20px;height:20px;padding:0 10px;box-sizing:border-box;background:linear-gradient(red,blue) content-box"></div><svg width="100" height="80"><defs><linearGradient id="g"><stop offset="0" stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient></defs><path d="M80.5 10 L80.5 60" fill="url(#g)"/></svg>`),"px 0 fills 0 clips 0")
+        check("D1559 (control) a rounded 20px box paints",d1559(`<div style="position:absolute;left:10px;top:10px;width:20px;height:20px;background:red;border-radius:4px"></div>`),"px 423 fills 0 clips 0")
+        check("D1559 (control) a 1px-wide clip lets its column through (Poppler anti-aliases the clip edge over two columns)",d1559(`<div style="position:absolute;left:10px;top:10px;width:1px;height:50px;overflow:hidden"><div style="width:30px;height:30px;background:red"></div></div>`),"px 60 fills 0 clips 0")
+    }
     // B19 (D1406): css-masking-1 §8, the mask border. mb.svg is 30x30, its
     // four 10x10 corners opaque black, a 6x10 opaque bar in the top edge's
     // slice (x 12..18) and the rest transparent. Sliced at 10 it has four

@@ -319,6 +319,22 @@ public static class Pdfgradient {
         }
         return 0;
     }
+    public static int PgEmptyPath(nome.Port.Cells @out) {
+        // D1559: `0 0 0 0 re`, a clipping path that encloses nothing, for one
+        // whose own (`vp-encloses-nothing`) Poppler would let a hairline
+        // through: the same region, empty, in the form every reader keeps
+        // empty.
+        int i = 0;
+        while (i < 4) {
+            nome.Port.CellsPush(@out, 48);
+            nome.Port.CellsPush(@out, 32);
+            i += 1;
+        }
+        nome.Port.CellsPush(@out, 114);
+        nome.Port.CellsPush(@out, 101);
+        nome.Port.CellsPush(@out, 10);
+        return 0;
+    }
     public static int PgPaint(nome.Port.Cells tape, int at, int height, nome.Port.Cells @out) {
         int record = PgRecord(tape, at);
         PgWord(@out, 21);

@@ -1,0 +1,289 @@
+{
+ "baseline": "2d6431b06830d2cafaae5bd5d62af3cb20528327",
+ "before": "2d6431b06830d2cafaae5bd5d62af3cb20528327",
+ "after": "0a082cae79ceebc87a37e30ebdc776ecdd3493f9",
+ "hosts": [
+  "go",
+  "rust",
+  "java",
+  "csharp"
+ ],
+ "shards": {
+  "0": {
+   "file": "inventory-0.json",
+   "inputs": 58,
+   "identical": 57
+  },
+  "1": {
+   "file": "inventory-1.json",
+   "inputs": 58,
+   "identical": 58
+  },
+  "2": {
+   "file": "inventory-2.json",
+   "inputs": 58,
+   "identical": 58
+  },
+  "3": {
+   "file": "inventory-3.json",
+   "inputs": 58,
+   "identical": 58
+  },
+  "4": {
+   "file": "inventory-4.json",
+   "inputs": 58,
+   "identical": 58
+  },
+  "5": {
+   "file": "inventory-5.json",
+   "inputs": 58,
+   "identical": 57
+  },
+  "6": {
+   "file": "inventory-6.json",
+   "inputs": 58,
+   "identical": 57
+  },
+  "7": {
+   "file": "inventory-7.json",
+   "inputs": 58,
+   "identical": 57
+  },
+  "8": {
+   "file": "inventory-8.json",
+   "inputs": 58,
+   "identical": 58
+  },
+  "9": {
+   "file": "inventory-9.json",
+   "inputs": 57,
+   "identical": 55
+  },
+  "10": {
+   "file": "inventory-10.json",
+   "inputs": 57,
+   "identical": 55
+  },
+  "11": {
+   "file": "inventory-11.json",
+   "inputs": 57,
+   "identical": 56
+  },
+  "12": {
+   "file": "inventory-12.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "13": {
+   "file": "inventory-13.json",
+   "inputs": 57,
+   "identical": 56
+  },
+  "14": {
+   "file": "inventory-14.json",
+   "inputs": 57,
+   "identical": 55
+  },
+  "15": {
+   "file": "inventory-15.json",
+   "inputs": 57,
+   "identical": 56
+  },
+  "16": {
+   "file": "inventory-16.json",
+   "inputs": 57,
+   "identical": 56
+  },
+  "17": {
+   "file": "inventory-17.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "18": {
+   "file": "inventory-18.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "19": {
+   "file": "inventory-19.json",
+   "inputs": 57,
+   "identical": 56
+  },
+  "20": {
+   "file": "inventory-20.json",
+   "inputs": 57,
+   "identical": 56
+  },
+  "21": {
+   "file": "inventory-21.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "22": {
+   "file": "inventory-22.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "23": {
+   "file": "inventory-23.json",
+   "inputs": 57,
+   "identical": 55
+  },
+  "24": {
+   "file": "inventory-24.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "25": {
+   "file": "inventory-25.json",
+   "inputs": 57,
+   "identical": 56
+  },
+  "26": {
+   "file": "inventory-26.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "27": {
+   "file": "inventory-27.json",
+   "inputs": 57,
+   "identical": 56
+  },
+  "28": {
+   "file": "inventory-28.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "29": {
+   "file": "inventory-29.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "30": {
+   "file": "inventory-30.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "31": {
+   "file": "inventory-31.json",
+   "inputs": 57,
+   "identical": 56
+  }
+ },
+ "inputs": 1833,
+ "renders": 14664,
+ "identical": 1812,
+ "hosts_agree": true,
+ "changed": {
+  "test/acceptance/htmlclipinput/values.html": {
+   "before": "e0a44e0f11e48116fe535526ac25d0143f88d7cbb85186b524fcf7aa2feb46a1",
+   "after": "351d69e070b2f501fa75ca2fa9b6be48b08bbfad8314b6394aa55724f432f28e",
+   "hosts_agree": true
+  },
+  "test/acceptance/svginput/patterns-markers-oracle.html": {
+   "before": "f53ddfbf0163479915136da308141d01740bf982fe56fb55c30aa2826b9c701b",
+   "after": "ddc0075109e3890a2e4c5996ff489bbc8bd9a72e3c85991fa7c134546ee088da",
+   "hosts_agree": true
+  },
+  "test/acceptance/svginput/patterns-markers.html": {
+   "before": "baec08d379874d2e6929e95714c6ffab9ac16d924d15b574b437fb244b105f84",
+   "after": "3846e670b755928e1b039e68fb02c2b8bd4502b2d67fe1911743f8852d938c37",
+   "hosts_agree": true
+  },
+  "test/acceptance/svgmaskinput/degenerate-oracle.html": {
+   "before": "c563de046ff2760e6f6530863202b38a89d4efc17be45ab8c8ca06d5d219d4d9",
+   "after": "1eaf71f5ee21306d477cd28844a2cd0e43d5c76f2f247e90b4ccc14dcf0f98e4",
+   "hosts_agree": true
+  },
+  "test/acceptance/svgmaskinput/degenerate.html": {
+   "before": "c563de046ff2760e6f6530863202b38a89d4efc17be45ab8c8ca06d5d219d4d9",
+   "after": "1eaf71f5ee21306d477cd28844a2cd0e43d5c76f2f247e90b4ccc14dcf0f98e4",
+   "hosts_agree": true
+  },
+  "test/acceptance/transforminput/paint.html": {
+   "before": "628ebf7f99d9d4462408a749da97595202705165c6d69e3fdb7e4922066ec983",
+   "after": "ede8c15d41a45796d2c7e77d3bdf1e9b2eefd43fb5085929d0995b9946403c66",
+   "hosts_agree": true
+  },
+  "test/firstletter/css-pseudo-4.html": {
+   "before": "180114fa1865a8f35052921b3b4f7b43a96050ffd25fbe608be253cadf88f96d",
+   "after": "3306fa681dd73a2cd49ee6b6f183ab175dc38efe750b1aebd4164124e09d3504",
+   "hosts_agree": true
+  },
+  "test/flex/css-flexbox-1.html": {
+   "before": "286f443ccf2eac276a4635b40215cfe47364a6524677f0857c950ed875773efc",
+   "after": "4c10490b307d5e12d3339ec0efd1e12c3d663f19e955fd2386d00f39297ab145",
+   "hosts_agree": true
+  },
+  "test/gradient/css-images-4.html": {
+   "before": "0809fdc0678e95c9e75fa35419a1a290a1fcd81548b54f476f99d1d565be9a87",
+   "after": "eee4ceea2bacc259c4cc3807bc9586f3a24600d2260482c9b604e91ea1379a4e",
+   "hosts_agree": true
+  },
+  "test/transform/css-transforms-1.html": {
+   "before": "9d4f2dd91dd4a7bc846bc43ec3240e7012ad25067b04330bf6d709a2e2cac4fb",
+   "after": "7cce032c926c7e0e2f22fd2c1e3c618556c87e2d96409befc8d2cf347ccd5461",
+   "hosts_agree": true
+  },
+  "test/ua/rendering.html": {
+   "before": "a3ddbc5c6353041a0478fe0475932306319559676c9443befe31f7a502c7ae44",
+   "after": "873fe650c98f0e0ea5aa8c6083d9092b0373ed78ea6cb433049a3b3d952e743f",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-break/block-in-inline-001.html": {
+   "before": "d424b026d831f0970bc7dc9a5bd9cf468ca982818ed52e838f090b04d3ad2dcc",
+   "after": "830d6aa420580e25a3d9369f176dba06b7e7d5420d1bd7babbfe2cc7fba57ea8",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-break/overflowing-block-print.html": {
+   "before": "8efffd0493de1f35c758eda841170ef1a607f8630b5caf0d0427bd13379c2623",
+   "after": "17aec3f7bc895ccc49c01bba342497c057d35b4009ec27424bea16fc95b74658",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-content-002.html": {
+   "before": "18f84fac7cbe71b7effd8a20142d09d105927a633be994271af3eccb2ec374d9",
+   "after": "9e491846997f7d7fcc8a84816aeaf00cd973c2370706aea0ea2ac1f782f16b6a",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-014.html": {
+   "before": "ccac74d76e228fe7d7c3000ee8972566041c00adfa095e72dbfc4845c35d37c4",
+   "after": "d23056d7d5c0431e44efd7bfa8c0004af6f1dbde25a2547f93950cecee17e82f",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-019.html": {
+   "before": "30d617e9670b8a5ec84c67aaf3c69f757acf8389bc7c3f2422d62e038b6a84db",
+   "after": "b9e4af674ad707fefd59af4c6388c152482250213b08833f4a03dcefa4dce507",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-048.html": {
+   "before": "ab611ca4bae57f87a7cdbc326cac1d06bb87684b572c2bbd8dc4e8a3094550e7",
+   "after": "e05bacdbf6a923f893cc08aaa0f084d02d56fbd37c95787c07bf2d5384a8b556",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-flexbox/abspos/flexbox-abspos-child-002.html": {
+   "before": "e4c5da324b46b1aac09b1d9b8a4c0c3fd8df32768f9cc3e58a5e8e7fdd60f5cf",
+   "after": "fb7bfd82814c9f5a2dc9b248ef5e74ce85c4b9c58ce8df8750b64c4c466f48f9",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-multicol/multicol-width-004.html": {
+   "before": "0d65ca80f63ab08564832d82ca76d72572fb0f0eb2daaa406f5149033a3f8a6a",
+   "after": "e53614ae0b97f3f32567e39c93004af744a877efe02ef10a2b333d9d1801dd91",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-writing-modes/table-progression-001-ref.html": {
+   "before": "7395381ec3e1691361363c449560b7f4cfc7ff8dd3131712314a88908c94cf99",
+   "after": "2f2d4913afd27c3ac819df04440d7fbd08011bd79b45fcdad70f2a41c6410e72",
+   "hosts_agree": true
+  },
+  "test/wpt/mathml/presentation-markup/spaces/mspace-percentage-001-ref.html": {
+   "before": "91d79e592d3ff00fb3b141f3767d26f02c5e349682b43e12b1cd15226c7577e3",
+   "after": "148208acab99116605491d10ffcd9404bd8384957ebc88078526ba69015ac034",
+   "hosts_agree": true
+  }
+ },
+ "disagree": {},
+ "expect_after_identical": false,
+ "unbalanced": {},
+ "verdict": "PASS",
+ "reasons": []
+}

@@ -1,0 +1,36 @@
+D1559 inventory classification (remote run 48361172298: main 2d6431b0 vs this tree; 1,833 inputs, 1,812 byte-identical,
+the four hosts agree on every PDF, 21 changed; before/after PDFs from `--pdfs`).
+
+Method (scripts kept in the session scratchpad, classify2.py/classify3.py): every content stream of the BEFORE PDF
+(qpdf --qdf --normalize-content) has D1559 simulated on it -- each fill whose every subpath is flat removed with
+the colour ops written for it (and the `q /An gs ... Q` of a translucent fill, the `/Artifact BMC ... EMC` opened
+for it, a tile's `q ... Q`), each flat clip path replaced by `0 0 0 0 re` -- and is compared with the AFTER stream;
+then both PDFs are rasterised by Poppler 26.08 at 96 dpi and the differing pixels listed per page. A line-diff pass
+(classify.py) found no difference outside content streams but /Length and offset bookkeeping (no resource
+dictionary, object or page changed). Verdict for every input: CORRECT -- the only change is D1559's.
+
+input: simulated before == after; raster difference (every one a one-pixel line or dot: Poppler's hairline gone)
+test/acceptance/htmlclipinput/values.html: True; p4 1 px (a flat clip's dot)
+test/acceptance/svginput/patterns-markers-oracle.html: True; p0 1 px
+test/acceptance/svginput/patterns-markers.html: True; p0 1 px
+test/acceptance/svgmaskinput/degenerate-oracle.html: True; p0 4 single-pixel dots (the four degenerate shapes)
+test/acceptance/svgmaskinput/degenerate.html: True; p0 4 single-pixel dots
+test/acceptance/transforminput/paint.html: True; identical
+test/firstletter/css-pseudo-4.html: True (*); identical
+test/flex/css-flexbox-1.html: True; p20 166 px in two one-pixel rows (y 243, 263)
+test/gradient/css-images-4.html: True (*); identical
+test/transform/css-transforms-1.html: True (*); identical
+test/ua/rendering.html: True; p28 4 single-pixel dots
+test/wpt/css/css-break/block-in-inline-001.html: True; p0 51 px, one row (y 49)
+test/wpt/css/css-break/overflowing-block-print.html: True; p1 and p2 619 px each, one row (y 0): a hairline at each continuation page's top
+test/wpt/css/css-contain/contain-content-002.html: True; p0 622 px, one row (y 141)
+test/wpt/css/css-contain/contain-paint-014.html: True; identical
+test/wpt/css/css-contain/contain-paint-019.html: True; identical
+test/wpt/css/css-contain/contain-paint-048.html: True; identical
+test/wpt/css/css-flexbox/abspos/flexbox-abspos-child-002.html: True; p0 44 px, one column (x 8) -- now matches its reference (WPT pass)
+test/wpt/css/css-multicol/multicol-width-004.html: True; p0 18 px, one column (x 9)
+test/wpt/css/css-writing-modes/table-progression-001-ref.html: True; p0 145 px, one row (y 49)
+test/wpt/mathml/presentation-markup/spaces/mspace-percentage-001-ref.html: True; p0 201 px, one row (y 49)
+
+(*) with the translucent-fill rule off: these fills sit inside an SVG element's own alpha scope (display-list
+command 18/19, `q /A0 gs ... Q`), which D1559 keeps; only the fill inside it goes.

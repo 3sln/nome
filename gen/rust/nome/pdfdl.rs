@@ -1456,7 +1456,11 @@ pub(crate) fn pd_vector(tape: &mut crate::port::Cells, at: i32, height: i32, mut
     }
     if op == dl_curve_clip() {
         pd_op1(out, 113);
-        pd_vector_path(tape, from, count, height, out);
+        if vp_encloses_nothing(tape, from, count) == 1 {
+            pg_empty_path(out);
+        } else {
+            pd_vector_path(tape, from, count, height, out);
+        }
         if dl_arg(tape, at, 0) == ra_evenodd() {
             pd_op2(out, 87, 42);
         } else {
@@ -1577,6 +1581,29 @@ pub(crate) fn pd_vector_transform(tape: &mut crate::port::Cells, at: i32, height
     }
     return 1;
 }
+pub fn pd_draws_nothing(tape: &mut crate::port::Cells, at: i32) -> i32 {
+    let op: i32 = dl_op(tape, at);
+    let oplen: i32 = dl_len(tape, at);
+    if op == dl_fill() {
+        let from: i32 = dl_fill_path_at(tape, at);
+        return dl_encloses_nothing(tape, from);
+    }
+    if op == dl_curve() {
+        if oplen >= 3 {
+            let from: i32 = at + 5;
+            let count: i32 = oplen - 3;
+            if vp_valid(tape, from, count) == 1 {
+                return vp_encloses_nothing(tape, from, count);
+            }
+        }
+    }
+    if (op == dl_tile()) || (op == dl_crop_tile()) {
+        if (dl_tile_w(tape, at) <= 0) || (dl_tile_h(tape, at) <= 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
 pub fn pd_tagged_ops(tape: &mut crate::port::Cells, height: i32, images: &mut crate::port::Cells, tbase: i32, page: i32, mut patterns: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut forms: &mut crate::port::Cells, mut gbytes: &mut crate::port::Cells, left: i32, widths: &mut crate::port::Cells, mut tags: &mut crate::port::Cells) -> i32 {
     return pd_colour_ops(tape, height, images, tbase, page, patterns, out, forms, gbytes, left, widths, tags, &mut crate::port::Cells::new());
 }
@@ -1614,161 +1641,169 @@ pub fn pd_colour_ops(tape: &mut crate::port::Cells, height: i32, images: &mut cr
                 pagination = -raw - 1;
             }
         }
-        let op: i32 = dl_op(tape, at);
-        let mut mark_open: i32 = 0;
-        if crate::port::cells_len(tags) > 0 {
-            if (((op == dl_glyphs()) || (op == 29)) || (op == dl_image())) || (((op == dl_fill()) || ((op == dl_tile()) || (op == dl_crop_tile()))) || ((op == dl_curve()) || (op == dl_stroke()))) {
-                if (owner >= 0) && (((op == dl_glyphs()) || (op == 29)) || (op == dl_image())) {
-                    let fm: i32 = pd_open_form(forms);
-                    mark_open = st_begin(tags, out, owner, page, fm);
+        if pd_draws_nothing(tape, at) == 0 {
+            let op: i32 = dl_op(tape, at);
+            let mut mark_open: i32 = 0;
+            if crate::port::cells_len(tags) > 0 {
+                if (((op == dl_glyphs()) || (op == 29)) || (op == dl_image())) || (((op == dl_fill()) || ((op == dl_tile()) || (op == dl_crop_tile()))) || ((op == dl_curve()) || (op == dl_stroke()))) {
+                    if (owner >= 0) && (((op == dl_glyphs()) || (op == 29)) || (op == dl_image())) {
+                        let fm: i32 = pd_open_form(forms);
+                        mark_open = st_begin(tags, out, owner, page, fm);
+                    } else {
+                        mark_open = st_artifact(out, pagination);
+                    }
+                }
+            }
+            let vector_op: i32 = dl_op(tape, at);
+            if (vector_op >= 10) && (vector_op <= 14) {
+                if vector_op == dl_transform() {
+                    let cm: i32 = pd_vector_transform(tape, at, height, out);
+                    // D1508: A REFUSED SCOPE STILL SAVES. The untransform's
+                    // `Q` (and a curve clip's unclip) is written whatever
+                    // its opener did, so an opener refused (a matrix entry
+                    // past 2048, a path `vp-valid` rejects) writes its `q`
+                    // alone: its content is drawn as before, unscoped, and
+                    // the `Q` no longer pops a state it did not save
+                    // (ISO 32000-1 8.4.2; `transform: scale(3000)` wrote
+                    // three `Q` on an empty stack). D1514: a transform is
+                    // refused only when malformed now; an entry past what
+                    // the writer holds is clamped (`pd-transform-entry`).
+                    if cm == 0 {
+                        pd_op1(out, 113);
+                    }
+                    pd_ctm_transform(ctm, tape, at, cm);
+                    wrote += cm;
+                } else if vector_op == dl_untransform() {
+                    pd_op1(out, 81);
+                    pd_ctm_pop(ctm);
+                    wrote += 1;
                 } else {
-                    mark_open = st_artifact(out, pagination);
+                    let drawn: i32 = pd_vector(tape, at, height, out, xform);
+                    if (drawn == 0) && (vector_op == dl_curve_clip()) {
+                        pd_op1(out, 113);
+                    }
+                    wrote += drawn;
                 }
             }
-        }
-        let vector_op: i32 = dl_op(tape, at);
-        if (vector_op >= 10) && (vector_op <= 14) {
-            if vector_op == dl_transform() {
-                let cm: i32 = pd_vector_transform(tape, at, height, out);
-                // D1508: A REFUSED SCOPE STILL SAVES. The untransform's
-                // `Q` (and a curve clip's unclip) is written whatever
-                // its opener did, so an opener refused (a matrix entry
-                // past 2048, a path `vp-valid` rejects) writes its `q`
-                // alone: its content is drawn as before, unscoped, and
-                // the `Q` no longer pops a state it did not save
-                // (ISO 32000-1 8.4.2; `transform: scale(3000)` wrote
-                // three `Q` on an empty stack). D1514: a transform is
-                // refused only when malformed now; an entry past what
-                // the writer holds is clamped (`pd-transform-entry`).
-                if cm == 0 {
-                    pd_op1(out, 113);
-                }
-                pd_ctm_transform(ctm, tape, at, cm);
-                wrote += cm;
-            } else if vector_op == dl_untransform() {
+            if (dl_op(tape, at) >= 25) && (dl_op(tape, at) <= 26) {
+                pd_svg_text(tape, at, out, xform);
+            }
+            if dl_op(tape, at) == 43 {
+                pb_open(out, dl_arg(tape, at, 0));
+            }
+            if dl_op(tape, at) == 44 {
+                ps_close(out);
+            }
+            if dl_op(tape, at) == 18 {
+                ps_open(out, 0, dl_arg(tape, at, 0));
+            }
+            if dl_op(tape, at) == 19 {
+                ps_close(out);
+            }
+            if dl_op(tape, at) == 21 {
+                pd_op1(out, 113);
+                pw_lu(out, dl_arg(tape, at, 2));
+                pd_sp(out);
+                pw_int(out, 0);
+                pd_sp(out);
+                pw_int(out, 0);
+                pd_sp(out);
+                pw_lu(out, dl_arg(tape, at, 3));
+                pd_sp(out);
+                pw_int(out, 0);
+                pd_sp(out);
+                pw_lu(out, height - dl_arg(tape, at, 3));
+                pd_sp(out);
+                pd_op2(out, 99, 109);
+                ps_open(out, 1, at);
+                pd_image_name(out, dl_arg(tape, at, 0));
+                pd_sp(out);
+                pd_op2(out, 68, 111);
+                ps_close(out);
                 pd_op1(out, 81);
-                pd_ctm_pop(ctm);
-                wrote += 1;
-            } else {
-                let drawn: i32 = pd_vector(tape, at, height, out, xform);
-                if (drawn == 0) && (vector_op == dl_curve_clip()) {
-                    pd_op1(out, 113);
+            }
+            if dl_op(tape, at) == 31 {
+                wrote += pp_paint(tape, at, height, out);
+            }
+            if dl_op(tape, at) == 17 {
+                wrote += pg_paint(tape, at, height, out);
+            }
+            if dl_op(tape, at) == dl_fill() {
+                let opened: i32 = pd_translucent_open(out, dl_fill_colour(tape, at));
+                pd_ink(out, dl_fill_space(tape, at), dl_fill_colour(tape, at), 0, xform);
+                let from: i32 = dl_fill_path_at(tape, at);
+                pd_ring(out, tape, from, height);
+                // §8.5.3.1: `f` fills with the NONZERO winding
+                // number rule and `f*` with the EVEN-ODD rule. The
+                // display list carries the rule per command because
+                // `nome.raster` does, and the two modules agree.
+                if dl_fill_rule(tape, at) == ra_evenodd() {
+                    pd_op2(out, 102, 42);
+                } else {
+                    pd_op1(out, 102);
                 }
-                wrote += drawn;
+                pd_translucent_close(out, opened);
+                wrote += 1;
             }
-        }
-        if (dl_op(tape, at) >= 25) && (dl_op(tape, at) <= 26) {
-            pd_svg_text(tape, at, out, xform);
-        }
-        if dl_op(tape, at) == 43 {
-            pb_open(out, dl_arg(tape, at, 0));
-        }
-        if dl_op(tape, at) == 44 {
-            ps_close(out);
-        }
-        if dl_op(tape, at) == 18 {
-            ps_open(out, 0, dl_arg(tape, at, 0));
-        }
-        if dl_op(tape, at) == 19 {
-            ps_close(out);
-        }
-        if dl_op(tape, at) == 21 {
-            pd_op1(out, 113);
-            pw_lu(out, dl_arg(tape, at, 2));
-            pd_sp(out);
-            pw_int(out, 0);
-            pd_sp(out);
-            pw_int(out, 0);
-            pd_sp(out);
-            pw_lu(out, dl_arg(tape, at, 3));
-            pd_sp(out);
-            pw_int(out, 0);
-            pd_sp(out);
-            pw_lu(out, height - dl_arg(tape, at, 3));
-            pd_sp(out);
-            pd_op2(out, 99, 109);
-            ps_open(out, 1, at);
-            pd_image_name(out, dl_arg(tape, at, 0));
-            pd_sp(out);
-            pd_op2(out, 68, 111);
-            ps_close(out);
-            pd_op1(out, 81);
-        }
-        if dl_op(tape, at) == 31 {
-            wrote += pp_paint(tape, at, height, out);
-        }
-        if dl_op(tape, at) == 17 {
-            wrote += pg_paint(tape, at, height, out);
-        }
-        if dl_op(tape, at) == dl_fill() {
-            let opened: i32 = pd_translucent_open(out, dl_fill_colour(tape, at));
-            pd_ink(out, dl_fill_space(tape, at), dl_fill_colour(tape, at), 0, xform);
-            let from: i32 = dl_fill_path_at(tape, at);
-            pd_ring(out, tape, from, height);
-            // §8.5.3.1: `f` fills with the NONZERO winding
-            // number rule and `f*` with the EVEN-ODD rule. The
-            // display list carries the rule per command because
-            // `nome.raster` does, and the two modules agree.
-            if dl_fill_rule(tape, at) == ra_evenodd() {
-                pd_op2(out, 102, 42);
-            } else {
-                pd_op1(out, 102);
+            if (dl_op(tape, at) == dl_glyphs()) || (dl_op(tape, at) == 29) {
+                wrote += pd_text(tape, at, height, left, widths, out, xform);
             }
-            pd_translucent_close(out, opened);
-            wrote += 1;
-        }
-        if (dl_op(tape, at) == dl_glyphs()) || (dl_op(tape, at) == 29) {
-            wrote += pd_text(tape, at, height, left, widths, out, xform);
-        }
-        if dl_op(tape, at) == dl_image() {
-            wrote += pd_image(tape, at, height, images, out);
-        }
-        if (dl_op(tape, at) == dl_tile()) || (dl_op(tape, at) == dl_crop_tile()) {
-            wrote += pd_tile(tape, at, height, images, tbase, page, ctm, patterns, out);
-        }
-        // A CLIP IS `q`, ITS PATH, AND `W n` -- 8.5.4's clipping path
-        // operator, which INTERSECTS the current clip with the path, and
-        // `n` ends the path without painting it. The `q` is what lets
-        // the matching pop's `Q` undo it: a clip can only be widened by
-        // restoring the state it was narrowed in.
-        if dl_op(tape, at) == dl_clip_push() {
-            pd_op1(out, 113);
-            // BOUND FIRST: kin emits `&mut` for a read, so
-            // `f(tape, g(tape))` is two borrows Rust refuses.
-            let from: i32 = dl_clip_path_at(tape, at);
-            pd_ring(out, tape, from, height);
-            if dl_clip_rule(tape, at) == ra_evenodd() {
-                pd_op2(out, 87, 42);
-            } else {
-                pd_op1(out, 87);
+            if dl_op(tape, at) == dl_image() {
+                wrote += pd_image(tape, at, height, images, out);
             }
-            pd_op1(out, 110);
-            wrote += 1;
-        }
-        if dl_op(tape, at) == dl_clip_pop() {
-            pd_op1(out, 81);
-            wrote += 1;
-        }
-        // A GROUP IS A FORM, whose space is the CTM at its `Do`: its
-        // tiles' frame starts again from the identity with no shift.
-        if dl_op(tape, at) == dl_mask_push() {
-            pd_ctm_push(ctm, 65536, 0, 0, 65536, 0, 0, 0);
-            wrote += pd_group_open(forms, out, page, 0 - ((dl_arg(tape, at, 0) * 2) + dl_arg(tape, at, 1) + 1));
-        }
-        if dl_op(tape, at) == dl_mask_pop() {
-            pd_ctm_pop(ctm);
-            wrote += pd_group_close(forms, gbytes, out);
-        }
-        if dl_op(tape, at) == dl_group() {
-            pd_ctm_push(ctm, 65536, 0, 0, 65536, 0, 0, 0);
-            wrote += pd_group_open(forms, out, page, dl_group_alpha(tape, at));
-        }
-        if dl_op(tape, at) == dl_ungroup() {
-            pd_ctm_pop(ctm);
-            wrote += pd_group_close(forms, gbytes, out);
-        }
-        if mark_open == 1 {
-            st_emc(out);
+            if (dl_op(tape, at) == dl_tile()) || (dl_op(tape, at) == dl_crop_tile()) {
+                wrote += pd_tile(tape, at, height, images, tbase, page, ctm, patterns, out);
+            }
+            // A CLIP IS `q`, ITS PATH, AND `W n` -- 8.5.4's clipping path
+            // operator, which INTERSECTS the current clip with the path, and
+            // `n` ends the path without painting it. The `q` is what lets
+            // the matching pop's `Q` undo it: a clip can only be widened by
+            // restoring the state it was narrowed in.
+            if dl_op(tape, at) == dl_clip_push() {
+                pd_op1(out, 113);
+                // BOUND FIRST: kin emits `&mut` for a read, so
+                // `f(tape, g(tape))` is two borrows Rust refuses.
+                let from: i32 = dl_clip_path_at(tape, at);
+                // D1559: a ring path enclosing nothing is written as
+                // `0 0 0 0 re`, the same empty region (`pg-empty-path`).
+                if dl_encloses_nothing(tape, from) == 1 {
+                    pg_empty_path(out);
+                } else {
+                    pd_ring(out, tape, from, height);
+                }
+                if dl_clip_rule(tape, at) == ra_evenodd() {
+                    pd_op2(out, 87, 42);
+                } else {
+                    pd_op1(out, 87);
+                }
+                pd_op1(out, 110);
+                wrote += 1;
+            }
+            if dl_op(tape, at) == dl_clip_pop() {
+                pd_op1(out, 81);
+                wrote += 1;
+            }
+            // A GROUP IS A FORM, whose space is the CTM at its `Do`: its
+            // tiles' frame starts again from the identity with no shift.
+            if dl_op(tape, at) == dl_mask_push() {
+                pd_ctm_push(ctm, 65536, 0, 0, 65536, 0, 0, 0);
+                wrote += pd_group_open(forms, out, page, 0 - ((dl_arg(tape, at, 0) * 2) + dl_arg(tape, at, 1) + 1));
+            }
+            if dl_op(tape, at) == dl_mask_pop() {
+                pd_ctm_pop(ctm);
+                wrote += pd_group_close(forms, gbytes, out);
+            }
+            if dl_op(tape, at) == dl_group() {
+                pd_ctm_push(ctm, 65536, 0, 0, 65536, 0, 0, 0);
+                wrote += pd_group_open(forms, out, page, dl_group_alpha(tape, at));
+            }
+            if dl_op(tape, at) == dl_ungroup() {
+                pd_ctm_pop(ctm);
+                wrote += pd_group_close(forms, gbytes, out);
+            }
+            if mark_open == 1 {
+                st_emc(out);
+            }
         }
         at = dl_next(tape, at);
     }

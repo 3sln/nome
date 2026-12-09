@@ -150,6 +150,35 @@
         (if (or (or (== x0 (vp-error)) (== y0 (vp-error))) (or (== x1 (vp-error)) (== y1 (vp-error)))) (return 0))
         (cells-push out x0) (cells-push out y0) (cells-push out x1) (cells-push out y1)))
     (return 1)))
+;; D1559: A PATH THAT ENCLOSES NOTHING. Every subpath's control hull is
+;; nought wide or nought tall (a 0px-wide box's background, a border side of
+;; no width), so a fill paints nothing and a clip lets nothing through
+;; (ISO 32000-1 8.5.3.3: a fill paints the region inside the path). Poppler
+;; draws such a fill, and what such a clip lets through, as a one-pixel
+;; hairline; the writers do not write it (`pd-draws-nothing`) or write the
+;; clip as `0 0 0 0 re` (`pg-empty-path`), which every reader treats as empty.
+;; The hull contains its curves, so a flat hull is a flat curve. `p` is valid
+;; (`vp-valid`); an empty path encloses nothing.
+(defn ^:pub ^I32 vp-encloses-nothing [^Cells p ^I32 from ^I32 count]
+  (let [^I32 end (+ from count) ^:mut ^I32 at from ^:mut ^I32 open 0
+        ^:mut ^I32 minx 0 ^:mut ^I32 miny 0 ^:mut ^I32 maxx 0 ^:mut ^I32 maxy 0]
+    (while (< at end)
+      (do (let [^I32 op (cells-at p at) ^I32 n (cells-at p (+ at 1)) ^:mut ^I32 i 0]
+            (if (== op 1)
+              (do (if (== open 1)
+                    (if (and (> maxx minx) (> maxy miny)) (return 0)))
+                  (set open 1)
+                  (set minx (cells-at p (+ at 2))) (set maxx minx)
+                  (set miny (cells-at p (+ at 3))) (set maxy miny)))
+            (while (< i n)
+              (do (let [^I32 x (cells-at p (+ at 2 i)) ^I32 y (cells-at p (+ at 3 i))]
+                    (if (< x minx) (set minx x)) (if (> x maxx) (set maxx x))
+                    (if (< y miny) (set miny y)) (if (> y maxy) (set maxy y)))
+                  (set i (+ i 2))))
+            (set at (+ at 2 n)))))
+    (if (== open 1)
+      (if (and (> maxx minx) (> maxy miny)) (return 0)))
+    (return 1)))
 (defn ^:pub ^I32 vp-local-tolerance [^Cells m ^I32 wanted]
   (comment "An output L-infinity error budget, pulled through the CTM's")
   (comment "maximum absolute row sum. Floor rather than round a budget up.")

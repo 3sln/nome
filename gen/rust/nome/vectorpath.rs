@@ -287,6 +287,56 @@ pub fn vp_bounds(p: &mut crate::port::Cells, pad: i32, mut out: &mut crate::port
     crate::port::cells_push(out, y1);
     return 1;
 }
+pub fn vp_encloses_nothing(p: &mut crate::port::Cells, from: i32, count: i32) -> i32 {
+    let end: i32 = from + count;
+    let mut at: i32 = from;
+    let mut open: i32 = 0;
+    let mut minx: i32 = 0;
+    let mut miny: i32 = 0;
+    let mut maxx: i32 = 0;
+    let mut maxy: i32 = 0;
+    while at < end {
+        let op: i32 = crate::port::cells_at(p, at);
+        let n: i32 = crate::port::cells_at(p, at + 1);
+        let mut i: i32 = 0;
+        if op == 1 {
+            if open == 1 {
+                if (maxx > minx) && (maxy > miny) {
+                    return 0;
+                }
+            }
+            open = 1;
+            minx = crate::port::cells_at(p, at + 2);
+            maxx = minx;
+            miny = crate::port::cells_at(p, at + 3);
+            maxy = miny;
+        }
+        while i < n {
+            let x: i32 = crate::port::cells_at(p, at + 2 + i);
+            let y: i32 = crate::port::cells_at(p, at + 3 + i);
+            if x < minx {
+                minx = x;
+            }
+            if x > maxx {
+                maxx = x;
+            }
+            if y < miny {
+                miny = y;
+            }
+            if y > maxy {
+                maxy = y;
+            }
+            i += 2;
+        }
+        at = at + 2 + n;
+    }
+    if open == 1 {
+        if (maxx > minx) && (maxy > miny) {
+            return 0;
+        }
+    }
+    return 1;
+}
 pub fn vp_local_tolerance(m: &mut crate::port::Cells, wanted: i32) -> i32 {
     // An output L-infinity error budget, pulled through the CTM's
     // maximum absolute row sum. Floor rather than round a budget up.

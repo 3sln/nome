@@ -60,7 +60,7 @@
                                       dl-glyph-count dl-glyph-id dl-glyph-size dl-owner dl-arg dl-put-fill dl-put-tile
                                       dl-clip-push dl-clip-pop dl-curve-clip dl-transform dl-untransform]]
             [nome.raster :refer [ra-nonzero]]
-            [nome.pdfdl :refer [pd-image-stride pd-kind-vector pd-vector-kind pd-tagged-ops pd-colour-ops pd-shift pd-alpha pd-width-span pd-annot-stride pd-index-zlib pd-pattern-stride pd-font-prepare]]
+            [nome.pdfdl :refer [pd-draws-nothing pd-image-stride pd-kind-vector pd-vector-kind pd-tagged-ops pd-colour-ops pd-shift pd-alpha pd-width-span pd-annot-stride pd-index-zlib pd-pattern-stride pd-font-prepare]]
             [nome.deflate :refer [dz-zlib]]
             [nome.pdffont :refer [pf-width]]
             [nome.tagged :refer [st-build st-owner st-annotation st-enabled]]
@@ -985,7 +985,7 @@
                         ^:mut ^I32 seen 0 ^:mut ^I32 ai 0]
                     (while (< ai (cells-len alphas)) (do (if (== (cells-at alphas ai) key) (set seen 1)) (set ai (+ ai 1))))
                     (if (== seen 0) (cells-push alphas key))))
-                (if (== op (dl-fill))
+                (if (and (== op (dl-fill)) (== (pd-draws-nothing tape at) 0))
                   (ep-note-alpha alphas aseen (pd-alpha (dl-fill-colour tape
                                                                         at))))
                 (comment "A GROUP'S ALPHA IS A BYTE AND NOT A WORD: the one")

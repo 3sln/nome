@@ -320,6 +320,45 @@ pub fn dl_fill_path_at(tape: &mut crate::port::Cells, at: i32) -> i32 {
 pub fn dl_fill_path_len(tape: &mut crate::port::Cells, at: i32) -> i32 {
     return dl_len(tape, at) - 3;
 }
+pub fn dl_encloses_nothing(tape: &mut crate::port::Cells, from: i32) -> i32 {
+    let rings: i32 = crate::port::cells_at(tape, from);
+    let mut r: i32 = 0;
+    let mut i: i32 = from + 1;
+    while r < rings {
+        let points: i32 = crate::port::cells_at(tape, i);
+        let mut p: i32 = 1;
+        i += 1;
+        if points > 0 {
+            let mut minx: i32 = crate::port::cells_at(tape, i);
+            let mut maxx: i32 = crate::port::cells_at(tape, i);
+            let mut miny: i32 = crate::port::cells_at(tape, i + 1);
+            let mut maxy: i32 = crate::port::cells_at(tape, i + 1);
+            while p < points {
+                let x: i32 = crate::port::cells_at(tape, i + (p * 2));
+                let y: i32 = crate::port::cells_at(tape, i + ((p * 2) + 1));
+                if x < minx {
+                    minx = x;
+                }
+                if x > maxx {
+                    maxx = x;
+                }
+                if y < miny {
+                    miny = y;
+                }
+                if y > maxy {
+                    maxy = y;
+                }
+                p += 1;
+            }
+            if (maxx > minx) && (maxy > miny) {
+                return 0;
+            }
+        }
+        i += points * 2;
+        r += 1;
+    }
+    return 1;
+}
 pub fn dl_clip_rule(tape: &mut crate::port::Cells, at: i32) -> i32 {
     return dl_arg(tape, at, 0);
 }
