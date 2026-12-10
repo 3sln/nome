@@ -1,6 +1,8 @@
 // THE PLAYGROUND'S WORKER (D1597): nome's serial WebAssembly module, off the page's thread, so the editor stays responsive while a document lays out.
 // A module Worker imports the SDK by relative path (an import map does not reach a Worker): `./sdk/js/nome.mjs` is sdk/js, copied by `bb demo`, and the
-// SDK finds the bundled fonts at `./sdk/fonts/` (its fallback beside `@3sln/nome-fonts`).
+// SDK finds the bundled fonts at `./sdk/fonts/` (its fallback beside `@3sln/nome-fonts`), the hyphenation dictionaries at `./sdk/hyphenation/` and a
+// script pack's face at `./sdk/fonts-<pack>/` (D1601; the same fallback for `@3sln/nome-hyphenation` and `@3sln/nome-fonts-<pack>`). None is fetched
+// until a document needs it: `config.fontPack(name)` only registers the family.
 //
 //   page -> worker   { type: 'render', id, source, settings: {name: value}, title, sheet, medium: [w, h] (CSS px), icc: Uint8Array | null }
 //   worker -> page   { type: 'ready', version }
@@ -32,6 +34,7 @@ self.fetch = (input, init) => {
 };
 
 let wasm = null;   // the module's bytes, fetched once
+let packs = null;  // the script packs the site stages (build.json says which), registered on every config
 let nome = null;   // the instance; a fatal error (a trap) kills it, and the next render loads another
 async function instance() {
   wasm ??= new Uint8Array(await (await fetch(here('./nome.wasm'))).arrayBuffer());
@@ -60,6 +63,8 @@ async function render({ id, source, settings, title, sheet, medium, icc }) {
   try {
     const n = await instance();
     const config = n.config();
+    packs ??= (await (await fetch(here('./build.json'))).json()).packs || [];
+    for (const pack of packs) config.fontPack(pack);
     for (const [name, value] of Object.entries(settings || {})) config.setting(name, value);
     if (sheet) config.sheet(sheet, 1); // the user origin: its !important declarations outrank the document's
     if (icc) config.outputIntent(icc);

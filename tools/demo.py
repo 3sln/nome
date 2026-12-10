@@ -17,9 +17,16 @@ The site is files, no bundler (GitHub Pages serves them as they are):
   nome.wasm                                 the serial module (the threaded one needs cross-origin isolation, which Pages cannot give)
   sdk/js/nome.mjs                           sdk/js, stamped with version.edn's version as `bb package` stamps it
   sdk/fonts/                                the @3sln/nome-fonts package's files: index.mjs, the fourteen faces, their licences and notices
+  sdk/hyphenation/                          the @3sln/nome-hyphenation package's files: index.mjs and patterns.bin (the ten other languages' dictionaries)
+  sdk/fonts-<pack>/                         the script packs (Arabic, Hebrew, Devanagari, Bengali, Thai): index.mjs, the face, its licence
   LICENSE.txt THIRD_PARTY_NOTICES.txt notices.html build.json
 
 `bb site` puts this at /demo/ of the documentation site (pages.yml).
+
+The SDK finds the optional packages beside itself when a bare `@3sln/nome-hyphenation` or `@3sln/nome-fonts-<pack>` import cannot resolve (a Worker),
+exactly as it finds `sdk/fonts/` (D1601). They load only when a document needs them: hyphenation when `hyphens: auto` meets a language the module does
+not hold (English is in the module), a script pack when text in its script reaches it. The four CJK packs (16 MB each) do not fit the site's budget and
+are not staged.
 """
 from pathlib import Path
 import argparse, hashlib, html, json, os, re, shutil, subprocess, sys, tempfile
@@ -28,6 +35,8 @@ ROOT = Path(__file__).resolve().parents[1]
 MiB = 1024 * 1024
 # Raw sizes (before the server's compression). The module is most of the first load; the faces load only when a document's font-family reaches them.
 BUDGETS = {'first': 16 * MiB, 'site': 24 * MiB}
+# The script packs staged; the CJK ones are 16 MB each, and one of them would leave no room under the site's budget.
+PACKS = ['arabic', 'hebrew', 'devanagari', 'bengali', 'thai']
 
 
 def version():
@@ -49,6 +58,43 @@ def copy(src, dst):
     shutil.copyfile(src, dst)
 
 
+def load_prepare():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('nome_font_pack_prepare', ROOT / 'sdk/font-packs/prepare.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def stage_packs(out):
+    """sdk/hyphenation/ and sdk/fonts-<pack>/ as the npm packages lay them out (their index.mjs is the package's own), minus what a page does not load."""
+    hy = out / 'sdk/hyphenation'
+    hy.mkdir(parents=True)
+    r = subprocess.run([sys.executable, str(ROOT / 'kin/scripts/hyphen.py'), str(ROOT / 'test/hyphen'), '--defaults-blob', str(hy / 'patterns.bin')],
+                       capture_output=True, text=True)
+    if r.returncode != 0 or not (hy / 'patterns.bin').exists(): sys.exit('FAIL the hyphenation patterns did not build:\n' + r.stdout + r.stderr)
+    copy(ROOT / 'sdk/hyphenation/index.mjs', hy / 'index.mjs')
+    groups = ('MIT', 'Portuguese', 'Swedish', 'Hungarian', 'Turkish')
+    (hy / 'THIRD_PARTY_NOTICES.txt').write_text('# Hyphenation pattern notices\n\n' + '\n'.join((ROOT / f'release/hyphenation/Hyphenation-{g}.txt').read_text() for g in groups))
+    prepare = load_prepare()
+    manifest = json.loads((ROOT / 'release/font-packs.json').read_text())
+    cache = ROOT / '.cache/font-packs-src'  # the cache `bb package` fills too
+    cache.mkdir(parents=True, exist_ok=True)
+    def fetch(pin, name):
+        dst = cache / name
+        if not dst.exists() or dst.stat().st_size != pin['bytes']: dst.write_bytes(prepare.read_asset(pin, None, name))
+    with tempfile.TemporaryDirectory(prefix='nome-demo-packs-') as tmp:
+        for pack in PACKS:
+            row = manifest['packs'][pack]
+            fetch(row['source'], row['file'])
+            fetch(manifest['licenses'][row['license']], row['license'] + '-LICENSE')
+            made = prepare.prepare(pack, row, manifest['licenses'][row['license']], Path(tmp), cache)
+            dst = out / f'sdk/fonts-{pack}'
+            copy(made / 'index.mjs', dst / 'index.mjs')
+            copy(made / 'fonts' / row['file'], dst / 'fonts' / row['file'])
+            copy(made / 'OFL.txt', dst / 'OFL.txt')
+
+
 def notices_page(out, licences):
     items = '\n'.join(f'<li><a href="{html.escape(p)}">{html.escape(p)}</a></li>' for p in licences)
     (out / 'notices.html').write_text(f'''<!doctype html>
@@ -57,7 +103,8 @@ def notices_page(out, licences):
 <body><header><h1>Licences</h1></header><main>
 <p>nome is MIT-licensed. The playground ships nome's WebAssembly module and JavaScript SDK, and the fourteen faces of
 <code>@3sln/nome-fonts</code> (Arimo, Tinos and Cousine under Apache-2.0; STIX Two Math and Noto Sans Symbols 2 under the
-SIL Open Font License 1.1), unmodified. Their licences and notices:</p>
+SIL Open Font License 1.1), unmodified; the hyphenation dictionaries of <code>@3sln/nome-hyphenation</code>; and the Arabic, Hebrew,
+Devanagari, Bengali and Thai faces of the optional Noto packs (SIL Open Font License 1.1), unmodified. Their licences and notices:</p>
 <ul>
 {items}
 </ul>
@@ -94,23 +141,26 @@ def stage(out, wasm):
         copy(f, out / 'sdk/fonts/licenses' / f.name)
     copy(ROOT / 'LICENSE', out / 'LICENSE.txt')
     copy(ROOT / 'THIRD_PARTY_NOTICES.md', out / 'THIRD_PARTY_NOTICES.txt')
-    notices_page(out, ['LICENSE.txt', 'THIRD_PARTY_NOTICES.txt', 'sdk/fonts/THIRD_PARTY_NOTICES.txt'] +
-                 [f'sdk/fonts/licenses/{f.name}' for f in sorted((fonts / 'licenses').iterdir())])
+    stage_packs(out)
+    notices_page(out, ['LICENSE.txt', 'THIRD_PARTY_NOTICES.txt', 'sdk/fonts/THIRD_PARTY_NOTICES.txt', 'sdk/hyphenation/THIRD_PARTY_NOTICES.txt'] +
+                 [f'sdk/fonts/licenses/{f.name}' for f in sorted((fonts / 'licenses').iterdir())] + [f'sdk/fonts-{p}/OFL.txt' for p in PACKS])
 
     files = sorted(p for p in out.rglob('*') if p.is_file())
     rel = lambda p: p.relative_to(out).as_posix()
     commit = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=ROOT, capture_output=True, text=True).stdout.strip() or None
     (out / 'build.json').write_text(json.dumps({
         'nome': {'version': version(), 'commit': commit, 'module': 'nome.wasm (serial, wasm32-unknown-unknown)'},
+        'packs': PACKS,
         'files': {rel(p): {'size': p.stat().st_size, 'sha256': hashlib.sha256(p.read_bytes()).hexdigest()} for p in files},
     }, indent=2) + '\n')
 
     sizes = {'site': sum(p.stat().st_size for p in out.rglob('*') if p.is_file())}
     sizes['fonts'] = sum(p.stat().st_size for p in (out / 'sdk/fonts/fonts').iterdir())
     sizes['examples'] = sum(p.stat().st_size for p in (out / 'examples').iterdir())
-    sizes['first'] = sizes['site'] - sizes['fonts'] - sizes['examples']
+    sizes['packs'] = sum(p.stat().st_size for d in ['sdk/hyphenation'] + [f'sdk/fonts-{k}' for k in PACKS] for p in (out / d).rglob('*') if p.is_file())
+    sizes['first'] = sizes['site'] - sizes['fonts'] - sizes['examples'] - sizes['packs']
     print(f'demo site: {out} (nome {version()})')
-    for k, label in [('first', 'first load (page, SDK, nome.wasm)'), ('fonts', 'bundled faces (loaded on use)'), ('examples', 'examples'), ('site', 'whole site')]:
+    for k, label in [('first', 'first load (page, SDK, nome.wasm)'), ('fonts', 'bundled faces (loaded on use)'), ('packs', 'hyphenation and script packs (on use)'), ('examples', 'examples'), ('site', 'whole site')]:
         budget = f'  (budget {BUDGETS[k] / MiB:.2f} MiB)' if k in BUDGETS else ''
         print(f'  {label:<36} {sizes[k]:>10} bytes  {sizes[k] / MiB:6.2f} MiB{budget}')
     over = [f'{k} is {sizes[k] / MiB:.2f} MiB, over its budget of {BUDGETS[k] / MiB:.2f} MiB' for k in BUDGETS if sizes[k] > BUDGETS[k]]

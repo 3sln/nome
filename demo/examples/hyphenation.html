@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Hyphenation</title>
+<style>
+/* hyphens: auto breaks a word at its dictionary's opportunities. English is
+   inside nome.wasm; the other ten languages' dictionaries are the
+   @3sln/nome-hyphenation package, which this page fetches (patterns.bin) only
+   when a document like this one asks for one of them. */
+@page { margin: 14mm; }
+html { font: 11pt/1.4 serif; color: #1b1f24; }
+body { margin: 0; }
+h1 { font: bold 16pt sans-serif; margin: 0 0 8pt; }
+.col { width: 48mm; margin: 0 0 10pt; border-right: 0.5pt solid #99a; padding-right: 2mm; hyphens: auto; }
+.row { display: flex; gap: 6mm; }
+h2 { font: bold 9pt sans-serif; margin: 0 0 3pt; color: #556; }
+</style>
+</head>
+<body>
+<h1>Silbentrennung</h1>
+<div class="row">
+<div>
+<h2>Deutsch</h2>
+<p class="col" lang="de">Donaudampfschifffahrtsgesellschaft: Die Rechtschreibreform, die Entwicklungsmöglichkeiten und die Weiterbildungsangebote der Bundesrepublik Deutschland.</p>
+</div>
+<div>
+<h2>Français</h2>
+<p class="col" lang="fr">L'anticonstitutionnellement est un mot extraordinairement long; les développements internationaux, l'approvisionnement et l'établissement.</p>
+</div>
+<div>
+<h2>Nederlands</h2>
+<p class="col" lang="nl">Arbeidsongeschiktheidsverzekering, de verantwoordelijkheid, de ontwikkelingssamenwerking en de gemeenteraadsverkiezingen.</p>
+</div>
+</div>
+</body>
+</html>

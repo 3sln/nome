@@ -1098,18 +1098,32 @@ async function bundledFont(url) {
   return readPackedAsset(pack.fontURL(url.slice(10)), "bundled-font-fetch");
 }
 
+// An optional package, by its own name or, where a bare name cannot resolve (a Worker: an import
+// map does not reach one), by the relative path the same package has beside `nome.mjs` -- the
+// layout `fonts/index.mjs` already has (D1601: sdk/fonts-<pack>/, sdk/hyphenation/, which is what
+// the playground serves). Not found either way is an absent pack: `null`; any other failure throws.
+async function optionalPack(bare, relative) {
+  const absent = (error) => error.code === "ERR_MODULE_NOT_FOUND" || error instanceof TypeError;
+  try {
+    return await import(bare);
+  } catch (error) {
+    if (!absent(error)) throw error;
+  }
+  try {
+    return await import(relative);
+  } catch (error) {
+    if (!absent(error)) throw error;
+    return null;
+  }
+}
+
 // An optional pack's face (B9): the caller's source, or the pack's own package.
 async function packFont(entry) {
   let source = entry.source;
   if (typeof source === "function") source = await source();
   if (source === undefined) {
-    let pack;
-    try {
-      pack = await import("@3sln/nome-fonts-" + entry.pack);
-    } catch (error) {
-      if (error.code !== "ERR_MODULE_NOT_FOUND" && !(error instanceof TypeError)) throw error;
-      return null;
-    }
+    const pack = await optionalPack("@3sln/nome-fonts-" + entry.pack, "../fonts-" + entry.pack + "/index.mjs");
+    if (pack === null) return null;
     source = pack.fontURL;
   }
   if (source instanceof Uint8Array) return source;
@@ -1132,11 +1146,8 @@ async function supplyHyphenation(engine) {
   const owner = engine._nome;
   const x = engine._x;
   owner._hyphenation ??= (async () => {
-    let pack;
-    try {
-      pack = await import("@3sln/nome-hyphenation");
-    } catch (error) {
-      if (error.code !== "ERR_MODULE_NOT_FOUND" && !(error instanceof TypeError)) throw error;
+    const pack = await optionalPack("@3sln/nome-hyphenation", "../hyphenation/index.mjs");
+    if (pack === null) {
       owner._guardCall(() => x.nome_hyphenation_absent());
       return false;
     }

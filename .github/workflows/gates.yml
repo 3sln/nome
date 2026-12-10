@@ -97,7 +97,7 @@ jobs:
       # for workflow_dispatch/workflow_call, and this workflow now also
       # triggers on `push`.
       - name: Checkout nome
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           path: nome
           ref: ${{ inputs.ref || github.event.inputs.ref }}
@@ -157,7 +157,7 @@ jobs:
         gate: ${{ fromJson(needs.matrix.outputs.gates) }}
     steps:
       - name: Checkout nome
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           path: nome
           ref: ${{ inputs.ref || github.event.inputs.ref }}
@@ -166,7 +166,7 @@ jobs:
       # default branch, as before); a push run pins the sha `.ci-gates`
       # named, which `remote-gates` already confirmed is on kin's origin.
       - name: Checkout kin (public, sibling checkout)
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           repository: 3sln/kin
           path: kin
@@ -204,7 +204,7 @@ jobs:
       # runs (go1.21.3, rustc/cargo 1.92.0, dotnet 10.0.400, bb 1.3.190).
       # Temurin 21 supplies the JDK for the Java arms.
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version: "1.21.3"
           cache: false # D1080: only nome/.cache/go-build below owns build caching.
@@ -278,7 +278,7 @@ jobs:
 
       - name: Upload gate output
         if: always()
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: gate-${{ matrix.gate }}-output
           path: nome/gate-output.txt
@@ -301,12 +301,12 @@ jobs:
         arm: [before, after]
     steps:
       - name: Checkout nome (the snapshot)
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           path: nome
 
       - name: Checkout kin (public, sibling checkout)
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           repository: 3sln/kin
           path: kin
@@ -321,7 +321,7 @@ jobs:
           git -C tree log --oneline -1
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version: "1.21.3"
           cache: false
@@ -360,7 +360,7 @@ jobs:
           tar czf drivers-${{ matrix.arm }}.tgz $a/driver-go $a/driver-rust $a/driver-csharp $a/render-java $a/build/csbin $a/build/javabin
           ls -la drivers-${{ matrix.arm }}.tgz
 
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: inventory-drivers-${{ matrix.arm }}
           path: drivers-${{ matrix.arm }}.tgz
@@ -376,7 +376,7 @@ jobs:
         job: ${{ fromJson(needs.matrix.outputs.inv_shards) }}
     steps:
       - name: Checkout nome (the snapshot, whose overflow-inventory runs)
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           path: nome
 
@@ -408,7 +408,7 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           pattern: inventory-drivers-*
           merge-multiple: true
@@ -457,7 +457,7 @@ jobs:
 
       - name: Upload shard
         if: always()
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: inventory-shard-${{ matrix.job }}
           path: out
@@ -470,11 +470,11 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Checkout nome
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           path: nome
 
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           pattern: inventory-shard-*
           path: shards
@@ -498,7 +498,7 @@ jobs:
 
       - name: Upload summary
         if: always()
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: inventory-summary
           path: summary
@@ -506,7 +506,7 @@ jobs:
 
       - name: Upload changed PDFs
         if: always()
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: inventory-pdfs
           path: shards/pdfs

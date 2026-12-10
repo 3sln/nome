@@ -91,14 +91,25 @@ it at http://127.0.0.1:8080/); `bb site` puts it at `/demo/` of the Pages site.
 - **Errors.** A refusal is fatal to its instance (`fatal: true`); the Worker
   loads a fresh one for the next render, and the page shows the error's `kind`
   and `code`.
-- **Not loaded.** The optional hyphenation patterns and the script font packs
-  (bare `@3sln/nome-hyphenation` and `@3sln/nome-fonts-<pack>` imports, which a
-  Worker cannot resolve), so `hyphens: auto` does not hyphenate there.
+- **Hyphenation and script packs.** The same fallback covers the other optional
+  packages (D1601): where the bare `@3sln/nome-hyphenation` or
+  `@3sln/nome-fonts-<pack>` import cannot resolve, the SDK imports
+  `../hyphenation/index.mjs` or `../fonts-<pack>/index.mjs` beside `nome.mjs`
+  (an unresolvable package is an absent one, as before). The playground serves
+  `sdk/hyphenation/` (`patterns.bin`, the ten other languages' dictionaries) and
+  `sdk/fonts-<pack>/` for Arabic, Hebrew, Devanagari, Bengali and Thai, and its
+  Worker registers the five packs with `config.fontPack`. Nothing loads until a
+  document needs it: `patterns.bin` when `hyphens: auto` meets a language the module
+  lacks (English is inside it), a pack's face when text in its script is laid out.
+  The four CJK packs (16 MB each) do not fit the site's 24 MiB budget and are not
+  staged; the first load stays at 11.5 MiB.
 
 `bb wasm` drives the staged playground in headless Chrome (`bb demo --check`): the
 default example rendered through the page's Worker must be the bytes Node renders,
-a refusal must reach the page with its kind and code, and no request may leave
-the site.
+a refusal must reach the page with its kind and code, the hyphenation and script
+pack requests must wait for a document that needs them, a `hyphens: auto` document and
+a six-script document must be Node's bytes (and differ from the same documents without
+the dictionaries and packs), and no request may leave the site.
 
 ## Pack requests
 

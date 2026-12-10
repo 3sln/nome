@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Scripts</title>
+<style>
+/* nome's bundled faces cover Latin, Greek and Cyrillic. The playground also
+   registers the Arabic, Hebrew, Devanagari, Bengali and Thai packs
+   (@3sln/nome-fonts-<pack>): text in a script reaches its pack and only then is
+   the face (a few hundred kilobytes) fetched. No font-family names them. */
+@page { margin: 14mm; }
+html { font: 13pt/1.6 sans-serif; color: #1b1f24; }
+body { margin: 0; }
+h1 { font-size: 16pt; margin: 0 0 8pt; }
+p { margin: 0 0 8pt; }
+.k { display: inline-block; width: 22mm; font-size: 9pt; color: #556; }
+</style>
+</head>
+<body>
+<h1>One page, six scripts</h1>
+<p><span class="k">Latin</span> Hello, world</p>
+<p dir="rtl" lang="ar"><span class="k">Arabic</span> مرحبا بالعالم، هذا اختبار للنص العربي</p>
+<p dir="rtl" lang="he"><span class="k">Hebrew</span> שלום עולם, זוהי בדיקה של טקסט עברי</p>
+<p lang="hi"><span class="k">Devanagari</span> नमस्ते दुनिया, यह हिंदी पाठ का परीक्षण है</p>
+<p lang="bn"><span class="k">Bengali</span> ওহে বিশ্ব, এটি বাংলা লেখার পরীক্ষা</p>
+<p lang="th"><span class="k">Thai</span> สวัสดีชาวโลก นี่คือการทดสอบข้อความภาษาไทย</p>
+</body>
+</html>

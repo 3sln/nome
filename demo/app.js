@@ -18,6 +18,8 @@ const EXAMPLES = [
   { id: 'report', file: 'report.html', label: 'Report', note: "the repository's example report" },
   { id: 'book', file: 'book.html', label: 'Book', note: 'a title page, chapters on right-hand pages, facing-page margins and running heads, a drop cap' },
   { id: 'svg-math', file: 'svg-math.html', label: 'SVG and MathML', note: 'an inline SVG chart, an SVG sprite, MathML set in STIX Two Math' },
+  { id: 'hyphenation', file: 'hyphenation.html', label: 'Hyphenation', note: 'hyphens: auto in German, French and Dutch columns: the dictionaries load when the document needs them' },
+  { id: 'scripts', file: 'scripts.html', label: 'Scripts', note: 'Arabic, Hebrew, Devanagari, Bengali and Thai, each set in its script pack, fetched only when the text reaches it' },
   { id: 'accessible', file: 'accessible.html', label: 'Accessible (PDF/UA)', note: 'tagged structure: headings, lists, a table with headers, a figure with alternative text', preset: { pdfua: true } },
   { id: 'refused', file: 'refused.html', label: 'A refusal', note: 'PDF/UA on a document with no title: see the error kind and code', preset: { pdfua: true } },
 ];
