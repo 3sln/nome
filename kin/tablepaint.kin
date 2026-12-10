@@ -17,12 +17,13 @@
                                    td-group td-collapse td-hide td-nrows td-ncols
                                    td-rows td-edges td-nedges td-stride
                                    td-vcollapse td-visible-span]]
-           [nome.blocklayout :refer [bm-push]]
+           [nome.blocklayout :refer [bm-push bl-split-base]]
            [nome.sizing :refer [sz-auto]]
            [nome.usedtext :refer [ut-word us-direction ut-writing-mode ut-text-orientation
                                   us-visibility]]
            [nome.kwtable :refer [kwt-direction kw-space kwt-visibility]]
-           [nome.fragment :refer [fr-at ff-inline-size ff-block-size ff-mode ff-flow]]
+           [nome.fragment :refer [fr-at ff-inline-size ff-block-size ff-mode ff-flow ff-break
+                                  fr-complete]]
            [nome.geom :refer [gm-width gm-height]]
            [nome.wm :refer [wm-vertical wm-physical wm-ltr wm-upright lg-block-start px-right]]
            [nome.round :refer [rd-fp-count rd-fp-at rd-fp-page rd-fp-box rd-fp-frag
@@ -330,18 +331,75 @@
         (do (cells-push out (cells-at visible q)) (set q (+ q 1))))))
   (return 0))
 
+(defn ^I32 tp-cut-drops [^I32 cut ^I32 winner ^I32 grid]
+  (comment "D1582: whether a row boundary at a fragment's cut edge goes")
+  (comment "undrawn: `cut` 2 where a row is broken there (its cells' borders")
+  (comment "sliced), 1 where the table is broken between rows (the table's own")
+  (comment "border only: it is sliced, D1402), 0 where the edge is the table's.")
+  (if (== cut 2) (return 1))
+  (if (and (== cut 1) (== winner grid)) (return 1))
+  (return 0))
+(defn ^I32 tp-prev-break [^Cells placed ^Cells frags ^Cells by-box ^I32 b ^I32 page]
+  (comment "D1582: the break of table `b`'s fragment on the latest page before")
+  (comment "`page`, or `fr-complete` where `page` holds its first.")
+  (let [^I32 pn (ti-hi by-box b) ^:mut ^I32 at (ti-lo by-box b)
+        ^:mut ^I32 best -1 ^:mut ^I32 brk (fr-complete)]
+    (while (< at pn)
+      (do (let [^I32 p (cells-at by-box at)]
+            (if (== (rd-fp-at placed p (rd-fp-box)) b)
+              (let [^I32 pg (rd-fp-at placed p (rd-fp-page))]
+                (if (and (< pg page) (> pg best))
+                  (do (set best pg)
+                      (set brk (fr-at frags (rd-fp-at placed p (rd-fp-frag)) (ff-break))))))))
+          (set at (+ at 1))))
+    (return brk)))
+(defn ^I32 tp-cut-kind [^Cells boxes ^Cells model ^Cells pmodel ^I32 grid ^I32 brk ^I32 last]
+  (comment "D1582: how a fragment of collapsed table `grid` is cut at its start")
+  (comment "(`last` 0, `brk` the previous fragment's break) or end (`last` 1,")
+  (comment "its own): 0 not, 1 between rows, 2 inside a row (`bl-split-base`")
+  (comment "plus the row); 0 too where that edge's row is a repeated header's or")
+  (comment "footer's, which keep the table's border (D1420).")
+  (if (== brk (fr-complete)) (return 0))
+  (if (< brk 0) (return 0))
+  (let [^I32 pnr (td-at pmodel grid (td-nrows))]
+    (if (> pnr 0)
+      (let [^:mut ^I32 at 0]
+        (if (== last 1) (set at (- pnr 1)))
+        (let [^I32 prows (td-at pmodel grid (td-rows))
+              ^I32 rb (cells-at pmodel (+ prows at))
+              ^I32 group (td-at model rb (td-group))]
+          (if (>= group 0)
+            (let [^I32 gk (bx-at boxes group (bf-inner))]
+              (if (and (== last 0) (== gk (it-table-header-group))) (return 0))
+              (if (and (== last 1) (== gk (it-table-footer-group))) (return 0))))))))
+  (if (>= brk (bl-split-base)) (return 2))
+  (return 1))
 (defn ^I32 tp-page-edges [^Cells model ^Cells xs ^Cells ys ^I32 grid ^I32 page ^I32 mode
-                            ^Cells original ^:mut ^Cells out]
+                            ^Cells original ^:mut ^Cells out ^I32 topcut ^I32 botcut]
   (let [^I32 start (td-at model grid (td-edges)) ^I32 end (+ start (td-at model grid (td-nedges)))
+        ^I32 pnr (td-at model grid (td-nrows))
         ^:mut ^I32 at start ^:mut ^I32 count 0]
     (while (< at end)
       (do
         (let [^I32 axis (cells-at model at) ^I32 r (cells-at model (+ at 1))
-              ^I32 c (cells-at model (+ at 2)) ^I32 width (cells-at model (+ at 3))
+              ^I32 c (cells-at model (+ at 2)) ^:mut ^I32 width (cells-at model (+ at 3))
               ^I32 style (cells-at model (+ at 4)) ^I32 winner (cells-at model (+ at 5))
               ^I32 side (cells-at model (+ at 6))
               ^:mut ^I32 x (cells-at xs c) ^:mut ^I32 y (cells-at ys r)
-              ^:mut ^I32 xend x ^:mut ^I32 yend y ^:mut ^I32 paintside 0]
+              ^:mut ^I32 xend x ^:mut ^I32 yend y ^:mut ^I32 paintside 0
+              ^:mut ^I32 drop 0]
+          (comment "D1582 (B25 leftovers (44)): A COLLAPSED TABLE BROKEN ACROSS")
+          (comment "PAGES draws no border at the cut: its block-start border on its")
+          (comment "first fragment only and its block-end one on its last (css-break-3")
+          (comment "5.4's `slice`, as D1402 slices a separated table's; local headless")
+          (comment "Chrome the same), and a row broken there has no cell border at")
+          (comment "the cut. Each fragment drew half of each, the page model's first")
+          (comment "and last visible rows taking the table's edges. A repeated header")
+          (comment "or footer keeps them (D1420, css-tables-3 6.2).")
+          (if (== axis 0)
+            (do (if (== r 0) (set drop (tp-cut-drops topcut winner grid)))
+                (if (== r pnr) (set drop (tp-cut-drops botcut winner grid)))))
+          (if (== drop 1) (set width 0))
           (if (== axis 0) (set xend (cells-at xs (+ c 1)))
             (do (set yend (cells-at ys (+ r 1))) (set paintside 3)))
           (comment "D1434: a row boundary runs down a vertical page, so its")
@@ -461,7 +519,14 @@
                             (set mode (fr-at frags (rd-fp-at placed p (rd-fp-frag)) (ff-flow))))
                           (te-build-objects boxes objects t rows lens b ltr mode fragment-model)
                           (tp-lines boxes fragment-model model placed frags by-grid b page ltr mode xs ys)
-                          (set count (+ count (tp-page-edges fragment-model xs ys b page mode original segments)))))
+                          (let [^I32 tbrk (fr-at frags (rd-fp-at placed p (rd-fp-frag)) (ff-break))
+                                ^I32 pbrk (tp-prev-break placed frags by-box b page)
+                                ;; Bound first: Rust refuses `fragment-model` twice
+                                ;; in one call (E0499).
+                                ^I32 topcut (tp-cut-kind boxes model fragment-model b pbrk 0)
+                                ^I32 botcut (tp-cut-kind boxes model fragment-model b tbrk 1)]
+                            (set count (+ count (tp-page-edges fragment-model xs ys b page mode original
+                                                               segments topcut botcut))))))
                       (set placement (+ placement 1))))
                   (let [^I32 ref (cells-len borders) ^:mut ^I32 j 0]
                     (cells-push borders count)

@@ -502,9 +502,79 @@ internal static class Tablepaint {
         }
         return 0;
     }
-    internal static int TpPageEdges(Port.Cells model, Port.Cells xs, Port.Cells ys, int grid, int page, int mode, Port.Cells original, Port.Cells @out) {
+    internal static int TpCutDrops(int cut, int winner, int grid) {
+        // D1582: whether a row boundary at a fragment's cut edge goes
+        // undrawn: `cut` 2 where a row is broken there (its cells' borders
+        // sliced), 1 where the table is broken between rows (the table's own
+        // border only: it is sliced, D1402), 0 where the edge is the table's.
+        if (cut == 2) {
+            return 1;
+        }
+        if ((cut == 1) && (winner == grid)) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int TpPrevBreak(Port.Cells placed, Port.Cells frags, Port.Cells byBox, int b, int page) {
+        // D1582: the break of table `b`'s fragment on the latest page before
+        // `page`, or `fr-complete` where `page` holds its first.
+        int pn = Tableindex.TiHi(byBox, b);
+        int at = Tableindex.TiLo(byBox, b);
+        int best = -1;
+        int brk = Fragment.FrComplete();
+        while (at < pn) {
+            int p = Port.CellsAt(byBox, at);
+            if (Round.RdFpAt(placed, p, Round.RdFpBox()) == b) {
+                int pg = Round.RdFpAt(placed, p, Round.RdFpPage());
+                if ((pg < page) && (pg > best)) {
+                    best = pg;
+                    brk = Fragment.FrAt(frags, Round.RdFpAt(placed, p, Round.RdFpFrag()), Fragment.FfBreak());
+                }
+            }
+            at += 1;
+        }
+        return brk;
+    }
+    internal static int TpCutKind(Port.Cells boxes, Port.Cells model, Port.Cells pmodel, int grid, int brk, int last) {
+        // D1582: how a fragment of collapsed table `grid` is cut at its start
+        // (`last` 0, `brk` the previous fragment's break) or end (`last` 1,
+        // its own): 0 not, 1 between rows, 2 inside a row (`bl-split-base`
+        // plus the row); 0 too where that edge's row is a repeated header's or
+        // footer's, which keep the table's border (D1420).
+        if (brk == Fragment.FrComplete()) {
+            return 0;
+        }
+        if (brk < 0) {
+            return 0;
+        }
+        int pnr = Tabledata.TdAt(pmodel, grid, Tabledata.TdNrows());
+        if (pnr > 0) {
+            int at = 0;
+            if (last == 1) {
+                at = pnr - 1;
+            }
+            int prows = Tabledata.TdAt(pmodel, grid, Tabledata.TdRows());
+            int rb = Port.CellsAt(pmodel, prows + at);
+            int group = Tabledata.TdAt(model, rb, Tabledata.TdGroup());
+            if (group >= 0) {
+                int gk = Boxtree.BxAt(boxes, group, Boxtree.BfInner());
+                if ((last == 0) && (gk == Display.ItTableHeaderGroup())) {
+                    return 0;
+                }
+                if ((last == 1) && (gk == Display.ItTableFooterGroup())) {
+                    return 0;
+                }
+            }
+        }
+        if (brk >= Blocklayout.BlSplitBase()) {
+            return 2;
+        }
+        return 1;
+    }
+    internal static int TpPageEdges(Port.Cells model, Port.Cells xs, Port.Cells ys, int grid, int page, int mode, Port.Cells original, Port.Cells @out, int topcut, int botcut) {
         int start = Tabledata.TdAt(model, grid, Tabledata.TdEdges());
         int end = start + Tabledata.TdAt(model, grid, Tabledata.TdNedges());
+        int pnr = Tabledata.TdAt(model, grid, Tabledata.TdNrows());
         int at = start;
         int count = 0;
         while (at < end) {
@@ -520,6 +590,26 @@ internal static class Tablepaint {
             int xend = x;
             int yend = y;
             int paintside = 0;
+            int drop = 0;
+            // D1582 (B25 leftovers (44)): A COLLAPSED TABLE BROKEN ACROSS
+            // PAGES draws no border at the cut: its block-start border on its
+            // first fragment only and its block-end one on its last (css-break-3
+            // 5.4's `slice`, as D1402 slices a separated table's; local headless
+            // Chrome the same), and a row broken there has no cell border at
+            // the cut. Each fragment drew half of each, the page model's first
+            // and last visible rows taking the table's edges. A repeated header
+            // or footer keeps them (D1420, css-tables-3 6.2).
+            if (axis == 0) {
+                if (r == 0) {
+                    drop = TpCutDrops(topcut, winner, grid);
+                }
+                if (r == pnr) {
+                    drop = TpCutDrops(botcut, winner, grid);
+                }
+            }
+            if (drop == 1) {
+                width = 0;
+            }
             if (axis == 0) {
                 xend = Port.CellsAt(xs, c + 1);
             } else {
@@ -701,7 +791,11 @@ internal static class Tablepaint {
                             }
                             Tableedges.TeBuildObjects(boxes, objects, t, rows, lens, b, ltr, mode, fragmentModel);
                             TpLines(boxes, fragmentModel, model, placed, frags, byGrid, b, page, ltr, mode, xs, ys);
-                            count += TpPageEdges(fragmentModel, xs, ys, b, page, mode, original, segments);
+                            int tbrk = Fragment.FrAt(frags, Round.RdFpAt(placed, p, Round.RdFpFrag()), Fragment.FfBreak());
+                            int pbrk = TpPrevBreak(placed, frags, byBox, b, page);
+                            int topcut = TpCutKind(boxes, model, fragmentModel, b, pbrk, 0);
+                            int botcut = TpCutKind(boxes, model, fragmentModel, b, tbrk, 1);
+                            count += TpPageEdges(fragmentModel, xs, ys, b, page, mode, original, segments, topcut, botcut);
                         }
                         placement += 1;
                     }

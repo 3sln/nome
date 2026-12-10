@@ -1987,12 +1987,17 @@ This stage owns:
   row no page holds is split (D1296), and so is a grid row or a one-line flex
   row -- since D1574 also one a fresh page holds whose items break inside the
   room (§2.2.1, owner decision 2026-12-09), and since D1577 a table row or
-  band too (D1128 had kept a table row a fresh page holds atomic) -- : its items are
+  band too (D1128 had kept a table row a fresh page holds atomic), and since
+  D1581 a table row whose height is its own -- its `height`, or a cell's
+  definite `height` outlasting its content -- breaks in that slack on a page,
+  the table's consumed cell carrying the row's rest to the continuation, whose
+  row is at least that tall and does not take its `height` again, and a band of
+  spanned grid rows a fresh page holds whose items break -- : its items are
   parallel flows (css-break-3 §2.1), each resumed from its own token, and the
   container's token is `bl-split-base` plus the row (or line) it stopped
   inside. An item that finished on an earlier page continues past its end,
   empty, stretched to the row; a cell whose lines are its own draws on each
-  fragment only the lines that fragment holds (D1351). A table's own block-start border, padding and outer `border-spacing` are on its first fragment and its block-end ones on its last (`box-decoration-break: slice`, the initial value, css-break-3 5.4; `clone` repeats them on every fragment, as before D1402); a fragment that does not finish the table keeps no room back for them -- except that a repeated header keeps the block-start edges and spacing on every fragment, and a repeated footer the block-end ones (css-tables-3 6.2: "user agents must leave room and if needed render the table top border"; D1420). A spanned band no page holds is split the same
+  fragment only the lines that fragment holds (D1351). A table's own block-start border, padding and outer `border-spacing` are on its first fragment and its block-end ones on its last (`box-decoration-break: slice`, the initial value, css-break-3 5.4; `clone` repeats them on every fragment, as before D1402); a fragment that does not finish the table keeps no room back for them -- except that a repeated header keeps the block-start edges and spacing on every fragment, and a repeated footer the block-end ones (css-tables-3 6.2: "user agents must leave room and if needed render the table top border"; D1420). A collapsed-border table's borders are sliced at each cut too (D1582): the table's own block-start border is drawn on its first fragment only and its block-end one on its last (a repeated header or footer keeps it), and a row broken at the cut draws no cell border there. A spanned band no page holds is split the same
   way (D1350, css-tables-3/css-grid-2 §12 fragmentation): the row the room
   ends in fills it and is the fragment's last, the rows wholly below it are
   left unstarted, every cell or item placed in a row up to it is laid out

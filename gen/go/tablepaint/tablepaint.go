@@ -546,12 +546,87 @@ func TpPageModel(boxes *port.Cells, model *port.Cells, objects *port.Cells, plac
 	return 0
 }
 
-func tpPageEdges(model *port.Cells, xs *port.Cells, ys *port.Cells, grid int32, page int32, mode int32, original *port.Cells, out *port.Cells) int32 {
+func tpCutDrops(cut int32, winner int32, grid int32) int32 {
+	// D1582: whether a row boundary at a fragment's cut edge goes
+	// undrawn: `cut` 2 where a row is broken there (its cells' borders
+	// sliced), 1 where the table is broken between rows (the table's own
+	// border only: it is sliced, D1402), 0 where the edge is the table's.
+	if cut == 2 {
+		return 1
+	}
+	if (cut == 1) && (winner == grid) {
+		return 1
+	}
+	return 0
+}
+
+func tpPrevBreak(placed *port.Cells, frags *port.Cells, byBox *port.Cells, b int32, page int32) int32 {
+	byBoxV := byBox.V
+	// D1582: the break of table `b`'s fragment on the latest page before
+	// `page`, or `fr-complete` where `page` holds its first.
+	var pn int32 = tableindex.TiHi(byBox, b)
+	var at int32 = tableindex.TiLo(byBox, b)
+	var best int32 = -1
+	var brk int32 = fragment.FrComplete()
+	for at < pn {
+		var p int32 = byBoxV[at]
+		if round.RdFpAt(placed, p, round.RdFpBox()) == b {
+			var pg int32 = round.RdFpAt(placed, p, round.RdFpPage())
+			if (pg < page) && (pg > best) {
+				best = pg
+				brk = fragment.FrAt(frags, round.RdFpAt(placed, p, round.RdFpFrag()), fragment.FfBreak())
+			}
+		}
+		at += 1
+	}
+	return brk
+}
+
+func tpCutKind(boxes *port.Cells, model *port.Cells, pmodel *port.Cells, grid int32, brk int32, last int32) int32 {
+	pmodelV := pmodel.V
+	// D1582: how a fragment of collapsed table `grid` is cut at its start
+	// (`last` 0, `brk` the previous fragment's break) or end (`last` 1,
+	// its own): 0 not, 1 between rows, 2 inside a row (`bl-split-base`
+	// plus the row); 0 too where that edge's row is a repeated header's or
+	// footer's, which keep the table's border (D1420).
+	if brk == fragment.FrComplete() {
+		return 0
+	}
+	if brk < 0 {
+		return 0
+	}
+	var pnr int32 = tabledata.TdAt(pmodel, grid, tabledata.TdNrows())
+	if pnr > 0 {
+		var at int32 = 0
+		if last == 1 {
+			at = pnr - 1
+		}
+		var prows int32 = tabledata.TdAt(pmodel, grid, tabledata.TdRows())
+		var rb int32 = pmodelV[prows+at]
+		var group int32 = tabledata.TdAt(model, rb, tabledata.TdGroup())
+		if group >= 0 {
+			var gk int32 = boxtree.BxAt(boxes, group, boxtree.BfInner())
+			if (last == 0) && (gk == display.ItTableHeaderGroup()) {
+				return 0
+			}
+			if (last == 1) && (gk == display.ItTableFooterGroup()) {
+				return 0
+			}
+		}
+	}
+	if brk >= blocklayout.BlSplitBase() {
+		return 2
+	}
+	return 1
+}
+
+func tpPageEdges(model *port.Cells, xs *port.Cells, ys *port.Cells, grid int32, page int32, mode int32, original *port.Cells, out *port.Cells, topcut int32, botcut int32) int32 {
 	modelV := model.V
 	xsV := xs.V
 	ysV := ys.V
 	var start int32 = tabledata.TdAt(model, grid, tabledata.TdEdges())
 	var end int32 = start + tabledata.TdAt(model, grid, tabledata.TdNedges())
+	var pnr int32 = tabledata.TdAt(model, grid, tabledata.TdNrows())
 	var at int32 = start
 	var count int32 = 0
 	for at < end {
@@ -567,6 +642,26 @@ func tpPageEdges(model *port.Cells, xs *port.Cells, ys *port.Cells, grid int32, 
 		var xend int32 = x
 		var yend int32 = y
 		var paintside int32 = 0
+		var drop int32 = 0
+		// D1582 (B25 leftovers (44)): A COLLAPSED TABLE BROKEN ACROSS
+		// PAGES draws no border at the cut: its block-start border on its
+		// first fragment only and its block-end one on its last (css-break-3
+		// 5.4's `slice`, as D1402 slices a separated table's; local headless
+		// Chrome the same), and a row broken there has no cell border at
+		// the cut. Each fragment drew half of each, the page model's first
+		// and last visible rows taking the table's edges. A repeated header
+		// or footer keeps them (D1420, css-tables-3 6.2).
+		if axis == 0 {
+			if r == 0 {
+				drop = tpCutDrops(topcut, winner, grid)
+			}
+			if r == pnr {
+				drop = tpCutDrops(botcut, winner, grid)
+			}
+		}
+		if drop == 1 {
+			width = 0
+		}
 		if axis == 0 {
 			xend = xsV[c+1]
 		} else {
@@ -752,7 +847,11 @@ func TpPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 						}
 						tableedges.TeBuildObjects(boxes, objects, t, rows, lens, b, ltr, mode, fragmentModel)
 						tpLines(boxes, fragmentModel, model, placed, frags, byGrid, b, page, ltr, mode, xs, ys)
-						count += tpPageEdges(fragmentModel, xs, ys, b, page, mode, original, segments)
+						var tbrk int32 = fragment.FrAt(frags, round.RdFpAt(placed, p, round.RdFpFrag()), fragment.FfBreak())
+						var pbrk int32 = tpPrevBreak(placed, frags, byBox, b, page)
+						var topcut int32 = tpCutKind(boxes, model, fragmentModel, b, pbrk, 0)
+						var botcut int32 = tpCutKind(boxes, model, fragmentModel, b, tbrk, 1)
+						count += tpPageEdges(fragmentModel, xs, ys, b, page, mode, original, segments, topcut, botcut)
 					}
 					placement += 1
 				}

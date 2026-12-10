@@ -8463,6 +8463,81 @@ final class Blocklayout {
         }
         return 1;
     }
+    public static int blGridBandBreaks(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells cands, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells tokens, Port.Cells intr, Port.Cells heights, int box, int inner, int from, int last, int room, int rgap, int mode, int dir) {
+        // D1581: whether grid `box`'s band from row `from`, the room `room`
+        // ending in row `last`, breaks there: a pure trial, arenas, tokens
+        // and `cands` restored as `bl-table-breaks` does.
+        int tmF = Port.cellsLen(frags);
+        int tmL = Port.cellsLen(links);
+        int tmR = Port.cellsLen(results);
+        int tmS = Port.cellsLen(struts);
+        int tmT = Port.cellsLen(tokens);
+        int tcbase = Port.cellsLen(kidbuf);
+        int tncands = Port.cellsLen(cands);
+        int gn = Boxtree.bxAt(boxes, box, Boxtree.bfCount());
+        Port.Cells offs = Port.newCells();
+        int tok = 1;
+        int tbroke = 0;
+        int tc = 0;
+        int tr = from;
+        int tk = 0;
+        while (tr <= last) {
+            Port.cellsPush(offs, blGridOff(cands, 0, from, tr, rgap));
+            tr += 1;
+        }
+        while (tc < tncands) {
+            Port.cellsPush(kidbuf, Port.cellsAt(cands, tc));
+            tc += 1;
+        }
+        while ((tk < gn) && (tok == 1)) {
+            int tkid = Boxtree.bxKid(boxes, kids, box, tk);
+            if (Adjoin.afAt(facts, tkid, Adjoin.afFlow()) == 1) {
+                int trow = blGridCell(model, box, tkid, bmGridRow());
+                if ((trow >= from) && (trow <= last)) {
+                    int tleft = (room - Port.cellsAt(offs, trow - from)) - (blMargin(bmAt(model, tkid, bmMarginBlockStart())) + blMargin(bmAt(model, tkid, bmMarginBlockEnd())));
+                    int tpf = blRowItem(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, tkid, inner, tleft, 0, mode, dir);
+                    int tv = blItemBreaks(boxes, lines, facts, brk, model, frags, links, tkid, tpf, tleft, 1);
+                    if (tv == 0) {
+                        tok = 0;
+                    }
+                    if (tv == 2) {
+                        tbroke = 1;
+                    }
+                }
+            }
+            tk += 1;
+        }
+        Port.cellsDrop(frags, tmF);
+        Port.cellsDrop(links, tmL);
+        Port.cellsDrop(results, tmR);
+        Port.cellsDrop(struts, tmS);
+        blTokUndo(tokens, tmT);
+        Port.cellsDrop(cands, 0);
+        tc = 0;
+        while (tc < tncands) {
+            Port.cellsPush(cands, Port.cellsAt(kidbuf, tcbase + tc));
+            tc += 1;
+        }
+        Port.cellsDrop(kidbuf, tcbase);
+        return tok * tbroke;
+    }
+    public static int blGridBandFresh(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells cands, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells tokens, Port.Cells intr, Port.Cells heights, int box, int inner, int from, int bend, int need, int room, int pageroom, int rowroom, int rgap, int carry, int mode, int dir) {
+        // D1581: whether grid `box`'s band of rows `from` to `bend`, `need`
+        // tall, that a fresh page holds (`bl-grid-fresh`) and that no carried
+        // item continues, is split here: its items break inside `rowroom`
+        // (`bl-grid-band-breaks`).
+        if (carry == 1) {
+            return 0;
+        }
+        if (blSplitWants(need, room, pageroom, room - rowroom) == 1) {
+            return 0;
+        }
+        if (blGridFresh(facts, model, brk, box, need, room, pageroom, room - rowroom, 0) == 0) {
+            return 0;
+        }
+        int last = blGridBandLast(cands, from, bend, rowroom, rgap);
+        return blGridBandBreaks(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, inner, from, last, rowroom, rgap, mode, dir);
+    }
     public static int blGridWantcut(int inside, int row, int nrows) {
         // D1531: whether a split row's slices stop it by themselves: on a
         // continuation (a slice's rest), or where rows follow it -- the
@@ -9487,7 +9562,7 @@ final class Blocklayout {
                     int growroom2 = blRowRoom(model, brk, box, room, ebs);
                     int gneed = blGridOff(cands, 0, r0, gbend, rgap) - rgap;
                     if (growroom2 > 0) {
-                        if ((gcarry + blSplitWants(gneed, room, pageroom, room - growroom2)) >= 1) {
+                        if (((gcarry + blSplitWants(gneed, room, pageroom, room - growroom2)) + blGridBandFresh(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, inner, r0, gbend, gneed, room, pageroom, growroom2, rgap, gcarry, mode, dir)) >= 1) {
                             if ((gneed > growroom2) || ((gcarry == 1) && ((blGridCarryForced(boxes, kids, facts, brk, model, box, r0) == 1) && (blGridCarryStops(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, r0, inner, growroom2, mode, dir) == 1)))) {
                                 int grc = blGridBandLast(cands, r0, gbend, growroom2, rgap);
                                 int gcoff = blGridOff(cands, 0, r0, grc, rgap);
@@ -9648,7 +9723,9 @@ final class Blocklayout {
                             int gbend2 = blGridReach(boxes, kids, facts, model, box, stop, stop + 1);
                             if (gbend2 > (stop + 1)) {
                                 if (pageroom != Lu.luNone()) {
-                                    if ((blGridOff(cands, 0, stop, gbend2, rgap) - rgap) > (pageroom - (room - rowroom))) {
+                                    int gbneed = blGridOff(cands, 0, stop, gbend2, rgap) - rgap;
+                                    int gboff = blGridOff(cands, 0, r0, stop, rgap);
+                                    if ((gbneed > (pageroom - (room - rowroom))) || (blGridBandFresh(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, inner, stop, gbend2, gbneed, room - gboff, pageroom, rowroom - gboff, rgap, 0, mode, dir) == 1)) {
                                         int goff2 = blGridOff(cands, 0, r0, stop, rgap);
                                         if ((rowroom - goff2) > 0) {
                                             int grc2 = blGridBandLast(cands, stop, gbend2, rowroom - goff2, rgap);
@@ -11917,7 +11994,175 @@ final class Blocklayout {
         }
         return (rc * 2) + stopped;
     }
-    public static int blTableBreaks(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells cands, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells tokens, Port.Cells intr, Port.Cells heights, Port.Cells cellboxes, Port.Cells cellfrags, Port.Cells rh, int from, int bend, int hmax, int sy, int fcap, int mode, int dir) {
+    public static int blFragExtent(Port.Cells frags, Port.Cells links, int f, int depth) {
+        // D1581: how far fragment `f`'s descendants reach below its top --
+        // a float or an overflowing box deep inside a cell, which its own
+        // size and the reach its parent recorded need not show.
+        int first = Fragment.frAt(frags, f, Fragment.ffFirst());
+        int end = first + Fragment.frAt(frags, f, Fragment.ffCount());
+        int far = Fragment.frAt(frags, f, Fragment.ffBlockSize());
+        int j = first;
+        if (depth > 64) {
+            return far;
+        }
+        while (j < end) {
+            int cf = Fragment.flAt(links, j, Fragment.flFrag());
+            int cy = Fragment.flAt(links, j, Fragment.flBlockOffset());
+            if (cf >= 0) {
+                int ce = cy + blFragExtent(frags, links, cf, depth + 1);
+                if (ce > far) {
+                    far = ce;
+                }
+            }
+            j += 1;
+        }
+        return far;
+    }
+    public static int blCellSized(Port.Cells facts, Port.Cells model, int cell) {
+        // D1581: whether table cell `cell` has a definite size of its own: an
+        // author's `height` (`af-height-auto`; the table writes every cell's
+        // used height into the model) or a `min-height`.
+        if (Adjoin.afAt(facts, cell, Adjoin.afHeightAuto()) == 0) {
+            return 1;
+        }
+        if (bmAt(model, cell, bmMinBlock()) > 0) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int blCellSlack(Port.Cells lines, Port.Cells heights, Port.Cells facts, Port.Cells brk, Port.Cells model, Port.Cells frags, Port.Cells links, Port.Cells results, int cell, int f, int left) {
+        // D1581: whether cell `cell`, laid out as `f` against the `left`
+        // below its row's top, finished but passes `left` only by the slack
+        // its definite size leaves below its content: `overflow` `visible`,
+        // `break-inside` letting a page break through, its lines and every
+        // in-flow child's fragment ending inside `left` (`bl-slack-item`'s
+        // test, with a cell's own lines counted).
+        if (left <= 0) {
+            return 0;
+        }
+        if (Fragment.frAt(frags, f, Fragment.ffBreak()) != Fragment.frComplete()) {
+            return 0;
+        }
+        if (Fragment.frAt(frags, f, Fragment.ffBlockSize()) <= left) {
+            return 0;
+        }
+        // ONLY A DEFINITE SIZE LEAVES SLACK: a cell with no `height` of its
+        // own passes the room only by content or by its end padding and border,
+        // which a break does not drop (a one-line row was split, a 2px rest).
+        if (blCellSized(facts, model, cell) == 0) {
+            return 0;
+        }
+        if (Adjoin.afAt(facts, cell, Adjoin.afOverflow()) != 0) {
+            return 0;
+        }
+        if (blInsideOk(brk, cell, left, left, Breaks.bkTypePage()) == 0) {
+            return 0;
+        }
+        int n = blLineCount(lines, cell);
+        if (n > 0) {
+            if ((bmAt(model, cell, bmEdgesBlockStart()) + blLinesSpan(heights, blLineFirst(lines, cell), 0, n)) > left) {
+                return 0;
+            }
+        }
+        int first = Fragment.frAt(frags, f, Fragment.ffFirst());
+        int end = first + Fragment.frAt(frags, f, Fragment.ffCount());
+        int j = first;
+        // AND EVERY CHILD'S CONTENT, its own and what reaches past it (a
+        // float in it, as WPT break-nested-float-in-table-001's 6in one):
+        // that is content, not slack, and the row is sliced whole as before.
+        while (j < end) {
+            int cf = Fragment.flAt(links, j, Fragment.flFrag());
+            if ((Fragment.flAt(links, j, Fragment.flBlockOffset()) + blFragExtent(frags, links, cf, 0)) > left) {
+                return 0;
+            }
+            j += 1;
+        }
+        return 1;
+    }
+    public static int blCellPast(Port.Cells frags, Port.Cells links, Port.Cells results, int f, int left) {
+        // D1581: whether a child of cell fragment `f` reaches past `left`.
+        int first = Fragment.frAt(frags, f, Fragment.ffFirst());
+        int end = first + Fragment.frAt(frags, f, Fragment.ffCount());
+        int j = first;
+        while (j < end) {
+            int cf = Fragment.flAt(links, j, Fragment.flFrag());
+            if ((Fragment.flAt(links, j, Fragment.flBlockOffset()) + blFragExtent(frags, links, cf, 0)) > left) {
+                return 1;
+            }
+            j += 1;
+        }
+        return 0;
+    }
+    public static int blTableOwn(Port.Cells model, Port.Cells tokens, Port.Cells boxes, int box, int row, int from, int inside) {
+        // D1581: the height row `row` has of its own on this fragment: what
+        // an earlier fragment left of it (`inside`, the row it continues),
+        // else its `height`.
+        if ((inside == 1) && (row == from)) {
+            int rest = blConsumedAt(tokens, boxes, box);
+            if (rest > 0) {
+                return rest;
+            }
+            return 0;
+        }
+        int rp = Tabledata.tdAt(model, box, Tabledata.tdRows());
+        int rb = Port.cellsAt(model, rp + row);
+        int h = bmAt(model, rb, bmBlockSize());
+        if (Sizing.szIsAuto(h) == 1) {
+            return 0;
+        }
+        if (h < 0) {
+            return 0;
+        }
+        return h;
+    }
+    public static int blTableRowNatural(Port.Cells lines, Port.Cells heights, Port.Cells facts, Port.Cells brk, Port.Cells model, Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells cellboxes, Port.Cells cellfrags, Port.Cells wholefrags, int row, int hmax, int own) {
+        // D1581: how tall row `row` is besides its broken content, its cells
+        // laid out against `hmax` (`bl-table-split`, `cellfrags`): its `own`
+        // height and the size every cell that finished there was measured at
+        // (`wholefrags`, `bl-table`'s measure: a cell holding lines laid out
+        // against a room is its lines, its definite height not carried), or
+        // -1 where a finished cell passes `hmax` with no slack (a picture, a
+        // clipping cell: as before).
+        if (hmax == Lu.luNone()) {
+            return own;
+        }
+        int nat = own;
+        int si = 0;
+        int sn = Port.cellsLen(cellboxes);
+        while (si < sn) {
+            int scell = Port.cellsAt(cellboxes, si);
+            if (Tabledata.tdAt(model, scell, Tabledata.tdRow()) == row) {
+                int sf = Port.cellsAt(cellfrags, si);
+                int ssz = Fragment.frAt(frags, sf, Fragment.ffBlockSize());
+                int wsz = Fragment.frAt(frags, Port.cellsAt(wholefrags, si), Fragment.ffBlockSize());
+                if (Fragment.frAt(frags, sf, Fragment.ffBreak()) == Fragment.frComplete()) {
+                    // D1581: a cell whose content reaches past `hmax`
+                    // (a float, an overflowing box) has no slack there.
+                    if (blCellPast(frags, links, results, sf, hmax) == 1) {
+                        return -1;
+                    }
+                    if (ssz > hmax) {
+                        if (blCellSlack(lines, heights, facts, brk, model, frags, links, results, scell, sf, hmax) == 0) {
+                            return -1;
+                        }
+                        if (ssz > nat) {
+                            nat = ssz;
+                        }
+                    }
+                    // (a cell with no height of its own measures more whole
+                    // only by the end padding a room cuts: no slack)
+                    if (blCellSized(facts, model, scell) == 1) {
+                        if (wsz > nat) {
+                            nat = wsz;
+                        }
+                    }
+                }
+            }
+            si += 1;
+        }
+        return nat;
+    }
+    public static int blTableBreaks(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells cands, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells tokens, Port.Cells intr, Port.Cells heights, Port.Cells cellboxes, Port.Cells cellfrags, Port.Cells rh, int from, int bend, int hmax, int sy, int fcap, int slack, int own, int mode, int dir) {
         // D1577: whether rows `from` to `bend` (exclusive), a fresh page
         // holding them, break inside `hmax`: each cell placed in a row up to
         // the one the room ends in whose measure crosses the room is laid
@@ -11978,6 +12223,24 @@ final class Blocklayout {
                     int sf = blRowItem(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, scell, scw, sleft, 0, mode, dir);
                     int tv = blItemBreaks(boxes, lines, facts, brk, model, frags, links, scell, sf, sleft, 0);
                     int sbad = blIllegalWithin(frags, brk, lines, tokens, smark, sf, Breaks.bkTypePage());
+                    // D1581: a cell of a single row whose definite height
+                    // outlasts its content breaks in that slack
+                    // (`bl-cell-slack`); the row carries the rest.
+                    // and one with a definite `height` measured past the room
+                    // whole that fits against it holds lines, its height not
+                    // carried there (`bl-table-row-natural`'s whole measure):
+                    // slack too. Not one with no height of its own, whose end
+                    // padding a room cuts (a one-line row would leave a 2px rest).
+                    if ((tv == 1) && ((slack == 1) && (bend == (from + 1)))) {
+                        if (blCellSized(facts, model, scell) == 1) {
+                            tv = 2;
+                        }
+                    }
+                    if ((tv == 0) && ((slack == 1) && (bend == (from + 1)))) {
+                        if (blCellSlack(lines, heights, facts, brk, model, frags, links, results, scell, sf, sleft) == 1) {
+                            tv = 2;
+                        }
+                    }
                     if (tv == 0) {
                         tok = 0;
                     }
@@ -11998,6 +12261,17 @@ final class Blocklayout {
             }
             si += 1;
         }
+        // D1581: A SINGLE ROW WHOSE OWN `height` PASSES THE ROOM though no
+        // cell crosses it breaks in its slack -- its own height only: a row
+        // taller than its cells by their baseline alignment is no slack (it
+        // was shrunk to its tallest cell, css-text-3's small-kana table).
+        if ((tok == 1) && ((tbroke == 0) && (slack == 1))) {
+            if (bend == (from + 1)) {
+                if (own > hmax) {
+                    tbroke = 1;
+                }
+            }
+        }
         Port.cellsDrop(frags, tmF);
         Port.cellsDrop(links, tmL);
         Port.cellsDrop(results, tmR);
@@ -12012,7 +12286,7 @@ final class Blocklayout {
         Port.cellsDrop(kidbuf, tcbase);
         return tok * tbroke;
     }
-    public static int blTableFreshWants(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells cands, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells tokens, Port.Cells intr, Port.Cells heights, Port.Cells cellboxes, Port.Cells cellfrags, Port.Cells rh, int box, int from, int bend, int hmax, int sy, int room, int fresh, int fcap, int mode, int dir) {
+    public static int blTableFreshWants(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells cands, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells tokens, Port.Cells intr, Port.Cells heights, Port.Cells cellboxes, Port.Cells cellfrags, Port.Cells rh, int box, int from, int bend, int hmax, int sy, int room, int fresh, int fcap, int slack, int mode, int dir) {
         // D1577: whether rows `from` to `bend` of table `box`, which pass
         // the `hmax` left for them but which a fresh page holds (`fresh`,
         // the caller's `bl-split-fresh`), are split here: none of them says
@@ -12035,7 +12309,8 @@ final class Blocklayout {
             }
             r += 1;
         }
-        return blTableBreaks(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, cellboxes, cellfrags, rh, from, bend, hmax, sy, fcap, mode, dir);
+        int town = blTableOwn(model, tokens, boxes, box, from, from, 0);
+        return blTableBreaks(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, cellboxes, cellfrags, rh, from, bend, hmax, sy, fcap, slack, town, mode, dir);
     }
     public static int blTableSplit(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells cands, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells tokens, Port.Cells intr, Port.Cells heights, Port.Cells cellboxes, Port.Cells cellfrags, int row, int room, int inside, int mode, int dir) {
         // Lay `row`'s cells out against `room` (`bl-row-item`), each in
@@ -12292,7 +12567,7 @@ final class Blocklayout {
         }
         return best;
     }
-    public static int blTable(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells cands, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells tokens, Port.Cells intr, Port.Cells heights, int box, int avail, int room, int mode, int dir) {
+    public static int blTable(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells cands, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells tokens, Port.Cells intr, Port.Cells heights, int box, int avail, int room, int kind, int mode, int dir) {
         int nr = Tabledata.tdAt(model, box, Tabledata.tdNrows());
         int rp = Tabledata.tdAt(model, box, Tabledata.tdRows());
         int sy = Tabledata.tdAt(model, box, Tabledata.tdSy());
@@ -12329,6 +12604,13 @@ final class Blocklayout {
         int sliced = blTableSliced(brk, box);
         int tfirst = 1;
         int top0 = ebs + sy;
+        int trest = 0;
+        int tslack = 0;
+        // D1581: a row breaks in its slack on a page only: in a column a
+        // spanning table was split by the balancing passes (B25's spanner).
+        if (kind == Breaks.bkTypePage()) {
+            tslack = 1;
+        }
         // D1402: A SLICED TABLE'S CONTINUATION starts at its first row,
         // its start edges and outer spacing left on its first fragment.
         if (from > 0) {
@@ -12354,6 +12636,11 @@ final class Blocklayout {
             int base = 0;
             int desc = 0;
             if (Sizing.szIsAuto(minimum) == 1) {
+                minimum = 0;
+            }
+            // D1581: a row this fragment continues does not take its
+            // `height` again: what is left of it is `bl-table-own`'s.
+            if ((inside == 1) && (r == from)) {
                 minimum = 0;
             }
             while (q < nc) {
@@ -12428,6 +12715,16 @@ final class Blocklayout {
                 }
             }
         }
+        // D1581: AND A ROW CONTINUED is at least what an earlier fragment
+        // left of its own height or its slack cells' sizes.
+        if (inside == 1) {
+            if (from < bodyEnd) {
+                int trest0 = blTableOwn(model, tokens, boxes, box, from, from, inside);
+                if (trest0 > Port.cellsAt(rh, from)) {
+                    Port.cellsSet(rh, from, trest0);
+                }
+            }
+        }
         int spanCount = Port.cellsLen(cellboxes);
         int spanCell = 0;
         while (spanCell < spanCount) {
@@ -12489,7 +12786,7 @@ final class Blocklayout {
                 int bgo = carry + blSplitWants(bneed, room, pageRoom, bframe);
                 // D1577: and one a fresh page holds whose cells break here.
                 if (bgo == 0) {
-                    bgo = blTableFreshWants(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, cellboxes, cellfrags, rh, box, from, bend, bmax, sy, room, bfresh, pageRoom - bframe, mode, dir);
+                    bgo = blTableFreshWants(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, cellboxes, cellfrags, rh, box, from, bend, bmax, sy, room, bfresh, pageRoom - bframe, tslack, mode, dir);
                 }
                 if (room != Lu.luNone()) {
                     if (bgo >= 1) {
@@ -12535,16 +12832,27 @@ final class Blocklayout {
                     int tgo = inside + twants;
                     // D1577: and one a fresh page holds whose cells break here.
                     if (tgo == 0) {
-                        tgo = blTableFreshWants(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, cellboxes, cellfrags, rh, box, from, from + 1, hmax, sy, room, tfresh, pageRoom - tframe, mode, dir);
+                        tgo = blTableFreshWants(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, cellboxes, cellfrags, rh, box, from, from + 1, hmax, sy, room, tfresh, pageRoom - tframe, tslack, mode, dir);
                     }
                     if (tgo >= 1) {
                         if ((room == Lu.luNone()) || (hmax > 0)) {
+                            blTableSave(cellfrags, savedfrags);
                             int tans = blTableSplit(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, cellboxes, cellfrags, from, hmax, inside, mode, dir);
+                            int town = blTableOwn(model, tokens, boxes, box, from, from, inside);
+                            int tnat = blTableRowNatural(lines, heights, facts, brk, model, frags, links, results, cellboxes, cellfrags, savedfrags, from, hmax, town);
                             splitstop = tans % 2;
+                            // D1581: a row whose own height or slack cells pass
+                            // the room breaks in that slack, the rest carried.
+                            if ((room != Lu.luNone()) && (tslack == 1)) {
+                                if (tnat > hmax) {
+                                    splitstop = 1;
+                                    trest = tnat - hmax;
+                                }
+                            }
                             if (splitstop == 1) {
                                 Port.cellsSet(rh, from, hmax);
                             } else {
-                                Port.cellsSet(rh, from, tans / 2);
+                                Port.cellsSet(rh, from, Lu.luMax(tans / 2, tnat));
                             }
                             split = from;
                         }
@@ -12631,7 +12939,7 @@ final class Blocklayout {
                                 // here (`bl-table-fresh-wants`).
                                 if (tlate == 0) {
                                     if (tspan > hmax2) {
-                                        tlate = blTableFreshWants(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, cellboxes, cellfrags, rh, box, stop, tbend, hmax2, sy, room, 1, pageRoom - tframe2, mode, dir);
+                                        tlate = blTableFreshWants(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, cellboxes, cellfrags, rh, box, stop, tbend, hmax2, sy, room, 1, pageRoom - tframe2, tslack, mode, dir);
                                     }
                                 }
                                 if (tlate == 1) {
@@ -12640,12 +12948,20 @@ final class Blocklayout {
                                     // picture a fresh page holds (`bl-table-row-mono`).
                                     if ((hmax2 > 0) && (blTableRowMono(model, facts, frags, links, cellboxes, cellfrags, stop, hmax2, room, pageRoom, pageRoom - tframe2) == 0)) {
                                         if (tbend == (stop + 1)) {
+                                            blTableSave(cellfrags, savedfrags);
                                             int tans2 = blTableSplit(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, cellboxes, cellfrags, stop, hmax2, 0, mode, dir);
+                                            int lown = blTableOwn(model, tokens, boxes, box, stop, from, 0);
+                                            int lnat = blTableRowNatural(lines, heights, facts, brk, model, frags, links, results, cellboxes, cellfrags, savedfrags, stop, hmax2, lown);
                                             splitstop = tans2 % 2;
+                                            // D1581: and in its slack, as the first row.
+                                            if ((lnat > hmax2) && (tslack == 1)) {
+                                                splitstop = 1;
+                                                trest = lnat - hmax2;
+                                            }
                                             if (splitstop == 1) {
                                                 Port.cellsSet(rh, stop, hmax2);
                                             } else {
-                                                Port.cellsSet(rh, stop, tans2 / 2);
+                                                Port.cellsSet(rh, stop, Lu.luMax(tans2 / 2, lnat));
                                             }
                                             split = stop;
                                             stop += 1;
@@ -12835,6 +13151,10 @@ final class Blocklayout {
         int tableSpan = blFlush(links, kidbuf, gridMark, frags, facts, box, isize);
         int tsize = blTableFill(boxes, facts, model, tokens, box, room, outgoing, blTableSize(cursor, ebe, sy, send, outgoing));
         int tableFragment = blFragment(model, facts, frags, box, isize, tsize, mode, tableSpan, attached, Fragment.frNoBaseline(), Fragment.frNoBaseline(), outgoing);
+        // D1581: what is left of a row split in its slack.
+        if ((splitstop == 1) && (trest > 0)) {
+            Fragment.frConsumedSet(frags, tableFragment, trest);
+        }
         brSet(results, tableFragment, 0, 0, 0);
         return tableFragment;
     }
@@ -13466,7 +13786,7 @@ final class Blocklayout {
         }
         if (Boxtree.bxAt(boxes, box, Boxtree.bfInner()) == Display.itTable()) {
             if (Tabledata.tdBase(model, box) >= 0) {
-                return blTable(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, mode, dir);
+                return blTable(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, kind, mode, dir);
             }
         }
         // A FLEX ROW IS ITS OWN ALGORITHM (D946).

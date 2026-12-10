@@ -519,16 +519,86 @@ pub fn tp_page_model(boxes: &mut crate::port::Cells, model: &mut crate::port::Ce
     }
     return 0;
 }
-pub(crate) fn tp_page_edges(model: &mut crate::port::Cells, xs: &mut crate::port::Cells, ys: &mut crate::port::Cells, grid: i32, page: i32, mode: i32, original: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn tp_cut_drops(cut: i32, winner: i32, grid: i32) -> i32 {
+    // D1582: whether a row boundary at a fragment's cut edge goes
+    // undrawn: `cut` 2 where a row is broken there (its cells' borders
+    // sliced), 1 where the table is broken between rows (the table's own
+    // border only: it is sliced, D1402), 0 where the edge is the table's.
+    if cut == 2 {
+        return 1;
+    }
+    if (cut == 1) && (winner == grid) {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn tp_prev_break(placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, by_box: &mut crate::port::Cells, b: i32, page: i32) -> i32 {
+    // D1582: the break of table `b`'s fragment on the latest page before
+    // `page`, or `fr-complete` where `page` holds its first.
+    let pn: i32 = ti_hi(by_box, b);
+    let mut at: i32 = ti_lo(by_box, b);
+    let mut best: i32 = -1;
+    let mut brk: i32 = fr_complete();
+    while at < pn {
+        let p: i32 = crate::port::cells_at(by_box, at);
+        if rd_fp_at(placed, p, rd_fp_box()) == b {
+            let pg: i32 = rd_fp_at(placed, p, rd_fp_page());
+            if (pg < page) && (pg > best) {
+                best = pg;
+                brk = fr_at(frags, rd_fp_at(placed, p, rd_fp_frag()), ff_break());
+            }
+        }
+        at += 1;
+    }
+    return brk;
+}
+pub(crate) fn tp_cut_kind(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, pmodel: &mut crate::port::Cells, grid: i32, brk: i32, last: i32) -> i32 {
+    // D1582: how a fragment of collapsed table `grid` is cut at its start
+    // (`last` 0, `brk` the previous fragment's break) or end (`last` 1,
+    // its own): 0 not, 1 between rows, 2 inside a row (`bl-split-base`
+    // plus the row); 0 too where that edge's row is a repeated header's or
+    // footer's, which keep the table's border (D1420).
+    if brk == fr_complete() {
+        return 0;
+    }
+    if brk < 0 {
+        return 0;
+    }
+    let pnr: i32 = td_at(pmodel, grid, td_nrows());
+    if pnr > 0 {
+        let mut at: i32 = 0;
+        if last == 1 {
+            at = pnr - 1;
+        }
+        let prows: i32 = td_at(pmodel, grid, td_rows());
+        let rb: i32 = crate::port::cells_at(pmodel, prows + at);
+        let group: i32 = td_at(model, rb, td_group());
+        if group >= 0 {
+            let gk: i32 = bx_at(boxes, group, bf_inner());
+            if (last == 0) && (gk == it_table_header_group()) {
+                return 0;
+            }
+            if (last == 1) && (gk == it_table_footer_group()) {
+                return 0;
+            }
+        }
+    }
+    if brk >= bl_split_base() {
+        return 2;
+    }
+    return 1;
+}
+pub(crate) fn tp_page_edges(model: &mut crate::port::Cells, xs: &mut crate::port::Cells, ys: &mut crate::port::Cells, grid: i32, page: i32, mode: i32, original: &mut crate::port::Cells, mut out: &mut crate::port::Cells, topcut: i32, botcut: i32) -> i32 {
     let start: i32 = td_at(model, grid, td_edges());
     let end: i32 = start + td_at(model, grid, td_nedges());
+    let pnr: i32 = td_at(model, grid, td_nrows());
     let mut at: i32 = start;
     let mut count: i32 = 0;
     while at < end {
         let axis: i32 = crate::port::cells_at(model, at);
         let r: i32 = crate::port::cells_at(model, at + 1);
         let c: i32 = crate::port::cells_at(model, at + 2);
-        let width: i32 = crate::port::cells_at(model, at + 3);
+        let mut width: i32 = crate::port::cells_at(model, at + 3);
         let style: i32 = crate::port::cells_at(model, at + 4);
         let winner: i32 = crate::port::cells_at(model, at + 5);
         let side: i32 = crate::port::cells_at(model, at + 6);
@@ -537,6 +607,26 @@ pub(crate) fn tp_page_edges(model: &mut crate::port::Cells, xs: &mut crate::port
         let mut xend: i32 = x;
         let mut yend: i32 = y;
         let mut paintside: i32 = 0;
+        let mut drop: i32 = 0;
+        // D1582 (B25 leftovers (44)): A COLLAPSED TABLE BROKEN ACROSS
+        // PAGES draws no border at the cut: its block-start border on its
+        // first fragment only and its block-end one on its last (css-break-3
+        // 5.4's `slice`, as D1402 slices a separated table's; local headless
+        // Chrome the same), and a row broken there has no cell border at
+        // the cut. Each fragment drew half of each, the page model's first
+        // and last visible rows taking the table's edges. A repeated header
+        // or footer keeps them (D1420, css-tables-3 6.2).
+        if axis == 0 {
+            if r == 0 {
+                drop = tp_cut_drops(topcut, winner, grid);
+            }
+            if r == pnr {
+                drop = tp_cut_drops(botcut, winner, grid);
+            }
+        }
+        if drop == 1 {
+            width = 0;
+        }
         if axis == 0 {
             xend = crate::port::cells_at(xs, c + 1);
         } else {
@@ -718,7 +808,11 @@ pub fn tp_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
                         }
                         te_build_objects(boxes, objects, t, rows, lens, b, ltr, mode, fragment_model);
                         tp_lines(boxes, fragment_model, model, placed, frags, by_grid, b, page, ltr, mode, xs, ys);
-                        count += tp_page_edges(fragment_model, xs, ys, b, page, mode, original, segments);
+                        let tbrk: i32 = fr_at(frags, rd_fp_at(placed, p, rd_fp_frag()), ff_break());
+                        let pbrk: i32 = tp_prev_break(placed, frags, by_box, b, page);
+                        let topcut: i32 = tp_cut_kind(boxes, model, fragment_model, b, pbrk, 0);
+                        let botcut: i32 = tp_cut_kind(boxes, model, fragment_model, b, tbrk, 1);
+                        count += tp_page_edges(fragment_model, xs, ys, b, page, mode, original, segments, topcut, botcut);
                     }
                     placement += 1;
                 }

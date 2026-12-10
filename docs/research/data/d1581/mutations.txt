@@ -1,0 +1,29 @@
+M1 a single row passing the room with no crossing cell not taken as breaking RED tafter tcellht trowh trowh2 trowh
+M2 a crossing cell slack not taken in the trial RED tborder2 tborder3 tborderh tcellh tfirst tmix tborder2 tcellh
+M3 the first row not split in its slack RED tafter tcellh tcellht tmix trowh tcellh trowh
+M4 the rest not carried RED tafter tborder2 tborder3 tborderh tcellh tcellht tfirst tmix
+M5 a continued row takes its height again SURVIVED 
+M6 the whole measure ignored RED tcellht
+M7 a later row not split in its slack RED tborder2 tborder3 tborderh trowh2 tborder2
+M8 a non-slack finished cell taken as slack SURVIVED 
+M9 the table own height ignored on a fresh row RED tafter trowh trowh2 trowhx trowh
+M10 a grid band a fresh page holds not split RED g10 gband gband2 gbandlate d74-gband
+M11 a grid band item that cannot break ignored SURVIVED 
+M12 a grid band whose items all fit taken as breaking SURVIVED 
+M13 the later grid band not split RED g10 gbandlate
+M14 a cut edge always drawn RED tborder tborder2 tborder3 tborder5 tborderh tcellb tborder tborder2
+M15 a repeated header ignored RED tborderh
+M16 a between-rows cut drops every border RED tborder4
+M17 a row cut drops only the table border RED tcellb tcellb
+M18 the bottom cut ignored BUILD FAILED b'# nome/tablepaint\ntablepaint/tablepaint.go:628:6: pnr declared and not used\n'
+M8 a non-slack finished cell taken as slack SURVIVED 
+M11 a grid band item that cannot break ignored SURVIVED 
+M12 a grid band whose items all fit taken as breaking RED gbandrows
+M18 the bottom cut ignored RED tborder tborder2 tborder3 tborder5 tborderh tcellb tborder tborder2
+M19 a cell descendants extent ignored SURVIVED 
+M20 a fitting cell content past the room ignored SURVIVED 
+M1 a single row passing the room with no crossing cell not taken as breaking RED tafter trowh trowh2 trowh
+M2 a crossing cell slack not taken in the trial RED tborder2 tborder3 tborderh tcellh tfirst tmix tborder2 tcellh
+M6 the whole measure ignored RED tcellht
+M21 a cell with no height of its own taken as sized RED tpad
+M8 a non-slack finished cell taken as slack SURVIVED 
