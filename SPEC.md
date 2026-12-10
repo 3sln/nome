@@ -1966,7 +1966,9 @@ This stage owns:
   order (D1128); it is never a child index, since one row group can hold many
   rows. A table row a fresh page holds is atomic, with rowspans connecting
   their crossed rows into one atomic band (D1128); a single row no page holds
-  is split (D1296), and so is a grid row or a one-line flex row: its items are
+  is split (D1296), and so is a grid row or a one-line flex row -- since D1574
+  also one a fresh page holds whose items break inside the room (§2.2.1, owner
+  decision 2026-12-09) -- : its items are
   parallel flows (css-break-3 §2.1), each resumed from its own token, and the
   container's token is `bl-split-base` plus the row (or line) it stopped
   inside. An item that finished on an earlier page continues past its end,
@@ -2725,7 +2727,34 @@ that content as block flow's sized box does (`bl-slack-item`; css-flexbox-1
 §12): a column's is sliced at the room (in a column whose height is its
 items', and since D1569 in a single-line one with a definite height, whose
 continuations show its unfragmented layout), and a row's stops the row there, so
-the row breaks where it starts instead of moving to the next page first.
+the row breaks where it starts instead of moving to the next page first; since
+D1574 a grid row's does the same (`bl-grid-split`).
+
+**A row a fresh page holds breaks at the page end too** (D1574; owner
+decision 2026-12-09, "break like Chrome", replacing D1128's rule for flex and
+grid rows). css-break-3 §2.1 makes a flex line's and a grid row's items
+parallel flows and §4.4 breaks at the last legal point, so a one-line flex
+row, the window's first line or a later line of a wrapping row, and a grid
+row of its own (the window's first, or one below the rows that fit and
+not after a forced break, `bl-flex-line-forced`, `bl-grid-row-forced`) that
+passes the room left but that a fresh page would hold is split as D1296's
+row no page holds -- its items parallel flows against the room below their
+tops, the row filling the room, each item resumed from its own token --
+where every item that crosses the room breaks legally inside it and at least
+one does (`bl-row-breaks`, `bl-item-breaks`): it stops, what it placed
+fitting the room, or (a one-line flex row, a grid row whose height is its
+rows', `bl-grid-plain`) it breaks in its slack (`bl-slack-item`). The row
+still moves whole to the next page where the row (or a box around it) says
+`break-inside: avoid`, where an item that crosses the room says it, is
+monolithic (a picture, D1561 -- also one at the top of an item, which the
+item's walk would take whole past the page; a clipping box -- css-break-3
+§4.1's "may", Chrome slices it) or cannot break before its first content
+(`orphans`, a first child that does not fit), where an item starts
+below the room (Chrome breaks the row and pushes that item), and -- left for
+later -- where a wrapping line's item would break only in its slack, where
+the row has a definite height, for a band of spanned grid rows and for a
+table row (D1128's atomic rows stay). Local headless Chrome breaks the same
+rows at the same points (data/d1574/chrome.txt).
 
 **And the flows fragment rather than overflow** (D1298, css-break-3 §4.4,
 CSS 2.1 §9.5, css-flexbox-1 §10). A child that broke but whose fragment still

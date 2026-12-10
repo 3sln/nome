@@ -1,0 +1,6 @@
+M2 a stopped item's break-inside: avoid ignored SURVIVED 
+M3 bl-frag-took always 1 SURVIVED 
+M5 grid bad item ignored RED gmix
+M8 the row's break-inside: avoid ignored SURVIVED 
+M9 bl-grid-plain always 1 RED g1
+M13 a stopped part taller than the room accepted RED f2
