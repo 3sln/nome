@@ -1,0 +1,4764 @@
+[
+ {
+  "input": "test/acceptance/borderimageinput/coordinates.html",
+  "before": [
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/acceptance/inlineboxinput/print-overflow.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   2,
+   2
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/acceptance/manual/borderimage-gradients.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/acceptance/manual/dispatch-color-palette.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/acceptance/manual/leaders-dispatch.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/acceptance/manual/report-math-formulas-words.html",
+  "before": [
+   "Tinos-Regular",
+   "STIXTwoMath-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "STIXTwoMath-Regular"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/acceptance/manual/report-math-formulas.html",
+  "before": [
+   "Tinos-Regular",
+   "STIXTwoMath-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "STIXTwoMath-Regular"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/acceptance/manual/report-math-inline.html",
+  "before": [
+   "Tinos-Regular",
+   "STIXTwoMath-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "STIXTwoMath-Regular"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/acceptance/manual/report-math-matrices-words.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/acceptance/manual/report-math-matrices.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/acceptance/manual/svg-masks.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/acceptance/manual/svg-patterns-diagram.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/acceptance/report-math-inline.html",
+  "before": [
+   "Arimo-Bold",
+   "STIXTwoMath-Regular"
+  ],
+  "after": [
+   "Arimo-Bold",
+   "STIXTwoMath-Regular"
+  ],
+  "synthetic_before": [],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "other"
+  ]
+ },
+ {
+  "input": "test/adjoin/css2-box.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Cousine-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Tinos-Italic",
+   "Tinos-BoldItalic",
+   "Cousine-Regular"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   14,
+   14
+  ],
+  "words_same": false,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/background/css-backgrounds-3.html",
+  "before": [
+   "Tinos-Regular",
+   "Cousine-Italic",
+   "STIXTwoMath-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Cousine-Regular",
+   "Cousine-Bold"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Cousine-Italic",
+   "STIXTwoMath-Regular",
+   "Tinos-Italic",
+   "Cousine-Regular",
+   "Cousine-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   68,
+   68
+  ],
+  "words_same": false,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/background/css-images-3.html",
+  "before": [
+   "Tinos-Regular",
+   "Cousine-Italic",
+   "STIXTwoMath-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "STIXTwoMath-Regular",
+   "Cousine-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Cousine-Italic",
+   "STIXTwoMath-Regular",
+   "STIXTwoMath-Regular",
+   "Tinos-Italic",
+   "Tinos-BoldItalic",
+   "Cousine-Regular"
+  ],
+  "synthetic_before": [
+   "STIXTwoMath-Regular",
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [
+   "STIXTwoMath-Regular"
+  ],
+  "pages": [
+   41,
+   41
+  ],
+  "words_same": false,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/bookmark/css-content-3.html",
+  "before": [
+   "Tinos-Regular",
+   "Cousine-Italic",
+   "STIXTwoMath-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "STIXTwoMath-Regular",
+   "Cousine-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Cousine-Italic",
+   "STIXTwoMath-Regular",
+   "STIXTwoMath-Regular",
+   "Tinos-Italic",
+   "Cousine-Regular"
+  ],
+  "synthetic_before": [
+   "STIXTwoMath-Regular",
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [
+   "STIXTwoMath-Regular"
+  ],
+  "pages": [
+   36,
+   37
+  ],
+  "words_same": false,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/bookmark/css-gcpm-3.html",
+  "before": [
+   "Tinos-Regular",
+   "Cousine-Italic",
+   "STIXTwoMath-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "STIXTwoMath-Regular",
+   "Cousine-Regular",
+   "Cousine-Bold"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Cousine-Italic",
+   "STIXTwoMath-Regular",
+   "STIXTwoMath-Regular",
+   "Tinos-Italic",
+   "Cousine-Regular",
+   "Cousine-Bold"
+  ],
+  "synthetic_before": [
+   "STIXTwoMath-Regular",
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [
+   "STIXTwoMath-Regular"
+  ],
+  "pages": [
+   27,
+   27
+  ],
+  "words_same": false,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/boxtree/css-display-3.html",
+  "before": [
+   "Tinos-Regular",
+   "Cousine-Italic",
+   "STIXTwoMath-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Cousine-Regular",
+   "Cousine-Bold"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Cousine-Italic",
+   "STIXTwoMath-Regular",
+   "Tinos-Italic",
+   "Tinos-BoldItalic",
+   "Cousine-Regular",
+   "Cousine-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   44,
+   44
+  ],
+  "words_same": false,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/breaks/css-break-3.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Cousine-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Tinos-Italic",
+   "Tinos-BoldItalic",
+   "Cousine-Regular"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   29,
+   29
+  ],
+  "words_same": false,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/badge-conference.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/catalog-grid-cards.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/catalog-price-list.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/catalog-product-detail.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/certificate-award.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Tinos-Italic"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Tinos-Italic"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   2,
+   2
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/doc-code-blocks.html",
+  "before": [
+   "Tinos-Regular",
+   "Cousine-Italic",
+   "Tinos-Regular",
+   "Cousine-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Cousine-Italic",
+   "Cousine-Regular"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/doc-definition-list.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/doc-inline-formatting.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Tinos-Regular",
+   "Tinos-Italic"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Tinos-Italic"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/doc-justify-hyphens.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Tinos-Italic"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Tinos-Italic"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/doc-lists-nested.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   2,
+   2
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/form-application.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Arimo-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Arimo-Regular"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/form-survey.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Arimo-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Arimo-Regular"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/form-tax-boxes.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/fw-aspect-ratio.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   2,
+   2
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/fw-flex-wrap-gap.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/fw-hero-centered.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/fw-media-objects.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/fw-navbar-cards.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/fw-positioned-badges.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/fw-pricing.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/fw-tailwind-utilities.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": false,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/invoice-bootstrap.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/invoice-flex-header.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/invoice-float-layout.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/invoice-grid-totals.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/invoice-inline-block.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/invoice-multipage-thead.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   2,
+   2
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/invoice-tailwind.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/label-sheet.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/label-shipping.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/letter-memo.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/letter-running-header.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   2,
+   2
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/letter-window-envelope.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/menu-restaurant.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Tinos-Regular",
+   "Tinos-Italic"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Tinos-Italic"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/newsletter-columns.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": false,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/newsletter-email-style.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/newsletter-floats.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Tinos-Italic"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Tinos-Italic"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/page-left-right.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Tinos-Italic"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   2,
+   2
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/page-margin-boxes.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   2,
+   2
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/page-string-set.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Tinos-Italic"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   2,
+   2
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/receipt-donation.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/receipt-hotel-folio.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/receipt-pos.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/report-callouts.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/report-cover-page.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   2,
+   2
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/report-figures.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/report-footnotes.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Tinos-Italic"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Tinos-Italic"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/report-kpi-flex.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/report-landscape-appendix.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   2,
+   2
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/report-numbered-headings.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Cousine-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Cousine-Regular"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/report-toc-leaders.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   5,
+   5
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/report-two-column.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/repro/clear-empty-collapse.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/repro/empty-pseudo-inline-block.html",
+  "before": [
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/repro/flex-item-max-content.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/repro/inline-block-margin.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/repro/multicol-balance-orphans.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/repro/named-page-margins.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   3,
+   3
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/repro/result-rows-margins.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   3,
+   3
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/repro/th-center.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/resume-timeline.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/resume-two-column.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Tinos-Italic"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": false,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/spec-sheet.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/statement-bank.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/statement-utility.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/table-financial.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": false,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/table-fixed-layout.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/table-long-repeat.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Tinos-Italic"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   2,
+   2
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/table-nested.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": false,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/table-rowspan-colspan.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Tinos-Italic"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/table-striped.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/table-vertical-align.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/table-wide.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": false,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/ticket-boarding-pass.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/chromediff/ticket-event.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/clip/css-masking-1.html",
+  "before": [
+   "Tinos-Regular",
+   "Cousine-Italic",
+   "STIXTwoMath-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Cousine-Regular",
+   "Cousine-Bold"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Cousine-Italic",
+   "STIXTwoMath-Regular",
+   "Tinos-Italic",
+   "Tinos-BoldItalic",
+   "Cousine-Regular",
+   "Cousine-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   62,
+   62
+  ],
+  "words_same": false,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/clip/css-shapes-1.html",
+  "before": [
+   "Tinos-Regular",
+   "Cousine-Italic",
+   "STIXTwoMath-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Cousine-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Cousine-Italic",
+   "STIXTwoMath-Regular",
+   "Tinos-Italic",
+   "Cousine-Regular"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   48,
+   48
+  ],
+  "words_same": false,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/clip/filter-effects-1.html",
+  "before": [
+   "Tinos-Regular",
+   "Cousine-Italic",
+   "STIXTwoMath-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Cousine-Regular",
+   "Cousine-Bold"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Cousine-Italic",
+   "STIXTwoMath-Regular",
+   "Tinos-Italic",
+   "Tinos-BoldItalic",
+   "Cousine-Regular",
+   "Cousine-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   145,
+   146
+  ],
+  "words_same": false,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/counters/css-counter-styles-3.html",
+  "before": [
+   "Tinos-Regular",
+   "Cousine-Italic",
+   "STIXTwoMath-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Arimo-Regular",
+   "Cousine-Regular",
+   "Cousine-Bold"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Cousine-Italic",
+   "STIXTwoMath-Regular",
+   "Tinos-Italic",
+   "Arimo-Regular",
+   "Cousine-Regular",
+   "Cousine-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   52,
+   52
+  ],
+  "words_same": false,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/counters/css-lists-3-ed.html",
+  "before": [
+   "Tinos-Regular",
+   "Cousine-Italic",
+   "STIXTwoMath-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "STIXTwoMath-Regular",
+   "Cousine-Regular",
+   "Cousine-Bold"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Cousine-Italic",
+   "STIXTwoMath-Regular",
+   "STIXTwoMath-Regular",
+   "Tinos-Italic",
+   "Cousine-Regular",
+   "Cousine-Bold"
+  ],
+  "synthetic_before": [
+   "STIXTwoMath-Regular",
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [
+   "STIXTwoMath-Regular"
+  ],
+  "pages": [
+   39,
+   39
+  ],
+  "words_same": false,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/counters/css-lists-3.html",
+  "before": [
+   "Tinos-Regular",
+   "Cousine-Italic",
+   "STIXTwoMath-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Cousine-Regular",
+   "Cousine-Bold"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Cousine-Italic",
+   "STIXTwoMath-Regular",
+   "Tinos-Italic",
+   "Cousine-Regular",
+   "Cousine-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   37,
+   37
+  ],
+  "words_same": false,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/driver/identity/doc.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Tinos-Italic"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/driver/render/blank-pages.html",
+  "before": [
+   "Arimo-Bold"
+  ],
+  "after": [
+   "Arimo-Bold",
+   "Tinos-Regular"
+  ],
+  "synthetic_before": [],
+  "synthetic_after": [],
+  "pages": [
+   9,
+   9
+  ],
+  "words_same": true,
+  "kind": [
+   "tinos-regular-new"
+  ]
+ },
+ {
+  "input": "test/driver/render/page-groups.html",
+  "before": [
+   "Arimo-Bold"
+  ],
+  "after": [
+   "Arimo-Bold",
+   "Tinos-Regular"
+  ],
+  "synthetic_before": [],
+  "synthetic_after": [],
+  "pages": [
+   7,
+   7
+  ],
+  "words_same": true,
+  "kind": [
+   "tinos-regular-new"
+  ]
+ },
+ {
+  "input": "test/driver/render/root-break.html",
+  "before": [
+   "Arimo-Bold"
+  ],
+  "after": [
+   "Arimo-Bold",
+   "Tinos-Regular"
+  ],
+  "synthetic_before": [],
+  "synthetic_after": [],
+  "pages": [
+   2,
+   2
+  ],
+  "words_same": false,
+  "kind": [
+   "tinos-regular-new"
+  ]
+ },
+ {
+  "input": "test/firstletter/css-pseudo-4.html",
+  "before": [
+   "Tinos-Regular",
+   "Cousine-Italic",
+   "STIXTwoMath-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "STIXTwoMath-Regular",
+   "Cousine-Regular",
+   "Cousine-Bold"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Cousine-Italic",
+   "STIXTwoMath-Regular",
+   "STIXTwoMath-Regular",
+   "Tinos-Italic",
+   "Cousine-Regular",
+   "Cousine-Bold"
+  ],
+  "synthetic_before": [
+   "STIXTwoMath-Regular",
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [
+   "STIXTwoMath-Regular"
+  ],
+  "pages": [
+   39,
+   39
+  ],
+  "words_same": false,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/flex/css-flexbox-1.html",
+  "before": [
+   "Tinos-Regular",
+   "STIXTwoMath-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "STIXTwoMath-Regular",
+   "Arimo-Bold",
+   "Cousine-Regular",
+   "Cousine-Bold"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "STIXTwoMath-Regular",
+   "STIXTwoMath-Regular",
+   "Tinos-Italic",
+   "Tinos-BoldItalic",
+   "Arimo-Bold",
+   "Cousine-Regular",
+   "Cousine-Bold"
+  ],
+  "synthetic_before": [
+   "STIXTwoMath-Regular",
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [
+   "STIXTwoMath-Regular"
+  ],
+  "pages": [
+   119,
+   119
+  ],
+  "words_same": false,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/floats/css2-visuren.html",
+  "before": [
+   "Tinos-Regular",
+   "Cousine-Italic",
+   "STIXTwoMath-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Cousine-Regular",
+   "Cousine-Bold"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Cousine-Italic",
+   "STIXTwoMath-Regular",
+   "Tinos-Italic",
+   "Tinos-BoldItalic",
+   "Cousine-Regular",
+   "Cousine-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   36,
+   36
+  ],
+  "words_same": false,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/gradient/css-images-4.html",
+  "before": [
+   "Tinos-Regular",
+   "Cousine-Italic",
+   "STIXTwoMath-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "STIXTwoMath-Regular",
+   "Cousine-Regular",
+   "Cousine-Bold"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Cousine-Italic",
+   "STIXTwoMath-Regular",
+   "STIXTwoMath-Regular",
+   "Tinos-Italic",
+   "Cousine-Regular",
+   "Cousine-Bold"
+  ],
+  "synthetic_before": [
+   "STIXTwoMath-Regular",
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [
+   "STIXTwoMath-Regular"
+  ],
+  "pages": [
+   65,
+   65
+  ],
+  "words_same": false,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/grid/css-grid-2.html",
+  "before": [
+   "Tinos-Regular",
+   "Cousine-Italic",
+   "STIXTwoMath-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "STIXTwoMath-Regular",
+   "Cousine-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Cousine-Italic",
+   "STIXTwoMath-Regular",
+   "STIXTwoMath-Regular",
+   "Tinos-Italic",
+   "Tinos-BoldItalic",
+   "Cousine-Regular"
+  ],
+  "synthetic_before": [
+   "STIXTwoMath-Regular",
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [
+   "STIXTwoMath-Regular"
+  ],
+  "pages": [
+   99,
+   99
+  ],
+  "words_same": false,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/linebox/css2-visudet.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Cousine-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Tinos-Italic",
+   "Tinos-BoldItalic",
+   "Cousine-Regular"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   21,
+   21
+  ],
+  "words_same": false,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/logical/css-logical-1.html",
+  "before": [
+   "Tinos-Regular",
+   "Cousine-Italic",
+   "STIXTwoMath-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "STIXTwoMath-Regular",
+   "Cousine-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Cousine-Italic",
+   "STIXTwoMath-Regular",
+   "STIXTwoMath-Regular",
+   "Tinos-Italic",
+   "Cousine-Regular"
+  ],
+  "synthetic_before": [
+   "STIXTwoMath-Regular",
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [
+   "STIXTwoMath-Regular"
+  ],
+  "pages": [
+   33,
+   33
+  ],
+  "words_same": false,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/mathfn/css-values-4.html",
+  "before": [
+   "Tinos-Regular",
+   "Cousine-Italic",
+   "STIXTwoMath-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "STIXTwoMath-Regular",
+   "Arimo-Regular",
+   "Cousine-Regular",
+   "Cousine-Bold"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Cousine-Italic",
+   "STIXTwoMath-Regular",
+   "STIXTwoMath-Regular",
+   "Tinos-Italic",
+   "Tinos-BoldItalic",
+   "Arimo-Regular",
+   "Cousine-Regular",
+   "Cousine-Bold"
+  ],
+  "synthetic_before": [
+   "STIXTwoMath-Regular",
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [
+   "STIXTwoMath-Regular"
+  ],
+  "pages": [
+   90,
+   90
+  ],
+  "words_same": false,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/multicol/css-multicol-1.html",
+  "before": [
+   "Tinos-Regular",
+   "STIXTwoMath-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Cousine-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "STIXTwoMath-Regular",
+   "Tinos-Italic",
+   "Cousine-Regular"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   36,
+   36
+  ],
+  "words_same": false,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/pagebox/css-page-3.html",
+  "before": [
+   "Tinos-Regular",
+   "Cousine-Italic",
+   "STIXTwoMath-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "STIXTwoMath-Regular",
+   "STIXTwoMath-Regular",
+   "Arimo-Regular",
+   "Cousine-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Cousine-Italic",
+   "STIXTwoMath-Regular",
+   "STIXTwoMath-Regular",
+   "STIXTwoMath-Regular",
+   "Tinos-Italic",
+   "Tinos-BoldItalic",
+   "Arimo-Regular",
+   "Cousine-Regular"
+  ],
+  "synthetic_before": [
+   "STIXTwoMath-Regular",
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [
+   "STIXTwoMath-Regular"
+  ],
+  "pages": [
+   50,
+   50
+  ],
+  "words_same": false,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/pagefloats/css-page-floats-3.html",
+  "before": [
+   "Tinos-Regular",
+   "STIXTwoMath-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "STIXTwoMath-Regular",
+   "Cousine-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "STIXTwoMath-Regular",
+   "STIXTwoMath-Regular",
+   "Tinos-Italic",
+   "Cousine-Regular"
+  ],
+  "synthetic_before": [
+   "STIXTwoMath-Regular",
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [
+   "STIXTwoMath-Regular"
+  ],
+  "pages": [
+   27,
+   27
+  ],
+  "words_same": false,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/paint/css-contain-2.html",
+  "before": [
+   "Tinos-Regular",
+   "Cousine-Italic",
+   "STIXTwoMath-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Cousine-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Cousine-Italic",
+   "STIXTwoMath-Regular",
+   "Tinos-Italic",
+   "Cousine-Regular"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   35,
+   35
+  ],
+  "words_same": false,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/paint/css-contain-3.html",
+  "before": [
+   "Tinos-Regular",
+   "Cousine-Italic",
+   "STIXTwoMath-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "STIXTwoMath-Regular",
+   "Cousine-Regular",
+   "Cousine-Bold"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Cousine-Italic",
+   "STIXTwoMath-Regular",
+   "STIXTwoMath-Regular",
+   "Tinos-Italic",
+   "Cousine-Regular",
+   "Cousine-Bold"
+  ],
+  "synthetic_before": [
+   "STIXTwoMath-Regular",
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [
+   "STIXTwoMath-Regular"
+  ],
+  "pages": [
+   30,
+   30
+  ],
+  "words_same": false,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/paint/css-position-3.html",
+  "before": [
+   "Tinos-Regular",
+   "STIXTwoMath-Regular",
+   "NotoSansSymbols2-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "STIXTwoMath-Regular",
+   "Cousine-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "STIXTwoMath-Regular",
+   "NotoSansSymbols2-Regular",
+   "STIXTwoMath-Regular",
+   "Tinos-Italic",
+   "Cousine-Regular"
+  ],
+  "synthetic_before": [
+   "STIXTwoMath-Regular",
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [
+   "STIXTwoMath-Regular"
+  ],
+  "pages": [
+   39,
+   39
+  ],
+  "words_same": false,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/paint/css-will-change-1.html",
+  "before": [
+   "Tinos-Regular",
+   "Cousine-Italic",
+   "STIXTwoMath-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Cousine-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Cousine-Italic",
+   "STIXTwoMath-Regular",
+   "Tinos-Italic",
+   "Cousine-Regular"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   13,
+   13
+  ],
+  "words_same": false,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/paint/css2-zindex.html",
+  "before": [
+   "Tinos-Regular",
+   "STIXTwoMath-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Cousine-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "STIXTwoMath-Regular",
+   "Tinos-Italic",
+   "Cousine-Regular"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   6,
+   6
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/paint/filter-effects-2.html",
+  "before": [
+   "Tinos-Regular",
+   "STIXTwoMath-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "STIXTwoMath-Regular",
+   "Cousine-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "STIXTwoMath-Regular",
+   "STIXTwoMath-Regular",
+   "Tinos-Italic",
+   "Cousine-Regular"
+  ],
+  "synthetic_before": [
+   "STIXTwoMath-Regular",
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [
+   "STIXTwoMath-Regular"
+  ],
+  "pages": [
+   15,
+   15
+  ],
+  "words_same": false,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/png/png-3.html",
+  "before": [
+   "Tinos-Regular",
+   "Cousine-Italic",
+   "STIXTwoMath-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Cousine-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Cousine-Italic",
+   "STIXTwoMath-Regular",
+   "Tinos-Italic",
+   "Tinos-BoldItalic",
+   "Cousine-Regular"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   121,
+   121
+  ],
+  "words_same": false,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/running/css-gcpm-3.html",
+  "before": [
+   "Tinos-Regular",
+   "Cousine-Italic",
+   "STIXTwoMath-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "STIXTwoMath-Regular",
+   "Cousine-Regular",
+   "Cousine-Bold"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Cousine-Italic",
+   "STIXTwoMath-Regular",
+   "STIXTwoMath-Regular",
+   "Tinos-Italic",
+   "Cousine-Regular",
+   "Cousine-Bold"
+  ],
+  "synthetic_before": [
+   "STIXTwoMath-Regular",
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [
+   "STIXTwoMath-Regular"
+  ],
+  "pages": [
+   27,
+   27
+  ],
+  "words_same": false,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/selectors/content.html",
+  "before": [
+   "Tinos-Regular",
+   "Cousine-Italic",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Arimo-Regular",
+   "Cousine-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Cousine-Italic",
+   "Tinos-Italic",
+   "Arimo-Regular",
+   "Cousine-Regular"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   2,
+   2
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/selectors/selectors-4.html",
+  "before": [
+   "Tinos-Regular",
+   "Cousine-Italic",
+   "STIXTwoMath-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "STIXTwoMath-Regular",
+   "Cousine-Regular",
+   "Cousine-Bold"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Cousine-Italic",
+   "STIXTwoMath-Regular",
+   "STIXTwoMath-Regular",
+   "Tinos-Italic",
+   "Cousine-Regular",
+   "Cousine-Bold"
+  ],
+  "synthetic_before": [
+   "STIXTwoMath-Regular",
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [
+   "STIXTwoMath-Regular"
+  ],
+  "pages": [
+   84,
+   85
+  ],
+  "words_same": false,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/sizing/css2-visudet.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Cousine-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Tinos-Italic",
+   "Tinos-BoldItalic",
+   "Cousine-Regular"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   21,
+   21
+  ],
+  "words_same": false,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/surface/compositing-1.html",
+  "before": [
+   "Tinos-Regular",
+   "Cousine-Italic",
+   "STIXTwoMath-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Cousine-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Cousine-Italic",
+   "STIXTwoMath-Regular",
+   "Tinos-Italic",
+   "Tinos-BoldItalic",
+   "Cousine-Regular"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   36,
+   37
+  ],
+  "words_same": false,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/tables/css2-tables.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Cousine-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Tinos-Italic",
+   "Tinos-BoldItalic",
+   "Cousine-Regular"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   23,
+   23
+  ],
+  "words_same": false,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/transform/css-transforms-1.html",
+  "before": [
+   "Tinos-Regular",
+   "Cousine-Italic",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Cousine-Regular",
+   "Cousine-Bold"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Cousine-Italic",
+   "Tinos-Italic",
+   "Tinos-BoldItalic",
+   "Cousine-Regular",
+   "Cousine-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   44,
+   44
+  ],
+  "words_same": false,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/transform/css-transforms-2.html",
+  "before": [
+   "Tinos-Regular",
+   "STIXTwoMath-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "STIXTwoMath-Regular",
+   "Cousine-Regular",
+   "Cousine-Bold"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "STIXTwoMath-Regular",
+   "STIXTwoMath-Regular",
+   "Tinos-Italic",
+   "Cousine-Regular",
+   "Cousine-Bold"
+  ],
+  "synthetic_before": [
+   "STIXTwoMath-Regular",
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [
+   "STIXTwoMath-Regular"
+  ],
+  "pages": [
+   46,
+   46
+  ],
+  "words_same": false,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/ua/rendering.html",
+  "before": [
+   "Tinos-Regular",
+   "Cousine-Italic",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Arimo-Regular",
+   "Cousine-Regular",
+   "Cousine-Bold"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Cousine-Italic",
+   "Tinos-Italic",
+   "Tinos-BoldItalic",
+   "Arimo-Regular",
+   "Cousine-Regular",
+   "Cousine-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   61,
+   61
+  ],
+  "words_same": false,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/wm/css-writing-modes-4.html",
+  "before": [
+   "Tinos-Regular",
+   "Cousine-Italic",
+   "STIXTwoMath-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "STIXTwoMath-Regular",
+   "Arimo-Regular",
+   "Cousine-Regular",
+   "Cousine-Bold"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Cousine-Italic",
+   "STIXTwoMath-Regular",
+   "STIXTwoMath-Regular",
+   "Tinos-Italic",
+   "Tinos-BoldItalic",
+   "Arimo-Regular",
+   "Cousine-Regular",
+   "Cousine-Bold"
+  ],
+  "synthetic_before": [
+   "STIXTwoMath-Regular",
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [
+   "STIXTwoMath-Regular"
+  ],
+  "pages": [
+   64,
+   64
+  ],
+  "words_same": false,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/woff/woff1.html",
+  "before": [
+   "Tinos-Regular",
+   "STIXTwoMath-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Cousine-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "STIXTwoMath-Regular",
+   "Tinos-Italic",
+   "Cousine-Regular"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   28,
+   28
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/woff2/woff2.html",
+  "before": [
+   "Tinos-Regular",
+   "STIXTwoMath-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Cousine-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "STIXTwoMath-Regular",
+   "Tinos-Italic",
+   "Cousine-Regular"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   33,
+   33
+  ],
+  "words_same": false,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/wpt/css/css-break/block-in-inline-001.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/wpt/css/css-break/block-in-inline-015-print-ref.html",
+  "before": [
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [],
+  "synthetic_after": [],
+  "pages": [
+   4,
+   4
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/wpt/css/css-break/block-in-inline-015-print.html",
+  "before": [
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [],
+  "synthetic_after": [],
+  "pages": [
+   4,
+   4
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/wpt/css/css-contain/contain-content-004.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Cousine-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Cousine-Regular"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/wpt/css/css-contain/contain-paint-022.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/wpt/css/css-contain/contain-paint-047.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Cousine-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Cousine-Regular"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/wpt/css/css-contain/contain-paint-048.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/wpt/css/css-contain/contain-paint-clip-015.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/wpt/css/css-contain/contain-paint-clip-016.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/wpt/css/css-contain/contain-paint-clip-017.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/wpt/css/css-contain/contain-paint-clip-018.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/wpt/css/css-contain/contain-paint-ignored-cases-internal-table-001-ref.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/wpt/css/css-contain/contain-paint-ignored-cases-internal-table-001a.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/wpt/css/css-contain/contain-paint-ignored-cases-internal-table-001b.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/wpt/css/css-contain/reference/contain-layout-cell-001-ref.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Cousine-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Cousine-Regular"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/wpt/css/css-contain/reference/contain-paint-022-ref.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/wpt/css/css-contain/reference/contain-paint-047-ref.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Cousine-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Cousine-Regular"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/wpt/css/css-contain/reference/contain-paint-clip-015-ref.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/wpt/css/css-grid/grid-items/grid-order-property-auto-placement-001.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/wpt/css/css-grid/grid-items/grid-order-property-auto-placement-002.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/wpt/css/css-grid/grid-items/grid-order-property-auto-placement-003.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/wpt/css/css-grid/grid-items/grid-order-property-auto-placement-004.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/wpt/css/css-grid/grid-items/grid-order-property-auto-placement-005.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/wpt/css/css-grid/grid-items/grid-order-property-painting-001.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/wpt/css/css-grid/grid-items/grid-order-property-painting-002.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/wpt/css/css-grid/grid-items/grid-order-property-painting-003.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/wpt/css/css-grid/grid-items/grid-order-property-painting-004.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/wpt/css/css-grid/grid-items/grid-order-property-painting-005.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/wpt/css/css-grid/reference/grid-2x2-blue-yellow-lime-magenta.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/wpt/css/css-multicol/column-count-used-001.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/wpt/css/css-multicol/column-height-001.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/wpt/css/css-multicol/multicol-span-all-004-ref.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/wpt/css/css-multicol/multicol-span-all-004.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/wpt/css/css-overflow/line-clamp/block-ellipsis-041.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Cousine-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Cousine-Regular"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/wpt/css/css-overflow/line-clamp/reference/block-ellipsis-041-ref.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Cousine-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Cousine-Regular"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/wpt/css/css-values/angle-units-001.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/wpt/css/css-writing-modes/available-size-006.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Cousine-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Cousine-Regular"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   2,
+   2
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/wpt/css/css-writing-modes/ch-units-vrl-004.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/wpt/css/css-writing-modes/logical-props-003.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/wpt/css/css-writing-modes/reference/available-size-002-ref.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/wpt/css/css-writing-modes/reference/ch-units-vrl-001-ref.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/wpt/css/css-writing-modes/reference/logical-props-001-ref.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/wpt/mathml/presentation-markup/scripts/munder-mover-align-accent-true-ref.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/wpt/mathml/presentation-markup/scripts/munder-mover-align-accent-true.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/wpt/mathml/presentation-markup/scripts/munderover-align-accent-false-ref.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/wpt/mathml/presentation-markup/scripts/munderover-align-accent-false.html",
+  "before": [
+   "Tinos-Regular",
+   "Tinos-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [],
+  "pages": [
+   1,
+   1
+  ],
+  "words_same": true,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/wspace/css-text-3.html",
+  "before": [
+   "Tinos-Regular",
+   "STIXTwoMath-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "STIXTwoMath-Regular",
+   "Arimo-Regular",
+   "Cousine-Regular",
+   "Cousine-Bold"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "STIXTwoMath-Regular",
+   "STIXTwoMath-Regular",
+   "Tinos-Italic",
+   "Tinos-BoldItalic",
+   "Arimo-Regular",
+   "Cousine-Regular",
+   "Cousine-Bold"
+  ],
+  "synthetic_before": [
+   "STIXTwoMath-Regular",
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [
+   "STIXTwoMath-Regular"
+  ],
+  "pages": [
+   71,
+   71
+  ],
+  "words_same": false,
+  "kind": [
+   "real-bold-italic"
+  ]
+ },
+ {
+  "input": "test/xref/css-content-3.html",
+  "before": [
+   "Tinos-Regular",
+   "Cousine-Italic",
+   "STIXTwoMath-Regular",
+   "Tinos-Regular",
+   "Tinos-Regular",
+   "STIXTwoMath-Regular",
+   "Cousine-Regular"
+  ],
+  "after": [
+   "Tinos-Regular",
+   "Tinos-Bold",
+   "Cousine-Italic",
+   "STIXTwoMath-Regular",
+   "STIXTwoMath-Regular",
+   "Tinos-Italic",
+   "Cousine-Regular"
+  ],
+  "synthetic_before": [
+   "STIXTwoMath-Regular",
+   "Tinos-Regular"
+  ],
+  "synthetic_after": [
+   "STIXTwoMath-Regular"
+  ],
+  "pages": [
+   36,
+   37
+  ],
+  "words_same": false,
+  "kind": [
+   "real-bold-italic"
+  ]
+ }
+]

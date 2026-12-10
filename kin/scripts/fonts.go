@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"math/big"
@@ -104,8 +105,22 @@ func main() {
 	pending, fetched, after, charged = staged(`<p style="font-family:monospace">Mono</p><p style="font-family:Courier">Courier</p>`)
 	need(fetched == 5 && after == 9 && charged == size("Cousine-Regular.ttf", "Cousine-Bold.ttf", "Cousine-Italic.ttf", "Cousine-BoldItalic.ttf")+tinos0,
 		fmt.Sprintf("a generic and its alias reach one family: %d fetched, %d pending after, %d bytes", fetched, after, charged))
-	pending, fetched, after, charged = staged(`<p style="font-family:'Nobody Has This'">Unknown family, face nought</p>`)
-	need(fetched == 1 && after == 13 && charged == tinos0, fmt.Sprintf("an unknown family uses face nought alone: %d fetched, %d pending after", fetched, after))
+	// D1579: a list that can match nothing is drawn in the default font,
+	// `serif`, at its own weight and style, so it asks for Tinos's four faces
+	// (face nought, Tinos Regular, among them) and lays out in them alone.
+	tinos := size("Tinos-Regular.ttf", "Tinos-Bold.ttf", "Tinos-Italic.ttf", "Tinos-BoldItalic.ttf")
+	pending, fetched, after, charged = staged(`<p style="font-family:'Nobody Has This'">Unknown family, <b>default font</b></p>`)
+	need(fetched == 4 && after == 10 && charged == tinos, fmt.Sprintf("an unknown family uses the default font's four faces: %d fetched, %d pending after, %d bytes", fetched, after, charged))
+	// And the default font's regular face is fetched beside a document's own
+	// face and the generic its list ends in (A, Arimo's four), as face nought
+	// was: a page-margin box names no family, so its text is in Tinos Regular,
+	// which left pending would cost the R1 round.
+	liberation, err := os.ReadFile(root + "/test/fonts/LiberationSansBold.ttf")
+	need(err == nil, "Liberation Sans Bold")
+	authored := `<style>@font-face{font-family:A;src:url(data:font/ttf;base64,` + base64.StdEncoding.EncodeToString(liberation) +
+		`)}@page{@top-center{content:"Running head"}}</style><p style="font-family:A, sans-serif">Own face</p>`
+	pending, fetched, after, _ = staged(authored)
+	need(fetched == 6 && after == 9, fmt.Sprintf("an authored face, its generic and a margin box fetch the default regular beside them, and no round: %d fetched, %d pending after", fetched, after))
 	pending, _, after, charged = staged(`<p style="font-family:sans-serif">Uncovered: 🂡</p>`)
 	need(pending == 9 && after == 0 && charged > arimo+tinos0+size("NotoSansSymbols2-Regular.ttf"),
 		fmt.Sprintf("an uncovered character fills the pending faces: %d pending before, %d after, %d bytes", pending, after, charged))
@@ -137,7 +152,8 @@ func main() {
 	mustNome(full.Resolve(e))
 	full.FaceAt(0)
 	need(bytes.Equal(pdf, mustNome(e.Emit(mustNome(e.Project(full, medium)), full))), "a pack face left pending changes no byte")
-	need(pending == 15 && after == 1 && charged == full.ResourceBytes()-int64(len(ben)),
+	// D1579: the unstyled text asks for the default font's four faces, not face nought alone.
+	need(pending == 12 && after == 1 && charged == full.ResourceBytes()-int64(len(ben)),
 		fmt.Sprintf("a want fills only the pack faces asked for: %d pending before, %d after, %d of %d bytes", pending, after, charged, full.ResourceBytes()))
     // Empty override isolates system modes from the machine running the gate.
     old,had:=os.LookupEnv("NOME_FONT_PATH");os.Setenv("NOME_FONT_PATH","")
@@ -145,7 +161,7 @@ func main() {
     for _,mode:=range []string{"bundled+system","system+bundled"}{c:=nome.NewConfig();c.Setting("font-sources",mode);g:=mustNome(nome.New(c));p:=mustNome(g.Render("<p>Empty system inventory</p>",medium));need(len(p)>100,"B2 mode accepted: "+mode)}
 
 	fmt.Println("  ok   14 runtime identities, 28 integrity refusals, 1,140 kin metrics, 14 generic/alias PDFs and B2 empty-inventory modes")
-	fmt.Println("  ok   R1 faces on demand: one family fetches 5 of 14 and lays out with 9 pending; an alias reaches its family; an unknown family fetches face nought; an uncovered character fills the rest; a want fills only the pack faces asked for")
+	fmt.Println("  ok   R1 faces on demand: one family fetches 5 of 14 and lays out with 9 pending; an alias reaches its family; an unknown family fetches the default font's four faces, an authored face the default regular; an uncovered character fills the rest; a want fills only the pack faces asked for")
 }
 
 

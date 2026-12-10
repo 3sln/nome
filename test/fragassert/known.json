@@ -7,8 +7,8 @@
  },
  "test/background/css-backgrounds-3.html": {
   "off-page": {
-   "count": 108,
-   "reason": "A table wider than the page area: its right-hand cells lie wholly past the page box, which clips them (CSS 2.1 13.2.3, decided in D1298; bb textcomplete lists the same clipped words). D1464: HTML's UA `body { margin: 8px }` starts this content 8px further right in a 16px narrower page area, so a wide table or <pre> reaches further past its auto-sized wrapper and the page box, and page breaks move. D1577: a table row a fresh page holds now breaks at the page end (owner decision, \"break like Chrome\"), so a wide table's row split over two pages has its clipped right-hand cells on both; the count moves with where the rows break."
+   "count": 110,
+   "reason": "A table wider than the page area: its right-hand cells lie wholly past the page box, which clips them (CSS 2.1 13.2.3, decided in D1298; bb textcomplete lists the same clipped words). D1464: HTML's UA `body { margin: 8px }` starts this content 8px further right in a 16px narrower page area, so a wide table or <pre> reaches further past its auto-sized wrapper and the page box, and page breaks move. D1577: a table row a fresh page holds now breaks at the page end (owner decision, \"break like Chrome\"), so a wide table's row split over two pages has its clipped right-hand cells on both; the count moves with where the rows break. D1579: bold text is Tinos Bold, wider than the emboldened Tinos Regular it was, so the counts moved with the text widths."
   },
   "outside-parent": {
    "count": 10,
@@ -29,8 +29,8 @@
  },
  "test/chromediff/table-wide.html": {
   "off-page": {
-   "count": 6,
-   "reason": "A table wider than the page area: its right-hand cells lie wholly past the page box, which clips them (CSS 2.1 13.2.3, decided in D1298; bb textcomplete lists the same clipped words)."
+   "count": 12,
+   "reason": "A table wider than the page area: its right-hand cells lie wholly past the page box, which clips them (CSS 2.1 13.2.3, decided in D1298; bb textcomplete lists the same clipped words). D1579: bold text is Tinos Bold, wider than the emboldened Tinos Regular it was, so the counts moved with the text widths."
   },
   "outside-parent": {
    "count": 1,
@@ -39,12 +39,12 @@
  },
  "test/clip/css-masking-1.html": {
   "off-page": {
-   "count": 33,
-   "reason": "A table wider than the page area: its right-hand cells lie wholly past the page box, which clips them (CSS 2.1 13.2.3, decided in D1298; bb textcomplete lists the same clipped words). D1577: a table row a fresh page holds now breaks at the page end (owner decision, \"break like Chrome\"), so a wide table's row split over two pages has its clipped right-hand cells on both; the count moves with where the rows break."
+   "count": 32,
+   "reason": "A table wider than the page area: its right-hand cells lie wholly past the page box, which clips them (CSS 2.1 13.2.3, decided in D1298; bb textcomplete lists the same clipped words). D1577: a table row a fresh page holds now breaks at the page end (owner decision, \"break like Chrome\"), so a wide table's row split over two pages has its clipped right-hand cells on both; the count moves with where the rows break. D1579: bold text is Tinos Bold, wider than the emboldened Tinos Regular it was, so the counts moved with the text widths."
   },
   "outside-parent": {
-   "count": 8,
-   "reason": "content wider than its auto-sized container (a wide table, pre, image or calc() margin) overflows it, overflow: visible (CSS 2.1 11.1)."
+   "count": 7,
+   "reason": "content wider than its auto-sized container (a wide table, pre, image or calc() margin) overflows it, overflow: visible (CSS 2.1 11.1). D1579: bold text is Tinos Bold, wider than the emboldened Tinos Regular it was, so the counts moved with the text widths."
   }
  },
  "test/clip/filter-effects-1.html": {
@@ -88,7 +88,7 @@
   },
   "outside-parent": {
    "count": 42,
-   "reason": "content wider than its auto-sized container (a wide table, pre, image or calc() margin) overflows it, overflow: visible (CSS 2.1 11.1). D1464: HTML's UA `body { margin: 8px }` starts this content 8px further right in a 16px narrower page area, so a wide table or <pre> reaches further past its auto-sized wrapper and the page box, and page breaks move."
+   "reason": "content wider than its auto-sized container (a wide table, pre, image or calc() margin) overflows it, overflow: visible (CSS 2.1 11.1). D1464: HTML's UA `body { margin: 8px }` starts this content 8px further right in a 16px narrower page area, so a wide table or <pre> reaches further past its auto-sized wrapper and the page box, and page breaks move. D1579: bold text is Tinos Bold, wider than the emboldened Tinos Regular it was, so the counts moved with the text widths."
   }
  },
  "test/gradient/css-images-4.html": {
@@ -99,8 +99,8 @@
  },
  "test/grid/css-grid-2.html": {
   "outside-parent": {
-   "count": 5,
-   "reason": "content wider than its auto-sized container (a wide table, pre, image or calc() margin) overflows it, overflow: visible (CSS 2.1 11.1). D1464: HTML's UA `body { margin: 8px }` starts this content 8px further right in a 16px narrower page area, so a wide table or <pre> reaches further past its auto-sized wrapper and the page box, and page breaks move. D1577: a table row a fresh page holds now breaks at the page end (owner decision, \"break like Chrome\"), so the same overflowing table, wrapper or row-spanning cell lies over different pages and the count moves with where the rows break."
+   "count": 6,
+   "reason": "content wider than its auto-sized container (a wide table, pre, image or calc() margin) overflows it, overflow: visible (CSS 2.1 11.1). D1464: HTML's UA `body { margin: 8px }` starts this content 8px further right in a 16px narrower page area, so a wide table or <pre> reaches further past its auto-sized wrapper and the page box, and page breaks move. D1577: a table row a fresh page holds now breaks at the page end (owner decision, \"break like Chrome\"), so the same overflowing table, wrapper or row-spanning cell lies over different pages and the count moves with where the rows break. D1579: bold text is Tinos Bold, wider than the emboldened Tinos Regular it was, so the counts moved with the text widths."
   }
  },
  "test/logical/css-logical-1.html": {
@@ -169,11 +169,11 @@
  },
  "test/transform/css-transforms-2.html": {
   "off-page": {
-   "count": 11,
-   "reason": "A table wider than the page area: its right-hand cells lie wholly past the page box, which clips them (CSS 2.1 13.2.3, decided in D1298; bb textcomplete lists the same clipped words). D1464: HTML's UA `body { margin: 8px }` starts this content 8px further right in a 16px narrower page area, so a wide table or <pre> reaches further past its auto-sized wrapper and the page box, and page breaks move. D1577: a table row a fresh page holds now breaks at the page end (owner decision, \"break like Chrome\"), so a wide table's row split over two pages has its clipped right-hand cells on both; the count moves with where the rows break."
+   "count": 10,
+   "reason": "A table wider than the page area: its right-hand cells lie wholly past the page box, which clips them (CSS 2.1 13.2.3, decided in D1298; bb textcomplete lists the same clipped words). D1464: HTML's UA `body { margin: 8px }` starts this content 8px further right in a 16px narrower page area, so a wide table or <pre> reaches further past its auto-sized wrapper and the page box, and page breaks move. D1577: a table row a fresh page holds now breaks at the page end (owner decision, \"break like Chrome\"), so a wide table's row split over two pages has its clipped right-hand cells on both; the count moves with where the rows break. D1579: bold text is Tinos Bold, wider than the emboldened Tinos Regular it was, so the counts moved with the text widths."
   },
   "outside-parent": {
-   "count": 3,
+   "count": 2,
    "reason": "content wider than its auto-sized container (a wide table, pre, image or calc() margin) overflows it, overflow: visible (CSS 2.1 11.1). D1464: HTML's UA `body { margin: 8px }` starts this content 8px further right in a 16px narrower page area, so a wide table or <pre> reaches further past its auto-sized wrapper and the page box, and page breaks move."
   }
  },
@@ -197,8 +197,8 @@
  },
  "test/wspace/css-text-3.html": {
   "outside-parent": {
-   "count": 1,
-   "reason": "a cell taller than its row: a row-spanning cell belongs to every row it spans (CSS 2.1 17.5), or a cell broken across pages keeps its full height; content wider than its auto-sized container (a wide table, pre, image or calc() margin) overflows it, overflow: visible (CSS 2.1 11.1)."
+   "count": 4,
+   "reason": "a cell taller than its row: a row-spanning cell belongs to every row it spans (CSS 2.1 17.5), or a cell broken across pages keeps its full height; content wider than its auto-sized container (a wide table, pre, image or calc() margin) overflows it, overflow: visible (CSS 2.1 11.1). D1579: bold text is Tinos Bold, wider than the emboldened Tinos Regular it was, so the counts moved with the text widths. Three of the four: an anonymous block 15px wider than its .big-element-wrapper on two pages (wide content, overflow: visible), and the Uyghur <th> (its <td>s hold only 1.5em images with no file) 42px tall in a 20px <tr> fragment on page 27, a cell taller than its row's fragment."
   }
  }
 }

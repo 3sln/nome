@@ -130,9 +130,38 @@ func sfEqual(a *port.Cells, at int32, n int32, b *port.Cells, bt int32, bn int32
 	return 1
 }
 
+func sfRequestRow(canonical *port.Cells, n int32, family int32, start int32, requests *port.Cells) int32 {
+	canonicalV := canonical.V
+	var previous int32 = start
+	var exists int32 = 0
+	for previous < port.CellsLen(requests) {
+		var span int32 = port.CellsAt(requests, previous)
+		if (port.CellsAt(requests, previous+1) == family) && (sfEqual(requests, previous+2, span-2, canonical, 0, n) == 1) {
+			exists = 1
+		}
+		previous += span
+	}
+	if exists == 0 {
+		port.CellsPush(requests, n+2)
+		port.CellsPush(requests, family)
+		var i int32 = 0
+		for i < n {
+			port.CellsPush(requests, canonicalV[i])
+			i += 1
+		}
+	}
+	return 0
+}
+
 func SfRequest(value []byte, start int32, requests *port.Cells) int32 {
+	// Answers 1 when the list names a bare generic, a bundled family or an
+	// alias, which it falls through to; 0 for a list that can match nothing
+	// but a document's own faces -- no `font-family`, or only other names --
+	// whose text is then in the default font (D1579) wherever those faces
+	// fail it, which `sf-request-default` asks for.
 	var toks *port.Cells = port.NewCells()
 	var from int32 = 0
+	var generic int32 = 0
 	csstokens.CssTokenize(toks, value)
 	for from < port.CellsLen(toks) {
 		var end int32 = fontpick.FpEntryEnd(toks, from, port.CellsLen(toks))
@@ -142,28 +171,30 @@ func SfRequest(value []byte, start int32, requests *port.Cells) int32 {
 		if n > 0 {
 			if fontpick.FpGeneric(value, toks, from, end) == 1 {
 				family = bundledfonts.BfFamily(canonical, 0, n, 1)
+				generic = 1
 			}
-			var previous int32 = start
-			var exists int32 = 0
-			for previous < port.CellsLen(requests) {
-				var span int32 = port.CellsAt(requests, previous)
-				if (port.CellsAt(requests, previous+1) == family) && (sfEqual(requests, previous+2, span-2, canonical, 0, n) == 1) {
-					exists = 1
-				}
-				previous += span
+			// A bundled family's own name or a compatible alias (Arial,
+			// Times, Courier) always has its faces too.
+			if (bundledfonts.BfFamily(canonical, 0, n, 0) >= 0) || (bundledfonts.BfFamily(canonical, 0, n, 2) >= 0) {
+				generic = 1
 			}
-			if exists == 0 {
-				port.CellsPush(requests, n+2)
-				port.CellsPush(requests, family)
-				var i int32 = 0
-				for i < n {
-					port.CellsPush(requests, port.CellsAt(canonical, i))
-					i += 1
-				}
-			}
+			sfRequestRow(canonical, n, family, start, requests)
 		}
 		from = end + 3
 	}
+	return generic
+}
+
+func SfRequestDefault(start int32, requests *port.Cells) int32 {
+	// D1579: the user agent's default font, the generic `serif` (`fp-default`).
+	var serif *port.Cells = port.NewCells()
+	port.CellsPush(serif, 115)
+	port.CellsPush(serif, 101)
+	port.CellsPush(serif, 114)
+	port.CellsPush(serif, 105)
+	port.CellsPush(serif, 102)
+	var generic int32 = bundledfonts.BfFamily(serif, 0, 5, 1)
+	sfRequestRow(serif, 5, generic, start, requests)
 	return 0
 }
 

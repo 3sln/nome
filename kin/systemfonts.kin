@@ -55,24 +55,43 @@
  (let [^:mut ^I32 i 0]
   (while (< i n) (do (if (!= (cells-at a (+ at i)) (cells-at b (+ bt i))) (return 0)) (set i (+ i 1))))) (return 1))
 ;; Request rows in the resolver state tail: span, generic-map ID, canonical cps.
+(defn ^I32 sf-request-row [^Cells canonical ^I32 n ^I32 family ^I32 start ^:mut ^Cells requests]
+ (let [^:mut ^I32 previous start ^:mut ^I32 exists 0]
+  (while (< previous (cells-len requests))
+   (let [^I32 span (cells-at requests previous)]
+    (if (and (== (cells-at requests (+ previous 1)) family)
+             (== (sf-equal requests (+ previous 2) (- span 2) canonical 0 n) 1)) (set exists 1))
+    (set previous (+ previous span))))
+  (if (== exists 0)
+   (do (cells-push requests (+ n 2)) (cells-push requests family)
+    (let [^:mut ^I32 i 0] (while (< i n) (do (cells-push requests (cells-at canonical i)) (set i (+ i 1)))))))) (return 0))
 (defn ^:pub ^I32 sf-request [^Blob value ^I32 start ^:mut ^Cells requests]
- (let [^Cells toks (new-cells) ^:mut ^I32 from 0]
+ (comment "Answers 1 when the list names a bare generic, a bundled family or an")
+ (comment "alias, which it falls through to; 0 for a list that can match nothing")
+ (comment "but a document's own faces -- no `font-family`, or only other names --")
+ (comment "whose text is then in the default font (D1579) wherever those faces")
+ (comment "fail it, which `sf-request-default` asks for.")
+ (let [^Cells toks (new-cells) ^:mut ^I32 from 0 ^:mut ^I32 generic 0]
   (css-tokenize toks value)
   (while (< from (cells-len toks))
    (let [^I32 end (fp-entry-end toks from (cells-len toks)) ^Cells canonical (new-cells)
          ^I32 n (fp-canon canonical value toks from end) ^:mut ^I32 family -1]
     (if (> n 0)
-     (do (if (== (fp-generic value toks from end) 1) (set family (bf-family canonical 0 n 1)))
-      (let [^:mut ^I32 previous start ^:mut ^I32 exists 0]
-       (while (< previous (cells-len requests))
-        (let [^I32 span (cells-at requests previous)]
-         (if (and (== (cells-at requests (+ previous 1)) family)
-                  (== (sf-equal requests (+ previous 2) (- span 2) canonical 0 n) 1)) (set exists 1))
-         (set previous (+ previous span))))
-       (if (== exists 0)
-        (do (cells-push requests (+ n 2)) (cells-push requests family)
-         (let [^:mut ^I32 i 0] (while (< i n) (do (cells-push requests (cells-at canonical i)) (set i (+ i 1))))))))))
-    (set from (+ end 3))))) (return 0))
+     (do (if (== (fp-generic value toks from end) 1)
+          (do (set family (bf-family canonical 0 n 1)) (set generic 1)))
+      (comment "A bundled family's own name or a compatible alias (Arial,")
+      (comment "Times, Courier) always has its faces too.")
+      (if (or (>= (bf-family canonical 0 n 0) 0) (>= (bf-family canonical 0 n 2) 0)) (set generic 1))
+      (sf-request-row canonical n family start requests)))
+    (set from (+ end 3))))
+  (return generic)))
+(defn ^:pub ^I32 sf-request-default [^I32 start ^:mut ^Cells requests]
+ (comment "D1579: the user agent's default font, the generic `serif` (`fp-default`).")
+ (let [^Cells serif (new-cells)]
+  (cells-push serif 115) (cells-push serif 101) (cells-push serif 114)
+  (cells-push serif 105) (cells-push serif 102)
+  (let [^I32 generic (bf-family serif 0 5 1)]
+   (sf-request-row serif 5 generic start requests))) (return 0))
 (defn ^:pub ^I32 sf-requested-cps [^Cells requests ^I32 start ^Cells canonical ^I32 n]
  (comment "R1: also the bundled faces' own question, over fp-canon's code points.")
  (let [^:mut ^I32 at start ^:mut ^I32 alias (bf-family canonical 0 n 2)]

@@ -236,6 +236,21 @@ pub fn rs_face_wanted(st: &mut crate::port::Cells, rows: &mut crate::port::Cells
     if (crate::port::cells_at(st, 11) == 0) && (crate::port::cells_at(st, 4) == 0) {
         return 1;
     }
+    // D1579: and the first bundled row, Tinos Regular, the regular face of
+    // the default font (`fp-default`), always: text no element's list
+    // names -- a page-margin box's, a pseudo-element's -- is drawn in it,
+    // and leaving it pending would cost every such document the R1 round.
+    let mut j: i32 = 0;
+    let mut first: i32 = 1;
+    while j < i {
+        if crate::port::cells_at(rows, (j * 9) + 7) >= 1 {
+            first = 0;
+        }
+        j += 1;
+    }
+    if first == 1 {
+        return 1;
+    }
     let family: &mut Vec<u8> = &mut Vec::<u8>::new();
     let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let canonical: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -583,6 +598,40 @@ pub(crate) fn rs_page_plan(nodes: &mut crate::port::Cells, els: &mut crate::port
     }
     return 0;
 }
+pub(crate) fn rs_text_holder(nodes: &mut crate::port::Cells, el: i32, code: i32) -> i32 {
+    // D1579: 1 for an element with text of its own to draw -- a text
+    // child -- outside `head`. The root's own text is inter-element
+    // white space, as is most of `body`'s. A pseudo-element pass asks
+    // every element, generated or not, so it decides nothing; a miss
+    // costs only the pending-face round (R1), never a byte.
+    if el < 0 {
+        return 0;
+    }
+    if code != 0 {
+        return 0;
+    }
+    let mut at: i32 = el;
+    let mut child: i32 = node_at(nodes, el, nf_first());
+    let mut text: i32 = 0;
+    while child >= 0 {
+        if node_at(nodes, child, nf_kind()) == nk_text() {
+            text = 1;
+        }
+        child = node_at(nodes, child, nf_next());
+    }
+    if text == 0 {
+        return 0;
+    }
+    while at >= 0 {
+        if node_at(nodes, at, nf_kind()) == nk_element() {
+            if node_at(nodes, at, nf_tag()) == tag_head() {
+                return 0;
+            }
+        }
+        at = node_at(nodes, at, nf_parent());
+    }
+    return 1;
+}
 pub fn rs_css_plan(mut st: &mut crate::port::Cells, style: &mut crate::port::Cells, index: &mut crate::port::Cells, nodes: &mut crate::port::Cells, els: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, arena: &mut crate::port::Cells, bases: &[&[u8]], base: &[u8], dpr: i32, root: i32, vw: i32, vh: i32, mut rows: &mut crate::port::Cells, mut names: &mut Vec<u8>, cpg: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(rows, 0);
     crate::port::bytes_drop(names, 0);
@@ -605,6 +654,8 @@ pub fn rs_css_plan(mut st: &mut crate::port::Cells, style: &mut crate::port::Cel
         let mut font_el: i32 = 0;
         let last: &mut Vec<u8> = &mut Vec::<u8>::new();
         let mut seen: i32 = 0;
+        let mut last_generic: i32 = 1;
+        let mut defaulted: i32 = 0;
         while font_el < crate::port::cells_len(els) {
             let element: i32 = crate::port::cells_at(els, font_el);
             let family: &mut Vec<u8> = &mut Vec::<u8>::new();
@@ -618,10 +669,20 @@ pub fn rs_css_plan(mut st: &mut crate::port::Cells, style: &mut crate::port::Cel
             }
             // An inherited list repeats element after element; ask once.
             if (seen == 0) || (rs_same(last, 0, (last).len() as i32, &(family)[..]) == 0) {
-                sf_request(&(family)[..], rs_requests(), st);
+                last_generic = sf_request(&(family)[..], rs_requests(), st);
                 crate::port::bytes_drop(last, 0);
                 rp_copy(last, &(family)[..], 0, (family).len() as i32);
                 seen = 1;
+            }
+            // D1579: a list with no generic draws in the default font, `serif`;
+            // asked for once, and only by an element with text of its own
+            // (`rs-text-holder`) -- or every document would fetch Tinos's four
+            // for the root's empty list.
+            if (last_generic == 0) && (defaulted == 0) {
+                if rs_text_holder(nodes, element, code) == 1 {
+                    sf_request_default(rs_requests(), st);
+                    defaulted = 1;
+                }
             }
             font_el += 1;
         }

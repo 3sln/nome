@@ -211,6 +211,21 @@ final class Resolveloop {
         if ((Port.cellsAt(st, 11) == 0) && (Port.cellsAt(st, 4) == 0)) {
             return 1;
         }
+        // D1579: and the first bundled row, Tinos Regular, the regular face of
+        // the default font (`fp-default`), always: text no element's list
+        // names -- a page-margin box's, a pseudo-element's -- is drawn in it,
+        // and leaving it pending would cost every such document the R1 round.
+        int j = 0;
+        int first = 1;
+        while (j < i) {
+            if (Port.cellsAt(rows, (j * 9) + 7) >= 1) {
+                first = 0;
+            }
+            j += 1;
+        }
+        if (first == 1) {
+            return 1;
+        }
         Port.Bytes family = Port.newBytes();
         Port.Cells toks = Port.newCells();
         Port.Cells canonical = Port.newCells();
@@ -558,6 +573,40 @@ final class Resolveloop {
         }
         return 0;
     }
+    public static int rsTextHolder(Port.Cells nodes, int el, int code) {
+        // D1579: 1 for an element with text of its own to draw -- a text
+        // child -- outside `head`. The root's own text is inter-element
+        // white space, as is most of `body`'s. A pseudo-element pass asks
+        // every element, generated or not, so it decides nothing; a miss
+        // costs only the pending-face round (R1), never a byte.
+        if (el < 0) {
+            return 0;
+        }
+        if (code != 0) {
+            return 0;
+        }
+        int at = el;
+        int child = Dom.nodeAt(nodes, el, Dom.nfFirst());
+        int text = 0;
+        while (child >= 0) {
+            if (Dom.nodeAt(nodes, child, Dom.nfKind()) == Dom.nkText()) {
+                text = 1;
+            }
+            child = Dom.nodeAt(nodes, child, Dom.nfNext());
+        }
+        if (text == 0) {
+            return 0;
+        }
+        while (at >= 0) {
+            if (Dom.nodeAt(nodes, at, Dom.nfKind()) == Dom.nkElement()) {
+                if (Dom.nodeAt(nodes, at, Dom.nfTag()) == Tags.tagHead()) {
+                    return 0;
+                }
+            }
+            at = Dom.nodeAt(nodes, at, Dom.nfParent());
+        }
+        return 1;
+    }
     public static int rsCssPlan(Port.Cells st, Port.Cells style, Port.Cells index, Port.Cells nodes, Port.Cells els, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells arena, byte[][] bases, byte[] base, int dpr, int root, int vw, int vh, Port.Cells rows, Port.Bytes names, Port.Cells cpg) {
         Port.cellsDrop(rows, 0);
         Port.bytesDrop(names, 0);
@@ -580,6 +629,8 @@ final class Resolveloop {
             int fontEl = 0;
             Port.Bytes last = Port.newBytes();
             int seen = 0;
+            int lastGeneric = 1;
+            int defaulted = 0;
             while (fontEl < Port.cellsLen(els)) {
                 int element = Port.cellsAt(els, fontEl);
                 Port.Bytes family = Port.newBytes();
@@ -593,10 +644,20 @@ final class Resolveloop {
                 }
                 // An inherited list repeats element after element; ask once.
                 if ((seen == 0) || (rsSame(last, 0, Port.bytesLen(last), Port.bytesBlob(family)) == 0)) {
-                    Systemfonts.sfRequest(Port.bytesBlob(family), rsRequests(), st);
+                    lastGeneric = Systemfonts.sfRequest(Port.bytesBlob(family), rsRequests(), st);
                     Port.bytesDrop(last, 0);
                     Resolveplan.rpCopy(last, Port.bytesBlob(family), 0, Port.bytesLen(family));
                     seen = 1;
+                }
+                // D1579: a list with no generic draws in the default font, `serif`;
+                // asked for once, and only by an element with text of its own
+                // (`rs-text-holder`) -- or every document would fetch Tinos's four
+                // for the root's empty list.
+                if ((lastGeneric == 0) && (defaulted == 0)) {
+                    if (rsTextHolder(nodes, element, code) == 1) {
+                        Systemfonts.sfRequestDefault(rsRequests(), st);
+                        defaulted = 1;
+                    }
                 }
                 fontEl += 1;
             }

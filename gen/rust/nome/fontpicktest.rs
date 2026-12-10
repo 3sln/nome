@@ -36,9 +36,25 @@ fn test_a_style_and_a_fallback_pick_their_face() {
     describe(&crate::port::text_blob("Other")[..], faces, names, text);
     crate::port::assert_eq(choose(&crate::port::text_blob("Acme;400;italic")[..], faces, names, text), 1, "italic is the italic face");
     crate::port::assert_eq(choose(&crate::port::text_blob("Nobody, Other")[..], faces, names, text), 2, "an undeclared family falls through to the next");
-    // AND NOTHING MATCHED IS FACE NOUGHT, the stand-in for the
-    // default font nome does not have.
+    // AND NOTHING MATCHED, in a face set with no `serif` family to be the
+    // default font (D1579), is face nought.
     crate::port::assert_eq(choose(&crate::port::text_blob("Nobody, serif")[..], faces, names, text), 0, "nothing matched is face nought");
+}
+#[test]
+fn test_nothing_matched_is_the_default_font() {
+    let mut faces: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut names: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    describe(&crate::port::text_blob("Acme")[..], faces, names, text);
+    describe(&crate::port::text_blob("Tinos;400")[..], faces, names, text);
+    describe(&crate::port::text_blob("Tinos;700")[..], faces, names, text);
+    describe(&crate::port::text_blob("Arimo")[..], faces, names, text);
+    crate::port::assert_eq(choose(&crate::port::text_blob("Nobody")[..], faces, names, text), 1, "an undeclared family is the default font's regular");
+    crate::port::assert_eq(choose(&crate::port::text_blob("Nobody;700")[..], faces, names, text), 2, "and its bold at 700");
+    crate::port::assert_eq(choose(&crate::port::text_blob(";700")[..], faces, names, text), 2, "no family at all is the default font too");
+    crate::port::assert_eq(choose(&crate::port::text_blob("Acme;700")[..], faces, names, text), 0, "a family that matches keeps its own face, bold or not");
+    crate::port::assert_eq(choose(&crate::port::text_blob("Nobody, sans-serif")[..], faces, names, text), 3, "a generic written in the list comes before the default");
+    crate::port::assert_eq(choose(&crate::port::text_blob("\"serif\"")[..], faces, names, text), 1, "a quoted serif is a name nobody declared: the default");
 }
 #[test]
 fn test_no_faces_is_no_face() {
@@ -68,7 +84,7 @@ fn test_bundled_generics_and_compatible_aliases() {
     crate::port::assert_eq(choose(&crate::port::text_blob("'Times New Roman'")[..], faces, names, text), 1, "Times New Roman alias");
     crate::port::assert_eq(choose(&crate::port::text_blob("Courier")[..], faces, names, text), 3, "Courier alias");
     crate::port::assert_eq(choose(&crate::port::text_blob("'Courier New'")[..], faces, names, text), 3, "Courier New alias");
-    crate::port::assert_eq(choose(&crate::port::text_blob("'serif'")[..], faces, names, text), 0, "quoted generic stays literal");
+    crate::port::assert_eq(choose(&crate::port::text_blob("'serif', sans-serif")[..], faces, names, text), 2, "quoted generic stays literal");
     describe(&crate::port::text_blob("Arial")[..], faces, names, text);
     crate::port::assert_eq(choose(&crate::port::text_blob("Arial")[..], faces, names, text), 5, "author face precedes alias");
 }
@@ -94,19 +110,30 @@ pub(crate) fn drawing(b: &[u8], faces: &mut crate::port::Cells, names: &mut crat
 }
 #[test]
 fn test_symbols_are_the_last_character_fallback() {
+    // D1580: the bundled faces, Symbols 2 last of them, come before a
+    // face the document declared and the element did not name, which is
+    // the last resort; until D1580 the declared face came first.
     let faces: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let names: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let both: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let symbols: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let all: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let author: &mut crate::port::Cells = &mut crate::port::Cells::new();
     describe(&crate::port::text_blob("\"nome-bundled Noto Sans Symbols 2\"")[..], faces, names, text);
     describe(&crate::port::text_blob("Author")[..], faces, names, text);
+    describe(&crate::port::text_blob("\"nome-bundled Arimo\"")[..], faces, names, text);
     crate::port::cells_push(both, 1);
     crate::port::cells_push(both, 1);
-    crate::port::cells_push(symbols, 1);
-    crate::port::cells_push(symbols, 0);
-    crate::port::assert_eq(drawing(&crate::port::text_blob("Unknown")[..], faces, names, text, both), 1, "symbols wait even when their row precedes an author fallback");
-    crate::port::assert_eq(drawing(&crate::port::text_blob("Unknown")[..], faces, names, text, symbols), 0, "symbols draw when no other face covers the character");
+    crate::port::cells_push(both, 0);
+    crate::port::cells_push(all, 1);
+    crate::port::cells_push(all, 1);
+    crate::port::cells_push(all, 1);
+    crate::port::cells_push(author, 0);
+    crate::port::cells_push(author, 1);
+    crate::port::cells_push(author, 0);
+    crate::port::assert_eq(drawing(&crate::port::text_blob("Unknown")[..], faces, names, text, all), 2, "another bundled face before symbols, wherever their rows are");
+    crate::port::assert_eq(drawing(&crate::port::text_blob("Unknown")[..], faces, names, text, both), 0, "symbols before a declared face the element did not name");
+    crate::port::assert_eq(drawing(&crate::port::text_blob("Unknown")[..], faces, names, text, author), 1, "which still draws what no bundled face has");
 }
 #[test]
 fn test_a_character_falls_back_to_a_face_that_draws_it() {

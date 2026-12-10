@@ -863,8 +863,8 @@ final class Textfaces {
     }
     public static int tfFaceOf(byte[] t, Port.Cells rows, Port.Cells nodes, Port.Cells ff, Port.Cells fnm, Port.Cells ftx, Port.Cells memo, int el) {
         // The face an element's text is drawn in (D898): its family,
-        // weight, style and stretch through `fp-choose`, face nought when
-        // nothing matches -- then the derived face that instance or
+        // weight, style and stretch through `fp-choose`, the default font
+        // (`serif`, D1579) when nothing matches -- then the derived face that instance or
         // synthesis asks for in its place (D1299). Every host's `faceOf`.
         int n = Port.cellsAt(memo, 0);
         int slot = tfMemoFace(memo) + el;

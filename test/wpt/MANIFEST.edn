@@ -693,9 +693,7 @@
    :expect "pass"}
   {:test "css/css-contain/contain-paint-022.html",
    :suite "css-contain",
-   :expect "fail",
-   :reason
-   "B25 (D1576, B25 leftovers (41)): the test links /fonts/ahem.css and its <p> names no font, so nome draws the paragraph in Ahem -- an element whose family list matches nothing draws in the document's first @font-face face (`fp-selected`'s face nought, SPEC 5.3's fallback order) -- where a browser draws its default font, as the reference (no @font-face) does in Tinos. The green square and the absent red are right (the rest of the page matches exactly)."}
+   :expect "pass"}
   {:test "css/css-contain/contain-paint-025.html",
    :suite "css-contain",
    :expect "pass"}
@@ -1078,27 +1076,27 @@
    :suite "css-grid",
    :expect "fail",
    :reason
-   "reference transport (D1212, see angle-units-001): the shared ref-filled-green-100px-square.xht wraps its style in <![CDATA[, so as HTML the reference is blank. The test itself is right since D1555: at 96 dpi its page holds the whole 100px green square (10,000 pixels #008000) and no red pixel -- the later-ordered green item paints over the red one. Since D1576 the test's <p> also draws in Ahem against the reference's Tinos (B25 leftovers (41)), which the blank reference hides."}
+   "reference transport (D1212, see angle-units-001): the shared ref-filled-green-100px-square.xht wraps its style in <![CDATA[, so as HTML the reference is blank. The test itself is right since D1555: at 96 dpi its page holds the whole 100px green square (10,000 pixels #008000) and no red pixel -- the later-ordered green item paints over the red one. (D1576 found its <p> drawn in Ahem, not the default font; D1579 fixed that.)"}
   {:test "css/css-grid/grid-items/grid-order-property-painting-002.html",
    :suite "css-grid",
    :expect "fail",
    :reason
-   "reference transport (D1212, see angle-units-001): the shared ref-filled-green-100px-square.xht wraps its style in <![CDATA[, so as HTML the reference is blank. The test itself is right since D1555: at 96 dpi its page holds the whole 100px green square (10,000 pixels #008000) and no red pixel -- the later-ordered green item paints over the red one. Since D1576 the test's <p> also draws in Ahem against the reference's Tinos (B25 leftovers (41)), which the blank reference hides."}
+   "reference transport (D1212, see angle-units-001): the shared ref-filled-green-100px-square.xht wraps its style in <![CDATA[, so as HTML the reference is blank. The test itself is right since D1555: at 96 dpi its page holds the whole 100px green square (10,000 pixels #008000) and no red pixel -- the later-ordered green item paints over the red one. (D1576 found its <p> drawn in Ahem, not the default font; D1579 fixed that.)"}
   {:test "css/css-grid/grid-items/grid-order-property-painting-003.html",
    :suite "css-grid",
    :expect "fail",
    :reason
-   "reference transport (D1212, see angle-units-001): the shared ref-filled-green-100px-square.xht wraps its style in <![CDATA[, so as HTML the reference is blank. The test itself is right since D1555: at 96 dpi its page holds the whole 100px green square (10,000 pixels #008000) and no red pixel -- the later-ordered green item paints over the red one. Since D1576 the test's <p> also draws in Ahem against the reference's Tinos (B25 leftovers (41)), which the blank reference hides."}
+   "reference transport (D1212, see angle-units-001): the shared ref-filled-green-100px-square.xht wraps its style in <![CDATA[, so as HTML the reference is blank. The test itself is right since D1555: at 96 dpi its page holds the whole 100px green square (10,000 pixels #008000) and no red pixel -- the later-ordered green item paints over the red one. (D1576 found its <p> drawn in Ahem, not the default font; D1579 fixed that.)"}
   {:test "css/css-grid/grid-items/grid-order-property-painting-004.html",
    :suite "css-grid",
    :expect "fail",
    :reason
-   "reference transport (D1212, see angle-units-001): the shared ref-filled-green-100px-square.xht wraps its style in <![CDATA[, so as HTML the reference is blank. The test itself is right since D1555: at 96 dpi its page holds the whole 100px green square (10,000 pixels #008000) and no red pixel -- the later-ordered green item paints over the red one. Since D1576 the test's <p> also draws in Ahem against the reference's Tinos (B25 leftovers (41)), which the blank reference hides."}
+   "reference transport (D1212, see angle-units-001): the shared ref-filled-green-100px-square.xht wraps its style in <![CDATA[, so as HTML the reference is blank. The test itself is right since D1555: at 96 dpi its page holds the whole 100px green square (10,000 pixels #008000) and no red pixel -- the later-ordered green item paints over the red one. (D1576 found its <p> drawn in Ahem, not the default font; D1579 fixed that.)"}
   {:test "css/css-grid/grid-items/grid-order-property-painting-005.html",
    :suite "css-grid",
    :expect "fail",
    :reason
-   "reference transport (D1212, see angle-units-001): the shared ref-filled-green-100px-square.xht wraps its style in <![CDATA[, so as HTML the reference is blank. The test itself is right since D1555: at 96 dpi its page holds the whole 100px green square (10,000 pixels #008000) and no red pixel -- the later-ordered green item paints over the red one. Since D1576 the test's <p> also draws in Ahem against the reference's Tinos (B25 leftovers (41)), which the blank reference hides."}
+   "reference transport (D1212, see angle-units-001): the shared ref-filled-green-100px-square.xht wraps its style in <![CDATA[, so as HTML the reference is blank. The test itself is right since D1555: at 96 dpi its page holds the whole 100px green square (10,000 pixels #008000) and no red pixel -- the later-ordered green item paints over the red one. (D1576 found its <p> drawn in Ahem, not the default font; D1579 fixed that.)"}
   {:test "css/css-flexbox/abspos/flex-abspos-staticpos-margin-001.html",
    :suite "css-flexbox",
    :expect "pass"}

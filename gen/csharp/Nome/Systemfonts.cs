@@ -112,9 +112,36 @@ internal static class Systemfonts {
         }
         return 1;
     }
+    internal static int SfRequestRow(Port.Cells canonical, int n, int family, int start, Port.Cells requests) {
+        int previous = start;
+        int exists = 0;
+        while (previous < Port.CellsLen(requests)) {
+            int span = Port.CellsAt(requests, previous);
+            if ((Port.CellsAt(requests, previous + 1) == family) && (SfEqual(requests, previous + 2, span - 2, canonical, 0, n) == 1)) {
+                exists = 1;
+            }
+            previous += span;
+        }
+        if (exists == 0) {
+            Port.CellsPush(requests, n + 2);
+            Port.CellsPush(requests, family);
+            int i = 0;
+            while (i < n) {
+                Port.CellsPush(requests, Port.CellsAt(canonical, i));
+                i += 1;
+            }
+        }
+        return 0;
+    }
     public static int SfRequest(byte[] value, int start, Port.Cells requests) {
+        // Answers 1 when the list names a bare generic, a bundled family or an
+        // alias, which it falls through to; 0 for a list that can match nothing
+        // but a document's own faces -- no `font-family`, or only other names --
+        // whose text is then in the default font (D1579) wherever those faces
+        // fail it, which `sf-request-default` asks for.
         Port.Cells toks = Port.NewCells();
         int from = 0;
+        int generic = 0;
         Csstokens.CssTokenize(toks, value);
         while (from < Port.CellsLen(toks)) {
             int end = Fontpick.FpEntryEnd(toks, from, Port.CellsLen(toks));
@@ -124,28 +151,29 @@ internal static class Systemfonts {
             if (n > 0) {
                 if (Fontpick.FpGeneric(value, toks, from, end) == 1) {
                     family = Bundledfonts.BfFamily(canonical, 0, n, 1);
+                    generic = 1;
                 }
-                int previous = start;
-                int exists = 0;
-                while (previous < Port.CellsLen(requests)) {
-                    int span = Port.CellsAt(requests, previous);
-                    if ((Port.CellsAt(requests, previous + 1) == family) && (SfEqual(requests, previous + 2, span - 2, canonical, 0, n) == 1)) {
-                        exists = 1;
-                    }
-                    previous += span;
+                // A bundled family's own name or a compatible alias (Arial,
+                // Times, Courier) always has its faces too.
+                if ((Bundledfonts.BfFamily(canonical, 0, n, 0) >= 0) || (Bundledfonts.BfFamily(canonical, 0, n, 2) >= 0)) {
+                    generic = 1;
                 }
-                if (exists == 0) {
-                    Port.CellsPush(requests, n + 2);
-                    Port.CellsPush(requests, family);
-                    int i = 0;
-                    while (i < n) {
-                        Port.CellsPush(requests, Port.CellsAt(canonical, i));
-                        i += 1;
-                    }
-                }
+                SfRequestRow(canonical, n, family, start, requests);
             }
             from = end + 3;
         }
+        return generic;
+    }
+    public static int SfRequestDefault(int start, Port.Cells requests) {
+        // D1579: the user agent's default font, the generic `serif` (`fp-default`).
+        Port.Cells serif = Port.NewCells();
+        Port.CellsPush(serif, 115);
+        Port.CellsPush(serif, 101);
+        Port.CellsPush(serif, 114);
+        Port.CellsPush(serif, 105);
+        Port.CellsPush(serif, 102);
+        int generic = Bundledfonts.BfFamily(serif, 0, 5, 1);
+        SfRequestRow(serif, 5, generic, start, requests);
         return 0;
     }
     public static int SfRequestedCps(Port.Cells requests, int start, Port.Cells canonical, int n) {

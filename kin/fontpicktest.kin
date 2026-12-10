@@ -56,10 +56,32 @@
                "italic is the italic face")
     (assert-eq (choose (text-blob "Nobody, Other") faces names text) 2
                "an undeclared family falls through to the next")
-    (comment "AND NOTHING MATCHED IS FACE NOUGHT, the stand-in for the")
-    (comment "default font nome does not have.")
+    (comment "AND NOTHING MATCHED, in a face set with no `serif` family to be the")
+    (comment "default font (D1579), is face nought.")
     (assert-eq (choose (text-blob "Nobody, serif") faces names text) 0
                "nothing matched is face nought")))
+
+;; D1579: NOTHING MATCHED IS THE DEFAULT FONT, the `serif` family, at the
+;; element's own weight -- not face nought, the document's first face.
+(deftest test-nothing-matched-is-the-default-font
+  (let [^:mut ^Cells faces (new-cells) ^:mut ^Cells names (new-cells)
+        ^:mut ^Cells text (new-cells)]
+    (describe (text-blob "Acme") faces names text)
+    (describe (text-blob "Tinos;400") faces names text)
+    (describe (text-blob "Tinos;700") faces names text)
+    (describe (text-blob "Arimo") faces names text)
+    (assert-eq (choose (text-blob "Nobody") faces names text) 1
+               "an undeclared family is the default font's regular")
+    (assert-eq (choose (text-blob "Nobody;700") faces names text) 2
+               "and its bold at 700")
+    (assert-eq (choose (text-blob ";700") faces names text) 2
+               "no family at all is the default font too")
+    (assert-eq (choose (text-blob "Acme;700") faces names text) 0
+               "a family that matches keeps its own face, bold or not")
+    (assert-eq (choose (text-blob "Nobody, sans-serif") faces names text) 3
+               "a generic written in the list comes before the default")
+    (assert-eq (choose (text-blob "\"serif\"") faces names text) 1
+               "a quoted serif is a name nobody declared: the default")))
 
 ;; NO FACES IS -1: a paragraph with no font at all, which the host does not
 ;; measure.
@@ -89,7 +111,7 @@
     (assert-eq (choose (text-blob "'Times New Roman'") faces names text) 1 "Times New Roman alias")
     (assert-eq (choose (text-blob "Courier") faces names text) 3 "Courier alias")
     (assert-eq (choose (text-blob "'Courier New'") faces names text) 3 "Courier New alias")
-    (assert-eq (choose (text-blob "'serif'") faces names text) 0 "quoted generic stays literal")
+    (assert-eq (choose (text-blob "'serif', sans-serif") faces names text) 2 "quoted generic stays literal")
     (describe (text-blob "Arial") faces names text)
     (assert-eq (choose (text-blob "Arial") faces names text) 5 "author face precedes alias")))
 
@@ -126,16 +148,23 @@
                                (new-cells) (new-cells) (new-cells)))))
 
 (deftest test-symbols-are-the-last-character-fallback
+  (comment "D1580: the bundled faces, Symbols 2 last of them, come before a")
+  (comment "face the document declared and the element did not name, which is")
+  (comment "the last resort; until D1580 the declared face came first.")
   (let [^Cells faces (new-cells) ^Cells names (new-cells) ^Cells text (new-cells)
-        ^Cells both (new-cells) ^Cells symbols (new-cells)]
+        ^Cells both (new-cells) ^Cells all (new-cells) ^Cells author (new-cells)]
     (describe (text-blob "\"nome-bundled Noto Sans Symbols 2\"") faces names text)
     (describe (text-blob "Author") faces names text)
-    (cells-push both 1) (cells-push both 1)
-    (cells-push symbols 1) (cells-push symbols 0)
-    (assert-eq (drawing (text-blob "Unknown") faces names text both) 1
-               "symbols wait even when their row precedes an author fallback")
-    (assert-eq (drawing (text-blob "Unknown") faces names text symbols) 0
-               "symbols draw when no other face covers the character")))
+    (describe (text-blob "\"nome-bundled Arimo\"") faces names text)
+    (cells-push both 1) (cells-push both 1) (cells-push both 0)
+    (cells-push all 1) (cells-push all 1) (cells-push all 1)
+    (cells-push author 0) (cells-push author 1) (cells-push author 0)
+    (assert-eq (drawing (text-blob "Unknown") faces names text all) 2
+               "another bundled face before symbols, wherever their rows are")
+    (assert-eq (drawing (text-blob "Unknown") faces names text both) 0
+               "symbols before a declared face the element did not name")
+    (assert-eq (drawing (text-blob "Unknown") faces names text author) 1
+               "which still draws what no bundled face has")))
 
 ;; A CHARACTER THE ELEMENT'S FACE CANNOT DRAW (D915): faces A and B, and a
 ;; character only B's `cmap` has. `A, B` passes A for B; `A` alone names no

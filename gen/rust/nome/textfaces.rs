@@ -888,8 +888,8 @@ pub(crate) fn tf_redirect(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut c
 }
 pub fn tf_face_of(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, ff: &mut crate::port::Cells, fnm: &mut crate::port::Cells, ftx: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, el: i32) -> i32 {
     // The face an element's text is drawn in (D898): its family,
-    // weight, style and stretch through `fp-choose`, face nought when
-    // nothing matches -- then the derived face that instance or
+    // weight, style and stretch through `fp-choose`, the default font
+    // (`serif`, D1579) when nothing matches -- then the derived face that instance or
     // synthesis asks for in its place (D1299). Every host's `faceOf`.
     let n: i32 = crate::port::cells_at(memo, 0);
     let slot: i32 = tf_memo_face(memo) + el;

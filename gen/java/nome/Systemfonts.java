@@ -112,9 +112,36 @@ final class Systemfonts {
         }
         return 1;
     }
+    public static int sfRequestRow(Port.Cells canonical, int n, int family, int start, Port.Cells requests) {
+        int previous = start;
+        int exists = 0;
+        while (previous < Port.cellsLen(requests)) {
+            int span = Port.cellsAt(requests, previous);
+            if ((Port.cellsAt(requests, previous + 1) == family) && (sfEqual(requests, previous + 2, span - 2, canonical, 0, n) == 1)) {
+                exists = 1;
+            }
+            previous += span;
+        }
+        if (exists == 0) {
+            Port.cellsPush(requests, n + 2);
+            Port.cellsPush(requests, family);
+            int i = 0;
+            while (i < n) {
+                Port.cellsPush(requests, Port.cellsAt(canonical, i));
+                i += 1;
+            }
+        }
+        return 0;
+    }
     public static int sfRequest(byte[] value, int start, Port.Cells requests) {
+        // Answers 1 when the list names a bare generic, a bundled family or an
+        // alias, which it falls through to; 0 for a list that can match nothing
+        // but a document's own faces -- no `font-family`, or only other names --
+        // whose text is then in the default font (D1579) wherever those faces
+        // fail it, which `sf-request-default` asks for.
         Port.Cells toks = Port.newCells();
         int from = 0;
+        int generic = 0;
         Csstokens.cssTokenize(toks, value);
         while (from < Port.cellsLen(toks)) {
             int end = Fontpick.fpEntryEnd(toks, from, Port.cellsLen(toks));
@@ -124,28 +151,29 @@ final class Systemfonts {
             if (n > 0) {
                 if (Fontpick.fpGeneric(value, toks, from, end) == 1) {
                     family = Bundledfonts.bfFamily(canonical, 0, n, 1);
+                    generic = 1;
                 }
-                int previous = start;
-                int exists = 0;
-                while (previous < Port.cellsLen(requests)) {
-                    int span = Port.cellsAt(requests, previous);
-                    if ((Port.cellsAt(requests, previous + 1) == family) && (sfEqual(requests, previous + 2, span - 2, canonical, 0, n) == 1)) {
-                        exists = 1;
-                    }
-                    previous += span;
+                // A bundled family's own name or a compatible alias (Arial,
+                // Times, Courier) always has its faces too.
+                if ((Bundledfonts.bfFamily(canonical, 0, n, 0) >= 0) || (Bundledfonts.bfFamily(canonical, 0, n, 2) >= 0)) {
+                    generic = 1;
                 }
-                if (exists == 0) {
-                    Port.cellsPush(requests, n + 2);
-                    Port.cellsPush(requests, family);
-                    int i = 0;
-                    while (i < n) {
-                        Port.cellsPush(requests, Port.cellsAt(canonical, i));
-                        i += 1;
-                    }
-                }
+                sfRequestRow(canonical, n, family, start, requests);
             }
             from = end + 3;
         }
+        return generic;
+    }
+    public static int sfRequestDefault(int start, Port.Cells requests) {
+        // D1579: the user agent's default font, the generic `serif` (`fp-default`).
+        Port.Cells serif = Port.newCells();
+        Port.cellsPush(serif, 115);
+        Port.cellsPush(serif, 101);
+        Port.cellsPush(serif, 114);
+        Port.cellsPush(serif, 105);
+        Port.cellsPush(serif, 102);
+        int generic = Bundledfonts.bfFamily(serif, 0, 5, 1);
+        sfRequestRow(serif, 5, generic, start, requests);
         return 0;
     }
     public static int sfRequestedCps(Port.Cells requests, int start, Port.Cells canonical, int n) {

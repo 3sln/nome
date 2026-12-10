@@ -43,9 +43,25 @@ func TestAStyleAndAFallbackPickTheirFace(t *testing.T) {
 	describe(port.TextBlob("Other"), faces, names, text)
 	port.AssertEq(t, choose(port.TextBlob("Acme;400;italic"), faces, names, text), 1, "italic is the italic face")
 	port.AssertEq(t, choose(port.TextBlob("Nobody, Other"), faces, names, text), 2, "an undeclared family falls through to the next")
-	// AND NOTHING MATCHED IS FACE NOUGHT, the stand-in for the
-	// default font nome does not have.
+	// AND NOTHING MATCHED, in a face set with no `serif` family to be the
+	// default font (D1579), is face nought.
 	port.AssertEq(t, choose(port.TextBlob("Nobody, serif"), faces, names, text), 0, "nothing matched is face nought")
+}
+
+func TestNothingMatchedIsTheDefaultFont(t *testing.T) {
+	var faces *port.Cells = port.NewCells()
+	var names *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	describe(port.TextBlob("Acme"), faces, names, text)
+	describe(port.TextBlob("Tinos;400"), faces, names, text)
+	describe(port.TextBlob("Tinos;700"), faces, names, text)
+	describe(port.TextBlob("Arimo"), faces, names, text)
+	port.AssertEq(t, choose(port.TextBlob("Nobody"), faces, names, text), 1, "an undeclared family is the default font's regular")
+	port.AssertEq(t, choose(port.TextBlob("Nobody;700"), faces, names, text), 2, "and its bold at 700")
+	port.AssertEq(t, choose(port.TextBlob(";700"), faces, names, text), 2, "no family at all is the default font too")
+	port.AssertEq(t, choose(port.TextBlob("Acme;700"), faces, names, text), 0, "a family that matches keeps its own face, bold or not")
+	port.AssertEq(t, choose(port.TextBlob("Nobody, sans-serif"), faces, names, text), 3, "a generic written in the list comes before the default")
+	port.AssertEq(t, choose(port.TextBlob("\"serif\""), faces, names, text), 1, "a quoted serif is a name nobody declared: the default")
 }
 
 func TestNoFacesIsNoFace(t *testing.T) {
@@ -75,7 +91,7 @@ func TestBundledGenericsAndCompatibleAliases(t *testing.T) {
 	port.AssertEq(t, choose(port.TextBlob("'Times New Roman'"), faces, names, text), 1, "Times New Roman alias")
 	port.AssertEq(t, choose(port.TextBlob("Courier"), faces, names, text), 3, "Courier alias")
 	port.AssertEq(t, choose(port.TextBlob("'Courier New'"), faces, names, text), 3, "Courier New alias")
-	port.AssertEq(t, choose(port.TextBlob("'serif'"), faces, names, text), 0, "quoted generic stays literal")
+	port.AssertEq(t, choose(port.TextBlob("'serif', sans-serif"), faces, names, text), 2, "quoted generic stays literal")
 	describe(port.TextBlob("Arial"), faces, names, text)
 	port.AssertEq(t, choose(port.TextBlob("Arial"), faces, names, text), 5, "author face precedes alias")
 }
@@ -103,19 +119,30 @@ func drawing(b []byte, faces *port.Cells, names *port.Cells, text *port.Cells, h
 }
 
 func TestSymbolsAreTheLastCharacterFallback(t *testing.T) {
+	// D1580: the bundled faces, Symbols 2 last of them, come before a
+	// face the document declared and the element did not name, which is
+	// the last resort; until D1580 the declared face came first.
 	var faces *port.Cells = port.NewCells()
 	var names *port.Cells = port.NewCells()
 	var text *port.Cells = port.NewCells()
 	var both *port.Cells = port.NewCells()
-	var symbols *port.Cells = port.NewCells()
+	var all *port.Cells = port.NewCells()
+	var author *port.Cells = port.NewCells()
 	describe(port.TextBlob("\"nome-bundled Noto Sans Symbols 2\""), faces, names, text)
 	describe(port.TextBlob("Author"), faces, names, text)
+	describe(port.TextBlob("\"nome-bundled Arimo\""), faces, names, text)
 	port.CellsPush(both, 1)
 	port.CellsPush(both, 1)
-	port.CellsPush(symbols, 1)
-	port.CellsPush(symbols, 0)
-	port.AssertEq(t, drawing(port.TextBlob("Unknown"), faces, names, text, both), 1, "symbols wait even when their row precedes an author fallback")
-	port.AssertEq(t, drawing(port.TextBlob("Unknown"), faces, names, text, symbols), 0, "symbols draw when no other face covers the character")
+	port.CellsPush(both, 0)
+	port.CellsPush(all, 1)
+	port.CellsPush(all, 1)
+	port.CellsPush(all, 1)
+	port.CellsPush(author, 0)
+	port.CellsPush(author, 1)
+	port.CellsPush(author, 0)
+	port.AssertEq(t, drawing(port.TextBlob("Unknown"), faces, names, text, all), 2, "another bundled face before symbols, wherever their rows are")
+	port.AssertEq(t, drawing(port.TextBlob("Unknown"), faces, names, text, both), 0, "symbols before a declared face the element did not name")
+	port.AssertEq(t, drawing(port.TextBlob("Unknown"), faces, names, text, author), 1, "which still draws what no bundled face has")
 }
 
 func TestACharacterFallsBackToAFaceThatDrawsIt(t *testing.T) {

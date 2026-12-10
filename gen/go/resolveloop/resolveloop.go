@@ -295,6 +295,21 @@ func RsFaceWanted(st *port.Cells, rows *port.Cells, names *port.Bytes, i int32) 
 	if (stV[11] == 0) && (stV[4] == 0) {
 		return 1
 	}
+	// D1579: and the first bundled row, Tinos Regular, the regular face of
+	// the default font (`fp-default`), always: text no element's list
+	// names -- a page-margin box's, a pseudo-element's -- is drawn in it,
+	// and leaving it pending would cost every such document the R1 round.
+	var j int32 = 0
+	var first int32 = 1
+	for j < i {
+		if rowsV[(j*9)+7] >= 1 {
+			first = 0
+		}
+		j += 1
+	}
+	if first == 1 {
+		return 1
+	}
 	var family *port.Bytes = port.NewBytes()
 	var toks *port.Cells = port.NewCells()
 	var canonical *port.Cells = port.NewCells()
@@ -682,6 +697,41 @@ func rsPagePlan(nodes *port.Cells, els *port.Cells, cpg *port.Cells, cdt *port.B
 	return 0
 }
 
+func rsTextHolder(nodes *port.Cells, el int32, code int32) int32 {
+	// D1579: 1 for an element with text of its own to draw -- a text
+	// child -- outside `head`. The root's own text is inter-element
+	// white space, as is most of `body`'s. A pseudo-element pass asks
+	// every element, generated or not, so it decides nothing; a miss
+	// costs only the pending-face round (R1), never a byte.
+	if el < 0 {
+		return 0
+	}
+	if code != 0 {
+		return 0
+	}
+	var at int32 = el
+	var child int32 = dom.NodeAt(nodes, el, dom.NfFirst())
+	var text int32 = 0
+	for child >= 0 {
+		if dom.NodeAt(nodes, child, dom.NfKind()) == dom.NkText() {
+			text = 1
+		}
+		child = dom.NodeAt(nodes, child, dom.NfNext())
+	}
+	if text == 0 {
+		return 0
+	}
+	for at >= 0 {
+		if dom.NodeAt(nodes, at, dom.NfKind()) == dom.NkElement() {
+			if dom.NodeAt(nodes, at, dom.NfTag()) == tags.TagHead() {
+				return 0
+			}
+		}
+		at = dom.NodeAt(nodes, at, dom.NfParent())
+	}
+	return 1
+}
+
 func RsCssPlan(st *port.Cells, style *port.Cells, index *port.Cells, nodes *port.Cells, els *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, arena *port.Cells, bases [][]byte, base []byte, dpr int32, root int32, vw int32, vh int32, rows *port.Cells, names *port.Bytes, cpg *port.Cells) int32 {
 	elsV := els.V
 	port.CellsDrop(rows, 0)
@@ -705,6 +755,8 @@ func RsCssPlan(st *port.Cells, style *port.Cells, index *port.Cells, nodes *port
 		var fontEl int32 = 0
 		var last *port.Bytes = port.NewBytes()
 		var seen int32 = 0
+		var lastGeneric int32 = 1
+		var defaulted int32 = 0
 		for fontEl < int32(len(elsV)) {
 			var element int32 = elsV[fontEl]
 			var family *port.Bytes = port.NewBytes()
@@ -718,10 +770,20 @@ func RsCssPlan(st *port.Cells, style *port.Cells, index *port.Cells, nodes *port
 			}
 			// An inherited list repeats element after element; ask once.
 			if (seen == 0) || (rsSame(last, 0, port.BytesLen(last), port.BytesBlob(family)) == 0) {
-				systemfonts.SfRequest(port.BytesBlob(family), RsRequests(), st)
+				lastGeneric = systemfonts.SfRequest(port.BytesBlob(family), RsRequests(), st)
 				port.BytesDrop(last, 0)
 				resolveplan.RpCopy(last, port.BytesBlob(family), 0, port.BytesLen(family))
 				seen = 1
+			}
+			// D1579: a list with no generic draws in the default font, `serif`;
+			// asked for once, and only by an element with text of its own
+			// (`rs-text-holder`) -- or every document would fetch Tinos's four
+			// for the root's empty list.
+			if (lastGeneric == 0) && (defaulted == 0) {
+				if rsTextHolder(nodes, element, code) == 1 {
+					systemfonts.SfRequestDefault(RsRequests(), st)
+					defaulted = 1
+				}
 			}
 			fontEl += 1
 		}

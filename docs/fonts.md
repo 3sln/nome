@@ -26,6 +26,13 @@ STIX Two Math retains the existing 2.13 release bytes. Noto Sans Symbols 2 is
 | Times, Times New Roman | Tinos |
 | Courier, Courier New | Cousine |
 
+Text whose `font-family` names nothing the document or the bundled set has
+-- no `font-family` at all, an unknown family, a list of webfonts none of
+which is declared -- is drawn in the default font, the `serif` family
+(Tinos), at its own weight and style (css-fonts-4 5.2, D1579): a `<b>` is
+Tinos Bold. Until D1579 it was the document's first `@font-face` face, so a
+webfont declared for headings only drew the whole body.
+
 Croscore has regular, bold, italic and bold italic faces. Kin matches style
 and weight with the ordinary CSS Fonts matcher. Author faces and family-list
 order retain priority. Quoted generic names stay literal. Symbols 2 is the
@@ -91,7 +98,8 @@ To print those scripts, give the document a font that has them:
 - **`@font-face`** with a font for the script (for example Noto Sans SC, Noto
   Naskh Arabic, Noto Sans Devanagari, all OFL), named in the element's
   `font-family` list or anywhere in the document's faces -- a character no
-  family in the list has falls back to any declared face that has it;
+  family in the list, the default font or a bundled face has falls back to
+  any declared face that has it (after the bundled faces since D1580);
 - **system fonts**: `Config.setting("font-sources", "bundled+system")` (or
   `system+bundled`) lets installed fonts answer, at the cost of
   machine-dependent output ([determinism](determinism.md)); or
@@ -121,8 +129,9 @@ documents; the bytes are linked into the binary and cannot change (D1287).
 
 **Faces on demand (D1287).** The UA sheet declares all fourteen faces, but the
 resolve stage fetches a bundled face only when a used `font-family` list
-reaches its family (a generic, an alias, its own name), plus face nought, which
-is every element's face when nothing it names matches. Every other face keeps
+reaches its family (a generic, an alias, its own name), plus face nought and,
+for a list with no generic in it (or no `font-family` at all), the `serif`
+faces of the default font that list falls back to (D1579). Every other face keeps
 its place in the face order with no bytes. Layout fills them only when it would
 need one: a character none of the fetched faces covers, or a MATH table the
 element's face lacks. Kin's face selection then reports the want and the host

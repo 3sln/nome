@@ -116,9 +116,36 @@ pub(crate) fn sf_equal(a: &mut crate::port::Cells, at: i32, n: i32, b: &mut crat
     }
     return 1;
 }
+pub(crate) fn sf_request_row(canonical: &mut crate::port::Cells, n: i32, family: i32, start: i32, mut requests: &mut crate::port::Cells) -> i32 {
+    let mut previous: i32 = start;
+    let mut exists: i32 = 0;
+    while previous < crate::port::cells_len(requests) {
+        let span: i32 = crate::port::cells_at(requests, previous);
+        if (crate::port::cells_at(requests, previous + 1) == family) && (sf_equal(requests, previous + 2, span - 2, canonical, 0, n) == 1) {
+            exists = 1;
+        }
+        previous += span;
+    }
+    if exists == 0 {
+        crate::port::cells_push(requests, n + 2);
+        crate::port::cells_push(requests, family);
+        let mut i: i32 = 0;
+        while i < n {
+            crate::port::cells_push(requests, crate::port::cells_at(canonical, i));
+            i += 1;
+        }
+    }
+    return 0;
+}
 pub fn sf_request(value: &[u8], start: i32, mut requests: &mut crate::port::Cells) -> i32 {
+    // Answers 1 when the list names a bare generic, a bundled family or an
+    // alias, which it falls through to; 0 for a list that can match nothing
+    // but a document's own faces -- no `font-family`, or only other names --
+    // whose text is then in the default font (D1579) wherever those faces
+    // fail it, which `sf-request-default` asks for.
     let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut from: i32 = 0;
+    let mut generic: i32 = 0;
     css_tokenize(toks, value);
     while from < crate::port::cells_len(toks) {
         let end: i32 = fp_entry_end(toks, from, crate::port::cells_len(toks));
@@ -128,28 +155,29 @@ pub fn sf_request(value: &[u8], start: i32, mut requests: &mut crate::port::Cell
         if n > 0 {
             if fp_generic(value, toks, from, end) == 1 {
                 family = bf_family(canonical, 0, n, 1);
+                generic = 1;
             }
-            let mut previous: i32 = start;
-            let mut exists: i32 = 0;
-            while previous < crate::port::cells_len(requests) {
-                let span: i32 = crate::port::cells_at(requests, previous);
-                if (crate::port::cells_at(requests, previous + 1) == family) && (sf_equal(requests, previous + 2, span - 2, canonical, 0, n) == 1) {
-                    exists = 1;
-                }
-                previous += span;
+            // A bundled family's own name or a compatible alias (Arial,
+            // Times, Courier) always has its faces too.
+            if (bf_family(canonical, 0, n, 0) >= 0) || (bf_family(canonical, 0, n, 2) >= 0) {
+                generic = 1;
             }
-            if exists == 0 {
-                crate::port::cells_push(requests, n + 2);
-                crate::port::cells_push(requests, family);
-                let mut i: i32 = 0;
-                while i < n {
-                    crate::port::cells_push(requests, crate::port::cells_at(canonical, i));
-                    i += 1;
-                }
-            }
+            sf_request_row(canonical, n, family, start, requests);
         }
         from = end + 3;
     }
+    return generic;
+}
+pub fn sf_request_default(start: i32, mut requests: &mut crate::port::Cells) -> i32 {
+    // D1579: the user agent's default font, the generic `serif` (`fp-default`).
+    let serif: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(serif, 115);
+    crate::port::cells_push(serif, 101);
+    crate::port::cells_push(serif, 114);
+    crate::port::cells_push(serif, 105);
+    crate::port::cells_push(serif, 102);
+    let generic: i32 = bf_family(serif, 0, 5, 1);
+    sf_request_row(serif, 5, generic, start, requests);
     return 0;
 }
 pub fn sf_requested_cps(requests: &mut crate::port::Cells, start: i32, canonical: &mut crate::port::Cells, n: i32) -> i32 {

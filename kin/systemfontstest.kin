@@ -3,9 +3,9 @@
            [nome.port :refer [cells-len cells-at cells-push cells-set]]
            [nome.test :refer [deftest assert-eq text-blob]]
            [nome.systemfontmeta :refer [sf-members sf-offset sf-directory sf-name sf-index-face sf-extract sf-u32]]
-           [nome.systemfonts :refer [sf-request sf-canon]]
+           [nome.systemfonts :refer [sf-request sf-request-default sf-canon]]
            [nome.systemfontcache :refer [sf-cache-load sf-cache-store]]
-           [kin.lang :refer [defn return let set while if do + - * quot rem < ==]]))
+           [kin.lang :refer [defn return let set while if do comment + - * quot rem < ==]]))
 (defn ^I32 st16 [^:mut ^Bytes out ^I32 n]
  (bytes-push out (quot n 256)) (bytes-push out (rem n 256)) (return 0))
 (defn ^I32 st32 [^:mut ^Bytes out ^I32 n]
@@ -68,6 +68,23 @@
   (assert-eq (cells-at requests 8) -1 "quoted serif is literal")
   (assert-eq (sf-canon (text-blob "A\\B") name) 3 "sfnt names are not CSS escapes")
   (assert-eq (cells-at name 1) 92 "literal backslash")))
+(deftest test-a-list-without-a-generic-asks-for-the-default-font
+ (comment "D1579: `sf-request` says whether the list falls through to a generic;")
+ (comment "one that does not is drawn in `serif`, which `sf-request-default` asks")
+ (comment "for once however often it is asked.")
+ (let [^Cells requests (new-cells)]
+  (assert-eq (sf-request (text-blob "Acme, 'serif'") 0 requests) 0 "names only: no generic")
+  (assert-eq (sf-request (text-blob "") 0 requests) 0 "no font-family: no generic")
+  (assert-eq (sf-request (text-blob "Acme, monospace") 0 requests) 1 "a bare generic")
+  (assert-eq (sf-request (text-blob "Acme, Courier") 0 requests) 1 "an alias of a bundled family")
+  (assert-eq (sf-request (text-blob "Tinos") 0 requests) 1 "a bundled family by name")
+  (let [^I32 before (cells-len requests)]
+   (sf-request-default 0 requests)
+   (assert-eq (cells-len requests) (+ before 7) "serif is one row of five code points")
+   (assert-eq (cells-at requests (+ before 1)) 0 "the generic serif, Tinos")
+   (assert-eq (cells-at requests (+ before 2)) 115 "spelled serif")
+   (sf-request-default 0 requests)
+   (assert-eq (cells-len requests) (+ before 7) "and asked once"))))
 (deftest test-system-index-cache-is-keyed-and-copies-snapshots
  (let [^Cells value (new-cells) ^Cells readback (new-cells)]
   (cells-push value 7) (sf-cache-store (text-blob "fixture/mtime1") value)

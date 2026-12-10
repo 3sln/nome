@@ -25,10 +25,11 @@
 ;; function both times, so the two sides cannot disagree about what a name is.
 (ns nome.fontpick
   (:require [nome.settings :refer [sk-of sk-font-sources]]
-            [nome.systemfontdata :refer [sf-word-at sf-span-at]] [nome.lang :refer [I32 Blob Cells]]
+            [nome.systemfontdata :refer [sf-word-at sf-span-at]] [nome.lang :refer [I32 Blob Bytes Cells new-bytes new-cells bytes-push bytes-blob]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop]]
             [nome.csstokens :refer [ct-ident ct-string ct-comma ct-whitespace
-                                    ct-comment ct-semicolon name-cp name-next]]
+                                    ct-comment ct-semicolon name-cp name-next
+                                    css-tokenize]]
             [nome.fontmatch :refer [fc-count fm-covers fm-sift fc-add fm-one
                                     fm-weight fm-style fm-stretch fs-normal
                                     cv-add]]
@@ -479,6 +480,24 @@
           (set shi (cells-at got 1))))
     (return (fc-add faces slo shi style alo ahi wlo whi))))
 
+(defn ^:pub ^I32 fp-default [^Cells names ^Cells text ^Cells faces
+                             ^Cells cover ^Cells ranges ^I32 cp ^I32 stretch
+                             ^I32 style ^I32 angle ^I32 weight ^:mut ^Cells live
+                             ^:mut ^Cells rank ^:mut ^Cells scratch]
+  (comment "D1579: the user agent's default font, css-fonts-4 5.2's answer when")
+  (comment "no family an element names has a face: the generic `serif` (SPEC 2.1,")
+  (comment "Tinos in the bundled sources, a system serif first where the source")
+  (comment "order says so), matched by `fp-pick` as if the element had written")
+  (comment "it, so a bold paragraph gets the family's bold face. -1 when the")
+  (comment "face set has no `serif` family, or none of its faces has `cp`.")
+  (let [^Bytes word (new-bytes) ^Cells toks (new-cells)]
+    (bytes-push word 115) (bytes-push word 101) (bytes-push word 114)
+    (bytes-push word 105) (bytes-push word 102)
+    (css-tokenize toks (bytes-blob word))
+    (return (fp-pick (bytes-blob word) toks 0 (cells-len toks) names text
+                     faces cover ranges cp stretch style angle weight live
+                     rank scratch))))
+
 (defn ^I32 fp-selected [^Blob b ^Cells toks ^Cells faces ^Cells names
                             ^Cells text ^Cells cover ^Cells ranges ^I32 cp
                             ^I32 inherited ^:mut ^Cells work ^:mut ^Cells got
@@ -489,11 +508,15 @@
   (comment "its parent's computed weight, which `bolder` and `lighter` are")
   (comment "relative to.")
   (comment "")
-  (comment "NOTHING MATCHED IS FACE NOUGHT, which is the host's stand-in for")
-  (comment "the user agent's default font: nome has no system font source")
-  (comment "(P2.23), and face nought is what every paragraph was drawn in")
-  (comment "before this -- so a family nobody declared changes nothing.")
-  (comment "Nought faces is -1, which is a paragraph with no font at all.")
+  (comment "NOTHING MATCHED IS THE USER AGENT'S DEFAULT FONT (D1579), css-fonts-4")
+  (comment "5.2 step 7 after the list: `fp-default`, the bundled `serif` family")
+  (comment "at the element's weight, style and stretch -- not face nought, which")
+  (comment "D898 took for the default and which is the document's FIRST")
+  (comment "`@font-face` face whenever it declares one, so a headings-only")
+  (comment "webfont drew every unstyled paragraph. Only a face set with no")
+  (comment "`serif` family at all (a host's bare test set) still answers -1")
+  (comment "here, and `fp-choose` face nought. Nought faces is -1, which is a")
+  (comment "paragraph with no font at all.")
   (if (== (fc-count faces) 0)
     (return -1))
   (let [^I32 to (cells-len toks)
@@ -517,7 +540,9 @@
       (set stretch (cells-at got 0)))
     (let [^I32 f (fp-pick b toks 0 e1 names text faces cover ranges cp
                           stretch style angle weight live rank scratch)]
-      (return f))))
+      (if (>= f 0) (return f))
+      (return (fp-default names text faces cover ranges cp stretch style
+                          angle weight live rank scratch)))))
 
 (defn ^:pub ^I32 fp-choose [^Blob b ^Cells toks ^Cells faces ^Cells names
                             ^Cells text ^Cells cover ^Cells ranges ^I32 cp
@@ -560,6 +585,16 @@
           (set k (+ k 1))))
     (return best)))
 
+(defn ^I32 fp-system-name [^Cells names ^Cells text ^I32 k]
+  (comment "1 when face `k` is a system face (B2): its canonical name starts")
+  (comment "with the system sheet's twelve-code-point prefix, as `fp-pick` reads it.")
+  (let [^I32 at (fn-at names k (nf-at)) ^I32 n (fn-at names k (nf-n)) ^:mut ^I32 i 0]
+    (if (< n 12) (return 0))
+    (while (< i 12)
+      (do (if (!= (cells-at text (+ at i)) (sf-word-at 0 (+ (sf-span-at 0 2) i))) (return 0))
+          (set i (+ i 1))))
+    (return 1)))
+
 (defn ^:pub ^I32 fp-choose-drawing [^Blob b ^Cells toks ^Cells faces
                                     ^Cells names ^Cells text ^Cells has
                                     ^I32 cp ^I32 region ^I32 inherited ^:mut ^Cells work
@@ -573,11 +608,17 @@
   (comment "and a family none of whose faces can draw the character is passed")
   (comment "for the next one.")
   (comment "")
-  (comment "AND WHEN NO FAMILY THE ELEMENT NAMED CAN, the first declared face")
-  (comment "that can -- which is where a user agent would reach for a system")
-  (comment "font, and nome has none (P2.23), so the document's own faces are the")
-  (comment "fallback. -1 when no face at all has the character, which leaves it")
-  (comment "to the element's own face and its `.notdef`.")
+  (comment "AND WHEN NO FAMILY THE ELEMENT NAMED CAN, nor the default font")
+  (comment "(`fp-default`, D1579), css-fonts-4 5.3's system fallback: where a")
+  (comment "pack is made for the character's script, a declared or system face")
+  (comment "that has it and then the pack (D1360); otherwise the first bundled")
+  (comment "or system face that has it, Noto Sans Symbols 2 last -- and only then")
+  (comment "a face the DOCUMENT declared but the element did not name (D1580;")
+  (comment "it came first until then, so a webfont drew characters Tinos lacks")
+  (comment "before the bundled math and symbol faces could), which is a last")
+  (comment "resort that keeps a declared CJK or Arabic face drawing what no")
+  (comment "bundled face has. -1 when no face at all has the character, which")
+  (comment "leaves it to the element's own face and its `.notdef`.")
   (cells-drop cover 0)
   (cells-drop ranges 0)
   (let [^I32 n (fc-count faces)
@@ -608,13 +649,18 @@
                       (return own)))
                   (set own (+ own 1))))
             (return pack))))
-      (let [^:mut ^I32 k 0 ^:mut ^I32 symbols -1]
+      (let [^:mut ^I32 k 0 ^:mut ^I32 symbols -1 ^:mut ^I32 declared -1]
         (while (< k n)
           (do (if (and (< k (cells-len has)) (== (cells-at has k) 1))
-                (if (== (bf-family text (fn-at names k (nf-at)) (fn-at names k (nf-n)) 3) 4)
-                  (set symbols k) (return k)))
+                (let [^I32 bundled (bf-family text (fn-at names k (nf-at)) (fn-at names k (nf-n)) 3)]
+                  (if (== bundled 4)
+                    (set symbols k)
+                    (if (or (>= bundled 0) (== (fp-system-name names text k) 1))
+                      (return k)
+                      (if (< declared 0) (set declared k))))))
               (set k (+ k 1))))
-        (if (>= symbols 0) (return symbols)))
+        (if (>= symbols 0) (return symbols))
+        (if (>= declared 0) (return declared)))
       (return -1))))
 
 (defn ^:pub ^I32 fp-bundled-family [^Cells text ^I32 at ^I32 n]

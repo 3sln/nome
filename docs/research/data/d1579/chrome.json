@@ -1,0 +1,606 @@
+[
+ {
+  "input": "test/chromediff/invoice-bootstrap.html",
+  "chrome": [
+   "LiberationSans-Bold"
+  ],
+  "nome_before": [
+   "Tinos-Regular"
+  ],
+  "nome_after": [
+   "Tinos-Bold",
+   "Tinos-Regular"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ]
+ },
+ {
+  "input": "test/chromediff/table-wide.html",
+  "chrome": [
+   "LiberationSans-Bold"
+  ],
+  "nome_before": [
+   "Tinos-Regular"
+  ],
+  "nome_after": [
+   "Tinos-Bold",
+   "Tinos-Regular"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ]
+ },
+ {
+  "input": "test/chromediff/letter-memo.html",
+  "chrome": [
+   "LiberationSans-Bold"
+  ],
+  "nome_before": [
+   "Tinos-Regular"
+  ],
+  "nome_after": [
+   "Tinos-Bold",
+   "Tinos-Regular"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ]
+ },
+ {
+  "input": "test/chromediff/report-toc-leaders.html",
+  "chrome": [
+   "LiberationSans-Bold",
+   "Times-Roman"
+  ],
+  "nome_before": [
+   "Tinos-Regular"
+  ],
+  "nome_after": [
+   "Tinos-Bold",
+   "Tinos-Regular"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ]
+ },
+ {
+  "input": "test/chromediff/resume-two-column.html",
+  "chrome": [
+   "LiberationSans-Bold"
+  ],
+  "nome_before": [
+   "Tinos-Regular"
+  ],
+  "nome_after": [
+   "Tinos-Bold",
+   "Tinos-Italic",
+   "Tinos-Regular"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ]
+ },
+ {
+  "input": "test/chromediff/form-survey.html",
+  "chrome": [
+   "LiberationSans-Bold"
+  ],
+  "nome_before": [
+   "Arimo-Regular",
+   "Tinos-Regular"
+  ],
+  "nome_after": [
+   "Arimo-Regular",
+   "Tinos-Bold",
+   "Tinos-Regular"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ]
+ },
+ {
+  "input": "test/chromediff/repro/th-center.html",
+  "chrome": [
+   "LiberationSans-Bold"
+  ],
+  "nome_before": [
+   "Tinos-Regular"
+  ],
+  "nome_after": [
+   "Tinos-Bold",
+   "Tinos-Regular"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ]
+ },
+ {
+  "input": "test/chromediff/table-financial.html",
+  "chrome": [
+   "LiberationSans-Bold",
+   "Times-Bold",
+   "Times-Roman"
+  ],
+  "nome_before": [
+   "Tinos-Bold",
+   "Tinos-Regular"
+  ],
+  "nome_after": [
+   "Tinos-Bold",
+   "Tinos-Regular"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ]
+ },
+ {
+  "input": "test/driver/render/blank-pages.html",
+  "chrome": [
+   "Times-Roman"
+  ],
+  "nome_before": [
+   "Arimo-Bold"
+  ],
+  "nome_after": [
+   "Arimo-Bold",
+   "Tinos-Regular"
+  ],
+  "synthetic_before": []
+ },
+ {
+  "input": "test/driver/render/root-break.html",
+  "chrome": [
+   "Times-Roman"
+  ],
+  "nome_before": [
+   "Arimo-Bold"
+  ],
+  "nome_after": [
+   "Arimo-Bold",
+   "Tinos-Regular"
+  ],
+  "synthetic_before": []
+ },
+ {
+  "input": "test/wpt/css/css-contain/contain-paint-022.html",
+  "chrome": [
+   "Times-Bold",
+   "Times-Roman"
+  ],
+  "nome_before": [
+   "Tinos-Regular"
+  ],
+  "nome_after": [
+   "Tinos-Bold",
+   "Tinos-Regular"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ]
+ },
+ {
+  "input": "test/tables/css2-tables.html",
+  "chrome": [
+   "Helvetica",
+   "Helvetica-Bold",
+   "Helvetica-BoldOblique",
+   "Helvetica-Oblique",
+   "Menlo-Regular"
+  ],
+  "nome_before": [
+   "Cousine-Regular",
+   "Tinos-Regular"
+  ],
+  "nome_after": [
+   "Cousine-Regular",
+   "Tinos-Bold",
+   "Tinos-BoldItalic",
+   "Tinos-Italic",
+   "Tinos-Regular"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ]
+ },
+ {
+  "input": "test/ua/rendering.html",
+  "chrome": [
+   "CourierNewPSMT",
+   "Helvetica",
+   "Helvetica-Bold",
+   "HelveticaNeue",
+   "HelveticaNeue-Bold",
+   "HelveticaNeue-BoldItalic",
+   "HelveticaNeue-Italic",
+   "HiraginoSans-W3",
+   "LucidaGrande",
+   "LucidaGrande-Bold",
+   "Menlo-Bold",
+   "Menlo-Italic",
+   "Menlo-Regular",
+   "Times-Roman"
+  ],
+  "nome_before": [
+   "Arimo-Regular",
+   "Cousine-Bold",
+   "Cousine-Italic",
+   "Cousine-Regular",
+   "Tinos-Regular"
+  ],
+  "nome_after": [
+   "Arimo-Regular",
+   "Cousine-Bold",
+   "Cousine-Italic",
+   "Cousine-Regular",
+   "Tinos-Bold",
+   "Tinos-BoldItalic",
+   "Tinos-Italic",
+   "Tinos-Regular"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ]
+ },
+ {
+  "input": "test/flex/css-flexbox-1.html",
+  "chrome": [
+   "Arial-BoldMT",
+   "Menlo-Bold",
+   "Menlo-Regular",
+   "Symbol",
+   "Times-Bold",
+   "Times-BoldItalic",
+   "Times-Italic",
+   "Times-Roman",
+   "ZapfDingbatsITC"
+  ],
+  "nome_before": [
+   "Arimo-Bold",
+   "Cousine-Bold",
+   "Cousine-Regular",
+   "STIXTwoMath-Regular",
+   "Tinos-Regular"
+  ],
+  "nome_after": [
+   "Arimo-Bold",
+   "Cousine-Bold",
+   "Cousine-Regular",
+   "STIXTwoMath-Regular",
+   "Tinos-Bold",
+   "Tinos-BoldItalic",
+   "Tinos-Italic",
+   "Tinos-Regular"
+  ],
+  "synthetic_before": [
+   "STIXTwoMath-Regular",
+   "Tinos-Regular"
+  ]
+ },
+ {
+  "input": "test/counters/css-lists-3.html",
+  "chrome": [
+   "LucidaGrande-Bold",
+   "Menlo-Bold",
+   "Menlo-BoldItalic",
+   "Menlo-Regular",
+   "Symbol",
+   "Times-Bold",
+   "Times-BoldItalic",
+   "Times-Italic",
+   "Times-Roman"
+  ],
+  "nome_before": [
+   "Cousine-Bold",
+   "Cousine-Italic",
+   "Cousine-Regular",
+   "STIXTwoMath-Regular",
+   "Tinos-Regular"
+  ],
+  "nome_after": [
+   "Cousine-Bold",
+   "Cousine-Italic",
+   "Cousine-Regular",
+   "STIXTwoMath-Regular",
+   "Tinos-Bold",
+   "Tinos-Italic",
+   "Tinos-Regular"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ]
+ },
+ {
+  "input": "test/acceptance/report-math-inline.html",
+  "chrome": [
+   "LiberationSans-Bold",
+   "STIXTwoMath-Regular"
+  ],
+  "nome_before": [
+   "Arimo-Bold",
+   "STIXTwoMath-Regular"
+  ],
+  "nome_after": [
+   "Arimo-Bold",
+   "STIXTwoMath-Regular"
+  ],
+  "synthetic_before": []
+ },
+ {
+  "input": "probe:headings.html",
+  "chrome": [
+   "Cousine",
+   "Times-Bold",
+   "Times-Italic",
+   "Times-Roman"
+  ],
+  "nome_before": [],
+  "nome_after": [],
+  "synthetic_before": null
+ },
+ {
+  "input": "probe:unknown.html",
+  "chrome": [
+   "Times-Bold",
+   "Times-Roman"
+  ],
+  "nome_before": [],
+  "nome_after": [],
+  "synthetic_before": null
+ },
+ {
+  "input": "test/breaks/css-break-3.html",
+  "chrome": [
+   "Menlo-Regular",
+   "Symbol",
+   "Times-Bold",
+   "Times-BoldItalic",
+   "Times-Italic",
+   "Times-Roman"
+  ],
+  "nome_before": [
+   "Cousine-Regular",
+   "Tinos-Regular"
+  ],
+  "nome_after": [
+   "Cousine-Regular",
+   "Tinos-Bold",
+   "Tinos-BoldItalic",
+   "Tinos-Italic",
+   "Tinos-Regular"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ]
+ },
+ {
+  "input": "test/grid/css-grid-2.html",
+  "chrome": [
+   "LucidaGrande",
+   "LucidaGrande-Bold",
+   "Menlo-BoldItalic",
+   "Menlo-Italic",
+   "Menlo-Regular",
+   "Symbol",
+   "Times-Bold",
+   "Times-BoldItalic",
+   "Times-Italic",
+   "Times-Roman"
+  ],
+  "nome_before": [
+   "Cousine-Italic",
+   "Cousine-Regular",
+   "STIXTwoMath-Regular",
+   "Tinos-Regular"
+  ],
+  "nome_after": [
+   "Cousine-Italic",
+   "Cousine-Regular",
+   "STIXTwoMath-Regular",
+   "Tinos-Bold",
+   "Tinos-BoldItalic",
+   "Tinos-Italic",
+   "Tinos-Regular"
+  ],
+  "synthetic_before": [
+   "STIXTwoMath-Regular",
+   "Tinos-Regular"
+  ]
+ },
+ {
+  "input": "test/selectors/selectors-4.html",
+  "chrome": [
+   "HiraginoSans-W6",
+   "Menlo-Bold",
+   "Menlo-BoldItalic",
+   "Menlo-Italic",
+   "Menlo-Regular",
+   "Palatino-Roman",
+   "Symbol",
+   "Times-Bold",
+   "Times-BoldItalic",
+   "Times-Italic",
+   "Times-Roman",
+   "ZapfDingbatsITC"
+  ],
+  "nome_before": [
+   "Cousine-Bold",
+   "Cousine-Italic",
+   "Cousine-Regular",
+   "STIXTwoMath-Regular",
+   "Tinos-Regular"
+  ],
+  "nome_after": [
+   "Cousine-Bold",
+   "Cousine-Italic",
+   "Cousine-Regular",
+   "STIXTwoMath-Regular",
+   "Tinos-Bold",
+   "Tinos-Italic",
+   "Tinos-Regular"
+  ],
+  "synthetic_before": [
+   "STIXTwoMath-Regular",
+   "Tinos-Regular"
+  ]
+ },
+ {
+  "input": "test/surface/compositing-1.html",
+  "chrome": [
+   "Menlo-BoldItalic",
+   "Menlo-Regular",
+   "Times-Bold",
+   "Times-BoldItalic",
+   "Times-Italic",
+   "Times-Roman"
+  ],
+  "nome_before": [
+   "Cousine-Italic",
+   "Cousine-Regular",
+   "STIXTwoMath-Regular",
+   "Tinos-Regular"
+  ],
+  "nome_after": [
+   "Cousine-Italic",
+   "Cousine-Regular",
+   "STIXTwoMath-Regular",
+   "Tinos-Bold",
+   "Tinos-BoldItalic",
+   "Tinos-Italic",
+   "Tinos-Regular"
+  ],
+  "synthetic_before": [
+   "Tinos-Regular"
+  ]
+ },
+ {
+  "input": "test/wm/css-writing-modes-4.html",
+  "chrome": [
+   "CourierNewPSMT",
+   "Helvetica",
+   "HiraMinProN-W3",
+   "HiraginoSans-W6",
+   "ITFDevanagari-Book",
+   "Menlo-Bold",
+   "Menlo-Italic",
+   "Menlo-Regular",
+   "MuktaMahee-Regular",
+   "Palatino-Roman",
+   "PingFangSC-Regular",
+   "STSongti-SC-Regular",
+   "Symbol",
+   "Times-Bold",
+   "Times-BoldItalic",
+   "Times-Italic",
+   "Times-Roman",
+   "ZapfDingbatsITC"
+  ],
+  "nome_before": [
+   "Arimo-Regular",
+   "Cousine-Bold",
+   "Cousine-Italic",
+   "Cousine-Regular",
+   "STIXTwoMath-Regular",
+   "Tinos-Regular"
+  ],
+  "nome_after": [
+   "Arimo-Regular",
+   "Cousine-Bold",
+   "Cousine-Italic",
+   "Cousine-Regular",
+   "STIXTwoMath-Regular",
+   "Tinos-Bold",
+   "Tinos-BoldItalic",
+   "Tinos-Italic",
+   "Tinos-Regular"
+  ],
+  "synthetic_before": [
+   "STIXTwoMath-Regular",
+   "Tinos-Regular"
+  ]
+ },
+ {
+  "input": "test/wspace/css-text-3.html",
+  "chrome": [
+   "AppleMyungjo",
+   "AppleSDGothicNeo-Bold",
+   "AppleSDGothicNeo-Regular",
+   "AppleSymbols",
+   "ArialUnicodeMS",
+   "Ayuthaya",
+   "CourierNewPSMT",
+   "EuphemiaUCAS",
+   "GeezaPro",
+   "HiraKakuProN-W3",
+   "HiraMinProN-W3",
+   "ITFDevanagari-Book",
+   "Kefa-Bold",
+   "Kefa-Regular",
+   "LucidaGrande",
+   "Menlo-Bold",
+   "Menlo-Regular",
+   "PingFangSC-Regular",
+   "PingFangTC-Regular",
+   "STSongti-SC-Regular",
+   "STSongti-TC-Regular",
+   "Thonburi",
+   "Times-Bold",
+   "Times-BoldItalic",
+   "Times-Italic",
+   "Times-Roman"
+  ],
+  "nome_before": [
+   "Arimo-Regular",
+   "Cousine-Bold",
+   "Cousine-Regular",
+   "STIXTwoMath-Regular",
+   "Tinos-Regular"
+  ],
+  "nome_after": [
+   "Arimo-Regular",
+   "Cousine-Bold",
+   "Cousine-Regular",
+   "STIXTwoMath-Regular",
+   "Tinos-Bold",
+   "Tinos-BoldItalic",
+   "Tinos-Italic",
+   "Tinos-Regular"
+  ],
+  "synthetic_before": [
+   "STIXTwoMath-Regular",
+   "Tinos-Regular"
+  ]
+ },
+ {
+  "input": "test/paint/css-position-3.html",
+  "chrome": [
+   "LucidaGrande",
+   "Menlo-Italic",
+   "Menlo-Regular",
+   "Symbol",
+   "Times-Bold",
+   "Times-BoldItalic",
+   "Times-Italic",
+   "Times-Roman",
+   "ZapfDingbatsITC"
+  ],
+  "nome_before": [
+   "Cousine-Regular",
+   "NotoSansSymbols2-Regular",
+   "STIXTwoMath-Regular",
+   "Tinos-Regular"
+  ],
+  "nome_after": [
+   "Cousine-Regular",
+   "NotoSansSymbols2-Regular",
+   "STIXTwoMath-Regular",
+   "Tinos-Bold",
+   "Tinos-Italic",
+   "Tinos-Regular"
+  ],
+  "synthetic_before": [
+   "STIXTwoMath-Regular",
+   "Tinos-Regular"
+  ]
+ }
+]

@@ -586,6 +586,24 @@ func FpDescribe(b []byte, toks *port.Cells, faces *port.Cells, names *port.Cells
 	return fontmatch.FcAdd(faces, slo, shi, style, alo, ahi, wlo, whi)
 }
 
+func FpDefault(names *port.Cells, text *port.Cells, faces *port.Cells, cover *port.Cells, ranges *port.Cells, cp int32, stretch int32, style int32, angle int32, weight int32, live *port.Cells, rank *port.Cells, scratch *port.Cells) int32 {
+	// D1579: the user agent's default font, css-fonts-4 5.2's answer when
+	// no family an element names has a face: the generic `serif` (SPEC 2.1,
+	// Tinos in the bundled sources, a system serif first where the source
+	// order says so), matched by `fp-pick` as if the element had written
+	// it, so a bold paragraph gets the family's bold face. -1 when the
+	// face set has no `serif` family, or none of its faces has `cp`.
+	var word *port.Bytes = port.NewBytes()
+	var toks *port.Cells = port.NewCells()
+	port.BytesPush(word, 115)
+	port.BytesPush(word, 101)
+	port.BytesPush(word, 114)
+	port.BytesPush(word, 105)
+	port.BytesPush(word, 102)
+	csstokens.CssTokenize(toks, port.BytesBlob(word))
+	return FpPick(port.BytesBlob(word), toks, 0, port.CellsLen(toks), names, text, faces, cover, ranges, cp, stretch, style, angle, weight, live, rank, scratch)
+}
+
 func fpSelected(b []byte, toks *port.Cells, faces *port.Cells, names *port.Cells, text *port.Cells, cover *port.Cells, ranges *port.Cells, cp int32, inherited int32, work *port.Cells, got *port.Cells, live *port.Cells, rank *port.Cells, scratch *port.Cells) int32 {
 	toksV := toks.V
 	// The face an element's text is drawn in: `fp-pick` over its
@@ -593,11 +611,15 @@ func fpSelected(b []byte, toks *port.Cells, faces *port.Cells, names *port.Cells
 	// its parent's computed weight, which `bolder` and `lighter` are
 	// relative to.
 	//
-	// NOTHING MATCHED IS FACE NOUGHT, which is the host's stand-in for
-	// the user agent's default font: nome has no system font source
-	// (P2.23), and face nought is what every paragraph was drawn in
-	// before this -- so a family nobody declared changes nothing.
-	// Nought faces is -1, which is a paragraph with no font at all.
+	// NOTHING MATCHED IS THE USER AGENT'S DEFAULT FONT (D1579), css-fonts-4
+	// 5.2 step 7 after the list: `fp-default`, the bundled `serif` family
+	// at the element's weight, style and stretch -- not face nought, which
+	// D898 took for the default and which is the document's FIRST
+	// `@font-face` face whenever it declares one, so a headings-only
+	// webfont drew every unstyled paragraph. Only a face set with no
+	// `serif` family at all (a host's bare test set) still answers -1
+	// here, and `fp-choose` face nought. Nought faces is -1, which is a
+	// paragraph with no font at all.
 	if fontmatch.FcCount(faces) == 0 {
 		return -1
 	}
@@ -623,7 +645,10 @@ func fpSelected(b []byte, toks *port.Cells, faces *port.Cells, names *port.Cells
 		stretch = port.CellsAt(got, 0)
 	}
 	var f int32 = FpPick(b, toks, 0, e1, names, text, faces, cover, ranges, cp, stretch, style, angle, weight, live, rank, scratch)
-	return f
+	if f >= 0 {
+		return f
+	}
+	return FpDefault(names, text, faces, cover, ranges, cp, stretch, style, angle, weight, live, rank, scratch)
 }
 
 func FpChoose(b []byte, toks *port.Cells, faces *port.Cells, names *port.Cells, text *port.Cells, cover *port.Cells, ranges *port.Cells, cp int32, inherited int32, work *port.Cells, got *port.Cells, live *port.Cells, rank *port.Cells, scratch *port.Cells) int32 {
@@ -677,6 +702,25 @@ func FpScriptPack(names *port.Cells, text *port.Cells, has *port.Cells, cp int32
 	return best
 }
 
+func fpSystemName(names *port.Cells, text *port.Cells, k int32) int32 {
+	textV := text.V
+	// 1 when face `k` is a system face (B2): its canonical name starts
+	// with the system sheet's twelve-code-point prefix, as `fp-pick` reads it.
+	var at int32 = FnAt(names, k, NfAt())
+	var n int32 = FnAt(names, k, NfN())
+	var i int32 = 0
+	if n < 12 {
+		return 0
+	}
+	for i < 12 {
+		if textV[at+i] != systemfontdata.SfWords[systemfontdata.SfSpans[2]+i] {
+			return 0
+		}
+		i += 1
+	}
+	return 1
+}
+
 func FpChooseDrawing(b []byte, toks *port.Cells, faces *port.Cells, names *port.Cells, text *port.Cells, has *port.Cells, cp int32, region int32, inherited int32, work *port.Cells, got *port.Cells, live *port.Cells, rank *port.Cells, scratch *port.Cells, cover *port.Cells, ranges *port.Cells) int32 {
 	hasV := has.V
 	// The face that DRAWS `cp` for an element (D915): `fp-choose` with
@@ -686,11 +730,17 @@ func FpChooseDrawing(b []byte, toks *port.Cells, faces *port.Cells, names *port.
 	// and a family none of whose faces can draw the character is passed
 	// for the next one.
 	//
-	// AND WHEN NO FAMILY THE ELEMENT NAMED CAN, the first declared face
-	// that can -- which is where a user agent would reach for a system
-	// font, and nome has none (P2.23), so the document's own faces are the
-	// fallback. -1 when no face at all has the character, which leaves it
-	// to the element's own face and its `.notdef`.
+	// AND WHEN NO FAMILY THE ELEMENT NAMED CAN, nor the default font
+	// (`fp-default`, D1579), css-fonts-4 5.3's system fallback: where a
+	// pack is made for the character's script, a declared or system face
+	// that has it and then the pack (D1360); otherwise the first bundled
+	// or system face that has it, Noto Sans Symbols 2 last -- and only then
+	// a face the DOCUMENT declared but the element did not name (D1580;
+	// it came first until then, so a webfont drew characters Tinos lacks
+	// before the bundled math and symbol faces could), which is a last
+	// resort that keeps a declared CJK or Arabic face drawing what no
+	// bundled face has. -1 when no face at all has the character, which
+	// leaves it to the element's own face and its `.notdef`.
 	port.CellsDrop(cover, 0)
 	port.CellsDrop(ranges, 0)
 	var n int32 = fontmatch.FcCount(faces)
@@ -732,18 +782,25 @@ func FpChooseDrawing(b []byte, toks *port.Cells, faces *port.Cells, names *port.
 	}
 	var k int32 = 0
 	var symbols int32 = -1
+	var declared int32 = -1
 	for k < n {
 		if (k < int32(len(hasV))) && (hasV[k] == 1) {
-			if bundledfonts.BfFamily(text, FnAt(names, k, NfAt()), FnAt(names, k, NfN()), 3) == 4 {
+			var bundled int32 = bundledfonts.BfFamily(text, FnAt(names, k, NfAt()), FnAt(names, k, NfN()), 3)
+			if bundled == 4 {
 				symbols = k
-			} else {
+			} else if (bundled >= 0) || (fpSystemName(names, text, k) == 1) {
 				return k
+			} else if declared < 0 {
+				declared = k
 			}
 		}
 		k += 1
 	}
 	if symbols >= 0 {
 		return symbols
+	}
+	if declared >= 0 {
+		return declared
 	}
 	return -1
 }

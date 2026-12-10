@@ -135,6 +135,25 @@ public static class Systemfontstest {
         Port.AssertEq(Port.CellsAt(name, 1), 92, "literal backslash");
     }
     [Xunit.Fact]
+    public static void TestAListWithoutAGenericAsksForTheDefaultFont() {
+        // D1579: `sf-request` says whether the list falls through to a generic;
+        // one that does not is drawn in `serif`, which `sf-request-default` asks
+        // for once however often it is asked.
+        Port.Cells requests = Port.NewCells();
+        Port.AssertEq(Systemfonts.SfRequest(Port.TextBlob("Acme, 'serif'"), 0, requests), 0, "names only: no generic");
+        Port.AssertEq(Systemfonts.SfRequest(Port.TextBlob(""), 0, requests), 0, "no font-family: no generic");
+        Port.AssertEq(Systemfonts.SfRequest(Port.TextBlob("Acme, monospace"), 0, requests), 1, "a bare generic");
+        Port.AssertEq(Systemfonts.SfRequest(Port.TextBlob("Acme, Courier"), 0, requests), 1, "an alias of a bundled family");
+        Port.AssertEq(Systemfonts.SfRequest(Port.TextBlob("Tinos"), 0, requests), 1, "a bundled family by name");
+        int before = Port.CellsLen(requests);
+        Systemfonts.SfRequestDefault(0, requests);
+        Port.AssertEq(Port.CellsLen(requests), before + 7, "serif is one row of five code points");
+        Port.AssertEq(Port.CellsAt(requests, before + 1), 0, "the generic serif, Tinos");
+        Port.AssertEq(Port.CellsAt(requests, before + 2), 115, "spelled serif");
+        Systemfonts.SfRequestDefault(0, requests);
+        Port.AssertEq(Port.CellsLen(requests), before + 7, "and asked once");
+    }
+    [Xunit.Fact]
     public static void TestSystemIndexCacheIsKeyedAndCopiesSnapshots() {
         Port.Cells value = Port.NewCells();
         Port.Cells readback = Port.NewCells();

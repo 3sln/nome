@@ -728,8 +728,8 @@
 (defn ^:pub ^I32 tf-face-of [^Blob t ^Cells rows ^Cells nodes ^Cells ff
                              ^Cells fnm ^Cells ftx ^:mut ^Cells memo ^I32 el]
   (comment "The face an element's text is drawn in (D898): its family,")
-  (comment "weight, style and stretch through `fp-choose`, face nought when")
-  (comment "nothing matches -- then the derived face that instance or")
+  (comment "weight, style and stretch through `fp-choose`, the default font")
+  (comment "(`serif`, D1579) when nothing matches -- then the derived face that instance or")
   (comment "synthesis asks for in its place (D1299). Every host's `faceOf`.")
   (let [^I32 n (cells-at memo 0)
         ^I32 slot (+ (tf-memo-face memo) el)]

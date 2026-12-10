@@ -1,7 +1,7 @@
 ;; HK.7. A suspended resolve is data. The host executes one named storage,
 ;; arena-binding or I/O primitive and feeds its result back with rs-apply.
 (ns nome.resolveloop
-  (:require [nome.systemfonts :refer [sf-request sf-plan sf-requested-cps]]
+  (:require [nome.systemfonts :refer [sf-request sf-request-default sf-plan sf-requested-cps]]
             [nome.fontpick :refer [fp-canon]]
             [nome.csstokens :refer [css-tokenize]]
             [nome.props :refer [prop-font-family prop-background-image]]
@@ -19,11 +19,11 @@
             [nome.resolvefont :refer [rf-fonts]]
             [nome.cpplan :refer [cp-plan cp-any cp-wanted cp-url-of]]
             [nome.colorprofile :refer [cp-row-stride]]
-            [nome.dom :refer [node-at node-count nf-kind nf-tag nf-parent nk-element]]
+            [nome.dom :refer [node-at node-count nf-kind nf-tag nf-parent nf-first nf-next nk-element nk-text]]
             [nome.media :refer [md-fill]]
             [nome.cssvalues :refer [ctx-fill cx-lh cx-rlh]]
             [nome.usedlen :refer [ul-normal-guess]]
-            [nome.tags :refer [tag-img tag-svg tag-object tag-embed tag-video]]
+            [nome.tags :refer [tag-img tag-svg tag-object tag-embed tag-video tag-head]]
             [nome.formvalue :refer [fc-type]]
             [nome.substitute :refer [su-url-props su-value su-text su-pseudo-text]]
             [nome.computed :refer [sv-find sv-index sv-at vf-sheet]]
@@ -124,6 +124,15 @@
   (comment "Face nought is known only once no sheet is still to come: a round")
   (comment "that deferred something (wasm's) decides it in the round after.")
   (if (and (== (cells-at st 11) 0) (== (cells-at st 4) 0)) (return 1))
+  (comment "D1579: and the first bundled row, Tinos Regular, the regular face of")
+  (comment "the default font (`fp-default`), always: text no element's list")
+  (comment "names -- a page-margin box's, a pseudo-element's -- is drawn in it,")
+  (comment "and leaving it pending would cost every such document the R1 round.")
+  (let [^:mut ^I32 j 0 ^:mut ^I32 first 1]
+    (while (< j i)
+      (do (if (>= (cells-at rows (+ (* j 9) 7)) 1) (set first 0))
+          (set j (+ j 1))))
+    (if (== first 1) (return 1)))
   (let [^Bytes family (new-bytes) ^Cells toks (new-cells) ^Cells canonical (new-cells)]
     (rs-span names (cells-at rows (+ (* i 9) 1)) (cells-at rows (+ (* i 9) 2)) family)
     (css-tokenize toks (bytes-blob family))
@@ -316,6 +325,25 @@
           (set i (+ i 1)))))
   (return 0))
 
+(defn ^I32 rs-text-holder [^Cells nodes ^I32 el ^I32 code]
+  (comment "D1579: 1 for an element with text of its own to draw -- a text")
+  (comment "child -- outside `head`. The root's own text is inter-element")
+  (comment "white space, as is most of `body`'s. A pseudo-element pass asks")
+  (comment "every element, generated or not, so it decides nothing; a miss")
+  (comment "costs only the pending-face round (R1), never a byte.")
+  (if (< el 0) (return 0))
+  (if (!= code 0) (return 0))
+  (let [^:mut ^I32 at el ^:mut ^I32 child (node-at nodes el (nf-first)) ^:mut ^I32 text 0]
+    (while (>= child 0)
+      (do (if (== (node-at nodes child (nf-kind)) (nk-text)) (set text 1))
+          (set child (node-at nodes child (nf-next)))))
+    (if (== text 0) (return 0))
+    (while (>= at 0)
+      (do (if (== (node-at nodes at (nf-kind)) (nk-element))
+            (if (== (node-at nodes at (nf-tag)) (tag-head)) (return 0)))
+          (set at (node-at nodes at (nf-parent))))))
+  (return 1))
+
 (defn ^:pub ^I32 rs-css-plan [^:mut ^Cells st ^Cells style ^Cells index ^Cells nodes ^Cells els ^Cells cnames ^Cells ctext ^Bytes cdt ^Cells cdx ^Cells cdb ^Cells arena ^Blobs bases ^Blob base ^I32 dpr ^I32 root ^I32 vw ^I32 vh ^:mut ^Cells rows ^:mut ^Bytes names ^Cells cpg]
   (cells-drop rows 0) (bytes-drop names 0)
   (let [^Cells urlprops (new-cells) ^Bytes value (new-bytes) ^Cells info (new-cells) ^I32 code (rs-code st) ^:mut ^I32 p 0
@@ -328,7 +356,8 @@
     (if (!= code 0) (sv-index arena aidx))
     (comment "R1: the families used, for system faces and for bundled ones.")
     (if (or (> (sk-of (sk-font-sources)) 0) (== (cells-at st 12) 0))
-      (let [^:mut ^I32 font-el 0 ^Bytes last (new-bytes) ^:mut ^I32 seen 0]
+      (let [^:mut ^I32 font-el 0 ^Bytes last (new-bytes) ^:mut ^I32 seen 0
+            ^:mut ^I32 last-generic 1 ^:mut ^I32 defaulted 0]
         (while (< font-el (cells-len els))
           (let [^I32 element (cells-at els font-el) ^Bytes family (new-bytes)]
             (if (== code 0)
@@ -337,8 +366,15 @@
                 (if (>= font-row 0) (su-pseudo-text style index nodes cnames ctext cdt cdx cdb arena code element font-row 0 family))))
             (comment "An inherited list repeats element after element; ask once.")
             (if (or (== seen 0) (== (rs-same last 0 (bytes-len last) (bytes-blob family)) 0))
-              (do (sf-request (bytes-blob family) (rs-requests) st)
+              (do (set last-generic (sf-request (bytes-blob family) (rs-requests) st))
                   (bytes-drop last 0) (rp-copy last (bytes-blob family) 0 (bytes-len family)) (set seen 1)))
+            (comment "D1579: a list with no generic draws in the default font, `serif`;")
+            (comment "asked for once, and only by an element with text of its own")
+            (comment "(`rs-text-holder`) -- or every document would fetch Tinos's four")
+            (comment "for the root's empty list.")
+            (if (and (== last-generic 0) (== defaulted 0))
+              (if (== (rs-text-holder nodes element code) 1)
+                (do (sf-request-default (rs-requests) st) (set defaulted 1))))
             (set font-el (+ font-el 1))))))
     (if (== code 0) (su-url-props style cdt cdx cdb urlprops) (su-url-props arena cdt cdx cdb urlprops))
     (while (< p (cells-len urlprops))

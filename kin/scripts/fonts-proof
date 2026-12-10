@@ -122,7 +122,7 @@ fonts=sorted((repo/'host/go/resources/fonts').glob('*.ttf'))
 with zipfile.ZipFile(jar) as archive:
     for font in fonts:assert archive.read('nome/fonts/'+font.name)==font.read_bytes(),font.name+' jar resource'
 java_tool=jar_tool.parent/'java'
-jar_cells=list(map(int,run([java_tool,'-cp',jar,'Render','--stage=render','--base=https://fonts.test/','--root='+str(repo/'test'),repo/'test/fonts/bundled.html']).split()))
+jar_cells=list(map(int,run([java_tool,'-cp',jar,'com._3sln.nome.Render','--stage=render','--base=https://fonts.test/','--root='+str(repo/'test'),repo/'test/fonts/bundled.html']).split()))
 assert jar_cells[0]==len(jar_cells)-1 and bytes(jar_cells[1:])==reference,'jar classpath font render differs'
 print('  ok   packaged Java jar renders the identical bundled-font PDF')
 artifacts={'go executable':drivers/'driver-go','rust executable':drivers/'driver-rust',

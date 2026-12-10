@@ -135,6 +135,25 @@ fn test_system_request_canonicalization_preserves_generic_distinction() {
     crate::port::assert_eq(crate::port::cells_at(name, 1), 92, "literal backslash");
 }
 #[test]
+fn test_a_list_without_a_generic_asks_for_the_default_font() {
+    // D1579: `sf-request` says whether the list falls through to a generic;
+    // one that does not is drawn in `serif`, which `sf-request-default` asks
+    // for once however often it is asked.
+    let requests: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::assert_eq(sf_request(&crate::port::text_blob("Acme, 'serif'")[..], 0, requests), 0, "names only: no generic");
+    crate::port::assert_eq(sf_request(&crate::port::text_blob("")[..], 0, requests), 0, "no font-family: no generic");
+    crate::port::assert_eq(sf_request(&crate::port::text_blob("Acme, monospace")[..], 0, requests), 1, "a bare generic");
+    crate::port::assert_eq(sf_request(&crate::port::text_blob("Acme, Courier")[..], 0, requests), 1, "an alias of a bundled family");
+    crate::port::assert_eq(sf_request(&crate::port::text_blob("Tinos")[..], 0, requests), 1, "a bundled family by name");
+    let before: i32 = crate::port::cells_len(requests);
+    sf_request_default(0, requests);
+    crate::port::assert_eq(crate::port::cells_len(requests), before + 7, "serif is one row of five code points");
+    crate::port::assert_eq(crate::port::cells_at(requests, before + 1), 0, "the generic serif, Tinos");
+    crate::port::assert_eq(crate::port::cells_at(requests, before + 2), 115, "spelled serif");
+    sf_request_default(0, requests);
+    crate::port::assert_eq(crate::port::cells_len(requests), before + 7, "and asked once");
+}
+#[test]
 fn test_system_index_cache_is_keyed_and_copies_snapshots() {
     let value: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let readback: &mut crate::port::Cells = &mut crate::port::Cells::new();

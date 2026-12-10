@@ -100,6 +100,13 @@
    "9405"
   ]
  },
+ "test/chromediff/newsletter-columns.html": {
+  "missing": 1,
+  "reason": "reader: a floated ::first-letter drop cap (the C of Contractors) is read apart from the rest of its word; drawn whole (D1579 moved it when the bold headings beside it took Tinos Bold)",
+  "sample": [
+   "contractors"
+  ]
+ },
  "test/chromediff/repro/sub-sup-line-height.html": {
   "missing": 1,
   "reason": "reader: superscript joined to a word",
@@ -132,8 +139,8 @@
   ]
  },
  "test/chromediff/table-wide.html": {
-  "missing": 15,
-  "reason": "clipped by the page (CSS 2.1 13.2.3, content outside the page box; D1298): a nowrap table wider than the page, on purpose; the fixture says the excess is clipped",
+  "missing": 18,
+  "reason": "clipped by the page (CSS 2.1 13.2.3, content outside the page box; D1298): a nowrap table wider than the page, on purpose; the fixture says the excess is clipped; 18 since D1579 drew its bold th in Tinos Bold, wider than the emboldened Tinos Regular, so one more column is past the page",
   "sample": [
    "12",
    "71",

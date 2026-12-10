@@ -545,17 +545,38 @@ pub fn fp_describe(b: &[u8], toks: &mut crate::port::Cells, mut faces: &mut crat
     }
     return fc_add(faces, slo, shi, style, alo, ahi, wlo, whi);
 }
+pub fn fp_default(names: &mut crate::port::Cells, text: &mut crate::port::Cells, faces: &mut crate::port::Cells, cover: &mut crate::port::Cells, ranges: &mut crate::port::Cells, cp: i32, stretch: i32, style: i32, angle: i32, weight: i32, mut live: &mut crate::port::Cells, mut rank: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells) -> i32 {
+    // D1579: the user agent's default font, css-fonts-4 5.2's answer when
+    // no family an element names has a face: the generic `serif` (SPEC 2.1,
+    // Tinos in the bundled sources, a system serif first where the source
+    // order says so), matched by `fp-pick` as if the element had written
+    // it, so a bold paragraph gets the family's bold face. -1 when the
+    // face set has no `serif` family, or none of its faces has `cp`.
+    let word: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::bytes_push(word, 115);
+    crate::port::bytes_push(word, 101);
+    crate::port::bytes_push(word, 114);
+    crate::port::bytes_push(word, 105);
+    crate::port::bytes_push(word, 102);
+    css_tokenize(toks, &(word)[..]);
+    return fp_pick(&(word)[..], toks, 0, crate::port::cells_len(toks), names, text, faces, cover, ranges, cp, stretch, style, angle, weight, live, rank, scratch);
+}
 pub(crate) fn fp_selected(b: &[u8], toks: &mut crate::port::Cells, faces: &mut crate::port::Cells, names: &mut crate::port::Cells, text: &mut crate::port::Cells, cover: &mut crate::port::Cells, ranges: &mut crate::port::Cells, cp: i32, inherited: i32, mut work: &mut crate::port::Cells, mut got: &mut crate::port::Cells, mut live: &mut crate::port::Cells, mut rank: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells) -> i32 {
     // The face an element's text is drawn in: `fp-pick` over its
     // family list at its weight, style and stretch. `inherited` is
     // its parent's computed weight, which `bolder` and `lighter` are
     // relative to.
     // 
-    // NOTHING MATCHED IS FACE NOUGHT, which is the host's stand-in for
-    // the user agent's default font: nome has no system font source
-    // (P2.23), and face nought is what every paragraph was drawn in
-    // before this -- so a family nobody declared changes nothing.
-    // Nought faces is -1, which is a paragraph with no font at all.
+    // NOTHING MATCHED IS THE USER AGENT'S DEFAULT FONT (D1579), css-fonts-4
+    // 5.2 step 7 after the list: `fp-default`, the bundled `serif` family
+    // at the element's weight, style and stretch -- not face nought, which
+    // D898 took for the default and which is the document's FIRST
+    // `@font-face` face whenever it declares one, so a headings-only
+    // webfont drew every unstyled paragraph. Only a face set with no
+    // `serif` family at all (a host's bare test set) still answers -1
+    // here, and `fp-choose` face nought. Nought faces is -1, which is a
+    // paragraph with no font at all.
     if fc_count(faces) == 0 {
         return -1;
     }
@@ -581,7 +602,10 @@ pub(crate) fn fp_selected(b: &[u8], toks: &mut crate::port::Cells, faces: &mut c
         stretch = crate::port::cells_at(got, 0);
     }
     let f: i32 = fp_pick(b, toks, 0, e1, names, text, faces, cover, ranges, cp, stretch, style, angle, weight, live, rank, scratch);
-    return f;
+    if f >= 0 {
+        return f;
+    }
+    return fp_default(names, text, faces, cover, ranges, cp, stretch, style, angle, weight, live, rank, scratch);
 }
 pub fn fp_choose(b: &[u8], toks: &mut crate::port::Cells, faces: &mut crate::port::Cells, names: &mut crate::port::Cells, text: &mut crate::port::Cells, cover: &mut crate::port::Cells, ranges: &mut crate::port::Cells, cp: i32, inherited: i32, mut work: &mut crate::port::Cells, mut got: &mut crate::port::Cells, mut live: &mut crate::port::Cells, mut rank: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells) -> i32 {
     if fc_count(faces) == 0 {
@@ -630,6 +654,23 @@ pub fn fp_script_pack(names: &mut crate::port::Cells, text: &mut crate::port::Ce
     }
     return best;
 }
+pub(crate) fn fp_system_name(names: &mut crate::port::Cells, text: &mut crate::port::Cells, k: i32) -> i32 {
+    // 1 when face `k` is a system face (B2): its canonical name starts
+    // with the system sheet's twelve-code-point prefix, as `fp-pick` reads it.
+    let at: i32 = fn_at(names, k, nf_at());
+    let n: i32 = fn_at(names, k, nf_n());
+    let mut i: i32 = 0;
+    if n < 12 {
+        return 0;
+    }
+    while i < 12 {
+        if crate::port::cells_at(text, at + i) != SF_WORDS[(SF_SPANS[(2) as usize] + i) as usize] {
+            return 0;
+        }
+        i += 1;
+    }
+    return 1;
+}
 pub fn fp_choose_drawing(b: &[u8], toks: &mut crate::port::Cells, faces: &mut crate::port::Cells, names: &mut crate::port::Cells, text: &mut crate::port::Cells, has: &mut crate::port::Cells, cp: i32, region: i32, inherited: i32, mut work: &mut crate::port::Cells, mut got: &mut crate::port::Cells, mut live: &mut crate::port::Cells, mut rank: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, mut cover: &mut crate::port::Cells, mut ranges: &mut crate::port::Cells) -> i32 {
     // The face that DRAWS `cp` for an element (D915): `fp-choose` with
     // each face covering `cp` exactly where its character map has it --
@@ -638,11 +679,17 @@ pub fn fp_choose_drawing(b: &[u8], toks: &mut crate::port::Cells, faces: &mut cr
     // and a family none of whose faces can draw the character is passed
     // for the next one.
     // 
-    // AND WHEN NO FAMILY THE ELEMENT NAMED CAN, the first declared face
-    // that can -- which is where a user agent would reach for a system
-    // font, and nome has none (P2.23), so the document's own faces are the
-    // fallback. -1 when no face at all has the character, which leaves it
-    // to the element's own face and its `.notdef`.
+    // AND WHEN NO FAMILY THE ELEMENT NAMED CAN, nor the default font
+    // (`fp-default`, D1579), css-fonts-4 5.3's system fallback: where a
+    // pack is made for the character's script, a declared or system face
+    // that has it and then the pack (D1360); otherwise the first bundled
+    // or system face that has it, Noto Sans Symbols 2 last -- and only then
+    // a face the DOCUMENT declared but the element did not name (D1580;
+    // it came first until then, so a webfont drew characters Tinos lacks
+    // before the bundled math and symbol faces could), which is a last
+    // resort that keeps a declared CJK or Arabic face drawing what no
+    // bundled face has. -1 when no face at all has the character, which
+    // leaves it to the element's own face and its `.notdef`.
     crate::port::cells_drop(cover, 0);
     crate::port::cells_drop(ranges, 0);
     let n: i32 = fc_count(faces);
@@ -684,18 +731,25 @@ pub fn fp_choose_drawing(b: &[u8], toks: &mut crate::port::Cells, faces: &mut cr
     }
     let mut k: i32 = 0;
     let mut symbols: i32 = -1;
+    let mut declared: i32 = -1;
     while k < n {
         if (k < crate::port::cells_len(has)) && (crate::port::cells_at(has, k) == 1) {
-            if bf_family(text, fn_at(names, k, nf_at()), fn_at(names, k, nf_n()), 3) == 4 {
+            let bundled: i32 = bf_family(text, fn_at(names, k, nf_at()), fn_at(names, k, nf_n()), 3);
+            if bundled == 4 {
                 symbols = k;
-            } else {
+            } else if (bundled >= 0) || (fp_system_name(names, text, k) == 1) {
                 return k;
+            } else if declared < 0 {
+                declared = k;
             }
         }
         k += 1;
     }
     if symbols >= 0 {
         return symbols;
+    }
+    if declared >= 0 {
+        return declared;
     }
     return -1;
 }

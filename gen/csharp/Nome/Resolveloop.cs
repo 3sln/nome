@@ -211,6 +211,21 @@ internal static class Resolveloop {
         if ((Port.CellsAt(st, 11) == 0) && (Port.CellsAt(st, 4) == 0)) {
             return 1;
         }
+        // D1579: and the first bundled row, Tinos Regular, the regular face of
+        // the default font (`fp-default`), always: text no element's list
+        // names -- a page-margin box's, a pseudo-element's -- is drawn in it,
+        // and leaving it pending would cost every such document the R1 round.
+        int j = 0;
+        int first = 1;
+        while (j < i) {
+            if (Port.CellsAt(rows, (j * 9) + 7) >= 1) {
+                first = 0;
+            }
+            j += 1;
+        }
+        if (first == 1) {
+            return 1;
+        }
         Port.Bytes family = Port.NewBytes();
         Port.Cells toks = Port.NewCells();
         Port.Cells canonical = Port.NewCells();
@@ -558,6 +573,40 @@ internal static class Resolveloop {
         }
         return 0;
     }
+    internal static int RsTextHolder(Port.Cells nodes, int el, int code) {
+        // D1579: 1 for an element with text of its own to draw -- a text
+        // child -- outside `head`. The root's own text is inter-element
+        // white space, as is most of `body`'s. A pseudo-element pass asks
+        // every element, generated or not, so it decides nothing; a miss
+        // costs only the pending-face round (R1), never a byte.
+        if (el < 0) {
+            return 0;
+        }
+        if (code != 0) {
+            return 0;
+        }
+        int at = el;
+        int child = Dom.NodeAt(nodes, el, Dom.NfFirst());
+        int text = 0;
+        while (child >= 0) {
+            if (Dom.NodeAt(nodes, child, Dom.NfKind()) == Dom.NkText()) {
+                text = 1;
+            }
+            child = Dom.NodeAt(nodes, child, Dom.NfNext());
+        }
+        if (text == 0) {
+            return 0;
+        }
+        while (at >= 0) {
+            if (Dom.NodeAt(nodes, at, Dom.NfKind()) == Dom.NkElement()) {
+                if (Dom.NodeAt(nodes, at, Dom.NfTag()) == Tags.TagHead()) {
+                    return 0;
+                }
+            }
+            at = Dom.NodeAt(nodes, at, Dom.NfParent());
+        }
+        return 1;
+    }
     public static int RsCssPlan(Port.Cells st, Port.Cells style, Port.Cells index, Port.Cells nodes, Port.Cells els, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells arena, byte[][] bases, byte[] @base, int dpr, int root, int vw, int vh, Port.Cells rows, Port.Bytes names, Port.Cells cpg) {
         Port.CellsDrop(rows, 0);
         Port.BytesDrop(names, 0);
@@ -580,6 +629,8 @@ internal static class Resolveloop {
             int fontEl = 0;
             Port.Bytes last = Port.NewBytes();
             int seen = 0;
+            int lastGeneric = 1;
+            int defaulted = 0;
             while (fontEl < Port.CellsLen(els)) {
                 int element = Port.CellsAt(els, fontEl);
                 Port.Bytes family = Port.NewBytes();
@@ -593,10 +644,20 @@ internal static class Resolveloop {
                 }
                 // An inherited list repeats element after element; ask once.
                 if ((seen == 0) || (RsSame(last, 0, Port.BytesLen(last), Port.BytesBlob(family)) == 0)) {
-                    Systemfonts.SfRequest(Port.BytesBlob(family), RsRequests(), st);
+                    lastGeneric = Systemfonts.SfRequest(Port.BytesBlob(family), RsRequests(), st);
                     Port.BytesDrop(last, 0);
                     Resolveplan.RpCopy(last, Port.BytesBlob(family), 0, Port.BytesLen(family));
                     seen = 1;
+                }
+                // D1579: a list with no generic draws in the default font, `serif`;
+                // asked for once, and only by an element with text of its own
+                // (`rs-text-holder`) -- or every document would fetch Tinos's four
+                // for the root's empty list.
+                if ((lastGeneric == 0) && (defaulted == 0)) {
+                    if (RsTextHolder(nodes, element, code) == 1) {
+                        Systemfonts.SfRequestDefault(RsRequests(), st);
+                        defaulted = 1;
+                    }
                 }
                 fontEl += 1;
             }

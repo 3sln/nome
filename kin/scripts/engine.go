@@ -1900,10 +1900,12 @@ func main() {
             return strings.Join(all," ")
         }
         check("flex items: text beside a picture is its own item, before it",ink(`<div style="display:flex">ab<img src=a.png></div>`,`<div style="display:flex;flex-direction:column">ab<img src=a.png></div>`),"[68@0,913 69@455,913 I967,0,2560,1280] [68@0,913 69@455,913 I0,1135,2560,1280]")
-        check("flex items: an inline child is blockified, and justify-content moves it and the text",ink(`<div style="display:flex;justify-content:flex-end;width:200px">ab</div>`,`<div style="display:flex;justify-content:flex-end;width:200px"><span>ab</span></div>`,`<div style="display:flex;justify-content:space-between;width:200px">ab <b>ab</b></div>`),"[68@11833,913 69@12288,913] [68@11833,913 69@12288,913] [68@0,913 69@455,913 68@11833,913 69@12288,913]") // D1556: the anonymous item paints first, in tree order
-        check("flex items: a run of white space alone is no item",ink("<div style=\"display:flex;justify-content:space-between;width:200px\">\n <b>ab</b>\n <i>ab</i>\n</div>","<div style=\"display:flex;gap:10px\"> <b>ab</b> <i>ab</i> </div>"),"[68@0,913 69@455,913 68@11833,913 69@12288,913] [68@0,913 69@455,913 68@1607,913 69@2062,913]")
+        // D1579: `<b>` and `<i>` text is Tinos Bold and Tinos Italic, whose `a` and `b`
+        // are 512 LU at 16px, no longer Tinos Regular's (455) emboldened or slanted.
+        check("flex items: an inline child is blockified, and justify-content moves it and the text",ink(`<div style="display:flex;justify-content:flex-end;width:200px">ab</div>`,`<div style="display:flex;justify-content:flex-end;width:200px"><span>ab</span></div>`,`<div style="display:flex;justify-content:space-between;width:200px">ab <b>ab</b></div>`),"[68@11833,913 69@12288,913] [68@11833,913 69@12288,913] [68@0,913 69@455,913 68@11718,913 69@12230,913]") // D1556: the anonymous item paints first, in tree order
+        check("flex items: a run of white space alone is no item",ink("<div style=\"display:flex;justify-content:space-between;width:200px\">\n <b>ab</b>\n <i>ab</i>\n</div>","<div style=\"display:flex;gap:10px\"> <b>ab</b> <i>ab</i> </div>"),"[68@0,913 69@512,913 68@11776,913 69@12288,913] [68@0,913 69@512,913 68@1722,913 69@2234,913]")
         check("flex items: an anonymous item takes its container's align-items and justify-items",ink(`<div style="display:flex;flex-direction:column;align-items:center;width:200px">ab<img src=a.png></div>`,`<div style="display:grid;justify-items:end;width:200px">ab</div>`),"[68@5916,913 69@6371,913 I5120,1135,2560,1280] [68@11833,913 69@12288,913]")
-        check("flex items: a grid puts each text run and child in its own cell",ink(`<div style="display:grid">ab <b>ab</b></div>`,`<div style="display:grid;grid-template-columns:100px 100px">ab<b>ab</b></div>`),"[68@0,913 69@455,913 68@0,2048 69@455,2048] [68@0,913 69@455,913 68@6400,913 69@6855,913]") // D1556: tree order
+        check("flex items: a grid puts each text run and child in its own cell",ink(`<div style="display:grid">ab <b>ab</b></div>`,`<div style="display:grid;grid-template-columns:100px 100px">ab<b>ab</b></div>`),"[68@0,913 69@455,913 68@0,2048 69@512,2048] [68@0,913 69@455,913 68@6400,913 69@6912,913]") // D1556: tree order
         check("cell inline-block: an inline-block in an auto cell takes its max-content",ink(`<table><tr><td><span style="display:inline-block">aa bb</span></td></tr></table>`,`<table><tr><td>x<span style="display:inline-block">aa bb</span></td><td>cc</td></tr></table>`),"[68@192,1105 68@647,1105 3@1102,1105 69@1358,1105 69@1870,1105] [91@192,1105 68@704,1105 68@1159,1105 3@1614,1105 69@1870,1105 69@2382,1105 70@3150,1105 70@3605,1105]")
         check("cell inline-block: nested, with its edges, and a float's too",ink(`<table><tr><td><span style="display:inline-block"><span style="display:inline-block;padding:0 2px">aa bb</span></span></td></tr></table>`,`<table><tr><td><span style="display:inline-block;margin-left:10px;padding:1px">aa bb</span> cc</td></tr></table>`,`<table><tr><td><div style="float:left">aa bb</div></td></tr></table>`),"[68@320,1105 68@775,1105 3@1230,1105 69@1486,1105 69@1998,1105] [68@896,1169 68@1351,1169 3@1806,1169 69@2062,1169 69@2574,1169 3@3150,1169 70@3406,1169 70@3861,1169] [68@192,1105 68@647,1105 3@1102,1105 69@1358,1105 69@1870,1105]")
         // 40px less two 2px spacings and two 1px paddings is 2176 LU, short of `aa bb`'s 2190.
@@ -4364,7 +4366,7 @@ func main() {
         // D1241: a wrapper made after the computed table's first fill has
         // rows the style-sharing index had not seen; it read as row-less and
         // shared the style of a row-less `span` before it.
-        check("pseudo-element box: after a span with no style rows it keeps its own",ink(`.d::after{content:"b";background:blue}`,`<div class=d><span>a</span></div>`,`<div class=d>a<span>a</span></div>`,`<div class=d>a<i>a</i>a</div>`),"[68@0,913 B455,0,512,1135 69@455,913] [68@0,913 68@455,913 B910,0,512,1135 69@910,913] [68@0,913 68@455,913 68@910,913 B1365,0,512,1135 69@1365,913]")
+        check("pseudo-element box: after a span with no style rows it keeps its own",ink(`.d::after{content:"b";background:blue}`,`<div class=d><span>a</span></div>`,`<div class=d>a<span>a</span></div>`,`<div class=d>a<i>a</i>a</div>`),"[68@0,913 B455,0,512,1135 69@455,913] [68@0,913 68@455,913 B910,0,512,1135 69@910,913] [68@0,913 68@455,913 68@967,913 B1422,0,512,1135 69@1422,913]")
         check("pseudo-element box: a counter in it takes its style too",ink(`ol{list-style:none;margin:0;padding:0;counter-reset:i}li{counter-increment:i}li::before{content:counter(i) ".";background:blue;font-size:32px}`,`<ol><li>a</li></ol>`),"[B0,0,1536,2268 20@0,1825 17@1024,1825 68@1536,1825]")
     }
 
@@ -4422,9 +4424,11 @@ func main() {
             }
             return strings.Join(all," ")
         }
-        check("th centre: by default, and a block inside it, but not a td",xs(`<table><tr><th>a</th></tr></table>`,`<table><tr><th><div>a</div></th></tr></table>`,`<table><tr><td>a</td></tr></table>`),"[68@12572] [68@12572] [68@64]")
-        check("th centre: a parent whose text-align is its initial value, even declared",xs(`<table><tr style="text-align:start"><th>a</th></tr></table>`,`<table style="text-align:start"><tr><th>a</th></tr></table>`),"[68@12572] [68@12572]")
-        check("th centre: a parent's other text-align is inherited, and the author's wins",xs(`<table><tr style="text-align:left"><th>a</th></tr></table>`,`<table style="text-align:right"><tr><th>a</th></tr></table>`,`<table><tr><th style="text-align:start">a</th></tr></table>`,`<table><tr><th style="text-align:inherit">a</th></tr></table>`,`<table><tr style="text-align:end"><th>a</th></tr></table>`),"[68@64] [68@25081] [68@64] [68@64] [68@25081]")
+        // D1579: a th's `a` is Tinos Bold's, 1024/2048 em = 512 LU at 16px (centred at
+        // (25600-512)/2 = 12544), no longer Tinos Regular's 909/2048 emboldened.
+        check("th centre: by default, and a block inside it, but not a td",xs(`<table><tr><th>a</th></tr></table>`,`<table><tr><th><div>a</div></th></tr></table>`,`<table><tr><td>a</td></tr></table>`),"[68@12544] [68@12544] [68@64]")
+        check("th centre: a parent whose text-align is its initial value, even declared",xs(`<table><tr style="text-align:start"><th>a</th></tr></table>`,`<table style="text-align:start"><tr><th>a</th></tr></table>`),"[68@12544] [68@12544]")
+        check("th centre: a parent's other text-align is inherited, and the author's wins",xs(`<table><tr style="text-align:left"><th>a</th></tr></table>`,`<table style="text-align:right"><tr><th>a</th></tr></table>`,`<table><tr><th style="text-align:start">a</th></tr></table>`,`<table><tr><th style="text-align:inherit">a</th></tr></table>`,`<table><tr style="text-align:end"><th>a</th></tr></table>`),"[68@64] [68@25024] [68@64] [68@64] [68@25024]")
         // D1250 (CD27): HTML 15.3.8's prose hints -- thead, tbody, tfoot, tr,
         // td and th with `align=left|right|center|middle|justify` (ASCII
         // case-insensitive) take that `text-align` as a presentational hint
@@ -4433,8 +4437,8 @@ func main() {
         // start (its last line), which on a `th` is not the UA centre.
         check("CD27: td align=right, center, MIDDLE",xs(`<table><tr><td align=right>a</td></tr></table>`,`<table><tr><td align=center>a</td></tr></table>`,`<table><tr><td align=MIDDLE>a</td></tr></table>`),"[68@25081] [68@12572] [68@12572]")
         check("CD27: th align=left and justify are not centred",xs(`<table><tr><th align=left>a</th></tr></table>`,`<table><tr><th align=justify>a</th></tr></table>`),"[68@64] [68@64]")
-        check("CD27: a row's and a body's align is inherited by their cells",xs(`<table><tr align=right><td>a</td></tr></table>`,`<table><tbody align=right><tr><th>a</th></tr></tbody></table>`),"[68@25081] [68@25081]")
-        check("CD27: an author's text-align wins, and another value is no hint",xs(`<table><tr><td align=right style="text-align:left">a</td></tr></table>`,`<table><tr><td align=top>a</td></tr></table>`,`<table><tr><th align=top>a</th></tr></table>`),"[68@64] [68@64] [68@12572]")
+        check("CD27: a row's and a body's align is inherited by their cells",xs(`<table><tr align=right><td>a</td></tr></table>`,`<table><tbody align=right><tr><th>a</th></tr></tbody></table>`),"[68@25081] [68@25024]")
+        check("CD27: an author's text-align wins, and another value is no hint",xs(`<table><tr><td align=right style="text-align:left">a</td></tr></table>`,`<table><tr><td align=top>a</td></tr></table>`,`<table><tr><th align=top>a</th></tr></table>`),"[68@64] [68@64] [68@12544]")
     }
     // D1238 (CD6): an atomic inline's advance in its line is its margin box
     // at its used width (CSS 2.1 10.3.10 and 10.4: shrink-to-fit, then
@@ -12164,6 +12168,98 @@ func main() {
 		`<p>ab <span style="font-family:Nobody, B">cd</span></p>`)
 	check("and a family list falls through to a family the document declared",
 		fmt.Sprint(inFace(fallback, "F1")), "true")
+	// D1579: TEXT NO FAMILY MATCHES IS IN THE USER AGENT'S DEFAULT FONT,
+	// css-fonts-4 5.2 -- the bundled `serif` family, Tinos, at the text's own
+	// weight and style. Until D1579 it was face nought, the document's FIRST
+	// `@font-face` face whenever it declared one (D898's stand-in from before
+	// nome had bundled fonts), so a headings-only webfont drew every unstyled
+	// paragraph, and with no webfont a `<b>` was Tinos Regular emboldened.
+	// `used` answers each `Tf` font's family (a bundled face's PostScript name,
+	// `derived` past the face table: a synthetic or instanced face) in order.
+	{
+		stix, stErr := os.ReadFile(filepath.Join(os.Args[1], "..", "..", "host", "go", "resources", "fonts", "STIXTwoMath-Regular.ttf"))
+		noZero, nzErr := os.ReadFile(filepath.Join(os.Args[1], "..", "fonts", "LookupsLatin.ttf"))
+		if stErr != nil || nzErr != nil || len(stix) == 0 || len(noZero) == 0 {
+			fmt.Printf("  FAIL the D1579 fonts are unreadable: %v %v\n", stErr, nzErr)
+			fail++
+		}
+		cfg := nomeapi.NewConfig()
+		cfg.BaseURL = "https://example.org/d1579/"
+		cfg.Resolver("https", func(u string) resources.Outcome {
+			switch {
+			case strings.HasSuffix(u, "/ar.ttf"):
+				return resources.Outcome{Kind: resources.Found, Bytes: arabic}
+			case strings.HasSuffix(u, "/stix.ttf"):
+				return resources.Outcome{Kind: resources.Found, Bytes: stix}
+			case strings.HasSuffix(u, "/nozero.ttf"):
+				return resources.Outcome{Kind: resources.Found, Bytes: noZero}
+			}
+			return resources.Outcome{Kind: resources.Found, Bytes: realFont}
+		})
+		g := mustNome(nomeapi.New(cfg))
+		tf := regexp.MustCompile(`/F(\d+) [0-9.]+ Tf`)
+		used := func(css, body string) string {
+			d := mustNome(g.Expand(`<html><head><style>` + css + `body{margin:0}</style></head><body>` + body + `</body></html>`))
+			mustNome(d.Resolve(g))
+			pdf := inflated(mustNome(g.Emit(mustNome(g.Project(d, nomeapi.Medium{Inline: 40800, FirstRoom: 52800,
+				NextRoom: 52800, Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()})), d)))
+			var out []string
+			seen := map[string]bool{}
+			for _, m := range tf.FindAllSubmatch(pdf, -1) {
+				n, _ := strconv.Atoi(string(m[1]))
+				name := "derived"
+				if n < d.FaceCount() {
+					name, _, _ = d.FaceAt(n)
+					name = strings.Trim(name, `"`)
+					if strings.HasPrefix(name, "nome-bundled ") {
+						fb := d.FaceBytes(n)
+						name = postscriptName(fb)
+					}
+				}
+				if !seen[name] {
+					seen[name] = true
+					out = append(out, name)
+				}
+			}
+			return strings.Join(out, " ")
+		}
+		const web = `@font-face{font-family:Web;src:url(web.ttf)}`
+		check("D1579: a headings-only webfont leaves the unstyled body in the default font",
+			used(web+`h1{font-family:Web}`, `<p>body</p>`), "Tinos")
+		check("D1579: and the heading that names it is in it",
+			used(web+`h1{font-family:Web;font-weight:normal}`, `<h1>head</h1>`), "Web")
+		check("D1579: an unstyled bold is the default family's bold face, not an emboldened regular",
+			used(web, `<p><b>bold</b></p>`), "Tinos-Bold")
+		check("D1579: and an italic its italic face",
+			used(web, `<p><i>it</i></p>`), "Tinos-Italic")
+		check("D1579: with no webfont a bold is the bold face too",
+			used(``, `<p><b>bold</b></p>`), "Tinos-Bold")
+		check("D1579: a family nobody declared is the default font",
+			used(web+`p{font-family:Nobody}`, `<p>text</p>`), "Tinos")
+		check("D1579: a list that ends in a generic falls through to that generic",
+			used(web+`p{font-family:Nobody, sans-serif}`, `<p>text</p>`), "Arimo")
+		check("D1579: and monospace is Cousine",
+			used(web+`p{font-family:monospace}`, `<p>text</p>`), "Cousine")
+		check("D1579: a quoted \"sans-serif\" is a family name, not the generic, and matches nothing",
+			used(web+`p{font-family:"sans-serif"}`, `<p>text</p>`), "Tinos")
+		check("D1579: a character the named webfont lacks is drawn by the default font at the text's weight",
+			used(`@font-face{font-family:NoZero;font-weight:bold;src:url(nozero.ttf)}p{font-family:NoZero;font-weight:bold}`, `<p>a0</p>`),
+			"NoZero Tinos-Bold")
+		check("D1579: a webfont's unicode-range leaves the rest to the default font, not to another declared face",
+			used(`@font-face{font-family:Caps;src:url(web.ttf);unicode-range:U+41-5A}@font-face{font-family:Other;src:url(web.ttf)}p{font-family:Caps}`,
+				`<p>Ab</p>`), "Caps Tinos")
+		check("D1579: SVG text naming no font is in the default font",
+			used(web, `<svg width="100" height="40"><text x="0" y="20">svg</text></svg>`), "Tinos")
+		// D1580: A CHARACTER NO LISTED FAMILY AND NOT THE DEFAULT FONT HAS
+		// falls back to the bundled faces first (css-fonts-4 5.3's system
+		// fallback, which nome's is), and to a face the document declared but
+		// the element did not name only after them -- a last resort that keeps
+		// a document's CJK or Arabic face drawing text no bundled face has.
+		check("D1580: a character Tinos lacks is the bundled math face's before an unnamed declared face's",
+			used(`@font-face{font-family:M;src:url(stix.ttf)}`, `<p>⊕</p>`), "STIXTwoMath-Regular")
+		check("D1580: and a character no bundled face has is still drawn by a declared face that has it",
+			used(`@font-face{font-family:Ar;src:url(ar.ttf)}`, `<p>ب</p>`), "Ar")
+	}
 	// AND A VARIABLE FACE IS DRAWN AT THE INSTANCE ITS STYLE ASKS FOR (D1299),
 	// css-fonts-4 7.2: `font-weight` applied to `wght` within the face's
 	// descriptor range (the font's own range when the rule gives none),
@@ -25918,4 +26014,40 @@ func mustNome[T any](v T, err error) T {
 		panic(err)
 	}
 	return v
+}
+
+// postscriptName is an sfnt's `name` record 6 (D1579's rows tell Tinos
+// Regular from Tinos Bold by it): the Windows UTF-16BE record, else the Mac
+// Roman one, else "".
+func postscriptName(f []byte) string {
+	u16 := func(p int) int { return int(f[p])<<8 | int(f[p+1]) }
+	if len(f) < 12 {
+		return ""
+	}
+	for t := 0; t < u16(4); t++ {
+		r := 12 + t*16
+		if r+16 > len(f) || string(f[r:r+4]) != "name" {
+			continue
+		}
+		base := int(f[r+8])<<24 | int(f[r+9])<<16 | int(f[r+10])<<8 | int(f[r+11])
+		count, store := u16(base+2), base+u16(base+4)
+		for j := 0; j < count; j++ {
+			nr := base + 6 + j*12
+			if u16(nr+6) != 6 {
+				continue
+			}
+			s := f[store+u16(nr+10) : store+u16(nr+10)+u16(nr+8)]
+			if u16(nr) == 3 {
+				var b strings.Builder
+				for k := 0; k+1 < len(s); k += 2 {
+					b.WriteRune(rune(int(s[k])<<8 | int(s[k+1])))
+				}
+				return b.String()
+			}
+			if u16(nr) == 1 {
+				return string(s)
+			}
+		}
+	}
+	return ""
 }

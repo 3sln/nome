@@ -937,6 +937,20 @@ feature table cannot change another paragraph's shaping path. Noto Sans Symbols
 2 is the last per-character fallback. See [fonts](docs/fonts.md) for the full
 mapping, packaging and licence inventory.
 
+**The default font is `serif` (D1579).** css-fonts-4 5.2: when no family in an
+element's list has a face -- no `font-family` at all, an undeclared name -- the
+element is drawn in the user agent's default font, matched as if it had
+written `serif` (Tinos, or a system serif first under `system+bundled`) at its
+own weight, style and stretch, never in the document's first `@font-face`
+face. A list with no bare generic in it therefore also requests the `serif`
+faces at resolve. Per character (5.3, D1580) a character neither the named
+families nor the default font has goes, where a registered script pack is
+made for its script, to a declared or system face that has it and then to the
+pack (D1360); otherwise to the bundled and system faces (Noto Sans Symbols 2
+last), and only then to a face the document declared but the element did not
+name, which keeps a declared CJK or Arabic face drawing what no bundled face
+has.
+
 A `src` descriptor is a **list with fallbacks**, so the closure walks it in
 order, sending each supported `url()` to `Resource` (and, once B2 exists,
 each enabled `local()` to `FontSource`), and takes the first that answers with a face it can parse. `format()` and `tech()`

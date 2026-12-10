@@ -143,6 +143,25 @@ func TestSystemRequestCanonicalizationPreservesGenericDistinction(t *testing.T) 
 	port.AssertEq(t, port.CellsAt(name, 1), 92, "literal backslash")
 }
 
+func TestAListWithoutAGenericAsksForTheDefaultFont(t *testing.T) {
+	// D1579: `sf-request` says whether the list falls through to a generic;
+	// one that does not is drawn in `serif`, which `sf-request-default` asks
+	// for once however often it is asked.
+	var requests *port.Cells = port.NewCells()
+	port.AssertEq(t, systemfonts.SfRequest(port.TextBlob("Acme, 'serif'"), 0, requests), 0, "names only: no generic")
+	port.AssertEq(t, systemfonts.SfRequest(port.TextBlob(""), 0, requests), 0, "no font-family: no generic")
+	port.AssertEq(t, systemfonts.SfRequest(port.TextBlob("Acme, monospace"), 0, requests), 1, "a bare generic")
+	port.AssertEq(t, systemfonts.SfRequest(port.TextBlob("Acme, Courier"), 0, requests), 1, "an alias of a bundled family")
+	port.AssertEq(t, systemfonts.SfRequest(port.TextBlob("Tinos"), 0, requests), 1, "a bundled family by name")
+	var before int32 = port.CellsLen(requests)
+	systemfonts.SfRequestDefault(0, requests)
+	port.AssertEq(t, port.CellsLen(requests), before+7, "serif is one row of five code points")
+	port.AssertEq(t, port.CellsAt(requests, before+1), 0, "the generic serif, Tinos")
+	port.AssertEq(t, port.CellsAt(requests, before+2), 115, "spelled serif")
+	systemfonts.SfRequestDefault(0, requests)
+	port.AssertEq(t, port.CellsLen(requests), before+7, "and asked once")
+}
+
 func TestSystemIndexCacheIsKeyedAndCopiesSnapshots(t *testing.T) {
 	var value *port.Cells = port.NewCells()
 	var readback *port.Cells = port.NewCells()

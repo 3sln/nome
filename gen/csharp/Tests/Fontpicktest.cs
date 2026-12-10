@@ -37,9 +37,25 @@ public static class Fontpicktest {
         Describe(Port.TextBlob("Other"), faces, names, text);
         Port.AssertEq(Choose(Port.TextBlob("Acme;400;italic"), faces, names, text), 1, "italic is the italic face");
         Port.AssertEq(Choose(Port.TextBlob("Nobody, Other"), faces, names, text), 2, "an undeclared family falls through to the next");
-        // AND NOTHING MATCHED IS FACE NOUGHT, the stand-in for the
-        // default font nome does not have.
+        // AND NOTHING MATCHED, in a face set with no `serif` family to be the
+        // default font (D1579), is face nought.
         Port.AssertEq(Choose(Port.TextBlob("Nobody, serif"), faces, names, text), 0, "nothing matched is face nought");
+    }
+    [Xunit.Fact]
+    public static void TestNothingMatchedIsTheDefaultFont() {
+        Port.Cells faces = Port.NewCells();
+        Port.Cells names = Port.NewCells();
+        Port.Cells text = Port.NewCells();
+        Describe(Port.TextBlob("Acme"), faces, names, text);
+        Describe(Port.TextBlob("Tinos;400"), faces, names, text);
+        Describe(Port.TextBlob("Tinos;700"), faces, names, text);
+        Describe(Port.TextBlob("Arimo"), faces, names, text);
+        Port.AssertEq(Choose(Port.TextBlob("Nobody"), faces, names, text), 1, "an undeclared family is the default font's regular");
+        Port.AssertEq(Choose(Port.TextBlob("Nobody;700"), faces, names, text), 2, "and its bold at 700");
+        Port.AssertEq(Choose(Port.TextBlob(";700"), faces, names, text), 2, "no family at all is the default font too");
+        Port.AssertEq(Choose(Port.TextBlob("Acme;700"), faces, names, text), 0, "a family that matches keeps its own face, bold or not");
+        Port.AssertEq(Choose(Port.TextBlob("Nobody, sans-serif"), faces, names, text), 3, "a generic written in the list comes before the default");
+        Port.AssertEq(Choose(Port.TextBlob("\"serif\""), faces, names, text), 1, "a quoted serif is a name nobody declared: the default");
     }
     [Xunit.Fact]
     public static void TestNoFacesIsNoFace() {
@@ -69,7 +85,7 @@ public static class Fontpicktest {
         Port.AssertEq(Choose(Port.TextBlob("'Times New Roman'"), faces, names, text), 1, "Times New Roman alias");
         Port.AssertEq(Choose(Port.TextBlob("Courier"), faces, names, text), 3, "Courier alias");
         Port.AssertEq(Choose(Port.TextBlob("'Courier New'"), faces, names, text), 3, "Courier New alias");
-        Port.AssertEq(Choose(Port.TextBlob("'serif'"), faces, names, text), 0, "quoted generic stays literal");
+        Port.AssertEq(Choose(Port.TextBlob("'serif', sans-serif"), faces, names, text), 2, "quoted generic stays literal");
         Describe(Port.TextBlob("Arial"), faces, names, text);
         Port.AssertEq(Choose(Port.TextBlob("Arial"), faces, names, text), 5, "author face precedes alias");
     }
@@ -95,19 +111,30 @@ public static class Fontpicktest {
     }
     [Xunit.Fact]
     public static void TestSymbolsAreTheLastCharacterFallback() {
+        // D1580: the bundled faces, Symbols 2 last of them, come before a
+        // face the document declared and the element did not name, which is
+        // the last resort; until D1580 the declared face came first.
         Port.Cells faces = Port.NewCells();
         Port.Cells names = Port.NewCells();
         Port.Cells text = Port.NewCells();
         Port.Cells both = Port.NewCells();
-        Port.Cells symbols = Port.NewCells();
+        Port.Cells all = Port.NewCells();
+        Port.Cells author = Port.NewCells();
         Describe(Port.TextBlob("\"nome-bundled Noto Sans Symbols 2\""), faces, names, text);
         Describe(Port.TextBlob("Author"), faces, names, text);
+        Describe(Port.TextBlob("\"nome-bundled Arimo\""), faces, names, text);
         Port.CellsPush(both, 1);
         Port.CellsPush(both, 1);
-        Port.CellsPush(symbols, 1);
-        Port.CellsPush(symbols, 0);
-        Port.AssertEq(Drawing(Port.TextBlob("Unknown"), faces, names, text, both), 1, "symbols wait even when their row precedes an author fallback");
-        Port.AssertEq(Drawing(Port.TextBlob("Unknown"), faces, names, text, symbols), 0, "symbols draw when no other face covers the character");
+        Port.CellsPush(both, 0);
+        Port.CellsPush(all, 1);
+        Port.CellsPush(all, 1);
+        Port.CellsPush(all, 1);
+        Port.CellsPush(author, 0);
+        Port.CellsPush(author, 1);
+        Port.CellsPush(author, 0);
+        Port.AssertEq(Drawing(Port.TextBlob("Unknown"), faces, names, text, all), 2, "another bundled face before symbols, wherever their rows are");
+        Port.AssertEq(Drawing(Port.TextBlob("Unknown"), faces, names, text, both), 0, "symbols before a declared face the element did not name");
+        Port.AssertEq(Drawing(Port.TextBlob("Unknown"), faces, names, text, author), 1, "which still draws what no bundled face has");
     }
     [Xunit.Fact]
     public static void TestACharacterFallsBackToAFaceThatDrawsIt() {

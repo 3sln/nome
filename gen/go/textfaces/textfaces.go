@@ -959,8 +959,8 @@ func tfRedirect(t []byte, rows *port.Cells, nodes *port.Cells, ff *port.Cells, m
 
 func TfFaceOf(t []byte, rows *port.Cells, nodes *port.Cells, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, memo *port.Cells, el int32) int32 {
 	// The face an element's text is drawn in (D898): its family,
-	// weight, style and stretch through `fp-choose`, face nought when
-	// nothing matches -- then the derived face that instance or
+	// weight, style and stretch through `fp-choose`, the default font
+	// (`serif`, D1579) when nothing matches -- then the derived face that instance or
 	// synthesis asks for in its place (D1299). Every host's `faceOf`.
 	var n int32 = port.CellsAt(memo, 0)
 	var slot int32 = tfMemoFace(memo) + el
