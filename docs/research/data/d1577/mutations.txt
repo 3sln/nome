@@ -1,0 +1,21 @@
+Mutants (a Go probe over every fixture, each mutant baked into kin/blocklayout.kin; RED = some fixture's display list differs from the unmutated tree; later runs after fixtures were added):
+M1 bl-table-fresh-wants never RED x-d1554 x-d1565 trow tavoidcol tbase tborder tborders tbot
+M2 a row's break-inside: avoid ignored RED tavoid tavoidpage
+M3 a cell that cannot break ignored SURVIVED
+M4 a cell beginning with a picture ignored RED timg
+M5 a later row after a finished continued row not split RED tmany tmanybot tmanymid
+M6 the finished continued row's cells aligned again SURVIVED
+M7 a row whose cells all fit taken as breaking BUILD FAILED b'# nome/blocklayout\nblocklayout/blocklayout.go:12623:6: tbroke declared and not used\n'
+M12 a cell last-resort (illegal) break taken SURVIVED
+M8 the first-row case off RED x-d1565 trow tavoidcol tbase tborder tborders tbot tcap
+M9 the band case off RED tspan
+M10 the later-row case off RED x-d1554 tfoot thead tlater tmany tmanybot tmanymid tthree
+M11 a band cell below its row's top given the whole room SURVIVED
+M3 a cell that cannot break ignored SURVIVED
+M6 the finished continued row's cells aligned again SURVIVED
+M7 a row whose cells all fit taken as breaking RED trowh
+M12 a cell last-resort (illegal) break taken SURVIVED
+M11 a band cell below its row's top given the whole room SURVIVED
+M3 a cell that cannot break ignored SURVIVED
+M12 a cell last-resort (illegal) break taken RED torph3 tspan4
+M11 a band cell below its row's top given the whole room RED tspan4

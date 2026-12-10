@@ -7,8 +7,8 @@
  },
  "test/background/css-backgrounds-3.html": {
   "off-page": {
-   "count": 102,
-   "reason": "A table wider than the page area: its right-hand cells lie wholly past the page box, which clips them (CSS 2.1 13.2.3, decided in D1298; bb textcomplete lists the same clipped words). D1464: HTML's UA `body { margin: 8px }` starts this content 8px further right in a 16px narrower page area, so a wide table or <pre> reaches further past its auto-sized wrapper and the page box, and page breaks move."
+   "count": 108,
+   "reason": "A table wider than the page area: its right-hand cells lie wholly past the page box, which clips them (CSS 2.1 13.2.3, decided in D1298; bb textcomplete lists the same clipped words). D1464: HTML's UA `body { margin: 8px }` starts this content 8px further right in a 16px narrower page area, so a wide table or <pre> reaches further past its auto-sized wrapper and the page box, and page breaks move. D1577: a table row a fresh page holds now breaks at the page end (owner decision, \"break like Chrome\"), so a wide table's row split over two pages has its clipped right-hand cells on both; the count moves with where the rows break."
   },
   "outside-parent": {
    "count": 10,
@@ -39,8 +39,8 @@
  },
  "test/clip/css-masking-1.html": {
   "off-page": {
-   "count": 28,
-   "reason": "A table wider than the page area: its right-hand cells lie wholly past the page box, which clips them (CSS 2.1 13.2.3, decided in D1298; bb textcomplete lists the same clipped words)."
+   "count": 33,
+   "reason": "A table wider than the page area: its right-hand cells lie wholly past the page box, which clips them (CSS 2.1 13.2.3, decided in D1298; bb textcomplete lists the same clipped words). D1577: a table row a fresh page holds now breaks at the page end (owner decision, \"break like Chrome\"), so a wide table's row split over two pages has its clipped right-hand cells on both; the count moves with where the rows break."
   },
   "outside-parent": {
    "count": 8,
@@ -71,8 +71,8 @@
  },
  "test/counters/css-lists-3.html": {
   "outside-parent": {
-   "count": 2,
-   "reason": "content wider than its auto-sized container (a wide table, pre, image or calc() margin) overflows it, overflow: visible (CSS 2.1 11.1). A table in a <div class=big-element-wrapper> wider than the wrapper, on the two pages it spans. D1464: HTML's UA `body { margin: 8px }` starts this content 8px further right in a 16px narrower page area, so a wide table or <pre> reaches further past its auto-sized wrapper and the page box, and page breaks move."
+   "count": 3,
+   "reason": "content wider than its auto-sized container (a wide table, pre, image or calc() margin) overflows it, overflow: visible (CSS 2.1 11.1). A table in a <div class=big-element-wrapper> wider than the wrapper, on the two pages it spans. D1464: HTML's UA `body { margin: 8px }` starts this content 8px further right in a 16px narrower page area, so a wide table or <pre> reaches further past its auto-sized wrapper and the page box, and page breaks move. D1577: a table row a fresh page holds now breaks at the page end (owner decision, \"break like Chrome\"), so the same overflowing table, wrapper or row-spanning cell lies over different pages and the count moves with where the rows break."
   }
  },
  "test/driver/render/table-invoice.html": {
@@ -83,8 +83,8 @@
  },
  "test/flex/css-flexbox-1.html": {
   "off-page": {
-   "count": 6,
-   "reason": "A table wider than the page area: its right-hand cells lie wholly past the page box, which clips them (CSS 2.1 13.2.3, decided in D1298; bb textcomplete lists the same clipped words)."
+   "count": 7,
+   "reason": "A table wider than the page area: its right-hand cells lie wholly past the page box, which clips them (CSS 2.1 13.2.3, decided in D1298; bb textcomplete lists the same clipped words). D1577: a table row a fresh page holds now breaks at the page end (owner decision, \"break like Chrome\"), so a wide table's row split over two pages has its clipped right-hand cells on both; the count moves with where the rows break."
   },
   "outside-parent": {
    "count": 42,
@@ -99,14 +99,14 @@
  },
  "test/grid/css-grid-2.html": {
   "outside-parent": {
-   "count": 6,
-   "reason": "content wider than its auto-sized container (a wide table, pre, image or calc() margin) overflows it, overflow: visible (CSS 2.1 11.1). D1464: HTML's UA `body { margin: 8px }` starts this content 8px further right in a 16px narrower page area, so a wide table or <pre> reaches further past its auto-sized wrapper and the page box, and page breaks move."
+   "count": 5,
+   "reason": "content wider than its auto-sized container (a wide table, pre, image or calc() margin) overflows it, overflow: visible (CSS 2.1 11.1). D1464: HTML's UA `body { margin: 8px }` starts this content 8px further right in a 16px narrower page area, so a wide table or <pre> reaches further past its auto-sized wrapper and the page box, and page breaks move. D1577: a table row a fresh page holds now breaks at the page end (owner decision, \"break like Chrome\"), so the same overflowing table, wrapper or row-spanning cell lies over different pages and the count moves with where the rows break."
   }
  },
  "test/logical/css-logical-1.html": {
   "off-page": {
-   "count": 60,
-   "reason": "A table wider than the page area: its right-hand cells lie wholly past the page box, which clips them (CSS 2.1 13.2.3, decided in D1298; bb textcomplete lists the same clipped words). D1464: HTML's UA `body { margin: 8px }` starts this content 8px further right in a 16px narrower page area, so a wide table or <pre> reaches further past its auto-sized wrapper and the page box, and page breaks move."
+   "count": 62,
+   "reason": "A table wider than the page area: its right-hand cells lie wholly past the page box, which clips them (CSS 2.1 13.2.3, decided in D1298; bb textcomplete lists the same clipped words). D1464: HTML's UA `body { margin: 8px }` starts this content 8px further right in a 16px narrower page area, so a wide table or <pre> reaches further past its auto-sized wrapper and the page box, and page breaks move. D1577: a table row a fresh page holds now breaks at the page end (owner decision, \"break like Chrome\"), so a wide table's row split over two pages has its clipped right-hand cells on both; the count moves with where the rows break."
   },
   "outside-parent": {
    "count": 7,
@@ -139,8 +139,8 @@
  },
  "test/paint/css-position-3.html": {
   "outside-parent": {
-   "count": 10,
-   "reason": "Row-spanning cells (8 before D1464; one fewer since its 8px body margin moved the page breaks) taller than their first row (a row-spanning cell belongs to every row it spans, CSS 2.1 17.5) and 3 are a wide table box wider than the auto-sized wrapper div holding it (a table is at least its min-content width, CSS 2.1 17.5.2.2; overflow: visible, 11.1). Input added by D1436 without a fragassert run; the D1414 engine gives the same count, so not a regression (D1445)."
+   "count": 11,
+   "reason": "Row-spanning cells (8 before D1464; one fewer since its 8px body margin moved the page breaks) taller than their first row (a row-spanning cell belongs to every row it spans, CSS 2.1 17.5) and 3 are a wide table box wider than the auto-sized wrapper div holding it (a table is at least its min-content width, CSS 2.1 17.5.2.2; overflow: visible, 11.1). Input added by D1436 without a fragassert run; the D1414 engine gives the same count, so not a regression (D1445). D1577: a table row a fresh page holds now breaks at the page end (owner decision, \"break like Chrome\"), so the same overflowing table, wrapper or row-spanning cell lies over different pages and the count moves with where the rows break."
   }
  },
  "test/png/png-3.html": {
@@ -169,8 +169,8 @@
  },
  "test/transform/css-transforms-2.html": {
   "off-page": {
-   "count": 10,
-   "reason": "A table wider than the page area: its right-hand cells lie wholly past the page box, which clips them (CSS 2.1 13.2.3, decided in D1298; bb textcomplete lists the same clipped words). D1464: HTML's UA `body { margin: 8px }` starts this content 8px further right in a 16px narrower page area, so a wide table or <pre> reaches further past its auto-sized wrapper and the page box, and page breaks move."
+   "count": 11,
+   "reason": "A table wider than the page area: its right-hand cells lie wholly past the page box, which clips them (CSS 2.1 13.2.3, decided in D1298; bb textcomplete lists the same clipped words). D1464: HTML's UA `body { margin: 8px }` starts this content 8px further right in a 16px narrower page area, so a wide table or <pre> reaches further past its auto-sized wrapper and the page box, and page breaks move. D1577: a table row a fresh page holds now breaks at the page end (owner decision, \"break like Chrome\"), so a wide table's row split over two pages has its clipped right-hand cells on both; the count moves with where the rows break."
   },
   "outside-parent": {
    "count": 3,

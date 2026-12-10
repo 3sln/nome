@@ -1964,11 +1964,11 @@ This stage owns:
   index, since a grid breaks between rows and an item is not a row. A table's
   is likewise the first row of its next window in header/body/footer grid
   order (D1128); it is never a child index, since one row group can hold many
-  rows. A table row a fresh page holds is atomic, with rowspans connecting
-  their crossed rows into one atomic band (D1128); a single row no page holds
-  is split (D1296), and so is a grid row or a one-line flex row -- since D1574
-  also one a fresh page holds whose items break inside the room (§2.2.1, owner
-  decision 2026-12-09) -- : its items are
+  rows. Rowspans connect their crossed rows into one band (D1128); a single
+  row no page holds is split (D1296), and so is a grid row or a one-line flex
+  row -- since D1574 also one a fresh page holds whose items break inside the
+  room (§2.2.1, owner decision 2026-12-09), and since D1577 a table row or
+  band too (D1128 had kept a table row a fresh page holds atomic) -- : its items are
   parallel flows (css-break-3 §2.1), each resumed from its own token, and the
   container's token is `bl-split-base` plus the row (or line) it stopped
   inside. An item that finished on an earlier page continues past its end,
@@ -2752,9 +2752,26 @@ item's walk would take whole past the page; a clipping box -- css-break-3
 (`orphans`, a first child that does not fit), where an item starts
 below the room (Chrome breaks the row and pushes that item), and -- left for
 later -- where a wrapping line's item would break only in its slack, where
-the row has a definite height, for a band of spanned grid rows and for a
-table row (D1128's atomic rows stay). Local headless Chrome breaks the same
-rows at the same points (data/d1574/chrome.txt).
+the row has a definite height and for a band of spanned grid rows. Local
+headless Chrome breaks the same rows at the same points (data/d1574/chrome.txt).
+**And so does a table row** (D1577, the same decision carried to tables;
+D1128 had kept them atomic): a table row, or a band of spanned rows, that
+passes the room left -- the window's first, or one below the rows that fit
+(also after a continued row that finished on this page) and not after a
+forced break -- but that a fresh page would hold is split as D1296's row
+(D1350's band) no page holds where every cell crossing the room breaks
+legally inside it and at least one does (`bl-table-fresh-wants`,
+`bl-table-breaks`, `bl-item-breaks`); a repeated header and footer frame each
+part. It still moves whole where a row of it, or the table, says
+`break-inside: avoid` (`avoid-page`; `avoid-column` lets a page break
+through), where a crossing cell says it, begins with a picture a fresh page
+holds (`bl-first-mono`) or cannot break before its first content (orphans),
+and -- left for later -- where the row's height is its own or a cell's
+definite `height` (Chrome breaks it in its slack). A cell's first child that
+cannot break is sliced at the room as D1565 slices it (Chrome the same), and a
+cell that could break only where its `orphans`, `widows` or `break-inside`
+refuse (its last resort, `bl-illegal-within`) cannot. Local headless Chrome the
+same colour runs on 34 of 45 fixtures, main 11 (data/d1577/chrome.txt).
 
 **And the flows fragment rather than overflow** (D1298, css-break-3 §4.4,
 CSS 2.1 §9.5, css-flexbox-1 §10). A child that broke but whose fragment still

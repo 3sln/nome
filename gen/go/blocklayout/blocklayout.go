@@ -12596,6 +12596,131 @@ func blTableBandSplit(frags *port.Cells, links *port.Cells, results *port.Cells,
 	return (rc * 2) + stopped
 }
 
+func blTableBreaks(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, cellboxes *port.Cells, cellfrags *port.Cells, rh *port.Cells, from int32, bend int32, hmax int32, sy int32, fcap int32, mode int32, dir int32) int32 {
+	cellboxesV := cellboxes.V
+	cellfragsV := cellfrags.V
+	rhV := rh.V
+	// D1577: whether rows `from` to `bend` (exclusive), a fresh page
+	// holding them, break inside `hmax`: each cell placed in a row up to
+	// the one the room ends in whose measure crosses the room is laid
+	// out against what is left below its row's top (`bl-row-item`), as
+	// `bl-table-band-split` would, and asked `bl-item-breaks`; everything
+	// laid out is then dropped, `cands` set aside meanwhile, as
+	// `bl-row-breaks` does. A cell beginning with a picture that
+	// crosses the room and that a fresh page holds (`bl-first-mono`, no
+	// taller than `fcap`) cannot: the row moves whole (D1561).
+	var tmF int32 = port.CellsLen(frags)
+	var tmL int32 = port.CellsLen(links)
+	var tmR int32 = port.CellsLen(results)
+	var tmS int32 = port.CellsLen(struts)
+	var tmT int32 = port.CellsLen(tokens)
+	var tcbase int32 = port.CellsLen(kidbuf)
+	var tncands int32 = port.CellsLen(cands)
+	var rc int32 = from
+	var t int32 = 0
+	var going int32 = 1
+	var tok int32 = 1
+	var tbroke int32 = 0
+	var tc int32 = 0
+	var si int32 = 0
+	var sn int32 = int32(len(cellboxesV))
+	for going == 1 {
+		going = 0
+		if (rc + 1) < bend {
+			var nt int32 = t + (rhV[rc] + sy)
+			if nt < hmax {
+				t = nt
+				rc += 1
+				going = 1
+			}
+		}
+	}
+	for tc < tncands {
+		port.CellsPush(kidbuf, port.CellsAt(cands, tc))
+		tc += 1
+	}
+	for (si < sn) && (tok == 1) {
+		var scell int32 = cellboxesV[si]
+		var ses int32 = tabledata.TdAt(model, scell, tabledata.TdRow())
+		if (ses >= from) && (ses <= rc) {
+			var soff int32 = 0
+			var smeasured int32 = fragment.FrAt(frags, cellfragsV[si], fragment.FfBlockSize())
+			if ses > from {
+				soff = blTableSpan(rh, from, ses-from, sy) + sy
+			}
+			if (soff + smeasured) > hmax {
+				if blFirstMono(frags, links, facts, cellfragsV[si], soff, hmax, fcap) == 1 {
+					tok = 0
+				}
+			}
+			if (tok == 1) && ((soff + smeasured) > hmax) {
+				var sleft int32 = hmax - soff
+				var scw int32 = BmAt(model, scell, BmGridW())
+				var smark int32 = port.CellsLen(frags) / fragment.FrStride()
+				var sf int32 = blRowItem(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, scell, scw, sleft, 0, mode, dir)
+				var tv int32 = blItemBreaks(boxes, lines, facts, brk, model, frags, links, scell, sf, sleft, 0)
+				var sbad int32 = blIllegalWithin(frags, brk, lines, tokens, smark, sf, breaks.BkTypePage())
+				if tv == 0 {
+					tok = 0
+				}
+				// A CELL CANNOT MOVE, so laid out against a room it breaks
+				// where nothing is legal, its last resort: a paragraph
+				// at its top stops at a line its `orphans` or `widows`
+				// refuse, or it breaks before its first child. That is no
+				// legal break, and the row moves whole (`bl-illegal-within`,
+				// which the table's parent asks of the split row anyway,
+				// moving the whole table to the next page, D1017).
+				if sbad == 1 {
+					tok = 0
+				}
+				if tv == 2 {
+					tbroke = 1
+				}
+			}
+		}
+		si += 1
+	}
+	port.CellsDrop(frags, tmF)
+	port.CellsDrop(links, tmL)
+	port.CellsDrop(results, tmR)
+	port.CellsDrop(struts, tmS)
+	BlTokUndo(tokens, tmT)
+	port.CellsDrop(cands, 0)
+	tc = 0
+	for tc < tncands {
+		port.CellsPush(cands, port.CellsAt(kidbuf, tcbase+tc))
+		tc += 1
+	}
+	port.CellsDrop(kidbuf, tcbase)
+	return tok * tbroke
+}
+
+func blTableFreshWants(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, cellboxes *port.Cells, cellfrags *port.Cells, rh *port.Cells, box int32, from int32, bend int32, hmax int32, sy int32, room int32, fresh int32, fcap int32, mode int32, dir int32) int32 {
+	// D1577: whether rows `from` to `bend` of table `box`, which pass
+	// the `hmax` left for them but which a fresh page holds (`fresh`,
+	// the caller's `bl-split-fresh`), are split here: none of them says
+	// `break-inside: avoid` and their cells break there
+	// (`bl-table-breaks`).
+	if fresh == 0 {
+		return 0
+	}
+	if room == lu.LuNone() {
+		return 0
+	}
+	if hmax <= 0 {
+		return 0
+	}
+	var rp int32 = tabledata.TdAt(model, box, tabledata.TdRows())
+	var r int32 = from
+	for r < bend {
+		if blInsideOk(brk, port.CellsAt(model, rp+r), room, hmax, breaks.BkTypePage()) == 0 {
+			return 0
+		}
+		r += 1
+	}
+	return blTableBreaks(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, cellboxes, cellfrags, rh, from, bend, hmax, sy, fcap, mode, dir)
+}
+
 func blTableSplit(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, cellboxes *port.Cells, cellfrags *port.Cells, row int32, room int32, inside int32, mode int32, dir int32) int32 {
 	cellboxesV := cellboxes.V
 	cellfragsV := cellfrags.V
@@ -13061,8 +13186,14 @@ func blTable(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 			var bframe int32 = blTableFrameOf(model, brk, box, rh, headCount, bodyEnd, nr, sy, tfirst, 0) + sy
 			var bmax int32 = BlRoomLess(room, bframe)
 			var bneed int32 = blTableSpan(rh, from, bend-from, sy)
+			var bfresh int32 = BlSplitFresh(bneed, room, pageRoom, bframe)
+			var bgo int32 = carry + BlSplitWants(bneed, room, pageRoom, bframe)
+			// D1577: and one a fresh page holds whose cells break here.
+			if bgo == 0 {
+				bgo = blTableFreshWants(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, cellboxes, cellfrags, rh, box, from, bend, bmax, sy, room, bfresh, pageRoom-bframe, mode, dir)
+			}
 			if room != lu.LuNone() {
-				if (carry + BlSplitWants(bneed, room, pageRoom, bframe)) >= 1 {
+				if bgo >= 1 {
 					if bmax > 0 {
 						if bneed > bmax {
 							blTableSave(cellfrags, savedfrags)
@@ -13100,7 +13231,14 @@ func blTable(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 			if carry == 0 {
 				var tframe int32 = blTableFrameOf(model, brk, box, rh, headCount, bodyEnd, nr, sy, tfirst, 0) + sy
 				var hmax int32 = BlRoomLess(room, tframe)
-				if (inside + (BlSplitWants(port.CellsAt(rh, from), room, pageRoom, tframe) * (1 - blTableRowMono(model, facts, frags, links, cellboxes, cellfrags, from, hmax, room, pageRoom, pageRoom-tframe)))) >= 1 {
+				var twants int32 = BlSplitWants(port.CellsAt(rh, from), room, pageRoom, tframe) * (1 - blTableRowMono(model, facts, frags, links, cellboxes, cellfrags, from, hmax, room, pageRoom, pageRoom-tframe))
+				var tfresh int32 = BlSplitFresh(port.CellsAt(rh, from), room, pageRoom, tframe)
+				var tgo int32 = inside + twants
+				// D1577: and one a fresh page holds whose cells break here.
+				if tgo == 0 {
+					tgo = blTableFreshWants(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, cellboxes, cellfrags, rh, box, from, from+1, hmax, sy, room, tfresh, pageRoom-tframe, mode, dir)
+				}
+				if tgo >= 1 {
 					if (room == lu.LuNone()) || (hmax > 0) {
 						var tans int32 = blTableSplit(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, cellboxes, cellfrags, from, hmax, inside, mode, dir)
 						splitstop = tans % 2
@@ -13169,7 +13307,10 @@ func blTable(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 	// B1 (D1296): AND A ROW NO PAGE HOLDS STARTS HERE, below the rows
 	// that fit, rather than leaving the rest of the page empty --
 	// where no forced break comes before it.
-	if split < 0 {
+	// D1577: also after the window's first row split where it FINISHED
+	// (a continued row that ends on this page): the rows after it follow
+	// and the one the room ends in may break, as on a fresh fragment.
+	if (split < 0) || ((splitstop == 0) && (split == from)) {
 		if room != lu.LuNone() {
 			if pageRoom != lu.LuNone() {
 				if stop > from {
@@ -13180,9 +13321,21 @@ func blTable(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 						var tbefore int32 = port.CellsAt(model, rp+(stop-1))
 						var tafter int32 = port.CellsAt(model, rp+stop)
 						if BlForced(brk, box, tbefore, tafter, breaks.BkTypePage()) == 0 {
-							if blTableSpan(rh, stop, tbend-stop, sy) > (pageRoom - tframe2) {
-								var toff int32 = blTableSpan(rh, from, stop-from, sy) + sy
-								var hmax2 int32 = room - (tframe3 + toff)
+							var tspan int32 = blTableSpan(rh, stop, tbend-stop, sy)
+							var toff int32 = blTableSpan(rh, from, stop-from, sy) + sy
+							var hmax2 int32 = room - (tframe3 + toff)
+							var tlate int32 = 0
+							if tspan > (pageRoom - tframe2) {
+								tlate = 1
+							}
+							// D1577: and one a fresh page holds whose cells break
+							// here (`bl-table-fresh-wants`).
+							if tlate == 0 {
+								if tspan > hmax2 {
+									tlate = blTableFreshWants(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, cellboxes, cellfrags, rh, box, stop, tbend, hmax2, sy, room, 1, pageRoom-tframe2, mode, dir)
+								}
+							}
+							if tlate == 1 {
 								// D1350: and a band of spanned rows the same way.
 								// D1561: not a row that begins a cell with a
 								// picture a fresh page holds (`bl-table-row-mono`).

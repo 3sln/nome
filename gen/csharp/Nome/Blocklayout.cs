@@ -11917,6 +11917,126 @@ internal static class Blocklayout {
         }
         return (rc * 2) + stopped;
     }
+    internal static int BlTableBreaks(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells cands, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells tokens, Port.Cells intr, Port.Cells heights, Port.Cells cellboxes, Port.Cells cellfrags, Port.Cells rh, int from, int bend, int hmax, int sy, int fcap, int mode, int dir) {
+        // D1577: whether rows `from` to `bend` (exclusive), a fresh page
+        // holding them, break inside `hmax`: each cell placed in a row up to
+        // the one the room ends in whose measure crosses the room is laid
+        // out against what is left below its row's top (`bl-row-item`), as
+        // `bl-table-band-split` would, and asked `bl-item-breaks`; everything
+        // laid out is then dropped, `cands` set aside meanwhile, as
+        // `bl-row-breaks` does. A cell beginning with a picture that
+        // crosses the room and that a fresh page holds (`bl-first-mono`, no
+        // taller than `fcap`) cannot: the row moves whole (D1561).
+        int tmF = Port.CellsLen(frags);
+        int tmL = Port.CellsLen(links);
+        int tmR = Port.CellsLen(results);
+        int tmS = Port.CellsLen(struts);
+        int tmT = Port.CellsLen(tokens);
+        int tcbase = Port.CellsLen(kidbuf);
+        int tncands = Port.CellsLen(cands);
+        int rc = from;
+        int t = 0;
+        int going = 1;
+        int tok = 1;
+        int tbroke = 0;
+        int tc = 0;
+        int si = 0;
+        int sn = Port.CellsLen(cellboxes);
+        while (going == 1) {
+            going = 0;
+            if ((rc + 1) < bend) {
+                int nt = t + (Port.CellsAt(rh, rc) + sy);
+                if (nt < hmax) {
+                    t = nt;
+                    rc += 1;
+                    going = 1;
+                }
+            }
+        }
+        while (tc < tncands) {
+            Port.CellsPush(kidbuf, Port.CellsAt(cands, tc));
+            tc += 1;
+        }
+        while ((si < sn) && (tok == 1)) {
+            int scell = Port.CellsAt(cellboxes, si);
+            int ses = Tabledata.TdAt(model, scell, Tabledata.TdRow());
+            if ((ses >= from) && (ses <= rc)) {
+                int soff = 0;
+                int smeasured = Fragment.FrAt(frags, Port.CellsAt(cellfrags, si), Fragment.FfBlockSize());
+                if (ses > from) {
+                    soff = BlTableSpan(rh, from, ses - from, sy) + sy;
+                }
+                if ((soff + smeasured) > hmax) {
+                    if (BlFirstMono(frags, links, facts, Port.CellsAt(cellfrags, si), soff, hmax, fcap) == 1) {
+                        tok = 0;
+                    }
+                }
+                if ((tok == 1) && ((soff + smeasured) > hmax)) {
+                    int sleft = hmax - soff;
+                    int scw = BmAt(model, scell, BmGridW());
+                    int smark = Port.CellsLen(frags) / Fragment.FrStride();
+                    int sf = BlRowItem(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, scell, scw, sleft, 0, mode, dir);
+                    int tv = BlItemBreaks(boxes, lines, facts, brk, model, frags, links, scell, sf, sleft, 0);
+                    int sbad = BlIllegalWithin(frags, brk, lines, tokens, smark, sf, Breaks.BkTypePage());
+                    if (tv == 0) {
+                        tok = 0;
+                    }
+                    // A CELL CANNOT MOVE, so laid out against a room it breaks
+                    // where nothing is legal, its last resort: a paragraph
+                    // at its top stops at a line its `orphans` or `widows`
+                    // refuse, or it breaks before its first child. That is no
+                    // legal break, and the row moves whole (`bl-illegal-within`,
+                    // which the table's parent asks of the split row anyway,
+                    // moving the whole table to the next page, D1017).
+                    if (sbad == 1) {
+                        tok = 0;
+                    }
+                    if (tv == 2) {
+                        tbroke = 1;
+                    }
+                }
+            }
+            si += 1;
+        }
+        Port.CellsDrop(frags, tmF);
+        Port.CellsDrop(links, tmL);
+        Port.CellsDrop(results, tmR);
+        Port.CellsDrop(struts, tmS);
+        BlTokUndo(tokens, tmT);
+        Port.CellsDrop(cands, 0);
+        tc = 0;
+        while (tc < tncands) {
+            Port.CellsPush(cands, Port.CellsAt(kidbuf, tcbase + tc));
+            tc += 1;
+        }
+        Port.CellsDrop(kidbuf, tcbase);
+        return tok * tbroke;
+    }
+    internal static int BlTableFreshWants(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells cands, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells tokens, Port.Cells intr, Port.Cells heights, Port.Cells cellboxes, Port.Cells cellfrags, Port.Cells rh, int box, int from, int bend, int hmax, int sy, int room, int fresh, int fcap, int mode, int dir) {
+        // D1577: whether rows `from` to `bend` of table `box`, which pass
+        // the `hmax` left for them but which a fresh page holds (`fresh`,
+        // the caller's `bl-split-fresh`), are split here: none of them says
+        // `break-inside: avoid` and their cells break there
+        // (`bl-table-breaks`).
+        if (fresh == 0) {
+            return 0;
+        }
+        if (room == Lu.LuNone()) {
+            return 0;
+        }
+        if (hmax <= 0) {
+            return 0;
+        }
+        int rp = Tabledata.TdAt(model, box, Tabledata.TdRows());
+        int r = from;
+        while (r < bend) {
+            if (BlInsideOk(brk, Port.CellsAt(model, rp + r), room, hmax, Breaks.BkTypePage()) == 0) {
+                return 0;
+            }
+            r += 1;
+        }
+        return BlTableBreaks(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, cellboxes, cellfrags, rh, from, bend, hmax, sy, fcap, mode, dir);
+    }
     internal static int BlTableSplit(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells cands, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells tokens, Port.Cells intr, Port.Cells heights, Port.Cells cellboxes, Port.Cells cellfrags, int row, int room, int inside, int mode, int dir) {
         // Lay `row`'s cells out against `room` (`bl-row-item`), each in
         // place of the one `bl-table` measured. Answers twice the tallest
@@ -12365,8 +12485,14 @@ internal static class Blocklayout {
                 int bframe = BlTableFrameOf(model, brk, box, rh, headCount, bodyEnd, nr, sy, tfirst, 0) + sy;
                 int bmax = BlRoomLess(room, bframe);
                 int bneed = BlTableSpan(rh, from, bend - from, sy);
+                int bfresh = BlSplitFresh(bneed, room, pageRoom, bframe);
+                int bgo = carry + BlSplitWants(bneed, room, pageRoom, bframe);
+                // D1577: and one a fresh page holds whose cells break here.
+                if (bgo == 0) {
+                    bgo = BlTableFreshWants(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, cellboxes, cellfrags, rh, box, from, bend, bmax, sy, room, bfresh, pageRoom - bframe, mode, dir);
+                }
                 if (room != Lu.LuNone()) {
-                    if ((carry + BlSplitWants(bneed, room, pageRoom, bframe)) >= 1) {
+                    if (bgo >= 1) {
                         if (bmax > 0) {
                             if (bneed > bmax) {
                                 BlTableSave(cellfrags, savedfrags);
@@ -12404,7 +12530,14 @@ internal static class Blocklayout {
                 if (carry == 0) {
                     int tframe = BlTableFrameOf(model, brk, box, rh, headCount, bodyEnd, nr, sy, tfirst, 0) + sy;
                     int hmax = BlRoomLess(room, tframe);
-                    if ((inside + (BlSplitWants(Port.CellsAt(rh, from), room, pageRoom, tframe) * (1 - BlTableRowMono(model, facts, frags, links, cellboxes, cellfrags, from, hmax, room, pageRoom, pageRoom - tframe)))) >= 1) {
+                    int twants = BlSplitWants(Port.CellsAt(rh, from), room, pageRoom, tframe) * (1 - BlTableRowMono(model, facts, frags, links, cellboxes, cellfrags, from, hmax, room, pageRoom, pageRoom - tframe));
+                    int tfresh = BlSplitFresh(Port.CellsAt(rh, from), room, pageRoom, tframe);
+                    int tgo = inside + twants;
+                    // D1577: and one a fresh page holds whose cells break here.
+                    if (tgo == 0) {
+                        tgo = BlTableFreshWants(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, cellboxes, cellfrags, rh, box, from, from + 1, hmax, sy, room, tfresh, pageRoom - tframe, mode, dir);
+                    }
+                    if (tgo >= 1) {
                         if ((room == Lu.LuNone()) || (hmax > 0)) {
                             int tans = BlTableSplit(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, cellboxes, cellfrags, from, hmax, inside, mode, dir);
                             splitstop = tans % 2;
@@ -12473,7 +12606,10 @@ internal static class Blocklayout {
         // B1 (D1296): AND A ROW NO PAGE HOLDS STARTS HERE, below the rows
         // that fit, rather than leaving the rest of the page empty --
         // where no forced break comes before it.
-        if (split < 0) {
+        // D1577: also after the window's first row split where it FINISHED
+        // (a continued row that ends on this page): the rows after it follow
+        // and the one the room ends in may break, as on a fresh fragment.
+        if ((split < 0) || ((splitstop == 0) && (split == from))) {
             if (room != Lu.LuNone()) {
                 if (pageRoom != Lu.LuNone()) {
                     if (stop > from) {
@@ -12484,9 +12620,21 @@ internal static class Blocklayout {
                             int tbefore = Port.CellsAt(model, rp + (stop - 1));
                             int tafter = Port.CellsAt(model, rp + stop);
                             if (BlForced(brk, box, tbefore, tafter, Breaks.BkTypePage()) == 0) {
-                                if (BlTableSpan(rh, stop, tbend - stop, sy) > (pageRoom - tframe2)) {
-                                    int toff = BlTableSpan(rh, from, stop - from, sy) + sy;
-                                    int hmax2 = room - (tframe3 + toff);
+                                int tspan = BlTableSpan(rh, stop, tbend - stop, sy);
+                                int toff = BlTableSpan(rh, from, stop - from, sy) + sy;
+                                int hmax2 = room - (tframe3 + toff);
+                                int tlate = 0;
+                                if (tspan > (pageRoom - tframe2)) {
+                                    tlate = 1;
+                                }
+                                // D1577: and one a fresh page holds whose cells break
+                                // here (`bl-table-fresh-wants`).
+                                if (tlate == 0) {
+                                    if (tspan > hmax2) {
+                                        tlate = BlTableFreshWants(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, cellboxes, cellfrags, rh, box, stop, tbend, hmax2, sy, room, 1, pageRoom - tframe2, mode, dir);
+                                    }
+                                }
+                                if (tlate == 1) {
                                     // D1350: and a band of spanned rows the same way.
                                     // D1561: not a row that begins a cell with a
                                     // picture a fresh page holds (`bl-table-row-mono`).

@@ -11999,6 +11999,132 @@
                   (cells-set cellfrags si sf)))))
           (set si (+ si 1))))
     (return (+ (* rc 2) stopped))))
+;; D1577 (B25 leftovers (33)'s rest; OWNER DECISION 2026-12-09, "break like
+;; Chrome", D1574's rule carried to TABLE rows): a row, or a band of spanned
+;; rows, a fresh page holds that passes the room left is split as D1296's
+;; row (D1350's band) no page holds where every cell crossing the room
+;; breaks legally inside it (`bl-item-breaks`) and at least one does. It
+;; moved whole (D1128's atomic rows), leaving the rest of the page blank
+;; (trow, thead, tfoot: local headless Chrome breaks). It still moves whole
+;; for `break-inside: avoid` on a row of it or a crossing cell, a picture or
+;; clipping box a cell begins with, orphans, and a forced break.
+(defn ^I32 bl-table-breaks [^:mut ^Cells frags ^:mut ^Cells links
+                            ^:mut ^Cells results ^:mut ^Cells struts
+                            ^:mut ^Cells kidbuf
+                            ^Cells boxes ^Cells kids ^Cells facts
+                            ^:mut ^Cells cands
+                            ^Cells model ^:mut ^Cells flts ^Cells brk
+                            ^Cells lines ^:mut ^Cells tokens ^Cells intr
+                            ^Cells heights ^Cells cellboxes ^Cells cellfrags
+                            ^Cells rh ^I32 from ^I32 bend ^I32 hmax ^I32 sy ^I32 fcap
+                            ^I32 mode ^I32 dir]
+  (comment "D1577: whether rows `from` to `bend` (exclusive), a fresh page")
+  (comment "holding them, break inside `hmax`: each cell placed in a row up to")
+  (comment "the one the room ends in whose measure crosses the room is laid")
+  (comment "out against what is left below its row's top (`bl-row-item`), as")
+  (comment "`bl-table-band-split` would, and asked `bl-item-breaks`; everything")
+  (comment "laid out is then dropped, `cands` set aside meanwhile, as")
+  (comment "`bl-row-breaks` does. A cell beginning with a picture that")
+  (comment "crosses the room and that a fresh page holds (`bl-first-mono`, no")
+  (comment "taller than `fcap`) cannot: the row moves whole (D1561).")
+  (let [^I32 tm-f (cells-len frags)
+        ^I32 tm-l (cells-len links)
+        ^I32 tm-r (cells-len results)
+        ^I32 tm-s (cells-len struts)
+        ^I32 tm-t (cells-len tokens)
+        ^I32 tcbase (cells-len kidbuf)
+        ^I32 tncands (cells-len cands)
+        ^:mut ^I32 rc from ^:mut ^I32 t 0 ^:mut ^I32 going 1
+        ^:mut ^I32 tok 1
+        ^:mut ^I32 tbroke 0
+        ^:mut ^I32 tc 0
+        ^:mut ^I32 si 0
+        ^I32 sn (cells-len cellboxes)]
+    (while (== going 1)
+      (do (set going 0)
+          (if (< (+ rc 1) bend)
+            (let [^I32 nt (+ t (+ (cells-at rh rc) sy))]
+              (if (< nt hmax)
+                (do (set t nt)
+                    (set rc (+ rc 1))
+                    (set going 1)))))))
+    (while (< tc tncands)
+      (do (cells-push kidbuf (cells-at cands tc))
+          (set tc (+ tc 1))))
+    (while (and (< si sn) (== tok 1))
+      (do (let [^I32 scell (cells-at cellboxes si)
+                ^I32 ses (td-at model scell (td-row))]
+            (if (and (>= ses from) (<= ses rc))
+              (let [^:mut ^I32 soff 0
+                    ^I32 smeasured (fr-at frags (cells-at cellfrags si) (ff-block-size))]
+                (if (> ses from)
+                  (set soff (+ (bl-table-span rh from (- ses from) sy) sy)))
+                (if (> (+ soff smeasured) hmax)
+                  (if (== (bl-first-mono frags links facts (cells-at cellfrags si) soff
+                                         hmax fcap)
+                          1)
+                    (set tok 0)))
+                (if (and (== tok 1) (> (+ soff smeasured) hmax))
+                  (let [^I32 sleft (- hmax soff)
+                        ^I32 scw (bm-at model scell (bm-grid-w))
+                        ^I32 smark (quot (cells-len frags) (fr-stride))
+                        ^I32 sf (bl-row-item frags links results struts kidbuf boxes kids
+                                             facts cands model flts brk lines tokens intr
+                                             heights scell scw sleft 0 mode dir)
+                        ^I32 tv (bl-item-breaks boxes lines facts brk model frags links
+                                                scell sf sleft 0)
+                        ^I32 sbad (bl-illegal-within frags brk lines tokens smark sf
+                                                     (bk-type-page))]
+                    (if (== tv 0) (set tok 0))
+                    (comment "A CELL CANNOT MOVE, so laid out against a room it breaks")
+                    (comment "where nothing is legal, its last resort: a paragraph")
+                    (comment "at its top stops at a line its `orphans` or `widows`")
+                    (comment "refuse, or it breaks before its first child. That is no")
+                    (comment "legal break, and the row moves whole (`bl-illegal-within`,")
+                    (comment "which the table's parent asks of the split row anyway,")
+                    (comment "moving the whole table to the next page, D1017).")
+                    (if (== sbad 1) (set tok 0))
+                    (if (== tv 2) (set tbroke 1)))))))
+          (set si (+ si 1))))
+    (cells-drop frags tm-f)
+    (cells-drop links tm-l)
+    (cells-drop results tm-r)
+    (cells-drop struts tm-s)
+    (bl-tok-undo tokens tm-t)
+    (cells-drop cands 0)
+    (set tc 0)
+    (while (< tc tncands)
+      (do (cells-push cands (cells-at kidbuf (+ tcbase tc)))
+          (set tc (+ tc 1))))
+    (cells-drop kidbuf tcbase)
+    (return (* tok tbroke))))
+(defn ^I32 bl-table-fresh-wants [^:mut ^Cells frags ^:mut ^Cells links
+                                 ^:mut ^Cells results ^:mut ^Cells struts
+                                 ^:mut ^Cells kidbuf
+                                 ^Cells boxes ^Cells kids ^Cells facts
+                                 ^:mut ^Cells cands
+                                 ^Cells model ^:mut ^Cells flts ^Cells brk
+                                 ^Cells lines ^:mut ^Cells tokens ^Cells intr
+                                 ^Cells heights ^Cells cellboxes ^Cells cellfrags
+                                 ^Cells rh ^I32 box ^I32 from ^I32 bend ^I32 hmax ^I32 sy
+                                 ^I32 room ^I32 fresh ^I32 fcap ^I32 mode ^I32 dir]
+  (comment "D1577: whether rows `from` to `bend` of table `box`, which pass")
+  (comment "the `hmax` left for them but which a fresh page holds (`fresh`,")
+  (comment "the caller's `bl-split-fresh`), are split here: none of them says")
+  (comment "`break-inside: avoid` and their cells break there")
+  (comment "(`bl-table-breaks`).")
+  (if (== fresh 0) (return 0))
+  (if (== room (lu-none)) (return 0))
+  (if (<= hmax 0) (return 0))
+  (let [^I32 rp (td-at model box (td-rows))
+        ^:mut ^I32 r from]
+    (while (< r bend)
+      (do (if (== (bl-inside-ok brk (cells-at model (+ rp r)) room hmax (bk-type-page)) 0)
+            (return 0))
+          (set r (+ r 1)))))
+  (return (bl-table-breaks frags links results struts kidbuf boxes kids facts cands
+                           model flts brk lines tokens intr heights cellboxes cellfrags
+                           rh from bend hmax sy fcap mode dir)))
 ;; B1 (D1296): a table row's cells as parallel flows (`bl-table`'s own).
 (defn ^I32 bl-table-split [^:mut ^Cells frags ^:mut ^Cells links
                            ^:mut ^Cells results ^:mut ^Cells struts
@@ -12360,9 +12486,18 @@
       (if (or (> bend (+ from 1)) (== carry 1))
         (let [^I32 bframe (+ (bl-table-frame-of model brk box rh head-count body-end nr sy tfirst 0) sy)
               ^I32 bmax (bl-room-less room bframe)
-              ^I32 bneed (bl-table-span rh from (- bend from) sy)]
+              ^I32 bneed (bl-table-span rh from (- bend from) sy)
+              ^I32 bfresh (bl-split-fresh bneed room page-room bframe)
+              ^:mut ^I32 bgo (+ carry (bl-split-wants bneed room page-room bframe))]
+          (comment "D1577: and one a fresh page holds whose cells break here.")
+          (if (== bgo 0)
+            (set bgo (bl-table-fresh-wants frags links results struts kidbuf boxes kids
+                                           facts cands model flts brk lines tokens intr
+                                           heights cellboxes cellfrags rh box from bend
+                                           bmax sy room bfresh (- page-room bframe)
+                                           mode dir)))
           (if (!= room (lu-none))
-            (if (>= (+ carry (bl-split-wants bneed room page-room bframe)) 1)
+            (if (>= bgo 1)
               (if (> bmax 0)
                 (if (> bneed bmax)
                   (do (bl-table-save cellfrags savedfrags)
@@ -12391,12 +12526,21 @@
       (if (== bend (+ from 1))
        (if (== carry 0)
         (let [^I32 tframe (+ (bl-table-frame-of model brk box rh head-count body-end nr sy tfirst 0) sy)
-              ^I32 hmax (bl-room-less room tframe)]
-          (if (>= (+ inside (* (bl-split-wants (cells-at rh from) room page-room tframe)
-                               (- 1 (bl-table-row-mono model facts frags links cellboxes
-                                                       cellfrags from hmax room page-room
-                                                       (- page-room tframe)))))
-                  1)
+              ^I32 hmax (bl-room-less room tframe)
+              ^I32 twants (* (bl-split-wants (cells-at rh from) room page-room tframe)
+                             (- 1 (bl-table-row-mono model facts frags links cellboxes
+                                                     cellfrags from hmax room page-room
+                                                     (- page-room tframe))))
+              ^I32 tfresh (bl-split-fresh (cells-at rh from) room page-room tframe)
+              ^:mut ^I32 tgo (+ inside twants)]
+          (comment "D1577: and one a fresh page holds whose cells break here.")
+          (if (== tgo 0)
+            (set tgo (bl-table-fresh-wants frags links results struts kidbuf boxes kids
+                                           facts cands model flts brk lines tokens intr
+                                           heights cellboxes cellfrags rh box from
+                                           (+ from 1) hmax sy room tfresh
+                                           (- page-room tframe) mode dir)))
+          (if (>= tgo 1)
             (if (or (== room (lu-none)) (> hmax 0))
               (do
                 (let [^I32 tans (bl-table-split frags links results struts kidbuf boxes
@@ -12457,7 +12601,10 @@
     (comment "B1 (D1296): AND A ROW NO PAGE HOLDS STARTS HERE, below the rows")
     (comment "that fit, rather than leaving the rest of the page empty --")
     (comment "where no forced break comes before it.")
-    (if (< split 0)
+    (comment "D1577: also after the window's first row split where it FINISHED")
+    (comment "(a continued row that ends on this page): the rows after it follow")
+    (comment "and the one the room ends in may break, as on a fresh fragment.")
+    (if (or (< split 0) (and (== splitstop 0) (== split from)))
       (if (!= room (lu-none))
         (if (!= page-room (lu-none))
           (if (> stop from)
@@ -12468,9 +12615,23 @@
                     ^I32 tbefore (cells-at model (+ rp (- stop 1)))
                     ^I32 tafter (cells-at model (+ rp stop))]
                 (if (== (bl-forced brk box tbefore tafter (bk-type-page)) 0)
-                  (if (> (bl-table-span rh stop (- tbend stop) sy) (- page-room tframe2))
-                    (let [^I32 toff (+ (bl-table-span rh from (- stop from) sy) sy)
-                          ^I32 hmax2 (- room (+ tframe3 toff))]
+                  (let [^I32 tspan (bl-table-span rh stop (- tbend stop) sy)
+                        ^I32 toff (+ (bl-table-span rh from (- stop from) sy) sy)
+                        ^I32 hmax2 (- room (+ tframe3 toff))
+                        ^:mut ^I32 tlate 0]
+                   (if (> tspan (- page-room tframe2)) (set tlate 1))
+                   (comment "D1577: and one a fresh page holds whose cells break")
+                   (comment "here (`bl-table-fresh-wants`).")
+                   (if (== tlate 0)
+                     (if (> tspan hmax2)
+                       (set tlate (bl-table-fresh-wants frags links results struts kidbuf
+                                                        boxes kids facts cands model flts
+                                                        brk lines tokens intr heights
+                                                        cellboxes cellfrags rh box stop
+                                                        tbend hmax2 sy room 1
+                                                        (- page-room tframe2) mode dir))))
+                   (if (== tlate 1)
+                    (do
                       (comment "D1350: and a band of spanned rows the same way.")
                       (comment "D1561: not a row that begins a cell with a")
                       (comment "picture a fresh page holds (`bl-table-row-mono`).")
@@ -12509,7 +12670,7 @@
                                   (set split trc)
                                   (set zlo stop)
                                   (set zhi trc)
-                                  (set stop (+ trc 1)))))))))))))))))
+                                  (set stop (+ trc 1))))))))))))))))))
     (set r 0)
     (while (< r nr)
       (do

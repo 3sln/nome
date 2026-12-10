@@ -1,0 +1,26 @@
+Inventory run 48508352552 (main c612b429 vs this tree, 19 of 1,833 inputs changed): each changed input's pages before -> after, words lost/duplicated (pdftotext, whole document) and whether every such word is a word of the input's repeated table header:
+test/background/css-backgrounds-3.html: pages 69 -> 68; lost 11 dup 0 words; all header words: yes
+test/background/css-images-3.html: pages 41 -> 41; lost 0 dup 13 words; all header words: yes
+test/bookmark/css-content-3.html: pages 37 -> 36; lost 0 dup 0 words; all header words: yes
+test/boxtree/css-display-3.html: pages 44 -> 44; lost 0 dup 14 words; all header words: yes
+test/breaks/css-break-3.html: pages 29 -> 29; lost 0 dup 0 words; all header words: yes
+test/clip/css-masking-1.html: pages 64 -> 62; lost 14 dup 0 words; all header words: yes
+test/clip/css-shapes-1.html: pages 48 -> 48; lost 0 dup 0 words; all header words: yes
+test/clip/filter-effects-1.html: pages 149 -> 145; lost 0 dup 0 words; all header words: yes
+test/counters/css-lists-3.html: pages 38 -> 37; lost 0 dup 15 words; all header words: yes
+test/flex/css-flexbox-1.html: pages 119 -> 119; lost 0 dup 0 words; all header words: yes
+test/grid/css-grid-2.html: pages 99 -> 99; lost 14 dup 0 words; all header words: yes
+test/logical/css-logical-1.html: pages 33 -> 33; lost 0 dup 0 words; all header words: yes
+test/multicol/css-multicol-1.html: pages 36 -> 36; lost 0 dup 0 words; all header words: yes
+test/paint/css-position-3.html: pages 39 -> 39; lost 0 dup 8 words; all header words: yes
+test/transform/css-transforms-1.html: pages 44 -> 44; lost 0 dup 0 words; all header words: yes
+test/transform/css-transforms-2.html: pages 46 -> 46; lost 0 dup 0 words; all header words: yes
+test/wm/css-writing-modes-4.html: pages 64 -> 64; lost 2 dup 22 words; all header words: yes
+test/wspace/css-text-3.html: pages 71 -> 71; lost 0 dup 0 words; all header words: yes
+test/xref/css-content-3.html: pages 37 -> 36; lost 0 dup 0 words; all header words: yes
+
+Perf (Go probe Render, CPU s, 5 interleaved runs; tab = 400 table rows of text on 400x200px pages, 312 -> 223 pages):
+book12 base .71 .71 .73 .72 .72
+book12 cur .72 .73 .71 .72 .72
+tab base 4.58 4.58 4.60 4.57 4.73
+tab cur 3.41 3.42 3.42 3.50 3.34
