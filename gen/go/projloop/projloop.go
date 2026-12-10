@@ -1817,8 +1817,22 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	// block's (D883), after the text pass's percentage paddings.
 	// D1457: a percentage under a stretched flex item is kept, and
 	// resolved against the item's laid-out size (`rd-stretch-pcts`).
+	// D1583: a size the text pass wrote is no definite one for a
+	// percentage still kept (`rd-unwritten-hide`).
+	var hidden *port.Cells = port.NewCells()
+	round.RdUnwrittenHide(model, boxes, kids, auto, hidden)
 	blocklayout.BmResolveBlocksKeep(model, facts, boxes, kids, broot, firstRoom)
-	round.RdStretchPcts(model, facts, boxes, kids, brk, lines, intr, heights, broot, inline, mode, dir)
+	round.RdUnwrittenShow(model, hidden)
+	// D1583: AND AN ATOMIC INLINE's height resolved there is its
+	// line's: the text pass measures the lines again (`rd-stretch-atomic`;
+	// an empty inline-block of `height: 50%` was 0 tall and not drawn).
+	var satomic *port.Cells = port.NewCells()
+	round.RdStretchAtomic(model, boxes, satomic)
+	if (round.RdStretchPcts(model, facts, boxes, kids, brk, lines, intr, heights, broot, inline, mode, dir) > 0) && (round.RdStretchWritten(model, auto, satomic) > 0) {
+		pjClearText(lines, heights, texts, runs, uni, atomics)
+		textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1)
+		intrinsic.InFillC(boxes, kids, facts, model, intr, t, rows, broot)
+	}
 	var pfBase int32 = port.CellsLen(brk) + 2
 	var pageFloats int32 = layoutbreak.LbPageFloats(boxes, nodes, t, rows, sizes, root, vw, vh, brk)
 	var captionPages int32 = layoutbreak.LbCaptionPages(boxes, kids, t, rows, brk)

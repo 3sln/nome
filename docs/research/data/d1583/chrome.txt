@@ -1,0 +1,76 @@
+D1583/D1584 (B25 leftovers (42), (6); (21), (24) and (18) re-checked): local headless Chrome 158 (print to PDF) beside nome at main bbfab10f (base) and with D1583/D1584 (cur), Go host driver (`--stage=render`), each PDF rasterised by Poppler 26.08 at 96 dpi; per page the bounding box (CSS px x,y,w,h) and pixel count of each exact colour (B blue, L lime, G green, R red, Y yellow, K black, O orange) and X of every non-white pixel (boxes.py). Fixtures in fixtures/; they name Tinos-Regular.ttf / Cousine-Regular.ttf beside them (copy host/go/resources/fonts/ there to rerun) so Chrome draws nome's default faces.
+
+`ch` WIDTHS (fixtures/chrome-ch-widths.html, getBoundingClientRect widths of 16ch boxes at 32px; T Tinos, C Cousine):
+  Chrome: a (T vertical-rl upright) 576 = 16 x 36; b (mixed) 256; c (sideways) 256; d (C vertical-lr upright) 592 = 16 x 37; e (horizontal + upright) 256; f (sideways-rl + upright) 256; gi (horizontal child of upright vertical) 256; hi (inheriting child) 576; k (16rch, horizontal root) 128; m (calc(8ch + 8ch)) 576; pi (font-size: 1ch under upright vertical, width 1em) 36; q (10ex upright) 146.875 (the x-height, unchanged).
+  So Chrome measures `ch` along the inline axis exactly where nome now does (the D1583 engine rows pin the same cases); its per-glyph advance is round(ascent) + round(descent) in px (29 + 7 = 36 for Tinos, 27 + 10 = 37 for Cousine) where nome's is the unrounded ascender less descender (35.44px, 36.25px) -- the advance its text pass stacks upright glyphs by, so 5ch is five upright zeros (WPT ch-units-vrl-004 passes). Not downgraded to Chrome's rounding.
+
+SUMMARY
+  chvrl, chtab: (42) FIXED -- the blue 5ch box and its five upright zeros square (111x111; Chrome 110x110 from its rounding); the table column group and cell 5ch square.
+  pct, pcttext, pctflextop: (6) FIXED -- the same colour runs as Chrome.
+  pctflex: (6)'s sizes FIXED (lime 30x45 under red 15, yellow 30x30, as Chrome); the boxes' vertical places differ by the inline flex container's baseline, which differs the same way with a definite item (pctflexdef, base = cur): logged as B25 leftovers (45).
+  pctprobe: the yellow inline-block after a block sibling (so in an anonymous block) not drawn, base = cur; Chrome 20x50: logged as (46). Its lime (no sibling) and orange (definite block) agree with Chrome.
+  pctauto: control (an `auto`-height block's inline-block percentage stays auto), the same as Chrome, base = cur.
+  vib: (21) FOUND RIGHT at main (D1449): empty, margin-shifted and clipping inline-blocks and a picture on a vertical line the same as Chrome; dropped.
+  swslice, vrslice: a sliced `sideways-rl` root painted as Chrome, the same as `vertical-rl`; swlink, vrlink: its link rectangles equal vertical-rl's (/Rect 104.0 123 121.0 150 and 29.0 123 46.0 150 on page one, the c link on page two, in both): (24)'s `sideways-rl` half FOUND RIGHT, its bleed half kept. (Their glyph boxes X differ from Chrome's by the monospace face only.)
+  orth: (18) unchanged (48x20 where Chrome 20x48): parked with a sized note.
+
+chvrl.html
+  chrome  2 p0 [B0,0,110,110#12100 L0,168,110,110#12100 O0,114,50,50#2500 X0,0,110,278#26700] p1 [X0,0,50,50#2500 Y0,0,50,50#2500]
+  base    1 p0 [B0,0,50,111#5550 L0,169,50,50#2500 O0,115,50,50#2500 X0,0,50,273#13050 Y0,223,50,50#2500]
+  cur     2 p0 [B0,0,111,111#12321 L0,169,111,111#12321 O0,115,50,50#2500 X0,0,111,280#27142] p1 [X0,0,50,50#2500 Y0,0,50,50#2500]
+chtab.html
+  chrome  1 p0 [G0,0,110,110#12100 X0,0,110,110#12100]
+  base    1 p0 [G0,0,50,50#2500 X0,0,50,50#2500]
+  cur     1 p0 [G0,0,111,111#12321 X0,0,111,111#12321]
+pct.html
+  chrome  1 p0 [B0,0,50,100#5000 G150,0,20,50#1000 R100,0,50,60#3000 X0,0,170,100#11500 Y50,0,50,50#2500]
+  base    1 p0 [B0,0,50,100#5000 R100,0,50,60#3000 X0,0,150,100#10500 Y50,0,50,50#2500]
+  cur     1 p0 [B0,0,50,100#5000 G150,0,20,50#1000 R100,0,50,60#3000 X0,0,170,100#11500 Y50,0,50,50#2500]
+pcttext.html
+  chrome  1 p0 [B0,0,50,100#4999 L50,0,20,50#1000 X0,0,83,100#6403 Y73,0,10,40#400]
+  base    1 p0 [B0,0,50,100#5000 L50,0,20,5#100 X0,0,83,100#5190 Y73,0,10,4#40]
+  cur     1 p0 [B0,0,50,100#5000 L50,0,20,50#1000 X0,0,83,100#6403 Y73,0,10,40#400]
+pctflex.html
+  chrome  1 p0 [B0,0,50,120#6000 L50,30,30,45#1350 R50,15,30,15#450 X0,0,110,120#8700 Y80,0,30,30#900]
+  base    1 p0 [B0,0,50,120#6000 L50,16,30,7#210 R50,14,30,2#60 X0,0,80,120#6270]
+  cur     1 p0 [B0,0,50,120#6000 L50,15,30,45#1350 R50,0,30,15#450 X0,0,110,120#8700 Y80,30,30,30#900]
+pctflexdef.html
+  chrome  1 p0 [B0,0,50,120#6000 L50,30,30,45#1350 R50,15,30,15#450 X0,0,110,120#8700 Y80,0,30,30#900]
+  base    1 p0 [B0,0,50,120#6000 L50,15,30,45#1350 R50,0,30,15#450 X0,0,110,120#8700 Y80,30,30,30#900]
+  cur     1 p0 [B0,0,50,120#6000 L50,15,30,45#1350 R50,0,30,15#450 X0,0,110,120#8700 Y80,30,30,30#900]
+pctflextop.html
+  chrome  1 p0 [B0,0,50,120#6000 L50,15,30,45#1350 R50,0,30,15#450 X0,0,110,120#8700 Y80,0,30,30#900]
+  base    1 p0 [B0,0,50,120#6000 L50,2,30,7#210 R50,0,30,2#60 X0,0,80,120#6270]
+  cur     1 p0 [B0,0,50,120#6000 L50,15,30,45#1350 R50,0,30,15#450 X0,0,110,120#8700 Y80,0,30,30#900]
+pctprobe.html
+  chrome  1 p0 [B0,0,50,100#5000 L50,0,20,50#1000 O0,100,20,40#800 R100,0,50,30#1500 X0,0,150,140#9300 Y100,30,20,50#1000]
+  base    1 p0 [B0,0,50,100#5000 L50,0,20,50#1000 O0,100,20,40#800 R100,0,50,30#1500 X0,0,150,140#8300]
+  cur     1 p0 [B0,0,50,100#5000 L50,0,20,50#1000 O0,100,20,40#800 R100,0,50,30#1500 X0,0,150,140#8300]
+pctauto.html
+  chrome  1 p0 [B0,40,200,40#7222 K1,14,67,58#106 O20,40,20,30#600 X0,0,200,80#8778 Y20,0,20,30#600]
+  base    1 p0 [B0,40,200,40#7222 K1,15,68,58#106 O20,40,20,30#600 X0,0,200,80#8778 Y20,0,20,30#600]
+  cur     1 p0 [B0,40,200,40#7222 K1,15,68,58#106 O20,40,20,30#600 X0,0,200,80#8778 Y20,0,20,30#600]
+vib.html
+  chrome  1 p0 [B275,38,10,10#100 L279,86,6,10#60 R275,96,10,10#100 X275,38,10,78#360 Y275,106,10,10#100]
+  base    1 p0 [B275,38,10,10#100 L279,86,6,10#60 R275,96,10,10#100 X275,38,10,78#360 Y275,106,10,10#100]
+  cur     1 p0 [B275,38,10,10#100 L279,86,6,10#60 R275,96,10,10#100 X275,38,10,78#360 Y275,106,10,10#100]
+swslice.html
+  chrome  2 p0 [B100,0,100,100#10000 L0,0,100,100#10000 X0,0,200,100#20000] p1 [X100,0,100,100#10000 Y100,0,100,100#10000]
+  base    2 p0 [B100,0,100,100#10000 L0,0,100,100#10000 X0,0,200,100#20000] p1 [X100,0,100,100#10000 Y100,0,100,100#10000]
+  cur     2 p0 [B100,0,100,100#10000 L0,0,100,100#10000 X0,0,200,100#20000] p1 [X100,0,100,100#10000 Y100,0,100,100#10000]
+vrslice.html
+  chrome  2 p0 [B100,0,100,100#10000 L0,0,100,100#10000 X0,0,200,100#20000] p1 [X100,0,100,100#10000 Y100,0,100,100#10000]
+  base    2 p0 [B100,0,100,100#10000 L0,0,100,100#10000 X0,0,200,100#20000] p1 [X100,0,100,100#10000 Y100,0,100,100#10000]
+  cur     2 p0 [B100,0,100,100#10000 L0,0,100,100#10000 X0,0,200,100#20000] p1 [X100,0,100,100#10000 Y100,0,100,100#10000]
+orth.html
+  chrome  1 p0 [K2,1,88,47#173 X1,0,90,49#1326 Y36,0,20,48#588]
+  base    1 p0 [K2,1,116,14#135 X1,0,118,20#1313 Y36,0,48,20#613]
+  cur     1 p0 [K2,1,116,14#135 X1,0,118,20#1313 Y36,0,48,20#613]
+swlink.html
+  chrome  2 p0 [X40,0,114,36#723] p1 [X140,0,14,36#261]
+  base    2 p0 [X39,0,117,36#618] p1 [X139,0,17,36#240]
+  cur     2 p0 [X39,0,117,36#618] p1 [X139,0,17,36#240]
+vrlink.html
+  chrome  2 p0 [X37,0,117,36#723] p1 [X137,0,17,36#261]
+  base    2 p0 [X39,0,117,36#618] p1 [X139,0,17,36#240]
+  cur     2 p0 [X39,0,117,36#618] p1 [X139,0,17,36#240]

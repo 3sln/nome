@@ -1679,8 +1679,22 @@ internal static class Projloop {
         // block's (D883), after the text pass's percentage paddings.
         // D1457: a percentage under a stretched flex item is kept, and
         // resolved against the item's laid-out size (`rd-stretch-pcts`).
+        // D1583: a size the text pass wrote is no definite one for a
+        // percentage still kept (`rd-unwritten-hide`).
+        Port.Cells hidden = Port.NewCells();
+        Round.RdUnwrittenHide(model, boxes, kids, auto, hidden);
         Blocklayout.BmResolveBlocksKeep(model, facts, boxes, kids, broot, firstRoom);
-        Round.RdStretchPcts(model, facts, boxes, kids, brk, lines, intr, heights, broot, inline, mode, dir);
+        Round.RdUnwrittenShow(model, hidden);
+        // D1583: AND AN ATOMIC INLINE's height resolved there is its
+        // line's: the text pass measures the lines again (`rd-stretch-atomic`;
+        // an empty inline-block of `height: 50%` was 0 tall and not drawn).
+        Port.Cells satomic = Port.NewCells();
+        Round.RdStretchAtomic(model, boxes, satomic);
+        if ((Round.RdStretchPcts(model, facts, boxes, kids, brk, lines, intr, heights, broot, inline, mode, dir) > 0) && (Round.RdStretchWritten(model, auto, satomic) > 0)) {
+            PjClearText(lines, heights, texts, runs, uni, atomics);
+            Textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1);
+            Intrinsic.InFillC(boxes, kids, facts, model, intr, t, rows, broot);
+        }
         int pfBase = Port.CellsLen(brk) + 2;
         int pageFloats = Layoutbreak.LbPageFloats(boxes, nodes, t, rows, sizes, root, vw, vh, brk);
         int captionPages = Layoutbreak.LbCaptionPages(boxes, kids, t, rows, brk);

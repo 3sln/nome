@@ -8,6 +8,8 @@ use crate::nome::metrics::*;
 use crate::nome::textfaces::*;
 use crate::nome::usedlen::*;
 use crate::nome::usedtext::*;
+use crate::nome::vertical::*;
+use crate::nome::wm::*;
 
 pub(crate) fn uf_unit_text(t: &[u8], rows: &mut crate::port::Cells, i: i32) -> i32 {
     // Whether the answer at row `i` spells `ch` or `ex`, any case.
@@ -80,9 +82,37 @@ pub(crate) fn uf_mark(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate
     }
     return 1;
 }
+pub fn uf_upright(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
+    // D1583: 1 when node `el` sets an upright `0`: its own computed
+    // `writing-mode` is `vertical-rl` or `vertical-lr` and its
+    // `text-orientation` is `upright`. `mixed` sets a `0` sideways
+    // (UAX #50 R), `sideways-rl`/`-lr` lay every character down, and a
+    // horizontal mode ignores `text-orientation` (css-writing-modes-4
+    // 5.1) -- all of them the horizontal advance.
+    let mode: i32 = ut_writing_mode(t, rows, el);
+    if (mode != wm_vertical_rl()) && (mode != wm_vertical_lr()) {
+        return 0;
+    }
+    if ut_text_orientation(t, rows, el) == wm_upright() {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn uf_zero_advance(t: &[u8], rows: &mut crate::port::Cells, el: i32, b: &[u8], zero: i32) -> i32 {
+    // D1583: the advance of `0` MEASURED ALONG THE INLINE AXIS
+    // (css-values-4 6.1.1, `ch`): the vertical advance an upright `0`
+    // stacks by (`vt-advance`, the one the text pass sets it with) in
+    // upright vertical text, else its horizontal advance. Until D1583
+    // always the horizontal one, so `5ch` in upright text was not five
+    // zeros tall (WPT ch-units-vrl-004).
+    if uf_upright(t, rows, el) == 1 {
+        return vt_advance(b, zero);
+    }
+    return advance(b, zero);
+}
 pub fn uf_metrics(faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, from: i32, mut um: &mut crate::port::Cells) -> i32 {
     // `um`, `ul-um-stride` cells a node -- the primary face's em
-    // square, `sxHeight` and the advance of U+0030 -- for every node a
+    // square, `sxHeight` and the advance of U+0030 along its inline axis (D1583) -- for every node a
     // length of the nodes from `from` on measures `ch` or `ex` in.
     // Every other row is zeroes, and `um` stops after the last node
     // asked: a document that never writes `ch` or `ex` gets an EMPTY
@@ -169,7 +199,7 @@ pub fn uf_metrics(faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells,
                     crate::port::cells_set(um, at + 3, hhea_ascender(b));
                     crate::port::cells_set(um, at + 4, 0 - hhea_descender(b));
                     if zero > 0 {
-                        crate::port::cells_set(um, at + 2, advance(b, zero));
+                        crate::port::cells_set(um, at + 2, uf_zero_advance(t, rows, w, b, zero));
                     }
                     asked += 1;
                 }

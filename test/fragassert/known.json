@@ -11,8 +11,8 @@
    "reason": "A table wider than the page area: its right-hand cells lie wholly past the page box, which clips them (CSS 2.1 13.2.3, decided in D1298; bb textcomplete lists the same clipped words). D1464: HTML's UA `body { margin: 8px }` starts this content 8px further right in a 16px narrower page area, so a wide table or <pre> reaches further past its auto-sized wrapper and the page box, and page breaks move. D1577: a table row a fresh page holds now breaks at the page end (owner decision, \"break like Chrome\"), so a wide table's row split over two pages has its clipped right-hand cells on both; the count moves with where the rows break. D1579: bold text is Tinos Bold, wider than the emboldened Tinos Regular it was, so the counts moved with the text widths."
   },
   "outside-parent": {
-   "count": 10,
-   "reason": "content wider than its auto-sized container (a wide table, pre, image or calc() margin) overflows it, overflow: visible (CSS 2.1 11.1). D1464: HTML's UA `body { margin: 8px }` starts this content 8px further right in a 16px narrower page area, so a wide table or <pre> reaches further past its auto-sized wrapper and the page box, and page breaks move."
+   "count": 9,
+   "reason": "content wider than its auto-sized container (a wide table, pre, image or calc() margin) overflows it, overflow: visible (CSS 2.1 11.1). D1464: HTML's UA `body { margin: 8px }` starts this content 8px further right in a 16px narrower page area, so a wide table or <pre> reaches further past its auto-sized wrapper and the page box, and page breaks move. D1583: already 9 at main bbfab10f (measured there; its PDF is byte-identical with D1583/D1584), tightened by hand."
   }
  },
  "test/background/css-images-3.html": {

@@ -12,6 +12,8 @@ import (
 	"nome/textfaces"
 	"nome/usedlen"
 	"nome/usedtext"
+	"nome/vertical"
+	"nome/wm"
 )
 
 func ufUnitText(t []byte, rows *port.Cells, i int32) int32 {
@@ -89,9 +91,39 @@ func ufMark(t []byte, rows *port.Cells, nodes *port.Cells, el int32, slot int32,
 	return 1
 }
 
+func UfUpright(t []byte, rows *port.Cells, el int32) int32 {
+	// D1583: 1 when node `el` sets an upright `0`: its own computed
+	// `writing-mode` is `vertical-rl` or `vertical-lr` and its
+	// `text-orientation` is `upright`. `mixed` sets a `0` sideways
+	// (UAX #50 R), `sideways-rl`/`-lr` lay every character down, and a
+	// horizontal mode ignores `text-orientation` (css-writing-modes-4
+	// 5.1) -- all of them the horizontal advance.
+	var mode int32 = usedtext.UtWritingMode(t, rows, el)
+	if (mode != wm.WmVerticalRl()) && (mode != wm.WmVerticalLr()) {
+		return 0
+	}
+	if usedtext.UtTextOrientation(t, rows, el) == wm.WmUpright() {
+		return 1
+	}
+	return 0
+}
+
+func ufZeroAdvance(t []byte, rows *port.Cells, el int32, b []byte, zero int32) int32 {
+	// D1583: the advance of `0` MEASURED ALONG THE INLINE AXIS
+	// (css-values-4 6.1.1, `ch`): the vertical advance an upright `0`
+	// stacks by (`vt-advance`, the one the text pass sets it with) in
+	// upright vertical text, else its horizontal advance. Until D1583
+	// always the horizontal one, so `5ch` in upright text was not five
+	// zeros tall (WPT ch-units-vrl-004).
+	if UfUpright(t, rows, el) == 1 {
+		return vertical.VtAdvance(b, zero)
+	}
+	return metrics.Advance(b, zero)
+}
+
 func UfMetrics(faces [][]byte, fdesc []byte, fspan *port.Cells, t []byte, rows *port.Cells, nodes *port.Cells, from int32, um *port.Cells) int32 {
 	// `um`, `ul-um-stride` cells a node -- the primary face's em
-	// square, `sxHeight` and the advance of U+0030 -- for every node a
+	// square, `sxHeight` and the advance of U+0030 along its inline axis (D1583) -- for every node a
 	// length of the nodes from `from` on measures `ch` or `ex` in.
 	// Every other row is zeroes, and `um` stops after the last node
 	// asked: a document that never writes `ch` or `ex` gets an EMPTY
@@ -178,7 +210,7 @@ func UfMetrics(faces [][]byte, fdesc []byte, fspan *port.Cells, t []byte, rows *
 					port.CellsSet(um, at+3, metrics.HheaAscender(b))
 					port.CellsSet(um, at+4, 0-metrics.HheaDescender(b))
 					if zero > 0 {
-						port.CellsSet(um, at+2, metrics.Advance(b, zero))
+						port.CellsSet(um, at+2, ufZeroAdvance(t, rows, w, b, zero))
 					}
 					asked += 1
 				}

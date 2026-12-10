@@ -36,7 +36,7 @@ The counts below derive from committed expectations, not a new WPT run.
 | css-text | 15 / 17 | 0 |
 | css-values | 1 / 2 | 0 |
 | css-will-change | 28 / 38 | 0 |
-| css-writing-modes | 8 / 14 | 0 |
+| css-writing-modes | 9 / 14 | 0 |
 | mathml | 10 / 16 | 0 |
 | svg | 1 / 2 | 0 |
 

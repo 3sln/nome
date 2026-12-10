@@ -452,6 +452,27 @@ func main() {
         check("unit metrics: font-size in ch is the parent's",red(`#p{font:32px monospace}#r{font-family:serif;font-size:2ch;width:1em}`,`<div id=p>`+box+`</div>`),"0:2458")
         check("unit metrics: a percentage sum keeps the font's ch",red(`#r{font:32px monospace;width:calc(50% + 2ch)}`,box),"0:28058")
         check("unit metrics: a late branch keeps the font's ch",red(`#r{font:32px monospace;width:10px;margin-left:max(1%,4ch)}`,box),"4916:640")
+        // D1583: css-values-4 6.1.1 measures `ch` ALONG THE INLINE AXIS -- in
+        // a vertical writing mode under `text-orientation: upright`, the
+        // VERTICAL advance the upright `0`s stack by (`vt-advance`: `vmtx`,
+        // else ascender minus descender; Tinos 1825+443 = 2268, Cousine
+        // 1705+615 = 2320 units of 2048, so at 32px a ch is 2268 / 2320 LU).
+        // `mixed` sets `0` sideways, `sideways`/`sideways-*` lay it down and
+        // a horizontal element ignores `text-orientation`: the horizontal
+        // advance. The element's own computed modes, as Chrome (which rounds
+        // the ascent and descent to whole px: 36px and 37px).
+        vup:=`writing-mode:vertical-rl;text-orientation:upright`
+        check("D1583: ch in upright vertical text is the vertical advance of 0",red(`#r{font:32px serif;`+vup+`;width:16ch}`,box),"0:36288")
+        check("D1583: and in vertical-lr, in the monospace face",red(`#r{font:32px monospace;writing-mode:vertical-lr;text-orientation:upright;width:16ch}`,box),"0:37120")
+        check("D1583: a calc() of ch keeps the vertical advance",red(`#r{font:32px serif;`+vup+`;width:calc(8ch + 8ch)}`,box),"0:36288")
+        check("D1583: an element inheriting upright vertical text measures it too",red(`#p{font:32px serif;`+vup+`}#r{width:16ch}`,`<div id=p>`+box+`</div>`),"0:36288")
+        check("D1583: font-size in ch is the parent's vertical advance",red(`#p{font:32px serif;`+vup+`}#r{writing-mode:horizontal-tb;font-size:1ch;width:16em}`,`<div id=p>`+box+`</div>`),"0:36288")
+        check("D1583: mixed sets 0 sideways, the horizontal advance",red(`#r{font:32px serif;writing-mode:vertical-rl;width:16ch}`,box),"0:16384")
+        check("D1583: sideways text the horizontal advance",red(`#r{font:32px serif;writing-mode:vertical-rl;text-orientation:sideways;width:16ch}`,box),"0:16384")
+        check("D1583: sideways-rl ignores upright",red(`#r{font:32px serif;writing-mode:sideways-rl;text-orientation:upright;width:16ch}`,box),"0:16384")
+        check("D1583: horizontal text ignores upright",red(`#r{font:32px serif;text-orientation:upright;width:16ch}`,box),"0:16384")
+        check("D1583: a horizontal child of upright vertical text the horizontal advance",red(`#p{font:32px serif;`+vup+`}#r{writing-mode:horizontal-tb;width:16ch}`,`<div id=p>`+box+`</div>`),"0:16384")
+        check("D1583: ex stays the x-height in upright vertical text",red(`#r{font:32px serif;`+vup+`;width:10ex}`,box),"0:9400")
         // D1476: a line's ascent and descent are its face's, each scaled to
         // the font size and rounded to the NEAREST LayoutUnit (SPEC 7 rule
         // 4, `lu-scale`) -- not floored, and not rounded up. Ahem's 0.8em at
@@ -4004,6 +4025,24 @@ func main() {
         check("D1457 select: and without the widget",sel("appearance:none;padding-right:10px"),"p0 [0,42,3043,1152]")
         check("D1457 select: (control) a list box",one(`<select size=2 style="background:blue"><option>Name</option><option>B</option></select>`),"p0 [0,0,2531,2034]")
         check("D1457 select: (control) a sized one",sel("width:100px"),"p0 [0,42,6400,1152]")
+        // D1584 (B25 leftovers (6)): AN ATOMIC INLINE's percentage height in
+        // the stretched item is of the item's used size too (css-flexbox-1
+        // 9.4 step 11; CSS 2.1 10.1 makes the item its containing block), and
+        // its line is measured again at that height. An empty inline-block
+        // was not drawn (the text pass measured it `auto`, 0); one holding a
+        // line resolved against that line (the item's height the text pass
+        // wrote), 10px for Chrome's 100px. Beside the 200px item: 50% is
+        // 100px, 25% 50px; vertical-align: top keeps the font out of it.
+        ib:=func(style, inner string) string {return `<div style="display:inline-block;vertical-align:top;`+style+`">`+inner+`</div>`}
+        check("D1584 stretched atomic: an empty inline-block's 50%",row(`<div style="width:50px">`+ib(`width:20px;height:50%;background:blue`,``)+`</div>`),"p0 [0,0,1280,6400]")
+        check("D1584 stretched atomic: one holding a line",row(`<div style="width:50px">`+ib(`width:20px;height:50%;background:blue`,`x`)+`</div>`),"p0 [0,0,1280,6400]")
+        check("D1584 stretched atomic: an inline flex container",row(`<div style="width:50px"><div style="display:inline-flex;vertical-align:top;width:30px;height:50%;background:blue"></div></div>`),"p0 [0,0,1920,6400]")
+        check("D1584 stretched atomic: an inline grid container's 25%",row(`<div style="width:50px"><div style="display:inline-grid;vertical-align:top;width:30px;height:25%;background:blue"></div></div>`),"p0 [0,0,1920,3200]")
+        check("D1584 stretched atomic: two on one line",row(`<div style="width:50px">`+ib(`width:20px;height:50%;background:blue`,``)+ib(`width:20px;height:25%;background:blue`,``)+`</div>`),"p0 [0,0,1280,6400 1280,0,1280,3200]")
+        check("D1584 stretched atomic: its own child's percentage of it",row(`<div style="width:50px">`+ib(`width:20px;height:50%`,`<div style="height:50%;background:blue"></div>`)+`</div>`),"p0 [0,0,1280,3200]")
+        check("D1584 stretched atomic: the next line starts below it",row(`<div style="width:50px">`+ib(`width:20px;height:50%`,``)+`<br>`+ib(`width:10px;height:10px;background:blue`,``)+`</div>`),"p0 [0,6400,640,640]")
+        check("D1584 stretched atomic: (control) a definite item's, as before",one(`<div style="display:flex"><div style="width:50px;height:200px">`+ib(`width:20px;height:50%;background:blue`,``)+`</div></div>`),"p0 [0,0,1280,6400]")
+        check("D1584 stretched atomic: (control) a flex-start item's stays auto",row(`<div style="width:50px;align-self:flex-start">`+ib(`width:20px;height:50%`,``)+`<br>`+ib(`width:10px;height:10px;background:blue`,``)+`</div>`),"p0 [0,1135,640,640]")
     }
     {
         e:=mustNome(nomeapi.New(nomeapi.NewConfig()))

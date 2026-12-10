@@ -1,0 +1,8 @@
+D1583/D1584 inventory: kin/scripts/remote-gates --inventory --base main --pdfs (run 48532893201), main bbfab10f against this tree; inventory-summary.json beside this file.
+1,833 inputs (14,664 renders), 1,831 byte-identical, the four hosts agree on every PDF, none unbalanced (qbalance). VERDICT PASS.
+
+Every byte change, classified:
+  test/wpt/css/css-writing-modes/ch-units-vrl-004.html            D1583, intended: its `colgroup`/`td` and blue div measure `5ch` under `writing-mode: vertical-rl; text-orientation: upright`, now the vertical advance of `0` (Tinos 2268/2048 em, 22.15px at 20px) where it was the horizontal one (10px): the green and blue boxes are 110.7px squares, the blue one's five upright zeros as tall as it is wide. WPT now PASS (expectation flipped from fail).
+  test/wpt/css/css-writing-modes/reference/ch-units-vrl-001-ref.html  D1583, intended: its green and blue divs are `5ch` by `5ch` in upright vertical text, the same 110.7px squares (the orange horizontal one unchanged, 50px).
+
+No input changed through D1584: no tracked input, small document, book or SVG invoice has an atomic inline with a percentage height in a stretched flex item of an auto-height or wrapping row; the fixtures and engine rows are its evidence.

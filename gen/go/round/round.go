@@ -3148,6 +3148,98 @@ func rdSpSizes(frags *port.Cells, links *port.Cells, f int32, sizes *port.Cells)
 	return 0
 }
 
+func RdUnwrittenHide(model *port.Cells, boxes *port.Cells, kids *port.Cells, auto *port.Cells, save *port.Cells) int32 {
+	modelV := model.V
+	autoV := auto.V
+	// D1583: a block size THE TEXT PASS WROTE (`auto` 1: its lines'
+	// height, the box's own `auto`) is not a definite one, so it is
+	// hidden as `auto` from the resolver that runs after the pass
+	// (`bm-resolve-blocks-keep`) wherever a child's percentage is
+	// still kept for `rd-stretch-pcts`: a stretched item holding a
+	// line resolved its inline-block's `height: 50%` against that
+	// line, not the stretched size (B25 leftovers (6), `pct`). `save`
+	// gets each hidden box and its size, for `rd-unwritten-show`.
+	// Answers how many it hid.
+	port.CellsDrop(save, 0)
+	var n int32 = boxtree.BxCount(boxes)
+	var b int32 = 0
+	for b < n {
+		if (b < int32(len(autoV))) && (autoV[b] == 1) {
+			var nk int32 = boxtree.BxAt(boxes, b, boxtree.BfCount())
+			var k int32 = 0
+			var has int32 = 0
+			for k < nk {
+				if blocklayout.BmPendingPct(model, boxtree.BxKid(boxes, kids, b, k)) == 1 {
+					has = 1
+				}
+				k += 1
+			}
+			if (has == 1) && (sizing.SzIsAuto(blocklayout.BmAt(model, b, blocklayout.BmBlockSize())) == 0) {
+				port.CellsPush(save, b)
+				port.CellsPush(save, blocklayout.BmAt(model, b, blocklayout.BmBlockSize()))
+				modelV[(b*blocklayout.BmStride())+blocklayout.BmBlockSize()] = sizing.SzAuto()
+			}
+		}
+		b += 1
+	}
+	return port.CellsLen(save) / 2
+}
+
+func RdUnwrittenShow(model *port.Cells, save *port.Cells) int32 {
+	modelV := model.V
+	saveV := save.V
+	// D1583: the sizes `rd-unwritten-hide` hid, back.
+	var i int32 = 0
+	for (i + 1) < int32(len(saveV)) {
+		modelV[(saveV[i]*blocklayout.BmStride())+blocklayout.BmBlockSize()] = saveV[i+1]
+		i += 2
+	}
+	return 0
+}
+
+func RdStretchAtomic(model *port.Cells, boxes *port.Cells, out *port.Cells) int32 {
+	// D1583: every ATOMIC INLINE whose percentage height was kept for
+	// `rd-stretch-pcts` (an inline-block, an inline flex or grid
+	// container in a stretched item), into `out`; answers how many.
+	// The text pass measured its line with the height `auto` -- an
+	// empty one 0 tall, drawn as nothing (B25 leftovers (6), `pct`) --
+	// so once the stretch resolves it the lines are measured again.
+	// Asked BEFORE the stretch, which spends what it kept. An inline
+	// box's own percentage height does not apply (CSS 2.1 10.5).
+	port.CellsDrop(out, 0)
+	var n int32 = boxtree.BxCount(boxes)
+	var b int32 = 0
+	for b < n {
+		if (blocklayout.BmPendingPct(model, b) == 1) && ((boxtree.BxAt(boxes, b, boxtree.BfOuter()) == display.OtInline()) && (boxtree.BxAt(boxes, b, boxtree.BfInner()) != display.ItFlow())) {
+			port.CellsPush(out, b)
+		}
+		b += 1
+	}
+	return port.CellsLen(out)
+}
+
+func RdStretchWritten(model *port.Cells, auto *port.Cells, atomic *port.Cells) int32 {
+	autoV := auto.V
+	atomicV := atomic.V
+	// D1583: each of `rd-stretch-atomic`'s boxes whose height the
+	// stretch resolved is no longer one the text pass writes (`auto`
+	// 0), so measuring its lines again keeps the resolved height
+	// instead of its content's. Answers how many.
+	var i int32 = 0
+	var got int32 = 0
+	for i < int32(len(atomicV)) {
+		var b int32 = atomicV[i]
+		if sizing.SzIsAuto(blocklayout.BmAt(model, b, blocklayout.BmBlockSize())) == 0 {
+			if b < int32(len(autoV)) {
+				autoV[b] = 0
+			}
+			got += 1
+		}
+		i += 1
+	}
+	return got
+}
+
 func RdStretchPcts(model *port.Cells, facts *port.Cells, boxes *port.Cells, kids *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, root int32, inline int32, mode int32, dir int32) int32 {
 	var n int32 = boxtree.BxCount(boxes)
 	var b int32 = 0

@@ -76,9 +76,37 @@ internal static class Unitfaces {
         }
         return 1;
     }
+    public static int UfUpright(byte[] t, Port.Cells rows, int el) {
+        // D1583: 1 when node `el` sets an upright `0`: its own computed
+        // `writing-mode` is `vertical-rl` or `vertical-lr` and its
+        // `text-orientation` is `upright`. `mixed` sets a `0` sideways
+        // (UAX #50 R), `sideways-rl`/`-lr` lay every character down, and a
+        // horizontal mode ignores `text-orientation` (css-writing-modes-4
+        // 5.1) -- all of them the horizontal advance.
+        int mode = Usedtext.UtWritingMode(t, rows, el);
+        if ((mode != Wm.WmVerticalRl()) && (mode != Wm.WmVerticalLr())) {
+            return 0;
+        }
+        if (Usedtext.UtTextOrientation(t, rows, el) == Wm.WmUpright()) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int UfZeroAdvance(byte[] t, Port.Cells rows, int el, byte[] b, int zero) {
+        // D1583: the advance of `0` MEASURED ALONG THE INLINE AXIS
+        // (css-values-4 6.1.1, `ch`): the vertical advance an upright `0`
+        // stacks by (`vt-advance`, the one the text pass sets it with) in
+        // upright vertical text, else its horizontal advance. Until D1583
+        // always the horizontal one, so `5ch` in upright text was not five
+        // zeros tall (WPT ch-units-vrl-004).
+        if (UfUpright(t, rows, el) == 1) {
+            return Vertical.VtAdvance(b, zero);
+        }
+        return Metrics.Advance(b, zero);
+    }
     public static int UfMetrics(byte[][] faces, byte[] fdesc, Port.Cells fspan, byte[] t, Port.Cells rows, Port.Cells nodes, int from, Port.Cells um) {
         // `um`, `ul-um-stride` cells a node -- the primary face's em
-        // square, `sxHeight` and the advance of U+0030 -- for every node a
+        // square, `sxHeight` and the advance of U+0030 along its inline axis (D1583) -- for every node a
         // length of the nodes from `from` on measures `ch` or `ex` in.
         // Every other row is zeroes, and `um` stops after the last node
         // asked: a document that never writes `ch` or `ex` gets an EMPTY
@@ -165,7 +193,7 @@ internal static class Unitfaces {
                         Port.CellsSet(um, at + 3, Metrics.HheaAscender(b));
                         Port.CellsSet(um, at + 4, 0 - Metrics.HheaDescender(b));
                         if (zero > 0) {
-                            Port.CellsSet(um, at + 2, Metrics.Advance(b, zero));
+                            Port.CellsSet(um, at + 2, UfZeroAdvance(t, rows, w, b, zero));
                         }
                         asked += 1;
                     }

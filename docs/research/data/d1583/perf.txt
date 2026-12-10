@@ -1,0 +1,5 @@
+D1583/D1584 perf: driver-go child CPU (user+sys, s), base main bbfab10f vs this tree, interleaved; 60 small documents (smalldoc.py seeds 1-60) x 3 rounds, book 24 (benchbook.py) x 6 runs (perf.py beside this file).
+('base', 'small') min 1.369 median 1.370 ['1.369', '1.370', '1.377']
+('cur', 'small') min 1.325 median 1.354 ['1.325', '1.354', '1.357']
+('base', 'book') min 0.999 median 1.036 ['0.999', '1.017', '1.020', '1.036', '1.052', '1.057']
+('cur', 'book') min 0.996 median 1.010 ['0.996', '1.004', '1.005', '1.010', '1.026', '1.051']

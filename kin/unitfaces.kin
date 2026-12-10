@@ -19,7 +19,10 @@
   (:require [nome.lang :refer [I32 Blob Blobs Bytes Cells blobs-len blobs-at new-cells new-bytes bytes-blob bytes-push]]
             [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop cells-fill blob-u8 blob-len]]
             [nome.dom :refer [node-at node-count nf-kind nf-parent nk-element]]
-            [nome.usedtext :refer [ut-at ut-writer ut-mixed-at ut-mixed-mark us-font-size]]
+            [nome.usedtext :refer [ut-at ut-writer ut-mixed-at ut-mixed-mark us-font-size
+                                   ut-writing-mode ut-text-orientation]]
+            [nome.wm :refer [wm-vertical-rl wm-vertical-lr wm-upright]]
+            [nome.vertical :refer [vt-advance]]
             [nome.usedlen :refer [ul-fill ul-settle ul-mixed-text ul-lh-memo ul-text-count ul-slot ul-um-stride]]
             [nome.cssvalues :refer [vp-width vp-height vp-set]]
             [nome.textfaces :refer [tf-face-set tf-face-of]]
@@ -84,11 +87,36 @@
                 (set a (node-at nodes a (nf-parent)))))))
       (return 1))))
 
+(defn ^:pub ^I32 uf-upright [^Blob t ^Cells rows ^I32 el]
+  (comment "D1583: 1 when node `el` sets an upright `0`: its own computed")
+  (comment "`writing-mode` is `vertical-rl` or `vertical-lr` and its")
+  (comment "`text-orientation` is `upright`. `mixed` sets a `0` sideways")
+  (comment "(UAX #50 R), `sideways-rl`/`-lr` lay every character down, and a")
+  (comment "horizontal mode ignores `text-orientation` (css-writing-modes-4")
+  (comment "5.1) -- all of them the horizontal advance.")
+  (let [^I32 mode (ut-writing-mode t rows el)]
+    (if (and (!= mode (wm-vertical-rl)) (!= mode (wm-vertical-lr)))
+      (return 0))
+    (if (== (ut-text-orientation t rows el) (wm-upright))
+      (return 1))
+    (return 0)))
+
+(defn ^I32 uf-zero-advance [^Blob t ^Cells rows ^I32 el ^Blob b ^I32 zero]
+  (comment "D1583: the advance of `0` MEASURED ALONG THE INLINE AXIS")
+  (comment "(css-values-4 6.1.1, `ch`): the vertical advance an upright `0`")
+  (comment "stacks by (`vt-advance`, the one the text pass sets it with) in")
+  (comment "upright vertical text, else its horizontal advance. Until D1583")
+  (comment "always the horizontal one, so `5ch` in upright text was not five")
+  (comment "zeros tall (WPT ch-units-vrl-004).")
+  (if (== (uf-upright t rows el) 1)
+    (return (vt-advance b zero)))
+  (return (advance b zero)))
+
 (defn ^:pub ^I32 uf-metrics [^Blobs faces ^Blob fdesc ^Cells fspan ^Blob t
                              ^Cells rows ^Cells nodes ^I32 from
                              ^:mut ^Cells um]
   (comment "`um`, `ul-um-stride` cells a node -- the primary face's em")
-  (comment "square, `sxHeight` and the advance of U+0030 -- for every node a")
+  (comment "square, `sxHeight` and the advance of U+0030 along its inline axis (D1583) -- for every node a")
   (comment "length of the nodes from `from` on measures `ch` or `ex` in.")
   (comment "Every other row is zeroes, and `um` stops after the last node")
   (comment "asked: a document that never writes `ch` or `ex` gets an EMPTY")
@@ -158,7 +186,7 @@
                         (cells-set um (+ at 3) (hhea-ascender b))
                         (cells-set um (+ at 4) (- 0 (hhea-descender b)))
                         (if (> zero 0)
-                          (cells-set um (+ at 2) (advance b zero)))
+                          (cells-set um (+ at 2) (uf-zero-advance t rows w b zero)))
                         (set asked (+ asked 1))))))))
             (set m (+ m 1))))
       (return asked))))

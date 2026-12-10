@@ -2899,6 +2899,88 @@ final class Round {
         }
         return 0;
     }
+    public static int rdUnwrittenHide(Port.Cells model, Port.Cells boxes, Port.Cells kids, Port.Cells auto, Port.Cells save) {
+        // D1583: a block size THE TEXT PASS WROTE (`auto` 1: its lines'
+        // height, the box's own `auto`) is not a definite one, so it is
+        // hidden as `auto` from the resolver that runs after the pass
+        // (`bm-resolve-blocks-keep`) wherever a child's percentage is
+        // still kept for `rd-stretch-pcts`: a stretched item holding a
+        // line resolved its inline-block's `height: 50%` against that
+        // line, not the stretched size (B25 leftovers (6), `pct`). `save`
+        // gets each hidden box and its size, for `rd-unwritten-show`.
+        // Answers how many it hid.
+        Port.cellsDrop(save, 0);
+        int n = Boxtree.bxCount(boxes);
+        int b = 0;
+        while (b < n) {
+            if ((b < Port.cellsLen(auto)) && (Port.cellsAt(auto, b) == 1)) {
+                int nk = Boxtree.bxAt(boxes, b, Boxtree.bfCount());
+                int k = 0;
+                int has = 0;
+                while (k < nk) {
+                    if (Blocklayout.bmPendingPct(model, Boxtree.bxKid(boxes, kids, b, k)) == 1) {
+                        has = 1;
+                    }
+                    k += 1;
+                }
+                if ((has == 1) && (Sizing.szIsAuto(Blocklayout.bmAt(model, b, Blocklayout.bmBlockSize())) == 0)) {
+                    Port.cellsPush(save, b);
+                    Port.cellsPush(save, Blocklayout.bmAt(model, b, Blocklayout.bmBlockSize()));
+                    Port.cellsSet(model, (b * Blocklayout.bmStride()) + Blocklayout.bmBlockSize(), Sizing.szAuto());
+                }
+            }
+            b += 1;
+        }
+        return Port.cellsLen(save) / 2;
+    }
+    public static int rdUnwrittenShow(Port.Cells model, Port.Cells save) {
+        // D1583: the sizes `rd-unwritten-hide` hid, back.
+        int i = 0;
+        while ((i + 1) < Port.cellsLen(save)) {
+            Port.cellsSet(model, (Port.cellsAt(save, i) * Blocklayout.bmStride()) + Blocklayout.bmBlockSize(), Port.cellsAt(save, i + 1));
+            i += 2;
+        }
+        return 0;
+    }
+    public static int rdStretchAtomic(Port.Cells model, Port.Cells boxes, Port.Cells out) {
+        // D1583: every ATOMIC INLINE whose percentage height was kept for
+        // `rd-stretch-pcts` (an inline-block, an inline flex or grid
+        // container in a stretched item), into `out`; answers how many.
+        // The text pass measured its line with the height `auto` -- an
+        // empty one 0 tall, drawn as nothing (B25 leftovers (6), `pct`) --
+        // so once the stretch resolves it the lines are measured again.
+        // Asked BEFORE the stretch, which spends what it kept. An inline
+        // box's own percentage height does not apply (CSS 2.1 10.5).
+        Port.cellsDrop(out, 0);
+        int n = Boxtree.bxCount(boxes);
+        int b = 0;
+        while (b < n) {
+            if ((Blocklayout.bmPendingPct(model, b) == 1) && ((Boxtree.bxAt(boxes, b, Boxtree.bfOuter()) == Display.otInline()) && (Boxtree.bxAt(boxes, b, Boxtree.bfInner()) != Display.itFlow()))) {
+                Port.cellsPush(out, b);
+            }
+            b += 1;
+        }
+        return Port.cellsLen(out);
+    }
+    public static int rdStretchWritten(Port.Cells model, Port.Cells auto, Port.Cells atomic) {
+        // D1583: each of `rd-stretch-atomic`'s boxes whose height the
+        // stretch resolved is no longer one the text pass writes (`auto`
+        // 0), so measuring its lines again keeps the resolved height
+        // instead of its content's. Answers how many.
+        int i = 0;
+        int got = 0;
+        while (i < Port.cellsLen(atomic)) {
+            int b = Port.cellsAt(atomic, i);
+            if (Sizing.szIsAuto(Blocklayout.bmAt(model, b, Blocklayout.bmBlockSize())) == 0) {
+                if (b < Port.cellsLen(auto)) {
+                    Port.cellsSet(auto, b, 0);
+                }
+                got += 1;
+            }
+            i += 1;
+        }
+        return got;
+    }
     public static int rdStretchPcts(Port.Cells model, Port.Cells facts, Port.Cells boxes, Port.Cells kids, Port.Cells brk, Port.Cells lines, Port.Cells intr, Port.Cells heights, int root, int inline, int mode, int dir) {
         int n = Boxtree.bxCount(boxes);
         int b = 0;

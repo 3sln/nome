@@ -1,0 +1,14 @@
+D1583/D1584 mutation runs (mutate.py: each mutant baked into kin/, emitted, and the
+working tree pushed as its own `kin/scripts/remote-gates engine` snapshot on GitHub
+Linux; the tree restored after each push). The engine gate counts 6,531 checks on
+Linux (6,550 locally: the remote image skips some host-tool rows). Every mutant RED.
+
+mutant                      run           engine          RED rows
+m0-main                     48530966165   6519 of 6531    12 (main's unitfaces/round/projloop: the 5 D1583 rows that measure upright ch, the 7 D1584 rows that are not controls)
+m1-horizontal-ch            48531208037   6526 of 6531     5 (`uf-zero-advance` always the horizontal advance)
+m2-orientation-ignored      48531437510   6529 of 6531     2 (`uf-upright` ignores text-orientation: mixed and sideways rows)
+m3-sideways-modes-upright   48531670547   6530 of 6531     1 (`uf-upright` takes sideways-rl/-lr: the sideways-rl row)
+m4-no-hide                  48531910824   6524 of 6531     7 (`rd-unwritten-hide` hides nothing: percentages resolve against the line the text pass wrote)
+m5-no-remeasure             48532148500   6526 of 6531     5 (`rd-stretch-written` answers 0: the lines are not measured again)
+m6-flow-root-only           48532388401   6530 of 6531     1 (`rd-stretch-atomic` takes only inline-blocks: the inline-flex row)
+m7-auto-kept                48532620016   6529 of 6531     2 (`rd-stretch-written` leaves `auto` 1: the pass writes the content height back)

@@ -2929,6 +2929,88 @@ pub(crate) fn rd_sp_sizes(frags: &mut crate::port::Cells, links: &mut crate::por
     }
     return 0;
 }
+pub fn rd_unwritten_hide(mut model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, auto: &mut crate::port::Cells, mut save: &mut crate::port::Cells) -> i32 {
+    // D1583: a block size THE TEXT PASS WROTE (`auto` 1: its lines'
+    // height, the box's own `auto`) is not a definite one, so it is
+    // hidden as `auto` from the resolver that runs after the pass
+    // (`bm-resolve-blocks-keep`) wherever a child's percentage is
+    // still kept for `rd-stretch-pcts`: a stretched item holding a
+    // line resolved its inline-block's `height: 50%` against that
+    // line, not the stretched size (B25 leftovers (6), `pct`). `save`
+    // gets each hidden box and its size, for `rd-unwritten-show`.
+    // Answers how many it hid.
+    crate::port::cells_drop(save, 0);
+    let n: i32 = bx_count(boxes);
+    let mut b: i32 = 0;
+    while b < n {
+        if (b < crate::port::cells_len(auto)) && (crate::port::cells_at(auto, b) == 1) {
+            let nk: i32 = bx_at(boxes, b, bf_count());
+            let mut k: i32 = 0;
+            let mut has: i32 = 0;
+            while k < nk {
+                if bm_pending_pct(model, bx_kid(boxes, kids, b, k)) == 1 {
+                    has = 1;
+                }
+                k += 1;
+            }
+            if (has == 1) && (sz_is_auto(bm_at(model, b, bm_block_size())) == 0) {
+                crate::port::cells_push(save, b);
+                crate::port::cells_push(save, bm_at(model, b, bm_block_size()));
+                crate::port::cells_set(model, (b * bm_stride()) + bm_block_size(), sz_auto());
+            }
+        }
+        b += 1;
+    }
+    return crate::port::cells_len(save) / 2;
+}
+pub fn rd_unwritten_show(mut model: &mut crate::port::Cells, save: &mut crate::port::Cells) -> i32 {
+    // D1583: the sizes `rd-unwritten-hide` hid, back.
+    let mut i: i32 = 0;
+    while (i + 1) < crate::port::cells_len(save) {
+        crate::port::cells_set(model, (crate::port::cells_at(save, i) * bm_stride()) + bm_block_size(), crate::port::cells_at(save, i + 1));
+        i += 2;
+    }
+    return 0;
+}
+pub fn rd_stretch_atomic(model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // D1583: every ATOMIC INLINE whose percentage height was kept for
+    // `rd-stretch-pcts` (an inline-block, an inline flex or grid
+    // container in a stretched item), into `out`; answers how many.
+    // The text pass measured its line with the height `auto` -- an
+    // empty one 0 tall, drawn as nothing (B25 leftovers (6), `pct`) --
+    // so once the stretch resolves it the lines are measured again.
+    // Asked BEFORE the stretch, which spends what it kept. An inline
+    // box's own percentage height does not apply (CSS 2.1 10.5).
+    crate::port::cells_drop(out, 0);
+    let n: i32 = bx_count(boxes);
+    let mut b: i32 = 0;
+    while b < n {
+        if (bm_pending_pct(model, b) == 1) && ((bx_at(boxes, b, bf_outer()) == ot_inline()) && (bx_at(boxes, b, bf_inner()) != it_flow())) {
+            crate::port::cells_push(out, b);
+        }
+        b += 1;
+    }
+    return crate::port::cells_len(out);
+}
+pub fn rd_stretch_written(model: &mut crate::port::Cells, mut auto: &mut crate::port::Cells, atomic: &mut crate::port::Cells) -> i32 {
+    // D1583: each of `rd-stretch-atomic`'s boxes whose height the
+    // stretch resolved is no longer one the text pass writes (`auto`
+    // 0), so measuring its lines again keeps the resolved height
+    // instead of its content's. Answers how many.
+    let mut i: i32 = 0;
+    let mut got: i32 = 0;
+    while i < crate::port::cells_len(atomic) {
+        let b: i32 = crate::port::cells_at(atomic, i);
+        if sz_is_auto(bm_at(model, b, bm_block_size())) == 0 {
+            if b < crate::port::cells_len(auto) {
+                crate::port::cells_set(auto, b, 0);
+            }
+            got += 1;
+        }
+        i += 1;
+    }
+    return got;
+}
 pub fn rd_stretch_pcts(mut model: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, root: i32, inline: i32, mode: i32, dir: i32) -> i32 {
     let n: i32 = bx_count(boxes);
     let mut b: i32 = 0;

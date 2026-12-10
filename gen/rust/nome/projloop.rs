@@ -1724,8 +1724,22 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     // block's (D883), after the text pass's percentage paddings.
     // D1457: a percentage under a stretched flex item is kept, and
     // resolved against the item's laid-out size (`rd-stretch-pcts`).
+    // D1583: a size the text pass wrote is no definite one for a
+    // percentage still kept (`rd-unwritten-hide`).
+    let hidden: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    rd_unwritten_hide(model, boxes, kids, auto, hidden);
     bm_resolve_blocks_keep(model, facts, boxes, kids, broot, first_room);
-    rd_stretch_pcts(model, facts, boxes, kids, brk, lines, intr, heights, broot, inline, mode, dir);
+    rd_unwritten_show(model, hidden);
+    // D1583: AND AN ATOMIC INLINE's height resolved there is its
+    // line's: the text pass measures the lines again (`rd-stretch-atomic`;
+    // an empty inline-block of `height: 50%` was 0 tall and not drawn).
+    let satomic: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    rd_stretch_atomic(model, boxes, satomic);
+    if (rd_stretch_pcts(model, facts, boxes, kids, brk, lines, intr, heights, broot, inline, mode, dir) > 0) && (rd_stretch_written(model, auto, satomic) > 0) {
+        pj_clear_text(lines, heights, texts, runs, uni, atomics);
+        tp_text_pass_inc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1);
+        in_fill_c(boxes, kids, facts, model, intr, t, rows, broot);
+    }
     let pf_base: i32 = crate::port::cells_len(brk) + 2;
     let page_floats: i32 = lb_page_floats(boxes, nodes, t, rows, sizes, root, vw, vh, brk);
     let caption_pages: i32 = lb_caption_pages(boxes, kids, t, rows, brk);

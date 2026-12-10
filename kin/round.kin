@@ -3152,6 +3152,74 @@
           (set k (+ k 1)))))
   (return 0))
 
+(defn ^:pub ^I32 rd-unwritten-hide [^:mut ^Cells model ^Cells boxes ^Cells kids
+                                    ^Cells auto ^:mut ^Cells save]
+  (comment "D1583: a block size THE TEXT PASS WROTE (`auto` 1: its lines'")
+  (comment "height, the box's own `auto`) is not a definite one, so it is")
+  (comment "hidden as `auto` from the resolver that runs after the pass")
+  (comment "(`bm-resolve-blocks-keep`) wherever a child's percentage is")
+  (comment "still kept for `rd-stretch-pcts`: a stretched item holding a")
+  (comment "line resolved its inline-block's `height: 50%` against that")
+  (comment "line, not the stretched size (B25 leftovers (6), `pct`). `save`")
+  (comment "gets each hidden box and its size, for `rd-unwritten-show`.")
+  (comment "Answers how many it hid.")
+  (cells-drop save 0)
+  (let [^I32 n (bx-count boxes) ^:mut ^I32 b 0]
+    (while (< b n)
+      (do (if (and (< b (cells-len auto)) (== (cells-at auto b) 1))
+            (let [^I32 nk (bx-at boxes b (bf-count)) ^:mut ^I32 k 0 ^:mut ^I32 has 0]
+              (while (< k nk)
+                (do (if (== (bm-pending-pct model (bx-kid boxes kids b k)) 1) (set has 1))
+                    (set k (+ k 1))))
+              (if (and (== has 1) (== (sz-is-auto (bm-at model b (bm-block-size))) 0))
+                (do (cells-push save b)
+                    (cells-push save (bm-at model b (bm-block-size)))
+                    (cells-set model (+ (* b (bm-stride)) (bm-block-size)) (sz-auto))))))
+          (set b (+ b 1))))
+    (return (quot (cells-len save) 2))))
+
+(defn ^:pub ^I32 rd-unwritten-show [^:mut ^Cells model ^Cells save]
+  (comment "D1583: the sizes `rd-unwritten-hide` hid, back.")
+  (let [^:mut ^I32 i 0]
+    (while (< (+ i 1) (cells-len save))
+      (do (cells-set model (+ (* (cells-at save i) (bm-stride)) (bm-block-size))
+                     (cells-at save (+ i 1)))
+          (set i (+ i 2)))))
+  (return 0))
+
+(defn ^:pub ^I32 rd-stretch-atomic [^Cells model ^Cells boxes ^:mut ^Cells out]
+  (comment "D1583: every ATOMIC INLINE whose percentage height was kept for")
+  (comment "`rd-stretch-pcts` (an inline-block, an inline flex or grid")
+  (comment "container in a stretched item), into `out`; answers how many.")
+  (comment "The text pass measured its line with the height `auto` -- an")
+  (comment "empty one 0 tall, drawn as nothing (B25 leftovers (6), `pct`) --")
+  (comment "so once the stretch resolves it the lines are measured again.")
+  (comment "Asked BEFORE the stretch, which spends what it kept. An inline")
+  (comment "box's own percentage height does not apply (CSS 2.1 10.5).")
+  (cells-drop out 0)
+  (let [^I32 n (bx-count boxes) ^:mut ^I32 b 0]
+    (while (< b n)
+      (do (if (and (== (bm-pending-pct model b) 1)
+                   (and (== (bx-at boxes b (bf-outer)) (ot-inline))
+                        (!= (bx-at boxes b (bf-inner)) (it-flow))))
+            (cells-push out b))
+          (set b (+ b 1))))
+    (return (cells-len out))))
+
+(defn ^:pub ^I32 rd-stretch-written [^Cells model ^:mut ^Cells auto ^Cells atomic]
+  (comment "D1583: each of `rd-stretch-atomic`'s boxes whose height the")
+  (comment "stretch resolved is no longer one the text pass writes (`auto`")
+  (comment "0), so measuring its lines again keeps the resolved height")
+  (comment "instead of its content's. Answers how many.")
+  (let [^:mut ^I32 i 0 ^:mut ^I32 got 0]
+    (while (< i (cells-len atomic))
+      (let [^I32 b (cells-at atomic i)]
+        (if (== (sz-is-auto (bm-at model b (bm-block-size))) 0)
+          (do (if (< b (cells-len auto)) (cells-set auto b 0))
+              (set got (+ got 1))))
+        (set i (+ i 1))))
+    (return got)))
+
 (defn ^:pub ^I32 rd-stretch-pcts [^:mut ^Cells model ^:mut ^Cells facts
                                   ^Cells boxes ^Cells kids ^Cells brk
                                   ^Cells lines ^Cells intr ^Cells heights

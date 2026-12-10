@@ -77,7 +77,7 @@
             [nome.limits :refer [lk-rounds]]
             [nome.settle :refer [se-running se-settled se-cycling se-push
                                  se-status se-rounds se-winner se-holds se-cycle-length]]
-            [nome.round :refer [rd-block-flow-chain rd-bands-merge rd-bix-parents rd-para-bands-of rd-place-page-in rd-is-float rd-pages-open rd-pages-step rd-pages-close rd-page-mark rd-page-unwind rd-pst-log rd-bands-stride rd-wants-side rd-ortho-widths rd-ortho-turn rd-stretch-pcts rd-abs-widths rd-printed-break rd-printed-frags-reusing
+            [nome.round :refer [rd-block-flow-chain rd-bands-merge rd-bix-parents rd-para-bands-of rd-place-page-in rd-is-float rd-pages-open rd-pages-step rd-pages-close rd-page-mark rd-page-unwind rd-pst-log rd-bands-stride rd-wants-side rd-ortho-widths rd-ortho-turn rd-stretch-pcts rd-stretch-atomic rd-stretch-written rd-unwritten-hide rd-unwritten-show rd-abs-widths rd-printed-break rd-printed-frags-reusing
                                 rd-segment-plan rd-token-pages rd-placements rd-placements-in rd-line-windows
                                 rd-para-bands rd-bands-begin rd-bands-step
                                 rd-bands-same rd-push-band-digests
@@ -1518,8 +1518,27 @@
     (comment "block's (D883), after the text pass's percentage paddings.")
     (comment "D1457: a percentage under a stretched flex item is kept, and")
     (comment "resolved against the item's laid-out size (`rd-stretch-pcts`).")
-    (bm-resolve-blocks-keep model facts boxes kids broot first-room)
-    (rd-stretch-pcts model facts boxes kids brk lines intr heights broot inline mode dir)
+    (comment "D1583: a size the text pass wrote is no definite one for a")
+    (comment "percentage still kept (`rd-unwritten-hide`).")
+    (let [^Cells hidden (new-cells)]
+      (rd-unwritten-hide model boxes kids auto hidden)
+      (bm-resolve-blocks-keep model facts boxes kids broot first-room)
+      (rd-unwritten-show model hidden))
+    (comment "D1583: AND AN ATOMIC INLINE's height resolved there is its")
+    (comment "line's: the text pass measures the lines again (`rd-stretch-atomic`;")
+    (comment "an empty inline-block of `height: 50%` was 0 tall and not drawn).")
+    (let [^Cells satomic (new-cells)]
+      (rd-stretch-atomic model boxes satomic)
+      (if (and (> (rd-stretch-pcts model facts boxes kids brk lines intr heights broot inline mode dir) 0)
+               (> (rd-stretch-written model auto satomic) 0))
+        (do (pj-clear-text lines heights texts runs uni atomics)
+            (tp-text-pass-inc boxes kids nodes attrs text t rows sizes lens
+                              wmd imgs faces fdesc fspan facts model lines
+                              heights texts runs uni atomics intr tbands auto
+                              tlinks tc tdata tdirty tsnap tstat tff tfnm
+                              tftx tcover tranges tmemo tlmemo tpd twc broot inline
+                              dir root 1)
+            (in-fill-c boxes kids facts model intr t rows broot))))
     (let [^I32 pf-base (+ (cells-len brk) 2)
           ^I32 page-floats (lb-page-floats boxes nodes t rows sizes root vw vh brk)
           ^I32 caption-pages (lb-caption-pages boxes kids t rows brk)]

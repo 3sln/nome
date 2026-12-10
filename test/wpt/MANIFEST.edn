@@ -327,9 +327,7 @@
    :expect "pass"}
   {:test "css/css-writing-modes/ch-units-vrl-004.html",
    :suite "css-writing-modes",
-   :expect "fail",
-   :reason
-   "B25 (D1576, B25 leftovers (42)): `ch` under `text-orientation: upright` in a vertical writing mode is the horizontal advance of `0` (10px at 20px Tinos), where css-values-4 6.1.1 measures it along the inline axis, the vertical advance the upright glyphs stack by (about 22px); the test's blue box is 5ch = 50px wide and its five upright zeros 110px tall, and the reference's squares are 50px. Hidden until D1576: the transport drew every page in Ahem, whose two advances are both 1em."}
+   :expect "pass"}
   {:test "css/css-writing-modes/logical-props-003.html",
    :suite "css-writing-modes",
    :expect "pass"}

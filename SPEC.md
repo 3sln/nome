@@ -1101,7 +1101,12 @@ This stage owns:
   resolve against, a percentage of one of them too. The item keeps that
   size (it becomes its `max-height`): the line was sized with the
   percentages `auto`, so what they add overflows the item. A document with
-  no such percentage is not laid out the extra time. **In a wrapping column only an item whose width is
+  no such percentage is not laid out the extra time. An ATOMIC INLINE child
+  (an inline-block, an inline flex or grid container) is such a child too
+  (D1584): a size the text pass wrote for a box holding lines is its
+  content's, not a definite one, so a percentage under it stays kept; once
+  the stretch resolves an atomic inline's height, its lines are measured
+  again at that height. **In a wrapping column only an item whose width is
   `auto` is widened to its line (§9.4 step 11, D1414)**: one with a definite
   or percentage width keeps it (the line's start, `stretch` acting as
   `flex-start`). **A wrapping column's lines take `align-content` (§9.4 step
@@ -6600,6 +6605,15 @@ below state where it applies (D1441):
   is still the initial font size's.)
 
 `border-spacing` still takes `lh` as 0.
+
+`ch` is the advance of `0` in the writer's first available font MEASURED
+ALONG ITS INLINE AXIS (css-values-4 6.1.1, D1583): under a computed
+`writing-mode` of `vertical-rl` or `vertical-lr` with `text-orientation:
+upright` it is the vertical advance the upright `0` is set with (`vmtx`, or
+the ascender less the descender for a font with none, as the text pass's);
+under `mixed` (which sets `0` sideways), `sideways`, `sideways-rl`/`-lr` and
+a horizontal mode it is the horizontal advance. `ex` is the x-height in
+every mode; `ic` is still one em.
 
 A `var()` of a custom property registered `<length>` or `<length-percentage>`
 (css-properties-values-api-1 2.4, B24 D1394 and D1400) is that property's
