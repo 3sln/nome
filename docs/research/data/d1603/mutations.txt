@@ -1,0 +1,15 @@
+D1603/D1604 mutants (mutate.py), one remote `bb engine` snapshot each (GitHub Actions run id); RED = rows failing, of 6,693.
+m0  main's kin/blocklayout.kin      48633899079  RED (panics on e53e/e53f: the run aborts)
+m1  stretched size never used        48633918832  RED 4
+m2  not clamped to the room          48633936308  RED 4
+m3  content end not checked          48636348928  RED (panics: the run aborts; the first form, 48633959326, did not compile and was rewritten)
+m4  forced break inside taken        48633975229  RED 3 (D1549's grid rows)
+m5  past-end flex row not answered   48633995728  RED (the panic: the run aborts)
+m6  grid item not given its area     48634013085  RED 1
+m7  no band split between rows       48634033043  RED 2
+m8  blocked forced line ignored      48634052140  RED 4
+m9  spanning items not cut at line   48634071079  SURVIVED (e51a's spanning item held only transparent text, which `vis` does not see); e51a strengthened (a 120px block child)
+                                     48638443216  RED 1
+m10 split line forgets stretched     48634090216  RED 1
+m11 wrapping-line guard dropped      48634112009  RED 2
+m12 wrapping window content-sized    48634129634  RED 1

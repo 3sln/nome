@@ -1,0 +1,5 @@
+D1603/D1604 perf: driver-go child CPU (user+sys, s), base main cd8511e9 vs this tree, interleaved; 60 small documents x 3 rounds, book 24 x 6 runs (perf.py).
+('base', 'book') min 1.004 median 1.020 ['1.004', '1.009', '1.019', '1.021', '1.028', '1.029']
+('cur', 'book') min 1.010 median 1.014 ['1.010', '1.011', '1.013', '1.014', '1.018', '1.032']
+('base', 'small') min 1.377 median 1.380 ['1.377', '1.380', '1.391']
+('cur', 'small') min 1.385 median 1.391 ['1.385', '1.391', '1.393']

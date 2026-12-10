@@ -2823,7 +2823,19 @@ item sliced at the room and shown on the continuation from the slice's end
 `height` or `min-height` stretching its rows) continuation inside a row of its own takes the cut row's rest and every later
 row from the unfragmented grid (`bl-grid-band-rows`, as D1539's band). Local
 headless Chrome breaks the same rows at the same points (data/d1574/chrome.txt,
-data/d1591/chrome.txt).
+data/d1591/chrome.txt). Since D1603 a flex container item stretched (or
+flexed) to another size than its content's -- CD11's relayout, CD44's in a
+grid -- that starts on a fragment of a split row (one-line, a wrapping line,
+a grid row) is laid out at that size where its content ends inside the room
+(`bl-row-item-at`, `bl-flex-fits`), no taller than the room, so its justified
+content sits where the stretched box puts it and its continuation is its
+past-end part; one whose content passes the room keeps the content-sized
+layout (and a wrapping line moves whole, D1591's guard), since breaking it
+before its content with its unfragmented offsets on the next page is B25
+leftovers (36) (e). And a flex row continued past its last line (a finished
+item of a split row laid out from past its end, its token the child count)
+answers its end edge alone (`bl-end-frag`): it read its line table past the
+end, an index panic.
 **And so does a table row** (D1577, the same decision carried to tables;
 D1128 had kept them atomic): a table row, or a band of spanned rows, that
 passes the room left -- the window's first, or one below the rows that fit
@@ -2844,7 +2856,12 @@ stay, the cells crossing the cut break against the whole room and reach its
 end, and the next fragment starts with that row, the crossing cells carried
 into it (D1350's continuation inside a band); the cells below the cut are
 marked unstarted (`bl-table-unstart`). Local headless Chrome the same, but
-for its shorter spanning-cell continuation (D1577's tspan). A cell's first child that
+for its shorter spanning-cell continuation (D1577's tspan). A GRID band the
+trial refuses (a lower row's item that cannot break) breaks between its rows
+the same way (D1603, `bl-grid-band-between`): the rows above the row the room
+ends in stay, the items spanning past the cut break against the whole room
+(the cut row filling it, D1350's split), and the next fragment starts inside
+the band with that row whole at its top. A cell's first child that
 cannot break is sliced at the room as D1565 slices it (Chrome the same), and a
 cell that could break only where its `orphans`, `widows` or `break-inside`
 refuse (its last resort, `bl-illegal-within`) cannot. Local headless Chrome the
@@ -2924,7 +2941,16 @@ parent looks for them in any item, `bl-forced-within`); the first row's
 items' `break-before` and the last row's `break-after` are the grid's own
 (the last row counting the explicit rows, an empty one included, D1552),
 carried on outwards (§3.1.1) -- grids are placed only in the round, so the
-propagation runs again once they are (`rd-grid-breaks`). NAMED PAGES
+propagation runs again once they are (`rd-grid-breaks`). A FORCED ROW LINE A
+SPANNING ITEM CROSSES is taken (D1604, decided; D1001 had ignored it): css-grid-2
+§13 propagates the value to the row and makes every line between rows a class
+A break opportunity, and css-break-3 §4 requires a forced break to be taken,
+so the fragment ends at that line (`bl-grid-forced-blocked`), the rows above
+it at their sizes, the items spanning past it broken against the room down to
+it, the rows from it the next fragment's (D1350's band split). Local headless
+Chrome keeps the spanning item whole and pushes only the items after the
+forced one in their column (parallel flows); that reads the value as the
+item's own, which §13 does not. NAMED PAGES
 THROUGH A GRID OR FLEX CONTAINER (D1553, css-page-3 §8.1 read with
 css-grid-2 §13 and css-flexbox-1 §10): `page` applies to boxes that make
 class A break points, and a grid's are between its rows, so as its forced
