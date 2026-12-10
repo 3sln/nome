@@ -1,0 +1,25 @@
+REGRESSION css/css-break/flexbox/multi-line-row-flex-fragmentation-082a-print.html
+REGRESSION css/css-break/flexbox/multi-line-row-flex-fragmentation-082b-print.html
+REGRESSION css/css-break/flexbox/multi-line-row-flex-fragmentation-082c-print.html
+REGRESSION css/css-break/flexbox/multi-line-row-flex-fragmentation-082d-print.html
+css-backgrounds: 1/2 (50.0%) pass, 0 skipped
+css-break: 13/19 (68.42%) pass, 0 skipped
+css-color: 2/2 (100.0%) pass, 0 skipped
+css-contain: 48/61 (78.69%) pass, 0 skipped
+css-counter-styles: 2/2 (100.0%) pass, 0 skipped
+css-flexbox: 11/12 (91.67%) pass, 0 skipped
+css-fonts: 1/1 (100.0%) pass, 2 skipped
+css-gcpm: 0/0 (N/A) pass, 0 skipped — All 20 upstream HTML files are manual tests without rel=match at this pin; excluded by reftests-only policy. Local GCPM coverage is in test/reftests.
+css-grid: 7/12 (58.33%) pass, 0 skipped
+css-lists: 2/2 (100.0%) pass, 0 skipped
+css-multicol: 9/15 (60.0%) pass, 0 skipped
+css-overflow: 84/85 (98.82%) pass, 0 skipped
+css-page: 12/15 (80.0%) pass, 0 skipped
+css-tables: 4/4 (100.0%) pass, 0 skipped
+css-text: 15/17 (88.24%) pass, 0 skipped
+css-values: 1/2 (50.0%) pass, 0 skipped
+css-will-change: 28/38 (73.68%) pass, 0 skipped
+css-writing-modes: 8/14 (57.14%) pass, 0 skipped
+mathml: 10/16 (62.5%) pass, 0 skipped
+svg: 1/2 (50.0%) pass, 0 skipped
+FAIL pass to fail regression

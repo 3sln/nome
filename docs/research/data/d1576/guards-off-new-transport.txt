@@ -1,0 +1,32 @@
+reftest comparator controls PASS
+KNOWN-DIFFERENCE css/css-break/block-in-inline-001.html
+PASS css/css-break/abspos-001-print.html
+PASS css/css-break/abspos-in-clipped-overflow-print.html
+PASS css/css-break/abspos-overflow-hidden-001-print.html
+PASS css/css-break/block-in-inline-015-print.html
+PASS css/css-break/break-nested-float-in-table-001-print.html
+PASS css/css-break/flexbox/multi-line-row-flex-fragmentation-081a-print.html
+PASS css/css-break/flexbox/single-line-column-flex-fragmentation-065-print.html
+PASS css/css-break/float-with-large-margin-bottom-cross-page-002-print.html
+PASS css/css-break/grid/monolithic-overflow-print.html
+PASS css/css-break/table/table-fragmentation-001a-print.html
+PASS css/css-break/flexbox/single-line-column-flex-fragmentation-068a-print.html
+REGRESSION css/css-break/flexbox/multi-line-row-flex-fragmentation-082a-print.html
+REGRESSION css/css-break/flexbox/multi-line-row-flex-fragmentation-082b-print.html
+REGRESSION css/css-break/flexbox/multi-line-row-flex-fragmentation-082c-print.html
+REGRESSION css/css-break/flexbox/multi-line-row-flex-fragmentation-082d-print.html
+KNOWN-DIFFERENCE css/css-break/overflowing-block-print.html
+PASS css/css-break/root-margin-001-print.html
+PASS css/css-break/break-inside-avoid-multicol-001-print.html
+css-break: 13/19 (68.42%) pass, 0 skipped
+css-gcpm: 0/0 (N/A) pass, 0 skipped — All 20 upstream HTML files are manual tests without rel=match at this pin; excluded by reftests-only policy. Local GCPM coverage is in test/reftests.
+FAIL pass to fail regression
+Traceback (most recent call last):
+  File "<repo>/kin/scripts/reftest", line 388, in <module>
+    try:main()
+        ~~~~^^
+  File "<repo>/kin/scripts/reftest", line 384, in main
+    assert not any(r.get('regression') for r in results),'pass to fail regression'
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: pass to fail regression
+rc=1

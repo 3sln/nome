@@ -316,6 +316,24 @@ def comparator_controls(manifest):
     wrong_size=copy.deepcopy(source);wrong_size['rasters'][0]['width']+=4
     for broken,reason in [(fewer,'pages'),(missing,'text'),(moved,'raster'),(wrong_size,'size')]:
         assert reason in compare(broken,source,settings,0)['failures'], 'negative control missed '+reason
+    # D1576: a line moved to the next page keeps every word (the text check
+    # reads the document as one sequence), so the per-page raster must see it:
+    # page one's last text line (6 tiles = 24 CSS px) goes to the top of page
+    # two's content, which moves down under it.
+    paged=json.loads(REFERENCE.read_text())['documents']['letter-multipage']
+    turned=copy.deepcopy(paged)
+    def grid(page):
+        return bytearray(zlib.decompress(base64.b64decode(page['ink']))),(page['width']+settings['tile']-1)//settings['tile']
+    g1,w1=grid(turned['rasters'][0]);g2,w2=grid(turned['rasters'][1])
+    assert w1==w2, 'letter-multipage pages differ in width'
+    last=max(y for y in range(len(g1)//w1) if any(g1[y*w1:(y+1)*w1]))
+    top=min(y for y in range(len(g2)//w2) if any(g2[y*w2:(y+1)*w2]))
+    band=g1[(last-5)*w1:(last+1)*w1];g1[(last-5)*w1:(last+1)*w1]=bytes(6*w1)
+    g2=(g2[:top*w2]+band+g2[top*w2:])[:len(g2)]
+    turned['rasters'][0]['ink']=base64.b64encode(zlib.compress(bytes(g1))).decode()
+    turned['rasters'][1]['ink']=base64.b64encode(zlib.compress(bytes(g2))).decode()
+    assert not compare(paged,paged,settings,0)['failures'], 'identical paged reference rejected'
+    assert compare(turned,paged,settings,0)['failures']==['raster'], 'a line moved to the next page passed'
     represented=copy.deepcopy(source);represented['words'].insert(1,'•')
     permitted=[{'kind':'delete','nome_at':1,'chrome_at':1,'nome':['•'],'chrome':[]}]
     assert 'text' in compare(represented,source,settings,0)['failures'], 'representation must be visible by default'
@@ -337,7 +355,7 @@ def comparator_controls(manifest):
     else:raise AssertionError('changed pinned font accepted')
     # Recursive bytes must enter the fingerprint, namespace declarations must not fetch.
     assert 'assets/svg/logo.svg' in fingerprint(), 'nested SVG missing from fingerprint'
-    print('  PASS comparator: identity, four damaged references and exact-edit allowance controls',flush=True)
+    print('  PASS comparator: identity, five damaged references (one a line moved to the next page) and exact-edit allowance controls',flush=True)
 
 
 class Chrome:

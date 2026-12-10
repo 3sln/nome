@@ -108,7 +108,7 @@
    "reference transport and rasterizer (D1212): the shared ref-filled-green-100px-square.xht wraps its style in <![CDATA[, which HTML parsing (nome has no XML parser) turns into one invalid rule, so the reference is blank. With the CDATA markers removed in a scratch control, the only difference is Poppler's 1/8 pattern-fill spill in pixel column 100 (100 pixels, maximum channel difference 32), outside the upstream maxDifference bound of 1.",
    :tolerance {:max-difference 1, :pixels 4400},
    :tolerance-reason
-   "Upstream fuzzy metadata: maxDifference=0-1; totalPixels=0-4400. Applied as upper bounds across all pages."}
+   "Upstream fuzzy metadata: maxDifference=0-1; totalPixels=0-4400. Applied as upper bounds on each page (D1576)."}
   {:test "css/css-counter-styles/counter-suffix.html",
    :suite "css-counter-styles",
    :expect "pass"}
@@ -170,9 +170,7 @@
    "B25 (D1399 sizes the boxes by css-page-3 5.3.2.2: a box that is not generated has width nought, and AC's width is double A's and C's where neither is auto, so the top-center and right-middle boxes now take the edge's remaining space): the test renders as specified; the REFERENCE differs. D1414 resolves a grid item's auto margins in both axes (css-grid-2 11.2), so the reference's corner squares are now centred in their cells; what is left is the reference's own page-area text, which wraps into a taller middle row than the test's page area holds, moving the left and right squares of that row. Page one 49,626 -> 47,834 pixels (local Poppler 26.08)."}
   {:test "css/css-page/margin-boxes/dimensions-001-print.html",
    :suite "css-page",
-   :expect "fail",
-   :reason
-   "B25 (D1399 resolves margin-box percentages against the containing block of css-page-3 5.3.1, so @top-left is 60x20 as the reference's; D1414 makes the reference's stretched flex item definite, css-flexbox-1 9.8, so its 70% box is 140px tall as the test's @right-middle): one pixel differs (3,550 before D1414), an antialiased corner of the 70% box's border, channel difference 1 (local Poppler 26.08). Upstream has no fuzzy metadata, so no tolerance is added."}
+   :expect "pass"}
   {:test "css/css-page/body-background-vrl-print.html",
    :suite "css-page",
    :expect "fail",
@@ -307,7 +305,9 @@
    :expect "pass"}
   {:test "css/css-text/word-break/word-break-keep-all-005.html",
    :suite "css-text",
-   :expect "pass"}
+   :expect "fail",
+   :reason
+   "font environment (D1576): the test names no font, so it draws in the default (Tinos), which has no Han glyphs, and the harness registers no CJK font pack -- each of the four ideographs and the U+3000 draws as a 0.75em .notdef, the five (60px) fit the 4em (64px) line and nothing wraps; the reference forces the break. WPT runners have a CJK system font with 1em ideographs. Not a line-breaking bug: until D1576 the transport drew every page in Ahem (1em ideographs) and the break after U+3000 under keep-all matched exactly."}
   {:test "css/css-text/letter-spacing/letter-spacing-percent-001.html",
    :suite "css-text",
    :expect "pass"}
@@ -327,7 +327,9 @@
    :expect "pass"}
   {:test "css/css-writing-modes/ch-units-vrl-004.html",
    :suite "css-writing-modes",
-   :expect "pass"}
+   :expect "fail",
+   :reason
+   "B25 (D1576, B25 leftovers (42)): `ch` under `text-orientation: upright` in a vertical writing mode is the horizontal advance of `0` (10px at 20px Tinos), where css-values-4 6.1.1 measures it along the inline axis, the vertical advance the upright glyphs stack by (about 22px); the test's blue box is 5ch = 50px wide and its five upright zeros 110px tall, and the reference's squares are 50px. Hidden until D1576: the transport drew every page in Ahem, whose two advances are both 1em."}
   {:test "css/css-writing-modes/logical-props-003.html",
    :suite "css-writing-modes",
    :expect "pass"}
@@ -637,9 +639,7 @@
    :expect "pass"}
   {:test "css/css-contain/contain-layout-stacking-context-001.html",
    :suite "css-contain",
-   :expect "fail",
-   :reason
-   "rasterizer seam (D1436): the stacking order matches; one pixel row where the following line's glyph boxes start differs, because the test's z-index box covers that sub-pixel overlap and the reference's in-flow box does not (84 pixels, one row)."}
+   :expect "pass"}
   {:test "css/css-contain/contain-paint-001.html",
    :suite "css-contain",
    :expect "pass"}
@@ -669,9 +669,7 @@
    :expect "pass"}
   {:test "css/css-contain/contain-paint-014.html",
    :suite "css-contain",
-   :expect "fail",
-   :reason
-   "rasterizer artefact (D1436): the pixels differ only on antialiased edges (1 pixels, maximum channel difference 255); geometry and order match."}
+   :expect "pass"}
   {:test "css/css-contain/contain-paint-015.html",
    :suite "css-contain",
    :expect "pass"}
@@ -686,27 +684,21 @@
    :expect "pass"}
   {:test "css/css-contain/contain-paint-019.html",
    :suite "css-contain",
-   :expect "fail",
-   :reason
-   "rasterizer artefact (D1436): the pixels differ only on antialiased edges (1 pixels, maximum channel difference 255); geometry and order match."}
+   :expect "pass"}
   {:test "css/css-contain/contain-paint-020.html",
    :suite "css-contain",
-   :expect "fail",
-   :reason
-   "rasterizer artefact (D1436): the pixels differ only on antialiased edges (64 pixels, maximum channel difference 204); geometry and order match."}
+   :expect "pass"}
   {:test "css/css-contain/contain-paint-021.html",
    :suite "css-contain",
-   :expect "fail",
-   :reason
-   "ruby annotation edge (D1436): 32 pixels at the annotation box edge, maximum difference 104, identical before and after D1436; containment on the ruby text box is ignored as css-contain-2 3.4 says."}
+   :expect "pass"}
   {:test "css/css-contain/contain-paint-022.html",
    :suite "css-contain",
-   :expect "pass"}
-  {:test "css/css-contain/contain-paint-025.html",
-   :suite "css-contain",
    :expect "fail",
    :reason
-   "rasterizer artefact (D1436): the pixels differ only on antialiased edges (64 pixels, maximum channel difference 204); geometry and order match."}
+   "B25 (D1576, B25 leftovers (41)): the test links /fonts/ahem.css and its <p> names no font, so nome draws the paragraph in Ahem -- an element whose family list matches nothing draws in the document's first @font-face face (`fp-selected`'s face nought, SPEC 5.3's fallback order) -- where a browser draws its default font, as the reference (no @font-face) does in Tinos. The green square and the absent red are right (the rest of the page matches exactly)."}
+  {:test "css/css-contain/contain-paint-025.html",
+   :suite "css-contain",
+   :expect "pass"}
   {:test "css/css-contain/contain-paint-047.html",
    :suite "css-contain",
    :expect "fail",
@@ -801,14 +793,10 @@
    :expect "pass"}
   {:test "css/css-contain/contain-paint-stacking-context-001a.html",
    :suite "css-contain",
-   :expect "fail",
-   :reason
-   "rasterizer seam (D1436): the stacking order matches; one pixel row where the following line's glyph boxes start differs, because the test's z-index box covers that sub-pixel overlap and the reference's in-flow box does not (84 pixels, one row)."}
+   :expect "pass"}
   {:test "css/css-contain/contain-paint-stacking-context-001b.html",
    :suite "css-contain",
-   :expect "fail",
-   :reason
-   "rasterizer seam (D1436): the stacking order matches; one pixel row where the following line's glyph boxes start differs, because the test's z-index box covers that sub-pixel overlap and the reference's in-flow box does not (84 pixels, one row)."}
+   :expect "pass"}
   {:test "css/css-will-change/will-change-abspos-cb-001.html",
    :suite "css-will-change",
    :expect "pass"}
@@ -829,9 +817,7 @@
    "rasterizer artefact (D1436): the pixels differ only on antialiased edges (4 pixels, maximum channel difference 34); geometry and order match."}
   {:test "css/css-will-change/will-change-fixedpos-cb-002.html",
    :suite "css-will-change",
-   :expect "fail",
-   :reason
-   "D1464, D1476: the green box hides the Ahem \"FAIL\" in both PDFs at identical geometry (box and line top 8px down since HTML's UA `body { margin: 8px }`), and in the PDF the glyphs' tops sit 0.2 of a LayoutUnit (0.003px) above the box (Ahem's 819.2-unit ascent rounds to 819 by SPEC 7's nearest rounding), which is 0.3% of a pixel row, not the 80% seen. The dark row (64 pixels at 80% coverage, maximum channel difference 204) is Poppler's: it draws a glyph from its baseline FLOORED to a whole 96dpi device pixel, so the baseline at 20.797px draws as at 20 and the 12.8px Ahem top lands at 7.2px, above the box at 8. D1476 showed it is not the ascent: an ascent rounded up (820 units) and `line-height:16.3px` (glyph top 0.14px inside the box) both darken the same row, and `line-height:16.4px` (baseline exactly 21px) does not. Chrome rounds font ascents to whole pixels (13px here); nome keeps them at LayoutUnits. Before D1464 the row was off the page. No tolerance is added."}
+   :expect "pass"}
   {:test "css/css-will-change/will-change-fixedpos-cb-004.html",
    :suite "css-will-change",
    :expect "fail",
@@ -839,9 +825,7 @@
    "rasterizer artefact (D1436): the pixels differ only on antialiased edges (4 pixels, maximum channel difference 34); geometry and order match."}
   {:test "css/css-will-change/will-change-fixedpos-cb-005.html",
    :suite "css-will-change",
-   :expect "fail",
-   :reason
-   "D1464, D1476: the green box hides the Ahem \"FAIL\" in both PDFs at identical geometry (box and line top 8px down since HTML's UA `body { margin: 8px }`), and in the PDF the glyphs' tops sit 0.2 of a LayoutUnit (0.003px) above the box (Ahem's 819.2-unit ascent rounds to 819 by SPEC 7's nearest rounding), which is 0.3% of a pixel row, not the 80% seen. The dark row (64 pixels at 80% coverage, maximum channel difference 204) is Poppler's: it draws a glyph from its baseline FLOORED to a whole 96dpi device pixel, so the baseline at 20.797px draws as at 20 and the 12.8px Ahem top lands at 7.2px, above the box at 8. D1476 showed it is not the ascent: an ascent rounded up (820 units) and `line-height:16.3px` (glyph top 0.14px inside the box) both darken the same row, and `line-height:16.4px` (baseline exactly 21px) does not. Chrome rounds font ascents to whole pixels (13px here); nome keeps them at LayoutUnits. Before D1464 the row was off the page. No tolerance is added."}
+   :expect "pass"}
   {:test "css/css-will-change/will-change-fixpos-cb-contain-1.html",
    :suite "css-will-change",
    :expect "pass"}
@@ -1094,27 +1078,27 @@
    :suite "css-grid",
    :expect "fail",
    :reason
-   "reference transport (D1212, see angle-units-001): the shared ref-filled-green-100px-square.xht wraps its style in <![CDATA[, so as HTML the reference is blank. The test itself is right since D1555: at 96 dpi its page holds the whole 100px green square (10,000 pixels #008000) and no red pixel -- the later-ordered green item paints over the red one."}
+   "reference transport (D1212, see angle-units-001): the shared ref-filled-green-100px-square.xht wraps its style in <![CDATA[, so as HTML the reference is blank. The test itself is right since D1555: at 96 dpi its page holds the whole 100px green square (10,000 pixels #008000) and no red pixel -- the later-ordered green item paints over the red one. Since D1576 the test's <p> also draws in Ahem against the reference's Tinos (B25 leftovers (41)), which the blank reference hides."}
   {:test "css/css-grid/grid-items/grid-order-property-painting-002.html",
    :suite "css-grid",
    :expect "fail",
    :reason
-   "reference transport (D1212, see angle-units-001): the shared ref-filled-green-100px-square.xht wraps its style in <![CDATA[, so as HTML the reference is blank. The test itself is right since D1555: at 96 dpi its page holds the whole 100px green square (10,000 pixels #008000) and no red pixel -- the later-ordered green item paints over the red one."}
+   "reference transport (D1212, see angle-units-001): the shared ref-filled-green-100px-square.xht wraps its style in <![CDATA[, so as HTML the reference is blank. The test itself is right since D1555: at 96 dpi its page holds the whole 100px green square (10,000 pixels #008000) and no red pixel -- the later-ordered green item paints over the red one. Since D1576 the test's <p> also draws in Ahem against the reference's Tinos (B25 leftovers (41)), which the blank reference hides."}
   {:test "css/css-grid/grid-items/grid-order-property-painting-003.html",
    :suite "css-grid",
    :expect "fail",
    :reason
-   "reference transport (D1212, see angle-units-001): the shared ref-filled-green-100px-square.xht wraps its style in <![CDATA[, so as HTML the reference is blank. The test itself is right since D1555: at 96 dpi its page holds the whole 100px green square (10,000 pixels #008000) and no red pixel -- the later-ordered green item paints over the red one."}
+   "reference transport (D1212, see angle-units-001): the shared ref-filled-green-100px-square.xht wraps its style in <![CDATA[, so as HTML the reference is blank. The test itself is right since D1555: at 96 dpi its page holds the whole 100px green square (10,000 pixels #008000) and no red pixel -- the later-ordered green item paints over the red one. Since D1576 the test's <p> also draws in Ahem against the reference's Tinos (B25 leftovers (41)), which the blank reference hides."}
   {:test "css/css-grid/grid-items/grid-order-property-painting-004.html",
    :suite "css-grid",
    :expect "fail",
    :reason
-   "reference transport (D1212, see angle-units-001): the shared ref-filled-green-100px-square.xht wraps its style in <![CDATA[, so as HTML the reference is blank. The test itself is right since D1555: at 96 dpi its page holds the whole 100px green square (10,000 pixels #008000) and no red pixel -- the later-ordered green item paints over the red one."}
+   "reference transport (D1212, see angle-units-001): the shared ref-filled-green-100px-square.xht wraps its style in <![CDATA[, so as HTML the reference is blank. The test itself is right since D1555: at 96 dpi its page holds the whole 100px green square (10,000 pixels #008000) and no red pixel -- the later-ordered green item paints over the red one. Since D1576 the test's <p> also draws in Ahem against the reference's Tinos (B25 leftovers (41)), which the blank reference hides."}
   {:test "css/css-grid/grid-items/grid-order-property-painting-005.html",
    :suite "css-grid",
    :expect "fail",
    :reason
-   "reference transport (D1212, see angle-units-001): the shared ref-filled-green-100px-square.xht wraps its style in <![CDATA[, so as HTML the reference is blank. The test itself is right since D1555: at 96 dpi its page holds the whole 100px green square (10,000 pixels #008000) and no red pixel -- the later-ordered green item paints over the red one."}
+   "reference transport (D1212, see angle-units-001): the shared ref-filled-green-100px-square.xht wraps its style in <![CDATA[, so as HTML the reference is blank. The test itself is right since D1555: at 96 dpi its page holds the whole 100px green square (10,000 pixels #008000) and no red pixel -- the later-ordered green item paints over the red one. Since D1576 the test's <p> also draws in Ahem against the reference's Tinos (B25 leftovers (41)), which the blank reference hides."}
   {:test "css/css-flexbox/abspos/flex-abspos-staticpos-margin-001.html",
    :suite "css-flexbox",
    :expect "pass"}

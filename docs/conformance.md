@@ -91,8 +91,11 @@ existing engine/fragment assertions and document-level acceptance corpus.
 
 Comparisons are exact by default. A case can declare `:tolerance` with
 `:max-difference` (maximum RGB channel error) and `:pixels` (maximum number of
-changed pixels, summed over all pages). Both limits must hold; a nonzero bound
-requires `:tolerance-reason`. The local gradient compares CSS and SVG representations of the same smooth
+changed pixels), and both bound EACH PAGE on its own, as WPT's meta fuzzy bounds
+one screenshot comparison (D1576; before, the pixels were summed over the
+pages). The page counts must be equal and page i is compared with page i, so
+content moved to another page fails however small. Both limits must hold; a
+nonzero bound requires `:tolerance-reason`. The local gradient compares CSS and SVG representations of the same smooth
 linear gradient. It permits at most 32 channel levels in 40 pixels: one vertical
 antialiased column at the right edge (x=100 at 96 dpi). All interior pixels
 match exactly. The allowance cannot align a moved object or permit a missing
@@ -123,7 +126,15 @@ scripts/event handlers, testharness.js, reftest-wait, keyframes or animation are
 excluded, rather than stripped or rewritten. Runtime validation rejects missing
 resources, external fetch dependencies, escaping paths, self references,
 unlisted reftests and changed file pins. WPT's original source stays on disk;
-a temporary render copy adds a directory base URL and the pinned Ahem stylesheet.
+a temporary render copy adds a directory base URL and, to a document that names
+Ahem (itself or through a stylesheet it loads), the pinned Ahem stylesheet: WPT's
+runners have Ahem installed, never as the default font. Until D1576 every
+document got the stylesheet, and because nome draws text whose family list
+matches nothing in the first `@font-face` face, every unstyled WPT page was drawn
+in Ahem -- which hid D1574's forced-break regression in
+multi-line-row-flex-fragmentation-082a-d (under Ahem's metrics the rows fall
+where the unguarded path never runs; under the default font items 5 and 6 drew
+on page one).
 The temporary copy keeps an initial BOM, so every native driver receives the
 same source bytes, including the transport change. D1297 covers the C# file
 reader's original BOM handling.

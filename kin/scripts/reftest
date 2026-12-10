@@ -131,15 +131,44 @@ def png_pages(data):
 
 
 def compare(left, right, tolerance):
+    # A print reftest compares paginated output (WPT print-reftests): the same
+    # page count, then page i against page i. WPT's meta fuzzy bounds one
+    # screenshot comparison, so `tolerance` bounds each page on its own (D1576);
+    # the metrics report the worst page, and `per-page` every page.
     if len(left)!=len(right): return False, {'page-count':[len(left),len(right)]}
-    maxdiff=changed=0
+    maxdiff=changed=0;ok=True;pages=[]
     for l,r in zip(left,right):
         if l[:2]!=r[:2]: return False, {'dimensions':[l[:2],r[:2]]}
-        if l[2]==r[2]: continue
-        for i in range(0,len(l[2]),3):
-            delta=max(abs(a-b) for a,b in zip(l[2][i:i+3],r[2][i:i+3]))
-            maxdiff=max(maxdiff,delta);changed+=int(delta>0)
-    return maxdiff<=tolerance['max-difference'] and changed<=tolerance['pixels'], {'max-difference':maxdiff,'pixels':changed}
+        pmax=pchanged=0
+        if l[2]!=r[2]:
+            for i in range(0,len(l[2]),3):
+                delta=max(abs(a-b) for a,b in zip(l[2][i:i+3],r[2][i:i+3]))
+                pmax=max(pmax,delta);pchanged+=int(delta>0)
+        ok=ok and pmax<=tolerance['max-difference'] and pchanged<=tolerance['pixels']
+        maxdiff=max(maxdiff,pmax);changed=max(changed,pchanged);pages.append([pmax,pchanged])
+    return ok, {'max-difference':maxdiff,'pixels':changed,'per-page':pages}
+
+def uses_ahem(root, name, seen=None):
+    """Whether a document or a stylesheet it loads names Ahem (D1576).
+
+    WPT's runners have Ahem INSTALLED, not as the default font: a document
+    that does not name it never draws in it. nome has no installed fonts, so
+    the transport supplies /fonts/ahem.css -- but only to a document that
+    names Ahem, because nome draws text whose family list matches nothing in
+    the first declared face (`fp-selected`'s face nought), and the @font-face
+    added to every document turned every unstyled WPT page into Ahem, hiding
+    what the default font's metrics do (D1574's 082a-d regression)."""
+    seen=set() if seen is None else seen
+    if name in seen: return False
+    seen.add(name);text=(root/name).read_text(encoding='utf-8-sig')
+    if re.search(r'ahem',text,re.I): return True
+    deps=HTML(text).resources if Path(name).suffix!='.css' else []
+    deps+=re.findall(r'url\(\s*["\x27]?([^\s)"\x27]+)',text)+re.findall(r'@import\s+["\x27]([^"\x27]+)',text)
+    for u in deps:
+        if u.startswith(('data:','#')):continue
+        dep=local(root,name,u)
+        if Path(dep).suffix=='.css' and uses_ahem(root,dep,seen): return True
+    return False
 
 def regression(expect, matched):
     return expect=='pass' and not matched
@@ -154,6 +183,11 @@ def self_check():
     assert not compare([a],[b],{'max-difference':0,'pixels':1})[0], 'channel budget'
     assert not compare([a],[a,a],fuzzy)[0], 'every page must be compared'
     assert not compare([a],[(1,2,a[2])],fuzzy)[0], 'page dimensions'
+    w=(2,1,bytes([255]*6));k=(2,1,bytes([0,0,0,255,255,255]))
+    assert not compare([k,w],[w,k],exact)[0], 'content moved to another page must fail'
+    assert not compare([k,w],[w,k],fuzzy)[0], 'a page move is not fuzz'
+    assert compare([a,a],[b,b],fuzzy)[0], 'fuzzy bounds each page, as WPT meta fuzzy bounds each screenshot'
+    assert not compare([a,b],[b,a],{'max-difference':1,'pixels':0})[0], 'every page is held to the bound'
     assert regression('pass',False), 'pass to fail must be RED'
     assert not regression('fail',True), 'new passes are reported'
     with tempfile.TemporaryDirectory(prefix='nome-reftest-self-') as tmp:
@@ -162,6 +196,12 @@ def self_check():
         try: ppm(p)
         except ValueError: pass
         else: raise AssertionError('truncated PPM')
+        r=Path(tmp)/'root';r.mkdir()
+        (r/'plain.html').write_text('<!DOCTYPE html><link rel=stylesheet href=s.css><p>x');(r/'s.css').write_text('p{color:red}')
+        (r/'named.html').write_text('<!DOCTYPE html><link rel=stylesheet href=t.css><p>x');(r/'t.css').write_text('@import "u.css";')
+        (r/'u.css').write_text('p{font-family:Ahem}')
+        assert not uses_ahem(r,'plain.html'), 'a document naming no Ahem renders in the default font'
+        assert uses_ahem(r,'named.html'), 'Ahem named through an imported sheet'
     def chunk(kind, body):
         return struct.pack('>I', len(body)) + kind + body + struct.pack('>I', zlib.crc32(kind+body))
     header = struct.pack('>IIBBBBB', 1, 1, 8, 6, 0, 0, 0)
@@ -274,7 +314,7 @@ def main():
             # Only transport changes: base preserves the upstream directory and Ahem
             # is supplied as WPT's installed test font. Test/ref CSS is untouched.
             head='<base href="https://reftest.invalid/'+str(Path(name).parent).rstrip('.')+'/">'
-            if a.wpt:head+='<link rel="stylesheet" href="/fonts/ahem.css">'
+            if a.wpt and uses_ahem(root,name):head+='<link rel="stylesheet" href="/fonts/ahem.css">'
             text=re.sub(r'(?i)(<head[^>]*>)',lambda m:m[0]+head,text,count=1) if re.search(r'<head(?:\s|>)',text,re.I) else re.sub(r'(?i)(<!doctype[^>]*>)',lambda m:m[0]+head,text,count=1)
             if head not in text: text=head+text
             source.write_text(bom+text,encoding='utf-8')

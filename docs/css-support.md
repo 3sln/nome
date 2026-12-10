@@ -22,7 +22,7 @@ The counts below derive from committed expectations, not a new WPT run.
 | css-backgrounds | 1 / 2 | 0 |
 | css-break | 17 / 19 | 0 |
 | css-color | 2 / 2 | 0 |
-| css-contain | 41 / 61 | 0 |
+| css-contain | 48 / 61 | 0 |
 | css-counter-styles | 2 / 2 | 0 |
 | css-flexbox | 11 / 12 | 0 |
 | css-fonts | 1 / 1 | 2 |
@@ -31,12 +31,12 @@ The counts below derive from committed expectations, not a new WPT run.
 | css-lists | 2 / 2 | 0 |
 | css-multicol | 9 / 15 | 0 |
 | css-overflow | 84 / 85 | 0 |
-| css-page | 11 / 15 | 0 |
+| css-page | 12 / 15 | 0 |
 | css-tables | 4 / 4 | 0 |
-| css-text | 16 / 17 | 0 |
+| css-text | 15 / 17 | 0 |
 | css-values | 1 / 2 | 0 |
-| css-will-change | 26 / 38 | 0 |
-| css-writing-modes | 9 / 14 | 0 |
+| css-will-change | 28 / 38 | 0 |
+| css-writing-modes | 8 / 14 | 0 |
 | mathml | 10 / 16 | 0 |
 | svg | 1 / 2 | 0 |
 
