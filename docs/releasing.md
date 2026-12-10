@@ -278,8 +278,8 @@ the owner's own pub.dev login.
 Every registry's fields follow emon's published packages (owner decision
 2026-12-10, D1595), and `bb release-check` holds them:
 
-- **Who.** The handle and its GitHub URL, never an email: crate `authors =
-  ["raystubbs (https://github.com/raystubbs)"]`; the POM's developer `raystubbs`
+- **Who.** Never an email. The crate's `authors = ["3sln"]` (owner,
+  2026-12-10: emon's `raystubbs` there was a mistake); the POM's developer `raystubbs`
   (id, name, url, organization `3sln`) with organization `3sln`, scm and
   issueManagement; NuGet `Authors` `raystubbs`, `Company` `3sln`; npm `author`
   `raystubbs (https://github.com/raystubbs)` on all twelve packages.

@@ -87,7 +87,7 @@ def main():
     crate=(ROOT/'release/pkg/rust/Cargo.toml').read_text()
     law('Cargo.toml: emon\'s crate fields',all(l in crate.splitlines() for l in [
         'license = "MIT"','repository = "https://github.com/3sln/nome"','homepage = "https://github.com/3sln/nome"',
-        'documentation = "https://docs.rs/nome"','readme = "README.md"','authors = ["raystubbs (https://github.com/raystubbs)"]']))
+        'documentation = "https://docs.rs/nome"','readme = "README.md"','authors = ["3sln"]']))
     pub=(ROOT/'host/dart/nome/pubspec.yaml').read_text()
     law('pubspec.yaml: emon\'s repository form (the package\'s tree)','\nrepository: https://github.com/3sln/nome/tree/main/host/dart/nome\n' in pub)
     for path,before,after in [
