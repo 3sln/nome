@@ -168,6 +168,131 @@ func UlStride() int32 {
 	return 5
 }
 
+func UlIndexMagic() int32 {
+	return -1617001
+}
+
+func UlIndexBase() int32 {
+	return 3
+}
+
+func UlIndexed(lens *port.Cells) int32 {
+	lensV := lens.V
+	if int32(len(lensV)) < UlIndexBase() {
+		return 0
+	}
+	if lensV[0] == UlIndexMagic() {
+		return 1
+	}
+	return 0
+}
+
+func UlFilled(lens *port.Cells) int32 {
+	lensV := lens.V
+	// How many nodes `lens` has records for (its plans detached).
+	if UlIndexed(lens) == 1 {
+		return lensV[2]
+	}
+	return int32(len(lensV)) / (UlCount() * UlStride())
+}
+
+func UlRecAt(lens *port.Cells, el int32, k int32) int32 {
+	lensV := lens.V
+	// Where node `el`'s record for slot `k` starts, or -1 for a node
+	// an indexed `lens` has none for; not checked against the length.
+	if el < 0 {
+		return -1
+	}
+	if UlIndexed(lens) == 1 {
+		if el >= lensV[2] {
+			return -1
+		}
+		var b int32 = lensV[UlIndexBase()+el]
+		if b < 0 {
+			return -1
+		}
+		return b + (k * UlStride())
+	}
+	return ((el * UlCount()) + k) * UlStride()
+}
+
+func UlIndexRoom(lens *port.Cells, n int32) int32 {
+	// Room in the index for `n` nodes, its plans detached: an empty
+	// `lens` becomes indexed, a grown one moves its blocks up. A dense
+	// `lens` (hand-built) is left as it is. Answers the room or -1.
+	if port.CellsLen(lens) == 0 {
+		var q0 int32 = 0
+		port.CellsPush(lens, UlIndexMagic())
+		port.CellsPush(lens, n)
+		port.CellsPush(lens, 0)
+		for q0 < n {
+			port.CellsPush(lens, -1)
+			q0 += 1
+		}
+		return n
+	}
+	if UlIndexed(lens) == 0 {
+		return -1
+	}
+	var room int32 = port.CellsAt(lens, 1)
+	if n <= room {
+		return room
+	}
+	var delta int32 = n - room
+	var from int32 = UlIndexBase() + room
+	var total int32 = port.CellsLen(lens)
+	var j int32 = total - 1
+	var e int32 = 0
+	port.CellsFill(lens, delta, 0)
+	for j >= from {
+		port.CellsSet(lens, j+delta, port.CellsAt(lens, j))
+		j -= 1
+	}
+	e = room
+	for e < n {
+		port.CellsSet(lens, UlIndexBase()+e, -1)
+		e += 1
+	}
+	port.CellsSet(lens, 1, n)
+	e = 0
+	for e < room {
+		var at int32 = UlIndexBase() + e
+		if port.CellsAt(lens, at) >= 0 {
+			port.CellsSet(lens, at, port.CellsAt(lens, at)+delta)
+		}
+		e += 1
+	}
+	return n
+}
+
+func UlOwn(lens *port.Cells, el int32) int32 {
+	// Node `el`'s records its own, so a writer can change them without
+	// changing a node that shares them: a copy at the blocks' end, the
+	// plans detached and attached again. Answers where they start, or
+	// -1; a dense `lens` is every node's own already.
+	var b int32 = UlRecAt(lens, el, 0)
+	if b < 0 {
+		return -1
+	}
+	if UlIndexed(lens) == 0 {
+		return b
+	}
+	var pool *port.Cells = port.NewCells()
+	var keys *port.Cells = port.NewCells()
+	var size int32 = UlCount() * UlStride()
+	var q int32 = 0
+	lengthplans.LpDetach(lens, pool, keys)
+	var nb int32 = port.CellsLen(lens)
+	port.CellsFill(lens, size, 0)
+	for q < size {
+		port.CellsSet(lens, nb+q, port.CellsAt(lens, b+q))
+		q += 1
+	}
+	port.CellsSet(lens, UlIndexBase()+el, nb)
+	lengthplans.LpAttach(lens, pool, keys)
+	return nb
+}
+
 func UlSlot(k int32) int32 {
 	// The computed-text table's slot length slot `k` reads.
 	if k == UlLineHeight() {
@@ -1089,12 +1214,8 @@ func UlFill(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, le
 	}
 	lengthplans.LpDetach(lens, planPool, planKeys)
 	UlLhMemo(lhs, nodes, um, root)
-	// AN EMPTY `lens` IS RESERVED WHOLE (R4), one growth for every
-	// node's rows below rather than a copy each time it grows.
-	if port.CellsLen(lens) == 0 {
-		port.CellsFill(lens, n*(UlCount()*UlStride()), 0)
-		port.CellsDrop(lens, 0)
-	}
+	// D1617: `lens` is INDEXED, one block a style (`ul-index-room`).
+	UlIndexRoom(lens, n)
 	port.CellsFill(sizes, n-first, -1)
 	e = first
 	for e < n {
@@ -1108,12 +1229,26 @@ func UlFill(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, le
 		ulSizeGet(t, rows, nodes, sizes, toks, prog, ops, stack, ctx, um, cqv, lens, lhs, root, vw, vh, e)
 		e += 1
 	}
-	var el int32 = port.CellsLen(lens) / (UlCount() * UlStride())
+	var el int32 = UlFilled(lens)
+	var indexed int32 = UlIndexed(lens)
 	for el < n {
 		var lrep int32 = ulCqRep(share, cqv, el)
 		var k int32 = 0
 		var late int32 = 0
-		if lrep < el {
+		// D1617: a node that shares takes its representative's
+		// block itself; one that does not, a block of its own.
+		if indexed == 1 {
+			if lrep < el {
+				port.CellsSet(lens, UlIndexBase()+el, port.CellsAt(lens, UlIndexBase()+lrep))
+				port.CellsSet(lens, 2, el+1)
+				lengthplans.LpAlias(planKeys, lrep, el, UlPlanCount())
+				k = UlCount()
+			} else {
+				port.CellsSet(lens, UlIndexBase()+el, port.CellsLen(lens))
+				port.CellsSet(lens, 2, el+1)
+			}
+		}
+		if (indexed == 0) && (lrep < el) {
 			var lbase int32 = (lrep * UlCount()) * UlStride()
 			var lcount int32 = UlCount() * UlStride()
 			var ldst int32 = port.CellsLen(lens)
@@ -1340,8 +1475,8 @@ func UlSettle(tb *port.Bytes, rows *port.Cells, nodes *port.Cells, sizes *port.C
 	for el < n {
 		var s int32 = 0
 		for s < slots {
-			var i int32 = ((el * slots) + s) * usedtext.UtStride()
-			var lw int32 = port.CellsAt(rows, i+2)
+			var i int32 = usedtext.UtAt(rows, el, s)
+			var lw int32 = usedtext.UtWriterCell(rows, i, el)
 			if lw < 0 {
 				lw = el
 			}
@@ -1388,10 +1523,10 @@ func UlSort(lens *port.Cells, el int32, k int32) int32 {
 	lensV := lens.V
 	// The sort length slot `k` of node `el` evaluated to;
 	// `ev-invalid` for a node past the fill.
-	if el < 0 {
+	var i int32 = UlRecAt(lens, el, k)
+	if i < 0 {
 		return cssvalues.EvInvalid()
 	}
-	var i int32 = ((el * UlCount()) + k) * UlStride()
 	if (i + 1) >= lengthplans.LpDenseSize(lens) {
 		return cssvalues.EvInvalid()
 	}
@@ -1404,16 +1539,18 @@ func UlValue(lens *port.Cells, el int32, k int32) int32 {
 	if UlSort(lens, el, k) == cssvalues.EvInvalid() {
 		return 0
 	}
-	return lensV[(((el*UlCount())+k)*UlStride())+1]
+	var i int32 = UlRecAt(lens, el, k)
+	return lensV[i+1]
 }
 
 func ulCell(lens *port.Cells, el int32, k int32, c int32) int32 {
 	lensV := lens.V
 	// Cell `c` of node `el`'s record for slot `k`, or nought.
-	if el < 0 {
+	if UlRecAt(lens, el, k) < 0 {
 		return 0
 	}
-	var i int32 = (((el * UlCount()) + k) * UlStride()) + c
+	var r int32 = UlRecAt(lens, el, k)
+	var i int32 = r + c
 	if i >= lengthplans.LpDenseSize(lens) {
 		return 0
 	}
@@ -1498,7 +1635,8 @@ func UlRlhAt(lens *port.Cells, el int32) int32 {
 	// D1441: the root element's `lh` as node `el`'s record keeps it
 	// (the record's third cell); 0 for a node past the fill.
 	if UlSort(lens, el, UlLhUnit()) == cssvalues.EvLength() {
-		return lensV[(((el*UlCount())+UlLhUnit())*UlStride())+2]
+		var i int32 = UlRecAt(lens, el, UlLhUnit())
+		return lensV[i+2]
 	}
 	return 0
 }

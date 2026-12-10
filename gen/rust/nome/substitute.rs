@@ -1307,6 +1307,21 @@ pub(crate) fn su_dense_end(rows: &mut crate::port::Cells) -> i32 {
     }
     return end;
 }
+pub(crate) fn su_dense_complete(rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells) -> i32 {
+    // 1 when the dense rows (an indexed table's blocks, D1616) are
+    // complete: every node filled, and nothing after them but a footer.
+    if ut_indexed(rows) == 1 {
+        if ut_node_count(rows) == node_count(nodes) {
+            return 1;
+        } else {
+            return 0;
+        }
+    }
+    if su_dense_end(rows) == ((node_count(nodes) * ut_slot_count()) * ut_stride()) {
+        return 1;
+    }
+    return 0;
+}
 pub fn su_footer_kept(style: &mut crate::port::Cells, index: &mut crate::port::Cells, nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, rows: &mut crate::port::Cells, seen: &mut crate::port::Cells, profiles: &mut crate::port::Cells, key: &mut crate::port::Cells) -> i32 {
     // 1 when a `su-fill` call would change nothing: the dense rows are
     // complete -- one row a slot a node, so `sy-fill` resolves and
@@ -1320,7 +1335,7 @@ pub fn su_footer_kept(style: &mut crate::port::Cells, index: &mut crate::port::C
     if end == 0 {
         return 0;
     }
-    if dense != ((node_count(nodes) * ut_slot_count()) * ut_stride()) {
+    if su_dense_complete(rows, nodes) == 0 {
         return 0;
     }
     let hl: i32 = su_key_head(style, index, nodes, cnames, ctext, cdt, cdx, cdb, rows, seen, profiles, head);
@@ -1349,7 +1364,7 @@ pub(crate) fn su_footer_key(style: &mut crate::port::Cells, index: &mut crate::p
     crate::port::cells_drop(key, 0);
     let end: i32 = crate::port::cells_len(rows);
     let dense: i32 = su_dense_end(rows);
-    if dense != ((node_count(nodes) * ut_slot_count()) * ut_stride()) {
+    if su_dense_complete(rows, nodes) == 0 {
         return 0;
     }
     su_key_head(style, index, nodes, cnames, ctext, cdt, cdx, cdb, rows, seen, profiles, key);
@@ -1397,6 +1412,8 @@ pub fn su_fill(style: &mut crate::port::Cells, index: &mut crate::port::Cells, n
     el = sy_fill(style, nodes, rows, byel, share, classes, buckets);
     while el >= 0 {
         let mut s: i32 = 0;
+        let blk: i32 = sy_block_open(rows, el);
+        let mut bflags: i32 = 0;
         while s < slots {
             let row: i32 = ut_slot_row(s);
             let mut w: i32 = el;
@@ -1434,16 +1451,28 @@ pub fn su_fill(style: &mut crate::port::Cells, index: &mut crate::port::Cells, n
                 let tid: i32 = kw_id_bytes(table, tat, tat + seen_len);
                 crate::port::cells_set(seen, trec + 3, tid);
             }
+            // D1616: the writer as a distance up the tree,
+            // and the flags that keep a block its node's own.
+            let code: i32 = ut_writer_code(rows, el, w);
+            if code >= 0 {
+                bflags |= ut_bf_absolute();
+            }
+            if seen_len > 0 {
+                if ((v)[(seen_len - 1) as usize] as i32) == ut_mixed_mark() {
+                    bflags |= ut_bf_mixed();
+                }
+            }
             crate::port::cells_push(rows, tat);
             crate::port::cells_push(rows, seen_len);
-            crate::port::cells_push(rows, w);
+            crate::port::cells_push(rows, code);
             crate::port::cells_push(rows, crate::port::cells_at(seen, trec + 3));
             s += 1;
         }
+        crate::port::cells_set(rows, blk - 1, bflags);
         resolved += 1;
         el = sy_fill(style, nodes, rows, byel, share, classes, buckets);
     }
-    if crate::port::cells_len(rows) == ((node_count(nodes) * slots) * ut_stride()) {
+    if su_dense_complete(rows, nodes) == 1 {
         let start: i32 = crate::port::cells_len(rows);
         let mut node: i32 = 0;
         let mut count: i32 = 0;

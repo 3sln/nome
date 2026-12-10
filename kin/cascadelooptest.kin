@@ -66,7 +66,8 @@
             [nome.cascade :refer [cc-add cc-rank cc-winner cc-winner-in
                                   cc-winner-at cand-count cand-at cf-prop
                                   cf-rank cf-origin or-ua or-user or-author]]
-            [nome.computed :refer [sv-add sv-count]]
+            [nome.computed :refer [sv-add sv-count sv-at vf-prop]]
+            [nome.values :refer [wk-revert wk-revert-layer]]
             [nome.cascadeloop :refer [cw-begin cw-el-at cw-doc-el
                                       cw-pos-of cw-prop-add cw-prop-pos
                                       cw-props-final cw-order cw-sort
@@ -80,7 +81,7 @@
             [nome.pagectx :refer [pcx-geo-inline-field pcx-geo-room-field]]
             [nome.layers :refer [ly-scan ly-order]]
 
-            [kin.lang :refer [defn return let set while if do comment
+            [kin.lang :refer [defn return let set while if do comment or
                               + - * < > <= >= == !=]]))
 
 (defn ^I32 lt-doc [^Cells nodes]
@@ -223,15 +224,22 @@
   (comment "Every host's winner loop before HK.6: for each property in")
   (comment "order, the overall winner, each origin's, each rank's. The")
   (comment "row's wide cell is the declaration (a stand-in the new path")
-  (comment "must copy too), its sheet 0.")
+  (comment "must copy too), its sheet 0. D1616: the origin's and rank's only")
+  (comment "where the overall winner is `revert` or `revert-layer`, the one")
+  (comment "case `cv-specified` reads them.")
   (let [^:mut ^I32 q 0]
     (while (< q (cells-len props))
       (let [^I32 row (cells-at props q)
-            ^I32 w (cc-winner cand row)]
+            ^I32 w (cc-winner cand row)
+            ^:mut ^I32 reverts 0]
         (if (>= w 0)
-          (sv-add style el row (cand-at cand w (cf-origin)) 1 0
-                  (cand-at cand w 2) (cand-at cand w 2) (cand-at cand w (cf-rank))))
-        (let [^:mut ^I32 o 0]
+          (do (sv-add style el row (cand-at cand w (cf-origin)) 1 0
+                      (cand-at cand w 2) (cand-at cand w 2) (cand-at cand w (cf-rank)))
+              (if (or (== (cand-at cand w 2) (wk-revert))
+                      (== (cand-at cand w 2) (wk-revert-layer)))
+                (set reverts 1))))
+        (if (== reverts 1)
+        (do (let [^:mut ^I32 o 0]
           (while (<= o (or-author))
             (let [^I32 wo (cc-winner-in cand row o)]
               (if (>= wo 0)
@@ -245,7 +253,7 @@
                     (if (== (cc-winner-at cand row k) i)
                       (sv-add style el row (cand-at cand i (cf-origin)) 2 0
                               (cand-at cand i 2) (cand-at cand i 2) k))))
-                (set i (+ i 1)))))
+                (set i (+ i 1)))))))
         (set q (+ q 1))))
     (return (sv-count style))))
 
@@ -270,9 +278,11 @@
     (cw-prop-add cpp 20)
     (cw-prop-add cpp -2)
     (cw-prop-add cpp 10)
+    (cw-prop-add cpp 40)
     (cells-push props 20)
     (cells-push props -2)
     (cells-push props 10)
+    (cells-push props 40)
     (comment "Declaration d's facts at cdx 2d: wide = d, so a row's wide")
     (comment "cell names the declaration the row was written for.")
     (cells-push cdb 0)
@@ -294,6 +304,11 @@
     (cc-add cand -2 0 7 imp 0 (or-user))
     (cc-add cand 20 0 8 au3 1 (or-author))
     (cc-add cand 10 0 9 ua 7 (or-ua))
+    (comment "D1616: property 40's winner is declaration 4, `revert-layer`")
+    (comment "(its wide cell is 4): its origin and rank rows are written.")
+    (cc-add cand 40 0 11 au3 2 (or-author))
+    (cc-add cand 40 0 4 au 3 (or-author))
+    (cc-add cand 40 0 12 ua 4 (or-ua))
     (lt-old-rows old cand props 4)
     (assert-eq (cw-winners got cand cdx cdb cpp keys idx tk ti 4 1)
                (sv-count old) "as many rows")
@@ -306,8 +321,15 @@
             (set i (+ i 1))))
       (assert-eq same 1 "cell for cell, in the place order"))
     (assert-that (> (sv-count old) 8) "a fixture with every kind of row")
+    (let [^:mut ^I32 r 0 ^:mut ^I32 ten 0 ^:mut ^I32 forty 0]
+      (while (< r (sv-count got))
+        (do (if (== (sv-at got r (vf-prop)) 10) (set ten (+ ten 1)))
+            (if (== (sv-at got r (vf-prop)) 40) (set forty (+ forty 1)))
+            (set r (+ r 1))))
+      (assert-eq ten 1 "a winner that does not revert: its row alone")
+      (assert-that (> forty 3) "one that reverts: its origins' and ranks' too"))
     (cells-drop got 0)
-    (assert-eq (cw-winners got cand cdx cdb cpp keys idx tk ti 4 0) 3
+    (assert-eq (cw-winners got cand cdx cdb cpp keys idx tk ti 4 0) 4
                "overall only: one row a placed property")))
 
 (deftest test-a-keyword-is-one-token
@@ -413,7 +435,9 @@
     (cells-push cdb 0)
     (cells-push cdx 0) (cells-push cdx -1)
     (cells-push cdx 0) (cells-push cdx 0) (cells-push cdx 0) (cells-push cdx 0)
-    (cells-push cdx 1) (cells-push cdx -1)
+    (comment "D1616: declaration 1 is `revert`, so ::before keeps its origin")
+    (comment "and layer rows; the element's winner does not, and has none.")
+    (cells-push cdx (wk-revert)) (cells-push cdx -1)
     (cells-push cdx 0) (cells-push cdx 0) (cells-push cdx 0) (cells-push cdx 0)
     (cells-push cdx 2) (cells-push cdx -1)
     (cells-push cdx 0) (cells-push cdx 0) (cells-push cdx 0) (cells-push cdx 0)
@@ -425,8 +449,8 @@
     (lt-match cmt 2 26 1 1 1)
     (lt-match cmt 2 27 2 1 1)
     (cw-order cmt cor 0 6)
-    (assert-eq (cw-styles cel cmt cdr cdx cdb cpp cor cwm style 0 6 -1) 3
-               "the element: overall, the UA's own, the layer's")
+    (assert-eq (cw-styles cel cmt cdr cdx cdb cpp cor cwm style 0 6 -1) 1
+               "the element: the overall winner alone, which does not revert")
     (assert-eq (cw-styles cel cmt cdr cdx cdb cpp cor cwm ps 0 6 26) 3
                "::before: overall, the author's own, the layer's (B5: revert)")
     (assert-eq (cells-at ps 5) 1 "declaration 1, ::before's, not the element's")

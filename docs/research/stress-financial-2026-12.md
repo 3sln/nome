@@ -62,6 +62,12 @@ using 17-19 GB of swap for other work, is 2,000 pages (12.4 GB footprint).
 neither fits.** Half of Go's peak heap is the computed-text table: 125 slots
 x 4 cells per DOM node, dense, about 2 KB per node (§5).
 
+**Update (D1616, D1617):** the computed-text and used-length tables now hold
+one block a style and the cascade writes its origin and rank rows only where
+`revert` reads them: **2.91 MB a page** (Rust peak footprint, linear from 250
+to 500 pages), so **20,000 pages ~58 GB and 50,000 pages ~146 GB**. Still too
+much; what is left is in stress-profile-2026-12.md §6a.
+
 **Two default limits refuse it.** The `stage-ms` limit (300,000 ms per
 stage) refuses the single table at about 124 pages (4,000 rows), after 20
 minutes. The `nodes` limit (1,000,000) refuses ANY layout of these rows at
@@ -370,6 +376,11 @@ Ranked by what blocks the owner's document first:
 
    Expected: 20,000 pages from about 124 GB to under 20 GB. Size: M-L. (a) is
    byte-identical; (c) touches the emit loop's lifetime.
+
+   Done (D1616, D1617): (a), (b), and the unread origin and rank rows of the
+   style arena; 6.0 to 2.91 MB a page, byte-identical, CPU -9 to -10%. (c)
+   measured: the text cache's model snapshot (`tc-snap`), the collapsed-border
+   edge records and flowpage's whole-model copies lead (stress-profile §6a).
 5. **ST5 -- the `nodes` default, and `stage-ms` being checked only at stage
    boundaries** (kin/limits.kin, docs/limits.md). One million nodes is about
    1,100 pages of a 13-column table. `stage-ms` let the 4,000-row table run

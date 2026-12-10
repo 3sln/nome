@@ -321,7 +321,7 @@ fn test_every_filled_row_holds_its_keyword_id() {
     let buckets: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let profiles: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let key: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    st_sheet(&crate::port::text_blob("div { display: flex } p { float: RIGHT; border-top-style: dotted }")[..], rules, decls, cnames, ctext, cdt, cdx, cdb);
+    st_sheet(&crate::port::text_blob("div { display: flex; color: red } p { float: RIGHT; border-top-style: dotted }")[..], rules, decls, cnames, ctext, cdt, cdx, cdb);
     let div: i32 = new_node(nodes, nk_element(), 0, 0);
     let p0: i32 = new_node(nodes, nk_element(), 0, 0);
     let p1: i32 = new_node(nodes, nk_element(), 0, 0);
@@ -330,12 +330,13 @@ fn test_every_filled_row_holds_its_keyword_id() {
     append_child(nodes, div, p1);
     append_child(nodes, div, p2);
     st_row(style, decls, div, 0);
-    st_row(style, decls, p0, 1);
+    st_row(style, decls, div, 1);
     st_row(style, decls, p0, 2);
-    st_row(style, decls, p1, 1);
+    st_row(style, decls, p0, 3);
     st_row(style, decls, p1, 2);
-    st_row(style, decls, p2, 1);
+    st_row(style, decls, p1, 3);
     st_row(style, decls, p2, 2);
+    st_row(style, decls, p2, 3);
     sv_index(style, index);
     crate::port::assert_that(su_fill(style, index, nodes, cnames, ctext, cdt, cdx, cdb, table, rows, seen, byel, share, classes, buckets, profiles, key) > 0, "the nodes are resolved");
     crate::port::assert_eq(ut_ids_wrong(&(table)[..], rows), 0, "every dense row's id is its text's");
@@ -344,6 +345,16 @@ fn test_every_filled_row_holds_its_keyword_id() {
     crate::port::assert_eq(ut_word(&(table)[..], rows, div, us_display(), kwt_flex_or_grid()), 0, "the resolved parent's flex");
     crate::port::assert_eq(ut_word(&(table)[..], rows, p0, us_position(), kwt_positioned()), -1, "an initial static is no positioned word");
     crate::port::assert_eq(ut_word(&(table)[..], rows, p0, us_overflow_x(), kwt_overflow()), 0, "an initial visible is the overflow table's first");
+    // D1616: ONE BLOCK A STYLE. The copies are their representative's
+    // block, not a row of their own; the writer is still each node's
+    // own, its distance read from where the node asks.
+    crate::port::assert_eq(ut_node_block(rows, p1), ut_node_block(rows, p0), "p1 is p0's block");
+    crate::port::assert_eq(ut_node_block(rows, p2), ut_node_block(rows, p0), "and so is p2");
+    crate::port::assert_that(ut_node_block(rows, div) != ut_node_block(rows, p0), "the parent, of another style, has its own");
+    crate::port::assert_eq(ut_dense_len(rows) - ut_blocks_start(rows), 2 * ut_block_size(), "four nodes, two styles: two blocks");
+    crate::port::assert_eq(ut_writer(rows, p2, us_float()), p2, "p2's own float is p2's");
+    crate::port::assert_eq(ut_writer(rows, p1, us_display()), p1, "and an initial value is written on the node asking");
+    crate::port::assert_eq(ut_writer(rows, p2, us_color()), div, "an inherited color is its writer's, one step up from p2");
 }
 #[test]
 fn test_the_margin_root_rows_hold_their_keyword_ids() {

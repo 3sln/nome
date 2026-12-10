@@ -16,7 +16,7 @@
             [nome.cascadeloop :refer [cw-margin-code]]
             [nome.propname :refer [inherits]]
             [nome.kwtable :refer [kw-id-bytes]]
-            [nome.usedtext :refer [ut-dense-len ut-slot-row ut-at ut-slot-count ut-stride us-float us-display
+            [nome.usedtext :refer [ut-dense-len ut-legacy ut-slot-row ut-at ut-slot-count ut-stride us-float us-display
                                    us-break-before us-break-after us-break-inside
                                    us-orphans us-widows ut-integer ut-box-decoration-break]]
             [nome.unitfaces :refer [uf-used-fill]]
@@ -283,7 +283,7 @@
         ^Cells frags (new-cells) ^Cells links (new-cells)
         ^Cells placed (new-cells) ^Cells windows (new-cells)
         ^:mut ^I32 i 0 ^:mut ^I32 previous -1 ^:mut ^I32 complete 0 ^:mut ^I32 started 0]
-    (fp-copy nodes ns) (fp-copy text txt) (fp-copy rows localrows) (cells-drop localrows (ut-dense-len rows)) (fp-copy pgen pg)
+    (fp-copy nodes ns) (fp-copy text txt) (cells-drop localrows 0) (ut-legacy rows localrows) (fp-copy pgen pg)
     (while (< i (blob-len t))
       (do (bytes-push mt (blob-u8 t i)) (set i (+ i 1))))
     (let [^I32 area (new-element ns 0 0 -1 0)]

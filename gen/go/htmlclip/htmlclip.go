@@ -731,7 +731,6 @@ func hcTransformPath(matrix *port.Cells, path *port.Cells) int32 {
 }
 
 func HcBuild(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, placed *port.Cells, frags *port.Cells, boxRadii *port.Cells, root int32, vw int32, vh int32, images *port.Cells) int32 {
-	rowsV := rows.V
 	boxRadiiV := boxRadii.V
 	if usedtext.UtAnyClip(t, rows) == 0 {
 		return 0
@@ -769,7 +768,7 @@ func HcBuild(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port
 			var writer int32 = el
 			var k int32 = 0
 			if writerAt >= 0 {
-				writer = rowsV[writerAt+2]
+				writer = usedtext.UtWriterCell(rows, writerAt, el)
 			}
 			cssvalues.CtxFill(ctx, usedlen.UlFontSize(sizes, writer, root), root, 0, 0, 0, 0, vw, vh, 0)
 			usedlen.UlLhCtx(ctx, lens, nodes, writer)

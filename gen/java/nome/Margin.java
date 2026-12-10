@@ -2776,10 +2776,16 @@ final class Margin {
             if (o < Port.cellsLen(dsizes)) {
                 Port.cellsSet(sizes, c, Port.cellsAt(dsizes, o));
             }
-            if (((o + 1) * ls) <= Port.cellsLen(dlens)) {
-                while (f < ls) {
-                    Port.cellsSet(lens, (c * ls) + f, Port.cellsAt(dlens, (o * ls) + f));
-                    f += 1;
+            // D1617: through the indexes -- the clone's records made
+            // its own first, so no node sharing them changes.
+            int src = Usedlen.ulRecAt(dlens, o, 0);
+            if ((src >= 0) && ((src + ls) <= Port.cellsLen(dlens))) {
+                int dst = Usedlen.ulOwn(lens, c);
+                if (dst >= 0) {
+                    while (f < ls) {
+                        Port.cellsSet(lens, dst + f, Port.cellsAt(dlens, src + f));
+                        f += 1;
+                    }
                 }
             }
             pq += 1;

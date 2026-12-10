@@ -1746,7 +1746,95 @@ pub fn ut_dense_len(rows: &mut crate::port::Cells) -> i32 {
     }
     return n;
 }
+pub fn ut_index_magic() -> i32 {
+    return -1157001;
+}
+pub fn ut_index_base() -> i32 {
+    return 3;
+}
+pub fn ut_block_size() -> i32 {
+    // A block's cells: the flags, then every slot's.
+    return 1 + (ut_slot_count() * ut_stride());
+}
+pub fn ut_bf_mixed() -> i32 {
+    // Flag: a row holds a registered-length suffix, which `ul-settle`
+    // rewrites in place for its node alone -- never shared.
+    return 1;
+}
+pub fn ut_bf_absolute() -> i32 {
+    // Flag: a writer is held as a node, not a distance -- not shared.
+    return 2;
+}
+pub fn ut_indexed(rows: &mut crate::port::Cells) -> i32 {
+    if crate::port::cells_len(rows) < ut_index_base() {
+        return 0;
+    }
+    if crate::port::cells_at(rows, 0) == ut_index_magic() {
+        return 1;
+    }
+    return 0;
+}
+pub fn ut_index_cap(rows: &mut crate::port::Cells) -> i32 {
+    return crate::port::cells_at(rows, 1);
+}
+pub fn ut_blocks_start(rows: &mut crate::port::Cells) -> i32 {
+    return ut_index_base() + (2 * crate::port::cells_at(rows, 1));
+}
+pub fn ut_node_block(rows: &mut crate::port::Cells, el: i32) -> i32 {
+    // Where node `el`'s block's first slot starts, or -1.
+    if (el < 0) || (el >= crate::port::cells_at(rows, 2)) {
+        return -1;
+    }
+    return crate::port::cells_at(rows, ut_index_base() + (2 * el));
+}
+pub fn ut_node_parent(rows: &mut crate::port::Cells, el: i32) -> i32 {
+    // Node `el`'s parent as the index holds it, or -1.
+    if (el < 0) || (el >= crate::port::cells_at(rows, 1)) {
+        return -1;
+    }
+    return crate::port::cells_at(rows, (ut_index_base() + (2 * el)) + 1);
+}
+pub fn ut_writer_cell(rows: &mut crate::port::Cells, i: i32, el: i32) -> i32 {
+    // The writer cell of row `i` (`ut-at`'s answer for node `el`) as
+    // the dense rows held it: a distance in an indexed table walked up
+    // the index's parents to the node.
+    let w: i32 = crate::port::cells_at(rows, i + 2);
+    if w > -2 {
+        return w;
+    }
+    if ut_indexed(rows) == 0 {
+        return w;
+    }
+    let mut d: i32 = -2 - w;
+    let mut x: i32 = el;
+    while d > 0 {
+        x = ut_node_parent(rows, x);
+        d -= 1;
+    }
+    return x;
+}
+pub fn ut_writer_code(rows: &mut crate::port::Cells, el: i32, w: i32) -> i32 {
+    // The writer cell for writer `w` in node `el`'s block: -2 - d when
+    // `w` is `el`'s ancestor d steps up the index's parents, else `w`.
+    if w < 0 {
+        return w;
+    }
+    let mut x: i32 = el;
+    let mut d: i32 = 0;
+    let room: i32 = crate::port::cells_at(rows, 1);
+    while (x >= 0) && (d <= room) {
+        if x == w {
+            return -2 - d;
+        }
+        x = ut_node_parent(rows, x);
+        d += 1;
+    }
+    return w;
+}
 pub fn ut_node_count(rows: &mut crate::port::Cells) -> i32 {
+    if ut_indexed(rows) == 1 {
+        return crate::port::cells_at(rows, 2);
+    }
     return ut_dense_len(rows) / (ut_slot_count() * ut_stride());
 }
 pub(crate) fn ut_at_sparse(rows: &mut crate::port::Cells, el: i32, slot: i32) -> i32 {
@@ -1810,6 +1898,13 @@ pub fn ut_at(rows: &mut crate::port::Cells, el: i32, slot: i32) -> i32 {
     // A node past the dense rows has none: not even a row of the
     // sparse tail the dense index would land in (P8.9 CD30, a node
     // generation made after the host filled the rows).
+    if ut_indexed(rows) == 1 {
+        let b: i32 = ut_node_block(rows, el);
+        if b < 0 {
+            return -1;
+        }
+        return b + (slot * ut_stride());
+    }
     let i: i32 = ((el * ut_slot_count()) + slot) * ut_stride();
     if (i + 3) >= ut_dense_len(rows) {
         return -1;
@@ -1824,11 +1919,32 @@ pub fn ut_writer(rows: &mut crate::port::Cells, el: i32, slot: i32) -> i32 {
     if i < 0 {
         return el;
     }
-    let w: i32 = crate::port::cells_at(rows, i + 2);
+    let w: i32 = ut_writer_cell(rows, i, el);
     if w < 0 {
         return el;
     }
     return w;
+}
+pub fn ut_legacy(rows: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // The dense rows of every filled node onto `out`, as the table
+    // held them before D1616: for a reader that writes rows of its own
+    // (a footnote area's) and for the law that the index changes no
+    // cell. Answers the nodes.
+    let n: i32 = ut_node_count(rows);
+    let mut el: i32 = 0;
+    while el < n {
+        let mut s: i32 = 0;
+        while s < ut_slot_count() {
+            let i: i32 = ut_at(rows, el, s);
+            crate::port::cells_push(out, crate::port::cells_at(rows, i));
+            crate::port::cells_push(out, crate::port::cells_at(rows, i + 1));
+            crate::port::cells_push(out, ut_writer_cell(rows, i, el));
+            crate::port::cells_push(out, crate::port::cells_at(rows, i + 3));
+            s += 1;
+        }
+        el += 1;
+    }
+    return n;
 }
 pub fn ut_row_word(t: &[u8], rows: &mut crate::port::Cells, i: i32, slot: i32, table: i32) -> i32 {
     // Which word of `table` the text of row `i` (`ut-at`'s answer for
@@ -1868,6 +1984,23 @@ pub fn ut_ids_wrong(t: &[u8], rows: &mut crate::port::Cells) -> i32 {
     // D1526's law, counted: how many dense rows hold a keyword id that
     // is not `kw-id` of their text. Nought for every table a producer
     // made.
+    if ut_indexed(rows) == 1 {
+        let nn: i32 = ut_node_count(rows);
+        let mut e: i32 = 0;
+        let mut bad: i32 = 0;
+        while e < nn {
+            let mut s: i32 = 0;
+            while s < ut_slot_count() {
+                let r: i32 = ut_at(rows, e, s);
+                if crate::port::cells_at(rows, r + 3) != ut_row_id(t, rows, r) {
+                    bad += 1;
+                }
+                s += 1;
+            }
+            e += 1;
+        }
+        return bad;
+    }
     let dense: i32 = ut_dense_len(rows);
     let mut i: i32 = 0;
     let mut wrong: i32 = 0;

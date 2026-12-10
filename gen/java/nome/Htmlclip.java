@@ -712,7 +712,7 @@ final class Htmlclip {
                 int writer = el;
                 int k = 0;
                 if (writerAt >= 0) {
-                    writer = Port.cellsAt(rows, writerAt + 2);
+                    writer = Usedtext.utWriterCell(rows, writerAt, el);
                 }
                 Cssvalues.ctxFill(ctx, Usedlen.ulFontSize(sizes, writer, root), root, 0, 0, 0, 0, vw, vh, 0);
                 Usedlen.ulLhCtx(ctx, lens, nodes, writer);

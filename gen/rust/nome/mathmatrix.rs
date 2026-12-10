@@ -64,7 +64,7 @@ pub fn mx_writer(rows: &mut crate::port::Cells, el: i32, slot: i32) -> i32 {
     if r < 0 {
         return -1;
     }
-    return crate::port::cells_at(rows, r + 2);
+    return ut_writer_cell(rows, r, el);
 }
 pub fn mx_length(t: &[u8], rows: &mut crate::port::Cells, el: i32, slot: i32, size: i32, ex: i32, fallback: i32, part: i32) -> i32 {
     let r: i32 = ut_at(rows, el, slot);

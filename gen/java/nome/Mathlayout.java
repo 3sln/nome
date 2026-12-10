@@ -353,7 +353,7 @@ final class Mathlayout {
         if (r < 0) {
             return 0;
         }
-        if (Port.cellsAt(rows, r + 2) != el) {
+        if (Usedtext.utWriterCell(rows, r, el) != el) {
             return 0;
         }
         int at = Port.cellsAt(rows, r);
@@ -2260,7 +2260,7 @@ final class Mathlayout {
             }
             int tr = Usedtext.utAt(rows, el, Usedtext.usMathTransform());
             if (tr >= 0) {
-                if (Port.cellsAt(rows, tr + 2) == el) {
+                if (Usedtext.utWriterCell(rows, tr, el) == el) {
                     if (Mathdata.mdBlobIs(t, Port.cellsAt(rows, tr), Port.cellsAt(rows, tr + 1), Mathdata.mnMathAuto()) == 1) {
                         if (Port.cellsLen(cps) == 1) {
                             auto = 1;

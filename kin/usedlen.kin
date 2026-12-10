@@ -38,7 +38,7 @@
             [nome.styleshare :refer [sy-rep-of]]
             [nome.lengthplans :refer [lp-detach lp-attach lp-alias lp-save lp-branch
                                       lp-find lp-is-branch lp-eval lp-dense-size]]
-            [nome.usedtext :refer [ut-at ut-row-word ut-writer ut-mixed-at ut-mixed-mark ut-settled-mark ut-magic-len ut-magic-at ut-sparse-count us-hyphenate-limit-zone ut-slot-count ut-stride ut-node-count
+            [nome.usedtext :refer [ut-at ut-writer-cell ut-row-word ut-writer ut-mixed-at ut-mixed-mark ut-settled-mark ut-magic-len ut-magic-at ut-sparse-count us-hyphenate-limit-zone ut-slot-count ut-stride ut-node-count
                                    us-font-size us-line-height
                                    us-letter-spacing us-word-spacing
                                    us-tab-size us-vertical-align us-opacity
@@ -151,6 +151,101 @@
   (comment "Cells per (node, length slot): the sort, the value, and the")
   (comment "split's three (D1039).")
   (return 5))
+
+;; D1617 (B21 ST4 (b)): ONE BLOCK A STYLE. `lens` held `ul-count` x
+;; `ul-stride` cells for EVERY node, and a node `sy-rep` shares took a copy
+;; of its representative's: 13% of a 500-page financial report's live heap.
+;; A `lens` `ul-fill` makes is INDEXED:
+;;
+;;     [magic room filled]   `ul-index-magic`, the index's room, nodes filled
+;;     [block] x room        where a node's records start, -1 not filled
+;;     [record x ul-count]   the blocks, a sharing node's its representative's
+;;     the plans' footer     as before (D1179, `nome.lengthplans`)
+;;
+;; A record holds nothing of its node's own, so sharing it is the copy. Every
+;; reader goes through `ul-rec-at`; a hand-built `lens` (no magic) is dense.
+(defn ^:pub ^I32 ul-index-magic [] (return -1617001))
+(defn ^:pub ^I32 ul-index-base [] (return 3))
+
+(defn ^:pub ^I32 ul-indexed [^Cells lens]
+  (if (< (cells-len lens) (ul-index-base)) (return 0))
+  (if (== (cells-at lens 0) (ul-index-magic)) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 ul-filled [^Cells lens]
+  (comment "How many nodes `lens` has records for (its plans detached).")
+  (if (== (ul-indexed lens) 1) (return (cells-at lens 2)))
+  (return (quot (cells-len lens) (* (ul-count) (ul-stride)))))
+
+(defn ^:pub ^I32 ul-rec-at [^Cells lens ^I32 el ^I32 k]
+  (comment "Where node `el`'s record for slot `k` starts, or -1 for a node")
+  (comment "an indexed `lens` has none for; not checked against the length.")
+  (if (< el 0) (return -1))
+  (if (== (ul-indexed lens) 1)
+    (do (if (>= el (cells-at lens 2)) (return -1))
+        (let [^I32 b (cells-at lens (+ (ul-index-base) el))]
+          (if (< b 0) (return -1))
+          (return (+ b (* k (ul-stride)))))))
+  (return (* (+ (* el (ul-count)) k) (ul-stride))))
+
+(defn ^:pub ^I32 ul-index-room [^:mut ^Cells lens ^I32 n]
+  (comment "Room in the index for `n` nodes, its plans detached: an empty")
+  (comment "`lens` becomes indexed, a grown one moves its blocks up. A dense")
+  (comment "`lens` (hand-built) is left as it is. Answers the room or -1.")
+  (if (== (cells-len lens) 0)
+    (let [^:mut ^I32 q0 0]
+      (cells-push lens (ul-index-magic))
+      (cells-push lens n)
+      (cells-push lens 0)
+      (while (< q0 n)
+        (do (cells-push lens -1)
+            (set q0 (+ q0 1))))
+      (return n)))
+  (if (== (ul-indexed lens) 0) (return -1))
+  (let [^I32 room (cells-at lens 1)]
+    (if (<= n room) (return room))
+    (let [^I32 delta (- n room)
+          ^I32 from (+ (ul-index-base) room)
+          ^I32 total (cells-len lens)
+          ^:mut ^I32 j (- total 1)
+          ^:mut ^I32 e 0]
+      (cells-fill lens delta 0)
+      (while (>= j from)
+        (do (cells-set lens (+ j delta) (cells-at lens j))
+            (set j (- j 1))))
+      (set e room)
+      (while (< e n)
+        (do (cells-set lens (+ (ul-index-base) e) -1)
+            (set e (+ e 1))))
+      (cells-set lens 1 n)
+      (set e 0)
+      (while (< e room)
+        (let [^I32 at (+ (ul-index-base) e)]
+          (if (>= (cells-at lens at) 0)
+            (cells-set lens at (+ (cells-at lens at) delta)))
+          (set e (+ e 1))))
+      (return n))))
+
+(defn ^:pub ^I32 ul-own [^:mut ^Cells lens ^I32 el]
+  (comment "Node `el`'s records its own, so a writer can change them without")
+  (comment "changing a node that shares them: a copy at the blocks' end, the")
+  (comment "plans detached and attached again. Answers where they start, or")
+  (comment "-1; a dense `lens` is every node's own already.")
+  (let [^I32 b (ul-rec-at lens el 0)]
+    (if (< b 0) (return -1))
+    (if (== (ul-indexed lens) 0) (return b))
+    (let [^Cells pool (new-cells) ^Cells keys (new-cells)
+          ^I32 size (* (ul-count) (ul-stride))
+          ^:mut ^I32 q 0]
+      (lp-detach lens pool keys)
+      (let [^I32 nb (cells-len lens)]
+        (cells-fill lens size 0)
+        (while (< q size)
+          (do (cells-set lens (+ nb q) (cells-at lens (+ b q)))
+              (set q (+ q 1))))
+        (cells-set lens (+ (ul-index-base) el) nb)
+        (lp-attach lens pool keys)
+        (return nb)))))
 
 (defn ^:pub ^I32 ul-slot [^I32 k]
   (comment "The computed-text table's slot length slot `k` reads.")
@@ -953,11 +1048,8 @@
     (if (> (cells-len um) 0) (set lhdoc 1))
     (lp-detach lens plan-pool plan-keys)
     (ul-lh-memo lhs nodes um root)
-    (comment "AN EMPTY `lens` IS RESERVED WHOLE (R4), one growth for every")
-    (comment "node's rows below rather than a copy each time it grows.")
-    (if (== (cells-len lens) 0)
-      (do (cells-fill lens (* n (* (ul-count) (ul-stride))) 0)
-          (cells-drop lens 0)))
+    (comment "D1617: `lens` is INDEXED, one block a style (`ul-index-room`).")
+    (ul-index-room lens n)
     (cells-fill sizes (- n first) -1)
     (set e first)
     (while (< e n)
@@ -968,11 +1060,23 @@
                   (cells-set sizes e known)))))
           (ul-size-get t rows nodes sizes toks prog ops stack ctx um cqv lens lhs root vw vh e)
           (set e (+ e 1))))
-    (let [^:mut ^I32 el (quot (cells-len lens) (* (ul-count) (ul-stride)))]
+    (let [^:mut ^I32 el (ul-filled lens)
+          ^I32 indexed (ul-indexed lens)]
       (while (< el n)
         (do (let [^I32 lrep (ul-cq-rep share cqv el)
                   ^:mut ^I32 k 0 ^:mut ^I32 late 0]
-              (if (< lrep el)
+              (comment "D1617: a node that shares takes its representative's")
+              (comment "block itself; one that does not, a block of its own.")
+              (if (== indexed 1)
+                (if (< lrep el)
+                  (do (cells-set lens (+ (ul-index-base) el)
+                                 (cells-at lens (+ (ul-index-base) lrep)))
+                      (cells-set lens 2 (+ el 1))
+                      (lp-alias plan-keys lrep el (ul-plan-count))
+                      (set k (ul-count)))
+                  (do (cells-set lens (+ (ul-index-base) el) (cells-len lens))
+                      (cells-set lens 2 (+ el 1)))))
+              (if (and (== indexed 0) (< lrep el))
                 (let [^I32 lbase (* (* lrep (ul-count)) (ul-stride))
                       ^I32 lcount (* (ul-count) (ul-stride))
                       ^I32 ldst (cells-len lens)
@@ -1165,8 +1269,8 @@
       (while (< el n)
         (let [^:mut ^I32 s 0]
           (while (< s slots)
-            (let [^I32 i (* (+ (* el slots) s) (ut-stride))
-                  ^:mut ^I32 lw (cells-at rows (+ i 2))]
+            (let [^I32 i (ut-at rows el s)
+                  ^:mut ^I32 lw (ut-writer-cell rows i el)]
               (if (< lw 0) (set lw el))
               (let [^I32 did (ul-settle-row tb rows i lw 1 nodes sizes lens um cqv root vw vh
                                             toks prog ops stack ctx split mixed lhs)]
@@ -1204,9 +1308,9 @@
 (defn ^:pub ^I32 ul-sort [^Cells lens ^I32 el ^I32 k]
   (comment "The sort length slot `k` of node `el` evaluated to;")
   (comment "`ev-invalid` for a node past the fill.")
-  (if (< el 0)
-    (return (ev-invalid)))
-  (let [^I32 i (* (+ (* el (ul-count)) k) (ul-stride))]
+  (let [^I32 i (ul-rec-at lens el k)]
+    (if (< i 0)
+      (return (ev-invalid)))
     (if (>= (+ i 1) (lp-dense-size lens))
       (return (ev-invalid)))
     (return (cells-at lens i))))
@@ -1215,13 +1319,15 @@
   (comment "Its value, at the sort's own scale; 0 where it has none.")
   (if (== (ul-sort lens el k) (ev-invalid))
     (return 0))
-  (return (cells-at lens (+ (* (+ (* el (ul-count)) k) (ul-stride)) 1))))
+  (let [^I32 i (ul-rec-at lens el k)]
+    (return (cells-at lens (+ i 1)))))
 
 (defn ^I32 ul-cell [^Cells lens ^I32 el ^I32 k ^I32 c]
   (comment "Cell `c` of node `el`'s record for slot `k`, or nought.")
-  (if (< el 0)
+  (if (< (ul-rec-at lens el k) 0)
     (return 0))
-  (let [^I32 i (+ (* (+ (* el (ul-count)) k) (ul-stride)) c)]
+  (let [^I32 r (ul-rec-at lens el k)
+        ^I32 i (+ r c)]
     (if (>= i (lp-dense-size lens))
       (return 0))
     (return (cells-at lens i))))
@@ -1288,7 +1394,8 @@
   (comment "D1441: the root element's `lh` as node `el`'s record keeps it")
   (comment "(the record's third cell); 0 for a node past the fill.")
   (if (== (ul-sort lens el (ul-lh-unit)) (ev-length))
-    (return (cells-at lens (+ (* (+ (* el (ul-count)) (ul-lh-unit)) (ul-stride)) 2))))
+    (let [^I32 i (ul-rec-at lens el (ul-lh-unit))]
+      (return (cells-at lens (+ i 2)))))
   (return 0))
 
 (defn ^:pub ^I32 ul-lh-into [^:mut ^Cells ctx ^Cells lens ^I32 el]

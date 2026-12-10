@@ -342,8 +342,8 @@ internal static class Footpara {
         int started = 0;
         FpCopy(nodes, ns);
         FpCopy(text, txt);
-        FpCopy(rows, localrows);
-        Port.CellsDrop(localrows, Usedtext.UtDenseLen(rows));
+        Port.CellsDrop(localrows, 0);
+        Usedtext.UtLegacy(rows, localrows);
         FpCopy(pgen, pg);
         while (i < Port.BlobLen(t)) {
             Port.BytesPush(mt, Port.BlobU8(t, i));

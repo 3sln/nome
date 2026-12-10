@@ -2976,10 +2976,16 @@ func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.
 		if o < int32(len(dsizesV)) {
 			port.CellsSet(sizes, c, dsizesV[o])
 		}
-		if ((o + 1) * ls) <= int32(len(dlensV)) {
-			for f < ls {
-				port.CellsSet(lens, (c*ls)+f, dlensV[(o*ls)+f])
-				f += 1
+		// D1617: through the indexes -- the clone's records made
+		// its own first, so no node sharing them changes.
+		var src int32 = usedlen.UlRecAt(dlens, o, 0)
+		if (src >= 0) && ((src + ls) <= int32(len(dlensV))) {
+			var dst int32 = usedlen.UlOwn(lens, c)
+			if dst >= 0 {
+				for f < ls {
+					port.CellsSet(lens, dst+f, dlensV[src+f])
+					f += 1
+				}
 			}
 		}
 		pq += 1

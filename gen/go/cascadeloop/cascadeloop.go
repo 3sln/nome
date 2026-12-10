@@ -1772,6 +1772,16 @@ func cwRow(style *port.Cells, cand *port.Cells, cdx *port.Cells, cdb *port.Cells
 	return computed.SvAdd(style, el, prop, origin, overall, which, decl, CwWideOf(cdx, cdb, which, decl), cascade.CandAt(cand, w, cascade.CfRank()))
 }
 
+func cwReverts(cdx *port.Cells, cdb *port.Cells, which int32, decl int32) int32 {
+	// 1 when declaration `decl` of sheet `which` is `revert` or
+	// `revert-layer`.
+	var w int32 = CwWideOf(cdx, cdb, which, decl)
+	if (w == values.WkRevert()) || (w == values.WkRevertLayer()) {
+		return 1
+	}
+	return 0
+}
+
 func CwWinners(style *port.Cells, cand *port.Cells, cdx *port.Cells, cdb *port.Cells, cpp *port.Cells, keys *port.Cells, idx *port.Cells, tk *port.Cells, ti *port.Cells, el int32, full int32) int32 {
 	// The style rows of one element's folded candidates, property by
 	// property in the order the sheets declared them: the overall
@@ -1816,7 +1826,13 @@ func CwWinners(style *port.Cells, cand *port.Cells, cdx *port.Cells, cdb *port.C
 		var borigin int32 = cascade.CandAt(cand, best, cascade.CfOrigin())
 		cwRow(style, cand, cdx, cdb, el, prop, borigin, 1, best)
 		rows += 1
-		if full == 1 {
+		// D1616 (B21 ST4 (b)): THE ORIGIN AND RANK ROWS ONLY WHERE
+		// THEY CAN BE READ. `cv-specified` reads past the overall
+		// winner only when that winner is `revert` or
+		// `revert-layer` (`pick`'s ceilings), and then only rows of
+		// this element and property: every other group's were
+		// two-thirds of the style arena, written and never read.
+		if (full == 1) && (cwReverts(cdx, cdb, cascade.CandAt(cand, best, cascade.CfSheet()), cascade.CandAt(cand, best, cascade.CfDecl())) == 1) {
 			var o int32 = 0
 			for o <= cascade.OrAuthor() {
 				var ob int32 = -1

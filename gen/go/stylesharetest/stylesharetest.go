@@ -354,14 +354,31 @@ func TestUlFillCopiesASharedNode(t *testing.T) {
 	port.AssertEq(t, usedlen.UlFontSize(sizes, n1, 1024), 2048, "2em of the root's 16px")
 	port.AssertEq(t, usedlen.UlFontSize(sizes, n2, 1024), 2048, "and the copy the same")
 	port.AssertEq(t, usedlen.UlFontSize(sizes2, n2, 1024), 2048, "as computing it")
-	port.AssertEq(t, port.CellsLen(lens), port.CellsLen(lens2), "the lengths as long")
-	var i int32 = 0
+	// D1617: every record the same through the index, and the
+	// sharing node holds none of its own -- its representative's
+	// block is its, so the shared `lens` is a block shorter.
+	var el int32 = 0
 	var same int32 = 1
-	for i < port.CellsLen(lens) {
-		if port.CellsAt(lens, i) != port.CellsAt(lens2, i) {
-			same = 0
+	for el < 3 {
+		var k int32 = 0
+		for k < usedlen.UlCount() {
+			var a int32 = usedlen.UlRecAt(lens, el, k)
+			var b int32 = usedlen.UlRecAt(lens2, el, k)
+			var c int32 = 0
+			if (a < 0) || (b < 0) {
+				same = 0
+			} else {
+				for c < usedlen.UlStride() {
+					if port.CellsAt(lens, a+c) != port.CellsAt(lens2, b+c) {
+						same = 0
+					}
+					c += 1
+				}
+			}
+			k += 1
 		}
-		i += 1
+		el += 1
 	}
-	port.AssertEq(t, same, 1, "and equal, cell for cell")
+	port.AssertEq(t, same, 1, "and equal, record for record")
+	port.AssertEq(t, port.CellsLen(lens2)-port.CellsLen(lens), usedlen.UlCount()*usedlen.UlStride(), "one block fewer: the copy is the representative's")
 }

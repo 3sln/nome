@@ -35,7 +35,8 @@
                                 prop-border-image-source]]
             [nome.cascadeloop :refer [cw-sheet-texts cw-text-at cw-text-len]]
             [nome.margin :refer [mg-root-rows]]
-            [nome.usedtext :refer [ut-slot-count ut-ids-wrong ut-word us-float us-border-top-style us-display us-position us-overflow-x]]
+            [nome.usedtext :refer [ut-slot-count ut-ids-wrong ut-word us-float us-border-top-style us-display us-position us-overflow-x
+                                   ut-node-block ut-writer ut-dense-len ut-blocks-start ut-block-size us-color]]
             [nome.kwtable :refer [kwt-float-side kwt-border-style kwt-flex-or-grid kwt-positioned kwt-overflow kwt-layout-word]]
             [nome.substitute :refer [su-text su-value su-pseudo-value
                                      su-initial-text su-intern su-url-props
@@ -337,7 +338,7 @@
         ^Bytes table (new-bytes) ^Cells rows (new-cells) ^Cells seen (new-cells)
         ^Cells byel (new-cells) ^Cells share (new-cells) ^Cells classes (new-cells)
         ^Cells buckets (new-cells) ^Cells profiles (new-cells) ^Cells key (new-cells)]
-    (st-sheet (text-blob "div { display: flex } p { float: RIGHT; border-top-style: dotted }")
+    (st-sheet (text-blob "div { display: flex; color: red } p { float: RIGHT; border-top-style: dotted }")
               rules decls cnames ctext cdt cdx cdb)
     (let [^I32 div (new-node nodes (nk-element) 0 0)
           ^I32 p0 (new-node nodes (nk-element) 0 0)
@@ -346,10 +347,10 @@
       (append-child nodes div p0)
       (append-child nodes div p1)
       (append-child nodes div p2)
-      (st-row style decls div 0)
-      (st-row style decls p0 1) (st-row style decls p0 2)
-      (st-row style decls p1 1) (st-row style decls p1 2)
-      (st-row style decls p2 1) (st-row style decls p2 2)
+      (st-row style decls div 0) (st-row style decls div 1)
+      (st-row style decls p0 2) (st-row style decls p0 3)
+      (st-row style decls p1 2) (st-row style decls p1 3)
+      (st-row style decls p2 2) (st-row style decls p2 3)
       (sv-index style index)
       (assert-that (> (su-fill style index nodes cnames ctext cdt cdx cdb table rows seen
                                byel share classes buckets profiles key) 0)
@@ -365,7 +366,21 @@
       (assert-eq (ut-word (bytes-blob table) rows p0 (us-position) (kwt-positioned)) -1
                  "an initial static is no positioned word")
       (assert-eq (ut-word (bytes-blob table) rows p0 (us-overflow-x) (kwt-overflow)) 0
-                 "an initial visible is the overflow table's first"))))
+                 "an initial visible is the overflow table's first")
+      (comment "D1616: ONE BLOCK A STYLE. The copies are their representative's")
+      (comment "block, not a row of their own; the writer is still each node's")
+      (comment "own, its distance read from where the node asks.")
+      (assert-eq (ut-node-block rows p1) (ut-node-block rows p0) "p1 is p0's block")
+      (assert-eq (ut-node-block rows p2) (ut-node-block rows p0) "and so is p2")
+      (assert-that (!= (ut-node-block rows div) (ut-node-block rows p0))
+                   "the parent, of another style, has its own")
+      (assert-eq (- (ut-dense-len rows) (ut-blocks-start rows)) (* 2 (ut-block-size))
+                 "four nodes, two styles: two blocks")
+      (assert-eq (ut-writer rows p2 (us-float) ) p2 "p2's own float is p2's")
+      (assert-eq (ut-writer rows p1 (us-display)) p1
+                 "and an initial value is written on the node asking")
+      (assert-eq (ut-writer rows p2 (us-color)) div
+                 "an inherited color is its writer's, one step up from p2"))))
 
 ;; D1526: AND SO DOES EVERY ROW A MARGIN BOX'S ROOT CLONE IS GIVEN. Over a
 ;; document node whose every text is empty, `mg-root-rows` copies each

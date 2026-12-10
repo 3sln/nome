@@ -12,6 +12,7 @@ use crate::nome::propname::*;
 use crate::nome::props::*;
 use crate::nome::selectors::*;
 use crate::nome::sheet::*;
+use crate::nome::values::*;
 use crate::nome::wm::*;
 
 pub(crate) fn lt_doc(nodes: &mut crate::port::Cells) -> i32 {
@@ -156,31 +157,39 @@ pub(crate) fn lt_old_rows(style: &mut crate::port::Cells, cand: &mut crate::port
     // Every host's winner loop before HK.6: for each property in
     // order, the overall winner, each origin's, each rank's. The
     // row's wide cell is the declaration (a stand-in the new path
-    // must copy too), its sheet 0.
+    // must copy too), its sheet 0. D1616: the origin's and rank's only
+    // where the overall winner is `revert` or `revert-layer`, the one
+    // case `cv-specified` reads them.
     let mut q: i32 = 0;
     while q < crate::port::cells_len(props) {
         let row: i32 = crate::port::cells_at(props, q);
         let w: i32 = cc_winner(cand, row);
+        let mut reverts: i32 = 0;
         if w >= 0 {
             sv_add(style, el, row, cand_at(cand, w, cf_origin()), 1, 0, cand_at(cand, w, 2), cand_at(cand, w, 2), cand_at(cand, w, cf_rank()));
-        }
-        let mut o: i32 = 0;
-        while o <= or_author() {
-            let wo: i32 = cc_winner_in(cand, row, o);
-            if wo >= 0 {
-                sv_add(style, el, row, o, 0, 0, cand_at(cand, wo, 2), cand_at(cand, wo, 2), cand_at(cand, wo, cf_rank()));
+            if (cand_at(cand, w, 2) == wk_revert()) || (cand_at(cand, w, 2) == wk_revert_layer()) {
+                reverts = 1;
             }
-            o += 1;
         }
-        let mut i: i32 = 0;
-        while i < cand_count(cand) {
-            if cand_at(cand, i, cf_prop()) == row {
-                let k: i32 = cand_at(cand, i, cf_rank());
-                if cc_winner_at(cand, row, k) == i {
-                    sv_add(style, el, row, cand_at(cand, i, cf_origin()), 2, 0, cand_at(cand, i, 2), cand_at(cand, i, 2), k);
+        if reverts == 1 {
+            let mut o: i32 = 0;
+            while o <= or_author() {
+                let wo: i32 = cc_winner_in(cand, row, o);
+                if wo >= 0 {
+                    sv_add(style, el, row, o, 0, 0, cand_at(cand, wo, 2), cand_at(cand, wo, 2), cand_at(cand, wo, cf_rank()));
                 }
+                o += 1;
             }
-            i += 1;
+            let mut i: i32 = 0;
+            while i < cand_count(cand) {
+                if cand_at(cand, i, cf_prop()) == row {
+                    let k: i32 = cand_at(cand, i, cf_rank());
+                    if cc_winner_at(cand, row, k) == i {
+                        sv_add(style, el, row, cand_at(cand, i, cf_origin()), 2, 0, cand_at(cand, i, 2), cand_at(cand, i, 2), k);
+                    }
+                }
+                i += 1;
+            }
         }
         q += 1;
     }
@@ -208,9 +217,11 @@ fn test_the_grouped_winners_are_the_per_property_walks() {
     cw_prop_add(cpp, 20);
     cw_prop_add(cpp, -2);
     cw_prop_add(cpp, 10);
+    cw_prop_add(cpp, 40);
     crate::port::cells_push(props, 20);
     crate::port::cells_push(props, -2);
     crate::port::cells_push(props, 10);
+    crate::port::cells_push(props, 40);
     // Declaration d's facts at cdx 2d: wide = d, so a row's wide
     // cell names the declaration the row was written for.
     crate::port::cells_push(cdb, 0);
@@ -233,6 +244,11 @@ fn test_the_grouped_winners_are_the_per_property_walks() {
     cc_add(cand, -2, 0, 7, imp, 0, or_user());
     cc_add(cand, 20, 0, 8, au3, 1, or_author());
     cc_add(cand, 10, 0, 9, ua, 7, or_ua());
+    // D1616: property 40's winner is declaration 4, `revert-layer`
+    // (its wide cell is 4): its origin and rank rows are written.
+    cc_add(cand, 40, 0, 11, au3, 2, or_author());
+    cc_add(cand, 40, 0, 4, au, 3, or_author());
+    cc_add(cand, 40, 0, 12, ua, 4, or_ua());
     lt_old_rows(old, cand, props, 4);
     crate::port::assert_eq(cw_winners(got, cand, cdx, cdb, cpp, keys, idx, tk, ti, 4, 1), sv_count(old), "as many rows");
     crate::port::assert_eq(crate::port::cells_len(got), crate::port::cells_len(old), "as many cells");
@@ -246,8 +262,22 @@ fn test_the_grouped_winners_are_the_per_property_walks() {
     }
     crate::port::assert_eq(same, 1, "cell for cell, in the place order");
     crate::port::assert_that(sv_count(old) > 8, "a fixture with every kind of row");
+    let mut r: i32 = 0;
+    let mut ten: i32 = 0;
+    let mut forty: i32 = 0;
+    while r < sv_count(got) {
+        if sv_at(got, r, vf_prop()) == 10 {
+            ten += 1;
+        }
+        if sv_at(got, r, vf_prop()) == 40 {
+            forty += 1;
+        }
+        r += 1;
+    }
+    crate::port::assert_eq(ten, 1, "a winner that does not revert: its row alone");
+    crate::port::assert_that(forty > 3, "one that reverts: its origins' and ranks' too");
     crate::port::cells_drop(got, 0);
-    crate::port::assert_eq(cw_winners(got, cand, cdx, cdb, cpp, keys, idx, tk, ti, 4, 0), 3, "overall only: one row a placed property");
+    crate::port::assert_eq(cw_winners(got, cand, cdx, cdb, cpp, keys, idx, tk, ti, 4, 0), 4, "overall only: one row a placed property");
 }
 #[test]
 fn test_a_keyword_is_one_token() {
@@ -361,7 +391,9 @@ fn test_a_pseudo_pass_reads_its_own_matches() {
     crate::port::cells_push(cdx, 0);
     crate::port::cells_push(cdx, 0);
     crate::port::cells_push(cdx, 0);
-    crate::port::cells_push(cdx, 1);
+    // D1616: declaration 1 is `revert`, so ::before keeps its origin
+    // and layer rows; the element's winner does not, and has none.
+    crate::port::cells_push(cdx, wk_revert());
     crate::port::cells_push(cdx, -1);
     crate::port::cells_push(cdx, 0);
     crate::port::cells_push(cdx, 0);
@@ -381,7 +413,7 @@ fn test_a_pseudo_pass_reads_its_own_matches() {
     lt_match(cmt, 2, 26, 1, 1, 1);
     lt_match(cmt, 2, 27, 2, 1, 1);
     cw_order(cmt, cor, 0, 6);
-    crate::port::assert_eq(cw_styles(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, style, 0, 6, -1), 3, "the element: overall, the UA's own, the layer's");
+    crate::port::assert_eq(cw_styles(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, style, 0, 6, -1), 1, "the element: the overall winner alone, which does not revert");
     crate::port::assert_eq(cw_styles(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, ps, 0, 6, 26), 3, "::before: overall, the author's own, the layer's (B5: revert)");
     crate::port::assert_eq(crate::port::cells_at(ps, 5), 1, "declaration 1, ::before's, not the element's");
     crate::port::cells_drop(ps, 0);

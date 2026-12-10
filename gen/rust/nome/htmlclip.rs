@@ -732,7 +732,7 @@ pub fn hc_build(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
             let mut writer: i32 = el;
             let mut k: i32 = 0;
             if writer_at >= 0 {
-                writer = crate::port::cells_at(rows, writer_at + 2);
+                writer = ut_writer_cell(rows, writer_at, el);
             }
             ctx_fill(ctx, ul_font_size(sizes, writer, root), root, 0, 0, 0, 0, vw, vh, 0);
             ul_lh_ctx(ctx, lens, nodes, writer);

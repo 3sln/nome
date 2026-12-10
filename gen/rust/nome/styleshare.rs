@@ -423,12 +423,145 @@ pub fn sy_rep(mut nodes_sy: &mut crate::port::Cells, mut classes: &mut crate::po
     crate::port::cells_set(nodes_sy, at, r);
     return r;
 }
+pub fn sy_index_grow(mut rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells) -> i32 {
+    // D1616: room in an indexed table's index for every node, each
+    // new entry not filled and holding its parent now. An empty table
+    // becomes an indexed one. Called with no sparse footer (`su-fill`
+    // drops it first). Old blocks move up by the room added. Answers
+    // the index's room, or -1 for a dense table, which is left as it is.
+    let n: i32 = node_count(nodes);
+    if crate::port::cells_len(rows) == 0 {
+        let mut q0: i32 = 0;
+        crate::port::cells_push(rows, ut_index_magic());
+        crate::port::cells_push(rows, n);
+        crate::port::cells_push(rows, 0);
+        while q0 < n {
+            crate::port::cells_push(rows, -1);
+            crate::port::cells_push(rows, node_at(nodes, q0, nf_parent()));
+            q0 += 1;
+        }
+        return n;
+    }
+    if ut_indexed(rows) == 0 {
+        return -1;
+    }
+    let room: i32 = crate::port::cells_at(rows, 1);
+    if n <= room {
+        return room;
+    }
+    let delta: i32 = 2 * (n - room);
+    let from: i32 = ut_index_base() + (2 * room);
+    let total: i32 = crate::port::cells_len(rows);
+    let mut j: i32 = total - 1;
+    let mut e: i32 = 0;
+    crate::port::cells_fill(rows, delta, 0);
+    while j >= from {
+        crate::port::cells_set(rows, j + delta, crate::port::cells_at(rows, j));
+        j -= 1;
+    }
+    e = room;
+    while e < n {
+        let at: i32 = ut_index_base() + (2 * e);
+        crate::port::cells_set(rows, at, -1);
+        crate::port::cells_set(rows, at + 1, node_at(nodes, e, nf_parent()));
+        e += 1;
+    }
+    crate::port::cells_set(rows, 1, n);
+    e = 0;
+    while e < room {
+        let at: i32 = ut_index_base() + (2 * e);
+        if crate::port::cells_at(rows, at) >= 0 {
+            crate::port::cells_set(rows, at, crate::port::cells_at(rows, at) + delta);
+        }
+        e += 1;
+    }
+    return n;
+}
+pub fn sy_block_open(mut rows: &mut crate::port::Cells, el: i32) -> i32 {
+    // D1616: a new block for node `el` of an indexed table, its flags
+    // nought: the caller pushes every slot's cells after it. Answers
+    // where its first slot starts.
+    crate::port::cells_push(rows, 0);
+    let b: i32 = crate::port::cells_len(rows);
+    crate::port::cells_set(rows, ut_index_base() + (2 * el), b);
+    crate::port::cells_set(rows, 2, el + 1);
+    return b;
+}
+pub(crate) fn sy_chain_same(rows: &mut crate::port::Cells, nodes: &mut crate::port::Cells, el: i32, steps: i32) -> i32 {
+    // 1 when the index's parents above `el` are the tree's, `steps` up.
+    let mut x: i32 = el;
+    let mut k: i32 = 0;
+    while (k < steps) && (x >= 0) {
+        let p: i32 = node_at(nodes, x, nf_parent());
+        if ut_node_parent(rows, x) != p {
+            return 0;
+        }
+        x = p;
+        k += 1;
+    }
+    return 1;
+}
+pub(crate) fn sy_copy_indexed(mut rows: &mut crate::port::Cells, nodes_sy: &mut crate::port::Cells, classes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, el: i32, r: i32, c: i32) -> i32 {
+    // `sy-copy` in an indexed table: `el` takes `r`'s block itself when
+    // it holds only distances, may be shared, and both nodes' index
+    // parents are the tree's as far up as a writer is -- the distances
+    // then name `el`'s own ancestors, as the copy's writers would. Else
+    // a block of its own with the writers the copy gives.
+    let rb: i32 = ut_node_block(rows, r);
+    let mut far: i32 = 0;
+    let mut s: i32 = 0;
+    while s < ut_slot_count() {
+        if sy_cls(classes, c, sy_cf_dist() + s) > far {
+            far = sy_cls(classes, c, sy_cf_dist() + s);
+        }
+        s += 1;
+    }
+    if (crate::port::cells_at(rows, rb - 1) == 0) && ((sy_chain_same(rows, nodes, el, far) == 1) && (sy_chain_same(rows, nodes, r, far) == 1)) {
+        crate::port::cells_set(rows, ut_index_base() + (2 * el), rb);
+        crate::port::cells_set(rows, 2, el + 1);
+        return r;
+    }
+    let base: i32 = crate::port::cells_len(rows);
+    let nb: i32 = base + 1;
+    let mut flags: i32 = crate::port::cells_at(rows, rb - 1) & ut_bf_mixed();
+    crate::port::cells_fill(rows, ut_block_size(), 0);
+    crate::port::cells_set(rows, ut_index_base() + (2 * el), nb);
+    crate::port::cells_set(rows, 2, el + 1);
+    s = 0;
+    while s < ut_slot_count() {
+        let i: i32 = rb + (s * ut_stride());
+        let d: i32 = sy_cls(classes, c, sy_cf_dist() + s);
+        let o: i32 = nb + (s * ut_stride());
+        let mut w: i32 = el;
+        let mut k: i32 = 0;
+        while k < d {
+            w = node_at(nodes, w, nf_parent());
+            k += 1;
+        }
+        let code: i32 = ut_writer_code(rows, el, w);
+        if code >= 0 {
+            flags |= ut_bf_absolute();
+        }
+        crate::port::cells_set(rows, o, crate::port::cells_at(rows, i));
+        crate::port::cells_set(rows, o + 1, crate::port::cells_at(rows, i + 1));
+        crate::port::cells_set(rows, o + 2, code);
+        crate::port::cells_set(rows, o + 3, crate::port::cells_at(rows, i + 3));
+        s += 1;
+    }
+    crate::port::cells_set(rows, base, flags);
+    return r;
+}
 pub fn sy_copy(mut rows: &mut crate::port::Cells, nodes_sy: &mut crate::port::Cells, classes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, el: i32) -> i32 {
     // Push node `el`'s rows, `sy-rep` having answered an earlier node:
     // that node's start, length and keyword id for every slot, and as
     // the writer `el`'s own ancestor at the class's distance.
     // ONE GROWTH for the node's slots, then each one set: the rows
     // are read from the same arena, so they cannot be appended.
+    if ut_indexed(rows) == 1 {
+        let ir: i32 = sy_rep_of(nodes_sy, el);
+        let ic: i32 = sy_class_of(nodes_sy, el);
+        return sy_copy_indexed(rows, nodes_sy, classes, nodes, el, ir, ic);
+    }
     let r: i32 = sy_rep_of(nodes_sy, el);
     let c: i32 = sy_class_of(nodes_sy, el);
     let base: i32 = crate::port::cells_len(rows);
@@ -465,16 +598,12 @@ pub fn sy_fill(style: &mut crate::port::Cells, nodes: &mut crate::port::Cells, m
     // 
     // is every host's `used`.
     sy_classify(style, nodes, rows, byel, nodes_sy, classes, buckets);
-    // A FRESH TABLE IS RESERVED WHOLE (R4): a document's rows are
-    // `ut-stride` cells a slot a node, and grown a node at a time they
-    // were copied over and over as they grew (375 MB of Go's book/48).
-    // Filled and dropped again, the arena keeps the room in every host.
-    if crate::port::cells_len(rows) == 0 {
-        crate::port::cells_fill(rows, node_count(nodes) * (ut_slot_count() * ut_stride()), 0);
-        crate::port::cells_drop(rows, 0);
-    }
+    // D1616: the table is INDEXED (`nome.usedtext`), one block a
+    // style rather than a row a node; `sy-index-grow` makes room for
+    // every node, and a dense table handed in stays dense.
+    sy_index_grow(rows, nodes);
     let n: i32 = node_count(nodes);
-    let mut el: i32 = crate::port::cells_len(rows) / (ut_slot_count() * ut_stride());
+    let mut el: i32 = ut_node_count(rows);
     while el < n {
         if sy_rep(nodes_sy, classes, rows, nodes, el) == el {
             return el;

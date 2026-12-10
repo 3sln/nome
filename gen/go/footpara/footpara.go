@@ -395,8 +395,8 @@ func FpLayout(sourceboxes *port.Cells, nodes *port.Cells, attrs *port.Cells, tex
 	var started int32 = 0
 	FpCopy(nodes, ns)
 	FpCopy(text, txt)
-	FpCopy(rows, localrows)
-	port.CellsDrop(localrows, usedtext.UtDenseLen(rows))
+	port.CellsDrop(localrows, 0)
+	usedtext.UtLegacy(rows, localrows)
 	FpCopy(pgen, pg)
 	for i < port.BlobLen(t) {
 		port.BytesPush(mt, port.BlobU8(t, i))

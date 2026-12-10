@@ -470,12 +470,149 @@ func SyRep(nodesSy *port.Cells, classes *port.Cells, rows *port.Cells, nodes *po
 	return r
 }
 
+func SyIndexGrow(rows *port.Cells, nodes *port.Cells) int32 {
+	// D1616: room in an indexed table's index for every node, each
+	// new entry not filled and holding its parent now. An empty table
+	// becomes an indexed one. Called with no sparse footer (`su-fill`
+	// drops it first). Old blocks move up by the room added. Answers
+	// the index's room, or -1 for a dense table, which is left as it is.
+	var n int32 = dom.NodeCount(nodes)
+	if port.CellsLen(rows) == 0 {
+		var q0 int32 = 0
+		port.CellsPush(rows, usedtext.UtIndexMagic())
+		port.CellsPush(rows, n)
+		port.CellsPush(rows, 0)
+		for q0 < n {
+			port.CellsPush(rows, -1)
+			port.CellsPush(rows, dom.NodeAt(nodes, q0, dom.NfParent()))
+			q0 += 1
+		}
+		return n
+	}
+	if usedtext.UtIndexed(rows) == 0 {
+		return -1
+	}
+	var room int32 = port.CellsAt(rows, 1)
+	if n <= room {
+		return room
+	}
+	var delta int32 = 2 * (n - room)
+	var from int32 = usedtext.UtIndexBase() + (2 * room)
+	var total int32 = port.CellsLen(rows)
+	var j int32 = total - 1
+	var e int32 = 0
+	port.CellsFill(rows, delta, 0)
+	for j >= from {
+		port.CellsSet(rows, j+delta, port.CellsAt(rows, j))
+		j -= 1
+	}
+	e = room
+	for e < n {
+		var at int32 = usedtext.UtIndexBase() + (2 * e)
+		port.CellsSet(rows, at, -1)
+		port.CellsSet(rows, at+1, dom.NodeAt(nodes, e, dom.NfParent()))
+		e += 1
+	}
+	port.CellsSet(rows, 1, n)
+	e = 0
+	for e < room {
+		var at int32 = usedtext.UtIndexBase() + (2 * e)
+		if port.CellsAt(rows, at) >= 0 {
+			port.CellsSet(rows, at, port.CellsAt(rows, at)+delta)
+		}
+		e += 1
+	}
+	return n
+}
+
+func SyBlockOpen(rows *port.Cells, el int32) int32 {
+	// D1616: a new block for node `el` of an indexed table, its flags
+	// nought: the caller pushes every slot's cells after it. Answers
+	// where its first slot starts.
+	port.CellsPush(rows, 0)
+	var b int32 = port.CellsLen(rows)
+	port.CellsSet(rows, usedtext.UtIndexBase()+(2*el), b)
+	port.CellsSet(rows, 2, el+1)
+	return b
+}
+
+func syChainSame(rows *port.Cells, nodes *port.Cells, el int32, steps int32) int32 {
+	// 1 when the index's parents above `el` are the tree's, `steps` up.
+	var x int32 = el
+	var k int32 = 0
+	for (k < steps) && (x >= 0) {
+		var p int32 = dom.NodeAt(nodes, x, dom.NfParent())
+		if usedtext.UtNodeParent(rows, x) != p {
+			return 0
+		}
+		x = p
+		k += 1
+	}
+	return 1
+}
+
+func syCopyIndexed(rows *port.Cells, nodesSy *port.Cells, classes *port.Cells, nodes *port.Cells, el int32, r int32, c int32) int32 {
+	// `sy-copy` in an indexed table: `el` takes `r`'s block itself when
+	// it holds only distances, may be shared, and both nodes' index
+	// parents are the tree's as far up as a writer is -- the distances
+	// then name `el`'s own ancestors, as the copy's writers would. Else
+	// a block of its own with the writers the copy gives.
+	var rb int32 = usedtext.UtNodeBlock(rows, r)
+	var far int32 = 0
+	var s int32 = 0
+	for s < usedtext.UtSlotCount() {
+		if SyCls(classes, c, SyCfDist()+s) > far {
+			far = SyCls(classes, c, SyCfDist()+s)
+		}
+		s += 1
+	}
+	if (port.CellsAt(rows, rb-1) == 0) && ((syChainSame(rows, nodes, el, far) == 1) && (syChainSame(rows, nodes, r, far) == 1)) {
+		port.CellsSet(rows, usedtext.UtIndexBase()+(2*el), rb)
+		port.CellsSet(rows, 2, el+1)
+		return r
+	}
+	var base int32 = port.CellsLen(rows)
+	var nb int32 = base + 1
+	var flags int32 = port.CellsAt(rows, rb-1) & usedtext.UtBfMixed()
+	port.CellsFill(rows, usedtext.UtBlockSize(), 0)
+	port.CellsSet(rows, usedtext.UtIndexBase()+(2*el), nb)
+	port.CellsSet(rows, 2, el+1)
+	s = 0
+	for s < usedtext.UtSlotCount() {
+		var i int32 = rb + (s * usedtext.UtStride())
+		var d int32 = SyCls(classes, c, SyCfDist()+s)
+		var o int32 = nb + (s * usedtext.UtStride())
+		var w int32 = el
+		var k int32 = 0
+		for k < d {
+			w = dom.NodeAt(nodes, w, dom.NfParent())
+			k += 1
+		}
+		var code int32 = usedtext.UtWriterCode(rows, el, w)
+		if code >= 0 {
+			flags |= usedtext.UtBfAbsolute()
+		}
+		port.CellsSet(rows, o, port.CellsAt(rows, i))
+		port.CellsSet(rows, o+1, port.CellsAt(rows, i+1))
+		port.CellsSet(rows, o+2, code)
+		port.CellsSet(rows, o+3, port.CellsAt(rows, i+3))
+		s += 1
+	}
+	port.CellsSet(rows, base, flags)
+	return r
+}
+
 func SyCopy(rows *port.Cells, nodesSy *port.Cells, classes *port.Cells, nodes *port.Cells, el int32) int32 {
 	// Push node `el`'s rows, `sy-rep` having answered an earlier node:
 	// that node's start, length and keyword id for every slot, and as
 	// the writer `el`'s own ancestor at the class's distance.
 	// ONE GROWTH for the node's slots, then each one set: the rows
 	// are read from the same arena, so they cannot be appended.
+	if usedtext.UtIndexed(rows) == 1 {
+		var ir int32 = SyRepOf(nodesSy, el)
+		var ic int32 = SyClassOf(nodesSy, el)
+		return syCopyIndexed(rows, nodesSy, classes, nodes, el, ir, ic)
+	}
 	var r int32 = SyRepOf(nodesSy, el)
 	var c int32 = SyClassOf(nodesSy, el)
 	var base int32 = port.CellsLen(rows)
@@ -513,16 +650,12 @@ func SyFill(style *port.Cells, nodes *port.Cells, rows *port.Cells, byel *port.C
 	//
 	// is every host's `used`.
 	SyClassify(style, nodes, rows, byel, nodesSy, classes, buckets)
-	// A FRESH TABLE IS RESERVED WHOLE (R4): a document's rows are
-	// `ut-stride` cells a slot a node, and grown a node at a time they
-	// were copied over and over as they grew (375 MB of Go's book/48).
-	// Filled and dropped again, the arena keeps the room in every host.
-	if port.CellsLen(rows) == 0 {
-		port.CellsFill(rows, dom.NodeCount(nodes)*(usedtext.UtSlotCount()*usedtext.UtStride()), 0)
-		port.CellsDrop(rows, 0)
-	}
+	// D1616: the table is INDEXED (`nome.usedtext`), one block a
+	// style rather than a row a node; `sy-index-grow` makes room for
+	// every node, and a dense table handed in stays dense.
+	SyIndexGrow(rows, nodes)
 	var n int32 = dom.NodeCount(nodes)
-	var el int32 = port.CellsLen(rows) / (usedtext.UtSlotCount() * usedtext.UtStride())
+	var el int32 = usedtext.UtNodeCount(rows)
 	for el < n {
 		if SyRep(nodesSy, classes, rows, nodes, el) == el {
 			return el

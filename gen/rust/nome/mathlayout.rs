@@ -368,7 +368,7 @@ pub(crate) fn ml_local_css(t: &[u8], rows: &mut crate::port::Cells, el: i32, slo
     if r < 0 {
         return 0;
     }
-    if crate::port::cells_at(rows, r + 2) != el {
+    if ut_writer_cell(rows, r, el) != el {
         return 0;
     }
     let at: i32 = crate::port::cells_at(rows, r);
@@ -2275,7 +2275,7 @@ pub(crate) fn ml_walk(nodes: &mut crate::port::Cells, attrs: &mut crate::port::C
         }
         let tr: i32 = ut_at(rows, el, us_math_transform());
         if tr >= 0 {
-            if crate::port::cells_at(rows, tr + 2) == el {
+            if ut_writer_cell(rows, tr, el) == el {
                 if md_blob_is(t, crate::port::cells_at(rows, tr), crate::port::cells_at(rows, tr + 1), mn_math_auto()) == 1 {
                     if crate::port::cells_len(cps) == 1 {
                         auto = 1;

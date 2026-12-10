@@ -58,7 +58,7 @@ internal static class Mathmatrix {
         if (r < 0) {
             return -1;
         }
-        return Port.CellsAt(rows, r + 2);
+        return Usedtext.UtWriterCell(rows, r, el);
     }
     public static int MxLength(byte[] t, Port.Cells rows, int el, int slot, int size, int ex, int fallback, int part) {
         int r = Usedtext.UtAt(rows, el, slot);

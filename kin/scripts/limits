@@ -212,6 +212,18 @@ if [ -z "$selection" ] || [ "$selection" = isolated ]; then
     "first:ok tight:limit:nodes after:ok before:ok tight2:limit:nodes ua:refused:pdf-ua-title plain:ok both:refused:pdf-ua-title thread:clean"
   [ "$fails" -eq 0 ] || exit 1
 fi
+# D1616: MEMORY A NODE, NOT A DENSE ROW A NODE. A table of 200 rows and one of
+# 800, projected on the Go host: the heap kept per node the larger one adds
+# stays under one dense computed-text row, so a per-node dense table (the
+# computed texts' or the used lengths') coming back is red. Go alone: its
+# collected heap is exact, where the other runtimes' are estimates.
+if [ -z "$selection" ] || [ "$selection" = memory ]; then
+  mem=$(cd "$work/go" && ./prog memory "$work/cases")
+  case "$mem" in
+    lean:*) echo "  ok   memory -- $mem" ;;
+    *) echo "  FAIL memory: $mem"; exit 1 ;;
+  esac
+fi
 if [ -z "$selection" ]; then
 for scenario in prod-tree-100k prod-template-100k; do
  run_all "$scenario"

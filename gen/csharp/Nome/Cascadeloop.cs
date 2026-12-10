@@ -1623,6 +1623,15 @@ internal static class Cascadeloop {
         int decl = Cascade.CandAt(cand, w, Cascade.CfDecl());
         return Computed.SvAdd(style, el, prop, origin, overall, which, decl, CwWideOf(cdx, cdb, which, decl), Cascade.CandAt(cand, w, Cascade.CfRank()));
     }
+    internal static int CwReverts(Port.Cells cdx, Port.Cells cdb, int which, int decl) {
+        // 1 when declaration `decl` of sheet `which` is `revert` or
+        // `revert-layer`.
+        int w = CwWideOf(cdx, cdb, which, decl);
+        if ((w == Values.WkRevert()) || (w == Values.WkRevertLayer())) {
+            return 1;
+        }
+        return 0;
+    }
     public static int CwWinners(Port.Cells style, Port.Cells cand, Port.Cells cdx, Port.Cells cdb, Port.Cells cpp, Port.Cells keys, Port.Cells idx, Port.Cells tk, Port.Cells ti, int el, int full) {
         // The style rows of one element's folded candidates, property by
         // property in the order the sheets declared them: the overall
@@ -1667,7 +1676,13 @@ internal static class Cascadeloop {
             int borigin = Cascade.CandAt(cand, best, Cascade.CfOrigin());
             CwRow(style, cand, cdx, cdb, el, prop, borigin, 1, best);
             rows += 1;
-            if (full == 1) {
+            // D1616 (B21 ST4 (b)): THE ORIGIN AND RANK ROWS ONLY WHERE
+            // THEY CAN BE READ. `cv-specified` reads past the overall
+            // winner only when that winner is `revert` or
+            // `revert-layer` (`pick`'s ceilings), and then only rows of
+            // this element and property: every other group's were
+            // two-thirds of the style arena, written and never read.
+            if ((full == 1) && (CwReverts(cdx, cdb, Cascade.CandAt(cand, best, Cascade.CfSheet()), Cascade.CandAt(cand, best, Cascade.CfDecl())) == 1)) {
                 int o = 0;
                 while (o <= Cascade.OrAuthor()) {
                     int ob = -1;

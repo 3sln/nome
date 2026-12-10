@@ -2776,10 +2776,16 @@ internal static class Margin {
             if (o < Port.CellsLen(dsizes)) {
                 Port.CellsSet(sizes, c, Port.CellsAt(dsizes, o));
             }
-            if (((o + 1) * ls) <= Port.CellsLen(dlens)) {
-                while (f < ls) {
-                    Port.CellsSet(lens, (c * ls) + f, Port.CellsAt(dlens, (o * ls) + f));
-                    f += 1;
+            // D1617: through the indexes -- the clone's records made
+            // its own first, so no node sharing them changes.
+            int src = Usedlen.UlRecAt(dlens, o, 0);
+            if ((src >= 0) && ((src + ls) <= Port.CellsLen(dlens))) {
+                int dst = Usedlen.UlOwn(lens, c);
+                if (dst >= 0) {
+                    while (f < ls) {
+                        Port.CellsSet(lens, dst + f, Port.CellsAt(dlens, src + f));
+                        f += 1;
+                    }
                 }
             }
             pq += 1;

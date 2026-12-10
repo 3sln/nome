@@ -312,7 +312,7 @@ public static class Substitutetest {
         Port.Cells buckets = Port.NewCells();
         Port.Cells profiles = Port.NewCells();
         Port.Cells key = Port.NewCells();
-        StSheet(Port.TextBlob("div { display: flex } p { float: RIGHT; border-top-style: dotted }"), rules, decls, cnames, ctext, cdt, cdx, cdb);
+        StSheet(Port.TextBlob("div { display: flex; color: red } p { float: RIGHT; border-top-style: dotted }"), rules, decls, cnames, ctext, cdt, cdx, cdb);
         int div = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
         int p0 = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
         int p1 = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
@@ -321,12 +321,13 @@ public static class Substitutetest {
         Dom.AppendChild(nodes, div, p1);
         Dom.AppendChild(nodes, div, p2);
         StRow(style, decls, div, 0);
-        StRow(style, decls, p0, 1);
+        StRow(style, decls, div, 1);
         StRow(style, decls, p0, 2);
-        StRow(style, decls, p1, 1);
+        StRow(style, decls, p0, 3);
         StRow(style, decls, p1, 2);
-        StRow(style, decls, p2, 1);
+        StRow(style, decls, p1, 3);
         StRow(style, decls, p2, 2);
+        StRow(style, decls, p2, 3);
         Computed.SvIndex(style, index);
         Port.AssertThat(Substitute.SuFill(style, index, nodes, cnames, ctext, cdt, cdx, cdb, table, rows, seen, byel, share, classes, buckets, profiles, key) > 0, "the nodes are resolved");
         Port.AssertEq(Usedtext.UtIdsWrong(Port.BytesBlob(table), rows), 0, "every dense row's id is its text's");
@@ -335,6 +336,16 @@ public static class Substitutetest {
         Port.AssertEq(Usedtext.UtWord(Port.BytesBlob(table), rows, div, Usedtext.UsDisplay(), Kwtable.KwtFlexOrGrid()), 0, "the resolved parent's flex");
         Port.AssertEq(Usedtext.UtWord(Port.BytesBlob(table), rows, p0, Usedtext.UsPosition(), Kwtable.KwtPositioned()), -1, "an initial static is no positioned word");
         Port.AssertEq(Usedtext.UtWord(Port.BytesBlob(table), rows, p0, Usedtext.UsOverflowX(), Kwtable.KwtOverflow()), 0, "an initial visible is the overflow table's first");
+        // D1616: ONE BLOCK A STYLE. The copies are their representative's
+        // block, not a row of their own; the writer is still each node's
+        // own, its distance read from where the node asks.
+        Port.AssertEq(Usedtext.UtNodeBlock(rows, p1), Usedtext.UtNodeBlock(rows, p0), "p1 is p0's block");
+        Port.AssertEq(Usedtext.UtNodeBlock(rows, p2), Usedtext.UtNodeBlock(rows, p0), "and so is p2");
+        Port.AssertThat(Usedtext.UtNodeBlock(rows, div) != Usedtext.UtNodeBlock(rows, p0), "the parent, of another style, has its own");
+        Port.AssertEq(Usedtext.UtDenseLen(rows) - Usedtext.UtBlocksStart(rows), 2 * Usedtext.UtBlockSize(), "four nodes, two styles: two blocks");
+        Port.AssertEq(Usedtext.UtWriter(rows, p2, Usedtext.UsFloat()), p2, "p2's own float is p2's");
+        Port.AssertEq(Usedtext.UtWriter(rows, p1, Usedtext.UsDisplay()), p1, "and an initial value is written on the node asking");
+        Port.AssertEq(Usedtext.UtWriter(rows, p2, Usedtext.UsColor()), div, "an inherited color is its writer's, one step up from p2");
     }
     [Xunit.Fact]
     public static void TestTheMarginRootRowsHoldTheirKeywordIds() {

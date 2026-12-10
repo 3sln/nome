@@ -1372,6 +1372,22 @@ func suDenseEnd(rows *port.Cells) int32 {
 	return end
 }
 
+func suDenseComplete(rows *port.Cells, nodes *port.Cells) int32 {
+	// 1 when the dense rows (an indexed table's blocks, D1616) are
+	// complete: every node filled, and nothing after them but a footer.
+	if usedtext.UtIndexed(rows) == 1 {
+		if usedtext.UtNodeCount(rows) == dom.NodeCount(nodes) {
+			return 1
+		} else {
+			return 0
+		}
+	}
+	if suDenseEnd(rows) == ((dom.NodeCount(nodes) * usedtext.UtSlotCount()) * usedtext.UtStride()) {
+		return 1
+	}
+	return 0
+}
+
 func SuFooterKept(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, rows *port.Cells, seen *port.Cells, profiles *port.Cells, key *port.Cells) int32 {
 	rowsV := rows.V
 	keyV := key.V
@@ -1387,7 +1403,7 @@ func SuFooterKept(style *port.Cells, index *port.Cells, nodes *port.Cells, cname
 	if end == 0 {
 		return 0
 	}
-	if dense != ((dom.NodeCount(nodes) * usedtext.UtSlotCount()) * usedtext.UtStride()) {
+	if suDenseComplete(rows, nodes) == 0 {
 		return 0
 	}
 	var hl int32 = suKeyHead(style, index, nodes, cnames, ctext, cdt, cdx, cdb, rows, seen, profiles, head)
@@ -1418,7 +1434,7 @@ func suFooterKey(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames
 	port.CellsDrop(key, 0)
 	var end int32 = int32(len(rowsV))
 	var dense int32 = suDenseEnd(rows)
-	if dense != ((dom.NodeCount(nodes) * usedtext.UtSlotCount()) * usedtext.UtStride()) {
+	if suDenseComplete(rows, nodes) == 0 {
 		return 0
 	}
 	suKeyHead(style, index, nodes, cnames, ctext, cdt, cdx, cdb, rows, seen, profiles, key)
@@ -1467,6 +1483,8 @@ func SuFill(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *por
 	el = styleshare.SyFill(style, nodes, rows, byel, share, classes, buckets)
 	for el >= 0 {
 		var s int32 = 0
+		var blk int32 = styleshare.SyBlockOpen(rows, el)
+		var bflags int32 = 0
 		for s < slots {
 			var row int32 = usedtext.UtSlotRow(s)
 			var w int32 = el
@@ -1504,16 +1522,28 @@ func SuFill(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *por
 				var tid int32 = kwtable.KwIdBytes(table, tat, tat+seenLen)
 				port.CellsSet(seen, trec+3, tid)
 			}
+			// D1616: the writer as a distance up the tree,
+			// and the flags that keep a block its node's own.
+			var code int32 = usedtext.UtWriterCode(rows, el, w)
+			if code >= 0 {
+				bflags |= usedtext.UtBfAbsolute()
+			}
+			if seenLen > 0 {
+				if port.BytesAt(v, seenLen-1) == usedtext.UtMixedMark() {
+					bflags |= usedtext.UtBfMixed()
+				}
+			}
 			port.CellsPush(rows, tat)
 			port.CellsPush(rows, seenLen)
-			port.CellsPush(rows, w)
+			port.CellsPush(rows, code)
 			port.CellsPush(rows, port.CellsAt(seen, trec+3))
 			s += 1
 		}
+		port.CellsSet(rows, blk-1, bflags)
 		resolved += 1
 		el = styleshare.SyFill(style, nodes, rows, byel, share, classes, buckets)
 	}
-	if port.CellsLen(rows) == ((dom.NodeCount(nodes) * slots) * usedtext.UtStride()) {
+	if suDenseComplete(rows, nodes) == 1 {
 		var start int32 = port.CellsLen(rows)
 		var node int32 = 0
 		var count int32 = 0

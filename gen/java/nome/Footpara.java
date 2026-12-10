@@ -342,8 +342,8 @@ final class Footpara {
         int started = 0;
         fpCopy(nodes, ns);
         fpCopy(text, txt);
-        fpCopy(rows, localrows);
-        Port.cellsDrop(localrows, Usedtext.utDenseLen(rows));
+        Port.cellsDrop(localrows, 0);
+        Usedtext.utLegacy(rows, localrows);
         fpCopy(pgen, pg);
         while (i < Port.blobLen(t)) {
             Port.bytesPush(mt, Port.blobU8(t, i));

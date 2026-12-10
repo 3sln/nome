@@ -393,7 +393,7 @@ func mlLocalCss(t []byte, rows *port.Cells, el int32, slot int32, out *port.Byte
 	if r < 0 {
 		return 0
 	}
-	if rowsV[r+2] != el {
+	if usedtext.UtWriterCell(rows, r, el) != el {
 		return 0
 	}
 	var at int32 = rowsV[r]
@@ -2375,7 +2375,7 @@ func mlWalk(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, ro
 		}
 		var tr int32 = usedtext.UtAt(rows, el, usedtext.UsMathTransform())
 		if tr >= 0 {
-			if port.CellsAt(rows, tr+2) == el {
+			if usedtext.UtWriterCell(rows, tr, el) == el {
 				if mathdata.MdBlobIs(t, port.CellsAt(rows, tr), port.CellsAt(rows, tr+1), mathdata.MnMathAuto()) == 1 {
 					if port.CellsLen(cps) == 1 {
 						auto = 1

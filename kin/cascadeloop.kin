@@ -103,7 +103,7 @@
                                     sel-key-attr sel-key-attr-html sel-key-ns
                                     sel-key-any sel-key-type sel-key-id
                                     sel-key-class]]
-            [nome.values :refer [decl-wide]]
+            [nome.values :refer [decl-wide wk-revert wk-revert-layer]]
             [nome.csstokens :refer [css-tokenize ct-comment ct-ident ct-whitespace]]
             [nome.kwtable :refer [kw-index kwt-border-style]]
             [nome.border :refer [bd-computed-width]]
@@ -1656,6 +1656,13 @@
                     (cw-wide-of cdx cdb which decl)
                     (cand-at cand w (cf-rank))))))
 
+(defn ^I32 cw-reverts [^Cells cdx ^Cells cdb ^I32 which ^I32 decl]
+  (comment "1 when declaration `decl` of sheet `which` is `revert` or")
+  (comment "`revert-layer`.")
+  (let [^I32 w (cw-wide-of cdx cdb which decl)]
+    (if (or (== w (wk-revert)) (== w (wk-revert-layer))) (return 1))
+    (return 0)))
+
 (defn ^:pub ^I32 cw-winners [^:mut ^Cells style ^Cells cand ^Cells cdx ^Cells cdb
                        ^Cells cpp ^:mut ^Cells keys ^:mut ^Cells idx
                        ^:mut ^Cells tk ^:mut ^Cells ti ^I32 el ^I32 full]
@@ -1697,7 +1704,16 @@
             (let [^I32 borigin (cand-at cand best (cf-origin))]
               (cw-row style cand cdx cdb el prop borigin 1 best))
             (set rows (+ rows 1))
-            (if (== full 1)
+            (comment "D1616 (B21 ST4 (b)): THE ORIGIN AND RANK ROWS ONLY WHERE")
+            (comment "THEY CAN BE READ. `cv-specified` reads past the overall")
+            (comment "winner only when that winner is `revert` or")
+            (comment "`revert-layer` (`pick`'s ceilings), and then only rows of")
+            (comment "this element and property: every other group's were")
+            (comment "two-thirds of the style arena, written and never read.")
+            (if (and (== full 1)
+                     (== (cw-reverts cdx cdb (cand-at cand best (cf-sheet))
+                                     (cand-at cand best (cf-decl)))
+                         1))
               (do (let [^:mut ^I32 o 0]
                     (while (<= o (or-author))
                       (let [^:mut ^I32 ob -1

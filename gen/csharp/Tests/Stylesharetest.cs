@@ -344,15 +344,32 @@ public static class Stylesharetest {
         Port.AssertEq(Usedlen.UlFontSize(sizes, n1, 1024), 2048, "2em of the root's 16px");
         Port.AssertEq(Usedlen.UlFontSize(sizes, n2, 1024), 2048, "and the copy the same");
         Port.AssertEq(Usedlen.UlFontSize(sizes2, n2, 1024), 2048, "as computing it");
-        Port.AssertEq(Port.CellsLen(lens), Port.CellsLen(lens2), "the lengths as long");
-        int i = 0;
+        // D1617: every record the same through the index, and the
+        // sharing node holds none of its own -- its representative's
+        // block is its, so the shared `lens` is a block shorter.
+        int el = 0;
         int same = 1;
-        while (i < Port.CellsLen(lens)) {
-            if (Port.CellsAt(lens, i) != Port.CellsAt(lens2, i)) {
-                same = 0;
+        while (el < 3) {
+            int k = 0;
+            while (k < Usedlen.UlCount()) {
+                int a = Usedlen.UlRecAt(lens, el, k);
+                int b = Usedlen.UlRecAt(lens2, el, k);
+                int c = 0;
+                if ((a < 0) || (b < 0)) {
+                    same = 0;
+                } else {
+                    while (c < Usedlen.UlStride()) {
+                        if (Port.CellsAt(lens, a + c) != Port.CellsAt(lens2, b + c)) {
+                            same = 0;
+                        }
+                        c += 1;
+                    }
+                }
+                k += 1;
             }
-            i += 1;
+            el += 1;
         }
-        Port.AssertEq(same, 1, "and equal, cell for cell");
+        Port.AssertEq(same, 1, "and equal, record for record");
+        Port.AssertEq(Port.CellsLen(lens2) - Port.CellsLen(lens), Usedlen.UlCount() * Usedlen.UlStride(), "one block fewer: the copy is the representative's");
     }
 }

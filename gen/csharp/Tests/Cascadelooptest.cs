@@ -147,31 +147,39 @@ public static class Cascadelooptest {
         // Every host's winner loop before HK.6: for each property in
         // order, the overall winner, each origin's, each rank's. The
         // row's wide cell is the declaration (a stand-in the new path
-        // must copy too), its sheet 0.
+        // must copy too), its sheet 0. D1616: the origin's and rank's only
+        // where the overall winner is `revert` or `revert-layer`, the one
+        // case `cv-specified` reads them.
         int q = 0;
         while (q < Port.CellsLen(props)) {
             int row = Port.CellsAt(props, q);
             int w = Cascade.CcWinner(cand, row);
+            int reverts = 0;
             if (w >= 0) {
                 Computed.SvAdd(style, el, row, Cascade.CandAt(cand, w, Cascade.CfOrigin()), 1, 0, Cascade.CandAt(cand, w, 2), Cascade.CandAt(cand, w, 2), Cascade.CandAt(cand, w, Cascade.CfRank()));
-            }
-            int o = 0;
-            while (o <= Cascade.OrAuthor()) {
-                int wo = Cascade.CcWinnerIn(cand, row, o);
-                if (wo >= 0) {
-                    Computed.SvAdd(style, el, row, o, 0, 0, Cascade.CandAt(cand, wo, 2), Cascade.CandAt(cand, wo, 2), Cascade.CandAt(cand, wo, Cascade.CfRank()));
+                if ((Cascade.CandAt(cand, w, 2) == Values.WkRevert()) || (Cascade.CandAt(cand, w, 2) == Values.WkRevertLayer())) {
+                    reverts = 1;
                 }
-                o += 1;
             }
-            int i = 0;
-            while (i < Cascade.CandCount(cand)) {
-                if (Cascade.CandAt(cand, i, Cascade.CfProp()) == row) {
-                    int k = Cascade.CandAt(cand, i, Cascade.CfRank());
-                    if (Cascade.CcWinnerAt(cand, row, k) == i) {
-                        Computed.SvAdd(style, el, row, Cascade.CandAt(cand, i, Cascade.CfOrigin()), 2, 0, Cascade.CandAt(cand, i, 2), Cascade.CandAt(cand, i, 2), k);
+            if (reverts == 1) {
+                int o = 0;
+                while (o <= Cascade.OrAuthor()) {
+                    int wo = Cascade.CcWinnerIn(cand, row, o);
+                    if (wo >= 0) {
+                        Computed.SvAdd(style, el, row, o, 0, 0, Cascade.CandAt(cand, wo, 2), Cascade.CandAt(cand, wo, 2), Cascade.CandAt(cand, wo, Cascade.CfRank()));
                     }
+                    o += 1;
                 }
-                i += 1;
+                int i = 0;
+                while (i < Cascade.CandCount(cand)) {
+                    if (Cascade.CandAt(cand, i, Cascade.CfProp()) == row) {
+                        int k = Cascade.CandAt(cand, i, Cascade.CfRank());
+                        if (Cascade.CcWinnerAt(cand, row, k) == i) {
+                            Computed.SvAdd(style, el, row, Cascade.CandAt(cand, i, Cascade.CfOrigin()), 2, 0, Cascade.CandAt(cand, i, 2), Cascade.CandAt(cand, i, 2), k);
+                        }
+                    }
+                    i += 1;
+                }
             }
             q += 1;
         }
@@ -199,9 +207,11 @@ public static class Cascadelooptest {
         Cascadeloop.CwPropAdd(cpp, 20);
         Cascadeloop.CwPropAdd(cpp, -2);
         Cascadeloop.CwPropAdd(cpp, 10);
+        Cascadeloop.CwPropAdd(cpp, 40);
         Port.CellsPush(props, 20);
         Port.CellsPush(props, -2);
         Port.CellsPush(props, 10);
+        Port.CellsPush(props, 40);
         // Declaration d's facts at cdx 2d: wide = d, so a row's wide
         // cell names the declaration the row was written for.
         Port.CellsPush(cdb, 0);
@@ -224,6 +234,11 @@ public static class Cascadelooptest {
         Cascade.CcAdd(cand, -2, 0, 7, imp, 0, Cascade.OrUser());
         Cascade.CcAdd(cand, 20, 0, 8, au3, 1, Cascade.OrAuthor());
         Cascade.CcAdd(cand, 10, 0, 9, ua, 7, Cascade.OrUa());
+        // D1616: property 40's winner is declaration 4, `revert-layer`
+        // (its wide cell is 4): its origin and rank rows are written.
+        Cascade.CcAdd(cand, 40, 0, 11, au3, 2, Cascade.OrAuthor());
+        Cascade.CcAdd(cand, 40, 0, 4, au, 3, Cascade.OrAuthor());
+        Cascade.CcAdd(cand, 40, 0, 12, ua, 4, Cascade.OrUa());
         LtOldRows(old, cand, props, 4);
         Port.AssertEq(Cascadeloop.CwWinners(got, cand, cdx, cdb, cpp, keys, idx, tk, ti, 4, 1), Computed.SvCount(old), "as many rows");
         Port.AssertEq(Port.CellsLen(got), Port.CellsLen(old), "as many cells");
@@ -237,8 +252,22 @@ public static class Cascadelooptest {
         }
         Port.AssertEq(same, 1, "cell for cell, in the place order");
         Port.AssertThat(Computed.SvCount(old) > 8, "a fixture with every kind of row");
+        int r = 0;
+        int ten = 0;
+        int forty = 0;
+        while (r < Computed.SvCount(got)) {
+            if (Computed.SvAt(got, r, Computed.VfProp()) == 10) {
+                ten += 1;
+            }
+            if (Computed.SvAt(got, r, Computed.VfProp()) == 40) {
+                forty += 1;
+            }
+            r += 1;
+        }
+        Port.AssertEq(ten, 1, "a winner that does not revert: its row alone");
+        Port.AssertThat(forty > 3, "one that reverts: its origins' and ranks' too");
         Port.CellsDrop(got, 0);
-        Port.AssertEq(Cascadeloop.CwWinners(got, cand, cdx, cdb, cpp, keys, idx, tk, ti, 4, 0), 3, "overall only: one row a placed property");
+        Port.AssertEq(Cascadeloop.CwWinners(got, cand, cdx, cdb, cpp, keys, idx, tk, ti, 4, 0), 4, "overall only: one row a placed property");
     }
     [Xunit.Fact]
     public static void TestAKeywordIsOneToken() {
@@ -352,7 +381,9 @@ public static class Cascadelooptest {
         Port.CellsPush(cdx, 0);
         Port.CellsPush(cdx, 0);
         Port.CellsPush(cdx, 0);
-        Port.CellsPush(cdx, 1);
+        // D1616: declaration 1 is `revert`, so ::before keeps its origin
+        // and layer rows; the element's winner does not, and has none.
+        Port.CellsPush(cdx, Values.WkRevert());
         Port.CellsPush(cdx, -1);
         Port.CellsPush(cdx, 0);
         Port.CellsPush(cdx, 0);
@@ -372,7 +403,7 @@ public static class Cascadelooptest {
         LtMatch(cmt, 2, 26, 1, 1, 1);
         LtMatch(cmt, 2, 27, 2, 1, 1);
         Cascadeloop.CwOrder(cmt, cor, 0, 6);
-        Port.AssertEq(Cascadeloop.CwStyles(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, style, 0, 6, -1), 3, "the element: overall, the UA's own, the layer's");
+        Port.AssertEq(Cascadeloop.CwStyles(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, style, 0, 6, -1), 1, "the element: the overall winner alone, which does not revert");
         Port.AssertEq(Cascadeloop.CwStyles(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, ps, 0, 6, 26), 3, "::before: overall, the author's own, the layer's (B5: revert)");
         Port.AssertEq(Port.CellsAt(ps, 5), 1, "declaration 1, ::before's, not the element's");
         Port.CellsDrop(ps, 0);

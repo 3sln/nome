@@ -70,12 +70,11 @@ func MxSpan(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, na
 }
 
 func MxWriter(rows *port.Cells, el int32, slot int32) int32 {
-	rowsV := rows.V
 	var r int32 = usedtext.UtAt(rows, el, slot)
 	if r < 0 {
 		return -1
 	}
-	return rowsV[r+2]
+	return usedtext.UtWriterCell(rows, r, el)
 }
 
 func MxLength(t []byte, rows *port.Cells, el int32, slot int32, size int32, ex int32, fallback int32, part int32) int32 {

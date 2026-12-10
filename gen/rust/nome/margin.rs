@@ -2821,10 +2821,16 @@ pub(crate) fn mg_boxes(mut inst: &mut crate::port::Cells, nodes: &mut crate::por
         if o < crate::port::cells_len(dsizes) {
             crate::port::cells_set(sizes, c, crate::port::cells_at(dsizes, o));
         }
-        if ((o + 1) * ls) <= crate::port::cells_len(dlens) {
-            while f < ls {
-                crate::port::cells_set(lens, (c * ls) + f, crate::port::cells_at(dlens, (o * ls) + f));
-                f += 1;
+        // D1617: through the indexes -- the clone's records made
+        // its own first, so no node sharing them changes.
+        let src: i32 = ul_rec_at(dlens, o, 0);
+        if (src >= 0) && ((src + ls) <= crate::port::cells_len(dlens)) {
+            let dst: i32 = ul_own(lens, c);
+            if dst >= 0 {
+                while f < ls {
+                    crate::port::cells_set(lens, dst + f, crate::port::cells_at(dlens, src + f));
+                    f += 1;
+                }
             }
         }
         pq += 1;

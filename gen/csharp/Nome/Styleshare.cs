@@ -423,12 +423,145 @@ internal static class Styleshare {
         Port.CellsSet(nodesSy, at, r);
         return r;
     }
+    public static int SyIndexGrow(Port.Cells rows, Port.Cells nodes) {
+        // D1616: room in an indexed table's index for every node, each
+        // new entry not filled and holding its parent now. An empty table
+        // becomes an indexed one. Called with no sparse footer (`su-fill`
+        // drops it first). Old blocks move up by the room added. Answers
+        // the index's room, or -1 for a dense table, which is left as it is.
+        int n = Dom.NodeCount(nodes);
+        if (Port.CellsLen(rows) == 0) {
+            int q0 = 0;
+            Port.CellsPush(rows, Usedtext.UtIndexMagic());
+            Port.CellsPush(rows, n);
+            Port.CellsPush(rows, 0);
+            while (q0 < n) {
+                Port.CellsPush(rows, -1);
+                Port.CellsPush(rows, Dom.NodeAt(nodes, q0, Dom.NfParent()));
+                q0 += 1;
+            }
+            return n;
+        }
+        if (Usedtext.UtIndexed(rows) == 0) {
+            return -1;
+        }
+        int room = Port.CellsAt(rows, 1);
+        if (n <= room) {
+            return room;
+        }
+        int delta = 2 * (n - room);
+        int from = Usedtext.UtIndexBase() + (2 * room);
+        int total = Port.CellsLen(rows);
+        int j = total - 1;
+        int e = 0;
+        Port.CellsFill(rows, delta, 0);
+        while (j >= from) {
+            Port.CellsSet(rows, j + delta, Port.CellsAt(rows, j));
+            j -= 1;
+        }
+        e = room;
+        while (e < n) {
+            int at = Usedtext.UtIndexBase() + (2 * e);
+            Port.CellsSet(rows, at, -1);
+            Port.CellsSet(rows, at + 1, Dom.NodeAt(nodes, e, Dom.NfParent()));
+            e += 1;
+        }
+        Port.CellsSet(rows, 1, n);
+        e = 0;
+        while (e < room) {
+            int at = Usedtext.UtIndexBase() + (2 * e);
+            if (Port.CellsAt(rows, at) >= 0) {
+                Port.CellsSet(rows, at, Port.CellsAt(rows, at) + delta);
+            }
+            e += 1;
+        }
+        return n;
+    }
+    public static int SyBlockOpen(Port.Cells rows, int el) {
+        // D1616: a new block for node `el` of an indexed table, its flags
+        // nought: the caller pushes every slot's cells after it. Answers
+        // where its first slot starts.
+        Port.CellsPush(rows, 0);
+        int b = Port.CellsLen(rows);
+        Port.CellsSet(rows, Usedtext.UtIndexBase() + (2 * el), b);
+        Port.CellsSet(rows, 2, el + 1);
+        return b;
+    }
+    internal static int SyChainSame(Port.Cells rows, Port.Cells nodes, int el, int steps) {
+        // 1 when the index's parents above `el` are the tree's, `steps` up.
+        int x = el;
+        int k = 0;
+        while ((k < steps) && (x >= 0)) {
+            int p = Dom.NodeAt(nodes, x, Dom.NfParent());
+            if (Usedtext.UtNodeParent(rows, x) != p) {
+                return 0;
+            }
+            x = p;
+            k += 1;
+        }
+        return 1;
+    }
+    internal static int SyCopyIndexed(Port.Cells rows, Port.Cells nodesSy, Port.Cells classes, Port.Cells nodes, int el, int r, int c) {
+        // `sy-copy` in an indexed table: `el` takes `r`'s block itself when
+        // it holds only distances, may be shared, and both nodes' index
+        // parents are the tree's as far up as a writer is -- the distances
+        // then name `el`'s own ancestors, as the copy's writers would. Else
+        // a block of its own with the writers the copy gives.
+        int rb = Usedtext.UtNodeBlock(rows, r);
+        int far = 0;
+        int s = 0;
+        while (s < Usedtext.UtSlotCount()) {
+            if (SyCls(classes, c, SyCfDist() + s) > far) {
+                far = SyCls(classes, c, SyCfDist() + s);
+            }
+            s += 1;
+        }
+        if ((Port.CellsAt(rows, rb - 1) == 0) && ((SyChainSame(rows, nodes, el, far) == 1) && (SyChainSame(rows, nodes, r, far) == 1))) {
+            Port.CellsSet(rows, Usedtext.UtIndexBase() + (2 * el), rb);
+            Port.CellsSet(rows, 2, el + 1);
+            return r;
+        }
+        int @base = Port.CellsLen(rows);
+        int nb = @base + 1;
+        int flags = Port.CellsAt(rows, rb - 1) & Usedtext.UtBfMixed();
+        Port.CellsFill(rows, Usedtext.UtBlockSize(), 0);
+        Port.CellsSet(rows, Usedtext.UtIndexBase() + (2 * el), nb);
+        Port.CellsSet(rows, 2, el + 1);
+        s = 0;
+        while (s < Usedtext.UtSlotCount()) {
+            int i = rb + (s * Usedtext.UtStride());
+            int d = SyCls(classes, c, SyCfDist() + s);
+            int o = nb + (s * Usedtext.UtStride());
+            int w = el;
+            int k = 0;
+            while (k < d) {
+                w = Dom.NodeAt(nodes, w, Dom.NfParent());
+                k += 1;
+            }
+            int code = Usedtext.UtWriterCode(rows, el, w);
+            if (code >= 0) {
+                flags |= Usedtext.UtBfAbsolute();
+            }
+            Port.CellsSet(rows, o, Port.CellsAt(rows, i));
+            Port.CellsSet(rows, o + 1, Port.CellsAt(rows, i + 1));
+            Port.CellsSet(rows, o + 2, code);
+            Port.CellsSet(rows, o + 3, Port.CellsAt(rows, i + 3));
+            s += 1;
+        }
+        Port.CellsSet(rows, @base, flags);
+        return r;
+    }
     public static int SyCopy(Port.Cells rows, Port.Cells nodesSy, Port.Cells classes, Port.Cells nodes, int el) {
         // Push node `el`'s rows, `sy-rep` having answered an earlier node:
         // that node's start, length and keyword id for every slot, and as
         // the writer `el`'s own ancestor at the class's distance.
         // ONE GROWTH for the node's slots, then each one set: the rows
         // are read from the same arena, so they cannot be appended.
+        if (Usedtext.UtIndexed(rows) == 1) {
+            int ir = SyRepOf(nodesSy, el);
+            int ic = SyClassOf(nodesSy, el);
+            return SyCopyIndexed(rows, nodesSy, classes, nodes, el, ir, ic);
+        }
         int r = SyRepOf(nodesSy, el);
         int c = SyClassOf(nodesSy, el);
         int @base = Port.CellsLen(rows);
@@ -465,16 +598,12 @@ internal static class Styleshare {
         // 
         // is every host's `used`.
         SyClassify(style, nodes, rows, byel, nodesSy, classes, buckets);
-        // A FRESH TABLE IS RESERVED WHOLE (R4): a document's rows are
-        // `ut-stride` cells a slot a node, and grown a node at a time they
-        // were copied over and over as they grew (375 MB of Go's book/48).
-        // Filled and dropped again, the arena keeps the room in every host.
-        if (Port.CellsLen(rows) == 0) {
-            Port.CellsFill(rows, Dom.NodeCount(nodes) * (Usedtext.UtSlotCount() * Usedtext.UtStride()), 0);
-            Port.CellsDrop(rows, 0);
-        }
+        // D1616: the table is INDEXED (`nome.usedtext`), one block a
+        // style rather than a row a node; `sy-index-grow` makes room for
+        // every node, and a dense table handed in stays dense.
+        SyIndexGrow(rows, nodes);
         int n = Dom.NodeCount(nodes);
-        int el = Port.CellsLen(rows) / (Usedtext.UtSlotCount() * Usedtext.UtStride());
+        int el = Usedtext.UtNodeCount(rows);
         while (el < n) {
             if (SyRep(nodesSy, classes, rows, nodes, el) == el) {
                 return el;

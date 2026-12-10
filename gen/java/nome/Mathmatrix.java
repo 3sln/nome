@@ -58,7 +58,7 @@ final class Mathmatrix {
         if (r < 0) {
             return -1;
         }
-        return Port.cellsAt(rows, r + 2);
+        return Usedtext.utWriterCell(rows, r, el);
     }
     public static int mxLength(byte[] t, Port.Cells rows, int el, int slot, int size, int ex, int fallback, int part) {
         int r = Usedtext.utAt(rows, el, slot);

@@ -423,12 +423,145 @@ final class Styleshare {
         Port.cellsSet(nodesSy, at, r);
         return r;
     }
+    public static int syIndexGrow(Port.Cells rows, Port.Cells nodes) {
+        // D1616: room in an indexed table's index for every node, each
+        // new entry not filled and holding its parent now. An empty table
+        // becomes an indexed one. Called with no sparse footer (`su-fill`
+        // drops it first). Old blocks move up by the room added. Answers
+        // the index's room, or -1 for a dense table, which is left as it is.
+        int n = Dom.nodeCount(nodes);
+        if (Port.cellsLen(rows) == 0) {
+            int q0 = 0;
+            Port.cellsPush(rows, Usedtext.utIndexMagic());
+            Port.cellsPush(rows, n);
+            Port.cellsPush(rows, 0);
+            while (q0 < n) {
+                Port.cellsPush(rows, -1);
+                Port.cellsPush(rows, Dom.nodeAt(nodes, q0, Dom.nfParent()));
+                q0 += 1;
+            }
+            return n;
+        }
+        if (Usedtext.utIndexed(rows) == 0) {
+            return -1;
+        }
+        int room = Port.cellsAt(rows, 1);
+        if (n <= room) {
+            return room;
+        }
+        int delta = 2 * (n - room);
+        int from = Usedtext.utIndexBase() + (2 * room);
+        int total = Port.cellsLen(rows);
+        int j = total - 1;
+        int e = 0;
+        Port.cellsFill(rows, delta, 0);
+        while (j >= from) {
+            Port.cellsSet(rows, j + delta, Port.cellsAt(rows, j));
+            j -= 1;
+        }
+        e = room;
+        while (e < n) {
+            int at = Usedtext.utIndexBase() + (2 * e);
+            Port.cellsSet(rows, at, -1);
+            Port.cellsSet(rows, at + 1, Dom.nodeAt(nodes, e, Dom.nfParent()));
+            e += 1;
+        }
+        Port.cellsSet(rows, 1, n);
+        e = 0;
+        while (e < room) {
+            int at = Usedtext.utIndexBase() + (2 * e);
+            if (Port.cellsAt(rows, at) >= 0) {
+                Port.cellsSet(rows, at, Port.cellsAt(rows, at) + delta);
+            }
+            e += 1;
+        }
+        return n;
+    }
+    public static int syBlockOpen(Port.Cells rows, int el) {
+        // D1616: a new block for node `el` of an indexed table, its flags
+        // nought: the caller pushes every slot's cells after it. Answers
+        // where its first slot starts.
+        Port.cellsPush(rows, 0);
+        int b = Port.cellsLen(rows);
+        Port.cellsSet(rows, Usedtext.utIndexBase() + (2 * el), b);
+        Port.cellsSet(rows, 2, el + 1);
+        return b;
+    }
+    public static int syChainSame(Port.Cells rows, Port.Cells nodes, int el, int steps) {
+        // 1 when the index's parents above `el` are the tree's, `steps` up.
+        int x = el;
+        int k = 0;
+        while ((k < steps) && (x >= 0)) {
+            int p = Dom.nodeAt(nodes, x, Dom.nfParent());
+            if (Usedtext.utNodeParent(rows, x) != p) {
+                return 0;
+            }
+            x = p;
+            k += 1;
+        }
+        return 1;
+    }
+    public static int syCopyIndexed(Port.Cells rows, Port.Cells nodesSy, Port.Cells classes, Port.Cells nodes, int el, int r, int c) {
+        // `sy-copy` in an indexed table: `el` takes `r`'s block itself when
+        // it holds only distances, may be shared, and both nodes' index
+        // parents are the tree's as far up as a writer is -- the distances
+        // then name `el`'s own ancestors, as the copy's writers would. Else
+        // a block of its own with the writers the copy gives.
+        int rb = Usedtext.utNodeBlock(rows, r);
+        int far = 0;
+        int s = 0;
+        while (s < Usedtext.utSlotCount()) {
+            if (syCls(classes, c, syCfDist() + s) > far) {
+                far = syCls(classes, c, syCfDist() + s);
+            }
+            s += 1;
+        }
+        if ((Port.cellsAt(rows, rb - 1) == 0) && ((syChainSame(rows, nodes, el, far) == 1) && (syChainSame(rows, nodes, r, far) == 1))) {
+            Port.cellsSet(rows, Usedtext.utIndexBase() + (2 * el), rb);
+            Port.cellsSet(rows, 2, el + 1);
+            return r;
+        }
+        int base = Port.cellsLen(rows);
+        int nb = base + 1;
+        int flags = Port.cellsAt(rows, rb - 1) & Usedtext.utBfMixed();
+        Port.cellsFill(rows, Usedtext.utBlockSize(), 0);
+        Port.cellsSet(rows, Usedtext.utIndexBase() + (2 * el), nb);
+        Port.cellsSet(rows, 2, el + 1);
+        s = 0;
+        while (s < Usedtext.utSlotCount()) {
+            int i = rb + (s * Usedtext.utStride());
+            int d = syCls(classes, c, syCfDist() + s);
+            int o = nb + (s * Usedtext.utStride());
+            int w = el;
+            int k = 0;
+            while (k < d) {
+                w = Dom.nodeAt(nodes, w, Dom.nfParent());
+                k += 1;
+            }
+            int code = Usedtext.utWriterCode(rows, el, w);
+            if (code >= 0) {
+                flags |= Usedtext.utBfAbsolute();
+            }
+            Port.cellsSet(rows, o, Port.cellsAt(rows, i));
+            Port.cellsSet(rows, o + 1, Port.cellsAt(rows, i + 1));
+            Port.cellsSet(rows, o + 2, code);
+            Port.cellsSet(rows, o + 3, Port.cellsAt(rows, i + 3));
+            s += 1;
+        }
+        Port.cellsSet(rows, base, flags);
+        return r;
+    }
     public static int syCopy(Port.Cells rows, Port.Cells nodesSy, Port.Cells classes, Port.Cells nodes, int el) {
         // Push node `el`'s rows, `sy-rep` having answered an earlier node:
         // that node's start, length and keyword id for every slot, and as
         // the writer `el`'s own ancestor at the class's distance.
         // ONE GROWTH for the node's slots, then each one set: the rows
         // are read from the same arena, so they cannot be appended.
+        if (Usedtext.utIndexed(rows) == 1) {
+            int ir = syRepOf(nodesSy, el);
+            int ic = syClassOf(nodesSy, el);
+            return syCopyIndexed(rows, nodesSy, classes, nodes, el, ir, ic);
+        }
         int r = syRepOf(nodesSy, el);
         int c = syClassOf(nodesSy, el);
         int base = Port.cellsLen(rows);
@@ -465,16 +598,12 @@ final class Styleshare {
         // 
         // is every host's `used`.
         syClassify(style, nodes, rows, byel, nodesSy, classes, buckets);
-        // A FRESH TABLE IS RESERVED WHOLE (R4): a document's rows are
-        // `ut-stride` cells a slot a node, and grown a node at a time they
-        // were copied over and over as they grew (375 MB of Go's book/48).
-        // Filled and dropped again, the arena keeps the room in every host.
-        if (Port.cellsLen(rows) == 0) {
-            Port.cellsFill(rows, Dom.nodeCount(nodes) * (Usedtext.utSlotCount() * Usedtext.utStride()), 0);
-            Port.cellsDrop(rows, 0);
-        }
+        // D1616: the table is INDEXED (`nome.usedtext`), one block a
+        // style rather than a row a node; `sy-index-grow` makes room for
+        // every node, and a dense table handed in stays dense.
+        syIndexGrow(rows, nodes);
         int n = Dom.nodeCount(nodes);
-        int el = Port.cellsLen(rows) / (Usedtext.utSlotCount() * Usedtext.utStride());
+        int el = Usedtext.utNodeCount(rows);
         while (el < n) {
             if (syRep(nodesSy, classes, rows, nodes, el) == el) {
                 return el;

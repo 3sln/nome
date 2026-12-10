@@ -60,6 +60,12 @@ and ranks the remaining opportunities by what they would save on a
   ST4 (a)+(b) already targets the first and third (54.5%). ST14 adds the
   next three (28%). Together they take the 20,000-page live set from about
   108 GB to about 19 GB.
+
+  **Update (D1616, D1617; §6a):** the computed-text and used-length tables
+  are one block a style, and the cascade's origin and rank rows are written
+  only where a `revert` can read them. Rust: 2.91 MB a page (58 GB at
+  20,000 pages); Go peak in-use 2.6 MB a page. The text cache's model
+  snapshot, the edge records and flowpage's model copies lead what is left.
 - **The single table is all ST1 and ST2.** At 62 pages (2,000 rows):
   - Rust: ST1 77.3%, ST2 19.3%, everything else 3.4%;
   - Go: ST1 82.5%, ST2 10.1%, the rest 7.4%.
@@ -567,6 +573,82 @@ page, 7.5-8.5 min of single-thread CPU at 20,000 pages, if ST11 and ST14
 hold the growing terms flat. The per-page parallel stages (deflate, paint
 inputs, text by paragraph) then become a larger share for the threaded
 executor (ST7).
+
+## 6a. After ST4 (D1616, D1617)
+
+ST4 (a) and (b) landed, plus the largest part of ST14 (a) by another route.
+All three are byte-identical (the four-host inventory, the split variant
+at 250 and 500 pages and book 24 compared byte for byte).
+
+- **(a) D1616, the computed-text table, one block a style.** A table
+  `su-fill` makes is INDEXED (`nome.usedtext`): a header, then per node its
+  block and its parent, then the blocks (125 slots x 4 cells and a flags
+  cell), then the sparse rows as before. A node `sy-copy` shares takes its
+  representative's block. The one per-node cell, the WRITER, is held as a
+  distance up the index's parents (`-2 - d`) and `ut-writer-cell` answers
+  the node the dense rows held, so every reader of a row is unchanged but
+  the seven that read the writer cell raw. A block whose row holds a
+  registered-length suffix (`ul-settle` rewrites it in place for its node) or
+  a writer that is no ancestor is never shared. A dense table (hand-built,
+  margin boxes, the footnote area's `ut-legacy` copy) is read as before.
+- **(b) D1617, the used lengths, one block a style.** `lens` is indexed the
+  same way (no writer: a record holds nothing of its node's own); a sharing
+  node takes its representative's block. `ul-own` gives a margin clone a
+  block of its own before its records are overwritten.
+- **ST14 (a), by dropping what is never read (D1616).** `cw-winners` wrote,
+  for every property, the overall winner and each origin's and each rank's
+  winner. `cv-specified` reads past the overall winner only when that winner
+  is `revert` or `revert-layer`, and then only that element and property's
+  rows. The origin and rank rows are now written only for such a group:
+  two thirds of the style arena (`sv-add` 184 MB to 60 MB of the Go peak at
+  250 pages). Coarser style-sharing classes follow (two elements whose only
+  difference was an unread origin row now share), which changes no value.
+
+| run | Rust peak footprint | Rust MB/page | Go peak in-use (pprof) | Go MB/page |
+| --- | ---: | ---: | ---: | ---: |
+| split 250, before (9accf86d/c50907a3) | 1,497 MB | 5.96 | 1,316 MB | 5.2 |
+| split 250, (a) | 1,082 MB | 4.31 | 934 MB | 3.7 |
+| split 250, (a) + (b) + lean rows | 730 MB | 2.91 | 742 MB | 3.0 |
+| split 500, before (D1613) | 3,072 MB | 6.1 | 2,714 MB | 5.4 |
+| split 500, (a) | 2,141 MB | 4.28 | - | - |
+| split 500, (a) + (b) + lean rows | 1,457 MB | 2.91 | 1,306 MB | 2.6 |
+| book 24, before / after | 190.5 / 89.4 MB | | | |
+| small docs (invoice, letter) | 6.9-8.1 / 7.5-7.7 MB | | | |
+
+Go's process footprint at 500 pages went from 6,493 MB to 3,314 MB.
+**Retained** after projection (document and projection alive, heap
+collected, the Go probe; the marginal cost between 8 and 32 pages): 5,375
+to 1,310 bytes a node, 5.09 to 1.24 MB a page. CPU (Rust, interleaved,
+user+sys, best of 3 or 2): book 24 0.89 to 0.81 s, split 250 10.61 to
+9.53 s, 40 small docs 0.40 s either way; instructions at split 250 149.5 G
+to 145.1 G. Fewer cells written and read colder: a small win, no loss.
+
+**At 20,000 pages** the Rust footprint is now ~58 GB (2.91 MB/page, linear
+from 250 to 500 pages), 50,000 pages ~146 GB: half of before, still not the
+"under 1 MB a page" ST4 aims at. **What the Go peak holds now** (500 pages,
+1,306 MB): the text cache 31% (`tc-copy` 21.5%, of which `tc-snap`'s whole
+copy of the model, facts and `auto` for the next pass's change test is
+most, and `tc-record`'s records), the collapsed-border edge records
+(`te-build-objects`) 14.9%, flowpage's whole-model copies (`fg-copy`) 9.8%,
+the style arena (`sv-add`) 9.0%, `cw-sheet-match` 5.3%, `tp-para-runs` 5.0%.
+The next steps, in that order, are ST14's remaining items:
+
+- **`tc-snap`**: keep, a box, only what `tc-snap-taint` compares -- or a
+  record of the rows a pass wrote -- instead of a full copy of three arenas.
+  A hash a row would be smaller but makes a missed taint possible; it needs
+  an owner decision. ~0.6 MB a page of the Go peak.
+- **`te-build-objects`**: the edge records, 7 cells an edge, kept in the model
+  -- with D1611's edge index (ST2), not beside it. ~0.4 MB a page.
+- **`fg-copy`**: `fg-raw` keeps a whole copy of the model for the run
+  (`praw`); `fg-restore` reads only a box's style inputs from it. ~0.25 MB.
+
+**The guard** (`bb limits`, `memory`): a table of 200 rows and one of 800,
+projected on the Go host; the heap kept per node the larger one adds must be
+under one dense computed-text row (`ut-slot-count` x `ut-stride` cells, 2,000
+bytes). It reads 1,096 bytes today; the dense table coming back reads ~3,100.
+The used-length table's return alone (+780 bytes) is caught by its own law
+(stylesharetest: the sharing `lens` is one block shorter), as the computed
+table's is (substitutetest: siblings of one style are one block).
 
 ## 7. Reproduce
 

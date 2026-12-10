@@ -20,7 +20,7 @@
            [nome.outline :refer [og-glyph-start og-glyph-end og-y-max]]
            [nome.shape :refer [sh-shape-logical sh-default-features sh-buffer-len sh-glyph-at sh-cluster-at sh-hidden-at sh-advance-at sh-x-offset-at sh-y-offset-at]]
            [nome.textfaces :refer [tf-face-of tf-face-drawing tf-covers]]
-           [nome.usedtext :refer [ut-at us-math-style us-math-depth us-math-transform us-display us-padding-top us-width us-background-color us-border-top-color]]
+           [nome.usedtext :refer [ut-at ut-writer-cell us-math-style us-math-depth us-math-transform us-display us-padding-top us-width us-background-color us-border-top-color]]
            [nome.usedlen :refer [ul-font-size]]
            [nome.para :refer [pa-unicode-faced]]
            [nome.script :refer [sc-ot-script sc-ot-tag]]
@@ -156,7 +156,7 @@
   (return (ml-ratio size value 268435456))))
 (defn ^I32 ml-local-css [^Blob t ^Cells rows ^I32 el ^I32 slot ^:mut ^Bytes out]
  (let [^I32 r (ut-at rows el slot)]
-  (if (< r 0) (return 0)) (if (!= (cells-at rows (+ r 2)) el) (return 0))
+  (if (< r 0) (return 0)) (if (!= (ut-writer-cell rows r el) el) (return 0))
   (let [^I32 at (cells-at rows r) ^I32 n (cells-at rows (+ r 1)) ^:mut ^I32 i 0]
    (while (< i n) (do (bytes-push out (blob-u8 t (+ at i))) (set i (+ i 1)))))) (return 1))
 (defn ^:pub ^I32 ml-form [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 position ^I32 count]
@@ -1021,7 +1021,7 @@
     (if (== (md-attr-is nodes attrs text el (mn-mathvariant) (mn-italic)) 1) (set auto 1))
     (let [^I32 tr (ut-at rows el (us-math-transform))]
      (if (>= tr 0)
-      (if (== (cells-at rows (+ tr 2)) el)
+      (if (== (ut-writer-cell rows tr el) el)
        (if (== (md-blob-is t (cells-at rows tr) (cells-at rows (+ tr 1)) (mn-math-auto)) 1)
         (if (== (cells-len cps) 1) (set auto 1) (set auto 0))
         (if (> (cells-at rows (+ tr 1)) 0) (set auto 0))))))

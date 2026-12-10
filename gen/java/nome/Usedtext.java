@@ -1728,7 +1728,95 @@ final class Usedtext {
         }
         return n;
     }
+    public static int utIndexMagic() {
+        return -1157001;
+    }
+    public static int utIndexBase() {
+        return 3;
+    }
+    public static int utBlockSize() {
+        // A block's cells: the flags, then every slot's.
+        return 1 + (utSlotCount() * utStride());
+    }
+    public static int utBfMixed() {
+        // Flag: a row holds a registered-length suffix, which `ul-settle`
+        // rewrites in place for its node alone -- never shared.
+        return 1;
+    }
+    public static int utBfAbsolute() {
+        // Flag: a writer is held as a node, not a distance -- not shared.
+        return 2;
+    }
+    public static int utIndexed(Port.Cells rows) {
+        if (Port.cellsLen(rows) < utIndexBase()) {
+            return 0;
+        }
+        if (Port.cellsAt(rows, 0) == utIndexMagic()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int utIndexCap(Port.Cells rows) {
+        return Port.cellsAt(rows, 1);
+    }
+    public static int utBlocksStart(Port.Cells rows) {
+        return utIndexBase() + (2 * Port.cellsAt(rows, 1));
+    }
+    public static int utNodeBlock(Port.Cells rows, int el) {
+        // Where node `el`'s block's first slot starts, or -1.
+        if ((el < 0) || (el >= Port.cellsAt(rows, 2))) {
+            return -1;
+        }
+        return Port.cellsAt(rows, utIndexBase() + (2 * el));
+    }
+    public static int utNodeParent(Port.Cells rows, int el) {
+        // Node `el`'s parent as the index holds it, or -1.
+        if ((el < 0) || (el >= Port.cellsAt(rows, 1))) {
+            return -1;
+        }
+        return Port.cellsAt(rows, (utIndexBase() + (2 * el)) + 1);
+    }
+    public static int utWriterCell(Port.Cells rows, int i, int el) {
+        // The writer cell of row `i` (`ut-at`'s answer for node `el`) as
+        // the dense rows held it: a distance in an indexed table walked up
+        // the index's parents to the node.
+        int w = Port.cellsAt(rows, i + 2);
+        if (w > -2) {
+            return w;
+        }
+        if (utIndexed(rows) == 0) {
+            return w;
+        }
+        int d = -2 - w;
+        int x = el;
+        while (d > 0) {
+            x = utNodeParent(rows, x);
+            d -= 1;
+        }
+        return x;
+    }
+    public static int utWriterCode(Port.Cells rows, int el, int w) {
+        // The writer cell for writer `w` in node `el`'s block: -2 - d when
+        // `w` is `el`'s ancestor d steps up the index's parents, else `w`.
+        if (w < 0) {
+            return w;
+        }
+        int x = el;
+        int d = 0;
+        int room = Port.cellsAt(rows, 1);
+        while ((x >= 0) && (d <= room)) {
+            if (x == w) {
+                return -2 - d;
+            }
+            x = utNodeParent(rows, x);
+            d += 1;
+        }
+        return w;
+    }
     public static int utNodeCount(Port.Cells rows) {
+        if (utIndexed(rows) == 1) {
+            return Port.cellsAt(rows, 2);
+        }
         return utDenseLen(rows) / (utSlotCount() * utStride());
     }
     public static int utAtSparse(Port.Cells rows, int el, int slot) {
@@ -1792,6 +1880,13 @@ final class Usedtext {
         // A node past the dense rows has none: not even a row of the
         // sparse tail the dense index would land in (P8.9 CD30, a node
         // generation made after the host filled the rows).
+        if (utIndexed(rows) == 1) {
+            int b = utNodeBlock(rows, el);
+            if (b < 0) {
+                return -1;
+            }
+            return b + (slot * utStride());
+        }
         int i = ((el * utSlotCount()) + slot) * utStride();
         if ((i + 3) >= utDenseLen(rows)) {
             return -1;
@@ -1806,11 +1901,32 @@ final class Usedtext {
         if (i < 0) {
             return el;
         }
-        int w = Port.cellsAt(rows, i + 2);
+        int w = utWriterCell(rows, i, el);
         if (w < 0) {
             return el;
         }
         return w;
+    }
+    public static int utLegacy(Port.Cells rows, Port.Cells out) {
+        // The dense rows of every filled node onto `out`, as the table
+        // held them before D1616: for a reader that writes rows of its own
+        // (a footnote area's) and for the law that the index changes no
+        // cell. Answers the nodes.
+        int n = utNodeCount(rows);
+        int el = 0;
+        while (el < n) {
+            int s = 0;
+            while (s < utSlotCount()) {
+                int i = utAt(rows, el, s);
+                Port.cellsPush(out, Port.cellsAt(rows, i));
+                Port.cellsPush(out, Port.cellsAt(rows, i + 1));
+                Port.cellsPush(out, utWriterCell(rows, i, el));
+                Port.cellsPush(out, Port.cellsAt(rows, i + 3));
+                s += 1;
+            }
+            el += 1;
+        }
+        return n;
     }
     public static int utRowWord(byte[] t, Port.Cells rows, int i, int slot, int table) {
         // Which word of `table` the text of row `i` (`ut-at`'s answer for
@@ -1850,6 +1966,23 @@ final class Usedtext {
         // D1526's law, counted: how many dense rows hold a keyword id that
         // is not `kw-id` of their text. Nought for every table a producer
         // made.
+        if (utIndexed(rows) == 1) {
+            int nn = utNodeCount(rows);
+            int e = 0;
+            int bad = 0;
+            while (e < nn) {
+                int s = 0;
+                while (s < utSlotCount()) {
+                    int r = utAt(rows, e, s);
+                    if (Port.cellsAt(rows, r + 3) != utRowId(t, rows, r)) {
+                        bad += 1;
+                    }
+                    s += 1;
+                }
+                e += 1;
+            }
+            return bad;
+        }
         int dense = utDenseLen(rows);
         int i = 0;
         int wrong = 0;

@@ -1982,7 +1982,115 @@ func UtDenseLen(rows *port.Cells) int32 {
 	return n
 }
 
+func UtIndexMagic() int32 {
+	return -1157001
+}
+
+func UtIndexBase() int32 {
+	return 3
+}
+
+func UtBlockSize() int32 {
+	// A block's cells: the flags, then every slot's.
+	return 1 + (UtSlotCount() * UtStride())
+}
+
+func UtBfMixed() int32 {
+	// Flag: a row holds a registered-length suffix, which `ul-settle`
+	// rewrites in place for its node alone -- never shared.
+	return 1
+}
+
+func UtBfAbsolute() int32 {
+	// Flag: a writer is held as a node, not a distance -- not shared.
+	return 2
+}
+
+func UtIndexed(rows *port.Cells) int32 {
+	rowsV := rows.V
+	if int32(len(rowsV)) < UtIndexBase() {
+		return 0
+	}
+	if rowsV[0] == UtIndexMagic() {
+		return 1
+	}
+	return 0
+}
+
+func UtIndexCap(rows *port.Cells) int32 {
+	rowsV := rows.V
+	return rowsV[1]
+}
+
+func UtBlocksStart(rows *port.Cells) int32 {
+	rowsV := rows.V
+	return UtIndexBase() + (2 * rowsV[1])
+}
+
+func UtNodeBlock(rows *port.Cells, el int32) int32 {
+	rowsV := rows.V
+	// Where node `el`'s block's first slot starts, or -1.
+	if (el < 0) || (el >= rowsV[2]) {
+		return -1
+	}
+	return rowsV[UtIndexBase()+(2*el)]
+}
+
+func UtNodeParent(rows *port.Cells, el int32) int32 {
+	rowsV := rows.V
+	// Node `el`'s parent as the index holds it, or -1.
+	if (el < 0) || (el >= rowsV[1]) {
+		return -1
+	}
+	return rowsV[(UtIndexBase()+(2*el))+1]
+}
+
+func UtWriterCell(rows *port.Cells, i int32, el int32) int32 {
+	rowsV := rows.V
+	// The writer cell of row `i` (`ut-at`'s answer for node `el`) as
+	// the dense rows held it: a distance in an indexed table walked up
+	// the index's parents to the node.
+	var w int32 = rowsV[i+2]
+	if w > -2 {
+		return w
+	}
+	if UtIndexed(rows) == 0 {
+		return w
+	}
+	var d int32 = -2 - w
+	var x int32 = el
+	for d > 0 {
+		x = UtNodeParent(rows, x)
+		d -= 1
+	}
+	return x
+}
+
+func UtWriterCode(rows *port.Cells, el int32, w int32) int32 {
+	rowsV := rows.V
+	// The writer cell for writer `w` in node `el`'s block: -2 - d when
+	// `w` is `el`'s ancestor d steps up the index's parents, else `w`.
+	if w < 0 {
+		return w
+	}
+	var x int32 = el
+	var d int32 = 0
+	var room int32 = rowsV[1]
+	for (x >= 0) && (d <= room) {
+		if x == w {
+			return -2 - d
+		}
+		x = UtNodeParent(rows, x)
+		d += 1
+	}
+	return w
+}
+
 func UtNodeCount(rows *port.Cells) int32 {
+	rowsV := rows.V
+	if UtIndexed(rows) == 1 {
+		return rowsV[2]
+	}
 	return UtDenseLen(rows) / (UtSlotCount() * UtStride())
 }
 
@@ -2049,6 +2157,13 @@ func UtAt(rows *port.Cells, el int32, slot int32) int32 {
 	// A node past the dense rows has none: not even a row of the
 	// sparse tail the dense index would land in (P8.9 CD30, a node
 	// generation made after the host filled the rows).
+	if UtIndexed(rows) == 1 {
+		var b int32 = UtNodeBlock(rows, el)
+		if b < 0 {
+			return -1
+		}
+		return b + (slot * UtStride())
+	}
 	var i int32 = ((el * UtSlotCount()) + slot) * UtStride()
 	if (i + 3) >= UtDenseLen(rows) {
 		return -1
@@ -2057,7 +2172,6 @@ func UtAt(rows *port.Cells, el int32, slot int32) int32 {
 }
 
 func UtWriter(rows *port.Cells, el int32, slot int32) int32 {
-	rowsV := rows.V
 	// The element node `el`'s answer for `slot` was written on: the
 	// row's third cell, or `el` itself where that is -1 or the host
 	// filled no row (D1038).
@@ -2065,11 +2179,34 @@ func UtWriter(rows *port.Cells, el int32, slot int32) int32 {
 	if i < 0 {
 		return el
 	}
-	var w int32 = rowsV[i+2]
+	var w int32 = UtWriterCell(rows, i, el)
 	if w < 0 {
 		return el
 	}
 	return w
+}
+
+func UtLegacy(rows *port.Cells, out *port.Cells) int32 {
+	rowsV := rows.V
+	// The dense rows of every filled node onto `out`, as the table
+	// held them before D1616: for a reader that writes rows of its own
+	// (a footnote area's) and for the law that the index changes no
+	// cell. Answers the nodes.
+	var n int32 = UtNodeCount(rows)
+	var el int32 = 0
+	for el < n {
+		var s int32 = 0
+		for s < UtSlotCount() {
+			var i int32 = UtAt(rows, el, s)
+			port.CellsPush(out, rowsV[i])
+			port.CellsPush(out, rowsV[i+1])
+			port.CellsPush(out, UtWriterCell(rows, i, el))
+			port.CellsPush(out, rowsV[i+3])
+			s += 1
+		}
+		el += 1
+	}
+	return n
 }
 
 func UtRowWord(t []byte, rows *port.Cells, i int32, slot int32, table int32) int32 {
@@ -2118,6 +2255,23 @@ func UtIdsWrong(t []byte, rows *port.Cells) int32 {
 	// D1526's law, counted: how many dense rows hold a keyword id that
 	// is not `kw-id` of their text. Nought for every table a producer
 	// made.
+	if UtIndexed(rows) == 1 {
+		var nn int32 = UtNodeCount(rows)
+		var e int32 = 0
+		var bad int32 = 0
+		for e < nn {
+			var s int32 = 0
+			for s < UtSlotCount() {
+				var r int32 = UtAt(rows, e, s)
+				if rowsV[r+3] != UtRowId(t, rows, r) {
+					bad += 1
+				}
+				s += 1
+			}
+			e += 1
+		}
+		return bad
+	}
 	var dense int32 = UtDenseLen(rows)
 	var i int32 = 0
 	var wrong int32 = 0

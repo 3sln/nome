@@ -1293,6 +1293,21 @@ internal static class Substitute {
         }
         return end;
     }
+    internal static int SuDenseComplete(Port.Cells rows, Port.Cells nodes) {
+        // 1 when the dense rows (an indexed table's blocks, D1616) are
+        // complete: every node filled, and nothing after them but a footer.
+        if (Usedtext.UtIndexed(rows) == 1) {
+            if (Usedtext.UtNodeCount(rows) == Dom.NodeCount(nodes)) {
+                return 1;
+            } else {
+                return 0;
+            }
+        }
+        if (SuDenseEnd(rows) == ((Dom.NodeCount(nodes) * Usedtext.UtSlotCount()) * Usedtext.UtStride())) {
+            return 1;
+        }
+        return 0;
+    }
     public static int SuFooterKept(Port.Cells style, Port.Cells index, Port.Cells nodes, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells rows, Port.Cells seen, Port.Cells profiles, Port.Cells key) {
         // 1 when a `su-fill` call would change nothing: the dense rows are
         // complete -- one row a slot a node, so `sy-fill` resolves and
@@ -1306,7 +1321,7 @@ internal static class Substitute {
         if (end == 0) {
             return 0;
         }
-        if (dense != ((Dom.NodeCount(nodes) * Usedtext.UtSlotCount()) * Usedtext.UtStride())) {
+        if (SuDenseComplete(rows, nodes) == 0) {
             return 0;
         }
         int hl = SuKeyHead(style, index, nodes, cnames, ctext, cdt, cdx, cdb, rows, seen, profiles, head);
@@ -1335,7 +1350,7 @@ internal static class Substitute {
         Port.CellsDrop(key, 0);
         int end = Port.CellsLen(rows);
         int dense = SuDenseEnd(rows);
-        if (dense != ((Dom.NodeCount(nodes) * Usedtext.UtSlotCount()) * Usedtext.UtStride())) {
+        if (SuDenseComplete(rows, nodes) == 0) {
             return 0;
         }
         SuKeyHead(style, index, nodes, cnames, ctext, cdt, cdx, cdb, rows, seen, profiles, key);
@@ -1383,6 +1398,8 @@ internal static class Substitute {
         el = Styleshare.SyFill(style, nodes, rows, byel, share, classes, buckets);
         while (el >= 0) {
             int s = 0;
+            int blk = Styleshare.SyBlockOpen(rows, el);
+            int bflags = 0;
             while (s < slots) {
                 int row = Usedtext.UtSlotRow(s);
                 int w = el;
@@ -1420,16 +1437,28 @@ internal static class Substitute {
                     int tid = Kwtable.KwIdBytes(table, tat, tat + seenLen);
                     Port.CellsSet(seen, trec + 3, tid);
                 }
+                // D1616: the writer as a distance up the tree,
+                // and the flags that keep a block its node's own.
+                int code = Usedtext.UtWriterCode(rows, el, w);
+                if (code >= 0) {
+                    bflags |= Usedtext.UtBfAbsolute();
+                }
+                if (seenLen > 0) {
+                    if (Port.BytesAt(v, seenLen - 1) == Usedtext.UtMixedMark()) {
+                        bflags |= Usedtext.UtBfMixed();
+                    }
+                }
                 Port.CellsPush(rows, tat);
                 Port.CellsPush(rows, seenLen);
-                Port.CellsPush(rows, w);
+                Port.CellsPush(rows, code);
                 Port.CellsPush(rows, Port.CellsAt(seen, trec + 3));
                 s += 1;
             }
+            Port.CellsSet(rows, blk - 1, bflags);
             resolved += 1;
             el = Styleshare.SyFill(style, nodes, rows, byel, share, classes, buckets);
         }
-        if (Port.CellsLen(rows) == ((Dom.NodeCount(nodes) * slots) * Usedtext.UtStride())) {
+        if (SuDenseComplete(rows, nodes) == 1) {
             int start = Port.CellsLen(rows);
             int node = 0;
             int count = 0;

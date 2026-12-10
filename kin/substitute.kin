@@ -55,11 +55,12 @@
                                    initial-char]]
             [nome.cascadeloop :refer [cw-text-at cw-text-len cw-text-var
                                       cw-text-url cw-css-space]]
-            [nome.styleshare :refer [sy-fill]]
+            [nome.styleshare :refer [sy-fill sy-block-open]]
             [nome.grammar :refer [api-ty-length api-ty-length-percentage]]
             [nome.colorprofile :refer [cp-rewrite cp-active]]
             [nome.usedtext :refer [ut-slot-count ut-stride ut-slot-row ut-extra-count ut-extra-prop ut-extra-field ut-sparse-push-presence
-                                    ut-mixed-mark ut-magic-len ut-magic-at]]
+                                    ut-mixed-mark ut-magic-len ut-magic-at
+                                    ut-indexed ut-node-count ut-writer-code ut-bf-mixed ut-bf-absolute]]
             [kin.lang :refer [defn declarefn return let set while if do
                               comment quot rem bit-or bit-and + - * < > <= >= == != and
                               or]]))
@@ -1146,6 +1147,15 @@
         (return (cells-at rows (- end 3)))))
     (return end)))
 
+(defn ^I32 su-dense-complete [^Cells rows ^Cells nodes]
+  (comment "1 when the dense rows (an indexed table's blocks, D1616) are")
+  (comment "complete: every node filled, and nothing after them but a footer.")
+  (if (== (ut-indexed rows) 1)
+    (if (== (ut-node-count rows) (node-count nodes)) (return 1) (return 0)))
+  (if (== (su-dense-end rows) (* (* (node-count nodes) (ut-slot-count)) (ut-stride)))
+    (return 1))
+  (return 0))
+
 (defn ^:pub ^I32 su-footer-kept [^Cells style ^Cells index ^Cells nodes
                                  ^Cells cnames ^Cells ctext ^Bytes cdt
                                  ^Cells cdx ^Cells cdb ^Cells rows ^Cells seen
@@ -1160,7 +1170,7 @@
         ^I32 dense (su-dense-end rows)
         ^Cells head (new-cells)]
     (if (== end 0) (return 0))
-    (if (!= dense (* (* (node-count nodes) (ut-slot-count)) (ut-stride))) (return 0))
+    (if (== (su-dense-complete rows nodes) 0) (return 0))
     (let [^I32 hl (su-key-head style index nodes cnames ctext cdt cdx cdb rows
                                seen profiles head)
           ^:mut ^I32 i 0]
@@ -1182,7 +1192,7 @@
   (cells-drop key 0)
   (let [^I32 end (cells-len rows)
         ^I32 dense (su-dense-end rows)]
-    (if (!= dense (* (* (node-count nodes) (ut-slot-count)) (ut-stride))) (return 0))
+    (if (== (su-dense-complete rows nodes) 0) (return 0))
     (su-key-head style index nodes cnames ctext cdt cdx cdb rows seen profiles key)
     (let [^:mut ^I32 i dense]
       (while (< i end)
@@ -1227,7 +1237,9 @@
     (set on (cp-active profiles cdt fresh))
     (set el (sy-fill style nodes rows byel share classes buckets))
     (while (>= el 0)
-      (do (let [^:mut ^I32 s 0]
+      (do (let [^:mut ^I32 s 0
+                ^I32 blk (sy-block-open rows el)
+                ^:mut ^I32 bflags 0]
             (while (< s slots)
               (let [^I32 row (ut-slot-row s)
                     ^:mut ^I32 w el]
@@ -1260,14 +1272,22 @@
                   (if (< (cells-at seen (+ trec 3)) 0)
                     (let [^I32 tid (kw-id-bytes table tat (+ tat seen-len))]
                       (cells-set seen (+ trec 3) tid)))
-                  (cells-push rows tat)
-                  (cells-push rows seen-len)
-                  (cells-push rows w)
-                  (cells-push rows (cells-at seen (+ trec 3))))
-                (set s (+ s 1)))))
+                  (comment "D1616: the writer as a distance up the tree,")
+                  (comment "and the flags that keep a block its node's own.")
+                  (let [^I32 code (ut-writer-code rows el w)]
+                    (if (>= code 0) (set bflags (bit-or bflags (ut-bf-absolute))))
+                    (if (> seen-len 0)
+                      (if (== (bytes-at v (- seen-len 1)) (ut-mixed-mark))
+                        (set bflags (bit-or bflags (ut-bf-mixed)))))
+                    (cells-push rows tat)
+                    (cells-push rows seen-len)
+                    (cells-push rows code)
+                    (cells-push rows (cells-at seen (+ trec 3)))))
+                (set s (+ s 1))))
+            (cells-set rows (- blk 1) bflags))
           (set resolved (+ resolved 1))
           (set el (sy-fill style nodes rows byel share classes buckets))))
-    (if (== (cells-len rows) (* (* (node-count nodes) slots) (ut-stride)))
+    (if (== (su-dense-complete rows nodes) 1)
       (let [^I32 start (cells-len rows) ^:mut ^I32 node 0 ^:mut ^I32 count 0
             ^Cells border-nodes (new-cells) ^Cells extra (new-cells) ^:mut ^I32 sr 0]
         ;; Sparse extension: only nodes with a border image declaration pay

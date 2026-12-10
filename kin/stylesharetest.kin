@@ -27,10 +27,10 @@
             [nome.computed :refer [sv-add]]
             [nome.usedtext :refer [ut-slot-count ut-writer ut-at
                                    us-font-size]]
-            [nome.usedlen :refer [ul-fill ul-font-size]]
+            [nome.usedlen :refer [ul-fill ul-font-size ul-rec-at ul-count ul-stride]]
             [nome.styleshare :refer [sy-classify sy-class-of sy-rep sy-copy
                                      sy-rep-of sy-classes]]
-            [kin.lang :refer [defn return let set while if do comment
+            [kin.lang :refer [defn return let set while if do comment or
                               + - * < == !=]]))
 
 (defn ^I32 st-row [^Cells style ^I32 el ^I32 prop ^I32 decl]
@@ -380,11 +380,24 @@
     (assert-eq (ul-font-size sizes n1 1024) 2048 "2em of the root's 16px")
     (assert-eq (ul-font-size sizes n2 1024) 2048 "and the copy the same")
     (assert-eq (ul-font-size sizes2 n2 1024) 2048 "as computing it")
-    (assert-eq (cells-len lens) (cells-len lens2) "the lengths as long")
-    (let [^:mut ^I32 i 0
+    (comment "D1617: every record the same through the index, and the")
+    (comment "sharing node holds none of its own -- its representative's")
+    (comment "block is its, so the shared `lens` is a block shorter.")
+    (let [^:mut ^I32 el 0
           ^:mut ^I32 same 1]
-      (while (< i (cells-len lens))
-        (do (if (!= (cells-at lens i) (cells-at lens2 i))
-              (set same 0))
-            (set i (+ i 1))))
-      (assert-eq same 1 "and equal, cell for cell"))))
+      (while (< el 3)
+        (let [^:mut ^I32 k 0]
+          (while (< k (ul-count))
+            (let [^I32 a (ul-rec-at lens el k)
+                  ^I32 b (ul-rec-at lens2 el k)
+                  ^:mut ^I32 c 0]
+              (if (or (< a 0) (< b 0)) (set same 0)
+                (while (< c (ul-stride))
+                  (do (if (!= (cells-at lens (+ a c)) (cells-at lens2 (+ b c)))
+                        (set same 0))
+                      (set c (+ c 1)))))
+              (set k (+ k 1))))
+          (set el (+ el 1))))
+      (assert-eq same 1 "and equal, record for record")
+      (assert-eq (- (cells-len lens2) (cells-len lens)) (* (ul-count) (ul-stride))
+                 "one block fewer: the copy is the representative's"))))

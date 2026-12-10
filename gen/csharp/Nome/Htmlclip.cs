@@ -712,7 +712,7 @@ internal static class Htmlclip {
                 int writer = el;
                 int k = 0;
                 if (writerAt >= 0) {
-                    writer = Port.CellsAt(rows, writerAt + 2);
+                    writer = Usedtext.UtWriterCell(rows, writerAt, el);
                 }
                 Cssvalues.CtxFill(ctx, Usedlen.UlFontSize(sizes, writer, root), root, 0, 0, 0, 0, vw, vh, 0);
                 Usedlen.UlLhCtx(ctx, lens, nodes, writer);

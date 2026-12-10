@@ -367,8 +367,8 @@ pub fn fp_layout(sourceboxes: &mut crate::port::Cells, nodes: &mut crate::port::
     let mut started: i32 = 0;
     fp_copy(nodes, ns);
     fp_copy(text, txt);
-    fp_copy(rows, localrows);
-    crate::port::cells_drop(localrows, ut_dense_len(rows));
+    crate::port::cells_drop(localrows, 0);
+    ut_legacy(rows, localrows);
     fp_copy(pgen, pg);
     while i < crate::port::blob_len(t) {
         crate::port::bytes_push(mt, crate::port::blob_u8(t, i));

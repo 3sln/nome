@@ -353,7 +353,7 @@ internal static class Mathlayout {
         if (r < 0) {
             return 0;
         }
-        if (Port.CellsAt(rows, r + 2) != el) {
+        if (Usedtext.UtWriterCell(rows, r, el) != el) {
             return 0;
         }
         int at = Port.CellsAt(rows, r);
@@ -2260,7 +2260,7 @@ internal static class Mathlayout {
             }
             int tr = Usedtext.UtAt(rows, el, Usedtext.UsMathTransform());
             if (tr >= 0) {
-                if (Port.CellsAt(rows, tr + 2) == el) {
+                if (Usedtext.UtWriterCell(rows, tr, el) == el) {
                     if (Mathdata.MdBlobIs(t, Port.CellsAt(rows, tr), Port.CellsAt(rows, tr + 1), Mathdata.MnMathAuto()) == 1) {
                         if (Port.CellsLen(cps) == 1) {
                             auto = 1;

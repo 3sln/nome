@@ -1293,6 +1293,21 @@ final class Substitute {
         }
         return end;
     }
+    public static int suDenseComplete(Port.Cells rows, Port.Cells nodes) {
+        // 1 when the dense rows (an indexed table's blocks, D1616) are
+        // complete: every node filled, and nothing after them but a footer.
+        if (Usedtext.utIndexed(rows) == 1) {
+            if (Usedtext.utNodeCount(rows) == Dom.nodeCount(nodes)) {
+                return 1;
+            } else {
+                return 0;
+            }
+        }
+        if (suDenseEnd(rows) == ((Dom.nodeCount(nodes) * Usedtext.utSlotCount()) * Usedtext.utStride())) {
+            return 1;
+        }
+        return 0;
+    }
     public static int suFooterKept(Port.Cells style, Port.Cells index, Port.Cells nodes, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells rows, Port.Cells seen, Port.Cells profiles, Port.Cells key) {
         // 1 when a `su-fill` call would change nothing: the dense rows are
         // complete -- one row a slot a node, so `sy-fill` resolves and
@@ -1306,7 +1321,7 @@ final class Substitute {
         if (end == 0) {
             return 0;
         }
-        if (dense != ((Dom.nodeCount(nodes) * Usedtext.utSlotCount()) * Usedtext.utStride())) {
+        if (suDenseComplete(rows, nodes) == 0) {
             return 0;
         }
         int hl = suKeyHead(style, index, nodes, cnames, ctext, cdt, cdx, cdb, rows, seen, profiles, head);
@@ -1335,7 +1350,7 @@ final class Substitute {
         Port.cellsDrop(key, 0);
         int end = Port.cellsLen(rows);
         int dense = suDenseEnd(rows);
-        if (dense != ((Dom.nodeCount(nodes) * Usedtext.utSlotCount()) * Usedtext.utStride())) {
+        if (suDenseComplete(rows, nodes) == 0) {
             return 0;
         }
         suKeyHead(style, index, nodes, cnames, ctext, cdt, cdx, cdb, rows, seen, profiles, key);
@@ -1383,6 +1398,8 @@ final class Substitute {
         el = Styleshare.syFill(style, nodes, rows, byel, share, classes, buckets);
         while (el >= 0) {
             int s = 0;
+            int blk = Styleshare.syBlockOpen(rows, el);
+            int bflags = 0;
             while (s < slots) {
                 int row = Usedtext.utSlotRow(s);
                 int w = el;
@@ -1420,16 +1437,28 @@ final class Substitute {
                     int tid = Kwtable.kwIdBytes(table, tat, tat + seenLen);
                     Port.cellsSet(seen, trec + 3, tid);
                 }
+                // D1616: the writer as a distance up the tree,
+                // and the flags that keep a block its node's own.
+                int code = Usedtext.utWriterCode(rows, el, w);
+                if (code >= 0) {
+                    bflags |= Usedtext.utBfAbsolute();
+                }
+                if (seenLen > 0) {
+                    if (Port.bytesAt(v, seenLen - 1) == Usedtext.utMixedMark()) {
+                        bflags |= Usedtext.utBfMixed();
+                    }
+                }
                 Port.cellsPush(rows, tat);
                 Port.cellsPush(rows, seenLen);
-                Port.cellsPush(rows, w);
+                Port.cellsPush(rows, code);
                 Port.cellsPush(rows, Port.cellsAt(seen, trec + 3));
                 s += 1;
             }
+            Port.cellsSet(rows, blk - 1, bflags);
             resolved += 1;
             el = Styleshare.syFill(style, nodes, rows, byel, share, classes, buckets);
         }
-        if (Port.cellsLen(rows) == ((Dom.nodeCount(nodes) * slots) * Usedtext.utStride())) {
+        if (suDenseComplete(rows, nodes) == 1) {
             int start = Port.cellsLen(rows);
             int node = 0;
             int count = 0;

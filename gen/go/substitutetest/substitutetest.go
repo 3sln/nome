@@ -334,7 +334,7 @@ func TestEveryFilledRowHoldsItsKeywordId(t *testing.T) {
 	var buckets *port.Cells = port.NewCells()
 	var profiles *port.Cells = port.NewCells()
 	var key *port.Cells = port.NewCells()
-	stSheet(port.TextBlob("div { display: flex } p { float: RIGHT; border-top-style: dotted }"), rules, decls, cnames, ctext, cdt, cdx, cdb)
+	stSheet(port.TextBlob("div { display: flex; color: red } p { float: RIGHT; border-top-style: dotted }"), rules, decls, cnames, ctext, cdt, cdx, cdb)
 	var div int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
 	var p0 int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
 	var p1 int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
@@ -343,12 +343,13 @@ func TestEveryFilledRowHoldsItsKeywordId(t *testing.T) {
 	dom.AppendChild(nodes, div, p1)
 	dom.AppendChild(nodes, div, p2)
 	stRow(style, decls, div, 0)
-	stRow(style, decls, p0, 1)
+	stRow(style, decls, div, 1)
 	stRow(style, decls, p0, 2)
-	stRow(style, decls, p1, 1)
+	stRow(style, decls, p0, 3)
 	stRow(style, decls, p1, 2)
-	stRow(style, decls, p2, 1)
+	stRow(style, decls, p1, 3)
 	stRow(style, decls, p2, 2)
+	stRow(style, decls, p2, 3)
 	computed.SvIndex(style, index)
 	port.AssertThat(t, substitute.SuFill(style, index, nodes, cnames, ctext, cdt, cdx, cdb, table, rows, seen, byel, share, classes, buckets, profiles, key) > 0, "the nodes are resolved")
 	port.AssertEq(t, usedtext.UtIdsWrong(port.BytesBlob(table), rows), 0, "every dense row's id is its text's")
@@ -357,6 +358,16 @@ func TestEveryFilledRowHoldsItsKeywordId(t *testing.T) {
 	port.AssertEq(t, usedtext.UtWord(port.BytesBlob(table), rows, div, usedtext.UsDisplay(), kwtable.KwtFlexOrGrid()), 0, "the resolved parent's flex")
 	port.AssertEq(t, usedtext.UtWord(port.BytesBlob(table), rows, p0, usedtext.UsPosition(), kwtable.KwtPositioned()), -1, "an initial static is no positioned word")
 	port.AssertEq(t, usedtext.UtWord(port.BytesBlob(table), rows, p0, usedtext.UsOverflowX(), kwtable.KwtOverflow()), 0, "an initial visible is the overflow table's first")
+	// D1616: ONE BLOCK A STYLE. The copies are their representative's
+	// block, not a row of their own; the writer is still each node's
+	// own, its distance read from where the node asks.
+	port.AssertEq(t, usedtext.UtNodeBlock(rows, p1), usedtext.UtNodeBlock(rows, p0), "p1 is p0's block")
+	port.AssertEq(t, usedtext.UtNodeBlock(rows, p2), usedtext.UtNodeBlock(rows, p0), "and so is p2")
+	port.AssertThat(t, usedtext.UtNodeBlock(rows, div) != usedtext.UtNodeBlock(rows, p0), "the parent, of another style, has its own")
+	port.AssertEq(t, usedtext.UtDenseLen(rows)-usedtext.UtBlocksStart(rows), 2*usedtext.UtBlockSize(), "four nodes, two styles: two blocks")
+	port.AssertEq(t, usedtext.UtWriter(rows, p2, usedtext.UsFloat()), p2, "p2's own float is p2's")
+	port.AssertEq(t, usedtext.UtWriter(rows, p1, usedtext.UsDisplay()), p1, "and an initial value is written on the node asking")
+	port.AssertEq(t, usedtext.UtWriter(rows, p2, usedtext.UsColor()), div, "an inherited color is its writer's, one step up from p2")
 }
 
 func TestTheMarginRootRowsHoldTheirKeywordIds(t *testing.T) {

@@ -16,6 +16,7 @@ import (
 	"nome/props"
 	"nome/selectors"
 	"nome/sheet"
+	"nome/values"
 	"nome/wm"
 	"testing"
 )
@@ -166,31 +167,39 @@ func ltOldRows(style *port.Cells, cand *port.Cells, props *port.Cells, el int32)
 	// Every host's winner loop before HK.6: for each property in
 	// order, the overall winner, each origin's, each rank's. The
 	// row's wide cell is the declaration (a stand-in the new path
-	// must copy too), its sheet 0.
+	// must copy too), its sheet 0. D1616: the origin's and rank's only
+	// where the overall winner is `revert` or `revert-layer`, the one
+	// case `cv-specified` reads them.
 	var q int32 = 0
 	for q < int32(len(propsV)) {
 		var row int32 = propsV[q]
 		var w int32 = cascade.CcWinner(cand, row)
+		var reverts int32 = 0
 		if w >= 0 {
 			computed.SvAdd(style, el, row, cascade.CandAt(cand, w, cascade.CfOrigin()), 1, 0, cascade.CandAt(cand, w, 2), cascade.CandAt(cand, w, 2), cascade.CandAt(cand, w, cascade.CfRank()))
-		}
-		var o int32 = 0
-		for o <= cascade.OrAuthor() {
-			var wo int32 = cascade.CcWinnerIn(cand, row, o)
-			if wo >= 0 {
-				computed.SvAdd(style, el, row, o, 0, 0, cascade.CandAt(cand, wo, 2), cascade.CandAt(cand, wo, 2), cascade.CandAt(cand, wo, cascade.CfRank()))
+			if (cascade.CandAt(cand, w, 2) == values.WkRevert()) || (cascade.CandAt(cand, w, 2) == values.WkRevertLayer()) {
+				reverts = 1
 			}
-			o += 1
 		}
-		var i int32 = 0
-		for i < cascade.CandCount(cand) {
-			if cascade.CandAt(cand, i, cascade.CfProp()) == row {
-				var k int32 = cascade.CandAt(cand, i, cascade.CfRank())
-				if cascade.CcWinnerAt(cand, row, k) == i {
-					computed.SvAdd(style, el, row, cascade.CandAt(cand, i, cascade.CfOrigin()), 2, 0, cascade.CandAt(cand, i, 2), cascade.CandAt(cand, i, 2), k)
+		if reverts == 1 {
+			var o int32 = 0
+			for o <= cascade.OrAuthor() {
+				var wo int32 = cascade.CcWinnerIn(cand, row, o)
+				if wo >= 0 {
+					computed.SvAdd(style, el, row, o, 0, 0, cascade.CandAt(cand, wo, 2), cascade.CandAt(cand, wo, 2), cascade.CandAt(cand, wo, cascade.CfRank()))
 				}
+				o += 1
 			}
-			i += 1
+			var i int32 = 0
+			for i < cascade.CandCount(cand) {
+				if cascade.CandAt(cand, i, cascade.CfProp()) == row {
+					var k int32 = cascade.CandAt(cand, i, cascade.CfRank())
+					if cascade.CcWinnerAt(cand, row, k) == i {
+						computed.SvAdd(style, el, row, cascade.CandAt(cand, i, cascade.CfOrigin()), 2, 0, cascade.CandAt(cand, i, 2), cascade.CandAt(cand, i, 2), k)
+					}
+				}
+				i += 1
+			}
 		}
 		q += 1
 	}
@@ -218,9 +227,11 @@ func TestTheGroupedWinnersAreThePerPropertyWalks(t *testing.T) {
 	cascadeloop.CwPropAdd(cpp, 20)
 	cascadeloop.CwPropAdd(cpp, -2)
 	cascadeloop.CwPropAdd(cpp, 10)
+	cascadeloop.CwPropAdd(cpp, 40)
 	port.CellsPush(props, 20)
 	port.CellsPush(props, -2)
 	port.CellsPush(props, 10)
+	port.CellsPush(props, 40)
 	// Declaration d's facts at cdx 2d: wide = d, so a row's wide
 	// cell names the declaration the row was written for.
 	port.CellsPush(cdb, 0)
@@ -243,6 +254,11 @@ func TestTheGroupedWinnersAreThePerPropertyWalks(t *testing.T) {
 	cascade.CcAdd(cand, -2, 0, 7, imp, 0, cascade.OrUser())
 	cascade.CcAdd(cand, 20, 0, 8, au3, 1, cascade.OrAuthor())
 	cascade.CcAdd(cand, 10, 0, 9, ua, 7, cascade.OrUa())
+	// D1616: property 40's winner is declaration 4, `revert-layer`
+	// (its wide cell is 4): its origin and rank rows are written.
+	cascade.CcAdd(cand, 40, 0, 11, au3, 2, cascade.OrAuthor())
+	cascade.CcAdd(cand, 40, 0, 4, au, 3, cascade.OrAuthor())
+	cascade.CcAdd(cand, 40, 0, 12, ua, 4, cascade.OrUa())
 	ltOldRows(old, cand, props, 4)
 	port.AssertEq(t, cascadeloop.CwWinners(got, cand, cdx, cdb, cpp, keys, idx, tk, ti, 4, 1), computed.SvCount(old), "as many rows")
 	port.AssertEq(t, port.CellsLen(got), port.CellsLen(old), "as many cells")
@@ -256,8 +272,22 @@ func TestTheGroupedWinnersAreThePerPropertyWalks(t *testing.T) {
 	}
 	port.AssertEq(t, same, 1, "cell for cell, in the place order")
 	port.AssertThat(t, computed.SvCount(old) > 8, "a fixture with every kind of row")
+	var r int32 = 0
+	var ten int32 = 0
+	var forty int32 = 0
+	for r < computed.SvCount(got) {
+		if computed.SvAt(got, r, computed.VfProp()) == 10 {
+			ten += 1
+		}
+		if computed.SvAt(got, r, computed.VfProp()) == 40 {
+			forty += 1
+		}
+		r += 1
+	}
+	port.AssertEq(t, ten, 1, "a winner that does not revert: its row alone")
+	port.AssertThat(t, forty > 3, "one that reverts: its origins' and ranks' too")
 	port.CellsDrop(got, 0)
-	port.AssertEq(t, cascadeloop.CwWinners(got, cand, cdx, cdb, cpp, keys, idx, tk, ti, 4, 0), 3, "overall only: one row a placed property")
+	port.AssertEq(t, cascadeloop.CwWinners(got, cand, cdx, cdb, cpp, keys, idx, tk, ti, 4, 0), 4, "overall only: one row a placed property")
 }
 
 func TestAKeywordIsOneToken(t *testing.T) {
@@ -372,7 +402,9 @@ func TestAPseudoPassReadsItsOwnMatches(t *testing.T) {
 	port.CellsPush(cdx, 0)
 	port.CellsPush(cdx, 0)
 	port.CellsPush(cdx, 0)
-	port.CellsPush(cdx, 1)
+	// D1616: declaration 1 is `revert`, so ::before keeps its origin
+	// and layer rows; the element's winner does not, and has none.
+	port.CellsPush(cdx, values.WkRevert())
 	port.CellsPush(cdx, -1)
 	port.CellsPush(cdx, 0)
 	port.CellsPush(cdx, 0)
@@ -392,7 +424,7 @@ func TestAPseudoPassReadsItsOwnMatches(t *testing.T) {
 	ltMatch(cmt, 2, 26, 1, 1, 1)
 	ltMatch(cmt, 2, 27, 2, 1, 1)
 	cascadeloop.CwOrder(cmt, cor, 0, 6)
-	port.AssertEq(t, cascadeloop.CwStyles(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, style, 0, 6, -1), 3, "the element: overall, the UA's own, the layer's")
+	port.AssertEq(t, cascadeloop.CwStyles(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, style, 0, 6, -1), 1, "the element: the overall winner alone, which does not revert")
 	port.AssertEq(t, cascadeloop.CwStyles(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, ps, 0, 6, 26), 3, "::before: overall, the author's own, the layer's (B5: revert)")
 	port.AssertEq(t, port.CellsAt(ps, 5), 1, "declaration 1, ::before's, not the element's")
 	port.CellsDrop(ps, 0)

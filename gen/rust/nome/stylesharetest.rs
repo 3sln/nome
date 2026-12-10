@@ -346,14 +346,31 @@ fn test_ul_fill_copies_a_shared_node() {
     crate::port::assert_eq(ul_font_size(sizes, n1, 1024), 2048, "2em of the root's 16px");
     crate::port::assert_eq(ul_font_size(sizes, n2, 1024), 2048, "and the copy the same");
     crate::port::assert_eq(ul_font_size(sizes2, n2, 1024), 2048, "as computing it");
-    crate::port::assert_eq(crate::port::cells_len(lens), crate::port::cells_len(lens2), "the lengths as long");
-    let mut i: i32 = 0;
+    // D1617: every record the same through the index, and the
+    // sharing node holds none of its own -- its representative's
+    // block is its, so the shared `lens` is a block shorter.
+    let mut el: i32 = 0;
     let mut same: i32 = 1;
-    while i < crate::port::cells_len(lens) {
-        if crate::port::cells_at(lens, i) != crate::port::cells_at(lens2, i) {
-            same = 0;
+    while el < 3 {
+        let mut k: i32 = 0;
+        while k < ul_count() {
+            let a: i32 = ul_rec_at(lens, el, k);
+            let b: i32 = ul_rec_at(lens2, el, k);
+            let mut c: i32 = 0;
+            if (a < 0) || (b < 0) {
+                same = 0;
+            } else {
+                while c < ul_stride() {
+                    if crate::port::cells_at(lens, a + c) != crate::port::cells_at(lens2, b + c) {
+                        same = 0;
+                    }
+                    c += 1;
+                }
+            }
+            k += 1;
         }
-        i += 1;
+        el += 1;
     }
-    crate::port::assert_eq(same, 1, "and equal, cell for cell");
+    crate::port::assert_eq(same, 1, "and equal, record for record");
+    crate::port::assert_eq(crate::port::cells_len(lens2) - crate::port::cells_len(lens), ul_count() * ul_stride(), "one block fewer: the copy is the representative's");
 }

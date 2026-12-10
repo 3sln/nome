@@ -80,7 +80,7 @@
             [nome.valuelist :refer [vl-item]]
             [nome.kwtable :refer [kw-index kw-id-bytes kwt-bg-attachment]]
             [nome.substitute :refer [su-initial-text]]
-            [nome.usedlen :refer [ul-count ul-stride ul-bg-size-half ul-bg-position-of ul-lh-known ul-normal-guess ul-sort ul-line-height ul-lh-unit]]
+            [nome.usedlen :refer [ul-count ul-stride ul-rec-at ul-own ul-bg-size-half ul-bg-position-of ul-lh-known ul-normal-guess ul-sort ul-line-height ul-lh-unit]]
             [nome.background :refer [bg-layer]]
             [nome.unitfaces :refer [uf-used-fill]]
             [nome.layoutfill :refer [lo-display lo-layout-facts lo-running lo-order-items
@@ -2342,11 +2342,15 @@
                   ^:mut ^I32 f 0]
               (if (< o (cells-len dsizes))
                 (cells-set sizes c (cells-at dsizes o)))
-              (if (<= (* (+ o 1) ls) (cells-len dlens))
-                (while (< f ls)
-                  (do (cells-set lens (+ (* c ls) f)
-                                 (cells-at dlens (+ (* o ls) f)))
-                      (set f (+ f 1))))))
+              (comment "D1617: through the indexes -- the clone's records made")
+              (comment "its own first, so no node sharing them changes.")
+              (let [^I32 src (ul-rec-at dlens o 0)]
+                (if (and (>= src 0) (<= (+ src ls) (cells-len dlens)))
+                  (let [^I32 dst (ul-own lens c)]
+                    (if (>= dst 0)
+                      (while (< f ls)
+                        (do (cells-set lens (+ dst f) (cells-at dlens (+ src f)))
+                            (set f (+ f 1)))))))))
             (set pq (+ pq 1)))))
     (let [^:mut ^I32 re 0]
       (while (< re (node-count nodes))

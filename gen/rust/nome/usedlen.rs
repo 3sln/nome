@@ -129,6 +129,121 @@ pub fn ul_stride() -> i32 {
     // split's three (D1039).
     return 5;
 }
+pub fn ul_index_magic() -> i32 {
+    return -1617001;
+}
+pub fn ul_index_base() -> i32 {
+    return 3;
+}
+pub fn ul_indexed(lens: &mut crate::port::Cells) -> i32 {
+    if crate::port::cells_len(lens) < ul_index_base() {
+        return 0;
+    }
+    if crate::port::cells_at(lens, 0) == ul_index_magic() {
+        return 1;
+    }
+    return 0;
+}
+pub fn ul_filled(lens: &mut crate::port::Cells) -> i32 {
+    // How many nodes `lens` has records for (its plans detached).
+    if ul_indexed(lens) == 1 {
+        return crate::port::cells_at(lens, 2);
+    }
+    return crate::port::cells_len(lens) / (ul_count() * ul_stride());
+}
+pub fn ul_rec_at(lens: &mut crate::port::Cells, el: i32, k: i32) -> i32 {
+    // Where node `el`'s record for slot `k` starts, or -1 for a node
+    // an indexed `lens` has none for; not checked against the length.
+    if el < 0 {
+        return -1;
+    }
+    if ul_indexed(lens) == 1 {
+        if el >= crate::port::cells_at(lens, 2) {
+            return -1;
+        }
+        let b: i32 = crate::port::cells_at(lens, ul_index_base() + el);
+        if b < 0 {
+            return -1;
+        }
+        return b + (k * ul_stride());
+    }
+    return ((el * ul_count()) + k) * ul_stride();
+}
+pub fn ul_index_room(mut lens: &mut crate::port::Cells, n: i32) -> i32 {
+    // Room in the index for `n` nodes, its plans detached: an empty
+    // `lens` becomes indexed, a grown one moves its blocks up. A dense
+    // `lens` (hand-built) is left as it is. Answers the room or -1.
+    if crate::port::cells_len(lens) == 0 {
+        let mut q0: i32 = 0;
+        crate::port::cells_push(lens, ul_index_magic());
+        crate::port::cells_push(lens, n);
+        crate::port::cells_push(lens, 0);
+        while q0 < n {
+            crate::port::cells_push(lens, -1);
+            q0 += 1;
+        }
+        return n;
+    }
+    if ul_indexed(lens) == 0 {
+        return -1;
+    }
+    let room: i32 = crate::port::cells_at(lens, 1);
+    if n <= room {
+        return room;
+    }
+    let delta: i32 = n - room;
+    let from: i32 = ul_index_base() + room;
+    let total: i32 = crate::port::cells_len(lens);
+    let mut j: i32 = total - 1;
+    let mut e: i32 = 0;
+    crate::port::cells_fill(lens, delta, 0);
+    while j >= from {
+        crate::port::cells_set(lens, j + delta, crate::port::cells_at(lens, j));
+        j -= 1;
+    }
+    e = room;
+    while e < n {
+        crate::port::cells_set(lens, ul_index_base() + e, -1);
+        e += 1;
+    }
+    crate::port::cells_set(lens, 1, n);
+    e = 0;
+    while e < room {
+        let at: i32 = ul_index_base() + e;
+        if crate::port::cells_at(lens, at) >= 0 {
+            crate::port::cells_set(lens, at, crate::port::cells_at(lens, at) + delta);
+        }
+        e += 1;
+    }
+    return n;
+}
+pub fn ul_own(mut lens: &mut crate::port::Cells, el: i32) -> i32 {
+    // Node `el`'s records its own, so a writer can change them without
+    // changing a node that shares them: a copy at the blocks' end, the
+    // plans detached and attached again. Answers where they start, or
+    // -1; a dense `lens` is every node's own already.
+    let b: i32 = ul_rec_at(lens, el, 0);
+    if b < 0 {
+        return -1;
+    }
+    if ul_indexed(lens) == 0 {
+        return b;
+    }
+    let pool: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let keys: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let size: i32 = ul_count() * ul_stride();
+    let mut q: i32 = 0;
+    lp_detach(lens, pool, keys);
+    let nb: i32 = crate::port::cells_len(lens);
+    crate::port::cells_fill(lens, size, 0);
+    while q < size {
+        crate::port::cells_set(lens, nb + q, crate::port::cells_at(lens, b + q));
+        q += 1;
+    }
+    crate::port::cells_set(lens, ul_index_base() + el, nb);
+    lp_attach(lens, pool, keys);
+    return nb;
+}
 pub fn ul_slot(k: i32) -> i32 {
     // The computed-text table's slot length slot `k` reads.
     if k == ul_line_height() {
@@ -1004,12 +1119,8 @@ pub fn ul_fill(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port:
     }
     lp_detach(lens, plan_pool, plan_keys);
     ul_lh_memo(lhs, nodes, um, root);
-    // AN EMPTY `lens` IS RESERVED WHOLE (R4), one growth for every
-    // node's rows below rather than a copy each time it grows.
-    if crate::port::cells_len(lens) == 0 {
-        crate::port::cells_fill(lens, n * (ul_count() * ul_stride()), 0);
-        crate::port::cells_drop(lens, 0);
-    }
+    // D1617: `lens` is INDEXED, one block a style (`ul-index-room`).
+    ul_index_room(lens, n);
     crate::port::cells_fill(sizes, n - first, -1);
     e = first;
     while e < n {
@@ -1023,12 +1134,26 @@ pub fn ul_fill(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::port:
         ul_size_get(t, rows, nodes, sizes, toks, prog, ops, stack, ctx, um, cqv, lens, lhs, root, vw, vh, e);
         e += 1;
     }
-    let mut el: i32 = crate::port::cells_len(lens) / (ul_count() * ul_stride());
+    let mut el: i32 = ul_filled(lens);
+    let indexed: i32 = ul_indexed(lens);
     while el < n {
         let lrep: i32 = ul_cq_rep(share, cqv, el);
         let mut k: i32 = 0;
         let mut late: i32 = 0;
-        if lrep < el {
+        // D1617: a node that shares takes its representative's
+        // block itself; one that does not, a block of its own.
+        if indexed == 1 {
+            if lrep < el {
+                crate::port::cells_set(lens, ul_index_base() + el, crate::port::cells_at(lens, ul_index_base() + lrep));
+                crate::port::cells_set(lens, 2, el + 1);
+                lp_alias(plan_keys, lrep, el, ul_plan_count());
+                k = ul_count();
+            } else {
+                crate::port::cells_set(lens, ul_index_base() + el, crate::port::cells_len(lens));
+                crate::port::cells_set(lens, 2, el + 1);
+            }
+        }
+        if (indexed == 0) && (lrep < el) {
             let lbase: i32 = (lrep * ul_count()) * ul_stride();
             let lcount: i32 = ul_count() * ul_stride();
             let ldst: i32 = crate::port::cells_len(lens);
@@ -1252,8 +1377,8 @@ pub fn ul_settle(mut tb: &mut Vec<u8>, mut rows: &mut crate::port::Cells, nodes:
     while el < n {
         let mut s: i32 = 0;
         while s < slots {
-            let i: i32 = ((el * slots) + s) * ut_stride();
-            let mut lw: i32 = crate::port::cells_at(rows, i + 2);
+            let i: i32 = ut_at(rows, el, s);
+            let mut lw: i32 = ut_writer_cell(rows, i, el);
             if lw < 0 {
                 lw = el;
             }
@@ -1298,10 +1423,10 @@ pub fn ul_settle(mut tb: &mut Vec<u8>, mut rows: &mut crate::port::Cells, nodes:
 pub fn ul_sort(lens: &mut crate::port::Cells, el: i32, k: i32) -> i32 {
     // The sort length slot `k` of node `el` evaluated to;
     // `ev-invalid` for a node past the fill.
-    if el < 0 {
+    let i: i32 = ul_rec_at(lens, el, k);
+    if i < 0 {
         return ev_invalid();
     }
-    let i: i32 = ((el * ul_count()) + k) * ul_stride();
     if (i + 1) >= lp_dense_size(lens) {
         return ev_invalid();
     }
@@ -1312,14 +1437,16 @@ pub fn ul_value(lens: &mut crate::port::Cells, el: i32, k: i32) -> i32 {
     if ul_sort(lens, el, k) == ev_invalid() {
         return 0;
     }
-    return crate::port::cells_at(lens, (((el * ul_count()) + k) * ul_stride()) + 1);
+    let i: i32 = ul_rec_at(lens, el, k);
+    return crate::port::cells_at(lens, i + 1);
 }
 pub(crate) fn ul_cell(lens: &mut crate::port::Cells, el: i32, k: i32, c: i32) -> i32 {
     // Cell `c` of node `el`'s record for slot `k`, or nought.
-    if el < 0 {
+    if ul_rec_at(lens, el, k) < 0 {
         return 0;
     }
-    let i: i32 = (((el * ul_count()) + k) * ul_stride()) + c;
+    let r: i32 = ul_rec_at(lens, el, k);
+    let i: i32 = r + c;
     if i >= lp_dense_size(lens) {
         return 0;
     }
@@ -1397,7 +1524,8 @@ pub fn ul_rlh_at(lens: &mut crate::port::Cells, el: i32) -> i32 {
     // D1441: the root element's `lh` as node `el`'s record keeps it
     // (the record's third cell); 0 for a node past the fill.
     if ul_sort(lens, el, ul_lh_unit()) == ev_length() {
-        return crate::port::cells_at(lens, (((el * ul_count()) + ul_lh_unit()) * ul_stride()) + 2);
+        let i: i32 = ul_rec_at(lens, el, ul_lh_unit());
+        return crate::port::cells_at(lens, i + 2);
     }
     return 0;
 }

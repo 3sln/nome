@@ -57,9 +57,13 @@
                                cells-drop cells-fill]]
             [nome.dom :refer [node-at node-count nf-parent nf-kind]]
             [nome.computed :refer [sv-count sv-at vf-el vf-prop vf-rank]]
-            [nome.usedtext :refer [ut-slot-count ut-stride ut-at ut-writer]]
+            [nome.usedtext :refer [ut-slot-count ut-stride ut-at ut-writer
+                                   ut-indexed ut-index-magic ut-index-base
+                                   ut-block-size ut-node-block ut-node-parent
+                                   ut-writer-code ut-node-count
+                                   ut-bf-mixed ut-bf-absolute]]
             [kin.lang :refer [defn declarefn return let set while if comment
-                              do + - * < > <= >= == != rem quot bit-and]]))
+                              do + - * < > <= >= == != and or rem quot bit-and bit-or]]))
 
 (declarefn sy-rows-from)
 (declarefn sy-rows-to)
@@ -437,6 +441,116 @@
       (cells-set nodes-sy at r)
       (return r))))
 
+(defn ^:pub ^I32 sy-index-grow [^:mut ^Cells rows ^Cells nodes]
+  (comment "D1616: room in an indexed table's index for every node, each")
+  (comment "new entry not filled and holding its parent now. An empty table")
+  (comment "becomes an indexed one. Called with no sparse footer (`su-fill`")
+  (comment "drops it first). Old blocks move up by the room added. Answers")
+  (comment "the index's room, or -1 for a dense table, which is left as it is.")
+  (let [^I32 n (node-count nodes)]
+    (if (== (cells-len rows) 0)
+      (let [^:mut ^I32 q0 0]
+        (cells-push rows (ut-index-magic))
+        (cells-push rows n)
+        (cells-push rows 0)
+        (while (< q0 n)
+          (do (cells-push rows -1)
+              (cells-push rows (node-at nodes q0 (nf-parent)))
+              (set q0 (+ q0 1))))
+        (return n)))
+    (if (== (ut-indexed rows) 0) (return -1))
+    (let [^I32 room (cells-at rows 1)]
+      (if (<= n room) (return room))
+      (let [^I32 delta (* 2 (- n room))
+            ^I32 from (+ (ut-index-base) (* 2 room))
+            ^I32 total (cells-len rows)
+            ^:mut ^I32 j (- total 1)
+            ^:mut ^I32 e 0]
+        (cells-fill rows delta 0)
+        (while (>= j from)
+          (do (cells-set rows (+ j delta) (cells-at rows j))
+              (set j (- j 1))))
+        (set e room)
+        (while (< e n)
+          (let [^I32 at (+ (ut-index-base) (* 2 e))]
+            (cells-set rows at -1)
+            (cells-set rows (+ at 1) (node-at nodes e (nf-parent)))
+            (set e (+ e 1))))
+        (cells-set rows 1 n)
+        (set e 0)
+        (while (< e room)
+          (let [^I32 at (+ (ut-index-base) (* 2 e))]
+            (if (>= (cells-at rows at) 0)
+              (cells-set rows at (+ (cells-at rows at) delta)))
+            (set e (+ e 1))))
+        (return n)))))
+
+(defn ^:pub ^I32 sy-block-open [^:mut ^Cells rows ^I32 el]
+  (comment "D1616: a new block for node `el` of an indexed table, its flags")
+  (comment "nought: the caller pushes every slot's cells after it. Answers")
+  (comment "where its first slot starts.")
+  (cells-push rows 0)
+  (let [^I32 b (cells-len rows)]
+    (cells-set rows (+ (ut-index-base) (* 2 el)) b)
+    (cells-set rows 2 (+ el 1))
+    (return b)))
+
+(defn ^I32 sy-chain-same [^Cells rows ^Cells nodes ^I32 el ^I32 steps]
+  (comment "1 when the index's parents above `el` are the tree's, `steps` up.")
+  (let [^:mut ^I32 x el ^:mut ^I32 k 0]
+    (while (and (< k steps) (>= x 0))
+      (let [^I32 p (node-at nodes x (nf-parent))]
+        (if (!= (ut-node-parent rows x) p) (return 0))
+        (set x p)
+        (set k (+ k 1))))
+    (return 1)))
+
+(defn ^I32 sy-copy-indexed [^:mut ^Cells rows ^Cells nodes-sy ^Cells classes
+                            ^Cells nodes ^I32 el ^I32 r ^I32 c]
+  (comment "`sy-copy` in an indexed table: `el` takes `r`'s block itself when")
+  (comment "it holds only distances, may be shared, and both nodes' index")
+  (comment "parents are the tree's as far up as a writer is -- the distances")
+  (comment "then name `el`'s own ancestors, as the copy's writers would. Else")
+  (comment "a block of its own with the writers the copy gives.")
+  (let [^I32 rb (ut-node-block rows r)
+        ^:mut ^I32 far 0
+        ^:mut ^I32 s 0]
+    (while (< s (ut-slot-count))
+      (do (if (> (sy-cls classes c (+ (sy-cf-dist) s)) far)
+            (set far (sy-cls classes c (+ (sy-cf-dist) s))))
+          (set s (+ s 1))))
+    (if (and (== (cells-at rows (- rb 1)) 0)
+             (and (== (sy-chain-same rows nodes el far) 1)
+                  (== (sy-chain-same rows nodes r far) 1)))
+      (do (cells-set rows (+ (ut-index-base) (* 2 el)) rb)
+          (cells-set rows 2 (+ el 1))
+          (return r)))
+    (let [^I32 base (cells-len rows)
+          ^I32 nb (+ base 1)
+          ^:mut ^I32 flags (bit-and (cells-at rows (- rb 1)) (ut-bf-mixed))]
+      (cells-fill rows (ut-block-size) 0)
+      (cells-set rows (+ (ut-index-base) (* 2 el)) nb)
+      (cells-set rows 2 (+ el 1))
+      (set s 0)
+      (while (< s (ut-slot-count))
+        (do (let [^I32 i (+ rb (* s (ut-stride)))
+                  ^I32 d (sy-cls classes c (+ (sy-cf-dist) s))
+                  ^I32 o (+ nb (* s (ut-stride)))
+                  ^:mut ^I32 w el
+                  ^:mut ^I32 k 0]
+              (while (< k d)
+                (do (set w (node-at nodes w (nf-parent)))
+                    (set k (+ k 1))))
+              (let [^I32 code (ut-writer-code rows el w)]
+                (if (>= code 0) (set flags (bit-or flags (ut-bf-absolute))))
+                (cells-set rows o (cells-at rows i))
+                (cells-set rows (+ o 1) (cells-at rows (+ i 1)))
+                (cells-set rows (+ o 2) code)
+                (cells-set rows (+ o 3) (cells-at rows (+ i 3)))))
+            (set s (+ s 1))))
+      (cells-set rows base flags)
+      (return r))))
+
 (defn ^:pub ^I32 sy-copy [^:mut ^Cells rows ^Cells nodes-sy ^Cells classes
                           ^Cells nodes ^I32 el]
   (comment "Push node `el`'s rows, `sy-rep` having answered an earlier node:")
@@ -444,6 +558,10 @@
   (comment "the writer `el`'s own ancestor at the class's distance.")
   (comment "ONE GROWTH for the node's slots, then each one set: the rows")
   (comment "are read from the same arena, so they cannot be appended.")
+  (if (== (ut-indexed rows) 1)
+    (let [^I32 ir (sy-rep-of nodes-sy el)
+          ^I32 ic (sy-class-of nodes-sy el)]
+      (return (sy-copy-indexed rows nodes-sy classes nodes el ir ic))))
   (let [^I32 r (sy-rep-of nodes-sy el)
         ^I32 c (sy-class-of nodes-sy el)
         ^I32 base (cells-len rows)
@@ -480,15 +598,12 @@
   (comment "")
   (comment "is every host's `used`.")
   (sy-classify style nodes rows byel nodes-sy classes buckets)
-  (comment "A FRESH TABLE IS RESERVED WHOLE (R4): a document's rows are")
-  (comment "`ut-stride` cells a slot a node, and grown a node at a time they")
-  (comment "were copied over and over as they grew (375 MB of Go's book/48).")
-  (comment "Filled and dropped again, the arena keeps the room in every host.")
-  (if (== (cells-len rows) 0)
-    (do (cells-fill rows (* (node-count nodes) (* (ut-slot-count) (ut-stride))) 0)
-        (cells-drop rows 0)))
+  (comment "D1616: the table is INDEXED (`nome.usedtext`), one block a")
+  (comment "style rather than a row a node; `sy-index-grow` makes room for")
+  (comment "every node, and a dense table handed in stays dense.")
+  (sy-index-grow rows nodes)
   (let [^I32 n (node-count nodes)
-        ^:mut ^I32 el (quot (cells-len rows) (* (ut-slot-count) (ut-stride)))]
+        ^:mut ^I32 el (ut-node-count rows)]
     (while (< el n)
       (do (if (== (sy-rep nodes-sy classes rows nodes el) el)
             (return el))

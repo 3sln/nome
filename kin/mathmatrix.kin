@@ -7,7 +7,7 @@
            [nome.port :refer [blob-len blob-u8 cells-at cells-len cells-set cells-push]]
            [nome.dom :refer [node-at nf-parent attr-at af-value af-value-span]]
            [nome.mathdata :refer [md-attr md-kind mn-columnspan mn-rowspan mn-mlabeledtr]]
-           [nome.usedtext :refer [ut-at ut-writer ut-text-align ut-word us-padding-top us-border-spacing us-text-align us-vertical-align us-width us-border-top-width us-border-top-style ut-border-style]]
+           [nome.usedtext :refer [ut-at ut-writer-cell ut-writer ut-text-align ut-word us-padding-top us-border-spacing us-text-align us-vertical-align us-width us-border-top-width us-border-top-style ut-border-style]]
            [nome.kwtable :refer [kwt-vertical-align]]
            [nome.svgtextstyle :refer [sx-decode]]
            [nome.vectorpath :refer [vp-error]]
@@ -31,7 +31,7 @@
   (if (== digits 0) (return fallback)) (return value))
 (defn ^:pub ^I32 mx-writer [^Cells rows ^I32 el ^I32 slot]
  (let [^I32 r (ut-at rows el slot)]
-  (if (< r 0) (return -1)) (return (cells-at rows (+ r 2)))))
+  (if (< r 0) (return -1)) (return (ut-writer-cell rows r el))))
 (defn ^:pub ^I32 mx-length [^Blob t ^Cells rows ^I32 el ^I32 slot ^I32 size ^I32 ex ^I32 fallback ^I32 part]
  (let [^I32 r (ut-at rows el slot)]
   (if (or (< r 0) (< (mx-writer rows el slot) 0)) (return fallback))

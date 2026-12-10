@@ -1648,6 +1648,15 @@ pub(crate) fn cw_row(mut style: &mut crate::port::Cells, cand: &mut crate::port:
     let decl: i32 = cand_at(cand, w, cf_decl());
     return sv_add(style, el, prop, origin, overall, which, decl, cw_wide_of(cdx, cdb, which, decl), cand_at(cand, w, cf_rank()));
 }
+pub(crate) fn cw_reverts(cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, which: i32, decl: i32) -> i32 {
+    // 1 when declaration `decl` of sheet `which` is `revert` or
+    // `revert-layer`.
+    let w: i32 = cw_wide_of(cdx, cdb, which, decl);
+    if (w == wk_revert()) || (w == wk_revert_layer()) {
+        return 1;
+    }
+    return 0;
+}
 pub fn cw_winners(mut style: &mut crate::port::Cells, cand: &mut crate::port::Cells, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, cpp: &mut crate::port::Cells, mut keys: &mut crate::port::Cells, mut idx: &mut crate::port::Cells, mut tk: &mut crate::port::Cells, mut ti: &mut crate::port::Cells, el: i32, full: i32) -> i32 {
     // The style rows of one element's folded candidates, property by
     // property in the order the sheets declared them: the overall
@@ -1692,7 +1701,13 @@ pub fn cw_winners(mut style: &mut crate::port::Cells, cand: &mut crate::port::Ce
         let borigin: i32 = cand_at(cand, best, cf_origin());
         cw_row(style, cand, cdx, cdb, el, prop, borigin, 1, best);
         rows += 1;
-        if full == 1 {
+        // D1616 (B21 ST4 (b)): THE ORIGIN AND RANK ROWS ONLY WHERE
+        // THEY CAN BE READ. `cv-specified` reads past the overall
+        // winner only when that winner is `revert` or
+        // `revert-layer` (`pick`'s ceilings), and then only rows of
+        // this element and property: every other group's were
+        // two-thirds of the style arena, written and never read.
+        if (full == 1) && (cw_reverts(cdx, cdb, cand_at(cand, best, cf_sheet()), cand_at(cand, best, cf_decl())) == 1) {
             let mut o: i32 = 0;
             while o <= or_author() {
                 let mut ob: i32 = -1;

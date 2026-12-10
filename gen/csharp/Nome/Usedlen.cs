@@ -117,6 +117,121 @@ internal static class Usedlen {
         // split's three (D1039).
         return 5;
     }
+    public static int UlIndexMagic() {
+        return -1617001;
+    }
+    public static int UlIndexBase() {
+        return 3;
+    }
+    public static int UlIndexed(Port.Cells lens) {
+        if (Port.CellsLen(lens) < UlIndexBase()) {
+            return 0;
+        }
+        if (Port.CellsAt(lens, 0) == UlIndexMagic()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int UlFilled(Port.Cells lens) {
+        // How many nodes `lens` has records for (its plans detached).
+        if (UlIndexed(lens) == 1) {
+            return Port.CellsAt(lens, 2);
+        }
+        return Port.CellsLen(lens) / (UlCount() * UlStride());
+    }
+    public static int UlRecAt(Port.Cells lens, int el, int k) {
+        // Where node `el`'s record for slot `k` starts, or -1 for a node
+        // an indexed `lens` has none for; not checked against the length.
+        if (el < 0) {
+            return -1;
+        }
+        if (UlIndexed(lens) == 1) {
+            if (el >= Port.CellsAt(lens, 2)) {
+                return -1;
+            }
+            int b = Port.CellsAt(lens, UlIndexBase() + el);
+            if (b < 0) {
+                return -1;
+            }
+            return b + (k * UlStride());
+        }
+        return ((el * UlCount()) + k) * UlStride();
+    }
+    public static int UlIndexRoom(Port.Cells lens, int n) {
+        // Room in the index for `n` nodes, its plans detached: an empty
+        // `lens` becomes indexed, a grown one moves its blocks up. A dense
+        // `lens` (hand-built) is left as it is. Answers the room or -1.
+        if (Port.CellsLen(lens) == 0) {
+            int q0 = 0;
+            Port.CellsPush(lens, UlIndexMagic());
+            Port.CellsPush(lens, n);
+            Port.CellsPush(lens, 0);
+            while (q0 < n) {
+                Port.CellsPush(lens, -1);
+                q0 += 1;
+            }
+            return n;
+        }
+        if (UlIndexed(lens) == 0) {
+            return -1;
+        }
+        int room = Port.CellsAt(lens, 1);
+        if (n <= room) {
+            return room;
+        }
+        int delta = n - room;
+        int from = UlIndexBase() + room;
+        int total = Port.CellsLen(lens);
+        int j = total - 1;
+        int e = 0;
+        Port.CellsFill(lens, delta, 0);
+        while (j >= from) {
+            Port.CellsSet(lens, j + delta, Port.CellsAt(lens, j));
+            j -= 1;
+        }
+        e = room;
+        while (e < n) {
+            Port.CellsSet(lens, UlIndexBase() + e, -1);
+            e += 1;
+        }
+        Port.CellsSet(lens, 1, n);
+        e = 0;
+        while (e < room) {
+            int at = UlIndexBase() + e;
+            if (Port.CellsAt(lens, at) >= 0) {
+                Port.CellsSet(lens, at, Port.CellsAt(lens, at) + delta);
+            }
+            e += 1;
+        }
+        return n;
+    }
+    public static int UlOwn(Port.Cells lens, int el) {
+        // Node `el`'s records its own, so a writer can change them without
+        // changing a node that shares them: a copy at the blocks' end, the
+        // plans detached and attached again. Answers where they start, or
+        // -1; a dense `lens` is every node's own already.
+        int b = UlRecAt(lens, el, 0);
+        if (b < 0) {
+            return -1;
+        }
+        if (UlIndexed(lens) == 0) {
+            return b;
+        }
+        Port.Cells pool = Port.NewCells();
+        Port.Cells keys = Port.NewCells();
+        int size = UlCount() * UlStride();
+        int q = 0;
+        Lengthplans.LpDetach(lens, pool, keys);
+        int nb = Port.CellsLen(lens);
+        Port.CellsFill(lens, size, 0);
+        while (q < size) {
+            Port.CellsSet(lens, nb + q, Port.CellsAt(lens, b + q));
+            q += 1;
+        }
+        Port.CellsSet(lens, UlIndexBase() + el, nb);
+        Lengthplans.LpAttach(lens, pool, keys);
+        return nb;
+    }
     public static int UlSlot(int k) {
         // The computed-text table's slot length slot `k` reads.
         if (k == UlLineHeight()) {
@@ -992,12 +1107,8 @@ internal static class Usedlen {
         }
         Lengthplans.LpDetach(lens, planPool, planKeys);
         UlLhMemo(lhs, nodes, um, root);
-        // AN EMPTY `lens` IS RESERVED WHOLE (R4), one growth for every
-        // node's rows below rather than a copy each time it grows.
-        if (Port.CellsLen(lens) == 0) {
-            Port.CellsFill(lens, n * (UlCount() * UlStride()), 0);
-            Port.CellsDrop(lens, 0);
-        }
+        // D1617: `lens` is INDEXED, one block a style (`ul-index-room`).
+        UlIndexRoom(lens, n);
         Port.CellsFill(sizes, n - first, -1);
         e = first;
         while (e < n) {
@@ -1011,12 +1122,26 @@ internal static class Usedlen {
             UlSizeGet(t, rows, nodes, sizes, toks, prog, ops, stack, ctx, um, cqv, lens, lhs, root, vw, vh, e);
             e += 1;
         }
-        int el = Port.CellsLen(lens) / (UlCount() * UlStride());
+        int el = UlFilled(lens);
+        int indexed = UlIndexed(lens);
         while (el < n) {
             int lrep = UlCqRep(share, cqv, el);
             int k = 0;
             int late = 0;
-            if (lrep < el) {
+            // D1617: a node that shares takes its representative's
+            // block itself; one that does not, a block of its own.
+            if (indexed == 1) {
+                if (lrep < el) {
+                    Port.CellsSet(lens, UlIndexBase() + el, Port.CellsAt(lens, UlIndexBase() + lrep));
+                    Port.CellsSet(lens, 2, el + 1);
+                    Lengthplans.LpAlias(planKeys, lrep, el, UlPlanCount());
+                    k = UlCount();
+                } else {
+                    Port.CellsSet(lens, UlIndexBase() + el, Port.CellsLen(lens));
+                    Port.CellsSet(lens, 2, el + 1);
+                }
+            }
+            if ((indexed == 0) && (lrep < el)) {
                 int lbase = (lrep * UlCount()) * UlStride();
                 int lcount = UlCount() * UlStride();
                 int ldst = Port.CellsLen(lens);
@@ -1240,8 +1365,8 @@ internal static class Usedlen {
         while (el < n) {
             int s = 0;
             while (s < slots) {
-                int i = ((el * slots) + s) * Usedtext.UtStride();
-                int lw = Port.CellsAt(rows, i + 2);
+                int i = Usedtext.UtAt(rows, el, s);
+                int lw = Usedtext.UtWriterCell(rows, i, el);
                 if (lw < 0) {
                     lw = el;
                 }
@@ -1286,10 +1411,10 @@ internal static class Usedlen {
     public static int UlSort(Port.Cells lens, int el, int k) {
         // The sort length slot `k` of node `el` evaluated to;
         // `ev-invalid` for a node past the fill.
-        if (el < 0) {
+        int i = UlRecAt(lens, el, k);
+        if (i < 0) {
             return Cssvalues.EvInvalid();
         }
-        int i = ((el * UlCount()) + k) * UlStride();
         if ((i + 1) >= Lengthplans.LpDenseSize(lens)) {
             return Cssvalues.EvInvalid();
         }
@@ -1300,14 +1425,16 @@ internal static class Usedlen {
         if (UlSort(lens, el, k) == Cssvalues.EvInvalid()) {
             return 0;
         }
-        return Port.CellsAt(lens, (((el * UlCount()) + k) * UlStride()) + 1);
+        int i = UlRecAt(lens, el, k);
+        return Port.CellsAt(lens, i + 1);
     }
     internal static int UlCell(Port.Cells lens, int el, int k, int c) {
         // Cell `c` of node `el`'s record for slot `k`, or nought.
-        if (el < 0) {
+        if (UlRecAt(lens, el, k) < 0) {
             return 0;
         }
-        int i = (((el * UlCount()) + k) * UlStride()) + c;
+        int r = UlRecAt(lens, el, k);
+        int i = r + c;
         if (i >= Lengthplans.LpDenseSize(lens)) {
             return 0;
         }
@@ -1385,7 +1512,8 @@ internal static class Usedlen {
         // D1441: the root element's `lh` as node `el`'s record keeps it
         // (the record's third cell); 0 for a node past the fill.
         if (UlSort(lens, el, UlLhUnit()) == Cssvalues.EvLength()) {
-            return Port.CellsAt(lens, (((el * UlCount()) + UlLhUnit()) * UlStride()) + 2);
+            int i = UlRecAt(lens, el, UlLhUnit());
+            return Port.CellsAt(lens, i + 2);
         }
         return 0;
     }

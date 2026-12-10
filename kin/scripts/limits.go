@@ -19,8 +19,10 @@ import (
 	"nome/round"
 	"nome/settings"
 	"nome/tree"
+	"nome/usedtext"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -179,6 +181,8 @@ func main() {
 	// D1484: EVERY KIND OF FAILURE IS AN ERROR THE SDK RETURNS. Nothing here
 	// recovers: a panic that escaped an entry point would end this program
 	// and the four arms would not agree.
+	case "memory":
+		msg = memoryScenario()
 	case "isolated":
 		msg = isolatedScenario()
 	case "errors":
@@ -355,4 +359,70 @@ func mustNome[T any](v T, err error) T {
 		panic(err)
 	}
 	return v
+}
+
+// memoryScenario is D1616's guard: a document of table rows grown fourfold
+// keeps, per node it adds, less than ONE DENSE ROW of the computed-text table
+// (`ut-slot-count` x `ut-stride` cells, 2,000 bytes) once projected, with the
+// document and projection alive and the heap collected. Before D1616/D1617
+// every node held such a row and a dense row of used lengths, and every
+// property's two cascade rows that only `revert` reads: 5,375 bytes a node of
+// the stress financial table, 1,310 after. A per-node dense table coming back
+// -- the computed texts' (+2,000) or the used lengths' (+780) -- puts the
+// marginal cost over the bound. The difference of two runs cancels everything
+// fixed (the heap floor, the fonts, the engine).
+func memoryScenario() string {
+	doc := func(rows int) string {
+		var b strings.Builder
+		b.WriteString("<!doctype html><html lang=\"en\"><head><title>t</title><style>\n" +
+			"table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums }\n" +
+			"th, td { padding: 1px 4px; border-bottom: 0.25pt solid #ccc; white-space: nowrap }\n" +
+			"td.n { text-align: right } tr:nth-child(even) td { background: #f6f6f6 }\n" +
+			"</style></head><body>")
+		// Tables of 40 rows, as the owner's report is: one table thousands of
+		// rows long is ST1-ST3's (layout), not this guard's.
+		for r := 0; r < rows; r++ {
+			if r%40 == 0 {
+				if r > 0 {
+					b.WriteString("</tbody></table>")
+				}
+				fmt.Fprintf(&b, "<h3>Ledger %d</h3><table><thead><tr><th>Account<th>Q1<th>Q2<th>Q3<th>Q4<th>Total</thead><tbody>", r/40)
+			}
+			fmt.Fprintf(&b, "<tr><td>Account %d", r)
+			for c := 0; c < 5; c++ {
+				fmt.Fprintf(&b, "<td class=\"n\">%d,%03d.%02d", (r*7+c)%97, (r*131+c*17)%1000, (r+c)%100)
+			}
+		}
+		b.WriteString("</tbody></table></body></html>")
+		return b.String()
+	}
+	retained := func(rows int) (uint64, int32) {
+		e := mustNome(nome.New(nome.NewConfig().Setting("pdf-ua", "no")))
+		var ms runtime.MemStats
+		runtime.GC()
+		runtime.ReadMemStats(&ms)
+		before := ms.HeapAlloc
+		d := mustNome(e.Expand(doc(rows)))
+		if _, err := d.Resolve(e); err != nil {
+			panic(err)
+		}
+		p := mustNome(e.Project(d, nome.Medium{Inline: 794 * 64, FirstRoom: 1123 * 64, NextRoom: 1123 * 64}))
+		runtime.GC()
+		runtime.ReadMemStats(&ms)
+		n := dom.NodeCount(d.Nodes)
+		runtime.KeepAlive(d)
+		runtime.KeepAlive(p)
+		return ms.HeapAlloc - before, n
+	}
+	small, ns := retained(200)
+	large, nl := retained(800)
+	if nl <= ns || large <= small {
+		return fmt.Sprintf("no growth: %d nodes %d bytes, then %d nodes %d bytes", ns, small, nl, large)
+	}
+	per := int64(large-small) / int64(nl-ns)
+	row := int64(usedtext.UtSlotCount()) * int64(usedtext.UtStride()) * 4
+	if per >= row {
+		return fmt.Sprintf("dense: %d bytes kept a node added, one dense computed row is %d", per, row)
+	}
+	return fmt.Sprintf("lean: %d bytes kept a node added, under one dense computed row (%d)", per, row)
 }
