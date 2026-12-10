@@ -5486,6 +5486,11 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 									if (ftall - (sy0 + sbot)) > fragment.FrAt(frags, sfr, fragment.FfBlockSize()) {
 										port.CellsSet(frags, (sfr*fragment.FrStride())+fragment.FfBlockSize(), ftall-(sy0+sbot))
 									}
+									// D1608: stretched to a line that goes on
+									// below the room, it goes on with it.
+									if fstopped == 1 {
+										blItemGoesOn(frags, tokens, boxes, lines, facts, model, sbox, sfr)
+									}
 								}
 							}
 							fj += 1
@@ -5745,6 +5750,13 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 						if wyin == 0 {
 							if wfx == lu.LuNone() {
 								port.CellsSet(frags, (rf*fragment.FrStride())+fragment.FfBlockSize(), port.CellsAt(kidbuf, (kmark+(wi*3))+2))
+								// D1608: a stretched item of the split
+								// line goes on below it (s55w).
+								if (fstopped == 1) && (wline == fsl3) {
+									if (BmAt(model, wkid, BmAlignSelf()) == flexcross.CaStretch()) && (adjoin.AfAt(facts, wkid, adjoin.AfHeightAuto()) == 1) {
+										blItemGoesOn(frags, tokens, boxes, lines, facts, model, wkid, rf)
+									}
+								}
 							}
 						}
 						blBuffer(kidbuf, rf, port.CellsAt(kidbuf, kmark+(wi*3)), port.CellsAt(kidbuf, (kmark+(wi*3))+1)-wyin)
@@ -9332,10 +9344,22 @@ func blGridBandBreaks(frags *port.Cells, links *port.Cells, results *port.Cells,
 			var trow int32 = BlGridCell(model, box, tkid, BmGridRow())
 			if (trow >= from) && (trow <= last) {
 				var tleft int32 = (room - port.CellsAt(offs, trow-from)) - (BlMargin(BmAt(model, tkid, BmMarginBlockStart())) + BlMargin(BmAt(model, tkid, BmMarginBlockEnd())))
+				var tfrom int32 = fragment.FrCount(frags)
 				var tpf int32 = blRowItem(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, tkid, inner, tleft, 0, mode, dir)
 				var tv int32 = blItemBreaks(boxes, lines, facts, brk, model, frags, links, tkid, tpf, tleft, 1)
 				if tv == 0 {
 					tok = 0
+				}
+				// D1609 (B25 leftovers (56)): nor where one stopped
+				// only by `bl-lines-take`'s last resort, at a line
+				// its `orphans` or `widows` refuse (`bl-illegal-within`):
+				// the band was split there and its rows then moved
+				// whole (e56a; local headless Chrome breaks between
+				// the rows, `bl-grid-band-between`).
+				if tv == 2 {
+					if blIllegalWithin(frags, brk, lines, tokens, tfrom, tpf, breaks.BkTypePage()) == 1 {
+						tok = 0
+					}
 				}
 			}
 		}
@@ -11053,6 +11077,7 @@ func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 		var bot int32 = BlMargin(BmAt(model, kq, BmMarginBlockEnd()))
 		var y int32 = 0
 		var area int32 = rgap * (rows - 1)
+		var rend int32 = row + rows
 		var j int32 = 0
 		// D1350: an item a split band cuts has only this fragment's
 		// rows for its area.
@@ -11084,6 +11109,12 @@ func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 		if (blGridBlockAlign(model, kq) == flexcross.CaStretch()) && ((gocut == 1) || (fragment.FrAt(frags, fq, fragment.FfBandSize()) < 0)) {
 			if adjoin.AfAt(facts, kq, adjoin.AfHeightAuto()) == 1 {
 				port.CellsSet(frags, (fq*fragment.FrStride())+fragment.FfBlockSize(), area-(top+bot))
+				// D1608: one whose area goes on past this fragment
+				// (a split row, or rows below the cut) goes on
+				// below it (s55g).
+				if (gocut == 0) && (rend > (stop - gstopped)) {
+					blItemGoesOn(frags, tokens, boxes, lines, facts, model, kq, fq)
+				}
 				// D1530: and in a grid cut inside its items'
 				// overflow, sliced where the stretch takes it past
 				// the room, as `bl-row-item-cut` slices an item
@@ -11759,6 +11790,38 @@ func blRowRoom(model *port.Cells, brk *port.Cells, box int32, room int32, ebs in
 		return room
 	}
 	return blCloneRoom(model, brk, box, room) - ebs
+}
+
+func blItemGoesOn(frags *port.Cells, tokens *port.Cells, boxes *port.Cells, lines *port.Cells, facts *port.Cells, model *port.Cells, kb int32, f int32) int32 {
+	fragsV := frags.V
+	// Item fragment `f` of box `kb`, stretched to a row part that goes
+	// on below the room (or cut at it): one that finished resumes past
+	// its end, what it took consumed -- a block container past its last
+	// child or line, a flex or grid container with its block-end edge
+	// alone (`bl-end-only-token`, D1545: their tokens are line and row
+	// indices). Not a table (its token is a row index with no such end)
+	// nor a replaced box. Answers 1 where it did.
+	if fragment.FrAt(frags, f, fragment.FfBreak()) != fragment.FrComplete() {
+		return 0
+	}
+	if fragment.FrAt(frags, f, fragment.FfBandSize()) >= 0 {
+		return 0
+	}
+	if adjoin.AfAt(facts, kb, adjoin.AfReplaced()) == 1 {
+		return 0
+	}
+	var inner int32 = boxtree.BxAt(boxes, kb, boxtree.BfInner())
+	var took int32 = fragment.FrAt(frags, f, fragment.FfBlockSize()) - (lu.LuClamp(BmAt(model, kb, BmEdgesBlockStart())) + lu.LuClamp(BmAt(model, kb, BmEdgesBlockEnd())))
+	if (inner == display.ItFlex()) || (inner == display.ItGrid()) {
+		fragsV[(f*fragment.FrStride())+fragment.FfBreak()] = BlEndOnlyToken()
+		return 1
+	}
+	if (inner != display.ItFlow()) && (inner != display.ItFlowRoot()) {
+		return 0
+	}
+	fragsV[(f*fragment.FrStride())+fragment.FfBreak()] = (blEndToken(boxes, lines, kb) + 1)
+	fragment.FrConsumedSet(frags, f, BlSizeCarried(tokens, boxes, kb)+lu.LuMax(0, took))
+	return 1
 }
 
 func blRowFinished(tokens *port.Cells, kid int32) int32 {

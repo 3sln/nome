@@ -5079,6 +5079,11 @@ internal static class Blocklayout {
                                         if ((ftall - (sy0 + sbot)) > Fragment.FrAt(frags, sfr, Fragment.FfBlockSize())) {
                                             Port.CellsSet(frags, (sfr * Fragment.FrStride()) + Fragment.FfBlockSize(), ftall - (sy0 + sbot));
                                         }
+                                        // D1608: stretched to a line that goes on
+                                        // below the room, it goes on with it.
+                                        if (fstopped == 1) {
+                                            BlItemGoesOn(frags, tokens, boxes, lines, facts, model, sbox, sfr);
+                                        }
                                     }
                                 }
                                 fj += 1;
@@ -5338,6 +5343,13 @@ internal static class Blocklayout {
                             if (wyin == 0) {
                                 if (wfx == Lu.LuNone()) {
                                     Port.CellsSet(frags, (rf * Fragment.FrStride()) + Fragment.FfBlockSize(), Port.CellsAt(kidbuf, (kmark + (wi * 3)) + 2));
+                                    // D1608: a stretched item of the split
+                                    // line goes on below it (s55w).
+                                    if ((fstopped == 1) && (wline == fsl3)) {
+                                        if ((BmAt(model, wkid, BmAlignSelf()) == Flexcross.CaStretch()) && (Adjoin.AfAt(facts, wkid, Adjoin.AfHeightAuto()) == 1)) {
+                                            BlItemGoesOn(frags, tokens, boxes, lines, facts, model, wkid, rf);
+                                        }
+                                    }
                                 }
                             }
                             BlBuffer(kidbuf, rf, Port.CellsAt(kidbuf, kmark + (wi * 3)), Port.CellsAt(kidbuf, (kmark + (wi * 3)) + 1) - wyin);
@@ -8775,10 +8787,22 @@ internal static class Blocklayout {
                 int trow = BlGridCell(model, box, tkid, BmGridRow());
                 if ((trow >= from) && (trow <= last)) {
                     int tleft = (room - Port.CellsAt(offs, trow - from)) - (BlMargin(BmAt(model, tkid, BmMarginBlockStart())) + BlMargin(BmAt(model, tkid, BmMarginBlockEnd())));
+                    int tfrom = Fragment.FrCount(frags);
                     int tpf = BlRowItem(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, tkid, inner, tleft, 0, mode, dir);
                     int tv = BlItemBreaks(boxes, lines, facts, brk, model, frags, links, tkid, tpf, tleft, 1);
                     if (tv == 0) {
                         tok = 0;
+                    }
+                    // D1609 (B25 leftovers (56)): nor where one stopped
+                    // only by `bl-lines-take`'s last resort, at a line
+                    // its `orphans` or `widows` refuse (`bl-illegal-within`):
+                    // the band was split there and its rows then moved
+                    // whole (e56a; local headless Chrome breaks between
+                    // the rows, `bl-grid-band-between`).
+                    if (tv == 2) {
+                        if (BlIllegalWithin(frags, brk, lines, tokens, tfrom, tpf, Breaks.BkTypePage()) == 1) {
+                            tok = 0;
+                        }
                     }
                 }
             }
@@ -10457,6 +10481,7 @@ internal static class Blocklayout {
             int bot = BlMargin(BmAt(model, kq, BmMarginBlockEnd()));
             int y = 0;
             int area = rgap * (rows - 1);
+            int rend = row + rows;
             int j = 0;
             // D1350: an item a split band cuts has only this fragment's
             // rows for its area.
@@ -10488,6 +10513,12 @@ internal static class Blocklayout {
             if ((BlGridBlockAlign(model, kq) == Flexcross.CaStretch()) && ((gocut == 1) || (Fragment.FrAt(frags, fq, Fragment.FfBandSize()) < 0))) {
                 if (Adjoin.AfAt(facts, kq, Adjoin.AfHeightAuto()) == 1) {
                     Port.CellsSet(frags, (fq * Fragment.FrStride()) + Fragment.FfBlockSize(), area - (top + bot));
+                    // D1608: one whose area goes on past this fragment
+                    // (a split row, or rows below the cut) goes on
+                    // below it (s55g).
+                    if ((gocut == 0) && (rend > (stop - gstopped))) {
+                        BlItemGoesOn(frags, tokens, boxes, lines, facts, model, kq, fq);
+                    }
                     // D1530: and in a grid cut inside its items'
                     // overflow, sliced where the stretch takes it past
                     // the room, as `bl-row-item-cut` slices an item
@@ -11137,6 +11168,36 @@ internal static class Blocklayout {
             return room;
         }
         return BlCloneRoom(model, brk, box, room) - ebs;
+    }
+    internal static int BlItemGoesOn(Port.Cells frags, Port.Cells tokens, Port.Cells boxes, Port.Cells lines, Port.Cells facts, Port.Cells model, int kb, int f) {
+        // Item fragment `f` of box `kb`, stretched to a row part that goes
+        // on below the room (or cut at it): one that finished resumes past
+        // its end, what it took consumed -- a block container past its last
+        // child or line, a flex or grid container with its block-end edge
+        // alone (`bl-end-only-token`, D1545: their tokens are line and row
+        // indices). Not a table (its token is a row index with no such end)
+        // nor a replaced box. Answers 1 where it did.
+        if (Fragment.FrAt(frags, f, Fragment.FfBreak()) != Fragment.FrComplete()) {
+            return 0;
+        }
+        if (Fragment.FrAt(frags, f, Fragment.FfBandSize()) >= 0) {
+            return 0;
+        }
+        if (Adjoin.AfAt(facts, kb, Adjoin.AfReplaced()) == 1) {
+            return 0;
+        }
+        int inner = Boxtree.BxAt(boxes, kb, Boxtree.BfInner());
+        int took = Fragment.FrAt(frags, f, Fragment.FfBlockSize()) - (Lu.LuClamp(BmAt(model, kb, BmEdgesBlockStart())) + Lu.LuClamp(BmAt(model, kb, BmEdgesBlockEnd())));
+        if ((inner == Display.ItFlex()) || (inner == Display.ItGrid())) {
+            Port.CellsSet(frags, (f * Fragment.FrStride()) + Fragment.FfBreak(), BlEndOnlyToken());
+            return 1;
+        }
+        if ((inner != Display.ItFlow()) && (inner != Display.ItFlowRoot())) {
+            return 0;
+        }
+        Port.CellsSet(frags, (f * Fragment.FrStride()) + Fragment.FfBreak(), BlEndToken(boxes, lines, kb) + 1);
+        Fragment.FrConsumedSet(frags, f, BlSizeCarried(tokens, boxes, kb) + Lu.LuMax(0, took));
+        return 1;
     }
     internal static int BlRowFinished(Port.Cells tokens, int kid) {
         // D1350: whether an item of a split row finished on an earlier page

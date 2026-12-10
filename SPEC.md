@@ -2845,7 +2845,16 @@ before its content with its unfragmented offsets on the next page is B25
 leftovers (36) (e). And a flex row continued past its last line (a finished
 item of a split row laid out from past its end, its token the child count)
 answers its end edge alone (`bl-end-frag`): it read its line table past the
-end, an index panic.
+end, an index panic. Since D1608 an item the split row stretches past its
+content to the room (or `bl-row-item-at` cuts at it) has NOT finished there:
+its fragment resumes past its end (`bl-stretch-goes-on`, `bl-item-goes-on`: a
+block container past its last child or line, D1214's size continuation, what
+it took consumed; a flex or grid container with its end edge alone,
+`bl-end-only-token`; not a table or a replaced box), so its continuation
+walks none of its content and the two fragments are one box sliced
+(css-break-3 5.4, `ir-block-strips`): its block-end border once, on the last
+page, its block-start border not again (local headless Chrome the same; both
+fragments drew a whole box).
 **And so does a table row** (D1577, the same decision carried to tables;
 D1128 had kept them atomic): a table row, or a band of spanned rows, that
 passes the room left -- the window's first, or one below the rows that fit
@@ -2871,7 +2880,10 @@ trial refuses (a lower row's item that cannot break) breaks between its rows
 the same way (D1603, `bl-grid-band-between`): the rows above the row the room
 ends in stay, the items spanning past the cut break against the whole room
 (the cut row filling it, D1350's split), and the next fragment starts inside
-the band with that row whole at its top. A cell's first child that
+the band with that row whole at its top. An item that breaks only by
+`bl-lines-take`'s last resort, at a line its `orphans` or `widows` refuse
+(`bl-illegal-within`), is one that cannot break there (D1609): the band trial
+took it as breaking and the band then moved whole. A cell's first child that
 cannot break is sliced at the room as D1565 slices it (Chrome the same), and a
 cell that could break only where its `orphans`, `widows` or `break-inside`
 refuse (its last resort, `bl-illegal-within`) cannot. Local headless Chrome the

@@ -5079,6 +5079,11 @@ final class Blocklayout {
                                         if ((ftall - (sy0 + sbot)) > Fragment.frAt(frags, sfr, Fragment.ffBlockSize())) {
                                             Port.cellsSet(frags, (sfr * Fragment.frStride()) + Fragment.ffBlockSize(), ftall - (sy0 + sbot));
                                         }
+                                        // D1608: stretched to a line that goes on
+                                        // below the room, it goes on with it.
+                                        if (fstopped == 1) {
+                                            blItemGoesOn(frags, tokens, boxes, lines, facts, model, sbox, sfr);
+                                        }
                                     }
                                 }
                                 fj += 1;
@@ -5338,6 +5343,13 @@ final class Blocklayout {
                             if (wyin == 0) {
                                 if (wfx == Lu.luNone()) {
                                     Port.cellsSet(frags, (rf * Fragment.frStride()) + Fragment.ffBlockSize(), Port.cellsAt(kidbuf, (kmark + (wi * 3)) + 2));
+                                    // D1608: a stretched item of the split
+                                    // line goes on below it (s55w).
+                                    if ((fstopped == 1) && (wline == fsl3)) {
+                                        if ((bmAt(model, wkid, bmAlignSelf()) == Flexcross.caStretch()) && (Adjoin.afAt(facts, wkid, Adjoin.afHeightAuto()) == 1)) {
+                                            blItemGoesOn(frags, tokens, boxes, lines, facts, model, wkid, rf);
+                                        }
+                                    }
                                 }
                             }
                             blBuffer(kidbuf, rf, Port.cellsAt(kidbuf, kmark + (wi * 3)), Port.cellsAt(kidbuf, (kmark + (wi * 3)) + 1) - wyin);
@@ -8775,10 +8787,22 @@ final class Blocklayout {
                 int trow = blGridCell(model, box, tkid, bmGridRow());
                 if ((trow >= from) && (trow <= last)) {
                     int tleft = (room - Port.cellsAt(offs, trow - from)) - (blMargin(bmAt(model, tkid, bmMarginBlockStart())) + blMargin(bmAt(model, tkid, bmMarginBlockEnd())));
+                    int tfrom = Fragment.frCount(frags);
                     int tpf = blRowItem(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, tkid, inner, tleft, 0, mode, dir);
                     int tv = blItemBreaks(boxes, lines, facts, brk, model, frags, links, tkid, tpf, tleft, 1);
                     if (tv == 0) {
                         tok = 0;
+                    }
+                    // D1609 (B25 leftovers (56)): nor where one stopped
+                    // only by `bl-lines-take`'s last resort, at a line
+                    // its `orphans` or `widows` refuse (`bl-illegal-within`):
+                    // the band was split there and its rows then moved
+                    // whole (e56a; local headless Chrome breaks between
+                    // the rows, `bl-grid-band-between`).
+                    if (tv == 2) {
+                        if (blIllegalWithin(frags, brk, lines, tokens, tfrom, tpf, Breaks.bkTypePage()) == 1) {
+                            tok = 0;
+                        }
                     }
                 }
             }
@@ -10457,6 +10481,7 @@ final class Blocklayout {
             int bot = blMargin(bmAt(model, kq, bmMarginBlockEnd()));
             int y = 0;
             int area = rgap * (rows - 1);
+            int rend = row + rows;
             int j = 0;
             // D1350: an item a split band cuts has only this fragment's
             // rows for its area.
@@ -10488,6 +10513,12 @@ final class Blocklayout {
             if ((blGridBlockAlign(model, kq) == Flexcross.caStretch()) && ((gocut == 1) || (Fragment.frAt(frags, fq, Fragment.ffBandSize()) < 0))) {
                 if (Adjoin.afAt(facts, kq, Adjoin.afHeightAuto()) == 1) {
                     Port.cellsSet(frags, (fq * Fragment.frStride()) + Fragment.ffBlockSize(), area - (top + bot));
+                    // D1608: one whose area goes on past this fragment
+                    // (a split row, or rows below the cut) goes on
+                    // below it (s55g).
+                    if ((gocut == 0) && (rend > (stop - gstopped))) {
+                        blItemGoesOn(frags, tokens, boxes, lines, facts, model, kq, fq);
+                    }
                     // D1530: and in a grid cut inside its items'
                     // overflow, sliced where the stretch takes it past
                     // the room, as `bl-row-item-cut` slices an item
@@ -11137,6 +11168,36 @@ final class Blocklayout {
             return room;
         }
         return blCloneRoom(model, brk, box, room) - ebs;
+    }
+    public static int blItemGoesOn(Port.Cells frags, Port.Cells tokens, Port.Cells boxes, Port.Cells lines, Port.Cells facts, Port.Cells model, int kb, int f) {
+        // Item fragment `f` of box `kb`, stretched to a row part that goes
+        // on below the room (or cut at it): one that finished resumes past
+        // its end, what it took consumed -- a block container past its last
+        // child or line, a flex or grid container with its block-end edge
+        // alone (`bl-end-only-token`, D1545: their tokens are line and row
+        // indices). Not a table (its token is a row index with no such end)
+        // nor a replaced box. Answers 1 where it did.
+        if (Fragment.frAt(frags, f, Fragment.ffBreak()) != Fragment.frComplete()) {
+            return 0;
+        }
+        if (Fragment.frAt(frags, f, Fragment.ffBandSize()) >= 0) {
+            return 0;
+        }
+        if (Adjoin.afAt(facts, kb, Adjoin.afReplaced()) == 1) {
+            return 0;
+        }
+        int inner = Boxtree.bxAt(boxes, kb, Boxtree.bfInner());
+        int took = Fragment.frAt(frags, f, Fragment.ffBlockSize()) - (Lu.luClamp(bmAt(model, kb, bmEdgesBlockStart())) + Lu.luClamp(bmAt(model, kb, bmEdgesBlockEnd())));
+        if ((inner == Display.itFlex()) || (inner == Display.itGrid())) {
+            Port.cellsSet(frags, (f * Fragment.frStride()) + Fragment.ffBreak(), blEndOnlyToken());
+            return 1;
+        }
+        if ((inner != Display.itFlow()) && (inner != Display.itFlowRoot())) {
+            return 0;
+        }
+        Port.cellsSet(frags, (f * Fragment.frStride()) + Fragment.ffBreak(), blEndToken(boxes, lines, kb) + 1);
+        Fragment.frConsumedSet(frags, f, blSizeCarried(tokens, boxes, kb) + Lu.luMax(0, took));
+        return 1;
     }
     public static int blRowFinished(Port.Cells tokens, int kid) {
         // D1350: whether an item of a split row finished on an earlier page

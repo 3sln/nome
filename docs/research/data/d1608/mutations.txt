@@ -1,0 +1,30 @@
+D1608/D1609 mutants of kin/blocklayout.kin (mutate.py; each baked into kin and run as one remote `engine` snapshot, kin/scripts/remote-gates engine). Counts are engine rows RED.
+
+FIRST ROUND (a draft with a `was` guard -- only an item the stretch GREW went on -- and a call in `bl-row-item-at`):
+  m0 main's blocklayout.kin             RED 8   (e55a-e, e55h, e56a, e56c)
+  m1 never goes on                      RED 5
+  m2 flex/grid container never goes on  RED 2
+  m3 consumed not recorded              (did not compile: `took` unused; rewritten)
+  m4 one-line row does not ask          RED 3
+  m5 wrapping row does not ask          RED 1
+  m6 grid asks only past the cut row    RED 1
+  m7 bl-row-item-at call passes -1      (bogus mutant: a panic; rewritten)
+  m8 band trial ignores refused lines   RED 2
+  m9 the `was` guard dropped            SURVIVED -- because the guard was WRONG: an item whose
+     own content reaches the room exactly is still stretched past it (e55i, e55j: Chrome draws
+     its end border on the last page only; with the guard nome drew it on both). Guard removed,
+     e55i/e55j added (RED at main).
+
+SECOND ROUND (the committed code, mutate.py's list):
+  m0 main's blocklayout.kin             RED 10  (e55a-e, e55h-j, e56a, e56c)
+  m1 a stretched item never goes on     RED 8
+  m2 flex/grid container never goes on  RED 2   (e55d, e55e)
+  m3 consumed not recorded              RED 1   (e55h: the min-height taken again)
+  m4 one-line row does not ask          RED 4
+  m5 wrapping row does not ask          RED 1   (e55c)
+  m6 grid asks only past the cut row    RED 2   (e55b, e55i)
+  m7 `bl-row-item-at` does not mark a container it cuts at the room
+                                        SURVIVED -- equivalent once the guard went: the one-line
+     stretch marks it. The call was REMOVED.
+  m8 band trial ignores refused lines   RED 2   (e56a, e56c)
+  m9 a slice goes on too                RED 1   (e55k, run after; the sliced item's content lost)

@@ -3106,6 +3106,7 @@
 (declarefn bl-band-lo)
 (declarefn bl-stretch-cut)
 (declarefn bl-row-finished)
+(declarefn bl-item-goes-on)
 (declarefn bl-split-base)
 (declarefn bl-split-wants)
 (declarefn bl-split-fresh)
@@ -5324,9 +5325,14 @@
                             (if (and (== (bm-at model sbox (bm-align-self)) (ca-stretch))
                                      (!= (fr-at frags sfr (ff-break)) (bl-pushed)))
                               (if (== (af-at facts sbox (af-height-auto)) 1)
-                                (if (> (- ftall (+ sy0 sbot)) (fr-at frags sfr (ff-block-size)))
-                                  (cells-set frags (+ (* sfr (fr-stride)) (ff-block-size))
-                                             (- ftall (+ sy0 sbot))))))
+                                (do (if (> (- ftall (+ sy0 sbot)) (fr-at frags sfr (ff-block-size)))
+                                      (cells-set frags (+ (* sfr (fr-stride)) (ff-block-size))
+                                                 (- ftall (+ sy0 sbot))))
+                                    (comment "D1608: stretched to a line that goes on")
+                                    (comment "below the room, it goes on with it.")
+                                    (if (== fstopped 1)
+                                      (bl-item-goes-on frags tokens boxes lines facts
+                                                       model sbox sfr)))))
                             (set fj (+ fj 1))))
                         (cells-drop kidbuf fsave)
                         (bl-tok-undo tokens fpass)
@@ -5597,8 +5603,15 @@
                               (comment "keeps the size `bl-row-item-at` gave it.")
                               (if (== wyin 0)
                                 (if (== wfx (lu-none))
-                                  (cells-set frags (+ (* rf (fr-stride)) (ff-block-size))
-                                             (cells-at kidbuf (+ (+ kmark (* wi 3)) 2)))))
+                                  (do (cells-set frags (+ (* rf (fr-stride)) (ff-block-size))
+                                                 (cells-at kidbuf (+ (+ kmark (* wi 3)) 2)))
+                                      (comment "D1608: a stretched item of the split")
+                                      (comment "line goes on below it (s55w).")
+                                      (if (and (== fstopped 1) (== wline fsl3))
+                                        (if (and (== (bm-at model wkid (bm-align-self)) (ca-stretch))
+                                                 (== (af-at facts wkid (af-height-auto)) 1))
+                                          (bl-item-goes-on frags tokens boxes lines facts
+                                                           model wkid rf))))))
                               (bl-buffer kidbuf rf
                                          (cells-at kidbuf (+ kmark (* wi 3)))
                                          (- (cells-at kidbuf (+ (+ kmark (* wi 3)) 1)) wyin))
@@ -8948,12 +8961,24 @@
                   (let [^I32 tleft (- (- room (cells-at offs (- trow from)))
                                       (+ (bl-margin (bm-at model tkid (bm-margin-block-start)))
                                          (bl-margin (bm-at model tkid (bm-margin-block-end)))))
+                        ^I32 tfrom (fr-count frags)
                         ^I32 tpf (bl-row-item frags links results struts kidbuf boxes kids
                                               facts cands model flts brk lines tokens intr
                                               heights tkid inner tleft 0 mode dir)
                         ^I32 tv (bl-item-breaks boxes lines facts brk model frags links
                                                 tkid tpf tleft 1)]
-                    (if (== tv 0) (set tok 0)))))))
+                    (if (== tv 0) (set tok 0))
+                    (comment "D1609 (B25 leftovers (56)): nor where one stopped")
+                    (comment "only by `bl-lines-take`'s last resort, at a line")
+                    (comment "its `orphans` or `widows` refuse (`bl-illegal-within`):")
+                    (comment "the band was split there and its rows then moved")
+                    (comment "whole (e56a; local headless Chrome breaks between")
+                    (comment "the rows, `bl-grid-band-between`).")
+                    (if (== tv 2)
+                      (if (== (bl-illegal-within frags brk lines tokens tfrom tpf
+                                                 (bk-type-page))
+                              1)
+                        (set tok 0))))))))
           (set tk (+ tk 1))))
     (cells-drop frags tm-f)
     (cells-drop links tm-l)
@@ -10603,6 +10628,7 @@
                   ^I32 bot (bl-margin (bm-at model kq (bm-margin-block-end)))
                   ^:mut ^I32 y 0
                   ^:mut ^I32 area (* rgap (- rows 1))
+                  ^I32 rend (+ row rows)
                   ^:mut ^I32 j 0]
               (comment "D1350: an item a split band cuts has only this fragment's")
               (comment "rows for its area.")
@@ -10630,6 +10656,11 @@
                 (if (== (af-at facts kq (af-height-auto)) 1)
                   (do (cells-set frags (+ (* fq (fr-stride)) (ff-block-size))
                                  (- area (+ top bot)))
+                      (comment "D1608: one whose area goes on past this fragment")
+                      (comment "(a split row, or rows below the cut) goes on")
+                      (comment "below it (s55g).")
+                      (if (and (== gocut 0) (> rend (- stop gstopped)))
+                        (bl-item-goes-on frags tokens boxes lines facts model kq fq))
                       (comment "D1530: and in a grid cut inside its items'")
                       (comment "overflow, sliced where the stretch takes it past")
                       (comment "the room, as `bl-row-item-cut` slices an item")
@@ -11340,6 +11371,42 @@
   (if (== room (lu-none))
     (return room))
   (return (- (bl-clone-room model brk box room) ebs)))
+
+;; D1608 (B25 leftovers (55)): A STRETCHED ITEM THAT FINISHED ON A FRAGMENT OF
+;; A ROW THAT GOES ON is not finished: the row stretches it past its content to
+;; the room, and its continuation (stretched to the row's part there) is the
+;; rest of ONE box. Left complete, both fragments drew a whole box -- its
+;; block-end border at the foot of the first page and again on the next (nx5:
+;; local headless Chrome draws it once, on the last), its block-start border
+;; again at the next page's top -- since a complete fragment ends
+;; `ir-block-strips`' chain. It resumes PAST ITS END instead (D1214's size
+;; continuation, as `bl-col-past`), which chains the two into one sliced box
+;; (css-break-3 5.4) and makes the continuation walk none of its content. Not
+;; a slice (D1531's `bl-stretch-cut`): its band's end is what it carries.
+(defn ^I32 bl-item-goes-on [^:mut ^Cells frags ^Cells tokens ^Cells boxes
+                            ^Cells lines ^Cells facts ^Cells model ^I32 kb
+                            ^I32 f]
+  (comment "Item fragment `f` of box `kb`, stretched to a row part that goes")
+  (comment "on below the room (or cut at it): one that finished resumes past")
+  (comment "its end, what it took consumed -- a block container past its last")
+  (comment "child or line, a flex or grid container with its block-end edge")
+  (comment "alone (`bl-end-only-token`, D1545: their tokens are line and row")
+  (comment "indices). Not a table (its token is a row index with no such end)")
+  (comment "nor a replaced box. Answers 1 where it did.")
+  (if (!= (fr-at frags f (ff-break)) (fr-complete)) (return 0))
+  (if (>= (fr-at frags f (ff-band-size)) 0) (return 0))
+  (if (== (af-at facts kb (af-replaced)) 1) (return 0))
+  (let [^I32 inner (bx-at boxes kb (bf-inner))
+        ^I32 took (- (fr-at frags f (ff-block-size))
+                     (+ (lu-clamp (bm-at model kb (bm-edges-block-start)))
+                        (lu-clamp (bm-at model kb (bm-edges-block-end)))))]
+    (if (or (== inner (it-flex)) (== inner (it-grid)))
+      (do (cells-set frags (+ (* f (fr-stride)) (ff-break)) (bl-end-only-token))
+          (return 1)))
+    (if (and (!= inner (it-flow)) (!= inner (it-flow-root))) (return 0))
+    (cells-set frags (+ (* f (fr-stride)) (ff-break)) (+ (bl-end-token boxes lines kb) 1))
+    (fr-consumed-set frags f (+ (bl-size-carried tokens boxes kb) (lu-max 0 took))))
+  (return 1))
 
 (defn ^I32 bl-row-finished [^Cells tokens ^I32 kid]
   (comment "D1350: whether an item of a split row finished on an earlier page")

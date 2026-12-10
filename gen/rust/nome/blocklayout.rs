@@ -5100,6 +5100,11 @@ pub(crate) fn bl_flex_row(mut frags: &mut crate::port::Cells, mut links: &mut cr
                                     if (ftall - (sy0 + sbot)) > fr_at(frags, sfr, ff_block_size()) {
                                         crate::port::cells_set(frags, (sfr * fr_stride()) + ff_block_size(), ftall - (sy0 + sbot));
                                     }
+                                    // D1608: stretched to a line that goes on
+                                    // below the room, it goes on with it.
+                                    if fstopped == 1 {
+                                        bl_item_goes_on(frags, tokens, boxes, lines, facts, model, sbox, sfr);
+                                    }
                                 }
                             }
                             fj += 1;
@@ -5359,6 +5364,13 @@ pub(crate) fn bl_flex_row(mut frags: &mut crate::port::Cells, mut links: &mut cr
                         if wyin == 0 {
                             if wfx == lu_none() {
                                 crate::port::cells_set(frags, (rf * fr_stride()) + ff_block_size(), crate::port::cells_at(kidbuf, (kmark + (wi * 3)) + 2));
+                                // D1608: a stretched item of the split
+                                // line goes on below it (s55w).
+                                if (fstopped == 1) && (wline == fsl3) {
+                                    if (bm_at(model, wkid, bm_align_self()) == ca_stretch()) && (af_at(facts, wkid, af_height_auto()) == 1) {
+                                        bl_item_goes_on(frags, tokens, boxes, lines, facts, model, wkid, rf);
+                                    }
+                                }
                             }
                         }
                         bl_buffer(kidbuf, rf, crate::port::cells_at(kidbuf, kmark + (wi * 3)), crate::port::cells_at(kidbuf, (kmark + (wi * 3)) + 1) - wyin);
@@ -8796,10 +8808,22 @@ pub(crate) fn bl_grid_band_breaks(mut frags: &mut crate::port::Cells, mut links:
             let trow: i32 = bl_grid_cell(model, r#box, tkid, bm_grid_row());
             if (trow >= from) && (trow <= last) {
                 let tleft: i32 = (room - crate::port::cells_at(offs, trow - from)) - (bl_margin(bm_at(model, tkid, bm_margin_block_start())) + bl_margin(bm_at(model, tkid, bm_margin_block_end())));
+                let tfrom: i32 = fr_count(frags);
                 let tpf: i32 = bl_row_item(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, tkid, inner, tleft, 0, mode, dir);
                 let tv: i32 = bl_item_breaks(boxes, lines, facts, brk, model, frags, links, tkid, tpf, tleft, 1);
                 if tv == 0 {
                     tok = 0;
+                }
+                // D1609 (B25 leftovers (56)): nor where one stopped
+                // only by `bl-lines-take`'s last resort, at a line
+                // its `orphans` or `widows` refuse (`bl-illegal-within`):
+                // the band was split there and its rows then moved
+                // whole (e56a; local headless Chrome breaks between
+                // the rows, `bl-grid-band-between`).
+                if tv == 2 {
+                    if bl_illegal_within(frags, brk, lines, tokens, tfrom, tpf, bk_type_page()) == 1 {
+                        tok = 0;
+                    }
                 }
             }
         }
@@ -10478,6 +10502,7 @@ pub(crate) fn bl_grid_run(mut frags: &mut crate::port::Cells, mut links: &mut cr
         let bot: i32 = bl_margin(bm_at(model, kq, bm_margin_block_end()));
         let mut y: i32 = 0;
         let mut area: i32 = rgap * (rows - 1);
+        let rend: i32 = row + rows;
         let mut j: i32 = 0;
         // D1350: an item a split band cuts has only this fragment's
         // rows for its area.
@@ -10509,6 +10534,12 @@ pub(crate) fn bl_grid_run(mut frags: &mut crate::port::Cells, mut links: &mut cr
         if (bl_grid_block_align(model, kq) == ca_stretch()) && ((gocut == 1) || (fr_at(frags, fq, ff_band_size()) < 0)) {
             if af_at(facts, kq, af_height_auto()) == 1 {
                 crate::port::cells_set(frags, (fq * fr_stride()) + ff_block_size(), area - (top + bot));
+                // D1608: one whose area goes on past this fragment
+                // (a split row, or rows below the cut) goes on
+                // below it (s55g).
+                if (gocut == 0) && (rend > (stop - gstopped)) {
+                    bl_item_goes_on(frags, tokens, boxes, lines, facts, model, kq, fq);
+                }
                 // D1530: and in a grid cut inside its items'
                 // overflow, sliced where the stretch takes it past
                 // the room, as `bl-row-item-cut` slices an item
@@ -11158,6 +11189,36 @@ pub(crate) fn bl_row_room(model: &mut crate::port::Cells, brk: &mut crate::port:
         return room;
     }
     return bl_clone_room(model, brk, r#box, room) - ebs;
+}
+pub(crate) fn bl_item_goes_on(mut frags: &mut crate::port::Cells, tokens: &mut crate::port::Cells, boxes: &mut crate::port::Cells, lines: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, kb: i32, f: i32) -> i32 {
+    // Item fragment `f` of box `kb`, stretched to a row part that goes
+    // on below the room (or cut at it): one that finished resumes past
+    // its end, what it took consumed -- a block container past its last
+    // child or line, a flex or grid container with its block-end edge
+    // alone (`bl-end-only-token`, D1545: their tokens are line and row
+    // indices). Not a table (its token is a row index with no such end)
+    // nor a replaced box. Answers 1 where it did.
+    if fr_at(frags, f, ff_break()) != fr_complete() {
+        return 0;
+    }
+    if fr_at(frags, f, ff_band_size()) >= 0 {
+        return 0;
+    }
+    if af_at(facts, kb, af_replaced()) == 1 {
+        return 0;
+    }
+    let inner: i32 = bx_at(boxes, kb, bf_inner());
+    let took: i32 = fr_at(frags, f, ff_block_size()) - (lu_clamp(bm_at(model, kb, bm_edges_block_start())) + lu_clamp(bm_at(model, kb, bm_edges_block_end())));
+    if (inner == it_flex()) || (inner == it_grid()) {
+        crate::port::cells_set(frags, (f * fr_stride()) + ff_break(), bl_end_only_token());
+        return 1;
+    }
+    if (inner != it_flow()) && (inner != it_flow_root()) {
+        return 0;
+    }
+    crate::port::cells_set(frags, (f * fr_stride()) + ff_break(), bl_end_token(boxes, lines, kb) + 1);
+    fr_consumed_set(frags, f, bl_size_carried(tokens, boxes, kb) + lu_max(0, took));
+    return 1;
 }
 pub(crate) fn bl_row_finished(tokens: &mut crate::port::Cells, kid: i32) -> i32 {
     // D1350: whether an item of a split row finished on an earlier page
