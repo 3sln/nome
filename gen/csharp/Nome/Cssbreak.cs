@@ -175,7 +175,8 @@ internal static class Cssbreak {
         // every position whatever tailoring its controls name.
         int ws = Port.CellsAt(controls, i * 3);
         int tailor = Port.CellsAt(controls, (i * 3) + 1);
-        int answer = Linebreak.LbBreakAtT(tailor, text, memo, i);
+        int uax = Linebreak.LbBreakAtT(tailor, text, memo, i);
+        int answer = Lines.LnAtomicBreak(text, i, uax);
         if (answer == 2) {
             return answer;
         }

@@ -324,6 +324,73 @@ func LnAsciiBreak(text *port.Cells, at int32, pre int32) int32 {
 	return linebreak.LbOpportunity()
 }
 
+func LnOpeningEdge(cp int32) int32 {
+	if (cp == 8291) || (cp == 8288) {
+		return 1
+	}
+	return 0
+}
+
+func LnClosingEdge(cp int32) int32 {
+	if (cp == 65279) || (cp == 8292) {
+		return 1
+	}
+	return 0
+}
+
+func LnAtomicBreak(text *port.Cells, at int32, answer int32) int32 {
+	textV := text.V
+	// `answer` (between `at` and `at + 1`), or an opportunity where
+	// one side is an atomic inline's object past its edge characters.
+	if answer != linebreak.LbNoBreak() {
+		return answer
+	}
+	var n int32 = int32(len(textV))
+	if (at < 0) || ((at + 1) >= n) {
+		return answer
+	}
+	var left int32 = textV[at]
+	var right int32 = textV[at+1]
+	var hit int32 = 0
+	// BEFORE: the run of inline-start edges from `at + 1` ends at an object.
+	if LnOpeningEdge(left) == 0 {
+		var j int32 = at + 1
+		for (j < n) && (LnOpeningEdge(textV[j]) == 1) {
+			j += 1
+		}
+		if j < n {
+			if textV[j] == 65532 {
+				hit = 1
+			}
+		}
+	}
+	// AFTER: the run of inline-end edges back from `at` starts after one.
+	if hit == 0 {
+		if LnClosingEdge(right) == 0 {
+			var j int32 = at
+			for (j >= 0) && (LnClosingEdge(textV[j]) == 1) {
+				j -= 1
+			}
+			if j >= 0 {
+				if textV[j] == 65532 {
+					hit = 1
+				}
+			}
+		}
+	}
+	if hit == 0 {
+		return answer
+	}
+	var rc int32 = linebreak.LbClass(right)
+	if (rc == linebreak.LbBk()) || ((rc == linebreak.LbCr()) || ((rc == linebreak.LbLf()) || (rc == linebreak.LbNl()))) {
+		return answer
+	}
+	if (rc == linebreak.LbZw()) || ((rc == linebreak.LbCm()) || (rc == linebreak.LbZwj())) {
+		return answer
+	}
+	return linebreak.LbOpportunity()
+}
+
 func LnIndex(text *port.Cells, buf *port.Cells, lx *port.Cells, tailor int32) int32 {
 	textV := text.V
 	// Builds `lx` for `text` shaped into `buf` under `tailor`; answers
@@ -378,7 +445,7 @@ func LnIndex(text *port.Cells, buf *port.Cells, lx *port.Cells, tailor int32) in
 				}
 				answer = linebreak.LbBreakAtT(tailor, text, lbmemo, at)
 			}
-			port.CellsPush(lx, answer)
+			port.CellsPush(lx, LnAtomicBreak(text, at, answer))
 		}
 		var cp int32 = textV[at]
 		if cp != 32 {
@@ -675,7 +742,8 @@ func lnRelaxedX(text *port.Cells, lx *port.Cells, tailor int32, at int32) int32 
 	if LnCssWraps(lx, at) == 0 {
 		return 0
 	}
-	return linebreak.LbBreakBetweenT(tailor, text, at)
+	var relaxed int32 = linebreak.LbBreakBetweenT(tailor, text, at)
+	return LnAtomicBreak(text, at, relaxed)
 }
 
 func LnBreakX(text *port.Cells, lx *port.Cells, tailor int32, at int32) int32 {
@@ -694,7 +762,8 @@ func LnBreakX(text *port.Cells, lx *port.Cells, tailor int32, at int32) int32 {
 			}
 		}
 	}
-	return linebreak.LbBreakBetweenT(tailor, text, at)
+	var plain int32 = linebreak.LbBreakBetweenT(tailor, text, at)
+	return LnAtomicBreak(text, at, plain)
 }
 
 func LnOwNormal() int32 {

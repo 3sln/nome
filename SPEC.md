@@ -3218,7 +3218,11 @@ are additions rather than rewrites.
   that is a block box paints as an inline-block (css-flexbox-1 5.4, css-grid-2
   9.5; D1531): atomically, in its container's content phase, after every
   in-flow block's background -- a block after a cut grid paints under its
-  items' overflow.
+  items' overflow. So does an inline-block, `inline-flex`, `inline-grid` or
+  `inline-table` (Appendix E 7.2.1.4.1, D1590): in its line, its own
+  background and border first, then its block descendants' backgrounds,
+  then its content; it was transparent to paint, and a block child's
+  background went under it to the enclosing context's step 4.
   ORDER-MODIFIED DOCUMENT ORDER (D1555, css-flexbox-1 5.4, css-grid-2
   8.5): a flex or grid container's items are laid out, fragmented and
   painted in ascending `order`, document order among equals. The box tree's
@@ -4468,7 +4472,17 @@ paragraphs have their placements (D1223), so every one is drawn once. Its margin
 box is its height on the line (CSS 2.1 §10.8.1) in an anonymous block too: the
 text pass walks the boxes in post-order wherever a box holds an atomic inline
 numbered before it (D1252), and an absolutely positioned box takes no room on
-its line. Its own paragraph's lines hang their inline boxes from its strut: a
+its line. Its advance along its line is its margin box's inline size and
+nothing else (D1589, CSS 2.1 §10.3.9): nought for an empty inline-block, a
+`width: 0` box or a zero-width picture, less than its width under a negative
+margin; its U+FFFC takes the font's advance only while that size is not yet
+known (an inline-block with content before its first shrink-to-fit). There is
+a soft wrap opportunity before and after it even beside a character that
+suppresses one under UAX #14 -- U+00A0, `(`, `.`, `"` -- placed outside the
+edges of any inline around it (D1590, css-text-3 §5.1) -- between it and a
+following space too, which only `break-spaces` (where spaces do not hang)
+can take; not before a hard break or a combining mark, and `white-space`
+still holds it. Its own paragraph's lines hang their inline boxes from its strut: a
 box's chain of inline ancestors (D935) stops at the first one that is not
 `display: inline`, so a form control's value -- a text box that is the
 control's own child -- is set on the control's line, not on that of an

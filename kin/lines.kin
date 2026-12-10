@@ -21,6 +21,7 @@
             [nome.port :refer [cells-len cells-at cells-push cells-drop cells-set]]
             [nome.linebreak :refer [lb-break-between lb-break-between-t lb-break-at-t lb-prepare
                                     lb-no-break lb-opportunity lb-mandatory
+                                    lb-class lb-bk lb-cr lb-lf lb-nl lb-zw lb-cm lb-zwj
                                     lb-sp lb-al lb-nu lb-ex lb-qu lb-pr lb-po
                                     lb-op lb-cp lb-cl lb-is lb-sy lb-hy lb-ba
                                     lb-tailor lb-tailor-strict lb-tailor-words
@@ -255,6 +256,64 @@
     (comment "LB31.")
     (return (lb-opportunity))))
 
+;; D1590: A SOFT WRAP OPPORTUNITY BEFORE AND AFTER EVERY ATOMIC INLINE (css-text-3
+;; 5.1: `for Web-compatibility there is a soft wrap opportunity before and after
+;; each replaced element or other atomic inline, even when adjacent to a
+;; character that would normally suppress them, including U+00A0 NO-BREAK
+;; SPACE`). UAX #14 gives U+FFFC (CB) its LB20 breaks only after LB12-LB19 have
+;; spoken, so `XX&nbsp;<img>`, `(<img>`, `<img>.` and `<img>"` kept the
+;; object glued to its neighbour, and an atomic inside an inline with an
+;; inline-start edge -- `X<span style="padding-left:5px"><img>` -- was glued to
+;; the X by the span's private edge characters (U+2063 U+2060, WJ: `nome.para`
+;; D1169), where Chrome breaks before the span. The opportunity is at the outer
+;; side of the run of edge characters next to the object (before its
+;; inline-start edges, after its inline-end edges), so an edge stays with what
+;; it bounds. Not added before a hard break (LB6) or a combining mark (LB9),
+;; and never over a mandatory answer. BEFORE A SPACE IT IS ADDED: where spaces
+;; hang (`normal`, `pre-wrap`, whose control keeps a preserved run whole) the
+;; line still takes the opportunity after them, but under `break-spaces` they
+;; do not hang and the line breaks between the object and its space, as Chrome
+;; does. Placeholders of floats and abspos boxes are U+FFFC too and get the
+;; same; they had LB20's already.
+(defn ^:pub ^I32 ln-opening-edge [^I32 cp]
+  (if (or (== cp 8291) (== cp 8288)) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 ln-closing-edge [^I32 cp]
+  (if (or (== cp 65279) (== cp 8292)) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 ln-atomic-break [^Cells text ^I32 at ^I32 answer]
+  (comment "`answer` (between `at` and `at + 1`), or an opportunity where")
+  (comment "one side is an atomic inline's object past its edge characters.")
+  (if (!= answer (lb-no-break)) (return answer))
+  (let [^I32 n (cells-len text)]
+    (if (or (< at 0) (>= (+ at 1) n)) (return answer))
+    (let [^I32 left (cells-at text at) ^I32 right (cells-at text (+ at 1))
+          ^:mut ^I32 hit 0]
+      (comment "BEFORE: the run of inline-start edges from `at + 1` ends at an object.")
+      (if (== (ln-opening-edge left) 0)
+        (let [^:mut ^I32 j (+ at 1)]
+          (while (and (< j n) (== (ln-opening-edge (cells-at text j)) 1))
+            (set j (+ j 1)))
+          (if (< j n)
+            (if (== (cells-at text j) 65532) (set hit 1)))))
+      (comment "AFTER: the run of inline-end edges back from `at` starts after one.")
+      (if (== hit 0)
+        (if (== (ln-closing-edge right) 0)
+          (let [^:mut ^I32 j at]
+            (while (and (>= j 0) (== (ln-closing-edge (cells-at text j)) 1))
+              (set j (- j 1)))
+            (if (>= j 0)
+              (if (== (cells-at text j) 65532) (set hit 1))))))
+      (if (== hit 0) (return answer))
+      (let [^I32 rc (lb-class right)]
+        (if (or (== rc (lb-bk)) (or (== rc (lb-cr)) (or (== rc (lb-lf)) (== rc (lb-nl)))))
+          (return answer))
+        (if (or (== rc (lb-zw)) (or (== rc (lb-cm)) (== rc (lb-zwj))))
+          (return answer)))
+      (return (lb-opportunity)))))
+
 (defn ^:pub ^I32 ln-index [^Cells text ^Cells buf ^:mut ^Cells lx
                            ^I32 tailor]
   (comment "Builds `lx` for `text` shaped into `buf` under `tailor`; answers")
@@ -298,7 +357,7 @@
                         (do (lb-prepare text lbmemo)
                             (set prepared 1)))
                       (set answer (lb-break-at-t tailor text lbmemo at))))
-                (cells-push lx answer)))
+                (cells-push lx (ln-atomic-break text at answer))))
             (let [^I32 cp (cells-at text at)]
               (if (!= cp 32)
                 (do (set pre (ln-ascii-class cp))
@@ -491,7 +550,8 @@
     (if (> idx 0) (return idx))
     (if (> (lb-break-between-t (cells-at lx 1) text at) 0) (return 0))
     (if (== (ln-css-wraps lx at) 0) (return 0))
-    (return (lb-break-between-t tailor text at))))
+    (let [^I32 relaxed (lb-break-between-t tailor text at)]
+      (return (ln-atomic-break text at relaxed)))))
 
 (defn ^:pub ^I32 ln-break-x [^Cells text ^Cells lx ^I32 tailor ^I32 at]
   (comment "`lb-break-between-t`, read from the index when it was built")
@@ -503,7 +563,8 @@
               (return (cells-at lx (+ (+ 3 (cells-at lx 0)) at))))
             (if (== (ln-relaxes (cells-at lx 1) tailor) 1)
               (return (ln-relaxed-x text lx tailor at)))))))
-  (return (lb-break-between-t tailor text at)))
+  (let [^I32 plain (lb-break-between-t tailor text at)]
+    (return (ln-atomic-break text at plain))))
 
 ;; ------------------------------------ overflow wrapping (D704)
 ;;

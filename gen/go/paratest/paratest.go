@@ -1443,12 +1443,33 @@ func TestAnObjectIsAsWideAsItsBox(t *testing.T) {
 	port.CellsPush(widths, 0)
 	port.CellsPush(widths, 0)
 	port.CellsPush(widths, 4000)
-	port.CellsPush(widths, 0)
+	port.CellsPush(widths, sizing.SzAuto())
 	shapeEvenly(buf, run, 10)
 	port.AssertEq(t, para.PaObjectWidths(run, buf, owner, widths), 1, "one object widened")
 	port.AssertEq(t, shape.ShAdvanceAt(buf, 2), 4000, "to its box's width")
 	port.AssertEq(t, shape.ShAdvanceAt(buf, 1), 10, "and the letters are as they were")
 	port.AssertEq(t, shape.ShAdvanceAt(buf, 4), 10, "and a box with no width keeps the font's")
+}
+
+func TestAnObjectOfNoWidthTakesNoRoom(t *testing.T) {
+	var run *port.Cells = port.NewCells()
+	var buf *port.Cells = port.NewCells()
+	var owner *port.Cells = port.NewCells()
+	var widths *port.Cells = port.NewCells()
+	pushLetters(run, 1)
+	port.CellsPush(run, para.PaObject())
+	port.CellsPush(run, para.PaObject())
+	port.CellsPush(owner, 0)
+	port.CellsPush(owner, 1)
+	port.CellsPush(owner, 2)
+	port.CellsPush(widths, sizing.SzAuto())
+	port.CellsPush(widths, 0)
+	port.CellsPush(widths, -640)
+	shapeEvenly(buf, run, 10)
+	port.AssertEq(t, para.PaObjectWidths(run, buf, owner, widths), 2, "both objects given their widths")
+	port.AssertEq(t, shape.ShAdvanceAt(buf, 1), 0, "an empty box takes no room")
+	port.AssertEq(t, shape.ShAdvanceAt(buf, 2), -640, "a negative margin box pulls back")
+	port.AssertEq(t, shape.ShAdvanceAt(buf, 0), 10, "and the letter is as it was")
 }
 
 func TestAnInlineFloatsPlaceholderHasNoAdvance(t *testing.T) {

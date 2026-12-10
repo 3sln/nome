@@ -1594,8 +1594,8 @@
 ;; AND THE OBJECT IS AS WIDE AS ITS BOX (D927): D701 said the shaper gives U+FFFC
 ;; its box's width and no host did, so an image on a line was as wide as the
 ;; font's `.notdef`. Box 2 owns the object and is 4000 wide; the letters keep the
-;; ten they were shaped with; and an object whose box has no width -- an
-;; inline-block, sized by its own layout -- is left as the font had it.
+;; ten they were shaped with; and an object whose box's width is not known yet
+;; (`auto`: an inline-block before its shrink-to-fit) is left as the font had it.
 (deftest test-an-object-is-as-wide-as-its-box
   (let [^Cells run (new-cells) ^Cells buf (new-cells) ^Cells owner (new-cells)
         ^Cells widths (new-cells)]
@@ -1606,12 +1606,30 @@
     (cells-push owner 1) (cells-push owner 1) (cells-push owner 2)
     (cells-push owner 1) (cells-push owner 3)
     (cells-push widths 0) (cells-push widths 0) (cells-push widths 4000)
-    (cells-push widths 0)
+    (cells-push widths (sz-auto))
     (shape-evenly buf run 10)
     (assert-eq (pa-object-widths run buf owner widths) 1 "one object widened")
     (assert-eq (sh-advance-at buf 2) 4000 "to its box's width")
     (assert-eq (sh-advance-at buf 1) 10 "and the letters are as they were")
     (assert-eq (sh-advance-at buf 4) 10 "and a box with no width keeps the font's")))
+
+;; AND A KNOWN WIDTH OF NOUGHT OR LESS IS THE ADVANCE TOO (D1589, CSS 2.1
+;; 10.3.9): an empty inline-block's margin box is nought, and one whose negative
+;; margin outweighs its width pulls what follows back. Both kept the font's
+;; advance (10 here), the empty one about 1em in a document (B25 leftovers (47)).
+(deftest test-an-object-of-no-width-takes-no-room
+  (let [^Cells run (new-cells) ^Cells buf (new-cells) ^Cells owner (new-cells)
+        ^Cells widths (new-cells)]
+    (push-letters run 1)
+    (cells-push run (pa-object))
+    (cells-push run (pa-object))
+    (cells-push owner 0) (cells-push owner 1) (cells-push owner 2)
+    (cells-push widths (sz-auto)) (cells-push widths 0) (cells-push widths -640)
+    (shape-evenly buf run 10)
+    (assert-eq (pa-object-widths run buf owner widths) 2 "both objects given their widths")
+    (assert-eq (sh-advance-at buf 1) 0 "an empty box takes no room")
+    (assert-eq (sh-advance-at buf 2) -640 "a negative margin box pulls back")
+    (assert-eq (sh-advance-at buf 0) 10 "and the letter is as it was")))
 
 ;; AND AN INLINE FLOAT'S PLACEHOLDER HAS NO ADVANCE (P3.13 inline floats S3),
 ;; NOR DOES AN ABSPOS BOX'S (P3.16): `pa-object-widths` gives box 2 -- a

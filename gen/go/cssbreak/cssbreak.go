@@ -196,7 +196,8 @@ func cbOpportunityM(text *port.Cells, controls *port.Cells, memo *port.Cells, i 
 	// every position whatever tailoring its controls name.
 	var ws int32 = controlsV[i*3]
 	var tailor int32 = controlsV[(i*3)+1]
-	var answer int32 = linebreak.LbBreakAtT(tailor, text, memo, i)
+	var uax int32 = linebreak.LbBreakAtT(tailor, text, memo, i)
+	var answer int32 = lines.LnAtomicBreak(text, i, uax)
 	if answer == 2 {
 		return answer
 	}

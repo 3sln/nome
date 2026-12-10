@@ -1330,6 +1330,24 @@ pub fn pf_paint_boxes(boxes: &mut crate::port::Cells, kids: &mut crate::port::Ce
                 floats = 0;
             }
         }
+        // D1590: AN INLINE-BLOCK IS ONE TOO (CSS 2.1 Appendix E step
+        // 7.2.1.4.1, `inline-block and inline-table elements`): an
+        // outer-inline box whose inner display is a formatting context
+        // of its own -- `flow-root`, `flex`, `grid`, `table` -- is
+        // painted atomically, its background first, then its own block
+        // descendants' backgrounds (step 4 of its pseudo context) and
+        // content. As `pa-inline` it was transparent: a block child's
+        // background went to the enclosing context's step 4, UNDER the
+        // inline-block's own, painted later in its line (B25 leftovers
+        // (48), pctib3: a 25px blue child of a 50px yellow inline-block
+        // not seen). Only an unpositioned one making no stacking context;
+        // the others already paint as their own unit (D1169).
+        if ((kind == pa_inline()) && (posed == 0)) && (bits == 0) {
+            let own: i32 = bx_at(boxes, b, bf_inner());
+            if ((own == it_flow_root()) || (own == it_table())) || ((own == it_flex()) || (own == it_grid())) {
+                kind = pa_inline_block();
+            }
+        }
         crate::port::cells_push(out, -1);
         crate::port::cells_push(out, kind);
         crate::port::cells_push(out, posed);

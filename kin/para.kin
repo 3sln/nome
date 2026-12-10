@@ -68,7 +68,7 @@
                                       bm-margin-inline-start bm-margin-inline-end
                                       bm-margin-block-start bm-margin-block-end
                                       bm-float bm-anchor-line]]
-            [nome.sizing :refer [sz-is-auto]]
+            [nome.sizing :refer [sz-auto sz-is-auto]]
             [nome.linebox :refer [zl-ignored zl-text zl-space zl-inline-box
                                   zl-in-flow zl-newline
                                   lb-stride lb-count lb-height lb-baseline
@@ -193,9 +193,15 @@
   (comment "first glyph takes its owner's; any further glyph of the same")
   (comment "cluster takes nothing, so the box is counted once. D701 said `the")
   (comment "shaper gives it the box's width` and no host did, so an image on a")
-  (comment "line was as wide as the font's `.notdef`. A box with no width here")
-  (comment "-- an inline-block, whose size is its own layout's -- is left as")
-  (comment "the font has it. Answers how many objects it widened.")
+  (comment "line was as wide as the font's `.notdef`. A box whose width is")
+  (comment "not known yet -- `auto` here (`sz-auto`): an inline-block before")
+  (comment "its first shrink-to-fit, or an owner that is no atomic -- is left")
+  (comment "as the font has it. ANY KNOWN WIDTH IS THE ADVANCE, NOUGHT AND")
+  (comment "NEGATIVE ONES TOO (D1589, CSS 2.1 10.3.9/10.8): an empty")
+  (comment "inline-block, a `width: 0` box or one whose negative margin eats")
+  (comment "its width advanced its line by the font's U+FFFC, about 1em,")
+  (comment "where the margin box gives nothing. Answers how many objects it")
+  (comment "widened.")
   (let [^I32 n (sh-buffer-len buf)
         ^:mut ^I32 i 0
         ^:mut ^I32 seen -1
@@ -208,11 +214,11 @@
               (sh-set-advance buf i 0))
             (if (== (cells-at text c) (pa-object))
               (let [^I32 box (cells-at owner c)
-                    ^:mut ^I32 w 0]
+                    ^:mut ^I32 w (sz-auto)]
                 (if (>= box 0)
                   (if (< box (cells-len widths))
                     (set w (cells-at widths box))))
-                (if (> w 0)
+                (if (== (sz-is-auto w) 0)
                   (if (== c seen)
                     (sh-set-advance buf i 0)
                     (do (sh-set-advance buf i w)

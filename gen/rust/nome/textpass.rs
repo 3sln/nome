@@ -2796,9 +2796,31 @@ pub(crate) fn tp_clamp_floats(facts: &mut crate::port::Cells, mut model: &mut cr
     }
     return 0;
 }
+pub(crate) fn tp_atomic_width(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, b: i32) -> i32 {
+    if pa_atomic_box(boxes, b) == 0 {
+        return sz_auto();
+    }
+    let mut size: i32 = bm_inline_of(model, b);
+    let mut ms: i32 = bm_at(model, b, bm_margin_inline_start());
+    let mut me: i32 = bm_at(model, b, bm_margin_inline_end());
+    if sz_is_auto(size) == 1 {
+        if bx_at(boxes, b, bf_count()) > 0 {
+            return sz_auto();
+        } else {
+            size = 0;
+        }
+    }
+    if sz_is_auto(ms) == 1 {
+        ms = 0;
+    }
+    if sz_is_auto(me) == 1 {
+        me = 0;
+    }
+    return (size + bm_at(model, b, bm_edges_inline_start())) + (bm_at(model, b, bm_edges_inline_end()) + (ms + me));
+}
 pub(crate) fn tp_object_width(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, owidths: &mut crate::port::Cells, b: i32) -> i32 {
     if (bm_ortho_mode(model, b) < 0) || (bx_at(boxes, b, bf_outer()) != ot_inline()) {
-        return pa_outer_inline(model, b);
+        return tp_atomic_width(boxes, model, b);
     }
     if bx_at(boxes, b, bf_count()) > 0 {
         return crate::port::cells_at(owidths, b);

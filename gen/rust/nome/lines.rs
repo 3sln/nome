@@ -308,6 +308,69 @@ pub fn ln_ascii_break(text: &mut crate::port::Cells, at: i32, pre: i32) -> i32 {
     // LB31.
     return lb_opportunity();
 }
+pub fn ln_opening_edge(cp: i32) -> i32 {
+    if (cp == 8291) || (cp == 8288) {
+        return 1;
+    }
+    return 0;
+}
+pub fn ln_closing_edge(cp: i32) -> i32 {
+    if (cp == 65279) || (cp == 8292) {
+        return 1;
+    }
+    return 0;
+}
+pub fn ln_atomic_break(text: &mut crate::port::Cells, at: i32, answer: i32) -> i32 {
+    // `answer` (between `at` and `at + 1`), or an opportunity where
+    // one side is an atomic inline's object past its edge characters.
+    if answer != lb_no_break() {
+        return answer;
+    }
+    let n: i32 = crate::port::cells_len(text);
+    if (at < 0) || ((at + 1) >= n) {
+        return answer;
+    }
+    let left: i32 = crate::port::cells_at(text, at);
+    let right: i32 = crate::port::cells_at(text, at + 1);
+    let mut hit: i32 = 0;
+    // BEFORE: the run of inline-start edges from `at + 1` ends at an object.
+    if ln_opening_edge(left) == 0 {
+        let mut j: i32 = at + 1;
+        while (j < n) && (ln_opening_edge(crate::port::cells_at(text, j)) == 1) {
+            j += 1;
+        }
+        if j < n {
+            if crate::port::cells_at(text, j) == 65532 {
+                hit = 1;
+            }
+        }
+    }
+    // AFTER: the run of inline-end edges back from `at` starts after one.
+    if hit == 0 {
+        if ln_closing_edge(right) == 0 {
+            let mut j: i32 = at;
+            while (j >= 0) && (ln_closing_edge(crate::port::cells_at(text, j)) == 1) {
+                j -= 1;
+            }
+            if j >= 0 {
+                if crate::port::cells_at(text, j) == 65532 {
+                    hit = 1;
+                }
+            }
+        }
+    }
+    if hit == 0 {
+        return answer;
+    }
+    let rc: i32 = lb_class(right);
+    if (rc == lb_bk()) || ((rc == lb_cr()) || ((rc == lb_lf()) || (rc == lb_nl()))) {
+        return answer;
+    }
+    if (rc == lb_zw()) || ((rc == lb_cm()) || (rc == lb_zwj())) {
+        return answer;
+    }
+    return lb_opportunity();
+}
 pub fn ln_index(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, mut lx: &mut crate::port::Cells, tailor: i32) -> i32 {
     // Builds `lx` for `text` shaped into `buf` under `tailor`; answers
     // 1, or 0 with `lx` empty when the buffer's clusters decrease or
@@ -361,7 +424,7 @@ pub fn ln_index(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, mut
                 }
                 answer = lb_break_at_t(tailor, text, lbmemo, at);
             }
-            crate::port::cells_push(lx, answer);
+            crate::port::cells_push(lx, ln_atomic_break(text, at, answer));
         }
         let cp: i32 = crate::port::cells_at(text, at);
         if cp != 32 {
@@ -623,7 +686,8 @@ pub(crate) fn ln_relaxed_x(text: &mut crate::port::Cells, lx: &mut crate::port::
     if ln_css_wraps(lx, at) == 0 {
         return 0;
     }
-    return lb_break_between_t(tailor, text, at);
+    let relaxed: i32 = lb_break_between_t(tailor, text, at);
+    return ln_atomic_break(text, at, relaxed);
 }
 pub fn ln_break_x(text: &mut crate::port::Cells, lx: &mut crate::port::Cells, tailor: i32, at: i32) -> i32 {
     // `lb-break-between-t`, read from the index when it was built
@@ -640,7 +704,8 @@ pub fn ln_break_x(text: &mut crate::port::Cells, lx: &mut crate::port::Cells, ta
             }
         }
     }
-    return lb_break_between_t(tailor, text, at);
+    let plain: i32 = lb_break_between_t(tailor, text, at);
+    return ln_atomic_break(text, at, plain);
 }
 pub fn ln_ow_normal() -> i32 {
     return 0;

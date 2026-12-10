@@ -179,7 +179,8 @@ pub(crate) fn cb_opportunity_m(text: &mut crate::port::Cells, controls: &mut cra
     // every position whatever tailoring its controls name.
     let ws: i32 = crate::port::cells_at(controls, i * 3);
     let tailor: i32 = crate::port::cells_at(controls, (i * 3) + 1);
-    let answer: i32 = lb_break_at_t(tailor, text, memo, i);
+    let uax: i32 = lb_break_at_t(tailor, text, memo, i);
+    let answer: i32 = ln_atomic_break(text, i, uax);
     if answer == 2 {
         return answer;
     }

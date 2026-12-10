@@ -1,0 +1,17 @@
+D1589, D1590 mutants -- mutate.py bakes one into kin, emits, pushes one remote `engine` snapshot each
+(kin/scripts/remote-gates engine), restores the kept sources and re-emits. Rows are the D1589/D1590 engine
+rows in kin/scripts/engine.go (21 at the first runs, 23 with the break-spaces rows, 30 with the paint rows).
+
+name                        what it does                                              run          result
+main                        kin/para, textpass, lines, cssbreak as at main 9faff636   48567722599  RED, 17 rows (every row but the 4 controls)
+m1-positive-only            pa-object-widths takes a width only above nought          48568264855  RED, 9 rows
+m2-empty-unknown            an empty atomic's auto width answers "not known"          48568782591  RED, 5 rows
+m3-no-margins               tp-atomic-width leaves out the inline margins             48569316466  RED, 6 rows
+m4-no-edge-run              no inline-start edge run before an object                 48569873039  RED, 1 row
+m5-no-after                 no opportunity after an object                            48570402861  RED, 3 rows
+m6-break-before-space       (first draft excluded spaces) allow one before a space    48570955115  SURVIVED -> local headless
+                            Chrome breaks there under `break-spaces` (d1); the exclusion was wrong and was dropped,
+                            two rows added (break-spaces RED at main, pre-wrap control)
+m7-no-break-before-space    the space exclusion put back                              48576851947  RED, 1 row
+m8-no-inline-block-kind     an inline-block stays `pa-inline` (paint, as at main)     48579275971  RED, 4 rows (every paint row but the 3 controls: RED at main)
+m9-no-flow-root             only flex/grid/table inners made `pa-inline-block`        48579827033  RED, 4 rows

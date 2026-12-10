@@ -1,0 +1,229 @@
+{
+ "baseline": "26dc1f3e11fe40830ad59ecccf1132b7b7a2bb3f",
+ "before": "26dc1f3e11fe40830ad59ecccf1132b7b7a2bb3f",
+ "after": "ebe9b6e11e413131881190c283148f4fb7040b31",
+ "hosts": [
+  "go",
+  "rust",
+  "java",
+  "csharp"
+ ],
+ "shards": {
+  "0": {
+   "file": "inventory-0.json",
+   "inputs": 58,
+   "identical": 58
+  },
+  "1": {
+   "file": "inventory-1.json",
+   "inputs": 58,
+   "identical": 58
+  },
+  "2": {
+   "file": "inventory-2.json",
+   "inputs": 58,
+   "identical": 58
+  },
+  "3": {
+   "file": "inventory-3.json",
+   "inputs": 58,
+   "identical": 58
+  },
+  "4": {
+   "file": "inventory-4.json",
+   "inputs": 58,
+   "identical": 58
+  },
+  "5": {
+   "file": "inventory-5.json",
+   "inputs": 58,
+   "identical": 58
+  },
+  "6": {
+   "file": "inventory-6.json",
+   "inputs": 58,
+   "identical": 58
+  },
+  "7": {
+   "file": "inventory-7.json",
+   "inputs": 58,
+   "identical": 58
+  },
+  "8": {
+   "file": "inventory-8.json",
+   "inputs": 58,
+   "identical": 57
+  },
+  "9": {
+   "file": "inventory-9.json",
+   "inputs": 57,
+   "identical": 56
+  },
+  "10": {
+   "file": "inventory-10.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "11": {
+   "file": "inventory-11.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "12": {
+   "file": "inventory-12.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "13": {
+   "file": "inventory-13.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "14": {
+   "file": "inventory-14.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "15": {
+   "file": "inventory-15.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "16": {
+   "file": "inventory-16.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "17": {
+   "file": "inventory-17.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "18": {
+   "file": "inventory-18.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "19": {
+   "file": "inventory-19.json",
+   "inputs": 57,
+   "identical": 56
+  },
+  "20": {
+   "file": "inventory-20.json",
+   "inputs": 57,
+   "identical": 56
+  },
+  "21": {
+   "file": "inventory-21.json",
+   "inputs": 57,
+   "identical": 56
+  },
+  "22": {
+   "file": "inventory-22.json",
+   "inputs": 57,
+   "identical": 56
+  },
+  "23": {
+   "file": "inventory-23.json",
+   "inputs": 57,
+   "identical": 55
+  },
+  "24": {
+   "file": "inventory-24.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "25": {
+   "file": "inventory-25.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "26": {
+   "file": "inventory-26.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "27": {
+   "file": "inventory-27.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "28": {
+   "file": "inventory-28.json",
+   "inputs": 57,
+   "identical": 56
+  },
+  "29": {
+   "file": "inventory-29.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "30": {
+   "file": "inventory-30.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "31": {
+   "file": "inventory-31.json",
+   "inputs": 57,
+   "identical": 57
+  }
+ },
+ "inputs": 1833,
+ "renders": 14664,
+ "identical": 1824,
+ "hosts_agree": true,
+ "changed": {
+  "test/chromediff/report-figures.html": {
+   "before": "37422d3d5fdbbd087c519eb9dcfe2f3ec9ff2b45d2260499ea935ba40713895b",
+   "after": "979984054e54fa984ff33ca4eacf628faee3c8c138720d95869f391bb082523f",
+   "hosts_agree": true
+  },
+  "test/counters/css-counter-styles-3.html": {
+   "before": "2025406da7f925205158de476bca3fd7a74c24199d59be0fefc1bcbc8b2e3837",
+   "after": "ee06560064fab230d470e76e65309c31529dad55c74a13d3f3de2782f6c9e98b",
+   "hosts_agree": true
+  },
+  "test/driver/identity/doc.html": {
+   "before": "e6f02728b297e64026d57171aff9872e259eaefa6c5bd946eb88cc76ef243008",
+   "after": "9edc95e44d4f0c4d2f8bf12313792b09e2f02da958fac90912ef54566f93b88e",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-ignored-cases-ruby-containing-block-001-ref.html": {
+   "before": "4059db972f5fec926238859e4d52b75ab8e36aca5638261afccd8d25299b3045",
+   "after": "75f3ca934d1ec6079d1f336d1a0e12b685027de81030a5a3e661843e7643d3ba",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-ignored-cases-ruby-containing-block-001.html": {
+   "before": "4059db972f5fec926238859e4d52b75ab8e36aca5638261afccd8d25299b3045",
+   "after": "75f3ca934d1ec6079d1f336d1a0e12b685027de81030a5a3e661843e7643d3ba",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-ignored-cases-ruby-stacking-and-clipping-001-ref.html": {
+   "before": "c3413355b3d22b303c6b18e811d0fc8b2cfe35fcfcb46ae1a0bc5476266b734f",
+   "after": "97bdac25fa6fdb92fb419366698f8409ac6b473d40cf9d068fd7494fed78b47e",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-ignored-cases-ruby-stacking-and-clipping-001.html": {
+   "before": "5558c59c30d067e842e45fa55ac7be536a49021b2ba26bd6a5ebe4a020641304",
+   "after": "955cff477b11538ab82c07f525c64c42449b337c739104e1b23244e1cb61316b",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-multicol/multicol-span-all-004-ref.html": {
+   "before": "1225f17d49c2ffaf5c7736bd5233f6c54564e45735455dbcf3d8be051adc0627",
+   "after": "cefbfa0ac76f6ea4215bba12edfc913cb784e504bb8aca1c9cfb609ca8a937d5",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-multicol/multicol-span-all-004.html": {
+   "before": "1225f17d49c2ffaf5c7736bd5233f6c54564e45735455dbcf3d8be051adc0627",
+   "after": "cefbfa0ac76f6ea4215bba12edfc913cb784e504bb8aca1c9cfb609ca8a937d5",
+   "hosts_agree": true
+  }
+ },
+ "disagree": {},
+ "expect_after_identical": false,
+ "unbalanced": {},
+ "verdict": "PASS",
+ "reasons": []
+}

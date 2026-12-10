@@ -1407,12 +1407,33 @@ public static class Paratest {
         Port.CellsPush(widths, 0);
         Port.CellsPush(widths, 0);
         Port.CellsPush(widths, 4000);
-        Port.CellsPush(widths, 0);
+        Port.CellsPush(widths, Sizing.SzAuto());
         ShapeEvenly(buf, run, 10);
         Port.AssertEq(Para.PaObjectWidths(run, buf, owner, widths), 1, "one object widened");
         Port.AssertEq(Shape.ShAdvanceAt(buf, 2), 4000, "to its box's width");
         Port.AssertEq(Shape.ShAdvanceAt(buf, 1), 10, "and the letters are as they were");
         Port.AssertEq(Shape.ShAdvanceAt(buf, 4), 10, "and a box with no width keeps the font's");
+    }
+    [Xunit.Fact]
+    public static void TestAnObjectOfNoWidthTakesNoRoom() {
+        Port.Cells run = Port.NewCells();
+        Port.Cells buf = Port.NewCells();
+        Port.Cells owner = Port.NewCells();
+        Port.Cells widths = Port.NewCells();
+        PushLetters(run, 1);
+        Port.CellsPush(run, Para.PaObject());
+        Port.CellsPush(run, Para.PaObject());
+        Port.CellsPush(owner, 0);
+        Port.CellsPush(owner, 1);
+        Port.CellsPush(owner, 2);
+        Port.CellsPush(widths, Sizing.SzAuto());
+        Port.CellsPush(widths, 0);
+        Port.CellsPush(widths, -640);
+        ShapeEvenly(buf, run, 10);
+        Port.AssertEq(Para.PaObjectWidths(run, buf, owner, widths), 2, "both objects given their widths");
+        Port.AssertEq(Shape.ShAdvanceAt(buf, 1), 0, "an empty box takes no room");
+        Port.AssertEq(Shape.ShAdvanceAt(buf, 2), -640, "a negative margin box pulls back");
+        Port.AssertEq(Shape.ShAdvanceAt(buf, 0), 10, "and the letter is as it was");
     }
     [Xunit.Fact]
     public static void TestAnInlineFloatsPlaceholderHasNoAdvance() {

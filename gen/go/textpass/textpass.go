@@ -2976,10 +2976,33 @@ func tpClampFloats(facts *port.Cells, model *port.Cells, cps *port.Cells, owner 
 	return 0
 }
 
+func tpAtomicWidth(boxes *port.Cells, model *port.Cells, b int32) int32 {
+	if para.PaAtomicBox(boxes, b) == 0 {
+		return sizing.SzAuto()
+	}
+	var size int32 = blocklayout.BmInlineOf(model, b)
+	var ms int32 = blocklayout.BmAt(model, b, blocklayout.BmMarginInlineStart())
+	var me int32 = blocklayout.BmAt(model, b, blocklayout.BmMarginInlineEnd())
+	if sizing.SzIsAuto(size) == 1 {
+		if boxtree.BxAt(boxes, b, boxtree.BfCount()) > 0 {
+			return sizing.SzAuto()
+		} else {
+			size = 0
+		}
+	}
+	if sizing.SzIsAuto(ms) == 1 {
+		ms = 0
+	}
+	if sizing.SzIsAuto(me) == 1 {
+		me = 0
+	}
+	return (size + blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineStart())) + (blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineEnd()) + (ms + me))
+}
+
 func tpObjectWidth(boxes *port.Cells, model *port.Cells, owidths *port.Cells, b int32) int32 {
 	owidthsV := owidths.V
 	if (blocklayout.BmOrthoMode(model, b) < 0) || (boxtree.BxAt(boxes, b, boxtree.BfOuter()) != display.OtInline()) {
-		return para.PaOuterInline(model, b)
+		return tpAtomicWidth(boxes, model, b)
 	}
 	if boxtree.BxAt(boxes, b, boxtree.BfCount()) > 0 {
 		return owidthsV[b]

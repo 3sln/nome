@@ -65,7 +65,7 @@
                                 pa-tr-isolation pa-tr-blend pa-tr-position
                                 pa-as-positioned pa-as-z pa-as-z-auto]]
             [nome.stacking :refer [sk-any sk-context]]
-            [nome.display :refer [ot-inline ot-block it-flow it-flex it-grid]]
+            [nome.display :refer [ot-inline ot-block it-flow it-flex it-grid it-flow-root it-table]]
             [nome.objectfit :refer [of-fill of-contain of-cover of-none
                                     of-scale-down]]
             [nome.lu :refer [lu-from-px]]
@@ -1157,6 +1157,23 @@
                           (set kind (pa-inline-block))
                           (set kind (pa-atomic-replaced)))
                         (set floats 0))))))
+            (comment "D1590: AN INLINE-BLOCK IS ONE TOO (CSS 2.1 Appendix E step")
+            (comment "7.2.1.4.1, `inline-block and inline-table elements`): an")
+            (comment "outer-inline box whose inner display is a formatting context")
+            (comment "of its own -- `flow-root`, `flex`, `grid`, `table` -- is")
+            (comment "painted atomically, its background first, then its own block")
+            (comment "descendants' backgrounds (step 4 of its pseudo context) and")
+            (comment "content. As `pa-inline` it was transparent: a block child's")
+            (comment "background went to the enclosing context's step 4, UNDER the")
+            (comment "inline-block's own, painted later in its line (B25 leftovers")
+            (comment "(48), pctib3: a 25px blue child of a 50px yellow inline-block")
+            (comment "not seen). Only an unpositioned one making no stacking context;")
+            (comment "the others already paint as their own unit (D1169).")
+            (if (and (and (== kind (pa-inline)) (== posed 0)) (== bits 0))
+              (let [^I32 own (bx-at boxes b (bf-inner))]
+                (if (or (or (== own (it-flow-root)) (== own (it-table)))
+                        (or (== own (it-flex)) (== own (it-grid))))
+                  (set kind (pa-inline-block)))))
             (cells-push out -1)
             (cells-push out kind)
             (cells-push out posed)

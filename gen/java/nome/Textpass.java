@@ -2740,9 +2740,31 @@ final class Textpass {
         }
         return 0;
     }
+    public static int tpAtomicWidth(Port.Cells boxes, Port.Cells model, int b) {
+        if (Para.paAtomicBox(boxes, b) == 0) {
+            return Sizing.szAuto();
+        }
+        int size = Blocklayout.bmInlineOf(model, b);
+        int ms = Blocklayout.bmAt(model, b, Blocklayout.bmMarginInlineStart());
+        int me = Blocklayout.bmAt(model, b, Blocklayout.bmMarginInlineEnd());
+        if (Sizing.szIsAuto(size) == 1) {
+            if (Boxtree.bxAt(boxes, b, Boxtree.bfCount()) > 0) {
+                return Sizing.szAuto();
+            } else {
+                size = 0;
+            }
+        }
+        if (Sizing.szIsAuto(ms) == 1) {
+            ms = 0;
+        }
+        if (Sizing.szIsAuto(me) == 1) {
+            me = 0;
+        }
+        return (size + Blocklayout.bmAt(model, b, Blocklayout.bmEdgesInlineStart())) + (Blocklayout.bmAt(model, b, Blocklayout.bmEdgesInlineEnd()) + (ms + me));
+    }
     public static int tpObjectWidth(Port.Cells boxes, Port.Cells model, Port.Cells owidths, int b) {
         if ((Blocklayout.bmOrthoMode(model, b) < 0) || (Boxtree.bxAt(boxes, b, Boxtree.bfOuter()) != Display.otInline())) {
-            return Para.paOuterInline(model, b);
+            return tpAtomicWidth(boxes, model, b);
         }
         if (Boxtree.bxAt(boxes, b, Boxtree.bfCount()) > 0) {
             return Port.cellsAt(owidths, b);

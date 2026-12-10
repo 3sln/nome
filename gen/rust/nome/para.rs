@@ -130,9 +130,15 @@ pub fn pa_object_widths(text: &mut crate::port::Cells, mut buf: &mut crate::port
     // first glyph takes its owner's; any further glyph of the same
     // cluster takes nothing, so the box is counted once. D701 said `the
     // shaper gives it the box's width` and no host did, so an image on a
-    // line was as wide as the font's `.notdef`. A box with no width here
-    // -- an inline-block, whose size is its own layout's -- is left as
-    // the font has it. Answers how many objects it widened.
+    // line was as wide as the font's `.notdef`. A box whose width is
+    // not known yet -- `auto` here (`sz-auto`): an inline-block before
+    // its first shrink-to-fit, or an owner that is no atomic -- is left
+    // as the font has it. ANY KNOWN WIDTH IS THE ADVANCE, NOUGHT AND
+    // NEGATIVE ONES TOO (D1589, CSS 2.1 10.3.9/10.8): an empty
+    // inline-block, a `width: 0` box or one whose negative margin eats
+    // its width advanced its line by the font's U+FFFC, about 1em,
+    // where the margin box gives nothing. Answers how many objects it
+    // widened.
     let n: i32 = sh_buffer_len(buf);
     let mut i: i32 = 0;
     let mut seen: i32 = -1;
@@ -146,13 +152,13 @@ pub fn pa_object_widths(text: &mut crate::port::Cells, mut buf: &mut crate::port
         }
         if crate::port::cells_at(text, c) == pa_object() {
             let r#box: i32 = crate::port::cells_at(owner, c);
-            let mut w: i32 = 0;
+            let mut w: i32 = sz_auto();
             if r#box >= 0 {
                 if r#box < crate::port::cells_len(widths) {
                     w = crate::port::cells_at(widths, r#box);
                 }
             }
-            if w > 0 {
+            if sz_is_auto(w) == 0 {
                 if c == seen {
                     sh_set_advance(buf, i, 0);
                 } else {

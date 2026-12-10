@@ -10,7 +10,7 @@
             [nome.para :refer [pa-owner-el]]
             [nome.wspace :refer [ws-normal ws-pre-wrap ws-break-spaces ws-wraps ws-spacing ws-other-separator]]
             [nome.linebreak :refer [lb-tailor lb-break-at-t lb-prepare lb-tailor-strict lb-anywhere]]
-            [nome.lines :refer [ln-css-marker ln-css-no-wrap]]
+            [nome.lines :refer [ln-css-marker ln-css-no-wrap ln-atomic-break]]
             [kin.lang :refer [defn return let set while if do comment and or + - * < > <= >= == !=]]))
 
 (defn ^:pub ^I32 cb-common-el [^Cells nodes ^I32 a ^I32 b ^I32 fallback]
@@ -124,7 +124,8 @@
   (comment "every position whatever tailoring its controls name.")
   (let [^I32 ws (cells-at controls (* i 3))
         ^I32 tailor (cells-at controls (+ (* i 3) 1))
-        ^I32 answer (lb-break-at-t tailor text memo i)]
+        ^I32 uax (lb-break-at-t tailor text memo i)
+        ^I32 answer (ln-atomic-break text i uax)]
     (if (== answer 2) (return answer))
     (if (== (ws-wraps wrap-ws) 0) (return 0))
     (let [^I32 cp (cells-at text i) ^I32 next (cells-at text (+ i 1))]

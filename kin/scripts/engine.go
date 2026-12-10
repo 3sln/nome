@@ -4189,6 +4189,73 @@ func main() {
         check("D1586 inline flex container: its empty first item's bottom edge is its baseline",orth(`X<span style="display:inline-flex;width:30px;height:60px;background:blue"><span style="width:10px;height:15px"></span></span>`),"p0 [1280,64,1920,3840]")
         check("D1586 inline flex container: whatever items follow it",orth(`X<span style="display:inline-flex;width:30px;height:60px;background:blue"><span style="width:10px;height:15px"></span><span>X</span></span>`),"p0 [1280,64,1920,3840]")
         check("D1586 inline flex container: (control) a first item with a line keeps its baseline",orth(`X<span style="display:inline-flex;width:30px;height:60px;background:blue"><span>X</span></span>`),"p0 [1280,0,1920,3840]")
+        // D1589 (B25 leftovers (47)): AN ATOMIC INLINE ADVANCES ITS LINE BY ITS
+        // MARGIN BOX ONLY (CSS 2.1 10.3.9, 10.8): its U+FFFC took the font's
+        // advance (20px in Ahem) wherever that width was nought -- an empty
+        // inline-block, `width: 0`, a negative margin eating the width -- and an
+        // empty one's padding and margins were never read. A 10px blue marker
+        // after it, top-aligned, shows the advance; each row is local headless
+        // Chrome's (docs/research/data/d1589/chrome.txt).
+        mk:=`<i style="display:inline-block;width:10px;height:10px;background:blue;vertical-align:top"></i>`
+        check("D1589 atomic advance: an empty inline-block takes no room",orth(`X<span></span>`+mk),"p0 [1280,0,640,640]")
+        check("D1589 atomic advance: a width:0 one takes none",orth(`X<span style="width:0"></span>`+mk),"p0 [1280,0,640,640]")
+        check("D1589 atomic advance: an empty one takes its padding",orth(`X<span style="padding:0 5px"></span>`+mk),"p0 [1920,0,640,640]")
+        check("D1589 atomic advance: an empty one takes its margins",orth(`X<span style="padding-left:4px;margin-left:3px"></span>`+mk),"p0 [1728,0,640,640]")
+        check("D1589 atomic advance: empty inline-flex, inline-grid and inline-table take none",orth(`X<span style="display:inline-flex;width:0"></span><span style="display:inline-grid"></span><span style="display:inline-table"></span>`+mk),"p0 [1280,0,640,640]")
+        check("D1589 atomic advance: a negative margin pulls what follows back",orth(`X<span style="width:0;margin-right:-10px"></span>`+mk),"p0 [640,0,640,640]")
+        check("D1589 atomic advance: a width:0 image takes none",orth(`X<img style="width:0;height:10px">`+mk),"p0 [1280,0,640,640]")
+        check("D1589 atomic advance: a width:0 one with content takes none",orth(`X<span style="width:0">XX</span>`+mk),"p0 [1280,0,640,640]")
+        check("D1589 atomic advance: a width:0 text input takes none",orth(`X<input style="width:0;padding:0;border:0">`+mk),"p0 [1280,0,640,640]")
+        check("D1589 atomic advance: an empty one does not push a word to the next line",orth(`<div style="width:40px">XX<span style="width:0"></span>XX`+mk+`</div>`),"p0 [0,2560,640,640]")
+        check("D1589 atomic advance: an empty one on a vertical line takes none",orth(`<div style="writing-mode:vertical-rl;height:200px">X<span></span>`+mk+`</div>`),"p0 [640,1280,640,640]")
+        check("D1589 atomic advance: (control) a negative margin short of its width, as before",orth(`X<span style="width:30px;margin-right:-20px"></span>`+mk),"p0 [1920,0,640,640]")
+        check("D1589 atomic advance: (control) a percentage width, as before",orth(`X<span style="width:20%"></span>`+mk),"p0 [6400,0,640,640]")
+        // D1590: A SOFT WRAP OPPORTUNITY BEFORE AND AFTER EVERY ATOMIC INLINE
+        // (css-text-3 5.1), even beside a character that suppresses one under
+        // UAX #14 (NBSP, `(`, `.`, `)`, `"`), and outside an inline's edges
+        // around it. Blue 10px boxes on the baseline (6px down a 20px line);
+        // each row is local headless Chrome's.
+        bb:=`<b style="display:inline-block;width:10px;height:10px;background:blue"></b>`
+        check("D1590 atomic break: before one after a no-break space",orth(`<div style="width:50px">XX&nbsp;`+bb+`&nbsp;XX</div>`),"p0 [0,1664,640,640]")
+        check("D1590 atomic break: after an opening bracket",orth(`<div style="width:50px">XX(`+bb+`)XX</div>`),"p0 [0,1664,640,640]")
+        check("D1590 atomic break: before an inline's start padding around it",orth(`<div style="width:50px">XX<span style="padding-left:5px;display:inline">`+bb+`</span>XX</div>`),"p0 [320,1664,640,640]")
+        check("D1590 atomic break: before a full stop after it",orth(`<div style="width:25px">`+bb+`.`+bb+`</div>`),"p0 [0,384,640,640 0,2944,640,640]")
+        check("D1590 atomic break: before a no-break space after it",orth(`<div style="width:25px">`+bb+`&nbsp;X`+bb+`</div>`),"p0 [0,384,640,640 0,2944,640,640]")
+        check("D1590 atomic break: after an inline's end padding around it",orth(`<div style="width:25px"><span style="padding-right:5px;display:inline">`+bb+`</span>X`+bb+`</div>`),"p0 [0,384,640,640 0,2944,640,640]")
+        check("D1590 atomic break: between it and a break-spaces space after it",orth(`<div style="width:25px;white-space:break-spaces">`+bb+` `+bb+`</div>`),"p0 [0,384,640,640 0,2944,640,640]")
+        check("D1590 atomic break: (control) a pre-wrap space after it hangs on its line",orth(`<div style="width:25px;white-space:pre-wrap">`+bb+` `+bb+`</div>`),"p0 [0,384,640,640 0,1664,640,640]")
+        check("D1590 atomic break: (control) nowrap still holds the line",orth(`<div style="width:50px;white-space:nowrap">XX`+bb+`XX`+bb+`</div>`),"p0 [2560,384,640,640 5760,384,640,640]")
+        check("D1590 atomic break: (control) an empty inline's edge before it stays on its line",orth(`<div style="width:50px">XX<span style="padding-left:5px;display:inline"></span>`+bb+`XX</div>`),"p0 [0,1664,640,640]")
+        // D1590 (B25 leftovers (48), D1588's pctib3): AN INLINE-BLOCK IS
+        // PAINTED ATOMICALLY (CSS 2.1 Appendix E 7.2.1.4.1): its own
+        // background, then its block descendants' backgrounds, then its
+        // content. It was transparent to paint, so a block child's
+        // background went to the enclosing context's step 4 and the
+        // inline-block's own, painted in its line, covered it. Each row is the
+        // blue (B) and yellow (Y) fills in paint order, in LU; local headless
+        // Chrome shows the blue child over the yellow box in every case.
+        paints:=func(body string) string {
+            d:=mustNome(g.Expand(`<!doctype html><style>@font-face{font-family:Ahem;src:url(wpt/fonts/Ahem.ttf)}body{margin:0;font:20px/1 Ahem;color:transparent}</style>`+body));mustNome(d.Resolve(g))
+            pr:=mustNome(g.Project(d,nomeapi.Medium{Inline:25600,FirstRoom:25600,NextRoom:25600,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}))
+            t:=port.NewCells();pr.DisplayList(g,d,0,t);var out []string
+            for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
+                if displaylist.DlOp(t,a)!=displaylist.DlFill() {continue}
+                c:=displaylist.DlFillColour(t,a);k:=""
+                if c==-16776961 {k="B"};if c==-256 {k="Y"};if k=="" {continue}
+                q:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,q+2),port.CellsAt(t,q+3);x1,y1:=x0,y0
+                for m:=int32(1);m<4;m++ {x,y:=port.CellsAt(t,q+2+m*2),port.CellsAt(t,q+3+m*2);if x<x0 {x0=x};if y<y0 {y0=y};if x>x1 {x1=x};if y>y1 {y1=y}}
+                out=append(out,fmt.Sprint(k,x0,",",y0,",",x1-x0,",",y1-y0))
+            }
+            return strings.Join(out," ")
+        }
+        yb:=`display:inline-block;width:40px;height:50px;background:yellow;vertical-align:top`
+        check("D1590 inline-block paint: its block child's background over its own",paints(`<span style="`+yb+`"><div style="height:25px;background:blue"></div></span>`),"Y0,0,2560,3200 B0,0,2560,1600")
+        check("D1590 inline-block paint: and with text in the child",paints(`<span style="`+yb+`"><div style="height:25px;background:blue">X</div></span>`),"Y0,0,2560,3200 B0,0,2560,1600")
+        check("D1590 inline-block paint: a grandchild block's too",paints(`<span style="`+yb+`"><div><div style="height:25px;background:blue"></div></div></span>`),"Y0,0,2560,3200 B0,0,2560,1600")
+        check("D1590 inline-block paint: an inline-table's cell's",paints(`<span style="display:inline-table;width:40px;height:50px;background:yellow;vertical-align:top"><span style="display:table-cell;height:25px"><div style="height:25px;background:blue"></div></span></span>`),"Y0,0,2560,3200 B0,0,2560,1600")
+        check("D1590 inline-block paint: (control) a relatively positioned child, as before",paints(`<span style="`+yb+`"><div style="height:25px;background:blue;position:relative"></div></span>`),"Y0,0,2560,3200 B0,0,2560,1600")
+        check("D1590 inline-block paint: (control) a nested inline-block, as before",paints(`<span style="`+yb+`"><span style="display:inline-block;width:20px;height:25px;background:blue"></span></span>`),"Y0,0,2560,3200 B0,0,1280,1600")
+        check("D1590 inline-block paint: (control) a later block's background stays under it",paints(`<span style="`+yb+`"></span><div style="height:60px;margin-top:-60px;background:blue"></div>`),"B0,-640,25600,3840 Y0,0,2560,3200")
     }
     {
         e:=mustNome(nomeapi.New(nomeapi.NewConfig()))
@@ -8498,8 +8565,12 @@ func main() {
 	runningNote := footGeometry(`@page{margin-top:20px;@top-left{content:element(h)}}.h{position:running(h)}`, `<div class=h>H<span class=note>N</span></div><p>A<span class=note>M</span></p>`,6400,6400)
 	check("D1419 footnote contexts: a note in a running element stays visible in its copy",runningNote["n-count"]+" "+runningNote["ones"]+" "+runningNote["twos"],"1 2 0")
 	// A call inside an atomic inline is on the line the atomic sits on.
+	// D1590: its body is painted with the inline-block's atomic unit (CSS 2.1
+	// Appendix E 7.2.1.4.1), after the paragraph's own note, as the nested
+	// case below already was inside a flex item (D1532); the two bodies do
+	// not overlap, so only their order in the display list moved.
 	atomicNote := footGeometry(``, `<p>A<span style="display:inline-block">B<span class=note>N</span></span>C<span class=note>M</span></p><div class=tail></div>`,6400,6400)
-	check("D1419 footnote contexts: a call inside an inline-block makes a note",atomicNote["notes"]+" "+atomicNote["tail"]+" "+atomicNote["ones"]+" "+atomicNote["twos"],"0:0,3840,12800,1280 0:0,5120,12800,1280 0:0,1280,12800,1280 2 2")
+	check("D1419 footnote contexts: a call inside an inline-block makes a note",atomicNote["notes"]+" "+atomicNote["tail"]+" "+atomicNote["ones"]+" "+atomicNote["twos"],"0:0,5120,12800,1280 0:0,3840,12800,1280 0:0,1280,12800,1280 2 2")
 	atomicNested := footGeometry(``, `<p>A<span style="display:inline-flex"><span style="display:inline-block">B<span class=note>N</span></span></span>C<span class=note>M</span></p>`,6400,6400)
 	check("D1419 footnote contexts: nested atomics take the outermost one's line",atomicNested["pages"]+" "+atomicNested["notes"],"1 0:0,5120,12800,1280 0:0,3840,12800,1280")
 	atomicLine := footGeometry(`.note{footnote-policy:line}`, `<div style="height:70px"></div><p>A<span style="display:inline-block">B<span class=note>N</span></span></p>`,6400,6400)

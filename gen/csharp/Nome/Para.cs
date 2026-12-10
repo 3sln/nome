@@ -113,9 +113,15 @@ internal static class Para {
         // first glyph takes its owner's; any further glyph of the same
         // cluster takes nothing, so the box is counted once. D701 said `the
         // shaper gives it the box's width` and no host did, so an image on a
-        // line was as wide as the font's `.notdef`. A box with no width here
-        // -- an inline-block, whose size is its own layout's -- is left as
-        // the font has it. Answers how many objects it widened.
+        // line was as wide as the font's `.notdef`. A box whose width is
+        // not known yet -- `auto` here (`sz-auto`): an inline-block before
+        // its first shrink-to-fit, or an owner that is no atomic -- is left
+        // as the font has it. ANY KNOWN WIDTH IS THE ADVANCE, NOUGHT AND
+        // NEGATIVE ONES TOO (D1589, CSS 2.1 10.3.9/10.8): an empty
+        // inline-block, a `width: 0` box or one whose negative margin eats
+        // its width advanced its line by the font's U+FFFC, about 1em,
+        // where the margin box gives nothing. Answers how many objects it
+        // widened.
         int n = Shape.ShBufferLen(buf);
         int i = 0;
         int seen = -1;
@@ -129,13 +135,13 @@ internal static class Para {
             }
             if (Port.CellsAt(text, c) == PaObject()) {
                 int box = Port.CellsAt(owner, c);
-                int w = 0;
+                int w = Sizing.SzAuto();
                 if (box >= 0) {
                     if (box < Port.CellsLen(widths)) {
                         w = Port.CellsAt(widths, box);
                     }
                 }
-                if (w > 0) {
+                if (Sizing.SzIsAuto(w) == 0) {
                     if (c == seen) {
                         Shape.ShSetAdvance(buf, i, 0);
                     } else {

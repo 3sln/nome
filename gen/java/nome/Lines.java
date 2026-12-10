@@ -302,6 +302,69 @@ final class Lines {
         // LB31.
         return Linebreak.lbOpportunity();
     }
+    public static int lnOpeningEdge(int cp) {
+        if ((cp == 8291) || (cp == 8288)) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int lnClosingEdge(int cp) {
+        if ((cp == 65279) || (cp == 8292)) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int lnAtomicBreak(Port.Cells text, int at, int answer) {
+        // `answer` (between `at` and `at + 1`), or an opportunity where
+        // one side is an atomic inline's object past its edge characters.
+        if (answer != Linebreak.lbNoBreak()) {
+            return answer;
+        }
+        int n = Port.cellsLen(text);
+        if ((at < 0) || ((at + 1) >= n)) {
+            return answer;
+        }
+        int left = Port.cellsAt(text, at);
+        int right = Port.cellsAt(text, at + 1);
+        int hit = 0;
+        // BEFORE: the run of inline-start edges from `at + 1` ends at an object.
+        if (lnOpeningEdge(left) == 0) {
+            int j = at + 1;
+            while ((j < n) && (lnOpeningEdge(Port.cellsAt(text, j)) == 1)) {
+                j += 1;
+            }
+            if (j < n) {
+                if (Port.cellsAt(text, j) == 65532) {
+                    hit = 1;
+                }
+            }
+        }
+        // AFTER: the run of inline-end edges back from `at` starts after one.
+        if (hit == 0) {
+            if (lnClosingEdge(right) == 0) {
+                int j = at;
+                while ((j >= 0) && (lnClosingEdge(Port.cellsAt(text, j)) == 1)) {
+                    j -= 1;
+                }
+                if (j >= 0) {
+                    if (Port.cellsAt(text, j) == 65532) {
+                        hit = 1;
+                    }
+                }
+            }
+        }
+        if (hit == 0) {
+            return answer;
+        }
+        int rc = Linebreak.lbClass(right);
+        if ((rc == Linebreak.lbBk()) || ((rc == Linebreak.lbCr()) || ((rc == Linebreak.lbLf()) || (rc == Linebreak.lbNl())))) {
+            return answer;
+        }
+        if ((rc == Linebreak.lbZw()) || ((rc == Linebreak.lbCm()) || (rc == Linebreak.lbZwj()))) {
+            return answer;
+        }
+        return Linebreak.lbOpportunity();
+    }
     public static int lnIndex(Port.Cells text, Port.Cells buf, Port.Cells lx, int tailor) {
         // Builds `lx` for `text` shaped into `buf` under `tailor`; answers
         // 1, or 0 with `lx` empty when the buffer's clusters decrease or
@@ -355,7 +418,7 @@ final class Lines {
                     }
                     answer = Linebreak.lbBreakAtT(tailor, text, lbmemo, at);
                 }
-                Port.cellsPush(lx, answer);
+                Port.cellsPush(lx, lnAtomicBreak(text, at, answer));
             }
             int cp = Port.cellsAt(text, at);
             if (cp != 32) {
@@ -617,7 +680,8 @@ final class Lines {
         if (lnCssWraps(lx, at) == 0) {
             return 0;
         }
-        return Linebreak.lbBreakBetweenT(tailor, text, at);
+        int relaxed = Linebreak.lbBreakBetweenT(tailor, text, at);
+        return lnAtomicBreak(text, at, relaxed);
     }
     public static int lnBreakX(Port.Cells text, Port.Cells lx, int tailor, int at) {
         // `lb-break-between-t`, read from the index when it was built
@@ -634,7 +698,8 @@ final class Lines {
                 }
             }
         }
-        return Linebreak.lbBreakBetweenT(tailor, text, at);
+        int plain = Linebreak.lbBreakBetweenT(tailor, text, at);
+        return lnAtomicBreak(text, at, plain);
     }
     public static int lnOwNormal() {
         return 0;

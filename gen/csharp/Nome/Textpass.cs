@@ -2740,9 +2740,31 @@ internal static class Textpass {
         }
         return 0;
     }
+    internal static int TpAtomicWidth(Port.Cells boxes, Port.Cells model, int b) {
+        if (Para.PaAtomicBox(boxes, b) == 0) {
+            return Sizing.SzAuto();
+        }
+        int size = Blocklayout.BmInlineOf(model, b);
+        int ms = Blocklayout.BmAt(model, b, Blocklayout.BmMarginInlineStart());
+        int me = Blocklayout.BmAt(model, b, Blocklayout.BmMarginInlineEnd());
+        if (Sizing.SzIsAuto(size) == 1) {
+            if (Boxtree.BxAt(boxes, b, Boxtree.BfCount()) > 0) {
+                return Sizing.SzAuto();
+            } else {
+                size = 0;
+            }
+        }
+        if (Sizing.SzIsAuto(ms) == 1) {
+            ms = 0;
+        }
+        if (Sizing.SzIsAuto(me) == 1) {
+            me = 0;
+        }
+        return (size + Blocklayout.BmAt(model, b, Blocklayout.BmEdgesInlineStart())) + (Blocklayout.BmAt(model, b, Blocklayout.BmEdgesInlineEnd()) + (ms + me));
+    }
     internal static int TpObjectWidth(Port.Cells boxes, Port.Cells model, Port.Cells owidths, int b) {
         if ((Blocklayout.BmOrthoMode(model, b) < 0) || (Boxtree.BxAt(boxes, b, Boxtree.BfOuter()) != Display.OtInline())) {
-            return Para.PaOuterInline(model, b);
+            return TpAtomicWidth(boxes, model, b);
         }
         if (Boxtree.BxAt(boxes, b, Boxtree.BfCount()) > 0) {
             return Port.CellsAt(owidths, b);

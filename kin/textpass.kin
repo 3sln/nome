@@ -84,7 +84,7 @@
                                pa-bidi-chain
                                pa-metric-parents pa-script-runs
                                pa-level-run-end pa-script-run-end
-                               pa-outer-inline pa-object-widths
+                               pa-atomic-box pa-object-widths
                                pa-float-objects pa-abs-objects pa-spacing
                                pa-space-advance pa-tabs pa-lines-indent
                                pa-lines-band pa-hyphen-glyph
@@ -137,7 +137,7 @@
                                     lc-auto-is lc-auto-limit lc-walk-to lc-clamp-abspos]]
             [nome.blocklayout :refer [bm-ortho-mode bm-set-content-block bm-set-clamped bm-set-clamp-point bm-clamp-point bm-at bm-stride bm-block-size bm-shrunk
                                       bm-inline-of bm-margin-inline-start bm-margin-inline-end bm-flex-dir
-                                      bm-edges-inline-start
+                                      bm-edges-inline-start bm-edges-inline-end
                                       bm-edges-block-start
                                       bm-edges-block-end bm-border-box
                                       bm-compressible
@@ -2553,9 +2553,37 @@
 ;; its own inline axis, across the line, which `pa-outer-inline` read as the
 ;; advance: its text ran along the line. An empty one lays nothing out: its
 ;; block size (`auto` nought) and block edges.
+;; D1589: AN ATOMIC INLINE ADVANCES ITS LINE BY ITS MARGIN BOX AND NOTHING
+;; ELSE (CSS 2.1 10.3.9, 10.8; css-inline-3 2.1): its U+FFFC's advance is that
+;; width whatever it is -- nought for an empty inline-block (shrink-to-fit of
+;; no content), a `width: 0` box or an image of no size, less than its width
+;; under a negative margin. `auto` (`sz-auto`) answers "not known": an owner
+;; that is no atomic (a U+FFFC in the document's own text, a float's or an
+;; abspos box's placeholder, which `pa-float-objects`/`pa-abs-objects` zero),
+;; or an inline-block with content before `rd-shrink-inline-blocks` has sized
+;; it -- the first pass, which keeps the font's advance as before. An EMPTY
+;; one is never shrunk (no content to lay out) and its content width is
+;; nought, so its margin box is its edges and margins; `pa-outer-inline`
+;; answered nought for it, and `pa-object-widths` read nought as "unknown":
+;; it advanced by the font's U+FFFC, about 1em (B25 leftovers (47)).
+(defn ^I32 tp-atomic-width [^Cells boxes ^Cells model ^I32 b]
+  (if (== (pa-atomic-box boxes b) 0)
+    (return (sz-auto)))
+  (let [^:mut ^I32 size (bm-inline-of model b)
+        ^:mut ^I32 ms (bm-at model b (bm-margin-inline-start))
+        ^:mut ^I32 me (bm-at model b (bm-margin-inline-end))]
+    (if (== (sz-is-auto size) 1)
+      (if (> (bx-at boxes b (bf-count)) 0)
+        (return (sz-auto))
+        (set size 0)))
+    (if (== (sz-is-auto ms) 1) (set ms 0))
+    (if (== (sz-is-auto me) 1) (set me 0))
+    (return (+ (+ size (bm-at model b (bm-edges-inline-start)))
+               (+ (bm-at model b (bm-edges-inline-end)) (+ ms me))))))
+
 (defn ^I32 tp-object-width [^Cells boxes ^Cells model ^Cells owidths ^I32 b]
   (if (or (< (bm-ortho-mode model b) 0) (!= (bx-at boxes b (bf-outer)) (ot-inline)))
-    (return (pa-outer-inline model b)))
+    (return (tp-atomic-width boxes model b)))
   (if (> (bx-at boxes b (bf-count)) 0)
     (return (cells-at owidths b)))
   (let [^:mut ^I32 size (bm-at model b (bm-block-size))]
