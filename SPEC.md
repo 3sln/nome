@@ -2026,7 +2026,7 @@ This stage owns:
   container's token is `bl-split-base` plus the row (or line) it stopped
   inside. An item that finished on an earlier page continues past its end,
   empty, stretched to the row; a cell whose lines are its own draws on each
-  fragment only the lines that fragment holds (D1351). A table's own block-start border, padding and outer `border-spacing` are on its first fragment and its block-end ones on its last (`box-decoration-break: slice`, the initial value, css-break-3 5.4; `clone` repeats them on every fragment, as before D1402); a fragment that does not finish the table keeps no room back for them -- except that a repeated header keeps the block-start edges and spacing on every fragment, and a repeated footer the block-end ones (css-tables-3 6.2: "user agents must leave room and if needed render the table top border"; D1420). A collapsed-border table's borders are sliced at each cut too (D1582): the table's own block-start border is drawn on its first fragment only and its block-end one on its last (a repeated header or footer keeps it), and a row broken at the cut draws no cell border there. A spanned band no page holds is split the same
+  fragment only the lines that fragment holds (D1351). A table's own block-start border, padding and outer `border-spacing` are on its first fragment and its block-end ones on its last (`box-decoration-break: slice`, the initial value, css-break-3 5.4; `clone` repeats them on every fragment, as before D1402); a fragment that does not finish the table keeps no room back for them -- except that a repeated header keeps the block-start edges and spacing on every fragment, and a repeated footer the block-end ones (css-tables-3 6.2: "user agents must leave room and if needed render the table top border"; D1420). A collapsed-border table's borders are sliced at each cut too (D1582): the table's own block-start border is drawn on its first fragment only and its block-end one on its last (a repeated header or footer keeps it), and a row broken at the cut draws no cell border there; a cut between rows is one edge of the whole grid, resolved once (CSS 2.1 17.6.2.1 over the earlier row's cells and the later row's), each fragment drawing its own half -- the start half at the foot of the earlier, the end half at the head of the later (D1592, `tp-whole-at`; local headless Chrome the same). A spanned band no page holds is split the same
   way (D1350, css-tables-3/css-grid-2 §12 fragmentation): the row the room
   ends in fills it and is the fragment's last, the rows wholly below it are
   left unstarted, every cell or item placed in a row up to it is laid out
@@ -2802,11 +2802,19 @@ still moves whole to the next page where the row (or a box around it) says
 monolithic (a picture, D1561 -- also one at the top of an item, which the
 item's walk would take whole past the page; a clipping box -- css-break-3
 §4.1's "may", Chrome slices it) or cannot break before its first content
-(`orphans`, a first child that does not fit), where an item starts
-below the room (Chrome breaks the row and pushes that item), and -- left for
-later -- where a wrapping line's item would break only in its slack (a
-row with a definite height, a band of spanned grid rows: D1581, D1587). Local
-headless Chrome breaks the same rows at the same points (data/d1574/chrome.txt).
+(`orphans`, a first child that does not fit), and where an item of a
+wrapping line starts below the room. Since D1591 an item of a one-line row
+that starts at or below the room is PUSHED whole to the row's next fragment
+(`bl-row-item-pushed`: nothing of it here, its break `bl-frame-unstarted`),
+a continuation of a row breaking in its own slack showing each item at its
+unfragmented offset less what earlier fragments consumed (`bl-row-carry-y`);
+a wrapping line whose crossing item breaks only in its slack is split, that
+item sliced at the room and shown on the continuation from the slice's end
+(`bl-flex-line-split`, `bl-row-item-cut` held); and a grid's (its
+`height` or `min-height` stretching its rows) continuation inside a row of its own takes the cut row's rest and every later
+row from the unfragmented grid (`bl-grid-band-rows`, as D1539's band). Local
+headless Chrome breaks the same rows at the same points (data/d1574/chrome.txt,
+data/d1591/chrome.txt).
 **And so does a table row** (D1577, the same decision carried to tables;
 D1128 had kept them atomic): a table row, or a band of spanned rows, that
 passes the room left -- the window's first, or one below the rows that fit
@@ -2818,9 +2826,16 @@ legally inside it and at least one does (`bl-table-fresh-wants`,
 part. It still moves whole where a row of it, or the table, says
 `break-inside: avoid` (`avoid-page`; `avoid-column` lets a page break
 through), where a crossing cell says it, begins with a picture a fresh page
-holds (`bl-first-mono`) or cannot break before its first content (orphans),
-and -- left for later -- where the row's height is its own or a cell's
-definite `height` (Chrome breaks it in its slack). A cell's first child that
+holds (`bl-first-mono`) or cannot break before its first content (orphans);
+a row whose height is its own or a cell's definite `height` breaks in its
+slack (D1581). A band whose LOWER row the room ends in and cannot break there
+(its cell could place one line, orphans, or says `break-inside: avoid`)
+breaks BETWEEN its rows (D1591, `bl-table-room-row`): the rows above that row
+stay, the cells crossing the cut break against the whole room and reach its
+end, and the next fragment starts with that row, the crossing cells carried
+into it (D1350's continuation inside a band); the cells below the cut are
+marked unstarted (`bl-table-unstart`). Local headless Chrome the same, but
+for its shorter spanning-cell continuation (D1577's tspan). A cell's first child that
 cannot break is sliced at the room as D1565 slices it (Chrome the same), and a
 cell that could break only where its `orphans`, `widows` or `break-inside`
 refuse (its last resort, `bl-illegal-within`) cannot. Local headless Chrome the

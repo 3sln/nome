@@ -1230,6 +1230,14 @@ final class Round {
                     }
                 }
             }
+            // D1591: AND A BOX PUSHED WHOLE to the next fragmentainer
+            // (`bl-pushed`, an empty fragment) starts there from its
+            // start: `bl-frame-unstarted`.
+            if (stop == Blocklayout.blPushed()) {
+                if (box < boxes) {
+                    rdTokPut(tokens, box, Blocklayout.blFrameUnstarted(), log, logon);
+                }
+            }
             // AND A DEFERRED FLOAT'S MARKER (P3.13 b-lite) is its
             // own cell: place me at the next page's top.
             if ((stop == Fragment.frDeferred()) || ((stop == Fragment.frPfDeferredStart()) || ((stop == Fragment.frPfDeferredEnd()) || ((stop == Fragment.frPfPlaced()) || (Fragment.frPfIsWait(stop) == 1))))) {
@@ -2221,6 +2229,10 @@ final class Round {
                     if (out >= 0) {
                         end = out;
                     }
+                    // D1591: a fragment pushed whole (`bl-pushed`) holds none.
+                    if (out == Blocklayout.blPushed()) {
+                        end = from;
+                    }
                     if (trial == 1) {
                         Blocklayout.blTokSet(next, box, end);
                     } else {
@@ -2239,6 +2251,9 @@ final class Round {
                         to = end;
                     }
                     if (end < total) {
+                        to = end;
+                    }
+                    if (out == Blocklayout.blPushed()) {
                         to = end;
                     }
                 }

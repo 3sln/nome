@@ -1330,6 +1330,14 @@ func RdTokensIn(frags *port.Cells, tokens *port.Cells, prevmark int32, mark int3
 				}
 			}
 		}
+		// D1591: AND A BOX PUSHED WHOLE to the next fragmentainer
+		// (`bl-pushed`, an empty fragment) starts there from its
+		// start: `bl-frame-unstarted`.
+		if stop == blocklayout.BlPushed() {
+			if box < boxes {
+				RdTokPut(tokens, box, blocklayout.BlFrameUnstarted(), log, logon)
+			}
+		}
 		// AND A DEFERRED FLOAT'S MARKER (P3.13 b-lite) is its
 		// own cell: place me at the next page's top.
 		if (stop == fragment.FrDeferred()) || ((stop == fragment.FrPfDeferredStart()) || ((stop == fragment.FrPfDeferredEnd()) || ((stop == fragment.FrPfPlaced()) || (fragment.FrPfIsWait(stop) == 1)))) {
@@ -2450,6 +2458,10 @@ func rdLineWindowsCore(frags *port.Cells, placed *port.Cells, lines *port.Cells,
 				if out >= 0 {
 					end = out
 				}
+				// D1591: a fragment pushed whole (`bl-pushed`) holds none.
+				if out == blocklayout.BlPushed() {
+					end = from
+				}
 				if trial == 1 {
 					blocklayout.BlTokSet(next, box, end)
 				} else {
@@ -2468,6 +2480,9 @@ func rdLineWindowsCore(frags *port.Cells, placed *port.Cells, lines *port.Cells,
 					to = end
 				}
 				if end < total {
+					to = end
+				}
+				if out == blocklayout.BlPushed() {
 					to = end
 				}
 			}

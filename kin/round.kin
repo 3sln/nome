@@ -82,6 +82,7 @@
                                       bm-grid-w bm-float bl-line-count
                                       bl-line-first bl-lines-span bl-line-height-at
                                       bl-lines-stride bl-edge-start bl-decoration bl-tok-set
+                                      bl-pushed bl-frame-unstarted
                                       bl-mc-columns bl-mc-width bm-mc-gap
                                       bm-anchor-line bm-anchor-before
                                       bm-min-block bm-max-block
@@ -1421,6 +1422,12 @@
                       (if (>= (cells-len tokens) (+ (* boxes 2) 3))
                         (rd-tok-put tokens (+ (+ boxes 3) box)
                                     (fr-band-out frags r) log logon))))))
+            (comment "D1591: AND A BOX PUSHED WHOLE to the next fragmentainer")
+            (comment "(`bl-pushed`, an empty fragment) starts there from its")
+            (comment "start: `bl-frame-unstarted`.")
+            (if (== stop (bl-pushed))
+              (if (< box boxes)
+                (rd-tok-put tokens box (bl-frame-unstarted) log logon)))
             (comment "AND A DEFERRED FLOAT'S MARKER (P3.13 b-lite) is its")
             (comment "own cell: place me at the next page's top.")
             (if (or (== stop (fr-deferred))
@@ -2507,6 +2514,9 @@
               (set from (cells-at next box))
               (if (>= out 0)
                 (set end out))
+              (comment "D1591: a fragment pushed whole (`bl-pushed`) holds none.")
+              (if (== out (bl-pushed))
+                (set end from))
               (if (== trial 1)
                 (bl-tok-set next box end)
                 (cells-set next box end))
@@ -2520,6 +2530,8 @@
               (if (> from 0)
                 (set to end))
               (if (< end total)
+                (set to end))
+              (if (== out (bl-pushed))
                 (set to end)))))
         (comment "A SLICE SHOWS ALL ITS LINES (B1, D1296): a monolithic box")
         (comment "too tall for its page is laid out whole on every page it")

@@ -1,0 +1,214 @@
+{
+ "baseline": "98df0c305d2b84b92c118b772ec6615b8a051218",
+ "before": "98df0c305d2b84b92c118b772ec6615b8a051218",
+ "after": "4020aa8469405d4d34757906cca642c07eac30d8",
+ "hosts": [
+  "go",
+  "rust",
+  "java",
+  "csharp"
+ ],
+ "shards": {
+  "0": {
+   "file": "inventory-0.json",
+   "inputs": 58,
+   "identical": 58
+  },
+  "1": {
+   "file": "inventory-1.json",
+   "inputs": 58,
+   "identical": 57
+  },
+  "2": {
+   "file": "inventory-2.json",
+   "inputs": 58,
+   "identical": 57
+  },
+  "3": {
+   "file": "inventory-3.json",
+   "inputs": 58,
+   "identical": 57
+  },
+  "4": {
+   "file": "inventory-4.json",
+   "inputs": 58,
+   "identical": 57
+  },
+  "5": {
+   "file": "inventory-5.json",
+   "inputs": 58,
+   "identical": 58
+  },
+  "6": {
+   "file": "inventory-6.json",
+   "inputs": 58,
+   "identical": 58
+  },
+  "7": {
+   "file": "inventory-7.json",
+   "inputs": 58,
+   "identical": 58
+  },
+  "8": {
+   "file": "inventory-8.json",
+   "inputs": 58,
+   "identical": 58
+  },
+  "9": {
+   "file": "inventory-9.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "10": {
+   "file": "inventory-10.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "11": {
+   "file": "inventory-11.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "12": {
+   "file": "inventory-12.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "13": {
+   "file": "inventory-13.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "14": {
+   "file": "inventory-14.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "15": {
+   "file": "inventory-15.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "16": {
+   "file": "inventory-16.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "17": {
+   "file": "inventory-17.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "18": {
+   "file": "inventory-18.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "19": {
+   "file": "inventory-19.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "20": {
+   "file": "inventory-20.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "21": {
+   "file": "inventory-21.json",
+   "inputs": 57,
+   "identical": 56
+  },
+  "22": {
+   "file": "inventory-22.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "23": {
+   "file": "inventory-23.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "24": {
+   "file": "inventory-24.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "25": {
+   "file": "inventory-25.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "26": {
+   "file": "inventory-26.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "27": {
+   "file": "inventory-27.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "28": {
+   "file": "inventory-28.json",
+   "inputs": 57,
+   "identical": 56
+  },
+  "29": {
+   "file": "inventory-29.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "30": {
+   "file": "inventory-30.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "31": {
+   "file": "inventory-31.json",
+   "inputs": 57,
+   "identical": 57
+  }
+ },
+ "inputs": 1833,
+ "renders": 14664,
+ "identical": 1827,
+ "hosts_agree": true,
+ "changed": {
+  "book/192": {
+   "before": "f63029a754f0c510f7ac45542a92a5022e1574f82625ea8508f0ff4e12ef9363",
+   "after": "2573710a2124af27986bdf089d628da16d776243fb84fec01762d9da97852246",
+   "hosts_agree": true
+  },
+  "book/24": {
+   "before": "ff164d5aff4ddb995a488325bb37fc7ba089fabb545dd84cb55fd608b7062f55",
+   "after": "65535e3f81aa2bea0f07d7b063cbddef1c74ac1fcb9ff9d79ba84747862de136",
+   "hosts_agree": true
+  },
+  "book/48": {
+   "before": "858b29c4ba9507a883af32b7125f4681c257868edb1f26946dc0ac2cb71d4129",
+   "after": "32a89af2233dffd05bdd2ec16100a5277933d5d79756703ae56431838013dc33",
+   "hosts_agree": true
+  },
+  "book/96": {
+   "before": "2c401aed1da35329d041d5afe4e53c63c77bd5b3e50adc2faebf214321a109b1",
+   "after": "69267cb158ee6bbbdef58a9bd6f37b994235ef26ffe03b322c0b62f350500979",
+   "hosts_agree": true
+  },
+  "test/acceptance/report-audit.html": {
+   "before": "f6cd952995f8d78e41b9fbee09d0505e7daf9fd115892eae632ed861361278bc",
+   "after": "bd0389b7e61b3c2617138f6a8b27a9482eb9951fa26b243488745245a9e57735",
+   "hosts_agree": true
+  },
+  "test/acceptance/statement-bank.html": {
+   "before": "e1491e5341418e0de87b4d45184734061d362798a4f07b74d222b17d02b43ef8",
+   "after": "a19465249617f45cdba59944978807f0722ab2f89ab679c0dfb625d2d9b682f5",
+   "hosts_agree": true
+  }
+ },
+ "disagree": {},
+ "expect_after_identical": false,
+ "unbalanced": {},
+ "verdict": "PASS",
+ "reasons": []
+}

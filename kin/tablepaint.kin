@@ -374,8 +374,18 @@
               (if (and (== last 1) (== gk (it-table-footer-group))) (return 0))))))))
   (if (>= brk (bl-split-base)) (return 2))
   (return 1))
+(defn ^I32 tp-whole-at [^Cells whole ^I32 grid ^I32 row ^I32 c]
+  (comment "D1591: the cell of the whole grid's row-boundary edge `row` at")
+  (comment "column `c` (`te-build-objects` writes seven cells an edge, row")
+  (comment "boundaries first, row by row), or -1 where `whole` was not built.")
+  (if (< row 0) (return -1))
+  (if (== (cells-len whole) 0) (return -1))
+  (let [^I32 nc (td-at whole grid (td-ncols)) ^I32 nr (td-at whole grid (td-nrows))]
+    (if (> row nr) (return -1))
+    (return (+ (td-at whole grid (td-edges)) (* 7 (+ (* row nc) c))))))
 (defn ^I32 tp-page-edges [^Cells model ^Cells xs ^Cells ys ^I32 grid ^I32 page ^I32 mode
-                            ^Cells original ^:mut ^Cells out ^I32 topcut ^I32 botcut]
+                            ^Cells original ^:mut ^Cells out ^I32 topcut ^I32 botcut
+                            ^Cells whole ^I32 toprow ^I32 botrow]
   (let [^I32 start (td-at model grid (td-edges)) ^I32 end (+ start (td-at model grid (td-nedges)))
         ^I32 pnr (td-at model grid (td-nrows))
         ^:mut ^I32 at start ^:mut ^I32 count 0]
@@ -383,11 +393,31 @@
       (do
         (let [^I32 axis (cells-at model at) ^I32 r (cells-at model (+ at 1))
               ^I32 c (cells-at model (+ at 2)) ^:mut ^I32 width (cells-at model (+ at 3))
-              ^I32 style (cells-at model (+ at 4)) ^I32 winner (cells-at model (+ at 5))
-              ^I32 side (cells-at model (+ at 6))
+              ^:mut ^I32 style (cells-at model (+ at 4)) ^:mut ^I32 winner (cells-at model (+ at 5))
+              ^:mut ^I32 side (cells-at model (+ at 6))
               ^:mut ^I32 x (cells-at xs c) ^:mut ^I32 y (cells-at ys r)
               ^:mut ^I32 xend x ^:mut ^I32 yend y ^:mut ^I32 paintside 0
-              ^:mut ^I32 drop 0]
+              ^:mut ^I32 drop 0 ^:mut ^I32 half 0]
+          (comment "D1591 (B25 leftovers (44)): A CUT BETWEEN ROWS is one edge of")
+          (comment "the whole grid, resolved once (`whole`: the earlier row's cells")
+          (comment "against the later row's, CSS 2.1 17.6.2.1), and each fragment")
+          (comment "draws its own half of it -- the start half at the foot of the")
+          (comment "earlier fragment (`half` 1), the end half at the head of the")
+          (comment "later (2), as local headless Chrome does. Each fragment resolved")
+          (comment "it from its visible rows only, so the two sides had different")
+          (comment "winners: the earlier row's whole bottom border, the later row's")
+          (comment "own top half.")
+          (if (== axis 0)
+            (let [^:mut ^I32 wrow -1]
+              (if (and (== r 0) (== topcut 1)) (do (set wrow toprow) (set half 2)))
+              (if (and (== r pnr) (== botcut 1)) (do (set wrow botrow) (set half 1)))
+              (let [^I32 wat (tp-whole-at whole grid wrow c)]
+                (if (>= wat 0)
+                  (do (set width (cells-at whole (+ wat 3)))
+                      (set style (cells-at whole (+ wat 4)))
+                      (set winner (cells-at whole (+ wat 5)))
+                      (set side (cells-at whole (+ wat 6))))
+                  (set half 0)))))
           (comment "D1582 (B25 leftovers (44)): A COLLAPSED TABLE BROKEN ACROSS")
           (comment "PAGES draws no border at the cut: its block-start border on its")
           (comment "first fragment only and its block-end one on its last (css-break-3")
@@ -411,6 +441,8 @@
               (if (== axis 0)
                 (do (set y (- y (bc-half-start width))) (set yend (+ y width)))
                 (do (set x (- x (bc-half-start width))) (set xend (+ x width))))
+              (if (== half 1) (set yend (+ y (bc-half-start width))))
+              (if (== half 2) (set y (+ y (bc-half-start width))))
               (cells-push out page)
               (cells-push out (tp-phys mode x y (- xend x) (- yend y) 0))
               (cells-push out (tp-phys mode x y (- xend x) (- yend y) 1))
@@ -498,7 +530,7 @@
                   (st-table-span tags cel (td-at model b (td-rs)) (td-at model b (td-cs)) scope)))
               (if (and (== kind (it-table)) (== collapse 1))
                 (let [^I32 el (bx-at boxes b (bf-el)) ^:mut ^I32 ltr 1 ^:mut ^I32 mode -1
-                      ^Cells segments (new-cells) ^Cells objects (new-cells)
+                      ^Cells segments (new-cells) ^Cells objects (new-cells) ^Cells whole (new-cells)
                       ^I32 pn (ti-hi by-box b) ^:mut ^I32 placement (ti-lo by-box b)
                       ^:mut ^I32 p 0 ^:mut ^I32 count 0]
                   (if (== (ut-word t rows el (us-direction) (kwt-direction)) 1) (set ltr 0))
@@ -524,9 +556,20 @@
                                 ;; Bound first: Rust refuses `fragment-model` twice
                                 ;; in one call (E0499).
                                 ^I32 topcut (tp-cut-kind boxes model fragment-model b pbrk 0)
-                                ^I32 botcut (tp-cut-kind boxes model fragment-model b tbrk 1)]
+                                ^I32 botcut (tp-cut-kind boxes model fragment-model b tbrk 1)
+                                ^I32 pnr (td-at fragment-model b (td-nrows))
+                                ^I32 prows (td-at fragment-model b (td-rows))
+                                ^:mut ^I32 toprow -1 ^:mut ^I32 botrow -1]
+                            (comment "D1591: a cut between rows is drawn from the whole")
+                            (comment "grid's edge there (built once, on the first cut).")
+                            (if (and (> pnr 0) (or (== topcut 1) (== botcut 1)))
+                              (do (if (== (cells-len whole) 0)
+                                    (do (cells-append whole model 0 (cells-len model))
+                                        (te-build-objects boxes objects t rows lens b ltr mode whole)))
+                                  (set toprow (td-at model (cells-at fragment-model prows) (td-row)))
+                                  (set botrow (+ (td-at model (cells-at fragment-model (+ prows (- pnr 1))) (td-row)) 1))))
                             (set count (+ count (tp-page-edges fragment-model xs ys b page mode original
-                                                               segments topcut botcut))))))
+                                                               segments topcut botcut whole toprow botrow))))))
                       (set placement (+ placement 1))))
                   (let [^I32 ref (cells-len borders) ^:mut ^I32 j 0]
                     (cells-push borders count)

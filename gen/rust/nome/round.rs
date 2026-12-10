@@ -1260,6 +1260,14 @@ pub fn rd_tokens_in(frags: &mut crate::port::Cells, mut tokens: &mut crate::port
                 }
             }
         }
+        // D1591: AND A BOX PUSHED WHOLE to the next fragmentainer
+        // (`bl-pushed`, an empty fragment) starts there from its
+        // start: `bl-frame-unstarted`.
+        if stop == bl_pushed() {
+            if r#box < boxes {
+                rd_tok_put(tokens, r#box, bl_frame_unstarted(), log, logon);
+            }
+        }
         // AND A DEFERRED FLOAT'S MARKER (P3.13 b-lite) is its
         // own cell: place me at the next page's top.
         if (stop == fr_deferred()) || ((stop == fr_pf_deferred_start()) || ((stop == fr_pf_deferred_end()) || ((stop == fr_pf_placed()) || (fr_pf_is_wait(stop) == 1)))) {
@@ -2251,6 +2259,10 @@ pub(crate) fn rd_line_windows_core(frags: &mut crate::port::Cells, placed: &mut 
                 if out >= 0 {
                     end = out;
                 }
+                // D1591: a fragment pushed whole (`bl-pushed`) holds none.
+                if out == bl_pushed() {
+                    end = from;
+                }
                 if trial == 1 {
                     bl_tok_set(next, r#box, end);
                 } else {
@@ -2269,6 +2281,9 @@ pub(crate) fn rd_line_windows_core(frags: &mut crate::port::Cells, placed: &mut 
                     to = end;
                 }
                 if end < total {
+                    to = end;
+                }
+                if out == bl_pushed() {
                     to = end;
                 }
             }

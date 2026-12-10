@@ -1,0 +1,23 @@
+D1591/D1592 mutants (mutate.py beside this file): each baked into kin (blocklayout, tablepaint or round), one remote `engine` snapshot each (GitHub, Linux), on the tree before the rebase onto D1589/D1590 with the final expectations (local engine on that tree 0 failures; on the rebased tree 6,668 of 6,668).
+m0-main                        run 48587855238  6592 of 6619 -- RED 27
+m1-pushed-trial                run 48588175509  6613 of 6619 -- RED 6
+m2-pushed-window               run 48588554638  6612 of 6619 -- RED 7
+m3-carry-y                     run 48588911462  6614 of 6619 -- RED 5
+m4-rcarry-slack-item           run 48589239086  6618 of 6619 -- RED 1
+m5-rcarry-stretch-cut          run 48589546727  6617 of 6619 -- RED 2
+m6-rcarry-continuation         run 48589821574  6619 of 6619 -- SURVIVED
+m7-grid-unfragmented-off       run 48590223550  6615 of 6619 -- RED 4
+m8-line-slack-stop             run 48590598449  6610 of 6619 -- RED 9
+m9-first-line-trial-slack      run 48590888496  6618 of 6619 -- RED 1
+m10-later-line-trial-slack     run 48591166221  6612 of 6619 -- RED 7
+m11-window-not-held            run 48591466574  6610 of 6619 -- RED 9
+m12-slice-rest-nought          run 48591760698  6616 of 6619 -- RED 3
+m13-between-off                run 48592026648  6616 of 6619 -- RED 3
+m14-unstart-off                run 48592335094  6617 of 6619 -- RED 2
+m15-tail-off                   run 48592645665  6615 of 6619 -- RED 4
+m16-later-band-off             run 48592951569  6617 of 6619 -- RED 2
+m17-half-off                   run 48593238032  6617 of 6619 -- RED 2
+m18-whole-off                  run 48593532332  6617 of 6619 -- RED 2
+m19-pushed-lines               run 48593822874  6618 of 6619 -- RED 1
+m20-pushed-token               run 48594098374  6609 of 6619 -- RED 10
+m0 RED 27: the 20 new rows that are not controls (6 controls; fhend4's text row passes at main, a guard of D1591's own `bl-pushed` path) and the 7 existing rows whose expectations moved. m6 (the slack-item test on a continuation of a row breaking in its own slack) SURVIVED: equivalent -- such a continuation stops wherever an item crosses the room and `bl-stretch-cut` slices it; the extension was removed. 19 of 20 RED.

@@ -588,7 +588,24 @@ pub(crate) fn tp_cut_kind(boxes: &mut crate::port::Cells, model: &mut crate::por
     }
     return 1;
 }
-pub(crate) fn tp_page_edges(model: &mut crate::port::Cells, xs: &mut crate::port::Cells, ys: &mut crate::port::Cells, grid: i32, page: i32, mode: i32, original: &mut crate::port::Cells, mut out: &mut crate::port::Cells, topcut: i32, botcut: i32) -> i32 {
+pub(crate) fn tp_whole_at(whole: &mut crate::port::Cells, grid: i32, row: i32, c: i32) -> i32 {
+    // D1591: the cell of the whole grid's row-boundary edge `row` at
+    // column `c` (`te-build-objects` writes seven cells an edge, row
+    // boundaries first, row by row), or -1 where `whole` was not built.
+    if row < 0 {
+        return -1;
+    }
+    if crate::port::cells_len(whole) == 0 {
+        return -1;
+    }
+    let nc: i32 = td_at(whole, grid, td_ncols());
+    let nr: i32 = td_at(whole, grid, td_nrows());
+    if row > nr {
+        return -1;
+    }
+    return td_at(whole, grid, td_edges()) + (7 * ((row * nc) + c));
+}
+pub(crate) fn tp_page_edges(model: &mut crate::port::Cells, xs: &mut crate::port::Cells, ys: &mut crate::port::Cells, grid: i32, page: i32, mode: i32, original: &mut crate::port::Cells, mut out: &mut crate::port::Cells, topcut: i32, botcut: i32, whole: &mut crate::port::Cells, toprow: i32, botrow: i32) -> i32 {
     let start: i32 = td_at(model, grid, td_edges());
     let end: i32 = start + td_at(model, grid, td_nedges());
     let pnr: i32 = td_at(model, grid, td_nrows());
@@ -599,15 +616,45 @@ pub(crate) fn tp_page_edges(model: &mut crate::port::Cells, xs: &mut crate::port
         let r: i32 = crate::port::cells_at(model, at + 1);
         let c: i32 = crate::port::cells_at(model, at + 2);
         let mut width: i32 = crate::port::cells_at(model, at + 3);
-        let style: i32 = crate::port::cells_at(model, at + 4);
-        let winner: i32 = crate::port::cells_at(model, at + 5);
-        let side: i32 = crate::port::cells_at(model, at + 6);
+        let mut style: i32 = crate::port::cells_at(model, at + 4);
+        let mut winner: i32 = crate::port::cells_at(model, at + 5);
+        let mut side: i32 = crate::port::cells_at(model, at + 6);
         let mut x: i32 = crate::port::cells_at(xs, c);
         let mut y: i32 = crate::port::cells_at(ys, r);
         let mut xend: i32 = x;
         let mut yend: i32 = y;
         let mut paintside: i32 = 0;
         let mut drop: i32 = 0;
+        let mut half: i32 = 0;
+        // D1591 (B25 leftovers (44)): A CUT BETWEEN ROWS is one edge of
+        // the whole grid, resolved once (`whole`: the earlier row's cells
+        // against the later row's, CSS 2.1 17.6.2.1), and each fragment
+        // draws its own half of it -- the start half at the foot of the
+        // earlier fragment (`half` 1), the end half at the head of the
+        // later (2), as local headless Chrome does. Each fragment resolved
+        // it from its visible rows only, so the two sides had different
+        // winners: the earlier row's whole bottom border, the later row's
+        // own top half.
+        if axis == 0 {
+            let mut wrow: i32 = -1;
+            if (r == 0) && (topcut == 1) {
+                wrow = toprow;
+                half = 2;
+            }
+            if (r == pnr) && (botcut == 1) {
+                wrow = botrow;
+                half = 1;
+            }
+            let wat: i32 = tp_whole_at(whole, grid, wrow, c);
+            if wat >= 0 {
+                width = crate::port::cells_at(whole, wat + 3);
+                style = crate::port::cells_at(whole, wat + 4);
+                winner = crate::port::cells_at(whole, wat + 5);
+                side = crate::port::cells_at(whole, wat + 6);
+            } else {
+                half = 0;
+            }
+        }
         // D1582 (B25 leftovers (44)): A COLLAPSED TABLE BROKEN ACROSS
         // PAGES draws no border at the cut: its block-start border on its
         // first fragment only and its block-end one on its last (css-break-3
@@ -650,6 +697,12 @@ pub(crate) fn tp_page_edges(model: &mut crate::port::Cells, xs: &mut crate::port
             } else {
                 x -= bc_half_start(width);
                 xend = x + width;
+            }
+            if half == 1 {
+                yend = y + bc_half_start(width);
+            }
+            if half == 2 {
+                y += bc_half_start(width);
             }
             crate::port::cells_push(out, page);
             crate::port::cells_push(out, tp_phys(mode, x, y, xend - x, yend - y, 0));
@@ -781,6 +834,7 @@ pub fn tp_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
                 let mut mode: i32 = -1;
                 let segments: &mut crate::port::Cells = &mut crate::port::Cells::new();
                 let objects: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                let whole: &mut crate::port::Cells = &mut crate::port::Cells::new();
                 let pn: i32 = ti_hi(by_box, b);
                 let mut placement: i32 = ti_lo(by_box, b);
                 let mut p: i32 = 0;
@@ -812,7 +866,21 @@ pub fn tp_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
                         let pbrk: i32 = tp_prev_break(placed, frags, by_box, b, page);
                         let topcut: i32 = tp_cut_kind(boxes, model, fragment_model, b, pbrk, 0);
                         let botcut: i32 = tp_cut_kind(boxes, model, fragment_model, b, tbrk, 1);
-                        count += tp_page_edges(fragment_model, xs, ys, b, page, mode, original, segments, topcut, botcut);
+                        let pnr: i32 = td_at(fragment_model, b, td_nrows());
+                        let prows: i32 = td_at(fragment_model, b, td_rows());
+                        let mut toprow: i32 = -1;
+                        let mut botrow: i32 = -1;
+                        // D1591: a cut between rows is drawn from the whole
+                        // grid's edge there (built once, on the first cut).
+                        if (pnr > 0) && ((topcut == 1) || (botcut == 1)) {
+                            if crate::port::cells_len(whole) == 0 {
+                                crate::port::cells_append(whole, model, 0, crate::port::cells_len(model));
+                                te_build_objects(boxes, objects, t, rows, lens, b, ltr, mode, whole);
+                            }
+                            toprow = td_at(model, crate::port::cells_at(fragment_model, prows), td_row());
+                            botrow = td_at(model, crate::port::cells_at(fragment_model, prows + (pnr - 1)), td_row()) + 1;
+                        }
+                        count += tp_page_edges(fragment_model, xs, ys, b, page, mode, original, segments, topcut, botcut, whole, toprow, botrow);
                     }
                     placement += 1;
                 }

@@ -620,10 +620,30 @@ func tpCutKind(boxes *port.Cells, model *port.Cells, pmodel *port.Cells, grid in
 	return 1
 }
 
-func tpPageEdges(model *port.Cells, xs *port.Cells, ys *port.Cells, grid int32, page int32, mode int32, original *port.Cells, out *port.Cells, topcut int32, botcut int32) int32 {
+func tpWholeAt(whole *port.Cells, grid int32, row int32, c int32) int32 {
+	wholeV := whole.V
+	// D1591: the cell of the whole grid's row-boundary edge `row` at
+	// column `c` (`te-build-objects` writes seven cells an edge, row
+	// boundaries first, row by row), or -1 where `whole` was not built.
+	if row < 0 {
+		return -1
+	}
+	if int32(len(wholeV)) == 0 {
+		return -1
+	}
+	var nc int32 = tabledata.TdAt(whole, grid, tabledata.TdNcols())
+	var nr int32 = tabledata.TdAt(whole, grid, tabledata.TdNrows())
+	if row > nr {
+		return -1
+	}
+	return tabledata.TdAt(whole, grid, tabledata.TdEdges()) + (7 * ((row * nc) + c))
+}
+
+func tpPageEdges(model *port.Cells, xs *port.Cells, ys *port.Cells, grid int32, page int32, mode int32, original *port.Cells, out *port.Cells, topcut int32, botcut int32, whole *port.Cells, toprow int32, botrow int32) int32 {
 	modelV := model.V
 	xsV := xs.V
 	ysV := ys.V
+	wholeV := whole.V
 	var start int32 = tabledata.TdAt(model, grid, tabledata.TdEdges())
 	var end int32 = start + tabledata.TdAt(model, grid, tabledata.TdNedges())
 	var pnr int32 = tabledata.TdAt(model, grid, tabledata.TdNrows())
@@ -643,6 +663,36 @@ func tpPageEdges(model *port.Cells, xs *port.Cells, ys *port.Cells, grid int32, 
 		var yend int32 = y
 		var paintside int32 = 0
 		var drop int32 = 0
+		var half int32 = 0
+		// D1591 (B25 leftovers (44)): A CUT BETWEEN ROWS is one edge of
+		// the whole grid, resolved once (`whole`: the earlier row's cells
+		// against the later row's, CSS 2.1 17.6.2.1), and each fragment
+		// draws its own half of it -- the start half at the foot of the
+		// earlier fragment (`half` 1), the end half at the head of the
+		// later (2), as local headless Chrome does. Each fragment resolved
+		// it from its visible rows only, so the two sides had different
+		// winners: the earlier row's whole bottom border, the later row's
+		// own top half.
+		if axis == 0 {
+			var wrow int32 = -1
+			if (r == 0) && (topcut == 1) {
+				wrow = toprow
+				half = 2
+			}
+			if (r == pnr) && (botcut == 1) {
+				wrow = botrow
+				half = 1
+			}
+			var wat int32 = tpWholeAt(whole, grid, wrow, c)
+			if wat >= 0 {
+				width = wholeV[wat+3]
+				style = wholeV[wat+4]
+				winner = wholeV[wat+5]
+				side = wholeV[wat+6]
+			} else {
+				half = 0
+			}
+		}
 		// D1582 (B25 leftovers (44)): A COLLAPSED TABLE BROKEN ACROSS
 		// PAGES draws no border at the cut: its block-start border on its
 		// first fragment only and its block-end one on its last (css-break-3
@@ -685,6 +735,12 @@ func tpPageEdges(model *port.Cells, xs *port.Cells, ys *port.Cells, grid int32, 
 			} else {
 				x -= tableborder.BcHalfStart(width)
 				xend = x + width
+			}
+			if half == 1 {
+				yend = y + tableborder.BcHalfStart(width)
+			}
+			if half == 2 {
+				y += tableborder.BcHalfStart(width)
 			}
 			port.CellsPush(out, page)
 			port.CellsPush(out, tpPhys(mode, x, y, xend-x, yend-y, 0))
@@ -820,6 +876,7 @@ func TpPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 				var mode int32 = -1
 				var segments *port.Cells = port.NewCells()
 				var objects *port.Cells = port.NewCells()
+				var whole *port.Cells = port.NewCells()
 				var pn int32 = tableindex.TiHi(byBox, b)
 				var placement int32 = tableindex.TiLo(byBox, b)
 				var p int32 = 0
@@ -851,7 +908,21 @@ func TpPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 						var pbrk int32 = tpPrevBreak(placed, frags, byBox, b, page)
 						var topcut int32 = tpCutKind(boxes, model, fragmentModel, b, pbrk, 0)
 						var botcut int32 = tpCutKind(boxes, model, fragmentModel, b, tbrk, 1)
-						count += tpPageEdges(fragmentModel, xs, ys, b, page, mode, original, segments, topcut, botcut)
+						var pnr int32 = tabledata.TdAt(fragmentModel, b, tabledata.TdNrows())
+						var prows int32 = tabledata.TdAt(fragmentModel, b, tabledata.TdRows())
+						var toprow int32 = -1
+						var botrow int32 = -1
+						// D1591: a cut between rows is drawn from the whole
+						// grid's edge there (built once, on the first cut).
+						if (pnr > 0) && ((topcut == 1) || (botcut == 1)) {
+							if port.CellsLen(whole) == 0 {
+								port.CellsAppend(whole, model, 0, port.CellsLen(model))
+								tableedges.TeBuildObjects(boxes, objects, t, rows, lens, b, ltr, mode, whole)
+							}
+							toprow = tabledata.TdAt(model, port.CellsAt(fragmentModel, prows), tabledata.TdRow())
+							botrow = tabledata.TdAt(model, port.CellsAt(fragmentModel, prows+(pnr-1)), tabledata.TdRow()) + 1
+						}
+						count += tpPageEdges(fragmentModel, xs, ys, b, page, mode, original, segments, topcut, botcut, whole, toprow, botrow)
 					}
 					placement += 1
 				}

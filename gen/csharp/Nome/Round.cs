@@ -1230,6 +1230,14 @@ internal static class Round {
                     }
                 }
             }
+            // D1591: AND A BOX PUSHED WHOLE to the next fragmentainer
+            // (`bl-pushed`, an empty fragment) starts there from its
+            // start: `bl-frame-unstarted`.
+            if (stop == Blocklayout.BlPushed()) {
+                if (box < boxes) {
+                    RdTokPut(tokens, box, Blocklayout.BlFrameUnstarted(), log, logon);
+                }
+            }
             // AND A DEFERRED FLOAT'S MARKER (P3.13 b-lite) is its
             // own cell: place me at the next page's top.
             if ((stop == Fragment.FrDeferred()) || ((stop == Fragment.FrPfDeferredStart()) || ((stop == Fragment.FrPfDeferredEnd()) || ((stop == Fragment.FrPfPlaced()) || (Fragment.FrPfIsWait(stop) == 1))))) {
@@ -2221,6 +2229,10 @@ internal static class Round {
                     if (@out >= 0) {
                         end = @out;
                     }
+                    // D1591: a fragment pushed whole (`bl-pushed`) holds none.
+                    if (@out == Blocklayout.BlPushed()) {
+                        end = from;
+                    }
                     if (trial == 1) {
                         Blocklayout.BlTokSet(next, box, end);
                     } else {
@@ -2239,6 +2251,9 @@ internal static class Round {
                         to = end;
                     }
                     if (end < total) {
+                        to = end;
+                    }
+                    if (@out == Blocklayout.BlPushed()) {
                         to = end;
                     }
                 }

@@ -571,7 +571,24 @@ internal static class Tablepaint {
         }
         return 1;
     }
-    internal static int TpPageEdges(Port.Cells model, Port.Cells xs, Port.Cells ys, int grid, int page, int mode, Port.Cells original, Port.Cells @out, int topcut, int botcut) {
+    internal static int TpWholeAt(Port.Cells whole, int grid, int row, int c) {
+        // D1591: the cell of the whole grid's row-boundary edge `row` at
+        // column `c` (`te-build-objects` writes seven cells an edge, row
+        // boundaries first, row by row), or -1 where `whole` was not built.
+        if (row < 0) {
+            return -1;
+        }
+        if (Port.CellsLen(whole) == 0) {
+            return -1;
+        }
+        int nc = Tabledata.TdAt(whole, grid, Tabledata.TdNcols());
+        int nr = Tabledata.TdAt(whole, grid, Tabledata.TdNrows());
+        if (row > nr) {
+            return -1;
+        }
+        return Tabledata.TdAt(whole, grid, Tabledata.TdEdges()) + (7 * ((row * nc) + c));
+    }
+    internal static int TpPageEdges(Port.Cells model, Port.Cells xs, Port.Cells ys, int grid, int page, int mode, Port.Cells original, Port.Cells @out, int topcut, int botcut, Port.Cells whole, int toprow, int botrow) {
         int start = Tabledata.TdAt(model, grid, Tabledata.TdEdges());
         int end = start + Tabledata.TdAt(model, grid, Tabledata.TdNedges());
         int pnr = Tabledata.TdAt(model, grid, Tabledata.TdNrows());
@@ -591,6 +608,36 @@ internal static class Tablepaint {
             int yend = y;
             int paintside = 0;
             int drop = 0;
+            int half = 0;
+            // D1591 (B25 leftovers (44)): A CUT BETWEEN ROWS is one edge of
+            // the whole grid, resolved once (`whole`: the earlier row's cells
+            // against the later row's, CSS 2.1 17.6.2.1), and each fragment
+            // draws its own half of it -- the start half at the foot of the
+            // earlier fragment (`half` 1), the end half at the head of the
+            // later (2), as local headless Chrome does. Each fragment resolved
+            // it from its visible rows only, so the two sides had different
+            // winners: the earlier row's whole bottom border, the later row's
+            // own top half.
+            if (axis == 0) {
+                int wrow = -1;
+                if ((r == 0) && (topcut == 1)) {
+                    wrow = toprow;
+                    half = 2;
+                }
+                if ((r == pnr) && (botcut == 1)) {
+                    wrow = botrow;
+                    half = 1;
+                }
+                int wat = TpWholeAt(whole, grid, wrow, c);
+                if (wat >= 0) {
+                    width = Port.CellsAt(whole, wat + 3);
+                    style = Port.CellsAt(whole, wat + 4);
+                    winner = Port.CellsAt(whole, wat + 5);
+                    side = Port.CellsAt(whole, wat + 6);
+                } else {
+                    half = 0;
+                }
+            }
             // D1582 (B25 leftovers (44)): A COLLAPSED TABLE BROKEN ACROSS
             // PAGES draws no border at the cut: its block-start border on its
             // first fragment only and its block-end one on its last (css-break-3
@@ -633,6 +680,12 @@ internal static class Tablepaint {
                 } else {
                     x -= Tableborder.BcHalfStart(width);
                     xend = x + width;
+                }
+                if (half == 1) {
+                    yend = y + Tableborder.BcHalfStart(width);
+                }
+                if (half == 2) {
+                    y += Tableborder.BcHalfStart(width);
                 }
                 Port.CellsPush(@out, page);
                 Port.CellsPush(@out, TpPhys(mode, x, y, xend - x, yend - y, 0));
@@ -764,6 +817,7 @@ internal static class Tablepaint {
                     int mode = -1;
                     Port.Cells segments = Port.NewCells();
                     Port.Cells objects = Port.NewCells();
+                    Port.Cells whole = Port.NewCells();
                     int pn = Tableindex.TiHi(byBox, b);
                     int placement = Tableindex.TiLo(byBox, b);
                     int p = 0;
@@ -795,7 +849,21 @@ internal static class Tablepaint {
                             int pbrk = TpPrevBreak(placed, frags, byBox, b, page);
                             int topcut = TpCutKind(boxes, model, fragmentModel, b, pbrk, 0);
                             int botcut = TpCutKind(boxes, model, fragmentModel, b, tbrk, 1);
-                            count += TpPageEdges(fragmentModel, xs, ys, b, page, mode, original, segments, topcut, botcut);
+                            int pnr = Tabledata.TdAt(fragmentModel, b, Tabledata.TdNrows());
+                            int prows = Tabledata.TdAt(fragmentModel, b, Tabledata.TdRows());
+                            int toprow = -1;
+                            int botrow = -1;
+                            // D1591: a cut between rows is drawn from the whole
+                            // grid's edge there (built once, on the first cut).
+                            if ((pnr > 0) && ((topcut == 1) || (botcut == 1))) {
+                                if (Port.CellsLen(whole) == 0) {
+                                    Port.CellsAppend(whole, model, 0, Port.CellsLen(model));
+                                    Tableedges.TeBuildObjects(boxes, objects, t, rows, lens, b, ltr, mode, whole);
+                                }
+                                toprow = Tabledata.TdAt(model, Port.CellsAt(fragmentModel, prows), Tabledata.TdRow());
+                                botrow = Tabledata.TdAt(model, Port.CellsAt(fragmentModel, prows + (pnr - 1)), Tabledata.TdRow()) + 1;
+                            }
+                            count += TpPageEdges(fragmentModel, xs, ys, b, page, mode, original, segments, topcut, botcut, whole, toprow, botrow);
                         }
                         placement += 1;
                     }

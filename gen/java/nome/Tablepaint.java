@@ -571,7 +571,24 @@ final class Tablepaint {
         }
         return 1;
     }
-    public static int tpPageEdges(Port.Cells model, Port.Cells xs, Port.Cells ys, int grid, int page, int mode, Port.Cells original, Port.Cells out, int topcut, int botcut) {
+    public static int tpWholeAt(Port.Cells whole, int grid, int row, int c) {
+        // D1591: the cell of the whole grid's row-boundary edge `row` at
+        // column `c` (`te-build-objects` writes seven cells an edge, row
+        // boundaries first, row by row), or -1 where `whole` was not built.
+        if (row < 0) {
+            return -1;
+        }
+        if (Port.cellsLen(whole) == 0) {
+            return -1;
+        }
+        int nc = Tabledata.tdAt(whole, grid, Tabledata.tdNcols());
+        int nr = Tabledata.tdAt(whole, grid, Tabledata.tdNrows());
+        if (row > nr) {
+            return -1;
+        }
+        return Tabledata.tdAt(whole, grid, Tabledata.tdEdges()) + (7 * ((row * nc) + c));
+    }
+    public static int tpPageEdges(Port.Cells model, Port.Cells xs, Port.Cells ys, int grid, int page, int mode, Port.Cells original, Port.Cells out, int topcut, int botcut, Port.Cells whole, int toprow, int botrow) {
         int start = Tabledata.tdAt(model, grid, Tabledata.tdEdges());
         int end = start + Tabledata.tdAt(model, grid, Tabledata.tdNedges());
         int pnr = Tabledata.tdAt(model, grid, Tabledata.tdNrows());
@@ -591,6 +608,36 @@ final class Tablepaint {
             int yend = y;
             int paintside = 0;
             int drop = 0;
+            int half = 0;
+            // D1591 (B25 leftovers (44)): A CUT BETWEEN ROWS is one edge of
+            // the whole grid, resolved once (`whole`: the earlier row's cells
+            // against the later row's, CSS 2.1 17.6.2.1), and each fragment
+            // draws its own half of it -- the start half at the foot of the
+            // earlier fragment (`half` 1), the end half at the head of the
+            // later (2), as local headless Chrome does. Each fragment resolved
+            // it from its visible rows only, so the two sides had different
+            // winners: the earlier row's whole bottom border, the later row's
+            // own top half.
+            if (axis == 0) {
+                int wrow = -1;
+                if ((r == 0) && (topcut == 1)) {
+                    wrow = toprow;
+                    half = 2;
+                }
+                if ((r == pnr) && (botcut == 1)) {
+                    wrow = botrow;
+                    half = 1;
+                }
+                int wat = tpWholeAt(whole, grid, wrow, c);
+                if (wat >= 0) {
+                    width = Port.cellsAt(whole, wat + 3);
+                    style = Port.cellsAt(whole, wat + 4);
+                    winner = Port.cellsAt(whole, wat + 5);
+                    side = Port.cellsAt(whole, wat + 6);
+                } else {
+                    half = 0;
+                }
+            }
             // D1582 (B25 leftovers (44)): A COLLAPSED TABLE BROKEN ACROSS
             // PAGES draws no border at the cut: its block-start border on its
             // first fragment only and its block-end one on its last (css-break-3
@@ -633,6 +680,12 @@ final class Tablepaint {
                 } else {
                     x -= Tableborder.bcHalfStart(width);
                     xend = x + width;
+                }
+                if (half == 1) {
+                    yend = y + Tableborder.bcHalfStart(width);
+                }
+                if (half == 2) {
+                    y += Tableborder.bcHalfStart(width);
                 }
                 Port.cellsPush(out, page);
                 Port.cellsPush(out, tpPhys(mode, x, y, xend - x, yend - y, 0));
@@ -764,6 +817,7 @@ final class Tablepaint {
                     int mode = -1;
                     Port.Cells segments = Port.newCells();
                     Port.Cells objects = Port.newCells();
+                    Port.Cells whole = Port.newCells();
                     int pn = Tableindex.tiHi(byBox, b);
                     int placement = Tableindex.tiLo(byBox, b);
                     int p = 0;
@@ -795,7 +849,21 @@ final class Tablepaint {
                             int pbrk = tpPrevBreak(placed, frags, byBox, b, page);
                             int topcut = tpCutKind(boxes, model, fragmentModel, b, pbrk, 0);
                             int botcut = tpCutKind(boxes, model, fragmentModel, b, tbrk, 1);
-                            count += tpPageEdges(fragmentModel, xs, ys, b, page, mode, original, segments, topcut, botcut);
+                            int pnr = Tabledata.tdAt(fragmentModel, b, Tabledata.tdNrows());
+                            int prows = Tabledata.tdAt(fragmentModel, b, Tabledata.tdRows());
+                            int toprow = -1;
+                            int botrow = -1;
+                            // D1591: a cut between rows is drawn from the whole
+                            // grid's edge there (built once, on the first cut).
+                            if ((pnr > 0) && ((topcut == 1) || (botcut == 1))) {
+                                if (Port.cellsLen(whole) == 0) {
+                                    Port.cellsAppend(whole, model, 0, Port.cellsLen(model));
+                                    Tableedges.teBuildObjects(boxes, objects, t, rows, lens, b, ltr, mode, whole);
+                                }
+                                toprow = Tabledata.tdAt(model, Port.cellsAt(fragmentModel, prows), Tabledata.tdRow());
+                                botrow = Tabledata.tdAt(model, Port.cellsAt(fragmentModel, prows + (pnr - 1)), Tabledata.tdRow()) + 1;
+                            }
+                            count += tpPageEdges(fragmentModel, xs, ys, b, page, mode, original, segments, topcut, botcut, whole, toprow, botrow);
                         }
                         placement += 1;
                     }
