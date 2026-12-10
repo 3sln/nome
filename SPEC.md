@@ -2665,7 +2665,16 @@ body { overflow: hidden }` breaks its content over pages as with no
 `overflow` (it printed one page and lost the rest); a body whose `overflow`
 the root's keeps (`html { overflow: hidden }`) is an ordinary clipping box.
 Until D1513 such a box's content broke at the page AND the box was sliced,
-drawing the part past the page's foot twice.
+drawing the part past the page's foot twice. And so is one with a definite
+`max-height` (`max-width` in a vertical mode; D1567, `lb-max-sized`; `none`
+and a percentage of an `auto` height are not): its used height is its
+content's clamped by the maximum (CSS 2.1 §10.7), and with no size carried
+across a break each fragment was clamped by the whole maximum afresh, so a
+broken one grew past it and showed what it clips. It is laid out whole at
+its clamped size, moved to a page that holds it or sliced where none does,
+also where its content is shorter than the maximum (Chrome breaks such a
+box; nome keeps the one rule a definite height has). A `visible` box with a
+`max-height` still breaks and is clamped per fragment (B25 leftovers (8)).
 
 **And monolithic content taller than its page is sliced, never lost**
 (css-break-3 §4.4, D1296). A block child that no rule may break and that

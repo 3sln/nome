@@ -18,7 +18,7 @@
             [nome.wspace :refer [ws-collapses ws-keeps-breaks]]
             [nome.textfaces :refer [tf-box-parents tf-ancestor-el]]
             [nome.usedtext :refer [ut-at ut-integer ut-box-decoration-break us-break-before
-                                   us-break-after us-break-inside us-orphans us-widows us-height us-width ut-word ut-blank ut-has-byte us-position us-display ut-writing-mode ut-white-space us-overflow-y ut-overflow-moved
+                                   us-break-after us-break-inside us-orphans us-widows us-height us-width us-max-height us-max-width ut-word ut-blank ut-has-byte us-position us-display ut-writing-mode ut-white-space us-overflow-y ut-overflow-moved
                                    ut-page-float-reference ut-page-float-edge ut-sparse-count us-float-reference
                                    us-float ut-float-eligible ut-from ut-to us-caption-page ut-float-defer]]
             [nome.kwtable :refer [kwt-layout-word kwt-overflow kwt-out-of-flow kwt-flex-or-grid kwt-page-float-edge kwt-caption-page
@@ -112,12 +112,46 @@
   (if (== (ut-word t rows el (us-overflow-y) (kwt-overflow)) 0) (return 0))
   (return 1))
 
+;; D1567 (B25 leftovers (8)): AND SO IS ONE WITH A DEFINITE `max-height`.
+;; Its used height is its content's clamped by the maximum (CSS 2.1 10.7), and
+;; that box, not its content, is what fragments (css-break-3 4.4); but a
+;; clipping box carried no size across a break, so each fragment was clamped
+;; by the whole maximum afresh and a broken one grew past it, showing what
+;; the maximum clips (a `pre { max-height: 120px; overflow: auto }` crossing a
+;; page end drew 170px of code and pushed what follows down). Taken as a
+;; definite height is (D1513's rule, css-break-3 4.1: a scrollable element is
+;; monolithic): laid out whole at its clamped size, moved to the next page
+;; when a fresh page holds it and sliced (D1296) when none does. A percentage
+;; of an `auto` height is `none` (CSS 2.1 10.7, D1524's walk).
+(defn ^I32 lb-max-sized [^Cells nodes ^Blob t ^Cells rows ^I32 el]
+  (let [^:mut ^I32 slot (us-max-height) ^:mut ^I32 hslot (us-height)]
+    (if (> (ut-writing-mode t rows el) (wm-horizontal-tb))
+      (do (set slot (us-max-width)) (set hslot (us-width))))
+    (if (== (ut-blank t rows el slot) 1) (return 0))
+    (if (>= (ut-word t rows el slot (kwt-layout-word)) 0) (return 0))
+    (comment "A percentage resolves against the containing block's height,")
+    (comment "so the walk is D1524's from the parent's `height`.")
+    (if (== (ut-has-byte t rows el slot 37) 0) (return 1))
+    (if (>= (ut-word t rows el (us-position) (kwt-out-of-flow)) 0) (return 1))
+    (let [^I32 up (node-at nodes el (nf-parent))]
+      (if (< up 0) (return 0))
+      (if (!= (node-at nodes up (nf-kind)) (nk-element)) (return 0))
+      (if (== (lb-root nodes up) 1) (return 1))
+      (if (>= (ut-word t rows up (us-display) (kwt-flex-or-grid)) 0) (return 1))
+      (if (or (== (ut-blank t rows up hslot) 1)
+              (== (ut-word t rows up hslot (kwt-layout-word)) 0))
+        (return 0))
+      (if (== (lb-pct-auto nodes t rows up hslot) 1) (return 0)))
+    (return 1)))
+
 (defn ^I32 lb-inside [^Cells boxes ^Cells nodes ^Blob t ^Cells rows ^I32 b
                       ^I32 el]
   (if (and (== (lb-not-visible t rows el) 1) (== (ut-overflow-moved nodes t rows el) 0))
     (if (== (lb-root nodes el) 0)
-      (if (== (lb-monolith boxes nodes t rows b) -1173001)
-        (return -1173001))))
+      (do (if (== (lb-monolith boxes nodes t rows b) -1173001)
+            (return -1173001))
+          (if (== (lb-max-sized nodes t rows el) 1)
+            (return -1173001)))))
   (return (lb-value t rows el (us-break-inside))))
 
 (defn ^:pub ^I32 lb-fill [^Cells boxes ^Cells kids ^Cells nodes ^Blob t ^Cells rows

@@ -114,10 +114,56 @@ func lbNotVisible(t []byte, rows *port.Cells, el int32) int32 {
 	return 1
 }
 
+func lbMaxSized(nodes *port.Cells, t []byte, rows *port.Cells, el int32) int32 {
+	var slot int32 = usedtext.UsMaxHeight()
+	var hslot int32 = usedtext.UsHeight()
+	if usedtext.UtWritingMode(t, rows, el) > wm.WmHorizontalTb() {
+		slot = usedtext.UsMaxWidth()
+		hslot = usedtext.UsWidth()
+	}
+	if usedtext.UtBlank(t, rows, el, slot) == 1 {
+		return 0
+	}
+	if usedtext.UtWord(t, rows, el, slot, kwtable.KwtLayoutWord()) >= 0 {
+		return 0
+	}
+	// A percentage resolves against the containing block's height,
+	// so the walk is D1524's from the parent's `height`.
+	if usedtext.UtHasByte(t, rows, el, slot, 37) == 0 {
+		return 1
+	}
+	if usedtext.UtWord(t, rows, el, usedtext.UsPosition(), kwtable.KwtOutOfFlow()) >= 0 {
+		return 1
+	}
+	var up int32 = dom.NodeAt(nodes, el, dom.NfParent())
+	if up < 0 {
+		return 0
+	}
+	if dom.NodeAt(nodes, up, dom.NfKind()) != dom.NkElement() {
+		return 0
+	}
+	if lbRoot(nodes, up) == 1 {
+		return 1
+	}
+	if usedtext.UtWord(t, rows, up, usedtext.UsDisplay(), kwtable.KwtFlexOrGrid()) >= 0 {
+		return 1
+	}
+	if (usedtext.UtBlank(t, rows, up, hslot) == 1) || (usedtext.UtWord(t, rows, up, hslot, kwtable.KwtLayoutWord()) == 0) {
+		return 0
+	}
+	if lbPctAuto(nodes, t, rows, up, hslot) == 1 {
+		return 0
+	}
+	return 1
+}
+
 func lbInside(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, b int32, el int32) int32 {
 	if (lbNotVisible(t, rows, el) == 1) && (usedtext.UtOverflowMoved(nodes, t, rows, el) == 0) {
 		if lbRoot(nodes, el) == 0 {
 			if lbMonolith(boxes, nodes, t, rows, b) == -1173001 {
+				return -1173001
+			}
+			if lbMaxSized(nodes, t, rows, el) == 1 {
 				return -1173001
 			}
 		}

@@ -929,7 +929,9 @@ with each item's spec section, evidence, size and dependencies (D1295). In order
   (D1564); an image `input` a picture, an `iframe` and a poster-less
   `video` 300x150 with their `width`/`height` attributes mapped, and what
   cannot break at the top of a split table row's cell sliced, its rest on
-  the next page (D1565, D1566).
+  the next page (D1565, D1566); a clipping box with a definite `max-height`
+  monolithic, so a broken one no longer shows what its maximum clips
+  (D1567); the leftovers list triaged by impact (D1568).
   Left (parking lot "B25 leftovers", one list since D1529/D1530, and slices 1
   and 2's lots): multicol baseline, scroll containers and min-content width,
   `wrap-flow` (`float-offset` done in D1419), wrapping orthogonal multicol, a split wrapping column's
@@ -17821,12 +17823,25 @@ issues if nome ever needs them.
   and (36) for a rest its next page holds, and logged (39) and (40); 30
   items left after D1564; D1565 did (39) and (40), D1566 (38), all three
   dropped, (36)'s rest not attempted (its sized note stands); 27 items left
-  after D1566).
+  after D1566); D1567 did (8)'s clipping form (kept under (8) for its
+  `visible` rest) and D1568 triaged the whole list; 27 items left after
+  D1568).
   Slices 1
   and 2's lots above stay as they were. Roughly most valuable first for
   print.
+  TRIAGE (D1568, against local headless Chrome on main 72889596,
+  data/d1567/chrome.txt): each item's `{IMPACT ...}` tag gives its tier, its
+  rank (1 most valuable) and a 0.1.0 suggestion. Tiers: A content lost,
+  duplicated, misplaced or extra pages (13 items: (1), (4), (6), (8)'s rest,
+  (13), (14), (17)-(20), (22), (33), (36)); B visible paint (5: (2), (5),
+  (9), (15), (25)); C rare or cosmetic (6: (3), (10), (11), (21), (23),
+  (24)); D no document impact (3: (16), (26), (27)). Suggested for 0.1.0:
+  (33) (an owner decision first: it changes most documents with a flex or
+  grid row near a page end) and (36) with (1) (one piece of work: a definite
+  column's continuation laid out from its items' unfragmented sizes);
+  optional (6) and (18).
   - FLEX AND GRID FRAGMENTATION.
-    (1) [D1527 (a), D1523 (d); the items that fit DONE in D1531] A COLUMN'S
+    (1) {IMPACT A, rank 3: misplaced -- a definite column moves a sized item whole, blank below it (g2, g140), and stacks parallel rests Chrome overlaps; with (36); 0.1.0 optional} [D1527 (a), D1523 (d); the items that fit DONE in D1531] A COLUMN'S
     LATER ITEM THAT DOES NOT FIT THE PAGE after its cut item (a `flex: none`
     item past the room), and every item after it, still follow the cut item's
     rest on the next page (D1523's order), and so does every item on a
@@ -17855,7 +17870,7 @@ issues if nome ever needs them.
     size its slice was cut from (see (36)); small to medium once (36) is
     done. (ii) STACKED RESTS: unchanged, as sized above (medium, about
     D1531's size).
-    (2) [found in D1531; D1537 and D1538 did the item a page holds and the
+    (2) {IMPACT B, rank 14: a grid row a few px off in rare spans; not for 0.1.0} [found in D1531; D1537 and D1538 did the item a page holds and the
     distribution; D1539 the band continuation, D1540 the row sizing gaps]
     What is left of grid rows: D1431's g16 -- Chrome draws row three at 195px
     on page two and row four at 150px on page three, growing rows by what it
@@ -17872,7 +17887,7 @@ issues if nome ever needs them.
     `fit-content()` row as an `auto` one for spanning items is not observable
     in the block axis (an item's min-content and max-content heights are the
     same), so not done; its stretch (not `auto`, 12.8) is D1540's. Small each.
-    (3) [DONE in D1555 and D1556; the absolutely positioned child's static
+    (3) {IMPACT C, rank 24: a legacy `-webkit-box` reorder only; not for 0.1.0} [DONE in D1555 and D1556; the absolutely positioned child's static
     position DONE in D1557, `order` in an inline footnote's and a running
     element's tree in D1558 (a block footnote body's found working)] Left:
     `-webkit-box-ordinal-group` is not read (a legacy box ignores `order`,
@@ -17884,7 +17899,7 @@ issues if nome ever needs them.
     `-flex` nome does not read either (B24), so a reorder alone is rarely
     what such a document needs. (The zero-area paint found in D1557 by WPT
     `flexbox-abspos-child-002` DONE in D1559.)
-    (4) [slice 3 (a); its flex form found working at main in D1549 (D1449's
+    (4) {IMPACT A, rank 7: misplaced -- a column break inside a flex or grid item in multicol not taken (mcflex); rare; not for 0.1.0} [slice 3 (a); its flex form found working at main in D1549 (D1449's
     split reaches a nested row, a nested wrapping row's lines and a row in a
     grid); its grid form DONE in D1549 and D1550; a table cell's and a grid
     band's forced break DONE in D1551, the empty explicit last row in D1552;
@@ -17928,11 +17943,11 @@ issues if nome ever needs them.
     first row with `break-before: page` at the document's start leaves page
     one empty). `column-reverse` and `wrap-reverse` rows stay exempt from
     propagation and cuts.
-    (5) [slice 6 (c), D1457 (a)] A split wrapping column's `align-content`
+    (5) {IMPACT B, rank 15: a split wrapping column's lines spaced as unsplit; rare} [slice 6 (c), D1457 (a)] A split wrapping column's `align-content`
     (medium, not looked at again in D1558). [slice 3 (e)] FOUND WORKING in D1558: a wrapping column's
     lines stretch with `align-content: normal` (css-flexbox-1 9.4 step 15),
     as local headless Chrome's do (two control rows).
-    (6) [D1457 (b); re-triaged in D1559 against local headless Chrome,
+    (6) {IMPACT A, rank 5: LOST -- an inline-block with a percentage height in a stretched item is not drawn (pct); rare; 0.1.0 optional} [D1457 (b); re-triaged in D1559 against local headless Chrome,
     data/d1559/chrome.txt `pct*`] The stretched-percentage relayout reads
     the item's size from one unpaginated layout (`rd-stretch-pcts`). FOUND
     RIGHT: a split item keeps its whole size for its children's percentages
@@ -17947,80 +17962,80 @@ issues if nome ever needs them.
     text pass's atomic measure (`rd-shrink-inline-blocks`) and the line be
     rebuilt; medium (the text pass runs before layout).
   - SLICES AND MONOLITHIC BOXES.
-    (8) [D1513 (c), D1518 (d)] `max-height` is not read in the monolithic
+    (8) {IMPACT A, rank 4: the clipping form (content a `max-height` clips shown once the box broke, what follows pushed down) DONE in D1567; LEFT a `visible` box's size across a break (mhv: what follows 50px low), rare, not for 0.1.0} [D1513 (c), D1518 (d)] `max-height` is not read in the monolithic
     decision (css-break-3 4.1); with it a clipping box with `max-height`
     would be broken and sliced at once until a broken clipping box carries
     its size.
-    (9) [D1519 (e)] A line on a page its band does not hold the middle of is
+    (9) {IMPACT B, rank 18: a stray line part at a slice edge; rare} [D1519 (e)] A line on a page its band does not hold the middle of is
     an artifact only on the horizontal glyph paths: a vertical slice's cut
     line (`db-vertical-text`) and `color: transparent` text are structure on
     both pages; an image or inline-block wholly outside the band is still
     drawn (clipped); glyph ink past the line box is not shown across a band
     edge the line box does not meet.
-    (10) [D1513 (e)] A static position in a slice is read in the first copy;
+    (10) {IMPACT C, rank 21: nested slices; very rare} [D1513 (e)] A static position in a slice is read in the first copy;
     a slice inside a broken box inside a slice is not special-cased.
-    (11) [D1513 (d), D1508 (d)] A clip path other than `polygon()` past
+    (11) {IMPACT C, rank 22: geometry past 2048x or 131,072px; very rare} [D1513 (d), D1508 (d)] A clip path other than `polygon()` past
     `vp-limit` (a `path()`, `shape()`, a circle or ellipse past 131,072px)
     is an error path and its content drawn unclipped; the far square is cut
     before the box's transforms; a CSS transform with an entry past 2048
     paints at scale 1 (small: widen `pd-vector-transform`'s bound).
   - ABSOLUTE BOXES ACROSS PAGES.
-    (13) [D1493 (a), D1503 (b)] An absolute box whose containing block is
+    (13) {IMPACT A, rank 9: misplaced -- an absolute box in a multicol column past its foot (mcabs: 25px off, still on the page); rare; not for 0.1.0} [D1493 (a), D1503 (b)] An absolute box whose containing block is
     inside a multicol column, past that column, stays drawn past the column's
     foot: the next fragmentainer is the next column, and `rd-abs-pages` walks
     pages only. Medium to large (the container's column geometry per
     fragment); rare in print.
-    (14) [D1491 (b), D1493 (c)] A `clone` containing block's repeated top edge
+    (14) {IMPACT A, rank 10: misplaced by an edge in `clone` and foot-exact cases; rare} [D1491 (b), D1493 (c)] A `clone` containing block's repeated top edge
     is not added on the stitched axis a broken containing block's box is
     walked on; a static position after a sibling ending exactly at a page's
     or column's foot stays at that foot.
-    (15) [D1503 (d)] A clipping ancestor's limit is its LAST page; one that
+    (15) {IMPACT B, rank 16: an absolute box shown on a page its clipping ancestor skips; rare} [D1503 (d)] A clipping ancestor's limit is its LAST page; one that
     skips a page between its fragments is not considered.
-    (16) [D1491 (c), (e)] An absolute box whose containing block is the
+    (16) {IMPACT D, rank 25: test-side (nome as Chrome); no document impact} [D1491 (c), (e)] An absolute box whose containing block is the
     multicol container is placed against the container (as Chrome's);
     overflowing-block-print fails on the test's side.
-    (17) [D1493 (e), (f)] The `rtl` static position's column move is by whole
+    (17) {IMPACT A, rank 11: misplaced `rtl` multicol and fixed static positions; rare} [D1493 (e), (f)] The `rtl` static position's column move is by whole
     pitches; a fixed box's static position is the page's.
   - ORTHOGONAL FLOWS AND VERTICAL PAGES.
-    (18) [slice 4 (a), slice 5 (a)] An ORTHOGONAL inline-block is laid out in
+    (18) {IMPACT A, rank 6: misplaced -- a `writing-mode` inline-block's text set along the line (orth: 48x20, Chrome 20x48); uncommon (rotated labels); 0.1.0 optional} [slice 4 (a), slice 5 (a)] An ORTHOGONAL inline-block is laid out in
     the page's mode while the text pass measures it in its own
     (css-writing-modes-4 7.3).
-    (19) [slice 4 (b), slice 5 (b), D1493 (d)] The static position of a box
+    (19) {IMPACT A, rank 12: misplaced in orthogonal flows; rare} [slice 4 (b), slice 5 (b), D1493 (d)] The static position of a box
     whose parent is in an orthogonal flow but whose containing block is
     outside it is read on the page's axes; an orthogonal flow's root is
     sliced over pages whole, so its boxes have no later fragment.
-    (20) [slice 5 (c)] An out-of-flow containing block's own placement is
+    (20) {IMPACT A, rank 13: misplaced on vertical pages of mixed widths; very rare} [slice 5 (c)] An out-of-flow containing block's own placement is
     read as a logical point (`rd-cb-origin`), and a vertical page's box moved
     to a later page is turned within the first page area's width (pages of
     other widths off by the difference).
-    (21) [slice 3 (d), slice 2 (c)] An empty inline-block on the central
+    (21) {IMPACT C, rank 23: one baseline in vertical text; cosmetic} [slice 3 (d), slice 2 (c)] An empty inline-block on the central
     baseline in a vertical line keeps its bottom margin edge on the
     alphabetic baseline.
   - BREAK AVOIDANCE.
-    (22) [D1457 (c), slice 3 (d)] A box that stops before its `avoid` first
+    (22) {IMPACT A, rank 8: blank space -- an empty fragment at a page top under an `avoid`; rare; not for 0.1.0} [D1457 (c), slice 3 (d)] A box that stops before its `avoid` first
     child is moved whole only where something precedes it; at a page top
     under an edge no ancestor names it keeps one empty fragment and the avoid
     is relaxed on the next page; the relaxation in an author-shortened column
     is not asked.
   - LINKS (D1529's own).
-    (23) [D1529, transforms DONE in D1532] A rotated link is its
+    (23) {IMPACT C, rank 19: link rectangles only (not drawn); not for 0.1.0} [D1529, transforms DONE in D1532] A rotated link is its
     axis-aligned bounds (no /QuadPoints; Chrome writes none either); in a
     document with an inline SVG `<foreignObject>` the walk still stops at a
     transformed box (the emitter maps those links itself, `fo-link-rect`); a
     `clip-path` naming an SVG `<clipPath>` does not cut a link (its bounds are
     not known at emission); a link in a footnote area (`nome.footpara`) is not
     cut by clips.
-    (24) [D1502 (b), (c)] The band cut treats `sideways-rl` as `vertical-lr`
+    (24) {IMPACT C, rank 20: link rectangles only; not for 0.1.0} [D1502 (b), (c)] The band cut treats `sideways-rl` as `vertical-lr`
     (paint's arm); the cut is to the page box, not the bleed.
   - PAGES.
-    (25) [slice 5 (d), (e)] A B2 page on the named-page path takes the
+    (25) {IMPACT B, rank 17: a wrong page style or `:blank` on rare named-page paths} [slice 5 (d), (e)] A B2 page on the named-page path takes the
     previous page's name and opens no page group; `:blank`'s fixed-box test
     does not ask whether the box falls in the page area, and an ICB absolute
     box landing on an inserted page does not unblank it.
   - TESTS AND TOOLS.
-    (26) [slice 3 (f)] auto-margins-001's reference wraps into a taller
+    (26) {IMPACT D, rank 26: reference-file noise; no document impact} [slice 3 (f)] auto-margins-001's reference wraps into a taller
     middle row; dimensions-001 is one antialiased pixel off.
-    (27) [D1508 (e)] `qbalance.py` reads a file through `qpdf --json`; Type 3
+    (27) {IMPACT D, rank 27: tool coverage; no document impact} [D1508 (e)] `qbalance.py` reads a file through `qpdf --json`; Type 3
     glyphs and annotation appearances are checked but no corpus input has a
     `q` in either; a `q`/`Q` split across `/Contents` parts counts as one.
   - FOUND IN D1559 (local headless Chrome beside each, data/d1559/chrome.txt).
@@ -18033,7 +18048,7 @@ issues if nome ever needs them.
     D1296's move-then-slice where Chrome slices it where it starts, and a
     clipping box in a multicol column is moved with the columns where
     Chrome slices it (data/d1561/chrome.txt).
-    (33) DONE in D1562 for a row NO page holds (an item that breaks in its
+    (33) {IMPACT A, rank 1: blank space and EXTRA PAGES -- a flex or grid row a fresh page holds moves whole (gslack: nome 3 pages, Chrome 2; r5, rtext); the most common of the list in real documents; OWNER DECISION for 0.1.0, recommended yes} DONE in D1562 for a row NO page holds (an item that breaks in its
     slack stops it, so it breaks where it starts; one beginning with a
     picture a fresh page holds is moved whole instead, as Chrome). LEFT: a
     row (flex or grid) a FRESH page holds still moves there whole (D1128's
@@ -18057,7 +18072,7 @@ issues if nome ever needs them.
     fixture; veraPDF passes it); a document never resolved panics for its
     `img`, `svg` and `object` elements only (`requireResolved`, each host),
     so one with only a `video` poster or an `embed` emits without them.
-    (36) DONE in D1564 for a continuation whose rest its page holds (the
+    (36) {IMPACT A, rank 2: LOST -- a definite column over three pages or more loses its `flex: 1` item's rest and its height, what follows moves up (g3, g5p: Chrome 4 pages, nome 2); a `min-height` column's rest is blank (g7); a column at a page top draws no `flex: 1` part on page one (g3top); 0.1.0 recommended} DONE in D1564 for a continuation whose rest its page holds (the
     column's fragments record what they consumed; a `flex: 1` item fills the
     rest). LEFT: a rest that breaks again (a `height: 300px` column over three
     pages, its continuation laid out content-sized: the `flex: 1` item's rest
@@ -20153,3 +20168,5 @@ Ideas raised and deliberately not scheduled. Kept so they are not re-derived.
 | [x] | D1564 | AN `object` WITH AN IMAGE, AN `embed` AND A `video` POSTER SHOW THEIR PICTURE AND TAKE THEIR `width`/`height` ATTRIBUTES; A DEFINITE FLEX COLUMN'S LAST FRAGMENT KEEPS THE REST OF ITS HEIGHT | B25 leftovers (37) and (36). (37) HTML 15.4.1 and 4.8.7-4.8.9: an `object` representing an image and an `embed` render it; a `video` with no video data available shows its poster frame (nome plays no media). nome.resolveloop's image plan (`rs-image-plan`) wanted only an `img`'s source and inline `<svg>` roots, so the three drew nothing (RED at main 624b4333, data/d1563/red-at-main.txt; local headless Chrome draws each). kin/resolveloop.kin: NEW `rs-element-word` -- an `object`'s `data`, an `embed`'s `src`, a `video`'s `poster` (kin/resolveplan.kin's `rp-words` gains `poster`) -- wanted like an `img`'s `src` (`ss-one` density), so each goes through the same resolver, cache, image budget (`rs-resource-budget`), refusals and decoder; bytes that are not a picture decode to none and the element is what it was (an `object`'s represents-a-resource answer still comes from D1052's object phase: one whose data does not arrive shows its fallback, one whose data is HTML stays an empty replaced box). An `object`'s image row is item 1 and does not count a deferral (NEW `rs-object-row`): its object phase fetches the same URL again (from the registry's cache when it arrived) and counts it, so a deferred `data` is one later round's, as before (the engine's D1052 deferral row; a first form that stopped the object phase counting instead broke resolvetest's object test, remote run 48414885889). Everything downstream already read the image table by element (layout's natural size and D1561's `af-replaced`, paint's `pa-replaced`/`pa-inline-replaced`, D1563's background and border, object-fit -- HTML's UA `video { object-fit: contain }` letterboxes a poster). kin/counters.kin: the `width`/`height` presentational hints (`ih-append`, 15.4.3) cover `embed`, `object` and `video` besides `img` (NEW `ih-tag`; `ih-selector` writes the element's own name), `aspect-ratio` for `img` and `video` only; kin/htmltransform.kin: an inline `embed` and `video` are transformable as `img` is. Not `iframe` (no 300x150 default here) nor `input type=image` (not a picture): logged as (39), (40). TAGGED: an `object`'s or `video`'s picture is marked under its element's role (`/P` in the fixture), its background and border artifacts; veraPDF PDF/UA-1 passes. (36) css-break-3 4.4: a definite `height: 150px` single-line column broken 50px into it laid its continuation out content-sized, so its `flex: 1` item's rest was 0 tall and its own background stopped at its items (`gauto`, `gbig`). kin/blocklayout.kin (`bl-flex-col-run`): such a column's fragments now record what they consumed (`dcol`: its content box to the break; nothing did for a column that does not wrap), and a continuation whose rest its page holds is laid out at that rest (`definite`, as D1349's wrapping column), when NEW `bl-col-rest-flexes` allows: not a column cut inside an item's overflow (`bl-col-cut-token`), not resuming an item an earlier page sliced (`bl-slice-in`), not resuming one with a height of its own (the flex line would size its rest from the whole item: content lost on a first form, `g3d`). A rest that breaks again keeps the content-sized walk (`g3`, `g3c`: its item's rest still lost; a first form laid it out at its rest and lost the items after it). Kept as (36)'s rest, with the first page's empty `flex: 1` item moved where Chrome slices it (D1562's `bl-col-slack` is for `auto` columns). CHROME (local headless, data/d1563/chrome.txt, 59 fixtures): o1-o3, o5, o6, o8, o9, e1-e4, et, v1, v2, v4-v7, v9, vt, gauto, g3b the same colour runs; o10, v10, v11 and the inline ones the same but nome's PNG edge and border antialiasing one pixel wider (as on main); gbig, g6, g8 the same on page two. EXISTING ROWS CHANGED: D1561's control `a definite column keeps the whole move` now draws its `flex: 1` item's 100px rest on page two (Chrome the same; its name said B25 leftovers (36)). ENGINE ROWS 25 new (`D1564 ...`: 19 RED at main, 6 controls -- a video with no poster, one whose poster does not arrive, an object whose data is not an image, and three column controls: a rest that breaks again, a resumed item with a height of its own whose rest fits (`g9`: still drawn whole on page two, as main -- (36)'s rest), and one over three pages). With D1563's: 34 rows, 25 RED at main. MUTANTS (data/d1563/mutations.txt, each baked into kin and `kin/scripts/engine D156` run): 13 of 13 RED -- an object row counting its deferral too (the `deferr` rows), D1563's two (the line walk's border and background not emitted), the object, embed and video plans (`data`, `src`, `src` for `poster`), the video and embed attribute hints, the video `aspect-ratio` (SURVIVED first: a CSS width with the attributes' height kept the height; RED with `height: auto`), the rest never definite, the consumed size not recorded, the rest-fits test off, the resumed item's own-height test off (SURVIVED first: its only row broke again; RED with `g9`). KIN: no problem in the language. No host change (D1052's hosts attach whatever the plan wants). SPEC 2.2.1 (replaced elements) amended. INVENTORY (kin/scripts/remote-gates --inventory --base main --pdfs, run 48399987880, main 624b4333 vs this tree, repeated by run 48421052667 on the final tree; data/d1563/inventory-summary.json (the final run's), classification.txt): 1,833 inputs, 1,804 byte-identical, the four hosts agree on every PDF, none unbalanced; the 29 changed are all D1563 and correct: test/firstletter/css-pseudo-4, test/gradient/css-images-4 and test/transform/css-transforms-1 (vendored W3C specifications) paint their railroad diagrams' `svg.railroad-diagram { background-color: hsl(30,20%,95%) }` behind the inline `<svg>` (Appendix E; local Chrome paints an inline svg root's background and border, fixture i5), the glyph pixels over it antialiased against the new colour, nothing else on any page moved, page counts equal; the 26 others (test/acceptance/blendinput cases 24-50 and values, test/acceptance/svg-image-contexts) rasterise identically at 96 dpi -- an inline `<svg>` or image under an `overflow: hidden` ancestor now writes three more empty `q ... W n Q` clip brackets for its background and border phases, the same no-op bracket every box's empty phase already writes there (D1559's empty-fill rule is for fills). No input changed by D1564 (no tracked input has an `object` with image data, an `embed`, a `video` or a broken definite column). WPT (canonical Linux pin, same run): gate PASS, no flip; three NEW PASS lines (dimensions-001-print, contain-paint-014, -019) are on inputs the inventory shows byte-identical to main, so not this change; reftest, check, fuzz-replay green; docs/css-support.md unchanged. GATES: GATES on this tree (main 624b4333 did not move): remote (run 48421052667, with the inventory again: the same 29 inputs, after-PDFs byte-identical to the first run's) engine (6,377 rows), unit, limits, identity, driver, check, harnesses, wpt, reftest, fuzz-replay PASS; local engine with NOME_REQUIRE_TOOLS=1 (6,396 checks, no skip), settings, cli, textcomplete, fragassert, linebox, multicol, pagecol, fragmentainer, breakprop, footnote, pagefloat, flexline, gridplace, positioned, driverboxtree, driverrows, tablepage, paint, acceptance --verify, conformsweep, unit, docs --check, package-check and the cheap sweep (api-diff, seams, release-check, docs --lint after `bb docs`, gen kin/hello.kin, tables, research-index) green (exit 0, no FAIL); no pinned bytes needed rebaselining. The first remote run (48399987880) found the deferral counted twice (engine), the second (48414885889) resolvetest's object test against the first fix, both fixed before this run. PERF: none measured (three phases more per inline picture, one attribute read per `object`/`embed`/`video`, one test per column continuation). |
 | [x] | D1565 | AN IMAGE `input` IS A PICTURE; AN `iframe` AND A POSTER-LESS `video` ARE 300x150 WITH THEIR `width`/`height` ATTRIBUTES MAPPED | B25 leftovers (39) and (40) (found in D1564). RED at main f524b1cb (data/d1565/red-at-main.txt; local headless Chrome beside main and this change for 38 fixtures, data/d1565/chrome.txt). (39) HTML 4.10.5.1.20 and 15.4.2: an `input` in the Image Button state is treated as `img` -- a replaced element showing its picture, or, when the picture is not available, `a button whose content is the element's alternative text`. nome never fetched its `src` and the form sheet laid it out as a 177px text-field control (SPEC 2.2.1 already said it was a picture). kin/resolveloop.kin: `rs-element-word` wants an image `input`'s `src` (`fc-type` 25) as D1564 wants an `embed`'s, so it goes through the same resolver, cache, image budget, refusals and decoder. kin/layoutfill.kin (`lo-display-one`): an image input whose picture arrived is `un-replaced` (childless, its natural size, monolithic by D1561's `af-replaced`); one whose picture did not is the control it was, its line its `alt` text (kin/formvalue.kin: `fc-value` answers the alt text for type image -- NEW word 34 `alt` in `fc-words` -- where it answered nothing). kin/data/form-controls.css (regenerated kin/formua.kin, kin/sheetcachedata.kin by `kin/scripts/sheetcache.py --write`): `input[type=image i]{padding:0;border:none;background-color:transparent;width:auto;min-height:0;overflow:visible}`, Chrome's reset of the control look (html.css). kin/counters.kin: `ih-tag` maps `width`/`height` (HTML 15.4.3) for an image `input` (its hint selector `:where(input[type=image i][width=...])`, NEW `ih-image-state`, so no other `input` takes it) and `iframe`, and `aspect-ratio` for the image input as for `img`/`video`. TAGGED: an image input is a `Form` with PrintField `/Role /pb` (it was `/tv`), its alt text its `/Desc` where no label names it (kin/tagged.kin); veraPDF PDF/UA-1 passes a document with an arrived and a broken one (and an `iframe` and a `video`). (40) CSS 2.1 10.3.2 and 10.6.2 (css-images-3's default object size): a replaced element with no natural size is 300px by 150px. An `iframe` (nome loads no nested document) and a `video` whose poster did not arrive were empty atomic boxes -- nothing drawn but what a CSS size gave them, a CSS width with an 18px line height. NEW `pf-frame` (kin/paintfill.kin): such an element; kin/layoutfill.kin (`lo-facts-row`) sizes it by `sz-replaced` with no natural size (300px; a percentage width's intrinsic contribution as a picture's) and `sz-replaced-height` (150px), and kin/textfaces.kin's atomic measure takes its block size as a picture's. An `embed` with no `src` (represents nothing) and an `object` with no `data` (its fallback content, HTML 4.8.7) keep no size (Chrome draws the object 300x150; spec followed, controls). REQUIRERESOLVED: each host's `requireResolved` (D1494) counted `img`, `svg` and `object` elements by name, so a never-resolved document holding only a `video` poster, an `embed` or an image `input` emitted without them; NEW `rs-picture-elements` (kin/resolveloop.kin) counts every element the image plan prepares a picture for, and the four hosts call it (thin plumbing; the message names them); kin/scripts/limits' errors scenario gains a poster-only document refused by name in all four hosts. SPEC 2.2.1 and 8 and the four guides amended. ENGINE ROWS 22 new for D1565 (20 RED at main, 2 controls). MUTANTS (data/d1565/mutations.txt; see D1566). KIN: no problem in the language. INVENTORY: see D1566 (one run covers both). |
 | [x] | D1566 | WHAT CANNOT BREAK AT THE TOP OF A SPLIT TABLE ROW'S CELL IS SLICED THERE, ITS REST ON THE NEXT PAGE | B25 leftovers (38): a 180px `overflow: hidden` box at the top of a cell beside a 300px cell, the row starting 50px down a 200px page, drew 150px and nothing on page two (`toh`; local headless Chrome 150px + 30px). Not, as logged, a cell that finished: the cell's walk placed the clipping box whole, overflowing the room, because a fresh page would hold it -- D1296 slices only a box no page holds and leaves the rest to an ancestor's move -- and a cell of a split row cannot move (its row split; css-break-3 4.4, 5.4.1), so the box's rest past the page's foot was lost and the cell's later content started the next page. kin/blocklayout.kin (`bl-layout-body`): a table cell's first in-flow child on the cell's first fragment is sliced at the room even where a fresh page holds it (a cell is laid out against a room only where its row is split, `bl-table-split`/`bl-table-band-split`); its rest is then shown on the next page from the band's end by the existing slice continuation (`bl-slice-in`) and the cell's later content follows it. A wrapper finishing taller than the room is itself that first child and is sliced the same way. A first form also sliced a whole cell that finished taller than the room in `bl-table-split` (with `bl-table-measure` showing its rest): all three of its mutants survived, the walk's slice covering every case, so it was removed. Kept (data/d1565/chrome.txt): a clipping box after other content in such a cell is moved whole (D1296's move; Chrome slices it where it starts, `toh8`), a row a fresh page holds moves whole ((33), `toh4`); a cell with a height of its own needed nothing (`toh6`, `toh10`, Chrome the same). CHROME (local headless, 38 fixtures): the same colour runs on every D1565/D1566 fixture but the kept ones (em2, ob1, ob2: an embed or object with no picture, Chrome's plugin box; ii6, ii7: alt text without Chrome's broken-image icon; ii8: Chrome's text input 153px wide, nome's form sheet 177px, unchanged; toh4, toh8) and border antialiasing one pixel wider (if3, if6, ii3; if6's inset border drawn black, as on main). ENGINE ROWS 9 new for D1566 (5 RED at main, 4 controls); with D1565's, 31 rows, 25 RED at main (an image input row beside a text input's is RED at main for its image input). MUTANTS (data/d1565/mutations.txt, each baked into kin, emitted and `kin/scripts/engine` run on the D156x rows): 7 of 7 RED -- the image plan not wanting an image input's `src`, an arrived image input left non-replaced (SURVIVED first: `vi` draws no glyphs; RED with a row whose alt text would move the picture's baseline), the hint selector without `[type=image i]` (SURVIVED first: no image input beside the text input; RED once the row has both), no alt text for a broken one, a poster-less `video` not a frame, the text pass not sizing a frame, a cell's first child not sliced. KIN: no problem in the language. HOST: `requireResolved` calls kin's count in four hosts (Rust needs `&mut` arenas, as every emitted function takes). INVENTORY (kin/scripts/remote-gates --inventory --base main --pdfs, run 48441649214, main f524b1cb vs this tree; data/d1565/inventory-summary.json, classification.txt): 1,833 inputs, 1,831 byte-identical, the four hosts agree on every PDF, none unbalanced; the 2 changed are D1565's and correct: test/css-lengths/viewport-units-compute.html's 200x100 `iframe` was 16px tall (the line's strut), now 100px; test/media/test_media_queries.html's unsized `iframe` (script sizes it) was nothing, now 300x150 with its UA inset border, as Chrome; nothing else on either page moved, page counts equal. No input changed by (38) or (39). WPT (canonical Linux pin, same run): gate PASS, no flip; the three NEW PASS lines (dimensions-001-print, contain-paint-014, -019) are D1564's on inputs this inventory shows byte-identical, not this change; reftest, check, fuzz-replay green; docs/css-support.md unchanged. GATES: remote (run 48441649214, with the inventory) engine, unit, limits (the poster-only document refused in four hosts), identity, driver, check, harnesses, wpt, reftest, fuzz-replay PASS; local engine with NOME_REQUIRE_TOOLS=1 (6,427 checks, no skip), settings, cli, textcomplete, fragassert, linebox, multicol, pagecol, fragmentainer, breakprop, footnote, pagefloat, flexline, gridplace, positioned, driverboxtree, driverrows, tablepage, paint, ua, sheetcache, acceptance --verify, conformsweep, embedders, capi, docs --check, package-check and the cheap sweep (api-diff, seams, release-check, docs --lint after `bb docs`, gen kin/hello.kin, tables, research-index) green (exit 0, no FAIL); no pinned bytes needed rebaselining. The first remote run (48432547755) found the Rust host passing `&` arenas to the emitted count (every emitted function takes `&mut`) and the canonical UA sheet tables stale after the form sheet change (`sheetcache.py --write`), both fixed before this run. PERF: none measured (one attribute read per `input`, one tag test per replaced box with no picture, one test per cell's first child on a split row). |
+| [x] | D1567 | A CLIPPING BOX WITH A DEFINITE `max-height` IS MONOLITHIC: A BROKEN ONE NO LONGER SHOWS WHAT ITS MAXIMUM CLIPS | B25 leftovers (8), ranked fourth by D1568's triage and the one of the top four small enough to do safely here. CSS 2.1 10.7 makes a box's used height its content's clamped by `max-height`, and css-break-3 4.4 fragments that box; but an `auto`-height clipping box carried no size across a break (`bl-size-box` refuses an `auto` height with no minimum), so each fragment was clamped by the WHOLE maximum afresh: a `max-height: 120px; overflow: hidden` (or `auto`, `scroll`) box crossing a page end 50px in drew 50px + 120px, showing 50px of what its maximum clips, and pushed what follows 50px down (mh8, mhauto, mhtext: five clipped lines shown; mhvrl with `max-width` on a vertical page; RED at main 72889596, data/d1567/red-at-main.txt, local headless Chrome shows only the 120px). kin/layoutbreak.kin: NEW `lb-max-sized` -- a definite `max-height` (`max-width` in a vertical mode), not `none`, not a percentage of an `auto` height (CSS 2.1 10.7; the walk is D1524's from the parent's `height`, since `lb-pct-auto` reads the element's own slot up the chain and a parent's `max-height: none` stopped it, found by fixture mhpcta) -- makes a clipping box monolithic in `lb-inside`, as a definite `height` does (D1513; css-break-3 4.1: a scrollable element is monolithic): laid out whole at its clamped size, moved to a page that holds it, sliced where none does (D1296). CHROME (local headless, data/d1567/chrome.txt, 30 fixtures): mh8, mhauto, mhtext, mhvrl show what Chrome shows, the box on the next page where Chrome slices it where it starts (D1296's kept difference, h8 unchanged); mh3 sliced from the next page; mh0, mhnone, mhpcta controls the same as Chrome. KEPT: mhfit -- a clipping box whose content is SHORTER than its maximum is moved whole where main and Chrome break it (the one rule a definite height has; telling the two apart needs the box's unfragmented height before the break decision); a `visible` box with a `max-height` still breaks and is clamped per fragment (mhv: what follows 50px low, Chrome 70px), (8)'s rest, rare. ENGINE ROWS 8 new (`D1567 ...`: 4 RED at main, 4 controls). MUTANTS (data/d1567/mutations.txt, each baked into kin, emitted and `engine D1567` run): 3 of 4 RED -- the rule off (4 rows), `none` taken as a length (1), an `auto` parent's percentage taken as definite (1); the unset-slot test removed SURVIVED, equivalent (an unset `max-height` holds its initial `none`, which the word test refuses; a control row added for it, a clipping box with no `max-height` breaks). KIN: no problem in the language. No host change. SPEC 2.2.1 (a clipping box is monolithic) amended. INVENTORY (kin/scripts/remote-gates --inventory --base main --pdfs, run 48452058475, main 72889596 vs this tree; data/d1567/inventory-summary.json): 1,833 inputs, all 1,833 byte-identical, the four hosts agree, none unbalanced (qbalance) -- nothing to classify: no tracked input, small document, book or invoice has a clipping box with a `max-height` that a page end crosses; the fixtures are the evidence. WPT (canonical Linux pin, same run): gate PASS, no flip (the three NEW PASS lines are D1564's, on inputs byte-identical here); reftest unchanged; docs/css-support.md unchanged. PERF: one property read per clipping element in the break facts; none measured. GATES: see D1568. |
+| [x] | D1568 | B25 LEFTOVERS TRIAGED BY REAL-DOCUMENT IMPACT: EACH ITEM TAGGED WITH ITS TIER, RANK AND A 0.1.0 SUGGESTION | Doc-only (ROADMAP.md's B25 leftovers; data/d1567/chrome.txt and fixtures/). Every one of the 27 items tagged `{IMPACT tier, rank, 0.1.0}`; the top candidates confirmed on main 72889596 against local headless Chrome: A content lost, duplicated, misplaced or extra pages, 13 items ((33) rank 1: a flex or grid row a fresh page holds moves whole, gslack 3 pages where Chrome 2, r5, rtext; (36) rank 2: a definite column over three pages or more loses its `flex: 1` rest and its height, g3 and g5p 2 pages where Chrome 3 and 4, g7, g3top; (1) rank 3, g2, g140; (8) rank 4, its clipping form done in D1567; (6) rank 5, pct; (18) rank 6, orth; (4) mcflex; (13) mcabs; (14), (17), (19), (20), (22)); B visible paint, 5; C rare or cosmetic, 6; D no document impact, 3. Suggested for 0.1.0: (33) after an owner decision (it changes most documents with a row near a page end; css-break-3 2.1 makes a row's items parallel flows and Chrome breaks the row, so the spec does not require the move and Chrome does not do it: recommended yes), and (36) with (1) as one piece of work (a definite column's continuation laid out from its items' unfragmented sizes; tried here: laying a continuation that breaks again out at its rest draws the rest on page two but loses the items after it on page three, where the resumed item was sliced and the walk shifts its rows by the slice, as D1564 found -- medium, parked with this note); optional (6) and (18). No decision written without code: no item in the top tiers is one where Chrome is no guide and the spec unclear ((33)'s is an owner's choice, recorded above). GATES on the tree of D1567 and D1568 (main 72889596 did not move): remote (run 48452058475, with the inventory) engine, unit, limits, identity, driver, check, harnesses, wpt, reftest, fuzz-replay PASS; local engine with NOME_REQUIRE_TOOLS=1 (6,435 checks, no skip, with the eighth D1567 row added after the remote run), settings, cli, textcomplete, fragassert, linebox, multicol, pagecol, fragmentainer, breakprop, footnote, pagefloat, flexline, gridplace, positioned, driverboxtree, driverrows, tablepage, paint, ua, sheetcache, acceptance --verify, conformsweep, docs --check, package-check and the cheap sweep (api-diff, seams, release-check, docs --lint, gen kin/hello.kin, tables, research-index) green (exit 0, no FAIL); no pinned bytes needed rebaselining. KIN: no problem in the language. |

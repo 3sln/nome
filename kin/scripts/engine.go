@@ -3737,6 +3737,22 @@ func main() {
         check("D1565 (control) one after content in its cell is moved whole (D1296; Chrome slices it where it starts)",vis(hz,tc,cellrow(`<div class=k style="width:20px;height:10px"></div>`+clip),false),"2 p0 [R0,0,25600,3200 B0,3200,3200,9600 K3200,3200,1280,640] p1 [B0,0,3200,9600 Y3200,0,3200,11520]")
         check("D1565 (control) a row a fresh page holds moves whole (D1128; Chrome breaks it)",vis(hz,tc,`<div class=r style="height:150px"></div><table style="border-spacing:0"><tr><td style="vertical-align:top"><div class=b style="width:50px;height:20px"></div></td><td style="vertical-align:top"><div class=y style="width:50px;height:120px;overflow:hidden"></div></td></tr></table>`,false),"2 p0 [R0,0,25600,9600] p1 [B0,0,3200,1280 Y3200,0,3200,7680]")
         check("D1565 (control) a cell with a height of its own beside a split cell",vis(hz,tc,p50+`<table style="border-spacing:0"><tr><td><div class=b style="width:50px;height:300px"></div></td><td class=g style="vertical-align:top;width:60px;height:250px"></td></tr></table>`,false),"2 p0 [R0,0,25600,3200 Gr3200,3200,3840,9600 B0,3200,3200,9600] p1 [Gr3200,0,3840,9600 B0,0,3200,9600]")
+        // D1567 (B25 leftovers (8)): A CLIPPING BOX WITH A DEFINITE
+        // `max-height` IS MONOLITHIC, as one with a definite `height` is
+        // (D1513; css-break-3 4.1). It carried no size across a break, so
+        // each fragment was clamped by the whole maximum afresh: one crossing
+        // a page end grew past its maximum, showing what the maximum clips,
+        // and pushed what follows down. Now laid out whole at its clamped
+        // size, moved to a page that holds it, sliced where none does.
+        mx:=`<div style="height:100px"></div><div class=r style="height:100px"></div>`
+        check("D1567 an overflow:hidden box with a max-height crossing the page end keeps its maximum",vis(hz,oc,p150+`<div class=y style="overflow:hidden;max-height:120px">`+mx+`</div><div class=k style="height:10px"></div>`,false),"2 p0 [B0,0,25600,9600] p1 [Y0,0,25600,7680 R0,6400,25600,1280 K0,7680,25600,640]")
+        check("D1567 an overflow:auto one too (a scroll container)",vis(hz,oc,p150+`<div class=y style="overflow:auto;max-height:120px">`+mx+`</div><div class=k style="height:10px"></div>`,false),"2 p0 [B0,0,25600,9600] p1 [Y0,0,25600,7680 R0,6400,25600,1280 K0,7680,25600,640]")
+        check("D1567 one no page holds is sliced at its maximum (D1296)",vis(hz,oc,p150+`<div class=y style="overflow:hidden;max-height:300px"><div style="height:250px"></div><div class=r style="height:100px"></div></div><div class=k style="height:10px"></div>`,false),"3 p0 [B0,0,25600,9600] p1 [Y0,0,25600,12800] p2 [Y0,0,25600,6400 R0,3200,25600,3200 K0,6400,25600,640]")
+        check("D1567 a percentage of a definite height is a definite maximum",vis(hz,oc,p150+`<div style="height:300px"><div class=y style="overflow:hidden;max-height:40%">`+mx+`</div></div><div class=k style="height:10px"></div>`,false),"3 p0 [B0,0,25600,9600] p1 [Y0,0,25600,7680 R0,6400,25600,1280] p2 [K0,6400,25600,640]")
+        check("D1567 (control) a percentage of an auto height is none: the box breaks",vis(hz,oc,p150+`<div><div class=y style="overflow:hidden;max-height:40%">`+mx+`</div></div><div class=k style="height:10px"></div>`,false),"2 p0 [B0,0,25600,9600 Y0,9600,25600,3200] p1 [Y0,0,25600,9600 R0,3200,25600,6400 K0,9600,25600,640]")
+        check("D1567 (control) one with no max-height breaks",vis(hz,oc,p150+`<div class=y style="overflow:hidden">`+mx+`</div><div class=k style="height:10px"></div>`,false),"2 p0 [B0,0,25600,9600 Y0,9600,25600,3200] p1 [Y0,0,25600,9600 R0,3200,25600,6400 K0,9600,25600,640]")
+        check("D1567 (control) max-height:none breaks",vis(hz,oc,p150+`<div class=y style="overflow:hidden;max-height:none">`+mx+`</div><div class=k style="height:10px"></div>`,false),"2 p0 [B0,0,25600,9600 Y0,9600,25600,3200] p1 [Y0,0,25600,9600 R0,3200,25600,6400 K0,9600,25600,640]")
+        check("D1567 (control) a visible box with a max-height breaks (its size across the break: B25 leftovers (8))",vis(hz,oc,p150+`<div class=y style="max-height:120px">`+mx+`</div><div class=k style="height:10px"></div>`,false),"2 p0 [B0,0,25600,9600 Y0,9600,25600,3200] p1 [Y0,0,25600,7680 R0,3200,25600,6400 K0,7680,25600,640]")
     }
 
     // D1452 (B25, P8.1): (1) A FINISHED ITEM OF A SPLIT ROW IS NOUGHT TALL ON

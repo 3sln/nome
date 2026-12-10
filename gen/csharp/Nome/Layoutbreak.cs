@@ -88,10 +88,55 @@ public static class Layoutbreak {
         }
         return 1;
     }
+    internal static int LbMaxSized(nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, int el) {
+        int slot = Usedtext.UsMaxHeight();
+        int hslot = Usedtext.UsHeight();
+        if (Usedtext.UtWritingMode(t, rows, el) > Wm.WmHorizontalTb()) {
+            slot = Usedtext.UsMaxWidth();
+            hslot = Usedtext.UsWidth();
+        }
+        if (Usedtext.UtBlank(t, rows, el, slot) == 1) {
+            return 0;
+        }
+        if (Usedtext.UtWord(t, rows, el, slot, Kwtable.KwtLayoutWord()) >= 0) {
+            return 0;
+        }
+        // A percentage resolves against the containing block's height,
+        // so the walk is D1524's from the parent's `height`.
+        if (Usedtext.UtHasByte(t, rows, el, slot, 37) == 0) {
+            return 1;
+        }
+        if (Usedtext.UtWord(t, rows, el, Usedtext.UsPosition(), Kwtable.KwtOutOfFlow()) >= 0) {
+            return 1;
+        }
+        int up = Dom.NodeAt(nodes, el, Dom.NfParent());
+        if (up < 0) {
+            return 0;
+        }
+        if (Dom.NodeAt(nodes, up, Dom.NfKind()) != Dom.NkElement()) {
+            return 0;
+        }
+        if (LbRoot(nodes, up) == 1) {
+            return 1;
+        }
+        if (Usedtext.UtWord(t, rows, up, Usedtext.UsDisplay(), Kwtable.KwtFlexOrGrid()) >= 0) {
+            return 1;
+        }
+        if ((Usedtext.UtBlank(t, rows, up, hslot) == 1) || (Usedtext.UtWord(t, rows, up, hslot, Kwtable.KwtLayoutWord()) == 0)) {
+            return 0;
+        }
+        if (LbPctAuto(nodes, t, rows, up, hslot) == 1) {
+            return 0;
+        }
+        return 1;
+    }
     internal static int LbInside(nome.Port.Cells boxes, nome.Port.Cells nodes, byte[] t, nome.Port.Cells rows, int b, int el) {
         if ((LbNotVisible(t, rows, el) == 1) && (Usedtext.UtOverflowMoved(nodes, t, rows, el) == 0)) {
             if (LbRoot(nodes, el) == 0) {
                 if (LbMonolith(boxes, nodes, t, rows, b) == -1173001) {
+                    return -1173001;
+                }
+                if (LbMaxSized(nodes, t, rows, el) == 1) {
                     return -1173001;
                 }
             }

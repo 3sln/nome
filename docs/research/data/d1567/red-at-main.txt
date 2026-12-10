@@ -1,0 +1,32 @@
+    D1567 an overflow:hidden box with a max-height crossing the page end keeps its maximum
+      want "@@1"
+      got  "2 p0 [B0,0,25600,9600 Y0,9600,25600,3200] p1 [Y0,0,25600,7680 R0,3200,25600,4480 K0,7680,25600,640]"
+    D1567 an overflow:auto one too (a scroll container)
+      want "@@2"
+      got  "2 p0 [B0,0,25600,9600 Y0,9600,25600,3200] p1 [Y0,0,25600,7680 R0,3200,25600,4480 K0,7680,25600,640]"
+    D1567 one no page holds is sliced at its maximum (D1296)
+      want "@@3"
+      got  "3 p0 [B0,0,25600,9600 Y0,9600,25600,3200] p1 [Y0,0,25600,12800] p2 [Y0,0,25600,6400 R0,0,25600,6400 K0,6400,25600,640]"
+    D1567 a percentage of a definite height is a definite maximum
+      want "@@4"
+      got  "3 p0 [B0,0,25600,9600 Y0,9600,25600,3200] p1 [Y0,0,25600,7680 R0,3200,25600,4480] p2 [K0,3200,25600,640]"
+    D1567 in a vertical page, max-width
+      want "@@5"
+      got  "1 p0 []"
+    D1567 (control) a percentage of an auto height is none: the box breaks
+      want "@@6"
+      got  "2 p0 [B0,0,25600,9600 Y0,9600,25600,3200] p1 [Y0,0,25600,9600 R0,3200,25600,6400 K0,9600,25600,640]"
+    D1567 (control) max-height:none breaks
+      want "@@7"
+      got  "2 p0 [B0,0,25600,9600 Y0,9600,25600,3200] p1 [Y0,0,25600,9600 R0,3200,25600,6400 K0,9600,25600,640]"
+    D1567 (control) a visible box with a max-height breaks (its size across the break: B25 leftovers (8))
+      want "@@8"
+      got  "2 p0 [B0,0,25600,9600 Y0,9600,25600,3200] p1 [Y0,0,25600,7680 R0,3200,25600,6400 K0,7680,25600,640]"
+panic: /opt/homebrew/Cellar/python@3.14/3.14.2/Frameworks/Python.framework/Versions/3.14/Resources/Python.app/Contents/MacOS/Python: can't open file '/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1567/mainsrc/kin/scripts/limits-fixtures': [Errno 2] No such file or directory
+
+
+goroutine 1 [running]:
+main.main()
+	/private/tmp/claude-501/-Users-raystubbs-Projects--3sln-nome/aa0e798a-4fbb-4cd5-a29e-fc749290701e/scratchpad/d1567/engwork-e-main.txt/main.go:5786 +0x123508
+exit status 2
+rc=1

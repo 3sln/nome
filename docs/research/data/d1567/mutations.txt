@@ -1,0 +1,10 @@
+D1567 mutants, each baked into kin/layoutbreak.kin, emitted (kin/scripts/emit) and `kin/scripts/engine.go D1567` run over the tree's gen/ and host/ (Go); the source restored and re-emitted after each.
+
+off         lb-inside never takes lb-max-sized                        engine: 3 of 7   RED (the four D1567 rows)
+none        `max-height: none` read as a length                       engine: 6 of 7   RED (control: max-height:none breaks)
+autoparent  a percentage of an `auto` parent height taken as definite engine: 6 of 7   RED (control: a percentage of an auto height)
+blank       the unset-slot test removed                               engine: 7 of 7, and 8 of 8 with the control row added for it
+            (a clipping box with no max-height breaks): SURVIVED, equivalent -- an unset `max-height` slot holds its initial
+            `none`, which the word test already refuses, so the blank test only saves a read.
+
+red-at-main.txt: the D1567 rows run over main 72889596's gen/ (the want strings there were placeholders; the `got` lines are main's answers: rows 1-4 differ from the committed wants, the controls equal them).
