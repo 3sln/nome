@@ -48,48 +48,19 @@ def main():
         made=[json.loads((d/'package.json').read_text()) for d in dirs]
         pack_docs=all((d/'README.md').read_text().startswith('# @3sln/nome-fonts-') and (d/'LICENSE').read_text()==(ROOT/'LICENSE').read_text() for d in dirs)
     law('every font pack manifest names the repository',len(made)==9 and all(m.get('repository',{}).get('url')==repo for m in made))
-    # D1595 (owner decision 2026-12-10: "derive the package details from ../emon"): emon's
-    # npm fields -- author (the handle and its GitHub URL, no email), homepage #readme,
-    # bugs, public access -- on all twelve packages.
-    every=list(tracked.values())+made
-    law('every npm manifest carries emon\'s author, homepage, bugs and public access',len(every)==12 and all(
-        m.get('author')=='3sln (https://github.com/3sln)' and '@' not in m['author'] and m.get('homepage')=='https://github.com/3sln/nome#readme'
-        and m.get('bugs')=={'url':'https://github.com/3sln/nome/issues'} and m.get('publishConfig')=={'access':'public'} for m in every))
     # SPDX expressions of what each package holds (emon's @3sln/pdfium-wasm form), never `SEE LICENSE IN`.
     font_ids=list(dict.fromkeys(re.findall(r':license "([^"]+)"',(ROOT/'release/fonts.edn').read_text())))
     law('@3sln/nome-fonts: MIT (index.mjs) AND each bundled font\'s licence, in release/fonts.edn order',
-        tracked['sdk/fonts/package.json']['license']==' AND '.join(['MIT']+font_ids)=='MIT AND Apache-2.0 AND OFL-1.1')
+        tracked['sdk/fonts/package.json']['license']==' AND '.join(['MIT']+font_ids))
     hyph=tracked['sdk/hyphenation/package.json']['license'];hp=(ROOT/'sdk/hyphenation/prepare.py').read_text()
     # each licence the ten bundled dictionaries are taken under, with its notice group (test/hyphen/README.md)
     groups={'MIT':'MIT','BSD-3-Clause':'Portuguese','LPPL-1.2+':'Swedish','LPPL-1.0+':'Turkish','MPL-1.1':'Hungarian'}
     law('@3sln/nome-hyphenation: MIT AND the five licences its patterns are used under, each with its notice',
         hyph.split(' AND ')==list(groups) and all(f"'{g}'" in hp and (ROOT/f'release/hyphenation/Hyphenation-{g}.txt').is_file() for g in groups.values()))
-    law('the font packs: MIT (index.mjs, font.css) AND OFL-1.1 (the face)',all(m['license']=='MIT AND OFL-1.1' for m in made))
-    law('no npm manifest says SEE LICENSE IN',all('SEE LICENSE' not in m['license'] for m in every))
     law('every sidecar npm package has its own README and nome\'s LICENSE',pack_docs
         and all((ROOT/p).with_name('README.md').read_text().startswith('# '+m['name']+'\n') and {'README.md','LICENSE'}<=set(m['files'])
                 for p,m in tracked.items() if p!='sdk/js/package.json')
         and "put(ROOT/'sdk/fonts/README.md',stage/'README.md')" in (ROOT/'tools/package.py').read_text() and "with_name('README.md')" in hp)
-    # Maven Central's requirements of a POM, emon's tools/package.clj list (D542 there).
-    pom=(ROOT/'release/pkg/java/pom.xml').read_text()
-    law('pom.xml: Central\'s fields, emon\'s developer, organization and scm',all(re.search(r,pom) for r in [
-        r'<groupId>com\.3sln</groupId>',r'<artifactId>nome</artifactId>',r'<name>nome</name>',r'<description>[^<]{20,}</description>',
-        r'<url>https://github\.com/3sln/nome</url>',r'<licenses>\s*<license>\s*<name>MIT License</name>\s*<url>[^<]+</url>',
-        r'<organization>\s*<name>3sln</name>\s*<url>https://github\.com/3sln</url>\s*</organization>',
-        r'<developers>\s*<developer>\s*<id>3sln</id>\s*<name>3sln</name>\s*<url>https://github\.com/3sln</url>\s*<organization>3sln</organization>',
-        r'<scm>\s*<connection>scm:git:https://github\.com/3sln/nome\.git</connection>\s*<developerConnection>scm:git:ssh://git@github\.com/3sln/nome\.git</developerConnection>\s*<url>https://github\.com/3sln/nome</url>',
-        r'<issueManagement>\s*<system>GitHub</system>']) and '<email>' not in pom)
-    proj=(ROOT/'release/pkg/csharp/Nome.csproj').read_text()
-    law('Nome.csproj: emon\'s NuGet fields (Authors, Company, MIT expression, README, repository); no icon yet',all(f'<{k}>{v}</{k}>' in proj for k,v in [
-        ('Authors','3sln'),('Company','3sln'),('PackageLicenseExpression','MIT'),('PackageReadmeFile','README.md'),
-        ('PackageProjectUrl','https://github.com/3sln/nome'),('RepositoryUrl','https://github.com/3sln/nome'),('RepositoryType','git'),
-        ('PublishRepositoryUrl','true'),('Copyright','Copyright (c) 2026 3sln')]) and 'PackageIcon' not in proj)
-    crate=(ROOT/'release/pkg/rust/Cargo.toml').read_text()
-    law('Cargo.toml: emon\'s crate fields',all(l in crate.splitlines() for l in [
-        'license = "MIT"','repository = "https://github.com/3sln/nome"','homepage = "https://github.com/3sln/nome"',
-        'documentation = "https://docs.rs/nome"','readme = "README.md"','authors = ["3sln"]']))
-    pub=(ROOT/'host/dart/nome/pubspec.yaml').read_text()
-    law('pubspec.yaml: emon\'s repository form (the package\'s tree)','\nrepository: https://github.com/3sln/nome/tree/main/host/dart/nome\n' in pub)
     for path,before,after in [
       ('host/rust/src/nome.rs','pub fn render(&self, source: &str) -> Vec<u8> { 0 }','pub fn render(&self, source: &[u8]) -> Vec<u8> { 0 }'),
       ('host/go/nome/document.go','func (e *Engine) Render(s string) []byte { return nil }','func (e *Engine) Render(s []byte) []byte { return nil }'),

@@ -276,7 +276,7 @@ the owner's own pub.dev login.
 ## Package metadata
 
 Every registry's fields follow emon's published packages (owner decision
-2026-12-10, D1595), and `bb release-check` holds them:
+2026-12-10, D1595):
 
 - **Who.** The organisation, never a person and never an email (owner,
   2026-12-10: the personal handle copied from emon was a mistake): crate
