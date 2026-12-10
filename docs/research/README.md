@@ -70,6 +70,7 @@ notes and evidence directories.
 - [resolved-padding.md](resolved-padding.md) — Resolved percentage padding, layout snapshots and paint geometry (D1164).
 - [scaling.md](scaling.md) — Historical superlinear stages, measured fixes and the original track CP targets.
 - [stress-financial-2026-12.md](stress-financial-2026-12.md) — The owner's 20,000-page financial report as one 13-column collapsed table: cubic table layout, quadratic border and repeated-header passes, ~6 MB/page memory, the `nodes` limit at ~1,100 pages, the 60-row-table floor, and slices ST1-ST7 (D1607).
+- [stress-profile-2026-12.md](stress-profile-2026-12.md) — `bench/stress/profile.py` (Instruments/`sample` with inline expansion, Go pprof; gen symbols mapped to kin defns and stages) on the financial report: CPU by stage and function beyond ST1-ST3, the Go heap at peak, the Rust-Go gap as Go allocation churn, and ranked slices ST8-ST14 (D1613).
 - [selector-bucket-cache.md](selector-bucket-cache.md) — Verified cross-document bucket-cache experiment rejected after measurement (D1190).
 - [smalldocs-recovery.md](smalldocs-recovery.md) — Canonical UA-sheet parsing cache and small-document CPU recovery (D1188).
 - [acroform.md](acroform.md) — Fillable PDF forms: HTML controls as AcroForm fields whose appearances are the static paint, moved (D1294).
