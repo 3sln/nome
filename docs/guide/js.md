@@ -72,6 +72,34 @@ Anywhere else `load` falls back to the import-free serial module and says why in
 
 The default is serial and is the byte reference; **any thread count gives the same bytes**. nome wraps each unit: it runs under the engine's settings on whatever thread runs it, its failure is caught, the lowest-index one is re-raised after the join, and an executor that skips, repeats or abandons a unit is refused with `executor-contract`. Today the units are a resolve's image decodes and, 64 pages at a time, the pages' display lists and their deflated streams (PP1, PP2), each embedded face's subset and streams, the paint inputs' box rows, 2,048 boxes at a time (PP3), and, when an executor is configured, the text pass's leaf paragraphs, 32 at a time (PP4), and the layout facts' box rows, 2,048 boxes at a time (PP5); B21's later jobs join as they land ([threads](../settings.md#threads-the-executor)).
 
+## In a browser: the playground
+
+[The playground](https://nome.3sln.me/demo/) (D1597; source in `demo/`) is the
+browser setup, working: a page that loads `nome.wasm` in a module Worker and
+renders there with `loadFrom(bytes)`, so the editor stays responsive, and shows the
+PDF from a blob URL. `bb demo` stages it into `.cache/demo/site` (`--serve` serves
+it at http://127.0.0.1:8080/); `bb site` puts it at `/demo/` of the Pages site.
+
+- **Fonts.** An import map does not reach a Worker, so the bare
+  `@3sln/nome-fonts` import fails there; the SDK then imports
+  `../fonts/index.mjs` beside `nome.mjs`, which is where the playground serves
+  the package's files (`sdk/js/nome.mjs`, `sdk/fonts/`). A face is fetched only
+  when a document's `font-family` reaches it.
+- **Threads.** The threaded module needs a cross-origin isolated page (the COOP
+  and COEP headers above). GitHub Pages cannot send them, so the playground loads
+  the serial module: the same bytes, on one thread.
+- **Errors.** A refusal is fatal to its instance (`fatal: true`); the Worker
+  loads a fresh one for the next render, and the page shows the error's `kind`
+  and `code`.
+- **Not loaded.** The optional hyphenation patterns and the script font packs
+  (bare `@3sln/nome-hyphenation` and `@3sln/nome-fonts-<pack>` imports, which a
+  Worker cannot resolve), so `hyphens: auto` does not hyphenate there.
+
+`bb wasm` drives the staged playground in headless Chrome (`bb demo --check`): the
+default example rendered through the page's Worker must be the bytes Node renders,
+a refusal must reach the page with its kind and code, and no request may leave
+the site.
+
 ## Pack requests
 
 A render whose warnings name a missing hyphenation dictionary, word list or

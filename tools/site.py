@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Assemble the GitHub Pages site (D1459, after emon's `bb site`).
 
-    bb site --out DIR [--check]
+    bb site --out DIR [--check] [--no-demo] [--demo-wasm FILE]
 
 DIR receives README.md as index.md, the adopter documents (docs/*.md but the
 agent brief and the testing architecture), the language guides, the snippet
@@ -12,13 +12,19 @@ needs Ruby. A relative link to a file that is on the site stays relative (to
 index.md for README.md); a link to any other file of the repository becomes
 its URL on GitHub; a link to nothing is an error, and --check exits 1 on one.
 Links inside fenced code are left alone. DIR is emptied first.
+
+The browser playground (D1597, `bb demo`) is staged at DIR/demo/, around
+--demo-wasm or a module `kin/scripts/wasm --build-only` builds; --check also
+drives it in headless Chrome (`bb demo --check`). --no-demo leaves it out.
+DIR/CNAME names the custom domain the site is served at.
 """
 from pathlib import Path
-import argparse, json, re, shutil, sys
+import argparse, json, re, shutil, subprocess, sys
 
 ROOT = Path(__file__).resolve().parents[1]
 BLOB = 'https://github.com/3sln/nome/blob/main/'
 TREE = 'https://github.com/3sln/nome/tree/main/'
+DOMAIN = 'nome.3sln.me'  # the owner's CNAME to 3sln.github.io (D1597); Settings > Pages > Custom domain names it too
 EXCLUDED = {'docs/agent-brief.md', 'docs/testing-architecture.md'}
 LINK = re.compile(r'(\]\()([^)\s]+)((?:\s+"[^"]*")?\))')
 REF = re.compile(r'^(\s*\[[^\]]+\]:\s*)(\S+)(.*)$', re.M)
@@ -108,11 +114,22 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--out', type=Path, required=True)
     p.add_argument('--check', action='store_true')
+    p.add_argument('--no-demo', action='store_true')
+    p.add_argument('--demo-wasm', type=Path)
     a = p.parse_args()
-    md, other, problems = build(a.out.resolve())
+    out = a.out.resolve()
+    md, other, problems = build(out)
+    (out / 'CNAME').write_text(DOMAIN + '\n')
     for x in problems: print('FAIL', x)
-    print(f'{"ok" if not problems else "FAIL"} site: {len(md)} pages and {len(other)} example files in {a.out}')
-    if problems and a.check: sys.exit(1)
+    print(f'{"ok" if not problems else "FAIL"} site: {len(md)} pages and {len(other)} example files in {a.out}', flush=True)
+    demo = 0
+    if not a.no_demo:
+        cmd = [sys.executable, str(ROOT / 'tools/demo.py'), '--out', str(out / 'demo')]
+        if a.demo_wasm: cmd += ['--wasm', str(a.demo_wasm.resolve())]
+        if a.check: cmd += ['--check']
+        demo = subprocess.run(cmd, cwd=ROOT).returncode
+    if (problems or demo) and a.check: sys.exit(1)
+    if demo: sys.exit(demo)
 
 
 if __name__ == '__main__': main()

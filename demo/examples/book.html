@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The Lighthouse Keeper</title>
+<style>
+/* A small book: a title page with no folios, then chapters on facing pages. */
+@page {
+  size: 148mm 210mm;
+  margin: 18mm 16mm 20mm;
+  @bottom-center { content: counter(page); font: 9pt serif; }
+}
+@page :left { margin-left: 20mm; margin-right: 14mm; @top-left { content: string(book); font: italic 8.5pt serif; } }
+@page :right { margin-left: 14mm; margin-right: 20mm; @top-right { content: string(chapter); font: italic 8.5pt serif; } }
+@page title { @bottom-center { content: none; } @top-left { content: none; } @top-right { content: none; } }
+@page chapter:first { @top-left { content: none; } @top-right { content: none; } }
+
+html { font: 10.5pt/1.5 serif; color: #222; }
+body { margin: 0; }
+.title { page: title; text-align: center; padding-top: 50mm; }
+.title h1 { font: 28pt/1.1 serif; margin: 0 0 8mm; string-set: book content(); }
+.title p { font: italic 12pt serif; margin: 0; }
+section { page: chapter; break-before: right; }
+h2 { font: 16pt/1.2 serif; text-align: center; margin: 22mm 0 10mm; string-set: chapter content(); }
+h2::before { content: "Chapter " counter(chapter, upper-roman); display: block; font-size: 10pt; letter-spacing: 0.2em; margin-bottom: 3mm; }
+section { counter-increment: chapter; }
+p { margin: 0; text-align: justify; text-indent: 1.2em; orphans: 2; widows: 2; }
+h2 + p { text-indent: 0; }
+h2 + p::first-letter { float: left; font-size: 3.1em; line-height: 1; margin: 0.05em 0.08em 0 0; }
+.break { text-align: center; margin: 1em 0; text-indent: 0; }
+</style>
+</head>
+<body>
+<div class="title">
+  <h1>The Lighthouse Keeper</h1>
+  <p>a short story in two chapters</p>
+</div>
+
+<section>
+<h2>The Storm</h2>
+<p>The wind had been rising since noon, and by the time the last fishing boat rounded the point the sea was white to the horizon. Mara climbed the hundred and twelve steps of the tower with the lamp oil in a can on her back, counting them as her father had taught her, because counting kept the fear in a small box where it could be carried.</p>
+<p>At the top the lens was cold. She trimmed the wick, filled the reservoir, struck the match against the brass rail and watched the flame catch and steady. Then the great glass began to turn, and the beam swept out over the water, once every twelve seconds, the same as it had for ninety years.</p>
+<p>Below, the harbour lights went out one by one as the power failed along the coast. Only the tower was left. She sat on the iron stool beside the clockwork and wound it every hour, and between the windings she watched the dark.</p>
+<p class="break">*</p>
+<p>Near midnight she saw a light where no light should be: low on the water, west of the reef, blinking as a lantern blinks when a wave passes over it. She took the logbook down from its hook and wrote the time, the bearing and the words <em>small craft, in distress</em>, and then she went down the hundred and twelve steps much faster than she had come up.</p>
+<p>The radio in the keeper's cottage still worked on its battery. The coastguard answered on the third call, their voice thin and broken by the storm, and promised a boat within the hour. An hour, Mara thought, was a long time on the wrong side of the reef.</p>
+</section>
+
+<section>
+<h2>The Reef</h2>
+<p>She could not reach the boat; that was the first thing to accept. What she could do was keep the light, and make it say more than it usually said. The old manual on the shelf above the radio had a chapter on signals, written for keepers who had nothing but a lamp and a shutter, and she had read it so often as a child that the pages fell open on their own.</p>
+<p>Back at the top of the tower she stopped the clockwork. The beam came to rest pointing west, straight at the gap in the reef that only the local boats knew: the one deep channel between the rocks. Then she worked the shutter by hand, long and short, the letters of the harbour's name, over and over, until her arms ached.</p>
+<p>The lantern on the water turned. Slowly, then more surely, it came along the line of the beam, rising and falling, and passed through the gap. When it was safe inside the harbour wall she let the shutter go, started the clockwork again, and wrote in the log, under the earlier entry, <em>craft entered harbour by the west channel</em>, and the time.</p>
+<p>The coastguard arrived forty minutes later to find nothing to rescue, and a keeper asleep on the iron stool with the logbook open in her lap.</p>
+</section>
+</body>
+</html>

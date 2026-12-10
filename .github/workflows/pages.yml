@@ -2,10 +2,17 @@
 # independently of releases so an old release tag cannot roll the site back.
 #   build   `bb site --out _site-src --check` assembles README, the adopter docs, the guides and the
 #           example invoice/report (HTML and PDF); a link to anything not on the site is rewritten to
-#           the file on GitHub, and a link to nothing fails. Jekyll (GitHub's own action) renders the
-#           Markdown. Every push to main builds it, so a broken site is seen before anyone deploys it.
-#   deploy  only on a dispatch, or on a push once the owner sets the repository variable
-#           NOME_PAGES_ON_PUSH to 'true'; Settings > Pages > Source must be "GitHub Actions" first.
+#           the file on GitHub, and a link to nothing fails. D1597: it also builds the serial
+#           WebAssembly module and stages the browser playground at /demo/ (`bb demo`, emon's demo/),
+#           then drives it in headless Chrome (the runner image's google-chrome): the default example
+#           rendered through the page's Worker must be the bytes Node renders, and a refusal must reach
+#           the page with its kind and code. It writes CNAME (nome.3sln.me). Jekyll (GitHub's own
+#           action) renders the Markdown and copies the playground's files as they are. Every push to
+#           main builds it, so a broken site is seen before anyone deploys it.
+#   deploy  on a dispatch (Actions > pages > Run workflow), or on a push once the owner sets the
+#           repository variable NOME_PAGES_ON_PUSH to 'true'. Settings > Pages > Source must be
+#           "GitHub Actions" first, and Settings > Pages > Custom domain nome.3sln.me (with the DNS
+#           CNAME to 3sln.github.io) for the CNAME file to take effect.
 name: pages
 
 on:
@@ -29,7 +36,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -38,8 +45,19 @@ jobs:
       - uses: DeLaGuardo/setup-clojure@13.4
         with:
           bb: '1.3.190'
-      - name: Assemble and check the site
+      # the toolchain gates.yml builds the module with, and the Node its wasm arm runs
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.92.0"
+          targets: wasm32-unknown-unknown
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24.6.0"
+      - name: Assemble and check the site and the playground
         working-directory: nome
+        env:
+          # the playground's browser check must run here, not skip
+          NOME_REQUIRE_TOOLS: '1'
         run: bb site --out _site-src --check
       - uses: actions/jekyll-build-pages@v1
         with:

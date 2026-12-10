@@ -13,7 +13,7 @@
          '[babashka.process :as p] '[cheshire.core :as json] '[release.lib :as rl])
 (def util #{:init :gen :emit :gates :bench :bench-tasks :bench-doc :throwcost :acceptance :fuzz-native
             :formprint-baseline :formprint-chrome :imagerender-proof
-            :version :package :publish :release-notes :release-ops :release-verify :release-policy :ci :site
+            :version :package :publish :release-notes :release-ops :release-verify :release-policy :ci :site :demo
             ;; D1229's live-Chrome differential is a report that exits 0 on any diff (D1291).
             :chromediff})
 (defn tasks [] (-> (edn/read-string (slurp "bb.edn")) :tasks keys (->> (map (comp keyword name))) set (clojure.set/difference util)))

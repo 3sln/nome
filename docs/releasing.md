@@ -229,7 +229,10 @@ GitHub's prerelease flag and npm's `next` tag.
   the inventory) and dispatch; it is also callable, for `pr.yml`.
 - `pages.yml`: every push to `main` builds the site (`bb site --check`, then
   GitHub's Jekyll action); it deploys on a dispatch, or on a push once
-  `NOME_PAGES_ON_PUSH` is `true`.
+  `NOME_PAGES_ON_PUSH` is `true`. The site includes the browser playground at
+  `/demo/` (D1597: `bb demo`, built from the serial `nome.wasm` and checked in
+  headless Chrome) and a `CNAME` for `nome.3sln.me`; Settings > Pages needs
+  Source "GitHub Actions" and Custom domain `nome.3sln.me`.
 - `native.yml` and `packs.yml` can be dispatched alone; they upload workflow
   artifacts only.
 - `pub.yml`: publishes the Dart package to pub.dev from a run on a `v*` tag

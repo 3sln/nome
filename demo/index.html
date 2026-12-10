@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>nome playground</title>
+<meta name="description" content="Write HTML and CSS, get a paged PDF: nome runs in this page, in WebAssembly. Nothing is uploaded.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<a class="skip-link" href="#source">Skip to the editor</a>
+<header>
+  <h1>nome <span class="sub">playground</span></h1>
+  <p class="lede">HTML and CSS paged media to PDF, laid out by nome's WebAssembly module in this page. Nothing is uploaded: the document, the fonts and the PDF stay in your browser.</p>
+  <nav class="links"><a href="../">Documentation</a> <a href="https://github.com/3sln/nome">GitHub</a> <a href="notices.html">Licences</a> <span id="version" class="muted"></span></nav>
+</header>
+
+<main id="main">
+  <p id="notice" class="error" role="alert" hidden></p>
+
+  <section class="gallery" aria-labelledby="gallery-h">
+    <h2 id="gallery-h">Examples</h2>
+    <div id="examples" class="examples"></div>
+    <label class="file">Open an HTML file… <input id="open" type="file" accept=".html,.htm,.xhtml,text/html"></label>
+  </section>
+
+  <details class="settings" open>
+    <summary>Settings</summary>
+    <div class="grid">
+      <label>Page size
+        <select id="size">
+          <option value="">From the document</option>
+          <option>A4</option><option>A5</option><option>A3</option><option>letter</option><option>legal</option>
+        </select>
+      </label>
+      <label>Orientation
+        <select id="orientation"><option value="portrait">Portrait</option><option value="landscape">Landscape</option></select>
+      </label>
+      <label>PDF/A
+        <select id="conformance">
+          <option value="none">None</option>
+          <option>PDF/A-1b</option><option>PDF/A-1a</option>
+          <option>PDF/A-2b</option><option>PDF/A-2u</option><option>PDF/A-2a</option>
+          <option>PDF/A-3b</option><option>PDF/A-3u</option><option>PDF/A-3a</option>
+        </select>
+      </label>
+      <label class="check"><input id="pdfua" type="checkbox"> PDF/UA (accessible, tagged)</label>
+      <label>Title (metadata; written with PDF/A or PDF/UA) <input id="title" type="text" placeholder="the document's &lt;title&gt;"></label>
+      <p id="tagged" class="muted"></p>
+    </div>
+    <details class="print">
+      <summary>Print: CMYK and PDF/X</summary>
+      <div class="grid">
+        <label>PDF/X
+          <select id="pdfx"><option value="none">None</option><option>PDF/X-1a</option><option>PDF/X-3</option><option>PDF/X-4</option></select>
+        </label>
+        <label class="check"><input id="cmyk" type="checkbox"> Convert RGB to CMYK</label>
+        <label>Output intent (ICC profile from your disk) <input id="icc" type="file" accept=".icc,.icm"></label>
+      </div>
+      <p class="muted">nome ships no press profile (they are their owners' to license): CMYK conversion and PDF/X need your printer's ICC profile. <code>device-cmyk()</code> colours need none.</p>
+    </details>
+  </details>
+
+  <div class="work">
+    <section class="editor" aria-labelledby="source-h">
+      <div class="bar">
+        <h2 id="source-h">HTML and CSS</h2>
+        <label class="check"><input id="auto" type="checkbox" checked> Render as I type</label>
+        <button id="render" type="button">Render</button>
+      </div>
+      <textarea id="source" spellcheck="false" autocapitalize="off" autocomplete="off" aria-labelledby="source-h"></textarea>
+    </section>
+    <section class="preview" aria-labelledby="preview-h">
+      <div class="bar">
+        <h2 id="preview-h">PDF</h2>
+        <span id="status" role="status" aria-live="polite"></span>
+        <a id="download" class="button" download="nome.pdf" aria-disabled="true">Download PDF</a>
+      </div>
+      <iframe id="pdf" title="The rendered PDF"></iframe>
+      <pre id="error" class="error" hidden></pre>
+    </section>
+  </div>
+
+  <p class="foot muted">The serial module runs here: GitHub Pages cannot send the cross-origin isolation headers (<code>Cross-Origin-Opener-Policy</code>, <code>Cross-Origin-Embedder-Policy</code>) that the threaded module's <code>SharedArrayBuffer</code> needs. Threads change the speed, never the bytes. Hyphenation (<code>hyphens: auto</code>) and the CJK, Arabic, Hebrew, Indic and Thai font packs are not loaded here; the fourteen bundled faces are.</p>
+</main>
+</body>
+</html>

@@ -1649,6 +1649,25 @@ else
   bad=1
 fi
 
+# --- the browser playground (D1597) ------------------------------------------------
+#
+# THE MODULE THIS GATE BUILT, IN A BROWSER: `bb demo`'s site staged around it and
+# driven in headless Chrome through the page's own Worker (tools/demo-check.mjs):
+# the default example's PDF must be the bytes Node renders, a refusal must reach the
+# page with its kind and code, the size and title controls must reach the PDF, and
+# nothing may be fetched from another origin. No Chrome SKIPs (NOME_CHROME names
+# one); NOME_REQUIRE_TOOLS=1 makes that a FAIL.
+if guarded 400 "$work/demo.out" "$work/demo.err" python3 "$repo/tools/demo.py" \
+     --out "$work/demo-site" --wasm "$work/wasm/nome.wasm" --check; then
+  grep -E '^  (ok|SKIP)' "$work/demo.out"
+else
+  echo "  FAIL the browser playground:"
+  grep -E 'FAIL' "$work/demo.out" | sed 's/^/    /' | head -12
+  sed 's/^/    /' < "$work/demo.err" | head -12
+  bad=1
+fi
+rm -rf "$work/demo-site"
+
 # --- the threaded module's arm (D1498) -------------------------------------------
 if [ -n "$tpid" ] && threads_built; then
   if guarded 900 "$work/threads.out" "$work/threads.err" "$NODE" \

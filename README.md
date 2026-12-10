@@ -12,6 +12,12 @@ about 10× Chrome's CPU throughput for common small/medium jobs, with a separate
 and measurements, not a guarantee for every input. Tagged PDF and PDF/UA support
 belong to this workload; unsupported profile combinations refuse by name.
 
+**Try it in your browser:** the [playground](https://nome.3sln.me/demo/) runs
+nome's WebAssembly module in the page. Edit HTML and CSS, load an example, choose
+PDF/A or PDF/UA, and download the PDF; nothing is uploaded. Its documentation site
+is [nome.3sln.me](https://nome.3sln.me/); `bb demo --serve` runs the playground
+locally ([JS/TS guide](docs/guide/js.md#in-a-browser-the-playground)).
+
 ## Install
 
 **Packages have not been published.** These are intended coordinates, not live

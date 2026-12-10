@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SVG and MathML</title>
+<style>
+@page { size: A4; margin: 20mm; @bottom-center { content: counter(page); font: 9pt sans-serif; } }
+html { font: 11pt/1.5 serif; color: #1d2430; }
+body { margin: 0; }
+h1 { font: bold 20pt sans-serif; margin: 0 0 8pt; }
+h2 { font: bold 13pt sans-serif; margin: 16pt 0 6pt; }
+.icons { display: flex; gap: 10pt; align-items: center; }
+math[display=block] { margin: 8pt 0; }
+</style>
+</head>
+<body>
+<h1>Vector graphics and mathematics</h1>
+<p>Inline <code>&lt;svg&gt;</code> and <code>&lt;math&gt;</code> are drawn as vectors in the PDF: they stay sharp at any zoom, and the text in them can be selected.</p>
+
+<h2>A chart, in inline SVG</h2>
+<svg width="460" height="200" viewBox="0 0 460 200" role="img" aria-label="Quarterly revenue, rising from 40 to 95">
+  <defs>
+    <linearGradient id="bar" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3b82c4"/>
+      <stop offset="1" stop-color="#12355b"/>
+    </linearGradient>
+  </defs>
+  <line x1="40" y1="170" x2="440" y2="170" stroke="#889" stroke-width="1"/>
+  <g fill="url(#bar)">
+    <rect x="60" y="130" width="60" height="40" rx="3"/>
+    <rect x="160" y="105" width="60" height="65" rx="3"/>
+    <rect x="260" y="90" width="60" height="80" rx="3"/>
+    <rect x="360" y="75" width="60" height="95" rx="3"/>
+  </g>
+  <polyline points="90,125 190,100 290,85 390,70" fill="none" stroke="#d9822b" stroke-width="2.5" stroke-dasharray="6 4"/>
+  <g font-family="sans-serif" font-size="12" text-anchor="middle" fill="#1d2430">
+    <text x="90" y="188">Q1</text><text x="190" y="188">Q2</text><text x="290" y="188">Q3</text><text x="390" y="188">Q4</text>
+    <text x="90" y="122">40</text><text x="190" y="97">65</text><text x="290" y="82">80</text><text x="390" y="67">95</text>
+  </g>
+</svg>
+
+<h2>Icons from a sprite</h2>
+<svg width="0" height="0" style="position: absolute">
+  <symbol id="star" viewBox="0 0 24 24"><path d="M12 2l3 7h7l-5.5 4.5 2 7.5-6.5-4.5-6.5 4.5 2-7.5L2 9h7z"/></symbol>
+  <symbol id="circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/></symbol>
+</svg>
+<div class="icons">
+  <svg width="32" height="32" fill="#d9822b" role="img" aria-label="star"><use href="#star"/></svg>
+  <svg width="32" height="32" fill="#3b82c4" role="img" aria-label="circle"><use href="#circle"/></svg>
+  <svg width="48" height="48" fill="#2f6f4f" role="img" aria-label="large star"><use href="#star"/></svg>
+</div>
+
+<h2>Mathematics, in MathML</h2>
+<p>The roots of <math><mi>a</mi><msup><mi>x</mi><mn>2</mn></msup><mo>+</mo><mi>b</mi><mi>x</mi><mo>+</mo><mi>c</mi><mo>=</mo><mn>0</mn></math> are</p>
+<math display="block">
+  <mi>x</mi><mo>=</mo>
+  <mfrac>
+    <mrow><mo>−</mo><mi>b</mi><mo>±</mo><msqrt><msup><mi>b</mi><mn>2</mn></msup><mo>−</mo><mn>4</mn><mi>a</mi><mi>c</mi></msqrt></mrow>
+    <mrow><mn>2</mn><mi>a</mi></mrow>
+  </mfrac>
+</math>
+<p>and a sum and an integral, set in STIX Two Math:</p>
+<math display="block">
+  <munderover><mo>∑</mo><mrow><mi>k</mi><mo>=</mo><mn>1</mn></mrow><mi>n</mi></munderover>
+  <mi>k</mi><mo>=</mo><mfrac><mrow><mi>n</mi><mo>(</mo><mi>n</mi><mo>+</mo><mn>1</mn><mo>)</mo></mrow><mn>2</mn></mfrac>
+  <mspace width="2em"/>
+  <msubsup><mo>∫</mo><mn>0</mn><mi>∞</mi></msubsup>
+  <msup><mi>e</mi><mrow><mo>−</mo><msup><mi>x</mi><mn>2</mn></msup></mrow></msup><mi>d</mi><mi>x</mi>
+  <mo>=</mo><mfrac><msqrt><mi>π</mi></msqrt><mn>2</mn></mfrac>
+</math>
+</body>
+</html>
