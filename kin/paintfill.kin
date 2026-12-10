@@ -31,8 +31,8 @@
             [nome.boxtree :refer [bx-count bx-at bx-kid bf-el bf-outer
                                   bf-count bf-inner]]
             [nome.dom :refer [node-at node-count nf-kind nf-parent nk-text
-                              nk-element nf-tag]]
-            [nome.tags :refer [tag-html tag-body]]
+                              nk-element nf-tag nf-ns ns-html]]
+            [nome.tags :refer [tag-html tag-body tag-iframe tag-video]]
             [nome.mathdata :refer [md-math]]
             [nome.imagemeta :refer [im-css-magic im-bg-magic im-prefix im-open im-close im-find im-copy]]
             [nome.props :refer [prop-mask-image prop-mask-border-source prop-background-image prop-border-image-source]]
@@ -717,6 +717,22 @@
   (if (< el 0) (return -1))
   (if (>= (+ (* el 2) 1) (cells-len imgs)) (return -1))
   (return (cells-at imgs (* el 2))))
+(defn ^:pub ^I32 pf-frame [^Cells nodes ^Cells imgs ^I32 el]
+  (comment "D1565: whether element `el` is a replaced element with no picture")
+  (comment "of its own -- an `iframe` (nome loads no nested document) or a")
+  (comment "`video` whose poster did not arrive -- sized as one with no")
+  (comment "natural dimensions: CSS2 10.3.2 and 10.6.2's 300px by 150px, the")
+  (comment "default object size HTML 15.4.4 and css-images-3 5.2 name. It drew")
+  (comment "as an empty atomic inline, its own size 0 and its `width`/`height`")
+  (comment "the only way to see it.")
+  (if (< el 0) (return 0))
+  (if (>= (pf-image-width imgs el) 0) (return 0))
+  (if (!= (node-at nodes el (nf-kind)) (nk-element)) (return 0))
+  (if (!= (node-at nodes el (nf-ns)) (ns-html)) (return 0))
+  (let [^I32 tag (node-at nodes el (nf-tag))]
+    (if (or (== tag (tag-iframe)) (== tag (tag-video))) (return 1)))
+  (return 0))
+
 (defn ^:pub ^I32 pf-image-height [^Cells imgs ^I32 el]
   (if (< (pf-image-width imgs el) 0) (return -1))
   (return (cells-at imgs (+ (* el 2) 1))))

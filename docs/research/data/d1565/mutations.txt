@@ -1,0 +1,14 @@
+D1565 mutants, each baked into kin, emitted, and `kin/scripts/engine` run filtered to D156x rows (Go host).
+plan        rs-element-word never wants an image input's src            RED (3+ rows: natural size, attributes, background/border)
+replaced    an arrived image input left an unusual (non-replaced) box   SURVIVED first (its alt text line is not drawn by `vi`); RED with
+            the row "its alt text is not laid out in it" (baseline moves)
+imagestate  the `[type=image i]` hint selector dropped                  SURVIVED first (no image input beside the text input); RED with
+            the control row carrying both
+altvalue    a broken image input shows no alt text                     RED (the alt-text button row)
+framevideo  a poster-less video is not a frame                         RED (3 video rows)
+textframe   the text pass does not size a frame as a picture           RED (inline iframe row)
+cellfirst   a split row's cell's first child is not sliced              RED (the content after the rest)
+Cell-level slicing (bl-table-split banding, bl-table-measure rest, placement) was written first; its three
+mutants (cellband, cellrest, cellwhole) all SURVIVED because the walk's slice covers every case (a wrapper
+of the clipping box is itself the cell's first child), so that code was removed, not kept.
+Final: 7 of 7 RED.

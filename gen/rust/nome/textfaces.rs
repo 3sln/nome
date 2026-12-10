@@ -1529,7 +1529,9 @@ pub fn tf_line_metrics(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
                 if bm_at(model, b, bm_float()) == 0 {
                     let mut abs: i32 = bm_at(model, b, bm_block_size());
                     let mut asized: i32 = 0;
-                    if pf_image_width(imgs, el) >= 0 {
+                    // D1565: and a replaced element with no picture of
+                    // its own (`pf-frame`), sized 300x150 by default.
+                    if (pf_image_width(imgs, el) >= 0) || (pf_frame(nodes, imgs, el) == 1) {
                         if sz_is_auto(abs) == 0 {
                             asized = 1;
                         }

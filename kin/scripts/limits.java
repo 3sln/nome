@@ -52,6 +52,8 @@ public class Main {
             return e.emit(e.project(d, m), d);
         };
         say(out, () -> staged.apply(false));
+        // D1565: and a document whose only picture is a video poster.
+        say(out, () -> { var d = e.expand("<!doctype html><html lang=\"en\"><title>Staged</title><video poster=\"p.png\"></video></html>"); return e.emit(e.project(d, m), d); });
         try { staged.apply(true); out.add("resolved"); } catch (nome.NomeException x) { out.add("not-resolved(" + x.getMessage() + ")"); }
         byte[] again = e.render(doc, m);
         lim.render("<p>a", m);

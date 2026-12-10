@@ -1262,7 +1262,9 @@ public final class Tagged {
                 if (typ == 20) {
                     role = 3;
                 }
-                if ((Dom.nodeAt(nodes, i, Dom.nfTag()) == Tags.tagButton()) || ((typ >= 21) && (typ <= 23))) {
+                // D1565: an image button is a push button, its alt text its
+                // description where no label names it (HTML 4.10.5.1.20).
+                if ((Dom.nodeAt(nodes, i, Dom.nfTag()) == Tags.tagButton()) || (((typ >= 21) && (typ <= 23)) || (typ == 25))) {
                     role = 4;
                 }
                 if (Formvalue.fcChecked(nodes, attrs, text, i) == 1) {
@@ -1271,7 +1273,7 @@ public final class Tagged {
                 stSet(tree, i, 15, role);
                 stSet(tree, i, 16, checked);
                 if (stAt(tree, i, 9) < 0) {
-                    if (Formvalue.fcLabel(nodes, attrs, text, i, label) > 0) {
+                    if ((Formvalue.fcLabel(nodes, attrs, text, i, label) > 0) || ((typ == 25) && (Formvalue.fcValue(nodes, attrs, text, i, label) > 0))) {
                         int start = nome.Port.cellsLen(tree) - nome.Port.cellsAt(tree, 3);
                         int c = 0;
                         while (c < nome.Port.cellsLen(label)) {

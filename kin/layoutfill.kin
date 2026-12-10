@@ -33,7 +33,7 @@
                                cn-interface cn-text rp-resource rp-nothing
                                rp-unsaid rp-text tag-html tag-body
                                tag-iframe tag-embed tag-video]]
-            [nome.paintfill :refer [pf-image-width pf-image-height pf-natural]]
+            [nome.paintfill :refer [pf-image-width pf-image-height pf-natural pf-frame]]
             [nome.lu :refer [lu-from-px lu-scale]]
             [nome.geom :refer [gm-block-size gm-inline-size]]
             [nome.adjoin :refer [af-push af-set af-at af-dir af-overflow af-replaced af-bfc af-flow aj-new-bfc af-height-auto af-height-zero af-stride]]
@@ -947,6 +947,7 @@
         ^:mut ^I32 wv (ul-size t rows lens el (ul-width))
         ^:mut ^I32 hv (ul-size t rows lens el (ul-height))
         ^I32 nwpx (pf-image-width imgs el)
+        ^I32 frame (pf-frame nodes imgs el)
         ^Cells ratio (new-cells)
         ^:mut ^I32 ratio-ok (ar-read t rows el (pf-natural imgs el 2) (pf-natural imgs el 3) ratio)
         ^I32 wa (sz-is-auto wv) ^I32 ha (sz-is-auto hv)]
@@ -959,12 +960,12 @@
     (comment "contributes as `auto` to an intrinsic size (css-sizing-3 5.2.1), which for a")
     (comment "picture is its natural width, so that is its size cell (D1222); its used width")
     (comment "is still the percentage (`bm-used-inline` reads that first).")
-    (if (>= nwpx 0)
+    (if (or (>= nwpx 0) (== frame 1))
       (if (== (ut-has-byte t rows el (us-width) 37) 1)
         (if (== (ut-has-byte t rows el (us-height) 37) 0)
           (set wv (sz-replaced (sz-auto) hv (pf-natural imgs el 0) (pf-natural imgs el 1)
                                (pf-natural imgs el 2) (pf-natural imgs el 3) 1)))))
-    (if (>= nwpx 0)
+    (if (or (>= nwpx 0) (== frame 1))
       (if (== (ut-has-byte t rows el (us-width) 37) 0)
         (if (== (ut-has-byte t rows el (us-height) 37) 0)
           (let [^:mut ^I32 nw (pf-natural imgs el 0)
@@ -1900,7 +1901,19 @@
     (let [^I32 control-type (fc-type nodes attrs text el)]
       (if (and (> control-type 0) (!= control-type 25))
         (do (cells-set disp (+ base (dp-replaced)) 1)
-            (cells-set disp (+ base (dp-inner)) (it-flow-root)))))
+            (cells-set disp (+ base (dp-inner)) (it-flow-root))))
+      (comment "D1565: AN IMAGE BUTTON SHOWING ITS PICTURE IS REPLACED (HTML")
+      (comment "15.4.2: `treat the element as a replaced element whose content is")
+      (comment "the image`); one whose picture did not arrive is `a button whose")
+      (comment "content is the element's alternative text` -- a control as a")
+      (comment "button is, its alt text its line (`fc-value`).")
+      (if (== control-type 25)
+        (let [^:mut ^I32 got 0]
+          (if (< el (cells-len res)) (set got (rem (cells-at res el) 2)))
+          (if (== got 1)
+            (cells-set disp (+ base (dp-replaced)) (un-replaced))
+            (cells-set disp (+ base (dp-replaced)) 1))
+          (cells-set disp (+ base (dp-inner)) (it-flow-root)))))
     (if (== (sl-root nodes el) 1) (cells-set disp (+ base (dp-replaced)) (un-replaced)))
     (if (== (md-math nodes el) 1)
       (if (and (!= (cells-at disp base) (ot-none)) (!= (cells-at disp base) (ot-contents)))

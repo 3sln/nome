@@ -892,12 +892,10 @@ public final class Document {
      *  unresolved as before. */
     void requireResolved() {
         if (resolved) return;
-        int n = 0;
-        for (int el : elements()) {
-            String tag = tagName(el);
-            if (tag.equals("img") || tag.equals("svg") || tag.equals("object")) n++;
-        }
-        if (n > 0) throw new IllegalStateException("resolve-required: this document was never resolved, so its " + n + " img, svg and object elements are not prepared and the PDF would leave them out: call Resolve on the document before Project and Emit");
+        // D1565: kin's count (`rs-picture-elements`), an embed, a video poster
+        // and an image input among them.
+        int n = nome.Resolveloop.rsPictureElements(nodes, attrs, text);
+        if (n > 0) throw new IllegalStateException("resolve-required: this document was never resolved, so its " + n + " picture elements (img, svg, and an object, embed, video poster or image input naming one) are not prepared and the PDF would leave them out: call Resolve on the document before Project and Emit");
     }
 
     byte[][] emissionPictures(nome.Engine e, nome.Port.Cells keys, nome.Port.Cells geo) {

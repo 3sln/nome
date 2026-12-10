@@ -3,6 +3,7 @@
 
 use crate::nome::csstokens::*;
 use crate::nome::dom::*;
+use crate::nome::formvalue::*;
 use crate::nome::svghints::*;
 use crate::nome::tags::*;
 
@@ -965,13 +966,12 @@ pub(crate) fn ih_dimension(text: &mut crate::port::Cells, at: i32, span: i32, mu
     crate::port::cells_push(out, pct);
     return 1;
 }
-pub(crate) fn ih_tag(nodes: &mut crate::port::Cells, el: i32) -> i32 {
+pub(crate) fn ih_tag(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32) -> i32 {
     // D1564: the element whose `width` and `height` HTML 15.4.3 maps to
-    // the dimension properties -- `embed`, `img`, `object`, `video` --
-    // as its tag, else -1 (only `img` was mapped, so a `<video
-    // width=640 height=360>` drew its poster at its natural size). Not
-    // yet `iframe` (nome lays it out without its 300x150 default) nor
-    // `input type=image` (not a picture here yet): ROADMAP B25 leftovers.
+    // the dimension properties -- `embed`, `iframe`, `img`, `object`,
+    // `video` and an `input` in the Image Button state (D1565) -- as its
+    // tag, else -1 (only `img` was mapped, so a `<video width=640
+    // height=360>` drew its poster at its natural size).
     if lh_is_tag(nodes, el, tag_img()) == 1 {
         return tag_img();
     }
@@ -984,7 +984,34 @@ pub(crate) fn ih_tag(nodes: &mut crate::port::Cells, el: i32) -> i32 {
     if lh_is_tag(nodes, el, tag_embed()) == 1 {
         return tag_embed();
     }
+    if lh_is_tag(nodes, el, tag_iframe()) == 1 {
+        return tag_iframe();
+    }
+    if lh_is_tag(nodes, el, tag_input()) == 1 {
+        if fc_type(nodes, attrs, text, el) == 25 {
+            return tag_input();
+        }
+    }
     return -1;
+}
+pub(crate) fn ih_image_state(mut out: &mut crate::port::Cells) -> i32 {
+    // D1565: `[type=image i]`, so an `input`'s hint rule matches the
+    // Image Button state only (HTML 15.4.3 maps no other `input`'s).
+    crate::port::cells_push(out, 91);
+    crate::port::cells_push(out, 116);
+    crate::port::cells_push(out, 121);
+    crate::port::cells_push(out, 112);
+    crate::port::cells_push(out, 101);
+    crate::port::cells_push(out, 61);
+    crate::port::cells_push(out, 105);
+    crate::port::cells_push(out, 109);
+    crate::port::cells_push(out, 97);
+    crate::port::cells_push(out, 103);
+    crate::port::cells_push(out, 101);
+    crate::port::cells_push(out, 32);
+    crate::port::cells_push(out, 105);
+    crate::port::cells_push(out, 93);
+    return 0;
 }
 pub(crate) fn ih_selector(attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, tag: i32, a: i32, name: i32, mut out: &mut crate::port::Cells) -> i32 {
     // `:where(TAG[`: fragment 13 is `:where(img[`, so its first seven
@@ -1000,6 +1027,9 @@ pub(crate) fn ih_selector(attrs: &mut crate::port::Cells, text: &mut crate::port
     while i < tag_name_len(tag) {
         crate::port::cells_push(out, tag_name_at(tag, i));
         i += 1;
+    }
+    if tag == tag_input() {
+        ih_image_state(out);
     }
     crate::port::cells_push(out, LH_FRAG_BYTES[(head + (hn - 1)) as usize]);
     lh_push_frag(out, name);
@@ -1027,8 +1057,8 @@ pub(crate) fn ih_append(nodes: &mut crate::port::Cells, attrs: &mut crate::port:
     let mut el: i32 = 0;
     let mut rules: i32 = 0;
     while el < n {
-        if ih_tag(nodes, el) >= 0 {
-            let tag: i32 = ih_tag(nodes, el);
+        if ih_tag(nodes, attrs, text, el) >= 0 {
+            let tag: i32 = ih_tag(nodes, attrs, text, el);
             let wa: i32 = lh_attr(nodes, attrs, text, el, 11);
             let ha: i32 = lh_attr(nodes, attrs, text, el, 12);
             crate::port::cells_drop(w, 0);
@@ -1043,9 +1073,9 @@ pub(crate) fn ih_append(nodes: &mut crate::port::Cells, attrs: &mut crate::port:
                     rules += ih_rule(attrs, text, tag, ha, 12, h, out);
                 }
             }
-            // `aspect-ratio` (using dimension rules) for `img` and
-            // `video` only.
-            if ((crate::port::cells_len(w) == 3) && (crate::port::cells_len(h) == 3)) && ((tag == tag_img()) || (tag == tag_video())) {
+            // `aspect-ratio` (using dimension rules) for `img`, `video`
+            // and an image `input` only.
+            if ((crate::port::cells_len(w) == 3) && (crate::port::cells_len(h) == 3)) && (((tag == tag_img()) || (tag == tag_video())) || (tag == tag_input())) {
                 if (crate::port::cells_at(w, 2) == 0) && (crate::port::cells_at(h, 2) == 0) {
                     ih_selector(attrs, text, tag, wa, 11, out);
                     lh_push_frag(out, 19);

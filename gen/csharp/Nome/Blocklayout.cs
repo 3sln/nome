@@ -13431,7 +13431,7 @@ public static class Blocklayout {
                                 if (BlSliceOn(tokens, boxes, kidroom, kind, walking) == 1) {
                                     if (content > kidroom) {
                                         if (ktop < kidroom) {
-                                            if ((yin > 0) || ((BlSliceCont(boxes, tokens, kid) == 0) && ((ksize - yin) > (kidroom + (pageroom - room))))) {
+                                            if ((yin > 0) || ((BlSliceCont(boxes, tokens, kid) == 0) && (((ksize - yin) > (kidroom + (pageroom - room))) || ((Boxtree.BxAt(boxes, box, Boxtree.BfInner()) == Display.ItTableCell()) && ((prev < 0) && (resumed == 0)))))) {
                                                 BlBand(frags, links, kidfrag, yin, yin + (kidroom - ktop));
                                                 Strut.StReset(struts, oend);
                                                 content = kidroom;

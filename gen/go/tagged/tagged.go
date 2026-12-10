@@ -1346,7 +1346,9 @@ func StBuild(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port
 			if typ == 20 {
 				role = 3
 			}
-			if (dom.NodeAt(nodes, i, dom.NfTag()) == tags.TagButton()) || ((typ >= 21) && (typ <= 23)) {
+			// D1565: an image button is a push button, its alt text its
+			// description where no label names it (HTML 4.10.5.1.20).
+			if (dom.NodeAt(nodes, i, dom.NfTag()) == tags.TagButton()) || (((typ >= 21) && (typ <= 23)) || (typ == 25)) {
 				role = 4
 			}
 			if formvalue.FcChecked(nodes, attrs, text, i) == 1 {
@@ -1355,7 +1357,7 @@ func StBuild(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port
 			stSet(tree, i, 15, role)
 			stSet(tree, i, 16, checked)
 			if StAt(tree, i, 9) < 0 {
-				if formvalue.FcLabel(nodes, attrs, text, i, label) > 0 {
+				if (formvalue.FcLabel(nodes, attrs, text, i, label) > 0) || ((typ == 25) && (formvalue.FcValue(nodes, attrs, text, i, label) > 0)) {
 					var start int32 = port.CellsLen(tree) - port.CellsAt(tree, 3)
 					var c int32 = 0
 					for c < port.CellsLen(label) {

@@ -13,6 +13,7 @@ import (
 	"nome/cssvalues"
 	"nome/dom"
 	"nome/fontpick"
+	"nome/formvalue"
 	"nome/gradientcontext"
 	"nome/imagebudget"
 	"nome/media"
@@ -511,16 +512,21 @@ func rsObjectRow(rows *port.Cells, i int32) int32 {
 	return 0
 }
 
-func rsElementWord(nodes *port.Cells, el int32) int32 {
+func rsElementWord(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32) int32 {
 	// D1564: which attribute names the picture an `object`, `embed` or
 	// `video` element shows (HTML 15.4.1, 4.8.8, 4.8.7, 4.8.9): an
 	// `object`'s `data` and an `embed`'s `src` when their resource is an
 	// image (the decoder answers), a `video`'s `poster` -- nome plays no
 	// media, so a video always shows its poster frame. -1 for any other
 	// element. `rp-words` table 0: 0 `src`, 5 `data`, 6 `poster`.
+	// D1565: and an `input` in the Image Button state's `src` (HTML
+	// 4.10.5.1.20, 15.4.2: it is a picture as an `img` is).
 	var tag int32 = dom.NodeAt(nodes, el, dom.NfTag())
 	if tag == tags.TagObject() {
 		return 5
+	}
+	if formvalue.FcType(nodes, attrs, text, el) == 25 {
+		return 0
 	}
 	if tag == tags.TagEmbed() {
 		return 0
@@ -529,6 +535,40 @@ func rsElementWord(nodes *port.Cells, el int32) int32 {
 		return 6
 	}
 	return -1
+}
+
+func RsPictureElements(nodes *port.Cells, attrs *port.Cells, text *port.Cells) int32 {
+	// D1565: how many elements the resolve phase prepares a picture for
+	// -- every `img` and `svg`, and an `object`, `embed`, `video` or image
+	// `input` naming one (`rs-element-word`) -- which a never-resolved
+	// document's emission would leave out: each host's `requireResolved`
+	// (D1494) refuses such a document by this count. It counted `img`,
+	// `svg` and `object` by name, so one holding only a `video` poster, an
+	// `embed` or an image `input` emitted without them (D1563).
+	var n int32 = dom.NodeCount(nodes)
+	var el int32 = 0
+	var count int32 = 0
+	for el < n {
+		if dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement() {
+			var tag int32 = dom.NodeAt(nodes, el, dom.NfTag())
+			if (tag == tags.TagImg()) || (tag == tags.TagSvg()) {
+				count += 1
+			} else {
+				var word int32 = rsElementWord(nodes, attrs, text, el)
+				if word >= 0 {
+					var raw *port.Bytes = port.NewBytes()
+					var trimmed *port.Bytes = port.NewBytes()
+					resolveplan.RpAttr(nodes, attrs, text, el, word, raw)
+					resolveplan.RpTrim(port.BytesBlob(raw), trimmed)
+					if port.BytesLen(trimmed) > 0 {
+						count += 1
+					}
+				}
+			}
+		}
+		el += 1
+	}
+	return count
 }
 
 func RsImagePlan(nodes *port.Cells, attrs *port.Cells, text *port.Cells, els *port.Cells, viewport int32, vh int32, dpr int32, root int32, base []byte, rows *port.Cells, names *port.Bytes) int32 {
@@ -557,7 +597,7 @@ func RsImagePlan(nodes *port.Cells, attrs *port.Cells, text *port.Cells, els *po
 				}
 			}
 		}
-		var oword int32 = rsElementWord(nodes, el)
+		var oword int32 = rsElementWord(nodes, attrs, text, el)
 		if oword >= 0 {
 			var oraw *port.Bytes = port.NewBytes()
 			var oref *port.Bytes = port.NewBytes()

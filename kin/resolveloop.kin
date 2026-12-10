@@ -19,11 +19,12 @@
             [nome.resolvefont :refer [rf-fonts]]
             [nome.cpplan :refer [cp-plan cp-any cp-wanted cp-url-of]]
             [nome.colorprofile :refer [cp-row-stride]]
-            [nome.dom :refer [node-at nf-kind nf-tag nf-parent nk-element]]
+            [nome.dom :refer [node-at node-count nf-kind nf-tag nf-parent nk-element]]
             [nome.media :refer [md-fill]]
             [nome.cssvalues :refer [ctx-fill cx-lh cx-rlh]]
             [nome.usedlen :refer [ul-normal-guess]]
-            [nome.tags :refer [tag-img tag-object tag-embed tag-video]]
+            [nome.tags :refer [tag-img tag-svg tag-object tag-embed tag-video]]
+            [nome.formvalue :refer [fc-type]]
             [nome.substitute :refer [su-url-props su-value su-text su-pseudo-text]]
             [nome.computed :refer [sv-find sv-index sv-at vf-sheet]]
             [nome.selectors :refer [ps-before ps-after ps-marker selector-count selector-at]]
@@ -210,18 +211,43 @@
   (if (and (== (cells-at rows (+ (* i 7) 1)) -1) (== (cells-at rows (+ (* i 7) 2)) 1)) (return 1))
   (return 0))
 
-(defn ^I32 rs-element-word [^Cells nodes ^I32 el]
+(defn ^I32 rs-element-word [^Cells nodes ^Cells attrs ^Cells text ^I32 el]
   (comment "D1564: which attribute names the picture an `object`, `embed` or")
   (comment "`video` element shows (HTML 15.4.1, 4.8.8, 4.8.7, 4.8.9): an")
   (comment "`object`'s `data` and an `embed`'s `src` when their resource is an")
   (comment "image (the decoder answers), a `video`'s `poster` -- nome plays no")
   (comment "media, so a video always shows its poster frame. -1 for any other")
   (comment "element. `rp-words` table 0: 0 `src`, 5 `data`, 6 `poster`.")
+  (comment "D1565: and an `input` in the Image Button state's `src` (HTML")
+  (comment "4.10.5.1.20, 15.4.2: it is a picture as an `img` is).")
   (let [^I32 tag (node-at nodes el (nf-tag))]
     (if (== tag (tag-object)) (return 5))
+    (if (== (fc-type nodes attrs text el) 25) (return 0))
     (if (== tag (tag-embed)) (return 0))
     (if (== tag (tag-video)) (return 6)))
   (return -1))
+
+(defn ^:pub ^I32 rs-picture-elements [^Cells nodes ^Cells attrs ^Cells text]
+  (comment "D1565: how many elements the resolve phase prepares a picture for")
+  (comment "-- every `img` and `svg`, and an `object`, `embed`, `video` or image")
+  (comment "`input` naming one (`rs-element-word`) -- which a never-resolved")
+  (comment "document's emission would leave out: each host's `requireResolved`")
+  (comment "(D1494) refuses such a document by this count. It counted `img`,")
+  (comment "`svg` and `object` by name, so one holding only a `video` poster, an")
+  (comment "`embed` or an image `input` emitted without them (D1563).")
+  (let [^I32 n (node-count nodes) ^:mut ^I32 el 0 ^:mut ^I32 count 0]
+    (while (< el n)
+      (do (if (== (node-at nodes el (nf-kind)) (nk-element))
+            (let [^I32 tag (node-at nodes el (nf-tag))]
+              (if (or (== tag (tag-img)) (== tag (tag-svg)))
+                (set count (+ count 1))
+                (let [^I32 word (rs-element-word nodes attrs text el)]
+                  (if (>= word 0)
+                    (let [^Bytes raw (new-bytes) ^Bytes trimmed (new-bytes)]
+                      (rp-attr nodes attrs text el word raw) (rp-trim (bytes-blob raw) trimmed)
+                      (if (> (bytes-len trimmed) 0) (set count (+ count 1)))))))))
+          (set el (+ el 1))))
+    (return count)))
 
 (defn ^:pub ^I32 rs-image-plan [^Cells nodes ^Cells attrs ^Cells text ^Cells els ^I32 viewport ^I32 vh ^I32 dpr ^I32 root ^Blob base ^:mut ^Cells rows ^:mut ^Bytes names]
   (comment "Against the config's page (`md-fill`, D1227): the resource stage")
@@ -239,7 +265,7 @@
               (let [^Bytes ref (new-bytes) ^Bytes url (new-bytes) ^I32 den (rp-source nodes attrs text el medium ctx viewport dpr ref)]
                 (if (> (bytes-len ref) 0)
                   (if (== (rp-url base (bytes-blob ref) url) 1) (rp-want rows names (bytes-blob url) el -1 0 0 den)))))
-            (let [^I32 oword (rs-element-word nodes el)]
+            (let [^I32 oword (rs-element-word nodes attrs text el)]
               (if (>= oword 0)
                 (let [^Bytes oraw (new-bytes) ^Bytes oref (new-bytes) ^Bytes ourl (new-bytes)]
                   (rp-attr nodes attrs text el oword oraw) (rp-trim (bytes-blob oraw) oref)

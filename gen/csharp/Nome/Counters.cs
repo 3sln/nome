@@ -964,13 +964,12 @@ public static class Counters {
         nome.Port.CellsPush(@out, pct);
         return 1;
     }
-    internal static int IhTag(nome.Port.Cells nodes, int el) {
+    internal static int IhTag(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el) {
         // D1564: the element whose `width` and `height` HTML 15.4.3 maps to
-        // the dimension properties -- `embed`, `img`, `object`, `video` --
-        // as its tag, else -1 (only `img` was mapped, so a `<video
-        // width=640 height=360>` drew its poster at its natural size). Not
-        // yet `iframe` (nome lays it out without its 300x150 default) nor
-        // `input type=image` (not a picture here yet): ROADMAP B25 leftovers.
+        // the dimension properties -- `embed`, `iframe`, `img`, `object`,
+        // `video` and an `input` in the Image Button state (D1565) -- as its
+        // tag, else -1 (only `img` was mapped, so a `<video width=640
+        // height=360>` drew its poster at its natural size).
         if (LhIsTag(nodes, el, Tags.TagImg()) == 1) {
             return Tags.TagImg();
         }
@@ -983,7 +982,34 @@ public static class Counters {
         if (LhIsTag(nodes, el, Tags.TagEmbed()) == 1) {
             return Tags.TagEmbed();
         }
+        if (LhIsTag(nodes, el, Tags.TagIframe()) == 1) {
+            return Tags.TagIframe();
+        }
+        if (LhIsTag(nodes, el, Tags.TagInput()) == 1) {
+            if (Formvalue.FcType(nodes, attrs, text, el) == 25) {
+                return Tags.TagInput();
+            }
+        }
         return -1;
+    }
+    internal static int IhImageState(nome.Port.Cells @out) {
+        // D1565: `[type=image i]`, so an `input`'s hint rule matches the
+        // Image Button state only (HTML 15.4.3 maps no other `input`'s).
+        nome.Port.CellsPush(@out, 91);
+        nome.Port.CellsPush(@out, 116);
+        nome.Port.CellsPush(@out, 121);
+        nome.Port.CellsPush(@out, 112);
+        nome.Port.CellsPush(@out, 101);
+        nome.Port.CellsPush(@out, 61);
+        nome.Port.CellsPush(@out, 105);
+        nome.Port.CellsPush(@out, 109);
+        nome.Port.CellsPush(@out, 97);
+        nome.Port.CellsPush(@out, 103);
+        nome.Port.CellsPush(@out, 101);
+        nome.Port.CellsPush(@out, 32);
+        nome.Port.CellsPush(@out, 105);
+        nome.Port.CellsPush(@out, 93);
+        return 0;
     }
     internal static int IhSelector(nome.Port.Cells attrs, nome.Port.Cells text, int tag, int a, int name, nome.Port.Cells @out) {
         // `:where(TAG[`: fragment 13 is `:where(img[`, so its first seven
@@ -999,6 +1025,9 @@ public static class Counters {
         while (i < Tags.TagNameLen(tag)) {
             nome.Port.CellsPush(@out, Tags.TagNameAt(tag, i));
             i += 1;
+        }
+        if (tag == Tags.TagInput()) {
+            IhImageState(@out);
         }
         nome.Port.CellsPush(@out, LhFragBytes[head + (hn - 1)]);
         LhPushFrag(@out, name);
@@ -1026,8 +1055,8 @@ public static class Counters {
         int el = 0;
         int rules = 0;
         while (el < n) {
-            if (IhTag(nodes, el) >= 0) {
-                int tag = IhTag(nodes, el);
+            if (IhTag(nodes, attrs, text, el) >= 0) {
+                int tag = IhTag(nodes, attrs, text, el);
                 int wa = LhAttr(nodes, attrs, text, el, 11);
                 int ha = LhAttr(nodes, attrs, text, el, 12);
                 nome.Port.CellsDrop(w, 0);
@@ -1042,9 +1071,9 @@ public static class Counters {
                         rules += IhRule(attrs, text, tag, ha, 12, h, @out);
                     }
                 }
-                // `aspect-ratio` (using dimension rules) for `img` and
-                // `video` only.
-                if (((nome.Port.CellsLen(w) == 3) && (nome.Port.CellsLen(h) == 3)) && ((tag == Tags.TagImg()) || (tag == Tags.TagVideo()))) {
+                // `aspect-ratio` (using dimension rules) for `img`, `video`
+                // and an image `input` only.
+                if (((nome.Port.CellsLen(w) == 3) && (nome.Port.CellsLen(h) == 3)) && (((tag == Tags.TagImg()) || (tag == Tags.TagVideo())) || (tag == Tags.TagInput()))) {
                     if ((nome.Port.CellsAt(w, 2) == 0) && (nome.Port.CellsAt(h, 2) == 0)) {
                         IhSelector(attrs, text, tag, wa, 11, @out);
                         LhPushFrag(@out, 19);

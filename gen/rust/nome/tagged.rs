@@ -1277,7 +1277,9 @@ pub fn st_build(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, n
             if typ == 20 {
                 role = 3;
             }
-            if (node_at(nodes, i, nf_tag()) == tag_button()) || ((typ >= 21) && (typ <= 23)) {
+            // D1565: an image button is a push button, its alt text its
+            // description where no label names it (HTML 4.10.5.1.20).
+            if (node_at(nodes, i, nf_tag()) == tag_button()) || (((typ >= 21) && (typ <= 23)) || (typ == 25)) {
                 role = 4;
             }
             if fc_checked(nodes, attrs, text, i) == 1 {
@@ -1286,7 +1288,7 @@ pub fn st_build(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, n
             st_set(tree, i, 15, role);
             st_set(tree, i, 16, checked);
             if st_at(tree, i, 9) < 0 {
-                if fc_label(nodes, attrs, text, i, label) > 0 {
+                if (fc_label(nodes, attrs, text, i, label) > 0) || ((typ == 25) && (fc_value(nodes, attrs, text, i, label) > 0)) {
                     let start: i32 = crate::port::cells_len(tree) - crate::port::cells_at(tree, 3);
                     let mut c: i32 = 0;
                     while c < crate::port::cells_len(label) {

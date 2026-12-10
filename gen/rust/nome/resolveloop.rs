@@ -10,6 +10,7 @@ use crate::nome::csstokens::*;
 use crate::nome::cssvalues::*;
 use crate::nome::dom::*;
 use crate::nome::fontpick::*;
+use crate::nome::formvalue::*;
 use crate::nome::gradientcontext::*;
 use crate::nome::imagebudget::*;
 use crate::nome::media::*;
@@ -419,16 +420,21 @@ pub(crate) fn rs_object_row(rows: &mut crate::port::Cells, i: i32) -> i32 {
     }
     return 0;
 }
-pub(crate) fn rs_element_word(nodes: &mut crate::port::Cells, el: i32) -> i32 {
+pub(crate) fn rs_element_word(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32) -> i32 {
     // D1564: which attribute names the picture an `object`, `embed` or
     // `video` element shows (HTML 15.4.1, 4.8.8, 4.8.7, 4.8.9): an
     // `object`'s `data` and an `embed`'s `src` when their resource is an
     // image (the decoder answers), a `video`'s `poster` -- nome plays no
     // media, so a video always shows its poster frame. -1 for any other
     // element. `rp-words` table 0: 0 `src`, 5 `data`, 6 `poster`.
+    // D1565: and an `input` in the Image Button state's `src` (HTML
+    // 4.10.5.1.20, 15.4.2: it is a picture as an `img` is).
     let tag: i32 = node_at(nodes, el, nf_tag());
     if tag == tag_object() {
         return 5;
+    }
+    if fc_type(nodes, attrs, text, el) == 25 {
+        return 0;
     }
     if tag == tag_embed() {
         return 0;
@@ -437,6 +443,39 @@ pub(crate) fn rs_element_word(nodes: &mut crate::port::Cells, el: i32) -> i32 {
         return 6;
     }
     return -1;
+}
+pub fn rs_picture_elements(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells) -> i32 {
+    // D1565: how many elements the resolve phase prepares a picture for
+    // -- every `img` and `svg`, and an `object`, `embed`, `video` or image
+    // `input` naming one (`rs-element-word`) -- which a never-resolved
+    // document's emission would leave out: each host's `requireResolved`
+    // (D1494) refuses such a document by this count. It counted `img`,
+    // `svg` and `object` by name, so one holding only a `video` poster, an
+    // `embed` or an image `input` emitted without them (D1563).
+    let n: i32 = node_count(nodes);
+    let mut el: i32 = 0;
+    let mut count: i32 = 0;
+    while el < n {
+        if node_at(nodes, el, nf_kind()) == nk_element() {
+            let tag: i32 = node_at(nodes, el, nf_tag());
+            if (tag == tag_img()) || (tag == tag_svg()) {
+                count += 1;
+            } else {
+                let word: i32 = rs_element_word(nodes, attrs, text, el);
+                if word >= 0 {
+                    let raw: &mut Vec<u8> = &mut Vec::<u8>::new();
+                    let trimmed: &mut Vec<u8> = &mut Vec::<u8>::new();
+                    rp_attr(nodes, attrs, text, el, word, raw);
+                    rp_trim(&(raw)[..], trimmed);
+                    if ((trimmed).len() as i32) > 0 {
+                        count += 1;
+                    }
+                }
+            }
+        }
+        el += 1;
+    }
+    return count;
 }
 pub fn rs_image_plan(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, els: &mut crate::port::Cells, viewport: i32, vh: i32, dpr: i32, root: i32, base: &[u8], mut rows: &mut crate::port::Cells, mut names: &mut Vec<u8>) -> i32 {
     // Against the config's page (`md-fill`, D1227): the resource stage
@@ -463,7 +502,7 @@ pub fn rs_image_plan(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Ce
                 }
             }
         }
-        let oword: i32 = rs_element_word(nodes, el);
+        let oword: i32 = rs_element_word(nodes, attrs, text, el);
         if oword >= 0 {
             let oraw: &mut Vec<u8> = &mut Vec::<u8>::new();
             let oref: &mut Vec<u8> = &mut Vec::<u8>::new();

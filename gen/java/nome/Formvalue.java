@@ -17,14 +17,14 @@ public final class Formvalue {
         100, 100, 101, 110, 105, 109, 97, 103, 101, 112, 97, 115, 115, 119, 111, 114,
         100, 114, 101, 97, 100, 111, 110, 108, 121, 112, 114, 111, 103, 114, 101, 115,
         115, 109, 101, 116, 101, 114, 108, 101, 103, 101, 110, 100, 105, 100, 102, 111,
-        114, 112, 108, 97, 99, 101, 104, 111, 108, 100, 101, 114
+        114, 112, 108, 97, 99, 101, 104, 111, 108, 100, 101, 114, 97, 108, 116
     };
     public static final int[] FC_SPANS = {
         0, 4, 4, 5, 9, 7, 16, 8, 24, 8, 32, 5, 37, 8, 45, 4,
         49, 3, 52, 3, 55, 3, 58, 4, 62, 7, 69, 4, 73, 4, 77, 4,
         81, 6, 87, 5, 92, 4, 96, 8, 104, 5, 109, 6, 115, 6, 121, 5,
         126, 6, 132, 5, 137, 8, 145, 8, 153, 8, 161, 5, 166, 6, 172, 2,
-        174, 3, 177, 11
+        174, 3, 177, 11, 188, 3
     };
     public static int fcWord(nome.Port.Cells text, int at, int n, int word) {
         if (n != FC_SPANS[(word * 2) + 1]) {
@@ -439,7 +439,17 @@ public final class Formvalue {
         if (tag != Tags.tagInput()) {
             return -1;
         }
-        if (((kind == 19) || (kind == 20)) || ((kind == 24) || (kind == 25))) {
+        // D1565: an image button whose picture did not arrive shows its
+        // alternative text (HTML 15.4.2); one that did is replaced and shows
+        // no line.
+        if (kind == 25) {
+            int alt = fcAttr(nodes, attrs, text, el, 34);
+            if (alt < 0) {
+                return 0;
+            }
+            return fcCopy(text, Dom.attrAt(attrs, alt, Dom.afValue()), Dom.attrAt(attrs, alt, Dom.afValueSpan()), out, 0);
+        }
+        if (((kind == 19) || (kind == 20)) || (kind == 24)) {
             return -1;
         }
         int a = fcAttr(nodes, attrs, text, el, 1);

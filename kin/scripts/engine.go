@@ -3679,6 +3679,64 @@ func main() {
         check("D1564 (control) a resumed item with a height of its own whose rest fits keeps the content-sized walk",vi(oc,col+`<div style="display:flex;flex-direction:column;height:150px"><div class=r style="height:10px"></div><div class=y style="height:130px"><div class=k style="height:50px"></div><div class=k style="height:50px"></div></div></div>`),"2 p0 [B0,0,25600,9600 R0,9600,25600,640 Y0,10240,25600,8320 K0,10240,25600,2560] p1 [Y0,0,25600,8320 K0,0,25600,640 K0,640,25600,3200]")
         check("D1564 (control) a rest that would break again keeps the content-sized walk (its flex:1 item's rest still lost there: B25 leftovers (36))",vi(oc,col+`<div style="display:flex;flex-direction:column;height:300px"><div class=r style="height:10px"></div><div class=y style="flex:1"><div class=k style="height:20px"></div></div><div class=b style="height:10px"></div></div>`),"2 p0 [B0,0,25600,9600 R0,9600,25600,640] p1 [Y0,0,25600,1280 K0,0,25600,1280 B0,1280,25600,640]")
         check("D1564 (control) a resumed item with a height of its own keeps the content-sized walk",vi(oc,col+`<div style="display:flex;flex-direction:column;height:300px"><div class=r style="height:10px"></div><div class=y style="height:230px"><div class=k style="height:20px"></div></div><div class=b style="height:10px"></div></div>`),"3 p0 [B0,0,25600,9600 R0,9600,25600,640] p1 [Y0,0,25600,14720 K0,0,25600,1280] p2 [Y0,-12800,25600,14720 K0,-12800,25600,1280 B0,1920,25600,640]")
+        // D1565 (B25 leftovers (39)): AN IMAGE BUTTON IS A PICTURE (HTML
+        // 4.10.5.1.20, 15.4.2: `input type=image` is treated as `img`; 15.4.3
+        // maps its `width`/`height`): its `src` goes through the image plan's
+        // resolver, budget and refusals as an `img`'s, it is replaced while
+        // the picture arrived (the form sheet's control border, padding,
+        // background and 177px width reset, Chrome's), and one whose picture
+        // did not arrive is a button showing its alt text. It was a 177px
+        // text-field control, never fetched.
+        mono:=`font:20px/30px monospace`
+        check("D1565 an image input shows its picture at its natural size",vi(``,`<input type=image style="display:block" src="`+sv+`">`),"1 p0 [I0,0,2560,1280]")
+        check("D1565 its width and height attributes size it",vi(``,`<input type=image width=80 height=40 style="display:block" src="`+sv+`">`),"1 p0 [I0,0,5120,2560]")
+        check("D1565 its own background, padding and border paint under it",vi(``,`<input type=image style="display:block;`+ib+`" src="`+sv+`">`),"1 p0 [Y0,0,5120,5120 K0,0,5120,320 K4800,0,320,5120 K0,4800,5120,320 K0,0,320,5120 I960,960,3200,3200]")
+        check("D1565 inline, with no control border or padding (the form sheet's reset)",vi(``,`<p style="line-height:0"><input type=image style="background:yellow" src="`+sv+`"></p>`),"1 p0 [Y0,0,2560,1280 I0,0,2560,1280]")
+        check("D1565 its alt text is not laid out in it (it is replaced: no line, its baseline its bottom edge)",vi(``,`<p style="line-height:0"><input type=image alt="Go" style="background:yellow;`+mono+`" src="`+sv+`"></p>`),"1 p0 [Y0,0,2560,1280 I0,0,2560,1280]")
+        check("D1565 its picture is monolithic: a fresh page holds it whole (D1561)",vi(oc,`<div class=b style="height:150px"></div><input type=image width=80 height=80 style="display:block" src="`+sv+`">`),"2 p0 [B0,0,25600,9600] p1 [I0,0,5120,5120]")
+        check("D1565 one whose picture does not arrive shows its alt text as a button's (two 12px glyphs on a 30px line)",vi(``,`<input type=image alt="Go" src="missing.png" style="float:left;`+mono+`;background:yellow">`),"1 p0 [Y0,0,1536,1920]")
+        check("D1565 an image input's width attribute is mapped and a text input's beside it is not (177px, its padding and border)",vi(``,`<input type=image width=80 height=40 style="display:block" src="`+sv+`"><input width=80 height=40 style="display:block;background:yellow">`),"1 p0 [Y0,2560,11840,1344 I0,0,5120,2560]")
+        // D1565 (B25 leftovers (40)): A REPLACED ELEMENT WITH NO PICTURE --
+        // an `iframe` (nome loads no nested document) or a `video` whose
+        // poster did not arrive -- is 300px by 150px (CSS 2.1 10.3.2 and
+        // 10.6.2, css-images-3's default object size), and an `iframe`'s
+        // `width`/`height` map to the dimension properties (HTML 15.4.3). It
+        // was an empty atomic box: nothing drawn but what a CSS size gave it.
+        fr:=`background:yellow;border:0`
+        check("D1565 an iframe is 300x150 by default",vi(``,`<iframe style="display:block;`+fr+`"></iframe>`),"1 p0 [Y0,0,19200,9600]")
+        check("D1565 its width and height attributes size it",vi(``,`<iframe width=80 height=40 style="display:block;`+fr+`"></iframe>`),"1 p0 [Y0,0,5120,2560]")
+        check("D1565 a percentage width attribute",vi(``,`<iframe width="50%" height=40 style="display:block;`+fr+`"></iframe>`),"1 p0 [Y0,0,12800,2560]")
+        check("D1565 inline, on the line",vi(``,`<p style="line-height:0"><iframe style="`+fr+`"></iframe></p>`),"1 p0 [Y0,0,19200,9600]")
+        check("D1565 its CSS width with the 150px height",vi(``,`<iframe style="display:block;width:100px;`+fr+`"></iframe>`),"1 p0 [Y0,0,6400,9600]")
+        check("D1565 a float shrinks to it",vi(``,`<div style="float:left;background:red"><iframe style="display:block;`+fr+`"></iframe></div>`),"1 p0 [R0,0,19200,9600 Y0,0,19200,9600]")
+        check("D1565 a flex item",vi(oc,`<div style="display:flex;align-items:flex-start"><iframe style="`+fr+`"></iframe><div class=b style="width:20px;height:20px"></div></div>`),"1 p0 [Y0,0,19200,9600 B19200,0,1280,1280]")
+        check("D1565 a grid item in an auto column",vi(oc,`<div style="display:grid;grid-template-columns:auto 1fr;align-items:start"><iframe style="`+fr+`"></iframe><div class=b style="height:20px"></div></div>`),"1 p0 [Y0,0,19200,9600 B19200,0,6400,1280]")
+        check("D1565 a monolithic one moves to the next page whole",vi(oc,`<div class=r style="height:120px"></div><iframe style="display:block;`+fr+`"></iframe>`),"2 p0 [R0,0,25600,7680] p1 [Y0,0,19200,9600]")
+        check("D1565 a video with no poster",vi(``,`<video style="display:block;background:yellow"></video>`),"1 p0 [Y0,0,19200,9600]")
+        check("D1565 and its width attribute with the 150px height (no ratio without a poster)",vi(``,`<video width=200 style="display:block;background:yellow"></video>`),"1 p0 [Y0,0,12800,9600]")
+        check("D1565 a video whose poster does not arrive",vi(``,`<video poster="missing.png" style="display:block;background:yellow"></video>`),"1 p0 [Y0,0,19200,9600]")
+        check("D1565 (control) an embed with no src represents nothing (Chrome the same)",vi(``,`<embed style="display:block;background:yellow">`),"1 p0 [Y0,0,25600,0]")
+        check("D1565 (control) an object with no data is its fallback content (HTML 4.8.7; Chrome draws 300x150)",vi(``,`<object style="display:block;background:yellow"></object>`),"1 p0 [Y0,0,25600,0]")
+        // D1565 (B25 leftovers (38)): A CELL OF A SPLIT TABLE ROW SLICES WHAT
+        // CANNOT BREAK AT THE ROOM (css-break-3 4.4, 5.4.1): an `overflow:
+        // hidden` box at a cell's top is sliced there even when a fresh page
+        // would hold it (the row split, nothing can move it), and a cell that
+        // finished taller than the room is sliced as a split row's item is,
+        // its rest on the next page. Each drew whole past the page's foot,
+        // its rest lost. Local headless Chrome the same on every row but the
+        // controls marked.
+        tc:=oc+`td{padding:0}`
+        cellrow:=func(c2 string) string {return p50+`<table style="border-spacing:0"><tr><td><div class=b style="width:50px;height:300px"></div></td><td style="vertical-align:top">`+c2+`</td></tr></table>`}
+        clip:=`<div class=y style="width:50px;height:180px;overflow:hidden"></div>`
+        check("D1565 a clipping box at the top of a split row's cell shows its rest on the next page",vis(hz,tc,cellrow(clip),false),"2 p0 [R0,0,25600,3200 B0,3200,3200,9600 Y3200,3200,3200,9600] p1 [B0,0,3200,9600 Y3200,0,3200,1920]")
+        check("D1565 the content after it follows its rest",vis(hz,tc,cellrow(clip+`<div class=k style="width:20px;height:10px"></div>`),false),"2 p0 [R0,0,25600,3200 B0,3200,3200,9600 Y3200,3200,3200,9600] p1 [B0,0,3200,9600 Y3200,0,3200,1920 K3200,1920,1280,640]")
+        check("D1565 inside a wrapper that finishes taller than the room",vis(hz,tc,cellrow(`<div>`+clip+`</div>`),false),"2 p0 [R0,0,25600,3200 B0,3200,3200,9600 Y3200,3200,3200,9600] p1 [B0,0,3200,9600 Y3200,0,3200,1920]")
+        check("D1565 in a row starting lower, its rest on the next page",vis(hz,tc,`<div class=r style="height:150px"></div><table style="border-spacing:0"><tr><td><div class=b style="width:50px;height:300px"></div></td><td style="vertical-align:top">`+clip+`</td></tr></table>`,false),"3 p0 [R0,0,25600,9600 B0,9600,3200,3200 Y3200,9600,3200,3200] p1 [B0,0,3200,12800 Y3200,0,3200,8320] p2 [B0,0,3200,3200]")
+        check("D1565 the cell's background under its rest",vis(hz,tc,p50+`<table style="border-spacing:0"><tr><td><div class=b style="width:50px;height:300px"></div></td><td class=g style="vertical-align:top;width:60px">`+clip+`</td></tr></table>`,false),"2 p0 [R0,0,25600,3200 Gr3200,3200,3840,9600 B0,3200,3200,9600 Y3200,3200,3200,9600] p1 [Gr3200,0,3840,9600 B0,0,3200,9600 Y3200,0,3200,1920]")
+        check("D1565 (control) one no page holds is sliced over three pages, as before",vis(hz,tc,`<div class=r style="height:150px"></div><table style="border-spacing:0"><tr><td><div class=b style="width:50px;height:500px"></div></td><td style="vertical-align:top"><div class=y style="width:50px;height:300px;overflow:hidden"></div></td></tr></table>`,false),"4 p0 [R0,0,25600,9600 B0,9600,3200,3200 Y3200,9600,3200,3200] p1 [B0,0,3200,12800 Y3200,0,3200,12800] p2 [B0,0,3200,12800 Y3200,0,3200,3200] p3 [B0,0,3200,3200]")
+        check("D1565 (control) one after content in its cell is moved whole (D1296; Chrome slices it where it starts)",vis(hz,tc,cellrow(`<div class=k style="width:20px;height:10px"></div>`+clip),false),"2 p0 [R0,0,25600,3200 B0,3200,3200,9600 K3200,3200,1280,640] p1 [B0,0,3200,9600 Y3200,0,3200,11520]")
+        check("D1565 (control) a row a fresh page holds moves whole (D1128; Chrome breaks it)",vis(hz,tc,`<div class=r style="height:150px"></div><table style="border-spacing:0"><tr><td style="vertical-align:top"><div class=b style="width:50px;height:20px"></div></td><td style="vertical-align:top"><div class=y style="width:50px;height:120px;overflow:hidden"></div></td></tr></table>`,false),"2 p0 [R0,0,25600,9600] p1 [B0,0,3200,1280 Y3200,0,3200,7680]")
+        check("D1565 (control) a cell with a height of its own beside a split cell",vis(hz,tc,p50+`<table style="border-spacing:0"><tr><td><div class=b style="width:50px;height:300px"></div></td><td class=g style="vertical-align:top;width:60px;height:250px"></td></tr></table>`,false),"2 p0 [R0,0,25600,3200 Gr3200,3200,3840,9600 B0,3200,3200,9600] p1 [Gr3200,0,3840,9600 B0,0,3200,9600]")
     }
 
     // D1452 (B25, P8.1): (1) A FINISHED ITEM OF A SPLIT ROW IS NOUGHT TALL ON

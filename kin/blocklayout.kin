@@ -50,7 +50,7 @@
             [nome.lu :refer [lu-add lu-sub lu-mul lu-clamp lu-none lu-scale lu-max lu-one]]
             [nome.boxtree :refer [bx-at bx-kid bf-count bf-outer bf-inner
                                   bx-count bf-el]]
-            [nome.display :refer [ot-inline ot-block it-flow it-flow-root it-flex it-grid it-table it-table-row
+            [nome.display :refer [ot-inline ot-block it-flow it-flow-root it-flex it-grid it-table it-table-row it-table-cell
                                   it-table-column it-table-column-group]]
             [nome.flexmain :refer [mn-box]]
             [nome.flexline :refer [fx-resolve-at]]
@@ -13705,10 +13705,20 @@
                                     ;; (B25 leftovers (29)). A table's or a
                                     ;; grid's continuation is still sliced
                                     ;; (D1296, D1431).
+                                    ;; D1565: AND A TABLE CELL'S FIRST CHILD on
+                                    ;; the cell's first fragment, a fresh page
+                                    ;; holding it or not: the cell is laid out
+                                    ;; against a room only where its row is split
+                                    ;; (`bl-table-split`), so nothing can move it
+                                    ;; there -- an `overflow: hidden` box at the
+                                    ;; top of such a cell drew whole past the
+                                    ;; page's foot and its rest was lost.
                                     (if (or (> yin 0)
                                             (and (== (bl-slice-cont boxes tokens kid) 0)
-                                                 (> (- ksize yin)
-                                                    (+ kidroom (- pageroom room)))))
+                                                 (or (> (- ksize yin)
+                                                        (+ kidroom (- pageroom room)))
+                                                     (and (== (bx-at boxes box (bf-inner)) (it-table-cell))
+                                                          (and (< prev 0) (== resumed 0))))))
                                     (do (bl-band frags links kidfrag yin
                                                  (+ yin (- kidroom ktop)))
                                         (st-reset struts oend)

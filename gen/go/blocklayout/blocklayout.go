@@ -14143,7 +14143,7 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 							if blSliceOn(tokens, boxes, kidroom, kind, walking) == 1 {
 								if content > kidroom {
 									if ktop < kidroom {
-										if (yin > 0) || ((blSliceCont(boxes, tokens, kid) == 0) && ((ksize - yin) > (kidroom + (pageroom - room)))) {
+										if (yin > 0) || ((blSliceCont(boxes, tokens, kid) == 0) && (((ksize - yin) > (kidroom + (pageroom - room))) || ((boxtree.BxAt(boxes, box, boxtree.BfInner()) == display.ItTableCell()) && ((prev < 0) && (resumed == 0))))) {
 											BlBand(frags, links, kidfrag, yin, yin+(kidroom-ktop))
 											strut.StReset(struts, oend)
 											content = kidroom

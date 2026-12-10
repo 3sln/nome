@@ -1024,6 +1024,7 @@ func loFactsRow(boxes *port.Cells, nodes *port.Cells, source *port.Cells, presen
 	var wv int32 = usedlen.UlSize(t, rows, lens, el, usedlen.UlWidth())
 	var hv int32 = usedlen.UlSize(t, rows, lens, el, usedlen.UlHeight())
 	var nwpx int32 = paintfill.PfImageWidth(imgs, el)
+	var frame int32 = paintfill.PfFrame(nodes, imgs, el)
 	var ratio *port.Cells = port.NewCells()
 	var ratioOk int32 = aspectvalue.ArRead(t, rows, el, paintfill.PfNatural(imgs, el, 2), paintfill.PfNatural(imgs, el, 3), ratio)
 	var wa int32 = sizing.SzIsAuto(wv)
@@ -1041,14 +1042,14 @@ func loFactsRow(boxes *port.Cells, nodes *port.Cells, source *port.Cells, presen
 	// contributes as `auto` to an intrinsic size (css-sizing-3 5.2.1), which for a
 	// picture is its natural width, so that is its size cell (D1222); its used width
 	// is still the percentage (`bm-used-inline` reads that first).
-	if nwpx >= 0 {
+	if (nwpx >= 0) || (frame == 1) {
 		if usedtext.UtHasByte(t, rows, el, usedtext.UsWidth(), 37) == 1 {
 			if usedtext.UtHasByte(t, rows, el, usedtext.UsHeight(), 37) == 0 {
 				wv = sizing.SzReplaced(sizing.SzAuto(), hv, paintfill.PfNatural(imgs, el, 0), paintfill.PfNatural(imgs, el, 1), paintfill.PfNatural(imgs, el, 2), paintfill.PfNatural(imgs, el, 3), 1)
 			}
 		}
 	}
-	if nwpx >= 0 {
+	if (nwpx >= 0) || (frame == 1) {
 		if usedtext.UtHasByte(t, rows, el, usedtext.UsWidth(), 37) == 0 {
 			if usedtext.UtHasByte(t, rows, el, usedtext.UsHeight(), 37) == 0 {
 				var nw int32 = paintfill.PfNatural(imgs, el, 0)
@@ -2182,6 +2183,7 @@ func LoRunning(t []byte, rows *port.Cells, el int32) int32 {
 
 func loDisplayOne(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, res *port.Cells, resolved int32, el int32, toks *port.Cells, out *port.Cells, disp *port.Cells) int32 {
 	rowsV := rows.V
+	resV := res.V
 	dispV := disp.V
 	// One element's display row; see `lo-display`.
 	var i int32 = usedtext.UtAt(rows, el, usedtext.UsDisplay())
@@ -2237,6 +2239,23 @@ func loDisplayOne(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []by
 	var controlType int32 = formvalue.FcType(nodes, attrs, text, el)
 	if (controlType > 0) && (controlType != 25) {
 		dispV[base+display.DpReplaced()] = 1
+		dispV[base+display.DpInner()] = display.ItFlowRoot()
+	}
+	// D1565: AN IMAGE BUTTON SHOWING ITS PICTURE IS REPLACED (HTML
+	// 15.4.2: `treat the element as a replaced element whose content is
+	// the image`); one whose picture did not arrive is `a button whose
+	// content is the element's alternative text` -- a control as a
+	// button is, its alt text its line (`fc-value`).
+	if controlType == 25 {
+		var got int32 = 0
+		if el < int32(len(resV)) {
+			got = resV[el] % 2
+		}
+		if got == 1 {
+			dispV[base+display.DpReplaced()] = tags.UnReplaced()
+		} else {
+			dispV[base+display.DpReplaced()] = 1
+		}
 		dispV[base+display.DpInner()] = display.ItFlowRoot()
 	}
 	if svginline.SlRoot(nodes, el) == 1 {

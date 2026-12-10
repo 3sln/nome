@@ -2687,10 +2687,17 @@ every source word reaches the PDF over the inventory.
 **And a replaced element is monolithic** (css-break-3 §4.1, D1561). Layout
 knows a replaced box (`af-replaced`: a picture -- an `img`, an `object` or
 `input type=image` showing one, a `content: url()` element, and since D1564
-an `object`'s image `data`, an `embed`'s `src` and a `video`'s `poster`, which
-the resolve phase fetches as an `img`'s `src` --, an inline
+an `object`'s image `data`, an `embed`'s `src` and a `video`'s `poster`, and
+since D1565 an image `input`'s `src`, which the resolve phase fetches as an
+`img`'s `src` --, an inline
 `<svg>` root, an `iframe`, `embed` or `video`; not a `canvas`, whose fallback
-children render since nome runs no script, nor a form control): D1216's size
+children render since nome runs no script, nor a form control). An image
+`input` whose picture did not arrive is a button showing its `alt` text (HTML
+15.4.2), tagged as the push button it is (a `Form`, `/Role /pb`, its `alt` its
+description). An `iframe` (nome loads no nested document) and a `video` whose
+poster did not arrive are replaced boxes with no natural size: 300px by 150px
+(CSS 2.1 10.3.2, 10.6.2), their `width`/`height` attributes mapped (HTML
+15.4.3; D1565, `pf-frame`). D1216's size
 split never applies to it, so one a fresh page holds moves there whole (it was
 sliced across the page end as an empty sized `flow-root`), and one no page
 holds is moved, then sliced (above). In a multicol column a later column that
@@ -2698,7 +2705,11 @@ overflows a page-bound height with such a box (or a clipping one) at its top is
 not begun, and the columns go on on the next page (`bl-mc-run`; it overflowed
 the page and was lost). A flex row or table row no page holds, below other
 content on its page, whose item or cell begins with a picture a fresh page
-holds (`bl-first-mono`) moves whole rather than splitting through the picture.
+holds (`bl-first-mono`) moves whole rather than splitting through the picture. In a table row that
+is split, a cell's first child that cannot break is sliced at the room even
+where a fresh page would hold it (the cell cannot move: it is laid out against
+a room only there), its rest shown on the next page from the slice's end and
+the cell's later content below it (D1565, `bl-layout-body`).
 A single-line column's item and a row-no-page-holds' item that is not
 monolithic and whose content ends inside the room break in the slack below
 that content as block flow's sized box does (`bl-slack-item`; css-flexbox-1
@@ -5979,7 +5990,8 @@ all rather than hiding behind `render`.
 `render` resolves the document (§5.3) between expanding and projecting, and
 the staged API leaves that call to its embedder: `resolve(doc)` is what
 prepares a document's pictures. A document that was never resolved and has an
-`img`, an inline `svg` or an `object` element would be emitted without them
+`img`, an inline `svg`, or an `object`, `embed`, `video` poster or image `input`
+naming a picture (D1565) would be emitted without them
 (or, under PDF/UA, refused as a Figure with no alternative when its svg has
 one), so `emit` refuses it by name, `resolve-required` (kind `refused`,
 D1494): call `resolve` before `project` and `emit`. A document with none of

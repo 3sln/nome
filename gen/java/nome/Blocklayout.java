@@ -13431,7 +13431,7 @@ public final class Blocklayout {
                                 if (blSliceOn(tokens, boxes, kidroom, kind, walking) == 1) {
                                     if (content > kidroom) {
                                         if (ktop < kidroom) {
-                                            if ((yin > 0) || ((blSliceCont(boxes, tokens, kid) == 0) && ((ksize - yin) > (kidroom + (pageroom - room))))) {
+                                            if ((yin > 0) || ((blSliceCont(boxes, tokens, kid) == 0) && (((ksize - yin) > (kidroom + (pageroom - room))) || ((Boxtree.bxAt(boxes, box, Boxtree.bfInner()) == Display.itTableCell()) && ((prev < 0) && (resumed == 0)))))) {
                                                 blBand(frags, links, kidfrag, yin, yin + (kidroom - ktop));
                                                 Strut.stReset(struts, oend);
                                                 content = kidroom;

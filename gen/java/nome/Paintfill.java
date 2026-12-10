@@ -708,6 +708,32 @@ public final class Paintfill {
         }
         return nome.Port.cellsAt(imgs, el * 2);
     }
+    public static int pfFrame(nome.Port.Cells nodes, nome.Port.Cells imgs, int el) {
+        // D1565: whether element `el` is a replaced element with no picture
+        // of its own -- an `iframe` (nome loads no nested document) or a
+        // `video` whose poster did not arrive -- sized as one with no
+        // natural dimensions: CSS2 10.3.2 and 10.6.2's 300px by 150px, the
+        // default object size HTML 15.4.4 and css-images-3 5.2 name. It drew
+        // as an empty atomic inline, its own size 0 and its `width`/`height`
+        // the only way to see it.
+        if (el < 0) {
+            return 0;
+        }
+        if (pfImageWidth(imgs, el) >= 0) {
+            return 0;
+        }
+        if (Dom.nodeAt(nodes, el, Dom.nfKind()) != Dom.nkElement()) {
+            return 0;
+        }
+        if (Dom.nodeAt(nodes, el, Dom.nfNs()) != Dom.nsHtml()) {
+            return 0;
+        }
+        int tag = Dom.nodeAt(nodes, el, Dom.nfTag());
+        if ((tag == Tags.tagIframe()) || (tag == Tags.tagVideo())) {
+            return 1;
+        }
+        return 0;
+    }
     public static int pfImageHeight(nome.Port.Cells imgs, int el) {
         if (pfImageWidth(imgs, el) < 0) {
             return -1;

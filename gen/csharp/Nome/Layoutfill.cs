@@ -948,6 +948,7 @@ public static class Layoutfill {
         int wv = Usedlen.UlSize(t, rows, lens, el, Usedlen.UlWidth());
         int hv = Usedlen.UlSize(t, rows, lens, el, Usedlen.UlHeight());
         int nwpx = Paintfill.PfImageWidth(imgs, el);
+        int frame = Paintfill.PfFrame(nodes, imgs, el);
         nome.Port.Cells ratio = nome.Port.NewCells();
         int ratioOk = Aspectvalue.ArRead(t, rows, el, Paintfill.PfNatural(imgs, el, 2), Paintfill.PfNatural(imgs, el, 3), ratio);
         int wa = Sizing.SzIsAuto(wv);
@@ -965,14 +966,14 @@ public static class Layoutfill {
         // contributes as `auto` to an intrinsic size (css-sizing-3 5.2.1), which for a
         // picture is its natural width, so that is its size cell (D1222); its used width
         // is still the percentage (`bm-used-inline` reads that first).
-        if (nwpx >= 0) {
+        if ((nwpx >= 0) || (frame == 1)) {
             if (Usedtext.UtHasByte(t, rows, el, Usedtext.UsWidth(), 37) == 1) {
                 if (Usedtext.UtHasByte(t, rows, el, Usedtext.UsHeight(), 37) == 0) {
                     wv = Sizing.SzReplaced(Sizing.SzAuto(), hv, Paintfill.PfNatural(imgs, el, 0), Paintfill.PfNatural(imgs, el, 1), Paintfill.PfNatural(imgs, el, 2), Paintfill.PfNatural(imgs, el, 3), 1);
                 }
             }
         }
-        if (nwpx >= 0) {
+        if ((nwpx >= 0) || (frame == 1)) {
             if (Usedtext.UtHasByte(t, rows, el, Usedtext.UsWidth(), 37) == 0) {
                 if (Usedtext.UtHasByte(t, rows, el, Usedtext.UsHeight(), 37) == 0) {
                     int nw = Paintfill.PfNatural(imgs, el, 0);
@@ -2129,6 +2130,23 @@ public static class Layoutfill {
         int controlType = Formvalue.FcType(nodes, attrs, text, el);
         if ((controlType > 0) && (controlType != 25)) {
             nome.Port.CellsSet(disp, @base + Display.DpReplaced(), 1);
+            nome.Port.CellsSet(disp, @base + Display.DpInner(), Display.ItFlowRoot());
+        }
+        // D1565: AN IMAGE BUTTON SHOWING ITS PICTURE IS REPLACED (HTML
+        // 15.4.2: `treat the element as a replaced element whose content is
+        // the image`); one whose picture did not arrive is `a button whose
+        // content is the element's alternative text` -- a control as a
+        // button is, its alt text its line (`fc-value`).
+        if (controlType == 25) {
+            int got = 0;
+            if (el < nome.Port.CellsLen(res)) {
+                got = nome.Port.CellsAt(res, el) % 2;
+            }
+            if (got == 1) {
+                nome.Port.CellsSet(disp, @base + Display.DpReplaced(), Tags.UnReplaced());
+            } else {
+                nome.Port.CellsSet(disp, @base + Display.DpReplaced(), 1);
+            }
             nome.Port.CellsSet(disp, @base + Display.DpInner(), Display.ItFlowRoot());
         }
         if (Svginline.SlRoot(nodes, el) == 1) {

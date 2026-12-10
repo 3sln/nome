@@ -13452,7 +13452,7 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
                             if bl_slice_on(tokens, boxes, kidroom, kind, walking) == 1 {
                                 if content > kidroom {
                                     if ktop < kidroom {
-                                        if (yin > 0) || ((bl_slice_cont(boxes, tokens, kid) == 0) && ((ksize - yin) > (kidroom + (pageroom - room)))) {
+                                        if (yin > 0) || ((bl_slice_cont(boxes, tokens, kid) == 0) && (((ksize - yin) > (kidroom + (pageroom - room))) || ((bx_at(boxes, r#box, bf_inner()) == it_table_cell()) && ((prev < 0) && (resumed == 0))))) {
                                             bl_band(frags, links, kidfrag, yin, yin + (kidroom - ktop));
                                             st_reset(struts, oend);
                                             content = kidroom;

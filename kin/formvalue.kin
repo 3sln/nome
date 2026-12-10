@@ -7,8 +7,8 @@
            [nome.boxtree :refer [pg-stride pg-size pg-self pg-text]]
            [nome.kwtable :refer [kw-fold kw-space]]
            [kin.lang :refer [defdata defn return let set while if do comment + - * quot rem < > <= >= == != and or]]))
-(defdata fc-words :emitter kin.lang/flat-array :data [116 121 112 101 118 97 108 117 101 99 104 101 99 107 101 100 115 101 108 101 99 116 101 100 100 105 115 97 98 108 101 100 108 97 98 101 108 109 117 108 116 105 112 108 101 115 105 122 101 109 105 110 109 97 120 108 111 119 104 105 103 104 111 112 116 105 109 117 109 110 97 109 101 102 111 114 109 116 101 120 116 110 117 109 98 101 114 101 109 97 105 108 100 97 116 101 99 104 101 99 107 98 111 120 114 97 100 105 111 98 117 116 116 111 110 115 117 98 109 105 116 114 101 115 101 116 104 105 100 100 101 110 105 109 97 103 101 112 97 115 115 119 111 114 100 114 101 97 100 111 110 108 121 112 114 111 103 114 101 115 115 109 101 116 101 114 108 101 103 101 110 100 105 100 102 111 114 112 108 97 99 101 104 111 108 100 101 114] :accessors {^I32 fc-byte [^I32 ignored ^I32 i]})
-(defdata fc-spans :emitter kin.lang/flat-array :data [0 4 4 5 9 7 16 8 24 8 32 5 37 8 45 4 49 3 52 3 55 3 58 4 62 7 69 4 73 4 77 4 81 6 87 5 92 4 96 8 104 5 109 6 115 6 121 5 126 6 132 5 137 8 145 8 153 8 161 5 166 6 172 2 174 3 177 11] :accessors {^I32 fc-span [^I32 ignored ^I32 i]})
+(defdata fc-words :emitter kin.lang/flat-array :data [116 121 112 101 118 97 108 117 101 99 104 101 99 107 101 100 115 101 108 101 99 116 101 100 100 105 115 97 98 108 101 100 108 97 98 101 108 109 117 108 116 105 112 108 101 115 105 122 101 109 105 110 109 97 120 108 111 119 104 105 103 104 111 112 116 105 109 117 109 110 97 109 101 102 111 114 109 116 101 120 116 110 117 109 98 101 114 101 109 97 105 108 100 97 116 101 99 104 101 99 107 98 111 120 114 97 100 105 111 98 117 116 116 111 110 115 117 98 109 105 116 114 101 115 101 116 104 105 100 100 101 110 105 109 97 103 101 112 97 115 115 119 111 114 100 114 101 97 100 111 110 108 121 112 114 111 103 114 101 115 115 109 101 116 101 114 108 101 103 101 110 100 105 100 102 111 114 112 108 97 99 101 104 111 108 100 101 114 97 108 116] :accessors {^I32 fc-byte [^I32 ignored ^I32 i]})
+(defdata fc-spans :emitter kin.lang/flat-array :data [0 4 4 5 9 7 16 8 24 8 32 5 37 8 45 4 49 3 52 3 55 3 58 4 62 7 69 4 73 4 77 4 81 6 87 5 92 4 96 8 104 5 109 6 115 6 121 5 126 6 132 5 137 8 145 8 153 8 161 5 166 6 172 2 174 3 177 11 188 3] :accessors {^I32 fc-span [^I32 ignored ^I32 i]})
 (defn ^:pub ^I32 fc-word [^Cells text ^I32 at ^I32 n ^I32 word]
  (if (!= n (fc-span 0 (+ (* word 2) 1))) (return 0))
  (let [^:mut ^I32 i 0 ^I32 start (fc-span 0 (* word 2))]
@@ -220,7 +220,14 @@
         (do (fc-listbox-rows nodes attrs text el out) (return (cells-len out))))
     (let [^I32 chosen (fc-option nodes attrs text el)] (return (fc-option-text nodes attrs text chosen out)))))
   (if (!= tag (tag-input)) (return -1))
-  (if (or (or (== kind 19) (== kind 20)) (or (== kind 24) (== kind 25))) (return -1))
+  (comment "D1565: an image button whose picture did not arrive shows its")
+  (comment "alternative text (HTML 15.4.2); one that did is replaced and shows")
+  (comment "no line.")
+  (if (== kind 25)
+   (let [^I32 alt (fc-attr nodes attrs text el 34)]
+    (if (< alt 0) (return 0))
+    (return (fc-copy text (attr-at attrs alt (af-value)) (attr-at attrs alt (af-value-span)) out 0))))
+  (if (or (or (== kind 19) (== kind 20)) (== kind 24)) (return -1))
   (let [^I32 a (fc-attr nodes attrs text el 1)]
    (if (< a 0) (return (fc-default kind out)))
    (let [^I32 at (attr-at attrs a (af-value)) ^I32 span (attr-at attrs a (af-value-span))]

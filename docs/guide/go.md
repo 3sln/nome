@@ -43,7 +43,8 @@ Author `@page` rules can replace that geometry.
 
 The staged API leaves `Resolve` to you: `Resolve` is what prepares a document's
 pictures, so `Emit` refuses a never-resolved document that has an `img`, an
-inline `svg` or an `object` element with `resolve-required` (D1494) instead of
+inline `svg`, or an `object`, `embed`, `video` poster or image `input` naming a
+picture, with `resolve-required` (D1494, D1565) instead of
 leaving them out -- call `Resolve` before `Project` and `Emit`. `Render` always
 resolves.
 

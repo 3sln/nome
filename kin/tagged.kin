@@ -2,7 +2,7 @@
 ;; paint ownership is independent of positioning, bidi and TJ segmentation.
 ;; Empty state means no tagging: the original emission path writes no new bytes.
 (ns nome.tagged
-  (:require [nome.formvalue :refer [fc-type fc-attr fc-label fc-tag fc-checked]]
+  (:require [nome.formvalue :refer [fc-value fc-type fc-attr fc-label fc-tag fc-checked]]
             [nome.mathdata :refer [md-math md-attr mn-alttext]]
             [nome.mathspeak :refer [mk-speak]]
             [nome.svgdata :refer [sd-attr sd-blob-is sn-role sn-presentation sn-none sn-aria-hidden sn-true]]
@@ -964,11 +964,14 @@
       (do (if (== (st-at tree i 1) (ro-form))
         (let [^I32 typ (fc-type nodes attrs text i) ^:mut ^I32 role 1 ^:mut ^I32 checked 0 ^Cells label (new-cells)]
           (if (== typ 19) (set role 2)) (if (== typ 20) (set role 3))
-          (if (or (== (node-at nodes i (nf-tag)) (tag-button)) (and (>= typ 21) (<= typ 23))) (set role 4))
+          (comment "D1565: an image button is a push button, its alt text its")
+          (comment "description where no label names it (HTML 4.10.5.1.20).")
+          (if (or (== (node-at nodes i (nf-tag)) (tag-button)) (or (and (>= typ 21) (<= typ 23)) (== typ 25))) (set role 4))
           (if (== (fc-checked nodes attrs text i) 1) (set checked 1))
           (st-set tree i 15 role) (st-set tree i 16 checked)
           (if (< (st-at tree i 9) 0)
-            (if (> (fc-label nodes attrs text i label) 0)
+            (if (or (> (fc-label nodes attrs text i label) 0)
+                    (and (== typ 25) (> (fc-value nodes attrs text i label) 0)))
               (let [^I32 start (- (cells-len tree) (cells-at tree 3)) ^:mut ^I32 c 0]
                 (while (< c (cells-len label)) (do (cells-push tree (cells-at label c)) (set c (+ c 1))))
                 (st-set tree i 8 start) (st-set tree i 9 (cells-len label)))))))

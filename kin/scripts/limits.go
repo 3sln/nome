@@ -318,6 +318,21 @@ func errorsScenario(root string) string {
 		return err
 	}
 	say(staged(false))
+	// D1565: and a document whose only picture is a video poster (it emitted
+	// without it: the hosts counted img, svg and object elements by name).
+	poster := func() error {
+		d, err := e.Expand("<!doctype html><html lang=\"en\"><title>Staged</title><video poster=\"p.png\"></video></html>")
+		if err != nil {
+			return err
+		}
+		p, err := e.Project(d, m)
+		if err != nil {
+			return err
+		}
+		_, err = e.Emit(p, d)
+		return err
+	}
+	say(poster())
 	if err := staged(true); err != nil {
 		out = append(out, fmt.Sprintf("not-resolved(%v)", err))
 	} else {

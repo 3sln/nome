@@ -948,6 +948,7 @@ public final class Layoutfill {
         int wv = Usedlen.ulSize(t, rows, lens, el, Usedlen.ulWidth());
         int hv = Usedlen.ulSize(t, rows, lens, el, Usedlen.ulHeight());
         int nwpx = Paintfill.pfImageWidth(imgs, el);
+        int frame = Paintfill.pfFrame(nodes, imgs, el);
         nome.Port.Cells ratio = nome.Port.newCells();
         int ratioOk = Aspectvalue.arRead(t, rows, el, Paintfill.pfNatural(imgs, el, 2), Paintfill.pfNatural(imgs, el, 3), ratio);
         int wa = Sizing.szIsAuto(wv);
@@ -965,14 +966,14 @@ public final class Layoutfill {
         // contributes as `auto` to an intrinsic size (css-sizing-3 5.2.1), which for a
         // picture is its natural width, so that is its size cell (D1222); its used width
         // is still the percentage (`bm-used-inline` reads that first).
-        if (nwpx >= 0) {
+        if ((nwpx >= 0) || (frame == 1)) {
             if (Usedtext.utHasByte(t, rows, el, Usedtext.usWidth(), 37) == 1) {
                 if (Usedtext.utHasByte(t, rows, el, Usedtext.usHeight(), 37) == 0) {
                     wv = Sizing.szReplaced(Sizing.szAuto(), hv, Paintfill.pfNatural(imgs, el, 0), Paintfill.pfNatural(imgs, el, 1), Paintfill.pfNatural(imgs, el, 2), Paintfill.pfNatural(imgs, el, 3), 1);
                 }
             }
         }
-        if (nwpx >= 0) {
+        if ((nwpx >= 0) || (frame == 1)) {
             if (Usedtext.utHasByte(t, rows, el, Usedtext.usWidth(), 37) == 0) {
                 if (Usedtext.utHasByte(t, rows, el, Usedtext.usHeight(), 37) == 0) {
                     int nw = Paintfill.pfNatural(imgs, el, 0);
@@ -2129,6 +2130,23 @@ public final class Layoutfill {
         int controlType = Formvalue.fcType(nodes, attrs, text, el);
         if ((controlType > 0) && (controlType != 25)) {
             nome.Port.cellsSet(disp, base + Display.dpReplaced(), 1);
+            nome.Port.cellsSet(disp, base + Display.dpInner(), Display.itFlowRoot());
+        }
+        // D1565: AN IMAGE BUTTON SHOWING ITS PICTURE IS REPLACED (HTML
+        // 15.4.2: `treat the element as a replaced element whose content is
+        // the image`); one whose picture did not arrive is `a button whose
+        // content is the element's alternative text` -- a control as a
+        // button is, its alt text its line (`fc-value`).
+        if (controlType == 25) {
+            int got = 0;
+            if (el < nome.Port.cellsLen(res)) {
+                got = nome.Port.cellsAt(res, el) % 2;
+            }
+            if (got == 1) {
+                nome.Port.cellsSet(disp, base + Display.dpReplaced(), Tags.unReplaced());
+            } else {
+                nome.Port.cellsSet(disp, base + Display.dpReplaced(), 1);
+            }
             nome.Port.cellsSet(disp, base + Display.dpInner(), Display.itFlowRoot());
         }
         if (Svginline.slRoot(nodes, el) == 1) {

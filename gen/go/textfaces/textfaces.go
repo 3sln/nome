@@ -1625,7 +1625,9 @@ func TfLineMetrics(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 				if blocklayout.BmAt(model, b, blocklayout.BmFloat()) == 0 {
 					var abs int32 = blocklayout.BmAt(model, b, blocklayout.BmBlockSize())
 					var asized int32 = 0
-					if paintfill.PfImageWidth(imgs, el) >= 0 {
+					// D1565: and a replaced element with no picture of
+					// its own (`pf-frame`), sized 300x150 by default.
+					if (paintfill.PfImageWidth(imgs, el) >= 0) || (paintfill.PfFrame(nodes, imgs, el) == 1) {
 						if sizing.SzIsAuto(abs) == 0 {
 							asized = 1
 						}

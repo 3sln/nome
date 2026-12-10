@@ -2,6 +2,7 @@
 input,select,textarea,button{font:400 13.333333px sans-serif;color:black;letter-spacing:normal;word-spacing:normal;text-transform:none;text-indent:0;text-shadow:none}
 input{display:inline-block;background-color:white;border:2px inset #767676;padding:1px 2px;width:177px;min-height:1.125em;white-space:pre;overflow:hidden;text-align:start}
 input[type=hidden i]{display:none}
+input[type=image i]{padding:0;border:none;background-color:transparent;width:auto;min-height:0;overflow:visible}
 input[type=date i]{padding:0 1px;width:120px;min-height:calc(1.125em + 2px)}
 textarea{display:inline-block;background-color:white;border:1px solid #767676;border-radius:2px;padding:2px;width:176px;height:30px;white-space:pre-wrap;overflow:hidden;text-align:start;vertical-align:baseline}
 select{display:inline-block;min-height:calc(1.125em + 3px);box-sizing:border-box;border:1px solid #767676;background-color:white;padding:0;white-space:pre;overflow:clip;text-align:start}

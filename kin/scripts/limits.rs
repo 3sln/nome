@@ -289,6 +289,13 @@ fn errors_scenario(root: &str) -> String {
         e.emit(&mut p, &mut d)
     };
     say(&mut out, staged(false));
+    // D1565: and a document whose only picture is a video poster.
+    let poster = || -> Result<Vec<u8>, nome_api::Error> {
+        let mut d = e.expand("<!doctype html><html lang=\"en\"><title>Staged</title><video poster=\"p.png\"></video></html>")?;
+        let mut p = e.project(&mut d, m())?;
+        e.emit(&mut p, &mut d)
+    };
+    say(&mut out, poster());
     match staged(true) { Ok(_) => out.push("resolved".to_string()), Err(x) => out.push(format!("not-resolved({})", x)) }
     let again = e.render(doc, m());
     let small = lim.render("<p>a", m());

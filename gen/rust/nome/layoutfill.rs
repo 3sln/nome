@@ -983,6 +983,7 @@ pub(crate) fn lo_facts_row(boxes: &mut crate::port::Cells, nodes: &mut crate::po
     let mut wv: i32 = ul_size(t, rows, lens, el, ul_width());
     let mut hv: i32 = ul_size(t, rows, lens, el, ul_height());
     let nwpx: i32 = pf_image_width(imgs, el);
+    let frame: i32 = pf_frame(nodes, imgs, el);
     let ratio: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut ratio_ok: i32 = ar_read(t, rows, el, pf_natural(imgs, el, 2), pf_natural(imgs, el, 3), ratio);
     let wa: i32 = sz_is_auto(wv);
@@ -1000,14 +1001,14 @@ pub(crate) fn lo_facts_row(boxes: &mut crate::port::Cells, nodes: &mut crate::po
     // contributes as `auto` to an intrinsic size (css-sizing-3 5.2.1), which for a
     // picture is its natural width, so that is its size cell (D1222); its used width
     // is still the percentage (`bm-used-inline` reads that first).
-    if nwpx >= 0 {
+    if (nwpx >= 0) || (frame == 1) {
         if ut_has_byte(t, rows, el, us_width(), 37) == 1 {
             if ut_has_byte(t, rows, el, us_height(), 37) == 0 {
                 wv = sz_replaced(sz_auto(), hv, pf_natural(imgs, el, 0), pf_natural(imgs, el, 1), pf_natural(imgs, el, 2), pf_natural(imgs, el, 3), 1);
             }
         }
     }
-    if nwpx >= 0 {
+    if (nwpx >= 0) || (frame == 1) {
         if ut_has_byte(t, rows, el, us_width(), 37) == 0 {
             if ut_has_byte(t, rows, el, us_height(), 37) == 0 {
                 let mut nw: i32 = pf_natural(imgs, el, 0);
@@ -2164,6 +2165,23 @@ pub(crate) fn lo_display_one(nodes: &mut crate::port::Cells, attrs: &mut crate::
     let control_type: i32 = fc_type(nodes, attrs, text, el);
     if (control_type > 0) && (control_type != 25) {
         crate::port::cells_set(disp, base + dp_replaced(), 1);
+        crate::port::cells_set(disp, base + dp_inner(), it_flow_root());
+    }
+    // D1565: AN IMAGE BUTTON SHOWING ITS PICTURE IS REPLACED (HTML
+    // 15.4.2: `treat the element as a replaced element whose content is
+    // the image`); one whose picture did not arrive is `a button whose
+    // content is the element's alternative text` -- a control as a
+    // button is, its alt text its line (`fc-value`).
+    if control_type == 25 {
+        let mut got: i32 = 0;
+        if el < crate::port::cells_len(res) {
+            got = crate::port::cells_at(res, el) % 2;
+        }
+        if got == 1 {
+            crate::port::cells_set(disp, base + dp_replaced(), un_replaced());
+        } else {
+            crate::port::cells_set(disp, base + dp_replaced(), 1);
+        }
         crate::port::cells_set(disp, base + dp_inner(), it_flow_root());
     }
     if sl_root(nodes, el) == 1 {

@@ -1,0 +1,75 @@
+    D1565 an image input shows its picture at its natural size
+      want "1 p0 [I0,0,2560,1280]"
+      got  "1 p0 []"
+    D1565 its width and height attributes size it
+      want "1 p0 [I0,0,5120,2560]"
+      got  "1 p0 []"
+    D1565 its own background, padding and border paint under it
+      want "1 p0 [Y0,0,5120,5120 K0,0,5120,320 K4800,0,320,5120 K0,4800,5120,320 K0,0,320,5120 I960,960,3200,3200]"
+      got  "1 p0 [Y0,0,5120,5120 K0,0,5120,320 K4800,0,320,5120 K0,4800,5120,320 K0,0,320,5120]"
+    D1565 inline, with no control border or padding (the form sheet's reset)
+      want "1 p0 [Y0,0,2560,1280 I0,0,2560,1280]"
+      got  "1 p0 [Y0,294,11840,953]"
+    D1565 its alt text is not laid out in it (it is replaced: no line, its baseline its bottom edge)
+      want "1 p0 [Y0,0,2560,1280 I0,0,2560,1280]"
+      got  "1 p0 [Y0,235,11840,1920]"
+    D1565 its picture is monolithic: a fresh page holds it whole (D1561)
+      want "2 p0 [B0,0,25600,9600] p1 [I0,0,5120,5120]"
+      got  "1 p0 [B0,0,25600,9600]"
+    D1565 one whose picture does not arrive shows its alt text as a button's (two 12px glyphs on a 30px line)
+      want "1 p0 [Y0,0,1536,1920]"
+      got  "1 p0 [Y0,0,11840,1824]"
+    D1565 an image input's width attribute is mapped and a text input's beside it is not (177px, its padding and border)
+      want "1 p0 [Y0,2560,11840,1344 I0,0,5120,2560]"
+      got  "1 p0 [Y0,1344,11840,1344]"
+    D1565 an iframe is 300x150 by default
+      want "1 p0 [Y0,0,19200,9600]"
+      got  "1 p0 [Y0,0,25600,0]"
+    D1565 its width and height attributes size it
+      want "1 p0 [Y0,0,5120,2560]"
+      got  "1 p0 [Y0,0,25600,0]"
+    D1565 a percentage width attribute
+      want "1 p0 [Y0,0,12800,2560]"
+      got  "1 p0 [Y0,0,25600,0]"
+    D1565 inline, on the line
+      want "1 p0 [Y0,0,19200,9600]"
+      got  "1 p0 []"
+    D1565 its CSS width with the 150px height
+      want "1 p0 [Y0,0,6400,9600]"
+      got  "1 p0 [Y0,0,6400,0]"
+    D1565 a float shrinks to it
+      want "1 p0 [R0,0,19200,9600 Y0,0,19200,9600]"
+      got  "1 p0 [R0,0,0,0 Y0,0,0,0]"
+    D1565 a flex item
+      want "1 p0 [Y0,0,19200,9600 B19200,0,1280,1280]"
+      got  "1 p0 [Y0,0,0,0 B0,0,1280,1280]"
+    D1565 a grid item in an auto column
+      want "1 p0 [Y0,0,19200,9600 B19200,0,6400,1280]"
+      got  "1 p0 [Y0,0,0,0 B0,0,25600,1280]"
+    D1565 a monolithic one moves to the next page whole
+      want "2 p0 [R0,0,25600,7680] p1 [Y0,0,19200,9600]"
+      got  "1 p0 [R0,0,25600,7680 Y0,7680,25600,0]"
+    D1565 a video with no poster
+      want "1 p0 [Y0,0,19200,9600]"
+      got  "1 p0 [Y0,0,25600,0]"
+    D1565 and its width attribute with the 150px height (no ratio without a poster)
+      want "1 p0 [Y0,0,12800,9600]"
+      got  "1 p0 [Y0,0,12800,0]"
+    D1565 a video whose poster does not arrive
+      want "1 p0 [Y0,0,19200,9600]"
+      got  "1 p0 [Y0,0,25600,0]"
+    D1565 a clipping box at the top of a split row's cell shows its rest on the next page
+      want "2 p0 [R0,0,25600,3200 B0,3200,3200,9600 Y3200,3200,3200,9600] p1 [B0,0,3200,9600 Y3200,0,3200,1920]"
+      got  "2 p0 [R0,0,25600,3200 B0,3200,3200,9600 Y3200,3200,3200,9600] p1 [B0,0,3200,9600]"
+    D1565 the content after it follows its rest
+      want "2 p0 [R0,0,25600,3200 B0,3200,3200,9600 Y3200,3200,3200,9600] p1 [B0,0,3200,9600 Y3200,0,3200,1920 K3200,1920,1280,640]"
+      got  "2 p0 [R0,0,25600,3200 B0,3200,3200,9600 Y3200,3200,3200,9600] p1 [B0,0,3200,9600 K3200,0,1280,640]"
+    D1565 inside a wrapper that finishes taller than the room
+      want "2 p0 [R0,0,25600,3200 B0,3200,3200,9600 Y3200,3200,3200,9600] p1 [B0,0,3200,9600 Y3200,0,3200,1920]"
+      got  "2 p0 [R0,0,25600,3200 B0,3200,3200,9600 Y3200,3200,3200,9600] p1 [B0,0,3200,9600]"
+    D1565 in a row starting lower, its rest on the next page
+      want "3 p0 [R0,0,25600,9600 B0,9600,3200,3200 Y3200,9600,3200,3200] p1 [B0,0,3200,12800 Y3200,0,3200,8320] p2 [B0,0,3200,3200]"
+      got  "3 p0 [R0,0,25600,9600 B0,9600,3200,3200 Y3200,9600,3200,3200] p1 [B0,0,3200,12800] p2 [B0,0,3200,3200]"
+    D1565 the cell's background under its rest
+      want "2 p0 [R0,0,25600,3200 Gr3200,3200,3840,9600 B0,3200,3200,9600 Y3200,3200,3200,9600] p1 [Gr3200,0,3840,9600 B0,0,3200,9600 Y3200,0,3200,1920]"
+      got  "2 p0 [R0,0,25600,3200 Gr3200,3200,3840,9600 B0,3200,3200,9600 Y3200,3200,3200,9600] p1 [Gr3200,0,3840,9600 B0,0,3200,9600]"

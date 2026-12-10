@@ -46,6 +46,8 @@ static string Errors(string root) {
         return e.Emit(e.Project(d, m), d);
     };
     Say(output, () => staged(false));
+    // D1565: and a document whose only picture is a video poster.
+    Say(output, () => { var d = e.Expand("<!doctype html><html lang=\"en\"><title>Staged</title><video poster=\"p.png\"></video></html>"); return e.Emit(e.Project(d, m), d); });
     try { staged(true); output.Add("resolved"); } catch (nome.NomeException x) { output.Add("not-resolved(" + x.Message + ")"); }
     byte[] again = e.Render(doc, m);
     lim.Render("<p>a", m);

@@ -1262,7 +1262,9 @@ public static class Tagged {
                 if (typ == 20) {
                     role = 3;
                 }
-                if ((Dom.NodeAt(nodes, i, Dom.NfTag()) == Tags.TagButton()) || ((typ >= 21) && (typ <= 23))) {
+                // D1565: an image button is a push button, its alt text its
+                // description where no label names it (HTML 4.10.5.1.20).
+                if ((Dom.NodeAt(nodes, i, Dom.NfTag()) == Tags.TagButton()) || (((typ >= 21) && (typ <= 23)) || (typ == 25))) {
                     role = 4;
                 }
                 if (Formvalue.FcChecked(nodes, attrs, text, i) == 1) {
@@ -1271,7 +1273,7 @@ public static class Tagged {
                 StSet(tree, i, 15, role);
                 StSet(tree, i, 16, @checked);
                 if (StAt(tree, i, 9) < 0) {
-                    if (Formvalue.FcLabel(nodes, attrs, text, i, label) > 0) {
+                    if ((Formvalue.FcLabel(nodes, attrs, text, i, label) > 0) || ((typ == 25) && (Formvalue.FcValue(nodes, attrs, text, i, label) > 0))) {
                         int start = nome.Port.CellsLen(tree) - nome.Port.CellsAt(tree, 3);
                         int c = 0;
                         while (c < nome.Port.CellsLen(label)) {

@@ -733,6 +733,32 @@ pub fn pf_image_width(imgs: &mut crate::port::Cells, el: i32) -> i32 {
     }
     return crate::port::cells_at(imgs, el * 2);
 }
+pub fn pf_frame(nodes: &mut crate::port::Cells, imgs: &mut crate::port::Cells, el: i32) -> i32 {
+    // D1565: whether element `el` is a replaced element with no picture
+    // of its own -- an `iframe` (nome loads no nested document) or a
+    // `video` whose poster did not arrive -- sized as one with no
+    // natural dimensions: CSS2 10.3.2 and 10.6.2's 300px by 150px, the
+    // default object size HTML 15.4.4 and css-images-3 5.2 name. It drew
+    // as an empty atomic inline, its own size 0 and its `width`/`height`
+    // the only way to see it.
+    if el < 0 {
+        return 0;
+    }
+    if pf_image_width(imgs, el) >= 0 {
+        return 0;
+    }
+    if node_at(nodes, el, nf_kind()) != nk_element() {
+        return 0;
+    }
+    if node_at(nodes, el, nf_ns()) != ns_html() {
+        return 0;
+    }
+    let tag: i32 = node_at(nodes, el, nf_tag());
+    if (tag == tag_iframe()) || (tag == tag_video()) {
+        return 1;
+    }
+    return 0;
+}
 pub fn pf_image_height(imgs: &mut crate::port::Cells, el: i32) -> i32 {
     if pf_image_width(imgs, el) < 0 {
         return -1;

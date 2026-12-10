@@ -1504,7 +1504,9 @@ public final class Textfaces {
                     if (Blocklayout.bmAt(model, b, Blocklayout.bmFloat()) == 0) {
                         int abs = Blocklayout.bmAt(model, b, Blocklayout.bmBlockSize());
                         int asized = 0;
-                        if (Paintfill.pfImageWidth(imgs, el) >= 0) {
+                        // D1565: and a replaced element with no picture of
+                        // its own (`pf-frame`), sized 300x150 by default.
+                        if ((Paintfill.pfImageWidth(imgs, el) >= 0) || (Paintfill.pfFrame(nodes, imgs, el) == 1)) {
                             if (Sizing.szIsAuto(abs) == 0) {
                                 asized = 1;
                             }

@@ -101,7 +101,7 @@
                                       bm-margin-block-start
                                       bm-margin-block-end]]
             [nome.sizing :refer [sz-is-auto sz-no-max]]
-            [nome.paintfill :refer [pf-image-width]]
+            [nome.paintfill :refer [pf-image-width pf-frame]]
             [kin.lang :refer [defn declarefn return let set while if do
                               comment quot rem + - * < > <= >= == != and or]]))
 
@@ -1231,7 +1231,9 @@
                 (if (== (bm-at model b (bm-float)) 0)
                   (let [^:mut ^I32 abs (bm-at model b (bm-block-size))
                         ^:mut ^I32 asized 0]
-                    (if (>= (pf-image-width imgs el) 0)
+                    (comment "D1565: and a replaced element with no picture of")
+                    (comment "its own (`pf-frame`), sized 300x150 by default.")
+                    (if (or (>= (pf-image-width imgs el) 0) (== (pf-frame nodes imgs el) 1))
                       (if (== (sz-is-auto abs) 0)
                         (set asized 1))
                       (if (and (== (bx-at boxes b (bf-count)) 0)

@@ -776,6 +776,33 @@ func PfImageWidth(imgs *port.Cells, el int32) int32 {
 	return imgsV[el*2]
 }
 
+func PfFrame(nodes *port.Cells, imgs *port.Cells, el int32) int32 {
+	// D1565: whether element `el` is a replaced element with no picture
+	// of its own -- an `iframe` (nome loads no nested document) or a
+	// `video` whose poster did not arrive -- sized as one with no
+	// natural dimensions: CSS2 10.3.2 and 10.6.2's 300px by 150px, the
+	// default object size HTML 15.4.4 and css-images-3 5.2 name. It drew
+	// as an empty atomic inline, its own size 0 and its `width`/`height`
+	// the only way to see it.
+	if el < 0 {
+		return 0
+	}
+	if PfImageWidth(imgs, el) >= 0 {
+		return 0
+	}
+	if dom.NodeAt(nodes, el, dom.NfKind()) != dom.NkElement() {
+		return 0
+	}
+	if dom.NodeAt(nodes, el, dom.NfNs()) != dom.NsHtml() {
+		return 0
+	}
+	var tag int32 = dom.NodeAt(nodes, el, dom.NfTag())
+	if (tag == tags.TagIframe()) || (tag == tags.TagVideo()) {
+		return 1
+	}
+	return 0
+}
+
 func PfImageHeight(imgs *port.Cells, el int32) int32 {
 	imgsV := imgs.V
 	if PfImageWidth(imgs, el) < 0 {

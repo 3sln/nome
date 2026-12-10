@@ -63,7 +63,7 @@ public static class Ua {
         int n = 10630;
         int m = 587;
         int mathN = 57;
-        int formsN = 2077;
+        int formsN = 2190;
         int i = 0;
         while (i < mathN) {
             nome.Port.CellsPush(@out, MathNamespace[i]);

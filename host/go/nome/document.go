@@ -3072,15 +3072,12 @@ func (d *Document) requireResolved() {
 	if d.resolved {
 		return
 	}
-	n := 0
-	for _, el := range d.Elements() {
-		switch d.TagName(el) {
-		case "img", "svg", "object":
-			n++
-		}
-	}
+	// D1565: kin's count of the elements the resolve phase prepares a picture
+	// for (`rs-picture-elements`), an embed, a video poster and an image input
+	// among them.
+	n := int(resolveloop.RsPictureElements(d.Nodes, d.Attrs, d.Text))
 	if n > 0 {
-		panic("resolve-required: this document was never resolved, so its " + strconv.Itoa(n) + " img, svg and object elements are not prepared and the PDF would leave them out: call Resolve on the document before Project and Emit")
+		panic("resolve-required: this document was never resolved, so its " + strconv.Itoa(n) + " picture elements (img, svg, and an object, embed, video poster or image input naming one) are not prepared and the PDF would leave them out: call Resolve on the document before Project and Emit")
 	}
 }
 

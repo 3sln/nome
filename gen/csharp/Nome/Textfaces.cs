@@ -1504,7 +1504,9 @@ public static class Textfaces {
                     if (Blocklayout.BmAt(model, b, Blocklayout.BmFloat()) == 0) {
                         int abs = Blocklayout.BmAt(model, b, Blocklayout.BmBlockSize());
                         int asized = 0;
-                        if (Paintfill.PfImageWidth(imgs, el) >= 0) {
+                        // D1565: and a replaced element with no picture of
+                        // its own (`pf-frame`), sized 300x150 by default.
+                        if ((Paintfill.PfImageWidth(imgs, el) >= 0) || (Paintfill.PfFrame(nodes, imgs, el) == 1)) {
                             if (Sizing.SzIsAuto(abs) == 0) {
                                 asized = 1;
                             }

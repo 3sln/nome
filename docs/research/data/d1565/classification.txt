@@ -1,0 +1,12 @@
+D1565 inventory (kin/scripts/remote-gates --inventory --base main --pdfs, run 48441649214, main f524b1cb vs this tree):
+1,833 inputs, 1,831 byte-identical, the four hosts agree on every PDF. Each changed input rasterised before/after
+(Poppler, 96 dpi), page counts equal, both classified CORRECT (D1565, B25 leftovers (40)):
+
+test/css-lengths/viewport-units-compute.html  `iframe { width: 200px; height: 100px }` (its UA 2px inset border):
+    before a 200x16 box (a content-sized empty atomic inline: the line's strut), after 200x100 -- its CSS height,
+    which an iframe (a replaced element, HTML 15.4.1) takes, as Chrome does. Nothing else on the page moved.
+test/media/test_media_queries.html  `<iframe id="subdoc" src=...>` with no size (script sizes it; nome runs none):
+    before nothing drawn (0x0), after a 300x150 box with its 2px inset border, CSS 2.1 10.3.2/10.6.2's default
+    for a replaced element with no natural size (Chrome the same). Nothing else moved.
+No input changed by (38) or (39): no tracked input has an image `input` or a split table row whose cell starts
+with a box that cannot break.

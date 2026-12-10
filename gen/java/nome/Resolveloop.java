@@ -395,16 +395,21 @@ public final class Resolveloop {
         }
         return 0;
     }
-    public static int rsElementWord(nome.Port.Cells nodes, int el) {
+    public static int rsElementWord(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el) {
         // D1564: which attribute names the picture an `object`, `embed` or
         // `video` element shows (HTML 15.4.1, 4.8.8, 4.8.7, 4.8.9): an
         // `object`'s `data` and an `embed`'s `src` when their resource is an
         // image (the decoder answers), a `video`'s `poster` -- nome plays no
         // media, so a video always shows its poster frame. -1 for any other
         // element. `rp-words` table 0: 0 `src`, 5 `data`, 6 `poster`.
+        // D1565: and an `input` in the Image Button state's `src` (HTML
+        // 4.10.5.1.20, 15.4.2: it is a picture as an `img` is).
         int tag = Dom.nodeAt(nodes, el, Dom.nfTag());
         if (tag == Tags.tagObject()) {
             return 5;
+        }
+        if (Formvalue.fcType(nodes, attrs, text, el) == 25) {
+            return 0;
         }
         if (tag == Tags.tagEmbed()) {
             return 0;
@@ -413,6 +418,39 @@ public final class Resolveloop {
             return 6;
         }
         return -1;
+    }
+    public static int rsPictureElements(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text) {
+        // D1565: how many elements the resolve phase prepares a picture for
+        // -- every `img` and `svg`, and an `object`, `embed`, `video` or image
+        // `input` naming one (`rs-element-word`) -- which a never-resolved
+        // document's emission would leave out: each host's `requireResolved`
+        // (D1494) refuses such a document by this count. It counted `img`,
+        // `svg` and `object` by name, so one holding only a `video` poster, an
+        // `embed` or an image `input` emitted without them (D1563).
+        int n = Dom.nodeCount(nodes);
+        int el = 0;
+        int count = 0;
+        while (el < n) {
+            if (Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement()) {
+                int tag = Dom.nodeAt(nodes, el, Dom.nfTag());
+                if ((tag == Tags.tagImg()) || (tag == Tags.tagSvg())) {
+                    count += 1;
+                } else {
+                    int word = rsElementWord(nodes, attrs, text, el);
+                    if (word >= 0) {
+                        nome.Port.Bytes raw = nome.Port.newBytes();
+                        nome.Port.Bytes trimmed = nome.Port.newBytes();
+                        Resolveplan.rpAttr(nodes, attrs, text, el, word, raw);
+                        Resolveplan.rpTrim(nome.Port.bytesBlob(raw), trimmed);
+                        if (nome.Port.bytesLen(trimmed) > 0) {
+                            count += 1;
+                        }
+                    }
+                }
+            }
+            el += 1;
+        }
+        return count;
     }
     public static int rsImagePlan(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells els, int viewport, int vh, int dpr, int root, byte[] base, nome.Port.Cells rows, nome.Port.Bytes names) {
         // Against the config's page (`md-fill`, D1227): the resource stage
@@ -439,7 +477,7 @@ public final class Resolveloop {
                     }
                 }
             }
-            int oword = rsElementWord(nodes, el);
+            int oword = rsElementWord(nodes, attrs, text, el);
             if (oword >= 0) {
                 nome.Port.Bytes oraw = nome.Port.newBytes();
                 nome.Port.Bytes oref = nome.Port.newBytes();

@@ -3987,9 +3987,10 @@ impl Document {
     /// emits unresolved as before.
     fn require_resolved(&mut self) {
         if self.resolved { return; }
-        let mut n=0;
-        for el in self.elements() { if matches!(self.tag_name(el).as_str(),"img"|"svg"|"object") { n+=1; } }
-        if n>0 { panic!("resolve-required: this document was never resolved, so its {} img, svg and object elements are not prepared and the PDF would leave them out: call Resolve on the document before Project and Emit",n); }
+        // D1565: kin's count (`rs-picture-elements`), an embed, a video poster
+        // and an image input among them.
+        let n=resolveloop::rs_picture_elements(&mut self.nodes,&mut self.attrs,&mut self.text);
+        if n>0 { panic!("resolve-required: this document was never resolved, so its {} picture elements (img, svg, and an object, embed, video poster or image input naming one) are not prepared and the PDF would leave them out: call Resolve on the document before Project and Emit",n); }
     }
 
     fn emission_pictures(&mut self,e:&Engine,geo:&mut port::Cells) -> (Vec<(Vec<u8>,Vec<u8>,Vec<u8>)>,i32) {

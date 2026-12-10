@@ -30,7 +30,8 @@
                               af-name-span af-value af-value-span af-next]]
             [nome.svghints :refer [sh-sheet]]
             [nome.tags :refer [tag-ol tag-li tag-img tag-table tag-body tag-object
-                               tag-embed tag-video tag-name-len tag-name-at]]
+                               tag-embed tag-video tag-iframe tag-input tag-name-len tag-name-at]]
+            [nome.formvalue :refer [fc-type]]
             [kin.lang :refer [defn defdata return let set while if
                               comment do and + - * < > <= >= == != quot
                               bit-or or]]))
@@ -926,18 +927,28 @@
         (cells-push out (+ at start)) (cells-push out (- end start))
         (cells-push out pct))))
   (return 1))
-(defn ^I32 ih-tag [^Cells nodes ^I32 el]
+(defn ^I32 ih-tag [^Cells nodes ^Cells attrs ^Cells text ^I32 el]
   (comment "D1564: the element whose `width` and `height` HTML 15.4.3 maps to")
-  (comment "the dimension properties -- `embed`, `img`, `object`, `video` --")
-  (comment "as its tag, else -1 (only `img` was mapped, so a `<video")
-  (comment "width=640 height=360>` drew its poster at its natural size). Not")
-  (comment "yet `iframe` (nome lays it out without its 300x150 default) nor")
-  (comment "`input type=image` (not a picture here yet): ROADMAP B25 leftovers.")
+  (comment "the dimension properties -- `embed`, `iframe`, `img`, `object`,")
+  (comment "`video` and an `input` in the Image Button state (D1565) -- as its")
+  (comment "tag, else -1 (only `img` was mapped, so a `<video width=640")
+  (comment "height=360>` drew its poster at its natural size).")
   (if (== (lh-is-tag nodes el (tag-img)) 1) (return (tag-img)))
   (if (== (lh-is-tag nodes el (tag-video)) 1) (return (tag-video)))
   (if (== (lh-is-tag nodes el (tag-object)) 1) (return (tag-object)))
   (if (== (lh-is-tag nodes el (tag-embed)) 1) (return (tag-embed)))
+  (if (== (lh-is-tag nodes el (tag-iframe)) 1) (return (tag-iframe)))
+  (if (== (lh-is-tag nodes el (tag-input)) 1)
+    (if (== (fc-type nodes attrs text el) 25) (return (tag-input))))
   (return -1))
+(defn ^I32 ih-image-state [^:mut ^Cells out]
+  (comment "D1565: `[type=image i]`, so an `input`'s hint rule matches the")
+  (comment "Image Button state only (HTML 15.4.3 maps no other `input`'s).")
+  (cells-push out 91) (cells-push out 116) (cells-push out 121) (cells-push out 112)
+  (cells-push out 101) (cells-push out 61) (cells-push out 105) (cells-push out 109)
+  (cells-push out 97) (cells-push out 103) (cells-push out 101) (cells-push out 32)
+  (cells-push out 105) (cells-push out 93)
+  (return 0))
 (defn ^I32 ih-selector [^Cells attrs ^Cells text ^I32 tag ^I32 a ^I32 name ^:mut ^Cells out]
   (comment "`:where(TAG[`: fragment 13 is `:where(img[`, so its first seven")
   (comment "bytes and its last round the tag's own name.")
@@ -945,6 +956,7 @@
     (while (< i 7) (do (cells-push out (lh-frag-byte 0 (+ head i))) (set i (+ i 1))))
     (set i 0)
     (while (< i (tag-name-len tag)) (do (cells-push out (tag-name-at tag i)) (set i (+ i 1))))
+    (if (== tag (tag-input)) (ih-image-state out))
     (cells-push out (lh-frag-byte 0 (+ head (- hn 1)))))
   (lh-push-frag out name) (lh-push-frag out 14)
   (lh-push-string out text (attr-at attrs a (af-value)) (attr-at attrs a (af-value-span)))
@@ -959,8 +971,8 @@
   (let [^Cells w (new-cells) ^Cells h (new-cells)
         ^I32 n (node-count nodes) ^:mut ^I32 el 0 ^:mut ^I32 rules 0]
     (while (< el n)
-      (do (if (>= (ih-tag nodes el) 0)
-            (let [^I32 tag (ih-tag nodes el)
+      (do (if (>= (ih-tag nodes attrs text el) 0)
+            (let [^I32 tag (ih-tag nodes attrs text el)
                   ^I32 wa (lh-attr nodes attrs text el 11)
                   ^I32 ha (lh-attr nodes attrs text el 12)]
               (cells-drop w 0) (cells-drop h 0)
@@ -970,10 +982,10 @@
               (if (>= ha 0)
                 (if (== (ih-dimension text (attr-at attrs ha (af-value)) (attr-at attrs ha (af-value-span)) h) 1)
                   (set rules (+ rules (ih-rule attrs text tag ha 12 h out)))))
-              (comment "`aspect-ratio` (using dimension rules) for `img` and")
-              (comment "`video` only.")
+              (comment "`aspect-ratio` (using dimension rules) for `img`, `video`")
+              (comment "and an image `input` only.")
               (if (and (and (== (cells-len w) 3) (== (cells-len h) 3))
-                       (or (== tag (tag-img)) (== tag (tag-video))))
+                       (or (or (== tag (tag-img)) (== tag (tag-video))) (== tag (tag-input))))
                 (if (and (== (cells-at w 2) 0) (== (cells-at h 2) 0))
                   (do (ih-selector attrs text tag wa 11 out) (lh-push-frag out 19)
                       (lh-push-string out text (attr-at attrs ha (af-value)) (attr-at attrs ha (af-value-span)))

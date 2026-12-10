@@ -977,12 +977,10 @@ public sealed class Document {
     // unresolved as before.
     internal void RequireResolved() {
         if (resolved) return;
-        int n = 0;
-        foreach (int el in Elements()) {
-            string tag = TagName(el);
-            if (tag == "img" || tag == "svg" || tag == "object") n++;
-        }
-        if (n > 0) throw new System.InvalidOperationException("resolve-required: this document was never resolved, so its " + n + " img, svg and object elements are not prepared and the PDF would leave them out: call Resolve on the document before Project and Emit");
+        // D1565: kin's count (`rs-picture-elements`), an embed, a video poster
+        // and an image input among them.
+        int n = nome.Resolveloop.RsPictureElements(Nodes, Attrs, Text);
+        if (n > 0) throw new System.InvalidOperationException("resolve-required: this document was never resolved, so its " + n + " picture elements (img, svg, and an object, embed, video poster or image input naming one) are not prepared and the PDF would leave them out: call Resolve on the document before Project and Emit");
     }
 
     internal byte[][] EmissionPictures(nome.Engine e, nome.Port.Cells keys, nome.Port.Cells geo) {
