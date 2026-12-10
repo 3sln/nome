@@ -1,7 +1,7 @@
 name: nome
 description: HTML and CSS paged media to PDF, over the nome C library. Bundled fonts, settings and limits, errors as exceptions.
 version: 0.0.0-dev
-repository: https://github.com/3sln/nome
+repository: https://github.com/3sln/nome/tree/main/host/dart/nome
 homepage: https://github.com/3sln/nome
 publish_to: none
 topics: [pdf, html, css, ffi]

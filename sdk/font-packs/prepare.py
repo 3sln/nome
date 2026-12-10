@@ -24,6 +24,27 @@ def read_asset(pin, cache, name):
     return data
 
 
+AUTHOR = "raystubbs (https://github.com/raystubbs)"
+
+
+def readme(package, pack, row):
+    """The package's own README (D1595; emon's sidecar npm packages each have one)."""
+    return (
+        f"# {package}\n\n"
+        f"{row['family']} (`{row['file']}`), unmodified, for [nome](https://github.com/3sln/nome)'s\n"
+        "WebAssembly build, `@3sln/nome`:\n\n"
+        f"    npm install @3sln/nome {package}\n\n"
+        f"`config.fontPack(\"{pack}\")` registers the family; nome reads the face from this package when a\n"
+        "document first needs it (\"Optional Noto font packages\" in the repository's docs/fonts.md).\n\n"
+        "Without nome, `index.mjs` exports `family` and `fontURL` (the face's URL), and `font.css` is an\n"
+        "`@font-face` rule for it.\n\n"
+        "| File | |\n|---|---|\n"
+        f"| `fonts/{row['file']}` | the face, byte for byte the pinned upstream file (`manifest.json`: URL, length, SHA-256) |\n"
+        "| `index.mjs`, `font.css` | nome's, MIT (`LICENSE`) |\n"
+        "| `OFL.txt` | the face's licence, the SIL Open Font License 1.1 |\n\n"
+        "The package's version is nome's version, not the font's; `manifest.json` names the upstream file it holds.\n")
+
+
 def write_json(path, data):
     path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
@@ -44,20 +65,30 @@ def prepare(pack, row, license_pin, output, cache):
         fonts.mkdir(parents=True)
         (fonts / filename).write_bytes(font)
         (stage / "OFL.txt").write_bytes(license_text)
+        # D1595: index.mjs and font.css are nome's (MIT); the face is the OFL's.
+        (stage / "LICENSE").write_bytes((ROOT / "LICENSE").read_bytes())
+        (stage / "README.md").write_text(readme(package, pack, row), encoding="utf-8")
         write_json(stage / "manifest.json", {"font": row, "license": license_pin})
+        # D1595: the fields follow emon's npm manifests (its
+        # release/pkg/pdfium-wasm/package.json: an SPDX expression of what the
+        # package holds, author, homepage, repository with directory, bugs,
+        # public access).
         write_json(stage / "package.json", {
             "name": package,
             "version": version,
             "description": "Optional " + row["family"] + " face for nome",
-            "license": "OFL-1.1",
+            "license": "MIT AND OFL-1.1",
             "keywords": ["nome", "fonts", "noto", "pdf"],
-            "homepage": "https://github.com/3sln/nome",
+            "author": AUTHOR,
+            "homepage": "https://github.com/3sln/nome#readme",
             # D1533: npm provenance (Trusted Publishing) refuses a package whose
             # repository is not the workflow's.
-            "repository": {"type": "git", "url": "https://github.com/3sln/nome.git"},
+            "repository": {"type": "git", "url": "git+https://github.com/3sln/nome.git", "directory": "sdk/font-packs"},
+            "bugs": {"url": "https://github.com/3sln/nome/issues"},
             "type": "module",
             "exports": {".": "./index.mjs", "./font.css": "./font.css"},
-            "files": ["index.mjs", "font.css", "fonts", "manifest.json", "OFL.txt"],
+            "files": ["index.mjs", "font.css", "fonts", "manifest.json", "OFL.txt", "LICENSE", "README.md"],
+            "publishConfig": {"access": "public"},
         })
         family = json.dumps(row["family"])
         (stage / "font.css").write_text(

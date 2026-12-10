@@ -3,22 +3,31 @@
   "version": "0.0.0-dev",
   "type": "module",
   "description": "Optional hyphenation patterns for nome WebAssembly",
-  "license": "SEE LICENSE IN THIRD_PARTY_NOTICES.md",
+  "license": "MIT AND BSD-3-Clause AND LPPL-1.2+ AND LPPL-1.0+ AND MPL-1.1",
+  "keywords": [
+    "nome",
+    "hyphenation",
+    "pdf"
+  ],
+  "author": "raystubbs (https://github.com/raystubbs)",
+  "homepage": "https://github.com/3sln/nome#readme",
   "repository": {
     "type": "git",
-    "url": "https://github.com/3sln/nome.git"
+    "url": "git+https://github.com/3sln/nome.git",
+    "directory": "sdk/hyphenation"
+  },
+  "bugs": {
+    "url": "https://github.com/3sln/nome/issues"
   },
   "exports": "./index.mjs",
   "files": [
     "index.mjs",
     "patterns.bin",
     "THIRD_PARTY_NOTICES.md",
-    "LICENSE"
+    "LICENSE",
+    "README.md"
   ],
-  "keywords": [
-    "nome",
-    "hyphenation",
-    "pdf"
-  ],
-  "homepage": "https://github.com/3sln/nome"
+  "publishConfig": {
+    "access": "public"
+  }
 }

@@ -202,6 +202,8 @@ def build(host, dist, target=None):
         return [out/f'Nome.{v}.nupkg',out/f'Nome.{v}.snupkg',out/f'Nome.Slim.{v}.nupkg',out/f'Nome.Slim.{v}.snupkg']
     if host=='fonts':
         put(ROOT/'sdk/fonts/package.json',stage/'package.json');put(ROOT/'sdk/fonts/index.mjs',stage/'index.mjs');fonts(stage/'fonts')
+        # D1595: its own README, not the engines' (emon's sidecar npm packages each have one).
+        put(ROOT/'sdk/fonts/README.md',stage/'README.md')
         return npm_pack(stage,out)
     if host=='hyphenation':
         # D1459: @3sln/nome-hyphenation, the bundled dictionaries' registry blob

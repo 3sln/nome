@@ -273,6 +273,36 @@ A push made with `GITHUB_TOKEN` starts no workflow, but a dispatch does, so:
 checks it against `SHA256SUMS`, dry-runs and, after confirmation, publishes with
 the owner's own pub.dev login.
 
+## Package metadata
+
+Every registry's fields follow emon's published packages (owner decision
+2026-12-10, D1595), and `bb release-check` holds them:
+
+- **Who.** The handle and its GitHub URL, never an email: crate `authors =
+  ["raystubbs (https://github.com/raystubbs)"]`; the POM's developer `raystubbs`
+  (id, name, url, organization `3sln`) with organization `3sln`, scm and
+  issueManagement; NuGet `Authors` `raystubbs`, `Company` `3sln`; npm `author`
+  `raystubbs (https://github.com/raystubbs)` on all twelve packages.
+- **Where.** crates.io `documentation` is docs.rs; npm `homepage` is the README
+  (`#readme`), `repository` `git+https://github.com/3sln/nome.git` with the
+  package's `directory`, `bugs` the issues, `publishConfig.access` public; the
+  pubspec's `repository` is the package's tree (`.../tree/main/host/dart/nome`).
+- **Licences.** The engine packages are `MIT` and carry THIRD_PARTY_NOTICES.md and
+  `licenses/`. A package that is mostly third-party content carries an SPDX `AND`
+  of what it holds (emon's `@3sln/pdfium-wasm`): `@3sln/nome-fonts` `MIT AND
+  Apache-2.0 AND OFL-1.1`, `@3sln/nome-hyphenation` `MIT AND BSD-3-Clause AND
+  LPPL-1.2+ AND LPPL-1.0+ AND MPL-1.1`, each font pack `MIT AND OFL-1.1` (sources
+  in [release-readiness-0.1.0](research/release-readiness-0.1.0.md) §4).
+- **READMEs.** One, `release/pkg/README.md`, for the crate, Maven, NuGet,
+  `@3sln/nome`, Go, C, pod and CLI; its own for each npm peer
+  (`sdk/fonts/README.md`, `sdk/hyphenation/README.md`, and the font packs' from
+  `sdk/font-packs/prepare.py`); the Dart package its own.
+- **Dart notices.** As emon's `emon_core`, the Dart package carries its MIT
+  LICENSE only; the C bundle its hook fetches carries THIRD_PARTY_NOTICES.md and
+  `licenses/`, and the README's Licence section says so.
+- **Icon.** None yet (emon has none): no `PackageIcon`. A follow-up once nome has
+  one: `<PackageIcon>icon.png</PackageIcon>` and the file packed at the root.
+
 ## Registry and repository setup the owner must do
 
 Nothing below was created by D1459 or D1486: the owner sets up the registries
@@ -290,7 +320,9 @@ does (a local dry run only reports it).
    `MAVEN_GPG_PRIVATE_KEY` (and `MAVEN_GPG_PASSPHRASE` if the key has one) and the
    organization variable `NUGET_USER`. Settings > Actions > General: workflow
    permissions read and write. Allow GitHub Actions to create `v*` and `go/v*` tags
-   in any tag ruleset. Settings > Pages > Source: GitHub Actions.
+   in any tag ruleset. Settings > Pages > Source: GitHub Actions. Private
+   vulnerability reporting (Settings > Code security), which SECURITY.md points
+   at: DONE (2026-12-10).
 2. **crates.io.** The crate `nome` is new: the token needs `publish-new` and
    `publish-update` (narrow it to the crate after the first publish).
 3. **Maven Central.** Namespace `com.3sln` verified (emon's); the user-token pair

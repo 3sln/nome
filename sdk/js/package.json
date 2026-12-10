@@ -4,9 +4,23 @@
   "type": "module",
   "description": "Deterministic HTML and CSS to paged PDF, without a browser (WebAssembly)",
   "license": "MIT",
+  "keywords": [
+    "pdf",
+    "html",
+    "css",
+    "paged-media",
+    "print",
+    "wasm"
+  ],
+  "author": "raystubbs (https://github.com/raystubbs)",
+  "homepage": "https://github.com/3sln/nome#readme",
   "repository": {
     "type": "git",
-    "url": "https://github.com/3sln/nome.git"
+    "url": "git+https://github.com/3sln/nome.git",
+    "directory": "sdk/js"
+  },
+  "bugs": {
+    "url": "https://github.com/3sln/nome/issues"
   },
   "files": [
     "nome.mjs",
@@ -15,7 +29,8 @@
     "nome-threads.wasm",
     "LICENSE",
     "THIRD_PARTY_NOTICES.md",
-    "licenses/"
+    "licenses/",
+    "README.md"
   ],
   "exports": {
     ".": {
@@ -73,16 +88,7 @@
       "optional": true
     }
   },
-  "keywords": [
-    "pdf",
-    "html",
-    "css",
-    "paged-media",
-    "print",
-    "wasm"
-  ],
-  "homepage": "https://github.com/3sln/nome",
-  "bugs": {
-    "url": "https://github.com/3sln/nome/issues"
+  "publishConfig": {
+    "access": "public"
   }
 }

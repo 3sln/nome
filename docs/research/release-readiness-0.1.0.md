@@ -186,7 +186,7 @@ not carry the hooks. Each guide ends with "Supported API".
   section; a first release lists no rows, a later one lists the new rows in number
   order (release-check laws).
 - **SECURITY.md** (new): what counts as a vulnerability for this engine, private
-  reporting through GitHub's advisory form (the owner turns it on), supported
+  reporting through GitHub's advisory form (turned on by the owner 2026-12-10), supported
   versions. **CONTRIBUTING.md** (new): the kin-first layout, gates, api-diff.
 - **Notices.** Compiled into every engine but not in THIRD_PARTY_NOTICES.md: the
   sRGB2014 ICC profile, the Brotli dictionary (MIT), the MathML Core operator
@@ -201,14 +201,31 @@ not carry the hooks. Each guide ends with "Supported API".
 | Package | Fixed here | Left |
 |---|---|---|
 | crates.io `nome` | one description for every registry ("Deterministic HTML and CSS to paged PDF, without a browser"), `homepage`, `documentation`, keywords `paged-media`, `typesetting` | |
-| Maven `com.3sln:nome` | description | developer `<name>` is the handle `raystubbs` (owner) |
-| NuGet `Nome`, `Nome.Slim` | description; tags were `ocr;scraping;semantic-html;tables` (another project's), now `pdf;html;css;paged-media;print;typesetting`; `Nome.Slim` says it leaves the dictionaries out | no `PackageIcon` (owner) |
-| npm `@3sln/nome` | description, keywords, homepage, bugs, `licenses/` | |
-| npm `@3sln/nome-fonts`, `-hyphenation` | keywords, homepage; hyphenation ships nome's LICENSE for its `index.mjs` | `license` is `SEE LICENSE IN ...`; an SPDX expression needs the exact LPPL versions (owner) |
-| npm `@3sln/nome-fonts-*` ×9 | **`repository` added**: npm provenance refuses a package whose repository is not the workflow's, so every automated release after the hand-made first one would have failed for all nine; keywords, homepage | no README (npm shows an empty page) |
+| Maven `com.3sln:nome` | description; developer `<name>` stays the handle `raystubbs` (D1595: emon's POM has exactly that developer, id/name/url/organization, and no email) | |
+| NuGet `Nome`, `Nome.Slim` | description; tags were `ocr;scraping;semantic-html;tables` (another project's), now `pdf;html;css;paged-media;print;typesetting`; `Nome.Slim` says it leaves the dictionaries out; D1595: fields as emon's `Emon.csproj` (Authors `raystubbs`, Company `3sln`, no Owners element) | no `PackageIcon`: there is no icon yet (owner, 2026-12-10), and emon has none either; a follow-up once one exists |
+| npm `@3sln/nome` | description, keywords, homepage, bugs, `licenses/`; D1595: emon's `author`, `homepage` `#readme`, `repository` `git+https` with `directory`, `publishConfig.access` | |
+| npm `@3sln/nome-fonts`, `-hyphenation` | keywords, homepage; hyphenation ships nome's LICENSE for its `index.mjs`; D1595: SPDX expressions (below) instead of `SEE LICENSE IN`, each its own README, emon's npm fields | |
+| npm `@3sln/nome-fonts-*` ×9 | **`repository` added**: npm provenance refuses a package whose repository is not the workflow's, so every automated release after the hand-made first one would have failed for all nine; keywords, homepage; D1595: a generated README, nome's LICENSE, `MIT AND OFL-1.1`, emon's npm fields | |
 | Go module | nothing: LICENSE, README, notices and `licenses/` at the module root | |
-| pub.dev `nome` | `topics` | the package carries no THIRD_PARTY_NOTICES (owner: the hook bundles the C library, whose fonts and data it then ships) |
-| all | `release/pkg/README.md`, the README every registry shows, now says what nome is and links each language's quickstart instead of "docs/releasing.md in the source" | per-registry READMEs (owner) |
+| pub.dev `nome` | `topics`; D1595: `repository` is the package's tree, as emon's Dart packages give it | no THIRD_PARTY_NOTICES in the package, as in emon's `emon_core` (D1595): its LICENSE is MIT and the C bundle its hook fetches carries LICENSE, THIRD_PARTY_NOTICES.md and `licenses/`, which the README's Licence section names |
+| all | `release/pkg/README.md`, the README every registry shows, now says what nome is and links each language's quickstart instead of "docs/releasing.md in the source" | per-registry READMEs: no, as emon (one shared README for the crate, Maven, NuGet, `@3sln/nome`, Go, C, pod and CLI; its own README for each package whose contents differ: the eleven npm peers here, D1595) |
+
+D1595 resolved the (owner) items above by the owner's decision of 2026-12-10 ("derive
+the package details from ../emon, use the same patterns; we have no icon yet"). The
+SPDX expressions follow emon's `@3sln/pdfium-wasm` (an `AND` of every licence the
+package's contents carry, SPDX ids, never `SEE LICENSE IN`); the engine packages stay
+`MIT` with THIRD_PARTY_NOTICES, as emon's do:
+
+| Package | `license` | Source |
+|---|---|---|
+| `@3sln/nome-fonts` | `MIT AND Apache-2.0 AND OFL-1.1` | `index.mjs` nome's (MIT); Arimo, Tinos, Cousine Apache-2.0 and STIX Two Math, Noto Sans Symbols 2 OFL-1.1 (`release/fonts.edn` `:license`, `release/licenses/`) |
+| `@3sln/nome-hyphenation` | `MIT AND BSD-3-Clause AND LPPL-1.2+ AND LPPL-1.0+ AND MPL-1.1` | `index.mjs` and Danish, Dutch, French, German, Italian, Spanish MIT (Danish and Italian are `LPPL-1.3c+ OR MIT`, taken under MIT); Portuguese BSD-3-Clause; Swedish "LPPL version 1.2 or any later version" and Turkish "version 1.0 or any later" (`release/hyphenation/Hyphenation-{Swedish,Turkish}.txt`); Hungarian `MPL-1.1 OR GPL-2.0-only OR LGPL-2.1-only` taken under MPL 1.1 (`Hyphenation-Hungarian.txt`, `release/resources.tsv`) |
+| `@3sln/nome-fonts-*` ×9 | `MIT AND OFL-1.1` | `index.mjs`, `font.css` nome's; the Noto faces' pinned `LICENSE` (noto-fonts, noto-cjk) is OFL 1.1 |
+
+npm's own validator (`validate-npm-package-license`) accepts all three, and
+`npm publish --dry-run` on each tarball warns of nothing. `bb release-check` holds the
+fields (POM, csproj, Cargo.toml, pubspec, all twelve npm manifests, the expressions
+and the READMEs).
 
 Sizes from `bb package-check` (aarch64-apple-darwin): crate 6.9 MB (crates.io's
 default cap is 10 MB), Go zip 7.0 MB, Maven bundle 32.9 MB, `Nome` 5.7 MB,
@@ -259,14 +276,15 @@ with what this review adds:
 1. Decide the owner list in §2 and the items marked (owner) in §4; anything that
    changes API goes in before the tag (a 0.x minor may break, but 0.1.0 is the
    cheapest). §2's two (exported internals, namespaces) are DONE (D1571,
-   D1572); §4's (owner) items remain.
+   D1572); §4's (owner) items are DONE (D1595, mirroring emon), except the
+   NuGet icon, a follow-up once nome has one.
 2. Push main (the release workflows exist only on local main).
 3. GitHub: grant 3sln/nome the organization secrets `CARGO_REGISTRY_TOKEN`,
    `MAVEN_CENTRAL_USERNAME`, `MAVEN_CENTRAL_PASSWORD`, `MAVEN_GPG_PRIVATE_KEY`
    (`MAVEN_GPG_PASSPHRASE`) and the variable `NUGET_USER`; workflow permissions
    read and write; allow Actions to create `v*` and `go/v*` tags; Pages source
-   GitHub Actions; **turn on private vulnerability reporting** (Settings > Code
-   security), which SECURITY.md points at.
+   GitHub Actions; private vulnerability reporting (Settings > Code security),
+   which SECURITY.md points at, is DONE (owner, 2026-12-10, verified enabled).
 4. crates.io token with `publish-new` and `publish-update`.
 5. Maven Central: emon's `com.3sln` namespace and signing key.
 6. nuget.org Trusted Publishing policy (owner `3sln`, repo `nome`, workflow

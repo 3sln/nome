@@ -27,6 +27,7 @@ def main():
                         '--defaults-blob', str(stage / 'patterns.bin')], check=True)
         shutil.copyfile(Path(__file__).with_name('index.mjs'), stage / 'index.mjs')
         shutil.copyfile(ROOT / 'LICENSE', stage / 'LICENSE')  # D1533: index.mjs is nome's MIT code
+        shutil.copyfile(Path(__file__).with_name('README.md'), stage / 'README.md')  # D1595: its own README
         # D1486: the tracked manifest holds 0.0.0-dev; the staged one carries version.edn's version.
         version = re.fullmatch(r'\{:version "([^"]+)"\}\s*', (ROOT / 'version.edn').read_text())[1]
         (stage / 'package.json').write_text(

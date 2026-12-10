@@ -2,26 +2,36 @@
   "name": "@3sln/nome-fonts",
   "version": "0.0.0-dev",
   "description": "Pinned unmodified nome font resources",
-  "license": "SEE LICENSE IN THIRD_PARTY_NOTICES.md",
-  "files": [
-    "index.mjs",
-    "fonts/",
-    "licenses/",
-    "THIRD_PARTY_NOTICES.md",
-    "fonts.edn"
-  ],
-  "exports": {
-    ".": "./index.mjs",
-    "./fonts/*": "./fonts/*"
-  },
-  "repository": {
-    "type": "git",
-    "url": "https://github.com/3sln/nome.git"
-  },
+  "license": "MIT AND Apache-2.0 AND OFL-1.1",
   "keywords": [
     "nome",
     "fonts",
     "pdf"
   ],
-  "homepage": "https://github.com/3sln/nome"
+  "author": "raystubbs (https://github.com/raystubbs)",
+  "homepage": "https://github.com/3sln/nome#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/3sln/nome.git",
+    "directory": "sdk/fonts"
+  },
+  "bugs": {
+    "url": "https://github.com/3sln/nome/issues"
+  },
+  "files": [
+    "index.mjs",
+    "fonts/",
+    "licenses/",
+    "THIRD_PARTY_NOTICES.md",
+    "fonts.edn",
+    "LICENSE",
+    "README.md"
+  ],
+  "exports": {
+    ".": "./index.mjs",
+    "./fonts/*": "./fonts/*"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
 }
