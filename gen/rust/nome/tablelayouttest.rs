@@ -277,3 +277,87 @@ fn test_collapsed_edge_candidates_come_only_from_their_own_grid() {
     crate::port::assert_eq(te_objects(boxes, model, 0, objects), 6, "another grid cannot contribute an edge");
     crate::port::assert_eq(crate::port::cells_at(objects, 5), 5, "original source order survives collection");
 }
+pub(crate) fn tt_tall_fixture(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, n: i32) -> i32 {
+    tt_box(boxes, it_table(), 0, n);
+    let mut i: i32 = 0;
+    while i < n {
+        tt_box(boxes, it_table_row(), n + (i * 2), 2);
+        i += 1;
+    }
+    i = 0;
+    while i < (n * 2) {
+        tt_box(boxes, it_table_cell(), 0, 0);
+        i += 1;
+    }
+    i = 1;
+    while i < (n + 1) {
+        crate::port::cells_push(kids, i);
+        i += 1;
+    }
+    i = 0;
+    while i < (n * 2) {
+        crate::port::cells_push(kids, (n + 1) + i);
+        i += 1;
+    }
+    i = 0;
+    while i < (1 + (n * 3)) {
+        let mut w: i32 = sz_auto();
+        let mut h: i32 = sz_auto();
+        if i == 0 {
+            w = 19200;
+        }
+        if i > n {
+            w = 6400;
+            h = 1280;
+        }
+        bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, h, w);
+        af_push(facts, 1, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0);
+        i += 1;
+    }
+    tl_prepare(boxes, kids, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &crate::port::text_blob("")[..], &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 1024, 38400, 48640, facts, model);
+    tl_widths(boxes, kids, facts, &mut crate::port::Cells::new(), 0, 19200, 0, model);
+    return 0;
+}
+pub(crate) fn tt_tall_page(n: i32, from: i32, room: i32, want: i32) -> i32 {
+    // One page of an `n`-row table resumed at row `from` against `room`:
+    // `want` 0 answers the fragments pushed, 1 how many rows it holds;
+    // 2 and 3 the same of a MEASURE (no room) capped at `room` (D1064).
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut b: i32 = 0;
+    let mut lroom: i32 = room;
+    let mut lupto: i32 = -1;
+    if want >= 2 {
+        lroom = lu_none();
+        lupto = bl_cap_upto(room);
+    }
+    tt_tall_fixture(boxes, kids, facts, model, n);
+    crate::port::cells_push(tokens, from);
+    b = 1;
+    while b < (1 + (n * 3)) {
+        crate::port::cells_push(tokens, -1);
+        b += 1;
+    }
+    crate::port::cells_push(tokens, room);
+    let f: i32 = bl_layout(frags, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), boxes, kids, facts, &mut crate::port::Cells::new(), model, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), tokens, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, 19200, lroom, lupto, bk_type_page(), 0, 0);
+    if want == 1 {
+        return fr_at(frags, f, ff_break()) - from;
+    }
+    if want == 3 {
+        return fr_at(frags, f, ff_break());
+    }
+    return crate::port::cells_len(frags);
+}
+#[test]
+fn test_a_table_fragment_lays_out_its_window_not_the_whole_table() {
+    let room: i32 = 5 * 1280;
+    crate::port::assert_eq(tt_tall_page(400, 40, room, 1), tt_tall_page(40, 30, room, 1), "five 20px rows fill a 100px page wherever the table resumes");
+    crate::port::assert_eq(tt_tall_page(40, 30, room, 1), 5, "five 20px rows fill 100px, the sixth starting the next page");
+    crate::port::assert_eq(tt_tall_page(400, 40, room, 0), tt_tall_page(40, 30, room, 0), "a page of a 400-row table pushes the fragments one of a 40-row table does");
+    crate::port::assert_eq(tt_tall_page(400, 40, room, 3), bl_cut_mark(), "a measure of the rest of the table handed a cap is cut past it");
+    crate::port::assert_eq(tt_tall_page(400, 40, room, 2), tt_tall_page(40, 30, room, 2), "and measures no more of a 400-row table than of a 40-row one");
+}

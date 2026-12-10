@@ -7,7 +7,7 @@
             [kin.lang :refer [defn return let while set if do comment + - * < >= == and]]))
 (defn ^:pub ^I32 td-model-stride [] (return 69))
 (defn ^:pub ^I32 td-slot [] (return 57))
-(defn ^:pub ^I32 td-stride [] (return 24))
+(defn ^:pub ^I32 td-stride [] (return 25))
 (defn ^:pub ^I32 td-grid [] (return 0))
 (defn ^:pub ^I32 td-row [] (return 1))
 (defn ^:pub ^I32 td-col [] (return 2))
@@ -36,6 +36,13 @@
 ;; it, or the group it is in, is `collapse`; on the grid, how many of its
 ;; columns are not, so a table with none answers nought and is unchanged.
 (defn ^:pub ^I32 td-vcollapse [] (return 23))
+;; D1610 (ST1): on the grid, the most rows any of its cells spans
+;; (`td-rs`), which bounds how far above a page's first row a cell can start
+;; and still cross into it -- or more than the table's rows when a cell of a
+;; row outside the footer spans into it. `bl-table` lays out only a
+;; fragment's window of rows on that bound; 0 (never set) or past the rows,
+;; it lays out every row, as before.
+(defn ^:pub ^I32 td-maxrs [] (return 24))
 (defn ^:pub ^I32 td-edge-stride [] (return 7))
 (defn ^:pub ^I32 td-base [^Cells model ^I32 box]
   (if (< box 0) (return -1))

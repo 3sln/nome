@@ -44,7 +44,7 @@
             [nome.tabledata :refer [td-model-stride td-slot td-at td-base
                                     td-head td-foot td-grid td-row td-col td-rs td-cs td-group
                                     td-align td-collapse td-sx td-sy td-nrows td-ncols
-                                    td-rows td-cols td-vcollapse td-visible-span]]
+                                    td-rows td-cols td-vcollapse td-visible-span td-maxrs td-wrapper]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set cells-fill cells-append]]
             [nome.lu :refer [lu-add lu-sub lu-mul lu-clamp lu-none lu-scale lu-max lu-one]]
@@ -12506,7 +12506,18 @@
       (return 0))
     (return c)))
 
-(defn ^I32 bl-kid-cap-in [^Cells boxes ^Cells facts ^Cells model ^Cells tokens
+(defn ^I32 bl-table-capped [^Cells boxes ^Cells kids ^Cells model ^I32 kid]
+  (comment "D1610: 1 for a table box, or the wrapper box holding one.")
+  (if (== (bx-at boxes kid (bf-inner)) (it-table))
+    (if (>= (td-base model kid) 0) (return 1)))
+  (let [^I32 n (bx-at boxes kid (bf-count)) ^:mut ^I32 k 0]
+    (while (< k n)
+      (do (let [^I32 c (bx-kid boxes kids kid k)]
+            (if (== (bx-at boxes c (bf-inner)) (it-table))
+              (if (== (td-at model c (td-wrapper)) kid) (return 1))))
+          (set k (+ k 1)))))
+  (return 0))
+(defn ^I32 bl-kid-cap-in [^Cells boxes ^Cells kids ^Cells facts ^Cells model ^Cells tokens
                          ^I32 box
                          ^I32 kid ^I32 k ^I32 resumed ^I32 base ^I32 content]
   (comment "`bl-kid-cap`, and a GRID's too (D1431), although it establishes a")
@@ -12521,8 +12532,13 @@
   (comment "(`bl-col-cut`) has the whole one's inline size and start margin,")
   (comment "and `bl-col-bounds` takes the cap only where its items' sum is a")
   (comment "lower bound of its height.")
+  (comment "D1610: AND A TABLE'S, and its wrapper's (the anonymous box that")
+  (comment "holds it and its captions): its cut measure (`bl-table`) has the")
+  (comment "whole one's inline size and margins too, and it takes the cap only")
+  (comment "where its rows' least heights are a lower bound of its height.")
   (if (== (af-at facts kid (af-bfc)) 1)
-    (if (or (== (bx-at boxes kid (bf-inner)) (it-grid))
+    (if (or (or (== (bx-at boxes kid (bf-inner)) (it-grid))
+                (== (bl-table-capped boxes kids model kid) 1))
             (and (== (bx-at boxes kid (bf-inner)) (it-flex))
                  (>= (bm-at model kid (bm-flex-dir)) 2)))
       (do (if (== base (lu-none))
@@ -12583,6 +12599,57 @@
 ;; -------------------------------------------------- production table grid
 ;; CSS 2.1 17.5.3: single-row minima first, then spanning-cell deficits.
 ;; A row's baseline is the greatest baseline of its baseline-aligned cells.
+;; D1610 (ST1, docs/research/stress-financial-2026-12.md): A FRAGMENT OF A
+;; TABLE LAYS OUT ITS WINDOW OF ROWS, NOT THE WHOLE TABLE. `bl-table` measured
+;; every cell of every row on every fragment, and the window, placement and
+;; band passes then scanned every cell once per row: a 20,000-page table was
+;; cubic in its rows (79 CPU-years projected). Its rows are now the header,
+;; the rows a cell crossing into the fragment's first row starts in
+;; (`td-maxrs` bounds how far up), the body rows from there to one band past
+;; where the room is surely spent, and the footer -- every row any answer
+;; reads -- and the per-row arrays hold only those. `rh` carries the map in its
+;; first four cells: header rows, first and end windowed body row, body end.
+(defn ^I32 bl-trow [^Cells rh ^I32 r]
+  (comment "D1610: where row `r` is in `bl-table`'s per-row arrays (`rh` past")
+  (comment "its four map cells). A row outside the window maps past the end:")
+  (comment "nothing may read one, and a read that did fails loudly.")
+  (let [^I32 h (cells-at rh 0) ^I32 lo (cells-at rh 1) ^I32 hi (cells-at rh 2)
+        ^I32 be (cells-at rh 3)]
+    (if (< r h) (return r))
+    (if (>= r be) (return (+ (+ h (- hi lo)) (- r be))))
+    (if (and (>= r lo) (< r hi)) (return (+ h (- r lo))))
+    (return (+ (cells-len rh) r))))
+(defn ^I32 bl-rh [^Cells rh ^I32 r]
+  (comment "BOUND FIRST: Rust refuses `rh` borrowed again inside the read.")
+  (let [^I32 at (+ 4 (bl-trow rh r))]
+    (return (cells-at rh at))))
+(defn ^I32 bl-rh-set [^:mut ^Cells rh ^I32 r ^I32 v]
+  (let [^I32 at (+ 4 (bl-trow rh r))]
+    (cells-set rh at v))
+  (return v))
+(defn ^I32 bl-table-next-row [^Cells rh ^I32 r]
+  (comment "D1610: the windowed row after `r` (-1: the first).")
+  (let [^:mut ^I32 n (+ r 1)]
+    (if (and (>= n (cells-at rh 0)) (< n (cells-at rh 1))) (set n (cells-at rh 1)))
+    (if (and (>= n (cells-at rh 2)) (< n (cells-at rh 3))) (set n (cells-at rh 3)))
+    (return n)))
+(defn ^I32 bl-table-band-rows [^Cells boxes ^Cells kids ^Cells model ^I32 rp
+                               ^I32 start ^I32 end0 ^I32 nr]
+  (comment "D1610: `bl-table-band-reach` read off the rows' own cells, before")
+  (comment "they are measured: the band from `start` that reaches `end0`, every")
+  (comment "row a cell starting in it crosses joined in.")
+  (let [^:mut ^I32 end end0 ^:mut ^I32 q start]
+    (while (and (< q end) (< q nr))
+      (do (let [^I32 rb (cells-at model (+ rp q)) ^I32 nc (bx-at boxes rb (bf-count))
+                ^:mut ^I32 k 0]
+            (while (< k nc)
+              (do (let [^I32 cell (bx-kid boxes kids rb k)
+                        ^I32 re (+ (td-at model cell (td-row)) (td-at model cell (td-rs)))]
+                    (if (> re end) (set end re)))
+                  (set k (+ k 1)))))
+          (set q (+ q 1))))
+    (if (> end nr) (set end nr))
+    (return end)))
 (defn ^I32 bl-table-row-width [^I32 isize ^I32 eis ^I32 eie ^I32 sx]
   (comment "A row's (and a row group's) inline size: the table's border box")
   (comment "less its two edges and its two outer spacings, never below nought.")
@@ -12593,7 +12660,7 @@
 (defn ^I32 bl-table-span [^Cells rh ^I32 r ^I32 span ^I32 sy]
   (let [^:mut ^I32 q 0 ^:mut ^I32 h (* sy (- span 1))]
     (while (< q span)
-      (do (set h (+ h (cells-at rh (+ r q)))) (set q (+ q 1))))
+      (do (set h (+ h (bl-rh rh (+ r q)))) (set q (+ q 1))))
     (return h)))
 (defn ^I32 bl-table-shift [^:mut ^Cells frags ^:mut ^Cells links ^I32 f ^I32 delta]
   (let [^I32 n (fr-at frags f (ff-count)) ^I32 first (fr-at frags f (ff-first))
@@ -12709,6 +12776,55 @@
   (return (bl-isolated frags links results struts kidbuf boxes kids facts cands
                        model flts brk lines tokens intr heights cell cw
                        (lu-none) -1 (bk-type-page) mode dir)))
+;; D1610: one row of `bl-table` measured, its cells whole (`bl-table-measure`)
+;; and its height, baseline and descent from them, as the loop over every row
+;; did; answers that height, before spans, collapse and splits change it.
+(defn ^I32 bl-table-measure-row [^:mut ^Cells frags ^:mut ^Cells links
+                                 ^:mut ^Cells results ^:mut ^Cells struts
+                                 ^:mut ^Cells kidbuf
+                                 ^Cells boxes ^Cells kids ^Cells facts
+                                 ^:mut ^Cells cands
+                                 ^Cells model ^:mut ^Cells flts ^Cells brk
+                                 ^Cells lines ^:mut ^Cells tokens ^Cells intr
+                                 ^Cells heights
+                                 ^:mut ^Cells rh ^:mut ^Cells rbases ^:mut ^Cells rdesc
+                                 ^:mut ^Cells cellboxes ^:mut ^Cells cellfrags
+                                 ^:mut ^Cells rowtops ^:mut ^Cells rowfrags
+                                 ^:mut ^Cells rowci
+                                 ^I32 rp ^I32 r ^I32 from ^I32 inside ^I32 mode ^I32 dir]
+  (let [^I32 rb (cells-at model (+ rp r))
+        ^:mut ^I32 minimum (bm-at model rb (bm-block-size))
+        ^:mut ^I32 q 0 ^I32 nc (bx-at boxes rb (bf-count))
+        ^:mut ^I32 base 0 ^:mut ^I32 desc 0]
+    (cells-push rowci (cells-len cellboxes))
+    (if (== (sz-is-auto minimum) 1) (set minimum 0))
+    (comment "D1581: a row this fragment continues does not take its")
+    (comment "`height` again: what is left of it is `bl-table-own`'s.")
+    (if (and (== inside 1) (== r from)) (set minimum 0))
+    (while (< q nc)
+      (do
+        (let [^I32 cell (bx-kid boxes kids rb q)
+              ^I32 cw (bm-at model cell (bm-grid-w))
+              ^I32 f (bl-table-measure frags links results struts kidbuf boxes kids
+                                       facts cands model flts brk lines tokens intr
+                                       heights cell cw from inside mode dir)
+              ^I32 h (fr-at frags f (ff-block-size))
+              ^:mut ^I32 baseline (fr-at frags f (ff-baseline-first))]
+          (cells-push cellboxes cell) (cells-push cellfrags f)
+          (if (== (td-at model cell (td-rs)) 1)
+            (do
+              (if (> h minimum) (set minimum h))
+              (if (== (td-at model cell (td-align)) 0)
+                (do
+                  (if (== (fr-has-baseline baseline) 0)
+                    (set baseline (- h (bl-cell-end-edge model facts cell mode dir))))
+                  (if (> baseline base) (set base baseline))
+                  (if (> (- h baseline) desc) (set desc (- h baseline))))))))
+        (set q (+ q 1))))
+    (if (> (+ base desc) minimum) (set minimum (+ base desc)))
+    (cells-push rh minimum) (cells-push rbases base) (cells-push rdesc desc)
+    (cells-push rowtops 0) (cells-push rowfrags -1)
+    (return minimum)))
 (defn ^I32 bl-table-save [^Cells from ^:mut ^Cells to]
   (cells-drop to 0)
   (let [^:mut ^I32 i 0]
@@ -12740,7 +12856,7 @@
     (while (== going 1)
       (do (set going 0)
           (if (< (+ rc 1) bend)
-            (let [^I32 nt (+ t (+ (cells-at rh rc) sy))]
+            (let [^I32 nt (+ t (+ (bl-rh rh rc) sy))]
               (if (< nt hmax)
                 (do (set t nt)
                     (set rc (+ rc 1))
@@ -12786,7 +12902,7 @@
     (while (== going 1)
       (do (set going 0)
           (if (< (+ rc 1) bend)
-            (let [^I32 nt (+ t (+ (cells-at rh rc) sy))]
+            (let [^I32 nt (+ t (+ (bl-rh rh rc) sy))]
               (if (< nt hmax)
                 (do (set t nt)
                     (set rc (+ rc 1))
@@ -12991,7 +13107,7 @@
     (while (== going 1)
       (do (set going 0)
           (if (< (+ rc 1) bend)
-            (let [^I32 nt (+ t (+ (cells-at rh rc) sy))]
+            (let [^I32 nt (+ t (+ (bl-rh rh rc) sy))]
               (if (< nt hmax)
                 (do (set t nt)
                     (set rc (+ rc 1))
@@ -13196,17 +13312,26 @@
     (if (> foot-count 0)
       (set footer (+ footer (+ (bl-table-span rh nr foot-count sy) sy))))
     (cells-push ends start)
-    (while (< r nr)
-      (do
-        (let [^I32 end (bl-table-band-end model cellboxes r nr)
-              ^I32 h (+ (bl-table-span rh r (- end r) sy) sy)
-              ^:mut ^I32 forced 0]
-          (if (> r start)
-            (let [^I32 before (cells-at model (+ rp (- r 1)))
-                  ^I32 after (cells-at model (+ rp r))]
-              (if (== (bl-forced brk box before after (bk-type-page)) 1) (set forced 1))))
-          (cells-push rows h) (cells-push rows forced) (cells-push ends end)
-          (set r end))))
+    (comment "D1610: ONLY THE FIRST FRAGMENT'S ROWS. Both answers below are the")
+    (comment "first fragment's, which takes rows until one passes its room or a")
+    (comment "forced break starts the next (`fg-fit-to`): the walk stops at the")
+    (comment "band that passes the larger of the two rooms, or at a forced break.")
+    (let [^:mut ^I32 lim (- room (+ header footer)) ^:mut ^I32 acc 0]
+      (if (> ebe 0) (set lim (+ lim ebe)))
+      (while (< r nr)
+        (do
+          (let [^I32 end (bl-table-band-end model cellboxes r nr)
+                ^I32 h (+ (bl-table-span rh r (- end r) sy) sy)
+                ^:mut ^I32 forced 0]
+            (if (> r start)
+              (let [^I32 before (cells-at model (+ rp (- r 1)))
+                    ^I32 after (cells-at model (+ rp r))]
+                (if (== (bl-forced brk box before after (bk-type-page)) 1) (set forced 1))))
+            (cells-push rows h) (cells-push rows forced) (cells-push ends end)
+            (set acc (+ acc h))
+            (set r end)
+            (if (> acc lim) (set r nr))
+            (if (== forced 1) (set r nr))))))
     (tp-fragments rows header footer room next-room fill)
     (let [^I32 whole (cells-at ends (tp-rows fill 0))]
       (if (or (== sliced 0) (or (>= whole nr) (or (== ebe 0) (> foot-count 0))))
@@ -13222,8 +13347,14 @@
   (comment "How far a fragment of the table that starts at row `start` goes:")
   (comment "its first fragment's answer, the edges as `brk` says.")
   (comment "BOUND FIRST: Rust refuses `brk` twice in one call.")
-  (let [^I32 sliced (bl-table-sliced brk box)]
-    (return (bl-table-window-of boxes model cellboxes rh brk box start nr room next-room
+  (comment "D1610: `rh` here is indexed by row; `bl-table-window-of` reads it")
+  (comment "through `bl-trow`'s map, which an identity one makes the same.")
+  (let [^I32 sliced (bl-table-sliced brk box) ^Cells mrh (new-cells)
+        ^I32 n (cells-len rh) ^:mut ^I32 i 0]
+    (cells-push mrh 0) (cells-push mrh 0) (cells-push mrh n) (cells-push mrh n)
+    (while (< i n)
+      (do (cells-push mrh (cells-at rh i)) (set i (+ i 1))))
+    (return (bl-table-window-of boxes model cellboxes mrh brk box start nr room next-room
                                 1 sliced))))
 
 (defn ^I32 bl-table-visible [^I32 row ^I32 from ^I32 stop ^I32 head ^I32 body-end]
@@ -13242,9 +13373,9 @@
         (let [^I32 extra (- want have) ^I32 share (quot extra nr)
               ^I32 rest (- extra (* share nr)) ^:mut ^I32 r 0]
           (while (< r nr)
-            (do (let [^I32 had (cells-at rh r) ^:mut ^I32 add share]
+            (do (let [^I32 had (bl-rh rh r) ^:mut ^I32 add share]
                   (if (< r rest) (set add (+ add 1)))
-                  (cells-set rh r (+ had add)))
+                  (bl-rh-set rh r (+ had add)))
                 (set r (+ r 1))))))))
   (return 0))
 
@@ -13322,7 +13453,7 @@
                       ^:mut ^Cells struts ^:mut ^Cells kidbuf ^Cells boxes ^Cells kids
                       ^Cells facts ^:mut ^Cells cands ^Cells model ^:mut ^Cells flts
                       ^Cells brk ^Cells lines ^:mut ^Cells tokens ^Cells intr ^Cells heights
-                      ^I32 box ^I32 avail ^I32 room ^I32 kind ^I32 mode ^I32 dir]
+                      ^I32 box ^I32 avail ^I32 room ^I32 upto ^I32 kind ^I32 mode ^I32 dir]
   (let [^I32 nr (td-at model box (td-nrows)) ^I32 rp (td-at model box (td-rows))
         ^I32 sy (td-at model box (td-sy)) ^I32 isize (bl-inline-size model box avail dir)
         ^I32 eis (bm-at model box (bm-edges-inline-start))
@@ -13339,7 +13470,7 @@
                                       (bm-at model box (bm-edges-inline-end)) tsx)
         ^Cells rh (new-cells) ^Cells rbases (new-cells) ^Cells rdesc (new-cells)
         ^Cells cellboxes (new-cells) ^Cells cellfrags (new-cells)
-        ^Cells rowfrags (new-cells) ^Cells rowtops (new-cells)
+        ^Cells rowfrags (new-cells) ^Cells rowtops (new-cells) ^Cells rowci (new-cells)
         ^I32 head-count (td-at model box (td-head))
         ^I32 body-end (- nr (td-at model box (td-foot)))
         ^:mut ^I32 from (bl-resume tokens box) ^I32 page-room (bl-page-room tokens boxes)
@@ -13352,7 +13483,10 @@
         ^I32 sliced (bl-table-sliced brk box)
         ^:mut ^I32 tfirst 1 ^:mut ^I32 top0 (+ ebs sy)
         ^:mut ^I32 trest 0
-        ^:mut ^I32 tslack 0]
+        ^:mut ^I32 tslack 0
+        ^I32 t0-f (cells-len frags) ^I32 t0-l (cells-len links)
+        ^I32 t0-r (cells-len results) ^I32 t0-s (cells-len struts)
+        ^I32 t0-k (cells-len kidbuf) ^I32 t0-t (cells-len tokens)]
     (comment "D1581: a row breaks in its slack on a page only: in a column a")
     (comment "spanning table was split by the balancing passes (B25's spanner).")
     (if (== kind (bk-type-page)) (set tslack 1))
@@ -13366,40 +13500,112 @@
       (do (set inside 1)
           (set from (- from (bl-split-base)))))
     (if (< from head-count) (set from head-count))
-    (while (< r nr)
-      (do
-        (let [^I32 rb (cells-at model (+ rp r))
-              ^:mut ^I32 minimum (bm-at model rb (bm-block-size))
-              ^:mut ^I32 q 0 ^I32 nc (bx-at boxes rb (bf-count))
-              ^:mut ^I32 base 0 ^:mut ^I32 desc 0]
-          (if (== (sz-is-auto minimum) 1) (set minimum 0))
-          (comment "D1581: a row this fragment continues does not take its")
-          (comment "`height` again: what is left of it is `bl-table-own`'s.")
-          (if (and (== inside 1) (== r from)) (set minimum 0))
-          (while (< q nc)
-            (do
-              (let [^I32 cell (bx-kid boxes kids rb q)
-                    ^I32 cw (bm-at model cell (bm-grid-w))
-                    ^I32 f (bl-table-measure frags links results struts kidbuf boxes kids
-                                             facts cands model flts brk lines tokens intr
-                                             heights cell cw from inside mode dir)
-                    ^I32 h (fr-at frags f (ff-block-size))
-                    ^:mut ^I32 baseline (fr-at frags f (ff-baseline-first))]
-                (cells-push cellboxes cell) (cells-push cellfrags f)
-                (if (== (td-at model cell (td-rs)) 1)
-                  (do
-                    (if (> h minimum) (set minimum h))
-                    (if (== (td-at model cell (td-align)) 0)
-                      (do
-                        (if (== (fr-has-baseline baseline) 0)
-                          (set baseline (- h (bl-cell-end-edge model facts cell mode dir))))
-                        (if (> baseline base) (set base baseline))
-                        (if (> (- h baseline) desc) (set desc (- h baseline))))))))
-              (set q (+ q 1))))
-          (if (> (+ base desc) minimum) (set minimum (+ base desc)))
-          (cells-push rh minimum) (cells-push rbases base) (cells-push rdesc desc)
-          (cells-push rowtops 0) (cells-push rowfrags -1))
-        (set r (+ r 1))))
+    (comment "D1610 (ST1): THE FRAGMENT'S WINDOW OF ROWS, measured in row order:")
+    (comment "the header, the rows from where a cell crossing into row `from`")
+    (comment "can start (`td-maxrs`), the body rows from `from` band by band")
+    (comment "until their heights -- each at least as measured, the first and")
+    (comment "a collapsed row at least nought -- pass the room, and one band")
+    (comment "more for a row that starts after the window; or a forced break")
+    (comment "between bands, and its band. Then the footer. EVERY ROW, as before,")
+    (comment "without a room, for a table with a height of its own (its rows")
+    (comment "share the rest), and where a cell spans into the footer.")
+    (comment "D1610: AND A MEASURE HANDED A CAP (D1064) is CUT once its rows")
+    (comment "pass it, as a grid's is (D1431): every page measured the rest of")
+    (comment "the table unbounded before laying it out against the room.")
+    (let [^I32 wmaxrs (td-at model box (td-maxrs))
+          ^I32 tcap (bl-grid-cap model box room upto)
+          ^:mut ^I32 wroom room
+          ^:mut ^I32 wfull 0 ^:mut ^I32 wlo head-count ^:mut ^I32 wmr 0]
+      (if (>= tcap 0) (set wroom tcap))
+      (if (== wroom (lu-none)) (set wfull 1))
+      (if (== (sz-is-auto (bm-at model box (bm-block-size))) 0) (set wfull 1))
+      (if (or (< wmaxrs 1) (> wmaxrs nr)) (set wfull 1))
+      (if (== wfull 0)
+        (if (>= from body-end)
+          (set wlo body-end)
+          (if (> (- from (- wmaxrs 1)) wlo) (set wlo (- from (- wmaxrs 1))))))
+      (cells-push rh head-count) (cells-push rh wlo) (cells-push rh wlo)
+      (cells-push rh body-end)
+      (while (< wmr head-count)
+        (do (bl-table-measure-row frags links results struts kidbuf boxes kids facts cands
+                                  model flts brk lines tokens intr heights rh rbases rdesc
+                                  cellboxes cellfrags rowtops rowfrags rowci rp wmr from
+                                  inside mode dir)
+            (set wmr (+ wmr 1))))
+      (set wmr wlo)
+      (if (== wfull 1)
+        (while (< wmr body-end)
+          (do (bl-table-measure-row frags links results struts kidbuf boxes kids facts cands
+                                    model flts brk lines tokens intr heights rh rbases rdesc
+                                    cellboxes cellfrags rowtops rowfrags rowci rp wmr from
+                                    inside mode dir)
+              (set wmr (+ wmr 1))))
+        (let [^:mut ^I32 wacc 0 ^:mut ^I32 wgoing 1 ^:mut ^I32 wlast 0
+              ^:mut ^I32 wcreach (+ from 1)]
+          (while (and (< wmr from) (< wmr body-end))
+            (do (bl-table-measure-row frags links results struts kidbuf boxes kids facts cands
+                                      model flts brk lines tokens intr heights rh rbases rdesc
+                                      cellboxes cellfrags rowtops rowfrags rowci rp wmr from
+                                      inside mode dir)
+                (let [^I32 wcrb (cells-at model (+ rp wmr)) ^I32 wcnc (bx-at boxes wcrb (bf-count))
+                      ^:mut ^I32 wck 0]
+                  (while (< wck wcnc)
+                    (do (let [^I32 wcre (+ wmr (td-at model (bx-kid boxes kids wcrb wck) (td-rs)))]
+                          (if (> wcre wcreach) (set wcreach wcre)))
+                        (set wck (+ wck 1)))))
+                (set wmr (+ wmr 1))))
+          (if (>= wmr body-end) (set wgoing 0))
+          (while (== wgoing 1)
+            (let [^:mut ^I32 wbend0 (+ wmr 1) ^:mut ^I32 wforced 0]
+              (if (== wmr from) (set wbend0 wcreach))
+              (if (> wmr from)
+                (let [^I32 wbefore (cells-at model (+ rp (- wmr 1)))
+                      ^I32 wafter (cells-at model (+ rp wmr))]
+                  (set wforced (bl-forced brk box wbefore wafter (bk-type-page)))))
+              (let [^I32 wbstop (bl-table-band-rows boxes kids model rp wmr wbend0 nr)]
+                (while (< wmr wbstop)
+                  (do (let [^I32 wgot (bl-table-measure-row frags links results struts kidbuf
+                                                           boxes kids facts cands model flts
+                                                           brk lines tokens intr heights rh
+                                                           rbases rdesc cellboxes cellfrags
+                                                           rowtops rowfrags rowci rp wmr from
+                                                           inside mode dir)]
+                        (if (and (!= wmr from)
+                                 (== (ar-collapsed model (cells-at model (+ rp wmr))) 0))
+                          (set wacc (+ wacc wgot)))
+                        (set wacc (+ wacc sy)))
+                      (set wmr (+ wmr 1)))))
+              (if (== wlast 1) (set wgoing 0))
+              (comment "(a measure, which a room does not break, takes every row")
+              (comment "to its cap, forced breaks and all)")
+              (if (and (== wforced 1) (!= room (lu-none))) (set wgoing 0))
+              (if (> wacc wroom) (set wlast 1))
+              (if (>= wmr body-end) (set wgoing 0))))
+          (comment "D1610: THE CUT MEASURE, its rows past the cap: nothing laid")
+          (comment "out in it, `bl-cut-mark` its token, and its height its start")
+          (comment "edges and those rows' least heights -- a lower bound of the")
+          (comment "whole measure's, past the cap. Its parent lays the table out")
+          (comment "again, against the room or in wfull (`bl-cut-keeps`).")
+          (if (and (>= tcap 0) (and (< wmr body-end) (> wacc tcap)))
+            (do (cells-drop frags t0-f)
+                (cells-drop links t0-l)
+                (cells-drop results t0-r)
+                (cells-drop struts t0-s)
+                (cells-drop kidbuf t0-k)
+                (bl-tok-undo tokens t0-t)
+                (let [^I32 wcutf (bl-fragment model facts frags box isize (+ top0 wacc) mode
+                                             (fl-count links) 0 (fr-no-baseline)
+                                             (fr-no-baseline) (bl-cut-mark))]
+                  (br-set results wcutf 0 0 0)
+                  (return wcutf))))))
+      (cells-set rh 2 wmr)
+      (set wmr body-end)
+      (while (< wmr nr)
+        (do (bl-table-measure-row frags links results struts kidbuf boxes kids facts cands
+                                  model flts brk lines tokens intr heights rh rbases rdesc
+                                  cellboxes cellfrags rowtops rowfrags rowci rp wmr from
+                                  inside mode dir)
+            (set wmr (+ wmr 1)))))
     (comment "D1350 (B2): A CONTINUATION INSIDE A BAND of spanned rows")
     (comment "(`carry`): cells that start above its first row and span into")
     (comment "it are placed there with what is left of their span, and they")
@@ -13424,13 +13630,13 @@
                                 (if (> (fr-at frags kf (ff-block-size)) krow)
                                   (set krow (fr-at frags kf (ff-block-size)))))))))
                       (set ki (+ ki 1))))
-                (cells-set rh from krow))))))
+                (bl-rh-set rh from krow))))))
     (comment "D1581: AND A ROW CONTINUED is at least what an earlier fragment")
     (comment "left of its own height or its slack cells' sizes.")
     (if (== inside 1)
       (if (< from body-end)
         (let [^I32 trest0 (bl-table-own model tokens boxes box from from inside)]
-          (if (> trest0 (cells-at rh from)) (cells-set rh from trest0)))))
+          (if (> trest0 (bl-rh rh from)) (bl-rh-set rh from trest0)))))
     (let [^I32 span-count (cells-len cellboxes) ^:mut ^I32 span-cell 0]
       (while (< span-cell span-count)
         (do
@@ -13443,19 +13649,19 @@
               (let [^I32 share (quot (- need have) rs)
                     ^I32 rest (- (- need have) (* share rs)) ^:mut ^I32 j 0]
                 (while (< j rs)
-                  (do (let [^I32 had (cells-at rh (+ start j)) ^:mut ^I32 add share]
+                  (do (let [^I32 had (bl-rh rh (+ start j)) ^:mut ^I32 add share]
                         (if (< j rest) (set add (+ add 1)))
-                        (cells-set rh (+ start j) (+ had add)))
+                        (bl-rh-set rh (+ start j) (+ had add)))
                       (set j (+ j 1)))))))
           (set span-cell (+ span-cell 1)))))
     (comment "B24: A COLLAPSED ROW IS REMOVED (CSS 2.1 17.5.5): no height,")
     (comment "after its cells have sized the columns and the spans. Its")
     (comment "cells inherit the collapse and paint nothing.")
-    (let [^:mut ^I32 cr 0]
+    (let [^:mut ^I32 cr (bl-table-next-row rh -1)]
       (while (< cr nr)
         (do (if (== (ar-collapsed model (cells-at model (+ rp cr))) 1)
-              (cells-set rh cr 0))
-            (set cr (+ cr 1)))))
+              (bl-rh-set rh cr 0))
+            (set cr (bl-table-next-row rh cr)))))
     (bl-table-height model box nr sy rh)
     (comment "B1 (D1296): A ROW NO PAGE HOLDS IS SPLIT, its cells parallel")
     (comment "flows (`bl-split-wants`), and a row this fragment continues is")
@@ -13527,8 +13733,8 @@
                           (bl-table-save savedfrags cellfrags)
                           (let [^I32 boff (+ (bl-table-span rh from (- brc from) sy) sy)]
                               (if (> brc from)
-                                (cells-set rh brc (- bmax boff))
-                                (cells-set rh brc bmax))
+                                (bl-rh-set rh brc (- bmax boff))
+                                (bl-rh-set rh brc bmax))
                               (set splitstop 1)
                               (set split brc)
                               (set zlo from)
@@ -13542,11 +13748,11 @@
        (if (== carry 0)
         (let [^I32 tframe (+ (bl-table-frame-of model brk box rh head-count body-end nr sy tfirst 0) sy)
               ^I32 hmax (bl-room-less room tframe)
-              ^I32 twants (* (bl-split-wants (cells-at rh from) room page-room tframe)
+              ^I32 twants (* (bl-split-wants (bl-rh rh from) room page-room tframe)
                              (- 1 (bl-table-row-mono model facts frags links cellboxes
                                                      cellfrags from hmax room page-room
                                                      (- page-room tframe))))
-              ^I32 tfresh (bl-split-fresh (cells-at rh from) room page-room tframe)
+              ^I32 tfresh (bl-split-fresh (bl-rh rh from) room page-room tframe)
               ^:mut ^I32 tgo (+ inside twants)]
           (comment "D1577: and one a fresh page holds whose cells break here.")
           (if (== tgo 0)
@@ -13575,12 +13781,15 @@
                       (do (set splitstop 1)
                           (set trest (- tnat hmax)))))
                   (if (== splitstop 1)
-                    (cells-set rh from hmax)
-                    (cells-set rh from (lu-max (quot tans 2) tnat)))
+                    (bl-rh-set rh from hmax)
+                    (bl-rh-set rh from (lu-max (quot tans 2) tnat)))
                   (set split from)))))))))
-    (set stop (bl-table-window-of boxes model cellboxes rh brk box from body-end room page-room
-                                  tfirst sliced))
-    (if (== splitstop 1) (set stop (+ split 1)))
+    (comment "D1610: a split row or band ends the window itself; the window,")
+    (comment "which its rows' changed heights would mislead, is not asked.")
+    (if (== splitstop 1)
+      (set stop (+ split 1))
+      (set stop (bl-table-window-of boxes model cellboxes rh brk box from body-end room
+                                    page-room tfirst sliced)))
     (comment "D1551: A ROW OR BAND OF THE WINDOW WHOSE CELL HOLDS A FORCED")
     (comment "BREAK inside it is split there, the rows after it the next")
     (comment "fragment's (`bl-table-forced-row`).")
@@ -13601,8 +13810,8 @@
                                                   mode dir)]
                     (set splitstop (rem fans 2))
                     (if (== splitstop 1)
-                      (cells-set rh tfr fmax)
-                      (cells-set rh tfr (quot fans 2)))
+                      (bl-rh-set rh tfr fmax)
+                      (bl-rh-set rh tfr (quot fans 2)))
                     (set split tfr)
                     (set stop (+ tfr 1)))
                   (do (bl-table-save cellfrags savedfrags)
@@ -13617,8 +13826,8 @@
                           (bl-table-save savedfrags cellfrags)
                           (let [^I32 foff2 (+ (bl-table-span rh tfr (- frc tfr) sy) sy)]
                             (if (> frc tfr)
-                              (cells-set rh frc (- fmax foff2))
-                              (cells-set rh frc fmax))
+                              (bl-rh-set rh frc (- fmax foff2))
+                              (bl-rh-set rh frc fmax))
                             (set splitstop 1)
                             (set split frc)
                             (set zlo tfr)
@@ -13711,8 +13920,8 @@
                               (do (set splitstop 1)
                                   (set trest (- lnat hmax2))))
                             (if (== splitstop 1)
-                              (cells-set rh stop hmax2)
-                              (cells-set rh stop (lu-max (quot tans2 2) lnat)))
+                              (bl-rh-set rh stop hmax2)
+                              (bl-rh-set rh stop (lu-max (quot tans2 2) lnat)))
                             (set split stop)
                             (set stop (+ stop 1))))
                           (do (bl-table-save cellfrags savedfrags)
@@ -13727,21 +13936,27 @@
                               (bl-table-save savedfrags cellfrags)
                               (let [^I32 toff3 (+ (bl-table-span rh stop (- trc stop) sy) sy)]
                                   (if (> trc stop)
-                                    (cells-set rh trc (- hmax2 toff3))
-                                    (cells-set rh trc hmax2))
+                                    (bl-rh-set rh trc (- hmax2 toff3))
+                                    (bl-rh-set rh trc hmax2))
                                   (set splitstop 1)
                                   (set split trc)
                                   (set zlo stop)
                                   (set zhi trc)
                                   (set stop (+ trc 1))))))))))))))))))
-    (set r 0)
+    (comment "D1610: a row's own cells are the run `rowci` starts; the first")
+    (comment "row's may also be carried from above, so it looks at every cell")
+    (comment "before its own, in the same order.")
+    (set r (bl-table-next-row rh -1))
     (while (< r nr)
       (do
         (if (== (bl-table-visible r from stop head-count body-end) 1)
-        (let [^I32 rb (cells-at model (+ rp r)) ^I32 rheight (cells-at rh r)
+        (let [^I32 rb (cells-at model (+ rp r)) ^I32 rheight (bl-rh rh r)
               ^I32 mark (cells-len kidbuf) ^:mut ^I32 ncell 0
-              ^:mut ^I32 ci 0 ^I32 cn (cells-len cellboxes)]
-          (cells-set rowtops r cursor)
+              ^I32 cstart (cells-at rowci (bl-trow rh r))
+              ^I32 cn (+ cstart (bx-at boxes rb (bf-count)))
+              ^:mut ^I32 ci cstart]
+          (if (== r from) (set ci 0))
+          (cells-set rowtops (bl-trow rh r) cursor)
           (while (< ci cn)
             (do
               (let [^I32 cell (cells-at cellboxes ci) ^I32 f (cells-at cellfrags ci)]
@@ -13770,7 +13985,7 @@
                       (do
                         (if (== (fr-has-baseline baseline) 0)
                           (set baseline (- natural (bl-cell-end-edge model facts cell mode dir))))
-                        (set delta (- (cells-at rbases r) baseline))))
+                        (set delta (- (cells-at rbases (bl-trow rh r)) baseline))))
                     (if (< delta 0) (set delta 0))
                     (if (== r split) (set delta 0))
                     (if (and (>= r zlo) (<= r zhi)) (set delta 0))
@@ -13807,15 +14022,16 @@
               (set ci (+ ci 1))))
           (let [^I32 span (bl-flush links kidbuf mark frags facts rb roww)
                 ^I32 rf (bl-fragment model facts frags rb roww rheight mode span ncell
-                                (cells-at rbases r) (cells-at rbases r) (fr-complete))]
-            (br-set results rf 0 0 0) (cells-set rowfrags r rf))
+                                (cells-at rbases (bl-trow rh r)) (cells-at rbases (bl-trow rh r)) (fr-complete))]
+            (br-set results rf 0 0 0) (cells-set rowfrags (bl-trow rh r) rf))
           (set cursor (+ cursor (+ rheight sy)))))
-        (set r (+ r 1))))
-    (let [^I32 grid-mark (cells-len kidbuf) ^:mut ^I32 attached 0 ^:mut ^I32 ri 0]
+        (set r (bl-table-next-row rh r))))
+    (let [^I32 grid-mark (cells-len kidbuf) ^:mut ^I32 attached 0
+          ^:mut ^I32 ri (bl-table-next-row rh -1)]
       (while (< ri nr)
         (do
           (let [^I32 rb (cells-at model (+ rp ri)) ^I32 group (td-at model rb (td-group))
-                ^I32 rf (cells-at rowfrags ri) ^I32 top (cells-at rowtops ri)]
+                ^I32 rf (cells-at rowfrags (bl-trow rh ri)) ^I32 top (cells-at rowtops (bl-trow rh ri))]
             (if (>= rf 0)
             (if (< group 0)
               (do (bl-buffer kidbuf rf rowx top) (set attached (+ attached 1)))
@@ -13828,15 +14044,15 @@
                   (if (> ng (- group-stop ri)) (set ng (- group-stop ri)))
                   (set gh (bl-table-span rh ri ng sy))
                   (while (< j ng)
-                    (do (let [^I32 gf (cells-at rowfrags (+ ri j))
-                              ^I32 gy (- (cells-at rowtops (+ ri j)) top)]
+                    (do (let [^I32 gf (cells-at rowfrags (bl-trow rh (+ ri j)))
+                              ^I32 gy (- (cells-at rowtops (bl-trow rh (+ ri j))) top)]
                           (fr-attach links gf 0 gy))
                         (set j (+ j 1))))
                   (let [^I32 g (bl-fragment model facts frags group roww gh mode first ng
                                       (fr-no-baseline) (fr-no-baseline) (fr-complete))]
                     (br-set results g 0 0 0) (bl-buffer kidbuf g rowx top)
                     (set attached (+ attached 1))))))))
-          (set ri (+ ri 1))))
+          (set ri (bl-table-next-row rh ri))))
       (set attached (+ attached (bl-table-columns frags links results kidbuf boxes kids model box
                                                    eis top0 (- cursor (+ top0 sy)) mode)))
       (let [^:mut ^I32 outgoing (fr-complete) ^:mut ^I32 send sliced]
@@ -14435,7 +14651,8 @@
   (if (== (bx-at boxes box (bf-inner)) (it-table))
     (if (>= (td-base model box) 0)
       (return (bl-table frags links results struts kidbuf boxes kids facts cands
-                         model flts brk lines tokens intr heights box avail room kind mode dir))))
+                         model flts brk lines tokens intr heights box avail room upto kind
+                         mode dir))))
   (comment "A FLEX ROW IS ITS OWN ALGORITHM (D946).")
   (comment "AND A GRID IS ITS OWN ALGORITHM TOO (D951).")
   (if (== (bx-at boxes box (bf-inner)) (it-grid))
@@ -14804,7 +15021,7 @@
                                                        resumed attached
                                                        entry-forced))
                                           resumed)
-                        ^:mut ^I32 kcap (bl-kid-cap-in boxes facts model tokens box kid k resumed
+                        ^:mut ^I32 kcap (bl-kid-cap-in boxes kids facts model tokens box kid k resumed
                                                             capbase content)
                         ^:mut ^I32 kidfrag (bl-kid frags links results
                                                 struts kidbuf boxes kids facts

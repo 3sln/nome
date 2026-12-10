@@ -285,3 +285,89 @@ func TestCollapsedEdgeCandidatesComeOnlyFromTheirOwnGrid(t *testing.T) {
 	port.AssertEq(t, tableedges.TeObjects(boxes, model, 0, objects), 6, "another grid cannot contribute an edge")
 	port.AssertEq(t, port.CellsAt(objects, 5), 5, "original source order survives collection")
 }
+
+func ttTallFixture(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, n int32) int32 {
+	ttBox(boxes, display.ItTable(), 0, n)
+	var i int32 = 0
+	for i < n {
+		ttBox(boxes, display.ItTableRow(), n+(i*2), 2)
+		i += 1
+	}
+	i = 0
+	for i < (n * 2) {
+		ttBox(boxes, display.ItTableCell(), 0, 0)
+		i += 1
+	}
+	i = 1
+	for i < (n + 1) {
+		port.CellsPush(kids, i)
+		i += 1
+	}
+	i = 0
+	for i < (n * 2) {
+		port.CellsPush(kids, (n+1)+i)
+		i += 1
+	}
+	i = 0
+	for i < (1 + (n * 3)) {
+		var w int32 = sizing.SzAuto()
+		var h int32 = sizing.SzAuto()
+		if i == 0 {
+			w = 19200
+		}
+		if i > n {
+			w = 6400
+			h = 1280
+		}
+		blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, h, w)
+		adjoin.AfPush(facts, 1, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0)
+		i += 1
+	}
+	tablelayout.TlPrepare(boxes, kids, port.NewCells(), port.NewCells(), port.NewCells(), port.TextBlob(""), port.NewCells(), port.NewCells(), port.NewCells(), 1024, 38400, 48640, facts, model)
+	tablelayout.TlWidths(boxes, kids, facts, port.NewCells(), 0, 19200, 0, model)
+	return 0
+}
+
+func ttTallPage(n int32, from int32, room int32, want int32) int32 {
+	// One page of an `n`-row table resumed at row `from` against `room`:
+	// `want` 0 answers the fragments pushed, 1 how many rows it holds;
+	// 2 and 3 the same of a MEASURE (no room) capped at `room` (D1064).
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var tokens *port.Cells = port.NewCells()
+	var b int32 = 0
+	var lroom int32 = room
+	var lupto int32 = -1
+	if want >= 2 {
+		lroom = lu.LuNone()
+		lupto = blocklayout.BlCapUpto(room)
+	}
+	ttTallFixture(boxes, kids, facts, model, n)
+	port.CellsPush(tokens, from)
+	b = 1
+	for b < (1 + (n * 3)) {
+		port.CellsPush(tokens, -1)
+		b += 1
+	}
+	port.CellsPush(tokens, room)
+	var f int32 = blocklayout.BlLayout(frags, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), boxes, kids, facts, port.NewCells(), model, port.NewCells(), port.NewCells(), port.NewCells(), tokens, port.NewCells(), port.NewCells(), 0, 19200, lroom, lupto, breaks.BkTypePage(), 0, 0)
+	if want == 1 {
+		return fragment.FrAt(frags, f, fragment.FfBreak()) - from
+	}
+	if want == 3 {
+		return fragment.FrAt(frags, f, fragment.FfBreak())
+	}
+	return port.CellsLen(frags)
+}
+
+func TestATableFragmentLaysOutItsWindowNotTheWholeTable(t *testing.T) {
+	var room int32 = 5 * 1280
+	port.AssertEq(t, ttTallPage(400, 40, room, 1), ttTallPage(40, 30, room, 1), "five 20px rows fill a 100px page wherever the table resumes")
+	port.AssertEq(t, ttTallPage(40, 30, room, 1), 5, "five 20px rows fill 100px, the sixth starting the next page")
+	port.AssertEq(t, ttTallPage(400, 40, room, 0), ttTallPage(40, 30, room, 0), "a page of a 400-row table pushes the fragments one of a 40-row table does")
+	port.AssertEq(t, ttTallPage(400, 40, room, 3), blocklayout.BlCutMark(), "a measure of the rest of the table handed a cap is cut past it")
+	port.AssertEq(t, ttTallPage(400, 40, room, 2), ttTallPage(40, 30, room, 2), "and measures no more of a 400-row table than of a 40-row one")
+}

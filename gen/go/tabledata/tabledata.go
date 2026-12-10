@@ -17,7 +17,7 @@ func TdSlot() int32 {
 }
 
 func TdStride() int32 {
-	return 24
+	return 25
 }
 
 func TdGrid() int32 {
@@ -114,6 +114,10 @@ func TdFoot() int32 {
 
 func TdVcollapse() int32 {
 	return 23
+}
+
+func TdMaxrs() int32 {
+	return 24
 }
 
 func TdEdgeStride() int32 {

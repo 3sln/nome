@@ -7,6 +7,18 @@ workload, at 1k, 5k, 10k, 20k and (owner addition) 50k pages, on the Rust
 CLI (primary) and Go (secondary), at 1 and 8 threads. D1607 changes no engine
 code. It adds the generator and the measuring script and records the plan.
 
+**Update, D1610 (ST1 done).** Single-table layout is no longer cubic. A
+fragment of a table now measures only its window of rows. A measure of the
+rest of the table that its parent hands a cap (D1064) is cut once its rows
+pass the cap. A row's background clip now reads only its own page's cells.
+The output is byte-identical: the four-host inventory found 1,833 inputs
+identical, and the stress PDFs `cmp` equal. With `border-collapse: separate`,
+which leaves out ST2's collapsed-border term, Rust instructions per page are
+flat from 10 to 4,178 pages (0.33 to 0.27 G). Go's are flat too (0.43 to
+0.39 G). The owner's collapsed table is still super-linear. That cost is now
+`tl-part-ws`, the collapsed-border resolution (ST2). Rust CPU at 2,000 rows
+goes from 117 s to 23 s, and Go from 241 s to 25 s. §9 has the curves.
+
 ## 0. Result, prominently
 
 **nome cannot render this document at 20,000 pages, or at 1,000 pages, as one
@@ -394,3 +406,94 @@ perf-targets note's next step.
 `measure.sh` prints one tab-separated line: label, CPU s, wall s, RSS MB,
 pages, PDF MB, load at start and end, exit code, footprint MB, and
 instructions (G).
+
+## 9. After ST1 (D1610)
+
+D1610 made three changes, all byte-identical:
+
+- **`bl-table` lays out its window of rows** (kin/blocklayout.kin). It
+  measures, in row order, the header, then the rows from which a cell could
+  still cross into row `from` (`td-maxrs`, the grid's largest rowspan, set
+  by `tg-one`), then the body band by band until the rows' least heights
+  pass the room, plus one band more, then the footer. The per-row arrays
+  hold only those rows. `rh` carries the row map (`bl-trow`). A read
+  outside the window fails loudly, by index. The window walk
+  (`bl-table-window-of`) stops at the band that passes the larger room or at
+  a forced break. A table with a height of its own, a cell that spans into
+  the footer, or no room at all still measures every row.
+- **A capped measure is cut** (D1064, as D1431 cuts a grid). The block walk
+  measured the rest of the table unbounded on every page, three times
+  through `html`, `body` and the wrapper. That cost O(rows left) a page.
+  `bl-kid-cap-in` now hands a cap to a table and to its wrapper box, and
+  `bl-table` answers a `bl-cut-mark` fragment once its rows pass the cap.
+  Its parent lays the table out again against the room, or in full where
+  `bl-cut-keeps` keeps the measure.
+- **`tp-clips` reads one page's placements** (kin/tablepaint.kin,
+  `tp-page-index`). Each row, group and column clip used to scan every
+  placement of its grid on every page. That was rows x cells a table, and
+  80% of the CPU once layout was linear.
+
+Rust CLI and the Go module, 1 thread. Each row ran the before and after
+binaries back to back at the same load; `docs/research/data/d1610/curve.tsv`
+has the raw lines. The "before" build is main `c50907a3`.
+
+**The owner's table (collapsed borders).** The CPU figures are in seconds.
+
+| rows | pages | Rust before | Rust after | ms/page after | G instr/page before / after | Go before | Go after |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 250 | 9 | 0.72 | 0.59 | 66 | 1.16 / 0.91 | 1.07 | 0.75 |
+| 500 | 16 | 2.76 | 1.81 | 113 | 2.45 / 1.61 | 3.89 | 2.18 |
+| 1,000 | 31 | 13.66 | 6.26 | 202 | 5.87 / 2.87 | 22.1 | 7.68 |
+| 2,000 | 62 | 116.96 | 23.16 | 374 | 16.5 / 5.32 | 241.0 | 24.6 |
+| 4,000 | 133 | (1,059, D1607) | 85.20 | 641 | (49.9) / 9.50 | | |
+
+The table stays quadratic: instructions per page still double as the rows
+double. Almost all of what is left is `tl-part-ws`, the collapsed-border
+resolution, which is ST2's (`sample` at 2,000 rows: 20,800 of about 24,000
+samples). `bl-table` is now 50 samples.
+
+**The same table with `border-collapse: separate`** (the layout term alone).
+The CPU figures are in seconds.
+
+| rows | pages | Rust before | Rust after | ms/page | G instr/page | Go after | Go ms/page |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 250 | 10 | 0.45 | 0.23 | 23 | 0.33 | 0.43 | 43 |
+| 500 | 18 | 1.65 | 0.48 | 27 | 0.36 | 0.70 | 39 |
+| 1,000 | 37 | 8.82 | 0.95 | 26 | 0.35 | 1.61 | 44 |
+| 2,000 | 79 | 135.5 | 2.14 | 27 | 0.33 | 2.77 | 35 |
+| 3,280 | 144 | | 3.24 | 22.5 | 0.294 | 4.60 | 32 |
+| 8,200 | 368 | | 8.33 | 22.6 | 0.291 | 11.98 | 33 |
+| 16,400 | 823 | | 20.27 | 24.6 | 0.270 | 28.41 | 35 |
+| 32,800 | 1,829 | | 96.12 | 52.6 | 0.261 | 95.04 | 52 |
+| 65,600 | 4,178 | | 336.7 | 80.6 | 0.269 | | |
+
+Go before was 0.71, 2.48, 16.7 and 283.6 s at 250 to 2,000 rows. At 2,000
+rows the change is 63x in Rust and 102x in Go. **Instructions per page are
+flat** from 10 to 4,178 pages: 0.27 G a page, about 25 ms at this machine's
+usual rate. CPU per page rises only past about 1,800 pages, where the
+footprint (5.9 GB, then 12.1 GB) pushes the machine into swap. The
+instructions do not rise, so that is ST4's memory, not work.
+
+**What still grows, found by profiling after the fix:**
+- `tl-part-ws` (ST2), on collapsed tables.
+- `:nth-child` (kin/selectors.kin `sibling-index`). It walks every
+  preceding sibling, so the zebra rule `tr:nth-child(even)` is quadratic in
+  the rows of one `tbody`: 1.3% at 8,200 rows, and for 656,000 rows on the
+  order of 2e11 steps. That is ST15.
+- The collapsed paint inputs, each page: `tp-page-model` copies every table
+  object, and `tp-lines` and `tp-x-lines` scan every placement of the grid
+  on every page. They are about 6% at 2,000 rows, behind `tl-part-ws`.
+  That is ST16.
+
+**Small documents and the book do not regress** (`perf.py`, 6 interleaved
+rounds, Rust CLI, CPU). 60 small documents: median 1.190 s before and
+1.158 s after (0.97x). The 48-chapter `benchbook.py` book: median 2.163 s
+before and 2.185 s after (1.01x; the minimums are 2.070 and 2.079). The
+book and all 60 small documents are byte-identical before and after.
+
+**Guards** (kin/tablelayouttest.kin): one page of a 400-row table, resumed
+at row 40, pushes exactly the fragments that one page of a 40-row table
+pushes, and breaks at the same row. A capped measure of the rest of the
+400-row table is cut, and it measures no more than the 40-row one does.
+Before D1610 the page pushed 19,344 fragments against 2,064. Each guard
+turns `bb unit` red when the window or the cut is turned off.

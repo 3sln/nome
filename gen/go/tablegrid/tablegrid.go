@@ -289,6 +289,29 @@ func tgOne(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		var footCount int32 = tabledata.TdAt(model, footer, tabledata.TdRs())
 		tabledata.TdSet(model, grid, tabledata.TdFoot(), footCount)
 	}
+	// D1610 (ST1): the most rows a cell spans, past the rows where a
+	// cell of a row before the footer spans into it (`td-maxrs`).
+	var snr int32 = port.CellsLen(rlist)
+	var sbe int32 = snr - tabledata.TdAt(model, grid, tabledata.TdFoot())
+	var smax int32 = 0
+	var sri int32 = 0
+	for sri < snr {
+		var srb int32 = port.CellsAt(rlist, sri)
+		var snc int32 = boxtree.BxAt(boxes, srb, boxtree.BfCount())
+		var sci int32 = 0
+		for sci < snc {
+			var srs int32 = tabledata.TdAt(model, boxtree.BxKid(boxes, kids, srb, sci), tabledata.TdRs())
+			if srs > smax {
+				smax = srs
+			}
+			if (sri < sbe) && ((sri + srs) > sbe) {
+				smax = snr + 1
+			}
+			sci += 1
+		}
+		sri += 1
+	}
+	tabledata.TdSet(model, grid, tabledata.TdMaxrs(), smax)
 	tabledata.TdSet(model, grid, tabledata.TdCs(), port.CellsLen(cols))
 	tabledata.TdSet(model, grid, tabledata.TdRs(), port.CellsLen(rlist))
 	tabledata.TdSet(model, grid, tabledata.TdNcols(), port.CellsLen(cols))

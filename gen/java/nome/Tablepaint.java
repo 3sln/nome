@@ -220,7 +220,23 @@ final class Tablepaint {
         Tableindex.tiIndex(grids, n, byGrid);
         return 0;
     }
-    public static int tpClips(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells text, Port.Cells imgs, Port.Cells placed, Port.Cells frags, Port.Cells model, Port.Cells byBox, Port.Cells byGrid, int donor, Port.Cells colours) {
+    public static int tpPageIndex(Port.Cells placed, Port.Cells out) {
+        Port.Cells pages = Port.newCells();
+        int np = Round.rdFpCount(placed);
+        int p = 0;
+        int top = 0;
+        while (p < np) {
+            int pg = Round.rdFpAt(placed, p, Round.rdFpPage());
+            Port.cellsPush(pages, pg);
+            if (pg >= top) {
+                top = pg + 1;
+            }
+            p += 1;
+        }
+        Tableindex.tiIndex(pages, top, out);
+        return 0;
+    }
+    public static int tpClips(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells text, Port.Cells imgs, Port.Cells placed, Port.Cells frags, Port.Cells model, Port.Cells byBox, Port.Cells byPage, int donor, Port.Cells colours) {
         int ref = Port.cellsLen(colours);
         int end = Tableindex.tiHi(byBox, donor);
         int member = Tableindex.tiLo(byBox, donor);
@@ -233,10 +249,15 @@ final class Tablepaint {
             if (Round.rdFpAt(placed, p, Round.rdFpBox()) == donor) {
                 int page = Round.rdFpAt(placed, p, Round.rdFpPage());
                 int q = 0;
-                int inner = Tableindex.tiLo(byGrid, grid);
-                int innerEnd = Tableindex.tiHi(byGrid, grid);
+                int inner = Tableindex.tiLo(byPage, page);
+                int innerEnd = Tableindex.tiHi(byPage, page);
+                // D1610: this page's placements of the grid's boxes, in the
+                // order the grid's own list has them.
+                if (grid < 0) {
+                    innerEnd = inner;
+                }
                 while (inner < innerEnd) {
-                    q = Port.cellsAt(byGrid, inner);
+                    q = Port.cellsAt(byPage, inner);
                     int cell = Round.rdFpAt(placed, q, Round.rdFpBox());
                     int take = 0;
                     if ((Tabledata.tdBase(model, cell) >= 0) && (Round.rdFpAt(placed, q, Round.rdFpPage()) == page)) {
@@ -760,6 +781,7 @@ final class Tablepaint {
         Port.Cells byBox = Port.newCells();
         Port.Cells byGrid = Port.newCells();
         Port.Cells fragmentModel = Port.newCells();
+        Port.Cells byPage = Port.newCells();
         int q = 0;
         b = 0;
         while (b < n) {
@@ -773,6 +795,7 @@ final class Tablepaint {
         Tablegrid.tgBuild(boxes, kids, nodes, attrs, text, t, rows, sizes, root, vw, vh, model);
         Tableedges.teGridIndex(boxes, model, members);
         tpPlacementIndex(model, placed, n, byBox, byGrid);
+        tpPageIndex(placed, byPage);
         tpOrder(boxes, model, members, steps);
         b = 0;
         while (b < n) {
@@ -877,7 +900,7 @@ final class Tablepaint {
                     Port.cellsSet(borders, (b * Dlbuild.bsStride()) + (Dlbuild.bsRule() * Dlbuild.bsSideStride()), -1 - ref);
                 }
                 if ((kind != Display.itTable()) && (kind != Display.itTableCell())) {
-                    tpClips(boxes, kids, nodes, text, imgs, placed, frags, model, byBox, byGrid, b, colours);
+                    tpClips(boxes, kids, nodes, text, imgs, placed, frags, model, byBox, byPage, b, colours);
                 }
                 int silence = collapse;
                 if ((kind != Display.itTable()) && (kind != Display.itTableCell())) {

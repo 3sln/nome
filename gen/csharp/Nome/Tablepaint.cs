@@ -220,7 +220,23 @@ internal static class Tablepaint {
         Tableindex.TiIndex(grids, n, byGrid);
         return 0;
     }
-    internal static int TpClips(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells text, Port.Cells imgs, Port.Cells placed, Port.Cells frags, Port.Cells model, Port.Cells byBox, Port.Cells byGrid, int donor, Port.Cells colours) {
+    public static int TpPageIndex(Port.Cells placed, Port.Cells @out) {
+        Port.Cells pages = Port.NewCells();
+        int np = Round.RdFpCount(placed);
+        int p = 0;
+        int top = 0;
+        while (p < np) {
+            int pg = Round.RdFpAt(placed, p, Round.RdFpPage());
+            Port.CellsPush(pages, pg);
+            if (pg >= top) {
+                top = pg + 1;
+            }
+            p += 1;
+        }
+        Tableindex.TiIndex(pages, top, @out);
+        return 0;
+    }
+    internal static int TpClips(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells text, Port.Cells imgs, Port.Cells placed, Port.Cells frags, Port.Cells model, Port.Cells byBox, Port.Cells byPage, int donor, Port.Cells colours) {
         int @ref = Port.CellsLen(colours);
         int end = Tableindex.TiHi(byBox, donor);
         int member = Tableindex.TiLo(byBox, donor);
@@ -233,10 +249,15 @@ internal static class Tablepaint {
             if (Round.RdFpAt(placed, p, Round.RdFpBox()) == donor) {
                 int page = Round.RdFpAt(placed, p, Round.RdFpPage());
                 int q = 0;
-                int inner = Tableindex.TiLo(byGrid, grid);
-                int innerEnd = Tableindex.TiHi(byGrid, grid);
+                int inner = Tableindex.TiLo(byPage, page);
+                int innerEnd = Tableindex.TiHi(byPage, page);
+                // D1610: this page's placements of the grid's boxes, in the
+                // order the grid's own list has them.
+                if (grid < 0) {
+                    innerEnd = inner;
+                }
                 while (inner < innerEnd) {
-                    q = Port.CellsAt(byGrid, inner);
+                    q = Port.CellsAt(byPage, inner);
                     int cell = Round.RdFpAt(placed, q, Round.RdFpBox());
                     int take = 0;
                     if ((Tabledata.TdBase(model, cell) >= 0) && (Round.RdFpAt(placed, q, Round.RdFpPage()) == page)) {
@@ -760,6 +781,7 @@ internal static class Tablepaint {
         Port.Cells byBox = Port.NewCells();
         Port.Cells byGrid = Port.NewCells();
         Port.Cells fragmentModel = Port.NewCells();
+        Port.Cells byPage = Port.NewCells();
         int q = 0;
         b = 0;
         while (b < n) {
@@ -773,6 +795,7 @@ internal static class Tablepaint {
         Tablegrid.TgBuild(boxes, kids, nodes, attrs, text, t, rows, sizes, root, vw, vh, model);
         Tableedges.TeGridIndex(boxes, model, members);
         TpPlacementIndex(model, placed, n, byBox, byGrid);
+        TpPageIndex(placed, byPage);
         TpOrder(boxes, model, members, steps);
         b = 0;
         while (b < n) {
@@ -877,7 +900,7 @@ internal static class Tablepaint {
                     Port.CellsSet(borders, (b * Dlbuild.BsStride()) + (Dlbuild.BsRule() * Dlbuild.BsSideStride()), -1 - @ref);
                 }
                 if ((kind != Display.ItTable()) && (kind != Display.ItTableCell())) {
-                    TpClips(boxes, kids, nodes, text, imgs, placed, frags, model, byBox, byGrid, b, colours);
+                    TpClips(boxes, kids, nodes, text, imgs, placed, frags, model, byBox, byPage, b, colours);
                 }
                 int silence = collapse;
                 if ((kind != Display.ItTable()) && (kind != Display.ItTableCell())) {

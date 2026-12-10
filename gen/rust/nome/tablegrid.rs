@@ -277,6 +277,29 @@ pub(crate) fn tg_one(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         let foot_count: i32 = td_at(model, footer, td_rs());
         td_set(model, grid, td_foot(), foot_count);
     }
+    // D1610 (ST1): the most rows a cell spans, past the rows where a
+    // cell of a row before the footer spans into it (`td-maxrs`).
+    let snr: i32 = crate::port::cells_len(rlist);
+    let sbe: i32 = snr - td_at(model, grid, td_foot());
+    let mut smax: i32 = 0;
+    let mut sri: i32 = 0;
+    while sri < snr {
+        let srb: i32 = crate::port::cells_at(rlist, sri);
+        let snc: i32 = bx_at(boxes, srb, bf_count());
+        let mut sci: i32 = 0;
+        while sci < snc {
+            let srs: i32 = td_at(model, bx_kid(boxes, kids, srb, sci), td_rs());
+            if srs > smax {
+                smax = srs;
+            }
+            if (sri < sbe) && ((sri + srs) > sbe) {
+                smax = snr + 1;
+            }
+            sci += 1;
+        }
+        sri += 1;
+    }
+    td_set(model, grid, td_maxrs(), smax);
     td_set(model, grid, td_cs(), crate::port::cells_len(cols));
     td_set(model, grid, td_rs(), crate::port::cells_len(rlist));
     td_set(model, grid, td_ncols(), crate::port::cells_len(cols));

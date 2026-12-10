@@ -18,7 +18,7 @@
             [nome.tabledata :refer [td-model-stride td-new td-at td-set td-base td-head td-foot td-grid td-row td-col
                                     td-rs td-cs td-group td-align td-collapse td-sx
                                     td-sy td-fixed td-hide td-nrows td-ncols td-rows
-                                    td-cols td-want td-pct td-wrapper td-vcollapse]]
+                                    td-cols td-want td-pct td-wrapper td-vcollapse td-maxrs]]
             [kin.lang :refer [defn return let set while if do comment
                               + - * < > <= >= == != and or]]))
 (defn ^:pub ^I32 tg-group [^I32 kind]
@@ -196,6 +196,21 @@
     (if (>= footer 0)
       (let [^I32 foot-count (td-at model footer (td-rs))]
         (td-set model grid (td-foot) foot-count)))
+    (comment "D1610 (ST1): the most rows a cell spans, past the rows where a")
+    (comment "cell of a row before the footer spans into it (`td-maxrs`).")
+    (let [^I32 snr (cells-len rlist)
+          ^I32 sbe (- snr (td-at model grid (td-foot)))
+          ^:mut ^I32 smax 0 ^:mut ^I32 sri 0]
+      (while (< sri snr)
+        (do (let [^I32 srb (cells-at rlist sri) ^I32 snc (bx-at boxes srb (bf-count))
+                  ^:mut ^I32 sci 0]
+              (while (< sci snc)
+                (do (let [^I32 srs (td-at model (bx-kid boxes kids srb sci) (td-rs))]
+                      (if (> srs smax) (set smax srs))
+                      (if (and (< sri sbe) (> (+ sri srs) sbe)) (set smax (+ snr 1))))
+                    (set sci (+ sci 1)))))
+            (set sri (+ sri 1))))
+      (td-set model grid (td-maxrs) smax))
     (td-set model grid (td-cs) (cells-len cols))
     (td-set model grid (td-rs) (cells-len rlist))
     (td-set model grid (td-ncols) (cells-len cols))

@@ -1,0 +1,6 @@
+small	before	min 1.120	median 1.190	1.29 1.20 1.21 1.16 1.18 1.12
+small	after	min 1.117	median 1.158	1.24 1.20 1.16 1.16 1.13 1.12
+small	after/before median 0.973
+book	before	min 2.070	median 2.163	2.23 2.20 2.20 2.13 2.08 2.07
+book	after	min 2.079	median 2.185	2.24 2.21 2.19 2.18 2.15 2.08
+book	after/before median 1.010

@@ -161,8 +161,22 @@
           (set p (+ p 1))))
     (ti-index boxes n by-box) (ti-index grids n by-grid))
   (return 0))
+;; D1610 (ST1): the placements on each page (`ti-index` by page), so a row's
+;; clip reads its own page's cells: it read every placement of its grid on
+;; every page, once per row -- rows x cells a table, which a 2,500-page
+;; single table spent 80% of its CPU in.
+(defn ^:pub ^I32 tp-page-index [^Cells placed ^:mut ^Cells out]
+  (let [^Cells pages (new-cells) ^I32 np (rd-fp-count placed) ^:mut ^I32 p 0
+        ^:mut ^I32 top 0]
+    (while (< p np)
+      (do (let [^I32 pg (rd-fp-at placed p (rd-fp-page))]
+            (cells-push pages pg)
+            (if (>= pg top) (set top (+ pg 1))))
+          (set p (+ p 1))))
+    (ti-index pages top out))
+  (return 0))
 (defn ^I32 tp-clips [^Cells boxes ^Cells kids ^Cells nodes ^Cells text ^Cells imgs
-                       ^Cells placed ^Cells frags ^Cells model ^Cells by-box ^Cells by-grid ^I32 donor ^:mut ^Cells colours]
+                       ^Cells placed ^Cells frags ^Cells model ^Cells by-box ^Cells by-page ^I32 donor ^:mut ^Cells colours]
   (let [^I32 ref (cells-len colours) ^I32 end (ti-hi by-box donor) ^:mut ^I32 member (ti-lo by-box donor) ^:mut ^I32 p 0
         ^:mut ^I32 count 0 ^I32 grid (td-at model donor (td-grid))]
     (cells-push colours 0)
@@ -170,9 +184,12 @@
       (do (set p (cells-at by-box member))
         (if (== (rd-fp-at placed p (rd-fp-box)) donor)
           (let [^I32 page (rd-fp-at placed p (rd-fp-page)) ^:mut ^I32 q 0
-                ^:mut ^I32 inner (ti-lo by-grid grid) ^I32 inner-end (ti-hi by-grid grid)]
+                ^:mut ^I32 inner (ti-lo by-page page) ^:mut ^I32 inner-end (ti-hi by-page page)]
+            (comment "D1610: this page's placements of the grid's boxes, in the")
+            (comment "order the grid's own list has them.")
+            (if (< grid 0) (set inner-end inner))
             (while (< inner inner-end)
-              (do (set q (cells-at by-grid inner))
+              (do (set q (cells-at by-page inner))
                 (let [^I32 cell (rd-fp-at placed q (rd-fp-box)) ^:mut ^I32 take 0]
                   (if (and (>= (td-base model cell) 0) (== (rd-fp-at placed q (rd-fp-page)) page))
                     (if (and (== (td-at model cell (td-grid)) grid)
@@ -489,7 +506,8 @@
       (do (if (== (bx-at boxes b (bf-inner)) (it-table)) (set has 1)) (set b (+ b 1))))
     (if (== has 0) (return 0))
     (let [^Cells model (new-cells) ^Cells original (new-cells) ^Cells members (new-cells)
-          ^Cells by-box (new-cells) ^Cells by-grid (new-cells) ^Cells fragment-model (new-cells) ^:mut ^I32 q 0]
+          ^Cells by-box (new-cells) ^Cells by-grid (new-cells) ^Cells fragment-model (new-cells)
+          ^Cells by-page (new-cells) ^:mut ^I32 q 0]
       (set b 0)
       (while (< b n)
         (do (bm-push model 0 0 0 0 0 0 0 0 (sz-auto) (sz-auto)) (set b (+ b 1))))
@@ -498,6 +516,7 @@
       (tg-build boxes kids nodes attrs text t rows sizes root vw vh model)
       (te-grid-index boxes model members)
       (tp-placement-index model placed n by-box by-grid)
+      (tp-page-index placed by-page)
       (tp-order boxes model members steps)
       (set b 0)
       (while (< b n)
@@ -577,7 +596,7 @@
                       (do (cells-push borders (cells-at segments j)) (set j (+ j 1))))
                     (cells-set borders (+ (* b (bs-stride)) (* (bs-rule) (bs-side-stride))) (- -1 ref)))))
               (if (and (!= kind (it-table)) (!= kind (it-table-cell)))
-                (tp-clips boxes kids nodes text imgs placed frags model by-box by-grid b colours))
+                (tp-clips boxes kids nodes text imgs placed frags model by-box by-page b colours))
               (let [^:mut ^I32 silence collapse]
                 (if (and (!= kind (it-table)) (!= kind (it-table-cell))) (set silence 1))
                 (if (and (== kind (it-table-cell)) (and (== collapse 0) (== (td-at model b (td-hide)) 1)))

@@ -273,6 +273,29 @@ internal static class Tablegrid {
             int footCount = Tabledata.TdAt(model, footer, Tabledata.TdRs());
             Tabledata.TdSet(model, grid, Tabledata.TdFoot(), footCount);
         }
+        // D1610 (ST1): the most rows a cell spans, past the rows where a
+        // cell of a row before the footer spans into it (`td-maxrs`).
+        int snr = Port.CellsLen(rlist);
+        int sbe = snr - Tabledata.TdAt(model, grid, Tabledata.TdFoot());
+        int smax = 0;
+        int sri = 0;
+        while (sri < snr) {
+            int srb = Port.CellsAt(rlist, sri);
+            int snc = Boxtree.BxAt(boxes, srb, Boxtree.BfCount());
+            int sci = 0;
+            while (sci < snc) {
+                int srs = Tabledata.TdAt(model, Boxtree.BxKid(boxes, kids, srb, sci), Tabledata.TdRs());
+                if (srs > smax) {
+                    smax = srs;
+                }
+                if ((sri < sbe) && ((sri + srs) > sbe)) {
+                    smax = snr + 1;
+                }
+                sci += 1;
+            }
+            sri += 1;
+        }
+        Tabledata.TdSet(model, grid, Tabledata.TdMaxrs(), smax);
         Tabledata.TdSet(model, grid, Tabledata.TdCs(), Port.CellsLen(cols));
         Tabledata.TdSet(model, grid, Tabledata.TdRs(), Port.CellsLen(rlist));
         Tabledata.TdSet(model, grid, Tabledata.TdNcols(), Port.CellsLen(cols));

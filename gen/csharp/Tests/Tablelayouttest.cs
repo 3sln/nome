@@ -268,4 +268,88 @@ public static class Tablelayouttest {
         Port.AssertEq(Tableedges.TeObjects(boxes, model, 0, objects), 6, "another grid cannot contribute an edge");
         Port.AssertEq(Port.CellsAt(objects, 5), 5, "original source order survives collection");
     }
+    internal static int TtTallFixture(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, int n) {
+        TtBox(boxes, Display.ItTable(), 0, n);
+        int i = 0;
+        while (i < n) {
+            TtBox(boxes, Display.ItTableRow(), n + (i * 2), 2);
+            i += 1;
+        }
+        i = 0;
+        while (i < (n * 2)) {
+            TtBox(boxes, Display.ItTableCell(), 0, 0);
+            i += 1;
+        }
+        i = 1;
+        while (i < (n + 1)) {
+            Port.CellsPush(kids, i);
+            i += 1;
+        }
+        i = 0;
+        while (i < (n * 2)) {
+            Port.CellsPush(kids, (n + 1) + i);
+            i += 1;
+        }
+        i = 0;
+        while (i < (1 + (n * 3))) {
+            int w = Sizing.SzAuto();
+            int h = Sizing.SzAuto();
+            if (i == 0) {
+                w = 19200;
+            }
+            if (i > n) {
+                w = 6400;
+                h = 1280;
+            }
+            Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, h, w);
+            Adjoin.AfPush(facts, 1, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0);
+            i += 1;
+        }
+        Tablelayout.TlPrepare(boxes, kids, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.TextBlob(""), Port.NewCells(), Port.NewCells(), Port.NewCells(), 1024, 38400, 48640, facts, model);
+        Tablelayout.TlWidths(boxes, kids, facts, Port.NewCells(), 0, 19200, 0, model);
+        return 0;
+    }
+    internal static int TtTallPage(int n, int from, int room, int want) {
+        // One page of an `n`-row table resumed at row `from` against `room`:
+        // `want` 0 answers the fragments pushed, 1 how many rows it holds;
+        // 2 and 3 the same of a MEASURE (no room) capped at `room` (D1064).
+        Port.Cells boxes = Port.NewCells();
+        Port.Cells kids = Port.NewCells();
+        Port.Cells facts = Port.NewCells();
+        Port.Cells model = Port.NewCells();
+        Port.Cells frags = Port.NewCells();
+        Port.Cells tokens = Port.NewCells();
+        int b = 0;
+        int lroom = room;
+        int lupto = -1;
+        if (want >= 2) {
+            lroom = Lu.LuNone();
+            lupto = Blocklayout.BlCapUpto(room);
+        }
+        TtTallFixture(boxes, kids, facts, model, n);
+        Port.CellsPush(tokens, from);
+        b = 1;
+        while (b < (1 + (n * 3))) {
+            Port.CellsPush(tokens, -1);
+            b += 1;
+        }
+        Port.CellsPush(tokens, room);
+        int f = Blocklayout.BlLayout(frags, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), boxes, kids, facts, Port.NewCells(), model, Port.NewCells(), Port.NewCells(), Port.NewCells(), tokens, Port.NewCells(), Port.NewCells(), 0, 19200, lroom, lupto, Breaks.BkTypePage(), 0, 0);
+        if (want == 1) {
+            return Fragment.FrAt(frags, f, Fragment.FfBreak()) - from;
+        }
+        if (want == 3) {
+            return Fragment.FrAt(frags, f, Fragment.FfBreak());
+        }
+        return Port.CellsLen(frags);
+    }
+    [Xunit.Fact]
+    public static void TestATableFragmentLaysOutItsWindowNotTheWholeTable() {
+        int room = 5 * 1280;
+        Port.AssertEq(TtTallPage(400, 40, room, 1), TtTallPage(40, 30, room, 1), "five 20px rows fill a 100px page wherever the table resumes");
+        Port.AssertEq(TtTallPage(40, 30, room, 1), 5, "five 20px rows fill 100px, the sixth starting the next page");
+        Port.AssertEq(TtTallPage(400, 40, room, 0), TtTallPage(40, 30, room, 0), "a page of a 400-row table pushes the fragments one of a 40-row table does");
+        Port.AssertEq(TtTallPage(400, 40, room, 3), Blocklayout.BlCutMark(), "a measure of the rest of the table handed a cap is cut past it");
+        Port.AssertEq(TtTallPage(400, 40, room, 2), TtTallPage(40, 30, room, 2), "and measures no more of a 400-row table than of a 40-row one");
+    }
 }

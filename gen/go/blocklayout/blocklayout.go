@@ -12941,7 +12941,28 @@ func BlKidCap(facts *port.Cells, kid int32, base int32, content int32) int32 {
 	return c
 }
 
-func blKidCapIn(boxes *port.Cells, facts *port.Cells, model *port.Cells, tokens *port.Cells, box int32, kid int32, k int32, resumed int32, base int32, content int32) int32 {
+func blTableCapped(boxes *port.Cells, kids *port.Cells, model *port.Cells, kid int32) int32 {
+	// D1610: 1 for a table box, or the wrapper box holding one.
+	if boxtree.BxAt(boxes, kid, boxtree.BfInner()) == display.ItTable() {
+		if tabledata.TdBase(model, kid) >= 0 {
+			return 1
+		}
+	}
+	var n int32 = boxtree.BxAt(boxes, kid, boxtree.BfCount())
+	var k int32 = 0
+	for k < n {
+		var c int32 = boxtree.BxKid(boxes, kids, kid, k)
+		if boxtree.BxAt(boxes, c, boxtree.BfInner()) == display.ItTable() {
+			if tabledata.TdAt(model, c, tabledata.TdWrapper()) == kid {
+				return 1
+			}
+		}
+		k += 1
+	}
+	return 0
+}
+
+func blKidCapIn(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, tokens *port.Cells, box int32, kid int32, k int32, resumed int32, base int32, content int32) int32 {
 	// `bl-kid-cap`, and a GRID's too (D1431), although it establishes a
 	// formatting context: what the walk reads of a formatting context's
 	// measure past the cap -- its inline size for the floats beside it
@@ -12954,8 +12975,12 @@ func blKidCapIn(boxes *port.Cells, facts *port.Cells, model *port.Cells, tokens 
 	// (`bl-col-cut`) has the whole one's inline size and start margin,
 	// and `bl-col-bounds` takes the cap only where its items' sum is a
 	// lower bound of its height.
+	// D1610: AND A TABLE'S, and its wrapper's (the anonymous box that
+	// holds it and its captions): its cut measure (`bl-table`) has the
+	// whole one's inline size and margins too, and it takes the cap only
+	// where its rows' least heights are a lower bound of its height.
 	if adjoin.AfAt(facts, kid, adjoin.AfBfc()) == 1 {
-		if (boxtree.BxAt(boxes, kid, boxtree.BfInner()) == display.ItGrid()) || ((boxtree.BxAt(boxes, kid, boxtree.BfInner()) == display.ItFlex()) && (BmAt(model, kid, BmFlexDir()) >= 2)) {
+		if ((boxtree.BxAt(boxes, kid, boxtree.BfInner()) == display.ItGrid()) || (blTableCapped(boxes, kids, model, kid) == 1)) || ((boxtree.BxAt(boxes, kid, boxtree.BfInner()) == display.ItFlex()) && (BmAt(model, kid, BmFlexDir()) >= 2)) {
 			if base == lu.LuNone() {
 				return -1
 			}
@@ -13027,6 +13052,81 @@ func blCutKeeps(struts *port.Cells, inner int32, brk *port.Cells, kid int32, roo
 	return 0
 }
 
+func blTrow(rh *port.Cells, r int32) int32 {
+	rhV := rh.V
+	// D1610: where row `r` is in `bl-table`'s per-row arrays (`rh` past
+	// its four map cells). A row outside the window maps past the end:
+	// nothing may read one, and a read that did fails loudly.
+	var h int32 = rhV[0]
+	var lo int32 = rhV[1]
+	var hi int32 = rhV[2]
+	var be int32 = rhV[3]
+	if r < h {
+		return r
+	}
+	if r >= be {
+		return (h + (hi - lo)) + (r - be)
+	}
+	if (r >= lo) && (r < hi) {
+		return h + (r - lo)
+	}
+	return int32(len(rhV)) + r
+}
+
+func blRh(rh *port.Cells, r int32) int32 {
+	rhV := rh.V
+	// BOUND FIRST: Rust refuses `rh` borrowed again inside the read.
+	var at int32 = 4 + blTrow(rh, r)
+	return rhV[at]
+}
+
+func blRhSet(rh *port.Cells, r int32, v int32) int32 {
+	rhV := rh.V
+	var at int32 = 4 + blTrow(rh, r)
+	rhV[at] = v
+	return v
+}
+
+func blTableNextRow(rh *port.Cells, r int32) int32 {
+	rhV := rh.V
+	// D1610: the windowed row after `r` (-1: the first).
+	var n int32 = r + 1
+	if (n >= rhV[0]) && (n < rhV[1]) {
+		n = rhV[1]
+	}
+	if (n >= rhV[2]) && (n < rhV[3]) {
+		n = rhV[3]
+	}
+	return n
+}
+
+func blTableBandRows(boxes *port.Cells, kids *port.Cells, model *port.Cells, rp int32, start int32, end0 int32, nr int32) int32 {
+	modelV := model.V
+	// D1610: `bl-table-band-reach` read off the rows' own cells, before
+	// they are measured: the band from `start` that reaches `end0`, every
+	// row a cell starting in it crosses joined in.
+	var end int32 = end0
+	var q int32 = start
+	for (q < end) && (q < nr) {
+		var rb int32 = modelV[rp+q]
+		var nc int32 = boxtree.BxAt(boxes, rb, boxtree.BfCount())
+		var k int32 = 0
+		for k < nc {
+			var cell int32 = boxtree.BxKid(boxes, kids, rb, k)
+			var re int32 = tabledata.TdAt(model, cell, tabledata.TdRow()) + tabledata.TdAt(model, cell, tabledata.TdRs())
+			if re > end {
+				end = re
+			}
+			k += 1
+		}
+		q += 1
+	}
+	if end > nr {
+		end = nr
+	}
+	return end
+}
+
 func blTableRowWidth(isize int32, eis int32, eie int32, sx int32) int32 {
 	// A row's (and a row group's) inline size: the table's border box
 	// less its two edges and its two outer spacings, never below nought.
@@ -13038,11 +13138,10 @@ func blTableRowWidth(isize int32, eis int32, eie int32, sx int32) int32 {
 }
 
 func blTableSpan(rh *port.Cells, r int32, span int32, sy int32) int32 {
-	rhV := rh.V
 	var q int32 = 0
 	var h int32 = sy * (span - 1)
 	for q < span {
-		h += rhV[r+q]
+		h += blRh(rh, r+q)
 		q += 1
 	}
 	return h
@@ -13201,6 +13300,59 @@ func blTableMeasure(frags *port.Cells, links *port.Cells, results *port.Cells, s
 	return blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, cell, cw, lu.LuNone(), -1, breaks.BkTypePage(), mode, dir)
 }
 
+func blTableMeasureRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, rh *port.Cells, rbases *port.Cells, rdesc *port.Cells, cellboxes *port.Cells, cellfrags *port.Cells, rowtops *port.Cells, rowfrags *port.Cells, rowci *port.Cells, rp int32, r int32, from int32, inside int32, mode int32, dir int32) int32 {
+	var rb int32 = port.CellsAt(model, rp+r)
+	var minimum int32 = BmAt(model, rb, BmBlockSize())
+	var q int32 = 0
+	var nc int32 = boxtree.BxAt(boxes, rb, boxtree.BfCount())
+	var base int32 = 0
+	var desc int32 = 0
+	port.CellsPush(rowci, port.CellsLen(cellboxes))
+	if sizing.SzIsAuto(minimum) == 1 {
+		minimum = 0
+	}
+	// D1581: a row this fragment continues does not take its
+	// `height` again: what is left of it is `bl-table-own`'s.
+	if (inside == 1) && (r == from) {
+		minimum = 0
+	}
+	for q < nc {
+		var cell int32 = boxtree.BxKid(boxes, kids, rb, q)
+		var cw int32 = BmAt(model, cell, BmGridW())
+		var f int32 = blTableMeasure(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, cell, cw, from, inside, mode, dir)
+		var h int32 = fragment.FrAt(frags, f, fragment.FfBlockSize())
+		var baseline int32 = fragment.FrAt(frags, f, fragment.FfBaselineFirst())
+		port.CellsPush(cellboxes, cell)
+		port.CellsPush(cellfrags, f)
+		if tabledata.TdAt(model, cell, tabledata.TdRs()) == 1 {
+			if h > minimum {
+				minimum = h
+			}
+			if tabledata.TdAt(model, cell, tabledata.TdAlign()) == 0 {
+				if fragment.FrHasBaseline(baseline) == 0 {
+					baseline = h - blCellEndEdge(model, facts, cell, mode, dir)
+				}
+				if baseline > base {
+					base = baseline
+				}
+				if (h - baseline) > desc {
+					desc = h - baseline
+				}
+			}
+		}
+		q += 1
+	}
+	if (base + desc) > minimum {
+		minimum = base + desc
+	}
+	port.CellsPush(rh, minimum)
+	port.CellsPush(rbases, base)
+	port.CellsPush(rdesc, desc)
+	port.CellsPush(rowtops, 0)
+	port.CellsPush(rowfrags, -1)
+	return minimum
+}
+
 func blTableSave(from *port.Cells, to *port.Cells) int32 {
 	fromV := from.V
 	port.CellsDrop(to, 0)
@@ -13229,7 +13381,6 @@ func blTableCut(ans int32, bend int32) int32 {
 }
 
 func blTableRoomRow(rh *port.Cells, from int32, bend int32, hmax int32, sy int32) int32 {
-	rhV := rh.V
 	// The row of rows `from` to `bend` (exclusive) the room `hmax` ends
 	// in, as `bl-table-band-split` finds it.
 	var rc int32 = from
@@ -13238,7 +13389,7 @@ func blTableRoomRow(rh *port.Cells, from int32, bend int32, hmax int32, sy int32
 	for going == 1 {
 		going = 0
 		if (rc + 1) < bend {
-			var nt int32 = t + (rhV[rc] + sy)
+			var nt int32 = t + (blRh(rh, rc) + sy)
 			if nt < hmax {
 				t = nt
 				rc += 1
@@ -13277,7 +13428,6 @@ func blTableRowOff(rh *port.Cells, from int32, r int32, sy int32) int32 {
 func blTableBandSplit(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, cellboxes *port.Cells, cellfrags *port.Cells, rh *port.Cells, from int32, bend int32, hmax int32, sy int32, inside int32, mode int32, dir int32) int32 {
 	cellboxesV := cellboxes.V
 	cellfragsV := cellfrags.V
-	rhV := rh.V
 	// Rows `from` to `bend` (exclusive) as one flow each cell: the row
 	// the room `hmax` ends in is the last this fragment has, the rows
 	// wholly below it are left unstarted, and every cell placed in a row
@@ -13295,7 +13445,7 @@ func blTableBandSplit(frags *port.Cells, links *port.Cells, results *port.Cells,
 	for going == 1 {
 		going = 0
 		if (rc + 1) < bend {
-			var nt int32 = t + (rhV[rc] + sy)
+			var nt int32 = t + (blRh(rh, rc) + sy)
 			if nt < hmax {
 				t = nt
 				rc += 1
@@ -13508,7 +13658,6 @@ func blTableRowNatural(lines *port.Cells, heights *port.Cells, facts *port.Cells
 func blTableBreaks(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, cellboxes *port.Cells, cellfrags *port.Cells, rh *port.Cells, from int32, bend int32, hmax int32, sy int32, fcap int32, slack int32, own int32, mode int32, dir int32) int32 {
 	cellboxesV := cellboxes.V
 	cellfragsV := cellfrags.V
-	rhV := rh.V
 	// D1577: whether rows `from` to `bend` (exclusive), a fresh page
 	// holding them, break inside `hmax`: each cell placed in a row up to
 	// the one the room ends in whose measure crosses the room is laid
@@ -13536,7 +13685,7 @@ func blTableBreaks(frags *port.Cells, links *port.Cells, results *port.Cells, st
 	for going == 1 {
 		going = 0
 		if (rc + 1) < bend {
-			var nt int32 = t + (rhV[rc] + sy)
+			var nt int32 = t + (blRh(rh, rc) + sy)
 			if nt < hmax {
 				t = nt
 				rc += 1
@@ -13776,6 +13925,15 @@ func blTableWindowOf(boxes *port.Cells, model *port.Cells, cellboxes *port.Cells
 		footer += blTableSpan(rh, nr, footCount, sy) + sy
 	}
 	port.CellsPush(ends, start)
+	// D1610: ONLY THE FIRST FRAGMENT'S ROWS. Both answers below are the
+	// first fragment's, which takes rows until one passes its room or a
+	// forced break starts the next (`fg-fit-to`): the walk stops at the
+	// band that passes the larger of the two rooms, or at a forced break.
+	var lim int32 = room - (header + footer)
+	var acc int32 = 0
+	if ebe > 0 {
+		lim += ebe
+	}
 	for r < nr {
 		var end int32 = blTableBandEnd(model, cellboxes, r, nr)
 		var h int32 = blTableSpan(rh, r, end-r, sy) + sy
@@ -13790,7 +13948,14 @@ func blTableWindowOf(boxes *port.Cells, model *port.Cells, cellboxes *port.Cells
 		port.CellsPush(rows, h)
 		port.CellsPush(rows, forced)
 		port.CellsPush(ends, end)
+		acc += h
 		r = end
+		if acc > lim {
+			r = nr
+		}
+		if forced == 1 {
+			r = nr
+		}
 	}
 	tablepage.TpFragments(rows, header, footer, room, nextRoom, fill)
 	var whole int32 = port.CellsAt(ends, tablepage.TpRows(fill, 0))
@@ -13807,11 +13972,25 @@ func blTableWindowOf(boxes *port.Cells, model *port.Cells, cellboxes *port.Cells
 }
 
 func BlTableWindow(boxes *port.Cells, model *port.Cells, cellboxes *port.Cells, rh *port.Cells, brk *port.Cells, box int32, start int32, nr int32, room int32, nextRoom int32) int32 {
+	rhV := rh.V
 	// How far a fragment of the table that starts at row `start` goes:
 	// its first fragment's answer, the edges as `brk` says.
 	// BOUND FIRST: Rust refuses `brk` twice in one call.
+	// D1610: `rh` here is indexed by row; `bl-table-window-of` reads it
+	// through `bl-trow`'s map, which an identity one makes the same.
 	var sliced int32 = blTableSliced(brk, box)
-	return blTableWindowOf(boxes, model, cellboxes, rh, brk, box, start, nr, room, nextRoom, 1, sliced)
+	var mrh *port.Cells = port.NewCells()
+	var n int32 = int32(len(rhV))
+	var i int32 = 0
+	port.CellsPush(mrh, 0)
+	port.CellsPush(mrh, 0)
+	port.CellsPush(mrh, n)
+	port.CellsPush(mrh, n)
+	for i < n {
+		port.CellsPush(mrh, rhV[i])
+		i += 1
+	}
+	return blTableWindowOf(boxes, model, cellboxes, mrh, brk, box, start, nr, room, nextRoom, 1, sliced)
 }
 
 func blTableVisible(row int32, from int32, stop int32, head int32, bodyEnd int32) int32 {
@@ -13828,7 +14007,6 @@ func blTableVisible(row int32, from int32, stop int32, head int32, bodyEnd int32
 }
 
 func blTableHeight(model *port.Cells, box int32, nr int32, sy int32, rh *port.Cells) int32 {
-	rhV := rh.V
 	// 17.5.3 leaves extra-height distribution unspecified; equal shares
 	// and start-side remainders preserve every row's minimum (D1129).
 	var want int32 = BmAt(model, box, BmBlockSize())
@@ -13845,12 +14023,12 @@ func blTableHeight(model *port.Cells, box int32, nr int32, sy int32, rh *port.Ce
 		var rest int32 = extra - (share * nr)
 		var r int32 = 0
 		for r < nr {
-			var had int32 = rhV[r]
+			var had int32 = blRh(rh, r)
 			var add int32 = share
 			if r < rest {
 				add += 1
 			}
-			rhV[r] = (had + add)
+			blRhSet(rh, r, had+add)
 			r += 1
 		}
 	}
@@ -13932,7 +14110,7 @@ func blTableForcedRow(boxes *port.Cells, kids *port.Cells, facts *port.Cells, br
 	return best
 }
 
-func blTable(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, room int32, kind int32, mode int32, dir int32) int32 {
+func blTable(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, room int32, upto int32, kind int32, mode int32, dir int32) int32 {
 	var nr int32 = tabledata.TdAt(model, box, tabledata.TdNrows())
 	var rp int32 = tabledata.TdAt(model, box, tabledata.TdRows())
 	var sy int32 = tabledata.TdAt(model, box, tabledata.TdSy())
@@ -13950,6 +14128,7 @@ func blTable(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 	var cellfrags *port.Cells = port.NewCells()
 	var rowfrags *port.Cells = port.NewCells()
 	var rowtops *port.Cells = port.NewCells()
+	var rowci *port.Cells = port.NewCells()
 	var headCount int32 = tabledata.TdAt(model, box, tabledata.TdHead())
 	var bodyEnd int32 = nr - tabledata.TdAt(model, box, tabledata.TdFoot())
 	var from int32 = BlResume(tokens, box)
@@ -13972,6 +14151,12 @@ func blTable(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 	var top0 int32 = ebs + sy
 	var trest int32 = 0
 	var tslack int32 = 0
+	var t0F int32 = port.CellsLen(frags)
+	var t0L int32 = port.CellsLen(links)
+	var t0R int32 = port.CellsLen(results)
+	var t0S int32 = port.CellsLen(struts)
+	var t0K int32 = port.CellsLen(kidbuf)
+	var t0T int32 = port.CellsLen(tokens)
 	// D1581: a row breaks in its slack on a page only: in a column a
 	// spanning table was split by the balancing passes (B25's spanner).
 	if kind == breaks.BkTypePage() {
@@ -13994,56 +14179,136 @@ func blTable(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 	if from < headCount {
 		from = headCount
 	}
-	for r < nr {
-		var rb int32 = port.CellsAt(model, rp+r)
-		var minimum int32 = BmAt(model, rb, BmBlockSize())
-		var q int32 = 0
-		var nc int32 = boxtree.BxAt(boxes, rb, boxtree.BfCount())
-		var base int32 = 0
-		var desc int32 = 0
-		if sizing.SzIsAuto(minimum) == 1 {
-			minimum = 0
+	// D1610 (ST1): THE FRAGMENT'S WINDOW OF ROWS, measured in row order:
+	// the header, the rows from where a cell crossing into row `from`
+	// can start (`td-maxrs`), the body rows from `from` band by band
+	// until their heights -- each at least as measured, the first and
+	// a collapsed row at least nought -- pass the room, and one band
+	// more for a row that starts after the window; or a forced break
+	// between bands, and its band. Then the footer. EVERY ROW, as before,
+	// without a room, for a table with a height of its own (its rows
+	// share the rest), and where a cell spans into the footer.
+	// D1610: AND A MEASURE HANDED A CAP (D1064) is CUT once its rows
+	// pass it, as a grid's is (D1431): every page measured the rest of
+	// the table unbounded before laying it out against the room.
+	var wmaxrs int32 = tabledata.TdAt(model, box, tabledata.TdMaxrs())
+	var tcap int32 = blGridCap(model, box, room, upto)
+	var wroom int32 = room
+	var wfull int32 = 0
+	var wlo int32 = headCount
+	var wmr int32 = 0
+	if tcap >= 0 {
+		wroom = tcap
+	}
+	if wroom == lu.LuNone() {
+		wfull = 1
+	}
+	if sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0 {
+		wfull = 1
+	}
+	if (wmaxrs < 1) || (wmaxrs > nr) {
+		wfull = 1
+	}
+	if wfull == 0 {
+		if from >= bodyEnd {
+			wlo = bodyEnd
+		} else if (from - (wmaxrs - 1)) > wlo {
+			wlo = from - (wmaxrs - 1)
 		}
-		// D1581: a row this fragment continues does not take its
-		// `height` again: what is left of it is `bl-table-own`'s.
-		if (inside == 1) && (r == from) {
-			minimum = 0
+	}
+	port.CellsPush(rh, headCount)
+	port.CellsPush(rh, wlo)
+	port.CellsPush(rh, wlo)
+	port.CellsPush(rh, bodyEnd)
+	for wmr < headCount {
+		blTableMeasureRow(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, rh, rbases, rdesc, cellboxes, cellfrags, rowtops, rowfrags, rowci, rp, wmr, from, inside, mode, dir)
+		wmr += 1
+	}
+	wmr = wlo
+	if wfull == 1 {
+		for wmr < bodyEnd {
+			blTableMeasureRow(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, rh, rbases, rdesc, cellboxes, cellfrags, rowtops, rowfrags, rowci, rp, wmr, from, inside, mode, dir)
+			wmr += 1
 		}
-		for q < nc {
-			var cell int32 = boxtree.BxKid(boxes, kids, rb, q)
-			var cw int32 = BmAt(model, cell, BmGridW())
-			var f int32 = blTableMeasure(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, cell, cw, from, inside, mode, dir)
-			var h int32 = fragment.FrAt(frags, f, fragment.FfBlockSize())
-			var baseline int32 = fragment.FrAt(frags, f, fragment.FfBaselineFirst())
-			port.CellsPush(cellboxes, cell)
-			port.CellsPush(cellfrags, f)
-			if tabledata.TdAt(model, cell, tabledata.TdRs()) == 1 {
-				if h > minimum {
-					minimum = h
+	} else {
+		var wacc int32 = 0
+		var wgoing int32 = 1
+		var wlast int32 = 0
+		var wcreach int32 = from + 1
+		for (wmr < from) && (wmr < bodyEnd) {
+			blTableMeasureRow(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, rh, rbases, rdesc, cellboxes, cellfrags, rowtops, rowfrags, rowci, rp, wmr, from, inside, mode, dir)
+			var wcrb int32 = port.CellsAt(model, rp+wmr)
+			var wcnc int32 = boxtree.BxAt(boxes, wcrb, boxtree.BfCount())
+			var wck int32 = 0
+			for wck < wcnc {
+				var wcre int32 = wmr + tabledata.TdAt(model, boxtree.BxKid(boxes, kids, wcrb, wck), tabledata.TdRs())
+				if wcre > wcreach {
+					wcreach = wcre
 				}
-				if tabledata.TdAt(model, cell, tabledata.TdAlign()) == 0 {
-					if fragment.FrHasBaseline(baseline) == 0 {
-						baseline = h - blCellEndEdge(model, facts, cell, mode, dir)
-					}
-					if baseline > base {
-						base = baseline
-					}
-					if (h - baseline) > desc {
-						desc = h - baseline
-					}
-				}
+				wck += 1
 			}
-			q += 1
+			wmr += 1
 		}
-		if (base + desc) > minimum {
-			minimum = base + desc
+		if wmr >= bodyEnd {
+			wgoing = 0
 		}
-		port.CellsPush(rh, minimum)
-		port.CellsPush(rbases, base)
-		port.CellsPush(rdesc, desc)
-		port.CellsPush(rowtops, 0)
-		port.CellsPush(rowfrags, -1)
-		r += 1
+		for wgoing == 1 {
+			var wbend0 int32 = wmr + 1
+			var wforced int32 = 0
+			if wmr == from {
+				wbend0 = wcreach
+			}
+			if wmr > from {
+				var wbefore int32 = port.CellsAt(model, rp+(wmr-1))
+				var wafter int32 = port.CellsAt(model, rp+wmr)
+				wforced = BlForced(brk, box, wbefore, wafter, breaks.BkTypePage())
+			}
+			var wbstop int32 = blTableBandRows(boxes, kids, model, rp, wmr, wbend0, nr)
+			for wmr < wbstop {
+				var wgot int32 = blTableMeasureRow(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, rh, rbases, rdesc, cellboxes, cellfrags, rowtops, rowfrags, rowci, rp, wmr, from, inside, mode, dir)
+				if (wmr != from) && (aspectratio.ArCollapsed(model, port.CellsAt(model, rp+wmr)) == 0) {
+					wacc += wgot
+				}
+				wacc += sy
+				wmr += 1
+			}
+			if wlast == 1 {
+				wgoing = 0
+			}
+			// (a measure, which a room does not break, takes every row
+			// to its cap, forced breaks and all)
+			if (wforced == 1) && (room != lu.LuNone()) {
+				wgoing = 0
+			}
+			if wacc > wroom {
+				wlast = 1
+			}
+			if wmr >= bodyEnd {
+				wgoing = 0
+			}
+		}
+		// D1610: THE CUT MEASURE, its rows past the cap: nothing laid
+		// out in it, `bl-cut-mark` its token, and its height its start
+		// edges and those rows' least heights -- a lower bound of the
+		// whole measure's, past the cap. Its parent lays the table out
+		// again, against the room or in wfull (`bl-cut-keeps`).
+		if (tcap >= 0) && ((wmr < bodyEnd) && (wacc > tcap)) {
+			port.CellsDrop(frags, t0F)
+			port.CellsDrop(links, t0L)
+			port.CellsDrop(results, t0R)
+			port.CellsDrop(struts, t0S)
+			port.CellsDrop(kidbuf, t0K)
+			BlTokUndo(tokens, t0T)
+			var wcutf int32 = blFragment(model, facts, frags, box, isize, top0+wacc, mode, fragment.FlCount(links), 0, fragment.FrNoBaseline(), fragment.FrNoBaseline(), BlCutMark())
+			brSet(results, wcutf, 0, 0, 0)
+			return wcutf
+		}
+	}
+	port.CellsSet(rh, 2, wmr)
+	wmr = bodyEnd
+	for wmr < nr {
+		blTableMeasureRow(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, rh, rbases, rdesc, cellboxes, cellfrags, rowtops, rowfrags, rowci, rp, wmr, from, inside, mode, dir)
+		wmr += 1
 	}
 	// D1350 (B2): A CONTINUATION INSIDE A BAND of spanned rows
 	// (`carry`): cells that start above its first row and span into
@@ -14077,7 +14342,7 @@ func blTable(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 					}
 					ki += 1
 				}
-				port.CellsSet(rh, from, krow)
+				blRhSet(rh, from, krow)
 			}
 		}
 	}
@@ -14086,8 +14351,8 @@ func blTable(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 	if inside == 1 {
 		if from < bodyEnd {
 			var trest0 int32 = blTableOwn(model, tokens, boxes, box, from, from, inside)
-			if trest0 > port.CellsAt(rh, from) {
-				port.CellsSet(rh, from, trest0)
+			if trest0 > blRh(rh, from) {
+				blRhSet(rh, from, trest0)
 			}
 		}
 	}
@@ -14105,12 +14370,12 @@ func blTable(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 			var rest int32 = (need - have) - (share * rs)
 			var j int32 = 0
 			for j < rs {
-				var had int32 = port.CellsAt(rh, start+j)
+				var had int32 = blRh(rh, start+j)
 				var add int32 = share
 				if j < rest {
 					add += 1
 				}
-				port.CellsSet(rh, start+j, had+add)
+				blRhSet(rh, start+j, had+add)
 				j += 1
 			}
 		}
@@ -14119,12 +14384,12 @@ func blTable(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 	// B24: A COLLAPSED ROW IS REMOVED (CSS 2.1 17.5.5): no height,
 	// after its cells have sized the columns and the spans. Its
 	// cells inherit the collapse and paint nothing.
-	var cr int32 = 0
+	var cr int32 = blTableNextRow(rh, -1)
 	for cr < nr {
 		if aspectratio.ArCollapsed(model, port.CellsAt(model, rp+cr)) == 1 {
-			port.CellsSet(rh, cr, 0)
+			blRhSet(rh, cr, 0)
 		}
-		cr += 1
+		cr = blTableNextRow(rh, cr)
 	}
 	blTableHeight(model, box, nr, sy, rh)
 	// B1 (D1296): A ROW NO PAGE HOLDS IS SPLIT, its cells parallel
@@ -14189,9 +14454,9 @@ func blTable(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 							} else {
 								var boff int32 = blTableSpan(rh, from, brc-from, sy) + sy
 								if brc > from {
-									port.CellsSet(rh, brc, bmax-boff)
+									blRhSet(rh, brc, bmax-boff)
 								} else {
-									port.CellsSet(rh, brc, bmax)
+									blRhSet(rh, brc, bmax)
 								}
 								splitstop = 1
 								split = brc
@@ -14215,8 +14480,8 @@ func blTable(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 			if carry == 0 {
 				var tframe int32 = blTableFrameOf(model, brk, box, rh, headCount, bodyEnd, nr, sy, tfirst, 0) + sy
 				var hmax int32 = BlRoomLess(room, tframe)
-				var twants int32 = BlSplitWants(port.CellsAt(rh, from), room, pageRoom, tframe) * (1 - blTableRowMono(model, facts, frags, links, cellboxes, cellfrags, from, hmax, room, pageRoom, pageRoom-tframe))
-				var tfresh int32 = BlSplitFresh(port.CellsAt(rh, from), room, pageRoom, tframe)
+				var twants int32 = BlSplitWants(blRh(rh, from), room, pageRoom, tframe) * (1 - blTableRowMono(model, facts, frags, links, cellboxes, cellfrags, from, hmax, room, pageRoom, pageRoom-tframe))
+				var tfresh int32 = BlSplitFresh(blRh(rh, from), room, pageRoom, tframe)
 				var tgo int32 = inside + twants
 				// D1577: and one a fresh page holds whose cells break here.
 				if tgo == 0 {
@@ -14238,9 +14503,9 @@ func blTable(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 							}
 						}
 						if splitstop == 1 {
-							port.CellsSet(rh, from, hmax)
+							blRhSet(rh, from, hmax)
 						} else {
-							port.CellsSet(rh, from, lu.LuMax(tans/2, tnat))
+							blRhSet(rh, from, lu.LuMax(tans/2, tnat))
 						}
 						split = from
 					}
@@ -14248,9 +14513,12 @@ func blTable(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 			}
 		}
 	}
-	stop = blTableWindowOf(boxes, model, cellboxes, rh, brk, box, from, bodyEnd, room, pageRoom, tfirst, sliced)
+	// D1610: a split row or band ends the window itself; the window,
+	// which its rows' changed heights would mislead, is not asked.
 	if splitstop == 1 {
 		stop = split + 1
+	} else {
+		stop = blTableWindowOf(boxes, model, cellboxes, rh, brk, box, from, bodyEnd, room, pageRoom, tfirst, sliced)
 	}
 	// D1551: A ROW OR BAND OF THE WINDOW WHOSE CELL HOLDS A FORCED
 	// BREAK inside it is split there, the rows after it the next
@@ -14268,9 +14536,9 @@ func blTable(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 						var fans int32 = blTableSplit(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, cellboxes, cellfrags, tfr, fmax, 0, mode, dir)
 						splitstop = fans % 2
 						if splitstop == 1 {
-							port.CellsSet(rh, tfr, fmax)
+							blRhSet(rh, tfr, fmax)
 						} else {
-							port.CellsSet(rh, tfr, fans/2)
+							blRhSet(rh, tfr, fans/2)
 						}
 						split = tfr
 						stop = tfr + 1
@@ -14284,9 +14552,9 @@ func blTable(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 						} else {
 							var foff2 int32 = blTableSpan(rh, tfr, frc-tfr, sy) + sy
 							if frc > tfr {
-								port.CellsSet(rh, frc, fmax-foff2)
+								blRhSet(rh, frc, fmax-foff2)
 							} else {
-								port.CellsSet(rh, frc, fmax)
+								blRhSet(rh, frc, fmax)
 							}
 							splitstop = 1
 							split = frc
@@ -14370,9 +14638,9 @@ func blTable(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 											trest = lnat - hmax2
 										}
 										if splitstop == 1 {
-											port.CellsSet(rh, stop, hmax2)
+											blRhSet(rh, stop, hmax2)
 										} else {
-											port.CellsSet(rh, stop, lu.LuMax(tans2/2, lnat))
+											blRhSet(rh, stop, lu.LuMax(tans2/2, lnat))
 										}
 										split = stop
 										stop += 1
@@ -14386,9 +14654,9 @@ func blTable(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 										} else {
 											var toff3 int32 = blTableSpan(rh, stop, trc-stop, sy) + sy
 											if trc > stop {
-												port.CellsSet(rh, trc, hmax2-toff3)
+												blRhSet(rh, trc, hmax2-toff3)
 											} else {
-												port.CellsSet(rh, trc, hmax2)
+												blRhSet(rh, trc, hmax2)
 											}
 											splitstop = 1
 											split = trc
@@ -14405,16 +14673,23 @@ func blTable(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 			}
 		}
 	}
-	r = 0
+	// D1610: a row's own cells are the run `rowci` starts; the first
+	// row's may also be carried from above, so it looks at every cell
+	// before its own, in the same order.
+	r = blTableNextRow(rh, -1)
 	for r < nr {
 		if blTableVisible(r, from, stop, headCount, bodyEnd) == 1 {
 			var rb int32 = port.CellsAt(model, rp+r)
-			var rheight int32 = port.CellsAt(rh, r)
+			var rheight int32 = blRh(rh, r)
 			var mark int32 = port.CellsLen(kidbuf)
 			var ncell int32 = 0
-			var ci int32 = 0
-			var cn int32 = port.CellsLen(cellboxes)
-			port.CellsSet(rowtops, r, cursor)
+			var cstart int32 = port.CellsAt(rowci, blTrow(rh, r))
+			var cn int32 = cstart + boxtree.BxAt(boxes, rb, boxtree.BfCount())
+			var ci int32 = cstart
+			if r == from {
+				ci = 0
+			}
+			port.CellsSet(rowtops, blTrow(rh, r), cursor)
 			for ci < cn {
 				var cell int32 = port.CellsAt(cellboxes, ci)
 				var f int32 = port.CellsAt(cellfrags, ci)
@@ -14454,7 +14729,7 @@ func blTable(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 						if fragment.FrHasBaseline(baseline) == 0 {
 							baseline = natural - blCellEndEdge(model, facts, cell, mode, dir)
 						}
-						delta = port.CellsAt(rbases, r) - baseline
+						delta = port.CellsAt(rbases, blTrow(rh, r)) - baseline
 					}
 					if delta < 0 {
 						delta = 0
@@ -14503,21 +14778,21 @@ func blTable(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 				ci += 1
 			}
 			var span int32 = blFlush(links, kidbuf, mark, frags, facts, rb, roww)
-			var rf int32 = blFragment(model, facts, frags, rb, roww, rheight, mode, span, ncell, port.CellsAt(rbases, r), port.CellsAt(rbases, r), fragment.FrComplete())
+			var rf int32 = blFragment(model, facts, frags, rb, roww, rheight, mode, span, ncell, port.CellsAt(rbases, blTrow(rh, r)), port.CellsAt(rbases, blTrow(rh, r)), fragment.FrComplete())
 			brSet(results, rf, 0, 0, 0)
-			port.CellsSet(rowfrags, r, rf)
+			port.CellsSet(rowfrags, blTrow(rh, r), rf)
 			cursor += rheight + sy
 		}
-		r += 1
+		r = blTableNextRow(rh, r)
 	}
 	var gridMark int32 = port.CellsLen(kidbuf)
 	var attached int32 = 0
-	var ri int32 = 0
+	var ri int32 = blTableNextRow(rh, -1)
 	for ri < nr {
 		var rb int32 = port.CellsAt(model, rp+ri)
 		var group int32 = tabledata.TdAt(model, rb, tabledata.TdGroup())
-		var rf int32 = port.CellsAt(rowfrags, ri)
-		var top int32 = port.CellsAt(rowtops, ri)
+		var rf int32 = port.CellsAt(rowfrags, blTrow(rh, ri))
+		var top int32 = port.CellsAt(rowtops, blTrow(rh, ri))
 		if rf >= 0 {
 			if group < 0 {
 				blBuffer(kidbuf, rf, rowx, top)
@@ -14539,8 +14814,8 @@ func blTable(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 				}
 				gh = blTableSpan(rh, ri, ng, sy)
 				for j < ng {
-					var gf int32 = port.CellsAt(rowfrags, ri+j)
-					var gy int32 = port.CellsAt(rowtops, ri+j) - top
+					var gf int32 = port.CellsAt(rowfrags, blTrow(rh, ri+j))
+					var gy int32 = port.CellsAt(rowtops, blTrow(rh, ri+j)) - top
 					fragment.FrAttach(links, gf, 0, gy)
 					j += 1
 				}
@@ -14550,7 +14825,7 @@ func blTable(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 				attached += 1
 			}
 		}
-		ri += 1
+		ri = blTableNextRow(rh, ri)
 	}
 	attached += BlTableColumns(frags, links, results, kidbuf, boxes, kids, model, box, eis, top0, cursor-(top0+sy), mode)
 	var outgoing int32 = fragment.FrComplete()
@@ -15244,7 +15519,7 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 	}
 	if boxtree.BxAt(boxes, box, boxtree.BfInner()) == display.ItTable() {
 		if tabledata.TdBase(model, box) >= 0 {
-			return blTable(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, kind, mode, dir)
+			return blTable(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, upto, kind, mode, dir)
 		}
 	}
 	// A FLEX ROW IS ITS OWN ALGORITHM (D946).
@@ -15468,7 +15743,7 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 					var illegal int32 = 0
 					var qin int32 = blKidInline(model, kid, innerAvail, BlFlip(facts, box, kid))
 					var qtop int32 = BlNotAbove(blTopOf(struts, inner, content, escaping, 0, BlAfterBreak(BlMargin(BmAt(model, kid, BmMarginBlockStart())), resumed, attached, entryForced)), resumed)
-					var kcap int32 = blKidCapIn(boxes, facts, model, tokens, box, kid, k, resumed, capbase, content)
+					var kcap int32 = blKidCapIn(boxes, kids, facts, model, tokens, box, kid, k, resumed, capbase, content)
 					var kidfrag int32 = blKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, innerAvail, lu.LuNone(), BlCapUpto(kcap), kind, mode, dir, qin, qtop)
 					var kstart int32 = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, entryForced)
 					var kend int32 = BrAt(results, kidfrag, BrMarginEnd())

@@ -1,0 +1,30 @@
+// D1610: the Go arm of the curve -- render one file with the nodes and
+// stage-ms limits raised, against the packaged Go module (gen/go + host/go).
+package main
+
+import (
+	"os"
+
+	nomeapi "nome/nome"
+	"nome/wm"
+)
+
+func main() {
+	src, err := os.ReadFile(os.Args[1])
+	if err != nil {
+		panic(err)
+	}
+	cfg := nomeapi.NewConfig()
+	cfg.Limit("nodes", 100000000)
+	cfg.Limit("stage-ms", 100000000)
+	eng, err := nomeapi.New(cfg)
+	if err != nil {
+		panic(err)
+	}
+	pdf, err := eng.Render(string(src), nomeapi.Medium{Inline: 40800, FirstRoom: 52800,
+		NextRoom: 52800, Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()})
+	if err != nil {
+		panic(err)
+	}
+	os.WriteFile(os.Args[2], pdf, 0o644)
+}

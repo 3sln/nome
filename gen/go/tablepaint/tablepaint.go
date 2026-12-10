@@ -253,9 +253,26 @@ func TpPlacementIndex(model *port.Cells, placed *port.Cells, n int32, byBox *por
 	return 0
 }
 
-func tpClips(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.Cells, imgs *port.Cells, placed *port.Cells, frags *port.Cells, model *port.Cells, byBox *port.Cells, byGrid *port.Cells, donor int32, colours *port.Cells) int32 {
+func TpPageIndex(placed *port.Cells, out *port.Cells) int32 {
+	var pages *port.Cells = port.NewCells()
+	var np int32 = round.RdFpCount(placed)
+	var p int32 = 0
+	var top int32 = 0
+	for p < np {
+		var pg int32 = round.RdFpAt(placed, p, round.RdFpPage())
+		port.CellsPush(pages, pg)
+		if pg >= top {
+			top = pg + 1
+		}
+		p += 1
+	}
+	tableindex.TiIndex(pages, top, out)
+	return 0
+}
+
+func tpClips(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.Cells, imgs *port.Cells, placed *port.Cells, frags *port.Cells, model *port.Cells, byBox *port.Cells, byPage *port.Cells, donor int32, colours *port.Cells) int32 {
 	byBoxV := byBox.V
-	byGridV := byGrid.V
+	byPageV := byPage.V
 	var ref int32 = port.CellsLen(colours)
 	var end int32 = tableindex.TiHi(byBox, donor)
 	var member int32 = tableindex.TiLo(byBox, donor)
@@ -268,10 +285,15 @@ func tpClips(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.
 		if round.RdFpAt(placed, p, round.RdFpBox()) == donor {
 			var page int32 = round.RdFpAt(placed, p, round.RdFpPage())
 			var q int32 = 0
-			var inner int32 = tableindex.TiLo(byGrid, grid)
-			var innerEnd int32 = tableindex.TiHi(byGrid, grid)
+			var inner int32 = tableindex.TiLo(byPage, page)
+			var innerEnd int32 = tableindex.TiHi(byPage, page)
+			// D1610: this page's placements of the grid's boxes, in the
+			// order the grid's own list has them.
+			if grid < 0 {
+				innerEnd = inner
+			}
 			for inner < innerEnd {
-				q = byGridV[inner]
+				q = byPageV[inner]
 				var cell int32 = round.RdFpAt(placed, q, round.RdFpBox())
 				var take int32 = 0
 				if (tabledata.TdBase(model, cell) >= 0) && (round.RdFpAt(placed, q, round.RdFpPage()) == page) {
@@ -819,6 +841,7 @@ func TpPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 	var byBox *port.Cells = port.NewCells()
 	var byGrid *port.Cells = port.NewCells()
 	var fragmentModel *port.Cells = port.NewCells()
+	var byPage *port.Cells = port.NewCells()
 	var q int32 = 0
 	b = 0
 	for b < n {
@@ -832,6 +855,7 @@ func TpPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 	tablegrid.TgBuild(boxes, kids, nodes, attrs, text, t, rows, sizes, root, vw, vh, model)
 	tableedges.TeGridIndex(boxes, model, members)
 	TpPlacementIndex(model, placed, n, byBox, byGrid)
+	TpPageIndex(placed, byPage)
 	tpOrder(boxes, model, members, steps)
 	b = 0
 	for b < n {
@@ -936,7 +960,7 @@ func TpPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 				port.CellsSet(borders, (b*dlbuild.BsStride())+(dlbuild.BsRule()*dlbuild.BsSideStride()), -1-ref)
 			}
 			if (kind != display.ItTable()) && (kind != display.ItTableCell()) {
-				tpClips(boxes, kids, nodes, text, imgs, placed, frags, model, byBox, byGrid, b, colours)
+				tpClips(boxes, kids, nodes, text, imgs, placed, frags, model, byBox, byPage, b, colours)
 			}
 			var silence int32 = collapse
 			if (kind != display.ItTable()) && (kind != display.ItTableCell()) {

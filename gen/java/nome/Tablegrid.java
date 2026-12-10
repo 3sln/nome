@@ -273,6 +273,29 @@ final class Tablegrid {
             int footCount = Tabledata.tdAt(model, footer, Tabledata.tdRs());
             Tabledata.tdSet(model, grid, Tabledata.tdFoot(), footCount);
         }
+        // D1610 (ST1): the most rows a cell spans, past the rows where a
+        // cell of a row before the footer spans into it (`td-maxrs`).
+        int snr = Port.cellsLen(rlist);
+        int sbe = snr - Tabledata.tdAt(model, grid, Tabledata.tdFoot());
+        int smax = 0;
+        int sri = 0;
+        while (sri < snr) {
+            int srb = Port.cellsAt(rlist, sri);
+            int snc = Boxtree.bxAt(boxes, srb, Boxtree.bfCount());
+            int sci = 0;
+            while (sci < snc) {
+                int srs = Tabledata.tdAt(model, Boxtree.bxKid(boxes, kids, srb, sci), Tabledata.tdRs());
+                if (srs > smax) {
+                    smax = srs;
+                }
+                if ((sri < sbe) && ((sri + srs) > sbe)) {
+                    smax = snr + 1;
+                }
+                sci += 1;
+            }
+            sri += 1;
+        }
+        Tabledata.tdSet(model, grid, Tabledata.tdMaxrs(), smax);
         Tabledata.tdSet(model, grid, Tabledata.tdCs(), Port.cellsLen(cols));
         Tabledata.tdSet(model, grid, Tabledata.tdRs(), Port.cellsLen(rlist));
         Tabledata.tdSet(model, grid, Tabledata.tdNcols(), Port.cellsLen(cols));

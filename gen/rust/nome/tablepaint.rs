@@ -237,7 +237,23 @@ pub fn tp_placement_index(model: &mut crate::port::Cells, placed: &mut crate::po
     ti_index(grids, n, by_grid);
     return 0;
 }
-pub(crate) fn tp_clips(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, imgs: &mut crate::port::Cells, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, model: &mut crate::port::Cells, by_box: &mut crate::port::Cells, by_grid: &mut crate::port::Cells, donor: i32, mut colours: &mut crate::port::Cells) -> i32 {
+pub fn tp_page_index(placed: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    let pages: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let np: i32 = rd_fp_count(placed);
+    let mut p: i32 = 0;
+    let mut top: i32 = 0;
+    while p < np {
+        let pg: i32 = rd_fp_at(placed, p, rd_fp_page());
+        crate::port::cells_push(pages, pg);
+        if pg >= top {
+            top = pg + 1;
+        }
+        p += 1;
+    }
+    ti_index(pages, top, out);
+    return 0;
+}
+pub(crate) fn tp_clips(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, imgs: &mut crate::port::Cells, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, model: &mut crate::port::Cells, by_box: &mut crate::port::Cells, by_page: &mut crate::port::Cells, donor: i32, mut colours: &mut crate::port::Cells) -> i32 {
     let r#ref: i32 = crate::port::cells_len(colours);
     let end: i32 = ti_hi(by_box, donor);
     let mut member: i32 = ti_lo(by_box, donor);
@@ -250,10 +266,15 @@ pub(crate) fn tp_clips(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
         if rd_fp_at(placed, p, rd_fp_box()) == donor {
             let page: i32 = rd_fp_at(placed, p, rd_fp_page());
             let mut q: i32 = 0;
-            let mut inner: i32 = ti_lo(by_grid, grid);
-            let inner_end: i32 = ti_hi(by_grid, grid);
+            let mut inner: i32 = ti_lo(by_page, page);
+            let mut inner_end: i32 = ti_hi(by_page, page);
+            // D1610: this page's placements of the grid's boxes, in the
+            // order the grid's own list has them.
+            if grid < 0 {
+                inner_end = inner;
+            }
             while inner < inner_end {
-                q = crate::port::cells_at(by_grid, inner);
+                q = crate::port::cells_at(by_page, inner);
                 let cell: i32 = rd_fp_at(placed, q, rd_fp_box());
                 let mut take: i32 = 0;
                 if (td_base(model, cell) >= 0) && (rd_fp_at(placed, q, rd_fp_page()) == page) {
@@ -777,6 +798,7 @@ pub fn tp_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
     let by_box: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let by_grid: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let fragment_model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let by_page: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut q: i32 = 0;
     b = 0;
     while b < n {
@@ -790,6 +812,7 @@ pub fn tp_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
     tg_build(boxes, kids, nodes, attrs, text, t, rows, sizes, root, vw, vh, model);
     te_grid_index(boxes, model, members);
     tp_placement_index(model, placed, n, by_box, by_grid);
+    tp_page_index(placed, by_page);
     tp_order(boxes, model, members, steps);
     b = 0;
     while b < n {
@@ -894,7 +917,7 @@ pub fn tp_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
                 crate::port::cells_set(borders, (b * bs_stride()) + (bs_rule() * bs_side_stride()), -1 - r#ref);
             }
             if (kind != it_table()) && (kind != it_table_cell()) {
-                tp_clips(boxes, kids, nodes, text, imgs, placed, frags, model, by_box, by_grid, b, colours);
+                tp_clips(boxes, kids, nodes, text, imgs, placed, frags, model, by_box, by_page, b, colours);
             }
             let mut silence: i32 = collapse;
             if (kind != it_table()) && (kind != it_table_cell()) {
