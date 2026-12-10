@@ -2193,6 +2193,27 @@ final class Layoutfill {
                 Port.cellsSet(disp, base + 1, Display.itFlowRoot());
             }
         }
+        // D1594: AN IN-FLOW CHILD OF A RUBY CONTAINER, BASE OR ANNOTATION
+        // (or their containers) IS INLINIFIED (css-ruby-1 2.2 step 1,
+        // css-display-3 2.7): a block-level outer type computes to
+        // `inline` and a `flow` inner type to `flow-root`, so a `div` in
+        // an `rb` or `rt` is an inline-block on its line -- it broke the
+        // base's line and pushed what followed below it. A float or an
+        // absolutely positioned child is not in flow and stays as it is.
+        if (Port.cellsAt(disp, base) == Display.otBlock()) {
+            int pa = Dom.nodeAt(nodes, el, Dom.nfParent());
+            if ((pa >= 0) && (((pa * Display.dpSize()) + Display.dpSize()) < (Port.cellsLen(disp) + 1))) {
+                int pin = Port.cellsAt(disp, (pa * Display.dpSize()) + Display.dpInner());
+                if (((Dom.nodeAt(nodes, pa, Dom.nfKind()) == Dom.nkElement()) && (Port.cellsAt(disp, pa * Display.dpSize()) != Display.otNone())) && ((pin == Display.itRuby()) || (Display.itRubyInternal(pin) == 1))) {
+                    if ((Usedtext.utFloats(t, rows, nodes, el) + Usedtext.utOutOfFlow(t, rows, nodes, el)) == 0) {
+                        Port.cellsSet(disp, base, Display.otInline());
+                        if (Port.cellsAt(disp, base + 1) == Display.itFlow()) {
+                            Port.cellsSet(disp, base + 1, Display.itFlowRoot());
+                        }
+                    }
+                }
+            }
+        }
         // A FLOAT OR AN ABSPOS BOX INSIDE INLINE CONTENT IS AN ATOMIC
         // (P3.13 S3, P3.16): CSS 2.1 §9.7 blockifies both, and the box
         // tree keeps them OUTER-INLINE where they are -- the placeholder

@@ -82,6 +82,73 @@ final class Ruby {
         }
         return Usedtext.utLineAlignment(t, rows, nodes, el);
     }
+    public static int rbBaseBlock(Port.Cells boxes, Port.Cells up, int b) {
+        // 1 when box `b` is a ruby column's base block.
+        if (rbInSegment(boxes, up, b) == 0) {
+            return 0;
+        }
+        return 1 - rbAnnotation(boxes, up, b);
+    }
+    public static int rbInBase(Port.Cells boxes, Port.Cells up, int b) {
+        // 1 when box `b` is a ruby column's base block or a non-atomic
+        // inline box (or text) on its line: the boxes whose content
+        // areas make the base container.
+        int at = b;
+        int steps = 0;
+        while (((at >= 0) && (at < Port.cellsLen(up))) && (steps < 64)) {
+            if ((Boxtree.bxAt(boxes, at, Boxtree.bfOuter()) != Display.otInline()) || (Boxtree.bxAt(boxes, at, Boxtree.bfInner()) != Display.itFlow())) {
+                return rbBaseBlock(boxes, up, at);
+            }
+            at = Port.cellsAt(up, at);
+            steps += 1;
+        }
+        return 0;
+    }
+    public static int rbBaseContent(Port.Cells boxes, Port.Cells up, Port.Cells metrics) {
+        // Every box of a ruby base line (`rb-in-base`) gets a line height
+        // of its content area, ascent plus descent, in its metrics row
+        // (`pa-metric-stride` cells a box): the base container is its
+        // bases' content areas. Answers how many rows it rewrote.
+        int n = Boxtree.bxCount(boxes);
+        int any = 0;
+        int done = 0;
+        int b = 0;
+        while (b < n) {
+            if (Boxtree.bxAt(boxes, b, Boxtree.bfInner()) == Display.itRubySegment()) {
+                any = 1;
+            }
+            b += 1;
+        }
+        if (any == 0) {
+            return 0;
+        }
+        b = 0;
+        while (b < n) {
+            int at = b * Para.paMetricStride();
+            if ((at + 2) < Port.cellsLen(metrics)) {
+                if (rbInBase(boxes, up, b) == 1) {
+                    Port.cellsSet(metrics, at + 2, Port.cellsAt(metrics, at) + Port.cellsAt(metrics, at + 1));
+                    done += 1;
+                }
+            }
+            b += 1;
+        }
+        return done;
+    }
+    public static int rbLeadingExtra(int half, int annotations) {
+        // The block margin a ruby column takes on one side: the base
+        // container's half-leading `half` there, less the `annotations`
+        // stacked on that side, never below nought where there are any;
+        // with none, the half-leading itself, negative or not, as any
+        // inline box's.
+        if (annotations <= 0) {
+            return half;
+        }
+        if (half > annotations) {
+            return half - annotations;
+        }
+        return 0;
+    }
     public static int rbSpace(int cp) {
         if ((cp == 32) || ((cp == 160) || (cp == 12288))) {
             return 1;

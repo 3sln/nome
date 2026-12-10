@@ -4627,7 +4627,7 @@ pub(crate) fn rd_el_dir(boxes: &mut crate::port::Cells, wmd: &mut crate::port::C
     }
     return crate::port::cells_at(wmd, (el * 2) + 1);
 }
-pub(crate) fn rd_ib_mode(boxes: &mut crate::port::Cells, wmd: &mut crate::port::Cells, frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, p: i32, r#box: i32, mode: i32) -> i32 {
+pub(crate) fn rd_ib_mode(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, wmd: &mut crate::port::Cells, frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, p: i32, r#box: i32, mode: i32) -> i32 {
     // D1430: the mode an inline-block on placement `p`'s lines is laid
     // out in. css-writing-modes-3 7: a box is laid out in its own writing
     // mode, and every inline-block was laid out in the PAGE's `mode`, so
@@ -4643,8 +4643,11 @@ pub(crate) fn rd_ib_mode(boxes: &mut crate::port::Cells, wmd: &mut crate::port::
     if (r#box < 0) || (r#box >= bx_count(boxes)) {
         return mode;
     }
-    let el: i32 = bx_at(boxes, r#box, bf_el());
+    let mut el: i32 = bx_at(boxes, r#box, bf_el());
     let f: i32 = rd_fp_at(placed, p, rd_fp_frag());
+    if el < 0 {
+        el = ruby_mode_el(boxes, kids, r#box);
+    }
     if (el < 0) || (f < 0) {
         return mode;
     }
@@ -4684,7 +4687,7 @@ pub fn rd_inline_blocks_from(mut frags: &mut crate::port::Cells, mut links: &mut
             while p < n0 {
                 if rd_fp_at(placed, p, rd_fp_box()) == owner {
                     if rd_lw_holds(windows, p, crate::port::cells_at(atomics, at + 3), crate::port::cells_at(atomics, at + 5)) == 1 {
-                        let lmode: i32 = rd_ib_mode(boxes, wmd, frags, placed, p, r#box, mode);
+                        let lmode: i32 = rd_ib_mode(boxes, kids, wmd, frags, placed, p, r#box, mode);
                         let mut ldir: i32 = dir;
                         if lmode != mode {
                             ldir = rd_el_dir(boxes, wmd, r#box, dir);

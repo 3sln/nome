@@ -4256,6 +4256,38 @@ func main() {
         check("D1590 inline-block paint: (control) a relatively positioned child, as before",paints(`<span style="`+yb+`"><div style="height:25px;background:blue;position:relative"></div></span>`),"Y0,0,2560,3200 B0,0,2560,1600")
         check("D1590 inline-block paint: (control) a nested inline-block, as before",paints(`<span style="`+yb+`"><span style="display:inline-block;width:20px;height:25px;background:blue"></span></span>`),"Y0,0,2560,3200 B0,0,1280,1600")
         check("D1590 inline-block paint: (control) a later block's background stays under it",paints(`<span style="`+yb+`"></span><div style="height:60px;margin-top:-60px;background:blue"></div>`),"B0,-640,25600,3840 Y0,0,2560,3200")
+        // D1593 (B25 leftovers (49), css-ruby-1 3.6 and 3.1.2): AN ANNOTATION
+        // IS STACKED ON ITS BASE'S CONTENT AREA and GROWS THE LINE ONLY BY WHAT
+        // EXCEEDS ITS SIDE'S HALF-LEADING. The column stacked its annotation on
+        // the base's whole line box, a half-leading above the glyphs, and the
+        // line grew by the annotation's whole height whatever the leading. 20px
+        // Ahem (ascent 16px), the UA's 10px `rt` at `line-height: 1`; a 10px
+        // blue block after the paragraph shows the line's height. Local
+        // headless Chrome agrees on each but the last (data/d1593/chrome.txt).
+        hr:=`<div style="height:10px;background:blue"></div>`
+        rb:=`X<ruby>X<rt>X</rt></ruby>`
+        check("D1593 ruby line: line-height 2 holds the annotation in its 10px half-leading",orth(`<div style="line-height:2">`+rb+`</div>`+hr),"p0 [0,2560,25600,640]")
+        check("D1593 ruby line: at 30px the line grows by the 5px the annotation passes it",orth(`<div style="line-height:30px">`+rb+`</div>`+hr),"p0 [0,2240,25600,640]")
+        check("D1593 ruby line: (control) at line-height 1 by the whole annotation, as before",orth(`<div>`+rb+`</div>`+hr),"p0 [0,1920,25600,640]")
+        check("D1593 ruby line: each of two lines at 28px grows by 6px",orth(`<div style="line-height:28px">`+rb+`<br>`+rb+`</div>`+hr),"p0 [0,4352,25600,640]")
+        // The annotation block is as wide as its column (20px), its background
+        // with it, as in Chrome.
+        check("D1593 ruby line: the annotation sits on the base's glyphs, not on its leading",orth(`<div style="line-height:2">X<ruby>X<rt style="background:blue">X</rt></ruby></div>`),"p0 [1280,0,1280,640]")
+        check("D1593 ruby line: and the base's glyphs a half-leading down the line, under it",orth(`<div style="line-height:2">X<ruby><rb style="background:blue">X</rb><rt>X</rt></ruby></div>`),"p0 [1280,640,1280,1280]")
+        check("D1593 ruby line: an under annotation hangs from the glyphs' bottom",orth(`<div style="line-height:2">X<ruby style="ruby-position:under">X<rt style="background:blue">X</rt></ruby></div>`+hr),"p0 [1280,1920,1280,640 0,2560,25600,640]")
+        // Its column was laid out in the PAGE's mode (an anonymous box has no
+        // element of its own), the annotation over the base in a vertical-rl
+        // block on a horizontal page; it takes its ruby's (`rb-mode-el`).
+        check("D1593 ruby line: a vertical-rl annotation sits right of the base's glyphs",orth(`<div style="writing-mode:vertical-rl;line-height:2;height:100px">X<ruby>X<rt style="background:blue">X</rt></ruby></div>`),"p0 [1920,1280,640,1280]")
+        check("D1593 ruby line: (kept) a top-aligned box is at the line box's top (CSS 2.1 10.8; Chrome puts it under the annotation)",orth(rb+`<i style="display:inline-block;width:10px;height:10px;background:blue;vertical-align:top"></i>`),"p0 [2560,0,640,640]")
+        // D1594 (css-ruby-1 2.2 step 1, css-display-3 2.7): AN IN-FLOW CHILD OF
+        // A RUBY BOX IS INLINIFIED -- `block` computes to `inline-block`, `flex`
+        // to `inline-flex` -- so it sits on its base's (or annotation's) line,
+        // where it broke the line and went below it. Local headless Chrome's.
+        check("D1594 ruby inlinify: a div in an rb is an inline-block on the base line",orth(`<ruby><rb>X<div style="width:30px;height:10px;background:blue"></div></rb></ruby>`),"p0 [1280,384,1920,640]")
+        check("D1594 ruby inlinify: a flex container in an rb is inline-flex",orth(`<ruby><rb>X<div style="display:flex;width:10px;height:10px;background:blue"></div></rb></ruby>`),"p0 [1280,384,640,640]")
+        check("D1594 ruby inlinify: a div in an rt is an inline-block on the annotation's line",orth(`<ruby>X<rt>X<div style="width:10px;height:5px;background:blue"></div></rt></ruby>`),"p0 [640,192,640,320]")
+        check("D1594 ruby inlinify: (control) a div in an ordinary inline still breaks the line",orth(`X<b><div style="width:10px;height:10px;background:blue"></div></b>`),"p0 [0,1280,640,640]")
     }
     {
         e:=mustNome(nomeapi.New(nomeapi.NewConfig()))
@@ -24495,8 +24527,12 @@ func main() {
     // ideograph is 8000 LU and the first line's baseline 7488 (line-height
     // 125px). The UA sheet sets an annotation at 50% (62.5px: 4000 LU an
     // ideograph) with line-height 1, so an annotation line is 4000 LU tall,
-    // its baseline at 3744, and a line with ruby over it 4000 LU taller: the
-    // base line's baseline at 4000 + 7488 = 11488. The subset has no kana
+    // its baseline at 3744; it sits on its base's content area (D1593,
+    // css-ruby-1 3.1.2), whose ascent is 9280 (the 125px line's half-leading
+    // is negative, -1792), so the base line's baseline is at 4000 + 9280 =
+    // 13280 (11488 before, the annotation over the base's line box and
+    // 1792 LU into its glyphs); a line after it keeps its 8000 LU pitch from
+    // that baseline, 21280 (19488). The subset has no kana
     // (.notdef 0, 8000 LU wide), so the annotations are ideographs. A run
     // the text pass draws with an empty ActualText (an annotation) is `T`;
     // runs are separated by ` | `, in paint order, turned runs (vertical)
@@ -24545,59 +24581,59 @@ func main() {
       wide := int32(600 * 64)
       // THE BOX TREE (2.2/2.3): a column per pairing, laid out above its base.
       check("B14 ruby: an annotation sits over its base, centred, on a line grown to hold it",
-        rt(wide, "", "語<ruby>日本<rt>語</rt></ruby>語"), "92@0,11488 | 92@24000,11488 | T 92@14000,3744 | 82@8000,11488 85@16000,11488")
+        rt(wide, "", "語<ruby>日本<rt>語</rt></ruby>語"), "92@0,13280 | 92@24000,13280 | T 92@14000,3744 | 82@8000,13280 85@16000,13280")
       check("B14 ruby: a narrower base is centred under its annotation and the column is the annotation's width",
-        rt(wide, "", "語<ruby>日<rt>語語語語</rt></ruby>語"), "92@0,11488 | 92@24000,11488 | T 92@8000,3744 92@12000,3744 92@16000,3744 92@20000,3744 | 82@12000,11488")
+        rt(wide, "", "語<ruby>日<rt>語語語語</rt></ruby>語"), "92@0,13280 | 92@24000,13280 | T 92@8000,3744 92@12000,3744 92@16000,3744 92@20000,3744 | 82@12000,13280")
       check("B14 ruby: rb and rt pair one to one, a column each (mono ruby)",
-        rt(wide, "", "<ruby><rb>日</rb><rb>本</rb><rt>語</rt><rt>語語語</rt></ruby>"), "T 92@2000,3744 | T 92@8000,3744 92@12000,3744 92@16000,3744 | 82@0,11488 | 85@10000,11488")
+        rt(wide, "", "<ruby><rb>日</rb><rb>本</rb><rt>語</rt><rt>語語語</rt></ruby>"), "T 92@2000,3744 | T 92@8000,3744 92@12000,3744 92@16000,3744 | 82@0,13280 | 85@10000,13280")
       check("B14 ruby: a base and its rt, twice, are two columns",
-        rt(wide, "", "<ruby>日<rt>語</rt>本<rt>語語語</rt></ruby>"), "T 92@2000,3744 | T 92@8000,3744 92@12000,3744 92@16000,3744 | 82@0,11488 | 85@10000,11488")
+        rt(wide, "", "<ruby>日<rt>語</rt>本<rt>語語語</rt></ruby>"), "T 92@2000,3744 | T 92@8000,3744 92@12000,3744 92@16000,3744 | 82@0,13280 | 85@10000,13280")
       check("B14 ruby: rp is not drawn and markup white space between levels is dropped",
-        rt(wide, "", "<ruby>\n  日<rp>(</rp><rt>語</rt><rp>)</rp>\n  本<rp>(</rp><rt>語</rt><rp>)</rp>\n</ruby>"), "T 92@2000,3744 | T 92@10000,3744 | 82@0,11488 | 85@8000,11488")
+        rt(wide, "", "<ruby>\n  日<rp>(</rp><rt>語</rt><rp>)</rp>\n  本<rp>(</rp><rt>語</rt><rp>)</rp>\n</ruby>"), "T 92@2000,3744 | T 92@10000,3744 | 82@0,13280 | 85@8000,13280")
       // ruby-align (4.1): space-around is JIS X 4051's 1:2:1 -- 8000 LU spare
       // over two gaps and two half gaps, a gap 4000.
       check("B14 ruby: space-around spreads a base 1:2:1 under a longer annotation",
-        rt(wide, "", "<ruby>日本<rt>語語語語語語</rt></ruby>"), "T 92@0,3744 92@4000,3744 92@8000,3744 92@12000,3744 92@16000,3744 92@20000,3744 | 82@2000,11488 85@14000,11488")
+        rt(wide, "", "<ruby>日本<rt>語語語語語語</rt></ruby>"), "T 92@0,3744 92@4000,3744 92@8000,3744 92@12000,3744 92@16000,3744 92@20000,3744 | 82@2000,13280 85@14000,13280")
       check("B14 ruby: space-between puts the spare between the base's characters",
-        rt(wide, "ruby{ruby-align:space-between}", "<ruby>日本<rt>語語語語語語</rt></ruby>"), "T 92@0,3744 92@4000,3744 92@8000,3744 92@12000,3744 92@16000,3744 92@20000,3744 | 82@0,11488 85@16000,11488")
+        rt(wide, "ruby{ruby-align:space-between}", "<ruby>日本<rt>語語語語語語</rt></ruby>"), "T 92@0,3744 92@4000,3744 92@8000,3744 92@12000,3744 92@16000,3744 92@20000,3744 | 82@0,13280 85@16000,13280")
       check("B14 ruby: center centres the base",
-        rt(wide, "ruby{ruby-align:center}", "<ruby>日本<rt>語語語語語語</rt></ruby>"), "T 92@0,3744 92@4000,3744 92@8000,3744 92@12000,3744 92@16000,3744 92@20000,3744 | 82@4000,11488 85@12000,11488")
+        rt(wide, "ruby{ruby-align:center}", "<ruby>日本<rt>語語語語語語</rt></ruby>"), "T 92@0,3744 92@4000,3744 92@8000,3744 92@12000,3744 92@16000,3744 92@20000,3744 | 82@4000,13280 85@12000,13280")
       check("B14 ruby: start sets the base at the column's start",
-        rt(wide, "ruby{ruby-align:start}", "<ruby>日本<rt>語語語語語語</rt></ruby>"), "T 92@0,3744 92@4000,3744 92@8000,3744 92@12000,3744 92@16000,3744 92@20000,3744 | 82@0,11488 85@8000,11488")
+        rt(wide, "ruby{ruby-align:start}", "<ruby>日本<rt>語語語語語語</rt></ruby>"), "T 92@0,3744 92@4000,3744 92@8000,3744 92@12000,3744 92@16000,3744 92@20000,3744 | 82@0,13280 85@8000,13280")
       check("B14 ruby: space-around spreads a shorter annotation over its base too",
-        rt(wide, "", "<ruby>日本語<rt>語語</rt></ruby>"), "T 92@4000,3744 92@16000,3744 | 82@0,11488 85@8000,11488 92@16000,11488")
+        rt(wide, "", "<ruby>日本語<rt>語語</rt></ruby>"), "T 92@4000,3744 92@16000,3744 | 82@0,13280 85@8000,13280 92@16000,13280")
       // ruby-position (3.1).
       check("B14 ruby: under puts the annotation below and the base stays on the line's baseline",
-        rt(wide, "rt{ruby-position:under}", "語<ruby>日<rt>語語語語</rt></ruby>語"), "92@0,7488 | 92@24000,7488 | T 92@8000,11744 92@12000,11744 92@16000,11744 92@20000,11744 | 82@12000,7488")
+        rt(wide, "rt{ruby-position:under}", "語<ruby>日<rt>語語語語</rt></ruby>語"), "92@0,7488 | 92@24000,7488 | T 92@8000,13536 92@12000,13536 92@16000,13536 92@20000,13536 | 82@12000,7488")
       check("B14 ruby: alternate sets a second level (an rtc) under",
-        rt(wide, "", "<ruby>日本<rt>語</rt><rtc>語語語</rtc></ruby>"), "T 92@6000,3744 | T 92@666,15744 92@6000,15744 92@11333,15744 | 82@0,11488 85@8000,11488")
+        rt(wide, "", "<ruby>日本<rt>語</rt><rtc>語語語</rtc></ruby>"), "T 92@6000,3744 | T 92@666,19328 92@6000,19328 92@11333,19328 | 82@0,13280 85@8000,13280")
       // 3.5: no break inside a column, and around it the base's rules (ID).
       check("B14 ruby: a closing bracket after a column is not separated from it",
-        rt(24000, "", "語語<ruby>日<rt>語</rt></ruby>」"), "92@0,7488 92@8000,7488 | 38@8000,19488 | T 92@2000,11744 | 82@0,19488")
+        rt(24000, "", "語語<ruby>日<rt>語</rt></ruby>」"), "92@0,7488 92@8000,7488 | 38@8000,21280 | T 92@2000,11744 | 82@0,21280")
       check("B14 ruby: an iteration mark (NS) after a column goes to the next line with it",
-        rt(24000, "", "語語<ruby>日<rt>語</rt></ruby>々"), "92@0,7488 92@8000,7488 | 0@8000,19488 | T 92@2000,11744 | 82@0,19488")
+        rt(24000, "", "語語<ruby>日<rt>語</rt></ruby>々"), "92@0,7488 92@8000,7488 | 0@8000,21280 | T 92@2000,11744 | 82@0,21280")
       // D1371's loss: a per-element `word-break`/`line-break` makes
       // `cb-index-ws` rewrite the line index, which took the column's ID
       // tailoring away (U+FFFC's CB then broke before the NS).
       check("B14 ruby: the iteration mark stays with the column where an element sets its own word-break",
-        rt(24000, "", "<span style=\"word-break:break-all\">語</span>語<ruby>日<rt>語</rt></ruby>々"), "92@0,7488 | 92@8000,7488 | 0@8000,19488 | T 92@2000,11744 | 82@0,19488")
+        rt(24000, "", "<span style=\"word-break:break-all\">語</span>語<ruby>日<rt>語</rt></ruby>々"), "92@0,7488 | 92@8000,7488 | 0@8000,21280 | T 92@2000,11744 | 82@0,21280")
       check("B14 ruby: a column's min-content contribution is its full width (a float shrinks to it)",
-        rt(7680, "", "<div style=\"float:left;text-align:right\">語<br><ruby>日本<rt>語</rt></ruby></div>"), "92@8000,7488 | T 92@6000,11744 | 82@0,19488 85@8000,19488")
+        rt(7680, "", "<div style=\"float:left;text-align:right\">語<br><ruby>日本<rt>語</rt></ruby></div>"), "92@8000,7488 | T 92@6000,11744 | 82@0,21280 85@8000,21280")
       check("B14 ruby: a group base does not break even where the line is narrower",
-        rt(7680, "", "語<ruby>日本<rt>語語語</rt></ruby>"), "92@0,7488 | T 92@666,11744 92@6000,11744 92@11333,11744 | 82@0,19488 85@8000,19488")
+        rt(7680, "", "語<ruby>日本<rt>語語語</rt></ruby>"), "92@0,7488 | T 92@666,11744 92@6000,11744 92@11333,11744 | 82@0,21280 85@8000,21280")
       // ruby-overhang (4.3): onto kana, by half the excess and at most half
       // the annotation's 4000 LU: 2000 either side of a 16000 column.
       check("B14 ruby: auto overhangs adjacent kana by half the annotation's size",
-        rt(wide, "", "あ<ruby>日<rt>語語語語</rt></ruby>あ"), "0@0,11488 | 0@20000,11488 | T 92@6000,3744 92@10000,3744 92@14000,3744 92@18000,3744 | 82@10000,11488")
+        rt(wide, "", "あ<ruby>日<rt>語語語語</rt></ruby>あ"), "0@0,13280 | 0@20000,13280 | T 92@6000,3744 92@10000,3744 92@14000,3744 92@18000,3744 | 82@10000,13280")
       check("B14 ruby: auto never overhangs an ideograph",
-        rt(wide, "", "語<ruby>日<rt>語語語語</rt></ruby>語"), "92@0,11488 | 92@24000,11488 | T 92@8000,3744 92@12000,3744 92@16000,3744 92@20000,3744 | 82@12000,11488")
+        rt(wide, "", "語<ruby>日<rt>語語語語</rt></ruby>語"), "92@0,13280 | 92@24000,13280 | T 92@8000,3744 92@12000,3744 92@16000,3744 92@20000,3744 | 82@12000,13280")
       check("B14 ruby: spaces overhangs nothing but white space",
-        rt(wide, "ruby{ruby-overhang:spaces}", "あ<ruby>日<rt>語語語語</rt></ruby>あ"), "0@0,11488 | 0@24000,11488 | T 92@8000,3744 92@12000,3744 92@16000,3744 92@20000,3744 | 82@12000,11488")
+        rt(wide, "ruby{ruby-overhang:spaces}", "あ<ruby>日<rt>語語語語</rt></ruby>あ"), "0@0,13280 | 0@24000,13280 | T 92@8000,3744 92@12000,3744 92@16000,3744 92@20000,3744 | 82@12000,13280")
       // VERTICAL (vertical-rl): the column's over side is block-start, the
       // right; the column sits in its line where its base belongs.
       vm := nomeapi.Medium{Inline: 4000 * 64, FirstRoom: wide, NextRoom: wide, Mode: wm.WmVerticalRl(), Dir: wm.WmLtr()}
       check("B14 ruby: in vertical-rl the annotation is set to the right of its base",
-        rtape(vm, rdoc("", "ja", "語<ruby>日本<rt>語語語</rt></ruby>語")), "92r@26912,0 | 92r@26912,24000 | T 92r@34656,8666 92r@34656,14000 92r@34656,19333 | 82r@26912,8000 85r@26912,16000")
+        rtape(vm, rdoc("", "ja", "語<ruby>日本<rt>語語語</rt></ruby>語")), "92r@25120,0 | 92r@25120,24000 | T 92r@34656,8666 92r@34656,14000 92r@34656,19333 | 82r@25120,8000 85r@25120,16000")
       check("B14 ruby: an inline-block in vertical text sits in its line, not past it",
         rtape(vm, rdoc("", "ja", "語<span style=\"display:inline-block\">日本</span>語")), "92r@30912,0 | 82r@30912,8000 85r@30912,16000 | 92r@30912,24000")
       // EXTRACTION: an annotation's glyphs carry an empty ActualText, so the
@@ -24706,8 +24742,10 @@ func main() {
         et("body{text-emphasis-style:filled;line-height:400px}", "ja", "語"), "113@0,16288 | T s4000 45@2000,5856")
       check("B14 emphasis: only an emphasized element's text is marked",
         et("b{text-emphasis-style:filled}", "ja", "語<b>語</b>語"), "113@0,15072 | 113@8000,15072 | T s4000 45@10000,4640 | 113@16000,15072")
+      // D1593: the base's glyphs sit under the annotation's 4000, its ascent
+      // 9280 down (13280, not the 125px line's 7488: 11488), its marks with it.
       check("B14 emphasis: an annotation is not marked (the UA sheet's rt none)",
-        et("body{text-emphasis-style:filled;text-emphasis-position:under}", "ja", "<ruby>日<rt>語</rt></ruby>"), "T s4000 113@2000,3744 | 103@0,11488 | T s4000 45@2000,18432")
+        et("body{text-emphasis-style:filled;text-emphasis-position:under}", "ja", "<ruby>日<rt>語</rt></ruby>"), "T s4000 113@2000,3744 | 103@0,13280 | T s4000 45@2000,20224")
       check("B14 emphasis: a justified line's mark stays centred on its character",
         etape(nomeapi.Medium{Inline: 300 * 64, FirstRoom: 2000 * 64, NextRoom: 2000 * 64}, edoc("body{text-emphasis-style:filled;text-align:justify;text-align-last:justify}", "ja", "語語")), "113@0,15072 113@11200,15072 | T s4000 45@2000,4640 45@13200,4640")
       // VERTICAL (3.3): right is the over side; the mark stands upright.

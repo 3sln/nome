@@ -2302,6 +2302,27 @@ func loDisplayOne(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []by
 			dispV[base+1] = display.ItFlowRoot()
 		}
 	}
+	// D1594: AN IN-FLOW CHILD OF A RUBY CONTAINER, BASE OR ANNOTATION
+	// (or their containers) IS INLINIFIED (css-ruby-1 2.2 step 1,
+	// css-display-3 2.7): a block-level outer type computes to
+	// `inline` and a `flow` inner type to `flow-root`, so a `div` in
+	// an `rb` or `rt` is an inline-block on its line -- it broke the
+	// base's line and pushed what followed below it. A float or an
+	// absolutely positioned child is not in flow and stays as it is.
+	if dispV[base] == display.OtBlock() {
+		var pa int32 = dom.NodeAt(nodes, el, dom.NfParent())
+		if (pa >= 0) && (((pa * display.DpSize()) + display.DpSize()) < (int32(len(dispV)) + 1)) {
+			var pin int32 = dispV[(pa*display.DpSize())+display.DpInner()]
+			if ((dom.NodeAt(nodes, pa, dom.NfKind()) == dom.NkElement()) && (dispV[pa*display.DpSize()] != display.OtNone())) && ((pin == display.ItRuby()) || (display.ItRubyInternal(pin) == 1)) {
+				if (usedtext.UtFloats(t, rows, nodes, el) + usedtext.UtOutOfFlow(t, rows, nodes, el)) == 0 {
+					dispV[base] = display.OtInline()
+					if dispV[base+1] == display.ItFlow() {
+						dispV[base+1] = display.ItFlowRoot()
+					}
+				}
+			}
+		}
+	}
 	// A FLOAT OR AN ABSPOS BOX INSIDE INLINE CONTENT IS AN ATOMIC
 	// (P3.13 S3, P3.16): CSS 2.1 §9.7 blockifies both, and the box
 	// tree keeps them OUTER-INLINE where they are -- the placeholder

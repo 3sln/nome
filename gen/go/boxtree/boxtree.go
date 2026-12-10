@@ -544,6 +544,36 @@ func RubyUnder(code int32, level int32) int32 {
 	return 0
 }
 
+func RubyModeEl(boxes *port.Cells, kids *port.Cells, b int32) int32 {
+	// The element whose writing mode ruby column `b` (anonymous) is
+	// laid out in: its first child's or grandchild's (an annotation
+	// or a base), whose mode is the ruby's -- or -1. D1593: the
+	// column was laid out in the page's mode, so in a `vertical-rl`
+	// block on a horizontal page its annotation went over its base.
+	if BxAt(boxes, b, BfInner()) != display.ItRubySegment() {
+		return -1
+	}
+	var n int32 = BxAt(boxes, b, BfCount())
+	var k int32 = 0
+	for k < n {
+		var c int32 = BxKid(boxes, kids, b, k)
+		if BxAt(boxes, c, BfEl()) >= 0 {
+			return BxAt(boxes, c, BfEl())
+		}
+		var m int32 = BxAt(boxes, c, BfCount())
+		var j int32 = 0
+		for j < m {
+			var g int32 = BxKid(boxes, kids, c, j)
+			if BxAt(boxes, g, BfEl()) >= 0 {
+				return BxAt(boxes, g, BfEl())
+			}
+			j += 1
+		}
+		k += 1
+	}
+	return -1
+}
+
 func rubyBlockOf(boxes *port.Cells, kids *port.Cells, units *port.Cells, from int32, n int32, anonInner int32) int32 {
 	unitsV := units.V
 	// The block that holds `n` boxes of `units` from `from` on one

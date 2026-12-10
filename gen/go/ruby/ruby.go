@@ -99,6 +99,79 @@ func RbLineAlignment(t []byte, rows *port.Cells, nodes *port.Cells, boxes *port.
 	return usedtext.UtLineAlignment(t, rows, nodes, el)
 }
 
+func RbBaseBlock(boxes *port.Cells, up *port.Cells, b int32) int32 {
+	// 1 when box `b` is a ruby column's base block.
+	if RbInSegment(boxes, up, b) == 0 {
+		return 0
+	}
+	return 1 - RbAnnotation(boxes, up, b)
+}
+
+func RbInBase(boxes *port.Cells, up *port.Cells, b int32) int32 {
+	upV := up.V
+	// 1 when box `b` is a ruby column's base block or a non-atomic
+	// inline box (or text) on its line: the boxes whose content
+	// areas make the base container.
+	var at int32 = b
+	var steps int32 = 0
+	for ((at >= 0) && (at < int32(len(upV)))) && (steps < 64) {
+		if (boxtree.BxAt(boxes, at, boxtree.BfOuter()) != display.OtInline()) || (boxtree.BxAt(boxes, at, boxtree.BfInner()) != display.ItFlow()) {
+			return RbBaseBlock(boxes, up, at)
+		}
+		at = upV[at]
+		steps += 1
+	}
+	return 0
+}
+
+func RbBaseContent(boxes *port.Cells, up *port.Cells, metrics *port.Cells) int32 {
+	metricsV := metrics.V
+	// Every box of a ruby base line (`rb-in-base`) gets a line height
+	// of its content area, ascent plus descent, in its metrics row
+	// (`pa-metric-stride` cells a box): the base container is its
+	// bases' content areas. Answers how many rows it rewrote.
+	var n int32 = boxtree.BxCount(boxes)
+	var any int32 = 0
+	var done int32 = 0
+	var b int32 = 0
+	for b < n {
+		if boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItRubySegment() {
+			any = 1
+		}
+		b += 1
+	}
+	if any == 0 {
+		return 0
+	}
+	b = 0
+	for b < n {
+		var at int32 = b * para.PaMetricStride()
+		if (at + 2) < int32(len(metricsV)) {
+			if RbInBase(boxes, up, b) == 1 {
+				metricsV[at+2] = (metricsV[at] + metricsV[at+1])
+				done += 1
+			}
+		}
+		b += 1
+	}
+	return done
+}
+
+func RbLeadingExtra(half int32, annotations int32) int32 {
+	// The block margin a ruby column takes on one side: the base
+	// container's half-leading `half` there, less the `annotations`
+	// stacked on that side, never below nought where there are any;
+	// with none, the half-leading itself, negative or not, as any
+	// inline box's.
+	if annotations <= 0 {
+		return half
+	}
+	if half > annotations {
+		return half - annotations
+	}
+	return 0
+}
+
 func RbSpace(cp int32) int32 {
 	if (cp == 32) || ((cp == 160) || (cp == 12288)) {
 		return 1

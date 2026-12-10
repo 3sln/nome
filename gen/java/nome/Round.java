@@ -4597,7 +4597,7 @@ final class Round {
         }
         return Port.cellsAt(wmd, (el * 2) + 1);
     }
-    public static int rdIbMode(Port.Cells boxes, Port.Cells wmd, Port.Cells frags, Port.Cells placed, int p, int box, int mode) {
+    public static int rdIbMode(Port.Cells boxes, Port.Cells kids, Port.Cells wmd, Port.Cells frags, Port.Cells placed, int p, int box, int mode) {
         // D1430: the mode an inline-block on placement `p`'s lines is laid
         // out in. css-writing-modes-3 7: a box is laid out in its own writing
         // mode, and every inline-block was laid out in the PAGE's `mode`, so
@@ -4615,6 +4615,9 @@ final class Round {
         }
         int el = Boxtree.bxAt(boxes, box, Boxtree.bfEl());
         int f = rdFpAt(placed, p, rdFpFrag());
+        if (el < 0) {
+            el = Boxtree.rubyModeEl(boxes, kids, box);
+        }
         if ((el < 0) || (f < 0)) {
             return mode;
         }
@@ -4654,7 +4657,7 @@ final class Round {
                 while (p < n0) {
                     if (rdFpAt(placed, p, rdFpBox()) == owner) {
                         if (rdLwHolds(windows, p, Port.cellsAt(atomics, at + 3), Port.cellsAt(atomics, at + 5)) == 1) {
-                            int lmode = rdIbMode(boxes, wmd, frags, placed, p, box, mode);
+                            int lmode = rdIbMode(boxes, kids, wmd, frags, placed, p, box, mode);
                             int ldir = dir;
                             if (lmode != mode) {
                                 ldir = rdElDir(boxes, wmd, box, dir);

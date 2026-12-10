@@ -4913,7 +4913,7 @@ func rdElDir(boxes *port.Cells, wmd *port.Cells, box int32, dir int32) int32 {
 	return wmdV[(el*2)+1]
 }
 
-func rdIbMode(boxes *port.Cells, wmd *port.Cells, frags *port.Cells, placed *port.Cells, p int32, box int32, mode int32) int32 {
+func rdIbMode(boxes *port.Cells, kids *port.Cells, wmd *port.Cells, frags *port.Cells, placed *port.Cells, p int32, box int32, mode int32) int32 {
 	wmdV := wmd.V
 	// D1430: the mode an inline-block on placement `p`'s lines is laid
 	// out in. css-writing-modes-3 7: a box is laid out in its own writing
@@ -4932,6 +4932,9 @@ func rdIbMode(boxes *port.Cells, wmd *port.Cells, frags *port.Cells, placed *por
 	}
 	var el int32 = boxtree.BxAt(boxes, box, boxtree.BfEl())
 	var f int32 = RdFpAt(placed, p, RdFpFrag())
+	if el < 0 {
+		el = boxtree.RubyModeEl(boxes, kids, box)
+	}
 	if (el < 0) || (f < 0) {
 		return mode
 	}
@@ -4973,7 +4976,7 @@ func RdInlineBlocksFrom(frags *port.Cells, links *port.Cells, results *port.Cell
 			for p < n0 {
 				if RdFpAt(placed, p, RdFpBox()) == owner {
 					if RdLwHolds(windows, p, atomicsV[at+3], atomicsV[at+5]) == 1 {
-						var lmode int32 = rdIbMode(boxes, wmd, frags, placed, p, box, mode)
+						var lmode int32 = rdIbMode(boxes, kids, wmd, frags, placed, p, box, mode)
 						var ldir int32 = dir
 						if lmode != mode {
 							ldir = rdElDir(boxes, wmd, box, dir)

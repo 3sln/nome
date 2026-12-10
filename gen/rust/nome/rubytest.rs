@@ -86,3 +86,12 @@ fn test_a_column_breaks_as_an_ideograph() {
     crate::port::assert_eq(lb_break_between(cps, 0), lb_opportunity(), "after an ideograph");
     crate::port::assert_eq(lb_break_between(cps, 1), lb_no_break(), "never before a closing bracket");
 }
+#[test]
+fn test_ruby_leading_extra() {
+    crate::port::assert_eq(rb_leading_extra(640, 640), 0, "an annotation as tall as the half-leading takes it all");
+    crate::port::assert_eq(rb_leading_extra(640, 256), 384, "a shorter one leaves the rest as margin");
+    crate::port::assert_eq(rb_leading_extra(320, 640), 0, "a taller one grows the line, the margin nought");
+    crate::port::assert_eq(rb_leading_extra(-192, 640), 0, "a negative half-leading under an annotation is nought");
+    crate::port::assert_eq(rb_leading_extra(-192, 0), -192, "with no annotation the half-leading stands, negative or not");
+    crate::port::assert_eq(rb_leading_extra(640, 0), 640, "and positive");
+}

@@ -1567,10 +1567,20 @@ This stage owns:
   flow-root holding the annotation blocks over the base (outermost level
   first), the base block (its one anonymous `flow` child) and those under
   it, so: it never breaks inside (its min-content width is its max-content
-  width, 3.5); its line box grows to hold its annotations (CSS 2.1 10.8 as
-  for an inline-block -- the half-leading refinement of 4.4 is not made);
-  its baseline is its base line's wherever its annotations are; and in a
-  vertical line its over side is the right, block-start. `ruby-position`
+  width, 3.5); its base line has no leading -- the base container holds its
+  bases' content areas (3.1.2), so an annotation sits on the base's glyphs
+  -- and the column takes the base container's half-leading under the
+  ruby's `line-height` as its own block margins, less the annotations on
+  that side (D1593, 3.6): an annotation grows its line only by what
+  exceeds its side's half-leading, as in Blink and Gecko, and a
+  `vertical-align: top` box stays at the grown line box's top (CSS 2.1
+  10.8; Chrome sets it below the annotation); its baseline is its base
+  line's wherever its annotations are; it is laid out in its ruby's
+  writing mode (D1593; it took the page's); and in a vertical line its
+  over side is the right, block-start. An in-flow child of a ruby
+  container, base, annotation or their containers is inlinified (D1594,
+  2.2 step 1, css-display-3 2.7): `block` computes to `inline-block`,
+  `flex` to `inline-flex`, so a `div` in an `rb` sits on the base's line. `ruby-position`
   `over`, `under` and `alternate` (levels alternate from the first;
   `inter-character` is drawn `over`) is read off each annotation element.
   Each line of a column is aligned by `ruby-align` instead of `text-align`:

@@ -485,6 +485,35 @@ pub fn ruby_under(code: i32, level: i32) -> i32 {
     }
     return 0;
 }
+pub fn ruby_mode_el(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, b: i32) -> i32 {
+    // The element whose writing mode ruby column `b` (anonymous) is
+    // laid out in: its first child's or grandchild's (an annotation
+    // or a base), whose mode is the ruby's -- or -1. D1593: the
+    // column was laid out in the page's mode, so in a `vertical-rl`
+    // block on a horizontal page its annotation went over its base.
+    if bx_at(boxes, b, bf_inner()) != it_ruby_segment() {
+        return -1;
+    }
+    let n: i32 = bx_at(boxes, b, bf_count());
+    let mut k: i32 = 0;
+    while k < n {
+        let c: i32 = bx_kid(boxes, kids, b, k);
+        if bx_at(boxes, c, bf_el()) >= 0 {
+            return bx_at(boxes, c, bf_el());
+        }
+        let m: i32 = bx_at(boxes, c, bf_count());
+        let mut j: i32 = 0;
+        while j < m {
+            let g: i32 = bx_kid(boxes, kids, c, j);
+            if bx_at(boxes, g, bf_el()) >= 0 {
+                return bx_at(boxes, g, bf_el());
+            }
+            j += 1;
+        }
+        k += 1;
+    }
+    return -1;
+}
 pub(crate) fn ruby_block_of(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, units: &mut crate::port::Cells, from: i32, n: i32, anon_inner: i32) -> i32 {
     // The block that holds `n` boxes of `units` from `from` on one
     // line: for an annotation (`anon-inner` flow-root) that is one

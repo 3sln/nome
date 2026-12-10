@@ -87,6 +87,73 @@ pub fn rb_line_alignment(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut cr
     }
     return ut_line_alignment(t, rows, nodes, el);
 }
+pub fn rb_base_block(boxes: &mut crate::port::Cells, up: &mut crate::port::Cells, b: i32) -> i32 {
+    // 1 when box `b` is a ruby column's base block.
+    if rb_in_segment(boxes, up, b) == 0 {
+        return 0;
+    }
+    return 1 - rb_annotation(boxes, up, b);
+}
+pub fn rb_in_base(boxes: &mut crate::port::Cells, up: &mut crate::port::Cells, b: i32) -> i32 {
+    // 1 when box `b` is a ruby column's base block or a non-atomic
+    // inline box (or text) on its line: the boxes whose content
+    // areas make the base container.
+    let mut at: i32 = b;
+    let mut steps: i32 = 0;
+    while ((at >= 0) && (at < crate::port::cells_len(up))) && (steps < 64) {
+        if (bx_at(boxes, at, bf_outer()) != ot_inline()) || (bx_at(boxes, at, bf_inner()) != it_flow()) {
+            return rb_base_block(boxes, up, at);
+        }
+        at = crate::port::cells_at(up, at);
+        steps += 1;
+    }
+    return 0;
+}
+pub fn rb_base_content(boxes: &mut crate::port::Cells, up: &mut crate::port::Cells, mut metrics: &mut crate::port::Cells) -> i32 {
+    // Every box of a ruby base line (`rb-in-base`) gets a line height
+    // of its content area, ascent plus descent, in its metrics row
+    // (`pa-metric-stride` cells a box): the base container is its
+    // bases' content areas. Answers how many rows it rewrote.
+    let n: i32 = bx_count(boxes);
+    let mut any: i32 = 0;
+    let mut done: i32 = 0;
+    let mut b: i32 = 0;
+    while b < n {
+        if bx_at(boxes, b, bf_inner()) == it_ruby_segment() {
+            any = 1;
+        }
+        b += 1;
+    }
+    if any == 0 {
+        return 0;
+    }
+    b = 0;
+    while b < n {
+        let at: i32 = b * pa_metric_stride();
+        if (at + 2) < crate::port::cells_len(metrics) {
+            if rb_in_base(boxes, up, b) == 1 {
+                crate::port::cells_set(metrics, at + 2, crate::port::cells_at(metrics, at) + crate::port::cells_at(metrics, at + 1));
+                done += 1;
+            }
+        }
+        b += 1;
+    }
+    return done;
+}
+pub fn rb_leading_extra(half: i32, annotations: i32) -> i32 {
+    // The block margin a ruby column takes on one side: the base
+    // container's half-leading `half` there, less the `annotations`
+    // stacked on that side, never below nought where there are any;
+    // with none, the half-leading itself, negative or not, as any
+    // inline box's.
+    if annotations <= 0 {
+        return half;
+    }
+    if half > annotations {
+        return half - annotations;
+    }
+    return 0;
+}
 pub fn rb_space(cp: i32) -> i32 {
     if (cp == 32) || ((cp == 160) || (cp == 12288)) {
         return 1;

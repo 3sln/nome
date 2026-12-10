@@ -82,4 +82,13 @@ public static class Rubytest {
         Port.AssertEq(Linebreak.LbBreakBetween(cps, 0), Linebreak.LbOpportunity(), "after an ideograph");
         Port.AssertEq(Linebreak.LbBreakBetween(cps, 1), Linebreak.LbNoBreak(), "never before a closing bracket");
     }
+    [Xunit.Fact]
+    public static void TestRubyLeadingExtra() {
+        Port.AssertEq(Ruby.RbLeadingExtra(640, 640), 0, "an annotation as tall as the half-leading takes it all");
+        Port.AssertEq(Ruby.RbLeadingExtra(640, 256), 384, "a shorter one leaves the rest as margin");
+        Port.AssertEq(Ruby.RbLeadingExtra(320, 640), 0, "a taller one grows the line, the margin nought");
+        Port.AssertEq(Ruby.RbLeadingExtra(-192, 640), 0, "a negative half-leading under an annotation is nought");
+        Port.AssertEq(Ruby.RbLeadingExtra(-192, 0), -192, "with no annotation the half-leading stands, negative or not");
+        Port.AssertEq(Ruby.RbLeadingExtra(640, 0), 640, "and positive");
+    }
 }

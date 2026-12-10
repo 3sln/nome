@@ -2228,6 +2228,27 @@ pub(crate) fn lo_display_one(nodes: &mut crate::port::Cells, attrs: &mut crate::
             crate::port::cells_set(disp, base + 1, it_flow_root());
         }
     }
+    // D1594: AN IN-FLOW CHILD OF A RUBY CONTAINER, BASE OR ANNOTATION
+    // (or their containers) IS INLINIFIED (css-ruby-1 2.2 step 1,
+    // css-display-3 2.7): a block-level outer type computes to
+    // `inline` and a `flow` inner type to `flow-root`, so a `div` in
+    // an `rb` or `rt` is an inline-block on its line -- it broke the
+    // base's line and pushed what followed below it. A float or an
+    // absolutely positioned child is not in flow and stays as it is.
+    if crate::port::cells_at(disp, base) == ot_block() {
+        let pa: i32 = node_at(nodes, el, nf_parent());
+        if (pa >= 0) && (((pa * dp_size()) + dp_size()) < (crate::port::cells_len(disp) + 1)) {
+            let pin: i32 = crate::port::cells_at(disp, (pa * dp_size()) + dp_inner());
+            if ((node_at(nodes, pa, nf_kind()) == nk_element()) && (crate::port::cells_at(disp, pa * dp_size()) != ot_none())) && ((pin == it_ruby()) || (it_ruby_internal(pin) == 1)) {
+                if (ut_floats(t, rows, nodes, el) + ut_out_of_flow(t, rows, nodes, el)) == 0 {
+                    crate::port::cells_set(disp, base, ot_inline());
+                    if crate::port::cells_at(disp, base + 1) == it_flow() {
+                        crate::port::cells_set(disp, base + 1, it_flow_root());
+                    }
+                }
+            }
+        }
+    }
     // A FLOAT OR AN ABSPOS BOX INSIDE INLINE CONTENT IS AN ATOMIC
     // (P3.13 S3, P3.16): CSS 2.1 §9.7 blockifies both, and the box
     // tree keeps them OUTER-INLINE where they are -- the placeholder

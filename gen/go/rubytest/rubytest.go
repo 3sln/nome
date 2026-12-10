@@ -92,3 +92,12 @@ func TestAColumnBreaksAsAnIdeograph(t *testing.T) {
 	port.AssertEq(t, linebreak.LbBreakBetween(cps, 0), linebreak.LbOpportunity(), "after an ideograph")
 	port.AssertEq(t, linebreak.LbBreakBetween(cps, 1), linebreak.LbNoBreak(), "never before a closing bracket")
 }
+
+func TestRubyLeadingExtra(t *testing.T) {
+	port.AssertEq(t, ruby.RbLeadingExtra(640, 640), 0, "an annotation as tall as the half-leading takes it all")
+	port.AssertEq(t, ruby.RbLeadingExtra(640, 256), 384, "a shorter one leaves the rest as margin")
+	port.AssertEq(t, ruby.RbLeadingExtra(320, 640), 0, "a taller one grows the line, the margin nought")
+	port.AssertEq(t, ruby.RbLeadingExtra(-192, 640), 0, "a negative half-leading under an annotation is nought")
+	port.AssertEq(t, ruby.RbLeadingExtra(-192, 0), -192, "with no annotation the half-leading stands, negative or not")
+	port.AssertEq(t, ruby.RbLeadingExtra(640, 0), 640, "and positive")
+}

@@ -141,7 +141,43 @@ final class Textpass {
         }
         return 1;
     }
-    public static int tpInlineBlockMetrics(Port.Cells boxes, Port.Cells kids, byte[] t, Port.Cells rows, Port.Cells wmd, Port.Cells facts, Port.Cells model, Port.Cells lns, Port.Cells heights, Port.Cells intr, Port.Cells lmetrics, Port.Cells lastBase, Port.Cells owidths, int b) {
+    public static int tpRubyLeading(byte[] t, Port.Cells rows, Port.Cells lens, Port.Cells sizes, Port.Cells up, int root, Port.Cells boxes, Port.Cells kids, Port.Cells lmetrics, Port.Cells model, Port.Cells frags, Port.Cells links, int f, int b) {
+        // D1593 (css-ruby-1 3.6): ruby column `b`'s block margins, laid
+        // out as fragment `f`: its base container's half-leading on each
+        // side -- the ruby's used `line-height` over the base block's
+        // content area, split as CSS 2.1 10.8.1 splits it -- less the
+        // annotations stacked on that side (`rb-leading-extra`). Its base
+        // line has none of its own (`rb-base-content`).
+        int k = Ruby.rbBaseChild(boxes, kids, b);
+        if (k < 0) {
+            return 0;
+        }
+        int g = Fragment.frChild(frags, links, f, k);
+        int kb = Boxtree.bxKid(boxes, kids, b, k);
+        if (g < 0) {
+            return 0;
+        }
+        int el = Textfaces.tfAncestorEl(boxes, up, kb);
+        int asc = Para.paMetricAt(lmetrics, kb, 0);
+        int desc = Para.paMetricAt(lmetrics, kb, 1);
+        int lh = 0;
+        if (el < 0) {
+            return 0;
+        }
+        lh = Usedlen.ulUsedLineHeight(t, rows, lens, sizes, el, root);
+        if (lh <= 0) {
+            lh = asc + desc;
+        }
+        int over = Fragment.frChildBlock(frags, links, f, k);
+        int under = (Fragment.frAt(frags, f, Fragment.ffBlockSize()) - over) - Fragment.frAt(frags, g, Fragment.ffBlockSize());
+        int above = Linebox.lbAbove(lh, asc, desc) - asc;
+        int below = (lh - (asc + desc)) - above;
+        int at = b * Blocklayout.bmStride();
+        Port.cellsSet(model, at + Blocklayout.bmMarginBlockStart(), Ruby.rbLeadingExtra(above, over));
+        Port.cellsSet(model, at + Blocklayout.bmMarginBlockEnd(), Ruby.rbLeadingExtra(below, under));
+        return 1;
+    }
+    public static int tpInlineBlockMetrics(Port.Cells boxes, Port.Cells kids, byte[] t, Port.Cells rows, Port.Cells wmd, Port.Cells facts, Port.Cells model, Port.Cells lns, Port.Cells heights, Port.Cells intr, Port.Cells lmetrics, Port.Cells lastBase, Port.Cells owidths, Port.Cells lens, Port.Cells sizes, Port.Cells up, int root, int b) {
         // An inline-block, laid out once everything inside it has its
         // lines (D944): its margin box is its line height, and its ascent
         // and descent are about its own last line's baseline -- or its
@@ -201,9 +237,20 @@ final class Textpass {
             mode = Layoutfill.loMode(wmd, el);
             dir = Layoutfill.loDir(wmd, el);
         }
+        // D1593: A RUBY COLUMN in its ruby's mode (`ruby-mode-el`).
+        if (el < 0) {
+            int rel = Boxtree.rubyModeEl(boxes, kids, b);
+            if (rel >= 0) {
+                mode = Layoutfill.loMode(wmd, rel);
+                dir = Layoutfill.loDir(wmd, rel);
+            }
+        }
         int f = Round.rdIbLayout(frags, links, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), boxes, kids, facts, model, Port.newCells(), Port.newCells(), lns, intr, heights, b, mode, dir);
         if (f < 0) {
             return 0;
+        }
+        if (Ruby.rbSegment(boxes, b) == 1) {
+            tpRubyLeading(t, rows, lens, sizes, up, root, boxes, kids, lmetrics, model, frags, links, f, b);
         }
         int mt = Blocklayout.bmAt(model, b, Blocklayout.bmMarginBlockStart());
         int hgt = (Fragment.frAt(frags, f, Fragment.ffBlockSize()) + mt) + Blocklayout.bmAt(model, b, Blocklayout.bmMarginBlockEnd());
@@ -2840,6 +2887,10 @@ final class Textpass {
         if (lh <= 0) {
             lh = Para.paMetricAt(lmetrics, b, 2);
         }
+        // D1593: A RUBY BASE LINE IS ITS CONTENT AREA (`nome.ruby`).
+        if (Ruby.rbBaseBlock(boxes, up, b) == 1) {
+            lh = Para.paMetricAt(lmetrics, b, 0) + Para.paMetricAt(lmetrics, b, 1);
+        }
         if (lh <= 0) {
             return 0;
         }
@@ -5096,6 +5147,8 @@ final class Textpass {
             hasMath = tpKeptMath(kept);
         } else {
             Textfaces.tfLineMetrics(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, imgs, faces, ff, fnm, ftx, memo, lmemo, model, root, lmetrics);
+            // D1593: A RUBY BASE LINE HAS NO LEADING (`nome.ruby`).
+            Ruby.rbBaseContent(boxes, up, lmetrics);
             // EVERY INLINE'S `unicode-bidi` AND `direction` (bidi S4), with
             // every box's parent; only an element's inline box is asked.
             Para.paMetricParents(boxes, kids, nodes, bparents);
@@ -5172,7 +5225,7 @@ final class Textpass {
                 b = Port.cellsAt(boxOrder, (n - 1) - cursor);
             }
             if (previous >= 0) {
-                tpInlineBlockMetrics(boxes, kids, t, rows, wmd, facts, model, lns, heights, intr, lmetrics, lastBase, owidths, previous);
+                tpInlineBlockMetrics(boxes, kids, t, rows, wmd, facts, model, lns, heights, intr, lmetrics, lastBase, owidths, lens, sizes, up, root, previous);
             }
             // A LINE-CLAMP CONTAINER'S PARAGRAPHS (D1428) are passed by
             // and broken at the container, in tree order with their
@@ -5406,7 +5459,7 @@ final class Textpass {
                 }
             }
             if (Port.cellsAt(touched, b) == 1) {
-                tpInlineBlockMetrics(boxes, kids, t, rows, wmd, facts, model, lns, heights, intr, lmpost, lbpost, owidths, b);
+                tpInlineBlockMetrics(boxes, kids, t, rows, wmd, facts, model, lns, heights, intr, lmpost, lbpost, owidths, lens, sizes, up, root, b);
             }
             step += 1;
         }

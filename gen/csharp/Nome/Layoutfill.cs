@@ -2193,6 +2193,27 @@ internal static class Layoutfill {
                 Port.CellsSet(disp, @base + 1, Display.ItFlowRoot());
             }
         }
+        // D1594: AN IN-FLOW CHILD OF A RUBY CONTAINER, BASE OR ANNOTATION
+        // (or their containers) IS INLINIFIED (css-ruby-1 2.2 step 1,
+        // css-display-3 2.7): a block-level outer type computes to
+        // `inline` and a `flow` inner type to `flow-root`, so a `div` in
+        // an `rb` or `rt` is an inline-block on its line -- it broke the
+        // base's line and pushed what followed below it. A float or an
+        // absolutely positioned child is not in flow and stays as it is.
+        if (Port.CellsAt(disp, @base) == Display.OtBlock()) {
+            int pa = Dom.NodeAt(nodes, el, Dom.NfParent());
+            if ((pa >= 0) && (((pa * Display.DpSize()) + Display.DpSize()) < (Port.CellsLen(disp) + 1))) {
+                int pin = Port.CellsAt(disp, (pa * Display.DpSize()) + Display.DpInner());
+                if (((Dom.NodeAt(nodes, pa, Dom.NfKind()) == Dom.NkElement()) && (Port.CellsAt(disp, pa * Display.DpSize()) != Display.OtNone())) && ((pin == Display.ItRuby()) || (Display.ItRubyInternal(pin) == 1))) {
+                    if ((Usedtext.UtFloats(t, rows, nodes, el) + Usedtext.UtOutOfFlow(t, rows, nodes, el)) == 0) {
+                        Port.CellsSet(disp, @base, Display.OtInline());
+                        if (Port.CellsAt(disp, @base + 1) == Display.ItFlow()) {
+                            Port.CellsSet(disp, @base + 1, Display.ItFlowRoot());
+                        }
+                    }
+                }
+            }
+        }
         // A FLOAT OR AN ABSPOS BOX INSIDE INLINE CONTENT IS AN ATOMIC
         // (P3.13 S3, P3.16): CSS 2.1 §9.7 blockifies both, and the box
         // tree keeps them OUTER-INLINE where they are -- the placeholder

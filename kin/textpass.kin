@@ -38,13 +38,14 @@
                                new-cells let-scratch cells-reserve]]
             [nome.port :refer [hyphenation-pack cells-at cells-len cells-push cells-drop
                                cells-set cells-append cells-fill blob-u8 text-inputs text-each]]
-            [nome.boxtree :refer [bx-marker bx-count bx-at bx-kid bf-el bf-outer
+            [nome.boxtree :refer [ruby-mode-el bx-marker bx-count bx-at bx-kid bf-el bf-outer
                                   bf-inner bf-count]]
             [nome.dom :refer [node-at node-count nf-kind nf-parent nf-prev nf-first nf-start nf-span
                               nf-attrs nk-text nk-element attr-at af-next
                               af-name af-name-span af-value af-value-span]]
             [nome.display :refer [ot-inline it-flow it-ruby-segment it-flex]]
-            [nome.ruby :refer [rb-line-alignment rb-overhangs rb-break-tailor rb-segment rb-base-child rb-annotation]]
+            [nome.ruby :refer [rb-line-alignment rb-overhangs rb-break-tailor rb-segment rb-base-child rb-annotation
+                               rb-base-block rb-base-content rb-leading-extra]]
             [nome.ellipsis :refer [el-plan el-plan-block el-restore el-magic el-hidden]]
             [nome.overflowpaint :refer [ov-axis ov-flags]]
             [nome.cmap :refer [glyph-for]]
@@ -263,12 +264,43 @@
         (set at (+ at stride))))
     (return 1)))
 
+(defn ^I32 tp-ruby-leading [^Blob t ^Cells rows ^Cells lens ^Cells sizes ^Cells up ^I32 root
+                            ^Cells boxes ^Cells kids ^Cells lmetrics ^:mut ^Cells model
+                            ^Cells frags ^Cells links ^I32 f ^I32 b]
+  (comment "D1593 (css-ruby-1 3.6): ruby column `b`'s block margins, laid")
+  (comment "out as fragment `f`: its base container's half-leading on each")
+  (comment "side -- the ruby's used `line-height` over the base block's")
+  (comment "content area, split as CSS 2.1 10.8.1 splits it -- less the")
+  (comment "annotations stacked on that side (`rb-leading-extra`). Its base")
+  (comment "line has none of its own (`rb-base-content`).")
+  (let [^I32 k (rb-base-child boxes kids b)]
+    (if (< k 0) (return 0))
+    (let [^I32 g (fr-child frags links f k)
+          ^I32 kb (bx-kid boxes kids b k)]
+      (if (< g 0) (return 0))
+      (let [^I32 el (tf-ancestor-el boxes up kb)
+            ^I32 asc (pa-metric-at lmetrics kb 0)
+            ^I32 desc (pa-metric-at lmetrics kb 1)
+            ^:mut ^I32 lh 0]
+        (if (< el 0) (return 0))
+        (set lh (ul-used-line-height t rows lens sizes el root))
+        (if (<= lh 0) (set lh (+ asc desc)))
+        (let [^I32 over (fr-child-block frags links f k)
+              ^I32 under (- (- (fr-at frags f (ff-block-size)) over) (fr-at frags g (ff-block-size)))
+              ^I32 above (- (lb-above lh asc desc) asc)
+              ^I32 below (- (- lh (+ asc desc)) above)
+              ^I32 at (* b (bm-stride))]
+          (cells-set model (+ at (bm-margin-block-start)) (rb-leading-extra above over))
+          (cells-set model (+ at (bm-margin-block-end)) (rb-leading-extra below under))
+          (return 1))))))
+
 (defn ^:pub ^I32 tp-inline-block-metrics [^Cells boxes ^Cells kids
                                           ^Blob t ^Cells rows ^Cells wmd
                                           ^Cells facts ^Cells model
                                           ^Cells lns ^Cells heights
                                           ^Cells intr ^:mut ^Cells lmetrics
-                                          ^Cells last-base ^:mut ^Cells owidths ^I32 b]
+                                          ^Cells last-base ^:mut ^Cells owidths
+                                          ^Cells lens ^Cells sizes ^Cells up ^I32 root ^I32 b]
   (comment "An inline-block, laid out once everything inside it has its")
   (comment "lines (D944): its margin box is its line height, and its ascent")
   (comment "and descent are about its own last line's baseline -- or its")
@@ -321,12 +353,20 @@
     (if (>= el 0)
       (do (set mode (lo-mode wmd el))
           (set dir (lo-dir wmd el))))
+    (comment "D1593: A RUBY COLUMN in its ruby's mode (`ruby-mode-el`).")
+    (if (< el 0)
+      (let [^I32 rel (ruby-mode-el boxes kids b)]
+        (if (>= rel 0)
+          (do (set mode (lo-mode wmd rel))
+              (set dir (lo-dir wmd rel))))))
     (let [^I32 f (rd-ib-layout frags links (new-cells) (new-cells)
                                (new-cells) (new-cells) (new-cells) boxes kids
                                facts model (new-cells) (new-cells) lns intr
                                heights b mode dir)]
       (if (< f 0)
         (return 0))
+      (if (== (rb-segment boxes b) 1)
+        (tp-ruby-leading t rows lens sizes up root boxes kids lmetrics model frags links f b))
       (let [^I32 mt (bm-at model b (bm-margin-block-start))
             ^:mut ^I32 hgt (+ (+ (fr-at frags f (ff-block-size)) mt)
                               (bm-at model b (bm-margin-block-end)))
@@ -2665,6 +2705,9 @@
       (if (== (ff-style-active rows) 1) (set feature-mode 1))
       (if (<= lh 0)
         (set lh (pa-metric-at lmetrics b 2)))
+      (comment "D1593: A RUBY BASE LINE IS ITS CONTENT AREA (`nome.ruby`).")
+      (if (== (rb-base-block boxes up b) 1)
+        (set lh (+ (pa-metric-at lmetrics b 0) (pa-metric-at lmetrics b 1))))
       (if (<= lh 0)
         (return 0))
       (set gathered (tp-para-text boxes kids nodes attrs text t rows facts model b el cps owner cut))
@@ -4767,6 +4810,8 @@
           (set has-math (tp-kept-math kept)))
       (do (tf-line-metrics boxes kids nodes attrs text t rows sizes lens imgs faces ff fnm ftx
                            memo lmemo model root lmetrics)
+          (comment "D1593: A RUBY BASE LINE HAS NO LEADING (`nome.ruby`).")
+          (rb-base-content boxes up lmetrics)
           (comment "EVERY INLINE'S `unicode-bidi` AND `direction` (bidi S4), with")
           (comment "every box's parent; only an element's inline box is asked.")
           (pa-metric-parents boxes kids nodes bparents)
@@ -4832,7 +4877,7 @@
           (if (and (>= cursor 0) (== (cells-len box-order) n)) (set b (cells-at box-order (- (- n 1) cursor))))
           (if (>= previous 0)
             (tp-inline-block-metrics boxes kids t rows wmd facts model lns
-                                     heights intr lmetrics last-base owidths previous))
+                                     heights intr lmetrics last-base owidths lens sizes up root previous))
           (comment "A LINE-CLAMP CONTAINER'S PARAGRAPHS (D1428) are passed by")
           (comment "and broken at the container, in tree order with their")
           (comment "shares of its N lines (`tp-clamp-run`).")
@@ -5086,7 +5131,7 @@
                           (set a (cells-at up a))))))))
           (if (== (cells-at touched b) 1)
             (tp-inline-block-metrics boxes kids t rows wmd facts model lns
-                                     heights intr lmpost lbpost owidths b))
+                                     heights intr lmpost lbpost owidths lens sizes up root b))
           (set step (+ step 1))))
     (tc-compact tc tdata tstat n)
     (return measured)))

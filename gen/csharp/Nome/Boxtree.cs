@@ -483,6 +483,35 @@ internal static class Boxtree {
         }
         return 0;
     }
+    public static int RubyModeEl(Port.Cells boxes, Port.Cells kids, int b) {
+        // The element whose writing mode ruby column `b` (anonymous) is
+        // laid out in: its first child's or grandchild's (an annotation
+        // or a base), whose mode is the ruby's -- or -1. D1593: the
+        // column was laid out in the page's mode, so in a `vertical-rl`
+        // block on a horizontal page its annotation went over its base.
+        if (BxAt(boxes, b, BfInner()) != Display.ItRubySegment()) {
+            return -1;
+        }
+        int n = BxAt(boxes, b, BfCount());
+        int k = 0;
+        while (k < n) {
+            int c = BxKid(boxes, kids, b, k);
+            if (BxAt(boxes, c, BfEl()) >= 0) {
+                return BxAt(boxes, c, BfEl());
+            }
+            int m = BxAt(boxes, c, BfCount());
+            int j = 0;
+            while (j < m) {
+                int g = BxKid(boxes, kids, c, j);
+                if (BxAt(boxes, g, BfEl()) >= 0) {
+                    return BxAt(boxes, g, BfEl());
+                }
+                j += 1;
+            }
+            k += 1;
+        }
+        return -1;
+    }
     internal static int RubyBlockOf(Port.Cells boxes, Port.Cells kids, Port.Cells units, int from, int n, int anonInner) {
         // The block that holds `n` boxes of `units` from `from` on one
         // line: for an annotation (`anon-inner` flow-root) that is one

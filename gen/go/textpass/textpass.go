@@ -209,7 +209,45 @@ func tpMirrorAtomicsLr(out *port.Cells, owner *port.Cells, lmetrics *port.Cells,
 	return 1
 }
 
-func TpInlineBlockMetrics(boxes *port.Cells, kids *port.Cells, t []byte, rows *port.Cells, wmd *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, intr *port.Cells, lmetrics *port.Cells, lastBase *port.Cells, owidths *port.Cells, b int32) int32 {
+func tpRubyLeading(t []byte, rows *port.Cells, lens *port.Cells, sizes *port.Cells, up *port.Cells, root int32, boxes *port.Cells, kids *port.Cells, lmetrics *port.Cells, model *port.Cells, frags *port.Cells, links *port.Cells, f int32, b int32) int32 {
+	modelV := model.V
+	// D1593 (css-ruby-1 3.6): ruby column `b`'s block margins, laid
+	// out as fragment `f`: its base container's half-leading on each
+	// side -- the ruby's used `line-height` over the base block's
+	// content area, split as CSS 2.1 10.8.1 splits it -- less the
+	// annotations stacked on that side (`rb-leading-extra`). Its base
+	// line has none of its own (`rb-base-content`).
+	var k int32 = ruby.RbBaseChild(boxes, kids, b)
+	if k < 0 {
+		return 0
+	}
+	var g int32 = fragment.FrChild(frags, links, f, k)
+	var kb int32 = boxtree.BxKid(boxes, kids, b, k)
+	if g < 0 {
+		return 0
+	}
+	var el int32 = textfaces.TfAncestorEl(boxes, up, kb)
+	var asc int32 = para.PaMetricAt(lmetrics, kb, 0)
+	var desc int32 = para.PaMetricAt(lmetrics, kb, 1)
+	var lh int32 = 0
+	if el < 0 {
+		return 0
+	}
+	lh = usedlen.UlUsedLineHeight(t, rows, lens, sizes, el, root)
+	if lh <= 0 {
+		lh = asc + desc
+	}
+	var over int32 = fragment.FrChildBlock(frags, links, f, k)
+	var under int32 = (fragment.FrAt(frags, f, fragment.FfBlockSize()) - over) - fragment.FrAt(frags, g, fragment.FfBlockSize())
+	var above int32 = linebox.LbAbove(lh, asc, desc) - asc
+	var below int32 = (lh - (asc + desc)) - above
+	var at int32 = b * blocklayout.BmStride()
+	modelV[at+blocklayout.BmMarginBlockStart()] = ruby.RbLeadingExtra(above, over)
+	modelV[at+blocklayout.BmMarginBlockEnd()] = ruby.RbLeadingExtra(below, under)
+	return 1
+}
+
+func TpInlineBlockMetrics(boxes *port.Cells, kids *port.Cells, t []byte, rows *port.Cells, wmd *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, intr *port.Cells, lmetrics *port.Cells, lastBase *port.Cells, owidths *port.Cells, lens *port.Cells, sizes *port.Cells, up *port.Cells, root int32, b int32) int32 {
 	lmetricsV := lmetrics.V
 	owidthsV := owidths.V
 	// An inline-block, laid out once everything inside it has its
@@ -271,9 +309,20 @@ func TpInlineBlockMetrics(boxes *port.Cells, kids *port.Cells, t []byte, rows *p
 		mode = layoutfill.LoMode(wmd, el)
 		dir = layoutfill.LoDir(wmd, el)
 	}
+	// D1593: A RUBY COLUMN in its ruby's mode (`ruby-mode-el`).
+	if el < 0 {
+		var rel int32 = boxtree.RubyModeEl(boxes, kids, b)
+		if rel >= 0 {
+			mode = layoutfill.LoMode(wmd, rel)
+			dir = layoutfill.LoDir(wmd, rel)
+		}
+	}
 	var f int32 = round.RdIbLayout(frags, links, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), boxes, kids, facts, model, port.NewCells(), port.NewCells(), lns, intr, heights, b, mode, dir)
 	if f < 0 {
 		return 0
+	}
+	if ruby.RbSegment(boxes, b) == 1 {
+		tpRubyLeading(t, rows, lens, sizes, up, root, boxes, kids, lmetrics, model, frags, links, f, b)
 	}
 	var mt int32 = blocklayout.BmAt(model, b, blocklayout.BmMarginBlockStart())
 	var hgt int32 = (fragment.FrAt(frags, f, fragment.FfBlockSize()) + mt) + blocklayout.BmAt(model, b, blocklayout.BmMarginBlockEnd())
@@ -3084,6 +3133,10 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	if lh <= 0 {
 		lh = para.PaMetricAt(lmetrics, b, 2)
 	}
+	// D1593: A RUBY BASE LINE IS ITS CONTENT AREA (`nome.ruby`).
+	if ruby.RbBaseBlock(boxes, up, b) == 1 {
+		lh = para.PaMetricAt(lmetrics, b, 0) + para.PaMetricAt(lmetrics, b, 1)
+	}
 	if lh <= 0 {
 		return 0
 	}
@@ -5491,6 +5544,8 @@ func TpTextPassLift(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attr
 		hasMath = TpKeptMath(kept)
 	} else {
 		textfaces.TfLineMetrics(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, imgs, faces, ff, fnm, ftx, memo, lmemo, model, root, lmetrics)
+		// D1593: A RUBY BASE LINE HAS NO LEADING (`nome.ruby`).
+		ruby.RbBaseContent(boxes, up, lmetrics)
 		// EVERY INLINE'S `unicode-bidi` AND `direction` (bidi S4), with
 		// every box's parent; only an element's inline box is asked.
 		para.PaMetricParents(boxes, kids, nodes, bparents)
@@ -5567,7 +5622,7 @@ func TpTextPassLift(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attr
 			b = port.CellsAt(boxOrder, (n-1)-cursor)
 		}
 		if previous >= 0 {
-			TpInlineBlockMetrics(boxes, kids, t, rows, wmd, facts, model, lns, heights, intr, lmetrics, lastBase, owidths, previous)
+			TpInlineBlockMetrics(boxes, kids, t, rows, wmd, facts, model, lns, heights, intr, lmetrics, lastBase, owidths, lens, sizes, up, root, previous)
 		}
 		// A LINE-CLAMP CONTAINER'S PARAGRAPHS (D1428) are passed by
 		// and broken at the container, in tree order with their
@@ -5810,7 +5865,7 @@ func TpRefitIn(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 			}
 		}
 		if port.CellsAt(touched, b) == 1 {
-			TpInlineBlockMetrics(boxes, kids, t, rows, wmd, facts, model, lns, heights, intr, lmpost, lbpost, owidths, b)
+			TpInlineBlockMetrics(boxes, kids, t, rows, wmd, facts, model, lns, heights, intr, lmpost, lbpost, owidths, lens, sizes, up, root, b)
 		}
 		step += 1
 	}

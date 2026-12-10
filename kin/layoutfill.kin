@@ -109,7 +109,7 @@
                                   dp-replaced dp-outer dp-position dp-skips
                                   dp-caption-side lp-inside lp-outside cp-top
                                   cp-bottom dp-ruby-position it-ruby-text
-                                  it-ruby-text-container]]
+                                  it-ruby-text-container it-ruby it-ruby-internal]]
             [nome.replacedsize :refer [nr-put]]
             [nome.svginline :refer [sl-root]]
             [nome.svgforeign :refer [fo-display]]
@@ -1948,6 +1948,24 @@
       (if (!= (cells-at disp base) (ot-none))
         (do (cells-set disp base (ot-inline))
             (cells-set disp (+ base 1) (it-flow-root)))))
+    (comment "D1594: AN IN-FLOW CHILD OF A RUBY CONTAINER, BASE OR ANNOTATION")
+    (comment "(or their containers) IS INLINIFIED (css-ruby-1 2.2 step 1,")
+    (comment "css-display-3 2.7): a block-level outer type computes to")
+    (comment "`inline` and a `flow` inner type to `flow-root`, so a `div` in")
+    (comment "an `rb` or `rt` is an inline-block on its line -- it broke the")
+    (comment "base's line and pushed what followed below it. A float or an")
+    (comment "absolutely positioned child is not in flow and stays as it is.")
+    (if (== (cells-at disp base) (ot-block))
+      (let [^I32 pa (node-at nodes el (nf-parent))]
+        (if (and (>= pa 0) (< (+ (* pa (dp-size)) (dp-size)) (+ (cells-len disp) 1)))
+          (let [^I32 pin (cells-at disp (+ (* pa (dp-size)) (dp-inner)))]
+            (if (and (and (== (node-at nodes pa (nf-kind)) (nk-element))
+                          (!= (cells-at disp (* pa (dp-size))) (ot-none)))
+                     (or (== pin (it-ruby)) (== (it-ruby-internal pin) 1)))
+              (if (== (+ (ut-floats t rows nodes el) (ut-out-of-flow t rows nodes el)) 0)
+                (do (cells-set disp base (ot-inline))
+                    (if (== (cells-at disp (+ base 1)) (it-flow))
+                      (cells-set disp (+ base 1) (it-flow-root))))))))))
     (comment "A FLOAT OR AN ABSPOS BOX INSIDE INLINE CONTENT IS AN ATOMIC")
     (comment "(P3.13 S3, P3.16): CSS 2.1 §9.7 blockifies both, and the box")
     (comment "tree keeps them OUTER-INLINE where they are -- the placeholder")

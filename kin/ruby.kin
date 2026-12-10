@@ -34,9 +34,9 @@
                                       bl-in-at bl-in-max]]
             [nome.usedlen :refer [ul-font-size]]
             [nome.linebreak :refer [lb-prepare lb-break-at-t]]
-            [nome.boxtree :refer [bx-at bx-count bx-kid bf-inner bf-el bf-count]]
-            [nome.display :refer [it-ruby-segment it-flow]]
-            [nome.para :refer [pa-align-pack pa-object]]
+            [nome.boxtree :refer [bx-at bx-count bx-kid bf-inner bf-outer bf-el bf-count]]
+            [nome.display :refer [it-ruby-segment it-flow ot-inline]]
+            [nome.para :refer [pa-align-pack pa-object pa-metric-stride]]
             [nome.lines :refer [ln-start ln-center ln-justify ln-css-wraps]]
             [nome.usedtext :refer [ut-ruby-align ut-ruby-overhang ut-line-alignment]]
             [kin.lang :refer [defn return let set while if comment do and or
@@ -97,6 +97,74 @@
   (if (== (rb-in-segment boxes up b) 1)
     (return (rb-align-plan (ut-ruby-align t rows el))))
   (return (ut-line-alignment t rows nodes el)))
+
+;; --------------------------------------------------------- line spacing
+;;
+;; D1593: LINE SPACING (css-ruby-1 3.6, 3.1.2). An annotation is stacked on
+;; its base container, which holds exactly its bases' margin boxes -- in the
+;; block axis an inline box's content area, not its line-height -- so the
+;; column's BASE LINE has no leading (`rb-base-content`): an annotation sits
+;; on the base's glyphs, where it sat a half-leading above them. The leading
+;; the ruby container's `line-height` gives its base container is put back as
+;; the column's own block margins (`rb-leading-extra`), less what an
+;; annotation on that side already takes: the annotation grows the line only
+;; by what exceeds its side's half-leading, which is how 3.6's "additional
+;; leading ... such that ... none of the ruby containers would overlap" is
+;; met by Blink and Gecko alike (each side's leading at least the annotation
+;; there). The line box is still the union of its boxes (CSS 2.1 10.8), so a
+;; `vertical-align: top` box stays at its top (Chrome moves it below the
+;; annotation; not followed).
+
+(defn ^:pub ^I32 rb-base-block [^Cells boxes ^Cells up ^I32 b]
+  (comment "1 when box `b` is a ruby column's base block.")
+  (if (== (rb-in-segment boxes up b) 0) (return 0))
+  (return (- 1 (rb-annotation boxes up b))))
+
+(defn ^:pub ^I32 rb-in-base [^Cells boxes ^Cells up ^I32 b]
+  (comment "1 when box `b` is a ruby column's base block or a non-atomic")
+  (comment "inline box (or text) on its line: the boxes whose content")
+  (comment "areas make the base container.")
+  (let [^:mut ^I32 at b ^:mut ^I32 steps 0]
+    (while (and (and (>= at 0) (< at (cells-len up))) (< steps 64))
+      (do (if (or (!= (bx-at boxes at (bf-outer)) (ot-inline))
+                  (!= (bx-at boxes at (bf-inner)) (it-flow)))
+            (return (rb-base-block boxes up at)))
+          (set at (cells-at up at))
+          (set steps (+ steps 1))))
+    (return 0)))
+
+(defn ^:pub ^I32 rb-base-content [^Cells boxes ^Cells up ^:mut ^Cells metrics]
+  (comment "Every box of a ruby base line (`rb-in-base`) gets a line height")
+  (comment "of its content area, ascent plus descent, in its metrics row")
+  (comment "(`pa-metric-stride` cells a box): the base container is its")
+  (comment "bases' content areas. Answers how many rows it rewrote.")
+  (let [^I32 n (bx-count boxes)
+        ^:mut ^I32 any 0
+        ^:mut ^I32 done 0
+        ^:mut ^I32 b 0]
+    (while (< b n)
+      (do (if (== (bx-at boxes b (bf-inner)) (it-ruby-segment)) (set any 1))
+          (set b (+ b 1))))
+    (if (== any 0) (return 0))
+    (set b 0)
+    (while (< b n)
+      (do (let [^I32 at (* b (pa-metric-stride))]
+            (if (< (+ at 2) (cells-len metrics))
+              (if (== (rb-in-base boxes up b) 1)
+                (do (cells-set metrics (+ at 2) (+ (cells-at metrics at) (cells-at metrics (+ at 1))))
+                    (set done (+ done 1))))))
+          (set b (+ b 1))))
+    (return done)))
+
+(defn ^:pub ^I32 rb-leading-extra [^I32 half ^I32 annotations]
+  (comment "The block margin a ruby column takes on one side: the base")
+  (comment "container's half-leading `half` there, less the `annotations`")
+  (comment "stacked on that side, never below nought where there are any;")
+  (comment "with none, the half-leading itself, negative or not, as any")
+  (comment "inline box's.")
+  (if (<= annotations 0) (return half))
+  (if (> half annotations) (return (- half annotations)))
+  (return 0))
 
 ;; ------------------------------------------------------------ overhang
 

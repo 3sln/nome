@@ -197,7 +197,43 @@ pub(crate) fn tp_mirror_atomics_lr(out: &mut crate::port::Cells, owner: &mut cra
     }
     return 1;
 }
-pub fn tp_inline_block_metrics(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, wmd: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, lns: &mut crate::port::Cells, heights: &mut crate::port::Cells, intr: &mut crate::port::Cells, mut lmetrics: &mut crate::port::Cells, last_base: &mut crate::port::Cells, mut owidths: &mut crate::port::Cells, b: i32) -> i32 {
+pub(crate) fn tp_ruby_leading(t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, sizes: &mut crate::port::Cells, up: &mut crate::port::Cells, root: i32, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, lmetrics: &mut crate::port::Cells, mut model: &mut crate::port::Cells, frags: &mut crate::port::Cells, links: &mut crate::port::Cells, f: i32, b: i32) -> i32 {
+    // D1593 (css-ruby-1 3.6): ruby column `b`'s block margins, laid
+    // out as fragment `f`: its base container's half-leading on each
+    // side -- the ruby's used `line-height` over the base block's
+    // content area, split as CSS 2.1 10.8.1 splits it -- less the
+    // annotations stacked on that side (`rb-leading-extra`). Its base
+    // line has none of its own (`rb-base-content`).
+    let k: i32 = rb_base_child(boxes, kids, b);
+    if k < 0 {
+        return 0;
+    }
+    let g: i32 = fr_child(frags, links, f, k);
+    let kb: i32 = bx_kid(boxes, kids, b, k);
+    if g < 0 {
+        return 0;
+    }
+    let el: i32 = tf_ancestor_el(boxes, up, kb);
+    let asc: i32 = pa_metric_at(lmetrics, kb, 0);
+    let desc: i32 = pa_metric_at(lmetrics, kb, 1);
+    let mut lh: i32 = 0;
+    if el < 0 {
+        return 0;
+    }
+    lh = ul_used_line_height(t, rows, lens, sizes, el, root);
+    if lh <= 0 {
+        lh = asc + desc;
+    }
+    let over: i32 = fr_child_block(frags, links, f, k);
+    let under: i32 = (fr_at(frags, f, ff_block_size()) - over) - fr_at(frags, g, ff_block_size());
+    let above: i32 = lb_above(lh, asc, desc) - asc;
+    let below: i32 = (lh - (asc + desc)) - above;
+    let at: i32 = b * bm_stride();
+    crate::port::cells_set(model, at + bm_margin_block_start(), rb_leading_extra(above, over));
+    crate::port::cells_set(model, at + bm_margin_block_end(), rb_leading_extra(below, under));
+    return 1;
+}
+pub fn tp_inline_block_metrics(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, wmd: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, lns: &mut crate::port::Cells, heights: &mut crate::port::Cells, intr: &mut crate::port::Cells, mut lmetrics: &mut crate::port::Cells, last_base: &mut crate::port::Cells, mut owidths: &mut crate::port::Cells, lens: &mut crate::port::Cells, sizes: &mut crate::port::Cells, up: &mut crate::port::Cells, root: i32, b: i32) -> i32 {
     // An inline-block, laid out once everything inside it has its
     // lines (D944): its margin box is its line height, and its ascent
     // and descent are about its own last line's baseline -- or its
@@ -257,9 +293,20 @@ pub fn tp_inline_block_metrics(boxes: &mut crate::port::Cells, kids: &mut crate:
         mode = lo_mode(wmd, el);
         dir = lo_dir(wmd, el);
     }
+    // D1593: A RUBY COLUMN in its ruby's mode (`ruby-mode-el`).
+    if el < 0 {
+        let rel: i32 = ruby_mode_el(boxes, kids, b);
+        if rel >= 0 {
+            mode = lo_mode(wmd, rel);
+            dir = lo_dir(wmd, rel);
+        }
+    }
     let f: i32 = rd_ib_layout(frags, links, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), boxes, kids, facts, model, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), lns, intr, heights, b, mode, dir);
     if f < 0 {
         return 0;
+    }
+    if rb_segment(boxes, b) == 1 {
+        tp_ruby_leading(t, rows, lens, sizes, up, root, boxes, kids, lmetrics, model, frags, links, f, b);
     }
     let mt: i32 = bm_at(model, b, bm_margin_block_start());
     let mut hgt: i32 = (fr_at(frags, f, ff_block_size()) + mt) + bm_at(model, b, bm_margin_block_end());
@@ -2896,6 +2943,10 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     if lh <= 0 {
         lh = pa_metric_at(lmetrics, b, 2);
     }
+    // D1593: A RUBY BASE LINE IS ITS CONTENT AREA (`nome.ruby`).
+    if rb_base_block(boxes, up, b) == 1 {
+        lh = pa_metric_at(lmetrics, b, 0) + pa_metric_at(lmetrics, b, 1);
+    }
     if lh <= 0 {
         return 0;
     }
@@ -5152,6 +5203,8 @@ pub fn tp_text_pass_lift(boxes: &mut crate::port::Cells, kids: &mut crate::port:
         has_math = tp_kept_math(kept);
     } else {
         tf_line_metrics(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, imgs, faces, ff, fnm, ftx, memo, lmemo, model, root, lmetrics);
+        // D1593: A RUBY BASE LINE HAS NO LEADING (`nome.ruby`).
+        rb_base_content(boxes, up, lmetrics);
         // EVERY INLINE'S `unicode-bidi` AND `direction` (bidi S4), with
         // every box's parent; only an element's inline box is asked.
         pa_metric_parents(boxes, kids, nodes, bparents);
@@ -5228,7 +5281,7 @@ pub fn tp_text_pass_lift(boxes: &mut crate::port::Cells, kids: &mut crate::port:
             b = crate::port::cells_at(box_order, (n - 1) - cursor);
         }
         if previous >= 0 {
-            tp_inline_block_metrics(boxes, kids, t, rows, wmd, facts, model, lns, heights, intr, lmetrics, last_base, owidths, previous);
+            tp_inline_block_metrics(boxes, kids, t, rows, wmd, facts, model, lns, heights, intr, lmetrics, last_base, owidths, lens, sizes, up, root, previous);
         }
         // A LINE-CLAMP CONTAINER'S PARAGRAPHS (D1428) are passed by
         // and broken at the container, in tree order with their
@@ -5462,7 +5515,7 @@ pub fn tp_refit_in(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells
             }
         }
         if crate::port::cells_at(touched, b) == 1 {
-            tp_inline_block_metrics(boxes, kids, t, rows, wmd, facts, model, lns, heights, intr, lmpost, lbpost, owidths, b);
+            tp_inline_block_metrics(boxes, kids, t, rows, wmd, facts, model, lns, heights, intr, lmpost, lbpost, owidths, lens, sizes, up, root, b);
         }
         step += 1;
     }

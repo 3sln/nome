@@ -559,6 +559,27 @@
     (if (== side 1) (return 1))
     (return 0)))
 
+(defn ^:pub ^I32 ruby-mode-el [^Cells boxes ^Cells kids ^I32 b]
+  (comment "The element whose writing mode ruby column `b` (anonymous) is")
+  (comment "laid out in: its first child's or grandchild's (an annotation")
+  (comment "or a base), whose mode is the ruby's -- or -1. D1593: the")
+  (comment "column was laid out in the page's mode, so in a `vertical-rl`")
+  (comment "block on a horizontal page its annotation went over its base.")
+  (if (!= (bx-at boxes b (bf-inner)) (it-ruby-segment)) (return -1))
+  (let [^I32 n (bx-at boxes b (bf-count))
+        ^:mut ^I32 k 0]
+    (while (< k n)
+      (let [^I32 c (bx-kid boxes kids b k)]
+        (if (>= (bx-at boxes c (bf-el)) 0) (return (bx-at boxes c (bf-el))))
+        (let [^I32 m (bx-at boxes c (bf-count))
+              ^:mut ^I32 j 0]
+          (while (< j m)
+            (let [^I32 g (bx-kid boxes kids c j)]
+              (if (>= (bx-at boxes g (bf-el)) 0) (return (bx-at boxes g (bf-el))))
+              (set j (+ j 1)))))
+        (set k (+ k 1))))
+    (return -1)))
+
 (defn ^I32 ruby-block-of [^:mut ^Cells boxes ^:mut ^Cells kids ^Cells units
                           ^I32 from ^I32 n ^I32 anon-inner]
   (comment "The block that holds `n` boxes of `units` from `from` on one")

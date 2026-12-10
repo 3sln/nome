@@ -40,7 +40,7 @@
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set cells-fill cells-append limit-of limit-breach]]
             [nome.dom :refer [node-count node-at nf-parent]]
-            [nome.boxtree :refer [bt-build bx-count bx-at bx-kid bf-count
+            [nome.boxtree :refer [ruby-mode-el bt-build bx-count bx-at bx-kid bf-count
                                   bf-outer bf-el bx-marker bf-inner]]
             [nome.display :refer [it-table-caption it-table-header-group it-table-footer-group it-table it-table-cell it-table-row-group ot-inline it-flow it-flow-root it-flex it-grid it-ruby-segment]]
             [nome.gridtemplate :refer [tg-place-at tg-before-base tg-record tg-lines
@@ -4712,7 +4712,7 @@
     (if (>= (+ (* el 2) 1) (cells-len wmd)) (return dir))
     (return (cells-at wmd (+ (* el 2) 1)))))
 
-(defn ^I32 rd-ib-mode [^Cells boxes ^Cells wmd ^Cells frags ^Cells placed ^I32 p
+(defn ^I32 rd-ib-mode [^Cells boxes ^Cells kids ^Cells wmd ^Cells frags ^Cells placed ^I32 p
                        ^I32 box ^I32 mode]
   (comment "D1430: the mode an inline-block on placement `p`'s lines is laid")
   (comment "out in. css-writing-modes-3 7: a box is laid out in its own writing")
@@ -4727,8 +4727,9 @@
   (comment "laid out in the page's mode as block layout lays out any such root:")
   (comment "its content in its own mode, its fragment turned to the line's axes.")
   (if (or (< box 0) (>= box (bx-count boxes))) (return mode))
-  (let [^I32 el (bx-at boxes box (bf-el))
+  (let [^:mut ^I32 el (bx-at boxes box (bf-el))
         ^I32 f (rd-fp-at placed p (rd-fp-frag))]
+    (if (< el 0) (set el (ruby-mode-el boxes kids box)))
     (if (or (< el 0) (< f 0)) (return mode))
     (if (>= (+ (* el 2) 1) (cells-len wmd)) (return mode))
     (let [^I32 own (cells-at wmd (* el 2))]
@@ -4773,7 +4774,7 @@
               (do (if (== (rd-fp-at placed p (rd-fp-box)) owner)
                     (if (== (rd-lw-holds windows p (cells-at atomics (+ at 3))
                                          (cells-at atomics (+ at 5))) 1)
-                    (let [^I32 lmode (rd-ib-mode boxes wmd frags placed p box mode)
+                    (let [^I32 lmode (rd-ib-mode boxes kids wmd frags placed p box mode)
                           ^:mut ^I32 ldir dir]
                       (if (!= lmode mode)
                         (set ldir (rd-el-dir boxes wmd box dir)))
