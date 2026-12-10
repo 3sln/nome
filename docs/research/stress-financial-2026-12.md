@@ -1,0 +1,396 @@
+# Stress: a 20,000-page financial statement (D1607, 2026-12)
+
+The owner's company renders a report of about 20,000 pages in its current
+system: number-heavy financial statements, mostly tables of numbers, perhaps
+mostly ONE table spanning the whole document. This note measures nome on that
+workload, at 1k, 5k, 10k, 20k and (owner addition) 50k pages, on the Rust
+CLI (primary) and Go (secondary), at 1 and 8 threads. D1607 changes no engine
+code. It adds the generator and the measuring script and records the plan.
+
+## 0. Result, prominently
+
+**nome cannot render this document at 20,000 pages, or at 1,000 pages, as one
+table. The single-table time is CUBIC in the row count.** Rust CPU time is
+0.68 s for 9 pages, 12.2 s for 31, 87 s for 62 and
+**1,059 s (17.6 min) for 4,000 rows, about 124 pages**. **At that size the default
+configuration REFUSES the document**: projection passed the `stage-ms` limit
+(300,000 ms by default). Because the limit is checked at stage boundaries,
+the refusal came only after 20 minutes of wall time, and no PDF was written. The local exponent climbs from 1.9 to 3.6
+(instructions: 1.9 to 2.7). A cubic fit on instructions predicted the
+4,000-row run within 2.4%. Projected Rust CPU time, single
+thread, as lower bounds: **3.6 days for 1,000 pages, 450 days for 5,000, about 79 years for
+20,000 and about 1,200 years for 50,000** (§3). Eight threads do not help:
+the cost is in the serial projection.
+
+Three costs are super-linear. All three are table code that walks the WHOLE
+table, or every placed fragment, once per page or once per cell:
+
+1. **`bl-table` walks the whole table on every page fragment** (cubic).
+   Every fragment re-measures every row, distributes spans over every row,
+   and calls `bl-table-window-of`. That function asks `bl-table-band-end`
+   for the band of every remaining row, and `bl-table-band-reach` scans
+   every cell of the table for each one. So each page costs O(rows x cells).
+   The placement loop then scans every cell of the table for each visible
+   row. This is 86% of Go's CPU at 2,000 rows.
+2. **Collapsed-border resolution is quadratic per table**
+   (`tl-cell-borders`, through `tl-part-ws`, run by both `tl-prepare` and
+   `tl-raw-parts`). It scans every edge of the grid for each side of each
+   cell. It is 55% of Rust's CPU at 1,000 rows. Even with 60-row tables it
+   is 29-32% of all CPU.
+3. **`rd-table-repeat-windows` is quadratic in the document's placed
+   fragments.** For each repeated header copy, it scans every earlier placed
+   fragment to find the copy on the table's first page. This holds for many
+   small tables too. Its share grows from 1.8% at 250 pages to 7.1% at
+   1,000 pages.
+
+**Memory is linear but far too high: about 6 MB per page** (Rust peak
+footprint). The largest run that fits this 32 GB machine, which was also
+using 17-19 GB of swap for other work, is 2,000 pages (12.4 GB footprint).
+**20,000 pages would need about 124 GB and 50,000 pages about 310 GB, so
+neither fits.** Half of Go's peak heap is the computed-text table: 125 slots
+x 4 cells per DOM node, dense, about 2 KB per node (§5).
+
+**Two default limits refuse it.** The `stage-ms` limit (300,000 ms per
+stage) refuses the single table at about 124 pages (4,000 rows), after 20
+minutes. The `nodes` limit (1,000,000) refuses ANY layout of these rows at
+about 1,100 pages. The table has about 28 DOM nodes per row. The refusal is clean,
+named and fast (0.4 s). The runs above it raise the limit with
+`--limit nodes=100000000`; `stage-ms` was raised too, as a precaution.
+
+Where the table cost is bounded (the same rows split into 60-row tables,
+§4), nome is linear to within 17% in instructions up to 2,000 pages. It
+runs at **21-25 pages per CPU-second** (Rust, 1 thread). The PDF is about
+25 KB a page. Every validation passed at 2,000 pages (§6).
+
+## 1. Method
+
+- **Generator**: `bench/stress/financial.py`, deterministic: one seeded PRNG
+  and no clock. The default `single` variant is a cover, a heading and lead,
+  and ONE `<table>` holding every row. It has a `<thead>` (repeated), a
+  `<tfoot>` (a Total row, repeated), and 13 columns: account code,
+  description, entity, then Q1-Q4, FY 2026, FY 2025, variance, var %, budget
+  and vs budget. The amounts are right-aligned `tabular-nums` with thousands
+  separators, and negatives are red and in parentheses. Rows are
+  zebra-striped. A bold subtotal row with a top rule closes each group of
+  12-24 rows. The table is `border-collapse: collapse`. The page is
+  landscape A4 with five margin boxes: running header, a `string-set`
+  statement name, and "Page X of Y". The `split` variant cuts the rows into
+  tables of `--table-rows` rows (default 500; 60 is used here, about 2 pages
+  a table), each with its own caption, thead and tfoot. The `sections`
+  variant has six statement sections (`h2`), each holding one table per
+  entity (`h3`). `--pages P` picks the row count from the calibration: 32.8
+  rows a page (2,000 rows gave 62 pages).
+- **Measurement**: `bench/stress/measure.sh` runs one render under
+  `/usr/bin/time -l` and prints user+sys CPU (all threads), wall time, max
+  RSS, **peak footprint**, instructions retired, page count, PDF size, and
+  the 1-minute load average at start and end. CPU time is the headline. The
+  footprint is the memory figure: under memory pressure macOS compresses
+  and swaps pages, so RSS undercounts (the 2,000-page run: 5.7 GB RSS,
+  12.4 GB footprint). Instructions retired are the least load-dependent
+  figure and decide the linearity verdicts.
+- **Builds**: the packaged CLI (`tools/package.py`'s `cli_tree` over
+  `rust_tree`, `cargo build --release`, with line tables for `sample`), built
+  from main `cd8511e9`. Go uses the packaged Go module tree with a 30-line
+  `main` that calls `Engine.Render`, optionally `Workers(8)`, and writes CPU
+  and peak-heap pprof profiles. Both are throwaway builds in the scratchpad.
+- **Machine**: Apple M1 Pro (10 cores), 32 GB RAM, macOS 14.6.1, rustc 1.92.0,
+  Go 1.21.3. The load average was 7-29 during the runs, because two layout
+  workers shared the machine. Swap was 17-19 GB used of 19 GB, so the
+  largest runs were under memory pressure. Every size was run at least
+  twice at 1 thread (stream A, stream C). The tables give stream C, which
+  had footprint and instructions; stream A's CPU agrees within 10%.
+- **Threads**: `nome --threads 8` (Rust `ThreadsExecutor`), and Go
+  `Config.Executor(nome.Workers(8))`. The 1-thread and 8-thread PDFs were
+  byte-identical (2,000 pages: `cmp` equal).
+
+## 2. Single table (the owner's case)
+
+Rust CLI, 1 thread unless noted:
+
+| rows | pages | CPU s | wall s | footprint MB | instr G | pages/CPU-s | CPU ms/page | load start/end |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 250 | 9 | 0.68 | 0.80 | 72 | 10.0 | 13.2 | 76 | 23.5/23.5 |
+| 500 | 16 | 2.48 | 2.77 | 108 | 37.6 | 6.5 | 155 | 23.5/24.8 |
+| 1,000 | 31 | 12.20 | 13.69 | 257 | 171.7 | 2.5 | 394 | 24.8/29.2 |
+| 2,000 | 62 | 87.07 | 91.53 | 538 | 935.5 | 0.71 | 1,404 | 29.2/13.3 |
+| 4,000 | (~124; refused, `stage-ms`) | 1,058.84 | 1,207.38 | 1,373 | 6,181.8 | ~0.12 | ~8,540 | 17.3/6.4 |
+| 1,000, 8 threads | 31 | 11.79 | 13.12 | 278 | 172.0 | 2.6 | 380 | 18.9/17.3 |
+| 2,000, 8 threads | 62 | 89.07 | 129.59 | 565 | 935.8 | 0.70 | 1,437 | 18.4/25.1 |
+
+Go, 1 thread: 250 rows 0.96 s CPU, 500 rows 3.56 s, 1,000 rows 21.1 s and
+2,000 rows 190.8 s (1,492 MB footprint). That is 2.2x Rust's CPU, with the
+same exponents.
+
+**Growth.** Doubling the rows multiplies Rust CPU by 3.6, 4.9, 7.1 and
+12.2 (exponents 1.9, 2.3, 2.8, 3.6). Instructions grow by 3.8, 4.6, 5.4 and
+6.6 (exponents 1.9, 2.2, 2.4, 2.7). At 4,000 rows the CPU grows faster than
+the instructions: under load 17 and memory pressure, each instruction cost
+0.17 ns of CPU against 0.07-0.09 at the smaller sizes. A fit of CPU = a·r + b·r² + c·r³ fixes a = 1.45 ms/row, the
+bounded-table floor in §4, and gives b = 2.6e-6 s/row² and
+c = 8.8e-9 s/row³. It reproduces every measured point within 5%. Before the 4,000-row run, the
+CPU fit predicted 655 s; the run took 1,059 s, so the CPU projections below
+are LOWER BOUNDS. The same fit on instructions (a = 0.0197, b = 6.67e-5,
+c = 8.1e-8 G) predicted 6,331 G for 4,000 rows, and the run took 6,182 G
+(-2.4%). The cubic model holds.
+
+**Eight threads do not help.** CPU is unchanged and wall time is not
+better. All the time is in `pj-project`'s serial layout, which the executor
+does not reach (PP6's frame path is the owner's [?]).
+
+**Memory per page** is 8-10 MB here, against 6 MB for bounded tables. The
+footprint goes 72, 108, 257, 538 MB, so the marginal cost is about 9 MB a
+page and close to linear. Each fragment's measurement arrays cover the whole
+table (`rh`, `rbases`, `cellboxes`, `cellfrags`), so they are
+O(rows) per page but are not all held.
+
+## 3. Projection to 1k-50k pages (single table)
+
+From the fit above, with the rows from the calibration (32.8 rows a page):
+
+| pages | rows | Rust CPU, 1 thread | of which cubic | memory (footprint, 9 MB/page) | PDF |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,000 | 32,800 | 3.1e5 s = 3.6 days | 99% | ~9 GB | ~25 MB |
+| 5,000 | 164,000 | 3.9e7 s = 450 days | >99.9% | ~45 GB | ~120 MB |
+| 10,000 | 328,000 | 3.1e8 s = 9.8 years | >99.9% | ~90 GB | ~250 MB |
+| 20,000 | 656,000 | 2.5e9 s = 79 years | >99.9% | ~180 GB | ~500 MB |
+| 50,000 | 1,640,000 | 3.9e10 s = 1,230 years | >99.9% | ~450 GB | ~1.2 GB |
+
+These are lower bounds (§2). They were not run, and could not be. On
+instructions, 20,000 pages comes to about 2.3e10 G (cubic 99.9%). The cubic term passes the linear term
+at about 400 rows (12 pages). The default `nodes` limit refuses the document
+above about 1,100 pages, before any of this cost is reached.
+
+## 4. The bounded-table floor (60-row tables)
+
+The same generator with `--variant split --table-rows 60` gives the same
+rows, cells, styles, page furniture and repeated headers. Each table is
+about 2 pages, so the per-table super-linear costs are bounded. This shows
+what the rest of nome costs per page, and what a fixed single table would
+approach. Rust CLI, raised `nodes` limit:
+
+| pages | threads | CPU s | wall s | footprint MB | instr G | pages/CPU-s | instr G/page | load start/end |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 123 | 1 | 5.01 | 5.08 | 958 | 72.4 | 24.6 | 0.589 | 13.3/12.5 |
+| 123 | 8 | 5.18 | 3.76 | 960 | 72.8 | 23.7 | 0.592 | 12.5/11.9 |
+| 251 | 1 | 10.38 | 10.51 | 1,480 | 151.1 | 24.2 | 0.602 | 11.9/11.3 |
+| 500 | 1 | 21.38 | 21.66 | 3,047 | 312.9 | 23.4 | 0.626 | 11.3/9.7 |
+| 500 | 8 | 22.42 | 16.56 | 2,971 | 314.8 | 22.3 | 0.630 | 9.7/9.4 |
+| 999 | 1 | 47.43 | 54.71 | 5,854 | 674.4 | 21.1 | 0.675 | 9.4/15.4 |
+| 999 | 8 | 49.39 | 44.11 | 6,229 | 678.5 | 20.2 | 0.679 | 15.4/16.9 |
+| 1,996 | 1 | 135.97 | 168.23 | 12,423 | 1,575.7 | 14.7 | 0.789 | 10.6/14.8 |
+| 1,996 | 8 | 124.99 | 108.00 | 12,470 | 1,558.5 | 16.0 | 0.781 | 14.8/13.8 |
+
+Go (1 thread, then 8): 251 pages 15.6 s / 18.4 s CPU (3.3 / 3.5 GB);
+500 pages 33.9 s (6.8 GB); 999 pages 91.0 s / 102.5 s CPU, 122 s / 113 s wall
+(13.0 / 14.2 GB). That is about 1.9x Rust's CPU and 2.2x its memory.
+
+**Linearity verdict (bounded tables).**
+- **Memory is linear**: about 6 MB of footprint per page at every size, and
+  6.6 MB/page marginal from 1k to 2k pages.
+- **CPU is weakly super-linear.** Instructions per page rise from 0.589 G
+  to 0.789 G (+34%) between 123 and 1,996 pages. A fit of
+  0.561·P + 1.14e-4·P² G matches every point within 3%. The quadratic part
+  is §5's `rd-table-repeat-windows`.
+- CPU per page rose more (41 to 68 ms), because the 2,000-page run was
+  under memory pressure: 12 GB footprint with swap full.
+
+Projected for bounded tables, if nothing else changed: 20,000 pages would
+take about 57,000 G instructions, which is about 1.1 h of Rust CPU (80% of
+it the quadratic term) and about 124 GB of memory. 50,000 pages would take
+about 6 h and about 310 GB. With the quadratic term fixed, 0.56 G/page at
+about 0.07 s/G gives **about 13 min for 20,000 pages and about 33 min for
+50,000 pages** of single-thread CPU.
+
+**Threads.** 8 threads cut wall time by 1.0-1.55x (2,000 pages:
+168 s to 108 s). Parallel efficiency, measured as 1-thread CPU over
+8-thread wall, is 1.07-1.26 under a load of 9-17, so the executor buys
+little. Total CPU is unchanged within noise. The parallel stages (deflate,
+page tapes, text pass by paragraph, paint inputs) are a small share of the
+time. Projection, cascade and the table passes are serial.
+
+**PDF size** is linear at 24.7 MB per 1,000 pages (about 25 KB a page),
+so 20,000 pages is about 0.5 GB and 50,000 pages about 1.24 GB. Disk is not
+the constraint.
+
+## 5. Profile
+
+Rust `sample` on the CLI (top of stack) and Go pprof (cumulative), with
+their shares:
+
+**Single table, 1,000 rows (Rust, whole run):** `tl-part-ws` (the inlined
+`tl-cell-borders`) 55%, `bl-layout-body` (the inlined `bl-table` loops)
+18%, `bl-table-window-of` 11%, `mm-base-at` (`td-at` behind those loops)
+10%. Call tree: `tl-raw-parts` takes 33% and `tl-prepare` 23%, both through
+`tl-part-ws`, and `fl-run`→`bl-table` takes 40%.
+
+**Single table, 2,000 rows (Go):** `blTable` 86% cumulative. Of that:
+`TdAt`/`TdBase`/`MmHeadAt` (model reads in the per-fragment loops) 33%,
+`blTableWindowOf`→`blTableBandReach` 22%, `blTableStartIn` (the placement
+loop's every-cell test) 20%, `blTableVisible` (every row, every fragment)
+11%, `blTable` self 26%. `tlCellBorders` is 5.7%: it is quadratic, but the
+layout term is cubic. **Single table, 4,000 rows (Rust, `sample` 30 s
+twice):** the first minute is entirely `tl-part-ws` (99.8%). After that,
+`bl-layout-body` takes 53%, `bl-table-window-of` 29% and `mm-base-at` 18%.
+
+**Bounded tables (Rust, whole runs):**
+
+| function | 251 pages | 999 pages |
+| --- | ---: | ---: |
+| `tl-part-ws` (collapsed borders, quadratic per table) | 29.4% | 32.0% |
+| `rd-table-repeat-windows` (quadratic in placed fragments) | 1.8% | 7.1% |
+| `dz-tokens` (deflate) | 4.9% | 2.7% |
+| `ut-at` (computed-text reads) | 4.2% | 2.3% |
+| `mm-base-at` | 2.7% | 2.2% |
+| `sy-classify` (style sharing) | 2.0% | 2.1% |
+| `sv-find` (computed values) | <0.7% | 2.0% |
+
+Go at 251 pages: the text pass is 27% (each of 13 cells a row is its own
+paragraph), table prepare and raw parts 19% (borders), layout 7%, table
+paint inputs 6.6%, page deflate 4.5% and the computed-text fill 4.2%.
+
+**Memory (Go peak in-use heap, 251 pages, 1.2 GB):**
+
+| owner | share | what |
+| --- | ---: | --- |
+| `su-fill` (computed-text table) | 49% | 125 slots x 4 cells per DOM node, dense: about 2 KB a node, for each of about 230,000 nodes |
+| `cw-cascade` / `sv-add` (cascaded values) | 15% | per-element style rows |
+| `ul-fill` (used lengths) | 15% | dense per-node table |
+| projection (`pj-run`, fragments) | 9% | fragments, page records |
+| text pass, style sharing, rest | 12% | |
+
+What is specific to huge single tables:
+
+- **Table layout passes**: 3 cubic-or-quadratic loops a fragment (above).
+- **Collapsed-border resolution**: quadratic per table, run twice.
+- **Repeated header layout**: the header is laid out once and copied
+  (cheap). Finding each copy's first-page twin is quadratic in placed
+  fragments (`rd-table-repeat-windows`).
+- **Page X of Y**: not visible. No margin-box or counter function
+  reached 0.5% in any profile. Whether `counter(pages)` adds a projection
+  round was not measured separately.
+- **Rounds**: `pj-project` runs `pj-run` more than once. The table prepare
+  (`tl-prepare`) and the named-page raw copy (`tl-raw-parts`) each pay the
+  border cost once per run.
+- **Memory held per page**: about 6 MB/page with bounded tables, 8-10 MB/page
+  single. It is held to the end of emit, because every page's fragments and
+  the whole document's per-node tables live until the PDF is written.
+
+## 6. Validation
+
+At 2,000 pages (split60, the largest run; same as at 31 pages single,
+`s1000`):
+
+- **Page count** 1,996 (`qpdf --show-npages`); the target was 2,000 (0.2%).
+- **`qpdf --check`**: no syntax or stream encoding errors.
+- **`kin/scripts/qbalance.py`**: balanced.
+- **Repeated `<thead>`**: the header row ("Account Description Entity Q1 Q2
+  Q3 Q4 FY 2026") is on 1,995 of 1,995 pages after the cover
+  (`pdftotext -layout`).
+- **"Page X of 1996"** is on 1,995 of 1,995 pages after the cover. The cover
+  page shows "Page 1 of 1996" bottom right, as its `@page cover` keeps
+  `@bottom-right`.
+- **Words (textcomplete-style multiset inclusion)**: 1,215,881 source
+  tokens (633,073 distinct). **0 missing** from the PDF text. All 61,631
+  account codes were found.
+- **Rasters** (pdftoppm, 50 dpi) of pages 1, 998 and 1,996 were inspected
+  by eye. The cover, a mid-document page with its header row, zebra rows,
+  bold subtotal rows with top rules, red parenthesised negatives, the
+  repeated Total footer and the running header and footer are all correct.
+  The last page has the final subtotal and Total.
+- **1-thread and 8-thread PDFs** were byte-identical.
+- At 31 pages (single table, 1,000 rows), every check above also passed: 0 of
+  18,008 tokens missing, 948/948 codes, thead and "Page X of 31" on 30/30
+  pages. The 4,000-row single table (about 124 pages) produced no output to
+validate: the default `stage-ms` limit refused it (§0). Rerunning it with
+the limit raised would have cost another 20 minutes, and the 31-page output
+already checks the same table code.
+
+**20,000 and 50,000 pages were not rendered** (§3, §4): they cannot finish
+in time as one table, and do not fit in memory either way.
+
+## 7. Ranked fixes (the plan; B21 "stress: huge tables")
+
+Ranked by what blocks the owner's document first:
+
+1. **ST1 -- `bl-table` per fragment over its window only** (kin/blocklayout.kin).
+   Build a per-table index once per layout: row to cell range (cellboxes are
+   pushed row-major), and each row's band reach (a running maximum of
+   row+rowspan). Then:
+   - `bl-table-band-end` reads the index in O(1).
+   - `bl-table-window-of` walks rows from `start` only until the first
+     fragment's break is decided: the accumulated height passes `room`, or
+     a forced break is hit.
+   - The placement loop visits only the visible rows' cells.
+   - The visible, attach, collapsed-row and span loops run over
+     [`head`, `stop`) and the footer only.
+   - Measurement is cached per cell across fragments (the measures are
+     already memoised, but the loop still walks every row).
+
+   Expected: removes the cubic and the quadratic layout terms. At 2,000 rows,
+   86% of Go CPU goes. At 20,000 pages it makes the document feasible, since
+   the layout share is then O(rows on the page). Byte-identical by
+   construction (same answers). Size: M (one function family, about 400
+   lines of kin, plus a fragmentation regression set: `tables`,
+   `fragassert`, `driverrows`, the B25 table rows).
+2. **ST2 -- index collapsed-border edges** (kin/tablelayout.kin,
+   `tl-cell-borders`). Index the grid's edge records once per grid by
+   (axis, row line, column) and read each cell side in O(1), or resolve all
+   cells' sides in one pass over the edges. Expected: removes the
+   O(cells x edges) term. That is -29 to -32% CPU on bounded tables, -55% on
+   the 1,000-row table, and about 1 minute of the 4,000-row run. Byte-identical.
+   Size: S.
+3. **ST3 -- `rd-table-repeat-windows` first-copy index** (kin/round.kin).
+   Record each box's first placed index on its first page in the pass that
+   already fills `first-page`, and read it instead of scanning `q < p`.
+   Expected: removes the 1.14e-4·P² G term. That is -7% at 1,000 pages,
+   about -30% at 2,000 pages, and about -80% of the remaining CPU at 20,000
+   pages. Byte-identical. Size: S.
+4. **ST4 -- memory per page from about 6 MB to under 1 MB** (kin/substitute.kin,
+   kin/usedlen.kin, the cascade rows; SPEC §5.6 arenas). The steps:
+   - (a) Make the computed-text table share one row per style-sharing class,
+     since `sy-fill` already classifies nodes. Nodes that copy a class keep
+     a pointer instead of 500 cells. Every `td` of a column shares, so this
+     is about -49% of Go peak heap.
+   - (b) Do the same for `ul-fill`'s dense per-node used lengths (-15%).
+   - (c) Measure what the Rust footprint holds per page after (a) and (b);
+     then consider releasing per-page fragments after emit (a page
+     window, as PP1 does for deflate).
+
+   Expected: 20,000 pages from about 124 GB to under 20 GB. Size: M-L. (a) is
+   byte-identical; (c) touches the emit loop's lifetime.
+5. **ST5 -- the `nodes` default, and `stage-ms` being checked only at stage
+   boundaries** (kin/limits.kin, docs/limits.md). One million nodes is about
+   1,100 pages of a 13-column table. `stage-ms` let the 4,000-row table run
+   for 1,207 s before refusing it at the end of projection. Until ST1 lands,
+   any single table over about 100 pages meets that refusal late. Either raise the
+   default (10M is about 11,000 pages, and memory then binds first unless
+   ST4 lands), or name the workload in the limit's refusal text and in
+   docs/limits.md. Owner decision. Size: XS.
+6. **ST6 -- the text pass for numeric cells** (kin/textpass.kin). 27% of
+   bounded-table Go CPU goes to one paragraph for each cell, mostly a single
+   `nowrap` word of tabular digits. A fast path for a single-run, single-word
+   nowrap paragraph (no breaking, no bidi, the shaped word from `wordcache`)
+   could save an estimated 10-15% of CPU. Size: M; needs the perf-checkpoint
+   method (byte-identical, smalldocs + book).
+7. **ST7 -- re-measure, then decide on parallel layout.** With ST1-ST3 the
+   floor is about 0.56 G instructions a page, about 40 ms, about 25
+   pages/CPU-s. 20,000 pages would then take about 13 min of single-thread
+   CPU. The serial projection is what 8 threads cannot reach. That is the
+   PP6 frame-path question already with the owner. Rerun this note's
+   `financial.py --pages 20000` and 50,000 once ST1-ST4 land.
+
+Expected outcome of ST1-ST4: the owner's 20,000-page single-table report
+goes from about 79 CPU-years and 180 GB to about 15 min and well under
+32 GB. The floor's own costs (ST6, emit) then decide whether it reaches the
+perf-targets note's next step.
+
+## 8. Reproduce
+
+    python3 bench/stress/financial.py --pages 1000 -o single.html          # the owner's shape
+    python3 bench/stress/financial.py --pages 2000 --variant split --table-rows 60 -o split.html
+    sh bench/stress/measure.sh single single.pdf nome single.html -o single.pdf --limit nodes=100000000
+    sh bench/stress/measure.sh split split.pdf nome split.html -o split.pdf --limit nodes=100000000 --threads 8
+
+`measure.sh` prints one tab-separated line: label, CPU s, wall s, RSS MB,
+pages, PDF MB, load at start and end, exit code, footprint MB, and
+instructions (G).
