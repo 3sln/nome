@@ -650,7 +650,20 @@ func PaPrivateEdge(boxes *port.Cells, nodes *port.Cells, box int32, cp int32) in
 	return 0
 }
 
-func PaWhiteSpaceInline(boxes *port.Cells, nodes *port.Cells, modes *port.Cells, para *port.Cells, owner *port.Cells) int32 {
+func PaWsTransparent(boxes *port.Cells, nodes *port.Cells, facts *port.Cells, model *port.Cells, box int32, cp int32) int32 {
+	if PaPrivateEdge(boxes, nodes, box, cp) == 1 {
+		return 1
+	}
+	if cp != PaObject() {
+		return 0
+	}
+	if PaFloatBox(facts, model, box) == 1 {
+		return 1
+	}
+	return PaAbsBox(facts, model, box)
+}
+
+func PaWhiteSpaceInline(boxes *port.Cells, nodes *port.Cells, facts *port.Cells, model *port.Cells, modes *port.Cells, para *port.Cells, owner *port.Cells) int32 {
 	modesV := modes.V
 	var plain *port.Cells = port.NewCells()
 	var pmodes *port.Cells = port.NewCells()
@@ -661,7 +674,7 @@ func PaWhiteSpaceInline(boxes *port.Cells, nodes *port.Cells, modes *port.Cells,
 	var owned *port.Cells = port.NewCells()
 	var i int32 = 0
 	for i < port.CellsLen(para) {
-		if PaPrivateEdge(boxes, nodes, port.CellsAt(owner, i), port.CellsAt(para, i)) == 0 {
+		if PaWsTransparent(boxes, nodes, facts, model, port.CellsAt(owner, i), port.CellsAt(para, i)) == 0 {
 			port.CellsPush(plain, port.CellsAt(para, i))
 			port.CellsPush(pmodes, modesV[i])
 			port.CellsPush(original, i)
@@ -686,7 +699,7 @@ func PaWhiteSpaceInline(boxes *port.Cells, nodes *port.Cells, modes *port.Cells,
 	for i < port.CellsLen(para) {
 		var cp int32 = port.CellsAt(para, i)
 		var box int32 = port.CellsAt(owner, i)
-		if PaPrivateEdge(boxes, nodes, box, cp) == 1 {
+		if PaWsTransparent(boxes, nodes, facts, model, box, cp) == 1 {
 			port.CellsPush(result, cp)
 			port.CellsPush(owned, box)
 		} else if k < hi {

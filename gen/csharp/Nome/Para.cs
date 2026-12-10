@@ -588,7 +588,19 @@ internal static class Para {
         }
         return 0;
     }
-    public static int PaWhiteSpaceInline(Port.Cells boxes, Port.Cells nodes, Port.Cells modes, Port.Cells para, Port.Cells owner) {
+    public static int PaWsTransparent(Port.Cells boxes, Port.Cells nodes, Port.Cells facts, Port.Cells model, int box, int cp) {
+        if (PaPrivateEdge(boxes, nodes, box, cp) == 1) {
+            return 1;
+        }
+        if (cp != PaObject()) {
+            return 0;
+        }
+        if (PaFloatBox(facts, model, box) == 1) {
+            return 1;
+        }
+        return PaAbsBox(facts, model, box);
+    }
+    public static int PaWhiteSpaceInline(Port.Cells boxes, Port.Cells nodes, Port.Cells facts, Port.Cells model, Port.Cells modes, Port.Cells para, Port.Cells owner) {
         Port.Cells plain = Port.NewCells();
         Port.Cells pmodes = Port.NewCells();
         Port.Cells original = Port.NewCells();
@@ -598,7 +610,7 @@ internal static class Para {
         Port.Cells owned = Port.NewCells();
         int i = 0;
         while (i < Port.CellsLen(para)) {
-            if (PaPrivateEdge(boxes, nodes, Port.CellsAt(owner, i), Port.CellsAt(para, i)) == 0) {
+            if (PaWsTransparent(boxes, nodes, facts, model, Port.CellsAt(owner, i), Port.CellsAt(para, i)) == 0) {
                 Port.CellsPush(plain, Port.CellsAt(para, i));
                 Port.CellsPush(pmodes, Port.CellsAt(modes, i));
                 Port.CellsPush(original, i);
@@ -623,7 +635,7 @@ internal static class Para {
         while (i < Port.CellsLen(para)) {
             int cp = Port.CellsAt(para, i);
             int box = Port.CellsAt(owner, i);
-            if (PaPrivateEdge(boxes, nodes, box, cp) == 1) {
+            if (PaWsTransparent(boxes, nodes, facts, model, box, cp) == 1) {
                 Port.CellsPush(result, cp);
                 Port.CellsPush(owned, box);
             } else if (k < hi) {

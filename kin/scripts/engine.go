@@ -4340,6 +4340,32 @@ func main() {
         check("D1594 ruby inlinify: a flex container in an rb is inline-flex",orth(`<ruby><rb>X<div style="display:flex;width:10px;height:10px;background:blue"></div></rb></ruby>`),"p0 [1280,384,640,640]")
         check("D1594 ruby inlinify: a div in an rt is an inline-block on the annotation's line",orth(`<ruby>X<rt>X<div style="width:10px;height:5px;background:blue"></div></rt></ruby>`),"p0 [640,192,640,320]")
         check("D1594 ruby inlinify: (control) a div in an ordinary inline still breaks the line",orth(`X<b><div style="width:10px;height:10px;background:blue"></div></b>`),"p0 [0,1280,640,640]")
+        // D1599 (B25 leftovers (50), css-text-3 4.1.1/4.1.2, CSS 2.1 9.5/9.6):
+        // AN OUT-OF-FLOW BOX'S PLACEHOLDER IS TRANSPARENT TO WHITE-SPACE
+        // PROCESSING. A float's or abspos box's anchor stopped the space after
+        // it being trimmed at the line's start (a space's width, 20px, of
+        // indent), the space before it at the paragraph's end or a <br>, and
+        // two spaces round it collapsing to one. The blue box is a 10px
+        // inline-block on the baseline (6px down); each row is local headless
+        // Chrome's (docs/research/data/d1599/chrome.txt).
+        bl:=`<span style="width:10px;height:10px;background:blue"></span>`
+        ab:=`<b style="position:absolute"></b>`
+        fl:=`<b style="float:left"></b>`
+        check("D1599 out-of-flow white space: no indent after an abspos box at the line's start",orth(`<div>`+ab+` `+bl+`</div>`),"p0 [0,384,640,640]")
+        check("D1599 out-of-flow white space: nor after a fixed one",orth(`<div><b style="position:fixed"></b> `+bl+`</div>`),"p0 [0,384,640,640]")
+        check("D1599 out-of-flow white space: nor after a float",orth(`<div>`+fl+` `+bl+`</div>`),"p0 [0,384,640,640]")
+        check("D1599 out-of-flow white space: a 20px float, the text against it",orth(`<div><b style="float:left;width:20px;height:20px"></b> `+bl+`</div>`),"p0 [1280,384,640,640]")
+        check("D1599 out-of-flow white space: text-indent alone indents",orth(`<div style="text-indent:40px">`+fl+` `+bl+`</div>`),"p0 [2560,384,640,640]")
+        check("D1599 out-of-flow white space: a list item's leading float",orth(`<ul style="margin:0;padding:0 0 0 40px"><li>`+fl+` `+bl+`</li></ul>`),"p0 [2560,384,640,640]")
+        check("D1599 out-of-flow white space: inside an inline",orth(`<div><b>`+ab+` </b>`+bl+`</div>`),"p0 [0,384,640,640]")
+        check("D1599 out-of-flow white space: two abspos boxes and three spaces",orth(`<div>`+ab+`  `+ab+` `+bl+`</div>`),"p0 [0,384,640,640]")
+        check("D1599 out-of-flow white space: after a <br>",orth(`<div>X<br> `+ab+` `+bl+`</div>`),"p0 [0,1664,640,640]")
+        check("D1599 out-of-flow white space: two spaces round one collapse to one",orth(`<div>X `+ab+` `+bl+`</div>`),"p0 [2560,384,640,640]")
+        check("D1599 out-of-flow white space: and round two floats",orth(`<div>X `+fl+` `+fl+` `+bl+`</div>`),"p0 [2560,384,640,640]")
+        check("D1599 out-of-flow white space: the paragraph's last space before one is trimmed",orth(`<div style="text-align:right">`+bl+` `+ab+`</div>`),"p0 [24960,384,640,640]")
+        check("D1599 out-of-flow white space: and the space before one before a <br>",orth(`<div style="text-align:right">`+bl+` `+ab+`<br>X</div>`),"p0 [24960,384,640,640]")
+        check("D1599 out-of-flow white space: (control) pre-wrap keeps its space",orth(`<div style="white-space:pre-wrap">`+ab+` `+bl+`</div>`),"p0 [1280,384,640,640]")
+        check("D1599 out-of-flow white space: (control) an atomic inline is content, its space kept",orth(`<div>`+bl+` `+bl+`</div>`),"p0 [0,384,640,640 1920,384,640,640]")
     }
     {
         e:=mustNome(nomeapi.New(nomeapi.NewConfig()))

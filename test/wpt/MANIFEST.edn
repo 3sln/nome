@@ -773,9 +773,7 @@
    :expect "pass"}
   {:test "css/css-contain/contain-paint-ignored-cases-ruby-stacking-and-clipping-001.html",
    :suite "css-contain",
-   :expect "fail",
-   :reason
-   "white space after an out-of-flow box (B25 leftovers (50)): the reference's `display: inline-block` fixed box leaves a collapsible space at its line's start, which nome draws (the test's block one does not), so each group's content sits a space to the right; containment on the internal ruby box is ignored as css-contain-2 3.4 says, and since D1594 the inlinified block in each ruby box sits on its line in both."}
+   :expect "pass"}
   {:test "css/css-contain/contain-paint-independent-formatting-context-001.html",
    :suite "css-contain",
    :expect "pass"}

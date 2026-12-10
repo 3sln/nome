@@ -615,13 +615,30 @@
         (return 1))))
   (return 0))
 
-(defn ^:pub ^I32 pa-white-space-inline [^Cells boxes ^Cells nodes ^Cells modes
-                                         ^:mut ^Cells para ^:mut ^Cells owner]
+;; D1599: AN OUT-OF-FLOW BOX'S PLACEHOLDER IS TRANSPARENT TO IT TOO. A float's
+;; or an absolutely positioned box's U+FFFC (`pa-walk-floats`) is its anchor,
+;; not content of the line: css-text-3 4.1.2 removes `a sequence of collapsible
+;; spaces at the beginning of a line`, and CSS 2.1 9.5/9.6 take the box out of
+;; the flow, so `<p><img style="float:left"> Text` and `<div><span
+;; style="position:absolute"></span> text` drew a space's width of indent
+;; before the text, where Chrome draws none. Collapsed as if the placeholder
+;; were not there, it no longer stops the paragraph's leading or trailing
+;; space being trimmed, the space beside a `<br>`, or two spaces round it
+;; collapsing to one (`a <float> b` drew two).
+(defn ^:pub ^I32 pa-ws-transparent [^Cells boxes ^Cells nodes ^Cells facts ^Cells model
+                                    ^I32 box ^I32 cp]
+  (if (== (pa-private-edge boxes nodes box cp) 1) (return 1))
+  (if (!= cp (pa-object)) (return 0))
+  (if (== (pa-float-box facts model box) 1) (return 1))
+  (return (pa-abs-box facts model box)))
+
+(defn ^:pub ^I32 pa-white-space-inline [^Cells boxes ^Cells nodes ^Cells facts ^Cells model
+                                         ^Cells modes ^:mut ^Cells para ^:mut ^Cells owner]
   (let [^Cells plain (new-cells) ^Cells pmodes (new-cells) ^Cells original (new-cells)
         ^Cells out (new-cells) ^Cells from (new-cells) ^Cells result (new-cells)
         ^Cells owned (new-cells) ^:mut ^I32 i 0]
     (while (< i (cells-len para))
-      (do (if (== (pa-private-edge boxes nodes (cells-at owner i) (cells-at para i)) 0)
+      (do (if (== (pa-ws-transparent boxes nodes facts model (cells-at owner i) (cells-at para i)) 0)
             (do (cells-push plain (cells-at para i)) (cells-push pmodes (cells-at modes i))
                 (cells-push original i)))
           (set i (+ i 1))))
@@ -637,7 +654,7 @@
       (let [^:mut ^I32 k lo]
         (while (< i (cells-len para))
           (let [^I32 cp (cells-at para i) ^I32 box (cells-at owner i)]
-            (if (== (pa-private-edge boxes nodes box cp) 1)
+            (if (== (pa-ws-transparent boxes nodes facts model box cp) 1)
               (do (cells-push result cp) (cells-push owned box))
               (if (< k hi)
                 (if (== (cells-at original (cells-at from k)) i)

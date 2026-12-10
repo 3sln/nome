@@ -1046,6 +1046,7 @@ func tpParaTextOf(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs 
 	var paragraphMode int32 = usedtext.UtWhiteSpace(t, rows, el)
 	var mode int32 = 0
 	var marked int32 = 0
+	var transparent int32 = 0
 	var controlled int32 = 0
 	if paragraphMode != 0 {
 		controlled = 1
@@ -1070,11 +1071,17 @@ func tpParaTextOf(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs 
 		if para.PaPrivateEdge(boxes, nodes, port.CellsAt(rawown, i), port.CellsAt(raw, i)) == 1 {
 			marked = 1
 		}
+		if para.PaWsTransparent(boxes, nodes, facts, model, port.CellsAt(rawown, i), port.CellsAt(raw, i)) == 1 {
+			transparent = 1
+		}
 		port.CellsPush(modes, mode)
 		i += 1
 	}
-	if marked == 1 {
-		para.PaWhiteSpaceInline(boxes, nodes, modes, raw, rawown)
+	// D1599: an out-of-flow box's placeholder is transparent to white
+	// space as a private edge is, so either takes the path that
+	// collapses around it; only edges set `marked`.
+	if transparent == 1 {
+		para.PaWhiteSpaceInline(boxes, nodes, facts, model, modes, raw, rawown)
 	} else {
 		para.PaWhiteSpace(modes, raw, rawown, collapsed, from, collapsedOwners)
 	}

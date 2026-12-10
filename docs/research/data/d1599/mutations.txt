@@ -1,0 +1,6 @@
+D1599 mutants (mutate.py), each baked into the tree and run as a remote `engine` snapshot; all RED (unmutated: 6650 of 6650 remote, run 48612723362).
+m1-no-oof-transparency     (no placeholder transparent; main's behaviour)  run 48612914576  engine 6637 of 6650 (13 RED: every D1599 row but the two controls)
+m2-float-opaque            (a float's placeholder not transparent)          run 48612931564  engine 6645 of 6650 (5 RED: the float rows)
+m3-abs-opaque              (an abspos placeholder not transparent)          run 48612960363  engine 6642 of 6650 (8 RED: the abspos/fixed rows)
+m4-dispatch-on-edges-only  (textpass takes the transparent path only for private edges)  run 48615142675  engine 6637 of 6650 (13 RED)
+(A first m4, replacing the dispatch test, did not compile in Go -- `transparent` declared and not used -- and was replaced by this one.)

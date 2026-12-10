@@ -109,7 +109,7 @@
     (while (< i 5)
       (do (if (== i 2) (cells-push owner 1) (cells-push owner 0))
           (cells-push modes 0) (set i (+ i 1))))
-    (pa-white-space-inline boxes nodes modes cps owner)
+    (pa-white-space-inline boxes nodes (new-cells) (new-cells) modes cps owner)
     (assert-eq (cells-len cps) 4 "the leading/trailing collapsible space is removed through box edges")
     (assert-eq (cells-at cps 0) 8291 "opening edge order survives normalization")
     (assert-eq (cells-at cps 3) 8292 "closing edge order survives normalization")))

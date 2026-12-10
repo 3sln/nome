@@ -215,7 +215,7 @@ func TestPrivateInlineEdgesDoNotPreserveCollapsibleWhiteSpace(t *testing.T) {
 		port.CellsPush(modes, 0)
 		i += 1
 	}
-	para.PaWhiteSpaceInline(boxes, nodes, modes, cps, owner)
+	para.PaWhiteSpaceInline(boxes, nodes, port.NewCells(), port.NewCells(), modes, cps, owner)
 	port.AssertEq(t, port.CellsLen(cps), 4, "the leading/trailing collapsible space is removed through box edges")
 	port.AssertEq(t, port.CellsAt(cps, 0), 8291, "opening edge order survives normalization")
 	port.AssertEq(t, port.CellsAt(cps, 3), 8292, "closing edge order survives normalization")

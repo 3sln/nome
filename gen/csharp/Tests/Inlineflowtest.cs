@@ -204,7 +204,7 @@ public static class Inlineflowtest {
             Port.CellsPush(modes, 0);
             i += 1;
         }
-        Para.PaWhiteSpaceInline(boxes, nodes, modes, cps, owner);
+        Para.PaWhiteSpaceInline(boxes, nodes, Port.NewCells(), Port.NewCells(), modes, cps, owner);
         Port.AssertEq(Port.CellsLen(cps), 4, "the leading/trailing collapsible space is removed through box edges");
         Port.AssertEq(Port.CellsAt(cps, 0), 8291, "opening edge order survives normalization");
         Port.AssertEq(Port.CellsAt(cps, 3), 8292, "closing edge order survives normalization");

@@ -1,0 +1,379 @@
+{
+ "baseline": "89faf5d3ea64b0ab42dd0ec2a6a26d040c048326",
+ "before": "89faf5d3ea64b0ab42dd0ec2a6a26d040c048326",
+ "after": "99eb275ba007011ac7e7e2e58d525d250f7ffff0",
+ "hosts": [
+  "go",
+  "rust",
+  "java",
+  "csharp"
+ ],
+ "shards": {
+  "0": {
+   "file": "inventory-0.json",
+   "inputs": 58,
+   "identical": 56
+  },
+  "1": {
+   "file": "inventory-1.json",
+   "inputs": 58,
+   "identical": 54
+  },
+  "2": {
+   "file": "inventory-2.json",
+   "inputs": 58,
+   "identical": 56
+  },
+  "3": {
+   "file": "inventory-3.json",
+   "inputs": 58,
+   "identical": 56
+  },
+  "4": {
+   "file": "inventory-4.json",
+   "inputs": 58,
+   "identical": 56
+  },
+  "5": {
+   "file": "inventory-5.json",
+   "inputs": 58,
+   "identical": 56
+  },
+  "6": {
+   "file": "inventory-6.json",
+   "inputs": 58,
+   "identical": 57
+  },
+  "7": {
+   "file": "inventory-7.json",
+   "inputs": 58,
+   "identical": 58
+  },
+  "8": {
+   "file": "inventory-8.json",
+   "inputs": 58,
+   "identical": 58
+  },
+  "9": {
+   "file": "inventory-9.json",
+   "inputs": 57,
+   "identical": 56
+  },
+  "10": {
+   "file": "inventory-10.json",
+   "inputs": 57,
+   "identical": 56
+  },
+  "11": {
+   "file": "inventory-11.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "12": {
+   "file": "inventory-12.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "13": {
+   "file": "inventory-13.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "14": {
+   "file": "inventory-14.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "15": {
+   "file": "inventory-15.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "16": {
+   "file": "inventory-16.json",
+   "inputs": 57,
+   "identical": 56
+  },
+  "17": {
+   "file": "inventory-17.json",
+   "inputs": 57,
+   "identical": 54
+  },
+  "18": {
+   "file": "inventory-18.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "19": {
+   "file": "inventory-19.json",
+   "inputs": 57,
+   "identical": 55
+  },
+  "20": {
+   "file": "inventory-20.json",
+   "inputs": 57,
+   "identical": 55
+  },
+  "21": {
+   "file": "inventory-21.json",
+   "inputs": 57,
+   "identical": 55
+  },
+  "22": {
+   "file": "inventory-22.json",
+   "inputs": 57,
+   "identical": 55
+  },
+  "23": {
+   "file": "inventory-23.json",
+   "inputs": 57,
+   "identical": 56
+  },
+  "24": {
+   "file": "inventory-24.json",
+   "inputs": 57,
+   "identical": 54
+  },
+  "25": {
+   "file": "inventory-25.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "26": {
+   "file": "inventory-26.json",
+   "inputs": 57,
+   "identical": 56
+  },
+  "27": {
+   "file": "inventory-27.json",
+   "inputs": 57,
+   "identical": 56
+  },
+  "28": {
+   "file": "inventory-28.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "29": {
+   "file": "inventory-29.json",
+   "inputs": 57,
+   "identical": 57
+  },
+  "30": {
+   "file": "inventory-30.json",
+   "inputs": 57,
+   "identical": 56
+  },
+  "31": {
+   "file": "inventory-31.json",
+   "inputs": 57,
+   "identical": 54
+  }
+ },
+ "inputs": 1833,
+ "renders": 14664,
+ "identical": 1794,
+ "hosts_agree": true,
+ "changed": {
+  "test/acceptance/invoice-static-controls.html": {
+   "before": "0e22b84d6f7aa431b05b9a7f39a137c15c67db8606fad6f3aa8cf4891add71e3",
+   "after": "00ac90105c28e3918f4191430c27c7372391f2459455e0ce165895706254e9df",
+   "hosts_agree": true
+  },
+  "test/acceptance/transforminput/objects.html": {
+   "before": "17c13b493c9ced3fb49fae768ca5b3ba29f2ab8c5cc33835b0ea10cf83607589",
+   "after": "a35324450c75e4fe905041560421f0ff8c0f6c6d8072cad72e5edd338bb85985",
+   "hosts_agree": true
+  },
+  "test/background/css-backgrounds-3.html": {
+   "before": "36526cfca883acc99e3571bb8288da65ecc368bc371d706f3874e4599d6ace69",
+   "after": "775831dbc79a565508bf8f19d4528ad8caa35d56b0cad80f7dff52066d2c54f7",
+   "hosts_agree": true
+  },
+  "test/background/css-images-3.html": {
+   "before": "29796fb8509d98f285f253b334890f933c51c7787cf5b65bfb805a69c2e0a206",
+   "after": "7b225cc6887b26155ba0736d1b0e27d1f1a5675b3469e5228989ed53ce935ee9",
+   "hosts_agree": true
+  },
+  "test/bookmark/css-content-3.html": {
+   "before": "7ac1f936751f847594364862362d8d0818df4fa752c99ee20c076d25378f862f",
+   "after": "6bbddc7f6dbc9a74ed288648152e71029c0dd42facadeb4cfd86dd784f0f4838",
+   "hosts_agree": true
+  },
+  "test/bookmark/css-gcpm-3.html": {
+   "before": "d2a72ea93a6f6edfc6ec4e96460ee3f3084dd040bf2a46b3a32f2d08efe8cfa0",
+   "after": "5dc56a41463943218b41e0b0e2e5bf8925ce12a61a2839e577b382a41475d3c1",
+   "hosts_agree": true
+  },
+  "test/boxtree/css-display-3.html": {
+   "before": "6d61c1f97ba765d5a1528236c30b1b075a05a14dbaf2bd3111c5b2de0743b1d2",
+   "after": "b386e0eeed65f6eb61b8b63270969f4a1807140cfad0eceb8a69bfe34a26cf0e",
+   "hosts_agree": true
+  },
+  "test/breaks/css-break-3.html": {
+   "before": "f865056ce8e0cecfe0aae81e9f4026ee32feac1477d69dcbf1d25c942b2c3e81",
+   "after": "c00b1b968cdaf49d74ef244df70b1080afbd2556918aded6ac3676125df23cc8",
+   "hosts_agree": true
+  },
+  "test/clip/css-masking-1.html": {
+   "before": "38daea3f75fb22430de16d042b465fdeaafba84f480624d3ddee9fcba10629bc",
+   "after": "649038925cf530b7734e8019124028668a4510eab45e5687978ed34022e8ffd6",
+   "hosts_agree": true
+  },
+  "test/clip/css-shapes-1.html": {
+   "before": "d7b8070b9afb5d3e21914ab125aa63a8f1c10ff68de55c1592ff19e6dead1f9d",
+   "after": "837b7b08f44bf8bba483a416bcd3af93676ef9699b014befc7a7d90325f1a84c",
+   "hosts_agree": true
+  },
+  "test/clip/filter-effects-1.html": {
+   "before": "25258723313b4257b90ca58abcb58daea7ce3fdb7520c6de7b54e13c003b6312",
+   "after": "d3ff5b4d935d08e3020674dffed6c49c7c8483f60f65a28b438a7065693d0db8",
+   "hosts_agree": true
+  },
+  "test/counters/css-counter-styles-3.html": {
+   "before": "ee06560064fab230d470e76e65309c31529dad55c74a13d3f3de2782f6c9e98b",
+   "after": "ed406323a09afa9c27e22f1da94b2e6e2e4c931bee8f9ce796f171f18310ddfc",
+   "hosts_agree": true
+  },
+  "test/counters/css-lists-3-ed.html": {
+   "before": "bd19c72194654bb76409097bfe4d0739e08df0e67a7d8cf9cad457446c1ab629",
+   "after": "b1a9c47e73da8c2e1d35c16c83413d088cc198c1d3f607bb3968dbeca7f977cb",
+   "hosts_agree": true
+  },
+  "test/counters/css-lists-3.html": {
+   "before": "00af6f27b3577227f55abeb7f8e69fae43b6195c13f86607c460ec14054ec336",
+   "after": "a0fbf626d96e58cff76abbb07c801b0bd9c4993e664f8c1c6095f970bed378c3",
+   "hosts_agree": true
+  },
+  "test/driver/render/doc.html": {
+   "before": "281e56282999ff345b02b61fc20ad28c6960f86b56decbd85b3cddac701e867c",
+   "after": "7cda1632e9c03b3b83c9d94b49c8bb040317273f4e57f7d085f38beb881a507a",
+   "hosts_agree": true
+  },
+  "test/firstletter/css-pseudo-4.html": {
+   "before": "0a7cc97936b71b8bb4e007b40c80b6a50dbd98750dd7e958abb0c35cc1f729ff",
+   "after": "d43ee38dda63e0406cf2efc8d223c3c91afcd63d7e35d0162d4f26daaad6e7a6",
+   "hosts_agree": true
+  },
+  "test/flex/css-flexbox-1.html": {
+   "before": "4c655f1247a25466d444eeef4f4d1fc04d56b574eabfd8586ce90933e07e7da7",
+   "after": "2bfceb486c7926792a3ac0d537f0cd50ae417a85f669a989890101d78bdac39e",
+   "hosts_agree": true
+  },
+  "test/gradient/css-images-4.html": {
+   "before": "3b4c4eaa3c6c2656ae67d360381d3c7c5fc82aaec422b486a4fa4e6166a95ae8",
+   "after": "8b6ad28736ec995dc58cbee0b5f57ef45db70100754ff0421ffdf5b2e68a22c6",
+   "hosts_agree": true
+  },
+  "test/grid/css-grid-2.html": {
+   "before": "faa3c22fefed36a203017744bfb0f6bbb1d0f13fceba45e8b13eb71639f5eee7",
+   "after": "3cdcdb4ac802eea6401afc930afcee599848fffbfb3c963b7f2ec358070f4060",
+   "hosts_agree": true
+  },
+  "test/logical/css-logical-1.html": {
+   "before": "d6bbc9f2283e1b557a5ea825157a247affe2ca426f847f0927387428829293d6",
+   "after": "f929b4d276de5aa6404a47b8d3602e87f9f2bee84ba3a448a44cc5868755ebd2",
+   "hosts_agree": true
+  },
+  "test/mathfn/css-values-4.html": {
+   "before": "3016f409c3eec76ca8f4d90375b9fb6e2f9454cee9ae9706cadbbb203409addd",
+   "after": "25212a9fd73c5e0a7460f37def8d62307b8b6a01a8d2475e06d39b781d683654",
+   "hosts_agree": true
+  },
+  "test/multicol/css-multicol-1.html": {
+   "before": "94c0d7508a61496b6df4cf8bfb3b7cb48c8ff323e0e258bc8e6bf0b6b65dd1c4",
+   "after": "57e2fef9ddb6c139813ac9e1dfb9977e368e7bf721add4d04d423d586ada84a4",
+   "hosts_agree": true
+  },
+  "test/pagebox/css-page-3.html": {
+   "before": "89624b85ae54b28f37c03276e084504a59cc3c8d2f34f1f1f6614c1d3a9f36f9",
+   "after": "478725a7354d6c621e6d1cb420b28abc50a057a10128cbc20bef8f7c4c8cbdcf",
+   "hosts_agree": true
+  },
+  "test/pagefloats/css-page-floats-3.html": {
+   "before": "8965a8128c364bdc80e91ac4054720b625679ba86a7c05b73a2d01d8790b1960",
+   "after": "53ec420b113c8f19855bcda60562f049a7a9195840e8aaf585c2a56e7a920e6d",
+   "hosts_agree": true
+  },
+  "test/paint/css-contain-2.html": {
+   "before": "22ba34b7517b8bc126d185192f1bc28cad0f4474f4d1ddad44ffba41bd20cdf1",
+   "after": "99e583a8d1338fa04146493c0cb89004e76e290bfc998649032bc5e06ef62dd1",
+   "hosts_agree": true
+  },
+  "test/paint/css-contain-3.html": {
+   "before": "07b0319167e8efc5a9498d779648eb30c3bcbe60711f5a20a789c4f49cbb971c",
+   "after": "2fe9bb63e7349707ee9565fb64e250b63b14609e4cb912fba91a02dd8ee2a8fb",
+   "hosts_agree": true
+  },
+  "test/paint/css-position-3.html": {
+   "before": "f883a3a59ca4109b1592e76eb2d327d1cff95f4ea32a02a95fb705702b54f956",
+   "after": "48e2c756b3529b9498050f127b2d4e56ef377cbe386ad79d94f977c23e7683a7",
+   "hosts_agree": true
+  },
+  "test/paint/css-will-change-1.html": {
+   "before": "df764eea66bcc13f8b22adfbc805ba6fb7697ab18e9aec1cd1424212ef392a19",
+   "after": "ccb4449f388371ddbfa804bda79786aacddb992ee8b73ea25b7b15e7c7c5c7da",
+   "hosts_agree": true
+  },
+  "test/paint/filter-effects-2.html": {
+   "before": "1eb648a2cbc99d8fbaa6cbe96c467ec56b3f193f46c1f15d2296d6f1b1430732",
+   "after": "9c756892c7119851a4d3c840abe1fd06b2937daa9252455dd551a5ed73ccd46b",
+   "hosts_agree": true
+  },
+  "test/running/css-gcpm-3.html": {
+   "before": "d2a72ea93a6f6edfc6ec4e96460ee3f3084dd040bf2a46b3a32f2d08efe8cfa0",
+   "after": "5dc56a41463943218b41e0b0e2e5bf8925ce12a61a2839e577b382a41475d3c1",
+   "hosts_agree": true
+  },
+  "test/selectors/selectors-4.html": {
+   "before": "c0f225d9cb029e43cf2a1695ba2274fe8c027e23ac0e29f64faa279f67525c75",
+   "after": "bf4701355e1645e2a33c9e3b9aa3deb1e6ec5b1224650cc2612e68112250b88e",
+   "hosts_agree": true
+  },
+  "test/surface/compositing-1.html": {
+   "before": "23d9b927d554b5b410f1273e441b918e6cc77e982ba2140aa34af41a1da8bcdf",
+   "after": "7baba1bbc63bd4a5e272038e80929b913609567756303d5f15d18fe2430c98c5",
+   "hosts_agree": true
+  },
+  "test/svgout/images.html": {
+   "before": "ac24161e12804942e5398b9988ee2d01804c0bcf44b1b837e00b654c21f1e508",
+   "after": "8c6008a79c90b604e784f5e3068228663e77d7105c00268c191fd5b526432856",
+   "hosts_agree": true
+  },
+  "test/transform/css-transforms-1.html": {
+   "before": "8ac460bd94f1b66a4629f1dc0aec8a2a937ac191d4368c76e4ed43bca2e1dd4f",
+   "after": "2d1293af0a2d089a3de01154abc66185c365ffd6b535a1488667840a3142b03f",
+   "hosts_agree": true
+  },
+  "test/transform/css-transforms-2.html": {
+   "before": "181fdbef5b0c54972b08ea5a3db783724fcc08a1dd70d955af20d94889661ba9",
+   "after": "a656ec1db7ab627abd88573463895127ca31c6706ccc5ced910d801a08ac97ba",
+   "hosts_agree": true
+  },
+  "test/wm/css-writing-modes-4.html": {
+   "before": "a5821289161cc7f3ef2c9510f49f2ba24f57102630d80e687ef6d83408f3674d",
+   "after": "b0ec9bde7ad2643407eb2808277dff051612306bae1b2d6b526c656055426843",
+   "hosts_agree": true
+  },
+  "test/wpt/css/css-contain/contain-paint-ignored-cases-ruby-stacking-and-clipping-001-ref.html": {
+   "before": "0d441296a9a85b33d746e9d59598c83ed9df7f63a0739fbaf8d2da4fb8aed957",
+   "after": "f2fdb3d18d552398815e75965f54c458bd1dec312f2212d873d600c4216db5e0",
+   "hosts_agree": true
+  },
+  "test/wspace/css-text-3.html": {
+   "before": "4d008b48b4fbf770af069ed865f3e5c5700e4174903b3f12d246bc44b41a40af",
+   "after": "a5f1bf26eaa473d488da2d4480cd33e9abf9ac73a7327c7d81d88f481a9d22c4",
+   "hosts_agree": true
+  },
+  "test/xref/css-content-3.html": {
+   "before": "7ac1f936751f847594364862362d8d0818df4fa752c99ee20c076d25378f862f",
+   "after": "6bbddc7f6dbc9a74ed288648152e71029c0dd42facadeb4cfd86dd784f0f4838",
+   "hosts_agree": true
+  }
+ },
+ "disagree": {},
+ "expect_after_identical": false,
+ "unbalanced": {},
+ "verdict": "PASS",
+ "reasons": []
+}

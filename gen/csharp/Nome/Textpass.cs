@@ -937,6 +937,7 @@ internal static class Textpass {
         int paragraphMode = Usedtext.UtWhiteSpace(t, rows, el);
         int mode = 0;
         int marked = 0;
+        int transparent = 0;
         int controlled = 0;
         if (paragraphMode != 0) {
             controlled = 1;
@@ -961,11 +962,17 @@ internal static class Textpass {
             if (Para.PaPrivateEdge(boxes, nodes, Port.CellsAt(rawown, i), Port.CellsAt(raw, i)) == 1) {
                 marked = 1;
             }
+            if (Para.PaWsTransparent(boxes, nodes, facts, model, Port.CellsAt(rawown, i), Port.CellsAt(raw, i)) == 1) {
+                transparent = 1;
+            }
             Port.CellsPush(modes, mode);
             i += 1;
         }
-        if (marked == 1) {
-            Para.PaWhiteSpaceInline(boxes, nodes, modes, raw, rawown);
+        // D1599: an out-of-flow box's placeholder is transparent to white
+        // space as a private edge is, so either takes the path that
+        // collapses around it; only edges set `marked`.
+        if (transparent == 1) {
+            Para.PaWhiteSpaceInline(boxes, nodes, facts, model, modes, raw, rawown);
         } else {
             Para.PaWhiteSpace(modes, raw, rawown, collapsed, from, collapsedOwners);
         }

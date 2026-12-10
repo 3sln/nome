@@ -1498,6 +1498,15 @@ This stage owns:
   preserve their specified collapse and newline behavior. Hanging text's visible source
   end is separate from fitting width; pre-wrap forced-end spaces conditionally
   hang, including partial advances. Native hosts gain no policy.
+  **An out-of-flow box's placeholder is transparent to white-space processing
+  (D1599).** A float's or an absolutely or fixed positioned box's anchor
+  (U+FFFC, `pa-walk-floats`) is not line content (CSS 2.1 9.5, 9.6), so
+  css-text-3 4.1.1's collapsing and 4.1.2's trimming see past it, as they see
+  past an inline's private edge characters (D1169): the collapsible space
+  after one at a line's start, before one at the paragraph's end or a `<br>`,
+  and the second of two spaces round one are removed (`<p><img
+  style="float:left"> Text` starts at the line's start, as in Chrome). A space
+  before one at a soft wrap's end is still measured (B25 leftovers (54)).
   The Chinese/Japanese writing system is the CJK region `lang` names (D1360's
   rule: `ja`, and Chinese however tagged, `zh`, `cmn`, `yue`), not Korean.
   `keep-all`'s letter units include Hangul (UAX #14's H2, H3, JL, JV, JT), so

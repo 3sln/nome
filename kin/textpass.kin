@@ -80,7 +80,7 @@
                                     tf-face-of tf-covers tf-covers-memo
                                     tf-face-drawing
                                     tf-upem tf-line-metrics]]
-            [nome.para :refer [pa-face-key pa-run-source-v pa-run-orient-v pa-hyphen-source pa-context pa-gather-inline pa-edge-widths pa-private-edge pa-white-space-inline pa-owner-el
+            [nome.para :refer [pa-face-key pa-run-source-v pa-run-orient-v pa-hyphen-source pa-context pa-gather-inline pa-edge-widths pa-private-edge pa-white-space-inline pa-ws-transparent pa-owner-el
                                pa-white-space pa-settle pa-bidi-levels-inline
                                pa-bidi-chain
                                pa-metric-parents pa-script-runs
@@ -953,7 +953,7 @@
         ^:mut ^I32 i 0
         ^:mut ^I32 last -1
         ^I32 paragraph-mode (ut-white-space t rows el)
-        ^:mut ^I32 mode 0 ^:mut ^I32 marked 0 ^:mut ^I32 controlled 0]
+        ^:mut ^I32 mode 0 ^:mut ^I32 marked 0 ^:mut ^I32 transparent 0 ^:mut ^I32 controlled 0]
     (if (!= paragraph-mode 0) (set controlled 1))
     (while (< i (cells-len rawown))
       (do (let [^I32 box (cells-at rawown i)]
@@ -969,10 +969,15 @@
                 (if (!= mode 0) (set controlled 1)))))
           (if (== (pa-private-edge boxes nodes (cells-at rawown i) (cells-at raw i)) 1)
             (set marked 1))
+          (if (== (pa-ws-transparent boxes nodes facts model (cells-at rawown i) (cells-at raw i)) 1)
+            (set transparent 1))
           (cells-push modes mode)
           (set i (+ i 1))))
-    (if (== marked 1)
-      (pa-white-space-inline boxes nodes modes raw rawown)
+    (comment "D1599: an out-of-flow box's placeholder is transparent to white")
+    (comment "space as a private edge is, so either takes the path that")
+    (comment "collapses around it; only edges set `marked`.")
+    (if (== transparent 1)
+      (pa-white-space-inline boxes nodes facts model modes raw rawown)
       (pa-white-space modes raw rawown collapsed from collapsed-owners))
     (if (== (pa-settle boxes kids facts model nodes raw rawown b) 0)
       (return 0))

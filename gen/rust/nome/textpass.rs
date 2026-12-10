@@ -993,6 +993,7 @@ pub(crate) fn tp_para_text_of(boxes: &mut crate::port::Cells, kids: &mut crate::
     let paragraph_mode: i32 = ut_white_space(t, rows, el);
     let mut mode: i32 = 0;
     let mut marked: i32 = 0;
+    let mut transparent: i32 = 0;
     let mut controlled: i32 = 0;
     if paragraph_mode != 0 {
         controlled = 1;
@@ -1017,11 +1018,17 @@ pub(crate) fn tp_para_text_of(boxes: &mut crate::port::Cells, kids: &mut crate::
         if pa_private_edge(boxes, nodes, crate::port::cells_at(rawown, i), crate::port::cells_at(raw, i)) == 1 {
             marked = 1;
         }
+        if pa_ws_transparent(boxes, nodes, facts, model, crate::port::cells_at(rawown, i), crate::port::cells_at(raw, i)) == 1 {
+            transparent = 1;
+        }
         crate::port::cells_push(modes, mode);
         i += 1;
     }
-    if marked == 1 {
-        pa_white_space_inline(boxes, nodes, modes, raw, rawown);
+    // D1599: an out-of-flow box's placeholder is transparent to white
+    // space as a private edge is, so either takes the path that
+    // collapses around it; only edges set `marked`.
+    if transparent == 1 {
+        pa_white_space_inline(boxes, nodes, facts, model, modes, raw, rawown);
     } else {
         pa_white_space(modes, raw, rawown, collapsed, from, collapsed_owners);
     }

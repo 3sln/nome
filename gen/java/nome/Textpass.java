@@ -937,6 +937,7 @@ final class Textpass {
         int paragraphMode = Usedtext.utWhiteSpace(t, rows, el);
         int mode = 0;
         int marked = 0;
+        int transparent = 0;
         int controlled = 0;
         if (paragraphMode != 0) {
             controlled = 1;
@@ -961,11 +962,17 @@ final class Textpass {
             if (Para.paPrivateEdge(boxes, nodes, Port.cellsAt(rawown, i), Port.cellsAt(raw, i)) == 1) {
                 marked = 1;
             }
+            if (Para.paWsTransparent(boxes, nodes, facts, model, Port.cellsAt(rawown, i), Port.cellsAt(raw, i)) == 1) {
+                transparent = 1;
+            }
             Port.cellsPush(modes, mode);
             i += 1;
         }
-        if (marked == 1) {
-            Para.paWhiteSpaceInline(boxes, nodes, modes, raw, rawown);
+        // D1599: an out-of-flow box's placeholder is transparent to white
+        // space as a private edge is, so either takes the path that
+        // collapses around it; only edges set `marked`.
+        if (transparent == 1) {
+            Para.paWhiteSpaceInline(boxes, nodes, facts, model, modes, raw, rawown);
         } else {
             Para.paWhiteSpace(modes, raw, rawown, collapsed, from, collapsedOwners);
         }

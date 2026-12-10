@@ -605,7 +605,19 @@ pub fn pa_private_edge(boxes: &mut crate::port::Cells, nodes: &mut crate::port::
     }
     return 0;
 }
-pub fn pa_white_space_inline(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, modes: &mut crate::port::Cells, mut para: &mut crate::port::Cells, mut owner: &mut crate::port::Cells) -> i32 {
+pub fn pa_ws_transparent(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, r#box: i32, cp: i32) -> i32 {
+    if pa_private_edge(boxes, nodes, r#box, cp) == 1 {
+        return 1;
+    }
+    if cp != pa_object() {
+        return 0;
+    }
+    if pa_float_box(facts, model, r#box) == 1 {
+        return 1;
+    }
+    return pa_abs_box(facts, model, r#box);
+}
+pub fn pa_white_space_inline(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, modes: &mut crate::port::Cells, mut para: &mut crate::port::Cells, mut owner: &mut crate::port::Cells) -> i32 {
     let plain: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let pmodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let original: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -615,7 +627,7 @@ pub fn pa_white_space_inline(boxes: &mut crate::port::Cells, nodes: &mut crate::
     let owned: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut i: i32 = 0;
     while i < crate::port::cells_len(para) {
-        if pa_private_edge(boxes, nodes, crate::port::cells_at(owner, i), crate::port::cells_at(para, i)) == 0 {
+        if pa_ws_transparent(boxes, nodes, facts, model, crate::port::cells_at(owner, i), crate::port::cells_at(para, i)) == 0 {
             crate::port::cells_push(plain, crate::port::cells_at(para, i));
             crate::port::cells_push(pmodes, crate::port::cells_at(modes, i));
             crate::port::cells_push(original, i);
@@ -640,7 +652,7 @@ pub fn pa_white_space_inline(boxes: &mut crate::port::Cells, nodes: &mut crate::
     while i < crate::port::cells_len(para) {
         let cp: i32 = crate::port::cells_at(para, i);
         let r#box: i32 = crate::port::cells_at(owner, i);
-        if pa_private_edge(boxes, nodes, r#box, cp) == 1 {
+        if pa_ws_transparent(boxes, nodes, facts, model, r#box, cp) == 1 {
             crate::port::cells_push(result, cp);
             crate::port::cells_push(owned, r#box);
         } else if k < hi {

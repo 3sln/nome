@@ -22,7 +22,7 @@ The counts below derive from committed expectations, not a new WPT run.
 | css-backgrounds | 1 / 2 | 0 |
 | css-break | 17 / 19 | 0 |
 | css-color | 2 / 2 | 0 |
-| css-contain | 49 / 61 | 0 |
+| css-contain | 50 / 61 | 0 |
 | css-counter-styles | 2 / 2 | 0 |
 | css-flexbox | 11 / 12 | 0 |
 | css-fonts | 1 / 1 | 2 |

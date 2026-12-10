@@ -588,7 +588,19 @@ final class Para {
         }
         return 0;
     }
-    public static int paWhiteSpaceInline(Port.Cells boxes, Port.Cells nodes, Port.Cells modes, Port.Cells para, Port.Cells owner) {
+    public static int paWsTransparent(Port.Cells boxes, Port.Cells nodes, Port.Cells facts, Port.Cells model, int box, int cp) {
+        if (paPrivateEdge(boxes, nodes, box, cp) == 1) {
+            return 1;
+        }
+        if (cp != paObject()) {
+            return 0;
+        }
+        if (paFloatBox(facts, model, box) == 1) {
+            return 1;
+        }
+        return paAbsBox(facts, model, box);
+    }
+    public static int paWhiteSpaceInline(Port.Cells boxes, Port.Cells nodes, Port.Cells facts, Port.Cells model, Port.Cells modes, Port.Cells para, Port.Cells owner) {
         Port.Cells plain = Port.newCells();
         Port.Cells pmodes = Port.newCells();
         Port.Cells original = Port.newCells();
@@ -598,7 +610,7 @@ final class Para {
         Port.Cells owned = Port.newCells();
         int i = 0;
         while (i < Port.cellsLen(para)) {
-            if (paPrivateEdge(boxes, nodes, Port.cellsAt(owner, i), Port.cellsAt(para, i)) == 0) {
+            if (paWsTransparent(boxes, nodes, facts, model, Port.cellsAt(owner, i), Port.cellsAt(para, i)) == 0) {
                 Port.cellsPush(plain, Port.cellsAt(para, i));
                 Port.cellsPush(pmodes, Port.cellsAt(modes, i));
                 Port.cellsPush(original, i);
@@ -623,7 +635,7 @@ final class Para {
         while (i < Port.cellsLen(para)) {
             int cp = Port.cellsAt(para, i);
             int box = Port.cellsAt(owner, i);
-            if (paPrivateEdge(boxes, nodes, box, cp) == 1) {
+            if (paWsTransparent(boxes, nodes, facts, model, box, cp) == 1) {
                 Port.cellsPush(result, cp);
                 Port.cellsPush(owned, box);
             } else if (k < hi) {

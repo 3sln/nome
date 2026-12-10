@@ -209,7 +209,7 @@ fn test_private_inline_edges_do_not_preserve_collapsible_white_space() {
         crate::port::cells_push(modes, 0);
         i += 1;
     }
-    pa_white_space_inline(boxes, nodes, modes, cps, owner);
+    pa_white_space_inline(boxes, nodes, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), modes, cps, owner);
     crate::port::assert_eq(crate::port::cells_len(cps), 4, "the leading/trailing collapsible space is removed through box edges");
     crate::port::assert_eq(crate::port::cells_at(cps, 0), 8291, "opening edge order survives normalization");
     crate::port::assert_eq(crate::port::cells_at(cps, 3), 8292, "closing edge order survives normalization");
