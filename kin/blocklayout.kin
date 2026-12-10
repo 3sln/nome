@@ -825,6 +825,18 @@
     (if (== (bx-at boxes box (bf-outer)) (ot-inline))
       (if (== (bx-at boxes box (bf-inner)) (it-flow))
         (set plain 1)))
+    (comment "D1588 (B25 leftovers (46)): NOR IS AN ANONYMOUS BLOCK BOX (CSS")
+    (comment "2.1 9.2.1.1: `ignored when resolving percentage values that")
+    (comment "would refer to it: the closest non-anonymous ancestor box is")
+    (comment "used instead`) -- one around a run of inlines after a block")
+    (comment "sibling (`bf-el` -1, inner `flow`; a table wrapper is")
+    (comment "`flow-root`, a generated box's element is -3 or -4). Its")
+    (comment "`auto` made an inline-block's `height: 50%` there `auto`, an")
+    (comment "empty one not drawn (pctprobe: local headless Chrome 50px).")
+    (if (== (bx-at boxes box (bf-el)) -1)
+      (if (== (bx-at boxes box (bf-outer)) (ot-block))
+        (if (== (bx-at boxes box (bf-inner)) (it-flow))
+          (set plain 1))))
     (if (== plain 0)
       (do (set inner (bm-at model box (bm-block-size)))
           (if (!= (mp-flags model box) 0)
@@ -3091,6 +3103,7 @@
 (declarefn bl-split-fresh)
 (declarefn bl-item-breaks)
 (declarefn bl-row-fresh-wants)
+(declarefn bl-row-breaks)
 (declarefn bl-row-forced-wants)
 (declarefn bl-room-less)
 (declarefn bl-row-room)
@@ -4971,7 +4984,13 @@
             ;; row no page holds is, keeping (then having spent) its height.
             ^:mut ^I32 rreach 0
             ^:mut ^I32 rsplit 0
-            ^:mut ^I32 rspent 0]
+            ^:mut ^I32 rspent 0
+            ;; D1587: a single-line row whose OWN height passes the room
+            ;; breaks in its slack (`rcarry`), `rleft` of it still to place
+            ;; here and `rtall` its part on this fragment.
+            ^:mut ^I32 rcarry 0
+            ^:mut ^I32 rleft 0
+            ^:mut ^I32 rtall 0]
         (comment "D1528: an `auto`-height one's only where it consumed something")
         (comment "(`bl-auto-spent`): a row no page holds split as D1296's has not.")
         (if (and (== finside 1) (== single 1))
@@ -4995,6 +5014,35 @@
                   (if (<= (+ (+ ebs own) (bl-edge-end model brk box (fr-complete))) room)
                     (if (> rreach room)
                       (set rsplit 1)))))))
+        (comment "D1587 (B25 leftovers (43) (b); OWNER DECISION 2026-12-09, break")
+        (comment "like Chrome): A ONE-LINE ROW WHOSE OWN HEIGHT -- `height` or")
+        (comment "`min-height` -- PASSES THE ROOM, every item fitting or breaking")
+        (comment "legally inside it (`bl-row-breaks`, `slack` 2), breaks in that")
+        (comment "slack (css-break-3 4.4, as D1214's block and D1581's table row):")
+        (comment "it fills the room and its continuation holds the REST of its")
+        (comment "height, what it consumed travelling in `ff-consumed` (below")
+        (comment "the whole height, which a spent row's `rsplit` consumed). It moved")
+        (comment "whole (fh: local headless Chrome breaks it), and one no page")
+        (comment "holds went to the next page first (fhx).")
+        (if (and (== single 1) (and (!= own (ca-none)) (== rsplit 0)))
+          (if (== (bl-flex-flows boxes facts model box) 1)
+            (if (== finside 1)
+              (let [^I32 rcarried (bl-size-carried tokens boxes box)]
+                (if (and (> rcarried 0) (< rcarried own))
+                  (do (set rcarry 1)
+                      (set rspent 0)
+                      (set rleft (- own rcarried)))))
+              (if (and (!= room (lu-none)) (!= pageroom (lu-none)))
+                (let [^I32 crowroom (bl-row-room model brk box room ebs)]
+                  (if (and (> crowroom 0) (> own crowroom))
+                    (if (== (bl-inside-ok brk box room crowroom (bk-type-page)) 1)
+                      (if (== (bl-row-breaks frags links results struts kidbuf boxes kids
+                                             facts cands model flts brk lines tokens intr
+                                             heights kmark count -1 ebs 0 crowroom inner 2
+                                             mode dir)
+                              1)
+                        (do (set rcarry 1)
+                            (set rleft own))))))))))
         (comment "B1 (D1296): A ONE-LINE ROW NO PAGE HOLDS IS SPLIT, its items")
         (comment "parallel flows (`bl-split-wants`): every item is laid out")
         (comment "again against what is left below its own top -- pure, so the")
@@ -5005,7 +5053,7 @@
         (comment "its own. A `wrap-reverse` line too (D1349): its items' parts")
         (comment "are mirrored across this fragment's part of the line.")
         (if (== nlines 1)
-            (if (or (== own (ca-none)) (or (== rsplit 1) (== rspent 1)))
+            (if (or (or (== own (ca-none)) (== rcarry 1)) (or (== rsplit 1) (== rspent 1)))
               (if (or (!= room (lu-none)) (== finside 1))
                 (let [^I32 frowroom (bl-row-room model brk box room ebs)
                       ^I32 fframe (- room frowroom)]
@@ -5017,7 +5065,7 @@
                                           (- 1 (bl-row-mono-moves frags links facts model kidbuf kmark
                                                                   count ebs frowroom room pageroom
                                                                   fframe finside rsplit)))
-                          ^I32 fgo (* (- 1 fwants0)
+                          ^I32 fgo (* (* (- 1 fwants0) (- 1 rcarry))
                                       (* (- 1 finside) (* (- 1 rsplit) (- 1 rspent))))
                           ^I32 fwants (+ fwants0
                                          (bl-row-fresh-wants frags links results struts kidbuf
@@ -5029,7 +5077,7 @@
                                                           kidbuf kmark count -1 room pageroom
                                                           finside fwants)
                           ^I32 fpass (cells-len tokens)]
-                    (if (>= (+ (+ (+ finside fwants) fonly) rsplit) 1)
+                    (if (>= (+ (+ (+ finside fwants) fonly) (+ rsplit rcarry)) 1)
                       (let [^I32 fsave (cells-len kidbuf)
                             ^:mut ^I32 fj 0
                             ^:mut ^I32 ftall 0]
@@ -5129,6 +5177,15 @@
                             (set ftall cursor)
                             (set ftall own)))
                         (if (== rspent 1) (set ftall 0))
+                        (comment "D1587: a row breaking in its own slack fills the")
+                        (comment "room while its rest passes it, and is its rest")
+                        (comment "tall where it ends here.")
+                        (if (== rcarry 1)
+                          (if (and (!= frowroom (lu-none)) (> rleft frowroom))
+                            (do (set ftall frowroom)
+                                (set fstopped 1))
+                            (if (== fstopped 0) (set ftall rleft))))
+                        (set rtall ftall)
                         (comment "AND STRETCHED ITEMS FILL THE LINE'S PART HERE.")
                         (set fj 0)
                         (while (< fj count)
@@ -5422,6 +5479,9 @@
         (comment "D1523: a spent row's continuation has no extent of its own.")
         (if (== rspent 1)
           (set content 0))
+        (comment "D1587: one breaking in its own slack is its part here.")
+        (if (== rcarry 1)
+          (set content rtall))
         (comment "`wrap-reverse` (D949) STACKS THE LINES FROM THE FOOT: each")
         (comment "item's border box mirrored across the content box.")
         (comment "D1349: a window's own items only, each fragment stacking its")
@@ -5485,6 +5545,11 @@
                   (fr-consumed-set frags frag (bl-size-carried tokens boxes box))
                   (fr-consumed-set frags frag (bl-auto-took content)))
                 (fr-consumed-set frags frag (lu-clamp (bm-at model box (bm-block-size)))))))
+          (comment "D1587: and one breaking in its own slack what it and the")
+          (comment "fragments before it took of its height.")
+          (if (== rcarry 1)
+            (if (!= lout (fr-complete))
+              (fr-consumed-set frags frag (+ (- own rleft) rtall))))
           (if (== lout (fr-complete))
             (if (> rreach (+ ebs (+ content ebe)))
               (cells-set results (+ (* frag (br-stride)) (br-reach)) rreach)))
@@ -8476,6 +8541,24 @@
           (set gq (+ gq 1))))
     (return best)))
 
+(defn ^I32 bl-grid-row-reach [^Cells tokens ^Cells boxes ^I32 box ^I32 inside
+                              ^I32 carry]
+  (comment "D1587: how far into its first row a continuation of grid `box`")
+  (comment "resumed inside a row of its own (`inside`, no band carried) comes:")
+  (comment "the reach its earlier fragments' cut left in the consumed cell")
+  (comment "(below nought, D1539's form), else nought.")
+  (if (== inside 0) (return 0))
+  (if (== carry 1) (return 0))
+  (let [^I32 gx (bl-size-carried tokens boxes box)]
+    (if (< gx 0) (return (- -1 gx))))
+  (return 0))
+
+(defn ^I32 bl-grid-own-rest [^I32 size ^I32 inside ^I32 reach]
+  (comment "D1587: the size a split row asks to break in its own slack:")
+  (comment "nought on a continuation that carried no reach into it.")
+  (if (and (== inside 1) (<= reach 0)) (return 0))
+  (return size))
+
 (defn ^I32 bl-grid-split [^:mut ^Cells frags ^:mut ^Cells links
                           ^:mut ^Cells results ^:mut ^Cells struts
                           ^:mut ^Cells kidbuf
@@ -8485,7 +8568,7 @@
                           ^Cells lines ^:mut ^Cells tokens ^Cells intr
                           ^Cells heights ^I32 box ^I32 row ^I32 inner
                           ^I32 room ^I32 inside ^I32 wantcut ^I32 fresh ^I32 slack
-                          ^I32 mode ^I32 dir]
+                          ^I32 rowsize ^I32 mode ^I32 dir]
   (comment "Lay `row`'s items out against `room` (`bl-row-item`) to size the")
   (comment "row, and drop them: the window lays them out again, pure, so")
   (comment "identically (D999's reason). The row sizes in `cands` are set")
@@ -8560,6 +8643,13 @@
     (cells-drop kidbuf gcbase)
     (if (and (== gslice 1) (or (== gstop 1) (== wantcut 1)))
       (set gstop 1))
+    (comment "D1587: a row whose own height (`rowsize`, nought where not asked)")
+    (comment "passes the room and outlasts its items breaks in that slack, every")
+    (comment "item fitting or breaking legally (css-break-3 4.4, as D1581's")
+    (comment "table row): it fills the room, its rest carried by the caller.")
+    (if (and (== gstop 0) (== gbad 0))
+      (if (and (!= room (lu-none)) (and (> rowsize room) (> rowsize gtall)))
+        (set gstop 1)))
     (if (== fresh 1)
       (if (or (== gbad 1) (== gstop 0))
         (return -1)))
@@ -8607,8 +8697,9 @@
   (comment "D1574: whether a grid row `need` tall that nothing else splits")
   (comment "(`already`) is tried as a row a fresh page holds that passes the")
   (comment "room (`bl-split-fresh`), the grid letting a page break inside it.")
+  (comment "D1587: a definite grid's too, its cut row's rest carried")
+  (comment "(`bl-grid-row-reach`) where it sized the row again.")
   (if (> already 0) (return 0))
-  (if (== (bl-grid-plain facts model box) 0) (return 0))
   (if (== (bl-split-fresh need room pageroom frame) 0) (return 0))
   (if (== (bl-inside-ok brk box room (- room frame) (bk-type-page)) 0) (return 0))
   (return 1))
@@ -8617,7 +8708,8 @@
 ;; Chrome"): A BAND OF SPANNED GRID ROWS A FRESH PAGE HOLDS breaks at the page
 ;; end, as D1350's band no page holds is split, where every item placed in
 ;; its rows up to the one the room ends in breaks legally inside the room
-;; left below its row's top (`bl-item-breaks`) and at least one does. It
+;; left below its row's top (`bl-item-breaks`) and at least one does (D1587:
+;; or none need to, the band breaking in its rows' own slack). It
 ;; moved whole (D1128's atomic row carried to bands), leaving the rest of
 ;; the page blank (gband: local headless Chrome breaks it). The window then
 ;; lays those items out against that room, as D1350's band, each breaking at
@@ -8644,7 +8736,6 @@
         ^I32 gn (bx-at boxes box (bf-count))
         ^Cells offs (new-cells)
         ^:mut ^I32 tok 1
-        ^:mut ^I32 tbroke 0
         ^:mut ^I32 tc 0
         ^:mut ^I32 tr from
         ^:mut ^I32 tk 0]
@@ -8667,8 +8758,7 @@
                                               heights tkid inner tleft 0 mode dir)
                         ^I32 tv (bl-item-breaks boxes lines facts brk model frags links
                                                 tkid tpf tleft 1)]
-                    (if (== tv 0) (set tok 0))
-                    (if (== tv 2) (set tbroke 1)))))))
+                    (if (== tv 0) (set tok 0)))))))
           (set tk (+ tk 1))))
     (cells-drop frags tm-f)
     (cells-drop links tm-l)
@@ -8681,7 +8771,11 @@
       (do (cells-push cands (cells-at kidbuf (+ tcbase tc)))
           (set tc (+ tc 1))))
     (cells-drop kidbuf tcbase)
-    (return (* tok tbroke))))
+    (comment "D1587 (B25 leftovers (43) (b), gbandrows): NONE NEED BREAK -- where")
+    (comment "every item fits, the band breaks in its rows' own slack, the room")
+    (comment "ending inside a row taller than what is placed in it (a length")
+    (comment "track): it moved whole (local headless Chrome breaks it).")
+    (return tok)))
 (defn ^I32 bl-grid-band-fresh [^:mut ^Cells frags ^:mut ^Cells links
                                ^:mut ^Cells results ^:mut ^Cells struts
                                ^:mut ^Cells kidbuf
@@ -8697,6 +8791,10 @@
   (comment "item continues, is split here: its items break inside `rowroom`")
   (comment "(`bl-grid-band-breaks`).")
   (if (== carry 1) (return 0))
+  (comment "D1587: a band only where the grid's height is its rows' (D1574's")
+  (comment "rule, `bl-grid-fresh` no longer asks it): its continuation shows")
+  (comment "the band's unfragmented rows (D1539).")
+  (if (== (bl-grid-plain facts model box) 0) (return 0))
   (if (== (bl-split-wants need room pageroom (- room rowroom)) 1) (return 0))
   (if (== (bl-grid-fresh facts model brk box need room pageroom (- room rowroom) 0) 0)
     (return 0))
@@ -9727,10 +9825,22 @@
     (comment "laid out from its items' tokens (`bl-grid-split`). If an item")
     (comment "stopped the row fills the room and ends the fragment; else it is")
     (comment "as tall as its tallest item and rows follow.")
+    (comment "D1587 (B25 leftovers (43) (b)): A ROW WHOSE OWN HEIGHT -- a track's")
+    (comment "length, or what a definite grid's height stretches it to --")
+    (comment "outlasts its items breaks in that slack too (`bl-grid-split`'s")
+    (comment "`rowsize`), and a row cut at the room carries how far into it the")
+    (comment "cut came in the grid fragment's consumed cell (`gbandx`, D1539's")
+    (comment "band reach), so its continuation holds the REST of its height:")
+    (comment "a 300px grid no page holds printed 20 + 100px, its row sized to")
+    (comment "its tallest item where nothing stopped and sized whole again on")
+    (comment "the next page (ghx: local headless Chrome 80 + 200 + 20).")
     (if (or (!= room (lu-none)) (== ginside 1))
       (if (< r0 nrows)
         (let [^I32 growroom (bl-row-room model brk box room ebs)
-              ^I32 gframe (- room growroom)]
+              ^I32 gframe (- room growroom)
+              ^I32 greach0 (bl-grid-row-reach tokens boxes box ginside gcarry)]
+          (if (> greach0 0)
+            (cells-set cands r0 (lu-max 0 (- (cells-at cands r0) greach0))))
           (if (== (bl-grid-single kidbuf kmark count frags model box r0) 1)
             (let [^I32 gw0 (bl-split-wants (cells-at cands r0) room pageroom gframe)
                   ^I32 gplain (bl-grid-plain facts model box)
@@ -9738,17 +9848,27 @@
                                              gframe (+ ginside gw0))]
             (if (>= (+ (+ ginside gw0) gfresh) 1)
               (if (or (== growroom (lu-none)) (> growroom 0))
-                (let [^I32 gans (bl-grid-split frags links results struts kidbuf
+                (let [^I32 grow0 (cells-at cands r0)
+                      ;; D1587: a continuation's row is its rest only where
+                      ;; the reach was carried; else it is sized again from
+                      ;; its items, and its own slack is not asked (a sliced
+                      ;; item's unfragmented size split it again forever).
+                      ^I32 gown0 (bl-grid-own-rest grow0 ginside greach0)
+                      ^I32 gans (bl-grid-split frags links results struts kidbuf
                                                boxes kids facts cands model flts
                                                brk lines tokens intr heights box
                                                r0 inner growroom ginside
                                                (bl-grid-wantcut ginside r0 nrows)
-                                               gfresh gplain mode dir)]
+                                               gfresh gplain gown0 mode dir)]
                   (if (>= gans 0)
                     (do (set gstopped (rem gans 2))
                         (if (== gstopped 1)
-                          (cells-set cands r0 growroom)
-                          (cells-set cands r0 (quot gans 2)))
+                          (do (cells-set cands r0 growroom)
+                              (if (!= growroom (lu-none))
+                                (set gbandx (+ growroom greach0))))
+                          (if (> greach0 0)
+                            (cells-set cands r0 (lu-max grow0 (quot gans 2)))
+                            (cells-set cands r0 (quot gans 2))))
                         (set gsplit r0)))))))))))
     (comment "THE WINDOW (P4.11 S2): the rows from `r0` to the last legal")
     (comment "line whose rows and inner gaps fit the room after the start")
@@ -9836,7 +9956,7 @@
                                                       intr heights box gfr inner
                                                       (- rowroom gfoff) 0
                                                       (bl-grid-wantcut 0 gfr nrows)
-                                                      0 0 mode dir)]
+                                                      0 0 0 mode dir)]
                         (set gstopped (rem gfans 2))
                         (if (== gstopped 1)
                           (cells-set cands gfr (- rowroom gfoff))
@@ -9846,7 +9966,9 @@
             (comment "B1 (D1296): AND A ROW NO PAGE HOLDS STARTS HERE, below")
             (comment "the rows that fit, rather than leaving the rest of the")
             (comment "page empty -- where nothing forced the break before it.")
-            (if (< gsplit 0)
+            (comment "D1587: below a first row this continuation finished too")
+            (comment "(gh2rows: the row after it moved whole, Chrome breaks it).")
+            (if (or (< gsplit 0) (and (== gsplit r0) (and (== ginside 1) (== gstopped 0))))
               (if (== stop natural)
                 (if (> stop r0)
                   (if (< stop nrows)
@@ -9901,11 +10023,13 @@
                                                               intr heights box stop inner
                                                               (- rowroom goff) 0
                                                               (bl-grid-wantcut 0 stop nrows)
-                                                              gfresh2 gplain2 mode dir)]
+                                                              gfresh2 gplain2
+                                                              (cells-at cands stop) mode dir)]
                                 (if (>= gans2 0)
                                   (do (set gstopped (rem gans2 2))
                                       (if (== gstopped 1)
-                                        (cells-set cands stop (- rowroom goff))
+                                        (do (cells-set cands stop (- rowroom goff))
+                                            (set gbandx (- rowroom goff)))
                                         (cells-set cands stop (quot gans2 2)))
                                       (set gsplit stop)
                                       (set stop (+ stop 1))))))))))))))))))
@@ -9941,7 +10065,7 @@
                                                      boxes kids facts cands model flts
                                                      brk lines tokens intr heights box
                                                      glast inner gleft gin2
-                                                     0 0 0 mode dir)]
+                                                     0 0 0 0 mode dir)]
                         (if (== (rem gins 2) 1)
                           (do (cells-set cands glast gleft)
                               (set gstopped 1)
@@ -10084,6 +10208,11 @@
                               (if (and (>= wrow gblo) (<= wrow gsplit))
                                 (set wsplit 1)))
                             (if (== gcarry 1)
+                              (if (== wrow r0)
+                                (set wsplit 1)))
+                            (comment "D1587: a continuation's first row resumes its")
+                            (comment "items whichever row the window then splits.")
+                            (if (== ginside 1)
                               (if (== wrow r0)
                                 (set wsplit 1)))
                             (comment "D1527: every item of a grid cut inside its")
@@ -10255,7 +10384,10 @@
             (do (if (== (bl-row-stops frags (cells-at kidbuf (+ ibase (* oq 3)))) 1)
                   (set out (bl-grid-cut-token)))
                 (set oq (+ oq 1))))))
-      (if (== r0 0)
+      (comment "D1587: not a continuation inside its first row (`ginside`),")
+      (comment "which holds that row's rest: the height was the first")
+      (comment "fragment's to consume (ghx's last 20px were 300px again).")
+      (if (and (== r0 0) (== ginside 0))
         (if (== out (fr-complete))
           (if (== (af-at facts box (af-height-auto)) 0)
             (if (== (sz-is-auto (bm-at model box (bm-block-size))) 0)
@@ -10278,7 +10410,7 @@
       (comment "(D1257, CD20; CSS 2.1 10.7, css-grid-2 12.8's stretch has filled")
       (comment "it): the grid container is a block-level box like any other,")
       (comment "and its own height was its rows' alone.")
-      (if (== r0 0)
+      (if (and (== r0 0) (== ginside 0))
         (if (== out (fr-complete))
           (if (or (== (af-at facts box (af-height-auto)) 1)
                   (== (sz-is-auto (bm-at model box (bm-block-size))) 1))
@@ -10787,6 +10919,9 @@
       (do (cells-push cands (cells-at kidbuf (+ tcbase tc)))
           (set tc (+ tc 1))))
     (cells-drop kidbuf tcbase)
+    (comment "D1587: `slack` 2 is a row whose own height breaks in its slack:")
+    (comment "it breaks there where every item fits or breaks, none needed.")
+    (if (== slack 2) (return tok))
     (return (* tok tbroke))))
 
 (defn ^I32 bl-row-fresh-wants [^:mut ^Cells frags ^:mut ^Cells links

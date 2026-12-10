@@ -1106,7 +1106,11 @@ This stage owns:
   (D1584): a size the text pass wrote for a box holding lines is its
   content's, not a definite one, so a percentage under it stays kept; once
   the stretch resolves an atomic inline's height, its lines are measured
-  again at that height. **In a wrapping column only an item whose width is
+  again at that height. A percentage height skips an ANONYMOUS BLOCK box
+  (CSS 2.1 §9.2.1.1, D1588): one around a run of inlines after a block
+  sibling hands its children the containing block it was given, so an
+  inline-block's `height: 50%` there is of the closest element's height (it
+  was the anonymous block's `auto`, and an empty one was not drawn). **In a wrapping column only an item whose width is
   `auto` is widened to its line (§9.4 step 11, D1414)**: one with a definite
   or percentage width keeps it (the line's start, `stretch` acting as
   `flex-start`). **A wrapping column's lines take `align-content` (§9.4 step
@@ -1999,7 +2003,15 @@ This stage owns:
   definite `height` outlasting its content -- breaks in that slack on a page,
   the table's consumed cell carrying the row's rest to the continuation, whose
   row is at least that tall and does not take its `height` again, and a band of
-  spanned grid rows a fresh page holds whose items break -- : its items are
+  spanned grid rows a fresh page holds whose items break, and since D1587 a
+  one-line flex row or a grid row whose height is its own -- the row's
+  `height` or `min-height`, a length track, or what a definite grid height
+  stretches it to -- or a band of spanned grid rows whose items all fit, where
+  every item fits or breaks legally, breaks in that slack too (the
+  container's consumed cell carrying what it took: a flex row's consumed
+  extent below its height, a grid's reach into its cut row in D1539's form,
+  so the continuation holds the row's rest; a continuation inside a grid's
+  first row does not take the grid's definite height again) -- : its items are
   parallel flows (css-break-3 §2.1), each resumed from its own token, and the
   container's token is `bl-split-base` plus the row (or line) it stopped
   inside. An item that finished on an earlier page continues past its end,
@@ -2782,8 +2794,8 @@ item's walk would take whole past the page; a clipping box -- css-break-3
 §4.1's "may", Chrome slices it) or cannot break before its first content
 (`orphans`, a first child that does not fit), where an item starts
 below the room (Chrome breaks the row and pushes that item), and -- left for
-later -- where a wrapping line's item would break only in its slack, where
-the row has a definite height and for a band of spanned grid rows. Local
+later -- where a wrapping line's item would break only in its slack (a
+row with a definite height, a band of spanned grid rows: D1581, D1587). Local
 headless Chrome breaks the same rows at the same points (data/d1574/chrome.txt).
 **And so does a table row** (D1577, the same decision carried to tables;
 D1128 had kept them atomic): a table row, or a band of spanned rows, that

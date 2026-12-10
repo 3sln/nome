@@ -1468,7 +1468,7 @@ func main() {
         // row is 200px on every page, not what the rows below the window leave
         // (`bl-grid-bounds`).
         g1:=`<div style="display:grid;height:500px;grid-template-rows:auto auto 1fr"><div class=b style="height:150px"></div><div class=r style="height:150px"></div><div class=g></div></div>`
-        check("D1431 bounded grid: a definite height's fr row reads every row",all(g1),"3 p0[b 0,0,25600,9600][r ][g ] p1[b ][r 0,0,25600,9600][g ] p2[b ][r ][g 0,0,25600,12800] sliced 0")
+        check("D1431 bounded grid: a definite height's fr row reads every row -- D1587: the `1fr` row breaks in its slack below the red row, 50px + 150px (Chrome breaks the red row's sized item too)",all(g1),"3 p0[b 0,0,25600,9600][r ][g ] p1[b ][r 0,0,25600,9600][g 0,9600,25600,3200] p2[b ][r ][g 0,0,25600,9600] sliced 0")
         // And `align-content:end` moves every row by the whole grid's free
         // space (180px), page two included.
         g2:=`<div style="display:grid;height:500px;align-content:end"><div class=b style="height:150px"></div><div class=r style="height:150px"></div><div class=g style="height:20px"></div></div>`
@@ -1532,7 +1532,7 @@ func main() {
         // A continuation of a grid an earlier page sliced is laid out whole,
         // its measure kept (`bl-slice-in`, D1296): no cap (`bl-kid-cap-in`).
         g11:=`<div style="display:grid;grid-template-columns:1fr 1fr"><div><div class=b style="height:150px"></div><div class=b style="height:150px"></div></div><div class=r style="height:100px"></div><div class=g style="height:120px"></div><div class=g style="height:60px"></div><div class=r style="height:250px"></div></div>`
-        check("D1431 bounded grid: a grid an earlier page sliced is measured whole -- D1574: 4 pages (6), every item whole over them (Chrome 4)",all(g11),"4 p0[b 0,0,12800,9600 0,9600,12800,3200][r 12800,0,12800,6400][g ] p1[b 0,0,12800,6400][r 12800,0,12800,0][g ] p2[b ][r 0,7680,12800,16000][g 0,0,12800,7680 12800,0,12800,3840] p3[b ][r 0,-5120,12800,16000][g ] sliced 2")
+        check("D1431 bounded grid: a grid an earlier page sliced is measured whole -- D1574: 4 pages (6), every item whole over them (Chrome 4) -- D1587: the rows break in their own slack, the same colour runs as Chrome",all(g11),"4 p0[b 0,0,12800,9600 0,9600,12800,3200][r 12800,0,12800,6400][g ] p1[b 0,0,12800,6400][r 12800,0,12800,0][g 0,6400,12800,7680 12800,6400,12800,3840] p2[b ][r 0,1280,12800,16000][g 0,-6400,12800,7680 12800,0,12800,0] p3[b ][r 0,-11520,12800,16000][g ] sliced 4")
         // Below a paragraph, with padding and row gaps: the measure's cap is
         // the room less the paragraph.
         g12:=`<p style="height:50px"></p><div style="display:grid;row-gap:10px;padding-top:20px"><div class=b style="height:100px"></div><div class=r style="height:100px"></div><div class=g style="height:100px"></div><div class=b style="height:100px"></div></div>`
@@ -3743,7 +3743,41 @@ func main() {
         check("D1581 (control) a band whose item says `break-inside: avoid` still moves whole (Chrome the same)",vis(hz,tc81,`<div class=r style="height:100px"></div><div style="display:grid;grid-template-columns:100px 100px"><div class=b style="grid-row:span 2;break-inside:avoid">a<br>b<br>c<br>d<br>e<br>f</div><div class=y style="height:40px"></div><div class=g style="height:40px"></div></div>`,false),"2 p0 [R0,0,25600,6400] p1 [B0,0,6400,7680 Y6400,0,6400,2560 Gr6400,3840,6400,2560]")
         check("D1581 (control) and one whose item could place only one line (orphans; Chrome the same)",vis(hz,tc81,`<div class=r style="height:170px"></div><div style="display:grid;grid-template-columns:100px 100px"><div class=b style="grid-row:span 2">a<br>b<br>c<br>d<br>e<br>f</div><div class=y style="height:10px"></div><div class=g style="height:10px"></div></div>`,false),"2 p0 [R0,0,25600,10880] p1 [B0,0,6400,7680 Y6400,0,6400,640 Gr6400,3840,6400,640]")
         check("D1581 (control) a band whose lower item says `break-inside: avoid` moves whole (gbandmix; Chrome breaks between the band's rows, B25 leftovers (43) (d)'s form)",vis(hz,tc81,`<div class=r style="height:100px"></div><div style="display:grid;grid-template-columns:100px 100px"><div class=b style="grid-row:span 2">a<br>b<br>c<br>d<br>e<br>f</div><div class=y style="height:40px"></div><div class=g style="break-inside:avoid">a<br>b<br>c<br>d</div></div>`,false),"2 p0 [R0,0,25600,6400] p1 [B0,0,6400,7680 Y6400,0,6400,2560 Gr6400,2560,6400,5120]")
-        check("D1581 (control) a band of definite rows whose items all fit moves whole (gbandrows; Chrome breaks it, B25 leftovers (43) (b))",vis(hz,tc81,`<div class=r style="height:100px"></div><div style="display:grid;grid-template-columns:100px 100px;grid-template-rows:60px 60px"><div class=b style="grid-row:span 2">a</div><div class=y></div><div class=g></div></div>`,false),"2 p0 [R0,0,25600,6400] p1 [B0,0,6400,7680 Y6400,0,6400,3840 Gr6400,3840,6400,3840]")
+        check("D1581 (control) a band of definite rows whose items all fit moves whole (gbandrows; Chrome breaks it, B25 leftovers (43) (b)) -- D1587: no longer: it breaks in its rows' own slack (Chrome the same)",vis(hz,tc81,`<div class=r style="height:100px"></div><div style="display:grid;grid-template-columns:100px 100px;grid-template-rows:60px 60px"><div class=b style="grid-row:span 2">a</div><div class=y></div><div class=g></div></div>`,false),"2 p0 [R0,0,25600,6400 B0,6400,6400,6400 Y6400,6400,6400,3840 Gr6400,10240,6400,2560] p1 [B0,0,6400,1280 Gr6400,0,6400,1280]")
+        // D1587 (B25 leftovers (43) (b); OWNER DECISION 2026-12-09, "break like
+        // Chrome"): A FLEX OR GRID ROW WHOSE HEIGHT IS ITS OWN -- a single-line
+        // row's `height`/`min-height`, a grid's definite height stretching its
+        // row, a length track -- breaks in that slack, the container carrying
+        // the rest (its fragment's consumed cell); it moved whole, and a 300px
+        // grid no page holds printed 20 + 100px. Local headless Chrome beside
+        // each (data/d1587/chrome.txt).
+        check("D1587 a flex row whose own `height` passes the room breaks in its slack, its rest on the next page (fh: was moved whole; Chrome the same)",vis(hz,tc81,`<div class=r style="height:120px"></div><div style="display:flex;height:120px"><div class=b style="width:100px"></div><div class=y style="width:100px">a</div></div>`,false),"2 p0 [R0,0,25600,7680 B0,7680,6400,5120 Y6400,7680,6400,5120] p1 [B0,0,6400,2560 Y6400,0,6400,2560]")
+        check("D1587 and one whose `min-height` does (fhmin)",vis(hz,tc81,`<div class=r style="height:120px"></div><div style="display:flex;min-height:120px"><div class=b style="width:100px"></div><div class=y style="width:100px">a</div></div>`,false),"2 p0 [R0,0,25600,7680 B0,7680,6400,5120 Y6400,7680,6400,5120] p1 [B0,0,6400,2560 Y6400,0,6400,2560]")
+        check("D1587 one no page holds keeps its height over three pages (fhx: was moved to the next page first)",vis(hz,tc81,`<div class=r style="height:120px"></div><div style="display:flex;height:300px"><div class=b style="width:100px"></div><div class=y style="width:100px">a</div></div>`,false),"3 p0 [R0,0,25600,7680 B0,7680,6400,5120 Y6400,7680,6400,5120] p1 [B0,0,6400,12800 Y6400,0,6400,12800] p2 [B0,0,6400,1280 Y6400,0,6400,1280]")
+        check("D1587 an item holding lines that fit (fhtext)",vis(hz,tc81,`<div class=r style="height:120px"></div><div style="display:flex;height:120px"><div class=b style="width:100px">a<br>b<br>c</div><div class=y style="width:100px">a</div></div>`,false),"2 p0 [R0,0,25600,7680 B0,7680,6400,5120 Y6400,7680,6400,5120] p1 [B0,0,6400,2560 Y6400,0,6400,2560]")
+        check("D1587 an item whose lines break at the room: the row still fills it, its rest the item's last line (fhcont)",vis(hz,tc81,`<div class=r style="height:120px"></div><div style="display:flex;height:120px"><div class=b style="width:100px">a<br>b<br>c<br>d<br>e</div><div class=y style="width:100px">a</div></div>`,false),"2 p0 [R0,0,25600,7680 B0,7680,6400,5120 Y6400,7680,6400,5120] p1 [B0,0,6400,2560 Y6400,0,6400,2560]")
+        check("D1587 items that are not stretched: the rest is the row's empty slack (fhstart)",vis(hz,tc81,`<div class=r style="height:120px"></div><div style="display:flex;height:120px;align-items:flex-start"><div class=b style="width:100px;height:40px"></div><div class=y style="width:100px">a</div></div>`,false),"2 p0 [R0,0,25600,7680 B0,7680,6400,2560 Y6400,7680,6400,1280] p1 []")
+        check("D1587 its block-start border on the first fragment, its block-end one on the last (fhborder)",vis(hz,tc81,`<div class=r style="height:120px"></div><div style="display:flex;height:120px;border-top:4px solid black;border-bottom:4px solid black"><div class=b style="width:100px"></div><div class=y style="width:100px">a</div></div>`,false),"2 p0 [R0,0,25600,7680 K0,7680,25600,256 B0,7936,6400,4864 Y6400,7936,6400,4864] p1 [K0,2816,25600,256 B0,0,6400,2816 Y6400,0,6400,2816]")
+        check("D1587 (control) `break-inside: avoid` on the row moves it whole (fhav; Chrome the same)",vis(hz,tc81,`<div class=r style="height:120px"></div><div style="display:flex;height:120px;break-inside:avoid"><div class=b style="width:100px"></div><div class=y style="width:100px">a</div></div>`,false),"2 p0 [R0,0,25600,7680] p1 [B0,0,6400,7680 Y6400,0,6400,7680]")
+        check("D1587 (control) a row with a picture crossing the room moves whole (D1561; Chrome the same)",vis(hz,tc81,`<div class=r style="height:120px"></div><div style="display:flex;height:120px"><div class=b style="width:100px"></div><div class=y style="width:100px"><img style="display:block;width:100px;height:100px" src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10'/>"></div></div>`,false),"2 p0 [R0,0,25600,7680] p1 [B0,0,6400,7680 Y6400,0,6400,7680]")
+        check("D1587 (control) a row that fits with its height is not split",vis(hz,tc81,`<div class=r style="height:60px"></div><div style="display:flex;height:120px"><div class=b style="width:100px"></div><div class=y style="width:100px">a</div></div>`,false),"1 p0 [R0,0,25600,3840 B0,3840,6400,7680 Y6400,3840,6400,7680]")
+        check("D1587 a grid whose own `height` passes the room breaks in its stretched row's slack (gh: was moved whole; Chrome the same)",vis(hz,tc81,`<div class=r style="height:120px"></div><div style="display:grid;grid-template-columns:100px 100px;height:120px"><div class=b></div><div class=y>a</div></div>`,false),"2 p0 [R0,0,25600,7680 B0,7680,6400,5120 Y6400,7680,6400,5120] p1 [B0,0,6400,2560 Y6400,0,6400,2560]")
+        check("D1587 one no page holds keeps its height over three pages (ghx: printed 20px + 100px, 180px of its height lost)",vis(hz,tc81,`<div class=r style="height:120px"></div><div style="display:grid;grid-template-columns:100px 100px;height:300px"><div class=b></div><div class=y>a</div></div>`,false),"3 p0 [R0,0,25600,7680 B0,7680,6400,5120 Y6400,7680,6400,5120] p1 [B0,0,6400,12800 Y6400,0,6400,12800] p2 [B0,0,6400,1280 Y6400,0,6400,1280]")
+        check("D1587 a `min-height` one (ghmin)",vis(hz,tc81,`<div class=r style="height:120px"></div><div style="display:grid;grid-template-columns:100px 100px;min-height:120px"><div class=b></div><div class=y>a</div></div>`,false),"2 p0 [R0,0,25600,7680 B0,7680,6400,5120 Y6400,7680,6400,5120] p1 [B0,0,6400,2560 Y6400,0,6400,2560]")
+        check("D1587 a row whose track is a length (grows)",vis(hz,tc81,`<div class=r style="height:120px"></div><div style="display:grid;grid-template-columns:100px 100px;grid-template-rows:120px"><div class=b></div><div class=y>a</div></div>`,false),"2 p0 [R0,0,25600,7680 B0,7680,6400,5120 Y6400,7680,6400,5120] p1 [B0,0,6400,2560 Y6400,0,6400,2560]")
+        check("D1587 a length row below one that fits (grows2)",vis(hz,tc81,`<div class=r style="height:60px"></div><div style="display:grid;grid-template-columns:100px 100px;grid-template-rows:40px 150px"><div class=k></div><div class=g></div><div class=b></div><div class=y>a</div></div>`,false),"2 p0 [R0,0,25600,3840 K0,3840,6400,2560 Gr6400,3840,6400,2560 B0,6400,6400,6400 Y6400,6400,6400,6400] p1 [B0,0,6400,3200 Y6400,0,6400,3200]")
+        check("D1587 a length row whose text breaks keeps its rest (grows3: the next page held 40px where Chrome 100px)",vis(hz,tc81,`<div style="display:grid;grid-template-columns:100px 100px;grid-template-rows:300px"><div class=b>a<br>b<br>c<br>d<br>e<br>f<br>g<br>h<br>i<br>j<br>k<br>l</div><div class=y></div></div>`,false),"2 p0 [B0,0,6400,12800 Y6400,0,6400,12800] p1 [B0,0,6400,6400 Y6400,0,6400,6400]")
+        check("D1587 a definite grid whose text breaks does not take its height again (ghtext: three pages, Chrome two)",vis(hz,tc81,`<div style="display:grid;grid-template-columns:100px 100px;height:300px"><div class=b>a<br>b<br>c<br>d<br>e<br>f<br>g<br>h<br>i<br>j<br>k<br>l</div><div class=y></div></div>`,false),"2 p0 [B0,0,6400,12800 Y6400,0,6400,12800] p1 [B0,0,6400,6400 Y6400,0,6400,6400]")
+        check("D1587 and the row after a continued row breaks too (gh2rows: it moved whole)",vis(hz,tc81,`<div class=r style="height:120px"></div><div style="display:grid;grid-template-columns:100px 100px;grid-template-rows:auto auto;height:300px"><div class=b></div><div class=y>a</div><div class=g></div><div class=k>b</div></div>`,false),"3 p0 [R0,0,25600,7680 B0,7680,6400,5120 Y6400,7680,6400,5120] p1 [B0,0,6400,4480 Y6400,0,6400,4480 Gr0,4480,6400,8320 K6400,4480,6400,8320] p2 [Gr0,0,6400,1280 K6400,0,6400,1280]")
+        check("D1587 (control) `break-inside: avoid` on the grid moves it whole (ghav; Chrome the same)",vis(hz,tc81,`<div class=r style="height:120px"></div><div style="display:grid;grid-template-columns:100px 100px;height:120px;break-inside:avoid"><div class=b></div><div class=y>a</div></div>`,false),"2 p0 [R0,0,25600,7680] p1 [B0,0,6400,7680 Y6400,0,6400,7680]")
+        // D1588 (B25 leftovers (46)): AN ANONYMOUS BLOCK BOX IS SKIPPED FOR
+        // PERCENTAGES (CSS 2.1 9.2.1.1): a percentage height in it resolves
+        // against the closest non-anonymous ancestor; it resolved against the
+        // anonymous block's `auto`, so an empty inline-block was not drawn.
+        check("D1588 a percentage height inside an anonymous block resolves against the closest non-anonymous ancestor (CSS 2.1 9.2.1.1; pctprobe: an inline-block after a block sibling was not drawn; Chrome 50px)",vis(hz,tc81,`<div style="height:100px"><div class=r style="height:30%"></div><div class=y style="display:inline-block;vertical-align:top;width:20px;height:50%"></div></div>`,false),"1 p0 [R0,0,25600,1920 Y0,1920,1280,3200]")
+        check("D1588 and in each of two anonymous blocks",vis(hz,tc81,`<div style="height:160px"><div class=r style="height:20px"></div><div class=y style="display:inline-block;vertical-align:top;width:20px;height:25%"></div><div class=b style="height:20px"></div><div class=g style="display:inline-block;vertical-align:top;width:20px;height:50%"></div></div>`,false),"1 p0 [R0,0,25600,1280 B0,3840,25600,1280 Y0,1280,1280,2560 Gr0,5120,1280,5120]")
+        check("D1588 (control) in an `auto`-height box it stays `auto` (CSS 2.1 10.5)",vis(hz,tc81,`<div><div class=r style="height:30px"></div><div class=y style="display:inline-block;vertical-align:top;width:20px;height:50%">&nbsp;</div></div>`,false),"1 p0 [R0,0,25600,1920 Y0,1920,1280,1280]")
+        check("D1588 (control) an anonymous flex item, as before (Chrome the same)",vis(hz,tc81,`<div style="display:flex;height:100px"><div class=r style="width:20px"></div><div class=y style="display:inline-block;vertical-align:top;width:20px;height:50%"></div>a</div>`,false),"1 p0 [R0,0,1280,6400 Y1280,0,1280,3200]")
         // D1582 (B25 leftovers (44)): A COLLAPSED TABLE BROKEN ACROSS PAGES
         // draws no border at the cut -- the table's block-start border on its
         // first fragment only, its block-end one on its last (css-break-3 5.4's
@@ -18708,30 +18742,30 @@ func main() {
 					style + `">` + items + `</div>`
 			}
 			gi4 := gi + gi + gi + gi
-			check("a grid breaks between rows: two rows on page one, the third on page two",
+			check("a grid breaks between rows: two rows on page one, the third on page two -- D1587: the third 40px row breaks in its slack, 20px a page (Chrome the same)",
 				paged(grid("", gi4+gi+gi)),
-				"F0,0 F6400,0 F0,2560 F6400,2560 | F0,0 F6400,0")
-			check("and a grid below 50px of content takes the one row that fits",
+				"F0,0 F6400,0 F0,2560 F6400,2560 F0,5120 F6400,5120 | F0,0 F6400,0")
+			check("and a grid below 50px of content takes the one row that fits -- D1587: and the second breaks in its slack (Chrome the same)",
 				paged(`<div style="height:50px"></div>`+grid("", gi4)),
-				"F0,3200 F6400,3200 | F0,0 F6400,0")
-			check("and a row line an item spans is no break: the grid moves whole",
+				"F0,3200 F6400,3200 F0,5760 F6400,5760 | F0,0 F6400,0")
+			check("and a row line an item spans is no break: the grid moves whole -- D1587: no longer: the band of length rows breaks in its slack (Chrome the same)",
 				paged(`<div style="height:50px"></div>`+
 					grid("", `<div style="background-color:#00ff00;grid-row:span 2"></div>`+gi4)),
-				" | F0,0 F6400,0 F6400,2560 | F0,0 F6400,0")
-			check("and a grid's own background is filled once per fragment",
+				"F0,3200 F6400,3200 F6400,5760 | F0,0 F6400,0 F0,1920 F6400,1920")
+			check("and a grid's own background is filled once per fragment -- D1587: its third row broken in its slack",
 				paged(grid(";background-color:#0000ff", gi4+gi+gi)),
-				"F0,0 F0,0 F6400,0 F0,2560 F6400,2560 | F0,0 F0,0 F6400,0")
+				"F0,0 F0,0 F6400,0 F0,2560 F6400,2560 F0,5120 F6400,5120 | F0,0 F0,0 F6400,0")
 			// AND A ROW TOKEN IS NOT A CHILD INDEX: two items in rows 1 and 4
 			// of one column, so the break after row 2 is a token (2) at the
 			// child count -- which `bl-at-end` read as "ended with a float
 			// pending" and walked on past an unfinished grid. Row 4's item and
 			// the 10px block after the grid are on page two.
-			check("and a grid with more rows than items still breaks between them",
+			check("and a grid with more rows than items still breaks between them -- D1587: the empty third row breaks in its slack, so row four starts 20px up (Chrome the same)",
 				paged(`<div style="display:grid;grid-template-columns:100px;grid-auto-rows:40px">`+
 					`<div style="background-color:#00ff00;grid-row:1"></div>`+
 					`<div style="background-color:#00ff00;grid-row:4"></div></div>`+
 					`<div style="height:10px;background-color:#00ff00"></div>`),
-				"F0,0 | F0,5120 F0,2560")
+				"F0,0 | F0,3840 F0,1280")
 			// --- P4.11 S4: BREAK VALUES. An item's `break-before` travels to
 			// its row (css-grid-2 §13 rule 1): the third of four items asks
 			// for one at line 1, which is legal, so the grid breaks exactly
@@ -18751,10 +18785,10 @@ func main() {
 			// the 100px page -- after row 1, same as the plain
 			// spanning-item case with no forced value at all.
 			giAfter := `<div style="background-color:#00ff00;break-after:page"></div>`
-			check("and a forced break a spanning item blocks is ignored, the room alone deciding",
+			check("and a forced break a spanning item blocks is ignored, the room alone deciding -- D1587: the room ending in a length row breaks it in its slack (Chrome takes the break at the next line)",
 				paged(grid("", `<div style="background-color:#00ff00;grid-row:span 2"></div>`+
 					giAfter+gi+gi+gi)),
-				"F0,0 F6400,0 F6400,2560 | F0,0 F6400,0")
+				"F0,0 F6400,0 F6400,2560 F0,5120 F6400,5120 | F0,0 F6400,0")
 			// AND `break-inside: avoid` ON THE GRID REFUSES THE ROW BREAK
 			// ENTIRELY (`bl-inside-ok`, already generic over every box kind):
 			// below 50px of content the same four items would break after

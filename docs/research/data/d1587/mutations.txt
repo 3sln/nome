@@ -1,0 +1,14 @@
+D1587/D1588 mutants (mutate.py beside this file): each baked into kin/blocklayout.kin, one remote `engine` snapshot each (GitHub, Linux), on the tree before the rebase onto D1585/D1586 with the final expectations (local engine on that tree 0 failures; on the rebased tree 6,611 of 6,611).
+m0-main (main's blocklayout.kin)        run 48565075364  6549 of 6575 -- RED 26 (the 17 new rows that are not controls, gbandrows, the 8 existing rows whose expectations moved)
+m1-flex-first-not-carried               run 48565326816  6568 of 6575 -- RED 7
+m2-flex-continuation-spent              run 48565584878  6569 of 6575 -- RED 6
+m3-grid-no-own-slack                    run 48565851783  6563 of 6575 -- RED 12
+m4-grid-reach-not-recorded              run 48566127867  6568 of 6575 -- RED 7
+m5-grid-continuation-own-again          run 48566388444  6573 of 6575 -- RED 2
+m6-anonymous-not-skipped                run 48566668932  6573 of 6575 -- RED 2
+m7-no-row-after-continued               run 48566935623  6573 of 6575 -- RED 2
+m8-band-needs-a-break                   run 48567200126  6569 of 6575 -- RED 6
+m9-own-rest-unguarded                   run 48567456613  RED: panic, the pages limit (100,000) reached (D1531's sliced monolithic item split again for ever)
+m10-reach-not-subtracted                run 48567729772  RED: the engine ran past 50 minutes (a continued row sized whole again, split again; cancelled -- the same in round 1, run 48559056949)
+m11-continued-row-not-resumed           run 48567994152  6574 of 6575 -- RED 1
+11 of 11 RED; none survived.

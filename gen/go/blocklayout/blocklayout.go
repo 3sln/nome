@@ -941,6 +941,21 @@ func bmResolveBlocksIn(model *port.Cells, facts *port.Cells, boxes *port.Cells, 
 			plain = 1
 		}
 	}
+	// D1588 (B25 leftovers (46)): NOR IS AN ANONYMOUS BLOCK BOX (CSS
+	// 2.1 9.2.1.1: `ignored when resolving percentage values that
+	// would refer to it: the closest non-anonymous ancestor box is
+	// used instead`) -- one around a run of inlines after a block
+	// sibling (`bf-el` -1, inner `flow`; a table wrapper is
+	// `flow-root`, a generated box's element is -3 or -4). Its
+	// `auto` made an inline-block's `height: 50%` there `auto`, an
+	// empty one not drawn (pctprobe: local headless Chrome 50px).
+	if boxtree.BxAt(boxes, box, boxtree.BfEl()) == -1 {
+		if boxtree.BxAt(boxes, box, boxtree.BfOuter()) == display.OtBlock() {
+			if boxtree.BxAt(boxes, box, boxtree.BfInner()) == display.ItFlow() {
+				plain = 1
+			}
+		}
+	}
 	if plain == 0 {
 		inner = BmAt(model, box, BmBlockSize())
 		if layoutplans.MpFlags(model, box) != 0 {
@@ -5137,6 +5152,9 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	var rreach int32 = 0
 	var rsplit int32 = 0
 	var rspent int32 = 0
+	var rcarry int32 = 0
+	var rleft int32 = 0
+	var rtall int32 = 0
 	// D1528: an `auto`-height one's only where it consumed something
 	// (`bl-auto-spent`): a row no page holds split as D1296's has not.
 	if (finside == 1) && (single == 1) {
@@ -5170,6 +5188,38 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 			}
 		}
 	}
+	// D1587 (B25 leftovers (43) (b); OWNER DECISION 2026-12-09, break
+	// like Chrome): A ONE-LINE ROW WHOSE OWN HEIGHT -- `height` or
+	// `min-height` -- PASSES THE ROOM, every item fitting or breaking
+	// legally inside it (`bl-row-breaks`, `slack` 2), breaks in that
+	// slack (css-break-3 4.4, as D1214's block and D1581's table row):
+	// it fills the room and its continuation holds the REST of its
+	// height, what it consumed travelling in `ff-consumed` (below
+	// the whole height, which a spent row's `rsplit` consumed). It moved
+	// whole (fh: local headless Chrome breaks it), and one no page
+	// holds went to the next page first (fhx).
+	if (single == 1) && ((own != flexcross.CaNone()) && (rsplit == 0)) {
+		if blFlexFlows(boxes, facts, model, box) == 1 {
+			if finside == 1 {
+				var rcarried int32 = BlSizeCarried(tokens, boxes, box)
+				if (rcarried > 0) && (rcarried < own) {
+					rcarry = 1
+					rspent = 0
+					rleft = own - rcarried
+				}
+			} else if (room != lu.LuNone()) && (pageroom != lu.LuNone()) {
+				var crowroom int32 = blRowRoom(model, brk, box, room, ebs)
+				if (crowroom > 0) && (own > crowroom) {
+					if blInsideOk(brk, box, room, crowroom, breaks.BkTypePage()) == 1 {
+						if blRowBreaks(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kmark, count, -1, ebs, 0, crowroom, inner, 2, mode, dir) == 1 {
+							rcarry = 1
+							rleft = own
+						}
+					}
+				}
+			}
+		}
+	}
 	// B1 (D1296): A ONE-LINE ROW NO PAGE HOLDS IS SPLIT, its items
 	// parallel flows (`bl-split-wants`): every item is laid out
 	// again against what is left below its own top -- pure, so the
@@ -5180,7 +5230,7 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	// its own. A `wrap-reverse` line too (D1349): its items' parts
 	// are mirrored across this fragment's part of the line.
 	if nlines == 1 {
-		if (own == flexcross.CaNone()) || ((rsplit == 1) || (rspent == 1)) {
+		if ((own == flexcross.CaNone()) || (rcarry == 1)) || ((rsplit == 1) || (rspent == 1)) {
 			if (room != lu.LuNone()) || (finside == 1) {
 				var frowroom int32 = blRowRoom(model, brk, box, room, ebs)
 				var fframe int32 = room - frowroom
@@ -5188,11 +5238,11 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 					var fedge int32 = blRowEndEdge(boxes, lines, facts, model, brk, tokens, box, room, cursor, own, finside, rsplit)
 					var fcut int32 = blRowEdgeCut(cursor, fedge, room, pageroom, fframe)
 					var fwants0 int32 = blSplitOrCut(cursor, room, pageroom, fframe, fcut) * (1 - blRowMonoMoves(frags, links, facts, model, kidbuf, kmark, count, ebs, frowroom, room, pageroom, fframe, finside, rsplit))
-					var fgo int32 = (1 - fwants0) * ((1 - finside) * ((1 - rsplit) * (1 - rspent)))
+					var fgo int32 = ((1 - fwants0) * (1 - rcarry)) * ((1 - finside) * ((1 - rsplit) * (1 - rspent)))
 					var fwants int32 = fwants0 + blRowFreshWants(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, fgo, box, kmark, count, -1, ebs, 0, frowroom, cursor, room, pageroom, fframe, inner, 1, mode, dir)
 					var fonly int32 = blRowForcedWants(boxes, kids, facts, brk, model, frags, kidbuf, kmark, count, -1, room, pageroom, finside, fwants)
 					var fpass int32 = port.CellsLen(tokens)
-					if (((finside + fwants) + fonly) + rsplit) >= 1 {
+					if (((finside + fwants) + fonly) + (rsplit + rcarry)) >= 1 {
 						var fsave int32 = port.CellsLen(kidbuf)
 						var fj int32 = 0
 						var ftall int32 = 0
@@ -5308,6 +5358,18 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 						if rspent == 1 {
 							ftall = 0
 						}
+						// D1587: a row breaking in its own slack fills the
+						// room while its rest passes it, and is its rest
+						// tall where it ends here.
+						if rcarry == 1 {
+							if (frowroom != lu.LuNone()) && (rleft > frowroom) {
+								ftall = frowroom
+								fstopped = 1
+							} else if fstopped == 0 {
+								ftall = rleft
+							}
+						}
+						rtall = ftall
 						// AND STRETCHED ITEMS FILL THE LINE'S PART HERE.
 						fj = 0
 						for fj < count {
@@ -5593,6 +5655,10 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	if rspent == 1 {
 		content = 0
 	}
+	// D1587: one breaking in its own slack is its part here.
+	if rcarry == 1 {
+		content = rtall
+	}
 	// `wrap-reverse` (D949) STACKS THE LINES FROM THE FOOT: each
 	// item's border box mirrored across the content box.
 	// D1349: a window's own items only, each fragment stacking its
@@ -5649,6 +5715,13 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 			} else {
 				fragment.FrConsumedSet(frags, frag, lu.LuClamp(BmAt(model, box, BmBlockSize())))
 			}
+		}
+	}
+	// D1587: and one breaking in its own slack what it and the
+	// fragments before it took of its height.
+	if rcarry == 1 {
+		if lout != fragment.FrComplete() {
+			fragment.FrConsumedSet(frags, frag, (own-rleft)+rtall)
 		}
 	}
 	if lout == fragment.FrComplete() {
@@ -8859,7 +8932,34 @@ func blGridForcedBand(boxes *port.Cells, kids *port.Cells, facts *port.Cells, br
 	return best
 }
 
-func blGridSplit(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, row int32, inner int32, room int32, inside int32, wantcut int32, fresh int32, slack int32, mode int32, dir int32) int32 {
+func blGridRowReach(tokens *port.Cells, boxes *port.Cells, box int32, inside int32, carry int32) int32 {
+	// D1587: how far into its first row a continuation of grid `box`
+	// resumed inside a row of its own (`inside`, no band carried) comes:
+	// the reach its earlier fragments' cut left in the consumed cell
+	// (below nought, D1539's form), else nought.
+	if inside == 0 {
+		return 0
+	}
+	if carry == 1 {
+		return 0
+	}
+	var gx int32 = BlSizeCarried(tokens, boxes, box)
+	if gx < 0 {
+		return -1 - gx
+	}
+	return 0
+}
+
+func blGridOwnRest(size int32, inside int32, reach int32) int32 {
+	// D1587: the size a split row asks to break in its own slack:
+	// nought on a continuation that carried no reach into it.
+	if (inside == 1) && (reach <= 0) {
+		return 0
+	}
+	return size
+}
+
+func blGridSplit(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, row int32, inner int32, room int32, inside int32, wantcut int32, fresh int32, slack int32, rowsize int32, mode int32, dir int32) int32 {
 	// Lay `row`'s items out against `room` (`bl-row-item`) to size the
 	// row, and drop them: the window lays them out again, pure, so
 	// identically (D999's reason). The row sizes in `cands` are set
@@ -8941,6 +9041,15 @@ func blGridSplit(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 	if (gslice == 1) && ((gstop == 1) || (wantcut == 1)) {
 		gstop = 1
 	}
+	// D1587: a row whose own height (`rowsize`, nought where not asked)
+	// passes the room and outlasts its items breaks in that slack, every
+	// item fitting or breaking legally (css-break-3 4.4, as D1581's
+	// table row): it fills the room, its rest carried by the caller.
+	if (gstop == 0) && (gbad == 0) {
+		if (room != lu.LuNone()) && ((rowsize > room) && (rowsize > gtall)) {
+			gstop = 1
+		}
+	}
 	if fresh == 1 {
 		if (gbad == 1) || (gstop == 0) {
 			return -1
@@ -8998,10 +9107,9 @@ func blGridFresh(facts *port.Cells, model *port.Cells, brk *port.Cells, box int3
 	// D1574: whether a grid row `need` tall that nothing else splits
 	// (`already`) is tried as a row a fresh page holds that passes the
 	// room (`bl-split-fresh`), the grid letting a page break inside it.
+	// D1587: a definite grid's too, its cut row's rest carried
+	// (`bl-grid-row-reach`) where it sized the row again.
 	if already > 0 {
-		return 0
-	}
-	if blGridPlain(facts, model, box) == 0 {
 		return 0
 	}
 	if BlSplitFresh(need, room, pageroom, frame) == 0 {
@@ -9027,7 +9135,6 @@ func blGridBandBreaks(frags *port.Cells, links *port.Cells, results *port.Cells,
 	var gn int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
 	var offs *port.Cells = port.NewCells()
 	var tok int32 = 1
-	var tbroke int32 = 0
 	var tc int32 = 0
 	var tr int32 = from
 	var tk int32 = 0
@@ -9050,9 +9157,6 @@ func blGridBandBreaks(frags *port.Cells, links *port.Cells, results *port.Cells,
 				if tv == 0 {
 					tok = 0
 				}
-				if tv == 2 {
-					tbroke = 1
-				}
 			}
 		}
 		tk += 1
@@ -9069,7 +9173,11 @@ func blGridBandBreaks(frags *port.Cells, links *port.Cells, results *port.Cells,
 		tc += 1
 	}
 	port.CellsDrop(kidbuf, tcbase)
-	return tok * tbroke
+	// D1587 (B25 leftovers (43) (b), gbandrows): NONE NEED BREAK -- where
+	// every item fits, the band breaks in its rows' own slack, the room
+	// ending inside a row taller than what is placed in it (a length
+	// track): it moved whole (local headless Chrome breaks it).
+	return tok
 }
 
 func blGridBandFresh(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, inner int32, from int32, bend int32, need int32, room int32, pageroom int32, rowroom int32, rgap int32, carry int32, mode int32, dir int32) int32 {
@@ -9078,6 +9186,12 @@ func blGridBandFresh(frags *port.Cells, links *port.Cells, results *port.Cells, 
 	// item continues, is split here: its items break inside `rowroom`
 	// (`bl-grid-band-breaks`).
 	if carry == 1 {
+		return 0
+	}
+	// D1587: a band only where the grid's height is its rows' (D1574's
+	// rule, `bl-grid-fresh` no longer asks it): its continuation shows
+	// the band's unfragmented rows (D1539).
+	if blGridPlain(facts, model, box) == 0 {
 		return 0
 	}
 	if BlSplitWants(need, room, pageroom, room-rowroom) == 1 {
@@ -10180,21 +10294,41 @@ func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	// laid out from its items' tokens (`bl-grid-split`). If an item
 	// stopped the row fills the room and ends the fragment; else it is
 	// as tall as its tallest item and rows follow.
+	// D1587 (B25 leftovers (43) (b)): A ROW WHOSE OWN HEIGHT -- a track's
+	// length, or what a definite grid's height stretches it to --
+	// outlasts its items breaks in that slack too (`bl-grid-split`'s
+	// `rowsize`), and a row cut at the room carries how far into it the
+	// cut came in the grid fragment's consumed cell (`gbandx`, D1539's
+	// band reach), so its continuation holds the REST of its height:
+	// a 300px grid no page holds printed 20 + 100px, its row sized to
+	// its tallest item where nothing stopped and sized whole again on
+	// the next page (ghx: local headless Chrome 80 + 200 + 20).
 	if (room != lu.LuNone()) || (ginside == 1) {
 		if r0 < nrows {
 			var growroom int32 = blRowRoom(model, brk, box, room, ebs)
 			var gframe int32 = room - growroom
+			var greach0 int32 = blGridRowReach(tokens, boxes, box, ginside, gcarry)
+			if greach0 > 0 {
+				port.CellsSet(cands, r0, lu.LuMax(0, port.CellsAt(cands, r0)-greach0))
+			}
 			if blGridSingle(kidbuf, kmark, count, frags, model, box, r0) == 1 {
 				var gw0 int32 = BlSplitWants(port.CellsAt(cands, r0), room, pageroom, gframe)
 				var gplain int32 = blGridPlain(facts, model, box)
 				var gfresh int32 = blGridFresh(facts, model, brk, box, port.CellsAt(cands, r0), room, pageroom, gframe, ginside+gw0)
 				if ((ginside + gw0) + gfresh) >= 1 {
 					if (growroom == lu.LuNone()) || (growroom > 0) {
-						var gans int32 = blGridSplit(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, r0, inner, growroom, ginside, blGridWantcut(ginside, r0, nrows), gfresh, gplain, mode, dir)
+						var grow0 int32 = port.CellsAt(cands, r0)
+						var gown0 int32 = blGridOwnRest(grow0, ginside, greach0)
+						var gans int32 = blGridSplit(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, r0, inner, growroom, ginside, blGridWantcut(ginside, r0, nrows), gfresh, gplain, gown0, mode, dir)
 						if gans >= 0 {
 							gstopped = gans % 2
 							if gstopped == 1 {
 								port.CellsSet(cands, r0, growroom)
+								if growroom != lu.LuNone() {
+									gbandx = growroom + greach0
+								}
+							} else if greach0 > 0 {
+								port.CellsSet(cands, r0, lu.LuMax(grow0, gans/2))
 							} else {
 								port.CellsSet(cands, r0, gans/2)
 							}
@@ -10289,7 +10423,7 @@ func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 					gfq += 1
 				}
 				if (rowroom - gfoff) > 0 {
-					var gfans int32 = blGridSplit(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, gfr, inner, rowroom-gfoff, 0, blGridWantcut(0, gfr, nrows), 0, 0, mode, dir)
+					var gfans int32 = blGridSplit(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, gfr, inner, rowroom-gfoff, 0, blGridWantcut(0, gfr, nrows), 0, 0, 0, mode, dir)
 					gstopped = gfans % 2
 					if gstopped == 1 {
 						port.CellsSet(cands, gfr, rowroom-gfoff)
@@ -10304,7 +10438,9 @@ func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 		// B1 (D1296): AND A ROW NO PAGE HOLDS STARTS HERE, below
 		// the rows that fit, rather than leaving the rest of the
 		// page empty -- where nothing forced the break before it.
-		if gsplit < 0 {
+		// D1587: below a first row this continuation finished too
+		// (gh2rows: the row after it moved whole, Chrome breaks it).
+		if (gsplit < 0) || ((gsplit == r0) && ((ginside == 1) && (gstopped == 0))) {
 			if stop == natural {
 				if stop > r0 {
 					if stop < nrows {
@@ -10342,11 +10478,12 @@ func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 								var gforced2 int32 = blGridRowForced(model, brk, frags, kidbuf, kmark, count, box, stop)
 								var gfresh2 int32 = blGridFresh(facts, model, brk, box, port.CellsAt(cands, stop), room-goff, pageroom, room-rowroom, gw2+gforced2)
 								if ((gw2 + gfresh2) >= 1) && ((rowroom - goff) > 0) {
-									var gans2 int32 = blGridSplit(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, stop, inner, rowroom-goff, 0, blGridWantcut(0, stop, nrows), gfresh2, gplain2, mode, dir)
+									var gans2 int32 = blGridSplit(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, stop, inner, rowroom-goff, 0, blGridWantcut(0, stop, nrows), gfresh2, gplain2, port.CellsAt(cands, stop), mode, dir)
 									if gans2 >= 0 {
 										gstopped = gans2 % 2
 										if gstopped == 1 {
 											port.CellsSet(cands, stop, rowroom-goff)
+											gbandx = rowroom - goff
 										} else {
 											port.CellsSet(cands, stop, gans2/2)
 										}
@@ -10378,7 +10515,7 @@ func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 				if gleft > 0 {
 					if BlGridLineOk(kidbuf, sbase, count, glast) == 1 {
 						if blGridEndRow(boxes, brk, lines, heights, tokens, facts, model, frags, kidbuf, kmark, count, box, glast, gleft) == 1 {
-							var gins int32 = blGridSplit(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, glast, inner, gleft, gin2, 0, 0, 0, mode, dir)
+							var gins int32 = blGridSplit(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, glast, inner, gleft, gin2, 0, 0, 0, 0, mode, dir)
 							if (gins % 2) == 1 {
 								port.CellsSet(cands, glast, gleft)
 								gstopped = 1
@@ -10556,6 +10693,13 @@ func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 								wsplit = 1
 							}
 						}
+						// D1587: a continuation's first row resumes its
+						// items whichever row the window then splits.
+						if ginside == 1 {
+							if wrow == r0 {
+								wsplit = 1
+							}
+						}
 						// D1527: every item of a grid cut inside its
 						// items' overflow.
 						if gocut == 1 {
@@ -10728,7 +10872,10 @@ func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 			oq += 1
 		}
 	}
-	if r0 == 0 {
+	// D1587: not a continuation inside its first row (`ginside`),
+	// which holds that row's rest: the height was the first
+	// fragment's to consume (ghx's last 20px were 300px again).
+	if (r0 == 0) && (ginside == 0) {
 		if out == fragment.FrComplete() {
 			if adjoin.AfAt(facts, box, adjoin.AfHeightAuto()) == 0 {
 				if sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0 {
@@ -10761,7 +10908,7 @@ func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	// (D1257, CD20; CSS 2.1 10.7, css-grid-2 12.8's stretch has filled
 	// it): the grid container is a block-level box like any other,
 	// and its own height was its rows' alone.
-	if r0 == 0 {
+	if (r0 == 0) && (ginside == 0) {
 		if out == fragment.FrComplete() {
 			if (adjoin.AfAt(facts, box, adjoin.AfHeightAuto()) == 1) || (sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 1) {
 				// D1439: an empty box's when SIZE-CONTAINED (css-contain-2
@@ -11224,6 +11371,11 @@ func blRowBreaks(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 		tc += 1
 	}
 	port.CellsDrop(kidbuf, tcbase)
+	// D1587: `slack` 2 is a row whose own height breaks in its slack:
+	// it breaks there where every item fits or breaks, none needed.
+	if slack == 2 {
+		return tok
+	}
 	return tok * tbroke
 }
 
