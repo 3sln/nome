@@ -751,12 +751,15 @@
   (comment "policy, or center when that policy is justify (Text3 6.4.3).")
   (let [^:mut ^I32 a (pa-line-align text out i align)
         ^I32 stretched (pa-line-target text buf out i align avail indent a)]
-    ;; Preserve start overflow for justified lines and the new last controls.
-    ;; Existing legacy main-only physical alignment remains its own policy.
+    (comment "A LINE TOO LONG FOR ITS BOX IS START-ALIGNED (css-text-3 7.1,")
+    (comment "D1614): `any content that doesn't fit overflows the line box's")
+    (comment "end edge` -- under every alignment, not only `justify` and the")
+    (comment "`text-align-last` controls (D1178's test). A long word in a")
+    (comment "narrow right-aligned or centred box ran off its start edge and,")
+    (comment "at a page's edge, was cut off.")
     (let [^:mut ^I32 room avail]
       (if (== i 0) (set room (- room indent)))
-      (if (or (== a (ln-justify)) (> (rem (quot align 4) 8) 0))
-        (if (> (ln-line-width out i) room) (set a (ln-start)))))
+      (if (> (ln-line-width out i) room) (set a (ln-start))))
     (if (and (== a (ln-justify)) (== stretched -1))
       (let [^I32 main (pa-align-main align) ^I32 last-code (rem (quot align 4) 8) ^:mut ^I32 last (ln-align-auto)]
         (if (> last-code 0) (set last (- last-code 1)))

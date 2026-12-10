@@ -869,14 +869,18 @@ func PaLineOffset(text *port.Cells, buf *port.Cells, out *port.Cells, i int32, a
 	// policy, or center when that policy is justify (Text3 6.4.3).
 	var a int32 = PaLineAlign(text, out, i, align)
 	var stretched int32 = paLineTarget(text, buf, out, i, align, avail, indent, a)
+	// A LINE TOO LONG FOR ITS BOX IS START-ALIGNED (css-text-3 7.1,
+	// D1614): `any content that doesn't fit overflows the line box's
+	// end edge` -- under every alignment, not only `justify` and the
+	// `text-align-last` controls (D1178's test). A long word in a
+	// narrow right-aligned or centred box ran off its start edge and,
+	// at a page's edge, was cut off.
 	var room int32 = avail
 	if i == 0 {
 		room -= indent
 	}
-	if (a == lines.LnJustify()) || (((align / 4) % 8) > 0) {
-		if lines.LnLineWidth(out, i) > room {
-			a = lines.LnStart()
-		}
+	if lines.LnLineWidth(out, i) > room {
+		a = lines.LnStart()
 	}
 	if (a == lines.LnJustify()) && (stretched == -1) {
 		var main int32 = PaAlignMain(align)

@@ -1,0 +1,36 @@
+test/background/css-images-3.html: pages 41->41; text differs [1, 11, 12, 24]; layout text differs [1, 11, 12, 24]; raster differs none
+test/bookmark/css-gcpm-3.html: pages 27->27; text differs [1, 9, 12, 15]; layout text differs [1, 9, 12, 15]; raster differs none
+test/breaks/css-break-3.html: pages 29->29; text differs [1, 4, 9, 11, 12]; layout text differs [1, 4, 9, 11, 12]; raster differs none
+test/clip/css-masking-1.html: pages 62->62; text differs [1, 14]; layout text differs [1, 14]; raster differs none
+test/clip/filter-effects-1.html: pages 146->146; text differs [1, 15, 25, 39, 85]; layout text differs [1, 15, 25, 39, 85]; raster differs none
+test/counters/css-counter-styles-3.html: pages 52->52; text differs [1, 7, 8, 9, 10, 11, 19, 36]; layout text differs [1, 7, 8, 9, 10, 11, 19, 36]; raster differs none
+test/counters/css-lists-3.html: pages 37->37; text differs [1, 8, 9, 15, 16]; layout text differs [1, 8, 9, 15, 16]; raster differs none
+test/flex/css-flexbox-1.html: pages 119->119; text differs none; layout text differs none; raster differs none
+test/pagebox/css-page-3.html: pages 50->50; text differs [1, 5, 6, 16, 19, 28, 29, 30, 31, 32, 40]; layout text differs [1, 5, 6, 16, 19, 28, 29, 30, 31, 32, 40]; raster differs none
+test/paint/css-contain-2.html: pages 35->35; text differs [1, 5, 11, 14, 15]; layout text differs [1, 5, 11, 14, 15]; raster differs none
+test/paint/css-contain-3.html: pages 30->30; text differs [4, 10]; layout text differs [4, 10]; raster differs none
+test/paint/css-will-change-1.html: pages 13->13; text differs [7]; layout text differs [7]; raster differs none
+test/running/css-gcpm-3.html: pages 27->27; text differs [1, 9, 12, 15]; layout text differs [1, 9, 12, 15]; raster differs none
+test/transform/css-transforms-1.html: pages 44->44; text differs [5, 12]; layout text differs [5, 12]; raster differs none
+test/transform/css-transforms-2.html: pages 46->46; text differs [1, 22, 23, 24]; layout text differs [1, 22, 23, 24]; raster differs none
+test/wpt/css/css-contain/contain-paint-002.html: pages 1->1; text differs [1]; layout text differs [1]; raster differs [1]
+test/wpt/css/css-contain/contain-paint-005.html: pages 1->1; text differs [1]; layout text differs [1]; raster differs [1]
+test/wpt/css/css-contain/contain-paint-006.html: pages 1->1; text differs [1]; layout text differs [1]; raster differs [1]
+test/background/css-images-3.html: words other than # differ on [1]; link rects 1282->1282, 10 moved
+test/bookmark/css-gcpm-3.html: words other than # differ on [1]; link rects 542->542, 14 moved
+test/breaks/css-break-3.html: words other than # differ on [12]; link rects 1024->1024, 9 moved
+test/clip/css-masking-1.html: words other than # differ on no page; link rects 3012->3012, 3 moved
+test/clip/filter-effects-1.html: words other than # differ on no page; link rects 8389->8389, 6 moved
+test/counters/css-counter-styles-3.html: words other than # differ on [10]; link rects 1868->1868, 12 moved
+test/counters/css-lists-3.html: words other than # differ on no page; link rects 1243->1243, 8 moved
+test/flex/css-flexbox-1.html: words other than # differ on no page; link rects 8148->8148, 1 moved
+test/pagebox/css-page-3.html: words other than # differ on no page; link rects 1606->1606, 32 moved
+test/paint/css-contain-2.html: words other than # differ on no page; link rects 1021->1020, 707 moved
+test/paint/css-contain-3.html: words other than # differ on no page; link rects 1014->1014, 2 moved
+test/paint/css-will-change-1.html: words other than # differ on no page; link rects 259->259, 1 moved
+test/running/css-gcpm-3.html: words other than # differ on [1]; link rects 542->542, 14 moved
+test/transform/css-transforms-1.html: words other than # differ on no page; link rects 1031->1031, 7 moved
+test/transform/css-transforms-2.html: words other than # differ on no page; link rects 1271->1271, 11 moved
+test/wpt/css/css-contain/contain-paint-002.html: words other than # differ on [1]; link rects 0->0, 0 moved
+test/wpt/css/css-contain/contain-paint-005.html: words other than # differ on [1]; link rects 0->0, 0 moved
+test/wpt/css/css-contain/contain-paint-006.html: words other than # differ on [1]; link rects 0->0, 0 moved

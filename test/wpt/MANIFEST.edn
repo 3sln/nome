@@ -643,22 +643,16 @@
    :expect "pass"}
   {:test "css/css-contain/contain-paint-002.html",
    :suite "css-contain",
-   :expect "fail",
-   :reason
-   "absolutely positioned generated content inside an inline (D1436): the ::after's static position and the paragraph's lines differ from the reference before and after D1436 (2,112 pixels both times); the test's containment assertion itself holds (the inline is not a containment box)."}
+   :expect "pass"}
   {:test "css/css-contain/contain-paint-004.html",
    :suite "css-contain",
    :expect "pass"}
   {:test "css/css-contain/contain-paint-005.html",
    :suite "css-contain",
-   :expect "fail",
-   :reason
-   "absolutely positioned generated content inside an inline (D1436): the ::after's static position and the paragraph's lines differ from the reference before and after D1436 (2,112 pixels both times); the test's containment assertion itself holds (the inline is not a containment box)."}
+   :expect "pass"}
   {:test "css/css-contain/contain-paint-006.html",
    :suite "css-contain",
-   :expect "fail",
-   :reason
-   "absolutely positioned generated content inside an inline (D1436): the ::after's static position and the paragraph's lines differ from the reference before and after D1436 (2,112 pixels both times); the test's containment assertion itself holds (the inline is not a containment box)."}
+   :expect "pass"}
   {:test "css/css-contain/contain-paint-007.html",
    :suite "css-contain",
    :expect "pass"}

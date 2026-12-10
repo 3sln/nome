@@ -1,0 +1,12 @@
+D1614/D1615 mutants (mutate.py), each baked into the tree and run as a remote `engine` snapshot.
+The unmutated snapshot failed 3 rows (two D989 rows whose 10.67px "X" overflows a 10px rtl span and is now start-aligned,
+and D1615's off-page row, whose fill is drawn left of the page); all three were then re-derived (engine.go comments).
+Every mutant failed more rows than that baseline:
+
+m1-overflow-only-justify  (D1178's guard restored)            engine 6730 of 6739 -- 9 failing (6 beyond the baseline)   RED
+m2-no-climb               (inline parent kept)                 engine 6728 of 6739 -- 11 failing (8 beyond)               RED
+m3-climb-past-cb          (a positioned inline climbed past)   engine 6735 of 6739 -- 4 failing (1 beyond: the relative inline control)  RED
+m4-drawn-horizontal-only  (D1606's horizontal-only test back)  engine 6733 of 6739 -- 6 failing (3 beyond)                RED
+m5-no-frame-y             (the frame's page y left out)        engine 6734 of 6739 -- 5 failing (2 beyond)                RED
+m6-lr-from-right          (vertical-lr measured from the right) engine 6735 of 6739 -- 4 failing (1 beyond)               RED
+(m3 and m5's first versions dropped the only use of a local and did not compile; rewritten to keep it used.)

@@ -1516,7 +1516,11 @@ This stage owns:
   a float's band and a justified line's stretch, in visual order, from the
   content box's start edge (`tp-abs-anchors-drawn`); past the line's drawn
   end, at that end. Horizontal paragraphs only (a vertical one's static
-  advance is read on the x axis, B25 leftovers (58)).
+  advance is read on the x axis, B25 leftovers (58)). **A box inside an inline
+  element is read in the block whose line it is on (D1615):** an inline has no
+  fragment, so its static position is taken in the nearest ancestor that has
+  one (`rd-static-parent`), unless a positioned inline on the way is its
+  containing block.
   The Chinese/Japanese writing system is the CJK region `lang` names (D1360's
   rule: `ja`, and Chinese however tagged, `zh`, `cmn`, `yue`), not Korean.
   `keep-all`'s letter units include Hangul (UAX #14's H2, H3, JL, JV, JT), so
@@ -4610,7 +4614,10 @@ inline boundaries use their nearest common ancestor. Grapheme and shaped
 cluster boundaries preserve combining units, required/explicit ligatures and
 cursive connections. Glyphs, decorations and links share integer remainder
 allocation. Unexpandable justify uses the last-line policy, then center when
-that policy is justify. Optional computed slots retain the dense text stride;
+that policy is justify. A line too long for its box is start-aligned under
+every alignment (D1614, css-text-3 7.1: its overflow is past the end edge), so
+a long word in a narrow right-aligned or centred box no longer runs off its
+start edge. Optional computed slots retain the dense text stride;
 post-shape layout flags preserve visibility and break-safety APIs. Browser
 observations and explicit differences are in
 [the alignment research](docs/research/css-text-alignment.md).

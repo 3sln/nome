@@ -1818,9 +1818,10 @@ internal static class Textpass {
         // from the content box's start edge (its right edge in `rtl`). A
         // placeholder past its line's drawn end (after a space that hangs,
         // D1605) sits at that end. A float's anchor is untouched: its
-        // advance is what `bl-inline-floats` fits against. Horizontal
-        // paragraphs only: a vertical line's advance is read on the x axis
-        // (B25 leftovers (58)), where an offset would move it further.
+        // advance is what `bl-inline-floats` fits against. EVERY WRITING
+        // MODE (D1615): the walk is logical, and `rd-statics` now carries a
+        // vertical frame's offsets onto a horizontal page's axes (B25
+        // leftovers (58): D1606 ran it in horizontal paragraphs only).
         Port.Cells vis = Port.NewCells();
         Port.Cells glevels = Port.NewCells();
         Port.Cells ext = Port.NewCells();
@@ -3553,9 +3554,7 @@ internal static class Textpass {
         int y0 = Blocklayout.BmAt(model, b, Blocklayout.BmEdgesBlockStart());
         int arow0 = Port.CellsLen(atomics);
         Para.PaPlaceAtomicsV(cps, buf, @out, owner, lmetrics, boxes, model, b, x0, y0, align, prtl, avail, indent, bstart, bavail, cum, levels, Port.NewCells(), Port.NewCells(), lbs, Port.NewCells(), atomics);
-        if (Usedtext.UtWritingMode(t, rows, el) == Wm.WmHorizontalTb()) {
-            TpAbsAnchorsDrawn(facts, model, cps, buf, @out, owner, levels, x0, align, prtl, avail, indent, bstart, bavail);
-        }
+        TpAbsAnchorsDrawn(facts, model, cps, buf, @out, owner, levels, x0, align, prtl, avail, indent, bstart, bavail);
         if ((Port.CellsLen(orient) > 0) && (Usedtext.UtWritingMode(t, rows, el) == Wm.WmVerticalLr())) {
             TpMirrorAtomicsLr(@out, owner, lmetrics, model, b, y0, count, cum, lbs, arow0, atomics);
         }

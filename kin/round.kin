@@ -6777,6 +6777,30 @@
     (return (bm-at model (fr-at frags fp (ff-box)) (bm-edges-block-start))))
   (return (rd-static-edge frags links model lines heights fp box)))
 
+(defn ^I32 rd-static-parent [^Cells frags ^Cells model ^Cells parents
+                             ^Cells posn ^I32 box]
+  (comment "The box whose fragment `box`'s static position is read in: its")
+  (comment "parent, or -- for a box its paragraph anchored on a line")
+  (comment "(`bm-anchor-line`) -- the nearest ancestor with a fragment, the")
+  (comment "block container whose lines it is on. D1615 (B25 leftovers (57)):")
+  (comment "an inline element has no fragment, so an abspos box inside one")
+  (comment "(`X<b><span abs>`, padded or not) kept the row's default and sat")
+  (comment "at the containing block's edge (x 0, Chrome 20, or 30 past a 10px")
+  (comment "padding). The anchor's advance already holds the inline's edges.")
+  (comment "A POSITIONED INLINE ON THE WAY UP is the containing block, whose")
+  (comment "own path places the box: the parent is kept there.")
+  (let [^I32 n (cells-len parents) ^:mut ^I32 own -1]
+    (if (< box n) (set own (cells-at parents box)))
+    (if (< (bm-at model box (bm-anchor-line)) 0) (return own))
+    (let [^I32 cb (po-container parents posn box)
+          ^:mut ^I32 p own ^:mut ^I32 steps 0]
+      (while (and (and (>= p 0) (< p n)) (< steps n))
+        (do (if (>= (fr-first-of frags p) 0) (return p))
+            (if (== p cb) (return own))
+            (set p (cells-at parents p))
+            (set steps (+ steps 1))))
+      (return own))))
+
 (defn ^:pub ^I32 rd-statics [^Cells frags ^Cells links ^Cells boxes
                              ^Cells kids ^Cells model ^Cells posn
                              ^Cells lines ^Cells heights ^Cells facts
@@ -6800,9 +6824,7 @@
         ^:mut ^I32 filled 0]
     (while (< i n)
       (do (let [^I32 box (rd-fx-at rows i (rd-fx-box))
-                ^:mut ^I32 parent -1]
-            (if (< box (cells-len parents))
-              (set parent (cells-at parents box)))
+                ^I32 parent (rd-static-parent frags model parents posn box)]
             (if (>= parent 0)
               (let [^I32 fp (fr-first-of frags parent)]
                 (if (>= fp 0)
@@ -6921,6 +6943,40 @@
                                                   (bm-at model cb (bm-border-inline-end)))
                                                si))
                                     (set hd (+ hd 2))))))))
+                      (comment "D1615 (B25 leftovers (19), its common form): A VERTICAL")
+                      (comment "FRAME WHOSE BOX'S CONTAINING BLOCK IS THE INITIAL ONE, on a")
+                      (comment "horizontal page. Its offsets are the frame's, which the")
+                      (comment "ladder read on the page's axes: `X<span abs>` in a")
+                      (comment "`vertical-rl` block put the box 20px right of its line, not")
+                      (comment "20px down. Read in the frame and carried to the page by")
+                      (comment "the frame's own place: its inline offset is the page's")
+                      (comment "block one; its block offset, from the frame's right edge")
+                      (comment "(`vertical-rl`, measured from the page's right edge, `rtl`)")
+                      (comment "or its left (`vertical-lr`), the page's inline one. An")
+                      (comment "`rtl` frame, a containing block between the frame and the")
+                      (comment "page, and a vertical page stay as they were.")
+                      (if (and (and (< cb 0) (>= fr 0)) (== turned 0))
+                        (let [^I32 vfm (bm-ortho-mode model fr)]
+                          (if (and (and (== (wm-vertical mode) 0) (!= (wm-vertical vfm) 0))
+                                   (== (af-at facts parent (af-dir)) (wm-ltr)))
+                            (let [^I32 frf (fr-first-of frags fr)]
+                              (if (>= frf 0)
+                                (let [^I32 fib (+ (rd-static-in frags links model lines heights fp box 0)
+                                                  (rd-carry frags links fp frf 0))
+                                      ^I32 fbb (+ (rd-static-edge-sole frags links model lines heights fp box sole)
+                                                  (rd-carry frags links fp frf 1))
+                                      ^I32 fx (rd-carry frags links frf -1 0)
+                                      ^I32 fy (rd-carry frags links frf -1 1)
+                                      ^I32 fw (gm-width (fr-at frags frf (ff-inline-size))
+                                                        (fr-at frags frf (ff-block-size))
+                                                        (fr-at frags frf (ff-mode)))
+                                      ^I32 pw (rd-frame-inline frags links frf -1)]
+                                  (set hb (+ fy fib))
+                                  (set turned 1)
+                                  (if (== (wm-physical (lg-block-start) vfm (wm-ltr))
+                                          (wm-physical (lg-inline-start) mode (wm-ltr)))
+                                    (do (set hi (+ fx fbb)) (set hd (wm-ltr)))
+                                    (do (set hi (+ (- pw (+ fx fw)) fbb)) (set hd (wm-rtl))))))))))
                       (comment "D1557: a sole item's alignment, on the frame's own")
                       (comment "axes only (a turned frame keeps its start).")
                       (if (== turned 0)
@@ -8210,9 +8266,7 @@
         ^:mut ^I32 i 0]
     (while (< i n)
       (do (let [^I32 box (rd-fx-at rows i (rd-fx-box))
-                ^:mut ^I32 parent -1]
-            (if (< box (cells-len parents))
-              (set parent (cells-at parents box)))
+                ^I32 parent (rd-static-parent frags model parents posn box)]
             (comment "D1557: a flex or grid container's child is its sole item,")
             (comment "in the first fragment (`rd-statics`).")
             (if (and (>= parent 0) (== (rd-sole boxes parent) 0))

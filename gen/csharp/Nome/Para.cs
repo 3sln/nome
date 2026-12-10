@@ -793,14 +793,18 @@ internal static class Para {
         // policy, or center when that policy is justify (Text3 6.4.3).
         int a = PaLineAlign(text, @out, i, align);
         int stretched = PaLineTarget(text, buf, @out, i, align, avail, indent, a);
+        // A LINE TOO LONG FOR ITS BOX IS START-ALIGNED (css-text-3 7.1,
+        // D1614): `any content that doesn't fit overflows the line box's
+        // end edge` -- under every alignment, not only `justify` and the
+        // `text-align-last` controls (D1178's test). A long word in a
+        // narrow right-aligned or centred box ran off its start edge and,
+        // at a page's edge, was cut off.
         int room = avail;
         if (i == 0) {
             room -= indent;
         }
-        if ((a == Lines.LnJustify()) || (((align / 4) % 8) > 0)) {
-            if (Lines.LnLineWidth(@out, i) > room) {
-                a = Lines.LnStart();
-            }
+        if (Lines.LnLineWidth(@out, i) > room) {
+            a = Lines.LnStart();
         }
         if ((a == Lines.LnJustify()) && (stretched == -1)) {
             int main = PaAlignMain(align);

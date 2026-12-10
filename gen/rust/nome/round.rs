@@ -6824,6 +6824,40 @@ pub(crate) fn rd_static_edge_sole(frags: &mut crate::port::Cells, links: &mut cr
     }
     return rd_static_edge(frags, links, model, lines, heights, fp, r#box);
 }
+pub(crate) fn rd_static_parent(frags: &mut crate::port::Cells, model: &mut crate::port::Cells, parents: &mut crate::port::Cells, posn: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // The box whose fragment `box`'s static position is read in: its
+    // parent, or -- for a box its paragraph anchored on a line
+    // (`bm-anchor-line`) -- the nearest ancestor with a fragment, the
+    // block container whose lines it is on. D1615 (B25 leftovers (57)):
+    // an inline element has no fragment, so an abspos box inside one
+    // (`X<b><span abs>`, padded or not) kept the row's default and sat
+    // at the containing block's edge (x 0, Chrome 20, or 30 past a 10px
+    // padding). The anchor's advance already holds the inline's edges.
+    // A POSITIONED INLINE ON THE WAY UP is the containing block, whose
+    // own path places the box: the parent is kept there.
+    let n: i32 = crate::port::cells_len(parents);
+    let mut own: i32 = -1;
+    if r#box < n {
+        own = crate::port::cells_at(parents, r#box);
+    }
+    if bm_at(model, r#box, bm_anchor_line()) < 0 {
+        return own;
+    }
+    let cb: i32 = po_container(parents, posn, r#box);
+    let mut p: i32 = own;
+    let mut steps: i32 = 0;
+    while ((p >= 0) && (p < n)) && (steps < n) {
+        if fr_first_of(frags, p) >= 0 {
+            return p;
+        }
+        if p == cb {
+            return own;
+        }
+        p = crate::port::cells_at(parents, p);
+        steps += 1;
+    }
+    return own;
+}
 pub fn rd_statics(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, model: &mut crate::port::Cells, posn: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut parents: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, contained: i32, mode: i32) -> i32 {
     // Fill `rd-fx-inline-hypo` and `rd-fx-block-hypo` in every row of
     // `rows`: against the nearest positioned ancestor's padding box when
@@ -6843,10 +6877,7 @@ pub fn rd_statics(frags: &mut crate::port::Cells, links: &mut crate::port::Cells
     let mut filled: i32 = 0;
     while i < n {
         let r#box: i32 = rd_fx_at(rows, i, rd_fx_box());
-        let mut parent: i32 = -1;
-        if r#box < crate::port::cells_len(parents) {
-            parent = crate::port::cells_at(parents, r#box);
-        }
+        let parent: i32 = rd_static_parent(frags, model, parents, posn, r#box);
         if parent >= 0 {
             let fp: i32 = fr_first_of(frags, parent);
             if fp >= 0 {
@@ -6957,6 +6988,41 @@ pub fn rd_statics(frags: &mut crate::port::Cells, links: &mut crate::port::Cells
                             }
                             hb = ((ext - bm_at(model, cb, bm_border_inline_start())) - bm_at(model, cb, bm_border_inline_end())) - si;
                             hd += 2;
+                        }
+                    }
+                }
+                // D1615 (B25 leftovers (19), its common form): A VERTICAL
+                // FRAME WHOSE BOX'S CONTAINING BLOCK IS THE INITIAL ONE, on a
+                // horizontal page. Its offsets are the frame's, which the
+                // ladder read on the page's axes: `X<span abs>` in a
+                // `vertical-rl` block put the box 20px right of its line, not
+                // 20px down. Read in the frame and carried to the page by
+                // the frame's own place: its inline offset is the page's
+                // block one; its block offset, from the frame's right edge
+                // (`vertical-rl`, measured from the page's right edge, `rtl`)
+                // or its left (`vertical-lr`), the page's inline one. An
+                // `rtl` frame, a containing block between the frame and the
+                // page, and a vertical page stay as they were.
+                if ((cb < 0) && (fr >= 0)) && (turned == 0) {
+                    let vfm: i32 = bm_ortho_mode(model, fr);
+                    if ((wm_vertical(mode) == 0) && (wm_vertical(vfm) != 0)) && (af_at(facts, parent, af_dir()) == wm_ltr()) {
+                        let frf: i32 = fr_first_of(frags, fr);
+                        if frf >= 0 {
+                            let fib: i32 = rd_static_in(frags, links, model, lines, heights, fp, r#box, 0) + rd_carry(frags, links, fp, frf, 0);
+                            let fbb: i32 = rd_static_edge_sole(frags, links, model, lines, heights, fp, r#box, sole) + rd_carry(frags, links, fp, frf, 1);
+                            let fx: i32 = rd_carry(frags, links, frf, -1, 0);
+                            let fy: i32 = rd_carry(frags, links, frf, -1, 1);
+                            let fw: i32 = gm_width(fr_at(frags, frf, ff_inline_size()), fr_at(frags, frf, ff_block_size()), fr_at(frags, frf, ff_mode()));
+                            let pw: i32 = rd_frame_inline(frags, links, frf, -1);
+                            hb = fy + fib;
+                            turned = 1;
+                            if wm_physical(lg_block_start(), vfm, wm_ltr()) == wm_physical(lg_inline_start(), mode, wm_ltr()) {
+                                hi = fx + fbb;
+                                hd = wm_ltr();
+                            } else {
+                                hi = (pw - (fx + fw)) + fbb;
+                                hd = wm_rtl();
+                            }
                         }
                     }
                 }
@@ -8118,10 +8184,7 @@ pub fn rd_statics_later(frags: &mut crate::port::Cells, links: &mut crate::port:
     let mut i: i32 = 0;
     while i < n {
         let r#box: i32 = rd_fx_at(rows, i, rd_fx_box());
-        let mut parent: i32 = -1;
-        if r#box < crate::port::cells_len(parents) {
-            parent = crate::port::cells_at(parents, r#box);
-        }
+        let parent: i32 = rd_static_parent(frags, model, parents, posn, r#box);
         // D1557: a flex or grid container's child is its sole item,
         // in the first fragment (`rd-statics`).
         if (parent >= 0) && (rd_sole(boxes, parent) == 0) {

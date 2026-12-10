@@ -1778,9 +1778,10 @@
   (comment "from the content box's start edge (its right edge in `rtl`). A")
   (comment "placeholder past its line's drawn end (after a space that hangs,")
   (comment "D1605) sits at that end. A float's anchor is untouched: its")
-  (comment "advance is what `bl-inline-floats` fits against. Horizontal")
-  (comment "paragraphs only: a vertical line's advance is read on the x axis")
-  (comment "(B25 leftovers (58)), where an offset would move it further.")
+  (comment "advance is what `bl-inline-floats` fits against. EVERY WRITING")
+  (comment "MODE (D1615): the walk is logical, and `rd-statics` now carries a")
+  (comment "vertical frame's offsets onto a horizontal page's axes (B25")
+  (comment "leftovers (58): D1606 ran it in horizontal paragraphs only).")
   (let [^Cells vis (new-cells) ^Cells glevels (new-cells) ^Cells ext (new-cells)
         ^I32 count (ln-line-count out)
         ^:mut ^I32 i 0]
@@ -3282,9 +3283,8 @@
         (pa-place-atomics-v cps buf out owner lmetrics boxes model b x0 y0 align
                             prtl avail indent bstart bavail cum levels
                             (new-cells) (new-cells) lbs (new-cells) atomics)
-        (if (== (ut-writing-mode t rows el) (wm-horizontal-tb))
-          (tp-abs-anchors-drawn facts model cps buf out owner levels x0 align prtl
-                                avail indent bstart bavail))
+        (tp-abs-anchors-drawn facts model cps buf out owner levels x0 align prtl
+                              avail indent bstart bavail)
         (if (and (> (cells-len orient) 0) (== (ut-writing-mode t rows el) (wm-vertical-lr)))
           (tp-mirror-atomics-lr out owner lmetrics model b y0 count cum lbs arow0 atomics))))
     (let [^I32 lrow (* b (bl-lines-stride))

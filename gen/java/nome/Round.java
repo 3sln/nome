@@ -6794,6 +6794,40 @@ final class Round {
         }
         return rdStaticEdge(frags, links, model, lines, heights, fp, box);
     }
+    public static int rdStaticParent(Port.Cells frags, Port.Cells model, Port.Cells parents, Port.Cells posn, int box) {
+        // The box whose fragment `box`'s static position is read in: its
+        // parent, or -- for a box its paragraph anchored on a line
+        // (`bm-anchor-line`) -- the nearest ancestor with a fragment, the
+        // block container whose lines it is on. D1615 (B25 leftovers (57)):
+        // an inline element has no fragment, so an abspos box inside one
+        // (`X<b><span abs>`, padded or not) kept the row's default and sat
+        // at the containing block's edge (x 0, Chrome 20, or 30 past a 10px
+        // padding). The anchor's advance already holds the inline's edges.
+        // A POSITIONED INLINE ON THE WAY UP is the containing block, whose
+        // own path places the box: the parent is kept there.
+        int n = Port.cellsLen(parents);
+        int own = -1;
+        if (box < n) {
+            own = Port.cellsAt(parents, box);
+        }
+        if (Blocklayout.bmAt(model, box, Blocklayout.bmAnchorLine()) < 0) {
+            return own;
+        }
+        int cb = Positioned.poContainer(parents, posn, box);
+        int p = own;
+        int steps = 0;
+        while (((p >= 0) && (p < n)) && (steps < n)) {
+            if (Fragment.frFirstOf(frags, p) >= 0) {
+                return p;
+            }
+            if (p == cb) {
+                return own;
+            }
+            p = Port.cellsAt(parents, p);
+            steps += 1;
+        }
+        return own;
+    }
     public static int rdStatics(Port.Cells frags, Port.Cells links, Port.Cells boxes, Port.Cells kids, Port.Cells model, Port.Cells posn, Port.Cells lines, Port.Cells heights, Port.Cells facts, Port.Cells parents, Port.Cells rows, int contained, int mode) {
         // Fill `rd-fx-inline-hypo` and `rd-fx-block-hypo` in every row of
         // `rows`: against the nearest positioned ancestor's padding box when
@@ -6813,10 +6847,7 @@ final class Round {
         int filled = 0;
         while (i < n) {
             int box = rdFxAt(rows, i, rdFxBox());
-            int parent = -1;
-            if (box < Port.cellsLen(parents)) {
-                parent = Port.cellsAt(parents, box);
-            }
+            int parent = rdStaticParent(frags, model, parents, posn, box);
             if (parent >= 0) {
                 int fp = Fragment.frFirstOf(frags, parent);
                 if (fp >= 0) {
@@ -6927,6 +6958,41 @@ final class Round {
                                 }
                                 hb = ((ext - Blocklayout.bmAt(model, cb, Blocklayout.bmBorderInlineStart())) - Blocklayout.bmAt(model, cb, Blocklayout.bmBorderInlineEnd())) - si;
                                 hd += 2;
+                            }
+                        }
+                    }
+                    // D1615 (B25 leftovers (19), its common form): A VERTICAL
+                    // FRAME WHOSE BOX'S CONTAINING BLOCK IS THE INITIAL ONE, on a
+                    // horizontal page. Its offsets are the frame's, which the
+                    // ladder read on the page's axes: `X<span abs>` in a
+                    // `vertical-rl` block put the box 20px right of its line, not
+                    // 20px down. Read in the frame and carried to the page by
+                    // the frame's own place: its inline offset is the page's
+                    // block one; its block offset, from the frame's right edge
+                    // (`vertical-rl`, measured from the page's right edge, `rtl`)
+                    // or its left (`vertical-lr`), the page's inline one. An
+                    // `rtl` frame, a containing block between the frame and the
+                    // page, and a vertical page stay as they were.
+                    if (((cb < 0) && (fr >= 0)) && (turned == 0)) {
+                        int vfm = Blocklayout.bmOrthoMode(model, fr);
+                        if (((Wm.wmVertical(mode) == 0) && (Wm.wmVertical(vfm) != 0)) && (Adjoin.afAt(facts, parent, Adjoin.afDir()) == Wm.wmLtr())) {
+                            int frf = Fragment.frFirstOf(frags, fr);
+                            if (frf >= 0) {
+                                int fib = rdStaticIn(frags, links, model, lines, heights, fp, box, 0) + rdCarry(frags, links, fp, frf, 0);
+                                int fbb = rdStaticEdgeSole(frags, links, model, lines, heights, fp, box, sole) + rdCarry(frags, links, fp, frf, 1);
+                                int fx = rdCarry(frags, links, frf, -1, 0);
+                                int fy = rdCarry(frags, links, frf, -1, 1);
+                                int fw = Geom.gmWidth(Fragment.frAt(frags, frf, Fragment.ffInlineSize()), Fragment.frAt(frags, frf, Fragment.ffBlockSize()), Fragment.frAt(frags, frf, Fragment.ffMode()));
+                                int pw = rdFrameInline(frags, links, frf, -1);
+                                hb = fy + fib;
+                                turned = 1;
+                                if (Wm.wmPhysical(Wm.lgBlockStart(), vfm, Wm.wmLtr()) == Wm.wmPhysical(Wm.lgInlineStart(), mode, Wm.wmLtr())) {
+                                    hi = fx + fbb;
+                                    hd = Wm.wmLtr();
+                                } else {
+                                    hi = (pw - (fx + fw)) + fbb;
+                                    hd = Wm.wmRtl();
+                                }
                             }
                         }
                     }
@@ -8088,10 +8154,7 @@ final class Round {
         int i = 0;
         while (i < n) {
             int box = rdFxAt(rows, i, rdFxBox());
-            int parent = -1;
-            if (box < Port.cellsLen(parents)) {
-                parent = Port.cellsAt(parents, box);
-            }
+            int parent = rdStaticParent(frags, model, parents, posn, box);
             // D1557: a flex or grid container's child is its sole item,
             // in the first fragment (`rd-statics`).
             if ((parent >= 0) && (rdSole(boxes, parent) == 0)) {

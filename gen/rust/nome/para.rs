@@ -810,14 +810,18 @@ pub fn pa_line_offset(text: &mut crate::port::Cells, buf: &mut crate::port::Cell
     // policy, or center when that policy is justify (Text3 6.4.3).
     let mut a: i32 = pa_line_align(text, out, i, align);
     let stretched: i32 = pa_line_target(text, buf, out, i, align, avail, indent, a);
+    // A LINE TOO LONG FOR ITS BOX IS START-ALIGNED (css-text-3 7.1,
+    // D1614): `any content that doesn't fit overflows the line box's
+    // end edge` -- under every alignment, not only `justify` and the
+    // `text-align-last` controls (D1178's test). A long word in a
+    // narrow right-aligned or centred box ran off its start edge and,
+    // at a page's edge, was cut off.
     let mut room: i32 = avail;
     if i == 0 {
         room -= indent;
     }
-    if (a == ln_justify()) || (((align / 4) % 8) > 0) {
-        if ln_line_width(out, i) > room {
-            a = ln_start();
-        }
+    if ln_line_width(out, i) > room {
+        a = ln_start();
     }
     if (a == ln_justify()) && (stretched == -1) {
         let main: i32 = pa_align_main(align);

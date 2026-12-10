@@ -7242,6 +7242,42 @@ func rdStaticEdgeSole(frags *port.Cells, links *port.Cells, model *port.Cells, l
 	return rdStaticEdge(frags, links, model, lines, heights, fp, box)
 }
 
+func rdStaticParent(frags *port.Cells, model *port.Cells, parents *port.Cells, posn *port.Cells, box int32) int32 {
+	parentsV := parents.V
+	// The box whose fragment `box`'s static position is read in: its
+	// parent, or -- for a box its paragraph anchored on a line
+	// (`bm-anchor-line`) -- the nearest ancestor with a fragment, the
+	// block container whose lines it is on. D1615 (B25 leftovers (57)):
+	// an inline element has no fragment, so an abspos box inside one
+	// (`X<b><span abs>`, padded or not) kept the row's default and sat
+	// at the containing block's edge (x 0, Chrome 20, or 30 past a 10px
+	// padding). The anchor's advance already holds the inline's edges.
+	// A POSITIONED INLINE ON THE WAY UP is the containing block, whose
+	// own path places the box: the parent is kept there.
+	var n int32 = int32(len(parentsV))
+	var own int32 = -1
+	if box < n {
+		own = parentsV[box]
+	}
+	if blocklayout.BmAt(model, box, blocklayout.BmAnchorLine()) < 0 {
+		return own
+	}
+	var cb int32 = positioned.PoContainer(parents, posn, box)
+	var p int32 = own
+	var steps int32 = 0
+	for ((p >= 0) && (p < n)) && (steps < n) {
+		if fragment.FrFirstOf(frags, p) >= 0 {
+			return p
+		}
+		if p == cb {
+			return own
+		}
+		p = parentsV[p]
+		steps += 1
+	}
+	return own
+}
+
 func RdStatics(frags *port.Cells, links *port.Cells, boxes *port.Cells, kids *port.Cells, model *port.Cells, posn *port.Cells, lines *port.Cells, heights *port.Cells, facts *port.Cells, parents *port.Cells, rows *port.Cells, contained int32, mode int32) int32 {
 	rowsV := rows.V
 	// Fill `rd-fx-inline-hypo` and `rd-fx-block-hypo` in every row of
@@ -7262,10 +7298,7 @@ func RdStatics(frags *port.Cells, links *port.Cells, boxes *port.Cells, kids *po
 	var filled int32 = 0
 	for i < n {
 		var box int32 = RdFxAt(rows, i, RdFxBox())
-		var parent int32 = -1
-		if box < port.CellsLen(parents) {
-			parent = port.CellsAt(parents, box)
-		}
+		var parent int32 = rdStaticParent(frags, model, parents, posn, box)
 		if parent >= 0 {
 			var fp int32 = fragment.FrFirstOf(frags, parent)
 			if fp >= 0 {
@@ -7376,6 +7409,41 @@ func RdStatics(frags *port.Cells, links *port.Cells, boxes *port.Cells, kids *po
 							}
 							hb = ((ext - blocklayout.BmAt(model, cb, blocklayout.BmBorderInlineStart())) - blocklayout.BmAt(model, cb, blocklayout.BmBorderInlineEnd())) - si
 							hd += 2
+						}
+					}
+				}
+				// D1615 (B25 leftovers (19), its common form): A VERTICAL
+				// FRAME WHOSE BOX'S CONTAINING BLOCK IS THE INITIAL ONE, on a
+				// horizontal page. Its offsets are the frame's, which the
+				// ladder read on the page's axes: `X<span abs>` in a
+				// `vertical-rl` block put the box 20px right of its line, not
+				// 20px down. Read in the frame and carried to the page by
+				// the frame's own place: its inline offset is the page's
+				// block one; its block offset, from the frame's right edge
+				// (`vertical-rl`, measured from the page's right edge, `rtl`)
+				// or its left (`vertical-lr`), the page's inline one. An
+				// `rtl` frame, a containing block between the frame and the
+				// page, and a vertical page stay as they were.
+				if ((cb < 0) && (fr >= 0)) && (turned == 0) {
+					var vfm int32 = blocklayout.BmOrthoMode(model, fr)
+					if ((wm.WmVertical(mode) == 0) && (wm.WmVertical(vfm) != 0)) && (adjoin.AfAt(facts, parent, adjoin.AfDir()) == wm.WmLtr()) {
+						var frf int32 = fragment.FrFirstOf(frags, fr)
+						if frf >= 0 {
+							var fib int32 = RdStaticIn(frags, links, model, lines, heights, fp, box, 0) + rdCarry(frags, links, fp, frf, 0)
+							var fbb int32 = rdStaticEdgeSole(frags, links, model, lines, heights, fp, box, sole) + rdCarry(frags, links, fp, frf, 1)
+							var fx int32 = rdCarry(frags, links, frf, -1, 0)
+							var fy int32 = rdCarry(frags, links, frf, -1, 1)
+							var fw int32 = geom.GmWidth(fragment.FrAt(frags, frf, fragment.FfInlineSize()), fragment.FrAt(frags, frf, fragment.FfBlockSize()), fragment.FrAt(frags, frf, fragment.FfMode()))
+							var pw int32 = rdFrameInline(frags, links, frf, -1)
+							hb = fy + fib
+							turned = 1
+							if wm.WmPhysical(wm.LgBlockStart(), vfm, wm.WmLtr()) == wm.WmPhysical(wm.LgInlineStart(), mode, wm.WmLtr()) {
+								hi = fx + fbb
+								hd = wm.WmLtr()
+							} else {
+								hi = (pw - (fx + fw)) + fbb
+								hd = wm.WmRtl()
+							}
 						}
 					}
 				}
@@ -8585,10 +8653,7 @@ func RdStaticsLater(frags *port.Cells, links *port.Cells, boxes *port.Cells, kid
 	var i int32 = 0
 	for i < n {
 		var box int32 = RdFxAt(rows, i, RdFxBox())
-		var parent int32 = -1
-		if box < port.CellsLen(parents) {
-			parent = port.CellsAt(parents, box)
-		}
+		var parent int32 = rdStaticParent(frags, model, parents, posn, box)
 		// D1557: a flex or grid container's child is its sole item,
 		// in the first fragment (`rd-statics`).
 		if (parent >= 0) && (rdSole(boxes, parent) == 0) {

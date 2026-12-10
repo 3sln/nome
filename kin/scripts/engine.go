@@ -4607,6 +4607,55 @@ func main() {
         check("D1606 abspos static position: (control) a start-aligned line, as before",orth(`<div style="width:100px">X`+ax+`</div>`),"p0 [1280,384,640,640]")
         check("D1606 abspos static position: (control) rtl start, as before",orth(`<div dir=rtl style="width:100px">X`+ax+`</div>`),"p0 [4480,384,640,640]")
         check("D1606 abspos static position: (control) a set left offset is no static position",orth(`<div style="width:100px;text-align:right">X<b style="position:absolute;left:0">`+bl+`</b></div>`),"p0 [0,384,640,640]")
+        // D1614 (B25 leftovers (59), css-text-3 7.1): A LINE TOO LONG FOR ITS
+        // BOX IS START-ALIGNED under every alignment -- `any content that
+        // doesn't fit overflows the line box's end edge`. Only `justify` and
+        // the `text-align-last` controls were, so a 100px box in a 60px
+        // right-aligned one 100px in started at 60 (and at a page's edge was
+        // cut off). Local headless Chrome's (docs/research/data/d1614/chrome.txt).
+        wb:=`<span style="width:100px;height:10px;background:blue"></span>`
+        og:=`<div style="width:60px;margin-left:100px;text-align:`
+        check("D1614 overflowing line: right-aligned, it starts at the start edge",orth(og+`right">`+wb+`</div>`),"p0 [6400,384,6400,640]")
+        check("D1614 overflowing line: centred",orth(og+`center">`+wb+`</div>`),"p0 [6400,384,6400,640]")
+        check("D1614 overflowing line: end",orth(og+`end">`+wb+`</div>`),"p0 [6400,384,6400,640]")
+        check("D1614 overflowing line: rtl left, from the right edge",orth(`<div dir=rtl style="width:60px;margin-left:100px;text-align:left">`+wb+`</div>`),"p0 [3840,384,6400,640]")
+        check("D1614 overflowing line: rtl centred",orth(`<div dir=rtl style="width:60px;margin-left:100px;text-align:center">`+wb+`</div>`),"p0 [3840,384,6400,640]")
+        check("D1614 overflowing line: past the first line's text-indent",orth(og+`right;padding-left:10px;text-indent:20px"><span style="width:80px;height:10px;background:blue"></span></div>`),"p0 [8320,384,5120,640]")
+        check("D1614 overflowing line: a pre line's trailing atomic after it",orth(og+`right;white-space:pre">XXXXX `+bl+`</div>`),"p0 [14080,384,640,640]")
+        check("D1614 overflowing line: vertical, from the top",orth(`<div style="writing-mode:vertical-rl;height:60px;margin-top:100px;text-align:center"><span style="width:10px;height:100px;background:blue"></span></div>`),"p0 [320,6400,640,6400]")
+        check("D1614 overflowing line: (control) a line that fits stays right-aligned",orth(og+`right">XX`+bl+`</div>`),"p0 [9600,384,640,640]")
+        check("D1614 overflowing line: (control) the next line, which fits, stays right-aligned",orth(og+`right">XXXXX`+bl+`</div>`),"p0 [9600,1664,640,640]")
+        // D1615 (B25 leftovers (57), CSS 2.1 10.3.7): AN ABSPOS BOX INSIDE AN
+        // INLINE ELEMENT IS ANCHORED ON ITS LINE. The inline has no fragment,
+        // so the row kept its default (x 0) whether the inline was padded or
+        // not; it is read in the nearest ancestor that has one, the block
+        // whose line it is on. Local headless Chrome's.
+        ib:=func(css string) string {return `<b style="`+css+`">`+ax+`</b>`}
+        check("D1615 abspos in an inline: a plain one",orth(`<div style="width:100px">X`+ib("")+`</div>`),"p0 [1280,384,640,640]")
+        check("D1615 abspos in an inline: past its padding",orth(`<div style="width:100px">X`+ib("padding:0 10px")+`</div>`),"p0 [1920,384,640,640]")
+        check("D1615 abspos in an inline: past its margin and border",orth(`<div style="width:100px">X`+ib("border-left:5px solid transparent;margin-left:7px")+`</div>`),"p0 [2048,384,640,640]")
+        check("D1615 abspos in an inline: right-aligned",orth(`<div style="width:100px;text-align:right">X`+ib("padding:0 10px")+`</div>`),"p0 [5760,384,640,640]")
+        check("D1615 abspos in an inline: rtl",orth(`<div dir=rtl style="width:100px">X`+ib("padding:0 10px")+`</div>`),"p0 [3840,384,640,640]")
+        check("D1615 abspos in an inline: on the second line",orth(`<div style="width:60px">XXX <b style="padding-left:5px">X`+ax+`</b></div>`),"p0 [1600,1664,640,640]")
+        check("D1615 abspos in an inline: on the paragraph's next page",orth(`<div style="height:380px"></div><div style="width:60px;orphans:1;widows:1">XXX <b style="padding-left:5px">X`+ax+`</b></div>`),"p0 [] p1 [1600,384,640,640]")
+        check("D1615 abspos in an inline: a relative block its containing block",orth(`<div style="width:100px;position:relative;left:7px">X`+ib("padding:0 10px")+`</div>`),"p0 [2368,384,640,640]")
+        // D1615 (B25 leftovers (58) and (19)'s common form): A VERTICAL LINE'S
+        // ABSPOS STATIC POSITION. D1606's drawn anchor (text-align, band,
+        // stretch) is taken in vertical paragraphs too, and a vertical block
+        // whose box's containing block is the initial one carries the frame's
+        // offsets onto the page's axes (it read them as x and y). Local
+        // headless Chrome's.
+        vr2:=`<div style="writing-mode:vertical-rl;height:100px`
+        check("D1615 vertical static position: after the text, down the line",orth(vr2+`">X`+ax+`</div>`),"p0 [320,1280,640,640]")
+        check("D1615 vertical static position: text-align end",orth(vr2+`;text-align:end">X`+ax+`</div>`),"p0 [320,6400,640,640]")
+        check("D1615 vertical static position: vertical-lr",orth(`<div style="writing-mode:vertical-lr;height:100px">XX`+ax+`</div>`),"p0 [320,2560,640,640]")
+        check("D1615 vertical static position: a relative vertical block its containing block, end",orth(vr2+`;position:relative;text-align:end">X`+ax+`</div>`),"p0 [320,6400,640,640]")
+        check("D1615 vertical static position: the second line of a framed block off the page's corner",orth(vr2+`;width:80px;margin:30px 0 0 50px;border:5px solid transparent;padding:3px">XX<br>X`+ax+`</div>`),"p0 [6592,3712,640,640]")
+        check("D1615 vertical static position: vertical-lr centred, off the corner",orth(`<div style="writing-mode:vertical-lr;height:100px;width:80px;margin:30px 0 0 50px;text-align:center">XX<br>X`+ax+`</div>`),"p0 [4800,5760,640,640]")
+        check("D1615 vertical static position: a nested block's",orth(vr2+`"><div style="margin-right:40px">X`+ax+`</div></div>`),"p0 [320,1280,640,640]")
+        check("D1615 vertical static position: a block-level box past a block, left of the page as in Chrome",orth(vr2+`"><div style="width:30px;height:10px"></div><div style="position:absolute;width:10px;height:10px;background:blue"></div></div>`),"p0 [-640,0,640,640]")
+        check("D1615 vertical static position: (control) at the line's start",orth(vr2+`">`+ax+`X</div>`),"p0 [320,0,640,640]")
+        check("D1615 abspos in an inline: (control) a relative inline its containing block",orth(`<div style="width:100px">X`+ib("position:relative;padding:0 10px")+`</div>`),"p0 [1920,384,640,640]")
     }
     {
         e:=mustNome(nomeapi.New(nomeapi.NewConfig()))
@@ -13358,11 +13407,15 @@ func main() {
 		// `rd-statics` reads `rd-fx-dir` off the SAME box-tree parent either
 		// way, a paragraph here rather than a block. The span is the first
 		// thing on its line, so its anchor's own advance is nought and the
-		// static position is the line's edge exactly.
+		// static position is the line's edge exactly. ITS "X" IS 10.67px IN
+		// A 10px SPAN (D1614): the overflowing line is start-aligned
+		// (css-text-3 7.1), from the rtl span's right edge, so the glyph
+		// starts 0.504pt left of its `text-align: left` place (142.5 and
+		// 292.5 before D1614).
 		check("and an inline-level one follows its paragraph's direction",
 			fmt.Sprint(firstX(`<div style="position:relative;width:200px"><p style="direction:rtl;margin:0;width:auto">`+
 				`<span style="position:absolute;width:10px;text-align:left">X</span></p></div>`)),
-			"142.5")
+			"141.99609375")
 		// AND FROM THE PARAGRAPH'S OWN RIGHT EDGE, NOT THE CONTAINING
 		// BLOCK'S (D1007): this harness's `p` is 400px wide, overflowing the
 		// 200px container, so its right edge -- where an rtl line starts --
@@ -13373,7 +13426,7 @@ func main() {
 		check("and from the rtl paragraph's own right edge when it overflows its containing block",
 			fmt.Sprint(firstX(`<div style="position:relative;width:200px"><p style="direction:rtl;margin:0">`+
 				`<span style="position:absolute;width:10px;text-align:left">X</span></p></div>`)),
-			"292.5")
+			"291.99609375")
 		check("and an ltr paragraph's is unchanged",
 			fmt.Sprint(firstX(`<div style="position:relative;width:200px"><p style="margin:0">`+
 				`<span style="position:absolute;width:10px;text-align:left">X</span></p></div>`)),
