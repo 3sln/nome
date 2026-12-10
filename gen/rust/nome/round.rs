@@ -2426,24 +2426,47 @@ pub fn rd_repeat_group(boxes: &mut crate::port::Cells, model: &mut crate::port::
     }
     return 0;
 }
+pub(crate) fn rd_repeat_group_of(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, cpbase: i32, parent: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // The nearest repeating group at or above `box`, or -1.
+    let mut ancestor: i32 = r#box;
+    while ancestor >= 0 {
+        if rd_repeat_group(boxes, model, brk, cpbase, ancestor) == 1 {
+            return ancestor;
+        }
+        ancestor = crate::port::cells_at(parent, ancestor);
+    }
+    return -1;
+}
 pub fn rd_table_repeat_windows(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, mut windows: &mut crate::port::Cells) -> i32 {
+    // D1612 (ST3): each repeated copy's original is the earliest placement
+    // of the same box on its group's first page with the same break. It
+    // was found by scanning every earlier placement (quadratic in placed
+    // fragments: ~80% of a 20,000-page report's CPU); the placements on
+    // the group's first page are now chained per box once, in order, and
+    // a copy walks only its box's chain -- the same first match.
     let nb: i32 = bx_count(boxes);
     let np: i32 = rd_fp_count(placed);
     let cpbase: i32 = bl_cp_base(brk, bx_count(boxes));
     let parent: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let first_page: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let groups: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let head: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tail: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let chain: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut b: i32 = 0;
     let mut p: i32 = 0;
     let mut count: i32 = 0;
     while b < nb {
         crate::port::cells_push(parent, -1);
         crate::port::cells_push(first_page, -1);
+        crate::port::cells_push(head, -1);
+        crate::port::cells_push(tail, -1);
         b += 1;
     }
     b = 0;
     while b < nb {
-        let mut k: i32 = 0;
         let n: i32 = bx_at(boxes, b, bf_count());
+        let mut k: i32 = 0;
         while k < n {
             let kid: i32 = bx_kid(boxes, kids, b, k);
             crate::port::cells_set(parent, kid, b);
@@ -2462,17 +2485,27 @@ pub fn rd_table_repeat_windows(boxes: &mut crate::port::Cells, kids: &mut crate:
     }
     p = 0;
     while p < np {
-        let r#box: i32 = rd_fp_at(placed, p, rd_fp_box());
-        let mut ancestor: i32 = r#box;
-        let mut group: i32 = -1;
-        while ancestor >= 0 {
-            if rd_repeat_group(boxes, model, brk, cpbase, ancestor) == 1 {
-                group = ancestor;
-                ancestor = -1;
-            } else {
-                ancestor = crate::port::cells_at(parent, ancestor);
+        let pbox: i32 = rd_fp_at(placed, p, rd_fp_box());
+        let pgroup: i32 = rd_repeat_group_of(boxes, model, brk, cpbase, parent, pbox);
+        crate::port::cells_push(groups, pgroup);
+        crate::port::cells_push(chain, -1);
+        if pgroup >= 0 {
+            if rd_fp_at(placed, p, rd_fp_page()) == crate::port::cells_at(first_page, pgroup) {
+                let last: i32 = crate::port::cells_at(tail, pbox);
+                if last < 0 {
+                    crate::port::cells_set(head, pbox, p);
+                } else {
+                    crate::port::cells_set(chain, last, p);
+                }
+                crate::port::cells_set(tail, pbox, p);
             }
         }
+        p += 1;
+    }
+    p = 0;
+    while p < np {
+        let r#box: i32 = rd_fp_at(placed, p, rd_fp_box());
+        let group: i32 = crate::port::cells_at(groups, p);
         if group >= 0 {
             let first: i32 = crate::port::cells_at(first_page, group);
             let page: i32 = rd_fp_at(placed, p, rd_fp_page());
@@ -2480,22 +2513,20 @@ pub fn rd_table_repeat_windows(boxes: &mut crate::port::Cells, kids: &mut crate:
                 if ((p * rd_lw_stride()) + rd_lw_rules()) < crate::port::cells_len(windows) {
                     let f: i32 = rd_fp_at(placed, p, rd_fp_frag());
                     let end: i32 = fr_at(frags, f, ff_break());
-                    let mut q: i32 = 0;
+                    let mut q: i32 = crate::port::cells_at(head, r#box);
                     let mut copied: i32 = 0;
-                    while (q < p) && (copied == 0) {
-                        if (rd_fp_at(placed, q, rd_fp_box()) == r#box) && (rd_fp_at(placed, q, rd_fp_page()) == first) {
-                            let original: i32 = rd_fp_at(placed, q, rd_fp_frag());
-                            if fr_at(frags, original, ff_break()) == end {
-                                let mut field: i32 = 0;
-                                while field < 5 {
-                                    let value: i32 = rd_lw_at(windows, q, field);
-                                    crate::port::cells_set(windows, (p * rd_lw_stride()) + field, value);
-                                    field += 1;
-                                }
-                                copied = 1;
+                    while ((q >= 0) && (q < p)) && (copied == 0) {
+                        let original: i32 = rd_fp_at(placed, q, rd_fp_frag());
+                        if fr_at(frags, original, ff_break()) == end {
+                            let mut field: i32 = 0;
+                            while field < 5 {
+                                let value: i32 = rd_lw_at(windows, q, field);
+                                crate::port::cells_set(windows, (p * rd_lw_stride()) + field, value);
+                                field += 1;
                             }
+                            copied = 1;
                         }
-                        q += 1;
+                        q = crate::port::cells_at(chain, q);
                     }
                     let rules: i32 = rd_lw_at(windows, p, rd_lw_rules());
                     if rules >= 0 {

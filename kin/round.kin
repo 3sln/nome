@@ -2642,17 +2642,34 @@
                 (- (td-at model grid (td-nrows)) (td-at model grid (td-foot))))
           (return 1)))))
   (return 0))
+(defn ^I32 rd-repeat-group-of [^Cells boxes ^Cells model ^Cells brk ^I32 cpbase
+                               ^Cells parent ^I32 box]
+  (comment "The nearest repeating group at or above `box`, or -1.")
+  (let [^:mut ^I32 ancestor box]
+    (while (>= ancestor 0)
+      (do (if (== (rd-repeat-group boxes model brk cpbase ancestor) 1) (return ancestor))
+          (set ancestor (cells-at parent ancestor)))))
+  (return -1))
 (defn ^:pub ^I32 rd-table-repeat-windows [^Cells boxes ^Cells kids ^Cells model ^Cells brk
                                          ^Cells frags ^Cells placed ^:mut ^Cells windows]
+  (comment "D1612 (ST3): each repeated copy's original is the earliest placement")
+  (comment "of the same box on its group's first page with the same break. It")
+  (comment "was found by scanning every earlier placement (quadratic in placed")
+  (comment "fragments: ~80% of a 20,000-page report's CPU); the placements on")
+  (comment "the group's first page are now chained per box once, in order, and")
+  (comment "a copy walks only its box's chain -- the same first match.")
   (let [^I32 nb (bx-count boxes) ^I32 np (rd-fp-count placed)
         ^I32 cpbase (bl-cp-base brk (bx-count boxes))
         ^Cells parent (new-cells) ^Cells first-page (new-cells)
+        ^Cells groups (new-cells) ^Cells head (new-cells) ^Cells tail (new-cells)
+        ^Cells chain (new-cells)
         ^:mut ^I32 b 0 ^:mut ^I32 p 0 ^:mut ^I32 count 0]
     (while (< b nb)
-      (do (cells-push parent -1) (cells-push first-page -1) (set b (+ b 1))))
+      (do (cells-push parent -1) (cells-push first-page -1)
+          (cells-push head -1) (cells-push tail -1) (set b (+ b 1))))
     (set b 0)
     (while (< b nb)
-      (do (let [^:mut ^I32 k 0 ^I32 n (bx-at boxes b (bf-count))]
+      (do (let [^I32 n (bx-at boxes b (bf-count)) ^:mut ^I32 k 0]
             (while (< k n)
               (do (let [^I32 kid (bx-kid boxes kids b k)] (cells-set parent kid b))
                   (set k (+ k 1)))))
@@ -2665,33 +2682,38 @@
           (set p (+ p 1))))
     (set p 0)
     (while (< p np)
+      (do (let [^I32 pbox (rd-fp-at placed p (rd-fp-box))
+                ^I32 pgroup (rd-repeat-group-of boxes model brk cpbase parent pbox)]
+            (cells-push groups pgroup) (cells-push chain -1)
+            (if (>= pgroup 0)
+              (if (== (rd-fp-at placed p (rd-fp-page)) (cells-at first-page pgroup))
+                (let [^I32 last (cells-at tail pbox)]
+                  (if (< last 0) (cells-set head pbox p) (cells-set chain last p))
+                  (cells-set tail pbox p)))))
+          (set p (+ p 1))))
+    (set p 0)
+    (while (< p np)
       (do
-        (let [^I32 box (rd-fp-at placed p (rd-fp-box)) ^:mut ^I32 ancestor box
-              ^:mut ^I32 group -1]
-          (while (>= ancestor 0)
-            (do (if (== (rd-repeat-group boxes model brk cpbase ancestor) 1)
-                  (do (set group ancestor) (set ancestor -1))
-                  (set ancestor (cells-at parent ancestor)))))
+        (let [^I32 box (rd-fp-at placed p (rd-fp-box)) ^I32 group (cells-at groups p)]
           (if (>= group 0)
             (let [^I32 first (cells-at first-page group)
                   ^I32 page (rd-fp-at placed p (rd-fp-page))]
               (if (== (tp-repeated (- page first)) 1)
                 (if (< (+ (* p (rd-lw-stride)) (rd-lw-rules)) (cells-len windows))
                   (let [^I32 f (rd-fp-at placed p (rd-fp-frag))
-                        ^I32 end (fr-at frags f (ff-break)) ^:mut ^I32 q 0 ^:mut ^I32 copied 0]
-                    (while (and (< q p) (== copied 0))
+                        ^I32 end (fr-at frags f (ff-break))
+                        ^:mut ^I32 q (cells-at head box) ^:mut ^I32 copied 0]
+                    (while (and (and (>= q 0) (< q p)) (== copied 0))
                       (do
-                        (if (and (== (rd-fp-at placed q (rd-fp-box)) box)
-                                 (== (rd-fp-at placed q (rd-fp-page)) first))
-                          (let [^I32 original (rd-fp-at placed q (rd-fp-frag))]
-                            (if (== (fr-at frags original (ff-break)) end)
-                              (do (let [^:mut ^I32 field 0]
-                                    (while (< field 5)
-                                      (do (let [^I32 value (rd-lw-at windows q field)]
-                                            (cells-set windows (+ (* p (rd-lw-stride)) field) value))
-                                          (set field (+ field 1)))))
-                                  (set copied 1)))))
-                        (set q (+ q 1))))
+                        (let [^I32 original (rd-fp-at placed q (rd-fp-frag))]
+                          (if (== (fr-at frags original (ff-break)) end)
+                            (do (let [^:mut ^I32 field 0]
+                                  (while (< field 5)
+                                    (do (let [^I32 value (rd-lw-at windows q field)]
+                                          (cells-set windows (+ (* p (rd-lw-stride)) field) value))
+                                        (set field (+ field 1)))))
+                                (set copied 1))))
+                        (set q (cells-at chain q))))
                     (let [^I32 rules (rd-lw-at windows p (rd-lw-rules))]
                       (if (>= rules 0)
                         (cells-set windows (+ (* p (rd-lw-stride)) (rd-lw-rules)) (- -1 rules))))

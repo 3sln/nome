@@ -80,6 +80,13 @@ Where the table cost is bounded (the same rows split into 60-row tables,
 runs at **21-25 pages per CPU-second** (Rust, 1 thread). The PDF is about
 25 KB a page. Every validation passed at 2,000 pages (§6).
 
+**Update, D1611/D1612 (ST2, ST3 landed, §10):** collapsed-border resolution
+and the repeated-header lookup are now linear. Bounded tables run at
+**0.42 G instructions a page, flat from 251 to 999 pages** (was 0.60-0.69),
+about **31 ms a page or 32 pages per CPU-second** (Rust), and the single
+table's instructions halve (36.7 to 18.8 G at 500 rows). The cubic
+`bl-table` term (ST1) is untouched.
+
 ## 1. Method
 
 - **Generator**: `bench/stress/financial.py`, deterministic: one seeded PRNG
@@ -350,14 +357,14 @@ Ranked by what blocks the owner's document first:
    construction (same answers). Size: M (one function family, about 400
    lines of kin, plus a fragmentation regression set: `tables`,
    `fragassert`, `driverrows`, the B25 table rows).
-2. **ST2 -- index collapsed-border edges** (kin/tablelayout.kin,
+2. **ST2 -- index collapsed-border edges** (DONE, D1611, §10; kin/tablelayout.kin,
    `tl-cell-borders`). Index the grid's edge records once per grid by
    (axis, row line, column) and read each cell side in O(1), or resolve all
    cells' sides in one pass over the edges. Expected: removes the
    O(cells x edges) term. That is -29 to -32% CPU on bounded tables, -55% on
    the 1,000-row table, and about 1 minute of the 4,000-row run. Byte-identical.
    Size: S.
-3. **ST3 -- `rd-table-repeat-windows` first-copy index** (kin/round.kin).
+3. **ST3 -- `rd-table-repeat-windows` first-copy index** (DONE, D1612, §10; kin/round.kin).
    Record each box's first placed index on its first page in the pass that
    already fills `first-page`, and read it instead of scanning `q < p`.
    Expected: removes the 1.14e-4·P² G term. That is -7% at 1,000 pages,
@@ -508,3 +515,119 @@ pushes, and breaks at the same row. A capped measure of the rest of the
 400-row table is cut, and it measures no more than the 40-row one does.
 Before D1610 the page pushed 19,344 fragments against 2,064. Each guard
 turns `bb unit` red when the window or the cut is turned off.
+
+## 10. After ST2 and ST3 (D1611, D1612)
+
+**What changed.** ST2: `te-build-objects` writes one 7-cell record per grid
+edge in `te-key` order (horizontal edges by row line and column, then
+vertical edges by row and column line), so `tl-cell-borders` now reads each
+cell side's own records (`tl-edge-max`: the edges along its span, clipped to
+the dense range) instead of scanning every edge of the grid. Same records,
+same maximum. The old scan remains as `tl-cell-borders-scan`, used only if a
+grid's record count is not the dense one (it always is today). Both border
+passes (`tl-prepare`, and `tl-raw-parts` on a named-page flow) now cost
+O(cells x span) instead of O(cells x edges), so the second pass costs about
+nothing and was left in place. ST3: `rd-table-repeat-windows` finds each
+placement's repeating group once and chains, per box, its placements on
+that group's first page in placement order. A repeated copy walks only its
+own box's chain (usually one entry) for the first one with the same break.
+That is the first match the old `q < p` scan found.
+
+**Method.** Throwaway harnesses (a Go and a Rust `main` calling
+`Expand`/`Resolve`/`Project`/`Emit` with `nodes` and `stage-ms` raised),
+built over `kin/scripts/driver build`'s trees. Base is main `8318dbc2`; new
+is the same tree with only `round` and `tablelayout` replaced. Each run is
+measured by `bench/stress/measure.sh`, base and new interleaved, two repeats
+(2,000 pages once). Load was 12-27. Every pair of PDFs was `cmp`-identical,
+and the four-host inventory (1,833 inputs) was byte-identical
+(`docs/research/data/d1611/`).
+
+**Bounded tables (`--variant split --table-rows 60`), 1 thread, base -> new
+(CPU ms a page for repeat 1 / repeat 2; instructions a page):**
+
+| pages | Rust CPU ms/page | Rust instr G/page | Go CPU ms/page | Go instr G/page |
+| ---: | --- | --- | --- | --- |
+| 251 | 41.7 / 43.6 -> 30.6 / 34.4 | 0.596 -> 0.418 | 68.5 / 80.9 -> 54.5 / 55.1 | 0.948 -> 0.726 |
+| 500 | 44.5 / 51.4 -> 30.9 / 34.9 | 0.628 -> 0.421 | 70.4 / 80.9 -> 50.9 / 55.0 | 0.988 -> 0.728 |
+| 999 | 44.8 / 48.1 -> 30.7 / 33.6 | 0.689 -> 0.424 | 87.1 / 86.6 -> 75.8 / 70.9 | 1.073 -> 0.766 |
+| 1,996 | 71.4 -> 52.6 | 0.839 -> 0.461 | not run (about 26 GB) | |
+
+Instructions a page are now flat within 1.5% from 251 to 999 pages (Rust)
+and within 5% (Go); base rose 16% and 13%. At 1,996 pages Rust still rises
+9% over 999. That run had a 12.5 GB footprint on a machine that was
+swapping, and the base run there was also 22% above its 999-page figure
+(the D1607 quadratic fit predicts 14%), so part of the rise is memory
+pressure rather than a remaining super-linear term. Rust saves 30-45% of
+the instructions (1,675 to 921 G at 1,996 pages), Go 23-29%.
+
+**Single table.** Rust: 250 rows (9 pages) 9.6 -> 5.1 G, 0.63 -> 0.36 s;
+500 rows (16 pages) 36.7 -> 18.8 G, 2.36 -> 1.30 s. Go: 250 rows 15.5 ->
+9.7 G. The cubic `bl-table` term (ST1) now dominates.
+
+**No regression elsewhere** (5 interleaved runs; CPU s min/median,
+instructions median): `smalldoc.py` x 300 in one process, Rust 1.72/1.74 ->
+1.63/1.72 s, 18.07 -> 17.95 G; Go 2.63/2.78 -> 2.57/2.87 s, 29.79 -> 29.58 G.
+`benchbook.py` 48 chapters, Rust 1.93/1.97 -> 1.87/1.95 s, 24.13 -> 24.13 G;
+Go 3.05/3.42 -> 3.15/3.20 s, 39.17 -> 39.06 G. The book PDFs were identical.
+
+**Projection.** 0.42-0.46 G a page at about 0.073 s/G is about 31-34 ms a
+page: 20,000 bounded-table pages are about 11 minutes of single-thread Rust
+CPU, if memory (ST4) allowed the run.
+
+**The guard.** The `bb engine` row "D1611 D1612 table work scales linearly"
+renders one generated input at n and 4n and compares process CPU (the
+minimum of three runs). One input is a 16-row collapsed table of 200 and
+800 columns (ST2); the other is 100 and 400 small tables, each with a
+16-cell header and one row a page (ST3). Linear is about 4x. The old code
+measured 7.3-9.4x (ST2) and 8.2-8.7x (ST3), and the row fails above 6x.
+Reverting either fix turns it red.
+
+### 10.1 ST16 on top of ST1 (D1612, after D1610)
+
+After D1610 the owner's single collapsed table was dominated by ST2
+(`tl-part-ws`) and, behind it, by the collapsed-border paint inputs, which
+`tp-paint-inputs` rebuilt from the whole table on every page:
+`tp-page-model` copied every record of the table and scanned every
+placement of the grid, `tp-lines` and `tp-x-lines` scanned every placement
+of the grid, `te-build-objects` indexed every object of the table, and
+`tp-prev-break` scanned every placement of the table. D1612 makes each page
+cost its own rows: `tp-page-begin` writes the shared records once a table
+(rows, cells and row groups hidden), a page restores only what the previous
+page showed and shows its rows (read off D1610's `tp-page-index`), their
+cells and their groups; `te-build-objects` gets the page's objects in source
+order; `tp-x-begin` keeps the cross-page column lines relative to each
+page's origin once a table; `tp-prev-begin` builds the previous-page break
+prefix once. The arena equals the old full rebuild's on every page (unit
+law with the old rebuild as oracle).
+
+**Single collapsed table, main `b8f85500` (D1610) -> this tree, Rust,
+instructions (G) and CPU s, interleaved (two repeats agree to 0.1 G):**
+
+| rows | pages | main G | main G/page | new G | new G/page | main CPU s | new CPU s |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 250 | 9 | 7.5 | 0.83 | 3.0 | 0.33 | 0.50 | 0.20 |
+| 500 | 16 | 23.8 | 1.49 | 5.8 | 0.36 | 1.52 | 0.40 |
+| 1,000 | 31 | 83.0 | 2.68 | 11.5 | 0.37 | 5.38 | 0.89 |
+| 2,000 | 62 | 308.0 | 4.97 | 23.0 | 0.37 | 20.8 | 1.84 |
+| 4,000 | 133 | 1,184.7 | 8.91 | 46.3 | 0.35 | 76.0 | 3.56 |
+| 8,000 | 272 | refused (`stage-ms`) | | 93.8 | 0.34 | 297 | 8.18 |
+
+At 8,000 rows main stopped at the `stage-ms` limit (300,000 ms; the
+harness's request to raise it did not take) after 297 s of CPU and 4,597 G
+instructions; this tree renders the 272 pages in 8.2 s.
+
+Go: 250/500/1,000/2,000 rows 11.0/33.0/111.8/405.9 G -> 5.1/10.0/19.7/39.2 G
+(0.57-0.64 G a page). **The single table is now linear**: about 0.35 G and
+30 ms of Rust CPU a page, so 20,000 pages of it would be about 10 minutes
+of single-thread CPU (memory, ST4, still binds first).
+
+Bounded tables on the same base: Rust 251 pages 141.4 -> 96.8 G, 999
+pages 659.5 -> 398.5 G, 1,996 pages 1,607.3 -> 832.2 G (0.39, 0.40, 0.42 G a
+page); Go 251 pages 221 -> 165 G. Every PDF pair was `cmp`-identical.
+
+No regression elsewhere, on this base (5 interleaved runs; CPU s
+min/median, instructions median): `smalldoc.py` x 300 in one process, Rust
+1.57/1.62 -> 1.43/1.54 s, 18.09 -> 18.00 G; Go 2.36/2.58 -> 2.27/2.36 s,
+29.69 -> 29.47 G. `benchbook.py` 48 chapters, Rust 1.75/1.78 -> 1.72/1.80 s,
+24.19 -> 24.24 G (+0.2%); Go 2.75/2.88 -> 2.68/2.91 s, 39.16 -> 39.15 G. The
+book PDFs were identical.

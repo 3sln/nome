@@ -46,7 +46,7 @@ func tlBorder(model *port.Cells, b int32, side int32, w int32) int32 {
 	return w
 }
 
-func tlCellBorders(model *port.Cells, grid int32, b int32, side int32) int32 {
+func tlCellBordersScan(model *port.Cells, grid int32, b int32, side int32) int32 {
 	modelV := model.V
 	var start int32 = tabledata.TdAt(model, grid, tabledata.TdEdges())
 	var end int32 = start + tabledata.TdAt(model, grid, tabledata.TdNedges())
@@ -87,6 +87,81 @@ func tlCellBorders(model *port.Cells, grid int32, b int32, side int32) int32 {
 			}
 		}
 		at += 7
+	}
+	if (side == 0) || (side == 3) {
+		return tableborder.BcHalfEnd(w)
+	}
+	return tableborder.BcHalfStart(w)
+}
+
+func tlEdgeMax(model *port.Cells, start int32, nr int32, nc int32, axis int32, r0 int32, r1 int32, c0 int32, c1 int32, w int32) int32 {
+	modelV := model.V
+	// The widest edge record of `axis` over rows [r0, r1) and columns
+	// [c0, c1), clipped to the grid's dense record range (`te-key`).
+	var rhi int32 = nr
+	var chi int32 = nc
+	var best int32 = w
+	var r int32 = r0
+	if axis == 0 {
+		rhi = nr + 1
+	} else {
+		chi = nc + 1
+	}
+	if r < 0 {
+		r = 0
+	}
+	for (r < r1) && (r < rhi) {
+		var c int32 = c0
+		if c < 0 {
+			c = 0
+		}
+		for (c < c1) && (c < chi) {
+			var ew int32 = modelV[(start+(7*tableedges.TeKey(nr, nc, axis, r, c)))+3]
+			if ew > best {
+				best = ew
+			}
+			c += 1
+		}
+		r += 1
+	}
+	return best
+}
+
+func tlCellBorders(model *port.Cells, grid int32, b int32, side int32) int32 {
+	// D1611 (ST2): `te-build-objects` writes one record per grid edge in
+	// `te-key` order, so a cell side reads its own edges directly instead
+	// of scanning the whole grid's (O(cells x edges) per table: 29-55% of
+	// a financial report's CPU). Any other record count falls back to the scan.
+	var start int32 = tabledata.TdAt(model, grid, tabledata.TdEdges())
+	var nedges int32 = tabledata.TdAt(model, grid, tabledata.TdNedges())
+	var nr int32 = tabledata.TdAt(model, grid, tabledata.TdNrows())
+	var nc int32 = tabledata.TdAt(model, grid, tabledata.TdNcols())
+	if nedges != (7 * (((nr + 1) * nc) + (nr * (nc + 1)))) {
+		return tlCellBordersScan(model, grid, b, side)
+	}
+	var r int32 = tabledata.TdAt(model, b, tabledata.TdRow())
+	var c int32 = tabledata.TdAt(model, b, tabledata.TdCol())
+	var re int32 = r + tabledata.TdAt(model, b, tabledata.TdRs())
+	var ce int32 = c + tabledata.TdAt(model, b, tabledata.TdCs())
+	var w int32 = 0
+	var vr1 int32 = re
+	// The table's own inline sides take only row line 0's edge (as the scan).
+	if (b == grid) && (vr1 > 1) {
+		vr1 = 1
+	}
+	if side == 0 {
+		w = tlEdgeMax(model, start, nr, nc, 0, r, r+1, c, ce, 0)
+	}
+	if side == 2 {
+		w = tlEdgeMax(model, start, nr, nc, 0, re, re+1, c, ce, 0)
+	}
+	if side == 3 {
+		var cl int32 = tabledata.TdLine(model, grid, c)
+		w = tlEdgeMax(model, start, nr, nc, 1, r, vr1, cl, cl+1, 0)
+	}
+	if side == 1 {
+		var cel int32 = tabledata.TdLine(model, grid, ce)
+		w = tlEdgeMax(model, start, nr, nc, 1, r, vr1, cel, cel+1, 0)
 	}
 	if (side == 0) || (side == 3) {
 		return tableborder.BcHalfEnd(w)

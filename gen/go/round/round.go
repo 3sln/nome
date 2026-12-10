@@ -2633,25 +2633,50 @@ func RdRepeatGroup(boxes *port.Cells, model *port.Cells, brk *port.Cells, cpbase
 	return 0
 }
 
+func rdRepeatGroupOf(boxes *port.Cells, model *port.Cells, brk *port.Cells, cpbase int32, parent *port.Cells, box int32) int32 {
+	parentV := parent.V
+	// The nearest repeating group at or above `box`, or -1.
+	var ancestor int32 = box
+	for ancestor >= 0 {
+		if RdRepeatGroup(boxes, model, brk, cpbase, ancestor) == 1 {
+			return ancestor
+		}
+		ancestor = parentV[ancestor]
+	}
+	return -1
+}
+
 func RdTableRepeatWindows(boxes *port.Cells, kids *port.Cells, model *port.Cells, brk *port.Cells, frags *port.Cells, placed *port.Cells, windows *port.Cells) int32 {
 	windowsV := windows.V
+	// D1612 (ST3): each repeated copy's original is the earliest placement
+	// of the same box on its group's first page with the same break. It
+	// was found by scanning every earlier placement (quadratic in placed
+	// fragments: ~80% of a 20,000-page report's CPU); the placements on
+	// the group's first page are now chained per box once, in order, and
+	// a copy walks only its box's chain -- the same first match.
 	var nb int32 = boxtree.BxCount(boxes)
 	var np int32 = RdFpCount(placed)
 	var cpbase int32 = blocklayout.BlCpBase(brk, boxtree.BxCount(boxes))
 	var parent *port.Cells = port.NewCells()
 	var firstPage *port.Cells = port.NewCells()
+	var groups *port.Cells = port.NewCells()
+	var head *port.Cells = port.NewCells()
+	var tail *port.Cells = port.NewCells()
+	var chain *port.Cells = port.NewCells()
 	var b int32 = 0
 	var p int32 = 0
 	var count int32 = 0
 	for b < nb {
 		port.CellsPush(parent, -1)
 		port.CellsPush(firstPage, -1)
+		port.CellsPush(head, -1)
+		port.CellsPush(tail, -1)
 		b += 1
 	}
 	b = 0
 	for b < nb {
-		var k int32 = 0
 		var n int32 = boxtree.BxAt(boxes, b, boxtree.BfCount())
+		var k int32 = 0
 		for k < n {
 			var kid int32 = boxtree.BxKid(boxes, kids, b, k)
 			port.CellsSet(parent, kid, b)
@@ -2670,17 +2695,27 @@ func RdTableRepeatWindows(boxes *port.Cells, kids *port.Cells, model *port.Cells
 	}
 	p = 0
 	for p < np {
-		var box int32 = RdFpAt(placed, p, RdFpBox())
-		var ancestor int32 = box
-		var group int32 = -1
-		for ancestor >= 0 {
-			if RdRepeatGroup(boxes, model, brk, cpbase, ancestor) == 1 {
-				group = ancestor
-				ancestor = -1
-			} else {
-				ancestor = port.CellsAt(parent, ancestor)
+		var pbox int32 = RdFpAt(placed, p, RdFpBox())
+		var pgroup int32 = rdRepeatGroupOf(boxes, model, brk, cpbase, parent, pbox)
+		port.CellsPush(groups, pgroup)
+		port.CellsPush(chain, -1)
+		if pgroup >= 0 {
+			if RdFpAt(placed, p, RdFpPage()) == port.CellsAt(firstPage, pgroup) {
+				var last int32 = port.CellsAt(tail, pbox)
+				if last < 0 {
+					port.CellsSet(head, pbox, p)
+				} else {
+					port.CellsSet(chain, last, p)
+				}
+				port.CellsSet(tail, pbox, p)
 			}
 		}
+		p += 1
+	}
+	p = 0
+	for p < np {
+		var box int32 = RdFpAt(placed, p, RdFpBox())
+		var group int32 = port.CellsAt(groups, p)
 		if group >= 0 {
 			var first int32 = port.CellsAt(firstPage, group)
 			var page int32 = RdFpAt(placed, p, RdFpPage())
@@ -2688,22 +2723,20 @@ func RdTableRepeatWindows(boxes *port.Cells, kids *port.Cells, model *port.Cells
 				if ((p * RdLwStride()) + RdLwRules()) < int32(len(windowsV)) {
 					var f int32 = RdFpAt(placed, p, RdFpFrag())
 					var end int32 = fragment.FrAt(frags, f, fragment.FfBreak())
-					var q int32 = 0
+					var q int32 = port.CellsAt(head, box)
 					var copied int32 = 0
-					for (q < p) && (copied == 0) {
-						if (RdFpAt(placed, q, RdFpBox()) == box) && (RdFpAt(placed, q, RdFpPage()) == first) {
-							var original int32 = RdFpAt(placed, q, RdFpFrag())
-							if fragment.FrAt(frags, original, fragment.FfBreak()) == end {
-								var field int32 = 0
-								for field < 5 {
-									var value int32 = RdLwAt(windows, q, field)
-									windowsV[(p*RdLwStride())+field] = value
-									field += 1
-								}
-								copied = 1
+					for ((q >= 0) && (q < p)) && (copied == 0) {
+						var original int32 = RdFpAt(placed, q, RdFpFrag())
+						if fragment.FrAt(frags, original, fragment.FfBreak()) == end {
+							var field int32 = 0
+							for field < 5 {
+								var value int32 = RdLwAt(windows, q, field)
+								windowsV[(p*RdLwStride())+field] = value
+								field += 1
 							}
+							copied = 1
 						}
-						q += 1
+						q = port.CellsAt(chain, q)
 					}
 					var rules int32 = RdLwAt(windows, p, RdLwRules())
 					if rules >= 0 {

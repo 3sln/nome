@@ -71,8 +71,91 @@ public static class Tableindextest {
         Port.CellsPush(placed, 0);
         return 0;
     }
+    internal static int TiPageModelScan(Port.Cells boxes, Port.Cells model, Port.Cells objects, Port.Cells placed, Port.Cells byGrid, int grid, int page, Port.Cells @out) {
+        int nr = Tabledata.TdAt(model, grid, Tabledata.TdNrows());
+        int nb = Port.CellsLen(objects);
+        int np = Tableindex.TiHi(byGrid, grid);
+        int member = Tableindex.TiLo(byGrid, grid);
+        Port.Cells rowMap = Port.NewCells();
+        Port.Cells visible = Port.NewCells();
+        int i = 0;
+        int p = 0;
+        int b = 0;
+        if (Port.CellsLen(@out) == 0) {
+            Port.CellsAppend(@out, model, 0, Port.CellsLen(model));
+        }
+        Port.CellsDrop(@out, Port.CellsLen(model));
+        while (i < nb) {
+            int @base = Tabledata.TdBase(model, Port.CellsAt(objects, i));
+            int field = 0;
+            while (field < Tabledata.TdStride()) {
+                Port.CellsSet(@out, @base + field, Port.CellsAt(model, @base + field));
+                field += 1;
+            }
+            i += 1;
+        }
+        i = 0;
+        while (i < nr) {
+            Port.CellsPush(rowMap, -1);
+            i += 1;
+        }
+        while (member < np) {
+            p = Port.CellsAt(byGrid, member);
+            int rb = Round.RdFpAt(placed, p, Round.RdFpBox());
+            if (Round.RdFpAt(placed, p, Round.RdFpPage()) == page) {
+                if ((Tabledata.TdAt(model, rb, Tabledata.TdGrid()) == grid) && (Boxtree.BxAt(boxes, rb, Boxtree.BfInner()) == Display.ItTableRow())) {
+                    Port.CellsSet(rowMap, Tabledata.TdAt(model, rb, Tabledata.TdRow()), Port.CellsLen(visible));
+                    Port.CellsPush(visible, rb);
+                }
+            }
+            member += 1;
+        }
+        i = 0;
+        while (i < nb) {
+            b = Port.CellsAt(objects, i);
+            int kind = Boxtree.BxAt(boxes, b, Boxtree.BfInner());
+            if ((kind == Display.ItTableRow()) || (kind == Display.ItTableCell())) {
+                int nrow = Port.CellsAt(rowMap, Tabledata.TdAt(model, b, Tabledata.TdRow()));
+                if (nrow < 0) {
+                    Tabledata.TdSet(@out, b, Tabledata.TdGrid(), -1);
+                } else {
+                    Tabledata.TdSet(@out, b, Tabledata.TdRow(), nrow);
+                }
+            }
+            if (Tablegrid.TgGroup(kind) == 1) {
+                int start = -1;
+                int count = 0;
+                int j = 0;
+                while (j < Port.CellsLen(visible)) {
+                    if (Tabledata.TdAt(model, Port.CellsAt(visible, j), Tabledata.TdGroup()) == b) {
+                        if (start < 0) {
+                            start = j;
+                        }
+                        count += 1;
+                    }
+                    j += 1;
+                }
+                if (count == 0) {
+                    Tabledata.TdSet(@out, b, Tabledata.TdGrid(), -1);
+                } else {
+                    Tabledata.TdSet(@out, b, Tabledata.TdRow(), start);
+                    Tabledata.TdSet(@out, b, Tabledata.TdRs(), count);
+                }
+            }
+            i += 1;
+        }
+        Tabledata.TdSet(@out, grid, Tabledata.TdNrows(), Port.CellsLen(visible));
+        Tabledata.TdSet(@out, grid, Tabledata.TdRs(), Port.CellsLen(visible));
+        Tabledata.TdSet(@out, grid, Tabledata.TdRows(), Port.CellsLen(@out));
+        i = 0;
+        while (i < Port.CellsLen(visible)) {
+            Port.CellsPush(@out, Port.CellsAt(visible, i));
+            i += 1;
+        }
+        return 0;
+    }
     [Xunit.Fact]
-    public static void TestFragmentModelReuseRestoresAbsentRowsAndDiscardsOldEdgeTails() {
+    public static void TestIncrementalFragmentModelIsTheFullRebuildOnEveryPage() {
         Port.Cells boxes = Port.NewCells();
         Port.Cells model = Port.NewCells();
         Port.Cells placed = Port.NewCells();
@@ -80,54 +163,113 @@ public static class Tableindextest {
         Port.Cells reused = Port.NewCells();
         Port.Cells byBox = Port.NewCells();
         Port.Cells byGrid = Port.NewCells();
+        Port.Cells byPage = Port.NewCells();
+        Port.Cells rbx = Port.NewCells();
+        Port.Cells statics = Port.NewCells();
+        Port.Cells groups = Port.NewCells();
+        Port.Cells gcount = Port.NewCells();
+        Port.Cells rowmap = Port.NewCells();
+        Port.Cells dirty = Port.NewCells();
+        Port.Cells prev = Port.NewCells();
+        Port.Cells pobjs = Port.NewCells();
         int b = 0;
+        int same = 1;
         TiBox(boxes, Display.ItTable());
+        TiBox(boxes, Display.ItTableRowGroup());
         TiBox(boxes, Display.ItTableRow());
         TiBox(boxes, Display.ItTableRow());
         TiBox(boxes, Display.ItTableCell());
         TiBox(boxes, Display.ItTableCell());
-        while (b < 5) {
+        TiBox(boxes, Display.ItTableCell());
+        TiBox(boxes, Display.ItTableRowGroup());
+        TiBox(boxes, Display.ItTableRow());
+        TiBox(boxes, Display.ItTableCell());
+        TiBox(boxes, Display.ItTableColumn());
+        while (b < 11) {
             Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
             b += 1;
         }
         b = 0;
-        while (b < 5) {
+        while (b < 11) {
             Tabledata.TdNew(model, b, 0);
             Port.CellsPush(objects, b);
             b += 1;
         }
-        Tabledata.TdSet(model, 0, Tabledata.TdNrows(), 2);
-        Tabledata.TdSet(model, 0, Tabledata.TdRs(), 2);
-        Tabledata.TdSet(model, 0, Tabledata.TdNcols(), 1);
-        Tabledata.TdSet(model, 2, Tabledata.TdRow(), 1);
-        Tabledata.TdSet(model, 4, Tabledata.TdRow(), 1);
-        TiPlace(placed, 0, 1);
+        Tabledata.TdSet(model, 0, Tabledata.TdNrows(), 3);
+        Tabledata.TdSet(model, 0, Tabledata.TdRs(), 3);
+        Tabledata.TdSet(model, 0, Tabledata.TdNcols(), 2);
+        Tabledata.TdSet(model, 1, Tabledata.TdRow(), 0);
+        Tabledata.TdSet(model, 1, Tabledata.TdRs(), 2);
+        Tabledata.TdSet(model, 7, Tabledata.TdRow(), 2);
+        Tabledata.TdSet(model, 7, Tabledata.TdRs(), 1);
+        Tabledata.TdSet(model, 2, Tabledata.TdRow(), 0);
+        Tabledata.TdSet(model, 3, Tabledata.TdRow(), 1);
+        Tabledata.TdSet(model, 8, Tabledata.TdRow(), 2);
+        Tabledata.TdSet(model, 2, Tabledata.TdGroup(), 1);
+        Tabledata.TdSet(model, 3, Tabledata.TdGroup(), 1);
+        Tabledata.TdSet(model, 8, Tabledata.TdGroup(), 7);
+        Tabledata.TdSet(model, 4, Tabledata.TdRow(), 0);
+        Tabledata.TdSet(model, 5, Tabledata.TdRow(), 0);
+        Tabledata.TdSet(model, 5, Tabledata.TdCol(), 1);
+        Tabledata.TdSet(model, 6, Tabledata.TdRow(), 1);
+        Tabledata.TdSet(model, 9, Tabledata.TdRow(), 2);
+        TiPlace(placed, 0, 0);
+        TiPlace(placed, 0, 2);
+        TiPlace(placed, 0, 4);
         TiPlace(placed, 0, 3);
-        TiPlace(placed, 1, 2);
-        TiPlace(placed, 1, 4);
-        Tablepaint.TpPlacementIndex(model, placed, 5, byBox, byGrid);
+        TiPlace(placed, 1, 0);
+        TiPlace(placed, 1, 3);
+        TiPlace(placed, 1, 6);
+        TiPlace(placed, 1, 8);
+        TiPlace(placed, 2, 0);
+        TiPlace(placed, 2, 8);
+        TiPlace(placed, 2, 9);
+        TiPlace(placed, 3, 0);
+        TiPlace(placed, 3, 2);
+        TiPlace(placed, 3, 8);
+        Tablepaint.TpPlacementIndex(model, placed, 11, byBox, byGrid);
+        Tablepaint.TpPageIndex(placed, byPage);
+        Tablepaint.TpPageBegin(boxes, model, objects, 0, reused, rbx, statics, groups, gcount, rowmap, dirty, prev);
         int turn = 0;
-        while (turn < 6) {
-            int page = turn - ((turn / 2) * 2);
+        while (turn < 9) {
+            int page = (turn * 5) - (((turn * 5) / 4) * 4);
             Port.Cells fresh = Port.NewCells();
-            Tablepaint.TpPageModel(boxes, model, objects, placed, byGrid, 0, page, reused);
-            Tablepaint.TpPageModel(boxes, model, objects, placed, byGrid, 0, page, fresh);
-            Port.AssertEq(Port.CellsLen(reused), Port.CellsLen(fresh), "scratch tails never accumulate");
+            Tablepaint.TpPageModel(boxes, model, objects, placed, byPage, 0, page, reused, rbx, statics, groups, gcount, rowmap, dirty, prev, pobjs);
+            TiPageModelScan(boxes, model, objects, placed, byGrid, 0, page, fresh);
+            if (Port.CellsLen(reused) != Port.CellsLen(fresh)) {
+                same = 0;
+            }
             int at = 0;
-            int same = 1;
+            int k = 0;
             while (at < Port.CellsLen(fresh)) {
                 if (Port.CellsAt(fresh, at) != Port.CellsAt(reused, at)) {
                     same = 0;
                 }
                 at += 1;
             }
-            Port.AssertEq(same, 1, "revisited rows and grid metadata equal a fresh copy");
+            // pobjs: the objects the rebuild leaves in the grid, in order.
+            at = 0;
+            while (at < Port.CellsLen(objects)) {
+                if (Tabledata.TdAt(fresh, Port.CellsAt(objects, at), Tabledata.TdGrid()) == 0) {
+                    if (k >= Port.CellsLen(pobjs)) {
+                        same = 0;
+                    } else if (Port.CellsAt(pobjs, k) != Port.CellsAt(objects, at)) {
+                        same = 0;
+                    }
+                    k += 1;
+                }
+                at += 1;
+            }
+            if (k != Port.CellsLen(pobjs)) {
+                same = 0;
+            }
             Port.CellsPush(reused, -999);
             Port.CellsPush(reused, -998);
             turn += 1;
         }
-        Port.AssertEq(Tabledata.TdAt(model, 2, Tabledata.TdRow()), 1, "the source topology is immutable");
-        Port.AssertEq(Tabledata.TdAt(model, 1, Tabledata.TdGrid()), 0, "invisible rows never disable source records");
+        Port.AssertEq(same, 1, "every page's arena and edge objects equal the full rebuild's");
+        Port.AssertEq(Tabledata.TdAt(model, 3, Tabledata.TdRow()), 1, "the source topology is immutable");
+        Port.AssertEq(Tabledata.TdAt(model, 2, Tabledata.TdGrid()), 0, "invisible rows never disable source records");
     }
     internal static int TiIncident(Port.Cells model, int nr, int nc, int b, int axis, int r, int c) {
         if (Tabledata.TdAt(model, b, Tabledata.TdGrid()) != 0) {

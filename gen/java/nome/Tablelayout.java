@@ -29,7 +29,7 @@ final class Tablelayout {
         tlSet(model, b, border, w);
         return w;
     }
-    public static int tlCellBorders(Port.Cells model, int grid, int b, int side) {
+    public static int tlCellBordersScan(Port.Cells model, int grid, int b, int side) {
         int start = Tabledata.tdAt(model, grid, Tabledata.tdEdges());
         int end = start + Tabledata.tdAt(model, grid, Tabledata.tdNedges());
         int r = Tabledata.tdAt(model, b, Tabledata.tdRow());
@@ -69,6 +69,78 @@ final class Tablelayout {
                 }
             }
             at += 7;
+        }
+        if ((side == 0) || (side == 3)) {
+            return Tableborder.bcHalfEnd(w);
+        }
+        return Tableborder.bcHalfStart(w);
+    }
+    public static int tlEdgeMax(Port.Cells model, int start, int nr, int nc, int axis, int r0, int r1, int c0, int c1, int w) {
+        // The widest edge record of `axis` over rows [r0, r1) and columns
+        // [c0, c1), clipped to the grid's dense record range (`te-key`).
+        int rhi = nr;
+        int chi = nc;
+        int best = w;
+        int r = r0;
+        if (axis == 0) {
+            rhi = nr + 1;
+        } else {
+            chi = nc + 1;
+        }
+        if (r < 0) {
+            r = 0;
+        }
+        while ((r < r1) && (r < rhi)) {
+            int c = c0;
+            if (c < 0) {
+                c = 0;
+            }
+            while ((c < c1) && (c < chi)) {
+                int ew = Port.cellsAt(model, (start + (7 * Tableedges.teKey(nr, nc, axis, r, c))) + 3);
+                if (ew > best) {
+                    best = ew;
+                }
+                c += 1;
+            }
+            r += 1;
+        }
+        return best;
+    }
+    public static int tlCellBorders(Port.Cells model, int grid, int b, int side) {
+        // D1611 (ST2): `te-build-objects` writes one record per grid edge in
+        // `te-key` order, so a cell side reads its own edges directly instead
+        // of scanning the whole grid's (O(cells x edges) per table: 29-55% of
+        // a financial report's CPU). Any other record count falls back to the scan.
+        int start = Tabledata.tdAt(model, grid, Tabledata.tdEdges());
+        int nedges = Tabledata.tdAt(model, grid, Tabledata.tdNedges());
+        int nr = Tabledata.tdAt(model, grid, Tabledata.tdNrows());
+        int nc = Tabledata.tdAt(model, grid, Tabledata.tdNcols());
+        if (nedges != (7 * (((nr + 1) * nc) + (nr * (nc + 1))))) {
+            return tlCellBordersScan(model, grid, b, side);
+        }
+        int r = Tabledata.tdAt(model, b, Tabledata.tdRow());
+        int c = Tabledata.tdAt(model, b, Tabledata.tdCol());
+        int re = r + Tabledata.tdAt(model, b, Tabledata.tdRs());
+        int ce = c + Tabledata.tdAt(model, b, Tabledata.tdCs());
+        int w = 0;
+        int vr1 = re;
+        // The table's own inline sides take only row line 0's edge (as the scan).
+        if ((b == grid) && (vr1 > 1)) {
+            vr1 = 1;
+        }
+        if (side == 0) {
+            w = tlEdgeMax(model, start, nr, nc, 0, r, r + 1, c, ce, 0);
+        }
+        if (side == 2) {
+            w = tlEdgeMax(model, start, nr, nc, 0, re, re + 1, c, ce, 0);
+        }
+        if (side == 3) {
+            int cl = Tabledata.tdLine(model, grid, c);
+            w = tlEdgeMax(model, start, nr, nc, 1, r, vr1, cl, cl + 1, 0);
+        }
+        if (side == 1) {
+            int cel = Tabledata.tdLine(model, grid, ce);
+            w = tlEdgeMax(model, start, nr, nc, 1, r, vr1, cel, cel + 1, 0);
         }
         if ((side == 0) || (side == 3)) {
             return Tableborder.bcHalfEnd(w);

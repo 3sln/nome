@@ -8,7 +8,7 @@
                                  it-table-row-group it-table-header-group it-table-footer-group
                                  it-table-column it-table-column-group it-table-caption]]
            [nome.tablegrid :refer [tg-build tg-group]]
-           [nome.tableedges :refer [te-build-objects te-grid-index te-object-list te-mode]]
+           [nome.tableedges :refer [te-build-objects te-grid-index te-object-list te-mode te-key]]
            [nome.tabledata :refer [td-at td-base td-grid td-row td-col td-rs td-cs
                                    td-group td-collapse td-sx td-sy td-fixed td-nrows td-ncols
                                    td-rows td-cols td-want td-pct td-wrapper td-edges td-nedges td-line
@@ -39,7 +39,7 @@
     (let [^I32 pad (- (bm-at model b edge) (bm-at model b border))]
       (tl-set model b edge (+ pad w)) (tl-set model b border w)))
   (return w))
-(defn ^I32 tl-cell-borders [^Cells model ^I32 grid ^I32 b ^I32 side]
+(defn ^I32 tl-cell-borders-scan [^Cells model ^I32 grid ^I32 b ^I32 side]
   (let [^I32 start (td-at model grid (td-edges)) ^I32 end (+ start (td-at model grid (td-nedges)))
         ^I32 r (td-at model b (td-row)) ^I32 c (td-at model b (td-col))
         ^I32 re (+ r (td-at model b (td-rs))) ^I32 ce (+ c (td-at model b (td-cs)))
@@ -61,6 +61,46 @@
           (set at (+ at 7))))
     (if (or (== side 0) (== side 3)) (return (bc-half-end w)))
     (return (bc-half-start w))))
+(defn ^I32 tl-edge-max [^Cells model ^I32 start ^I32 nr ^I32 nc ^I32 axis
+                        ^I32 r0 ^I32 r1 ^I32 c0 ^I32 c1 ^I32 w]
+  (comment "The widest edge record of `axis` over rows [r0, r1) and columns")
+  (comment "[c0, c1), clipped to the grid's dense record range (`te-key`).")
+  (let [^:mut ^I32 rhi nr ^:mut ^I32 chi nc ^:mut ^I32 best w ^:mut ^I32 r r0]
+    (if (== axis 0) (set rhi (+ nr 1)) (set chi (+ nc 1)))
+    (if (< r 0) (set r 0))
+    (while (and (< r r1) (< r rhi))
+      (do (let [^:mut ^I32 c c0]
+            (if (< c 0) (set c 0))
+            (while (and (< c c1) (< c chi))
+              (do (let [^I32 ew (cells-at model (+ (+ start (* 7 (te-key nr nc axis r c))) 3))]
+                    (if (> ew best) (set best ew)))
+                  (set c (+ c 1)))))
+          (set r (+ r 1))))
+    (return best)))
+(defn ^I32 tl-cell-borders [^Cells model ^I32 grid ^I32 b ^I32 side]
+  (comment "D1611 (ST2): `te-build-objects` writes one record per grid edge in")
+  (comment "`te-key` order, so a cell side reads its own edges directly instead")
+  (comment "of scanning the whole grid's (O(cells x edges) per table: 29-55% of")
+  (comment "a financial report's CPU). Any other record count falls back to the scan.")
+  (let [^I32 start (td-at model grid (td-edges)) ^I32 nedges (td-at model grid (td-nedges))
+        ^I32 nr (td-at model grid (td-nrows)) ^I32 nc (td-at model grid (td-ncols))]
+    (if (!= nedges (* 7 (+ (* (+ nr 1) nc) (* nr (+ nc 1)))))
+      (return (tl-cell-borders-scan model grid b side)))
+    (let [^I32 r (td-at model b (td-row)) ^I32 c (td-at model b (td-col))
+          ^I32 re (+ r (td-at model b (td-rs))) ^I32 ce (+ c (td-at model b (td-cs)))
+          ^:mut ^I32 w 0 ^:mut ^I32 vr1 re]
+      (comment "The table's own inline sides take only row line 0's edge (as the scan).")
+      (if (and (== b grid) (> vr1 1)) (set vr1 1))
+      (if (== side 0) (set w (tl-edge-max model start nr nc 0 r (+ r 1) c ce 0)))
+      (if (== side 2) (set w (tl-edge-max model start nr nc 0 re (+ re 1) c ce 0)))
+      (if (== side 3)
+        (let [^I32 cl (td-line model grid c)]
+          (set w (tl-edge-max model start nr nc 1 r vr1 cl (+ cl 1) 0))))
+      (if (== side 1)
+        (let [^I32 cel (td-line model grid ce)]
+          (set w (tl-edge-max model start nr nc 1 r vr1 cel (+ cel 1) 0))))
+      (if (or (== side 0) (== side 3)) (return (bc-half-end w)))
+      (return (bc-half-start w)))))
 ;; WHAT A TABLE DOES TO ITS PARTS' BOX MODEL (CSS 2.1 17.4, 17.6.2): a
 ;; table's margins go to its wrapper, an internal part has none (and no
 ;; padding unless it is a cell), and in the collapsing model every edge's

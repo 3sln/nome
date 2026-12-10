@@ -1,17 +1,18 @@
 (ns nome.tableindextest
  (:require [nome.lang :refer [I32 Cells]]
            [nome.test :refer [deftest assert-eq new-cells]]
-           [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set]]
+           [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set cells-append]]
            [nome.tableindex :refer [ti-index ti-lo ti-hi]]
-           [nome.tablepaint :refer [tp-page-model tp-placement-index]]
+           [nome.tablepaint :refer [tp-page-model tp-page-begin tp-page-index tp-placement-index]]
            [nome.tableedges :refer [te-index te-key te-grid-index te-object-list te-objects]]
-           [nome.tabledata :refer [td-new td-set td-at td-grid td-row td-col td-rs td-cs td-nrows td-ncols td-stride td-base]]
+           [nome.tabledata :refer [td-new td-set td-at td-grid td-row td-col td-rs td-cs td-nrows td-ncols td-stride td-base td-group td-rows]]
            [nome.blocklayout :refer [bm-push bm-set-multicol bm-set-edge-pct bm-set-pct bm-stride bm-inline-size bl-content-inline bl-content-inline-cache]]
-           [nome.boxtree :refer [bf-first bf-count box-stride]]
-           [nome.round :refer [rd-fp-at rd-fp-box]]
+           [nome.boxtree :refer [bx-at bf-inner bf-first bf-count box-stride]]
+           [nome.round :refer [rd-fp-at rd-fp-box rd-fp-page]]
            [nome.sizing :refer [sz-auto]]
+           [nome.tablegrid :refer [tg-group]]
            [nome.display :refer [it-table it-table-row it-table-cell it-table-row-group it-table-column it-table-column-group it-flow]]
-           [kin.lang :refer [defn return let set while if do + - * < <= >= == != and quot]]))
+           [kin.lang :refer [defn return let set while if do comment + - * < <= >= == != and or quot]]))
 
 (defn ^I32 ti-law [^Cells keys ^I32 n ^:mut ^Cells ix]
   (ti-index keys n ix)
@@ -48,35 +49,111 @@
 (defn ^I32 ti-place [^:mut ^Cells placed ^I32 page ^I32 box]
   (cells-push placed page) (cells-push placed box) (cells-push placed 0)
   (cells-push placed 0) (cells-push placed 0) (return 0))
-(deftest test-fragment-model-reuse-restores-absent-rows-and-discards-old-edge-tails
+;; D1612 (ST16): the full rebuild `tp-page-model` did before it went
+;; incremental -- copy every record of the grid, scan every placement of it,
+;; hide what the page does not show -- kept here as the oracle.
+(defn ^I32 ti-page-model-scan [^Cells boxes ^Cells model ^Cells objects ^Cells placed ^Cells by-grid
+                                ^I32 grid ^I32 page ^:mut ^Cells out]
+  (let [^I32 nr (td-at model grid (td-nrows)) ^I32 nb (cells-len objects)
+        ^I32 np (ti-hi by-grid grid) ^:mut ^I32 member (ti-lo by-grid grid) ^Cells row-map (new-cells)
+        ^Cells visible (new-cells) ^:mut ^I32 i 0 ^:mut ^I32 p 0 ^:mut ^I32 b 0]
+    (if (== (cells-len out) 0) (cells-append out model 0 (cells-len model)))
+    (cells-drop out (cells-len model))
+    (while (< i nb)
+      (do (let [^I32 base (td-base model (cells-at objects i)) ^:mut ^I32 field 0]
+            (while (< field (td-stride))
+              (do (cells-set out (+ base field) (cells-at model (+ base field)))
+                  (set field (+ field 1)))))
+          (set i (+ i 1))))
+    (set i 0)
+    (while (< i nr) (do (cells-push row-map -1) (set i (+ i 1))))
+    (while (< member np)
+      (do (set p (cells-at by-grid member))
+          (let [^I32 rb (rd-fp-at placed p (rd-fp-box))]
+            (if (== (rd-fp-at placed p (rd-fp-page)) page)
+              (if (and (== (td-at model rb (td-grid)) grid)
+                       (== (bx-at boxes rb (bf-inner)) (it-table-row)))
+                (do (cells-set row-map (td-at model rb (td-row)) (cells-len visible))
+                    (cells-push visible rb)))))
+          (set member (+ member 1))))
+    (set i 0)
+    (while (< i nb)
+      (do (set b (cells-at objects i))
+          (let [^I32 kind (bx-at boxes b (bf-inner))]
+            (if (or (== kind (it-table-row)) (== kind (it-table-cell)))
+              (let [^I32 nrow (cells-at row-map (td-at model b (td-row)))]
+                (if (< nrow 0) (td-set out b (td-grid) -1) (td-set out b (td-row) nrow))))
+            (if (== (tg-group kind) 1)
+              (let [^:mut ^I32 start -1 ^:mut ^I32 count 0 ^:mut ^I32 j 0]
+                (while (< j (cells-len visible))
+                  (do (if (== (td-at model (cells-at visible j) (td-group)) b)
+                        (do (if (< start 0) (set start j)) (set count (+ count 1))))
+                      (set j (+ j 1))))
+                (if (== count 0) (td-set out b (td-grid) -1)
+                  (do (td-set out b (td-row) start) (td-set out b (td-rs) count))))))
+          (set i (+ i 1))))
+    (td-set out grid (td-nrows) (cells-len visible)) (td-set out grid (td-rs) (cells-len visible))
+    (td-set out grid (td-rows) (cells-len out))
+    (set i 0)
+    (while (< i (cells-len visible)) (do (cells-push out (cells-at visible i)) (set i (+ i 1)))))
+  (return 0))
+(deftest test-incremental-fragment-model-is-the-full-rebuild-on-every-page
+  ;; table 0; group 1 (rows 2, 3) and group 7 (row 8); rows 2, 3, 8; cells
+  ;; 4, 5 (row 0), 6 (row 1), 9 (row 2); column 10. Pages: 0 shows rows 0-1,
+  ;; 1 row 1 then row 2, 2 row 2 only, 3 a repeated row 0 above row 2.
   (let [^Cells boxes (new-cells) ^Cells model (new-cells) ^Cells placed (new-cells)
         ^Cells objects (new-cells) ^Cells reused (new-cells) ^Cells by-box (new-cells)
-        ^Cells by-grid (new-cells) ^:mut ^I32 b 0]
-    (ti-box boxes (it-table)) (ti-box boxes (it-table-row)) (ti-box boxes (it-table-row))
-    (ti-box boxes (it-table-cell)) (ti-box boxes (it-table-cell))
-    (while (< b 5) (do (bm-push model 0 0 0 0 0 0 0 0 0 0) (set b (+ b 1))))
+        ^Cells by-grid (new-cells) ^Cells by-page (new-cells)
+        ^Cells rbx (new-cells) ^Cells statics (new-cells) ^Cells groups (new-cells)
+        ^Cells gcount (new-cells) ^Cells rowmap (new-cells) ^Cells dirty (new-cells)
+        ^Cells prev (new-cells) ^Cells pobjs (new-cells) ^:mut ^I32 b 0 ^:mut ^I32 same 1]
+    (ti-box boxes (it-table)) (ti-box boxes (it-table-row-group))
+    (ti-box boxes (it-table-row)) (ti-box boxes (it-table-row))
+    (ti-box boxes (it-table-cell)) (ti-box boxes (it-table-cell)) (ti-box boxes (it-table-cell))
+    (ti-box boxes (it-table-row-group)) (ti-box boxes (it-table-row)) (ti-box boxes (it-table-cell))
+    (ti-box boxes (it-table-column))
+    (while (< b 11) (do (bm-push model 0 0 0 0 0 0 0 0 0 0) (set b (+ b 1))))
     (set b 0)
-    (while (< b 5) (do (td-new model b 0) (cells-push objects b) (set b (+ b 1))))
-    (td-set model 0 (td-nrows) 2) (td-set model 0 (td-rs) 2) (td-set model 0 (td-ncols) 1)
-    (td-set model 2 (td-row) 1) (td-set model 4 (td-row) 1)
-    (ti-place placed 0 1) (ti-place placed 0 3)
-    (ti-place placed 1 2) (ti-place placed 1 4)
-    (tp-placement-index model placed 5 by-box by-grid)
+    (while (< b 11) (do (td-new model b 0) (cells-push objects b) (set b (+ b 1))))
+    (td-set model 0 (td-nrows) 3) (td-set model 0 (td-rs) 3) (td-set model 0 (td-ncols) 2)
+    (td-set model 1 (td-row) 0) (td-set model 1 (td-rs) 2)
+    (td-set model 7 (td-row) 2) (td-set model 7 (td-rs) 1)
+    (td-set model 2 (td-row) 0) (td-set model 3 (td-row) 1) (td-set model 8 (td-row) 2)
+    (td-set model 2 (td-group) 1) (td-set model 3 (td-group) 1) (td-set model 8 (td-group) 7)
+    (td-set model 4 (td-row) 0) (td-set model 5 (td-row) 0) (td-set model 5 (td-col) 1)
+    (td-set model 6 (td-row) 1) (td-set model 9 (td-row) 2)
+    (ti-place placed 0 0) (ti-place placed 0 2) (ti-place placed 0 4) (ti-place placed 0 3)
+    (ti-place placed 1 0) (ti-place placed 1 3) (ti-place placed 1 6) (ti-place placed 1 8)
+    (ti-place placed 2 0) (ti-place placed 2 8) (ti-place placed 2 9)
+    (ti-place placed 3 0) (ti-place placed 3 2) (ti-place placed 3 8)
+    (tp-placement-index model placed 11 by-box by-grid)
+    (tp-page-index placed by-page)
+    (tp-page-begin boxes model objects 0 reused rbx statics groups gcount rowmap dirty prev)
     (let [^:mut ^I32 turn 0]
-      (while (< turn 6)
-        (do (let [^I32 page (- turn (* (quot turn 2) 2)) ^Cells fresh (new-cells)]
-              (tp-page-model boxes model objects placed by-grid 0 page reused)
-              (tp-page-model boxes model objects placed by-grid 0 page fresh)
-              (assert-eq (cells-len reused) (cells-len fresh) "scratch tails never accumulate")
-              (let [^:mut ^I32 at 0 ^:mut ^I32 same 1]
+      (while (< turn 9)
+        (do (let [^I32 page (- (* turn 5) (* (quot (* turn 5) 4) 4)) ^Cells fresh (new-cells)]
+              (tp-page-model boxes model objects placed by-page 0 page reused
+                             rbx statics groups gcount rowmap dirty prev pobjs)
+              (ti-page-model-scan boxes model objects placed by-grid 0 page fresh)
+              (if (!= (cells-len reused) (cells-len fresh)) (set same 0))
+              (let [^:mut ^I32 at 0 ^:mut ^I32 k 0]
                 (while (< at (cells-len fresh))
                   (do (if (!= (cells-at fresh at) (cells-at reused at)) (set same 0))
                       (set at (+ at 1))))
-                (assert-eq same 1 "revisited rows and grid metadata equal a fresh copy"))
+                (comment "pobjs: the objects the rebuild leaves in the grid, in order.")
+                (set at 0)
+                (while (< at (cells-len objects))
+                  (do (if (== (td-at fresh (cells-at objects at) (td-grid)) 0)
+                        (do (if (>= k (cells-len pobjs)) (set same 0)
+                              (if (!= (cells-at pobjs k) (cells-at objects at)) (set same 0)))
+                            (set k (+ k 1))))
+                      (set at (+ at 1))))
+                (if (!= k (cells-len pobjs)) (set same 0)))
               (cells-push reused -999) (cells-push reused -998))
             (set turn (+ turn 1)))))
-    (assert-eq (td-at model 2 (td-row)) 1 "the source topology is immutable")
-    (assert-eq (td-at model 1 (td-grid)) 0 "invisible rows never disable source records")))
+    (assert-eq same 1 "every page's arena and edge objects equal the full rebuild's")
+    (assert-eq (td-at model 3 (td-row)) 1 "the source topology is immutable")
+    (assert-eq (td-at model 2 (td-grid)) 0 "invisible rows never disable source records")))
 
 ;; Independent full-scan predicate, including spanning-cell suppression. The
 ;; fixture's object kinds are fixed; its sizes/positions vary in every trial.

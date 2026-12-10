@@ -12,6 +12,7 @@ import (
 	"nome/sizing"
 	"nome/tabledata"
 	"nome/tableedges"
+	"nome/tablegrid"
 	"nome/tableindex"
 	"nome/tablepaint"
 	"testing"
@@ -87,7 +88,93 @@ func tiPlace(placed *port.Cells, page int32, box int32) int32 {
 	return 0
 }
 
-func TestFragmentModelReuseRestoresAbsentRowsAndDiscardsOldEdgeTails(t *testing.T) {
+func tiPageModelScan(boxes *port.Cells, model *port.Cells, objects *port.Cells, placed *port.Cells, byGrid *port.Cells, grid int32, page int32, out *port.Cells) int32 {
+	objectsV := objects.V
+	byGridV := byGrid.V
+	var nr int32 = tabledata.TdAt(model, grid, tabledata.TdNrows())
+	var nb int32 = int32(len(objectsV))
+	var np int32 = tableindex.TiHi(byGrid, grid)
+	var member int32 = tableindex.TiLo(byGrid, grid)
+	var rowMap *port.Cells = port.NewCells()
+	var visible *port.Cells = port.NewCells()
+	var i int32 = 0
+	var p int32 = 0
+	var b int32 = 0
+	if port.CellsLen(out) == 0 {
+		port.CellsAppend(out, model, 0, port.CellsLen(model))
+	}
+	port.CellsDrop(out, port.CellsLen(model))
+	for i < nb {
+		var base int32 = tabledata.TdBase(model, objectsV[i])
+		var field int32 = 0
+		for field < tabledata.TdStride() {
+			port.CellsSet(out, base+field, port.CellsAt(model, base+field))
+			field += 1
+		}
+		i += 1
+	}
+	i = 0
+	for i < nr {
+		port.CellsPush(rowMap, -1)
+		i += 1
+	}
+	for member < np {
+		p = byGridV[member]
+		var rb int32 = round.RdFpAt(placed, p, round.RdFpBox())
+		if round.RdFpAt(placed, p, round.RdFpPage()) == page {
+			if (tabledata.TdAt(model, rb, tabledata.TdGrid()) == grid) && (boxtree.BxAt(boxes, rb, boxtree.BfInner()) == display.ItTableRow()) {
+				port.CellsSet(rowMap, tabledata.TdAt(model, rb, tabledata.TdRow()), port.CellsLen(visible))
+				port.CellsPush(visible, rb)
+			}
+		}
+		member += 1
+	}
+	i = 0
+	for i < nb {
+		b = objectsV[i]
+		var kind int32 = boxtree.BxAt(boxes, b, boxtree.BfInner())
+		if (kind == display.ItTableRow()) || (kind == display.ItTableCell()) {
+			var nrow int32 = port.CellsAt(rowMap, tabledata.TdAt(model, b, tabledata.TdRow()))
+			if nrow < 0 {
+				tabledata.TdSet(out, b, tabledata.TdGrid(), -1)
+			} else {
+				tabledata.TdSet(out, b, tabledata.TdRow(), nrow)
+			}
+		}
+		if tablegrid.TgGroup(kind) == 1 {
+			var start int32 = -1
+			var count int32 = 0
+			var j int32 = 0
+			for j < port.CellsLen(visible) {
+				if tabledata.TdAt(model, port.CellsAt(visible, j), tabledata.TdGroup()) == b {
+					if start < 0 {
+						start = j
+					}
+					count += 1
+				}
+				j += 1
+			}
+			if count == 0 {
+				tabledata.TdSet(out, b, tabledata.TdGrid(), -1)
+			} else {
+				tabledata.TdSet(out, b, tabledata.TdRow(), start)
+				tabledata.TdSet(out, b, tabledata.TdRs(), count)
+			}
+		}
+		i += 1
+	}
+	tabledata.TdSet(out, grid, tabledata.TdNrows(), port.CellsLen(visible))
+	tabledata.TdSet(out, grid, tabledata.TdRs(), port.CellsLen(visible))
+	tabledata.TdSet(out, grid, tabledata.TdRows(), port.CellsLen(out))
+	i = 0
+	for i < port.CellsLen(visible) {
+		port.CellsPush(out, port.CellsAt(visible, i))
+		i += 1
+	}
+	return 0
+}
+
+func TestIncrementalFragmentModelIsTheFullRebuildOnEveryPage(t *testing.T) {
 	var boxes *port.Cells = port.NewCells()
 	var model *port.Cells = port.NewCells()
 	var placed *port.Cells = port.NewCells()
@@ -95,54 +182,113 @@ func TestFragmentModelReuseRestoresAbsentRowsAndDiscardsOldEdgeTails(t *testing.
 	var reused *port.Cells = port.NewCells()
 	var byBox *port.Cells = port.NewCells()
 	var byGrid *port.Cells = port.NewCells()
+	var byPage *port.Cells = port.NewCells()
+	var rbx *port.Cells = port.NewCells()
+	var statics *port.Cells = port.NewCells()
+	var groups *port.Cells = port.NewCells()
+	var gcount *port.Cells = port.NewCells()
+	var rowmap *port.Cells = port.NewCells()
+	var dirty *port.Cells = port.NewCells()
+	var prev *port.Cells = port.NewCells()
+	var pobjs *port.Cells = port.NewCells()
 	var b int32 = 0
+	var same int32 = 1
 	tiBox(boxes, display.ItTable())
+	tiBox(boxes, display.ItTableRowGroup())
 	tiBox(boxes, display.ItTableRow())
 	tiBox(boxes, display.ItTableRow())
 	tiBox(boxes, display.ItTableCell())
 	tiBox(boxes, display.ItTableCell())
-	for b < 5 {
+	tiBox(boxes, display.ItTableCell())
+	tiBox(boxes, display.ItTableRowGroup())
+	tiBox(boxes, display.ItTableRow())
+	tiBox(boxes, display.ItTableCell())
+	tiBox(boxes, display.ItTableColumn())
+	for b < 11 {
 		blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
 		b += 1
 	}
 	b = 0
-	for b < 5 {
+	for b < 11 {
 		tabledata.TdNew(model, b, 0)
 		port.CellsPush(objects, b)
 		b += 1
 	}
-	tabledata.TdSet(model, 0, tabledata.TdNrows(), 2)
-	tabledata.TdSet(model, 0, tabledata.TdRs(), 2)
-	tabledata.TdSet(model, 0, tabledata.TdNcols(), 1)
-	tabledata.TdSet(model, 2, tabledata.TdRow(), 1)
-	tabledata.TdSet(model, 4, tabledata.TdRow(), 1)
-	tiPlace(placed, 0, 1)
+	tabledata.TdSet(model, 0, tabledata.TdNrows(), 3)
+	tabledata.TdSet(model, 0, tabledata.TdRs(), 3)
+	tabledata.TdSet(model, 0, tabledata.TdNcols(), 2)
+	tabledata.TdSet(model, 1, tabledata.TdRow(), 0)
+	tabledata.TdSet(model, 1, tabledata.TdRs(), 2)
+	tabledata.TdSet(model, 7, tabledata.TdRow(), 2)
+	tabledata.TdSet(model, 7, tabledata.TdRs(), 1)
+	tabledata.TdSet(model, 2, tabledata.TdRow(), 0)
+	tabledata.TdSet(model, 3, tabledata.TdRow(), 1)
+	tabledata.TdSet(model, 8, tabledata.TdRow(), 2)
+	tabledata.TdSet(model, 2, tabledata.TdGroup(), 1)
+	tabledata.TdSet(model, 3, tabledata.TdGroup(), 1)
+	tabledata.TdSet(model, 8, tabledata.TdGroup(), 7)
+	tabledata.TdSet(model, 4, tabledata.TdRow(), 0)
+	tabledata.TdSet(model, 5, tabledata.TdRow(), 0)
+	tabledata.TdSet(model, 5, tabledata.TdCol(), 1)
+	tabledata.TdSet(model, 6, tabledata.TdRow(), 1)
+	tabledata.TdSet(model, 9, tabledata.TdRow(), 2)
+	tiPlace(placed, 0, 0)
+	tiPlace(placed, 0, 2)
+	tiPlace(placed, 0, 4)
 	tiPlace(placed, 0, 3)
-	tiPlace(placed, 1, 2)
-	tiPlace(placed, 1, 4)
-	tablepaint.TpPlacementIndex(model, placed, 5, byBox, byGrid)
+	tiPlace(placed, 1, 0)
+	tiPlace(placed, 1, 3)
+	tiPlace(placed, 1, 6)
+	tiPlace(placed, 1, 8)
+	tiPlace(placed, 2, 0)
+	tiPlace(placed, 2, 8)
+	tiPlace(placed, 2, 9)
+	tiPlace(placed, 3, 0)
+	tiPlace(placed, 3, 2)
+	tiPlace(placed, 3, 8)
+	tablepaint.TpPlacementIndex(model, placed, 11, byBox, byGrid)
+	tablepaint.TpPageIndex(placed, byPage)
+	tablepaint.TpPageBegin(boxes, model, objects, 0, reused, rbx, statics, groups, gcount, rowmap, dirty, prev)
 	var turn int32 = 0
-	for turn < 6 {
-		var page int32 = turn - ((turn / 2) * 2)
+	for turn < 9 {
+		var page int32 = (turn * 5) - (((turn * 5) / 4) * 4)
 		var fresh *port.Cells = port.NewCells()
-		tablepaint.TpPageModel(boxes, model, objects, placed, byGrid, 0, page, reused)
-		tablepaint.TpPageModel(boxes, model, objects, placed, byGrid, 0, page, fresh)
-		port.AssertEq(t, port.CellsLen(reused), port.CellsLen(fresh), "scratch tails never accumulate")
+		tablepaint.TpPageModel(boxes, model, objects, placed, byPage, 0, page, reused, rbx, statics, groups, gcount, rowmap, dirty, prev, pobjs)
+		tiPageModelScan(boxes, model, objects, placed, byGrid, 0, page, fresh)
+		if port.CellsLen(reused) != port.CellsLen(fresh) {
+			same = 0
+		}
 		var at int32 = 0
-		var same int32 = 1
+		var k int32 = 0
 		for at < port.CellsLen(fresh) {
 			if port.CellsAt(fresh, at) != port.CellsAt(reused, at) {
 				same = 0
 			}
 			at += 1
 		}
-		port.AssertEq(t, same, 1, "revisited rows and grid metadata equal a fresh copy")
+		// pobjs: the objects the rebuild leaves in the grid, in order.
+		at = 0
+		for at < port.CellsLen(objects) {
+			if tabledata.TdAt(fresh, port.CellsAt(objects, at), tabledata.TdGrid()) == 0 {
+				if k >= port.CellsLen(pobjs) {
+					same = 0
+				} else if port.CellsAt(pobjs, k) != port.CellsAt(objects, at) {
+					same = 0
+				}
+				k += 1
+			}
+			at += 1
+		}
+		if k != port.CellsLen(pobjs) {
+			same = 0
+		}
 		port.CellsPush(reused, -999)
 		port.CellsPush(reused, -998)
 		turn += 1
 	}
-	port.AssertEq(t, tabledata.TdAt(model, 2, tabledata.TdRow()), 1, "the source topology is immutable")
-	port.AssertEq(t, tabledata.TdAt(model, 1, tabledata.TdGrid()), 0, "invisible rows never disable source records")
+	port.AssertEq(t, same, 1, "every page's arena and edge objects equal the full rebuild's")
+	port.AssertEq(t, tabledata.TdAt(model, 3, tabledata.TdRow()), 1, "the source topology is immutable")
+	port.AssertEq(t, tabledata.TdAt(model, 2, tabledata.TdGrid()), 0, "invisible rows never disable source records")
 }
 
 func tiIncident(model *port.Cells, nr int32, nc int32, b int32, axis int32, r int32, c int32) int32 {

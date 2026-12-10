@@ -310,12 +310,20 @@ pub(crate) fn tp_clips(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
     crate::port::cells_set(colours, (donor * bg_stride()) + 3, -1 - r#ref);
     return 0;
 }
-pub(crate) fn tp_x_lines(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, by_grid: &mut crate::port::Cells, grid: i32, page: i32, ltr: i32, mode: i32, mut xs: &mut crate::port::Cells) -> i32 {
+pub(crate) fn tp_x_begin(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, by_grid: &mut crate::port::Cells, grid: i32, ltr: i32, mode: i32, mut origins: &mut crate::port::Cells, mut xc: &mut crate::port::Cells) -> i32 {
     let np: i32 = ti_hi(by_grid, grid);
     let nc: i32 = td_at(model, grid, td_ncols());
-    let origins: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut p: i32 = 0;
     let mut member: i32 = ti_lo(by_grid, grid);
+    let mut i: i32 = 0;
+    crate::port::cells_drop(origins, 0);
+    crate::port::cells_drop(xc, 0);
+    while i <= nc {
+        crate::port::cells_push(xc, 0);
+        crate::port::cells_push(xc, 0);
+        crate::port::cells_push(xc, 0);
+        i += 1;
+    }
     while member < np {
         p = crate::port::cells_at(by_grid, member);
         if rd_fp_at(placed, p, rd_fp_box()) == grid {
@@ -327,10 +335,6 @@ pub(crate) fn tp_x_lines(boxes: &mut crate::port::Cells, model: &mut crate::port
         }
         member += 1;
     }
-    if page >= crate::port::cells_len(origins) {
-        return 0;
-    }
-    let origin: i32 = crate::port::cells_at(origins, page);
     member = ti_lo(by_grid, grid);
     while member < np {
         p = crate::port::cells_at(by_grid, member);
@@ -343,19 +347,41 @@ pub(crate) fn tp_x_lines(boxes: &mut crate::port::Cells, model: &mut crate::port
                     let old_origin: i32 = crate::port::cells_at(origins, pg);
                     let c: i32 = td_at(model, b, td_col());
                     let cs: i32 = td_at(model, b, td_cs());
-                    let x: i32 = (tp_log(placed, frags, p, mode, 0) - old_origin) + origin;
+                    let rel: i32 = tp_log(placed, frags, p, mode, 0) - old_origin;
                     let w: i32 = tp_log(placed, frags, p, mode, 2);
+                    let c3: i32 = c * 3;
+                    let e3: i32 = (c + cs) * 3;
+                    crate::port::cells_set(xc, c3, rel);
+                    crate::port::cells_set(xc, c3 + 2, 1);
+                    crate::port::cells_set(xc, e3, rel);
+                    crate::port::cells_set(xc, e3 + 2, 1);
                     if ltr == 1 {
-                        crate::port::cells_set(xs, c, x);
-                        crate::port::cells_set(xs, c + cs, x + w);
+                        crate::port::cells_set(xc, c3 + 1, 0);
+                        crate::port::cells_set(xc, e3 + 1, w);
                     } else {
-                        crate::port::cells_set(xs, c, x + w);
-                        crate::port::cells_set(xs, c + cs, x);
+                        crate::port::cells_set(xc, c3 + 1, w);
+                        crate::port::cells_set(xc, e3 + 1, 0);
                     }
                 }
             }
         }
         member += 1;
+    }
+    return 0;
+}
+pub(crate) fn tp_x_lines(model: &mut crate::port::Cells, origins: &mut crate::port::Cells, xc: &mut crate::port::Cells, grid: i32, page: i32, mut xs: &mut crate::port::Cells) -> i32 {
+    let nc: i32 = td_at(model, grid, td_ncols());
+    if page >= crate::port::cells_len(origins) {
+        return 0;
+    }
+    let origin: i32 = crate::port::cells_at(origins, page);
+    let mut line: i32 = 0;
+    while line <= nc {
+        let l3: i32 = line * 3;
+        if crate::port::cells_at(xc, l3 + 2) == 1 {
+            crate::port::cells_set(xs, line, (crate::port::cells_at(xc, l3) + origin) + crate::port::cells_at(xc, l3 + 1));
+        }
+        line += 1;
     }
     // An unobservable interior boundary has only spanning constraints;
     // their equal distribution and start-side remainders are the solver's.
@@ -394,11 +420,11 @@ pub(crate) fn tp_x_lines(boxes: &mut crate::port::Cells, model: &mut crate::port
     }
     return 0;
 }
-pub(crate) fn tp_lines(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, source_model: &mut crate::port::Cells, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, by_grid: &mut crate::port::Cells, grid: i32, page: i32, ltr: i32, mode: i32, mut xs: &mut crate::port::Cells, mut ys: &mut crate::port::Cells) -> i32 {
+pub(crate) fn tp_lines(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, source_model: &mut crate::port::Cells, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, by_page: &mut crate::port::Cells, origins: &mut crate::port::Cells, xc: &mut crate::port::Cells, grid: i32, page: i32, ltr: i32, mode: i32, mut xs: &mut crate::port::Cells, mut ys: &mut crate::port::Cells) -> i32 {
     let nc: i32 = td_at(model, grid, td_ncols());
     let nr: i32 = td_at(model, grid, td_nrows());
-    let n: i32 = ti_hi(by_grid, grid);
-    let mut member: i32 = ti_lo(by_grid, grid);
+    let n: i32 = ti_hi(by_page, page);
+    let mut member: i32 = ti_lo(by_page, page);
     let mut i: i32 = 0;
     let mut p: i32 = 0;
     while i <= nc {
@@ -411,7 +437,7 @@ pub(crate) fn tp_lines(boxes: &mut crate::port::Cells, model: &mut crate::port::
         i += 1;
     }
     while member < n {
-        p = crate::port::cells_at(by_grid, member);
+        p = crate::port::cells_at(by_page, member);
         let b: i32 = rd_fp_at(placed, p, rd_fp_box());
         if (rd_fp_at(placed, p, rd_fp_page()) == page) && (td_base(model, b) >= 0) {
             if td_at(model, b, td_grid()) == grid {
@@ -439,94 +465,199 @@ pub(crate) fn tp_lines(boxes: &mut crate::port::Cells, model: &mut crate::port::
         }
         member += 1;
     }
-    tp_x_lines(boxes, source_model, placed, frags, by_grid, grid, page, ltr, mode, xs);
+    tp_x_lines(source_model, origins, xc, grid, page, xs);
     return 0;
 }
-pub fn tp_page_model(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, objects: &mut crate::port::Cells, placed: &mut crate::port::Cells, by_grid: &mut crate::port::Cells, grid: i32, page: i32, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn tp_hideable(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, grid: i32, b: i32) -> i32 {
+    if td_base(model, b) < 0 {
+        return 0;
+    }
+    if td_at(model, b, td_grid()) != grid {
+        return 0;
+    }
+    let kind: i32 = bx_at(boxes, b, bf_inner());
+    if (kind == it_table_row()) || (kind == it_table_cell()) {
+        return 1;
+    }
+    if tg_group(kind) == 1 {
+        return 2;
+    }
+    return 0;
+}
+pub(crate) fn tp_restore(model: &mut crate::port::Cells, mut out: &mut crate::port::Cells, b: i32) -> i32 {
+    let base: i32 = td_base(model, b);
+    let mut field: i32 = 0;
+    while field < td_stride() {
+        crate::port::cells_set(out, base + field, crate::port::cells_at(model, base + field));
+        field += 1;
+    }
+    return 0;
+}
+pub fn tp_page_begin(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, objects: &mut crate::port::Cells, grid: i32, mut out: &mut crate::port::Cells, mut rbx: &mut crate::port::Cells, mut statics: &mut crate::port::Cells, mut groups: &mut crate::port::Cells, mut gcount: &mut crate::port::Cells, mut rowmap: &mut crate::port::Cells, mut dirty: &mut crate::port::Cells, mut prev: &mut crate::port::Cells) -> i32 {
     let nr: i32 = td_at(model, grid, td_nrows());
     let nb: i32 = crate::port::cells_len(objects);
-    let np: i32 = ti_hi(by_grid, grid);
-    let mut member: i32 = ti_lo(by_grid, grid);
-    let row_map: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let visible: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let keys: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut i: i32 = 0;
-    let mut p: i32 = 0;
-    let mut b: i32 = 0;
-    // One reusable full model per emission; each fragment restores only
-    // this grid's records. Drop the previous fragment's appended rows/edges.
     if crate::port::cells_len(out) == 0 {
         crate::port::cells_append(out, model, 0, crate::port::cells_len(model));
     }
     crate::port::cells_drop(out, crate::port::cells_len(model));
-    let mut object: i32 = 0;
-    while object < nb {
-        let base: i32 = td_base(model, crate::port::cells_at(objects, object));
-        let mut field: i32 = 0;
-        while field < td_stride() {
-            crate::port::cells_set(out, base + field, crate::port::cells_at(model, base + field));
-            field += 1;
+    crate::port::cells_drop(statics, 0);
+    crate::port::cells_drop(groups, 0);
+    crate::port::cells_drop(gcount, 0);
+    crate::port::cells_drop(rowmap, 0);
+    crate::port::cells_drop(dirty, 0);
+    crate::port::cells_drop(prev, 0);
+    while i < nb {
+        let b: i32 = crate::port::cells_at(objects, i);
+        let h: i32 = tp_hideable(boxes, model, grid, b);
+        let mut key: i32 = -1;
+        tp_restore(model, out, b);
+        if h == 0 {
+            crate::port::cells_push(statics, b);
+        } else {
+            td_set(out, b, td_grid(), -1);
         }
-        object += 1;
-    }
-    i = 0;
-    while i < nr {
-        crate::port::cells_push(row_map, -1);
+        if h == 1 {
+            key = td_at(model, b, td_row());
+        }
+        if h == 2 {
+            crate::port::cells_push(groups, b);
+            crate::port::cells_push(gcount, 0);
+            crate::port::cells_push(gcount, -1);
+        }
+        crate::port::cells_push(keys, key);
         i += 1;
     }
-    while member < np {
-        p = crate::port::cells_at(by_grid, member);
+    ti_index(keys, nr, rbx);
+    i = 0;
+    while i < nr {
+        crate::port::cells_push(rowmap, -1);
+        i += 1;
+    }
+    return 0;
+}
+pub(crate) fn tp_group_at(groups: &mut crate::port::Cells, g: i32) -> i32 {
+    // `g`'s position in the ascending `groups`, or -1.
+    let mut lo: i32 = 0;
+    let mut hi: i32 = crate::port::cells_len(groups);
+    while lo < hi {
+        let mid: i32 = (lo + hi) / 2;
+        let v: i32 = crate::port::cells_at(groups, mid);
+        if v == g {
+            return mid;
+        }
+        if v < g {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    return -1;
+}
+pub(crate) fn tp_sorted_push(mut list: &mut crate::port::Cells, b: i32) -> i32 {
+    // `b` into ascending `list` from its end: near-sorted input is linear.
+    crate::port::cells_push(list, b);
+    let mut j: i32 = crate::port::cells_len(list) - 1;
+    while (j > 0) && (crate::port::cells_at(list, j - 1) > b) {
+        crate::port::cells_set(list, j, crate::port::cells_at(list, j - 1));
+        j -= 1;
+    }
+    crate::port::cells_set(list, j, b);
+    return 0;
+}
+pub fn tp_page_model(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, objects: &mut crate::port::Cells, placed: &mut crate::port::Cells, by_page: &mut crate::port::Cells, grid: i32, page: i32, mut out: &mut crate::port::Cells, rbx: &mut crate::port::Cells, statics: &mut crate::port::Cells, groups: &mut crate::port::Cells, mut gcount: &mut crate::port::Cells, mut rowmap: &mut crate::port::Cells, mut dirty: &mut crate::port::Cells, mut prev: &mut crate::port::Cells, mut pobjs: &mut crate::port::Cells) -> i32 {
+    let visible: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let items: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let touched: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    // Drop the previous fragment's appended rows/edges; undo what it showed.
+    crate::port::cells_drop(out, crate::port::cells_len(model));
+    while i < crate::port::cells_len(dirty) {
+        let b: i32 = crate::port::cells_at(dirty, i);
+        tp_restore(model, out, b);
+        td_set(out, b, td_grid(), -1);
+        i += 1;
+    }
+    crate::port::cells_drop(dirty, 0);
+    tp_restore(model, out, grid);
+    i = 0;
+    while i < crate::port::cells_len(prev) {
+        crate::port::cells_set(rowmap, crate::port::cells_at(prev, i), -1);
+        i += 1;
+    }
+    crate::port::cells_drop(prev, 0);
+    let mut member: i32 = ti_lo(by_page, page);
+    let end: i32 = ti_hi(by_page, page);
+    while member < end {
+        let p: i32 = crate::port::cells_at(by_page, member);
         let rb: i32 = rd_fp_at(placed, p, rd_fp_box());
         if rd_fp_at(placed, p, rd_fp_page()) == page {
             if td_base(model, rb) >= 0 {
                 if (td_at(model, rb, td_grid()) == grid) && (bx_at(boxes, rb, bf_inner()) == it_table_row()) {
                     let row: i32 = td_at(model, rb, td_row());
-                    let next_row: i32 = crate::port::cells_len(visible);
-                    crate::port::cells_set(row_map, row, next_row);
+                    crate::port::cells_set(rowmap, row, crate::port::cells_len(visible));
+                    crate::port::cells_push(prev, row);
                     crate::port::cells_push(visible, rb);
                 }
             }
         }
         member += 1;
     }
-    let mut object_at: i32 = 0;
-    while object_at < nb {
-        b = crate::port::cells_at(objects, object_at);
-        if td_base(model, b) >= 0 {
-            if td_at(model, b, td_grid()) == grid {
-                let kind: i32 = bx_at(boxes, b, bf_inner());
-                if (kind == it_table_row()) || (kind == it_table_cell()) {
-                    let old_row: i32 = td_at(model, b, td_row());
-                    let new_row: i32 = crate::port::cells_at(row_map, old_row);
-                    if new_row < 0 {
-                        td_set(out, b, td_grid(), -1);
-                    } else {
-                        td_set(out, b, td_row(), new_row);
-                    }
-                }
-                if tg_group(kind) == 1 {
-                    let mut start: i32 = -1;
-                    let mut count: i32 = 0;
-                    let mut j: i32 = 0;
-                    while j < crate::port::cells_len(visible) {
-                        let rb: i32 = crate::port::cells_at(visible, j);
-                        if td_at(model, rb, td_group()) == b {
-                            if start < 0 {
-                                start = j;
-                            }
-                            count += 1;
-                        }
-                        j += 1;
-                    }
-                    if count == 0 {
-                        td_set(out, b, td_grid(), -1);
-                    } else {
-                        td_set(out, b, td_row(), start);
-                        td_set(out, b, td_rs(), count);
-                    }
-                }
+    i = 0;
+    while i < crate::port::cells_len(visible) {
+        let rb: i32 = crate::port::cells_at(visible, i);
+        let row: i32 = td_at(model, rb, td_row());
+        // A row placed twice on the page takes its last position, once.
+        if crate::port::cells_at(rowmap, row) == i {
+            let mut at: i32 = ti_lo(rbx, row);
+            let bend: i32 = ti_hi(rbx, row);
+            while at < bend {
+                let b: i32 = crate::port::cells_at(objects, crate::port::cells_at(rbx, at));
+                tp_restore(model, out, b);
+                td_set(out, b, td_row(), i);
+                crate::port::cells_push(dirty, b);
+                tp_sorted_push(items, b);
+                at += 1;
             }
         }
-        object_at += 1;
+        let k: i32 = tp_group_at(groups, td_at(model, rb, td_group()));
+        if k >= 0 {
+            if crate::port::cells_at(gcount, (k * 2) + 1) < 0 {
+                crate::port::cells_set(gcount, (k * 2) + 1, i);
+                crate::port::cells_push(touched, k);
+            }
+            crate::port::cells_set(gcount, k * 2, crate::port::cells_at(gcount, k * 2) + 1);
+        }
+        i += 1;
+    }
+    i = 0;
+    while i < crate::port::cells_len(touched) {
+        let k: i32 = crate::port::cells_at(touched, i);
+        let b: i32 = crate::port::cells_at(groups, k);
+        tp_restore(model, out, b);
+        td_set(out, b, td_row(), crate::port::cells_at(gcount, (k * 2) + 1));
+        td_set(out, b, td_rs(), crate::port::cells_at(gcount, k * 2));
+        crate::port::cells_set(gcount, k * 2, 0);
+        crate::port::cells_set(gcount, (k * 2) + 1, -1);
+        crate::port::cells_push(dirty, b);
+        tp_sorted_push(items, b);
+        i += 1;
+    }
+    // The page's objects: the statics and the shown, merged ascending.
+    crate::port::cells_drop(pobjs, 0);
+    let mut a: i32 = 0;
+    let mut c: i32 = 0;
+    let na: i32 = crate::port::cells_len(statics);
+    let nc: i32 = crate::port::cells_len(items);
+    while (a < na) || (c < nc) {
+        if (a < na) && ((c >= nc) || (crate::port::cells_at(statics, a) < crate::port::cells_at(items, c))) {
+            crate::port::cells_push(pobjs, crate::port::cells_at(statics, a));
+            a += 1;
+        } else {
+            crate::port::cells_push(pobjs, crate::port::cells_at(items, c));
+            c += 1;
+        }
     }
     let visible_count: i32 = crate::port::cells_len(visible);
     let row_base: i32 = crate::port::cells_len(out);
@@ -553,25 +684,77 @@ pub(crate) fn tp_cut_drops(cut: i32, winner: i32, grid: i32) -> i32 {
     }
     return 0;
 }
-pub(crate) fn tp_prev_break(placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, by_box: &mut crate::port::Cells, b: i32, page: i32) -> i32 {
-    // D1582: the break of table `b`'s fragment on the latest page before
-    // `page`, or `fr-complete` where `page` holds its first.
+pub(crate) fn tp_prev_begin(placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, by_box: &mut crate::port::Cells, b: i32, mut pb: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(pb, 0);
     let pn: i32 = ti_hi(by_box, b);
     let mut at: i32 = ti_lo(by_box, b);
-    let mut best: i32 = -1;
-    let mut brk: i32 = fr_complete();
+    let mut lo: i32 = 2147483647;
+    let mut hi: i32 = -1;
+    let keys: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let brks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ix: &mut crate::port::Cells = &mut crate::port::Cells::new();
     while at < pn {
         let p: i32 = crate::port::cells_at(by_box, at);
         if rd_fp_at(placed, p, rd_fp_box()) == b {
             let pg: i32 = rd_fp_at(placed, p, rd_fp_page());
-            if (pg < page) && (pg > best) {
-                best = pg;
-                brk = fr_at(frags, rd_fp_at(placed, p, rd_fp_frag()), ff_break());
+            if pg >= 0 {
+                if pg < lo {
+                    lo = pg;
+                }
+                if pg > hi {
+                    hi = pg;
+                }
+                crate::port::cells_push(keys, pg);
+                crate::port::cells_push(brks, fr_at(frags, rd_fp_at(placed, p, rd_fp_frag()), ff_break()));
             }
         }
         at += 1;
     }
-    return brk;
+    if hi < 0 {
+        crate::port::cells_push(pb, 0);
+        return 0;
+    }
+    let span: i32 = (hi - lo) + 1;
+    let mut i: i32 = 0;
+    let mut last: i32 = fr_complete();
+    while i < crate::port::cells_len(keys) {
+        crate::port::cells_set(keys, i, crate::port::cells_at(keys, i) - lo);
+        i += 1;
+    }
+    ti_index(keys, span, ix);
+    // pb: [lo, answer for lo, lo+1, ..., hi+1]
+    crate::port::cells_push(pb, lo);
+    i = 0;
+    while i <= span {
+        crate::port::cells_push(pb, last);
+        if i < span {
+            let first: i32 = ti_lo(ix, i);
+            let stop: i32 = ti_hi(ix, i);
+            if first < stop {
+                let member: i32 = crate::port::cells_at(ix, first);
+                last = crate::port::cells_at(brks, member);
+            }
+        }
+        i += 1;
+    }
+    return 0;
+}
+pub(crate) fn tp_prev_break(pb: &mut crate::port::Cells, page: i32) -> i32 {
+    // D1582: the break of the table's fragment on the latest page before
+    // `page`, or `fr-complete` where `page` holds its first.
+    if crate::port::cells_len(pb) <= 1 {
+        return fr_complete();
+    }
+    let lo: i32 = crate::port::cells_at(pb, 0);
+    let mut k: i32 = page - lo;
+    let top: i32 = crate::port::cells_len(pb) - 2;
+    if k <= 0 {
+        return fr_complete();
+    }
+    if k > top {
+        k = top;
+    }
+    return crate::port::cells_at(pb, k + 1);
 }
 pub(crate) fn tp_cut_kind(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, pmodel: &mut crate::port::Cells, grid: i32, brk: i32, last: i32) -> i32 {
     // D1582: how a fragment of collapsed table `grid` is cut at its start
@@ -860,6 +1043,17 @@ pub fn tp_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
                 let whole: &mut crate::port::Cells = &mut crate::port::Cells::new();
                 let pn: i32 = ti_hi(by_box, b);
                 let mut placement: i32 = ti_lo(by_box, b);
+                let rbx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                let statics: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                let groups: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                let gcount: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                let rowmap: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                let dirty: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                let prev: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                let pobjs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                let pb: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                let origins: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                let xc: &mut crate::port::Cells = &mut crate::port::Cells::new();
                 let mut p: i32 = 0;
                 let mut count: i32 = 0;
                 if ut_word(t, rows, el, us_direction(), kwt_direction()) == 1 {
@@ -872,21 +1066,24 @@ pub fn tp_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
                     }
                 }
                 te_object_list(members, b, objects);
+                tp_page_begin(boxes, model, objects, b, fragment_model, rbx, statics, groups, gcount, rowmap, dirty, prev);
+                tp_prev_begin(placed, frags, by_box, b, pb);
                 while placement < pn {
                     p = crate::port::cells_at(by_box, placement);
                     if rd_fp_at(placed, p, rd_fp_box()) == b {
                         let page: i32 = rd_fp_at(placed, p, rd_fp_page());
                         let xs: &mut crate::port::Cells = &mut crate::port::Cells::new();
                         let ys: &mut crate::port::Cells = &mut crate::port::Cells::new();
-                        tp_page_model(boxes, model, objects, placed, by_grid, b, page, fragment_model);
+                        tp_page_model(boxes, model, objects, placed, by_page, b, page, fragment_model, rbx, statics, groups, gcount, rowmap, dirty, prev, pobjs);
                         // The table's mode is the one its grid was laid out in.
                         if mode < 0 {
                             mode = fr_at(frags, rd_fp_at(placed, p, rd_fp_frag()), ff_flow());
+                            tp_x_begin(boxes, model, placed, frags, by_grid, b, ltr, mode, origins, xc);
                         }
-                        te_build_objects(boxes, objects, t, rows, lens, b, ltr, mode, fragment_model);
-                        tp_lines(boxes, fragment_model, model, placed, frags, by_grid, b, page, ltr, mode, xs, ys);
+                        te_build_objects(boxes, pobjs, t, rows, lens, b, ltr, mode, fragment_model);
+                        tp_lines(boxes, fragment_model, model, placed, frags, by_page, origins, xc, b, page, ltr, mode, xs, ys);
                         let tbrk: i32 = fr_at(frags, rd_fp_at(placed, p, rd_fp_frag()), ff_break());
-                        let pbrk: i32 = tp_prev_break(placed, frags, by_box, b, page);
+                        let pbrk: i32 = tp_prev_break(pb, page);
                         let topcut: i32 = tp_cut_kind(boxes, model, fragment_model, b, pbrk, 0);
                         let botcut: i32 = tp_cut_kind(boxes, model, fragment_model, b, tbrk, 1);
                         let pnr: i32 = td_at(fragment_model, b, td_nrows());

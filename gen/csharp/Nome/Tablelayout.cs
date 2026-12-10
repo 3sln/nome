@@ -29,7 +29,7 @@ internal static class Tablelayout {
         TlSet(model, b, border, w);
         return w;
     }
-    internal static int TlCellBorders(Port.Cells model, int grid, int b, int side) {
+    internal static int TlCellBordersScan(Port.Cells model, int grid, int b, int side) {
         int start = Tabledata.TdAt(model, grid, Tabledata.TdEdges());
         int end = start + Tabledata.TdAt(model, grid, Tabledata.TdNedges());
         int r = Tabledata.TdAt(model, b, Tabledata.TdRow());
@@ -69,6 +69,78 @@ internal static class Tablelayout {
                 }
             }
             at += 7;
+        }
+        if ((side == 0) || (side == 3)) {
+            return Tableborder.BcHalfEnd(w);
+        }
+        return Tableborder.BcHalfStart(w);
+    }
+    internal static int TlEdgeMax(Port.Cells model, int start, int nr, int nc, int axis, int r0, int r1, int c0, int c1, int w) {
+        // The widest edge record of `axis` over rows [r0, r1) and columns
+        // [c0, c1), clipped to the grid's dense record range (`te-key`).
+        int rhi = nr;
+        int chi = nc;
+        int best = w;
+        int r = r0;
+        if (axis == 0) {
+            rhi = nr + 1;
+        } else {
+            chi = nc + 1;
+        }
+        if (r < 0) {
+            r = 0;
+        }
+        while ((r < r1) && (r < rhi)) {
+            int c = c0;
+            if (c < 0) {
+                c = 0;
+            }
+            while ((c < c1) && (c < chi)) {
+                int ew = Port.CellsAt(model, (start + (7 * Tableedges.TeKey(nr, nc, axis, r, c))) + 3);
+                if (ew > best) {
+                    best = ew;
+                }
+                c += 1;
+            }
+            r += 1;
+        }
+        return best;
+    }
+    internal static int TlCellBorders(Port.Cells model, int grid, int b, int side) {
+        // D1611 (ST2): `te-build-objects` writes one record per grid edge in
+        // `te-key` order, so a cell side reads its own edges directly instead
+        // of scanning the whole grid's (O(cells x edges) per table: 29-55% of
+        // a financial report's CPU). Any other record count falls back to the scan.
+        int start = Tabledata.TdAt(model, grid, Tabledata.TdEdges());
+        int nedges = Tabledata.TdAt(model, grid, Tabledata.TdNedges());
+        int nr = Tabledata.TdAt(model, grid, Tabledata.TdNrows());
+        int nc = Tabledata.TdAt(model, grid, Tabledata.TdNcols());
+        if (nedges != (7 * (((nr + 1) * nc) + (nr * (nc + 1))))) {
+            return TlCellBordersScan(model, grid, b, side);
+        }
+        int r = Tabledata.TdAt(model, b, Tabledata.TdRow());
+        int c = Tabledata.TdAt(model, b, Tabledata.TdCol());
+        int re = r + Tabledata.TdAt(model, b, Tabledata.TdRs());
+        int ce = c + Tabledata.TdAt(model, b, Tabledata.TdCs());
+        int w = 0;
+        int vr1 = re;
+        // The table's own inline sides take only row line 0's edge (as the scan).
+        if ((b == grid) && (vr1 > 1)) {
+            vr1 = 1;
+        }
+        if (side == 0) {
+            w = TlEdgeMax(model, start, nr, nc, 0, r, r + 1, c, ce, 0);
+        }
+        if (side == 2) {
+            w = TlEdgeMax(model, start, nr, nc, 0, re, re + 1, c, ce, 0);
+        }
+        if (side == 3) {
+            int cl = Tabledata.TdLine(model, grid, c);
+            w = TlEdgeMax(model, start, nr, nc, 1, r, vr1, cl, cl + 1, 0);
+        }
+        if (side == 1) {
+            int cel = Tabledata.TdLine(model, grid, ce);
+            w = TlEdgeMax(model, start, nr, nc, 1, r, vr1, cel, cel + 1, 0);
         }
         if ((side == 0) || (side == 3)) {
             return Tableborder.BcHalfEnd(w);

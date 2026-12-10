@@ -38,7 +38,7 @@ pub(crate) fn tl_border(mut model: &mut crate::port::Cells, b: i32, side: i32, w
     tl_set(model, b, border, w);
     return w;
 }
-pub(crate) fn tl_cell_borders(model: &mut crate::port::Cells, grid: i32, b: i32, side: i32) -> i32 {
+pub(crate) fn tl_cell_borders_scan(model: &mut crate::port::Cells, grid: i32, b: i32, side: i32) -> i32 {
     let start: i32 = td_at(model, grid, td_edges());
     let end: i32 = start + td_at(model, grid, td_nedges());
     let r: i32 = td_at(model, b, td_row());
@@ -78,6 +78,78 @@ pub(crate) fn tl_cell_borders(model: &mut crate::port::Cells, grid: i32, b: i32,
             }
         }
         at += 7;
+    }
+    if (side == 0) || (side == 3) {
+        return bc_half_end(w);
+    }
+    return bc_half_start(w);
+}
+pub(crate) fn tl_edge_max(model: &mut crate::port::Cells, start: i32, nr: i32, nc: i32, axis: i32, r0: i32, r1: i32, c0: i32, c1: i32, w: i32) -> i32 {
+    // The widest edge record of `axis` over rows [r0, r1) and columns
+    // [c0, c1), clipped to the grid's dense record range (`te-key`).
+    let mut rhi: i32 = nr;
+    let mut chi: i32 = nc;
+    let mut best: i32 = w;
+    let mut r: i32 = r0;
+    if axis == 0 {
+        rhi = nr + 1;
+    } else {
+        chi = nc + 1;
+    }
+    if r < 0 {
+        r = 0;
+    }
+    while (r < r1) && (r < rhi) {
+        let mut c: i32 = c0;
+        if c < 0 {
+            c = 0;
+        }
+        while (c < c1) && (c < chi) {
+            let ew: i32 = crate::port::cells_at(model, (start + (7 * te_key(nr, nc, axis, r, c))) + 3);
+            if ew > best {
+                best = ew;
+            }
+            c += 1;
+        }
+        r += 1;
+    }
+    return best;
+}
+pub(crate) fn tl_cell_borders(model: &mut crate::port::Cells, grid: i32, b: i32, side: i32) -> i32 {
+    // D1611 (ST2): `te-build-objects` writes one record per grid edge in
+    // `te-key` order, so a cell side reads its own edges directly instead
+    // of scanning the whole grid's (O(cells x edges) per table: 29-55% of
+    // a financial report's CPU). Any other record count falls back to the scan.
+    let start: i32 = td_at(model, grid, td_edges());
+    let nedges: i32 = td_at(model, grid, td_nedges());
+    let nr: i32 = td_at(model, grid, td_nrows());
+    let nc: i32 = td_at(model, grid, td_ncols());
+    if nedges != (7 * (((nr + 1) * nc) + (nr * (nc + 1)))) {
+        return tl_cell_borders_scan(model, grid, b, side);
+    }
+    let r: i32 = td_at(model, b, td_row());
+    let c: i32 = td_at(model, b, td_col());
+    let re: i32 = r + td_at(model, b, td_rs());
+    let ce: i32 = c + td_at(model, b, td_cs());
+    let mut w: i32 = 0;
+    let mut vr1: i32 = re;
+    // The table's own inline sides take only row line 0's edge (as the scan).
+    if (b == grid) && (vr1 > 1) {
+        vr1 = 1;
+    }
+    if side == 0 {
+        w = tl_edge_max(model, start, nr, nc, 0, r, r + 1, c, ce, 0);
+    }
+    if side == 2 {
+        w = tl_edge_max(model, start, nr, nc, 0, re, re + 1, c, ce, 0);
+    }
+    if side == 3 {
+        let cl: i32 = td_line(model, grid, c);
+        w = tl_edge_max(model, start, nr, nc, 1, r, vr1, cl, cl + 1, 0);
+    }
+    if side == 1 {
+        let cel: i32 = td_line(model, grid, ce);
+        w = tl_edge_max(model, start, nr, nc, 1, r, vr1, cel, cel + 1, 0);
     }
     if (side == 0) || (side == 3) {
         return bc_half_end(w);

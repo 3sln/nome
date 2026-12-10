@@ -2396,24 +2396,47 @@ internal static class Round {
         }
         return 0;
     }
+    internal static int RdRepeatGroupOf(Port.Cells boxes, Port.Cells model, Port.Cells brk, int cpbase, Port.Cells parent, int box) {
+        // The nearest repeating group at or above `box`, or -1.
+        int ancestor = box;
+        while (ancestor >= 0) {
+            if (RdRepeatGroup(boxes, model, brk, cpbase, ancestor) == 1) {
+                return ancestor;
+            }
+            ancestor = Port.CellsAt(parent, ancestor);
+        }
+        return -1;
+    }
     public static int RdTableRepeatWindows(Port.Cells boxes, Port.Cells kids, Port.Cells model, Port.Cells brk, Port.Cells frags, Port.Cells placed, Port.Cells windows) {
+        // D1612 (ST3): each repeated copy's original is the earliest placement
+        // of the same box on its group's first page with the same break. It
+        // was found by scanning every earlier placement (quadratic in placed
+        // fragments: ~80% of a 20,000-page report's CPU); the placements on
+        // the group's first page are now chained per box once, in order, and
+        // a copy walks only its box's chain -- the same first match.
         int nb = Boxtree.BxCount(boxes);
         int np = RdFpCount(placed);
         int cpbase = Blocklayout.BlCpBase(brk, Boxtree.BxCount(boxes));
         Port.Cells parent = Port.NewCells();
         Port.Cells firstPage = Port.NewCells();
+        Port.Cells groups = Port.NewCells();
+        Port.Cells head = Port.NewCells();
+        Port.Cells tail = Port.NewCells();
+        Port.Cells chain = Port.NewCells();
         int b = 0;
         int p = 0;
         int count = 0;
         while (b < nb) {
             Port.CellsPush(parent, -1);
             Port.CellsPush(firstPage, -1);
+            Port.CellsPush(head, -1);
+            Port.CellsPush(tail, -1);
             b += 1;
         }
         b = 0;
         while (b < nb) {
-            int k = 0;
             int n = Boxtree.BxAt(boxes, b, Boxtree.BfCount());
+            int k = 0;
             while (k < n) {
                 int kid = Boxtree.BxKid(boxes, kids, b, k);
                 Port.CellsSet(parent, kid, b);
@@ -2432,17 +2455,27 @@ internal static class Round {
         }
         p = 0;
         while (p < np) {
-            int box = RdFpAt(placed, p, RdFpBox());
-            int ancestor = box;
-            int group = -1;
-            while (ancestor >= 0) {
-                if (RdRepeatGroup(boxes, model, brk, cpbase, ancestor) == 1) {
-                    group = ancestor;
-                    ancestor = -1;
-                } else {
-                    ancestor = Port.CellsAt(parent, ancestor);
+            int pbox = RdFpAt(placed, p, RdFpBox());
+            int pgroup = RdRepeatGroupOf(boxes, model, brk, cpbase, parent, pbox);
+            Port.CellsPush(groups, pgroup);
+            Port.CellsPush(chain, -1);
+            if (pgroup >= 0) {
+                if (RdFpAt(placed, p, RdFpPage()) == Port.CellsAt(firstPage, pgroup)) {
+                    int last = Port.CellsAt(tail, pbox);
+                    if (last < 0) {
+                        Port.CellsSet(head, pbox, p);
+                    } else {
+                        Port.CellsSet(chain, last, p);
+                    }
+                    Port.CellsSet(tail, pbox, p);
                 }
             }
+            p += 1;
+        }
+        p = 0;
+        while (p < np) {
+            int box = RdFpAt(placed, p, RdFpBox());
+            int group = Port.CellsAt(groups, p);
             if (group >= 0) {
                 int first = Port.CellsAt(firstPage, group);
                 int page = RdFpAt(placed, p, RdFpPage());
@@ -2450,22 +2483,20 @@ internal static class Round {
                     if (((p * RdLwStride()) + RdLwRules()) < Port.CellsLen(windows)) {
                         int f = RdFpAt(placed, p, RdFpFrag());
                         int end = Fragment.FrAt(frags, f, Fragment.FfBreak());
-                        int q = 0;
+                        int q = Port.CellsAt(head, box);
                         int copied = 0;
-                        while ((q < p) && (copied == 0)) {
-                            if ((RdFpAt(placed, q, RdFpBox()) == box) && (RdFpAt(placed, q, RdFpPage()) == first)) {
-                                int original = RdFpAt(placed, q, RdFpFrag());
-                                if (Fragment.FrAt(frags, original, Fragment.FfBreak()) == end) {
-                                    int field = 0;
-                                    while (field < 5) {
-                                        int value = RdLwAt(windows, q, field);
-                                        Port.CellsSet(windows, (p * RdLwStride()) + field, value);
-                                        field += 1;
-                                    }
-                                    copied = 1;
+                        while (((q >= 0) && (q < p)) && (copied == 0)) {
+                            int original = RdFpAt(placed, q, RdFpFrag());
+                            if (Fragment.FrAt(frags, original, Fragment.FfBreak()) == end) {
+                                int field = 0;
+                                while (field < 5) {
+                                    int value = RdLwAt(windows, q, field);
+                                    Port.CellsSet(windows, (p * RdLwStride()) + field, value);
+                                    field += 1;
                                 }
+                                copied = 1;
                             }
-                            q += 1;
+                            q = Port.CellsAt(chain, q);
                         }
                         int rules = RdLwAt(windows, p, RdLwRules());
                         if (rules >= 0) {

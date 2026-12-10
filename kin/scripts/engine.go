@@ -174,6 +174,80 @@ func main() {
 		check("BA9 scratch: projection allocations per paragraph", withinBudget, "within budget")
 	}
 
+	// Process CPU (user + sys), shared by the scaling rows below (D1611, D1618).
+	cpuNow := func() float64 {
+		var r syscall.Rusage
+		if err := syscall.Getrusage(syscall.RUSAGE_SELF, &r); err != nil {
+			panic(err)
+		}
+		return float64(r.Utime.Sec+r.Stime.Sec) + float64(r.Utime.Usec+r.Stime.Usec)/1e6
+	}
+
+	// D1611, D1612 (B21 ST2, ST3): TABLE WORK GROWS LINEARLY WITH THE
+	// DOCUMENT. Collapsed-border resolution (`tl-cell-borders`) scanned every
+	// edge of the grid for each side of each cell, and a repeated header's
+	// copy (`rd-table-repeat-windows`) scanned every earlier placed fragment
+	// for its original: both quadratic, 29-55% and up to ~80% of a 20,000-page
+	// financial report's CPU (docs/research/stress-financial-2026-12.md).
+	// The same generated input at n and 4n must cost about 4x, not 16x: the
+	// row compares process CPU (min of three, load-independent enough), and
+	// the quadratic versions measured 7.3x (wide), 8.7x (many) and 8.9x
+	// (single, ST16) here, the linear ones 4.2-4.3x. Six is the line between them.
+	if filter == "" || strings.Contains("D1611 D1612 table work scales linearly", filter) {
+		cost := func(src string) float64 {
+			best := math.Inf(1)
+			for i := 0; i < 3; i++ {
+				t0 := cpuNow()
+				e := mustNome(nomeapi.New(nomeapi.NewConfig()))
+				d := mustNome(e.Expand(src))
+				mustNome(d.Resolve(e))
+				p := mustNome(e.Project(d, nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800,
+					Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}))
+				mustNome(e.Emit(p, d))
+				if c := cpuNow() - t0; c < best {
+					best = c
+				}
+			}
+			return best
+		}
+		// One collapsed table, 16 rows of `cols` cells: cells and edges both grow with cols.
+		wide := func(cols int) string {
+			var b strings.Builder
+			b.WriteString(`<style>@page{size:2000px 400px;margin:0}table{border-collapse:collapse}td{border:1px solid;padding:0;font:4px sans-serif}</style><table>`)
+			for r := 0; r < 16; r++ {
+				b.WriteString("<tr>" + strings.Repeat("<td>1", cols))
+			}
+			return b.String() + "</table>"
+		}
+		// `n` tables of a 16-cell header and six one-cell rows, a row a page:
+		// every page after a table's first holds a repeated header copy.
+		many := func(n int) string {
+			var b strings.Builder
+			b.WriteString(`<style>@page{size:200px 20px;margin:0}body{margin:0;font:8px/10px sans-serif}table{border-spacing:0}td,th{padding:0}</style>`)
+			for t := 0; t < n; t++ {
+				b.WriteString("<table><thead><tr>" + strings.Repeat("<th>h", 16) + "</tr></thead><tbody>" +
+					strings.Repeat("<tr><td colspan=16>x</td></tr>", 6) + "</tbody></table>")
+			}
+			return b.String()
+		}
+		ratio := func(gen func(int) string, n int) string {
+			small, large := cost(gen(n)), cost(gen(4*n))
+			if large < 6*small {
+				return "linear"
+			}
+			return fmt.Sprintf("%.1fx the CPU for 4x the input (%.3f s, %.3f s)", large/small, small, large)
+		}
+		check("D1611 D1612 table work scales linearly: collapsed borders of one wide table (ST2)", ratio(wide, 200), "linear")
+		check("D1611 D1612 table work scales linearly: repeated headers of many tables (ST3)", ratio(many, 100), "linear")
+		// One collapsed table of four columns broken a row a page: its paint
+		// inputs were rebuilt from the whole table on every page (ST16).
+		single := func(rows int) string {
+			return `<style>@page{size:200px 40px;margin:0}body{margin:0;font:8px/10px sans-serif}table{border-collapse:collapse}td,th{border:1px solid;padding:0}</style><table><thead><tr><th>a<th>b<th>c<th>d</tr></thead><tbody>` +
+				strings.Repeat("<tr><td>1<td>2<td>3<td>4</tr>", rows) + "</tbody></table>"
+		}
+		check("D1611 D1612 table work scales linearly: collapsed paint inputs of one long table (ST16)", ratio(single, 250), "linear")
+	}
+
 	// D1618 (B21 ST11): MARGIN-BOX AND FLOW WORK GROWS LINEARLY WITH THE
 	// DOCUMENT. Each named-string or running-element assignment walked every
 	// box (`mg-assigned`), every margin box of every page filtered every
@@ -185,13 +259,6 @@ func main() {
 	// process CPU, min of three, as D1611's row. Six is the line between the
 	// quadratic and the linear forms (measured in the D1618 row).
 	if filter == "" || strings.Contains("D1618 margin work scales linearly", filter) {
-		cpuNow := func() float64 {
-			var r syscall.Rusage
-			if err := syscall.Getrusage(syscall.RUSAGE_SELF, &r); err != nil {
-				panic(err)
-			}
-			return float64(r.Utime.Sec+r.Stime.Sec) + float64(r.Utime.Usec+r.Stime.Usec)/1e6
-		}
 		// n chapters, a page each, ten to a <div>: a running head, a chapter
 		// string and four more named strings, six margin boxes asking.
 		book := func(n int) string {

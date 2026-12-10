@@ -8,6 +8,7 @@ use crate::nome::round::*;
 use crate::nome::sizing::*;
 use crate::nome::tabledata::*;
 use crate::nome::tableedges::*;
+use crate::nome::tablegrid::*;
 use crate::nome::tableindex::*;
 use crate::nome::tablepaint::*;
 
@@ -77,8 +78,91 @@ pub(crate) fn ti_place(mut placed: &mut crate::port::Cells, page: i32, r#box: i3
     crate::port::cells_push(placed, 0);
     return 0;
 }
+pub(crate) fn ti_page_model_scan(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, objects: &mut crate::port::Cells, placed: &mut crate::port::Cells, by_grid: &mut crate::port::Cells, grid: i32, page: i32, mut out: &mut crate::port::Cells) -> i32 {
+    let nr: i32 = td_at(model, grid, td_nrows());
+    let nb: i32 = crate::port::cells_len(objects);
+    let np: i32 = ti_hi(by_grid, grid);
+    let mut member: i32 = ti_lo(by_grid, grid);
+    let row_map: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let visible: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    let mut p: i32 = 0;
+    let mut b: i32 = 0;
+    if crate::port::cells_len(out) == 0 {
+        crate::port::cells_append(out, model, 0, crate::port::cells_len(model));
+    }
+    crate::port::cells_drop(out, crate::port::cells_len(model));
+    while i < nb {
+        let base: i32 = td_base(model, crate::port::cells_at(objects, i));
+        let mut field: i32 = 0;
+        while field < td_stride() {
+            crate::port::cells_set(out, base + field, crate::port::cells_at(model, base + field));
+            field += 1;
+        }
+        i += 1;
+    }
+    i = 0;
+    while i < nr {
+        crate::port::cells_push(row_map, -1);
+        i += 1;
+    }
+    while member < np {
+        p = crate::port::cells_at(by_grid, member);
+        let rb: i32 = rd_fp_at(placed, p, rd_fp_box());
+        if rd_fp_at(placed, p, rd_fp_page()) == page {
+            if (td_at(model, rb, td_grid()) == grid) && (bx_at(boxes, rb, bf_inner()) == it_table_row()) {
+                crate::port::cells_set(row_map, td_at(model, rb, td_row()), crate::port::cells_len(visible));
+                crate::port::cells_push(visible, rb);
+            }
+        }
+        member += 1;
+    }
+    i = 0;
+    while i < nb {
+        b = crate::port::cells_at(objects, i);
+        let kind: i32 = bx_at(boxes, b, bf_inner());
+        if (kind == it_table_row()) || (kind == it_table_cell()) {
+            let nrow: i32 = crate::port::cells_at(row_map, td_at(model, b, td_row()));
+            if nrow < 0 {
+                td_set(out, b, td_grid(), -1);
+            } else {
+                td_set(out, b, td_row(), nrow);
+            }
+        }
+        if tg_group(kind) == 1 {
+            let mut start: i32 = -1;
+            let mut count: i32 = 0;
+            let mut j: i32 = 0;
+            while j < crate::port::cells_len(visible) {
+                if td_at(model, crate::port::cells_at(visible, j), td_group()) == b {
+                    if start < 0 {
+                        start = j;
+                    }
+                    count += 1;
+                }
+                j += 1;
+            }
+            if count == 0 {
+                td_set(out, b, td_grid(), -1);
+            } else {
+                td_set(out, b, td_row(), start);
+                td_set(out, b, td_rs(), count);
+            }
+        }
+        i += 1;
+    }
+    td_set(out, grid, td_nrows(), crate::port::cells_len(visible));
+    td_set(out, grid, td_rs(), crate::port::cells_len(visible));
+    td_set(out, grid, td_rows(), crate::port::cells_len(out));
+    i = 0;
+    while i < crate::port::cells_len(visible) {
+        crate::port::cells_push(out, crate::port::cells_at(visible, i));
+        i += 1;
+    }
+    return 0;
+}
 #[test]
-fn test_fragment_model_reuse_restores_absent_rows_and_discards_old_edge_tails() {
+fn test_incremental_fragment_model_is_the_full_rebuild_on_every_page() {
     let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let placed: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -86,54 +170,113 @@ fn test_fragment_model_reuse_restores_absent_rows_and_discards_old_edge_tails() 
     let reused: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let by_box: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let by_grid: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let by_page: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rbx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let statics: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let groups: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let gcount: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rowmap: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let dirty: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let prev: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pobjs: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut b: i32 = 0;
+    let mut same: i32 = 1;
     ti_box(boxes, it_table());
+    ti_box(boxes, it_table_row_group());
     ti_box(boxes, it_table_row());
     ti_box(boxes, it_table_row());
     ti_box(boxes, it_table_cell());
     ti_box(boxes, it_table_cell());
-    while b < 5 {
+    ti_box(boxes, it_table_cell());
+    ti_box(boxes, it_table_row_group());
+    ti_box(boxes, it_table_row());
+    ti_box(boxes, it_table_cell());
+    ti_box(boxes, it_table_column());
+    while b < 11 {
         bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
         b += 1;
     }
     b = 0;
-    while b < 5 {
+    while b < 11 {
         td_new(model, b, 0);
         crate::port::cells_push(objects, b);
         b += 1;
     }
-    td_set(model, 0, td_nrows(), 2);
-    td_set(model, 0, td_rs(), 2);
-    td_set(model, 0, td_ncols(), 1);
-    td_set(model, 2, td_row(), 1);
-    td_set(model, 4, td_row(), 1);
-    ti_place(placed, 0, 1);
+    td_set(model, 0, td_nrows(), 3);
+    td_set(model, 0, td_rs(), 3);
+    td_set(model, 0, td_ncols(), 2);
+    td_set(model, 1, td_row(), 0);
+    td_set(model, 1, td_rs(), 2);
+    td_set(model, 7, td_row(), 2);
+    td_set(model, 7, td_rs(), 1);
+    td_set(model, 2, td_row(), 0);
+    td_set(model, 3, td_row(), 1);
+    td_set(model, 8, td_row(), 2);
+    td_set(model, 2, td_group(), 1);
+    td_set(model, 3, td_group(), 1);
+    td_set(model, 8, td_group(), 7);
+    td_set(model, 4, td_row(), 0);
+    td_set(model, 5, td_row(), 0);
+    td_set(model, 5, td_col(), 1);
+    td_set(model, 6, td_row(), 1);
+    td_set(model, 9, td_row(), 2);
+    ti_place(placed, 0, 0);
+    ti_place(placed, 0, 2);
+    ti_place(placed, 0, 4);
     ti_place(placed, 0, 3);
-    ti_place(placed, 1, 2);
-    ti_place(placed, 1, 4);
-    tp_placement_index(model, placed, 5, by_box, by_grid);
+    ti_place(placed, 1, 0);
+    ti_place(placed, 1, 3);
+    ti_place(placed, 1, 6);
+    ti_place(placed, 1, 8);
+    ti_place(placed, 2, 0);
+    ti_place(placed, 2, 8);
+    ti_place(placed, 2, 9);
+    ti_place(placed, 3, 0);
+    ti_place(placed, 3, 2);
+    ti_place(placed, 3, 8);
+    tp_placement_index(model, placed, 11, by_box, by_grid);
+    tp_page_index(placed, by_page);
+    tp_page_begin(boxes, model, objects, 0, reused, rbx, statics, groups, gcount, rowmap, dirty, prev);
     let mut turn: i32 = 0;
-    while turn < 6 {
-        let page: i32 = turn - ((turn / 2) * 2);
+    while turn < 9 {
+        let page: i32 = (turn * 5) - (((turn * 5) / 4) * 4);
         let fresh: &mut crate::port::Cells = &mut crate::port::Cells::new();
-        tp_page_model(boxes, model, objects, placed, by_grid, 0, page, reused);
-        tp_page_model(boxes, model, objects, placed, by_grid, 0, page, fresh);
-        crate::port::assert_eq(crate::port::cells_len(reused), crate::port::cells_len(fresh), "scratch tails never accumulate");
+        tp_page_model(boxes, model, objects, placed, by_page, 0, page, reused, rbx, statics, groups, gcount, rowmap, dirty, prev, pobjs);
+        ti_page_model_scan(boxes, model, objects, placed, by_grid, 0, page, fresh);
+        if crate::port::cells_len(reused) != crate::port::cells_len(fresh) {
+            same = 0;
+        }
         let mut at: i32 = 0;
-        let mut same: i32 = 1;
+        let mut k: i32 = 0;
         while at < crate::port::cells_len(fresh) {
             if crate::port::cells_at(fresh, at) != crate::port::cells_at(reused, at) {
                 same = 0;
             }
             at += 1;
         }
-        crate::port::assert_eq(same, 1, "revisited rows and grid metadata equal a fresh copy");
+        // pobjs: the objects the rebuild leaves in the grid, in order.
+        at = 0;
+        while at < crate::port::cells_len(objects) {
+            if td_at(fresh, crate::port::cells_at(objects, at), td_grid()) == 0 {
+                if k >= crate::port::cells_len(pobjs) {
+                    same = 0;
+                } else if crate::port::cells_at(pobjs, k) != crate::port::cells_at(objects, at) {
+                    same = 0;
+                }
+                k += 1;
+            }
+            at += 1;
+        }
+        if k != crate::port::cells_len(pobjs) {
+            same = 0;
+        }
         crate::port::cells_push(reused, -999);
         crate::port::cells_push(reused, -998);
         turn += 1;
     }
-    crate::port::assert_eq(td_at(model, 2, td_row()), 1, "the source topology is immutable");
-    crate::port::assert_eq(td_at(model, 1, td_grid()), 0, "invisible rows never disable source records");
+    crate::port::assert_eq(same, 1, "every page's arena and edge objects equal the full rebuild's");
+    crate::port::assert_eq(td_at(model, 3, td_row()), 1, "the source topology is immutable");
+    crate::port::assert_eq(td_at(model, 2, td_grid()), 0, "invisible rows never disable source records");
 }
 pub(crate) fn ti_incident(model: &mut crate::port::Cells, nr: i32, nc: i32, b: i32, axis: i32, r: i32, c: i32) -> i32 {
     if td_at(model, b, td_grid()) != 0 {

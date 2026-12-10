@@ -2396,24 +2396,47 @@ final class Round {
         }
         return 0;
     }
+    public static int rdRepeatGroupOf(Port.Cells boxes, Port.Cells model, Port.Cells brk, int cpbase, Port.Cells parent, int box) {
+        // The nearest repeating group at or above `box`, or -1.
+        int ancestor = box;
+        while (ancestor >= 0) {
+            if (rdRepeatGroup(boxes, model, brk, cpbase, ancestor) == 1) {
+                return ancestor;
+            }
+            ancestor = Port.cellsAt(parent, ancestor);
+        }
+        return -1;
+    }
     public static int rdTableRepeatWindows(Port.Cells boxes, Port.Cells kids, Port.Cells model, Port.Cells brk, Port.Cells frags, Port.Cells placed, Port.Cells windows) {
+        // D1612 (ST3): each repeated copy's original is the earliest placement
+        // of the same box on its group's first page with the same break. It
+        // was found by scanning every earlier placement (quadratic in placed
+        // fragments: ~80% of a 20,000-page report's CPU); the placements on
+        // the group's first page are now chained per box once, in order, and
+        // a copy walks only its box's chain -- the same first match.
         int nb = Boxtree.bxCount(boxes);
         int np = rdFpCount(placed);
         int cpbase = Blocklayout.blCpBase(brk, Boxtree.bxCount(boxes));
         Port.Cells parent = Port.newCells();
         Port.Cells firstPage = Port.newCells();
+        Port.Cells groups = Port.newCells();
+        Port.Cells head = Port.newCells();
+        Port.Cells tail = Port.newCells();
+        Port.Cells chain = Port.newCells();
         int b = 0;
         int p = 0;
         int count = 0;
         while (b < nb) {
             Port.cellsPush(parent, -1);
             Port.cellsPush(firstPage, -1);
+            Port.cellsPush(head, -1);
+            Port.cellsPush(tail, -1);
             b += 1;
         }
         b = 0;
         while (b < nb) {
-            int k = 0;
             int n = Boxtree.bxAt(boxes, b, Boxtree.bfCount());
+            int k = 0;
             while (k < n) {
                 int kid = Boxtree.bxKid(boxes, kids, b, k);
                 Port.cellsSet(parent, kid, b);
@@ -2432,17 +2455,27 @@ final class Round {
         }
         p = 0;
         while (p < np) {
-            int box = rdFpAt(placed, p, rdFpBox());
-            int ancestor = box;
-            int group = -1;
-            while (ancestor >= 0) {
-                if (rdRepeatGroup(boxes, model, brk, cpbase, ancestor) == 1) {
-                    group = ancestor;
-                    ancestor = -1;
-                } else {
-                    ancestor = Port.cellsAt(parent, ancestor);
+            int pbox = rdFpAt(placed, p, rdFpBox());
+            int pgroup = rdRepeatGroupOf(boxes, model, brk, cpbase, parent, pbox);
+            Port.cellsPush(groups, pgroup);
+            Port.cellsPush(chain, -1);
+            if (pgroup >= 0) {
+                if (rdFpAt(placed, p, rdFpPage()) == Port.cellsAt(firstPage, pgroup)) {
+                    int last = Port.cellsAt(tail, pbox);
+                    if (last < 0) {
+                        Port.cellsSet(head, pbox, p);
+                    } else {
+                        Port.cellsSet(chain, last, p);
+                    }
+                    Port.cellsSet(tail, pbox, p);
                 }
             }
+            p += 1;
+        }
+        p = 0;
+        while (p < np) {
+            int box = rdFpAt(placed, p, rdFpBox());
+            int group = Port.cellsAt(groups, p);
             if (group >= 0) {
                 int first = Port.cellsAt(firstPage, group);
                 int page = rdFpAt(placed, p, rdFpPage());
@@ -2450,22 +2483,20 @@ final class Round {
                     if (((p * rdLwStride()) + rdLwRules()) < Port.cellsLen(windows)) {
                         int f = rdFpAt(placed, p, rdFpFrag());
                         int end = Fragment.frAt(frags, f, Fragment.ffBreak());
-                        int q = 0;
+                        int q = Port.cellsAt(head, box);
                         int copied = 0;
-                        while ((q < p) && (copied == 0)) {
-                            if ((rdFpAt(placed, q, rdFpBox()) == box) && (rdFpAt(placed, q, rdFpPage()) == first)) {
-                                int original = rdFpAt(placed, q, rdFpFrag());
-                                if (Fragment.frAt(frags, original, Fragment.ffBreak()) == end) {
-                                    int field = 0;
-                                    while (field < 5) {
-                                        int value = rdLwAt(windows, q, field);
-                                        Port.cellsSet(windows, (p * rdLwStride()) + field, value);
-                                        field += 1;
-                                    }
-                                    copied = 1;
+                        while (((q >= 0) && (q < p)) && (copied == 0)) {
+                            int original = rdFpAt(placed, q, rdFpFrag());
+                            if (Fragment.frAt(frags, original, Fragment.ffBreak()) == end) {
+                                int field = 0;
+                                while (field < 5) {
+                                    int value = rdLwAt(windows, q, field);
+                                    Port.cellsSet(windows, (p * rdLwStride()) + field, value);
+                                    field += 1;
                                 }
+                                copied = 1;
                             }
-                            q += 1;
+                            q = Port.cellsAt(chain, q);
                         }
                         int rules = rdLwAt(windows, p, rdLwRules());
                         if (rules >= 0) {
