@@ -197,7 +197,7 @@ pub(crate) fn tp_mirror_atomics_lr(out: &mut crate::port::Cells, owner: &mut cra
     }
     return 1;
 }
-pub fn tp_inline_block_metrics(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, wmd: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, lns: &mut crate::port::Cells, heights: &mut crate::port::Cells, intr: &mut crate::port::Cells, mut lmetrics: &mut crate::port::Cells, last_base: &mut crate::port::Cells, b: i32) -> i32 {
+pub fn tp_inline_block_metrics(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, wmd: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, lns: &mut crate::port::Cells, heights: &mut crate::port::Cells, intr: &mut crate::port::Cells, mut lmetrics: &mut crate::port::Cells, last_base: &mut crate::port::Cells, mut owidths: &mut crate::port::Cells, b: i32) -> i32 {
     // An inline-block, laid out once everything inside it has its
     // lines (D944): its margin box is its line height, and its ascent
     // and descent are about its own last line's baseline -- or its
@@ -250,6 +250,7 @@ pub fn tp_inline_block_metrics(boxes: &mut crate::port::Cells, kids: &mut crate:
     let el: i32 = bx_at(boxes, b, bf_el());
     let mut mode: i32 = wm_horizontal_tb();
     let mut dir: i32 = wm_ltr();
+    let om: i32 = bm_ortho_mode(model, b);
     let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
     if el >= 0 {
@@ -261,7 +262,7 @@ pub fn tp_inline_block_metrics(boxes: &mut crate::port::Cells, kids: &mut crate:
         return 0;
     }
     let mt: i32 = bm_at(model, b, bm_margin_block_start());
-    let hgt: i32 = (fr_at(frags, f, ff_block_size()) + mt) + bm_at(model, b, bm_margin_block_end());
+    let mut hgt: i32 = (fr_at(frags, f, ff_block_size()) + mt) + bm_at(model, b, bm_margin_block_end());
     let mut base: i32 = rd_last_baseline(frags, links, model, last_base, f);
     let mut has: i32 = 1;
     let mut visible: i32 = 1;
@@ -279,11 +280,43 @@ pub fn tp_inline_block_metrics(boxes: &mut crate::port::Cells, kids: &mut crate:
             }
         }
     }
+    // D1586: AN INLINE FLEX CONTAINER'S baseline is its first item's
+    // (css-flexbox-1 8.5: the startmost item's alignment baseline), and
+    // where that item has none one is SYNTHESIZED from its border box,
+    // its line-under (bottom) edge: an empty 15px item at the top of a
+    // 60px `inline-flex` puts the container 15px above the baseline, as
+    // Chrome does; it sat its bottom margin edge there (B25 leftovers
+    // (45)). Only the first item of a `row` container with no baseline;
+    // one with a baseline keeps the walk above.
+    if (bx_at(boxes, b, bf_inner()) == it_flex()) && ((bm_at(model, b, bm_flex_dir()) == 0) && (fr_at(frags, f, ff_count()) > 0)) {
+        let g: i32 = fr_child(frags, links, f, 0);
+        if g >= 0 {
+            if (fr_at(frags, g, ff_baseline_first()) == fr_no_baseline()) && (rd_last_baseline(frags, links, model, last_base, g) < 0) {
+                base = fr_child_block(frags, links, f, 0) + fr_at(frags, g, ff_block_size());
+            }
+        }
+    }
     if base < 0 {
         base = 0;
         has = 0;
     } else {
         base += mt;
+    }
+    // D1585: AN ORTHOGONAL INLINE-BLOCK (`bm-ortho-mode`, css-writing-modes-4
+    // 7.3) is laid out in its own mode, so its fragment's INLINE size
+    // is its extent across its line and its BLOCK size its advance
+    // along it (`owidths`, which its paragraph reads for its glyph);
+    // its margins are its parent's (`lf-ortho-roots`). Its lines run
+    // across the line, so it has no baseline parallel to it: one is
+    // synthesized from its margin box's line-under edge (css-inline-3
+    // 4.2, css-align-3 9.1), its bottom margin edge on a horizontal line.
+    if om >= 0 {
+        hgt = (fr_at(frags, f, ff_inline_size()) + mt) + bm_at(model, b, bm_margin_block_end());
+        base = 0;
+        has = 0;
+        if b < crate::port::cells_len(owidths) {
+            crate::port::cells_set(owidths, b, fr_at(frags, f, ff_block_size()) + (bm_at(model, b, bm_margin_inline_start()) + bm_at(model, b, bm_margin_inline_end())));
+        }
     }
     // A `vertical-lr` LINE'S OVER SIDE IS ITS RIGHT (css-writing-modes-4
     // 2.1), the inline-block's block END, so its baseline is measured
@@ -321,7 +354,7 @@ pub fn tp_inline_block_metrics(boxes: &mut crate::port::Cells, kids: &mut crate:
     // of its own font, still in this pass's row, above the
     // alphabetic. It sat its bottom margin edge there. Not a scroll
     // container, which keeps its edge (css-align-3 9.1).
-    if ((has == 0) && (visible == 1)) && (((crate::port::cells_at(lmetrics, at + 3) == lb_baseline()) && (crate::port::cells_at(lmetrics, at + 4) == 0)) && (((mode == wm_vertical_rl()) || (mode == wm_vertical_lr())) && (el >= 0))) {
+    if ((has == 0) && (visible == 1)) && (((crate::port::cells_at(lmetrics, at + 3) == lb_baseline()) && (crate::port::cells_at(lmetrics, at + 4) == 0)) && (((((mode == wm_vertical_rl()) || (mode == wm_vertical_lr())) && (om < 0)) || ((wm_vertical(mode) == 0) && (om >= 0))) && (el >= 0))) {
         if ut_text_orientation(t, rows, el) != 2 {
             iasc = (hgt / 2) + ((crate::port::cells_at(lmetrics, at) - crate::port::cells_at(lmetrics, at + 1)) / 2);
             idesc = hgt - iasc;
@@ -2763,6 +2796,35 @@ pub(crate) fn tp_clamp_floats(facts: &mut crate::port::Cells, mut model: &mut cr
     }
     return 0;
 }
+pub(crate) fn tp_object_width(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, owidths: &mut crate::port::Cells, b: i32) -> i32 {
+    if (bm_ortho_mode(model, b) < 0) || (bx_at(boxes, b, bf_outer()) != ot_inline()) {
+        return pa_outer_inline(model, b);
+    }
+    if bx_at(boxes, b, bf_count()) > 0 {
+        return crate::port::cells_at(owidths, b);
+    }
+    let mut size: i32 = bm_at(model, b, bm_block_size());
+    if sz_is_auto(size) == 1 {
+        size = 0;
+    }
+    return (size + (bm_at(model, b, bm_edges_block_start()) + bm_at(model, b, bm_edges_block_end()))) + (bm_at(model, b, bm_margin_inline_start()) + bm_at(model, b, bm_margin_inline_end()));
+}
+pub(crate) fn tp_ortho_atomics(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, owidths: &mut crate::port::Cells, mut atomics: &mut crate::port::Cells, from: i32) -> i32 {
+    // D1585: each orthogonal inline-block's atomic row from `from` as
+    // wide along its line as its turned border box (`tp-object-width`
+    // less its inline margins), not its own inline size.
+    let mut at: i32 = from;
+    while (at + 5) < crate::port::cells_len(atomics) {
+        let ab: i32 = crate::port::cells_at(atomics, at);
+        if (ab >= 0) && (ab < crate::port::cells_len(owidths)) {
+            if (bm_ortho_mode(model, ab) >= 0) && (bx_at(boxes, ab, bf_outer()) == ot_inline()) {
+                crate::port::cells_set(atomics, at + 4, tp_object_width(boxes, model, owidths, ab) - (bm_at(model, ab, bm_margin_inline_start()) + bm_at(model, ab, bm_margin_inline_end())));
+            }
+        }
+        at += 6;
+    }
+    return 0;
+}
 pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, faces: &[&[u8]], ff: &mut crate::port::Cells, fnm: &mut crate::port::Cells, ftx: &mut crate::port::Cells, cover: &mut crate::port::Cells, ranges: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut lns: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut atomics: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, bands: &mut crate::port::Cells, mut auto: &mut crate::port::Cells, mut links: &mut crate::port::Cells, widths: &mut crate::port::Cells, lmetrics: &mut crate::port::Cells, mut lbs: &mut crate::port::Cells, mut last_base: &mut crate::port::Cells, up: &mut crate::port::Cells, bparents: &mut crate::port::Cells, ubidi: &mut crate::port::Cells, mut bface: &mut crate::port::Cells, mut seen: &mut crate::port::Cells, mut owidths: &mut crate::port::Cells, mut wrote: &mut crate::port::Cells, b: i32, root: i32, mut pd: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, consumed: &mut crate::port::Cells, mut trace: &mut crate::port::Cells, mut rects: &mut crate::port::Cells, cut: i32, amin: i32, amax: i32, lc_limit: i32, lc_follow: i32) -> i32 {
     // Paragraph `b`: its lines into `lines` and `heights`, its height
     // into the model where it is `auto`, its baselines, its atomics'
@@ -2961,7 +3023,8 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
         let obox: i32 = crate::port::cells_at(owner, ob);
         if obox >= 0 {
             if obox < nboxes {
-                crate::port::cells_set(owidths, obox, pa_outer_inline(model, obox));
+                let ow: i32 = tp_object_width(boxes, model, owidths, obox);
+                crate::port::cells_set(owidths, obox, ow);
             }
         }
         ob += 1;
@@ -3298,7 +3361,10 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     if crate::port::cells_len(consumed) > 0 {
         tcx_trace(boxes, consumed, owner, out, b, trace);
     }
-    return tp_para_lines(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, facts, model, lns, heights, texts, runs, uni, atomics, auto, links, lmetrics, lbs, last_base, seen, bface, cps, owner, buf, out, levels, letters, flts, spots, b, el, root, avail, indent, banded, lh, count, hflags, hmarks, hglyphs, hadvances, hglyph, hyw, pface, wrote, up, crate::port::cells_len(consumed), rects, feature_mode, clamped, initial, orient, cjk, emph, hangable);
+    let arow0: i32 = crate::port::cells_len(atomics);
+    let said: i32 = tp_para_lines(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, facts, model, lns, heights, texts, runs, uni, atomics, auto, links, lmetrics, lbs, last_base, seen, bface, cps, owner, buf, out, levels, letters, flts, spots, b, el, root, avail, indent, banded, lh, count, hflags, hmarks, hglyphs, hadvances, hglyph, hyw, pface, wrote, up, crate::port::cells_len(consumed), rects, feature_mode, clamped, initial, orient, cjk, emph, hangable);
+    tp_ortho_atomics(boxes, model, owidths, atomics, arow0);
+    return said;
 }
 pub fn tp_para_lines(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, faces: &[&[u8]], memo: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut lns: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut atomics: &mut crate::port::Cells, mut auto: &mut crate::port::Cells, mut links: &mut crate::port::Cells, lmetrics: &mut crate::port::Cells, mut lbs: &mut crate::port::Cells, mut last_base: &mut crate::port::Cells, mut seen: &mut crate::port::Cells, bface: &mut crate::port::Cells, cps: &mut crate::port::Cells, owner: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut out: &mut crate::port::Cells, levels: &mut crate::port::Cells, letters: &mut crate::port::Cells, flts: &mut crate::port::Cells, spots: &mut crate::port::Cells, b: i32, el: i32, root: i32, avail: i32, indent: i32, banded: i32, lh: i32, count: i32, hflags: &mut crate::port::Cells, hmarks: &mut crate::port::Cells, hglyphs: &mut crate::port::Cells, hadvances: &mut crate::port::Cells, hglyph: i32, hyw: i32, pface: i32, mut wrote: &mut crate::port::Cells, up: &mut crate::port::Cells, traced: i32, mut rects: &mut crate::port::Cells, feature_mode: i32, clamped: i32, initial: &mut crate::port::Cells, orient: &mut crate::port::Cells, mut cjk: &mut crate::port::Cells, emph: &mut crate::port::Cells, hangable: &mut crate::port::Cells) -> i32 {
     // What a broken paragraph's lines move. EACH BANDED LINE'S DROP
@@ -5140,7 +5206,7 @@ pub fn tp_text_pass_lift(boxes: &mut crate::port::Cells, kids: &mut crate::port:
             b = crate::port::cells_at(box_order, (n - 1) - cursor);
         }
         if previous >= 0 {
-            tp_inline_block_metrics(boxes, kids, t, rows, wmd, facts, model, lns, heights, intr, lmetrics, last_base, previous);
+            tp_inline_block_metrics(boxes, kids, t, rows, wmd, facts, model, lns, heights, intr, lmetrics, last_base, owidths, previous);
         }
         // A LINE-CLAMP CONTAINER'S PARAGRAPHS (D1428) are passed by
         // and broken at the container, in tree order with their
@@ -5374,7 +5440,7 @@ pub fn tp_refit_in(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells
             }
         }
         if crate::port::cells_at(touched, b) == 1 {
-            tp_inline_block_metrics(boxes, kids, t, rows, wmd, facts, model, lns, heights, intr, lmpost, lbpost, b);
+            tp_inline_block_metrics(boxes, kids, t, rows, wmd, facts, model, lns, heights, intr, lmpost, lbpost, owidths, b);
         }
         step += 1;
     }

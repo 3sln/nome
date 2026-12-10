@@ -99,7 +99,9 @@
                                       bm-min-block bm-max-block
                                       bm-edges-block-start bm-edges-block-end
                                       bm-margin-block-start
-                                      bm-margin-block-end]]
+                                      bm-margin-block-end bm-ortho-mode
+                                      bm-inline-size bm-edges-inline-start
+                                      bm-edges-inline-end]]
             [nome.sizing :refer [sz-is-auto sz-no-max]]
             [nome.paintfill :refer [pf-image-width pf-frame]]
             [kin.lang :refer [defn declarefn return let set while if do
@@ -1251,6 +1253,16 @@
                             (if (< abs (bm-at model b (bm-min-block)))
                               (set abs (bm-at model b (bm-min-block))))
                             (set asized 1))))
+                    (comment "D1585: AN ORTHOGONAL ONE (`lf-ortho-roots`) is as tall on")
+                    (comment "its line as its own INLINE size, 7.3.2's, and its inline")
+                    (comment "edges; its margins are its parent's already.")
+                    (if (and (== asized 1) (>= (bm-ortho-mode model b) 0))
+                      (do (set abs (bm-at model b (bm-inline-size)))
+                          (if (== (sz-is-auto abs) 1) (set abs 0))
+                          (set abs (+ abs (- (+ (bm-at model b (bm-edges-inline-start))
+                                                (bm-at model b (bm-edges-inline-end)))
+                                             (+ (bm-at model b (bm-edges-block-start))
+                                                (bm-at model b (bm-edges-block-end))))))))
                     (if (== asized 1)
                       (let [^I32 hgt (+ (+ (+ (+ abs (bm-at model b
                                                             (bm-edges-block-start)))
@@ -1268,9 +1280,15 @@
                         (comment "one, as an upright glyph is centred (`nome.vertical`).")
                         (comment "Its bottom on the alphabetic one put the strut's")
                         (comment "descent beside a picture that fills its line.")
+                        (comment "D1585: an orthogonal one's LINE is the other way: a")
+                        (comment "vertical one sits on a horizontal line's alphabetic")
+                        (comment "baseline, a horizontal one is centred on a vertical's.")
                         (if (and (and (== align (lb-baseline)) (== shift 0))
-                                 (and (or (== (ut-writing-mode t rows el) (wm-vertical-rl))
-                                          (== (ut-writing-mode t rows el) (wm-vertical-lr)))
+                                 (and (or (and (or (== (ut-writing-mode t rows el) (wm-vertical-rl))
+                                                   (== (ut-writing-mode t rows el) (wm-vertical-lr)))
+                                              (< (bm-ortho-mode model b) 0))
+                                          (and (== (ut-writing-mode t rows el) (wm-horizontal-tb))
+                                               (>= (bm-ortho-mode model b) 0)))
                                       (!= (ut-text-orientation t rows el) 2)))
                           (let [^I32 vasc (+ (quot hgt 2) (quot (- asc desc) 2))]
                             (set asc vasc)

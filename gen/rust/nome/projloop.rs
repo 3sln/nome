@@ -1657,7 +1657,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         // laid out and its block size folded up (`rd-ortho-turn`), so a
         // float or inline-block holding it, and an orthogonal cell's
         // column, are sized from it (7.3's dependency inversion).
-        orthow = rd_ortho_widths(model, boxes, kids, intr, &mut crate::port::Cells::new(), inline, first_room, mode);
+        orthow = rd_ortho_widths(model, boxes, kids, intr, &mut crate::port::Cells::new(), auto, inline, first_room, mode);
         if orthow > 0 {
             pj_clear_text(lines, heights, texts, runs, uni, atomics);
             tp_text_pass_inc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1);

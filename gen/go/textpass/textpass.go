@@ -209,8 +209,9 @@ func tpMirrorAtomicsLr(out *port.Cells, owner *port.Cells, lmetrics *port.Cells,
 	return 1
 }
 
-func TpInlineBlockMetrics(boxes *port.Cells, kids *port.Cells, t []byte, rows *port.Cells, wmd *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, intr *port.Cells, lmetrics *port.Cells, lastBase *port.Cells, b int32) int32 {
+func TpInlineBlockMetrics(boxes *port.Cells, kids *port.Cells, t []byte, rows *port.Cells, wmd *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, intr *port.Cells, lmetrics *port.Cells, lastBase *port.Cells, owidths *port.Cells, b int32) int32 {
 	lmetricsV := lmetrics.V
+	owidthsV := owidths.V
 	// An inline-block, laid out once everything inside it has its
 	// lines (D944): its margin box is its line height, and its ascent
 	// and descent are about its own last line's baseline -- or its
@@ -263,6 +264,7 @@ func TpInlineBlockMetrics(boxes *port.Cells, kids *port.Cells, t []byte, rows *p
 	var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
 	var mode int32 = wm.WmHorizontalTb()
 	var dir int32 = wm.WmLtr()
+	var om int32 = blocklayout.BmOrthoMode(model, b)
 	var frags *port.Cells = port.NewCells()
 	var links *port.Cells = port.NewCells()
 	if el >= 0 {
@@ -292,11 +294,43 @@ func TpInlineBlockMetrics(boxes *port.Cells, kids *port.Cells, t []byte, rows *p
 			}
 		}
 	}
+	// D1586: AN INLINE FLEX CONTAINER'S baseline is its first item's
+	// (css-flexbox-1 8.5: the startmost item's alignment baseline), and
+	// where that item has none one is SYNTHESIZED from its border box,
+	// its line-under (bottom) edge: an empty 15px item at the top of a
+	// 60px `inline-flex` puts the container 15px above the baseline, as
+	// Chrome does; it sat its bottom margin edge there (B25 leftovers
+	// (45)). Only the first item of a `row` container with no baseline;
+	// one with a baseline keeps the walk above.
+	if (boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItFlex()) && ((blocklayout.BmAt(model, b, blocklayout.BmFlexDir()) == 0) && (fragment.FrAt(frags, f, fragment.FfCount()) > 0)) {
+		var g int32 = fragment.FrChild(frags, links, f, 0)
+		if g >= 0 {
+			if (fragment.FrAt(frags, g, fragment.FfBaselineFirst()) == fragment.FrNoBaseline()) && (round.RdLastBaseline(frags, links, model, lastBase, g) < 0) {
+				base = fragment.FrChildBlock(frags, links, f, 0) + fragment.FrAt(frags, g, fragment.FfBlockSize())
+			}
+		}
+	}
 	if base < 0 {
 		base = 0
 		has = 0
 	} else {
 		base += mt
+	}
+	// D1585: AN ORTHOGONAL INLINE-BLOCK (`bm-ortho-mode`, css-writing-modes-4
+	// 7.3) is laid out in its own mode, so its fragment's INLINE size
+	// is its extent across its line and its BLOCK size its advance
+	// along it (`owidths`, which its paragraph reads for its glyph);
+	// its margins are its parent's (`lf-ortho-roots`). Its lines run
+	// across the line, so it has no baseline parallel to it: one is
+	// synthesized from its margin box's line-under edge (css-inline-3
+	// 4.2, css-align-3 9.1), its bottom margin edge on a horizontal line.
+	if om >= 0 {
+		hgt = (fragment.FrAt(frags, f, fragment.FfInlineSize()) + mt) + blocklayout.BmAt(model, b, blocklayout.BmMarginBlockEnd())
+		base = 0
+		has = 0
+		if b < int32(len(owidthsV)) {
+			owidthsV[b] = (fragment.FrAt(frags, f, fragment.FfBlockSize()) + (blocklayout.BmAt(model, b, blocklayout.BmMarginInlineStart()) + blocklayout.BmAt(model, b, blocklayout.BmMarginInlineEnd())))
+		}
 	}
 	// A `vertical-lr` LINE'S OVER SIDE IS ITS RIGHT (css-writing-modes-4
 	// 2.1), the inline-block's block END, so its baseline is measured
@@ -334,7 +368,7 @@ func TpInlineBlockMetrics(boxes *port.Cells, kids *port.Cells, t []byte, rows *p
 	// of its own font, still in this pass's row, above the
 	// alphabetic. It sat its bottom margin edge there. Not a scroll
 	// container, which keeps its edge (css-align-3 9.1).
-	if ((has == 0) && (visible == 1)) && (((lmetricsV[at+3] == linebox.LbBaseline()) && (lmetricsV[at+4] == 0)) && (((mode == wm.WmVerticalRl()) || (mode == wm.WmVerticalLr())) && (el >= 0))) {
+	if ((has == 0) && (visible == 1)) && (((lmetricsV[at+3] == linebox.LbBaseline()) && (lmetricsV[at+4] == 0)) && (((((mode == wm.WmVerticalRl()) || (mode == wm.WmVerticalLr())) && (om < 0)) || ((wm.WmVertical(mode) == 0) && (om >= 0))) && (el >= 0))) {
 		if usedtext.UtTextOrientation(t, rows, el) != 2 {
 			iasc = (hgt / 2) + ((lmetricsV[at] - lmetricsV[at+1]) / 2)
 			idesc = hgt - iasc
@@ -2942,6 +2976,40 @@ func tpClampFloats(facts *port.Cells, model *port.Cells, cps *port.Cells, owner 
 	return 0
 }
 
+func tpObjectWidth(boxes *port.Cells, model *port.Cells, owidths *port.Cells, b int32) int32 {
+	owidthsV := owidths.V
+	if (blocklayout.BmOrthoMode(model, b) < 0) || (boxtree.BxAt(boxes, b, boxtree.BfOuter()) != display.OtInline()) {
+		return para.PaOuterInline(model, b)
+	}
+	if boxtree.BxAt(boxes, b, boxtree.BfCount()) > 0 {
+		return owidthsV[b]
+	}
+	var size int32 = blocklayout.BmAt(model, b, blocklayout.BmBlockSize())
+	if sizing.SzIsAuto(size) == 1 {
+		size = 0
+	}
+	return (size + (blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockStart()) + blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockEnd()))) + (blocklayout.BmAt(model, b, blocklayout.BmMarginInlineStart()) + blocklayout.BmAt(model, b, blocklayout.BmMarginInlineEnd()))
+}
+
+func tpOrthoAtomics(boxes *port.Cells, model *port.Cells, owidths *port.Cells, atomics *port.Cells, from int32) int32 {
+	owidthsV := owidths.V
+	atomicsV := atomics.V
+	// D1585: each orthogonal inline-block's atomic row from `from` as
+	// wide along its line as its turned border box (`tp-object-width`
+	// less its inline margins), not its own inline size.
+	var at int32 = from
+	for (at + 5) < int32(len(atomicsV)) {
+		var ab int32 = atomicsV[at]
+		if (ab >= 0) && (ab < int32(len(owidthsV))) {
+			if (blocklayout.BmOrthoMode(model, ab) >= 0) && (boxtree.BxAt(boxes, ab, boxtree.BfOuter()) == display.OtInline()) {
+				atomicsV[at+4] = (tpObjectWidth(boxes, model, owidths, ab) - (blocklayout.BmAt(model, ab, blocklayout.BmMarginInlineStart()) + blocklayout.BmAt(model, ab, blocklayout.BmMarginInlineEnd())))
+			}
+		}
+		at += 6
+	}
+	return 0
+}
+
 func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, faces [][]byte, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, intr *port.Cells, bands *port.Cells, auto *port.Cells, links *port.Cells, widths *port.Cells, lmetrics *port.Cells, lbs *port.Cells, lastBase *port.Cells, up *port.Cells, bparents *port.Cells, ubidi *port.Cells, bface *port.Cells, seen *port.Cells, owidths *port.Cells, wrote *port.Cells, b int32, root int32, pd *port.Cells, wc *port.Cells, consumed *port.Cells, trace *port.Cells, rects *port.Cells, cut int32, amin int32, amax int32, lcLimit int32, lcFollow int32) int32 {
 	// Paragraph `b`: its lines into `lines` and `heights`, its height
 	// into the model where it is `auto`, its baselines, its atomics'
@@ -3146,7 +3214,8 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 		var obox int32 = port.CellsAt(owner, ob)
 		if obox >= 0 {
 			if obox < nboxes {
-				port.CellsSet(owidths, obox, para.PaOuterInline(model, obox))
+				var ow int32 = tpObjectWidth(boxes, model, owidths, obox)
+				port.CellsSet(owidths, obox, ow)
 			}
 		}
 		ob += 1
@@ -3485,7 +3554,10 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	if port.CellsLen(consumed) > 0 {
 		textcursor.TcxTrace(boxes, consumed, owner, out, b, trace)
 	}
-	return TpParaLines(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, facts, model, lns, heights, texts, runs, uni, atomics, auto, links, lmetrics, lbs, lastBase, seen, bface, cps, owner, buf, out, levels, letters, flts, spots, b, el, root, avail, indent, banded, lh, count, hflags, hmarks, hglyphs, hadvances, hglyph, hyw, pface, wrote, up, port.CellsLen(consumed), rects, featureMode, clamped, initial, orient, cjk, emph, hangable)
+	var arow0 int32 = port.CellsLen(atomics)
+	var said int32 = TpParaLines(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, facts, model, lns, heights, texts, runs, uni, atomics, auto, links, lmetrics, lbs, lastBase, seen, bface, cps, owner, buf, out, levels, letters, flts, spots, b, el, root, avail, indent, banded, lh, count, hflags, hmarks, hglyphs, hadvances, hglyph, hyw, pface, wrote, up, port.CellsLen(consumed), rects, featureMode, clamped, initial, orient, cjk, emph, hangable)
+	tpOrthoAtomics(boxes, model, owidths, atomics, arow0)
+	return said
 }
 
 func TpParaLines(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, faces [][]byte, memo *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, auto *port.Cells, links *port.Cells, lmetrics *port.Cells, lbs *port.Cells, lastBase *port.Cells, seen *port.Cells, bface *port.Cells, cps *port.Cells, owner *port.Cells, buf *port.Cells, out *port.Cells, levels *port.Cells, letters *port.Cells, flts *port.Cells, spots *port.Cells, b int32, el int32, root int32, avail int32, indent int32, banded int32, lh int32, count int32, hflags *port.Cells, hmarks *port.Cells, hglyphs *port.Cells, hadvances *port.Cells, hglyph int32, hyw int32, pface int32, wrote *port.Cells, up *port.Cells, traced int32, rects *port.Cells, featureMode int32, clamped int32, initial *port.Cells, orient *port.Cells, cjk *port.Cells, emph *port.Cells, hangable *port.Cells) int32 {
@@ -5472,7 +5544,7 @@ func TpTextPassLift(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attr
 			b = port.CellsAt(boxOrder, (n-1)-cursor)
 		}
 		if previous >= 0 {
-			TpInlineBlockMetrics(boxes, kids, t, rows, wmd, facts, model, lns, heights, intr, lmetrics, lastBase, previous)
+			TpInlineBlockMetrics(boxes, kids, t, rows, wmd, facts, model, lns, heights, intr, lmetrics, lastBase, owidths, previous)
 		}
 		// A LINE-CLAMP CONTAINER'S PARAGRAPHS (D1428) are passed by
 		// and broken at the container, in tree order with their
@@ -5715,7 +5787,7 @@ func TpRefitIn(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 			}
 		}
 		if port.CellsAt(touched, b) == 1 {
-			TpInlineBlockMetrics(boxes, kids, t, rows, wmd, facts, model, lns, heights, intr, lmpost, lbpost, b)
+			TpInlineBlockMetrics(boxes, kids, t, rows, wmd, facts, model, lns, heights, intr, lmpost, lbpost, owidths, b)
 		}
 		step += 1
 	}

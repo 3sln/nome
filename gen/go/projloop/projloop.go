@@ -1750,7 +1750,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		// laid out and its block size folded up (`rd-ortho-turn`), so a
 		// float or inline-block holding it, and an orthogonal cell's
 		// column, are sized from it (7.3's dependency inversion).
-		orthow = round.RdOrthoWidths(model, boxes, kids, intr, port.NewCells(), inline, firstRoom, mode)
+		orthow = round.RdOrthoWidths(model, boxes, kids, intr, port.NewCells(), auto, inline, firstRoom, mode)
 		if orthow > 0 {
 			pjClearText(lines, heights, texts, runs, uni, atomics)
 			textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1)

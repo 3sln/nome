@@ -454,12 +454,18 @@ func efLinkTo(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *por
 	return 0
 }
 
-func efLinkClip(geo *port.Cells, prog int32, pg int32, rect *port.Cells) int32 {
+func efLinkClip(geo *port.Cells, prog int32, pg int32, bleeds int32, rect *port.Cells) int32 {
 	// D1502: a link's rectangle cut to its page's box (`lk-clip`).
-	return link.LkClip(rect, emitloop.EpPageGeo(geo, prog, pg, pagectx.PcxGeoBoxWidth()), emitloop.EpPageGeo(geo, prog, pg, pagectx.PcxGeoBoxHeight()))
+	// D1586: to its bleed area where `bleeds` (a one-up PDF page, its own
+	// sheet; not SVG output nor an imposed sheet, which show the page box).
+	var b int32 = 0
+	if bleeds == 1 {
+		b = pagectx.PcxPageSheet(geo, pg, 1)
+	}
+	return link.LkClipBleed(rect, emitloop.EpPageGeo(geo, prog, pg, pagectx.PcxGeoBoxWidth()), emitloop.EpPageGeo(geo, prog, pg, pagectx.PcxGeoBoxHeight()), b)
 }
 
-func EfLinks(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, base []byte, frags *port.Cells, placed *port.Cells, windows *port.Cells, links *port.Cells, geo *port.Cells, prog int32, svgprepared *port.Cells, annots *port.Cells, data *port.Cells, tags *port.Cells, paintimages *port.Cells, borders *port.Cells) int32 {
+func EfLinks(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, base []byte, frags *port.Cells, placed *port.Cells, windows *port.Cells, links *port.Cells, geo *port.Cells, prog int32, svgprepared *port.Cells, annots *port.Cells, data *port.Cells, tags *port.Cells, paintimages *port.Cells, borders *port.Cells, bleeds int32) int32 {
 	svgpreparedV := svgprepared.V
 	// `paintimages` and `borders` are paint's (`ep-paint-inputs`); empty,
 	// a link is cut by no ancestor's clip.
@@ -516,7 +522,7 @@ func EfLinks(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port
 			svgforeignlink.FoLinkRect(boxes, nodes, svgprepared, fomaps, el, port.CellsAt(pl, i+2), port.CellsAt(pl, i+3), port.CellsAt(pl, i+4), port.CellsAt(pl, i+5), mapped)
 			link.LkFlip(rect, port.CellsAt(mapped, 0)+emitloop.EpPageGeo(geo, prog, pg, pagectx.PcxGeoAreaLeft()), port.CellsAt(mapped, 1), port.CellsAt(mapped, 2), port.CellsAt(mapped, 3), emitloop.EpFlip(geo, prog, pg))
 		}
-		if (a >= 0) && (efLinkClip(geo, prog, pg, rect) == 1) {
+		if (a >= 0) && (efLinkClip(geo, prog, pg, bleeds, rect) == 1) {
 			var from int32 = dom.AttrAt(attrs, a, dom.AfValue())
 			var to int32 = from + dom.AttrAt(attrs, a, dom.AfValueSpan())
 			efLinkTo(boxes, nodes, attrs, text, base, placed, geo, prog, pg, rect, el, from, to, state, ids, anchors, annots, data, tags)
@@ -548,7 +554,7 @@ func EfLinks(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port
 								var from int32 = dom.AttrAt(attrs, a, dom.AfValue())
 								var upto int32 = from + dom.AttrAt(attrs, a, dom.AfValueSpan())
 								link.LkFlip(rect, svgpreparedV[at+5]+emitloop.EpPageGeo(geo, prog, pg, pagectx.PcxGeoAreaLeft()), svgpreparedV[at+6], svgpreparedV[at+7], svgpreparedV[at+8], emitloop.EpFlip(geo, prog, pg))
-								if efLinkClip(geo, prog, pg, rect) == 1 {
+								if efLinkClip(geo, prog, pg, bleeds, rect) == 1 {
 									efLinkTo(boxes, nodes, attrs, text, base, placed, geo, prog, pg, rect, el, from, upto, state, ids, anchors, annots, data, tags)
 								}
 							}
@@ -965,7 +971,11 @@ func EfFileSheeted(faces [][]byte, keeps *port.Cells, kspan *port.Cells, uni *po
 	for (port.CellsLen(fonts) > 0) && (port.CellsAt(fonts, port.CellsLen(fonts)-1) < 0) {
 		port.CellsDrop(fonts, port.CellsLen(fonts)-1)
 	}
-	EfLinks(boxes, nodes, attrs, text, baseurl, frags, placed, windows, links, geo, prog, svgprepared, annots, abytes, tags, paintimages, borders)
+	var bleeds int32 = 1
+	if pdfjob.JbSheetOf(job, 0) > 0 {
+		bleeds = 0
+	}
+	EfLinks(boxes, nodes, attrs, text, baseurl, frags, placed, windows, links, geo, prog, svgprepared, annots, abytes, tags, paintimages, borders, bleeds)
 	if acroform.AfWidgets(fields) > 0 {
 		EfWidgets(geo, prog, fields, annots, tags)
 	}
@@ -1134,7 +1144,7 @@ func efSvgPages(steps *port.Cells, colours *port.Cells, borders *port.Cells, rad
 	EfPlainPictures(boxes, t, styles, paintimages, lattice, bgbase, int32(len(pictures))/3, plain)
 	EfImageRows(pictures, plain, data, rows)
 	svg = svgimage.SiNeeded(rows)
-	EfLinks(boxes, nodes, attrs, text, baseurl, frags, placed, windows, links, geo, prog, svgprepared, annots, linkdata, port.NewCells(), paintimages, borders)
+	EfLinks(boxes, nodes, attrs, text, baseurl, frags, placed, windows, links, geo, prog, svgprepared, annots, linkdata, port.NewCells(), paintimages, borders, 0)
 	svgout.SoUnimap(uni, unimap)
 	var pidbase int32 = (port.CellsLen(rows) / pdfdl.PdImageStride()) - bgbase - pagePictures
 	for page < pages {

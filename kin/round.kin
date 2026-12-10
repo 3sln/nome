@@ -3000,8 +3000,8 @@
 ;; breaks its lines to it and layout lays it out at it (`bl-ortho`). Written
 ;; once: the next pass reads it back as definite. Answers how many it wrote.
 (defn ^:pub ^I32 rd-ortho-widths [^:mut ^Cells model ^Cells boxes ^Cells kids
-                                  ^Cells intr ^:mut ^Cells parents ^I32 inline
-                                  ^I32 room ^I32 mode]
+                                  ^Cells intr ^:mut ^Cells parents ^Cells auto
+                                  ^I32 inline ^I32 room ^I32 mode]
   (let [^I32 n (bx-count boxes) ^:mut ^I32 b 0 ^:mut ^I32 wrote 0 ^:mut ^I32 any 0]
     (while (< b n)
       (do (if (>= (bm-ortho-mode model b) 0) (set any 1))
@@ -3012,13 +3012,22 @@
     (while (< b n)
       (do (if (>= (bm-ortho-mode model b) 0)
             (if (== (sz-is-auto (bm-inline-of model b)) 1)
-              (let [^I32 pb (cells-at parents b)
+              (let [^:mut ^I32 pb (cells-at parents b)
                     ^I32 pct (bm-pct-of model b)
                     ^:mut ^I32 cb (lu-none)]
+                (comment "D1585: AN INLINE-LEVEL ROOT's containing block is its")
+                (comment "nearest block container, past the inline boxes it is in;")
+                (comment "and a block size the TEXT PASS WROTE (`auto` 1, a")
+                (comment "paragraph's lines) is no fixed one (7.3.1): an")
+                (comment "orthogonal inline-block wrapped to its own line's height.")
+                (if (== (bx-at boxes b (bf-outer)) (ot-inline))
+                  (while (and (>= pb 0) (== (bx-at boxes pb (bf-outer)) (ot-inline)))
+                    (set pb (cells-at parents pb))))
                 (if (>= pb 0)
                   (let [^I32 ps (bm-at model pb (bm-block-size))]
                     (if (and (== (sz-is-auto ps) 0) (>= ps 0))
-                      (set cb ps))))
+                      (if (or (>= pb (cells-len auto)) (!= (cells-at auto pb) 1))
+                        (set cb ps)))))
                 (comment "D1359: A PERCENTAGE of its own inline size is of the")
                 (comment "containing block's size on that axis, the parent's BLOCK")
                 (comment "size: a fixed one resolves it, and without one it cannot")
@@ -4714,6 +4723,9 @@
   (comment "line's flow (`ff-flow`, as `tp-inline-block-metrics` measures it on")
   (comment "the line); a box perpendicular to its line, an orthogonal")
   (comment "inline-block, keeps the page's, as before.")
+  (comment "D1585: one marked an orthogonal flow root (`lf-ortho-roots`) is")
+  (comment "laid out in the page's mode as block layout lays out any such root:")
+  (comment "its content in its own mode, its fragment turned to the line's axes.")
   (if (or (< box 0) (>= box (bx-count boxes))) (return mode))
   (let [^I32 el (bx-at boxes box (bf-el))
         ^I32 f (rd-fp-at placed p (rd-fp-frag))]
@@ -4840,7 +4852,11 @@
                 (comment "element is horizontal on a line an embedder's mode")
                 (comment "turned keeps its row as written (the text pass set")
                 (comment "that line as a horizontal one).")
-                (if (== (rd-vertical-el boxes wmd box) 1)
+                (comment "D1585: AND AN EMPTY ORTHOGONAL INLINE-BLOCK (`bm-ortho-mode`),")
+                (comment "whose row the text pass measured in its line's frame")
+                (comment "(`tp-object-width`): a horizontal one on a vertical line")
+                (comment "was drawn with its sides swapped.")
+                (if (or (== (rd-vertical-el boxes wmd box) 1) (>= (bm-ortho-mode model box) 0))
                   (set turned (rd-atomic-turn frags placed p)))
                 (comment "A TURNED LINE'S PICTURE (D1402): the row is in the")
                 (comment "line's frame, its inline size along the line, which")

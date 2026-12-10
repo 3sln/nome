@@ -1524,6 +1524,16 @@ internal static class Textfaces {
                             }
                             asized = 1;
                         }
+                        // D1585: AN ORTHOGONAL ONE (`lf-ortho-roots`) is as tall on
+                        // its line as its own INLINE size, 7.3.2's, and its inline
+                        // edges; its margins are its parent's already.
+                        if ((asized == 1) && (Blocklayout.BmOrthoMode(model, b) >= 0)) {
+                            abs = Blocklayout.BmAt(model, b, Blocklayout.BmInlineSize());
+                            if (Sizing.SzIsAuto(abs) == 1) {
+                                abs = 0;
+                            }
+                            abs += (Blocklayout.BmAt(model, b, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, b, Blocklayout.BmEdgesInlineEnd())) - (Blocklayout.BmAt(model, b, Blocklayout.BmEdgesBlockStart()) + Blocklayout.BmAt(model, b, Blocklayout.BmEdgesBlockEnd()));
+                        }
                         if (asized == 1) {
                             int hgt = (((abs + Blocklayout.BmAt(model, b, Blocklayout.BmEdgesBlockStart())) + Blocklayout.BmAt(model, b, Blocklayout.BmEdgesBlockEnd())) + Blocklayout.BmAt(model, b, Blocklayout.BmMarginBlockStart())) + Blocklayout.BmAt(model, b, Blocklayout.BmMarginBlockEnd());
                             // IN VERTICAL TYPOGRAPHIC MODE THE DOMINANT BASELINE
@@ -1534,7 +1544,10 @@ internal static class Textfaces {
                             // one, as an upright glyph is centred (`nome.vertical`).
                             // Its bottom on the alphabetic one put the strut's
                             // descent beside a picture that fills its line.
-                            if (((align == Linebox.LbBaseline()) && (shift == 0)) && (((Usedtext.UtWritingMode(t, rows, el) == Wm.WmVerticalRl()) || (Usedtext.UtWritingMode(t, rows, el) == Wm.WmVerticalLr())) && (Usedtext.UtTextOrientation(t, rows, el) != 2))) {
+                            // D1585: an orthogonal one's LINE is the other way: a
+                            // vertical one sits on a horizontal line's alphabetic
+                            // baseline, a horizontal one is centred on a vertical's.
+                            if (((align == Linebox.LbBaseline()) && (shift == 0)) && (((((Usedtext.UtWritingMode(t, rows, el) == Wm.WmVerticalRl()) || (Usedtext.UtWritingMode(t, rows, el) == Wm.WmVerticalLr())) && (Blocklayout.BmOrthoMode(model, b) < 0)) || ((Usedtext.UtWritingMode(t, rows, el) == Wm.WmHorizontalTb()) && (Blocklayout.BmOrthoMode(model, b) >= 0))) && (Usedtext.UtTextOrientation(t, rows, el) != 2))) {
                                 int vasc = (hgt / 2) + ((asc - desc) / 2);
                                 asc = vasc;
                                 desc = hgt - vasc;

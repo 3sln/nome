@@ -1612,7 +1612,7 @@ internal static class Projloop {
             // laid out and its block size folded up (`rd-ortho-turn`), so a
             // float or inline-block holding it, and an orthogonal cell's
             // column, are sized from it (7.3's dependency inversion).
-            orthow = Round.RdOrthoWidths(model, boxes, kids, intr, Port.NewCells(), inline, firstRoom, mode);
+            orthow = Round.RdOrthoWidths(model, boxes, kids, intr, Port.NewCells(), auto, inline, firstRoom, mode);
             if (orthow > 0) {
                 PjClearText(lines, heights, texts, runs, uni, atomics);
                 Textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1);

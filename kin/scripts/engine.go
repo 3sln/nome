@@ -2470,6 +2470,18 @@ func main() {
         check("D1502 (control) an absolute box inside its page is not cut",
             perPage(page(e,"20px",`<div style="position:relative;height:100px"><div style="position:absolute;top:40px;left:20px"><a href="https://e.test/in">X</a></div></div>`)),
             "p0[30 81.62109375 40.0078125 98.37890625]")
+        // D1586 (B25 leftovers (24)): WITH A BLEED a one-up page is its own
+        // sheet whose media box holds the bleed area (css-page-3 7.3), and
+        // content is painted into it; a link reaching into it was cut at the
+        // trim edge. Cut to the bleed area now: 20px (15pt) of bleed, the page
+        // box at 15pt to 240pt across.
+        bl:=`<style>@page{bleed:20px}</style>`
+        check("D1586 a link into the bleed area is cut at the bleed's edge, not the trim's",
+            perPage(page(e,"0",bl+`<a href="https://e.test/off" style="position:absolute;left:-10px;top:-5px;font:10px/20px sans-serif">XX</a>`)),
+            "p0[7.5 157.06640625 17.5078125 165.4453125]")
+        check("D1586 (control) a link wholly past the bleed writes none",
+            perPage(page(e,"0",bl+`<a href="https://e.test/gone" style="position:absolute;left:-100px;top:0">X</a>`)),
+            "p0[]")
     }
 
     // D1529 (B25, "What D1502 leaves" (a)): A LINK IS CUT BY THE CLIPS ITS
@@ -4087,6 +4099,62 @@ func main() {
         check("D1584 stretched atomic: the next line starts below it",row(`<div style="width:50px">`+ib(`width:20px;height:50%`,``)+`<br>`+ib(`width:10px;height:10px;background:blue`,``)+`</div>`),"p0 [0,6400,640,640]")
         check("D1584 stretched atomic: (control) a definite item's, as before",one(`<div style="display:flex"><div style="width:50px;height:200px">`+ib(`width:20px;height:50%;background:blue`,``)+`</div></div>`),"p0 [0,0,1280,6400]")
         check("D1584 stretched atomic: (control) a flex-start item's stays auto",row(`<div style="width:50px;align-self:flex-start">`+ib(`width:20px;height:50%`,``)+`<br>`+ib(`width:10px;height:10px;background:blue`,``)+`</div>`),"p0 [0,1135,640,640]")
+    }
+    // D1585 (B25 leftovers (18)): AN ORTHOGONAL INLINE-BLOCK (css-writing-modes-4
+    // 7.3) is laid out in its own mode, at 7.3.2's inline size, and its
+    // turned border box is on its line: its block size the advance along the
+    // line, its inline size the line's extent across it, its baseline the
+    // bottom margin edge (css-inline-3 4.2: none parallel to the line). It
+    // was laid out in the line's mode, its text along the line (48x20 where
+    // Chrome draws 20x48). 20px Ahem, line-height 1 (ascent 16px, descent
+    // 4px), transparent text; a 400px page. Each row is the blue fills, in LU
+    // (64 a px), and each equals local headless Chrome's
+    // (docs/research/data/d1585/chrome.txt).
+    {
+        cfg:=nomeapi.NewConfig();cfg.BaseURL="https://example.org/f/"
+        cfg.Resolver("https",func(u string) resources.Outcome {
+            b,err:=os.ReadFile(filepath.Join(os.Args[1],"..",strings.TrimPrefix(u,"https://example.org/f/")));if err!=nil {return resources.Outcome{}}
+            return resources.Outcome{Kind:resources.Found,Bytes:b}})
+        g:=mustNome(nomeapi.New(cfg))
+        orth:=func(body string) string {
+            d:=mustNome(g.Expand(`<!doctype html><style>@font-face{font-family:Ahem;src:url(wpt/fonts/Ahem.ttf)}body{margin:0;font:20px/1 Ahem;color:transparent}span{display:inline-block}</style>`+body));mustNome(d.Resolve(g))
+            pr:=mustNome(g.Project(d,nomeapi.Medium{Inline:25600,FirstRoom:25600,NextRoom:25600,Mode:wm.WmHorizontalTb(),Dir:wm.WmLtr()}))
+            var all []string
+            for pg:=int32(0);pg<pr.Pages();pg++ {
+                t:=port.NewCells();pr.DisplayList(g,d,pg,t);var out []string
+                for a:=int32(0);a<port.CellsLen(t);a=displaylist.DlNext(t,a) {
+                    if displaylist.DlOp(t,a)!=displaylist.DlFill() || displaylist.DlFillColour(t,a)!=-16776961 {continue}
+                    p:=displaylist.DlFillPathAt(t,a);x0,y0:=port.CellsAt(t,p+2),port.CellsAt(t,p+3);x1,y1:=x0,y0
+                    for k:=int32(1);k<4;k++ {x,y:=port.CellsAt(t,p+2+k*2),port.CellsAt(t,p+3+k*2);if x<x0 {x0=x};if y<y0 {y0=y};if x>x1 {x1=x};if y>y1 {y1=y}}
+                    out=append(out,fmt.Sprint(x0,",",y0,",",x1-x0,",",y1-y0))
+                }
+                all=append(all,fmt.Sprint("p",pg," [",strings.Join(out," "),"]"))
+            }
+            return strings.Join(all," ")
+        }
+        vr:=`writing-mode:vertical-rl;`
+        check("D1585 orthogonal inline-block: its text across the line, 20px by 60px",orth(`X<span style="`+vr+`background:blue">XXX</span>X`),"p0 [1280,0,1280,3840]")
+        check("D1585 orthogonal inline-block: its line is 60px over the baseline and 4px under",orth(`X<span style="`+vr+`">XXX</span>X<br><span style="width:10px;height:10px;background:blue;vertical-align:top"></span>`),"p0 [0,4096,640,640]")
+        check("D1585 orthogonal inline-block: it wraps at the page's 400px, not at its line's height",orth(`<div>X<span style="`+vr+`background:blue;vertical-align:top">XXX XXX XXX XXX XXX XXX XXX</span></div>`),"p0 [1280,0,2560,25600]")
+        check("D1585 orthogonal inline-block: at a fixed-height parent's 100px",orth(`<div style="height:100px">X<span style="`+vr+`background:blue;vertical-align:top">XXX XXX XXX</span></div>`),"p0 [1280,0,3840,6400]")
+        check("D1585 orthogonal inline-block: an empty horizontal one on a vertical line",orth(`<div style="`+vr+`height:200px">X<span style="writing-mode:horizontal-tb;background:blue;width:60px;height:10px"></span>X</div>`),"p0 [0,1280,3840,640]")
+        check("D1585 orthogonal inline-block: an empty vertical one sits on the baseline",orth(`X<span style="`+vr+`background:blue;width:10px;height:60px"></span>X`),"p0 [1280,0,640,3840]")
+        check("D1585 orthogonal inline-block: an empty vertical one's bottom on the baseline below a taller box",orth(`X<span style="width:10px;height:80px;background:red"></span><span style="`+vr+`background:blue;width:10px;height:60px"></span>X`),"p0 [1920,1280,640,3840]")
+        check("D1585 orthogonal inline-block: its margins are the line's",orth(`X<span style="`+vr+`margin-left:5px;margin-top:7px;background:blue">XX</span><span style="background:blue;width:10px;height:10px"></span>`),"p0 [1600,448,1280,2560 2880,2368,640,640]")
+        check("D1585 orthogonal inline-block: a shrink-to-fit box around one takes its turned width",orth(`<span style="background:blue;vertical-align:top">X<span style="`+vr+`">XX</span></span>`),"p0 [0,0,2560,2816]")
+        check("D1585 orthogonal inline-block: vertical-lr, its padding and border turned too",orth(`X<span style="writing-mode:vertical-lr;background:blue;padding:5px;border-left:3px solid blue">XX<br>X</span>X`),"p0 [1280,0,3392,3200 1280,0,192,3200]")
+        check("D1585 orthogonal inline-block: (control) a horizontal one on a vertical line, as before",orth(`<div style="`+vr+`height:200px">X<span style="writing-mode:horizontal-tb;background:blue">XXX</span>X</div>`),"p0 [0,1280,3840,1280]")
+        check("D1585 orthogonal inline-block: (control) a parallel one, as before",orth(`X<span style="background:blue">XXX</span>X`),"p0 [1280,0,3840,1280]")
+        // D1586 (B25 leftovers (45)): AN INLINE FLEX CONTAINER whose first
+        // item has no baseline takes one synthesized from that item's border
+        // box (css-flexbox-1 8.5): a 15px empty first item in a 60px row
+        // container puts the container's top 15px over the baseline, 1px
+        // below the line's top (the strut's ascent is 16px); it sat its
+        // bottom edge on the baseline (top 0), as an item with text still
+        // gives its own.
+        check("D1586 inline flex container: its empty first item's bottom edge is its baseline",orth(`X<span style="display:inline-flex;width:30px;height:60px;background:blue"><span style="width:10px;height:15px"></span></span>`),"p0 [1280,64,1920,3840]")
+        check("D1586 inline flex container: whatever items follow it",orth(`X<span style="display:inline-flex;width:30px;height:60px;background:blue"><span style="width:10px;height:15px"></span><span>X</span></span>`),"p0 [1280,64,1920,3840]")
+        check("D1586 inline flex container: (control) a first item with a line keeps its baseline",orth(`X<span style="display:inline-flex;width:30px;height:60px;background:blue"><span>X</span></span>`),"p0 [1280,0,1920,3840]")
     }
     {
         e:=mustNome(nomeapi.New(nomeapi.NewConfig()))

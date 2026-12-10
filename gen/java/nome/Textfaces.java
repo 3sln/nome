@@ -1524,6 +1524,16 @@ final class Textfaces {
                             }
                             asized = 1;
                         }
+                        // D1585: AN ORTHOGONAL ONE (`lf-ortho-roots`) is as tall on
+                        // its line as its own INLINE size, 7.3.2's, and its inline
+                        // edges; its margins are its parent's already.
+                        if ((asized == 1) && (Blocklayout.bmOrthoMode(model, b) >= 0)) {
+                            abs = Blocklayout.bmAt(model, b, Blocklayout.bmInlineSize());
+                            if (Sizing.szIsAuto(abs) == 1) {
+                                abs = 0;
+                            }
+                            abs += (Blocklayout.bmAt(model, b, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, b, Blocklayout.bmEdgesInlineEnd())) - (Blocklayout.bmAt(model, b, Blocklayout.bmEdgesBlockStart()) + Blocklayout.bmAt(model, b, Blocklayout.bmEdgesBlockEnd()));
+                        }
                         if (asized == 1) {
                             int hgt = (((abs + Blocklayout.bmAt(model, b, Blocklayout.bmEdgesBlockStart())) + Blocklayout.bmAt(model, b, Blocklayout.bmEdgesBlockEnd())) + Blocklayout.bmAt(model, b, Blocklayout.bmMarginBlockStart())) + Blocklayout.bmAt(model, b, Blocklayout.bmMarginBlockEnd());
                             // IN VERTICAL TYPOGRAPHIC MODE THE DOMINANT BASELINE
@@ -1534,7 +1544,10 @@ final class Textfaces {
                             // one, as an upright glyph is centred (`nome.vertical`).
                             // Its bottom on the alphabetic one put the strut's
                             // descent beside a picture that fills its line.
-                            if (((align == Linebox.lbBaseline()) && (shift == 0)) && (((Usedtext.utWritingMode(t, rows, el) == Wm.wmVerticalRl()) || (Usedtext.utWritingMode(t, rows, el) == Wm.wmVerticalLr())) && (Usedtext.utTextOrientation(t, rows, el) != 2))) {
+                            // D1585: an orthogonal one's LINE is the other way: a
+                            // vertical one sits on a horizontal line's alphabetic
+                            // baseline, a horizontal one is centred on a vertical's.
+                            if (((align == Linebox.lbBaseline()) && (shift == 0)) && (((((Usedtext.utWritingMode(t, rows, el) == Wm.wmVerticalRl()) || (Usedtext.utWritingMode(t, rows, el) == Wm.wmVerticalLr())) && (Blocklayout.bmOrthoMode(model, b) < 0)) || ((Usedtext.utWritingMode(t, rows, el) == Wm.wmHorizontalTb()) && (Blocklayout.bmOrthoMode(model, b) >= 0))) && (Usedtext.utTextOrientation(t, rows, el) != 2))) {
                                 int vasc = (hgt / 2) + ((asc - desc) / 2);
                                 asc = vasc;
                                 desc = hgt - vasc;

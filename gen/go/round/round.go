@@ -2969,8 +2969,9 @@ func rdOrthoColumns(model *port.Cells, intr *port.Cells, b int32, constraint int
 	return one
 }
 
-func RdOrthoWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, intr *port.Cells, parents *port.Cells, inline int32, room int32, mode int32) int32 {
+func RdOrthoWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, intr *port.Cells, parents *port.Cells, auto *port.Cells, inline int32, room int32, mode int32) int32 {
 	modelV := model.V
+	autoV := auto.V
 	var n int32 = boxtree.BxCount(boxes)
 	var b int32 = 0
 	var wrote int32 = 0
@@ -2992,10 +2993,22 @@ func RdOrthoWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, intr 
 				var pb int32 = port.CellsAt(parents, b)
 				var pct int32 = blocklayout.BmPctOf(model, b)
 				var cb int32 = lu.LuNone()
+				// D1585: AN INLINE-LEVEL ROOT's containing block is its
+				// nearest block container, past the inline boxes it is in;
+				// and a block size the TEXT PASS WROTE (`auto` 1, a
+				// paragraph's lines) is no fixed one (7.3.1): an
+				// orthogonal inline-block wrapped to its own line's height.
+				if boxtree.BxAt(boxes, b, boxtree.BfOuter()) == display.OtInline() {
+					for (pb >= 0) && (boxtree.BxAt(boxes, pb, boxtree.BfOuter()) == display.OtInline()) {
+						pb = port.CellsAt(parents, pb)
+					}
+				}
 				if pb >= 0 {
 					var ps int32 = blocklayout.BmAt(model, pb, blocklayout.BmBlockSize())
 					if (sizing.SzIsAuto(ps) == 0) && (ps >= 0) {
-						cb = ps
+						if (pb >= int32(len(autoV))) || (autoV[pb] != 1) {
+							cb = ps
+						}
 					}
 				}
 				// D1359: A PERCENTAGE of its own inline size is of the
@@ -4911,6 +4924,9 @@ func rdIbMode(boxes *port.Cells, wmd *port.Cells, frags *port.Cells, placed *por
 	// line's flow (`ff-flow`, as `tp-inline-block-metrics` measures it on
 	// the line); a box perpendicular to its line, an orthogonal
 	// inline-block, keeps the page's, as before.
+	// D1585: one marked an orthogonal flow root (`lf-ortho-roots`) is
+	// laid out in the page's mode as block layout lays out any such root:
+	// its content in its own mode, its fragment turned to the line's axes.
 	if (box < 0) || (box >= boxtree.BxCount(boxes)) {
 		return mode
 	}
@@ -5050,7 +5066,11 @@ func RdPlaceAtomicsWm(frags *port.Cells, placed *port.Cells, atomics *port.Cells
 					// element is horizontal on a line an embedder's mode
 					// turned keeps its row as written (the text pass set
 					// that line as a horizontal one).
-					if RdVerticalEl(boxes, wmd, box) == 1 {
+					// D1585: AND AN EMPTY ORTHOGONAL INLINE-BLOCK (`bm-ortho-mode`),
+					// whose row the text pass measured in its line's frame
+					// (`tp-object-width`): a horizontal one on a vertical line
+					// was drawn with its sides swapped.
+					if (RdVerticalEl(boxes, wmd, box) == 1) || (blocklayout.BmOrthoMode(model, box) >= 0) {
 						turned = RdAtomicTurn(frags, placed, p)
 					}
 					// A TURNED LINE'S PICTURE (D1402): the row is in the

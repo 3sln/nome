@@ -1541,8 +1541,15 @@ pub(crate) fn lo_orthogonal(boxes: &mut crate::port::Cells, nodes: &mut crate::p
             cell = 3;
         }
         if (ok == 1) && (cell == 0) {
+            // D1585: OR AN INLINE-BLOCK (outer `inline`, inner `flow-root`),
+            // an orthogonal flow root on its parent's line (7.3): laid out
+            // in its own mode at 7.3.2's inline size, its turned border box
+            // its advance along the line and its extent across it
+            // (`tp-inline-block-metrics`), placed turned (`rd-ib-mode`).
             if bx_at(boxes, b, bf_outer()) != ot_block() {
-                ok = 0;
+                if (bx_at(boxes, b, bf_outer()) != ot_inline()) || (bx_at(boxes, b, bf_inner()) != it_flow_root()) {
+                    ok = 0;
+                }
             }
             if (bx_at(boxes, b, bf_inner()) != it_flow()) && (bx_at(boxes, b, bf_inner()) != it_flow_root()) {
                 ok = 0;

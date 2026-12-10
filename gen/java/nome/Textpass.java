@@ -141,7 +141,7 @@ final class Textpass {
         }
         return 1;
     }
-    public static int tpInlineBlockMetrics(Port.Cells boxes, Port.Cells kids, byte[] t, Port.Cells rows, Port.Cells wmd, Port.Cells facts, Port.Cells model, Port.Cells lns, Port.Cells heights, Port.Cells intr, Port.Cells lmetrics, Port.Cells lastBase, int b) {
+    public static int tpInlineBlockMetrics(Port.Cells boxes, Port.Cells kids, byte[] t, Port.Cells rows, Port.Cells wmd, Port.Cells facts, Port.Cells model, Port.Cells lns, Port.Cells heights, Port.Cells intr, Port.Cells lmetrics, Port.Cells lastBase, Port.Cells owidths, int b) {
         // An inline-block, laid out once everything inside it has its
         // lines (D944): its margin box is its line height, and its ascent
         // and descent are about its own last line's baseline -- or its
@@ -194,6 +194,7 @@ final class Textpass {
         int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
         int mode = Wm.wmHorizontalTb();
         int dir = Wm.wmLtr();
+        int om = Blocklayout.bmOrthoMode(model, b);
         Port.Cells frags = Port.newCells();
         Port.Cells links = Port.newCells();
         if (el >= 0) {
@@ -223,11 +224,43 @@ final class Textpass {
                 }
             }
         }
+        // D1586: AN INLINE FLEX CONTAINER'S baseline is its first item's
+        // (css-flexbox-1 8.5: the startmost item's alignment baseline), and
+        // where that item has none one is SYNTHESIZED from its border box,
+        // its line-under (bottom) edge: an empty 15px item at the top of a
+        // 60px `inline-flex` puts the container 15px above the baseline, as
+        // Chrome does; it sat its bottom margin edge there (B25 leftovers
+        // (45)). Only the first item of a `row` container with no baseline;
+        // one with a baseline keeps the walk above.
+        if ((Boxtree.bxAt(boxes, b, Boxtree.bfInner()) == Display.itFlex()) && ((Blocklayout.bmAt(model, b, Blocklayout.bmFlexDir()) == 0) && (Fragment.frAt(frags, f, Fragment.ffCount()) > 0))) {
+            int g = Fragment.frChild(frags, links, f, 0);
+            if (g >= 0) {
+                if ((Fragment.frAt(frags, g, Fragment.ffBaselineFirst()) == Fragment.frNoBaseline()) && (Round.rdLastBaseline(frags, links, model, lastBase, g) < 0)) {
+                    base = Fragment.frChildBlock(frags, links, f, 0) + Fragment.frAt(frags, g, Fragment.ffBlockSize());
+                }
+            }
+        }
         if (base < 0) {
             base = 0;
             has = 0;
         } else {
             base += mt;
+        }
+        // D1585: AN ORTHOGONAL INLINE-BLOCK (`bm-ortho-mode`, css-writing-modes-4
+        // 7.3) is laid out in its own mode, so its fragment's INLINE size
+        // is its extent across its line and its BLOCK size its advance
+        // along it (`owidths`, which its paragraph reads for its glyph);
+        // its margins are its parent's (`lf-ortho-roots`). Its lines run
+        // across the line, so it has no baseline parallel to it: one is
+        // synthesized from its margin box's line-under edge (css-inline-3
+        // 4.2, css-align-3 9.1), its bottom margin edge on a horizontal line.
+        if (om >= 0) {
+            hgt = (Fragment.frAt(frags, f, Fragment.ffInlineSize()) + mt) + Blocklayout.bmAt(model, b, Blocklayout.bmMarginBlockEnd());
+            base = 0;
+            has = 0;
+            if (b < Port.cellsLen(owidths)) {
+                Port.cellsSet(owidths, b, Fragment.frAt(frags, f, Fragment.ffBlockSize()) + (Blocklayout.bmAt(model, b, Blocklayout.bmMarginInlineStart()) + Blocklayout.bmAt(model, b, Blocklayout.bmMarginInlineEnd())));
+            }
         }
         // A `vertical-lr` LINE'S OVER SIDE IS ITS RIGHT (css-writing-modes-4
         // 2.1), the inline-block's block END, so its baseline is measured
@@ -265,7 +298,7 @@ final class Textpass {
         // of its own font, still in this pass's row, above the
         // alphabetic. It sat its bottom margin edge there. Not a scroll
         // container, which keeps its edge (css-align-3 9.1).
-        if (((has == 0) && (visible == 1)) && (((Port.cellsAt(lmetrics, at + 3) == Linebox.lbBaseline()) && (Port.cellsAt(lmetrics, at + 4) == 0)) && (((mode == Wm.wmVerticalRl()) || (mode == Wm.wmVerticalLr())) && (el >= 0)))) {
+        if (((has == 0) && (visible == 1)) && (((Port.cellsAt(lmetrics, at + 3) == Linebox.lbBaseline()) && (Port.cellsAt(lmetrics, at + 4) == 0)) && (((((mode == Wm.wmVerticalRl()) || (mode == Wm.wmVerticalLr())) && (om < 0)) || ((Wm.wmVertical(mode) == 0) && (om >= 0))) && (el >= 0)))) {
             if (Usedtext.utTextOrientation(t, rows, el) != 2) {
                 iasc = (hgt / 2) + ((Port.cellsAt(lmetrics, at) - Port.cellsAt(lmetrics, at + 1)) / 2);
                 idesc = hgt - iasc;
@@ -2707,6 +2740,35 @@ final class Textpass {
         }
         return 0;
     }
+    public static int tpObjectWidth(Port.Cells boxes, Port.Cells model, Port.Cells owidths, int b) {
+        if ((Blocklayout.bmOrthoMode(model, b) < 0) || (Boxtree.bxAt(boxes, b, Boxtree.bfOuter()) != Display.otInline())) {
+            return Para.paOuterInline(model, b);
+        }
+        if (Boxtree.bxAt(boxes, b, Boxtree.bfCount()) > 0) {
+            return Port.cellsAt(owidths, b);
+        }
+        int size = Blocklayout.bmAt(model, b, Blocklayout.bmBlockSize());
+        if (Sizing.szIsAuto(size) == 1) {
+            size = 0;
+        }
+        return (size + (Blocklayout.bmAt(model, b, Blocklayout.bmEdgesBlockStart()) + Blocklayout.bmAt(model, b, Blocklayout.bmEdgesBlockEnd()))) + (Blocklayout.bmAt(model, b, Blocklayout.bmMarginInlineStart()) + Blocklayout.bmAt(model, b, Blocklayout.bmMarginInlineEnd()));
+    }
+    public static int tpOrthoAtomics(Port.Cells boxes, Port.Cells model, Port.Cells owidths, Port.Cells atomics, int from) {
+        // D1585: each orthogonal inline-block's atomic row from `from` as
+        // wide along its line as its turned border box (`tp-object-width`
+        // less its inline margins), not its own inline size.
+        int at = from;
+        while ((at + 5) < Port.cellsLen(atomics)) {
+            int ab = Port.cellsAt(atomics, at);
+            if ((ab >= 0) && (ab < Port.cellsLen(owidths))) {
+                if ((Blocklayout.bmOrthoMode(model, ab) >= 0) && (Boxtree.bxAt(boxes, ab, Boxtree.bfOuter()) == Display.otInline())) {
+                    Port.cellsSet(atomics, at + 4, tpObjectWidth(boxes, model, owidths, ab) - (Blocklayout.bmAt(model, ab, Blocklayout.bmMarginInlineStart()) + Blocklayout.bmAt(model, ab, Blocklayout.bmMarginInlineEnd())));
+                }
+            }
+            at += 6;
+        }
+        return 0;
+    }
     public static int tpParagraph(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, byte[][] faces, Port.Cells ff, Port.Cells fnm, Port.Cells ftx, Port.Cells cover, Port.Cells ranges, Port.Cells memo, Port.Cells facts, Port.Cells model, Port.Cells lns, Port.Cells heights, Port.Cells texts, Port.Cells runs, Port.Cells uni, Port.Cells atomics, Port.Cells intr, Port.Cells bands, Port.Cells auto, Port.Cells links, Port.Cells widths, Port.Cells lmetrics, Port.Cells lbs, Port.Cells lastBase, Port.Cells up, Port.Cells bparents, Port.Cells ubidi, Port.Cells bface, Port.Cells seen, Port.Cells owidths, Port.Cells wrote, int b, int root, Port.Cells pd, Port.Cells wc, Port.Cells consumed, Port.Cells trace, Port.Cells rects, int cut, int amin, int amax, int lcLimit, int lcFollow) {
         // Paragraph `b`: its lines into `lines` and `heights`, its height
         // into the model where it is `auto`, its baselines, its atomics'
@@ -2905,7 +2967,8 @@ final class Textpass {
             int obox = Port.cellsAt(owner, ob);
             if (obox >= 0) {
                 if (obox < nboxes) {
-                    Port.cellsSet(owidths, obox, Para.paOuterInline(model, obox));
+                    int ow = tpObjectWidth(boxes, model, owidths, obox);
+                    Port.cellsSet(owidths, obox, ow);
                 }
             }
             ob += 1;
@@ -3242,7 +3305,10 @@ final class Textpass {
         if (Port.cellsLen(consumed) > 0) {
             Textcursor.tcxTrace(boxes, consumed, owner, out, b, trace);
         }
-        return tpParaLines(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, facts, model, lns, heights, texts, runs, uni, atomics, auto, links, lmetrics, lbs, lastBase, seen, bface, cps, owner, buf, out, levels, letters, flts, spots, b, el, root, avail, indent, banded, lh, count, hflags, hmarks, hglyphs, hadvances, hglyph, hyw, pface, wrote, up, Port.cellsLen(consumed), rects, featureMode, clamped, initial, orient, cjk, emph, hangable);
+        int arow0 = Port.cellsLen(atomics);
+        int said = tpParaLines(boxes, nodes, attrs, text, t, rows, sizes, lens, faces, memo, facts, model, lns, heights, texts, runs, uni, atomics, auto, links, lmetrics, lbs, lastBase, seen, bface, cps, owner, buf, out, levels, letters, flts, spots, b, el, root, avail, indent, banded, lh, count, hflags, hmarks, hglyphs, hadvances, hglyph, hyw, pface, wrote, up, Port.cellsLen(consumed), rects, featureMode, clamped, initial, orient, cjk, emph, hangable);
+        tpOrthoAtomics(boxes, model, owidths, atomics, arow0);
+        return said;
     }
     public static int tpParaLines(Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, byte[][] faces, Port.Cells memo, Port.Cells facts, Port.Cells model, Port.Cells lns, Port.Cells heights, Port.Cells texts, Port.Cells runs, Port.Cells uni, Port.Cells atomics, Port.Cells auto, Port.Cells links, Port.Cells lmetrics, Port.Cells lbs, Port.Cells lastBase, Port.Cells seen, Port.Cells bface, Port.Cells cps, Port.Cells owner, Port.Cells buf, Port.Cells out, Port.Cells levels, Port.Cells letters, Port.Cells flts, Port.Cells spots, int b, int el, int root, int avail, int indent, int banded, int lh, int count, Port.Cells hflags, Port.Cells hmarks, Port.Cells hglyphs, Port.Cells hadvances, int hglyph, int hyw, int pface, Port.Cells wrote, Port.Cells up, int traced, Port.Cells rects, int featureMode, int clamped, Port.Cells initial, Port.Cells orient, Port.Cells cjk, Port.Cells emph, Port.Cells hangable) {
         // What a broken paragraph's lines move. EACH BANDED LINE'S DROP
@@ -5084,7 +5150,7 @@ final class Textpass {
                 b = Port.cellsAt(boxOrder, (n - 1) - cursor);
             }
             if (previous >= 0) {
-                tpInlineBlockMetrics(boxes, kids, t, rows, wmd, facts, model, lns, heights, intr, lmetrics, lastBase, previous);
+                tpInlineBlockMetrics(boxes, kids, t, rows, wmd, facts, model, lns, heights, intr, lmetrics, lastBase, owidths, previous);
             }
             // A LINE-CLAMP CONTAINER'S PARAGRAPHS (D1428) are passed by
             // and broken at the container, in tree order with their
@@ -5318,7 +5384,7 @@ final class Textpass {
                 }
             }
             if (Port.cellsAt(touched, b) == 1) {
-                tpInlineBlockMetrics(boxes, kids, t, rows, wmd, facts, model, lns, heights, intr, lmpost, lbpost, b);
+                tpInlineBlockMetrics(boxes, kids, t, rows, wmd, facts, model, lns, heights, intr, lmpost, lbpost, owidths, b);
             }
             step += 1;
         }

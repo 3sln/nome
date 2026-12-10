@@ -1612,7 +1612,7 @@ final class Projloop {
             // laid out and its block size folded up (`rd-ortho-turn`), so a
             // float or inline-block holding it, and an orthogonal cell's
             // column, are sized from it (7.3's dependency inversion).
-            orthow = Round.rdOrthoWidths(model, boxes, kids, intr, Port.newCells(), inline, firstRoom, mode);
+            orthow = Round.rdOrthoWidths(model, boxes, kids, intr, Port.newCells(), auto, inline, firstRoom, mode);
             if (orthow > 0) {
                 pjClearText(lines, heights, texts, runs, uni, atomics);
                 Textpass.tpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1);

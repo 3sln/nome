@@ -1,0 +1,125 @@
+D1585, D1586 -- local headless Chrome against nome (driver-go) at main ba6af127 (base) and this tree (cur).
+Each line: page count, then per page the bounding box x,y,w,h (px at 96 dpi) and pixel count of each
+colour (B blue, L lime, Y yellow, R red, O orange, G green, K black, X anything not white); boxes.py.
+Ahem fixtures (a*, f*; ahem.sh writes them; text transparent so only the boxes show):
+a1.html
+  chrome  1 p0 [B20,0,20,60#1200
+  base    1 p0 [B20,0,60,20#1200
+  cur     1 p0 [B20,0,20,60#1200
+a2.html
+  chrome  1 p0 [B0,64,10,10#100
+  base    1 p0 [B0,20,10,10#100
+  cur     1 p0 [B0,64,10,10#100
+a3.html
+  chrome  1 p0 [B20,0,40,400#16000
+  base    1 p0 [B0,20,400,40#16000
+  cur     1 p0 [B20,0,40,400#16000
+a4.html
+  chrome  1 p0 [B20,0,60,100#6000
+  base    1 p0 [B20,0,220,20#4400
+  cur     1 p0 [B20,0,60,100#6000
+a5.html
+  chrome  1 p0 [B0,20,60,20#1200
+  base    1 p0 [B0,20,60,20#1200
+  cur     1 p0 [B0,20,60,20#1200
+a6.html
+  chrome  1 p0 [B0,20,60,10#600
+  base    1 p0 [B20,6,60,10#600
+  cur     1 p0 [B0,20,60,10#600
+a7.html
+  chrome  1 p0 [B20,0,10,60#600
+  base    1 p0 [B20,5,60,10#600
+  cur     1 p0 [B20,0,10,60#600
+a8.html
+  chrome  1 p0 [B25,7,30,40#900
+  base    1 p0 [B27,0,50,20#900
+  cur     1 p0 [B25,7,30,40#900
+a9.html
+  chrome  1 p0 [B0,0,40,44#1760
+  base    1 p0 [B0,0,60,20#1200
+  cur     1 p0 [B0,0,40,44#1760
+a10.html
+  chrome  1 p0 [B20,0,60,20#1200
+  base    1 p0 [B20,0,60,20#1200
+  cur     1 p0 [B20,0,60,20#1200
+a11.html
+  chrome  1 p0 [B20,0,53,50#2650
+  base    1 p0 [B20,7,50,53#2650
+  cur     1 p0 [B20,0,53,50#2650
+f1.html
+  chrome  1 p0 [B20,1,30,60#1800
+  base    1 p0 [B20,0,30,60#1800
+  cur     1 p0 [B20,1,30,60#1800
+f2.html
+  chrome  1 p0 [B20,1,30,60#1800
+  base    1 p0 [B20,0,30,60#1800
+  cur     1 p0 [B20,1,30,60#1800
+f3.html
+  chrome  1 p0 [B20,0,30,60#1800
+  base    1 p0 [B20,0,30,60#1800
+  cur     1 p0 [B20,0,30,60#1800
+a12.html
+  chrome  1 p0 [B30,20,10,60#600 R20,0,10,80#800
+  base    1 p0 [B30,69,60,10#600 R20,0,10,80#800
+  cur     1 p0 [B30,20,10,60#600 R20,0,10,80#800
+
+Notes: a1-a4, a6-a9, a11, a12 (orthogonal inline-blocks, B25 leftovers (18)) are RED at main and equal Chrome
+now; a5 and a10 are controls (equal at main). f1, f2 ((45): an inline-flex whose first item has no
+baseline) RED at main, equal Chrome now; f3 is the control.
+
+Monospace fixtures (the system monospace differs from Chrome's, so lines are 2px taller in nome; ctl is
+the same box as a horizontal inline-block, base = cur, showing that 2px):
+orth.html
+  chrome  1 p0 [K2,1,88,47#173 X1,0,90,49#1326 Y36,0,20,48#588]
+  base    1 p0 [K2,1,116,14#135 X1,0,118,20#1313 Y36,0,48,20#613]
+  cur     1 p0 [K2,2,88,46#127 X1,0,90,49#1313 Y36,0,20,48#612]
+orth2.html
+  chrome  1 p0 [B36,51,40,24#591 K2,1,108,93#371 L0,0,400,51#19071 R36,79,38,16#513 X0,0,400,95#22616 Y36,0,20,48#588]
+  base    1 p0 [B36,31,24,40#613 G7,4,1,1#1 K2,1,116,88#295 L0,0,400,20#6687 R36,71,16,38#520 X0,0,400,109#10212 Y36,0,48,20#613]
+  cur     1 p0 [B36,53,40,24#618 G7,37,1,1#1 K2,2,108,95#287 L0,0,400,53#19881 R36,81,38,16#518 X0,0,400,98#23420 Y36,0,20,48#612]
+orth3.html
+  chrome  1 p0 [B89,2,46,30#1007 G20,17,212,43#283 K1,1,210,89#267 L0,0,36,200#6116 R87,0,50,34#320 X0,0,232,200#9786 Y0,36,36,20#467]
+  base    1 p0 [B69,8,29,45#958 G4,0,250,20#292 K1,1,227,105#225 L0,0,20,200#3252 R66,5,34,50#312 X0,0,254,200#6976 Y0,36,36,20#463]
+  cur     1 p0 [B90,3,45,29#957 G12,17,240,43#288 K1,2,229,88#223 L0,0,36,200#6132 R87,0,50,34#312 X0,0,252,200#9900 Y0,36,36,20#481]
+orth4.html
+  chrome  1 p0 [G12,126,20,24#281 K2,44,40,106#147 L0,0,400,126#49412 O12,63,10,60#600 X0,0,400,151#51017]
+  base    1 p0 [G7,4,29,56#293 K2,1,80,54#114 L0,0,400,40#15028 O12,25,60,10#600 X0,0,400,60#16618]
+  cur     1 p0 [G7,49,25,104#289 K2,46,40,107#114 L0,0,400,129#50628 O12,65,10,60#600 X0,0,400,154#52216]
+orth6.html
+  chrome  1 p0 [B34,24,60,10#600 G19,17,88,1#3 K10,2,102,98#330 L0,0,114,250#25608 O7,27,20,48#786 X0,0,114,250#28500 Y98,24,12,20#145]
+  base    1 p0 [B24,25,60,10#600 G11,17,68,1#3 K9,2,84,104#241 L0,0,94,250#20920 O3,31,20,48#703 X0,0,94,250#23500 Y74,24,12,20#84]
+  cur     1 p0 [B34,24,60,10#600 G11,17,88,1#3 K12,2,101,98#249 L0,0,114,250#25656 O7,27,20,48#811 X0,0,114,250#28500 Y98,24,12,20#152]
+orth7.html
+  chrome  1 p0 [B252,24,12,40#257 G274,51,1,1#1 K216,1,83,85#302 L264,0,36,200#6121 O202,24,40,10#400 X202,0,98,200#8749 Y264,24,36,20#462]
+  base    1 p0 [B240,24,40,12#269 G284,17,1,1#1 K225,2,74,84#220 L280,0,20,200#2892 O244,5,40,10#400 X224,0,76,200#5416 Y280,24,20,36#481]
+  cur     1 p0 [B248,24,12,40#264 G276,17,1,1#1 K219,2,80,84#252 L264,0,36,200#6132 O204,24,40,10#400 X204,0,96,200#8723 Y264,24,36,20#481]
+orth8.html
+  chrome  2 p0 [K2,1,144,148#468 L0,0,400,150#53492 X0,0,400,150#60000 Y36,0,40,150#4443] p1 [B36,3,20,24#322 G136,8,20,25#308 K2,4,120,46#178 L0,0,400,3#1179 O68,3,20,48#577 R100,8,56,28#937 X0,0,400,51#4327]
+  base    1 p0 [B36,20,24,20#328 G7,4,185,36#287 K2,1,380,37#580 L0,0,400,20#1970 O72,20,48,20#594 R132,20,36,20#584 X0,0,400,40#10762 Y36,0,276,20#3990]
+  cur     2 p0 [G7,139,1,1#1 K2,2,144,148#409 L0,0,400,150#53510 X0,0,400,150#60000 Y36,0,40,150#4482] p1 [B36,5,20,24#333 G136,10,20,24#286 K2,6,120,32#129 L0,0,400,5#1977 O68,5,20,48#606 R100,10,56,29#1008 X0,0,400,53#5190]
+pctflexdef.html
+  chrome  1 p0 [B0,0,50,120#6000 L50,30,30,45#1350 R50,15,30,15#450 X0,0,110,120#8700 Y80,0,30,30#900]
+  base    1 p0 [B0,0,50,120#6000 L50,15,30,45#1350 R50,0,30,15#450 X0,0,110,120#8700 Y80,30,30,30#900]
+  cur     1 p0 [B0,0,50,120#6000 L50,30,30,45#1350 R50,15,30,15#450 X0,0,110,120#8700 Y80,0,30,30#900]
+ctl.html
+  chrome  1 p0 [K2,32,88,15#91 L0,0,400,51#19075 X0,0,400,51#20400 Y36,0,20,48#960]
+  base    1 p0 [G7,37,1,1#1 K2,34,88,14#73 L0,0,400,53#19887 X0,0,400,53#21200 Y36,0,20,48#960]
+  cur     1 p0 [G7,37,1,1#1 K2,34,88,14#73 L0,0,400,53#19887 X0,0,400,53#21200 Y36,0,20,48#960]
+gap.html
+  chrome  1 p0 [K1,1,21,225#211 X0,0,23,227#911]
+  base    1 p0 [K1,1,41,226#165 X0,0,43,228#874]
+  cur     1 p0 [K1,1,41,226#165 X0,0,43,228#874]
+
+orth*: every orthogonal inline-block is now Chrome's size and place to the font's 2px (orth7's blue
+`vertical-align: middle` 4px: middle reads the x-height). orth8's wrapping inline-block is the page's
+150px tall and two lines wide, as Chrome (with only the box marked, it wrapped at its own line's 36px,
+until `rd-ortho-widths` stopped reading a text-pass-written parent size as fixed).
+pctflexdef: (45) the inline flex container now sits as Chrome's.
+gap: FOUND, already at main, logged as B25 leftovers (47): an EMPTY inline-block with no width
+(`a<span style="display:inline-block"></span>b`, and `width: 0`) advances its line by its U+FFFC's
+font width (about 21px of 20px text), where Chrome gives 0 (`pa-object-widths` leaves a width of 0 as
+the font has it). orth3's and orth4's gaps between "a" and "b" are this, not (18).
+bleed (B25 leftovers (24), D1586): @page{bleed:20px}, a link in an absolute box at -15px and a nowrap
+line's link past the right edge. main: /Rect [15 106.7 165 120] and [15 162.9 51.75 165] (cut at the
+trim box, 15..165pt of a 180pt media box); now [15 106.7 180 120] and [3.75 162.9 51.75 176.25], cut at
+the bleed area, where the content they cover is painted. Chrome has no bleed (no oracle; css-page-3 7.3).

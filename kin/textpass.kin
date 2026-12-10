@@ -43,7 +43,7 @@
             [nome.dom :refer [node-at node-count nf-kind nf-parent nf-prev nf-first nf-start nf-span
                               nf-attrs nk-text nk-element attr-at af-next
                               af-name af-name-span af-value af-value-span]]
-            [nome.display :refer [ot-inline it-flow it-ruby-segment]]
+            [nome.display :refer [ot-inline it-flow it-ruby-segment it-flex]]
             [nome.ruby :refer [rb-line-alignment rb-overhangs rb-break-tailor rb-segment rb-base-child rb-annotation]]
             [nome.ellipsis :refer [el-plan el-plan-block el-restore el-magic el-hidden]]
             [nome.overflowpaint :refer [ov-axis ov-flags]]
@@ -131,12 +131,12 @@
             [nome.round :refer [rd-is-inline-block rd-ib-layout
                                 rd-last-baseline rd-para-flts rd-bands-count
                                 rd-bands-at rd-bands-para rd-bands-stride]]
-            [nome.fragment :refer [fr-at ff-block-size fr-child fr-child-block]]
+            [nome.fragment :refer [fr-at ff-block-size ff-inline-size fr-child fr-child-block ff-count ff-baseline-first fr-no-baseline]]
             [nome.adjoin :refer [af-stride af-at af-flow]]
             [nome.lineclamp :refer [lc-plan lc-owner lc-start lc-follows lc-mark lc-suppress-after lc-ellipsis-text
                                     lc-auto-is lc-auto-limit lc-walk-to lc-clamp-abspos]]
             [nome.blocklayout :refer [bm-ortho-mode bm-set-content-block bm-set-clamped bm-set-clamp-point bm-clamp-point bm-at bm-stride bm-block-size bm-shrunk
-                                      bm-inline-of
+                                      bm-inline-of bm-margin-inline-start bm-margin-inline-end bm-flex-dir
                                       bm-edges-inline-start
                                       bm-edges-block-start
                                       bm-edges-block-end bm-border-box
@@ -154,7 +154,7 @@
                                   cap-height hhea-ascender x-height]]
             [nome.lu :refer [lu-scale lu-add]]
             [nome.sizing :refer [sz-auto sz-is-auto]]
-            [nome.wm :refer [wm-horizontal-tb wm-ltr wm-vertical-lr wm-vertical-rl wm-sideways-lr]]
+            [nome.wm :refer [wm-horizontal-tb wm-ltr wm-vertical-lr wm-vertical-rl wm-sideways-lr wm-vertical]]
             [nome.vertical :refer [vt-active vt-orientations vt-shape vt-origin vt-marker vt-marker-upright]]
             [nome.emphasis :refer [em-mark-of em-marked em-half-ascent em-half-descent]]
             [nome.cjkspace :refer [cj-engaged cj-prepare cj-lines cj-index]]
@@ -268,7 +268,7 @@
                                           ^Cells facts ^Cells model
                                           ^Cells lns ^Cells heights
                                           ^Cells intr ^:mut ^Cells lmetrics
-                                          ^Cells last-base ^I32 b]
+                                          ^Cells last-base ^:mut ^Cells owidths ^I32 b]
   (comment "An inline-block, laid out once everything inside it has its")
   (comment "lines (D944): its margin box is its line height, and its ascent")
   (comment "and descent are about its own last line's baseline -- or its")
@@ -315,6 +315,7 @@
   (let [^I32 el (bx-at boxes b (bf-el))
         ^:mut ^I32 mode (wm-horizontal-tb)
         ^:mut ^I32 dir (wm-ltr)
+        ^I32 om (bm-ortho-mode model b)
         ^Cells frags (new-cells)
         ^Cells links (new-cells)]
     (if (>= el 0)
@@ -327,8 +328,8 @@
       (if (< f 0)
         (return 0))
       (let [^I32 mt (bm-at model b (bm-margin-block-start))
-            ^I32 hgt (+ (+ (fr-at frags f (ff-block-size)) mt)
-                        (bm-at model b (bm-margin-block-end)))
+            ^:mut ^I32 hgt (+ (+ (fr-at frags f (ff-block-size)) mt)
+                              (bm-at model b (bm-margin-block-end)))
             ^:mut ^I32 base (rd-last-baseline frags links model last-base f)
             ^:mut ^I32 has 1
             ^:mut ^I32 visible 1]
@@ -342,10 +343,42 @@
                   (let [^I32 own (rd-last-baseline frags links model last-base g)]
                     (if (>= own 0)
                       (set base (+ (fr-child-block frags links f k) own)))))))))
+        (comment "D1586: AN INLINE FLEX CONTAINER'S baseline is its first item's")
+        (comment "(css-flexbox-1 8.5: the startmost item's alignment baseline), and")
+        (comment "where that item has none one is SYNTHESIZED from its border box,")
+        (comment "its line-under (bottom) edge: an empty 15px item at the top of a")
+        (comment "60px `inline-flex` puts the container 15px above the baseline, as")
+        (comment "Chrome does; it sat its bottom margin edge there (B25 leftovers")
+        (comment "(45)). Only the first item of a `row` container with no baseline;")
+        (comment "one with a baseline keeps the walk above.")
+        (if (and (== (bx-at boxes b (bf-inner)) (it-flex))
+                 (and (== (bm-at model b (bm-flex-dir)) 0) (> (fr-at frags f (ff-count)) 0)))
+          (let [^I32 g (fr-child frags links f 0)]
+            (if (>= g 0)
+              (if (and (== (fr-at frags g (ff-baseline-first)) (fr-no-baseline))
+                       (< (rd-last-baseline frags links model last-base g) 0))
+                (set base (+ (fr-child-block frags links f 0) (fr-at frags g (ff-block-size))))))))
         (if (< base 0)
           (do (set base 0)
               (set has 0))
           (set base (+ base mt)))
+        (comment "D1585: AN ORTHOGONAL INLINE-BLOCK (`bm-ortho-mode`, css-writing-modes-4")
+        (comment "7.3) is laid out in its own mode, so its fragment's INLINE size")
+        (comment "is its extent across its line and its BLOCK size its advance")
+        (comment "along it (`owidths`, which its paragraph reads for its glyph);")
+        (comment "its margins are its parent's (`lf-ortho-roots`). Its lines run")
+        (comment "across the line, so it has no baseline parallel to it: one is")
+        (comment "synthesized from its margin box's line-under edge (css-inline-3")
+        (comment "4.2, css-align-3 9.1), its bottom margin edge on a horizontal line.")
+        (if (>= om 0)
+          (do (set hgt (+ (+ (fr-at frags f (ff-inline-size)) mt)
+                          (bm-at model b (bm-margin-block-end))))
+              (set base 0)
+              (set has 0)
+              (if (< b (cells-len owidths))
+                (cells-set owidths b (+ (fr-at frags f (ff-block-size))
+                                        (+ (bm-at model b (bm-margin-inline-start))
+                                           (bm-at model b (bm-margin-inline-end))))))))
         (comment "A `vertical-lr` LINE'S OVER SIDE IS ITS RIGHT (css-writing-modes-4")
         (comment "2.1), the inline-block's block END, so its baseline is measured")
         (comment "from there on the line (D1402): from its block start it sat the")
@@ -379,7 +412,9 @@
           (if (and (and (== has 0) (== visible 1))
                    (and (and (== (cells-at lmetrics (+ at 3)) (lb-baseline))
                              (== (cells-at lmetrics (+ at 4)) 0))
-                        (and (or (== mode (wm-vertical-rl)) (== mode (wm-vertical-lr)))
+                        (and (or (and (or (== mode (wm-vertical-rl)) (== mode (wm-vertical-lr)))
+                                          (< om 0))
+                                     (and (== (wm-vertical mode) 0) (>= om 0)))
                              (>= el 0))))
             (if (!= (ut-text-orientation t rows el) 2)
               (do (set iasc (+ (quot hgt 2)
@@ -2510,6 +2545,43 @@
           (set i (+ i 1))))
     (return 0)))
 
+;; D1585: AN ORTHOGONAL INLINE-BLOCK'S ADVANCE ALONG ITS LINE is its turned
+;; border box's (css-writing-modes-4 7.3), its fragment's BLOCK size, which
+;; `tp-inline-block-metrics` wrote into `owidths` from its own layout this
+;; pass -- earlier in the walk, which comes up from the last box -- plus its
+;; inline margins (its parent's, `lf-ortho-roots`). The model's inline size is
+;; its own inline axis, across the line, which `pa-outer-inline` read as the
+;; advance: its text ran along the line. An empty one lays nothing out: its
+;; block size (`auto` nought) and block edges.
+(defn ^I32 tp-object-width [^Cells boxes ^Cells model ^Cells owidths ^I32 b]
+  (if (or (< (bm-ortho-mode model b) 0) (!= (bx-at boxes b (bf-outer)) (ot-inline)))
+    (return (pa-outer-inline model b)))
+  (if (> (bx-at boxes b (bf-count)) 0)
+    (return (cells-at owidths b)))
+  (let [^:mut ^I32 size (bm-at model b (bm-block-size))]
+    (if (== (sz-is-auto size) 1) (set size 0))
+    (return (+ (+ size (+ (bm-at model b (bm-edges-block-start))
+                          (bm-at model b (bm-edges-block-end))))
+               (+ (bm-at model b (bm-margin-inline-start))
+                  (bm-at model b (bm-margin-inline-end)))))))
+
+(defn ^I32 tp-ortho-atomics [^Cells boxes ^Cells model ^Cells owidths
+                             ^:mut ^Cells atomics ^I32 from]
+  (comment "D1585: each orthogonal inline-block's atomic row from `from` as")
+  (comment "wide along its line as its turned border box (`tp-object-width`")
+  (comment "less its inline margins), not its own inline size.")
+  (let [^:mut ^I32 at from]
+    (while (< (+ at 5) (cells-len atomics))
+      (let [^I32 ab (cells-at atomics at)]
+        (if (and (>= ab 0) (< ab (cells-len owidths)))
+          (if (and (>= (bm-ortho-mode model ab) 0) (== (bx-at boxes ab (bf-outer)) (ot-inline)))
+            (cells-set atomics (+ at 4)
+                       (- (tp-object-width boxes model owidths ab)
+                          (+ (bm-at model ab (bm-margin-inline-start))
+                             (bm-at model ab (bm-margin-inline-end)))))))
+        (set at (+ at 6)))))
+  (return 0))
+
 (defn ^:pub ^I32 tp-paragraph [^Cells boxes ^Cells kids ^Cells nodes
                                ^Cells attrs ^Cells text ^Blob t ^Cells rows
                                ^Cells sizes ^Cells lens ^Blobs faces
@@ -2677,7 +2749,8 @@
             (do (let [^I32 obox (cells-at owner ob)]
                   (if (>= obox 0)
                     (if (< obox nboxes)
-                      (cells-set owidths obox (pa-outer-inline model obox)))))
+                      (let [^I32 ow (tp-object-width boxes model owidths obox)]
+                        (cells-set owidths obox ow)))))
                 (set ob (+ ob 1))))
           (pa-object-widths cps buf owner owidths)
           (if (== (bit-and gathered 3) 2) (pa-edge-widths cps boxes nodes model owner buf))
@@ -2958,14 +3031,17 @@
                       (set paint-line (+ paint-line 1)))))
               (if (> (cells-len consumed) 0)
                 (tcx-trace boxes consumed owner out b trace))
-              (return (tp-para-lines boxes nodes attrs text t rows sizes lens
-                                     faces memo facts model lns heights texts
-                                     runs uni atomics auto links lmetrics lbs
-                                     last-base seen bface cps owner buf out
-                                     levels letters flts spots b el root avail
-                                     indent banded lh count hflags hmarks hglyphs hadvances hglyph hyw
-                                     pface wrote up (cells-len consumed) rects feature-mode
-                                     clamped initial orient cjk emph hangable)))))))))
+              (let [^I32 arow0 (cells-len atomics)
+                    ^I32 said (tp-para-lines boxes nodes attrs text t rows sizes lens
+                                             faces memo facts model lns heights texts
+                                             runs uni atomics auto links lmetrics lbs
+                                             last-base seen bface cps owner buf out
+                                             levels letters flts spots b el root avail
+                                             indent banded lh count hflags hmarks hglyphs hadvances hglyph hyw
+                                             pface wrote up (cells-len consumed) rects feature-mode
+                                             clamped initial orient cjk emph hangable)]
+                (tp-ortho-atomics boxes model owidths atomics arow0)
+                (return said)))))))))
 
 (defn ^:pub ^I32 tp-para-lines [^Cells boxes ^Cells nodes ^Cells attrs
                                 ^Cells text ^Blob t ^Cells rows
@@ -4728,7 +4804,7 @@
           (if (and (>= cursor 0) (== (cells-len box-order) n)) (set b (cells-at box-order (- (- n 1) cursor))))
           (if (>= previous 0)
             (tp-inline-block-metrics boxes kids t rows wmd facts model lns
-                                     heights intr lmetrics last-base previous))
+                                     heights intr lmetrics last-base owidths previous))
           (comment "A LINE-CLAMP CONTAINER'S PARAGRAPHS (D1428) are passed by")
           (comment "and broken at the container, in tree order with their")
           (comment "shares of its N lines (`tp-clamp-run`).")
@@ -4982,7 +5058,7 @@
                           (set a (cells-at up a))))))))
           (if (== (cells-at touched b) 1)
             (tp-inline-block-metrics boxes kids t rows wmd facts model lns
-                                     heights intr lmpost lbpost b))
+                                     heights intr lmpost lbpost owidths b))
           (set step (+ step 1))))
     (tc-compact tc tdata tstat n)
     (return measured)))

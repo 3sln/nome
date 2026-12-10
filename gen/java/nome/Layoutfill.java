@@ -1506,8 +1506,15 @@ final class Layoutfill {
                 cell = 3;
             }
             if ((ok == 1) && (cell == 0)) {
+                // D1585: OR AN INLINE-BLOCK (outer `inline`, inner `flow-root`),
+                // an orthogonal flow root on its parent's line (7.3): laid out
+                // in its own mode at 7.3.2's inline size, its turned border box
+                // its advance along the line and its extent across it
+                // (`tp-inline-block-metrics`), placed turned (`rd-ib-mode`).
                 if (Boxtree.bxAt(boxes, b, Boxtree.bfOuter()) != Display.otBlock()) {
-                    ok = 0;
+                    if ((Boxtree.bxAt(boxes, b, Boxtree.bfOuter()) != Display.otInline()) || (Boxtree.bxAt(boxes, b, Boxtree.bfInner()) != Display.itFlowRoot())) {
+                        ok = 0;
+                    }
                 }
                 if ((Boxtree.bxAt(boxes, b, Boxtree.bfInner()) != Display.itFlow()) && (Boxtree.bxAt(boxes, b, Boxtree.bfInner()) != Display.itFlowRoot())) {
                     ok = 0;

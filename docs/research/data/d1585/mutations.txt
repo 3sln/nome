@@ -1,0 +1,20 @@
+D1585, D1586 mutants (mutate.py: each baked into the worktree's kin, one remote `engine` snapshot, restored).
+Counts are engine checks RED of the remote engine's 6,547.
+
+m0-main                 main's seven kin files            12 RED (run 48547010083): every D1585 and D1586 row but the 3 controls
+m1-ib-line-mode         rd-ib-mode not answering the box's own mode
+                                                          SURVIVED (48547235136): block layout already lays a marked
+                                                          orthogonal root out in its own mode and turns its fragment, so
+                                                          the change was redundant and was REMOVED from the commit
+m2-height-not-turned    the line's height the block size, not the inline   3 RED (48547472436)
+m3-advance-own-inline   the advance the model's own inline size             3 RED (48547737871)
+m4-written-size-fixed   a text-pass-written parent size read as fixed       1 RED (48547978406)
+m5-no-inline-roots      lf-ortho-roots refusing inline-blocks again         9 RED (48548239747)
+m6-empty-centred        an empty vertical one centred on a horizontal line
+                                                          SURVIVED (48548508069): the empty one was the line's tallest,
+                                                          so centred or not its top was the line's; row added (below a
+                                                          taller box, Chrome y 20px); RERUN 1 RED (48553944988)
+m7-empty-not-turned     an empty one's row not turned on a vertical line    1 RED (48548770579)
+m8-flex-not-synthesized (45) no synthesized baseline                         2 RED (48549008422)
+m9-no-bleed             links cut at the trim again                          1 RED (48549248523)
+m10-row-width-own       the atomic row's width the own inline size           2 RED (48549501133)

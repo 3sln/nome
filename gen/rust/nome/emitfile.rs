@@ -425,11 +425,17 @@ pub(crate) fn ef_link_to(boxes: &mut crate::port::Cells, nodes: &mut crate::port
     }
     return 0;
 }
-pub(crate) fn ef_link_clip(geo: &mut crate::port::Cells, prog: i32, pg: i32, mut rect: &mut crate::port::Cells) -> i32 {
+pub(crate) fn ef_link_clip(geo: &mut crate::port::Cells, prog: i32, pg: i32, bleeds: i32, mut rect: &mut crate::port::Cells) -> i32 {
     // D1502: a link's rectangle cut to its page's box (`lk-clip`).
-    return lk_clip(rect, ep_page_geo(geo, prog, pg, pcx_geo_box_width()), ep_page_geo(geo, prog, pg, pcx_geo_box_height()));
+    // D1586: to its bleed area where `bleeds` (a one-up PDF page, its own
+    // sheet; not SVG output nor an imposed sheet, which show the page box).
+    let mut b: i32 = 0;
+    if bleeds == 1 {
+        b = pcx_page_sheet(geo, pg, 1);
+    }
+    return lk_clip_bleed(rect, ep_page_geo(geo, prog, pg, pcx_geo_box_width()), ep_page_geo(geo, prog, pg, pcx_geo_box_height()), b);
 }
-pub fn ef_links(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, base: &[u8], frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, links: &mut crate::port::Cells, geo: &mut crate::port::Cells, prog: i32, svgprepared: &mut crate::port::Cells, mut annots: &mut crate::port::Cells, mut data: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, paintimages: &mut crate::port::Cells, borders: &mut crate::port::Cells) -> i32 {
+pub fn ef_links(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, base: &[u8], frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, links: &mut crate::port::Cells, geo: &mut crate::port::Cells, prog: i32, svgprepared: &mut crate::port::Cells, mut annots: &mut crate::port::Cells, mut data: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, paintimages: &mut crate::port::Cells, borders: &mut crate::port::Cells, bleeds: i32) -> i32 {
     // `paintimages` and `borders` are paint's (`ep-paint-inputs`); empty,
     // a link is cut by no ancestor's clip.
     let pl: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -485,7 +491,7 @@ pub fn ef_links(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
             fo_link_rect(boxes, nodes, svgprepared, fomaps, el, crate::port::cells_at(pl, i + 2), crate::port::cells_at(pl, i + 3), crate::port::cells_at(pl, i + 4), crate::port::cells_at(pl, i + 5), mapped);
             lk_flip(rect, crate::port::cells_at(mapped, 0) + ep_page_geo(geo, prog, pg, pcx_geo_area_left()), crate::port::cells_at(mapped, 1), crate::port::cells_at(mapped, 2), crate::port::cells_at(mapped, 3), ep_flip(geo, prog, pg));
         }
-        if (a >= 0) && (ef_link_clip(geo, prog, pg, rect) == 1) {
+        if (a >= 0) && (ef_link_clip(geo, prog, pg, bleeds, rect) == 1) {
             let from: i32 = attr_at(attrs, a, af_value());
             let to: i32 = from + attr_at(attrs, a, af_value_span());
             ef_link_to(boxes, nodes, attrs, text, base, placed, geo, prog, pg, rect, el, from, to, state, ids, anchors, annots, data, tags);
@@ -517,7 +523,7 @@ pub fn ef_links(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, 
                                 let from: i32 = attr_at(attrs, a, af_value());
                                 let upto: i32 = from + attr_at(attrs, a, af_value_span());
                                 lk_flip(rect, crate::port::cells_at(svgprepared, at + 5) + ep_page_geo(geo, prog, pg, pcx_geo_area_left()), crate::port::cells_at(svgprepared, at + 6), crate::port::cells_at(svgprepared, at + 7), crate::port::cells_at(svgprepared, at + 8), ep_flip(geo, prog, pg));
-                                if ef_link_clip(geo, prog, pg, rect) == 1 {
+                                if ef_link_clip(geo, prog, pg, bleeds, rect) == 1 {
                                     ef_link_to(boxes, nodes, attrs, text, base, placed, geo, prog, pg, rect, el, from, upto, state, ids, anchors, annots, data, tags);
                                 }
                             }
@@ -923,7 +929,11 @@ pub fn ef_file_sheeted(faces: &[&[u8]], keeps: &mut crate::port::Cells, kspan: &
     while (crate::port::cells_len(fonts) > 0) && (crate::port::cells_at(fonts, crate::port::cells_len(fonts) - 1) < 0) {
         crate::port::cells_drop(fonts, crate::port::cells_len(fonts) - 1);
     }
-    ef_links(boxes, nodes, attrs, text, baseurl, frags, placed, windows, links, geo, prog, svgprepared, annots, abytes, tags, paintimages, borders);
+    let mut bleeds: i32 = 1;
+    if jb_sheet_of(job, 0) > 0 {
+        bleeds = 0;
+    }
+    ef_links(boxes, nodes, attrs, text, baseurl, frags, placed, windows, links, geo, prog, svgprepared, annots, abytes, tags, paintimages, borders, bleeds);
     if af_widgets(fields) > 0 {
         ef_widgets(geo, prog, fields, annots, tags);
     }
@@ -1085,7 +1095,7 @@ pub(crate) fn ef_svg_pages(steps: &mut crate::port::Cells, colours: &mut crate::
     ef_plain_pictures(boxes, t, styles, paintimages, lattice, bgbase, ((pictures).len() as i32) / 3, plain);
     ef_image_rows(pictures, plain, data, rows);
     svg = si_needed(rows);
-    ef_links(boxes, nodes, attrs, text, baseurl, frags, placed, windows, links, geo, prog, svgprepared, annots, linkdata, &mut crate::port::Cells::new(), paintimages, borders);
+    ef_links(boxes, nodes, attrs, text, baseurl, frags, placed, windows, links, geo, prog, svgprepared, annots, linkdata, &mut crate::port::Cells::new(), paintimages, borders, 0);
     so_unimap(uni, unimap);
     let pidbase: i32 = (crate::port::cells_len(rows) / pd_image_stride()) - bgbase - page_pictures;
     while page < pages {

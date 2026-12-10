@@ -55,11 +55,11 @@ func LkFlip(out *port.Cells, x int32, y int32, w int32, h int32, page int32) int
 	return 0
 }
 
-func lkClipAxis(rect *port.Cells, i int32, hi int32) int32 {
+func lkClipAxis(rect *port.Cells, i int32, lo int32, hi int32) int32 {
 	rectV := rect.V
 	var a int32 = rectV[i]
 	var b int32 = rectV[i+2]
-	var ca int32 = lu.LuMax(a, 0)
+	var ca int32 = lu.LuMax(a, lo)
 	var cb int32 = lu.LuMin(b, hi)
 	if cb < ca {
 		return 0
@@ -70,6 +70,19 @@ func lkClipAxis(rect *port.Cells, i int32, hi int32) int32 {
 	rectV[i] = ca
 	rectV[i+2] = cb
 	return 1
+}
+
+func LkClipBleed(rect *port.Cells, w int32, h int32, bleed int32) int32 {
+	// D1586: `lk-clip` to the page's BLEED AREA, `bleed` past each side of
+	// the page box (css-page-3 7.3: content is painted into it, and a
+	// one-up page with a bleed is its own sheet whose media box holds it).
+	// A link reaching into the bleed was cut at the trim edge, where the
+	// content it covers goes on. Nought is `lk-clip`.
+	var b int32 = lu.LuMax(bleed, 0)
+	if lkClipAxis(rect, 0, 0-b, lu.LuAdd(w, b)) == 0 {
+		return 0
+	}
+	return lkClipAxis(rect, 1, 0-b, lu.LuAdd(h, b))
 }
 
 func LkClip(rect *port.Cells, w int32, h int32) int32 {
@@ -85,10 +98,7 @@ func LkClip(rect *port.Cells, w int32, h int32) int32 {
 	// drops an empty one. ISO 32000-1 12.5.2 places /Rect `on the
 	// page`; PDF/A and PDF/UA say nothing on it, and a dropped one
 	// takes its /OBJR with it (`ep-link-row` is never called).
-	if lkClipAxis(rect, 0, w) == 0 {
-		return 0
-	}
-	return lkClipAxis(rect, 1, h)
+	return LkClipBleed(rect, w, h, 0)
 }
 
 func LkRects(out *port.Cells, frags *port.Cells, page int32) int32 {

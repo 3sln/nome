@@ -2754,7 +2754,7 @@ pub(crate) fn rd_ortho_columns(mut model: &mut crate::port::Cells, intr: &mut cr
     crate::port::cells_set(model, (b * bm_stride()) + bm_mc_width(), one);
     return one;
 }
-pub fn rd_ortho_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, intr: &mut crate::port::Cells, mut parents: &mut crate::port::Cells, inline: i32, room: i32, mode: i32) -> i32 {
+pub fn rd_ortho_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, intr: &mut crate::port::Cells, mut parents: &mut crate::port::Cells, auto: &mut crate::port::Cells, inline: i32, room: i32, mode: i32) -> i32 {
     let n: i32 = bx_count(boxes);
     let mut b: i32 = 0;
     let mut wrote: i32 = 0;
@@ -2773,13 +2773,25 @@ pub fn rd_ortho_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::po
     while b < n {
         if bm_ortho_mode(model, b) >= 0 {
             if sz_is_auto(bm_inline_of(model, b)) == 1 {
-                let pb: i32 = crate::port::cells_at(parents, b);
+                let mut pb: i32 = crate::port::cells_at(parents, b);
                 let pct: i32 = bm_pct_of(model, b);
                 let mut cb: i32 = lu_none();
+                // D1585: AN INLINE-LEVEL ROOT's containing block is its
+                // nearest block container, past the inline boxes it is in;
+                // and a block size the TEXT PASS WROTE (`auto` 1, a
+                // paragraph's lines) is no fixed one (7.3.1): an
+                // orthogonal inline-block wrapped to its own line's height.
+                if bx_at(boxes, b, bf_outer()) == ot_inline() {
+                    while (pb >= 0) && (bx_at(boxes, pb, bf_outer()) == ot_inline()) {
+                        pb = crate::port::cells_at(parents, pb);
+                    }
+                }
                 if pb >= 0 {
                     let ps: i32 = bm_at(model, pb, bm_block_size());
                     if (sz_is_auto(ps) == 0) && (ps >= 0) {
-                        cb = ps;
+                        if (pb >= crate::port::cells_len(auto)) || (crate::port::cells_at(auto, pb) != 1) {
+                            cb = ps;
+                        }
                     }
                 }
                 // D1359: A PERCENTAGE of its own inline size is of the
@@ -4625,6 +4637,9 @@ pub(crate) fn rd_ib_mode(boxes: &mut crate::port::Cells, wmd: &mut crate::port::
     // line's flow (`ff-flow`, as `tp-inline-block-metrics` measures it on
     // the line); a box perpendicular to its line, an orthogonal
     // inline-block, keeps the page's, as before.
+    // D1585: one marked an orthogonal flow root (`lf-ortho-roots`) is
+    // laid out in the page's mode as block layout lays out any such root:
+    // its content in its own mode, its fragment turned to the line's axes.
     if (r#box < 0) || (r#box >= bx_count(boxes)) {
         return mode;
     }
@@ -4757,7 +4772,11 @@ pub fn rd_place_atomics_wm(mut frags: &mut crate::port::Cells, mut placed: &mut 
                     // element is horizontal on a line an embedder's mode
                     // turned keeps its row as written (the text pass set
                     // that line as a horizontal one).
-                    if rd_vertical_el(boxes, wmd, r#box) == 1 {
+                    // D1585: AND AN EMPTY ORTHOGONAL INLINE-BLOCK (`bm-ortho-mode`),
+                    // whose row the text pass measured in its line's frame
+                    // (`tp-object-width`): a horizontal one on a vertical line
+                    // was drawn with its sides swapped.
+                    if (rd_vertical_el(boxes, wmd, r#box) == 1) || (bm_ortho_mode(model, r#box) >= 0) {
                         turned = rd_atomic_turn(frags, placed, p);
                     }
                     // A TURNED LINE'S PICTURE (D1402): the row is in the

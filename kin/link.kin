@@ -66,14 +66,24 @@
     (cells-push out (lu-sub page top)))
   (return 0))
 
-(defn ^I32 lk-clip-axis [^:mut ^Cells rect ^I32 i ^I32 hi]
+(defn ^I32 lk-clip-axis [^:mut ^Cells rect ^I32 i ^I32 lo ^I32 hi]
   (let [^I32 a (cells-at rect i) ^I32 b (cells-at rect (+ i 2))
-        ^I32 ca (lu-max a 0) ^I32 cb (lu-min b hi)]
+        ^I32 ca (lu-max a lo) ^I32 cb (lu-min b hi)]
     (if (< cb ca) (return 0))
     (if (and (== cb ca) (> b a)) (return 0))
     (cells-set rect i ca)
     (cells-set rect (+ i 2) cb)
     (return 1)))
+
+(defn ^:pub ^I32 lk-clip-bleed [^:mut ^Cells rect ^I32 w ^I32 h ^I32 bleed]
+  (comment "D1586: `lk-clip` to the page's BLEED AREA, `bleed` past each side of")
+  (comment "the page box (css-page-3 7.3: content is painted into it, and a")
+  (comment "one-up page with a bleed is its own sheet whose media box holds it).")
+  (comment "A link reaching into the bleed was cut at the trim edge, where the")
+  (comment "content it covers goes on. Nought is `lk-clip`.")
+  (let [^I32 b (lu-max bleed 0)]
+    (if (== (lk-clip-axis rect 0 (- 0 b) (lu-add w b)) 0) (return 0))
+    (return (lk-clip-axis rect 1 (- 0 b) (lu-add h b)))))
 
 (defn ^:pub ^I32 lk-clip [^:mut ^Cells rect ^I32 w ^I32 h]
   (comment "D1502: A LINK IS WHERE IT CAN BE SEEN. `lk-flip`'s rectangle cut")
@@ -88,8 +98,7 @@
   (comment "drops an empty one. ISO 32000-1 12.5.2 places /Rect `on the")
   (comment "page`; PDF/A and PDF/UA say nothing on it, and a dropped one")
   (comment "takes its /OBJR with it (`ep-link-row` is never called).")
-  (if (== (lk-clip-axis rect 0 w) 0) (return 0))
-  (return (lk-clip-axis rect 1 h)))
+  (return (lk-clip-bleed rect w h 0)))
 
 (defn ^:pub ^I32 lk-rects [^:mut ^Cells out ^Cells frags ^I32 page]
   (comment "Every fragment's rectangle, four numbers each, in the order")

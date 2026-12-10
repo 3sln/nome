@@ -1645,6 +1645,16 @@ func TfLineMetrics(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 						}
 						asized = 1
 					}
+					// D1585: AN ORTHOGONAL ONE (`lf-ortho-roots`) is as tall on
+					// its line as its own INLINE size, 7.3.2's, and its inline
+					// edges; its margins are its parent's already.
+					if (asized == 1) && (blocklayout.BmOrthoMode(model, b) >= 0) {
+						abs = blocklayout.BmAt(model, b, blocklayout.BmInlineSize())
+						if sizing.SzIsAuto(abs) == 1 {
+							abs = 0
+						}
+						abs += (blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineEnd())) - (blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockStart()) + blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockEnd()))
+					}
 					if asized == 1 {
 						var hgt int32 = (((abs + blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockStart())) + blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockEnd())) + blocklayout.BmAt(model, b, blocklayout.BmMarginBlockStart())) + blocklayout.BmAt(model, b, blocklayout.BmMarginBlockEnd())
 						// IN VERTICAL TYPOGRAPHIC MODE THE DOMINANT BASELINE
@@ -1655,7 +1665,10 @@ func TfLineMetrics(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 						// one, as an upright glyph is centred (`nome.vertical`).
 						// Its bottom on the alphabetic one put the strut's
 						// descent beside a picture that fills its line.
-						if ((align == linebox.LbBaseline()) && (shift == 0)) && (((usedtext.UtWritingMode(t, rows, el) == wm.WmVerticalRl()) || (usedtext.UtWritingMode(t, rows, el) == wm.WmVerticalLr())) && (usedtext.UtTextOrientation(t, rows, el) != 2)) {
+						// D1585: an orthogonal one's LINE is the other way: a
+						// vertical one sits on a horizontal line's alphabetic
+						// baseline, a horizontal one is centred on a vertical's.
+						if ((align == linebox.LbBaseline()) && (shift == 0)) && (((((usedtext.UtWritingMode(t, rows, el) == wm.WmVerticalRl()) || (usedtext.UtWritingMode(t, rows, el) == wm.WmVerticalLr())) && (blocklayout.BmOrthoMode(model, b) < 0)) || ((usedtext.UtWritingMode(t, rows, el) == wm.WmHorizontalTb()) && (blocklayout.BmOrthoMode(model, b) >= 0))) && (usedtext.UtTextOrientation(t, rows, el) != 2)) {
 							var vasc int32 = (hgt / 2) + ((asc - desc) / 2)
 							asc = vasc
 							desc = hgt - vasc

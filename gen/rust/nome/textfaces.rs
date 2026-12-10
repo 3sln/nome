@@ -1549,6 +1549,16 @@ pub fn tf_line_metrics(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
                         }
                         asized = 1;
                     }
+                    // D1585: AN ORTHOGONAL ONE (`lf-ortho-roots`) is as tall on
+                    // its line as its own INLINE size, 7.3.2's, and its inline
+                    // edges; its margins are its parent's already.
+                    if (asized == 1) && (bm_ortho_mode(model, b) >= 0) {
+                        abs = bm_at(model, b, bm_inline_size());
+                        if sz_is_auto(abs) == 1 {
+                            abs = 0;
+                        }
+                        abs += (bm_at(model, b, bm_edges_inline_start()) + bm_at(model, b, bm_edges_inline_end())) - (bm_at(model, b, bm_edges_block_start()) + bm_at(model, b, bm_edges_block_end()));
+                    }
                     if asized == 1 {
                         let hgt: i32 = (((abs + bm_at(model, b, bm_edges_block_start())) + bm_at(model, b, bm_edges_block_end())) + bm_at(model, b, bm_margin_block_start())) + bm_at(model, b, bm_margin_block_end());
                         // IN VERTICAL TYPOGRAPHIC MODE THE DOMINANT BASELINE
@@ -1559,7 +1569,10 @@ pub fn tf_line_metrics(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
                         // one, as an upright glyph is centred (`nome.vertical`).
                         // Its bottom on the alphabetic one put the strut's
                         // descent beside a picture that fills its line.
-                        if ((align == lb_baseline()) && (shift == 0)) && (((ut_writing_mode(t, rows, el) == wm_vertical_rl()) || (ut_writing_mode(t, rows, el) == wm_vertical_lr())) && (ut_text_orientation(t, rows, el) != 2)) {
+                        // D1585: an orthogonal one's LINE is the other way: a
+                        // vertical one sits on a horizontal line's alphabetic
+                        // baseline, a horizontal one is centred on a vertical's.
+                        if ((align == lb_baseline()) && (shift == 0)) && (((((ut_writing_mode(t, rows, el) == wm_vertical_rl()) || (ut_writing_mode(t, rows, el) == wm_vertical_lr())) && (bm_ortho_mode(model, b) < 0)) || ((ut_writing_mode(t, rows, el) == wm_horizontal_tb()) && (bm_ortho_mode(model, b) >= 0))) && (ut_text_orientation(t, rows, el) != 2)) {
                             let vasc: i32 = (hgt / 2) + ((asc - desc) / 2);
                             asc = vasc;
                             desc = hgt - vasc;

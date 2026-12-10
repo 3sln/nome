@@ -43,10 +43,10 @@ internal static class Link {
         Port.CellsPush(@out, Lu.LuSub(page, top));
         return 0;
     }
-    internal static int LkClipAxis(Port.Cells rect, int i, int hi) {
+    internal static int LkClipAxis(Port.Cells rect, int i, int lo, int hi) {
         int a = Port.CellsAt(rect, i);
         int b = Port.CellsAt(rect, i + 2);
-        int ca = Lu.LuMax(a, 0);
+        int ca = Lu.LuMax(a, lo);
         int cb = Lu.LuMin(b, hi);
         if (cb < ca) {
             return 0;
@@ -57,6 +57,18 @@ internal static class Link {
         Port.CellsSet(rect, i, ca);
         Port.CellsSet(rect, i + 2, cb);
         return 1;
+    }
+    public static int LkClipBleed(Port.Cells rect, int w, int h, int bleed) {
+        // D1586: `lk-clip` to the page's BLEED AREA, `bleed` past each side of
+        // the page box (css-page-3 7.3: content is painted into it, and a
+        // one-up page with a bleed is its own sheet whose media box holds it).
+        // A link reaching into the bleed was cut at the trim edge, where the
+        // content it covers goes on. Nought is `lk-clip`.
+        int b = Lu.LuMax(bleed, 0);
+        if (LkClipAxis(rect, 0, 0 - b, Lu.LuAdd(w, b)) == 0) {
+            return 0;
+        }
+        return LkClipAxis(rect, 1, 0 - b, Lu.LuAdd(h, b));
     }
     public static int LkClip(Port.Cells rect, int w, int h) {
         // D1502: A LINK IS WHERE IT CAN BE SEEN. `lk-flip`'s rectangle cut
@@ -71,10 +83,7 @@ internal static class Link {
         // drops an empty one. ISO 32000-1 12.5.2 places /Rect `on the
         // page`; PDF/A and PDF/UA say nothing on it, and a dropped one
         // takes its /OBJR with it (`ep-link-row` is never called).
-        if (LkClipAxis(rect, 0, w) == 0) {
-            return 0;
-        }
-        return LkClipAxis(rect, 1, h);
+        return LkClipBleed(rect, w, h, 0);
     }
     public static int LkRects(Port.Cells @out, Port.Cells frags, int page) {
         // Every fragment's rectangle, four numbers each, in the order

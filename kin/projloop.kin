@@ -1427,7 +1427,7 @@
         (comment "laid out and its block size folded up (`rd-ortho-turn`), so a")
         (comment "float or inline-block holding it, and an orthogonal cell's")
         (comment "column, are sized from it (7.3's dependency inversion).")
-        (set orthow (rd-ortho-widths model boxes kids intr (new-cells) inline first-room mode))
+        (set orthow (rd-ortho-widths model boxes kids intr (new-cells) auto inline first-room mode))
         (if (> orthow 0)
           (do (pj-clear-text lines heights texts runs uni atomics)
               (tp-text-pass-inc boxes kids nodes attrs text t rows sizes lens

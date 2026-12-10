@@ -60,11 +60,11 @@
             [nome.pdfdl :refer [pd-kind-svg-source pd-image-stride pd-kind-jpeg pd-png-decode pd-pages pd-font-write pd-forms-document-body pd-transform]]
             [nome.pdfwrite :refer [pw-begin]]
             [nome.round :refer [rd-place-links rd-place-link-rows rd-link-stride rd-anchor-places rd-fp-at rd-fp-page rd-fp-block rd-first-placement]]
-            [nome.link :refer [lk-flip lk-clip lk-goto lk-uri lk-widget]]
+            [nome.link :refer [lk-flip lk-clip lk-clip-bleed lk-goto lk-uri lk-widget]]
             [nome.url :refer [clean parse field serialize uf-valid]]
             [nome.emitloop :refer [ep-page-bg-keys ep-page-bg-images ep-tagged-page-tape ep-lower-page ep-pages ep-pages-fields ep-pages-colour ep-one-up ep-copy ep-font-inputs ep-font-records ep-keep-count ep-link-row ep-bookmark-row ep-flip ep-page-geo]]
             [nome.footpayload :refer [fpd-links fpd-anchor]]
-            [nome.pagectx :refer [pcx-geo-area-left pcx-geo-area-top pcx-geo-box-width pcx-geo-box-height
+            [nome.pagectx :refer [pcx-page-sheet pcx-geo-area-left pcx-geo-area-top pcx-geo-box-width pcx-geo-box-height
                                   pcx-page-counter]]
             [nome.pageref :refer [xp-page-index]]
             [nome.counterformat :refer [cf-text]]
@@ -334,15 +334,19 @@
                 (ep-copy u data)))))))
   (return 0))
 
-(defn ^I32 ef-link-clip [^Cells geo ^I32 prog ^I32 pg ^:mut ^Cells rect]
+(defn ^I32 ef-link-clip [^Cells geo ^I32 prog ^I32 pg ^I32 bleeds ^:mut ^Cells rect]
   (comment "D1502: a link's rectangle cut to its page's box (`lk-clip`).")
-  (return (lk-clip rect (ep-page-geo geo prog pg (pcx-geo-box-width))
-                   (ep-page-geo geo prog pg (pcx-geo-box-height)))))
+  (comment "D1586: to its bleed area where `bleeds` (a one-up PDF page, its own")
+  (comment "sheet; not SVG output nor an imposed sheet, which show the page box).")
+  (let [^:mut ^I32 b 0]
+    (if (== bleeds 1) (set b (pcx-page-sheet geo pg 1)))
+    (return (lk-clip-bleed rect (ep-page-geo geo prog pg (pcx-geo-box-width))
+                           (ep-page-geo geo prog pg (pcx-geo-box-height)) b))))
 
 (defn ^:pub ^I32 ef-links [^Cells boxes ^Cells nodes ^Cells attrs ^Cells text
                            ^Blob base ^Cells frags ^Cells placed ^Cells windows ^Cells links
                            ^Cells geo ^I32 prog ^Cells svgprepared ^:mut ^Cells annots ^:mut ^Cells data
-                           ^:mut ^Cells tags ^Cells paintimages ^Cells borders]
+                           ^:mut ^Cells tags ^Cells paintimages ^Cells borders ^I32 bleeds]
   (comment "`paintimages` and `borders` are paint's (`ep-paint-inputs`); empty,")
   (comment "a link is cut by no ancestor's clip.")
   (let [^Cells pl (new-cells) ^Cells ids (new-cells) ^Cells anchors (new-cells)
@@ -385,7 +389,7 @@
                 (lk-flip rect (+ (cells-at mapped 0) (ep-page-geo geo prog pg (pcx-geo-area-left)))
                          (cells-at mapped 1) (cells-at mapped 2) (cells-at mapped 3)
                          (ep-flip geo prog pg))))
-            (if (and (>= a 0) (== (ef-link-clip geo prog pg rect) 1))
+            (if (and (>= a 0) (== (ef-link-clip geo prog pg bleeds rect) 1))
               (let [^I32 from (attr-at attrs a (af-value)) ^I32 to (+ from (attr-at attrs a (af-value-span)))]
                 (ef-link-to boxes nodes attrs text base placed geo prog pg rect el from
                             to state ids anchors annots data tags))))
@@ -411,7 +415,7 @@
                                   (lk-flip rect (+ (cells-at svgprepared (+ at 5)) (ep-page-geo geo prog pg (pcx-geo-area-left)))
                                            (cells-at svgprepared (+ at 6)) (cells-at svgprepared (+ at 7))
                                            (cells-at svgprepared (+ at 8)) (ep-flip geo prog pg))
-                                  (if (== (ef-link-clip geo prog pg rect) 1)
+                                  (if (== (ef-link-clip geo prog pg bleeds rect) 1)
                                     (ef-link-to boxes nodes attrs text base placed geo prog pg rect el from
                                                 upto state ids anchors annots data tags))))))))))
                   (set at (+ at 3 count)))))))))
@@ -744,8 +748,10 @@
           (set f (+ f 1))))
     (while (and (> (cells-len fonts) 0) (< (cells-at fonts (- (cells-len fonts) 1)) 0))
       (cells-drop fonts (- (cells-len fonts) 1)))
-    (ef-links boxes nodes attrs text baseurl frags placed windows links geo prog svgprepared annots abytes tags
-              paintimages borders)
+    (let [^:mut ^I32 bleeds 1]
+      (if (> (jb-sheet-of job 0) 0) (set bleeds 0))
+      (ef-links boxes nodes attrs text baseurl frags placed windows links geo prog svgprepared annots abytes tags
+                paintimages borders bleeds))
     (if (> (af-widgets fields) 0) (ef-widgets geo prog fields annots tags))
     (ef-bookmarks boxes nodes attrs text t rows placed geo prog (pd-pages index)
                   kids pgen gcx state marks mbytes)
@@ -865,7 +871,7 @@
     (ef-image-rows pictures plain data rows)
     (set svg (si-needed rows))
     (ef-links boxes nodes attrs text baseurl frags placed windows links geo prog svgprepared annots linkdata (new-cells)
-              paintimages borders)
+              paintimages borders 0)
     (so-unimap uni unimap)
     (let [^I32 pidbase (- (quot (cells-len rows) (pd-image-stride)) bgbase page-pictures)]
       (while (< page pages)

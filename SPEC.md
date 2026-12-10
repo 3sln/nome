@@ -1271,7 +1271,14 @@ This stage owns:
   fragment holding the line), as the text pass measures it, and placed along
   that line: an inline-block in a `vertical-rl` div under a horizontal root is
   drawn at its own width and height, down the page. One perpendicular to its
-  line (an orthogonal inline-block) is still laid out in the page's mode. A FLEX OR GRID ITEM ROOT: its main-size (row) or column
+  line, AN ORTHOGONAL INLINE-BLOCK (D1585, 7.3), is an orthogonal flow root
+  too: its inline size 7.3.2's (its containing block the nearest block
+  container, whose block size counts only where fixed -- not one the text
+  pass wrote from its lines), laid out in its own mode, and its turned border
+  box on its line -- its block size the advance along the line, its inline
+  size the line's extent across, its margins its parent's, its baseline
+  synthesized from its margin box's line-under edge (css-inline-3 4.2). A
+  FLEX OR GRID ITEM ROOT: its main-size (row) or column
   contribution is its turned block size (or its definite block size and block
   edges), its clamps its block ones; the used main size of a row item, and
   the `stretch` size of a grid item or a column item across the line, is set
@@ -3363,7 +3370,8 @@ are additions rather than rewrites.
   tagged PDF from the box tree's semantics. A link's annotation is one
   rectangle a fragment of it, written where the fragment shows (D1502): cut
   to the band a fragment shows on its page (a slice, a copy of an absolute
-  box on a page it reaches) and to the page box, and not written where
+  box on a page it reaches) and to the page box -- to its bleed area on a
+  one-up PDF page with a bleed, its own sheet (D1586) -- and not written where
   nothing is left -- as paint clips the run and as Chrome's PDF writer does
   (Skia intersects the rectangle with the clip and drops an empty one).
   And cut by the clips paint draws its text through (D1529,
@@ -4470,7 +4478,9 @@ form sheet, as Chrome's) -- is on its last line's baseline, so a label beside
 one shares its value's baseline (D1420). An empty text `input` or an
 option-less `select` holds one space, preserved by the form sheet's
 `white-space: pre`, so it is a filled one's size and baseline (css-ui-4
-`field-sizing: fixed`, D1420). A flex or
+`field-sizing: fixed`, D1420). An inline flex container (a `row`) whose
+first item has no baseline takes one synthesized from that item's border box,
+its bottom edge (css-flexbox-1 8.5, D1586), not its own bottom margin edge. A flex or
 grid container's children are its items, placed by its own layout; the line the
 text pass measures for that container never places one again (D1223).
 

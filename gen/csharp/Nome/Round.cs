@@ -2724,7 +2724,7 @@ internal static class Round {
         Port.CellsSet(model, (b * Blocklayout.BmStride()) + Blocklayout.BmMcWidth(), one);
         return one;
     }
-    public static int RdOrthoWidths(Port.Cells model, Port.Cells boxes, Port.Cells kids, Port.Cells intr, Port.Cells parents, int inline, int room, int mode) {
+    public static int RdOrthoWidths(Port.Cells model, Port.Cells boxes, Port.Cells kids, Port.Cells intr, Port.Cells parents, Port.Cells auto, int inline, int room, int mode) {
         int n = Boxtree.BxCount(boxes);
         int b = 0;
         int wrote = 0;
@@ -2746,10 +2746,22 @@ internal static class Round {
                     int pb = Port.CellsAt(parents, b);
                     int pct = Blocklayout.BmPctOf(model, b);
                     int cb = Lu.LuNone();
+                    // D1585: AN INLINE-LEVEL ROOT's containing block is its
+                    // nearest block container, past the inline boxes it is in;
+                    // and a block size the TEXT PASS WROTE (`auto` 1, a
+                    // paragraph's lines) is no fixed one (7.3.1): an
+                    // orthogonal inline-block wrapped to its own line's height.
+                    if (Boxtree.BxAt(boxes, b, Boxtree.BfOuter()) == Display.OtInline()) {
+                        while ((pb >= 0) && (Boxtree.BxAt(boxes, pb, Boxtree.BfOuter()) == Display.OtInline())) {
+                            pb = Port.CellsAt(parents, pb);
+                        }
+                    }
                     if (pb >= 0) {
                         int ps = Blocklayout.BmAt(model, pb, Blocklayout.BmBlockSize());
                         if ((Sizing.SzIsAuto(ps) == 0) && (ps >= 0)) {
-                            cb = ps;
+                            if ((pb >= Port.CellsLen(auto)) || (Port.CellsAt(auto, pb) != 1)) {
+                                cb = ps;
+                            }
                         }
                     }
                     // D1359: A PERCENTAGE of its own inline size is of the
@@ -4595,6 +4607,9 @@ internal static class Round {
         // line's flow (`ff-flow`, as `tp-inline-block-metrics` measures it on
         // the line); a box perpendicular to its line, an orthogonal
         // inline-block, keeps the page's, as before.
+        // D1585: one marked an orthogonal flow root (`lf-ortho-roots`) is
+        // laid out in the page's mode as block layout lays out any such root:
+        // its content in its own mode, its fragment turned to the line's axes.
         if ((box < 0) || (box >= Boxtree.BxCount(boxes))) {
             return mode;
         }
@@ -4727,7 +4742,11 @@ internal static class Round {
                         // element is horizontal on a line an embedder's mode
                         // turned keeps its row as written (the text pass set
                         // that line as a horizontal one).
-                        if (RdVerticalEl(boxes, wmd, box) == 1) {
+                        // D1585: AND AN EMPTY ORTHOGONAL INLINE-BLOCK (`bm-ortho-mode`),
+                        // whose row the text pass measured in its line's frame
+                        // (`tp-object-width`): a horizontal one on a vertical line
+                        // was drawn with its sides swapped.
+                        if ((RdVerticalEl(boxes, wmd, box) == 1) || (Blocklayout.BmOrthoMode(model, box) >= 0)) {
                             turned = RdAtomicTurn(frags, placed, p);
                         }
                         // A TURNED LINE'S PICTURE (D1402): the row is in the

@@ -372,11 +372,17 @@ final class Emitfile {
         }
         return 0;
     }
-    public static int efLinkClip(Port.Cells geo, int prog, int pg, Port.Cells rect) {
+    public static int efLinkClip(Port.Cells geo, int prog, int pg, int bleeds, Port.Cells rect) {
         // D1502: a link's rectangle cut to its page's box (`lk-clip`).
-        return Link.lkClip(rect, Emitloop.epPageGeo(geo, prog, pg, Pagectx.pcxGeoBoxWidth()), Emitloop.epPageGeo(geo, prog, pg, Pagectx.pcxGeoBoxHeight()));
+        // D1586: to its bleed area where `bleeds` (a one-up PDF page, its own
+        // sheet; not SVG output nor an imposed sheet, which show the page box).
+        int b = 0;
+        if (bleeds == 1) {
+            b = Pagectx.pcxPageSheet(geo, pg, 1);
+        }
+        return Link.lkClipBleed(rect, Emitloop.epPageGeo(geo, prog, pg, Pagectx.pcxGeoBoxWidth()), Emitloop.epPageGeo(geo, prog, pg, Pagectx.pcxGeoBoxHeight()), b);
     }
-    public static int efLinks(Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] base, Port.Cells frags, Port.Cells placed, Port.Cells windows, Port.Cells links, Port.Cells geo, int prog, Port.Cells svgprepared, Port.Cells annots, Port.Cells data, Port.Cells tags, Port.Cells paintimages, Port.Cells borders) {
+    public static int efLinks(Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] base, Port.Cells frags, Port.Cells placed, Port.Cells windows, Port.Cells links, Port.Cells geo, int prog, Port.Cells svgprepared, Port.Cells annots, Port.Cells data, Port.Cells tags, Port.Cells paintimages, Port.Cells borders, int bleeds) {
         // `paintimages` and `borders` are paint's (`ep-paint-inputs`); empty,
         // a link is cut by no ancestor's clip.
         Port.Cells pl = Port.newCells();
@@ -432,7 +438,7 @@ final class Emitfile {
                 Svgforeignlink.foLinkRect(boxes, nodes, svgprepared, fomaps, el, Port.cellsAt(pl, i + 2), Port.cellsAt(pl, i + 3), Port.cellsAt(pl, i + 4), Port.cellsAt(pl, i + 5), mapped);
                 Link.lkFlip(rect, Port.cellsAt(mapped, 0) + Emitloop.epPageGeo(geo, prog, pg, Pagectx.pcxGeoAreaLeft()), Port.cellsAt(mapped, 1), Port.cellsAt(mapped, 2), Port.cellsAt(mapped, 3), Emitloop.epFlip(geo, prog, pg));
             }
-            if ((a >= 0) && (efLinkClip(geo, prog, pg, rect) == 1)) {
+            if ((a >= 0) && (efLinkClip(geo, prog, pg, bleeds, rect) == 1)) {
                 int from = Dom.attrAt(attrs, a, Dom.afValue());
                 int to = from + Dom.attrAt(attrs, a, Dom.afValueSpan());
                 efLinkTo(boxes, nodes, attrs, text, base, placed, geo, prog, pg, rect, el, from, to, state, ids, anchors, annots, data, tags);
@@ -464,7 +470,7 @@ final class Emitfile {
                                     int from = Dom.attrAt(attrs, a, Dom.afValue());
                                     int upto = from + Dom.attrAt(attrs, a, Dom.afValueSpan());
                                     Link.lkFlip(rect, Port.cellsAt(svgprepared, at + 5) + Emitloop.epPageGeo(geo, prog, pg, Pagectx.pcxGeoAreaLeft()), Port.cellsAt(svgprepared, at + 6), Port.cellsAt(svgprepared, at + 7), Port.cellsAt(svgprepared, at + 8), Emitloop.epFlip(geo, prog, pg));
-                                    if (efLinkClip(geo, prog, pg, rect) == 1) {
+                                    if (efLinkClip(geo, prog, pg, bleeds, rect) == 1) {
                                         efLinkTo(boxes, nodes, attrs, text, base, placed, geo, prog, pg, rect, el, from, upto, state, ids, anchors, annots, data, tags);
                                     }
                                 }
@@ -870,7 +876,11 @@ final class Emitfile {
         while ((Port.cellsLen(fonts) > 0) && (Port.cellsAt(fonts, Port.cellsLen(fonts) - 1) < 0)) {
             Port.cellsDrop(fonts, Port.cellsLen(fonts) - 1);
         }
-        efLinks(boxes, nodes, attrs, text, baseurl, frags, placed, windows, links, geo, prog, svgprepared, annots, abytes, tags, paintimages, borders);
+        int bleeds = 1;
+        if (Pdfjob.jbSheetOf(job, 0) > 0) {
+            bleeds = 0;
+        }
+        efLinks(boxes, nodes, attrs, text, baseurl, frags, placed, windows, links, geo, prog, svgprepared, annots, abytes, tags, paintimages, borders, bleeds);
         if (Acroform.afWidgets(fields) > 0) {
             efWidgets(geo, prog, fields, annots, tags);
         }
@@ -1032,7 +1042,7 @@ final class Emitfile {
         efPlainPictures(boxes, t, styles, paintimages, lattice, bgbase, (pictures).length / 3, plain);
         efImageRows(pictures, plain, data, rows);
         svg = Svgimage.siNeeded(rows);
-        efLinks(boxes, nodes, attrs, text, baseurl, frags, placed, windows, links, geo, prog, svgprepared, annots, linkdata, Port.newCells(), paintimages, borders);
+        efLinks(boxes, nodes, attrs, text, baseurl, frags, placed, windows, links, geo, prog, svgprepared, annots, linkdata, Port.newCells(), paintimages, borders, 0);
         Svgout.soUnimap(uni, unimap);
         int pidbase = (Port.cellsLen(rows) / Pdfdl.pdImageStride()) - bgbase - pagePictures;
         while (page < pages) {

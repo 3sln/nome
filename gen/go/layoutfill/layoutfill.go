@@ -1588,8 +1588,15 @@ func loOrthogonal(boxes *port.Cells, nodes *port.Cells, imgs *port.Cells, t []by
 			cell = 3
 		}
 		if (ok == 1) && (cell == 0) {
+			// D1585: OR AN INLINE-BLOCK (outer `inline`, inner `flow-root`),
+			// an orthogonal flow root on its parent's line (7.3): laid out
+			// in its own mode at 7.3.2's inline size, its turned border box
+			// its advance along the line and its extent across it
+			// (`tp-inline-block-metrics`), placed turned (`rd-ib-mode`).
 			if boxtree.BxAt(boxes, b, boxtree.BfOuter()) != display.OtBlock() {
-				ok = 0
+				if (boxtree.BxAt(boxes, b, boxtree.BfOuter()) != display.OtInline()) || (boxtree.BxAt(boxes, b, boxtree.BfInner()) != display.ItFlowRoot()) {
+					ok = 0
+				}
 			}
 			if (boxtree.BxAt(boxes, b, boxtree.BfInner()) != display.ItFlow()) && (boxtree.BxAt(boxes, b, boxtree.BfInner()) != display.ItFlowRoot()) {
 				ok = 0

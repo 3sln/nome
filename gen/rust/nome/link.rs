@@ -45,10 +45,10 @@ pub fn lk_flip(mut out: &mut crate::port::Cells, x: i32, y: i32, w: i32, h: i32,
     crate::port::cells_push(out, lu_sub(page, top));
     return 0;
 }
-pub(crate) fn lk_clip_axis(mut rect: &mut crate::port::Cells, i: i32, hi: i32) -> i32 {
+pub(crate) fn lk_clip_axis(mut rect: &mut crate::port::Cells, i: i32, lo: i32, hi: i32) -> i32 {
     let a: i32 = crate::port::cells_at(rect, i);
     let b: i32 = crate::port::cells_at(rect, i + 2);
-    let ca: i32 = lu_max(a, 0);
+    let ca: i32 = lu_max(a, lo);
     let cb: i32 = lu_min(b, hi);
     if cb < ca {
         return 0;
@@ -59,6 +59,18 @@ pub(crate) fn lk_clip_axis(mut rect: &mut crate::port::Cells, i: i32, hi: i32) -
     crate::port::cells_set(rect, i, ca);
     crate::port::cells_set(rect, i + 2, cb);
     return 1;
+}
+pub fn lk_clip_bleed(mut rect: &mut crate::port::Cells, w: i32, h: i32, bleed: i32) -> i32 {
+    // D1586: `lk-clip` to the page's BLEED AREA, `bleed` past each side of
+    // the page box (css-page-3 7.3: content is painted into it, and a
+    // one-up page with a bleed is its own sheet whose media box holds it).
+    // A link reaching into the bleed was cut at the trim edge, where the
+    // content it covers goes on. Nought is `lk-clip`.
+    let b: i32 = lu_max(bleed, 0);
+    if lk_clip_axis(rect, 0, 0 - b, lu_add(w, b)) == 0 {
+        return 0;
+    }
+    return lk_clip_axis(rect, 1, 0 - b, lu_add(h, b));
 }
 pub fn lk_clip(mut rect: &mut crate::port::Cells, w: i32, h: i32) -> i32 {
     // D1502: A LINK IS WHERE IT CAN BE SEEN. `lk-flip`'s rectangle cut
@@ -73,10 +85,7 @@ pub fn lk_clip(mut rect: &mut crate::port::Cells, w: i32, h: i32) -> i32 {
     // drops an empty one. ISO 32000-1 12.5.2 places /Rect `on the
     // page`; PDF/A and PDF/UA say nothing on it, and a dropped one
     // takes its /OBJR with it (`ep-link-row` is never called).
-    if lk_clip_axis(rect, 0, w) == 0 {
-        return 0;
-    }
-    return lk_clip_axis(rect, 1, h);
+    return lk_clip_bleed(rect, w, h, 0);
 }
 pub fn lk_rects(mut out: &mut crate::port::Cells, frags: &mut crate::port::Cells, page: i32) -> i32 {
     // Every fragment's rectangle, four numbers each, in the order
