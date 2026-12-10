@@ -5825,23 +5825,63 @@ pub(crate) fn bl_slack_item(boxes: &mut crate::port::Cells, lines: &mut crate::p
     }
     return 1;
 }
-pub(crate) fn bl_col_slack(boxes: &mut crate::port::Cells, lines: &mut crate::port::Cells, facts: &mut crate::port::Cells, brk: &mut crate::port::Cells, model: &mut crate::port::Cells, frags: &mut crate::port::Cells, links: &mut crate::port::Cells, r#box: i32, kb: i32, f: i32, left: i32) -> i32 {
+pub(crate) fn bl_col_slack(boxes: &mut crate::port::Cells, lines: &mut crate::port::Cells, facts: &mut crate::port::Cells, brk: &mut crate::port::Cells, model: &mut crate::port::Cells, frags: &mut crate::port::Cells, links: &mut crate::port::Cells, r#box: i32, kb: i32, f: i32, left: i32, ufc: i32) -> i32 {
     // D1561 (B25 leftovers (1)): `bl-slack-item` for a column's item,
-    // ONLY IN A COLUMN WHOSE HEIGHT IS ITS ITEMS' (`auto`, no maximum):
-    // a definite one grows or shrinks its items, and its continuation,
-    // laid out in what is left of the height, would not give the sliced
-    // item the size its slice was cut from (a `flex: 1` item's rest is
-    // not drawn there, B25 leftovers (36)).
+    // in a column whose height is its items' (`auto`, no maximum).
+    // D1569: AND IN A DEFINITE ONE WHOSE CONTINUATIONS SHOW ITS
+    // UNFRAGMENTED LAYOUT (`ufc`, `bl-col-ufc`): the sliced item's rest
+    // is then the size its slice was cut from. Any other definite one
+    // grows or shrinks its items again on its continuation.
     if (sz_is_auto(bm_at(model, r#box, bm_block_size())) == 0) && (af_at(facts, r#box, af_height_auto()) == 0) {
-        return 0;
-    }
-    let cmax: i32 = bm_block_max_of(model, r#box);
-    if sz_is_auto(cmax) == 0 {
-        if cmax != sz_no_max() {
+        if ufc == 0 {
             return 0;
+        }
+    } else {
+        let cmax: i32 = bm_block_max_of(model, r#box);
+        if sz_is_auto(cmax) == 0 {
+            if cmax != sz_no_max() {
+                return 0;
+            }
         }
     }
     return bl_slack_item(boxes, lines, facts, brk, model, frags, links, kb, f, left);
+}
+pub(crate) fn bl_col_past_ok(boxes: &mut crate::port::Cells, facts: &mut crate::port::Cells, brk: &mut crate::port::Cells, kb: i32, left: i32) -> i32 {
+    // D1569: whether a RESUMED item of a column continuation laid out
+    // from its unfragmented layout (`bl-col-ufc`), its content finished
+    // inside `left` but its size running past it, breaks in that slack
+    // as a block's definite size does (D1214, css-break-3 4.4): a block
+    // container (a flex, grid or table item's token is no child or line
+    // index past which nothing is walked), not replaced, `overflow`
+    // `visible`, and `break-inside` letting a page break through.
+    if left <= 0 {
+        return 0;
+    }
+    let inner: i32 = bx_at(boxes, kb, bf_inner());
+    if (inner != it_flow()) && (inner != it_flow_root()) {
+        return 0;
+    }
+    if af_at(facts, kb, af_replaced()) == 1 {
+        return 0;
+    }
+    if af_at(facts, kb, af_overflow()) != 0 {
+        return 0;
+    }
+    if bl_inside_ok(brk, kb, left, left, bk_type_page()) == 0 {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn bl_col_past(mut frags: &mut crate::port::Cells, tokens: &mut crate::port::Cells, boxes: &mut crate::port::Cells, lines: &mut crate::port::Cells, kb: i32, f: i32, left: i32) -> i32 {
+    // D1569: item fragment `f` (`bl-col-past-ok`) ends at the room,
+    // `left` below its top, and resumes PAST ITS END (D1214's size
+    // continuation, `bl-end-token` plus one): the next page walks none
+    // of its content and shows the rest of its size. A slice would show
+    // it again from its start (`bl-slice-in` lays a slice out whole).
+    crate::port::cells_set(frags, (f * fr_stride()) + ff_break(), bl_end_token(boxes, lines, kb) + 1);
+    crate::port::cells_set(frags, (f * fr_stride()) + ff_block_size(), left);
+    fr_consumed_set(frags, f, bl_size_carried(tokens, boxes, kb) + left);
+    return 0;
 }
 pub(crate) fn bl_col_band(mut frags: &mut crate::port::Cells, links: &mut crate::port::Cells, f: i32, y: i32, room: i32) -> i32 {
     // D1351: item fragment `f`, placed at `y` in a column whose room is
@@ -6184,7 +6224,7 @@ pub(crate) fn bl_col_rest_cut(mut frags: &mut crate::port::Cells, mut links: &mu
     }
     return 0;
 }
-pub(crate) fn bl_col_split(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, inner: i32, kmark: i32, count: i32, room: i32, mode: i32, dir: i32, reverse: i32, keep: i32, fresh: i32) -> i32 {
+pub(crate) fn bl_col_split(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, inner: i32, kmark: i32, count: i32, room: i32, mode: i32, dir: i32, reverse: i32, keep: i32, fresh: i32, ufc: i32) -> i32 {
     // The items' rows (frag, inline, block offset from the border box)
     // on `kidbuf` from `kmark`, cut at the room: answers the child index
     // the container breaks at, the rows after it dropped, or
@@ -6268,6 +6308,21 @@ pub(crate) fn bl_col_split(mut frags: &mut crate::port::Cells, mut links: &mut c
                 }
                 return bl_col_child(boxes, kids, r#box, kb);
             }
+            // D1569: A RESUMED ONE whose content finished here
+            // in a continuation laid out from the column's
+            // unfragmented layout ends at the room and goes on
+            // past its end (`bl-col-past`); a slice would lay it
+            // out again from its start.
+            if ((ufc == 1) && (keep == 0)) && (bl_resumed(tokens, kb) == 1) {
+                if bl_col_past_ok(boxes, facts, brk, kb, room - y) == 1 {
+                    crate::port::cells_drop(frags, gmark_f);
+                    crate::port::cells_drop(links, gmark_l);
+                    crate::port::cells_drop(results, gmark_r);
+                    bl_col_past(frags, tokens, boxes, lines, kb, f, room - y);
+                    crate::port::cells_drop(kidbuf, at + 3);
+                    return bl_col_child(boxes, kids, r#box, kb);
+                }
+            }
             // D1561 (B25 leftovers (1)): ONE WHOSE CONTENT ENDS
             // INSIDE THE ROOM breaks in the slack below it, as
             // block flow's sized box does (D1216; css-flexbox-1 12:
@@ -6275,7 +6330,7 @@ pub(crate) fn bl_col_split(mut frags: &mut crate::port::Cells, mut links: &mut c
             // block flow`): it is sliced at the room, its rest on
             // the next page -- unless it is monolithic (replaced,
             // clipping) or `break-inside` avoids the page.
-            if (keep == 0) && (bl_col_slack(boxes, lines, facts, brk, model, frags, links, r#box, kb, f, room - y) == 1) {
+            if (keep == 0) && (bl_col_slack(boxes, lines, facts, brk, model, frags, links, r#box, kb, f, room - y, ufc) == 1) {
                 crate::port::cells_drop(frags, gmark_f);
                 crate::port::cells_drop(links, gmark_l);
                 crate::port::cells_drop(results, gmark_r);
@@ -6535,6 +6590,134 @@ pub(crate) fn bl_col_rest_flexes(tokens: &mut crate::port::Cells, boxes: &mut cr
     }
     return 1;
 }
+pub(crate) fn bl_col_ufc(model: &mut crate::port::Cells, facts: &mut crate::port::Cells, tokens: &mut crate::port::Cells, boxes: &mut crate::port::Cells, r#box: i32, kind: i32, reverse: i32, forced: i32) -> i32 {
+    // D1569: whether this column's continuations are laid out from its
+    // unfragmented layout: one line (no `flex-wrap`), not reversed, its
+    // own `height` definite (not a flexed or stretched item's relayout,
+    // `forced`), on pages (its parent's trial with no room too).
+    if bm_at(model, r#box, bm_flex_wrap()) != 0 {
+        return 0;
+    }
+    if reverse != 0 {
+        return 0;
+    }
+    if forced != lu_none() {
+        return 0;
+    }
+    if kind != bk_type_page() {
+        return 0;
+    }
+    if bl_page_room(tokens, boxes) == lu_none() {
+        return 0;
+    }
+    if sz_is_auto(bm_at(model, r#box, bm_block_size())) == 1 {
+        return 0;
+    }
+    if af_at(facts, r#box, af_height_auto()) == 1 {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn bl_col_whole(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, avail: i32, mode: i32, dir: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // D1569: column `box` laid out unfragmented; `out` takes three
+    // cells per in-flow item (its box, its border box's offset below
+    // the content box's top, its block size). Answers the item count.
+    let fm: i32 = crate::port::cells_len(frags);
+    let lm: i32 = crate::port::cells_len(links);
+    let rm: i32 = crate::port::cells_len(results);
+    let sm: i32 = crate::port::cells_len(struts);
+    let km: i32 = crate::port::cells_len(kidbuf);
+    let top: i32 = bl_edge_start(model, brk, r#box, 0);
+    let wf: i32 = bl_flex_col_run(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, &mut crate::port::Cells::new(), intr, heights, r#box, avail, lu_none(), -1, bk_type_page(), mode, dir, 0, lu_none(), 0);
+    crate::port::cells_drop(out, 0);
+    if wf >= 0 {
+        let first: i32 = fr_at(frags, wf, ff_first());
+        let end: i32 = first + fr_at(frags, wf, ff_count());
+        let mut j: i32 = first;
+        while j < end {
+            let cf: i32 = fl_at(links, j, fl_frag());
+            crate::port::cells_push(out, fr_at(frags, cf, ff_box()));
+            crate::port::cells_push(out, fl_at(links, j, fl_block_offset()) - top);
+            crate::port::cells_push(out, fr_at(frags, cf, ff_block_size()));
+            j += 1;
+        }
+    }
+    crate::port::cells_drop(frags, fm);
+    crate::port::cells_drop(links, lm);
+    crate::port::cells_drop(results, rm);
+    crate::port::cells_drop(struts, sm);
+    crate::port::cells_drop(kidbuf, km);
+    return crate::port::cells_len(out) / 3;
+}
+pub(crate) fn bl_col_whole_ok(tokens: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, brk: &mut crate::port::Cells, r#box: i32, k0: i32) -> i32 {
+    // D1569: whether a continuation resuming at child `k0` is laid out
+    // from the unfragmented layout: not where that child is an item
+    // broken inside that could not go on past its end (`bl-col-past-ok`:
+    // a flex, grid or table item, a clipping one) -- its rest would be
+    // cut at the room with its content in it; that continuation keeps
+    // the content-sized walk (its item's flexed rest not drawn).
+    if k0 >= bx_at(boxes, r#box, bf_count()) {
+        return 1;
+    }
+    let kid: i32 = bx_kid(boxes, kids, r#box, k0);
+    if kid < 0 {
+        return 1;
+    }
+    if af_at(facts, kid, af_flow()) != 1 {
+        return 1;
+    }
+    if bl_resumed(tokens, kid) == 0 {
+        return 1;
+    }
+    // Bound to a local (Rust, E0499).
+    let wleft: i32 = lu_max(1, bl_page_room(tokens, boxes));
+    return bl_col_past_ok(boxes, facts, brk, kid, wleft);
+}
+pub(crate) fn bl_col_whole_apply(mut frags: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, tokens: &mut crate::port::Cells, wtab: &mut crate::port::Cells, kmark: i32, count: i32, carried: i32, ebs: i32) -> i32 {
+    // D1569: a continuation's `count` item rows from `kmark` take the
+    // unfragmented layout `wtab` (`bl-col-whole`) from `carried`, what
+    // earlier pages consumed of the content box. The first row is the
+    // item the continuation resumes at: one broken inside keeps the
+    // size left of it below `carried` and the rows after it are placed
+    // from there; one that starts here, or whose slice an earlier page
+    // cut, is placed at the top and the rows after it from its top.
+    // Answers 1 where every row was found.
+    let n: i32 = crate::port::cells_len(wtab) / 3;
+    let mut p: i32 = 0;
+    let mut base: i32 = 0;
+    let mut r: i32 = 0;
+    while r < count {
+        let at: i32 = kmark + (r * 3);
+        let f: i32 = crate::port::cells_at(kidbuf, at);
+        let kb: i32 = fr_at(frags, f, ff_box());
+        while (p < n) && (crate::port::cells_at(wtab, p * 3) != kb) {
+            p += 1;
+        }
+        if p >= n {
+            return 0;
+        }
+        let o: i32 = crate::port::cells_at(wtab, (p * 3) + 1);
+        let u: i32 = crate::port::cells_at(wtab, (p * 3) + 2);
+        if r == 0 {
+            if bl_resumed(tokens, kb) == 1 {
+                let rest: i32 = lu_max(0, (o + u) - carried);
+                base = carried;
+                crate::port::cells_set(frags, (f * fr_stride()) + ff_block_size(), rest);
+                crate::port::cells_set(kidbuf, at + 2, ebs);
+            } else {
+                base = o;
+                crate::port::cells_set(frags, (f * fr_stride()) + ff_block_size(), u);
+                crate::port::cells_set(kidbuf, at + 2, ebs);
+            }
+        } else {
+            crate::port::cells_set(frags, (f * fr_stride()) + ff_block_size(), u);
+            crate::port::cells_set(kidbuf, at + 2, ebs + (o - base));
+        }
+        p += 1;
+        r += 1;
+    }
+    return 1;
+}
 pub(crate) fn bl_flex_col_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, avail: i32, room: i32, upto: i32, kind: i32, mode: i32, dir: i32, reverse: i32, forced: i32, bound: i32) -> i32 {
     // `bl-flex-col`, its item walk stopped at the room when `bound` is
     // 1 (D1429), or in a measure at the cap `upto` carries (D1433).
@@ -6565,9 +6748,22 @@ pub(crate) fn bl_flex_col_run(mut frags: &mut crate::port::Cells, mut links: &mu
     let mut iupto: i32 = -1;
     let cspent: i32 = bl_col_spent(boxes, facts, model, tokens, r#box, cresumed);
     let mut conly: i32 = 0;
+    let mut ufc: i32 = 0;
+    let mut wn: i32 = 0;
+    let wtab: &mut crate::port::Cells = &mut crate::port::Cells::new();
     if cresumed == 1 {
         if bl_token_at(tokens, r#box) == bl_col_cut_token() {
             conly = 1;
+        }
+    }
+    ufc = bl_col_ufc(model, facts, tokens, boxes, r#box, kind, reverse, forced);
+    if (conly == 1) || (cspent == 1) {
+        ufc = 0;
+    }
+    if (ufc == 1) && (cresumed == 1) {
+        if (bl_size_carried(tokens, boxes, r#box) < lu_clamp(bm_at(model, r#box, bm_block_size()))) && (bl_col_whole_ok(tokens, boxes, kids, facts, brk, r#box, k0) == 1) {
+            wn = bl_col_whole(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, intr, heights, r#box, avail, mode, dir, wtab);
+            bnd = 0;
         }
     }
     // D1349: a `column-reverse` continuation lays out the children up
@@ -6741,7 +6937,9 @@ pub(crate) fn bl_flex_col_run(mut frags: &mut crate::port::Cells, mut links: &mu
                         if drest == lu_none() {
                             drest = bl_page_room(tokens, boxes);
                         }
-                        if ((cresumed == 1) && (drest != lu_none())) && ((((ebs + ebe) + (bm_at(model, r#box, bm_block_size()) - wcarried)) <= drest) && (bl_col_rest_flexes(tokens, boxes, kids, facts, model, r#box, k0) == 1)) {
+                        // D1569: and every continuation laid out from the
+                        // column's unfragmented layout (`wn`).
+                        if ((cresumed == 1) && (drest != lu_none())) && ((wn > 0) || ((((ebs + ebe) + (bm_at(model, r#box, bm_block_size()) - wcarried)) <= drest) && (bl_col_rest_flexes(tokens, boxes, kids, facts, model, r#box, k0) == 1))) {
                             definite = 1;
                             content = bm_at(model, r#box, bm_block_size()) - wcarried;
                         }
@@ -6914,6 +7112,10 @@ pub(crate) fn bl_flex_col_run(mut frags: &mut crate::port::Cells, mut links: &mu
             }
         }
     }
+    // D1569: a continuation's rows from the unfragmented layout.
+    if wn > 0 {
+        bl_col_whole_apply(frags, kidbuf, tokens, wtab, kmark, count, wcarried, ebs);
+    }
     // D1429: a stopped walk whose sum `min-height` raised: the
     // whole column's might not have been.
     if cut == 1 {
@@ -7016,7 +7218,7 @@ pub(crate) fn bl_flex_col_run(mut frags: &mut crate::port::Cells, mut links: &mu
     }
     if splits == 1 {
         if ((total > room) || (ocut == 1)) || ((reverse == 0) && (bl_col_any_inner(boxes, kids, facts, brk, frags, kidbuf, kmark, fcount, room) == 1)) {
-            stop = bl_col_split(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, inner, kmark, fcount, room, mode, dir, reverse, ocut, bl_col_fresh(cresumed, conly));
+            stop = bl_col_split(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, inner, kmark, fcount, room, mode, dir, reverse, ocut, bl_col_fresh(cresumed, conly), ufc);
             if stop != fr_complete() {
                 placed = (crate::port::cells_len(kidbuf) - kmark) / 3;
                 // D1414: cut by a forced break inside an item
@@ -7036,6 +7238,23 @@ pub(crate) fn bl_flex_col_run(mut frags: &mut crate::port::Cells, mut links: &mu
     if fstop >= 0 {
         if stop == fr_complete() {
             stop = fstop;
+        }
+    }
+    // D1569: AND ONE WHOSE ITEMS ALL END INSIDE THE ROOM BUT WHOSE
+    // HEIGHT RUNS PAST IT breaks after its last item, as a block's
+    // definite size outlasting its content does (D1214, css-break-3
+    // 4.4): its continuation walks none (`bl-col-resume`) and shows
+    // the rest of its height. It came back finished, and what
+    // follows it started on the next page's top. Only where its
+    // continuations show its unfragmented layout (`ufc`); an item
+    // past the room is `bl-col-split`'s (a whole move, not this).
+    // A continuation past its last item has no line (`nl`).
+    if ((stop == fr_complete()) && ((splits == 1) || ((nl == 0) && (bl_slice_on(tokens, boxes, room, kind, 0) == 1)))) && ((ufc == 1) && ((cut == 0) && (ocut == 0))) {
+        if (total - ebe) > room {
+            if (placed == 0) || (bl_col_extent(frags, model, kidbuf, kmark, placed) <= room) {
+                stop = n;
+                total = room;
+            }
         }
     }
     // D1545: AND ONE WHOSE ITEMS FIT BUT WHOSE BLOCK-END EDGE DOES

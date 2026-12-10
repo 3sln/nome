@@ -6237,23 +6237,66 @@ func blSlackItem(boxes *port.Cells, lines *port.Cells, facts *port.Cells, brk *p
 	return 1
 }
 
-func blColSlack(boxes *port.Cells, lines *port.Cells, facts *port.Cells, brk *port.Cells, model *port.Cells, frags *port.Cells, links *port.Cells, box int32, kb int32, f int32, left int32) int32 {
+func blColSlack(boxes *port.Cells, lines *port.Cells, facts *port.Cells, brk *port.Cells, model *port.Cells, frags *port.Cells, links *port.Cells, box int32, kb int32, f int32, left int32, ufc int32) int32 {
 	// D1561 (B25 leftovers (1)): `bl-slack-item` for a column's item,
-	// ONLY IN A COLUMN WHOSE HEIGHT IS ITS ITEMS' (`auto`, no maximum):
-	// a definite one grows or shrinks its items, and its continuation,
-	// laid out in what is left of the height, would not give the sliced
-	// item the size its slice was cut from (a `flex: 1` item's rest is
-	// not drawn there, B25 leftovers (36)).
+	// in a column whose height is its items' (`auto`, no maximum).
+	// D1569: AND IN A DEFINITE ONE WHOSE CONTINUATIONS SHOW ITS
+	// UNFRAGMENTED LAYOUT (`ufc`, `bl-col-ufc`): the sliced item's rest
+	// is then the size its slice was cut from. Any other definite one
+	// grows or shrinks its items again on its continuation.
 	if (sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0) && (adjoin.AfAt(facts, box, adjoin.AfHeightAuto()) == 0) {
-		return 0
-	}
-	var cmax int32 = bmBlockMaxOf(model, box)
-	if sizing.SzIsAuto(cmax) == 0 {
-		if cmax != sizing.SzNoMax() {
+		if ufc == 0 {
 			return 0
+		}
+	} else {
+		var cmax int32 = bmBlockMaxOf(model, box)
+		if sizing.SzIsAuto(cmax) == 0 {
+			if cmax != sizing.SzNoMax() {
+				return 0
+			}
 		}
 	}
 	return blSlackItem(boxes, lines, facts, brk, model, frags, links, kb, f, left)
+}
+
+func blColPastOk(boxes *port.Cells, facts *port.Cells, brk *port.Cells, kb int32, left int32) int32 {
+	// D1569: whether a RESUMED item of a column continuation laid out
+	// from its unfragmented layout (`bl-col-ufc`), its content finished
+	// inside `left` but its size running past it, breaks in that slack
+	// as a block's definite size does (D1214, css-break-3 4.4): a block
+	// container (a flex, grid or table item's token is no child or line
+	// index past which nothing is walked), not replaced, `overflow`
+	// `visible`, and `break-inside` letting a page break through.
+	if left <= 0 {
+		return 0
+	}
+	var inner int32 = boxtree.BxAt(boxes, kb, boxtree.BfInner())
+	if (inner != display.ItFlow()) && (inner != display.ItFlowRoot()) {
+		return 0
+	}
+	if adjoin.AfAt(facts, kb, adjoin.AfReplaced()) == 1 {
+		return 0
+	}
+	if adjoin.AfAt(facts, kb, adjoin.AfOverflow()) != 0 {
+		return 0
+	}
+	if blInsideOk(brk, kb, left, left, breaks.BkTypePage()) == 0 {
+		return 0
+	}
+	return 1
+}
+
+func blColPast(frags *port.Cells, tokens *port.Cells, boxes *port.Cells, lines *port.Cells, kb int32, f int32, left int32) int32 {
+	fragsV := frags.V
+	// D1569: item fragment `f` (`bl-col-past-ok`) ends at the room,
+	// `left` below its top, and resumes PAST ITS END (D1214's size
+	// continuation, `bl-end-token` plus one): the next page walks none
+	// of its content and shows the rest of its size. A slice would show
+	// it again from its start (`bl-slice-in` lays a slice out whole).
+	fragsV[(f*fragment.FrStride())+fragment.FfBreak()] = (blEndToken(boxes, lines, kb) + 1)
+	fragsV[(f*fragment.FrStride())+fragment.FfBlockSize()] = left
+	fragment.FrConsumedSet(frags, f, BlSizeCarried(tokens, boxes, kb)+left)
+	return 0
 }
 
 func blColBand(frags *port.Cells, links *port.Cells, f int32, y int32, room int32) int32 {
@@ -6620,7 +6663,7 @@ func blColRestCut(frags *port.Cells, links *port.Cells, results *port.Cells, str
 	return 0
 }
 
-func blColSplit(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, inner int32, kmark int32, count int32, room int32, mode int32, dir int32, reverse int32, keep int32, fresh int32) int32 {
+func blColSplit(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, inner int32, kmark int32, count int32, room int32, mode int32, dir int32, reverse int32, keep int32, fresh int32, ufc int32) int32 {
 	// The items' rows (frag, inline, block offset from the border box)
 	// on `kidbuf` from `kmark`, cut at the room: answers the child index
 	// the container breaks at, the rows after it dropped, or
@@ -6704,6 +6747,21 @@ func blColSplit(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 				}
 				return blColChild(boxes, kids, box, kb)
 			}
+			// D1569: A RESUMED ONE whose content finished here
+			// in a continuation laid out from the column's
+			// unfragmented layout ends at the room and goes on
+			// past its end (`bl-col-past`); a slice would lay it
+			// out again from its start.
+			if ((ufc == 1) && (keep == 0)) && (BlResumed(tokens, kb) == 1) {
+				if blColPastOk(boxes, facts, brk, kb, room-y) == 1 {
+					port.CellsDrop(frags, gmarkF)
+					port.CellsDrop(links, gmarkL)
+					port.CellsDrop(results, gmarkR)
+					blColPast(frags, tokens, boxes, lines, kb, f, room-y)
+					port.CellsDrop(kidbuf, at+3)
+					return blColChild(boxes, kids, box, kb)
+				}
+			}
 			// D1561 (B25 leftovers (1)): ONE WHOSE CONTENT ENDS
 			// INSIDE THE ROOM breaks in the slack below it, as
 			// block flow's sized box does (D1216; css-flexbox-1 12:
@@ -6711,7 +6769,7 @@ func blColSplit(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 			// block flow`): it is sliced at the room, its rest on
 			// the next page -- unless it is monolithic (replaced,
 			// clipping) or `break-inside` avoids the page.
-			if (keep == 0) && (blColSlack(boxes, lines, facts, brk, model, frags, links, box, kb, f, room-y) == 1) {
+			if (keep == 0) && (blColSlack(boxes, lines, facts, brk, model, frags, links, box, kb, f, room-y, ufc) == 1) {
 				port.CellsDrop(frags, gmarkF)
 				port.CellsDrop(links, gmarkL)
 				port.CellsDrop(results, gmarkR)
@@ -6980,6 +7038,141 @@ func blColRestFlexes(tokens *port.Cells, boxes *port.Cells, kids *port.Cells, fa
 	return 1
 }
 
+func blColUfc(model *port.Cells, facts *port.Cells, tokens *port.Cells, boxes *port.Cells, box int32, kind int32, reverse int32, forced int32) int32 {
+	// D1569: whether this column's continuations are laid out from its
+	// unfragmented layout: one line (no `flex-wrap`), not reversed, its
+	// own `height` definite (not a flexed or stretched item's relayout,
+	// `forced`), on pages (its parent's trial with no room too).
+	if BmAt(model, box, BmFlexWrap()) != 0 {
+		return 0
+	}
+	if reverse != 0 {
+		return 0
+	}
+	if forced != lu.LuNone() {
+		return 0
+	}
+	if kind != breaks.BkTypePage() {
+		return 0
+	}
+	if BlPageRoom(tokens, boxes) == lu.LuNone() {
+		return 0
+	}
+	if sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 1 {
+		return 0
+	}
+	if adjoin.AfAt(facts, box, adjoin.AfHeightAuto()) == 1 {
+		return 0
+	}
+	return 1
+}
+
+func blColWhole(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, mode int32, dir int32, out *port.Cells) int32 {
+	// D1569: column `box` laid out unfragmented; `out` takes three
+	// cells per in-flow item (its box, its border box's offset below
+	// the content box's top, its block size). Answers the item count.
+	var fm int32 = port.CellsLen(frags)
+	var lm int32 = port.CellsLen(links)
+	var rm int32 = port.CellsLen(results)
+	var sm int32 = port.CellsLen(struts)
+	var km int32 = port.CellsLen(kidbuf)
+	var top int32 = BlEdgeStart(model, brk, box, 0)
+	var wf int32 = blFlexColRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, port.NewCells(), intr, heights, box, avail, lu.LuNone(), -1, breaks.BkTypePage(), mode, dir, 0, lu.LuNone(), 0)
+	port.CellsDrop(out, 0)
+	if wf >= 0 {
+		var first int32 = fragment.FrAt(frags, wf, fragment.FfFirst())
+		var end int32 = first + fragment.FrAt(frags, wf, fragment.FfCount())
+		var j int32 = first
+		for j < end {
+			var cf int32 = fragment.FlAt(links, j, fragment.FlFrag())
+			port.CellsPush(out, fragment.FrAt(frags, cf, fragment.FfBox()))
+			port.CellsPush(out, fragment.FlAt(links, j, fragment.FlBlockOffset())-top)
+			port.CellsPush(out, fragment.FrAt(frags, cf, fragment.FfBlockSize()))
+			j += 1
+		}
+	}
+	port.CellsDrop(frags, fm)
+	port.CellsDrop(links, lm)
+	port.CellsDrop(results, rm)
+	port.CellsDrop(struts, sm)
+	port.CellsDrop(kidbuf, km)
+	return port.CellsLen(out) / 3
+}
+
+func blColWholeOk(tokens *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, brk *port.Cells, box int32, k0 int32) int32 {
+	// D1569: whether a continuation resuming at child `k0` is laid out
+	// from the unfragmented layout: not where that child is an item
+	// broken inside that could not go on past its end (`bl-col-past-ok`:
+	// a flex, grid or table item, a clipping one) -- its rest would be
+	// cut at the room with its content in it; that continuation keeps
+	// the content-sized walk (its item's flexed rest not drawn).
+	if k0 >= boxtree.BxAt(boxes, box, boxtree.BfCount()) {
+		return 1
+	}
+	var kid int32 = boxtree.BxKid(boxes, kids, box, k0)
+	if kid < 0 {
+		return 1
+	}
+	if adjoin.AfAt(facts, kid, adjoin.AfFlow()) != 1 {
+		return 1
+	}
+	if BlResumed(tokens, kid) == 0 {
+		return 1
+	}
+	// Bound to a local (Rust, E0499).
+	var wleft int32 = lu.LuMax(1, BlPageRoom(tokens, boxes))
+	return blColPastOk(boxes, facts, brk, kid, wleft)
+}
+
+func blColWholeApply(frags *port.Cells, kidbuf *port.Cells, tokens *port.Cells, wtab *port.Cells, kmark int32, count int32, carried int32, ebs int32) int32 {
+	fragsV := frags.V
+	kidbufV := kidbuf.V
+	wtabV := wtab.V
+	// D1569: a continuation's `count` item rows from `kmark` take the
+	// unfragmented layout `wtab` (`bl-col-whole`) from `carried`, what
+	// earlier pages consumed of the content box. The first row is the
+	// item the continuation resumes at: one broken inside keeps the
+	// size left of it below `carried` and the rows after it are placed
+	// from there; one that starts here, or whose slice an earlier page
+	// cut, is placed at the top and the rows after it from its top.
+	// Answers 1 where every row was found.
+	var n int32 = int32(len(wtabV)) / 3
+	var p int32 = 0
+	var base int32 = 0
+	var r int32 = 0
+	for r < count {
+		var at int32 = kmark + (r * 3)
+		var f int32 = kidbufV[at]
+		var kb int32 = fragment.FrAt(frags, f, fragment.FfBox())
+		for (p < n) && (wtabV[p*3] != kb) {
+			p += 1
+		}
+		if p >= n {
+			return 0
+		}
+		var o int32 = wtabV[(p*3)+1]
+		var u int32 = wtabV[(p*3)+2]
+		if r == 0 {
+			if BlResumed(tokens, kb) == 1 {
+				var rest int32 = lu.LuMax(0, (o+u)-carried)
+				base = carried
+				fragsV[(f*fragment.FrStride())+fragment.FfBlockSize()] = rest
+				kidbufV[at+2] = ebs
+			} else {
+				base = o
+				fragsV[(f*fragment.FrStride())+fragment.FfBlockSize()] = u
+				kidbufV[at+2] = ebs
+			}
+		} else {
+			fragsV[(f*fragment.FrStride())+fragment.FfBlockSize()] = u
+			kidbufV[at+2] = (ebs + (o - base))
+		}
+		p += 1
+		r += 1
+	}
+	return 1
+}
+
 func blFlexColRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, room int32, upto int32, kind int32, mode int32, dir int32, reverse int32, forced int32, bound int32) int32 {
 	// `bl-flex-col`, its item walk stopped at the room when `bound` is
 	// 1 (D1429), or in a measure at the cap `upto` carries (D1433).
@@ -7010,9 +7203,22 @@ func blFlexColRun(frags *port.Cells, links *port.Cells, results *port.Cells, str
 	var iupto int32 = -1
 	var cspent int32 = blColSpent(boxes, facts, model, tokens, box, cresumed)
 	var conly int32 = 0
+	var ufc int32 = 0
+	var wn int32 = 0
+	var wtab *port.Cells = port.NewCells()
 	if cresumed == 1 {
 		if BlTokenAt(tokens, box) == BlColCutToken() {
 			conly = 1
+		}
+	}
+	ufc = blColUfc(model, facts, tokens, boxes, box, kind, reverse, forced)
+	if (conly == 1) || (cspent == 1) {
+		ufc = 0
+	}
+	if (ufc == 1) && (cresumed == 1) {
+		if (BlSizeCarried(tokens, boxes, box) < lu.LuClamp(BmAt(model, box, BmBlockSize()))) && (blColWholeOk(tokens, boxes, kids, facts, brk, box, k0) == 1) {
+			wn = blColWhole(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, intr, heights, box, avail, mode, dir, wtab)
+			bnd = 0
 		}
 	}
 	// D1349: a `column-reverse` continuation lays out the children up
@@ -7186,7 +7392,9 @@ func blFlexColRun(frags *port.Cells, links *port.Cells, results *port.Cells, str
 						if drest == lu.LuNone() {
 							drest = BlPageRoom(tokens, boxes)
 						}
-						if ((cresumed == 1) && (drest != lu.LuNone())) && ((((ebs + ebe) + (BmAt(model, box, BmBlockSize()) - wcarried)) <= drest) && (blColRestFlexes(tokens, boxes, kids, facts, model, box, k0) == 1)) {
+						// D1569: and every continuation laid out from the
+						// column's unfragmented layout (`wn`).
+						if ((cresumed == 1) && (drest != lu.LuNone())) && ((wn > 0) || ((((ebs + ebe) + (BmAt(model, box, BmBlockSize()) - wcarried)) <= drest) && (blColRestFlexes(tokens, boxes, kids, facts, model, box, k0) == 1))) {
 							definite = 1
 							content = BmAt(model, box, BmBlockSize()) - wcarried
 						}
@@ -7359,6 +7567,10 @@ func blFlexColRun(frags *port.Cells, links *port.Cells, results *port.Cells, str
 			}
 		}
 	}
+	// D1569: a continuation's rows from the unfragmented layout.
+	if wn > 0 {
+		blColWholeApply(frags, kidbuf, tokens, wtab, kmark, count, wcarried, ebs)
+	}
 	// D1429: a stopped walk whose sum `min-height` raised: the
 	// whole column's might not have been.
 	if cut == 1 {
@@ -7461,7 +7673,7 @@ func blFlexColRun(frags *port.Cells, links *port.Cells, results *port.Cells, str
 	}
 	if splits == 1 {
 		if ((total > room) || (ocut == 1)) || ((reverse == 0) && (blColAnyInner(boxes, kids, facts, brk, frags, kidbuf, kmark, fcount, room) == 1)) {
-			stop = blColSplit(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, inner, kmark, fcount, room, mode, dir, reverse, ocut, blColFresh(cresumed, conly))
+			stop = blColSplit(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, inner, kmark, fcount, room, mode, dir, reverse, ocut, blColFresh(cresumed, conly), ufc)
 			if stop != fragment.FrComplete() {
 				placed = (port.CellsLen(kidbuf) - kmark) / 3
 				// D1414: cut by a forced break inside an item
@@ -7481,6 +7693,23 @@ func blFlexColRun(frags *port.Cells, links *port.Cells, results *port.Cells, str
 	if fstop >= 0 {
 		if stop == fragment.FrComplete() {
 			stop = fstop
+		}
+	}
+	// D1569: AND ONE WHOSE ITEMS ALL END INSIDE THE ROOM BUT WHOSE
+	// HEIGHT RUNS PAST IT breaks after its last item, as a block's
+	// definite size outlasting its content does (D1214, css-break-3
+	// 4.4): its continuation walks none (`bl-col-resume`) and shows
+	// the rest of its height. It came back finished, and what
+	// follows it started on the next page's top. Only where its
+	// continuations show its unfragmented layout (`ufc`); an item
+	// past the room is `bl-col-split`'s (a whole move, not this).
+	// A continuation past its last item has no line (`nl`).
+	if ((stop == fragment.FrComplete()) && ((splits == 1) || ((nl == 0) && (blSliceOn(tokens, boxes, room, kind, 0) == 1)))) && ((ufc == 1) && ((cut == 0) && (ocut == 0))) {
+		if (total - ebe) > room {
+			if (placed == 0) || (blColExtent(frags, model, kidbuf, kmark, placed) <= room) {
+				stop = n
+				total = room
+			}
 		}
 	}
 	// D1545: AND ONE WHOSE ITEMS FIT BUT WHOSE BLOCK-END EDGE DOES

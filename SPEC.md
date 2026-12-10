@@ -2722,8 +2722,9 @@ the cell's later content below it (D1565, `bl-layout-body`).
 A single-line column's item and a row-no-page-holds' item that is not
 monolithic and whose content ends inside the room break in the slack below
 that content as block flow's sized box does (`bl-slack-item`; css-flexbox-1
-§12): a column's is sliced at the room (only in a column whose height is its
-items', since a definite one grows them), and a row's stops the row there, so
+§12): a column's is sliced at the room (in a column whose height is its
+items', and since D1569 in a single-line one with a definite height, whose
+continuations show its unfragmented layout), and a row's stops the row there, so
 the row breaks where it starts instead of moving to the next page first.
 
 **And the flows fragment rather than overflow** (D1298, css-break-3 §4.4,
@@ -2743,7 +2744,19 @@ from there, content-sized (its `height` and `min-height` were the first
 fragment's to consume); one whose first item cannot break moves whole, and
 where no page holds that item either, the item alone is sliced (css-break-3
 §4.4), the column's token its index, the next page showing it from the band's
-end and the items after it fragmenting as usual (D1351). A forced break
+end and the items after it fragmenting as usual (D1351). ONE WITH A DEFINITE
+`height` (single-line, unreversed, on pages; D1569) is laid out once
+unfragmented -- flex resolution with that height -- and every continuation
+shows the slice of that layout from what the earlier fragments consumed
+(css-flexbox-1 §12, as a grid band keeps its unfragmented rows, D1539): its
+items keep their sizes and places from the item it resumes at (from that
+item's top where it starts there or an earlier page sliced it, from what was
+consumed where it broke inside), so a `flex: 1` item's rest and the column's
+height go on over any number of pages; a resumed block item whose content
+finished goes on past its end where its size runs past the room (D1214's
+token), and one whose items all end inside the room but whose height does
+not breaks after its last item, its continuation walking none. A resumed
+flex, grid or table item keeps the content-sized walk. A forced break
 between two of its items -- the later one's `break-before` or the earlier
 one's `break-after`, as its line reads them (a nested flex container's
 first or last items' included) -- cuts it there whether it fits or not

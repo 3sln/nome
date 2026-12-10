@@ -1,0 +1,118 @@
+D1569 mutants: each baked into this tree's emitted Go (gen/go/blocklayout/blocklayout.go, a scratch copy), the engine's D156x rows run over it. RED = rows that failed.
+
+off RED 24
+    D1561 a definite column's flex:1 item is sliced in its slack (D1569; it moved whole), its rest on page two (D1564)
+    D1564 and the item after it at the column's end
+    D1564 a resumed item with a height of its own whose rest fits shows the rest of its size (D1569; it was drawn whole again)
+    D1564 a rest that breaks again keeps its flex:1 item's rest (D1569)
+    D1564 a resumed item with a height of its own over three pages, the column's rest on the third (D1569)
+    D1569 a definite column over three pages: its flex:1 item's rest fills the middle page and its last, the item after it below
+    D1569 over four pages, what follows it after its height
+    D1569 its flex:1 item with content: sliced in its slack below it
+    D1569 its flex:1 item broken inside goes on past its end and fills the rest
+    D1569 and one with lines of its own
+    D1569 a sized item over two pages, then a flex:1 one
+    D1569 (B25 leftovers (1)) a definite column's sized item breaks in its slack (it moved whole)
+    D1569 its first item too, the item after it below the slice
+    D1569 justify-content and gaps keep their unfragmented places
+    D1569 and margins
+    D1569 its borders: the top one on its first page, the bottom one on its last
+    D1569 a height outlasting its items: the rest goes on, what follows after it
+    D1569 and items that all fit its first page
+    D1569 a definite column in a grid
+    D1569 beside another grid item
+    D1569 as an item of an auto column
+    D1569 at a page's top
+    D1569 (control) a break-inside:avoid item moves, then shows from the unfragmented layout
+    D1569 (control) a flexed column item of a definite column is moved and sliced (Chrome breaks it in its own slack: B25 leftovers (36)'s rest)
+noapply RED 19
+    D1561 a definite column's flex:1 item is sliced in its slack (D1569; it moved whole), its rest on page two (D1564)
+    D1564 and the item after it at the column's end
+    D1564 a resumed item with a height of its own whose rest fits shows the rest of its size (D1569; it was drawn whole again)
+    D1564 a rest that breaks again keeps its flex:1 item's rest (D1569)
+    D1569 a definite column over three pages: its flex:1 item's rest fills the middle page and its last, the item after it below
+    D1569 over four pages, what follows it after its height
+    D1569 its flex:1 item with content: sliced in its slack below it
+    D1569 a sized item over two pages, then a flex:1 one
+    D1569 (B25 leftovers (1)) a definite column's sized item breaks in its slack (it moved whole)
+    D1569 its first item too, the item after it below the slice
+    D1569 justify-content and gaps keep their unfragmented places
+    D1569 and margins
+    D1569 its borders: the top one on its first page, the bottom one on its last
+    D1569 a definite column in a grid
+    D1569 beside another grid item
+    D1569 as an item of an auto column
+    D1569 at a page's top
+    D1569 (control) a break-inside:avoid item moves, then shows from the unfragmented layout
+    D1569 (control) a flexed column item of a definite column is moved and sliced (Chrome breaks it in its own slack: B25 leftovers (36)'s rest)
+rbase RED 2
+    D1569 its flex:1 item broken inside goes on past its end and fills the rest
+    D1569 and one with lines of its own
+fbase RED 18
+    D1564 and the item after it at the column's end
+    D1564 a rest that breaks again keeps its flex:1 item's rest (D1569)
+    D1564 a resumed item with a height of its own over three pages, the column's rest on the third (D1569)
+    D1569 a definite column over three pages: its flex:1 item's rest fills the middle page and its last, the item after it below
+    D1569 over four pages, what follows it after its height
+    D1569 its flex:1 item with content: sliced in its slack below it
+    D1569 a sized item over two pages, then a flex:1 one
+    D1569 its first item too, the item after it below the slice
+    D1569 justify-content and gaps keep their unfragmented places
+    D1569 and margins
+    D1569 its borders: the top one on its first page, the bottom one on its last
+    D1569 a height outlasting its items: the rest goes on, what follows after it
+    D1569 a definite column in a grid
+    D1569 beside another grid item
+    D1569 as an item of an auto column
+    D1569 at a page's top
+    D1569 (control) a break-inside:avoid item moves, then shows from the unfragmented layout
+    D1569 (control) a flexed column item of a definite column is moved and sliced (Chrome breaks it in its own slack: B25 leftovers (36)'s rest)
+nopast RED 2
+    D1569 its flex:1 item broken inside goes on past its end and fills the rest
+    D1569 and one with lines of its own
+noend RED 3
+    D1564 a resumed item with a height of its own over three pages, the column's rest on the third (D1569)
+    D1569 a height outlasting its items: the rest goes on, what follows after it
+    D1569 and items that all fit its first page
+noslack RED 17
+    D1561 a definite column's flex:1 item is sliced in its slack (D1569; it moved whole), its rest on page two (D1564)
+    D1564 and the item after it at the column's end
+    D1564 a rest that breaks again keeps its flex:1 item's rest (D1569)
+    D1564 a resumed item with a height of its own over three pages, the column's rest on the third (D1569)
+    D1569 a definite column over three pages: its flex:1 item's rest fills the middle page and its last, the item after it below
+    D1569 over four pages, what follows it after its height
+    D1569 its flex:1 item with content: sliced in its slack below it
+    D1569 a sized item over two pages, then a flex:1 one
+    D1569 (B25 leftovers (1)) a definite column's sized item breaks in its slack (it moved whole)
+    D1569 its first item too, the item after it below the slice
+    D1569 justify-content and gaps keep their unfragmented places
+    D1569 and margins
+    D1569 its borders: the top one on its first page, the bottom one on its last
+    D1569 a height outlasting its items: the rest goes on, what follows after it
+    D1569 a definite column in a grid
+    D1569 beside another grid item
+    D1569 at a page's top
+wholeok RED 1
+    D1569 (control) a flex-container item broken inside keeps the content-sized walk: nothing lost or drawn twice (its flexed rest not drawn: B25 leftovers (36)'s rest)
+
+Mutant definitions (old, new in the emitted Go):
+M = {
+ # the rule off: no column is laid out from its unfragmented layout
+ 'off': ('\tif adjoin.AfAt(facts, box, adjoin.AfHeightAuto()) == 1 {\n\t\treturn 0\n\t}\n\treturn 1\n}\n\nfunc blColWhole(',
+         '\tif adjoin.AfAt(facts, box, adjoin.AfHeightAuto()) == 1 {\n\t\treturn 0\n\t}\n\treturn 0\n}\n\nfunc blColWhole('),
+ # the continuation's rows not taken from the unfragmented layout
+ 'noapply': ('\t\tblColWholeApply(frags, kidbuf, tokens, wtab, kmark, count, wcarried, ebs)',
+             '\t\t_ = wtab'),
+ # a resumed item measured from its own top, not from what was consumed
+ 'rbase': ('\t\t\t\tbase = carried\n', '\t\t\t\tbase = o\n'),
+ # a fresh first item measured from what was consumed, not from its top
+ 'fbase': ('\t\t\t\tbase = o\n', '\t\t\t\tbase = carried\n'),
+ # a resumed item is sliced rather than going on past its end
+ 'nopast': ('if ((ufc == 1) && (keep == 0)) && (BlResumed(tokens, kb) == 1) {', 'if ((ufc == 2) && (keep == 0)) && (BlResumed(tokens, kb) == 1) {'),
+ # a height outlasting its items does not go on
+ 'noend': ('\t\t\t\tstop = n\n', '\t\t\t\t_ = n\n'),
+ # a definite column refuses slack
+ 'noslack': ('\t\tif ufc == 0 {\n\t\t\treturn 0\n\t\t}', '\t\tif ufc >= 0 {\n\t\t\treturn 0\n\t\t}'),
+ # the resumed item's rest not clamped where it cannot go on past its end
+ 'wholeok': ('\treturn blColPastOk(boxes, facts, brk, kid, wleft)', '\treturn 1 + 0*blColPastOk(boxes, facts, brk, kid, wleft)'),
+}

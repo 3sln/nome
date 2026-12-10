@@ -931,7 +931,11 @@ with each item's spec section, evidence, size and dependencies (D1295). In order
   cannot break at the top of a split table row's cell sliced, its rest on
   the next page (D1565, D1566); a clipping box with a definite `max-height`
   monolithic, so a broken one no longer shows what its maximum clips
-  (D1567); the leftovers list triaged by impact (D1568).
+  (D1567); the leftovers list triaged by impact (D1568); a definite
+  single-line flex column over any number of pages laid out from its
+  unfragmented layout -- its `flex: 1` item's rest and its height kept,
+  a sized item broken in its slack, a height outlasting its items going on
+  after them (D1569), the rests' notes sharpened (D1570).
   Left (parking lot "B25 leftovers", one list since D1529/D1530, and slices 1
   and 2's lots): multicol baseline, scroll containers and min-content width,
   `wrap-flow` (`float-offset` done in D1419), wrapping orthogonal multicol, a split wrapping column's
@@ -17833,7 +17837,10 @@ issues if nome ever needs them.
   dropped, (36)'s rest not attempted (its sized note stands); 27 items left
   after D1566); D1567 did (8)'s clipping form (kept under (8) for its
   `visible` rest) and D1568 triaged the whole list; 27 items left after
-  D1568).
+  D1568; D1569 did (36) and (1) (i) for a definite single-line column (its
+  continuations laid out from its unfragmented layout), both kept for their
+  rests, which D1570 sharpened and re-ranked (12 and 13; ranks 4-13 moved up
+  by two); 27 items left after D1570).
   Slices 1
   and 2's lots above stay as they were. Roughly most valuable first for
   print.
@@ -17846,10 +17853,11 @@ issues if nome ever needs them.
   (24)); D no document impact (3: (16), (26), (27)). Suggested for 0.1.0:
   (33) (an owner decision first: it changes most documents with a flex or
   grid row near a page end) and (36) with (1) (one piece of work: a definite
-  column's continuation laid out from its items' unfragmented sizes);
+  column's continuation laid out from its items' unfragmented sizes; DONE
+  for a definite single-line column in D1569, the rests not for 0.1.0);
   optional (6) and (18).
   - FLEX AND GRID FRAGMENTATION.
-    (1) {IMPACT A, rank 3: misplaced -- a definite column moves a sized item whole, blank below it (g2, g140), and stacks parallel rests Chrome overlaps; with (36); 0.1.0 optional} [D1527 (a), D1523 (d); the items that fit DONE in D1531] A COLUMN'S
+    (1) {IMPACT A, rank 13: misplaced -- a column stacks parallel rests Chrome overlaps (the definite column's sized item DONE in D1569); rare; not for 0.1.0} [D1527 (a), D1523 (d); the items that fit DONE in D1531] A COLUMN'S
     LATER ITEM THAT DOES NOT FIT THE PAGE after its cut item (a `flex: none`
     item past the room), and every item after it, still follow the cut item's
     rest on the next page (D1523's order), and so does every item on a
@@ -17871,13 +17879,12 @@ issues if nome ever needs them.
     content ending inside it, not replaced, `overflow: visible`, no lines of
     its own and `break-inside` letting a page break through, is sliced at
     the room in the slack below its content (`bl-col-slack`,
-    `bl-slack-item`), as Chrome. LEFT: a DEFINITE-height (or `max-height`)
-    column still moves such an item whole (`g140`: a 140px item in a 150px
-    column, Chrome 40px + 100px) -- its continuation lays the items out in
-    what is left of the height, so a grown or shrunk item would not get the
-    size its slice was cut from (see (36)); small to medium once (36) is
-    done. (ii) STACKED RESTS: unchanged, as sized above (medium, about
-    D1531's size).
+    `bl-slack-item`), as Chrome. DONE in D1569 for a DEFINITE-height
+    single-line column too (`g140`, `g2`: Chrome's 40px + 100px), whose
+    continuations show its unfragmented layout ((36)). LEFT: a `max-height`
+    column still moves such an item whole (it is an `auto` one clamped,
+    (36)'s rest). (ii) STACKED RESTS: unchanged, as sized above (medium,
+    about D1531's size).
     (2) {IMPACT B, rank 14: a grid row a few px off in rare spans; not for 0.1.0} [found in D1531; D1537 and D1538 did the item a page holds and the
     distribution; D1539 the band continuation, D1540 the row sizing gaps]
     What is left of grid rows: D1431's g16 -- Chrome draws row three at 195px
@@ -17907,7 +17914,7 @@ issues if nome ever needs them.
     `-flex` nome does not read either (B24), so a reorder alone is rarely
     what such a document needs. (The zero-area paint found in D1557 by WPT
     `flexbox-abspos-child-002` DONE in D1559.)
-    (4) {IMPACT A, rank 7: misplaced -- a column break inside a flex or grid item in multicol not taken (mcflex); rare; not for 0.1.0} [slice 3 (a); its flex form found working at main in D1549 (D1449's
+    (4) {IMPACT A, rank 5: misplaced -- a column break inside a flex or grid item in multicol not taken (mcflex); rare; not for 0.1.0} [slice 3 (a); its flex form found working at main in D1549 (D1449's
     split reaches a nested row, a nested wrapping row's lines and a row in a
     grid); its grid form DONE in D1549 and D1550; a table cell's and a grid
     band's forced break DONE in D1551, the empty explicit last row in D1552;
@@ -17955,7 +17962,7 @@ issues if nome ever needs them.
     (medium, not looked at again in D1558). [slice 3 (e)] FOUND WORKING in D1558: a wrapping column's
     lines stretch with `align-content: normal` (css-flexbox-1 9.4 step 15),
     as local headless Chrome's do (two control rows).
-    (6) {IMPACT A, rank 5: LOST -- an inline-block with a percentage height in a stretched item is not drawn (pct); rare; 0.1.0 optional} [D1457 (b); re-triaged in D1559 against local headless Chrome,
+    (6) {IMPACT A, rank 3: LOST -- an inline-block with a percentage height in a stretched item is not drawn (pct); rare; 0.1.0 optional} [D1457 (b); re-triaged in D1559 against local headless Chrome,
     data/d1559/chrome.txt `pct*`] The stretched-percentage relayout reads
     the item's size from one unpaginated layout (`rd-stretch-pcts`). FOUND
     RIGHT: a split item keeps its whole size for its children's percentages
@@ -17970,7 +17977,7 @@ issues if nome ever needs them.
     text pass's atomic measure (`rd-shrink-inline-blocks`) and the line be
     rebuilt; medium (the text pass runs before layout).
   - SLICES AND MONOLITHIC BOXES.
-    (8) {IMPACT A, rank 4: the clipping form (content a `max-height` clips shown once the box broke, what follows pushed down) DONE in D1567; LEFT a `visible` box's size across a break (mhv: what follows 50px low), rare, not for 0.1.0} [D1513 (c), D1518 (d)] `max-height` is not read in the monolithic
+    (8) {IMPACT A, rank 2: the clipping form (content a `max-height` clips shown once the box broke, what follows pushed down) DONE in D1567; LEFT a `visible` box's size across a break (mhv: what follows 50px low), rare, not for 0.1.0} [D1513 (c), D1518 (d)] `max-height` is not read in the monolithic
     decision (css-break-3 4.1); with it a clipping box with `max-height`
     would be broken and sliced at once until a broken clipping box carries
     its size.
@@ -17988,12 +17995,12 @@ issues if nome ever needs them.
     before the box's transforms; a CSS transform with an entry past 2048
     paints at scale 1 (small: widen `pd-vector-transform`'s bound).
   - ABSOLUTE BOXES ACROSS PAGES.
-    (13) {IMPACT A, rank 9: misplaced -- an absolute box in a multicol column past its foot (mcabs: 25px off, still on the page); rare; not for 0.1.0} [D1493 (a), D1503 (b)] An absolute box whose containing block is
+    (13) {IMPACT A, rank 7: misplaced -- an absolute box in a multicol column past its foot (mcabs: 25px off, still on the page); rare; not for 0.1.0} [D1493 (a), D1503 (b)] An absolute box whose containing block is
     inside a multicol column, past that column, stays drawn past the column's
     foot: the next fragmentainer is the next column, and `rd-abs-pages` walks
     pages only. Medium to large (the container's column geometry per
     fragment); rare in print.
-    (14) {IMPACT A, rank 10: misplaced by an edge in `clone` and foot-exact cases; rare} [D1491 (b), D1493 (c)] A `clone` containing block's repeated top edge
+    (14) {IMPACT A, rank 8: misplaced by an edge in `clone` and foot-exact cases; rare} [D1491 (b), D1493 (c)] A `clone` containing block's repeated top edge
     is not added on the stitched axis a broken containing block's box is
     walked on; a static position after a sibling ending exactly at a page's
     or column's foot stays at that foot.
@@ -18002,17 +18009,17 @@ issues if nome ever needs them.
     (16) {IMPACT D, rank 25: test-side (nome as Chrome); no document impact} [D1491 (c), (e)] An absolute box whose containing block is the
     multicol container is placed against the container (as Chrome's);
     overflowing-block-print fails on the test's side.
-    (17) {IMPACT A, rank 11: misplaced `rtl` multicol and fixed static positions; rare} [D1493 (e), (f)] The `rtl` static position's column move is by whole
+    (17) {IMPACT A, rank 9: misplaced `rtl` multicol and fixed static positions; rare} [D1493 (e), (f)] The `rtl` static position's column move is by whole
     pitches; a fixed box's static position is the page's.
   - ORTHOGONAL FLOWS AND VERTICAL PAGES.
-    (18) {IMPACT A, rank 6: misplaced -- a `writing-mode` inline-block's text set along the line (orth: 48x20, Chrome 20x48); uncommon (rotated labels); 0.1.0 optional} [slice 4 (a), slice 5 (a)] An ORTHOGONAL inline-block is laid out in
+    (18) {IMPACT A, rank 4: misplaced -- a `writing-mode` inline-block's text set along the line (orth: 48x20, Chrome 20x48); uncommon (rotated labels); 0.1.0 optional} [slice 4 (a), slice 5 (a)] An ORTHOGONAL inline-block is laid out in
     the page's mode while the text pass measures it in its own
     (css-writing-modes-4 7.3).
-    (19) {IMPACT A, rank 12: misplaced in orthogonal flows; rare} [slice 4 (b), slice 5 (b), D1493 (d)] The static position of a box
+    (19) {IMPACT A, rank 10: misplaced in orthogonal flows; rare} [slice 4 (b), slice 5 (b), D1493 (d)] The static position of a box
     whose parent is in an orthogonal flow but whose containing block is
     outside it is read on the page's axes; an orthogonal flow's root is
     sliced over pages whole, so its boxes have no later fragment.
-    (20) {IMPACT A, rank 13: misplaced on vertical pages of mixed widths; very rare} [slice 5 (c)] An out-of-flow containing block's own placement is
+    (20) {IMPACT A, rank 11: misplaced on vertical pages of mixed widths; very rare} [slice 5 (c)] An out-of-flow containing block's own placement is
     read as a logical point (`rd-cb-origin`), and a vertical page's box moved
     to a later page is turned within the first page area's width (pages of
     other widths off by the difference).
@@ -18020,7 +18027,7 @@ issues if nome ever needs them.
     baseline in a vertical line keeps its bottom margin edge on the
     alphabetic baseline.
   - BREAK AVOIDANCE.
-    (22) {IMPACT A, rank 8: blank space -- an empty fragment at a page top under an `avoid`; rare; not for 0.1.0} [D1457 (c), slice 3 (d)] A box that stops before its `avoid` first
+    (22) {IMPACT A, rank 6: blank space -- an empty fragment at a page top under an `avoid`; rare; not for 0.1.0} [D1457 (c), slice 3 (d)] A box that stops before its `avoid` first
     child is moved whole only where something precedes it; at a page top
     under an edge no ancestor names it keeps one empty fragment and the avoid
     is relaxed on the next page; the relaxation in an author-shortened column
@@ -18080,17 +18087,42 @@ issues if nome ever needs them.
     fixture; veraPDF passes it); a document never resolved panics for its
     `img`, `svg` and `object` elements only (`requireResolved`, each host),
     so one with only a `video` poster or an `embed` emits without them.
-    (36) {IMPACT A, rank 2: LOST -- a definite column over three pages or more loses its `flex: 1` item's rest and its height, what follows moves up (g3, g5p: Chrome 4 pages, nome 2); a `min-height` column's rest is blank (g7); a column at a page top draws no `flex: 1` part on page one (g3top); 0.1.0 recommended} DONE in D1564 for a continuation whose rest its page holds (the
-    column's fragments record what they consumed; a `flex: 1` item fills the
-    rest). LEFT: a rest that breaks again (a `height: 300px` column over three
-    pages, its continuation laid out content-sized: the `flex: 1` item's rest
-    still lost there, `g3`, `g3c`), one resuming an item an earlier page
-    sliced or with a height of its own (the flex line would size the rest
-    from the whole item), and the first page's empty `flex: 1` item moved
-    whole where Chrome slices it in its slack (`gbig`, `g6`, `g8`: D1562
-    keeps `bl-col-slack` to `auto` columns). Medium: lay the continuation's
-    line out from the items' unfragmented sizes, as D1539 does a grid band's
-    rows (data/d1563/chrome.txt).
+    (36) {IMPACT A, rank 12: the definite form DONE in D1569; LEFT rarer forms -- a `min-height` column's rest blank (g7), a `max-height` one a page longer (mx), a nested flexed column item moved (n1), a `column-reverse` one's rest lost (rv), a resumed flex-container item's flexed rest not drawn (fr3); not for 0.1.0} DONE in
+    D1564 for a continuation whose rest its page holds, and in D1569 for every
+    continuation of a single-line, unreversed column with a definite `height`
+    on pages: it is laid out once unfragmented (`bl-col-whole`, a fresh token
+    arena, as D1539's grid band) and each continuation shows that layout from
+    what the earlier pages consumed (`bl-col-whole-apply`): its items keep
+    their sizes and places, an item crossing the room breaks in its slack
+    (D1562's rule), a resumed block item whose content finished goes on past
+    its end (`bl-col-past`, D1214's token), and a height outlasting its items
+    goes on after them (g3, g5p, g3top, g6, g8, gbig: Chrome's colour runs;
+    data/d1569/chrome.txt). LEFT (D1570, each against local headless Chrome,
+    data/d1569/chrome.txt): (a) an `auto` column CLAMPED by `min-height` or
+    `max-height` (g7: its `flex: 1` item's rest blank on page two, Chrome
+    100px; mx: 4 pages where Chrome 3): its fragments record nothing they
+    consumed, and recording it would meet D1528's `bl-auto-spent`, which
+    reads an `auto` column's consumed cell as "cut inside its items'
+    overflow"; small to medium (a cell of its own for the clamped size, then
+    `bl-col-ufc` for a clamped column). (b) A NESTED FLEXED COLUMN ITEM (n1:
+    an `auto`-height column that is a `flex: 1` item of a definite one) is
+    moved and then sliced where Chrome breaks it in its own slack -- its
+    trial against the room is laid out content-sized, not at its flexed
+    size; medium (`bl-flex-again` with a room). (c) A `column-reverse`
+    column (rv: 2 pages, Chrome 3; its continuation lays out the children up
+    to the cut one, D1349); medium. (d) A RESUMED FLEX, GRID OR TABLE ITEM
+    (fr3) keeps the content-sized walk (`bl-col-whole-ok`): its token is no
+    index past which nothing is walked, so it cannot go on past its end, and
+    its flexed rest is not drawn (what follows 40px high); small once such
+    a container has an end token. (e) `justify-content: flex-end` (or
+    `center`) putting a column's first item past the room on its first page
+    (jf): nome moves the column whole where Chrome breaks it empty and keeps
+    the offsets; rare. (f) A clipping or `break-inside: avoid` item moved by
+    the break keeps its unfragmented size and the column its height, so its
+    rest overflows the column's last fragment (ov, av; Chrome the same for
+    av, and paints a following block under the flex items as nome does --
+    av is the same colour runs; ov's moved clipping box is D1296's kept
+    difference).
     (39) and (40) DONE in D1565, (38) in D1566, and dropped (a split row's cell
     slicing what cannot break at its top; an image `input`'s picture; an
     `iframe`'s and a poster-less `video`'s 300x150 and their attributes).
@@ -20180,3 +20212,5 @@ Ideas raised and deliberately not scheduled. Kept so they are not re-derived.
 | [x] | D1568 | B25 LEFTOVERS TRIAGED BY REAL-DOCUMENT IMPACT: EACH ITEM TAGGED WITH ITS TIER, RANK AND A 0.1.0 SUGGESTION | Doc-only (ROADMAP.md's B25 leftovers; data/d1567/chrome.txt and fixtures/). Every one of the 27 items tagged `{IMPACT tier, rank, 0.1.0}`; the top candidates confirmed on main 72889596 against local headless Chrome: A content lost, duplicated, misplaced or extra pages, 13 items ((33) rank 1: a flex or grid row a fresh page holds moves whole, gslack 3 pages where Chrome 2, r5, rtext; (36) rank 2: a definite column over three pages or more loses its `flex: 1` rest and its height, g3 and g5p 2 pages where Chrome 3 and 4, g7, g3top; (1) rank 3, g2, g140; (8) rank 4, its clipping form done in D1567; (6) rank 5, pct; (18) rank 6, orth; (4) mcflex; (13) mcabs; (14), (17), (19), (20), (22)); B visible paint, 5; C rare or cosmetic, 6; D no document impact, 3. Suggested for 0.1.0: (33) after an owner decision (it changes most documents with a row near a page end; css-break-3 2.1 makes a row's items parallel flows and Chrome breaks the row, so the spec does not require the move and Chrome does not do it: recommended yes), and (36) with (1) as one piece of work (a definite column's continuation laid out from its items' unfragmented sizes; tried here: laying a continuation that breaks again out at its rest draws the rest on page two but loses the items after it on page three, where the resumed item was sliced and the walk shifts its rows by the slice, as D1564 found -- medium, parked with this note); optional (6) and (18). No decision written without code: no item in the top tiers is one where Chrome is no guide and the spec unclear ((33)'s is an owner's choice, recorded above). GATES on the tree of D1567 and D1568 (main 72889596 did not move): remote (run 48452058475, with the inventory) engine, unit, limits, identity, driver, check, harnesses, wpt, reftest, fuzz-replay PASS; local engine with NOME_REQUIRE_TOOLS=1 (6,435 checks, no skip, with the eighth D1567 row added after the remote run), settings, cli, textcomplete, fragassert, linebox, multicol, pagecol, fragmentainer, breakprop, footnote, pagefloat, flexline, gridplace, positioned, driverboxtree, driverrows, tablepage, paint, ua, sheetcache, acceptance --verify, conformsweep, docs --check, package-check and the cheap sweep (api-diff, seams, release-check, docs --lint, gen kin/hello.kin, tables, research-index) green (exit 0, no FAIL); no pinned bytes needed rebaselining. KIN: no problem in the language. |
 | [x] | D1571 | NAMESPACES RENAMED BEFORE 0.1.0: JAVA'S PACKAGE IS `com._3sln.nome`, C#'S NAMESPACE IS `Nome` | PR.F, owner decision 2026-12-09 ("rename now", release-readiness-0.1.0.md §2). Java: the Maven group `com.3sln` in its legal Java spelling (JLS 6.1: a segment starting with a digit takes a leading underscore); emon's Java package is a top-level `emon`, so there was no reverse-DNS form to mirror. Automatic-Module-Name `com._3sln.nome`; the Maven stage writes `src/main/java/com/_3sln/nome/`, javadoc/`noxhtml` profile/slim-jar filter follow; the repo directories (`gen/java/nome/`, `host/java/nome/`) stay. C#: `Nome`, as the NuGet id; `RootNamespace` too; the embedded font resource names (`nome.fonts.*`) are strings and stay. HOW: kin's `module-unit` already takes `:root` and `:pascal-parents?`, so `kin/src/nome/targets.cljc` gives the java and csharp targets a `:unit` override (no kin change); nome's vocabularies (`nome.lang`, `nome.test`) and the host link annotations spell `Port.x` bare instead of `nome.Port.x` (same package/namespace), so the 180,643 `nome.Port` references in gen/ became `Port`. Hosts: `nome.X` became `X` in Java (fully qualified where a nested type of the same name would capture it: `Bytes`, `Cells`, `Outcome`, ...) and `Nome.X` in C#; `Class.forName`/`GetType` strings renamed. Every gate script, harness (driver/render/limits/settings/tasks/repeat/resources/resolver-policy .java/.cs, FuzzReplay, binding-render, check, identity, embedders, xhtml heredocs), arena-bench, the inventory workflow (picks `Render` or `com._3sln.nome.Render` by what the drivers hold, so a pre-rename base still runs), the docs snippets (now `import com._3sln.nome.Engine;` / `using Nome;`), guides, settings.md, api surface (`api-diff --write`), CHANGELOG 0.1.0. `check`'s Java arm compiles a file list and found `Extension` on the sourcepath by package path: the copied sources are linked at `com/_3sln/nome` too. BYTE-IDENTICAL: remote inventory vs main cb88283b, VERDICT PASS 1833 inputs, 14,664 renders, 0 changed, four hosts agree (run 48464817741; data/d1571/inventory-summary.json). GATES (exit 0, no FAIL): remote engine, unit, identity, driver, harnesses, fuzz-replay, limits; local limits, settings, cli, xhtml, embedders, capi, dart, pod, wasm, packs, packs --wasm, taskport, go-context, check, package-check (every consumer 575b08cb...c85a), docs --check, release-check, version --check v0.1.0, api-diff, seams, docs --lint, gen kin/hello.kin, tables, research-index. |
 | [x] | D1572 | EXPORTED INTERNALS HIDDEN WHERE CHEAP: GENERATED CLASSES AND `Port` PACKAGE-PRIVATE/`internal`, INSPECTION ACCESSORS HIDDEN, GO'S `port` IS `internal/port`, THE WASM POOL HOOKS A TEST BUILD'S ONLY; A CONSUMER PROVES IT | PR.F, owner decision 2026-12-09 ("hide where cheap"). JAVA: the 442 generated classes and `Port` package-private; `Document`'s arena fields and `boxTree/boxAt/boxCount/boxKid/display/generated/layoutFacts/textPass/paintBoxes/backgrounds/images/lattices/radii/borders/marshal/unmarshal`, `Projection.displayList/rounds/uniPairs`, `Engine.settingOf/quirksSheet/hintsSheet/encodingSheet`, `StyleSheet`'s arenas, `Image.info`, `Resources.budgetFrom` package-private; every in-repo Java harness now declares `package com._3sln.nome` and runs as `com._3sln.nome.Main`. C#: the same set `internal` (`Port` with its `Assert*`); the harnesses compile in the same assembly, binding-render's against `csapi.dll` through `InternalsVisibleTo("binding")`; xunit tests stay public. KIN WORKAROUND (issue to file): kin's class file writes `public final class`/`public static class` with no option, so `kin/scripts/emit` rewrites that one line per generated file after emitting (`hide-generated-classes!`, inside the stamp, so `bb drift` checks it); remove when kin takes a class-visibility option. RUST: the crate root marks `port`, `nome_api` (re-exported) and `nome` (generated modules) `#[doc(hidden)]` -- `pub(crate)` is not one word, the CLI and the C/pod/Wasm facades reach into them -- and the same inspection methods and arena fields `#[doc(hidden)]`. GO: `tools/package.py` puts `port` under `internal/` in the published module; the inspection methods and the three sheets stay exported (the gates are other packages) with an `Internal:` doc paragraph; `bb embedders`' cross-host surface leaves Go's `Internal:` and Rust's `#[doc(hidden)]` out as Java/C# visibility does, so `quirks_sheet/hints_sheet/encoding_sheet` left api-differences.txt; `AddSheet`/`add_sheet` stay supported (public in all four). WASM: `nome_threads_check`/`nome_threads_units` exist only under `--cfg nome_threads_test`, which `bb wasm`'s threaded build passes; the JS `_threadsCheck`/`_threadsUnits` answer 0 without them. DOCS: each guide ends with "Supported API", README says only guide-named API is supported, CHANGELOG 0.1.0. RED: `bb package-check` builds a Java, C# and Go consumer naming `Port` and a generated class (Go: `internal/port`), each must fail for the language's reason, and the packaged threaded module must not carry the hooks; mutants, each restored: M1 Java `Port` public (package --host java --check RED), M2 C# `Port` public (RED), M3 Go port beside the root (RED), M4 the hook's cfg removed (package --host js RED). Same gates and inventory as D1571. |
+| [x] | D1569 | A DEFINITE FLEX COLUMN'S CONTINUATIONS SHOW ITS UNFRAGMENTED LAYOUT: ITS `flex: 1` ITEM'S REST AND ITS HEIGHT GO ON OVER ANY NUMBER OF PAGES, A SIZED ITEM BREAKS IN ITS SLACK | B25 leftovers (36) and (1), ranked 2 and 3 by D1568 and recommended for 0.1.0 as one piece of work. Confirmed on main cb88283b (and rebased onto b22436d0, D1571/D1572) against local headless Chrome (data/d1569/chrome.txt, 34 fixtures; red-at-main.txt): a single-line `height: 300px` column over three pages laid each continuation out content-sized (D1564 sized only a last one at its rest), so its `flex: 1` item's rest and its height were lost and what followed moved up (g3: Chrome 3 pages, nome 2; g5p, g4c, gr1: 4 and 3 pages, nome 2), and a definite column moved a sized or `flex: 1` item whole where Chrome breaks it in its slack (g140, g2, g6, g8, gbig, g3top: blank below its first item). DECISION: css-flexbox-1 12 has a single-line column paginate `very similarly to block flow` and css-break-3 4.4 fragments the box's size; as D1539 keeps a grid band's unfragmented rows (css-grid-2 13), the column is sized ONCE, unfragmented -- flex resolution with its definite height -- and each fragment shows the slice of that layout from what the earlier fragments consumed (D1564's `dcol` cell, now written by every fragment). kin/blocklayout.kin: NEW `bl-col-ufc` (single-line, unreversed, a definite own `height`, not a flexed item's `forced` relayout, on pages -- its parent's room-less trial too, which a first form missed: a continuation was then measured content-sized and kept); NEW `bl-col-whole` lays the column out unfragmented over a fresh token arena (`bl-flex-col-run` again, every fragment, link, result, strut and kidbuf row dropped) and answers each in-flow item's border-box offset below the content box and its block size; NEW `bl-col-whole-apply` gives a continuation's rows those, measured from the item it resumes at -- from its top where it starts there or an earlier page sliced it (the slice still shown from its band's end, `bl-col-slice-in`), from what was consumed where it was broken inside (its rest the size left: `o + u - carried`); the walk is unbounded there (`bnd` 0). `bl-col-slack` (D1562's slack rule) now also slices an item of such a column on any fragment (`ufc`), so `g140` is 40px + 100px as Chrome. A RESUMED block item whose content finished but whose size runs past the room goes on PAST ITS END (NEW `bl-col-past-ok`, `bl-col-past`: `bl-end-token` plus one, D1214's size continuation, its consumed recorded) instead of being sliced, which would lay it out again from its start (kb, tx2: the 4th page Chrome's). A continuation resuming at a resumed flex, grid or table item (no such end token) keeps the content-sized walk (NEW `bl-col-whole-ok`; a first form cut its rest at the room and lost its content, fr3). AND A HEIGHT OUTLASTING ITS ITEMS: a column whose items all end inside the room but whose height does not now breaks after its last item (token its child count, `bl-col-resume` walks none) -- it came back finished and what followed started the next page's top (g9c, e1, e2: Chrome's), also for a continuation with no line left. CHROME (local headless, data/d1569/chrome.txt): g3, g3c, g4c, g5p, g3top, g6, g8, gbig, g2, g140, g9, g9b, g9c, e1, e2, kb, sz2, jg, mt, n2, gr1, gr2, av now the same colour runs; bd, tx, tx2 the same boxes (border antialiasing and glyph rasterisation counts, as at main); kept: g7, mx, n1, rv, fr3, jf, ov (D1570). The four hosts agree on all 34 fixtures (Go, Rust, C#, Java drivers). EXISTING ROWS CHANGED, each against Chrome: D1561's control `a definite column keeps the whole move` (its name said Chrome slices: now sliced, 40px + 100px), D1564's `and the item after it at the column's end` (the item sliced on page one), and D1564's three controls whose names said (36) -- a resumed item with a height of its own whose rest fits (g9: 90px, was drawn whole again at 130px), a rest that breaks again (its `flex: 1` rest kept, 3 pages), one over three pages (g9b: the column's empty 50px rest on page three, Chrome the same); renamed. ENGINE ROWS 22 new (`D1569 ...`: 17 RED at main, 5 controls -- a `break-inside: avoid` item moved, then shown from the unfragmented layout (changed, Chrome's), and four recording (36)'s rest: a flexed column item of a definite column (changed: moved and sliced where main lost its rest), a `min-height` column, a `column-reverse`, a resumed flex-container item); with the 5 changed rows 24 RED at main. MUTANTS (data/d1569/mutations.txt, each baked into the emitted Go of this tree and the D156x engine rows run): 8 of 8 RED -- the rule off (24 rows), the rows not applied (19), a resumed item measured from its top (2), a fresh one from what was consumed (18), no past-end (2), no height outlasting its items (3), no slack in a definite column (17), the whole-ok test off (1). KIN: no problem in the language; Rust E0499 at `bl-col-past-ok`'s call with an inner `bl-page-room` (bound to a local, the known pitfall; found by the first remote run, 48465649035). No host change. SPEC 2.2.1 amended. INVENTORY (kin/scripts/remote-gates --inventory --base main --pdfs, run 48472066757, main b22436d0 vs this tree rebased on it; data/d1569/inventory-summary.json; the same verdict before the rebase, run 48467652693 against cb88283b): 1,833 inputs, all 1,833 byte-identical, the four hosts agree, none unbalanced (qbalance) -- nothing to classify: no tracked input, small document, book or invoice has a definite single-line flex column a page end crosses; the fixtures are the evidence. WPT (canonical Linux pin, same run): gate PASS, no flip (the three NEW PASS lines are D1564's, on byte-identical inputs); reftest unchanged; docs/css-support.md unchanged. PERF: a definite column's continuation lays its items out once more (unfragmented) per page it continues on; nothing else changes (one predicate per column). GATES: see D1570. |
+| [x] | D1570 | B25 LEFTOVERS (36) AND (1) KEPT FOR THEIR RESTS, EACH SIZED AGAINST LOCAL HEADLESS CHROME AND RE-RANKED; THE TOP LIST'S ORDER UPDATED | Doc-only (ROADMAP.md's B25 leftovers and Done list), on D1569's evidence (data/d1569/chrome.txt). (36) keeps its rarer forms, re-ranked 12 (was 2; `{IMPACT A}`, not for 0.1.0): (a) an `auto` column clamped by `min-height`/`max-height` (g7: its `flex: 1` rest blank, Chrome 100px; mx: 4 pages, Chrome 3) -- its fragments record nothing consumed, and recording it meets D1528's `bl-auto-spent`, which reads an `auto` column's consumed cell as `cut inside its items' overflow` (small to medium: a cell of its own for the clamped size); (b) a nested flexed column item (n1) moved and sliced where Chrome breaks it in its own slack (its trial is content-sized, not at its flexed size; medium); (c) `column-reverse` (rv: 2 pages, Chrome 3; medium); (d) a resumed flex, grid or table item keeps the content-sized walk (fr3: its flexed rest not drawn, what follows 40px high; small once such a container has an end token -- the whole-ok mutant drew its content twice); (e) `justify-content: flex-end` putting the first item past the room (jf: nome moves the column whole, Chrome breaks it empty); (f) a moved clipping or `break-inside: avoid` item overflows the column's last fragment (ov, D1296's kept difference; av the same as Chrome). (1) keeps (ii), the stacked parallel rests, re-ranked 13 (was 3; not for 0.1.0); its definite-column form is D1569's. The A ranks 4-13 move up by two (each item's tag); the triage paragraph notes (36) with (1) done for a definite single-line column. 27 items left (both kept for their rests). No decision written without code. GATES on the tree of D1569 and D1570, rebased onto main b22436d0 (D1571, D1572; their generated Java/C# re-emitted over): remote (run 48472066757, with the inventory) engine (6,438 rows), unit, limits, identity, driver, check, harnesses, wpt, reftest, fuzz-replay PASS; local engine with NOME_REQUIRE_TOOLS=1 (6,457 checks, no skip), textcomplete, fragassert, linebox, multicol, pagecol, fragmentainer, breakprop, footnote, pagefloat, flexline, gridplace, positioned, driverboxtree, driverrows, tablepage, paint, settings, cli, conformsweep, acceptance --verify, docs --check, package-check and the cheap sweep (api-diff, seams, release-check, docs --lint after `bb docs`, gen kin/hello.kin, tables, research-index) green (exit 0, no FAIL); no pinned bytes needed rebaselining. The first remote run (48465649035) found the Rust E0499 above (unit, driver, identity, check, limits, wpt, reftest, fuzz-replay could not build), fixed before the second (48467652693, all PASS before the rebase). KIN: no problem in the language. |
