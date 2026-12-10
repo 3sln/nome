@@ -278,11 +278,14 @@ the owner's own pub.dev login.
 Every registry's fields follow emon's published packages (owner decision
 2026-12-10, D1595), and `bb release-check` holds them:
 
-- **Who.** Never an email. The crate's `authors = ["3sln"]` (owner,
-  2026-12-10: emon's `raystubbs` there was a mistake); the POM's developer `raystubbs`
-  (id, name, url, organization `3sln`) with organization `3sln`, scm and
-  issueManagement; NuGet `Authors` `raystubbs`, `Company` `3sln`; npm `author`
-  `raystubbs (https://github.com/raystubbs)` on all twelve packages.
+- **Who.** The organisation, never a person and never an email (owner,
+  2026-12-10: the personal handle copied from emon was a mistake): crate
+  `authors = ["3sln"]`; the POM's developer id and name `3sln`, url
+  `https://github.com/3sln`, organization `3sln`, with scm and issueManagement;
+  NuGet `Authors` and `Company` `3sln`; npm `author` `3sln
+  (https://github.com/3sln)` on all twelve packages. Ownership on each registry
+  is the org too: the `com.3sln` namespace, the `@3sln` npm scope, a nuget.org
+  organisation, a crates.io GitHub team owner, and trusted publishing from CI.
 - **Where.** crates.io `documentation` is docs.rs; npm `homepage` is the README
   (`#readme`), `repository` `git+https://github.com/3sln/nome.git` with the
   package's `directory`, `bugs` the issues, `publishConfig.access` public; the

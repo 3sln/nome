@@ -24,7 +24,7 @@ def read_asset(pin, cache, name):
     return data
 
 
-AUTHOR = "raystubbs (https://github.com/raystubbs)"
+AUTHOR = "3sln (https://github.com/3sln)"
 
 
 def readme(package, pack, row):

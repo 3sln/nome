@@ -53,7 +53,7 @@ def main():
     # bugs, public access -- on all twelve packages.
     every=list(tracked.values())+made
     law('every npm manifest carries emon\'s author, homepage, bugs and public access',len(every)==12 and all(
-        m.get('author')=='raystubbs (https://github.com/raystubbs)' and '@' not in m['author'] and m.get('homepage')=='https://github.com/3sln/nome#readme'
+        m.get('author')=='3sln (https://github.com/3sln)' and '@' not in m['author'] and m.get('homepage')=='https://github.com/3sln/nome#readme'
         and m.get('bugs')=={'url':'https://github.com/3sln/nome/issues'} and m.get('publishConfig')=={'access':'public'} for m in every))
     # SPDX expressions of what each package holds (emon's @3sln/pdfium-wasm form), never `SEE LICENSE IN`.
     font_ids=list(dict.fromkeys(re.findall(r':license "([^"]+)"',(ROOT/'release/fonts.edn').read_text())))
@@ -76,12 +76,12 @@ def main():
         r'<groupId>com\.3sln</groupId>',r'<artifactId>nome</artifactId>',r'<name>nome</name>',r'<description>[^<]{20,}</description>',
         r'<url>https://github\.com/3sln/nome</url>',r'<licenses>\s*<license>\s*<name>MIT License</name>\s*<url>[^<]+</url>',
         r'<organization>\s*<name>3sln</name>\s*<url>https://github\.com/3sln</url>\s*</organization>',
-        r'<developers>\s*<developer>\s*<id>raystubbs</id>\s*<name>raystubbs</name>\s*<url>https://github\.com/raystubbs</url>\s*<organization>3sln</organization>',
+        r'<developers>\s*<developer>\s*<id>3sln</id>\s*<name>3sln</name>\s*<url>https://github\.com/3sln</url>\s*<organization>3sln</organization>',
         r'<scm>\s*<connection>scm:git:https://github\.com/3sln/nome\.git</connection>\s*<developerConnection>scm:git:ssh://git@github\.com/3sln/nome\.git</developerConnection>\s*<url>https://github\.com/3sln/nome</url>',
         r'<issueManagement>\s*<system>GitHub</system>']) and '<email>' not in pom)
     proj=(ROOT/'release/pkg/csharp/Nome.csproj').read_text()
     law('Nome.csproj: emon\'s NuGet fields (Authors, Company, MIT expression, README, repository); no icon yet',all(f'<{k}>{v}</{k}>' in proj for k,v in [
-        ('Authors','raystubbs'),('Company','3sln'),('PackageLicenseExpression','MIT'),('PackageReadmeFile','README.md'),
+        ('Authors','3sln'),('Company','3sln'),('PackageLicenseExpression','MIT'),('PackageReadmeFile','README.md'),
         ('PackageProjectUrl','https://github.com/3sln/nome'),('RepositoryUrl','https://github.com/3sln/nome'),('RepositoryType','git'),
         ('PublishRepositoryUrl','true'),('Copyright','Copyright (c) 2026 3sln')]) and 'PackageIcon' not in proj)
     crate=(ROOT/'release/pkg/rust/Cargo.toml').read_text()

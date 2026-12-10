@@ -20,7 +20,7 @@
 
     <PackageId>Nome</PackageId>
     <Version>0.0.0-dev</Version>
-    <Authors>raystubbs</Authors>
+    <Authors>3sln</Authors>
     <Company>3sln</Company>
     <Product>nome</Product>
     <Description>Deterministic HTML and CSS to paged PDF, without a browser.</Description>
