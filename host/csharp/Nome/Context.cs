@@ -11,14 +11,14 @@
 // (`host/csharp-deferred.txt`): a `Context` that offered a name and always
 // answered the same would be worse than one that does not offer it.
 
-namespace nome;
+namespace Nome;
 
 public sealed class Context {
-    private readonly nome.Document doc;
+    private readonly Nome.Document doc;
     private readonly int el;
-    private readonly nome.Engine.Run run;
+    private readonly Nome.Engine.Run run;
 
-    internal Context(nome.Document doc, int el, nome.Engine.Run run) {
+    internal Context(Nome.Document doc, int el, Nome.Engine.Run run) {
         this.doc = doc;
         this.el = el;
         this.run = run;
@@ -26,7 +26,7 @@ public sealed class Context {
 
     // The document being expanded. Exposed because the queries that name nodes
     // are the document's, and an expander has no other way to find one.
-    public nome.Document Document() {
+    public Nome.Document Document() {
         return doc;
     }
 
@@ -60,38 +60,38 @@ public sealed class Context {
     // element expands the chain above it rather than reaching under it, so an
     // expansion never lands inside a parent that has not run. That is also why
     // disconnection is nearly unreachable rather than common.
-    public nome.Result Expand(int node) {
+    public Nome.Result Expand(int node) {
         bool wasLive = Live();
         if (node < 0) {
-            return new nome.Result(nome.Outcome.NOT_CUSTOM, "", false, wasLive);
+            return new Nome.Result(Nome.Outcome.NOT_CUSTOM, "", false, wasLive);
         }
-        int at = nome.Dom.NodeAt(doc.Nodes, node, nome.Dom.NfStart());
-        int span = nome.Dom.NodeAt(doc.Nodes, node, nome.Dom.NfSpan());
-        if (nome.Dom.NodeAt(doc.Nodes, node, nome.Dom.NfKind())
-                != nome.Dom.NkElement()
-                || nome.Registry.CustomName(doc.Text, at, span) == 0) {
-            return new nome.Result(nome.Outcome.NOT_CUSTOM, "", false, wasLive);
+        int at = Nome.Dom.NodeAt(doc.Nodes, node, Nome.Dom.NfStart());
+        int span = Nome.Dom.NodeAt(doc.Nodes, node, Nome.Dom.NfSpan());
+        if (Nome.Dom.NodeAt(doc.Nodes, node, Nome.Dom.NfKind())
+                != Nome.Dom.NkElement()
+                || Nome.Registry.CustomName(doc.Text, at, span) == 0) {
+            return new Nome.Result(Nome.Outcome.NOT_CUSTOM, "", false, wasLive);
         }
         if (run == null) {
             // Outside a run there is no path to push onto and nothing to force.
             // The element's own state is still a fair answer.
-            return Answered(nome.Outcome.ALREADY_EXPANDED, node, wasLive);
+            return Answered(Nome.Outcome.ALREADY_EXPANDED, node, wasLive);
         }
-        if (nome.Registry.RegFind(run.Reg, doc.Text, at, span) < 0) {
-            return Answered(nome.Outcome.NO_EXPANDER, node, wasLive);
+        if (Nome.Registry.RegFind(run.Reg, doc.Text, at, span) < 0) {
+            return Answered(Nome.Outcome.NO_EXPANDER, node, wasLive);
         }
-        if (nome.Expand.Pending(run.Reg, run.Was, doc.Nodes, doc.Text, node)
+        if (Nome.Expand.Pending(run.Reg, run.Was, doc.Nodes, doc.Text, node)
                 == 0) {
-            return Answered(nome.Outcome.ALREADY_EXPANDED, node, wasLive);
+            return Answered(Nome.Outcome.ALREADY_EXPANDED, node, wasLive);
         }
         // FORCED TO COMPLETION BEFORE THE REQUESTER RESUMES (SPEC §2.0.2), and a
         // loop because `xd-force` names ONE element -- the outermost still waiting
         // -- so the chain above the target runs an element at a time.
-        while (nome.Expand.Pending(run.Reg, run.Was, doc.Nodes, doc.Text, node)
+        while (Nome.Expand.Pending(run.Reg, run.Was, doc.Nodes, doc.Text, node)
                    == 1) {
-            int want = nome.Expand.XdForce(run.State, run.Reg, run.Was,
+            int want = Nome.Expand.XdForce(run.State, run.Reg, run.Was,
                                            doc.Nodes, doc.Text, node);
-            if (want == nome.Expand.XdCycle()) {
+            if (want == Nome.Expand.XdCycle()) {
                 throw new System.InvalidOperationException(CycleMessage(node));
             }
             if (want < 0) {
@@ -101,12 +101,12 @@ public sealed class Context {
         }
         // ASKED AGAIN AFTER THE EXPANSION AND NOT BEFORE IT: the whole point of the
         // flag is that what just ran may have orphaned the caller.
-        return Answered(nome.Outcome.EXPANDED, node, Live());
+        return Answered(Nome.Outcome.EXPANDED, node, Live());
     }
 
-    private nome.Result Answered(nome.Outcome o, int node, bool alive) {
+    private Nome.Result Answered(Nome.Outcome o, int node, bool alive) {
         string[] st = doc.RecordedState(node);
-        return new nome.Result(o, st[0], st[1] == "1", alive);
+        return new Nome.Result(o, st[0], st[1] == "1", alive);
     }
 
     // Names every element on the path, which is the whole of what SPEC §2.0.2 asks
@@ -120,12 +120,12 @@ public sealed class Context {
         var sb = new System.Text.StringBuilder("expansion-cycle: expanding <");
         sb.Append(doc.TagName(want)).Append("> would re-enter an expansion")
           .Append(" already running. The path is: ");
-        int n = nome.Expand.XdDepth(run.State);
+        int n = Nome.Expand.XdDepth(run.State);
         for (int i = 0; i < n; i++) {
             if (i > 0) {
                 sb.Append(" -> ");
             }
-            sb.Append('<').Append(doc.TagName(nome.Expand.XdAt(run.State, i)))
+            sb.Append('<').Append(doc.TagName(Nome.Expand.XdAt(run.State, i)))
               .Append('>');
         }
         sb.Append(" -> <").Append(doc.TagName(want)).Append(">. A cycle is")
@@ -142,7 +142,7 @@ public sealed class Context {
     //
     // ABSENT IS NOT EMPTY, so the answer is `{state, "1"}` or `{"", "0"}`.
     public string[] State(int node) {
-        nome.Result r = Expand(node);
+        Nome.Result r = Expand(node);
         return new string[] { r.State, r.HasState ? "1" : "0" };
     }
 
@@ -153,12 +153,12 @@ public sealed class Context {
     // fourth point says anything it needs comes through the CONTEXT, "so that
     // caching and determinism hold".
     public byte[] Resource(string reference) {
-        nome.Resources res = doc.ExpandResources();
+        Nome.Resources res = doc.ExpandResources();
         if (res == null) {
             return new byte[0];
         }
-        nome.Resources.Outcome outc = res.Get(reference);
-        if (outc.Kind != nome.Resources.FOUND) {
+        Nome.Resources.Outcome outc = res.Get(reference);
+        if (outc.Kind != Nome.Resources.FOUND) {
             return new byte[0];
         }
         return outc.Bytes;

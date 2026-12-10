@@ -1,4 +1,4 @@
-package nome;
+package com._3sln.nome;
 
 /**
  * What a `Document` is projected ONTO -- SPEC 8: "`Document`, `Projection` and the

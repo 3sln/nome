@@ -5,6 +5,7 @@
 // reason a four-way comparison means anything: `quoted` is Go's `%q` and `hash` is
 // `h*31 + byte` from 17 wrapping, and both are written out here rather than taken
 // from a library that might spell them differently.
+package com._3sln.nome;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -127,7 +128,7 @@ public class Main {
     }
 
     static String answer(Kase k) {
-        nome.Engine.Config cfg = nome.Engine.newConfig();
+        Engine.Config cfg = Engine.newConfig();
         cfg.baseURL = CORPUS_BASE;
         for (int i = 0; i < k.extraCss.size(); i++) {
             cfg.sheet(k.extraCss.get(i), k.extraOrigin.get(i)[0]);
@@ -144,13 +145,13 @@ public class Main {
         for (String sch : schemes) {
             cfg.resolver(sch, u -> {
                 byte[] b = table.get(u);
-                if (b == null) return nome.Resources.Outcome.absent();
-                return nome.Resources.Outcome.found(b);
+                if (b == null) return Resources.Outcome.absent();
+                return Resources.Outcome.found(b);
             });
         }
-        nome.Engine eng = new nome.Engine(cfg);
+        Engine eng = new Engine(cfg);
         StringBuilder b = new StringBuilder();
-        nome.Document doc;
+        Document doc;
         try {
             doc = eng.expand(k.html);
         } catch (RuntimeException e) {

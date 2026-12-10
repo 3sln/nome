@@ -144,6 +144,31 @@ package id) and the Java package is `nome` (Maven Central accepts it under
 `com.3sln`, but a top-level `nome` package is unusual and is the
 Automatic-Module-Name).
 
+DONE (owner decisions 2026-12-09: "hide where cheap", "rename now"; D1571,
+D1572). Java's package is `com._3sln.nome` (JLS 6.1's spelling of the group
+`com.3sln`; emon's Java package is still a top-level `emon`, so there was no
+form to mirror) with Automatic-Module-Name `com._3sln.nome`; C#'s namespace is
+`Nome`. Both come from a `:unit` override in `kin/src/nome/targets.cljc` (kin's
+`module-unit` `:root`/`:pascal-parents?`); the generated code names `Port` bare
+(same package). The source trees keep their directories (`gen/java/nome/`,
+`host/java/nome/`); the Maven stage writes `com/_3sln/nome/`. Hidden: Java's
+442 generated classes and `Port` package-private, C#'s `internal` (kin writes
+`public final class`/`public static class` with no option, so
+`kin/scripts/emit` rewrites that one line per file after emitting -- a kin
+issue; xunit tests stay public); the layout-inspection accessors and the
+quirks/hints/encoding sheets package-private/`internal` in Java and C#,
+`#[doc(hidden)]` in Rust, `Internal:` in their Go doc comments (Go's gates
+are in other packages, so they stay exported); Rust's crate root marks `port`,
+`nome_api` and `nome` `#[doc(hidden)]` (the CLI and the C, pod and Wasm
+facades reach into them, so `pub(crate)` is not one word); Go's `port` is
+`internal/port` in the published module; `nome_threads_check`/`_units` are
+built only with `--cfg nome_threads_test` (the `bb wasm` module). Every
+in-repo Java harness compiles into the package; the C# harnesses are in the
+same assembly (binding-render's through `InternalsVisibleTo`). `bb
+package-check` proves the hiding: a Java, C# and Go consumer that names `Port`
+and a generated class must fail to build, and the packaged threaded module must
+not carry the hooks. Each guide ends with "Supported API".
+
 ## 3. Docs a first user meets
 
 - **README**: accurate; the install table now names `Nome.Slim`, and links the
@@ -233,7 +258,8 @@ with what this review adds:
 
 1. Decide the owner list in §2 and the items marked (owner) in §4; anything that
    changes API goes in before the tag (a 0.x minor may break, but 0.1.0 is the
-   cheapest).
+   cheapest). §2's two (exported internals, namespaces) are DONE (D1571,
+   D1572); §4's (owner) items remain.
 2. Push main (the release workflows exist only on local main).
 3. GitHub: grant 3sln/nome the organization secrets `CARGO_REGISTRY_TOKEN`,
    `MAVEN_CENTRAL_USERNAME`, `MAVEN_CENTRAL_PASSWORD`, `MAVEN_GPG_PRIVATE_KEY`

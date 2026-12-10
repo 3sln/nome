@@ -2,27 +2,27 @@
 //
 // @kin:link:ns: nome.port
 
-package nome;
+package com._3sln.nome;
 
 import java.nio.charset.StandardCharsets;
 
-public final class Port {
-    // @kin:link:form:utf8-len: {:template "nome.Port.utf8Len({0})" :arity 1}
+final class Port {
+    // @kin:link:form:utf8-len: {:template "Port.utf8Len({0})" :arity 1}
     public static int utf8Len(String s) {
         return s.getBytes(StandardCharsets.UTF_8).length;
     }
 
-    // @kin:link:form:blob-len: {:template "nome.Port.blobLen({0})" :arity 1}
+    // @kin:link:form:blob-len: {:template "Port.blobLen({0})" :arity 1}
     public static int blobLen(byte[] b) {
         return b.length;
     }
 
-    // @kin:link:form:blob-slice: {:template "nome.Port.blobSlice({0}, {1}, {2})" :arity 3}
+    // @kin:link:form:blob-slice: {:template "Port.blobSlice({0}, {1}, {2})" :arity 3}
     public static byte[] blobSlice(byte[] b, int from, int to) {
         return java.util.Arrays.copyOfRange(b, from, to);
     }
 
-    // @kin:link:form:blob-u8: {:template "nome.Port.blobU8({0}, {1})" :arity 2}
+    // @kin:link:form:blob-u8: {:template "Port.blobU8({0}, {1})" :arity 2}
     //
     // `& 0xFF` IS JAVA'S ALONE. Its `byte` is signed, so `b[i]` is -1 where
     // every other target reads 255 -- and a kin source that had to know that
@@ -31,12 +31,12 @@ public final class Port {
         return b[i] & 0xFF;
     }
 
-    // @kin:link:form:blob-u16: {:template "nome.Port.blobU16({0}, {1})" :arity 2}
+    // @kin:link:form:blob-u16: {:template "Port.blobU16({0}, {1})" :arity 2}
     public static int blobU16(byte[] b, int i) {
         return ((b[i] & 0xFF) << 8) | (b[i + 1] & 0xFF);
     }
 
-    // @kin:link:form:blob-i16: {:template "nome.Port.blobI16({0}, {1})" :arity 2}
+    // @kin:link:form:blob-i16: {:template "Port.blobI16({0}, {1})" :arity 2}
     public static int blobI16(byte[] b, int i) {
         return (short) blobU16(b, i);
     }
@@ -53,12 +53,12 @@ public final class Port {
         return new Cells();
     }
 
-    // @kin:link:form:cells-len: {:template "nome.Port.cellsLen({0})" :arity 1}
+    // @kin:link:form:cells-len: {:template "Port.cellsLen({0})" :arity 1}
     public static int cellsLen(Cells c) {
         return c.n;
     }
 
-    // @kin:link:form:cells-at: {:template "nome.Port.cellsAt({0}, {1})" :arity 2}
+    // @kin:link:form:cells-at: {:template "Port.cellsAt({0}, {1})" :arity 2}
     public static int cellsAt(Cells c, int i) {
         if (i < 0 || i >= c.n) {
             throw new IndexOutOfBoundsException(i);
@@ -66,7 +66,7 @@ public final class Port {
         return c.v[i];
     }
 
-    // @kin:link:form:cells-set: {:template "nome.Port.cellsSet({0}, {1}, {2})" :arity 3}
+    // @kin:link:form:cells-set: {:template "Port.cellsSet({0}, {1}, {2})" :arity 3}
     public static void cellsSet(Cells c, int i, int v) {
         if (i < 0 || i >= c.n) {
             throw new IndexOutOfBoundsException(i);
@@ -74,7 +74,7 @@ public final class Port {
         c.v[i] = v;
     }
 
-    // @kin:link:form:cells-push: {:template "nome.Port.cellsPush({0}, {1})" :arity 2}
+    // @kin:link:form:cells-push: {:template "Port.cellsPush({0}, {1})" :arity 2}
     public static int cellsPush(Cells c, int v) {
         if (c.n == c.v.length) {
             int[] w = new int[c.v.length * 2];
@@ -85,7 +85,7 @@ public final class Port {
         return c.n++;
     }
 
-    // @kin:link:form:cells-fill: {:template "nome.Port.cellsFill({0}, {1}, {2})" :arity 3}
+    // @kin:link:form:cells-fill: {:template "Port.cellsFill({0}, {1}, {2})" :arity 3}
     // `n` copies of `v` at once, answering the new length (see port.go).
     public static int cellsFill(Cells c, int n, int v) {
         if (n > 0) {
@@ -96,7 +96,7 @@ public final class Port {
         return c.n;
     }
 
-    // @kin:link:form:cells-append: {:template "nome.Port.cellsAppend({0}, {1}, {2}, {3})" :arity 4}
+    // @kin:link:form:cells-append: {:template "Port.cellsAppend({0}, {1}, {2}, {3})" :arity 4}
     // `from`'s cells at..at+n pushed at once, answering the new length.
     public static int cellsAppend(Cells c, Cells from, int at, int n) {
         if (n > 0) {
@@ -122,7 +122,7 @@ public final class Port {
         }
     }
 
-    // @kin:link:form:cells-drop: {:template "nome.Port.cellsDrop({0}, {1})" :arity 2}
+    // @kin:link:form:cells-drop: {:template "Port.cellsDrop({0}, {1})" :arity 2}
     public static void cellsDrop(Cells c, int n) {
         if (n < 0 || n > c.n) {
             throw new IndexOutOfBoundsException(n);
@@ -175,12 +175,12 @@ public final class Port {
         return java.util.Arrays.copyOf(b.v, b.n);
     }
 
-    // @kin:link:form:sink-i32: {:template "nome.Port.sinkI32({0}, {1})" :arity 2}
+    // @kin:link:form:sink-i32: {:template "Port.sinkI32({0}, {1})" :arity 2}
     public static void sinkI32(StringBuilder s, int v) {
         s.append(v).append(' ');
     }
 
-    // @kin:link:form:resource-get: {:template "nome.Port.resourceGet({0})" :arity 1 :throws true}
+    // @kin:link:form:resource-get: {:template "Port.resourceGet({0})" :arity 1 :throws true}
     // THROWS, which on the JVM is the whole of what `:throws true` asks for:
     // an exception unwinds and kin generates nothing at the call. Rust and Go
     // need the propagation written out; here the language already carries it.
@@ -210,7 +210,7 @@ public final class Port {
     // read by the host layer (`Engine.Config.entropy`) from the engine's own config
     // rather than from a process-wide `NOME_FIXED_ENTROPY`.
 
-    // @kin:link:form:limit-of: {:template "nome.Port.limitOf({0})" :arity 1}
+    // @kin:link:form:limit-of: {:template "Port.limitOf({0})" :arity 1}
     public static int limitOf(int kind) {
         Integer had = installedLimits.get().get(kind);
         if (had != null) return had;
@@ -220,9 +220,9 @@ public final class Port {
         return limitDefault(kind);
     }
 
-    // @kin:link:form:limit-breach: {:template "nome.Port.limitBreach({0}, {1})" :arity 2}
+    // @kin:link:form:limit-breach: {:template "Port.limitBreach({0}, {1})" :arity 2}
     public static int limitBreach(int kind,int actual) {return limitBreachAt(kind,actual,limitOf(kind));}
-    // @kin:link:form:limit-breach-at: {:template "nome.Port.limitBreachAt({0}, {1}, {2})" :arity 3}
+    // @kin:link:form:limit-breach-at: {:template "Port.limitBreachAt({0}, {1}, {2})" :arity 3}
     public static int limitBreachAt(int kind, int actual, int bound) {
         String name = limitName(kind);
         throw new RuntimeException(
@@ -237,7 +237,7 @@ public final class Port {
     // settings exist and what values each one may have; this says what each
     // is called and what it is when nobody said.
     //
-    // @kin:link:form:setting-of: {:template "nome.Port.settingOf({0})" :arity 1}
+    // @kin:link:form:setting-of: {:template "Port.settingOf({0})" :arity 1}
 
     // ------------------------------------------------------------ the Task port
     //
@@ -251,7 +251,7 @@ public final class Port {
     // completion order even if it wanted to. That is what makes the output
     // independent of scheduling.
 
-    // THE EXECUTOR (PP0, D1472; see nome.Executor and the Go port's note):
+    // THE EXECUTOR (PP0, D1472; see Executor and the Go port's note):
     // where a unit runs is the embedder's, through the config; parFor wraps
     // the job so an executor never sees settings, failures or results.
 
@@ -348,7 +348,7 @@ public final class Port {
         return s;
     });
 
-    // @kin:link:form:zlib-each: {:template "nome.Port.zlibEach({0}, {1}, {2}, {3})" :arity 4}
+    // @kin:link:form:zlib-each: {:template "Port.zlibEach({0}, {1}, {2}, {3})" :arity 4}
     /**
      * PP1's job form (D1479): the (start, length) spans of `raw`, each deflated
      * by `dz-zlib` as an independent unit through the running executor
@@ -392,7 +392,7 @@ public final class Port {
     /** tapeInputs' hand-over to the next tapeEach on this thread. */
     private static final ThreadLocal<Cells[]> tapeInputs = new ThreadLocal<>();
 
-    // @kin:link:form:tape-inputs: {:template "nome.Port.tapeInputs({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}, {8}, {9})" :arity 10}
+    // @kin:link:form:tape-inputs: {:template "Port.tapeInputs({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}, {8}, {9})" :arity 10}
     /** Hands tapeEach its first ten read-only inputs (a form takes at most ten arguments). */
     public static int tapeInputs(Cells steps, Cells placed, Cells windows, Cells frags, Cells colours, Cells borders,
                                  Cells radii, Cells texts, Cells runs, Cells images) {
@@ -400,7 +400,7 @@ public final class Port {
         return 0;
     }
 
-    // @kin:link:form:tape-each: {:template "nome.Port.tapeEach({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}, {8})" :arity 9}
+    // @kin:link:form:tape-each: {:template "Port.tapeEach({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}, {8})" :arity 9}
     /**
      * PP2's job form (D1480): pages `first` to `end`, each one's display list
      * built by `ep-tagged-page-tape` as an independent unit through the running
@@ -447,7 +447,7 @@ public final class Port {
     /** textInputs' hand-over to the next textEach on this thread, thirty arenas in order. */
     private static final ThreadLocal<java.util.ArrayList<Cells>> textInputs = ThreadLocal.withInitial(java.util.ArrayList::new);
 
-    // @kin:link:form:text-inputs: {:template "nome.Port.textInputs({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}, {8}, {9})" :arity 10}
+    // @kin:link:form:text-inputs: {:template "Port.textInputs({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}, {8}, {9})" :arity 10}
     /** Hands textEach ten more of its thirty arenas, in order (a form takes at most ten arguments). */
     public static int textInputs(Cells a0, Cells a1, Cells a2, Cells a3, Cells a4, Cells a5, Cells a6, Cells a7,
                                  Cells a8, Cells a9) {
@@ -462,7 +462,7 @@ public final class Port {
         return installedExecutor.get() != null || tasksParallel();
     }
 
-    // @kin:link:form:text-each: {:template "nome.Port.textEach({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7})" :arity 8}
+    // @kin:link:form:text-each: {:template "Port.textEach({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7})" :arity 8}
     /**
      * PP4's job form (D1496): `units` runs of the text pass's lifted
      * paragraphs, each broken by `tp-lift-job` as an independent unit through
@@ -514,7 +514,7 @@ public final class Port {
     /** The registered row job; null leaves rowsEach answering 0. */
     public static volatile RowsJob rowsJob;
 
-    // @kin:link:form:rows-each: {:template "nome.Port.rowsEach({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}, {8}, {9})" :arity 10}
+    // @kin:link:form:rows-each: {:template "Port.rowsEach({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}, {8}, {9})" :arity 10}
     /**
      * PP3's paint-row job form (D1487): `units` runs of boxes, each one's
      * background, border and radii rows made by `pf-rows-job` as an
@@ -555,7 +555,7 @@ public final class Port {
     /** factsInputs' hand-over to the next factsEach on this thread. */
     private static final ThreadLocal<Cells[]> factsInputs = new ThreadLocal<>();
 
-    // @kin:link:form:facts-inputs: {:template "nome.Port.factsInputs({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}, {8}, {9})" :arity 10}
+    // @kin:link:form:facts-inputs: {:template "Port.factsInputs({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}, {8}, {9})" :arity 10}
     /** Hands factsEach its first ten read-only inputs (a form takes at most ten arguments). */
     public static int factsInputs(Cells boxes, Cells kids, Cells nodes, Cells source, Cells rows, Cells sizes,
                                   Cells lens, Cells imgs, Cells wmd, Cells present) {
@@ -563,7 +563,7 @@ public final class Port {
         return 0;
     }
 
-    // @kin:link:form:facts-each: {:template "nome.Port.factsEach({0}, {1}, {2}, {3}, {4}, {5})" :arity 6}
+    // @kin:link:form:facts-each: {:template "Port.factsEach({0}, {1}, {2}, {3}, {4}, {5})" :arity 6}
     /**
      * PP5's job form (D1501): `units` runs of boxes, each one's layout facts
      * and box-model rows made by `lo-facts-job` as an independent unit
@@ -604,7 +604,7 @@ public final class Port {
     /** The registered font job; null leaves fontEach answering 0. */
     public static volatile FontJob fontJob;
 
-    // @kin:link:form:font-each: {:template "nome.Port.fontEach({0}, {1}, {2}, {3}, {4}, {5}, {6})" :arity 7}
+    // @kin:link:form:font-each: {:template "Port.fontEach({0}, {1}, {2}, {3}, {4}, {5}, {6})" :arity 7}
     /**
      * PP3's job form (D1481): every face's `ep-font-job` record (its checks,
      * subset and compressed streams) made as an independent unit through the
@@ -668,7 +668,7 @@ public final class Port {
     /**
      * THE BUNDLED DICTIONARIES (B15, SPEC "Bundled dictionaries"): Danish,
      * Dutch, French, German, Hungarian, Italian, Portuguese, Spanish, Swedish
-     * and Turkish, precompiled into {@code nome.Hyphdefaults} and answered as
+     * and Turkish, precompiled into {@code Hyphdefaults} and answered as
      * though every engine had registered them before its own. Found by name,
      * so a slim jar that leaves the class out has none; built once, when a
      * paragraph first hyphenates.
@@ -682,7 +682,7 @@ public final class Port {
             if (bundledHyphenation == null) {
                 byte[] built = new byte[0];
                 try {
-                    Class<?> c = Class.forName("nome.Hyphdefaults");
+                    Class<?> c = Class.forName("com._3sln.nome.Hyphdefaults");
                     Bytes out = newBytes();
                     c.getMethod("hdPack", Bytes.class).invoke(null, out);
                     built = bytesBlob(out);
@@ -704,7 +704,7 @@ public final class Port {
     private static final java.util.Map<byte[], byte[]> mergedHyphenation =
         java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
 
-    // @kin:link:form:hyphenation-pack: {:template "nome.Port.hyphenationPack()" :arity 0}
+    // @kin:link:form:hyphenation-pack: {:template "Port.hyphenationPack()" :arity 0}
     public static byte[] hyphenationPack() {
         byte[] user = installedHyphenation.get();
         byte[] bundled = bundledHyphenation();
@@ -785,7 +785,7 @@ public final class Port {
     // AND THE ONE WAY A SETTING CAN FAIL IS A VALUE THAT IS NOT ONE OF ITS
     // VALUES. Like a breach, this never returns.
     //
-    // @kin:link:form:setting-refused: {:template "nome.Port.settingRefused({0}, {1})" :arity 2}
+    // @kin:link:form:setting-refused: {:template "Port.settingRefused({0}, {1})" :arity 2}
     public static int settingRefused(int kind, int actual) {
         String name = settingName(kind);
         throw new RuntimeException(
@@ -862,7 +862,7 @@ public final class Port {
         }
     }
 
-    // @kin:link:form:font-scan: {:template "nome.Port.fontScan({0}, {1})" :arity 2}
+    // @kin:link:form:font-scan: {:template "Port.fontScan({0}, {1})" :arity 2}
     public static int fontScan(Bytes paths,Bytes stamp) {
         var roots=new java.util.ArrayList<java.nio.file.Path>();
         String override=System.getenv("NOME_FONT_PATH"),home=System.getProperty("user.home"),os=System.getProperty("os.name");
@@ -883,14 +883,14 @@ public final class Port {
         for(String f:facts)for(byte b:f.getBytes(StandardCharsets.UTF_8))bytesPush(stamp,b&255);
         for(String f:files){for(byte b:f.getBytes(StandardCharsets.UTF_8))bytesPush(paths,b&255);bytesPush(paths,0);}return files.size();
     }
-    // @kin:link:form:font-read: {:template "nome.Port.fontRead({0}, {1}, {2})" :arity 3}
+    // @kin:link:form:font-read: {:template "Port.fontRead({0}, {1}, {2})" :arity 3}
     public static int fontRead(byte[] path,int most,Bytes out){try(var f=java.nio.file.Files.newInputStream(java.nio.file.Path.of(new String(path,StandardCharsets.UTF_8)))){byte[] b=f.readNBytes(most+1);if(b.length>most)return 0;for(byte v:b)bytesPush(out,v&255);return 1;}catch(java.io.IOException e){return 0;}}
 
     // R1 (D1286): A FACE THE RESOLVE STAGE LEFT PENDING was asked for. The Go
     // half's comment is the argument; process-wide, so another document's
     // want can only cost a spurious refill, never a missed one.
     static final java.util.concurrent.atomic.AtomicLong FACE_WANTS = new java.util.concurrent.atomic.AtomicLong();
-    // @kin:link:form:face-pending: {:template "nome.Port.facePending({0})" :arity 1}
+    // @kin:link:form:face-pending: {:template "Port.facePending({0})" :arity 1}
     // FACE WANTS BY INDEX (B21; the Go half's comment): the count at which
     // each face index was last asked for; the last slot is an index past the
     // table, a want of every face.

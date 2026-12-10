@@ -19,9 +19,10 @@ Run `bb package --host csharp`. Create a console app, add `dist/csharp` as a loc
 
 ```csharp snippet=Program.cs
 using System.IO;
+using Nome;
 
-var engine = new nome.Engine(nome.Engine.NewConfig());
-var medium = new nome.Medium(794 * 64, 1123 * 64, 1123 * 64, 0, 0);
+var engine = new Engine(Engine.NewConfig());
+var medium = new Medium(794 * 64, 1123 * 64, 1123 * 64, 0, 0);
 var pdf = engine.Render(File.ReadAllText("invoice.html"), medium);
 File.WriteAllBytes("out.pdf", pdf);
 ```
@@ -37,7 +38,7 @@ picture, with `resolve-required` (D1494, D1565) instead of
 leaving them out -- call `Resolve` before `Project` and `Emit`. `Render` always
 resolves.
 
-Every failure an entry point meets is a `nome.NomeException` (D1484): `Kind` is `limit` (a [generated limit](../limits.md) reached; ``Name`` is the limit, `pixels-total`), `refused` (a named refusal such as `pdf-ua-figure-alt` or `pack-required`), `tree` (a document that is not a tree), `config` (a setting, limit or pack nome does not have), `executor` (`executor-contract`) or `internal` (a bug in nome, or your own callback's exception: the kind says so and `InnerException` keeps the original exception and its stack), the same words in every SDK, and `Message` is the sentence every host prints. Nothing else escapes `Render`, the stages, the compilers, the `TreeBuilder` or the validating `Config` setters, and the engine renders again after one. An engine's settings and limits are in force for its own calls only and are never left on the thread (D1495).
+Every failure an entry point meets is a `Nome.NomeException` (D1484): `Kind` is `limit` (a [generated limit](../limits.md) reached; ``Name`` is the limit, `pixels-total`), `refused` (a named refusal such as `pdf-ua-figure-alt` or `pack-required`), `tree` (a document that is not a tree), `config` (a setting, limit or pack nome does not have), `executor` (`executor-contract`) or `internal` (a bug in nome, or your own callback's exception: the kind says so and `InnerException` keeps the original exception and its stack), the same words in every SDK, and `Message` is the sentence every host prints. Nothing else escapes `Render`, the stages, the compilers, the `TreeBuilder` or the validating `Config` setters, and the engine renders again after one. An engine's settings and limits are in force for its own calls only and are never left on the thread (D1495).
 
 Use this binding’s Config setting/limit methods before constructing the engine.
 `forms` set to `interactive` makes HTML controls fillable PDF fields.
@@ -70,7 +71,7 @@ at the same CPU cost. Output is the same either way.
 A long document's independent units run on the config's executor (PP0, D1472):
 
 ```csharp unverified: a fragment of a config; bb driver's --stage=stress and bb capi drive the executor in every binding
-cfg.Executor(nome.Executors.Workers(8)); // Parallel.For, MaxDegreeOfParallelism 8
+cfg.Executor(Nome.Executors.Workers(8)); // Parallel.For, MaxDegreeOfParallelism 8
 ```
 
 The default is serial and is the byte reference; **any thread count gives the same bytes**. nome wraps each unit: it runs under the engine's settings on whatever thread runs it, its failure is caught, the lowest-index one is re-raised after the join, and an executor that skips, repeats or abandons a unit is refused with `executor-contract`. Today the units are a resolve's image decodes and, 64 pages at a time, the pages' display lists and their deflated streams (PP1, PP2), each embedded face's subset and streams, the paint inputs' box rows, 2,048 boxes at a time (PP3), and, when an executor is configured, the text pass's leaf paragraphs, 32 at a time (PP4), and the layout facts' box rows, 2,048 boxes at a time (PP5); B21's later jobs join as they land ([threads](../settings.md#threads-the-executor)).
@@ -93,13 +94,17 @@ To fail instead of falling back (D1473), make the handler required with
 element's `lang` as the fallback does (`zh-Hant` Han asks for cjk-tc).
 
 ```csharp unverified: a sketch of the calls; bb packs drives them in every binding
-var pk = nome.Packs.Defaults()
-    .OnPackNeeded(r => r.Redistributable ? nome.Packs.PackDecision.Fetch() : nome.Packs.PackDecision.Decline())
-    .OnPackStatus(s => Console.Error.WriteLine(s.Pack + " " + nome.Packs.StateName(s.State)));
-var cfg = nome.Engine.NewConfig().Packs(pk);
-byte[] pdf = new nome.Engine(cfg).Render(source, medium);
+var pk = Nome.Packs.Defaults()
+    .OnPackNeeded(r => r.Redistributable ? Nome.Packs.PackDecision.Fetch() : Nome.Packs.PackDecision.Decline())
+    .OnPackStatus(s => Console.Error.WriteLine(s.Pack + " " + Nome.Packs.StateName(s.State)));
+var cfg = Nome.Engine.NewConfig().Packs(pk);
+byte[] pdf = new Nome.Engine(cfg).Render(source, medium);
 foreach (var n in pk.TakeNotes()) Console.Error.WriteLine(n);
 ```
 The document input is a built DOM; `Expand(html)` is the HTML compiler and `ExpandTree`. To feed a DOM from a parser you bring, see [Bring your own parser](dom-input.md).
 
-The library's version is `nome.Engine.Version` (version.edn's, as the package was packed; D1536).
+The library's version is `Nome.Engine.Version` (version.edn's, as the package was packed; D1536).
+
+## Supported API
+
+Only what this guide names is the supported API (D1571); anything else may change in any 0.x release. The generated classes and the runtime they call (`Port`, with its `Assert*` helpers) are `internal`, and so are the layout-inspection methods the gates read (`Document.BoxTree`, `BoxAt`, `Display`, `LayoutFacts`, `TextPass`, `PaintBoxes`, `Marshal`, `Projection.DisplayList`, `Rounds`, `Engine.SettingOf`, the arena fields) and the `QuirksSheet`/`HintsSheet`/`EncodingSheet` style sheets. The namespace is `Nome`, as the package id is.

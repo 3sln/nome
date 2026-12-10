@@ -92,3 +92,7 @@ element's `lang` as the fallback does (`zh-Hant` Han asks for cjk-tc).
 (pod.nome/config-pack-log cfg) ; {"log" [...] "notes" [...]}
 (pod.nome/config-pack-status cfg) ; {"summary" "packs: 3 requested, 2 served (1 cached), ..." "status" "<JSON snapshot>"}
 ```
+
+## Supported API
+
+Only what this guide names is the supported API (D1571); anything else may change in any 0.x release. Vars of `pod.nome` this guide does not describe are not API.

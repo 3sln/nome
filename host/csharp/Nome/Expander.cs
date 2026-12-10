@@ -4,6 +4,6 @@
 // expander that needs state of its own closes over it, and a component library's
 // template travels that way.
 
-namespace nome;
+namespace Nome;
 
-public delegate nome.Answer Expander(nome.Context ctx);
+public delegate Nome.Answer Expander(Nome.Context ctx);

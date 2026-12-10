@@ -38,7 +38,7 @@
 ;; A HOST FUNCTION DECLARES ITS OWN LINKAGE, beside the code it describes:
 ;;
 ;;     // @kin:link:ns: nome.port
-;;     // @kin:link:form:utf8-len: {:template "nome.Port.utf8Len({0})" :arity 1}
+;;     // @kin:link:form:utf8-len: {:template "Port.utf8Len({0})" :arity 1}
 ;;     public static int utf8Len(String s) { ... }
 ;;
 ;; kin reads the marker and stops. That the payload names a template and an
@@ -142,6 +142,15 @@
 
    :java (assoc target/java
                 :link (linker :java)
+                ;; THE PACKAGE IS `com._3sln.nome` (D1571), the Maven group
+                ;; `com.3sln` in its legal Java spelling (JLS 6.1: a domain
+                ;; segment that starts with a digit takes a leading
+                ;; underscore). The namespace does not move, so the FILE does
+                ;; not either: `:path` below still answers `nome/Flex.java`,
+                ;; and only the package line and a cross-unit import change.
+                ;; A sibling is in the same package, so the generated code
+                ;; names `Port` and every other class bare.
+                :unit (fn [ns] (target/module-unit :java ns {:root ["com" "_3sln"]}))
                 :data-emitters {'kin.lang/flat-array lang/flat-array
                                 'kin.memo/arena-cache memo/arena-cache
                                 'nome.lang/keywords nl/keywords
@@ -156,6 +165,10 @@
 
    :csharp (assoc target/csharp
                   :link (linker :csharp)
+                  ;; THE NAMESPACE IS `Nome` (D1571), .NET's PascalCase and the
+                  ;; NuGet id, where the namespace's own segments were lower
+                  ;; case. `gen/csharp/Nome/` was already spelled that way.
+                  :unit (fn [ns] (target/module-unit :csharp ns {:pascal-parents? true}))
                   :data-emitters {'kin.lang/flat-array lang/flat-array
                                 'kin.memo/arena-cache memo/arena-cache
                                 'nome.lang/keywords nl/keywords

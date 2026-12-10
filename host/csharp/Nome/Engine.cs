@@ -7,31 +7,31 @@
 // listed in `host/csharp-deferred.txt` rather than stubbed -- a `Value` that
 // answered `""` would claim the cascade had run.
 
-namespace nome;
+namespace Nome;
 
 public sealed class Engine {
     static Engine() {
         // PP1 (D1479): the page-deflate jobs' unit.
-        nome.Port.Zlib = nome.Deflate.DzZlib;
+        Nome.Port.Zlib = Nome.Deflate.DzZlib;
         // PP2 (D1480): the page-tape jobs' unit.
-        nome.Port.Tape = nome.Emitloop.EpTaggedPageTape;
+        Nome.Port.Tape = Nome.Emitloop.EpTaggedPageTape;
         // PP3 (D1481): the font-preparation jobs' unit.
-        nome.Port.FontJob = nome.Emitloop.EpFontJob;
+        Nome.Port.FontJob = Nome.Emitloop.EpFontJob;
         // PP3 (D1487): the paint-row jobs' unit.
-        nome.Port.RowsJob = nome.Paintfill.PfRowsJob;
+        Nome.Port.RowsJob = Nome.Paintfill.PfRowsJob;
         // PP5 (D1501): the layout-facts jobs' unit.
-        nome.Port.FactsJob = nome.Layoutfill.LoFactsJob;
+        Nome.Port.FactsJob = Nome.Layoutfill.LoFactsJob;
         // PP4 (D1496): the text pass's paragraph jobs' unit.
-        nome.Port.TextJob = nome.Textpass.TpLiftJob;
+        Nome.Port.TextJob = Nome.Textpass.TpLiftJob;
         // B15: the port merges an engine's registry with the bundled one.
-        nome.Port.HyphenationMerge = (a, b) => {
-            var output = nome.Port.NewBytes();
-            nome.Hyphenreg.HrMerge(a, b, output);
-            return nome.Port.BytesBlob(output);
+        Nome.Port.HyphenationMerge = (a, b) => {
+            var output = Nome.Port.NewBytes();
+            Nome.Hyphenreg.HrMerge(a, b, output);
+            return Nome.Port.BytesBlob(output);
         };
     }
 
-    internal readonly nome.Port.Cells SvgCache=nome.Port.NewCells();
+    internal readonly Nome.Port.Cells SvgCache=Nome.Port.NewCells();
     // A Config is what an embedder holds and hands to an engine. It carries the
     // medium's numbers; the registry and the resolvers hang off it in the other
     // three hosts and arrive here with their slices.
@@ -47,7 +47,7 @@ public sealed class Engine {
         internal readonly System.Collections.Generic.Dictionary<int, int> Limits = new();
 
         /// The job's non-numeric inputs (D1300), `nome.pdfjob`'s table.
-        internal readonly nome.Port.Cells Job = nome.Port.NewCells();
+        internal readonly Nome.Port.Cells Job = Nome.Port.NewCells();
 
         /// SPEC 8's Entropy port (D1415); null is the platform's CSPRNG.
         internal System.Action<byte[]> EntropySource;
@@ -87,7 +87,7 @@ public sealed class Engine {
                              string description = "", string modified = "") => NomeException.Configured(() => AttachUnguarded(name, data, mime, relationship, description, modified));
         private Config AttachUnguarded(string name, byte[] data, string mime, string relationship, string description, string modified) {
             var u = System.Text.Encoding.UTF8;
-            nome.Pdfjob.JbAttach(Job, u.GetBytes(name), data, u.GetBytes(mime), u.GetBytes(relationship),
+            Nome.Pdfjob.JbAttach(Job, u.GetBytes(name), data, u.GetBytes(mime), u.GetBytes(relationship),
                 u.GetBytes(description), u.GetBytes(modified));
             return this;
         }
@@ -98,14 +98,14 @@ public sealed class Engine {
         /// Setting("color-conversion", "cmyk"). nome ships no press profile.
         public Config OutputIntent(byte[] profile) => NomeException.Configured(() => OutputIntentUnguarded(profile));
         private Config OutputIntentUnguarded(byte[] profile) {
-            nome.Pdfjob.JbIntent(Job, profile);
+            Nome.Pdfjob.JbIntent(Job, profile);
             return this;
         }
 
         /// Configured bound; takes precedence over NOME_LIMIT_*.
         public Config Limit(string name, int value) => NomeException.Configured(() => LimitUnguarded(name, value));
         private Config LimitUnguarded(string name, int value) {
-            int kind=nome.Limits.LkFind(System.Text.Encoding.UTF8.GetBytes(name));
+            int kind=Nome.Limits.LkFind(System.Text.Encoding.UTF8.GetBytes(name));
             if(kind<0)throw new System.ArgumentException("`"+name+"` is not a limit nome has.");
             Limits[kind] = value;
             return this;
@@ -120,9 +120,9 @@ public sealed class Engine {
         public Config Setting(string name, string value) => NomeException.Configured(() => SettingUnguarded(name, value));
         private Config SettingUnguarded(string name, string value) {
             // A JOB SETTING THAT IS NOT A NUMBER (D1300) goes to `nome.pdfjob`.
-            int jobKind = nome.Pdfjob.JbFind(System.Text.Encoding.UTF8.GetBytes(name));
+            int jobKind = Nome.Pdfjob.JbFind(System.Text.Encoding.UTF8.GetBytes(name));
             if (jobKind >= 0) {
-                nome.Pdfjob.JbSet(Job, jobKind, System.Text.Encoding.UTF8.GetBytes(value));
+                Nome.Pdfjob.JbSet(Job, jobKind, System.Text.Encoding.UTF8.GetBytes(value));
                 return this;
             }
             foreach (var kv in SettingNamed(name, value)) {
@@ -137,11 +137,11 @@ public sealed class Engine {
         /// WORTH EXPOSING because a spelling that parsed to the wrong number is
         /// otherwise invisible until something reads the setting -- and nothing does
         /// yet (P7.7's second leaf).
-        public int SettingOf(int kind) {
+        internal int SettingOf(int kind) {
             if (Settings.TryGetValue(kind, out int had)) {
                 return had;
             }
-            return nome.Port.SettingOf(kind);
+            return Nome.Port.SettingOf(kind);
         }
 
         /// The one place the EMBEDDER'S SPELLINGS live.
@@ -160,105 +160,105 @@ public sealed class Engine {
             case "conformance": {
                 int part, level;
                 switch (value) {
-                case "none":     part = nome.Conform.CnNoPart();
-                                 level = nome.Conform.CnLevelB(); break;
-                case "PDF/A-1b": part = nome.Conform.CnPdfa1();
-                                 level = nome.Conform.CnLevelB(); break;
-                case "PDF/A-1a": part = nome.Conform.CnPdfa1();
-                                 level = nome.Conform.CnLevelA(); break;
-                case "PDF/A-2b": part = nome.Conform.CnPdfa2();
-                                 level = nome.Conform.CnLevelB(); break;
-                case "PDF/A-2u": part = nome.Conform.CnPdfa2();
-                                 level = nome.Conform.CnLevelU(); break;
-                case "PDF/A-2a": part = nome.Conform.CnPdfa2();
-                                 level = nome.Conform.CnLevelA(); break;
-                case "PDF/A-3b": part = nome.Conform.CnPdfa3();
-                                 level = nome.Conform.CnLevelB(); break;
-                case "PDF/A-3u": part = nome.Conform.CnPdfa3();
-                                 level = nome.Conform.CnLevelU(); break;
-                case "PDF/A-3a": part = nome.Conform.CnPdfa3();
-                                 level = nome.Conform.CnLevelA(); break;
+                case "none":     part = Nome.Conform.CnNoPart();
+                                 level = Nome.Conform.CnLevelB(); break;
+                case "PDF/A-1b": part = Nome.Conform.CnPdfa1();
+                                 level = Nome.Conform.CnLevelB(); break;
+                case "PDF/A-1a": part = Nome.Conform.CnPdfa1();
+                                 level = Nome.Conform.CnLevelA(); break;
+                case "PDF/A-2b": part = Nome.Conform.CnPdfa2();
+                                 level = Nome.Conform.CnLevelB(); break;
+                case "PDF/A-2u": part = Nome.Conform.CnPdfa2();
+                                 level = Nome.Conform.CnLevelU(); break;
+                case "PDF/A-2a": part = Nome.Conform.CnPdfa2();
+                                 level = Nome.Conform.CnLevelA(); break;
+                case "PDF/A-3b": part = Nome.Conform.CnPdfa3();
+                                 level = Nome.Conform.CnLevelB(); break;
+                case "PDF/A-3u": part = Nome.Conform.CnPdfa3();
+                                 level = Nome.Conform.CnLevelU(); break;
+                case "PDF/A-3a": part = Nome.Conform.CnPdfa3();
+                                 level = Nome.Conform.CnLevelA(); break;
                 default: throw Refused(value, "conformance claim",
                     "none, PDF/A-1b, PDF/A-1a, PDF/A-2b, PDF/A-2u, PDF/A-2a, " +
                     "PDF/A-3b, PDF/A-3u, PDF/A-3a");
                 }
-                outp[nome.Settings.SkProfilePart()] = part;
-                outp[nome.Settings.SkProfileLevel()] = level;
+                outp[Nome.Settings.SkProfilePart()] = part;
+                outp[Nome.Settings.SkProfileLevel()] = level;
                 return outp;
             }
             // AND PDF/UA IS ITS OWN SETTING, not a level of PDF/A.
             case "pdf-ua":
                 if (value == "yes") {
-                    outp[nome.Settings.SkProfileUa()] = 1;
+                    outp[Nome.Settings.SkProfileUa()] = 1;
                     return outp;
                 }
                 if (value == "no") {
-                    outp[nome.Settings.SkProfileUa()] = 0;
+                    outp[Nome.Settings.SkProfileUa()] = 0;
                     return outp;
                 }
                 throw Refused(value, "PDF/UA claim", "yes, no");
             case "duplex":
                 if (value == "simplex") {
-                    outp[nome.Settings.SkDuplex()] =
-                        nome.Extension.XnDuplexSimplex();
+                    outp[Nome.Settings.SkDuplex()] =
+                        Nome.Extension.XnDuplexSimplex();
                     return outp;
                 }
                 if (value == "flip-short-edge") {
-                    outp[nome.Settings.SkDuplex()] =
-                        nome.Extension.XnDuplexShort();
+                    outp[Nome.Settings.SkDuplex()] =
+                        Nome.Extension.XnDuplexShort();
                     return outp;
                 }
                 if (value == "flip-long-edge") {
-                    outp[nome.Settings.SkDuplex()] =
-                        nome.Extension.XnDuplexLong();
+                    outp[Nome.Settings.SkDuplex()] =
+                        Nome.Extension.XnDuplexLong();
                     return outp;
                 }
                 throw Refused(value, "duplex setting",
                               "simplex, flip-short-edge, flip-long-edge");
             case "imposition":
                 if (value == "cut") {
-                    outp[nome.Settings.SkMode()] = nome.Impose.ImCut();
+                    outp[Nome.Settings.SkMode()] = Nome.Impose.ImCut();
                     return outp;
                 }
                 if (value == "fold") {
-                    outp[nome.Settings.SkMode()] = nome.Impose.ImFold();
+                    outp[Nome.Settings.SkMode()] = Nome.Impose.ImFold();
                     return outp;
                 }
                 throw Refused(value, "imposition", "cut, fold");
             case "output-format":
                 if (value != "pdf" && value != "png" && value != "svg")
                     throw Refused(value, "output format", "pdf, png, svg");
-                outp[nome.Settings.SkOutputFormat()] = value == "svg" ? 2 : value == "png" ? 1 : 0;
+                outp[Nome.Settings.SkOutputFormat()] = value == "svg" ? 2 : value == "png" ? 1 : 0;
                 return outp;
             case "svg-text":
                 if (value != "text" && value != "outline")
                     throw Refused(value, "SVG text", "text, outline");
-                outp[nome.Settings.SkSvgText()] = value == "outline" ? 1 : 0;
+                outp[Nome.Settings.SkSvgText()] = value == "outline" ? 1 : 0;
                 return outp;
             case "raster-dpi": {
                 if (value.Contains('\0')
                     || !int.TryParse(value, System.Globalization.NumberStyles.AllowLeadingSign,
                                   System.Globalization.CultureInfo.InvariantCulture, out int dpi)
-                    || nome.Settings.SkHolds(nome.Settings.SkRasterDpi(), dpi) != 1)
+                    || Nome.Settings.SkHolds(Nome.Settings.SkRasterDpi(), dpi) != 1)
                     throw Refused(value, "raster DPI", "an integer from 1 through 2400");
-                outp[nome.Settings.SkRasterDpi()] = dpi;
+                outp[Nome.Settings.SkRasterDpi()] = dpi;
                 return outp;
             }
             case "font-sources": {
-                int mode=nome.Bundledfonts.BfMode(System.Text.Encoding.UTF8.GetBytes(value));
+                int mode=Nome.Bundledfonts.BfMode(System.Text.Encoding.UTF8.GetBytes(value));
                 if(mode<0)throw Refused(value,"font-sources setting","bundled, bundled+system, system+bundled");
-                outp[nome.Settings.SkFontSources()] = nome.Settings.SkFontSourcesCheck(mode);
+                outp[Nome.Settings.SkFontSources()] = Nome.Settings.SkFontSourcesCheck(mode);
                 return outp;
             }
             // FILLABLE FORMS (D1294): `interactive` makes HTML controls AcroForm
             // fields; `static`, the default, prints them as marks only.
             case "forms":
                 if (value == "static") {
-                    outp[nome.Settings.SkForms()] = nome.Acroform.AfStatic();
+                    outp[Nome.Settings.SkForms()] = Nome.Acroform.AfStatic();
                     return outp;
                 }
                 if (value == "interactive") {
-                    outp[nome.Settings.SkForms()] = nome.Acroform.AfInteractive();
+                    outp[Nome.Settings.SkForms()] = Nome.Acroform.AfInteractive();
                     return outp;
                 }
                 throw Refused(value, "forms setting", "static, interactive");
@@ -266,21 +266,21 @@ public sealed class Engine {
             // bridge; on implies `extensions` (kin's `sk-extensions-on`).
             case "prince-compat":
                 if (value == "on") {
-                    outp[nome.Settings.SkPrinceCompat()] = 1;
+                    outp[Nome.Settings.SkPrinceCompat()] = 1;
                     return outp;
                 }
                 if (value == "off") {
-                    outp[nome.Settings.SkPrinceCompat()] = 0;
+                    outp[Nome.Settings.SkPrinceCompat()] = 0;
                     return outp;
                 }
                 throw Refused(value, "prince-compat setting", "on, off");
             case "extensions":
                 if (value == "on") {
-                    outp[nome.Settings.SkExtensions()] = nome.Extension.XnOn();
+                    outp[Nome.Settings.SkExtensions()] = Nome.Extension.XnOn();
                     return outp;
                 }
                 if (value == "off") {
-                    outp[nome.Settings.SkExtensions()] = nome.Extension.XnOff();
+                    outp[Nome.Settings.SkExtensions()] = Nome.Extension.XnOff();
                     return outp;
                 }
                 throw Refused(value, "extensions setting", "on, off");
@@ -290,16 +290,16 @@ public sealed class Engine {
                 if (!int.TryParse(value, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int n)) {
                     n = -1;
                 }
-                if (nome.Settings.SkHolds(nome.Settings.SkUp(), n) != 1) {
+                if (Nome.Settings.SkHolds(Nome.Settings.SkUp(), n) != 1) {
                     throw new System.ArgumentException("`" + value + "` is not a " +
                         "number of page boxes nome will put on one side of a " +
                         "sheet -- it takes " +
-                        nome.Settings.SkLeast(nome.Settings.SkUp()) + " to " +
-                        nome.Settings.SkMost(nome.Settings.SkUp()) +
+                        Nome.Settings.SkLeast(Nome.Settings.SkUp()) + " to " +
+                        Nome.Settings.SkMost(Nome.Settings.SkUp()) +
                         ". Beyond that a page box is a thumbnail, and a caller " +
                         "that wants thumbnails wants an image.");
                 }
-                outp[nome.Settings.SkUp()] = n;
+                outp[Nome.Settings.SkUp()] = n;
                 return outp;
             }
             }
@@ -350,11 +350,11 @@ public sealed class Engine {
         internal readonly System.Collections.Generic.List<string>
             ResolverScheme = new System.Collections.Generic.List<string>();
         internal readonly System.Collections.Generic.List<
-            nome.Resources.Resolution> ResolverFn =
-            new System.Collections.Generic.List<nome.Resources.Resolution>();
+            Nome.Resources.Resolution> ResolverFn =
+            new System.Collections.Generic.List<Nome.Resources.Resolution>();
 
         // One scheme's resolver.
-        public Config Resolver(string scheme, nome.Resources.Resolution f) {
+        public Config Resolver(string scheme, Nome.Resources.Resolution f) {
             ResolverScheme.Add(scheme);
             ResolverFn.Add(f);
             return this;
@@ -362,7 +362,7 @@ public sealed class Engine {
 
         // The hyphenation dictionaries registered by Hyphenation (B15),
         // `nome.hyphenreg`'s registry; the engine packs it.
-        internal readonly nome.Port.Cells Hyph = nome.Port.NewCells();
+        internal readonly Nome.Port.Cells Hyph = Nome.Port.NewCells();
 
         /// Hyphenation registers a hyphenation dictionary for a BCP 47 language tag (SPEC
         /// 5.3, B15) from its bytes in an open format: `tex` (hyph-utf8's
@@ -379,10 +379,10 @@ public sealed class Engine {
         /// language no dictionary answered.
         public Config Hyphenation(string tag, string format, byte[] dictionary) => NomeException.Configured(() => HyphenationUnguarded(tag, format, dictionary));
         private Config HyphenationUnguarded(string tag, string format, byte[] dictionary) {
-            var msg = nome.Port.NewBytes();
+            var msg = Nome.Port.NewBytes();
             var utf8 = System.Text.Encoding.UTF8;
-            if (nome.Hyphenreg.HrRegister(Hyph, utf8.GetBytes(tag), utf8.GetBytes(format), dictionary, msg) != 1) {
-                throw NomeException.ConfigError(utf8.GetString(nome.Port.BytesBlob(msg)));
+            if (Nome.Hyphenreg.HrRegister(Hyph, utf8.GetBytes(tag), utf8.GetBytes(format), dictionary, msg) != 1) {
+                throw NomeException.ConfigError(utf8.GetString(Nome.Port.BytesBlob(msg)));
             }
             return this;
         }
@@ -400,10 +400,10 @@ public sealed class Engine {
         /// dictionary answered.
         public Config Segmentation(string tag, string format, byte[] words) => NomeException.Configured(() => SegmentationUnguarded(tag, format, words));
         private Config SegmentationUnguarded(string tag, string format, byte[] words) {
-            var msg = nome.Port.NewBytes();
+            var msg = Nome.Port.NewBytes();
             var utf8 = System.Text.Encoding.UTF8;
-            if (nome.Segreg.SrRegister(Hyph, utf8.GetBytes(tag), utf8.GetBytes(format), words, msg) != 1) {
-                throw NomeException.ConfigError(utf8.GetString(nome.Port.BytesBlob(msg)));
+            if (Nome.Segreg.SrRegister(Hyph, utf8.GetBytes(tag), utf8.GetBytes(format), words, msg) != 1) {
+                throw NomeException.ConfigError(utf8.GetString(Nome.Port.BytesBlob(msg)));
             }
             return this;
         }
@@ -420,11 +420,11 @@ public sealed class Engine {
         // a config without the call behaves as it always did.
         public Config FontPack(string pack, byte[] font) => NomeException.Configured(() => FontPackUnguarded(pack, font));
         private Config FontPackUnguarded(string pack, byte[] font) {
-            int id = nome.Bundledfonts.BfPackId(System.Text.Encoding.UTF8.GetBytes(pack));
+            int id = Nome.Bundledfonts.BfPackId(System.Text.Encoding.UTF8.GetBytes(pack));
             if (id < 0) {
                 throw new System.ArgumentException("`" + pack + "` is not a font pack nome has: arabic, hebrew, devanagari, bengali, thai, cjk-jp, cjk-kr, cjk-sc, cjk-tc.");
             }
-            if (nome.Bundledfonts.BfCheck(id, font) != 1) {
+            if (Nome.Bundledfonts.BfCheck(id, font) != 1) {
                 throw new System.ArgumentException("font-pack-integrity: `" + pack + "` is not the pinned face");
             }
             return FontPack(id, (byte[]) font.Clone());
@@ -442,32 +442,32 @@ public sealed class Engine {
         /// fetched.
         public Config Pack(byte[] pack) => NomeException.Configured(() => PackUnguarded(pack));
         private Config PackUnguarded(byte[] pack) {
-            var entries = nome.Port.NewCells();
-            var msg = nome.Port.NewBytes();
-            if (nome.Respack.RpRegister(pack, Hyph, entries, msg) != 1) {
-                throw NomeException.ConfigError(System.Text.Encoding.UTF8.GetString(nome.Port.BytesBlob(msg)));
+            var entries = Nome.Port.NewCells();
+            var msg = Nome.Port.NewBytes();
+            if (Nome.Respack.RpRegister(pack, Hyph, entries, msg) != 1) {
+                throw NomeException.ConfigError(System.Text.Encoding.UTF8.GetString(Nome.Port.BytesBlob(msg)));
             }
-            int stride = nome.Respack.RpStride();
-            for (int e = 0; e + stride <= nome.Port.CellsLen(entries); e += stride) {
-                if (nome.Port.CellsAt(entries, e + nome.Respack.RpFKind()) != nome.Respack.RpFont()) continue;
-                int key = nome.Port.CellsAt(entries, e + nome.Respack.RpFKey());
-                int data = nome.Port.CellsAt(entries, e + nome.Respack.RpFData());
-                var name = pack[key..(key + nome.Port.CellsAt(entries, e + nome.Respack.RpFKeyLen()))];
-                FontPack(nome.Bundledfonts.BfPackId(name), pack[data..(data + nome.Port.CellsAt(entries, e + nome.Respack.RpFDataLen()))]);
+            int stride = Nome.Respack.RpStride();
+            for (int e = 0; e + stride <= Nome.Port.CellsLen(entries); e += stride) {
+                if (Nome.Port.CellsAt(entries, e + Nome.Respack.RpFKind()) != Nome.Respack.RpFont()) continue;
+                int key = Nome.Port.CellsAt(entries, e + Nome.Respack.RpFKey());
+                int data = Nome.Port.CellsAt(entries, e + Nome.Respack.RpFData());
+                var name = pack[key..(key + Nome.Port.CellsAt(entries, e + Nome.Respack.RpFKeyLen()))];
+                FontPack(Nome.Bundledfonts.BfPackId(name), pack[data..(data + Nome.Port.CellsAt(entries, e + Nome.Respack.RpFDataLen()))]);
             }
             return this;
         }
 
         private Config FontPack(int id, byte[] font) {
             if (FontPackBytes.Count == 0) {
-                Resolver("nome-font", url => FontPackBytes.TryGetValue(nome.Bundledfonts.BfId(System.Text.Encoding.UTF8.GetBytes(url)), out var b)
-                    ? nome.Resources.Outcome.Found(b) : nome.Resources.Outcome.Absent());
+                Resolver("nome-font", url => FontPackBytes.TryGetValue(Nome.Bundledfonts.BfId(System.Text.Encoding.UTF8.GetBytes(url)), out var b)
+                    ? Nome.Resources.Outcome.Found(b) : Nome.Resources.Outcome.Absent());
             }
             if (!FontPackBytes.ContainsKey(id)) {
-                var cs = nome.Port.NewCells();
-                int n = nome.Bundledfonts.BfPackFill(id, cs);
+                var cs = Nome.Port.NewCells();
+                int n = Nome.Bundledfonts.BfPackFill(id, cs);
                 var css = new byte[n];
-                for (int i = 0; i < n; i++) css[i] = (byte) nome.Port.CellsAt(cs, i);
+                for (int i = 0; i < n; i++) css[i] = (byte) Nome.Port.CellsAt(cs, i);
                 Sheet(System.Text.Encoding.UTF8.GetString(css), 0);
             }
             FontPackBytes[id] = font;
@@ -479,8 +479,8 @@ public sealed class Engine {
         // changes (SPEC §2.0.1).
         internal readonly System.Collections.Generic.List<string> ExpanderName =
             new System.Collections.Generic.List<string>();
-        internal readonly System.Collections.Generic.List<nome.Expander>
-            ExpanderFn = new System.Collections.Generic.List<nome.Expander>();
+        internal readonly System.Collections.Generic.List<Nome.Expander>
+            ExpanderFn = new System.Collections.Generic.List<Nome.Expander>();
         internal readonly System.Collections.Generic.List<string> ExpanderToken =
             new System.Collections.Generic.List<string>();
         internal readonly System.Collections.Generic.List<bool>
@@ -488,10 +488,10 @@ public sealed class Engine {
         // AND THE PROVIDER, which is what `ctx.acquire` asks. One per engine,
         // because SPEC §2.0.2 gives the CONTEXT one way to ask and not a registry
         // of them.
-        internal nome.Provider TheProvider;
+        internal Nome.Provider TheProvider;
 
         // A custom element's expander, with no version token.
-        public Config Expander(string tag, nome.Expander fn) {
+        public Config Expander(string tag, Nome.Expander fn) {
             ExpanderName.Add(tag);
             ExpanderFn.Add(fn);
             ExpanderToken.Add("");
@@ -502,7 +502,7 @@ public sealed class Engine {
         // And one WITH a token, which is what makes a document's record stale: a
         // component whose template changed registers a new token, and every element
         // the old one expanded is expanded again.
-        public Config Expander(string tag, string token, nome.Expander fn) {
+        public Config Expander(string tag, string token, Nome.Expander fn) {
             ExpanderName.Add(tag);
             ExpanderFn.Add(fn);
             ExpanderToken.Add(token);
@@ -512,32 +512,32 @@ public sealed class Engine {
 
         // The provider `ctx.acquire` asks.
         // Who answers this config's pack requests (D1462); null asks nothing.
-        internal nome.Packs PacksAnswer;
+        internal Nome.Packs PacksAnswer;
 
         // Where a render's independent units run (PP0, D1472); null is serial.
-        internal nome.Executor ExecutorRun;
+        internal Nome.Executor ExecutorRun;
 
         /// Where this config's renders run their independent units (PP0,
-        /// D1472; SPEC 6): see `nome.Executor`, and `nome.Executors` for the
+        /// D1472; SPEC 6): see `Nome.Executor`, and `Nome.Executors` for the
         /// stock ones. Null, the default, runs them one after another on the
         /// rendering thread -- the byte reference -- and any executor gives the
         /// same bytes. Today the units are a resolve's image decodes; B21's
         /// per-page and per-paragraph jobs (PP1-PP6) join as they land.
-        public Config Executor(nome.Executor e) {
+        public Config Executor(Nome.Executor e) {
             ExecutorRun = e;
             return this;
         }
 
         /// The stock executor at `k` workers (`Executors.Workers`); 0 and 1 are serial.
         public Config Threads(int k) {
-            ExecutorRun = k > 1 ? nome.Executors.Workers(k) : null;
+            ExecutorRun = k > 1 ? Nome.Executors.Workers(k) : null;
             return this;
         }
 
         // The pack requests' answerer (D1462): what a render's warnings need
         // from nome's catalogue, obtained, registered on a copy of the config
         // and rendered again by `Render`. Null (the default) asks nothing.
-        public Config Packs(nome.Packs p) {
+        public Config Packs(Nome.Packs p) {
             PacksAnswer = p;
             return this;
         }
@@ -547,7 +547,7 @@ public sealed class Engine {
             var n = new Config();
             foreach (var kv in Settings) n.Settings[kv.Key] = kv.Value;
             foreach (var kv in Limits) n.Limits[kv.Key] = kv.Value;
-            nome.Port.CellsAppend(n.Job, Job, 0, nome.Port.CellsLen(Job));
+            Nome.Port.CellsAppend(n.Job, Job, 0, Nome.Port.CellsLen(Job));
             n.EntropySource = EntropySource;
             n.ExecutorRun = ExecutorRun;
             n.ViewportWidth = ViewportWidth;
@@ -562,12 +562,12 @@ public sealed class Engine {
                 if (ResolverScheme[i] == "nome-font" && FontPackBytes.Count > 0) continue;
                 n.Resolver(ResolverScheme[i], ResolverFn[i]);
             }
-            nome.Port.CellsAppend(n.Hyph, Hyph, 0, nome.Port.CellsLen(Hyph));
+            Nome.Port.CellsAppend(n.Hyph, Hyph, 0, Nome.Port.CellsLen(Hyph));
             if (FontPackBytes.Count > 0) {
                 foreach (var kv in FontPackBytes) n.FontPackBytes[kv.Key] = kv.Value;
                 var m = n.FontPackBytes;
-                n.Resolver("nome-font", url => m.TryGetValue(nome.Bundledfonts.BfId(System.Text.Encoding.UTF8.GetBytes(url)), out var b)
-                    ? nome.Resources.Outcome.Found(b) : nome.Resources.Outcome.Absent());
+                n.Resolver("nome-font", url => m.TryGetValue(Nome.Bundledfonts.BfId(System.Text.Encoding.UTF8.GetBytes(url)), out var b)
+                    ? Nome.Resources.Outcome.Found(b) : Nome.Resources.Outcome.Absent());
             }
             n.ExpanderName.AddRange(ExpanderName);
             n.ExpanderFn.AddRange(ExpanderFn);
@@ -578,7 +578,7 @@ public sealed class Engine {
             return n;
         }
 
-        public Config Provider(nome.Provider p) {
+        public Config Provider(Nome.Provider p) {
             TheProvider = p;
             return this;
         }
@@ -599,7 +599,7 @@ public sealed class Engine {
 
     private readonly Config cfg;
     /// The config's job table as it was when this engine was built (D1300).
-    private readonly nome.Port.Cells job = nome.Port.NewCells();
+    private readonly Nome.Port.Cells job = Nome.Port.NewCells();
 
     /// AND THE CONFIG'S SETTINGS ARE INSTALLED HERE, which is SPEC 5.5's mechanism:
     /// a setting is read through the port by a call that takes only its own name, so
@@ -608,36 +608,36 @@ public sealed class Engine {
     /// job. Other numeric settings and the limits are kept on the engine and installed on
     /// the thread for the length of each call (Scope, D1495).
     public Engine(Config cfg) {
-        nome.Port.CellsAppend(job, cfg.Job, 0, nome.Port.CellsLen(cfg.Job));
+        Nome.Port.CellsAppend(job, cfg.Job, 0, Nome.Port.CellsLen(cfg.Job));
         foreach (var kv in cfg.Limits) {
             installedLimits[kv.Key] = kv.Value;
         }
         foreach (var kv in cfg.Settings) {
-            if (kv.Key == nome.Settings.SkOutputFormat() || kv.Key == nome.Settings.SkRasterDpi()
-                    || kv.Key == nome.Settings.SkSvgText()) {
-                nome.Pdfjob.JbPutOption(job, kv.Key, kv.Value);
+            if (kv.Key == Nome.Settings.SkOutputFormat() || kv.Key == Nome.Settings.SkRasterDpi()
+                    || kv.Key == Nome.Settings.SkSvgText()) {
+                Nome.Pdfjob.JbPutOption(job, kv.Key, kv.Value);
             } else {
                 installedSettings[kv.Key] = kv.Value;
             }
         }
-        var pack = nome.Port.NewBytes();
-        nome.Hyphenreg.HrPack(cfg.Hyph, pack);
-        Hyph = (byte[])nome.Port.BytesBlob(pack).Clone();
+        var pack = Nome.Port.NewBytes();
+        Nome.Hyphenreg.HrPack(cfg.Hyph, pack);
+        Hyph = (byte[])Nome.Port.BytesBlob(pack).Clone();
         entropy = cfg.EntropySource ?? (b => System.Security.Cryptography.RandomNumberGenerator.Fill(b));
         Executor = cfg.ExecutorRun;
         this.cfg = cfg;
     }
 
     /// This engine's identity and the limits and settings it installs on the thread for each call (D1495).
-    private readonly long id = nome.Port.NextEngineId();
+    private readonly long id = Nome.Port.NextEngineId();
     private readonly System.Collections.Generic.Dictionary<int, int> installedSettings = new();
     private readonly System.Collections.Generic.Dictionary<int, int> installedLimits = new();
 
     /// Puts this engine's limits, settings and dictionaries in force on the thread until disposed (D1495).
-    internal nome.Port.EngineInstall Scope() => nome.Port.EngineInstall.Enter(id, installedSettings, installedLimits, Hyph);
+    internal Nome.Port.EngineInstall Scope() => Nome.Port.EngineInstall.Enter(id, installedSettings, installedLimits, Hyph);
 
     /// Where this engine's stages run their independent units (PP0, D1472); null is serial.
-    internal readonly nome.Executor Executor;
+    internal readonly Nome.Executor Executor;
 
     /// The config's random source as it was when this engine was built (D1415).
     private readonly System.Action<byte[]> entropy;
@@ -646,16 +646,16 @@ public sealed class Engine {
     /// random bytes (`nome.pdfjob`'s kind-5 record). Host code because only
     /// the platform has the bytes; whether they are needed and what they key
     /// is kin's.
-    internal nome.Port.Cells WithEntropy(nome.Port.Cells job) {
-        if (nome.Pdfjob.JbEncrypting(job) != 1) return job;
-        var b = new byte[nome.Pdfjob.JbEntropyBytes()];
+    internal Nome.Port.Cells WithEntropy(Nome.Port.Cells job) {
+        if (Nome.Pdfjob.JbEncrypting(job) != 1) return job;
+        var b = new byte[Nome.Pdfjob.JbEntropyBytes()];
         try {
             entropy(b);
         } catch (System.Exception e) {
             throw new System.Exception("entropy-unavailable: the engine's entropy source failed: " + e.Message, e);
         }
-        var own = nome.Port.NewCells();
-        nome.Pdfjob.JbWithEntropy(job, b, own);
+        var own = Nome.Port.NewCells();
+        Nome.Pdfjob.JbWithEntropy(job, b, own);
         return own;
     }
 
@@ -677,7 +677,7 @@ public sealed class Engine {
         c.ViewportWidth = 800 * 64;
         c.ViewportHeight = 600 * 64;
         c.RootFontSize = 16 * 64;
-        c.DevicePixelRatio = nome.Srcset.SsOne();
+        c.DevicePixelRatio = Nome.Srcset.SsOne();
         return c.Sheet(UserAgentSheet(), 0);
     }
 
@@ -694,40 +694,40 @@ public sealed class Engine {
 
     // The quirks-mode sheet, which the walk adds only for a document the parser
     // put in quirks mode.
-    public static string QuirksSheet() {
+    internal static string QuirksSheet() {
         return SheetText(1);
     }
 
     // The presentational-hints sheet, which goes at the AUTHOR origin -- HTML
     // says a presentational hint is an author-level rule, which is why `width=50`
     // loses to a `width` in a `<style>`.
-    public static string HintsSheet() {
+    internal static string HintsSheet() {
         return SheetText(2);
     }
 
     // The block HTML makes conditional on the document's encoding being
     // ISO-8859-8, which is the one place a sheet depends on a byte.
-    public static string EncodingSheet() {
+    internal static string EncodingSheet() {
         return SheetText(3);
     }
 
     // One of `nome.ua`'s four arenas as a string. WHICH one is kin's own
     // numbering, asked for by the same four calls in every arm.
     private static string SheetText(int which) {
-        var cs = nome.Port.NewCells();
+        var cs = Nome.Port.NewCells();
         int n;
         if (which == 0) {
-            n = nome.Ua.UaFill(cs);
+            n = Nome.Ua.UaFill(cs);
         } else if (which == 1) {
-            n = nome.Ua.QuirksFill(cs);
+            n = Nome.Ua.QuirksFill(cs);
         } else if (which == 2) {
-            n = nome.Ua.HintsFill(cs);
+            n = Nome.Ua.HintsFill(cs);
         } else {
-            n = nome.Ua.EncodingFill(cs);
+            n = Nome.Ua.EncodingFill(cs);
         }
         var b = new byte[n];
         for (int i = 0; i < n; i++) {
-            b[i] = (byte) nome.Port.CellsAt(cs, i);
+            b[i] = (byte) Nome.Port.CellsAt(cs, i);
         }
         return System.Text.Encoding.UTF8.GetString(b);
     }
@@ -745,20 +745,20 @@ public sealed class Engine {
     // is walking, or the cycle check would have nothing to check against.
     internal sealed class Run {
         internal readonly Engine E;
-        internal readonly nome.Port.Cells Reg;
-        internal readonly nome.Port.Cells Was;
-        internal readonly nome.Port.Cells State = nome.Port.NewCells();
+        internal readonly Nome.Port.Cells Reg;
+        internal readonly Nome.Port.Cells Was;
+        internal readonly Nome.Port.Cells State = Nome.Port.NewCells();
         // The tags this run has already written into `Was`.
         internal readonly System.Collections.Generic.HashSet<string> Recorded =
             new System.Collections.Generic.HashSet<string>();
 
-        internal Run(Engine e, nome.Port.Cells reg, nome.Port.Cells was) {
+        internal Run(Engine e, Nome.Port.Cells reg, Nome.Port.Cells was) {
             E = e;
             Reg = reg;
             Was = was;
         }
 
-        internal void Step(nome.Document d, int el) {
+        internal void Step(Nome.Document d, int el) {
             E.StepOne(d, this, el);
             E.Record(d, this, el);
         }
@@ -774,7 +774,7 @@ public sealed class Engine {
     //
     // AND AN ENGINE WITH NO REGISTRY DOES NOTHING HERE, which is not the same as an
     // engine that expanded and found nothing: the walk is not started at all.
-    private void RunFixpoint(nome.Document d) {
+    private void RunFixpoint(Nome.Document d) {
         // AND AN ENGINE WITH NO REGISTRY DOES NOTHING HERE, which is a COST guard
         // and not a rule -- a mutation dropping it survives, because `xd-next`
         // answers -1 for an empty registry and the walk it starts ends at once.
@@ -787,11 +787,11 @@ public sealed class Engine {
         // `TakeRecord` took -- or out of one a previous run left, which is the case
         // staleness exists for.
         var r = new Run(this, RegistryFor(d), d.RecordedRegistry());
-        nome.Expand.XdInit(r.State, d.Root);
+        Nome.Expand.XdInit(r.State, d.Root);
         d.Run = r;
         try {
             while (true) {
-                int el = nome.Expand.XdNext(r.State, r.Reg, r.Was, d.Nodes,
+                int el = Nome.Expand.XdNext(r.State, r.Reg, r.Was, d.Nodes,
                                             d.Text);
                 if (el < 0) {
                     return;
@@ -811,7 +811,7 @@ public sealed class Engine {
     // -- it finds the name and updates the token rather than appending a second --
     // so the record is the same either way. What the set saves is one COPY of the
     // tag name into the text arena per expanded element.
-    private void Record(nome.Document d, Run r, int el) {
+    private void Record(Nome.Document d, Run r, int el) {
         string tag = d.TagName(el);
         // AND ONCE PER TAG IS A COST GUARD, which D786 argued in the Java arm and
         // a mutation says again here: `register-at` DEDUPES the row, so the record
@@ -820,17 +820,17 @@ public sealed class Engine {
         if (!r.Recorded.Add(tag)) {
             return;
         }
-        int at = nome.Dom.NodeAt(d.Nodes, el, nome.Dom.NfStart());
-        int span = nome.Dom.NodeAt(d.Nodes, el, nome.Dom.NfSpan());
-        int row = nome.Registry.RegFind(r.Reg, d.Text, at, span);
+        int at = Nome.Dom.NodeAt(d.Nodes, el, Nome.Dom.NfStart());
+        int span = Nome.Dom.NodeAt(d.Nodes, el, Nome.Dom.NfSpan());
+        int row = Nome.Registry.RegFind(r.Reg, d.Text, at, span);
         if (row < 0) {
             return;
         }
-        nome.Registry.RegisterAt(r.Was, d.Text,
-            nome.Registry.RegAt(r.Reg, row, nome.Registry.GfName()),
-            nome.Registry.RegAt(r.Reg, row, nome.Registry.GfNameLen()),
-            nome.Registry.RegAt(r.Reg, row, nome.Registry.GfToken()),
-            nome.Registry.RegAt(r.Reg, row, nome.Registry.GfTokenLen()));
+        Nome.Registry.RegisterAt(r.Was, d.Text,
+            Nome.Registry.RegAt(r.Reg, row, Nome.Registry.GfName()),
+            Nome.Registry.RegAt(r.Reg, row, Nome.Registry.GfNameLen()),
+            Nome.Registry.RegAt(r.Reg, row, Nome.Registry.GfToken()),
+            Nome.Registry.RegAt(r.Reg, row, Nome.Registry.GfTokenLen()));
     }
 
     // One element expanded: the embedder's code called, and its answer applied.
@@ -842,32 +842,32 @@ public sealed class Engine {
     // AND A DECLINED ANSWER IS STILL AN EXPANSION: the element is annotated either
     // way, because an element that stayed un-annotated would be offered again for
     // ever.
-    private void StepOne(nome.Document d, Run r, int el) {
-        var ctx = new nome.Context(d, el, r);
-        nome.Expander fn = null;
+    private void StepOne(Nome.Document d, Run r, int el) {
+        var ctx = new Nome.Context(d, el, r);
+        Nome.Expander fn = null;
         string tag = ctx.TagName();
         for (int i = 0; i < cfg.ExpanderName.Count; i++) {
             if (cfg.ExpanderName[i] == tag) {
                 fn = cfg.ExpanderFn[i];
             }
         }
-        nome.Answer a = fn == null ? nome.Answer.Declined_() : fn(ctx);
+        Nome.Answer a = fn == null ? Nome.Answer.Declined_() : fn(ctx);
         if (!ctx.Live()) {
-            a = nome.Answer.Declined_();
+            a = Nome.Answer.Declined_();
         }
         int flags = 0;
         if (a.Shadow.Length > 0) {
-            flags |= nome.Expand.XaShadow();
+            flags |= Nome.Expand.XaShadow();
         }
         if (a.Children.Length > 0) {
-            flags |= nome.Expand.XaChildren();
+            flags |= Nome.Expand.XaChildren();
         }
         if (a.State.Length > 0) {
-            flags |= nome.Expand.XaState();
+            flags |= Nome.Expand.XaState();
         }
-        nome.Expand.XdApply(r.State, d.Nodes, d.Attrs, d.Text,
-            nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
-            nome.Port.NewCells(), nome.Port.NewCells(), el, flags,
+        Nome.Expand.XdApply(r.State, d.Nodes, d.Attrs, d.Text,
+            Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(),
+            Nome.Port.NewCells(), Nome.Port.NewCells(), el, flags,
             Utf8(a.Shadow), Utf8(a.Children), Utf8(a.State));
     }
 
@@ -881,7 +881,7 @@ public sealed class Engine {
     // ARENA -- the same one the DOM interns tag names into -- so that comparing a
     // registration against an element is comparing two runs and nothing is copied
     // twice. A registry interned into an arena of its own compares against nothing.
-    internal nome.Port.Cells RegistryFor(nome.Document d) {
+    internal Nome.Port.Cells RegistryFor(Nome.Document d) {
         return InternRegistry(d.Text);
     }
 
@@ -895,13 +895,13 @@ public sealed class Engine {
         if (cfg.ExpanderFn.Count == 0) {
             return "";
         }
-        var text = nome.Port.NewCells();
-        nome.Port.Cells reg = InternRegistry(text);
-        var outc = nome.Port.NewCells();
-        nome.Annot.WriteRegistry(outc, reg, text);
+        var text = Nome.Port.NewCells();
+        Nome.Port.Cells reg = InternRegistry(text);
+        var outc = Nome.Port.NewCells();
+        Nome.Annot.WriteRegistry(outc, reg, text);
         var sb = new System.Text.StringBuilder("<!--");
-        for (int i = 0; i < nome.Port.CellsLen(outc); i++) {
-            sb.Append(char.ConvertFromUtf32(nome.Port.CellsAt(outc, i)));
+        for (int i = 0; i < Nome.Port.CellsLen(outc); i++) {
+            sb.Append(char.ConvertFromUtf32(Nome.Port.CellsAt(outc, i)));
         }
         return sb.Append("-->").ToString();
     }
@@ -909,8 +909,8 @@ public sealed class Engine {
     // Every registration interned into one text arena, which is the one thing
     // `RegistryFor` and `RegistryComment` share -- and they must, or a document would
     // be expanded under one registry and record another.
-    private nome.Port.Cells InternRegistry(nome.Port.Cells text) {
-        var reg = nome.Port.NewCells();
+    private Nome.Port.Cells InternRegistry(Nome.Port.Cells text) {
+        var reg = Nome.Port.NewCells();
         for (int i = 0; i < cfg.ExpanderName.Count; i++) {
             byte[] nb = Utf8(cfg.ExpanderName[i]);
             int tat = 0;
@@ -924,7 +924,7 @@ public sealed class Engine {
                 tspan = tb.Length;
                 nb = both;
             }
-            nome.Registry.Register(reg, text, nb, 0,
+            Nome.Registry.Register(reg, text, nb, 0,
                 Utf8(cfg.ExpanderName[i]).Length, tat, tspan);
         }
         return reg;
@@ -936,62 +936,62 @@ public sealed class Engine {
     /// bands, pins and settle check, and every placement after them. This builds
     /// its inputs -- the page geometry, the layout facts, the break values, the
     /// floats' shapes -- and reads the arenas a `Projection` keeps.
-    public nome.Projection Project(nome.Document d, nome.Medium given) => NomeException.Guard(() => { using var scope = Scope(); return ProjectTimed(d, given); });
-    private nome.Projection ProjectTimed(nome.Document d, nome.Medium given) { var was=nome.Port.InstallExecutor(Executor); try { long started=System.Diagnostics.Stopwatch.GetTimestamp(); nome.Projection result=ProjectFaces(d,given);nome.Limits.LkStage(System.Diagnostics.Stopwatch.GetElapsedTime(started).Ticks*100); return result; } finally { nome.Port.InstallExecutor(was); } }
+    public Nome.Projection Project(Nome.Document d, Nome.Medium given) => NomeException.Guard(() => { using var scope = Scope(); return ProjectTimed(d, given); });
+    private Nome.Projection ProjectTimed(Nome.Document d, Nome.Medium given) { var was=Nome.Port.InstallExecutor(Executor); try { long started=System.Diagnostics.Stopwatch.GetTimestamp(); Nome.Projection result=ProjectFaces(d,given);Nome.Limits.LkStage(System.Diagnostics.Stopwatch.GetElapsedTime(started).Ticks*100); return result; } finally { Nome.Port.InstallExecutor(was); } }
     // R1: a stage that asked for a pending face runs again once filled.
-    private nome.Projection ProjectFaces(nome.Document d, nome.Medium given) {
+    private Nome.Projection ProjectFaces(Nome.Document d, Nome.Medium given) {
         if (d.PendingFaces()==0) return ProjectStage(d,given);
         while (true) {
-            long before=nome.Port.FaceWants(); var p=ProjectStage(d,given);
-            if (nome.Port.FaceWants()==before || !d.RefillFaces(before)) return p;
+            long before=Nome.Port.FaceWants(); var p=ProjectStage(d,given);
+            if (Nome.Port.FaceWants()==before || !d.RefillFaces(before)) return p;
         }
     }
     // One projection and, for a document with `@container` rules, SPEC 2.2's
     // loop one level out (D1323); see the Go host.
-    private nome.Projection ProjectStage(nome.Document d, nome.Medium given) {
-        nome.Projection p = ProjectOnce(d, given);
+    private Nome.Projection ProjectStage(Nome.Document d, Nome.Medium given) {
+        Nome.Projection p = ProjectOnce(d, given);
         if (!d.ContainerRules()) return p;
-        for (int round = 0; round < nome.Cq.CqRounds(); round++) {
+        for (int round = 0; round < Nome.Cq.CqRounds(); round++) {
             if (d.MeasureContainers(this, p.FragsCells(), p.Medium) == 0) break;
             p = ProjectOnce(d, given);
         }
         return p;
     }
 
-    private nome.Projection ProjectOnce(nome.Document d, nome.Medium given) {
+    private Nome.Projection ProjectOnce(Nome.Document d, Nome.Medium given) {
         d.Media(this, given);
-        nome.Medium m = d.PageMedium(given);
+        Nome.Medium m = d.PageMedium(given);
         // The viewport is the first page's page area (D1225); see the Go host.
         d.ViewportGuess(m);
         d.BoxTree(this);
         // Kin selects geometry after root break propagation (D1124).
-        nome.Port.Cells geo = nome.Port.NewCells();
-        nome.Port.Cells facts = nome.Port.NewCells();
-        nome.Port.Cells model = nome.Port.NewCells();
+        Nome.Port.Cells geo = Nome.Port.NewCells();
+        Nome.Port.Cells facts = Nome.Port.NewCells();
+        Nome.Port.Cells model = Nome.Port.NewCells();
         d.LayoutFacts(this, facts, model);
         d.BoxTree(this);
-        nome.Port.Cells brk = nome.Port.NewCells();
-        nome.Port.Cells frags = nome.Port.NewCells();
-        nome.Port.Cells placed = nome.Port.NewCells();
-        nome.Port.Cells windows = nome.Port.NewCells();
-        nome.Port.Cells texts = nome.Port.NewCells();
-        nome.Port.Cells runs = nome.Port.NewCells();
-        nome.Port.Cells uni = nome.Port.NewCells();
-        nome.Port.Cells outp = nome.Port.NewCells();
-        nome.Port.Cells info = nome.Port.NewCells();
+        Nome.Port.Cells brk = Nome.Port.NewCells();
+        Nome.Port.Cells frags = Nome.Port.NewCells();
+        Nome.Port.Cells placed = Nome.Port.NewCells();
+        Nome.Port.Cells windows = Nome.Port.NewCells();
+        Nome.Port.Cells texts = Nome.Port.NewCells();
+        Nome.Port.Cells runs = Nome.Port.NewCells();
+        Nome.Port.Cells uni = Nome.Port.NewCells();
+        Nome.Port.Cells outp = Nome.Port.NewCells();
+        Nome.Port.Cells info = Nome.Port.NewCells();
         int svgRequest=d.ProjectLoop(facts, model, brk, frags, placed, windows, texts, runs,
             uni, outp, info, geo, m);
-        var p=new nome.Projection(outp,
-            nome.Port.CellsAt(info, nome.Projloop.PjInfoBoxes()),
-            nome.Port.CellsAt(info, nome.Projloop.PjInfoPages()),
-            nome.Port.CellsAt(info, nome.Projloop.PjInfoRounds()),
-            nome.Port.CellsAt(info, nome.Projloop.PjInfoSettled()) == 1, frags, placed,
-            windows, m.Mode, texts, runs, uni, nome.Port.CellsAt(geo, nome.Pagectx.PcxGeoInlineField(m.Mode)),
-            nome.Port.CellsAt(geo, nome.Pagectx.PcxGeoRoomField(m.Mode)),
-            nome.Port.CellsAt(geo, nome.Pagectx.PcxGeoStride() + nome.Pagectx.PcxGeoRoomField(m.Mode)), geo,
-            nome.Port.CellsAt(info, nome.Projloop.PjInfoProgression()));
+        var p=new Nome.Projection(outp,
+            Nome.Port.CellsAt(info, Nome.Projloop.PjInfoBoxes()),
+            Nome.Port.CellsAt(info, Nome.Projloop.PjInfoPages()),
+            Nome.Port.CellsAt(info, Nome.Projloop.PjInfoRounds()),
+            Nome.Port.CellsAt(info, Nome.Projloop.PjInfoSettled()) == 1, frags, placed,
+            windows, m.Mode, texts, runs, uni, Nome.Port.CellsAt(geo, Nome.Pagectx.PcxGeoInlineField(m.Mode)),
+            Nome.Port.CellsAt(geo, Nome.Pagectx.PcxGeoRoomField(m.Mode)),
+            Nome.Port.CellsAt(geo, Nome.Pagectx.PcxGeoStride() + Nome.Pagectx.PcxGeoRoomField(m.Mode)), geo,
+            Nome.Port.CellsAt(info, Nome.Projloop.PjInfoProgression()));
         p.Medium = m;
-        p.Missing = nome.Port.CellsAt(info, nome.Projloop.PjInfoMissing());
+        p.Missing = Nome.Port.CellsAt(info, Nome.Projloop.PjInfoMissing());
         if (p.Missing > 0) { p.MissingText = d.MissingText(info); p.MissingWants = d.MissingWants(info); }
         p.MissingHyphenationText = d.MissingHyphenation();
         p.MissingSegmentationText = d.MissingSegmentation();
@@ -1003,24 +1003,24 @@ public sealed class Engine {
     /// <summary>SPEC 8's `emit(projection) -> bytes`, the configured PDF or page PNGs.</summary>
     ///
     /// Kin owns emission (HK.4); this binds pictures and the existing tables.
-    public byte[] Emit(nome.Projection p, nome.Document d) => NomeException.Guard(() => { using var scope = Scope(); return EmitTimed(p, d); });
-    private byte[] EmitTimed(nome.Projection p, nome.Document d) { var was=nome.Port.InstallExecutor(Executor); try { long started=System.Diagnostics.Stopwatch.GetTimestamp(); byte[] result=EmitFaces(p,d);nome.Limits.LkStage(System.Diagnostics.Stopwatch.GetElapsedTime(started).Ticks*100); return result; } finally { nome.Port.InstallExecutor(was); } }
-    private byte[] EmitFaces(nome.Projection p, nome.Document d) {
+    public byte[] Emit(Nome.Projection p, Nome.Document d) => NomeException.Guard(() => { using var scope = Scope(); return EmitTimed(p, d); });
+    private byte[] EmitTimed(Nome.Projection p, Nome.Document d) { var was=Nome.Port.InstallExecutor(Executor); try { long started=System.Diagnostics.Stopwatch.GetTimestamp(); byte[] result=EmitFaces(p,d);Nome.Limits.LkStage(System.Diagnostics.Stopwatch.GetElapsedTime(started).Ticks*100); return result; } finally { Nome.Port.InstallExecutor(was); } }
+    private byte[] EmitFaces(Nome.Projection p, Nome.Document d) {
         if (d.PendingFaces()==0) return EmitStage(p,d);
         while (true) {
-            long before=nome.Port.FaceWants(); byte[] output=EmitStage(p,d);
-            if (nome.Port.FaceWants()==before || !d.RefillFaces(before)) return output;
+            long before=Nome.Port.FaceWants(); byte[] output=EmitStage(p,d);
+            if (Nome.Port.FaceWants()==before || !d.RefillFaces(before)) return output;
         }
     }
-    private byte[] EmitStage(nome.Projection p, nome.Document d) {
-        nome.Projection.PaintInputs paint = p.PaintInputsOf(this, d);
-        nome.Port.Cells keys = nome.Port.NewCells(), output = nome.Port.NewCells();
+    private byte[] EmitStage(Nome.Projection p, Nome.Document d) {
+        Nome.Projection.PaintInputs paint = p.PaintInputsOf(this, d);
+        Nome.Port.Cells keys = Nome.Port.NewCells(), output = Nome.Port.NewCells();
         d.RequireResolved();
         byte[][] pictures = d.EmissionPictures(this, keys, p.GeoCells());
-        int bgBase = nome.Emitfile.EfBgBase(keys);
+        int bgBase = Nome.Emitfile.EfBgBase(keys);
         d.EmitFile(p, paint, pictures, bgBase, output, WithEntropy(job));
-        byte[] file = new byte[nome.Port.CellsLen(output)];
-        for (int i = 0; i < file.Length; i++) file[i] = (byte) nome.Port.CellsAt(output, i);
+        byte[] file = new byte[Nome.Port.CellsLen(output)];
+        for (int i = 0; i < file.Length; i++) file[i] = (byte) Nome.Port.CellsAt(output, i);
         return file;
     }
 
@@ -1028,16 +1028,16 @@ public sealed class Engine {
     /// one call. A CONVENIENCE AND NOT A FIFTH STAGE. A refusal, a limit breach, a
     /// broken executor or a bug in nome is a <see cref="NomeException"/>, whose
     /// kind and name say which (D1484); the engine is reusable after one.</summary>
-    public byte[] Render(string source, nome.Medium m) => NomeException.Guard(() => { using var scope = Scope(); return RenderStage(source, m); });
-    private byte[] RenderStage(string source, nome.Medium m) {
-        nome.Document d = Expand(source);
+    public byte[] Render(string source, Nome.Medium m) => NomeException.Guard(() => { using var scope = Scope(); return RenderStage(source, m); });
+    private byte[] RenderStage(string source, Nome.Medium m) {
+        Nome.Document d = Expand(source);
         d.Resolve(this);
-        nome.Projection p = Project(d, m);
+        Nome.Projection p = Project(d, m);
         // D1462: what the config's `Packs` obtained for this render's
         // warnings, registered on a copy and rendered again; with none, or
         // nothing missing, this is the render it always was.
         var ps = cfg.PacksAnswer;
-        if (ps != null && (ps.Mode() != nome.Packs.Never || ps.Required())) {
+        if (ps != null && (ps.Mode() != Nome.Packs.Never || ps.Required())) {
             var next = cfg.Copy();
             next.PacksAnswer = null;
             if (ps.Answer(next, p) > 0) return new Engine(next).Render(source, m);
@@ -1046,7 +1046,7 @@ public sealed class Engine {
     }
 
     public Document Expand(string source) => NomeException.Guard(() => { using var scope = Scope(); return ExpandTimed(source); });
-    private Document ExpandTimed(string source) { long started=System.Diagnostics.Stopwatch.GetTimestamp(); Document result=ExpandStage(source);nome.Limits.LkStage(System.Diagnostics.Stopwatch.GetElapsedTime(started).Ticks*100); return result; }
+    private Document ExpandTimed(string source) { long started=System.Diagnostics.Stopwatch.GetTimestamp(); Document result=ExpandStage(source);Nome.Limits.LkStage(System.Diagnostics.Stopwatch.GetElapsedTime(started).Ticks*100); return result; }
     private Document ExpandStage(string source) {
         // THE REGISTRY COMMENT IS PREPENDED TO THE SOURCE rather than spliced into
         // the tree, because a comment is a NODE and building one by hand is DOM
@@ -1079,19 +1079,19 @@ public sealed class Engine {
         long started = System.Diagnostics.Stopwatch.GetTimestamp();
         t.Finish();
         Document result = ExpandBuilt(t, false, true);
-        nome.Limits.LkStage(System.Diagnostics.Stopwatch.GetElapsedTime(started).Ticks * 100);
+        Nome.Limits.LkStage(System.Diagnostics.Stopwatch.GetElapsedTime(started).Ticks * 100);
         return result;
     }
 
     private Document ExpandBuilt(TreeBuilder t, bool prepended, bool insert) {
         t.Take();
-        var slotOf = nome.Port.NewCells();
+        var slotOf = Nome.Port.NewCells();
         var d = new Document(t.nodes, t.attrs, t.text, slotOf, t.doc, t.quirks, cfg);
         string rc = RegistryComment();
         if (insert && rc.Length > 0) {
             byte[] payload = System.Text.Encoding.UTF8.GetBytes(rc.Substring(4, rc.Length - 7));
-            int c = nome.Dombuild.DbComment(t.nodes, t.text, payload);
-            nome.Dom.InsertBefore(t.nodes, t.doc, c, nome.Dom.FirstChild(t.nodes, t.doc));
+            int c = Nome.Dombuild.DbComment(t.nodes, t.text, payload);
+            Nome.Dom.InsertBefore(t.nodes, t.doc, c, Nome.Dom.FirstChild(t.nodes, t.doc));
             prepended = true;
         }
         // THE DOCUMENT'S OWN RECORD, READ AND THEN REPLACED, which is what the
@@ -1110,8 +1110,8 @@ public sealed class Engine {
         // shadow boundary reads it, and an unassigned arena makes each of them
         // match nothing.
         // THE USER-AGENT SHADOW TREES FIRST (D859): `<details>`' §15.5.5.
-        nome.Slots.UaShadows(d.Nodes, d.Attrs, d.Text);
-        nome.Slots.Assign(d.SlotOf, d.Nodes, d.Attrs, d.Text);
+        Nome.Slots.UaShadows(d.Nodes, d.Attrs, d.Text);
+        Nome.Slots.Assign(d.SlotOf, d.Nodes, d.Attrs, d.Text);
         // THE CONFIG'S SHEETS FIRST, so that a user-agent sheet is in the
         // cascade before the document's own and loses to it on origin.
         for (int i = 0; i < cfg.SheetSrc.Count; i++) {
@@ -1138,13 +1138,13 @@ public sealed class Engine {
         // THE HINTS REACH EVERY TREE (D859): they are about each element's
         // own attributes, wherever the element stands.
         d.AddSheetAt(System.Text.Encoding.UTF8.GetBytes(HintsSheet()),
-                     nome.Cascade.OrAuthor(), 0).Tree = nome.Selectors.SelEveryTree();
+                     Nome.Cascade.OrAuthor(), 0).Tree = Nome.Selectors.SelEveryTree();
         // AND THE LIST ATTRIBUTES' HINTS (D870), written per document.
-        var lh = nome.Port.NewCells();
-        if (nome.Counters.LhSheet(d.Nodes, d.Attrs, d.Text, lh) > 0) {
-            var lhb = new byte[nome.Port.CellsLen(lh)];
-            for (int i = 0; i < lhb.Length; i++) lhb[i] = (byte) nome.Port.CellsAt(lh, i);
-            d.AddSheetAt(lhb, nome.Cascade.OrAuthor(), 0).Tree = nome.Selectors.SelEveryTree();
+        var lh = Nome.Port.NewCells();
+        if (Nome.Counters.LhSheet(d.Nodes, d.Attrs, d.Text, lh) > 0) {
+            var lhb = new byte[Nome.Port.CellsLen(lh)];
+            for (int i = 0; i < lhb.Length; i++) lhb[i] = (byte) Nome.Port.CellsAt(lh, i);
+            d.AddSheetAt(lhb, Nome.Cascade.OrAuthor(), 0).Tree = Nome.Selectors.SelEveryTree();
         }
         d.CollectSheets(this);
         d.Cascade(this);

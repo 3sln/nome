@@ -127,3 +127,7 @@ for n in pk.take_notes() { eprintln!("{n}"); }
 The document input is a built DOM; `Expand(html)` is the HTML compiler and `ExpandTree`. To feed a DOM from a parser you bring, see [Bring your own parser](dom-input.md).
 
 The library's version is `nome::version()` (version.edn's, as the crate was packaged; D1536).
+
+## Supported API
+
+Only what this guide names is the supported API (D1571); anything else may change in any 0.x release. The crate also exports nome's own plumbing, because its CLI and its C, pod and Wasm facades are built from the same sources: `nome::port`, `nome::nome` (the generated modules) and `nome::nome_api`, and the layout-inspection methods its gates read (`Document::box_tree`, `box_at`, `display`, `layout_facts`, `text_pass`, `paint_boxes`, `marshal`, `unmarshal`, `Projection::display_list`, `rounds`, `uni_pairs`, `Config::setting_of` and the arena fields). They are `#[doc(hidden)]`, so they are not in the crate's documentation, and they are not part of the no-panic promise.

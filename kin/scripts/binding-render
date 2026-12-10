@@ -581,24 +581,25 @@ func main(){root:=os.Args[1];names:=[]string@@CASE_NAMES@@
 }
 '''
     JAVA = r'''
+package com._3sln.nome;
 import java.nio.file.*;
 public class BindingRender {
  static void check(boolean b){if(!b)throw new AssertionError("binding assertion failed");}
- static nome.Engine.Config cfg(boolean ua){return nome.Engine.newConfig().setting("imposition","cut").setting("n-up","1").setting("duplex","simplex").setting("extensions","off").setting("font-sources","bundled").setting("pdf-ua",ua?"yes":"no").limit("nodes",20000).limit("pages",1000).limit("pixels",67108864).limit("pixels-total",268435456).limit("fetches",1024).limit("tree-depth",128).limit("import-depth",32).limit("stage-ms",300000);}
+ static Engine.Config cfg(boolean ua){return Engine.newConfig().setting("imposition","cut").setting("n-up","1").setting("duplex","simplex").setting("extensions","off").setting("font-sources","bundled").setting("pdf-ua",ua?"yes":"no").limit("nodes",20000).limit("pages",1000).limit("pixels",67108864).limit("pixels-total",268435456).limit("fetches",1024).limit("tree-depth",128).limit("import-depth",32).limit("stage-ms",300000);}
  public static void main(String[]args)throws Exception{String root=args[0];
  String[]names=@@CASE_NAMES@@;
  int[][]a=@@GEOMETRY@@;
- for(int i=0;i<@@CASE_COUNT@@;i++){var c=cfg(i==1||i==3);@@CASE_SETTINGS@@var e=new nome.Engine(c);var bytes=e.render(Files.readString(Path.of(root,names[i]+".html")),new nome.Medium(a[i][0],a[i][1],a[i][2],a[i][3],a[i][4]));Files.write(Path.of(root,"java-"+i+".pdf"),bytes);}
+ for(int i=0;i<@@CASE_COUNT@@;i++){var c=cfg(i==1||i==3);@@CASE_SETTINGS@@var e=new Engine(c);var bytes=e.render(Files.readString(Path.of(root,names[i]+".html")),new Medium(a[i][0],a[i][1],a[i][2],a[i][3],a[i][4]));Files.write(Path.of(root,"java-"+i+".pdf"),bytes);}
  String[]limits={"rounds","depth","nodes","bytes","pages","resource","expansions","pixels","pixels-total","fetches","tree-depth","import-depth","stage-ms","entities"};
- for(int i=0;i<limits.length;i++){var c=cfg(false);c.limit(limits[i],123).limit(limits[i],321);new nome.Engine(c);check(nome.Port.limitOf(i)!=321);}
- for(String name:new String[]{@@ERROR_NAMES@@}){var c=cfg(false);if(!name.equals("tree-100k") && !name.equals("tagged-nup") && !name.equals("unsupported-fold"))c.limit(name,0);@@ERROR_SETTINGS@@c.resolver("file",nome.Resources.files(root,new String[]{}));var e=new nome.Engine(c);boolean refused=false;try{e.render(Files.readString(Path.of(root,"prod-"+name+".html")),new nome.Medium(19200,12800,16000,0,0));}catch(nome.NomeException err){refused=true;Files.writeString(Path.of(root,"java-"+name+".txt"),err.getMessage());Files.writeString(Path.of(root,"java-"+name+".kind"),err.kind());}check(refused);}
+ for(int i=0;i<limits.length;i++){var c=cfg(false);c.limit(limits[i],123).limit(limits[i],321);new Engine(c);check(Port.limitOf(i)!=321);}
+ for(String name:new String[]{@@ERROR_NAMES@@}){var c=cfg(false);if(!name.equals("tree-100k") && !name.equals("tagged-nup") && !name.equals("unsupported-fold"))c.limit(name,0);@@ERROR_SETTINGS@@c.resolver("file",Resources.files(root,new String[]{}));var e=new Engine(c);boolean refused=false;try{e.render(Files.readString(Path.of(root,"prod-"+name+".html")),new Medium(19200,12800,16000,0,0));}catch(NomeException err){refused=true;Files.writeString(Path.of(root,"java-"+name+".txt"),err.getMessage());Files.writeString(Path.of(root,"java-"+name+".kind"),err.kind());}check(refused);}
  // D1495: constructing an engine installs nothing on any thread -- its limits and settings are in force for its calls only.
- new nome.Engine(cfg(true));
+ new Engine(cfg(true));
  var failure=new java.util.concurrent.atomic.AtomicReference<Throwable>();
- Thread t=new Thread(()->{try{check(nome.Port.limitOf(nome.Limits.lkNodes())==1);check(nome.Port.settingOf(nome.Settings.skProfileUa())==0);new nome.Engine(cfg(false).limit("nodes",5));check(nome.Port.limitOf(nome.Limits.lkNodes())==1);}catch(Throwable err){failure.set(err);}});
+ Thread t=new Thread(()->{try{check(Port.limitOf(Limits.lkNodes())==1);check(Port.settingOf(Settings.skProfileUa())==0);new Engine(cfg(false).limit("nodes",5));check(Port.limitOf(Limits.lkNodes())==1);}catch(Throwable err){failure.set(err);}});
  t.start();t.join();if(failure.get()!=null)throw new AssertionError(failure.get());
- check(nome.Port.limitOf(nome.Limits.lkNodes())==1);check(nome.Port.settingOf(nome.Settings.skProfileUa())==0);
- boolean refused=false;try{cfg(false).limit("typo",1);}catch(nome.NomeException err){refused=err.kind().equals("config");}check(refused);
+ check(Port.limitOf(Limits.lkNodes())==1);check(Port.settingOf(Settings.skProfileUa())==0);
+ boolean refused=false;try{cfg(false).limit("typo",1);}catch(NomeException err){refused=err.kind().equals("config");}check(refused);
  }
 }
 '''
@@ -606,18 +607,18 @@ public class BindingRender {
 using System;using System.IO;
 class BindingRender {
  static void Check(bool b){if(!b)throw new Exception("binding assertion failed");}
- static nome.Engine.Config Cfg(bool ua){return nome.Engine.NewConfig().Setting("imposition","cut").Setting("n-up","1").Setting("duplex","simplex").Setting("extensions","off").Setting("font-sources","bundled").Setting("pdf-ua",ua?"yes":"no").Limit("nodes",20000).Limit("pages",1000).Limit("pixels",67108864).Limit("pixels-total",268435456).Limit("fetches",1024).Limit("tree-depth",128).Limit("import-depth",32).Limit("stage-ms",300000);}
+ static Nome.Engine.Config Cfg(bool ua){return Nome.Engine.NewConfig().Setting("imposition","cut").Setting("n-up","1").Setting("duplex","simplex").Setting("extensions","off").Setting("font-sources","bundled").Setting("pdf-ua",ua?"yes":"no").Limit("nodes",20000).Limit("pages",1000).Limit("pixels",67108864).Limit("pixels-total",268435456).Limit("fetches",1024).Limit("tree-depth",128).Limit("import-depth",32).Limit("stage-ms",300000);}
  static void Main(string[]args){string root=args[0];string[]names=@@CASE_NAMES@@;
  int[][]a=@@GEOMETRY@@;
- for(int i=0;i<@@CASE_COUNT@@;i++){var c=Cfg(i==1||i==3);@@CASE_SETTINGS@@var e=new nome.Engine(c);var bytes=e.Render(File.ReadAllText(Path.Combine(root,names[i]+".html")),new nome.Medium(a[i][0],a[i][1],a[i][2],a[i][3],a[i][4]));File.WriteAllBytes(Path.Combine(root,"csharp-"+i+".pdf"),bytes);}
+ for(int i=0;i<@@CASE_COUNT@@;i++){var c=Cfg(i==1||i==3);@@CASE_SETTINGS@@var e=new Nome.Engine(c);var bytes=e.Render(File.ReadAllText(Path.Combine(root,names[i]+".html")),new Nome.Medium(a[i][0],a[i][1],a[i][2],a[i][3],a[i][4]));File.WriteAllBytes(Path.Combine(root,"csharp-"+i+".pdf"),bytes);}
  string[]limits={"rounds","depth","nodes","bytes","pages","resource","expansions","pixels","pixels-total","fetches","tree-depth","import-depth","stage-ms","entities"};
- for(int i=0;i<limits.Length;i++){var c=Cfg(false);c.Limit(limits[i],123).Limit(limits[i],321);new nome.Engine(c);Check(nome.Port.LimitOf(i)!=321);}
- foreach(string name in new[]{@@ERROR_NAMES@@}){var c=Cfg(false);if(name!="tree-100k" && name!="tagged-nup" && name!="unsupported-fold")c.Limit(name,0);@@ERROR_SETTINGS@@c.Resolver("file",nome.Resources.Files(root,new string[]{}));var e=new nome.Engine(c);bool refused=false;try{e.Render(File.ReadAllText(Path.Combine(root,"prod-"+name+".html")),new nome.Medium(19200,12800,16000,0,0));}catch(nome.NomeException err){refused=true;File.WriteAllText(Path.Combine(root,"csharp-"+name+".txt"),err.Message);File.WriteAllText(Path.Combine(root,"csharp-"+name+".kind"),err.Kind);}Check(refused);}
- new nome.Engine(Cfg(true));Exception failure=null;
- var t=new System.Threading.Thread(()=>{try{Check(nome.Port.LimitOf(nome.Limits.LkNodes())==1);Check(nome.Port.SettingOf(nome.Settings.SkProfileUa())==0);new nome.Engine(Cfg(false).Limit("nodes",5));Check(nome.Port.LimitOf(nome.Limits.LkNodes())==1);}catch(Exception err){failure=err;}});
+ for(int i=0;i<limits.Length;i++){var c=Cfg(false);c.Limit(limits[i],123).Limit(limits[i],321);new Nome.Engine(c);Check(Nome.Port.LimitOf(i)!=321);}
+ foreach(string name in new[]{@@ERROR_NAMES@@}){var c=Cfg(false);if(name!="tree-100k" && name!="tagged-nup" && name!="unsupported-fold")c.Limit(name,0);@@ERROR_SETTINGS@@c.Resolver("file",Nome.Resources.Files(root,new string[]{}));var e=new Nome.Engine(c);bool refused=false;try{e.Render(File.ReadAllText(Path.Combine(root,"prod-"+name+".html")),new Nome.Medium(19200,12800,16000,0,0));}catch(Nome.NomeException err){refused=true;File.WriteAllText(Path.Combine(root,"csharp-"+name+".txt"),err.Message);File.WriteAllText(Path.Combine(root,"csharp-"+name+".kind"),err.Kind);}Check(refused);}
+ new Nome.Engine(Cfg(true));Exception failure=null;
+ var t=new System.Threading.Thread(()=>{try{Check(Nome.Port.LimitOf(Nome.Limits.LkNodes())==1);Check(Nome.Port.SettingOf(Nome.Settings.SkProfileUa())==0);new Nome.Engine(Cfg(false).Limit("nodes",5));Check(Nome.Port.LimitOf(Nome.Limits.LkNodes())==1);}catch(Exception err){failure=err;}});
  t.Start();t.Join();if(failure!=null)throw failure;
- Check(nome.Port.LimitOf(nome.Limits.LkNodes())==1);Check(nome.Port.SettingOf(nome.Settings.SkProfileUa())==0);
- bool bad=false;try{Cfg(false).Limit("typo",1);}catch(nome.NomeException err){bad=err.Kind=="config";}Check(bad);
+ Check(Nome.Port.LimitOf(Nome.Limits.LkNodes())==1);Check(Nome.Port.SettingOf(Nome.Settings.SkProfileUa())==0);
+ bool bad=false;try{Cfg(false).Limit("typo",1);}catch(Nome.NomeException err){bad=err.Kind=="config";}Check(bad);
  }
 }
 '''
@@ -630,8 +631,9 @@ class BindingRender {
         jdk = Path(shutil.which("javac")).parent
     java = build / "java"
     (java / "BindingRender.java").write_text(scenario_source(JAVA,"java"))
-    run([jdk / "javac", "-encoding", "UTF-8", "BindingRender.java"], cwd=java)
-    run([repo / "kin/scripts/cap", "3600", jdk / "java", "BindingRender", work], cwd=java); compare("java")
+    # D1571: in the package, beside the internals it asserts on (`Port.limitOf`).
+    run([jdk / "javac", "-encoding", "UTF-8", "-d", ".", "BindingRender.java"], cwd=java)
+    run([repo / "kin/scripts/cap", "3600", jdk / "java", "com._3sln.nome.BindingRender", work], cwd=java); compare("java")
     cs = work / "cs"
     cs.mkdir(exist_ok=True)
     # Reuse the main gate's compiled host library; no second engine implementation.

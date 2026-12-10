@@ -1,5 +1,5 @@
 #if !NOME_NOXHTML
-namespace nome;
+namespace Nome;
 
 /// <summary>
 /// THE XHTML COMPILER (D1468): XML 1.0 + Namespaces into an XML
@@ -18,11 +18,11 @@ public sealed class XhtmlCompiler : ICompiler {
 
     static TreeBuilder Read(byte[] source) {
         var t = TreeBuilder.ForXml();
-        var err = nome.Port.NewCells();
-        if (nome.Xmlread.XrDocument(source, t.nodes, t.attrs, t.text, err) < 0) {
-            var text = nome.Port.NewBytes();
-            nome.Xmlread.XrErrorText(err, text);
-            throw NomeException.Tree(System.Text.Encoding.UTF8.GetString(nome.Port.BytesBlob(text)));
+        var err = Nome.Port.NewCells();
+        if (Nome.Xmlread.XrDocument(source, t.nodes, t.attrs, t.text, err) < 0) {
+            var text = Nome.Port.NewBytes();
+            Nome.Xmlread.XrErrorText(err, text);
+            throw NomeException.Tree(System.Text.Encoding.UTF8.GetString(Nome.Port.BytesBlob(text)));
         }
         return t;
     }

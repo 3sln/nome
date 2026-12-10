@@ -1,4 +1,4 @@
-package nome;
+package com._3sln.nome;
 
 import java.nio.charset.StandardCharsets;
 
@@ -20,9 +20,9 @@ public final class TreeBuilder {
     public static final String NAMESPACE_XML = "http://www.w3.org/XML/1998/namespace";
     public static final String NAMESPACE_XMLNS = "http://www.w3.org/2000/xmlns/";
 
-    final nome.Port.Cells nodes = nome.Port.newCells();
-    final nome.Port.Cells attrs = nome.Port.newCells();
-    final nome.Port.Cells text = nome.Port.newCells();
+    final Port.Cells nodes = Port.newCells();
+    final Port.Cells attrs = Port.newCells();
+    final Port.Cells text = Port.newCells();
     int doc;
     final boolean xml;
     boolean quirks;
@@ -31,7 +31,7 @@ public final class TreeBuilder {
     /** A document; {@code xml} makes it an XML document. */
     public TreeBuilder(boolean xml) {
         this.xml = xml;
-        this.doc = nome.Dombuild.dbDocument(nodes, xml ? 1 : 0);
+        this.doc = Dombuild.dbDocument(nodes, xml ? 1 : 0);
     }
 
     private TreeBuilder(boolean xml, boolean finished) {
@@ -50,8 +50,8 @@ public final class TreeBuilder {
     /** A detached element named {@code name} in {@code namespace} (a URI; "" is none). */
     public int element(String namespace, String name) {
         live();
-        int el = nome.Dombuild.dbElement(nodes, text, utf8(name),
-                                         nome.Dombuild.dbNsElement(utf8(namespace)));
+        int el = Dombuild.dbElement(nodes, text, utf8(name),
+                                         Dombuild.dbNsElement(utf8(namespace)));
         if (el < 0) throw NomeException.tree("not an element name: \"" + name + "\"");
         return el;
     }
@@ -59,22 +59,22 @@ public final class TreeBuilder {
     /** An attribute on element {@code el}; a second of the same name in the same namespace is refused. */
     public void attr(int el, String namespace, String name, String value) {
         live();
-        int r = nome.Dombuild.dbAttr(nodes, attrs, text, el, utf8(name),
-                                     nome.Dombuild.dbNsAttr(utf8(namespace)), utf8(value));
+        int r = Dombuild.dbAttr(nodes, attrs, text, el, utf8(name),
+                                     Dombuild.dbNsAttr(utf8(namespace)), utf8(value));
         if (r == -1) throw NomeException.tree("no attribute \"" + name + "\" on node " + el);
         if (r == -2) throw NomeException.tree("duplicate attribute \"" + name + "\"");
     }
 
     /** A detached text node. Adjacent text nodes become one. */
-    public int text(String data) { live(); return nome.Dombuild.dbText(nodes, text, utf8(data)); }
+    public int text(String data) { live(); return Dombuild.dbText(nodes, text, utf8(data)); }
 
     /** A detached comment. */
-    public int comment(String data) { live(); return nome.Dombuild.dbComment(nodes, text, utf8(data)); }
+    public int comment(String data) { live(); return Dombuild.dbComment(nodes, text, utf8(data)); }
 
     /** A detached processing instruction. */
     public int processingInstruction(String target, String data) {
         live();
-        int n = nome.Dombuild.dbPi(nodes, text, utf8(target), utf8(data));
+        int n = Dombuild.dbPi(nodes, text, utf8(target), utf8(data));
         if (n < 0) throw NomeException.tree("not a processing-instruction target: \"" + target + "\"");
         return n;
     }
@@ -82,13 +82,13 @@ public final class TreeBuilder {
     /** A detached doctype; an empty identifier is a missing one. */
     public int doctype(String name, String publicId, String systemId) {
         live();
-        return nome.Dombuild.dbDoctype(nodes, text, utf8(name), utf8(publicId), utf8(systemId));
+        return Dombuild.dbDoctype(nodes, text, utf8(name), utf8(publicId), utf8(systemId));
     }
 
     /** Attaches a detached {@code child} as {@code parent}'s last child. */
     public void append(int parent, int child) {
         live();
-        if (nome.Dombuild.dbAppend(nodes, parent, child) < 0)
+        if (Dombuild.dbAppend(nodes, parent, child) < 0)
             throw NomeException.tree("cannot append node " + child + " to node " + parent);
     }
 
@@ -99,7 +99,7 @@ public final class TreeBuilder {
     void finish() {
         if (!finished) {
             finished = true;
-            nome.Dombuild.dbFinish(nodes, attrs, text, doc);
+            Dombuild.dbFinish(nodes, attrs, text, doc);
         }
     }
 
@@ -120,10 +120,10 @@ public final class TreeBuilder {
         TreeBuilder t = new TreeBuilder(false, true);
         // THE PARSER STATE IS KEPT: `nome.tree` decides quirks mode while
         // parsing and writes it into `st-doc-quirks`.
-        nome.Port.Cells st = nome.Port.newCells();
-        t.doc = nome.Tree.build(b, t.nodes, t.attrs, t.text, nome.Port.newCells(), st,
-                                nome.Port.newCells(), nome.Port.newCells());
-        t.quirks = nome.Port.cellsAt(st, nome.Tree.stDocQuirks()) == 1;
+        Port.Cells st = Port.newCells();
+        t.doc = Tree.build(b, t.nodes, t.attrs, t.text, Port.newCells(), st,
+                                Port.newCells(), Port.newCells());
+        t.quirks = Port.cellsAt(st, Tree.stDocQuirks()) == 1;
         return t;
     }
 }

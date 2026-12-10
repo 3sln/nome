@@ -4,7 +4,7 @@
 // READER also has to restore a face a bundle carries whether or not this host
 // could have fetched one, which is why the holder and the phase are separable.
 
-namespace nome;
+namespace Nome;
 
 public sealed class Face {
     // The `font-family` descriptor as written, and "" when the rule named none

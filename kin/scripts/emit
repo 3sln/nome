@@ -70,6 +70,23 @@
 (defn- emitted-count []
   (count (filter #(.isFile (fs/file %)) (file-seq (fs/file "gen")))))
 
+;; THE GENERATED CLASSES ARE NOT API (D1571), so Java's are package-private
+;; and C#'s `internal`: a caller sees the host classes the guides name and
+;; nothing kin wrote. kin's class file spells the wrapper `public final class`
+;; (Java) and `public static class` (C#) with no option to say otherwise, so
+;; this is a nome-side rewrite of exactly that one line per file, until kin
+;; grows a class-visibility option (ROADMAP's open kin issues). C#'s xunit
+;; tests under `gen/csharp/Tests/` stay public: xunit discovers only public
+;; classes. Run inside the emit, before the stamp, so `bb drift` (which runs
+;; this script) compares the rewritten tree.
+(defn- hide-generated-classes! []
+  (doseq [[dir glob from to] [["gen/java/nome" "*.java" "\npublic final class " "\nfinal class "]
+                              ["gen/csharp/Nome" "*.cs" "\npublic static class " "\ninternal static class "]]
+          f (fs/glob dir glob)
+          :let [p (str f) s (slurp p) t (str/replace-first s from to)]
+          :when (not= s t)]
+    (spit p t)))
+
 (defn- input-stamp []
   (str (hash (mapv (fn [f] [f (hash (slurp f))]) (inputs)))
        ":" (hash (gofmt-version))))
@@ -88,6 +105,7 @@
           (println (format "  %-7s %s" (name (:target r))
                            (or (:path r) "(nowhere)"))))
         (shell {:continue true :out :string :err :string} "gofmt" "-w" "gen/go")
+        (hide-generated-classes!)
         ;; WRITTEN LAST AND ATOMICALLY. A stamp written before the work would
         ;; declare a half-emitted tree current if anything interrupted it.
         (let [tmp (str stamp-file ".tmp")]

@@ -2147,43 +2147,48 @@ JDK="${NOME_JDK:-/opt/homebrew/opt/openjdk}"
 [ -x "$JDK/bin/javac" ] || JDK=$(/usr/libexec/java_home 2>/dev/null || true)
 if [ -x "$JDK/bin/javac" ]; then
   mkdir -p "$work/java/nome"
+  # D1571: the package is `com._3sln.nome`; javac finds a class this file
+  # list leaves out (`Extension`, which `Values` reads) on the sourcepath by
+  # its PACKAGE path, so the copied sources are reachable there too.
+  mkdir -p "$work/java/com/_3sln" && ln -sfn ../../nome "$work/java/com/_3sln/nome"
   cp gen/java/nome/Filterraster.java gen/java/nome/Rasterdl.java gen/java/nome/Rastergradient.java gen/java/nome/Rasterstroke.java "$work/java/nome/"
   cp gen/java/nome/Svgforeign.java gen/java/nome/Svgforeignbox.java gen/java/nome/Svgcondition.java gen/java/nome/Svglink.java gen/java/nome/Svgalong.java gen/java/nome/Formvalue.java gen/java/nome/Formlayout.java gen/java/nome/Formpaint.java gen/java/nome/Formfield.java gen/java/nome/Acroform.java gen/java/nome/Lengthplans.java gen/java/nome/Modelmeta.java gen/java/nome/Layoutplans.java gen/java/nome/Aspectratio.java gen/java/nome/Filtervalue.java gen/java/nome/Svgfilter.java gen/java/nome/Svggradient.java gen/java/nome/Vectorbounds.java gen/java/nome/Filtermath.java gen/java/nome/Filtergradient.java gen/java/nome/Filterresource.java gen/java/nome/Filterpdf.java gen/java/nome/Shadowvalue.java gen/java/nome/Shadowraster.java gen/java/nome/Htmltransform.java gen/java/nome/Styleshare.java gen/java/nome/Transformpaint.java gen/java/nome/Usedlen.java gen/java/nome/Usedtext.java gen/java/nome/Casemap.java gen/java/nome/Casetable.java gen/java/nome/Valuelist.java gen/java/nome/Ellipsis.java gen/java/nome/Overflowpaint.java gen/java/nome/Stacking.java gen/java/nome/Featuretags.java gen/java/nome/Borderimage.java gen/java/nome/Mathdata.java gen/java/nome/Mathspeak.java gen/java/nome/Imagemeta.java gen/java/nome/Cssnamespace.java gen/java/nome/Svgdata.java gen/java/nome/Svggeom.java gen/java/nome/Svghints.java gen/java/nome/Svgparse.java gen/java/nome/Svgpath.java gen/java/nome/Gamut.java gen/java/nome/Paintcolor.java gen/java/nome/Svgstyle.java gen/java/nome/Svgtextstyle.java gen/java/nome/Fontmatch.java gen/java/nome/Flat.java gen/java/nome/Slots.java gen/java/nome/Supports.java gen/java/nome/Grammar.java gen/java/nome/Values.java gen/java/nome/Props.java gen/java/nome/Propname.java gen/java/nome/Media.java gen/java/nome/Mediafeatures.java gen/java/nome/Cssparse.java gen/java/nome/Sheet.java gen/java/nome/Cssvalues.java gen/java/nome/Colornames.java gen/java/nome/Annot.java gen/java/nome/Cascade.java gen/java/nome/Layers.java gen/java/nome/Computed.java gen/java/nome/Shorthand.java gen/java/nome/Custom.java gen/java/nome/Conds.java gen/java/nome/Docurl.java gen/java/nome/Metrics.java gen/java/nome/Fontbytes.java gen/java/nome/Fontadmit.java gen/java/nome/Systemfontmeta.java gen/java/nome/Systemfontdata.java gen/java/nome/Fontctx.java gen/java/nome/Fontface.java gen/java/nome/Urange.java gen/java/nome/Bundle.java gen/java/nome/Display.java gen/java/nome/Boxtree.java gen/java/nome/Lu.java gen/java/nome/Geom.java gen/java/nome/Ortho.java gen/java/nome/Strut.java gen/java/nome/Logical.java gen/java/nome/Adjoin.java gen/java/nome/Sizing.java gen/java/nome/Tabledata.java gen/java/nome/Replacedsize.java gen/java/nome/Blocklayout.java gen/java/nome/Graphemes.java gen/java/nome/Gbtable.java gen/java/nome/Words.java gen/java/nome/Wbtable.java gen/java/nome/Bidi.java gen/java/nome/Bctable.java gen/java/nome/Bptable.java gen/java/nome/Mirrortable.java gen/java/nome/Mgtable.java gen/java/nome/Script.java gen/java/nome/Sctable.java gen/java/nome/Linebreak.java gen/java/nome/Lbtable.java gen/java/nome/Lines.java gen/java/nome/Linebox.java gen/java/nome/Hyphen.java gen/java/nome/Hyphtable.java gen/java/nome/Floats.java gen/java/nome/Breaks.java gen/java/nome/Pagebox.java gen/java/nome/Counterstyle.java gen/java/nome/Counters.java gen/java/nome/Settle.java gen/java/nome/Flexline.java gen/java/nome/Gridplace.java gen/java/nome/Gridtrack.java gen/java/nome/Subgrid.java gen/java/nome/Tablefix.java gen/java/nome/Tableauto.java gen/java/nome/Tableborder.java gen/java/nome/Fragmentainer.java gen/java/nome/Tablepage.java gen/java/nome/Multicol.java gen/java/nome/Pagecol.java gen/java/nome/Earlybreak.java gen/java/nome/Breakprop.java gen/java/nome/Linefrag.java gen/java/nome/Csdefs.java gen/java/nome/Cjknum.java gen/java/nome/Ethiopic.java gen/java/nome/Automin.java gen/java/nome/Flexcross.java gen/java/nome/Flexmain.java gen/java/nome/Gridline.java gen/java/nome/Gridgap.java gen/java/nome/Gridtemplate.java gen/java/nome/Subline.java gen/java/nome/Pagefloat.java gen/java/nome/Paint.java gen/java/nome/Inflate.java gen/java/nome/Raster.java gen/java/nome/Displaylist.java gen/java/nome/Pageeffect.java gen/java/nome/Maskeffect.java gen/java/nome/Pdfblend.java gen/java/nome/Imagerender.java gen/java/nome/Blendvalue.java gen/java/nome/Clipeffect.java gen/java/nome/Dlbuild.java gen/java/nome/Pdfpattern.java gen/java/nome/Pdfgradient.java gen/java/nome/Pdfsvgstate.java gen/java/nome/Pdfdl.java gen/java/nome/Vectorpath.java gen/java/nome/Pdfprofile.java gen/java/nome/Extensionpdf.java gen/java/nome/Sheetplan.java gen/java/nome/Profilewords.java gen/java/nome/Cryptwords.java gen/java/nome/Colourwords.java gen/java/nome/Cmyk.java gen/java/nome/Cms.java gen/java/nome/Colorprofile.java gen/java/nome/Pdfxcheck.java gen/java/nome/Pdfjob.java gen/java/nome/Saslprep.java gen/java/nome/Pdfattach.java gen/java/nome/Pdfcrypt.java gen/java/nome/Digest.java gen/java/nome/Aes.java gen/java/nome/Tagged.java gen/java/nome/Genalt.java gen/java/nome/Kwtable.java gen/java/nome/Pdfwrite.java gen/java/nome/Deflate.java gen/java/nome/Woff.java gen/java/nome/Outline.java gen/java/nome/Cff.java gen/java/nome/Cffsubset.java gen/java/nome/Gif.java gen/java/nome/Jp2.java gen/java/nome/Running.java gen/java/nome/Wspace.java gen/java/nome/Stringset.java gen/java/nome/Uctable.java gen/java/nome/Firstletter.java gen/java/nome/Xref.java gen/java/nome/Leader.java gen/java/nome/Contentlist.java gen/java/nome/Marker.java gen/java/nome/Mask.java gen/java/nome/Exclusion.java gen/java/nome/Dest.java gen/java/nome/Pdfpage.java gen/java/nome/Quotes.java gen/java/nome/Impose.java gen/java/nome/Footnote.java gen/java/nome/Conform.java gen/java/nome/Xntable.java gen/java/nome/Extension.java gen/java/nome/Settings.java gen/java/nome/Round.java gen/java/nome/Para.java gen/java/nome/Intrinsic.java gen/java/nome/Pagesel.java gen/java/nome/Pagectx.java gen/java/nome/Namedpage.java gen/java/nome/Pagesize.java gen/java/nome/Positioned.java gen/java/nome/Glyphpath.java gen/java/nome/Surface.java gen/java/nome/Blend.java gen/java/nome/Png.java gen/java/nome/Fontsubset.java gen/java/nome/Varmath.java gen/java/nome/Gvar.java gen/java/nome/Faceinstance.java gen/java/nome/Pdfwords.java gen/java/nome/Pdffont.java gen/java/nome/Jpeg.java gen/java/nome/Pdfimage.java gen/java/nome/Pngread.java gen/java/nome/Icc.java gen/java/nome/Background.java gen/java/nome/Objectfit.java gen/java/nome/Radius.java gen/java/nome/Shadow.java gen/java/nome/Trigtable.java gen/java/nome/Trig.java gen/java/nome/Gradient.java gen/java/nome/Border.java gen/java/nome/Blur.java gen/java/nome/Pow.java gen/java/nome/Cxtable.java gen/java/nome/Convert.java gen/java/nome/Mix.java gen/java/nome/Transform.java gen/java/nome/Clip.java gen/java/nome/Filter.java gen/java/nome/Link.java gen/java/nome/Bookmark.java gen/java/nome/Roles.java gen/java/nome/Mathfn.java gen/java/nome/Normalize.java gen/java/nome/Nztable.java gen/java/nome/Shape.java gen/java/nome/Igtable.java gen/java/nome/Jntable.java gen/java/nome/Ustable.java gen/java/nome/Lttable.java gen/java/nome/Intable.java gen/java/nome/Logicaltable.java gen/java/nome/Cspace.java gen/java/nome/Fragment.java gen/java/nome/Wm.java gen/java/nome/Wmtable.java gen/java/nome/Expand.java gen/java/nome/Registry.java gen/java/nome/Selectors.java gen/java/nome/Csstokens.java gen/java/nome/Tags.java gen/java/nome/Tree.java gen/java/nome/Dom.java gen/java/nome/Cells.java gen/java/nome/Entities.java gen/java/nome/Hello.java gen/java/nome/Pagespike.java gen/java/nome/Fixpoint.java gen/java/nome/Bytes.java gen/java/nome/Limits.java gen/java/nome/Cmap.java gen/java/nome/Idna.java gen/java/nome/Idnatable.java gen/java/nome/Punycode.java gen/java/nome/Url.java gen/java/nome/Base64.java gen/java/nome/Mime.java gen/java/nome/Dataurl.java gen/java/nome/Gsub.java gen/java/nome/Gpos.java gen/java/nome/Ir.java gen/java/nome/Tracks.java gen/java/nome/Splitmix.java gen/java/nome/Stamp.java gen/java/nome/Tokens.java host/java/nome/Port.java host/java/nome/Executor.java "$work/java/nome/"
   cat > "$work/java/Main.java" <<'MAIN'
+package com._3sln.nome;
 public class Main {
     static final String DISP = "inline flow-root list-item";
 
     static int dispProbe() {
         byte[] db = DISP.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        nome.Port.Cells dt = nome.Port.newCells();
-        nome.Csstokens.cssTokenize(dt, db);
-        return nome.Display.probe(nome.Port.newCells(), db, dt,
-            nome.Port.cellsLen(dt));
+        Port.Cells dt = Port.newCells();
+        Csstokens.cssTokenize(dt, db);
+        return Display.probe(Port.newCells(), db, dt,
+            Port.cellsLen(dt));
     }
 
     static final String URANGE = "U+0-7F, U+4??, U+30A0-30FF, U+26";
 
     static int urangeProbe() {
         byte[] ub = URANGE.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        return nome.Urange.probe(nome.Port.newCells(), ub, ub.length);
+        return Urange.probe(Port.newCells(), ub, ub.length);
     }
 
     static final String FACE = "local(A), url(a.woff2) format(woff2) tech(variations), url(b.ttf), nonsense";
 
     static int faceProbe() {
         byte[] fb = FACE.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        nome.Port.Cells ft = nome.Port.newCells();
-        nome.Csstokens.cssTokenize(ft, fb);
-        return nome.Fontface.probe(nome.Port.newCells(), fb, ft);
+        Port.Cells ft = Port.newCells();
+        Csstokens.cssTokenize(ft, fb);
+        return Fontface.probe(Port.newCells(), fb, ft);
     }
 
     static final String CUST = "--a: 1px; width: var(--A, var(--b, 2px, 3px)) var(--a)";
 
     static int custProbe() {
         byte[] cb = CUST.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        nome.Port.Cells ct = nome.Port.newCells();
-        nome.Csstokens.cssTokenize(ct, cb);
-        return nome.Custom.probe(nome.Port.newCells(), nome.Port.newCells(),
+        Port.Cells ct = Port.newCells();
+        Csstokens.cssTokenize(ct, cb);
+        return Custom.probe(Port.newCells(), Port.newCells(),
             cb, ct);
     }
 
@@ -2191,27 +2196,27 @@ public class Main {
 
     static int absProbe() {
         byte[] ab = ABS.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        nome.Port.Cells at = nome.Port.newCells();
-        nome.Csstokens.cssTokenize(at, ab);
-        return nome.Cssvalues.ctxProbe(nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), ab, at);
+        Port.Cells at = Port.newCells();
+        Csstokens.cssTokenize(at, ab);
+        return Cssvalues.ctxProbe(Port.newCells(),
+            Port.newCells(), Port.newCells(),
+            Port.newCells(), ab, at);
     }
 
     static int fontProbe(byte[] font) {
-        nome.Port.Cells fm = nome.Port.newCells();
-        nome.Metrics.fmRead(fm, font, nome.Cmap.glyphFor(font, 48),
-            nome.Cmap.glyphFor(font, 0x6C34));
-        return nome.Fontctx.probe(nome.Port.newCells(), fm,
-            nome.Port.newCells());
+        Port.Cells fm = Port.newCells();
+        Metrics.fmRead(fm, font, Cmap.glyphFor(font, 48),
+            Cmap.glyphFor(font, 0x6C34));
+        return Fontctx.probe(Port.newCells(), fm,
+            Port.newCells());
     }
 
     static final String BASEDOC = "<html><head><base target=_blank><base href=\"sub/\"><base href=\"z\"></head><body>t</body></html>";
 
     static int baseProbe() {
-        return nome.Docurl.probe(nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(),
+        return Docurl.probe(Port.newCells(), Port.newCells(),
+            Port.newCells(), Port.newCells(), Port.newCells(),
+            Port.newCells(), Port.newCells(),
             BASEDOC.getBytes(java.nio.charset.StandardCharsets.UTF_8));
     }
 
@@ -2219,23 +2224,23 @@ public class Main {
 
     static int layerProbe() {
         byte[] zb = LAYER.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        nome.Port.Cells zt = nome.Port.newCells();
-        nome.Csstokens.cssTokenize(zt, zb);
-        return nome.Layers.probe(nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(), zb, zt);
+        Port.Cells zt = Port.newCells();
+        Csstokens.cssTokenize(zt, zb);
+        return Layers.probe(Port.newCells(), Port.newCells(),
+            Port.newCells(), Port.newCells(), Port.newCells(),
+            Port.newCells(), Port.newCells(), Port.newCells(),
+            Port.newCells(), Port.newCells(), zb, zt);
     }
 
     static final String STYLE = "color: red; width: 3px !important; nope: 1; color: blue";
 
     static int styleProbe() {
         byte[] yb = STYLE.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        nome.Port.Cells yt = nome.Port.newCells();
-        nome.Csstokens.cssTokenize(yt, yb);
-        return nome.Cascade.styleProbe(nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
+        Port.Cells yt = Port.newCells();
+        Csstokens.cssTokenize(yt, yb);
+        return Cascade.styleProbe(Port.newCells(),
+            Port.newCells(), Port.newCells(), Port.newCells(),
+            Port.newCells(), Port.newCells(), Port.newCells(),
             yb, yt);
     }
 
@@ -2243,9 +2248,9 @@ public class Main {
 
     static int selProbe() {
         byte[] sb = SEL.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        nome.Port.Cells st = nome.Port.newCells();
-        nome.Csstokens.cssTokenize(st, sb);
-        return nome.Selectors.probe(nome.Port.newCells(), sb, st);
+        Port.Cells st = Port.newCells();
+        Csstokens.cssTokenize(st, sb);
+        return Selectors.probe(Port.newCells(), sb, st);
     }
 
     static final String CSS = "a.b#c{--x:1e5 10px 50% url(u) \"s\" @m /*c*/ !}";
@@ -2259,9 +2264,9 @@ public class Main {
     static final String PAGESRC = "LandscapeTable:first, :blank:left, auto, :right";
 
     static int regProbe() {
-        return nome.Registry.probe(nome.Port.newCells(), nome.Port.newCells(),
+        return Registry.probe(Port.newCells(), Port.newCells(),
             REG.getBytes(java.nio.charset.StandardCharsets.UTF_8),
-            nome.Port.newCells());
+            Port.newCells());
     }
 
     static final String COLOR2 = "hwb(120 calc(10 + 20) calc(100 / 2) / 0.8)";
@@ -2270,28 +2275,28 @@ public class Main {
 
     static int colorProbe() {
         byte[] cb = COLOR.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        nome.Port.Cells ct = nome.Port.newCells();
-        nome.Csstokens.cssTokenize(ct, cb);
-        return nome.Cssvalues.probe(nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
+        Port.Cells ct = Port.newCells();
+        Csstokens.cssTokenize(ct, cb);
+        return Cssvalues.probe(Port.newCells(), Port.newCells(),
+            Port.newCells(), Port.newCells(), Port.newCells(),
             cb, ct);
     }
 
     static int colorProbe2() {
         byte[] cb = COLOR2.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        nome.Port.Cells ct = nome.Port.newCells();
-        nome.Csstokens.cssTokenize(ct, cb);
-        return nome.Cssvalues.probe(nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
+        Port.Cells ct = Port.newCells();
+        Csstokens.cssTokenize(ct, cb);
+        return Cssvalues.probe(Port.newCells(), Port.newCells(),
+            Port.newCells(), Port.newCells(), Port.newCells(),
             cb, ct);
     }
 
     static int colorProbe3() {
         byte[] cb = COLOR3.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        nome.Port.Cells ct = nome.Port.newCells();
-        nome.Csstokens.cssTokenize(ct, cb);
-        return nome.Cssvalues.probe(nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
+        Port.Cells ct = Port.newCells();
+        Csstokens.cssTokenize(ct, cb);
+        return Cssvalues.probe(Port.newCells(), Port.newCells(),
+            Port.newCells(), Port.newCells(), Port.newCells(),
             cb, ct);
     }
 
@@ -2301,9 +2306,9 @@ public class Main {
 
     static int lengthProbe() {
         byte[] lb = LEN.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        nome.Port.Cells lt = nome.Port.newCells();
-        nome.Csstokens.cssTokenize(lt, lb);
-        return nome.Cssvalues.lengthProbe(nome.Port.newCells(), lb, lt);
+        Port.Cells lt = Port.newCells();
+        Csstokens.cssTokenize(lt, lb);
+        return Cssvalues.lengthProbe(Port.newCells(), lb, lt);
     }
 
     static final String SLOTS =
@@ -2311,16 +2316,16 @@ public class Main {
 
     static int flatProbe() {
         byte[] sb4 = SLOTS.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        nome.Port.Cells sn = nome.Port.newCells();
-        nome.Port.Cells sa = nome.Port.newCells();
-        nome.Port.Cells stx = nome.Port.newCells();
-        nome.Port.Cells k4 = nome.Port.newCells();
-        nome.Tokens.tokenize(k4, sb4);
-        nome.Tree.build(sb4, sn, sa, stx, nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(), k4);
-        nome.Port.Cells sof = nome.Port.newCells();
-        nome.Slots.assign(sof, sn, sa, stx);
-        return nome.Flat.probe(nome.Port.newCells(), nome.Port.newCells(),
+        Port.Cells sn = Port.newCells();
+        Port.Cells sa = Port.newCells();
+        Port.Cells stx = Port.newCells();
+        Port.Cells k4 = Port.newCells();
+        Tokens.tokenize(k4, sb4);
+        Tree.build(sb4, sn, sa, stx, Port.newCells(),
+            Port.newCells(), Port.newCells(), k4);
+        Port.Cells sof = Port.newCells();
+        Slots.assign(sof, sn, sa, stx);
+        return Flat.probe(Port.newCells(), Port.newCells(),
             sn, sof, 0);
     }
 
@@ -2328,61 +2333,61 @@ public class Main {
 
     static int walkProbe() {
         byte[] b = XDOC.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        nome.Port.Cells xn = nome.Port.newCells();
-        nome.Port.Cells xt = nome.Port.newCells();
-        nome.Port.Cells xk = nome.Port.newCells();
-        nome.Tokens.tokenize(xk, b);
-        int xroot = nome.Tree.build(b, xn, nome.Port.newCells(), xt,
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), xk);
-        return nome.Expand.walkProbe(nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), xn, xt,
+        Port.Cells xn = Port.newCells();
+        Port.Cells xt = Port.newCells();
+        Port.Cells xk = Port.newCells();
+        Tokens.tokenize(xk, b);
+        int xroot = Tree.build(b, xn, Port.newCells(), xt,
+            Port.newCells(), Port.newCells(), Port.newCells(), xk);
+        return Expand.walkProbe(Port.newCells(), Port.newCells(),
+            Port.newCells(), xn, xt,
             "x-cardv9".getBytes(java.nio.charset.StandardCharsets.UTF_8), xroot);
     }
 
     static int expandProbe() {
         byte[] sb4 = SLOTS.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        nome.Port.Cells sn = nome.Port.newCells();
-        nome.Port.Cells k4 = nome.Port.newCells();
-        nome.Tokens.tokenize(k4, sb4);
-        nome.Tree.build(sb4, sn, nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), k4);
-        return nome.Expand.probe(nome.Port.newCells(), sn, 0);
+        Port.Cells sn = Port.newCells();
+        Port.Cells k4 = Port.newCells();
+        Tokens.tokenize(k4, sb4);
+        Tree.build(sb4, sn, Port.newCells(), Port.newCells(),
+            Port.newCells(), Port.newCells(), Port.newCells(), k4);
+        return Expand.probe(Port.newCells(), sn, 0);
     }
 
     static int slotProbe() {
         byte[] sb4 = SLOTS.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        nome.Port.Cells sn = nome.Port.newCells();
-        nome.Port.Cells sa = nome.Port.newCells();
-        nome.Port.Cells stx = nome.Port.newCells();
-        nome.Port.Cells k4 = nome.Port.newCells();
-        nome.Tokens.tokenize(k4, sb4);
-        nome.Tree.build(sb4, sn, sa, stx, nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(), k4);
-        return nome.Slots.probe(nome.Port.newCells(), sn, sa, stx);
+        Port.Cells sn = Port.newCells();
+        Port.Cells sa = Port.newCells();
+        Port.Cells stx = Port.newCells();
+        Port.Cells k4 = Port.newCells();
+        Tokens.tokenize(k4, sb4);
+        Tree.build(sb4, sn, sa, stx, Port.newCells(),
+            Port.newCells(), Port.newCells(), k4);
+        return Slots.probe(Port.newCells(), sn, sa, stx);
     }
 
     static final String SUP = "(color: red) and (not (foobar)) and selector(div > .c)";
 
     static int supportsProbe() {
         byte[] sb3 = SUP.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        nome.Port.Cells st3 = nome.Port.newCells();
-        nome.Csstokens.cssTokenize(st3, sb3);
-        return nome.Supports.probe(nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), sb3, st3);
+        Port.Cells st3 = Port.newCells();
+        Csstokens.cssTokenize(st3, sb3);
+        return Supports.probe(Port.newCells(), Port.newCells(),
+            Port.newCells(), Port.newCells(), Port.newCells(),
+            Port.newCells(), Port.newCells(), Port.newCells(),
+            Port.newCells(), Port.newCells(), Port.newCells(),
+            Port.newCells(), sb3, st3);
     }
 
     static final String VAL = "calc(2em + 3ex) 10%";
 
     static int valueProbe() {
         byte[] vb = VAL.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        nome.Port.Cells vt = nome.Port.newCells();
-        nome.Csstokens.cssTokenize(vt, vb);
-        return nome.Values.probe(nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
+        Port.Cells vt = Port.newCells();
+        Csstokens.cssTokenize(vt, vb);
+        return Values.probe(Port.newCells(), Port.newCells(),
+            Port.newCells(), Port.newCells(), Port.newCells(),
+            Port.newCells(), Port.newCells(), Port.newCells(),
             "margin".getBytes(java.nio.charset.StandardCharsets.UTF_8), 6, vb, vt);
     }
 
@@ -2390,21 +2395,21 @@ public class Main {
 
     static int mqProbe() {
         byte[] qb = MQ.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        nome.Port.Cells qt = nome.Port.newCells();
-        nome.Csstokens.cssTokenize(qt, qb);
-        return nome.Media.probe(nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), qb, qt);
+        Port.Cells qt = Port.newCells();
+        Csstokens.cssTokenize(qt, qb);
+        return Media.probe(Port.newCells(), Port.newCells(),
+            Port.newCells(), Port.newCells(), Port.newCells(),
+            Port.newCells(), qb, qt);
     }
 
     static final String MATH = "calc(round(up, mod(-18px, 7px), 3px) + abs(sign(-3)) * clamp(1em, 2.54cm / 3 + 10%, 90px))";
 
     static int mathProbe() {
         byte[] mb = MATH.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        nome.Port.Cells mt = nome.Port.newCells();
-        nome.Csstokens.cssTokenize(mt, mb);
-        return nome.Cssvalues.mathProbe(nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
+        Port.Cells mt = Port.newCells();
+        Csstokens.cssTokenize(mt, mb);
+        return Cssvalues.mathProbe(Port.newCells(),
+            Port.newCells(), Port.newCells(), Port.newCells(),
             mb, mt);
     }
 
@@ -2412,33 +2417,33 @@ public class Main {
     static final String URLREF = "../.././d/../e/.//f?x=1&y=2#z";
 
     static int urlProbe() {
-        return nome.Url.probe(nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
+        return Url.probe(Port.newCells(), Port.newCells(),
+            Port.newCells(), Port.newCells(), Port.newCells(),
             URLREF.getBytes(java.nio.charset.StandardCharsets.UTF_8),
             URLBASE.getBytes(java.nio.charset.StandardCharsets.UTF_8),
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells());
+            Port.newCells(), Port.newCells(), Port.newCells(),
+            Port.newCells(), Port.newCells());
     }
 
     static final String DATAURL = "data:image/png ; CHARSET=x ;base64,iVBORw0KGgoAAAANSUhEUg==";
 
     static int dataProbe() {
-        return nome.Dataurl.probe(nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(),
+        return Dataurl.probe(Port.newCells(), Port.newCells(),
+            Port.newCells(), Port.newCells(), Port.newCells(),
+            Port.newCells(), Port.newCells(), Port.newCells(),
+            Port.newCells(),
             DATAURL.getBytes(java.nio.charset.StandardCharsets.UTF_8),
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells());
+            Port.newCells(), Port.newCells(), Port.newCells(),
+            Port.newCells(), Port.newCells());
     }
 
     static int treeProbe() {
         byte[] b = PARSE.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        nome.Port.Cells tk = nome.Port.newCells();
-        nome.Tokens.tokenize(tk, b);
-        return nome.Tree.probe(b, nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), tk);
+        Port.Cells tk = Port.newCells();
+        Tokens.tokenize(tk, b);
+        return Tree.probe(b, Port.newCells(), Port.newCells(),
+            Port.newCells(), Port.newCells(), Port.newCells(),
+            Port.newCells(), tk);
     }
 
     // A WHOLE BOX TREE over the document PARSE describes. The displays are
@@ -2446,17 +2451,17 @@ public class Main {
     // come from a cascade kin cannot hold; the root is what Tree.build says.
     static int boxtreeProbe() {
         byte[] b = PARSE.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        nome.Port.Cells tk = nome.Port.newCells();
-        nome.Tokens.tokenize(tk, b);
-        nome.Port.Cells nodes = nome.Port.newCells();
-        nome.Port.Cells text = nome.Port.newCells();
-        int root = nome.Tree.build(b, nodes, nome.Port.newCells(), text,
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
+        Port.Cells tk = Port.newCells();
+        Tokens.tokenize(tk, b);
+        Port.Cells nodes = Port.newCells();
+        Port.Cells text = Port.newCells();
+        int root = Tree.build(b, nodes, Port.newCells(), text,
+            Port.newCells(), Port.newCells(), Port.newCells(),
             tk);
-        return nome.Boxtree.probe(nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(),
-            nodes, nome.Port.newCells(), text, root);
+        return Boxtree.probe(Port.newCells(), Port.newCells(),
+            Port.newCells(), Port.newCells(), Port.newCells(),
+            Port.newCells(), Port.newCells(),
+            nodes, Port.newCells(), text, root);
     }
 
     public static void main(String[] a) throws Exception {
@@ -2466,218 +2471,218 @@ public class Main {
         byte[] font = java.nio.file.Files.readAllBytes(java.nio.file.Path.of(a[0]));
         byte[] jpg = java.nio.file.Files.readAllBytes(java.nio.file.Path.of(a[1]));
         byte[] pic = java.nio.file.Files.readAllBytes(java.nio.file.Path.of(a[2]));
-        System.out.println(nome.Hello.gcd(12, 18) + " " + nome.Hello.gcd(42, 63)
-                           + " " + nome.Hello.labelBytes()
-                           + " " + nome.Pagespike.paginate(100)
-                           + " " + nome.Fixpoint.settle(100)
-                           + " " + nome.Bytes.probe(new byte[] {
+        System.out.println(Hello.gcd(12, 18) + " " + Hello.gcd(42, 63)
+                           + " " + Hello.labelBytes()
+                           + " " + Pagespike.paginate(100)
+                           + " " + Fixpoint.settle(100)
+                           + " " + com._3sln.nome.Bytes.probe(new byte[] {
                                  (byte) 0x00, (byte) 0x01, (byte) 0x80, (byte) 0xFF,
                                  (byte) 0x12, (byte) 0x34, (byte) 0xFF, (byte) 0xFE })
-                           + " " + nome.Cmap.probe(font)
-                           + " " + nome.Shape.probe(font, nome.Port.newCells(),
-                               nome.Port.newCells(), nome.Port.newCells(),
-                               nome.Port.newCells(), nome.Port.newCells(),
-                               nome.Port.newCells())
-                           + " " + nome.Metrics.probe(font)
-                           + " " + nome.Pagesel.probe(PAGESRC.getBytes(java.nio.charset.StandardCharsets.UTF_8), nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Pagectx.probe(PAGESRC.getBytes(java.nio.charset.StandardCharsets.UTF_8), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Namedpage.probe(PAGESRC.getBytes(java.nio.charset.StandardCharsets.UTF_8), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Pagesize.probe(PAGESRC.getBytes(java.nio.charset.StandardCharsets.UTF_8), nome.Port.newCells())
-                           + " " + nome.Positioned.probe(nome.Port.newCells())
-                           + " " + nome.Surface.probe(nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Blend.probe()
-                           + " " + nome.Jpeg.probe(jpg)
-                           + " " + nome.Icc.probe(nome.Port.newCells())
-                           + " " + nome.Cmyk.probe()
-                           + " " + nome.Pdfxcheck.probe()
-                           + " " + nome.Background.probe(nome.Port.newCells())
-                           + " " + nome.Objectfit.probe(nome.Port.newCells())
-                           + " " + nome.Radius.probe(nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Shadow.probe(nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Trig.probe()
-                           + " " + nome.Gradient.probe(nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Border.probe(nome.Port.newCells())
-                           + " " + nome.Blur.probe(nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Pow.probe()
-                           + " " + nome.Convert.probe()
-                           + " " + nome.Mix.probe(nome.Port.newCells())
-                           + " " + nome.Transform.probe(nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Clip.probe(nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Filter.probe(nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Link.probe(nome.Port.newCells(), nome.Port.newCells(),
-                                                   nome.Port.newCells())
-                           + " " + nome.Bookmark.probe(nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Roles.probe()
-                           + " " + nome.Mathfn.probe(nome.Port.newCells())
-                           + " " + nome.Pngread.probe(pic, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Pdfimage.probe(nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Pdffont.probe(font, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Fontsubset.probe(font, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Png.probe(nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Glyphpath.probe(font, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Cff.probe(font, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Cffsubset.probe(font, nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Gif.probe(font, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Jp2.probe(font)
-                           + " " + nome.Running.probe(nome.Port.newCells())
-                           + " " + nome.Wspace.probe(nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Stringset.probe(nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Firstletter.probe(nome.Port.newCells())
-                           + " " + nome.Xref.probe(nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Leader.probe(nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Contentlist.probe(nome.Port.newCells())
-                           + " " + nome.Marker.probe()
-                           + " " + nome.Mask.probe()
-                           + " " + nome.Exclusion.probe(nome.Port.newCells(),
-                                                        nome.Port.newCells(),
-                                                        nome.Port.newCells())
-                           + " " + nome.Dest.probe(nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Pdfpage.probe(nome.Port.newCells())
-                           + " " + nome.Quotes.probe(nome.Port.newCells())
-                           + " " + nome.Impose.probe(nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Footnote.probe(nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Conform.probe(nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Extension.probe(nome.Port.newCells())
-                           + " " + nome.Settings.probe()
-                           + " " + nome.Para.probe(nome.Port.newCells(),
-                               nome.Port.newCells(), nome.Port.newCells(),
-                               nome.Port.newCells(), nome.Port.newCells(),
-                               nome.Port.newCells())
-                           + " " + nome.Intrinsic.probe(nome.Port.newCells(),
-                               nome.Port.newCells(), nome.Port.newCells(),
-                               nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Round.probe(nome.Port.newCells(),
-                               nome.Port.newCells(), nome.Port.newCells(),
-                               nome.Port.newCells(), nome.Port.newCells(),
-                               nome.Port.newCells(), nome.Port.newCells(),
-                               nome.Port.newCells(), nome.Port.newCells(),
-                               nome.Port.newCells(), nome.Port.newCells(),
-                               nome.Port.newCells(), nome.Port.newCells(),
-                               nome.Port.newCells())
-                           + " " + nome.Outline.probe(font, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells())
+                           + " " + Cmap.probe(font)
+                           + " " + Shape.probe(font, Port.newCells(),
+                               Port.newCells(), Port.newCells(),
+                               Port.newCells(), Port.newCells(),
+                               Port.newCells())
+                           + " " + Metrics.probe(font)
+                           + " " + Pagesel.probe(PAGESRC.getBytes(java.nio.charset.StandardCharsets.UTF_8), Port.newCells(), Port.newCells())
+                           + " " + Pagectx.probe(PAGESRC.getBytes(java.nio.charset.StandardCharsets.UTF_8), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells())
+                           + " " + Namedpage.probe(PAGESRC.getBytes(java.nio.charset.StandardCharsets.UTF_8), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells())
+                           + " " + Pagesize.probe(PAGESRC.getBytes(java.nio.charset.StandardCharsets.UTF_8), Port.newCells())
+                           + " " + Positioned.probe(Port.newCells())
+                           + " " + Surface.probe(Port.newCells(), Port.newCells(), Port.newCells())
+                           + " " + Blend.probe()
+                           + " " + Jpeg.probe(jpg)
+                           + " " + Icc.probe(Port.newCells())
+                           + " " + Cmyk.probe()
+                           + " " + Pdfxcheck.probe()
+                           + " " + Background.probe(Port.newCells())
+                           + " " + Objectfit.probe(Port.newCells())
+                           + " " + Radius.probe(Port.newCells(), Port.newCells())
+                           + " " + Shadow.probe(Port.newCells(), Port.newCells())
+                           + " " + Trig.probe()
+                           + " " + Gradient.probe(Port.newCells(), Port.newCells())
+                           + " " + Border.probe(Port.newCells())
+                           + " " + Blur.probe(Port.newCells(), Port.newCells(), Port.newCells())
+                           + " " + Pow.probe()
+                           + " " + Convert.probe()
+                           + " " + Mix.probe(Port.newCells())
+                           + " " + Transform.probe(Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells())
+                           + " " + Clip.probe(Port.newCells(), Port.newCells(), Port.newCells())
+                           + " " + Filter.probe(Port.newCells(), Port.newCells())
+                           + " " + Link.probe(Port.newCells(), Port.newCells(),
+                                                   Port.newCells())
+                           + " " + Bookmark.probe(Port.newCells(), Port.newCells())
+                           + " " + Roles.probe()
+                           + " " + Mathfn.probe(Port.newCells())
+                           + " " + Pngread.probe(pic, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells())
+                           + " " + Pdfimage.probe(Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells())
+                           + " " + Pdffont.probe(font, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells())
+                           + " " + Fontsubset.probe(font, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells())
+                           + " " + Png.probe(Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells())
+                           + " " + Glyphpath.probe(font, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells())
+                           + " " + Cff.probe(font, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells())
+                           + " " + Cffsubset.probe(font, Port.newCells(), Port.newCells())
+                           + " " + Gif.probe(font, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells())
+                           + " " + Jp2.probe(font)
+                           + " " + Running.probe(Port.newCells())
+                           + " " + Wspace.probe(Port.newCells(), Port.newCells(), Port.newCells())
+                           + " " + Stringset.probe(Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells())
+                           + " " + Firstletter.probe(Port.newCells())
+                           + " " + Xref.probe(Port.newCells(), Port.newCells(), Port.newCells())
+                           + " " + Leader.probe(Port.newCells(), Port.newCells())
+                           + " " + Contentlist.probe(Port.newCells())
+                           + " " + Marker.probe()
+                           + " " + Mask.probe()
+                           + " " + Exclusion.probe(Port.newCells(),
+                                                        Port.newCells(),
+                                                        Port.newCells())
+                           + " " + Dest.probe(Port.newCells(), Port.newCells())
+                           + " " + Pdfpage.probe(Port.newCells())
+                           + " " + Quotes.probe(Port.newCells())
+                           + " " + Impose.probe(Port.newCells(), Port.newCells())
+                           + " " + Footnote.probe(Port.newCells(), Port.newCells())
+                           + " " + Conform.probe(Port.newCells(), Port.newCells())
+                           + " " + Extension.probe(Port.newCells())
+                           + " " + Settings.probe()
+                           + " " + Para.probe(Port.newCells(),
+                               Port.newCells(), Port.newCells(),
+                               Port.newCells(), Port.newCells(),
+                               Port.newCells())
+                           + " " + Intrinsic.probe(Port.newCells(),
+                               Port.newCells(), Port.newCells(),
+                               Port.newCells(), Port.newCells())
+                           + " " + Round.probe(Port.newCells(),
+                               Port.newCells(), Port.newCells(),
+                               Port.newCells(), Port.newCells(),
+                               Port.newCells(), Port.newCells(),
+                               Port.newCells(), Port.newCells(),
+                               Port.newCells(), Port.newCells(),
+                               Port.newCells(), Port.newCells(),
+                               Port.newCells())
+                           + " " + Outline.probe(font, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells())
                            + " " + fontProbe(font)
-                           + " " + nome.Gsub.ligatureFor(font, 0x646C6967, 0x05D0, 0x05DC)
-                           + " " + nome.Gpos.kern(font,
-                                 nome.Cmap.tableOf(font, 0x47504F53), 0x6B65726E,
-                                 nome.Cmap.glyphFor(font, 65),
-                                 nome.Cmap.glyphFor(font, 86))
-                           + " " + nome.Port.resourceGet("test:hello").length
-                           + " " + nome.Stamp.stampChecksum(12345L)
-                           + " " + nome.Cells.probe(nome.Port.newCells())
-                           + " " + nome.Dom.probe(nome.Port.newCells(),
-                                       nome.Port.newCells(), nome.Port.newCells(),
+                           + " " + Gsub.ligatureFor(font, 0x646C6967, 0x05D0, 0x05DC)
+                           + " " + Gpos.kern(font,
+                                 Cmap.tableOf(font, 0x47504F53), 0x6B65726E,
+                                 Cmap.glyphFor(font, 65),
+                                 Cmap.glyphFor(font, 86))
+                           + " " + Port.resourceGet("test:hello").length
+                           + " " + Stamp.stampChecksum(12345L)
+                           + " " + com._3sln.nome.Cells.probe(Port.newCells())
+                           + " " + Dom.probe(Port.newCells(),
+                                       Port.newCells(), Port.newCells(),
                                        "A\u00dc\u2192\uD834\uDD1EZ".getBytes(
                                            java.nio.charset.StandardCharsets.UTF_8))
                            + " " + treeProbe()
-                           + " " + nome.Lu.probe()
-                           + " " + nome.Geom.probe()
-                           + " " + nome.Ortho.probe()
-                           + " " + nome.Strut.probe(nome.Port.newCells())
-                           + " " + nome.Logical.probe()
-                           + " " + nome.Sizing.probe()
-                           + " " + nome.Graphemes.probe(nome.Port.newCells())
-                           + " " + nome.Words.probe(nome.Port.newCells())
-                           + " " + nome.Bidi.probe(nome.Port.newCells(),
-                               nome.Port.newCells(), nome.Port.newCells(),
-                               nome.Port.newCells(), nome.Port.newCells(),
-                               nome.Port.newCells(), nome.Port.newCells(),
-                               nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Script.probe(nome.Port.newCells(),
-                               nome.Port.newCells(), nome.Port.newCells(),
-                               nome.Port.newCells(), nome.Port.newCells(),
-                               nome.Port.newCells(), nome.Port.newCells(),
-                               nome.Port.newCells(), nome.Port.newCells(),
-                               nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Linebreak.probe(nome.Port.newCells())
-                           + " " + nome.Linebox.probe(nome.Port.newCells())
-                           + " " + nome.Hyphen.probe(nome.Port.newCells(),
-                               nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Floats.probe(nome.Port.newCells())
-                           + " " + nome.Breaks.probe()
-                           + " " + nome.Counters.probe(nome.Port.newCells(),
-                               nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Settle.probe(nome.Port.newCells(),
-                               nome.Port.newCells())
-                           + " " + nome.Flexline.probe(nome.Port.newCells(),
-                               nome.Port.newCells(), nome.Port.newCells(),
-                               nome.Port.newCells())
-                           + " " + nome.Gridplace.probe(nome.Port.newCells(),
-                               nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Gridtrack.probe(nome.Port.newCells(),
-                               nome.Port.newCells(), nome.Port.newCells(),
-                               nome.Port.newCells())
-                           + " " + nome.Subgrid.probe(nome.Port.newCells(),
-                               nome.Port.newCells())
-                           + " " + nome.Tablefix.probe(nome.Port.newCells(),
-                               nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Tableauto.probe(nome.Port.newCells(),
-                               nome.Port.newCells(), nome.Port.newCells(),
-                               nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Tableborder.probe(nome.Port.newCells())
-                           + " " + nome.Fragmentainer.probe(
-                               nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Tablepage.probe(nome.Port.newCells(),
-                               nome.Port.newCells())
-                           + " " + nome.Multicol.probe(nome.Port.newCells(),
-                               nome.Port.newCells())
-                           + " " + nome.Pagecol.probe(nome.Port.newCells(),
-                               nome.Port.newCells(), nome.Port.newCells(),
-                               nome.Port.newCells())
-                           + " " + nome.Earlybreak.probe(nome.Port.newCells(),
-                               nome.Port.newCells())
-                           + " " + nome.Breakprop.probe(nome.Port.newCells(),
-                               nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Linefrag.probe(nome.Port.newCells())
-                           + " " + nome.Cjknum.probe(nome.Port.newCells(),
-                               nome.Port.newCells())
-                           + " " + nome.Ethiopic.probe(nome.Port.newCells())
-                           + " " + nome.Automin.probe()
-                           + " " + nome.Flexcross.probe(nome.Port.newCells())
-                           + " " + nome.Flexmain.probe(nome.Port.newCells())
-                           + " " + nome.Gridline.probe(nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Gridgap.probe(nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Subline.probe(nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Pagefloat.probe(nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Paint.probe(nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Inflate.probe(nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Raster.probe(nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Displaylist.probe(nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Dlbuild.probe(nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Pdfdl.probe(nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Pdfwrite.probe(nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Deflate.probe(nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Woff.probe(nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Counterstyle.probe(nome.Port.newCells(),
-                               nome.Port.newCells(), nome.Port.newCells(),
-                               nome.Port.newCells())
-                           + " " + nome.Pagebox.probe(nome.Port.newCells(),
-                               nome.Port.newCells(), nome.Port.newCells(),
-                               nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Lines.probe(font, nome.Port.newCells(),
-                               nome.Port.newCells(), nome.Port.newCells(),
-                               nome.Port.newCells(), nome.Port.newCells(),
-                               nome.Port.newCells(), nome.Port.newCells(),
-                               nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Normalize.probe(nome.Port.newCells(),
-                               nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Blocklayout.probe(nome.Port.newCells(),
-                               nome.Port.newCells(), nome.Port.newCells(),
-                               nome.Port.newCells(), nome.Port.newCells(),
-                               nome.Port.newCells(), nome.Port.newCells(),
-                               nome.Port.newCells(), nome.Port.newCells(),
-                               nome.Port.newCells(), nome.Port.newCells(),
-                               nome.Port.newCells(),
-                               nome.Port.newCells(), nome.Port.newCells(),
-                               nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Adjoin.probe(nome.Port.newCells(),
-                                                     nome.Port.newCells(),
-                                                     nome.Port.newCells())
-                           + " " + nome.Cspace.probe(nome.Port.newCells())
-                           + " " + nome.Fragment.probe(nome.Port.newCells(),
-                                                       nome.Port.newCells())
-                           + " " + nome.Wm.probe(nome.Port.newCells())
+                           + " " + Lu.probe()
+                           + " " + Geom.probe()
+                           + " " + Ortho.probe()
+                           + " " + Strut.probe(Port.newCells())
+                           + " " + Logical.probe()
+                           + " " + Sizing.probe()
+                           + " " + Graphemes.probe(Port.newCells())
+                           + " " + Words.probe(Port.newCells())
+                           + " " + Bidi.probe(Port.newCells(),
+                               Port.newCells(), Port.newCells(),
+                               Port.newCells(), Port.newCells(),
+                               Port.newCells(), Port.newCells(),
+                               Port.newCells(), Port.newCells())
+                           + " " + Script.probe(Port.newCells(),
+                               Port.newCells(), Port.newCells(),
+                               Port.newCells(), Port.newCells(),
+                               Port.newCells(), Port.newCells(),
+                               Port.newCells(), Port.newCells(),
+                               Port.newCells(), Port.newCells())
+                           + " " + Linebreak.probe(Port.newCells())
+                           + " " + Linebox.probe(Port.newCells())
+                           + " " + Hyphen.probe(Port.newCells(),
+                               Port.newCells(), Port.newCells())
+                           + " " + Floats.probe(Port.newCells())
+                           + " " + Breaks.probe()
+                           + " " + Counters.probe(Port.newCells(),
+                               Port.newCells(), Port.newCells())
+                           + " " + Settle.probe(Port.newCells(),
+                               Port.newCells())
+                           + " " + Flexline.probe(Port.newCells(),
+                               Port.newCells(), Port.newCells(),
+                               Port.newCells())
+                           + " " + Gridplace.probe(Port.newCells(),
+                               Port.newCells(), Port.newCells())
+                           + " " + Gridtrack.probe(Port.newCells(),
+                               Port.newCells(), Port.newCells(),
+                               Port.newCells())
+                           + " " + Subgrid.probe(Port.newCells(),
+                               Port.newCells())
+                           + " " + Tablefix.probe(Port.newCells(),
+                               Port.newCells(), Port.newCells())
+                           + " " + Tableauto.probe(Port.newCells(),
+                               Port.newCells(), Port.newCells(),
+                               Port.newCells(), Port.newCells())
+                           + " " + Tableborder.probe(Port.newCells())
+                           + " " + Fragmentainer.probe(
+                               Port.newCells(), Port.newCells())
+                           + " " + Tablepage.probe(Port.newCells(),
+                               Port.newCells())
+                           + " " + Multicol.probe(Port.newCells(),
+                               Port.newCells())
+                           + " " + Pagecol.probe(Port.newCells(),
+                               Port.newCells(), Port.newCells(),
+                               Port.newCells())
+                           + " " + Earlybreak.probe(Port.newCells(),
+                               Port.newCells())
+                           + " " + Breakprop.probe(Port.newCells(),
+                               Port.newCells(), Port.newCells())
+                           + " " + Linefrag.probe(Port.newCells())
+                           + " " + Cjknum.probe(Port.newCells(),
+                               Port.newCells())
+                           + " " + Ethiopic.probe(Port.newCells())
+                           + " " + Automin.probe()
+                           + " " + Flexcross.probe(Port.newCells())
+                           + " " + Flexmain.probe(Port.newCells())
+                           + " " + Gridline.probe(Port.newCells(), Port.newCells())
+                           + " " + Gridgap.probe(Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells())
+                           + " " + Subline.probe(Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells())
+                           + " " + Pagefloat.probe(Port.newCells(), Port.newCells(), Port.newCells())
+                           + " " + Paint.probe(Port.newCells(), Port.newCells())
+                           + " " + Inflate.probe(Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells())
+                           + " " + Raster.probe(Port.newCells(), Port.newCells(), Port.newCells())
+                           + " " + Displaylist.probe(Port.newCells(), Port.newCells(), Port.newCells())
+                           + " " + Dlbuild.probe(Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells())
+                           + " " + Pdfdl.probe(Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells())
+                           + " " + Pdfwrite.probe(Port.newCells(), Port.newCells(), Port.newCells())
+                           + " " + Deflate.probe(Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells())
+                           + " " + Woff.probe(Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells())
+                           + " " + Counterstyle.probe(Port.newCells(),
+                               Port.newCells(), Port.newCells(),
+                               Port.newCells())
+                           + " " + Pagebox.probe(Port.newCells(),
+                               Port.newCells(), Port.newCells(),
+                               Port.newCells(), Port.newCells())
+                           + " " + Lines.probe(font, Port.newCells(),
+                               Port.newCells(), Port.newCells(),
+                               Port.newCells(), Port.newCells(),
+                               Port.newCells(), Port.newCells(),
+                               Port.newCells(), Port.newCells())
+                           + " " + Normalize.probe(Port.newCells(),
+                               Port.newCells(), Port.newCells())
+                           + " " + Blocklayout.probe(Port.newCells(),
+                               Port.newCells(), Port.newCells(),
+                               Port.newCells(), Port.newCells(),
+                               Port.newCells(), Port.newCells(),
+                               Port.newCells(), Port.newCells(),
+                               Port.newCells(), Port.newCells(),
+                               Port.newCells(),
+                               Port.newCells(), Port.newCells(),
+                               Port.newCells(), Port.newCells())
+                           + " " + Adjoin.probe(Port.newCells(),
+                                                     Port.newCells(),
+                                                     Port.newCells())
+                           + " " + Cspace.probe(Port.newCells())
+                           + " " + Fragment.probe(Port.newCells(),
+                                                       Port.newCells())
+                           + " " + Wm.probe(Port.newCells())
                            + " " + boxtreeProbe()
-                           + " " + nome.Csstokens.probe(nome.Port.newCells(),
+                           + " " + Csstokens.probe(Port.newCells(),
                                  CSS.getBytes(java.nio.charset.StandardCharsets.UTF_8))
                            + " " + selProbe()
                            + " " + colorProbe()
@@ -2686,27 +2691,27 @@ public class Main {
                            + " " + lengthProbe()
                            + " " + mathProbe()
                            + " " + mqProbe()
-                           + " " + nome.Propname.probe(nome.Port.newCells(),
+                           + " " + Propname.probe(Port.newCells(),
                                  "border".getBytes(java.nio.charset.StandardCharsets.UTF_8), 0, 6)
                            + " " + regProbe()
                            + " " + expandProbe()
-                           + " " + nome.Annot.probe(nome.Port.newCells(),
-                                 nome.Port.newCells())
+                           + " " + Annot.probe(Port.newCells(),
+                                 Port.newCells())
                            + " " + baseProbe()
-                           + " " + nome.Cascade.probe(nome.Port.newCells())
+                           + " " + Cascade.probe(Port.newCells())
                            + " " + styleProbe()
                            + " " + layerProbe()
-                           + " " + nome.Computed.probe(nome.Port.newCells(),
-                                 nome.Port.newCells(), nome.Port.newCells(),
-                                 nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Shorthand.probe(1, 3, 2)
+                           + " " + Computed.probe(Port.newCells(),
+                                 Port.newCells(), Port.newCells(),
+                                 Port.newCells(), Port.newCells())
+                           + " " + Shorthand.probe(1, 3, 2)
                            + " " + faceProbe()
                            + " " + urangeProbe()
-                           + " " + nome.Bundle.probe(nome.Port.newCells(),
-                                 nome.Port.newCells())
+                           + " " + Bundle.probe(Port.newCells(),
+                                 Port.newCells())
                            + " " + dispProbe()
                            + " " + custProbe()
-                           + " " + nome.Propname.shapeProbe()
+                           + " " + Propname.shapeProbe()
                            + " " + absProbe()
                            + " " + walkProbe()
                            + " " + slotProbe()
@@ -2715,49 +2720,49 @@ public class Main {
                            + " " + supportsProbe()
                            + " " + urlProbe()
                            + " " + dataProbe()
-                           + " " + nome.Rasterdl.rdlProbe()
-                           + " " + nome.Cms.probe(java.nio.file.Files.readAllBytes(java.nio.file.Path.of(a[3], "cmyk-lut8.icc")))
-                           + " " + nome.Cms.probe(java.nio.file.Files.readAllBytes(java.nio.file.Path.of(a[3], "cmyk-lut16.icc")))
-                           + " " + nome.Cms.probe(java.nio.file.Files.readAllBytes(java.nio.file.Path.of(a[3], "cmyk-mab.icc")))
-                           + " " + nome.Cms.probe(java.nio.file.Files.readAllBytes(java.nio.file.Path.of(a[3], "cmyk-xyz16.icc")))
-                           + " " + nome.Cms.probeInput(java.nio.file.Files.readAllBytes(java.nio.file.Path.of(a[3], "rgb-para.icc")))
-                           + " " + nome.Cms.probeInput(java.nio.file.Files.readAllBytes(java.nio.file.Path.of(a[3], "rgb-curv.icc")))
-                           + " " + nome.Cms.probeInput(java.nio.file.Files.readAllBytes(java.nio.file.Path.of(a[3], "cmyk-input.icc")))
-                           + " " + nome.Cms.probeInput(java.nio.file.Files.readAllBytes(java.nio.file.Path.of(a[3], "cmyk-mab.icc")))
-                           + " " + nome.Cms.probe(java.nio.file.Files.readAllBytes(java.nio.file.Path.of(a[3], "cmyk-toe.icc")))
-                           + " " + nome.Cms.probeInput(java.nio.file.Files.readAllBytes(java.nio.file.Path.of(a[3], "cmyk-toe.icc"))));
+                           + " " + Rasterdl.rdlProbe()
+                           + " " + Cms.probe(java.nio.file.Files.readAllBytes(java.nio.file.Path.of(a[3], "cmyk-lut8.icc")))
+                           + " " + Cms.probe(java.nio.file.Files.readAllBytes(java.nio.file.Path.of(a[3], "cmyk-lut16.icc")))
+                           + " " + Cms.probe(java.nio.file.Files.readAllBytes(java.nio.file.Path.of(a[3], "cmyk-mab.icc")))
+                           + " " + Cms.probe(java.nio.file.Files.readAllBytes(java.nio.file.Path.of(a[3], "cmyk-xyz16.icc")))
+                           + " " + Cms.probeInput(java.nio.file.Files.readAllBytes(java.nio.file.Path.of(a[3], "rgb-para.icc")))
+                           + " " + Cms.probeInput(java.nio.file.Files.readAllBytes(java.nio.file.Path.of(a[3], "rgb-curv.icc")))
+                           + " " + Cms.probeInput(java.nio.file.Files.readAllBytes(java.nio.file.Path.of(a[3], "cmyk-input.icc")))
+                           + " " + Cms.probeInput(java.nio.file.Files.readAllBytes(java.nio.file.Path.of(a[3], "cmyk-mab.icc")))
+                           + " " + Cms.probe(java.nio.file.Files.readAllBytes(java.nio.file.Path.of(a[3], "cmyk-toe.icc")))
+                           + " " + Cms.probeInput(java.nio.file.Files.readAllBytes(java.nio.file.Path.of(a[3], "cmyk-toe.icc"))));
         StringBuilder sink = new StringBuilder();
-        nome.Ir.emitLayout(sink, 100);
+        Ir.emitLayout(sink, 100);
         System.out.println(sink.toString().stripTrailing());
         StringBuilder ts = new StringBuilder();
-        nome.Tracks.emitTracks(ts, 600);
+        Tracks.emitTracks(ts, 600);
         System.out.println(ts.toString().stripTrailing());
-        nome.Port.Cells tkc = nome.Port.newCells();
-        nome.Tokens.tokenize(tkc, "<!DOCTYPE html><title>a&amp;b</title><style>p<q</style><p id=z>c<!--d--></p>"
+        Port.Cells tkc = Port.newCells();
+        Tokens.tokenize(tkc, "<!DOCTYPE html><title>a&amp;b</title><style>p<q</style><p id=z>c<!--d--></p>"
                                  .getBytes(java.nio.charset.StandardCharsets.UTF_8));
         StringBuilder tk = new StringBuilder();
-        nome.Cells.dump(tk, tkc);
+        com._3sln.nome.Cells.dump(tk, tkc);
         System.out.println(tk.toString().stripTrailing());
         StringBuilder sh = new StringBuilder();
         byte[] sb2 = SHEET.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        nome.Port.Cells st2 = nome.Port.newCells();
-        nome.Csstokens.cssTokenize(st2, sb2);
-        nome.Port.Cells rules = nome.Port.newCells();
-        nome.Port.Cells dcls = nome.Port.newCells();
-        nome.Port.Cells sels = nome.Port.newCells();
-        nome.Sheet.build(rules, dcls, sels, nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(), sb2, st2);
-        nome.Values.checkSheet(nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), rules, dcls, sb2, st2);
-        nome.Sheet.dump(sh, rules, dcls, sels);
+        Port.Cells st2 = Port.newCells();
+        Csstokens.cssTokenize(st2, sb2);
+        Port.Cells rules = Port.newCells();
+        Port.Cells dcls = Port.newCells();
+        Port.Cells sels = Port.newCells();
+        Sheet.build(rules, dcls, sels, Port.newCells(),
+            Port.newCells(), Port.newCells(), sb2, st2);
+        Values.checkSheet(Port.newCells(), Port.newCells(),
+            Port.newCells(), Port.newCells(), Port.newCells(),
+            Port.newCells(), Port.newCells(), Port.newCells(),
+            Port.newCells(), rules, dcls, sb2, st2);
+        Sheet.dump(sh, rules, dcls, sels);
         System.out.println(sh.toString().stripTrailing());
     }
 }
 MAIN
   if out=$(cd "$work/java" && "$JDK/bin/javac" -encoding UTF-8 -d . nome/Flat.java nome/Slots.java nome/Supports.java nome/Grammar.java nome/Values.java nome/Props.java nome/Propname.java nome/Media.java nome/Mediafeatures.java nome/Cssparse.java nome/Sheet.java nome/Cssvalues.java nome/Colornames.java nome/Annot.java nome/Cascade.java nome/Layers.java nome/Computed.java nome/Shorthand.java nome/Custom.java nome/Conds.java nome/Docurl.java nome/Metrics.java nome/Fontbytes.java nome/Fontadmit.java nome/Systemfontmeta.java nome/Systemfontdata.java nome/Fontctx.java nome/Fontface.java nome/Urange.java nome/Bundle.java nome/Display.java nome/Boxtree.java nome/Expand.java nome/Registry.java nome/Selectors.java nome/Csstokens.java nome/Tags.java nome/Tree.java nome/Dom.java nome/Cells.java nome/Entities.java nome/Hello.java nome/Pagespike.java nome/Fixpoint.java nome/Bytes.java nome/Limits.java nome/Cmap.java nome/Idna.java nome/Idnatable.java nome/Punycode.java nome/Url.java nome/Base64.java nome/Mime.java nome/Dataurl.java nome/Gsub.java nome/Gpos.java nome/Ir.java nome/Tracks.java nome/Splitmix.java nome/Stamp.java nome/Tokens.java nome/Port.java nome/Executor.java Main.java 2>&1 \
-             && "$nome_cap" 3600 "$JDK/bin/java" Main "$font" "$jpg" "$pic" "$icc" 2>&1); then
+             && "$nome_cap" 3600 "$JDK/bin/java" com._3sln.nome.Main "$font" "$jpg" "$pic" "$icc" 2>&1); then
     report "java   " "$out"
   else
     refused java "$out"
@@ -2780,217 +2785,217 @@ const string SheetSrc = "@import url(a.css);#x .y, a > b{color:red;margin:0 !imp
 byte[] font = System.IO.File.ReadAllBytes(args[0]);
 byte[] jpg = System.IO.File.ReadAllBytes(args[1]);
 byte[] pic = System.IO.File.ReadAllBytes(args[2]);
-System.Console.WriteLine(nome.Hello.Gcd(12, 18) + " " + nome.Hello.Gcd(42, 63)
-                         + " " + nome.Hello.LabelBytes()
-                         + " " + nome.Pagespike.Paginate(100)
-                         + " " + nome.Fixpoint.Settle(100)
-                         + " " + nome.Bytes.Probe(new byte[] {
+System.Console.WriteLine(Nome.Hello.Gcd(12, 18) + " " + Nome.Hello.Gcd(42, 63)
+                         + " " + Nome.Hello.LabelBytes()
+                         + " " + Nome.Pagespike.Paginate(100)
+                         + " " + Nome.Fixpoint.Settle(100)
+                         + " " + Nome.Bytes.Probe(new byte[] {
                                0x00, 0x01, 0x80, 0xFF, 0x12, 0x34, 0xFF, 0xFE })
-                         + " " + nome.Cmap.Probe(font)
-                         + " " + nome.Shape.Probe(font, nome.Port.NewCells(),
-                             nome.Port.NewCells(), nome.Port.NewCells(),
-                             nome.Port.NewCells(), nome.Port.NewCells(),
-                             nome.Port.NewCells())
-                         + " " + nome.Metrics.Probe(font)
-                         + " " + nome.Pagesel.Probe(System.Text.Encoding.UTF8.GetBytes("LandscapeTable:first, :blank:left, auto, :right"), nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Pagectx.Probe(System.Text.Encoding.UTF8.GetBytes("LandscapeTable:first, :blank:left, auto, :right"), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Namedpage.Probe(System.Text.Encoding.UTF8.GetBytes("LandscapeTable:first, :blank:left, auto, :right"), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Pagesize.Probe(System.Text.Encoding.UTF8.GetBytes("LandscapeTable:first, :blank:left, auto, :right"), nome.Port.NewCells())
-                         + " " + nome.Positioned.Probe(nome.Port.NewCells())
-                         + " " + nome.Surface.Probe(nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Blend.Probe()
-                         + " " + nome.Jpeg.Probe(jpg)
-                         + " " + nome.Icc.Probe(nome.Port.NewCells())
-                         + " " + nome.Cmyk.Probe()
-                         + " " + nome.Pdfxcheck.Probe()
-                         + " " + nome.Background.Probe(nome.Port.NewCells())
-                         + " " + nome.Objectfit.Probe(nome.Port.NewCells())
-                         + " " + nome.Radius.Probe(nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Shadow.Probe(nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Trig.Probe()
-                         + " " + nome.Gradient.Probe(nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Border.Probe(nome.Port.NewCells())
-                         + " " + nome.Blur.Probe(nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Pow.Probe()
-                         + " " + nome.Convert.Probe()
-                         + " " + nome.Mix.Probe(nome.Port.NewCells())
-                         + " " + nome.Transform.Probe(nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Clip.Probe(nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Filter.Probe(nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Link.Probe(nome.Port.NewCells(), nome.Port.NewCells(),
-                                                 nome.Port.NewCells())
-                         + " " + nome.Bookmark.Probe(nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Roles.Probe()
-                         + " " + nome.Mathfn.Probe(nome.Port.NewCells())
-                         + " " + nome.Pngread.Probe(pic, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Pdfimage.Probe(nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Pdffont.Probe(font, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Fontsubset.Probe(font, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Png.Probe(nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Glyphpath.Probe(font, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Cff.Probe(font, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Cffsubset.Probe(font, nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Gif.Probe(font, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Jp2.Probe(font)
-                         + " " + nome.Running.Probe(nome.Port.NewCells())
-                         + " " + nome.Wspace.Probe(nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Stringset.Probe(nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Firstletter.Probe(nome.Port.NewCells())
-                         + " " + nome.Xref.Probe(nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Leader.Probe(nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Contentlist.Probe(nome.Port.NewCells())
-                         + " " + nome.Marker.Probe()
-                         + " " + nome.Mask.Probe()
-                         + " " + nome.Exclusion.Probe(nome.Port.NewCells(),
-                                                      nome.Port.NewCells(),
-                                                      nome.Port.NewCells())
-                         + " " + nome.Dest.Probe(nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Pdfpage.Probe(nome.Port.NewCells())
-                         + " " + nome.Quotes.Probe(nome.Port.NewCells())
-                         + " " + nome.Impose.Probe(nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Footnote.Probe(nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Conform.Probe(nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Extension.Probe(nome.Port.NewCells())
-                         + " " + nome.Settings.Probe()
-                         + " " + nome.Para.Probe(nome.Port.NewCells(),
-                             nome.Port.NewCells(), nome.Port.NewCells(),
-                             nome.Port.NewCells(), nome.Port.NewCells(),
-                             nome.Port.NewCells())
-                         + " " + nome.Intrinsic.Probe(nome.Port.NewCells(),
-                             nome.Port.NewCells(), nome.Port.NewCells(),
-                             nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Round.Probe(nome.Port.NewCells(),
-                             nome.Port.NewCells(), nome.Port.NewCells(),
-                             nome.Port.NewCells(), nome.Port.NewCells(),
-                             nome.Port.NewCells(), nome.Port.NewCells(),
-                             nome.Port.NewCells(), nome.Port.NewCells(),
-                             nome.Port.NewCells(), nome.Port.NewCells(),
-                             nome.Port.NewCells(), nome.Port.NewCells(),
-                             nome.Port.NewCells())
-                         + " " + nome.Outline.Probe(font, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells())
+                         + " " + Nome.Cmap.Probe(font)
+                         + " " + Nome.Shape.Probe(font, Nome.Port.NewCells(),
+                             Nome.Port.NewCells(), Nome.Port.NewCells(),
+                             Nome.Port.NewCells(), Nome.Port.NewCells(),
+                             Nome.Port.NewCells())
+                         + " " + Nome.Metrics.Probe(font)
+                         + " " + Nome.Pagesel.Probe(System.Text.Encoding.UTF8.GetBytes("LandscapeTable:first, :blank:left, auto, :right"), Nome.Port.NewCells(), Nome.Port.NewCells())
+                         + " " + Nome.Pagectx.Probe(System.Text.Encoding.UTF8.GetBytes("LandscapeTable:first, :blank:left, auto, :right"), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells())
+                         + " " + Nome.Namedpage.Probe(System.Text.Encoding.UTF8.GetBytes("LandscapeTable:first, :blank:left, auto, :right"), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells())
+                         + " " + Nome.Pagesize.Probe(System.Text.Encoding.UTF8.GetBytes("LandscapeTable:first, :blank:left, auto, :right"), Nome.Port.NewCells())
+                         + " " + Nome.Positioned.Probe(Nome.Port.NewCells())
+                         + " " + Nome.Surface.Probe(Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells())
+                         + " " + Nome.Blend.Probe()
+                         + " " + Nome.Jpeg.Probe(jpg)
+                         + " " + Nome.Icc.Probe(Nome.Port.NewCells())
+                         + " " + Nome.Cmyk.Probe()
+                         + " " + Nome.Pdfxcheck.Probe()
+                         + " " + Nome.Background.Probe(Nome.Port.NewCells())
+                         + " " + Nome.Objectfit.Probe(Nome.Port.NewCells())
+                         + " " + Nome.Radius.Probe(Nome.Port.NewCells(), Nome.Port.NewCells())
+                         + " " + Nome.Shadow.Probe(Nome.Port.NewCells(), Nome.Port.NewCells())
+                         + " " + Nome.Trig.Probe()
+                         + " " + Nome.Gradient.Probe(Nome.Port.NewCells(), Nome.Port.NewCells())
+                         + " " + Nome.Border.Probe(Nome.Port.NewCells())
+                         + " " + Nome.Blur.Probe(Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells())
+                         + " " + Nome.Pow.Probe()
+                         + " " + Nome.Convert.Probe()
+                         + " " + Nome.Mix.Probe(Nome.Port.NewCells())
+                         + " " + Nome.Transform.Probe(Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells())
+                         + " " + Nome.Clip.Probe(Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells())
+                         + " " + Nome.Filter.Probe(Nome.Port.NewCells(), Nome.Port.NewCells())
+                         + " " + Nome.Link.Probe(Nome.Port.NewCells(), Nome.Port.NewCells(),
+                                                 Nome.Port.NewCells())
+                         + " " + Nome.Bookmark.Probe(Nome.Port.NewCells(), Nome.Port.NewCells())
+                         + " " + Nome.Roles.Probe()
+                         + " " + Nome.Mathfn.Probe(Nome.Port.NewCells())
+                         + " " + Nome.Pngread.Probe(pic, Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells())
+                         + " " + Nome.Pdfimage.Probe(Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells())
+                         + " " + Nome.Pdffont.Probe(font, Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells())
+                         + " " + Nome.Fontsubset.Probe(font, Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells())
+                         + " " + Nome.Png.Probe(Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells())
+                         + " " + Nome.Glyphpath.Probe(font, Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells())
+                         + " " + Nome.Cff.Probe(font, Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells())
+                         + " " + Nome.Cffsubset.Probe(font, Nome.Port.NewCells(), Nome.Port.NewCells())
+                         + " " + Nome.Gif.Probe(font, Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells())
+                         + " " + Nome.Jp2.Probe(font)
+                         + " " + Nome.Running.Probe(Nome.Port.NewCells())
+                         + " " + Nome.Wspace.Probe(Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells())
+                         + " " + Nome.Stringset.Probe(Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells())
+                         + " " + Nome.Firstletter.Probe(Nome.Port.NewCells())
+                         + " " + Nome.Xref.Probe(Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells())
+                         + " " + Nome.Leader.Probe(Nome.Port.NewCells(), Nome.Port.NewCells())
+                         + " " + Nome.Contentlist.Probe(Nome.Port.NewCells())
+                         + " " + Nome.Marker.Probe()
+                         + " " + Nome.Mask.Probe()
+                         + " " + Nome.Exclusion.Probe(Nome.Port.NewCells(),
+                                                      Nome.Port.NewCells(),
+                                                      Nome.Port.NewCells())
+                         + " " + Nome.Dest.Probe(Nome.Port.NewCells(), Nome.Port.NewCells())
+                         + " " + Nome.Pdfpage.Probe(Nome.Port.NewCells())
+                         + " " + Nome.Quotes.Probe(Nome.Port.NewCells())
+                         + " " + Nome.Impose.Probe(Nome.Port.NewCells(), Nome.Port.NewCells())
+                         + " " + Nome.Footnote.Probe(Nome.Port.NewCells(), Nome.Port.NewCells())
+                         + " " + Nome.Conform.Probe(Nome.Port.NewCells(), Nome.Port.NewCells())
+                         + " " + Nome.Extension.Probe(Nome.Port.NewCells())
+                         + " " + Nome.Settings.Probe()
+                         + " " + Nome.Para.Probe(Nome.Port.NewCells(),
+                             Nome.Port.NewCells(), Nome.Port.NewCells(),
+                             Nome.Port.NewCells(), Nome.Port.NewCells(),
+                             Nome.Port.NewCells())
+                         + " " + Nome.Intrinsic.Probe(Nome.Port.NewCells(),
+                             Nome.Port.NewCells(), Nome.Port.NewCells(),
+                             Nome.Port.NewCells(), Nome.Port.NewCells())
+                         + " " + Nome.Round.Probe(Nome.Port.NewCells(),
+                             Nome.Port.NewCells(), Nome.Port.NewCells(),
+                             Nome.Port.NewCells(), Nome.Port.NewCells(),
+                             Nome.Port.NewCells(), Nome.Port.NewCells(),
+                             Nome.Port.NewCells(), Nome.Port.NewCells(),
+                             Nome.Port.NewCells(), Nome.Port.NewCells(),
+                             Nome.Port.NewCells(), Nome.Port.NewCells(),
+                             Nome.Port.NewCells())
+                         + " " + Nome.Outline.Probe(font, Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells())
                          + " " + FontProbe(font)
-                         + " " + nome.Gsub.LigatureFor(font, 0x646C6967, 0x05D0, 0x05DC)
-                         + " " + nome.Gpos.Kern(font,
-                               nome.Cmap.TableOf(font, 0x47504F53), 0x6B65726E,
-                               nome.Cmap.GlyphFor(font, 65),
-                               nome.Cmap.GlyphFor(font, 86))
-                         + " " + nome.Port.ResourceGet("test:hello").Length
-                         + " " + nome.Stamp.StampChecksum(12345L)
-                         + " " + nome.Cells.Probe(nome.Port.NewCells())
-                         + " " + nome.Dom.Probe(nome.Port.NewCells(),
-                                     nome.Port.NewCells(), nome.Port.NewCells(),
+                         + " " + Nome.Gsub.LigatureFor(font, 0x646C6967, 0x05D0, 0x05DC)
+                         + " " + Nome.Gpos.Kern(font,
+                               Nome.Cmap.TableOf(font, 0x47504F53), 0x6B65726E,
+                               Nome.Cmap.GlyphFor(font, 65),
+                               Nome.Cmap.GlyphFor(font, 86))
+                         + " " + Nome.Port.ResourceGet("test:hello").Length
+                         + " " + Nome.Stamp.StampChecksum(12345L)
+                         + " " + Nome.Cells.Probe(Nome.Port.NewCells())
+                         + " " + Nome.Dom.Probe(Nome.Port.NewCells(),
+                                     Nome.Port.NewCells(), Nome.Port.NewCells(),
                                      System.Text.Encoding.UTF8.GetBytes(
                                          "A\u00dc\u2192\U0001D11EZ"))
                          + " " + TreeProbe()
-                         + " " + nome.Lu.Probe()
-                         + " " + nome.Geom.Probe()
-                         + " " + nome.Ortho.Probe()
-                         + " " + nome.Strut.Probe(nome.Port.NewCells())
-                         + " " + nome.Logical.Probe()
-                         + " " + nome.Sizing.Probe()
-                         + " " + nome.Graphemes.Probe(nome.Port.NewCells())
-                         + " " + nome.Words.Probe(nome.Port.NewCells())
-                         + " " + nome.Bidi.Probe(nome.Port.NewCells(),
-                             nome.Port.NewCells(), nome.Port.NewCells(),
-                             nome.Port.NewCells(), nome.Port.NewCells(),
-                             nome.Port.NewCells(), nome.Port.NewCells(),
-                             nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Script.Probe(nome.Port.NewCells(),
-                             nome.Port.NewCells(), nome.Port.NewCells(),
-                             nome.Port.NewCells(), nome.Port.NewCells(),
-                             nome.Port.NewCells(), nome.Port.NewCells(),
-                             nome.Port.NewCells(), nome.Port.NewCells(),
-                             nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Linebreak.Probe(nome.Port.NewCells())
-                         + " " + nome.Linebox.Probe(nome.Port.NewCells())
-                         + " " + nome.Hyphen.Probe(nome.Port.NewCells(),
-                             nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Floats.Probe(nome.Port.NewCells())
-                         + " " + nome.Breaks.Probe()
-                         + " " + nome.Counters.Probe(nome.Port.NewCells(),
-                             nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Settle.Probe(nome.Port.NewCells(),
-                             nome.Port.NewCells())
-                         + " " + nome.Flexline.Probe(nome.Port.NewCells(),
-                             nome.Port.NewCells(), nome.Port.NewCells(),
-                             nome.Port.NewCells())
-                         + " " + nome.Gridplace.Probe(nome.Port.NewCells(),
-                             nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Gridtrack.Probe(nome.Port.NewCells(),
-                             nome.Port.NewCells(), nome.Port.NewCells(),
-                             nome.Port.NewCells())
-                         + " " + nome.Subgrid.Probe(nome.Port.NewCells(),
-                             nome.Port.NewCells())
-                         + " " + nome.Tablefix.Probe(nome.Port.NewCells(),
-                             nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Tableauto.Probe(nome.Port.NewCells(),
-                             nome.Port.NewCells(), nome.Port.NewCells(),
-                             nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Tableborder.Probe(nome.Port.NewCells())
-                         + " " + nome.Fragmentainer.Probe(
-                             nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Tablepage.Probe(nome.Port.NewCells(),
-                             nome.Port.NewCells())
-                         + " " + nome.Multicol.Probe(nome.Port.NewCells(),
-                             nome.Port.NewCells())
-                         + " " + nome.Pagecol.Probe(nome.Port.NewCells(),
-                             nome.Port.NewCells(), nome.Port.NewCells(),
-                             nome.Port.NewCells())
-                         + " " + nome.Earlybreak.Probe(nome.Port.NewCells(),
-                             nome.Port.NewCells())
-                         + " " + nome.Breakprop.Probe(nome.Port.NewCells(),
-                             nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Linefrag.Probe(nome.Port.NewCells())
-                         + " " + nome.Cjknum.Probe(nome.Port.NewCells(),
-                             nome.Port.NewCells())
-                         + " " + nome.Ethiopic.Probe(nome.Port.NewCells())
-                         + " " + nome.Automin.Probe()
-                         + " " + nome.Flexcross.Probe(nome.Port.NewCells())
-                         + " " + nome.Flexmain.Probe(nome.Port.NewCells())
-                         + " " + nome.Gridline.Probe(nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Gridgap.Probe(nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Subline.Probe(nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Pagefloat.Probe(nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Paint.Probe(nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Inflate.Probe(nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Raster.Probe(nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Displaylist.Probe(nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Dlbuild.Probe(nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Pdfdl.Probe(nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Pdfwrite.Probe(nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Deflate.Probe(nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Woff.Probe(nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Counterstyle.Probe(nome.Port.NewCells(),
-                             nome.Port.NewCells(), nome.Port.NewCells(),
-                             nome.Port.NewCells())
-                         + " " + nome.Pagebox.Probe(nome.Port.NewCells(),
-                             nome.Port.NewCells(), nome.Port.NewCells(),
-                             nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Lines.Probe(font, nome.Port.NewCells(),
-                             nome.Port.NewCells(), nome.Port.NewCells(),
-                             nome.Port.NewCells(), nome.Port.NewCells(),
-                             nome.Port.NewCells(), nome.Port.NewCells(),
-                             nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Normalize.Probe(nome.Port.NewCells(),
-                             nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Blocklayout.Probe(nome.Port.NewCells(),
-                             nome.Port.NewCells(), nome.Port.NewCells(),
-                             nome.Port.NewCells(), nome.Port.NewCells(),
-                             nome.Port.NewCells(), nome.Port.NewCells(),
-                             nome.Port.NewCells(), nome.Port.NewCells(),
-                             nome.Port.NewCells(), nome.Port.NewCells(),
-                             nome.Port.NewCells(),
-                             nome.Port.NewCells(), nome.Port.NewCells(),
-                             nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Adjoin.Probe(nome.Port.NewCells(),
-                                                   nome.Port.NewCells(),
-                                                   nome.Port.NewCells())
-                         + " " + nome.Cspace.Probe(nome.Port.NewCells())
-                         + " " + nome.Fragment.Probe(nome.Port.NewCells(),
-                                                     nome.Port.NewCells())
-                         + " " + nome.Wm.Probe(nome.Port.NewCells())
+                         + " " + Nome.Lu.Probe()
+                         + " " + Nome.Geom.Probe()
+                         + " " + Nome.Ortho.Probe()
+                         + " " + Nome.Strut.Probe(Nome.Port.NewCells())
+                         + " " + Nome.Logical.Probe()
+                         + " " + Nome.Sizing.Probe()
+                         + " " + Nome.Graphemes.Probe(Nome.Port.NewCells())
+                         + " " + Nome.Words.Probe(Nome.Port.NewCells())
+                         + " " + Nome.Bidi.Probe(Nome.Port.NewCells(),
+                             Nome.Port.NewCells(), Nome.Port.NewCells(),
+                             Nome.Port.NewCells(), Nome.Port.NewCells(),
+                             Nome.Port.NewCells(), Nome.Port.NewCells(),
+                             Nome.Port.NewCells(), Nome.Port.NewCells())
+                         + " " + Nome.Script.Probe(Nome.Port.NewCells(),
+                             Nome.Port.NewCells(), Nome.Port.NewCells(),
+                             Nome.Port.NewCells(), Nome.Port.NewCells(),
+                             Nome.Port.NewCells(), Nome.Port.NewCells(),
+                             Nome.Port.NewCells(), Nome.Port.NewCells(),
+                             Nome.Port.NewCells(), Nome.Port.NewCells())
+                         + " " + Nome.Linebreak.Probe(Nome.Port.NewCells())
+                         + " " + Nome.Linebox.Probe(Nome.Port.NewCells())
+                         + " " + Nome.Hyphen.Probe(Nome.Port.NewCells(),
+                             Nome.Port.NewCells(), Nome.Port.NewCells())
+                         + " " + Nome.Floats.Probe(Nome.Port.NewCells())
+                         + " " + Nome.Breaks.Probe()
+                         + " " + Nome.Counters.Probe(Nome.Port.NewCells(),
+                             Nome.Port.NewCells(), Nome.Port.NewCells())
+                         + " " + Nome.Settle.Probe(Nome.Port.NewCells(),
+                             Nome.Port.NewCells())
+                         + " " + Nome.Flexline.Probe(Nome.Port.NewCells(),
+                             Nome.Port.NewCells(), Nome.Port.NewCells(),
+                             Nome.Port.NewCells())
+                         + " " + Nome.Gridplace.Probe(Nome.Port.NewCells(),
+                             Nome.Port.NewCells(), Nome.Port.NewCells())
+                         + " " + Nome.Gridtrack.Probe(Nome.Port.NewCells(),
+                             Nome.Port.NewCells(), Nome.Port.NewCells(),
+                             Nome.Port.NewCells())
+                         + " " + Nome.Subgrid.Probe(Nome.Port.NewCells(),
+                             Nome.Port.NewCells())
+                         + " " + Nome.Tablefix.Probe(Nome.Port.NewCells(),
+                             Nome.Port.NewCells(), Nome.Port.NewCells())
+                         + " " + Nome.Tableauto.Probe(Nome.Port.NewCells(),
+                             Nome.Port.NewCells(), Nome.Port.NewCells(),
+                             Nome.Port.NewCells(), Nome.Port.NewCells())
+                         + " " + Nome.Tableborder.Probe(Nome.Port.NewCells())
+                         + " " + Nome.Fragmentainer.Probe(
+                             Nome.Port.NewCells(), Nome.Port.NewCells())
+                         + " " + Nome.Tablepage.Probe(Nome.Port.NewCells(),
+                             Nome.Port.NewCells())
+                         + " " + Nome.Multicol.Probe(Nome.Port.NewCells(),
+                             Nome.Port.NewCells())
+                         + " " + Nome.Pagecol.Probe(Nome.Port.NewCells(),
+                             Nome.Port.NewCells(), Nome.Port.NewCells(),
+                             Nome.Port.NewCells())
+                         + " " + Nome.Earlybreak.Probe(Nome.Port.NewCells(),
+                             Nome.Port.NewCells())
+                         + " " + Nome.Breakprop.Probe(Nome.Port.NewCells(),
+                             Nome.Port.NewCells(), Nome.Port.NewCells())
+                         + " " + Nome.Linefrag.Probe(Nome.Port.NewCells())
+                         + " " + Nome.Cjknum.Probe(Nome.Port.NewCells(),
+                             Nome.Port.NewCells())
+                         + " " + Nome.Ethiopic.Probe(Nome.Port.NewCells())
+                         + " " + Nome.Automin.Probe()
+                         + " " + Nome.Flexcross.Probe(Nome.Port.NewCells())
+                         + " " + Nome.Flexmain.Probe(Nome.Port.NewCells())
+                         + " " + Nome.Gridline.Probe(Nome.Port.NewCells(), Nome.Port.NewCells())
+                         + " " + Nome.Gridgap.Probe(Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells())
+                         + " " + Nome.Subline.Probe(Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells())
+                         + " " + Nome.Pagefloat.Probe(Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells())
+                         + " " + Nome.Paint.Probe(Nome.Port.NewCells(), Nome.Port.NewCells())
+                         + " " + Nome.Inflate.Probe(Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells())
+                         + " " + Nome.Raster.Probe(Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells())
+                         + " " + Nome.Displaylist.Probe(Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells())
+                         + " " + Nome.Dlbuild.Probe(Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells())
+                         + " " + Nome.Pdfdl.Probe(Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells())
+                         + " " + Nome.Pdfwrite.Probe(Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells())
+                         + " " + Nome.Deflate.Probe(Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells())
+                         + " " + Nome.Woff.Probe(Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells())
+                         + " " + Nome.Counterstyle.Probe(Nome.Port.NewCells(),
+                             Nome.Port.NewCells(), Nome.Port.NewCells(),
+                             Nome.Port.NewCells())
+                         + " " + Nome.Pagebox.Probe(Nome.Port.NewCells(),
+                             Nome.Port.NewCells(), Nome.Port.NewCells(),
+                             Nome.Port.NewCells(), Nome.Port.NewCells())
+                         + " " + Nome.Lines.Probe(font, Nome.Port.NewCells(),
+                             Nome.Port.NewCells(), Nome.Port.NewCells(),
+                             Nome.Port.NewCells(), Nome.Port.NewCells(),
+                             Nome.Port.NewCells(), Nome.Port.NewCells(),
+                             Nome.Port.NewCells(), Nome.Port.NewCells())
+                         + " " + Nome.Normalize.Probe(Nome.Port.NewCells(),
+                             Nome.Port.NewCells(), Nome.Port.NewCells())
+                         + " " + Nome.Blocklayout.Probe(Nome.Port.NewCells(),
+                             Nome.Port.NewCells(), Nome.Port.NewCells(),
+                             Nome.Port.NewCells(), Nome.Port.NewCells(),
+                             Nome.Port.NewCells(), Nome.Port.NewCells(),
+                             Nome.Port.NewCells(), Nome.Port.NewCells(),
+                             Nome.Port.NewCells(), Nome.Port.NewCells(),
+                             Nome.Port.NewCells(),
+                             Nome.Port.NewCells(), Nome.Port.NewCells(),
+                             Nome.Port.NewCells(), Nome.Port.NewCells())
+                         + " " + Nome.Adjoin.Probe(Nome.Port.NewCells(),
+                                                   Nome.Port.NewCells(),
+                                                   Nome.Port.NewCells())
+                         + " " + Nome.Cspace.Probe(Nome.Port.NewCells())
+                         + " " + Nome.Fragment.Probe(Nome.Port.NewCells(),
+                                                     Nome.Port.NewCells())
+                         + " " + Nome.Wm.Probe(Nome.Port.NewCells())
                          + " " + BoxtreeProbe()
-                         + " " + nome.Csstokens.Probe(nome.Port.NewCells(),
+                         + " " + Nome.Csstokens.Probe(Nome.Port.NewCells(),
                                System.Text.Encoding.UTF8.GetBytes(
                                    "a.b#c{--x:1e5 10px 50% url(u) \"s\" @m /*c*/ !}"))
                          + " " + SelProbe()
@@ -3000,27 +3005,27 @@ System.Console.WriteLine(nome.Hello.Gcd(12, 18) + " " + nome.Hello.Gcd(42, 63)
                          + " " + LengthProbe()
                          + " " + MathProbe()
                          + " " + MqProbe()
-                         + " " + nome.Propname.Probe(nome.Port.NewCells(),
+                         + " " + Nome.Propname.Probe(Nome.Port.NewCells(),
                                System.Text.Encoding.UTF8.GetBytes("border"), 0, 6)
                          + " " + RegProbe()
                          + " " + ExpandProbe()
-                         + " " + nome.Annot.Probe(nome.Port.NewCells(),
-                               nome.Port.NewCells())
+                         + " " + Nome.Annot.Probe(Nome.Port.NewCells(),
+                               Nome.Port.NewCells())
                          + " " + BaseProbe()
-                         + " " + nome.Cascade.Probe(nome.Port.NewCells())
+                         + " " + Nome.Cascade.Probe(Nome.Port.NewCells())
                          + " " + StyleProbe()
                          + " " + LayerProbe()
-                         + " " + nome.Computed.Probe(nome.Port.NewCells(),
-                               nome.Port.NewCells(), nome.Port.NewCells(),
-                               nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Shorthand.Probe(1, 3, 2)
+                         + " " + Nome.Computed.Probe(Nome.Port.NewCells(),
+                               Nome.Port.NewCells(), Nome.Port.NewCells(),
+                               Nome.Port.NewCells(), Nome.Port.NewCells())
+                         + " " + Nome.Shorthand.Probe(1, 3, 2)
                          + " " + FaceProbe()
                          + " " + UrangeProbe()
-                         + " " + nome.Bundle.Probe(nome.Port.NewCells(),
-                               nome.Port.NewCells())
+                         + " " + Nome.Bundle.Probe(Nome.Port.NewCells(),
+                               Nome.Port.NewCells())
                          + " " + DispProbe()
                          + " " + CustProbe()
-                         + " " + nome.Propname.ShapeProbe()
+                         + " " + Nome.Propname.ShapeProbe()
                          + " " + AbsProbe()
                          + " " + WalkProbe()
                          + " " + SlotProbe()
@@ -3029,67 +3034,67 @@ System.Console.WriteLine(nome.Hello.Gcd(12, 18) + " " + nome.Hello.Gcd(42, 63)
                          + " " + SupportsProbe()
                          + " " + UrlProbe()
                          + " " + DataProbe()
-                         + " " + nome.Rasterdl.RdlProbe()
-                         + " " + nome.Cms.Probe(System.IO.File.ReadAllBytes(System.IO.Path.Combine(args[3], "cmyk-lut8.icc")))
-                         + " " + nome.Cms.Probe(System.IO.File.ReadAllBytes(System.IO.Path.Combine(args[3], "cmyk-lut16.icc")))
-                         + " " + nome.Cms.Probe(System.IO.File.ReadAllBytes(System.IO.Path.Combine(args[3], "cmyk-mab.icc")))
-                         + " " + nome.Cms.Probe(System.IO.File.ReadAllBytes(System.IO.Path.Combine(args[3], "cmyk-xyz16.icc")))
-                         + " " + nome.Cms.ProbeInput(System.IO.File.ReadAllBytes(System.IO.Path.Combine(args[3], "rgb-para.icc")))
-                         + " " + nome.Cms.ProbeInput(System.IO.File.ReadAllBytes(System.IO.Path.Combine(args[3], "rgb-curv.icc")))
-                         + " " + nome.Cms.ProbeInput(System.IO.File.ReadAllBytes(System.IO.Path.Combine(args[3], "cmyk-input.icc")))
-                         + " " + nome.Cms.ProbeInput(System.IO.File.ReadAllBytes(System.IO.Path.Combine(args[3], "cmyk-mab.icc")))
-                         + " " + nome.Cms.Probe(System.IO.File.ReadAllBytes(System.IO.Path.Combine(args[3], "cmyk-toe.icc")))
-                         + " " + nome.Cms.ProbeInput(System.IO.File.ReadAllBytes(System.IO.Path.Combine(args[3], "cmyk-toe.icc"))));
+                         + " " + Nome.Rasterdl.RdlProbe()
+                         + " " + Nome.Cms.Probe(System.IO.File.ReadAllBytes(System.IO.Path.Combine(args[3], "cmyk-lut8.icc")))
+                         + " " + Nome.Cms.Probe(System.IO.File.ReadAllBytes(System.IO.Path.Combine(args[3], "cmyk-lut16.icc")))
+                         + " " + Nome.Cms.Probe(System.IO.File.ReadAllBytes(System.IO.Path.Combine(args[3], "cmyk-mab.icc")))
+                         + " " + Nome.Cms.Probe(System.IO.File.ReadAllBytes(System.IO.Path.Combine(args[3], "cmyk-xyz16.icc")))
+                         + " " + Nome.Cms.ProbeInput(System.IO.File.ReadAllBytes(System.IO.Path.Combine(args[3], "rgb-para.icc")))
+                         + " " + Nome.Cms.ProbeInput(System.IO.File.ReadAllBytes(System.IO.Path.Combine(args[3], "rgb-curv.icc")))
+                         + " " + Nome.Cms.ProbeInput(System.IO.File.ReadAllBytes(System.IO.Path.Combine(args[3], "cmyk-input.icc")))
+                         + " " + Nome.Cms.ProbeInput(System.IO.File.ReadAllBytes(System.IO.Path.Combine(args[3], "cmyk-mab.icc")))
+                         + " " + Nome.Cms.Probe(System.IO.File.ReadAllBytes(System.IO.Path.Combine(args[3], "cmyk-toe.icc")))
+                         + " " + Nome.Cms.ProbeInput(System.IO.File.ReadAllBytes(System.IO.Path.Combine(args[3], "cmyk-toe.icc"))));
 var sink = new System.Text.StringBuilder();
-nome.Ir.EmitLayout(sink, 100);
+Nome.Ir.EmitLayout(sink, 100);
 System.Console.WriteLine(sink.ToString().TrimEnd());
 var ts = new System.Text.StringBuilder();
-nome.Tracks.EmitTracks(ts, 600);
+Nome.Tracks.EmitTracks(ts, 600);
 System.Console.WriteLine(ts.ToString().TrimEnd());
 static int FlatProbe() {
     byte[] sb4 = System.Text.Encoding.UTF8.GetBytes("<div><template shadowrootmode=open><slot name=a></slot><slot></slot></template><b slot=a>A</b>t</div>");
-    var sn = nome.Port.NewCells();
-    var sa = nome.Port.NewCells();
-    var stx = nome.Port.NewCells();
-    var k4 = nome.Port.NewCells();
-    nome.Tokens.Tokenize(k4, sb4);
-    nome.Tree.Build(sb4, sn, sa, stx, nome.Port.NewCells(),
-        nome.Port.NewCells(), nome.Port.NewCells(), k4);
-    var sof = nome.Port.NewCells();
-    nome.Slots.Assign(sof, sn, sa, stx);
-    return nome.Flat.Probe(nome.Port.NewCells(), nome.Port.NewCells(), sn, sof, 0);
+    var sn = Nome.Port.NewCells();
+    var sa = Nome.Port.NewCells();
+    var stx = Nome.Port.NewCells();
+    var k4 = Nome.Port.NewCells();
+    Nome.Tokens.Tokenize(k4, sb4);
+    Nome.Tree.Build(sb4, sn, sa, stx, Nome.Port.NewCells(),
+        Nome.Port.NewCells(), Nome.Port.NewCells(), k4);
+    var sof = Nome.Port.NewCells();
+    Nome.Slots.Assign(sof, sn, sa, stx);
+    return Nome.Flat.Probe(Nome.Port.NewCells(), Nome.Port.NewCells(), sn, sof, 0);
 }
 static int WalkProbe() {
     byte[] b = System.Text.Encoding.UTF8.GetBytes("<!--nome:registry x-card@v3 x-tabs--><x-tabs id=t><x-card><!--nome:expanded {\"a\":1}--></x-card><x-card></x-card><x-gone></x-gone></x-tabs>");
-    var xn = nome.Port.NewCells();
-    var xt = nome.Port.NewCells();
-    var xk = nome.Port.NewCells();
-    nome.Tokens.Tokenize(xk, b);
-    int xroot = nome.Tree.Build(b, xn, nome.Port.NewCells(), xt,
-        nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), xk);
-    return nome.Expand.WalkProbe(nome.Port.NewCells(), nome.Port.NewCells(),
-        nome.Port.NewCells(), xn, xt,
+    var xn = Nome.Port.NewCells();
+    var xt = Nome.Port.NewCells();
+    var xk = Nome.Port.NewCells();
+    Nome.Tokens.Tokenize(xk, b);
+    int xroot = Nome.Tree.Build(b, xn, Nome.Port.NewCells(), xt,
+        Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), xk);
+    return Nome.Expand.WalkProbe(Nome.Port.NewCells(), Nome.Port.NewCells(),
+        Nome.Port.NewCells(), xn, xt,
         System.Text.Encoding.UTF8.GetBytes("x-cardv9"), xroot);
 }
 static int ExpandProbe() {
     byte[] sb4 = System.Text.Encoding.UTF8.GetBytes("<div><template shadowrootmode=open><slot name=a></slot><slot></slot></template><b slot=a>A</b>t</div>");
-    var sn = nome.Port.NewCells();
-    var k4 = nome.Port.NewCells();
-    nome.Tokens.Tokenize(k4, sb4);
-    nome.Tree.Build(sb4, sn, nome.Port.NewCells(), nome.Port.NewCells(),
-        nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), k4);
-    return nome.Expand.Probe(nome.Port.NewCells(), sn, 0);
+    var sn = Nome.Port.NewCells();
+    var k4 = Nome.Port.NewCells();
+    Nome.Tokens.Tokenize(k4, sb4);
+    Nome.Tree.Build(sb4, sn, Nome.Port.NewCells(), Nome.Port.NewCells(),
+        Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), k4);
+    return Nome.Expand.Probe(Nome.Port.NewCells(), sn, 0);
 }
 static int SlotProbe() {
     byte[] sb4 = System.Text.Encoding.UTF8.GetBytes("<div><template shadowrootmode=open><slot name=a></slot><slot></slot></template><b slot=a>A</b>t</div>");
-    var sn = nome.Port.NewCells();
-    var sa = nome.Port.NewCells();
-    var stx = nome.Port.NewCells();
-    var k4 = nome.Port.NewCells();
-    nome.Tokens.Tokenize(k4, sb4);
-    nome.Tree.Build(sb4, sn, sa, stx, nome.Port.NewCells(),
-        nome.Port.NewCells(), nome.Port.NewCells(), k4);
-    return nome.Slots.Probe(nome.Port.NewCells(), sn, sa, stx);
+    var sn = Nome.Port.NewCells();
+    var sa = Nome.Port.NewCells();
+    var stx = Nome.Port.NewCells();
+    var k4 = Nome.Port.NewCells();
+    Nome.Tokens.Tokenize(k4, sb4);
+    Nome.Tree.Build(sb4, sn, sa, stx, Nome.Port.NewCells(),
+        Nome.Port.NewCells(), Nome.Port.NewCells(), k4);
+    return Nome.Slots.Probe(Nome.Port.NewCells(), sn, sa, stx);
 }
 const string URLBASE = "http://User:Pw@Example.COM:80/a/b/c?q#f";
 const string URLREF = "../.././d/../e/.//f?x=1&y=2#z";
@@ -3097,172 +3102,172 @@ const string URLREF = "../.././d/../e/.//f?x=1&y=2#z";
 const string DATAURL = "data:image/png ; CHARSET=x ;base64,iVBORw0KGgoAAAANSUhEUg==";
 
 static int DataProbe() {
-    return nome.Dataurl.Probe(nome.Port.NewCells(), nome.Port.NewCells(),
-        nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
-        nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
-        nome.Port.NewCells(),
+    return Nome.Dataurl.Probe(Nome.Port.NewCells(), Nome.Port.NewCells(),
+        Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(),
+        Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(),
+        Nome.Port.NewCells(),
         System.Text.Encoding.UTF8.GetBytes(DATAURL),
-        nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
-        nome.Port.NewCells(), nome.Port.NewCells());
+        Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(),
+        Nome.Port.NewCells(), Nome.Port.NewCells());
 }
 
 static int UrlProbe() {
-    return nome.Url.Probe(nome.Port.NewCells(), nome.Port.NewCells(),
-        nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+    return Nome.Url.Probe(Nome.Port.NewCells(), Nome.Port.NewCells(),
+        Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(),
         System.Text.Encoding.UTF8.GetBytes(URLREF),
         System.Text.Encoding.UTF8.GetBytes(URLBASE),
-        nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
-        nome.Port.NewCells(), nome.Port.NewCells());
+        Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(),
+        Nome.Port.NewCells(), Nome.Port.NewCells());
 }
 
 static int SupportsProbe() {
     byte[] sb3 = System.Text.Encoding.UTF8.GetBytes("(color: red) and (not (foobar)) and selector(div > .c)");
-    var st3 = nome.Port.NewCells();
-    nome.Csstokens.CssTokenize(st3, sb3);
-    return nome.Supports.Probe(nome.Port.NewCells(), nome.Port.NewCells(),
-        nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
-        nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
-        nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
-        nome.Port.NewCells(), sb3, st3);
+    var st3 = Nome.Port.NewCells();
+    Nome.Csstokens.CssTokenize(st3, sb3);
+    return Nome.Supports.Probe(Nome.Port.NewCells(), Nome.Port.NewCells(),
+        Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(),
+        Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(),
+        Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(),
+        Nome.Port.NewCells(), sb3, st3);
 }
 static int ValueProbe() {
     byte[] vb = System.Text.Encoding.UTF8.GetBytes("calc(2em + 3ex) 10%");
-    var vt = nome.Port.NewCells();
-    nome.Csstokens.CssTokenize(vt, vb);
-    return nome.Values.Probe(nome.Port.NewCells(), nome.Port.NewCells(),
-        nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
-        nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+    var vt = Nome.Port.NewCells();
+    Nome.Csstokens.CssTokenize(vt, vb);
+    return Nome.Values.Probe(Nome.Port.NewCells(), Nome.Port.NewCells(),
+        Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(),
+        Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(),
         System.Text.Encoding.UTF8.GetBytes("margin"), 6, vb, vt);
 }
 static int MqProbe() {
     byte[] qb = System.Text.Encoding.UTF8.GetBytes("print and (min-width: 20em) and ((orientation) or (aspect-ratio: 59/80))");
-    var qt = nome.Port.NewCells();
-    nome.Csstokens.CssTokenize(qt, qb);
-    return nome.Media.Probe(nome.Port.NewCells(), nome.Port.NewCells(),
-        nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
-        nome.Port.NewCells(), qb, qt);
+    var qt = Nome.Port.NewCells();
+    Nome.Csstokens.CssTokenize(qt, qb);
+    return Nome.Media.Probe(Nome.Port.NewCells(), Nome.Port.NewCells(),
+        Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(),
+        Nome.Port.NewCells(), qb, qt);
 }
 static int MathProbe() {
     byte[] mb = System.Text.Encoding.UTF8.GetBytes("calc(round(up, mod(-18px, 7px), 3px) + abs(sign(-3)) * clamp(1em, 2.54cm / 3 + 10%, 90px))");
-    var mt = nome.Port.NewCells();
-    nome.Csstokens.CssTokenize(mt, mb);
-    return nome.Cssvalues.MathProbe(nome.Port.NewCells(), nome.Port.NewCells(),
-        nome.Port.NewCells(), nome.Port.NewCells(), mb, mt);
+    var mt = Nome.Port.NewCells();
+    Nome.Csstokens.CssTokenize(mt, mb);
+    return Nome.Cssvalues.MathProbe(Nome.Port.NewCells(), Nome.Port.NewCells(),
+        Nome.Port.NewCells(), Nome.Port.NewCells(), mb, mt);
 }
 static int LengthProbe() {
     byte[] lb = System.Text.Encoding.UTF8.GetBytes("2.54cm");
-    var lt = nome.Port.NewCells();
-    nome.Csstokens.CssTokenize(lt, lb);
-    return nome.Cssvalues.LengthProbe(nome.Port.NewCells(), lb, lt);
+    var lt = Nome.Port.NewCells();
+    Nome.Csstokens.CssTokenize(lt, lb);
+    return Nome.Cssvalues.LengthProbe(Nome.Port.NewCells(), lb, lt);
 }
 static int ColorProbe() {
     byte[] cb = System.Text.Encoding.UTF8.GetBytes("hsla(2.0943951024rad, 75%, 50%, 0.8)");
-    var ct = nome.Port.NewCells();
-    nome.Csstokens.CssTokenize(ct, cb);
-    return nome.Cssvalues.Probe(nome.Port.NewCells(), nome.Port.NewCells(),
-        nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+    var ct = Nome.Port.NewCells();
+    Nome.Csstokens.CssTokenize(ct, cb);
+    return Nome.Cssvalues.Probe(Nome.Port.NewCells(), Nome.Port.NewCells(),
+        Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(),
         cb, ct);
 }
 static int RegProbe() {
-    return nome.Registry.Probe(nome.Port.NewCells(), nome.Port.NewCells(),
+    return Nome.Registry.Probe(Nome.Port.NewCells(), Nome.Port.NewCells(),
         System.Text.Encoding.UTF8.GetBytes("x-carda-b-cfont-facev3v4"),
-        nome.Port.NewCells());
+        Nome.Port.NewCells());
 }
 static int ColorProbe2() {
     byte[] cb = System.Text.Encoding.UTF8.GetBytes("hwb(120 calc(10 + 20) calc(100 / 2) / 0.8)");
-    var ct = nome.Port.NewCells();
-    nome.Csstokens.CssTokenize(ct, cb);
-    return nome.Cssvalues.Probe(nome.Port.NewCells(), nome.Port.NewCells(),
-        nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+    var ct = Nome.Port.NewCells();
+    Nome.Csstokens.CssTokenize(ct, cb);
+    return Nome.Cssvalues.Probe(Nome.Port.NewCells(), Nome.Port.NewCells(),
+        Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(),
         cb, ct);
 }
 
 static int ColorProbe3() {
     byte[] cb = System.Text.Encoding.UTF8.GetBytes("oklch(60% 80% 1.28rad / 40%)");
-    var ct = nome.Port.NewCells();
-    nome.Csstokens.CssTokenize(ct, cb);
-    return nome.Cssvalues.Probe(nome.Port.NewCells(), nome.Port.NewCells(),
-        nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+    var ct = Nome.Port.NewCells();
+    Nome.Csstokens.CssTokenize(ct, cb);
+    return Nome.Cssvalues.Probe(Nome.Port.NewCells(), Nome.Port.NewCells(),
+        Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(),
         cb, ct);
 }
 static int DispProbe() {
     var db = System.Text.Encoding.UTF8.GetBytes("inline flow-root list-item");
-    var dt = nome.Port.NewCells();
-    nome.Csstokens.CssTokenize(dt, db);
-    return nome.Display.Probe(nome.Port.NewCells(), db, dt,
-        nome.Port.CellsLen(dt));
+    var dt = Nome.Port.NewCells();
+    Nome.Csstokens.CssTokenize(dt, db);
+    return Nome.Display.Probe(Nome.Port.NewCells(), db, dt,
+        Nome.Port.CellsLen(dt));
 }
 static int UrangeProbe() {
     var ub = System.Text.Encoding.UTF8.GetBytes("U+0-7F, U+4??, U+30A0-30FF, U+26");
-    return nome.Urange.Probe(nome.Port.NewCells(), ub, ub.Length);
+    return Nome.Urange.Probe(Nome.Port.NewCells(), ub, ub.Length);
 }
 static int FaceProbe() {
     var fb = System.Text.Encoding.UTF8.GetBytes("local(A), url(a.woff2) format(woff2) tech(variations), url(b.ttf), nonsense");
-    var ft = nome.Port.NewCells();
-    nome.Csstokens.CssTokenize(ft, fb);
-    return nome.Fontface.Probe(nome.Port.NewCells(), fb, ft);
+    var ft = Nome.Port.NewCells();
+    Nome.Csstokens.CssTokenize(ft, fb);
+    return Nome.Fontface.Probe(Nome.Port.NewCells(), fb, ft);
 }
 static int CustProbe() {
     var cb = System.Text.Encoding.UTF8.GetBytes("--a: 1px; width: var(--A, var(--b, 2px, 3px)) var(--a)");
-    var ct = nome.Port.NewCells();
-    nome.Csstokens.CssTokenize(ct, cb);
-    return nome.Custom.Probe(nome.Port.NewCells(), nome.Port.NewCells(),
+    var ct = Nome.Port.NewCells();
+    Nome.Csstokens.CssTokenize(ct, cb);
+    return Nome.Custom.Probe(Nome.Port.NewCells(), Nome.Port.NewCells(),
         cb, ct);
 }
 static int AbsProbe() {
     var ab = System.Text.Encoding.UTF8.GetBytes("calc(3em + 50% - 1vw)");
-    var at = nome.Port.NewCells();
-    nome.Csstokens.CssTokenize(at, ab);
-    return nome.Cssvalues.CtxProbe(nome.Port.NewCells(), nome.Port.NewCells(),
-        nome.Port.NewCells(), nome.Port.NewCells(), ab, at);
+    var at = Nome.Port.NewCells();
+    Nome.Csstokens.CssTokenize(at, ab);
+    return Nome.Cssvalues.CtxProbe(Nome.Port.NewCells(), Nome.Port.NewCells(),
+        Nome.Port.NewCells(), Nome.Port.NewCells(), ab, at);
 }
 static int FontProbe(byte[] font) {
-    var fm = nome.Port.NewCells();
-    nome.Metrics.FmRead(fm, font, nome.Cmap.GlyphFor(font, 48),
-        nome.Cmap.GlyphFor(font, 0x6C34));
-    return nome.Fontctx.Probe(nome.Port.NewCells(), fm,
-        nome.Port.NewCells());
+    var fm = Nome.Port.NewCells();
+    Nome.Metrics.FmRead(fm, font, Nome.Cmap.GlyphFor(font, 48),
+        Nome.Cmap.GlyphFor(font, 0x6C34));
+    return Nome.Fontctx.Probe(Nome.Port.NewCells(), fm,
+        Nome.Port.NewCells());
 }
 static int BaseProbe() {
     var db = System.Text.Encoding.UTF8.GetBytes("<html><head><base target=_blank><base href=\"sub/\"><base href=\"z\"></head><body>t</body></html>");
-    return nome.Docurl.Probe(nome.Port.NewCells(), nome.Port.NewCells(),
-        nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
-        nome.Port.NewCells(), nome.Port.NewCells(), db);
+    return Nome.Docurl.Probe(Nome.Port.NewCells(), Nome.Port.NewCells(),
+        Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(),
+        Nome.Port.NewCells(), Nome.Port.NewCells(), db);
 }
 static int LayerProbe() {
     var zb = System.Text.Encoding.UTF8.GetBytes("@layer a, b; @layer a.c { p{color:red} } @layer { q{color:red} } @layer A { @layer c { r{color:red} } } s{color:red} @media all { @layer b { t{color:red} } }");
-    var zt = nome.Port.NewCells();
-    nome.Csstokens.CssTokenize(zt, zb);
-    return nome.Layers.Probe(nome.Port.NewCells(), nome.Port.NewCells(),
-        nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
-        nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
-        nome.Port.NewCells(), nome.Port.NewCells(), zb, zt);
+    var zt = Nome.Port.NewCells();
+    Nome.Csstokens.CssTokenize(zt, zb);
+    return Nome.Layers.Probe(Nome.Port.NewCells(), Nome.Port.NewCells(),
+        Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(),
+        Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(),
+        Nome.Port.NewCells(), Nome.Port.NewCells(), zb, zt);
 }
 static int StyleProbe() {
     var yb = System.Text.Encoding.UTF8.GetBytes(
         "color: red; width: 3px !important; nope: 1; color: blue");
-    var yt = nome.Port.NewCells();
-    nome.Csstokens.CssTokenize(yt, yb);
-    return nome.Cascade.StyleProbe(nome.Port.NewCells(), nome.Port.NewCells(),
-        nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
-        nome.Port.NewCells(), nome.Port.NewCells(), yb, yt);
+    var yt = Nome.Port.NewCells();
+    Nome.Csstokens.CssTokenize(yt, yb);
+    return Nome.Cascade.StyleProbe(Nome.Port.NewCells(), Nome.Port.NewCells(),
+        Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(),
+        Nome.Port.NewCells(), Nome.Port.NewCells(), yb, yt);
 }
 static int SelProbe() {
     var sel = "a.b#c[d|=\"e\" i] > p:nth-child(2n+1), :not(.x) ~ q, *|r, |s";
     var sb = System.Text.Encoding.UTF8.GetBytes(sel);
-    var st = nome.Port.NewCells();
-    nome.Csstokens.CssTokenize(st, sb);
-    return nome.Selectors.Probe(nome.Port.NewCells(), sb, st);
+    var st = Nome.Port.NewCells();
+    Nome.Csstokens.CssTokenize(st, sb);
+    return Nome.Selectors.Probe(Nome.Port.NewCells(), sb, st);
 }
 
 static int TreeProbe() {
     const string parse = "<!DOCTYPE html><p id=a>x<b>y</p>z<li>1<li>2<br>&amp;<!--c-->";
     var pb = System.Text.Encoding.UTF8.GetBytes(parse);
-    var pt = nome.Port.NewCells();
-    nome.Tokens.Tokenize(pt, pb);
-    return nome.Tree.Probe(pb, nome.Port.NewCells(), nome.Port.NewCells(),
-        nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
-        nome.Port.NewCells(), pt);
+    var pt = Nome.Port.NewCells();
+    Nome.Tokens.Tokenize(pt, pb);
+    return Nome.Tree.Probe(pb, Nome.Port.NewCells(), Nome.Port.NewCells(),
+        Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(),
+        Nome.Port.NewCells(), pt);
 }
 
 // A WHOLE BOX TREE over the same document. The displays are made up from the
@@ -3271,38 +3276,38 @@ static int TreeProbe() {
 static int BoxtreeProbe() {
     const string parse = "<!DOCTYPE html><p id=a>x<b>y</p>z<li>1<li>2<br>&amp;<!--c-->";
     var pb = System.Text.Encoding.UTF8.GetBytes(parse);
-    var pt = nome.Port.NewCells();
-    nome.Tokens.Tokenize(pt, pb);
-    var nodes = nome.Port.NewCells();
-    var text = nome.Port.NewCells();
-    int root = nome.Tree.Build(pb, nodes, nome.Port.NewCells(), text,
-        nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), pt);
-    return nome.Boxtree.Probe(nome.Port.NewCells(), nome.Port.NewCells(),
-        nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
-        nome.Port.NewCells(), nome.Port.NewCells(),
-        nodes, nome.Port.NewCells(), text, root);
+    var pt = Nome.Port.NewCells();
+    Nome.Tokens.Tokenize(pt, pb);
+    var nodes = Nome.Port.NewCells();
+    var text = Nome.Port.NewCells();
+    int root = Nome.Tree.Build(pb, nodes, Nome.Port.NewCells(), text,
+        Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(), pt);
+    return Nome.Boxtree.Probe(Nome.Port.NewCells(), Nome.Port.NewCells(),
+        Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(),
+        Nome.Port.NewCells(), Nome.Port.NewCells(),
+        nodes, Nome.Port.NewCells(), text, root);
 }
 
-var tkc = nome.Port.NewCells();
-nome.Tokens.Tokenize(tkc, System.Text.Encoding.UTF8.GetBytes("<!DOCTYPE html><title>a&amp;b</title><style>p<q</style><p id=z>c<!--d--></p>"));
+var tkc = Nome.Port.NewCells();
+Nome.Tokens.Tokenize(tkc, System.Text.Encoding.UTF8.GetBytes("<!DOCTYPE html><title>a&amp;b</title><style>p<q</style><p id=z>c<!--d--></p>"));
 var tk = new System.Text.StringBuilder();
-nome.Cells.Dump(tk, tkc);
+Nome.Cells.Dump(tk, tkc);
 System.Console.WriteLine(tk.ToString().TrimEnd());
 var sh = new System.Text.StringBuilder();
 {
     byte[] sb2 = System.Text.Encoding.UTF8.GetBytes(SheetSrc);
-    var st2 = nome.Port.NewCells();
-    nome.Csstokens.CssTokenize(st2, sb2);
-    var rules = nome.Port.NewCells();
-    var dcls = nome.Port.NewCells();
-    var sels = nome.Port.NewCells();
-    nome.Sheet.Build(rules, dcls, sels, nome.Port.NewCells(),
-        nome.Port.NewCells(), nome.Port.NewCells(), sb2, st2);
-    nome.Values.CheckSheet(nome.Port.NewCells(), nome.Port.NewCells(),
-        nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
-        nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
-        nome.Port.NewCells(), rules, dcls, sb2, st2);
-    nome.Sheet.Dump(sh, rules, dcls, sels);
+    var st2 = Nome.Port.NewCells();
+    Nome.Csstokens.CssTokenize(st2, sb2);
+    var rules = Nome.Port.NewCells();
+    var dcls = Nome.Port.NewCells();
+    var sels = Nome.Port.NewCells();
+    Nome.Sheet.Build(rules, dcls, sels, Nome.Port.NewCells(),
+        Nome.Port.NewCells(), Nome.Port.NewCells(), sb2, st2);
+    Nome.Values.CheckSheet(Nome.Port.NewCells(), Nome.Port.NewCells(),
+        Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(),
+        Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(),
+        Nome.Port.NewCells(), rules, dcls, sb2, st2);
+    Nome.Sheet.Dump(sh, rules, dcls, sels);
 }
 System.Console.WriteLine(sh.ToString().TrimEnd());
 MAIN

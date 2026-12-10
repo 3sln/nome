@@ -150,3 +150,7 @@ with exactly that hash is an error, not a different PDF. Commit the lockfile;
 ## Threads
 
 `--threads N` runs a long document's independent units on N workers (PP0, D1472); 0, the default, and 1 are serial. **Any N gives the same bytes** ([threads](../settings.md#threads-the-executor)).
+
+## Supported API
+
+Only what this guide names is the supported API (D1571); anything else may change in any 0.x release. Flags and environment variables `nome --help` does not list are not API.

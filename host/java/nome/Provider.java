@@ -1,4 +1,4 @@
-package nome;
+package com._3sln.nome;
 
 /// Where an expander's `acquire` goes -- SPEC §2.0.2, and dependency injection
 /// for expanders.

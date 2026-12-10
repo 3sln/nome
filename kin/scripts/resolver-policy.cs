@@ -1,4 +1,4 @@
-using nome;
+using Nome;
 var acc=new System.Collections.Generic.List<string>();
 foreach(string line in System.IO.File.ReadAllLines(System.Environment.GetEnvironmentVariable("NOME_STOCK_CASES")!)) {
  var row=line.Split('\t');var mode=row[0];var r=new Resources("");

@@ -1,5 +1,5 @@
 // The CLR arm of the limits scenario. See `kin/scripts/limits`.
-using nome;
+using Nome;
 
 System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
         System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.InvariantCulture;
@@ -9,7 +9,7 @@ static void Say(System.Collections.Generic.List<string> output, System.Func<obje
     try {
         f();
         output.Add("no-error");
-    } catch (nome.NomeException x) {
+    } catch (Nome.NomeException x) {
         string w = x.Kind + ":" + x.Name;
         if (x.Kind == "internal" && x.InnerException != null) w += "+stack";
         output.Add(w);
@@ -19,23 +19,23 @@ static void Say(System.Collections.Generic.List<string> output, System.Func<obje
 // One failure of each kind through the public API, then renders again on the
 // engines that failed (D1484).
 static string Errors(string root) {
-    var m = new nome.Medium(19200, 12800, 16000, 0, 0);
+    var m = new Nome.Medium(19200, 12800, 16000, 0, 0);
     var output = new System.Collections.Generic.List<string>();
     string doc = "<!doctype html><html lang=\"en\"><title>Errors</title><p>reuse</p></html>";
-    var e = new nome.Engine(nome.Engine.NewConfig().Setting("pdf-ua", "no").Expander("x-bug", ctx => {
+    var e = new Nome.Engine(Nome.Engine.NewConfig().Setting("pdf-ua", "no").Expander("x-bug", ctx => {
         var none = new int[0];
-        return new nome.Answer().WithShadow("" + none[root.Length]);
+        return new Nome.Answer().WithShadow("" + none[root.Length]);
     }));
     byte[] first = e.Render(doc, m);
-    var lim = new nome.Engine(nome.Engine.NewConfig().Setting("pdf-ua", "no").Limit("nodes", 30));
+    var lim = new Nome.Engine(Nome.Engine.NewConfig().Setting("pdf-ua", "no").Limit("nodes", 30));
     Say(output, () => lim.Render("<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a", m));
-    Say(output, () => new nome.Engine(nome.Engine.NewConfig().Setting("pdf-ua", "yes")).Render("<!doctype html><html lang=\"en\"><p>untitled</p></html>", m));
-    var t = new nome.TreeBuilder(true);
+    Say(output, () => new Nome.Engine(Nome.Engine.NewConfig().Setting("pdf-ua", "yes")).Render("<!doctype html><html lang=\"en\"><p>untitled</p></html>", m));
+    var t = new Nome.TreeBuilder(true);
     int el = t.Element("", "a");
     t.Attr(el, "", "x", "1");
     Say(output, () => { t.Attr(el, "", "x", "2"); return null; });
-    Say(output, () => nome.Engine.NewConfig().Setting("duplex", "sideways"));
-    var skip = new nome.Engine(nome.Engine.NewConfig().Setting("pdf-ua", "no").Executor((n, job) => { for (int i = 1; i < n; i++) job(i); }));
+    Say(output, () => Nome.Engine.NewConfig().Setting("duplex", "sideways"));
+    var skip = new Nome.Engine(Nome.Engine.NewConfig().Setting("pdf-ua", "no").Executor((n, job) => { for (int i = 1; i < n; i++) job(i); }));
     string images = System.IO.File.ReadAllText(System.IO.Path.Combine(root, "errors-images.html"));
     Say(output, () => skip.Render(images, m));
     Say(output, () => e.Render("<x-bug></x-bug>", m));
@@ -48,7 +48,7 @@ static string Errors(string root) {
     Say(output, () => staged(false));
     // D1565: and a document whose only picture is a video poster.
     Say(output, () => { var d = e.Expand("<!doctype html><html lang=\"en\"><title>Staged</title><video poster=\"p.png\"></video></html>"); return e.Emit(e.Project(d, m), d); });
-    try { staged(true); output.Add("resolved"); } catch (nome.NomeException x) { output.Add("not-resolved(" + x.Message + ")"); }
+    try { staged(true); output.Add("resolved"); } catch (Nome.NomeException x) { output.Add("not-resolved(" + x.Message + ")"); }
     byte[] again = e.Render(doc, m);
     lim.Render("<p>a", m);
     output.Add(System.Linq.Enumerable.SequenceEqual(first, again) ? "reused" : "not-reused");
@@ -57,30 +57,30 @@ static string Errors(string root) {
 
 // D1495: engines on one thread each answer under their own limits and settings.
 static string Isolated() {
-    var m = new nome.Medium(19200, 12800, 16000, 0, 0);
+    var m = new Nome.Medium(19200, 12800, 16000, 0, 0);
     string big = "<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a";
     string untitled = "<!doctype html><html lang=\"en\"><p>untitled</p></html>";
     var output = new System.Collections.Generic.List<string>();
     System.Func<System.Func<object>, string> word = f => {
         try { f(); return "ok"; }
-        catch (nome.NomeException x) { return x.Kind + ":" + x.Name; }
+        catch (Nome.NomeException x) { return x.Kind + ":" + x.Name; }
     };
-    int seenLimit = nome.Port.LimitOf(nome.Limits.LkNodes()), seenSetting = nome.Port.SettingOf(nome.Settings.SkProfileUa());
-    var first = new nome.Engine(nome.Engine.NewConfig().Setting("pdf-ua", "no"));
-    var tight = new nome.Engine(nome.Engine.NewConfig().Setting("pdf-ua", "no").Limit("nodes", 30));
-    var after = new nome.Engine(nome.Engine.NewConfig().Setting("pdf-ua", "no"));
+    int seenLimit = Nome.Port.LimitOf(Nome.Limits.LkNodes()), seenSetting = Nome.Port.SettingOf(Nome.Settings.SkProfileUa());
+    var first = new Nome.Engine(Nome.Engine.NewConfig().Setting("pdf-ua", "no"));
+    var tight = new Nome.Engine(Nome.Engine.NewConfig().Setting("pdf-ua", "no").Limit("nodes", 30));
+    var after = new Nome.Engine(Nome.Engine.NewConfig().Setting("pdf-ua", "no"));
     output.Add("first:" + word(() => first.Render(big, m)));
     output.Add("tight:" + word(() => tight.Render(big, m)));
     output.Add("after:" + word(() => after.Render(big, m)));
     output.Add("before:" + word(() => first.Render(big, m)));
     output.Add("tight2:" + word(() => tight.Render(big, m)));
-    var ua = new nome.Engine(nome.Engine.NewConfig().Setting("pdf-ua", "yes"));
-    var no = new nome.Engine(nome.Engine.NewConfig().Setting("pdf-ua", "no"));
+    var ua = new Nome.Engine(Nome.Engine.NewConfig().Setting("pdf-ua", "yes"));
+    var no = new Nome.Engine(Nome.Engine.NewConfig().Setting("pdf-ua", "no"));
     output.Add("ua:" + word(() => ua.Render(untitled, m)));
     output.Add("plain:" + word(() => no.Render(untitled, m)));
-    var both = new nome.Engine(nome.Engine.NewConfig().Setting("pdf-ua", "yes").Limit("nodes", 30));
+    var both = new Nome.Engine(Nome.Engine.NewConfig().Setting("pdf-ua", "yes").Limit("nodes", 30));
     output.Add("both:" + word(() => both.Render(untitled, m)));
-    output.Add(nome.Port.LimitOf(nome.Limits.LkNodes()) == seenLimit && nome.Port.SettingOf(nome.Settings.SkProfileUa()) == seenSetting ? "thread:clean" : "thread:stale");
+    output.Add(Nome.Port.LimitOf(Nome.Limits.LkNodes()) == seenLimit && Nome.Port.SettingOf(Nome.Settings.SkProfileUa()) == seenSetting ? "thread:clean" : "thread:stale");
     return string.Join(" ", output);
 }
 
@@ -96,30 +96,30 @@ static string Caught(System.Action f) {
 // A ROOT AND THREE BLOCKS OF 50px, by hand and with no DOM: `rd-break` takes
 // box-indexed arenas, and building a tree to reach them would drag `bt-build`
 // into a bound that is about pages.
-void PageDoc(nome.Port.Cells boxes, nome.Port.Cells kids,
-             nome.Port.Cells facts, nome.Port.Cells model) {
+void PageDoc(Nome.Port.Cells boxes, Nome.Port.Cells kids,
+             Nome.Port.Cells facts, Nome.Port.Cells model) {
     for (int i = 0; i < 4; i++) {
         int count = i == 0 ? 3 : 0;
         int auto = i == 0 ? 1 : 0;
         int root = i == 0 ? 1 : 0;
-        int size = i == 0 ? nome.Lu.LuNone() : 3200;
-        nome.Port.CellsPush(boxes, 0);
-        nome.Port.CellsPush(boxes, 0);
-        nome.Port.CellsPush(boxes, 0);
-        nome.Port.CellsPush(boxes, 0);
-        nome.Port.CellsPush(boxes, 0);
-        nome.Port.CellsPush(boxes, count);
-        nome.Port.CellsPush(boxes, -1);
-        nome.Adjoin.AfPush(facts, 1, 1, 0, 0, 0, auto, 0, 1, 0, 0, root, 0);
-        nome.Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, size,
-            nome.Lu.LuNone());
+        int size = i == 0 ? Nome.Lu.LuNone() : 3200;
+        Nome.Port.CellsPush(boxes, 0);
+        Nome.Port.CellsPush(boxes, 0);
+        Nome.Port.CellsPush(boxes, 0);
+        Nome.Port.CellsPush(boxes, 0);
+        Nome.Port.CellsPush(boxes, 0);
+        Nome.Port.CellsPush(boxes, count);
+        Nome.Port.CellsPush(boxes, -1);
+        Nome.Adjoin.AfPush(facts, 1, 1, 0, 0, 0, auto, 0, 1, 0, 0, root, 0);
+        Nome.Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, size,
+            Nome.Lu.LuNone());
     }
-    nome.Port.CellsPush(kids, 1);
-    nome.Port.CellsPush(kids, 2);
-    nome.Port.CellsPush(kids, 3);
+    Nome.Port.CellsPush(kids, 1);
+    Nome.Port.CellsPush(kids, 2);
+    Nome.Port.CellsPush(kids, 3);
 }
 
-nome.Port.Cells xNodes = null, xText = null, xState = null, xReg = null;
+Nome.Port.Cells xNodes = null, xText = null, xState = null, xReg = null;
 int xEl = 0;
 
 // The two-sibling document, both tags registered, the driver started and
@@ -127,26 +127,26 @@ int xEl = 0;
 // the path.
 void Setup() {
     byte[] b = System.Text.Encoding.UTF8.GetBytes("<x-a></x-a><x-b></x-b>");
-    xNodes = nome.Port.NewCells();
-    xText = nome.Port.NewCells();
-    int root = nome.Tree.Build(b, xNodes, nome.Port.NewCells(), xText,
-        nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
-        nome.Port.NewCells());
-    xReg = nome.Port.NewCells();
-    nome.Registry.Register(xReg, xText,
+    xNodes = Nome.Port.NewCells();
+    xText = Nome.Port.NewCells();
+    int root = Nome.Tree.Build(b, xNodes, Nome.Port.NewCells(), xText,
+        Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(),
+        Nome.Port.NewCells());
+    xReg = Nome.Port.NewCells();
+    Nome.Registry.Register(xReg, xText,
         System.Text.Encoding.UTF8.GetBytes("x-a"), 0, 3, 0, -1);
-    nome.Registry.Register(xReg, xText,
+    Nome.Registry.Register(xReg, xText,
         System.Text.Encoding.UTF8.GetBytes("x-b"), 0, 3, 0, -1);
-    xState = nome.Port.NewCells();
-    nome.Expand.XdInit(xState, root);
-    xEl = nome.Expand.XdNext(xState, xReg, nome.Port.NewCells(), xNodes, xText);
+    xState = Nome.Port.NewCells();
+    Nome.Expand.XdInit(xState, root);
+    xEl = Nome.Expand.XdNext(xState, xReg, Nome.Port.NewCells(), xNodes, xText);
 }
 
 // One expansion applied, declining every part -- a decline still counts.
 void ApplyOne(int el) {
-    nome.Expand.XdApply(xState, xNodes, nome.Port.NewCells(), xText,
-        nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
-        nome.Port.NewCells(), nome.Port.NewCells(), el, 0,
+    Nome.Expand.XdApply(xState, xNodes, Nome.Port.NewCells(), xText,
+        Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(),
+        Nome.Port.NewCells(), Nome.Port.NewCells(), el, 0,
         new byte[0], new byte[0], new byte[0]);
 }
 
@@ -154,14 +154,14 @@ var which = System.Environment.GetCommandLineArgs()[1];
 string msg;
 switch (which) {
     case "catalog":
-        msg=Caught(()=>{for(int k=0;k<nome.Limits.LkCount();k++)if(nome.Port.LimitOf(k)!=nome.Limits.LkDefault(k))throw new System.Exception("default mismatch "+k);});break;
+        msg=Caught(()=>{for(int k=0;k<Nome.Limits.LkCount();k++)if(Nome.Port.LimitOf(k)!=Nome.Limits.LkDefault(k))throw new System.Exception("default mismatch "+k);});break;
     case "rounds":
-        msg = Caught(() => nome.Fixpoint.Settle(100));
+        msg = Caught(() => Nome.Fixpoint.Settle(100));
         break;
     case "nodes":
         msg = Caught(() => {
-            var c = nome.Port.NewCells();
-            for (int i = 0; i < 50; i++) nome.Dom.NewNode(c, 1, 0, 0);
+            var c = Nome.Port.NewCells();
+            for (int i = 0; i < 50; i++) Nome.Dom.NewNode(c, 1, 0, 0);
         });
         break;
     // AND THE PAGE LOOP IS WHAT COUNTS PAGES: `rd-break` asks for another
@@ -170,20 +170,20 @@ switch (which) {
     // never was.
     case "pages":
         msg = Caught(() => {
-            nome.Port.Cells boxes = nome.Port.NewCells();
-            nome.Port.Cells kids = nome.Port.NewCells();
-            nome.Port.Cells facts = nome.Port.NewCells();
-            nome.Port.Cells model = nome.Port.NewCells();
+            Nome.Port.Cells boxes = Nome.Port.NewCells();
+            Nome.Port.Cells kids = Nome.Port.NewCells();
+            Nome.Port.Cells facts = Nome.Port.NewCells();
+            Nome.Port.Cells model = Nome.Port.NewCells();
             PageDoc(boxes, kids, facts, model);
-            nome.Round.RdBreak(nome.Port.NewCells(), nome.Port.NewCells(),
-                nome.Port.NewCells(), nome.Port.NewCells(),
-                nome.Port.NewCells(), nome.Port.NewCells(),
-                nome.Port.NewCells(), nome.Port.NewCells(),
-                nome.Port.NewCells(), nome.Port.NewCells(),
-                nome.Port.NewCells(), nome.Port.NewCells(),
-                boxes, kids, facts, model, nome.Port.NewCells(),
-                nome.Port.NewCells(), nome.Port.NewCells(),
-                nome.Port.NewCells(),
+            Nome.Round.RdBreak(Nome.Port.NewCells(), Nome.Port.NewCells(),
+                Nome.Port.NewCells(), Nome.Port.NewCells(),
+                Nome.Port.NewCells(), Nome.Port.NewCells(),
+                Nome.Port.NewCells(), Nome.Port.NewCells(),
+                Nome.Port.NewCells(), Nome.Port.NewCells(),
+                Nome.Port.NewCells(), Nome.Port.NewCells(),
+                boxes, kids, facts, model, Nome.Port.NewCells(),
+                Nome.Port.NewCells(), Nome.Port.NewCells(),
+                Nome.Port.NewCells(),
                 0, 12800, 3200, 0, 0);
         });
         break;
@@ -222,21 +222,21 @@ switch (which) {
     case "depth":
         msg = Caught(() => {
             Setup();
-            int sib = nome.Dom.NodeAt(xNodes, xEl, nome.Dom.NfNext());
-            nome.Expand.XdForce(xState, xReg, nome.Port.NewCells(), xNodes,
+            int sib = Nome.Dom.NodeAt(xNodes, xEl, Nome.Dom.NfNext());
+            Nome.Expand.XdForce(xState, xReg, Nome.Port.NewCells(), xNodes,
                 xText, sib);
         });
         break;
     // D1478: the XHTML compiler's entity budget, a limit.
     case "entities":
-        msg = Caught(() => { nome.Engine.CompilerFor("application/xhtml+xml")
+        msg = Caught(() => { Nome.Engine.CompilerFor("application/xhtml+xml")
             .Compile(System.Text.Encoding.UTF8.GetBytes("<!DOCTYPE a [<!ENTITY x '0123456789ABCDEF'>]><a>&x;</a>")); });
         break;
     case "expansions":
         msg = Caught(() => {
             Setup();
             ApplyOne(xEl);
-            ApplyOne(nome.Expand.XdNext(xState, xReg, nome.Port.NewCells(),
+            ApplyOne(Nome.Expand.XdNext(xState, xReg, Nome.Port.NewCells(),
                 xNodes, xText));
         });
         break;
@@ -251,8 +251,8 @@ switch (which) {
     default:
         msg=Caught(()=>{
          string root=System.Environment.GetCommandLineArgs()[2];string src=System.IO.File.ReadAllText(System.IO.Path.Combine(root,which+".html"));
-         var c=nome.Engine.NewConfig().Setting("pdf-ua","no");c.Resolver("file",nome.Resources.Files(root,new string[]{}));
-         new nome.Engine(c).Render(src,new nome.Medium(19200,12800,16000,0,0));
+         var c=Nome.Engine.NewConfig().Setting("pdf-ua","no");c.Resolver("file",Nome.Resources.Files(root,new string[]{}));
+         new Nome.Engine(c).Render(src,new Nome.Medium(19200,12800,16000,0,0));
         });
         break;
 }

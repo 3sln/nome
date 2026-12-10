@@ -86,7 +86,10 @@ def rust_tree(stage, facade=None, wasm=False):
         put(ROOT/'host/wasm/src/threads.rs', src/'threads.rs')
     else:
         fonts(src/'fonts')
-    declarations='#![allow(dead_code, unused_mut, unused_variables, unused_parens)]\npub mod port;\npub mod resources;\npub mod nome_api;\npub mod nome {\n'
+    # D1571: the port, the facade module (re-exported below) and the generated
+    # modules stay `pub` -- the CLI and the C, pod and Wasm facades reach into
+    # them -- but are hidden from the docs; only what the guide names is API.
+    declarations='#![allow(dead_code, unused_mut, unused_variables, unused_parens)]\n#[doc(hidden)] pub mod port;\npub mod resources;\n#[doc(hidden)] pub mod nome_api;\n#[doc(hidden)] pub mod nome {\n'
     # The `slim` feature leaves the bundled dictionaries out (B15).
     declarations+=''.join(('#[cfg(not(feature = "slim"))] ' if p.stem=='hyphdefaults' else '')+'pub mod '+p.stem+';\n' for p in mods)+'}\n'
     if facade: declarations+=stamp((ROOT/facade).read_text())
@@ -131,14 +134,15 @@ def build(host, dist, target=None):
         common(tree);put(ROOT/'release/pkg/go/go.mod',tree/'go.mod')
         def rewrite(s):
             def ref(m):
-                name=m[1];suffix='' if name=='nome' else '/'+(name if name in ['port','resources'] else 'internal/'+name)
+                # D1571: `port` is internal too; only `resources` stays beside the root.
+                name=m[1];suffix='' if name=='nome' else '/'+(name if name=='resources' else 'internal/'+name)
                 return '"'+MODULE+suffix+'"'
             return re.sub(r'"nome/([^"\n]+)"',ref,s)
         for p in sorted((ROOT/'gen/go').glob('*/*.go')):
             if source(p):text(tree/'internal'/p.relative_to(ROOT/'gen/go'),rewrite(p.read_text()))
         for p in sorted((ROOT/'host/go').glob('*/*.go')):
             if p.name.endswith('_test.go') or p.name=='testport.go': continue
-            rel=p.relative_to(ROOT/'host/go');rel=Path(*rel.parts[1:]) if rel.parts[0]=='nome' else rel
+            rel=p.relative_to(ROOT/'host/go');rel=Path(*rel.parts[1:]) if rel.parts[0]=='nome' else (Path('internal',*rel.parts) if rel.parts[0]=='port' else rel)
             text(tree/rel,rewrite(stamp(p.read_text()) if template(p) else p.read_text()))
         fonts(tree/'resources/fonts');run('go','build','./...',cwd=tree);run('go','vet','.', './resources',cwd=tree)
         # B15: the slim variant is the same module built with `-tags nome_slim`.
@@ -152,7 +156,7 @@ def build(host, dist, target=None):
         put(ROOT/'release/pkg/java/pom.xml',stage/'pom.xml')
         for base in ['gen/java/nome','host/java/nome']:
             for p in sorted((ROOT/base).glob('*.java')):
-                if source(p):put(p,stage/'src/main/java/nome'/p.name)
+                if source(p):put(p,stage/'src/main/java/com/_3sln/nome'/p.name)
         fonts(stage/'src/main/resources/nome/fonts')
         for p in [stage/'LICENSE',stage/'THIRD_PARTY_NOTICES.md']:put(p,stage/'src/main/resources/META-INF'/p.name)
         shutil.copytree(stage/'licenses',stage/'src/main/resources/licenses')
@@ -162,16 +166,18 @@ def build(host, dist, target=None):
         if (out/'maven').exists():shutil.rmtree(out/'maven')
         repo=out/f'maven/com/3sln/nome/{v}';repo.mkdir(parents=True,exist_ok=True)
         artifacts=[]
-        # B15: the `slim` classifier is the jar without `nome.Hyphdefaults`, the
+        # B15: the `slim` classifier is the jar without `com._3sln.nome.Hyphdefaults`, the
         # bundled dictionaries, which the host finds by name.
         with zipfile.ZipFile(stage/f'target/nome-{v}.jar') as full, zipfile.ZipFile(stage/f'target/nome-{v}-slim.jar','w',zipfile.ZIP_DEFLATED) as slim:
             for info in full.infolist():
-                if not re.fullmatch(r'nome/Hyphdefaults(\$.*)?\.class',info.filename): slim.writestr(info,full.read(info.filename))
+                if not re.fullmatch(r'com/_3sln/nome/Hyphdefaults(\$.*)?\.class',info.filename): slim.writestr(info,full.read(info.filename))
         for suffix in ['.jar','-slim.jar','-sources.jar','-javadoc.jar','.pom']:
             dst=repo/f'nome-{v}{suffix}';put(stage/('pom.xml' if suffix=='.pom' else f'target/nome-{v}{suffix}'),dst);artifacts.append(dst)
             if suffix=='.jar':
                 with zipfile.ZipFile(dst) as jar:
-                    assert 'Automatic-Module-Name: nome' in jar.read('META-INF/MANIFEST.MF').decode()
+                    assert 'Automatic-Module-Name: com._3sln.nome' in jar.read('META-INF/MANIFEST.MF').decode()
+                    # D1571: the package was renamed and the generated classes are package-private.
+                    assert 'com/_3sln/nome/Engine.class' in jar.namelist() and not any(n.startswith('nome/') and n.endswith('.class') for n in jar.namelist())
                     for font in (ROOT/'host/go/resources/fonts').glob('*.ttf'):
                         assert jar.read('nome/fonts/'+font.name)==font.read_bytes(),font.name
             for alg in ['md5','sha1','sha256']:text(Path(str(dst)+'.'+alg),hashlib.new(alg,dst.read_bytes()).hexdigest())
@@ -268,6 +274,9 @@ def build(host, dist, target=None):
         assert ttc and reactor(ttc),'install wasm32-wasip1-threads for a rustup toolchain'
         run('rustup','run',ttc,'rustc','--target','wasm32-wasip1-threads','--crate-type','cdylib','--edition','2021','-O','-A','warnings','--cfg','feature="slim"',
             '-C','link-arg='+str(reactor(ttc)),'-C','link-arg=--export=_initialize','-C','link-arg=--max-memory=4294967296','-o',stage/'nome-threads.wasm',stage/'wasm/src/lib.rs')
+        # D1571: the gate's pool hooks are a `--cfg nome_threads_test` build's only.
+        for hook in [b'nome_threads_check',b'nome_threads_units']:
+            assert hook not in (stage/'nome-threads.wasm').read_bytes(),('a test hook in the production module',hook)
         return npm_pack(stage,out)
     target=native_target(target)
     if host=='cli':
@@ -314,8 +323,8 @@ GO='''package main
 import("os";nome "github.com/3sln/nome/go")
 func main(){if nome.Version()!="VERSION"{panic(nome.Version())};s,e:=os.ReadFile("invoice.html");if e!=nil{panic(e)};g,e:=nome.New(nome.NewConfig());if e!=nil{panic(e)};p,e:=g.Render(string(s),nome.Medium{Inline:50816,FirstRoom:71872,NextRoom:71872});if e!=nil{panic(e)};if e=os.WriteFile("out.pdf",p,0600);e!=nil{panic(e)}}
 '''
-JAVA='''import java.nio.file.*;class Consumer { public static void main(String[] a)throws Exception {if(!nome.Engine.version().equals("VERSION"))throw new IllegalStateException(nome.Engine.version());var e=new nome.Engine(nome.Engine.newConfig());Files.write(Path.of("out.pdf"),e.render(Files.readString(Path.of("invoice.html")),new nome.Medium(50816,71872,71872,0,0)));}}'''
-CS='''using System.IO;if(nome.Engine.Version!="VERSION")throw new System.Exception(nome.Engine.Version);var e=new nome.Engine(nome.Engine.NewConfig());File.WriteAllBytes("out.pdf",e.Render(File.ReadAllText("invoice.html"),new nome.Medium(50816,71872,71872,0,0)));'''
+JAVA='''import java.nio.file.*;class Consumer { public static void main(String[] a)throws Exception {if(!com._3sln.nome.Engine.version().equals("VERSION"))throw new IllegalStateException(com._3sln.nome.Engine.version());var e=new com._3sln.nome.Engine(com._3sln.nome.Engine.newConfig());Files.write(Path.of("out.pdf"),e.render(Files.readString(Path.of("invoice.html")),new com._3sln.nome.Medium(50816,71872,71872,0,0)));}}'''
+CS='''using System.IO;if(Nome.Engine.Version!="VERSION")throw new System.Exception(Nome.Engine.Version);var e=new Nome.Engine(Nome.Engine.NewConfig());File.WriteAllBytes("out.pdf",e.Render(File.ReadAllText("invoice.html"),new Nome.Medium(50816,71872,71872,0,0)));'''
 JS='''import {readFile,writeFile} from 'node:fs/promises';import {loadFrom,Medium,version} from '@3sln/nome';if(version!=='VERSION')throw new Error(version);const n=await loadFrom(await readFile(new URL(import.meta.resolve('@3sln/nome/nome.wasm'))));await writeFile('out.pdf',await n.engine().render(await readFile('invoice.html','utf8'),new Medium(50816,71872,71872)));'''
 JS_THREADS='''import {readFile,writeFile} from 'node:fs/promises';import {fileURLToPath} from 'node:url';import {load,Medium} from '@3sln/nome';const n=await load(fileURLToPath(import.meta.resolve('@3sln/nome/nome.wasm')),{threads:2});if(n.threads!==2)throw new Error('threads fell back: '+n.threadsFallback);await writeFile('out-threads.pdf',await n.engine().render(await readFile('invoice.html','utf8'),new Medium(50816,71872,71872)));'''
 C='''#include "nome.h"
@@ -324,6 +333,30 @@ C='''#include "nome.h"
 #include <string.h>
 int main(){FILE*f=fopen("invoice.html","rb");fseek(f,0,SEEK_END);long n=ftell(f);rewind(f);char*s=calloc(n+1,1);fread(s,1,n,f);fclose(f);nome_config*c=nome_config_new();nome_engine*e=nome_engine_new(c);nome_medium m=nome_medium_new(50816,71872,71872,0,0);int32_t len=0;const uint8_t*p=nome_render(e,s,n,m,&len);if(!p||len<5)return 1;f=fopen("out.pdf","wb");fwrite(p,1,len,f);fclose(f);nome_bytes_free(p,len);free(s);return strcmp(nome_version(),"VERSION")!=0;}
 '''
+
+# D1571: WHAT THE GUIDES DO NOT NAME IS NOT REACHABLE. Each probe is a consumer
+# that names an internal -- the port and a generated module -- and must FAIL to
+# build against the packaged artifact, for the reason the language gives.
+def refused(args, cwd, env=None, *reasons):
+    r=subprocess.run([str(a) for a in args],cwd=cwd,env=dict(ENV,**(env or {})),capture_output=True,text=True)
+    out=r.stdout+r.stderr
+    assert r.returncode!=0,('an internal is reachable from a consumer',args)
+    for why in reasons: assert why in out,(why,out[-2000:])
+
+def hidden_java(app, artifact):
+    probe=app/'probe';text(probe/'Probe.java','class Probe{public static void main(String[] a){com._3sln.nome.Port.newCells();System.out.println(com._3sln.nome.Bundle.class);}}')
+    refused([JDK/'bin/javac','-cp',artifact,'-d',probe,probe/'Probe.java'],app,None,'Port is not public in com._3sln.nome','Bundle is not public in com._3sln.nome')
+
+def hidden_csharp(app, v):
+    probe=app/'probe';run('dotnet','new','console','--no-restore','-o',probe,cwd=app)
+    put(app/'NuGet.Config',probe/'NuGet.Config');text(probe/'Program.cs','Nome.Port.NewCells();System.Console.WriteLine(typeof(Nome.Bundle));')
+    env={'NUGET_PACKAGES':str(app/'packages')}
+    run('dotnet','add','package','Nome','--version',v,cwd=probe,env=env)
+    refused(['dotnet','build','-c','Release','--no-restore'],probe,env,"'Port' is inaccessible due to its protection level","'Bundle' is inaccessible due to its protection level")
+
+def hidden_go(app, env):
+    text(app/'probe/main.go','package main\nimport port "'+MODULE+'/internal/port"\nfunc main(){_ = port.NewCells()}\n')
+    refused(['go','build','./probe'],app,env,'use of internal package')
 
 def consume(host, files, dist, snippets=None, example='invoice'):
     v=version()
@@ -353,6 +386,7 @@ def consume(host, files, dist, snippets=None, example='invoice'):
             env={'GOPROXY':(app/'proxy').as_uri(),'GOSUMDB':'off','GOMODCACHE':str(app/'modcache')}
             run('go','get',MODULE+'@v'+v,cwd=app,env=env)
             run('go','run',*(['-tags','nome_slim'] if host=='packs' else []),'.',cwd=app,env=env)
+            if host=='go' and not snippets: hidden_go(app,env)
         elif host=='java':
             # Resolve the four Maven artifacts through an isolated local repository.
             artifact=dist/f'java/maven/com/3sln/nome/{v}/nome-{v}.jar'
@@ -360,11 +394,13 @@ def consume(host, files, dist, snippets=None, example='invoice'):
             text(app/'pom.xml',f'<project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion><groupId>consumer</groupId><artifactId>consumer</artifactId><version>1</version><dependencies><dependency><groupId>com.3sln</groupId><artifactId>nome</artifactId><version>{v}</version></dependency></dependencies><properties><maven.compiler.release>21</maven.compiler.release><project.build.sourceEncoding>UTF-8</project.build.sourceEncoding></properties><build><plugins><plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-compiler-plugin</artifactId><version>3.13.0</version></plugin></plugins></build></project>')
             text(app/'src/main/java/Consumer.java',code('Consumer.java',JAVA));run(MAVEN,'--batch-mode','--no-transfer-progress',f'-Dmaven.repo.local={app}/m2','verify',cwd=app)
             run(JDK/'bin/java','-cp',str(app/'target/classes')+os.pathsep+str(artifact),'Consumer',cwd=app)
+            if not snippets: hidden_java(app,artifact)
         elif host=='csharp':
             run('dotnet','new','console','--no-restore',cwd=app)
             text(app/'Program.cs',code('Program.cs',CS));text(app/'NuGet.Config',f'<configuration><packageSources><clear/><add key="local" value="{dist}/csharp"/></packageSources></configuration>')
             run('dotnet','add','package','Nome','--version',v,cwd=app,env={'NUGET_PACKAGES':str(app/'packages')})
             run('dotnet','run','-c','Release','--no-restore',cwd=app,env={'NUGET_PACKAGES':str(app/'packages')})
+            if not snippets: hidden_csharp(app,v)
         elif host in ['js','fonts','hyphenation','font-packs']:
             # D1459: an optional peer installs beside @3sln/nome and the fonts.
             text(app/'package.json','{"name":"consumer","version":"0.0.0","type":"module","private":true}')

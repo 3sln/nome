@@ -1,4 +1,4 @@
-package nome;
+package com._3sln.nome;
 
 // The JVM half of nome's RESOURCE REGISTRY (SPEC 5.3).
 //
@@ -158,7 +158,7 @@ public final class Resources {
     // How many bytes this run has resolved, for the BYTES limit (SPEC 5.5).
     private long bytes = 0;
     private Port.Cells budget=Port.newCells();
-    public void budgetFrom(Port.Cells b){budget=b;}
+    void budgetFrom(Port.Cells b){budget=b;}
 
     /**
      * The running total of resource bytes this registry has charged.

@@ -32,6 +32,8 @@ Registry eligibility and cross-platform release jobs remain unverified.
 | CLI | native executable archive | `nome` · [CLI](docs/guide/cli.md) |
 | Dart | pub.dev `nome` (FFI over the C library, bundled per platform by a build hook) | the C archive + `host/dart/nome` · [Dart](docs/guide/dart.md) |
 
+Each guide names the supported API; anything else a package exports is internal, hidden where the language allows, and may change in any 0.x release.
+
 With a locally packaged CLI on PATH and [the invoice](examples/invoice/index.html)
 copied to `invoice.html`:
 

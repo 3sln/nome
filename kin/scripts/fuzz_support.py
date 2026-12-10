@@ -49,7 +49,7 @@ def build_replay(w,log):
     run(['dotnet','build','-v','q','-c','Release','-o',c/'out'],cwd=c,stdout=log,stderr=subprocess.STDOUT)
     # Managed heaps are capped like Java's -Xmx384m: the RSS bound is about
     # nome's working set, not how lazily a collector returns memory (D1204).
-    return {'go':[w/'replay-go'],'rust':[w/'replay-rust'],'java':[jdk/'bin/java','-Xmx384m','-cp',j,'FuzzReplay'],'csharp':['env','DOTNET_GCHeapHardLimit=0x18000000','dotnet',c/'out/cs.dll']}
+    return {'go':[w/'replay-go'],'rust':[w/'replay-rust'],'java':[jdk/'bin/java','-Xmx384m','-cp',j,'com._3sln.nome.FuzzReplay'],'csharp':['env','DOTNET_GCHeapHardLimit=0x18000000','dotnet',c/'out/cs.dll']}
 
 def source_hash():
     h=hashlib.sha256()

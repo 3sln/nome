@@ -1,4 +1,4 @@
-namespace nome {
+namespace Nome {
 
 /// <summary>What a `Document` is projected ONTO -- SPEC 8: "`Document`,
 /// `Projection` and the medium are values."</summary>

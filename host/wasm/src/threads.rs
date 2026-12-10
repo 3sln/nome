@@ -110,6 +110,10 @@ fn pull(job: Job, n: usize) {
 /// gate's evidence that a render's units reached the pool.
 static WORKER_UNITS: AtomicUsize = AtomicUsize::new(0);
 
+// D1571: THE GATE'S HOOKS ARE NOT IN THE PRODUCTION MODULE. `bb wasm` builds
+// its threaded module with `--cfg nome_threads_test`; the packaged one has
+// neither export (tools/package.py checks).
+#[cfg(nome_threads_test)]
 #[no_mangle]
 pub extern "C" fn nome_threads_units() -> i32 {
     WORKER_UNITS.load(SeqCst).min(i32::MAX as usize) as i32
@@ -253,6 +257,7 @@ pub fn executor() -> Option<std::sync::Arc<dyn crate::port::Executor>> {
 // runs a nested 4-unit loop. Answers how many distinct threads ran a unit, so
 // the gate sees the work spread; a skipped or repeated unit is `par_for`'s
 // `executor-contract`.
+#[cfg(nome_threads_test)]
 #[no_mangle]
 pub extern "C" fn nome_threads_check(n: i32, fail_a: i32, fail_b: i32, nested: i32) -> i32 {
     let n = n.max(0) as usize;

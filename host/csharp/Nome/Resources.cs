@@ -1,4 +1,4 @@
-namespace nome;
+namespace Nome;
 
 // The CLR half of nome's RESOURCE REGISTRY (SPEC 5.3).
 //
@@ -129,7 +129,7 @@ public sealed class Resources {
     // How many bytes this run has resolved, for the BYTES limit (SPEC 5.5).
     private long bytes = 0;
     private Port.Cells budget=Port.NewCells();
-    public void BudgetFrom(Port.Cells b){budget=b;}
+    internal void BudgetFrom(Port.Cells b){budget=b;}
 
     /// The running total of resource bytes this registry has charged.
     ///

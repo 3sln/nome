@@ -170,13 +170,14 @@ fi
 JDK="${NOME_JDK:-/opt/homebrew/opt/openjdk}"
 [ -x "$JDK/bin/javac" ] || JDK=$(/usr/libexec/java_home 2>/dev/null || true)
 cat > "$work/Probe.java" <<'JAVA'
+package com._3sln.nome;
 import java.nio.file.*;
 public class Probe {
     public static void main(String[] a) throws Exception {
-        nome.Compiler c = nome.Engine.compilerFor("application/xhtml+xml");
+        Compiler c = Engine.compilerFor("application/xhtml+xml");
         if (c == null) { System.out.println("absent"); return; }
-        nome.Engine e = new nome.Engine(nome.Engine.newConfig());
-        nome.Document d = e.expandTree(c.compile(Files.readAllBytes(Path.of(a[0]))));
+        Engine e = new Engine(Engine.newConfig());
+        Document d = e.expandTree(c.compile(Files.readAllBytes(Path.of(a[0]))));
         for (String id : new String[]{"up", "lo", "p"})
             for (int el : d.elements()) if (d.attr(el, "id").equals(id)) System.out.println(id + " " + d.value(el, "color"));
         for (int el : d.elements()) if (d.attr(el, "id").equals("r")) System.out.println("r " + d.tagName(el));
@@ -196,7 +197,7 @@ if [ -x "$JDK/bin/javac" ]; then
     ./kin/scripts/font-assets "$d/nome/fonts"
     cp "$work/Probe.java" "$d/"
     if (cd "$d" && "$nome_cap" 900 "$JDK/bin/javac" -encoding UTF-8 -nowarn -d . nome/*.java Probe.java > err 2>&1 \
-        && "$nome_cap" 900 "$JDK/bin/java" -cp . Probe "$work/page.xhtml" "$work" > out.txt 2>> err); then :; else
+        && "$nome_cap" 900 "$JDK/bin/java" -cp . com._3sln.nome.Probe "$work/page.xhtml" "$work" > out.txt 2>> err); then :; else
       echo "  FAIL Java ($arm):"; sed 's/^/    /' "$d/err" | head; bad=1; continue
     fi
     if [ "$arm" = in ]; then
@@ -232,9 +233,9 @@ PROJ
     cat > "$d/Probe.cs" <<'CS'
 static class Probe {
     static int Main(string[] a) {
-        var c = nome.Engine.CompilerFor("application/xhtml+xml");
+        var c = Nome.Engine.CompilerFor("application/xhtml+xml");
         if (c == null) { System.Console.WriteLine("absent"); return 0; }
-        var e = new nome.Engine(nome.Engine.NewConfig());
+        var e = new Nome.Engine(Nome.Engine.NewConfig());
         var d = e.ExpandTree(c.Compile(System.IO.File.ReadAllBytes(a[0])));
         foreach (var id in new[] { "up", "lo", "p" })
             foreach (int el in d.Elements()) if (d.Attr(el, "id") == id) System.Console.WriteLine(id + " " + d.Value(el, "color"));

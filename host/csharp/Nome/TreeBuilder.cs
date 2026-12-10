@@ -1,4 +1,4 @@
-namespace nome;
+namespace Nome;
 
 /// <summary>
 /// One document's DOM, built a node at a time -- THE DOCUMENT INPUT (D1467). A
@@ -18,9 +18,9 @@ public sealed class TreeBuilder {
     public const string NamespaceXml = "http://www.w3.org/XML/1998/namespace";
     public const string NamespaceXmlns = "http://www.w3.org/2000/xmlns/";
 
-    internal readonly nome.Port.Cells nodes = nome.Port.NewCells();
-    internal readonly nome.Port.Cells attrs = nome.Port.NewCells();
-    internal readonly nome.Port.Cells text = nome.Port.NewCells();
+    internal readonly Nome.Port.Cells nodes = Nome.Port.NewCells();
+    internal readonly Nome.Port.Cells attrs = Nome.Port.NewCells();
+    internal readonly Nome.Port.Cells text = Nome.Port.NewCells();
     internal int doc;
     internal bool quirks;
     private bool used, finished;
@@ -28,7 +28,7 @@ public sealed class TreeBuilder {
     /// <summary>A document; <paramref name="xml"/> makes it an XML document.</summary>
     public TreeBuilder(bool xml) {
         Xml = xml;
-        doc = nome.Dombuild.DbDocument(nodes, xml ? 1 : 0);
+        doc = Nome.Dombuild.DbDocument(nodes, xml ? 1 : 0);
     }
 
     private TreeBuilder(bool xml, bool finished) {
@@ -47,7 +47,7 @@ public sealed class TreeBuilder {
     /// <summary>A detached element named <paramref name="name"/> in <paramref name="ns"/> (a URI; "" is none).</summary>
     public int Element(string ns, string name) {
         Live();
-        int el = nome.Dombuild.DbElement(nodes, text, Utf8(name), nome.Dombuild.DbNsElement(Utf8(ns)));
+        int el = Nome.Dombuild.DbElement(nodes, text, Utf8(name), Nome.Dombuild.DbNsElement(Utf8(ns)));
         if (el < 0) throw NomeException.Tree("not an element name: \"" + name + "\"");
         return el;
     }
@@ -55,21 +55,21 @@ public sealed class TreeBuilder {
     /// <summary>An attribute on element <paramref name="el"/>; a second of the same name in the same namespace is refused.</summary>
     public void Attr(int el, string ns, string name, string value) {
         Live();
-        int r = nome.Dombuild.DbAttr(nodes, attrs, text, el, Utf8(name), nome.Dombuild.DbNsAttr(Utf8(ns)), Utf8(value));
+        int r = Nome.Dombuild.DbAttr(nodes, attrs, text, el, Utf8(name), Nome.Dombuild.DbNsAttr(Utf8(ns)), Utf8(value));
         if (r == -1) throw NomeException.Tree("no attribute \"" + name + "\" on node " + el);
         if (r == -2) throw NomeException.Tree("duplicate attribute \"" + name + "\"");
     }
 
     /// <summary>A detached text node. Adjacent text nodes become one.</summary>
-    public int Text(string data) { Live(); return nome.Dombuild.DbText(nodes, text, Utf8(data)); }
+    public int Text(string data) { Live(); return Nome.Dombuild.DbText(nodes, text, Utf8(data)); }
 
     /// <summary>A detached comment.</summary>
-    public int Comment(string data) { Live(); return nome.Dombuild.DbComment(nodes, text, Utf8(data)); }
+    public int Comment(string data) { Live(); return Nome.Dombuild.DbComment(nodes, text, Utf8(data)); }
 
     /// <summary>A detached processing instruction.</summary>
     public int ProcessingInstruction(string target, string data) {
         Live();
-        int n = nome.Dombuild.DbPi(nodes, text, Utf8(target), Utf8(data));
+        int n = Nome.Dombuild.DbPi(nodes, text, Utf8(target), Utf8(data));
         if (n < 0) throw NomeException.Tree("not a processing-instruction target: \"" + target + "\"");
         return n;
     }
@@ -77,13 +77,13 @@ public sealed class TreeBuilder {
     /// <summary>A detached doctype; an empty identifier is a missing one.</summary>
     public int Doctype(string name, string publicId, string systemId) {
         Live();
-        return nome.Dombuild.DbDoctype(nodes, text, Utf8(name), Utf8(publicId), Utf8(systemId));
+        return Nome.Dombuild.DbDoctype(nodes, text, Utf8(name), Utf8(publicId), Utf8(systemId));
     }
 
     /// <summary>Attaches a detached <paramref name="child"/> as <paramref name="parent"/>'s last child.</summary>
     public void Append(int parent, int child) {
         Live();
-        if (nome.Dombuild.DbAppend(nodes, parent, child) < 0)
+        if (Nome.Dombuild.DbAppend(nodes, parent, child) < 0)
             throw NomeException.Tree("cannot append node " + child + " to node " + parent);
     }
 
@@ -94,7 +94,7 @@ public sealed class TreeBuilder {
     internal void Finish() {
         if (!finished) {
             finished = true;
-            nome.Dombuild.DbFinish(nodes, attrs, text, doc);
+            Nome.Dombuild.DbFinish(nodes, attrs, text, doc);
         }
     }
 
@@ -113,10 +113,10 @@ public sealed class TreeBuilder {
     /// <summary>nome's HTML parser into a tree: an HTML document, quirks as the parser decides.</summary>
     internal static TreeBuilder CompileHtml(byte[] b) {
         var t = new TreeBuilder(false, true);
-        var st = nome.Port.NewCells();
-        t.doc = nome.Tree.Build(b, t.nodes, t.attrs, t.text, nome.Port.NewCells(), st,
-                                nome.Port.NewCells(), nome.Port.NewCells());
-        t.quirks = nome.Port.CellsAt(st, nome.Tree.StDocQuirks()) == 1;
+        var st = Nome.Port.NewCells();
+        t.doc = Nome.Tree.Build(b, t.nodes, t.attrs, t.text, Nome.Port.NewCells(), st,
+                                Nome.Port.NewCells(), Nome.Port.NewCells());
+        t.quirks = Nome.Port.CellsAt(st, Nome.Tree.StDocQuirks()) == 1;
         return t;
     }
 }

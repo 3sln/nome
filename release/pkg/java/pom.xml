@@ -77,7 +77,7 @@
               <addDefaultEntries>false</addDefaultEntries>
             </manifest>
             <manifestEntries>
-              <Automatic-Module-Name>nome</Automatic-Module-Name>
+              <Automatic-Module-Name>com._3sln.nome</Automatic-Module-Name>
             </manifestEntries>
           </archive>
         </configuration>
@@ -102,8 +102,8 @@
         <configuration>
 
           <sourcepath>${project.basedir}/src/main/java</sourcepath>
-          <subpackages>nome</subpackages>
-          <excludePackageNames>nome.*test:nome.*probe</excludePackageNames>
+          <subpackages>com._3sln.nome</subpackages>
+          <excludePackageNames>com._3sln.nome.*test:com._3sln.nome.*probe</excludePackageNames>
           <doclint>none</doclint>
           <quiet>true</quiet>
         </configuration>
@@ -131,7 +131,7 @@
             <artifactId>maven-compiler-plugin</artifactId>
             <configuration>
               <excludes>
-                <exclude>nome/XhtmlCompiler.java</exclude>
+                <exclude>com/_3sln/nome/XhtmlCompiler.java</exclude>
               </excludes>
             </configuration>
           </plugin>

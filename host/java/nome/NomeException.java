@@ -1,4 +1,4 @@
-package nome;
+package com._3sln.nome;
 
 /**
  * Every failure an SDK entry point throws (D1484): a refusal, a limit breach, a
@@ -33,18 +33,18 @@ public final class NomeException extends RuntimeException {
     public String name() { return name; }
 
     private static String word(int kind) {
-        nome.Port.Bytes w = nome.Port.newBytes();
-        nome.Diag.dgKindWord(kind, w);
-        return new String(nome.Port.bytesBlob(w), java.nio.charset.StandardCharsets.UTF_8);
+        Port.Bytes w = Port.newBytes();
+        Diag.dgKindWord(kind, w);
+        return new String(Port.bytesBlob(w), java.nio.charset.StandardCharsets.UTF_8);
     }
 
     /** The exception a diagnostic's sentence is, by kin's table. */
     static NomeException diagnosed(String message, Throwable cause) {
         byte[] b = message.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        nome.Port.Bytes n = nome.Port.newBytes();
-        nome.Diag.dgName(b, n);
-        String kind = word(nome.Diag.dgKind(b));
-        String name = new String(nome.Port.bytesBlob(n), java.nio.charset.StandardCharsets.UTF_8);
+        Port.Bytes n = Port.newBytes();
+        Diag.dgName(b, n);
+        String kind = word(Diag.dgKind(b));
+        String name = new String(Port.bytesBlob(n), java.nio.charset.StandardCharsets.UTF_8);
         return new NomeException(kind, name, message, cause);
     }
 

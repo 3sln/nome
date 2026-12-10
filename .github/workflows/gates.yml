@@ -417,8 +417,12 @@ jobs:
         run: |
           for arm in before after; do
             tar xzf drivers-$arm.tgz
-            printf '#!/bin/sh\nexec "%s/bin/java" -XX:TieredStopAtLevel=1 -cp "%s" Render "$@"\n' \
-              "$JAVA_HOME" "$GITHUB_WORKSPACE/drivers/$arm/build/javabin" > drivers/$arm/render-java
+            # D1571: the Java arm's class is `com._3sln.nome.Render`; a base
+            # built before the rename has it in the default package.
+            main=com._3sln.nome.Render
+            [ -f "drivers/$arm/build/javabin/com/_3sln/nome/Render.class" ] || main=Render
+            printf '#!/bin/sh\nexec "%s/bin/java" -XX:TieredStopAtLevel=1 -cp "%s" %s "$@"\n' \
+              "$JAVA_HOME" "$GITHUB_WORKSPACE/drivers/$arm/build/javabin" "$main" > drivers/$arm/render-java
             chmod +x drivers/$arm/render-java
           done
 

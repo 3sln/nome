@@ -1,4 +1,4 @@
-package nome;
+package com._3sln.nome;
 
 /// The embedder-facing entry point: SPEC §8's `Engine` and its `Config`.
 ///
@@ -19,26 +19,26 @@ package nome;
 public final class Engine {
     static {
         // PP1 (D1479): the page-deflate jobs' unit.
-        nome.Port.zlib = nome.Deflate::dzZlib;
+        Port.zlib = Deflate::dzZlib;
         // PP2 (D1480): the page-tape jobs' unit.
-        nome.Port.tape = nome.Emitloop::epTaggedPageTape;
+        Port.tape = Emitloop::epTaggedPageTape;
         // PP3 (D1481): the font-preparation jobs' unit.
-        nome.Port.fontJob = nome.Emitloop::epFontJob;
+        Port.fontJob = Emitloop::epFontJob;
         // PP3 (D1487): the paint-row jobs' unit.
-        nome.Port.rowsJob = nome.Paintfill::pfRowsJob;
+        Port.rowsJob = Paintfill::pfRowsJob;
         // PP5 (D1501): the layout-facts jobs' unit.
-        nome.Port.factsJob = nome.Layoutfill::loFactsJob;
+        Port.factsJob = Layoutfill::loFactsJob;
         // PP4 (D1496): the text pass's paragraph jobs' unit.
-        nome.Port.textJob = nome.Textpass::tpLiftJob;
+        Port.textJob = Textpass::tpLiftJob;
         // B15: the port merges an engine's registry with the bundled one.
-        nome.Port.hyphenationMerge = (a, b) -> {
-            nome.Port.Bytes out = nome.Port.newBytes();
-            nome.Hyphenreg.hrMerge(a, b, out);
-            return nome.Port.bytesBlob(out);
+        Port.hyphenationMerge = (a, b) -> {
+            Port.Bytes out = Port.newBytes();
+            Hyphenreg.hrMerge(a, b, out);
+            return Port.bytesBlob(out);
         };
     }
 
-    final nome.Port.Cells svgCache=nome.Port.newCells();
+    final Port.Cells svgCache=Port.newCells();
     /// A Config is what an embedder holds and hands to an engine. It carries
     /// nothing yet; it exists so that the shape is the same one the Go and
     /// Rust halves have, where the registry and the resolvers hang off it.
@@ -56,7 +56,7 @@ public final class Engine {
         final java.util.Map<Integer, Integer> limits = new java.util.LinkedHashMap<>();
 
         /** The job's non-numeric inputs (D1300), `nome.pdfjob`'s table. */
-        final nome.Port.Cells job = nome.Port.newCells();
+        final Port.Cells job = Port.newCells();
 
         /** SPEC 8's Entropy port (D1415); null is the platform's CSPRNG. */
         java.util.function.Consumer<byte[]> entropy;
@@ -102,7 +102,7 @@ public final class Engine {
                              String description, String modified) { return NomeException.configured(() -> attachUnguarded(name, data, mime, relationship, description, modified)); }
         private Config attachUnguarded(String name, byte[] data, String mime, String relationship, String description, String modified) {
             java.nio.charset.Charset u = java.nio.charset.StandardCharsets.UTF_8;
-            nome.Pdfjob.jbAttach(job, name.getBytes(u), data, mime.getBytes(u),
+            Pdfjob.jbAttach(job, name.getBytes(u), data, mime.getBytes(u),
                 relationship.getBytes(u), description.getBytes(u), modified.getBytes(u));
             return this;
         }
@@ -115,14 +115,14 @@ public final class Engine {
          */
         public Config outputIntent(byte[] profile) { return NomeException.configured(() -> outputIntentUnguarded(profile)); }
         private Config outputIntentUnguarded(byte[] profile) {
-            nome.Pdfjob.jbIntent(job, profile);
+            Pdfjob.jbIntent(job, profile);
             return this;
         }
 
         /** Configured bound; takes precedence over NOME_LIMIT_*. */
         public Config limit(String name, int value) { return NomeException.configured(() -> limitUnguarded(name, value)); }
         private Config limitUnguarded(String name, int value) {
-            int kind=nome.Limits.lkFind(name.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            int kind=Limits.lkFind(name.getBytes(java.nio.charset.StandardCharsets.UTF_8));
             if(kind<0)throw new IllegalArgumentException("`"+name+"` is not a limit nome has.");
             limits.put(kind, value);
             return this;
@@ -139,9 +139,9 @@ public final class Engine {
         public Config setting(String name, String value) { return NomeException.configured(() -> settingUnguarded(name, value)); }
         private Config settingUnguarded(String name, String value) {
             // A JOB SETTING THAT IS NOT A NUMBER (D1300) goes to `nome.pdfjob`.
-            int jobKind = nome.Pdfjob.jbFind(name.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            int jobKind = Pdfjob.jbFind(name.getBytes(java.nio.charset.StandardCharsets.UTF_8));
             if (jobKind >= 0) {
-                nome.Pdfjob.jbSet(job, jobKind, value.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                Pdfjob.jbSet(job, jobKind, value.getBytes(java.nio.charset.StandardCharsets.UTF_8));
                 return this;
             }
             settings.putAll(settingNamed(name, value));
@@ -156,9 +156,9 @@ public final class Engine {
          * otherwise invisible until something reads the setting -- and nothing
          * does yet (P7.7's second leaf).
          */
-        public int settingOf(int kind) {
+        int settingOf(int kind) {
             Integer had = settings.get(kind);
-            return had != null ? had.intValue() : nome.Port.settingOf(kind);
+            return had != null ? had.intValue() : Port.settingOf(kind);
         }
 
         /**
@@ -181,106 +181,106 @@ public final class Engine {
             case "conformance": {
                 int part, level;
                 switch (value) {
-                case "none":     part = nome.Conform.cnNoPart();
-                                 level = nome.Conform.cnLevelB(); break;
-                case "PDF/A-1b": part = nome.Conform.cnPdfa1();
-                                 level = nome.Conform.cnLevelB(); break;
-                case "PDF/A-1a": part = nome.Conform.cnPdfa1();
-                                 level = nome.Conform.cnLevelA(); break;
-                case "PDF/A-2b": part = nome.Conform.cnPdfa2();
-                                 level = nome.Conform.cnLevelB(); break;
-                case "PDF/A-2u": part = nome.Conform.cnPdfa2();
-                                 level = nome.Conform.cnLevelU(); break;
-                case "PDF/A-2a": part = nome.Conform.cnPdfa2();
-                                 level = nome.Conform.cnLevelA(); break;
-                case "PDF/A-3b": part = nome.Conform.cnPdfa3();
-                                 level = nome.Conform.cnLevelB(); break;
-                case "PDF/A-3u": part = nome.Conform.cnPdfa3();
-                                 level = nome.Conform.cnLevelU(); break;
-                case "PDF/A-3a": part = nome.Conform.cnPdfa3();
-                                 level = nome.Conform.cnLevelA(); break;
+                case "none":     part = Conform.cnNoPart();
+                                 level = Conform.cnLevelB(); break;
+                case "PDF/A-1b": part = Conform.cnPdfa1();
+                                 level = Conform.cnLevelB(); break;
+                case "PDF/A-1a": part = Conform.cnPdfa1();
+                                 level = Conform.cnLevelA(); break;
+                case "PDF/A-2b": part = Conform.cnPdfa2();
+                                 level = Conform.cnLevelB(); break;
+                case "PDF/A-2u": part = Conform.cnPdfa2();
+                                 level = Conform.cnLevelU(); break;
+                case "PDF/A-2a": part = Conform.cnPdfa2();
+                                 level = Conform.cnLevelA(); break;
+                case "PDF/A-3b": part = Conform.cnPdfa3();
+                                 level = Conform.cnLevelB(); break;
+                case "PDF/A-3u": part = Conform.cnPdfa3();
+                                 level = Conform.cnLevelU(); break;
+                case "PDF/A-3a": part = Conform.cnPdfa3();
+                                 level = Conform.cnLevelA(); break;
                 default: throw refused(value, "conformance claim",
                     "none, PDF/A-1b, PDF/A-1a, PDF/A-2b, PDF/A-2u, PDF/A-2a, "
                     + "PDF/A-3b, PDF/A-3u, PDF/A-3a");
                 }
-                out.put(nome.Settings.skProfilePart(), part);
-                out.put(nome.Settings.skProfileLevel(), level);
+                out.put(Settings.skProfilePart(), part);
+                out.put(Settings.skProfileLevel(), level);
                 return out;
             }
             // AND PDF/UA IS ITS OWN SETTING, not a level of PDF/A: a document
             // may claim both, one, or neither.
             case "pdf-ua":
                 if (value.equals("yes")) {
-                    out.put(nome.Settings.skProfileUa(), 1);
+                    out.put(Settings.skProfileUa(), 1);
                     return out;
                 }
                 if (value.equals("no")) {
-                    out.put(nome.Settings.skProfileUa(), 0);
+                    out.put(Settings.skProfileUa(), 0);
                     return out;
                 }
                 throw refused(value, "PDF/UA claim", "yes, no");
             case "duplex":
                 if (value.equals("simplex")) {
-                    out.put(nome.Settings.skDuplex(),
-                            nome.Extension.xnDuplexSimplex());
+                    out.put(Settings.skDuplex(),
+                            Extension.xnDuplexSimplex());
                     return out;
                 }
                 if (value.equals("flip-short-edge")) {
-                    out.put(nome.Settings.skDuplex(),
-                            nome.Extension.xnDuplexShort());
+                    out.put(Settings.skDuplex(),
+                            Extension.xnDuplexShort());
                     return out;
                 }
                 if (value.equals("flip-long-edge")) {
-                    out.put(nome.Settings.skDuplex(),
-                            nome.Extension.xnDuplexLong());
+                    out.put(Settings.skDuplex(),
+                            Extension.xnDuplexLong());
                     return out;
                 }
                 throw refused(value, "duplex setting",
                               "simplex, flip-short-edge, flip-long-edge");
             case "imposition":
                 if (value.equals("cut")) {
-                    out.put(nome.Settings.skMode(), nome.Impose.imCut());
+                    out.put(Settings.skMode(), Impose.imCut());
                     return out;
                 }
                 if (value.equals("fold")) {
-                    out.put(nome.Settings.skMode(), nome.Impose.imFold());
+                    out.put(Settings.skMode(), Impose.imFold());
                     return out;
                 }
                 throw refused(value, "imposition", "cut, fold");
             case "output-format":
                 if (!value.equals("pdf") && !value.equals("png") && !value.equals("svg"))
                     throw refused(value, "output format", "pdf, png, svg");
-                out.put(nome.Settings.skOutputFormat(), value.equals("svg") ? 2 : value.equals("png") ? 1 : 0);
+                out.put(Settings.skOutputFormat(), value.equals("svg") ? 2 : value.equals("png") ? 1 : 0);
                 return out;
             case "svg-text":
                 if (!value.equals("text") && !value.equals("outline"))
                     throw refused(value, "SVG text", "text, outline");
-                out.put(nome.Settings.skSvgText(), value.equals("outline") ? 1 : 0);
+                out.put(Settings.skSvgText(), value.equals("outline") ? 1 : 0);
                 return out;
             case "raster-dpi": {
                 int dpi;
                 try { dpi = value.matches("[+-]?[0-9]+") ? Integer.parseInt(value) : 0; }
                 catch (NumberFormatException ex) { dpi = 0; }
-                if (nome.Settings.skHolds(nome.Settings.skRasterDpi(), dpi) != 1)
+                if (Settings.skHolds(Settings.skRasterDpi(), dpi) != 1)
                     throw refused(value, "raster DPI", "an integer from 1 through 2400");
-                out.put(nome.Settings.skRasterDpi(), dpi);
+                out.put(Settings.skRasterDpi(), dpi);
                 return out;
             }
             case "font-sources": {
-                int mode=nome.Bundledfonts.bfMode(value.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                int mode=Bundledfonts.bfMode(value.getBytes(java.nio.charset.StandardCharsets.UTF_8));
                 if(mode<0)throw refused(value,"font-sources setting","bundled, bundled+system, system+bundled");
-                out.put(nome.Settings.skFontSources(), nome.Settings.skFontSourcesCheck(mode));
+                out.put(Settings.skFontSources(), Settings.skFontSourcesCheck(mode));
                 return out;
             }
             // FILLABLE FORMS (D1294): `interactive` makes HTML controls
             // AcroForm fields; `static`, the default, prints them as marks.
             case "forms":
                 if (value.equals("static")) {
-                    out.put(nome.Settings.skForms(), nome.Acroform.afStatic());
+                    out.put(Settings.skForms(), Acroform.afStatic());
                     return out;
                 }
                 if (value.equals("interactive")) {
-                    out.put(nome.Settings.skForms(), nome.Acroform.afInteractive());
+                    out.put(Settings.skForms(), Acroform.afInteractive());
                     return out;
                 }
                 throw refused(value, "forms setting", "static, interactive");
@@ -288,23 +288,23 @@ public final class Engine {
             // bridge; on implies `extensions` (kin's `sk-extensions-on`).
             case "prince-compat":
                 if (value.equals("on")) {
-                    out.put(nome.Settings.skPrinceCompat(), 1);
+                    out.put(Settings.skPrinceCompat(), 1);
                     return out;
                 }
                 if (value.equals("off")) {
-                    out.put(nome.Settings.skPrinceCompat(), 0);
+                    out.put(Settings.skPrinceCompat(), 0);
                     return out;
                 }
                 throw refused(value, "prince-compat setting", "on, off");
             case "extensions":
                 if (value.equals("on")) {
-                    out.put(nome.Settings.skExtensions(),
-                            nome.Extension.xnOn());
+                    out.put(Settings.skExtensions(),
+                            Extension.xnOn());
                     return out;
                 }
                 if (value.equals("off")) {
-                    out.put(nome.Settings.skExtensions(),
-                            nome.Extension.xnOff());
+                    out.put(Settings.skExtensions(),
+                            Extension.xnOff());
                     return out;
                 }
                 throw refused(value, "extensions setting", "on, off");
@@ -314,16 +314,16 @@ public final class Engine {
                 int n;
                 try { n = Integer.parseInt(value); }
                 catch (NumberFormatException e) { n = -1; }
-                if (nome.Settings.skHolds(nome.Settings.skUp(), n) != 1) {
+                if (Settings.skHolds(Settings.skUp(), n) != 1) {
                     throw new IllegalArgumentException("`" + value + "` is not a "
                         + "number of page boxes nome will put on one side of a "
                         + "sheet -- it takes "
-                        + nome.Settings.skLeast(nome.Settings.skUp()) + " to "
-                        + nome.Settings.skMost(nome.Settings.skUp())
+                        + Settings.skLeast(Settings.skUp()) + " to "
+                        + Settings.skMost(Settings.skUp())
                         + ". Beyond that a page box is a thumbnail, and a caller "
                         + "that wants thumbnails wants an image.");
                 }
-                out.put(nome.Settings.skUp(), n);
+                out.put(Settings.skUp(), n);
                 return out;
             }
             }
@@ -395,10 +395,10 @@ public final class Engine {
         /// rather than a network call nobody asked for.
         final java.util.List<String> resolverScheme =
             new java.util.ArrayList<>();
-        final java.util.List<nome.Resources.Resolver> resolverFn =
+        final java.util.List<Resources.Resolver> resolverFn =
             new java.util.ArrayList<>();
 
-        public Config resolver(String scheme, nome.Resources.Resolver fn) {
+        public Config resolver(String scheme, Resources.Resolver fn) {
             resolverScheme.add(scheme);
             resolverFn.add(fn);
             return this;
@@ -406,7 +406,7 @@ public final class Engine {
 
         /// The hyphenation dictionaries registered by `hyphenation` (B15),
         /// `nome.hyphenreg`'s registry; the engine packs it.
-        final nome.Port.Cells hyph = nome.Port.newCells();
+        final Port.Cells hyph = Port.newCells();
 
         /// Hyphenation registers a hyphenation dictionary for a BCP 47 language tag (SPEC
         /// 5.3, B15) from its bytes in an open format: `tex` (hyph-utf8's
@@ -423,10 +423,10 @@ public final class Engine {
         /// language no dictionary answered.
         public Config hyphenation(String tag, String format, byte[] dictionary) { return NomeException.configured(() -> hyphenationUnguarded(tag, format, dictionary)); }
         private Config hyphenationUnguarded(String tag, String format, byte[] dictionary) {
-            nome.Port.Bytes msg = nome.Port.newBytes();
+            Port.Bytes msg = Port.newBytes();
             java.nio.charset.Charset utf8 = java.nio.charset.StandardCharsets.UTF_8;
-            if (nome.Hyphenreg.hrRegister(hyph, tag.getBytes(utf8), format.getBytes(utf8), dictionary, msg) != 1) {
-                throw NomeException.configError(new String(nome.Port.bytesBlob(msg), utf8));
+            if (Hyphenreg.hrRegister(hyph, tag.getBytes(utf8), format.getBytes(utf8), dictionary, msg) != 1) {
+                throw NomeException.configError(new String(Port.bytesBlob(msg), utf8));
             }
             return this;
         }
@@ -444,10 +444,10 @@ public final class Engine {
         /// dictionary answered.
         public Config segmentation(String tag, String format, byte[] words) { return NomeException.configured(() -> segmentationUnguarded(tag, format, words)); }
         private Config segmentationUnguarded(String tag, String format, byte[] words) {
-            nome.Port.Bytes msg = nome.Port.newBytes();
+            Port.Bytes msg = Port.newBytes();
             java.nio.charset.Charset utf8 = java.nio.charset.StandardCharsets.UTF_8;
-            if (nome.Segreg.srRegister(hyph, tag.getBytes(utf8), format.getBytes(utf8), words, msg) != 1) {
-                throw NomeException.configError(new String(nome.Port.bytesBlob(msg), utf8));
+            if (Segreg.srRegister(hyph, tag.getBytes(utf8), format.getBytes(utf8), words, msg) != 1) {
+                throw NomeException.configError(new String(Port.bytesBlob(msg), utf8));
             }
             return this;
         }
@@ -464,11 +464,11 @@ public final class Engine {
         /// a config without the call behaves as it always did.
         public Config fontPack(String pack, byte[] font) { return NomeException.configured(() -> fontPackUnguarded(pack, font)); }
         private Config fontPackUnguarded(String pack, byte[] font) {
-            int id = nome.Bundledfonts.bfPackId(pack.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            int id = Bundledfonts.bfPackId(pack.getBytes(java.nio.charset.StandardCharsets.UTF_8));
             if (id < 0) {
                 throw new IllegalArgumentException("`" + pack + "` is not a font pack nome has: arabic, hebrew, devanagari, bengali, thai, cjk-jp, cjk-kr, cjk-sc, cjk-tc.");
             }
-            if (nome.Bundledfonts.bfCheck(id, font) != 1) {
+            if (Bundledfonts.bfCheck(id, font) != 1) {
                 throw new IllegalArgumentException("font-pack-integrity: `" + pack + "` is not the pinned face");
             }
             return fontPack(id, font.clone());
@@ -486,19 +486,19 @@ public final class Engine {
         /// fetched.
         public Config pack(byte[] pack) { return NomeException.configured(() -> packUnguarded(pack)); }
         private Config packUnguarded(byte[] pack) {
-            nome.Port.Cells entries = nome.Port.newCells();
-            nome.Port.Bytes msg = nome.Port.newBytes();
-            if (nome.Respack.rpRegister(pack, hyph, entries, msg) != 1) {
-                throw NomeException.configError(new String(nome.Port.bytesBlob(msg), java.nio.charset.StandardCharsets.UTF_8));
+            Port.Cells entries = Port.newCells();
+            Port.Bytes msg = Port.newBytes();
+            if (Respack.rpRegister(pack, hyph, entries, msg) != 1) {
+                throw NomeException.configError(new String(Port.bytesBlob(msg), java.nio.charset.StandardCharsets.UTF_8));
             }
-            int stride = nome.Respack.rpStride();
-            for (int e = 0; e + stride <= nome.Port.cellsLen(entries); e += stride) {
-                if (nome.Port.cellsAt(entries, e + nome.Respack.rpFKind()) != nome.Respack.rpFont()) continue;
-                int key = nome.Port.cellsAt(entries, e + nome.Respack.rpFKey());
-                int data = nome.Port.cellsAt(entries, e + nome.Respack.rpFData());
-                byte[] name = java.util.Arrays.copyOfRange(pack, key, key + nome.Port.cellsAt(entries, e + nome.Respack.rpFKeyLen()));
-                fontPack(nome.Bundledfonts.bfPackId(name),
-                         java.util.Arrays.copyOfRange(pack, data, data + nome.Port.cellsAt(entries, e + nome.Respack.rpFDataLen())));
+            int stride = Respack.rpStride();
+            for (int e = 0; e + stride <= Port.cellsLen(entries); e += stride) {
+                if (Port.cellsAt(entries, e + Respack.rpFKind()) != Respack.rpFont()) continue;
+                int key = Port.cellsAt(entries, e + Respack.rpFKey());
+                int data = Port.cellsAt(entries, e + Respack.rpFData());
+                byte[] name = java.util.Arrays.copyOfRange(pack, key, key + Port.cellsAt(entries, e + Respack.rpFKeyLen()));
+                fontPack(Bundledfonts.bfPackId(name),
+                         java.util.Arrays.copyOfRange(pack, data, data + Port.cellsAt(entries, e + Respack.rpFDataLen())));
             }
             return this;
         }
@@ -506,15 +506,15 @@ public final class Engine {
         private Config fontPack(int id, byte[] font) {
             if (packs.isEmpty()) {
                 resolver("nome-font", url -> {
-                    byte[] b = packs.get(nome.Bundledfonts.bfId(url.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
-                    return b == null ? nome.Resources.Outcome.absent() : nome.Resources.Outcome.found(b);
+                    byte[] b = packs.get(Bundledfonts.bfId(url.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+                    return b == null ? Resources.Outcome.absent() : Resources.Outcome.found(b);
                 });
             }
             if (!packs.containsKey(id)) {
-                nome.Port.Cells cs = nome.Port.newCells();
-                int n = nome.Bundledfonts.bfPackFill(id, cs);
+                Port.Cells cs = Port.newCells();
+                int n = Bundledfonts.bfPackFill(id, cs);
                 byte[] css = new byte[n];
-                for (int i = 0; i < n; i++) css[i] = (byte) nome.Port.cellsAt(cs, i);
+                for (int i = 0; i < n; i++) css[i] = (byte) Port.cellsAt(cs, i);
                 sheet(new String(css, java.nio.charset.StandardCharsets.UTF_8), 0);
             }
             packs.put(id, font);
@@ -532,36 +532,36 @@ public final class Engine {
             new java.util.ArrayList<>();
         final java.util.List<Boolean> expanderHasToken =
             new java.util.ArrayList<>();
-        final java.util.List<nome.Expander> expanderFn =
+        final java.util.List<Expander> expanderFn =
             new java.util.ArrayList<>();
 
         /// WHERE AN EXPANDER'S `acquire` GOES -- SPEC §2.0.2. None registered
         /// is not an error: it is a component asking for something this embedder
         /// does not supply, and `acquire` answers null.
-        nome.Provider provider;
+        Provider provider;
 
         /// Who answers this config's pack requests (D1462); null asks nothing.
         Packs packsAnswer;
 
         /// Where a render's independent units run (PP0, D1472); null is serial.
-        nome.Executor executor;
+        Executor executor;
 
         /**
          * Where this config's renders run their independent units (PP0, D1472;
-         * SPEC 6): see {@link nome.Executor}. Null, the default, runs them one
+         * SPEC 6): see {@link Executor}. Null, the default, runs them one
          * after another on the rendering thread -- the byte reference -- and
          * any executor gives the same bytes. Today the units are a resolve's
          * image decodes; B21's per-page and per-paragraph jobs (PP1-PP6) join
          * as they land.
          */
-        public Config executor(nome.Executor e) {
+        public Config executor(Executor e) {
             this.executor = e;
             return this;
         }
 
-        /** The stock executor at {@code k} workers ({@link nome.Executor#workers}); 0 and 1 are serial. */
+        /** The stock executor at {@code k} workers ({@link Executor#workers}); 0 and 1 are serial. */
         public Config threads(int k) {
-            this.executor = k > 1 ? nome.Executor.workers(k) : null;
+            this.executor = k > 1 ? Executor.workers(k) : null;
             return this;
         }
 
@@ -578,7 +578,7 @@ public final class Engine {
             Config n = new Config();
             n.settings.putAll(settings);
             n.limits.putAll(limits);
-            nome.Port.cellsAppend(n.job, job, 0, nome.Port.cellsLen(job));
+            Port.cellsAppend(n.job, job, 0, Port.cellsLen(job));
             n.entropy = entropy;
             n.executor = executor;
             n.viewportWidth = viewportWidth;
@@ -593,13 +593,13 @@ public final class Engine {
                 if (resolverScheme.get(i).equals("nome-font") && !packs.isEmpty()) continue;
                 n.resolver(resolverScheme.get(i), resolverFn.get(i));
             }
-            nome.Port.cellsAppend(n.hyph, hyph, 0, nome.Port.cellsLen(hyph));
+            Port.cellsAppend(n.hyph, hyph, 0, Port.cellsLen(hyph));
             if (!packs.isEmpty()) {
                 n.packs.putAll(packs);
                 java.util.Map<Integer, byte[]> m = n.packs;
                 n.resolver("nome-font", url -> {
-                    byte[] b = m.get(nome.Bundledfonts.bfId(url.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
-                    return b == null ? nome.Resources.Outcome.absent() : nome.Resources.Outcome.found(b);
+                    byte[] b = m.get(Bundledfonts.bfId(url.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+                    return b == null ? Resources.Outcome.absent() : Resources.Outcome.found(b);
                 });
             }
             n.expanderName.addAll(expanderName);
@@ -611,7 +611,7 @@ public final class Engine {
             return n;
         }
 
-        public Config provider(nome.Provider p) {
+        public Config provider(Provider p) {
             this.provider = p;
             return this;
         }
@@ -622,7 +622,7 @@ public final class Engine {
         /// the two surfaces are compared name for name (`bb embedders`), and a
         /// method that meant the same thing under another spelling is exactly
         /// the drift that gate exists to catch.
-        public Config expander(String tag, nome.Expander fn) {
+        public Config expander(String tag, Expander fn) {
             expanderName.add(tag);
             expanderToken.add("");
             expanderHasToken.add(false);
@@ -637,7 +637,7 @@ public final class Engine {
         /// A NEGATIVE SPAN IS NO TOKEN, which is not the same as an empty one:
         /// `register(tag, fn)` records no token and `register(tag, "", fn)`
         /// records an empty one, and the document's comment tells them apart.
-        public Config expander(String tag, String token, nome.Expander fn) {
+        public Config expander(String tag, String token, Expander fn) {
             expanderName.add(tag);
             expanderToken.add(token);
             expanderHasToken.add(true);
@@ -657,35 +657,35 @@ public final class Engine {
      * the thread for the length of each call (scope, D1495).
      */
     public Engine(Config cfg) {
-        nome.Port.cellsAppend(this.job, cfg.job, 0, nome.Port.cellsLen(cfg.job));
+        Port.cellsAppend(this.job, cfg.job, 0, Port.cellsLen(cfg.job));
         this.installedLimits.putAll(cfg.limits);
         for (java.util.Map.Entry<Integer, Integer> e : cfg.settings.entrySet()) {
             int kind = e.getKey();
-            if (kind == nome.Settings.skOutputFormat() || kind == nome.Settings.skRasterDpi()
-                    || kind == nome.Settings.skSvgText()) {
-                nome.Pdfjob.jbPutOption(job, kind, e.getValue());
+            if (kind == Settings.skOutputFormat() || kind == Settings.skRasterDpi()
+                    || kind == Settings.skSvgText()) {
+                Pdfjob.jbPutOption(job, kind, e.getValue());
             } else {
                 this.installedSettings.put(kind, e.getValue());
             }
         }
-        nome.Port.Bytes pack = nome.Port.newBytes();
-        nome.Hyphenreg.hrPack(cfg.hyph, pack);
-        this.hyph = nome.Port.bytesBlob(pack).clone();
+        Port.Bytes pack = Port.newBytes();
+        Hyphenreg.hrPack(cfg.hyph, pack);
+        this.hyph = Port.bytesBlob(pack).clone();
         this.entropy = cfg.entropy != null ? cfg.entropy : PLATFORM_ENTROPY::nextBytes;
         this.executor = cfg.executor;
         this.cfg = cfg;
     }
 
     /** This engine's identity and the limits and settings it installs on the thread for each call (D1495). */
-    private final long id = nome.Port.nextEngineId();
+    private final long id = Port.nextEngineId();
     private final java.util.Map<Integer, Integer> installedSettings = new java.util.HashMap<>();
     private final java.util.Map<Integer, Integer> installedLimits = new java.util.HashMap<>();
 
     /** Puts this engine's limits, settings and dictionaries in force on the thread until closed (D1495). */
-    nome.Port.EngineInstall scope() { return nome.Port.EngineInstall.enter(id, installedSettings, installedLimits, hyph); }
+    Port.EngineInstall scope() { return Port.EngineInstall.enter(id, installedSettings, installedLimits, hyph); }
 
     /** Where this engine's stages run their independent units (PP0, D1472); null is serial. */
-    final nome.Executor executor;
+    final Executor executor;
 
     /** The Entropy port's default: the platform's CSPRNG (D1300). */
     private static final java.security.SecureRandom PLATFORM_ENTROPY = new java.security.SecureRandom();
@@ -699,16 +699,16 @@ public final class Engine {
      * because only the platform has the bytes; whether they are needed and
      * what they key is kin's.
      */
-    nome.Port.Cells withEntropy(nome.Port.Cells job) {
-        if (nome.Pdfjob.jbEncrypting(job) != 1) return job;
-        byte[] b = new byte[nome.Pdfjob.jbEntropyBytes()];
+    Port.Cells withEntropy(Port.Cells job) {
+        if (Pdfjob.jbEncrypting(job) != 1) return job;
+        byte[] b = new byte[Pdfjob.jbEntropyBytes()];
         try {
             entropy.accept(b);
         } catch (RuntimeException e) {
             throw new RuntimeException("entropy-unavailable: the engine's entropy source failed: " + e.getMessage(), e);
         }
-        nome.Port.Cells own = nome.Port.newCells();
-        nome.Pdfjob.jbWithEntropy(job, b, own);
+        Port.Cells own = Port.newCells();
+        Pdfjob.jbWithEntropy(job, b, own);
         return own;
     }
 
@@ -717,7 +717,7 @@ public final class Engine {
     final byte[] hyph;
 
     /** The config's job table as it was when this engine was built (D1300). */
-    final nome.Port.Cells job = nome.Port.newCells();
+    final Port.Cells job = Port.newCells();
 
     /// The library's version, version.edn's as the package was stamped (D1536).
     public static String version() { return PackageVersion.VALUE; }
@@ -733,7 +733,7 @@ public final class Engine {
         c.viewportWidth = 800 * 64;
         c.viewportHeight = 600 * 64;
         c.rootFontSize = 16 * 64;
-        c.devicePixelRatio = nome.Srcset.ssOne();
+        c.devicePixelRatio = Srcset.ssOne();
         return c.sheet(userAgentSheet(), 0);
     }
 
@@ -760,7 +760,7 @@ public final class Engine {
     /// A SECOND SHEET RATHER THAN A FLAG ON THE FIRST, because a condition on
     /// a whole block is what a second sheet IS: a standards-mode document
     /// never sees these at all.
-    public static String quirksSheet() {
+    static String quirksSheet() {
         return sheetText(1);
     }
 
@@ -770,14 +770,14 @@ public final class Engine {
     /// AT THE AUTHOR ORIGIN AND NOT THE UA ONE, which is HTML's own sentence:
     /// an `<img align=left>` must lose to an author's `img { float: none }`,
     /// and zero is the smallest specificity there is.
-    public static String hintsSheet() {
+    static String hintsSheet() {
         return sheetText(2);
     }
 
     /// The one block that applies only when the document's encoding is
     /// ISO-8859-8 -- visual-order Hebrew, whose bytes are already in display
     /// order, so the bidi algorithm must not reorder them a second time.
-    public static String encodingSheet() {
+    static String encodingSheet() {
         return sheetText(3);
     }
 
@@ -785,20 +785,20 @@ public final class Engine {
     /// which is what the Go half does: `ua-fill` answers how many cells it
     /// wrote and every cell is one byte of ASCII.
     private static String sheetText(int which) {
-        nome.Port.Cells cs = nome.Port.newCells();
+        Port.Cells cs = Port.newCells();
         int n = 0;
         if (which == 0) {
-            n = nome.Ua.uaFill(cs);
+            n = Ua.uaFill(cs);
         } else if (which == 1) {
-            n = nome.Ua.quirksFill(cs);
+            n = Ua.quirksFill(cs);
         } else if (which == 2) {
-            n = nome.Ua.hintsFill(cs);
+            n = Ua.hintsFill(cs);
         } else {
-            n = nome.Ua.encodingFill(cs);
+            n = Ua.encodingFill(cs);
         }
         byte[] b = new byte[n];
         for (int i = 0; i < n; i++) {
-            b[i] = (byte) nome.Port.cellsAt(cs, i);
+            b[i] = (byte) Port.cellsAt(cs, i);
         }
         return new String(b, java.nio.charset.StandardCharsets.UTF_8);
     }
@@ -817,62 +817,62 @@ public final class Engine {
      * builds its inputs -- the page geometry, the layout facts, the break values,
      * the floats' shapes -- and reads the arenas a `Projection` keeps.
      */
-    public nome.Projection project(nome.Document d, nome.Medium given) { return NomeException.guard(() -> { try (var scope = scope()) { return projectTimed(d, given); } }); }
-    private nome.Projection projectTimed(nome.Document d, nome.Medium given) { nome.Executor was=nome.Port.installExecutor(executor); try { long started=System.nanoTime(); nome.Projection result=projectFaces(d,given);nome.Limits.lkStage(System.nanoTime()-started); return result; } finally { nome.Port.installExecutor(was); } }
+    public Projection project(Document d, Medium given) { return NomeException.guard(() -> { try (var scope = scope()) { return projectTimed(d, given); } }); }
+    private Projection projectTimed(Document d, Medium given) { Executor was=Port.installExecutor(executor); try { long started=System.nanoTime(); Projection result=projectFaces(d,given);Limits.lkStage(System.nanoTime()-started); return result; } finally { Port.installExecutor(was); } }
     // R1: a stage that asked for a pending face runs again once filled.
-    private nome.Projection projectFaces(nome.Document d, nome.Medium given) {
+    private Projection projectFaces(Document d, Medium given) {
         if (d.pendingFaces()==0) return projectStage(d,given);
         while (true) {
-            long before=nome.Port.faceWants(); nome.Projection p=projectStage(d,given);
-            if (nome.Port.faceWants()==before || !d.refillFaces(before)) return p;
+            long before=Port.faceWants(); Projection p=projectStage(d,given);
+            if (Port.faceWants()==before || !d.refillFaces(before)) return p;
         }
     }
     /// One projection and, for a document with `@container` rules, SPEC 2.2's
     /// loop one level out (D1323); see the Go host.
-    private nome.Projection projectStage(nome.Document d, nome.Medium given) {
-        nome.Projection p = projectOnce(d, given);
+    private Projection projectStage(Document d, Medium given) {
+        Projection p = projectOnce(d, given);
         if (!d.containerRules()) return p;
-        for (int round = 0; round < nome.Cq.cqRounds(); round++) {
+        for (int round = 0; round < Cq.cqRounds(); round++) {
             if (d.measureContainers(this, p.fragsCells(), p.medium) == 0) break;
             p = projectOnce(d, given);
         }
         return p;
     }
 
-    private nome.Projection projectOnce(nome.Document d, nome.Medium given) {
+    private Projection projectOnce(Document d, Medium given) {
         d.media(this, given);
-        nome.Medium m = d.pageMedium(given);
+        Medium m = d.pageMedium(given);
         // The viewport is the first page's page area (D1225); see the Go host.
         d.viewportGuess(m);
         d.boxTree(this);
         // Kin selects geometry after root break propagation (D1124).
-        nome.Port.Cells geo = nome.Port.newCells();
-        nome.Port.Cells facts = nome.Port.newCells();
-        nome.Port.Cells model = nome.Port.newCells();
+        Port.Cells geo = Port.newCells();
+        Port.Cells facts = Port.newCells();
+        Port.Cells model = Port.newCells();
         d.layoutFacts(this, facts, model);
         d.boxTree(this);
-        nome.Port.Cells brk = nome.Port.newCells();
-        nome.Port.Cells frags = nome.Port.newCells();
-        nome.Port.Cells placed = nome.Port.newCells();
-        nome.Port.Cells windows = nome.Port.newCells();
-        nome.Port.Cells texts = nome.Port.newCells();
-        nome.Port.Cells runs = nome.Port.newCells();
-        nome.Port.Cells uni = nome.Port.newCells();
-        nome.Port.Cells out = nome.Port.newCells();
-        nome.Port.Cells info = nome.Port.newCells();
+        Port.Cells brk = Port.newCells();
+        Port.Cells frags = Port.newCells();
+        Port.Cells placed = Port.newCells();
+        Port.Cells windows = Port.newCells();
+        Port.Cells texts = Port.newCells();
+        Port.Cells runs = Port.newCells();
+        Port.Cells uni = Port.newCells();
+        Port.Cells out = Port.newCells();
+        Port.Cells info = Port.newCells();
         int svgRequest=d.projectLoop(facts, model, brk, frags, placed, windows, texts, runs,
             uni, out, info, geo, m);
-        nome.Projection p=new nome.Projection(out,
-            nome.Port.cellsAt(info, nome.Projloop.pjInfoBoxes()),
-            nome.Port.cellsAt(info, nome.Projloop.pjInfoPages()),
-            nome.Port.cellsAt(info, nome.Projloop.pjInfoRounds()),
-            nome.Port.cellsAt(info, nome.Projloop.pjInfoSettled()) == 1, frags, placed,
-            windows, m.mode, texts, runs, uni, nome.Port.cellsAt(geo, nome.Pagectx.pcxGeoInlineField(m.mode)),
-            nome.Port.cellsAt(geo, nome.Pagectx.pcxGeoRoomField(m.mode)),
-            nome.Port.cellsAt(geo, nome.Pagectx.pcxGeoStride() + nome.Pagectx.pcxGeoRoomField(m.mode)), geo,
-            nome.Port.cellsAt(info, nome.Projloop.pjInfoProgression()));
+        Projection p=new Projection(out,
+            Port.cellsAt(info, Projloop.pjInfoBoxes()),
+            Port.cellsAt(info, Projloop.pjInfoPages()),
+            Port.cellsAt(info, Projloop.pjInfoRounds()),
+            Port.cellsAt(info, Projloop.pjInfoSettled()) == 1, frags, placed,
+            windows, m.mode, texts, runs, uni, Port.cellsAt(geo, Pagectx.pcxGeoInlineField(m.mode)),
+            Port.cellsAt(geo, Pagectx.pcxGeoRoomField(m.mode)),
+            Port.cellsAt(geo, Pagectx.pcxGeoStride() + Pagectx.pcxGeoRoomField(m.mode)), geo,
+            Port.cellsAt(info, Projloop.pjInfoProgression()));
         p.medium = m;
-        p.missing = nome.Port.cellsAt(info, nome.Projloop.pjInfoMissing());
+        p.missing = Port.cellsAt(info, Projloop.pjInfoMissing());
         if (p.missing > 0) { p.missingText = d.missingText(info); p.missingWants = d.missingWants(info); }
         p.missingHyphenation = d.missingHyphenation();
         p.missingSegmentation = d.missingSegmentation();
@@ -886,24 +886,24 @@ public final class Engine {
      *
      * Kin owns emission (HK.4); this binds pictures and the existing tables.
      */
-    public byte[] emit(nome.Projection p, nome.Document d) { return NomeException.guard(() -> { try (var scope = scope()) { return emitTimed(p, d); } }); }
-    private byte[] emitTimed(nome.Projection p, nome.Document d) { nome.Executor was=nome.Port.installExecutor(executor); try { long started=System.nanoTime(); byte[] result=emitFaces(p,d);nome.Limits.lkStage(System.nanoTime()-started); return result; } finally { nome.Port.installExecutor(was); } }
-    private byte[] emitFaces(nome.Projection p, nome.Document d) {
+    public byte[] emit(Projection p, Document d) { return NomeException.guard(() -> { try (var scope = scope()) { return emitTimed(p, d); } }); }
+    private byte[] emitTimed(Projection p, Document d) { Executor was=Port.installExecutor(executor); try { long started=System.nanoTime(); byte[] result=emitFaces(p,d);Limits.lkStage(System.nanoTime()-started); return result; } finally { Port.installExecutor(was); } }
+    private byte[] emitFaces(Projection p, Document d) {
         if (d.pendingFaces()==0) return emitStage(p,d);
         while (true) {
-            long before=nome.Port.faceWants(); byte[] out=emitStage(p,d);
-            if (nome.Port.faceWants()==before || !d.refillFaces(before)) return out;
+            long before=Port.faceWants(); byte[] out=emitStage(p,d);
+            if (Port.faceWants()==before || !d.refillFaces(before)) return out;
         }
     }
-    private byte[] emitStage(nome.Projection p, nome.Document d) {
-        nome.Projection.PaintInputs paint = p.paintInputs(this, d);
-        nome.Port.Cells keys = nome.Port.newCells(), out = nome.Port.newCells();
+    private byte[] emitStage(Projection p, Document d) {
+        Projection.PaintInputs paint = p.paintInputs(this, d);
+        Port.Cells keys = Port.newCells(), out = Port.newCells();
         d.requireResolved();
         byte[][] pictures = d.emissionPictures(this, keys, p.geoCells());
-        int bgBase = nome.Emitfile.efBgBase(keys);
+        int bgBase = Emitfile.efBgBase(keys);
         d.emitFile(p, paint, pictures, bgBase, out, withEntropy(job));
-        byte[] file = new byte[nome.Port.cellsLen(out)];
-        for (int i = 0; i < file.length; i++) file[i] = (byte) nome.Port.cellsAt(out, i);
+        byte[] file = new byte[Port.cellsLen(out)];
+        for (int i = 0; i < file.length; i++) file[i] = (byte) Port.cellsAt(out, i);
         return file;
     }
 
@@ -915,11 +915,11 @@ public final class Engine {
      * {@link NomeException}, whose kind and name say which (D1484); the engine
      * is reusable after one.
      */
-    public byte[] render(String source, nome.Medium m) { return NomeException.guard(() -> { try (var scope = scope()) { return renderStage(source, m); } }); }
-    private byte[] renderStage(String source, nome.Medium m) {
-        nome.Document d = expand(source);
+    public byte[] render(String source, Medium m) { return NomeException.guard(() -> { try (var scope = scope()) { return renderStage(source, m); } }); }
+    private byte[] renderStage(String source, Medium m) {
+        Document d = expand(source);
         d.resolve(this);
-        nome.Projection p = project(d, m);
+        Projection p = project(d, m);
         // D1462: what the config's `Packs` obtained for this render's
         // warnings, registered on a copy and rendered again; with none, or
         // nothing missing, this is the render it always was.
@@ -933,7 +933,7 @@ public final class Engine {
     }
 
     public Document expand(String source) { return NomeException.guard(() -> { try (var scope = scope()) { return expandTimed(source); } }); }
-    private Document expandTimed(String source) { long started=System.nanoTime(); Document result=expandStage(source);nome.Limits.lkStage(System.nanoTime()-started); return result; }
+    private Document expandTimed(String source) { long started=System.nanoTime(); Document result=expandStage(source);Limits.lkStage(System.nanoTime()-started); return result; }
     private Document expandStage(String source) {
         // THE REGISTRY COMMENT IS PREPENDED TO THE SOURCE rather than spliced
         // into the tree (P7.1 slice 5), because a comment is a NODE and building
@@ -978,23 +978,23 @@ public final class Engine {
         long started = System.nanoTime();
         t.finish();
         Document result = expandBuilt(t, false, true);
-        nome.Limits.lkStage(System.nanoTime() - started);
+        Limits.lkStage(System.nanoTime() - started);
         return result;
     }
 
     private Document expandBuilt(TreeBuilder t, boolean prepended,
                                  boolean insert) {
         t.take();
-        nome.Port.Cells slotOf = nome.Port.newCells();
+        Port.Cells slotOf = Port.newCells();
         Document d = new Document(t.nodes, t.attrs, t.text, slotOf, t.doc,
                                   t.quirks, cfg);
         String rc = registryComment();
         if (insert && !rc.isEmpty()) {
             byte[] payload = rc.substring(4, rc.length() - 3).getBytes(
                 java.nio.charset.StandardCharsets.UTF_8);
-            int c = nome.Dombuild.dbComment(t.nodes, t.text, payload);
-            nome.Dom.insertBefore(t.nodes, t.doc, c,
-                                  nome.Dom.firstChild(t.nodes, t.doc));
+            int c = Dombuild.dbComment(t.nodes, t.text, payload);
+            Dom.insertBefore(t.nodes, t.doc, c,
+                                  Dom.firstChild(t.nodes, t.doc));
             prepended = true;
         }
         // THE DOCUMENT'S OWN RECORD, READ AND THEN REPLACED. Everything the
@@ -1022,8 +1022,8 @@ public final class Engine {
         // match nothing. The Go half does it after the expansion fixpoint, for
         // the same reason -- a slot's assignment is a function of the tree.
         // THE USER-AGENT SHADOW TREES FIRST (D859): `<details>`' §15.5.5.
-        nome.Slots.uaShadows(d.nodes, d.attrs, d.text);
-        nome.Slots.assign(d.slotOf, d.nodes, d.attrs, d.text);
+        Slots.uaShadows(d.nodes, d.attrs, d.text);
+        Slots.assign(d.slotOf, d.nodes, d.attrs, d.text);
         // THE CONFIG'S SHEETS FIRST, so that a user-agent sheet is in the
         // cascade before the document's own and loses to it on origin.
         for (int i = 0; i < cfg.sheetSrc.size(); i++) {
@@ -1051,13 +1051,13 @@ public final class Engine {
         // own attributes, wherever the element stands.
         d.addSheetAt(hintsSheet().getBytes(
             java.nio.charset.StandardCharsets.UTF_8),
-            nome.Cascade.orAuthor(), 0).tree = nome.Selectors.selEveryTree();
+            Cascade.orAuthor(), 0).tree = Selectors.selEveryTree();
         // AND THE LIST ATTRIBUTES' HINTS (D870), written per document.
-        nome.Port.Cells lh = nome.Port.newCells();
-        if (nome.Counters.lhSheet(d.nodes, d.attrs, d.text, lh) > 0) {
-            byte[] lhb = new byte[nome.Port.cellsLen(lh)];
-            for (int i = 0; i < lhb.length; i++) lhb[i] = (byte) nome.Port.cellsAt(lh, i);
-            d.addSheetAt(lhb, nome.Cascade.orAuthor(), 0).tree = nome.Selectors.selEveryTree();
+        Port.Cells lh = Port.newCells();
+        if (Counters.lhSheet(d.nodes, d.attrs, d.text, lh) > 0) {
+            byte[] lhb = new byte[Port.cellsLen(lh)];
+            for (int i = 0; i < lhb.length; i++) lhb[i] = (byte) Port.cellsAt(lh, i);
+            d.addSheetAt(lhb, Cascade.orAuthor(), 0).tree = Selectors.selEveryTree();
         }
         d.collectSheets(this);
         d.cascade(this);
@@ -1083,7 +1083,7 @@ public final class Engine {
         // comment `takeRecord` took -- or out of one a previous run left, which
         // is the case staleness exists for.
         Run r = new Run(this, registryFor(d), d.recordedRegistry());
-        nome.Expand.xdInit(r.state, d.root);
+        Expand.xdInit(r.state, d.root);
         // A RUN IS THE DRIVER'S STATE FOR ONE EXPANSION, and `ctx.expand` needs
         // to reach it: forcing an element means pushing it onto the SAME path
         // the fixpoint is walking, or the cycle check would have nothing to
@@ -1091,7 +1091,7 @@ public final class Engine {
         d.run = r;
         try {
             while (true) {
-                int el = nome.Expand.xdNext(r.state, r.reg, r.was, d.nodes,
+                int el = Expand.xdNext(r.state, r.reg, r.was, d.nodes,
                                             d.text);
                 if (el < 0) {
                     return;
@@ -1107,14 +1107,14 @@ public final class Engine {
     /// of name for name.
     static final class Run {
         final Engine e;
-        final nome.Port.Cells reg;
-        final nome.Port.Cells was;
-        final nome.Port.Cells state = nome.Port.newCells();
+        final Port.Cells reg;
+        final Port.Cells was;
+        final Port.Cells state = Port.newCells();
         /// The tags this run has already written into `was`.
         private final java.util.Set<String> recorded =
             new java.util.HashSet<>();
 
-        Run(Engine e, nome.Port.Cells reg, nome.Port.Cells was) {
+        Run(Engine e, Port.Cells reg, Port.Cells was) {
             this.e = e;
             this.reg = reg;
             this.was = was;
@@ -1151,17 +1151,17 @@ public final class Engine {
         if (!r.recorded.add(tag)) {
             return;
         }
-        int at = nome.Dom.nodeAt(d.nodes, el, nome.Dom.nfStart());
-        int span = nome.Dom.nodeAt(d.nodes, el, nome.Dom.nfSpan());
-        int row = nome.Registry.regFind(r.reg, d.text, at, span);
+        int at = Dom.nodeAt(d.nodes, el, Dom.nfStart());
+        int span = Dom.nodeAt(d.nodes, el, Dom.nfSpan());
+        int row = Registry.regFind(r.reg, d.text, at, span);
         if (row < 0) {
             return;
         }
-        nome.Registry.registerAt(r.was, d.text,
-            nome.Registry.regAt(r.reg, row, nome.Registry.gfName()),
-            nome.Registry.regAt(r.reg, row, nome.Registry.gfNameLen()),
-            nome.Registry.regAt(r.reg, row, nome.Registry.gfToken()),
-            nome.Registry.regAt(r.reg, row, nome.Registry.gfTokenLen()));
+        Registry.registerAt(r.was, d.text,
+            Registry.regAt(r.reg, row, Registry.gfName()),
+            Registry.regAt(r.reg, row, Registry.gfNameLen()),
+            Registry.regAt(r.reg, row, Registry.gfToken()),
+            Registry.regAt(r.reg, row, Registry.gfTokenLen()));
     }
 
     /// One element expanded: the embedder's code called, and its answer applied.
@@ -1175,15 +1175,15 @@ public final class Engine {
     /// again for ever -- which is what the expansion budget catches and what the
     /// annotation is for.
     private void step(Document d, Run r, int el) {
-        nome.Context ctx = new nome.Context(d, el, r);
-        nome.Expander fn = null;
+        Context ctx = new Context(d, el, r);
+        Expander fn = null;
         String tag = ctx.tagName();
         for (int i = 0; i < cfg.expanderName.size(); i++) {
             if (cfg.expanderName.get(i).equals(tag)) {
                 fn = cfg.expanderFn.get(i);
             }
         }
-        nome.Answer a = fn == null ? nome.Answer.declined() : fn.expand(ctx);
+        Answer a = fn == null ? Answer.declined() : fn.expand(ctx);
         // AND A DEAD EXPANDER'S ANSWER IS DROPPED -- which NOTHING IN THIS ARM
         // CAN REACH YET, and that is the honest state of it: an element becomes
         // dead when another expansion replaces a subtree it was inside, and the
@@ -1194,14 +1194,14 @@ public final class Engine {
         // survives here; the line stays because the rule is SPEC §2.0.2's and
         // the day `ctx.expand` lands it is reachable.
         if (!ctx.live()) {
-            a = nome.Answer.declined();
+            a = Answer.declined();
         }
         int flags = 0;
         if (!a.shadow.isEmpty()) {
-            flags |= nome.Expand.xaShadow();
+            flags |= Expand.xaShadow();
         }
         if (!a.children.isEmpty()) {
-            flags |= nome.Expand.xaChildren();
+            flags |= Expand.xaChildren();
         }
         // AND THE STATE PAYLOAD HAS NO READER IN EITHER ARM'S PUBLIC SURFACE,
         // which is why a mutation that stops writing it survives: it goes into
@@ -1211,11 +1211,11 @@ public final class Engine {
         // because the annotation is the document's record and not this run's
         // convenience.
         if (!a.state.isEmpty()) {
-            flags |= nome.Expand.xaState();
+            flags |= Expand.xaState();
         }
-        nome.Expand.xdApply(r.state, d.nodes, d.attrs, d.text,
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(), el, flags,
+        Expand.xdApply(r.state, d.nodes, d.attrs, d.text,
+            Port.newCells(), Port.newCells(), Port.newCells(),
+            Port.newCells(), Port.newCells(), el, flags,
             utf8(a.shadow), utf8(a.children), utf8(a.state));
     }
 
@@ -1232,7 +1232,7 @@ public final class Engine {
     /// interned into an arena of its own compares against nothing, which is what
     /// the first version of the Go half did: every expander registered and none
     /// ever reached.
-    nome.Port.Cells registryFor(Document d) {
+    Port.Cells registryFor(Document d) {
         return internRegistry(d.text);
     }
 
@@ -1247,13 +1247,13 @@ public final class Engine {
         if (cfg.expanderFn.isEmpty()) {
             return "";
         }
-        nome.Port.Cells text = nome.Port.newCells();
-        nome.Port.Cells reg = internRegistry(text);
-        nome.Port.Cells out = nome.Port.newCells();
-        nome.Annot.writeRegistry(out, reg, text);
+        Port.Cells text = Port.newCells();
+        Port.Cells reg = internRegistry(text);
+        Port.Cells out = Port.newCells();
+        Annot.writeRegistry(out, reg, text);
         StringBuilder sb = new StringBuilder("<!--");
-        for (int i = 0; i < nome.Port.cellsLen(out); i++) {
-            sb.appendCodePoint(nome.Port.cellsAt(out, i));
+        for (int i = 0; i < Port.cellsLen(out); i++) {
+            sb.appendCodePoint(Port.cellsAt(out, i));
         }
         return sb.append("-->").toString();
     }
@@ -1261,8 +1261,8 @@ public final class Engine {
     /// Every registration interned into one text arena, which is the one thing
     /// `registryFor` and `registryComment` share -- and they must, or a document
     /// would be expanded under one registry and record another.
-    private nome.Port.Cells internRegistry(nome.Port.Cells text) {
-        nome.Port.Cells reg = nome.Port.newCells();
+    private Port.Cells internRegistry(Port.Cells text) {
+        Port.Cells reg = Port.newCells();
         for (int i = 0; i < cfg.expanderName.size(); i++) {
             byte[] nb = utf8(cfg.expanderName.get(i));
             int tat = 0;
@@ -1276,7 +1276,7 @@ public final class Engine {
                 tspan = tb.length;
                 nb = both;
             }
-            nome.Registry.register(reg, text, nb, 0,
+            Registry.register(reg, text, nb, 0,
                 utf8(cfg.expanderName.get(i)).length, tat, tspan);
         }
         return reg;

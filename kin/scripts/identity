@@ -526,6 +526,7 @@ if [ -x "$JDK/bin/javac" ]; then
   cp gen/java/nome/*.java host/java/nome/*.java "$work/java/nome/"
   ./kin/scripts/font-assets "$work/java/nome/fonts"
   cat > "$work/java/Main.java" <<'JV'
+package com._3sln.nome;
 public class Main {
     static byte[] bytes(String s) {
         return s.getBytes(java.nio.charset.StandardCharsets.UTF_8);
@@ -550,7 +551,7 @@ public class Main {
         System.setOut(new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.out), true, java.nio.charset.StandardCharsets.UTF_8));
         System.setErr(new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.err), true, java.nio.charset.StandardCharsets.UTF_8));
         java.util.Locale.setDefault(java.util.Locale.forLanguageTag("tr-TR"));
-        try { nome.Port.limitBreach(6, -1); }
+        try { Port.limitBreach(6, -1); }
         catch (RuntimeException ex) {
             if (!ex.getMessage().startsWith("the expansions limit"))
                 throw new IllegalStateException("FAIL locale diagnostic case", ex);
@@ -574,33 +575,33 @@ public class Main {
             final byte[] font = args.length > 2
                 ? java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(args[2]))
                 : new byte[0];
-            nome.Engine.Config cfg2 = nome.Engine.newConfig();
+            Engine.Config cfg2 = Engine.newConfig();
             cfg2.baseURL = "https://example.org/p/";
             cfg2 = cfg2.resolver("https", (String u) ->
                 u.equals("https://example.org/p/face.ttf") && font.length > 0
-                    ? nome.Resources.Outcome.found(font)
-                    : nome.Resources.Outcome.absent());
-            nome.Engine g2 = new nome.Engine(cfg2);
-            nome.Document d2 = g2.expand(src);
+                    ? Resources.Outcome.found(font)
+                    : Resources.Outcome.absent());
+            Engine g2 = new Engine(cfg2);
+            Document d2 = g2.expand(src);
             d2.resolve(g2);
-            nome.Projection pr = g2.project(d2,
-                new nome.Medium(12800, 6400, 6400, 0, 0));
+            Projection pr = g2.project(d2,
+                new Medium(12800, 6400, 6400, 0, 0));
             System.out.printf("projection %d %d %s%n", pr.pages(), pr.rounds(),
                               pr.settled() ? "true" : "false");
             for (int pg = 0; pg < pr.pages(); pg++) {
-                nome.Port.Cells tape = nome.Port.newCells();
+                Port.Cells tape = Port.newCells();
                 int cmds = pr.displayList(g2, d2, pg, tape);
                 System.out.printf("page %d commands %d cells %d%n", pg, cmds,
-                                  nome.Port.cellsLen(tape));
-                for (int i = 0; i < nome.Port.cellsLen(tape); i++) {
+                                  Port.cellsLen(tape));
+                for (int i = 0; i < Port.cellsLen(tape); i++) {
                     System.out.printf("tape %d %d %d%n", pg, i,
-                                      nome.Port.cellsAt(tape, i));
+                                      Port.cellsAt(tape, i));
                 }
             }
             return;
         }
         if (args.length > 1 && args[1].equals("reread")) {
-            nome.Document read = nome.Document.unmarshal(src);
+            Document read = Document.unmarshal(src);
             System.out.print(read == null ? "refused\n" : read.marshal());
             return;
         }
@@ -608,42 +609,42 @@ public class Main {
         // what makes this arm PRODUCE a resolved document rather than only read
         // one (P7.3): four arms answering one comparison is the gate's whole
         // claim, and three producers and one reader was three quarters of it.
-        nome.Engine.Config cfg0 = nome.Engine.newConfig();
+        Engine.Config cfg0 = Engine.newConfig();
         cfg0.baseURL = "https://example.org/d/doc.html";
         cfg0 = cfg0.resolver("https", (String u) -> {
             switch (u) {
                 case "https://example.org/d/css/extra.css":
-                    return nome.Resources.Outcome.found(bytes(
+                    return Resources.Outcome.found(bytes(
                         "@import url(more.css) layer(brought)"
                         + " supports(display: flex) screen;"
                         + " p{width:7px;list-style-image:url(dot.png)}"
                         + "i{color:olive}"));
                 case "https://example.org/d/css/more.css":
-                    return nome.Resources.Outcome.found(
+                    return Resources.Outcome.found(
                         bytes("b{color:navy;letter-spacing:2px}"));
                 case "https://example.org/d/css/dot.png":
-                    return nome.Resources.Outcome.found(new byte[] {
+                    return Resources.Outcome.found(new byte[] {
                         (byte) 137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13,
                         73, 72, 68, 82, 0, 0, 0, 3, 0, 0, 0, 5, 8, 0, 0, 0, 0,
                         (byte) 150, (byte) 251, (byte) 200, 116});
                 case "https://example.org/d/face.ttf":
-                    return nome.Resources.Outcome.found(FACE);
+                    return Resources.Outcome.found(FACE);
                 case "https://example.org/d/pic.png":
-                    return nome.Resources.Outcome.found(new byte[] {
+                    return Resources.Outcome.found(new byte[] {
                         (byte) 137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13,
                         73, 72, 68, 82, 0, 0, 0, 7, 0, 0, 0, 11, 8, 0, 0, 0, 0,
                         (byte) 150, (byte) 251, (byte) 200, 116});
             }
-            return nome.Resources.Outcome.absent();
+            return Resources.Outcome.absent();
         });
-        nome.Engine eng = new nome.Engine(cfg0);
-        nome.Document d = eng.expand(src);
+        Engine eng = new Engine(cfg0);
+        Document d = eng.expand(src);
         if (args.length > 1 && args[1].equals("resolved")) {
             int n = d.resolve(eng);
             System.out.printf("resolved %d%n", n);
             String rb = d.marshal();
             System.out.print(rb);
-            nome.Document again2 = nome.Document.unmarshal(rb);
+            Document again2 = Document.unmarshal(rb);
             if (again2 == null) {
                 System.out.print("resolved roundtrip refused\n");
             } else {
@@ -684,7 +685,7 @@ public class Main {
         if (args.length > 1 && args[1].equals("bundle")) {
             String b = d.marshal();
             System.out.print(b);
-            nome.Document again = nome.Document.unmarshal(b);
+            Document again = Document.unmarshal(b);
             if (again == null) {
                 System.out.print("roundtrip refused: not a bundle\n");
                 return;
@@ -695,7 +696,7 @@ public class Main {
             for (String bad : new String[] {"", "not a bundle", "1 2 3",
                                             b + " 99"}) {
                 System.out.print("refused "
-                                 + (nome.Document.unmarshal(bad) == null)
+                                 + (Document.unmarshal(bad) == null)
                                  + "\n");
             }
             return;
@@ -746,7 +747,7 @@ that counted bytes: every offset kin hands back is a byte offset</p>
 HTML
   for doc in doc.html doc2.html; do
     arm "go tree" "$work/identity-go" "$work/$doc" tree > "$work/go.$doc.tree"
-    (cd "$work/java" && arm "java run" "$JDK/bin/java" Main "$work/$doc" \
+    (cd "$work/java" && arm "java run" "$JDK/bin/java" com._3sln.nome.Main "$work/$doc" \
        > "$work/java.$doc.tree")
     cat "$work/go.$doc.tree" >> "$work/go.tree"
     cat "$work/java.$doc.tree" >> "$work/java.tree"
@@ -768,7 +769,7 @@ HTML
   : > "$work/java.jbundle"
   for doc in doc.html doc2.html; do
     arm "go bundle" "$work/identity-go" "$work/$doc" bundle > "$work/go.$doc.bundle"
-    (cd "$work/java" && arm "java run" "$JDK/bin/java" Main "$work/$doc" bundle \
+    (cd "$work/java" && arm "java run" "$JDK/bin/java" com._3sln.nome.Main "$work/$doc" bundle \
        > "$work/java.$doc.bundle")
     cat "$work/go.$doc.bundle" >> "$work/go.jbundle"
     cat "$work/java.$doc.bundle" >> "$work/java.jbundle"
@@ -809,7 +810,7 @@ HTML
   # element's own would file it under the element -- which is a difference this
   # comparison sees and nothing else in the gate could.
   arm "go resolved" "$work/identity-go" "$work/doc.html" resolved > "$work/go.resolved"
-  (cd "$work/java" && arm "java run" "$JDK/bin/java" Main "$work/go.resolved" reread \
+  (cd "$work/java" && arm "java run" "$JDK/bin/java" com._3sln.nome.Main "$work/go.resolved" reread \
      > "$work/java.resolved")
   if cmp -s "$work/go.resolved" "$work/java.resolved"; then
     echo "  ok   java reads go's RESOLVED bundle and writes it back --" \
@@ -881,13 +882,13 @@ static class Main_ {
         System.Globalization.CultureInfo.CurrentCulture = hostileCulture;
         try {
             var numbers = new System.Text.StringBuilder();
-            nome.Port.SinkI32(numbers, -17);
+            Nome.Port.SinkI32(numbers, -17);
             if (numbers.ToString() != "-17 ") { System.Console.Error.WriteLine("FAIL locale invariant integer output"); return 1; }
-            var parsedNumbers = nome.Port.SinkCells(new System.Text.StringBuilder("-17 2 "));
-            if (nome.Port.CellsLen(parsedNumbers) != 2 || nome.Port.CellsAt(parsedNumbers, 0) != -17) {
+            var parsedNumbers = Nome.Port.SinkCells(new System.Text.StringBuilder("-17 2 "));
+            if (Nome.Port.CellsLen(parsedNumbers) != 2 || Nome.Port.CellsAt(parsedNumbers, 0) != -17) {
                 System.Console.Error.WriteLine("FAIL locale invariant integer input"); return 1;
             }
-            try { nome.Port.LimitBreach(6, -1); }
+            try { Nome.Port.LimitBreach(6, -1); }
             catch (System.Exception ex) {
                 if (!ex.Message.StartsWith("the expansions limit", System.StringComparison.Ordinal) || !ex.Message.Contains("reached -1."))
                     { System.Console.Error.WriteLine("FAIL locale invariant diagnostic"); return 1; }
@@ -906,73 +907,73 @@ static class Main_ {
             // AND A REAL FONT, the vendored one named on the command line; see
             // the Go arm.
             byte[] font = args.Length > 2 ? System.IO.File.ReadAllBytes(args[2]) : new byte[0];
-            var cfg2 = nome.Engine.NewConfig();
+            var cfg2 = Nome.Engine.NewConfig();
             cfg2.BaseURL = "https://example.org/p/";
             cfg2 = cfg2.Resolver("https", (string u) =>
                 u == "https://example.org/p/face.ttf" && font.Length > 0
-                    ? nome.Resources.Outcome.Found(font)
-                    : nome.Resources.Outcome.Absent());
-            nome.Engine g2 = new nome.Engine(cfg2);
-            nome.Document d2 = g2.Expand(src);
+                    ? Nome.Resources.Outcome.Found(font)
+                    : Nome.Resources.Outcome.Absent());
+            Nome.Engine g2 = new Nome.Engine(cfg2);
+            Nome.Document d2 = g2.Expand(src);
             d2.Resolve(g2);
-            nome.Projection pr = g2.Project(d2,
-                new nome.Medium(12800, 6400, 6400, 0, 0));
+            Nome.Projection pr = g2.Project(d2,
+                new Nome.Medium(12800, 6400, 6400, 0, 0));
             System.Console.Write("projection " + pr.Pages() + " "
                 + pr.Rounds() + " " + (pr.Settled() ? "true" : "false") + "\n");
             for (int pg = 0; pg < pr.Pages(); pg++) {
-                nome.Port.Cells tape = nome.Port.NewCells();
+                Nome.Port.Cells tape = Nome.Port.NewCells();
                 int cmds = pr.DisplayList(g2, d2, pg, tape);
                 System.Console.Write("page " + pg + " commands " + cmds
-                    + " cells " + nome.Port.CellsLen(tape) + "\n");
-                for (int i = 0; i < nome.Port.CellsLen(tape); i++) {
+                    + " cells " + Nome.Port.CellsLen(tape) + "\n");
+                for (int i = 0; i < Nome.Port.CellsLen(tape); i++) {
                     System.Console.Write("tape " + pg + " " + i + " "
-                        + nome.Port.CellsAt(tape, i) + "\n");
+                        + Nome.Port.CellsAt(tape, i) + "\n");
                 }
             }
             return 0;
         }
         if (args.Length > 1 && args[1] == "reread") {
-            nome.Document read = nome.Document.Unmarshal(src);
+            Nome.Document read = Nome.Document.Unmarshal(src);
             System.Console.Write(read == null ? "refused\n" : read.Marshal());
             return 0;
         }
         // AND THE SAME FIXTURE RESOLVERS THE OTHER THREE ARMS REGISTER (P7.3).
-        var cfg0 = nome.Engine.NewConfig();
+        var cfg0 = Nome.Engine.NewConfig();
         cfg0.BaseURL = "https://example.org/d/doc.html";
         cfg0 = cfg0.Resolver("https", (string u) => {
             switch (u) {
                 case "https://example.org/d/css/extra.css":
-                    return nome.Resources.Outcome.Found(Bytes(
+                    return Nome.Resources.Outcome.Found(Bytes(
                         "@import url(more.css) layer(brought)"
                         + " supports(display: flex) screen;"
                         + " p{width:7px;list-style-image:url(dot.png)}"
                         + "i{color:olive}"));
                 case "https://example.org/d/css/more.css":
-                    return nome.Resources.Outcome.Found(
+                    return Nome.Resources.Outcome.Found(
                         Bytes("b{color:navy;letter-spacing:2px}"));
                 case "https://example.org/d/css/dot.png":
-                    return nome.Resources.Outcome.Found(new byte[] {
+                    return Nome.Resources.Outcome.Found(new byte[] {
                         137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72,
                         68, 82, 0, 0, 0, 3, 0, 0, 0, 5, 8, 0, 0, 0, 0, 150,
                         251, 200, 116});
                 case "https://example.org/d/face.ttf":
-                    return nome.Resources.Outcome.Found(FACE);
+                    return Nome.Resources.Outcome.Found(FACE);
                 case "https://example.org/d/pic.png":
-                    return nome.Resources.Outcome.Found(new byte[] {
+                    return Nome.Resources.Outcome.Found(new byte[] {
                         137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72,
                         68, 82, 0, 0, 0, 7, 0, 0, 0, 11, 8, 0, 0, 0, 0, 150,
                         251, 200, 116});
             }
-            return nome.Resources.Outcome.Absent();
+            return Nome.Resources.Outcome.Absent();
         });
-        var eng = new nome.Engine(cfg0);
-        nome.Document d = eng.Expand(src);
+        var eng = new Nome.Engine(cfg0);
+        Nome.Document d = eng.Expand(src);
         if (args.Length > 1 && args[1] == "resolved") {
             int n = d.Resolve(eng);
             System.Console.Write("resolved " + n + "\n");
             string rb = d.Marshal();
             System.Console.Write(rb);
-            nome.Document again2 = nome.Document.Unmarshal(rb);
+            Nome.Document again2 = Nome.Document.Unmarshal(rb);
             if (again2 == null) {
                 System.Console.Write("resolved roundtrip refused\n");
             } else {
@@ -1010,7 +1011,7 @@ static class Main_ {
         if (args.Length > 1 && args[1] == "bundle") {
             string b = d.Marshal();
             System.Console.Write(b);
-            nome.Document again = nome.Document.Unmarshal(b);
+            Nome.Document again = Nome.Document.Unmarshal(b);
             if (again == null) {
                 System.Console.Write("roundtrip refused: not a bundle\n");
                 return 0;
@@ -1021,7 +1022,7 @@ static class Main_ {
             foreach (string bad in new[] {"", "not a bundle", "1 2 3",
                                           b + " 99"}) {
                 System.Console.Write("refused "
-                    + (nome.Document.Unmarshal(bad) == null ? "true" : "false")
+                    + (Nome.Document.Unmarshal(bad) == null ? "true" : "false")
                     + "\n");
             }
             return 0;
@@ -1097,7 +1098,7 @@ CSMAIN
   # arms do, which is the only way their output can be the same bytes at all.
   (cd "$work/cs" && arm "csharp run" env DOTNET_NOLOGO=1 dotnet out/csid.dll "$work/doc.html" \
      resolved > "$work/cs.rbundle")
-  (cd "$work/java" && arm "java run" "$JDK/bin/java" Main "$work/doc.html" resolved \
+  (cd "$work/java" && arm "java run" "$JDK/bin/java" com._3sln.nome.Main "$work/doc.html" resolved \
      > "$work/java.rbundle")
   if cmp -s "$work/go.resolved" "$work/cs.resolved"; then
     echo "  ok   csharp reads go's RESOLVED bundle and writes it back --" \
@@ -1135,7 +1136,7 @@ paintfont="$PWD/test/fonts/LiberationSansBold.ttf"
 arm "go paint" "$work/identity-go" "$work/paint.html" paint "$paintfont" > "$work/go.paint"
 arm "rust paint" "$work/rust/ident" "$work/paint.html" paint "$paintfont" > "$work/rust.paint"
 if [ -f "$work/java/Main.class" ]; then
-  (cd "$work/java" && arm "java run" "$JDK/bin/java" Main "$work/paint.html" paint "$paintfont" \
+  (cd "$work/java" && arm "java run" "$JDK/bin/java" com._3sln.nome.Main "$work/paint.html" paint "$paintfont" \
      > "$work/java.paint")
 fi
 if [ -f "$work/cs/out/csid.dll" ]; then
@@ -1248,7 +1249,7 @@ for mode in tree resolved paint; do
   # café.html's non-ASCII byte -- see locale-bytes. Go/Rust decode argv as
   # raw bytes regardless of locale, so they stay on plain `C` above.
   if [ -f "$work/java/Main.class" ]; then
-    arm "java locale $mode" env NOME_LOCALE_C_UNICODE=1 kin/scripts/locale-bytes "identity java $mode" "$nome_cap" 3600 "$JDK/bin/java" -cp "$work/java" Main "$input" "$mode" "$extra"
+    arm "java locale $mode" env NOME_LOCALE_C_UNICODE=1 kin/scripts/locale-bytes "identity java $mode" "$nome_cap" 3600 "$JDK/bin/java" -cp "$work/java" com._3sln.nome.Main "$input" "$mode" "$extra"
   fi
   if [ -f "$work/cs/out/csid.dll" ]; then
     arm "csharp locale $mode" env NOME_LOCALE_C_UNICODE=1 kin/scripts/locale-bytes "identity csharp $mode" dotnet "$work/cs/out/csid.dll" "$input" "$mode" "$extra"

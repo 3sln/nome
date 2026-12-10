@@ -1,7 +1,7 @@
-namespace nome;
+namespace Nome;
 public sealed class Image {
     public int Width, Height;
     public string Kind="";
     public byte[] Bytes=new byte[0];
-    public nome.Port.Cells Info=nome.Port.NewCells();
+    internal Nome.Port.Cells Info=Nome.Port.NewCells();
 }

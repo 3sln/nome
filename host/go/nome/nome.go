@@ -932,6 +932,9 @@ func UserAgentSheet() string {
 // `test/engine/README.md` says so rather than claiming a row proves it.
 // Exported for the same reason `UserAgentSheet` is: an embedder replacing
 // either wants to read it first.
+//
+// Internal: for nome's own gates and tests, not part of the supported API;
+// it may change or go away in any release (D1571).
 func QuirksSheet() string {
 	cs := port.NewCells()
 	n := ua.QuirksFill(cs)
@@ -952,6 +955,9 @@ func QuirksSheet() string {
 // `img { float: none }`, and it does -- zero is the smallest specificity
 // there is, and the sheet goes in before any author sheet so order settles a
 // tie with another zero.
+//
+// Internal: for nome's own gates and tests, not part of the supported API;
+// it may change or go away in any release (D1571).
 func HintsSheet() string {
 	cs := port.NewCells()
 	n := ua.HintsFill(cs)
@@ -969,6 +975,9 @@ func HintsSheet() string {
 // display order, so the bidi algorithm must not reorder them a second time,
 // and the block says so by overriding it everywhere except in the form
 // controls a user types into.
+//
+// Internal: for nome's own gates and tests, not part of the supported API;
+// it may change or go away in any release (D1571).
 func EncodingSheet() string {
 	cs := port.NewCells()
 	n := ua.EncodingFill(cs)
@@ -1248,6 +1257,9 @@ func (c *Config) OutputIntent(profile []byte) *Config {
 // Other engines never supply defaults for this config.
 //
 // Unspecified choices follow the same environment/default route as renders.
+//
+// Internal: for nome's own gates and tests, not part of the supported API;
+// it may change or go away in any release (D1571).
 func (c *Config) SettingOf(kind int32) int32 {
 	if v, ok := c.settings[kind]; ok {
 		return v

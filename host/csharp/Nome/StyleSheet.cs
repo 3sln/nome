@@ -3,14 +3,14 @@
 // THEY TRAVEL TOGETHER because a declaration is a token RANGE into the source:
 // without the bytes every one of them is an offset into nothing.
 //
-// AND IT IS `StyleSheet` AND NOT `Sheet` because `nome.Sheet` IS ALREADY A CLASS
+// AND IT IS `StyleSheet` AND NOT `Sheet` because `Nome.Sheet` IS ALREADY A CLASS
 // HERE -- the generated `nome.sheet` module, whose `Build` this hands a sheet's
 // arenas to. Go has two namespaces for the two things and C# has one, so the
 // host's half takes the longer name, exactly as the Java half does; the name is
 // not part of the embedder API either way, since every method an embedder calls
 // is on `Document` or `Engine`.
 
-namespace nome;
+namespace Nome;
 
 public sealed class StyleSheet {
     // The bytes, which GROW ONCE: `BuildSheet` appends `nome.shorthand`'s
@@ -18,15 +18,15 @@ public sealed class StyleSheet {
     // name text the sheet never wrote.
     public byte[] Src;
 
-    public readonly nome.Port.Cells Rules;
-    public readonly nome.Port.Cells Decls;
-    public readonly nome.Port.Cells Sels;
-    public readonly nome.Port.Cells Toks;
+    internal readonly Nome.Port.Cells Rules;
+    internal readonly Nome.Port.Cells Decls;
+    internal readonly Nome.Port.Cells Sels;
+    internal readonly Nome.Port.Cells Toks;
     // Which layer row each top-level rule belongs to -- `nome.layers`' answer.
-    public readonly nome.Port.Cells Owner;
+    internal readonly Nome.Port.Cells Owner;
     // Whether each rule's conditions hold -- `nome.conds`' MARK and not a
     // prune, because the medium is not a property of a sheet (D216).
-    public readonly nome.Port.Cells Applies;
+    internal readonly Nome.Port.Cells Applies;
 
     // The cascade origin: 0 user-agent, 1 user, 2 author.
     public readonly int Origin;
@@ -70,12 +70,12 @@ public sealed class StyleSheet {
         Origin = origin;
         Ctx = ctx;
         Inline = inline;
-        Rules = nome.Port.NewCells();
-        Decls = nome.Port.NewCells();
-        Sels = nome.Port.NewCells();
-        Toks = nome.Port.NewCells();
-        Owner = nome.Port.NewCells();
-        Applies = nome.Port.NewCells();
+        Rules = Nome.Port.NewCells();
+        Decls = Nome.Port.NewCells();
+        Sels = Nome.Port.NewCells();
+        Toks = Nome.Port.NewCells();
+        Owner = Nome.Port.NewCells();
+        Applies = Nome.Port.NewCells();
     }
 
     // THE SAME ARENAS AND NOT A COPY (slice 3), which is SPEC §5.3 rule 7
@@ -84,7 +84,7 @@ public sealed class StyleSheet {
     // that two parses producing two identical arenas. What differs is the CHAIN
     // -- the same sheet reached two ways has two sets of ancestors -- so that is
     // the one thing this does not share.
-    internal StyleSheet(nome.StyleSheet other) {
+    internal StyleSheet(Nome.StyleSheet other) {
         Src = other.Src;
         Origin = other.Origin;
         Ctx = other.Ctx;

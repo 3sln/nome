@@ -1,4 +1,4 @@
-package nome;
+package com._3sln.nome;
 
 /// What an expander may ask about the element it is expanding.
 ///
@@ -14,11 +14,11 @@ package nome;
 /// always answered the same would be worse than one that does not offer it, so
 /// each of them has a corpus case whose answer would change.
 public final class Context {
-    private final nome.Document doc;
+    private final Document doc;
     private final int el;
-    private final nome.Engine.Run run;
+    private final Engine.Run run;
 
-    Context(nome.Document doc, int el, nome.Engine.Run run) {
+    Context(Document doc, int el, Engine.Run run) {
         this.doc = doc;
         this.el = el;
         this.run = run;
@@ -26,7 +26,7 @@ public final class Context {
 
     /// The document being expanded. Exposed because the queries that name nodes
     /// are the document's, and an expander has no other way to find one.
-    public nome.Document document() {
+    public Document document() {
         return doc;
     }
 
@@ -62,38 +62,38 @@ public final class Context {
     /// an expansion never lands inside a parent that has not run. That is also
     /// why disconnection is nearly unreachable rather than common -- the rewrite
     /// that would orphan a requester has usually already happened.
-    public nome.Result expand(int node) {
+    public Result expand(int node) {
         boolean wasLive = live();
         if (node < 0) {
-            return new nome.Result(nome.Outcome.NOT_CUSTOM, "", false, wasLive);
+            return new Result(com._3sln.nome.Outcome.NOT_CUSTOM, "", false, wasLive);
         }
-        int at = nome.Dom.nodeAt(doc.nodes, node, nome.Dom.nfStart());
-        int span = nome.Dom.nodeAt(doc.nodes, node, nome.Dom.nfSpan());
-        if (nome.Dom.nodeAt(doc.nodes, node, nome.Dom.nfKind())
-                != nome.Dom.nkElement()
-                || nome.Registry.customName(doc.text, at, span) == 0) {
-            return new nome.Result(nome.Outcome.NOT_CUSTOM, "", false, wasLive);
+        int at = Dom.nodeAt(doc.nodes, node, Dom.nfStart());
+        int span = Dom.nodeAt(doc.nodes, node, Dom.nfSpan());
+        if (Dom.nodeAt(doc.nodes, node, Dom.nfKind())
+                != Dom.nkElement()
+                || Registry.customName(doc.text, at, span) == 0) {
+            return new Result(com._3sln.nome.Outcome.NOT_CUSTOM, "", false, wasLive);
         }
         if (run == null) {
             // Outside a run there is no path to push onto and nothing to force.
             // The element's own state is still a fair answer.
-            return answered(nome.Outcome.ALREADY_EXPANDED, node, wasLive);
+            return answered(com._3sln.nome.Outcome.ALREADY_EXPANDED, node, wasLive);
         }
-        if (nome.Registry.regFind(run.reg, doc.text, at, span) < 0) {
-            return answered(nome.Outcome.NO_EXPANDER, node, wasLive);
+        if (Registry.regFind(run.reg, doc.text, at, span) < 0) {
+            return answered(com._3sln.nome.Outcome.NO_EXPANDER, node, wasLive);
         }
-        if (nome.Expand.pending(run.reg, run.was, doc.nodes, doc.text, node)
+        if (Expand.pending(run.reg, run.was, doc.nodes, doc.text, node)
                 == 0) {
-            return answered(nome.Outcome.ALREADY_EXPANDED, node, wasLive);
+            return answered(com._3sln.nome.Outcome.ALREADY_EXPANDED, node, wasLive);
         }
         // FORCED TO COMPLETION BEFORE THE REQUESTER RESUMES (SPEC §2.0.2), and
         // a loop because `xd-force` names ONE element -- the outermost still
         // waiting -- so the chain above the target runs an element at a time.
-        while (nome.Expand.pending(run.reg, run.was, doc.nodes, doc.text, node)
+        while (Expand.pending(run.reg, run.was, doc.nodes, doc.text, node)
                    == 1) {
-            int want = nome.Expand.xdForce(run.state, run.reg, run.was,
+            int want = Expand.xdForce(run.state, run.reg, run.was,
                                            doc.nodes, doc.text, node);
-            if (want == nome.Expand.xdCycle()) {
+            if (want == Expand.xdCycle()) {
                 throw new IllegalStateException(cycleMessage(node));
             }
             if (want < 0) {
@@ -103,12 +103,12 @@ public final class Context {
         }
         // ASKED AGAIN AFTER THE EXPANSION AND NOT BEFORE IT: the whole point of
         // the flag is that what just ran may have orphaned the caller.
-        return answered(nome.Outcome.EXPANDED, node, live());
+        return answered(com._3sln.nome.Outcome.EXPANDED, node, live());
     }
 
-    private nome.Result answered(nome.Outcome o, int node, boolean alive) {
+    private Result answered(com._3sln.nome.Outcome o, int node, boolean alive) {
         String[] st = doc.recordedState(node);
-        return new nome.Result(o, st[0], st[1].equals("1"), alive);
+        return new Result(o, st[0], st[1].equals("1"), alive);
     }
 
     /// Names every element on the path, which is the whole of what SPEC §2.0.2
@@ -122,12 +122,12 @@ public final class Context {
         StringBuilder sb = new StringBuilder("expansion-cycle: expanding <");
         sb.append(doc.tagName(want)).append("> would re-enter an expansion")
           .append(" already running. The path is: ");
-        int n = nome.Expand.xdDepth(run.state);
+        int n = Expand.xdDepth(run.state);
         for (int i = 0; i < n; i++) {
             if (i > 0) {
                 sb.append(" -> ");
             }
-            sb.append('<').append(doc.tagName(nome.Expand.xdAt(run.state, i)))
+            sb.append('<').append(doc.tagName(Expand.xdAt(run.state, i)))
               .append('>');
         }
         sb.append(" -> <").append(doc.tagName(want)).append(">. A cycle is")
@@ -144,7 +144,7 @@ public final class Context {
     ///
     /// ABSENT IS NOT EMPTY, so the answer is `{state, "1"}` or `{"", "0"}`.
     public String[] state(int node) {
-        nome.Result r = expand(node);
+        Result r = expand(node);
         return new String[] { r.state, r.hasState ? "1" : "0" };
     }
 
@@ -160,12 +160,12 @@ public final class Context {
     /// so an expander writes the same relative reference the markup around it
     /// would.
     public byte[] resource(String ref) {
-        nome.Resources res = doc.expandResources();
+        Resources res = doc.expandResources();
         if (res == null) {
             return new byte[0];
         }
-        nome.Resources.Outcome out = res.get(ref);
-        if (out.kind != nome.Resources.FOUND) {
+        Resources.Outcome out = res.get(ref);
+        if (out.kind != Resources.FOUND) {
             return new byte[0];
         }
         return out.bytes;

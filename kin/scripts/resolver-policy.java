@@ -1,4 +1,5 @@
-import nome.Resources;
+package com._3sln.nome;
+import com._3sln.nome.Resources;
 public class Main {public static void main(String[] args)throws Exception {
  var acc=new java.util.ArrayList<String>();
  for(String line:java.nio.file.Files.readAllLines(java.nio.file.Path.of(System.getenv("NOME_STOCK_CASES")))) {

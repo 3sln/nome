@@ -11,7 +11,7 @@
 // spelling three arms compare is a method on the result, and an embedder reading
 // `Outcome.NOT_CUSTOM` in C# sees C#'s own name for it.
 
-namespace nome;
+namespace Nome;
 
 public enum Outcome {
     NOT_CUSTOM,

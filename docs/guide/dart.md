@@ -102,3 +102,7 @@ The release (docs/releasing.md, "Dart: pub.dev") builds the C archive on every
 target, adds `nome-dart-<version>.tar.gz` (the package stamped with the version and
 the archives' SHA-256 table) to the GitHub release, and `pub.yml` publishes it to
 pub.dev. The first publish is the owner's, by hand.
+
+## Supported API
+
+Only what this guide names is the supported API (D1571); anything else may change in any 0.x release. `package:nome/nome.dart` exports the API; what `lib/src/` holds beyond it is not.

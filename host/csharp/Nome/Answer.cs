@@ -4,7 +4,7 @@
 // reason Go's struct does, and `Declined` is the fourth thing an expander may
 // say.
 
-namespace nome;
+namespace Nome;
 
 public sealed class Answer {
     // The shadow root's HTML, or "" to decline one. A declined shadow root is not

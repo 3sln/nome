@@ -160,7 +160,7 @@ if [ "${1:-}" != "--build-only" ] || [ "${NOME_WASM_THREADS:-}" = 1 ]; then
     reactor="$("$RUSTUP" run "$TTC" rustc --target wasm32-wasip1-threads --print target-libdir)/self-contained/crt1-reactor.o"
     (cd "$work/wasm" && exec "$RUSTUP" run "$TTC" rustc \
         --target wasm32-wasip1-threads --crate-type cdylib --edition 2021 -O \
-        --cfg 'feature="slim"' -C "link-arg=$reactor" -C link-arg=--export=_initialize \
+        --cfg 'feature="slim"' --cfg nome_threads_test -C "link-arg=$reactor" -C link-arg=--export=_initialize \
         -C link-arg=--max-memory=4294967296 -o nome-threads.wasm lib.rs \
         > "$work/build-threads.err" 2>&1) &
     tpid=$!

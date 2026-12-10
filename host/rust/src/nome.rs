@@ -1135,6 +1135,7 @@ impl Config {
     /// nothing. WORTH EXPOSING because a spelling that parsed to the wrong number
     /// is otherwise invisible until something reads the setting -- and nothing does
     /// yet (P7.7's second leaf).
+    #[doc(hidden)]
     pub fn setting_of(&self, kind: i32) -> i32 {
         match self.settings.iter().find(|(k, _)| *k == kind) {
             Some((_, v)) => *v,
@@ -1395,11 +1396,17 @@ impl Engine {
 /// because a declaration is a token range into the source.
 pub struct Sheet {
     pub src: Vec<u8>,
+    #[doc(hidden)]
     pub rules: port::Cells,
+    #[doc(hidden)]
     pub decls: port::Cells,
+    #[doc(hidden)]
     pub sels: port::Cells,
+    #[doc(hidden)]
     pub toks: port::Cells,
+    #[doc(hidden)]
     pub owner: port::Cells,
+    #[doc(hidden)]
     pub applies: port::Cells,
     pub origin: i32,
     pub ctx: i32,
@@ -1593,6 +1600,7 @@ impl Projection {
     pub fn prince_compat(&self) -> String { self.prince_compat.clone() }
     /// How many rounds the loop ran. TWO IS THE FLOOR: settling is a cycle of
     /// length one, so it takes two states to see it.
+    #[doc(hidden)]
     pub fn rounds(&self) -> i32 { self.rounds }
     /// Whether it ended by settling rather than cycling. A cycling loop has an
     /// answer too; the difference is that the document is AMBIGUOUS, not runaway.
@@ -1601,6 +1609,7 @@ impl Projection {
     pub fn page_width(&mut self, page: i32) -> i32 { emitloop::ep_page_inline(&mut self.geo,self.prog,page,self.mode,self.inline) }
 
     /// The TEXT stage's glyph-and-character pairs, as a copy the caller owns.
+    #[doc(hidden)]
     pub fn uni_pairs(&mut self) -> port::Cells {
         let mut out = port::Cells::new();
         let n = port::cells_len(&mut self.uni);
@@ -1628,6 +1637,7 @@ impl Projection {
     /// IT IS BACKGROUNDS AND NOT YET EVERYTHING, which `nome.dlbuild` states:
     /// borders are P5.8's, glyph runs need the shaped buffer the TEXT stage
     /// holds, and images need the resource ids.
+    #[doc(hidden)]
     pub fn display_list(&mut self, e: &Engine, d: &mut Document, page: i32,
                         tape: &mut port::Cells) -> i32 {
         let _scope=e.scope();
@@ -1751,9 +1761,13 @@ pub struct Document {
     /// The grid line names (D991), `tg_intern`'s two arenas for the document.
     grid_names: port::Cells,
     grid_text: port::Cells,
+    #[doc(hidden)]
     pub nodes: port::Cells,
+    #[doc(hidden)]
     pub attrs: port::Cells,
+    #[doc(hidden)]
     pub text: port::Cells,
+    #[doc(hidden)]
     pub slot_of: port::Cells,
     pub root: i32,
     /// Whether the tree builder found no doctype. `tree::build` writes it
@@ -3804,6 +3818,7 @@ impl Document {
 
     /// `nome.display`'s arena: `lo_display` (HK.2), over the resolve phase's
     /// `res` table (SPEC §5.6) and the content pass's image nodes.
+    #[doc(hidden)]
     pub fn display(&mut self, e: &Engine) -> port::Cells {
         let _scope=e.scope();
         if let Some(p) = &self.disp {
@@ -3854,6 +3869,7 @@ impl Document {
     /// the same tree, because `bt_build` is a deterministic function of inputs
     /// that do not move between two calls. The correctness half is the
     /// INVALIDATION, in `resolve`.
+    #[doc(hidden)]
     pub fn box_tree(&mut self, e: &Engine) -> i32 {
         let _scope=e.scope();
         if let Some((_, _, root)) = &self.boxes {
@@ -3895,6 +3911,7 @@ impl Document {
     /// A host that wrote §6.4's table out would be a fifth copy of a table kin
     /// owns, which is what D593 removed from `bb logical`.
     /// Layout facts from kin.
+    #[doc(hidden)]
     pub fn layout_facts(&mut self, e: &Engine, facts: &mut port::Cells,
                         model: &mut port::Cells) -> i32 {
         let _scope=e.scope();
@@ -3911,6 +3928,7 @@ impl Document {
         n
     }
 
+    #[doc(hidden)]
     pub fn text_pass(&mut self, e: &Engine, facts: &mut port::Cells,
                      model: &mut port::Cells, lines: &mut port::Cells,
                      heights: &mut port::Cells, texts: &mut port::Cells,
@@ -4078,6 +4096,7 @@ impl Document {
     }
 
     /// `nome.paint`'s box arena: `pf_paint_boxes` (HK.2).
+    #[doc(hidden)]
     pub fn paint_boxes(&mut self, e: &Engine, out: &mut port::Cells) -> i32 {
         let _scope=e.scope();
         self.box_tree(e);
@@ -4091,6 +4110,7 @@ impl Document {
     }
 
     /// `nome.dlbuild`'s colour arena: `pf_backgrounds` (HK.2).
+    #[doc(hidden)]
     pub fn backgrounds(&mut self, e: &Engine, out: &mut port::Cells) -> i32 {
         let _scope=e.scope();
         self.box_tree(e);
@@ -4105,6 +4125,7 @@ impl Document {
     }
 
     /// `nome.dlbuild`'s image arena: `pf_images` (HK.2).
+    #[doc(hidden)]
     pub fn images(&mut self, e: &Engine, out: &mut port::Cells) -> i32 {
         let _scope=e.scope();
         self.box_tree(e);
@@ -4130,6 +4151,7 @@ impl Document {
     }
 
     /// `nome.dlbuild`'s background-image arena: `pf_lattices` (HK.2).
+    #[doc(hidden)]
     pub fn lattices(&mut self, e: &Engine, out: &mut port::Cells) -> i32 {
         let _scope=e.scope();
         self.box_tree(e);
@@ -4148,6 +4170,7 @@ impl Document {
     }
 
     /// `nome.dlbuild`'s border arena: `pf_borders` (HK.2).
+    #[doc(hidden)]
     pub fn borders(&mut self, e: &Engine, out: &mut port::Cells) -> i32 {
         let _scope=e.scope();
         self.box_tree(e);
@@ -4162,6 +4185,7 @@ impl Document {
     }
 
     /// `nome.dlbuild`'s radii arena: `pf_radii` (HK.2).
+    #[doc(hidden)]
     pub fn radii(&mut self, e: &Engine, out: &mut port::Cells) -> i32 {
         let _scope=e.scope();
         self.box_tree(e);
@@ -4177,6 +4201,7 @@ impl Document {
     }
 
     /// How many boxes the tree has.
+    #[doc(hidden)]
     pub fn box_count(&mut self, e: &Engine) -> i32 {
         let _scope=e.scope();
         self.box_tree(e);
@@ -4188,6 +4213,7 @@ impl Document {
 
     /// One field of one box -- `boxtree::bf_*` names them. A box's children are a
     /// CONTIGUOUS RUN in the kid arena, which `bf_first` and `bf_count` address.
+    #[doc(hidden)]
     pub fn box_at(&mut self, e: &Engine, box_: i32, field: i32) -> i32 {
         let _scope=e.scope();
         self.box_tree(e);
@@ -4198,6 +4224,7 @@ impl Document {
     }
 
     /// The `i`th child of a box, by its position in that run.
+    #[doc(hidden)]
     pub fn box_kid(&mut self, e: &Engine, box_: i32, i: i32) -> i32 {
         let _scope=e.scope();
         self.box_tree(e);
@@ -4205,6 +4232,7 @@ impl Document {
         boxtree::bx_kid(boxes, kids, box_, i)
     }
 
+    #[doc(hidden)]
     pub fn generated(&mut self, _e: &Engine) -> port::Cells {
         if let Some(p) = &self.pgen {
             return p.clone();
@@ -4482,6 +4510,7 @@ impl Document {
     /// THE SECTIONS AND THEIR ORDER ARE THE GO HALF'S EXACTLY, because the
     /// gate compares the two byte for byte — a different order here would
     /// report a difference that is not one.
+    #[doc(hidden)]
     pub fn marshal(&mut self) -> String {
         // A bundle is self-contained (SPEC 9.1): pending faces travel filled.
         let _ = self.fill_faces();
@@ -4692,6 +4721,7 @@ fn face_from_head(c: &mut port::Cells) -> Option<Face> {
 /// round trip points at one image after it, because `sc-imageat` carries the
 /// INDEX and not a copy — SPEC §5.3 rule 7 surviving the bundle rather than
 /// being re-derived by a second fetch a self-contained document cannot make.
+#[doc(hidden)]
 pub fn unmarshal(text: &str) -> Option<Document> {
     let mut r#in = port::Cells::new();
     for f in text.split_whitespace() {

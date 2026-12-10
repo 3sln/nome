@@ -1,4 +1,4 @@
-package nome;
+package com._3sln.nome;
 
 /// What `ctx.expand` found -- SPEC §2.0.2's four.
 ///

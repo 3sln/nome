@@ -1691,6 +1691,9 @@ func (d *Document) PseudoValue(e *Engine, el int32, pseudo, property string) str
 // Display is `nome.display`'s arena, `dp-size` cells a node: `lo-display`
 // (HK.2), over the resolve phase's `res` table (SPEC §5.6) and the image
 // nodes the content pass made.
+//
+// Internal: for nome's own gates and tests, not part of the supported API;
+// it may change or go away in any release (D1571).
 func (d *Document) Display(e *Engine) *port.Cells {
 	leave := e.cfg.execution.Enter()
 	defer leave()
@@ -1745,6 +1748,9 @@ func (d *Document) Display(e *Engine) *port.Cells {
 // none of them moves between two calls. What it costs is the whole build, per
 // call, on a document that may have thousands of boxes. The correctness half is
 // the INVALIDATION -- `Resolve` drops it -- and that one is red.
+//
+// Internal: for nome's own gates and tests, not part of the supported API;
+// it may change or go away in any release (D1571).
 func (d *Document) BoxTree(e *Engine) int32 {
 	leave := e.cfg.execution.Enter()
 	defer leave()
@@ -1767,6 +1773,9 @@ func (d *Document) BoxTree(e *Engine) int32 {
 }
 
 // LayoutFacts binds inputs to kin.
+//
+// Internal: for nome's own gates and tests, not part of the supported API;
+// it may change or go away in any release (D1571).
 func (d *Document) LayoutFacts(e *Engine, facts, model *port.Cells) int32 {
 	leave := e.cfg.execution.Enter()
 	defer leave()
@@ -1804,6 +1813,9 @@ func (d *Document) gridIdents() (*port.Cells, *port.Cells) {
 //
 // ONE PASS AGAINST NO FLOAT BANDS, which is what a caller outside the
 // projection loop has: the loop's own passes are `pj-project`'s (HK.4).
+//
+// Internal: for nome's own gates and tests, not part of the supported API;
+// it may change or go away in any release (D1571).
 func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 	texts, runs, uni, atomics, intr *port.Cells, inline, dir int32) int32 {
 	leave := e.cfg.execution.Enter()
@@ -1885,6 +1897,9 @@ func (d *Document) cssImageTable() *port.Cells {
 }
 
 // PaintBoxes fills `nome.paint`'s box arena: `pf-paint-boxes` (HK.2).
+//
+// Internal: for nome's own gates and tests, not part of the supported API;
+// it may change or go away in any release (D1571).
 func (d *Document) PaintBoxes(e *Engine, out *port.Cells) int32 {
 	leave := e.cfg.execution.Enter()
 	defer leave()
@@ -1895,6 +1910,9 @@ func (d *Document) PaintBoxes(e *Engine, out *port.Cells) int32 {
 }
 
 // Backgrounds fills `nome.dlbuild`'s colour arena: `pf-backgrounds` (HK.2).
+//
+// Internal: for nome's own gates and tests, not part of the supported API;
+// it may change or go away in any release (D1571).
 func (d *Document) Backgrounds(e *Engine, out *port.Cells) int32 {
 	leave := e.cfg.execution.Enter()
 	defer leave()
@@ -1906,6 +1924,9 @@ func (d *Document) Backgrounds(e *Engine, out *port.Cells) int32 {
 }
 
 // Images fills `nome.dlbuild`'s image arena: `pf-images` (HK.2).
+//
+// Internal: for nome's own gates and tests, not part of the supported API;
+// it may change or go away in any release (D1571).
 func (d *Document) Images(e *Engine, out *port.Cells) int32 {
 	leave := e.cfg.execution.Enter()
 	defer leave()
@@ -1919,6 +1940,9 @@ func (d *Document) Images(e *Engine, out *port.Cells) int32 {
 
 // Lattices fills `nome.dlbuild`'s background-image arena: `pf-lattices`
 // (HK.2).
+//
+// Internal: for nome's own gates and tests, not part of the supported API;
+// it may change or go away in any release (D1571).
 func (d *Document) Lattices(e *Engine, out *port.Cells) int32 {
 	leave := e.cfg.execution.Enter()
 	defer leave()
@@ -1933,6 +1957,9 @@ func (d *Document) Lattices(e *Engine, out *port.Cells) int32 {
 }
 
 // Borders fills `nome.dlbuild`'s border arena: `pf-borders` (HK.2).
+//
+// Internal: for nome's own gates and tests, not part of the supported API;
+// it may change or go away in any release (D1571).
 func (d *Document) Borders(e *Engine, out *port.Cells) int32 {
 	leave := e.cfg.execution.Enter()
 	defer leave()
@@ -1944,6 +1971,9 @@ func (d *Document) Borders(e *Engine, out *port.Cells) int32 {
 }
 
 // Radii fills `nome.dlbuild`'s radii arena: `pf-radii` (HK.2).
+//
+// Internal: for nome's own gates and tests, not part of the supported API;
+// it may change or go away in any release (D1571).
 func (d *Document) Radii(e *Engine, out *port.Cells) int32 {
 	leave := e.cfg.execution.Enter()
 	defer leave()
@@ -1955,6 +1985,9 @@ func (d *Document) Radii(e *Engine, out *port.Cells) int32 {
 }
 
 // BoxCount is how many boxes the tree has.
+//
+// Internal: for nome's own gates and tests, not part of the supported API;
+// it may change or go away in any release (D1571).
 func (d *Document) BoxCount(e *Engine) int32 {
 	leave := e.cfg.execution.Enter()
 	defer leave()
@@ -1965,6 +1998,9 @@ func (d *Document) BoxCount(e *Engine) int32 {
 // BoxAt is one field of one box -- `boxtree.Bf*` names them. A box's children
 // are a CONTIGUOUS RUN in the kid arena, which is what `BfFirst` and `BfCount`
 // address, so an embedder walks the tree without the arena being a tree.
+//
+// Internal: for nome's own gates and tests, not part of the supported API;
+// it may change or go away in any release (D1571).
 func (d *Document) BoxAt(e *Engine, box, field int32) int32 {
 	leave := e.cfg.execution.Enter()
 	defer leave()
@@ -1973,6 +2009,9 @@ func (d *Document) BoxAt(e *Engine, box, field int32) int32 {
 }
 
 // BoxKid is the `i`th child of a box, by its position in that run.
+//
+// Internal: for nome's own gates and tests, not part of the supported API;
+// it may change or go away in any release (D1571).
 func (d *Document) BoxKid(e *Engine, box, i int32) int32 {
 	leave := e.cfg.execution.Enter()
 	defer leave()
@@ -1981,6 +2020,8 @@ func (d *Document) BoxKid(e *Engine, box, i int32) int32 {
 		boxtree.BxAt(d.boxes, box, boxtree.BfFirst())+i)
 }
 
+// Internal: for nome's own gates and tests, not part of the supported API;
+// it may change or go away in any release (D1571).
 func (d *Document) Generated(e *Engine) *port.Cells {
 	leave := e.cfg.execution.Enter()
 	defer leave()
@@ -2203,6 +2244,9 @@ func (d *Document) deriveFaces(t []byte, rows, sizes *port.Cells) {
 
 // Marshal writes the document as SPEC §9.1's bundle: one self-contained
 // value that four targets can be handed and compared on.
+//
+// Internal: for nome's own gates and tests, not part of the supported API;
+// it may change or go away in any release (D1571).
 func (d *Document) Marshal() string {
 	// A BUNDLE IS SELF-CONTAINED (SPEC 9.1), so a face resolve left pending
 	// travels with its bytes like every other (R1).
@@ -2433,6 +2477,9 @@ func faceFromHead(c *port.Cells) *Face {
 // Unmarshal reads one back. The arenas are restored exactly; what a host port
 // owns is re-derived, which is SPEC §5's line and is why there is nothing
 // here to re-derive yet.
+//
+// Internal: for nome's own gates and tests, not part of the supported API;
+// it may change or go away in any release (D1571).
 func Unmarshal(text string) (doc *Document, err error) {
 	defer recovered(&err)
 	in := port.NewCells()
@@ -2833,6 +2880,9 @@ func (p *Projection) Pages() int32 { return p.pages }
 
 // Rounds is how many rounds the loop ran. TWO IS THE FLOOR, not one: settling is
 // a cycle of length one, so it takes two states to see it.
+//
+// Internal: for nome's own gates and tests, not part of the supported API;
+// it may change or go away in any release (D1571).
 func (p *Projection) Rounds() int32 { return p.rounds }
 
 // Settled is whether the loop ended by settling rather than by cycling. A cycling
@@ -2844,12 +2894,18 @@ func (p *Projection) Settled() bool { return p.settled }
 // paragraphs were broken afresh and how many replayed (CP P6c, D1071). A
 // diagnostic the engine gate holds to an operation count, since no wall-time
 // gate sees a pass that stops replaying (R2, D1285).
+//
+// Internal: for nome's own gates and tests, not part of the supported API;
+// it may change or go away in any release (D1571).
 func (p *Projection) TextCache() (broken, replayed int32) {
 	return p.textBroken, p.textReplayed
 }
 
 // LayoutWork reports page layouts and reuses for projections that support
 // reuse at forced breaks.
+//
+// Internal: for nome's own gates and tests, not part of the supported API;
+// it may change or go away in any release (D1571).
 func (p *Projection) LayoutWork() (laid, reused int32) {
 	return p.layoutLaid, p.layoutReused
 }
@@ -2919,6 +2975,9 @@ func (p *Projection) MissingGlyphText() string {
 // pages, `rd-placements` says where every fragment landed and knows nothing about
 // what is painted first, and the cascade says what colour -- which no kin module
 // may ask (D208), so the host brings it.
+//
+// Internal: for nome's own gates and tests, not part of the supported API;
+// it may change or go away in any release (D1571).
 func (p *Projection) DisplayList(e *Engine, d *Document, page int32,
 	tape *port.Cells) int32 {
 	leave := e.cfg.execution.Enter()

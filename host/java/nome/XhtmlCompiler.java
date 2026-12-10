@@ -1,4 +1,4 @@
-package nome;
+package com._3sln.nome;
 
 /**
  * THE XHTML COMPILER (D1468): XML 1.0 + Namespaces into an XML
@@ -18,12 +18,12 @@ public final class XhtmlCompiler implements Compiler {
 
     private static TreeBuilder read(byte[] source) {
         TreeBuilder t = TreeBuilder.forXml();
-        nome.Port.Cells err = nome.Port.newCells();
-        if (nome.Xmlread.xrDocument(source, t.nodes, t.attrs, t.text, err) < 0) {
-            nome.Port.Bytes text = nome.Port.newBytes();
-            nome.Xmlread.xrErrorText(err, text);
+        Port.Cells err = Port.newCells();
+        if (Xmlread.xrDocument(source, t.nodes, t.attrs, t.text, err) < 0) {
+            Port.Bytes text = Port.newBytes();
+            Xmlread.xrErrorText(err, text);
             throw NomeException.tree(""
-                + new String(nome.Port.bytesBlob(text), java.nio.charset.StandardCharsets.UTF_8));
+                + new String(Port.bytesBlob(text), java.nio.charset.StandardCharsets.UTF_8));
         }
         return t;
     }

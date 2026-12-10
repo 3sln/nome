@@ -2,35 +2,35 @@
 //
 // @kin:link:ns: nome.port
 
-namespace nome;
+namespace Nome;
 
-public static class Port {
-    // @kin:link:form:utf8-len: {:template "nome.Port.Utf8Len({0})" :arity 1}
+internal static class Port {
+    // @kin:link:form:utf8-len: {:template "Port.Utf8Len({0})" :arity 1}
     public static int Utf8Len(string s) {
         return System.Text.Encoding.UTF8.GetByteCount(s);
     }
 
-    // @kin:link:form:blob-len: {:template "nome.Port.BlobLen({0})" :arity 1}
+    // @kin:link:form:blob-len: {:template "Port.BlobLen({0})" :arity 1}
     public static int BlobLen(byte[] b) {
         return b.Length;
     }
 
-    // @kin:link:form:blob-slice: {:template "nome.Port.BlobSlice({0}, {1}, {2})" :arity 3}
+    // @kin:link:form:blob-slice: {:template "Port.BlobSlice({0}, {1}, {2})" :arity 3}
     public static byte[] BlobSlice(byte[] b, int from, int to) {
         return b[from..to];
     }
 
-    // @kin:link:form:blob-u8: {:template "nome.Port.BlobU8({0}, {1})" :arity 2}
+    // @kin:link:form:blob-u8: {:template "Port.BlobU8({0}, {1})" :arity 2}
     public static int BlobU8(byte[] b, int i) {
         return b[i];
     }
 
-    // @kin:link:form:blob-u16: {:template "nome.Port.BlobU16({0}, {1})" :arity 2}
+    // @kin:link:form:blob-u16: {:template "Port.BlobU16({0}, {1})" :arity 2}
     public static int BlobU16(byte[] b, int i) {
         return (b[i] << 8) | b[i + 1];
     }
 
-    // @kin:link:form:blob-i16: {:template "nome.Port.BlobI16({0}, {1})" :arity 2}
+    // @kin:link:form:blob-i16: {:template "Port.BlobI16({0}, {1})" :arity 2}
     public static int BlobI16(byte[] b, int i) {
         return (short) BlobU16(b, i);
     }
@@ -47,12 +47,12 @@ public static class Port {
         return new Cells();
     }
 
-    // @kin:link:form:cells-len: {:template "nome.Port.CellsLen({0})" :arity 1}
+    // @kin:link:form:cells-len: {:template "Port.CellsLen({0})" :arity 1}
     public static int CellsLen(Cells c) {
         return c.N;
     }
 
-    // @kin:link:form:cells-at: {:template "nome.Port.CellsAt({0}, {1})" :arity 2}
+    // @kin:link:form:cells-at: {:template "Port.CellsAt({0}, {1})" :arity 2}
     public static int CellsAt(Cells c, int i) {
         if (i < 0 || i >= c.N) {
             throw new System.IndexOutOfRangeException();
@@ -60,7 +60,7 @@ public static class Port {
         return c.V[i];
     }
 
-    // @kin:link:form:cells-set: {:template "nome.Port.CellsSet({0}, {1}, {2})" :arity 3}
+    // @kin:link:form:cells-set: {:template "Port.CellsSet({0}, {1}, {2})" :arity 3}
     public static void CellsSet(Cells c, int i, int v) {
         if (i < 0 || i >= c.N) {
             throw new System.IndexOutOfRangeException();
@@ -68,7 +68,7 @@ public static class Port {
         c.V[i] = v;
     }
 
-    // @kin:link:form:cells-push: {:template "nome.Port.CellsPush({0}, {1})" :arity 2}
+    // @kin:link:form:cells-push: {:template "Port.CellsPush({0}, {1})" :arity 2}
     public static int CellsPush(Cells c, int v) {
         if (c.N == c.V.Length) {
             var w = new int[c.V.Length * 2];
@@ -79,7 +79,7 @@ public static class Port {
         return c.N++;
     }
 
-    // @kin:link:form:cells-fill: {:template "nome.Port.CellsFill({0}, {1}, {2})" :arity 3}
+    // @kin:link:form:cells-fill: {:template "Port.CellsFill({0}, {1}, {2})" :arity 3}
     // `n` copies of `v` at once, answering the new length (see port.go).
     public static int CellsFill(Cells c, int n, int v) {
         if (n > 0) {
@@ -90,7 +90,7 @@ public static class Port {
         return c.N;
     }
 
-    // @kin:link:form:cells-append: {:template "nome.Port.CellsAppend({0}, {1}, {2}, {3})" :arity 4}
+    // @kin:link:form:cells-append: {:template "Port.CellsAppend({0}, {1}, {2}, {3})" :arity 4}
     // `from`'s cells at..at+n pushed at once, answering the new length.
     public static int CellsAppend(Cells c, Cells from, int at, int n) {
         if (n > 0) {
@@ -116,7 +116,7 @@ public static class Port {
         }
     }
 
-    // @kin:link:form:cells-drop: {:template "nome.Port.CellsDrop({0}, {1})" :arity 2}
+    // @kin:link:form:cells-drop: {:template "Port.CellsDrop({0}, {1})" :arity 2}
     public static void CellsDrop(Cells c, int n) {
         if (n < 0 || n > c.N) {
             throw new System.IndexOutOfRangeException();
@@ -171,7 +171,7 @@ public static class Port {
         return o;
     }
 
-    // @kin:link:form:sink-i32: {:template "nome.Port.SinkI32({0}, {1})" :arity 2}
+    // @kin:link:form:sink-i32: {:template "Port.SinkI32({0}, {1})" :arity 2}
     public static void SinkI32(System.Text.StringBuilder s, int v) {
         // DIGITS ON THE STACK, not a string per cell (D1315): a bundle is
         // millions of cells. Invariant, as `ToString` was.
@@ -180,7 +180,7 @@ public static class Port {
         s.Append(buf.Slice(0, n)).Append(' ');
     }
 
-    // @kin:link:form:resource-get: {:template "nome.Port.ResourceGet({0})" :arity 1 :throws true}
+    // @kin:link:form:resource-get: {:template "Port.ResourceGet({0})" :arity 1 :throws true}
     // THROWS, as the JVM half does: an exception unwinds and kin generates
     // nothing at the call.
     public static byte[] ResourceGet(string url) {
@@ -209,7 +209,7 @@ public static class Port {
     // read by the host layer (`Engine.Config.Entropy`) from the engine's own config
     // rather than from a process-wide `NOME_FIXED_ENTROPY`.
 
-    // @kin:link:form:limit-of: {:template "nome.Port.LimitOf({0})" :arity 1}
+    // @kin:link:form:limit-of: {:template "Port.LimitOf({0})" :arity 1}
     public static int LimitOf(int kind) {
         if (installedLimits.Value.TryGetValue(kind, out int had)) return had;
         string name = LimitName(kind);
@@ -218,9 +218,9 @@ public static class Port {
         return LimitDefault(kind);
     }
 
-    // @kin:link:form:limit-breach: {:template "nome.Port.LimitBreach({0}, {1})" :arity 2}
+    // @kin:link:form:limit-breach: {:template "Port.LimitBreach({0}, {1})" :arity 2}
     public static int LimitBreach(int kind,int actual) {return LimitBreachAt(kind,actual,LimitOf(kind));}
-    // @kin:link:form:limit-breach-at: {:template "nome.Port.LimitBreachAt({0}, {1}, {2})" :arity 3}
+    // @kin:link:form:limit-breach-at: {:template "Port.LimitBreachAt({0}, {1}, {2})" :arity 3}
     public static int LimitBreachAt(int kind, int actual, int bound) {
         string name = LimitName(kind);
         throw new System.Exception(
@@ -235,7 +235,7 @@ public static class Port {
     // settings exist and what values each one may have; this says what each
     // is called and what it is when nobody said.
     //
-    // @kin:link:form:setting-of: {:template "nome.Port.SettingOf({0})" :arity 1}
+    // @kin:link:form:setting-of: {:template "Port.SettingOf({0})" :arity 1}
 
     // ------------------------------------------------------------- the Task port
     //
@@ -246,7 +246,7 @@ public static class Port {
     // THREE RULES, AND THE THIRD IS WHAT THIS SIGNATURE ENFORCES: results are merged IN
     // SUBMISSION ORDER and not completion order.
 
-    // THE EXECUTOR (PP0, D1472; see nome.Executor and the Go port's note):
+    // THE EXECUTOR (PP0, D1472; see Nome.Executor and the Go port's note):
     // where a unit runs is the embedder's, through the config; ParFor wraps the
     // job so an executor never sees settings, failures or results.
 
@@ -257,10 +257,10 @@ public static class Port {
     }
 
     /// The running engine's executor, installed by its stages; null is serial.
-    [System.ThreadStatic] private static nome.Executor installedExecutor;
+    [System.ThreadStatic] private static Nome.Executor installedExecutor;
 
     /// Puts an engine's executor in force on this thread and answers the one it replaced.
-    public static nome.Executor InstallExecutor(nome.Executor e) {
+    public static Nome.Executor InstallExecutor(Nome.Executor e) {
         var was = installedExecutor;
         installedExecutor = e;
         return was;
@@ -275,9 +275,9 @@ public static class Port {
         if (n <= 0) return;
         var executor = installedExecutor;
         // ONE UNIT IS NOT WORTH A THREAD.
-        if (n == 1) executor = nome.Executors.Serial();
+        if (n == 1) executor = Nome.Executors.Serial();
         else if (executor == null)
-            executor = TasksParallel() ? nome.Executors.Workers(System.Environment.ProcessorCount) : nome.Executors.Serial();
+            executor = TasksParallel() ? Nome.Executors.Workers(System.Environment.ProcessorCount) : Nome.Executors.Serial();
         var settings = new System.Collections.Generic.Dictionary<int, int>(installed.Value);
         var limits = new System.Collections.Generic.Dictionary<int, int>(installedLimits.Value);
         var hyphenation = installedHyphenation.Value;
@@ -322,7 +322,7 @@ public static class Port {
         return s;
     });
 
-    // @kin:link:form:zlib-each: {:template "nome.Port.ZlibEach({0}, {1}, {2}, {3})" :arity 4}
+    // @kin:link:form:zlib-each: {:template "Port.ZlibEach({0}, {1}, {2}, {3})" :arity 4}
     /// PP1's job form (D1479): the (start, length) spans of `raw`, each
     /// deflated by `dz-zlib` as an independent unit through the running
     /// executor (ParFor), appended to `streams` IN SPAN ORDER with each
@@ -362,7 +362,7 @@ public static class Port {
     /// TapeInputs' hand-over to the next TapeEach on this thread.
     [System.ThreadStatic] private static Cells[] tapeInputs;
 
-    // @kin:link:form:tape-inputs: {:template "nome.Port.TapeInputs({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}, {8}, {9})" :arity 10}
+    // @kin:link:form:tape-inputs: {:template "Port.TapeInputs({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}, {8}, {9})" :arity 10}
     /// Hands TapeEach its first ten read-only inputs (a form takes at most ten arguments).
     public static int TapeInputs(Cells steps, Cells placed, Cells windows, Cells frags, Cells colours, Cells borders,
                                  Cells radii, Cells texts, Cells runs, Cells images) {
@@ -370,7 +370,7 @@ public static class Port {
         return 0;
     }
 
-    // @kin:link:form:tape-each: {:template "nome.Port.TapeEach({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}, {8})" :arity 9}
+    // @kin:link:form:tape-each: {:template "Port.TapeEach({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}, {8})" :arity 9}
     /// PP2's job form (D1480): pages `first` to `end`, each one's display list
     /// built by `ep-tagged-page-tape` as an independent unit through the
     /// running executor (ParFor), appended to `tapes` IN PAGE ORDER with each
@@ -414,7 +414,7 @@ public static class Port {
     /// TextInputs' hand-over to the next TextEach on this thread, thirty arenas in order.
     [System.ThreadStatic] private static System.Collections.Generic.List<Cells> textInputs;
 
-    // @kin:link:form:text-inputs: {:template "nome.Port.TextInputs({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}, {8}, {9})" :arity 10}
+    // @kin:link:form:text-inputs: {:template "Port.TextInputs({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}, {8}, {9})" :arity 10}
     /// Hands TextEach ten more of its thirty arenas, in order (a form takes at most ten arguments).
     public static int TextInputs(Cells a0, Cells a1, Cells a2, Cells a3, Cells a4, Cells a5, Cells a6, Cells a7,
                                  Cells a8, Cells a9) {
@@ -429,7 +429,7 @@ public static class Port {
         return installedExecutor != null || TasksParallel();
     }
 
-    // @kin:link:form:text-each: {:template "nome.Port.TextEach({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7})" :arity 8}
+    // @kin:link:form:text-each: {:template "Port.TextEach({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7})" :arity 8}
     /// PP4's job form (D1496): `units` runs of the text pass's lifted
     /// paragraphs, each broken by `tp-lift-job` as an independent unit through
     /// the running executor (ParFor), the records appended to `outs` IN UNIT
@@ -475,7 +475,7 @@ public static class Port {
     /// The registered row job; null leaves RowsEach answering 0.
     public static volatile RowsJobFn RowsJob;
 
-    // @kin:link:form:rows-each: {:template "nome.Port.RowsEach({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}, {8}, {9})" :arity 10}
+    // @kin:link:form:rows-each: {:template "Port.RowsEach({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}, {8}, {9})" :arity 10}
     /// PP3's paint-row job form (D1487): `units` runs of boxes, each one's
     /// background, border and radii rows made by `pf-rows-job` as an
     /// independent unit through the running executor (ParFor), appended to
@@ -513,7 +513,7 @@ public static class Port {
     /// FactsInputs' hand-over to the next FactsEach on this thread.
     [System.ThreadStatic] private static Cells[] factsInputs;
 
-    // @kin:link:form:facts-inputs: {:template "nome.Port.FactsInputs({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}, {8}, {9})" :arity 10}
+    // @kin:link:form:facts-inputs: {:template "Port.FactsInputs({0}, {1}, {2}, {3}, {4}, {5}, {6}, {7}, {8}, {9})" :arity 10}
     /// Hands FactsEach its first ten read-only inputs (a form takes at most ten arguments).
     public static int FactsInputs(Cells boxes, Cells kids, Cells nodes, Cells source, Cells rows, Cells sizes,
                                   Cells lens, Cells imgs, Cells wmd, Cells present) {
@@ -521,7 +521,7 @@ public static class Port {
         return 0;
     }
 
-    // @kin:link:form:facts-each: {:template "nome.Port.FactsEach({0}, {1}, {2}, {3}, {4}, {5})" :arity 6}
+    // @kin:link:form:facts-each: {:template "Port.FactsEach({0}, {1}, {2}, {3}, {4}, {5})" :arity 6}
     /// PP5's job form (D1501): `units` runs of boxes, each one's layout facts
     /// and box-model rows made by `lo-facts-job` as an independent unit
     /// through the running executor (ParFor), appended to `recs` IN UNIT
@@ -558,7 +558,7 @@ public static class Port {
     /// The registered font job; null leaves FontEach answering 0.
     public static volatile FontJobFn FontJob;
 
-    // @kin:link:form:font-each: {:template "nome.Port.FontEach({0}, {1}, {2}, {3}, {4}, {5}, {6})" :arity 7}
+    // @kin:link:form:font-each: {:template "Port.FontEach({0}, {1}, {2}, {3}, {4}, {5}, {6})" :arity 7}
     /// PP3's job form (D1481): every face's `ep-font-job` record (its checks,
     /// subset and compressed streams) made as an independent unit through the
     /// running executor (ParFor), appended to `recs` IN FACE ORDER with each
@@ -613,12 +613,12 @@ public static class Port {
 
     /// THE BUNDLED DICTIONARIES (B15, SPEC "Bundled dictionaries"): Danish,
     /// Dutch, French, German, Hungarian, Italian, Portuguese, Spanish, Swedish
-    /// and Turkish, precompiled into `nome.Hyphdefaults` and answered as though
+    /// and Turkish, precompiled into `Nome.Hyphdefaults` and answered as though
     /// every engine had registered them before its own. Found by name, so a
     /// slim build that leaves the class out has none; built once, when a
     /// paragraph first hyphenates.
     private static readonly System.Lazy<byte[]> bundledHyphenation = new(() => {
-        var type = typeof(Port).Assembly.GetType("nome.Hyphdefaults");
+        var type = typeof(Port).Assembly.GetType("Nome.Hyphdefaults");
         if (type == null) return System.Array.Empty<byte>();
         var output = NewBytes();
         type.GetMethod("HdPack")!.Invoke(null, new object[] { output });
@@ -634,7 +634,7 @@ public static class Port {
     /// Each registry merged with the bundled dictionaries, by identity.
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<byte[], byte[]> mergedHyphenation = new();
 
-    // @kin:link:form:hyphenation-pack: {:template "nome.Port.HyphenationPack()" :arity 0}
+    // @kin:link:form:hyphenation-pack: {:template "Port.HyphenationPack()" :arity 0}
     public static byte[] HyphenationPack() {
         var user = installedHyphenation.Value;
         var bundled = bundledHyphenation.Value;
@@ -713,7 +713,7 @@ public static class Port {
     // AND THE ONE WAY A SETTING CAN FAIL IS A VALUE THAT IS NOT ONE OF ITS
     // VALUES. Like a breach, this never returns.
     //
-    // @kin:link:form:setting-refused: {:template "nome.Port.SettingRefused({0}, {1})" :arity 2}
+    // @kin:link:form:setting-refused: {:template "Port.SettingRefused({0}, {1})" :arity 2}
     public static int SettingRefused(int kind, int actual) {
         string name = SettingName(kind);
         throw new System.Exception(
@@ -937,7 +937,7 @@ public static class Port {
         return c;
     }
 
-    // @kin:link:form:font-scan: {:template "nome.Port.FontScan({0}, {1})" :arity 2}
+    // @kin:link:form:font-scan: {:template "Port.FontScan({0}, {1})" :arity 2}
     public static int FontScan(Bytes paths,Bytes stamp) {
         var roots=new System.Collections.Generic.List<string>();
         string ov=System.Environment.GetEnvironmentVariable("NOME_FONT_PATH"),home=System.Environment.GetFolderPath(System.Environment.SpecialFolder.UserProfile);
@@ -953,14 +953,14 @@ public static class Port {
         foreach(string f in facts)foreach(byte b in System.Text.Encoding.UTF8.GetBytes(f))BytesPush(stamp,b);
         foreach(string f in files){foreach(byte b in System.Text.Encoding.UTF8.GetBytes(f))BytesPush(paths,b);BytesPush(paths,0);}return files.Count;
     }
-    // @kin:link:form:font-read: {:template "nome.Port.FontRead({0}, {1}, {2})" :arity 3}
+    // @kin:link:form:font-read: {:template "Port.FontRead({0}, {1}, {2})" :arity 3}
     public static int FontRead(byte[] path,int most,Bytes output){try{using var f=System.IO.File.OpenRead(System.Text.Encoding.UTF8.GetString(path));using var m=new System.IO.MemoryStream();byte[] buffer=new byte[8192];while(m.Length<=most){int n=f.Read(buffer,0,(int)System.Math.Min(buffer.Length,most+1-m.Length));if(n==0)break;m.Write(buffer,0,n);}if(m.Length>most)return 0;foreach(byte b in m.ToArray())BytesPush(output,b);return 1;}catch(System.IO.IOException){return 0;}catch(System.UnauthorizedAccessException){return 0;}}
 
     // R1 (D1286): A FACE THE RESOLVE STAGE LEFT PENDING was asked for. The Go
     // half's comment is the argument; process-wide, so another document's
     // want can only cost a spurious refill, never a missed one.
     static long faceWants;
-    // @kin:link:form:face-pending: {:template "nome.Port.FacePending({0})" :arity 1}
+    // @kin:link:form:face-pending: {:template "Port.FacePending({0})" :arity 1}
     public static int FacePending(int face) {
         long n = System.Threading.Interlocked.Increment(ref faceWants);
         int slot = face >= 0 && face < FaceWantSlots ? face : FaceWantSlots;

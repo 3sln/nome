@@ -1,4 +1,4 @@
-package nome;
+package com._3sln.nome;
 
 /// A Document is stage 1's value: the DOM, the stylesheets, and the cascade's
 /// answers. SPEC §2.1 -- self-contained and offline, so that `project` opens
@@ -20,10 +20,10 @@ public final class Document {
     /// The arenas, public because every accessor here is a convenience over
     /// them and an embedder with a box tree to build needs the arenas
     /// themselves. The Go half exposes the same four.
-    public final nome.Port.Cells nodes;
-    public final nome.Port.Cells attrs;
-    public final nome.Port.Cells text;
-    public final nome.Port.Cells slotOf;
+    final Port.Cells nodes;
+    final Port.Cells attrs;
+    final Port.Cells text;
+    final Port.Cells slotOf;
     public final int root;
 
     private final boolean quirks;
@@ -37,47 +37,47 @@ public final class Document {
      * registry would hand the document a fresh budget every round.
      */
     private long resBytes = 0;
-    final nome.Port.Cells limitCounters=nome.Port.newCells();
+    final Port.Cells limitCounters=Port.newCells();
 
     /// The config this document was expanded under. The medium an `@media`
     /// condition is asked against comes out of it, which is why a document
     /// keeps it: a condition is marked at parse time and the medium is fixed
     /// for a render (D216).
-    final nome.Engine.Config cfg;
+    final Engine.Config cfg;
 
     /// The stylesheets, in the order the cascade reads them: the config's
     /// first, then the document's own.
-    final java.util.List<nome.StyleSheet> sheets =
+    final java.util.List<StyleSheet> sheets =
         new java.util.ArrayList<>();
     /// One per element carrying a `style` attribute, indexed PAST the end of
     /// `sheets`. Rebuilt every cascade, because the cascade can run twice and
     /// an attribute that stopped applying must stop existing.
-    final java.util.List<nome.StyleSheet> inline = new java.util.ArrayList<>();
+    final java.util.List<StyleSheet> inline = new java.util.ArrayList<>();
     /// The cascade's answer per (element, property, origin). ONE ARENA FOR THE
     /// WHOLE DOCUMENT, because `computed/cv-specified` reads across elements.
-    final nome.Port.Cells style = nome.Port.newCells();
+    final Port.Cells style = Port.newCells();
     /// A chain per (element, property) over `style`, built once the arena is
     /// finished.
-    final nome.Port.Cells styleIndex = nome.Port.newCells();
-    final nome.Port.Cells cnames = nome.Port.newCells();
-    final nome.Port.Cells ctext = nome.Port.newCells();
+    final Port.Cells styleIndex = Port.newCells();
+    final Port.Cells cnames = Port.newCells();
+    final Port.Cells ctext = Port.newCells();
     /// The Prince names the bridge reported (B26, `prince-compat`):
     /// `nome.prince`'s record numbers, once each, in the order first met.
-    final nome.Port.Cells pcseen = nome.Port.newCells();
+    final Port.Cells pcseen = Port.newCells();
     /// The layer rows, their names and their order, PER ORIGIN -- `@layer a` in
     /// two sheets of one origin is ONE layer (D199), so a fresh arena per sheet
     /// would make them two.
-    final java.util.Map<Integer, nome.Port.Cells> lys =
+    final java.util.Map<Integer, Port.Cells> lys =
         new java.util.HashMap<>();
-    final java.util.Map<Integer, nome.Port.Cells> lyText =
+    final java.util.Map<Integer, Port.Cells> lyText =
         new java.util.HashMap<>();
-    final java.util.Map<Integer, nome.Port.Cells> ords =
+    final java.util.Map<Integer, Port.Cells> ords =
         new java.util.HashMap<>();
     /// Every `<img>` the resolve phase reached, by element, and how dense the
     /// picture it ended up with is. EMPTY UNTIL SLICE 3 -- the phase that fills
     /// them is the resolve phase; what fills them here is a BUNDLE, which is
     /// why the stores arrive with slice 4 and the phase does not.
-    final java.util.Map<Integer, nome.Image> images = new java.util.HashMap<>();
+    final java.util.Map<Integer, Image> images = new java.util.HashMap<>();
     final java.util.Map<Integer, Integer> imgDensity =
         new java.util.HashMap<>();
     /// The same answers for an image a VALUE names rather than an element,
@@ -86,56 +86,56 @@ public final class Document {
     /// PSEUDO-ELEMENT, 0 being the element's own value and a `Selectors.ps*`
     /// code one of its pseudo-elements (D778). The key is those four numbers
     /// with colons between them, because a Java map wants one.
-    final java.util.Map<String, nome.Image> cssImages =
+    final java.util.Map<String, Image> cssImages =
         new java.util.LinkedHashMap<>();
     final java.util.Map<String, Integer> cssDensity =
         new java.util.LinkedHashMap<>();
     /// Every `@font-face` this document reached, by resolved URL -- SPEC §5.3
     /// rule 7 for a parsed font: one file unwrapped once, however many rules
     /// name it.
-    final java.util.Map<String, nome.Face> faceByURL =
+    final java.util.Map<String, Face> faceByURL =
         new java.util.HashMap<>();
     /// The same answers BY RESOLVED URL -- SPEC §5.3 rule 7: a document that
     /// names one picture in forty places holds it once, and two places that
     /// name it hold the SAME `Image` rather than two with equal numbers.
-    final java.util.Map<String, nome.Image> imgByURL =
+    final java.util.Map<String, Image> imgByURL =
         new java.util.HashMap<>();
     /// Every `@font-face` the resolve phase filled, in the order the document
     /// declared them.
-    final java.util.List<nome.Face> faces = new java.util.ArrayList<>();
+    final java.util.List<Face> faces = new java.util.ArrayList<>();
     /** D1299: the DERIVED faces kin's {@code tfDerivePlan} asked for and
      * {@code viDerive} made, after {@code faces} in the face table; not
      * bundled. See the Go host's {@code deriveFaces}. */
-    final java.util.List<nome.Face> derived = new java.util.ArrayList<>();
+    final java.util.List<Face> derived = new java.util.ArrayList<>();
     /// The computed-text table `nome.usedtext` reads (D1034): interned texts,
     /// a start, a length and a writer per (node, slot), and the intern map;
     /// and `nome.usedlen`'s font sizes and lengths over it (D1038). Dropped
     /// when the cascade runs again.
-    private final nome.Port.Bytes utb = nome.Port.newBytes();
+    private final Port.Bytes utb = Port.newBytes();
     private byte[] utText = new byte[0];
-    private final nome.Port.Cells utRows = nome.Port.newCells();
-    private final nome.Port.Cells utSeen = nome.Port.newCells();
+    private final Port.Cells utRows = Port.newCells();
+    private final Port.Cells utSeen = Port.newCells();
     /// D1405: the `@color-profile` table (`nome.colorprofile`), filled by
     /// `resolve` and read by the computed-text table and the PDF writer.
-    private final nome.Port.Cells profiles = nome.Port.newCells();
+    private final Port.Cells profiles = Port.newCells();
     /** The document's {@code @color-profile} table (D1405), for the SVG painter (D1432). */
-    nome.Port.Cells profileTable() { return profiles; }
+    Port.Cells profileTable() { return profiles; }
     /// Every declaration's text, kept as each sheet is handed in
     /// (`cw-sheet-texts`, D1106) -- what `nome.substitute` reads.
-    private final nome.Port.Bytes cdt = nome.Port.newBytes();
-    private final nome.Port.Cells utSizes = nome.Port.newCells();
+    private final Port.Bytes cdt = Port.newBytes();
+    private final Port.Cells utSizes = Port.newCells();
     // Kin's viewport arena (`nome.cssvalues`' `vp-set`, D1226).
-    final nome.Port.Cells vp = nome.Port.newCells();
-    private final nome.Port.Cells utLens = nome.Port.newCells();
+    final Port.Cells vp = Port.newCells();
+    private final Port.Cells utLens = Port.newCells();
     /// `nome.styleshare`'s four arenas over the table (D1091), then
     /// `su-fill`'s footer key (D1500).
-    private final nome.Port.Cells[] utShare = {nome.Port.newCells(),
-        nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-        nome.Port.newCells()};
+    private final Port.Cells[] utShare = {Port.newCells(),
+        Port.newCells(), Port.newCells(), Port.newCells(),
+        Port.newCells()};
 
-    Document(nome.Port.Cells nodes, nome.Port.Cells attrs,
-             nome.Port.Cells text, nome.Port.Cells slotOf, int root,
-             boolean quirks, nome.Engine.Config cfg) {
+    Document(Port.Cells nodes, Port.Cells attrs,
+             Port.Cells text, Port.Cells slotOf, int root,
+             boolean quirks, Engine.Config cfg) {
         this.nodes = nodes;
         this.attrs = attrs;
         this.text = text;
@@ -151,7 +151,7 @@ public final class Document {
     private String textAt(int at, int span) {
         StringBuilder sb = new StringBuilder();
         for (int i = at; i < at + span; i++) {
-            sb.appendCodePoint(nome.Port.cellsAt(text, i));
+            sb.appendCodePoint(Port.cellsAt(text, i));
         }
         return sb.toString();
     }
@@ -160,10 +160,10 @@ public final class Document {
     /// which is what `root` is. A box tree starts here, because a document
     /// node is not an element and has no `display`.
     public int documentElement() {
-        for (int c = nome.Dom.firstChild(nodes, root); c >= 0;
-             c = nome.Dom.nodeAt(nodes, c, nome.Dom.nfNext())) {
-            if (nome.Dom.nodeAt(nodes, c, nome.Dom.nfKind())
-                    == nome.Dom.nkElement()) {
+        for (int c = Dom.firstChild(nodes, root); c >= 0;
+             c = Dom.nodeAt(nodes, c, Dom.nfNext())) {
+            if (Dom.nodeAt(nodes, c, Dom.nfKind())
+                    == Dom.nkElement()) {
                 return c;
             }
         }
@@ -179,27 +179,27 @@ public final class Document {
     }
 
     private void walkElements(int n, java.util.List<Integer> out) {
-        if (nome.Dom.nodeAt(nodes, n, nome.Dom.nfKind())
-                == nome.Dom.nkElement()) {
+        if (Dom.nodeAt(nodes, n, Dom.nfKind())
+                == Dom.nkElement()) {
             out.add(n);
         }
-        int sh = nome.Dom.nodeAt(nodes, n, nome.Dom.nfShadow());
+        int sh = Dom.nodeAt(nodes, n, Dom.nfShadow());
         if (sh >= 0) {
-            for (int c = nome.Dom.firstChild(nodes, sh); c >= 0;
-                 c = nome.Dom.nodeAt(nodes, c, nome.Dom.nfNext())) {
+            for (int c = Dom.firstChild(nodes, sh); c >= 0;
+                 c = Dom.nodeAt(nodes, c, Dom.nfNext())) {
                 walkElements(c, out);
             }
         }
-        for (int c = nome.Dom.firstChild(nodes, n); c >= 0;
-             c = nome.Dom.nodeAt(nodes, c, nome.Dom.nfNext())) {
+        for (int c = Dom.firstChild(nodes, n); c >= 0;
+             c = Dom.nodeAt(nodes, c, Dom.nfNext())) {
             walkElements(c, out);
         }
     }
 
     /// An element's name, lowercased as the parser interned it.
     public String tagName(int el) {
-        return textAt(nome.Dom.nodeAt(nodes, el, nome.Dom.nfStart()),
-                      nome.Dom.nodeAt(nodes, el, nome.Dom.nfSpan()));
+        return textAt(Dom.nodeAt(nodes, el, Dom.nfStart()),
+                      Dom.nodeAt(nodes, el, Dom.nfSpan()));
     }
 
     /// An attribute of an element, or "".
@@ -215,10 +215,10 @@ public final class Document {
      * exposed when what was missing was presence.
      */
     public boolean hasAttr(int el, String name) {
-        for (int a = nome.Dom.nodeAt(nodes, el, nome.Dom.nfAttrs()); a >= 0;
-             a = nome.Dom.attrAt(attrs, a, nome.Dom.afNext())) {
-            if (textAt(nome.Dom.attrAt(attrs, a, nome.Dom.afName()),
-                       nome.Dom.attrAt(attrs, a, nome.Dom.afNameSpan()))
+        for (int a = Dom.nodeAt(nodes, el, Dom.nfAttrs()); a >= 0;
+             a = Dom.attrAt(attrs, a, Dom.afNext())) {
+            if (textAt(Dom.attrAt(attrs, a, Dom.afName()),
+                       Dom.attrAt(attrs, a, Dom.afNameSpan()))
                     .equals(name)) {
                 return true;
             }
@@ -227,15 +227,15 @@ public final class Document {
     }
 
     public String attr(int el, String name) {
-        for (int a = nome.Dom.nodeAt(nodes, el, nome.Dom.nfAttrs()); a >= 0;
-             a = nome.Dom.attrAt(attrs, a, nome.Dom.afNext())) {
-            String have = textAt(nome.Dom.attrAt(attrs, a, nome.Dom.afName()),
-                                 nome.Dom.attrAt(attrs, a,
-                                                 nome.Dom.afNameSpan()));
+        for (int a = Dom.nodeAt(nodes, el, Dom.nfAttrs()); a >= 0;
+             a = Dom.attrAt(attrs, a, Dom.afNext())) {
+            String have = textAt(Dom.attrAt(attrs, a, Dom.afName()),
+                                 Dom.attrAt(attrs, a,
+                                                 Dom.afNameSpan()));
             if (have.equals(name)) {
-                return textAt(nome.Dom.attrAt(attrs, a, nome.Dom.afValue()),
-                              nome.Dom.attrAt(attrs, a,
-                                              nome.Dom.afValueSpan()));
+                return textAt(Dom.attrAt(attrs, a, Dom.afValue()),
+                              Dom.attrAt(attrs, a,
+                                              Dom.afValueSpan()));
             }
         }
         return "";
@@ -258,11 +258,11 @@ public final class Document {
      * empty shadow root replaces them with nothing. D801.
      */
     public int shadowRoot(int el) {
-        return nome.Dom.nodeAt(nodes, el, nome.Dom.nfShadow());
+        return Dom.nodeAt(nodes, el, Dom.nfShadow());
     }
 
     public String shadowText(int el) {
-        int sh = nome.Dom.nodeAt(nodes, el, nome.Dom.nfShadow());
+        int sh = Dom.nodeAt(nodes, el, Dom.nfShadow());
         if (sh < 0) return "";
         return textUnder(sh);
     }
@@ -270,27 +270,27 @@ public final class Document {
     /// A node's own text, for a text node. Exposed because a box tree's leaves
     /// are text nodes and an arena index is not a usable answer.
     public String childTextOf(int n) {
-        return textAt(nome.Dom.nodeAt(nodes, n, nome.Dom.nfStart()),
-                      nome.Dom.nodeAt(nodes, n, nome.Dom.nfSpan()));
+        return textAt(Dom.nodeAt(nodes, n, Dom.nfStart()),
+                      Dom.nodeAt(nodes, n, Dom.nfSpan()));
     }
 
     private String textUnder(int n) {
         StringBuilder sb = new StringBuilder();
-        for (int c = nome.Dom.firstChild(nodes, n); c >= 0;
-             c = nome.Dom.nodeAt(nodes, c, nome.Dom.nfNext())) {
+        for (int c = Dom.firstChild(nodes, n); c >= 0;
+             c = Dom.nodeAt(nodes, c, Dom.nfNext())) {
             textInto(c, sb);
         }
         return sb.toString();
     }
 
     private void textInto(int x, StringBuilder sb) {
-        if (nome.Dom.nodeAt(nodes, x, nome.Dom.nfKind())
-                == nome.Dom.nkText()) {
-            sb.append(textAt(nome.Dom.nodeAt(nodes, x, nome.Dom.nfStart()),
-                             nome.Dom.nodeAt(nodes, x, nome.Dom.nfSpan())));
+        if (Dom.nodeAt(nodes, x, Dom.nfKind())
+                == Dom.nkText()) {
+            sb.append(textAt(Dom.nodeAt(nodes, x, Dom.nfStart()),
+                             Dom.nodeAt(nodes, x, Dom.nfSpan())));
         }
-        for (int c = nome.Dom.firstChild(nodes, x); c >= 0;
-             c = nome.Dom.nodeAt(nodes, c, nome.Dom.nfNext())) {
+        for (int c = Dom.firstChild(nodes, x); c >= 0;
+             c = Dom.nodeAt(nodes, c, Dom.nfNext())) {
             textInto(c, sb);
         }
     }
@@ -321,15 +321,15 @@ public final class Document {
     /// a linked sheet after every inline one and lose the order the document
     /// wrote. That phase is slice 3; the split is here so the order is right
     /// when it arrives.
-    void buildSheet(nome.StyleSheet s) {
-        layerArenas(s.origin); nome.Port.Bytes out=nome.Port.newBytes();
-        nome.Resolvesheet.rbBuild(s.src,out,s.rules,s.decls,s.sels,s.toks,s.owner,s.applies,cnames,ctext,lys.get(s.origin),lyText.get(s.origin),cfg.viewportWidth,cfg.viewportHeight,cfg.devicePixelRatio,cfg.rootFontSize,s.layer,utf8(s.media),pcseen);
-        s.src=nome.Port.bytesBlob(out);
+    void buildSheet(StyleSheet s) {
+        layerArenas(s.origin); Port.Bytes out=Port.newBytes();
+        Resolvesheet.rbBuild(s.src,out,s.rules,s.decls,s.sels,s.toks,s.owner,s.applies,cnames,ctext,lys.get(s.origin),lyText.get(s.origin),cfg.viewportWidth,cfg.viewportHeight,cfg.devicePixelRatio,cfg.rootFontSize,s.layer,utf8(s.media),pcseen);
+        s.src=Port.bytesBlob(out);
     }
 
     /// One sheet's bytes, parsed and kept at an origin.
-    nome.StyleSheet addSheetAt(byte[] src, int origin, int ctx) {
-        nome.StyleSheet s = new nome.StyleSheet(src, origin, ctx, false);
+    StyleSheet addSheetAt(byte[] src, int origin, int ctx) {
+        StyleSheet s = new StyleSheet(src, origin, ctx, false);
         // AND IT IS LOADED THE MOMENT IT EXISTS, because the document already
         // had its bytes: `loaded` is what the resolve phase's walk asks, and a
         // sheet nobody has to fetch is one it must not try to (P7.1 slice 3).
@@ -345,8 +345,8 @@ public final class Document {
     /// does and is right for the same reason: a STAGE ends with the document
     /// consistent, and a lone sheet handed to a finished document does not.
     /// Resolving is a stage; adding a sheet is an edit.
-    public nome.StyleSheet addSheet(nome.Engine e, String src, int origin) { try (var scope = e.scope()) {
-        nome.StyleSheet s = addSheetAt(
+    public StyleSheet addSheet(Engine e, String src, int origin) { try (var scope = e.scope()) {
+        StyleSheet s = addSheetAt(
             src.getBytes(java.nio.charset.StandardCharsets.UTF_8), origin, 0);
         cascade(e);
         return s;
@@ -355,9 +355,9 @@ public final class Document {
     /// The layer arenas for an origin, made on first use.
     private void layerArenas(int origin) {
         if (!lys.containsKey(origin)) {
-            lys.put(origin, nome.Port.newCells());
-            lyText.put(origin, nome.Port.newCells());
-            ords.put(origin, nome.Port.newCells());
+            lys.put(origin, Port.newCells());
+            lyText.put(origin, Port.newCells());
+            ords.put(origin, Port.newCells());
         }
     }
 
@@ -374,23 +374,23 @@ public final class Document {
     /// and once expansion is over there is nothing left that says where it
     /// would have gone. Its arenas stay empty until the resolve phase (slice 3)
     /// fills them, which is also the right answer when a fetch fails.
-    void collectSheets(nome.Engine e) {
+    void collectSheets(Engine e) {
         for (int el : elements()) {
             String tag = tagName(el);
             if (tag.equals("style")) {
                 StringBuilder sb = new StringBuilder();
-                for (int c = nome.Dom.firstChild(nodes, el); c >= 0;
-                     c = nome.Dom.nodeAt(nodes, c, nome.Dom.nfNext())) {
-                    if (nome.Dom.nodeAt(nodes, c, nome.Dom.nfKind())
-                            == nome.Dom.nkText()) {
+                for (int c = Dom.firstChild(nodes, el); c >= 0;
+                     c = Dom.nodeAt(nodes, c, Dom.nfNext())) {
+                    if (Dom.nodeAt(nodes, c, Dom.nfKind())
+                            == Dom.nkText()) {
                         sb.append(childTextOf(c));
                     }
                 }
                 addSheetAt(sb.toString().getBytes(
                                java.nio.charset.StandardCharsets.UTF_8),
-                           nome.Cascade.orAuthor(),
-                           nome.Dom.shadowDepth(nodes, el)).tree =
-                    nome.Selectors.treeOf(nodes, el);
+                           Cascade.orAuthor(),
+                           Dom.shadowDepth(nodes, el)).tree =
+                    Selectors.treeOf(nodes, el);
             } else if (tag.equals("link")) {
                 // `rel` IS A LIST AND IT IS CASE-INSENSITIVE, which HTML says
                 // of every link type -- `rel="Stylesheet alternate"` names two.
@@ -404,8 +404,8 @@ public final class Document {
                 // placeholder: the resolve phase fetches it and fills these
                 // arenas IN PLACE, so the sheet keeps the position the document
                 // gave it (P7.1 slice 3).
-                nome.StyleSheet s = new nome.StyleSheet(new byte[0],
-                    nome.Cascade.orAuthor(), 0, false);
+                StyleSheet s = new StyleSheet(new byte[0],
+                    Cascade.orAuthor(), 0, false);
                 s.href = attr(el, "href");
                 sheets.add(s);
             }
@@ -423,17 +423,17 @@ public final class Document {
     }
 
     // Native bindings for kin's suspended resolve program (SPEC 5.6).
-    public int resolve(nome.Engine e) { return NomeException.guard(() -> { try (var scope = e.scope()) { return resolveTimed(e); } }); }
-    private int resolveTimed(nome.Engine e) { nome.Executor was=nome.Port.installExecutor(e.executor); try { long started=System.nanoTime(); int result=resolveStage(e);nome.Limits.lkStage(System.nanoTime()-started); return result; } finally { nome.Port.installExecutor(was); } }
-    private int resolveStage(nome.Engine e) {
-        nome.Resources res = expandResources();
+    public int resolve(Engine e) { return NomeException.guard(() -> { try (var scope = e.scope()) { return resolveTimed(e); } }); }
+    private int resolveTimed(Engine e) { Executor was=Port.installExecutor(e.executor); try { long started=System.nanoTime(); int result=resolveStage(e);Limits.lkStage(System.nanoTime()-started); return result; } finally { Port.installExecutor(was); } }
+    private int resolveStage(Engine e) {
+        Resources res = expandResources();
         res.chargeFrom(resBytes);
-        nome.Port.Cells st=nome.Port.newCells(), cache=nome.Port.newCells(), rows=nome.Port.newCells(), pending=nome.Port.newCells(), svgSources=nome.Port.newCells();
-        nome.Port.Bytes cached=nome.Port.newBytes(), names=nome.Port.newBytes(), url=nome.Port.newBytes();
+        Port.Cells st=Port.newCells(), cache=Port.newCells(), rows=Port.newCells(), pending=Port.newCells(), svgSources=Port.newCells();
+        Port.Bytes cached=Port.newBytes(), names=Port.newBytes(), url=Port.newBytes();
         byte[] base=utf8(baseURL());
         java.util.List<byte[]> raw=new java.util.ArrayList<>();
-        nome.Image im=null; nome.Face face=null; nome.Resources.Outcome fetched=null;
-        nome.Resolveloop.rsBegin(st); deferredCount=0; nome.Port.cellsDrop(profiles,0);
+        Image im=null; Face face=null; Resources.Outcome fetched=null;
+        Resolveloop.rsBegin(st); deferredCount=0; Port.cellsDrop(profiles,0);
         // D1506: every round appends the whole face table again (phase 10 walks every
         // face row from the first), so the table starts empty each round, as the
         // profiles do; a second round (wasm's deferred faces, an embedder's second
@@ -441,149 +441,149 @@ public final class Document {
         faces.clear(); derived.clear();
         try {
         while (true) {
-            int cmd=nome.Resolveloop.rsNext(st,sheets.size(),rows,names,pending,url);
-            if (cmd==nome.Resolveloop.rsDone()) break;
-            int i=nome.Resolveloop.rsAt(st), result=0, handle=0;
-            String u=rsString(url,0,nome.Port.bytesLen(url));
-            if (cmd==nome.Resolveloop.rsSheet()) {
-                nome.StyleSheet sh=sheets.get(i);
-                nome.Resolveloop.rsPseudos(st,sh.rules,sh.sels);
-                nome.Resolveloop.rsSheetInput(st,cache,cached,base,utf8(sh.href),utf8(sh.base),sh.loaded?1:0,sh.scanned?1:0,sh.layer,url);
+            int cmd=Resolveloop.rsNext(st,sheets.size(),rows,names,pending,url);
+            if (cmd==Resolveloop.rsDone()) break;
+            int i=Resolveloop.rsAt(st), result=0, handle=0;
+            String u=rsString(url,0,Port.bytesLen(url));
+            if (cmd==Resolveloop.rsSheet()) {
+                StyleSheet sh=sheets.get(i);
+                Resolveloop.rsPseudos(st,sh.rules,sh.sels);
+                Resolveloop.rsSheetInput(st,cache,cached,base,utf8(sh.href),utf8(sh.base),sh.loaded?1:0,sh.scanned?1:0,sh.layer,url);
                 continue;
-            } else if (cmd==nome.Resolveloop.rsFetchSheet() || cmd==nome.Resolveloop.rsFetchImage() || cmd==nome.Resolveloop.rsFetchObject() || cmd==nome.Resolveloop.rsFetchFace() || cmd==nome.Resolveloop.rsFetchProfile()) {
-                fetched=res.get(u); result=fetched.kind; nome.Resolveloop.rsResourceBudget(cmd,result,fetched.bytes,limitCounters); handle=raw.size(); raw.add(fetched.bytes);
-            } else if (cmd==nome.Resolveloop.rsBuildSheet()) {
-                nome.StyleSheet sh=sheets.get(i); sh.src=fetched.bytes; sh.url=u;
-                buildSheet(sh); sh.loaded=true; nome.Resolveloop.rsCacheSheet(st,cache,cached,nome.Port.bytesBlob(url));
-            } else if (cmd==nome.Resolveloop.rsCloneSheet()) {
-                nome.StyleSheet sh=new nome.StyleSheet(sheets.get(nome.Resolveloop.rsResult(st)));
+            } else if (cmd==Resolveloop.rsFetchSheet() || cmd==Resolveloop.rsFetchImage() || cmd==Resolveloop.rsFetchObject() || cmd==Resolveloop.rsFetchFace() || cmd==Resolveloop.rsFetchProfile()) {
+                fetched=res.get(u); result=fetched.kind; Resolveloop.rsResourceBudget(cmd,result,fetched.bytes,limitCounters); handle=raw.size(); raw.add(fetched.bytes);
+            } else if (cmd==Resolveloop.rsBuildSheet()) {
+                StyleSheet sh=sheets.get(i); sh.src=fetched.bytes; sh.url=u;
+                buildSheet(sh); sh.loaded=true; Resolveloop.rsCacheSheet(st,cache,cached,Port.bytesBlob(url));
+            } else if (cmd==Resolveloop.rsCloneSheet()) {
+                StyleSheet sh=new StyleSheet(sheets.get(Resolveloop.rsResult(st)));
                 sh.chain.addAll(sheets.get(i).chain); sh.scanned=false; sh.url=u; sheets.set(i,sh);
-            } else if (cmd==nome.Resolveloop.rsMarkSheet()) {
+            } else if (cmd==Resolveloop.rsMarkSheet()) {
                 sheets.get(i).loaded=true; sheets.get(i).scanned=true;
-            } else if (cmd==nome.Resolveloop.rsImports()) {
-                nome.StyleSheet sh=sheets.get(i); sh.scanned=true; layerArenas(sh.origin);
-                nome.Port.Cells ir=nome.Port.newCells(); nome.Port.Bytes it=nome.Port.newBytes();
+            } else if (cmd==Resolveloop.rsImports()) {
+                StyleSheet sh=sheets.get(i); sh.scanned=true; layerArenas(sh.origin);
+                Port.Cells ir=Port.newCells(); Port.Bytes it=Port.newBytes();
                 byte[][] chain=new byte[sh.chain.size()][];
                 for (int j=0;j<chain.length;j++) chain[j]=utf8(sh.chain.get(j));
 
-                int n=nome.Resolveplan.rpImports(sh.src,sh.toks,sh.rules,utf8(sh.url),base,chain,sh.layer,lys.get(sh.origin),lyText.get(sh.origin),ir,it);
-                java.util.List<nome.StyleSheet> made=new java.util.ArrayList<>();
+                int n=Resolveplan.rpImports(sh.src,sh.toks,sh.rules,utf8(sh.url),base,chain,sh.layer,lys.get(sh.origin),lyText.get(sh.origin),ir,it);
+                java.util.List<StyleSheet> made=new java.util.ArrayList<>();
                 for(int j=0;j<n;j++) {
-                    int b=j*nome.Resolveplan.rpImportStride(); nome.StyleSheet c=new nome.StyleSheet(new byte[0],sh.origin,sh.ctx,false);
-                    c.tree=sh.tree; c.href=rsField(it,ir,b); c.base=rsField(it,ir,b+2); c.layer=nome.Port.cellsAt(ir,b+4); c.media=rsField(it,ir,b+5);
-                    c.chain.addAll(sh.chain); if(nome.Port.cellsAt(ir,b+9)==1) c.chain.add(rsField(it,ir,b+7)); made.add(c);
+                    int b=j*Resolveplan.rpImportStride(); StyleSheet c=new StyleSheet(new byte[0],sh.origin,sh.ctx,false);
+                    c.tree=sh.tree; c.href=rsField(it,ir,b); c.base=rsField(it,ir,b+2); c.layer=Port.cellsAt(ir,b+4); c.media=rsField(it,ir,b+5);
+                    c.chain.addAll(sh.chain); if(Port.cellsAt(ir,b+9)==1) c.chain.add(rsField(it,ir,b+7)); made.add(c);
                 }
-                sheets.addAll(i,made); nome.Resolveloop.rsImported(st,cache,n); continue;
-            } else if (cmd==nome.Resolveloop.rsCascade()) {
+                sheets.addAll(i,made); Resolveloop.rsImported(st,cache,n); continue;
+            } else if (cmd==Resolveloop.rsCascade()) {
                 cascade(e);
-            } else if (cmd==nome.Resolveloop.rsPlanImages()) {
-                nome.Resolveloop.rsImagePlan(nodes,attrs,text,rsElements(),cfg.viewportWidth,cfg.viewportHeight,cfg.devicePixelRatio,cfg.rootFontSize,base,rows,names);
-            } else if (cmd==nome.Resolveloop.rsLookupImage()) {
+            } else if (cmd==Resolveloop.rsPlanImages()) {
+                Resolveloop.rsImagePlan(nodes,attrs,text,rsElements(),cfg.viewportWidth,cfg.viewportHeight,cfg.devicePixelRatio,cfg.rootFontSize,base,rows,names);
+            } else if (cmd==Resolveloop.rsLookupImage()) {
                 im=imgByURL.get(u); result=im==null?0:1;
-            } else if (cmd==nome.Resolveloop.rsLookupCss()) {
-                int b=i*nome.Resolveloop.rsWantStride(); String k=key(nome.Port.cellsAt(rows,b),nome.Port.cellsAt(rows,b+1),nome.Port.cellsAt(rows,b+2),nome.Port.cellsAt(rows,b+3));
+            } else if (cmd==Resolveloop.rsLookupCss()) {
+                int b=i*Resolveloop.rsWantStride(); String k=key(Port.cellsAt(rows,b),Port.cellsAt(rows,b+1),Port.cellsAt(rows,b+2),Port.cellsAt(rows,b+3));
                 result=cssImages.get(k)==im?1:0; handle=cssDensity.getOrDefault(k,-1);
-            } else if (cmd==nome.Resolveloop.rsBatchImages()) {
-                int n=nome.Port.cellsLen(pending)/nome.Resolveloop.rsTaskStride();
-                java.util.List<Object> decoded=nome.Port.taskRun(n,j->decodeImage(e,raw.get(nome.Port.cellsAt(pending,j*nome.Resolveloop.rsTaskStride()+2)),utf8(rsField(names,pending,j*nome.Resolveloop.rsTaskStride())),nome.Resolveloop.rsStaticMode()));
-                for(int j=0;j<n;j++) { int b=j*nome.Resolveloop.rsTaskStride(); nome.Image picture=(nome.Image)decoded.get(j); picture.bytes=raw.get(nome.Port.cellsAt(pending,b+2)); imgByURL.put(rsField(names,pending,b),picture); }
-            } else if (cmd==nome.Resolveloop.rsDecodeImage()) {
-                im=decodeImage(e,fetched.bytes,nome.Port.bytesBlob(url),nome.Resolveloop.rsDecodeMode(rows,i)); im.bytes=fetched.bytes; imgByURL.put(u,im);
-            } else if (cmd==nome.Resolveloop.rsDiscoverImage()) {
-                result=nome.Resolveloop.rsDiscoverAsset(im.info,im.bytes,nome.Port.bytesBlob(url),rows,names,i,svgSources);
-            } else if (cmd==nome.Resolveloop.rsBuildInline()) {
-                nome.Port.Cells info=nome.Port.newCells(); nome.Port.Bytes kind=nome.Port.newBytes();
-                nome.Resolveloop.rsInlineAsset(nodes,attrs,text,rows,i,base,style,styleIndex,cnames,ctext,cdt,cw[3],cw[4],info,kind); im=bindImage(info,kind); imgByURL.put(u,im);
-            } else if (cmd==nome.Resolveloop.rsLinkImages()) {
-                for (nome.Image picture : imgByURL.values()) if (picture!=null) nome.Resolveloop.rsLinkAsset(picture.info,svgSources);
-            } else if (cmd==nome.Resolveloop.rsAttachImage()) {
-                int b=i*nome.Resolveloop.rsWantStride(); images.put(nome.Port.cellsAt(rows,b),im); imgDensity.put(nome.Port.cellsAt(rows,b),nome.Port.cellsAt(rows,b+4));
-            } else if (cmd==nome.Resolveloop.rsAttachCss() || cmd==nome.Resolveloop.rsAttachCssDensity()) {
-                int b=i*nome.Resolveloop.rsWantStride(); String k=key(nome.Port.cellsAt(rows,b),nome.Port.cellsAt(rows,b+1),nome.Port.cellsAt(rows,b+2),nome.Port.cellsAt(rows,b+3));
-                cssImages.put(k,im); if(cmd==nome.Resolveloop.rsAttachCssDensity()) cssDensity.put(k,nome.Port.cellsAt(rows,b+4));
-            } else if (cmd==nome.Resolveloop.rsPlanCss()) {
+            } else if (cmd==Resolveloop.rsBatchImages()) {
+                int n=Port.cellsLen(pending)/Resolveloop.rsTaskStride();
+                java.util.List<Object> decoded=Port.taskRun(n,j->decodeImage(e,raw.get(Port.cellsAt(pending,j*Resolveloop.rsTaskStride()+2)),utf8(rsField(names,pending,j*Resolveloop.rsTaskStride())),Resolveloop.rsStaticMode()));
+                for(int j=0;j<n;j++) { int b=j*Resolveloop.rsTaskStride(); Image picture=(Image)decoded.get(j); picture.bytes=raw.get(Port.cellsAt(pending,b+2)); imgByURL.put(rsField(names,pending,b),picture); }
+            } else if (cmd==Resolveloop.rsDecodeImage()) {
+                im=decodeImage(e,fetched.bytes,Port.bytesBlob(url),Resolveloop.rsDecodeMode(rows,i)); im.bytes=fetched.bytes; imgByURL.put(u,im);
+            } else if (cmd==Resolveloop.rsDiscoverImage()) {
+                result=Resolveloop.rsDiscoverAsset(im.info,im.bytes,Port.bytesBlob(url),rows,names,i,svgSources);
+            } else if (cmd==Resolveloop.rsBuildInline()) {
+                Port.Cells info=Port.newCells(); Port.Bytes kind=Port.newBytes();
+                Resolveloop.rsInlineAsset(nodes,attrs,text,rows,i,base,style,styleIndex,cnames,ctext,cdt,cw[3],cw[4],info,kind); im=bindImage(info,kind); imgByURL.put(u,im);
+            } else if (cmd==Resolveloop.rsLinkImages()) {
+                for (Image picture : imgByURL.values()) if (picture!=null) Resolveloop.rsLinkAsset(picture.info,svgSources);
+            } else if (cmd==Resolveloop.rsAttachImage()) {
+                int b=i*Resolveloop.rsWantStride(); images.put(Port.cellsAt(rows,b),im); imgDensity.put(Port.cellsAt(rows,b),Port.cellsAt(rows,b+4));
+            } else if (cmd==Resolveloop.rsAttachCss() || cmd==Resolveloop.rsAttachCssDensity()) {
+                int b=i*Resolveloop.rsWantStride(); String k=key(Port.cellsAt(rows,b),Port.cellsAt(rows,b+1),Port.cellsAt(rows,b+2),Port.cellsAt(rows,b+3));
+                cssImages.put(k,im); if(cmd==Resolveloop.rsAttachCssDensity()) cssDensity.put(k,Port.cellsAt(rows,b+4));
+            } else if (cmd==Resolveloop.rsPlanCss()) {
                 byte[][] bases=new byte[sheets.size()][]; for(int j=0;j<bases.length;j++) bases[j]=utf8(sheets.get(j).url);
-                int code=nome.Resolveloop.rsCode(st); nome.Port.Cells arena=code==0?style:pseudoStyleCode(e,code);
-                nome.Resolveloop.rsCssPlan(st,style,styleIndex,nodes,rsElements(),cnames,ctext,cdt,cw[3],cw[4],arena,bases,base,cfg.devicePixelRatio,cfg.rootFontSize,cfg.viewportWidth,cfg.viewportHeight,rows,names,cw[8]==null?nome.Port.newCells():cw[8]);
-            } else if (cmd==nome.Resolveloop.rsPlanObjects()) {
-                nome.Resolveloop.rsObjectPlan(nodes,attrs,text,rsElements(),base,rows,names);
-            } else if (cmd==nome.Resolveloop.rsLookupObject()) {
-                Boolean v=objects.get(nome.Port.cellsAt(rows,i*nome.Resolveloop.rsWantStride())); result=v==null?-1:(v?1:0);
-            } else if (cmd==nome.Resolveloop.rsStoreObject()) {
-                objects.put(nome.Port.cellsAt(rows,i*nome.Resolveloop.rsWantStride()),nome.Resolveloop.rsResult(st)==1);
-            } else if (cmd==nome.Resolveloop.rsPlanFonts()) {
-                nome.StyleSheet sh=sheets.get(i); nome.Resolveloop.rsFontPlan(st,sh.loaded?1:0,sh.src==null?new byte[0]:sh.src,sh.toks,sh.rules,sh.decls,utf8(sh.url),base,rows,names);
-            } else if (cmd==nome.Resolveloop.rsLookupFace()) {
+                int code=Resolveloop.rsCode(st); Port.Cells arena=code==0?style:pseudoStyleCode(e,code);
+                Resolveloop.rsCssPlan(st,style,styleIndex,nodes,rsElements(),cnames,ctext,cdt,cw[3],cw[4],arena,bases,base,cfg.devicePixelRatio,cfg.rootFontSize,cfg.viewportWidth,cfg.viewportHeight,rows,names,cw[8]==null?Port.newCells():cw[8]);
+            } else if (cmd==Resolveloop.rsPlanObjects()) {
+                Resolveloop.rsObjectPlan(nodes,attrs,text,rsElements(),base,rows,names);
+            } else if (cmd==Resolveloop.rsLookupObject()) {
+                Boolean v=objects.get(Port.cellsAt(rows,i*Resolveloop.rsWantStride())); result=v==null?-1:(v?1:0);
+            } else if (cmd==Resolveloop.rsStoreObject()) {
+                objects.put(Port.cellsAt(rows,i*Resolveloop.rsWantStride()),Resolveloop.rsResult(st)==1);
+            } else if (cmd==Resolveloop.rsPlanFonts()) {
+                StyleSheet sh=sheets.get(i); Resolveloop.rsFontPlan(st,sh.loaded?1:0,sh.src==null?new byte[0]:sh.src,sh.toks,sh.rules,sh.decls,utf8(sh.url),base,rows,names);
+            } else if (cmd==Resolveloop.rsLookupFace()) {
                 face=faceByURL.get(u); result=face==null?-1:(face.kind.isEmpty()?0:1);
-            } else if (cmd==nome.Resolveloop.rsDecodeFace()) {
-                nome.Port.Bytes sfnt=nome.Port.newBytes(), kind=nome.Port.newBytes(); result=nome.Resolveplan.rpFont(fetched.bytes,sfnt,kind);
-                face=new nome.Face(); face.sfnt=result==nome.Resolveplan.rpFontRaw()?fetched.bytes:nome.Port.bytesBlob(sfnt); face.kind=rsString(kind,0,nome.Port.bytesLen(kind)); face.unitsPerEm=nome.Resolveplan.rpEm(face.sfnt,result); faceByURL.put(u,face);
-            } else if (cmd==nome.Resolveloop.rsAppendFace()) {
-                int b=i*nome.Resolveloop.rsFaceStride(); nome.Face f=new nome.Face(); f.sfnt=face.sfnt; f.kind=face.kind; f.unitsPerEm=face.unitsPerEm;
+            } else if (cmd==Resolveloop.rsDecodeFace()) {
+                Port.Bytes sfnt=Port.newBytes(), kind=Port.newBytes(); result=Resolveplan.rpFont(fetched.bytes,sfnt,kind);
+                face=new Face(); face.sfnt=result==Resolveplan.rpFontRaw()?fetched.bytes:Port.bytesBlob(sfnt); face.kind=rsString(kind,0,Port.bytesLen(kind)); face.unitsPerEm=Resolveplan.rpEm(face.sfnt,result); faceByURL.put(u,face);
+            } else if (cmd==Resolveloop.rsAppendFace()) {
+                int b=i*Resolveloop.rsFaceStride(); Face f=new Face(); f.sfnt=face.sfnt; f.kind=face.kind; f.unitsPerEm=face.unitsPerEm;
                 f.family=rsField(names,rows,b+1); f.descr=rsField(names,rows,b+3); faces.add(f);
-            } else if (cmd==nome.Resolveloop.rsPlanProfiles()) {
-                nome.StyleSheet sh=sheets.get(i); nome.Resolveloop.rsProfilePlan(st,sh.src==null?new byte[0]:sh.src,sh.toks,sh.rules,sh.decls,utf8(sh.url),base,cdt,nodes,attrs,text,rows,names);
-            } else if (cmd==nome.Resolveloop.rsStoreProfile()) {
-                nome.Colorprofile.cpAdd(profiles,rows,names,i,fetched.bytes,0);
-                nome.Port.bytesDrop(utb, 0); utText = new byte[0]; nome.Port.cellsDrop(utRows, 0);
-                nome.Port.cellsDrop(utSeen, 0); nome.Port.cellsDrop(utSizes, 0); nome.Port.cellsDrop(utLens, 0);
-            } else if (cmd==nome.Resolveloop.rsPendingFace()) {
-                int b=i*nome.Resolveloop.rsFaceStride(); nome.Face f=new nome.Face();
+            } else if (cmd==Resolveloop.rsPlanProfiles()) {
+                StyleSheet sh=sheets.get(i); Resolveloop.rsProfilePlan(st,sh.src==null?new byte[0]:sh.src,sh.toks,sh.rules,sh.decls,utf8(sh.url),base,cdt,nodes,attrs,text,rows,names);
+            } else if (cmd==Resolveloop.rsStoreProfile()) {
+                Colorprofile.cpAdd(profiles,rows,names,i,fetched.bytes,0);
+                Port.bytesDrop(utb, 0); utText = new byte[0]; Port.cellsDrop(utRows, 0);
+                Port.cellsDrop(utSeen, 0); Port.cellsDrop(utSizes, 0); Port.cellsDrop(utLens, 0);
+            } else if (cmd==Resolveloop.rsPendingFace()) {
+                int b=i*Resolveloop.rsFaceStride(); Face f=new Face();
                 f.family=rsField(names,rows,b+1); f.descr=rsField(names,rows,b+3); f.url=u; f.pending=true; faces.add(f);
             }
-            nome.Resolveloop.rsApply(st,rows,names,pending,result,handle); deferredCount=nome.Resolveloop.rsDeferred(st);
+            Resolveloop.rsApply(st,rows,names,pending,result,handle); deferredCount=Resolveloop.rsDeferred(st);
         }
-        deferredCount=nome.Resolveloop.rsDeferred(st); disp=null; boxBuilt=false; resolved=true;
-        return nome.Resolveloop.rsLoaded(st);
+        deferredCount=Resolveloop.rsDeferred(st); disp=null; boxBuilt=false; resolved=true;
+        return Resolveloop.rsLoaded(st);
         } finally { resBytes=res.charged(); }
     }
 
-    private nome.Port.Cells rsElements() {
-        nome.Port.Cells out=nome.Port.newCells(); for(int el:elements()) nome.Port.cellsPush(out,el); return out;
+    private Port.Cells rsElements() {
+        Port.Cells out=Port.newCells(); for(int el:elements()) Port.cellsPush(out,el); return out;
     }
     private static byte[] utf8(String s) { return s.getBytes(java.nio.charset.StandardCharsets.UTF_8); }
-    private static String rsString(nome.Port.Bytes text,int at,int n) { return new String(nome.Port.bytesBlob(text),at,n,java.nio.charset.StandardCharsets.UTF_8); }
-    private static String rsField(nome.Port.Bytes text,nome.Port.Cells rows,int k) { return rsString(text,nome.Port.cellsAt(rows,k),nome.Port.cellsAt(rows,k+1)); }
+    private static String rsString(Port.Bytes text,int at,int n) { return new String(Port.bytesBlob(text),at,n,java.nio.charset.StandardCharsets.UTF_8); }
+    private static String rsField(Port.Bytes text,Port.Cells rows,int k) { return rsString(text,Port.cellsAt(rows,k),Port.cellsAt(rows,k+1)); }
 
     /// The document's base URL: `<base href>` against the config's, which is
     /// `nome.docurl`'s answer and not a string join.
     String baseURL() {
         String cfgBase = cfg.baseURL == null ? "" : cfg.baseURL;
-        nome.Port.Cells out = nome.Port.newCells();
-        nome.Port.Cells recs = nome.Port.newCells();
-        nome.Port.Cells tmp = nome.Port.newCells();
-        nome.Port.Cells in = nome.Port.newCells();
+        Port.Cells out = Port.newCells();
+        Port.Cells recs = Port.newCells();
+        Port.Cells tmp = Port.newCells();
+        Port.Cells in = Port.newCells();
         // AND FIVE FOR UTS #46, which `domain to ASCII` needs and kin cannot
         // allocate for itself.
-        nome.Port.Cells i1 = nome.Port.newCells();
-        nome.Port.Cells i2 = nome.Port.newCells();
-        nome.Port.Cells i3 = nome.Port.newCells();
-        nome.Port.Cells i4 = nome.Port.newCells();
-        nome.Port.Cells i5 = nome.Port.newCells();
+        Port.Cells i1 = Port.newCells();
+        Port.Cells i2 = Port.newCells();
+        Port.Cells i3 = Port.newCells();
+        Port.Cells i4 = Port.newCells();
+        Port.Cells i5 = Port.newCells();
         int cfgRec = -1;
         if (!cfgBase.isEmpty()) {
             byte[] b = cfgBase.getBytes(
                 java.nio.charset.StandardCharsets.UTF_8);
             for (int i = 0; i < b.length; i++) {
-                nome.Port.cellsPush(in, b[i] & 0xff);
+                Port.cellsPush(in, b[i] & 0xff);
             }
-            cfgRec = nome.Url.parse(out, recs, tmp, in, 0,
-                                    nome.Port.cellsLen(in), -1,
+            cfgRec = Url.parse(out, recs, tmp, in, 0,
+                                    Port.cellsLen(in), -1,
                                     i1, i2, i3, i4, i5);
-            if (nome.Port.cellsAt(recs, cfgRec + nome.Url.ufValid()) != 1) {
+            if (Port.cellsAt(recs, cfgRec + Url.ufValid()) != 1) {
                 cfgRec = -1;
             }
         }
-        int r = nome.Docurl.documentBase(out, recs, tmp, in, nodes, attrs, text,
+        int r = Docurl.documentBase(out, recs, tmp, in, nodes, attrs, text,
                                         root, cfgRec, i1, i2, i3, i4, i5);
-        if (r < 0 || nome.Port.cellsAt(recs, r + nome.Url.ufValid()) != 1) {
+        if (r < 0 || Port.cellsAt(recs, r + Url.ufValid()) != 1) {
             return cfgBase;
         }
-        nome.Port.Cells sink = nome.Port.newCells();
-        nome.Url.serialize(sink, out, recs, r);
-        byte[] bs = new byte[nome.Port.cellsLen(sink)];
+        Port.Cells sink = Port.newCells();
+        Url.serialize(sink, out, recs, r);
+        byte[] bs = new byte[Port.cellsLen(sink)];
         for (int i = 0; i < bs.length; i++) {
-            bs[i] = (byte) nome.Port.cellsAt(sink, i);
+            bs[i] = (byte) Port.cellsAt(sink, i);
         }
         return new String(bs, java.nio.charset.StandardCharsets.UTF_8);
     }
@@ -602,21 +602,21 @@ public final class Document {
      * AND THE CACHE IS A COST GUARD AND NOT A CORRECTNESS ONE -- rebuilding gives
      * the same tree. The correctness half is the INVALIDATION, in `resolve`.
      */
-    public int boxTree(nome.Engine e) { try (var scope = e.scope()) {
+    int boxTree(Engine e) { try (var scope = e.scope()) {
         if (boxBuilt) {
             return boxRoot;
         }
-        nome.Port.Cells d = display(e);
-        nome.Port.Cells g = generated(e);
-        boxes = nome.Port.newCells();
-        boxKids = nome.Port.newCells();
-        boxRoot = nome.Boxtree.btBuild(boxes, boxKids, nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(), nodes, slotOf, text,
+        Port.Cells d = display(e);
+        Port.Cells g = generated(e);
+        boxes = Port.newCells();
+        boxKids = Port.newCells();
+        boxRoot = Boxtree.btBuild(boxes, boxKids, Port.newCells(),
+            Port.newCells(), Port.newCells(), nodes, slotOf, text,
             d, g, documentElement());
         // A multicol container's own text moves into an anonymous block (D1016).
         used();
-        nome.Layoutfill.loWrapMulticol(boxes, boxKids, utText, utRows, utSizes, utLens,
-            cfg.rootFontSize, nome.Port.newCells());
+        Layoutfill.loWrapMulticol(boxes, boxKids, utText, utRows, utSizes, utLens,
+            cfg.rootFontSize, Port.newCells());
         boxBuilt = true;
         return boxRoot;
     }}
@@ -632,101 +632,101 @@ public final class Document {
      * out here would be a fifth copy of a table kin owns.
      */
     /** Kin fills layout facts from DOM, styles and images. */
-    public int layoutFacts(nome.Engine e, nome.Port.Cells facts,
-                           nome.Port.Cells model) { try (var scope = e.scope()) {
+    int layoutFacts(Engine e, Port.Cells facts,
+                           Port.Cells model) { try (var scope = e.scope()) {
         boxTree(e);
         used();
-        return nome.Layoutfill.loLayoutFacts(boxes, boxKids, nodes, text, utText, utRows, utSizes, utLens,
-            imageTable(), wmTable(), gridNames, gridText, nome.Port.newCells(), boxRoot,
+        return Layoutfill.loLayoutFacts(boxes, boxKids, nodes, text, utText, utRows, utSizes, utLens,
+            imageTable(), wmTable(), gridNames, gridText, Port.newCells(), boxRoot,
             cfg.rootFontSize, facts, model);
     }}
 
-    public int textPass(nome.Engine e, nome.Port.Cells facts,
-            nome.Port.Cells model, nome.Port.Cells lines, nome.Port.Cells heights,
-            nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni,
-            nome.Port.Cells atomics, nome.Port.Cells intr, int inline, int dir) { try (var scope = e.scope()) {
+    int textPass(Engine e, Port.Cells facts,
+            Port.Cells model, Port.Cells lines, Port.Cells heights,
+            Port.Cells texts, Port.Cells runs, Port.Cells uni,
+            Port.Cells atomics, Port.Cells intr, int inline, int dir) { try (var scope = e.scope()) {
         // R1: a pass that asked for a pending face runs again once filled;
         // its outputs are the caller's arenas, so they are emptied first.
         if (pendingFaces() == 0) return textPassOnce(e, facts, model, lines, heights, texts, runs, uni, atomics, intr, inline, dir);
-        nome.Port.Cells[] outs = {facts, model, lines, heights, texts, runs, uni, atomics, intr};
+        Port.Cells[] outs = {facts, model, lines, heights, texts, runs, uni, atomics, intr};
         int[] marks = new int[outs.length];
-        for (int k = 0; k < outs.length; k++) marks[k] = nome.Port.cellsLen(outs[k]);
+        for (int k = 0; k < outs.length; k++) marks[k] = Port.cellsLen(outs[k]);
         while (true) {
-            long before = nome.Port.faceWants();
+            long before = Port.faceWants();
             int n = textPassOnce(e, facts, model, lines, heights, texts, runs, uni, atomics, intr, inline, dir);
-            if (nome.Port.faceWants() == before || !refillFaces(before)) return n;
-            for (int k = 0; k < outs.length; k++) nome.Port.cellsDrop(outs[k], marks[k]);
+            if (Port.faceWants() == before || !refillFaces(before)) return n;
+            for (int k = 0; k < outs.length; k++) Port.cellsDrop(outs[k], marks[k]);
         }
     }}
 
-    private int textPassOnce(nome.Engine e, nome.Port.Cells facts,
-            nome.Port.Cells model, nome.Port.Cells lines, nome.Port.Cells heights,
-            nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells uni,
-            nome.Port.Cells atomics, nome.Port.Cells intr, int inline, int dir) {
+    private int textPassOnce(Engine e, Port.Cells facts,
+            Port.Cells model, Port.Cells lines, Port.Cells heights,
+            Port.Cells texts, Port.Cells runs, Port.Cells uni,
+            Port.Cells atomics, Port.Cells intr, int inline, int dir) {
         boxTree(e);
         if (autoBlock == null) {
-            autoBlock = nome.Port.newCells();
+            autoBlock = Port.newCells();
         }
         used();
         deriveFaces();
-        nome.Port.Cells fspan = nome.Port.newCells();
+        Port.Cells fspan = Port.newCells();
         byte[] fdesc = faceTable(fspan);
-        return nome.Textpass.tpTextPass(boxes, boxKids, nodes, attrs, text, utText, utRows,
+        return Textpass.tpTextPass(boxes, boxKids, nodes, attrs, text, utText, utRows,
             utSizes, utLens, wmTable(), imageTable(), faceBlobs(), fdesc, fspan,
             facts, model, lines, heights, texts, runs, uni, atomics, intr,
-            nome.Port.newCells(), autoBlock, linkRows, boxRoot, inline, dir,
+            Port.newCells(), autoBlock, linkRows, boxRoot, inline, dir,
             cfg.rootFontSize);
     }
 
     /** SPEC 5.6's face table (D1054): every face's descriptor text
      * concatenated, with a start and a length a face into it. */
-    byte[] faceTable(nome.Port.Cells fspan) {
+    byte[] faceTable(Port.Cells fspan) {
         java.io.ByteArrayOutputStream fdesc = new java.io.ByteArrayOutputStream();
-        java.util.List<nome.Face> all = new java.util.ArrayList<>(faces);
+        java.util.List<Face> all = new java.util.ArrayList<>(faces);
         all.addAll(derived);
-        for (nome.Face f : all) {
+        for (Face f : all) {
             byte[] d = f.descr.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-            nome.Port.cellsPush(fspan, fdesc.size());
-            nome.Port.cellsPush(fspan, d.length);
+            Port.cellsPush(fspan, fdesc.size());
+            Port.cellsPush(fspan, d.length);
             fdesc.write(d, 0, d.length);
         }
         return fdesc.toByteArray();
     }
 
     /** The missing-glyph warning in words (D1299, {@code pj-missing-text}). */
-    String missingText(nome.Port.Cells info) {
-        nome.Port.Bytes msg = nome.Port.newBytes();
-        nome.Projloop.pjMissingText(info, utText, utRows, msg);
-        return new String(nome.Port.bytesBlob(msg), java.nio.charset.StandardCharsets.UTF_8);
+    String missingText(Port.Cells info) {
+        Port.Bytes msg = Port.newBytes();
+        Projloop.pjMissingText(info, utText, utRows, msg);
+        return new String(Port.bytesBlob(msg), java.nio.charset.StandardCharsets.UTF_8);
     }
 
     /** The missing characters as a pack request reads them (D1473, {@code pj-missing-wants}). */
-    String missingWants(nome.Port.Cells info) {
-        nome.Port.Bytes msg = nome.Port.newBytes();
-        nome.Projloop.pjMissingWants(info, nodes, attrs, text, msg);
-        return new String(nome.Port.bytesBlob(msg), java.nio.charset.StandardCharsets.UTF_8);
+    String missingWants(Port.Cells info) {
+        Port.Bytes msg = Port.newBytes();
+        Projloop.pjMissingWants(info, nodes, attrs, text, msg);
+        return new String(Port.bytesBlob(msg), java.nio.charset.StandardCharsets.UTF_8);
     }
 
     /** The missing-dictionary warning (B15, {@code hr-missing}). */
     String missingHyphenation() {
-        nome.Port.Bytes msg = nome.Port.newBytes();
-        nome.Hyphenreg.hrMissing(nodes, attrs, text, utText, utRows, 0, msg);
-        return new String(nome.Port.bytesBlob(msg), java.nio.charset.StandardCharsets.UTF_8);
+        Port.Bytes msg = Port.newBytes();
+        Hyphenreg.hrMissing(nodes, attrs, text, utText, utRows, 0, msg);
+        return new String(Port.bytesBlob(msg), java.nio.charset.StandardCharsets.UTF_8);
     }
 
     /** The Prince compatibility warning (B26, {@code pc-text}). */
     String princeCompat() {
-        if (nome.Port.cellsLen(pcseen) == 0) return "";
-        nome.Port.Bytes msg = nome.Port.newBytes();
-        nome.Prince.pcText(pcseen, msg);
-        return new String(nome.Port.bytesBlob(msg), java.nio.charset.StandardCharsets.UTF_8);
+        if (Port.cellsLen(pcseen) == 0) return "";
+        Port.Bytes msg = Port.newBytes();
+        Prince.pcText(pcseen, msg);
+        return new String(Port.bytesBlob(msg), java.nio.charset.StandardCharsets.UTF_8);
     }
 
     /** The missing-word-list warning (B14/B15, {@code sr-missing}). */
     String missingSegmentation() {
-        nome.Port.Bytes msg = nome.Port.newBytes();
-        nome.Segreg.srMissing(nodes, text, msg);
-        return new String(nome.Port.bytesBlob(msg), java.nio.charset.StandardCharsets.UTF_8);
+        Port.Bytes msg = Port.newBytes();
+        Segreg.srMissing(nodes, text, msg);
+        return new String(Port.bytesBlob(msg), java.nio.charset.StandardCharsets.UTF_8);
     }
 
     /** And every face's sfnt, in the order they were declared. */
@@ -746,23 +746,23 @@ public final class Document {
      * face fills them first. See the Go host's {@code deriveFaces}. */
     void deriveFaces() {
         for (int round = 0; round < 2; round++) {
-            nome.Port.Cells fspan = nome.Port.newCells();
+            Port.Cells fspan = Port.newCells();
             byte[] fdesc = faceTable(fspan);
-            nome.Port.Cells wants = nome.Port.newCells();
-            int n = nome.Textfaces.tfDerivePlan(nodes, attrs, text, utText, utRows, utSizes,
+            Port.Cells wants = Port.newCells();
+            int n = Textfaces.tfDerivePlan(nodes, attrs, text, utText, utRows, utSizes,
                 cfg.rootFontSize, faceBlobs(), fdesc, fspan, wants);
             if (n < 0) { fillFaces(); continue; }
-            for (int at = 0; at < nome.Port.cellsLen(wants); ) {
-                int base = nome.Port.cellsAt(wants, at), k = nome.Port.cellsAt(wants, at + 1);
-                nome.Port.Cells key = nome.Port.newCells();
-                for (int i = 0; i < k; i++) nome.Port.cellsPush(key, nome.Port.cellsAt(wants, at + 2 + i));
+            for (int at = 0; at < Port.cellsLen(wants); ) {
+                int base = Port.cellsAt(wants, at), k = Port.cellsAt(wants, at + 1);
+                Port.Cells key = Port.newCells();
+                for (int i = 0; i < k; i++) Port.cellsPush(key, Port.cellsAt(wants, at + 2 + i));
                 at += 2 + k;
-                nome.Face b = faces.get(base);
-                nome.Port.Bytes out = nome.Port.newBytes();
-                if (nome.Faceinstance.viDerive(b.sfnt, base, key, out) == 1) {
-                    nome.Face f = new nome.Face();
+                Face b = faces.get(base);
+                Port.Bytes out = Port.newBytes();
+                if (Faceinstance.viDerive(b.sfnt, base, key, out) == 1) {
+                    Face f = new Face();
                     f.family = b.family; f.descr = b.descr; f.kind = b.kind;
-                    byte[] prefix = nome.Port.bytesBlob(out);
+                    byte[] prefix = Port.bytesBlob(out);
                     // The prefix kin wrote, then the base's own bytes.
                     f.sfnt = java.util.Arrays.copyOf(prefix, prefix.length + b.sfnt.length);
                     System.arraycopy(b.sfnt, 0, f.sfnt, prefix.length, b.sfnt.length);
@@ -777,55 +777,55 @@ public final class Document {
     /** SPEC 2.2's loop, {@code pjProject} (HK.4), over this document's tables:
      * the text, the rounds, the settle check and every placement. The Go
      * host's {@code Project} has the rest. */
-    int projectLoop(nome.Port.Cells facts, nome.Port.Cells model,
-            nome.Port.Cells brk, nome.Port.Cells frags,
-            nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells texts,
-            nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells out,
-            nome.Port.Cells info, nome.Port.Cells geo, nome.Medium m) {
+    int projectLoop(Port.Cells facts, Port.Cells model,
+            Port.Cells brk, Port.Cells frags,
+            Port.Cells placed, Port.Cells windows, Port.Cells texts,
+            Port.Cells runs, Port.Cells uni, Port.Cells out,
+            Port.Cells info, Port.Cells geo, Medium m) {
         if (autoBlock == null) {
-            autoBlock = nome.Port.newCells();
+            autoBlock = Port.newCells();
         }
         used();
         deriveFaces();
-        nome.Port.Cells fspan = nome.Port.newCells();
+        Port.Cells fspan = Port.newCells();
         byte[] fdesc = faceTable(fspan);
-        nome.Port.Cells imgs=imageTable();
-        nome.Port.Cells shapeKeys=nome.Port.newCells();
-        nome.Projloop.pjProject(boxes, boxKids, nodes, attrs, text, utText, utRows,
+        Port.Cells imgs=imageTable();
+        Port.Cells shapeKeys=Port.newCells();
+        Projloop.pjProject(boxes, boxKids, nodes, attrs, text, utText, utRows,
             utSizes, utLens, wmTable(), imgs, faceBlobs(), fdesc, fspan, facts,
             model, brk, gridNames, gridText, autoBlock, linkRows, frags, placed,
             windows, texts, runs, uni, out, info, cw[8], cdt, cw[3], cw[4], pgen, pimg, gcx, style, styleIndex, cnames, ctext, geo, boxRoot, m.inline, m.firstRoom,
             m.nextRoom, m.mode, m.dir, cfg.rootFontSize, utShare[1], cfg.viewportWidth,
             cfg.viewportHeight, vp, cssImageTable(), shapeKeys, shapePictures(shapeKeys));
-        return nome.Emitfile.efSvgRequest(imgs,cssImageTable());
+        return Emitfile.efSvgRequest(imgs,cssImageTable());
     }
 
     /** {@code nome.layoutfill}'s {@code wmd} arena (SPEC 5.6): each node's
      * writing mode and direction as the cascade folded with them (D561). */
-    private nome.Port.Cells wmTable() {
-        nome.Cascadeloop.cwWmGrow(cw[6], nodes);
+    private Port.Cells wmTable() {
+        Cascadeloop.cwWmGrow(cw[6], nodes);
         return cw[6];
     }
 
     // The document's line-name arenas (D991); the Go host's `gridIdents`.
-    private final nome.Port.Cells gridNames = nome.Port.newCells();
-    private final nome.Port.Cells gridText = nome.Port.newCells();
+    private final Port.Cells gridNames = Port.newCells();
+    private final Port.Cells gridText = Port.newCells();
 
     /** The box arena, for `Engine.project` -- package-private on purpose. */
-    nome.Port.Cells boxesArena() { return boxes; }
+    Port.Cells boxesArena() { return boxes; }
 
     /** And the kid arena beside it. */
-    nome.Port.Cells boxKidsArena() { return boxKids; }
+    Port.Cells boxKidsArena() { return boxKids; }
 
     /** {@code nome.paintfill}'s {@code imgs} arena (SPEC 5.6): each node's
      * {@code imageOf}, -1 and -1 for none. */
-    private nome.Port.Cells imageTable() {
-        nome.Port.Cells imgs=nome.Port.newCells();
+    private Port.Cells imageTable() {
+        Port.Cells imgs=Port.newCells();
         used();
-        nome.Resolveplan.rpNaturalBegin(imgs,nome.Dom.nodeCount(nodes));
-        for (java.util.Map.Entry<Integer,nome.Image> entry:images.entrySet()) {
-            int el=entry.getKey(); nome.Image im=entry.getValue(); if (im==null) continue;
-            nome.Resolveplan.rpNatural(im.info,im.kind.getBytes(java.nio.charset.StandardCharsets.UTF_8),imgDensity.getOrDefault(el,0),el,utText,utRows,imgs);
+        Resolveplan.rpNaturalBegin(imgs,Dom.nodeCount(nodes));
+        for (java.util.Map.Entry<Integer,Image> entry:images.entrySet()) {
+            int el=entry.getKey(); Image im=entry.getValue(); if (im==null) continue;
+            Resolveplan.rpNatural(im.info,im.kind.getBytes(java.nio.charset.StandardCharsets.UTF_8),imgDensity.getOrDefault(el,0),el,utText,utRows,imgs);
         }
         return imgs;
     }
@@ -833,24 +833,24 @@ public final class Document {
     /** {@code nome.paintfill}'s {@code bgx}, {@code bgl} and {@code bgn}
      * arenas (SPEC 5.6), which {@code pfLayerTables} builds from the table and
      * {@code cssImageTable}. */
-    private nome.Port.Cells[] layerTables() {
+    private Port.Cells[] layerTables() {
         used();
-        nome.Port.Cells bgx = nome.Port.newCells();
-        nome.Port.Cells bgl = nome.Port.newCells();
-        nome.Port.Cells bgn = nome.Port.newCells();
-        nome.Paintfill.pfLayerTables(nodes, utText, utRows, cssImageTable(), bgx, bgl, bgn);
-        return new nome.Port.Cells[] {bgx, bgl, bgn};
+        Port.Cells bgx = Port.newCells();
+        Port.Cells bgl = Port.newCells();
+        Port.Cells bgn = Port.newCells();
+        Paintfill.pfLayerTables(nodes, utText, utRows, cssImageTable(), bgx, bgl, bgn);
+        return new Port.Cells[] {bgx, bgl, bgn};
     }
 
     /** {@code nome.paintfill}'s {@code cimg} arena (SPEC 5.6): every picture
      * the resolve phase fetched for a computed value, by its key, with its
      * natural size after its density (-1 and -1 for bytes no codec reads). */
-    private nome.Port.Cells cssImageTable() {
-        nome.Port.Cells out=nome.Port.newCells();
+    private Port.Cells cssImageTable() {
+        Port.Cells out=Port.newCells();
         used();
-        for (java.util.Map.Entry<String,nome.Image> en:cssImages.entrySet()) {
-            String[] k=en.getKey().split(":"); nome.Image im=en.getValue(); Integer density=cssDensity.get(en.getKey());
-            nome.Resolveplan.rpCssNatural(im==null?nome.Port.newCells():im.info,
+        for (java.util.Map.Entry<String,Image> en:cssImages.entrySet()) {
+            String[] k=en.getKey().split(":"); Image im=en.getValue(); Integer density=cssDensity.get(en.getKey());
+            Resolveplan.rpCssNatural(im==null?Port.newCells():im.info,
                 im==null?new byte[0]:im.kind.getBytes(java.nio.charset.StandardCharsets.UTF_8),
                 Integer.parseInt(k[0]),Integer.parseInt(k[1]),Integer.parseInt(k[2]),Integer.parseInt(k[3]),density==null?0:density,utText,utRows,out);
         }
@@ -861,24 +861,24 @@ public final class Document {
      * element's fetched {@code shape-outside} picture as emission binds
      * pictures -- its kind, bytes and vector source -- in element order.
      * Kin decodes it. */
-    private byte[][] shapePictures(nome.Port.Cells keys) {
-        int prop=nome.Projloop.pjShapeProp();
-        java.util.TreeMap<Integer,nome.Image> found=new java.util.TreeMap<>();
-        for (java.util.Map.Entry<String,nome.Image> en:cssImages.entrySet()) {
+    private byte[][] shapePictures(Port.Cells keys) {
+        int prop=Projloop.pjShapeProp();
+        java.util.TreeMap<Integer,Image> found=new java.util.TreeMap<>();
+        for (java.util.Map.Entry<String,Image> en:cssImages.entrySet()) {
             String[] k=en.getKey().split(":");
             if (en.getValue()!=null && Integer.parseInt(k[1])==prop && Integer.parseInt(k[2])==0 && Integer.parseInt(k[3])==0)
                 found.put(Integer.parseInt(k[0]),en.getValue());
         }
         byte[][] out=new byte[found.size()*3][];
         int i=0;
-        for (java.util.Map.Entry<Integer,nome.Image> en:found.entrySet()) {
-            nome.Image im=en.getValue();
-            nome.Port.cellsPush(keys,en.getKey());
-            nome.Port.Bytes vector=nome.Port.newBytes();
-            nome.Resolveplan.rpVector(im.info,vector);
+        for (java.util.Map.Entry<Integer,Image> en:found.entrySet()) {
+            Image im=en.getValue();
+            Port.cellsPush(keys,en.getKey());
+            Port.Bytes vector=Port.newBytes();
+            Resolveplan.rpVector(im.info,vector);
             out[i*3]=im.kind.getBytes(java.nio.charset.StandardCharsets.UTF_8);
             out[i*3+1]=im.bytes;
-            out[i*3+2]=nome.Port.bytesBlob(vector);
+            out[i*3+2]=Port.bytesBlob(vector);
             i++;
         }
         return out;
@@ -894,33 +894,33 @@ public final class Document {
         if (resolved) return;
         // D1565: kin's count (`rs-picture-elements`), an embed, a video poster
         // and an image input among them.
-        int n = nome.Resolveloop.rsPictureElements(nodes, attrs, text);
+        int n = Resolveloop.rsPictureElements(nodes, attrs, text);
         if (n > 0) throw new IllegalStateException("resolve-required: this document was never resolved, so its " + n + " picture elements (img, svg, and an object, embed, video poster or image input naming one) are not prepared and the PDF would leave them out: call Resolve on the document before Project and Emit");
     }
 
-    byte[][] emissionPictures(nome.Engine e, nome.Port.Cells keys, nome.Port.Cells geo) {
+    byte[][] emissionPictures(Engine e, Port.Cells keys, Port.Cells geo) {
         boxTree(e);
         used();
-        nome.Port.Cells[] lt = layerTables();
-        nome.Emitfile.efPictureKeys(boxes, nodes, utText, utRows, imageTable(), pgen, lt[0], lt[2], geo, keys);
-        byte[][] out = new byte[nome.Port.cellsLen(keys) / 3 * 3][];
+        Port.Cells[] lt = layerTables();
+        Emitfile.efPictureKeys(boxes, nodes, utText, utRows, imageTable(), pgen, lt[0], lt[2], geo, keys);
+        byte[][] out = new byte[Port.cellsLen(keys) / 3 * 3][];
         for (int i = 0; i < out.length / 3; i++) {
-            int el = nome.Port.cellsAt(keys, i * 3), prop = nome.Port.cellsAt(keys, i * 3 + 1), n = nome.Port.cellsAt(keys, i * 3 + 2);
-            nome.Image im = prop < 0 ? images.get(el) : cssImages.get(key(el, prop, n, 0));
+            int el = Port.cellsAt(keys, i * 3), prop = Port.cellsAt(keys, i * 3 + 1), n = Port.cellsAt(keys, i * 3 + 2);
+            Image im = prop < 0 ? images.get(el) : cssImages.get(key(el, prop, n, 0));
             out[i * 3] = im == null ? new byte[0] : im.kind.getBytes(java.nio.charset.StandardCharsets.UTF_8);
             out[i * 3 + 1] = im == null ? new byte[0] : im.bytes;
-            nome.Port.Bytes vector=nome.Port.newBytes();
-            if (im!=null) nome.Resolveplan.rpVector(im.info,vector);
-            out[i * 3 + 2]=nome.Port.bytesBlob(vector);
+            Port.Bytes vector=Port.newBytes();
+            if (im!=null) Resolveplan.rpVector(im.info,vector);
+            out[i * 3 + 2]=Port.bytesBlob(vector);
         }
         return out;
     }
 
-    void emitFile(nome.Projection p, nome.Projection.PaintInputs paint, byte[][] pictures, int bgBase, nome.Port.Cells out, nome.Port.Cells job) {
-        if (nome.Port.cellsLen(profiles) > 0) {
+    void emitFile(Projection p, Projection.PaintInputs paint, byte[][] pictures, int bgBase, Port.Cells out, Port.Cells job) {
+        if (Port.cellsLen(profiles) > 0) {
             // D1405: the document's profiles ride in its own copy of the job.
-            nome.Port.Cells own = nome.Port.newCells();
-            nome.Pdfjob.jbWithProfiles(job, profiles, own);
+            Port.Cells own = Port.newCells();
+            Pdfjob.jbWithProfiles(job, profiles, own);
             job = own;
         }
         p.emitFile(paint, pictures, bgBase, faceBlobs(), boxes, nodes, attrs, text, utText, utRows,
@@ -933,76 +933,76 @@ public final class Document {
      * document's tables and a projection's placements and text rows. */
     /** ... and answers how many background pictures the document's boxes
      * have ({@code pfBgPictures}), which the page images' ids follow (B23). */
-    int paintInputs(nome.Engine e, nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells texts,
-            nome.Port.Cells steps, nome.Port.Cells colours, nome.Port.Cells borders,
-            nome.Port.Cells radii, nome.Port.Cells images, nome.Port.Cells lattice,
-            nome.Port.Cells index, nome.Port.Cells tags, nome.Port.Cells geo, int mode, nome.Medium m) {
+    int paintInputs(Engine e, Port.Cells frags, Port.Cells placed, Port.Cells texts,
+            Port.Cells steps, Port.Cells colours, Port.Cells borders,
+            Port.Cells radii, Port.Cells images, Port.Cells lattice,
+            Port.Cells index, Port.Cells tags, Port.Cells geo, int mode, Medium m) {
         media(e, m);
-        nome.Projloop.pjUseViewport(vp, geo, mode);
+        Projloop.pjUseViewport(vp, geo, mode);
         boxTree(e);
         used();
-        nome.Port.Cells[] lt = layerTables();
-        nome.Port.Cells fspan = nome.Port.newCells();
-        nome.Emitloop.epTablePaintInputs(boxes, boxKids, nodes, utText, utRows, utSizes,
+        Port.Cells[] lt = layerTables();
+        Port.Cells fspan = Port.newCells();
+        Emitloop.epTablePaintInputs(boxes, boxKids, nodes, utText, utRows, utSizes,
             utLens, imageTable(), lt[0], lt[1], placed, texts, steps, colours,
             borders, radii, images, lattice, index, cfg.rootFontSize,
             cfg.viewportWidth, cfg.viewportHeight, vp, attrs, text, tags, frags,
             faceBlobs(), faceTable(fspan), fspan, filterAssets());
-        return nome.Paintfill.pfBgPictures(boxes, lt[0], lt[2], nome.Port.newCells());
+        return Paintfill.pfBgPictures(boxes, lt[0], lt[2], Port.newCells());
     }
 
     /** The inline SVGs' assets an HTML element's url() filter may draw a
      * fetched feImage raster from (D1432), only when some feImage names one;
      * in element order. */
     byte[][] filterAssets() {
-        if (nome.Htmlfilter.hlWantsAssets(nodes, attrs, text) == 0) return new byte[0][];
+        if (Htmlfilter.hlWantsAssets(nodes, attrs, text) == 0) return new byte[0][];
         java.util.List<Integer> els = new java.util.ArrayList<>();
-        for (java.util.Map.Entry<Integer, nome.Image> en : images.entrySet()) {
+        for (java.util.Map.Entry<Integer, Image> en : images.entrySet()) {
             if (en.getValue() != null && "svg".equals(en.getValue().kind)) els.add(en.getKey());
         }
         java.util.Collections.sort(els);
         java.util.List<byte[]> out = new java.util.ArrayList<>();
         for (int el : els) {
-            nome.Port.Bytes v = nome.Port.newBytes();
-            nome.Resolveplan.rpVector(images.get(el).info, v);
-            byte[] b = nome.Port.bytesBlob(v);
+            Port.Bytes v = Port.newBytes();
+            Resolveplan.rpVector(images.get(el).info, v);
+            byte[] b = Port.bytesBlob(v);
             if (b.length > 0) out.add(b);
         }
         return out.toArray(new byte[0][]);
     }
 
     /** {@code nome.paint}'s box arena: {@code pfPaintBoxes} (HK.2). */
-    public int paintBoxes(nome.Engine e, nome.Port.Cells out) { try (var scope = e.scope()) {
+    int paintBoxes(Engine e, Port.Cells out) { try (var scope = e.scope()) {
         boxTree(e);
         used();
-        return nome.Paintfill.pfPaintBoxes(boxes, boxKids, nodes, utText, utRows,
+        return Paintfill.pfPaintBoxes(boxes, boxKids, nodes, utText, utRows,
             utLens, imageTable(), out);
     }}
 
     /** {@code nome.dlbuild}'s colour arena: {@code pfBackgrounds} (HK.2). */
-    public int backgrounds(nome.Engine e, nome.Port.Cells out) { try (var scope = e.scope()) {
+    int backgrounds(Engine e, Port.Cells out) { try (var scope = e.scope()) {
         boxTree(e);
         used();
-        return nome.Paintfill.pfBackgrounds(boxes, nodes, utText, utRows, utLens,
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), out);
+        return Paintfill.pfBackgrounds(boxes, nodes, utText, utRows, utLens,
+            Port.newCells(), Port.newCells(), Port.newCells(),
+            Port.newCells(), Port.newCells(), Port.newCells(),
+            Port.newCells(), out);
     }}
 
     /** {@code nome.dlbuild}'s image arena: {@code pfImages} (HK.2). */
-    public int images(nome.Engine e, nome.Port.Cells out) { try (var scope = e.scope()) {
+    int images(Engine e, Port.Cells out) { try (var scope = e.scope()) {
         boxTree(e);
         used();
-        return nome.Paintfill.pfImages(boxes, nodes, utText, utRows, utSizes, utLens,
-            imageTable(), nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), cfg.rootFontSize, nome.Cssvalues.vpWidth(vp, cfg.viewportWidth), nome.Cssvalues.vpHeight(vp, cfg.viewportHeight), out);
+        return Paintfill.pfImages(boxes, nodes, utText, utRows, utSizes, utLens,
+            imageTable(), Port.newCells(), Port.newCells(),
+            Port.newCells(), Port.newCells(), Port.newCells(),
+            Port.newCells(), Port.newCells(), Port.newCells(),
+            Port.newCells(), cfg.rootFontSize, Cssvalues.vpWidth(vp, cfg.viewportWidth), Cssvalues.vpHeight(vp, cfg.viewportHeight), out);
     }}
 
     /** An element's image as a PNG's bytes, or null for one that is not one. */
     byte[] pngOf(int el) {
-        nome.Image im = images.get(el);
+        Image im = images.get(el);
         if (im == null || !"png".equals(im.kind)) {
             return null;
         }
@@ -1011,7 +1011,7 @@ public final class Document {
 
     /** An element's image as a JPEG's bytes, or null for one that is not one. */
     byte[] jpegOf(int el) {
-        nome.Image im = images.get(el);
+        Image im = images.get(el);
         if (im == null || !"jpeg".equals(im.kind)) {
             return null;
         }
@@ -1020,59 +1020,59 @@ public final class Document {
 
     /** {@code nome.dlbuild}'s background-image arena: {@code pfLattices}
      * (HK.2). */
-    public int lattices(nome.Engine e, nome.Port.Cells out) { try (var scope = e.scope()) {
+    int lattices(Engine e, Port.Cells out) { try (var scope = e.scope()) {
         boxTree(e);
         used();
-        nome.Port.Cells[] lt = layerTables();
-        return nome.Paintfill.pfLattices(boxes, utText, utRows, utSizes, utLens, lt[0], lt[1],
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(), cfg.rootFontSize,
-            nome.Cssvalues.vpWidth(vp, cfg.viewportWidth), nome.Cssvalues.vpHeight(vp, cfg.viewportHeight), out);
+        Port.Cells[] lt = layerTables();
+        return Paintfill.pfLattices(boxes, utText, utRows, utSizes, utLens, lt[0], lt[1],
+            Port.newCells(), Port.newCells(), Port.newCells(),
+            Port.newCells(), Port.newCells(), Port.newCells(),
+            Port.newCells(), Port.newCells(), Port.newCells(),
+            Port.newCells(), Port.newCells(), cfg.rootFontSize,
+            Cssvalues.vpWidth(vp, cfg.viewportWidth), Cssvalues.vpHeight(vp, cfg.viewportHeight), out);
     }}
 
     /** {@code nome.dlbuild}'s radii arena: {@code pfRadii} (HK.2). */
-    public int radii(nome.Engine e, nome.Port.Cells out) { try (var scope = e.scope()) {
+    int radii(Engine e, Port.Cells out) { try (var scope = e.scope()) {
         boxTree(e);
         used();
-        return nome.Paintfill.pfRadii(boxes, nodes, utText, utRows, utSizes, utLens,
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-            cfg.rootFontSize, nome.Cssvalues.vpWidth(vp, cfg.viewportWidth), nome.Cssvalues.vpHeight(vp, cfg.viewportHeight), out);
+        return Paintfill.pfRadii(boxes, nodes, utText, utRows, utSizes, utLens,
+            Port.newCells(), Port.newCells(), Port.newCells(),
+            Port.newCells(), Port.newCells(), Port.newCells(),
+            cfg.rootFontSize, Cssvalues.vpWidth(vp, cfg.viewportWidth), Cssvalues.vpHeight(vp, cfg.viewportHeight), out);
     }}
 
     /** {@code nome.dlbuild}'s border arena: {@code pfBorders} (HK.2). */
-    public int borders(nome.Engine e, nome.Port.Cells out) { try (var scope = e.scope()) {
+    int borders(Engine e, Port.Cells out) { try (var scope = e.scope()) {
         boxTree(e);
         used();
-        return nome.Paintfill.pfBorders(boxes, nodes, utText, utRows, utLens,
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), out);
+        return Paintfill.pfBorders(boxes, nodes, utText, utRows, utLens,
+            Port.newCells(), Port.newCells(), Port.newCells(),
+            Port.newCells(), Port.newCells(), Port.newCells(), out);
     }}
 
     /** How many boxes the tree has. */
-    public int boxCount(nome.Engine e) { try (var scope = e.scope()) {
+    int boxCount(Engine e) { try (var scope = e.scope()) {
         boxTree(e);
-        return nome.Boxtree.bxCount(boxes);
+        return Boxtree.bxCount(boxes);
     }}
 
     /** One field of one box -- `Boxtree.bf*` names them. */
-    public int boxAt(nome.Engine e, int box, int field) { try (var scope = e.scope()) {
+    int boxAt(Engine e, int box, int field) { try (var scope = e.scope()) {
         boxTree(e);
-        return nome.Boxtree.bxAt(boxes, box, field);
+        return Boxtree.bxAt(boxes, box, field);
     }}
 
     /** The `i`th child of a box, by its position in that contiguous run. */
-    public int boxKid(nome.Engine e, int box, int i) { try (var scope = e.scope()) {
+    int boxKid(Engine e, int box, int i) { try (var scope = e.scope()) {
         boxTree(e);
-        return nome.Port.cellsAt(boxKids,
-            nome.Boxtree.bxAt(boxes, box, nome.Boxtree.bfFirst()) + i);
+        return Port.cellsAt(boxKids,
+            Boxtree.bxAt(boxes, box, Boxtree.bfFirst()) + i);
     }}
 
     /// Which index a sheet sits at, because `declText` takes one -- and a face's
     /// family descriptor is read through the same door every declaration is.
-    private int sheetIndexOf(nome.StyleSheet sh) {
+    private int sheetIndexOf(StyleSheet sh) {
         for (int i = 0; i < sheets.size(); i++) {
             if (sheets.get(i) == sh) {
                 return i;
@@ -1098,7 +1098,7 @@ public final class Document {
             return new String[] {"", "0", ""};
         }
         fillFaces();
-        nome.Face f = faces.get(i);
+        Face f = faces.get(i);
         return new String[] {f.family, Integer.toString(f.unitsPerEm), f.kind};
     }
 
@@ -1114,7 +1114,7 @@ public final class Document {
     /// How many faces resolve left pending (R1, D1286) and nothing has filled.
     public int pendingFaces() {
         int n = 0;
-        for (nome.Face f : faces) if (f.pending) n++;
+        for (Face f : faces) if (f.pending) n++;
         return n;
     }
 
@@ -1134,26 +1134,26 @@ public final class Document {
     boolean fillWanted(long since) {
         if (pendingFaces() == 0) return false;
         boolean filled = false;
-        nome.Resources res = expandResources();
+        Resources res = expandResources();
         res.chargeFrom(resBytes);
         try {
             for (int i = 0; i < faces.size(); i++) {
-                nome.Face f = faces.get(i);
+                Face f = faces.get(i);
                 // A bundled face is filled asked or not; an optional pack's only when asked.
-                if (!f.pending || (since >= 0 && !nome.Port.faceWantedSince(i, since)
-                        && nome.Bundledfonts.bfId(f.url.getBytes(java.nio.charset.StandardCharsets.UTF_8)) >= nome.Bundledfonts.bfCount())) continue;
+                if (!f.pending || (since >= 0 && !Port.faceWantedSince(i, since)
+                        && Bundledfonts.bfId(f.url.getBytes(java.nio.charset.StandardCharsets.UTF_8)) >= Bundledfonts.bfCount())) continue;
                 filled = true;
                 f.pending = false;
-                nome.Resources.Outcome fetched = res.get(f.url);
+                Resources.Outcome fetched = res.get(f.url);
                 if (fetched.kind != 0) continue;
-                nome.Port.Bytes sfnt = nome.Port.newBytes(), kind = nome.Port.newBytes();
-                int result = nome.Resolveplan.rpFont(fetched.bytes, sfnt, kind);
-                f.sfnt = result == nome.Resolveplan.rpFontRaw() ? fetched.bytes : nome.Port.bytesBlob(sfnt);
-                f.kind = rsString(kind, 0, nome.Port.bytesLen(kind));
-                f.unitsPerEm = nome.Resolveplan.rpEm(f.sfnt, result);
+                Port.Bytes sfnt = Port.newBytes(), kind = Port.newBytes();
+                int result = Resolveplan.rpFont(fetched.bytes, sfnt, kind);
+                f.sfnt = result == Resolveplan.rpFontRaw() ? fetched.bytes : Port.bytesBlob(sfnt);
+                f.kind = rsString(kind, 0, Port.bytesLen(kind));
+                f.unitsPerEm = Resolveplan.rpEm(f.sfnt, result);
             }
         } finally { resBytes = res.charged(); }
-        if (filled) { nome.Port.cellsDrop(utSizes, 0); nome.Port.cellsDrop(utLens, 0); }
+        if (filled) { Port.cellsDrop(utSizes, 0); Port.cellsDrop(utLens, 0); }
         return filled;
     }
 
@@ -1162,22 +1162,22 @@ public final class Document {
     /// Every `<img>`'s picture, fetched -- HTML's `select an image source` for
     /// the reference and this phase for the bytes.
 
-    private static nome.Image bindImage(nome.Port.Cells info,nome.Port.Bytes kind) {
-        nome.Image im=new nome.Image(); im.info=info; im.width=nome.Port.cellsAt(info,0); im.height=nome.Port.cellsAt(info,1); im.kind=rsString(kind,0,nome.Port.bytesLen(kind)); return im;
+    private static Image bindImage(Port.Cells info,Port.Bytes kind) {
+        Image im=new Image(); im.info=info; im.width=Port.cellsAt(info,0); im.height=Port.cellsAt(info,1); im.kind=rsString(kind,0,Port.bytesLen(kind)); return im;
     }
-    private static nome.Image decodeImage(nome.Engine e,byte[] b,byte[] identity,int mode) {
-        nome.Port.Cells info=nome.Port.newCells(); nome.Port.Bytes kind=nome.Port.newBytes();
-        synchronized(e.svgCache) {nome.Resolveplan.rpImageCached(b,identity,identity,mode,e.svgCache,info,kind);}
+    private static Image decodeImage(Engine e,byte[] b,byte[] identity,int mode) {
+        Port.Cells info=Port.newCells(); Port.Bytes kind=Port.newBytes();
+        synchronized(e.svgCache) {Resolveplan.rpImageCached(b,identity,identity,mode,e.svgCache,info,kind);}
         return bindImage(info,kind);
     }
 
     public int[] imageOf(int el) {
-        nome.Image im = images.get(el);
+        Image im = images.get(el);
         if (im == null || im.kind.isEmpty()) {
             return new int[] {0, 0, 0};
         }
         Integer den = imgDensity.get(el);
-        int d = den == null || den <= 0 ? nome.Srcset.ssOne() : den;
+        int d = den == null || den <= 0 ? Srcset.ssOne() : den;
         return new int[] {atDensity(im.width, d), atDensity(im.height, d), 1};
     }
 
@@ -1185,7 +1185,7 @@ public final class Document {
     /// element has none. SPEC §9.1 carries these so that painting a bundled
     /// document needs no fetch.
     public byte[] imageBytes(int el) {
-        nome.Image im = images.get(el);
+        Image im = images.get(el);
         return im == null ? new byte[0] : im.bytes;
     }
 
@@ -1194,7 +1194,7 @@ public final class Document {
     /// hold the same numbers, so numbers cannot tell the two apart. It exists so
     /// a round trip can be asked whether the sharing survived.
     public boolean sameImage(int a, int b) {
-        nome.Image ia = images.get(a);
+        Image ia = images.get(a);
         return ia != null && ia == images.get(b);
     }
 
@@ -1220,17 +1220,17 @@ public final class Document {
             return new int[] {0, 0, 0};
         }
         String k = key(el, row, n, 0);
-        nome.Image im = cssImages.get(k);
+        Image im = cssImages.get(k);
         if (im == null || im.kind.isEmpty()) {
             return new int[] {0, 0, 0};
         }
         Integer den = cssDensity.get(k);
-        int d = den == null || den <= 0 ? nome.Srcset.ssOne() : den;
+        int d = den == null || den <= 0 ? Srcset.ssOne() : den;
         return new int[] {atDensity(im.width, d), atDensity(im.height, d), 1};
     }
 
     /// THE `disp` AND `pgen` ARENAS, made on demand and kept.
-    private nome.Port.Cells disp;
+    private Port.Cells disp;
     /**
      * The box tree, made on demand and kept, like `disp` and `pgen`.
      *
@@ -1239,8 +1239,8 @@ public final class Document {
      * neither of which a page number can move -- and SPEC 8 says a `Document`
      * answers nothing that needs a medium. A box tree needs none.
      */
-    private nome.Port.Cells boxes;
-    private nome.Port.Cells boxKids;
+    private Port.Cells boxes;
+    private Port.Cells boxKids;
     private int boxRoot = -1;
     private boolean boxBuilt = false;
     /**
@@ -1268,7 +1268,7 @@ public final class Document {
      */
     private final java.util.Map<Integer, Boolean> objects =
         new java.util.HashMap<>();
-    private nome.Port.Cells pgen;
+    private Port.Cells pgen;
 
     /// The `pgen` arena the box tree takes: what the cascade decided is in each
     /// element's `::before` and `::after`, and the text nodes that content is in.
@@ -1298,19 +1298,19 @@ public final class Document {
     /// stay in the text arena whatever happens to the arena that names them, so
     /// a drop would leak them rather than undo them. The staging is the answer
     /// and the Go and Rust halves rely on it silently.
-    public nome.Port.Cells generated(nome.Engine e) { try (var scope = e.scope()) {
+    Port.Cells generated(Engine e) { try (var scope = e.scope()) {
         if (pgen != null) {
             return pgen;
         }
         used();
-        nome.Port.Cells out = nome.Port.newCells();
-        nome.Generated.gnGenerate(style, styleIndex, nodes, cnames, ctext, cdt,
+        Port.Cells out = Port.newCells();
+        Generated.gnGenerate(style, styleIndex, nodes, cnames, ctext, cdt,
             cw[3], cw[4], cw[0], cw[1], cw[2], cw[5], cw[7], cw[6], utText, utRows,
-            attrs, cssImageTable(), text, out, pimg, gcx, cw[8]==null?nome.Port.newCells():cw[8]);
-        nome.Port.Cells keys = nome.Port.newCells();
-        for (int i=0,n=nome.Generated.gnImageKeys(nodes,text,pimg,keys); i<n; i++) {
-            int a=i*nome.Generated.gnImageKeyStride(), node=nome.Port.cellsAt(keys,a);
-            String k=key(nome.Port.cellsAt(keys,a+1),nome.Port.cellsAt(keys,a+2),nome.Port.cellsAt(keys,a+3),nome.Port.cellsAt(keys,a+4));
+            attrs, cssImageTable(), text, out, pimg, gcx, cw[8]==null?Port.newCells():cw[8]);
+        Port.Cells keys = Port.newCells();
+        for (int i=0,n=Generated.gnImageKeys(nodes,text,pimg,keys); i<n; i++) {
+            int a=i*Generated.gnImageKeyStride(), node=Port.cellsAt(keys,a);
+            String k=key(Port.cellsAt(keys,a+1),Port.cellsAt(keys,a+2),Port.cellsAt(keys,a+3),Port.cellsAt(keys,a+4));
             images.put(node,cssImages.get(k)); imgDensity.put(node,cssDensity.getOrDefault(k,0));
         }
         pgen = out;
@@ -1319,41 +1319,41 @@ public final class Document {
 
     /** {@code nome.display}'s arena: {@code loDisplay} (HK.2), over the resolve
      * phase's {@code res} table (SPEC 5.6) and the content pass's image nodes. */
-    public nome.Port.Cells display(nome.Engine e) { try (var scope = e.scope()) {
+    Port.Cells display(Engine e) { try (var scope = e.scope()) {
         if (disp != null) {
             return disp;
         }
         generated(e);
         used();
-        nome.Port.Cells res = nome.Port.newCells();
-        for (int el = 0; el < nome.Dom.nodeCount(nodes); el++) {
+        Port.Cells res = Port.newCells();
+        for (int el = 0; el < Dom.nodeCount(nodes); el++) {
             int v = images.containsKey(el) ? 1 : 0;
             Boolean got = objects.get(el);
             if (got != null) {
                 v += got ? 2 : 4;
             }
-            nome.Port.cellsPush(res, v);
+            Port.cellsPush(res, v);
         }
-        nome.Port.Cells out = nome.Port.newCells();
-        nome.Layoutfill.loDisplay(nodes, attrs, text, utText, utRows, res, resolved ? 1 : 0,
-            root, pimg, nome.Port.newCells(), nome.Port.newCells(), out);
+        Port.Cells out = Port.newCells();
+        Layoutfill.loDisplay(nodes, attrs, text, utText, utRows, res, resolved ? 1 : 0,
+            root, pimg, Port.newCells(), Port.newCells(), out);
         disp = out;
         return disp;
     }}
 
     /// The nodes an image `content` item made (`gn-generate`'s), so `display`
     /// can say they are replaced.
-    private final nome.Port.Cells pimg = nome.Port.newCells();
-    private final nome.Port.Cells gcx = nome.Port.newCells();
+    private final Port.Cells pimg = Port.newCells();
+    private final Port.Cells gcx = Port.newCells();
 
-    private static int atDensity(int px,int den) { return nome.Resolveplan.rpDensity(px,den); }
+    private static int atDensity(int px,int den) { return Resolveplan.rpDensity(px,den); }
 
     /** Marks every sheet again against {@code m}'s page box ({@code rbMark},
      * D1227) and cascades again when an answer moved; see the Go host. */
-    void media(nome.Engine e, nome.Medium m) {
+    void media(Engine e, Medium m) {
         int moved = 0;
-        for (nome.StyleSheet s : sheets) {
-            moved |= nome.Resolvesheet.rbMark(s.applies, s.rules, s.src, s.toks, utf8(s.media), m.inline, m.firstRoom, m.mode, cfg.devicePixelRatio, cfg.rootFontSize);
+        for (StyleSheet s : sheets) {
+            moved |= Resolvesheet.rbMark(s.applies, s.rules, s.src, s.toks, utf8(s.media), m.inline, m.firstRoom, m.mode, cfg.devicePixelRatio, cfg.rootFontSize);
         }
         if (moved == 1) { cascade(e); disp = null; pgen = null; boxBuilt = false; }
     }
@@ -1361,33 +1361,33 @@ public final class Document {
     /// THE CASCADE: `nome.cascadeloop` (HK.6) over each sheet, then each
     /// `style` attribute -- and what the last cascade made dropped, the
     /// pseudo-elements' arenas with it (D778). The Go half has why.
-    void cascade(nome.Engine e) {
+    void cascade(Engine e) {
         cascadeOnce(e);
         // B24 (D1400): a `style()` container query reads the last cascade's
         // computed values (`nome.cqstyle`); the Go half has why.
-        for (int round = 0; round < nome.Cq.cqRounds(); round++) {
-            nome.Port.Cells want = nome.Port.newCells();
-            for (nome.StyleSheet s : sheets)
-                if (nome.Cq.cqAny(s.applies) == 1)
-                    nome.Cq.cqStyleWant(want, s.rules, s.src, s.toks, cnames, ctext);
-            if (nome.Port.cellsLen(want) == 0 || nome.Cqstyle.csStyleMeasure(cq, want,
+        for (int round = 0; round < Cq.cqRounds(); round++) {
+            Port.Cells want = Port.newCells();
+            for (StyleSheet s : sheets)
+                if (Cq.cqAny(s.applies) == 1)
+                    Cq.cqStyleWant(want, s.rules, s.src, s.toks, cnames, ctext);
+            if (Port.cellsLen(want) == 0 || Cqstyle.csStyleMeasure(cq, want,
                     style, styleIndex, nodes, cnames, ctext, cdt, cw[3], cw[4]) == 0)
                 return;
             cascadeOnce(e);
         }
     }
 
-    void cascadeOnce(nome.Engine e) {
+    void cascadeOnce(Engine e) {
         pstyle.clear();
-        nome.Port.bytesDrop(utb, 0);
+        Port.bytesDrop(utb, 0);
         utText = new byte[0];
-        nome.Port.cellsDrop(utRows, 0);
-        nome.Port.cellsDrop(utSeen, 0);
-        nome.Port.cellsDrop(utSizes, 0);
-        nome.Port.cellsDrop(utLens, 0);
+        Port.cellsDrop(utRows, 0);
+        Port.cellsDrop(utSeen, 0);
+        Port.cellsDrop(utSizes, 0);
+        Port.cellsDrop(utLens, 0);
         inline.clear();
-        for (java.util.Map.Entry<Integer, nome.Port.Cells> en : lys.entrySet()) {
-            nome.Layers.lyOrder(en.getValue(), ords.get(en.getKey()));
+        for (java.util.Map.Entry<Integer, Port.Cells> en : lys.entrySet()) {
+            Layers.lyOrder(en.getValue(), ords.get(en.getKey()));
         }
         // THE `style` ATTRIBUTES, each a sheet of its own, built by kin's
         // `rb-style-attr` (HK.6; D577, D608, D564, D175).
@@ -1397,40 +1397,40 @@ public final class Document {
             if (v.isEmpty()) {
                 continue;
             }
-            nome.StyleSheet is = new nome.StyleSheet(new byte[0],
-                nome.Cascade.orAuthor(), 0, true);
-            nome.Port.Bytes out = nome.Port.newBytes();
-            is.at = nome.Resolvesheet.rbStyleAttr(
+            StyleSheet is = new StyleSheet(new byte[0],
+                Cascade.orAuthor(), 0, true);
+            Port.Bytes out = Port.newBytes();
+            is.at = Resolvesheet.rbStyleAttr(
                 v.getBytes(java.nio.charset.StandardCharsets.UTF_8), out,
                 is.rules, is.decls, is.sels, is.toks, cnames, ctext, pcseen);
             if (is.at < 0) {
                 continue;
             }
-            is.src = nome.Port.bytesBlob(out);
+            is.src = Port.bytesBlob(out);
             inline.add(is);
             inlineEl.add(el);
         }
         // `:defined` READS THIS, and an EMPTY arena would make every custom
         // element answer undefined however it was registered.
-        nome.Port.Cells reg = definedRegistry(e);
+        Port.Cells reg = definedRegistry(e);
         // `nome.cascadeloop` (HK.6): each sheet in the cascade's order, then
         // each attribute, then the loop. The Go half has why.
-        nome.Port.Cells[] c = cw;
-        int n = nome.Cascadeloop.cwBegin(c[0], c[1], c[2], c[3], c[4], c[5],
+        Port.Cells[] c = cw;
+        int n = Cascadeloop.cwBegin(c[0], c[1], c[2], c[3], c[4], c[5],
             c[6], c[7], cdt, c[8], c[9], c[10], nodes, attrs, text, root);
-        for (nome.StyleSheet sh : sheets) {
+        for (StyleSheet sh : sheets) {
             layerArenas(sh.origin);
-            nome.Cascadeloop.cwSheet(c[0], c[1], c[2], c[3], c[4], c[5], cdt,
+            Cascadeloop.cwSheet(c[0], c[1], c[2], c[3], c[4], c[5], cdt,
                 c[8], c[9], c[10], sh.rules, sh.decls, sh.sels, sh.src, sh.toks,
                 sh.owner, ords.get(sh.origin), sh.applies, nodes, attrs, text,
                 slotOf, reg, cq, sh.tree, sh.origin, sh.ctx, 0, n);
         }
         for (int k = 0; k < inline.size(); k++) {
-            nome.StyleSheet is = inline.get(k);
-            nome.Cascadeloop.cwInline(c[0], c[1], c[2], c[3], c[4], c[5], cdt,
+            StyleSheet is = inline.get(k);
+            Cascadeloop.cwInline(c[0], c[1], c[2], c[3], c[4], c[5], cdt,
                 is.rules, is.decls, is.src, is.toks, is.at, inlineEl.get(k));
         }
-        nome.Cascadeloop.cwCascade(c[0], c[1], c[2], c[3], c[4], c[5], c[7],
+        Cascadeloop.cwCascade(c[0], c[1], c[2], c[3], c[4], c[5], c[7],
             c[6], nodes, style, styleIndex);
     }
 
@@ -1438,7 +1438,7 @@ public final class Document {
     /// than a stylesheet: the candidates carry an index PAST THE END of the
     /// sheet list and this answers from the inline store. One number space, two
     /// kinds of thing, and one place that knows. D569.
-    private nome.StyleSheet sheetAt(int which) {
+    private StyleSheet sheetAt(int which) {
         if (which < sheets.size()) {
             return sheets.get(which);
         }
@@ -1475,16 +1475,16 @@ public final class Document {
     /// `registryFor` drives the FIXPOINT, where it is very much reachable -- a
     /// registry interned into an arena of its own matches nothing there, which is
     /// red.
-    private nome.Port.Cells definedRegistry(nome.Engine e) {
-        nome.Port.Cells reg = e.registryFor(this);
-        nome.Registry.regUnion(reg, text, recordedRegistry());
+    private Port.Cells definedRegistry(Engine e) {
+        Port.Cells reg = e.registryFor(this);
+        Registry.regUnion(reg, text, recordedRegistry());
         return reg;
     }
 
     /// THE RUN THIS DOCUMENT IS BEING EXPANDED BY, or null outside one --
     /// which `ctx.expand` needs, because forcing an element means pushing it
     /// onto the SAME path the fixpoint is walking.
-    nome.Engine.Run run;
+    Engine.Run run;
 
     /// One outstanding thing, in the order it was acquired.
     private static final class Acquisition {
@@ -1501,53 +1501,53 @@ public final class Document {
 
     /// A PSEUDO-ELEMENT'S CASCADE IS ITS OWN ARENA, one per code, built on
     /// demand and kept (D773).
-    private final java.util.Map<Integer, nome.Port.Cells> pstyle =
+    private final java.util.Map<Integer, Port.Cells> pstyle =
         new java.util.HashMap<>();
 
     /// `nome.cascadeloop`'s arenas (HK.6), kept between the element cascade
     /// and the pseudo-elements' passes that read its matches; the Go half
     /// names them; a cascade has filled them when the first is not empty.
-    private final nome.Port.Cells[] cw = {nome.Port.newCells(),
-        nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-        nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-        nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-        nome.Port.newCells()};
+    private final Port.Cells[] cw = {Port.newCells(),
+        Port.newCells(), Port.newCells(), Port.newCells(),
+        Port.newCells(), Port.newCells(), Port.newCells(),
+        Port.newCells(), Port.newCells(), Port.newCells(),
+        Port.newCells()};
     // The link rectangles the text pass found (D956); the Go host has the rest.
-    nome.Port.Cells linkRows = nome.Port.newCells();
+    Port.Cells linkRows = Port.newCells();
     // WHICH PARAGRAPHS' BLOCK SIZE WAS `auto` before the text pass first
     // wrote one; the float bands a pass breaks against are `pjProject`'s.
-    nome.Port.Cells autoBlock;
+    Port.Cells autoBlock;
     /// THE QUERY CONTAINERS THE LAST LAYOUT MEASURED (D1323), `nome.cq`'s
     /// table: what a rule under `@container` is asked against.
-    final nome.Port.Cells cq = nome.Port.newCells();
+    final Port.Cells cq = Port.newCells();
 
     /// Does any sheet hold a rule under `@container` (D1323)?
     boolean containerRules() {
-        for (nome.StyleSheet s : sheets) if (nome.Cq.cqAny(s.applies) == 1) return true;
+        for (StyleSheet s : sheets) if (Cq.cqAny(s.applies) == 1) return true;
         // B24: a `cq*` length also reads the containers' sizes.
-        return nome.Cq.cqUnitsIn(utText) == 1;
+        return Cq.cqUnitsIn(utText) == 1;
     }
 
     /// The containers a projection's fragments measured into `cq`, 1 when the
     /// table moved -- and then the cascade again (D1323; the Go host's
     /// `projectStage` has the loop).
-    int measureContainers(nome.Engine e, nome.Port.Cells frags, nome.Medium m) {
+    int measureContainers(Engine e, Port.Cells frags, Medium m) {
         used();
-        if (nome.Cq.cqMeasure(cq, nodes, boxes, frags, utText, utRows, utSizes, utLens, cfg.rootFontSize,
+        if (Cq.cqMeasure(cq, nodes, boxes, frags, utText, utRows, utSizes, utLens, cfg.rootFontSize,
                 m.inline, m.firstRoom, vp) == 0) return 0;
         cascade(e); disp = null; pgen = null; boxBuilt = false;
         return 1;
     }
 
     /// Where `ctx.resource` fetches, made on first use.
-    private nome.Resources expandRes;
+    private Resources expandRes;
 
     /// WHAT THE DOCUMENT ARRIVED WITH, taken once and then replaced (P7.1
     /// slice 5). Everything the staleness rule does depends on this being the
     /// comment the DOCUMENT carried and not the one the engine just prepended --
     /// and re-reading later would answer with the engine's own registry, which
     /// is the bug this exists to have fixed.
-    private nome.Port.Cells was;
+    private Port.Cells was;
 
     /// Reads the document's own record and, when the engine prepended one,
     /// DETACHES it -- so the document carries exactly one registry comment and
@@ -1568,8 +1568,8 @@ public final class Document {
                     found.append(" and ");
                 }
                 found.append("<!--")
-                     .append(textAt(nome.Annot.commentAt(nodes, c),
-                                    nome.Annot.commentLen(nodes, c)))
+                     .append(textAt(Annot.commentAt(nodes, c),
+                                    Annot.commentLen(nodes, c)))
                      .append("-->");
             }
             throw new IllegalStateException("registry-comments: this document carries "
@@ -1578,18 +1578,18 @@ public final class Document {
                 + " about what the document was expanded under, and nome"
                 + " refuses rather than taking whichever was written first.");
         }
-        was = nome.Port.newCells();
+        was = Port.newCells();
         if (own.isEmpty()) {
             return;
         }
         int c = own.get(0);
-        int at = nome.Annot.commentAt(nodes, c);
-        int span = nome.Annot.commentLen(nodes, c);
-        nome.Annot.readRegistry(was, nome.Port.newCells(), text,
-            nome.Annot.payloadAt(text, at, span),
-            nome.Annot.payloadLen(span));
+        int at = Annot.commentAt(nodes, c);
+        int span = Annot.commentLen(nodes, c);
+        Annot.readRegistry(was, Port.newCells(), text,
+            Annot.payloadAt(text, at, span),
+            Annot.payloadLen(span));
         if (prepended) {
-            nome.Dom.detach(nodes, c);
+            Dom.detach(nodes, c);
         }
     }
 
@@ -1597,9 +1597,9 @@ public final class Document {
     /// is where the engine prepends one and where a document carries its own.
     private java.util.List<Integer> registryComments() {
         java.util.List<Integer> out = new java.util.ArrayList<>();
-        for (int c = nome.Dom.firstChild(nodes, root); c >= 0;
-             c = nome.Dom.nodeAt(nodes, c, nome.Dom.nfNext())) {
-            if (nome.Annot.registryComment(nodes, text, c) == 1) {
+        for (int c = Dom.firstChild(nodes, root); c >= 0;
+             c = Dom.nodeAt(nodes, c, Dom.nfNext())) {
+            if (Annot.registryComment(nodes, text, c) == 1) {
                 out.add(c);
             }
         }
@@ -1609,7 +1609,7 @@ public final class Document {
     /// Whether a node is still in the tree -- which an expansion may change,
     /// because replacing a subtree orphans everything under it.
     boolean isLive(int n) {
-        return nome.Expand.live(nodes, n, root) == 1;
+        return Expand.live(nodes, n, root) == 1;
     }
 
     /// Something from the provider. Null when none is registered.
@@ -1687,35 +1687,35 @@ public final class Document {
     /// The span is where the difference lives.
     String[] recordedState(int el) {
         String[] none = new String[] {"", "0"};
-        int n = nome.Annot.expandedAt(nodes, text, el);
+        int n = Annot.expandedAt(nodes, text, el);
         if (n < 0) {
             return none;
         }
-        int at = nome.Annot.commentAt(nodes, n);
-        int span = nome.Annot.commentLen(nodes, n);
-        if (nome.Annot.hasPayload(span) != 1) {
+        int at = Annot.commentAt(nodes, n);
+        int span = Annot.commentLen(nodes, n);
+        if (Annot.hasPayload(span) != 1) {
             return none;
         }
-        nome.Port.Cells out = nome.Port.newCells();
-        if (nome.Annot.readPayload(out, text,
-                nome.Annot.payloadAt(text, at, span),
-                nome.Annot.payloadLen(span)) != 1) {
+        Port.Cells out = Port.newCells();
+        if (Annot.readPayload(out, text,
+                Annot.payloadAt(text, at, span),
+                Annot.payloadLen(span)) != 1) {
             return none;
         }
         StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < nome.Port.cellsLen(out); i++) {
-            sb.appendCodePoint(nome.Port.cellsAt(out, i));
+        for (int i = 0; i < Port.cellsLen(out); i++) {
+            sb.appendCodePoint(Port.cellsAt(out, i));
         }
         return new String[] { sb.toString(), "1" };
     }
 
     /// Where `ctx.resource` fetches: the config's resolvers over the document's
     /// base, made once.
-    nome.Resources expandResources() {
+    Resources expandResources() {
         if (expandRes != null) {
             return expandRes;
         }
-        nome.Resources res = new nome.Resources(baseURL());
+        Resources res = new Resources(baseURL());
         res.budgetFrom(limitCounters);
         for (int i = 0; i < cfg.resolverScheme.size(); i++) {
             res.resolver(cfg.resolverScheme.get(i), cfg.resolverFn.get(i));
@@ -1728,28 +1728,28 @@ public final class Document {
     /// answer for a document nome produced; SPEC §2.0.1 makes two an error.
     /// Exposed so a caller can check rather than trust.
     public int registryCount() {
-        return nome.Annot.countRegistry(nodes, text, root);
+        return Annot.countRegistry(nodes, text, root);
     }
 
     /// PACKAGE-VISIBLE BECAUSE THE FIXPOINT IS THE ENGINE'S. `xd-next` is given
     /// what the document RECORDS as well as what the engine registers, and the
     /// loop that calls it lives in `Engine` -- which is the same split the Go
     /// half has, where the method is unexported and the package is one.
-    nome.Port.Cells recordedRegistry() {
+    Port.Cells recordedRegistry() {
         if (was != null) {
             return was;
         }
-        nome.Port.Cells was = nome.Port.newCells();
-        nome.Port.Cells tmp = nome.Port.newCells();
-        int rc = nome.Annot.firstRegistry(nodes, text, root);
+        Port.Cells was = Port.newCells();
+        Port.Cells tmp = Port.newCells();
+        int rc = Annot.firstRegistry(nodes, text, root);
         if (rc < 0) {
             return was;
         }
-        int at = nome.Annot.commentAt(nodes, rc);
-        int span = nome.Annot.commentLen(nodes, rc);
-        nome.Annot.readRegistry(was, tmp, text,
-            nome.Annot.payloadAt(text, at, span),
-            nome.Annot.payloadLen(span));
+        int at = Annot.commentAt(nodes, rc);
+        int span = Annot.commentLen(nodes, rc);
+        Annot.readRegistry(was, tmp, text,
+            Annot.payloadAt(text, at, span),
+            Annot.payloadLen(span));
         return was;
     }
 
@@ -1760,7 +1760,7 @@ public final class Document {
     /// division for a medium and D561's for a writing mode: a number typed here
     /// would drift the moment the table was reordered, and a name does not.
     private static int pseudoCode(String name) {
-        return nome.Selectors.pseudoName(utf8(name.trim().toLowerCase(java.util.Locale.ROOT)));
+        return Selectors.pseudoName(utf8(name.trim().toLowerCase(java.util.Locale.ROOT)));
     }
 
     /// The cascade's answer for one of an element's pseudo-elements, cascaded ON
@@ -1772,19 +1772,19 @@ public final class Document {
     /// ON DEMAND, because which pseudo-elements a document has is not a question
     /// anything asks until something asks for one: a pass per code per document
     /// would be five cascades for the documents that use none.
-    private nome.Port.Cells pseudoStyle(nome.Engine e, String pseudo) { return pseudoStyleCode(e,pseudoCode(pseudo)); }
+    private Port.Cells pseudoStyle(Engine e, String pseudo) { return pseudoStyleCode(e,pseudoCode(pseudo)); }
 
-    private nome.Port.Cells pseudoStyleCode(nome.Engine e,int code) {
+    private Port.Cells pseudoStyleCode(Engine e,int code) {
         if (code < 0) {
             return null;
         }
-        nome.Port.Cells kept = pstyle.get(code);
+        Port.Cells kept = pstyle.get(code);
         if (kept != null) {
             return kept;
         }
-        nome.Port.Cells made = nome.Port.newCells();
-        if (nome.Port.cellsLen(cw[0]) > 0) {
-            nome.Cascadeloop.cwPseudo(cw[0], cw[1], cw[2], cw[3], cw[4], cw[5],
+        Port.Cells made = Port.newCells();
+        if (Port.cellsLen(cw[0]) > 0) {
+            Cascadeloop.cwPseudo(cw[0], cw[1], cw[2], cw[3], cw[4], cw[5],
                 cw[7], cw[6], made, code);
         }
         pstyle.put(code, made);
@@ -1798,9 +1798,9 @@ public final class Document {
     /// THE CASCADE AND NOT THE VALUE, which is the difference `pseudoValue`
     /// carries one sentence of CSS further -- so `p { color: red }` contributes
     /// NOTHING here for that `p`'s `::before`. D776.
-    public String pseudoWinner(nome.Engine e, int el, String pseudo,
+    public String pseudoWinner(Engine e, int el, String pseudo,
                                String property) { try (var scope = e.scope()) {
-        nome.Port.Cells st = pseudoStyle(e, pseudo);
+        Port.Cells st = pseudoStyle(e, pseudo);
         if (st == null) {
             return "";
         }
@@ -1808,15 +1808,15 @@ public final class Document {
         if (row == NO_ROW) {
             return "";
         }
-        int r = nome.Computed.svFind(st, nome.Port.newCells(), el, row, 0, 1);
+        int r = Computed.svFind(st, Port.newCells(), el, row, 0, 1);
         if (r < 0) {
             return "";
         }
-        nome.Port.Bytes out = nome.Port.newBytes();
-        nome.Substitute.suDeclText(cdt, cw[3], cw[4],
-            nome.Computed.svAt(st, r, nome.Computed.vfSheet()),
-            nome.Computed.svAt(st, r, nome.Computed.vfDecl()), out);
-        return new String(nome.Port.bytesBlob(out),
+        Port.Bytes out = Port.newBytes();
+        Substitute.suDeclText(cdt, cw[3], cw[4],
+            Computed.svAt(st, r, Computed.vfSheet()),
+            Computed.svAt(st, r, Computed.vfDecl()), out);
+        return new String(Port.bytesBlob(out),
             java.nio.charset.StandardCharsets.UTF_8);
     }}
 
@@ -1835,7 +1835,7 @@ public final class Document {
     /// ELEMENT's own computed value. So the walk is not `cv-specified`'s -- that
     /// one walks `nodes` and would read an ANCESTOR's `::before` where this must
     /// read the element -- it is the pseudo's own row and then a hand-over.
-    public String pseudoValue(nome.Engine e, int el, String pseudo,
+    public String pseudoValue(Engine e, int el, String pseudo,
                               String property) { try (var scope = e.scope()) {
         int row = propRow(property);
         if (row == NO_ROW) {
@@ -1850,11 +1850,11 @@ public final class Document {
         if (pseudoCode(pseudo) < 0) {
             return "";
         }
-        nome.Port.Bytes out = nome.Port.newBytes();
-        nome.Substitute.suPseudoValue(style, styleIndex, nodes, cnames, ctext,
+        Port.Bytes out = Port.newBytes();
+        Substitute.suPseudoValue(style, styleIndex, nodes, cnames, ctext,
             cdt, cw[3], cw[4], pseudoStyle(e, pseudo), pseudoCode(pseudo), el,
             row, out);
-        return new String(nome.Port.bytesBlob(out),
+        return new String(Port.bytesBlob(out),
             java.nio.charset.StandardCharsets.UTF_8);
     }}
 
@@ -1881,72 +1881,72 @@ public final class Document {
     /// `su-fill` (D1106) and extended to every node made since it was last
     /// asked; see the Go host's `used`.
     private void used() {
-        if (nome.Usedtext.utNodeCount(utRows)
-                < nome.Dom.nodeCount(nodes)) {
-            nome.Substitute.suFill(style, styleIndex, nodes, cnames, ctext, cdt,
+        if (Usedtext.utNodeCount(utRows)
+                < Dom.nodeCount(nodes)) {
+            Substitute.suFill(style, styleIndex, nodes, cnames, ctext, cdt,
                 cw[3], cw[4], utb, utRows, utSeen, utShare[0], utShare[1],
                 utShare[2], utShare[3], profiles, utShare[4]);
-            utText = nome.Port.bytesBlob(utb);
+            utText = Port.bytesBlob(utb);
         }
-        if (nome.Unitfaces.ufSettleWanted(utText, utRows, utSizes, nodes, vp) != 1) {
+        if (Unitfaces.ufSettleWanted(utText, utRows, utSizes, nodes, vp) != 1) {
             return;
         }
         // R1: lengths measured against a pending face are measured again.
         while (true) {
-            long before = nome.Port.faceWants();
+            long before = Port.faceWants();
             ufFill();
-            if (nome.Port.faceWants() == before || !refillFaces(before)) break;
+            if (Port.faceWants() == before || !refillFaces(before)) break;
         }
     }
 
     private void ufFill() {
-        nome.Port.Cells fspan = nome.Port.newCells();
+        Port.Cells fspan = Port.newCells();
         byte[] fdesc = faceTable(fspan);
         // D1451: and the rows whose registered lengths carry their writers
         // made one writer's text, which grows the table.
-        nome.Unitfaces.ufViewportSettle(faceBlobs(), fdesc, fspan, utb, utRows,
+        Unitfaces.ufViewportSettle(faceBlobs(), fdesc, fspan, utb, utRows,
             nodes, utSizes, utLens, utShare[1], cfg.rootFontSize,
             cfg.viewportWidth, cfg.viewportHeight, vp);
-        if (nome.Port.bytesLen(utb) != utText.length) utText = nome.Port.bytesBlob(utb);
+        if (Port.bytesLen(utb) != utText.length) utText = Port.bytesBlob(utb);
     }
 
     /** B25: the medium a projection uses -- the root's writing mode unless
      * the embedder named one ({@code pj-page-medium}); see the Go host. */
-    nome.Medium pageMedium(nome.Medium m) {
-        nome.Port.Cells used = nome.Port.newCells();
-        nome.Projloop.pjPageMedium(wmTable(), nodes, m.inline, m.firstRoom,
+    Medium pageMedium(Medium m) {
+        Port.Cells used = Port.newCells();
+        Projloop.pjPageMedium(wmTable(), nodes, m.inline, m.firstRoom,
             m.nextRoom, m.mode, m.dir, used);
-        return new nome.Medium(nome.Port.cellsAt(used, 0), nome.Port.cellsAt(used, 1),
-            nome.Port.cellsAt(used, 2), nome.Port.cellsAt(used, 3), nome.Port.cellsAt(used, 4));
+        return new Medium(Port.cellsAt(used, 0), Port.cellsAt(used, 1),
+            Port.cellsAt(used, 2), Port.cellsAt(used, 3), Port.cellsAt(used, 4));
     }
 
     /** Kin's viewport guess for a projection onto {@code m} (D1225, D1226). */
-    void viewportGuess(nome.Medium m) {
-        nome.Projloop.pjViewportGuess(cw[8], cdt, cw[3], cw[4], m.inline,
+    void viewportGuess(Medium m) {
+        Projloop.pjViewportGuess(cw[8], cdt, cw[3], cw[4], m.inline,
             m.firstRoom, m.nextRoom, m.mode, m.dir, cfg.rootFontSize, vp);
     }
 
     /// `value` for a property already looked up: `su-text` (D1106).
     private String valueRow(int el, int row) {
-        nome.Port.Bytes out = nome.Port.newBytes();
+        Port.Bytes out = Port.newBytes();
         byte[] text;
-        if (nome.Substitute.suValueMarked(style, styleIndex, nodes, cnames, ctext, cdt,
+        if (Substitute.suValueMarked(style, styleIndex, nodes, cnames, ctext, cdt,
                 cw[3], cw[4], el, row, out) == 0) {
-            text = nome.Port.bytesBlob(out);
+            text = Port.bytesBlob(out);
         } else {
             // D1451: a registered length made absolute at its writer, against
             // the used lengths; the text before the suffix should that fail.
-            byte[] marked = nome.Port.bytesBlob(out);
+            byte[] marked = Port.bytesBlob(out);
             int plain = 0;
             while (plain < marked.length && marked[plain] != (byte) 255) plain++;
             used();
-            nome.Port.Cells fspan = nome.Port.newCells();
+            Port.Cells fspan = Port.newCells();
             byte[] fdesc = faceTable(fspan);
-            nome.Port.Bytes res = nome.Port.newBytes();
-            if (nome.Unitfaces.ufValueText(faceBlobs(), fdesc, fspan, utText, utRows,
+            Port.Bytes res = Port.newBytes();
+            if (Unitfaces.ufValueText(faceBlobs(), fdesc, fspan, utText, utRows,
                     nodes, utSizes, utLens, vp, cfg.rootFontSize, cfg.viewportWidth,
                     cfg.viewportHeight, el, marked, res) == 1) {
-                text = nome.Port.bytesBlob(res);
+                text = Port.bytesBlob(res);
             } else {
                 text = java.util.Arrays.copyOf(marked, plain);
             }
@@ -1961,13 +1961,13 @@ public final class Document {
         byte[] nb = property.getBytes(
             java.nio.charset.StandardCharsets.UTF_8);
         if (property.startsWith("--")) {
-            int i = nome.Custom.cnFind(cnames, ctext, nb, 0, nb.length);
+            int i = Custom.cnFind(cnames, ctext, nb, 0, nb.length);
             if (i < 0) {
                 return NO_ROW;
             }
-            return nome.Custom.cpKey(i);
+            return Custom.cpKey(i);
         }
-        int r = nome.Propname.propertyRow(nb, 0, nb.length);
+        int r = Propname.propertyRow(nb, 0, nb.length);
         if (r >= 0) {
             return r;
         }
@@ -1986,22 +1986,22 @@ public final class Document {
     // ------------------------------------------------------------------
 
     /// The document as SPEC §9.1's bundle.
-    public String marshal() {
+    String marshal() {
         // A bundle is self-contained (SPEC 9.1): pending faces travel filled.
         fillFaces();
         StringBuilder sb = new StringBuilder();
         // THE ROWS ARE BUILT BEFORE THE HEADER, because the header states how
         // many sections follow and the images are not countable until they have
         // been deduplicated.
-        java.util.List<nome.Image> imgs = new java.util.ArrayList<>();
-        nome.Port.Cells imgAt = imageRows(imgs);
+        java.util.List<Image> imgs = new java.util.ArrayList<>();
+        Port.Cells imgAt = imageRows(imgs);
         int sections = 4 + 5 * (sheets.size() + inline.size())
                        + 2 * faces.size() + 2 * imgs.size() + 1;
-        nome.Bundle.bnBegin(sb, sections);
-        nome.Bundle.bnSection(sb, nome.Bundle.scNodes(), nodes);
-        nome.Bundle.bnSection(sb, nome.Bundle.scAttrs(), attrs);
-        nome.Bundle.bnSection(sb, nome.Bundle.scText(), text);
-        nome.Bundle.bnSection(sb, nome.Bundle.scStyle(), style);
+        Bundle.bnBegin(sb, sections);
+        Bundle.bnSection(sb, Bundle.scNodes(), nodes);
+        Bundle.bnSection(sb, Bundle.scAttrs(), attrs);
+        Bundle.bnSection(sb, Bundle.scText(), text);
+        Bundle.bnSection(sb, Bundle.scStyle(), style);
         // EACH SHEET'S SECTIONS TOGETHER AND IN THIS ORDER, because they are
         // told apart by order and nothing else -- and THE INLINE SHEETS AFTER
         // THEM, in the order `sheetAt` reads them, so that a style row's
@@ -2009,45 +2009,45 @@ public final class Document {
         // attribute is not a stylesheet, but the bundle is not the API: it is a
         // self-contained value, and a `which` that indexes nothing is a bundle
         // a reader cannot resolve. D576.
-        java.util.List<nome.StyleSheet> all = new java.util.ArrayList<>();
+        java.util.List<StyleSheet> all = new java.util.ArrayList<>();
         all.addAll(sheets);
         all.addAll(inline);
-        for (nome.StyleSheet s : all) {
-            nome.Port.Cells src = nome.Port.newCells();
+        for (StyleSheet s : all) {
+            Port.Cells src = Port.newCells();
             for (int i = 0; i < s.src.length; i++) {
-                nome.Port.cellsPush(src, s.src[i] & 0xff);
+                Port.cellsPush(src, s.src[i] & 0xff);
             }
-            nome.Bundle.bnSection(sb, nome.Bundle.scSource(), src);
-            nome.Bundle.bnSection(sb, nome.Bundle.scToks(), s.toks);
-            nome.Bundle.bnSection(sb, nome.Bundle.scRules(), s.rules);
-            nome.Bundle.bnSection(sb, nome.Bundle.scDecls(), s.decls);
-            nome.Bundle.bnSection(sb, nome.Bundle.scSels(), s.sels);
+            Bundle.bnSection(sb, Bundle.scSource(), src);
+            Bundle.bnSection(sb, Bundle.scToks(), s.toks);
+            Bundle.bnSection(sb, Bundle.scRules(), s.rules);
+            Bundle.bnSection(sb, Bundle.scDecls(), s.decls);
+            Bundle.bnSection(sb, Bundle.scSels(), s.sels);
         }
         // AND EACH FACE'S TWO, together and in order for the same reason. What
         // the RULE said travels beside the bytes because neither half is in the
         // other: a font names itself in `name` and a page may declare it under
         // any family it likes.
-        for (nome.Face f : faces) {
-            nome.Bundle.bnSection(sb, nome.Bundle.scFace(), faceHead(f));
-            nome.Port.Cells fb = nome.Port.newCells();
+        for (Face f : faces) {
+            Bundle.bnSection(sb, Bundle.scFace(), faceHead(f));
+            Port.Cells fb = Port.newCells();
             for (int i = 0; i < f.sfnt.length; i++) {
-                nome.Port.cellsPush(fb, f.sfnt[i] & 0xff);
+                Port.cellsPush(fb, f.sfnt[i] & 0xff);
             }
-            nome.Bundle.bnSection(sb, nome.Bundle.scFont(), fb);
+            Bundle.bnSection(sb, Bundle.scFont(), fb);
         }
         // THE IMAGES ONCE EACH AND THE PLACES POINTING AT THEM, because SPEC
         // §5.3 rule 7 makes two elements at one URL ONE image -- a bundle that
         // inlined an image per place would quietly undo the rule the resolve
         // phase exists to keep.
-        for (nome.Image im : imgs) {
-            nome.Bundle.bnSection(sb, nome.Bundle.scImage(), imageHead(im));
-            nome.Port.Cells ib = nome.Port.newCells();
+        for (Image im : imgs) {
+            Bundle.bnSection(sb, Bundle.scImage(), imageHead(im));
+            Port.Cells ib = Port.newCells();
             for (int i = 0; i < im.bytes.length; i++) {
-                nome.Port.cellsPush(ib, im.bytes[i] & 0xff);
+                Port.cellsPush(ib, im.bytes[i] & 0xff);
             }
-            nome.Bundle.bnSection(sb, nome.Bundle.scImagebytes(), ib);
+            Bundle.bnSection(sb, Bundle.scImagebytes(), ib);
         }
-        nome.Bundle.bnSection(sb, nome.Bundle.scImageat(), imgAt);
+        Bundle.bnSection(sb, Bundle.scImageat(), imgAt);
         return sb.toString();
     }
 
@@ -2058,14 +2058,14 @@ public final class Document {
     /// DISTINCT BY IDENTITY AND NOT BY URL, because identity is what rule 7
     /// actually made equal -- two places share an image or they do not, and the
     /// URL that produced it is not kept on the image to be compared.
-    private nome.Port.Cells imageRows(java.util.List<nome.Image> imgs) {
-        java.util.Map<nome.Image, Integer> idx =
+    private Port.Cells imageRows(java.util.List<Image> imgs) {
+        java.util.Map<Image, Integer> idx =
             new java.util.IdentityHashMap<>();
-        nome.Port.Cells at = nome.Port.newCells();
+        Port.Cells at = Port.newCells();
         java.util.List<Integer> els = new java.util.ArrayList<>(images.keySet());
         java.util.Collections.sort(els);
         for (int el : els) {
-            nome.Image im = images.get(el);
+            Image im = images.get(el);
             int ix = -1;
             if (im != null) {
                 Integer seen = idx.get(im);
@@ -2076,13 +2076,13 @@ public final class Document {
                 }
                 ix = seen;
             }
-            nome.Port.cellsPush(at, 0);
-            nome.Port.cellsPush(at, el);
-            nome.Port.cellsPush(at, 0);
-            nome.Port.cellsPush(at, 0);
-            nome.Port.cellsPush(at, ix);
+            Port.cellsPush(at, 0);
+            Port.cellsPush(at, el);
+            Port.cellsPush(at, 0);
+            Port.cellsPush(at, 0);
+            Port.cellsPush(at, ix);
             Integer dens = imgDensity.get(el);
-            nome.Port.cellsPush(at, dens == null ? 0 : dens);
+            Port.cellsPush(at, dens == null ? 0 : dens);
         }
         // AND THE VALUE ROWS ARE SORTED BY (element, property, index,
         // pseudo-element), which the Go half does and this did not until
@@ -2106,11 +2106,11 @@ public final class Document {
             return 0;
         });
         for (String ckey : ckeys) {
-            java.util.Map.Entry<String, nome.Image> en =
+            java.util.Map.Entry<String, Image> en =
                 new java.util.AbstractMap.SimpleEntry<>(ckey,
                     cssImages.get(ckey));
             String[] k = en.getKey().split(":");
-            nome.Image im = en.getValue();
+            Image im = en.getValue();
             int ix = -1;
             if (im != null) {
                 Integer seen = idx.get(im);
@@ -2126,87 +2126,87 @@ public final class Document {
             // is where the fourth number travels, so a bundle carries an image
             // a `::before` named without the section growing a column.
             int pseudo = Integer.parseInt(k[3]);
-            nome.Port.cellsPush(at, pseudo == 0 ? 1 : 2 + pseudo);
-            nome.Port.cellsPush(at, Integer.parseInt(k[0]));
-            nome.Port.cellsPush(at, Integer.parseInt(k[1]));
-            nome.Port.cellsPush(at, Integer.parseInt(k[2]));
-            nome.Port.cellsPush(at, ix);
+            Port.cellsPush(at, pseudo == 0 ? 1 : 2 + pseudo);
+            Port.cellsPush(at, Integer.parseInt(k[0]));
+            Port.cellsPush(at, Integer.parseInt(k[1]));
+            Port.cellsPush(at, Integer.parseInt(k[2]));
+            Port.cellsPush(at, ix);
             Integer dens = cssDensity.get(en.getKey());
-            nome.Port.cellsPush(at, dens == null ? 0 : dens);
+            Port.cellsPush(at, dens == null ? 0 : dens);
         }
         return at;
     }
 
     /// A face's family and container as one arena: each string a length and
     /// then its bytes, so the section describes itself.
-    private static nome.Port.Cells faceHead(nome.Face f) {
-        nome.Port.Cells c = nome.Port.newCells();
+    private static Port.Cells faceHead(Face f) {
+        Port.Cells c = Port.newCells();
         for (String s : new String[] {f.family, f.kind}) {
             byte[] b = s.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-            nome.Port.cellsPush(c, b.length);
+            Port.cellsPush(c, b.length);
             for (int i = 0; i < b.length; i++) {
-                nome.Port.cellsPush(c, b[i] & 0xff);
+                Port.cellsPush(c, b[i] & 0xff);
             }
         }
-        nome.Port.cellsPush(c, f.unitsPerEm);
+        Port.cellsPush(c, f.unitsPerEm);
         // AND ITS DESCRIPTORS AFTER (D898), last so an older bundle still reads.
         byte[] db = f.descr.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        nome.Port.cellsPush(c, db.length);
+        Port.cellsPush(c, db.length);
         for (int i = 0; i < db.length; i++) {
-            nome.Port.cellsPush(c, db[i] & 0xff);
+            Port.cellsPush(c, db[i] & 0xff);
         }
         return c;
     }
 
-    private static nome.Face faceFromHead(nome.Port.Cells c) {
+    private static Face faceFromHead(Port.Cells c) {
         String[] out = new String[2];
         int at = 0;
         for (int k = 0; k < 2; k++) {
-            if (at >= nome.Port.cellsLen(c)) {
+            if (at >= Port.cellsLen(c)) {
                 return null;
             }
-            int n = nome.Port.cellsAt(c, at);
+            int n = Port.cellsAt(c, at);
             at++;
-            if (n < 0 || at + n > nome.Port.cellsLen(c)) {
+            if (n < 0 || at + n > Port.cellsLen(c)) {
                 return null;
             }
             byte[] b = new byte[n];
             for (int i = 0; i < n; i++) {
-                b[i] = (byte) nome.Port.cellsAt(c, at + i);
+                b[i] = (byte) Port.cellsAt(c, at + i);
             }
             at += n;
             out[k] = new String(b, java.nio.charset.StandardCharsets.UTF_8);
         }
-        if (at >= nome.Port.cellsLen(c)) {
+        if (at >= Port.cellsLen(c)) {
             return null;
         }
-        nome.Face f = new nome.Face();
+        Face f = new Face();
         f.family = out[0];
         f.kind = out[1];
-        f.unitsPerEm = nome.Port.cellsAt(c, at);
+        f.unitsPerEm = Port.cellsAt(c, at);
         f.descr = out[0];
         at++;
-        if (at < nome.Port.cellsLen(c)) {
-            int n = nome.Port.cellsAt(c, at);
+        if (at < Port.cellsLen(c)) {
+            int n = Port.cellsAt(c, at);
             at++;
-            if (n < 0 || at + n > nome.Port.cellsLen(c)) {
+            if (n < 0 || at + n > Port.cellsLen(c)) {
                 return null;
             }
             byte[] b = new byte[n];
             for (int i = 0; i < n; i++) {
-                b[i] = (byte) nome.Port.cellsAt(c, at + i);
+                b[i] = (byte) Port.cellsAt(c, at + i);
             }
             f.descr = new String(b, java.nio.charset.StandardCharsets.UTF_8);
         }
         return f;
     }
 
-    private static nome.Port.Cells imageHead(nome.Image im) {
-        nome.Port.Cells c=nome.Port.newCells(); nome.Resolveplan.rpImageHead(im.info,utf8(im.kind),c); return c;
+    private static Port.Cells imageHead(Image im) {
+        Port.Cells c=Port.newCells(); Resolveplan.rpImageHead(im.info,utf8(im.kind),c); return c;
     }
-    private static nome.Image imageFromHead(nome.Port.Cells c) {
-        nome.Port.Cells info=nome.Port.newCells(); nome.Port.Bytes kind=nome.Port.newBytes();
-        if (nome.Resolveplan.rpImageUnhead(c,info,kind)==0) return null;
+    private static Image imageFromHead(Port.Cells c) {
+        Port.Cells info=Port.newCells(); Port.Bytes kind=Port.newBytes();
+        if (Resolveplan.rpImageUnhead(c,info,kind)==0) return null;
         return bindImage(info,kind);
     }
 
@@ -2220,68 +2220,68 @@ public final class Document {
     /// NULL AND NOT AN EXCEPTION, because a bundle that is not one is an
     /// ANSWER: the Go half returns an error value for the same reason, and a
     /// caller that wants to know asks.
-    public static Document unmarshal(String text) {
-        nome.Port.Cells in = nome.Port.newCells();
+    static Document unmarshal(String text) {
+        Port.Cells in = Port.newCells();
         for (String f : text.trim().split("\\s+")) {
             if (f.isEmpty()) {
                 continue;
             }
             try {
-                nome.Port.cellsPush(in, Integer.parseInt(f));
+                Port.cellsPush(in, Integer.parseInt(f));
             } catch (NumberFormatException e) {
                 return null;
             }
         }
-        if (nome.Bundle.bnOk(in) != 1) {
+        if (Bundle.bnOk(in) != 1) {
             return null;
         }
-        Document d = new Document(nome.Port.newCells(), nome.Port.newCells(),
-            nome.Port.newCells(), nome.Port.newCells(), 0, false,
-            nome.Engine.newConfig());
-        nome.Bundle.bnLoad(d.nodes, in, nome.Bundle.scNodes(), 0);
-        nome.Bundle.bnLoad(d.attrs, in, nome.Bundle.scAttrs(), 0);
-        nome.Bundle.bnLoad(d.text, in, nome.Bundle.scText(), 0);
-        nome.Bundle.bnLoad(d.style, in, nome.Bundle.scStyle(), 0);
-        nome.Computed.svIndex(d.style, d.styleIndex);
-        for (int n = 0; n < nome.Bundle.bnCount(in, nome.Bundle.scSource());
+        Document d = new Document(Port.newCells(), Port.newCells(),
+            Port.newCells(), Port.newCells(), 0, false,
+            Engine.newConfig());
+        Bundle.bnLoad(d.nodes, in, Bundle.scNodes(), 0);
+        Bundle.bnLoad(d.attrs, in, Bundle.scAttrs(), 0);
+        Bundle.bnLoad(d.text, in, Bundle.scText(), 0);
+        Bundle.bnLoad(d.style, in, Bundle.scStyle(), 0);
+        Computed.svIndex(d.style, d.styleIndex);
+        for (int n = 0; n < Bundle.bnCount(in, Bundle.scSource());
              n++) {
-            nome.Port.Cells src = nome.Port.newCells();
-            nome.Bundle.bnLoad(src, in, nome.Bundle.scSource(), n);
-            byte[] bytes = new byte[nome.Port.cellsLen(src)];
+            Port.Cells src = Port.newCells();
+            Bundle.bnLoad(src, in, Bundle.scSource(), n);
+            byte[] bytes = new byte[Port.cellsLen(src)];
             for (int i = 0; i < bytes.length; i++) {
-                bytes[i] = (byte) nome.Port.cellsAt(src, i);
+                bytes[i] = (byte) Port.cellsAt(src, i);
             }
-            nome.StyleSheet s = new nome.StyleSheet(bytes, 0, 0, false);
-            nome.Bundle.bnLoad(s.toks, in, nome.Bundle.scToks(), n);
-            nome.Bundle.bnLoad(s.rules, in, nome.Bundle.scRules(), n);
-            nome.Bundle.bnLoad(s.decls, in, nome.Bundle.scDecls(), n);
-            nome.Bundle.bnLoad(s.sels, in, nome.Bundle.scSels(), n);
+            StyleSheet s = new StyleSheet(bytes, 0, 0, false);
+            Bundle.bnLoad(s.toks, in, Bundle.scToks(), n);
+            Bundle.bnLoad(s.rules, in, Bundle.scRules(), n);
+            Bundle.bnLoad(s.decls, in, Bundle.scDecls(), n);
+            Bundle.bnLoad(s.sels, in, Bundle.scSels(), n);
             d.sheets.add(s);
         }
         // AND EVERY DECLARATION'S TEXT, which `nome.substitute` reads for a
         // computed value: a bundle is not cascaded again (D1106).
-        nome.Cascadeloop.cwTextsBegin(d.cdt, d.cw[3], d.cw[4]);
-        for (nome.StyleSheet s : d.sheets) {
-            nome.Cascadeloop.cwSheetTexts(d.cdt, d.cw[3], d.cw[4], s.decls,
+        Cascadeloop.cwTextsBegin(d.cdt, d.cw[3], d.cw[4]);
+        for (StyleSheet s : d.sheets) {
+            Cascadeloop.cwSheetTexts(d.cdt, d.cw[3], d.cw[4], s.decls,
                 s.src, s.toks);
         }
         // THE FACES ARE RESTORED RATHER THAN RE-DERIVED, which is SPEC §5's
         // line read the other way: re-deriving one would mean FETCHING its
         // `src` again, and the whole point of carrying the bytes is that the
         // machine reading the bundle may not be able to.
-        for (int n = 0; n < nome.Bundle.bnCount(in, nome.Bundle.scFace());
+        for (int n = 0; n < Bundle.bnCount(in, Bundle.scFace());
              n++) {
-            nome.Port.Cells head = nome.Port.newCells();
-            nome.Bundle.bnLoad(head, in, nome.Bundle.scFace(), n);
-            nome.Face f = faceFromHead(head);
+            Port.Cells head = Port.newCells();
+            Bundle.bnLoad(head, in, Bundle.scFace(), n);
+            Face f = faceFromHead(head);
             if (f == null) {
                 return null;
             }
-            nome.Port.Cells fb = nome.Port.newCells();
-            nome.Bundle.bnLoad(fb, in, nome.Bundle.scFont(), n);
-            f.sfnt = new byte[nome.Port.cellsLen(fb)];
+            Port.Cells fb = Port.newCells();
+            Bundle.bnLoad(fb, in, Bundle.scFont(), n);
+            f.sfnt = new byte[Port.cellsLen(fb)];
             for (int i = 0; i < f.sfnt.length; i++) {
-                f.sfnt[i] = (byte) nome.Port.cellsAt(fb, i);
+                f.sfnt[i] = (byte) Port.cellsAt(fb, i);
             }
             d.faces.add(f);
         }
@@ -2289,36 +2289,36 @@ public final class Document {
         // image before the round trip points at ONE image after it, which is
         // SPEC §5.3 rule 7 surviving the bundle rather than being re-derived by
         // a second fetch a self-contained document cannot make.
-        java.util.List<nome.Image> imgs = new java.util.ArrayList<>();
-        for (int n = 0; n < nome.Bundle.bnCount(in, nome.Bundle.scImage());
+        java.util.List<Image> imgs = new java.util.ArrayList<>();
+        for (int n = 0; n < Bundle.bnCount(in, Bundle.scImage());
              n++) {
-            nome.Port.Cells head = nome.Port.newCells();
-            nome.Bundle.bnLoad(head, in, nome.Bundle.scImage(), n);
-            nome.Image im = imageFromHead(head);
+            Port.Cells head = Port.newCells();
+            Bundle.bnLoad(head, in, Bundle.scImage(), n);
+            Image im = imageFromHead(head);
             if (im == null) {
                 return null;
             }
-            nome.Port.Cells ib = nome.Port.newCells();
-            nome.Bundle.bnLoad(ib, in, nome.Bundle.scImagebytes(), n);
-            im.bytes = new byte[nome.Port.cellsLen(ib)];
+            Port.Cells ib = Port.newCells();
+            Bundle.bnLoad(ib, in, Bundle.scImagebytes(), n);
+            im.bytes = new byte[Port.cellsLen(ib)];
             for (int i = 0; i < im.bytes.length; i++) {
-                im.bytes[i] = (byte) nome.Port.cellsAt(ib, i);
+                im.bytes[i] = (byte) Port.cellsAt(ib, i);
             }
             imgs.add(im);
         }
-        nome.Port.Cells at = nome.Port.newCells();
-        nome.Bundle.bnLoad(at, in, nome.Bundle.scImageat(), 0);
-        if (nome.Port.cellsLen(at) % 6 != 0) {
+        Port.Cells at = Port.newCells();
+        Bundle.bnLoad(at, in, Bundle.scImageat(), 0);
+        if (Port.cellsLen(at) % 6 != 0) {
             return null;
         }
-        for (int i = 0; i < nome.Port.cellsLen(at); i += 6) {
-            int which = nome.Port.cellsAt(at, i);
-            int el = nome.Port.cellsAt(at, i + 1);
-            int prop = nome.Port.cellsAt(at, i + 2);
-            int n = nome.Port.cellsAt(at, i + 3);
-            int ix = nome.Port.cellsAt(at, i + 4);
-            int dens = nome.Port.cellsAt(at, i + 5);
-            nome.Image im = null;
+        for (int i = 0; i < Port.cellsLen(at); i += 6) {
+            int which = Port.cellsAt(at, i);
+            int el = Port.cellsAt(at, i + 1);
+            int prop = Port.cellsAt(at, i + 2);
+            int n = Port.cellsAt(at, i + 3);
+            int ix = Port.cellsAt(at, i + 4);
+            int dens = Port.cellsAt(at, i + 5);
+            Image im = null;
             if (ix >= 0) {
                 if (ix >= imgs.size()) {
                     return null;
@@ -2359,9 +2359,9 @@ public final class Document {
      * writes was invisible to every embedder in every host until an arm asked.
      */
     public int expanded(int el) {
-        int a = nome.Annot.expandedAt(nodes, text, el);
+        int a = Annot.expandedAt(nodes, text, el);
         if (a < 0) return 0;
-        if (nome.Annot.hasPayload(nome.Annot.commentLen(nodes, a)) == 0) return 1;
+        if (Annot.hasPayload(Annot.commentLen(nodes, a)) == 0) return 1;
         return 2;
     }
 
@@ -2371,12 +2371,12 @@ public final class Document {
      * `expanded` tells those apart.
      */
     public String expandedState(int el) {
-        int a = nome.Annot.expandedAt(nodes, text, el);
+        int a = Annot.expandedAt(nodes, text, el);
         if (a < 0) return "";
-        int at = nome.Annot.commentAt(nodes, a);
-        int span = nome.Annot.commentLen(nodes, a);
-        return textAt(nome.Annot.payloadAt(text, at, span),
-                      nome.Annot.payloadLen(span));
+        int at = Annot.commentAt(nodes, a);
+        int span = Annot.commentLen(nodes, a);
+        return textAt(Annot.payloadAt(text, at, span),
+                      Annot.payloadLen(span));
     }
 
     /**
@@ -2406,9 +2406,9 @@ public final class Document {
     }
 
     public String registryComment() {
-        int rc = nome.Annot.firstRegistry(nodes, text, root);
+        int rc = Annot.firstRegistry(nodes, text, root);
         if (rc < 0) return "";
-        return textAt(nome.Annot.commentAt(nodes, rc),
-                      nome.Annot.commentLen(nodes, rc));
+        return textAt(Annot.commentAt(nodes, rc),
+                      Annot.commentLen(nodes, rc));
     }
 }

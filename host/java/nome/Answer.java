@@ -1,4 +1,4 @@
-package nome;
+package com._3sln.nome;
 
 /// What an expander gives back -- SPEC §2.0's three parts. Any may be empty.
 ///

@@ -121,11 +121,11 @@
    {'deftest deftest
     'assert-eq (kl/call {:go "port.AssertEq(t, {0}, {1}, {2})"
                          :rust "crate::port::assert_eq({0}, {1}, {2})"
-                         :csharp "nome.Port.AssertEq({0}, {1}, {2})"}
+                         :csharp "Port.AssertEq({0}, {1}, {2})"}
                         {:tag nl/I32})
     'assert-true (kl/call {:go "port.AssertTrue(t, {0}, {1})"
                            :rust "crate::port::assert_true({0}, {1})"
-                           :csharp "nome.Port.AssertTrue({0}, {1})"}
+                           :csharp "Port.AssertTrue({0}, {1})"}
                           {:tag nl/I32})
     ;; A LAW OVER A SWEEP NAMES WHICH ROW FAILED, and the three numbers are
     ;; INDICES rather than values. That is not a preference: `strut`'s sweep
@@ -141,7 +141,7 @@
     ;; that wants a corpus rather than a law.
     'assert-eq-at (kl/call {:go "port.AssertEqAt(t, {0}, {1}, {2}, {3}, {4}, {5})"
                             :rust "crate::port::assert_eq_at({0}, {1}, {2}, {3}, {4}, {5})"
-                            :csharp "nome.Port.AssertEqAt({0}, {1}, {2}, {3}, {4}, {5})"}
+                            :csharp "Port.AssertEqAt({0}, {1}, {2}, {3}, {4}, {5})"}
                            {:tag nl/I32})
     ;; AND THE `Bool` HALF OF IT, for the same reason `assert-that` exists
     ;; beside `assert-eq`. A law inside a loop that asserts a COMPARISON --
@@ -151,7 +151,7 @@
     ;; `expected operand, found 'if'`. The form takes the `Bool` instead.
     'assert-that-at (kl/call {:go "port.AssertThatAt(t, {0}, {1}, {2}, {3}, {4})"
                               :rust "crate::port::assert_that_at({0}, {1}, {2}, {3}, {4})"
-                              :csharp "nome.Port.AssertThatAt({0}, {1}, {2}, {3}, {4})"}
+                              :csharp "Port.AssertThatAt({0}, {1}, {2}, {3}, {4})"}
                              {:tag nl/I32})
     ;; A SECOND SHAPE, AND IT IS A DIFFERENT TYPE AND NOT A CONVENIENCE.
     ;; `assert-true` asks about a kin PREDICATE, every one of which answers 0
@@ -162,7 +162,7 @@
     ;; at the boundary is a thing every law would have to write.
     'assert-that (kl/call {:go "port.AssertThat(t, {0}, {1})"
                            :rust "crate::port::assert_that({0}, {1})"
-                           :csharp "nome.Port.AssertThat({0}, {1})"}
+                           :csharp "Port.AssertThat({0}, {1})"}
                           {:tag nl/I32})
     ;; A STRING LITERAL AS A `Cells` OF CODE POINTS, which is what a law
     ;; feeding text to a kin function needs: `wm-mode-of` takes an arena and
@@ -182,7 +182,7 @@
     ;; and is why this may be nested in a call and not bound to a `let`.
     'text-cells (kl/call {:go "port.TextCells({0})"
                           :rust "(&mut crate::port::text_cells({0}))"
-                          :csharp "nome.Port.TextCells({0})"}
+                          :csharp "Port.TextCells({0})"}
                          {:tag nl/Cells})
     ;; AND THE SAME STRING AS BYTES, which is the other thing a law may need
     ;; and is not interchangeable with the one above. An arena of code points
@@ -200,7 +200,7 @@
     ;; not bound to a `let`.
     'text-blob (kl/call {:go "port.TextBlob({0})"
                          :rust "(&crate::port::text_blob({0})[..])"
-                         :csharp "nome.Port.TextBlob({0})"}
+                         :csharp "Port.TextBlob({0})"}
                         {:tag nl/Blob})
     ;; A BREACH IS AN ANSWER AND A LAW HAS TO BE ABLE TO ASK FOR ONE. SPEC
     ;; §5.5 requires a limit to be a NAMED ERROR rather than a silent stop, so
@@ -221,11 +221,11 @@
     ;; and therefore HAS an answer.
     'assert-throws (kl/call {:go "port.AssertThrows(t, {1}, func() { _ = {0} })"
                              :rust "crate::port::assert_throws({1}, || { {0}; })"
-                             :csharp "nome.Port.AssertThrows({1}, () => { _ = {0}; })"}
+                             :csharp "Port.AssertThrows({1}, () => { _ = {0}; })"}
                             {:tag nl/I32})
     'assert-no-throw (kl/call {:go "port.AssertNoThrow(t, {1}, func() { _ = {0} })"
                                :rust "crate::port::assert_no_throw({1}, || { {0}; })"
-                               :csharp "nome.Port.AssertNoThrow({1}, () => { _ = {0}; })"}
+                               :csharp "Port.AssertNoThrow({1}, () => { _ = {0}; })"}
                               {:tag nl/I32})
     ;; AND THE WAY BACK FROM AN ARENA TO A BLOB, which is D634's blocker and
     ;; the same shape as `text-blob`'s: a module that owns a name blob reads it
@@ -238,7 +238,7 @@
     ;; call.
     'cells-blob (kl/call {:go "port.CellsBlob({0})"
                           :rust "(&crate::port::cells_blob({0})[..])"
-                          :csharp "nome.Port.CellsBlob({0})"}
+                          :csharp "Port.CellsBlob({0})"}
                          {:tag nl/Blob})
     ;; A SCRATCH ARENA, AND IT IS TEST-ONLY BY DESIGN RATHER THAN BY OMISSION.
     ;; `nome.port` has sixteen forms and no allocator: every arena the engine
@@ -261,7 +261,7 @@
                        {:tag nl/Blobs :arity 0})
     'new-cells (kl/call {:go "port.NewCells()"
                          :rust "(&mut crate::port::Cells::new())"
-                         :csharp "nome.Port.NewCells()"}
+                         :csharp "Port.NewCells()"}
                         {:tag nl/Cells :arity 0})
     ;; AND A SINK, for the same reason and with the same restriction.
     ;; `nome.bundle` WRITES through one -- SPEC §5 says kin may not allocate,
@@ -274,7 +274,7 @@
     ;; bound by `let` where `text-blob` may only be nested.
     'new-sink (kl/call {:go "port.NewSink()"
                         :rust "(&mut crate::port::new_sink())"
-                        :csharp "nome.Port.NewSink()"}
+                        :csharp "Port.NewSink()"}
                        {:tag nl/Sink :arity 0})
     ;; AND THE WAY BACK. A bundle is written as text and READ as an arena, so
     ;; a law that round trips one needs the seam the harness used to own --
@@ -285,7 +285,7 @@
     ;; about the FORMAT and not about the arm count.
     'sink-cells (kl/call {:go "port.SinkCells({0})"
                           :rust "(&mut crate::port::sink_cells({0}))"
-                          :csharp "nome.Port.SinkCells({0})"}
+                          :csharp "Port.SinkCells({0})"}
                          {:tag nl/Cells})}
    ;; A STRING LITERAL IS A `Str`, which is what lets a law carry its own
    ;; name. `kin/literal` already renders one -- `pr-str`, whose escapes are

@@ -5,7 +5,7 @@
 // supplies none is an embedder whose components ask for nothing, which is not an
 // error.
 
-namespace nome;
+namespace Nome;
 
 public interface Provider {
     // Something opaque, by key. Null is a fair answer.

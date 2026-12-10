@@ -1,4 +1,4 @@
-package nome;
+package com._3sln.nome;
 
 /**
  * A front end (D1467): a document's bytes, in the format it reads, into a
@@ -22,7 +22,7 @@ final class Compilers {
     private Compilers() {}
     static Compiler xhtml() {
         try {
-            return (Compiler) Class.forName("nome.XhtmlCompiler").getDeclaredConstructor().newInstance();
+            return (Compiler) Class.forName("com._3sln.nome.XhtmlCompiler").getDeclaredConstructor().newInstance();
         } catch (ReflectiveOperationException e) {
             return null;
         }

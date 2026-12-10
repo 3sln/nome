@@ -1,4 +1,4 @@
-namespace nome;
+namespace Nome;
 
 /// <summary>
 /// Every failure an SDK entry point throws (D1484): a refusal, a limit breach, a
@@ -26,18 +26,18 @@ public sealed class NomeException : System.Exception {
     }
 
     static string Word(int kind) {
-        var w = nome.Port.NewBytes();
-        nome.Diag.DgKindWord(kind, w);
-        return System.Text.Encoding.UTF8.GetString(nome.Port.BytesBlob(w));
+        var w = Nome.Port.NewBytes();
+        Nome.Diag.DgKindWord(kind, w);
+        return System.Text.Encoding.UTF8.GetString(Nome.Port.BytesBlob(w));
     }
 
     /// <summary>The exception a diagnostic's sentence is, by kin's table.</summary>
     internal static NomeException Diagnosed(string message, System.Exception inner) {
         var b = System.Text.Encoding.UTF8.GetBytes(message);
-        var n = nome.Port.NewBytes();
-        nome.Diag.DgName(b, n);
-        string kind = Word(nome.Diag.DgKind(b));
-        string name = System.Text.Encoding.UTF8.GetString(nome.Port.BytesBlob(n));
+        var n = Nome.Port.NewBytes();
+        Nome.Diag.DgName(b, n);
+        string kind = Word(Nome.Diag.DgKind(b));
+        string name = System.Text.Encoding.UTF8.GetString(Nome.Port.BytesBlob(n));
         return new NomeException(kind, name, message, inner);
     }
 

@@ -6,10 +6,10 @@
 // the requester was inside, and SPEC §2.0.2 says anything computed after that is
 // discarded.
 
-namespace nome;
+namespace Nome;
 
 public sealed class Result {
-    public readonly nome.Outcome Outcome;
+    public readonly Nome.Outcome Outcome;
     // What the expanded element recorded, and whether it recorded anything --
     // ABSENT IS NOT EMPTY, because a payload of length zero is what an expander
     // that recorded the empty string wrote.
@@ -18,7 +18,7 @@ public sealed class Result {
     // Whether the element that ASKED is still in the tree.
     public readonly bool Live;
 
-    internal Result(nome.Outcome outcome, string state, bool hasState,
+    internal Result(Nome.Outcome outcome, string state, bool hasState,
                     bool live) {
         Outcome = outcome;
         State = state;
@@ -29,9 +29,9 @@ public sealed class Result {
     // The kebab spelling the other arms print, so three arms compare one word.
     public string OutcomeName() {
         switch (Outcome) {
-            case nome.Outcome.NOT_CUSTOM: return "not-custom";
-            case nome.Outcome.NO_EXPANDER: return "no-expander";
-            case nome.Outcome.ALREADY_EXPANDED: return "already-expanded";
+            case Nome.Outcome.NOT_CUSTOM: return "not-custom";
+            case Nome.Outcome.NO_EXPANDER: return "no-expander";
+            case Nome.Outcome.ALREADY_EXPANDED: return "already-expanded";
             default: return "expanded";
         }
     }

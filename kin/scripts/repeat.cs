@@ -162,7 +162,7 @@ static class Arm {
     }
 
     public static string Answer(Kase k) {
-        var cfg = nome.Engine.NewConfig();
+        var cfg = Nome.Engine.NewConfig();
         cfg.BaseURL = CorpusBase;
         for (int i = 0; i < k.Csss.Count; i++) {
             cfg.Sheet(k.Csss[i], k.Origins[i]);
@@ -178,12 +178,12 @@ static class Arm {
         var table = k.Res;
         foreach (string sch in schemes) {
             cfg.Resolver(sch, u => table.TryGetValue(u, out var b)
-                ? nome.Resources.Outcome.Found(b)
-                : nome.Resources.Outcome.Absent());
+                ? Nome.Resources.Outcome.Found(b)
+                : Nome.Resources.Outcome.Absent());
         }
-        var eng = new nome.Engine(cfg);
+        var eng = new Nome.Engine(cfg);
         var sb = new System.Text.StringBuilder();
-        nome.Document doc;
+        Nome.Document doc;
         try {
             doc = eng.Expand(k.Html);
         } catch (System.Exception) {

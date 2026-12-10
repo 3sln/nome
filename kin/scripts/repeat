@@ -181,7 +181,7 @@ arm_java() {
     sed 's/^/  /' "$work/javac.log" | head -12
     return 0
   fi
-  verdict java "$work/java" "$nome_cap" 3600 "$JDK/bin/java" Main
+  verdict java "$work/java" "$nome_cap" 3600 "$JDK/bin/java" com._3sln.nome.Main
 }
 
 arm_csharp() {

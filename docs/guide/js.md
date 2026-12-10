@@ -101,3 +101,7 @@ console.log(packs.takeNotes());
 The document input is a built DOM; `Expand(html)` is the HTML compiler and `ExpandTree`. To feed a DOM from a parser you bring, see [Bring your own parser](dom-input.md).
 
 The package's version is `version` (`import {version} from "@3sln/nome"`; version.edn's, as the package was packed; D1536).
+
+## Supported API
+
+Only what this guide names is the supported API (D1571); anything else may change in any 0.x release. Members whose names start with `_` are nome's own plumbing and not API; the gate-only pool hooks (`nome_threads_check`, `nome_threads_units`) are not in the published threaded module, so `_threadsCheck` and `_threadsUnits` answer 0 there.

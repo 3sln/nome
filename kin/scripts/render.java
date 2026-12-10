@@ -5,6 +5,7 @@
 // It answers `--stage=bundle` as well (D954) and nothing else, which is why
 // it is not `driver-java`: `bb
 // driverrows` would ask a `driver-java` for `--stage=rows`.
+package com._3sln.nome;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
@@ -20,28 +21,28 @@ public class Render {
     // executors (serial, the stock pool at 2, 3 and 8 workers) and one of two n-up
     // settings, twice each, and every PDF must be its settings' serial bytes. The
     // two references must differ, or a crossed setting would not show.
-    static nome.Engine stressEngine(String base, String root, int threads, String up) {
-        nome.Engine.Config cfg = nome.Engine.newConfig();
+    static Engine stressEngine(String base, String root, int threads, String up) {
+        Engine.Config cfg = Engine.newConfig();
         cfg.baseURL = base;
         cfg.setting("imposition", "cut").setting("n-up", up);
         int colon = base.indexOf(':');
         cfg.resolver(colon < 0 ? "" : base.substring(0, colon), u -> {
-            if (!u.startsWith(base)) return nome.Resources.Outcome.absent();
+            if (!u.startsWith(base)) return Resources.Outcome.absent();
             String rel = u.substring(base.length());
-            if (rel.isEmpty() || rel.contains("..")) return nome.Resources.Outcome.absent();
+            if (rel.isEmpty() || rel.contains("..")) return Resources.Outcome.absent();
             Path p = Path.of(root, rel.split("/"));
             try {
-                return Files.isRegularFile(p) ? nome.Resources.Outcome.found(Files.readAllBytes(p)) : nome.Resources.Outcome.absent();
+                return Files.isRegularFile(p) ? Resources.Outcome.found(Files.readAllBytes(p)) : Resources.Outcome.absent();
             } catch (java.io.IOException e) {
-                return nome.Resources.Outcome.absent();
+                return Resources.Outcome.absent();
             }
         });
-        if (threads > 1) cfg.executor(nome.Executor.workers(threads));
-        return new nome.Engine(cfg);
+        if (threads > 1) cfg.executor(Executor.workers(threads));
+        return new Engine(cfg);
     }
 
     static void stress(String html, String base, String root) throws Exception {
-        nome.Medium medium = new nome.Medium(40800, 52800, 52800, nome.Wm.wmHorizontalTb(), nome.Wm.wmLtr());
+        Medium medium = new Medium(40800, 52800, 52800, Wm.wmHorizontalTb(), Wm.wmLtr());
         byte[] one = stressEngine(base, root, 0, "1").render(html, medium);
         byte[] two = stressEngine(base, root, 0, "2").render(html, medium);
         if (java.util.Arrays.equals(one, two)) throw new IllegalStateException("stress: n-up 1 and 2 print the same bytes, so a crossed setting would not show");
@@ -54,7 +55,7 @@ public class Render {
                 int threads = new int[]{0, 2, 3, 8}[k % 4];
                 String up = new String[]{"1", "2"}[k / 4 % 2];
                 try {
-                    nome.Engine e = stressEngine(base, root, threads, up);
+                    Engine e = stressEngine(base, root, threads, up);
                     for (int r = 0; r < 2; r++)
                         if (!java.util.Arrays.equals(e.render(html, medium), up.equals("1") ? one : two)) {
                             fails[k] = "render " + k + " (threads " + threads + ", n-up " + up + ") changed bytes";
@@ -84,11 +85,11 @@ public class Render {
             else { System.err.println("render: unknown argument " + a); System.exit(2); }
         }
         if (stage.equals("vector")) {
-            nome.Port.Cells output = nome.Port.newCells();
-            if (nome.Vectorref.vrPdf(Files.readAllBytes(Path.of(file)), output) != 1) throw new IllegalArgumentException("vector fixture refused");
+            Port.Cells output = Port.newCells();
+            if (Vectorref.vrPdf(Files.readAllBytes(Path.of(file)), output) != 1) throw new IllegalArgumentException("vector fixture refused");
             StringBuilder text = new StringBuilder();
-            text.append(nome.Port.cellsLen(output));
-            for (int i=0; i<nome.Port.cellsLen(output); i++) text.append(' ').append(nome.Port.cellsAt(output,i));
+            text.append(Port.cellsLen(output));
+            for (int i=0; i<Port.cellsLen(output); i++) text.append(' ').append(Port.cellsAt(output,i));
             System.out.print(text);
             return;
         }
@@ -101,12 +102,12 @@ public class Render {
             System.exit(2);
         }
         final String b = base, r = root;
-        nome.Engine.Config cfg = nome.Engine.newConfig();
+        Engine.Config cfg = Engine.newConfig();
         cfg.baseURL = base;
         // NOME_THREADS=N (PP0, D1472): see the Go driver.
         String threads = System.getenv("NOME_THREADS");
         if (threads != null && threads.matches("[0-9]+") && Integer.parseInt(threads) > 1)
-            cfg.executor(nome.Executor.workers(Integer.parseInt(threads)));
+            cfg.executor(Executor.workers(Integer.parseInt(threads)));
         // NOME_FIXED_ENTROPY=seed (D1415): see the Go driver.
         String fixedSeed = System.getenv("NOME_FIXED_ENTROPY");
         if (fixedSeed != null) cfg.fixedEntropy(Long.parseLong(fixedSeed));
@@ -146,51 +147,51 @@ public class Render {
         }
         // NOME_PACK_* (D1462): pack requests, the Go driver's knobs.
         java.util.List<String> packLog = new java.util.ArrayList<>();
-        nome.Packs packs = packsFromEnv(packLog);
+        Packs packs = packsFromEnv(packLog);
         if (packs != null) cfg.packs(packs);
         int colon = base.indexOf(':');
         cfg.resolver(colon < 0 ? "" : base.substring(0, colon), u -> {
-            if (!u.startsWith(b)) return nome.Resources.Outcome.absent();
+            if (!u.startsWith(b)) return Resources.Outcome.absent();
             String rel = u.substring(b.length());
-            if (rel.isEmpty() || rel.contains("..")) return nome.Resources.Outcome.absent();
+            if (rel.isEmpty() || rel.contains("..")) return Resources.Outcome.absent();
             if ("1".equals(System.getenv("NOME_SVG_HTTP"))) {
                 try {
                     Process reply=new ProcessBuilder("curl","--silent","--fail","--max-time","10","--",u).redirectError(ProcessBuilder.Redirect.INHERIT).start();
                     byte[] body=reply.getInputStream().readAllBytes();
-                    return reply.waitFor()==0?nome.Resources.Outcome.found(body):nome.Resources.Outcome.absent();
-                } catch (Exception ex) {return nome.Resources.Outcome.absent();}
+                    return reply.waitFor()==0?Resources.Outcome.found(body):Resources.Outcome.absent();
+                } catch (Exception ex) {return Resources.Outcome.absent();}
             }
             Path p = Path.of(r, rel.split("/"));
-            if (!Files.isRegularFile(p)) return nome.Resources.Outcome.absent();
+            if (!Files.isRegularFile(p)) return Resources.Outcome.absent();
             try {
-                return nome.Resources.Outcome.found(Files.readAllBytes(p));
+                return Resources.Outcome.found(Files.readAllBytes(p));
             } catch (java.io.IOException e) {
-                return nome.Resources.Outcome.absent();
+                return Resources.Outcome.absent();
             }
         });
-        nome.Engine eng = new nome.Engine(cfg);
+        Engine eng = new Engine(cfg);
         // AND THE BUNDLE (D954): the resolved `Document` marshalled, which is
         // `driver.go`'s `--stage=bundle` asked of the Java host.
         if (stage.equals("bundle")) {
-            nome.Document d = "1".equals(System.getenv("NOME_DRIVER_TREE")) ? eng.expandTree(replayTree(source(file))) : eng.expand(source(file));
+            Document d = "1".equals(System.getenv("NOME_DRIVER_TREE")) ? eng.expandTree(replayTree(source(file))) : eng.expand(source(file));
             if (!root.isEmpty()) d.resolve(eng);
             System.out.print(d.marshal());
             return;
         }
         String html=source(file);
-        nome.Medium medium=new nome.Medium(40800,52800,52800,nome.Wm.wmHorizontalTb(),nome.Wm.wmLtr());
+        Medium medium=new Medium(40800,52800,52800,Wm.wmHorizontalTb(),Wm.wmLtr());
         byte[] pdf;
         // NOME_DRIVER_HISTORY=<file> (D1506): that document rendered first on
         // this engine and the input resolved twice; driver.go has the rest.
         String history = System.getenv("NOME_DRIVER_HISTORY");
         if (history != null && !history.isEmpty()) {
             eng.render(source(history), medium);
-            nome.Document hd = eng.expand(html);
+            Document hd = eng.expand(html);
             hd.resolve(eng);
             hd.resolve(eng);
             pdf = eng.emit(eng.project(hd, medium), hd);
         } else if ("1".equals(System.getenv("NOME_DRIVER_TREE"))) {
-            nome.Document td = eng.expandTree(replayTree(html));
+            Document td = eng.expandTree(replayTree(html));
             td.resolve(eng);
             pdf = eng.emit(eng.project(td, medium), td);
         } else {
@@ -239,12 +240,12 @@ public class Render {
     }
 
     /** D1462's knobs (see the Go driver), or null. */
-    static nome.Packs packsFromEnv(java.util.List<String> log) throws Exception {
+    static Packs packsFromEnv(java.util.List<String> log) throws Exception {
         String m = System.getenv("NOME_PACK_MODE");
-        int mode = "never".equals(m) ? nome.Packs.NEVER : "cache".equals(m) ? nome.Packs.CACHE : "auto".equals(m) ? nome.Packs.AUTO : 0;
+        int mode = "never".equals(m) ? Packs.NEVER : "cache".equals(m) ? Packs.CACHE : "auto".equals(m) ? Packs.AUTO : 0;
         if (mode == 0) return null;
         String cache = System.getenv("NOME_PACK_CACHE");
-        nome.Packs p = new nome.Packs().mode(mode).fetcher(nome.Packs.httpFetcher())
+        Packs p = new Packs().mode(mode).fetcher(Packs.httpFetcher())
             .cacheDir(cache == null || cache.isEmpty() ? null : Path.of(cache))
             .required("1".equals(System.getenv("NOME_PACK_REQUIRED")));
         String limit = System.getenv("NOME_PACK_CACHE_LIMIT");
@@ -257,76 +258,76 @@ public class Render {
         if (hook != null && !hook.isEmpty() && !hook.equals("none")) {
             p.onPackNeeded(r -> {
                 log.add("hook " + r.pack + " " + r.kind + " " + r.tag + " " + r.want + " " + r.bytes + " " + r.licence + " " + r.redistributable + " " + r.urls.size());
-                if (hook.equals("fetch")) return nome.Packs.PackDecision.fetch();
-                if (hook.equals("decline")) return nome.Packs.PackDecision.decline();
+                if (hook.equals("fetch")) return Packs.PackDecision.fetch();
+                if (hook.equals("decline")) return Packs.PackDecision.decline();
                 if (hook.startsWith("provide:")) {
-                    try { return nome.Packs.PackDecision.provide(Files.readAllBytes(Path.of(hook.substring(8), r.sha256))); }
-                    catch (java.io.IOException e) { return nome.Packs.PackDecision.provide(new byte[0]); }
+                    try { return Packs.PackDecision.provide(Files.readAllBytes(Path.of(hook.substring(8), r.sha256))); }
+                    catch (java.io.IOException e) { return Packs.PackDecision.provide(new byte[0]); }
                 }
                 if (hook.startsWith("source:")) {
                     // D1488: the same file as a PackSource over a channel.
-                    try { return nome.Packs.PackDecision.provide(nome.Packs.PackSource.of(Files.newByteChannel(Path.of(hook.substring(7), r.sha256)))); }
-                    catch (java.io.IOException e) { return nome.Packs.PackDecision.provide(nome.Packs.PackSource.of(new byte[0])); }
+                    try { return Packs.PackDecision.provide(Packs.PackSource.of(Files.newByteChannel(Path.of(hook.substring(7), r.sha256)))); }
+                    catch (java.io.IOException e) { return Packs.PackDecision.provide(Packs.PackSource.of(new byte[0])); }
                 }
-                return nome.Packs.PackDecision.defer();
+                return Packs.PackDecision.defer();
             });
         }
-        p.onPackStatus(s -> log.add("status " + s.pack + " " + nome.Packs.stateName(s.state) + " " + s.source));
+        p.onPackStatus(s -> log.add("status " + s.pack + " " + Packs.stateName(s.state) + " " + s.source));
         p.onPackEvent(e -> {
-            if (e.kind != nome.Packs.PROGRESS) log.add("event " + e.kind + " " + e.pack + " " + e.mirror);
+            if (e.kind != Packs.PROGRESS) log.add("event " + e.kind + " " + e.pack + " " + e.mirror);
             return false;
         });
         return p;
     }
 
     // A THIRD-PARTY FRONT END (D1467): driver.go's `replayTree` has the rest.
-    static nome.TreeBuilder replayTree(String html) {
-        nome.Port.Cells nodes = nome.Port.newCells(), attrs = nome.Port.newCells(), text = nome.Port.newCells();
-        int doc = nome.Tree.build(html.getBytes(java.nio.charset.StandardCharsets.UTF_8), nodes, attrs, text,
-                                  nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells());
-        nome.TreeBuilder t = new nome.TreeBuilder(false);
+    static TreeBuilder replayTree(String html) {
+        Port.Cells nodes = Port.newCells(), attrs = Port.newCells(), text = Port.newCells();
+        int doc = Tree.build(html.getBytes(java.nio.charset.StandardCharsets.UTF_8), nodes, attrs, text,
+                                  Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells());
+        TreeBuilder t = new TreeBuilder(false);
         replayWalk(nodes, attrs, text, t, doc, t.document());
         return t;
     }
 
-    static String str(nome.Port.Cells text, int at, int n) {
+    static String str(Port.Cells text, int at, int n) {
         StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < n; i++) sb.appendCodePoint(nome.Port.cellsAt(text, at + i));
+        for (int i = 0; i < n; i++) sb.appendCodePoint(Port.cellsAt(text, at + i));
         return sb.toString();
     }
 
-    static final String[] EL_NS = {nome.TreeBuilder.NAMESPACE_HTML, nome.TreeBuilder.NAMESPACE_MATHML, nome.TreeBuilder.NAMESPACE_SVG, ""};
-    static final String[] ATTR_NS = {"", nome.TreeBuilder.NAMESPACE_XLINK, nome.TreeBuilder.NAMESPACE_XML, nome.TreeBuilder.NAMESPACE_XMLNS};
+    static final String[] EL_NS = {TreeBuilder.NAMESPACE_HTML, TreeBuilder.NAMESPACE_MATHML, TreeBuilder.NAMESPACE_SVG, ""};
+    static final String[] ATTR_NS = {"", TreeBuilder.NAMESPACE_XLINK, TreeBuilder.NAMESPACE_XML, TreeBuilder.NAMESPACE_XMLNS};
 
-    static void replayWalk(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.TreeBuilder t, int from, int to) {
-        for (int c = nome.Dom.firstChild(nodes, from); c >= 0; c = nome.Dom.nodeAt(nodes, c, nome.Dom.nfNext())) {
-            int at = nome.Dom.nodeAt(nodes, c, nome.Dom.nfStart()), n = nome.Dom.nodeAt(nodes, c, nome.Dom.nfSpan());
-            int kind = nome.Dom.nodeAt(nodes, c, nome.Dom.nfKind());
+    static void replayWalk(Port.Cells nodes, Port.Cells attrs, Port.Cells text, TreeBuilder t, int from, int to) {
+        for (int c = Dom.firstChild(nodes, from); c >= 0; c = Dom.nodeAt(nodes, c, Dom.nfNext())) {
+            int at = Dom.nodeAt(nodes, c, Dom.nfStart()), n = Dom.nodeAt(nodes, c, Dom.nfSpan());
+            int kind = Dom.nodeAt(nodes, c, Dom.nfKind());
             int made = -1;
-            if (kind == nome.Dom.nkElement()) {
-                made = t.element(EL_NS[nome.Dom.nodeAt(nodes, c, nome.Dom.nfNs())], str(text, at, n));
-                for (int a = nome.Dom.nodeAt(nodes, c, nome.Dom.nfAttrs()); a >= 0; a = nome.Dom.attrAt(attrs, a, nome.Dom.afNext()))
-                    t.attr(made, ATTR_NS[nome.Dom.attrAt(attrs, a, nome.Dom.afNs())],
-                           str(text, nome.Dom.attrAt(attrs, a, nome.Dom.afName()), nome.Dom.attrAt(attrs, a, nome.Dom.afNameSpan())),
-                           str(text, nome.Dom.attrAt(attrs, a, nome.Dom.afValue()), nome.Dom.attrAt(attrs, a, nome.Dom.afValueSpan())));
-            } else if (kind == nome.Dom.nkText()) {
+            if (kind == Dom.nkElement()) {
+                made = t.element(EL_NS[Dom.nodeAt(nodes, c, Dom.nfNs())], str(text, at, n));
+                for (int a = Dom.nodeAt(nodes, c, Dom.nfAttrs()); a >= 0; a = Dom.attrAt(attrs, a, Dom.afNext()))
+                    t.attr(made, ATTR_NS[Dom.attrAt(attrs, a, Dom.afNs())],
+                           str(text, Dom.attrAt(attrs, a, Dom.afName()), Dom.attrAt(attrs, a, Dom.afNameSpan())),
+                           str(text, Dom.attrAt(attrs, a, Dom.afValue()), Dom.attrAt(attrs, a, Dom.afValueSpan())));
+            } else if (kind == Dom.nkText()) {
                 made = t.text(str(text, at, n));
-            } else if (kind == nome.Dom.nkComment()) {
+            } else if (kind == Dom.nkComment()) {
                 made = t.comment(str(text, at, n));
-            } else if (kind == nome.Dom.nkPi()) {
+            } else if (kind == Dom.nkPi()) {
                 made = t.processingInstruction(str(text, at, n),
-                    str(text, nome.Dom.nodeAt(nodes, c, nome.Dom.nfData()), nome.Dom.nodeAt(nodes, c, nome.Dom.nfDataSpan())));
-            } else if (kind == nome.Dom.nkDoctype()) {
-                int ps = nome.Dom.nodeAt(nodes, c, nome.Dom.nfPublicSpan()), ss = nome.Dom.nodeAt(nodes, c, nome.Dom.nfSystemSpan());
+                    str(text, Dom.nodeAt(nodes, c, Dom.nfData()), Dom.nodeAt(nodes, c, Dom.nfDataSpan())));
+            } else if (kind == Dom.nkDoctype()) {
+                int ps = Dom.nodeAt(nodes, c, Dom.nfPublicSpan()), ss = Dom.nodeAt(nodes, c, Dom.nfSystemSpan());
                 made = t.doctype(str(text, at, n),
-                    ps > 0 ? str(text, nome.Dom.nodeAt(nodes, c, nome.Dom.nfPublic()), ps) : "",
-                    ss > 0 ? str(text, nome.Dom.nodeAt(nodes, c, nome.Dom.nfSystem()), ss) : "");
+                    ps > 0 ? str(text, Dom.nodeAt(nodes, c, Dom.nfPublic()), ps) : "",
+                    ss > 0 ? str(text, Dom.nodeAt(nodes, c, Dom.nfSystem()), ss) : "");
             }
             if (made < 0) continue;
             t.append(to, made);
-            if (kind == nome.Dom.nkElement()) {
-                int frag = nome.Dom.nodeAt(nodes, c, nome.Dom.nfShadow());
-                if (frag >= 0 && nome.Dom.nodeAt(nodes, frag, nome.Dom.nfKind()) == nome.Dom.nkFragment())
+            if (kind == Dom.nkElement()) {
+                int frag = Dom.nodeAt(nodes, c, Dom.nfShadow());
+                if (frag >= 0 && Dom.nodeAt(nodes, frag, Dom.nfKind()) == Dom.nkFragment())
                     replayWalk(nodes, attrs, text, t, frag, made);
                 replayWalk(nodes, attrs, text, t, c, made);
             }

@@ -182,6 +182,7 @@ if [ -x "${NOME_JDK:-/opt/homebrew/opt/openjdk}/bin/javac" ] \
   cp gen/java/nome/*.java host/java/nome/*.java "$work/jsheets/nome/"
   ./kin/scripts/font-assets "$work/jsheets/nome/fonts"
   cat > "$work/jsheets/SheetCheck.java" <<'JMAIN'
+package com._3sln.nome;
 public class SheetCheck {
     static int hash(String s) {
         byte[] b = s.getBytes(java.nio.charset.StandardCharsets.UTF_8);
@@ -201,16 +202,16 @@ public class SheetCheck {
         java.util.Locale.setDefault(java.util.Locale.ROOT);
         System.setOut(new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.out), true, java.nio.charset.StandardCharsets.UTF_8));
         System.setErr(new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.err), true, java.nio.charset.StandardCharsets.UTF_8));
-        one("user-agent", nome.Engine.userAgentSheet());
-        one("quirks", nome.Engine.quirksSheet());
-        one("hints", nome.Engine.hintsSheet());
-        one("encoding", nome.Engine.encodingSheet());
+        one("user-agent", Engine.userAgentSheet());
+        one("quirks", Engine.quirksSheet());
+        one("hints", Engine.hintsSheet());
+        one("encoding", Engine.encodingSheet());
     }
 }
 JMAIN
   if (cd "$work/jsheets" && "$JDK/bin/javac" -encoding UTF-8 -d . nome/*.java SheetCheck.java \
         2> "$work/sheets.java.err" \
-      && "$nome_cap" 3600 "$JDK/bin/java" -cp . SheetCheck > "$work/sheets.java.txt" \
+      && "$nome_cap" 3600 "$JDK/bin/java" -cp . com._3sln.nome.SheetCheck > "$work/sheets.java.txt" \
         2>> "$work/sheets.java.err"); then
     sheetsJava=1
   else
@@ -262,10 +263,10 @@ static class SheetCheck {
         System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.InvariantCulture;
         System.Console.InputEncoding = new System.Text.UTF8Encoding(false);
         System.Console.OutputEncoding = new System.Text.UTF8Encoding(false);
-        One("user-agent", nome.Engine.UserAgentSheet());
-        One("quirks", nome.Engine.QuirksSheet());
-        One("hints", nome.Engine.HintsSheet());
-        One("encoding", nome.Engine.EncodingSheet());
+        One("user-agent", Nome.Engine.UserAgentSheet());
+        One("quirks", Nome.Engine.QuirksSheet());
+        One("hints", Nome.Engine.HintsSheet());
+        One("encoding", Nome.Engine.EncodingSheet());
         return 0;
     }
 }
@@ -874,6 +875,7 @@ if true; then
     cp gen/java/nome/*.java host/java/nome/*.java "$work/jcasc/nome/"
   ./kin/scripts/font-assets "$work/jcasc/nome/fonts"
     cat > "$work/jcasc/CascCheck.java" <<'JMAIN'
+package com._3sln.nome;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Paths;
@@ -910,7 +912,7 @@ public class CascCheck {
 
     /// A provider that answers from the corpus's table and LOGS, because the
     /// lifecycle is otherwise invisible from outside.
-    static final class ProviderLog implements nome.Provider {
+    static final class ProviderLog implements Provider {
         private final java.util.Map<String, String> answers;
         int got;
         int gave;
@@ -956,14 +958,14 @@ public class CascCheck {
     /// `ctx.expand` on the first element with a tag, as text -- and a CYCLE
     /// caught, because a refusal is what the specification asks for and its
     /// message is the whole of what it asks a cycle to report.
-    static String askOf(nome.Context ctx, String tag) {
+    static String askOf(Context ctx, String tag) {
         try {
-            nome.Document d = ctx.document();
+            Document d = ctx.document();
             for (int el : d.elements()) {
                 if (!d.tagName(el).equals(tag)) {
                     continue;
                 }
-                nome.Result r = ctx.expand(el);
+                Result r = ctx.expand(el);
                 return "[" + r.outcome + "|" + r.state + "|" + r.hasState
                      + "|" + r.live + "]";
             }
@@ -1107,7 +1109,7 @@ public class CascCheck {
                 }
                 continue;
             }
-            nome.Engine.Config cfg = nome.Engine.newConfig();
+            Engine.Config cfg = Engine.newConfig();
             cfg.baseURL = CORPUS_BASE;
             for (String[] e : extra) {
                 cfg = cfg.sheet(e[1], Integer.parseInt(e[0]));
@@ -1118,26 +1120,26 @@ public class CascCheck {
                 cfg = cfg.resolver(sch, (String u) -> {
                     String b = table.get(u);
                     if (b == null) {
-                        return nome.Resources.Outcome.absent();
+                        return Resources.Outcome.absent();
                     }
                     // AND A HEX-MARKED ENTRY IS BYTES AND NOT TEXT, which is
                     // how a text corpus carries a PNG.
                     if (b.startsWith(HEX)) {
-                        return nome.Resources.Outcome.found(
+                        return Resources.Outcome.found(
                             unhex(b.substring(HEX.length())));
                     }
                     // AND A FILE-MARKED ENTRY IS READ OFF THE DISK, which is
                     // what a font wants: both arms read the same bytes.
                     if (b.startsWith(FILE)) {
                         try {
-                            return nome.Resources.Outcome.found(
+                            return Resources.Outcome.found(
                                 Files.readAllBytes(corpus.getParent()
                                     .resolve(b.substring(FILE.length()))));
                         } catch (java.io.IOException e) {
                             throw new RuntimeException(e);
                         }
                     }
-                    return nome.Resources.Outcome.found(
+                    return Resources.Outcome.found(
                         b.getBytes(StandardCharsets.UTF_8));
                 });
             }
@@ -1149,11 +1151,11 @@ public class CascCheck {
             for (java.util.Map.Entry<String, String[]> en : exp.entrySet()) {
                 if (decl.contains(en.getKey())) {
                     cfg = cfg.expander(en.getKey(),
-                        (nome.Context ctx) -> nome.Answer.declined());
+                        (Context ctx) -> Answer.declined());
                     continue;
                 }
                 final String[] part = en.getValue();
-                nome.Expander fn = (nome.Context ctx) -> {
+                Expander fn = (Context ctx) -> {
                     String kids = part[1];
                     // AND WHAT THE EXPANDER ASKS FOR GOES INTO ITS CHILDREN,
                     // which is the only place a corpus can see it.
@@ -1176,7 +1178,7 @@ public class CascCheck {
                         ctx.release(thing);
                         kids += asText("[gave " + thingText(thing) + "]");
                     }
-                    return new nome.Answer().withShadow(part[0])
+                    return new Answer().withShadow(part[0])
                                             .withChildren(kids)
                                             .withState(part[2]);
                 };
@@ -1189,8 +1191,8 @@ public class CascCheck {
             exp.clear();
             decl.clear();
             prov.clear();
-            nome.Engine eng = new nome.Engine(cfg);
-            nome.Document doc;
+            Engine eng = new Engine(cfg);
+            Document doc;
             try {
                 doc = eng.expand(line);
             } catch (RuntimeException ex) {
@@ -1309,40 +1311,40 @@ public class CascCheck {
             // AND THE TWO ARENAS THE BOX TREE TAKES, cell by cell -- ASKED
             // LAST, because asking makes the nodes a `::before` needs and a
             // document nobody asked has none of them.
-            nome.Port.Cells disp = doc.display(eng);
-            for (int i = 0; i * nome.Display.dpSize()
-                            < nome.Port.cellsLen(disp); i++) {
+            Port.Cells disp = doc.display(eng);
+            for (int i = 0; i * Display.dpSize()
+                            < Port.cellsLen(disp); i++) {
                 StringBuilder row = new StringBuilder();
-                for (int f = 0; f < nome.Display.dpSize(); f++) {
-                    row.append(' ').append(nome.Port.cellsAt(disp,
-                        i * nome.Display.dpSize() + f));
+                for (int f = 0; f < Display.dpSize(); f++) {
+                    row.append(' ').append(Port.cellsAt(disp,
+                        i * Display.dpSize() + f));
                 }
                 out.append("  disp ").append(i).append(row).append('\n');
             }
-            nome.Port.Cells pg = doc.generated(eng);
-            for (int i = 0; i * nome.Boxtree.pgStride()
-                            < nome.Port.cellsLen(pg); i++) {
+            Port.Cells pg = doc.generated(eng);
+            for (int i = 0; i * Boxtree.pgStride()
+                            < Port.cellsLen(pg); i++) {
                 StringBuilder row = new StringBuilder();
-                for (int f = 0; f < nome.Boxtree.pgStride(); f++) {
-                    row.append(' ').append(nome.Port.cellsAt(pg,
-                        i * nome.Boxtree.pgStride() + f));
+                for (int f = 0; f < Boxtree.pgStride(); f++) {
+                    row.append(' ').append(Port.cellsAt(pg,
+                        i * Boxtree.pgStride() + f));
                 }
                 out.append("  pgen ").append(i).append(row).append('\n');
             }
             // AND THE NODES THOSE TWO MADE, as text -- because a `pgen` cell is
             // a node INDEX and two arms could agree about the index while
             // disagreeing about the characters under it.
-            for (int i = 0; i * nome.Boxtree.pgStride()
-                            < nome.Port.cellsLen(pg); i++) {
+            for (int i = 0; i * Boxtree.pgStride()
+                            < Port.cellsLen(pg); i++) {
                 for (int slot = 0; slot < 4; slot++) {
-                    int c = nome.Port.cellsAt(pg, i * nome.Boxtree.pgStride()
-                        + slot * nome.Boxtree.pgSize() + 2);
+                    int c = Port.cellsAt(pg, i * Boxtree.pgStride()
+                        + slot * Boxtree.pgSize() + 2);
                     if (c <= 0) {
                         continue;
                     }
                     for (int n = c - 1; n >= 0;
-                         n = nome.Dom.nodeAt(doc.nodes, n,
-                                             nome.Dom.nfNext())) {
+                         n = Dom.nodeAt(doc.nodes, n,
+                                             Dom.nfNext())) {
                         out.append("  pgen-node ").append(i).append(' ')
                            .append(slot).append(' ').append(n).append(' ')
                            .append(quoted(doc.childTextOf(n))).append('\n');
@@ -1356,7 +1358,7 @@ public class CascCheck {
 JMAIN
     if (cd "$work/jcasc" && "$JDK/bin/javac" -encoding UTF-8 -d . nome/*.java CascCheck.java \
           2> "$work/casc.java.err" \
-        && "$nome_cap" 3600 "$JDK/bin/java" -cp . CascCheck \
+        && "$nome_cap" 3600 "$JDK/bin/java" -cp . com._3sln.nome.CascCheck \
              "$repo/test/engine/cascade.txt" > "$work/casc.java.txt" \
           2>> "$work/casc.java.err"); then
       cascJava=1
@@ -1430,7 +1432,7 @@ static class CascCheck {
     // A provider that answers from the corpus's table and COUNTS, so a case can
     // say how many acquisitions were made, how many were given back, and in what
     // order.
-    sealed class ProviderLog : nome.Provider {
+    sealed class ProviderLog : Nome.Provider {
         readonly Dictionary<string, string> answers;
         internal int Got;
         internal int Gave;
@@ -1456,14 +1458,14 @@ static class CascCheck {
     // `ctx.expand` on the first element with a tag, as text -- and a CYCLE caught,
     // because a refusal is what the specification asks for and its message is the
     // whole of what it asks a cycle to report.
-    static string AskOf(nome.Context ctx, string tag) {
+    static string AskOf(Nome.Context ctx, string tag) {
         try {
-            nome.Document d = ctx.Document();
+            Nome.Document d = ctx.Document();
             foreach (int el in d.Elements()) {
                 if (d.TagName(el) != tag) {
                     continue;
                 }
-                nome.Result r = ctx.Expand(el);
+                Nome.Result r = ctx.Expand(el);
                 return "[" + r.OutcomeName() + "|" + r.State + "|"
                      + (r.HasState ? "true" : "false") + "|"
                      + (r.Live ? "true" : "false") + "]";
@@ -1653,7 +1655,7 @@ static class CascCheck {
                 continue;
             }
 
-            var cfg = nome.Engine.NewConfig();
+            var cfg = Nome.Engine.NewConfig();
             cfg.BaseURL = "https://example.org/d/x.html";
             foreach (string[] c in config) {
                 cfg = cfg.Sheet(c[1], int.Parse(c[0]));
@@ -1666,9 +1668,9 @@ static class CascCheck {
             foreach (string scheme in Schemes(table)) {
                 cfg = cfg.Resolver(scheme, (string u) => {
                     if (!table.ContainsKey(u)) {
-                        return nome.Resources.Outcome.Absent();
+                        return Nome.Resources.Outcome.Absent();
                     }
-                    return nome.Resources.Outcome.Found(BytesOf(table[u],
+                    return Nome.Resources.Outcome.Found(BytesOf(table[u],
                         args[0]));
                 });
             }
@@ -1680,11 +1682,11 @@ static class CascCheck {
             foreach (string tag in expOrder) {
                 if (decl.Contains(tag)) {
                     cfg = cfg.Expander(tag,
-                        (nome.Context c) => nome.Answer.Declined_());
+                        (Nome.Context c) => Nome.Answer.Declined_());
                     continue;
                 }
                 string[] part = exp[tag];
-                nome.Expander fn = (nome.Context c) => {
+                Nome.Expander fn = (Nome.Context c) => {
                     string kids = part[1];
                     // AND WHAT THE EXPANDER ASKS FOR GOES INTO ITS CHILDREN,
                     // which is the only place a corpus can see it -- ESCAPED,
@@ -1706,7 +1708,7 @@ static class CascCheck {
                         c.Release(thing);
                         kids += AsText("[gave " + ThingText(thing) + "]");
                     }
-                    return new nome.Answer().WithShadow(part[0])
+                    return new Nome.Answer().WithShadow(part[0])
                                             .WithChildren(kids)
                                             .WithState(part[2]);
                 };
@@ -1717,11 +1719,11 @@ static class CascCheck {
             exp.Clear();
             expOrder.Clear();
             decl.Clear();
-            var eng = new nome.Engine(cfg);
-            nome.Document doc;
+            var eng = new Nome.Engine(cfg);
+            Nome.Document doc;
             try {
                 doc = eng.Expand(raw);
-            } catch (nome.NomeException) {
+            } catch (Nome.NomeException) {
                 // AND A DOCUMENT THE ENGINE REFUSES PRINTS THE REFUSAL.
                 outp.Append("case ").Append(name).Append('\n');
                 outp.Append("  expand refused\n");
@@ -1859,40 +1861,40 @@ static class CascCheck {
             // AND THE TWO ARENAS THE BOX TREE TAKES, cell by cell -- ASKED LAST,
             // because asking makes the nodes a `::before` needs and a document
             // nobody asked has none of them.
-            nome.Port.Cells dsp = doc.Display(eng);
-            for (int i = 0; i * nome.Display.DpSize()
-                            < nome.Port.CellsLen(dsp); i++) {
+            Nome.Port.Cells dsp = doc.Display(eng);
+            for (int i = 0; i * Nome.Display.DpSize()
+                            < Nome.Port.CellsLen(dsp); i++) {
                 var row = new StringBuilder();
-                for (int f = 0; f < nome.Display.DpSize(); f++) {
-                    row.Append(' ').Append(nome.Port.CellsAt(dsp,
-                        i * nome.Display.DpSize() + f));
+                for (int f = 0; f < Nome.Display.DpSize(); f++) {
+                    row.Append(' ').Append(Nome.Port.CellsAt(dsp,
+                        i * Nome.Display.DpSize() + f));
                 }
                 outp.Append("  disp ").Append(i).Append(row).Append('\n');
             }
-            nome.Port.Cells pgn = doc.Generated(eng);
-            for (int i = 0; i * nome.Boxtree.PgStride()
-                            < nome.Port.CellsLen(pgn); i++) {
+            Nome.Port.Cells pgn = doc.Generated(eng);
+            for (int i = 0; i * Nome.Boxtree.PgStride()
+                            < Nome.Port.CellsLen(pgn); i++) {
                 var row = new StringBuilder();
-                for (int f = 0; f < nome.Boxtree.PgStride(); f++) {
-                    row.Append(' ').Append(nome.Port.CellsAt(pgn,
-                        i * nome.Boxtree.PgStride() + f));
+                for (int f = 0; f < Nome.Boxtree.PgStride(); f++) {
+                    row.Append(' ').Append(Nome.Port.CellsAt(pgn,
+                        i * Nome.Boxtree.PgStride() + f));
                 }
                 outp.Append("  pgen ").Append(i).Append(row).Append('\n');
             }
             // AND THE NODES THOSE TWO MADE, as text -- because a `pgen` cell is a
             // node INDEX and two arms could agree about the index while
             // disagreeing about the characters under it.
-            for (int i = 0; i * nome.Boxtree.PgStride()
-                            < nome.Port.CellsLen(pgn); i++) {
+            for (int i = 0; i * Nome.Boxtree.PgStride()
+                            < Nome.Port.CellsLen(pgn); i++) {
                 for (int slot = 0; slot < 4; slot++) {
-                    int c = nome.Port.CellsAt(pgn, i * nome.Boxtree.PgStride()
-                        + slot * nome.Boxtree.PgSize() + 2);
+                    int c = Nome.Port.CellsAt(pgn, i * Nome.Boxtree.PgStride()
+                        + slot * Nome.Boxtree.PgSize() + 2);
                     if (c <= 0) {
                         continue;
                     }
                     for (int nd = c - 1; nd >= 0;
-                         nd = nome.Dom.NodeAt(doc.Nodes, nd,
-                                              nome.Dom.NfNext())) {
+                         nd = Nome.Dom.NodeAt(doc.Nodes, nd,
+                                              Nome.Dom.NfNext())) {
                         outp.Append("  pgen-node ").Append(i).Append(' ')
                             .Append(slot).Append(' ').Append(nd).Append(' ')
                             .Append(Quoted(doc.ChildTextOf(nd))).Append('\n');
@@ -2013,6 +2015,8 @@ if command -v dotnet > /dev/null 2>&1; then
     <RootNamespace>csapi</RootNamespace>
     <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
+  <!-- D1571: `Port` is internal; binding-render's C# arm asserts on its limits. -->
+  <ItemGroup><InternalsVisibleTo Include="binding" /></ItemGroup>
 </Project>
 PROJ
   if (cd "$work/cs" && DOTNET_NOLOGO=1 "$nome_cap" 900 dotnet build -v q -o out \
@@ -2067,15 +2071,22 @@ def snake(n):
 # not in Go" for operations Go has had all along under another receiver.
 TYPES = ('Document', 'Engine', 'Config', 'Sheet', 'Face', 'Image', 'Context')
 
+# D1571: A HIDDEN NAME IS NOT SURFACE in any of the four -- Go's
+# `// Internal: for nome's` doc line, Rust's `#[doc(hidden)]`, Java's
+# package-private and C#'s `internal` (the last two fall out of the patterns).
 go = set()
 for f in ('host/go/nome/document.go', 'host/go/nome/nome.go'):
+    text = open(f).read()
     for m in re.finditer(r'^func (?:\(\w+ \*?(\w+)\) )?([A-Z]\w*)\(',
-                         open(f).read(), re.M):
+                         text, re.M):
+        if "Internal: for nome's" in text[max(0, m.start() - 200):m.start()]:
+            continue
         if m.group(1) is None or m.group(1) in TYPES:
             go.add(snake(m.group(2)))
 
-rs, cur, inner = set(), None, False
+rs, cur, inner, hidden = set(), None, False, False
 for line in open('host/rust/src/nome.rs'):
+    was_hidden, hidden = hidden, line.strip() == '#[doc(hidden)]'
     # A NESTED MODULE (`pub mod packs`, D1462) is its own surface, as Go's
     # packs.go is not read here either: its functions are not the types'.
     if re.match(r'^pub mod \w+ \{', line):
@@ -2090,7 +2101,7 @@ for line in open('host/rust/src/nome.rs'):
     if re.match(r'^\}', line):
         cur = None
     m = re.match(r'^\s*pub fn (\w+)\s*[(<]', line)
-    if m and (cur is None or cur in TYPES):
+    if m and not was_hidden and (cur is None or cur in TYPES):
         rs.add(m.group(1))
 
 # AND JAVA'S SURFACE, which is P7.1 arriving in slices. Its public methods on

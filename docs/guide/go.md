@@ -159,3 +159,7 @@ instead of bytes, holding the `.icc`, `.icm` or the publisher's `.zip`:
 The document input is a built DOM; `Expand(html)` is the HTML compiler and `ExpandTree`. To feed a DOM from a parser you bring, see [Bring your own parser](dom-input.md).
 
 The library's version is `nome.Version()` (version.edn's, as the module was packaged; D1536).
+
+## Supported API
+
+Only what this guide names is the supported API (D1571); anything else may change in any 0.x release. The runtime package the generated code calls is `internal/port` in the published module, so nothing outside it can import it. The layout-inspection methods the gates read (`Document.Display`, `BoxTree`, `BoxAt`, `LayoutFacts`, `TextPass`, `PaintBoxes`, `Marshal`, `Unmarshal`, `Projection.DisplayList`, `LayoutWork`, `TextCache`, `Rounds`, `Config.SettingOf`) and `QuirksSheet`, `HintsSheet` and `EncodingSheet` stay exported, because nome's gates live in other packages, and say `Internal:` in their doc comments.

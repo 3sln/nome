@@ -1,7 +1,7 @@
 // Where a render's independent units run (PP0, D1472; SPEC 6;
 // docs/research/parallel-pages.md section 2).
 
-namespace nome;
+namespace Nome;
 
 /// A fixed parallel-for: calls `job(i)` exactly once for every `i` in
 /// `[0, n)`, on any threads and in any order, and returns when every call has

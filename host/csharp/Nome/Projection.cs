@@ -1,4 +1,4 @@
-namespace nome {
+namespace Nome {
 
 /// <summary>What a medium makes of a `Document` -- SPEC 8's second value, SPEC
 /// 2.2's stage 2.</summary>
@@ -6,38 +6,38 @@ namespace nome {
 /// IT HOLDS THE STATE THE LOOP SETTLED ON, which is SPEC 2.2.1's vector: the page
 /// of every box in box order, -1 for a box that produced no fragment.
 public sealed class Projection {
-    private readonly nome.Port.Cells svg=nome.Port.NewCells();
-    private readonly nome.Port.Cells state;
+    private readonly Nome.Port.Cells svg=Nome.Port.NewCells();
+    private readonly Nome.Port.Cells state;
     private readonly int boxes;
     private readonly int pages;
     private readonly int rounds;
     private readonly bool settled;
-    private readonly nome.Port.Cells frags;
+    private readonly Nome.Port.Cells frags;
     // The fragments, for the container measure (D1323).
-    internal nome.Port.Cells FragsCells() { return frags; }
-    private readonly nome.Port.Cells placed;
-    private readonly nome.Port.Cells windows;
+    internal Nome.Port.Cells FragsCells() { return frags; }
+    private readonly Nome.Port.Cells placed;
+    private readonly Nome.Port.Cells windows;
     private readonly int mode;
-    private readonly nome.Port.Cells texts;
-    private readonly nome.Port.Cells runs;
-    private readonly nome.Port.Cells uni;
+    private readonly Nome.Port.Cells texts;
+    private readonly Nome.Port.Cells runs;
+    private readonly Nome.Port.Cells uni;
     private readonly int inlineSize;
     private readonly int firstRoom;
     private readonly int nextRoom;
-    private readonly nome.Port.Cells geo;
+    private readonly Nome.Port.Cells geo;
     /// <summary>The geometry arena, for emission's picture keys (CD29).</summary>
-    internal nome.Port.Cells GeoCells() { return geo; }
+    internal Nome.Port.Cells GeoCells() { return geo; }
     private readonly int prog;
-    internal nome.Medium Medium;
+    internal Nome.Medium Medium;
 
 
-    internal Projection(nome.Port.Cells state, int boxes, int pages, int rounds,
-                        bool settled, nome.Port.Cells frags,
-                        nome.Port.Cells placed, nome.Port.Cells windows,
+    internal Projection(Nome.Port.Cells state, int boxes, int pages, int rounds,
+                        bool settled, Nome.Port.Cells frags,
+                        Nome.Port.Cells placed, Nome.Port.Cells windows,
                         int mode,
-                        nome.Port.Cells texts, nome.Port.Cells runs,
-                        nome.Port.Cells uni, int inlineSize, int firstRoom,
-                        int nextRoom, nome.Port.Cells geo, int prog) {
+                        Nome.Port.Cells texts, Nome.Port.Cells runs,
+                        Nome.Port.Cells uni, int inlineSize, int firstRoom,
+                        int nextRoom, Nome.Port.Cells geo, int prog) {
         this.state = state;
         this.boxes = boxes;
         this.pages = pages;
@@ -60,28 +60,28 @@ public sealed class Projection {
     /// One cell of a page's geometry row: the first page's, else a left or a
     /// right page's by §3.3's parity.
     private int PageGeo(int page, int field) {
-        return nome.Emitloop.EpPageGeo(geo, prog, page, field);
+        return Nome.Emitloop.EpPageGeo(geo, prog, page, field);
     }
 
     /// <summary>A page's page box -- its `/MediaBox` -- and where its area sits
     /// in it.</summary>
-    public int BoxWidth(int page) { return PageGeo(page, nome.Pagectx.PcxGeoBoxWidth()); }
-    public int BoxHeight(int page) { return PageGeo(page, nome.Pagectx.PcxGeoBoxHeight()); }
-    public int AreaLeft(int page) { return PageGeo(page, nome.Pagectx.PcxGeoAreaLeft()); }
-    public int AreaTop(int page) { return PageGeo(page, nome.Pagectx.PcxGeoAreaTop()); }
+    public int BoxWidth(int page) { return PageGeo(page, Nome.Pagectx.PcxGeoBoxWidth()); }
+    public int BoxHeight(int page) { return PageGeo(page, Nome.Pagectx.PcxGeoBoxHeight()); }
+    public int AreaLeft(int page) { return PageGeo(page, Nome.Pagectx.PcxGeoAreaLeft()); }
+    public int AreaTop(int page) { return PageGeo(page, Nome.Pagectx.PcxGeoAreaTop()); }
 
     /// <summary>An accepted page's logical inline size in LayoutUnits.</summary>
-    public int PageWidth(int page) { return nome.Emitloop.EpPageInline(geo,prog,page,mode,inlineSize); }
+    public int PageWidth(int page) { return Nome.Emitloop.EpPageInline(geo,prog,page,mode,inlineSize); }
 
     /// <summary>The TEXT stage's glyph-and-character pairs.</summary>
-    public nome.Port.Cells UniPairs() { return uni; }
-    internal nome.Port.Cells PlacedArena() { return placed; }
-    internal nome.Port.Cells WindowsArena() { return windows; }
+    internal Nome.Port.Cells UniPairs() { return uni; }
+    internal Nome.Port.Cells PlacedArena() { return placed; }
+    internal Nome.Port.Cells WindowsArena() { return windows; }
 
     /// <summary>A page's block room. THE FIRST PAGE MAY DIFFER FROM THE
     /// REST.</summary>
     public int PageHeight(int page) {
-        return nome.Emitloop.EpPageRoom(geo,prog,page,mode,firstRoom,nextRoom);
+        return Nome.Emitloop.EpPageRoom(geo,prog,page,mode,firstRoom,nextRoom);
     }
 
     public int Boxes() { return boxes; }
@@ -120,7 +120,7 @@ public sealed class Projection {
     // (docs/prince-compat.md). "" when none, and always with it off.
     public string PrinceCompat() { return PrinceCompatText; }
     /// TWO IS THE FLOOR: settling is a cycle of length one.
-    public int Rounds() { return rounds; }
+    internal int Rounds() { return rounds; }
     /// Whether it settled rather than cycled -- ambiguous, not runaway.
     public bool Settled() { return settled; }
 
@@ -136,8 +136,8 @@ public sealed class Projection {
     /// IT IS BACKGROUNDS AND NOT YET EVERYTHING, which `nome.dlbuild` states:
     /// borders are P5.8's, glyph runs need the shaped buffer the TEXT stage
     /// holds, and images need the resource ids.
-    public int DisplayList(nome.Engine e, nome.Document d, int page,
-                           nome.Port.Cells tape) {
+    internal int DisplayList(Nome.Engine e, Nome.Document d, int page,
+                           Nome.Port.Cells tape) {
         return DisplayListWith(PaintInputsOf(e, d), page, tape);
     }
 
@@ -147,17 +147,17 @@ public sealed class Projection {
     /// building them once a page made emission O(pages x boxes) -- `Emit`
     /// builds them once and hands them to every page.
     internal sealed class PaintInputs {
-        internal nome.Port.Cells Steps, Colours, Borders, Radii, Images, Lattice, Index, Tags;
+        internal Nome.Port.Cells Steps, Colours, Borders, Radii, Images, Lattice, Index, Tags;
         /// <summary>How many background pictures the document's boxes have (B23).</summary>
         internal int BgCount;
     }
 
-    internal PaintInputs PaintInputsOf(nome.Engine e, nome.Document d) {
+    internal PaintInputs PaintInputsOf(Nome.Engine e, Nome.Document d) {
         var pin = new PaintInputs {
-            Steps = nome.Port.NewCells(), Colours = nome.Port.NewCells(),
-            Borders = nome.Port.NewCells(), Radii = nome.Port.NewCells(),
-            Images = nome.Port.NewCells(), Lattice = nome.Port.NewCells(),
-            Index = nome.Port.NewCells(), Tags = nome.Port.NewCells(),
+            Steps = Nome.Port.NewCells(), Colours = Nome.Port.NewCells(),
+            Borders = Nome.Port.NewCells(), Radii = Nome.Port.NewCells(),
+            Images = Nome.Port.NewCells(), Lattice = Nome.Port.NewCells(),
+            Index = Nome.Port.NewCells(), Tags = Nome.Port.NewCells(),
         };
         pin.BgCount = d.PaintInputs(e, frags, placed, texts, pin.Steps, pin.Colours, pin.Borders,
             pin.Radii, pin.Images, pin.Lattice, pin.Index, pin.Tags, geo, mode, Medium);
@@ -167,35 +167,35 @@ public sealed class Projection {
     /// <summary>Every page's content stream, and off the same tapes the alphas
     /// and each face's glyphs: `EpPages` (HK.4, D1074).</summary>
     internal int EmitFile(PaintInputs pin, byte[][] pictures, int bgBase, byte[][] faces,
-            nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text,
-            byte[] t, nome.Port.Cells rows, byte[] baseurl, nome.Port.Cells links, nome.Port.Cells output, nome.Port.Cells sourceBudget, nome.Port.Cells preferences, nome.Port.Cells job,
-            nome.Port.Cells kids, nome.Port.Cells pgen, nome.Port.Cells gcx) {
-        nome.Port.Cells rasterBudget=nome.Port.NewCells();nome.Limits.LkBudgetCopy(sourceBudget,rasterBudget);
-        return nome.Emitfile.EfEmitJob(pin.Steps, pin.Colours, pin.Borders, pin.Radii,
+            Nome.Port.Cells boxes, Nome.Port.Cells nodes, Nome.Port.Cells attrs, Nome.Port.Cells text,
+            byte[] t, Nome.Port.Cells rows, byte[] baseurl, Nome.Port.Cells links, Nome.Port.Cells output, Nome.Port.Cells sourceBudget, Nome.Port.Cells preferences, Nome.Port.Cells job,
+            Nome.Port.Cells kids, Nome.Port.Cells pgen, Nome.Port.Cells gcx) {
+        Nome.Port.Cells rasterBudget=Nome.Port.NewCells();Nome.Limits.LkBudgetCopy(sourceBudget,rasterBudget);
+        return Nome.Emitfile.EfEmitJob(pin.Steps, pin.Colours, pin.Borders, pin.Radii,
             pin.Images, pin.Lattice, pin.Index, placed, windows, frags, texts, runs,
             mode, geo, prog, pages, pictures, svg, bgBase, faces, uni, boxes, nodes, attrs, text,
             t, rows, baseurl, links, pin.Tags, output, rasterBudget, preferences, job, kids, pgen, gcx, state);
     }
 
-    internal void PrepareSVG(nome.Engine e,nome.Document d) {
-        var paint=PaintInputsOf(e,d); var keys=nome.Port.NewCells(); var pictures=d.EmissionPictures(e,keys,geo); var fspan=nome.Port.NewCells(); var fdesc=d.FaceTable(fspan);
-        nome.Emitfile.EfSvgProject(paint.Steps,paint.Colours,paint.Borders,paint.Radii,
-            paint.Images,paint.Lattice,paint.Index,placed,windows,frags,texts,runs,mode,geo,pages,pictures,nome.Emitfile.EfBgBase(keys),paint.Tags,d.FaceBlobs(),fdesc,fspan,uni,d.ProfileTable(),svg);
+    internal void PrepareSVG(Nome.Engine e,Nome.Document d) {
+        var paint=PaintInputsOf(e,d); var keys=Nome.Port.NewCells(); var pictures=d.EmissionPictures(e,keys,geo); var fspan=Nome.Port.NewCells(); var fdesc=d.FaceTable(fspan);
+        Nome.Emitfile.EfSvgProject(paint.Steps,paint.Colours,paint.Borders,paint.Radii,
+            paint.Images,paint.Lattice,paint.Index,placed,windows,frags,texts,runs,mode,geo,pages,pictures,Nome.Emitfile.EfBgBase(keys),paint.Tags,d.FaceBlobs(),fdesc,fspan,uni,d.ProfileTable(),svg);
     }
 
     /// <summary>One page's display list over inputs built once.</summary>
-    internal int DisplayListWith(PaintInputs pin, int page, nome.Port.Cells tape) {
+    internal int DisplayListWith(PaintInputs pin, int page, Nome.Port.Cells tape) {
         // TWO SCRATCH ARENAS AND NOT ONE, because a band is built in two steps:
         // the quadrilateral `BdSide` answers, and the path that carries a ring
         // count ahead of it. Cells only push.
-        nome.Port.Cells path = nome.Port.NewCells();
-        nome.Port.Cells quad = nome.Port.NewCells();
-        int n = nome.Emitloop.EpTaggedPageTape(pin.Steps, placed, windows, frags, pin.Colours,
+        Nome.Port.Cells path = Nome.Port.NewCells();
+        Nome.Port.Cells quad = Nome.Port.NewCells();
+        int n = Nome.Emitloop.EpTaggedPageTape(pin.Steps, placed, windows, frags, pin.Colours,
             pin.Borders, pin.Radii, texts, runs, pin.Images, pin.Lattice, page, mode,
             path, quad, tape, pin.Index, geo, pin.Tags);
         // B23: and the page's own background images, numbered after the
         // document's background pictures as emission numbers them.
-        return n + nome.Emitloop.EpPageBgImages(geo, page, tape, pin.BgCount);
+        return n + Nome.Emitloop.EpPageBgImages(geo, page, tape, pin.BgCount);
     }
 
     /// <summary>The page a box's first fragment landed on, or -1.</summary>
@@ -203,7 +203,7 @@ public sealed class Projection {
         if (b < 0 || b >= boxes) {
             return -1;
         }
-        return nome.Port.CellsAt(state, b);
+        return Nome.Port.CellsAt(state, b);
     }
 }
 

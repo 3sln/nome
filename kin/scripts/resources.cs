@@ -1,6 +1,6 @@
 // The CLR arm of the resource-registry scenario. See `kin/scripts/resources`.
 using System.Text;
-using nome;
+using Nome;
 
 System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
         System.Globalization.CultureInfo.CurrentUICulture = System.Globalization.CultureInfo.InvariantCulture;

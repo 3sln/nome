@@ -129,7 +129,7 @@
   caught at the gate rather than in somebody's build."
   {:name 'Cells
    :types {:rust "&mut crate::port::Cells" :go "*port.Cells"
-           :java "nome.Port.Cells" :csharp "nome.Port.Cells"}
+           :java "Port.Cells" :csharp "Port.Cells"}
    ;; Go alone, and for the same reason `Sink` says `strings`: the TYPE is
    ;; what needs the import, and `kin.lang/type-of` is where a type becomes
    ;; text. The link templates import the same package; it is one import.
@@ -164,7 +164,7 @@
   for `Cells`' reason: bind the read first."
   {:name 'Bytes
    :types {:rust "&mut Vec<u8>" :go "*port.Bytes"
-           :java "nome.Port.Bytes" :csharp "nome.Port.Bytes"}
+           :java "Port.Bytes" :csharp "Port.Bytes"}
    :needs {:go "nome/port"}
    :zero {:go "nil"}})
 
@@ -400,8 +400,8 @@
 (def ^:private fresh-cells
   (kl/call {:go "port.NewCells()"
             :rust "(&mut crate::port::Cells::new())"
-            :java "nome.Port.newCells()"
-            :csharp "nome.Port.NewCells()"}
+            :java "Port.newCells()"
+            :csharp "Port.NewCells()"}
            {:tag Cells :arity 0}))
 
 (defn- new-cells [ctx form]
@@ -559,33 +559,33 @@
            ;; the `Blob` view a reader takes.
            'new-bytes (kl/call {:go "port.NewBytes()"
                                 :rust "(&mut Vec::<u8>::new())"
-                                :java "nome.Port.newBytes()"
-                                :csharp "nome.Port.NewBytes()"}
+                                :java "Port.newBytes()"
+                                :csharp "Port.NewBytes()"}
                                {:tag Bytes :arity 0})
            'bytes-len (kl/call {:go "port.BytesLen({0})"
                                 :rust "(({0}).len() as i32)"
-                                :java "nome.Port.bytesLen({0})"
-                                :csharp "nome.Port.BytesLen({0})"}
+                                :java "Port.bytesLen({0})"
+                                :csharp "Port.BytesLen({0})"}
                                {:tag I32})
            'bytes-at (kl/call {:go "port.BytesAt({0}, {1})"
                                :rust "(({0})[({1}) as usize] as i32)"
-                               :java "nome.Port.bytesAt({0}, {1})"
-                               :csharp "nome.Port.BytesAt({0}, {1})"}
+                               :java "Port.bytesAt({0}, {1})"
+                               :csharp "Port.BytesAt({0}, {1})"}
                               {:tag I32})
            'bytes-push (kl/call {:go "port.BytesPush({0}, {1})"
                                  :rust "crate::port::bytes_push({0}, {1})"
-                                 :java "nome.Port.bytesPush({0}, {1})"
-                                 :csharp "nome.Port.BytesPush({0}, {1})"}
+                                 :java "Port.bytesPush({0}, {1})"
+                                 :csharp "Port.BytesPush({0}, {1})"}
                                 {:tag I32})
            'bytes-drop (kl/call {:go "port.BytesDrop({0}, {1})"
                                  :rust "crate::port::bytes_drop({0}, {1})"
-                                 :java "nome.Port.bytesDrop({0}, {1})"
-                                 :csharp "nome.Port.BytesDrop({0}, {1})"}
+                                 :java "Port.bytesDrop({0}, {1})"
+                                 :csharp "Port.BytesDrop({0}, {1})"}
                                 {:tag I32})
            'bytes-blob (kl/call {:go "port.BytesBlob({0})"
                                  :rust "(&({0})[..])"
-                                 :java "nome.Port.bytesBlob({0})"
-                                 :csharp "nome.Port.BytesBlob({0})"}
+                                 :java "Port.bytesBlob({0})"
+                                 :csharp "Port.BytesBlob({0})"}
                                 {:tag Blob})
            'i32 (kl/call {:rust "({0} as i32)"
                           :go "int32({0})"

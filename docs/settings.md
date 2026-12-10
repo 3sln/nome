@@ -635,8 +635,8 @@ merge reads them in index order.
 |---|---|---|
 | Go | `cfg.Executor(func(n int, job func(i int)))` | `cfg.Threads(k)` (`nome.Workers(k)`) |
 | Rust | `cfg.executor(Some(Arc<dyn Executor>))` | `cfg.threads(k)` (`ThreadsExecutor`) |
-| Java | `cfg.executor(nome.Executor)`, `Executor.of(ExecutorService)` | `cfg.threads(k)` (`Executor.workers(k)`) |
-| C# | `cfg.Executor(nome.Executor)`, `Executors.Of(ParallelOptions)` | `cfg.Threads(k)` (`Executors.Workers(k)`) |
+| Java | `cfg.executor(com._3sln.nome.Executor)`, `Executor.of(ExecutorService)` | `cfg.threads(k)` (`Executor.workers(k)`) |
+| C# | `cfg.Executor(Nome.Executor)`, `Executors.Of(ParallelOptions)` | `cfg.Threads(k)` (`Executors.Workers(k)`) |
 | C | `nome_config_executor(cfg, fn, user)` | `nome_config_threads(cfg, k)` |
 | C++ | `cfg.executor(fn)` | `cfg.threads(k)` |
 | pod | -- | `config-threads cfg k` |

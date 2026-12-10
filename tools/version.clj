@@ -141,7 +141,7 @@
    ;; D1536: the accessors, where each packager stages them
    "host/rust/src/nome.rs" ["rust/src/nome_api.rs" "c/src/nome_api.rs" "pod/src/nome_api.rs" "cli/rust/src/nome_api.rs" "js/wasm/src/nome_api.rs"]
    "host/go/nome/version.go" ["go/tree/go/version.go"]
-   "host/java/nome/PackageVersion.java" ["java/src/main/java/nome/PackageVersion.java"]
+   "host/java/nome/PackageVersion.java" ["java/src/main/java/com/_3sln/nome/PackageVersion.java"]
    "host/csharp/Nome/PackageVersion.cs" ["csharp/src/host/PackageVersion.cs" "csharp-slim/src/host/PackageVersion.cs"]
    "sdk/js/nome.mjs" ["js/nome.mjs"]
    "release/pkg/java/pom.xml" ["java/pom.xml"]

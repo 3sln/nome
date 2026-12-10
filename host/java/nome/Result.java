@@ -1,4 +1,4 @@
-package nome;
+package com._3sln.nome;
 
 /// What `ctx.expand`'s continuation is handed -- SPEC §2.0.2's
 /// `{ outcome, state, live }`.
@@ -7,7 +7,7 @@ package nome;
 /// CALLER is gone: `live` false means stop, and anything computed after it is
 /// discarded. That is a rule rather than a courtesy.
 public final class Result {
-    public final nome.Outcome outcome;
+    public final com._3sln.nome.Outcome outcome;
     /// The callee's recorded state.
     ///
     /// ABSENT IS NOT EMPTY, which the annotation is careful about and so is
@@ -19,7 +19,7 @@ public final class Result {
     /// Whether the CALLER is still in the tree.
     public final boolean live;
 
-    Result(nome.Outcome outcome, String state, boolean hasState,
+    Result(com._3sln.nome.Outcome outcome, String state, boolean hasState,
            boolean live) {
         this.outcome = outcome;
         this.state = state;

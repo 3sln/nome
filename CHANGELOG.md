@@ -54,6 +54,17 @@ error carries `kind` and `code`. Rust's `ErrorKind` word is `as_str()`. The pod'
 staged ops are `project` and `emit`; the CLI has one spelling a flag
 ([API differences](host/api-differences.txt)).
 
+**Names and the supported API.** Java's package is `com._3sln.nome` (the Maven
+group `com.3sln` in its legal Java spelling; Automatic-Module-Name
+`com._3sln.nome`), and C#'s namespace is `Nome`, as the NuGet id is. What each
+language guide names is the supported API; the rest is internal and hidden
+where the language allows: Java's generated classes and `Port` are
+package-private and C#'s `internal`, as are the layout-inspection accessors
+and the quirks, hints and encoding sheets; Go's `port` package is
+`internal/port`; Rust's `port`, generated modules and inspection methods are
+`#[doc(hidden)]`; the threaded WebAssembly module no longer exports the
+gate's pool hooks.
+
 **Moving from Prince.** The `prince-compat` setting reads style sheets written
 for Prince, and `nome migrate --from prince` rewrites them
 ([Prince compatibility](docs/prince-compat.md)).

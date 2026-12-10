@@ -179,8 +179,8 @@ doc, err := engine.ExpandTree(tree)
 |---|---|---|
 | Go | `nome.XHTMLCompiler`, errors `*nome.XMLError` | `go build -tags nome_noxhtml` |
 | Rust | `nome::XhtmlCompiler`, errors `TreeError` | the `noxhtml` Cargo feature (`--cfg feature="noxhtml"` for rustc) |
-| Java | `nome.XhtmlCompiler`, throws `IllegalArgumentException` | Maven profile `-Pnoxhtml` (leaves `XhtmlCompiler.java` out) |
-| C# | `nome.XhtmlCompiler`, throws `ArgumentException` | `dotnet build -p:NoXhtml=true` (defines `NOME_NOXHTML`) |
+| Java | `com._3sln.nome.XhtmlCompiler`, throws `IllegalArgumentException` | Maven profile `-Pnoxhtml` (leaves `XhtmlCompiler.java` out) |
+| C# | `Nome.XhtmlCompiler`, throws `ArgumentException` | `dotnet build -p:NoXhtml=true` (defines `NOME_NOXHTML`) |
 | C / C++ | `nome_compile_xhtml(engine, bytes, len)` → `nome_tree*`; `engine.compile_xhtml(bytes)` | a library built with the `noxhtml` feature; define `NOME_NO_XHTML` for the header |
 | Wasm / JS | `engine.compileXhtml(bytesOrText)` | `--cfg feature="noxhtml"`; `compileXhtml` then throws |
 | CLI | `.xhtml` / `.xht` inputs, or `--input-format xhtml` | `cargo build --features noxhtml`; such input is then an error naming the feature |
@@ -193,8 +193,8 @@ need it.
 
 | SDK | builder | expand |
 |---|---|---|
-| Java | `new nome.TreeBuilder(xml)`, same methods; refusals throw `IllegalArgumentException` | `engine.expandTree(t)`; `nome.Compiler.HTML`, `Engine.compilerFor(type)` |
-| C# | `new nome.TreeBuilder(xml)`, same methods; refusals throw `ArgumentException` | `engine.ExpandTree(t)`; `nome.Compilers.Html`, `Engine.CompilerFor(type)` |
+| Java | `new com._3sln.nome.TreeBuilder(xml)`, same methods; refusals throw `IllegalArgumentException` | `engine.expandTree(t)`; `com._3sln.nome.Compiler.HTML`, `Engine.compilerFor(type)` |
+| C# | `new Nome.TreeBuilder(xml)`, same methods; refusals throw `ArgumentException` | `engine.ExpandTree(t)`; `Nome.Compilers.Html`, `Engine.CompilerFor(type)` |
 | C | `nome_tree_new(xml)`, `nome_tree_element`, `nome_tree_attr`, `nome_tree_text`, `nome_tree_comment`, `nome_tree_pi`, `nome_tree_doctype`, `nome_tree_append`; -1 and `nome_last_error` on a refusal | `nome_expand_tree(eng, t)`, which consumes the tree |
 | C++ | `nome::TreeBuilder t(xml)`; refusals throw `nome::Error` | `engine.expand_tree(t)` |
 | JavaScript | `nome.tree(xml)`, the same methods (`processingInstruction`), and `TreeBuilder.HTML` etc. for the URIs | `await engine.expandTree(tree)`; a `DOMParser` result can be walked straight into it |

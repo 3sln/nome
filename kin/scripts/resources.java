@@ -1,6 +1,7 @@
 // The JVM arm of the resource-registry scenario. See `kin/scripts/resources`.
-import nome.Resources;
-import nome.Resources.Outcome;
+package com._3sln.nome;
+import com._3sln.nome.Resources;
+import com._3sln.nome.Resources.Outcome;
 
 public class Main {
     static Outcome table(String url) {

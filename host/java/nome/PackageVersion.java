@@ -1,4 +1,4 @@
-package nome;
+package com._3sln.nome;
 
 /** The package's version, version.edn's as the package was stamped (D1536): read
  * through {@link Engine#version()}. A method and not a public constant, which javac

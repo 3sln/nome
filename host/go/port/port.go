@@ -2,6 +2,9 @@
 //
 // @kin:link:ns: nome.port
 
+// Package port is the runtime nome's generated code calls. It is not part of
+// the supported API: the published module places it under internal/ (D1571),
+// so only nome's own packages import it.
 package port
 
 import (

@@ -1,11 +1,11 @@
-package nome;
+package com._3sln.nome;
 
 /// One stylesheet, with the arenas that hold it -- `host/go/nome`'s `Sheet`.
 ///
 /// THEY TRAVEL TOGETHER because a declaration is a token RANGE into the source:
 /// without the bytes every one of them is an offset into nothing.
 ///
-/// AND IT IS `StyleSheet` AND NOT `Sheet` because `nome.Sheet` IS ALREADY A
+/// AND IT IS `StyleSheet` AND NOT `Sheet` because `Sheet` IS ALREADY A
 /// CLASS HERE -- the generated `nome.sheet` module, whose `build` this hands a
 /// sheet's arenas to. Go has two namespaces for the two things and Java has
 /// one, so the host's half takes the longer name; the name is not part of the
@@ -17,16 +17,16 @@ public final class StyleSheet {
     /// name text the sheet never wrote.
     public byte[] src;
 
-    public final nome.Port.Cells rules;
-    public final nome.Port.Cells decls;
-    public final nome.Port.Cells sels;
-    public final nome.Port.Cells toks;
+    final Port.Cells rules;
+    final Port.Cells decls;
+    final Port.Cells sels;
+    final Port.Cells toks;
     /// Which layer row each top-level rule belongs to -- `nome.layers`' answer.
-    public final nome.Port.Cells owner;
+    final Port.Cells owner;
     /// Whether each rule's conditions hold -- `nome.conds`' mark, which is a
     /// MARK and not a prune because the medium is not a property of a sheet
     /// (D216).
-    public final nome.Port.Cells applies;
+    final Port.Cells applies;
 
     /// The cascade origin: 0 user-agent, 1 user, 2 author.
     public final int origin;
@@ -87,12 +87,12 @@ public final class StyleSheet {
         this.origin = origin;
         this.ctx = ctx;
         this.inline = inline;
-        this.rules = nome.Port.newCells();
-        this.decls = nome.Port.newCells();
-        this.sels = nome.Port.newCells();
-        this.toks = nome.Port.newCells();
-        this.owner = nome.Port.newCells();
-        this.applies = nome.Port.newCells();
+        this.rules = Port.newCells();
+        this.decls = Port.newCells();
+        this.sels = Port.newCells();
+        this.toks = Port.newCells();
+        this.owner = Port.newCells();
+        this.applies = Port.newCells();
     }
 
     /// THE SAME ARENAS AND NOT A COPY (P7.1 slice 3), which is SPEC §5.3 rule
@@ -101,7 +101,7 @@ public final class StyleSheet {
     /// make that two parses producing two identical arenas. What differs is the
     /// CHAIN -- the same sheet reached two ways has two sets of ancestors -- so
     /// that is the one thing this does not share.
-    StyleSheet(nome.StyleSheet other) {
+    StyleSheet(StyleSheet other) {
         this.src = other.src;
         this.origin = other.origin;
         this.ctx = other.ctx;

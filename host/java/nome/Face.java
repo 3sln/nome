@@ -1,4 +1,4 @@
-package nome;
+package com._3sln.nome;
 
 /// One `@font-face` the resolve phase filled -- `host/go/nome`'s `Face`.
 ///

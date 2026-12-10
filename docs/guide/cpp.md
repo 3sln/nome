@@ -102,3 +102,7 @@ std::string snapshot = cfg.pack_status_json();
 The document input is a built DOM; `Expand(html)` is the HTML compiler and `ExpandTree`. To feed a DOM from a parser you bring, see [Bring your own parser](dom-input.md).
 
 The library's version is `nome::version()`, `nome_version()`'s (D1536).
+
+## Supported API
+
+Only what this guide names is the supported API (D1571); anything else may change in any 0.x release. Names under `nome::detail` are the header's own plumbing and not API.

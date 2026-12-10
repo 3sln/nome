@@ -1,4 +1,4 @@
-package nome;
+package com._3sln.nome;
 
 /**
  * PACK REQUESTS (B15, D1462): emon's pack SDK, mirrored; the Go host's
@@ -174,9 +174,9 @@ public final class Packs {
     public Packs onPackStatus(java.util.function.Consumer<PackStatus> f) { this.onStatus = f; return this; }
 
     private synchronized String report(int json) {
-        nome.Port.Bytes b = nome.Port.newBytes();
-        nome.Packreq.pqStatusReport(table, json, b);
-        return new String(nome.Port.bytesBlob(b), UTF8);
+        Port.Bytes b = Port.newBytes();
+        Packreq.pqStatusReport(table, json, b);
+        return new String(Port.bytesBlob(b), UTF8);
     }
 
     /** D1483: one line over every pack this Packs has answered, by its last status:
@@ -217,9 +217,9 @@ public final class Packs {
     /** The pinned catalogue (release/resources.tsv without its comments). */
     public static synchronized byte[] builtinCatalogue() {
         if (builtin == null) {
-            nome.Port.Bytes b = nome.Port.newBytes();
-            nome.Packreq.pqBuiltin(b);
-            builtin = nome.Port.bytesBlob(b).clone();
+            Port.Bytes b = Port.newBytes();
+            Packreq.pqBuiltin(b);
+            builtin = Port.bytesBlob(b).clone();
         }
         return builtin;
     }
@@ -236,23 +236,23 @@ public final class Packs {
     public java.util.List<PackRequest> requests(Engine.Config cfg, Projection proj) {
         java.util.List<PackRequest> out = new java.util.ArrayList<>();
         java.util.List<PackRequest> press = new java.util.ArrayList<>();
-        nome.Port.Bytes pb = nome.Port.newBytes();
-        nome.Port.Cells job = nome.Port.newCells();
-        nome.Port.cellsAppend(job, cfg.job, 0, nome.Port.cellsLen(cfg.job));
-        nome.Packreq.pqPressRequests(job, cat(), mirrors.getBytes(UTF8), replace ? 1 : 0, pb);
-        for (String line : new String(nome.Port.bytesBlob(pb), UTF8).split("\n")) {
+        Port.Bytes pb = Port.newBytes();
+        Port.Cells job = Port.newCells();
+        Port.cellsAppend(job, cfg.job, 0, Port.cellsLen(cfg.job));
+        Packreq.pqPressRequests(job, cat(), mirrors.getBytes(UTF8), replace ? 1 : 0, pb);
+        for (String line : new String(Port.bytesBlob(pb), UTF8).split("\n")) {
             String[] f = line.split("\t", -1);
             if (f.length == 13) press.add(new PackRequest(f));
         }
         if (proj.missingHyphenation.isEmpty() && proj.missingSegmentation.isEmpty() && proj.missingWants.isEmpty()) return press;
         StringBuilder have = new StringBuilder();
         for (String name : FONT_PACKS)
-            if (cfg.packs.containsKey(nome.Bundledfonts.bfPackId(name.getBytes(UTF8)))) have.append("font/").append(name).append('\n');
-        nome.Port.Bytes b = nome.Port.newBytes();
-        nome.Packreq.pqRequests(proj.missingHyphenation.getBytes(UTF8), proj.missingSegmentation.getBytes(UTF8),
+            if (cfg.packs.containsKey(Bundledfonts.bfPackId(name.getBytes(UTF8)))) have.append("font/").append(name).append('\n');
+        Port.Bytes b = Port.newBytes();
+        Packreq.pqRequests(proj.missingHyphenation.getBytes(UTF8), proj.missingSegmentation.getBytes(UTF8),
             proj.missingWants.getBytes(UTF8), have.toString().getBytes(UTF8), catalogue != null ? catalogue : builtinCatalogue(),
             mirrors.getBytes(UTF8), replace ? 1 : 0, b);
-        for (String line : new String(nome.Port.bytesBlob(b), UTF8).split("\n")) {
+        for (String line : new String(Port.bytesBlob(b), UTF8).split("\n")) {
             String[] f = line.split("\t", -1);
             if (f.length == 13) out.add(new PackRequest(f));
         }
@@ -264,29 +264,29 @@ public final class Packs {
      *  itself, or the entry of a ZIP holding it (kin's {@code pq-unpack}) --
      *  every byte checked against the pins. Throws why not. */
     private byte[] unpack(PackRequest r, byte[] data, String url) {
-        nome.Port.Bytes b = nome.Port.newBytes();
-        int code = nome.Packreq.pqUnpack(data, cat(), r.pack.getBytes(UTF8), url.getBytes(UTF8), (int) r.bytes, r.sha256.getBytes(UTF8), b);
+        Port.Bytes b = Port.newBytes();
+        int code = Packreq.pqUnpack(data, cat(), r.pack.getBytes(UTF8), url.getBytes(UTF8), (int) r.bytes, r.sha256.getBytes(UTF8), b);
         if (code == 0) {
-            byte[] out = nome.Port.bytesBlob(b);
+            byte[] out = Port.bytesBlob(b);
             return out.length > 0 ? out.clone() : data;
         }
         if (code == 1) throw new IllegalStateException("size mismatch: expected " + r.bytes + " bytes, got " + data.length);
         if (code == 2) throw new IllegalStateException("SHA-256 mismatch");
-        nome.Port.Bytes why = nome.Port.newBytes();
-        nome.Packreq.pqUnpackWhy(code, 0, why);
-        throw new IllegalStateException(new String(nome.Port.bytesBlob(why), UTF8));
+        Port.Bytes why = Port.newBytes();
+        Packreq.pqUnpackWhy(code, 0, why);
+        throw new IllegalStateException(new String(Port.bytesBlob(why), UTF8));
     }
 
     /** D1488: a hook's {@link PackSource}, read whole -- refused, before a byte
      *  is read, when larger than kin's {@code pq-source-max}. */
     private byte[] readSource(PackRequest r, PackSource s) {
-        int max = nome.Packreq.pqSourceMax(cat(), r.pack.getBytes(UTF8), (int) r.bytes);
+        int max = Packreq.pqSourceMax(cat(), r.pack.getBytes(UTF8), (int) r.bytes);
         long n;
         try { n = s.size(); } catch (java.io.IOException e) { throw new IllegalStateException("the source: " + e.getMessage()); }
         if (n < 0 || n > max) {
-            nome.Port.Bytes why = nome.Port.newBytes();
-            nome.Packreq.pqUnpackWhy(-1, max, why);
-            throw new IllegalStateException(new String(nome.Port.bytesBlob(why), UTF8));
+            Port.Bytes why = Port.newBytes();
+            Packreq.pqUnpackWhy(-1, max, why);
+            throw new IllegalStateException(new String(Port.bytesBlob(why), UTF8));
         }
         byte[] b = new byte[(int) n];
         int at = 0;
@@ -309,7 +309,7 @@ public final class Packs {
         if (mode == NEVER && !required) return 0;
         int n = 0, before = notes.size();
         for (PackRequest r : requests(cfg, proj)) {
-            if (mode == NEVER) { note(nome.Packreq.pqNoteUnavailable(), r, "the mode is never"); continue; }
+            if (mode == NEVER) { note(Packreq.pqNoteUnavailable(), r, "the mode is never"); continue; }
             byte[] data = obtain(r);
             if (data == null) continue;
             try {
@@ -319,19 +319,19 @@ public final class Packs {
                     case "font": cfg.fontPack(r.tag, data); break;
                     // D1488: the press profile, as the output intent with its
                     // registered condition and description (`jb-intent-pack`).
-                    case "icc": nome.Pdfjob.jbIntentPack(cfg.job, data, r.tag.getBytes(UTF8), r.version.getBytes(UTF8)); break;
+                    case "icc": Pdfjob.jbIntentPack(cfg.job, data, r.tag.getBytes(UTF8), r.version.getBytes(UTF8)); break;
                     default: throw new IllegalArgumentException("a " + r.kind + " cannot be registered");
                 }
                 n++;
             } catch (RuntimeException e) {
                 status(r, FAILED, 0, "", String.valueOf(e.getMessage()), "");
-                note(nome.Packreq.pqNoteRegisterFailed(), r, String.valueOf(e.getMessage()));
+                note(Packreq.pqNoteRegisterFailed(), r, String.valueOf(e.getMessage()));
             }
         }
         if (required && notes.size() > before) {
-            nome.Port.Bytes b = nome.Port.newBytes();
-            nome.Packreq.pqRequired(String.join("\n", notes.subList(before, notes.size())).getBytes(UTF8), b);
-            throw new RuntimeException(new String(nome.Port.bytesBlob(b), UTF8));
+            Port.Bytes b = Port.newBytes();
+            Packreq.pqRequired(String.join("\n", notes.subList(before, notes.size())).getBytes(UTF8), b);
+            throw new RuntimeException(new String(Port.bytesBlob(b), UTF8));
         }
         return n;
     }
@@ -341,10 +341,10 @@ public final class Packs {
     private void status(PackRequest r, int state, long done, String mirror, String reason, String source) {
         // D1483: kin's table keeps the last status of each pack.
         synchronized (this) {
-            nome.Port.Bytes b = nome.Port.newBytes();
-            nome.Packreq.pqStatusRecord(table, r.pack.getBytes(UTF8), state, done, r.bytes, mirror.getBytes(UTF8),
+            Port.Bytes b = Port.newBytes();
+            Packreq.pqStatusRecord(table, r.pack.getBytes(UTF8), state, done, r.bytes, mirror.getBytes(UTF8),
                 reason.getBytes(UTF8), source.getBytes(UTF8), b);
-            table = nome.Port.bytesBlob(b).clone();
+            table = Port.bytesBlob(b).clone();
         }
         if (onStatus != null) onStatus.accept(new PackStatus(r.pack, state, done, r.bytes, mirror, reason, source));
     }
@@ -354,13 +354,13 @@ public final class Packs {
     }
 
     private void note(int what, PackRequest r, String detail) {
-        nome.Port.Bytes b = nome.Port.newBytes();
-        nome.Packreq.pqNote(what, r.pack.getBytes(UTF8), detail.getBytes(UTF8), r.fallback.getBytes(UTF8), b);
-        notes.add(new String(nome.Port.bytesBlob(b), UTF8));
+        Port.Bytes b = Port.newBytes();
+        Packreq.pqNote(what, r.pack.getBytes(UTF8), detail.getBytes(UTF8), r.fallback.getBytes(UTF8), b);
+        notes.add(new String(Port.bytesBlob(b), UTF8));
     }
 
     private static String verify(byte[] data, PackRequest r) {
-        int v = nome.Packreq.pqVerify(data, (int) r.bytes, r.sha256.getBytes(UTF8));
+        int v = Packreq.pqVerify(data, (int) r.bytes, r.sha256.getBytes(UTF8));
         if (v == 0) return null;
         if (v == 1) return "size mismatch: expected " + r.bytes + " bytes, got " + data.length;
         return "SHA-256 mismatch";
@@ -388,11 +388,11 @@ public final class Packs {
         java.nio.file.Path path = cachePath(sha), memo = memoPath(sha);
         long[] s = path == null ? null : stamp(path);
         if (s == null) return;
-        nome.Port.Bytes out = nome.Port.newBytes();
-        nome.Packreq.pqMemo(s[0], s[1], out);
+        Port.Bytes out = Port.newBytes();
+        Packreq.pqMemo(s[0], s[1], out);
         try {
             java.nio.file.Files.createDirectories(memo.getParent());
-            java.nio.file.Files.write(memo, nome.Port.bytesBlob(out));
+            java.nio.file.Files.write(memo, Port.bytesBlob(out));
         } catch (java.io.IOException e) { }
     }
 
@@ -405,7 +405,7 @@ public final class Packs {
         if (s == null) return null;
         try {
             byte[] m = java.nio.file.Files.readAllBytes(memoPath(r.sha256));
-            if (nome.Packreq.pqMemoTrusted(m, s[0], s[1], (int) r.bytes) == 1) {
+            if (Packreq.pqMemoTrusted(m, s[0], s[1], (int) r.bytes) == 1) {
                 byte[] b = java.nio.file.Files.readAllBytes(path);
                 if (b.length == r.bytes) { memoWrite(r.sha256); return b; }
             }
@@ -438,9 +438,9 @@ public final class Packs {
                 listing.append(m != null ? m[1] : s[1]).append(' ').append(s[0]).append(' ').append(name).append('\n');
             }
         } catch (java.io.IOException e) { return; }
-        nome.Port.Bytes out = nome.Port.newBytes();
-        nome.Packreq.pqEvict(listing.toString().getBytes(UTF8), cacheLimit, keep.getBytes(UTF8), out);
-        for (String sha : new String(nome.Port.bytesBlob(out), UTF8).split("\n")) {
+        Port.Bytes out = Port.newBytes();
+        Packreq.pqEvict(listing.toString().getBytes(UTF8), cacheLimit, keep.getBytes(UTF8), out);
+        for (String sha : new String(Port.bytesBlob(out), UTF8).split("\n")) {
             if (sha.isEmpty()) continue;
             try { java.nio.file.Files.deleteIfExists(cachePath(sha)); java.nio.file.Files.deleteIfExists(memoPath(sha)); }
             catch (java.io.IOException e) { }
@@ -495,15 +495,15 @@ public final class Packs {
                 answer = PackDecision.DECLINE;
             }
         }
-        int go = nome.Packreq.pqAction(0, mode, hooked, answer, fetcher != null ? 1 : 0);
-        if (go == nome.Packreq.pqGoDeclined()) {
+        int go = Packreq.pqAction(0, mode, hooked, answer, fetcher != null ? 1 : 0);
+        if (go == Packreq.pqGoDeclined()) {
             status(r, DECLINED, 0, "", "", "");
-            note(nome.Packreq.pqNoteDeclined(), r, "");
-        } else if (go == nome.Packreq.pqGoUnavailable()) {
+            note(Packreq.pqNoteDeclined(), r, "");
+        } else if (go == Packreq.pqGoUnavailable()) {
             String why = mode != AUTO ? "the network is not used in this mode" : "no fetcher";
             status(r, FAILED, 0, "", why, "");
-            note(nome.Packreq.pqNoteUnavailable(), r, why);
-        } else if (go == nome.Packreq.pqGoInstall()) {
+            note(Packreq.pqNoteUnavailable(), r, why);
+        } else if (go == Packreq.pqGoInstall()) {
             status(r, VERIFYING, 0, "", "", "");
             byte[] p;
             try {
@@ -512,35 +512,35 @@ public final class Packs {
             } catch (IllegalStateException e) {
                 String why = e.getMessage();
                 status(r, FAILED, 0, "", why, "");
-                note(nome.Packreq.pqNoteProvideFailed(), r, why);
+                note(Packreq.pqNoteProvideFailed(), r, why);
                 return null;
             }
             return keep(r, p, "provided");
-        } else if (go == nome.Packreq.pqGoFetch()) {
+        } else if (go == Packreq.pqGoFetch()) {
             return download(r);
         } else {
             status(r, MISSING, 0, "", "", "");
-            note(nome.Packreq.pqNoteDeferred(), r, "");
+            note(Packreq.pqNoteDeferred(), r, "");
         }
         return null;
     }
 
     private byte[] download(PackRequest r) {
         status(r, QUEUED, 0, "", "", "");
-        int what = nome.Packreq.pqNoteFetchFailed();
+        int what = Packreq.pqNoteFetchFailed();
         String why = "no URL a fetcher may use";
         for (String url : r.urls) {
-            if (nome.Packreq.pqUrlOk(url.getBytes(UTF8)) != 1) continue;
+            if (Packreq.pqUrlOk(url.getBytes(UTF8)) != 1) continue;
             status(r, DOWNLOADING, 0, url, "", "");
             if (event(r, START, 0, url, "")) return cancelled(r, url);
             byte[] data;
             try {
-                long max = nome.Packreq.pqUrlMax(cat(), r.pack.getBytes(UTF8), url.getBytes(UTF8), (int) r.bytes);
+                long max = Packreq.pqUrlMax(cat(), r.pack.getBytes(UTF8), url.getBytes(UTF8), (int) r.bytes);
                 data = fetcher.fetch(url, max, done -> event(r, PROGRESS, done, url, ""));
             } catch (Cancelled e) {
                 return cancelled(r, url);
             } catch (Exception e) {
-                what = nome.Packreq.pqNoteFetchFailed();
+                what = Packreq.pqNoteFetchFailed();
                 why = url + ": " + e.getMessage();
                 event(r, FAIL, 0, url, why);
                 continue;
@@ -549,7 +549,7 @@ public final class Packs {
             try {
                 data = unpack(r, data, url);
             } catch (IllegalStateException e) {
-                what = nome.Packreq.pqNoteHashMismatch();
+                what = Packreq.pqNoteHashMismatch();
                 why = url + ": " + e.getMessage();
                 event(r, FAIL, 0, url, why);
                 continue;
@@ -565,7 +565,7 @@ public final class Packs {
     private byte[] cancelled(PackRequest r, String url) {
         event(r, CANCELLED, 0, url, "");
         status(r, FAILED, 0, url, "cancelled", "");
-        note(nome.Packreq.pqNoteCancelled(), r, "");
+        note(Packreq.pqNoteCancelled(), r, "");
         return null;
     }
 
@@ -578,7 +578,7 @@ public final class Packs {
             .proxy(java.net.ProxySelector.of(null))
             .connectTimeout(java.time.Duration.ofSeconds(20)).build();
         return (url, max, progress) -> {
-            if (nome.Packreq.pqUrlOk(url.getBytes(UTF8)) != 1) throw new java.io.IOException("not an https:// URL or a loopback http:// one");
+            if (Packreq.pqUrlOk(url.getBytes(UTF8)) != 1) throw new java.io.IOException("not an https:// URL or a loopback http:// one");
             java.net.http.HttpResponse<java.io.InputStream> resp = client.send(
                 java.net.http.HttpRequest.newBuilder(java.net.URI.create(url)).GET().build(),
                 java.net.http.HttpResponse.BodyHandlers.ofInputStream());

@@ -1,4 +1,4 @@
-package nome;
+package com._3sln.nome;
 
 /**
  * What a medium makes of a `Document` -- SPEC 8's second value, SPEC 2.2's stage 2.
@@ -7,35 +7,35 @@ package nome;
  * every box in box order, -1 for a box that produced no fragment.
  */
 public final class Projection {
-    private final nome.Port.Cells svg=nome.Port.newCells();
-    private final nome.Port.Cells state;
+    private final Port.Cells svg=Port.newCells();
+    private final Port.Cells state;
     private final int boxes;
     private final int pages;
     private final int rounds;
     private final boolean settled;
-    private final nome.Port.Cells frags;
+    private final Port.Cells frags;
     /// The fragments, for the container measure (D1323).
-    nome.Port.Cells fragsCells() { return frags; }
-    private final nome.Port.Cells placed;
-    private final nome.Port.Cells windows;
+    Port.Cells fragsCells() { return frags; }
+    private final Port.Cells placed;
+    private final Port.Cells windows;
     private final int mode;
-    private final nome.Port.Cells texts;
-    private final nome.Port.Cells runs;
-    private final nome.Port.Cells uni;
+    private final Port.Cells texts;
+    private final Port.Cells runs;
+    private final Port.Cells uni;
     private final int inlineSize;
     private final int firstRoom;
     private final int nextRoom;
-    private final nome.Port.Cells geo;
+    private final Port.Cells geo;
     /** The geometry arena, for emission's picture keys (CD29). */
-    nome.Port.Cells geoCells() { return geo; }
+    Port.Cells geoCells() { return geo; }
     private final int prog;
-    nome.Medium medium;
+    Medium medium;
 
-    Projection(nome.Port.Cells state, int boxes, int pages, int rounds,
-               boolean settled, nome.Port.Cells frags, nome.Port.Cells placed,
-               nome.Port.Cells windows, int mode, nome.Port.Cells texts, nome.Port.Cells runs,
-               nome.Port.Cells uni, int inlineSize, int firstRoom,
-               int nextRoom, nome.Port.Cells geo, int prog) {
+    Projection(Port.Cells state, int boxes, int pages, int rounds,
+               boolean settled, Port.Cells frags, Port.Cells placed,
+               Port.Cells windows, int mode, Port.Cells texts, Port.Cells runs,
+               Port.Cells uni, int inlineSize, int firstRoom,
+               int nextRoom, Port.Cells geo, int prog) {
         this.state = state;
         this.boxes = boxes;
         this.pages = pages;
@@ -58,26 +58,26 @@ public final class Projection {
     /** One cell of a page's geometry row: the first page's, else a left or a
      * right page's by §3.3's parity. */
     private int pageGeo(int page, int field) {
-        return nome.Emitloop.epPageGeo(geo, prog, page, field);
+        return Emitloop.epPageGeo(geo, prog, page, field);
     }
 
     /** A page's page box -- its `/MediaBox` -- and where its area sits in it. */
-    public int boxWidth(int page) { return pageGeo(page, nome.Pagectx.pcxGeoBoxWidth()); }
-    public int boxHeight(int page) { return pageGeo(page, nome.Pagectx.pcxGeoBoxHeight()); }
-    public int areaLeft(int page) { return pageGeo(page, nome.Pagectx.pcxGeoAreaLeft()); }
-    public int areaTop(int page) { return pageGeo(page, nome.Pagectx.pcxGeoAreaTop()); }
+    public int boxWidth(int page) { return pageGeo(page, Pagectx.pcxGeoBoxWidth()); }
+    public int boxHeight(int page) { return pageGeo(page, Pagectx.pcxGeoBoxHeight()); }
+    public int areaLeft(int page) { return pageGeo(page, Pagectx.pcxGeoAreaLeft()); }
+    public int areaTop(int page) { return pageGeo(page, Pagectx.pcxGeoAreaTop()); }
 
     /** An accepted page's logical inline size in LayoutUnits. */
-    public int pageWidth(int page) { return nome.Emitloop.epPageInline(geo,prog,page,mode,inlineSize); }
+    public int pageWidth(int page) { return Emitloop.epPageInline(geo,prog,page,mode,inlineSize); }
 
     /** The TEXT stage's glyph-and-character pairs. */
-    public nome.Port.Cells uniPairs() { return uni; }
-    nome.Port.Cells placedArena() { return placed; }
-    nome.Port.Cells windowsArena() { return windows; }
+    Port.Cells uniPairs() { return uni; }
+    Port.Cells placedArena() { return placed; }
+    Port.Cells windowsArena() { return windows; }
 
     /** A page's block room. THE FIRST PAGE MAY DIFFER FROM THE REST. */
     public int pageHeight(int page) {
-        return nome.Emitloop.epPageRoom(geo,prog,page,mode,firstRoom,nextRoom);
+        return Emitloop.epPageRoom(geo,prog,page,mode,firstRoom,nextRoom);
     }
 
     public int boxes() { return boxes; }
@@ -116,7 +116,7 @@ public final class Projection {
     /// (docs/prince-compat.md). "" when none, and always with it off.
     public String princeCompat() { return princeCompat; }
     /** TWO IS THE FLOOR: settling is a cycle of length one. */
-    public int rounds() { return rounds; }
+    int rounds() { return rounds; }
     /** Whether it settled rather than cycled -- ambiguous, not runaway. */
     public boolean settled() { return settled; }
 
@@ -134,8 +134,8 @@ public final class Projection {
      * borders are P5.8's, glyph runs need the shaped buffer the TEXT stage holds,
      * and images need the resource ids.
      */
-    public int displayList(nome.Engine e, nome.Document d, int page,
-                           nome.Port.Cells tape) {
+    int displayList(Engine e, Document d, int page,
+                           Port.Cells tape) {
         return displayListWith(paintInputs(e, d), page, tape);
     }
 
@@ -147,17 +147,17 @@ public final class Projection {
      * them once and hands them to every page.
      */
     static final class PaintInputs {
-        nome.Port.Cells steps, colours, borders, radii, images, lattice, index, tags;
+        Port.Cells steps, colours, borders, radii, images, lattice, index, tags;
         /** How many background pictures the document's boxes have (B23). */
         int bgCount;
     }
 
-    PaintInputs paintInputs(nome.Engine e, nome.Document d) {
+    PaintInputs paintInputs(Engine e, Document d) {
         PaintInputs in = new PaintInputs();
-        in.steps = nome.Port.newCells(); in.colours = nome.Port.newCells();
-        in.borders = nome.Port.newCells(); in.radii = nome.Port.newCells();
-        in.images = nome.Port.newCells(); in.lattice = nome.Port.newCells();
-        in.index = nome.Port.newCells(); in.tags = nome.Port.newCells();
+        in.steps = Port.newCells(); in.colours = Port.newCells();
+        in.borders = Port.newCells(); in.radii = Port.newCells();
+        in.images = Port.newCells(); in.lattice = Port.newCells();
+        in.index = Port.newCells(); in.tags = Port.newCells();
         in.bgCount = d.paintInputs(e, frags, placed, texts, in.steps, in.colours, in.borders, in.radii,
             in.images, in.lattice, in.index, in.tags, geo, mode, medium);
         return in;
@@ -166,35 +166,35 @@ public final class Projection {
     /** Every page's content stream, and off the same tapes the alphas and
      * each face's glyphs: {@code epPages} (HK.4, D1074). */
     int emitFile(PaintInputs in, byte[][] pictures, int bgBase, byte[][] faces,
-            nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text,
-            byte[] t, nome.Port.Cells rows, byte[] baseurl, nome.Port.Cells links, nome.Port.Cells out, nome.Port.Cells sourceBudget, nome.Port.Cells preferences, nome.Port.Cells job,
-            nome.Port.Cells kids, nome.Port.Cells pgen, nome.Port.Cells gcx) {
-        nome.Port.Cells rasterBudget=nome.Port.newCells();nome.Limits.lkBudgetCopy(sourceBudget,rasterBudget);
-        return nome.Emitfile.efEmitJob(in.steps, in.colours, in.borders, in.radii,
+            Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text,
+            byte[] t, Port.Cells rows, byte[] baseurl, Port.Cells links, Port.Cells out, Port.Cells sourceBudget, Port.Cells preferences, Port.Cells job,
+            Port.Cells kids, Port.Cells pgen, Port.Cells gcx) {
+        Port.Cells rasterBudget=Port.newCells();Limits.lkBudgetCopy(sourceBudget,rasterBudget);
+        return Emitfile.efEmitJob(in.steps, in.colours, in.borders, in.radii,
             in.images, in.lattice, in.index, placed, windows, frags, texts, runs,
             mode, geo, prog, pages, pictures, svg, bgBase, faces, uni, boxes, nodes, attrs, text,
             t, rows, baseurl, links, in.tags, out, rasterBudget, preferences, job, kids, pgen, gcx, state);
     }
 
-    void prepareSVG(nome.Engine e,nome.Document d) {
-        PaintInputs paint=paintInputs(e,d); nome.Port.Cells keys=nome.Port.newCells(); byte[][] pictures=d.emissionPictures(e,keys,geo); nome.Port.Cells fspan=nome.Port.newCells(); byte[] fdesc=d.faceTable(fspan);
-        nome.Emitfile.efSvgProject(paint.steps,paint.colours,paint.borders,paint.radii,
-            paint.images,paint.lattice,paint.index,placed,windows,frags,texts,runs,mode,geo,pages,pictures,nome.Emitfile.efBgBase(keys),paint.tags,d.faceBlobs(),fdesc,fspan,uni,d.profileTable(),svg);
+    void prepareSVG(Engine e,Document d) {
+        PaintInputs paint=paintInputs(e,d); Port.Cells keys=Port.newCells(); byte[][] pictures=d.emissionPictures(e,keys,geo); Port.Cells fspan=Port.newCells(); byte[] fdesc=d.faceTable(fspan);
+        Emitfile.efSvgProject(paint.steps,paint.colours,paint.borders,paint.radii,
+            paint.images,paint.lattice,paint.index,placed,windows,frags,texts,runs,mode,geo,pages,pictures,Emitfile.efBgBase(keys),paint.tags,d.faceBlobs(),fdesc,fspan,uni,d.profileTable(),svg);
     }
 
     /** One page's display list over inputs built once. */
-    int displayListWith(PaintInputs in, int page, nome.Port.Cells tape) {
+    int displayListWith(PaintInputs in, int page, Port.Cells tape) {
         // TWO SCRATCH ARENAS AND NOT ONE, because a band is built in two steps:
         // the quadrilateral `bdSide` answers, and the path that carries a ring
         // count ahead of it. Cells only push.
-        nome.Port.Cells path = nome.Port.newCells();
-        nome.Port.Cells quad = nome.Port.newCells();
-        int n = nome.Emitloop.epTaggedPageTape(in.steps, placed, windows, frags, in.colours,
+        Port.Cells path = Port.newCells();
+        Port.Cells quad = Port.newCells();
+        int n = Emitloop.epTaggedPageTape(in.steps, placed, windows, frags, in.colours,
             in.borders, in.radii, texts, runs, in.images, in.lattice, page, mode,
             path, quad, tape, in.index, geo, in.tags);
         // B23: and the page's own background images, numbered after the
         // document's background pictures as emission numbers them.
-        return n + nome.Emitloop.epPageBgImages(geo, page, tape, in.bgCount);
+        return n + Emitloop.epPageBgImages(geo, page, tape, in.bgCount);
     }
 
     /** The page a box's first fragment landed on, or -1 (SPEC 2.2.1). */
@@ -202,6 +202,6 @@ public final class Projection {
         if (b < 0 || b >= boxes) {
             return -1;
         }
-        return nome.Port.cellsAt(state, b);
+        return Port.cellsAt(state, b);
     }
 }

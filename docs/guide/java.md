@@ -23,13 +23,15 @@ both documents contain their styles and use bundled fonts.
 Run `bb package --host java`. Use `dist/java/maven/com/3sln/nome/<version>/nome-<version>.jar`: compile with `javac -cp /path/to/nome-<version>.jar Consumer.java`, then run `java -cp .:/path/to/nome-<version>.jar Consumer` (use `;` for the Windows classpath separator). The jar carries all bundled fonts.
 
 ```java snippet=Consumer.java
+import com._3sln.nome.Engine;
+import com._3sln.nome.Medium;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
 class Consumer {
     public static void main(String[] args) throws Exception {
-        var engine = new nome.Engine(nome.Engine.newConfig());
-        var medium = new nome.Medium(794 * 64, 1123 * 64, 1123 * 64, 0, 0);
+        var engine = new Engine(Engine.newConfig());
+        var medium = new Medium(794 * 64, 1123 * 64, 1123 * 64, 0, 0);
         var pdf = engine.render(Files.readString(Path.of("invoice.html")), medium);
         Files.write(Path.of("out.pdf"), pdf);
     }
@@ -47,7 +49,7 @@ picture, with `resolve-required` (D1494, D1565) instead of
 leaving them out -- call `resolve` before `project` and `emit`. `render` always
 resolves.
 
-Every failure an entry point meets is a `nome.NomeException` (unchecked; D1484): `kind()` is `limit` (a [generated limit](../limits.md) reached; `name()` is the limit, `pixels-total`), `refused` (a named refusal such as `pdf-ua-figure-alt` or `pack-required`), `tree` (a document that is not a tree), `config` (a setting, limit or pack nome does not have), `executor` (`executor-contract`) or `internal` (a bug in nome, or your own callback's exception: the kind says so and `getCause()` keeps the original exception and its stack), the same words in every SDK, and `getMessage()` is the sentence every host prints. Nothing else escapes `render`, the stages, the compilers, the `TreeBuilder` or the validating `Config` setters, and the engine renders again after one. Java settings/limits are installed on the current execution thread; the last installation lasts until replaced. The jar declares Automatic-Module-Name `nome`.
+Every failure an entry point meets is a `com._3sln.nome.NomeException` (unchecked; D1484): `kind()` is `limit` (a [generated limit](../limits.md) reached; `name()` is the limit, `pixels-total`), `refused` (a named refusal such as `pdf-ua-figure-alt` or `pack-required`), `tree` (a document that is not a tree), `config` (a setting, limit or pack nome does not have), `executor` (`executor-contract`) or `internal` (a bug in nome, or your own callback's exception: the kind says so and `getCause()` keeps the original exception and its stack), the same words in every SDK, and `getMessage()` is the sentence every host prints. Nothing else escapes `render`, the stages, the compilers, the `TreeBuilder` or the validating `Config` setters, and the engine renders again after one. Java settings/limits are installed on the current execution thread; the last installation lasts until replaced. The classes are in the package `com._3sln.nome` (the Maven group `com.3sln` in its legal Java spelling; D1571), and the jar declares Automatic-Module-Name `com._3sln.nome`.
 
 Use this binding’s Config setting/limit methods before constructing the engine.
 `forms` set to `interactive` makes HTML controls fillable PDF fields.
@@ -80,7 +82,7 @@ to 16 s. Output is the same either way.
 A long document's independent units run on the config's executor (PP0, D1472):
 
 ```java unverified: a fragment of a config; bb driver's --stage=stress and bb capi drive the executor in every binding
-cfg.executor(nome.Executor.workers(8)); // or nome.Executor.of(myExecutorService)
+cfg.executor(Executor.workers(8)); // com._3sln.nome.Executor; or Executor.of(myExecutorService)
 ```
 
 The default is serial and is the byte reference; **any thread count gives the same bytes**. nome wraps each unit: it runs under the engine's settings on whatever thread runs it, its failure is caught, the lowest-index one is re-raised after the join, and an executor that skips, repeats or abandons a unit is refused with `executor-contract`. Today the units are a resolve's image decodes and, 64 pages at a time, the pages' display lists and their deflated streams (PP1, PP2), each embedded face's subset and streams, the paint inputs' box rows, 2,048 boxes at a time (PP3), and, when an executor is configured, the text pass's leaf paragraphs, 32 at a time (PP4), and the layout facts' box rows, 2,048 boxes at a time (PP5); B21's later jobs join as they land ([threads](../settings.md#threads-the-executor)).
@@ -103,13 +105,18 @@ To fail instead of falling back (D1473), make the handler required with
 element's `lang` as the fallback does (`zh-Hant` Han asks for cjk-tc).
 
 ```java unverified: a sketch of the calls; bb packs drives them in every binding
-nome.Packs pk = nome.Packs.defaults()
-    .onPackNeeded(r -> r.redistributable ? nome.Packs.PackDecision.fetch() : nome.Packs.PackDecision.decline())
-    .onPackStatus(s -> System.err.println(s.pack + " " + nome.Packs.stateName(s.state)));
-nome.Engine.Config cfg = nome.Engine.newConfig().packs(pk);
-byte[] pdf = new nome.Engine(cfg).render(source, medium);
+// import com._3sln.nome.*;
+Packs pk = Packs.defaults()
+    .onPackNeeded(r -> r.redistributable ? Packs.PackDecision.fetch() : Packs.PackDecision.decline())
+    .onPackStatus(s -> System.err.println(s.pack + " " + Packs.stateName(s.state)));
+Engine.Config cfg = Engine.newConfig().packs(pk);
+byte[] pdf = new Engine(cfg).render(source, medium);
 for (String n : pk.takeNotes()) System.err.println(n);
 ```
 The document input is a built DOM; `Expand(html)` is the HTML compiler and `ExpandTree`. To feed a DOM from a parser you bring, see [Bring your own parser](dom-input.md).
 
-The library's version is `nome.Engine.version()` (version.edn's, as the jar was packaged; D1536).
+The library's version is `com._3sln.nome.Engine.version()` (version.edn's, as the jar was packaged; D1536).
+
+## Supported API
+
+Only what this guide names is the supported API (D1571); anything else may change in any 0.x release. The generated classes and the runtime they call (`Port`) are package-private, and so are the layout-inspection methods the gates read (`Document.boxTree`, `boxAt`, `display`, `layoutFacts`, `textPass`, `paintBoxes`, `marshal`, `Projection.displayList`, `rounds`, `Engine.settingOf`, the arena fields) and the `quirksSheet`/`hintsSheet`/`encodingSheet` style sheets; nome's own harnesses compile into the package.

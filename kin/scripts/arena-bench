@@ -95,8 +95,8 @@ pub fn arena_report(pages:i32,rounds:i32) {
     for host, path, fn, call in [
         ('go', w/'go/round/round.go', 'func RdPrintedBreak(', 'port.ArenaBoundary'),
         ('rust', w/'rust/nome/round.rs', 'pub fn rd_printed_break(', 'crate::port::arena_boundary'),
-        ('java', w/'java/nome/Round.java', 'public static int rdPrintedBreak(', 'nome.Port.arenaBoundary'),
-        ('csharp', w/'cs/Round.cs', 'public static int RdPrintedBreak(', 'nome.Port.ArenaBoundary')]:
+        ('java', w/'java/nome/Round.java', 'public static int rdPrintedBreak(', 'Port.arenaBoundary'),
+        ('csharp', w/'cs/Round.cs', 'public static int RdPrintedBreak(', 'Port.ArenaBoundary')]:
         s = path.read_text(); at = s.index('{', s.index(fn))+1
         path.write_text(s[:at]+'\n'+''.join(f'{call}({a});\n' for a in ARENAS)+s[at:])
     # A projection-only transcript avoids timing the separate PDF emitter.
@@ -141,8 +141,8 @@ pub fn arena_projection(arenas:&[&Cells]) {
     for path, old, new in [
         (w/'go/projloop/projloop.go', 'return port.CellsLen(pagefrags)', 'port.ArenaReport(port.CellsLen(pagefrags),rounds); port.ArenaProjection(frags,links,pagefrags,out,texts,runs,uni); return port.CellsLen(pagefrags)'),
         (w/'rust/nome/projloop.rs', 'return crate::port::cells_len(pagefrags);', 'crate::port::arena_report(crate::port::cells_len(pagefrags),rounds); crate::port::arena_projection(&[frags,links,pagefrags,out,texts,runs,uni]); return crate::port::cells_len(pagefrags);'),
-        (w/'java/nome/Projloop.java', 'return nome.Port.cellsLen(pagefrags);', 'nome.Port.arenaReport(nome.Port.cellsLen(pagefrags),rounds); nome.Port.arenaProjection(frags,links,pagefrags,out,texts,runs,uni); return nome.Port.cellsLen(pagefrags);'),
-        (w/'cs/Projloop.cs', 'return nome.Port.CellsLen(pagefrags);', 'nome.Port.ArenaReport(nome.Port.CellsLen(pagefrags),rounds); nome.Port.ArenaProjection(frags,links,pagefrags,@out,texts,runs,uni); return nome.Port.CellsLen(pagefrags);')]:
+        (w/'java/nome/Projloop.java', 'return Port.cellsLen(pagefrags);', 'Port.arenaReport(Port.cellsLen(pagefrags),rounds); Port.arenaProjection(frags,links,pagefrags,out,texts,runs,uni); return Port.cellsLen(pagefrags);'),
+        (w/'cs/Projloop.cs', 'return Port.CellsLen(pagefrags);', 'Port.ArenaReport(Port.CellsLen(pagefrags),rounds); Port.ArenaProjection(frags,links,pagefrags,@out,texts,runs,uni); return Port.CellsLen(pagefrags);')]:
         edit(path, old, new)
 
 
@@ -189,7 +189,7 @@ def main():
         doc=work/'pages.html'
         with doc.open('w') as out:run(['python3','kin/scripts/benchbook.py','--pages',a.pages],stdout=out)
         shutil.copyfile(doc,a.output/'pages.html')
-        binaries={'go':[work/'go'],'rust':[work/'rust'],'java':[jdk/'bin/java','-Xmx4g','-cp',w/'javabin','Render'],'csharp':['dotnet',w/'csbin/cs.dll']}
+        binaries={'go':[work/'go'],'rust':[work/'rust'],'java':[jdk/'bin/java','-Xmx4g','-cp',w/'javabin','com._3sln.nome.Render'],'csharp':['dotnet',w/'csbin/cs.dll']}
         rows=[]
         for rep in range(a.runs):
             for host in HOSTS:

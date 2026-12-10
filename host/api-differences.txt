@@ -38,9 +38,10 @@ err              Go only (D1484): Go's Config setters chain, so a refused
                  returns it; Rust's setters return their `Result`, Java's
                  and C#'s throw `NomeException` at the call.
 
-quirks_sheet     private in Rust, exported in Go
-hints_sheet      private in Rust, exported in Go
-encoding_sheet   private in Rust, exported in Go
+# D1571: `quirks_sheet`, `hints_sheet` and `encoding_sheet` were listed here
+# (private in Rust, exported in Go). They are internal in all four now: Go's
+# still exported for its `bb ua` harness but marked `Internal:` (which this
+# gate's surface leaves out), Java's package-private, C#'s `internal`.
 
 # --- the CONTEXT, which was listed for one phase and is not any more ---------
 #

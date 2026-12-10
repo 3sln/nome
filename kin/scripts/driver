@@ -292,8 +292,8 @@ case "$todo" in *java*)
   # compiler time against css-flexbox-1's 9 s of steady-state work -- while
   # C1's code renders a warm document no slower here. Three times less CPU on
   # the spec documents, the same bytes.
-  printf '#!/bin/sh\nexec "%s/bin/java" -XX:TieredStopAtLevel=1 -cp "%s" Render "$@"\n' "$JDK" "$work/javabin" > "$out/render-java"
-  printf '#!/bin/sh\nexec "%s/bin/java" -XX:TieredStopAtLevel=1 -cp "%s" Driver "$@"\n' "$JDK" "$work/javabin" > "$out/driver-java"
+  printf '#!/bin/sh\nexec "%s/bin/java" -XX:TieredStopAtLevel=1 -cp "%s" com._3sln.nome.Render "$@"\n' "$JDK" "$work/javabin" > "$out/render-java"
+  printf '#!/bin/sh\nexec "%s/bin/java" -XX:TieredStopAtLevel=1 -cp "%s" com._3sln.nome.Driver "$@"\n' "$JDK" "$work/javabin" > "$out/driver-java"
   chmod +x "$out/render-java" "$out/driver-java"
   ;;
 esac

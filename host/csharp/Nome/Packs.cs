@@ -5,7 +5,7 @@
 // the fetcher (HttpClient), the content-addressed cache the `nome` command
 // shares, and the callbacks. A config without `Packs`, or one in mode Never
 // (`new Packs()`'s), asks nothing and renders as it always did.
-namespace nome;
+namespace Nome;
 
 public sealed class Packs {
     // emon's modes: Never asks no hook and fetches nothing; Cache asks the
@@ -119,9 +119,9 @@ public sealed class Packs {
 
     string Report(int json) {
         lock (gate) {
-            var b = nome.Port.NewBytes();
-            nome.Packreq.PqStatusReport(table, json, b);
-            return System.Text.Encoding.UTF8.GetString(nome.Port.BytesBlob(b));
+            var b = Nome.Port.NewBytes();
+            Nome.Packreq.PqStatusReport(table, json, b);
+            return System.Text.Encoding.UTF8.GetString(Nome.Port.BytesBlob(b));
         }
     }
 
@@ -162,9 +162,9 @@ public sealed class Packs {
     public static byte[] BuiltinCatalogue() {
         lock (StateNames) {
             if (builtin == null) {
-                var b = nome.Port.NewBytes();
-                nome.Packreq.PqBuiltin(b);
-                builtin = (byte[]) nome.Port.BytesBlob(b).Clone();
+                var b = Nome.Port.NewBytes();
+                Nome.Packreq.PqBuiltin(b);
+                builtin = (byte[]) Nome.Port.BytesBlob(b).Clone();
             }
             return builtin;
         }
@@ -181,22 +181,22 @@ public sealed class Packs {
     public System.Collections.Generic.List<PackRequest> Requests(Engine.Config cfg, Projection proj) {
         var reqs = new System.Collections.Generic.List<PackRequest>();
         var press = new System.Collections.Generic.List<PackRequest>();
-        var pb = nome.Port.NewBytes();
-        var job = nome.Port.NewCells();
-        nome.Port.CellsAppend(job, cfg.Job, 0, nome.Port.CellsLen(cfg.Job));
-        nome.Packreq.PqPressRequests(job, Cat(), U(mirrors), replace ? 1 : 0, pb);
-        foreach (var line in System.Text.Encoding.UTF8.GetString(nome.Port.BytesBlob(pb)).Split('\n')) {
+        var pb = Nome.Port.NewBytes();
+        var job = Nome.Port.NewCells();
+        Nome.Port.CellsAppend(job, cfg.Job, 0, Nome.Port.CellsLen(cfg.Job));
+        Nome.Packreq.PqPressRequests(job, Cat(), U(mirrors), replace ? 1 : 0, pb);
+        foreach (var line in System.Text.Encoding.UTF8.GetString(Nome.Port.BytesBlob(pb)).Split('\n')) {
             var f = line.Split('\t');
             if (f.Length == 13) press.Add(new PackRequest(f));
         }
         if (proj.MissingHyphenationText.Length == 0 && proj.MissingSegmentationText.Length == 0 && proj.MissingWants.Length == 0) return press;
         var have = new System.Text.StringBuilder();
         foreach (var name in FontPacks)
-            if (cfg.FontPackBytes.ContainsKey(nome.Bundledfonts.BfPackId(U(name)))) have.Append("font/").Append(name).Append('\n');
-        var b = nome.Port.NewBytes();
-        nome.Packreq.PqRequests(U(proj.MissingHyphenationText), U(proj.MissingSegmentationText), U(proj.MissingWants),
+            if (cfg.FontPackBytes.ContainsKey(Nome.Bundledfonts.BfPackId(U(name)))) have.Append("font/").Append(name).Append('\n');
+        var b = Nome.Port.NewBytes();
+        Nome.Packreq.PqRequests(U(proj.MissingHyphenationText), U(proj.MissingSegmentationText), U(proj.MissingWants),
             U(have.ToString()), catalogue ?? BuiltinCatalogue(), U(mirrors), replace ? 1 : 0, b);
-        foreach (var line in System.Text.Encoding.UTF8.GetString(nome.Port.BytesBlob(b)).Split('\n')) {
+        foreach (var line in System.Text.Encoding.UTF8.GetString(Nome.Port.BytesBlob(b)).Split('\n')) {
             var f = line.Split('\t');
             if (f.Length == 13) reqs.Add(new PackRequest(f));
         }
@@ -208,19 +208,19 @@ public sealed class Packs {
     // itself, or the entry of a ZIP holding it (kin's `pq-unpack`) -- every
     // byte checked against the pins; `why` says why not.
     byte[] Unpack(PackRequest r, byte[] data, string url, out string why) {
-        var b = nome.Port.NewBytes();
-        int code = nome.Packreq.PqUnpack(data, Cat(), U(r.Pack), U(url), (int) r.Bytes, U(r.Sha256), b);
+        var b = Nome.Port.NewBytes();
+        int code = Nome.Packreq.PqUnpack(data, Cat(), U(r.Pack), U(url), (int) r.Bytes, U(r.Sha256), b);
         why = null;
         if (code == 0) {
-            var o = nome.Port.BytesBlob(b);
+            var o = Nome.Port.BytesBlob(b);
             return o.Length > 0 ? (byte[])o.Clone() : data;
         }
         if (code == 1) why = "size mismatch: expected " + r.Bytes + " bytes, got " + data.Length;
         else if (code == 2) why = "SHA-256 mismatch";
         else {
-            var w = nome.Port.NewBytes();
-            nome.Packreq.PqUnpackWhy(code, 0, w);
-            why = System.Text.Encoding.UTF8.GetString(nome.Port.BytesBlob(w));
+            var w = Nome.Port.NewBytes();
+            Nome.Packreq.PqUnpackWhy(code, 0, w);
+            why = System.Text.Encoding.UTF8.GetString(Nome.Port.BytesBlob(w));
         }
         return null;
     }
@@ -229,14 +229,14 @@ public sealed class Packs {
     // byte is read, when longer than kin's `pq-source-max`; another read to
     // one byte past it.
     byte[] ReadSource(PackRequest r, System.IO.Stream s, out string why) {
-        int max = nome.Packreq.PqSourceMax(Cat(), U(r.Pack), (int) r.Bytes);
+        int max = Nome.Packreq.PqSourceMax(Cat(), U(r.Pack), (int) r.Bytes);
         why = null;
         try {
             using (s) {
                 if (s.CanSeek && s.Length - s.Position > max) {
-                    var w = nome.Port.NewBytes();
-                    nome.Packreq.PqUnpackWhy(-1, max, w);
-                    why = System.Text.Encoding.UTF8.GetString(nome.Port.BytesBlob(w));
+                    var w = Nome.Port.NewBytes();
+                    Nome.Packreq.PqUnpackWhy(-1, max, w);
+                    why = System.Text.Encoding.UTF8.GetString(Nome.Port.BytesBlob(w));
                     return null;
                 }
                 var ms = new System.IO.MemoryStream();
@@ -245,9 +245,9 @@ public sealed class Packs {
                 while ((k = s.Read(buf, 0, buf.Length)) > 0) {
                     ms.Write(buf, 0, k);
                     if (ms.Length > max) {
-                        var w = nome.Port.NewBytes();
-                        nome.Packreq.PqUnpackWhy(-1, max, w);
-                        why = System.Text.Encoding.UTF8.GetString(nome.Port.BytesBlob(w));
+                        var w = Nome.Port.NewBytes();
+                        Nome.Packreq.PqUnpackWhy(-1, max, w);
+                        why = System.Text.Encoding.UTF8.GetString(Nome.Port.BytesBlob(w));
                         return null;
                     }
                 }
@@ -267,7 +267,7 @@ public sealed class Packs {
         lock (gate) {
             int n = 0, before = notes.Count;
             foreach (var r in Requests(cfg, proj)) {
-                if (mode == Never) { Note(nome.Packreq.PqNoteUnavailable(), r, "the mode is never"); continue; }
+                if (mode == Never) { Note(Nome.Packreq.PqNoteUnavailable(), r, "the mode is never"); continue; }
                 var data = Obtain(r);
                 if (data == null) continue;
                 try {
@@ -277,19 +277,19 @@ public sealed class Packs {
                         case "font": cfg.FontPack(r.Tag, data); break;
                         // D1488: the press profile, as the output intent with its
                         // registered condition and description (`jb-intent-pack`).
-                        case "icc": nome.Pdfjob.JbIntentPack(cfg.Job, data, U(r.Tag), U(r.Version)); break;
+                        case "icc": Nome.Pdfjob.JbIntentPack(cfg.Job, data, U(r.Tag), U(r.Version)); break;
                         default: throw new System.ArgumentException("a " + r.Kind + " cannot be registered");
                     }
                     n++;
                 } catch (System.ArgumentException e) {
                     Status(r, Failed, 0, "", e.Message, "");
-                    Note(nome.Packreq.PqNoteRegisterFailed(), r, e.Message);
+                    Note(Nome.Packreq.PqNoteRegisterFailed(), r, e.Message);
                 }
             }
             if (required && notes.Count > before) {
-                var b = nome.Port.NewBytes();
-                nome.Packreq.PqRequired(U(string.Join("\n", notes.GetRange(before, notes.Count - before))), b);
-                throw new System.Exception(System.Text.Encoding.UTF8.GetString(nome.Port.BytesBlob(b)));
+                var b = Nome.Port.NewBytes();
+                Nome.Packreq.PqRequired(U(string.Join("\n", notes.GetRange(before, notes.Count - before))), b);
+                throw new System.Exception(System.Text.Encoding.UTF8.GetString(Nome.Port.BytesBlob(b)));
             }
             return n;
         }
@@ -300,9 +300,9 @@ public sealed class Packs {
     void Status(PackRequest r, int state, long done, string mirror, string reason, string source) {
         // D1483: kin's table keeps the last status of each pack.
         lock (gate) {
-            var b = nome.Port.NewBytes();
-            nome.Packreq.PqStatusRecord(table, U(r.Pack), state, done, r.Bytes, U(mirror), U(reason), U(source), b);
-            table = (byte[])nome.Port.BytesBlob(b).Clone();
+            var b = Nome.Port.NewBytes();
+            Nome.Packreq.PqStatusRecord(table, U(r.Pack), state, done, r.Bytes, U(mirror), U(reason), U(source), b);
+            table = (byte[])Nome.Port.BytesBlob(b).Clone();
         }
         onStatus?.Invoke(new PackStatus(r.Pack, state, done, r.Bytes, mirror, reason, source));
     }
@@ -311,13 +311,13 @@ public sealed class Packs {
         onEvent != null && onEvent(new PackEvent(kind, r.Pack, done, r.Bytes, mirror, message));
 
     void Note(int what, PackRequest r, string detail) {
-        var b = nome.Port.NewBytes();
-        nome.Packreq.PqNote(what, U(r.Pack), U(detail), U(r.Fallback), b);
-        notes.Add(System.Text.Encoding.UTF8.GetString(nome.Port.BytesBlob(b)));
+        var b = Nome.Port.NewBytes();
+        Nome.Packreq.PqNote(what, U(r.Pack), U(detail), U(r.Fallback), b);
+        notes.Add(System.Text.Encoding.UTF8.GetString(Nome.Port.BytesBlob(b)));
     }
 
     static string Verify(byte[] data, PackRequest r) {
-        int v = nome.Packreq.PqVerify(data, (int) r.Bytes, U(r.Sha256));
+        int v = Nome.Packreq.PqVerify(data, (int) r.Bytes, U(r.Sha256));
         if (v == 0) return null;
         if (v == 1) return "size mismatch: expected " + r.Bytes + " bytes, got " + data.Length;
         return "SHA-256 mismatch";
@@ -345,11 +345,11 @@ public sealed class Packs {
         var s = path == null ? null : Stamp(path);
         if (s == null) return;
         var memo = MemoPath(sha);
-        var output = nome.Port.NewBytes();
-        nome.Packreq.PqMemo(s[0], s[1], output);
+        var output = Nome.Port.NewBytes();
+        Nome.Packreq.PqMemo(s[0], s[1], output);
         try {
             System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(memo));
-            System.IO.File.WriteAllBytes(memo, nome.Port.BytesBlob(output));
+            System.IO.File.WriteAllBytes(memo, Nome.Port.BytesBlob(output));
         } catch (System.Exception) { }
     }
 
@@ -363,7 +363,7 @@ public sealed class Packs {
         try {
             var memo = MemoPath(r.Sha256);
             if (System.IO.File.Exists(memo)
-                && nome.Packreq.PqMemoTrusted(System.IO.File.ReadAllBytes(memo), s[0], s[1], (int) r.Bytes) == 1) {
+                && Nome.Packreq.PqMemoTrusted(System.IO.File.ReadAllBytes(memo), s[0], s[1], (int) r.Bytes) == 1) {
                 var t = System.IO.File.ReadAllBytes(path);
                 if (t.Length == r.Bytes) { MemoWrite(r.Sha256); return t; }
             }
@@ -396,9 +396,9 @@ public sealed class Packs {
                     .Append(s[0].ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(' ').Append(name).Append('\n');
             }
         } catch (System.Exception) { return; }
-        var output = nome.Port.NewBytes();
-        nome.Packreq.PqEvict(U(listing.ToString()), cacheLimit, U(keep), output);
-        foreach (var sha in System.Text.Encoding.UTF8.GetString(nome.Port.BytesBlob(output)).Split('\n')) {
+        var output = Nome.Port.NewBytes();
+        Nome.Packreq.PqEvict(U(listing.ToString()), cacheLimit, U(keep), output);
+        foreach (var sha in System.Text.Encoding.UTF8.GetString(Nome.Port.BytesBlob(output)).Split('\n')) {
             if (sha.Length == 0) continue;
             try { System.IO.File.Delete(CachePath(sha)); System.IO.File.Delete(MemoPath(sha)); } catch (System.Exception) { }
         }
@@ -452,50 +452,50 @@ public sealed class Packs {
                 answer = PackDecision.DeclineAction;
             }
         }
-        int go = nome.Packreq.PqAction(0, mode, hooked, answer, fetcher != null ? 1 : 0);
-        if (go == nome.Packreq.PqGoDeclined()) {
+        int go = Nome.Packreq.PqAction(0, mode, hooked, answer, fetcher != null ? 1 : 0);
+        if (go == Nome.Packreq.PqGoDeclined()) {
             Status(r, Declined, 0, "", "", "");
-            Note(nome.Packreq.PqNoteDeclined(), r, "");
-        } else if (go == nome.Packreq.PqGoUnavailable()) {
+            Note(Nome.Packreq.PqNoteDeclined(), r, "");
+        } else if (go == Nome.Packreq.PqGoUnavailable()) {
             var why = mode != Auto ? "the network is not used in this mode" : "no fetcher";
             Status(r, Failed, 0, "", why, "");
-            Note(nome.Packreq.PqNoteUnavailable(), r, why);
-        } else if (go == nome.Packreq.PqGoInstall()) {
+            Note(Nome.Packreq.PqNoteUnavailable(), r, why);
+        } else if (go == Nome.Packreq.PqGoInstall()) {
             Status(r, Verifying, 0, "", "", "");
             string why = null;
             var p = provided ?? (source != null ? ReadSource(r, source, out why) : System.Array.Empty<byte>());
             if (why == null) p = Unpack(r, p, "", out why);
             if (why != null) {
                 Status(r, Failed, 0, "", why, "");
-                Note(nome.Packreq.PqNoteProvideFailed(), r, why);
+                Note(Nome.Packreq.PqNoteProvideFailed(), r, why);
                 return null;
             }
             return Keep(r, p, "provided");
-        } else if (go == nome.Packreq.PqGoFetch()) {
+        } else if (go == Nome.Packreq.PqGoFetch()) {
             return Download(r);
         } else {
             Status(r, Missing, 0, "", "", "");
-            Note(nome.Packreq.PqNoteDeferred(), r, "");
+            Note(Nome.Packreq.PqNoteDeferred(), r, "");
         }
         return null;
     }
 
     byte[] Download(PackRequest r) {
         Status(r, Queued, 0, "", "", "");
-        int what = nome.Packreq.PqNoteFetchFailed();
+        int what = Nome.Packreq.PqNoteFetchFailed();
         var why = "no URL a fetcher may use";
         foreach (var url in r.Urls) {
-            if (nome.Packreq.PqUrlOk(U(url)) != 1) continue;
+            if (Nome.Packreq.PqUrlOk(U(url)) != 1) continue;
             Status(r, Downloading, 0, url, "", "");
             if (Event(r, Start, 0, url, "")) return CancelledAt(r, url);
             byte[] data;
             try {
-                long max = nome.Packreq.PqUrlMax(Cat(), U(r.Pack), U(url), (int) r.Bytes);
+                long max = Nome.Packreq.PqUrlMax(Cat(), U(r.Pack), U(url), (int) r.Bytes);
                 data = fetcher(url, max, done => Event(r, Progress, done, url, ""));
             } catch (System.OperationCanceledException) {
                 return CancelledAt(r, url);
             } catch (System.Exception e) {
-                what = nome.Packreq.PqNoteFetchFailed();
+                what = Nome.Packreq.PqNoteFetchFailed();
                 why = url + ": " + e.Message;
                 Event(r, Fail, 0, url, why);
                 continue;
@@ -503,7 +503,7 @@ public sealed class Packs {
             Status(r, Verifying, data.Length, url, "", "");
             data = Unpack(r, data, url, out var v);
             if (v != null) {
-                what = nome.Packreq.PqNoteHashMismatch();
+                what = Nome.Packreq.PqNoteHashMismatch();
                 why = url + ": " + v;
                 Event(r, Fail, 0, url, why);
                 continue;
@@ -519,7 +519,7 @@ public sealed class Packs {
     byte[] CancelledAt(PackRequest r, string url) {
         Event(r, Cancelled, 0, url, "");
         Status(r, Failed, 0, url, "cancelled", "");
-        Note(nome.Packreq.PqNoteCancelled(), r, "");
+        Note(Nome.Packreq.PqNoteCancelled(), r, "");
         return null;
     }
 
@@ -531,7 +531,7 @@ public sealed class Packs {
             AllowAutoRedirect = false, UseProxy = false, ConnectTimeout = System.TimeSpan.FromSeconds(20),
         }) { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
         return (url, max, progress) => {
-            if (nome.Packreq.PqUrlOk(U(url)) != 1) throw new System.IO.IOException("not an https:// URL or a loopback http:// one");
+            if (Nome.Packreq.PqUrlOk(U(url)) != 1) throw new System.IO.IOException("not an https:// URL or a loopback http:// one");
             using var resp = client.Send(new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Get, url),
                 System.Net.Http.HttpCompletionOption.ResponseHeadersRead);
             if ((int) resp.StatusCode != 200) throw new System.IO.IOException("HTTP " + (int) resp.StatusCode);
