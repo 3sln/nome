@@ -1823,6 +1823,22 @@ pub fn tp_intrinsic_refined(mut intr: &mut crate::port::Cells, cps: &mut crate::
     }
     return 0;
 }
+pub(crate) fn tp_mark_transparent(facts: &mut crate::port::Cells, model: &mut crate::port::Cells, cps: &mut crate::port::Cells, owner: &mut crate::port::Cells, mut lx: &mut crate::port::Cells) -> i32 {
+    // D1605: the line index's transparency column -- 1 for a float's
+    // or an absolutely positioned box's placeholder, which is no part
+    // of a line's end (`ln-visible-end-x`).
+    let flags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(cps) {
+        if (crate::port::cells_at(cps, i) == pa_object()) && ((pa_float_box(facts, model, crate::port::cells_at(owner, i)) == 1) || (pa_abs_box(facts, model, crate::port::cells_at(owner, i)) == 1)) {
+            crate::port::cells_push(flags, 1);
+        } else {
+            crate::port::cells_push(flags, 0);
+        }
+        i += 1;
+    }
+    return ln_mark_transparent(lx, flags);
+}
 pub fn tp_para_anchors(facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, cps: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, owner: &mut crate::port::Cells, indent: i32) -> i32 {
     // WHERE EACH INLINE FLOAT AND EACH ABSPOS BOX IS ANCHORED (P3.13,
     // P3.16): the line its placeholder fell on, paragraph-wide, and the
@@ -1840,6 +1856,68 @@ pub fn tp_para_anchors(facts: &mut crate::port::Cells, mut model: &mut crate::po
                     before += indent;
                 }
                 bm_set_anchor(model, fb, aline, before);
+            }
+        }
+        i += 1;
+    }
+    return 0;
+}
+pub(crate) fn tp_abs_anchors_drawn(facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, cps: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, owner: &mut crate::port::Cells, levels: &mut crate::port::Cells, x0: i32, align: i32, rtl: i32, avail: i32, indent: i32, bstart: &mut crate::port::Cells, bavail: &mut crate::port::Cells) -> i32 {
+    // D1606: AN ABSPOS BOX'S STATIC POSITION IS WHERE ITS LINE DRAWS ITS
+    // PLACEHOLDER (CSS 2.1 10.3.7: the box's position had it been
+    // `position: static`). `tp-para-anchors` measured the advance from
+    // the line's logical start, so `text-align: right`/`center`, a
+    // float's band and a justified line's stretch were all left out
+    // (a right-aligned `X<span abs>` in 100px put it at 20, Chrome
+    // 100). This walks the line as `pa-place-atomics-v` draws it --
+    // offset, band, stretch, visual order -- and rewrites the advance
+    // from the content box's start edge (its right edge in `rtl`). A
+    // placeholder past its line's drawn end (after a space that hangs,
+    // D1605) sits at that end. A float's anchor is untouched: its
+    // advance is what `bl-inline-floats` fits against. Horizontal
+    // paragraphs only: a vertical line's advance is read on the x axis
+    // (B25 leftovers (58)), where an offset would move it further.
+    let vis: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let glevels: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ext: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let count: i32 = ln_line_count(out);
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(cps) {
+        if crate::port::cells_at(cps, i) == pa_object() {
+            let ab: i32 = crate::port::cells_at(owner, i);
+            if pa_abs_box(facts, model, ab) == 1 {
+                let aline: i32 = bm_at(model, ab, bm_anchor_line());
+                if (aline >= 0) && (aline < count) {
+                    let lavail: i32 = crate::port::cells_at(bavail, aline);
+                    let lxx: i32 = (x0 + crate::port::cells_at(bstart, aline)) + pa_line_offset(cps, buf, out, aline, align, rtl, lavail, indent);
+                    let stretch: i32 = pa_line_stretch(cps, buf, out, aline, align, lavail, indent);
+                    let vend: i32 = ln_visible_line_end(cps, out, aline);
+                    let mut x: i32 = 0;
+                    let mut known: i32 = 0;
+                    pa_visual_glyphs(buf, cps, out, aline, levels, glevels, vis);
+                    if pa_run_extent_v(cps, buf, out, owner, ab, aline, lxx, stretch, vis, ext) == 1 {
+                        x = crate::port::cells_at(ext, 0);
+                        known = 1;
+                    } else if i >= vend {
+                        let mut drawn: i32 = ln_line_width(out, aline);
+                        if stretch != -1 {
+                            drawn = pa_stretch_width(stretch);
+                        }
+                        if rtl == 1 {
+                            x = lxx;
+                        } else {
+                            x = lxx + drawn;
+                        }
+                        known = 1;
+                    }
+                    if known == 1 {
+                        if rtl == 1 {
+                            bm_set_anchor(model, ab, aline, (x0 + avail) - x);
+                        } else {
+                            bm_set_anchor(model, ab, aline, x - x0);
+                        }
+                    }
+                }
             }
         }
         i += 1;
@@ -3195,6 +3273,8 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     // intrinsic sizes, which measure the paragraph unbroken).
     cj_index(cps, cjk, lx);
     hg_index(cps, buf, hangable, lx);
+    tp_mark_transparent(facts, model, cps, owner, lx);
+    tp_mark_transparent(facts, model, cps, owner, painted);
     // A FIRST LINE'S SECOND BREAKING KEEPS THE FIRST'S INTRINSIC
     // SIZES (CD15): at its max-content all of it is the first line
     // and styled, which is how the first breaking measured it.
@@ -3326,6 +3406,8 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
                     ln_refine(cps, buf, precision, lx, painted);
                     cj_index(cps, cjk, lx);
                     hg_index(cps, buf, hangable, lx);
+                    tp_mark_transparent(facts, model, cps, owner, lx);
+                    tp_mark_transparent(facts, model, cps, owner, painted);
                     count = pa_lines_indent_x(cps, buf, lx, avail, out, indent);
                     pa_retab(cps, buf, out, tabw, half, indent);
                 }
@@ -3398,6 +3480,7 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
     }
     bm_set_clamp_point(model, b, clamped);
     ln_render_lines(cps, controls, out);
+    ln_render_transparent(cps, controls, painted, out);
     if ((gathered & 3) == 2) && (ib_expand(boxes, t, rows, model, cps, owner, levels, letters, buf, out) == 1) {
         ln_index(cps, buf, painted, 0);
         if ((gathered & 4) != 0) || (cb_optional(rows) == 1) {
@@ -3410,7 +3493,9 @@ pub fn tp_paragraph(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cell
         if thai == 1 {
             sg_break_tailor(cps, controls, painted, segreg);
         }
+        tp_mark_transparent(facts, model, cps, owner, painted);
         ln_render_lines(cps, controls, out);
+        ln_render_transparent(cps, controls, painted, out);
     }
     let mut paint_line: i32 = 0;
     while paint_line < count {
@@ -3524,6 +3609,9 @@ pub fn tp_para_lines(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Ce
     let y0: i32 = bm_at(model, b, bm_edges_block_start());
     let arow0: i32 = crate::port::cells_len(atomics);
     pa_place_atomics_v(cps, buf, out, owner, lmetrics, boxes, model, b, x0, y0, align, prtl, avail, indent, bstart, bavail, cum, levels, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), lbs, &mut crate::port::Cells::new(), atomics);
+    if ut_writing_mode(t, rows, el) == wm_horizontal_tb() {
+        tp_abs_anchors_drawn(facts, model, cps, buf, out, owner, levels, x0, align, prtl, avail, indent, bstart, bavail);
+    }
     if (crate::port::cells_len(orient) > 0) && (ut_writing_mode(t, rows, el) == wm_vertical_lr()) {
         tp_mirror_atomics_lr(out, owner, lmetrics, model, b, y0, count, cum, lbs, arow0, atomics);
     }

@@ -379,9 +379,58 @@
 ;; the breaker instead of after it.
 (defn ^:pub ^I32 ln-edge-marker [] (return -1365001))
 
+;; D1605: AN OUT-OF-FLOW PLACEHOLDER IS NO PART OF A LINE'S END. A float's
+;; or an absolutely positioned box's U+FFFC (P3.13, P3.16) stays in the text
+;; for its anchor and its break opportunities (D1590), but it is not line
+;; content (CSS 2.1 9.5, 9.6), so a space before one at a soft wrap's end
+;; still hangs (css-text-3 4.1.3) -- D1599's transparency, at the line's end.
+;; The text pass, which knows the owners, appends one more column LAST, after
+;; the edge columns, behind its own marker: TRANSPARENT[x] is 1 for such a
+;; placeholder. `ln-tail-len` is the index without it, so every reader of the
+;; columns before it finds them where it did.
+(defn ^:pub ^I32 ln-skip-marker [] (return -1605001))
+
+(defn ^:pub ^I32 ln-tail-len [^Cells lx]
+  (comment "The index's length without the transparency column.")
+  (let [^I32 total (cells-len lx)]
+    (if (> total 2)
+      (if (== (cells-at lx (- total 1)) (ln-skip-marker))
+        (return (- total (+ (cells-at lx 0) 1)))))
+    (return total)))
+
+(defn ^:pub ^I32 ln-transparent-at [^Cells lx ^I32 at]
+  (comment "1 when the character at `at` is an out-of-flow placeholder.")
+  (let [^I32 total (cells-len lx)]
+    (if (> total 2)
+      (if (== (cells-at lx (- total 1)) (ln-skip-marker))
+        (let [^I32 n (cells-at lx 0)]
+          (if (and (>= at 0) (< at n))
+            (return (cells-at lx (+ (- total (+ n 1)) at))))))))
+  (return 0))
+
+(defn ^:pub ^I32 ln-mark-transparent [^:mut ^Cells lx ^Cells flags]
+  (comment "Appends `flags` (one per character, 1 for an out-of-flow")
+  (comment "placeholder) as the transparency column, replacing one already")
+  (comment "there; nothing when no flag is set or the index is not built.")
+  (let [^I32 keep (ln-tail-len lx)]
+    (cells-drop lx keep))
+  (let [^I32 n (cells-len flags) ^:mut ^I32 any 0 ^:mut ^I32 i 0]
+    (if (== (cells-len lx) 0) (return 0))
+    (if (!= (cells-at lx 0) n) (return 0))
+    (while (< i n)
+      (do (if (== (cells-at flags i) 1) (set any 1))
+          (set i (+ i 1))))
+    (if (== any 0) (return 0))
+    (set i 0)
+    (while (< i n)
+      (do (cells-push lx (cells-at flags i))
+          (set i (+ i 1))))
+    (cells-push lx (ln-skip-marker))
+    (return 1)))
+
 (defn ^:pub ^I32 ln-core-len [^Cells lx]
   (comment "The index's length without the edge columns.")
-  (let [^I32 total (cells-len lx)]
+  (let [^I32 total (ln-tail-len lx)]
     (if (> total 2)
       (if (== (cells-at lx (- total 1)) (ln-edge-marker))
         (return (- total (+ (* (+ (cells-at lx 0) 1) 2) 1)))))
@@ -390,7 +439,7 @@
 (defn ^:pub ^I32 ln-edge-debt [^Cells lx ^I32 from ^I32 to]
   (comment "What a line from `from` to its measured end `to` changes by at")
   (comment "its two edges; nought without the edge columns.")
-  (let [^I32 total (cells-len lx)]
+  (let [^I32 total (ln-tail-len lx)]
     (if (> total 2)
       (if (== (cells-at lx (- total 1)) (ln-edge-marker))
         (let [^I32 n (cells-at lx 0) ^I32 at (- total (+ (* (+ n 1) 2) 1))]
@@ -469,26 +518,45 @@
             (cells-set lx (- total 2) mode))))))
   (return 0))
 
-(defn ^I32 ln-normal-visible-end [^Cells text ^I32 start ^I32 end]
-  (let [^:mut ^I32 e end ^:mut ^I32 going 1]
-    (while (and (> e start) (== going 1))
-      (let [^I32 cp (cells-at text (- e 1))]
-        (if (== (ln-unmeasured cp) 1) (set e (- e 1))
-          (if (< cp 5760) (set going 0)
-            (if (== (ws-other-separator cp) 1) (set e (- e 1)) (set going 0))))))
-    (return e)))
+(defn ^I32 ln-normal-hangs [^Cells text ^I32 at]
+  (comment "1 when the character at `at` is not measured at a line's end.")
+  (let [^I32 cp (cells-at text at)]
+    (if (== (ln-unmeasured cp) 1) (return 1))
+    (if (< cp 5760) (return 0))
+    (return (ws-other-separator cp))))
+
+(defn ^I32 ln-css-hangs [^Cells text ^Cells lx ^I32 core ^I32 at]
+  (comment "`ln-normal-hangs` under the index's white-space columns.")
+  (let [^I32 cp (cells-at text at) ^I32 ws (ln-css-at lx at 0)]
+    (if (or (== cp 10) (== cp 13)) (return 1))
+    (if (and (or (== (ln-unmeasured cp) 1) (== (ws-other-separator cp) 1)) (and (!= ws (ws-pre)) (!= ws (ws-break-spaces))))
+      (if (and (== ws (ws-pre-wrap)) (== (cells-at lx (- core 2)) 2))
+        (return 0) (return 1)))
+    (return 0)))
+
+(defn ^I32 ln-hangs-at [^Cells text ^Cells lx ^I32 css ^I32 core ^I32 at]
+  (if (== css 1) (return (ln-css-hangs text lx core at)))
+  (return (ln-normal-hangs text at)))
 
 (defn ^:pub ^I32 ln-visible-end-x [^Cells text ^Cells lx ^I32 start ^I32 end]
-  (if (< (ln-css-at lx start 0) 0) (return (ln-normal-visible-end text start end)))
-  (let [^:mut ^I32 e end ^:mut ^I32 going 1 ^I32 core (ln-core-len lx)]
+  (comment "Where the measured part of a line ends under the index: what")
+  (comment "hangs is passed over, and so is an out-of-flow placeholder")
+  (comment "(D1605) that has something hanging before it -- one that")
+  (comment "follows the last visible character stays measured, at no width.")
+  (let [^:mut ^I32 e end ^:mut ^I32 going 1 ^I32 core (ln-core-len lx)
+        ^:mut ^I32 css 0]
+    (if (>= (ln-css-at lx start 0) 0) (set css 1))
     (while (and (> e start) (== going 1))
-      (let [^I32 cp (cells-at text (- e 1)) ^I32 ws (ln-css-at lx (- e 1) 0)]
-        (if (or (== cp 10) (== cp 13))
-          (set e (- e 1))
-          (if (and (or (== (ln-unmeasured cp) 1) (== (ws-other-separator cp) 1)) (and (!= ws (ws-pre)) (!= ws (ws-break-spaces))))
-            (if (and (== ws (ws-pre-wrap)) (== (cells-at lx (- core 2)) 2))
-              (set going 0) (set e (- e 1)))
-            (set going 0)))))
+      (if (== (ln-hangs-at text lx css core (- e 1)) 1)
+        (set e (- e 1))
+        (if (== (ln-transparent-at lx (- e 1)) 1)
+          (let [^:mut ^I32 k (- e 1)]
+            (while (and (> k start) (== (ln-transparent-at lx (- k 1)) 1))
+              (set k (- k 1)))
+            (if (and (> k start) (== (ln-hangs-at text lx css core (- k 1)) 1))
+              (set e k)
+              (set going 0)))
+          (set going 0))))
     (return e)))
 
 (defn ^:pub ^I32 ln-inline-marker [] (return -1169001))
@@ -1403,6 +1471,54 @@
         (let [^I32 count (ln-line-count out)]
           (return (cells-at out (+ (* count 3) line)))))))
   (return (ln-visible-end text (ln-line-start out line) (ln-line-end out line))))
+
+(defn ^I32 ln-render-hangs [^Cells text ^Cells controls ^I32 at]
+  (comment "1 when the character at `at` is not drawn at a line's end:")
+  (comment "`ln-render-lines`' test, `ln-visible-end`'s without controls.")
+  (let [^I32 cp (cells-at text at)]
+    (if (== (cells-len controls) 0) (return (ln-unmeasured cp)))
+    (if (or (== cp 10) (== cp 13)) (return 1))
+    (if (and (== (ws-collapses (cells-at controls (* at 3))) 1) (or (== cp 32) (== cp 9)))
+      (return 1))
+    (return 0)))
+
+(defn ^:pub ^I32 ln-render-transparent [^Cells text ^Cells controls ^Cells lx
+                                        ^:mut ^Cells out]
+  (comment "D1605: each line's drawn end passes over an out-of-flow")
+  (comment "placeholder with something that hangs before it, as the width")
+  (comment "does (`ln-visible-end-x`), so the hanging space is neither drawn")
+  (comment "nor counted by justification. Writes `ln-render-lines`' footer")
+  (comment "where an end moves; answers 1 when it wrote.")
+  (if (== (ln-tail-len lx) (cells-len lx)) (return 0))
+  (if (!= (cells-at lx 0) (cells-len text)) (return 0))
+  (let [^I32 count (ln-line-count out) ^Cells ends (new-cells)
+        ^:mut ^I32 line 0 ^:mut ^I32 changed 0]
+    (while (< line count)
+      (let [^I32 from (ln-line-start out line)
+            ^I32 was (ln-visible-line-end text out line)
+            ^:mut ^I32 e was ^:mut ^I32 going 1]
+        (while (and (> e from) (== going 1))
+          (if (== (ln-transparent-at lx (- e 1)) 1)
+            (let [^:mut ^I32 k (- e 1)]
+              (while (and (> k from) (== (ln-transparent-at lx (- k 1)) 1))
+                (set k (- k 1)))
+              (if (and (> k from) (== (ln-render-hangs text controls (- k 1)) 1))
+                (do (set e k)
+                    (while (and (> e from) (== (ln-render-hangs text controls (- e 1)) 1))
+                      (set e (- e 1))))
+                (set going 0)))
+            (set going 0)))
+        (if (!= e was) (set changed 1))
+        (cells-push ends e)
+        (set line (+ line 1))))
+    (if (== changed 0) (return 0))
+    (let [^I32 total (cells-len out)]
+      (if (and (> total 1) (== (cells-at out (- total 2)) -1170002))
+        (cells-drop out (* count 3))))
+    (let [^:mut ^I32 put 0]
+      (while (< put count) (do (cells-push out (cells-at ends put)) (set put (+ put 1)))))
+    (cells-push out -1170002) (cells-push out count))
+  (return 1))
 
 (defn ^:pub ^I32 ln-render-lines [^Cells text ^Cells controls ^:mut ^Cells out]
   (comment "Fitting width and visible source end are separate: hanging spaces")

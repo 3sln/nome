@@ -1,0 +1,11 @@
+D1605/D1606 mutants (mutate.py), each baked into the tree and run as a remote `engine` snapshot (the gate prints counts, not names); all RED (unmutated: 6695 of 6695 remote engine).
+m1-no-line-end-transparency  (ln-visible-end-x never passes a placeholder = main's width)   run 48635316542  engine 6688 of 6695 (7 RED = the 7 D1605 rows that are not controls)
+m2-painted-unmarked          (the paint index gets no transparency column)                 run 48635590678  engine 6688 of 6695 (7 RED)
+m3-drawn-end-unmoved         (ln-render-transparent never moves a drawn end)               run 48635885293  engine 6693 of 6695 (2 RED)
+m4-float-not-marked          (a float's placeholder not in the column)                      run 48636166583  engine 6694 of 6695 (1 RED)
+m5-no-drawn-anchor           (tp-abs-anchors-drawn writes nothing = main's static position) run 48636431176  engine 6689 of 6695 (6 RED = the 6 D1606 rows RED at main)
+m6-no-band                   (the float band left out of the line's x)                      run 48636745152  engine 6694 of 6695 (1 RED)
+m7-no-stretch                (the justified stretch left out)                               run 48637014157  engine 6694 of 6695 (1 RED)
+m8-rtl-as-ltr                (an rtl advance measured from the left edge)                   run 48637285449  engine 6692 of 6695 (3 RED)
+m9-no-end-fallback           (a placeholder past the drawn end put at the line's start)     run 48639397600  engine 6694 of 6695 (1 RED)
+(A first m9, testing `i >= 999999`, did not compile in Go -- `vend` declared and not used, run 48637580938 -- and was replaced by this one.)

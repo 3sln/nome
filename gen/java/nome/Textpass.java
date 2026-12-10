@@ -1767,6 +1767,22 @@ final class Textpass {
         }
         return 0;
     }
+    public static int tpMarkTransparent(Port.Cells facts, Port.Cells model, Port.Cells cps, Port.Cells owner, Port.Cells lx) {
+        // D1605: the line index's transparency column -- 1 for a float's
+        // or an absolutely positioned box's placeholder, which is no part
+        // of a line's end (`ln-visible-end-x`).
+        Port.Cells flags = Port.newCells();
+        int i = 0;
+        while (i < Port.cellsLen(cps)) {
+            if ((Port.cellsAt(cps, i) == Para.paObject()) && ((Para.paFloatBox(facts, model, Port.cellsAt(owner, i)) == 1) || (Para.paAbsBox(facts, model, Port.cellsAt(owner, i)) == 1))) {
+                Port.cellsPush(flags, 1);
+            } else {
+                Port.cellsPush(flags, 0);
+            }
+            i += 1;
+        }
+        return Lines.lnMarkTransparent(lx, flags);
+    }
     public static int tpParaAnchors(Port.Cells facts, Port.Cells model, Port.Cells cps, Port.Cells buf, Port.Cells out, Port.Cells owner, int indent) {
         // WHERE EACH INLINE FLOAT AND EACH ABSPOS BOX IS ANCHORED (P3.13,
         // P3.16): the line its placeholder fell on, paragraph-wide, and the
@@ -1784,6 +1800,68 @@ final class Textpass {
                         before += indent;
                     }
                     Blocklayout.bmSetAnchor(model, fb, aline, before);
+                }
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    public static int tpAbsAnchorsDrawn(Port.Cells facts, Port.Cells model, Port.Cells cps, Port.Cells buf, Port.Cells out, Port.Cells owner, Port.Cells levels, int x0, int align, int rtl, int avail, int indent, Port.Cells bstart, Port.Cells bavail) {
+        // D1606: AN ABSPOS BOX'S STATIC POSITION IS WHERE ITS LINE DRAWS ITS
+        // PLACEHOLDER (CSS 2.1 10.3.7: the box's position had it been
+        // `position: static`). `tp-para-anchors` measured the advance from
+        // the line's logical start, so `text-align: right`/`center`, a
+        // float's band and a justified line's stretch were all left out
+        // (a right-aligned `X<span abs>` in 100px put it at 20, Chrome
+        // 100). This walks the line as `pa-place-atomics-v` draws it --
+        // offset, band, stretch, visual order -- and rewrites the advance
+        // from the content box's start edge (its right edge in `rtl`). A
+        // placeholder past its line's drawn end (after a space that hangs,
+        // D1605) sits at that end. A float's anchor is untouched: its
+        // advance is what `bl-inline-floats` fits against. Horizontal
+        // paragraphs only: a vertical line's advance is read on the x axis
+        // (B25 leftovers (58)), where an offset would move it further.
+        Port.Cells vis = Port.newCells();
+        Port.Cells glevels = Port.newCells();
+        Port.Cells ext = Port.newCells();
+        int count = Lines.lnLineCount(out);
+        int i = 0;
+        while (i < Port.cellsLen(cps)) {
+            if (Port.cellsAt(cps, i) == Para.paObject()) {
+                int ab = Port.cellsAt(owner, i);
+                if (Para.paAbsBox(facts, model, ab) == 1) {
+                    int aline = Blocklayout.bmAt(model, ab, Blocklayout.bmAnchorLine());
+                    if ((aline >= 0) && (aline < count)) {
+                        int lavail = Port.cellsAt(bavail, aline);
+                        int lxx = (x0 + Port.cellsAt(bstart, aline)) + Para.paLineOffset(cps, buf, out, aline, align, rtl, lavail, indent);
+                        int stretch = Para.paLineStretch(cps, buf, out, aline, align, lavail, indent);
+                        int vend = Lines.lnVisibleLineEnd(cps, out, aline);
+                        int x = 0;
+                        int known = 0;
+                        Para.paVisualGlyphs(buf, cps, out, aline, levels, glevels, vis);
+                        if (Para.paRunExtentV(cps, buf, out, owner, ab, aline, lxx, stretch, vis, ext) == 1) {
+                            x = Port.cellsAt(ext, 0);
+                            known = 1;
+                        } else if (i >= vend) {
+                            int drawn = Lines.lnLineWidth(out, aline);
+                            if (stretch != -1) {
+                                drawn = Para.paStretchWidth(stretch);
+                            }
+                            if (rtl == 1) {
+                                x = lxx;
+                            } else {
+                                x = lxx + drawn;
+                            }
+                            known = 1;
+                        }
+                        if (known == 1) {
+                            if (rtl == 1) {
+                                Blocklayout.bmSetAnchor(model, ab, aline, (x0 + avail) - x);
+                            } else {
+                                Blocklayout.bmSetAnchor(model, ab, aline, x - x0);
+                            }
+                        }
+                    }
                 }
             }
             i += 1;
@@ -3139,6 +3217,8 @@ final class Textpass {
         // intrinsic sizes, which measure the paragraph unbroken).
         Cjkspace.cjIndex(cps, cjk, lx);
         Hang.hgIndex(cps, buf, hangable, lx);
+        tpMarkTransparent(facts, model, cps, owner, lx);
+        tpMarkTransparent(facts, model, cps, owner, painted);
         // A FIRST LINE'S SECOND BREAKING KEEPS THE FIRST'S INTRINSIC
         // SIZES (CD15): at its max-content all of it is the first line
         // and styled, which is how the first breaking measured it.
@@ -3270,6 +3350,8 @@ final class Textpass {
                         Lines.lnRefine(cps, buf, precision, lx, painted);
                         Cjkspace.cjIndex(cps, cjk, lx);
                         Hang.hgIndex(cps, buf, hangable, lx);
+                        tpMarkTransparent(facts, model, cps, owner, lx);
+                        tpMarkTransparent(facts, model, cps, owner, painted);
                         count = Para.paLinesIndentX(cps, buf, lx, avail, out, indent);
                         Para.paRetab(cps, buf, out, tabw, half, indent);
                     }
@@ -3342,6 +3424,7 @@ final class Textpass {
         }
         Blocklayout.bmSetClampPoint(model, b, clamped);
         Lines.lnRenderLines(cps, controls, out);
+        Lines.lnRenderTransparent(cps, controls, painted, out);
         if (((gathered & 3) == 2) && (Inlineflow.ibExpand(boxes, t, rows, model, cps, owner, levels, letters, buf, out) == 1)) {
             Lines.lnIndex(cps, buf, painted, 0);
             if (((gathered & 4) != 0) || (Cssbreak.cbOptional(rows) == 1)) {
@@ -3354,7 +3437,9 @@ final class Textpass {
             if (thai == 1) {
                 Segment.sgBreakTailor(cps, controls, painted, segreg);
             }
+            tpMarkTransparent(facts, model, cps, owner, painted);
             Lines.lnRenderLines(cps, controls, out);
+            Lines.lnRenderTransparent(cps, controls, painted, out);
         }
         int paintLine = 0;
         while (paintLine < count) {
@@ -3468,6 +3553,9 @@ final class Textpass {
         int y0 = Blocklayout.bmAt(model, b, Blocklayout.bmEdgesBlockStart());
         int arow0 = Port.cellsLen(atomics);
         Para.paPlaceAtomicsV(cps, buf, out, owner, lmetrics, boxes, model, b, x0, y0, align, prtl, avail, indent, bstart, bavail, cum, levels, Port.newCells(), Port.newCells(), lbs, Port.newCells(), atomics);
+        if (Usedtext.utWritingMode(t, rows, el) == Wm.wmHorizontalTb()) {
+            tpAbsAnchorsDrawn(facts, model, cps, buf, out, owner, levels, x0, align, prtl, avail, indent, bstart, bavail);
+        }
         if ((Port.cellsLen(orient) > 0) && (Usedtext.utWritingMode(t, rows, el) == Wm.wmVerticalLr())) {
             tpMirrorAtomicsLr(out, owner, lmetrics, model, b, y0, count, cum, lbs, arow0, atomics);
         }

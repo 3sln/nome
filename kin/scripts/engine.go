@@ -4390,6 +4390,38 @@ func main() {
         check("D1599 out-of-flow white space: and the space before one before a <br>",orth(`<div style="text-align:right">`+bl+` `+ab+`<br>X</div>`),"p0 [24960,384,640,640]")
         check("D1599 out-of-flow white space: (control) pre-wrap keeps its space",orth(`<div style="white-space:pre-wrap">`+ab+` `+bl+`</div>`),"p0 [1280,384,640,640]")
         check("D1599 out-of-flow white space: (control) an atomic inline is content, its space kept",orth(`<div>`+bl+` `+bl+`</div>`),"p0 [0,384,640,640 1920,384,640,640]")
+        // D1605 (B25 leftovers (54), css-text-3 4.1.3, CSS 2.1 9.5/9.6): A
+        // SPACE BEFORE AN OUT-OF-FLOW PLACEHOLDER AT A SOFT WRAP'S END HANGS.
+        // The breaker takes the opportunity after the placeholder (D1590), and
+        // the line's measured end stopped at its U+FFFC, so the space counted:
+        // a 60px right-aligned `B <abs>XXX` put its 10px box at 30px, not 50.
+        // Each row is local headless Chrome's (docs/research/data/d1605/chrome.txt).
+        ow:=`<div style="width:60px;text-align:`
+        check("D1605 out-of-flow line end: a right-aligned line's space before an abspos box hangs",orth(ow+`right">`+bl+` `+ab+`XXX</div>`),"p0 [3200,384,640,640]")
+        check("D1605 out-of-flow line end: and a centred one's",orth(ow+`center">`+bl+` `+ab+`XXX</div>`),"p0 [1600,384,640,640]")
+        check("D1605 out-of-flow line end: before a float",orth(ow+`right">`+bl+` `+fl+`XXX</div>`),"p0 [3200,384,640,640]")
+        check("D1605 out-of-flow line end: before two abspos boxes",orth(ow+`right">`+bl+` `+ab+ab+`XXX</div>`),"p0 [3200,384,640,640]")
+        check("D1605 out-of-flow line end: a space either side, one collapsed (D1599)",orth(ow+`right">`+bl+` `+ab+` XXX</div>`),"p0 [3200,384,640,640]")
+        check("D1605 out-of-flow line end: pre-wrap's preserved space hangs too",orth(ow+`right;white-space:pre-wrap">`+bl+` `+ab+`XXX</div>`),"p0 [3200,384,640,640]")
+        check("D1605 out-of-flow line end: a justified line does not stretch it",orth(`<div style="width:100px;text-align:justify">`+bl+` `+bl+` `+ab+`XXXX</div>`),"p0 [0,384,640,640 5760,384,640,640]")
+        check("D1605 out-of-flow line end: (control) before an empty inline-block, content, it is measured",orth(ow+`right">`+bl+` <span></span>XXX</div>`),"p0 [1920,384,640,640]")
+        // D1606 (found in D1605; CSS 2.1 10.3.7 and 10.6.4's static position):
+        // AN ABSPOS BOX'S STATIC POSITION IS WHERE ITS LINE DRAWS ITS
+        // PLACEHOLDER. It was the advance from the line's logical start, so
+        // `text-align`, a float's band and a justified line's stretch were left
+        // out (a right-aligned `X<abs>` in 100px at 20px, not 100). Its box
+        // here is the blue one. Local headless Chrome's.
+        ax:=`<b style="position:absolute">`+bl+`</b>`
+        check("D1606 abspos static position: after the text of a right-aligned line",orth(`<div style="width:100px;text-align:right">X`+ax+`</div>`),"p0 [6400,384,640,640]")
+        check("D1606 abspos static position: of a centred one",orth(`<div style="width:100px;text-align:center">X`+ax+`</div>`),"p0 [3840,384,640,640]")
+        check("D1606 abspos static position: at a right-aligned line's start",orth(`<div style="width:100px;text-align:right">`+ax+`X</div>`),"p0 [5120,384,640,640]")
+        check("D1606 abspos static position: past a float's band",orth(`<div style="width:200px"><b style="float:left;width:50px;height:50px"></b>X`+ax+`</div>`),"p0 [4480,384,640,640]")
+        check("D1606 abspos static position: after a justified line's stretched space",orth(`<div style="width:120px;text-align:justify">X X`+ax+` XXXX</div>`),"p0 [7680,384,640,640]")
+        check("D1606 abspos static position: rtl centred",orth(`<div dir=rtl style="width:100px;text-align:center">X`+ax+`</div>`),"p0 [1920,384,640,640]")
+        check("D1606 abspos static position: after a hanging space at a wrap, at the line's drawn end",orth(`<div style="width:60px;text-align:right">XX `+ax+`XX</div>`),"p0 [3840,384,640,640]")
+        check("D1606 abspos static position: (control) a start-aligned line, as before",orth(`<div style="width:100px">X`+ax+`</div>`),"p0 [1280,384,640,640]")
+        check("D1606 abspos static position: (control) rtl start, as before",orth(`<div dir=rtl style="width:100px">X`+ax+`</div>`),"p0 [4480,384,640,640]")
+        check("D1606 abspos static position: (control) a set left offset is no static position",orth(`<div style="width:100px;text-align:right">X<b style="position:absolute;left:0">`+bl+`</b></div>`),"p0 [0,384,640,640]")
     }
     {
         e:=mustNome(nomeapi.New(nomeapi.NewConfig()))

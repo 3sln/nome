@@ -434,9 +434,67 @@ internal static class Lines {
     public static int LnEdgeMarker() {
         return -1365001;
     }
+    public static int LnSkipMarker() {
+        return -1605001;
+    }
+    public static int LnTailLen(Port.Cells lx) {
+        // The index's length without the transparency column.
+        int total = Port.CellsLen(lx);
+        if (total > 2) {
+            if (Port.CellsAt(lx, total - 1) == LnSkipMarker()) {
+                return total - (Port.CellsAt(lx, 0) + 1);
+            }
+        }
+        return total;
+    }
+    public static int LnTransparentAt(Port.Cells lx, int at) {
+        // 1 when the character at `at` is an out-of-flow placeholder.
+        int total = Port.CellsLen(lx);
+        if (total > 2) {
+            if (Port.CellsAt(lx, total - 1) == LnSkipMarker()) {
+                int n = Port.CellsAt(lx, 0);
+                if ((at >= 0) && (at < n)) {
+                    return Port.CellsAt(lx, (total - (n + 1)) + at);
+                }
+            }
+        }
+        return 0;
+    }
+    public static int LnMarkTransparent(Port.Cells lx, Port.Cells flags) {
+        // Appends `flags` (one per character, 1 for an out-of-flow
+        // placeholder) as the transparency column, replacing one already
+        // there; nothing when no flag is set or the index is not built.
+        int keep = LnTailLen(lx);
+        Port.CellsDrop(lx, keep);
+        int n = Port.CellsLen(flags);
+        int any = 0;
+        int i = 0;
+        if (Port.CellsLen(lx) == 0) {
+            return 0;
+        }
+        if (Port.CellsAt(lx, 0) != n) {
+            return 0;
+        }
+        while (i < n) {
+            if (Port.CellsAt(flags, i) == 1) {
+                any = 1;
+            }
+            i += 1;
+        }
+        if (any == 0) {
+            return 0;
+        }
+        i = 0;
+        while (i < n) {
+            Port.CellsPush(lx, Port.CellsAt(flags, i));
+            i += 1;
+        }
+        Port.CellsPush(lx, LnSkipMarker());
+        return 1;
+    }
     public static int LnCoreLen(Port.Cells lx) {
         // The index's length without the edge columns.
-        int total = Port.CellsLen(lx);
+        int total = LnTailLen(lx);
         if (total > 2) {
             if (Port.CellsAt(lx, total - 1) == LnEdgeMarker()) {
                 return total - (((Port.CellsAt(lx, 0) + 1) * 2) + 1);
@@ -447,7 +505,7 @@ internal static class Lines {
     public static int LnEdgeDebt(Port.Cells lx, int from, int to) {
         // What a line from `from` to its measured end `to` changes by at
         // its two edges; nought without the edge columns.
-        int total = Port.CellsLen(lx);
+        int total = LnTailLen(lx);
         if (total > 2) {
             if (Port.CellsAt(lx, total - 1) == LnEdgeMarker()) {
                 int n = Port.CellsAt(lx, 0);
@@ -557,40 +615,63 @@ internal static class Lines {
         }
         return 0;
     }
-    internal static int LnNormalVisibleEnd(Port.Cells text, int start, int end) {
-        int e = end;
-        int going = 1;
-        while ((e > start) && (going == 1)) {
-            int cp = Port.CellsAt(text, e - 1);
-            if (LnUnmeasured(cp) == 1) {
-                e -= 1;
-            } else if (cp < 5760) {
-                going = 0;
-            } else if (Wspace.WsOtherSeparator(cp) == 1) {
-                e -= 1;
+    internal static int LnNormalHangs(Port.Cells text, int at) {
+        // 1 when the character at `at` is not measured at a line's end.
+        int cp = Port.CellsAt(text, at);
+        if (LnUnmeasured(cp) == 1) {
+            return 1;
+        }
+        if (cp < 5760) {
+            return 0;
+        }
+        return Wspace.WsOtherSeparator(cp);
+    }
+    internal static int LnCssHangs(Port.Cells text, Port.Cells lx, int core, int at) {
+        // `ln-normal-hangs` under the index's white-space columns.
+        int cp = Port.CellsAt(text, at);
+        int ws = LnCssAt(lx, at, 0);
+        if ((cp == 10) || (cp == 13)) {
+            return 1;
+        }
+        if (((LnUnmeasured(cp) == 1) || (Wspace.WsOtherSeparator(cp) == 1)) && ((ws != Wspace.WsPre()) && (ws != Wspace.WsBreakSpaces()))) {
+            if ((ws == Wspace.WsPreWrap()) && (Port.CellsAt(lx, core - 2) == 2)) {
+                return 0;
             } else {
-                going = 0;
+                return 1;
             }
         }
-        return e;
+        return 0;
+    }
+    internal static int LnHangsAt(Port.Cells text, Port.Cells lx, int css, int core, int at) {
+        if (css == 1) {
+            return LnCssHangs(text, lx, core, at);
+        }
+        return LnNormalHangs(text, at);
     }
     public static int LnVisibleEndX(Port.Cells text, Port.Cells lx, int start, int end) {
-        if (LnCssAt(lx, start, 0) < 0) {
-            return LnNormalVisibleEnd(text, start, end);
-        }
+        // Where the measured part of a line ends under the index: what
+        // hangs is passed over, and so is an out-of-flow placeholder
+        // (D1605) that has something hanging before it -- one that
+        // follows the last visible character stays measured, at no width.
         int e = end;
         int going = 1;
         int core = LnCoreLen(lx);
+        int css = 0;
+        if (LnCssAt(lx, start, 0) >= 0) {
+            css = 1;
+        }
         while ((e > start) && (going == 1)) {
-            int cp = Port.CellsAt(text, e - 1);
-            int ws = LnCssAt(lx, e - 1, 0);
-            if ((cp == 10) || (cp == 13)) {
+            if (LnHangsAt(text, lx, css, core, e - 1) == 1) {
                 e -= 1;
-            } else if (((LnUnmeasured(cp) == 1) || (Wspace.WsOtherSeparator(cp) == 1)) && ((ws != Wspace.WsPre()) && (ws != Wspace.WsBreakSpaces()))) {
-                if ((ws == Wspace.WsPreWrap()) && (Port.CellsAt(lx, core - 2) == 2)) {
-                    going = 0;
+            } else if (LnTransparentAt(lx, e - 1) == 1) {
+                int k = e - 1;
+                while ((k > start) && (LnTransparentAt(lx, k - 1) == 1)) {
+                    k -= 1;
+                }
+                if ((k > start) && (LnHangsAt(text, lx, css, core, k - 1) == 1)) {
+                    e = k;
                 } else {
-                    e -= 1;
+                    going = 0;
                 }
             } else {
                 going = 0;
@@ -1547,6 +1628,82 @@ internal static class Lines {
             }
         }
         return LnVisibleEnd(text, LnLineStart(@out, line), LnLineEnd(@out, line));
+    }
+    internal static int LnRenderHangs(Port.Cells text, Port.Cells controls, int at) {
+        // 1 when the character at `at` is not drawn at a line's end:
+        // `ln-render-lines`' test, `ln-visible-end`'s without controls.
+        int cp = Port.CellsAt(text, at);
+        if (Port.CellsLen(controls) == 0) {
+            return LnUnmeasured(cp);
+        }
+        if ((cp == 10) || (cp == 13)) {
+            return 1;
+        }
+        if ((Wspace.WsCollapses(Port.CellsAt(controls, at * 3)) == 1) && ((cp == 32) || (cp == 9))) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int LnRenderTransparent(Port.Cells text, Port.Cells controls, Port.Cells lx, Port.Cells @out) {
+        // D1605: each line's drawn end passes over an out-of-flow
+        // placeholder with something that hangs before it, as the width
+        // does (`ln-visible-end-x`), so the hanging space is neither drawn
+        // nor counted by justification. Writes `ln-render-lines`' footer
+        // where an end moves; answers 1 when it wrote.
+        if (LnTailLen(lx) == Port.CellsLen(lx)) {
+            return 0;
+        }
+        if (Port.CellsAt(lx, 0) != Port.CellsLen(text)) {
+            return 0;
+        }
+        int count = LnLineCount(@out);
+        Port.Cells ends = Port.NewCells();
+        int line = 0;
+        int changed = 0;
+        while (line < count) {
+            int from = LnLineStart(@out, line);
+            int was = LnVisibleLineEnd(text, @out, line);
+            int e = was;
+            int going = 1;
+            while ((e > from) && (going == 1)) {
+                if (LnTransparentAt(lx, e - 1) == 1) {
+                    int k = e - 1;
+                    while ((k > from) && (LnTransparentAt(lx, k - 1) == 1)) {
+                        k -= 1;
+                    }
+                    if ((k > from) && (LnRenderHangs(text, controls, k - 1) == 1)) {
+                        e = k;
+                        while ((e > from) && (LnRenderHangs(text, controls, e - 1) == 1)) {
+                            e -= 1;
+                        }
+                    } else {
+                        going = 0;
+                    }
+                } else {
+                    going = 0;
+                }
+            }
+            if (e != was) {
+                changed = 1;
+            }
+            Port.CellsPush(ends, e);
+            line += 1;
+        }
+        if (changed == 0) {
+            return 0;
+        }
+        int total = Port.CellsLen(@out);
+        if ((total > 1) && (Port.CellsAt(@out, total - 2) == -1170002)) {
+            Port.CellsDrop(@out, count * 3);
+        }
+        int put = 0;
+        while (put < count) {
+            Port.CellsPush(@out, Port.CellsAt(ends, put));
+            put += 1;
+        }
+        Port.CellsPush(@out, -1170002);
+        Port.CellsPush(@out, count);
+        return 1;
     }
     public static int LnRenderLines(Port.Cells text, Port.Cells controls, Port.Cells @out) {
         // Fitting width and visible source end are separate: hanging spaces

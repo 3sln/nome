@@ -463,10 +463,75 @@ func LnEdgeMarker() int32 {
 	return -1365001
 }
 
+func LnSkipMarker() int32 {
+	return -1605001
+}
+
+func LnTailLen(lx *port.Cells) int32 {
+	lxV := lx.V
+	// The index's length without the transparency column.
+	var total int32 = int32(len(lxV))
+	if total > 2 {
+		if lxV[total-1] == LnSkipMarker() {
+			return total - (lxV[0] + 1)
+		}
+	}
+	return total
+}
+
+func LnTransparentAt(lx *port.Cells, at int32) int32 {
+	lxV := lx.V
+	// 1 when the character at `at` is an out-of-flow placeholder.
+	var total int32 = int32(len(lxV))
+	if total > 2 {
+		if lxV[total-1] == LnSkipMarker() {
+			var n int32 = lxV[0]
+			if (at >= 0) && (at < n) {
+				return lxV[(total-(n+1))+at]
+			}
+		}
+	}
+	return 0
+}
+
+func LnMarkTransparent(lx *port.Cells, flags *port.Cells) int32 {
+	flagsV := flags.V
+	// Appends `flags` (one per character, 1 for an out-of-flow
+	// placeholder) as the transparency column, replacing one already
+	// there; nothing when no flag is set or the index is not built.
+	var keep int32 = LnTailLen(lx)
+	port.CellsDrop(lx, keep)
+	var n int32 = int32(len(flagsV))
+	var any int32 = 0
+	var i int32 = 0
+	if port.CellsLen(lx) == 0 {
+		return 0
+	}
+	if port.CellsAt(lx, 0) != n {
+		return 0
+	}
+	for i < n {
+		if flagsV[i] == 1 {
+			any = 1
+		}
+		i += 1
+	}
+	if any == 0 {
+		return 0
+	}
+	i = 0
+	for i < n {
+		port.CellsPush(lx, flagsV[i])
+		i += 1
+	}
+	port.CellsPush(lx, LnSkipMarker())
+	return 1
+}
+
 func LnCoreLen(lx *port.Cells) int32 {
 	lxV := lx.V
 	// The index's length without the edge columns.
-	var total int32 = int32(len(lxV))
+	var total int32 = LnTailLen(lx)
 	if total > 2 {
 		if lxV[total-1] == LnEdgeMarker() {
 			return total - (((lxV[0] + 1) * 2) + 1)
@@ -479,7 +544,7 @@ func LnEdgeDebt(lx *port.Cells, from int32, to int32) int32 {
 	lxV := lx.V
 	// What a line from `from` to its measured end `to` changes by at
 	// its two edges; nought without the edge columns.
-	var total int32 = int32(len(lxV))
+	var total int32 = LnTailLen(lx)
 	if total > 2 {
 		if lxV[total-1] == LnEdgeMarker() {
 			var n int32 = lxV[0]
@@ -606,44 +671,69 @@ func LnCssMode(lx *port.Cells, mode int32) int32 {
 	return 0
 }
 
-func lnNormalVisibleEnd(text *port.Cells, start int32, end int32) int32 {
+func lnNormalHangs(text *port.Cells, at int32) int32 {
 	textV := text.V
-	var e int32 = end
-	var going int32 = 1
-	for (e > start) && (going == 1) {
-		var cp int32 = textV[e-1]
-		if LnUnmeasured(cp) == 1 {
-			e -= 1
-		} else if cp < 5760 {
-			going = 0
-		} else if wspace.WsOtherSeparator(cp) == 1 {
-			e -= 1
+	// 1 when the character at `at` is not measured at a line's end.
+	var cp int32 = textV[at]
+	if LnUnmeasured(cp) == 1 {
+		return 1
+	}
+	if cp < 5760 {
+		return 0
+	}
+	return wspace.WsOtherSeparator(cp)
+}
+
+func lnCssHangs(text *port.Cells, lx *port.Cells, core int32, at int32) int32 {
+	textV := text.V
+	lxV := lx.V
+	// `ln-normal-hangs` under the index's white-space columns.
+	var cp int32 = textV[at]
+	var ws int32 = LnCssAt(lx, at, 0)
+	if (cp == 10) || (cp == 13) {
+		return 1
+	}
+	if ((LnUnmeasured(cp) == 1) || (wspace.WsOtherSeparator(cp) == 1)) && ((ws != wspace.WsPre()) && (ws != wspace.WsBreakSpaces())) {
+		if (ws == wspace.WsPreWrap()) && (lxV[core-2] == 2) {
+			return 0
 		} else {
-			going = 0
+			return 1
 		}
 	}
-	return e
+	return 0
+}
+
+func lnHangsAt(text *port.Cells, lx *port.Cells, css int32, core int32, at int32) int32 {
+	if css == 1 {
+		return lnCssHangs(text, lx, core, at)
+	}
+	return lnNormalHangs(text, at)
 }
 
 func LnVisibleEndX(text *port.Cells, lx *port.Cells, start int32, end int32) int32 {
-	textV := text.V
-	lxV := lx.V
-	if LnCssAt(lx, start, 0) < 0 {
-		return lnNormalVisibleEnd(text, start, end)
-	}
+	// Where the measured part of a line ends under the index: what
+	// hangs is passed over, and so is an out-of-flow placeholder
+	// (D1605) that has something hanging before it -- one that
+	// follows the last visible character stays measured, at no width.
 	var e int32 = end
 	var going int32 = 1
 	var core int32 = LnCoreLen(lx)
+	var css int32 = 0
+	if LnCssAt(lx, start, 0) >= 0 {
+		css = 1
+	}
 	for (e > start) && (going == 1) {
-		var cp int32 = textV[e-1]
-		var ws int32 = LnCssAt(lx, e-1, 0)
-		if (cp == 10) || (cp == 13) {
+		if lnHangsAt(text, lx, css, core, e-1) == 1 {
 			e -= 1
-		} else if ((LnUnmeasured(cp) == 1) || (wspace.WsOtherSeparator(cp) == 1)) && ((ws != wspace.WsPre()) && (ws != wspace.WsBreakSpaces())) {
-			if (ws == wspace.WsPreWrap()) && (lxV[core-2] == 2) {
-				going = 0
+		} else if LnTransparentAt(lx, e-1) == 1 {
+			var k int32 = e - 1
+			for (k > start) && (LnTransparentAt(lx, k-1) == 1) {
+				k -= 1
+			}
+			if (k > start) && (lnHangsAt(text, lx, css, core, k-1) == 1) {
+				e = k
 			} else {
-				e -= 1
+				going = 0
 			}
 		} else {
 			going = 0
@@ -1676,6 +1766,88 @@ func LnVisibleLineEnd(text *port.Cells, out *port.Cells, line int32) int32 {
 		}
 	}
 	return LnVisibleEnd(text, LnLineStart(out, line), LnLineEnd(out, line))
+}
+
+func lnRenderHangs(text *port.Cells, controls *port.Cells, at int32) int32 {
+	textV := text.V
+	controlsV := controls.V
+	// 1 when the character at `at` is not drawn at a line's end:
+	// `ln-render-lines`' test, `ln-visible-end`'s without controls.
+	var cp int32 = textV[at]
+	if int32(len(controlsV)) == 0 {
+		return LnUnmeasured(cp)
+	}
+	if (cp == 10) || (cp == 13) {
+		return 1
+	}
+	if (wspace.WsCollapses(controlsV[at*3]) == 1) && ((cp == 32) || (cp == 9)) {
+		return 1
+	}
+	return 0
+}
+
+func LnRenderTransparent(text *port.Cells, controls *port.Cells, lx *port.Cells, out *port.Cells) int32 {
+	textV := text.V
+	lxV := lx.V
+	// D1605: each line's drawn end passes over an out-of-flow
+	// placeholder with something that hangs before it, as the width
+	// does (`ln-visible-end-x`), so the hanging space is neither drawn
+	// nor counted by justification. Writes `ln-render-lines`' footer
+	// where an end moves; answers 1 when it wrote.
+	if LnTailLen(lx) == int32(len(lxV)) {
+		return 0
+	}
+	if lxV[0] != int32(len(textV)) {
+		return 0
+	}
+	var count int32 = LnLineCount(out)
+	var ends *port.Cells = port.NewCells()
+	var line int32 = 0
+	var changed int32 = 0
+	for line < count {
+		var from int32 = LnLineStart(out, line)
+		var was int32 = LnVisibleLineEnd(text, out, line)
+		var e int32 = was
+		var going int32 = 1
+		for (e > from) && (going == 1) {
+			if LnTransparentAt(lx, e-1) == 1 {
+				var k int32 = e - 1
+				for (k > from) && (LnTransparentAt(lx, k-1) == 1) {
+					k -= 1
+				}
+				if (k > from) && (lnRenderHangs(text, controls, k-1) == 1) {
+					e = k
+					for (e > from) && (lnRenderHangs(text, controls, e-1) == 1) {
+						e -= 1
+					}
+				} else {
+					going = 0
+				}
+			} else {
+				going = 0
+			}
+		}
+		if e != was {
+			changed = 1
+		}
+		port.CellsPush(ends, e)
+		line += 1
+	}
+	if changed == 0 {
+		return 0
+	}
+	var total int32 = port.CellsLen(out)
+	if (total > 1) && (port.CellsAt(out, total-2) == -1170002) {
+		port.CellsDrop(out, count*3)
+	}
+	var put int32 = 0
+	for put < count {
+		port.CellsPush(out, port.CellsAt(ends, put))
+		put += 1
+	}
+	port.CellsPush(out, -1170002)
+	port.CellsPush(out, count)
+	return 1
 }
 
 func LnRenderLines(text *port.Cells, controls *port.Cells, out *port.Cells) int32 {

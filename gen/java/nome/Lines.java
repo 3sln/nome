@@ -434,9 +434,67 @@ final class Lines {
     public static int lnEdgeMarker() {
         return -1365001;
     }
+    public static int lnSkipMarker() {
+        return -1605001;
+    }
+    public static int lnTailLen(Port.Cells lx) {
+        // The index's length without the transparency column.
+        int total = Port.cellsLen(lx);
+        if (total > 2) {
+            if (Port.cellsAt(lx, total - 1) == lnSkipMarker()) {
+                return total - (Port.cellsAt(lx, 0) + 1);
+            }
+        }
+        return total;
+    }
+    public static int lnTransparentAt(Port.Cells lx, int at) {
+        // 1 when the character at `at` is an out-of-flow placeholder.
+        int total = Port.cellsLen(lx);
+        if (total > 2) {
+            if (Port.cellsAt(lx, total - 1) == lnSkipMarker()) {
+                int n = Port.cellsAt(lx, 0);
+                if ((at >= 0) && (at < n)) {
+                    return Port.cellsAt(lx, (total - (n + 1)) + at);
+                }
+            }
+        }
+        return 0;
+    }
+    public static int lnMarkTransparent(Port.Cells lx, Port.Cells flags) {
+        // Appends `flags` (one per character, 1 for an out-of-flow
+        // placeholder) as the transparency column, replacing one already
+        // there; nothing when no flag is set or the index is not built.
+        int keep = lnTailLen(lx);
+        Port.cellsDrop(lx, keep);
+        int n = Port.cellsLen(flags);
+        int any = 0;
+        int i = 0;
+        if (Port.cellsLen(lx) == 0) {
+            return 0;
+        }
+        if (Port.cellsAt(lx, 0) != n) {
+            return 0;
+        }
+        while (i < n) {
+            if (Port.cellsAt(flags, i) == 1) {
+                any = 1;
+            }
+            i += 1;
+        }
+        if (any == 0) {
+            return 0;
+        }
+        i = 0;
+        while (i < n) {
+            Port.cellsPush(lx, Port.cellsAt(flags, i));
+            i += 1;
+        }
+        Port.cellsPush(lx, lnSkipMarker());
+        return 1;
+    }
     public static int lnCoreLen(Port.Cells lx) {
         // The index's length without the edge columns.
-        int total = Port.cellsLen(lx);
+        int total = lnTailLen(lx);
         if (total > 2) {
             if (Port.cellsAt(lx, total - 1) == lnEdgeMarker()) {
                 return total - (((Port.cellsAt(lx, 0) + 1) * 2) + 1);
@@ -447,7 +505,7 @@ final class Lines {
     public static int lnEdgeDebt(Port.Cells lx, int from, int to) {
         // What a line from `from` to its measured end `to` changes by at
         // its two edges; nought without the edge columns.
-        int total = Port.cellsLen(lx);
+        int total = lnTailLen(lx);
         if (total > 2) {
             if (Port.cellsAt(lx, total - 1) == lnEdgeMarker()) {
                 int n = Port.cellsAt(lx, 0);
@@ -557,40 +615,63 @@ final class Lines {
         }
         return 0;
     }
-    public static int lnNormalVisibleEnd(Port.Cells text, int start, int end) {
-        int e = end;
-        int going = 1;
-        while ((e > start) && (going == 1)) {
-            int cp = Port.cellsAt(text, e - 1);
-            if (lnUnmeasured(cp) == 1) {
-                e -= 1;
-            } else if (cp < 5760) {
-                going = 0;
-            } else if (Wspace.wsOtherSeparator(cp) == 1) {
-                e -= 1;
+    public static int lnNormalHangs(Port.Cells text, int at) {
+        // 1 when the character at `at` is not measured at a line's end.
+        int cp = Port.cellsAt(text, at);
+        if (lnUnmeasured(cp) == 1) {
+            return 1;
+        }
+        if (cp < 5760) {
+            return 0;
+        }
+        return Wspace.wsOtherSeparator(cp);
+    }
+    public static int lnCssHangs(Port.Cells text, Port.Cells lx, int core, int at) {
+        // `ln-normal-hangs` under the index's white-space columns.
+        int cp = Port.cellsAt(text, at);
+        int ws = lnCssAt(lx, at, 0);
+        if ((cp == 10) || (cp == 13)) {
+            return 1;
+        }
+        if (((lnUnmeasured(cp) == 1) || (Wspace.wsOtherSeparator(cp) == 1)) && ((ws != Wspace.wsPre()) && (ws != Wspace.wsBreakSpaces()))) {
+            if ((ws == Wspace.wsPreWrap()) && (Port.cellsAt(lx, core - 2) == 2)) {
+                return 0;
             } else {
-                going = 0;
+                return 1;
             }
         }
-        return e;
+        return 0;
+    }
+    public static int lnHangsAt(Port.Cells text, Port.Cells lx, int css, int core, int at) {
+        if (css == 1) {
+            return lnCssHangs(text, lx, core, at);
+        }
+        return lnNormalHangs(text, at);
     }
     public static int lnVisibleEndX(Port.Cells text, Port.Cells lx, int start, int end) {
-        if (lnCssAt(lx, start, 0) < 0) {
-            return lnNormalVisibleEnd(text, start, end);
-        }
+        // Where the measured part of a line ends under the index: what
+        // hangs is passed over, and so is an out-of-flow placeholder
+        // (D1605) that has something hanging before it -- one that
+        // follows the last visible character stays measured, at no width.
         int e = end;
         int going = 1;
         int core = lnCoreLen(lx);
+        int css = 0;
+        if (lnCssAt(lx, start, 0) >= 0) {
+            css = 1;
+        }
         while ((e > start) && (going == 1)) {
-            int cp = Port.cellsAt(text, e - 1);
-            int ws = lnCssAt(lx, e - 1, 0);
-            if ((cp == 10) || (cp == 13)) {
+            if (lnHangsAt(text, lx, css, core, e - 1) == 1) {
                 e -= 1;
-            } else if (((lnUnmeasured(cp) == 1) || (Wspace.wsOtherSeparator(cp) == 1)) && ((ws != Wspace.wsPre()) && (ws != Wspace.wsBreakSpaces()))) {
-                if ((ws == Wspace.wsPreWrap()) && (Port.cellsAt(lx, core - 2) == 2)) {
-                    going = 0;
+            } else if (lnTransparentAt(lx, e - 1) == 1) {
+                int k = e - 1;
+                while ((k > start) && (lnTransparentAt(lx, k - 1) == 1)) {
+                    k -= 1;
+                }
+                if ((k > start) && (lnHangsAt(text, lx, css, core, k - 1) == 1)) {
+                    e = k;
                 } else {
-                    e -= 1;
+                    going = 0;
                 }
             } else {
                 going = 0;
@@ -1547,6 +1628,82 @@ final class Lines {
             }
         }
         return lnVisibleEnd(text, lnLineStart(out, line), lnLineEnd(out, line));
+    }
+    public static int lnRenderHangs(Port.Cells text, Port.Cells controls, int at) {
+        // 1 when the character at `at` is not drawn at a line's end:
+        // `ln-render-lines`' test, `ln-visible-end`'s without controls.
+        int cp = Port.cellsAt(text, at);
+        if (Port.cellsLen(controls) == 0) {
+            return lnUnmeasured(cp);
+        }
+        if ((cp == 10) || (cp == 13)) {
+            return 1;
+        }
+        if ((Wspace.wsCollapses(Port.cellsAt(controls, at * 3)) == 1) && ((cp == 32) || (cp == 9))) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int lnRenderTransparent(Port.Cells text, Port.Cells controls, Port.Cells lx, Port.Cells out) {
+        // D1605: each line's drawn end passes over an out-of-flow
+        // placeholder with something that hangs before it, as the width
+        // does (`ln-visible-end-x`), so the hanging space is neither drawn
+        // nor counted by justification. Writes `ln-render-lines`' footer
+        // where an end moves; answers 1 when it wrote.
+        if (lnTailLen(lx) == Port.cellsLen(lx)) {
+            return 0;
+        }
+        if (Port.cellsAt(lx, 0) != Port.cellsLen(text)) {
+            return 0;
+        }
+        int count = lnLineCount(out);
+        Port.Cells ends = Port.newCells();
+        int line = 0;
+        int changed = 0;
+        while (line < count) {
+            int from = lnLineStart(out, line);
+            int was = lnVisibleLineEnd(text, out, line);
+            int e = was;
+            int going = 1;
+            while ((e > from) && (going == 1)) {
+                if (lnTransparentAt(lx, e - 1) == 1) {
+                    int k = e - 1;
+                    while ((k > from) && (lnTransparentAt(lx, k - 1) == 1)) {
+                        k -= 1;
+                    }
+                    if ((k > from) && (lnRenderHangs(text, controls, k - 1) == 1)) {
+                        e = k;
+                        while ((e > from) && (lnRenderHangs(text, controls, e - 1) == 1)) {
+                            e -= 1;
+                        }
+                    } else {
+                        going = 0;
+                    }
+                } else {
+                    going = 0;
+                }
+            }
+            if (e != was) {
+                changed = 1;
+            }
+            Port.cellsPush(ends, e);
+            line += 1;
+        }
+        if (changed == 0) {
+            return 0;
+        }
+        int total = Port.cellsLen(out);
+        if ((total > 1) && (Port.cellsAt(out, total - 2) == -1170002)) {
+            Port.cellsDrop(out, count * 3);
+        }
+        int put = 0;
+        while (put < count) {
+            Port.cellsPush(out, Port.cellsAt(ends, put));
+            put += 1;
+        }
+        Port.cellsPush(out, -1170002);
+        Port.cellsPush(out, count);
+        return 1;
     }
     public static int lnRenderLines(Port.Cells text, Port.Cells controls, Port.Cells out) {
         // Fitting width and visible source end are separate: hanging spaces

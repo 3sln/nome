@@ -440,9 +440,67 @@ pub fn ln_index(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, mut
 pub fn ln_edge_marker() -> i32 {
     return -1365001;
 }
+pub fn ln_skip_marker() -> i32 {
+    return -1605001;
+}
+pub fn ln_tail_len(lx: &mut crate::port::Cells) -> i32 {
+    // The index's length without the transparency column.
+    let total: i32 = crate::port::cells_len(lx);
+    if total > 2 {
+        if crate::port::cells_at(lx, total - 1) == ln_skip_marker() {
+            return total - (crate::port::cells_at(lx, 0) + 1);
+        }
+    }
+    return total;
+}
+pub fn ln_transparent_at(lx: &mut crate::port::Cells, at: i32) -> i32 {
+    // 1 when the character at `at` is an out-of-flow placeholder.
+    let total: i32 = crate::port::cells_len(lx);
+    if total > 2 {
+        if crate::port::cells_at(lx, total - 1) == ln_skip_marker() {
+            let n: i32 = crate::port::cells_at(lx, 0);
+            if (at >= 0) && (at < n) {
+                return crate::port::cells_at(lx, (total - (n + 1)) + at);
+            }
+        }
+    }
+    return 0;
+}
+pub fn ln_mark_transparent(mut lx: &mut crate::port::Cells, flags: &mut crate::port::Cells) -> i32 {
+    // Appends `flags` (one per character, 1 for an out-of-flow
+    // placeholder) as the transparency column, replacing one already
+    // there; nothing when no flag is set or the index is not built.
+    let keep: i32 = ln_tail_len(lx);
+    crate::port::cells_drop(lx, keep);
+    let n: i32 = crate::port::cells_len(flags);
+    let mut any: i32 = 0;
+    let mut i: i32 = 0;
+    if crate::port::cells_len(lx) == 0 {
+        return 0;
+    }
+    if crate::port::cells_at(lx, 0) != n {
+        return 0;
+    }
+    while i < n {
+        if crate::port::cells_at(flags, i) == 1 {
+            any = 1;
+        }
+        i += 1;
+    }
+    if any == 0 {
+        return 0;
+    }
+    i = 0;
+    while i < n {
+        crate::port::cells_push(lx, crate::port::cells_at(flags, i));
+        i += 1;
+    }
+    crate::port::cells_push(lx, ln_skip_marker());
+    return 1;
+}
 pub fn ln_core_len(lx: &mut crate::port::Cells) -> i32 {
     // The index's length without the edge columns.
-    let total: i32 = crate::port::cells_len(lx);
+    let total: i32 = ln_tail_len(lx);
     if total > 2 {
         if crate::port::cells_at(lx, total - 1) == ln_edge_marker() {
             return total - (((crate::port::cells_at(lx, 0) + 1) * 2) + 1);
@@ -453,7 +511,7 @@ pub fn ln_core_len(lx: &mut crate::port::Cells) -> i32 {
 pub fn ln_edge_debt(lx: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
     // What a line from `from` to its measured end `to` changes by at
     // its two edges; nought without the edge columns.
-    let total: i32 = crate::port::cells_len(lx);
+    let total: i32 = ln_tail_len(lx);
     if total > 2 {
         if crate::port::cells_at(lx, total - 1) == ln_edge_marker() {
             let n: i32 = crate::port::cells_at(lx, 0);
@@ -563,40 +621,63 @@ pub fn ln_css_mode(mut lx: &mut crate::port::Cells, mode: i32) -> i32 {
     }
     return 0;
 }
-pub(crate) fn ln_normal_visible_end(text: &mut crate::port::Cells, start: i32, end: i32) -> i32 {
-    let mut e: i32 = end;
-    let mut going: i32 = 1;
-    while (e > start) && (going == 1) {
-        let cp: i32 = crate::port::cells_at(text, e - 1);
-        if ln_unmeasured(cp) == 1 {
-            e -= 1;
-        } else if cp < 5760 {
-            going = 0;
-        } else if ws_other_separator(cp) == 1 {
-            e -= 1;
+pub(crate) fn ln_normal_hangs(text: &mut crate::port::Cells, at: i32) -> i32 {
+    // 1 when the character at `at` is not measured at a line's end.
+    let cp: i32 = crate::port::cells_at(text, at);
+    if ln_unmeasured(cp) == 1 {
+        return 1;
+    }
+    if cp < 5760 {
+        return 0;
+    }
+    return ws_other_separator(cp);
+}
+pub(crate) fn ln_css_hangs(text: &mut crate::port::Cells, lx: &mut crate::port::Cells, core: i32, at: i32) -> i32 {
+    // `ln-normal-hangs` under the index's white-space columns.
+    let cp: i32 = crate::port::cells_at(text, at);
+    let ws: i32 = ln_css_at(lx, at, 0);
+    if (cp == 10) || (cp == 13) {
+        return 1;
+    }
+    if ((ln_unmeasured(cp) == 1) || (ws_other_separator(cp) == 1)) && ((ws != ws_pre()) && (ws != ws_break_spaces())) {
+        if (ws == ws_pre_wrap()) && (crate::port::cells_at(lx, core - 2) == 2) {
+            return 0;
         } else {
-            going = 0;
+            return 1;
         }
     }
-    return e;
+    return 0;
+}
+pub(crate) fn ln_hangs_at(text: &mut crate::port::Cells, lx: &mut crate::port::Cells, css: i32, core: i32, at: i32) -> i32 {
+    if css == 1 {
+        return ln_css_hangs(text, lx, core, at);
+    }
+    return ln_normal_hangs(text, at);
 }
 pub fn ln_visible_end_x(text: &mut crate::port::Cells, lx: &mut crate::port::Cells, start: i32, end: i32) -> i32 {
-    if ln_css_at(lx, start, 0) < 0 {
-        return ln_normal_visible_end(text, start, end);
-    }
+    // Where the measured part of a line ends under the index: what
+    // hangs is passed over, and so is an out-of-flow placeholder
+    // (D1605) that has something hanging before it -- one that
+    // follows the last visible character stays measured, at no width.
     let mut e: i32 = end;
     let mut going: i32 = 1;
     let core: i32 = ln_core_len(lx);
+    let mut css: i32 = 0;
+    if ln_css_at(lx, start, 0) >= 0 {
+        css = 1;
+    }
     while (e > start) && (going == 1) {
-        let cp: i32 = crate::port::cells_at(text, e - 1);
-        let ws: i32 = ln_css_at(lx, e - 1, 0);
-        if (cp == 10) || (cp == 13) {
+        if ln_hangs_at(text, lx, css, core, e - 1) == 1 {
             e -= 1;
-        } else if ((ln_unmeasured(cp) == 1) || (ws_other_separator(cp) == 1)) && ((ws != ws_pre()) && (ws != ws_break_spaces())) {
-            if (ws == ws_pre_wrap()) && (crate::port::cells_at(lx, core - 2) == 2) {
-                going = 0;
+        } else if ln_transparent_at(lx, e - 1) == 1 {
+            let mut k: i32 = e - 1;
+            while (k > start) && (ln_transparent_at(lx, k - 1) == 1) {
+                k -= 1;
+            }
+            if (k > start) && (ln_hangs_at(text, lx, css, core, k - 1) == 1) {
+                e = k;
             } else {
-                e -= 1;
+                going = 0;
             }
         } else {
             going = 0;
@@ -1553,6 +1634,82 @@ pub fn ln_visible_line_end(text: &mut crate::port::Cells, out: &mut crate::port:
         }
     }
     return ln_visible_end(text, ln_line_start(out, line), ln_line_end(out, line));
+}
+pub(crate) fn ln_render_hangs(text: &mut crate::port::Cells, controls: &mut crate::port::Cells, at: i32) -> i32 {
+    // 1 when the character at `at` is not drawn at a line's end:
+    // `ln-render-lines`' test, `ln-visible-end`'s without controls.
+    let cp: i32 = crate::port::cells_at(text, at);
+    if crate::port::cells_len(controls) == 0 {
+        return ln_unmeasured(cp);
+    }
+    if (cp == 10) || (cp == 13) {
+        return 1;
+    }
+    if (ws_collapses(crate::port::cells_at(controls, at * 3)) == 1) && ((cp == 32) || (cp == 9)) {
+        return 1;
+    }
+    return 0;
+}
+pub fn ln_render_transparent(text: &mut crate::port::Cells, controls: &mut crate::port::Cells, lx: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // D1605: each line's drawn end passes over an out-of-flow
+    // placeholder with something that hangs before it, as the width
+    // does (`ln-visible-end-x`), so the hanging space is neither drawn
+    // nor counted by justification. Writes `ln-render-lines`' footer
+    // where an end moves; answers 1 when it wrote.
+    if ln_tail_len(lx) == crate::port::cells_len(lx) {
+        return 0;
+    }
+    if crate::port::cells_at(lx, 0) != crate::port::cells_len(text) {
+        return 0;
+    }
+    let count: i32 = ln_line_count(out);
+    let ends: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut line: i32 = 0;
+    let mut changed: i32 = 0;
+    while line < count {
+        let from: i32 = ln_line_start(out, line);
+        let was: i32 = ln_visible_line_end(text, out, line);
+        let mut e: i32 = was;
+        let mut going: i32 = 1;
+        while (e > from) && (going == 1) {
+            if ln_transparent_at(lx, e - 1) == 1 {
+                let mut k: i32 = e - 1;
+                while (k > from) && (ln_transparent_at(lx, k - 1) == 1) {
+                    k -= 1;
+                }
+                if (k > from) && (ln_render_hangs(text, controls, k - 1) == 1) {
+                    e = k;
+                    while (e > from) && (ln_render_hangs(text, controls, e - 1) == 1) {
+                        e -= 1;
+                    }
+                } else {
+                    going = 0;
+                }
+            } else {
+                going = 0;
+            }
+        }
+        if e != was {
+            changed = 1;
+        }
+        crate::port::cells_push(ends, e);
+        line += 1;
+    }
+    if changed == 0 {
+        return 0;
+    }
+    let total: i32 = crate::port::cells_len(out);
+    if (total > 1) && (crate::port::cells_at(out, total - 2) == -1170002) {
+        crate::port::cells_drop(out, count * 3);
+    }
+    let mut put: i32 = 0;
+    while put < count {
+        crate::port::cells_push(out, crate::port::cells_at(ends, put));
+        put += 1;
+    }
+    crate::port::cells_push(out, -1170002);
+    crate::port::cells_push(out, count);
+    return 1;
 }
 pub fn ln_render_lines(text: &mut crate::port::Cells, controls: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // Fitting width and visible source end are separate: hanging spaces

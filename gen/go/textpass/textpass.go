@@ -1943,6 +1943,25 @@ func TpIntrinsicRefined(intr *port.Cells, cps *port.Cells, lx *port.Cells, paint
 	return 0
 }
 
+func tpMarkTransparent(facts *port.Cells, model *port.Cells, cps *port.Cells, owner *port.Cells, lx *port.Cells) int32 {
+	cpsV := cps.V
+	ownerV := owner.V
+	// D1605: the line index's transparency column -- 1 for a float's
+	// or an absolutely positioned box's placeholder, which is no part
+	// of a line's end (`ln-visible-end-x`).
+	var flags *port.Cells = port.NewCells()
+	var i int32 = 0
+	for i < int32(len(cpsV)) {
+		if (cpsV[i] == para.PaObject()) && ((para.PaFloatBox(facts, model, ownerV[i]) == 1) || (para.PaAbsBox(facts, model, ownerV[i]) == 1)) {
+			port.CellsPush(flags, 1)
+		} else {
+			port.CellsPush(flags, 0)
+		}
+		i += 1
+	}
+	return lines.LnMarkTransparent(lx, flags)
+}
+
 func TpParaAnchors(facts *port.Cells, model *port.Cells, cps *port.Cells, buf *port.Cells, out *port.Cells, owner *port.Cells, indent int32) int32 {
 	cpsV := cps.V
 	ownerV := owner.V
@@ -1962,6 +1981,72 @@ func TpParaAnchors(facts *port.Cells, model *port.Cells, cps *port.Cells, buf *p
 					before += indent
 				}
 				blocklayout.BmSetAnchor(model, fb, aline, before)
+			}
+		}
+		i += 1
+	}
+	return 0
+}
+
+func tpAbsAnchorsDrawn(facts *port.Cells, model *port.Cells, cps *port.Cells, buf *port.Cells, out *port.Cells, owner *port.Cells, levels *port.Cells, x0 int32, align int32, rtl int32, avail int32, indent int32, bstart *port.Cells, bavail *port.Cells) int32 {
+	ownerV := owner.V
+	bstartV := bstart.V
+	bavailV := bavail.V
+	// D1606: AN ABSPOS BOX'S STATIC POSITION IS WHERE ITS LINE DRAWS ITS
+	// PLACEHOLDER (CSS 2.1 10.3.7: the box's position had it been
+	// `position: static`). `tp-para-anchors` measured the advance from
+	// the line's logical start, so `text-align: right`/`center`, a
+	// float's band and a justified line's stretch were all left out
+	// (a right-aligned `X<span abs>` in 100px put it at 20, Chrome
+	// 100). This walks the line as `pa-place-atomics-v` draws it --
+	// offset, band, stretch, visual order -- and rewrites the advance
+	// from the content box's start edge (its right edge in `rtl`). A
+	// placeholder past its line's drawn end (after a space that hangs,
+	// D1605) sits at that end. A float's anchor is untouched: its
+	// advance is what `bl-inline-floats` fits against. Horizontal
+	// paragraphs only: a vertical line's advance is read on the x axis
+	// (B25 leftovers (58)), where an offset would move it further.
+	var vis *port.Cells = port.NewCells()
+	var glevels *port.Cells = port.NewCells()
+	var ext *port.Cells = port.NewCells()
+	var count int32 = lines.LnLineCount(out)
+	var i int32 = 0
+	for i < port.CellsLen(cps) {
+		if port.CellsAt(cps, i) == para.PaObject() {
+			var ab int32 = ownerV[i]
+			if para.PaAbsBox(facts, model, ab) == 1 {
+				var aline int32 = blocklayout.BmAt(model, ab, blocklayout.BmAnchorLine())
+				if (aline >= 0) && (aline < count) {
+					var lavail int32 = bavailV[aline]
+					var lxx int32 = (x0 + bstartV[aline]) + para.PaLineOffset(cps, buf, out, aline, align, rtl, lavail, indent)
+					var stretch int32 = para.PaLineStretch(cps, buf, out, aline, align, lavail, indent)
+					var vend int32 = lines.LnVisibleLineEnd(cps, out, aline)
+					var x int32 = 0
+					var known int32 = 0
+					para.PaVisualGlyphs(buf, cps, out, aline, levels, glevels, vis)
+					if para.PaRunExtentV(cps, buf, out, owner, ab, aline, lxx, stretch, vis, ext) == 1 {
+						x = port.CellsAt(ext, 0)
+						known = 1
+					} else if i >= vend {
+						var drawn int32 = lines.LnLineWidth(out, aline)
+						if stretch != -1 {
+							drawn = para.PaStretchWidth(stretch)
+						}
+						if rtl == 1 {
+							x = lxx
+						} else {
+							x = lxx + drawn
+						}
+						known = 1
+					}
+					if known == 1 {
+						if rtl == 1 {
+							blocklayout.BmSetAnchor(model, ab, aline, (x0+avail)-x)
+						} else {
+							blocklayout.BmSetAnchor(model, ab, aline, x-x0)
+						}
+					}
+				}
 			}
 		}
 		i += 1
@@ -3391,6 +3476,8 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	// intrinsic sizes, which measure the paragraph unbroken).
 	cjkspace.CjIndex(cps, cjk, lx)
 	hang.HgIndex(cps, buf, hangable, lx)
+	tpMarkTransparent(facts, model, cps, owner, lx)
+	tpMarkTransparent(facts, model, cps, owner, painted)
 	// A FIRST LINE'S SECOND BREAKING KEEPS THE FIRST'S INTRINSIC
 	// SIZES (CD15): at its max-content all of it is the first line
 	// and styled, which is how the first breaking measured it.
@@ -3522,6 +3609,8 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 					lines.LnRefine(cps, buf, precision, lx, painted)
 					cjkspace.CjIndex(cps, cjk, lx)
 					hang.HgIndex(cps, buf, hangable, lx)
+					tpMarkTransparent(facts, model, cps, owner, lx)
+					tpMarkTransparent(facts, model, cps, owner, painted)
 					count = para.PaLinesIndentX(cps, buf, lx, avail, out, indent)
 					para.PaRetab(cps, buf, out, tabw, half, indent)
 				}
@@ -3594,6 +3683,7 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	}
 	blocklayout.BmSetClampPoint(model, b, clamped)
 	lines.LnRenderLines(cps, controls, out)
+	lines.LnRenderTransparent(cps, controls, painted, out)
 	if ((gathered & 3) == 2) && (inlineflow.IbExpand(boxes, t, rows, model, cps, owner, levels, letters, buf, out) == 1) {
 		lines.LnIndex(cps, buf, painted, 0)
 		if ((gathered & 4) != 0) || (cssbreak.CbOptional(rows) == 1) {
@@ -3606,7 +3696,9 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 		if thai == 1 {
 			segment.SgBreakTailor(cps, controls, painted, segreg)
 		}
+		tpMarkTransparent(facts, model, cps, owner, painted)
 		lines.LnRenderLines(cps, controls, out)
+		lines.LnRenderTransparent(cps, controls, painted, out)
 	}
 	var paintLine int32 = 0
 	for paintLine < count {
@@ -3728,6 +3820,9 @@ func TpParaLines(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *
 	var y0 int32 = blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockStart())
 	var arow0 int32 = port.CellsLen(atomics)
 	para.PaPlaceAtomicsV(cps, buf, out, owner, lmetrics, boxes, model, b, x0, y0, align, prtl, avail, indent, bstart, bavail, cum, levels, port.NewCells(), port.NewCells(), lbs, port.NewCells(), atomics)
+	if usedtext.UtWritingMode(t, rows, el) == wm.WmHorizontalTb() {
+		tpAbsAnchorsDrawn(facts, model, cps, buf, out, owner, levels, x0, align, prtl, avail, indent, bstart, bavail)
+	}
 	if (int32(len(orientV)) > 0) && (usedtext.UtWritingMode(t, rows, el) == wm.WmVerticalLr()) {
 		tpMirrorAtomicsLr(out, owner, lmetrics, model, b, y0, count, cum, lbs, arow0, atomics)
 	}

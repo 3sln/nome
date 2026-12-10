@@ -1767,6 +1767,22 @@ internal static class Textpass {
         }
         return 0;
     }
+    internal static int TpMarkTransparent(Port.Cells facts, Port.Cells model, Port.Cells cps, Port.Cells owner, Port.Cells lx) {
+        // D1605: the line index's transparency column -- 1 for a float's
+        // or an absolutely positioned box's placeholder, which is no part
+        // of a line's end (`ln-visible-end-x`).
+        Port.Cells flags = Port.NewCells();
+        int i = 0;
+        while (i < Port.CellsLen(cps)) {
+            if ((Port.CellsAt(cps, i) == Para.PaObject()) && ((Para.PaFloatBox(facts, model, Port.CellsAt(owner, i)) == 1) || (Para.PaAbsBox(facts, model, Port.CellsAt(owner, i)) == 1))) {
+                Port.CellsPush(flags, 1);
+            } else {
+                Port.CellsPush(flags, 0);
+            }
+            i += 1;
+        }
+        return Lines.LnMarkTransparent(lx, flags);
+    }
     public static int TpParaAnchors(Port.Cells facts, Port.Cells model, Port.Cells cps, Port.Cells buf, Port.Cells @out, Port.Cells owner, int indent) {
         // WHERE EACH INLINE FLOAT AND EACH ABSPOS BOX IS ANCHORED (P3.13,
         // P3.16): the line its placeholder fell on, paragraph-wide, and the
@@ -1784,6 +1800,68 @@ internal static class Textpass {
                         before += indent;
                     }
                     Blocklayout.BmSetAnchor(model, fb, aline, before);
+                }
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    internal static int TpAbsAnchorsDrawn(Port.Cells facts, Port.Cells model, Port.Cells cps, Port.Cells buf, Port.Cells @out, Port.Cells owner, Port.Cells levels, int x0, int align, int rtl, int avail, int indent, Port.Cells bstart, Port.Cells bavail) {
+        // D1606: AN ABSPOS BOX'S STATIC POSITION IS WHERE ITS LINE DRAWS ITS
+        // PLACEHOLDER (CSS 2.1 10.3.7: the box's position had it been
+        // `position: static`). `tp-para-anchors` measured the advance from
+        // the line's logical start, so `text-align: right`/`center`, a
+        // float's band and a justified line's stretch were all left out
+        // (a right-aligned `X<span abs>` in 100px put it at 20, Chrome
+        // 100). This walks the line as `pa-place-atomics-v` draws it --
+        // offset, band, stretch, visual order -- and rewrites the advance
+        // from the content box's start edge (its right edge in `rtl`). A
+        // placeholder past its line's drawn end (after a space that hangs,
+        // D1605) sits at that end. A float's anchor is untouched: its
+        // advance is what `bl-inline-floats` fits against. Horizontal
+        // paragraphs only: a vertical line's advance is read on the x axis
+        // (B25 leftovers (58)), where an offset would move it further.
+        Port.Cells vis = Port.NewCells();
+        Port.Cells glevels = Port.NewCells();
+        Port.Cells ext = Port.NewCells();
+        int count = Lines.LnLineCount(@out);
+        int i = 0;
+        while (i < Port.CellsLen(cps)) {
+            if (Port.CellsAt(cps, i) == Para.PaObject()) {
+                int ab = Port.CellsAt(owner, i);
+                if (Para.PaAbsBox(facts, model, ab) == 1) {
+                    int aline = Blocklayout.BmAt(model, ab, Blocklayout.BmAnchorLine());
+                    if ((aline >= 0) && (aline < count)) {
+                        int lavail = Port.CellsAt(bavail, aline);
+                        int lxx = (x0 + Port.CellsAt(bstart, aline)) + Para.PaLineOffset(cps, buf, @out, aline, align, rtl, lavail, indent);
+                        int stretch = Para.PaLineStretch(cps, buf, @out, aline, align, lavail, indent);
+                        int vend = Lines.LnVisibleLineEnd(cps, @out, aline);
+                        int x = 0;
+                        int known = 0;
+                        Para.PaVisualGlyphs(buf, cps, @out, aline, levels, glevels, vis);
+                        if (Para.PaRunExtentV(cps, buf, @out, owner, ab, aline, lxx, stretch, vis, ext) == 1) {
+                            x = Port.CellsAt(ext, 0);
+                            known = 1;
+                        } else if (i >= vend) {
+                            int drawn = Lines.LnLineWidth(@out, aline);
+                            if (stretch != -1) {
+                                drawn = Para.PaStretchWidth(stretch);
+                            }
+                            if (rtl == 1) {
+                                x = lxx;
+                            } else {
+                                x = lxx + drawn;
+                            }
+                            known = 1;
+                        }
+                        if (known == 1) {
+                            if (rtl == 1) {
+                                Blocklayout.BmSetAnchor(model, ab, aline, (x0 + avail) - x);
+                            } else {
+                                Blocklayout.BmSetAnchor(model, ab, aline, x - x0);
+                            }
+                        }
+                    }
                 }
             }
             i += 1;
@@ -3139,6 +3217,8 @@ internal static class Textpass {
         // intrinsic sizes, which measure the paragraph unbroken).
         Cjkspace.CjIndex(cps, cjk, lx);
         Hang.HgIndex(cps, buf, hangable, lx);
+        TpMarkTransparent(facts, model, cps, owner, lx);
+        TpMarkTransparent(facts, model, cps, owner, painted);
         // A FIRST LINE'S SECOND BREAKING KEEPS THE FIRST'S INTRINSIC
         // SIZES (CD15): at its max-content all of it is the first line
         // and styled, which is how the first breaking measured it.
@@ -3270,6 +3350,8 @@ internal static class Textpass {
                         Lines.LnRefine(cps, buf, precision, lx, painted);
                         Cjkspace.CjIndex(cps, cjk, lx);
                         Hang.HgIndex(cps, buf, hangable, lx);
+                        TpMarkTransparent(facts, model, cps, owner, lx);
+                        TpMarkTransparent(facts, model, cps, owner, painted);
                         count = Para.PaLinesIndentX(cps, buf, lx, avail, @out, indent);
                         Para.PaRetab(cps, buf, @out, tabw, half, indent);
                     }
@@ -3342,6 +3424,7 @@ internal static class Textpass {
         }
         Blocklayout.BmSetClampPoint(model, b, clamped);
         Lines.LnRenderLines(cps, controls, @out);
+        Lines.LnRenderTransparent(cps, controls, painted, @out);
         if (((gathered & 3) == 2) && (Inlineflow.IbExpand(boxes, t, rows, model, cps, owner, levels, letters, buf, @out) == 1)) {
             Lines.LnIndex(cps, buf, painted, 0);
             if (((gathered & 4) != 0) || (Cssbreak.CbOptional(rows) == 1)) {
@@ -3354,7 +3437,9 @@ internal static class Textpass {
             if (thai == 1) {
                 Segment.SgBreakTailor(cps, controls, painted, segreg);
             }
+            TpMarkTransparent(facts, model, cps, owner, painted);
             Lines.LnRenderLines(cps, controls, @out);
+            Lines.LnRenderTransparent(cps, controls, painted, @out);
         }
         int paintLine = 0;
         while (paintLine < count) {
@@ -3468,6 +3553,9 @@ internal static class Textpass {
         int y0 = Blocklayout.BmAt(model, b, Blocklayout.BmEdgesBlockStart());
         int arow0 = Port.CellsLen(atomics);
         Para.PaPlaceAtomicsV(cps, buf, @out, owner, lmetrics, boxes, model, b, x0, y0, align, prtl, avail, indent, bstart, bavail, cum, levels, Port.NewCells(), Port.NewCells(), lbs, Port.NewCells(), atomics);
+        if (Usedtext.UtWritingMode(t, rows, el) == Wm.WmHorizontalTb()) {
+            TpAbsAnchorsDrawn(facts, model, cps, buf, @out, owner, levels, x0, align, prtl, avail, indent, bstart, bavail);
+        }
         if ((Port.CellsLen(orient) > 0) && (Usedtext.UtWritingMode(t, rows, el) == Wm.WmVerticalLr())) {
             TpMirrorAtomicsLr(@out, owner, lmetrics, model, b, y0, count, cum, lbs, arow0, atomics);
         }

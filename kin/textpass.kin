@@ -95,6 +95,7 @@
                                pa-object pa-float-box pa-abs-box
                                pa-anchor-line pa-anchor-before
                                pa-place-atomics-v pa-line-slices pa-counted-height
+                               pa-visual-glyphs pa-run-extent-v pa-line-offset pa-line-stretch pa-stretch-width
                                pa-line-top-of pa-box-baseline-of
                                pa-line-box-height pa-line-boxes
                                pa-owner-of pa-chain-len pa-metric-stride pa-emph-over pa-emph-under pa-cluster-walk-v
@@ -120,7 +121,7 @@
             [nome.markerlayout :refer [ml-position]]
             [nome.hyphen :refer [hy-left hy-right hy-alt-length hy-alt-letter]]
             [nome.words :refer [wb-next]]
-            [nome.lines :refer [ln-word-separator ln-index ln-refine ln-css-mode ln-render-lines ln-visible-line-end ln-visible-end-x ln-paint-width-x ln-width-x ln-hy-none ln-hy-manual ln-hy-auto ln-hyphens-in ln-hyphen-unit
+            [nome.lines :refer [ln-word-separator ln-index ln-refine ln-css-mode ln-render-lines ln-mark-transparent ln-render-transparent ln-visible-line-end ln-visible-end-x ln-paint-width-x ln-width-x ln-hy-none ln-hy-manual ln-hy-auto ln-hyphens-in ln-hyphen-unit
                                 ln-hyphen-minima ln-hyphen-characters ln-fit-hyphens-controlled
                                 ln-spot-top ln-spot-inline ln-line-end
                                 ln-line-width ln-line-start ln-visible-end
@@ -143,7 +144,7 @@
                                       bm-edges-block-end bm-border-box
                                       bm-compressible
                                       bm-margin-block-start
-                                      bm-margin-block-end bm-set-anchor
+                                      bm-margin-block-end bm-set-anchor bm-anchor-line
                                       bm-set-baselines bl-content-inline
                                       bl-lines-stride bl-line-count bl-line-first bl-line-height-at]]
             [nome.linebox :refer [lb-stride lb-above lb-atomic-ascent
@@ -1724,6 +1725,21 @@
       (cells-set intr (+ at (in-max)) (+ (cells-at intr (+ at (in-max))) (- rhi hi))))
     (return 0)))
 
+(defn ^I32 tp-mark-transparent [^Cells facts ^Cells model ^Cells cps
+                                ^Cells owner ^:mut ^Cells lx]
+  (comment "D1605: the line index's transparency column -- 1 for a float's")
+  (comment "or an absolutely positioned box's placeholder, which is no part")
+  (comment "of a line's end (`ln-visible-end-x`).")
+  (let [^Cells flags (new-cells) ^:mut ^I32 i 0]
+    (while (< i (cells-len cps))
+      (do (if (and (== (cells-at cps i) (pa-object))
+                   (or (== (pa-float-box facts model (cells-at owner i)) 1)
+                       (== (pa-abs-box facts model (cells-at owner i)) 1)))
+            (cells-push flags 1)
+            (cells-push flags 0))
+          (set i (+ i 1))))
+    (return (ln-mark-transparent lx flags))))
+
 (defn ^:pub ^I32 tp-para-anchors [^Cells facts ^:mut ^Cells model
                                   ^Cells cps ^Cells buf ^Cells out
                                   ^Cells owner ^I32 indent]
@@ -1743,6 +1759,56 @@
                   (if (== aline 0)
                     (set before (+ before indent)))
                   (bm-set-anchor model fb aline before)))))
+          (set i (+ i 1))))
+    (return 0)))
+
+(defn ^I32 tp-abs-anchors-drawn [^Cells facts ^:mut ^Cells model ^Cells cps
+                                 ^Cells buf ^Cells out ^Cells owner
+                                 ^Cells levels ^I32 x0 ^I32 align ^I32 rtl
+                                 ^I32 avail ^I32 indent ^Cells bstart
+                                 ^Cells bavail]
+  (comment "D1606: AN ABSPOS BOX'S STATIC POSITION IS WHERE ITS LINE DRAWS ITS")
+  (comment "PLACEHOLDER (CSS 2.1 10.3.7: the box's position had it been")
+  (comment "`position: static`). `tp-para-anchors` measured the advance from")
+  (comment "the line's logical start, so `text-align: right`/`center`, a")
+  (comment "float's band and a justified line's stretch were all left out")
+  (comment "(a right-aligned `X<span abs>` in 100px put it at 20, Chrome")
+  (comment "100). This walks the line as `pa-place-atomics-v` draws it --")
+  (comment "offset, band, stretch, visual order -- and rewrites the advance")
+  (comment "from the content box's start edge (its right edge in `rtl`). A")
+  (comment "placeholder past its line's drawn end (after a space that hangs,")
+  (comment "D1605) sits at that end. A float's anchor is untouched: its")
+  (comment "advance is what `bl-inline-floats` fits against. Horizontal")
+  (comment "paragraphs only: a vertical line's advance is read on the x axis")
+  (comment "(B25 leftovers (58)), where an offset would move it further.")
+  (let [^Cells vis (new-cells) ^Cells glevels (new-cells) ^Cells ext (new-cells)
+        ^I32 count (ln-line-count out)
+        ^:mut ^I32 i 0]
+    (while (< i (cells-len cps))
+      (do (if (== (cells-at cps i) (pa-object))
+            (let [^I32 ab (cells-at owner i)]
+              (if (== (pa-abs-box facts model ab) 1)
+                (let [^I32 aline (bm-at model ab (bm-anchor-line))]
+                  (if (and (>= aline 0) (< aline count))
+                    (let [^I32 lavail (cells-at bavail aline)
+                          ^I32 lxx (+ (+ x0 (cells-at bstart aline))
+                                      (pa-line-offset cps buf out aline align rtl lavail indent))
+                          ^I32 stretch (pa-line-stretch cps buf out aline align lavail indent)
+                          ^I32 vend (ln-visible-line-end cps out aline)
+                          ^:mut ^I32 x 0
+                          ^:mut ^I32 known 0]
+                      (pa-visual-glyphs buf cps out aline levels glevels vis)
+                      (if (== (pa-run-extent-v cps buf out owner ab aline lxx stretch vis ext) 1)
+                        (do (set x (cells-at ext 0)) (set known 1))
+                        (if (>= i vend)
+                          (let [^:mut ^I32 drawn (ln-line-width out aline)]
+                            (if (!= stretch -1) (set drawn (pa-stretch-width stretch)))
+                            (if (== rtl 1) (set x lxx) (set x (+ lxx drawn)))
+                            (set known 1))))
+                      (if (== known 1)
+                        (if (== rtl 1)
+                          (bm-set-anchor model ab aline (- (+ x0 avail) x))
+                          (bm-set-anchor model ab aline (- x x0))))))))))
           (set i (+ i 1))))
     (return 0)))
 
@@ -2900,6 +2966,8 @@
             (comment "intrinsic sizes, which measure the paragraph unbroken).")
             (cj-index cps cjk lx)
             (hg-index cps buf hangable lx)
+            (tp-mark-transparent facts model cps owner lx)
+            (tp-mark-transparent facts model cps owner painted)
             (comment "A FIRST LINE'S SECOND BREAKING KEEPS THE FIRST'S INTRINSIC")
             (comment "SIZES (CD15): at its max-content all of it is the first line")
             (comment "and styled, which is how the first breaking measured it.")
@@ -3007,6 +3075,8 @@
                           (ln-refine cps buf precision lx painted)
                           (cj-index cps cjk lx)
                           (hg-index cps buf hangable lx)
+                          (tp-mark-transparent facts model cps owner lx)
+                          (tp-mark-transparent facts model cps owner painted)
                           (set count (pa-lines-indent-x cps buf lx avail out
                                                         indent))
                           (pa-retab cps buf out tabw half indent))))))
@@ -3077,6 +3147,7 @@
                                          (ln-line-end out (- count 1))))))
                 (bm-set-clamp-point model b clamped))
               (ln-render-lines cps controls out)
+              (ln-render-transparent cps controls painted out)
               (if (and (== (bit-and gathered 3) 2) (== (ib-expand boxes t rows model cps owner levels letters buf out) 1))
                 (do (ln-index cps buf painted 0)
                     (if (or (!= (bit-and gathered 4) 0) (== (cb-optional rows) 1))
@@ -3084,7 +3155,9 @@
                     (cb-index-ws cps controls boundaries painted)
                     (if (> rubies 0) (rb-break-tailor boxes cps owner painted controls))
                     (if (== thai 1) (sg-break-tailor cps controls painted segreg))
-                    (ln-render-lines cps controls out)))
+                    (tp-mark-transparent facts model cps owner painted)
+                    (ln-render-lines cps controls out)
+                    (ln-render-transparent cps controls painted out)))
               ;; Fractions choose breaks, while painted widths follow the
               ;; unchanged glyph advances. This preserves intrinsic sizing,
               ;; alignment and atomic placement when line boundaries agree.
@@ -3209,6 +3282,9 @@
         (pa-place-atomics-v cps buf out owner lmetrics boxes model b x0 y0 align
                             prtl avail indent bstart bavail cum levels
                             (new-cells) (new-cells) lbs (new-cells) atomics)
+        (if (== (ut-writing-mode t rows el) (wm-horizontal-tb))
+          (tp-abs-anchors-drawn facts model cps buf out owner levels x0 align prtl
+                                avail indent bstart bavail))
         (if (and (> (cells-len orient) 0) (== (ut-writing-mode t rows el) (wm-vertical-lr)))
           (tp-mirror-atomics-lr out owner lmetrics model b y0 count cum lbs arow0 atomics))))
     (let [^I32 lrow (* b (bl-lines-stride))

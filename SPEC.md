@@ -1505,8 +1505,18 @@ This stage owns:
   past an inline's private edge characters (D1169): the collapsible space
   after one at a line's start, before one at the paragraph's end or a `<br>`,
   and the second of two spaces round one are removed (`<p><img
-  style="float:left"> Text` starts at the line's start, as in Chrome). A space
-  before one at a soft wrap's end is still measured (B25 leftovers (54)).
+  style="float:left"> Text` starts at the line's start, as in Chrome). **Nor
+  is one part of a line's end (D1605):** the line index carries a transparency
+  column (`ln-mark-transparent`, the text pass's `tp-mark-transparent`), so the
+  measured end (`ln-visible-end-x`) and the drawn end (`ln-render-transparent`)
+  pass over a placeholder with a space that hangs before it at a soft wrap
+  (css-text-3 4.1.3): such a line is aligned and justified without the space.
+  **An absolutely positioned box's static position is where its line draws its
+  placeholder (D1606, CSS 2.1 10.3.7):** after the line's `text-align` offset,
+  a float's band and a justified line's stretch, in visual order, from the
+  content box's start edge (`tp-abs-anchors-drawn`); past the line's drawn
+  end, at that end. Horizontal paragraphs only (a vertical one's static
+  advance is read on the x axis, B25 leftovers (58)).
   The Chinese/Japanese writing system is the CJK region `lang` names (D1360's
   rule: `ja`, and Chinese however tagged, `zh`, `cmn`, `yue`), not Korean.
   `keep-all`'s letter units include Hangul (UAX #14's H2, H3, JL, JV, JT), so
