@@ -17580,6 +17580,7 @@ workaround and tick the row.
 | [ ] | [#9](https://github.com/3sln/kin/issues/9) | Java/C# targets hard-code `public` class visibility for generated units | `hide-generated-classes!` in `kin/scripts/emit` rewrites the class line after emitting (D1571) |
 | [ ] | [#10](https://github.com/3sln/kin/issues/10) | Rust: a `let`'s bindings live until the enclosing function returns (no block per `let`), so an arena bound by an inner `let` holds memory to the end | `cells-release` at the end of the `let` (D1633: `rawdense` in kin/projloop.kin) |
 | [ ] | [#11](https://github.com/3sln/kin/issues/11) | Go: a kin local named like a module the unit requires (`flat` in `nome.generated`, which requires `nome.flat`) shadows the Go package import, and every call into that package fails to compile (`flat.FlWalk undefined (type *port.Cells ...)`) | the arena is named `ftree` in `gn-flat`/`gn-plan`/`gn-li-values`/`gn-rows`/`gn-deferred`/`gn-marker` (D1641) |
+| [ ] | [#12](https://github.com/3sln/kin/issues/12) | Go: a `deftest` local named `t` collides with the emitted test's `t *testing.T` | the law's local is named `trial` (D1644, kin/modelmetatest.kin) |
 
 ### Older notes
 
