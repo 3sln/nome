@@ -1491,6 +1491,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     let tlmemo: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let tpd: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let twc: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tsparse: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let tkept: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let tlmpost: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let tlbpost: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -1636,7 +1637,10 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         let mut orthow: i32 = 0;
         let mut pass: i32 = 0;
         // THE OUT-OF-FLOW ROWS EARLY TOO (D1240), for `pj-abs-widths`.
-        lo_positioned_rows(boxes, t, rows, lens, wmd, pfixed, pabs, pposn, prel, &mut crate::port::Cells::new());
+        if crate::port::cells_len(tsparse) == 0 {
+            lo_sparse(nodes, t, rows, tsparse);
+        }
+        lo_positioned_rows_in(boxes, t, rows, lens, wmd, tsparse, pfixed, pabs, pposn, prel, &mut crate::port::Cells::new());
         tl_position(boxes, kids, nodes, t, rows, pfixed, pabs, pposn, prel);
         tl_inline_cb(boxes, kids, nodes, t, rows, pfixed, pabs, pposn, prel);
         fo_position(boxes, kids, nodes, pabs, pposn);
@@ -1952,7 +1956,10 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     let posn: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let rel: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let relpct: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    lo_positioned_rows(boxes, t, rows, lens, wmd, fixed, abs, posn, rel, relpct);
+    if crate::port::cells_len(tsparse) == 0 {
+        lo_sparse(nodes, t, rows, tsparse);
+    }
+    lo_positioned_rows_in(boxes, t, rows, lens, wmd, tsparse, fixed, abs, posn, rel, relpct);
     tl_position(boxes, kids, nodes, t, rows, fixed, abs, posn, rel);
     tl_inline_cb(boxes, kids, nodes, t, rows, fixed, abs, posn, rel);
     fo_position(boxes, kids, nodes, abs, posn);
@@ -2036,7 +2043,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     let psheet: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mkeys: &mut crate::port::Cells = &mut crate::port::Cells::new();
     fpd_frame_view(geo, pframes, pview);
-    mg_pass(cpg, cdt, cdx, cdb, pview, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, relem, crate::port::cells_len(pagefrags), mode, dir, rd_projection_progression(brk, broot, mode, dir), root, vw, vh, cimg, mkeys);
+    mg_pass(cpg, cdt, cdx, cdb, pview, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, relem, crate::port::cells_len(pagefrags), mode, dir, rd_projection_progression(brk, broot, mode, dir), root, vw, vh, cimg, mkeys, tsparse);
     crate::port::cells_drop(geo, 3 * pcx_geo_stride());
     // P6.6: EACH PAGE'S `marks` AND `bleed` (css-page-3 7.2, 7.3),
     // first, because the page background's painting area IS the

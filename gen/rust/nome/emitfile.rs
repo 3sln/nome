@@ -792,7 +792,7 @@ pub(crate) fn ef_label(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
             if kind == ci_string_fn() {
                 if crate::port::cells_len(strings_read) == 0 {
                     if crate::port::cells_len(kids) > 0 {
-                        mg_string_table(boxes, kids, nodes, attrs, text, gcx, t, rows, state, pages, strings, names, values);
+                        mg_string_table(boxes, kids, nodes, attrs, text, gcx, t, rows, state, pages, &mut crate::port::Cells::new(), strings, names, values);
                     }
                     crate::port::cells_push(strings_read, 1);
                 }

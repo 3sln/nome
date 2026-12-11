@@ -771,7 +771,17 @@ func LoOverflowClips(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.
 	return many
 }
 
-func LoPositionedRows(boxes *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, wmd *port.Cells, fixed *port.Cells, abs *port.Cells, posn *port.Cells, rel *port.Cells, relpct *port.Cells) int32 {
+func LoSparseNodes(sp *port.Cells) int32 {
+	spV := sp.V
+	// How many nodes `lo-sparse`'s index covers: 0 for an empty one.
+	if int32(len(spV)) == 0 {
+		return 0
+	}
+	return spV[0]
+}
+
+func LoPositionedRowsIn(boxes *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, wmd *port.Cells, sp *port.Cells, fixed *port.Cells, abs *port.Cells, posn *port.Cells, rel *port.Cells, relpct *port.Cells) int32 {
+	spV := sp.V
 	// `nome.round`'s positioned arenas, from each box's `position`:
 	// `posn` one cell a box (1 for any of the four positioned
 	// schemes); `rel` three a box, a relative box's offset (§9.4.3,
@@ -779,7 +789,8 @@ func LoPositionedRows(boxes *port.Cells, t []byte, rows *port.Cells, lens *port.
 	// direction) and whether it is fixed; `relpct` nine a box, the
 	// flip, the four lengths and the four percentages `rd-rel-percent`
 	// reads (D966); and a row in `abs` or `fixed` for each out-of-flow
-	// box. Every host's `positionedRows`.
+	// box. Every host's `positionedRows`. `sp` is `lo-sparse`'s index or
+	// empty (D1618).
 	port.CellsDrop(fixed, 0)
 	port.CellsDrop(abs, 0)
 	port.CellsDrop(posn, 0)
@@ -793,8 +804,14 @@ func LoPositionedRows(boxes *port.Cells, t []byte, rows *port.Cells, lens *port.
 		var dx int32 = 0
 		var dy int32 = 0
 		var stops int32 = 0
+		// `sp`'s word where it has the node (`lo-sparse`, D1618): the
+		// same answer, read once a run instead of once a box a call.
 		if el >= 0 {
-			w = usedtext.UtWord(t, rows, el, usedtext.UsPosition(), kwtable.KwtPositioned())
+			if el < LoSparseNodes(sp) {
+				w = spV[1+el]
+			} else {
+				w = usedtext.UtWord(t, rows, el, usedtext.UsPosition(), kwtable.KwtPositioned())
+			}
 		}
 		if w >= 0 {
 			port.CellsPush(posn, 1)
@@ -849,6 +866,11 @@ func LoPositionedRows(boxes *port.Cells, t []byte, rows *port.Cells, lens *port.
 		b += 1
 	}
 	return n
+}
+
+func LoPositionedRows(boxes *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, wmd *port.Cells, fixed *port.Cells, abs *port.Cells, posn *port.Cells, rel *port.Cells, relpct *port.Cells) int32 {
+	// `lo-positioned-rows-in` with no index.
+	return LoPositionedRowsIn(boxes, t, rows, lens, wmd, port.NewCells(), fixed, abs, posn, rel, relpct)
 }
 
 func LoGridLine(t []byte, rows *port.Cells, toks *port.Cells, names *port.Cells, text *port.Cells, el int32, slot int32, side int32) int32 {
@@ -2186,6 +2208,59 @@ func LoRunning(t []byte, rows *port.Cells, el int32) int32 {
 		return 0
 	}
 	return 1
+}
+
+func LoSparse(nodes *port.Cells, t []byte, rows *port.Cells, sp *port.Cells) int32 {
+	rowsV := rows.V
+	// D1618 (B21 ST11): THE FEW NODES THAT SET A SPARSE PROPERTY, read
+	// once a projection run. `lo-positioned-rows` read every box's
+	// `position` twice a run, and the margin pass every node's
+	// `running()` and `string-set` -- whole-document walks of the
+	// computed-text table, the largest arena, whose per-page cost grew
+	// with the document as its pages went cold. `sp`: the node count
+	// `n`; `n` cells, each node's `position` word (`ut-word` over
+	// `kwt-positioned`, -1 for none); then a count and the running
+	// elements (`lo-running`), then a count and the elements with a
+	// `string-set` text, each in document order. Answers `n`.
+	port.CellsDrop(sp, 0)
+	var n int32 = dom.NodeCount(nodes)
+	var run *port.Cells = port.NewCells()
+	var sets *port.Cells = port.NewCells()
+	var el int32 = 0
+	port.CellsPush(sp, n)
+	for el < n {
+		port.CellsPush(sp, usedtext.UtWord(t, rows, el, usedtext.UsPosition(), kwtable.KwtPositioned()))
+		if dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement() {
+			if LoRunning(t, rows, el) == 1 {
+				port.CellsPush(run, el)
+			}
+			var i int32 = usedtext.UtAt(rows, el, usedtext.UsStringSet())
+			if i >= 0 {
+				if rowsV[i+1] > 0 {
+					port.CellsPush(sets, el)
+				}
+			}
+		}
+		el += 1
+	}
+	port.CellsPush(sp, port.CellsLen(run))
+	port.CellsAppend(sp, run, 0, port.CellsLen(run))
+	port.CellsPush(sp, port.CellsLen(sets))
+	port.CellsAppend(sp, sets, 0, port.CellsLen(sets))
+	return n
+}
+
+func LoSparseRunning(sp *port.Cells) int32 {
+	spV := sp.V
+	// Where `lo-sparse`'s running elements' count is.
+	return 1 + spV[0]
+}
+
+func LoSparseSets(sp *port.Cells) int32 {
+	spV := sp.V
+	// Where its `string-set` elements' count is.
+	var r int32 = LoSparseRunning(sp)
+	return (r + 1) + spV[r]
 }
 
 func loDisplayOne(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, res *port.Cells, resolved int32, el int32, toks *port.Cells, out *port.Cells, disp *port.Cells) int32 {

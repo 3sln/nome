@@ -173,6 +173,69 @@ pub fn rn_of(table: &mut crate::port::Cells, page: i32, which: i32) -> i32 {
     }
     return rn_entry(table, page);
 }
+pub(crate) fn rn_upper(tab: &mut crate::port::Cells, from: i32, n: i32, x: i32) -> i32 {
+    // The first row whose page is past `x`, or `n`.
+    let mut lo: i32 = 0;
+    let mut hi: i32 = n;
+    while lo < hi {
+        let mid: i32 = (lo + hi) / 2;
+        if crate::port::cells_at(tab, from + (mid * rn_stride())) <= x {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    return lo;
+}
+pub fn rn_sorted(tab: &mut crate::port::Cells, from: i32, n: i32) -> i32 {
+    // 1 when the table's pages never fall, so `rn-of-sorted` may read it.
+    let mut i: i32 = 1;
+    while i < n {
+        if crate::port::cells_at(tab, from + (i * rn_stride())) < crate::port::cells_at(tab, from + ((i - 1) * rn_stride())) {
+            return 0;
+        }
+        i += 1;
+    }
+    return 1;
+}
+pub fn rn_of_sorted(tab: &mut crate::port::Cells, from: i32, n: i32, page: i32, which: i32) -> i32 {
+    // `rn-of` over a table `rn-sorted` accepts, the same answer: the
+    // rows before page `p` are those before `rn-upper p-1` (`lo`), those
+    // on it run to `rn-upper p` (`hi`). The exit value is the last row
+    // up to `hi`, the entry the last before `lo`; the page's first
+    // assignment, and whether it leads, are row `lo`'s.
+    let lo: i32 = rn_upper(tab, from, n, page - 1);
+    let hi: i32 = rn_upper(tab, from, n, page);
+    let mut entry: i32 = rn_none();
+    let mut exit: i32 = rn_none();
+    if lo > 0 {
+        entry = crate::port::cells_at(tab, (from + ((lo - 1) * rn_stride())) + 2);
+    }
+    if hi > 0 {
+        exit = crate::port::cells_at(tab, (from + ((hi - 1) * rn_stride())) + 2);
+    }
+    if which == rn_last() {
+        return exit;
+    }
+    if which == rn_first_except() {
+        if lo < hi {
+            return rn_none();
+        }
+        return entry;
+    }
+    if which == rn_start() {
+        if lo < hi {
+            if crate::port::cells_at(tab, (from + (lo * rn_stride())) + 1) == 1 {
+                return crate::port::cells_at(tab, (from + (lo * rn_stride())) + 2);
+            }
+        }
+        return entry;
+    }
+    if lo < hi {
+        return crate::port::cells_at(tab, (from + (lo * rn_stride())) + 2);
+    }
+    return entry;
+}
 pub fn probe(mut table: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: three pages of assignments and all
     // four keywords on each, including a page with none and a page

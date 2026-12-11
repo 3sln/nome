@@ -120,55 +120,53 @@ internal static class Adjoin {
         return 1;
     }
     public static int AjFirstInFlow(Port.Cells boxes, Port.Cells kids, Port.Cells facts, int parent) {
-        // The first in-flow child of a box, or -1.
+        // The first in-flow child of a box, or -1. IT STOPS AT THE FIRST
+        // (D1618): the walk went on to the last child, so a box with
+        // thousands of children -- a flat document's `body` -- paid for all
+        // of them on every page.
         int n = Boxtree.BxAt(boxes, parent, Boxtree.BfCount());
         int k = 0;
-        int found = -1;
-        while (k < n) {
-            if (found == -1) {
-                int kid = Boxtree.BxKid(boxes, kids, parent, k);
-                if (AfAt(facts, kid, AfFlow()) == 1) {
-                    found = kid;
-                }
-            }
-            k += 1;
-        }
-        return found;
-    }
-    public static int AjLastInFlow(Port.Cells boxes, Port.Cells kids, Port.Cells facts, int parent) {
-        // And the last. A separate walk rather than a reversed one,
-        // because kin has no reverse loop and a forward walk that keeps
-        // the last match found is the same thing without an index games.
-        int n = Boxtree.BxAt(boxes, parent, Boxtree.BfCount());
-        int k = 0;
-        int found = -1;
         while (k < n) {
             int kid = Boxtree.BxKid(boxes, kids, parent, k);
             if (AfAt(facts, kid, AfFlow()) == 1) {
-                found = kid;
+                return kid;
             }
             k += 1;
         }
-        return found;
+        return -1;
+    }
+    public static int AjLastInFlow(Port.Cells boxes, Port.Cells kids, Port.Cells facts, int parent) {
+        // And the last: A WALK FROM THE END, which stops at the first it
+        // meets (D1618). The forward walk that kept the last match read
+        // every child, and `bl-layout-body` asks for the body's on every
+        // page -- a whole flat document a page, quadratic in its length.
+        int k = Boxtree.BxAt(boxes, parent, Boxtree.BfCount()) - 1;
+        while (k >= 0) {
+            int kid = Boxtree.BxKid(boxes, kids, parent, k);
+            if (AfAt(facts, kid, AfFlow()) == 1) {
+                return kid;
+            }
+            k -= 1;
+        }
+        return -1;
     }
     public static int AjNextInFlow(Port.Cells boxes, Port.Cells kids, Port.Cells facts, int parent, int after) {
         // The next in-flow sibling after child index `after`, or -1.
         // Asked by index rather than by box, because two sibling `<span>`s
         // share an element and `nome.boxtree` keeps no parent pointer --
         // a walk holds the parent and the index, which is what it has.
+        // It stops at the first (D1618): asked for each child in turn, a
+        // walk to the end was quadratic in the parent's children.
         int n = Boxtree.BxAt(boxes, parent, Boxtree.BfCount());
         int k = after + 1;
-        int found = -1;
         while (k < n) {
-            if (found == -1) {
-                int kid = Boxtree.BxKid(boxes, kids, parent, k);
-                if (AfAt(facts, kid, AfFlow()) == 1) {
-                    found = kid;
-                }
+            int kid = Boxtree.BxKid(boxes, kids, parent, k);
+            if (AfAt(facts, kid, AfFlow()) == 1) {
+                return kid;
             }
             k += 1;
         }
-        return found;
+        return -1;
     }
     public static int AjParentFirst(Port.Cells boxes, Port.Cells kids, Port.Cells facts, int parent) {
         // PAIR ONE: the top margin of a box and the top margin of its

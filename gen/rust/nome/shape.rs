@@ -1696,7 +1696,56 @@ pub(crate) fn sh_has_glyph(b: &[u8], cp: i32) -> i32 {
     }
     return 0;
 }
-pub(crate) fn sh_decompose_into(b: &[u8], cp: i32, cluster: i32, mut out: &mut crate::port::Cells, mut work: &mut crate::port::Cells) -> i32 {
+pub fn sh_fd_stride() -> i32 {
+    return 5;
+}
+pub fn sh_fd_fill(b: &[u8], mut fd: &mut crate::port::Cells) -> i32 {
+    // Face `b`'s directory answers, appended to `fd`.
+    crate::port::cells_push(fd, cmap_subtable(b));
+    crate::port::cells_push(fd, table_offset(b, tag_hmtx()));
+    crate::port::cells_push(fd, num_h_metrics(b));
+    crate::port::cells_push(fd, table_offset(b, sh_tag_gsub()));
+    crate::port::cells_push(fd, table_offset(b, sh_tag_gpos()));
+    return 0;
+}
+pub(crate) fn sh_fd_glyph(fd: &mut crate::port::Cells, b: &[u8], cp: i32) -> i32 {
+    // `glyph-for` through `fd`.
+    if crate::port::cells_len(fd) == 0 {
+        return glyph_for(b, cp);
+    }
+    return glyph_in(b, crate::port::cells_at(fd, 0), cp);
+}
+pub(crate) fn sh_fd_has_glyph(fd: &mut crate::port::Cells, b: &[u8], cp: i32) -> i32 {
+    // `sh-has-glyph` through `fd`.
+    if cp <= 0 {
+        return 0;
+    }
+    if sh_fd_glyph(fd, b, cp) > 0 {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn sh_fd_advance(fd: &mut crate::port::Cells, b: &[u8], g: i32) -> i32 {
+    // `advance` through `fd`.
+    if crate::port::cells_len(fd) == 0 {
+        return advance(b, g);
+    }
+    return advance_at(b, crate::port::cells_at(fd, 1), crate::port::cells_at(fd, 2), g);
+}
+pub(crate) fn sh_fd_table(fd: &mut crate::port::Cells, b: &[u8], tag: i32) -> i32 {
+    // `GSUB`'s or `GPOS`'s offset through `fd`; any other table, and an
+    // empty `fd`, from the directory.
+    if crate::port::cells_len(fd) > 0 {
+        if tag == sh_tag_gsub() {
+            return crate::port::cells_at(fd, 3);
+        }
+        if tag == sh_tag_gpos() {
+            return crate::port::cells_at(fd, 4);
+        }
+    }
+    return table_offset(b, tag);
+}
+pub(crate) fn sh_decompose_into(b: &[u8], fd: &mut crate::port::Cells, cp: i32, cluster: i32, mut out: &mut crate::port::Cells, mut work: &mut crate::port::Cells) -> i32 {
     // One character, decomposed as far as the font makes necessary and
     // no further, appended to `out` as (code point, cluster) pairs.
     // 
@@ -1724,7 +1773,7 @@ pub(crate) fn sh_decompose_into(b: &[u8], cp: i32, cluster: i32, mut out: &mut c
                 i += 1;
             }
             crate::port::cells_drop(work, n - 1);
-            if sh_has_glyph(b, head) == 1 {
+            if sh_fd_has_glyph(fd, b, head) == 1 {
                 crate::port::cells_push(out, head);
                 crate::port::cells_push(out, cluster);
             } else {
@@ -1893,7 +1942,7 @@ pub(crate) fn sh_order(mut buf: &mut crate::port::Cells) -> i32 {
     }
     return 0;
 }
-pub(crate) fn sh_recompose(b: &[u8], mut buf: &mut crate::port::Cells) -> i32 {
+pub(crate) fn sh_recompose(b: &[u8], fd: &mut crate::port::Cells, mut buf: &mut crate::port::Cells) -> i32 {
     // Canonical composition, but only onto composites the font has a
     // glyph for. The blocking rule is UAX #15's: a mark composes with
     // the last starter unless something at the same position on the
@@ -1917,7 +1966,7 @@ pub(crate) fn sh_recompose(b: &[u8], mut buf: &mut crate::port::Cells) -> i32 {
         let made: i32 = nz_composite(starter_cp, cp);
         let mut joined: i32 = 0;
         if made >= 0 {
-            if sh_has_glyph(b, made) == 1 {
+            if sh_fd_has_glyph(fd, b, made) == 1 {
                 if last_class < cls {
                     joined = 1;
                 }
@@ -1987,7 +2036,7 @@ pub(crate) fn sh_form_clusters(mut buf: &mut crate::port::Cells) -> i32 {
     }
     return 0;
 }
-pub(crate) fn sh_normalize_c(b: &[u8], cps: &mut crate::port::Cells, cls: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut work: &mut crate::port::Cells) -> i32 {
+pub(crate) fn sh_normalize_c(b: &[u8], fd: &mut crate::port::Cells, cps: &mut crate::port::Cells, cls: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut work: &mut crate::port::Cells) -> i32 {
     // `sh-normalize` with each character's cluster from `cls`.
     crate::port::cells_drop(out, 0);
     let n: i32 = crate::port::cells_len(cps);
@@ -1995,28 +2044,32 @@ pub(crate) fn sh_normalize_c(b: &[u8], cps: &mut crate::port::Cells, cls: &mut c
     while i < n {
         let cp: i32 = crate::port::cells_at(cps, i);
         let cl: i32 = crate::port::cells_at(cls, i);
-        sh_decompose_into(b, cp, cl, out, work);
+        sh_decompose_into(b, fd, cp, cl, out, work);
         i += 1;
     }
     sh_order(out);
     sh_form_clusters(out);
-    sh_recompose(b, out);
+    sh_recompose(b, fd, out);
     return 0;
 }
-pub fn sh_normalize(b: &[u8], cps: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut work: &mut crate::port::Cells) -> i32 {
-    // The text, font-aware normalized, as (code point, cluster) pairs.
+pub(crate) fn sh_normalize_fd(b: &[u8], fd: &mut crate::port::Cells, cps: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut work: &mut crate::port::Cells) -> i32 {
+    // `sh-normalize` through the face directory `fd` (D1619).
     crate::port::cells_drop(out, 0);
     let n: i32 = crate::port::cells_len(cps);
     let mut i: i32 = 0;
     while i < n {
         let cp: i32 = crate::port::cells_at(cps, i);
-        sh_decompose_into(b, cp, i, out, work);
+        sh_decompose_into(b, fd, cp, i, out, work);
         i += 1;
     }
     sh_order(out);
     sh_form_clusters(out);
-    sh_recompose(b, out);
+    sh_recompose(b, fd, out);
     return 0;
+}
+pub fn sh_normalize(b: &[u8], cps: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut work: &mut crate::port::Cells) -> i32 {
+    // The text, font-aware normalized, as (code point, cluster) pairs.
+    return sh_normalize_fd(b, &mut crate::port::Cells::new(), cps, out, work);
 }
 pub fn sh_class_of(b: &[u8], cd: i32, g: i32) -> i32 {
     // A ClassDef, both formats. Class 0 is `everything else` and needs
@@ -3660,15 +3713,36 @@ pub fn sh_position_x(b: &[u8], plan: &mut crate::port::Cells, mut buf: &mut crat
     return 0;
 }
 pub fn sh_pos_digest_start(mut pd: &mut crate::port::Cells, faces: i32) -> i32 {
-    // An empty `pd` given a slot for each of `faces` faces.
+    // An empty `pd` given two slots for each of `faces` faces: its
+    // lookup digests' block, then its directory's (`sh-face-dir`, D1619).
     if crate::port::cells_len(pd) == 0 {
         let mut q: i32 = 0;
         crate::port::cells_push(pd, faces);
-        while q < faces {
+        while q < (2 * faces) {
             crate::port::cells_push(pd, -1);
             q += 1;
         }
     }
+    return 0;
+}
+pub fn sh_face_dir(b: &[u8], mut pd: &mut crate::port::Cells, f: i32, mut fd: &mut crate::port::Cells) -> i32 {
+    // Face `f`'s directory answers (`sh-fd-fill`) into `fd`: kept in
+    // `pd` the first time and read from there after (D1619), so a face's
+    // table directory is walked once a document; found afresh where
+    // `pd` has no slot for the face.
+    crate::port::cells_drop(fd, 0);
+    if (f >= 0) && ((crate::port::cells_len(pd) > 0) && (f < crate::port::cells_at(pd, 0))) {
+        let slot: i32 = (1 + crate::port::cells_at(pd, 0)) + f;
+        if crate::port::cells_at(pd, slot) < 0 {
+            let at: i32 = crate::port::cells_len(pd);
+            sh_fd_fill(b, pd);
+            crate::port::cells_set(pd, slot, at);
+        }
+        let from: i32 = crate::port::cells_at(pd, slot);
+        crate::port::cells_append(fd, pd, from, sh_fd_stride());
+        return 1;
+    }
+    sh_fd_fill(b, fd);
     return 0;
 }
 pub fn sh_position(b: &[u8], plan: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, rtl: i32) -> i32 {
@@ -7186,7 +7260,7 @@ pub fn sh_syllabic_langsys(b: &[u8], tbl: i32, script: i32, lang: i32) -> i32 {
     }
     return sh_indic_langsys(b, tbl, script, lang);
 }
-pub(crate) fn sh_generic_gsub(b: &[u8], gsub: i32, cps: &mut crate::port::Cells, norm: &mut crate::port::Cells, script: i32, lang: i32, want: &mut crate::port::Cells, flip: i32, mut work: &mut crate::port::Cells, mut plan: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mir: i32, mflags: &mut crate::port::Cells) -> i32 {
+pub(crate) fn sh_generic_gsub(b: &[u8], fd: &mut crate::port::Cells, gsub: i32, cps: &mut crate::port::Cells, norm: &mut crate::port::Cells, script: i32, lang: i32, want: &mut crate::port::Cells, flip: i32, mut work: &mut crate::port::Cells, mut plan: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mir: i32, mflags: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(buf, 0);
     let n: i32 = crate::port::cells_len(norm) / 2;
     let mut i: i32 = 0;
@@ -7194,7 +7268,7 @@ pub(crate) fn sh_generic_gsub(b: &[u8], gsub: i32, cps: &mut crate::port::Cells,
         let at: i32 = sh_native_index(norm, n, i, flip);
         let cp: i32 = crate::port::cells_at(norm, at * 2);
         let cl: i32 = crate::port::cells_at(norm, (at * 2) + 1);
-        crate::port::cells_push(buf, glyph_for(b, cp));
+        crate::port::cells_push(buf, sh_fd_glyph(fd, b, cp));
         crate::port::cells_push(buf, cl);
         crate::port::cells_push(buf, sh_ignorable(cp));
         crate::port::cells_push(buf, 0);
@@ -7369,17 +7443,20 @@ pub(crate) fn sh_mirror_chars(b: &[u8], cps: &mut crate::port::Cells, mut out: &
 }
 pub(crate) fn sh_shape_native(b: &[u8], cps: &mut crate::port::Cells, script: i32, lang: i32, want: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut norm: &mut crate::port::Cells, mut work: &mut crate::port::Cells, mut plan: &mut crate::port::Cells, rtl: i32, flip: i32, mut pd: &mut crate::port::Cells, f: i32, mir: i32) -> i32 {
     // `sh-shape-mirrored` over the run's characters, mirrored first
-    // when its direction is right to left (`mir`).
+    // when its direction is right to left (`mir`), with face `f`'s
+    // directory (`sh-face-dir`).
+    let fd: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    sh_face_dir(b, pd, f, fd);
     if mir == 1 {
         let mcps: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let mflags: &mut crate::port::Cells = &mut crate::port::Cells::new();
         sh_mirror_chars(b, cps, mcps, mflags);
-        return sh_shape_mirrored(b, mcps, script, lang, want, buf, norm, work, plan, rtl, flip, pd, f, 1, mflags);
+        return sh_shape_mirrored(b, mcps, script, lang, want, buf, norm, work, plan, rtl, flip, pd, f, 1, mflags, fd);
     }
     let noflags: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    return sh_shape_mirrored(b, cps, script, lang, want, buf, norm, work, plan, rtl, flip, pd, f, 0, noflags);
+    return sh_shape_mirrored(b, cps, script, lang, want, buf, norm, work, plan, rtl, flip, pd, f, 0, noflags, fd);
 }
-pub(crate) fn sh_shape_mirrored(b: &[u8], cps: &mut crate::port::Cells, script: i32, lang: i32, want: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut norm: &mut crate::port::Cells, mut work: &mut crate::port::Cells, mut plan: &mut crate::port::Cells, rtl: i32, flip: i32, mut pd: &mut crate::port::Cells, f: i32, mir: i32, mflags: &mut crate::port::Cells) -> i32 {
+pub(crate) fn sh_shape_mirrored(b: &[u8], cps: &mut crate::port::Cells, script: i32, lang: i32, want: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut norm: &mut crate::port::Cells, mut work: &mut crate::port::Cells, mut plan: &mut crate::port::Cells, rtl: i32, flip: i32, mut pd: &mut crate::port::Cells, f: i32, mir: i32, mflags: &mut crate::port::Cells, fd: &mut crate::port::Cells) -> i32 {
     // THE SHAPER is HarfBuzz's `hb_ot_shaper_categorize` over the GSUB
     // script the font answers for: USE (`sh-use-langsys`), Indic for
     // the nine Indic scripts, Khmer always, Myanmar under `mym2`, Thai
@@ -7390,7 +7467,8 @@ pub(crate) fn sh_shape_mirrored(b: &[u8], cps: &mut crate::port::Cells, script: 
     // over its graphemes reversed (HarfBuzz's
     // `hb_ensure_native_direction`, which reverses before choosing the
     // shaper), so `flip` hands the syllabic shapers the reversed text.
-    let gsub: i32 = sh_table(b, sh_tag_gsub());
+    // `fd` is the face's directory (`sh-face-dir`, D1619).
+    let gsub: i32 = sh_fd_table(fd, b, sh_tag_gsub());
     let mut kind: i32 = 0;
     let mut ls: i32 = -1;
     let mut old: i32 = 0;
@@ -7448,7 +7526,7 @@ pub(crate) fn sh_shape_mirrored(b: &[u8], cps: &mut crate::port::Cells, script: 
         kind = 5;
     }
     if kind == 0 {
-        sh_normalize(b, cps, norm, work);
+        sh_normalize_fd(b, fd, cps, norm, work);
     } else {
         let cls: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let pre: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -7462,7 +7540,7 @@ pub(crate) fn sh_shape_mirrored(b: &[u8], cps: &mut crate::port::Cells, script: 
                     sh_thai_pua(b, pre);
                 }
             }
-            sh_normalize_c(b, pre, pcls, norm, work);
+            sh_normalize_c(b, fd, pre, pcls, norm, work);
         } else {
             if kind <= 2 {
                 sh_vowel_constraints(script, cps, cls, flip, pre, pcls);
@@ -7492,7 +7570,7 @@ pub(crate) fn sh_shape_mirrored(b: &[u8], cps: &mut crate::port::Cells, script: 
         sh_my_gsub(b, gsub, ls, norm, want, buf, plan);
     }
     if (kind == 0) || (kind == 5) {
-        sh_generic_gsub(b, gsub, cps, norm, script, lang, want, flip, work, plan, buf, mir, mflags);
+        sh_generic_gsub(b, fd, gsub, cps, norm, script, lang, want, flip, work, plan, buf, mir, mflags);
     }
     let gn: i32 = sh_buffer_len(buf);
     let mut gi: i32 = 0;
@@ -7500,10 +7578,10 @@ pub(crate) fn sh_shape_mirrored(b: &[u8], cps: &mut crate::port::Cells, script: 
         let g: i32 = sh_glyph_at(buf, gi);
         let cl: i32 = sh_cluster_at(buf, gi);
         let h: i32 = sh_hidden_at(buf, gi);
-        sh_set_row(buf, gi, g, cl, h, advance(b, g), 0, 0);
+        sh_set_row(buf, gi, g, cl, h, sh_fd_advance(fd, b, g), 0, 0);
         gi += 1;
     }
-    let gpos: i32 = sh_table(b, sh_tag_gpos());
+    let gpos: i32 = sh_fd_table(fd, b, sh_tag_gpos());
     if (kind == 1) || (kind == 4) {
         sh_zero_marks_early(b, buf, gpos);
     }

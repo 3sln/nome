@@ -73,7 +73,8 @@
             [nome.footnote :refer [fn-record-count]]
             [nome.blocklayout :refer [bm-resolve-blocks bm-resolve-blocks-keep bm-complete-fragment-edges bm-atomic-pct-blocks]]
             [nome.tablelayout :refer [tl-prepare tl-raw-parts tl-widths]]
-            [nome.layoutfill :refer [lo-overflow-clips lo-positioned-rows lo-grid-columns lo-layout-facts]]
+            [nome.layoutfill :refer [lo-overflow-clips lo-positioned-rows-in lo-grid-columns lo-layout-facts
+                                     lo-sparse]]
             [nome.limits :refer [lk-rounds]]
             [nome.settle :refer [se-running se-settled se-cycling se-push
                                  se-status se-rounds se-winner se-holds se-cycle-length]]
@@ -1304,6 +1305,7 @@
         ^Cells tlmemo (new-cells)
         ^Cells tpd (new-cells)
         ^Cells twc (new-cells)
+        ^Cells tsparse (new-cells)
         ^Cells tkept (new-cells)
         ^Cells tlmpost (new-cells) ^Cells tlbpost (new-cells) ^Cells trtexts (new-cells)
         ^Cells xsave (new-cells) ^Cells xplan (new-cells)
@@ -1407,7 +1409,8 @@
             ^:mut ^I32 orthow 0
             ^:mut ^I32 pass 0]
         (comment "THE OUT-OF-FLOW ROWS EARLY TOO (D1240), for `pj-abs-widths`.")
-        (lo-positioned-rows boxes t rows lens wmd pfixed pabs pposn prel (new-cells))
+        (if (== (cells-len tsparse) 0) (lo-sparse nodes t rows tsparse))
+        (lo-positioned-rows-in boxes t rows lens wmd tsparse pfixed pabs pposn prel (new-cells))
         (tl-position boxes kids nodes t rows pfixed pabs pposn prel)
         (tl-inline-cb boxes kids nodes t rows pfixed pabs pposn prel)
         (fo-position boxes kids nodes pabs pposn)
@@ -1751,7 +1754,8 @@
           ^Cells posn (new-cells)
           ^Cells rel (new-cells)
           ^Cells relpct (new-cells)]
-      (lo-positioned-rows boxes t rows lens wmd fixed abs posn rel relpct)
+      (if (== (cells-len tsparse) 0) (lo-sparse nodes t rows tsparse))
+      (lo-positioned-rows-in boxes t rows lens wmd tsparse fixed abs posn rel relpct)
       (tl-position boxes kids nodes t rows fixed abs posn rel)
       (tl-inline-cb boxes kids nodes t rows fixed abs posn rel)
       (fo-position boxes kids nodes abs posn)
@@ -1844,7 +1848,8 @@
       (mg-pass cpg cdt cdx cdb pview (new-cells) (new-cells) boxes kids nodes attrs
                text pgen pimg imgs gcx out sizes lens t rows faces fdesc
                fspan uni mtape relem (cells-len pagefrags) mode dir
-               (rd-projection-progression brk broot mode dir) root vw vh cimg mkeys)
+               (rd-projection-progression brk broot mode dir) root vw vh cimg mkeys
+               tsparse)
       (cells-drop geo (* 3 (pcx-geo-stride)))
       (comment "P6.6: EACH PAGE'S `marks` AND `bleed` (css-page-3 7.2, 7.3),")
       (comment "first, because the page background's painting area IS the")

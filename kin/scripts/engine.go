@@ -31,6 +31,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"unicode/utf16"
 	"image"
 	"image/color"
@@ -56,6 +57,7 @@ import (
  "nome/otmath"
 	nomeapi "nome/nome"
 	"nome/limits"
+	"nome/margin"
 	"nome/port"
 	"nome/segreg"
 	"nome/segthai"
@@ -170,6 +172,169 @@ func main() {
 			withinBudget = fmt.Sprintf("%d allocations per paragraph", mallocs)
 		}
 		check("BA9 scratch: projection allocations per paragraph", withinBudget, "within budget")
+	}
+
+	// D1618 (B21 ST11): MARGIN-BOX AND FLOW WORK GROWS LINEARLY WITH THE
+	// DOCUMENT. Each named-string or running-element assignment walked every
+	// box (`mg-assigned`), every margin box of every page filtered every
+	// assignment (`mg-element-of`, `mg-string-of`, `rn-of`) and walked every
+	// page's margin boxes (`mg-find`), and a block's last in-flow child was
+	// found by walking all its children (`aj-last-in-flow`, asked on every
+	// page): a book with a running head per chapter paid pages x pages. The
+	// same generated input at n and 4n pages must cost about 4x, not 16x:
+	// process CPU, min of three, as D1611's row. Six is the line between the
+	// quadratic and the linear forms (measured in the D1618 row).
+	if filter == "" || strings.Contains("D1618 margin work scales linearly", filter) {
+		cpuNow := func() float64 {
+			var r syscall.Rusage
+			if err := syscall.Getrusage(syscall.RUSAGE_SELF, &r); err != nil {
+				panic(err)
+			}
+			return float64(r.Utime.Sec+r.Stime.Sec) + float64(r.Utime.Usec+r.Stime.Usec)/1e6
+		}
+		// n chapters, a page each, ten to a <div>: a running head, a chapter
+		// string and four more named strings, six margin boxes asking.
+		book := func(n int) string {
+			var b strings.Builder
+			b.WriteString(`<style>@page{size:300px 200px;margin:30px;@top-left{content:string(s1)}` +
+				`@top-center{content:string(ch)}@top-right{content:element(hd)}@bottom-left{content:string(s2)}` +
+				`@bottom-center{content:string(s3)}@bottom-right{content:string(s4)}}` +
+				`body{margin:0;font:8px/10px sans-serif}h2{string-set:ch content();break-before:page;font-size:9px;margin:0}` +
+				`.r{position:running(hd)}i.a{string-set:s1 content()}i.b{string-set:s2 content()}` +
+				`i.c{string-set:s3 content()}i.d{string-set:s4 content()}</style>`)
+			for g := 0; g < n; g += 10 {
+				b.WriteString("<div>")
+				for i := g; i < n && i < g+10; i++ {
+					fmt.Fprintf(&b, "<section><h2>Chapter %d</h2><div class=r>Head %d</div><p><i class=a>a%d</i> "+
+						"<i class=b>b%d</i> <i class=c>c%d</i> <i class=d>d%d</i> text</p></section>", i, i, i, i, i, i)
+				}
+				b.WriteString("</div>")
+			}
+			return b.String()
+		}
+		cost := func(n int) (float64, int) {
+			best, pages := math.Inf(1), 0
+			src := book(n)
+			for i := 0; i < 3; i++ {
+				t0 := cpuNow()
+				e := mustNome(nomeapi.New(nomeapi.NewConfig()))
+				d := mustNome(e.Expand(src))
+				mustNome(d.Resolve(e))
+				p := mustNome(e.Project(d, nomeapi.Medium{Inline: 240 * 64, FirstRoom: 140 * 64, NextRoom: 140 * 64}))
+				mustNome(e.Emit(p, d))
+				pages = int(p.Pages())
+				if c := cpuNow() - t0; c < best {
+					best = c
+				}
+			}
+			return best, pages
+		}
+		small, sp := cost(400)
+		large, lp := cost(1600)
+		check("D1618 margin work scales linearly: a page a chapter", fmt.Sprint(sp, lp), "400 1600")
+		verdict := "linear"
+		if large >= 6*small {
+			verdict = fmt.Sprintf("%.1fx the CPU for 4x the pages (%.3f s, %.3f s)", large/small, small, large)
+		}
+		check("D1618 margin work scales linearly: 1,600 chapters cost under 6x 400", verdict, "linear")
+		// AND A BLOCK'S FIRST, NEXT AND LAST IN-FLOW CHILD STOP AT THE ANSWER
+		// (`aj-first-in-flow`, `aj-next-in-flow`, `aj-last-in-flow`): each
+		// walked every child, and the block walk asks for the body's on every
+		// page, so a flat document paid children x pages. A parent of n
+		// children, in flow only at both ends and the second: asking all three
+		// 2,000,000 times must cost about the same at 64 children as at 4,096
+		// (the old last-child walk alone measured 56x), so 8x is the line.
+		kidsOf := func(n int) (*port.Cells, *port.Cells, *port.Cells) {
+			boxes, kids, facts := port.NewCells(), port.NewCells(), port.NewCells()
+			for _, v := range []int32{-1, 0, 0, 0, 0, int32(n), 0} {
+				port.CellsPush(boxes, v)
+			}
+			adjoin.AfPush(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0)
+			for i := 1; i <= n; i++ {
+				for _, v := range []int32{-1, 0, 0, 0, 0, 0, 0} {
+					port.CellsPush(boxes, v)
+				}
+				port.CellsPush(kids, int32(i))
+				flow := int32(0)
+				if i <= 2 || i == n {
+					flow = 1
+				}
+				adjoin.AfPush(facts, flow, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0)
+			}
+			return boxes, kids, facts
+		}
+		walk := func(n int) (float64, string) {
+			boxes, kids, facts := kidsOf(n)
+			best, seen := math.Inf(1), ""
+			for r := 0; r < 3; r++ {
+				t0 := cpuNow()
+				var a, b, c int32
+				for i := 0; i < 2000000; i++ {
+					a = adjoin.AjFirstInFlow(boxes, kids, facts, 0)
+					b = adjoin.AjNextInFlow(boxes, kids, facts, 0, 0)
+					c = adjoin.AjLastInFlow(boxes, kids, facts, 0)
+				}
+				if t := cpuNow() - t0; t < best {
+					best = t
+				}
+				seen = fmt.Sprint(a, b, c)
+			}
+			return best, seen
+		}
+		few, fewSeen := walk(64)
+		many, manySeen := walk(4096)
+		check("D1618 margin work scales linearly: first, next and last in-flow child", fewSeen+" / "+manySeen,
+			"1 2 64 / 1 2 4096")
+		steps := "constant"
+		if many >= 8*few {
+			steps = fmt.Sprintf("%.1fx the CPU for 64x the children (%.3f s, %.3f s)", many/few, few, many)
+		}
+		check("D1618 margin work scales linearly: in-flow children found without walking them all", steps, "constant")
+		// AND A PAGE'S MARGIN BOX IS FOUND WITHOUT WALKING EVERY EARLIER PAGE'S
+		// (`mg-find`, asked for each box of each edge of each page): the rows
+		// are in page order, so a binary search. 16 boxes a page for 32 and
+		// 2,048 pages, the last page's last box and a page past the end asked
+		// 200,000 times each: the walk measured 61x, the search 1.5x; 8x is
+		// the line.
+		instOf := func(pages int) *port.Cells {
+			inst := port.NewCells()
+			for pg := 0; pg < pages; pg++ {
+				for w := 0; w < 16; w++ {
+					port.CellsPush(inst, int32(pg))
+					port.CellsPush(inst, int32(w))
+					for f := int32(2); f < margin.MgInstStride(); f++ {
+						port.CellsPush(inst, 0)
+					}
+				}
+			}
+			return inst
+		}
+		find := func(pages int) (float64, string) {
+			inst := instOf(pages)
+			best, seen := math.Inf(1), ""
+			for r := 0; r < 3; r++ {
+				t0 := cpuNow()
+				var at, none int32
+				for i := 0; i < 200000; i++ {
+					at = margin.MgFind(inst, int32(pages-1), 15)
+					none = margin.MgFind(inst, int32(pages), 0)
+				}
+				if t := cpuNow() - t0; t < best {
+					best = t
+				}
+				seen = fmt.Sprint(at, none)
+			}
+			return best, seen
+		}
+		fewPages, fewAt := find(32)
+		manyPages, manyAt := find(2048)
+		check("D1618 margin work scales linearly: a page's margin box row", fewAt+" / "+manyAt,
+			fmt.Sprint(32*16-1, -1)+" / "+fmt.Sprint(2048*16-1, -1))
+		search := "searched"
+		if manyPages >= 8*fewPages {
+			search = fmt.Sprintf("%.1fx the CPU for 64x the pages (%.3f s, %.3f s)", manyPages/fewPages, fewPages, manyPages)
+		}
+		check("D1618 margin work scales linearly: margin box rows found without walking every page's", search, "searched")
 	}
 
 	if filter == "" || strings.Contains("BA4 shaping", filter) {

@@ -260,18 +260,10 @@ internal static class Metrics {
         // and it is the only place a font gets to choose it.
         return (Ascender(b) - Descender(b)) + LineGap(b);
     }
-    public static int Advance(byte[] b, int glyph) {
-        // A glyph's advance width in font units.
-        // 
-        // THE TABLE IS TWO ARRAYS AND THE SECOND HAS NO ADVANCES. The
-        // first `numberOfHMetrics` entries are four bytes -- advance and
-        // left side bearing -- and every glyph past them shares THE LAST
-        // ONE'S ADVANCE, carrying only its own bearing. That is how a
-        // monospaced font stores 3000 identical numbers once, and a
-        // parser that indexes past the first array reads a bearing as a
-        // width.
-        int m = Cmap.TableOffset(b, TagHmtx());
-        int n = NumHMetrics(b);
+    public static int AdvanceAt(byte[] b, int m, int n, int glyph) {
+        // `advance` with the `hmtx` offset `m` and `numberOfHMetrics` `n`
+        // already found (D1619): a shaper looks them up once a face, not
+        // twice a glyph through the table directory.
         if (m < 0) {
             return 0;
         }
@@ -285,6 +277,18 @@ internal static class Metrics {
             return Fontbytes.FbU16(b, m + (glyph * 4));
         }
         return Fontbytes.FbU16(b, m + ((n - 1) * 4));
+    }
+    public static int Advance(byte[] b, int glyph) {
+        // A glyph's advance width in font units.
+        // 
+        // THE TABLE IS TWO ARRAYS AND THE SECOND HAS NO ADVANCES. The
+        // first `numberOfHMetrics` entries are four bytes -- advance and
+        // left side bearing -- and every glyph past them shares THE LAST
+        // ONE'S ADVANCE, carrying only its own bearing. That is how a
+        // monospaced font stores 3000 identical numbers once, and a
+        // parser that indexes past the first array reads a bearing as a
+        // width.
+        return AdvanceAt(b, Cmap.TableOffset(b, TagHmtx()), NumHMetrics(b), glyph);
     }
     public static int LeftSideBearing(byte[] b, int glyph) {
         // And its bearing, which the tail array does carry -- one i16 per

@@ -57,7 +57,7 @@
                                    us-list-style-position
                                    us-content-visibility us-caption-side
                                    ut-at ut-floats ut-footnote ut-out-of-flow ut-ruby-position
-                                   us-order ut-sparse-any]]
+                                   us-order ut-sparse-any us-string-set]]
             [nome.usedlen :refer [ul-length ul-pct-of ul-inset-pct-of ul-font-size
                                   ul-flex-basis ul-row-gap ul-column-gap
                                   ul-column-width ul-size ul-top ul-edge
@@ -741,11 +741,16 @@
           (set b (+ b 1))))
     (return many)))
 
-(defn ^:pub ^I32 lo-positioned-rows [^Cells boxes ^Blob t ^Cells rows
-                                     ^Cells lens ^Cells wmd
-                                     ^:mut ^Cells fixed ^:mut ^Cells abs
-                                     ^:mut ^Cells posn ^:mut ^Cells rel
-                                     ^:mut ^Cells relpct]
+(defn ^:pub ^I32 lo-sparse-nodes [^Cells sp]
+  (comment "How many nodes `lo-sparse`'s index covers: 0 for an empty one.")
+  (if (== (cells-len sp) 0) (return 0))
+  (return (cells-at sp 0)))
+
+(defn ^:pub ^I32 lo-positioned-rows-in [^Cells boxes ^Blob t ^Cells rows
+                                        ^Cells lens ^Cells wmd ^Cells sp
+                                        ^:mut ^Cells fixed ^:mut ^Cells abs
+                                        ^:mut ^Cells posn ^:mut ^Cells rel
+                                        ^:mut ^Cells relpct]
   (comment "`nome.round`'s positioned arenas, from each box's `position`:")
   (comment "`posn` one cell a box (1 for any of the four positioned")
   (comment "schemes); `rel` three a box, a relative box's offset (§9.4.3,")
@@ -753,7 +758,8 @@
   (comment "direction) and whether it is fixed; `relpct` nine a box, the")
   (comment "flip, the four lengths and the four percentages `rd-rel-percent`")
   (comment "reads (D966); and a row in `abs` or `fixed` for each out-of-flow")
-  (comment "box. Every host's `positionedRows`.")
+  (comment "box. Every host's `positionedRows`. `sp` is `lo-sparse`'s index or")
+  (comment "empty (D1618).")
   (cells-drop fixed 0)
   (cells-drop abs 0)
   (cells-drop posn 0)
@@ -767,8 +773,12 @@
                 ^:mut ^I32 dx 0
                 ^:mut ^I32 dy 0
                 ^:mut ^I32 stops 0]
+            (comment "`sp`'s word where it has the node (`lo-sparse`, D1618): the")
+            (comment "same answer, read once a run instead of once a box a call.")
             (if (>= el 0)
-              (set w (ut-word t rows el (us-position) (kwt-positioned))))
+              (if (< el (lo-sparse-nodes sp))
+                (set w (cells-at sp (+ 1 el)))
+                (set w (ut-word t rows el (us-position) (kwt-positioned)))))
             (if (>= w 0)
               (cells-push posn 1)
               (cells-push posn 0))
@@ -814,6 +824,15 @@
     (return n)))
 
 ;; ------------------------------------------------------------ the facts
+
+(defn ^:pub ^I32 lo-positioned-rows [^Cells boxes ^Blob t ^Cells rows
+                                     ^Cells lens ^Cells wmd
+                                     ^:mut ^Cells fixed ^:mut ^Cells abs
+                                     ^:mut ^Cells posn ^:mut ^Cells rel
+                                     ^:mut ^Cells relpct]
+  (comment "`lo-positioned-rows-in` with no index.")
+  (return (lo-positioned-rows-in boxes t rows lens wmd (new-cells) fixed abs posn
+                                 rel relpct)))
 
 (defn ^:pub ^I32 lo-grid-line [^Blob t ^Cells rows ^:mut ^Cells toks
                                ^:mut ^Cells names ^:mut ^Cells text ^I32 el
@@ -1856,6 +1875,48 @@
       (if (!= (lo-lower (blob-u8 t (+ at 6))) 103) (return 0))
       (if (!= (blob-u8 t (+ at 7)) 40) (return 0))
       (return 1))))
+
+(defn ^:pub ^I32 lo-sparse [^Cells nodes ^Blob t ^Cells rows ^:mut ^Cells sp]
+  (comment "D1618 (B21 ST11): THE FEW NODES THAT SET A SPARSE PROPERTY, read")
+  (comment "once a projection run. `lo-positioned-rows` read every box's")
+  (comment "`position` twice a run, and the margin pass every node's")
+  (comment "`running()` and `string-set` -- whole-document walks of the")
+  (comment "computed-text table, the largest arena, whose per-page cost grew")
+  (comment "with the document as its pages went cold. `sp`: the node count")
+  (comment "`n`; `n` cells, each node's `position` word (`ut-word` over")
+  (comment "`kwt-positioned`, -1 for none); then a count and the running")
+  (comment "elements (`lo-running`), then a count and the elements with a")
+  (comment "`string-set` text, each in document order. Answers `n`.")
+  (cells-drop sp 0)
+  (let [^I32 n (node-count nodes)
+        ^Cells run (new-cells)
+        ^Cells sets (new-cells)
+        ^:mut ^I32 el 0]
+    (cells-push sp n)
+    (while (< el n)
+      (do (cells-push sp (ut-word t rows el (us-position) (kwt-positioned)))
+          (if (== (node-at nodes el (nf-kind)) (nk-element))
+            (do (if (== (lo-running t rows el) 1)
+                  (cells-push run el))
+                (let [^I32 i (ut-at rows el (us-string-set))]
+                  (if (>= i 0)
+                    (if (> (cells-at rows (+ i 1)) 0)
+                      (cells-push sets el))))))
+          (set el (+ el 1))))
+    (cells-push sp (cells-len run))
+    (cells-append sp run 0 (cells-len run))
+    (cells-push sp (cells-len sets))
+    (cells-append sp sets 0 (cells-len sets))
+    (return n)))
+
+(defn ^:pub ^I32 lo-sparse-running [^Cells sp]
+  (comment "Where `lo-sparse`'s running elements' count is.")
+  (return (+ 1 (cells-at sp 0))))
+
+(defn ^:pub ^I32 lo-sparse-sets [^Cells sp]
+  (comment "Where its `string-set` elements' count is.")
+  (let [^I32 r (lo-sparse-running sp)]
+    (return (+ (+ r 1) (cells-at sp r)))))
 
 (defn ^I32 lo-display-one [^Cells nodes ^Cells attrs ^Cells text ^Blob t
                            ^Cells rows ^Cells res ^I32 resolved ^I32 el

@@ -176,6 +176,69 @@ internal static class Running {
         }
         return RnEntry(table, page);
     }
+    internal static int RnUpper(Port.Cells tab, int from, int n, int x) {
+        // The first row whose page is past `x`, or `n`.
+        int lo = 0;
+        int hi = n;
+        while (lo < hi) {
+            int mid = (lo + hi) / 2;
+            if (Port.CellsAt(tab, from + (mid * RnStride())) <= x) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        return lo;
+    }
+    public static int RnSorted(Port.Cells tab, int from, int n) {
+        // 1 when the table's pages never fall, so `rn-of-sorted` may read it.
+        int i = 1;
+        while (i < n) {
+            if (Port.CellsAt(tab, from + (i * RnStride())) < Port.CellsAt(tab, from + ((i - 1) * RnStride()))) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    public static int RnOfSorted(Port.Cells tab, int from, int n, int page, int which) {
+        // `rn-of` over a table `rn-sorted` accepts, the same answer: the
+        // rows before page `p` are those before `rn-upper p-1` (`lo`), those
+        // on it run to `rn-upper p` (`hi`). The exit value is the last row
+        // up to `hi`, the entry the last before `lo`; the page's first
+        // assignment, and whether it leads, are row `lo`'s.
+        int lo = RnUpper(tab, from, n, page - 1);
+        int hi = RnUpper(tab, from, n, page);
+        int entry = RnNone();
+        int exit = RnNone();
+        if (lo > 0) {
+            entry = Port.CellsAt(tab, (from + ((lo - 1) * RnStride())) + 2);
+        }
+        if (hi > 0) {
+            exit = Port.CellsAt(tab, (from + ((hi - 1) * RnStride())) + 2);
+        }
+        if (which == RnLast()) {
+            return exit;
+        }
+        if (which == RnFirstExcept()) {
+            if (lo < hi) {
+                return RnNone();
+            }
+            return entry;
+        }
+        if (which == RnStart()) {
+            if (lo < hi) {
+                if (Port.CellsAt(tab, (from + (lo * RnStride())) + 1) == 1) {
+                    return Port.CellsAt(tab, (from + (lo * RnStride())) + 2);
+                }
+            }
+            return entry;
+        }
+        if (lo < hi) {
+            return Port.CellsAt(tab, (from + (lo * RnStride())) + 2);
+        }
+        return entry;
+    }
     public static int Probe(Port.Cells table) {
         // Through the identity gate: three pages of assignments and all
         // four keywords on each, including a page with none and a page

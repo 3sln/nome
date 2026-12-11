@@ -828,7 +828,7 @@ func efLabel(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port
 			if kind == contentlist.CiStringFn() {
 				if port.CellsLen(stringsRead) == 0 {
 					if port.CellsLen(kids) > 0 {
-						margin.MgStringTable(boxes, kids, nodes, attrs, text, gcx, t, rows, state, pages, strings, names, values)
+						margin.MgStringTable(boxes, kids, nodes, attrs, text, gcx, t, rows, state, pages, port.NewCells(), strings, names, values)
 					}
 					port.CellsPush(stringsRead, 1)
 				}

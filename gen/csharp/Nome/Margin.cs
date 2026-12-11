@@ -824,7 +824,12 @@ internal static class Margin {
         }
         return 1;
     }
-    public static int MgAssigned(Port.Cells boxes, Port.Cells nodes, Port.Cells state, int pages, int el, Port.Cells @out) {
+    internal static int MgFew() {
+        // How many candidate elements a table walks the boxes for directly
+        // rather than index them (`mg-assigned-scan`, D1618).
+        return 4;
+    }
+    public static int MgAssignedScan(Port.Cells boxes, Port.Cells nodes, Port.Cells state, int pages, int el, Port.Cells @out) {
         // Where an assignment element `el` makes stands: `out` gets the page
         // of the first box, in box order, of a node at or after it in
         // document order -- the page it is on, or would have been on with no
@@ -832,6 +837,9 @@ internal static class Margin {
         // there but its ancestors'. css-gcpm-3 1.1.1 assigns `at the point
         // when the content box of the element is first created (or would
         // have been created if the element's display value is none)`.
+        // THE WALK, for a pass of a few assignments (D1618): `mg-assigned`'s
+        // index costs a handful of passes over the boxes, which one or two
+        // walks beat. The same answer.
         Port.CellsDrop(@out, 0);
         int nb = Boxtree.BxCount(boxes);
         int page = -1;
@@ -871,17 +879,224 @@ internal static class Margin {
         Port.CellsPush(@out, leads);
         return page;
     }
-    public static int MgRunningTable(Port.Cells boxes, Port.Cells nodes, byte[] t, Port.Cells rows, Port.Cells state, int pages, Port.Cells run, Port.Cells rnames) {
-        // Every running element of the document, as `run` rows (above).
+    public static int MgAssignIndex(Port.Cells boxes, Port.Cells state, Port.Cells ax) {
+        // What `mg-assigned` reads, once for every assignment of a pass
+        // (D1618): it walked EVERY box for each assignment element, so a
+        // document that sets a string or runs an element on every page
+        // paid pages x boxes. `ax`: the element count `ne` (one past the
+        // largest element a placed box has); `ne` cells, the first placed
+        // box in box order of a node at or after each element (-1 for
+        // none: a suffix minimum, as `xp-page-index`); the page count `np`
+        // (one past the largest page); `np + 1` offsets; and the placed
+        // boxes of each page in box order. A placed box has an element and
+        // a page in `state`. Answers `ne`.
+        Port.CellsDrop(ax, 0);
+        int ns = Boxtree.BxCount(boxes);
+        int ne = 0;
+        int np = 0;
+        int b = 0;
+        if (ns > Port.CellsLen(state)) {
+            ns = Port.CellsLen(state);
+        }
+        while (b < ns) {
+            int e0 = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+            int p0 = Port.CellsAt(state, b);
+            if ((e0 >= 0) && (p0 >= 0)) {
+                if (e0 >= ne) {
+                    ne = e0 + 1;
+                }
+                if (p0 >= np) {
+                    np = p0 + 1;
+                }
+            }
+            b += 1;
+        }
+        Port.CellsPush(ax, ne);
+        int i0 = 0;
+        while (i0 < ne) {
+            Port.CellsPush(ax, -1);
+            i0 += 1;
+        }
+        b = ns;
+        while (b > 0) {
+            b -= 1;
+            int e1 = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+            if ((e1 >= 0) && (Port.CellsAt(state, b) >= 0)) {
+                Port.CellsSet(ax, 1 + e1, b);
+            }
+        }
+        int es = ne - 1;
+        int first = -1;
+        while (es >= 0) {
+            int v = Port.CellsAt(ax, 1 + es);
+            if (v >= 0) {
+                if ((first < 0) || (v < first)) {
+                    first = v;
+                }
+            }
+            Port.CellsSet(ax, 1 + es, first);
+            es -= 1;
+        }
+        int off = 2 + ne;
+        Port.Cells cur = Port.NewCells();
+        int pg = 0;
+        // `np`, then the offsets: page p's boxes are `off + p` to
+        // `off + p + 1`, counted first and summed, then placed in box
+        // order through `cur`.
+        Port.CellsPush(ax, np);
+        while (pg <= np) {
+            Port.CellsPush(ax, 0);
+            pg += 1;
+        }
+        b = 0;
+        while (b < ns) {
+            int e2 = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+            int p2 = Port.CellsAt(state, b);
+            if ((e2 >= 0) && (p2 >= 0)) {
+                int c2 = Port.CellsAt(ax, (off + p2) + 1) + 1;
+                Port.CellsSet(ax, (off + p2) + 1, c2);
+            }
+            b += 1;
+        }
+        pg = 0;
+        while (pg < np) {
+            int from = Port.CellsAt(ax, off + pg);
+            int upto = Port.CellsAt(ax, (off + pg) + 1) + from;
+            Port.CellsSet(ax, (off + pg) + 1, upto);
+            Port.CellsPush(cur, from);
+            pg += 1;
+        }
+        int at = (off + np) + 1;
+        int total = Port.CellsAt(ax, off + np);
+        int i3 = 0;
+        while (i3 < total) {
+            Port.CellsPush(ax, -1);
+            i3 += 1;
+        }
+        b = 0;
+        while (b < ns) {
+            int e3 = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+            int p3 = Port.CellsAt(state, b);
+            if ((e3 >= 0) && (p3 >= 0)) {
+                int slot = Port.CellsAt(cur, p3);
+                Port.CellsSet(ax, at + slot, b);
+                Port.CellsSet(cur, p3, slot + 1);
+            }
+            b += 1;
+        }
+        return ne;
+    }
+    public static int MgAssigned(Port.Cells boxes, Port.Cells nodes, Port.Cells state, int pages, int el, Port.Cells ax, Port.Cells @out) {
+        // Where an assignment element `el` makes stands: `out` gets the page
+        // of the first box, in box order, of a node at or after it in
+        // document order -- the page it is on, or would have been on with no
+        // box of its own -- and whether it LEADS that page: no box before it
+        // there but its ancestors'. css-gcpm-3 1.1.1 assigns `at the point
+        // when the content box of the element is first created (or would
+        // have been created if the element's display value is none)`.
+        // `ax` is `mg-assign-index`'s, built here when empty (D1618).
+        Port.CellsDrop(@out, 0);
+        if (Port.CellsLen(ax) == 0) {
+            MgAssignIndex(boxes, state, ax);
+        }
+        int ne = Port.CellsAt(ax, 0);
+        int off = 2 + ne;
+        int np = Port.CellsAt(ax, 1 + ne);
+        int page = -1;
+        int leads = 1;
+        if (el < ne) {
+            int fb = Port.CellsAt(ax, 1 + el);
+            if (fb >= 0) {
+                page = Port.CellsAt(state, fb);
+            }
+        }
+        if (page < 0) {
+            page = pages - 1;
+        }
+        // THE BOXES OF THAT PAGE ONLY: a box before `el` there that is
+        // not its ancestor means it does not lead. A page with no placed
+        // box has none; `pages` 0 leaves page -1, which the old walk
+        // matched against unplaced boxes, so it walks them as it did.
+        if ((page >= 0) && (page < np)) {
+            int at = (off + np) + 1;
+            int i = Port.CellsAt(ax, off + page);
+            int to = Port.CellsAt(ax, (off + page) + 1);
+            while (i < to) {
+                int e2 = Boxtree.BxAt(boxes, Port.CellsAt(ax, at + i), Boxtree.BfEl());
+                if (e2 < el) {
+                    if (MgAncestorOf(nodes, e2, el) == 0) {
+                        leads = 0;
+                        i = to;
+                    }
+                }
+                i += 1;
+            }
+        }
+        if (page < 0) {
+            int nb = Boxtree.BxCount(boxes);
+            int b = 0;
+            while (b < nb) {
+                int e2 = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
+                if (e2 >= 0) {
+                    if (e2 < el) {
+                        if (b < Port.CellsLen(state)) {
+                            if (Port.CellsAt(state, b) == page) {
+                                if (MgAncestorOf(nodes, e2, el) == 0) {
+                                    leads = 0;
+                                }
+                            }
+                        }
+                    }
+                }
+                b += 1;
+            }
+        }
+        Port.CellsPush(@out, page);
+        Port.CellsPush(@out, leads);
+        return page;
+    }
+    internal static int MgCandidates(Port.Cells nodes, Port.Cells sp, int sets, Port.Cells @out) {
+        // The nodes an assignment table walks, in document order (D1618):
+        // every node with no `lo-sparse` index; with one, its running
+        // elements (`sets` 0) or its `string-set` elements (1), and any
+        // node made after it. The tables test each as before, so the list
+        // only skips nodes that would fail.
+        Port.CellsDrop(@out, 0);
+        int n = Dom.NodeCount(nodes);
+        int from = 0;
+        if (Port.CellsLen(sp) > 0) {
+            int at = Layoutfill.LoSparseRunning(sp);
+            int i = 0;
+            if (sets == 1) {
+                at = Layoutfill.LoSparseSets(sp);
+            }
+            while (i < Port.CellsAt(sp, at)) {
+                Port.CellsPush(@out, Port.CellsAt(sp, (at + 1) + i));
+                i += 1;
+            }
+            from = Layoutfill.LoSparseNodes(sp);
+        }
+        while (from < n) {
+            Port.CellsPush(@out, from);
+            from += 1;
+        }
+        return Port.CellsLen(@out);
+    }
+    public static int MgRunningTable(Port.Cells boxes, Port.Cells nodes, byte[] t, Port.Cells rows, Port.Cells state, int pages, Port.Cells sp, Port.Cells run, Port.Cells rnames) {
+        // Every running element of the document, as `run` rows (above):
+        // the nodes `lo-sparse`'s `sp` lists, or every node with none.
         // Answers how many.
         Port.CellsDrop(run, 0);
         Port.CellsDrop(rnames, 0);
-        int n = Dom.NodeCount(nodes);
+        Port.Cells cand = Port.NewCells();
+        int n = MgCandidates(nodes, sp, 0, cand);
+        int ci = 0;
         Port.Bytes v = Port.NewBytes();
         Port.Cells toks = Port.NewCells();
         Port.Cells pl = Port.NewCells();
-        int el = 0;
-        while (el < n) {
+        Port.Cells ax = Port.NewCells();
+        while (ci < n) {
+            int el = Port.CellsAt(cand, ci);
             if (Dom.NodeAt(nodes, el, Dom.NfKind()) == Dom.NkElement()) {
                 if (Layoutfill.LoRunning(t, rows, el) == 1) {
                     int i = Usedtext.UtAt(rows, el, Usedtext.UsPosition());
@@ -912,7 +1127,11 @@ internal static class Margin {
                             }
                         }
                     }
-                    MgAssigned(boxes, nodes, state, pages, el, pl);
+                    if (n <= MgFew()) {
+                        MgAssignedScan(boxes, nodes, state, pages, el, pl);
+                    } else {
+                        MgAssigned(boxes, nodes, state, pages, el, ax, pl);
+                    }
                     page = Port.CellsAt(pl, 0);
                     leads = Port.CellsAt(pl, 1);
                     Port.CellsPush(run, el);
@@ -922,11 +1141,117 @@ internal static class Margin {
                     Port.CellsPush(run, Port.CellsLen(rnames) - nat);
                 }
             }
-            el += 1;
+            ci += 1;
         }
         return Port.CellsLen(run) / MgRunStride();
     }
-    public static int MgElementOf(byte[] b, Port.Cells toks, int t, int page, Port.Cells run, Port.Cells rnames) {
+    public static int MgNameGroups(Port.Cells rows, int stride, Port.Cells names, int byrow, Port.Cells gx) {
+        // D1618: an assignment table (`run` or `str`, `stride` cells a
+        // row, its name's code points at fields 3 and 4 in `names`) grouped
+        // by name, once a margin pass, for `mg-element-of-in` and
+        // `mg-string-of-in`: they filtered every row by name for every
+        // margin box of every page. `gx`: the group count, five cells a
+        // group (its name's start and length, its row count, whether its
+        // pages never fall (`rn-sorted`), where its table starts), then each
+        // group's `nome.running` table in row order: page, leads, and the
+        // row's element (`byrow` 0) or its index (1), as the filters made.
+        Port.CellsDrop(gx, 0);
+        int nr = Port.CellsLen(rows) / stride;
+        Port.Cells first = Port.NewCells();
+        Port.Cells rowg = Port.NewCells();
+        int r = 0;
+        while (r < nr) {
+            int at = Port.CellsAt(rows, (r * stride) + 3);
+            int nlen = Port.CellsAt(rows, (r * stride) + 4);
+            int g = 0;
+            int found = -1;
+            while (g < Port.CellsLen(first)) {
+                int fr = Port.CellsAt(first, g);
+                int fat = Port.CellsAt(rows, (fr * stride) + 3);
+                int flen = Port.CellsAt(rows, (fr * stride) + 4);
+                if (flen == nlen) {
+                    int q = 0;
+                    int same = 1;
+                    while (q < nlen) {
+                        if (Port.CellsAt(names, fat + q) != Port.CellsAt(names, at + q)) {
+                            same = 0;
+                            q = nlen;
+                        }
+                        q += 1;
+                    }
+                    if (same == 1) {
+                        found = g;
+                        g = Port.CellsLen(first);
+                    }
+                }
+                g += 1;
+            }
+            if (found < 0) {
+                found = Port.CellsLen(first);
+                Port.CellsPush(first, r);
+            }
+            Port.CellsPush(rowg, found);
+            r += 1;
+        }
+        int ng = Port.CellsLen(first);
+        int g2 = 0;
+        Port.CellsPush(gx, ng);
+        while (g2 < ng) {
+            int fr2 = Port.CellsAt(first, g2);
+            Port.CellsPush(gx, Port.CellsAt(rows, (fr2 * stride) + 3));
+            Port.CellsPush(gx, Port.CellsAt(rows, (fr2 * stride) + 4));
+            Port.CellsPush(gx, 0);
+            Port.CellsPush(gx, 0);
+            Port.CellsPush(gx, 0);
+            g2 += 1;
+        }
+        g2 = 0;
+        while (g2 < ng) {
+            int head = 1 + (g2 * 5);
+            int tab = Port.CellsLen(gx);
+            int r2 = 0;
+            int count = 0;
+            while (r2 < nr) {
+                if (Port.CellsAt(rowg, r2) == g2) {
+                    int @base = r2 * stride;
+                    Port.CellsPush(gx, Port.CellsAt(rows, @base + 1));
+                    Port.CellsPush(gx, Port.CellsAt(rows, @base + 2));
+                    if (byrow == 1) {
+                        Port.CellsPush(gx, r2);
+                    } else {
+                        Port.CellsPush(gx, Port.CellsAt(rows, @base));
+                    }
+                    count += 1;
+                }
+                r2 += 1;
+            }
+            Port.CellsSet(gx, head + 2, count);
+            Port.CellsSet(gx, head + 4, tab);
+            int sorted = Running.RnSorted(gx, tab, count);
+            Port.CellsSet(gx, head + 3, sorted);
+            g2 += 1;
+        }
+        return Port.CellsAt(gx, 0);
+    }
+    internal static int MgGroupPick(byte[] b, Port.Cells toks, int a, Port.Cells names, Port.Cells gx, int page, int which) {
+        // `rn-of`'s pick among the rows named by ident token `a`, through
+        // `mg-name-groups`' `gx`: `rn-none` for a name no row has, -2 for a
+        // group whose pages fall, which the caller filters as before.
+        int ng = Port.CellsAt(gx, 0);
+        int g = 0;
+        while (g < ng) {
+            int head = 1 + (g * 5);
+            if (MgNameIs(b, toks, a, names, Port.CellsAt(gx, head), Port.CellsAt(gx, head + 1)) == 1) {
+                if (Port.CellsAt(gx, head + 3) == 0) {
+                    return -2;
+                }
+                return Running.RnOfSorted(gx, Port.CellsAt(gx, head + 4), Port.CellsAt(gx, head + 2), page, which);
+            }
+            g += 1;
+        }
+        return Running.RnNone();
+    }
+    public static int MgElementOfIn(byte[] b, Port.Cells toks, int t, int page, Port.Cells run, Port.Cells rnames, Port.Cells rx) {
         // `element(<name>, <keyword>?)` at function token `t`, for
         // `page`: the running element's node, or `rn-none`.
         int n = Port.CellsLen(toks);
@@ -956,6 +1281,13 @@ internal static class Margin {
                 }
             }
         }
+        // `rx` is `mg-name-groups` over `run`, or empty (D1618).
+        if (Port.CellsLen(rx) > 0) {
+            int got = MgGroupPick(b, toks, a, rnames, rx, page, which);
+            if (got != -2) {
+                return got;
+            }
+        }
         int nr = Port.CellsLen(run) / MgRunStride();
         int r = 0;
         while (r < nr) {
@@ -968,6 +1300,11 @@ internal static class Margin {
             r += 1;
         }
         return Running.RnOf(table, page, which);
+    }
+    public static int MgElementOf(byte[] b, Port.Cells toks, int t, int page, Port.Cells run, Port.Cells rnames) {
+        // `element(<name>, <keyword>?)` at function token `t`, for
+        // `page`: the running element's node, or `rn-none`.
+        return MgElementOfIn(b, toks, t, page, run, rnames, Port.NewCells());
     }
     public static int MgStrStride() {
         return 7;
@@ -1123,19 +1460,23 @@ internal static class Margin {
         }
         return Port.CellsLen(@out) - start;
     }
-    public static int MgStringTable(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells gcx, byte[] t, Port.Cells rows, Port.Cells state, int pages, Port.Cells str, Port.Cells snames, Port.Cells svals) {
+    public static int MgStringTable(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells gcx, byte[] t, Port.Cells rows, Port.Cells state, int pages, Port.Cells sp, Port.Cells str, Port.Cells snames, Port.Cells svals) {
         // Every named-string assignment of the document, as `str` rows
-        // (above); a `string-set` of several pairs is several rows. Answers
-        // how many.
+        // (above); a `string-set` of several pairs is several rows: the
+        // elements `lo-sparse`'s `sp` lists, or every node with none.
+        // Answers how many.
         Port.CellsDrop(str, 0);
         Port.CellsDrop(snames, 0);
         Port.CellsDrop(svals, 0);
-        int n = Dom.NodeCount(nodes);
+        Port.Cells cand = Port.NewCells();
+        int n = MgCandidates(nodes, sp, 1, cand);
+        int ci = 0;
         Port.Bytes v = Port.NewBytes();
         Port.Cells toks = Port.NewCells();
         Port.Cells pl = Port.NewCells();
-        int el = 0;
-        while (el < n) {
+        Port.Cells ax = Port.NewCells();
+        while (ci < n) {
+            int el = Port.CellsAt(cand, ci);
             if (Dom.NodeAt(nodes, el, Dom.NfKind()) == Dom.NkElement()) {
                 int i = Usedtext.UtAt(rows, el, Usedtext.UsStringSet());
                 if (i >= 0) {
@@ -1155,7 +1496,11 @@ internal static class Margin {
                             Port.CellsDrop(toks, 0);
                             Csstokens.CssTokenize(toks, vb);
                             nt = Port.CellsLen(toks);
-                            MgAssigned(boxes, nodes, state, pages, el, pl);
+                            if (n <= MgFew()) {
+                                MgAssignedScan(boxes, nodes, state, pages, el, pl);
+                            } else {
+                                MgAssigned(boxes, nodes, state, pages, el, ax, pl);
+                            }
                             j = MgSkip(toks, 0, nt);
                             while (j < nt) {
                                 int nat = Port.CellsLen(snames);
@@ -1196,11 +1541,23 @@ internal static class Margin {
                     }
                 }
             }
-            el += 1;
+            ci += 1;
         }
         return Port.CellsLen(str) / MgStrStride();
     }
-    public static int MgStringOf(byte[] b, Port.Cells toks, int t, int page, Port.Cells str, Port.Cells snames, Port.Cells svals, Port.Cells @out) {
+    internal static int MgStringRow(Port.Cells str, Port.Cells svals, int pick, Port.Cells @out) {
+        // Assignment `pick`'s value appended to `out`. Answers how many
+        // code points.
+        int at = Port.CellsAt(str, (pick * MgStrStride()) + 5);
+        int cnt = Port.CellsAt(str, (pick * MgStrStride()) + 6);
+        int q = 0;
+        while (q < cnt) {
+            Port.CellsPush(@out, Port.CellsAt(svals, at + q));
+            q += 1;
+        }
+        return cnt;
+    }
+    public static int MgStringOfIn(byte[] b, Port.Cells toks, int t, int page, Port.Cells str, Port.Cells snames, Port.Cells svals, Port.Cells sx, Port.Cells @out) {
         // `string(<name>, <keyword>)` at function token `t`, for `page`:
         // the value `rn-of` picks among that name's assignments appended to
         // `out` -- nothing for none (1.1.2: `the entry value may be empty`).
@@ -1232,6 +1589,18 @@ internal static class Margin {
                 }
             }
         }
+        // `sx` is `mg-name-groups` over `str`, or empty (D1618): its
+        // pick is the row the filter's table would give.
+        int got = -2;
+        if (Port.CellsLen(sx) > 0) {
+            got = MgGroupPick(b, toks, a, snames, sx, page, which);
+        }
+        if (got != -2) {
+            if (got < 0) {
+                return 0;
+            }
+            return MgStringRow(str, svals, got, @out);
+        }
         int nr = Port.CellsLen(str) / MgStrStride();
         int r = 0;
         while (r < nr) {
@@ -1247,14 +1616,12 @@ internal static class Margin {
         if (pick < 0) {
             return 0;
         }
-        int at = Port.CellsAt(str, (pick * MgStrStride()) + 5);
-        int cnt = Port.CellsAt(str, (pick * MgStrStride()) + 6);
-        int q = 0;
-        while (q < cnt) {
-            Port.CellsPush(@out, Port.CellsAt(svals, at + q));
-            q += 1;
-        }
-        return cnt;
+        return MgStringRow(str, svals, pick, @out);
+    }
+    public static int MgStringOf(byte[] b, Port.Cells toks, int t, int page, Port.Cells str, Port.Cells snames, Port.Cells svals, Port.Cells @out) {
+        // `string(<name>, <keyword>)` at function token `t`, for `page`:
+        // `mg-string-of-in` with no group index.
+        return MgStringOfIn(b, toks, t, page, str, snames, svals, Port.NewCells(), @out);
     }
     internal static int MgCounterText(byte[] b, Port.Cells toks, int t, int detail, int page, int total, Port.Cells pgc, Port.Cells @out, Port.Cells gcx) {
         // A `counter()` or `counters()` item's text onto `out`: the page
@@ -1322,7 +1689,7 @@ internal static class Margin {
         }
         return Port.CellsLen(piece);
     }
-    public static int MgContentRegistry(Port.Bytes v, int page, int total, Port.Cells pgc, Port.Cells run, Port.Cells rnames, Port.Cells str, Port.Cells snames, Port.Cells svals, Port.Cells elems, Port.Cells @out, Port.Cells gcx) {
+    public static int MgContentIndexed(Port.Bytes v, int page, int total, Port.Cells pgc, Port.Cells run, Port.Cells rnames, Port.Cells str, Port.Cells snames, Port.Cells svals, Port.Cells elems, Port.Cells @out, Port.Cells gcx, Port.Cells rx, Port.Cells sx) {
         // A margin box's `content` text resolved for one page into code
         // points in `out`: the strings and the page counters, in order.
         // Answers 1 when the box is GENERATED -- a value other than `none`
@@ -1356,14 +1723,14 @@ internal static class Margin {
                 MgCounterText(b, toks, t, Contentlist.ClDetail(items, i), page, total, pgc, @out, gcx);
             }
             if (kind == Contentlist.CiStringFn()) {
-                MgStringOf(b, toks, t, page, str, snames, svals, @out);
+                MgStringOfIn(b, toks, t, page, str, snames, svals, sx, @out);
             }
             // AN UNKNOWN FUNCTION IS AN IMAGE to `cl-read`, and
             // `element()` is one of those (D730).
             if (kind == Contentlist.CiImage()) {
                 if (Port.CellsAt(toks, t) == Csstokens.CtFunction()) {
                     if (MgTokenIsCi(b, toks, t, 14, 1) == 1) {
-                        int r = MgElementOf(b, toks, t, page, run, rnames);
+                        int r = MgElementOfIn(b, toks, t, page, run, rnames, rx);
                         if (r >= 0) {
                             Port.CellsPush(elems, r);
                         }
@@ -1373,6 +1740,10 @@ internal static class Margin {
             i += 1;
         }
         return 1;
+    }
+    public static int MgContentRegistry(Port.Bytes v, int page, int total, Port.Cells pgc, Port.Cells run, Port.Cells rnames, Port.Cells str, Port.Cells snames, Port.Cells svals, Port.Cells elems, Port.Cells @out, Port.Cells gcx) {
+        // `mg-content-indexed` with no group indexes.
+        return MgContentIndexed(v, page, total, pgc, run, rnames, str, snames, svals, elems, @out, gcx, Port.NewCells(), Port.NewCells());
     }
     public static int MgContent(Port.Bytes v, int page, int total, Port.Cells pgc, Port.Cells run, Port.Cells rnames, Port.Cells str, Port.Cells snames, Port.Cells svals, Port.Cells elems, Port.Cells @out) {
         return MgContentRegistry(v, page, total, pgc, run, rnames, str, snames, svals, elems, @out, Port.NewCells());
@@ -1910,18 +2281,31 @@ internal static class Margin {
         Port.CellsSet(inst, (i * MgInstStride()) + f, v);
         return 0;
     }
-    internal static int MgFind(Port.Cells inst, int page, int which) {
+    public static int MgFind(Port.Cells inst, int page, int which) {
         // The row of box `which` on `page`, or -1 where it is not
-        // generated. The rows are in page order, sixteen at most a page.
+        // generated. The rows are in page order, sixteen at most a page
+        // (`mg-pass` pushes them page by page), so the page's first row is
+        // a binary search and its rows follow it (D1618: a walk from the
+        // first row was every page's rows for every page, quadratic).
         int n = Port.CellsLen(inst) / MgInstStride();
-        int i = 0;
-        while (i < n) {
-            if (MiAt(inst, i, MiPage()) == page) {
-                if (MiAt(inst, i, MiWhich()) == which) {
-                    return i;
-                }
+        int lo = 0;
+        int hi = n;
+        while (lo < hi) {
+            int mid = (lo + hi) / 2;
+            if (MiAt(inst, mid, MiPage()) < page) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
             }
-            i += 1;
+        }
+        while (lo < n) {
+            if (MiAt(inst, lo, MiPage()) != page) {
+                return -1;
+            }
+            if (MiAt(inst, lo, MiWhich()) == which) {
+                return lo;
+            }
+            lo += 1;
         }
         return -1;
     }
@@ -3037,14 +3421,15 @@ internal static class Margin {
         }
         return Port.CellsLen(@out) / Pagectx.PcxPageBgiStride();
     }
-    public static int MgPass(Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells geo, Port.Cells mboxes, Port.Cells mkids, Port.Cells dboxes, Port.Cells dkids, Port.Cells dnodes, Port.Cells attrs, Port.Cells dtext, Port.Cells dpgen, Port.Cells dpimg, Port.Cells dimgs, Port.Cells gcx, Port.Cells state, Port.Cells dsizes, Port.Cells dlens, byte[] t, Port.Cells rows, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells uni, Port.Cells mtape, int rel, int pages, int mode, int dir, int prog, int root, int vw, int vh, Port.Cells cimg, Port.Cells mkeys) {
+    public static int MgPass(Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells geo, Port.Cells mboxes, Port.Cells mkids, Port.Cells dboxes, Port.Cells dkids, Port.Cells dnodes, Port.Cells attrs, Port.Cells dtext, Port.Cells dpgen, Port.Cells dpimg, Port.Cells dimgs, Port.Cells gcx, Port.Cells state, Port.Cells dsizes, Port.Cells dlens, byte[] t, Port.Cells rows, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells uni, Port.Cells mtape, int rel, int pages, int mode, int dir, int prog, int root, int vw, int vh, Port.Cells cimg, Port.Cells mkeys, Port.Cells sp) {
         // Every page's margin boxes, laid out and painted into `mtape`; the
         // ToUnicode pairs their glyphs need are appended to `uni`. `rel` is
         // the root element (the main document's), `rows` and `t` its
         // computed-text table, `root` the root font size. `mboxes` and
         // `mkids` are scratch. The document's boxes, DOM, text, winning
         // state and resolved lengths are for its running elements (D1111).
-        // Answers how many margin boxes it drew.
+        // Answers how many margin boxes it drew. `sp` is the run's
+        // `lo-sparse` index, or empty (D1618).
         Port.CellsDrop(mtape, 0);
         if (MgFrameHasAny(cpg, geo) == 0) {
             return 0;
@@ -3068,6 +3453,8 @@ internal static class Margin {
         Port.Cells cps = Port.NewCells();
         Port.Cells run = Port.NewCells();
         Port.Cells rnames = Port.NewCells();
+        Port.Cells rx = Port.NewCells();
+        Port.Cells sx = Port.NewCells();
         Port.Cells elems = Port.NewCells();
         Port.Cells pairs = Port.NewCells();
         Port.Cells str = Port.NewCells();
@@ -3083,8 +3470,10 @@ internal static class Margin {
         Port.CellsDrop(mkeys, 0);
         Generated.GnPictureList(dboxes, dnodes, t, rows, dimgs, dpgen, pictures);
         MgPageCountersFrames(cpg, cdt, cdx, cdb, geo, pages, prog, pgc);
-        MgRunningTable(dboxes, dnodes, t, rows, state, pages, run, rnames);
-        MgStringTable(dboxes, dkids, dnodes, attrs, dtext, gcx, t, rows, state, pages, str, snames, svals);
+        MgRunningTable(dboxes, dnodes, t, rows, state, pages, sp, run, rnames);
+        MgStringTable(dboxes, dkids, dnodes, attrs, dtext, gcx, t, rows, state, pages, sp, str, snames, svals);
+        MgNameGroups(run, MgRunStride(), rnames, 0, rx);
+        MgNameGroups(str, MgStrStride(), snames, 1, sx);
         // THE TEXT ARENA STARTS AS THE DOCUMENT'S, so a clone's characters
         // and its attributes' keep their offsets.
         int tx = 0;
@@ -3107,7 +3496,7 @@ internal static class Margin {
             while (which < 16) {
                 MgFrameCands(cpg, geo, p, Cascadeloop.CwMarginCode(k, which), bcand);
                 if (MgText(bcand, Props.PropContent(), cdt, cdx, cdb, v) == 1) {
-                    if (MgContentRegistry(v, p, pages, pgc, run, rnames, str, snames, svals, elems, cps, gcx) == 1) {
+                    if (MgContentIndexed(v, p, pages, pgc, run, rnames, str, snames, svals, elems, cps, gcx, rx, sx) == 1) {
                         int el = Dom.NewElement(nodes, 0, 0, -1, 0);
                         int bw = Cascade.CcWinner(bcand, Props.PropBackgroundImage());
                         Dom.AppendChild(nodes, 0, el);

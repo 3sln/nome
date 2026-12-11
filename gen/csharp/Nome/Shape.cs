@@ -1688,7 +1688,56 @@ internal static class Shape {
         }
         return 0;
     }
-    internal static int ShDecomposeInto(byte[] b, int cp, int cluster, Port.Cells @out, Port.Cells work) {
+    public static int ShFdStride() {
+        return 5;
+    }
+    public static int ShFdFill(byte[] b, Port.Cells fd) {
+        // Face `b`'s directory answers, appended to `fd`.
+        Port.CellsPush(fd, Cmap.CmapSubtable(b));
+        Port.CellsPush(fd, Cmap.TableOffset(b, Metrics.TagHmtx()));
+        Port.CellsPush(fd, Metrics.NumHMetrics(b));
+        Port.CellsPush(fd, Cmap.TableOffset(b, ShTagGsub()));
+        Port.CellsPush(fd, Cmap.TableOffset(b, ShTagGpos()));
+        return 0;
+    }
+    internal static int ShFdGlyph(Port.Cells fd, byte[] b, int cp) {
+        // `glyph-for` through `fd`.
+        if (Port.CellsLen(fd) == 0) {
+            return Cmap.GlyphFor(b, cp);
+        }
+        return Cmap.GlyphIn(b, Port.CellsAt(fd, 0), cp);
+    }
+    internal static int ShFdHasGlyph(Port.Cells fd, byte[] b, int cp) {
+        // `sh-has-glyph` through `fd`.
+        if (cp <= 0) {
+            return 0;
+        }
+        if (ShFdGlyph(fd, b, cp) > 0) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int ShFdAdvance(Port.Cells fd, byte[] b, int g) {
+        // `advance` through `fd`.
+        if (Port.CellsLen(fd) == 0) {
+            return Metrics.Advance(b, g);
+        }
+        return Metrics.AdvanceAt(b, Port.CellsAt(fd, 1), Port.CellsAt(fd, 2), g);
+    }
+    internal static int ShFdTable(Port.Cells fd, byte[] b, int tag) {
+        // `GSUB`'s or `GPOS`'s offset through `fd`; any other table, and an
+        // empty `fd`, from the directory.
+        if (Port.CellsLen(fd) > 0) {
+            if (tag == ShTagGsub()) {
+                return Port.CellsAt(fd, 3);
+            }
+            if (tag == ShTagGpos()) {
+                return Port.CellsAt(fd, 4);
+            }
+        }
+        return Cmap.TableOffset(b, tag);
+    }
+    internal static int ShDecomposeInto(byte[] b, Port.Cells fd, int cp, int cluster, Port.Cells @out, Port.Cells work) {
         // One character, decomposed as far as the font makes necessary and
         // no further, appended to `out` as (code point, cluster) pairs.
         // 
@@ -1716,7 +1765,7 @@ internal static class Shape {
                     i += 1;
                 }
                 Port.CellsDrop(work, n - 1);
-                if (ShHasGlyph(b, head) == 1) {
+                if (ShFdHasGlyph(fd, b, head) == 1) {
                     Port.CellsPush(@out, head);
                     Port.CellsPush(@out, cluster);
                 } else {
@@ -1885,7 +1934,7 @@ internal static class Shape {
         }
         return 0;
     }
-    internal static int ShRecompose(byte[] b, Port.Cells buf) {
+    internal static int ShRecompose(byte[] b, Port.Cells fd, Port.Cells buf) {
         // Canonical composition, but only onto composites the font has a
         // glyph for. The blocking rule is UAX #15's: a mark composes with
         // the last starter unless something at the same position on the
@@ -1909,7 +1958,7 @@ internal static class Shape {
             int made = Normalize.NzComposite(starterCp, cp);
             int joined = 0;
             if (made >= 0) {
-                if (ShHasGlyph(b, made) == 1) {
+                if (ShFdHasGlyph(fd, b, made) == 1) {
                     if (lastClass < cls) {
                         joined = 1;
                     }
@@ -1979,7 +2028,7 @@ internal static class Shape {
         }
         return 0;
     }
-    internal static int ShNormalizeC(byte[] b, Port.Cells cps, Port.Cells cls, Port.Cells @out, Port.Cells work) {
+    internal static int ShNormalizeC(byte[] b, Port.Cells fd, Port.Cells cps, Port.Cells cls, Port.Cells @out, Port.Cells work) {
         // `sh-normalize` with each character's cluster from `cls`.
         Port.CellsDrop(@out, 0);
         int n = Port.CellsLen(cps);
@@ -1987,28 +2036,32 @@ internal static class Shape {
         while (i < n) {
             int cp = Port.CellsAt(cps, i);
             int cl = Port.CellsAt(cls, i);
-            ShDecomposeInto(b, cp, cl, @out, work);
+            ShDecomposeInto(b, fd, cp, cl, @out, work);
             i += 1;
         }
         ShOrder(@out);
         ShFormClusters(@out);
-        ShRecompose(b, @out);
+        ShRecompose(b, fd, @out);
         return 0;
     }
-    public static int ShNormalize(byte[] b, Port.Cells cps, Port.Cells @out, Port.Cells work) {
-        // The text, font-aware normalized, as (code point, cluster) pairs.
+    internal static int ShNormalizeFd(byte[] b, Port.Cells fd, Port.Cells cps, Port.Cells @out, Port.Cells work) {
+        // `sh-normalize` through the face directory `fd` (D1619).
         Port.CellsDrop(@out, 0);
         int n = Port.CellsLen(cps);
         int i = 0;
         while (i < n) {
             int cp = Port.CellsAt(cps, i);
-            ShDecomposeInto(b, cp, i, @out, work);
+            ShDecomposeInto(b, fd, cp, i, @out, work);
             i += 1;
         }
         ShOrder(@out);
         ShFormClusters(@out);
-        ShRecompose(b, @out);
+        ShRecompose(b, fd, @out);
         return 0;
+    }
+    public static int ShNormalize(byte[] b, Port.Cells cps, Port.Cells @out, Port.Cells work) {
+        // The text, font-aware normalized, as (code point, cluster) pairs.
+        return ShNormalizeFd(b, Port.NewCells(), cps, @out, work);
     }
     public static int ShClassOf(byte[] b, int cd, int g) {
         // A ClassDef, both formats. Class 0 is `everything else` and needs
@@ -3652,15 +3705,36 @@ internal static class Shape {
         return 0;
     }
     public static int ShPosDigestStart(Port.Cells pd, int faces) {
-        // An empty `pd` given a slot for each of `faces` faces.
+        // An empty `pd` given two slots for each of `faces` faces: its
+        // lookup digests' block, then its directory's (`sh-face-dir`, D1619).
         if (Port.CellsLen(pd) == 0) {
             int q = 0;
             Port.CellsPush(pd, faces);
-            while (q < faces) {
+            while (q < (2 * faces)) {
                 Port.CellsPush(pd, -1);
                 q += 1;
             }
         }
+        return 0;
+    }
+    public static int ShFaceDir(byte[] b, Port.Cells pd, int f, Port.Cells fd) {
+        // Face `f`'s directory answers (`sh-fd-fill`) into `fd`: kept in
+        // `pd` the first time and read from there after (D1619), so a face's
+        // table directory is walked once a document; found afresh where
+        // `pd` has no slot for the face.
+        Port.CellsDrop(fd, 0);
+        if ((f >= 0) && ((Port.CellsLen(pd) > 0) && (f < Port.CellsAt(pd, 0)))) {
+            int slot = (1 + Port.CellsAt(pd, 0)) + f;
+            if (Port.CellsAt(pd, slot) < 0) {
+                int at = Port.CellsLen(pd);
+                ShFdFill(b, pd);
+                Port.CellsSet(pd, slot, at);
+            }
+            int from = Port.CellsAt(pd, slot);
+            Port.CellsAppend(fd, pd, from, ShFdStride());
+            return 1;
+        }
+        ShFdFill(b, fd);
         return 0;
     }
     public static int ShPosition(byte[] b, Port.Cells plan, Port.Cells buf, int rtl) {
@@ -7178,7 +7252,7 @@ internal static class Shape {
         }
         return ShIndicLangsys(b, tbl, script, lang);
     }
-    internal static int ShGenericGsub(byte[] b, int gsub, Port.Cells cps, Port.Cells norm, int script, int lang, Port.Cells want, int flip, Port.Cells work, Port.Cells plan, Port.Cells buf, int mir, Port.Cells mflags) {
+    internal static int ShGenericGsub(byte[] b, Port.Cells fd, int gsub, Port.Cells cps, Port.Cells norm, int script, int lang, Port.Cells want, int flip, Port.Cells work, Port.Cells plan, Port.Cells buf, int mir, Port.Cells mflags) {
         Port.CellsDrop(buf, 0);
         int n = Port.CellsLen(norm) / 2;
         int i = 0;
@@ -7186,7 +7260,7 @@ internal static class Shape {
             int at = ShNativeIndex(norm, n, i, flip);
             int cp = Port.CellsAt(norm, at * 2);
             int cl = Port.CellsAt(norm, (at * 2) + 1);
-            Port.CellsPush(buf, Cmap.GlyphFor(b, cp));
+            Port.CellsPush(buf, ShFdGlyph(fd, b, cp));
             Port.CellsPush(buf, cl);
             Port.CellsPush(buf, ShIgnorable(cp));
             Port.CellsPush(buf, 0);
@@ -7361,17 +7435,20 @@ internal static class Shape {
     }
     internal static int ShShapeNative(byte[] b, Port.Cells cps, int script, int lang, Port.Cells want, Port.Cells buf, Port.Cells norm, Port.Cells work, Port.Cells plan, int rtl, int flip, Port.Cells pd, int f, int mir) {
         // `sh-shape-mirrored` over the run's characters, mirrored first
-        // when its direction is right to left (`mir`).
+        // when its direction is right to left (`mir`), with face `f`'s
+        // directory (`sh-face-dir`).
+        Port.Cells fd = Port.NewCells();
+        ShFaceDir(b, pd, f, fd);
         if (mir == 1) {
             Port.Cells mcps = Port.NewCells();
             Port.Cells mflags = Port.NewCells();
             ShMirrorChars(b, cps, mcps, mflags);
-            return ShShapeMirrored(b, mcps, script, lang, want, buf, norm, work, plan, rtl, flip, pd, f, 1, mflags);
+            return ShShapeMirrored(b, mcps, script, lang, want, buf, norm, work, plan, rtl, flip, pd, f, 1, mflags, fd);
         }
         Port.Cells noflags = Port.NewCells();
-        return ShShapeMirrored(b, cps, script, lang, want, buf, norm, work, plan, rtl, flip, pd, f, 0, noflags);
+        return ShShapeMirrored(b, cps, script, lang, want, buf, norm, work, plan, rtl, flip, pd, f, 0, noflags, fd);
     }
-    internal static int ShShapeMirrored(byte[] b, Port.Cells cps, int script, int lang, Port.Cells want, Port.Cells buf, Port.Cells norm, Port.Cells work, Port.Cells plan, int rtl, int flip, Port.Cells pd, int f, int mir, Port.Cells mflags) {
+    internal static int ShShapeMirrored(byte[] b, Port.Cells cps, int script, int lang, Port.Cells want, Port.Cells buf, Port.Cells norm, Port.Cells work, Port.Cells plan, int rtl, int flip, Port.Cells pd, int f, int mir, Port.Cells mflags, Port.Cells fd) {
         // THE SHAPER is HarfBuzz's `hb_ot_shaper_categorize` over the GSUB
         // script the font answers for: USE (`sh-use-langsys`), Indic for
         // the nine Indic scripts, Khmer always, Myanmar under `mym2`, Thai
@@ -7382,7 +7459,8 @@ internal static class Shape {
         // over its graphemes reversed (HarfBuzz's
         // `hb_ensure_native_direction`, which reverses before choosing the
         // shaper), so `flip` hands the syllabic shapers the reversed text.
-        int gsub = ShTable(b, ShTagGsub());
+        // `fd` is the face's directory (`sh-face-dir`, D1619).
+        int gsub = ShFdTable(fd, b, ShTagGsub());
         int kind = 0;
         int ls = -1;
         int old = 0;
@@ -7440,7 +7518,7 @@ internal static class Shape {
             kind = 5;
         }
         if (kind == 0) {
-            ShNormalize(b, cps, norm, work);
+            ShNormalizeFd(b, fd, cps, norm, work);
         } else {
             Port.Cells cls = Port.NewCells();
             Port.Cells pre = Port.NewCells();
@@ -7454,7 +7532,7 @@ internal static class Shape {
                         ShThaiPua(b, pre);
                     }
                 }
-                ShNormalizeC(b, pre, pcls, norm, work);
+                ShNormalizeC(b, fd, pre, pcls, norm, work);
             } else {
                 if (kind <= 2) {
                     ShVowelConstraints(script, cps, cls, flip, pre, pcls);
@@ -7484,7 +7562,7 @@ internal static class Shape {
             ShMyGsub(b, gsub, ls, norm, want, buf, plan);
         }
         if ((kind == 0) || (kind == 5)) {
-            ShGenericGsub(b, gsub, cps, norm, script, lang, want, flip, work, plan, buf, mir, mflags);
+            ShGenericGsub(b, fd, gsub, cps, norm, script, lang, want, flip, work, plan, buf, mir, mflags);
         }
         int gn = ShBufferLen(buf);
         int gi = 0;
@@ -7492,10 +7570,10 @@ internal static class Shape {
             int g = ShGlyphAt(buf, gi);
             int cl = ShClusterAt(buf, gi);
             int h = ShHiddenAt(buf, gi);
-            ShSetRow(buf, gi, g, cl, h, Metrics.Advance(b, g), 0, 0);
+            ShSetRow(buf, gi, g, cl, h, ShFdAdvance(fd, b, g), 0, 0);
             gi += 1;
         }
-        int gpos = ShTable(b, ShTagGpos());
+        int gpos = ShFdTable(fd, b, ShTagGpos());
         if ((kind == 1) || (kind == 4)) {
             ShZeroMarksEarly(b, buf, gpos);
         }

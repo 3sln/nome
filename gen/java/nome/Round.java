@@ -323,17 +323,20 @@ final class Round {
         int at = root;
         int going = 1;
         while (going == 1) {
-            int many = Boxtree.bxAt(boxes, at, Boxtree.bfCount());
-            int k = 0;
+            int k = Boxtree.bxAt(boxes, at, Boxtree.bfCount()) - 1;
             int next = -1;
-            while (k < many) {
+            // FROM THE END, stopping at the first that spans, which is
+            // the last (D1618): a walk over every child read a flat
+            // document's whole `body` at every break.
+            while (k >= 0) {
                 int kid = Boxtree.bxKid(boxes, kids, at, k);
                 if (kid >= 0) {
                     if (rdSpans(tokens, kid) == 1) {
                         next = kid;
+                        k = 0;
                     }
                 }
-                k += 1;
+                k -= 1;
             }
             if (next < 0) {
                 going = 0;

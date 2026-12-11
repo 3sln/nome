@@ -119,55 +119,53 @@ pub fn aj_eligible(facts: &mut crate::port::Cells, r#box: i32) -> i32 {
     return 1;
 }
 pub fn aj_first_in_flow(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, parent: i32) -> i32 {
-    // The first in-flow child of a box, or -1.
+    // The first in-flow child of a box, or -1. IT STOPS AT THE FIRST
+    // (D1618): the walk went on to the last child, so a box with
+    // thousands of children -- a flat document's `body` -- paid for all
+    // of them on every page.
     let n: i32 = bx_at(boxes, parent, bf_count());
     let mut k: i32 = 0;
-    let mut found: i32 = -1;
-    while k < n {
-        if found == -1 {
-            let kid: i32 = bx_kid(boxes, kids, parent, k);
-            if af_at(facts, kid, af_flow()) == 1 {
-                found = kid;
-            }
-        }
-        k += 1;
-    }
-    return found;
-}
-pub fn aj_last_in_flow(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, parent: i32) -> i32 {
-    // And the last. A separate walk rather than a reversed one,
-    // because kin has no reverse loop and a forward walk that keeps
-    // the last match found is the same thing without an index games.
-    let n: i32 = bx_at(boxes, parent, bf_count());
-    let mut k: i32 = 0;
-    let mut found: i32 = -1;
     while k < n {
         let kid: i32 = bx_kid(boxes, kids, parent, k);
         if af_at(facts, kid, af_flow()) == 1 {
-            found = kid;
+            return kid;
         }
         k += 1;
     }
-    return found;
+    return -1;
+}
+pub fn aj_last_in_flow(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, parent: i32) -> i32 {
+    // And the last: A WALK FROM THE END, which stops at the first it
+    // meets (D1618). The forward walk that kept the last match read
+    // every child, and `bl-layout-body` asks for the body's on every
+    // page -- a whole flat document a page, quadratic in its length.
+    let mut k: i32 = bx_at(boxes, parent, bf_count()) - 1;
+    while k >= 0 {
+        let kid: i32 = bx_kid(boxes, kids, parent, k);
+        if af_at(facts, kid, af_flow()) == 1 {
+            return kid;
+        }
+        k -= 1;
+    }
+    return -1;
 }
 pub fn aj_next_in_flow(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, parent: i32, after: i32) -> i32 {
     // The next in-flow sibling after child index `after`, or -1.
     // Asked by index rather than by box, because two sibling `<span>`s
     // share an element and `nome.boxtree` keeps no parent pointer --
     // a walk holds the parent and the index, which is what it has.
+    // It stops at the first (D1618): asked for each child in turn, a
+    // walk to the end was quadratic in the parent's children.
     let n: i32 = bx_at(boxes, parent, bf_count());
     let mut k: i32 = after + 1;
-    let mut found: i32 = -1;
     while k < n {
-        if found == -1 {
-            let kid: i32 = bx_kid(boxes, kids, parent, k);
-            if af_at(facts, kid, af_flow()) == 1 {
-                found = kid;
-            }
+        let kid: i32 = bx_kid(boxes, kids, parent, k);
+        if af_at(facts, kid, af_flow()) == 1 {
+            return kid;
         }
         k += 1;
     }
-    return found;
+    return -1;
 }
 pub fn aj_parent_first(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, parent: i32) -> i32 {
     // PAIR ONE: the top margin of a box and the top margin of its

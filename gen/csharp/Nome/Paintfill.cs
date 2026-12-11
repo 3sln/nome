@@ -115,7 +115,11 @@ internal static class Paintfill {
         int at = Port.CellsAt(rows, i);
         int span = Port.CellsAt(rows, i + 1);
         int key = at * PfMemoStride();
-        int need = (Port.BlobLen(t) + 1) * PfMemoStride();
+        int need = key + PfMemoStride();
+        // GROWN TO THE TEXT ASKED, not to the whole table (D1618): each
+        // 2,048-box unit has its own memo, and sizing every one to `t`
+        // cost units x texts -- quadratic in the document. A slot past
+        // the end reads as nothing kept, which is what a nought is.
         while (Port.CellsLen(memo) < need) {
             Port.CellsPush(memo, 0);
         }

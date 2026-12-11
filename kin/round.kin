@@ -533,15 +533,17 @@
   (let [^:mut ^I32 at root
         ^:mut ^I32 going 1]
     (while (== going 1)
-      (do (let [^I32 many (bx-at boxes at (bf-count))
-                ^:mut ^I32 k 0
+      (do (let [^:mut ^I32 k (- (bx-at boxes at (bf-count)) 1)
                 ^:mut ^I32 next -1]
-            (while (< k many)
+            (comment "FROM THE END, stopping at the first that spans, which is")
+            (comment "the last (D1618): a walk over every child read a flat")
+            (comment "document's whole `body` at every break.")
+            (while (>= k 0)
               (do (let [^I32 kid (bx-kid boxes kids at k)]
                     (if (>= kid 0)
                       (if (== (rd-spans tokens kid) 1)
-                        (set next kid))))
-                  (set k (+ k 1))))
+                        (do (set next kid) (set k 0)))))
+                  (set k (- k 1))))
             (if (< next 0)
               (set going 0)
               (set at next)))))

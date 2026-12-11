@@ -492,6 +492,8 @@ Their per-page cost rose 2-50x from 500 to 1,000 pages (§3).
   kin/generated.kin, kin/emitfile.kin.
 - **Savings**: ≥56 s at 20k at today's per-page cost; more as memory grows.
 - **Size and risk**: S-M. Byte-identical: the same nodes in the same order.
+- **Done (D1618, §8)** for the projection's passes; the search for the
+  other whole-document walks a page found four real quadratics.
 
 **ST10: model reads without the head indirection.** Every `td-at`,
 `td-base`, `bm-at` and `mm-row-count` goes through `mm-base-at` ->
@@ -519,6 +521,7 @@ whether the address has a length-plan head.
 
 - **Mechanism**: resolve the dozen tags once per face, in the face record.
 - **Size and risk**: S. Byte-identical.
+- **Done (D1619, §8).**
 
 **ST13 (Go host): reuse scratch arrays, drop the locked thread.**
 
@@ -580,3 +583,67 @@ Nothing new is installed. `xctrace`, `sample`, `atos` and `dsymutil` come
 with Xcode and macOS, and `go tool pprof` with Go. A `.trace` and its XML
 take ~20 MB at 1,000 pages. Delete `--work` afterwards: the Rust target
 directory is ~2 GB.
+
+## 8. After D1618 and D1619 (ST11, ST12)
+
+Measured on main b8f85500 (D1610 in, D1611/D1612 not yet) against the same
+tree with both changes, Rust CLI, 1 thread, M1 Pro, load 13-39, swap full.
+
+**What the profile showed, at two sizes of one input.** The split variant
+has one `h2` and no running element, so its sparse passes are linear in
+work: their per-page cost at 1,000 pages was cold memory (§3). To find the
+passes that do whole-document work ON EVERY PAGE, the same search ran on a
+generated book with a running head and a chapter string on every page
+(500 and 2,000 pages, `incl` ms/page growing 1.6x or more). Five walks
+grew; four are fixed here:
+
+| walk | what it read on every page | now |
+| --- | --- | --- |
+| `mg-assigned` | every box, once per `string-set` or running element | one index per margin pass: first placed box at or after each element (suffix minimum) and each page's boxes; a pass of up to 4 assignments keeps the walk |
+| `mg-element-of`, `mg-string-of`, `rn-of` | every assignment, for every margin box of every page | assignments grouped by name once a pass; a group whose pages never fall answers by two binary searches (`rn-of-sorted`) |
+| `mg-find` | every margin box of every earlier page | binary search to the page's first row |
+| `aj-first/next/last-in-flow` | every child of the body (flat documents) | stop at the answer; the last walks from the end |
+| `rd-deepest` | every child of a spanning box | walks from the end (still O(children after the break)): ST19 |
+
+Also quadratic and fixed: `pf-colour-state` sized every 2,048-box job's
+memo to the whole text table. Left (ST19): `bl-layout-body`'s walk of the
+children before a resumed box's resume point, for pending floats, and the
+rest of `rd-deepest`'s walk -- 0.04-0.13 ms/page at 500-2,000 pages of a flat
+document.
+
+**The projection's sparse passes** (`lo-sparse`): one read of every node's
+`position` and `string-set` a run, kept as each node's `position` word and
+the running and `string-set` elements; `lo-positioned-rows` (twice a run,
+every box) and the margin pass's two tables read it.
+`gn-string-set-names`, `gn-bookmark-names` and `ef-bookmarks` are single
+passes once a document in other phases (generated content, emission): an
+index there would cost the pass it saves, so they wait for ST4's class rows.
+
+**ST12.** `sh-shape-native` takes face `f`'s directory answers (the
+Unicode `cmap` subtable, `hmtx`, `numberOfHMetrics`, `GSUB`, `GPOS`) from
+its `pd` arena, found once a face (`sh-face-dir`), and normalisation, the
+glyph lookup and the advances read them.
+
+**Split variant, per page** (`sample`, inclusive ms/page at 251 / 501 / 999
+pages):
+
+| | main | D1618 + D1619 |
+| --- | --- | --- |
+| `lo-positioned-rows` (+ `lo-sparse`) | 0.26 / 0.08 / 0.56 | 0.06 / 0.04 / 0.05 |
+| `sb-u32` (directory reads) | 1.08 / 0.82 / 0.86 | 0.23 / 0.19 / 0.18 |
+| `sh-shape-native` | 3.74 / 3.02 / 2.89 | 3.41 / 2.14 / 1.95 |
+
+Instructions (G, two interleaved rounds): 251 pages 141.1, 142.8 -> 135.8,
+137.2; 500 pages 294.0, 298.6 -> 283.6, 287.3; 999 pages 638.2, 654.3 ->
+619.8, 637.4 (-2.7 to -3.9%). The growth left from 251 to 999 pages is
+ST3's (`rd-table-repeat-windows`, D1612). Every PDF pair `cmp`-identical.
+
+**The generated book** (a page a chapter, flat body): 500 / 2,000 pages,
+8.4 / 49.7 G instructions (5.9x for 4x) -> 6.8 / 32.6 G (4.8x; the rest is
+ST19). The guard's input (six assignments a page, ten chapters a `div`):
+400 / 1,600 pages 5.1 / 40.4 G, 0.34 / 2.67 s (7.9x) -> 3.6 / 17.6 G,
+0.25 / 1.15 s (4.6x).
+
+**Small documents and the book**: 60 `smalldoc.py` documents, CPU median
+1.131 -> 1.093 s (0.97x); `benchbook.py 24`, 0.908 -> 0.897 s (0.99x); six
+interleaved rounds, all byte-identical.

@@ -259,18 +259,10 @@ pub fn line_height(b: &[u8]) -> i32 {
     // and it is the only place a font gets to choose it.
     return (ascender(b) - descender(b)) + line_gap(b);
 }
-pub fn advance(b: &[u8], glyph: i32) -> i32 {
-    // A glyph's advance width in font units.
-    // 
-    // THE TABLE IS TWO ARRAYS AND THE SECOND HAS NO ADVANCES. The
-    // first `numberOfHMetrics` entries are four bytes -- advance and
-    // left side bearing -- and every glyph past them shares THE LAST
-    // ONE'S ADVANCE, carrying only its own bearing. That is how a
-    // monospaced font stores 3000 identical numbers once, and a
-    // parser that indexes past the first array reads a bearing as a
-    // width.
-    let m: i32 = table_offset(b, tag_hmtx());
-    let n: i32 = num_h_metrics(b);
+pub fn advance_at(b: &[u8], m: i32, n: i32, glyph: i32) -> i32 {
+    // `advance` with the `hmtx` offset `m` and `numberOfHMetrics` `n`
+    // already found (D1619): a shaper looks them up once a face, not
+    // twice a glyph through the table directory.
     if m < 0 {
         return 0;
     }
@@ -284,6 +276,18 @@ pub fn advance(b: &[u8], glyph: i32) -> i32 {
         return fb_u16(b, m + (glyph * 4));
     }
     return fb_u16(b, m + ((n - 1) * 4));
+}
+pub fn advance(b: &[u8], glyph: i32) -> i32 {
+    // A glyph's advance width in font units.
+    // 
+    // THE TABLE IS TWO ARRAYS AND THE SECOND HAS NO ADVANCES. The
+    // first `numberOfHMetrics` entries are four bytes -- advance and
+    // left side bearing -- and every glyph past them shares THE LAST
+    // ONE'S ADVANCE, carrying only its own bearing. That is how a
+    // monospaced font stores 3000 identical numbers once, and a
+    // parser that indexes past the first array reads a bearing as a
+    // width.
+    return advance_at(b, table_offset(b, tag_hmtx()), num_h_metrics(b), glyph);
 }
 pub fn left_side_bearing(b: &[u8], glyph: i32) -> i32 {
     // And its bearing, which the tail array does carry -- one i16 per

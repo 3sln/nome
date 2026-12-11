@@ -302,18 +302,10 @@ func LineHeight(b []byte) int32 {
 	return (Ascender(b) - Descender(b)) + LineGap(b)
 }
 
-func Advance(b []byte, glyph int32) int32 {
-	// A glyph's advance width in font units.
-	//
-	// THE TABLE IS TWO ARRAYS AND THE SECOND HAS NO ADVANCES. The
-	// first `numberOfHMetrics` entries are four bytes -- advance and
-	// left side bearing -- and every glyph past them shares THE LAST
-	// ONE'S ADVANCE, carrying only its own bearing. That is how a
-	// monospaced font stores 3000 identical numbers once, and a
-	// parser that indexes past the first array reads a bearing as a
-	// width.
-	var m int32 = cmap.TableOffset(b, TagHmtx())
-	var n int32 = NumHMetrics(b)
+func AdvanceAt(b []byte, m int32, n int32, glyph int32) int32 {
+	// `advance` with the `hmtx` offset `m` and `numberOfHMetrics` `n`
+	// already found (D1619): a shaper looks them up once a face, not
+	// twice a glyph through the table directory.
 	if m < 0 {
 		return 0
 	}
@@ -327,6 +319,19 @@ func Advance(b []byte, glyph int32) int32 {
 		return fontbytes.FbU16(b, m+(glyph*4))
 	}
 	return fontbytes.FbU16(b, m+((n-1)*4))
+}
+
+func Advance(b []byte, glyph int32) int32 {
+	// A glyph's advance width in font units.
+	//
+	// THE TABLE IS TWO ARRAYS AND THE SECOND HAS NO ADVANCES. The
+	// first `numberOfHMetrics` entries are four bytes -- advance and
+	// left side bearing -- and every glyph past them shares THE LAST
+	// ONE'S ADVANCE, carrying only its own bearing. That is how a
+	// monospaced font stores 3000 identical numbers once, and a
+	// parser that indexes past the first array reads a bearing as a
+	// width.
+	return AdvanceAt(b, cmap.TableOffset(b, TagHmtx()), NumHMetrics(b), glyph)
 }
 
 func LeftSideBearing(b []byte, glyph int32) int32 {

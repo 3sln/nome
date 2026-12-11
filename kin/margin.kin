@@ -65,7 +65,7 @@
             [nome.sheet :refer [ref-decode]]
             [nome.counters :refer [ct-page-value ct-pages-value ct-pg-has-reset ct-pg-reset
                                    ct-pg-has-increment ct-pg-by]]
-            [nome.running :refer [rn-of rn-default rn-none]]
+            [nome.running :refer [rn-of rn-default rn-none rn-sorted rn-of-sorted rn-stride]]
             [nome.counterstyle :refer [cs-predefined cs-text cs-name-none]]
             [nome.counterdata :refer [cr-lookup]]
             [nome.counterformat :refer [cf-text]]
@@ -83,7 +83,8 @@
             [nome.usedlen :refer [ul-count ul-stride ul-bg-size-half ul-bg-position-of ul-lh-known ul-normal-guess ul-sort ul-line-height ul-lh-unit]]
             [nome.background :refer [bg-layer]]
             [nome.unitfaces :refer [uf-used-fill]]
-            [nome.layoutfill :refer [lo-display lo-layout-facts lo-running lo-order-items]]
+            [nome.layoutfill :refer [lo-display lo-layout-facts lo-running lo-order-items
+                                     lo-sparse-nodes lo-sparse-running lo-sparse-sets]]
             [nome.textpass :refer [tp-text-pass]]
             [nome.intrinsic :refer [in-fill]]
             [nome.blocklayout :refer [bl-layout bm-at bm-stride bm-inline-of
@@ -654,8 +655,13 @@
       (return 0))
     (return 1)))
 
-(defn ^:pub ^I32 mg-assigned [^Cells boxes ^Cells nodes ^Cells state
-                              ^I32 pages ^I32 el ^:mut ^Cells out]
+(defn ^I32 mg-few []
+  (comment "How many candidate elements a table walks the boxes for directly")
+  (comment "rather than index them (`mg-assigned-scan`, D1618).")
+  (return 4))
+
+(defn ^:pub ^I32 mg-assigned-scan [^Cells boxes ^Cells nodes ^Cells state
+                                   ^I32 pages ^I32 el ^:mut ^Cells out]
   (comment "Where an assignment element `el` makes stands: `out` gets the page")
   (comment "of the first box, in box order, of a node at or after it in")
   (comment "document order -- the page it is on, or would have been on with no")
@@ -663,6 +669,9 @@
   (comment "there but its ancestors'. css-gcpm-3 1.1.1 assigns `at the point")
   (comment "when the content box of the element is first created (or would")
   (comment "have been created if the element's display value is none)`.")
+  (comment "THE WALK, for a pass of a few assignments (D1618): `mg-assigned`'s")
+  (comment "index costs a handful of passes over the boxes, which one or two")
+  (comment "walks beat. The same answer.")
   (cells-drop out 0)
   (let [^I32 nb (bx-count boxes)
         ^:mut ^I32 page -1
@@ -691,20 +700,173 @@
     (cells-push out leads)
     (return page)))
 
+(defn ^:pub ^I32 mg-assign-index [^Cells boxes ^Cells state ^:mut ^Cells ax]
+  (comment "What `mg-assigned` reads, once for every assignment of a pass")
+  (comment "(D1618): it walked EVERY box for each assignment element, so a")
+  (comment "document that sets a string or runs an element on every page")
+  (comment "paid pages x boxes. `ax`: the element count `ne` (one past the")
+  (comment "largest element a placed box has); `ne` cells, the first placed")
+  (comment "box in box order of a node at or after each element (-1 for")
+  (comment "none: a suffix minimum, as `xp-page-index`); the page count `np`")
+  (comment "(one past the largest page); `np + 1` offsets; and the placed")
+  (comment "boxes of each page in box order. A placed box has an element and")
+  (comment "a page in `state`. Answers `ne`.")
+  (cells-drop ax 0)
+  (let [^:mut ^I32 ns (bx-count boxes)
+        ^:mut ^I32 ne 0
+        ^:mut ^I32 np 0
+        ^:mut ^I32 b 0]
+    (if (> ns (cells-len state)) (set ns (cells-len state)))
+    (while (< b ns)
+      (do (let [^I32 e0 (bx-at boxes b (bf-el)) ^I32 p0 (cells-at state b)]
+            (if (and (>= e0 0) (>= p0 0))
+              (do (if (>= e0 ne) (set ne (+ e0 1)))
+                  (if (>= p0 np) (set np (+ p0 1))))))
+          (set b (+ b 1))))
+    (cells-push ax ne)
+    (let [^:mut ^I32 i0 0]
+      (while (< i0 ne)
+        (do (cells-push ax -1) (set i0 (+ i0 1)))))
+    (set b ns)
+    (while (> b 0)
+      (do (set b (- b 1))
+          (let [^I32 e1 (bx-at boxes b (bf-el))]
+            (if (and (>= e1 0) (>= (cells-at state b) 0))
+              (cells-set ax (+ 1 e1) b)))))
+    (let [^:mut ^I32 es (- ne 1) ^:mut ^I32 first -1]
+      (while (>= es 0)
+        (do (let [^I32 v (cells-at ax (+ 1 es))]
+              (if (>= v 0)
+                (if (or (< first 0) (< v first)) (set first v)))
+              (cells-set ax (+ 1 es) first))
+            (set es (- es 1)))))
+    (let [^I32 off (+ 2 ne) ^Cells cur (new-cells) ^:mut ^I32 pg 0]
+      (comment "`np`, then the offsets: page p's boxes are `off + p` to")
+      (comment "`off + p + 1`, counted first and summed, then placed in box")
+      (comment "order through `cur`.")
+      (cells-push ax np)
+      (while (<= pg np)
+        (do (cells-push ax 0) (set pg (+ pg 1))))
+      (set b 0)
+      (while (< b ns)
+        (do (let [^I32 e2 (bx-at boxes b (bf-el)) ^I32 p2 (cells-at state b)]
+              (if (and (>= e2 0) (>= p2 0))
+                (let [^I32 c2 (+ (cells-at ax (+ (+ off p2) 1)) 1)]
+                  (cells-set ax (+ (+ off p2) 1) c2))))
+            (set b (+ b 1))))
+      (set pg 0)
+      (while (< pg np)
+        (do (let [^I32 from (cells-at ax (+ off pg))
+                  ^I32 upto (+ (cells-at ax (+ (+ off pg) 1)) from)]
+              (cells-set ax (+ (+ off pg) 1) upto)
+              (cells-push cur from))
+            (set pg (+ pg 1))))
+      (let [^I32 at (+ (+ off np) 1) ^I32 total (cells-at ax (+ off np)) ^:mut ^I32 i3 0]
+        (while (< i3 total)
+          (do (cells-push ax -1) (set i3 (+ i3 1))))
+        (set b 0)
+        (while (< b ns)
+          (do (let [^I32 e3 (bx-at boxes b (bf-el)) ^I32 p3 (cells-at state b)]
+                (if (and (>= e3 0) (>= p3 0))
+                  (let [^I32 slot (cells-at cur p3)]
+                    (cells-set ax (+ at slot) b)
+                    (cells-set cur p3 (+ slot 1)))))
+              (set b (+ b 1))))))
+    (return ne)))
+
+(defn ^:pub ^I32 mg-assigned [^Cells boxes ^Cells nodes ^Cells state
+                              ^I32 pages ^I32 el ^:mut ^Cells ax
+                              ^:mut ^Cells out]
+  (comment "Where an assignment element `el` makes stands: `out` gets the page")
+  (comment "of the first box, in box order, of a node at or after it in")
+  (comment "document order -- the page it is on, or would have been on with no")
+  (comment "box of its own -- and whether it LEADS that page: no box before it")
+  (comment "there but its ancestors'. css-gcpm-3 1.1.1 assigns `at the point")
+  (comment "when the content box of the element is first created (or would")
+  (comment "have been created if the element's display value is none)`.")
+  (comment "`ax` is `mg-assign-index`'s, built here when empty (D1618).")
+  (cells-drop out 0)
+  (if (== (cells-len ax) 0)
+    (mg-assign-index boxes state ax))
+  (let [^I32 ne (cells-at ax 0)
+        ^I32 off (+ 2 ne)
+        ^I32 np (cells-at ax (+ 1 ne))
+        ^:mut ^I32 page -1
+        ^:mut ^I32 leads 1]
+    (if (< el ne)
+      (let [^I32 fb (cells-at ax (+ 1 el))]
+        (if (>= fb 0)
+          (set page (cells-at state fb)))))
+    (if (< page 0)
+      (set page (- pages 1)))
+    (comment "THE BOXES OF THAT PAGE ONLY: a box before `el` there that is")
+    (comment "not its ancestor means it does not lead. A page with no placed")
+    (comment "box has none; `pages` 0 leaves page -1, which the old walk")
+    (comment "matched against unplaced boxes, so it walks them as it did.")
+    (if (and (>= page 0) (< page np))
+      (let [^I32 at (+ (+ off np) 1)
+            ^:mut ^I32 i (cells-at ax (+ off page))
+            ^I32 to (cells-at ax (+ (+ off page) 1))]
+        (while (< i to)
+          (do (let [^I32 e2 (bx-at boxes (cells-at ax (+ at i)) (bf-el))]
+                (if (< e2 el)
+                  (if (== (mg-ancestor-of nodes e2 el) 0)
+                    (do (set leads 0) (set i to)))))
+              (set i (+ i 1))))))
+    (if (< page 0)
+      (let [^I32 nb (bx-count boxes) ^:mut ^I32 b 0]
+        (while (< b nb)
+          (do (let [^I32 e2 (bx-at boxes b (bf-el))]
+                (if (>= e2 0)
+                  (if (< e2 el)
+                    (if (< b (cells-len state))
+                      (if (== (cells-at state b) page)
+                        (if (== (mg-ancestor-of nodes e2 el) 0)
+                          (set leads 0)))))))
+              (set b (+ b 1))))))
+    (cells-push out page)
+    (cells-push out leads)
+    (return page)))
+
+(defn ^I32 mg-candidates [^Cells nodes ^Cells sp ^I32 sets ^:mut ^Cells out]
+  (comment "The nodes an assignment table walks, in document order (D1618):")
+  (comment "every node with no `lo-sparse` index; with one, its running")
+  (comment "elements (`sets` 0) or its `string-set` elements (1), and any")
+  (comment "node made after it. The tables test each as before, so the list")
+  (comment "only skips nodes that would fail.")
+  (cells-drop out 0)
+  (let [^I32 n (node-count nodes) ^:mut ^I32 from 0]
+    (if (> (cells-len sp) 0)
+      (let [^:mut ^I32 at (lo-sparse-running sp) ^:mut ^I32 i 0]
+        (if (== sets 1) (set at (lo-sparse-sets sp)))
+        (while (< i (cells-at sp at))
+          (do (cells-push out (cells-at sp (+ (+ at 1) i)))
+              (set i (+ i 1))))
+        (set from (lo-sparse-nodes sp))))
+    (while (< from n)
+      (do (cells-push out from)
+          (set from (+ from 1))))
+    (return (cells-len out))))
+
 (defn ^:pub ^I32 mg-running-table [^Cells boxes ^Cells nodes ^Blob t
                                    ^Cells rows ^Cells state ^I32 pages
+                                   ^Cells sp
                                    ^:mut ^Cells run ^:mut ^Cells rnames]
-  (comment "Every running element of the document, as `run` rows (above).")
+  (comment "Every running element of the document, as `run` rows (above):")
+  (comment "the nodes `lo-sparse`'s `sp` lists, or every node with none.")
   (comment "Answers how many.")
   (cells-drop run 0)
   (cells-drop rnames 0)
-  (let [^I32 n (node-count nodes)
+  (let [^Cells cand (new-cells)
+        ^I32 n (mg-candidates nodes sp 0 cand)
+        ^:mut ^I32 ci 0
         ^Bytes v (new-bytes)
         ^Cells toks (new-cells)
         ^Cells pl (new-cells)
-        ^:mut ^I32 el 0]
-    (while (< el n)
-      (do (if (== (node-at nodes el (nf-kind)) (nk-element))
+        ^Cells ax (new-cells)]
+    (while (< ci n)
+      (do (let [^I32 el (cells-at cand ci)]
+          (if (== (node-at nodes el (nf-kind)) (nk-element))
             (if (== (lo-running t rows el) 1)
               (let [^I32 i (ut-at rows el (us-position))
                     ^I32 nat (cells-len rnames)
@@ -730,19 +892,108 @@
                         (while (< q end)
                           (do (cells-push rnames (name-cp vb q end))
                               (set q (name-next vb q end))))))))
-                (mg-assigned boxes nodes state pages el pl)
+                (if (<= n (mg-few)) (mg-assigned-scan boxes nodes state pages el pl) (mg-assigned boxes nodes state pages el ax pl))
                 (set page (cells-at pl 0))
                 (set leads (cells-at pl 1))
                 (cells-push run el)
                 (cells-push run page)
                 (cells-push run leads)
                 (cells-push run nat)
-                (cells-push run (- (cells-len rnames) nat)))))
-          (set el (+ el 1))))
+                (cells-push run (- (cells-len rnames) nat))))))
+          (set ci (+ ci 1))))
     (return (quot (cells-len run) (mg-run-stride)))))
 
-(defn ^:pub ^I32 mg-element-of [^Blob b ^Cells toks ^I32 t ^I32 page
-                                ^Cells run ^Cells rnames]
+(defn ^:pub ^I32 mg-name-groups [^Cells rows ^I32 stride ^Cells names
+                                 ^I32 byrow ^:mut ^Cells gx]
+  (comment "D1618: an assignment table (`run` or `str`, `stride` cells a")
+  (comment "row, its name's code points at fields 3 and 4 in `names`) grouped")
+  (comment "by name, once a margin pass, for `mg-element-of-in` and")
+  (comment "`mg-string-of-in`: they filtered every row by name for every")
+  (comment "margin box of every page. `gx`: the group count, five cells a")
+  (comment "group (its name's start and length, its row count, whether its")
+  (comment "pages never fall (`rn-sorted`), where its table starts), then each")
+  (comment "group's `nome.running` table in row order: page, leads, and the")
+  (comment "row's element (`byrow` 0) or its index (1), as the filters made.")
+  (cells-drop gx 0)
+  (let [^I32 nr (quot (cells-len rows) stride)
+        ^Cells first (new-cells)
+        ^Cells rowg (new-cells)
+        ^:mut ^I32 r 0]
+    (while (< r nr)
+      (do (let [^I32 at (cells-at rows (+ (* r stride) 3))
+                ^I32 nlen (cells-at rows (+ (* r stride) 4))
+                ^:mut ^I32 g 0
+                ^:mut ^I32 found -1]
+            (while (< g (cells-len first))
+              (do (let [^I32 fr (cells-at first g)
+                        ^I32 fat (cells-at rows (+ (* fr stride) 3))
+                        ^I32 flen (cells-at rows (+ (* fr stride) 4))]
+                    (if (== flen nlen)
+                      (let [^:mut ^I32 q 0 ^:mut ^I32 same 1]
+                        (while (< q nlen)
+                          (do (if (!= (cells-at names (+ fat q)) (cells-at names (+ at q)))
+                                (do (set same 0) (set q nlen)))
+                              (set q (+ q 1))))
+                        (if (== same 1)
+                          (do (set found g) (set g (cells-len first)))))))
+                  (set g (+ g 1))))
+            (if (< found 0)
+              (do (set found (cells-len first))
+                  (cells-push first r)))
+            (cells-push rowg found))
+          (set r (+ r 1))))
+    (let [^I32 ng (cells-len first)
+          ^:mut ^I32 g2 0]
+      (cells-push gx ng)
+      (while (< g2 ng)
+        (do (let [^I32 fr2 (cells-at first g2)]
+              (cells-push gx (cells-at rows (+ (* fr2 stride) 3)))
+              (cells-push gx (cells-at rows (+ (* fr2 stride) 4)))
+              (cells-push gx 0)
+              (cells-push gx 0)
+              (cells-push gx 0))
+            (set g2 (+ g2 1))))
+      (set g2 0)
+      (while (< g2 ng)
+        (do (let [^I32 head (+ 1 (* g2 5))
+                  ^I32 tab (cells-len gx)
+                  ^:mut ^I32 r2 0
+                  ^:mut ^I32 count 0]
+              (while (< r2 nr)
+                (do (if (== (cells-at rowg r2) g2)
+                      (let [^I32 base (* r2 stride)]
+                        (cells-push gx (cells-at rows (+ base 1)))
+                        (cells-push gx (cells-at rows (+ base 2)))
+                        (if (== byrow 1)
+                          (cells-push gx r2)
+                          (cells-push gx (cells-at rows base)))
+                        (set count (+ count 1))))
+                    (set r2 (+ r2 1))))
+              (cells-set gx (+ head 2) count)
+              (cells-set gx (+ head 4) tab)
+              (let [^I32 sorted (rn-sorted gx tab count)]
+                (cells-set gx (+ head 3) sorted)))
+            (set g2 (+ g2 1)))))
+    (return (cells-at gx 0))))
+
+(defn ^I32 mg-group-pick [^Blob b ^Cells toks ^I32 a ^Cells names ^Cells gx
+                          ^I32 page ^I32 which]
+  (comment "`rn-of`'s pick among the rows named by ident token `a`, through")
+  (comment "`mg-name-groups`' `gx`: `rn-none` for a name no row has, -2 for a")
+  (comment "group whose pages fall, which the caller filters as before.")
+  (let [^I32 ng (cells-at gx 0) ^:mut ^I32 g 0]
+    (while (< g ng)
+      (do (let [^I32 head (+ 1 (* g 5))]
+            (if (== (mg-name-is b toks a names (cells-at gx head) (cells-at gx (+ head 1))) 1)
+              (do (if (== (cells-at gx (+ head 3)) 0)
+                    (return -2))
+                  (return (rn-of-sorted gx (cells-at gx (+ head 4)) (cells-at gx (+ head 2))
+                                        page which)))))
+          (set g (+ g 1))))
+    (return (rn-none))))
+
+(defn ^:pub ^I32 mg-element-of-in [^Blob b ^Cells toks ^I32 t ^I32 page
+                                   ^Cells run ^Cells rnames ^Cells rx]
   (comment "`element(<name>, <keyword>?)` at function token `t`, for")
   (comment "`page`: the running element's node, or `rn-none`.")
   (let [^I32 n (cells-len toks)
@@ -764,6 +1015,11 @@
                     (set which 2))
                   (if (== (mg-token-is-ci b toks kw 18 0) 1)
                     (set which 3))))))))
+    (comment "`rx` is `mg-name-groups` over `run`, or empty (D1618).")
+    (if (> (cells-len rx) 0)
+      (let [^I32 got (mg-group-pick b toks a rnames rx page which)]
+        (if (!= got -2)
+          (return got))))
     (let [^I32 nr (quot (cells-len run) (mg-run-stride))
           ^:mut ^I32 r 0]
       (while (< r nr)
@@ -790,6 +1046,12 @@
 ;; strings, and `content()` -- the element's text `as if white-space: normal
 ;; had been set` (`ss-value`, D669), or its `::before` or `::after`'s, read
 ;; off the box tree's generated text the same way.
+
+(defn ^:pub ^I32 mg-element-of [^Blob b ^Cells toks ^I32 t ^I32 page
+                                ^Cells run ^Cells rnames]
+  (comment "`element(<name>, <keyword>?)` at function token `t`, for")
+  (comment "`page`: the running element's node, or `rn-none`.")
+  (return (mg-element-of-in b toks t page run rnames (new-cells))))
 
 (defn ^:pub ^I32 mg-str-stride [] (return 7))
 
@@ -920,21 +1182,26 @@
 (defn ^:pub ^I32 mg-string-table [^Cells boxes ^Cells kids ^Cells nodes
                                   ^Cells attrs ^:mut ^Cells text ^Cells gcx
                                   ^Blob t ^Cells rows
-                                  ^Cells state ^I32 pages ^:mut ^Cells str
+                                  ^Cells state ^I32 pages ^Cells sp
+                                  ^:mut ^Cells str
                                   ^:mut ^Cells snames ^:mut ^Cells svals]
   (comment "Every named-string assignment of the document, as `str` rows")
-  (comment "(above); a `string-set` of several pairs is several rows. Answers")
-  (comment "how many.")
+  (comment "(above); a `string-set` of several pairs is several rows: the")
+  (comment "elements `lo-sparse`'s `sp` lists, or every node with none.")
+  (comment "Answers how many.")
   (cells-drop str 0)
   (cells-drop snames 0)
   (cells-drop svals 0)
-  (let [^I32 n (node-count nodes)
+  (let [^Cells cand (new-cells)
+        ^I32 n (mg-candidates nodes sp 1 cand)
+        ^:mut ^I32 ci 0
         ^Bytes v (new-bytes)
         ^Cells toks (new-cells)
         ^Cells pl (new-cells)
-        ^:mut ^I32 el 0]
-    (while (< el n)
-      (do (if (== (node-at nodes el (nf-kind)) (nk-element))
+        ^Cells ax (new-cells)]
+    (while (< ci n)
+      (do (let [^I32 el (cells-at cand ci)]
+          (if (== (node-at nodes el (nf-kind)) (nk-element))
             (let [^I32 i (ut-at rows el (us-string-set))]
               (if (>= i 0)
                 (if (> (cells-at rows (+ i 1)) 0)
@@ -952,7 +1219,7 @@
                           (cells-drop toks 0)
                           (css-tokenize toks vb)
                           (set nt (cells-len toks))
-                          (mg-assigned boxes nodes state pages el pl)
+                          (if (<= n (mg-few)) (mg-assigned-scan boxes nodes state pages el pl) (mg-assigned boxes nodes state pages el ax pl))
                           (set j (mg-skip toks 0 nt))
                           (while (< j nt)
                             (let [^I32 nat (cells-len snames)
@@ -984,13 +1251,24 @@
                               (cells-push str (- (cells-len snames) nat))
                               (cells-push str vat)
                               (cells-push str (- (cells-len svals) vat))
-                              (set j (mg-skip toks (+ e 3) nt)))))))))))
-          (set el (+ el 1))))
+                              (set j (mg-skip toks (+ e 3) nt))))))))))))
+          (set ci (+ ci 1))))
     (return (quot (cells-len str) (mg-str-stride)))))
 
-(defn ^:pub ^I32 mg-string-of [^Blob b ^Cells toks ^I32 t ^I32 page
-                               ^Cells str ^Cells snames ^Cells svals
-                               ^:mut ^Cells out]
+(defn ^I32 mg-string-row [^Cells str ^Cells svals ^I32 pick ^:mut ^Cells out]
+  (comment "Assignment `pick`'s value appended to `out`. Answers how many")
+  (comment "code points.")
+  (let [^I32 at (cells-at str (+ (* pick (mg-str-stride)) 5))
+        ^I32 cnt (cells-at str (+ (* pick (mg-str-stride)) 6))
+        ^:mut ^I32 q 0]
+    (while (< q cnt)
+      (do (cells-push out (cells-at svals (+ at q)))
+          (set q (+ q 1))))
+    (return cnt)))
+
+(defn ^:pub ^I32 mg-string-of-in [^Blob b ^Cells toks ^I32 t ^I32 page
+                                  ^Cells str ^Cells snames ^Cells svals
+                                  ^Cells sx ^:mut ^Cells out]
   (comment "`string(<name>, <keyword>)` at function token `t`, for `page`:")
   (comment "the value `rn-of` picks among that name's assignments appended to")
   (comment "`out` -- nothing for none (1.1.2: `the entry value may be empty`).")
@@ -1014,6 +1292,15 @@
                     (set which 2))
                   (if (== (mg-token-is-ci b toks kw 18 0) 1)
                     (set which 3))))))))
+    (comment "`sx` is `mg-name-groups` over `str`, or empty (D1618): its")
+    (comment "pick is the row the filter's table would give.")
+    (let [^:mut ^I32 got -2]
+      (if (> (cells-len sx) 0)
+        (set got (mg-group-pick b toks a snames sx page which)))
+      (if (!= got -2)
+        (do (if (< got 0)
+              (return 0))
+            (return (mg-string-row str svals got out)))))
     (let [^I32 nr (quot (cells-len str) (mg-str-stride))
           ^:mut ^I32 r 0]
       (while (< r nr)
@@ -1028,13 +1315,14 @@
     (let [^I32 pick (rn-of table page which)]
       (if (< pick 0)
         (return 0))
-      (let [^I32 at (cells-at str (+ (* pick (mg-str-stride)) 5))
-            ^I32 cnt (cells-at str (+ (* pick (mg-str-stride)) 6))
-            ^:mut ^I32 q 0]
-        (while (< q cnt)
-          (do (cells-push out (cells-at svals (+ at q)))
-              (set q (+ q 1))))
-        (return cnt)))))
+      (return (mg-string-row str svals pick out)))))
+
+(defn ^:pub ^I32 mg-string-of [^Blob b ^Cells toks ^I32 t ^I32 page
+                               ^Cells str ^Cells snames ^Cells svals
+                               ^:mut ^Cells out]
+  (comment "`string(<name>, <keyword>)` at function token `t`, for `page`:")
+  (comment "`mg-string-of-in` with no group index.")
+  (return (mg-string-of-in b toks t page str snames svals (new-cells) out)))
 
 ;; ------------------------------------------------------------ the content
 
@@ -1092,10 +1380,10 @@
             (set i (+ i 1))))
       (return (cells-len piece)))))
 
-(defn ^:pub ^I32 mg-content-registry [^Bytes v ^I32 page ^I32 total ^Cells pgc
+(defn ^:pub ^I32 mg-content-indexed [^Bytes v ^I32 page ^I32 total ^Cells pgc
                              ^Cells run ^Cells rnames ^Cells str
                              ^Cells snames ^Cells svals ^:mut ^Cells elems
-                             ^:mut ^Cells out ^Cells gcx]
+                             ^:mut ^Cells out ^Cells gcx ^Cells rx ^Cells sx]
   (comment "A margin box's `content` text resolved for one page into code")
   (comment "points in `out`: the strings and the page counters, in order.")
   (comment "Answers 1 when the box is GENERATED -- a value other than `none`")
@@ -1126,17 +1414,25 @@
                   (mg-counter-text b toks t (cl-detail items i) page total pgc
                                    out gcx))
                 (if (== kind (ci-string-fn))
-                  (mg-string-of b toks t page str snames svals out))
+                  (mg-string-of-in b toks t page str snames svals sx out))
                 (comment "AN UNKNOWN FUNCTION IS AN IMAGE to `cl-read`, and")
                 (comment "`element()` is one of those (D730).")
                 (if (== kind (ci-image))
                   (if (== (cells-at toks t) (ct-function))
                     (if (== (mg-token-is-ci b toks t 14 1) 1)
-                      (let [^I32 r (mg-element-of b toks t page run rnames)]
+                      (let [^I32 r (mg-element-of-in b toks t page run rnames rx)]
                         (if (>= r 0)
                           (cells-push elems r)))))))
               (set i (+ i 1)))))
       (return 1))))
+
+(defn ^:pub ^I32 mg-content-registry [^Bytes v ^I32 page ^I32 total ^Cells pgc
+                             ^Cells run ^Cells rnames ^Cells str
+                             ^Cells snames ^Cells svals ^:mut ^Cells elems
+                             ^:mut ^Cells out ^Cells gcx]
+  (comment "`mg-content-indexed` with no group indexes.")
+  (return (mg-content-indexed v page total pgc run rnames str snames svals elems
+                              out gcx (new-cells) (new-cells))))
 
 (defn ^:pub ^I32 mg-content [^Bytes v ^I32 page ^I32 total ^Cells pgc
  ^Cells run ^Cells rnames ^Cells str ^Cells snames ^Cells svals
@@ -1602,16 +1898,26 @@
   (cells-set inst (+ (* i (mg-inst-stride)) f) v)
   (return 0))
 
-(defn ^I32 mg-find [^Cells inst ^I32 page ^I32 which]
+(defn ^:pub ^I32 mg-find [^Cells inst ^I32 page ^I32 which]
   (comment "The row of box `which` on `page`, or -1 where it is not")
-  (comment "generated. The rows are in page order, sixteen at most a page.")
+  (comment "generated. The rows are in page order, sixteen at most a page")
+  (comment "(`mg-pass` pushes them page by page), so the page's first row is")
+  (comment "a binary search and its rows follow it (D1618: a walk from the")
+  (comment "first row was every page's rows for every page, quadratic).")
   (let [^I32 n (quot (cells-len inst) (mg-inst-stride))
-        ^:mut ^I32 i 0]
-    (while (< i n)
-      (do (if (== (mi-at inst i (mi-page)) page)
-            (if (== (mi-at inst i (mi-which)) which)
-              (return i)))
-          (set i (+ i 1))))
+        ^:mut ^I32 lo 0
+        ^:mut ^I32 hi n]
+    (while (< lo hi)
+      (let [^I32 mid (quot (+ lo hi) 2)]
+        (if (< (mi-at inst mid (mi-page)) page)
+          (set lo (+ mid 1))
+          (set hi mid))))
+    (while (< lo n)
+      (do (if (!= (mi-at inst lo (mi-page)) page)
+            (return -1))
+          (if (== (mi-at inst lo (mi-which)) which)
+            (return lo))
+          (set lo (+ lo 1))))
     (return -1)))
 
 (defn ^I32 mg-model [^Cells model ^I32 b ^I32 field]
@@ -2568,14 +2874,16 @@
                           ^Cells rows ^Blobs faces ^Blob fdesc ^Cells fspan
                           ^:mut ^Cells uni ^:mut ^Cells mtape ^I32 rel
                           ^I32 pages ^I32 mode ^I32 dir ^I32 prog
-                          ^I32 root ^I32 vw ^I32 vh ^Cells cimg ^:mut ^Cells mkeys]
+                          ^I32 root ^I32 vw ^I32 vh ^Cells cimg ^:mut ^Cells mkeys
+                          ^Cells sp]
   (comment "Every page's margin boxes, laid out and painted into `mtape`; the")
   (comment "ToUnicode pairs their glyphs need are appended to `uni`. `rel` is")
   (comment "the root element (the main document's), `rows` and `t` its")
   (comment "computed-text table, `root` the root font size. `mboxes` and")
   (comment "`mkids` are scratch. The document's boxes, DOM, text, winning")
   (comment "state and resolved lengths are for its running elements (D1111).")
-  (comment "Answers how many margin boxes it drew.")
+  (comment "Answers how many margin boxes it drew. `sp` is the run's")
+  (comment "`lo-sparse` index, or empty (D1618).")
   (cells-drop mtape 0)
   (if (== (mg-frame-has-any cpg geo) 0)
     (return 0))
@@ -2596,6 +2904,8 @@
         ^Cells cps (new-cells)
         ^Cells run (new-cells)
         ^Cells rnames (new-cells)
+        ^Cells rx (new-cells)
+        ^Cells sx (new-cells)
         ^Cells elems (new-cells)
         ^Cells pairs (new-cells)
         ^Cells str (new-cells)
@@ -2608,9 +2918,11 @@
     (cells-drop mkeys 0)
     (gn-picture-list dboxes dnodes t rows dimgs dpgen pictures)
     (mg-page-counters-frames cpg cdt cdx cdb geo pages prog pgc)
-    (mg-running-table dboxes dnodes t rows state pages run rnames)
-    (mg-string-table dboxes dkids dnodes attrs dtext gcx t rows state pages str
+    (mg-running-table dboxes dnodes t rows state pages sp run rnames)
+    (mg-string-table dboxes dkids dnodes attrs dtext gcx t rows state pages sp str
                      snames svals)
+    (mg-name-groups run (mg-run-stride) rnames 0 rx)
+    (mg-name-groups str (mg-str-stride) snames 1 sx)
     (comment "THE TEXT ARENA STARTS AS THE DOCUMENT'S, so a clone's characters")
     (comment "and its attributes' keep their offsets.")
     (let [^:mut ^I32 tx 0]
@@ -2632,8 +2944,8 @@
         (while (< which 16)
           (do (mg-frame-cands cpg geo p (cw-margin-code k which) bcand)
               (if (== (mg-text bcand (prop-content) cdt cdx cdb v) 1)
-                (if (== (mg-content-registry v p pages pgc run rnames str snames svals elems
-                                cps gcx) 1)
+                (if (== (mg-content-indexed v p pages pgc run rnames str snames svals elems
+                                cps gcx rx sx) 1)
                   (let [^I32 el (new-element nodes 0 0 -1 0)
                         ^I32 bw (cc-winner bcand (prop-background-image))]
                     (append-child nodes 0 el)

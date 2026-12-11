@@ -27,7 +27,7 @@
             [nome.borderimage :refer [be-magic be-stride be-prefix]]
             [nome.lang :refer [I32 I64 Blob Bytes Cells i64 i32 new-cells new-bytes bytes-blob]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop
-                               cells-set cells-append blob-u8 blob-len rows-each]]
+                               cells-set cells-append blob-u8 rows-each]]
             [nome.boxtree :refer [bx-count bx-at bx-kid bf-el bf-outer
                                   bf-count bf-inner]]
             [nome.dom :refer [node-at node-count nf-kind nf-parent nk-text
@@ -192,7 +192,11 @@
     (let [^I32 at (cells-at rows i)
           ^I32 span (cells-at rows (+ i 1))
           ^I32 key (* at (pf-memo-stride))
-          ^I32 need (* (+ (blob-len t) 1) (pf-memo-stride))]
+          ^I32 need (+ key (pf-memo-stride))]
+      (comment "GROWN TO THE TEXT ASKED, not to the whole table (D1618): each")
+      (comment "2,048-box unit has its own memo, and sizing every one to `t`")
+      (comment "cost units x texts -- quadratic in the document. A slot past")
+      (comment "the end reads as nothing kept, which is what a nought is.")
       (while (< (cells-len memo) need)
         (cells-push memo 0))
       (if (> span 0)

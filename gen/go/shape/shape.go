@@ -1837,7 +1837,65 @@ func shHasGlyph(b []byte, cp int32) int32 {
 	return 0
 }
 
-func shDecomposeInto(b []byte, cp int32, cluster int32, out *port.Cells, work *port.Cells) int32 {
+func ShFdStride() int32 {
+	return 5
+}
+
+func ShFdFill(b []byte, fd *port.Cells) int32 {
+	// Face `b`'s directory answers, appended to `fd`.
+	port.CellsPush(fd, cmap.CmapSubtable(b))
+	port.CellsPush(fd, cmap.TableOffset(b, metrics.TagHmtx()))
+	port.CellsPush(fd, metrics.NumHMetrics(b))
+	port.CellsPush(fd, cmap.TableOffset(b, ShTagGsub()))
+	port.CellsPush(fd, cmap.TableOffset(b, ShTagGpos()))
+	return 0
+}
+
+func shFdGlyph(fd *port.Cells, b []byte, cp int32) int32 {
+	fdV := fd.V
+	// `glyph-for` through `fd`.
+	if int32(len(fdV)) == 0 {
+		return cmap.GlyphFor(b, cp)
+	}
+	return cmap.GlyphIn(b, fdV[0], cp)
+}
+
+func shFdHasGlyph(fd *port.Cells, b []byte, cp int32) int32 {
+	// `sh-has-glyph` through `fd`.
+	if cp <= 0 {
+		return 0
+	}
+	if shFdGlyph(fd, b, cp) > 0 {
+		return 1
+	}
+	return 0
+}
+
+func shFdAdvance(fd *port.Cells, b []byte, g int32) int32 {
+	fdV := fd.V
+	// `advance` through `fd`.
+	if int32(len(fdV)) == 0 {
+		return metrics.Advance(b, g)
+	}
+	return metrics.AdvanceAt(b, fdV[1], fdV[2], g)
+}
+
+func shFdTable(fd *port.Cells, b []byte, tag int32) int32 {
+	fdV := fd.V
+	// `GSUB`'s or `GPOS`'s offset through `fd`; any other table, and an
+	// empty `fd`, from the directory.
+	if int32(len(fdV)) > 0 {
+		if tag == ShTagGsub() {
+			return fdV[3]
+		}
+		if tag == ShTagGpos() {
+			return fdV[4]
+		}
+	}
+	return cmap.TableOffset(b, tag)
+}
+
+func shDecomposeInto(b []byte, fd *port.Cells, cp int32, cluster int32, out *port.Cells, work *port.Cells) int32 {
 	// One character, decomposed as far as the font makes necessary and
 	// no further, appended to `out` as (code point, cluster) pairs.
 	//
@@ -1865,7 +1923,7 @@ func shDecomposeInto(b []byte, cp int32, cluster int32, out *port.Cells, work *p
 				i += 1
 			}
 			port.CellsDrop(work, n-1)
-			if shHasGlyph(b, head) == 1 {
+			if shFdHasGlyph(fd, b, head) == 1 {
 				port.CellsPush(out, head)
 				port.CellsPush(out, cluster)
 			} else {
@@ -2038,7 +2096,7 @@ func shOrder(buf *port.Cells) int32 {
 	return 0
 }
 
-func shRecompose(b []byte, buf *port.Cells) int32 {
+func shRecompose(b []byte, fd *port.Cells, buf *port.Cells) int32 {
 	// Canonical composition, but only onto composites the font has a
 	// glyph for. The blocking rule is UAX #15's: a mark composes with
 	// the last starter unless something at the same position on the
@@ -2062,7 +2120,7 @@ func shRecompose(b []byte, buf *port.Cells) int32 {
 		var made int32 = normalize.NzComposite(starterCp, cp)
 		var joined int32 = 0
 		if made >= 0 {
-			if shHasGlyph(b, made) == 1 {
+			if shFdHasGlyph(fd, b, made) == 1 {
 				if lastClass < cls {
 					joined = 1
 				}
@@ -2135,7 +2193,7 @@ func shFormClusters(buf *port.Cells) int32 {
 	return 0
 }
 
-func shNormalizeC(b []byte, cps *port.Cells, cls *port.Cells, out *port.Cells, work *port.Cells) int32 {
+func shNormalizeC(b []byte, fd *port.Cells, cps *port.Cells, cls *port.Cells, out *port.Cells, work *port.Cells) int32 {
 	cpsV := cps.V
 	clsV := cls.V
 	// `sh-normalize` with each character's cluster from `cls`.
@@ -2145,30 +2203,35 @@ func shNormalizeC(b []byte, cps *port.Cells, cls *port.Cells, out *port.Cells, w
 	for i < n {
 		var cp int32 = cpsV[i]
 		var cl int32 = clsV[i]
-		shDecomposeInto(b, cp, cl, out, work)
+		shDecomposeInto(b, fd, cp, cl, out, work)
 		i += 1
 	}
 	shOrder(out)
 	shFormClusters(out)
-	shRecompose(b, out)
+	shRecompose(b, fd, out)
 	return 0
 }
 
-func ShNormalize(b []byte, cps *port.Cells, out *port.Cells, work *port.Cells) int32 {
+func shNormalizeFd(b []byte, fd *port.Cells, cps *port.Cells, out *port.Cells, work *port.Cells) int32 {
 	cpsV := cps.V
-	// The text, font-aware normalized, as (code point, cluster) pairs.
+	// `sh-normalize` through the face directory `fd` (D1619).
 	port.CellsDrop(out, 0)
 	var n int32 = int32(len(cpsV))
 	var i int32 = 0
 	for i < n {
 		var cp int32 = cpsV[i]
-		shDecomposeInto(b, cp, i, out, work)
+		shDecomposeInto(b, fd, cp, i, out, work)
 		i += 1
 	}
 	shOrder(out)
 	shFormClusters(out)
-	shRecompose(b, out)
+	shRecompose(b, fd, out)
 	return 0
+}
+
+func ShNormalize(b []byte, cps *port.Cells, out *port.Cells, work *port.Cells) int32 {
+	// The text, font-aware normalized, as (code point, cluster) pairs.
+	return shNormalizeFd(b, port.NewCells(), cps, out, work)
 }
 
 func ShClassOf(b []byte, cd int32, g int32) int32 {
@@ -3880,15 +3943,37 @@ func ShPositionX(b []byte, plan *port.Cells, buf *port.Cells, rtl int32, pd *por
 }
 
 func ShPosDigestStart(pd *port.Cells, faces int32) int32 {
-	// An empty `pd` given a slot for each of `faces` faces.
+	// An empty `pd` given two slots for each of `faces` faces: its
+	// lookup digests' block, then its directory's (`sh-face-dir`, D1619).
 	if port.CellsLen(pd) == 0 {
 		var q int32 = 0
 		port.CellsPush(pd, faces)
-		for q < faces {
+		for q < (2 * faces) {
 			port.CellsPush(pd, -1)
 			q += 1
 		}
 	}
+	return 0
+}
+
+func ShFaceDir(b []byte, pd *port.Cells, f int32, fd *port.Cells) int32 {
+	// Face `f`'s directory answers (`sh-fd-fill`) into `fd`: kept in
+	// `pd` the first time and read from there after (D1619), so a face's
+	// table directory is walked once a document; found afresh where
+	// `pd` has no slot for the face.
+	port.CellsDrop(fd, 0)
+	if (f >= 0) && ((port.CellsLen(pd) > 0) && (f < port.CellsAt(pd, 0))) {
+		var slot int32 = (1 + port.CellsAt(pd, 0)) + f
+		if port.CellsAt(pd, slot) < 0 {
+			var at int32 = port.CellsLen(pd)
+			ShFdFill(b, pd)
+			port.CellsSet(pd, slot, at)
+		}
+		var from int32 = port.CellsAt(pd, slot)
+		port.CellsAppend(fd, pd, from, ShFdStride())
+		return 1
+	}
+	ShFdFill(b, fd)
 	return 0
 }
 
@@ -7544,7 +7629,7 @@ func ShSyllabicLangsys(b []byte, tbl int32, script int32, lang int32) int32 {
 	return ShIndicLangsys(b, tbl, script, lang)
 }
 
-func shGenericGsub(b []byte, gsub int32, cps *port.Cells, norm *port.Cells, script int32, lang int32, want *port.Cells, flip int32, work *port.Cells, plan *port.Cells, buf *port.Cells, mir int32, mflags *port.Cells) int32 {
+func shGenericGsub(b []byte, fd *port.Cells, gsub int32, cps *port.Cells, norm *port.Cells, script int32, lang int32, want *port.Cells, flip int32, work *port.Cells, plan *port.Cells, buf *port.Cells, mir int32, mflags *port.Cells) int32 {
 	normV := norm.V
 	mflagsV := mflags.V
 	port.CellsDrop(buf, 0)
@@ -7554,7 +7639,7 @@ func shGenericGsub(b []byte, gsub int32, cps *port.Cells, norm *port.Cells, scri
 		var at int32 = shNativeIndex(norm, n, i, flip)
 		var cp int32 = normV[at*2]
 		var cl int32 = normV[(at*2)+1]
-		port.CellsPush(buf, cmap.GlyphFor(b, cp))
+		port.CellsPush(buf, shFdGlyph(fd, b, cp))
 		port.CellsPush(buf, cl)
 		port.CellsPush(buf, ShIgnorable(cp))
 		port.CellsPush(buf, 0)
@@ -7737,18 +7822,21 @@ func shMirrorChars(b []byte, cps *port.Cells, out *port.Cells, flags *port.Cells
 
 func shShapeNative(b []byte, cps *port.Cells, script int32, lang int32, want *port.Cells, buf *port.Cells, norm *port.Cells, work *port.Cells, plan *port.Cells, rtl int32, flip int32, pd *port.Cells, f int32, mir int32) int32 {
 	// `sh-shape-mirrored` over the run's characters, mirrored first
-	// when its direction is right to left (`mir`).
+	// when its direction is right to left (`mir`), with face `f`'s
+	// directory (`sh-face-dir`).
+	var fd *port.Cells = port.NewCells()
+	ShFaceDir(b, pd, f, fd)
 	if mir == 1 {
 		var mcps *port.Cells = port.NewCells()
 		var mflags *port.Cells = port.NewCells()
 		shMirrorChars(b, cps, mcps, mflags)
-		return shShapeMirrored(b, mcps, script, lang, want, buf, norm, work, plan, rtl, flip, pd, f, 1, mflags)
+		return shShapeMirrored(b, mcps, script, lang, want, buf, norm, work, plan, rtl, flip, pd, f, 1, mflags, fd)
 	}
 	var noflags *port.Cells = port.NewCells()
-	return shShapeMirrored(b, cps, script, lang, want, buf, norm, work, plan, rtl, flip, pd, f, 0, noflags)
+	return shShapeMirrored(b, cps, script, lang, want, buf, norm, work, plan, rtl, flip, pd, f, 0, noflags, fd)
 }
 
-func shShapeMirrored(b []byte, cps *port.Cells, script int32, lang int32, want *port.Cells, buf *port.Cells, norm *port.Cells, work *port.Cells, plan *port.Cells, rtl int32, flip int32, pd *port.Cells, f int32, mir int32, mflags *port.Cells) int32 {
+func shShapeMirrored(b []byte, cps *port.Cells, script int32, lang int32, want *port.Cells, buf *port.Cells, norm *port.Cells, work *port.Cells, plan *port.Cells, rtl int32, flip int32, pd *port.Cells, f int32, mir int32, mflags *port.Cells, fd *port.Cells) int32 {
 	// THE SHAPER is HarfBuzz's `hb_ot_shaper_categorize` over the GSUB
 	// script the font answers for: USE (`sh-use-langsys`), Indic for
 	// the nine Indic scripts, Khmer always, Myanmar under `mym2`, Thai
@@ -7759,7 +7847,8 @@ func shShapeMirrored(b []byte, cps *port.Cells, script int32, lang int32, want *
 	// over its graphemes reversed (HarfBuzz's
 	// `hb_ensure_native_direction`, which reverses before choosing the
 	// shaper), so `flip` hands the syllabic shapers the reversed text.
-	var gsub int32 = ShTable(b, ShTagGsub())
+	// `fd` is the face's directory (`sh-face-dir`, D1619).
+	var gsub int32 = shFdTable(fd, b, ShTagGsub())
 	var kind int32 = 0
 	var ls int32 = -1
 	var old int32 = 0
@@ -7817,7 +7906,7 @@ func shShapeMirrored(b []byte, cps *port.Cells, script int32, lang int32, want *
 		kind = 5
 	}
 	if kind == 0 {
-		ShNormalize(b, cps, norm, work)
+		shNormalizeFd(b, fd, cps, norm, work)
 	} else {
 		var cls *port.Cells = port.NewCells()
 		var pre *port.Cells = port.NewCells()
@@ -7831,7 +7920,7 @@ func shShapeMirrored(b []byte, cps *port.Cells, script int32, lang int32, want *
 					ShThaiPua(b, pre)
 				}
 			}
-			shNormalizeC(b, pre, pcls, norm, work)
+			shNormalizeC(b, fd, pre, pcls, norm, work)
 		} else {
 			if kind <= 2 {
 				ShVowelConstraints(script, cps, cls, flip, pre, pcls)
@@ -7861,7 +7950,7 @@ func shShapeMirrored(b []byte, cps *port.Cells, script int32, lang int32, want *
 		shMyGsub(b, gsub, ls, norm, want, buf, plan)
 	}
 	if (kind == 0) || (kind == 5) {
-		shGenericGsub(b, gsub, cps, norm, script, lang, want, flip, work, plan, buf, mir, mflags)
+		shGenericGsub(b, fd, gsub, cps, norm, script, lang, want, flip, work, plan, buf, mir, mflags)
 	}
 	var gn int32 = ShBufferLen(buf)
 	var gi int32 = 0
@@ -7869,10 +7958,10 @@ func shShapeMirrored(b []byte, cps *port.Cells, script int32, lang int32, want *
 		var g int32 = ShGlyphAt(buf, gi)
 		var cl int32 = ShClusterAt(buf, gi)
 		var h int32 = ShHiddenAt(buf, gi)
-		shSetRow(buf, gi, g, cl, h, metrics.Advance(b, g), 0, 0)
+		shSetRow(buf, gi, g, cl, h, shFdAdvance(fd, b, g), 0, 0)
 		gi += 1
 	}
-	var gpos int32 = ShTable(b, ShTagGpos())
+	var gpos int32 = shFdTable(fd, b, ShTagGpos())
 	if (kind == 1) || (kind == 4) {
 		shZeroMarksEarly(b, buf, gpos)
 	}

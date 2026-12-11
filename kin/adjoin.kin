@@ -194,32 +194,32 @@
 
 (defn ^:pub ^I32 aj-first-in-flow [^Cells boxes ^Cells kids ^Cells facts
                                    ^I32 parent]
-  (comment "The first in-flow child of a box, or -1.")
+  (comment "The first in-flow child of a box, or -1. IT STOPS AT THE FIRST")
+  (comment "(D1618): the walk went on to the last child, so a box with")
+  (comment "thousands of children -- a flat document's `body` -- paid for all")
+  (comment "of them on every page.")
   (let [^I32 n (bx-at boxes parent (bf-count))
-        ^:mut ^I32 k 0
-        ^:mut ^I32 found -1]
-    (while (< k n)
-      (do (if (== found -1)
-            (let [^I32 kid (bx-kid boxes kids parent k)]
-              (if (== (af-at facts kid (af-flow)) 1)
-                (set found kid))))
-          (set k (+ k 1))))
-    (return found)))
-
-(defn ^:pub ^I32 aj-last-in-flow [^Cells boxes ^Cells kids ^Cells facts
-                                  ^I32 parent]
-  (comment "And the last. A separate walk rather than a reversed one,")
-  (comment "because kin has no reverse loop and a forward walk that keeps")
-  (comment "the last match found is the same thing without an index games.")
-  (let [^I32 n (bx-at boxes parent (bf-count))
-        ^:mut ^I32 k 0
-        ^:mut ^I32 found -1]
+        ^:mut ^I32 k 0]
     (while (< k n)
       (do (let [^I32 kid (bx-kid boxes kids parent k)]
             (if (== (af-at facts kid (af-flow)) 1)
-              (set found kid)))
+              (return kid)))
           (set k (+ k 1))))
-    (return found)))
+    (return -1)))
+
+(defn ^:pub ^I32 aj-last-in-flow [^Cells boxes ^Cells kids ^Cells facts
+                                  ^I32 parent]
+  (comment "And the last: A WALK FROM THE END, which stops at the first it")
+  (comment "meets (D1618). The forward walk that kept the last match read")
+  (comment "every child, and `bl-layout-body` asks for the body's on every")
+  (comment "page -- a whole flat document a page, quadratic in its length.")
+  (let [^:mut ^I32 k (- (bx-at boxes parent (bf-count)) 1)]
+    (while (>= k 0)
+      (do (let [^I32 kid (bx-kid boxes kids parent k)]
+            (if (== (af-at facts kid (af-flow)) 1)
+              (return kid)))
+          (set k (- k 1))))
+    (return -1)))
 
 (defn ^:pub ^I32 aj-next-in-flow [^Cells boxes ^Cells kids ^Cells facts
                                   ^I32 parent ^I32 after]
@@ -227,16 +227,16 @@
   (comment "Asked by index rather than by box, because two sibling `<span>`s")
   (comment "share an element and `nome.boxtree` keeps no parent pointer --")
   (comment "a walk holds the parent and the index, which is what it has.")
+  (comment "It stops at the first (D1618): asked for each child in turn, a")
+  (comment "walk to the end was quadratic in the parent's children.")
   (let [^I32 n (bx-at boxes parent (bf-count))
-        ^:mut ^I32 k (+ after 1)
-        ^:mut ^I32 found -1]
+        ^:mut ^I32 k (+ after 1)]
     (while (< k n)
-      (do (if (== found -1)
-            (let [^I32 kid (bx-kid boxes kids parent k)]
-              (if (== (af-at facts kid (af-flow)) 1)
-                (set found kid))))
+      (do (let [^I32 kid (bx-kid boxes kids parent k)]
+            (if (== (af-at facts kid (af-flow)) 1)
+              (return kid)))
           (set k (+ k 1))))
-    (return found)))
+    (return -1)))
 
 ;; ------------------------------------------------------------- the pairs
 ;;

@@ -353,17 +353,20 @@ pub fn rd_deepest(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
     let mut at: i32 = root;
     let mut going: i32 = 1;
     while going == 1 {
-        let many: i32 = bx_at(boxes, at, bf_count());
-        let mut k: i32 = 0;
+        let mut k: i32 = bx_at(boxes, at, bf_count()) - 1;
         let mut next: i32 = -1;
-        while k < many {
+        // FROM THE END, stopping at the first that spans, which is
+        // the last (D1618): a walk over every child read a flat
+        // document's whole `body` at every break.
+        while k >= 0 {
             let kid: i32 = bx_kid(boxes, kids, at, k);
             if kid >= 0 {
                 if rd_spans(tokens, kid) == 1 {
                     next = kid;
+                    k = 0;
                 }
             }
-            k += 1;
+            k -= 1;
         }
         if next < 0 {
             going = 0;

@@ -23,9 +23,9 @@
   (:require [nome.lang :refer [I32 Blob Cells new-cells]]
             [nome.port :refer [blob-len cells-len cells-at cells-push cells-set cells-drop cells-append]]
             [nome.fontbytes :refer [fb-u16]]
-            [nome.cmap :refer [table-offset glyph-for]]
+            [nome.cmap :refer [table-offset glyph-for cmap-subtable glyph-in]]
             [nome.bidi :refer [bd-mirror-glyph]]
-            [nome.metrics :refer [advance]]
+            [nome.metrics :refer [advance advance-at num-h-metrics tag-hmtx]]
             [nome.lu :refer [lu-scale]]
             [nome.normalize :refer [nz-ccc-of nz-composite nz-decompose-one]]
             [nome.igtable :refer [ig-range-count ig-range-at]]
@@ -1196,6 +1196,54 @@
     (return 1))
   (return 0))
 
+;; ------------------------------------------------------- the face directory
+;;
+;; D1619 (B21 ST12): `table-offset` walks the font's table directory, and the
+;; shaper asked it for `cmap` once a character and for `hmtx` and `hhea` twice
+;; a glyph -- ~3% of a long document's CPU in directory scans. `fd` is the
+;; answers for one face, found once: the Unicode `cmap` subtable, `hmtx`, its
+;; `numberOfHMetrics`, `GSUB` and `GPOS`. An EMPTY `fd` reads the font as
+;; before, so every reader is the old one where no directory is at hand.
+
+(defn ^:pub ^I32 sh-fd-stride [] (return 5))
+
+(defn ^:pub ^I32 sh-fd-fill [^Blob b ^:mut ^Cells fd]
+  (comment "Face `b`'s directory answers, appended to `fd`.")
+  (cells-push fd (cmap-subtable b))
+  (cells-push fd (table-offset b (tag-hmtx)))
+  (cells-push fd (num-h-metrics b))
+  (cells-push fd (table-offset b (sh-tag-gsub)))
+  (cells-push fd (table-offset b (sh-tag-gpos)))
+  (return 0))
+
+(defn ^I32 sh-fd-glyph [^Cells fd ^Blob b ^I32 cp]
+  (comment "`glyph-for` through `fd`.")
+  (if (== (cells-len fd) 0)
+    (return (glyph-for b cp)))
+  (return (glyph-in b (cells-at fd 0) cp)))
+
+(defn ^I32 sh-fd-has-glyph [^Cells fd ^Blob b ^I32 cp]
+  (comment "`sh-has-glyph` through `fd`.")
+  (if (<= cp 0)
+    (return 0))
+  (if (> (sh-fd-glyph fd b cp) 0)
+    (return 1))
+  (return 0))
+
+(defn ^I32 sh-fd-advance [^Cells fd ^Blob b ^I32 g]
+  (comment "`advance` through `fd`.")
+  (if (== (cells-len fd) 0)
+    (return (advance b g)))
+  (return (advance-at b (cells-at fd 1) (cells-at fd 2) g)))
+
+(defn ^I32 sh-fd-table [^Cells fd ^Blob b ^I32 tag]
+  (comment "`GSUB`'s or `GPOS`'s offset through `fd`; any other table, and an")
+  (comment "empty `fd`, from the directory.")
+  (if (> (cells-len fd) 0)
+    (do (if (== tag (sh-tag-gsub)) (return (cells-at fd 3)))
+        (if (== tag (sh-tag-gpos)) (return (cells-at fd 4)))))
+  (return (table-offset b tag)))
+
 ;; ------------------------------------------------------------- normalization
 ;;
 ;; HarfBuzz's, not UAX #15's, and the difference is the font. It decomposes a
@@ -1205,7 +1253,7 @@
 ;; `nome.normalize` supplies the mappings and the combining classes; the font
 ;; decides which of them to use.
 
-(defn ^I32 sh-decompose-into [^Blob b ^I32 cp ^I32 cluster ^:mut ^Cells out
+(defn ^I32 sh-decompose-into [^Blob b ^Cells fd ^I32 cp ^I32 cluster ^:mut ^Cells out
                               ^:mut ^Cells work]
   (comment "One character, decomposed as far as the font makes necessary and")
   (comment "no further, appended to `out` as (code point, cluster) pairs.")
@@ -1233,7 +1281,7 @@
                               (cells-set work (- i 1) v))
                             (set i (+ i 1))))
                       (cells-drop work (- n 1))
-                      (if (== (sh-has-glyph b head) 1)
+                      (if (== (sh-fd-has-glyph fd b head) 1)
                         (do (cells-push out head)
                             (cells-push out cluster))
                         (let [^I32 before (cells-len out)]
@@ -1346,7 +1394,7 @@
                   (set i (+ i 1))))))))
   (return 0))
 
-(defn ^I32 sh-recompose [^Blob b ^:mut ^Cells buf]
+(defn ^I32 sh-recompose [^Blob b ^Cells fd ^:mut ^Cells buf]
   (comment "Canonical composition, but only onto composites the font has a")
   (comment "glyph for. The blocking rule is UAX #15's: a mark composes with")
   (comment "the last starter unless something at the same position on the")
@@ -1368,7 +1416,7 @@
                     ^I32 made (nz-composite starter-cp cp)
                     ^:mut ^I32 joined 0]
                 (if (>= made 0)
-                  (if (== (sh-has-glyph b made) 1)
+                  (if (== (sh-fd-has-glyph fd b made) 1)
                     (do (if (< last-class cls)
                           (set joined 1))
                         (if (== last-class 0)
@@ -1423,7 +1471,7 @@
             (set i end))))
     (return 0)))
 
-(defn ^I32 sh-normalize-c [^Blob b ^Cells cps ^Cells cls ^:mut ^Cells out
+(defn ^I32 sh-normalize-c [^Blob b ^Cells fd ^Cells cps ^Cells cls ^:mut ^Cells out
                            ^:mut ^Cells work]
   (comment "`sh-normalize` with each character's cluster from `cls`.")
   (cells-drop out 0)
@@ -1432,27 +1480,32 @@
     (while (< i n)
       (do (let [^I32 cp (cells-at cps i)
                 ^I32 cl (cells-at cls i)]
-            (sh-decompose-into b cp cl out work))
+            (sh-decompose-into b fd cp cl out work))
           (set i (+ i 1)))))
   (sh-order out)
   (sh-form-clusters out)
-  (sh-recompose b out)
+  (sh-recompose b fd out)
   (return 0))
 
-(defn ^:pub ^I32 sh-normalize [^Blob b ^Cells cps ^:mut ^Cells out
-                               ^:mut ^Cells work]
-  (comment "The text, font-aware normalized, as (code point, cluster) pairs.")
+(defn ^I32 sh-normalize-fd [^Blob b ^Cells fd ^Cells cps ^:mut ^Cells out
+                            ^:mut ^Cells work]
+  (comment "`sh-normalize` through the face directory `fd` (D1619).")
   (cells-drop out 0)
   (let [^I32 n (cells-len cps)
         ^:mut ^I32 i 0]
     (while (< i n)
       (do (let [^I32 cp (cells-at cps i)]
-            (sh-decompose-into b cp i out work))
+            (sh-decompose-into b fd cp i out work))
           (set i (+ i 1)))))
   (sh-order out)
   (sh-form-clusters out)
-  (sh-recompose b out)
+  (sh-recompose b fd out)
   (return 0))
+
+(defn ^:pub ^I32 sh-normalize [^Blob b ^Cells cps ^:mut ^Cells out
+                               ^:mut ^Cells work]
+  (comment "The text, font-aware normalized, as (code point, cluster) pairs.")
+  (return (sh-normalize-fd b (new-cells) cps out work)))
 
 ;; ------------------------------------------------------------- GDEF
 ;;
@@ -2872,13 +2925,32 @@
   (return 0))
 
 (defn ^:pub ^I32 sh-pos-digest-start [^:mut ^Cells pd ^I32 faces]
-  (comment "An empty `pd` given a slot for each of `faces` faces.")
+  (comment "An empty `pd` given two slots for each of `faces` faces: its")
+  (comment "lookup digests' block, then its directory's (`sh-face-dir`, D1619).")
   (if (== (cells-len pd) 0)
     (let [^:mut ^I32 q 0]
       (cells-push pd faces)
-      (while (< q faces)
+      (while (< q (* 2 faces))
         (do (cells-push pd -1)
             (set q (+ q 1))))))
+  (return 0))
+
+(defn ^:pub ^I32 sh-face-dir [^Blob b ^:mut ^Cells pd ^I32 f ^:mut ^Cells fd]
+  (comment "Face `f`'s directory answers (`sh-fd-fill`) into `fd`: kept in")
+  (comment "`pd` the first time and read from there after (D1619), so a face's")
+  (comment "table directory is walked once a document; found afresh where")
+  (comment "`pd` has no slot for the face.")
+  (cells-drop fd 0)
+  (if (and (>= f 0) (and (> (cells-len pd) 0) (< f (cells-at pd 0))))
+    (let [^I32 slot (+ (+ 1 (cells-at pd 0)) f)]
+      (if (< (cells-at pd slot) 0)
+        (let [^I32 at (cells-len pd)]
+          (sh-fd-fill b pd)
+          (cells-set pd slot at)))
+      (let [^I32 from (cells-at pd slot)]
+        (cells-append fd pd from (sh-fd-stride)))
+      (return 1)))
+  (sh-fd-fill b fd)
   (return 0))
 
 (defn ^:pub ^I32 sh-position [^Blob b ^Cells plan ^:mut ^Cells buf ^I32 rtl]
@@ -5454,7 +5526,7 @@
   (return (sh-indic-langsys b tbl script lang)))
 
 
-(defn ^I32 sh-generic-gsub [^Blob b ^I32 gsub ^Cells cps ^Cells norm
+(defn ^I32 sh-generic-gsub [^Blob b ^Cells fd ^I32 gsub ^Cells cps ^Cells norm
                              ^I32 script ^I32 lang ^Cells want ^I32 flip
                              ^:mut ^Cells work ^:mut ^Cells plan ^:mut ^Cells buf
                              ^I32 mir ^Cells mflags]
@@ -5465,7 +5537,7 @@
       (do (let [^I32 at (sh-native-index norm n i flip)
                 ^I32 cp (cells-at norm (* at 2))
                 ^I32 cl (cells-at norm (+ (* at 2) 1))]
-            (cells-push buf (glyph-for b cp))
+            (cells-push buf (sh-fd-glyph fd b cp))
             (cells-push buf cl)
             (cells-push buf (sh-ignorable cp))
             (cells-push buf 0)
@@ -5609,20 +5681,24 @@
                             ^:mut ^Cells work ^:mut ^Cells plan ^I32 rtl
                             ^I32 flip ^:mut ^Cells pd ^I32 f ^I32 mir]
   (comment "`sh-shape-mirrored` over the run's characters, mirrored first")
-  (comment "when its direction is right to left (`mir`).")
-  (if (== mir 1)
-    (let [^Cells mcps (new-cells) ^Cells mflags (new-cells)]
-      (sh-mirror-chars b cps mcps mflags)
-      (return (sh-shape-mirrored b mcps script lang want buf norm work plan rtl
-                                 flip pd f 1 mflags))))
-  (let [^Cells noflags (new-cells)]
-    (return (sh-shape-mirrored b cps script lang want buf norm work plan rtl
-                               flip pd f 0 noflags))))
+  (comment "when its direction is right to left (`mir`), with face `f`'s")
+  (comment "directory (`sh-face-dir`).")
+  (let [^Cells fd (new-cells)]
+    (sh-face-dir b pd f fd)
+    (if (== mir 1)
+      (let [^Cells mcps (new-cells) ^Cells mflags (new-cells)]
+        (sh-mirror-chars b cps mcps mflags)
+        (return (sh-shape-mirrored b mcps script lang want buf norm work plan rtl
+                                   flip pd f 1 mflags fd))))
+    (let [^Cells noflags (new-cells)]
+      (return (sh-shape-mirrored b cps script lang want buf norm work plan rtl
+                                 flip pd f 0 noflags fd)))))
 
 (defn ^I32 sh-shape-mirrored [^Blob b ^Cells cps ^I32 script ^I32 lang
                             ^Cells want ^:mut ^Cells buf ^:mut ^Cells norm
                             ^:mut ^Cells work ^:mut ^Cells plan ^I32 rtl
-                            ^I32 flip ^:mut ^Cells pd ^I32 f ^I32 mir ^Cells mflags]
+                            ^I32 flip ^:mut ^Cells pd ^I32 f ^I32 mir ^Cells mflags
+                            ^Cells fd]
   (comment "THE SHAPER is HarfBuzz's `hb_ot_shaper_categorize` over the GSUB")
   (comment "script the font answers for: USE (`sh-use-langsys`), Indic for")
   (comment "the nine Indic scripts, Khmer always, Myanmar under `mym2`, Thai")
@@ -5633,7 +5709,8 @@
   (comment "over its graphemes reversed (HarfBuzz's")
   (comment "`hb_ensure_native_direction`, which reverses before choosing the")
   (comment "shaper), so `flip` hands the syllabic shapers the reversed text.")
-  (let [^I32 gsub (sh-table b (sh-tag-gsub))
+  (comment "`fd` is the face's directory (`sh-face-dir`, D1619).")
+  (let [^I32 gsub (sh-fd-table fd b (sh-tag-gsub))
         ^:mut ^I32 kind 0
         ^:mut ^I32 ls -1
         ^:mut ^I32 old 0
@@ -5671,7 +5748,7 @@
     ;; The characters before normalization: clusters formed, then the
     ;; shaper's preprocessing.
     (if (== kind 0)
-      (sh-normalize b cps norm work)
+      (sh-normalize-fd b fd cps norm work)
       (let [^Cells cls (new-cells) ^Cells pre (new-cells) ^Cells pcls (new-cells)]
         (sh-pre-clusters cps cls)
         (if (== kind 5)
@@ -5680,7 +5757,7 @@
               (if (== script 1952997737)
                 (if (or (< gsub 0) (< (sh-script-record b gsub script) 0))
                   (sh-thai-pua b pre)))
-              (sh-normalize-c b pre pcls norm work))
+              (sh-normalize-c b fd pre pcls norm work))
           (do (if (<= kind 2)
                 (sh-vowel-constraints script cps cls flip pre pcls)
                 (do (cells-append pre cps 0 (cells-len cps))
@@ -5696,7 +5773,7 @@
     (if (== kind 3) (sh-km-gsub b gsub ls norm want buf plan))
     (if (== kind 4) (sh-my-gsub b gsub ls norm want buf plan))
     (if (or (== kind 0) (== kind 5))
-      (sh-generic-gsub b gsub cps norm script lang want flip work plan buf mir mflags))
+      (sh-generic-gsub b fd gsub cps norm script lang want flip work plan buf mir mflags))
     ;; THE ADVANCES COME FROM `hmtx` AND THEY COME AFTER SUBSTITUTION, because
     ;; a ligature's advance is the ligature's, not the sum of its parts.
     (let [^I32 gn (sh-buffer-len buf)
@@ -5705,9 +5782,9 @@
         (do (let [^I32 g (sh-glyph-at buf gi)
                   ^I32 cl (sh-cluster-at buf gi)
                   ^I32 h (sh-hidden-at buf gi)]
-              (sh-set-row buf gi g cl h (advance b g) 0 0))
+              (sh-set-row buf gi g cl h (sh-fd-advance fd b g) 0 0))
             (set gi (+ gi 1)))))
-    (let [^I32 gpos (sh-table b (sh-tag-gpos))]
+    (let [^I32 gpos (sh-fd-table fd b (sh-tag-gpos))]
       ;; USE AND MYANMAR ZERO A MARK'S ADVANCE BEFORE POSITIONING (HarfBuzz's
       ;; ZERO_WIDTH_MARKS_BY_GDEF_EARLY), moving it onto its offset when
       ;; the font has no GPOS to place it; Indic and Khmer zero none.

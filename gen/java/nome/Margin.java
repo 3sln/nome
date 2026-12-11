@@ -824,7 +824,12 @@ final class Margin {
         }
         return 1;
     }
-    public static int mgAssigned(Port.Cells boxes, Port.Cells nodes, Port.Cells state, int pages, int el, Port.Cells out) {
+    public static int mgFew() {
+        // How many candidate elements a table walks the boxes for directly
+        // rather than index them (`mg-assigned-scan`, D1618).
+        return 4;
+    }
+    public static int mgAssignedScan(Port.Cells boxes, Port.Cells nodes, Port.Cells state, int pages, int el, Port.Cells out) {
         // Where an assignment element `el` makes stands: `out` gets the page
         // of the first box, in box order, of a node at or after it in
         // document order -- the page it is on, or would have been on with no
@@ -832,6 +837,9 @@ final class Margin {
         // there but its ancestors'. css-gcpm-3 1.1.1 assigns `at the point
         // when the content box of the element is first created (or would
         // have been created if the element's display value is none)`.
+        // THE WALK, for a pass of a few assignments (D1618): `mg-assigned`'s
+        // index costs a handful of passes over the boxes, which one or two
+        // walks beat. The same answer.
         Port.cellsDrop(out, 0);
         int nb = Boxtree.bxCount(boxes);
         int page = -1;
@@ -871,17 +879,224 @@ final class Margin {
         Port.cellsPush(out, leads);
         return page;
     }
-    public static int mgRunningTable(Port.Cells boxes, Port.Cells nodes, byte[] t, Port.Cells rows, Port.Cells state, int pages, Port.Cells run, Port.Cells rnames) {
-        // Every running element of the document, as `run` rows (above).
+    public static int mgAssignIndex(Port.Cells boxes, Port.Cells state, Port.Cells ax) {
+        // What `mg-assigned` reads, once for every assignment of a pass
+        // (D1618): it walked EVERY box for each assignment element, so a
+        // document that sets a string or runs an element on every page
+        // paid pages x boxes. `ax`: the element count `ne` (one past the
+        // largest element a placed box has); `ne` cells, the first placed
+        // box in box order of a node at or after each element (-1 for
+        // none: a suffix minimum, as `xp-page-index`); the page count `np`
+        // (one past the largest page); `np + 1` offsets; and the placed
+        // boxes of each page in box order. A placed box has an element and
+        // a page in `state`. Answers `ne`.
+        Port.cellsDrop(ax, 0);
+        int ns = Boxtree.bxCount(boxes);
+        int ne = 0;
+        int np = 0;
+        int b = 0;
+        if (ns > Port.cellsLen(state)) {
+            ns = Port.cellsLen(state);
+        }
+        while (b < ns) {
+            int e0 = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
+            int p0 = Port.cellsAt(state, b);
+            if ((e0 >= 0) && (p0 >= 0)) {
+                if (e0 >= ne) {
+                    ne = e0 + 1;
+                }
+                if (p0 >= np) {
+                    np = p0 + 1;
+                }
+            }
+            b += 1;
+        }
+        Port.cellsPush(ax, ne);
+        int i0 = 0;
+        while (i0 < ne) {
+            Port.cellsPush(ax, -1);
+            i0 += 1;
+        }
+        b = ns;
+        while (b > 0) {
+            b -= 1;
+            int e1 = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
+            if ((e1 >= 0) && (Port.cellsAt(state, b) >= 0)) {
+                Port.cellsSet(ax, 1 + e1, b);
+            }
+        }
+        int es = ne - 1;
+        int first = -1;
+        while (es >= 0) {
+            int v = Port.cellsAt(ax, 1 + es);
+            if (v >= 0) {
+                if ((first < 0) || (v < first)) {
+                    first = v;
+                }
+            }
+            Port.cellsSet(ax, 1 + es, first);
+            es -= 1;
+        }
+        int off = 2 + ne;
+        Port.Cells cur = Port.newCells();
+        int pg = 0;
+        // `np`, then the offsets: page p's boxes are `off + p` to
+        // `off + p + 1`, counted first and summed, then placed in box
+        // order through `cur`.
+        Port.cellsPush(ax, np);
+        while (pg <= np) {
+            Port.cellsPush(ax, 0);
+            pg += 1;
+        }
+        b = 0;
+        while (b < ns) {
+            int e2 = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
+            int p2 = Port.cellsAt(state, b);
+            if ((e2 >= 0) && (p2 >= 0)) {
+                int c2 = Port.cellsAt(ax, (off + p2) + 1) + 1;
+                Port.cellsSet(ax, (off + p2) + 1, c2);
+            }
+            b += 1;
+        }
+        pg = 0;
+        while (pg < np) {
+            int from = Port.cellsAt(ax, off + pg);
+            int upto = Port.cellsAt(ax, (off + pg) + 1) + from;
+            Port.cellsSet(ax, (off + pg) + 1, upto);
+            Port.cellsPush(cur, from);
+            pg += 1;
+        }
+        int at = (off + np) + 1;
+        int total = Port.cellsAt(ax, off + np);
+        int i3 = 0;
+        while (i3 < total) {
+            Port.cellsPush(ax, -1);
+            i3 += 1;
+        }
+        b = 0;
+        while (b < ns) {
+            int e3 = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
+            int p3 = Port.cellsAt(state, b);
+            if ((e3 >= 0) && (p3 >= 0)) {
+                int slot = Port.cellsAt(cur, p3);
+                Port.cellsSet(ax, at + slot, b);
+                Port.cellsSet(cur, p3, slot + 1);
+            }
+            b += 1;
+        }
+        return ne;
+    }
+    public static int mgAssigned(Port.Cells boxes, Port.Cells nodes, Port.Cells state, int pages, int el, Port.Cells ax, Port.Cells out) {
+        // Where an assignment element `el` makes stands: `out` gets the page
+        // of the first box, in box order, of a node at or after it in
+        // document order -- the page it is on, or would have been on with no
+        // box of its own -- and whether it LEADS that page: no box before it
+        // there but its ancestors'. css-gcpm-3 1.1.1 assigns `at the point
+        // when the content box of the element is first created (or would
+        // have been created if the element's display value is none)`.
+        // `ax` is `mg-assign-index`'s, built here when empty (D1618).
+        Port.cellsDrop(out, 0);
+        if (Port.cellsLen(ax) == 0) {
+            mgAssignIndex(boxes, state, ax);
+        }
+        int ne = Port.cellsAt(ax, 0);
+        int off = 2 + ne;
+        int np = Port.cellsAt(ax, 1 + ne);
+        int page = -1;
+        int leads = 1;
+        if (el < ne) {
+            int fb = Port.cellsAt(ax, 1 + el);
+            if (fb >= 0) {
+                page = Port.cellsAt(state, fb);
+            }
+        }
+        if (page < 0) {
+            page = pages - 1;
+        }
+        // THE BOXES OF THAT PAGE ONLY: a box before `el` there that is
+        // not its ancestor means it does not lead. A page with no placed
+        // box has none; `pages` 0 leaves page -1, which the old walk
+        // matched against unplaced boxes, so it walks them as it did.
+        if ((page >= 0) && (page < np)) {
+            int at = (off + np) + 1;
+            int i = Port.cellsAt(ax, off + page);
+            int to = Port.cellsAt(ax, (off + page) + 1);
+            while (i < to) {
+                int e2 = Boxtree.bxAt(boxes, Port.cellsAt(ax, at + i), Boxtree.bfEl());
+                if (e2 < el) {
+                    if (mgAncestorOf(nodes, e2, el) == 0) {
+                        leads = 0;
+                        i = to;
+                    }
+                }
+                i += 1;
+            }
+        }
+        if (page < 0) {
+            int nb = Boxtree.bxCount(boxes);
+            int b = 0;
+            while (b < nb) {
+                int e2 = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
+                if (e2 >= 0) {
+                    if (e2 < el) {
+                        if (b < Port.cellsLen(state)) {
+                            if (Port.cellsAt(state, b) == page) {
+                                if (mgAncestorOf(nodes, e2, el) == 0) {
+                                    leads = 0;
+                                }
+                            }
+                        }
+                    }
+                }
+                b += 1;
+            }
+        }
+        Port.cellsPush(out, page);
+        Port.cellsPush(out, leads);
+        return page;
+    }
+    public static int mgCandidates(Port.Cells nodes, Port.Cells sp, int sets, Port.Cells out) {
+        // The nodes an assignment table walks, in document order (D1618):
+        // every node with no `lo-sparse` index; with one, its running
+        // elements (`sets` 0) or its `string-set` elements (1), and any
+        // node made after it. The tables test each as before, so the list
+        // only skips nodes that would fail.
+        Port.cellsDrop(out, 0);
+        int n = Dom.nodeCount(nodes);
+        int from = 0;
+        if (Port.cellsLen(sp) > 0) {
+            int at = Layoutfill.loSparseRunning(sp);
+            int i = 0;
+            if (sets == 1) {
+                at = Layoutfill.loSparseSets(sp);
+            }
+            while (i < Port.cellsAt(sp, at)) {
+                Port.cellsPush(out, Port.cellsAt(sp, (at + 1) + i));
+                i += 1;
+            }
+            from = Layoutfill.loSparseNodes(sp);
+        }
+        while (from < n) {
+            Port.cellsPush(out, from);
+            from += 1;
+        }
+        return Port.cellsLen(out);
+    }
+    public static int mgRunningTable(Port.Cells boxes, Port.Cells nodes, byte[] t, Port.Cells rows, Port.Cells state, int pages, Port.Cells sp, Port.Cells run, Port.Cells rnames) {
+        // Every running element of the document, as `run` rows (above):
+        // the nodes `lo-sparse`'s `sp` lists, or every node with none.
         // Answers how many.
         Port.cellsDrop(run, 0);
         Port.cellsDrop(rnames, 0);
-        int n = Dom.nodeCount(nodes);
+        Port.Cells cand = Port.newCells();
+        int n = mgCandidates(nodes, sp, 0, cand);
+        int ci = 0;
         Port.Bytes v = Port.newBytes();
         Port.Cells toks = Port.newCells();
         Port.Cells pl = Port.newCells();
-        int el = 0;
-        while (el < n) {
+        Port.Cells ax = Port.newCells();
+        while (ci < n) {
+            int el = Port.cellsAt(cand, ci);
             if (Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement()) {
                 if (Layoutfill.loRunning(t, rows, el) == 1) {
                     int i = Usedtext.utAt(rows, el, Usedtext.usPosition());
@@ -912,7 +1127,11 @@ final class Margin {
                             }
                         }
                     }
-                    mgAssigned(boxes, nodes, state, pages, el, pl);
+                    if (n <= mgFew()) {
+                        mgAssignedScan(boxes, nodes, state, pages, el, pl);
+                    } else {
+                        mgAssigned(boxes, nodes, state, pages, el, ax, pl);
+                    }
                     page = Port.cellsAt(pl, 0);
                     leads = Port.cellsAt(pl, 1);
                     Port.cellsPush(run, el);
@@ -922,11 +1141,117 @@ final class Margin {
                     Port.cellsPush(run, Port.cellsLen(rnames) - nat);
                 }
             }
-            el += 1;
+            ci += 1;
         }
         return Port.cellsLen(run) / mgRunStride();
     }
-    public static int mgElementOf(byte[] b, Port.Cells toks, int t, int page, Port.Cells run, Port.Cells rnames) {
+    public static int mgNameGroups(Port.Cells rows, int stride, Port.Cells names, int byrow, Port.Cells gx) {
+        // D1618: an assignment table (`run` or `str`, `stride` cells a
+        // row, its name's code points at fields 3 and 4 in `names`) grouped
+        // by name, once a margin pass, for `mg-element-of-in` and
+        // `mg-string-of-in`: they filtered every row by name for every
+        // margin box of every page. `gx`: the group count, five cells a
+        // group (its name's start and length, its row count, whether its
+        // pages never fall (`rn-sorted`), where its table starts), then each
+        // group's `nome.running` table in row order: page, leads, and the
+        // row's element (`byrow` 0) or its index (1), as the filters made.
+        Port.cellsDrop(gx, 0);
+        int nr = Port.cellsLen(rows) / stride;
+        Port.Cells first = Port.newCells();
+        Port.Cells rowg = Port.newCells();
+        int r = 0;
+        while (r < nr) {
+            int at = Port.cellsAt(rows, (r * stride) + 3);
+            int nlen = Port.cellsAt(rows, (r * stride) + 4);
+            int g = 0;
+            int found = -1;
+            while (g < Port.cellsLen(first)) {
+                int fr = Port.cellsAt(first, g);
+                int fat = Port.cellsAt(rows, (fr * stride) + 3);
+                int flen = Port.cellsAt(rows, (fr * stride) + 4);
+                if (flen == nlen) {
+                    int q = 0;
+                    int same = 1;
+                    while (q < nlen) {
+                        if (Port.cellsAt(names, fat + q) != Port.cellsAt(names, at + q)) {
+                            same = 0;
+                            q = nlen;
+                        }
+                        q += 1;
+                    }
+                    if (same == 1) {
+                        found = g;
+                        g = Port.cellsLen(first);
+                    }
+                }
+                g += 1;
+            }
+            if (found < 0) {
+                found = Port.cellsLen(first);
+                Port.cellsPush(first, r);
+            }
+            Port.cellsPush(rowg, found);
+            r += 1;
+        }
+        int ng = Port.cellsLen(first);
+        int g2 = 0;
+        Port.cellsPush(gx, ng);
+        while (g2 < ng) {
+            int fr2 = Port.cellsAt(first, g2);
+            Port.cellsPush(gx, Port.cellsAt(rows, (fr2 * stride) + 3));
+            Port.cellsPush(gx, Port.cellsAt(rows, (fr2 * stride) + 4));
+            Port.cellsPush(gx, 0);
+            Port.cellsPush(gx, 0);
+            Port.cellsPush(gx, 0);
+            g2 += 1;
+        }
+        g2 = 0;
+        while (g2 < ng) {
+            int head = 1 + (g2 * 5);
+            int tab = Port.cellsLen(gx);
+            int r2 = 0;
+            int count = 0;
+            while (r2 < nr) {
+                if (Port.cellsAt(rowg, r2) == g2) {
+                    int base = r2 * stride;
+                    Port.cellsPush(gx, Port.cellsAt(rows, base + 1));
+                    Port.cellsPush(gx, Port.cellsAt(rows, base + 2));
+                    if (byrow == 1) {
+                        Port.cellsPush(gx, r2);
+                    } else {
+                        Port.cellsPush(gx, Port.cellsAt(rows, base));
+                    }
+                    count += 1;
+                }
+                r2 += 1;
+            }
+            Port.cellsSet(gx, head + 2, count);
+            Port.cellsSet(gx, head + 4, tab);
+            int sorted = Running.rnSorted(gx, tab, count);
+            Port.cellsSet(gx, head + 3, sorted);
+            g2 += 1;
+        }
+        return Port.cellsAt(gx, 0);
+    }
+    public static int mgGroupPick(byte[] b, Port.Cells toks, int a, Port.Cells names, Port.Cells gx, int page, int which) {
+        // `rn-of`'s pick among the rows named by ident token `a`, through
+        // `mg-name-groups`' `gx`: `rn-none` for a name no row has, -2 for a
+        // group whose pages fall, which the caller filters as before.
+        int ng = Port.cellsAt(gx, 0);
+        int g = 0;
+        while (g < ng) {
+            int head = 1 + (g * 5);
+            if (mgNameIs(b, toks, a, names, Port.cellsAt(gx, head), Port.cellsAt(gx, head + 1)) == 1) {
+                if (Port.cellsAt(gx, head + 3) == 0) {
+                    return -2;
+                }
+                return Running.rnOfSorted(gx, Port.cellsAt(gx, head + 4), Port.cellsAt(gx, head + 2), page, which);
+            }
+            g += 1;
+        }
+        return Running.rnNone();
+    }
+    public static int mgElementOfIn(byte[] b, Port.Cells toks, int t, int page, Port.Cells run, Port.Cells rnames, Port.Cells rx) {
         // `element(<name>, <keyword>?)` at function token `t`, for
         // `page`: the running element's node, or `rn-none`.
         int n = Port.cellsLen(toks);
@@ -956,6 +1281,13 @@ final class Margin {
                 }
             }
         }
+        // `rx` is `mg-name-groups` over `run`, or empty (D1618).
+        if (Port.cellsLen(rx) > 0) {
+            int got = mgGroupPick(b, toks, a, rnames, rx, page, which);
+            if (got != -2) {
+                return got;
+            }
+        }
         int nr = Port.cellsLen(run) / mgRunStride();
         int r = 0;
         while (r < nr) {
@@ -968,6 +1300,11 @@ final class Margin {
             r += 1;
         }
         return Running.rnOf(table, page, which);
+    }
+    public static int mgElementOf(byte[] b, Port.Cells toks, int t, int page, Port.Cells run, Port.Cells rnames) {
+        // `element(<name>, <keyword>?)` at function token `t`, for
+        // `page`: the running element's node, or `rn-none`.
+        return mgElementOfIn(b, toks, t, page, run, rnames, Port.newCells());
     }
     public static int mgStrStride() {
         return 7;
@@ -1123,19 +1460,23 @@ final class Margin {
         }
         return Port.cellsLen(out) - start;
     }
-    public static int mgStringTable(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells gcx, byte[] t, Port.Cells rows, Port.Cells state, int pages, Port.Cells str, Port.Cells snames, Port.Cells svals) {
+    public static int mgStringTable(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells gcx, byte[] t, Port.Cells rows, Port.Cells state, int pages, Port.Cells sp, Port.Cells str, Port.Cells snames, Port.Cells svals) {
         // Every named-string assignment of the document, as `str` rows
-        // (above); a `string-set` of several pairs is several rows. Answers
-        // how many.
+        // (above); a `string-set` of several pairs is several rows: the
+        // elements `lo-sparse`'s `sp` lists, or every node with none.
+        // Answers how many.
         Port.cellsDrop(str, 0);
         Port.cellsDrop(snames, 0);
         Port.cellsDrop(svals, 0);
-        int n = Dom.nodeCount(nodes);
+        Port.Cells cand = Port.newCells();
+        int n = mgCandidates(nodes, sp, 1, cand);
+        int ci = 0;
         Port.Bytes v = Port.newBytes();
         Port.Cells toks = Port.newCells();
         Port.Cells pl = Port.newCells();
-        int el = 0;
-        while (el < n) {
+        Port.Cells ax = Port.newCells();
+        while (ci < n) {
+            int el = Port.cellsAt(cand, ci);
             if (Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement()) {
                 int i = Usedtext.utAt(rows, el, Usedtext.usStringSet());
                 if (i >= 0) {
@@ -1155,7 +1496,11 @@ final class Margin {
                             Port.cellsDrop(toks, 0);
                             Csstokens.cssTokenize(toks, vb);
                             nt = Port.cellsLen(toks);
-                            mgAssigned(boxes, nodes, state, pages, el, pl);
+                            if (n <= mgFew()) {
+                                mgAssignedScan(boxes, nodes, state, pages, el, pl);
+                            } else {
+                                mgAssigned(boxes, nodes, state, pages, el, ax, pl);
+                            }
                             j = mgSkip(toks, 0, nt);
                             while (j < nt) {
                                 int nat = Port.cellsLen(snames);
@@ -1196,11 +1541,23 @@ final class Margin {
                     }
                 }
             }
-            el += 1;
+            ci += 1;
         }
         return Port.cellsLen(str) / mgStrStride();
     }
-    public static int mgStringOf(byte[] b, Port.Cells toks, int t, int page, Port.Cells str, Port.Cells snames, Port.Cells svals, Port.Cells out) {
+    public static int mgStringRow(Port.Cells str, Port.Cells svals, int pick, Port.Cells out) {
+        // Assignment `pick`'s value appended to `out`. Answers how many
+        // code points.
+        int at = Port.cellsAt(str, (pick * mgStrStride()) + 5);
+        int cnt = Port.cellsAt(str, (pick * mgStrStride()) + 6);
+        int q = 0;
+        while (q < cnt) {
+            Port.cellsPush(out, Port.cellsAt(svals, at + q));
+            q += 1;
+        }
+        return cnt;
+    }
+    public static int mgStringOfIn(byte[] b, Port.Cells toks, int t, int page, Port.Cells str, Port.Cells snames, Port.Cells svals, Port.Cells sx, Port.Cells out) {
         // `string(<name>, <keyword>)` at function token `t`, for `page`:
         // the value `rn-of` picks among that name's assignments appended to
         // `out` -- nothing for none (1.1.2: `the entry value may be empty`).
@@ -1232,6 +1589,18 @@ final class Margin {
                 }
             }
         }
+        // `sx` is `mg-name-groups` over `str`, or empty (D1618): its
+        // pick is the row the filter's table would give.
+        int got = -2;
+        if (Port.cellsLen(sx) > 0) {
+            got = mgGroupPick(b, toks, a, snames, sx, page, which);
+        }
+        if (got != -2) {
+            if (got < 0) {
+                return 0;
+            }
+            return mgStringRow(str, svals, got, out);
+        }
         int nr = Port.cellsLen(str) / mgStrStride();
         int r = 0;
         while (r < nr) {
@@ -1247,14 +1616,12 @@ final class Margin {
         if (pick < 0) {
             return 0;
         }
-        int at = Port.cellsAt(str, (pick * mgStrStride()) + 5);
-        int cnt = Port.cellsAt(str, (pick * mgStrStride()) + 6);
-        int q = 0;
-        while (q < cnt) {
-            Port.cellsPush(out, Port.cellsAt(svals, at + q));
-            q += 1;
-        }
-        return cnt;
+        return mgStringRow(str, svals, pick, out);
+    }
+    public static int mgStringOf(byte[] b, Port.Cells toks, int t, int page, Port.Cells str, Port.Cells snames, Port.Cells svals, Port.Cells out) {
+        // `string(<name>, <keyword>)` at function token `t`, for `page`:
+        // `mg-string-of-in` with no group index.
+        return mgStringOfIn(b, toks, t, page, str, snames, svals, Port.newCells(), out);
     }
     public static int mgCounterText(byte[] b, Port.Cells toks, int t, int detail, int page, int total, Port.Cells pgc, Port.Cells out, Port.Cells gcx) {
         // A `counter()` or `counters()` item's text onto `out`: the page
@@ -1322,7 +1689,7 @@ final class Margin {
         }
         return Port.cellsLen(piece);
     }
-    public static int mgContentRegistry(Port.Bytes v, int page, int total, Port.Cells pgc, Port.Cells run, Port.Cells rnames, Port.Cells str, Port.Cells snames, Port.Cells svals, Port.Cells elems, Port.Cells out, Port.Cells gcx) {
+    public static int mgContentIndexed(Port.Bytes v, int page, int total, Port.Cells pgc, Port.Cells run, Port.Cells rnames, Port.Cells str, Port.Cells snames, Port.Cells svals, Port.Cells elems, Port.Cells out, Port.Cells gcx, Port.Cells rx, Port.Cells sx) {
         // A margin box's `content` text resolved for one page into code
         // points in `out`: the strings and the page counters, in order.
         // Answers 1 when the box is GENERATED -- a value other than `none`
@@ -1356,14 +1723,14 @@ final class Margin {
                 mgCounterText(b, toks, t, Contentlist.clDetail(items, i), page, total, pgc, out, gcx);
             }
             if (kind == Contentlist.ciStringFn()) {
-                mgStringOf(b, toks, t, page, str, snames, svals, out);
+                mgStringOfIn(b, toks, t, page, str, snames, svals, sx, out);
             }
             // AN UNKNOWN FUNCTION IS AN IMAGE to `cl-read`, and
             // `element()` is one of those (D730).
             if (kind == Contentlist.ciImage()) {
                 if (Port.cellsAt(toks, t) == Csstokens.ctFunction()) {
                     if (mgTokenIsCi(b, toks, t, 14, 1) == 1) {
-                        int r = mgElementOf(b, toks, t, page, run, rnames);
+                        int r = mgElementOfIn(b, toks, t, page, run, rnames, rx);
                         if (r >= 0) {
                             Port.cellsPush(elems, r);
                         }
@@ -1373,6 +1740,10 @@ final class Margin {
             i += 1;
         }
         return 1;
+    }
+    public static int mgContentRegistry(Port.Bytes v, int page, int total, Port.Cells pgc, Port.Cells run, Port.Cells rnames, Port.Cells str, Port.Cells snames, Port.Cells svals, Port.Cells elems, Port.Cells out, Port.Cells gcx) {
+        // `mg-content-indexed` with no group indexes.
+        return mgContentIndexed(v, page, total, pgc, run, rnames, str, snames, svals, elems, out, gcx, Port.newCells(), Port.newCells());
     }
     public static int mgContent(Port.Bytes v, int page, int total, Port.Cells pgc, Port.Cells run, Port.Cells rnames, Port.Cells str, Port.Cells snames, Port.Cells svals, Port.Cells elems, Port.Cells out) {
         return mgContentRegistry(v, page, total, pgc, run, rnames, str, snames, svals, elems, out, Port.newCells());
@@ -1912,16 +2283,29 @@ final class Margin {
     }
     public static int mgFind(Port.Cells inst, int page, int which) {
         // The row of box `which` on `page`, or -1 where it is not
-        // generated. The rows are in page order, sixteen at most a page.
+        // generated. The rows are in page order, sixteen at most a page
+        // (`mg-pass` pushes them page by page), so the page's first row is
+        // a binary search and its rows follow it (D1618: a walk from the
+        // first row was every page's rows for every page, quadratic).
         int n = Port.cellsLen(inst) / mgInstStride();
-        int i = 0;
-        while (i < n) {
-            if (miAt(inst, i, miPage()) == page) {
-                if (miAt(inst, i, miWhich()) == which) {
-                    return i;
-                }
+        int lo = 0;
+        int hi = n;
+        while (lo < hi) {
+            int mid = (lo + hi) / 2;
+            if (miAt(inst, mid, miPage()) < page) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
             }
-            i += 1;
+        }
+        while (lo < n) {
+            if (miAt(inst, lo, miPage()) != page) {
+                return -1;
+            }
+            if (miAt(inst, lo, miWhich()) == which) {
+                return lo;
+            }
+            lo += 1;
         }
         return -1;
     }
@@ -3037,14 +3421,15 @@ final class Margin {
         }
         return Port.cellsLen(out) / Pagectx.pcxPageBgiStride();
     }
-    public static int mgPass(Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells geo, Port.Cells mboxes, Port.Cells mkids, Port.Cells dboxes, Port.Cells dkids, Port.Cells dnodes, Port.Cells attrs, Port.Cells dtext, Port.Cells dpgen, Port.Cells dpimg, Port.Cells dimgs, Port.Cells gcx, Port.Cells state, Port.Cells dsizes, Port.Cells dlens, byte[] t, Port.Cells rows, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells uni, Port.Cells mtape, int rel, int pages, int mode, int dir, int prog, int root, int vw, int vh, Port.Cells cimg, Port.Cells mkeys) {
+    public static int mgPass(Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells geo, Port.Cells mboxes, Port.Cells mkids, Port.Cells dboxes, Port.Cells dkids, Port.Cells dnodes, Port.Cells attrs, Port.Cells dtext, Port.Cells dpgen, Port.Cells dpimg, Port.Cells dimgs, Port.Cells gcx, Port.Cells state, Port.Cells dsizes, Port.Cells dlens, byte[] t, Port.Cells rows, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells uni, Port.Cells mtape, int rel, int pages, int mode, int dir, int prog, int root, int vw, int vh, Port.Cells cimg, Port.Cells mkeys, Port.Cells sp) {
         // Every page's margin boxes, laid out and painted into `mtape`; the
         // ToUnicode pairs their glyphs need are appended to `uni`. `rel` is
         // the root element (the main document's), `rows` and `t` its
         // computed-text table, `root` the root font size. `mboxes` and
         // `mkids` are scratch. The document's boxes, DOM, text, winning
         // state and resolved lengths are for its running elements (D1111).
-        // Answers how many margin boxes it drew.
+        // Answers how many margin boxes it drew. `sp` is the run's
+        // `lo-sparse` index, or empty (D1618).
         Port.cellsDrop(mtape, 0);
         if (mgFrameHasAny(cpg, geo) == 0) {
             return 0;
@@ -3068,6 +3453,8 @@ final class Margin {
         Port.Cells cps = Port.newCells();
         Port.Cells run = Port.newCells();
         Port.Cells rnames = Port.newCells();
+        Port.Cells rx = Port.newCells();
+        Port.Cells sx = Port.newCells();
         Port.Cells elems = Port.newCells();
         Port.Cells pairs = Port.newCells();
         Port.Cells str = Port.newCells();
@@ -3083,8 +3470,10 @@ final class Margin {
         Port.cellsDrop(mkeys, 0);
         Generated.gnPictureList(dboxes, dnodes, t, rows, dimgs, dpgen, pictures);
         mgPageCountersFrames(cpg, cdt, cdx, cdb, geo, pages, prog, pgc);
-        mgRunningTable(dboxes, dnodes, t, rows, state, pages, run, rnames);
-        mgStringTable(dboxes, dkids, dnodes, attrs, dtext, gcx, t, rows, state, pages, str, snames, svals);
+        mgRunningTable(dboxes, dnodes, t, rows, state, pages, sp, run, rnames);
+        mgStringTable(dboxes, dkids, dnodes, attrs, dtext, gcx, t, rows, state, pages, sp, str, snames, svals);
+        mgNameGroups(run, mgRunStride(), rnames, 0, rx);
+        mgNameGroups(str, mgStrStride(), snames, 1, sx);
         // THE TEXT ARENA STARTS AS THE DOCUMENT'S, so a clone's characters
         // and its attributes' keep their offsets.
         int tx = 0;
@@ -3107,7 +3496,7 @@ final class Margin {
             while (which < 16) {
                 mgFrameCands(cpg, geo, p, Cascadeloop.cwMarginCode(k, which), bcand);
                 if (mgText(bcand, Props.propContent(), cdt, cdx, cdb, v) == 1) {
-                    if (mgContentRegistry(v, p, pages, pgc, run, rnames, str, snames, svals, elems, cps, gcx) == 1) {
+                    if (mgContentIndexed(v, p, pages, pgc, run, rnames, str, snames, svals, elems, cps, gcx, rx, sx) == 1) {
                         int el = Dom.newElement(nodes, 0, 0, -1, 0);
                         int bw = Cascade.ccWinner(bcand, Props.propBackgroundImage());
                         Dom.appendChild(nodes, 0, el);

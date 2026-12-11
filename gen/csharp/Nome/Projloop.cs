@@ -1446,6 +1446,7 @@ internal static class Projloop {
         Port.Cells tlmemo = Port.NewCells();
         Port.Cells tpd = Port.NewCells();
         Port.Cells twc = Port.NewCells();
+        Port.Cells tsparse = Port.NewCells();
         Port.Cells tkept = Port.NewCells();
         Port.Cells tlmpost = Port.NewCells();
         Port.Cells tlbpost = Port.NewCells();
@@ -1591,7 +1592,10 @@ internal static class Projloop {
             int orthow = 0;
             int pass = 0;
             // THE OUT-OF-FLOW ROWS EARLY TOO (D1240), for `pj-abs-widths`.
-            Layoutfill.LoPositionedRows(boxes, t, rows, lens, wmd, pfixed, pabs, pposn, prel, Port.NewCells());
+            if (Port.CellsLen(tsparse) == 0) {
+                Layoutfill.LoSparse(nodes, t, rows, tsparse);
+            }
+            Layoutfill.LoPositionedRowsIn(boxes, t, rows, lens, wmd, tsparse, pfixed, pabs, pposn, prel, Port.NewCells());
             Transformlayout.TlPosition(boxes, kids, nodes, t, rows, pfixed, pabs, pposn, prel);
             Transformlayout.TlInlineCb(boxes, kids, nodes, t, rows, pfixed, pabs, pposn, prel);
             Svgforeignbox.FoPosition(boxes, kids, nodes, pabs, pposn);
@@ -1907,7 +1911,10 @@ internal static class Projloop {
         Port.Cells posn = Port.NewCells();
         Port.Cells rel = Port.NewCells();
         Port.Cells relpct = Port.NewCells();
-        Layoutfill.LoPositionedRows(boxes, t, rows, lens, wmd, @fixed, abs, posn, rel, relpct);
+        if (Port.CellsLen(tsparse) == 0) {
+            Layoutfill.LoSparse(nodes, t, rows, tsparse);
+        }
+        Layoutfill.LoPositionedRowsIn(boxes, t, rows, lens, wmd, tsparse, @fixed, abs, posn, rel, relpct);
         Transformlayout.TlPosition(boxes, kids, nodes, t, rows, @fixed, abs, posn, rel);
         Transformlayout.TlInlineCb(boxes, kids, nodes, t, rows, @fixed, abs, posn, rel);
         Svgforeignbox.FoPosition(boxes, kids, nodes, abs, posn);
@@ -1991,7 +1998,7 @@ internal static class Projloop {
         Port.Cells psheet = Port.NewCells();
         Port.Cells mkeys = Port.NewCells();
         Footpayload.FpdFrameView(geo, pframes, pview);
-        Margin.MgPass(cpg, cdt, cdx, cdb, pview, Port.NewCells(), Port.NewCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, @out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, relem, Port.CellsLen(pagefrags), mode, dir, Round.RdProjectionProgression(brk, broot, mode, dir), root, vw, vh, cimg, mkeys);
+        Margin.MgPass(cpg, cdt, cdx, cdb, pview, Port.NewCells(), Port.NewCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, @out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, relem, Port.CellsLen(pagefrags), mode, dir, Round.RdProjectionProgression(brk, broot, mode, dir), root, vw, vh, cimg, mkeys, tsparse);
         Port.CellsDrop(geo, 3 * Pagectx.PcxGeoStride());
         // P6.6: EACH PAGE'S `marks` AND `bleed` (css-page-3 7.2, 7.3),
         // first, because the page background's painting area IS the

@@ -377,17 +377,20 @@ func RdDeepest(boxes *port.Cells, kids *port.Cells, tokens *port.Cells, root int
 	var at int32 = root
 	var going int32 = 1
 	for going == 1 {
-		var many int32 = boxtree.BxAt(boxes, at, boxtree.BfCount())
-		var k int32 = 0
+		var k int32 = boxtree.BxAt(boxes, at, boxtree.BfCount()) - 1
 		var next int32 = -1
-		for k < many {
+		// FROM THE END, stopping at the first that spans, which is
+		// the last (D1618): a walk over every child read a flat
+		// document's whole `body` at every break.
+		for k >= 0 {
 			var kid int32 = boxtree.BxKid(boxes, kids, at, k)
 			if kid >= 0 {
 				if RdSpans(tokens, kid) == 1 {
 					next = kid
+					k = 0
 				}
 			}
-			k += 1
+			k -= 1
 		}
 		if next < 0 {
 			going = 0

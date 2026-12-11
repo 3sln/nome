@@ -203,6 +203,64 @@
     (return (rn-first-on table page)))
   (return (rn-entry table page)))
 
+;; ------------------------------------------------- a table in page order
+;;
+;; D1618: the margin pass asked `rn-of` for every page, and each walked every
+;; assignment of the name -- a running head set on every page cost pages x
+;; assignments. When the rows' pages never fall (document order is page
+;; order, which is the common case), every answer above is a row next to
+;; where page `p` starts or ends, so two binary searches give them. `tab` is
+;; any arena, the table its `n` rows from cell `from`.
+
+(defn ^I32 rn-upper [^Cells tab ^I32 from ^I32 n ^I32 x]
+  (comment "The first row whose page is past `x`, or `n`.")
+  (let [^:mut ^I32 lo 0 ^:mut ^I32 hi n]
+    (while (< lo hi)
+      (let [^I32 mid (quot (+ lo hi) 2)]
+        (if (<= (cells-at tab (+ from (* mid (rn-stride)))) x)
+          (set lo (+ mid 1))
+          (set hi mid))))
+    (return lo)))
+
+(defn ^:pub ^I32 rn-sorted [^Cells tab ^I32 from ^I32 n]
+  (comment "1 when the table's pages never fall, so `rn-of-sorted` may read it.")
+  (let [^:mut ^I32 i 1]
+    (while (< i n)
+      (do (if (< (cells-at tab (+ from (* i (rn-stride))))
+                 (cells-at tab (+ from (* (- i 1) (rn-stride)))))
+            (return 0))
+          (set i (+ i 1))))
+    (return 1)))
+
+(defn ^:pub ^I32 rn-of-sorted [^Cells tab ^I32 from ^I32 n ^I32 page ^I32 which]
+  (comment "`rn-of` over a table `rn-sorted` accepts, the same answer: the")
+  (comment "rows before page `p` are those before `rn-upper p-1` (`lo`), those")
+  (comment "on it run to `rn-upper p` (`hi`). The exit value is the last row")
+  (comment "up to `hi`, the entry the last before `lo`; the page's first")
+  (comment "assignment, and whether it leads, are row `lo`'s.")
+  (let [^I32 lo (rn-upper tab from n (- page 1))
+        ^I32 hi (rn-upper tab from n page)
+        ^:mut ^I32 entry (rn-none)
+        ^:mut ^I32 exit (rn-none)]
+    (if (> lo 0)
+      (set entry (cells-at tab (+ (+ from (* (- lo 1) (rn-stride))) 2))))
+    (if (> hi 0)
+      (set exit (cells-at tab (+ (+ from (* (- hi 1) (rn-stride))) 2))))
+    (if (== which (rn-last))
+      (return exit))
+    (if (== which (rn-first-except))
+      (do (if (< lo hi)
+            (return (rn-none)))
+          (return entry)))
+    (if (== which (rn-start))
+      (do (if (< lo hi)
+            (if (== (cells-at tab (+ (+ from (* lo (rn-stride))) 1)) 1)
+              (return (cells-at tab (+ (+ from (* lo (rn-stride))) 2)))))
+          (return entry)))
+    (if (< lo hi)
+      (return (cells-at tab (+ (+ from (* lo (rn-stride))) 2))))
+    (return entry)))
+
 ;; ------------------------------------------------------------- the probe
 
 (defn ^:pub ^I32 probe [^:mut ^Cells table]

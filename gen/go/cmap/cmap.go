@@ -130,13 +130,19 @@ func glyphInFormat12(b []byte, sub int32, cp int32) int32 {
 	return 0
 }
 
-func GlyphFor(b []byte, cp int32) int32 {
-	// The whole path: directory, subtable, lookup.
+func CmapSubtable(b []byte) int32 {
+	// The directory and subtable steps of `glyph-for`: the Unicode
+	// subtable's offset, or -1 for a font with no `cmap` or none.
 	var cmap int32 = TableOffset(b, 1668112752)
 	if cmap < 0 {
-		return 0
+		return -1
 	}
-	var sub int32 = UnicodeSubtable(b, cmap)
+	return UnicodeSubtable(b, cmap)
+}
+
+func GlyphIn(b []byte, sub int32, cp int32) int32 {
+	// The lookup step, through `cmap-subtable`'s answer (D1619: a
+	// shaper finds the subtable once a face, not once a character).
 	if sub < 0 {
 		return 0
 	}
@@ -147,6 +153,11 @@ func GlyphFor(b []byte, cp int32) int32 {
 		return 0
 	}
 	return GlyphInFormat4(b, sub, cp)
+}
+
+func GlyphFor(b []byte, cp int32) int32 {
+	// The whole path: directory, subtable, lookup.
+	return GlyphIn(b, CmapSubtable(b), cp)
 }
 
 func TableOf(b []byte, tag int32) int32 {

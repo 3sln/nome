@@ -200,6 +200,75 @@ func RnOf(table *port.Cells, page int32, which int32) int32 {
 	return RnEntry(table, page)
 }
 
+func rnUpper(tab *port.Cells, from int32, n int32, x int32) int32 {
+	tabV := tab.V
+	// The first row whose page is past `x`, or `n`.
+	var lo int32 = 0
+	var hi int32 = n
+	for lo < hi {
+		var mid int32 = (lo + hi) / 2
+		if tabV[from+(mid*RnStride())] <= x {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	return lo
+}
+
+func RnSorted(tab *port.Cells, from int32, n int32) int32 {
+	tabV := tab.V
+	// 1 when the table's pages never fall, so `rn-of-sorted` may read it.
+	var i int32 = 1
+	for i < n {
+		if tabV[from+(i*RnStride())] < tabV[from+((i-1)*RnStride())] {
+			return 0
+		}
+		i += 1
+	}
+	return 1
+}
+
+func RnOfSorted(tab *port.Cells, from int32, n int32, page int32, which int32) int32 {
+	tabV := tab.V
+	// `rn-of` over a table `rn-sorted` accepts, the same answer: the
+	// rows before page `p` are those before `rn-upper p-1` (`lo`), those
+	// on it run to `rn-upper p` (`hi`). The exit value is the last row
+	// up to `hi`, the entry the last before `lo`; the page's first
+	// assignment, and whether it leads, are row `lo`'s.
+	var lo int32 = rnUpper(tab, from, n, page-1)
+	var hi int32 = rnUpper(tab, from, n, page)
+	var entry int32 = RnNone()
+	var exit int32 = RnNone()
+	if lo > 0 {
+		entry = tabV[(from+((lo-1)*RnStride()))+2]
+	}
+	if hi > 0 {
+		exit = tabV[(from+((hi-1)*RnStride()))+2]
+	}
+	if which == RnLast() {
+		return exit
+	}
+	if which == RnFirstExcept() {
+		if lo < hi {
+			return RnNone()
+		}
+		return entry
+	}
+	if which == RnStart() {
+		if lo < hi {
+			if tabV[(from+(lo*RnStride()))+1] == 1 {
+				return tabV[(from+(lo*RnStride()))+2]
+			}
+		}
+		return entry
+	}
+	if lo < hi {
+		return tabV[(from+(lo*RnStride()))+2]
+	}
+	return entry
+}
+
 func Probe(table *port.Cells) int32 {
 	// Through the identity gate: three pages of assignments and all
 	// four keywords on each, including a page with none and a page

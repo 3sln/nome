@@ -118,15 +118,24 @@
             (return (+ (u32 b (+ row 8)) (- cp first)))))))
     (return 0)))
 
+(defn ^:pub ^I32 cmap-subtable [^Blob b]
+  (comment "The directory and subtable steps of `glyph-for`: the Unicode")
+  (comment "subtable's offset, or -1 for a font with no `cmap` or none.")
+  (let [^I32 cmap (table-offset b 1668112752)]
+    (if (< cmap 0) (return -1))
+    (return (unicode-subtable b cmap))))
+
+(defn ^:pub ^I32 glyph-in [^Blob b ^I32 sub ^I32 cp]
+  (comment "The lookup step, through `cmap-subtable`'s answer (D1619: a")
+  (comment "shaper finds the subtable once a face, not once a character).")
+  (if (< sub 0) (return 0))
+  (if (== (fb-u16 b sub) 12) (return (glyph-in-format12 b sub cp)))
+  (if (!= (fb-u16 b sub) 4) (return 0))
+  (return (glyph-in-format4 b sub cp)))
+
 (defn ^:pub ^I32 glyph-for [^Blob b ^I32 cp]
   (comment "The whole path: directory, subtable, lookup.")
-  (let [^I32 cmap (table-offset b 1668112752)]
-    (if (< cmap 0) (return 0))
-    (let [^I32 sub (unicode-subtable b cmap)]
-      (if (< sub 0) (return 0))
-      (if (== (fb-u16 b sub) 12) (return (glyph-in-format12 b sub cp)))
-      (if (!= (fb-u16 b sub) 4) (return 0))
-      (return (glyph-in-format4 b sub cp)))))
+  (return (glyph-in b (cmap-subtable b) cp)))
 
 (defn ^:pub ^I32 table-of [^Blob b ^I32 tag]
   (comment "Public, so the GSUB spike finds its table the same way.")

@@ -1584,6 +1584,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	var tlmemo *port.Cells = port.NewCells()
 	var tpd *port.Cells = port.NewCells()
 	var twc *port.Cells = port.NewCells()
+	var tsparse *port.Cells = port.NewCells()
 	var tkept *port.Cells = port.NewCells()
 	var tlmpost *port.Cells = port.NewCells()
 	var tlbpost *port.Cells = port.NewCells()
@@ -1729,7 +1730,10 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		var orthow int32 = 0
 		var pass int32 = 0
 		// THE OUT-OF-FLOW ROWS EARLY TOO (D1240), for `pj-abs-widths`.
-		layoutfill.LoPositionedRows(boxes, t, rows, lens, wmd, pfixed, pabs, pposn, prel, port.NewCells())
+		if port.CellsLen(tsparse) == 0 {
+			layoutfill.LoSparse(nodes, t, rows, tsparse)
+		}
+		layoutfill.LoPositionedRowsIn(boxes, t, rows, lens, wmd, tsparse, pfixed, pabs, pposn, prel, port.NewCells())
 		transformlayout.TlPosition(boxes, kids, nodes, t, rows, pfixed, pabs, pposn, prel)
 		transformlayout.TlInlineCb(boxes, kids, nodes, t, rows, pfixed, pabs, pposn, prel)
 		svgforeignbox.FoPosition(boxes, kids, nodes, pabs, pposn)
@@ -2045,7 +2049,10 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	var posn *port.Cells = port.NewCells()
 	var rel *port.Cells = port.NewCells()
 	var relpct *port.Cells = port.NewCells()
-	layoutfill.LoPositionedRows(boxes, t, rows, lens, wmd, fixed, abs, posn, rel, relpct)
+	if port.CellsLen(tsparse) == 0 {
+		layoutfill.LoSparse(nodes, t, rows, tsparse)
+	}
+	layoutfill.LoPositionedRowsIn(boxes, t, rows, lens, wmd, tsparse, fixed, abs, posn, rel, relpct)
 	transformlayout.TlPosition(boxes, kids, nodes, t, rows, fixed, abs, posn, rel)
 	transformlayout.TlInlineCb(boxes, kids, nodes, t, rows, fixed, abs, posn, rel)
 	svgforeignbox.FoPosition(boxes, kids, nodes, abs, posn)
@@ -2129,7 +2136,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	var psheet *port.Cells = port.NewCells()
 	var mkeys *port.Cells = port.NewCells()
 	footpayload.FpdFrameView(geo, pframes, pview)
-	margin.MgPass(cpg, cdt, cdx, cdb, pview, port.NewCells(), port.NewCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, relem, port.CellsLen(pagefrags), mode, dir, round.RdProjectionProgression(brk, broot, mode, dir), root, vw, vh, cimg, mkeys)
+	margin.MgPass(cpg, cdt, cdx, cdb, pview, port.NewCells(), port.NewCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, relem, port.CellsLen(pagefrags), mode, dir, round.RdProjectionProgression(brk, broot, mode, dir), root, vw, vh, cimg, mkeys, tsparse)
 	port.CellsDrop(geo, 3*pagectx.PcxGeoStride())
 	// P6.6: EACH PAGE'S `marks` AND `bleed` (css-page-3 7.2, 7.3),
 	// first, because the page background's painting area IS the

@@ -739,7 +739,7 @@ internal static class Emitfile {
                 if (kind == Contentlist.CiStringFn()) {
                     if (Port.CellsLen(stringsRead) == 0) {
                         if (Port.CellsLen(kids) > 0) {
-                            Margin.MgStringTable(boxes, kids, nodes, attrs, text, gcx, t, rows, state, pages, strings, names, values);
+                            Margin.MgStringTable(boxes, kids, nodes, attrs, text, gcx, t, rows, state, pages, Port.NewCells(), strings, names, values);
                         }
                         Port.CellsPush(stringsRead, 1);
                     }

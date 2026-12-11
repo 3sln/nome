@@ -123,13 +123,18 @@ final class Cmap {
         }
         return 0;
     }
-    public static int glyphFor(byte[] b, int cp) {
-        // The whole path: directory, subtable, lookup.
+    public static int cmapSubtable(byte[] b) {
+        // The directory and subtable steps of `glyph-for`: the Unicode
+        // subtable's offset, or -1 for a font with no `cmap` or none.
         int cmap = tableOffset(b, 1668112752);
         if (cmap < 0) {
-            return 0;
+            return -1;
         }
-        int sub = unicodeSubtable(b, cmap);
+        return unicodeSubtable(b, cmap);
+    }
+    public static int glyphIn(byte[] b, int sub, int cp) {
+        // The lookup step, through `cmap-subtable`'s answer (D1619: a
+        // shaper finds the subtable once a face, not once a character).
         if (sub < 0) {
             return 0;
         }
@@ -140,6 +145,10 @@ final class Cmap {
             return 0;
         }
         return glyphInFormat4(b, sub, cp);
+    }
+    public static int glyphFor(byte[] b, int cp) {
+        // The whole path: directory, subtable, lookup.
+        return glyphIn(b, cmapSubtable(b), cp);
     }
     public static int tableOf(byte[] b, int tag) {
         // Public, so the GSUB spike finds its table the same way.

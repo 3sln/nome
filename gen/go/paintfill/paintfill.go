@@ -152,7 +152,11 @@ func pfColourState(t []byte, rows *port.Cells, toks *port.Cells, prog *port.Cell
 	var at int32 = rowsV[i]
 	var span int32 = rowsV[i+1]
 	var key int32 = at * PfMemoStride()
-	var need int32 = (port.BlobLen(t) + 1) * PfMemoStride()
+	var need int32 = key + PfMemoStride()
+	// GROWN TO THE TEXT ASKED, not to the whole table (D1618): each
+	// 2,048-box unit has its own memo, and sizing every one to `t`
+	// cost units x texts -- quadratic in the document. A slot past
+	// the end reads as nothing kept, which is what a nought is.
 	for port.CellsLen(memo) < need {
 		port.CellsPush(memo, 0)
 	}

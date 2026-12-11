@@ -622,7 +622,7 @@
                     (do (if (== (cells-len strings-read) 0)
                           (do (if (> (cells-len kids) 0)
                                 (mg-string-table boxes kids nodes attrs text gcx t rows
-                                                 state pages strings names values))
+                                                 state pages (new-cells) strings names values))
                               (cells-push strings-read 1)))
                         (mg-string-of t toks token page strings names values label))))
                 (set i (+ i 1)))))))

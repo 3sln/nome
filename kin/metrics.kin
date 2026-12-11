@@ -234,6 +234,18 @@
 
 ;; ---------------------------------------------------------------- `hmtx`
 
+(defn ^:pub ^I32 advance-at [^Blob b ^I32 m ^I32 n ^I32 glyph]
+  (comment "`advance` with the `hmtx` offset `m` and `numberOfHMetrics` `n`")
+  (comment "already found (D1619): a shaper looks them up once a face, not")
+  (comment "twice a glyph through the table directory.")
+  (if (< m 0) (return 0))
+  (if (<= n 0) (return 0))
+  (if (< glyph 0) (return 0))
+  (if (< glyph n)
+    (return (fb-u16 b (+ m (* glyph 4)))))
+  (return (fb-u16 b (+ m (* (- n 1) 4)))))
+
+
 (defn ^:pub ^I32 advance [^Blob b ^I32 glyph]
   (comment "A glyph's advance width in font units.")
   (comment "")
@@ -244,14 +256,7 @@
   (comment "monospaced font stores 3000 identical numbers once, and a")
   (comment "parser that indexes past the first array reads a bearing as a")
   (comment "width.")
-  (let [^I32 m (table-offset b (tag-hmtx))
-        ^I32 n (num-h-metrics b)]
-    (if (< m 0) (return 0))
-    (if (<= n 0) (return 0))
-    (if (< glyph 0) (return 0))
-    (if (< glyph n)
-      (return (fb-u16 b (+ m (* glyph 4)))))
-    (return (fb-u16 b (+ m (* (- n 1) 4))))))
+  (return (advance-at b (table-offset b (tag-hmtx)) (num-h-metrics b) glyph)))
 
 (defn ^:pub ^I32 left-side-bearing [^Blob b ^I32 glyph]
   (comment "And its bearing, which the tail array does carry -- one i16 per")

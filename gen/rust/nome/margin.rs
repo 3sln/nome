@@ -869,7 +869,12 @@ pub(crate) fn mg_name_is(b: &[u8], toks: &mut crate::port::Cells, t: i32, rnames
     }
     return 1;
 }
-pub fn mg_assigned(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, state: &mut crate::port::Cells, pages: i32, el: i32, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn mg_few() -> i32 {
+    // How many candidate elements a table walks the boxes for directly
+    // rather than index them (`mg-assigned-scan`, D1618).
+    return 4;
+}
+pub fn mg_assigned_scan(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, state: &mut crate::port::Cells, pages: i32, el: i32, mut out: &mut crate::port::Cells) -> i32 {
     // Where an assignment element `el` makes stands: `out` gets the page
     // of the first box, in box order, of a node at or after it in
     // document order -- the page it is on, or would have been on with no
@@ -877,6 +882,9 @@ pub fn mg_assigned(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cell
     // there but its ancestors'. css-gcpm-3 1.1.1 assigns `at the point
     // when the content box of the element is first created (or would
     // have been created if the element's display value is none)`.
+    // THE WALK, for a pass of a few assignments (D1618): `mg-assigned`'s
+    // index costs a handful of passes over the boxes, which one or two
+    // walks beat. The same answer.
     crate::port::cells_drop(out, 0);
     let nb: i32 = bx_count(boxes);
     let mut page: i32 = -1;
@@ -916,17 +924,224 @@ pub fn mg_assigned(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cell
     crate::port::cells_push(out, leads);
     return page;
 }
-pub fn mg_running_table(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, state: &mut crate::port::Cells, pages: i32, mut run: &mut crate::port::Cells, mut rnames: &mut crate::port::Cells) -> i32 {
-    // Every running element of the document, as `run` rows (above).
+pub fn mg_assign_index(boxes: &mut crate::port::Cells, state: &mut crate::port::Cells, mut ax: &mut crate::port::Cells) -> i32 {
+    // What `mg-assigned` reads, once for every assignment of a pass
+    // (D1618): it walked EVERY box for each assignment element, so a
+    // document that sets a string or runs an element on every page
+    // paid pages x boxes. `ax`: the element count `ne` (one past the
+    // largest element a placed box has); `ne` cells, the first placed
+    // box in box order of a node at or after each element (-1 for
+    // none: a suffix minimum, as `xp-page-index`); the page count `np`
+    // (one past the largest page); `np + 1` offsets; and the placed
+    // boxes of each page in box order. A placed box has an element and
+    // a page in `state`. Answers `ne`.
+    crate::port::cells_drop(ax, 0);
+    let mut ns: i32 = bx_count(boxes);
+    let mut ne: i32 = 0;
+    let mut np: i32 = 0;
+    let mut b: i32 = 0;
+    if ns > crate::port::cells_len(state) {
+        ns = crate::port::cells_len(state);
+    }
+    while b < ns {
+        let e0: i32 = bx_at(boxes, b, bf_el());
+        let p0: i32 = crate::port::cells_at(state, b);
+        if (e0 >= 0) && (p0 >= 0) {
+            if e0 >= ne {
+                ne = e0 + 1;
+            }
+            if p0 >= np {
+                np = p0 + 1;
+            }
+        }
+        b += 1;
+    }
+    crate::port::cells_push(ax, ne);
+    let mut i0: i32 = 0;
+    while i0 < ne {
+        crate::port::cells_push(ax, -1);
+        i0 += 1;
+    }
+    b = ns;
+    while b > 0 {
+        b -= 1;
+        let e1: i32 = bx_at(boxes, b, bf_el());
+        if (e1 >= 0) && (crate::port::cells_at(state, b) >= 0) {
+            crate::port::cells_set(ax, 1 + e1, b);
+        }
+    }
+    let mut es: i32 = ne - 1;
+    let mut first: i32 = -1;
+    while es >= 0 {
+        let v: i32 = crate::port::cells_at(ax, 1 + es);
+        if v >= 0 {
+            if (first < 0) || (v < first) {
+                first = v;
+            }
+        }
+        crate::port::cells_set(ax, 1 + es, first);
+        es -= 1;
+    }
+    let off: i32 = 2 + ne;
+    let cur: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut pg: i32 = 0;
+    // `np`, then the offsets: page p's boxes are `off + p` to
+    // `off + p + 1`, counted first and summed, then placed in box
+    // order through `cur`.
+    crate::port::cells_push(ax, np);
+    while pg <= np {
+        crate::port::cells_push(ax, 0);
+        pg += 1;
+    }
+    b = 0;
+    while b < ns {
+        let e2: i32 = bx_at(boxes, b, bf_el());
+        let p2: i32 = crate::port::cells_at(state, b);
+        if (e2 >= 0) && (p2 >= 0) {
+            let c2: i32 = crate::port::cells_at(ax, (off + p2) + 1) + 1;
+            crate::port::cells_set(ax, (off + p2) + 1, c2);
+        }
+        b += 1;
+    }
+    pg = 0;
+    while pg < np {
+        let from: i32 = crate::port::cells_at(ax, off + pg);
+        let upto: i32 = crate::port::cells_at(ax, (off + pg) + 1) + from;
+        crate::port::cells_set(ax, (off + pg) + 1, upto);
+        crate::port::cells_push(cur, from);
+        pg += 1;
+    }
+    let at: i32 = (off + np) + 1;
+    let total: i32 = crate::port::cells_at(ax, off + np);
+    let mut i3: i32 = 0;
+    while i3 < total {
+        crate::port::cells_push(ax, -1);
+        i3 += 1;
+    }
+    b = 0;
+    while b < ns {
+        let e3: i32 = bx_at(boxes, b, bf_el());
+        let p3: i32 = crate::port::cells_at(state, b);
+        if (e3 >= 0) && (p3 >= 0) {
+            let slot: i32 = crate::port::cells_at(cur, p3);
+            crate::port::cells_set(ax, at + slot, b);
+            crate::port::cells_set(cur, p3, slot + 1);
+        }
+        b += 1;
+    }
+    return ne;
+}
+pub fn mg_assigned(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, state: &mut crate::port::Cells, pages: i32, el: i32, mut ax: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // Where an assignment element `el` makes stands: `out` gets the page
+    // of the first box, in box order, of a node at or after it in
+    // document order -- the page it is on, or would have been on with no
+    // box of its own -- and whether it LEADS that page: no box before it
+    // there but its ancestors'. css-gcpm-3 1.1.1 assigns `at the point
+    // when the content box of the element is first created (or would
+    // have been created if the element's display value is none)`.
+    // `ax` is `mg-assign-index`'s, built here when empty (D1618).
+    crate::port::cells_drop(out, 0);
+    if crate::port::cells_len(ax) == 0 {
+        mg_assign_index(boxes, state, ax);
+    }
+    let ne: i32 = crate::port::cells_at(ax, 0);
+    let off: i32 = 2 + ne;
+    let np: i32 = crate::port::cells_at(ax, 1 + ne);
+    let mut page: i32 = -1;
+    let mut leads: i32 = 1;
+    if el < ne {
+        let fb: i32 = crate::port::cells_at(ax, 1 + el);
+        if fb >= 0 {
+            page = crate::port::cells_at(state, fb);
+        }
+    }
+    if page < 0 {
+        page = pages - 1;
+    }
+    // THE BOXES OF THAT PAGE ONLY: a box before `el` there that is
+    // not its ancestor means it does not lead. A page with no placed
+    // box has none; `pages` 0 leaves page -1, which the old walk
+    // matched against unplaced boxes, so it walks them as it did.
+    if (page >= 0) && (page < np) {
+        let at: i32 = (off + np) + 1;
+        let mut i: i32 = crate::port::cells_at(ax, off + page);
+        let to: i32 = crate::port::cells_at(ax, (off + page) + 1);
+        while i < to {
+            let e2: i32 = bx_at(boxes, crate::port::cells_at(ax, at + i), bf_el());
+            if e2 < el {
+                if mg_ancestor_of(nodes, e2, el) == 0 {
+                    leads = 0;
+                    i = to;
+                }
+            }
+            i += 1;
+        }
+    }
+    if page < 0 {
+        let nb: i32 = bx_count(boxes);
+        let mut b: i32 = 0;
+        while b < nb {
+            let e2: i32 = bx_at(boxes, b, bf_el());
+            if e2 >= 0 {
+                if e2 < el {
+                    if b < crate::port::cells_len(state) {
+                        if crate::port::cells_at(state, b) == page {
+                            if mg_ancestor_of(nodes, e2, el) == 0 {
+                                leads = 0;
+                            }
+                        }
+                    }
+                }
+            }
+            b += 1;
+        }
+    }
+    crate::port::cells_push(out, page);
+    crate::port::cells_push(out, leads);
+    return page;
+}
+pub(crate) fn mg_candidates(nodes: &mut crate::port::Cells, sp: &mut crate::port::Cells, sets: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // The nodes an assignment table walks, in document order (D1618):
+    // every node with no `lo-sparse` index; with one, its running
+    // elements (`sets` 0) or its `string-set` elements (1), and any
+    // node made after it. The tables test each as before, so the list
+    // only skips nodes that would fail.
+    crate::port::cells_drop(out, 0);
+    let n: i32 = node_count(nodes);
+    let mut from: i32 = 0;
+    if crate::port::cells_len(sp) > 0 {
+        let mut at: i32 = lo_sparse_running(sp);
+        let mut i: i32 = 0;
+        if sets == 1 {
+            at = lo_sparse_sets(sp);
+        }
+        while i < crate::port::cells_at(sp, at) {
+            crate::port::cells_push(out, crate::port::cells_at(sp, (at + 1) + i));
+            i += 1;
+        }
+        from = lo_sparse_nodes(sp);
+    }
+    while from < n {
+        crate::port::cells_push(out, from);
+        from += 1;
+    }
+    return crate::port::cells_len(out);
+}
+pub fn mg_running_table(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, state: &mut crate::port::Cells, pages: i32, sp: &mut crate::port::Cells, mut run: &mut crate::port::Cells, mut rnames: &mut crate::port::Cells) -> i32 {
+    // Every running element of the document, as `run` rows (above):
+    // the nodes `lo-sparse`'s `sp` lists, or every node with none.
     // Answers how many.
     crate::port::cells_drop(run, 0);
     crate::port::cells_drop(rnames, 0);
-    let n: i32 = node_count(nodes);
+    let cand: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let n: i32 = mg_candidates(nodes, sp, 0, cand);
+    let mut ci: i32 = 0;
     let v: &mut Vec<u8> = &mut Vec::<u8>::new();
     let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let pl: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let mut el: i32 = 0;
-    while el < n {
+    let ax: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    while ci < n {
+        let el: i32 = crate::port::cells_at(cand, ci);
         if node_at(nodes, el, nf_kind()) == nk_element() {
             if lo_running(t, rows, el) == 1 {
                 let i: i32 = ut_at(rows, el, us_position());
@@ -957,7 +1172,11 @@ pub fn mg_running_table(boxes: &mut crate::port::Cells, nodes: &mut crate::port:
                         }
                     }
                 }
-                mg_assigned(boxes, nodes, state, pages, el, pl);
+                if n <= mg_few() {
+                    mg_assigned_scan(boxes, nodes, state, pages, el, pl);
+                } else {
+                    mg_assigned(boxes, nodes, state, pages, el, ax, pl);
+                }
                 page = crate::port::cells_at(pl, 0);
                 leads = crate::port::cells_at(pl, 1);
                 crate::port::cells_push(run, el);
@@ -967,11 +1186,117 @@ pub fn mg_running_table(boxes: &mut crate::port::Cells, nodes: &mut crate::port:
                 crate::port::cells_push(run, crate::port::cells_len(rnames) - nat);
             }
         }
-        el += 1;
+        ci += 1;
     }
     return crate::port::cells_len(run) / mg_run_stride();
 }
-pub fn mg_element_of(b: &[u8], toks: &mut crate::port::Cells, t: i32, page: i32, run: &mut crate::port::Cells, rnames: &mut crate::port::Cells) -> i32 {
+pub fn mg_name_groups(rows: &mut crate::port::Cells, stride: i32, names: &mut crate::port::Cells, byrow: i32, mut gx: &mut crate::port::Cells) -> i32 {
+    // D1618: an assignment table (`run` or `str`, `stride` cells a
+    // row, its name's code points at fields 3 and 4 in `names`) grouped
+    // by name, once a margin pass, for `mg-element-of-in` and
+    // `mg-string-of-in`: they filtered every row by name for every
+    // margin box of every page. `gx`: the group count, five cells a
+    // group (its name's start and length, its row count, whether its
+    // pages never fall (`rn-sorted`), where its table starts), then each
+    // group's `nome.running` table in row order: page, leads, and the
+    // row's element (`byrow` 0) or its index (1), as the filters made.
+    crate::port::cells_drop(gx, 0);
+    let nr: i32 = crate::port::cells_len(rows) / stride;
+    let first: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rowg: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut r: i32 = 0;
+    while r < nr {
+        let at: i32 = crate::port::cells_at(rows, (r * stride) + 3);
+        let nlen: i32 = crate::port::cells_at(rows, (r * stride) + 4);
+        let mut g: i32 = 0;
+        let mut found: i32 = -1;
+        while g < crate::port::cells_len(first) {
+            let fr: i32 = crate::port::cells_at(first, g);
+            let fat: i32 = crate::port::cells_at(rows, (fr * stride) + 3);
+            let flen: i32 = crate::port::cells_at(rows, (fr * stride) + 4);
+            if flen == nlen {
+                let mut q: i32 = 0;
+                let mut same: i32 = 1;
+                while q < nlen {
+                    if crate::port::cells_at(names, fat + q) != crate::port::cells_at(names, at + q) {
+                        same = 0;
+                        q = nlen;
+                    }
+                    q += 1;
+                }
+                if same == 1 {
+                    found = g;
+                    g = crate::port::cells_len(first);
+                }
+            }
+            g += 1;
+        }
+        if found < 0 {
+            found = crate::port::cells_len(first);
+            crate::port::cells_push(first, r);
+        }
+        crate::port::cells_push(rowg, found);
+        r += 1;
+    }
+    let ng: i32 = crate::port::cells_len(first);
+    let mut g2: i32 = 0;
+    crate::port::cells_push(gx, ng);
+    while g2 < ng {
+        let fr2: i32 = crate::port::cells_at(first, g2);
+        crate::port::cells_push(gx, crate::port::cells_at(rows, (fr2 * stride) + 3));
+        crate::port::cells_push(gx, crate::port::cells_at(rows, (fr2 * stride) + 4));
+        crate::port::cells_push(gx, 0);
+        crate::port::cells_push(gx, 0);
+        crate::port::cells_push(gx, 0);
+        g2 += 1;
+    }
+    g2 = 0;
+    while g2 < ng {
+        let head: i32 = 1 + (g2 * 5);
+        let tab: i32 = crate::port::cells_len(gx);
+        let mut r2: i32 = 0;
+        let mut count: i32 = 0;
+        while r2 < nr {
+            if crate::port::cells_at(rowg, r2) == g2 {
+                let base: i32 = r2 * stride;
+                crate::port::cells_push(gx, crate::port::cells_at(rows, base + 1));
+                crate::port::cells_push(gx, crate::port::cells_at(rows, base + 2));
+                if byrow == 1 {
+                    crate::port::cells_push(gx, r2);
+                } else {
+                    crate::port::cells_push(gx, crate::port::cells_at(rows, base));
+                }
+                count += 1;
+            }
+            r2 += 1;
+        }
+        crate::port::cells_set(gx, head + 2, count);
+        crate::port::cells_set(gx, head + 4, tab);
+        let sorted: i32 = rn_sorted(gx, tab, count);
+        crate::port::cells_set(gx, head + 3, sorted);
+        g2 += 1;
+    }
+    return crate::port::cells_at(gx, 0);
+}
+pub(crate) fn mg_group_pick(b: &[u8], toks: &mut crate::port::Cells, a: i32, names: &mut crate::port::Cells, gx: &mut crate::port::Cells, page: i32, which: i32) -> i32 {
+    // `rn-of`'s pick among the rows named by ident token `a`, through
+    // `mg-name-groups`' `gx`: `rn-none` for a name no row has, -2 for a
+    // group whose pages fall, which the caller filters as before.
+    let ng: i32 = crate::port::cells_at(gx, 0);
+    let mut g: i32 = 0;
+    while g < ng {
+        let head: i32 = 1 + (g * 5);
+        if mg_name_is(b, toks, a, names, crate::port::cells_at(gx, head), crate::port::cells_at(gx, head + 1)) == 1 {
+            if crate::port::cells_at(gx, head + 3) == 0 {
+                return -2;
+            }
+            return rn_of_sorted(gx, crate::port::cells_at(gx, head + 4), crate::port::cells_at(gx, head + 2), page, which);
+        }
+        g += 1;
+    }
+    return rn_none();
+}
+pub fn mg_element_of_in(b: &[u8], toks: &mut crate::port::Cells, t: i32, page: i32, run: &mut crate::port::Cells, rnames: &mut crate::port::Cells, rx: &mut crate::port::Cells) -> i32 {
     // `element(<name>, <keyword>?)` at function token `t`, for
     // `page`: the running element's node, or `rn-none`.
     let n: i32 = crate::port::cells_len(toks);
@@ -1001,6 +1326,13 @@ pub fn mg_element_of(b: &[u8], toks: &mut crate::port::Cells, t: i32, page: i32,
             }
         }
     }
+    // `rx` is `mg-name-groups` over `run`, or empty (D1618).
+    if crate::port::cells_len(rx) > 0 {
+        let got: i32 = mg_group_pick(b, toks, a, rnames, rx, page, which);
+        if got != -2 {
+            return got;
+        }
+    }
     let nr: i32 = crate::port::cells_len(run) / mg_run_stride();
     let mut r: i32 = 0;
     while r < nr {
@@ -1013,6 +1345,11 @@ pub fn mg_element_of(b: &[u8], toks: &mut crate::port::Cells, t: i32, page: i32,
         r += 1;
     }
     return rn_of(table, page, which);
+}
+pub fn mg_element_of(b: &[u8], toks: &mut crate::port::Cells, t: i32, page: i32, run: &mut crate::port::Cells, rnames: &mut crate::port::Cells) -> i32 {
+    // `element(<name>, <keyword>?)` at function token `t`, for
+    // `page`: the running element's node, or `rn-none`.
+    return mg_element_of_in(b, toks, t, page, run, rnames, &mut crate::port::Cells::new());
 }
 pub fn mg_str_stride() -> i32 {
     return 7;
@@ -1168,19 +1505,23 @@ pub fn mg_string_value(b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i
     }
     return crate::port::cells_len(out) - start;
 }
-pub fn mg_string_table(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, gcx: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, state: &mut crate::port::Cells, pages: i32, mut str: &mut crate::port::Cells, mut snames: &mut crate::port::Cells, mut svals: &mut crate::port::Cells) -> i32 {
+pub fn mg_string_table(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, gcx: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, state: &mut crate::port::Cells, pages: i32, sp: &mut crate::port::Cells, mut str: &mut crate::port::Cells, mut snames: &mut crate::port::Cells, mut svals: &mut crate::port::Cells) -> i32 {
     // Every named-string assignment of the document, as `str` rows
-    // (above); a `string-set` of several pairs is several rows. Answers
-    // how many.
+    // (above); a `string-set` of several pairs is several rows: the
+    // elements `lo-sparse`'s `sp` lists, or every node with none.
+    // Answers how many.
     crate::port::cells_drop(str, 0);
     crate::port::cells_drop(snames, 0);
     crate::port::cells_drop(svals, 0);
-    let n: i32 = node_count(nodes);
+    let cand: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let n: i32 = mg_candidates(nodes, sp, 1, cand);
+    let mut ci: i32 = 0;
     let v: &mut Vec<u8> = &mut Vec::<u8>::new();
     let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let pl: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let mut el: i32 = 0;
-    while el < n {
+    let ax: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    while ci < n {
+        let el: i32 = crate::port::cells_at(cand, ci);
         if node_at(nodes, el, nf_kind()) == nk_element() {
             let i: i32 = ut_at(rows, el, us_string_set());
             if i >= 0 {
@@ -1200,7 +1541,11 @@ pub fn mg_string_table(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
                         crate::port::cells_drop(toks, 0);
                         css_tokenize(toks, vb);
                         nt = crate::port::cells_len(toks);
-                        mg_assigned(boxes, nodes, state, pages, el, pl);
+                        if n <= mg_few() {
+                            mg_assigned_scan(boxes, nodes, state, pages, el, pl);
+                        } else {
+                            mg_assigned(boxes, nodes, state, pages, el, ax, pl);
+                        }
                         j = mg_skip(toks, 0, nt);
                         while j < nt {
                             let nat: i32 = crate::port::cells_len(snames);
@@ -1241,11 +1586,23 @@ pub fn mg_string_table(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
                 }
             }
         }
-        el += 1;
+        ci += 1;
     }
     return crate::port::cells_len(str) / mg_str_stride();
 }
-pub fn mg_string_of(b: &[u8], toks: &mut crate::port::Cells, t: i32, page: i32, str: &mut crate::port::Cells, snames: &mut crate::port::Cells, svals: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn mg_string_row(str: &mut crate::port::Cells, svals: &mut crate::port::Cells, pick: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // Assignment `pick`'s value appended to `out`. Answers how many
+    // code points.
+    let at: i32 = crate::port::cells_at(str, (pick * mg_str_stride()) + 5);
+    let cnt: i32 = crate::port::cells_at(str, (pick * mg_str_stride()) + 6);
+    let mut q: i32 = 0;
+    while q < cnt {
+        crate::port::cells_push(out, crate::port::cells_at(svals, at + q));
+        q += 1;
+    }
+    return cnt;
+}
+pub fn mg_string_of_in(b: &[u8], toks: &mut crate::port::Cells, t: i32, page: i32, str: &mut crate::port::Cells, snames: &mut crate::port::Cells, svals: &mut crate::port::Cells, sx: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // `string(<name>, <keyword>)` at function token `t`, for `page`:
     // the value `rn-of` picks among that name's assignments appended to
     // `out` -- nothing for none (1.1.2: `the entry value may be empty`).
@@ -1277,6 +1634,18 @@ pub fn mg_string_of(b: &[u8], toks: &mut crate::port::Cells, t: i32, page: i32, 
             }
         }
     }
+    // `sx` is `mg-name-groups` over `str`, or empty (D1618): its
+    // pick is the row the filter's table would give.
+    let mut got: i32 = -2;
+    if crate::port::cells_len(sx) > 0 {
+        got = mg_group_pick(b, toks, a, snames, sx, page, which);
+    }
+    if got != -2 {
+        if got < 0 {
+            return 0;
+        }
+        return mg_string_row(str, svals, got, out);
+    }
     let nr: i32 = crate::port::cells_len(str) / mg_str_stride();
     let mut r: i32 = 0;
     while r < nr {
@@ -1292,14 +1661,12 @@ pub fn mg_string_of(b: &[u8], toks: &mut crate::port::Cells, t: i32, page: i32, 
     if pick < 0 {
         return 0;
     }
-    let at: i32 = crate::port::cells_at(str, (pick * mg_str_stride()) + 5);
-    let cnt: i32 = crate::port::cells_at(str, (pick * mg_str_stride()) + 6);
-    let mut q: i32 = 0;
-    while q < cnt {
-        crate::port::cells_push(out, crate::port::cells_at(svals, at + q));
-        q += 1;
-    }
-    return cnt;
+    return mg_string_row(str, svals, pick, out);
+}
+pub fn mg_string_of(b: &[u8], toks: &mut crate::port::Cells, t: i32, page: i32, str: &mut crate::port::Cells, snames: &mut crate::port::Cells, svals: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // `string(<name>, <keyword>)` at function token `t`, for `page`:
+    // `mg-string-of-in` with no group index.
+    return mg_string_of_in(b, toks, t, page, str, snames, svals, &mut crate::port::Cells::new(), out);
 }
 pub(crate) fn mg_counter_text(b: &[u8], toks: &mut crate::port::Cells, t: i32, detail: i32, page: i32, total: i32, pgc: &mut crate::port::Cells, mut out: &mut crate::port::Cells, gcx: &mut crate::port::Cells) -> i32 {
     // A `counter()` or `counters()` item's text onto `out`: the page
@@ -1367,7 +1734,7 @@ pub(crate) fn mg_counter_text(b: &[u8], toks: &mut crate::port::Cells, t: i32, d
     }
     return crate::port::cells_len(piece);
 }
-pub fn mg_content_registry(v: &mut Vec<u8>, page: i32, total: i32, pgc: &mut crate::port::Cells, run: &mut crate::port::Cells, rnames: &mut crate::port::Cells, str: &mut crate::port::Cells, snames: &mut crate::port::Cells, svals: &mut crate::port::Cells, mut elems: &mut crate::port::Cells, mut out: &mut crate::port::Cells, gcx: &mut crate::port::Cells) -> i32 {
+pub fn mg_content_indexed(v: &mut Vec<u8>, page: i32, total: i32, pgc: &mut crate::port::Cells, run: &mut crate::port::Cells, rnames: &mut crate::port::Cells, str: &mut crate::port::Cells, snames: &mut crate::port::Cells, svals: &mut crate::port::Cells, mut elems: &mut crate::port::Cells, mut out: &mut crate::port::Cells, gcx: &mut crate::port::Cells, rx: &mut crate::port::Cells, sx: &mut crate::port::Cells) -> i32 {
     // A margin box's `content` text resolved for one page into code
     // points in `out`: the strings and the page counters, in order.
     // Answers 1 when the box is GENERATED -- a value other than `none`
@@ -1401,14 +1768,14 @@ pub fn mg_content_registry(v: &mut Vec<u8>, page: i32, total: i32, pgc: &mut cra
             mg_counter_text(b, toks, t, cl_detail(items, i), page, total, pgc, out, gcx);
         }
         if kind == ci_string_fn() {
-            mg_string_of(b, toks, t, page, str, snames, svals, out);
+            mg_string_of_in(b, toks, t, page, str, snames, svals, sx, out);
         }
         // AN UNKNOWN FUNCTION IS AN IMAGE to `cl-read`, and
         // `element()` is one of those (D730).
         if kind == ci_image() {
             if crate::port::cells_at(toks, t) == ct_function() {
                 if mg_token_is_ci(b, toks, t, 14, 1) == 1 {
-                    let r: i32 = mg_element_of(b, toks, t, page, run, rnames);
+                    let r: i32 = mg_element_of_in(b, toks, t, page, run, rnames, rx);
                     if r >= 0 {
                         crate::port::cells_push(elems, r);
                     }
@@ -1418,6 +1785,10 @@ pub fn mg_content_registry(v: &mut Vec<u8>, page: i32, total: i32, pgc: &mut cra
         i += 1;
     }
     return 1;
+}
+pub fn mg_content_registry(v: &mut Vec<u8>, page: i32, total: i32, pgc: &mut crate::port::Cells, run: &mut crate::port::Cells, rnames: &mut crate::port::Cells, str: &mut crate::port::Cells, snames: &mut crate::port::Cells, svals: &mut crate::port::Cells, mut elems: &mut crate::port::Cells, mut out: &mut crate::port::Cells, gcx: &mut crate::port::Cells) -> i32 {
+    // `mg-content-indexed` with no group indexes.
+    return mg_content_indexed(v, page, total, pgc, run, rnames, str, snames, svals, elems, out, gcx, &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
 }
 pub fn mg_content(v: &mut Vec<u8>, page: i32, total: i32, pgc: &mut crate::port::Cells, run: &mut crate::port::Cells, rnames: &mut crate::port::Cells, str: &mut crate::port::Cells, snames: &mut crate::port::Cells, svals: &mut crate::port::Cells, mut elems: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     return mg_content_registry(v, page, total, pgc, run, rnames, str, snames, svals, elems, out, &mut crate::port::Cells::new());
@@ -1955,18 +2326,31 @@ pub(crate) fn mi_set(mut inst: &mut crate::port::Cells, i: i32, f: i32, v: i32) 
     crate::port::cells_set(inst, (i * mg_inst_stride()) + f, v);
     return 0;
 }
-pub(crate) fn mg_find(inst: &mut crate::port::Cells, page: i32, which: i32) -> i32 {
+pub fn mg_find(inst: &mut crate::port::Cells, page: i32, which: i32) -> i32 {
     // The row of box `which` on `page`, or -1 where it is not
-    // generated. The rows are in page order, sixteen at most a page.
+    // generated. The rows are in page order, sixteen at most a page
+    // (`mg-pass` pushes them page by page), so the page's first row is
+    // a binary search and its rows follow it (D1618: a walk from the
+    // first row was every page's rows for every page, quadratic).
     let n: i32 = crate::port::cells_len(inst) / mg_inst_stride();
-    let mut i: i32 = 0;
-    while i < n {
-        if mi_at(inst, i, mi_page()) == page {
-            if mi_at(inst, i, mi_which()) == which {
-                return i;
-            }
+    let mut lo: i32 = 0;
+    let mut hi: i32 = n;
+    while lo < hi {
+        let mid: i32 = (lo + hi) / 2;
+        if mi_at(inst, mid, mi_page()) < page {
+            lo = mid + 1;
+        } else {
+            hi = mid;
         }
-        i += 1;
+    }
+    while lo < n {
+        if mi_at(inst, lo, mi_page()) != page {
+            return -1;
+        }
+        if mi_at(inst, lo, mi_which()) == which {
+            return lo;
+        }
+        lo += 1;
     }
     return -1;
 }
@@ -3082,14 +3466,15 @@ pub fn mg_page_bg_images(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &
     }
     return crate::port::cells_len(out) / pcx_page_bgi_stride();
 }
-pub fn mg_pass(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, geo: &mut crate::port::Cells, mboxes: &mut crate::port::Cells, mkids: &mut crate::port::Cells, dboxes: &mut crate::port::Cells, dkids: &mut crate::port::Cells, dnodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut dtext: &mut crate::port::Cells, dpgen: &mut crate::port::Cells, dpimg: &mut crate::port::Cells, dimgs: &mut crate::port::Cells, gcx: &mut crate::port::Cells, state: &mut crate::port::Cells, dsizes: &mut crate::port::Cells, dlens: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut mtape: &mut crate::port::Cells, rel: i32, pages: i32, mode: i32, dir: i32, prog: i32, root: i32, vw: i32, vh: i32, cimg: &mut crate::port::Cells, mut mkeys: &mut crate::port::Cells) -> i32 {
+pub fn mg_pass(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, geo: &mut crate::port::Cells, mboxes: &mut crate::port::Cells, mkids: &mut crate::port::Cells, dboxes: &mut crate::port::Cells, dkids: &mut crate::port::Cells, dnodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut dtext: &mut crate::port::Cells, dpgen: &mut crate::port::Cells, dpimg: &mut crate::port::Cells, dimgs: &mut crate::port::Cells, gcx: &mut crate::port::Cells, state: &mut crate::port::Cells, dsizes: &mut crate::port::Cells, dlens: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut mtape: &mut crate::port::Cells, rel: i32, pages: i32, mode: i32, dir: i32, prog: i32, root: i32, vw: i32, vh: i32, cimg: &mut crate::port::Cells, mut mkeys: &mut crate::port::Cells, sp: &mut crate::port::Cells) -> i32 {
     // Every page's margin boxes, laid out and painted into `mtape`; the
     // ToUnicode pairs their glyphs need are appended to `uni`. `rel` is
     // the root element (the main document's), `rows` and `t` its
     // computed-text table, `root` the root font size. `mboxes` and
     // `mkids` are scratch. The document's boxes, DOM, text, winning
     // state and resolved lengths are for its running elements (D1111).
-    // Answers how many margin boxes it drew.
+    // Answers how many margin boxes it drew. `sp` is the run's
+    // `lo-sparse` index, or empty (D1618).
     crate::port::cells_drop(mtape, 0);
     if mg_frame_has_any(cpg, geo) == 0 {
         return 0;
@@ -3113,6 +3498,8 @@ pub fn mg_pass(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate:
     let cps: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let run: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let rnames: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sx: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let elems: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let pairs: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let str: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -3128,8 +3515,10 @@ pub fn mg_pass(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate:
     crate::port::cells_drop(mkeys, 0);
     gn_picture_list(dboxes, dnodes, t, rows, dimgs, dpgen, pictures);
     mg_page_counters_frames(cpg, cdt, cdx, cdb, geo, pages, prog, pgc);
-    mg_running_table(dboxes, dnodes, t, rows, state, pages, run, rnames);
-    mg_string_table(dboxes, dkids, dnodes, attrs, dtext, gcx, t, rows, state, pages, str, snames, svals);
+    mg_running_table(dboxes, dnodes, t, rows, state, pages, sp, run, rnames);
+    mg_string_table(dboxes, dkids, dnodes, attrs, dtext, gcx, t, rows, state, pages, sp, str, snames, svals);
+    mg_name_groups(run, mg_run_stride(), rnames, 0, rx);
+    mg_name_groups(str, mg_str_stride(), snames, 1, sx);
     // THE TEXT ARENA STARTS AS THE DOCUMENT'S, so a clone's characters
     // and its attributes' keep their offsets.
     let mut tx: i32 = 0;
@@ -3152,7 +3541,7 @@ pub fn mg_pass(cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate:
         while which < 16 {
             mg_frame_cands(cpg, geo, p, cw_margin_code(k, which), bcand);
             if mg_text(bcand, prop_content(), cdt, cdx, cdb, v) == 1 {
-                if mg_content_registry(v, p, pages, pgc, run, rnames, str, snames, svals, elems, cps, gcx) == 1 {
+                if mg_content_indexed(v, p, pages, pgc, run, rnames, str, snames, svals, elems, cps, gcx, rx, sx) == 1 {
                     let el: i32 = new_element(nodes, 0, 0, -1, 0);
                     let bw: i32 = cc_winner(bcand, prop_background_image());
                     append_child(nodes, 0, el);

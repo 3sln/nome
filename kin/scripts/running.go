@@ -293,6 +293,70 @@ func main() {
 		}
 	}
 
+	// D1618: `rn-of-sorted` is the same four sentences over a table whose
+	// pages never fall, read by binary search -- the margin pass's per-page
+	// lookups were a walk of every assignment. It must agree with this file's
+	// reading on every shape above (all in page order), and on generated
+	// tables of up to 40 rows over pages 0..12 with repeats and gaps, read
+	// from an arena where the table starts past junk cells. `rn-sorted` must
+	// say which generated tables fall.
+	{
+		seed := uint32(1618)
+		rnd := func(n uint32) int32 {
+			seed = seed*1103515245 + 12345
+			return int32((seed >> 16) % n)
+		}
+		var cases [][]row
+		for _, s := range shapes {
+			cases = append(cases, s.rows)
+		}
+		for c := 0; c < 300; c++ {
+			n := int(rnd(41))
+			rows := make([]row, n)
+			page := rnd(3)
+			for i := range rows {
+				page += rnd(3) / 2 * rnd(3)
+				rows[i] = row{page, rnd(2), int32(100*c + i)}
+			}
+			cases = append(cases, rows)
+		}
+		for ci, rows := range cases {
+			t := port.NewCells()
+			for j := int32(0); j < 7; j++ {
+				port.CellsPush(t, -99)
+			}
+			for _, r := range rows {
+				port.CellsPush(t, r.page)
+				port.CellsPush(t, r.leads)
+				port.CellsPush(t, r.value)
+			}
+			n := int32(len(rows))
+			ok(running.RnSorted(t, 7, n) == 1, fmt.Sprintf("case %d in page order: rn-sorted says no", ci))
+			for page := int32(-1); page <= 14; page++ {
+				for _, k := range kinds {
+					got := running.RnOfSorted(t, 7, n, page, k.id())
+					want := k.want(rows, page)
+					ok(got == want, fmt.Sprintf("case %d, page %d, %s: rn-of-sorted says %d and"+
+						" §1.1.2 says %d", ci, page, k.name, got, want))
+				}
+			}
+			if n >= 2 {
+				// one row moved a page before its predecessor falls
+				fallen := port.NewCells()
+				for i, r := range rows {
+					pg := r.page
+					if i == int(n)-1 {
+						pg = rows[n-2].page - 1
+					}
+					port.CellsPush(fallen, pg)
+					port.CellsPush(fallen, r.leads)
+					port.CellsPush(fallen, r.value)
+				}
+				ok(running.RnSorted(fallen, 0, n) == 0, fmt.Sprintf("case %d with a falling page: rn-sorted says yes", ci))
+			}
+		}
+	}
+
 	total := pass + fail
 	fmt.Printf("  %d shapes, %d pages, four keywords\n", len(shapes), 6)
 	fmt.Printf("  running: %d of %d (%.1f%%)\n", pass, total,

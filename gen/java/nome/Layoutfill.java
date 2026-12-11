@@ -705,7 +705,14 @@ final class Layoutfill {
         }
         return many;
     }
-    public static int loPositionedRows(Port.Cells boxes, byte[] t, Port.Cells rows, Port.Cells lens, Port.Cells wmd, Port.Cells fixed, Port.Cells abs, Port.Cells posn, Port.Cells rel, Port.Cells relpct) {
+    public static int loSparseNodes(Port.Cells sp) {
+        // How many nodes `lo-sparse`'s index covers: 0 for an empty one.
+        if (Port.cellsLen(sp) == 0) {
+            return 0;
+        }
+        return Port.cellsAt(sp, 0);
+    }
+    public static int loPositionedRowsIn(Port.Cells boxes, byte[] t, Port.Cells rows, Port.Cells lens, Port.Cells wmd, Port.Cells sp, Port.Cells fixed, Port.Cells abs, Port.Cells posn, Port.Cells rel, Port.Cells relpct) {
         // `nome.round`'s positioned arenas, from each box's `position`:
         // `posn` one cell a box (1 for any of the four positioned
         // schemes); `rel` three a box, a relative box's offset (§9.4.3,
@@ -713,7 +720,8 @@ final class Layoutfill {
         // direction) and whether it is fixed; `relpct` nine a box, the
         // flip, the four lengths and the four percentages `rd-rel-percent`
         // reads (D966); and a row in `abs` or `fixed` for each out-of-flow
-        // box. Every host's `positionedRows`.
+        // box. Every host's `positionedRows`. `sp` is `lo-sparse`'s index or
+        // empty (D1618).
         Port.cellsDrop(fixed, 0);
         Port.cellsDrop(abs, 0);
         Port.cellsDrop(posn, 0);
@@ -727,8 +735,14 @@ final class Layoutfill {
             int dx = 0;
             int dy = 0;
             int stops = 0;
+            // `sp`'s word where it has the node (`lo-sparse`, D1618): the
+            // same answer, read once a run instead of once a box a call.
             if (el >= 0) {
-                w = Usedtext.utWord(t, rows, el, Usedtext.usPosition(), Kwtable.kwtPositioned());
+                if (el < loSparseNodes(sp)) {
+                    w = Port.cellsAt(sp, 1 + el);
+                } else {
+                    w = Usedtext.utWord(t, rows, el, Usedtext.usPosition(), Kwtable.kwtPositioned());
+                }
             }
             if (w >= 0) {
                 Port.cellsPush(posn, 1);
@@ -783,6 +797,10 @@ final class Layoutfill {
             b += 1;
         }
         return n;
+    }
+    public static int loPositionedRows(Port.Cells boxes, byte[] t, Port.Cells rows, Port.Cells lens, Port.Cells wmd, Port.Cells fixed, Port.Cells abs, Port.Cells posn, Port.Cells rel, Port.Cells relpct) {
+        // `lo-positioned-rows-in` with no index.
+        return loPositionedRowsIn(boxes, t, rows, lens, wmd, Port.newCells(), fixed, abs, posn, rel, relpct);
     }
     public static int loGridLine(byte[] t, Port.Cells rows, Port.Cells toks, Port.Cells names, Port.Cells text, int el, int slot, int side) {
         // One `grid-*-start`/`-end` as `tg-line` reads it (D951), over the
@@ -2081,6 +2099,53 @@ final class Layoutfill {
             return 0;
         }
         return 1;
+    }
+    public static int loSparse(Port.Cells nodes, byte[] t, Port.Cells rows, Port.Cells sp) {
+        // D1618 (B21 ST11): THE FEW NODES THAT SET A SPARSE PROPERTY, read
+        // once a projection run. `lo-positioned-rows` read every box's
+        // `position` twice a run, and the margin pass every node's
+        // `running()` and `string-set` -- whole-document walks of the
+        // computed-text table, the largest arena, whose per-page cost grew
+        // with the document as its pages went cold. `sp`: the node count
+        // `n`; `n` cells, each node's `position` word (`ut-word` over
+        // `kwt-positioned`, -1 for none); then a count and the running
+        // elements (`lo-running`), then a count and the elements with a
+        // `string-set` text, each in document order. Answers `n`.
+        Port.cellsDrop(sp, 0);
+        int n = Dom.nodeCount(nodes);
+        Port.Cells run = Port.newCells();
+        Port.Cells sets = Port.newCells();
+        int el = 0;
+        Port.cellsPush(sp, n);
+        while (el < n) {
+            Port.cellsPush(sp, Usedtext.utWord(t, rows, el, Usedtext.usPosition(), Kwtable.kwtPositioned()));
+            if (Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement()) {
+                if (loRunning(t, rows, el) == 1) {
+                    Port.cellsPush(run, el);
+                }
+                int i = Usedtext.utAt(rows, el, Usedtext.usStringSet());
+                if (i >= 0) {
+                    if (Port.cellsAt(rows, i + 1) > 0) {
+                        Port.cellsPush(sets, el);
+                    }
+                }
+            }
+            el += 1;
+        }
+        Port.cellsPush(sp, Port.cellsLen(run));
+        Port.cellsAppend(sp, run, 0, Port.cellsLen(run));
+        Port.cellsPush(sp, Port.cellsLen(sets));
+        Port.cellsAppend(sp, sets, 0, Port.cellsLen(sets));
+        return n;
+    }
+    public static int loSparseRunning(Port.Cells sp) {
+        // Where `lo-sparse`'s running elements' count is.
+        return 1 + Port.cellsAt(sp, 0);
+    }
+    public static int loSparseSets(Port.Cells sp) {
+        // Where its `string-set` elements' count is.
+        int r = loSparseRunning(sp);
+        return (r + 1) + Port.cellsAt(sp, r);
     }
     public static int loDisplayOne(Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells res, int resolved, int el, Port.Cells toks, Port.Cells out, Port.Cells disp) {
         // One element's display row; see `lo-display`.

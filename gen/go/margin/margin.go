@@ -906,7 +906,13 @@ func mgNameIs(b []byte, toks *port.Cells, t int32, rnames *port.Cells, at int32,
 	return 1
 }
 
-func MgAssigned(boxes *port.Cells, nodes *port.Cells, state *port.Cells, pages int32, el int32, out *port.Cells) int32 {
+func mgFew() int32 {
+	// How many candidate elements a table walks the boxes for directly
+	// rather than index them (`mg-assigned-scan`, D1618).
+	return 4
+}
+
+func MgAssignedScan(boxes *port.Cells, nodes *port.Cells, state *port.Cells, pages int32, el int32, out *port.Cells) int32 {
 	stateV := state.V
 	// Where an assignment element `el` makes stands: `out` gets the page
 	// of the first box, in box order, of a node at or after it in
@@ -915,6 +921,9 @@ func MgAssigned(boxes *port.Cells, nodes *port.Cells, state *port.Cells, pages i
 	// there but its ancestors'. css-gcpm-3 1.1.1 assigns `at the point
 	// when the content box of the element is first created (or would
 	// have been created if the element's display value is none)`.
+	// THE WALK, for a pass of a few assignments (D1618): `mg-assigned`'s
+	// index costs a handful of passes over the boxes, which one or two
+	// walks beat. The same answer.
 	port.CellsDrop(out, 0)
 	var nb int32 = boxtree.BxCount(boxes)
 	var page int32 = -1
@@ -955,18 +964,231 @@ func MgAssigned(boxes *port.Cells, nodes *port.Cells, state *port.Cells, pages i
 	return page
 }
 
-func MgRunningTable(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, state *port.Cells, pages int32, run *port.Cells, rnames *port.Cells) int32 {
+func MgAssignIndex(boxes *port.Cells, state *port.Cells, ax *port.Cells) int32 {
+	stateV := state.V
+	// What `mg-assigned` reads, once for every assignment of a pass
+	// (D1618): it walked EVERY box for each assignment element, so a
+	// document that sets a string or runs an element on every page
+	// paid pages x boxes. `ax`: the element count `ne` (one past the
+	// largest element a placed box has); `ne` cells, the first placed
+	// box in box order of a node at or after each element (-1 for
+	// none: a suffix minimum, as `xp-page-index`); the page count `np`
+	// (one past the largest page); `np + 1` offsets; and the placed
+	// boxes of each page in box order. A placed box has an element and
+	// a page in `state`. Answers `ne`.
+	port.CellsDrop(ax, 0)
+	var ns int32 = boxtree.BxCount(boxes)
+	var ne int32 = 0
+	var np int32 = 0
+	var b int32 = 0
+	if ns > int32(len(stateV)) {
+		ns = int32(len(stateV))
+	}
+	for b < ns {
+		var e0 int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+		var p0 int32 = stateV[b]
+		if (e0 >= 0) && (p0 >= 0) {
+			if e0 >= ne {
+				ne = e0 + 1
+			}
+			if p0 >= np {
+				np = p0 + 1
+			}
+		}
+		b += 1
+	}
+	port.CellsPush(ax, ne)
+	var i0 int32 = 0
+	for i0 < ne {
+		port.CellsPush(ax, -1)
+		i0 += 1
+	}
+	b = ns
+	for b > 0 {
+		b -= 1
+		var e1 int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+		if (e1 >= 0) && (stateV[b] >= 0) {
+			port.CellsSet(ax, 1+e1, b)
+		}
+	}
+	var es int32 = ne - 1
+	var first int32 = -1
+	for es >= 0 {
+		var v int32 = port.CellsAt(ax, 1+es)
+		if v >= 0 {
+			if (first < 0) || (v < first) {
+				first = v
+			}
+		}
+		port.CellsSet(ax, 1+es, first)
+		es -= 1
+	}
+	var off int32 = 2 + ne
+	var cur *port.Cells = port.NewCells()
+	var pg int32 = 0
+	// `np`, then the offsets: page p's boxes are `off + p` to
+	// `off + p + 1`, counted first and summed, then placed in box
+	// order through `cur`.
+	port.CellsPush(ax, np)
+	for pg <= np {
+		port.CellsPush(ax, 0)
+		pg += 1
+	}
+	b = 0
+	for b < ns {
+		var e2 int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+		var p2 int32 = stateV[b]
+		if (e2 >= 0) && (p2 >= 0) {
+			var c2 int32 = port.CellsAt(ax, (off+p2)+1) + 1
+			port.CellsSet(ax, (off+p2)+1, c2)
+		}
+		b += 1
+	}
+	pg = 0
+	for pg < np {
+		var from int32 = port.CellsAt(ax, off+pg)
+		var upto int32 = port.CellsAt(ax, (off+pg)+1) + from
+		port.CellsSet(ax, (off+pg)+1, upto)
+		port.CellsPush(cur, from)
+		pg += 1
+	}
+	var at int32 = (off + np) + 1
+	var total int32 = port.CellsAt(ax, off+np)
+	var i3 int32 = 0
+	for i3 < total {
+		port.CellsPush(ax, -1)
+		i3 += 1
+	}
+	b = 0
+	for b < ns {
+		var e3 int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+		var p3 int32 = stateV[b]
+		if (e3 >= 0) && (p3 >= 0) {
+			var slot int32 = port.CellsAt(cur, p3)
+			port.CellsSet(ax, at+slot, b)
+			port.CellsSet(cur, p3, slot+1)
+		}
+		b += 1
+	}
+	return ne
+}
+
+func MgAssigned(boxes *port.Cells, nodes *port.Cells, state *port.Cells, pages int32, el int32, ax *port.Cells, out *port.Cells) int32 {
+	stateV := state.V
+	// Where an assignment element `el` makes stands: `out` gets the page
+	// of the first box, in box order, of a node at or after it in
+	// document order -- the page it is on, or would have been on with no
+	// box of its own -- and whether it LEADS that page: no box before it
+	// there but its ancestors'. css-gcpm-3 1.1.1 assigns `at the point
+	// when the content box of the element is first created (or would
+	// have been created if the element's display value is none)`.
+	// `ax` is `mg-assign-index`'s, built here when empty (D1618).
+	port.CellsDrop(out, 0)
+	if port.CellsLen(ax) == 0 {
+		MgAssignIndex(boxes, state, ax)
+	}
+	var ne int32 = port.CellsAt(ax, 0)
+	var off int32 = 2 + ne
+	var np int32 = port.CellsAt(ax, 1+ne)
+	var page int32 = -1
+	var leads int32 = 1
+	if el < ne {
+		var fb int32 = port.CellsAt(ax, 1+el)
+		if fb >= 0 {
+			page = stateV[fb]
+		}
+	}
+	if page < 0 {
+		page = pages - 1
+	}
+	// THE BOXES OF THAT PAGE ONLY: a box before `el` there that is
+	// not its ancestor means it does not lead. A page with no placed
+	// box has none; `pages` 0 leaves page -1, which the old walk
+	// matched against unplaced boxes, so it walks them as it did.
+	if (page >= 0) && (page < np) {
+		var at int32 = (off + np) + 1
+		var i int32 = port.CellsAt(ax, off+page)
+		var to int32 = port.CellsAt(ax, (off+page)+1)
+		for i < to {
+			var e2 int32 = boxtree.BxAt(boxes, port.CellsAt(ax, at+i), boxtree.BfEl())
+			if e2 < el {
+				if mgAncestorOf(nodes, e2, el) == 0 {
+					leads = 0
+					i = to
+				}
+			}
+			i += 1
+		}
+	}
+	if page < 0 {
+		var nb int32 = boxtree.BxCount(boxes)
+		var b int32 = 0
+		for b < nb {
+			var e2 int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+			if e2 >= 0 {
+				if e2 < el {
+					if b < int32(len(stateV)) {
+						if stateV[b] == page {
+							if mgAncestorOf(nodes, e2, el) == 0 {
+								leads = 0
+							}
+						}
+					}
+				}
+			}
+			b += 1
+		}
+	}
+	port.CellsPush(out, page)
+	port.CellsPush(out, leads)
+	return page
+}
+
+func mgCandidates(nodes *port.Cells, sp *port.Cells, sets int32, out *port.Cells) int32 {
+	spV := sp.V
+	// The nodes an assignment table walks, in document order (D1618):
+	// every node with no `lo-sparse` index; with one, its running
+	// elements (`sets` 0) or its `string-set` elements (1), and any
+	// node made after it. The tables test each as before, so the list
+	// only skips nodes that would fail.
+	port.CellsDrop(out, 0)
+	var n int32 = dom.NodeCount(nodes)
+	var from int32 = 0
+	if int32(len(spV)) > 0 {
+		var at int32 = layoutfill.LoSparseRunning(sp)
+		var i int32 = 0
+		if sets == 1 {
+			at = layoutfill.LoSparseSets(sp)
+		}
+		for i < spV[at] {
+			port.CellsPush(out, spV[(at+1)+i])
+			i += 1
+		}
+		from = layoutfill.LoSparseNodes(sp)
+	}
+	for from < n {
+		port.CellsPush(out, from)
+		from += 1
+	}
+	return port.CellsLen(out)
+}
+
+func MgRunningTable(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, state *port.Cells, pages int32, sp *port.Cells, run *port.Cells, rnames *port.Cells) int32 {
 	rowsV := rows.V
-	// Every running element of the document, as `run` rows (above).
+	// Every running element of the document, as `run` rows (above):
+	// the nodes `lo-sparse`'s `sp` lists, or every node with none.
 	// Answers how many.
 	port.CellsDrop(run, 0)
 	port.CellsDrop(rnames, 0)
-	var n int32 = dom.NodeCount(nodes)
+	var cand *port.Cells = port.NewCells()
+	var n int32 = mgCandidates(nodes, sp, 0, cand)
+	var ci int32 = 0
 	var v *port.Bytes = port.NewBytes()
 	var toks *port.Cells = port.NewCells()
 	var pl *port.Cells = port.NewCells()
-	var el int32 = 0
-	for el < n {
+	var ax *port.Cells = port.NewCells()
+	for ci < n {
+		var el int32 = port.CellsAt(cand, ci)
 		if dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement() {
 			if layoutfill.LoRunning(t, rows, el) == 1 {
 				var i int32 = usedtext.UtAt(rows, el, usedtext.UsPosition())
@@ -997,7 +1219,11 @@ func MgRunningTable(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.C
 						}
 					}
 				}
-				MgAssigned(boxes, nodes, state, pages, el, pl)
+				if n <= mgFew() {
+					MgAssignedScan(boxes, nodes, state, pages, el, pl)
+				} else {
+					MgAssigned(boxes, nodes, state, pages, el, ax, pl)
+				}
 				page = port.CellsAt(pl, 0)
 				leads = port.CellsAt(pl, 1)
 				port.CellsPush(run, el)
@@ -1007,14 +1233,126 @@ func MgRunningTable(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.C
 				port.CellsPush(run, port.CellsLen(rnames)-nat)
 			}
 		}
-		el += 1
+		ci += 1
 	}
 	return port.CellsLen(run) / MgRunStride()
 }
 
-func MgElementOf(b []byte, toks *port.Cells, t int32, page int32, run *port.Cells, rnames *port.Cells) int32 {
+func MgNameGroups(rows *port.Cells, stride int32, names *port.Cells, byrow int32, gx *port.Cells) int32 {
+	rowsV := rows.V
+	namesV := names.V
+	// D1618: an assignment table (`run` or `str`, `stride` cells a
+	// row, its name's code points at fields 3 and 4 in `names`) grouped
+	// by name, once a margin pass, for `mg-element-of-in` and
+	// `mg-string-of-in`: they filtered every row by name for every
+	// margin box of every page. `gx`: the group count, five cells a
+	// group (its name's start and length, its row count, whether its
+	// pages never fall (`rn-sorted`), where its table starts), then each
+	// group's `nome.running` table in row order: page, leads, and the
+	// row's element (`byrow` 0) or its index (1), as the filters made.
+	port.CellsDrop(gx, 0)
+	var nr int32 = int32(len(rowsV)) / stride
+	var first *port.Cells = port.NewCells()
+	var rowg *port.Cells = port.NewCells()
+	var r int32 = 0
+	for r < nr {
+		var at int32 = rowsV[(r*stride)+3]
+		var nlen int32 = rowsV[(r*stride)+4]
+		var g int32 = 0
+		var found int32 = -1
+		for g < port.CellsLen(first) {
+			var fr int32 = port.CellsAt(first, g)
+			var fat int32 = rowsV[(fr*stride)+3]
+			var flen int32 = rowsV[(fr*stride)+4]
+			if flen == nlen {
+				var q int32 = 0
+				var same int32 = 1
+				for q < nlen {
+					if namesV[fat+q] != namesV[at+q] {
+						same = 0
+						q = nlen
+					}
+					q += 1
+				}
+				if same == 1 {
+					found = g
+					g = port.CellsLen(first)
+				}
+			}
+			g += 1
+		}
+		if found < 0 {
+			found = port.CellsLen(first)
+			port.CellsPush(first, r)
+		}
+		port.CellsPush(rowg, found)
+		r += 1
+	}
+	var ng int32 = port.CellsLen(first)
+	var g2 int32 = 0
+	port.CellsPush(gx, ng)
+	for g2 < ng {
+		var fr2 int32 = port.CellsAt(first, g2)
+		port.CellsPush(gx, rowsV[(fr2*stride)+3])
+		port.CellsPush(gx, rowsV[(fr2*stride)+4])
+		port.CellsPush(gx, 0)
+		port.CellsPush(gx, 0)
+		port.CellsPush(gx, 0)
+		g2 += 1
+	}
+	g2 = 0
+	for g2 < ng {
+		var head int32 = 1 + (g2 * 5)
+		var tab int32 = port.CellsLen(gx)
+		var r2 int32 = 0
+		var count int32 = 0
+		for r2 < nr {
+			if port.CellsAt(rowg, r2) == g2 {
+				var base int32 = r2 * stride
+				port.CellsPush(gx, rowsV[base+1])
+				port.CellsPush(gx, rowsV[base+2])
+				if byrow == 1 {
+					port.CellsPush(gx, r2)
+				} else {
+					port.CellsPush(gx, rowsV[base])
+				}
+				count += 1
+			}
+			r2 += 1
+		}
+		port.CellsSet(gx, head+2, count)
+		port.CellsSet(gx, head+4, tab)
+		var sorted int32 = running.RnSorted(gx, tab, count)
+		port.CellsSet(gx, head+3, sorted)
+		g2 += 1
+	}
+	return port.CellsAt(gx, 0)
+}
+
+func mgGroupPick(b []byte, toks *port.Cells, a int32, names *port.Cells, gx *port.Cells, page int32, which int32) int32 {
+	gxV := gx.V
+	// `rn-of`'s pick among the rows named by ident token `a`, through
+	// `mg-name-groups`' `gx`: `rn-none` for a name no row has, -2 for a
+	// group whose pages fall, which the caller filters as before.
+	var ng int32 = gxV[0]
+	var g int32 = 0
+	for g < ng {
+		var head int32 = 1 + (g * 5)
+		if mgNameIs(b, toks, a, names, gxV[head], gxV[head+1]) == 1 {
+			if gxV[head+3] == 0 {
+				return -2
+			}
+			return running.RnOfSorted(gx, gxV[head+4], gxV[head+2], page, which)
+		}
+		g += 1
+	}
+	return running.RnNone()
+}
+
+func MgElementOfIn(b []byte, toks *port.Cells, t int32, page int32, run *port.Cells, rnames *port.Cells, rx *port.Cells) int32 {
 	toksV := toks.V
 	runV := run.V
+	rxV := rx.V
 	// `element(<name>, <keyword>?)` at function token `t`, for
 	// `page`: the running element's node, or `rn-none`.
 	var n int32 = int32(len(toksV))
@@ -1044,6 +1382,13 @@ func MgElementOf(b []byte, toks *port.Cells, t int32, page int32, run *port.Cell
 			}
 		}
 	}
+	// `rx` is `mg-name-groups` over `run`, or empty (D1618).
+	if int32(len(rxV)) > 0 {
+		var got int32 = mgGroupPick(b, toks, a, rnames, rx, page, which)
+		if got != -2 {
+			return got
+		}
+	}
 	var nr int32 = int32(len(runV)) / MgRunStride()
 	var r int32 = 0
 	for r < nr {
@@ -1056,6 +1401,12 @@ func MgElementOf(b []byte, toks *port.Cells, t int32, page int32, run *port.Cell
 		r += 1
 	}
 	return running.RnOf(table, page, which)
+}
+
+func MgElementOf(b []byte, toks *port.Cells, t int32, page int32, run *port.Cells, rnames *port.Cells) int32 {
+	// `element(<name>, <keyword>?)` at function token `t`, for
+	// `page`: the running element's node, or `rn-none`.
+	return MgElementOfIn(b, toks, t, page, run, rnames, port.NewCells())
 }
 
 func MgStrStride() int32 {
@@ -1219,20 +1570,24 @@ func MgStringValue(b []byte, toks *port.Cells, from int32, to int32, boxes *port
 	return port.CellsLen(out) - start
 }
 
-func MgStringTable(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, gcx *port.Cells, t []byte, rows *port.Cells, state *port.Cells, pages int32, str *port.Cells, snames *port.Cells, svals *port.Cells) int32 {
+func MgStringTable(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, gcx *port.Cells, t []byte, rows *port.Cells, state *port.Cells, pages int32, sp *port.Cells, str *port.Cells, snames *port.Cells, svals *port.Cells) int32 {
 	rowsV := rows.V
 	// Every named-string assignment of the document, as `str` rows
-	// (above); a `string-set` of several pairs is several rows. Answers
-	// how many.
+	// (above); a `string-set` of several pairs is several rows: the
+	// elements `lo-sparse`'s `sp` lists, or every node with none.
+	// Answers how many.
 	port.CellsDrop(str, 0)
 	port.CellsDrop(snames, 0)
 	port.CellsDrop(svals, 0)
-	var n int32 = dom.NodeCount(nodes)
+	var cand *port.Cells = port.NewCells()
+	var n int32 = mgCandidates(nodes, sp, 1, cand)
+	var ci int32 = 0
 	var v *port.Bytes = port.NewBytes()
 	var toks *port.Cells = port.NewCells()
 	var pl *port.Cells = port.NewCells()
-	var el int32 = 0
-	for el < n {
+	var ax *port.Cells = port.NewCells()
+	for ci < n {
+		var el int32 = port.CellsAt(cand, ci)
 		if dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement() {
 			var i int32 = usedtext.UtAt(rows, el, usedtext.UsStringSet())
 			if i >= 0 {
@@ -1252,7 +1607,11 @@ func MgStringTable(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 						port.CellsDrop(toks, 0)
 						csstokens.CssTokenize(toks, vb)
 						nt = port.CellsLen(toks)
-						MgAssigned(boxes, nodes, state, pages, el, pl)
+						if n <= mgFew() {
+							MgAssignedScan(boxes, nodes, state, pages, el, pl)
+						} else {
+							MgAssigned(boxes, nodes, state, pages, el, ax, pl)
+						}
 						j = mgSkip(toks, 0, nt)
 						for j < nt {
 							var nat int32 = port.CellsLen(snames)
@@ -1293,15 +1652,30 @@ func MgStringTable(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 				}
 			}
 		}
-		el += 1
+		ci += 1
 	}
 	return port.CellsLen(str) / MgStrStride()
 }
 
-func MgStringOf(b []byte, toks *port.Cells, t int32, page int32, str *port.Cells, snames *port.Cells, svals *port.Cells, out *port.Cells) int32 {
-	toksV := toks.V
+func mgStringRow(str *port.Cells, svals *port.Cells, pick int32, out *port.Cells) int32 {
 	strV := str.V
 	svalsV := svals.V
+	// Assignment `pick`'s value appended to `out`. Answers how many
+	// code points.
+	var at int32 = strV[(pick*MgStrStride())+5]
+	var cnt int32 = strV[(pick*MgStrStride())+6]
+	var q int32 = 0
+	for q < cnt {
+		port.CellsPush(out, svalsV[at+q])
+		q += 1
+	}
+	return cnt
+}
+
+func MgStringOfIn(b []byte, toks *port.Cells, t int32, page int32, str *port.Cells, snames *port.Cells, svals *port.Cells, sx *port.Cells, out *port.Cells) int32 {
+	toksV := toks.V
+	strV := str.V
+	sxV := sx.V
 	// `string(<name>, <keyword>)` at function token `t`, for `page`:
 	// the value `rn-of` picks among that name's assignments appended to
 	// `out` -- nothing for none (1.1.2: `the entry value may be empty`).
@@ -1333,6 +1707,18 @@ func MgStringOf(b []byte, toks *port.Cells, t int32, page int32, str *port.Cells
 			}
 		}
 	}
+	// `sx` is `mg-name-groups` over `str`, or empty (D1618): its
+	// pick is the row the filter's table would give.
+	var got int32 = -2
+	if int32(len(sxV)) > 0 {
+		got = mgGroupPick(b, toks, a, snames, sx, page, which)
+	}
+	if got != -2 {
+		if got < 0 {
+			return 0
+		}
+		return mgStringRow(str, svals, got, out)
+	}
 	var nr int32 = int32(len(strV)) / MgStrStride()
 	var r int32 = 0
 	for r < nr {
@@ -1348,14 +1734,13 @@ func MgStringOf(b []byte, toks *port.Cells, t int32, page int32, str *port.Cells
 	if pick < 0 {
 		return 0
 	}
-	var at int32 = strV[(pick*MgStrStride())+5]
-	var cnt int32 = strV[(pick*MgStrStride())+6]
-	var q int32 = 0
-	for q < cnt {
-		port.CellsPush(out, svalsV[at+q])
-		q += 1
-	}
-	return cnt
+	return mgStringRow(str, svals, pick, out)
+}
+
+func MgStringOf(b []byte, toks *port.Cells, t int32, page int32, str *port.Cells, snames *port.Cells, svals *port.Cells, out *port.Cells) int32 {
+	// `string(<name>, <keyword>)` at function token `t`, for `page`:
+	// `mg-string-of-in` with no group index.
+	return MgStringOfIn(b, toks, t, page, str, snames, svals, port.NewCells(), out)
 }
 
 func mgCounterText(b []byte, toks *port.Cells, t int32, detail int32, page int32, total int32, pgc *port.Cells, out *port.Cells, gcx *port.Cells) int32 {
@@ -1426,7 +1811,7 @@ func mgCounterText(b []byte, toks *port.Cells, t int32, detail int32, page int32
 	return port.CellsLen(piece)
 }
 
-func MgContentRegistry(v *port.Bytes, page int32, total int32, pgc *port.Cells, run *port.Cells, rnames *port.Cells, str *port.Cells, snames *port.Cells, svals *port.Cells, elems *port.Cells, out *port.Cells, gcx *port.Cells) int32 {
+func MgContentIndexed(v *port.Bytes, page int32, total int32, pgc *port.Cells, run *port.Cells, rnames *port.Cells, str *port.Cells, snames *port.Cells, svals *port.Cells, elems *port.Cells, out *port.Cells, gcx *port.Cells, rx *port.Cells, sx *port.Cells) int32 {
 	// A margin box's `content` text resolved for one page into code
 	// points in `out`: the strings and the page counters, in order.
 	// Answers 1 when the box is GENERATED -- a value other than `none`
@@ -1460,14 +1845,14 @@ func MgContentRegistry(v *port.Bytes, page int32, total int32, pgc *port.Cells, 
 			mgCounterText(b, toks, t, contentlist.ClDetail(items, i), page, total, pgc, out, gcx)
 		}
 		if kind == contentlist.CiStringFn() {
-			MgStringOf(b, toks, t, page, str, snames, svals, out)
+			MgStringOfIn(b, toks, t, page, str, snames, svals, sx, out)
 		}
 		// AN UNKNOWN FUNCTION IS AN IMAGE to `cl-read`, and
 		// `element()` is one of those (D730).
 		if kind == contentlist.CiImage() {
 			if port.CellsAt(toks, t) == csstokens.CtFunction() {
 				if mgTokenIsCi(b, toks, t, 14, 1) == 1 {
-					var r int32 = MgElementOf(b, toks, t, page, run, rnames)
+					var r int32 = MgElementOfIn(b, toks, t, page, run, rnames, rx)
 					if r >= 0 {
 						port.CellsPush(elems, r)
 					}
@@ -1477,6 +1862,11 @@ func MgContentRegistry(v *port.Bytes, page int32, total int32, pgc *port.Cells, 
 		i += 1
 	}
 	return 1
+}
+
+func MgContentRegistry(v *port.Bytes, page int32, total int32, pgc *port.Cells, run *port.Cells, rnames *port.Cells, str *port.Cells, snames *port.Cells, svals *port.Cells, elems *port.Cells, out *port.Cells, gcx *port.Cells) int32 {
+	// `mg-content-indexed` with no group indexes.
+	return MgContentIndexed(v, page, total, pgc, run, rnames, str, snames, svals, elems, out, gcx, port.NewCells(), port.NewCells())
 }
 
 func MgContent(v *port.Bytes, page int32, total int32, pgc *port.Cells, run *port.Cells, rnames *port.Cells, str *port.Cells, snames *port.Cells, svals *port.Cells, elems *port.Cells, out *port.Cells) int32 {
@@ -2057,19 +2447,32 @@ func miSet(inst *port.Cells, i int32, f int32, v int32) int32 {
 	return 0
 }
 
-func mgFind(inst *port.Cells, page int32, which int32) int32 {
+func MgFind(inst *port.Cells, page int32, which int32) int32 {
 	instV := inst.V
 	// The row of box `which` on `page`, or -1 where it is not
-	// generated. The rows are in page order, sixteen at most a page.
+	// generated. The rows are in page order, sixteen at most a page
+	// (`mg-pass` pushes them page by page), so the page's first row is
+	// a binary search and its rows follow it (D1618: a walk from the
+	// first row was every page's rows for every page, quadratic).
 	var n int32 = int32(len(instV)) / MgInstStride()
-	var i int32 = 0
-	for i < n {
-		if miAt(inst, i, miPage()) == page {
-			if miAt(inst, i, miWhich()) == which {
-				return i
-			}
+	var lo int32 = 0
+	var hi int32 = n
+	for lo < hi {
+		var mid int32 = (lo + hi) / 2
+		if miAt(inst, mid, miPage()) < page {
+			lo = mid + 1
+		} else {
+			hi = mid
 		}
-		i += 1
+	}
+	for lo < n {
+		if miAt(inst, lo, miPage()) != page {
+			return -1
+		}
+		if miAt(inst, lo, miWhich()) == which {
+			return lo
+		}
+		lo += 1
 	}
 	return -1
 }
@@ -2324,9 +2727,9 @@ func mgPlaceEdge(inst *port.Cells, model *port.Cells, intr *port.Cells, geo *por
 	// with the start, C with the end and B centred. Along the top and
 	// bottom the widths go into the model, which the text is broken
 	// to; down a side the heights go in the row.
-	var ia int32 = mgFind(inst, p, mgEdgeBox(edge, 0))
-	var ib int32 = mgFind(inst, p, mgEdgeBox(edge, 1))
-	var ic int32 = mgFind(inst, p, mgEdgeBox(edge, 2))
+	var ia int32 = MgFind(inst, p, mgEdgeBox(edge, 0))
+	var ib int32 = MgFind(inst, p, mgEdgeBox(edge, 1))
+	var ic int32 = MgFind(inst, p, mgEdgeBox(edge, 2))
 	var vertical int32 = edge % 2
 	var prow *port.Cells = port.NewCells()
 	var used *port.Cells = port.NewCells()
@@ -2351,7 +2754,7 @@ func mgPlaceEdge(inst *port.Cells, model *port.Cells, intr *port.Cells, geo *por
 	port.CellsPush(used, 0)
 	pagebox.PbResolve(prow, avail, used, port.NewCells(), port.NewCells(), port.NewCells())
 	for k < 3 {
-		var i int32 = mgFind(inst, p, mgEdgeBox(edge, k))
+		var i int32 = MgFind(inst, p, mgEdgeBox(edge, k))
 		if i >= 0 {
 			var b int32 = miAt(inst, i, miBox())
 			var at int32 = pagebox.PbPosition(prow, used, avail, k)
@@ -3232,14 +3635,15 @@ func MgPageBgImages(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port
 	return port.CellsLen(out) / pagectx.PcxPageBgiStride()
 }
 
-func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, geo *port.Cells, mboxes *port.Cells, mkids *port.Cells, dboxes *port.Cells, dkids *port.Cells, dnodes *port.Cells, attrs *port.Cells, dtext *port.Cells, dpgen *port.Cells, dpimg *port.Cells, dimgs *port.Cells, gcx *port.Cells, state *port.Cells, dsizes *port.Cells, dlens *port.Cells, t []byte, rows *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, uni *port.Cells, mtape *port.Cells, rel int32, pages int32, mode int32, dir int32, prog int32, root int32, vw int32, vh int32, cimg *port.Cells, mkeys *port.Cells) int32 {
+func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, geo *port.Cells, mboxes *port.Cells, mkids *port.Cells, dboxes *port.Cells, dkids *port.Cells, dnodes *port.Cells, attrs *port.Cells, dtext *port.Cells, dpgen *port.Cells, dpimg *port.Cells, dimgs *port.Cells, gcx *port.Cells, state *port.Cells, dsizes *port.Cells, dlens *port.Cells, t []byte, rows *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, uni *port.Cells, mtape *port.Cells, rel int32, pages int32, mode int32, dir int32, prog int32, root int32, vw int32, vh int32, cimg *port.Cells, mkeys *port.Cells, sp *port.Cells) int32 {
 	// Every page's margin boxes, laid out and painted into `mtape`; the
 	// ToUnicode pairs their glyphs need are appended to `uni`. `rel` is
 	// the root element (the main document's), `rows` and `t` its
 	// computed-text table, `root` the root font size. `mboxes` and
 	// `mkids` are scratch. The document's boxes, DOM, text, winning
 	// state and resolved lengths are for its running elements (D1111).
-	// Answers how many margin boxes it drew.
+	// Answers how many margin boxes it drew. `sp` is the run's
+	// `lo-sparse` index, or empty (D1618).
 	port.CellsDrop(mtape, 0)
 	if mgFrameHasAny(cpg, geo) == 0 {
 		return 0
@@ -3263,6 +3667,8 @@ func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, 
 	var cps *port.Cells = port.NewCells()
 	var run *port.Cells = port.NewCells()
 	var rnames *port.Cells = port.NewCells()
+	var rx *port.Cells = port.NewCells()
+	var sx *port.Cells = port.NewCells()
 	var elems *port.Cells = port.NewCells()
 	var pairs *port.Cells = port.NewCells()
 	var str *port.Cells = port.NewCells()
@@ -3278,8 +3684,10 @@ func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, 
 	port.CellsDrop(mkeys, 0)
 	generated.GnPictureList(dboxes, dnodes, t, rows, dimgs, dpgen, pictures)
 	MgPageCountersFrames(cpg, cdt, cdx, cdb, geo, pages, prog, pgc)
-	MgRunningTable(dboxes, dnodes, t, rows, state, pages, run, rnames)
-	MgStringTable(dboxes, dkids, dnodes, attrs, dtext, gcx, t, rows, state, pages, str, snames, svals)
+	MgRunningTable(dboxes, dnodes, t, rows, state, pages, sp, run, rnames)
+	MgStringTable(dboxes, dkids, dnodes, attrs, dtext, gcx, t, rows, state, pages, sp, str, snames, svals)
+	MgNameGroups(run, MgRunStride(), rnames, 0, rx)
+	MgNameGroups(str, MgStrStride(), snames, 1, sx)
 	// THE TEXT ARENA STARTS AS THE DOCUMENT'S, so a clone's characters
 	// and its attributes' keep their offsets.
 	var tx int32 = 0
@@ -3302,7 +3710,7 @@ func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, 
 		for which < 16 {
 			mgFrameCands(cpg, geo, p, cascadeloop.CwMarginCode(k, which), bcand)
 			if MgText(bcand, props.PropContent(), cdt, cdx, cdb, v) == 1 {
-				if MgContentRegistry(v, p, pages, pgc, run, rnames, str, snames, svals, elems, cps, gcx) == 1 {
+				if MgContentIndexed(v, p, pages, pgc, run, rnames, str, snames, svals, elems, cps, gcx, rx, sx) == 1 {
 					var el int32 = dom.NewElement(nodes, 0, 0, -1, 0)
 					var bw int32 = cascade.CcWinner(bcand, props.PropBackgroundImage())
 					dom.AppendChild(nodes, 0, el)

@@ -140,7 +140,11 @@ pub(crate) fn pf_colour_state(t: &[u8], rows: &mut crate::port::Cells, mut toks:
     let at: i32 = crate::port::cells_at(rows, i);
     let span: i32 = crate::port::cells_at(rows, i + 1);
     let key: i32 = at * pf_memo_stride();
-    let need: i32 = (crate::port::blob_len(t) + 1) * pf_memo_stride();
+    let need: i32 = key + pf_memo_stride();
+    // GROWN TO THE TEXT ASKED, not to the whole table (D1618): each
+    // 2,048-box unit has its own memo, and sizing every one to `t`
+    // cost units x texts -- quadratic in the document. A slot past
+    // the end reads as nothing kept, which is what a nought is.
     while crate::port::cells_len(memo) < need {
         crate::port::cells_push(memo, 0);
     }

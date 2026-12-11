@@ -115,7 +115,11 @@ final class Paintfill {
         int at = Port.cellsAt(rows, i);
         int span = Port.cellsAt(rows, i + 1);
         int key = at * pfMemoStride();
-        int need = (Port.blobLen(t) + 1) * pfMemoStride();
+        int need = key + pfMemoStride();
+        // GROWN TO THE TEXT ASKED, not to the whole table (D1618): each
+        // 2,048-box unit has its own memo, and sizing every one to `t`
+        // cost units x texts -- quadratic in the document. A slot past
+        // the end reads as nothing kept, which is what a nought is.
         while (Port.cellsLen(memo) < need) {
             Port.cellsPush(memo, 0);
         }

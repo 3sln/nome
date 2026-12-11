@@ -1446,6 +1446,7 @@ final class Projloop {
         Port.Cells tlmemo = Port.newCells();
         Port.Cells tpd = Port.newCells();
         Port.Cells twc = Port.newCells();
+        Port.Cells tsparse = Port.newCells();
         Port.Cells tkept = Port.newCells();
         Port.Cells tlmpost = Port.newCells();
         Port.Cells tlbpost = Port.newCells();
@@ -1591,7 +1592,10 @@ final class Projloop {
             int orthow = 0;
             int pass = 0;
             // THE OUT-OF-FLOW ROWS EARLY TOO (D1240), for `pj-abs-widths`.
-            Layoutfill.loPositionedRows(boxes, t, rows, lens, wmd, pfixed, pabs, pposn, prel, Port.newCells());
+            if (Port.cellsLen(tsparse) == 0) {
+                Layoutfill.loSparse(nodes, t, rows, tsparse);
+            }
+            Layoutfill.loPositionedRowsIn(boxes, t, rows, lens, wmd, tsparse, pfixed, pabs, pposn, prel, Port.newCells());
             Transformlayout.tlPosition(boxes, kids, nodes, t, rows, pfixed, pabs, pposn, prel);
             Transformlayout.tlInlineCb(boxes, kids, nodes, t, rows, pfixed, pabs, pposn, prel);
             Svgforeignbox.foPosition(boxes, kids, nodes, pabs, pposn);
@@ -1907,7 +1911,10 @@ final class Projloop {
         Port.Cells posn = Port.newCells();
         Port.Cells rel = Port.newCells();
         Port.Cells relpct = Port.newCells();
-        Layoutfill.loPositionedRows(boxes, t, rows, lens, wmd, fixed, abs, posn, rel, relpct);
+        if (Port.cellsLen(tsparse) == 0) {
+            Layoutfill.loSparse(nodes, t, rows, tsparse);
+        }
+        Layoutfill.loPositionedRowsIn(boxes, t, rows, lens, wmd, tsparse, fixed, abs, posn, rel, relpct);
         Transformlayout.tlPosition(boxes, kids, nodes, t, rows, fixed, abs, posn, rel);
         Transformlayout.tlInlineCb(boxes, kids, nodes, t, rows, fixed, abs, posn, rel);
         Svgforeignbox.foPosition(boxes, kids, nodes, abs, posn);
@@ -1991,7 +1998,7 @@ final class Projloop {
         Port.Cells psheet = Port.newCells();
         Port.Cells mkeys = Port.newCells();
         Footpayload.fpdFrameView(geo, pframes, pview);
-        Margin.mgPass(cpg, cdt, cdx, cdb, pview, Port.newCells(), Port.newCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, relem, Port.cellsLen(pagefrags), mode, dir, Round.rdProjectionProgression(brk, broot, mode, dir), root, vw, vh, cimg, mkeys);
+        Margin.mgPass(cpg, cdt, cdx, cdb, pview, Port.newCells(), Port.newCells(), boxes, kids, nodes, attrs, text, pgen, pimg, imgs, gcx, out, sizes, lens, t, rows, faces, fdesc, fspan, uni, mtape, relem, Port.cellsLen(pagefrags), mode, dir, Round.rdProjectionProgression(brk, broot, mode, dir), root, vw, vh, cimg, mkeys, tsparse);
         Port.cellsDrop(geo, 3 * Pagectx.pcxGeoStride());
         // P6.6: EACH PAGE'S `marks` AND `bleed` (css-page-3 7.2, 7.3),
         // first, because the page background's painting area IS the

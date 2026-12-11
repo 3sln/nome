@@ -739,7 +739,7 @@ final class Emitfile {
                 if (kind == Contentlist.ciStringFn()) {
                     if (Port.cellsLen(stringsRead) == 0) {
                         if (Port.cellsLen(kids) > 0) {
-                            Margin.mgStringTable(boxes, kids, nodes, attrs, text, gcx, t, rows, state, pages, strings, names, values);
+                            Margin.mgStringTable(boxes, kids, nodes, attrs, text, gcx, t, rows, state, pages, Port.newCells(), strings, names, values);
                         }
                         Port.cellsPush(stringsRead, 1);
                     }

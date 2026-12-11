@@ -121,13 +121,18 @@ pub(crate) fn glyph_in_format12(b: &[u8], sub: i32, cp: i32) -> i32 {
     }
     return 0;
 }
-pub fn glyph_for(b: &[u8], cp: i32) -> i32 {
-    // The whole path: directory, subtable, lookup.
+pub fn cmap_subtable(b: &[u8]) -> i32 {
+    // The directory and subtable steps of `glyph-for`: the Unicode
+    // subtable's offset, or -1 for a font with no `cmap` or none.
     let cmap: i32 = table_offset(b, 1668112752);
     if cmap < 0 {
-        return 0;
+        return -1;
     }
-    let sub: i32 = unicode_subtable(b, cmap);
+    return unicode_subtable(b, cmap);
+}
+pub fn glyph_in(b: &[u8], sub: i32, cp: i32) -> i32 {
+    // The lookup step, through `cmap-subtable`'s answer (D1619: a
+    // shaper finds the subtable once a face, not once a character).
     if sub < 0 {
         return 0;
     }
@@ -138,6 +143,10 @@ pub fn glyph_for(b: &[u8], cp: i32) -> i32 {
         return 0;
     }
     return glyph_in_format4(b, sub, cp);
+}
+pub fn glyph_for(b: &[u8], cp: i32) -> i32 {
+    // The whole path: directory, subtable, lookup.
+    return glyph_in(b, cmap_subtable(b), cp);
 }
 pub fn table_of(b: &[u8], tag: i32) -> i32 {
     // Public, so the GSUB spike finds its table the same way.

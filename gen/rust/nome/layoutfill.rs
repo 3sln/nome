@@ -740,7 +740,14 @@ pub fn lo_overflow_clips(boxes: &mut crate::port::Cells, nodes: &mut crate::port
     }
     return many;
 }
-pub fn lo_positioned_rows(boxes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, mut fixed: &mut crate::port::Cells, mut abs: &mut crate::port::Cells, mut posn: &mut crate::port::Cells, mut rel: &mut crate::port::Cells, mut relpct: &mut crate::port::Cells) -> i32 {
+pub fn lo_sparse_nodes(sp: &mut crate::port::Cells) -> i32 {
+    // How many nodes `lo-sparse`'s index covers: 0 for an empty one.
+    if crate::port::cells_len(sp) == 0 {
+        return 0;
+    }
+    return crate::port::cells_at(sp, 0);
+}
+pub fn lo_positioned_rows_in(boxes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, sp: &mut crate::port::Cells, mut fixed: &mut crate::port::Cells, mut abs: &mut crate::port::Cells, mut posn: &mut crate::port::Cells, mut rel: &mut crate::port::Cells, mut relpct: &mut crate::port::Cells) -> i32 {
     // `nome.round`'s positioned arenas, from each box's `position`:
     // `posn` one cell a box (1 for any of the four positioned
     // schemes); `rel` three a box, a relative box's offset (§9.4.3,
@@ -748,7 +755,8 @@ pub fn lo_positioned_rows(boxes: &mut crate::port::Cells, t: &[u8], rows: &mut c
     // direction) and whether it is fixed; `relpct` nine a box, the
     // flip, the four lengths and the four percentages `rd-rel-percent`
     // reads (D966); and a row in `abs` or `fixed` for each out-of-flow
-    // box. Every host's `positionedRows`.
+    // box. Every host's `positionedRows`. `sp` is `lo-sparse`'s index or
+    // empty (D1618).
     crate::port::cells_drop(fixed, 0);
     crate::port::cells_drop(abs, 0);
     crate::port::cells_drop(posn, 0);
@@ -762,8 +770,14 @@ pub fn lo_positioned_rows(boxes: &mut crate::port::Cells, t: &[u8], rows: &mut c
         let mut dx: i32 = 0;
         let mut dy: i32 = 0;
         let mut stops: i32 = 0;
+        // `sp`'s word where it has the node (`lo-sparse`, D1618): the
+        // same answer, read once a run instead of once a box a call.
         if el >= 0 {
-            w = ut_word(t, rows, el, us_position(), kwt_positioned());
+            if el < lo_sparse_nodes(sp) {
+                w = crate::port::cells_at(sp, 1 + el);
+            } else {
+                w = ut_word(t, rows, el, us_position(), kwt_positioned());
+            }
         }
         if w >= 0 {
             crate::port::cells_push(posn, 1);
@@ -818,6 +832,10 @@ pub fn lo_positioned_rows(boxes: &mut crate::port::Cells, t: &[u8], rows: &mut c
         b += 1;
     }
     return n;
+}
+pub fn lo_positioned_rows(boxes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, mut fixed: &mut crate::port::Cells, mut abs: &mut crate::port::Cells, mut posn: &mut crate::port::Cells, mut rel: &mut crate::port::Cells, mut relpct: &mut crate::port::Cells) -> i32 {
+    // `lo-positioned-rows-in` with no index.
+    return lo_positioned_rows_in(boxes, t, rows, lens, wmd, &mut crate::port::Cells::new(), fixed, abs, posn, rel, relpct);
 }
 pub fn lo_grid_line(t: &[u8], rows: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut names: &mut crate::port::Cells, mut text: &mut crate::port::Cells, el: i32, slot: i32, side: i32) -> i32 {
     // One `grid-*-start`/`-end` as `tg-line` reads it (D951), over the
@@ -2116,6 +2134,53 @@ pub fn lo_running(t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
         return 0;
     }
     return 1;
+}
+pub fn lo_sparse(nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, mut sp: &mut crate::port::Cells) -> i32 {
+    // D1618 (B21 ST11): THE FEW NODES THAT SET A SPARSE PROPERTY, read
+    // once a projection run. `lo-positioned-rows` read every box's
+    // `position` twice a run, and the margin pass every node's
+    // `running()` and `string-set` -- whole-document walks of the
+    // computed-text table, the largest arena, whose per-page cost grew
+    // with the document as its pages went cold. `sp`: the node count
+    // `n`; `n` cells, each node's `position` word (`ut-word` over
+    // `kwt-positioned`, -1 for none); then a count and the running
+    // elements (`lo-running`), then a count and the elements with a
+    // `string-set` text, each in document order. Answers `n`.
+    crate::port::cells_drop(sp, 0);
+    let n: i32 = node_count(nodes);
+    let run: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sets: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut el: i32 = 0;
+    crate::port::cells_push(sp, n);
+    while el < n {
+        crate::port::cells_push(sp, ut_word(t, rows, el, us_position(), kwt_positioned()));
+        if node_at(nodes, el, nf_kind()) == nk_element() {
+            if lo_running(t, rows, el) == 1 {
+                crate::port::cells_push(run, el);
+            }
+            let i: i32 = ut_at(rows, el, us_string_set());
+            if i >= 0 {
+                if crate::port::cells_at(rows, i + 1) > 0 {
+                    crate::port::cells_push(sets, el);
+                }
+            }
+        }
+        el += 1;
+    }
+    crate::port::cells_push(sp, crate::port::cells_len(run));
+    crate::port::cells_append(sp, run, 0, crate::port::cells_len(run));
+    crate::port::cells_push(sp, crate::port::cells_len(sets));
+    crate::port::cells_append(sp, sets, 0, crate::port::cells_len(sets));
+    return n;
+}
+pub fn lo_sparse_running(sp: &mut crate::port::Cells) -> i32 {
+    // Where `lo-sparse`'s running elements' count is.
+    return 1 + crate::port::cells_at(sp, 0);
+}
+pub fn lo_sparse_sets(sp: &mut crate::port::Cells) -> i32 {
+    // Where its `string-set` elements' count is.
+    let r: i32 = lo_sparse_running(sp);
+    return (r + 1) + crate::port::cells_at(sp, r);
 }
 pub(crate) fn lo_display_one(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, res: &mut crate::port::Cells, resolved: i32, el: i32, mut toks: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut disp: &mut crate::port::Cells) -> i32 {
     // One element's display row; see `lo-display`.
