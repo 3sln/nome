@@ -1471,12 +1471,15 @@ final class Blocklayout {
         // `overflow` other than `visible` (css-break-3 4.1 makes it monolithic);
         // a `visible` one reports its overflow as a block does (D1523).
         // Floats are not counted: where one goes is the float rules'.
+        // D1639: AND AN `auto` BOX ITS `max-height` CLAMPS (`bl-max-only`):
+        // content past it is overflow as past a definite size, which a page
+        // then breaks (`bl-spills`; m7's content past the foot was lost).
         if (blFlows(boxes, facts, model, box) == 0) {
             return 0;
         }
         int first = Fragment.frAt(frags, f, Fragment.ffFirst());
         int end = first + Fragment.frAt(frags, f, Fragment.ffCount());
-        int definite = blDefinite(boxes, lines, facts, model, box);
+        int definite = Lu.luMax(blDefinite(boxes, lines, facts, model, box), blMaxOnly(facts, model, box));
         int reach = Fragment.frAt(frags, f, Fragment.ffBlockSize());
         int j = first;
         while (j < end) {
@@ -3266,6 +3269,68 @@ final class Blocklayout {
         }
         return sized;
     }
+    public static int blMaxOver(Port.Cells model, int box, int maxonly, int maxcarried, int stopped, int sized, int top, int end) {
+        // 1 where this stopped fragment's content passes what is left of
+        // the maximum (the box ends here), 2 where earlier fragments spent
+        // it (the box has no extent left), else 0.
+        if (maxonly == 0) {
+            return 0;
+        }
+        int hi = bmBlockMaxOf(model, box);
+        if ((maxcarried > 0) && (maxcarried >= hi)) {
+            return 2;
+        }
+        if (stopped < 0) {
+            return 0;
+        }
+        if ((maxcarried + ((sized - top) - end)) > hi) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int blMaxEnds(Port.Cells model, Port.Cells brk, int box, int maxcarried, int top) {
+        // What is left of the maximum, with the whole end edge.
+        return (top + (bmBlockMaxOf(model, box) - maxcarried)) + blEdgeEnd(model, brk, box, Fragment.frComplete());
+    }
+    public static int blMaxFixed(Port.Cells model, Port.Cells brk, int box, int over, int maxcarried, int top, int room) {
+        // Whether `bl-max-over`'s fragment takes `bl-max-over-size`: spent,
+        // or ending here where the room holds its end.
+        if (over == 2) {
+            return 1;
+        }
+        if (over == 0) {
+            return 0;
+        }
+        if ((room != Lu.luNone()) && (blMaxEnds(model, brk, box, maxcarried, top) > room)) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int blMaxOverSize(Port.Cells model, Port.Cells brk, int box, int over, int fixed, int maxcarried, int top, int bsize) {
+        // `bl-max-over`'s fragment: nought where spent, else what is left of
+        // the maximum with the whole end edge where the room holds it.
+        if (fixed == 0) {
+            return bsize;
+        }
+        if (over == 2) {
+            return 0;
+        }
+        return blMaxEnds(model, brk, box, maxcarried, top);
+    }
+    public static int blMaxPast(Port.Cells facts, Port.Cells model, Port.Cells frags, int box, int f) {
+        // Whether fragment `f` of a `bl-max-only` box stopped with its
+        // maximum consumed: what goes on is overflow (`bl-overflows`).
+        if (blMaxOnly(facts, model, box) == 0) {
+            return 0;
+        }
+        if (Fragment.frAt(frags, f, Fragment.ffBreak()) < 0) {
+            return 0;
+        }
+        if (Fragment.frAt(frags, f, Fragment.ffConsumed()) < bmBlockMaxOf(model, box)) {
+            return 0;
+        }
+        return 1;
+    }
     public static int blMaxStops(int maxonly, int stopped) {
         // Whether a `bl-max-only` box's fragment carries its extent on:
         // it stopped inside.
@@ -3885,9 +3950,9 @@ final class Blocklayout {
         if (blDefinite(boxes, lines, facts, model, kid) == 0) {
             if ((blAutoCut(boxes, facts, model, kid) == 1) && (Fragment.frAt(frags, f, Fragment.ffConsumed()) > 0)) {
                 return 1;
-            } else {
-                return 0;
             }
+            // D1639: and an `auto` box past its spent maximum.
+            return blMaxPast(facts, model, frags, kid, f);
         }
         if (Fragment.frAt(frags, f, Fragment.ffConsumed()) < Lu.luClamp(bmAt(model, kid, bmBlockSize()))) {
             return 0;
@@ -6034,6 +6099,13 @@ final class Blocklayout {
         if (lines != 1) {
             return 0;
         }
+        // D1640 (B25 leftovers (4) (a)): AND IN A MULTICOL COLUMN, whose
+        // room is the column's: a forced column break between its items
+        // (css-flexbox-1 10) and one too long for the column go on in the
+        // next column, as on a page (local headless Chrome the same).
+        if ((kind == Breaks.bkTypeColumn()) && ((room != Lu.luNone()) && (blPageRoom(tokens, boxes) != Lu.luNone()))) {
+            return 1;
+        }
         return blSliceOn(tokens, boxes, room, kind, 0);
     }
     public static int blColKeep(Port.Cells kidbuf, int kmark, int from, int count) {
@@ -6627,8 +6699,10 @@ final class Blocklayout {
         }
         return 0;
     }
-    public static int blColSplit(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells cands, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells tokens, Port.Cells intr, Port.Cells heights, int box, int inner, int kmark, int count, int room, int mode, int dir, int reverse, int keep, int fresh, int ufc) {
+    public static int blColSplit(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells cands, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells tokens, Port.Cells intr, Port.Cells heights, int box, int inner, int kmark, int count, int room, int mode, int dir, int reverse, int keep, int fresh, int ufc, int kind) {
         // The items' rows (frag, inline, block offset from the border box)
+        // D1640: an item is laid out for the walk's `kind`, so a column
+        // break inside it is taken in a multicol column (B25 leftovers (4)).
         // on `kidbuf` from `kmark`, cut at the room: answers the child index
         // the container breaks at, the rows after it dropped, or
         // `fr-complete` where it does not split.
@@ -6662,7 +6736,7 @@ final class Blocklayout {
                     int imarkF = Port.cellsLen(frags);
                     int imarkL = Port.cellsLen(links);
                     int imarkR = Port.cellsLen(results);
-                    int ig = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kb, inner, room - y, -1, Breaks.bkTypePage(), mode, dir);
+                    int ig = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kb, inner, room - y, -1, kind, mode, dir);
                     if (Fragment.frAt(frags, ig, Fragment.ffBreak()) != Fragment.frComplete()) {
                         Port.cellsSet(kidbuf, at, ig);
                         // D1531: in a column cut inside its items'
@@ -6701,7 +6775,7 @@ final class Blocklayout {
                 int gmarkF = Port.cellsLen(frags);
                 int gmarkL = Port.cellsLen(links);
                 int gmarkR = Port.cellsLen(results);
-                int g = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kb, inner, room - y, -1, Breaks.bkTypePage(), mode, dir);
+                int g = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kb, inner, room - y, -1, kind, mode, dir);
                 if (Fragment.frAt(frags, g, Fragment.ffBreak()) != Fragment.frComplete()) {
                     Port.cellsSet(kidbuf, at, g);
                     if (reverse != 0) {
@@ -7621,7 +7695,7 @@ final class Blocklayout {
         }
         if (splits == 1) {
             if (((total > room) || (ocut == 1)) || ((reverse == 0) && (blColAnyInner(boxes, kids, facts, brk, frags, kidbuf, kmark, fcount, room) == 1))) {
-                stop = blColSplit(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, inner, kmark, fcount, room, mode, dir, reverse, ocut, blColFresh(cresumed, conly), ufc);
+                stop = blColSplit(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, inner, kmark, fcount, room, mode, dir, reverse, ocut, blColFresh(cresumed, conly), ufc, kind);
                 if (stop != Fragment.frComplete()) {
                     placed = (Port.cellsLen(kidbuf) - kmark) / 3;
                     // D1414: cut by a forced break inside an item
@@ -13464,9 +13538,17 @@ final class Blocklayout {
         }
         return 0;
     }
-    public static int blTableHeight(Port.Cells model, int box, int nr, int sy, Port.Cells rh) {
+    public static int blTableHeight(Port.Cells model, int box, int nr, int sy, int head, int bodyEnd, int wrow, int whole, Port.Cells rh) {
         // 17.5.3 leaves extra-height distribution unspecified; equal shares
         // and start-side remainders preserve every row's minimum (D1129).
+        // D1639 (B25 leftovers (66)): THE SHARES GO TO THE BODY ROWS where
+        // there are any: a header or footer row keeps its content's height
+        // (local headless Chrome; a repeated header was the share taller on
+        // every page). (65): ROW `wrow`, continued inside (`whole` not -1),
+        // counts at its unfragmented measure `whole`, not its rest, and
+        // takes no share again: the later rows keep the shares the first
+        // fragment gave them, where they took the split row's rest as its
+        // content and came out short.
         int want = bmAt(model, box, bmBlockSize());
         if (Sizing.szIsAuto(want) == 1) {
             return 0;
@@ -13475,18 +13557,29 @@ final class Blocklayout {
             return 0;
         }
         int have = blTableSpan(rh, 0, nr, sy) + (sy * 2);
+        int lo = 0;
+        int hi = nr;
+        if (bodyEnd > head) {
+            lo = head;
+            hi = bodyEnd;
+        }
+        if (whole >= 0) {
+            have = (have - blRh(rh, wrow)) + whole;
+        }
         if (want > have) {
             int extra = want - have;
-            int share = extra / nr;
-            int rest = extra - (share * nr);
-            int r = 0;
-            while (r < nr) {
-                int had = blRh(rh, r);
-                int add = share;
-                if (r < rest) {
-                    add += 1;
+            int share = extra / (hi - lo);
+            int rest = extra - (share * (hi - lo));
+            int r = lo;
+            while (r < hi) {
+                if ((whole < 0) || (r != wrow)) {
+                    int had = blRh(rh, r);
+                    int add = share;
+                    if ((r - lo) < rest) {
+                        add += 1;
+                    }
+                    blRhSet(rh, r, had + add);
                 }
-                blRhSet(rh, r, had + add);
                 r += 1;
             }
             // D1632: the extra, which makes each row's height its own
@@ -13494,6 +13587,33 @@ final class Blocklayout {
             return extra;
         }
         return 0;
+    }
+    public static int blTableRowWhole(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells cands, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells tokens, Port.Cells intr, Port.Cells heights, int rp, int row, int mode, int dir) {
+        // D1639 (B25 leftovers (65)): row `row` measured whole, as the first
+        // fragment measured it, on a continuation inside it: its cells laid
+        // out from their starts and everything that pushed undone.
+        int w0F = Port.cellsLen(frags);
+        int w0L = Port.cellsLen(links);
+        int w0R = Port.cellsLen(results);
+        int w0S = Port.cellsLen(struts);
+        int w0K = Port.cellsLen(kidbuf);
+        int w0T = Port.cellsLen(tokens);
+        Port.Cells wrh = Port.newCells();
+        Port.Cells wbases = Port.newCells();
+        Port.Cells wdesc = Port.newCells();
+        Port.Cells wcells = Port.newCells();
+        Port.Cells wcfrags = Port.newCells();
+        Port.Cells wtops = Port.newCells();
+        Port.Cells wrfrags = Port.newCells();
+        Port.Cells wci = Port.newCells();
+        int got = blTableMeasureRow(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, wrh, wbases, wdesc, wcells, wcfrags, wtops, wrfrags, wci, rp, row, -1, 0, mode, dir);
+        Port.cellsDrop(frags, w0F);
+        Port.cellsDrop(links, w0L);
+        Port.cellsDrop(results, w0R);
+        Port.cellsDrop(struts, w0S);
+        Port.cellsDrop(kidbuf, w0K);
+        blTokUndo(tokens, w0T);
+        return got;
     }
     public static int blTableColumns(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells kidbuf, Port.Cells boxes, Port.Cells kids, Port.Cells model, int parent, int eis, int top, int height, int mode) {
         int n = Boxtree.bxAt(boxes, parent, Boxtree.bfCount());
@@ -13615,7 +13735,7 @@ final class Blocklayout {
         int t0T = Port.cellsLen(tokens);
         // D1581: a row breaks in its slack on a page only: in a column a
         // spanning table was split by the balancing passes (B25's spanner).
-        if (kind == Breaks.bkTypePage()) {
+        if ((kind == Breaks.bkTypePage()) || (kind == Breaks.bkTypeColumn())) {
             tslack = 1;
         }
         // D1402: A SLICED TABLE'S CONTINUATION starts at its first row,
@@ -13847,7 +13967,13 @@ final class Blocklayout {
             }
             cr = blTableNextRow(rh, cr);
         }
-        tstretch = blTableHeight(model, box, nr, sy, rh);
+        int twhole = -1;
+        if ((inside == 1) && (from < bodyEnd)) {
+            if (Sizing.szIsAuto(bmAt(model, box, bmBlockSize())) == 0) {
+                twhole = blTableRowWhole(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, rp, from, mode, dir);
+            }
+        }
+        tstretch = blTableHeight(model, box, nr, sy, headCount, bodyEnd, from, twhole, rh);
         // B1 (D1296): A ROW NO PAGE HOLDS IS SPLIT, its cells parallel
         // flows (`bl-split-wants`), and a row this fragment continues is
         // laid out from its cells' tokens. Its cells are laid out against
@@ -15795,8 +15921,11 @@ final class Blocklayout {
         int broken = blSizeBroken(boxes, lines, heights, facts, model, tokens, box, room, walking, cut, stopped, kind);
         int spent = blSizeSpent(boxes, lines, facts, model, brk, tokens, box, carried);
         int ends = blSizeEnds(boxes, lines, facts, model, brk, box, broken, spent, room, topEdge, carried);
-        int bsize = blOverflowSize(model, brk, box, spent, ends, blSplitPick(splits, room, blBrokenSize(broken, sized, room)), topEdge, carried);
-        int filled = blBreakFill(boxes, facts, tokens, box, room, walking, cut, stopped, pending, kind, (splits + broken) + spent, bsize);
+        int mover = blMaxOver(model, box, maxonly, maxcarried, stopped, Lu.luMax(sizedPara, Lu.luAdd(content, endEdge)), topEdge, endEdge);
+        int bsize1 = blOverflowSize(model, brk, box, spent, ends, blSplitPick(splits, room, blBrokenSize(broken, sized, room)), topEdge, carried);
+        int mfixed = blMaxFixed(model, brk, box, mover, maxcarried, topEdge, room);
+        int bsize = blMaxOverSize(model, brk, box, mover, mfixed, maxcarried, topEdge, bsize1);
+        int filled = blBreakFill(boxes, facts, tokens, box, room, walking, cut, stopped, pending, kind, ((splits + broken) + spent) + mfixed, bsize);
         int consumed = blConsumedOut(model, brk, box, ((splits + broken) + spent) + blMaxStops(maxonly, stopped), bsize, topEdge, Lu.luMax(carried, maxcarried));
         int fstop = blSplitPick(splits, blEndToken(boxes, lines, box) + 1, blCutToken(cut, blFinalStop(boxes, lines, box, stopped, pending)));
         int through = Adjoin.ajThrough(boxes, kids, facts, box) * (1 - kidclear);

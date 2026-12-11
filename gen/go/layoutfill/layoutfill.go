@@ -2046,7 +2046,10 @@ func LoLayoutFacts(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, sourc
 					var k int32 = 0
 					for k < boxtree.BxAt(boxes, b, boxtree.BfCount()) {
 						var setBox int32 = boxtree.BxKid(boxes, kids, b, k)
-						if boxtree.BxAt(boxes, setBox, boxtree.BfEl()) < 0 {
+						// D1639: not a TABLE spanner, whose wrapper is
+						// anonymous too (`lo-spanner`): it was made a
+						// multicol box of its own and split in columns.
+						if (boxtree.BxAt(boxes, setBox, boxtree.BfEl()) < 0) && (port.CellsAt(spans, k) == 0) {
 							blocklayout.BmSetMulticol(model, setBox, cw, cc, cg, cf)
 							adjoin.AfSet(facts, setBox, adjoin.AfBfc(), 1)
 							var bdir int32 = adjoin.AfAt(facts, b, adjoin.AfDir())

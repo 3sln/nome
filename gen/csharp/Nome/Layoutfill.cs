@@ -1941,7 +1941,10 @@ internal static class Layoutfill {
                         int k = 0;
                         while (k < Boxtree.BxAt(boxes, b, Boxtree.BfCount())) {
                             int setBox = Boxtree.BxKid(boxes, kids, b, k);
-                            if (Boxtree.BxAt(boxes, setBox, Boxtree.BfEl()) < 0) {
+                            // D1639: not a TABLE spanner, whose wrapper is
+                            // anonymous too (`lo-spanner`): it was made a
+                            // multicol box of its own and split in columns.
+                            if ((Boxtree.BxAt(boxes, setBox, Boxtree.BfEl()) < 0) && (Port.CellsAt(spans, k) == 0)) {
                                 Blocklayout.BmSetMulticol(model, setBox, cw, cc, cg, cf);
                                 Adjoin.AfSet(facts, setBox, Adjoin.AfBfc(), 1);
                                 int bdir = Adjoin.AfAt(facts, b, Adjoin.AfDir());

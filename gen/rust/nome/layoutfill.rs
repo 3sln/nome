@@ -1976,7 +1976,10 @@ pub fn lo_layout_facts(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
                     let mut k: i32 = 0;
                     while k < bx_at(boxes, b, bf_count()) {
                         let set_box: i32 = bx_kid(boxes, kids, b, k);
-                        if bx_at(boxes, set_box, bf_el()) < 0 {
+                        // D1639: not a TABLE spanner, whose wrapper is
+                        // anonymous too (`lo-spanner`): it was made a
+                        // multicol box of its own and split in columns.
+                        if (bx_at(boxes, set_box, bf_el()) < 0) && (crate::port::cells_at(spans, k) == 0) {
                             bm_set_multicol(model, set_box, cw, cc, cg, cf);
                             af_set(facts, set_box, af_bfc(), 1);
                             let bdir: i32 = af_at(facts, b, af_dir());

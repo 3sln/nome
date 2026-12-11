@@ -1,0 +1,21 @@
+D1639/D1640 mutants (mutate.py; each baked into the tree, `kin/scripts/remote-gates engine` pushed from it, the tree restored -- mutrun.sh). Remote engine on the unmutated tree: 6835 of 6835.
+
+m1-shares-all-rows      RED  6832 of 6835  (66) the shares over every row again
+m2-no-whole-row         RED  6834 of 6835  (65) the split row counted by its rest
+m3-split-row-shared     EQUIVALENT 6835 of 6835  (65) the split row given a share again: on a continuation
+                        inside one row its height is set again from its carried rest where it is laid out
+                        (`bl-table-own` -> `bl-table-row-natural`, `bl-rh-set`), so the share is overwritten;
+                        kept for a band's continuation, whose `bl-table-span` need reads the row before that
+m4-no-column-slack      RED  6832 of 6835  (65) a row breaks in its slack on a page only
+m5-spanner-set          RED  6833 of 6835  a table spanner's wrapper made a column set again
+m6-no-max-over          RED  6833 of 6835  (8) no parallel flow past the maximum
+m7-no-max-spent         RED  (8) a spent box keeping its content's extent. SURVIVED the first run (6835 of
+                        6835: no row painted the box itself on the spent page); rows "D1639 ... the box
+                        ends at its maximum ..." (r8l, r8m, Chrome's) added; rerun locally on them
+                        (engine 'the box ends at its maximum'): both RED, the box 30px and 50px tall
+                        on the spent page where it is nought
+m8-no-max-past          RED  6833 of 6835  (8) the parent breaks at the box
+m9-no-max-reach         RED  6833 of 6835  (8) the clamped content no overflow a page breaks
+m10-max-filled          RED  6833 of 6835  (8) the ended fragment filled to the room
+m11-no-col-split        RED  6831 of 6835  (4) a flex column does not fragment in a multicol column
+m12-items-page-kind     RED  6834 of 6835  (4) its crossing item laid out for pages

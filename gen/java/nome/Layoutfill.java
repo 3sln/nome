@@ -1941,7 +1941,10 @@ final class Layoutfill {
                         int k = 0;
                         while (k < Boxtree.bxAt(boxes, b, Boxtree.bfCount())) {
                             int setBox = Boxtree.bxKid(boxes, kids, b, k);
-                            if (Boxtree.bxAt(boxes, setBox, Boxtree.bfEl()) < 0) {
+                            // D1639: not a TABLE spanner, whose wrapper is
+                            // anonymous too (`lo-spanner`): it was made a
+                            // multicol box of its own and split in columns.
+                            if ((Boxtree.bxAt(boxes, setBox, Boxtree.bfEl()) < 0) && (Port.cellsAt(spans, k) == 0)) {
                                 Blocklayout.bmSetMulticol(model, setBox, cw, cc, cg, cf);
                                 Adjoin.afSet(facts, setBox, Adjoin.afBfc(), 1);
                                 int bdir = Adjoin.afAt(facts, b, Adjoin.afDir());

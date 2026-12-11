@@ -4917,6 +4917,55 @@ func main() {
         check("D1632 max-height across a break: with a minimum",orth(`<div style="height:350px"></div><div style="max-height:120px;min-height:20px">`+mx+`</div>`+bl10),"p0 [] p1 [0,4480,25600,640]")
         check("D1632 max-height across a break: nested",orth(`<div style="height:350px"></div><div><div style="max-height:120px">`+mx+`</div></div>`+bl10),"p0 [] p1 [0,4480,25600,640]")
         check("D1632 max-height across a break: (control) content under the maximum",orth(`<div style="height:350px"></div><div style="max-height:300px">`+mx+`</div>`+bl10),"p0 [] p1 [0,9600,25600,640]")
+        // D1639 (B25 leftovers (65), CSS 2.1 17.5.3): A SIZED TABLE BROKEN
+        // INSIDE A ROW keeps its later rows' shares: the continuation counted
+        // the split row by its rest and gave the last row 135px where the
+        // first fragment gave it 150 (local headless Chrome's 150); in a
+        // multicol column such a row broke in its slack as on a page (it
+        // moved whole to the next column). (66) the shares go to the body
+        // rows: a header or footer row keeps its content's 20px (it took a
+        // share, the repeated header 60px). Local headless Chrome's.
+        tdx:=`<tr><td style="padding:0">X</td></tr>`
+        tdb:=`<tr><td style="padding:0;background:blue">X</td></tr>`
+        check("D1639 sized table broken in a row: its later row keeps its share",orth(`<div style="height:300px"></div><table style="height:300px;border-spacing:0">`+tdx+tdb+`</table>`),"p0 [] p1 [0,3200,1280,9600]")
+        check("D1639 sized table broken in a row: (control) a third row",orth(`<div style="height:300px"></div><table style="height:300px;border-spacing:0">`+tdx+tdx+tdb+`</table>`),"p0 [] p1 [0,6400,1280,6400]")
+        check("D1639 sized table broken in a row: in a multicol column",orth(`<div style="columns:2;column-fill:auto;height:390px"><div style="height:300px"></div><table style="height:145px;border-spacing:0">`+tdb+`</table></div>`),"p0 [0,19200,1280,5760 13440,0,1280,3520]")
+        check("D1639 sized table: a header row keeps its content's height, repeated",orth(`<div style="height:300px"></div><table style="height:145px;border-spacing:0"><thead>`+tdb+`</thead>`+tdx+`</table>`),"p0 [0,19200,1280,1280] p1 [0,0,1280,1280]")
+        check("D1639 sized table: a footer row keeps its content's height",orth(`<table style="height:145px;border-spacing:0">`+tdx+`<tfoot>`+tdb+`</tfoot></table>`),"p0 [0,8000,1280,1280]")
+        check("D1639 sized table: the body rows share it",orth(`<table style="height:145px;border-spacing:0"><thead>`+tdx+`</thead>`+tdb+tdb+`</table>`),"p0 [0,1280,1280,4000 0,5280,1280,4000]")
+        check("D1639 sized table: (control) a header alone takes it",orth(`<table style="height:145px;border-spacing:0"><thead>`+tdb+`</thead></table>`),"p0 [0,0,1280,9280]")
+        // D1639 (B25 leftovers (8)'s rest, CSS 2.1 10.7, css-break-3 2.1): AN
+        // `auto` BOX WHOSE CONTENT GOES ON PAST ITS MAXIMUM is as tall as its
+        // maximum, its content a parallel flow: it ends where the maximum
+        // does, what follows (blue) comes after it on that page, and its
+        // content breaks at the page's foot and goes on at the next page's
+        // top. Its content past the foot was lost (a 30px maximum), and what
+        // followed a maximum spent on a third page went to a fourth. Local
+        // headless Chrome's.
+        check("D1639 max-height past the page: its content goes on",orth(`<div style="height:350px"></div><div style="max-height:30px"><div style="height:100px;background:blue"></div></div>`),"p0 [0,22400,25600,3200] p1 [0,0,25600,3200]")
+        check("D1639 max-height past the page: what follows after the maximum",orth(`<div style="height:350px"></div><div style="max-height:30px"><div style="height:100px"></div></div>`+bl10),"p0 [0,24320,25600,640] p1 []")
+        // (a spent box's fragment is nought tall: its background a zero-area fill)
+        check("D1639 max-height past the page: the box ends at its maximum, none of it on the next page",orth(`<div style="height:350px"></div><div style="max-height:30px;background:blue"><div style="height:100px"></div></div>`),"p0 [0,22400,25600,1920] p1 [0,0,25600,0]")
+        check("D1639 max-height spent on a later page: the box ends at its maximum, none of it after",orth(`<div style="height:350px"></div><div style="max-height:520px;background:blue"><div style="height:450px"></div><div style="height:450px"></div></div>`),"p0 [0,22400,25600,3200] p1 [0,0,25600,25600] p2 [0,0,25600,4480] p3 [0,0,25600,0]")
+        check("D1639 max-height spent on a later page: what follows after it",orth(`<div style="height:350px"></div><div style="max-height:520px"><div style="height:450px"></div><div style="height:450px"></div></div>`+bl10),"p0 [] p1 [] p2 [0,4480,25600,640] p3 []")
+        check("D1639 max-height spent on a later page: (control) one child",orth(`<div style="height:350px"></div><div style="max-height:520px"><div style="height:800px"></div></div>`+bl10),"p0 [] p1 [] p2 [0,4480,25600,640]")
+        check("D1639 max-height spent on a later page: (control) a minimum",orth(`<div style="height:350px"></div><div style="max-height:520px;min-height:10px"><div style="height:800px"></div></div>`+bl10),"p0 [] p1 [] p2 [0,4480,25600,640]")
+        // D1640 (B25 leftovers (4) (a), css-flexbox-1 10, css-break-3 3.1):
+        // A FLEX COLUMN IN A MULTICOL COLUMN fragments over the columns as
+        // over pages: a forced column break between its items or inside one
+        // is taken, an item past the column's foot goes to the next column,
+        // and a page break goes to the next page (as a block's, D330; local
+        // headless Chrome takes none). It was laid out whole in one column.
+        // A table `column-span: all` spans as before (its wrapper was made a
+        // multicol box of its own). Local headless Chrome's but the page break.
+        mcf:=`<div style="columns:2;column-gap:0;column-fill:auto;height:300px"><div style="display:flex;flex-direction:column">`
+        b20:=`<div style="height:20px"></div>`
+        check("D1640 flex column in multicol: a column break between items",orth(mcf+b20+`<div style="break-before:column;height:20px;background:blue"></div></div></div>`),"p0 [12800,0,12800,1280]")
+        check("D1640 flex column in multicol: a column break inside an item",orth(mcf+`<div>`+b20+`<div style="break-before:column;height:20px;background:blue"></div></div></div></div>`),"p0 [12800,0,12800,1280]")
+        check("D1640 flex column in multicol: an item past the column's foot",orth(mcf+`<div style="height:100px"></div><div style="height:100px"></div><div style="height:100px"></div><div style="height:100px;background:blue"></div><div style="height:100px"></div></div></div>`),"p0 [12800,0,12800,6400]")
+        check("D1640 flex column in multicol: a page break goes to the next page",orth(mcf+b20+`<div style="break-before:page;height:20px;background:blue"></div></div></div>`),"p0 [] p1 [0,0,12800,1280]")
+        check("D1640 a table with column-span: all spans the columns, whole",orth(`<div style="columns:2;column-gap:0"><div style="height:20px"></div><table style="column-span:all;border-spacing:0;width:400px;height:10px;background:blue"><tr><td style="padding:0"></td></tr></table><div style="height:20px"></div></div>`),"p0 [0,640,25600,640]")
+        check("D1640 a sized row in a balanced multicol breaks in its slack",orth(`<div style="columns:2;column-gap:0;width:400px"><div style="height:40px"></div><table style="border-spacing:0;width:200px"><tr><td style="height:20px;background:blue;padding:0"></td></tr></table><div style="height:40px"></div></div>`),"p0 [0,2560,12800,640 12800,0,12800,640]")
     }
     {
         e:=mustNome(nomeapi.New(nomeapi.NewConfig()))
@@ -9466,7 +9515,14 @@ func main() {
 
     nestedTracks := footGeometry(`@page{size:320px 70px;margin:0}@page:first{size:200px 70px}.cols{column-width:85px;column-gap:10px;column-fill:auto;padding:0 5%}table{width:100%;table-layout:fixed;border-spacing:0}td{height:50px;padding:0}.mark{background:red}`,
         `<section class=cols>`+strings.Repeat(`<table><colgroup><col style="width:25%"><col></colgroup><tr><td class=mark></td><td></td></tr></table>`,3)+`</section>`,4480,4480)
-    check("B10 tables and columns: nested tracks take the used column as their basis",nestedTracks["tail"],"0:640,0,1360,3200 0:6720,0,1360,3200 1:1024,0,1429,3200")
+    // D1639: a row whose height is its own breaks in its slack in a column
+    // as on a page (D1581's page-only rule kept it whole), so the second and
+    // third tables cross the column ends (20 + 30px, 40 + 10px: local
+    // headless Chrome's colour runs on page one). Page two's 10px rest is
+    // spread over its three columns by nome's balancing of the last fragment
+    // under `column-fill: auto` (Chrome 10px in the first; B25 leftovers
+    // (68), as a sized block's rest at main). The widths are this row's.
+    check("B10 tables and columns: nested tracks take the used column as their basis",nestedTracks["tail"],"0:640,0,1360,3200 0:640,3200,1360,1280 0:6720,0,1360,1920 0:6720,1920,1360,2560 1:1024,0,1429,214 1:7381,0,1429,214 1:13738,0,1429,212")
 
     // Break 3 §5.1. The 100px and 50px pieces each consume one third
     // of the box's local 300% height. The last third of 600px is 200px.

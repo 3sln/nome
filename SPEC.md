@@ -1986,7 +1986,8 @@ This stage owns:
   (§17.5.1); row/column backgrounds are clipped to cells. Empty separate cells
   honour `empty-cells`. An authored table height is a minimum; surplus is
   shared equally between rows with start-side integer remainders (D1129;
-  §17.5.3 leaves its distribution unspecified). A collapsed row is removed
+  §17.5.3 leaves its distribution unspecified) -- the body rows where there
+  are any, a header or footer row keeping its content's height (D1639). A collapsed row is removed
   (D1394). `docs/research/tables.md` records bounds and comparisons.
 
   **A spanning cell's width (D1442; css-tables-3 3.8.3, 3.9.3, 3.9.3.2).**
@@ -2834,9 +2835,15 @@ stopped fragments consumed (`bl-max-carried`, its own channel: for a box
 with no minimum `bl-size-carried` stays 0, so nothing reads it as a definite
 size's or a minimum's) and the fragment its content finishes in is clamped
 by what is left of the maximum (`bl-max-left`), where a page holds that
-content and the maximum is not already spent. Content that goes on past a
-spent maximum still widens the box (Chrome carries it on as overflow, a
-parallel flow nome has for a definite size only; B25 leftovers (8)).
+content and the maximum is not already spent. Since D1639 content that goes
+on past the maximum makes the box as tall as its maximum (§10.7), its
+overflow a parallel flow as a definite size's (css-break-3 §2.1, D1218;
+`bl-max-over`): the box ends where what is left of its maximum ends, what
+follows it comes after it on that page (`bl-max-past` tells its parent the
+fragment stopped only inside its overflow), and its content breaks at the
+page's foot and goes on at the next page's top (its reach counts the content
+the maximum clamps, so a page breaks it, `bl-spills`). Local headless Chrome
+the same.
 
 **And monolithic content taller than its page is sliced, never lost**
 (css-break-3 §4.4, D1296). A block child that no rule may break and that
@@ -2961,7 +2968,13 @@ own (a `height`, or a flex or grid item's stretch): the rows' shares of it
 (CSS 2.1 17.5.3, `bl-table-height`'s extra) make each row's used height its
 own (`bl-table-own`), so a `height: 145px` table crossing a page, alone or
 as a flex item, breaks in its slack rather than moving whole (local
-headless Chrome the same). A band whose LOWER row the room ends in and cannot break there
+headless Chrome the same). Since D1639 a continuation inside such a row
+counts the row at its unfragmented measure for its later rows' shares
+(`bl-table-row-whole`; it counted the row's rest, the last row short), and
+a row breaks in its slack in a multicol column as on a page (it moved whole
+to the next column: a table `column-span: all`'s anonymous wrapper had been
+made a multicol box of its own, so its sized row was split over its own
+columns, now fixed in `nome.layoutfill`). A band whose LOWER row the room ends in and cannot break there
 (its cell could place one line, orphans, or says `break-inside: avoid`)
 breaks BETWEEN its rows (D1591, `bl-table-room-row`): the rows above that row
 stay, the cells crossing the cut break against the whole room and reach its
@@ -7357,7 +7370,15 @@ Carried into `ROADMAP.md` rather than guessed at here.
    the next page, whatever room the columns had left — and a fragment cut
    short that way is **not the last fragment**, so under `balance` it keeps
    its room's full height and is not balanced. Forced breaks are honoured
-   only where there is a room (a paginated layout), as a block's are.
+   only where there is a room (a paginated layout), as a block's are. A
+   SINGLE-LINE FLEX COLUMN fragments over the columns as over pages
+   (D1640, `bl-col-splits`; css-flexbox-1 §10), its items laid out for the
+   column walk (`bl-col-split`): a forced column break between or inside
+   its items is taken, an item past the column's foot goes on in the next
+   column, and a page value goes to the next page as a block's does (local
+   headless Chrome takes none of the page breaks). A flex row's, grid's and
+   table's items are still laid out for pages, so a column break inside
+   them is not taken (B25 leftovers (4)).
    `break-inside: avoid` on the container moves it whole rather than
    breaking it, as for any block; on a child it keeps the child in one
    column, unless the child starts at the top of a whole fragmentainer (its

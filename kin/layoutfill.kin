@@ -1755,7 +1755,11 @@
                         ^:mut ^I32 k 0]
                     (while (< k (bx-at boxes b (bf-count)))
                       (do (let [^I32 set-box (bx-kid boxes kids b k)]
-                            (if (< (bx-at boxes set-box (bf-el)) 0)
+                            (comment "D1639: not a TABLE spanner, whose wrapper is")
+                            (comment "anonymous too (`lo-spanner`): it was made a")
+                            (comment "multicol box of its own and split in columns.")
+                            (if (and (< (bx-at boxes set-box (bf-el)) 0)
+                                     (== (cells-at spans k) 0))
                               (do (bm-set-multicol model set-box cw cc cg cf)
                                   (af-set facts set-box (af-bfc) 1)
                                   (let [^I32 bdir (af-at facts b (af-dir))]
