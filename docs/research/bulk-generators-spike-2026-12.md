@@ -1,0 +1,576 @@
+# Bulk generator elements: bounded memory at any length (BG0 spike, D1622, 2026-12)
+
+The owner (2026-12-10): "bulk generator elements (database query -> table
+rows) are gonna be a common pattern. This can be our next major set of
+roadmap items." The workload is a 20,000-50,000-page financial report that is
+mostly one table of numbers. Today nome holds about 6 MB a page (Rust
+footprint, D1613), so 20,000 pages need ~120 GB and 50,000 ~300 GB. The goal
+is memory that does not grow with the output, and, once expanders are
+data-driven, does not grow with the input either.
+
+This spike measures where the memory goes, prototypes the end state on the
+financial report, rules on every feature that crosses a shadow boundary,
+sketches the SDK on every host, lists the SPEC deltas and replaces the
+BG1-BG3 placeholders with sized slices. It changes no engine code. The
+throwaway prototype is on the local branch `spike/bg0` in the D1622 worktree
+(not pushed, not merged); its harness is a scratch copy of the Go host.
+
+## 0. Result
+
+- **The memory is input-shaped, not output-shaped.** At 251 pages (split
+  variant, 60-row tables, Go live heap after the projection, 1,157 MB =
+  4.6 MB a page), the per-node and per-box tables hold 94% (4.35 MB a page:
+  the computed-text table 2.25, cascaded rows 0.73 + 0.12 + 0.19, used
+  lengths 0.70) and the projection's fragments, lines and runs 5.5%
+  (0.25 MB a page). The PEAK is inside the projection rounds (7.1 MB a
+  page live), not in emission (6.3 MB a page). So BG1 alone -- streaming
+  emission and freeing fragments -- removes the output-shaped 0.25 MB a page
+  and the 1.7 MB a page emission transient, but it does not lower today's
+  peak at all, because the peak is the rounds' per-box scratch over per-node
+  tables that BG1 does not touch. After ST4/ST14 (per-node tables to ~1 MB a
+  page) BG1 matters more, and memory still grows ~1 MB a page.
+- **Flat memory needs the per-host unit freed, and the prototype shows it
+  works.** Rendering the same report as a sequence of independent
+  documents of 25 tables each (~45 pages), each expanded, cascaded,
+  projected, emitted, written and dropped -- the memory shape a lazily
+  expanded generator host emitted and freed would have -- holds a flat
+  ~0.5 GB footprint from 102 to 1,007 pages, where the whole-document render
+  grows ~10 MB a page (Go, GOGC=25: 956 MB at 101 pages, 3,935 MB at 400).
+  CPU is 13-21% LOWER chunked (less heap to scan).
+- **Laziness can be unobservable.** With a forced page break at each chunk
+  boundary and the two cross-chunk sequential values (page counter, running
+  string) taken out, every page's decoded content stream of the chunked
+  render equals the one-document render's, page for page (section 2.3).
+  The two values taken out are exactly what a host's entry-state record
+  must carry; the forced break is what a host's entry state (block offset
+  on its first page) must carry instead.
+- **Byte-identity of the FILE is kept by spilling, not by reordering.**
+  Content streams never name object numbers or subset glyph ids (Identity-H,
+  `/CIDToGIDMap /Identity`, faces by `/Fn` index), so a page's deflated
+  stream can be written the moment its round is known final, to a spill
+  sink, and copied after the fonts at the end -- today's object order, today's
+  bytes.
+- **The final round is not known before it runs**, so streaming emission is
+  speculative: emit each round into the spill, keep it when the round
+  settles (`rd-bands-same` and `xchanged == 0`), drop it otherwise. A round
+  is a pure function of the document, the medium and the previous round's
+  state (SPEC 2.2.1), so this is exact, and it costs emission CPU on
+  discarded rounds (about 13% of a render each, measured), never an extra layout round.
+- **Feature verdicts (section 3):** nothing blocks. Five features are
+  compatible, twelve compatible with a condition; the conditions that bind are
+  auto table layout over generated rows (a measure pass or `table-layout:
+  fixed`), flex/grid/intrinsic-size parents (eager), `display: contents`
+  hosts (only in a sequential parent), forward `ctx.*` queries (force eager
+  expansion of what they reach), and replayability (memoise answers to the
+  spill, or the expander declares itself replayable).
+- **Async does not reach stage 2 today and must not.** A JS generator is
+  pulled in PAGE-sized prefetch windows between page steps that the host
+  drives; a page that underflows its window is re-run after the host
+  refills it (deterministic, since the round is pure).
+- **Plan (section 6):** BG1 is four slices (M, L, M, S), BG2 four (M, L, L,
+  M), BG3 three (M, M, S-M), after ST4 and ST5's gas. Projected peak at
+  20,000 / 50,000 pages: today ~120 / ~300 GB; after ST4+ST14 ~20 / ~50 GB;
+  after BG1 ~16 / ~40 GB (output side flat, input side not); after BG2 with
+  input in shadow content ~1-2 GB, flat; after BG3 (rows from a cursor, not
+  the source) the same, independent of input size.
+
+## 1. Where the memory goes today
+
+### 1.1 Method
+
+A scratch copy of the Go host (`spike/bg0`, `bg0/harness/`) runs Expand,
+Resolve, Project and Emit with a forced GC after each and a 20 ms poller of
+`/memory/classes/heap/objects:bytes` within each; with `GOGC=5` the poller's
+peak is within ~5% of the live peak. A reflection walker sizes every arena
+(`cap * elem size`, each backing array once) held by the `Document` and the
+`Projection` after the projection, the paint inputs emission builds, and
+the projection's own `facts`/`model` locals. Input: `financial.py --variant
+split --table-rows 60` (D1607's bounded-table floor; the single table is
+still quadratic until ST2). Rust's `Cells` is the same records as a
+`Vec<i32>`, so the Go attribution carries over (D1613 section 5).
+
+### 1.2 By phase (Go, GOGC=5, live MB)
+
+| pages | after expand | expand peak | after project | project peak | emit peak | PDF |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 101 | 123 | 212 | 475 | 740 | 640 | 2.5 MB |
+| 251 | 283 | 516 | 1,157 | 1,776 | 1,587 | 6.2 MB |
+| slope / page | 1.07 | 2.0 | 4.5 | 6.9 | 6.3 | 0.025 |
+
+Two rounds in both. The project peak is the run's peak.
+
+### 1.3 By arena (251 pages, held after the projection)
+
+| arena | MB | MB/page | shaped by | read by emission |
+| --- | ---: | ---: | --- | --- |
+| `utRows` (computed-text table, `su-fill`) | 564 | 2.25 | nodes | yes (`t`, `r`) |
+| `style` (cascaded rows, `sv-add`) | 184 | 0.73 | nodes | no |
+| `utLens` (used lengths, `ul-fill`) | 176 | 0.70 | nodes | via `lens` |
+| `cw` (cascade walk tables) | 47 | 0.19 | nodes | `cw[8]` |
+| `utShare`, `styleIndex` | 63 | 0.25 | nodes | no |
+| `pgen`, `disp`, `boxes`, `boxKids` | 34 | 0.13 | boxes | yes |
+| DOM (`Nodes`, `Text`, `Attrs`, `SlotOf`) | 21 | 0.08 | input | yes |
+| **Document total** | **1,093** | **4.35** | | |
+| `runs` (glyph runs) | 26.5 | 0.11 | output | yes |
+| `frags` | 14.2 | 0.06 | output | yes |
+| `texts` (lines) | 10.8 | 0.04 | output | yes |
+| `windows`, `placed`, `state`, `geo` | 12.0 | 0.05 | output (`state`: boxes) | yes |
+| **Projection total** | **63.6** | **0.25** | | |
+
+Transients:
+
+- **Inside the projection, ~2.5 MB a page above what it keeps** (1,776 -
+  1,157 at 251 pages). The layout model and facts are 113 MB of it (0.45 a
+  page, per box); the rest is round scratch and the text cache over every
+  paragraph, both per box or per paragraph (D1613's allocation profile:
+  `tc-copy`, `fg-copy`, `pf-box-rows`, `bm-push-bounded`).
+- **Emission, ~1.7 MB a page above the held set** (1,587 - 1,157 + the
+  freed projection locals). The whole-document paint inputs are 94 MB
+  (0.37 a page: borders, lattice, radii, colours, images, steps, index); the
+  PDF is held as one `int32` cell a byte in `out` and then copied to a
+  `[]byte` (5 bytes a PDF byte, 0.12 MB a page); the rest is emission
+  scratch. Deflated content streams are held for every page until the end
+  (0.025 MB a page) and display lists only for one 64-page window.
+
+### 1.4 What is held to the end, and why
+
+- **The whole projection** (`frags`, `placed`, `windows`, `texts`, `runs`,
+  `uni`, `geo`): the post-loop passes (`rd-placements-in`, `rd-line-windows`,
+  `rd-fixed`, `rd-absolute`/`rd-abs-pages`, `rd-table-repeat-windows`,
+  `mg-pass` for margin boxes, `string-set` and `running()`) run once over the
+  winner, then emission re-reads it for links (`ef-links`), bookmarks
+  (`ef-bookmarks`) and forms (`fd-build`).
+- **Every per-node table**: the paint inputs (`ep-table-paint-inputs`), the
+  labels and bookmarks read the computed text of every element.
+- **Every page's deflated stream** (`streams`, `pindex`), its sizes, the tag
+  marks (5 cells an MCID), pattern and form rows: the file is assembled
+  in one `out` arena in object order fonts -> links/bookmarks -> metadata,
+  ICC, images, patterns, forms -> content streams -> annotations -> page
+  tree -> pages -> structure tree -> outline -> catalog -> xref. Fonts go
+  first and need every page's glyphs; every page's `/Resources` names every
+  face, alpha and XObject of the document (`pd-resources-reg`); object
+  numbers of streams, annotations and pages are computed from the totals
+  (`first-stream + n + an`).
+- **What BG1 removes**: the projection's output-shaped arenas (0.25 MB a
+  page), the emission transient beyond one window (1.7 MB a page), the held
+  deflated streams and the `out` cells (0.15 MB a page, onto a spill
+  sink); it keeps per-page records (offset, length, sizes, resource bits,
+  annotation and tag rows: tens of bytes to a few KB a page). **What it does
+  not remove**: the per-node tables (4.35 MB a page today) and the rounds'
+  per-box scratch (2.5 MB a page) -- the peak. ST4/ST14 shrink the first to
+  ~1 MB a page (D1613 section 5); only BG2 frees it per host.
+
+## 2. The prototype
+
+### 2.1 What it is
+
+BG1's core idea is "emit and free a page once its final round places it,
+keeping only per-page records". Building that inside `ef-emit-job` and the
+round loop is BG1 itself (section 6). The spike instead measures the END
+STATE BG1+BG2 aim at, on the real engine: the report is cut into chunk
+documents of 25 tables (~45 pages; `bg0/chunk.py`), and one engine renders
+each in turn -- expand, resolve, project, emit, write the PDF, drop every
+reference, GC -- keeping one record a chunk. That is precisely the memory
+shape of a generator host that is expanded when layout reaches it,
+laid out, emitted to a spill and freed. It is not a design to ship (page
+numbers restart and running strings reset, which is section 2.3's point).
+
+### 2.2 Memory
+
+Go, `GOGC=25` for both (comparable footprints; Go's default holds ~2x the
+live set), `/usr/bin/time -l` peak footprint, CPU user+sys:
+
+| pages | whole document: footprint MB | MB/page | CPU s | chunked (25 tables): footprint MB | CPU s |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| ~100 | 956 | 9.5 | 6.81 | 489 | 5.94 |
+| ~250 | 2,258 | 9.0 | 17.52 | 496 | 13.90 |
+| ~400 / 500 | 3,935 (400) | 9.8 | 30.48 | 516 (505) | 26.10 |
+| ~1,000 | ~9,900 projected (not run: over this loaded machine's 6 GB budget) | | | 505 (1,007) | 52.85 |
+
+The whole-document footprint grows ~10 MB a page in Go (Rust: 6.0 MB a
+page, D1613); the chunked one is flat at about one chunk's worth (~45
+pages, ~0.5 GB) from 102 to 1,007 pages (489, 496, 516, 505 MB; the Go
+heap's own peak 404-410 MB throughout). Chunked CPU is linear (52.85 s at
+1,007 pages, 0.052 s a page) and 13-21% below the whole document at equal
+size, from the smaller heap. Per-chunk memory is set by the chunk, i.e. by the host:
+a generator host must itself be windowed (BG2's rows streamed by page
+window), or the unit is one host's whole content.
+
+### 2.3 Byte-identity of the pages
+
+`bg0/chunk.py --ident` writes the 101-page report twice: as one document
+in which every 25th table starts a page (`break-before: page` on a
+wrapper `div`), and as three chunks cut there; in both, `counter(page)`/
+`counter(pages)` and `string(statement)` are replaced by literals.
+`bg0/pagestreams.py` decodes every page's content stream (qpdf) and
+compares page i with page i.
+
+Result: **103 of 103 pages identical** (whole document 103 pages, chunks
+48 + 45 + 10 = 103). The comparer discriminates: the first attempt, with
+`break-before: page` on the `<table>` itself, matched only the first 47
+pages, which is how it found the defect below.
+
+**A finding on the way (logged as ST18):** nome applies a table's own
+`break-before: page` between its caption and its grid, not before the
+caption: `<p>before</p><table style="break-before: page"><caption>CAP
+</caption><tr><td>CELL</td></tr></table>` renders "before CAP" on page 1
+and "CELL" on page 2. The break properties of a table element apply to
+its table wrapper box, which holds the caption (CSS 2.1 17.4: the wrapper
+is the box in the flow; css-break-3 3.1 breaks between block-level boxes,
+and the caption and the grid are both inside the wrapper), so the caption
+belongs on page 2 with its table.
+
+The literals stand for the entry state a lazy host must be handed: the
+page number and page total (from the previous round, settled by the same
+rule that settles them today), the running strings and counters in force,
+and the block offset on the host's first page (here forced to 0 by the
+break). With those carried, a host's pages are a function of the host and
+its entry state, which is what makes laziness unobservable.
+
+## 3. BG2: where a host can stay a placeholder
+
+### 3.1 Stage by stage
+
+- **Expansion (stage 0).** Today the fixpoint expands everything before
+  stage 1 (`kin/expand.kin` `xd-next`/`xd-apply`; SPEC 2.0.3: expansion
+  finishes before resolve). A lazy host is expanded to its registration
+  only: annotated, its recorded `state` (small, opaque) kept so
+  `ctx.state` still answers, its answer NOT parsed in. Forced eager: a host
+  whose answer replaces its light `children` (outer DOM, seen by outer
+  selectors); a host reached by another expander's `ctx.expand`/`ctx.state`
+  whose state is not yet recorded (expand for the state, keep the state,
+  free the subtree); a host under an eager ancestor's query.
+- **Resolve.** The resolve phase must know every URL before stage 2 (SPEC
+  2.0.3, "a resource discovered after that point is a named error"). A lazy
+  host's resources are unknown until it expands. Condition: the generator
+  declares its resources (`ctx.resource` at open, or none -- the financial
+  report has none), or expansion runs once eagerly in a measure-and-forget
+  pass whose only output is the URL set.
+- **Cascade.** Outer selectors do not reach a shadow tree (only `:host`,
+  `::slotted`, `::part` cross, all evaluated ON the host or its light
+  children, which are outer nodes). So the outer cascade needs the host
+  element only. The shadow content needs its own sheets, the host's
+  computed style (inheritance) and `:host` rules -- all known when the
+  host is reached. Forced eager: `::part()` rules from outside need the
+  part's element, which is inside -- they are evaluated at materialisation
+  from the outer sheet set (kept; sheets are input-sized, not row-sized).
+- **Box tree.** `kids-of` -> `flat-children` (kin/boxtree.kin, kin/flat.kin)
+  walks shadow roots and slot assignment. A lazy host is one box with a
+  deferred subtree; its boxes are appended when layout reaches it and
+  truncated after its last page is emitted. Arenas only push, so freeing is
+  truncation to a mark: it needs hosts finished in LIFO order, which a
+  sequential block flow gives.
+- **Layout.** Block flow places children in order; a host in block flow with
+  a definite inline size is laid out when reached, page window by page
+  window (ST1's table window is the model). Intrinsic sizing of the host or
+  of an ancestor that sizes from its content (shrink-to-fit, floats,
+  inline-block, flex/grid items, auto tables, `width: max-content`) needs the
+  content's min/max-content contributions first: a measure pass over the
+  content (expand, measure, free) or eager.
+- **Projection rounds.** The round state is one page a box plus a band
+  digest a box (SPEC 2.2.1). A host's boxes in block flow have monotonic
+  page assignments, so a host contributes a run-length vector (page, count)
+  -- O(its pages), not O(its boxes) -- that compares and orders
+  lexicographically exactly as the expanded vector would (the cycle
+  tie-break needs that order). A host whose entry state (page, block offset,
+  inline size, counters, strings, footnote area, float bands reaching in)
+  equals last round's reuses last round's summary (exit state, run-length
+  vector, ids/bookmarks/targets on which page) and is NOT materialised in
+  that round. In the round that settles it is materialised again to emit.
+
+### 3.2 Boundary-crossing features
+
+| feature | verdict | mechanism |
+| --- | --- | --- |
+| CSS counters across the host | compatible with condition | The host's summary carries its exit counter set; its content reads the entry set. Condition: one defined order. Today `gn-generate`/`gn-li-values` walk DOM order through `nf-parent`/`nf-prev` (inferred, not the flat tree); CSS Scoping makes boxes from the flat tree, so counters should follow it. Settle the flat-tree order first (BG2a). |
+| `string-set` / `string()` | compatible with condition | Today `mg-pass` resolves strings after the loop over the winner (kin/margin.kin, kin/stringset.kin). Make it page-incremental: the value in force at a page's start is carried; `first`/`last`/`first-except` are page-local once the page closes. The host summary carries its last assignment per name. |
+| `running()` / `element()` | compatible with condition | The running element is cut from flow at box-tree build (`lo-running`) and cloned into margin boxes after the loop (`rn-of`). Page-incremental like strings; a running element inside a host is recorded in its summary (its node, small) and must stay materialisable for the margin pass of its pages. |
+| footnotes | compatible | Laid out in the frame path (`fl-run`) on the page of their call; a host whose content has calls is materialised in each round that places it, like any content; its summary carries its footnote area use for the entry state of what follows. |
+| bookmarks / outline | compatible | Per heading a small record (level, label, page, position) collected when the heading is placed in the emitting round; the outline is written at the end from records (O(headings), tiny). |
+| tagged PDF (structure tree, ParentTree) | compatible with condition | Structure is O(elements) (`st-write`, kin/tagged.kin; the walk descends shadow roots, tagged.kin:750) and marks are O(MCIDs). Keep compact per-element/per-MCID records (~20-40 bytes) or spill StructElem objects as their subtrees close (object numbers reserved). A 50,000-page table tagged is ~10^7 cells: spill. `st-write`'s per-page scan of all marks is O(pages x marks) and must be indexed first. |
+| IDs, links, `target-counter`/`target-text` | compatible with condition | Links resolve by an index over every box's `id` (`ef-anchor-index`, kin/emitfile.kin:238), shadow content included -- nome's link scope is the flat document, not the DOM's tree scope. A lazy host contributes its ids to its summary (id -> page, position) when it is laid out; a forward reference reads the previous round's value, exactly as `xp-apply-plan` does today. Condition: the summary keeps every id inside (O(ids), not O(nodes)); a generator that names none keeps none. |
+| Page X of Y, other forward refs | compatible | `counter(pages)` and forward `target-counter` already read the previous round (`xp-*`, `mg-page-counters`); the settle rule (`xchanged == 0`) guarantees the emitting round's values are final. Speculative emission keeps the round only if it settles. |
+| auto table layout, rows inside generators | compatible with condition | Auto layout sizes columns from every row's cells (CSS 2.1 17.5.2.2), so all rows must be measured before the first is placed: a measure pass over the generated rows (BG3 cursors restart, or the spill replays them) or `table-layout: fixed` / declared widths (first row decides). Collapsed borders need only the neighbouring row (ST2's index). Repeated `thead`/`tfoot` are per table. |
+| a table whose `tbody` is a generator | compatible with condition | The HTML parser foster-parents an unknown element out of a `<table>`, so `<table><x-rows>` does not nest. Two working shapes: the generator is the whole table (`<x-ledger>` whose shadow is `<table>...<tbody>` + streamed `<tr>`s), or CSS tables on custom elements (`display: table-row-group` on the host inside a `display: table` element). The first is the recommended BG3 shape. |
+| `display: contents` hosts | compatible with condition | The host makes no box; its content joins the parent's formatting context. Lazy only when that context consumes children in order (block flow; table row groups under fixed layout); a flex/grid parent needs every item (auto-placement, intrinsic sizing): eager. |
+| intrinsic sizing of hosts | compatible with condition | Block-level hosts in block flow with a definite inline size need nothing. A host that is (or is inside) shrink-to-fit, a float, an inline-block, a flex/grid item or an auto-table cell needs its min/max-content first: a measure pass (expand, measure, free), or eager. |
+| `ctx.*` queries that look forward | compatible with condition | `ctx.query` answers in document order over the outer document (present: placeholders are elements). `ctx.state(X)`/`ctx.expand(X)` of a later lazy host expands X for its state (recorded, kept) and frees its subtree. A query INTO a lazy host's shadow tree (the kin walk includes shadow roots) forces that host eager. Expanders that only read attributes and recorded state stay lazy. |
+| parallel emission (PP1-PP3) | compatible | Pages are already painted and deflated in 64-page windows; streaming emits window by window. Fonts (PP3) stay at the end over the glyph sets each window records. |
+| determinism | compatible with condition | SPEC 2.0's expander is "a function of what it reads" but "need not be replayable" (2.0.3 resumes rather than re-runs). Lazy mode may need a host's content more than once (each non-skipped round, the measure pass, the emitting round). Either nome memoises the answer (to the spill, compressed, read back by window: memory bounded, disk ~input-sized) or the registration declares the expander replayable. Lazy output must equal the eager output byte for byte (the gate below). |
+| caching / the expansion annotations | compatible | `nome:registry` tokens and `nome:expanded` state are per tag and per host, unchanged. An eager dump writes the expanded HTML as today; a lazy render of a document expanded earlier finds annotated hosts with shadow roots present and renders them eagerly (they are already input). |
+| limits (`nodes`, `expansions`, `bytes`, `stage-ms`) | compatible with condition | `nodes` today counts the whole DOM (1,000,000 is ~1,100 pages of this table). Lazily, it bounds LIVE nodes (outer DOM + materialised hosts); the total work is bounded by ST5's gas, charged per generated row/chunk, and a new `generated-bytes` limit for what generators answer. |
+
+Nothing blocks. The conditions are of two kinds: eager fallbacks that are
+correct but cost memory (intrinsic sizing, contents in flex/grid, queries
+into shadow trees, children replacement) and engine work that moves a
+post-loop pass to page-incremental (strings, running, abs/fixed, table
+repeat windows) or makes a whole-document record compact (structure tree,
+ids).
+
+## 4. BG3: the SDK
+
+### 4.1 The shape, common to every host
+
+A **generator** is an expander whose answer is a FRAME plus a stream of
+CHUNKS, all markup, parsed as one fragment in the host's shadow root:
+
+    open(ctx)  -> { head: markup, tail: markup, state?: text } | error
+    next(n)    -> chunk markup (one or more complete rows) | end | error
+    close()    -> void   (always called, even after an error)
+
+- `head` is everything up to the insertion point (`<style>...</style><table>
+  <thead>...</thead><tbody>`), `tail` closes it (`</tbody><tfoot>...
+  </tfoot></table>`). Chunks are parsed in the insertion mode the head left
+  (in table body), so a chunk of `<tr>`s needs no wrapper. A chunk must be
+  balanced (each element it opens it closes): it is checked, and an
+  unbalanced chunk is the named error `generator-chunk`.
+- **Rows go in the shadow tree**, so outer selectors cannot see them and
+  the outer cascade never holds them; the generator ships its own sheet in
+  `head` (or the host's `::part()` hooks). That is the authoring cost: the
+  report's zebra and number styles move into the generator's sheet.
+- **Pull, with a size hint**: nome calls `next(n)` with the number of rows
+  it wants (a page's worth and a margin, from the rows-per-block-size it
+  measured so far). That is the backpressure: nothing is produced faster
+  than layout consumes it, and one window is live.
+- **Determinism and restart**: by default nome memoises every chunk to its
+  spill (compressed) on first pull and replays from there in later rounds
+  and passes: one `open` a render, any cursor. A registration may say
+  `replayable: true` instead (nome calls `open` again for a new pass and
+  expects the same chunks); no spill then. Either way the chunks of one
+  render must not depend on when they were pulled.
+- **Errors return, never panic**: `open`/`next` failing is the named error
+  `generator-failed` naming the tag, the host's position and the chunk index;
+  the render stops, `close` and every provider acquisition are released in
+  reverse order, as SPEC 2.0.2's rule.
+- **Limits**: chunks count against `generated-bytes` and ST5's gas (charged
+  per chunk); live nodes against `nodes`; a chunk bigger than the window
+  is refused by name.
+- **Eager dump**: `Engine.expand(..., eager)` drains every generator into
+  ordinary expanded HTML (a declarative shadow root with every row) -- the
+  "expanded HTML is still just HTML" artefact, and the oracle a lazy render
+  must equal.
+
+### 4.2 Per host
+
+Go (`host/go/nome`), errors as values:
+
+    type Generator interface {
+        Open(ctx *Context) (Frame, error)
+        Next(want int) (chunk string, ok bool, err error) // ok=false: end
+        Close() error
+    }
+    type Frame struct{ Head, Tail, State string }
+    func (c *Config) Generator(tag string, open func(*Context) (Generator, error), opts GenOptions) *Config
+    type GenOptions struct{ Token string; Replayable bool }
+
+Rust (`host/rust`), `Result`, iterator-shaped:
+
+    pub trait Rows { fn next(&mut self, want: usize) -> Result<Option<String>, GenError>; }
+    pub struct Frame { pub head: String, pub tail: String, pub state: Option<String> }
+    cfg.generator("x-ledger", |ctx: &mut Context| -> Result<(Frame, Box<dyn Rows>), GenError> {..}, GenOptions::default());
+    // Drop of the Box<dyn Rows> is close.
+
+Java / C# (iterator + AutoCloseable / IDisposable; exceptions caught at the
+boundary and returned as `NomeException` / `NomeError` kinds):
+
+    public interface Generator extends AutoCloseable { Frame open(Context ctx) throws Exception; String next(int want) throws Exception; } // null = end
+    engineConfig.generator("x-ledger", GenOptions.of().token("v1"), ctx -> new LedgerRows(cursor));
+
+    public interface IGenerator : IDisposable { Frame Open(Context ctx); string? Next(int want); }
+    config.Generator("x-ledger", ctx => new LedgerRows(cmd.ExecuteReader()), new GenOptions { Replayable = false });
+
+C (`host/c/nome.h`), status codes, the existing `nome_ctx_fail` for the message:
+
+    typedef int  (*nome_gen_open_fn)(nome_context *, nome_answer *frame /* shadow=head, children=tail */, void **cursor, void *user);
+    typedef int  (*nome_gen_next_fn)(void *cursor, int32_t want, nome_buf *out, void *user); /* 1 chunk, 0 end, -1 error */
+    typedef void (*nome_gen_close_fn)(void *cursor, void *user);
+    int nome_config_generator(nome_config *, const char *tag, size_t tag_len, nome_gen_open_fn, nome_gen_next_fn,
+                              nome_gen_close_fn, void *user, const char *token, size_t token_len, int replayable);
+
+C++ (`sdk/cpp/nome.hpp`) wraps it: `cfg.generator("x-ledger", [&](Context &c) { return Rows{...}; })` with
+`std::optional<std::string> next(int want)`.
+
+JS / Wasm (`sdk/js`), async iterators:
+
+    config.generator('x-ledger', async (ctx) => ({
+      head: HEAD, tail: TAIL,
+      rows: (async function* () { for await (const r of db.query(sql)) yield rowHtml(r); })(),
+    }), { token: 'v1' });
+
+Stage 2 is synchronous and must stay so (SPEC 2.0.3, "where asynchrony
+stops"): the JS host owns a PAGE loop the way it owns the expansion loop.
+Before kin lays out a page, the host makes sure every generator the page can
+reach has a prefetch window buffered (`want` rows), awaiting the iterator;
+kin lays the page out from buffers; if a buffer runs dry mid-page, kin
+answers "underflow, host H" instead of a page, the host awaits more and the
+page is laid out again (a page is a pure function of its entry state, so the
+retry is exact). Rounds already step page by page (`rd-pages-open`/`step`/
+`close`); the frame path (`fl-run`) needs the same open/step/close shape
+(PP6's frame-path note names the same work).
+
+Dart: expanders are not bound yet (docs/guide/dart.md); generators come
+with them, on the C API. CLI: no closures, so a generator is a process or a
+file: `--generator x-ledger=exec:./rows --frame head.html,tail.html` reads
+chunks as NUL-separated markup from the process's stdout (or `csv:rows.csv
+--template row.html`), errors are the process's non-zero exit and stderr.
+Pod: the client already owns the expansion loop (`driver-next`/`driver-
+apply`); add `generator-open`/`generator-next`/`generator-close` messages.
+
+### 4.3 Example: the financial report from a row cursor (Go)
+
+    cfg.Generator("x-ledger", func(ctx *nome.Context) (nome.Generator, error) {
+        rows, err := db.Query(`SELECT code, name, entity, q1, q2, q3, q4, fy, py, budget
+                                FROM ledger WHERE year = $1 ORDER BY grp, code`, ctx.Attr("year"))
+        if err != nil {
+            return nil, err
+        }
+        return &ledger{rows: rows}, nil
+    }, nome.GenOptions{Token: "ledger@3"})
+
+    func (l *ledger) Open(ctx *nome.Context) (nome.Frame, error) {
+        return nome.Frame{Head: `<style>` + ledgerCSS + `</style><table><thead>` + header + `</thead><tbody>`,
+                          Tail: `</tbody></table>`}, nil
+    }
+    func (l *ledger) Next(want int) (string, bool, error) {
+        var b strings.Builder
+        for i := 0; i < want && l.rows.Next(); i++ {
+            var r Row
+            if err := l.rows.Scan(&r.Code, ...); err != nil {
+                return "", false, err
+            }
+            writeRow(&b, r) // <tr><td class=l>..</td>...<td class=n>(1,234)</td></tr>, html-escaped
+        }
+        return b.String(), b.Len() > 0, l.rows.Err()
+    }
+    func (l *ledger) Close() error { return l.rows.Close() }
+
+    // document: <x-ledger year="2026"></x-ledger> under the cover and headings.
+
+The query runs once; the chunks are memoised to the spill and replayed by
+round. Subtotal rows are rows the generator writes (or a second generator
+per group).
+
+## 5. SPEC deltas
+
+1. **2.0, property 1 ("the output is ordinary HTML")** stays true as a
+   statement about what expansion MEANS: a new paragraph says lazy
+   expansion is an execution strategy whose PDF equals the eager one byte for
+   byte, and `expand(eager)` writes the HTML. The gate (`bb bg-eager`)
+   renders every input with expanders both ways and compares the files.
+2. **2.0, property 4 / 2.0.3 "need not be replayable"**: add "except that a
+   lazily expanded element's answer may be needed more than once; nome
+   memoises it unless the registration declares the expander replayable".
+3. **2.0.2**: a fifth answer part is not needed; add the generator
+   registration (frame + chunks), its pull/`want` contract, chunk balance,
+   `generated-bytes`, and that rows land in the shadow root only.
+4. **2.0.3, "where asynchrony stops"**: stages 2-3 stay synchronous in kin;
+   add the host-owned page loop with prefetch windows and the underflow
+   retry, as the third host-owned loop beside expansion and resolve.
+5. **2.0.2 order / 2.1 resolve**: a lazy host's resources are declared at
+   open or found by an eager measure pass; "a resource discovered after the
+   resolve phase is a named error" stays.
+6. **2.2.1, the round state**: a host contributes a run-length (page, count)
+   vector and its band digest; equal to the expanded vector under the
+   lexicographic order, so the settle and cycle rules are unchanged. A round
+   may reuse a host's summary when its entry state is unchanged.
+7. **2.2, the post-loop passes** (`mg-pass` strings/running, fixed/absolute,
+   table repeat windows, line windows) are specified per page with the
+   state carried from page to page, so a page can be final when its round
+   is.
+8. **2.3, emission**: pages are emitted speculatively per window into a spill
+   (host port: file, memory, or the embedder's sink); a settled round's spill
+   is kept, others dropped; the file is assembled in today's object order.
+   Per-page records only are kept.
+9. **Counters follow the flat tree** (2.1 generated content), stated, if
+   the inferred DOM-order walk is confirmed.
+10. **5.5 limits**: `nodes` bounds live nodes in lazy mode; add
+    `generated-bytes`; ST5's gas charges generators per chunk.
+11. **8 public API**: `Config.generator`, `GenOptions`, the spill port
+    (`Config.spill(dir | sink)`), `Engine.expand(..., eager)`, and a
+    `Render` to a `Writer`/stream so the PDF itself need not be held.
+
+## 6. Plan
+
+Sizes as the ROADMAP uses them (S < 1 week of an agent, M 1-2, L 3+).
+Memory projections use the Rust footprint (6.0 MB a page today, D1613) and
+this note's split: per-node 4.35/4.6 of the live set, projection 0.25,
+round transient 2.5, emission transient 1.7 (Go, live).
+
+| slice | what | size | after | peak at 20k / 50k pages |
+| --- | --- | --- | --- | --- |
+| (today) | | | | ~120 / ~300 GB |
+| ST4 + ST14 | per-node tables one row per style class, edges windowed, no whole-model copies | M-L + M | ST1 | ~20 / ~50 GB |
+| BG1a | emission to a sink: the PDF written to a host `Writer`/spill, not `out` cells + copy; deflated streams spilled at each window flush; the file assembled in today's order | M | ST4 | -0.15 MB/page |
+| BG1b | page-incremental post-loop passes: `mg-pass` (margin boxes, `string-set`, `running()`), `rd-fixed`/`rd-absolute` (a lag window for boxes painting back), `rd-table-repeat-windows` (ST3's index), line windows; per-page carried state | L | BG1a, ST3 | (enables c) |
+| BG1c | speculative emission per round: paint inputs built per page window (`ep-table-paint-inputs` over the window's boxes), pages emitted to the spill and their fragments truncated; the spill kept when the round settles; links, bookmarks, tags, resources from per-page records; `st-write`'s ParentTree indexed | M | BG1b | -0.25 output, emission transient bounded: ~16 / ~40 GB |
+| BG1d | `bb bg-stream`: streaming render byte-identical to today's on the inventory and the stress inputs (four hosts) | S | BG1c | |
+| BG2a | flat-tree order for counters and the structure tree confirmed or fixed; the lazy-eligibility rule (block-level host in a sequential parent, no intrinsic sizing, no query into it, no children replacement) and the eager fallback; `expand(eager)`; the lazy==eager gate scaffold | M | BG1 | |
+| BG2b | placeholder hosts: expansion records state only; cascade/box tree/layout materialise the host's shadow tree when reached (host style as inheritance parent, own sheets, `::part` from the outer sheets), page window by window; arenas truncated to the host's mark after its last page is emitted; answers memoised to the spill | L | BG2a | input in shadow content: ~1-2 GB flat |
+| BG2c | host summaries across rounds: entry state -> exit state, run-length page vector, ids, bookmarks, strings, counters; a host with an unchanged entry state is not materialised in that round | L | BG2b | CPU: non-final rounds skip hosts |
+| BG2d | measure pass for intrinsic contributions (auto tables over generated rows, shrink-to-fit hosts): expand, measure, free | M | BG2b | |
+| BG3a | `Config.generator` on Go, Rust, Java, C# (frame + chunks, `want`, memoised or replayable, errors as values, `generated-bytes`, gas per chunk) | M | BG2b, ST5 | rows never in the input: flat in input too |
+| BG3b | C/C++, pod messages, CLI `exec:`/`csv:` generators; JS/Wasm async iterators with the host-owned page loop, prefetch and underflow retry (needs `fl-run` open/step/close) | M | BG3a | |
+| BG3c | the financial report from a row cursor as `examples/` + docs/guide; `bench/stress` generator variant measured at 20k and 50k | S-M | BG3b, ST7 | the 50k-page run |
+
+Dependencies outside BG: ST2 (collapsed borders indexed) before the single
+table can be measured at scale; ST3 before BG1b's table repeat windows;
+ST5's gas before BG3a (generators are where runaway work enters); ST8's text
+cache reuse across rounds is the per-paragraph analogue of BG2c's host
+summaries and should share the key design.
+
+Risks:
+
+- **Byte-identity of speculative emission** rests on "a round is a pure
+  function" (SPEC 2.2.1). Anything a round reads that is not in its inputs
+  (an arena not truncated between rounds) shows up as a diff in BG1d's gate,
+  which is the point of the gate.
+- **The cycle tie-break** compares full state vectors; the run-length form
+  must order identically. Proven by construction for monotonic block flow;
+  a host with out-of-flow content (floats deferred, absolute boxes)
+  contributes its boxes individually.
+- **Authoring cost**: rows in shadow content do not see the document's
+  sheet. A report written as one HTML table with an outer stylesheet needs
+  its rows moved into a generator (or BG2 gives it nothing: light children
+  are outer nodes). The doc must say so plainly.
+- **Disk**: the spill holds the deflated PDF (~25 KB a page) and memoised
+  answers (~input size, compressed). Wasm without a filesystem spills to
+  memory or to an embedder sink (OPFS).
+- **JS underflow retries** cost a page re-layout each; the `want` heuristic
+  (a page and a half of rows) makes them rare.
+- **Measure passes** (auto tables, intrinsic sizing) double generator work
+  and are the first thing to watch in BG2d's numbers.
+
+Open owner questions:
+
+1. Is moving a bulk table's styling into the generator's shadow sheet
+   acceptable as the authoring model (the price of laziness), or should
+   nome also offer a "light rows, still lazy" mode that styles generated
+   rows with a restricted outer selector set (no `:has`, no
+   `:nth-last-child`, no IDs) -- more engine, less author burden?
+2. Spill location and default: a temp directory by default on native
+   hosts (disk ~ PDF + answers), memory for Wasm unless the embedder gives a
+   sink -- or never touch disk unless configured?
+3. Memoise generator chunks by default (one query a render, disk), or
+   require `replayable` (no disk, the query runs once a pass)?
+4. Should lazy be automatic when every condition holds, or opt-in per
+   registration (`lazy: true`)? Automatic is invisible but harder to
+   predict for memory.
+5. CLI generators: is `exec:` (a child process) acceptable for the CLI, or
+   only file-backed (`csv:` + a row template)?
+
+## 7. Reproduce
+
+The prototype is on `spike/bg0` (local to the D1622 worktree) under
+`bg0/`: `harness/` (a Go `main` + reflection sizer + `-chunks` mode, built
+against a copy of `host/go` with a two-function shim), `chunk.py`,
+`pagestreams.py`, `runs.sh`.
+
+    python3 bench/stress/financial.py --pages 250 --variant split --table-rows 60 -o split250.html
+    python3 bg0/chunk.py split250.html 25 ch250
+    sh bg0/build.sh W     # W/nome-go-base
+    GOGC=5 SIZER=1 ./nome-go-base split250.html out.pdf     # phases + arenas
+    GOGC=25 /usr/bin/time -l ./nome-go-base split250.html out.pdf
+    GOGC=25 /usr/bin/time -l ./nome-go-base -chunks ch250 out-ch250
+    python3 bg0/chunk.py split100.html 25 id100 --ident id100whole.html
+    ./nome-go-base id100whole.html whole.pdf; ./nome-go-base -chunks id100 out-id100
+    python3 bg0/pagestreams.py whole.pdf -- out-id100/c*.pdf
