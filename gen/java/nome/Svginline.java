@@ -138,6 +138,17 @@ final class Svginline {
         }
         return 0;
     }
+    public static int slMark(Port.Cells table, int slot) {
+        // Slot `slot` of the reference table set, and, the first time, its
+        // number pushed after the table's 65,537 cells (D1658): the slots a
+        // copy's references named, in the order they were named, which is
+        // what `sl-keep` looks ids up by instead of scanning every root.
+        if (Port.cellsAt(table, slot) == 0) {
+            Port.cellsSet(table, slot, 1);
+            Port.cellsPush(table, slot);
+        }
+        return 0;
+    }
     public static int slCssRun(int h, int c, Port.Cells table) {
         // A CSS run's next character: its hash so far, or -1 when it ends
         // the run (its hash recorded), or -2 for a backslash.
@@ -146,7 +157,7 @@ final class Svginline {
             return -2;
         }
         if (slCssStop(c) == 1) {
-            Port.cellsSet(table, h % 65536, 1);
+            slMark(table, h % 65536);
             return -1;
         }
         return slStep(h, c);
@@ -164,7 +175,7 @@ final class Svginline {
                         j = n;
                     } else {
                         h = slStep(h, c);
-                        Port.cellsSet(table, h % 65536, 1);
+                        slMark(table, h % 65536);
                         j += 1;
                     }
                 }
@@ -191,7 +202,7 @@ final class Svginline {
                     }
                 }
                 if (jb == n) {
-                    Port.cellsSet(table, hb % 65536, 1);
+                    slMark(table, hb % 65536);
                 }
             }
             i += 1;
@@ -290,8 +301,15 @@ final class Svginline {
         }
         return 0;
     }
-    public static int slIdNamed(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int el, Port.Cells table) {
-        // 1 when `el`'s `id` could be named by a reference in `table`.
+    public static int slMemoRoot(Port.Cells memo, int r, int f) {
+        return Port.cellsAt(memo, (5 + (r * 8)) + f);
+    }
+    public static int slMemoPut(Port.Cells memo, int r, int f, int v) {
+        Port.cellsSet(memo, (5 + (r * 8)) + f, v);
+        return 0;
+    }
+    public static int slMemoIds(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int el, int r, Port.Cells memo) {
+        // `el`'s `id` attributes into root `r`'s entries and flags.
         int a = Dom.nodeAt(nodes, el, Dom.nfAttrs());
         while (a >= 0) {
             if (Dom.attrAt(attrs, a, Dom.afNameSpan()) == 2) {
@@ -301,19 +319,27 @@ final class Svginline {
                     int vn = Dom.attrAt(attrs, a, Dom.afValueSpan());
                     int h = 17;
                     int k = 0;
-                    if ((vn > 64) || (Port.cellsAt(table, 65536) == 1)) {
-                        return 1;
+                    int wide = 0;
+                    slMemoPut(memo, r, 5, 1);
+                    if (vn > 64) {
+                        wide = 1;
                     }
-                    while (k < vn) {
+                    while ((wide == 0) && (k < vn)) {
                         int c = Port.cellsAt(text, vp + k);
                         if (c >= 128) {
-                            return 1;
+                            wide = 1;
+                        } else {
+                            h = slStep(h, c);
                         }
-                        h = slStep(h, c);
                         k += 1;
                     }
-                    if ((vn > 0) && (Port.cellsAt(table, h % 65536) == 1)) {
-                        return 1;
+                    if (wide == 1) {
+                        slMemoPut(memo, r, 6, 1);
+                    } else if (vn > 0) {
+                        int slot = Port.cellsAt(memo, 3) + (h % 65536);
+                        Port.cellsPush(memo, r);
+                        Port.cellsPush(memo, Port.cellsAt(memo, slot));
+                        Port.cellsSet(memo, slot, Port.cellsLen(memo) - 2);
                     }
                 }
             }
@@ -321,36 +347,177 @@ final class Svginline {
         }
         return 0;
     }
-    public static int slScan(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int root, Port.Cells table) {
-        // Over `root`'s subtree: 2 when it holds an SVG `<style>`, else 1
-        // when an id in it could be named (`table` not empty), else 0.
-        int at = root;
-        int named = 0;
-        while (at >= 0) {
-            if ((Dom.nodeAt(nodes, at, Dom.nfKind()) == Dom.nkElement()) && (Dom.nodeAt(nodes, at, Dom.nfNs()) == 2)) {
-                if (Svgdata.sdIs(text, Dom.nodeAt(nodes, at, Dom.nfStart()), Dom.nodeAt(nodes, at, Dom.nfSpan()), Svgdata.snStyle()) == 1) {
-                    return 2;
+    public static int slMemoBuild(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells memo) {
+        int n = Dom.nodeCount(nodes);
+        Port.Cells roots = Port.newCells();
+        Port.Cells count = Port.newCells();
+        Port.Cells styled = Port.newCells();
+        int el = 0;
+        while (el < n) {
+            if (slRoot(nodes, el) == 1) {
+                Port.cellsPush(roots, el);
+            }
+            el += 1;
+        }
+        int rn = Port.cellsLen(roots);
+        int r = 0;
+        Port.cellsPush(memo, rn);
+        Port.cellsPush(memo, 0);
+        Port.cellsPush(memo, 0);
+        Port.cellsPush(memo, 0);
+        Port.cellsPush(memo, 0);
+        while (r < rn) {
+            int root = Port.cellsAt(roots, r);
+            int f = 0;
+            Port.cellsPush(memo, root);
+            Port.cellsPush(memo, slScope(nodes, root));
+            while (f < 6) {
+                Port.cellsPush(memo, 0);
+                f += 1;
+            }
+            r += 1;
+        }
+        Port.cellsSet(memo, 2, Port.cellsLen(memo));
+        Port.cellsFill(memo, n, -1);
+        r = 0;
+        while (r < rn) {
+            Port.cellsSet(memo, Port.cellsAt(memo, 2) + Port.cellsAt(roots, r), r);
+            r += 1;
+        }
+        Port.cellsSet(memo, 3, Port.cellsLen(memo));
+        Port.cellsFill(memo, 65536, -1);
+        r = 0;
+        while (r < rn) {
+            int root = Port.cellsAt(roots, r);
+            int at = root;
+            while (at >= 0) {
+                if ((Dom.nodeAt(nodes, at, Dom.nfKind()) == Dom.nkElement()) && (Dom.nodeAt(nodes, at, Dom.nfNs()) == 2)) {
+                    if (Svgdata.sdIs(text, Dom.nodeAt(nodes, at, Dom.nfStart()), Dom.nodeAt(nodes, at, Dom.nfSpan()), Svgdata.snStyle()) == 1) {
+                        slMemoPut(memo, r, 2, 1);
+                    }
+                    slMemoIds(nodes, attrs, text, at, r, memo);
                 }
-                if ((named == 0) && (Port.cellsLen(table) > 0)) {
-                    named = slIdNamed(nodes, attrs, text, at, table);
+                // Preorder: down, else along, else up and along, within `root`.
+                if (Dom.nodeAt(nodes, at, Dom.nfFirst()) >= 0) {
+                    at = Dom.nodeAt(nodes, at, Dom.nfFirst());
+                } else {
+                    int up = at;
+                    int next = -1;
+                    while ((next < 0) && ((up >= 0) && (up != root))) {
+                        next = Dom.nodeAt(nodes, up, Dom.nfNext());
+                        if (next < 0) {
+                            up = Dom.nodeAt(nodes, up, Dom.nfParent());
+                        }
+                    }
+                    at = next;
                 }
             }
-            // Preorder: down, else along, else up and along, within `root`.
-            if (Dom.nodeAt(nodes, at, Dom.nfFirst()) >= 0) {
-                at = Dom.nodeAt(nodes, at, Dom.nfFirst());
-            } else {
-                int up = at;
-                int next = -1;
-                while ((next < 0) && ((up >= 0) && (up != root))) {
-                    next = Dom.nodeAt(nodes, up, Dom.nfNext());
-                    if (next < 0) {
-                        up = Dom.nodeAt(nodes, up, Dom.nfParent());
-                    }
+            r += 1;
+        }
+        // Each tree's root count and whether one holds a `<style>`,
+        // through a node-indexed scratch pair.
+        Port.cellsFill(count, n, 0);
+        Port.cellsFill(styled, n, 0);
+        r = 0;
+        while (r < rn) {
+            int sc = slMemoRoot(memo, r, 1);
+            Port.cellsSet(count, sc, Port.cellsAt(count, sc) + 1);
+            if (slMemoRoot(memo, r, 2) == 1) {
+                Port.cellsSet(styled, sc, 1);
+            }
+            r += 1;
+        }
+        r = 0;
+        while (r < rn) {
+            int sc2 = slMemoRoot(memo, r, 1);
+            slMemoPut(memo, r, 3, Port.cellsAt(count, sc2));
+            slMemoPut(memo, r, 4, Port.cellsAt(styled, sc2));
+            r += 1;
+        }
+        Port.cellsSet(memo, 4, Port.cellsLen(memo));
+        r = 0;
+        while (r < rn) {
+            if (slMemoRoot(memo, r, 5) == 1) {
+                Port.cellsPush(memo, r);
+            }
+            r += 1;
+        }
+        Port.cellsPush(memo, -1);
+        r = 0;
+        while (r < rn) {
+            if (slMemoRoot(memo, r, 6) == 1) {
+                Port.cellsPush(memo, r);
+            }
+            r += 1;
+        }
+        Port.cellsPush(memo, -1);
+        return 0;
+    }
+    public static int slMemoSkip(Port.Cells memo, int at) {
+        // Past the -1 ending the root list at `at`.
+        int i = at;
+        while (Port.cellsAt(memo, i) >= 0) {
+            i += 1;
+        }
+        return i + 1;
+    }
+    public static int slKeepRoot(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells style, Port.Cells index, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells props, int cascaded, Port.Cells memo, int scope, int r, Port.Cells table, Port.Cells kept) {
+        // Root `r` kept, once, when it is in `scope`: its references join
+        // the table, as each root `sl-styled` kept added them.
+        if (slMemoRoot(memo, r, 1) != scope) {
+            return 0;
+        }
+        if (slMemoRoot(memo, r, 7) == Port.cellsAt(memo, 1)) {
+            return 0;
+        }
+        slMemoPut(memo, r, 7, Port.cellsAt(memo, 1));
+        Port.cellsPush(kept, r);
+        int root = slMemoRoot(memo, r, 0);
+        slRefsTree(nodes, attrs, text, root, table);
+        if (cascaded > 0) {
+            slRefsValues(nodes, style, index, cnames, ctext, cdt, cdx, cdb, props, root, table);
+        }
+        return 1;
+    }
+    public static int slKeep(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells style, Port.Cells index, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells props, int cascaded, Port.Cells memo, int scope, Port.Cells table, Port.Cells kept) {
+        // Every root of `scope` an id of which the table's references name,
+        // and theirs in turn, until none is added: the slots set since the
+        // last look, each looked up in the slot heads; every id-holding root
+        // once the escape flag (cell 65536) names them all; and the roots
+        // whose ids every reference names, first.
+        int cursor = 65537;
+        int all = 0;
+        int i = slMemoSkip(memo, Port.cellsAt(memo, 4));
+        while (Port.cellsAt(memo, i) >= 0) {
+            slKeepRoot(nodes, attrs, text, style, index, cnames, ctext, cdt, cdx, cdb, props, cascaded, memo, scope, Port.cellsAt(memo, i), table, kept);
+            i += 1;
+        }
+        while (cursor < Port.cellsLen(table)) {
+            if ((all == 0) && (Port.cellsAt(table, 65536) == 1)) {
+                int j = Port.cellsAt(memo, 4);
+                all = 1;
+                while (Port.cellsAt(memo, j) >= 0) {
+                    slKeepRoot(nodes, attrs, text, style, index, cnames, ctext, cdt, cdx, cdb, props, cascaded, memo, scope, Port.cellsAt(memo, j), table, kept);
+                    j += 1;
                 }
-                at = next;
+            }
+            if (cursor < Port.cellsLen(table)) {
+                int e = Port.cellsAt(memo, Port.cellsAt(memo, 3) + Port.cellsAt(table, cursor));
+                cursor += 1;
+                while (e >= 0) {
+                    slKeepRoot(nodes, attrs, text, style, index, cnames, ctext, cdt, cdx, cdb, props, cascaded, memo, scope, Port.cellsAt(memo, e), table, kept);
+                    e = Port.cellsAt(memo, e + 1);
+                }
             }
         }
-        return named;
+        if ((all == 0) && (Port.cellsAt(table, 65536) == 1)) {
+            int j2 = Port.cellsAt(memo, 4);
+            while (Port.cellsAt(memo, j2) >= 0) {
+                slKeepRoot(nodes, attrs, text, style, index, cnames, ctext, cdt, cdx, cdb, props, cascaded, memo, scope, Port.cellsAt(memo, j2), table, kept);
+                j2 += 1;
+            }
+        }
+        return 0;
     }
     public static int slAttributeText(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Bytes out) {
         // D1432: every SVG element's attribute values, a space between, for
@@ -392,39 +559,49 @@ final class Svginline {
         }
         return Svgstyle.ssProfileColour(Port.bytesBlob(raw), p);
     }
-    public static int slStyled(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int root, byte[] base, Port.Cells style, Port.Cells index, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells out) {
+    public static int slStyled(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int root, byte[] base, Port.Cells style, Port.Cells index, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells memo, Port.Cells out) {
+        // `memo` is the document's roots (`sl-memo-build`), empty on the first
+        // copy of a resolve and kept by the caller for the rest (D1658).
         Port.cellsDrop(out, 0);
         if (slRoot(nodes, root) == 0) {
             return 0;
         }
+        // A root the memo does not know (the tree grew): built again.
+        if (Port.cellsLen(memo) > 0) {
+            if ((root >= (Port.cellsAt(memo, 3) - Port.cellsAt(memo, 2))) || (Port.cellsAt(memo, Port.cellsAt(memo, 2) + root) < 0)) {
+                Port.cellsDrop(memo, 0);
+            }
+        }
+        if (Port.cellsLen(memo) == 0) {
+            slMemoBuild(nodes, attrs, text, memo);
+        }
+        Port.cellsSet(memo, 1, Port.cellsAt(memo, 1) + 1);
         Port.Cells own = Port.newCells();
         Port.Cells oa = Port.newCells();
         Port.Cells ot = Port.newCells();
         Port.Cells selected = Port.newCells();
-        int el = 0;
-        Port.Cells roots = Port.newCells();
-        Port.Cells keep = Port.newCells();
-        int styled = 0;
-        int scope = slScope(nodes, root);
+        Port.Cells kept = Port.newCells();
+        int me = Port.cellsAt(memo, Port.cellsAt(memo, 2) + root);
+        int scope = slMemoRoot(memo, me, 1);
         int r = 0;
         Port.Cells props = Port.newCells();
         int cascaded = Port.cellsLen(style);
         Dom.newNode(own, Dom.nkDocument(), 0, 0);
         Port.cellsPush(selected, -1);
         slProps(props);
-        while (el < Dom.nodeCount(nodes)) {
-            if ((slRoot(nodes, el) == 1) && (slScope(nodes, el) == scope)) {
-                Port.cellsPush(roots, el);
-                if ((styled == 0) && (slScan(nodes, attrs, text, el, Port.newCells()) == 2)) {
-                    styled = 1;
+        // A tree with an SVG `<style>` copies every root of it; one root
+        // alone copies itself; else the roots its references reach.
+        if (slMemoRoot(memo, me, 4) == 1) {
+            while (r < Port.cellsAt(memo, 0)) {
+                if (slMemoRoot(memo, r, 1) == scope) {
+                    Port.cellsPush(kept, r);
                 }
+                r += 1;
             }
-            el += 1;
-        }
-        Port.cellsFill(keep, Port.cellsLen(roots), 1);
-        if ((styled == 0) && (Port.cellsLen(roots) > 1)) {
+        } else if (slMemoRoot(memo, me, 3) == 1) {
+            Port.cellsPush(kept, me);
+        } else {
             Port.Cells table = Port.newCells();
-            int grew = 1;
             int up = Dom.nodeAt(nodes, root, Dom.nfParent());
             Port.cellsFill(table, 65537, 0);
             while (up >= 0) {
@@ -433,43 +610,28 @@ final class Svginline {
                 }
                 up = Dom.nodeAt(nodes, up, Dom.nfParent());
             }
-            slRefsTree(nodes, attrs, text, root, table);
-            if (cascaded > 0) {
-                slRefsValues(nodes, style, index, cnames, ctext, cdt, cdx, cdb, props, root, table);
+            slKeepRoot(nodes, attrs, text, style, index, cnames, ctext, cdt, cdx, cdb, props, cascaded, memo, scope, me, table, kept);
+            slKeep(nodes, attrs, text, style, index, cnames, ctext, cdt, cdx, cdb, props, cascaded, memo, scope, table, kept);
+        }
+        // In document order, as the roots are numbered.
+        int a = 1;
+        while (a < Port.cellsLen(kept)) {
+            int v = Port.cellsAt(kept, a);
+            int b = a;
+            while ((b > 0) && (Port.cellsAt(kept, b - 1) > v)) {
+                Port.cellsSet(kept, b, Port.cellsAt(kept, b - 1));
+                b -= 1;
             }
-            while (r < Port.cellsLen(roots)) {
-                if (Port.cellsAt(roots, r) != root) {
-                    Port.cellsSet(keep, r, 0);
-                }
-                r += 1;
-            }
-            while (grew == 1) {
-                grew = 0;
-                r = 0;
-                while (r < Port.cellsLen(roots)) {
-                    if (Port.cellsAt(keep, r) == 0) {
-                        if (slScan(nodes, attrs, text, Port.cellsAt(roots, r), table) == 1) {
-                            Port.cellsSet(keep, r, 1);
-                            slRefsTree(nodes, attrs, text, Port.cellsAt(roots, r), table);
-                            if (cascaded > 0) {
-                                slRefsValues(nodes, style, index, cnames, ctext, cdt, cdx, cdb, props, Port.cellsAt(roots, r), table);
-                            }
-                            grew = 1;
-                        }
-                    }
-                    r += 1;
-                }
-            }
+            Port.cellsSet(kept, b, v);
+            a += 1;
         }
         r = 0;
-        while (r < Port.cellsLen(roots)) {
-            if (Port.cellsAt(keep, r) == 1) {
-                int copied = slCopy(nodes, attrs, text, Port.cellsAt(roots, r), root, 0, own, oa, ot, selected);
-                if (copied < 0) {
-                    return 0;
-                }
-                Dom.appendChild(own, 0, copied);
+        while (r < Port.cellsLen(kept)) {
+            int copied = slCopy(nodes, attrs, text, slMemoRoot(memo, Port.cellsAt(kept, r), 0), root, 0, own, oa, ot, selected);
+            if (copied < 0) {
+                return 0;
             }
+            Dom.appendChild(own, 0, copied);
             r += 1;
         }
         if (Port.cellsAt(selected, 0) < 0) {
@@ -543,6 +705,6 @@ final class Svginline {
         return Svgasset.saContextSet(out, 1, base, Port.newCells(), Port.newCells(), Port.newCells());
     }
     public static int slInline(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int root, byte[] base, Port.Cells out) {
-        return slStyled(nodes, attrs, text, root, base, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newBytes(), Port.newCells(), Port.newCells(), out);
+        return slStyled(nodes, attrs, text, root, base, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newBytes(), Port.newCells(), Port.newCells(), Port.newCells(), out);
     }
 }

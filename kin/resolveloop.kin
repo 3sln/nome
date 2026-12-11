@@ -82,8 +82,9 @@
   (if (== (cells-at rows (+ (* i 7) 1)) -2) (return 1)) (return 0))
 (defn ^:pub ^I32 rs-discover-asset [^:mut ^Cells info ^Blob raw ^Blob base ^:mut ^Cells rows ^:mut ^Bytes names ^I32 i ^:mut ^Cells catalog]
   (sr-step info raw base (cells-at rows (+ (* i 7) 1)) (cells-at rows (* i 7)) rows names catalog) (if (>= (cells-len info) 12) (return 1)) (return 0))
-(defn ^:pub ^I32 rs-inline-asset [^Cells nodes ^Cells attrs ^Cells text ^Cells rows ^I32 i ^Blob base ^Cells style ^Cells index ^Cells cnames ^Cells ctext ^Bytes cdt ^Cells cdx ^Cells cdb ^:mut ^Cells info ^:mut ^Bytes kind]
-  (if (== (sl-styled nodes attrs text (cells-at rows (* i 7)) base style index cnames ctext cdt cdx cdb info) 1)
+(defn ^:pub ^I32 rs-inline-asset [^Cells nodes ^Cells attrs ^Cells text ^Cells rows ^I32 i ^Blob base ^Cells style ^Cells index ^Cells cnames ^Cells ctext ^Bytes cdt ^Cells cdx ^Cells cdb ^:mut ^Cells memo ^:mut ^Cells info ^:mut ^Bytes kind]
+  (comment "`memo`: one per resolve, empty at its start (`sl-styled`, D1658).")
+  (if (== (sl-styled nodes attrs text (cells-at rows (* i 7)) base style index cnames ctext cdt cdx cdb memo info) 1)
     (do (bytes-push kind 115) (bytes-push kind 118) (bytes-push kind 103))
     (do (cells-drop info 0) (let [^:mut ^I32 j 0] (while (< j 6) (do (cells-push info 0) (set j (+ j 1))))))) (return 0))
 (defn ^:pub ^I32 rs-link-asset [^:mut ^Cells info ^Cells catalog] (return (sr-finish info catalog)))

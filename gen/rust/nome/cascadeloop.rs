@@ -1030,6 +1030,7 @@ pub(crate) fn cw_sheet_match(cel: &mut crate::port::Cells, mut cmt: &mut crate::
     let sibs: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut size: i32 = 16;
     let mut added: i32 = 0;
+    let mut valued: i32 = 0;
     let mut q: i32 = rule_at(rules, 0, rf_first_kid());
     // The ordinals: every member of every rule that can contribute,
     // rules in tree order, members in list order.
@@ -1091,6 +1092,9 @@ pub(crate) fn cw_sheet_match(cel: &mut crate::port::Cells, mut cmt: &mut crate::
                     }
                     while h < nk {
                         cw_bucket_add(bt, bl, size, crate::port::cells_at(skey, 2 + (h * 2)), crate::port::cells_at(skey, 3 + (h * 2)), o);
+                        if crate::port::cells_at(skey, 2 + (h * 2)) == sel_key_attr_value() {
+                            valued = 1;
+                        }
                         h += 1;
                     }
                 } else {
@@ -1137,6 +1141,15 @@ pub(crate) fn cw_sheet_match(cel: &mut crate::port::Cells, mut cmt: &mut crate::
             w2 += 1;
         }
         crate::port::cells_push(cur, cw_bucket_head(bt, size, sel_key_ns(), node_at(nodes, el, nf_ns())));
+        // D1658: and its attributes' name-and-value buckets, where
+        // the sheet has any.
+        if valued == 1 {
+            let mut va: i32 = node_at(nodes, el, nf_attrs());
+            while va >= 0 {
+                crate::port::cells_push(cur, cw_bucket_head(bt, size, sel_key_attr_value(), sel_el_value_key(attrs, text, va)));
+                va = attr_at(attrs, va, af_next());
+            }
+        }
         let nh: i32 = cw_merge(bl, cur, hits);
         let mut i: i32 = 0;
         while i < nh {

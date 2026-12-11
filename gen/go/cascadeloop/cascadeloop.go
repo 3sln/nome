@@ -1120,6 +1120,7 @@ func cwSheetMatch(cel *port.Cells, cmt *port.Cells, kept *port.Cells, rules *por
 	var sibs *port.Cells = port.NewCells()
 	var size int32 = 16
 	var added int32 = 0
+	var valued int32 = 0
 	var q int32 = sheet.RuleAt(rules, 0, sheet.RfFirstKid())
 	// The ordinals: every member of every rule that can contribute,
 	// rules in tree order, members in list order.
@@ -1181,6 +1182,9 @@ func cwSheetMatch(cel *port.Cells, cmt *port.Cells, kept *port.Cells, rules *por
 					}
 					for h < nk {
 						CwBucketAdd(bt, bl, size, port.CellsAt(skey, 2+(h*2)), port.CellsAt(skey, 3+(h*2)), o)
+						if port.CellsAt(skey, 2+(h*2)) == selectors.SelKeyAttrValue() {
+							valued = 1
+						}
 						h += 1
 					}
 				} else {
@@ -1227,6 +1231,15 @@ func cwSheetMatch(cel *port.Cells, cmt *port.Cells, kept *port.Cells, rules *por
 			w2 += 1
 		}
 		port.CellsPush(cur, CwBucketHead(bt, size, selectors.SelKeyNs(), dom.NodeAt(nodes, el, dom.NfNs())))
+		// D1658: and its attributes' name-and-value buckets, where
+		// the sheet has any.
+		if valued == 1 {
+			var va int32 = dom.NodeAt(nodes, el, dom.NfAttrs())
+			for va >= 0 {
+				port.CellsPush(cur, CwBucketHead(bt, size, selectors.SelKeyAttrValue(), selectors.SelElValueKey(attrs, text, va)))
+				va = dom.AttrAt(attrs, va, dom.AfNext())
+			}
+		}
 		var nh int32 = CwMerge(bl, cur, hits)
 		var i int32 = 0
 		for i < nh {

@@ -3517,6 +3517,7 @@ impl Document {
         let mut st=port::Cells::new(); let mut cache=port::Cells::new();
         let mut rows=port::Cells::new(); let mut pending=port::Cells::new(); let mut pending_index=port::Cells::new();
         let mut svg_sources=port::Cells::new();
+        let mut svg_memo=port::Cells::new(); // D1658: the SVG roots, built on the first inline copy
         let mut cached=Vec::new(); let mut names=Vec::new(); let mut url=Vec::new();
         let mut raw:Vec<Vec<u8>>=Vec::new(); let mut fetched=Vec::new(); let mut image=0usize;
         let mut fetched_face:Option<&'static [u8]>=None;
@@ -3595,7 +3596,7 @@ impl Document {
                 let picture=&mut self.imgs[image]; result=resolveloop::rs_discover_asset(&mut picture.info,&picture.bytes,&url,&mut rows,&mut names,i as i32,&mut svg_sources);
             } else if cmd==resolveloop::rs_build_inline() {
                 let mut info=port::Cells::new(); let mut kind=Vec::new(); let [_,_,_,cdx,cdb,_,_,_,_,_,_]=&mut self.cw;
-                resolveloop::rs_inline_asset(&mut self.nodes,&mut self.attrs,&mut self.text,&mut rows,i as i32,&base,&mut self.style,&mut self.style_index,&mut self.cnames,&mut self.ctext,&mut self.cdt,cdx,cdb,&mut info,&mut kind);
+                resolveloop::rs_inline_asset(&mut self.nodes,&mut self.attrs,&mut self.text,&mut rows,i as i32,&base,&mut self.style,&mut self.style_index,&mut self.cnames,&mut self.ctext,&mut self.cdt,cdx,cdb,&mut svg_memo,&mut info,&mut kind);
                 image=self.imgs.len(); self.imgs.push(Image {width:port::cells_at(&info,0),height:port::cells_at(&info,1),kind:String::from_utf8_lossy(&kind).to_string(),info,bytes:Vec::new()}); self.img_by_url.insert(u,image);
             } else if cmd==resolveloop::rs_link_images() {
                 for picture in &mut self.imgs {resolveloop::rs_link_asset(&mut picture.info,&mut svg_sources);}

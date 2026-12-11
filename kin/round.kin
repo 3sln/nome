@@ -80,7 +80,7 @@
                                       bm-flex-dir bm-col-gap bm-cross-gap bm-min-inline-size
                                       bm-max-inline-size bl-margin
                                       bm-align-self bm-flex-line bm-flex-wrap
-                                      bm-grid-x bm-grid-row bm-grid-rows bm-justify-self bm-justify bm-shrunk bm-grid-flow bm-grid-rowtab bm-set-grid-placed
+                                      bm-grid-x bm-grid-row bm-grid-rows bm-justify-self bm-justify bm-shrunk bm-grid-flow bm-grid-rowtab bm-set-grid-placed bl-gx-build
                                       bm-grid-w bm-float bl-line-count
                                       bl-line-first bl-lines-span bl-line-height-at
                                       bl-lines-stride bl-edge-start bl-decoration bl-tok-set
@@ -3809,6 +3809,18 @@
           (set k (+ k 1))))
     (return -1)))
 
+(defn ^I32 rd-flow-kids [^Cells boxes ^Cells kids ^Cells facts ^I32 b ^:mut ^Cells out]
+  (comment "Container `b`'s in-flow children in order, `rd-flex-kid`'s numbering,")
+  (comment "for a loop over all of them: one walk, not one a child (D1656).")
+  (let [^I32 count (bx-at boxes b (bf-count))
+        ^:mut ^I32 k 0]
+    (while (< k count)
+      (do (let [^I32 kid (bx-kid boxes kids b k)]
+            (if (== (af-at facts kid (af-flow)) 1)
+              (cells-push out kid)))
+          (set k (+ k 1))))
+    (return (cells-len out))))
+
 (defn ^I32 rd-flex-lines [^:mut ^Cells model ^Cells boxes ^Cells kids
                           ^Cells facts ^Cells items ^:mut ^Cells target
                           ^:mut ^Cells frozen ^:mut ^Cells viol
@@ -4774,10 +4786,12 @@
                           gpout gpgrid))
               (if (> got 0)
                 (let [^I32 cols (gp-columns gpitems gpout explicit)
+                      ^Cells gflow (new-cells)
                       ^:mut ^I32 vis cols
                       ^:mut ^I32 free 0
                       ^:mut ^I32 line (cells-at widths b)
                       ^:mut ^I32 i 0]
+                  (rd-flow-kids boxes kids facts b gflow)
                   (comment "AN IMPLICIT COLUMN IS `grid-auto-columns` (D975), the")
                   (comment "host's under `-2000000 - b`, or `auto` with none --")
                   (comment "the pattern cycled from its first track (D1320).")
@@ -4799,7 +4813,7 @@
                   (gt-resolve tracks line (gt-definite) rtracks)
                   (cells-drop gitems 0)
                   (while (< i got)
-                    (do (let [^I32 kid (rd-flex-kid boxes kids facts b i)
+                    (do (let [^I32 kid (cells-at gflow i)
                               ^:mut ^I32 edge (+ (+ (bm-at model kid (bm-edges-inline-start))
                                               (bm-at model kid (bm-edges-inline-end)))
                                            (+ (bl-margin (bm-at model kid (bm-margin-inline-start)))
@@ -4860,7 +4874,7 @@
                     (set free (- line tsum)))
                   (set i 0)
                   (while (< i got)
-                    (do (let [^I32 kid (rd-flex-kid boxes kids facts b i)
+                    (do (let [^I32 kid (cells-at gflow i)
                               ^I32 col (- (gp-placed-col gpout i) 1)
                               ^I32 span (gp-col-span gpitems i)
                               ^:mut ^I32 vcol col
@@ -5042,7 +5056,8 @@
                         (let [^:mut ^I32 fc 0]
                           (while (< fc nr)
                             (do (cells-push model (cells-at sizes fc))
-                                (set fc (+ fc 1))))))))
+                                (set fc (+ fc 1)))))
+                        (bl-gx-build model boxes kids facts b))))
                   (comment "AND ITS ITEMS ARE PLACED (D1053): `bl-grid` reads")
                   (comment "their cells as an area from now on.")
                   (bm-set-grid-placed model b)

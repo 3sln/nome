@@ -4116,6 +4116,30 @@ func SelTokenKey(b []byte, toks *port.Cells, t int32, fold int32) int32 {
 	return h
 }
 
+func SelTokenKeyFrom(b []byte, toks *port.Cells, t int32, fold int32, h0 int32) int32 {
+	// `sel-token-key` continued from the key `h0` (D1658).
+	var to int32 = tokTextEnd(toks, t)
+	var j int32 = tokTextAt(toks, t)
+	var h int32 = h0
+	for j < to {
+		h = SelKeyStep(h, foldIf(csstokens.NameCp(b, j, to), fold))
+		j = csstokens.NameNext(b, j, to)
+	}
+	return h
+}
+
+func SelRunKeyFrom(text *port.Cells, at int32, span int32, fold int32, h0 int32) int32 {
+	textV := text.V
+	// `sel-run-key` continued from the key `h0` (D1658).
+	var h int32 = h0
+	var k int32 = 0
+	for k < span {
+		h = SelKeyStep(h, foldIf(textV[at+k], fold))
+		k += 1
+	}
+	return h
+}
+
 func SelRunKey(text *port.Cells, at int32, span int32, fold int32) int32 {
 	textV := text.V
 	// The key of a run of the text arena -- the element's side.
@@ -4245,6 +4269,50 @@ func SelKeyNs() int32 {
 	return 6
 }
 
+func SelKeyAttrValue() int32 {
+	return 7
+}
+
+func SelAttrValueKey(b []byte, toks *port.Cells, name int32, value int32) int32 {
+	// An `[a=v]` selector's kind-7 key: its name's tokens, a zero, its
+	// value's, folded.
+	// Bound first: Rust refuses `toks` twice in one call (E0499).
+	var named int32 = SelKeyStep(SelTokenKeyFrom(b, toks, name, 1, 17), 0)
+	return SelTokenKeyFrom(b, toks, value, 1, named)
+}
+
+func SelElValueKey(attrs *port.Cells, text *port.Cells, a int32) int32 {
+	// Attribute `a`'s kind-7 key, as `sel-attr-value-key` makes it.
+	var named int32 = SelKeyStep(SelRunKeyFrom(text, dom.AttrAt(attrs, a, dom.AfName()), dom.AttrAt(attrs, a, dom.AfNameSpan()), 1, 17), 0)
+	return SelRunKeyFrom(text, dom.AttrAt(attrs, a, dom.AfValue()), dom.AttrAt(attrs, a, dom.AfValueSpan()), 1, named)
+}
+
+func selSoleCompoundAttr(prog *port.Cells, at int32, end int32) int32 {
+	progV := prog.V
+	// In the nested program `at`..`end` of an `:is()`/`:where()`: the
+	// first `[a=v]` when it is ONE compound (no `,`, no combinator) --
+	// which then holds of the element itself -- else -1.
+	var i int32 = at
+	var found int32 = -1
+	for i < end {
+		var op int32 = progV[i]
+		if op == OpEnd() {
+			i = end
+		} else {
+			if (op == OpOr()) || (isCombinator(op) == 1) {
+				return -1
+			}
+			if (op == OpAttr()) && (found < 0) {
+				if progV[i+2] == AtEqual() {
+					found = i
+				}
+			}
+			i += opWidth(prog, i)
+		}
+	}
+	return found
+}
+
 func selLitKey(a int32, c int32, d int32, e int32) int32 {
 	// The key of a short lowercase ASCII name, -1 ending it early.
 	var h int32 = SelKeyStep(17, a)
@@ -4270,6 +4338,7 @@ func SelSubjectHint(prog *port.Cells, b []byte, toks *port.Cells, last int32, st
 		return -1
 	}
 	var attr int32 = -1
+	var vattr int32 = -1
 	var link int32 = 0
 	var heading int32 = 0
 	var space int32 = -1
@@ -4301,6 +4370,16 @@ func SelSubjectHint(prog *port.Cells, b []byte, toks *port.Cells, last int32, st
 				if (op == OpAttr()) && (attr < 0) {
 					attr = i
 				}
+				if (op == OpAttr()) && (vattr < 0) {
+					if progV[i+2] == AtEqual() {
+						vattr = i
+					}
+				}
+				if (op == OpSub()) && (vattr < 0) {
+					if (progV[i+1] == PsIs()) || (progV[i+1] == PsWhere()) {
+						vattr = selSoleCompoundAttr(prog, i+3, (i+3)+progV[i+2])
+					}
+				}
 				if (op == OpUniversal()) || (op == opImplicit()) {
 					if progV[i+1] >= 100 {
 						space = progV[i+1] - 100
@@ -4309,6 +4388,11 @@ func SelSubjectHint(prog *port.Cells, b []byte, toks *port.Cells, last int32, st
 				i += opWidth(prog, i)
 			}
 		}
+	}
+	if vattr >= 0 {
+		port.CellsPush(out, SelKeyAttrValue())
+		port.CellsPush(out, SelAttrValueKey(b, toks, progV[vattr+1], progV[vattr+3]))
+		return 1
 	}
 	if attr >= 0 {
 		var t int32 = progV[attr+1]

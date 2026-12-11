@@ -8683,6 +8683,207 @@ final class Blocklayout {
         }
         return 0;
     }
+    public static int blGxTag() {
+        return -1656;
+    }
+    public static int blGx(Port.Cells boxes, Port.Cells model, int box) {
+        // Where `box`'s item index starts, or -1.
+        int gtab = bmAt(model, box, bmGridRowtab());
+        if (gtab < 0) {
+            return -1;
+        }
+        if (gtab >= Port.cellsLen(model)) {
+            return -1;
+        }
+        int nr = Port.cellsAt(model, gtab);
+        int at = (gtab + 5) + (nr * 5);
+        if (nr < 0) {
+            return -1;
+        }
+        if ((at + 2) >= Port.cellsLen(model)) {
+            return -1;
+        }
+        if (Port.cellsAt(model, at) != blGxTag()) {
+            return -1;
+        }
+        if (Port.cellsAt(model, at + 1) != Boxtree.bxAt(boxes, box, Boxtree.bfCount())) {
+            return -1;
+        }
+        return at;
+    }
+    public static int blGxBuild(Port.Cells model, Port.Cells boxes, Port.Cells kids, Port.Cells facts, int b) {
+        // Grid `b`'s item index, pushed right after its row table by
+        // `rd-grid-widths` (kin/round.kin) from the cells it just placed.
+        // None for an item above the first row, or no item.
+        int n = Boxtree.bxAt(boxes, b, Boxtree.bfCount());
+        int rows = 0;
+        int k = 0;
+        while (k < n) {
+            int kid = Boxtree.bxKid(boxes, kids, b, k);
+            if (Adjoin.afAt(facts, kid, Adjoin.afFlow()) == 1) {
+                int r = bmAt(model, kid, bmGridRow());
+                int e = r + bmAt(model, kid, bmGridRows());
+                if (r < 0) {
+                    return 0;
+                }
+                if (e <= r) {
+                    return 0;
+                }
+                if (e > rows) {
+                    rows = e;
+                }
+            }
+            k += 1;
+        }
+        if (rows == 0) {
+            return 0;
+        }
+        Port.cellsPush(model, blGxTag());
+        Port.cellsPush(model, n);
+        Port.cellsPush(model, rows);
+        int pbase = Port.cellsLen(model);
+        int sbase = pbase + n;
+        int xbase = sbase + n;
+        int rbase = xbase + n;
+        int obase = rbase + rows;
+        int ibase = obase + (rows + 1);
+        Port.Cells cursor = Port.newCells();
+        int run = -1;
+        int first = 2147483647;
+        int far = 0;
+        int j = 0;
+        k = 0;
+        while (k < n) {
+            int kid2 = Boxtree.bxKid(boxes, kids, b, k);
+            if (Adjoin.afAt(facts, kid2, Adjoin.afFlow()) == 1) {
+                int e2 = bmAt(model, kid2, bmGridRow()) + bmAt(model, kid2, bmGridRows());
+                if (e2 > run) {
+                    run = e2;
+                }
+            }
+            Port.cellsPush(model, run);
+            k += 1;
+        }
+        Port.cellsFill(model, (2 * n) + ((2 * rows) + 1), 0);
+        k = n - 1;
+        while (k >= 0) {
+            int kid3 = Boxtree.bxKid(boxes, kids, b, k);
+            if (Adjoin.afAt(facts, kid3, Adjoin.afFlow()) == 1) {
+                int r3 = bmAt(model, kid3, bmGridRow());
+                int e3 = r3 + bmAt(model, kid3, bmGridRows());
+                if (r3 < first) {
+                    first = r3;
+                }
+                if (e3 > far) {
+                    far = e3;
+                }
+                if (e3 > Port.cellsAt(model, rbase + r3)) {
+                    Port.cellsSet(model, rbase + r3, e3);
+                }
+                int c3 = Port.cellsAt(model, (obase + r3) + 1);
+                Port.cellsSet(model, (obase + r3) + 1, c3 + 1);
+            }
+            Port.cellsSet(model, sbase + k, first);
+            Port.cellsSet(model, xbase + k, far);
+            k -= 1;
+        }
+        // The row maxima carried down; the row counts summed into starts.
+        while (j < rows) {
+            int here = Port.cellsAt(model, rbase + j);
+            int start = Port.cellsAt(model, obase + j);
+            int many = Port.cellsAt(model, (obase + j) + 1);
+            if (j > 0) {
+                int above = Port.cellsAt(model, rbase + (j - 1));
+                if (here < above) {
+                    Port.cellsSet(model, rbase + j, above);
+                }
+            }
+            Port.cellsSet(model, (obase + j) + 1, many + start);
+            Port.cellsPush(cursor, start);
+            j += 1;
+        }
+        int items = Port.cellsAt(model, obase + rows);
+        Port.cellsFill(model, items, 0);
+        k = 0;
+        while (k < n) {
+            int kid4 = Boxtree.bxKid(boxes, kids, b, k);
+            if (Adjoin.afAt(facts, kid4, Adjoin.afFlow()) == 1) {
+                int r4 = bmAt(model, kid4, bmGridRow());
+                int slot = Port.cellsAt(cursor, r4);
+                Port.cellsSet(model, ibase + slot, k);
+                Port.cellsSet(cursor, r4, slot + 1);
+            }
+            k += 1;
+        }
+        return 1;
+    }
+    public static int blGxRows(Port.Cells model, int gx) {
+        return Port.cellsAt(model, gx + 2);
+    }
+    public static int blGxPart(Port.Cells model, int gx, int part) {
+        // Where part 0-5 of the index starts (see above).
+        int n = Port.cellsAt(model, gx + 1);
+        int rows = Port.cellsAt(model, gx + 2);
+        if (part <= 2) {
+            return (gx + 3) + (part * n);
+        }
+        if (part == 3) {
+            return (gx + 3) + (3 * n);
+        }
+        if (part == 4) {
+            return ((gx + 3) + (3 * n)) + rows;
+        }
+        return (((gx + 3) + (3 * n)) + rows) + (rows + 1);
+    }
+    public static int blGxCell(Port.Cells model, int gx, int part, int i) {
+        // Cell `i` of part `part` (bound first: Rust refuses `model` twice).
+        int at = blGxPart(model, gx, part) + i;
+        return Port.cellsAt(model, at);
+    }
+    public static int blGxReachOf(Port.Cells model, int gx, int row) {
+        // The furthest row line an item starting in or above `row` reaches.
+        int rows = blGxRows(model, gx);
+        if (row < 0) {
+            return 0;
+        }
+        if (row >= rows) {
+            return blGxCell(model, gx, 3, rows - 1);
+        }
+        return blGxCell(model, gx, 3, row);
+    }
+    public static int blGxFirst(Port.Cells model, int gx, int r0) {
+        // The first child whose in-flow prefix reaches past row line `r0`
+        // (the prefix maxima ascend): every in-flow child before it ends
+        // at or above `r0`.
+        int base = blGxPart(model, gx, 0);
+        int lo = 0;
+        int hi = Port.cellsAt(model, gx + 1);
+        while (lo < hi) {
+            int mid = (lo + hi) / 2;
+            if (Port.cellsAt(model, base + mid) > r0) {
+                hi = mid;
+            } else {
+                lo = mid + 1;
+            }
+        }
+        return lo;
+    }
+    public static int blGxStarting(Port.Cells model, int gx, int row) {
+        // The first child after which every in-flow child starts in `row`
+        // or below (the suffix minima ascend).
+        int base = blGxPart(model, gx, 1);
+        int lo = 0;
+        int hi = Port.cellsAt(model, gx + 1);
+        while (lo < hi) {
+            int mid = (lo + hi) / 2;
+            if (Port.cellsAt(model, base + mid) >= row) {
+                hi = mid;
+            } else {
+                lo = mid + 1;
+            }
+        }
+        return lo;
+    }
     public static int blGridStartIn(Port.Cells model, int box, int kid, int from, int carried) {
         // The row an item is placed in -- its own, or `from` for an item a
         // continuation carries (`carried` 1) that starts above it and spans
@@ -8697,7 +8898,7 @@ final class Blocklayout {
         }
         return r;
     }
-    public static int blGridReach(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, int box, int start, int end0) {
+    public static int blGridReachWalk(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, int box, int start, int end0) {
         // The band of rows from `start` that reaches at least `end0`: every
         // row an item starting in it -- or, `start` below the item's own
         // row, carried into it -- spans, joined until none reaches further.
@@ -8726,7 +8927,30 @@ final class Blocklayout {
         }
         return end;
     }
-    public static int blGridCarries(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, int box, int from) {
+    public static int blGridReach(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, int box, int start, int end0) {
+        // `bl-grid-reach-walk`'s answer, from the item index where there is one.
+        int end = end0;
+        int changed = 1;
+        int gx = blGx(boxes, model, box);
+        // D1656: indexed, the rows above `end` reach as far as their
+        // furthest item; one that ends at or above `start` reaches no
+        // further than `end` already does.
+        if (gx >= 0) {
+            while (changed == 1) {
+                int far = blGxReachOf(model, gx, end - 1);
+                changed = 0;
+                if (end > 0) {
+                    if (far > end) {
+                        end = far;
+                        changed = 1;
+                    }
+                }
+            }
+            return end;
+        }
+        return blGridReachWalk(boxes, kids, facts, model, box, start, end0);
+    }
+    public static int blGridCarriesWalk(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, int box, int from) {
         // Whether an item starts above row `from` and spans into it.
         int n = Boxtree.bxAt(boxes, box, Boxtree.bfCount());
         int k = 0;
@@ -8740,6 +8964,21 @@ final class Blocklayout {
             k += 1;
         }
         return 0;
+    }
+    public static int blGridCarries(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, int box, int from) {
+        // `bl-grid-carries-walk`'s answer, from the item index where there is one.
+        int gx = blGx(boxes, model, box);
+        // D1656: indexed, an item above `from` reaches past it.
+        if (gx >= 0) {
+            if (from <= 0) {
+                return 0;
+            }
+            if (blGxReachOf(model, gx, from - 1) > from) {
+                return 1;
+            }
+            return 0;
+        }
+        return blGridCarriesWalk(boxes, kids, facts, model, box, from);
     }
     public static int blGridOff(Port.Cells sizes, int base, int from, int to, int rgap) {
         // How far row `to` starts below row `from`: the rows between and a
@@ -8886,11 +9125,27 @@ final class Blocklayout {
         int gbad = 0;
         int gc = 0;
         int gk2 = 0;
+        int gq = 0;
+        int gqend = gn;
+        int gx = blGx(boxes, model, box);
         while (gc < gncands) {
             Port.cellsPush(kidbuf, Port.cellsAt(cands, gc));
             gc += 1;
         }
-        while (gk2 < gn) {
+        // D1656: indexed, only the children that start in `row`.
+        if (gx >= 0) {
+            if ((row >= 0) && (row < blGxRows(model, gx))) {
+                gq = blGxCell(model, gx, 4, row);
+                gqend = blGxCell(model, gx, 4, row + 1);
+            } else {
+                gqend = 0;
+            }
+        }
+        while (gq < gqend) {
+            gk2 = gq;
+            if (gx >= 0) {
+                gk2 = blGxCell(model, gx, 5, gq);
+            }
             int gkid = Boxtree.bxKid(boxes, kids, box, gk2);
             if (Adjoin.afAt(facts, gkid, Adjoin.afFlow()) == 1) {
                 if (blGridCell(model, box, gkid, bmGridRow()) == row) {
@@ -8923,7 +9178,7 @@ final class Blocklayout {
                     }
                 }
             }
-            gk2 += 1;
+            gq += 1;
         }
         Port.cellsDrop(frags, gmarkF);
         Port.cellsDrop(links, gmarkL);
@@ -9355,7 +9610,7 @@ final class Blocklayout {
         }
         return mcap;
     }
-    public static int blGridRest(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, int box, int k, int from) {
+    public static int blGridRestWalk(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, int box, int k, int from) {
         // The furthest row line the in-flow items from child `k` on reach,
         // or -1 when one of them starts above row `from`.
         int n = Boxtree.bxAt(boxes, box, Boxtree.bfCount());
@@ -9376,6 +9631,26 @@ final class Blocklayout {
             j += 1;
         }
         return end;
+    }
+    public static int blGridRest(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, int box, int k, int from) {
+        // `bl-grid-rest-walk`'s answer, from the item index where there is one.
+        int n = Boxtree.bxAt(boxes, box, Boxtree.bfCount());
+        int j = k;
+        int gx = blGx(boxes, model, box);
+        // D1656: indexed, the suffix's first start and furthest end.
+        if (gx >= 0) {
+            if (k >= n) {
+                return 0;
+            }
+            if (k < 0) {
+                j = 0;
+            }
+            if (blGxCell(model, gx, 1, j) < from) {
+                return -1;
+            }
+            return blGxCell(model, gx, 2, j);
+        }
+        return blGridRestWalk(boxes, kids, facts, model, box, k, from);
     }
     public static int blGridCuts(int lim, int row, int r0, int erow, int maxend, int est) {
         // Whether the walk stops before an item starting in `row`: there is
@@ -9792,6 +10067,25 @@ final class Blocklayout {
                 lim = blCloneRoom(model, brk, box, room) - ebs;
             } else if (gcap >= 0) {
                 lim = gcap - ebs;
+            }
+        }
+        // D1656: THE WINDOW'S FIRST ITEM, from the index: every in-flow
+        // child before it ends at or above `r0`, so the walk would only
+        // count its rows and leave it out.
+        if (bound == 1) {
+            int gxw = blGx(boxes, model, box);
+            if (gxw >= 0) {
+                int kfirst = blGxFirst(model, gxw, r0);
+                if (kfirst > 0) {
+                    int gxabove = blGxCell(model, gxw, 0, kfirst - 1);
+                    if (gxabove >= 0) {
+                        if (gxabove > nrows) {
+                            nrows = gxabove;
+                        }
+                        partial = 1;
+                    }
+                }
+                k = kfirst;
             }
         }
         while (k < n) {
@@ -10605,6 +10899,15 @@ final class Blocklayout {
             int ncands = Port.cellsLen(cands);
             int ci = 0;
             int wk = 0;
+            int wend = n;
+            int gxv = blGx(boxes, model, box);
+            // D1656: indexed, from the window's first item to the last
+            // that starts above `stop`: the rest end above `r0` or start
+            // at or below `stop`, which the walk leaves out.
+            if (gxv >= 0) {
+                wk = blGxFirst(model, gxv, r0);
+                wend = blGxStarting(model, gxv, stop);
+            }
             Port.cellsDrop(frags, emarkF);
             Port.cellsDrop(links, emarkL);
             Port.cellsDrop(results, emarkR);
@@ -10615,7 +10918,7 @@ final class Blocklayout {
             }
             ibase = Port.cellsLen(kidbuf);
             linked = 0;
-            while (wk < n) {
+            while (wk < wend) {
                 int wkid = Boxtree.bxKid(boxes, kids, box, wk);
                 if (Adjoin.afAt(facts, wkid, Adjoin.afFlow()) == 1) {
                     int wrow = blGridStartIn(model, box, wkid, r0, gcarry);

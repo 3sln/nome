@@ -535,7 +535,7 @@ func ltMay(b []byte, ks *port.Cells) int32 {
 
 func TestAnAnySubjectStillNeedsAKey(t *testing.T) {
 	var k *port.Cells = port.NewCells()
-	port.AssertEq(t, ltHint(port.TextBlob("[DIR=rtl i]"), k), 2, "an attribute: two kinds")
+	port.AssertEq(t, ltHint(port.TextBlob("[DIR~=rtl i]"), k), 2, "an attribute: two kinds")
 	port.AssertEq(t, port.CellsAt(k, 0), selectors.SelKeyAttrHtml(), "an HTML element's first")
 	port.AssertEq(t, port.CellsAt(k, 1), ltTokenKey(port.TextBlob("dir"), 1), "folded")
 	port.AssertEq(t, port.CellsAt(k, 2), selectors.SelKeyAttr(), "then another element's")
@@ -566,6 +566,41 @@ func TestAnAnySubjectStillNeedsAKey(t *testing.T) {
 	port.AssertEq(t, ltHint(port.TextBlob("*"), k), -1, "the universal: any")
 	port.AssertEq(t, ltHint(port.TextBlob("slot::slotted([x])"), k), -1, "::slotted() is about another element")
 	port.AssertEq(t, port.CellsLen(k), 0, "and none of those pushes")
+}
+
+func TestAnAttributeValueIsAKeyToo(t *testing.T) {
+	// D1658: `[a=v]` is keyed by name and value, as the element's own
+	// attribute is -- one key for a selector and an element it matches,
+	// folded alike; a combinator or a `:not()` around it is no key.
+	var k *port.Cells = port.NewCells()
+	var nodes *port.Cells = port.NewCells()
+	var attrs *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	// 0 fill, 4 #ABC, 8 FILL, 12 #abd
+	var raw []byte = port.TextBlob("fill#ABCFILL#abd")
+	var i int32 = 0
+	for i < 16 {
+		port.CellsPush(text, port.BlobU8(raw, i))
+		i += 1
+	}
+	var el int32 = dom.NewNode(nodes, dom.NkElement(), 0, 4)
+	var upper int32 = dom.NewNode(nodes, dom.NkElement(), 0, 4)
+	var other int32 = dom.NewNode(nodes, dom.NkElement(), 0, 4)
+	dom.AddAttr(nodes, attrs, el, 0, 4, 4, 4)
+	dom.AddAttr(nodes, attrs, upper, 8, 4, 4, 4)
+	dom.AddAttr(nodes, attrs, other, 0, 4, 12, 4)
+	port.AssertEq(t, ltHint(port.TextBlob("[fill=\"#abc\"]"), k), 1, "one key")
+	port.AssertEq(t, port.CellsAt(k, 0), selectors.SelKeyAttrValue(), "of a name and a value")
+	port.AssertEq(t, port.CellsAt(k, 1), selectors.SelElValueKey(attrs, text, dom.NodeAt(nodes, el, dom.NfAttrs())), "the element's own, its value's case folded")
+	port.AssertEq(t, port.CellsAt(k, 1), selectors.SelElValueKey(attrs, text, dom.NodeAt(nodes, upper, dom.NfAttrs())), "and its name's")
+	port.AssertThat(t, port.CellsAt(k, 1) != selectors.SelElValueKey(attrs, text, dom.NodeAt(nodes, other, dom.NfAttrs())), "another value, another key")
+	port.CellsDrop(k, 0)
+	port.AssertEq(t, ltHint(port.TextBlob(":where(*[fill=\"#ABC\"])"), k), 1, "inside a :where() of one compound (a presentation hint's form)")
+	port.AssertEq(t, port.CellsAt(k, 1), selectors.SelElValueKey(attrs, text, dom.NodeAt(nodes, el, dom.NfAttrs())), "the same key")
+	port.CellsDrop(k, 0)
+	port.AssertEq(t, ltHint(port.TextBlob(":is(p [fill=a])"), k), -1, "a combinator: the argument is about another element")
+	port.AssertEq(t, ltHint(port.TextBlob(":not([fill=a])"), k), -1, "nor a negation")
+	port.AssertEq(t, ltHint(port.TextBlob(":is([fill=a], [x=b])"), k), -1, "nor a list")
 }
 
 func TestAnElementsAttributeKeysFoldAsTheMatchDoes(t *testing.T) {

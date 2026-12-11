@@ -123,8 +123,9 @@ internal static class Resolveloop {
         }
         return 0;
     }
-    public static int RsInlineAsset(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells rows, int i, byte[] @base, Port.Cells style, Port.Cells index, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells info, Port.Bytes kind) {
-        if (Svginline.SlStyled(nodes, attrs, text, Port.CellsAt(rows, i * 7), @base, style, index, cnames, ctext, cdt, cdx, cdb, info) == 1) {
+    public static int RsInlineAsset(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells rows, int i, byte[] @base, Port.Cells style, Port.Cells index, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells memo, Port.Cells info, Port.Bytes kind) {
+        // `memo`: one per resolve, empty at its start (`sl-styled`, D1658).
+        if (Svginline.SlStyled(nodes, attrs, text, Port.CellsAt(rows, i * 7), @base, style, index, cnames, ctext, cdt, cdx, cdb, memo, info) == 1) {
             Port.BytesPush(kind, 115);
             Port.BytesPush(kind, 118);
             Port.BytesPush(kind, 103);

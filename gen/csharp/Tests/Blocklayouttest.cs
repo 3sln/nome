@@ -2148,6 +2148,105 @@ public static class Blocklayouttest {
         Port.Cells flts = Port.NewCells();
         return Blocklayout.BlGrid(frags, links, results, struts, kidbuf, boxes, kids, facts, Port.NewCells(), model, flts, Port.NewCells(), Port.NewCells(), tokens, Port.NewCells(), Port.NewCells(), 0, 12800, room, Wm.WmHorizontalTb(), Wm.WmLtr());
     }
+    internal static int GxNext(Port.Cells seed, int m) {
+        int v = ((Port.CellsAt(seed, 0) * 1103) + 12345) % 1000003;
+        Port.CellsSet(seed, 0, v);
+        return v % m;
+    }
+    [Xunit.Fact]
+    public static void TestAGridsItemIndexAnswersAsTheWalksDo() {
+        Port.Cells seed = Port.NewCells();
+        int trial = 0;
+        int asked = 0;
+        Port.CellsPush(seed, 1656);
+        while (trial < 150) {
+            Port.Cells boxes = Port.NewCells();
+            Port.Cells kids = Port.NewCells();
+            Port.Cells facts = Port.NewCells();
+            Port.Cells model = Port.NewCells();
+            int n = 1 + GxNext(seed, 40);
+            int i = 0;
+            int row = 0;
+            int rows = 0;
+            PushGrid(boxes, facts, model, kids, n, 640);
+            while (i < n) {
+                int back = GxNext(seed, 5);
+                int span = 1 + GxNext(seed, 4);
+                int at = row;
+                if (back == 0) {
+                    at = GxNext(seed, row + 1);
+                }
+                if (GxNext(seed, 3) == 0) {
+                    row += 1;
+                }
+                Blocklayout.BmSetGridLines(model, i + 1, 0, at, span, 6400);
+                if ((at + span) > rows) {
+                    rows = at + span;
+                }
+                i += 1;
+            }
+            Modelmeta.MmSetBaseAt(model, (0 * Blocklayout.BmStride()) + Blocklayout.BmGridRowtab(), Port.CellsLen(model));
+            Port.CellsPush(model, 0);
+            Port.CellsPush(model, 0);
+            Port.CellsPush(model, 0);
+            Port.CellsPush(model, 0);
+            Port.CellsPush(model, 0);
+            Port.AssertEq(Blocklayout.BlGxBuild(model, boxes, kids, facts, 0), 1, "an index");
+            int gx = Blocklayout.BlGx(boxes, model, 0);
+            int a = 0;
+            Port.AssertThat(gx >= 0, "found after the row table");
+            while (a <= (rows + 1)) {
+                int e = a + 1;
+                int k = 0;
+                while (e <= (a + 3)) {
+                    Port.AssertEq(Blocklayout.BlGridReach(boxes, kids, facts, model, 0, a, e), Blocklayout.BlGridReachWalk(boxes, kids, facts, model, 0, a, e), "the band a row reaches");
+                    e += 1;
+                }
+                Port.AssertEq(Blocklayout.BlGridCarries(boxes, kids, facts, model, 0, a), Blocklayout.BlGridCarriesWalk(boxes, kids, facts, model, 0, a), "an item spans into the row");
+                while (k <= n) {
+                    Port.AssertEq(Blocklayout.BlGridRest(boxes, kids, facts, model, 0, k, a), Blocklayout.BlGridRestWalk(boxes, kids, facts, model, 0, k, a), "what the items after one reach");
+                    k += 1;
+                }
+                // The window's first item: the first ending below `a`.
+                int first = n;
+                int q = n - 1;
+                int after = n;
+                int lead = 0;
+                while (q >= 0) {
+                    if ((Blocklayout.BmAt(model, q + 1, Blocklayout.BmGridRow()) + Blocklayout.BmAt(model, q + 1, Blocklayout.BmGridRows())) > a) {
+                        first = q;
+                    }
+                    if ((lead == 0) && (Blocklayout.BmAt(model, q + 1, Blocklayout.BmGridRow()) < a)) {
+                        lead = 1;
+                    }
+                    if (lead == 0) {
+                        after = q;
+                    }
+                    q -= 1;
+                }
+                Port.AssertEq(Blocklayout.BlGxFirst(model, gx, a), first, "the window's first item");
+                Port.AssertEq(Blocklayout.BlGxStarting(model, gx, a), after, "all after it start at the row or below");
+                // The items starting in row `a`, in child order.
+                int q2 = 0;
+                int slot = 0;
+                int lo = Blocklayout.BlGxCell(model, gx, 4, a);
+                if (a < rows) {
+                    while (q2 < n) {
+                        if (Blocklayout.BmAt(model, q2 + 1, Blocklayout.BmGridRow()) == a) {
+                            Port.AssertEq(Blocklayout.BlGxCell(model, gx, 5, lo + slot), q2, "a row's items in order");
+                            slot += 1;
+                        }
+                        q2 += 1;
+                    }
+                    Port.AssertEq(Blocklayout.BlGxCell(model, gx, 4, a + 1) - lo, slot, "and no others");
+                }
+                asked += 1;
+                a += 1;
+            }
+            trial += 1;
+        }
+        Port.AssertThat(asked > 1000, "enough rows asked about");
+    }
     [Xunit.Fact]
     public static void TestAnUnplacedGridReadsRowZeroSpanOne() {
         Port.Cells boxes = Port.NewCells();

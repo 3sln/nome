@@ -966,6 +966,8 @@ final class Tablepaint {
         Port.Cells fragmentModel = Port.newCells();
         Port.Cells byPage = Port.newCells();
         int q = 0;
+        Port.Cells whole = Port.newCells();
+        int wfor = -1;
         b = 0;
         while (b < n) {
             Blocklayout.bmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, Sizing.szAuto(), Sizing.szAuto());
@@ -1023,7 +1025,6 @@ final class Tablepaint {
                     int mode = -1;
                     Port.Cells segments = Port.newCells();
                     Port.Cells objects = Port.newCells();
-                    Port.Cells whole = Port.newCells();
                     int pn = Tableindex.tiHi(byBox, b);
                     int placement = Tableindex.tiLo(byBox, b);
                     Port.Cells rbx = Port.newCells();
@@ -1075,10 +1076,22 @@ final class Tablepaint {
                             int botrow = -1;
                             // D1591: a cut between rows is drawn from the whole
                             // grid's edge there (built once, on the first cut).
+                            // D1657: `whole` is `model` copied once a document,
+                            // then the previous table's edges dropped and its
+                            // grid row restored -- the only cells
+                            // `te-build-objects` writes -- so it is `model` again
+                            // and this table's edges go on it: a copy a table
+                            // was tables x boxes (3,200 tables, 92x a table).
                             if ((pnr > 0) && ((topcut == 1) || (botcut == 1))) {
-                                if (Port.cellsLen(whole) == 0) {
-                                    Port.cellsAppend(whole, model, 0, Port.cellsLen(model));
+                                if (wfor != b) {
+                                    if (Port.cellsLen(whole) == 0) {
+                                        Port.cellsAppend(whole, model, 0, Port.cellsLen(model));
+                                    } else {
+                                        tpRestore(model, whole, wfor);
+                                        Port.cellsDrop(whole, Port.cellsLen(model));
+                                    }
                                     Tableedges.teBuildObjects(boxes, objects, t, rows, lens, b, ltr, mode, whole);
+                                    wfor = b;
                                 }
                                 toprow = Tabledata.tdAt(model, Port.cellsAt(fragmentModel, prows), Tabledata.tdRow());
                                 botrow = Tabledata.tdAt(model, Port.cellsAt(fragmentModel, prows + (pnr - 1)), Tabledata.tdRow()) + 1;

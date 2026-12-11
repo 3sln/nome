@@ -78,7 +78,7 @@
                                cells-set cells-drop]]
             [nome.dom :refer [node-count node-at first-child nf-kind nf-next
                               nf-parent flat-parent nf-shadow nf-ns ns-html nk-element name-folds doc-xml
-                              nf-tag nk-document]]
+                              nf-tag nk-document nf-attrs attr-at af-next]]
             [nome.tags :refer [tag-html tag-body]]
             [nome.sheet :refer [url-ref rule-count rule-at rf-kind rf-first-kid
                                 rf-sel rf-sel-len rf-first-decl rk-style decl-at decl-count
@@ -101,6 +101,7 @@
                                     sel-subject-hint sel-el-attr-keys
                                     sel-may-match sel-keyset-add sel-keyset-size
                                     sel-key-attr sel-key-attr-html sel-key-ns
+                                    sel-key-attr-value sel-el-value-key
                                     sel-key-any sel-key-type sel-key-id
                                     sel-key-class]]
             [nome.values :refer [decl-wide wk-revert wk-revert-layer]]
@@ -1073,6 +1074,7 @@
         ^Cells sibs (new-cells)
         ^:mut ^I32 size 16
         ^:mut ^I32 added 0
+        ^:mut ^I32 valued 0
         ^:mut ^I32 q (rule-at rules 0 (rf-first-kid))]
     (comment "The ordinals: every member of every rule that can contribute,")
     (comment "rules in tree order, members in list order.")
@@ -1128,6 +1130,8 @@
                     (while (< h nk)
                       (do (cw-bucket-add bt bl size (cells-at skey (+ 2 (* h 2)))
                                          (cells-at skey (+ 3 (* h 2))) o)
+                          (if (== (cells-at skey (+ 2 (* h 2))) (sel-key-attr-value))
+                            (set valued 1))
                           (set h (+ h 1)))))
                   (cw-bucket-add bt bl size (cells-at skey 0) (cells-at skey 1) o))
                 (if (== (cells-at skey 0) (sel-key-type))
@@ -1166,6 +1170,14 @@
                   (set w2 (+ w2 1)))))
           (cells-push cur (cw-bucket-head bt size (sel-key-ns)
                                           (node-at nodes el (nf-ns))))
+          (comment "D1658: and its attributes' name-and-value buckets, where")
+          (comment "the sheet has any.")
+          (if (== valued 1)
+            (let [^:mut ^I32 va (node-at nodes el (nf-attrs))]
+              (while (>= va 0)
+                (do (cells-push cur (cw-bucket-head bt size (sel-key-attr-value)
+                                                    (sel-el-value-key attrs text va)))
+                    (set va (attr-at attrs va (af-next)))))))
           (let [^I32 nh (cw-merge bl cur hits)
                 ^:mut ^I32 i 0]
             (while (< i nh)

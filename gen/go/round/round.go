@@ -3927,6 +3927,21 @@ func rdFlexKid(boxes *port.Cells, kids *port.Cells, facts *port.Cells, b int32, 
 	return -1
 }
 
+func rdFlowKids(boxes *port.Cells, kids *port.Cells, facts *port.Cells, b int32, out *port.Cells) int32 {
+	// Container `b`'s in-flow children in order, `rd-flex-kid`'s numbering,
+	// for a loop over all of them: one walk, not one a child (D1656).
+	var count int32 = boxtree.BxAt(boxes, b, boxtree.BfCount())
+	var k int32 = 0
+	for k < count {
+		var kid int32 = boxtree.BxKid(boxes, kids, b, k)
+		if adjoin.AfAt(facts, kid, adjoin.AfFlow()) == 1 {
+			port.CellsPush(out, kid)
+		}
+		k += 1
+	}
+	return port.CellsLen(out)
+}
+
 func rdFlexLines(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, items *port.Cells, target *port.Cells, frozen *port.Cells, viol *port.Cells, fitems *port.Cells, flines *port.Cells, lineitems *port.Cells, b int32, width int32) int32 {
 	modelV := model.V
 	itemsV := items.V
@@ -4999,10 +5014,12 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 			}
 			if got > 0 {
 				var cols int32 = gridplace.GpColumns(gpitems, gpout, explicit)
+				var gflow *port.Cells = port.NewCells()
 				var vis int32 = cols
 				var free int32 = 0
 				var line int32 = port.CellsAt(widths, b)
 				var i int32 = 0
+				rdFlowKids(boxes, kids, facts, b, gflow)
 				// AN IMPLICIT COLUMN IS `grid-auto-columns` (D975), the
 				// host's under `-2000000 - b`, or `auto` with none --
 				// the pattern cycled from its first track (D1320).
@@ -5025,7 +5042,7 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 				gridtrack.GtResolve(tracks, line, gridtrack.GtDefinite(), rtracks)
 				port.CellsDrop(gitems, 0)
 				for i < got {
-					var kid int32 = rdFlexKid(boxes, kids, facts, b, i)
+					var kid int32 = port.CellsAt(gflow, i)
 					var edge int32 = (blocklayout.BmAt(model, kid, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, kid, blocklayout.BmEdgesInlineEnd())) + (blocklayout.BlMargin(blocklayout.BmAt(model, kid, blocklayout.BmMarginInlineStart())) + blocklayout.BlMargin(blocklayout.BmAt(model, kid, blocklayout.BmMarginInlineEnd())))
 					var lo int32 = blocklayout.BlInAt(intr, kid, blocklayout.BlInMin())
 					var hi int32 = blocklayout.BlInAt(intr, kid, blocklayout.BlInMax())
@@ -5089,7 +5106,7 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 				free = line - tsum
 				i = 0
 				for i < got {
-					var kid int32 = rdFlexKid(boxes, kids, facts, b, i)
+					var kid int32 = port.CellsAt(gflow, i)
 					var col int32 = gridplace.GpPlacedCol(gpout, i) - 1
 					var span int32 = gridplace.GpColSpan(gpitems, i)
 					var vcol int32 = col
@@ -5297,6 +5314,7 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 						port.CellsPush(model, port.CellsAt(sizes, fc))
 						fc += 1
 					}
+					blocklayout.BlGxBuild(model, boxes, kids, facts, b)
 				}
 				// AND ITS ITEMS ARE PLACED (D1053): `bl-grid` reads
 				// their cells as an area from now on.

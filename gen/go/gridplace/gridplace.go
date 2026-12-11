@@ -131,25 +131,69 @@ func GpStride(items *port.Cells, explicit int32) int32 {
 	// is. Steps 1 and 2 have no right-hand edge -- the column count is
 	// not decided until step 3, and step 3 counts what step 2 did -- so
 	// the array has to be wide enough for any placement those steps
-	// could make: every definite position, plus every span end to end.
+	// could make, and no wider (D1656, B21 ST28: every span end to end
+	// made it items x items / columns cells for an auto-placed grid).
+	// Step 1 reaches the furthest definite column line `far`. A step-2
+	// item fits once its search passes every cell taken so far, so the
+	// k-th one ends by `far` plus the spans of the step-2 items before
+	// it and its own: `far` plus every step-2 span bounds them all.
+	// Step 4 is inside the edge step 3 gives, which is the explicit
+	// columns, those ends, and the widest span of an item with no
+	// column.
 	var n int32 = GpCount(items)
-	var wide int32 = explicit
+	var far int32 = explicit
+	var locked int32 = 0
+	var widest int32 = 0
 	var i int32 = 0
 	for i < n {
 		var c int32 = GpCol(items, i)
 		var span int32 = GpColSpan(items, i)
-		wide += span
 		if c != GpAuto() {
-			if ((c + span) - 1) > wide {
-				wide = (c + span) - 1
+			if ((c + span) - 1) > far {
+				far = (c + span) - 1
+			}
+		}
+		if c == GpAuto() {
+			if span > widest {
+				widest = span
+			}
+			if GpRow(items, i) != GpAuto() {
+				locked += span
 			}
 		}
 		i += 1
+	}
+	var wide int32 = far + locked
+	if widest > wide {
+		wide = widest
 	}
 	if wide < 1 {
 		return 1
 	}
 	return wide
+}
+
+func gpFreeFrom(grid *port.Cells, stride int32, cols int32, at *port.Cells) int32 {
+	atV := at.V
+	// D1656: move the cursor `at` (row, column) on to the first cell
+	// inside `cols` that nothing covers, in reading order. Every cell
+	// before it is taken, so DENSE packing, which searches from the
+	// grid's first cell for every item, finds nothing there and may
+	// start here instead -- the same answer, without walking every full
+	// row again for each item. It only moves forwards: cells are taken,
+	// never freed. A cell past the array's end is free, so it stops.
+	var r int32 = atV[0]
+	var c int32 = atV[1]
+	for gpOccupied(grid, stride, r, c) == 1 {
+		c += 1
+		if c > cols {
+			r += 1
+			c = 1
+		}
+	}
+	atV[0] = r
+	atV[1] = c
+	return 0
 }
 
 func GpColumns(items *port.Cells, out *port.Cells, explicit int32) int32 {
@@ -253,14 +297,20 @@ func GpPlace(items *port.Cells, explicit int32, dense int32, out *port.Cells, gr
 	var f int32 = 0
 	var curRow int32 = 1
 	var curCol int32 = 1
+	var first *port.Cells = port.NewCells()
+	port.CellsPush(first, 1)
+	port.CellsPush(first, 1)
 	for f < n {
 		if GpRow(items, f) == GpAuto() {
 			var rspan int32 = GpRowSpan(items, f)
 			var cspan int32 = GpColSpan(items, f)
 			var named int32 = GpCol(items, f)
+			// DENSE STARTS FROM THE BEGINNING, which is the first
+			// free cell: nothing fits on a taken one (D1656).
 			if dense == 1 {
-				curRow = 1
-				curCol = 1
+				gpFreeFrom(grid, stride, cols, first)
+				curRow = port.CellsAt(first, 0)
+				curCol = port.CellsAt(first, 1)
 			}
 			if named != GpAuto() {
 				if named < curCol {

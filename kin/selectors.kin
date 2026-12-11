@@ -3270,6 +3270,25 @@
           (set j (name-next b j to))))
     (return h)))
 
+(defn ^:pub ^I32 sel-token-key-from [^Blob b ^Cells toks ^I32 t ^I32 fold ^I32 h0]
+  (comment "`sel-token-key` continued from the key `h0` (D1658).")
+  (let [^I32 to (tok-text-end toks t)
+        ^:mut ^I32 j (tok-text-at toks t)
+        ^:mut ^I32 h h0]
+    (while (< j to)
+      (do (set h (sel-key-step h (fold-if (name-cp b j to) fold)))
+          (set j (name-next b j to))))
+    (return h)))
+
+(defn ^:pub ^I32 sel-run-key-from [^Cells text ^I32 at ^I32 span ^I32 fold ^I32 h0]
+  (comment "`sel-run-key` continued from the key `h0` (D1658).")
+  (let [^:mut ^I32 h h0
+        ^:mut ^I32 k 0]
+    (while (< k span)
+      (do (set h (sel-key-step h (fold-if (cells-at text (+ at k)) fold)))
+          (set k (+ k 1))))
+    (return h)))
+
 (defn ^:pub ^I32 sel-run-key [^Cells text ^I32 at ^I32 span ^I32 fold]
   (comment "The key of a run of the text arena -- the element's side.")
   (let [^:mut ^I32 h 17
@@ -3378,6 +3397,51 @@
 (defn ^:pub ^I32 sel-key-attr [] (return 5))
 (defn ^:pub ^I32 sel-key-ns [] (return 6))
 
+;; D1658 (B21 ST31): `[name="value"]` holds only of an element with that
+;; attribute AND that value, so it may go in a bucket keyed by both (kind 7):
+;; the name and the value, ASCII-folded both -- one key whatever an HTML
+;; element's name folding or an `i` flag does, so a member that matches always
+;; shares its element's key and a fold that should not hold costs a refused
+;; match, as any collision does. SVG's presentation attributes are one such
+;; rule a distinct pair (`nome.svghints`, `:where(svghint|*[fill="#c0ffee"])`):
+;; keyed by the name alone, every element with a `fill` was asked about every
+;; fill of the document -- elements x distinct values.
+
+(defn ^:pub ^I32 sel-key-attr-value [] (return 7))
+
+(defn ^:pub ^I32 sel-attr-value-key [^Blob b ^Cells toks ^I32 name ^I32 value]
+  (comment "An `[a=v]` selector's kind-7 key: its name's tokens, a zero, its")
+  (comment "value's, folded.")
+  (comment "Bound first: Rust refuses `toks` twice in one call (E0499).")
+  (let [^I32 named (sel-key-step (sel-token-key-from b toks name 1 17) 0)]
+    (return (sel-token-key-from b toks value 1 named))))
+
+(defn ^:pub ^I32 sel-el-value-key [^Cells attrs ^Cells text ^I32 a]
+  (comment "Attribute `a`'s kind-7 key, as `sel-attr-value-key` makes it.")
+  (let [^I32 named (sel-key-step (sel-run-key-from text (attr-at attrs a (af-name))
+                                                   (attr-at attrs a (af-name-span)) 1 17)
+                                 0)]
+    (return (sel-run-key-from text (attr-at attrs a (af-value)) (attr-at attrs a (af-value-span)) 1
+                              named))))
+
+(defn ^I32 sel-sole-compound-attr [^Cells prog ^I32 at ^I32 end]
+  (comment "In the nested program `at`..`end` of an `:is()`/`:where()`: the")
+  (comment "first `[a=v]` when it is ONE compound (no `,`, no combinator) --")
+  (comment "which then holds of the element itself -- else -1.")
+  (let [^:mut ^I32 i at
+        ^:mut ^I32 found -1]
+    (while (< i end)
+      (let [^I32 op (cells-at prog i)]
+        (if (== op (op-end))
+          (set i end)
+          (do (if (or (== op (op-or)) (== (is-combinator op) 1))
+                (return -1))
+              (if (and (== op (op-attr)) (< found 0))
+                (if (== (cells-at prog (+ i 2)) (at-equal))
+                  (set found i)))
+              (set i (+ i (op-width prog i)))))))
+    (return found)))
+
 (defn ^I32 sel-lit-key [^I32 a ^I32 c ^I32 d ^I32 e]
   (comment "The key of a short lowercase ASCII name, -1 ending it early.")
   (let [^:mut ^I32 h (sel-key-step 17 a)]
@@ -3395,6 +3459,7 @@
   (if (or (>= (slotted-at prog last stop) 0) (>= (part-at prog last stop) 0))
     (return -1))
   (let [^:mut ^I32 attr -1
+        ^:mut ^I32 vattr -1
         ^:mut ^I32 link 0
         ^:mut ^I32 heading 0
         ^:mut ^I32 space -1
@@ -3418,10 +3483,21 @@
                   (set heading 1))
                 (if (and (== op (op-attr)) (< attr 0))
                   (set attr i))
+                (if (and (== op (op-attr)) (< vattr 0))
+                  (if (== (cells-at prog (+ i 2)) (at-equal))
+                    (set vattr i)))
+                (if (and (== op (op-sub)) (< vattr 0))
+                  (if (or (== (cells-at prog (+ i 1)) (ps-is)) (== (cells-at prog (+ i 1)) (ps-where)))
+                    (set vattr (sel-sole-compound-attr prog (+ i 3) (+ (+ i 3) (cells-at prog (+ i 2)))))))
                 (if (or (== op (op-universal)) (== op (op-implicit)))
                   (if (>= (cells-at prog (+ i 1)) 100)
                     (set space (- (cells-at prog (+ i 1)) 100))))
                 (set i (+ i (op-width prog i))))))))
+    (if (>= vattr 0)
+      (do (cells-push out (sel-key-attr-value))
+          (cells-push out (sel-attr-value-key b toks (cells-at prog (+ vattr 1))
+                                              (cells-at prog (+ vattr 3))))
+          (return 1)))
     (if (>= attr 0)
       (let [^I32 t (cells-at prog (+ attr 1))]
         (cells-push out (sel-key-attr-html))

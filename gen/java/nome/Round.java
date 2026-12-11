@@ -3630,6 +3630,20 @@ final class Round {
         }
         return -1;
     }
+    public static int rdFlowKids(Port.Cells boxes, Port.Cells kids, Port.Cells facts, int b, Port.Cells out) {
+        // Container `b`'s in-flow children in order, `rd-flex-kid`'s numbering,
+        // for a loop over all of them: one walk, not one a child (D1656).
+        int count = Boxtree.bxAt(boxes, b, Boxtree.bfCount());
+        int k = 0;
+        while (k < count) {
+            int kid = Boxtree.bxKid(boxes, kids, b, k);
+            if (Adjoin.afAt(facts, kid, Adjoin.afFlow()) == 1) {
+                Port.cellsPush(out, kid);
+            }
+            k += 1;
+        }
+        return Port.cellsLen(out);
+    }
     public static int rdFlexLines(Port.Cells model, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells items, Port.Cells target, Port.Cells frozen, Port.Cells viol, Port.Cells fitems, Port.Cells flines, Port.Cells lineitems, int b, int width) {
         // Container `b`'s items, `nome.flexline`'s seven-cell rows in
         // `items`, collected into lines and resolved one line at a time
@@ -4662,10 +4676,12 @@ final class Round {
                 }
                 if (got > 0) {
                     int cols = Gridplace.gpColumns(gpitems, gpout, explicit);
+                    Port.Cells gflow = Port.newCells();
                     int vis = cols;
                     int free = 0;
                     int line = Port.cellsAt(widths, b);
                     int i = 0;
+                    rdFlowKids(boxes, kids, facts, b, gflow);
                     // AN IMPLICIT COLUMN IS `grid-auto-columns` (D975), the
                     // host's under `-2000000 - b`, or `auto` with none --
                     // the pattern cycled from its first track (D1320).
@@ -4688,7 +4704,7 @@ final class Round {
                     Gridtrack.gtResolve(tracks, line, Gridtrack.gtDefinite(), rtracks);
                     Port.cellsDrop(gitems, 0);
                     while (i < got) {
-                        int kid = rdFlexKid(boxes, kids, facts, b, i);
+                        int kid = Port.cellsAt(gflow, i);
                         int edge = (Blocklayout.bmAt(model, kid, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, kid, Blocklayout.bmEdgesInlineEnd())) + (Blocklayout.blMargin(Blocklayout.bmAt(model, kid, Blocklayout.bmMarginInlineStart())) + Blocklayout.blMargin(Blocklayout.bmAt(model, kid, Blocklayout.bmMarginInlineEnd())));
                         int lo = Blocklayout.blInAt(intr, kid, Blocklayout.blInMin());
                         int hi = Blocklayout.blInAt(intr, kid, Blocklayout.blInMax());
@@ -4752,7 +4768,7 @@ final class Round {
                     free = line - tsum;
                     i = 0;
                     while (i < got) {
-                        int kid = rdFlexKid(boxes, kids, facts, b, i);
+                        int kid = Port.cellsAt(gflow, i);
                         int col = Gridplace.gpPlacedCol(gpout, i) - 1;
                         int span = Gridplace.gpColSpan(gpitems, i);
                         int vcol = col;
@@ -4960,6 +4976,7 @@ final class Round {
                             Port.cellsPush(model, Port.cellsAt(sizes, fc));
                             fc += 1;
                         }
+                        Blocklayout.blGxBuild(model, boxes, kids, facts, b);
                     }
                     // AND ITS ITEMS ARE PLACED (D1053): `bl-grid` reads
                     // their cells as an area from now on.

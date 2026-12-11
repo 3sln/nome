@@ -983,6 +983,8 @@ pub fn tp_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
     let fragment_model: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let by_page: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut q: i32 = 0;
+    let whole: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut wfor: i32 = -1;
     b = 0;
     while b < n {
         bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, sz_auto(), sz_auto());
@@ -1040,7 +1042,6 @@ pub fn tp_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
                 let mut mode: i32 = -1;
                 let segments: &mut crate::port::Cells = &mut crate::port::Cells::new();
                 let objects: &mut crate::port::Cells = &mut crate::port::Cells::new();
-                let whole: &mut crate::port::Cells = &mut crate::port::Cells::new();
                 let pn: i32 = ti_hi(by_box, b);
                 let mut placement: i32 = ti_lo(by_box, b);
                 let rbx: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -1092,10 +1093,22 @@ pub fn tp_paint_inputs(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
                         let mut botrow: i32 = -1;
                         // D1591: a cut between rows is drawn from the whole
                         // grid's edge there (built once, on the first cut).
+                        // D1657: `whole` is `model` copied once a document,
+                        // then the previous table's edges dropped and its
+                        // grid row restored -- the only cells
+                        // `te-build-objects` writes -- so it is `model` again
+                        // and this table's edges go on it: a copy a table
+                        // was tables x boxes (3,200 tables, 92x a table).
                         if (pnr > 0) && ((topcut == 1) || (botcut == 1)) {
-                            if crate::port::cells_len(whole) == 0 {
-                                crate::port::cells_append(whole, model, 0, crate::port::cells_len(model));
+                            if wfor != b {
+                                if crate::port::cells_len(whole) == 0 {
+                                    crate::port::cells_append(whole, model, 0, crate::port::cells_len(model));
+                                } else {
+                                    tp_restore(model, whole, wfor);
+                                    crate::port::cells_drop(whole, crate::port::cells_len(model));
+                                }
                                 te_build_objects(boxes, objects, t, rows, lens, b, ltr, mode, whole);
+                                wfor = b;
                             }
                             toprow = td_at(model, crate::port::cells_at(fragment_model, prows), td_row());
                             botrow = td_at(model, crate::port::cells_at(fragment_model, prows + (pnr - 1)), td_row()) + 1;

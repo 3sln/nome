@@ -20,7 +20,7 @@
 ;; because dense reorders the document visually and a reader's eye follows the
 ;; source.
 (ns nome.gridplace
-  (:require [nome.lang :refer [I32 Cells]]
+  (:require [nome.lang :refer [I32 Cells new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set]]
             [kin.lang :refer [defn return let set while if comment do
@@ -126,21 +126,57 @@
   (comment "is. Steps 1 and 2 have no right-hand edge -- the column count is")
   (comment "not decided until step 3, and step 3 counts what step 2 did -- so")
   (comment "the array has to be wide enough for any placement those steps")
-  (comment "could make: every definite position, plus every span end to end.")
+  (comment "could make, and no wider (D1656, B21 ST28: every span end to end")
+  (comment "made it items x items / columns cells for an auto-placed grid).")
+  (comment "Step 1 reaches the furthest definite column line `far`. A step-2")
+  (comment "item fits once its search passes every cell taken so far, so the")
+  (comment "k-th one ends by `far` plus the spans of the step-2 items before")
+  (comment "it and its own: `far` plus every step-2 span bounds them all.")
+  (comment "Step 4 is inside the edge step 3 gives, which is the explicit")
+  (comment "columns, those ends, and the widest span of an item with no")
+  (comment "column.")
   (let [^I32 n (gp-count items)
-        ^:mut ^I32 wide explicit
+        ^:mut ^I32 far explicit
+        ^:mut ^I32 locked 0
+        ^:mut ^I32 widest 0
         ^:mut ^I32 i 0]
     (while (< i n)
       (do (let [^I32 c (gp-col items i)
                 ^I32 span (gp-col-span items i)]
-            (set wide (+ wide span))
             (if (!= c (gp-auto))
-              (if (> (- (+ c span) 1) wide)
-                (set wide (- (+ c span) 1)))))
+              (if (> (- (+ c span) 1) far)
+                (set far (- (+ c span) 1))))
+            (if (== c (gp-auto))
+              (do (if (> span widest)
+                    (set widest span))
+                  (if (!= (gp-row items i) (gp-auto))
+                    (set locked (+ locked span))))))
           (set i (+ i 1))))
-    (if (< wide 1)
-      (return 1))
-    (return wide)))
+    (let [^:mut ^I32 wide (+ far locked)]
+      (if (> widest wide)
+        (set wide widest))
+      (if (< wide 1)
+        (return 1))
+      (return wide))))
+
+(defn ^I32 gp-free-from [^Cells grid ^I32 stride ^I32 cols ^:mut ^Cells at]
+  (comment "D1656: move the cursor `at` (row, column) on to the first cell")
+  (comment "inside `cols` that nothing covers, in reading order. Every cell")
+  (comment "before it is taken, so DENSE packing, which searches from the")
+  (comment "grid's first cell for every item, finds nothing there and may")
+  (comment "start here instead -- the same answer, without walking every full")
+  (comment "row again for each item. It only moves forwards: cells are taken,")
+  (comment "never freed. A cell past the array's end is free, so it stops.")
+  (let [^:mut ^I32 r (cells-at at 0)
+        ^:mut ^I32 c (cells-at at 1)]
+    (while (== (gp-occupied grid stride r c) 1)
+      (do (set c (+ c 1))
+          (if (> c cols)
+            (do (set r (+ r 1))
+                (set c 1)))))
+    (cells-set at 0 r)
+    (cells-set at 1 c))
+  (return 0))
 
 (defn ^:pub ^I32 gp-columns [^Cells items ^Cells out ^I32 explicit]
   (comment "§8.5 step 3: how wide the implicit grid is, once steps 1 and 2")
@@ -233,15 +269,21 @@
     ;; step 4: the cursor, for everything left
     (let [^:mut ^I32 f 0
           ^:mut ^I32 cur-row 1
-          ^:mut ^I32 cur-col 1]
+          ^:mut ^I32 cur-col 1
+          ^Cells first (new-cells)]
+      (cells-push first 1)
+      (cells-push first 1)
       (while (< f n)
         (do (if (== (gp-row items f) (gp-auto))
               (let [^I32 rspan (gp-row-span items f)
                     ^I32 cspan (gp-col-span items f)
                     ^I32 named (gp-col items f)]
+                (comment "DENSE STARTS FROM THE BEGINNING, which is the first")
+                (comment "free cell: nothing fits on a taken one (D1656).")
                 (if (== dense 1)
-                  (do (set cur-row 1)
-                      (set cur-col 1)))
+                  (do (gp-free-from grid stride cols first)
+                      (set cur-row (cells-at first 0))
+                      (set cur-col (cells-at first 1))))
                 (if (!= named (gp-auto))
                   ;; a definite column: the cursor moves to it, and DOWN A
                   ;; ROW if that is backwards from where it was

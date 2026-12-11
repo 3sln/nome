@@ -607,32 +607,36 @@ pub fn pm_catalog_job(mut out: &mut crate::port::Cells, metadata: i32, meta: &mu
     pw_space(out);
     return 0;
 }
+pub(crate) fn pm_id_push(mut id: &mut crate::port::Cells, hash: i64) -> i32 {
+    crate::port::cells_push(id, (hash / (16777216 as i64)) as i32);
+    crate::port::cells_push(id, ((hash / (65536 as i64)) % (256 as i64)) as i32);
+    crate::port::cells_push(id, ((hash / (256 as i64)) % (256 as i64)) as i32);
+    crate::port::cells_push(id, (hash % (256 as i64)) as i32);
+    return 0;
+}
 pub fn pm_id(source: &mut crate::port::Cells, mut id: &mut crate::port::Cells) -> i32 {
+    // D1657: the four hashes in one pass over the file, not four -- it
+    // is the whole held PDF, 3.8x a section of the PDF/A book's time at
+    // 3,200 sections while its pages named every image (ST26).
     crate::port::cells_drop(id, 0);
-    let mut round: i32 = 0;
-    while round < 4 {
-        let mut hash: i64 = 1 as i64;
-        let mut base: i64 = 31 as i64;
-        let mut i: i32 = 0;
-        if round == 1 {
-            base = 257 as i64;
-        }
-        if round == 2 {
-            base = 65599 as i64;
-        }
-        if round == 3 {
-            base = 131071 as i64;
-        }
-        while i < crate::port::cells_len(source) {
-            hash = ((hash * base) + (crate::port::cells_at(source, i) as i64)) % (2147483647 as i64);
-            i += 1;
-        }
-        crate::port::cells_push(id, (hash / (16777216 as i64)) as i32);
-        crate::port::cells_push(id, ((hash / (65536 as i64)) % (256 as i64)) as i32);
-        crate::port::cells_push(id, ((hash / (256 as i64)) % (256 as i64)) as i32);
-        crate::port::cells_push(id, (hash % (256 as i64)) as i32);
-        round += 1;
+    let mut h0: i64 = 1 as i64;
+    let mut h1: i64 = 1 as i64;
+    let mut h2: i64 = 1 as i64;
+    let mut h3: i64 = 1 as i64;
+    let n: i32 = crate::port::cells_len(source);
+    let mut i: i32 = 0;
+    while i < n {
+        let v: i64 = crate::port::cells_at(source, i) as i64;
+        h0 = ((h0 * (31 as i64)) + v) % (2147483647 as i64);
+        h1 = ((h1 * (257 as i64)) + v) % (2147483647 as i64);
+        h2 = ((h2 * (65599 as i64)) + v) % (2147483647 as i64);
+        h3 = ((h3 * (131071 as i64)) + v) % (2147483647 as i64);
+        i += 1;
     }
+    pm_id_push(id, h0);
+    pm_id_push(id, h1);
+    pm_id_push(id, h2);
+    pm_id_push(id, h3);
     return 0;
 }
 pub fn pm_trailer_keys(mut out: &mut crate::port::Cells, metadata: i32, id: &mut crate::port::Cells) -> i32 {

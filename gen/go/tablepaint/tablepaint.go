@@ -1046,6 +1046,8 @@ func TpPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 	var fragmentModel *port.Cells = port.NewCells()
 	var byPage *port.Cells = port.NewCells()
 	var q int32 = 0
+	var whole *port.Cells = port.NewCells()
+	var wfor int32 = -1
 	b = 0
 	for b < n {
 		blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, sizing.SzAuto(), sizing.SzAuto())
@@ -1103,7 +1105,6 @@ func TpPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 				var mode int32 = -1
 				var segments *port.Cells = port.NewCells()
 				var objects *port.Cells = port.NewCells()
-				var whole *port.Cells = port.NewCells()
 				var pn int32 = tableindex.TiHi(byBox, b)
 				var placement int32 = tableindex.TiLo(byBox, b)
 				var rbx *port.Cells = port.NewCells()
@@ -1155,10 +1156,22 @@ func TpPaintInputs(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 						var botrow int32 = -1
 						// D1591: a cut between rows is drawn from the whole
 						// grid's edge there (built once, on the first cut).
+						// D1657: `whole` is `model` copied once a document,
+						// then the previous table's edges dropped and its
+						// grid row restored -- the only cells
+						// `te-build-objects` writes -- so it is `model` again
+						// and this table's edges go on it: a copy a table
+						// was tables x boxes (3,200 tables, 92x a table).
 						if (pnr > 0) && ((topcut == 1) || (botcut == 1)) {
-							if port.CellsLen(whole) == 0 {
-								port.CellsAppend(whole, model, 0, port.CellsLen(model))
+							if wfor != b {
+								if port.CellsLen(whole) == 0 {
+									port.CellsAppend(whole, model, 0, port.CellsLen(model))
+								} else {
+									tpRestore(model, whole, wfor)
+									port.CellsDrop(whole, port.CellsLen(model))
+								}
 								tableedges.TeBuildObjects(boxes, objects, t, rows, lens, b, ltr, mode, whole)
+								wfor = b
 							}
 							toprow = tabledata.TdAt(model, port.CellsAt(fragmentModel, prows), tabledata.TdRow())
 							botrow = tabledata.TdAt(model, port.CellsAt(fragmentModel, prows+(pnr-1)), tabledata.TdRow()) + 1

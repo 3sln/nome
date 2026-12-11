@@ -123,8 +123,9 @@ final class Resolveloop {
         }
         return 0;
     }
-    public static int rsInlineAsset(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells rows, int i, byte[] base, Port.Cells style, Port.Cells index, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells info, Port.Bytes kind) {
-        if (Svginline.slStyled(nodes, attrs, text, Port.cellsAt(rows, i * 7), base, style, index, cnames, ctext, cdt, cdx, cdb, info) == 1) {
+    public static int rsInlineAsset(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells rows, int i, byte[] base, Port.Cells style, Port.Cells index, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells memo, Port.Cells info, Port.Bytes kind) {
+        // `memo`: one per resolve, empty at its start (`sl-styled`, D1658).
+        if (Svginline.slStyled(nodes, attrs, text, Port.cellsAt(rows, i * 7), base, style, index, cnames, ctext, cdt, cdx, cdb, memo, info) == 1) {
             Port.bytesPush(kind, 115);
             Port.bytesPush(kind, 118);
             Port.bytesPush(kind, 103);

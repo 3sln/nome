@@ -9,6 +9,7 @@ use crate::nome::display::*;
 use crate::nome::floats::*;
 use crate::nome::fragment::*;
 use crate::nome::lu::*;
+use crate::nome::modelmeta::*;
 use crate::nome::multicol::*;
 use crate::nome::pagecol::*;
 use crate::nome::sizing::*;
@@ -2156,6 +2157,105 @@ pub(crate) fn lay_grid(mut frags: &mut crate::port::Cells, mut links: &mut crate
     let kidbuf: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
     return bl_grid(frags, links, results, struts, kidbuf, boxes, kids, facts, &mut crate::port::Cells::new(), model, flts, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), tokens, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, 12800, room, wm_horizontal_tb(), wm_ltr());
+}
+pub(crate) fn gx_next(mut seed: &mut crate::port::Cells, m: i32) -> i32 {
+    let v: i32 = ((crate::port::cells_at(seed, 0) * 1103) + 12345) % 1000003;
+    crate::port::cells_set(seed, 0, v);
+    return v % m;
+}
+#[test]
+fn test_a_grids_item_index_answers_as_the_walks_do() {
+    let seed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut trial: i32 = 0;
+    let mut asked: i32 = 0;
+    crate::port::cells_push(seed, 1656);
+    while trial < 150 {
+        let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        let n: i32 = 1 + gx_next(seed, 40);
+        let mut i: i32 = 0;
+        let mut row: i32 = 0;
+        let mut rows: i32 = 0;
+        push_grid(boxes, facts, model, kids, n, 640);
+        while i < n {
+            let back: i32 = gx_next(seed, 5);
+            let span: i32 = 1 + gx_next(seed, 4);
+            let mut at: i32 = row;
+            if back == 0 {
+                at = gx_next(seed, row + 1);
+            }
+            if gx_next(seed, 3) == 0 {
+                row += 1;
+            }
+            bm_set_grid_lines(model, i + 1, 0, at, span, 6400);
+            if (at + span) > rows {
+                rows = at + span;
+            }
+            i += 1;
+        }
+        mm_set_base_at(model, (0 * bm_stride()) + bm_grid_rowtab(), crate::port::cells_len(model));
+        crate::port::cells_push(model, 0);
+        crate::port::cells_push(model, 0);
+        crate::port::cells_push(model, 0);
+        crate::port::cells_push(model, 0);
+        crate::port::cells_push(model, 0);
+        crate::port::assert_eq(bl_gx_build(model, boxes, kids, facts, 0), 1, "an index");
+        let gx: i32 = bl_gx(boxes, model, 0);
+        let mut a: i32 = 0;
+        crate::port::assert_that(gx >= 0, "found after the row table");
+        while a <= (rows + 1) {
+            let mut e: i32 = a + 1;
+            let mut k: i32 = 0;
+            while e <= (a + 3) {
+                crate::port::assert_eq(bl_grid_reach(boxes, kids, facts, model, 0, a, e), bl_grid_reach_walk(boxes, kids, facts, model, 0, a, e), "the band a row reaches");
+                e += 1;
+            }
+            crate::port::assert_eq(bl_grid_carries(boxes, kids, facts, model, 0, a), bl_grid_carries_walk(boxes, kids, facts, model, 0, a), "an item spans into the row");
+            while k <= n {
+                crate::port::assert_eq(bl_grid_rest(boxes, kids, facts, model, 0, k, a), bl_grid_rest_walk(boxes, kids, facts, model, 0, k, a), "what the items after one reach");
+                k += 1;
+            }
+            // The window's first item: the first ending below `a`.
+            let mut first: i32 = n;
+            let mut q: i32 = n - 1;
+            let mut after: i32 = n;
+            let mut lead: i32 = 0;
+            while q >= 0 {
+                if (bm_at(model, q + 1, bm_grid_row()) + bm_at(model, q + 1, bm_grid_rows())) > a {
+                    first = q;
+                }
+                if (lead == 0) && (bm_at(model, q + 1, bm_grid_row()) < a) {
+                    lead = 1;
+                }
+                if lead == 0 {
+                    after = q;
+                }
+                q -= 1;
+            }
+            crate::port::assert_eq(bl_gx_first(model, gx, a), first, "the window's first item");
+            crate::port::assert_eq(bl_gx_starting(model, gx, a), after, "all after it start at the row or below");
+            // The items starting in row `a`, in child order.
+            let mut q2: i32 = 0;
+            let mut slot: i32 = 0;
+            let lo: i32 = bl_gx_cell(model, gx, 4, a);
+            if a < rows {
+                while q2 < n {
+                    if bm_at(model, q2 + 1, bm_grid_row()) == a {
+                        crate::port::assert_eq(bl_gx_cell(model, gx, 5, lo + slot), q2, "a row's items in order");
+                        slot += 1;
+                    }
+                    q2 += 1;
+                }
+                crate::port::assert_eq(bl_gx_cell(model, gx, 4, a + 1) - lo, slot, "and no others");
+            }
+            asked += 1;
+            a += 1;
+        }
+        trial += 1;
+    }
+    crate::port::assert_that(asked > 1000, "enough rows asked about");
 }
 #[test]
 fn test_an_unplaced_grid_reads_row_zero_span_one() {

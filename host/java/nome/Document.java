@@ -438,7 +438,7 @@ public final class Document {
     private int resolveStage(Engine e) {
         Resources res = expandResources();
         res.chargeFrom(resBytes);
-        Port.Cells st=Port.newCells(), cache=Port.newCells(), rows=Port.newCells(), pending=Port.newCells(), pendingIndex=Port.newCells(), svgSources=Port.newCells();
+        Port.Cells st=Port.newCells(), cache=Port.newCells(), rows=Port.newCells(), pending=Port.newCells(), pendingIndex=Port.newCells(), svgSources=Port.newCells(), svgMemo=Port.newCells();
         Port.Bytes cached=Port.newBytes(), names=Port.newBytes(), url=Port.newBytes();
         byte[] base=utf8(baseURL());
         java.util.List<byte[]> raw=new java.util.ArrayList<>();
@@ -503,7 +503,7 @@ public final class Document {
                 result=Resolveloop.rsDiscoverAsset(im.info,im.bytes,Port.bytesBlob(url),rows,names,i,svgSources);
             } else if (cmd==Resolveloop.rsBuildInline()) {
                 Port.Cells info=Port.newCells(); Port.Bytes kind=Port.newBytes();
-                Resolveloop.rsInlineAsset(nodes,attrs,text,rows,i,base,style,styleIndex,cnames,ctext,cdt,cw[3],cw[4],info,kind); im=bindImage(info,kind); imgByURL.put(u,im);
+                Resolveloop.rsInlineAsset(nodes,attrs,text,rows,i,base,style,styleIndex,cnames,ctext,cdt,cw[3],cw[4],svgMemo,info,kind); im=bindImage(info,kind); imgByURL.put(u,im);
             } else if (cmd==Resolveloop.rsLinkImages()) {
                 for (Image picture : imgByURL.values()) if (picture!=null) Resolveloop.rsLinkAsset(picture.info,svgSources);
             } else if (cmd==Resolveloop.rsAttachImage()) {

@@ -3828,6 +3828,27 @@ final class Selectors {
         }
         return h;
     }
+    public static int selTokenKeyFrom(byte[] b, Port.Cells toks, int t, int fold, int h0) {
+        // `sel-token-key` continued from the key `h0` (D1658).
+        int to = tokTextEnd(toks, t);
+        int j = tokTextAt(toks, t);
+        int h = h0;
+        while (j < to) {
+            h = selKeyStep(h, foldIf(Csstokens.nameCp(b, j, to), fold));
+            j = Csstokens.nameNext(b, j, to);
+        }
+        return h;
+    }
+    public static int selRunKeyFrom(Port.Cells text, int at, int span, int fold, int h0) {
+        // `sel-run-key` continued from the key `h0` (D1658).
+        int h = h0;
+        int k = 0;
+        while (k < span) {
+            h = selKeyStep(h, foldIf(Port.cellsAt(text, at + k), fold));
+            k += 1;
+        }
+        return h;
+    }
     public static int selRunKey(Port.Cells text, int at, int span, int fold) {
         // The key of a run of the text arena -- the element's side.
         int h = 17;
@@ -3945,6 +3966,45 @@ final class Selectors {
     public static int selKeyNs() {
         return 6;
     }
+    public static int selKeyAttrValue() {
+        return 7;
+    }
+    public static int selAttrValueKey(byte[] b, Port.Cells toks, int name, int value) {
+        // An `[a=v]` selector's kind-7 key: its name's tokens, a zero, its
+        // value's, folded.
+        // Bound first: Rust refuses `toks` twice in one call (E0499).
+        int named = selKeyStep(selTokenKeyFrom(b, toks, name, 1, 17), 0);
+        return selTokenKeyFrom(b, toks, value, 1, named);
+    }
+    public static int selElValueKey(Port.Cells attrs, Port.Cells text, int a) {
+        // Attribute `a`'s kind-7 key, as `sel-attr-value-key` makes it.
+        int named = selKeyStep(selRunKeyFrom(text, Dom.attrAt(attrs, a, Dom.afName()), Dom.attrAt(attrs, a, Dom.afNameSpan()), 1, 17), 0);
+        return selRunKeyFrom(text, Dom.attrAt(attrs, a, Dom.afValue()), Dom.attrAt(attrs, a, Dom.afValueSpan()), 1, named);
+    }
+    public static int selSoleCompoundAttr(Port.Cells prog, int at, int end) {
+        // In the nested program `at`..`end` of an `:is()`/`:where()`: the
+        // first `[a=v]` when it is ONE compound (no `,`, no combinator) --
+        // which then holds of the element itself -- else -1.
+        int i = at;
+        int found = -1;
+        while (i < end) {
+            int op = Port.cellsAt(prog, i);
+            if (op == opEnd()) {
+                i = end;
+            } else {
+                if ((op == opOr()) || (isCombinator(op) == 1)) {
+                    return -1;
+                }
+                if ((op == opAttr()) && (found < 0)) {
+                    if (Port.cellsAt(prog, i + 2) == atEqual()) {
+                        found = i;
+                    }
+                }
+                i += opWidth(prog, i);
+            }
+        }
+        return found;
+    }
     public static int selLitKey(int a, int c, int d, int e) {
         // The key of a short lowercase ASCII name, -1 ending it early.
         int h = selKeyStep(17, a);
@@ -3968,6 +4028,7 @@ final class Selectors {
             return -1;
         }
         int attr = -1;
+        int vattr = -1;
         int link = 0;
         int heading = 0;
         int space = -1;
@@ -3999,6 +4060,16 @@ final class Selectors {
                     if ((op == opAttr()) && (attr < 0)) {
                         attr = i;
                     }
+                    if ((op == opAttr()) && (vattr < 0)) {
+                        if (Port.cellsAt(prog, i + 2) == atEqual()) {
+                            vattr = i;
+                        }
+                    }
+                    if ((op == opSub()) && (vattr < 0)) {
+                        if ((Port.cellsAt(prog, i + 1) == psIs()) || (Port.cellsAt(prog, i + 1) == psWhere())) {
+                            vattr = selSoleCompoundAttr(prog, i + 3, (i + 3) + Port.cellsAt(prog, i + 2));
+                        }
+                    }
                     if ((op == opUniversal()) || (op == opImplicit())) {
                         if (Port.cellsAt(prog, i + 1) >= 100) {
                             space = Port.cellsAt(prog, i + 1) - 100;
@@ -4007,6 +4078,11 @@ final class Selectors {
                     i += opWidth(prog, i);
                 }
             }
+        }
+        if (vattr >= 0) {
+            Port.cellsPush(out, selKeyAttrValue());
+            Port.cellsPush(out, selAttrValueKey(b, toks, Port.cellsAt(prog, vattr + 1), Port.cellsAt(prog, vattr + 3)));
+            return 1;
         }
         if (attr >= 0) {
             int t = Port.cellsAt(prog, attr + 1);

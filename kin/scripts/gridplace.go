@@ -17,6 +17,7 @@ package main
 import (
 	"bufio"
 	"fmt"
+	"math/rand"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -334,6 +335,69 @@ func main() {
 		}
 		pass++
 	}
+
+	// D1656 (B21 ST28): SEEDED GRIDS AGAINST THE SECOND IMPLEMENTATION, and
+	// an occupancy array no bigger than the grid it describes. The array
+	// used to be as wide as every item's span end to end (items x items /
+	// columns cells); dense packing now starts from the first free cell, not
+	// the first cell. Neither may change a placement, so every random grid --
+	// definite rows, columns, both, spans up to four, sparse and dense -- must
+	// place as `place` does; and a grid of auto-placed items only must keep
+	// its array within the columns step 3 found times the rows it filled.
+	rng := rand.New(rand.NewSource(1656))
+	random := 0
+	for g := 0; g < 3000; g++ {
+		explicit := int32(rng.Intn(7))
+		dense := rng.Intn(2) == 1
+		autoOnly := g%3 == 0
+		var its []item
+		port.CellsDrop(cells, 0)
+		for k, n := 0, 1+rng.Intn(60); k < n; k++ {
+			it := item{rspan: int32(1 + rng.Intn(3)), cspan: int32(1 + rng.Intn(4))}
+			if !autoOnly && rng.Intn(4) == 0 {
+				it.row = int32(1 + rng.Intn(8))
+			}
+			if !autoOnly && rng.Intn(4) == 0 {
+				it.col = int32(1 + rng.Intn(8))
+			}
+			its = append(its, it)
+			for _, v := range []int32{it.row, it.rspan, it.col, it.cspan} {
+				port.CellsPush(cells, v)
+			}
+		}
+		d := int32(0)
+		if dense {
+			d = 1
+		}
+		cols := gridplace.GpPlace(cells, explicit, d, out, grid)
+		var got []int32
+		for i := int32(0); i < port.CellsLen(out); i++ {
+			got = append(got, port.CellsAt(out, i))
+		}
+		want, wantCols := place(its, explicit, dense)
+		if fmt.Sprint(got) != fmt.Sprint(want) || cols != wantCols {
+			note(fmt.Sprintf("seeded grid %d (explicit %d, dense %v, %d items): "+
+				"%v in %d columns, the harness says %v in %d", g, explicit,
+				dense, len(its), got, cols, want, wantCols))
+			continue
+		}
+		if autoOnly {
+			rowsUsed := int32(0)
+			for i, it := range its {
+				if e := got[i*2] + it.rspan - 1; e > rowsUsed {
+					rowsUsed = e
+				}
+			}
+			if size := port.CellsLen(grid); size > cols*rowsUsed {
+				note(fmt.Sprintf("seeded grid %d: an occupancy array of %d "+
+					"cells for %d columns x %d rows", g, size, cols, rowsUsed))
+				continue
+			}
+		}
+		pass++
+		random++
+	}
+	fmt.Printf("  %d seeded grids placed as the harness places them\n", random)
 
 	fmt.Printf("  %d grids\n", len(rows))
 	if len(rows) < 8 {

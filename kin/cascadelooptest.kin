@@ -45,8 +45,8 @@
   (:require [nome.lang :refer [I32 Blob Bytes Cells new-bytes bytes-len bytes-at bytes-push]]
             [nome.test :refer [deftest assert-eq assert-that new-cells
                                text-blob]]
-            [nome.port :refer [cells-push cells-len cells-at cells-drop cells-set]]
-            [nome.dom :refer [new-node append-child node-put nf-shadow nf-ns ns-svg
+            [nome.port :refer [cells-push cells-len cells-at cells-drop cells-set blob-u8]]
+            [nome.dom :refer [new-node append-child node-put nf-shadow nf-ns ns-svg node-at nf-attrs
                               nk-element nk-text nk-document nk-shadow
                               nk-comment add-attr]]
             [nome.csstokens :refer [css-tokenize]]
@@ -56,7 +56,8 @@
                                     sel-key-id sel-key-class sel-subject-hint
                                     sel-el-attr-keys sel-may-match
                                     sel-keyset-add sel-keyset-size
-                                    sel-key-attr sel-key-attr-html]]
+                                    sel-key-attr sel-key-attr-html
+                                    sel-key-attr-value sel-el-value-key]]
             [nome.propname :refer [property-row]]
             [nome.props :refer [prop-color prop-margin-top prop-margin-right
                                 prop-margin-bottom prop-margin-left
@@ -558,7 +559,7 @@
 
 (deftest test-an-any-subject-still-needs-a-key
   (let [^Cells k (new-cells)]
-    (assert-eq (lt-hint (text-blob "[DIR=rtl i]") k) 2 "an attribute: two kinds")
+    (assert-eq (lt-hint (text-blob "[DIR~=rtl i]") k) 2 "an attribute: two kinds")
     (assert-eq (cells-at k 0) (sel-key-attr-html) "an HTML element's first")
     (assert-eq (cells-at k 1) (lt-token-key (text-blob "dir") 1) "folded")
     (assert-eq (cells-at k 2) (sel-key-attr) "then another element's")
@@ -592,6 +593,42 @@
     (assert-eq (lt-hint (text-blob "slot::slotted([x])") k) -1
                "::slotted() is about another element")
     (assert-eq (cells-len k) 0 "and none of those pushes")))
+
+(deftest test-an-attribute-value-is-a-key-too
+  (comment "D1658: `[a=v]` is keyed by name and value, as the element's own")
+  (comment "attribute is -- one key for a selector and an element it matches,")
+  (comment "folded alike; a combinator or a `:not()` around it is no key.")
+  (let [^Cells k (new-cells)
+        ^Cells nodes (new-cells)
+        ^Cells attrs (new-cells)
+        ^Cells text (new-cells)]
+    (comment "0 fill, 4 #ABC, 8 FILL, 12 #abd")
+    (let [^Blob raw (text-blob "fill#ABCFILL#abd") ^:mut ^I32 i 0]
+      (while (< i 16) (do (cells-push text (blob-u8 raw i)) (set i (+ i 1)))))
+    (let [^I32 el (new-node nodes (nk-element) 0 4)
+          ^I32 upper (new-node nodes (nk-element) 0 4)
+          ^I32 other (new-node nodes (nk-element) 0 4)]
+      (add-attr nodes attrs el 0 4 4 4)
+      (add-attr nodes attrs upper 8 4 4 4)
+      (add-attr nodes attrs other 0 4 12 4)
+      (assert-eq (lt-hint (text-blob "[fill=\"#abc\"]") k) 1 "one key")
+      (assert-eq (cells-at k 0) (sel-key-attr-value) "of a name and a value")
+      (assert-eq (cells-at k 1) (sel-el-value-key attrs text (node-at nodes el (nf-attrs)))
+                 "the element's own, its value's case folded")
+      (assert-eq (cells-at k 1) (sel-el-value-key attrs text (node-at nodes upper (nf-attrs)))
+                 "and its name's")
+      (assert-that (!= (cells-at k 1) (sel-el-value-key attrs text (node-at nodes other (nf-attrs))))
+                   "another value, another key")
+      (cells-drop k 0)
+      (assert-eq (lt-hint (text-blob ":where(*[fill=\"#ABC\"])") k) 1
+                 "inside a :where() of one compound (a presentation hint's form)")
+      (assert-eq (cells-at k 1) (sel-el-value-key attrs text (node-at nodes el (nf-attrs)))
+                 "the same key")
+      (cells-drop k 0)
+      (assert-eq (lt-hint (text-blob ":is(p [fill=a])") k) -1
+                 "a combinator: the argument is about another element")
+      (assert-eq (lt-hint (text-blob ":not([fill=a])") k) -1 "nor a negation")
+      (assert-eq (lt-hint (text-blob ":is([fill=a], [x=b])") k) -1 "nor a list"))))
 
 (deftest test-an-elements-attribute-keys-fold-as-the-match-does
   (let [^Cells nodes (new-cells)

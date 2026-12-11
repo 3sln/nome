@@ -26,6 +26,10 @@
                                cells-at]]
             [nome.adjoin :refer [af-push]]
             [nome.blocklayout :refer [bl-layout bl-margin bm-push bm-stride bl-cn-room
+                                      bl-gx-build bl-gx bl-gx-first bl-gx-starting bl-gx-cell
+                                      bl-grid-reach bl-grid-reach-walk bl-grid-carries
+                                      bl-grid-carries-walk bl-grid-rest bl-grid-rest-walk
+                                      bm-grid-rowtab
                                       bm-set-pct bm-set-pct-add bm-used-inline
                                       bm-push-bordered bm-padding-block-start
                                       bm-padding-block-end
@@ -73,7 +77,8 @@
             [nome.wm :refer [wm-horizontal-tb wm-ltr]]
             [nome.multicol :refer [mu-auto]]
             [nome.pagecol :refer [pc-balance-last]]
-            [kin.lang :refer [defn return let set while if do comment
+            [nome.modelmeta :refer [mm-set-base-at]]
+            [kin.lang :refer [defn return let set while if do comment and rem
                               + - * < > <= >= == !=]]))
 
 ;; --------------------------------------------------------------- building
@@ -2534,6 +2539,82 @@
                      (new-cells) model flts (new-cells) (new-cells) tokens
                      (new-cells) (new-cells) 0 12800 room
                      (wm-horizontal-tb) (wm-ltr)))))
+
+;; D1656 (B21 ST28): A GRID'S ITEM INDEX ANSWERS AS THE WALKS DO. Random
+;; placements (rows ascending with jitter, back-fills, spans of one to four),
+;; the row table `rd-grid-widths` writes stood in for by an empty one, the
+;; index built after it as there (`bl-gx-build`); then every question a page
+;; asks -- the band a row reaches, whether an item spans into a row, what the
+;; items after one reach, the window's first item, the first item after which
+;; all start at a row, the items starting in each row -- against the walk over
+;; the children that answered it before (`bl-grid-reach-walk`,
+;; `bl-grid-carries-walk`, `bl-grid-rest-walk`, or the definition walked here).
+
+(defn ^I32 gx-next [^:mut ^Cells seed ^I32 m]
+  (let [^I32 v (rem (+ (* (cells-at seed 0) 1103) 12345) 1000003)]
+    (cells-set seed 0 v)
+    (return (rem v m))))
+
+(deftest test-a-grids-item-index-answers-as-the-walks-do
+  (let [^Cells seed (new-cells) ^:mut ^I32 trial 0 ^:mut ^I32 asked 0]
+    (cells-push seed 1656)
+    (while (< trial 150)
+      (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+            ^Cells facts (new-cells) ^Cells model (new-cells)
+            ^I32 n (+ 1 (gx-next seed 40))
+            ^:mut ^I32 i 0 ^:mut ^I32 row 0 ^:mut ^I32 rows 0]
+        (push-grid boxes facts model kids n 640)
+        (while (< i n)
+          (let [^I32 back (gx-next seed 5)
+                ^I32 span (+ 1 (gx-next seed 4))
+                ^:mut ^I32 at row]
+            (if (== back 0) (set at (gx-next seed (+ row 1))))
+            (if (== (gx-next seed 3) 0) (set row (+ row 1)))
+            (bm-set-grid-lines model (+ i 1) 0 at span 6400)
+            (if (> (+ at span) rows) (set rows (+ at span)))
+            (set i (+ i 1))))
+        (mm-set-base-at model (+ (* 0 (bm-stride)) (bm-grid-rowtab)) (cells-len model))
+        (cells-push model 0)
+        (cells-push model 0) (cells-push model 0) (cells-push model 0) (cells-push model 0)
+        (assert-eq (bl-gx-build model boxes kids facts 0) 1 "an index")
+        (let [^I32 gx (bl-gx boxes model 0) ^:mut ^I32 a 0]
+          (assert-that (>= gx 0) "found after the row table")
+          (while (<= a (+ rows 1))
+            (let [^:mut ^I32 e (+ a 1) ^:mut ^I32 k 0]
+              (while (<= e (+ a 3))
+                (do (assert-eq (bl-grid-reach boxes kids facts model 0 a e)
+                               (bl-grid-reach-walk boxes kids facts model 0 a e) "the band a row reaches")
+                    (set e (+ e 1))))
+              (assert-eq (bl-grid-carries boxes kids facts model 0 a)
+                         (bl-grid-carries-walk boxes kids facts model 0 a) "an item spans into the row")
+              (while (<= k n)
+                (do (assert-eq (bl-grid-rest boxes kids facts model 0 k a)
+                               (bl-grid-rest-walk boxes kids facts model 0 k a) "what the items after one reach")
+                    (set k (+ k 1))))
+              (comment "The window's first item: the first ending below `a`.")
+              (let [^:mut ^I32 first n ^:mut ^I32 q (- n 1) ^:mut ^I32 after n ^:mut ^I32 lead 0]
+                (while (>= q 0)
+                  (do (if (> (+ (bm-at model (+ q 1) (bm-grid-row)) (bm-at model (+ q 1) (bm-grid-rows))) a)
+                        (set first q))
+                      (if (and (== lead 0) (< (bm-at model (+ q 1) (bm-grid-row)) a))
+                        (set lead 1))
+                      (if (== lead 0) (set after q))
+                      (set q (- q 1))))
+                (assert-eq (bl-gx-first model gx a) first "the window's first item")
+                (assert-eq (bl-gx-starting model gx a) after "all after it start at the row or below"))
+              (comment "The items starting in row `a`, in child order.")
+              (let [^:mut ^I32 q2 0 ^:mut ^I32 slot 0 ^I32 lo (bl-gx-cell model gx 4 a)]
+                (if (< a rows)
+                  (do (while (< q2 n)
+                        (do (if (== (bm-at model (+ q2 1) (bm-grid-row)) a)
+                              (do (assert-eq (bl-gx-cell model gx 5 (+ lo slot)) q2 "a row's items in order")
+                                  (set slot (+ slot 1))))
+                            (set q2 (+ q2 1))))
+                      (assert-eq (- (bl-gx-cell model gx 4 (+ a 1)) lo) slot "and no others"))))
+              (set asked (+ asked 1))
+              (set a (+ a 1)))))
+        (set trial (+ trial 1))))
+    (assert-that (> asked 1000) "enough rows asked about")))
 
 ;; AN UNPLACED GRID'S ITEMS ARE ROW 0, A SPAN OF ONE (D1053): before
 ;; `rd-grid-widths` the four cells hold `tg-line`'s raw encodings -- here an

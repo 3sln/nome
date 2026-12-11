@@ -1005,6 +1005,7 @@ final class Cascadeloop {
         Port.Cells sibs = Port.newCells();
         int size = 16;
         int added = 0;
+        int valued = 0;
         int q = Sheet.ruleAt(rules, 0, Sheet.rfFirstKid());
         // The ordinals: every member of every rule that can contribute,
         // rules in tree order, members in list order.
@@ -1066,6 +1067,9 @@ final class Cascadeloop {
                         }
                         while (h < nk) {
                             cwBucketAdd(bt, bl, size, Port.cellsAt(skey, 2 + (h * 2)), Port.cellsAt(skey, 3 + (h * 2)), o);
+                            if (Port.cellsAt(skey, 2 + (h * 2)) == Selectors.selKeyAttrValue()) {
+                                valued = 1;
+                            }
                             h += 1;
                         }
                     } else {
@@ -1112,6 +1116,15 @@ final class Cascadeloop {
                 w2 += 1;
             }
             Port.cellsPush(cur, cwBucketHead(bt, size, Selectors.selKeyNs(), Dom.nodeAt(nodes, el, Dom.nfNs())));
+            // D1658: and its attributes' name-and-value buckets, where
+            // the sheet has any.
+            if (valued == 1) {
+                int va = Dom.nodeAt(nodes, el, Dom.nfAttrs());
+                while (va >= 0) {
+                    Port.cellsPush(cur, cwBucketHead(bt, size, Selectors.selKeyAttrValue(), Selectors.selElValueKey(attrs, text, va)));
+                    va = Dom.attrAt(attrs, va, Dom.afNext());
+                }
+            }
             int nh = cwMerge(bl, cur, hits);
             int i = 0;
             while (i < nh) {

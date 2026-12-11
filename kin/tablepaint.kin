@@ -640,7 +640,10 @@
     (if (== has 0) (return 0))
     (let [^Cells model (new-cells) ^Cells original (new-cells) ^Cells members (new-cells)
           ^Cells by-box (new-cells) ^Cells by-grid (new-cells) ^Cells fragment-model (new-cells)
-          ^Cells by-page (new-cells) ^:mut ^I32 q 0]
+          ^Cells by-page (new-cells) ^:mut ^I32 q 0
+          ;; D1657 (B21 ST30): the whole grid's edges for a cut between rows,
+          ;; one copy of `model` for the document, not one a table.
+          ^Cells whole (new-cells) ^:mut ^I32 wfor -1]
       (set b 0)
       (while (< b n)
         (do (bm-push model 0 0 0 0 0 0 0 0 (sz-auto) (sz-auto)) (set b (+ b 1))))
@@ -682,7 +685,7 @@
                   (st-table-span tags cel (td-at model b (td-rs)) (td-at model b (td-cs)) scope)))
               (if (and (== kind (it-table)) (== collapse 1))
                 (let [^I32 el (bx-at boxes b (bf-el)) ^:mut ^I32 ltr 1 ^:mut ^I32 mode -1
-                      ^Cells segments (new-cells) ^Cells objects (new-cells) ^Cells whole (new-cells)
+                      ^Cells segments (new-cells) ^Cells objects (new-cells)
                       ^I32 pn (ti-hi by-box b) ^:mut ^I32 placement (ti-lo by-box b)
                       ^Cells rbx (new-cells) ^Cells statics (new-cells) ^Cells groups (new-cells)
                       ^Cells gcount (new-cells) ^Cells rowmap (new-cells) ^Cells dirty (new-cells)
@@ -724,10 +727,20 @@
                                 ^:mut ^I32 toprow -1 ^:mut ^I32 botrow -1]
                             (comment "D1591: a cut between rows is drawn from the whole")
                             (comment "grid's edge there (built once, on the first cut).")
+                            (comment "D1657: `whole` is `model` copied once a document,")
+                            (comment "then the previous table's edges dropped and its")
+                            (comment "grid row restored -- the only cells")
+                            (comment "`te-build-objects` writes -- so it is `model` again")
+                            (comment "and this table's edges go on it: a copy a table")
+                            (comment "was tables x boxes (3,200 tables, 92x a table).")
                             (if (and (> pnr 0) (or (== topcut 1) (== botcut 1)))
-                              (do (if (== (cells-len whole) 0)
-                                    (do (cells-append whole model 0 (cells-len model))
-                                        (te-build-objects boxes objects t rows lens b ltr mode whole)))
+                              (do (if (!= wfor b)
+                                    (do (if (== (cells-len whole) 0)
+                                          (cells-append whole model 0 (cells-len model))
+                                          (do (tp-restore model whole wfor)
+                                              (cells-drop whole (cells-len model))))
+                                        (te-build-objects boxes objects t rows lens b ltr mode whole)
+                                        (set wfor b)))
                                   (set toprow (td-at model (cells-at fragment-model prows) (td-row)))
                                   (set botrow (+ (td-at model (cells-at fragment-model (+ prows (- pnr 1))) (td-row)) 1))))
                             (set count (+ count (tp-page-edges fragment-model xs ys b page mode original

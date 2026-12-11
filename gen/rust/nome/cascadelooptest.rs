@@ -520,7 +520,7 @@ pub(crate) fn lt_may(b: &[u8], ks: &mut crate::port::Cells) -> i32 {
 #[test]
 fn test_an_any_subject_still_needs_a_key() {
     let k: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    crate::port::assert_eq(lt_hint(&crate::port::text_blob("[DIR=rtl i]")[..], k), 2, "an attribute: two kinds");
+    crate::port::assert_eq(lt_hint(&crate::port::text_blob("[DIR~=rtl i]")[..], k), 2, "an attribute: two kinds");
     crate::port::assert_eq(crate::port::cells_at(k, 0), sel_key_attr_html(), "an HTML element's first");
     crate::port::assert_eq(crate::port::cells_at(k, 1), lt_token_key(&crate::port::text_blob("dir")[..], 1), "folded");
     crate::port::assert_eq(crate::port::cells_at(k, 2), sel_key_attr(), "then another element's");
@@ -551,6 +551,41 @@ fn test_an_any_subject_still_needs_a_key() {
     crate::port::assert_eq(lt_hint(&crate::port::text_blob("*")[..], k), -1, "the universal: any");
     crate::port::assert_eq(lt_hint(&crate::port::text_blob("slot::slotted([x])")[..], k), -1, "::slotted() is about another element");
     crate::port::assert_eq(crate::port::cells_len(k), 0, "and none of those pushes");
+}
+#[test]
+fn test_an_attribute_value_is_a_key_too() {
+    // D1658: `[a=v]` is keyed by name and value, as the element's own
+    // attribute is -- one key for a selector and an element it matches,
+    // folded alike; a combinator or a `:not()` around it is no key.
+    let k: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let attrs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    // 0 fill, 4 #ABC, 8 FILL, 12 #abd
+    let raw: &[u8] = &crate::port::text_blob("fill#ABCFILL#abd")[..];
+    let mut i: i32 = 0;
+    while i < 16 {
+        crate::port::cells_push(text, crate::port::blob_u8(raw, i));
+        i += 1;
+    }
+    let el: i32 = new_node(nodes, nk_element(), 0, 4);
+    let upper: i32 = new_node(nodes, nk_element(), 0, 4);
+    let other: i32 = new_node(nodes, nk_element(), 0, 4);
+    add_attr(nodes, attrs, el, 0, 4, 4, 4);
+    add_attr(nodes, attrs, upper, 8, 4, 4, 4);
+    add_attr(nodes, attrs, other, 0, 4, 12, 4);
+    crate::port::assert_eq(lt_hint(&crate::port::text_blob("[fill=\"#abc\"]")[..], k), 1, "one key");
+    crate::port::assert_eq(crate::port::cells_at(k, 0), sel_key_attr_value(), "of a name and a value");
+    crate::port::assert_eq(crate::port::cells_at(k, 1), sel_el_value_key(attrs, text, node_at(nodes, el, nf_attrs())), "the element's own, its value's case folded");
+    crate::port::assert_eq(crate::port::cells_at(k, 1), sel_el_value_key(attrs, text, node_at(nodes, upper, nf_attrs())), "and its name's");
+    crate::port::assert_that(crate::port::cells_at(k, 1) != sel_el_value_key(attrs, text, node_at(nodes, other, nf_attrs())), "another value, another key");
+    crate::port::cells_drop(k, 0);
+    crate::port::assert_eq(lt_hint(&crate::port::text_blob(":where(*[fill=\"#ABC\"])")[..], k), 1, "inside a :where() of one compound (a presentation hint's form)");
+    crate::port::assert_eq(crate::port::cells_at(k, 1), sel_el_value_key(attrs, text, node_at(nodes, el, nf_attrs())), "the same key");
+    crate::port::cells_drop(k, 0);
+    crate::port::assert_eq(lt_hint(&crate::port::text_blob(":is(p [fill=a])")[..], k), -1, "a combinator: the argument is about another element");
+    crate::port::assert_eq(lt_hint(&crate::port::text_blob(":not([fill=a])")[..], k), -1, "nor a negation");
+    crate::port::assert_eq(lt_hint(&crate::port::text_blob(":is([fill=a], [x=b])")[..], k), -1, "nor a list");
 }
 #[test]
 fn test_an_elements_attribute_keys_fold_as_the_match_does() {

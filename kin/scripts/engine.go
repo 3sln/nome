@@ -249,6 +249,97 @@ func main() {
 		check("D1611 D1612 table work scales linearly: collapsed paint inputs of one long table (ST16)", ratio(single, 250), "linear")
 	}
 
+	// D1656, D1657, D1658 (B21 ST28, ST30, ST31): THE SCALE HUNT'S GRID,
+	// TABLE AND INLINE-SVG TERMS GROW LINEARLY. A dense auto-placed grid kept
+	// an occupancy array as wide as every item's span end to end, searched
+	// from its first cell for each item, and each page walked every item;
+	// each collapsed table cut by a page copied the whole table model for its
+	// edges; each distinct SVG presentation attribute was a rule every element
+	// with that attribute was matched against, and each inline SVG walked the
+	// whole document for the roots its references reach. The same generated
+	// input at n and 4n, rendered (min of three, process CPU; Go allocation
+	// for the grid's memory): the quadratic forms measured 6.7-8.9x the CPU
+	// and 8.5x the allocation here, the linear ones 3.9-4.9x and 3.7x. Six is
+	// the line, as for D1611.
+	if filter == "" || strings.Contains("D1656 D1657 D1658 scale hunt: grids, cut tables and inline SVG scale linearly", filter) {
+		cost := func(src string) (float64, float64) {
+			best, alloc := math.Inf(1), math.Inf(1)
+			for i := 0; i < 3; i++ {
+				var m0, m1 runtime.MemStats
+				runtime.ReadMemStats(&m0)
+				t0 := cpuNow()
+				e := mustNome(nomeapi.New(nomeapi.NewConfig()))
+				d := mustNome(e.Expand(src))
+				mustNome(d.Resolve(e))
+				p := mustNome(e.Project(d, nomeapi.Medium{Inline: 200 * 64, FirstRoom: 300 * 64, NextRoom: 300 * 64,
+					Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}))
+				mustNome(e.Emit(p, d))
+				c := cpuNow() - t0
+				runtime.ReadMemStats(&m1)
+				if c < best {
+					best = c
+				}
+				if a := float64(m1.TotalAlloc - m0.TotalAlloc); a < alloc {
+					alloc = a
+				}
+			}
+			return best, alloc
+		}
+		ratio := func(gen func(int) string, n int, memory bool) string {
+			sc, sa := cost(gen(n))
+			lc, la := cost(gen(4 * n))
+			small, large, what := sc, lc, "CPU"
+			if memory {
+				small, large, what = sa, la, "allocation"
+			}
+			if verbose == "-v" {
+				fmt.Printf("    %.2fx the %s for 4x the input (%.3g, %.3g)\n", large/small, what, small, large)
+			}
+			if large < 6*small {
+				return "linear"
+			}
+			return fmt.Sprintf("%.1fx the %s for 4x the input (%.3g, %.3g)", large/small, what, small, large)
+		}
+		// One dense grid of six columns, every seventh item two wide.
+		grid := func(n int) string {
+			var b strings.Builder
+			b.WriteString(`<style>body{margin:0;font:4px/5px sans-serif}.g{display:grid;grid-template-columns:repeat(6,1fr);grid-auto-flow:row dense}.s{grid-column:span 2}</style><div class=g>`)
+			for i := 0; i < n; i++ {
+				if i%7 == 3 {
+					b.WriteString("<div class=s>x</div>")
+				} else {
+					b.WriteString("<div>x</div>")
+				}
+			}
+			return b.String() + "</div>"
+		}
+		check("D1656 grid placement and layout scale linearly: CPU (ST28)", ratio(grid, 4000, false), "linear")
+		check("D1656 grid placement and layout scale linearly: allocation (ST28)", ratio(grid, 4000, true), "linear")
+		// `n` collapsed tables of six rows, each cut by a page.
+		tables := func(n int) string {
+			var b strings.Builder
+			b.WriteString(`<style>body{margin:0;font:8px/10px sans-serif}table{border-collapse:collapse;margin-bottom:23px}td{border:1px solid;padding:0}</style>`)
+			for i := 0; i < n; i++ {
+				b.WriteString("<table>" + strings.Repeat("<tr><td>a<td>b</tr>", 6) + "</table>")
+			}
+			return b.String()
+		}
+		check("D1657 cut collapsed tables scale linearly: CPU (ST30)", ratio(tables, 400, false), "linear")
+		// `n` inline SVGs of one rectangle, each its own fill, twenty a paragraph.
+		svgs := func(n int) string {
+			var b strings.Builder
+			b.WriteString(`<style>body{margin:0}p{margin:0}svg{width:8px;height:8px}</style>`)
+			for i := 0; i < n; i++ {
+				if i%20 == 0 {
+					b.WriteString("<p>")
+				}
+				fmt.Fprintf(&b, `<svg viewBox="0 0 4 4"><rect width="4" height="%d" fill="#%06x"/></svg>`, 1+i%3, (i*7919)%0x1000000)
+			}
+			return b.String()
+		}
+		check("D1658 inline SVG presentation attributes and roots scale linearly: CPU (ST31)", ratio(svgs, 500, false), "linear")
+	}
+
 	// D1618 (B21 ST11): MARGIN-BOX AND FLOW WORK GROWS LINEARLY WITH THE
 	// DOCUMENT. Each named-string or running-element assignment walked every
 	// box (`mg-assigned`), every margin box of every page filtered every

@@ -510,7 +510,7 @@ public static class Cascadelooptest {
     [Xunit.Fact]
     public static void TestAnAnySubjectStillNeedsAKey() {
         Port.Cells k = Port.NewCells();
-        Port.AssertEq(LtHint(Port.TextBlob("[DIR=rtl i]"), k), 2, "an attribute: two kinds");
+        Port.AssertEq(LtHint(Port.TextBlob("[DIR~=rtl i]"), k), 2, "an attribute: two kinds");
         Port.AssertEq(Port.CellsAt(k, 0), Selectors.SelKeyAttrHtml(), "an HTML element's first");
         Port.AssertEq(Port.CellsAt(k, 1), LtTokenKey(Port.TextBlob("dir"), 1), "folded");
         Port.AssertEq(Port.CellsAt(k, 2), Selectors.SelKeyAttr(), "then another element's");
@@ -541,6 +541,41 @@ public static class Cascadelooptest {
         Port.AssertEq(LtHint(Port.TextBlob("*"), k), -1, "the universal: any");
         Port.AssertEq(LtHint(Port.TextBlob("slot::slotted([x])"), k), -1, "::slotted() is about another element");
         Port.AssertEq(Port.CellsLen(k), 0, "and none of those pushes");
+    }
+    [Xunit.Fact]
+    public static void TestAnAttributeValueIsAKeyToo() {
+        // D1658: `[a=v]` is keyed by name and value, as the element's own
+        // attribute is -- one key for a selector and an element it matches,
+        // folded alike; a combinator or a `:not()` around it is no key.
+        Port.Cells k = Port.NewCells();
+        Port.Cells nodes = Port.NewCells();
+        Port.Cells attrs = Port.NewCells();
+        Port.Cells text = Port.NewCells();
+        // 0 fill, 4 #ABC, 8 FILL, 12 #abd
+        byte[] raw = Port.TextBlob("fill#ABCFILL#abd");
+        int i = 0;
+        while (i < 16) {
+            Port.CellsPush(text, Port.BlobU8(raw, i));
+            i += 1;
+        }
+        int el = Dom.NewNode(nodes, Dom.NkElement(), 0, 4);
+        int upper = Dom.NewNode(nodes, Dom.NkElement(), 0, 4);
+        int other = Dom.NewNode(nodes, Dom.NkElement(), 0, 4);
+        Dom.AddAttr(nodes, attrs, el, 0, 4, 4, 4);
+        Dom.AddAttr(nodes, attrs, upper, 8, 4, 4, 4);
+        Dom.AddAttr(nodes, attrs, other, 0, 4, 12, 4);
+        Port.AssertEq(LtHint(Port.TextBlob("[fill=\"#abc\"]"), k), 1, "one key");
+        Port.AssertEq(Port.CellsAt(k, 0), Selectors.SelKeyAttrValue(), "of a name and a value");
+        Port.AssertEq(Port.CellsAt(k, 1), Selectors.SelElValueKey(attrs, text, Dom.NodeAt(nodes, el, Dom.NfAttrs())), "the element's own, its value's case folded");
+        Port.AssertEq(Port.CellsAt(k, 1), Selectors.SelElValueKey(attrs, text, Dom.NodeAt(nodes, upper, Dom.NfAttrs())), "and its name's");
+        Port.AssertThat(Port.CellsAt(k, 1) != Selectors.SelElValueKey(attrs, text, Dom.NodeAt(nodes, other, Dom.NfAttrs())), "another value, another key");
+        Port.CellsDrop(k, 0);
+        Port.AssertEq(LtHint(Port.TextBlob(":where(*[fill=\"#ABC\"])"), k), 1, "inside a :where() of one compound (a presentation hint's form)");
+        Port.AssertEq(Port.CellsAt(k, 1), Selectors.SelElValueKey(attrs, text, Dom.NodeAt(nodes, el, Dom.NfAttrs())), "the same key");
+        Port.CellsDrop(k, 0);
+        Port.AssertEq(LtHint(Port.TextBlob(":is(p [fill=a])"), k), -1, "a combinator: the argument is about another element");
+        Port.AssertEq(LtHint(Port.TextBlob(":not([fill=a])"), k), -1, "nor a negation");
+        Port.AssertEq(LtHint(Port.TextBlob(":is([fill=a], [x=b])"), k), -1, "nor a list");
     }
     [Xunit.Fact]
     public static void TestAnElementsAttributeKeysFoldAsTheMatchDoes() {

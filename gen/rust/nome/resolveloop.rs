@@ -148,8 +148,9 @@ pub fn rs_discover_asset(mut info: &mut crate::port::Cells, raw: &[u8], base: &[
     }
     return 0;
 }
-pub fn rs_inline_asset(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, rows: &mut crate::port::Cells, i: i32, base: &[u8], style: &mut crate::port::Cells, index: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, mut info: &mut crate::port::Cells, mut kind: &mut Vec<u8>) -> i32 {
-    if sl_styled(nodes, attrs, text, crate::port::cells_at(rows, i * 7), base, style, index, cnames, ctext, cdt, cdx, cdb, info) == 1 {
+pub fn rs_inline_asset(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, rows: &mut crate::port::Cells, i: i32, base: &[u8], style: &mut crate::port::Cells, index: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, mut memo: &mut crate::port::Cells, mut info: &mut crate::port::Cells, mut kind: &mut Vec<u8>) -> i32 {
+    // `memo`: one per resolve, empty at its start (`sl-styled`, D1658).
+    if sl_styled(nodes, attrs, text, crate::port::cells_at(rows, i * 7), base, style, index, cnames, ctext, cdt, cdx, cdb, memo, info) == 1 {
         crate::port::bytes_push(kind, 115);
         crate::port::bytes_push(kind, 118);
         crate::port::bytes_push(kind, 103);

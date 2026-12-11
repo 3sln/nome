@@ -3630,6 +3630,20 @@ internal static class Round {
         }
         return -1;
     }
+    internal static int RdFlowKids(Port.Cells boxes, Port.Cells kids, Port.Cells facts, int b, Port.Cells @out) {
+        // Container `b`'s in-flow children in order, `rd-flex-kid`'s numbering,
+        // for a loop over all of them: one walk, not one a child (D1656).
+        int count = Boxtree.BxAt(boxes, b, Boxtree.BfCount());
+        int k = 0;
+        while (k < count) {
+            int kid = Boxtree.BxKid(boxes, kids, b, k);
+            if (Adjoin.AfAt(facts, kid, Adjoin.AfFlow()) == 1) {
+                Port.CellsPush(@out, kid);
+            }
+            k += 1;
+        }
+        return Port.CellsLen(@out);
+    }
     internal static int RdFlexLines(Port.Cells model, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells items, Port.Cells target, Port.Cells frozen, Port.Cells viol, Port.Cells fitems, Port.Cells flines, Port.Cells lineitems, int b, int width) {
         // Container `b`'s items, `nome.flexline`'s seven-cell rows in
         // `items`, collected into lines and resolved one line at a time
@@ -4662,10 +4676,12 @@ internal static class Round {
                 }
                 if (got > 0) {
                     int cols = Gridplace.GpColumns(gpitems, gpout, @explicit);
+                    Port.Cells gflow = Port.NewCells();
                     int vis = cols;
                     int free = 0;
                     int line = Port.CellsAt(widths, b);
                     int i = 0;
+                    RdFlowKids(boxes, kids, facts, b, gflow);
                     // AN IMPLICIT COLUMN IS `grid-auto-columns` (D975), the
                     // host's under `-2000000 - b`, or `auto` with none --
                     // the pattern cycled from its first track (D1320).
@@ -4688,7 +4704,7 @@ internal static class Round {
                     Gridtrack.GtResolve(tracks, line, Gridtrack.GtDefinite(), rtracks);
                     Port.CellsDrop(gitems, 0);
                     while (i < got) {
-                        int kid = RdFlexKid(boxes, kids, facts, b, i);
+                        int kid = Port.CellsAt(gflow, i);
                         int edge = (Blocklayout.BmAt(model, kid, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, kid, Blocklayout.BmEdgesInlineEnd())) + (Blocklayout.BlMargin(Blocklayout.BmAt(model, kid, Blocklayout.BmMarginInlineStart())) + Blocklayout.BlMargin(Blocklayout.BmAt(model, kid, Blocklayout.BmMarginInlineEnd())));
                         int lo = Blocklayout.BlInAt(intr, kid, Blocklayout.BlInMin());
                         int hi = Blocklayout.BlInAt(intr, kid, Blocklayout.BlInMax());
@@ -4752,7 +4768,7 @@ internal static class Round {
                     free = line - tsum;
                     i = 0;
                     while (i < got) {
-                        int kid = RdFlexKid(boxes, kids, facts, b, i);
+                        int kid = Port.CellsAt(gflow, i);
                         int col = Gridplace.GpPlacedCol(gpout, i) - 1;
                         int span = Gridplace.GpColSpan(gpitems, i);
                         int vcol = col;
@@ -4960,6 +4976,7 @@ internal static class Round {
                             Port.CellsPush(model, Port.CellsAt(sizes, fc));
                             fc += 1;
                         }
+                        Blocklayout.BlGxBuild(model, boxes, kids, facts, b);
                     }
                     // AND ITS ITEMS ARE PLACED (D1053): `bl-grid` reads
                     // their cells as an area from now on.

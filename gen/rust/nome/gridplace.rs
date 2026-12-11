@@ -105,25 +105,67 @@ pub fn gp_stride(items: &mut crate::port::Cells, explicit: i32) -> i32 {
     // is. Steps 1 and 2 have no right-hand edge -- the column count is
     // not decided until step 3, and step 3 counts what step 2 did -- so
     // the array has to be wide enough for any placement those steps
-    // could make: every definite position, plus every span end to end.
+    // could make, and no wider (D1656, B21 ST28: every span end to end
+    // made it items x items / columns cells for an auto-placed grid).
+    // Step 1 reaches the furthest definite column line `far`. A step-2
+    // item fits once its search passes every cell taken so far, so the
+    // k-th one ends by `far` plus the spans of the step-2 items before
+    // it and its own: `far` plus every step-2 span bounds them all.
+    // Step 4 is inside the edge step 3 gives, which is the explicit
+    // columns, those ends, and the widest span of an item with no
+    // column.
     let n: i32 = gp_count(items);
-    let mut wide: i32 = explicit;
+    let mut far: i32 = explicit;
+    let mut locked: i32 = 0;
+    let mut widest: i32 = 0;
     let mut i: i32 = 0;
     while i < n {
         let c: i32 = gp_col(items, i);
         let span: i32 = gp_col_span(items, i);
-        wide += span;
         if c != gp_auto() {
-            if ((c + span) - 1) > wide {
-                wide = (c + span) - 1;
+            if ((c + span) - 1) > far {
+                far = (c + span) - 1;
+            }
+        }
+        if c == gp_auto() {
+            if span > widest {
+                widest = span;
+            }
+            if gp_row(items, i) != gp_auto() {
+                locked += span;
             }
         }
         i += 1;
+    }
+    let mut wide: i32 = far + locked;
+    if widest > wide {
+        wide = widest;
     }
     if wide < 1 {
         return 1;
     }
     return wide;
+}
+pub(crate) fn gp_free_from(grid: &mut crate::port::Cells, stride: i32, cols: i32, mut at: &mut crate::port::Cells) -> i32 {
+    // D1656: move the cursor `at` (row, column) on to the first cell
+    // inside `cols` that nothing covers, in reading order. Every cell
+    // before it is taken, so DENSE packing, which searches from the
+    // grid's first cell for every item, finds nothing there and may
+    // start here instead -- the same answer, without walking every full
+    // row again for each item. It only moves forwards: cells are taken,
+    // never freed. A cell past the array's end is free, so it stops.
+    let mut r: i32 = crate::port::cells_at(at, 0);
+    let mut c: i32 = crate::port::cells_at(at, 1);
+    while gp_occupied(grid, stride, r, c) == 1 {
+        c += 1;
+        if c > cols {
+            r += 1;
+            c = 1;
+        }
+    }
+    crate::port::cells_set(at, 0, r);
+    crate::port::cells_set(at, 1, c);
+    return 0;
 }
 pub fn gp_columns(items: &mut crate::port::Cells, out: &mut crate::port::Cells, explicit: i32) -> i32 {
     // §8.5 step 3: how wide the implicit grid is, once steps 1 and 2
@@ -225,14 +267,20 @@ pub fn gp_place(items: &mut crate::port::Cells, explicit: i32, dense: i32, mut o
     let mut f: i32 = 0;
     let mut cur_row: i32 = 1;
     let mut cur_col: i32 = 1;
+    let first: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(first, 1);
+    crate::port::cells_push(first, 1);
     while f < n {
         if gp_row(items, f) == gp_auto() {
             let rspan: i32 = gp_row_span(items, f);
             let cspan: i32 = gp_col_span(items, f);
             let named: i32 = gp_col(items, f);
+            // DENSE STARTS FROM THE BEGINNING, which is the first
+            // free cell: nothing fits on a taken one (D1656).
             if dense == 1 {
-                cur_row = 1;
-                cur_col = 1;
+                gp_free_from(grid, stride, cols, first);
+                cur_row = crate::port::cells_at(first, 0);
+                cur_col = crate::port::cells_at(first, 1);
             }
             if named != gp_auto() {
                 if named < cur_col {

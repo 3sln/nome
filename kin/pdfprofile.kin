@@ -401,23 +401,33 @@
 
 ;; A deterministic content fingerprint, not a cryptographic signature. PDF's
 ;; file identifier needs no random source. Four modular polynomial hashes.
+(defn ^I32 pm-id-push [^:mut ^Cells id ^I64 hash]
+  (cells-push id (i32 (quot hash (i64 16777216))))
+  (cells-push id (i32 (rem (quot hash (i64 65536)) (i64 256))))
+  (cells-push id (i32 (rem (quot hash (i64 256)) (i64 256))))
+  (cells-push id (i32 (rem hash (i64 256))))
+  (return 0))
+
 (defn ^:pub ^I32 pm-id [^Cells source ^:mut ^Cells id]
+  (comment "D1657: the four hashes in one pass over the file, not four -- it")
+  (comment "is the whole held PDF, 3.8x a section of the PDF/A book's time at")
+  (comment "3,200 sections while its pages named every image (ST26).")
   (cells-drop id 0)
-  (let [^:mut ^I32 round 0]
-    (while (< round 4)
-      (do (let [^:mut ^I64 hash (i64 1) ^:mut ^I64 base (i64 31)
-                ^:mut ^I32 i 0]
-            (if (== round 1) (set base (i64 257)))
-            (if (== round 2) (set base (i64 65599)))
-            (if (== round 3) (set base (i64 131071)))
-            (while (< i (cells-len source))
-              (do (set hash (rem (+ (* hash base) (i64 (cells-at source i))) (i64 2147483647)))
-                  (set i (+ i 1))))
-            (cells-push id (i32 (quot hash (i64 16777216))))
-            (cells-push id (i32 (rem (quot hash (i64 65536)) (i64 256))))
-            (cells-push id (i32 (rem (quot hash (i64 256)) (i64 256))))
-            (cells-push id (i32 (rem hash (i64 256)))))
-          (set round (+ round 1)))))
+  (let [^:mut ^I64 h0 (i64 1) ^:mut ^I64 h1 (i64 1)
+        ^:mut ^I64 h2 (i64 1) ^:mut ^I64 h3 (i64 1)
+        ^I32 n (cells-len source)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I64 v (i64 (cells-at source i))]
+            (set h0 (rem (+ (* h0 (i64 31)) v) (i64 2147483647)))
+            (set h1 (rem (+ (* h1 (i64 257)) v) (i64 2147483647)))
+            (set h2 (rem (+ (* h2 (i64 65599)) v) (i64 2147483647)))
+            (set h3 (rem (+ (* h3 (i64 131071)) v) (i64 2147483647))))
+          (set i (+ i 1))))
+    (pm-id-push id h0)
+    (pm-id-push id h1)
+    (pm-id-push id h2)
+    (pm-id-push id h3))
   (return 0))
 
 (defn ^:pub ^I32 pm-trailer-keys [^:mut ^Cells out ^I32 metadata ^Cells id]

@@ -611,3 +611,86 @@ book 24 identical; four-host inventory: see the D rows.
 7,240/7,280 M (small documents, within 0.3%), 7,960/7,958 -> 7,961/7,966 M
 (book, +0.1%); CPU equal at the clock's resolution (small 0.60-0.65 s, book
 0.57-0.64 s both).
+
+## 9. Fixed since: grid, cut tables, inline SVG (D1656-D1658, 2026-12-11)
+
+Same harness, same N, Rust CLI and Go render, 1 thread; "before" is §2
+(main 3fb98727), "after" the three changes on main ac78a033 (`svg`,
+`pdfa`) and d405e633 (`grid`, with the index's last loop); instruction
+exponent per doubling, last step's cost. Every render byte-identical to
+main (remote inventory vs 2f4e6df0, 1,833 inputs, four hosts).
+
+| case | host | e(ins) before | e(ins) after | footprint at 8N before -> after | CPU at 8N before -> after |
+| --- | --- | --- | --- | --- | --- |
+| grid (ST28) | rust | 1.44 1.61 1.75 | 1.02 1.07 1.12 | 1,672 -> 328 MB (e(fp) 1.75 -> 1.14) | 20.4 -> 3.6 s |
+| grid (ST28) | go | 1.50 1.65 (8N skipped, 6.4 GB projected) | 1.03 1.10 1.17 | 2,172 MB at 4N -> 342 MB; 654 MB at 8N | 9.6 s at 4N -> 3.1 s; 6.3 s at 8N |
+| pdfa (ST30) | rust | 1.11 1.14 1.25 | 1.10 1.08 1.14 | 857 -> 776 MB | 8.6 -> 5.3 s |
+| pdfa (ST30) | go | 1.09 1.10 1.18 | 1.06 1.08 1.15 | 2,452 -> 2,400 MB | 10.6 -> 9.1 s |
+| svg (ST31) | rust | 1.10 1.18 1.31 | 1.00 1.01 1.02 | 1,661 -> 1,794 MB (linear) | 14.9 -> 11.2 s |
+| svg (ST31) | go | 1.09 1.19 1.32 | 0.99 1.01 1.01 | 3,693 -> 3,693 MB | 25.7 -> 17.2 s |
+
+**Grid (D1656).** Three terms. (1) `gp-stride` bounds the occupancy array
+by what placement can reach -- the explicit columns, the definite column
+ends plus the spans of the items locked to a row (step 2 places each past
+every cell taken so far), and the widest span of an item with no column --
+not every span end to end: an auto-placed grid's array is its rows x
+columns, not items x items / columns. (2) Dense packing searches from the first free cell, not the
+first cell: nothing fits on a taken one (`gp-free-from`, a cursor that only
+moves forward). (3) `rd-grid-widths` found each item with `rd-flex-kid`
+(the i-th in-flow child, a walk from the first: items^2), and each page's
+fragment walked every item several times (`bl-grid-reach`,
+`bl-grid-carries`, `bl-grid-rest`, `bl-grid-split`, the sizing walk and
+the window's re-layout). The children are listed once, and `rd-grid-widths`
+writes an item index after the grid's row table (`bl-gx-build`): prefix
+maxima of the items' end lines (the window's first item by bisection),
+suffix minima of their starts and maxima of their ends (`bl-grid-rest`),
+the furthest end above each row (`bl-grid-reach`, `bl-grid-carries`), and
+the items by start row (`bl-grid-split`). At 8N the excess over linear is 7%
+(was 78%); what is left is the per-page row arrays (`cands`, five cells a
+row of the whole grid, and the loops over them), O(rows) a page.
+
+**Cut tables (D1657).** The profile pinned it: `tp-paint-inputs`' time was
+`cells-append` (and its `drop`) of the whole table model into `whole` -- a
+fresh copy for every collapsed table a page cuts (D1591), table x boxes.
+`whole` is now copied once a document; the next cut table drops the last
+one's edges and restores its grid row, the only cells `te-build-objects`
+writes (a dev check comparing the restored copy with `model` on every reuse
+ran over the table corpus and the 3,200-table book without a difference).
+`pm-id`'s four passes over the held PDF are one. What grew after that was
+`pm-id` and `pd-pages-of` over a PDF quadratic in pages (ST26); on main with
+D1651 the case is linear: Rust 1.08/1.06/1.09 (4.6 s at 3,200 sections), Go
+1.07/1.06/1.09 (7.4 s), PDF size 0.99/1.00/1.00; Rust footprint 1.19 at the
+last step is the whole file the PDF/A claim holds (D1623).
+
+**Inline SVG (D1658).** Two mechanisms, both pinned. (1) SVG presentation
+attributes enter the cascade as one rule a distinct pair,
+`:where(svghint|*[fill="#c0ffee"])` (D1202); D1395 bucketed such a rule by
+the attribute's NAME, so every element with a `fill` was matched against
+every distinct fill of the document. `sel-subject-hint` now keys `[a=v]`
+(also inside a `:where()`/`:is()` of one compound) by name and value,
+ASCII-folded both (kind 7), and an element looks up each of its attributes'
+name-and-value keys where the sheet has any. (2) Each inline copy walked the
+whole document for the SVG roots of its tree, every root's subtree for an
+SVG `<style>`, and every root not yet kept for an id its references named
+(`sl-scan`, `sl-id-named`) -- three document walks a copy. A memo per
+resolve (`sl-memo-build`, held by the host across the copies) holds the
+roots, each tree's count and `<style>`, and the short ASCII ids by the hash
+slot a reference sets; the reference table records the slots it sets, and
+`sl-keep` follows only those. The footprint is linear but large: ~0.8 MB a
+pair is the `<use>` copies, each of which carries the whole 20-symbol sprite
+root with its per-element style records (`sr-link`/`sa-context-set`, 436 KB
+a copy, and `sa-encode` again at emission); copying only the referenced
+symbols would change what a copy holds (a structural selector in the SVG
+cascade sees the siblings), so it is left. A third, smaller term remains:
+`si-variants-budget`/`si-parent`/`si-prepared` (kin/svgimage.kin) scan every
+image row for each picture a page draws -- pictures x distinct SVGs -- which
+shows on thousands of single-shape SVGs (the engine row's 4.8x for 4x) but
+not on the hunt's `svg` kind.
+
+Guards: `bb engine` "scale linearly" rows (n and 4n of a generated grid, cut
+tables and inline SVGs, CPU min of three, the grid's Go allocation too, six
+the line); `bb gridplace` places 3,000 seeded grids as its second
+implementation does and bounds an auto-placed grid's array by its columns x
+rows; a kin law (`blocklayouttest`) answers every page question from the
+index and from the walks on 150 random grids; `cascadelooptest` keys a
+value selector and an element alike. Data: `docs/research/data/d1656/`.

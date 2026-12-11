@@ -8704,6 +8704,207 @@ pub(crate) fn bl_grid_span_apply(mut cands: &mut crate::port::Cells, nrows: i32)
     }
     return 0;
 }
+pub fn bl_gx_tag() -> i32 {
+    return -1656;
+}
+pub fn bl_gx(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // Where `box`'s item index starts, or -1.
+    let gtab: i32 = bm_at(model, r#box, bm_grid_rowtab());
+    if gtab < 0 {
+        return -1;
+    }
+    if gtab >= crate::port::cells_len(model) {
+        return -1;
+    }
+    let nr: i32 = crate::port::cells_at(model, gtab);
+    let at: i32 = (gtab + 5) + (nr * 5);
+    if nr < 0 {
+        return -1;
+    }
+    if (at + 2) >= crate::port::cells_len(model) {
+        return -1;
+    }
+    if crate::port::cells_at(model, at) != bl_gx_tag() {
+        return -1;
+    }
+    if crate::port::cells_at(model, at + 1) != bx_at(boxes, r#box, bf_count()) {
+        return -1;
+    }
+    return at;
+}
+pub fn bl_gx_build(mut model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, b: i32) -> i32 {
+    // Grid `b`'s item index, pushed right after its row table by
+    // `rd-grid-widths` (kin/round.kin) from the cells it just placed.
+    // None for an item above the first row, or no item.
+    let n: i32 = bx_at(boxes, b, bf_count());
+    let mut rows: i32 = 0;
+    let mut k: i32 = 0;
+    while k < n {
+        let kid: i32 = bx_kid(boxes, kids, b, k);
+        if af_at(facts, kid, af_flow()) == 1 {
+            let r: i32 = bm_at(model, kid, bm_grid_row());
+            let e: i32 = r + bm_at(model, kid, bm_grid_rows());
+            if r < 0 {
+                return 0;
+            }
+            if e <= r {
+                return 0;
+            }
+            if e > rows {
+                rows = e;
+            }
+        }
+        k += 1;
+    }
+    if rows == 0 {
+        return 0;
+    }
+    crate::port::cells_push(model, bl_gx_tag());
+    crate::port::cells_push(model, n);
+    crate::port::cells_push(model, rows);
+    let pbase: i32 = crate::port::cells_len(model);
+    let sbase: i32 = pbase + n;
+    let xbase: i32 = sbase + n;
+    let rbase: i32 = xbase + n;
+    let obase: i32 = rbase + rows;
+    let ibase: i32 = obase + (rows + 1);
+    let cursor: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut run: i32 = -1;
+    let mut first: i32 = 2147483647;
+    let mut far: i32 = 0;
+    let mut j: i32 = 0;
+    k = 0;
+    while k < n {
+        let kid2: i32 = bx_kid(boxes, kids, b, k);
+        if af_at(facts, kid2, af_flow()) == 1 {
+            let e2: i32 = bm_at(model, kid2, bm_grid_row()) + bm_at(model, kid2, bm_grid_rows());
+            if e2 > run {
+                run = e2;
+            }
+        }
+        crate::port::cells_push(model, run);
+        k += 1;
+    }
+    crate::port::cells_fill(model, (2 * n) + ((2 * rows) + 1), 0);
+    k = n - 1;
+    while k >= 0 {
+        let kid3: i32 = bx_kid(boxes, kids, b, k);
+        if af_at(facts, kid3, af_flow()) == 1 {
+            let r3: i32 = bm_at(model, kid3, bm_grid_row());
+            let e3: i32 = r3 + bm_at(model, kid3, bm_grid_rows());
+            if r3 < first {
+                first = r3;
+            }
+            if e3 > far {
+                far = e3;
+            }
+            if e3 > crate::port::cells_at(model, rbase + r3) {
+                crate::port::cells_set(model, rbase + r3, e3);
+            }
+            let c3: i32 = crate::port::cells_at(model, (obase + r3) + 1);
+            crate::port::cells_set(model, (obase + r3) + 1, c3 + 1);
+        }
+        crate::port::cells_set(model, sbase + k, first);
+        crate::port::cells_set(model, xbase + k, far);
+        k -= 1;
+    }
+    // The row maxima carried down; the row counts summed into starts.
+    while j < rows {
+        let here: i32 = crate::port::cells_at(model, rbase + j);
+        let start: i32 = crate::port::cells_at(model, obase + j);
+        let many: i32 = crate::port::cells_at(model, (obase + j) + 1);
+        if j > 0 {
+            let above: i32 = crate::port::cells_at(model, rbase + (j - 1));
+            if here < above {
+                crate::port::cells_set(model, rbase + j, above);
+            }
+        }
+        crate::port::cells_set(model, (obase + j) + 1, many + start);
+        crate::port::cells_push(cursor, start);
+        j += 1;
+    }
+    let items: i32 = crate::port::cells_at(model, obase + rows);
+    crate::port::cells_fill(model, items, 0);
+    k = 0;
+    while k < n {
+        let kid4: i32 = bx_kid(boxes, kids, b, k);
+        if af_at(facts, kid4, af_flow()) == 1 {
+            let r4: i32 = bm_at(model, kid4, bm_grid_row());
+            let slot: i32 = crate::port::cells_at(cursor, r4);
+            crate::port::cells_set(model, ibase + slot, k);
+            crate::port::cells_set(cursor, r4, slot + 1);
+        }
+        k += 1;
+    }
+    return 1;
+}
+pub(crate) fn bl_gx_rows(model: &mut crate::port::Cells, gx: i32) -> i32 {
+    return crate::port::cells_at(model, gx + 2);
+}
+pub(crate) fn bl_gx_part(model: &mut crate::port::Cells, gx: i32, part: i32) -> i32 {
+    // Where part 0-5 of the index starts (see above).
+    let n: i32 = crate::port::cells_at(model, gx + 1);
+    let rows: i32 = crate::port::cells_at(model, gx + 2);
+    if part <= 2 {
+        return (gx + 3) + (part * n);
+    }
+    if part == 3 {
+        return (gx + 3) + (3 * n);
+    }
+    if part == 4 {
+        return ((gx + 3) + (3 * n)) + rows;
+    }
+    return (((gx + 3) + (3 * n)) + rows) + (rows + 1);
+}
+pub fn bl_gx_cell(model: &mut crate::port::Cells, gx: i32, part: i32, i: i32) -> i32 {
+    // Cell `i` of part `part` (bound first: Rust refuses `model` twice).
+    let at: i32 = bl_gx_part(model, gx, part) + i;
+    return crate::port::cells_at(model, at);
+}
+pub(crate) fn bl_gx_reach_of(model: &mut crate::port::Cells, gx: i32, row: i32) -> i32 {
+    // The furthest row line an item starting in or above `row` reaches.
+    let rows: i32 = bl_gx_rows(model, gx);
+    if row < 0 {
+        return 0;
+    }
+    if row >= rows {
+        return bl_gx_cell(model, gx, 3, rows - 1);
+    }
+    return bl_gx_cell(model, gx, 3, row);
+}
+pub fn bl_gx_first(model: &mut crate::port::Cells, gx: i32, r0: i32) -> i32 {
+    // The first child whose in-flow prefix reaches past row line `r0`
+    // (the prefix maxima ascend): every in-flow child before it ends
+    // at or above `r0`.
+    let base: i32 = bl_gx_part(model, gx, 0);
+    let mut lo: i32 = 0;
+    let mut hi: i32 = crate::port::cells_at(model, gx + 1);
+    while lo < hi {
+        let mid: i32 = (lo + hi) / 2;
+        if crate::port::cells_at(model, base + mid) > r0 {
+            hi = mid;
+        } else {
+            lo = mid + 1;
+        }
+    }
+    return lo;
+}
+pub fn bl_gx_starting(model: &mut crate::port::Cells, gx: i32, row: i32) -> i32 {
+    // The first child after which every in-flow child starts in `row`
+    // or below (the suffix minima ascend).
+    let base: i32 = bl_gx_part(model, gx, 1);
+    let mut lo: i32 = 0;
+    let mut hi: i32 = crate::port::cells_at(model, gx + 1);
+    while lo < hi {
+        let mid: i32 = (lo + hi) / 2;
+        if crate::port::cells_at(model, base + mid) >= row {
+            hi = mid;
+        } else {
+            lo = mid + 1;
+        }
+    }
+    return lo;
+}
 pub(crate) fn bl_grid_start_in(model: &mut crate::port::Cells, r#box: i32, kid: i32, from: i32, carried: i32) -> i32 {
     // The row an item is placed in -- its own, or `from` for an item a
     // continuation carries (`carried` 1) that starts above it and spans
@@ -8718,7 +8919,7 @@ pub(crate) fn bl_grid_start_in(model: &mut crate::port::Cells, r#box: i32, kid: 
     }
     return r;
 }
-pub(crate) fn bl_grid_reach(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, r#box: i32, start: i32, end0: i32) -> i32 {
+pub fn bl_grid_reach_walk(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, r#box: i32, start: i32, end0: i32) -> i32 {
     // The band of rows from `start` that reaches at least `end0`: every
     // row an item starting in it -- or, `start` below the item's own
     // row, carried into it -- spans, joined until none reaches further.
@@ -8747,7 +8948,30 @@ pub(crate) fn bl_grid_reach(boxes: &mut crate::port::Cells, kids: &mut crate::po
     }
     return end;
 }
-pub(crate) fn bl_grid_carries(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, r#box: i32, from: i32) -> i32 {
+pub fn bl_grid_reach(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, r#box: i32, start: i32, end0: i32) -> i32 {
+    // `bl-grid-reach-walk`'s answer, from the item index where there is one.
+    let mut end: i32 = end0;
+    let mut changed: i32 = 1;
+    let gx: i32 = bl_gx(boxes, model, r#box);
+    // D1656: indexed, the rows above `end` reach as far as their
+    // furthest item; one that ends at or above `start` reaches no
+    // further than `end` already does.
+    if gx >= 0 {
+        while changed == 1 {
+            let far: i32 = bl_gx_reach_of(model, gx, end - 1);
+            changed = 0;
+            if end > 0 {
+                if far > end {
+                    end = far;
+                    changed = 1;
+                }
+            }
+        }
+        return end;
+    }
+    return bl_grid_reach_walk(boxes, kids, facts, model, r#box, start, end0);
+}
+pub fn bl_grid_carries_walk(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, r#box: i32, from: i32) -> i32 {
     // Whether an item starts above row `from` and spans into it.
     let n: i32 = bx_at(boxes, r#box, bf_count());
     let mut k: i32 = 0;
@@ -8761,6 +8985,21 @@ pub(crate) fn bl_grid_carries(boxes: &mut crate::port::Cells, kids: &mut crate::
         k += 1;
     }
     return 0;
+}
+pub fn bl_grid_carries(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, r#box: i32, from: i32) -> i32 {
+    // `bl-grid-carries-walk`'s answer, from the item index where there is one.
+    let gx: i32 = bl_gx(boxes, model, r#box);
+    // D1656: indexed, an item above `from` reaches past it.
+    if gx >= 0 {
+        if from <= 0 {
+            return 0;
+        }
+        if bl_gx_reach_of(model, gx, from - 1) > from {
+            return 1;
+        }
+        return 0;
+    }
+    return bl_grid_carries_walk(boxes, kids, facts, model, r#box, from);
 }
 pub(crate) fn bl_grid_off(sizes: &mut crate::port::Cells, base: i32, from: i32, to: i32, rgap: i32) -> i32 {
     // How far row `to` starts below row `from`: the rows between and a
@@ -8907,11 +9146,27 @@ pub(crate) fn bl_grid_split(mut frags: &mut crate::port::Cells, mut links: &mut 
     let mut gbad: i32 = 0;
     let mut gc: i32 = 0;
     let mut gk2: i32 = 0;
+    let mut gq: i32 = 0;
+    let mut gqend: i32 = gn;
+    let gx: i32 = bl_gx(boxes, model, r#box);
     while gc < gncands {
         crate::port::cells_push(kidbuf, crate::port::cells_at(cands, gc));
         gc += 1;
     }
-    while gk2 < gn {
+    // D1656: indexed, only the children that start in `row`.
+    if gx >= 0 {
+        if (row >= 0) && (row < bl_gx_rows(model, gx)) {
+            gq = bl_gx_cell(model, gx, 4, row);
+            gqend = bl_gx_cell(model, gx, 4, row + 1);
+        } else {
+            gqend = 0;
+        }
+    }
+    while gq < gqend {
+        gk2 = gq;
+        if gx >= 0 {
+            gk2 = bl_gx_cell(model, gx, 5, gq);
+        }
         let gkid: i32 = bx_kid(boxes, kids, r#box, gk2);
         if af_at(facts, gkid, af_flow()) == 1 {
             if bl_grid_cell(model, r#box, gkid, bm_grid_row()) == row {
@@ -8944,7 +9199,7 @@ pub(crate) fn bl_grid_split(mut frags: &mut crate::port::Cells, mut links: &mut 
                 }
             }
         }
-        gk2 += 1;
+        gq += 1;
     }
     crate::port::cells_drop(frags, gmark_f);
     crate::port::cells_drop(links, gmark_l);
@@ -9376,7 +9631,7 @@ pub(crate) fn bl_grid_cap(model: &mut crate::port::Cells, r#box: i32, room: i32,
     }
     return mcap;
 }
-pub(crate) fn bl_grid_rest(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, r#box: i32, k: i32, from: i32) -> i32 {
+pub fn bl_grid_rest_walk(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, r#box: i32, k: i32, from: i32) -> i32 {
     // The furthest row line the in-flow items from child `k` on reach,
     // or -1 when one of them starts above row `from`.
     let n: i32 = bx_at(boxes, r#box, bf_count());
@@ -9397,6 +9652,26 @@ pub(crate) fn bl_grid_rest(boxes: &mut crate::port::Cells, kids: &mut crate::por
         j += 1;
     }
     return end;
+}
+pub fn bl_grid_rest(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, r#box: i32, k: i32, from: i32) -> i32 {
+    // `bl-grid-rest-walk`'s answer, from the item index where there is one.
+    let n: i32 = bx_at(boxes, r#box, bf_count());
+    let mut j: i32 = k;
+    let gx: i32 = bl_gx(boxes, model, r#box);
+    // D1656: indexed, the suffix's first start and furthest end.
+    if gx >= 0 {
+        if k >= n {
+            return 0;
+        }
+        if k < 0 {
+            j = 0;
+        }
+        if bl_gx_cell(model, gx, 1, j) < from {
+            return -1;
+        }
+        return bl_gx_cell(model, gx, 2, j);
+    }
+    return bl_grid_rest_walk(boxes, kids, facts, model, r#box, k, from);
 }
 pub(crate) fn bl_grid_cuts(lim: i32, row: i32, r0: i32, erow: i32, maxend: i32, est: i32) -> i32 {
     // Whether the walk stops before an item starting in `row`: there is
@@ -9813,6 +10088,25 @@ pub(crate) fn bl_grid_run(mut frags: &mut crate::port::Cells, mut links: &mut cr
             lim = bl_clone_room(model, brk, r#box, room) - ebs;
         } else if gcap >= 0 {
             lim = gcap - ebs;
+        }
+    }
+    // D1656: THE WINDOW'S FIRST ITEM, from the index: every in-flow
+    // child before it ends at or above `r0`, so the walk would only
+    // count its rows and leave it out.
+    if bound == 1 {
+        let gxw: i32 = bl_gx(boxes, model, r#box);
+        if gxw >= 0 {
+            let kfirst: i32 = bl_gx_first(model, gxw, r0);
+            if kfirst > 0 {
+                let gxabove: i32 = bl_gx_cell(model, gxw, 0, kfirst - 1);
+                if gxabove >= 0 {
+                    if gxabove > nrows {
+                        nrows = gxabove;
+                    }
+                    partial = 1;
+                }
+            }
+            k = kfirst;
         }
     }
     while k < n {
@@ -10626,6 +10920,15 @@ pub(crate) fn bl_grid_run(mut frags: &mut crate::port::Cells, mut links: &mut cr
         let ncands: i32 = crate::port::cells_len(cands);
         let mut ci: i32 = 0;
         let mut wk: i32 = 0;
+        let mut wend: i32 = n;
+        let gxv: i32 = bl_gx(boxes, model, r#box);
+        // D1656: indexed, from the window's first item to the last
+        // that starts above `stop`: the rest end above `r0` or start
+        // at or below `stop`, which the walk leaves out.
+        if gxv >= 0 {
+            wk = bl_gx_first(model, gxv, r0);
+            wend = bl_gx_starting(model, gxv, stop);
+        }
         crate::port::cells_drop(frags, emark_f);
         crate::port::cells_drop(links, emark_l);
         crate::port::cells_drop(results, emark_r);
@@ -10636,7 +10939,7 @@ pub(crate) fn bl_grid_run(mut frags: &mut crate::port::Cells, mut links: &mut cr
         }
         ibase = crate::port::cells_len(kidbuf);
         linked = 0;
-        while wk < n {
+        while wk < wend {
             let wkid: i32 = bx_kid(boxes, kids, r#box, wk);
             if af_at(facts, wkid, af_flow()) == 1 {
                 let wrow: i32 = bl_grid_start_in(model, r#box, wkid, r0, gcarry);

@@ -3832,6 +3832,27 @@ pub fn sel_token_key(b: &[u8], toks: &mut crate::port::Cells, t: i32, fold: i32)
     }
     return h;
 }
+pub fn sel_token_key_from(b: &[u8], toks: &mut crate::port::Cells, t: i32, fold: i32, h0: i32) -> i32 {
+    // `sel-token-key` continued from the key `h0` (D1658).
+    let to: i32 = tok_text_end(toks, t);
+    let mut j: i32 = tok_text_at(toks, t);
+    let mut h: i32 = h0;
+    while j < to {
+        h = sel_key_step(h, fold_if(name_cp(b, j, to), fold));
+        j = name_next(b, j, to);
+    }
+    return h;
+}
+pub fn sel_run_key_from(text: &mut crate::port::Cells, at: i32, span: i32, fold: i32, h0: i32) -> i32 {
+    // `sel-run-key` continued from the key `h0` (D1658).
+    let mut h: i32 = h0;
+    let mut k: i32 = 0;
+    while k < span {
+        h = sel_key_step(h, fold_if(crate::port::cells_at(text, at + k), fold));
+        k += 1;
+    }
+    return h;
+}
 pub fn sel_run_key(text: &mut crate::port::Cells, at: i32, span: i32, fold: i32) -> i32 {
     // The key of a run of the text arena -- the element's side.
     let mut h: i32 = 17;
@@ -3949,6 +3970,45 @@ pub fn sel_key_attr() -> i32 {
 pub fn sel_key_ns() -> i32 {
     return 6;
 }
+pub fn sel_key_attr_value() -> i32 {
+    return 7;
+}
+pub fn sel_attr_value_key(b: &[u8], toks: &mut crate::port::Cells, name: i32, value: i32) -> i32 {
+    // An `[a=v]` selector's kind-7 key: its name's tokens, a zero, its
+    // value's, folded.
+    // Bound first: Rust refuses `toks` twice in one call (E0499).
+    let named: i32 = sel_key_step(sel_token_key_from(b, toks, name, 1, 17), 0);
+    return sel_token_key_from(b, toks, value, 1, named);
+}
+pub fn sel_el_value_key(attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, a: i32) -> i32 {
+    // Attribute `a`'s kind-7 key, as `sel-attr-value-key` makes it.
+    let named: i32 = sel_key_step(sel_run_key_from(text, attr_at(attrs, a, af_name()), attr_at(attrs, a, af_name_span()), 1, 17), 0);
+    return sel_run_key_from(text, attr_at(attrs, a, af_value()), attr_at(attrs, a, af_value_span()), 1, named);
+}
+pub(crate) fn sel_sole_compound_attr(prog: &mut crate::port::Cells, at: i32, end: i32) -> i32 {
+    // In the nested program `at`..`end` of an `:is()`/`:where()`: the
+    // first `[a=v]` when it is ONE compound (no `,`, no combinator) --
+    // which then holds of the element itself -- else -1.
+    let mut i: i32 = at;
+    let mut found: i32 = -1;
+    while i < end {
+        let op: i32 = crate::port::cells_at(prog, i);
+        if op == op_end() {
+            i = end;
+        } else {
+            if (op == op_or()) || (is_combinator(op) == 1) {
+                return -1;
+            }
+            if (op == op_attr()) && (found < 0) {
+                if crate::port::cells_at(prog, i + 2) == at_equal() {
+                    found = i;
+                }
+            }
+            i += op_width(prog, i);
+        }
+    }
+    return found;
+}
 pub(crate) fn sel_lit_key(a: i32, c: i32, d: i32, e: i32) -> i32 {
     // The key of a short lowercase ASCII name, -1 ending it early.
     let mut h: i32 = sel_key_step(17, a);
@@ -3972,6 +4032,7 @@ pub fn sel_subject_hint(prog: &mut crate::port::Cells, b: &[u8], toks: &mut crat
         return -1;
     }
     let mut attr: i32 = -1;
+    let mut vattr: i32 = -1;
     let mut link: i32 = 0;
     let mut heading: i32 = 0;
     let mut space: i32 = -1;
@@ -4003,6 +4064,16 @@ pub fn sel_subject_hint(prog: &mut crate::port::Cells, b: &[u8], toks: &mut crat
                 if (op == op_attr()) && (attr < 0) {
                     attr = i;
                 }
+                if (op == op_attr()) && (vattr < 0) {
+                    if crate::port::cells_at(prog, i + 2) == at_equal() {
+                        vattr = i;
+                    }
+                }
+                if (op == op_sub()) && (vattr < 0) {
+                    if (crate::port::cells_at(prog, i + 1) == ps_is()) || (crate::port::cells_at(prog, i + 1) == ps_where()) {
+                        vattr = sel_sole_compound_attr(prog, i + 3, (i + 3) + crate::port::cells_at(prog, i + 2));
+                    }
+                }
                 if (op == op_universal()) || (op == op_implicit()) {
                     if crate::port::cells_at(prog, i + 1) >= 100 {
                         space = crate::port::cells_at(prog, i + 1) - 100;
@@ -4011,6 +4082,11 @@ pub fn sel_subject_hint(prog: &mut crate::port::Cells, b: &[u8], toks: &mut crat
                 i += op_width(prog, i);
             }
         }
+    }
+    if vattr >= 0 {
+        crate::port::cells_push(out, sel_key_attr_value());
+        crate::port::cells_push(out, sel_attr_value_key(b, toks, crate::port::cells_at(prog, vattr + 1), crate::port::cells_at(prog, vattr + 3)));
+        return 1;
     }
     if attr >= 0 {
         let t: i32 = crate::port::cells_at(prog, attr + 1);

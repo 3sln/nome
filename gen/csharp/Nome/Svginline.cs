@@ -138,6 +138,17 @@ internal static class Svginline {
         }
         return 0;
     }
+    internal static int SlMark(Port.Cells table, int slot) {
+        // Slot `slot` of the reference table set, and, the first time, its
+        // number pushed after the table's 65,537 cells (D1658): the slots a
+        // copy's references named, in the order they were named, which is
+        // what `sl-keep` looks ids up by instead of scanning every root.
+        if (Port.CellsAt(table, slot) == 0) {
+            Port.CellsSet(table, slot, 1);
+            Port.CellsPush(table, slot);
+        }
+        return 0;
+    }
     internal static int SlCssRun(int h, int c, Port.Cells table) {
         // A CSS run's next character: its hash so far, or -1 when it ends
         // the run (its hash recorded), or -2 for a backslash.
@@ -146,7 +157,7 @@ internal static class Svginline {
             return -2;
         }
         if (SlCssStop(c) == 1) {
-            Port.CellsSet(table, h % 65536, 1);
+            SlMark(table, h % 65536);
             return -1;
         }
         return SlStep(h, c);
@@ -164,7 +175,7 @@ internal static class Svginline {
                         j = n;
                     } else {
                         h = SlStep(h, c);
-                        Port.CellsSet(table, h % 65536, 1);
+                        SlMark(table, h % 65536);
                         j += 1;
                     }
                 }
@@ -191,7 +202,7 @@ internal static class Svginline {
                     }
                 }
                 if (jb == n) {
-                    Port.CellsSet(table, hb % 65536, 1);
+                    SlMark(table, hb % 65536);
                 }
             }
             i += 1;
@@ -290,8 +301,15 @@ internal static class Svginline {
         }
         return 0;
     }
-    internal static int SlIdNamed(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int el, Port.Cells table) {
-        // 1 when `el`'s `id` could be named by a reference in `table`.
+    internal static int SlMemoRoot(Port.Cells memo, int r, int f) {
+        return Port.CellsAt(memo, (5 + (r * 8)) + f);
+    }
+    internal static int SlMemoPut(Port.Cells memo, int r, int f, int v) {
+        Port.CellsSet(memo, (5 + (r * 8)) + f, v);
+        return 0;
+    }
+    internal static int SlMemoIds(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int el, int r, Port.Cells memo) {
+        // `el`'s `id` attributes into root `r`'s entries and flags.
         int a = Dom.NodeAt(nodes, el, Dom.NfAttrs());
         while (a >= 0) {
             if (Dom.AttrAt(attrs, a, Dom.AfNameSpan()) == 2) {
@@ -301,19 +319,27 @@ internal static class Svginline {
                     int vn = Dom.AttrAt(attrs, a, Dom.AfValueSpan());
                     int h = 17;
                     int k = 0;
-                    if ((vn > 64) || (Port.CellsAt(table, 65536) == 1)) {
-                        return 1;
+                    int wide = 0;
+                    SlMemoPut(memo, r, 5, 1);
+                    if (vn > 64) {
+                        wide = 1;
                     }
-                    while (k < vn) {
+                    while ((wide == 0) && (k < vn)) {
                         int c = Port.CellsAt(text, vp + k);
                         if (c >= 128) {
-                            return 1;
+                            wide = 1;
+                        } else {
+                            h = SlStep(h, c);
                         }
-                        h = SlStep(h, c);
                         k += 1;
                     }
-                    if ((vn > 0) && (Port.CellsAt(table, h % 65536) == 1)) {
-                        return 1;
+                    if (wide == 1) {
+                        SlMemoPut(memo, r, 6, 1);
+                    } else if (vn > 0) {
+                        int slot = Port.CellsAt(memo, 3) + (h % 65536);
+                        Port.CellsPush(memo, r);
+                        Port.CellsPush(memo, Port.CellsAt(memo, slot));
+                        Port.CellsSet(memo, slot, Port.CellsLen(memo) - 2);
                     }
                 }
             }
@@ -321,36 +347,177 @@ internal static class Svginline {
         }
         return 0;
     }
-    internal static int SlScan(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int root, Port.Cells table) {
-        // Over `root`'s subtree: 2 when it holds an SVG `<style>`, else 1
-        // when an id in it could be named (`table` not empty), else 0.
-        int at = root;
-        int named = 0;
-        while (at >= 0) {
-            if ((Dom.NodeAt(nodes, at, Dom.NfKind()) == Dom.NkElement()) && (Dom.NodeAt(nodes, at, Dom.NfNs()) == 2)) {
-                if (Svgdata.SdIs(text, Dom.NodeAt(nodes, at, Dom.NfStart()), Dom.NodeAt(nodes, at, Dom.NfSpan()), Svgdata.SnStyle()) == 1) {
-                    return 2;
+    internal static int SlMemoBuild(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells memo) {
+        int n = Dom.NodeCount(nodes);
+        Port.Cells roots = Port.NewCells();
+        Port.Cells count = Port.NewCells();
+        Port.Cells styled = Port.NewCells();
+        int el = 0;
+        while (el < n) {
+            if (SlRoot(nodes, el) == 1) {
+                Port.CellsPush(roots, el);
+            }
+            el += 1;
+        }
+        int rn = Port.CellsLen(roots);
+        int r = 0;
+        Port.CellsPush(memo, rn);
+        Port.CellsPush(memo, 0);
+        Port.CellsPush(memo, 0);
+        Port.CellsPush(memo, 0);
+        Port.CellsPush(memo, 0);
+        while (r < rn) {
+            int root = Port.CellsAt(roots, r);
+            int f = 0;
+            Port.CellsPush(memo, root);
+            Port.CellsPush(memo, SlScope(nodes, root));
+            while (f < 6) {
+                Port.CellsPush(memo, 0);
+                f += 1;
+            }
+            r += 1;
+        }
+        Port.CellsSet(memo, 2, Port.CellsLen(memo));
+        Port.CellsFill(memo, n, -1);
+        r = 0;
+        while (r < rn) {
+            Port.CellsSet(memo, Port.CellsAt(memo, 2) + Port.CellsAt(roots, r), r);
+            r += 1;
+        }
+        Port.CellsSet(memo, 3, Port.CellsLen(memo));
+        Port.CellsFill(memo, 65536, -1);
+        r = 0;
+        while (r < rn) {
+            int root = Port.CellsAt(roots, r);
+            int at = root;
+            while (at >= 0) {
+                if ((Dom.NodeAt(nodes, at, Dom.NfKind()) == Dom.NkElement()) && (Dom.NodeAt(nodes, at, Dom.NfNs()) == 2)) {
+                    if (Svgdata.SdIs(text, Dom.NodeAt(nodes, at, Dom.NfStart()), Dom.NodeAt(nodes, at, Dom.NfSpan()), Svgdata.SnStyle()) == 1) {
+                        SlMemoPut(memo, r, 2, 1);
+                    }
+                    SlMemoIds(nodes, attrs, text, at, r, memo);
                 }
-                if ((named == 0) && (Port.CellsLen(table) > 0)) {
-                    named = SlIdNamed(nodes, attrs, text, at, table);
+                // Preorder: down, else along, else up and along, within `root`.
+                if (Dom.NodeAt(nodes, at, Dom.NfFirst()) >= 0) {
+                    at = Dom.NodeAt(nodes, at, Dom.NfFirst());
+                } else {
+                    int up = at;
+                    int next = -1;
+                    while ((next < 0) && ((up >= 0) && (up != root))) {
+                        next = Dom.NodeAt(nodes, up, Dom.NfNext());
+                        if (next < 0) {
+                            up = Dom.NodeAt(nodes, up, Dom.NfParent());
+                        }
+                    }
+                    at = next;
                 }
             }
-            // Preorder: down, else along, else up and along, within `root`.
-            if (Dom.NodeAt(nodes, at, Dom.NfFirst()) >= 0) {
-                at = Dom.NodeAt(nodes, at, Dom.NfFirst());
-            } else {
-                int up = at;
-                int next = -1;
-                while ((next < 0) && ((up >= 0) && (up != root))) {
-                    next = Dom.NodeAt(nodes, up, Dom.NfNext());
-                    if (next < 0) {
-                        up = Dom.NodeAt(nodes, up, Dom.NfParent());
-                    }
+            r += 1;
+        }
+        // Each tree's root count and whether one holds a `<style>`,
+        // through a node-indexed scratch pair.
+        Port.CellsFill(count, n, 0);
+        Port.CellsFill(styled, n, 0);
+        r = 0;
+        while (r < rn) {
+            int sc = SlMemoRoot(memo, r, 1);
+            Port.CellsSet(count, sc, Port.CellsAt(count, sc) + 1);
+            if (SlMemoRoot(memo, r, 2) == 1) {
+                Port.CellsSet(styled, sc, 1);
+            }
+            r += 1;
+        }
+        r = 0;
+        while (r < rn) {
+            int sc2 = SlMemoRoot(memo, r, 1);
+            SlMemoPut(memo, r, 3, Port.CellsAt(count, sc2));
+            SlMemoPut(memo, r, 4, Port.CellsAt(styled, sc2));
+            r += 1;
+        }
+        Port.CellsSet(memo, 4, Port.CellsLen(memo));
+        r = 0;
+        while (r < rn) {
+            if (SlMemoRoot(memo, r, 5) == 1) {
+                Port.CellsPush(memo, r);
+            }
+            r += 1;
+        }
+        Port.CellsPush(memo, -1);
+        r = 0;
+        while (r < rn) {
+            if (SlMemoRoot(memo, r, 6) == 1) {
+                Port.CellsPush(memo, r);
+            }
+            r += 1;
+        }
+        Port.CellsPush(memo, -1);
+        return 0;
+    }
+    internal static int SlMemoSkip(Port.Cells memo, int at) {
+        // Past the -1 ending the root list at `at`.
+        int i = at;
+        while (Port.CellsAt(memo, i) >= 0) {
+            i += 1;
+        }
+        return i + 1;
+    }
+    internal static int SlKeepRoot(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells style, Port.Cells index, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells props, int cascaded, Port.Cells memo, int scope, int r, Port.Cells table, Port.Cells kept) {
+        // Root `r` kept, once, when it is in `scope`: its references join
+        // the table, as each root `sl-styled` kept added them.
+        if (SlMemoRoot(memo, r, 1) != scope) {
+            return 0;
+        }
+        if (SlMemoRoot(memo, r, 7) == Port.CellsAt(memo, 1)) {
+            return 0;
+        }
+        SlMemoPut(memo, r, 7, Port.CellsAt(memo, 1));
+        Port.CellsPush(kept, r);
+        int root = SlMemoRoot(memo, r, 0);
+        SlRefsTree(nodes, attrs, text, root, table);
+        if (cascaded > 0) {
+            SlRefsValues(nodes, style, index, cnames, ctext, cdt, cdx, cdb, props, root, table);
+        }
+        return 1;
+    }
+    internal static int SlKeep(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells style, Port.Cells index, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells props, int cascaded, Port.Cells memo, int scope, Port.Cells table, Port.Cells kept) {
+        // Every root of `scope` an id of which the table's references name,
+        // and theirs in turn, until none is added: the slots set since the
+        // last look, each looked up in the slot heads; every id-holding root
+        // once the escape flag (cell 65536) names them all; and the roots
+        // whose ids every reference names, first.
+        int cursor = 65537;
+        int all = 0;
+        int i = SlMemoSkip(memo, Port.CellsAt(memo, 4));
+        while (Port.CellsAt(memo, i) >= 0) {
+            SlKeepRoot(nodes, attrs, text, style, index, cnames, ctext, cdt, cdx, cdb, props, cascaded, memo, scope, Port.CellsAt(memo, i), table, kept);
+            i += 1;
+        }
+        while (cursor < Port.CellsLen(table)) {
+            if ((all == 0) && (Port.CellsAt(table, 65536) == 1)) {
+                int j = Port.CellsAt(memo, 4);
+                all = 1;
+                while (Port.CellsAt(memo, j) >= 0) {
+                    SlKeepRoot(nodes, attrs, text, style, index, cnames, ctext, cdt, cdx, cdb, props, cascaded, memo, scope, Port.CellsAt(memo, j), table, kept);
+                    j += 1;
                 }
-                at = next;
+            }
+            if (cursor < Port.CellsLen(table)) {
+                int e = Port.CellsAt(memo, Port.CellsAt(memo, 3) + Port.CellsAt(table, cursor));
+                cursor += 1;
+                while (e >= 0) {
+                    SlKeepRoot(nodes, attrs, text, style, index, cnames, ctext, cdt, cdx, cdb, props, cascaded, memo, scope, Port.CellsAt(memo, e), table, kept);
+                    e = Port.CellsAt(memo, e + 1);
+                }
             }
         }
-        return named;
+        if ((all == 0) && (Port.CellsAt(table, 65536) == 1)) {
+            int j2 = Port.CellsAt(memo, 4);
+            while (Port.CellsAt(memo, j2) >= 0) {
+                SlKeepRoot(nodes, attrs, text, style, index, cnames, ctext, cdt, cdx, cdb, props, cascaded, memo, scope, Port.CellsAt(memo, j2), table, kept);
+                j2 += 1;
+            }
+        }
+        return 0;
     }
     public static int SlAttributeText(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Bytes @out) {
         // D1432: every SVG element's attribute values, a space between, for
@@ -392,39 +559,49 @@ internal static class Svginline {
         }
         return Svgstyle.SsProfileColour(Port.BytesBlob(raw), p);
     }
-    public static int SlStyled(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int root, byte[] @base, Port.Cells style, Port.Cells index, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells @out) {
+    public static int SlStyled(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int root, byte[] @base, Port.Cells style, Port.Cells index, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells memo, Port.Cells @out) {
+        // `memo` is the document's roots (`sl-memo-build`), empty on the first
+        // copy of a resolve and kept by the caller for the rest (D1658).
         Port.CellsDrop(@out, 0);
         if (SlRoot(nodes, root) == 0) {
             return 0;
         }
+        // A root the memo does not know (the tree grew): built again.
+        if (Port.CellsLen(memo) > 0) {
+            if ((root >= (Port.CellsAt(memo, 3) - Port.CellsAt(memo, 2))) || (Port.CellsAt(memo, Port.CellsAt(memo, 2) + root) < 0)) {
+                Port.CellsDrop(memo, 0);
+            }
+        }
+        if (Port.CellsLen(memo) == 0) {
+            SlMemoBuild(nodes, attrs, text, memo);
+        }
+        Port.CellsSet(memo, 1, Port.CellsAt(memo, 1) + 1);
         Port.Cells own = Port.NewCells();
         Port.Cells oa = Port.NewCells();
         Port.Cells ot = Port.NewCells();
         Port.Cells selected = Port.NewCells();
-        int el = 0;
-        Port.Cells roots = Port.NewCells();
-        Port.Cells keep = Port.NewCells();
-        int styled = 0;
-        int scope = SlScope(nodes, root);
+        Port.Cells kept = Port.NewCells();
+        int me = Port.CellsAt(memo, Port.CellsAt(memo, 2) + root);
+        int scope = SlMemoRoot(memo, me, 1);
         int r = 0;
         Port.Cells props = Port.NewCells();
         int cascaded = Port.CellsLen(style);
         Dom.NewNode(own, Dom.NkDocument(), 0, 0);
         Port.CellsPush(selected, -1);
         SlProps(props);
-        while (el < Dom.NodeCount(nodes)) {
-            if ((SlRoot(nodes, el) == 1) && (SlScope(nodes, el) == scope)) {
-                Port.CellsPush(roots, el);
-                if ((styled == 0) && (SlScan(nodes, attrs, text, el, Port.NewCells()) == 2)) {
-                    styled = 1;
+        // A tree with an SVG `<style>` copies every root of it; one root
+        // alone copies itself; else the roots its references reach.
+        if (SlMemoRoot(memo, me, 4) == 1) {
+            while (r < Port.CellsAt(memo, 0)) {
+                if (SlMemoRoot(memo, r, 1) == scope) {
+                    Port.CellsPush(kept, r);
                 }
+                r += 1;
             }
-            el += 1;
-        }
-        Port.CellsFill(keep, Port.CellsLen(roots), 1);
-        if ((styled == 0) && (Port.CellsLen(roots) > 1)) {
+        } else if (SlMemoRoot(memo, me, 3) == 1) {
+            Port.CellsPush(kept, me);
+        } else {
             Port.Cells table = Port.NewCells();
-            int grew = 1;
             int up = Dom.NodeAt(nodes, root, Dom.NfParent());
             Port.CellsFill(table, 65537, 0);
             while (up >= 0) {
@@ -433,43 +610,28 @@ internal static class Svginline {
                 }
                 up = Dom.NodeAt(nodes, up, Dom.NfParent());
             }
-            SlRefsTree(nodes, attrs, text, root, table);
-            if (cascaded > 0) {
-                SlRefsValues(nodes, style, index, cnames, ctext, cdt, cdx, cdb, props, root, table);
+            SlKeepRoot(nodes, attrs, text, style, index, cnames, ctext, cdt, cdx, cdb, props, cascaded, memo, scope, me, table, kept);
+            SlKeep(nodes, attrs, text, style, index, cnames, ctext, cdt, cdx, cdb, props, cascaded, memo, scope, table, kept);
+        }
+        // In document order, as the roots are numbered.
+        int a = 1;
+        while (a < Port.CellsLen(kept)) {
+            int v = Port.CellsAt(kept, a);
+            int b = a;
+            while ((b > 0) && (Port.CellsAt(kept, b - 1) > v)) {
+                Port.CellsSet(kept, b, Port.CellsAt(kept, b - 1));
+                b -= 1;
             }
-            while (r < Port.CellsLen(roots)) {
-                if (Port.CellsAt(roots, r) != root) {
-                    Port.CellsSet(keep, r, 0);
-                }
-                r += 1;
-            }
-            while (grew == 1) {
-                grew = 0;
-                r = 0;
-                while (r < Port.CellsLen(roots)) {
-                    if (Port.CellsAt(keep, r) == 0) {
-                        if (SlScan(nodes, attrs, text, Port.CellsAt(roots, r), table) == 1) {
-                            Port.CellsSet(keep, r, 1);
-                            SlRefsTree(nodes, attrs, text, Port.CellsAt(roots, r), table);
-                            if (cascaded > 0) {
-                                SlRefsValues(nodes, style, index, cnames, ctext, cdt, cdx, cdb, props, Port.CellsAt(roots, r), table);
-                            }
-                            grew = 1;
-                        }
-                    }
-                    r += 1;
-                }
-            }
+            Port.CellsSet(kept, b, v);
+            a += 1;
         }
         r = 0;
-        while (r < Port.CellsLen(roots)) {
-            if (Port.CellsAt(keep, r) == 1) {
-                int copied = SlCopy(nodes, attrs, text, Port.CellsAt(roots, r), root, 0, own, oa, ot, selected);
-                if (copied < 0) {
-                    return 0;
-                }
-                Dom.AppendChild(own, 0, copied);
+        while (r < Port.CellsLen(kept)) {
+            int copied = SlCopy(nodes, attrs, text, SlMemoRoot(memo, Port.CellsAt(kept, r), 0), root, 0, own, oa, ot, selected);
+            if (copied < 0) {
+                return 0;
             }
+            Dom.AppendChild(own, 0, copied);
             r += 1;
         }
         if (Port.CellsAt(selected, 0) < 0) {
@@ -543,6 +705,6 @@ internal static class Svginline {
         return Svgasset.SaContextSet(@out, 1, @base, Port.NewCells(), Port.NewCells(), Port.NewCells());
     }
     public static int SlInline(Port.Cells nodes, Port.Cells attrs, Port.Cells text, int root, byte[] @base, Port.Cells @out) {
-        return SlStyled(nodes, attrs, text, root, @base, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewBytes(), Port.NewCells(), Port.NewCells(), @out);
+        return SlStyled(nodes, attrs, text, root, @base, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewBytes(), Port.NewCells(), Port.NewCells(), Port.NewCells(), @out);
     }
 }

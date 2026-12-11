@@ -966,6 +966,8 @@ internal static class Tablepaint {
         Port.Cells fragmentModel = Port.NewCells();
         Port.Cells byPage = Port.NewCells();
         int q = 0;
+        Port.Cells whole = Port.NewCells();
+        int wfor = -1;
         b = 0;
         while (b < n) {
             Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, Sizing.SzAuto(), Sizing.SzAuto());
@@ -1023,7 +1025,6 @@ internal static class Tablepaint {
                     int mode = -1;
                     Port.Cells segments = Port.NewCells();
                     Port.Cells objects = Port.NewCells();
-                    Port.Cells whole = Port.NewCells();
                     int pn = Tableindex.TiHi(byBox, b);
                     int placement = Tableindex.TiLo(byBox, b);
                     Port.Cells rbx = Port.NewCells();
@@ -1075,10 +1076,22 @@ internal static class Tablepaint {
                             int botrow = -1;
                             // D1591: a cut between rows is drawn from the whole
                             // grid's edge there (built once, on the first cut).
+                            // D1657: `whole` is `model` copied once a document,
+                            // then the previous table's edges dropped and its
+                            // grid row restored -- the only cells
+                            // `te-build-objects` writes -- so it is `model` again
+                            // and this table's edges go on it: a copy a table
+                            // was tables x boxes (3,200 tables, 92x a table).
                             if ((pnr > 0) && ((topcut == 1) || (botcut == 1))) {
-                                if (Port.CellsLen(whole) == 0) {
-                                    Port.CellsAppend(whole, model, 0, Port.CellsLen(model));
+                                if (wfor != b) {
+                                    if (Port.CellsLen(whole) == 0) {
+                                        Port.CellsAppend(whole, model, 0, Port.CellsLen(model));
+                                    } else {
+                                        TpRestore(model, whole, wfor);
+                                        Port.CellsDrop(whole, Port.CellsLen(model));
+                                    }
                                     Tableedges.TeBuildObjects(boxes, objects, t, rows, lens, b, ltr, mode, whole);
+                                    wfor = b;
                                 }
                                 toprow = Tabledata.TdAt(model, Port.CellsAt(fragmentModel, prows), Tabledata.TdRow());
                                 botrow = Tabledata.TdAt(model, Port.CellsAt(fragmentModel, prows + (pnr - 1)), Tabledata.TdRow()) + 1;

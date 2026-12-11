@@ -1005,6 +1005,7 @@ internal static class Cascadeloop {
         Port.Cells sibs = Port.NewCells();
         int size = 16;
         int added = 0;
+        int valued = 0;
         int q = Sheet.RuleAt(rules, 0, Sheet.RfFirstKid());
         // The ordinals: every member of every rule that can contribute,
         // rules in tree order, members in list order.
@@ -1066,6 +1067,9 @@ internal static class Cascadeloop {
                         }
                         while (h < nk) {
                             CwBucketAdd(bt, bl, size, Port.CellsAt(skey, 2 + (h * 2)), Port.CellsAt(skey, 3 + (h * 2)), o);
+                            if (Port.CellsAt(skey, 2 + (h * 2)) == Selectors.SelKeyAttrValue()) {
+                                valued = 1;
+                            }
                             h += 1;
                         }
                     } else {
@@ -1112,6 +1116,15 @@ internal static class Cascadeloop {
                 w2 += 1;
             }
             Port.CellsPush(cur, CwBucketHead(bt, size, Selectors.SelKeyNs(), Dom.NodeAt(nodes, el, Dom.NfNs())));
+            // D1658: and its attributes' name-and-value buckets, where
+            // the sheet has any.
+            if (valued == 1) {
+                int va = Dom.NodeAt(nodes, el, Dom.NfAttrs());
+                while (va >= 0) {
+                    Port.CellsPush(cur, CwBucketHead(bt, size, Selectors.SelKeyAttrValue(), Selectors.SelElValueKey(attrs, text, va)));
+                    va = Dom.AttrAt(attrs, va, Dom.AfNext());
+                }
+            }
             int nh = CwMerge(bl, cur, hits);
             int i = 0;
             while (i < nh) {

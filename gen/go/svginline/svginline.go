@@ -159,16 +159,27 @@ func slCssStop(c int32) int32 {
 	return 0
 }
 
+func slMark(table *port.Cells, slot int32) int32 {
+	// Slot `slot` of the reference table set, and, the first time, its
+	// number pushed after the table's 65,537 cells (D1658): the slots a
+	// copy's references named, in the order they were named, which is
+	// what `sl-keep` looks ids up by instead of scanning every root.
+	if port.CellsAt(table, slot) == 0 {
+		port.CellsSet(table, slot, 1)
+		port.CellsPush(table, slot)
+	}
+	return 0
+}
+
 func slCssRun(h int32, c int32, table *port.Cells) int32 {
-	tableV := table.V
 	// A CSS run's next character: its hash so far, or -1 when it ends
 	// the run (its hash recorded), or -2 for a backslash.
 	if c == 92 {
-		tableV[65536] = 1
+		port.CellsSet(table, 65536, 1)
 		return -2
 	}
 	if slCssStop(c) == 1 {
-		tableV[h%65536] = 1
+		slMark(table, h%65536)
 		return -1
 	}
 	return slStep(h, c)
@@ -176,7 +187,6 @@ func slCssRun(h int32, c int32, table *port.Cells) int32 {
 
 func slRefsCells(src *port.Cells, from int32, n int32, table *port.Cells) int32 {
 	srcV := src.V
-	tableV := table.V
 	// Every prefix of the run after each `#` in `src[from, n)` into `table`.
 	var i int32 = from
 	for i < n {
@@ -189,7 +199,7 @@ func slRefsCells(src *port.Cells, from int32, n int32, table *port.Cells) int32 
 					j = n
 				} else {
 					h = slStep(h, c)
-					tableV[h%65536] = 1
+					slMark(table, h%65536)
 					j += 1
 				}
 			}
@@ -200,7 +210,6 @@ func slRefsCells(src *port.Cells, from int32, n int32, table *port.Cells) int32 
 }
 
 func slRefsBytes(src *port.Bytes, table *port.Cells) int32 {
-	tableV := table.V
 	// `sl-refs-css` over UTF-8 bytes, a byte a step: an ASCII id hashes alike.
 	var n int32 = port.BytesLen(src)
 	var i int32 = 0
@@ -218,7 +227,7 @@ func slRefsBytes(src *port.Bytes, table *port.Cells) int32 {
 				}
 			}
 			if jb == n {
-				tableV[hb%65536] = 1
+				slMark(table, hb%65536)
 			}
 		}
 		i += 1
@@ -323,10 +332,20 @@ func slRefsValues(nodes *port.Cells, style *port.Cells, index *port.Cells, cname
 	return 0
 }
 
-func slIdNamed(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, table *port.Cells) int32 {
+func slMemoRoot(memo *port.Cells, r int32, f int32) int32 {
+	memoV := memo.V
+	return memoV[(5+(r*8))+f]
+}
+
+func slMemoPut(memo *port.Cells, r int32, f int32, v int32) int32 {
+	memoV := memo.V
+	memoV[(5+(r*8))+f] = v
+	return 0
+}
+
+func slMemoIds(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, r int32, memo *port.Cells) int32 {
 	textV := text.V
-	tableV := table.V
-	// 1 when `el`'s `id` could be named by a reference in `table`.
+	// `el`'s `id` attributes into root `r`'s entries and flags.
 	var a int32 = dom.NodeAt(nodes, el, dom.NfAttrs())
 	for a >= 0 {
 		if dom.AttrAt(attrs, a, dom.AfNameSpan()) == 2 {
@@ -336,19 +355,27 @@ func slIdNamed(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32,
 				var vn int32 = dom.AttrAt(attrs, a, dom.AfValueSpan())
 				var h int32 = 17
 				var k int32 = 0
-				if (vn > 64) || (tableV[65536] == 1) {
-					return 1
+				var wide int32 = 0
+				slMemoPut(memo, r, 5, 1)
+				if vn > 64 {
+					wide = 1
 				}
-				for k < vn {
+				for (wide == 0) && (k < vn) {
 					var c int32 = textV[vp+k]
 					if c >= 128 {
-						return 1
+						wide = 1
+					} else {
+						h = slStep(h, c)
 					}
-					h = slStep(h, c)
 					k += 1
 				}
-				if (vn > 0) && (tableV[h%65536] == 1) {
-					return 1
+				if wide == 1 {
+					slMemoPut(memo, r, 6, 1)
+				} else if vn > 0 {
+					var slot int32 = port.CellsAt(memo, 3) + (h % 65536)
+					port.CellsPush(memo, r)
+					port.CellsPush(memo, port.CellsAt(memo, slot))
+					port.CellsSet(memo, slot, port.CellsLen(memo)-2)
 				}
 			}
 		}
@@ -357,37 +384,183 @@ func slIdNamed(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32,
 	return 0
 }
 
-func slScan(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32, table *port.Cells) int32 {
-	tableV := table.V
-	// Over `root`'s subtree: 2 when it holds an SVG `<style>`, else 1
-	// when an id in it could be named (`table` not empty), else 0.
-	var at int32 = root
-	var named int32 = 0
-	for at >= 0 {
-		if (dom.NodeAt(nodes, at, dom.NfKind()) == dom.NkElement()) && (dom.NodeAt(nodes, at, dom.NfNs()) == 2) {
-			if svgdata.SdIs(text, dom.NodeAt(nodes, at, dom.NfStart()), dom.NodeAt(nodes, at, dom.NfSpan()), svgdata.SnStyle()) == 1 {
-				return 2
+func slMemoBuild(nodes *port.Cells, attrs *port.Cells, text *port.Cells, memo *port.Cells) int32 {
+	var n int32 = dom.NodeCount(nodes)
+	var roots *port.Cells = port.NewCells()
+	var count *port.Cells = port.NewCells()
+	var styled *port.Cells = port.NewCells()
+	var el int32 = 0
+	for el < n {
+		if SlRoot(nodes, el) == 1 {
+			port.CellsPush(roots, el)
+		}
+		el += 1
+	}
+	var rn int32 = port.CellsLen(roots)
+	var r int32 = 0
+	port.CellsPush(memo, rn)
+	port.CellsPush(memo, 0)
+	port.CellsPush(memo, 0)
+	port.CellsPush(memo, 0)
+	port.CellsPush(memo, 0)
+	for r < rn {
+		var root int32 = port.CellsAt(roots, r)
+		var f int32 = 0
+		port.CellsPush(memo, root)
+		port.CellsPush(memo, slScope(nodes, root))
+		for f < 6 {
+			port.CellsPush(memo, 0)
+			f += 1
+		}
+		r += 1
+	}
+	port.CellsSet(memo, 2, port.CellsLen(memo))
+	port.CellsFill(memo, n, -1)
+	r = 0
+	for r < rn {
+		port.CellsSet(memo, port.CellsAt(memo, 2)+port.CellsAt(roots, r), r)
+		r += 1
+	}
+	port.CellsSet(memo, 3, port.CellsLen(memo))
+	port.CellsFill(memo, 65536, -1)
+	r = 0
+	for r < rn {
+		var root int32 = port.CellsAt(roots, r)
+		var at int32 = root
+		for at >= 0 {
+			if (dom.NodeAt(nodes, at, dom.NfKind()) == dom.NkElement()) && (dom.NodeAt(nodes, at, dom.NfNs()) == 2) {
+				if svgdata.SdIs(text, dom.NodeAt(nodes, at, dom.NfStart()), dom.NodeAt(nodes, at, dom.NfSpan()), svgdata.SnStyle()) == 1 {
+					slMemoPut(memo, r, 2, 1)
+				}
+				slMemoIds(nodes, attrs, text, at, r, memo)
 			}
-			if (named == 0) && (int32(len(tableV)) > 0) {
-				named = slIdNamed(nodes, attrs, text, at, table)
+			// Preorder: down, else along, else up and along, within `root`.
+			if dom.NodeAt(nodes, at, dom.NfFirst()) >= 0 {
+				at = dom.NodeAt(nodes, at, dom.NfFirst())
+			} else {
+				var up int32 = at
+				var next int32 = -1
+				for (next < 0) && ((up >= 0) && (up != root)) {
+					next = dom.NodeAt(nodes, up, dom.NfNext())
+					if next < 0 {
+						up = dom.NodeAt(nodes, up, dom.NfParent())
+					}
+				}
+				at = next
 			}
 		}
-		// Preorder: down, else along, else up and along, within `root`.
-		if dom.NodeAt(nodes, at, dom.NfFirst()) >= 0 {
-			at = dom.NodeAt(nodes, at, dom.NfFirst())
-		} else {
-			var up int32 = at
-			var next int32 = -1
-			for (next < 0) && ((up >= 0) && (up != root)) {
-				next = dom.NodeAt(nodes, up, dom.NfNext())
-				if next < 0 {
-					up = dom.NodeAt(nodes, up, dom.NfParent())
-				}
+		r += 1
+	}
+	// Each tree's root count and whether one holds a `<style>`,
+	// through a node-indexed scratch pair.
+	port.CellsFill(count, n, 0)
+	port.CellsFill(styled, n, 0)
+	r = 0
+	for r < rn {
+		var sc int32 = slMemoRoot(memo, r, 1)
+		port.CellsSet(count, sc, port.CellsAt(count, sc)+1)
+		if slMemoRoot(memo, r, 2) == 1 {
+			port.CellsSet(styled, sc, 1)
+		}
+		r += 1
+	}
+	r = 0
+	for r < rn {
+		var sc2 int32 = slMemoRoot(memo, r, 1)
+		slMemoPut(memo, r, 3, port.CellsAt(count, sc2))
+		slMemoPut(memo, r, 4, port.CellsAt(styled, sc2))
+		r += 1
+	}
+	port.CellsSet(memo, 4, port.CellsLen(memo))
+	r = 0
+	for r < rn {
+		if slMemoRoot(memo, r, 5) == 1 {
+			port.CellsPush(memo, r)
+		}
+		r += 1
+	}
+	port.CellsPush(memo, -1)
+	r = 0
+	for r < rn {
+		if slMemoRoot(memo, r, 6) == 1 {
+			port.CellsPush(memo, r)
+		}
+		r += 1
+	}
+	port.CellsPush(memo, -1)
+	return 0
+}
+
+func slMemoSkip(memo *port.Cells, at int32) int32 {
+	memoV := memo.V
+	// Past the -1 ending the root list at `at`.
+	var i int32 = at
+	for memoV[i] >= 0 {
+		i += 1
+	}
+	return i + 1
+}
+
+func slKeepRoot(nodes *port.Cells, attrs *port.Cells, text *port.Cells, style *port.Cells, index *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, props *port.Cells, cascaded int32, memo *port.Cells, scope int32, r int32, table *port.Cells, kept *port.Cells) int32 {
+	memoV := memo.V
+	// Root `r` kept, once, when it is in `scope`: its references join
+	// the table, as each root `sl-styled` kept added them.
+	if slMemoRoot(memo, r, 1) != scope {
+		return 0
+	}
+	if slMemoRoot(memo, r, 7) == memoV[1] {
+		return 0
+	}
+	slMemoPut(memo, r, 7, memoV[1])
+	port.CellsPush(kept, r)
+	var root int32 = slMemoRoot(memo, r, 0)
+	slRefsTree(nodes, attrs, text, root, table)
+	if cascaded > 0 {
+		slRefsValues(nodes, style, index, cnames, ctext, cdt, cdx, cdb, props, root, table)
+	}
+	return 1
+}
+
+func slKeep(nodes *port.Cells, attrs *port.Cells, text *port.Cells, style *port.Cells, index *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, props *port.Cells, cascaded int32, memo *port.Cells, scope int32, table *port.Cells, kept *port.Cells) int32 {
+	memoV := memo.V
+	// Every root of `scope` an id of which the table's references name,
+	// and theirs in turn, until none is added: the slots set since the
+	// last look, each looked up in the slot heads; every id-holding root
+	// once the escape flag (cell 65536) names them all; and the roots
+	// whose ids every reference names, first.
+	var cursor int32 = 65537
+	var all int32 = 0
+	var i int32 = slMemoSkip(memo, memoV[4])
+	for memoV[i] >= 0 {
+		slKeepRoot(nodes, attrs, text, style, index, cnames, ctext, cdt, cdx, cdb, props, cascaded, memo, scope, memoV[i], table, kept)
+		i += 1
+	}
+	for cursor < port.CellsLen(table) {
+		if (all == 0) && (port.CellsAt(table, 65536) == 1) {
+			var j int32 = memoV[4]
+			all = 1
+			for memoV[j] >= 0 {
+				slKeepRoot(nodes, attrs, text, style, index, cnames, ctext, cdt, cdx, cdb, props, cascaded, memo, scope, memoV[j], table, kept)
+				j += 1
 			}
-			at = next
+		}
+		if cursor < port.CellsLen(table) {
+			var e int32 = memoV[memoV[3]+port.CellsAt(table, cursor)]
+			cursor += 1
+			for e >= 0 {
+				slKeepRoot(nodes, attrs, text, style, index, cnames, ctext, cdt, cdx, cdb, props, cascaded, memo, scope, memoV[e], table, kept)
+				e = memoV[e+1]
+			}
 		}
 	}
-	return named
+	if (all == 0) && (port.CellsAt(table, 65536) == 1) {
+		var j2 int32 = memoV[4]
+		for memoV[j2] >= 0 {
+			slKeepRoot(nodes, attrs, text, style, index, cnames, ctext, cdt, cdx, cdb, props, cascaded, memo, scope, memoV[j2], table, kept)
+			j2 += 1
+		}
+	}
+	return 0
 }
 
 func SlAttributeText(nodes *port.Cells, attrs *port.Cells, text *port.Cells, out *port.Bytes) int32 {
@@ -435,39 +608,49 @@ func slProfiled(ss *port.Cells, sv *port.Cells, target int32, p int32) int32 {
 	return svgstyle.SsProfileColour(port.BytesBlob(raw), p)
 }
 
-func SlStyled(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32, base []byte, style *port.Cells, index *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, out *port.Cells) int32 {
+func SlStyled(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32, base []byte, style *port.Cells, index *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, memo *port.Cells, out *port.Cells) int32 {
+	// `memo` is the document's roots (`sl-memo-build`), empty on the first
+	// copy of a resolve and kept by the caller for the rest (D1658).
 	port.CellsDrop(out, 0)
 	if SlRoot(nodes, root) == 0 {
 		return 0
 	}
+	// A root the memo does not know (the tree grew): built again.
+	if port.CellsLen(memo) > 0 {
+		if (root >= (port.CellsAt(memo, 3) - port.CellsAt(memo, 2))) || (port.CellsAt(memo, port.CellsAt(memo, 2)+root) < 0) {
+			port.CellsDrop(memo, 0)
+		}
+	}
+	if port.CellsLen(memo) == 0 {
+		slMemoBuild(nodes, attrs, text, memo)
+	}
+	port.CellsSet(memo, 1, port.CellsAt(memo, 1)+1)
 	var own *port.Cells = port.NewCells()
 	var oa *port.Cells = port.NewCells()
 	var ot *port.Cells = port.NewCells()
 	var selected *port.Cells = port.NewCells()
-	var el int32 = 0
-	var roots *port.Cells = port.NewCells()
-	var keep *port.Cells = port.NewCells()
-	var styled int32 = 0
-	var scope int32 = slScope(nodes, root)
+	var kept *port.Cells = port.NewCells()
+	var me int32 = port.CellsAt(memo, port.CellsAt(memo, 2)+root)
+	var scope int32 = slMemoRoot(memo, me, 1)
 	var r int32 = 0
 	var props *port.Cells = port.NewCells()
 	var cascaded int32 = port.CellsLen(style)
 	dom.NewNode(own, dom.NkDocument(), 0, 0)
 	port.CellsPush(selected, -1)
 	slProps(props)
-	for el < dom.NodeCount(nodes) {
-		if (SlRoot(nodes, el) == 1) && (slScope(nodes, el) == scope) {
-			port.CellsPush(roots, el)
-			if (styled == 0) && (slScan(nodes, attrs, text, el, port.NewCells()) == 2) {
-				styled = 1
+	// A tree with an SVG `<style>` copies every root of it; one root
+	// alone copies itself; else the roots its references reach.
+	if slMemoRoot(memo, me, 4) == 1 {
+		for r < port.CellsAt(memo, 0) {
+			if slMemoRoot(memo, r, 1) == scope {
+				port.CellsPush(kept, r)
 			}
+			r += 1
 		}
-		el += 1
-	}
-	port.CellsFill(keep, port.CellsLen(roots), 1)
-	if (styled == 0) && (port.CellsLen(roots) > 1) {
+	} else if slMemoRoot(memo, me, 3) == 1 {
+		port.CellsPush(kept, me)
+	} else {
 		var table *port.Cells = port.NewCells()
-		var grew int32 = 1
 		var up int32 = dom.NodeAt(nodes, root, dom.NfParent())
 		port.CellsFill(table, 65537, 0)
 		for up >= 0 {
@@ -476,43 +659,28 @@ func SlStyled(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32
 			}
 			up = dom.NodeAt(nodes, up, dom.NfParent())
 		}
-		slRefsTree(nodes, attrs, text, root, table)
-		if cascaded > 0 {
-			slRefsValues(nodes, style, index, cnames, ctext, cdt, cdx, cdb, props, root, table)
+		slKeepRoot(nodes, attrs, text, style, index, cnames, ctext, cdt, cdx, cdb, props, cascaded, memo, scope, me, table, kept)
+		slKeep(nodes, attrs, text, style, index, cnames, ctext, cdt, cdx, cdb, props, cascaded, memo, scope, table, kept)
+	}
+	// In document order, as the roots are numbered.
+	var a int32 = 1
+	for a < port.CellsLen(kept) {
+		var v int32 = port.CellsAt(kept, a)
+		var b int32 = a
+		for (b > 0) && (port.CellsAt(kept, b-1) > v) {
+			port.CellsSet(kept, b, port.CellsAt(kept, b-1))
+			b -= 1
 		}
-		for r < port.CellsLen(roots) {
-			if port.CellsAt(roots, r) != root {
-				port.CellsSet(keep, r, 0)
-			}
-			r += 1
-		}
-		for grew == 1 {
-			grew = 0
-			r = 0
-			for r < port.CellsLen(roots) {
-				if port.CellsAt(keep, r) == 0 {
-					if slScan(nodes, attrs, text, port.CellsAt(roots, r), table) == 1 {
-						port.CellsSet(keep, r, 1)
-						slRefsTree(nodes, attrs, text, port.CellsAt(roots, r), table)
-						if cascaded > 0 {
-							slRefsValues(nodes, style, index, cnames, ctext, cdt, cdx, cdb, props, port.CellsAt(roots, r), table)
-						}
-						grew = 1
-					}
-				}
-				r += 1
-			}
-		}
+		port.CellsSet(kept, b, v)
+		a += 1
 	}
 	r = 0
-	for r < port.CellsLen(roots) {
-		if port.CellsAt(keep, r) == 1 {
-			var copied int32 = slCopy(nodes, attrs, text, port.CellsAt(roots, r), root, 0, own, oa, ot, selected)
-			if copied < 0 {
-				return 0
-			}
-			dom.AppendChild(own, 0, copied)
+	for r < port.CellsLen(kept) {
+		var copied int32 = slCopy(nodes, attrs, text, slMemoRoot(memo, port.CellsAt(kept, r), 0), root, 0, own, oa, ot, selected)
+		if copied < 0 {
+			return 0
 		}
+		dom.AppendChild(own, 0, copied)
 		r += 1
 	}
 	if port.CellsAt(selected, 0) < 0 {
@@ -587,5 +755,5 @@ func SlStyled(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32
 }
 
 func SlInline(nodes *port.Cells, attrs *port.Cells, text *port.Cells, root int32, base []byte, out *port.Cells) int32 {
-	return SlStyled(nodes, attrs, text, root, base, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewBytes(), port.NewCells(), port.NewCells(), out)
+	return SlStyled(nodes, attrs, text, root, base, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewBytes(), port.NewCells(), port.NewCells(), port.NewCells(), out)
 }

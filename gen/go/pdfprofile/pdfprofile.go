@@ -646,33 +646,38 @@ func PmCatalogJob(out *port.Cells, metadata int32, meta *port.Cells, preferences
 	return 0
 }
 
+func pmIdPush(id *port.Cells, hash int64) int32 {
+	port.CellsPush(id, int32(hash/int64(16777216)))
+	port.CellsPush(id, int32((hash/int64(65536))%int64(256)))
+	port.CellsPush(id, int32((hash/int64(256))%int64(256)))
+	port.CellsPush(id, int32(hash%int64(256)))
+	return 0
+}
+
 func PmId(source *port.Cells, id *port.Cells) int32 {
 	sourceV := source.V
+	// D1657: the four hashes in one pass over the file, not four -- it
+	// is the whole held PDF, 3.8x a section of the PDF/A book's time at
+	// 3,200 sections while its pages named every image (ST26).
 	port.CellsDrop(id, 0)
-	var round int32 = 0
-	for round < 4 {
-		var hash int64 = int64(1)
-		var base int64 = int64(31)
-		var i int32 = 0
-		if round == 1 {
-			base = int64(257)
-		}
-		if round == 2 {
-			base = int64(65599)
-		}
-		if round == 3 {
-			base = int64(131071)
-		}
-		for i < int32(len(sourceV)) {
-			hash = ((hash * base) + int64(sourceV[i])) % int64(2147483647)
-			i += 1
-		}
-		port.CellsPush(id, int32(hash/int64(16777216)))
-		port.CellsPush(id, int32((hash/int64(65536))%int64(256)))
-		port.CellsPush(id, int32((hash/int64(256))%int64(256)))
-		port.CellsPush(id, int32(hash%int64(256)))
-		round += 1
+	var h0 int64 = int64(1)
+	var h1 int64 = int64(1)
+	var h2 int64 = int64(1)
+	var h3 int64 = int64(1)
+	var n int32 = int32(len(sourceV))
+	var i int32 = 0
+	for i < n {
+		var v int64 = int64(sourceV[i])
+		h0 = ((h0 * int64(31)) + v) % int64(2147483647)
+		h1 = ((h1 * int64(257)) + v) % int64(2147483647)
+		h2 = ((h2 * int64(65599)) + v) % int64(2147483647)
+		h3 = ((h3 * int64(131071)) + v) % int64(2147483647)
+		i += 1
 	}
+	pmIdPush(id, h0)
+	pmIdPush(id, h1)
+	pmIdPush(id, h2)
+	pmIdPush(id, h3)
 	return 0
 }
 

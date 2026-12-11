@@ -110,11 +110,21 @@
   (if (or (or (== c 59) (== c 44)) (or (or (== c 123) (== c 125)) (== c 33))) (return 1))
   (return 0))
 
+(defn ^I32 sl-mark [^:mut ^Cells table ^I32 slot]
+  (comment "Slot `slot` of the reference table set, and, the first time, its")
+  (comment "number pushed after the table's 65,537 cells (D1658): the slots a")
+  (comment "copy's references named, in the order they were named, which is")
+  (comment "what `sl-keep` looks ids up by instead of scanning every root.")
+  (if (== (cells-at table slot) 0)
+    (do (cells-set table slot 1)
+        (cells-push table slot)))
+  (return 0))
+
 (defn ^I32 sl-css-run [^I32 h ^I32 c ^:mut ^Cells table]
   (comment "A CSS run's next character: its hash so far, or -1 when it ends")
   (comment "the run (its hash recorded), or -2 for a backslash.")
   (if (== c 92) (do (cells-set table 65536 1) (return -2)))
-  (if (== (sl-css-stop c) 1) (do (cells-set table (rem h 65536) 1) (return -1)))
+  (if (== (sl-css-stop c) 1) (do (sl-mark table (rem h 65536)) (return -1)))
   (return (sl-step h c)))
 
 (defn ^I32 sl-refs-cells [^Cells src ^I32 from ^I32 n ^:mut ^Cells table]
@@ -128,7 +138,7 @@
                   (if (== (sl-white c) 1)
                     (set j n)
                     (do (set h (sl-step h c))
-                        (cells-set table (rem h 65536) 1)
+                        (sl-mark table (rem h 65536))
                         (set j (+ j 1))))))))
           (set i (+ i 1)))))
   (return 0))
@@ -142,7 +152,7 @@
               (while (< jb n)
                 (let [^I32 nb (sl-css-run hb (bytes-at src jb) table)]
                   (if (< nb 0) (set jb (+ n 1)) (do (set hb nb) (set jb (+ jb 1))))))
-              (if (== jb n) (cells-set table (rem hb 65536) 1))))
+              (if (== jb n) (sl-mark table (rem hb 65536)))))
           (set i (+ i 1)))))
   (return 0))
 
@@ -210,44 +220,199 @@
               (set at next))))))
   (return 0))
 
-(defn ^I32 sl-id-named [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^Cells table]
-  (comment "1 when `el`'s `id` could be named by a reference in `table`.")
+;; D1658 (B21 ST31): THE DOCUMENT'S SVG ROOTS, LOOKED AT ONCE. Each inline
+;; copy needed every root of its tree (`sl-root`, a walk of every node),
+;; whether any held an SVG `<style>` (a walk of every root's subtree), and the
+;; roots an id of which its references could name (another walk of every root
+;; still out, each time one came in): three document walks a copy, so a page
+;; of icons cost icons x document. `memo`, kept by the caller over one
+;; resolve, holds them, built on the first copy:
+;;
+;;   [R, the stamp, where the node map starts, where the slot heads start,
+;;    where the root lists start]
+;;   R roots of 8 cells, in node order: the element, its tree (`sl-scope`),
+;;    1 when its subtree holds an SVG `<style>`, how many roots its tree has,
+;;    1 when one of them holds a `<style>`, 1 when an SVG element of it has an
+;;    `id`, 1 when such an id is named by ANY reference (longer than 64
+;;    characters or not ASCII, as `sl-id-named` read it), the stamp it was
+;;    last kept under;
+;;   the node map: each node's root number, or -1;
+;;   65,536 slot heads, then the entries (root, next): each short ASCII `id`
+;;   under the hash slot a reference naming it sets;
+;;   the roots with an `id` (for a table whose escape flag names them all),
+;;   then those with an id any reference names.
+;;
+;; The subtree walk is `sl-scan`'s: preorder within the root, SVG elements
+;; only, an `id` attribute by its two-letter name.
+
+(defn ^I32 sl-memo-root [^Cells memo ^I32 r ^I32 f]
+  (return (cells-at memo (+ (+ 5 (* r 8)) f))))
+
+(defn ^I32 sl-memo-put [^:mut ^Cells memo ^I32 r ^I32 f ^I32 v]
+  (cells-set memo (+ (+ 5 (* r 8)) f) v)
+  (return 0))
+
+(defn ^I32 sl-memo-ids [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 r
+                        ^:mut ^Cells memo]
+  (comment "`el`'s `id` attributes into root `r`'s entries and flags.")
   (let [^:mut ^I32 a (node-at nodes el (nf-attrs))]
     (while (>= a 0)
       (do (if (== (attr-at attrs a (af-name-span)) 2)
             (let [^I32 np (attr-at attrs a (af-name))]
               (if (and (== (cells-at text np) 105) (== (cells-at text (+ np 1)) 100))
                 (let [^I32 vp (attr-at attrs a (af-value)) ^I32 vn (attr-at attrs a (af-value-span))
-                      ^:mut ^I32 h 17 ^:mut ^I32 k 0]
-                  (if (or (> vn 64) (== (cells-at table 65536) 1)) (return 1))
-                  (while (< k vn)
+                      ^:mut ^I32 h 17 ^:mut ^I32 k 0 ^:mut ^I32 wide 0]
+                  (sl-memo-put memo r 5 1)
+                  (if (> vn 64) (set wide 1))
+                  (while (and (== wide 0) (< k vn))
                     (let [^I32 c (cells-at text (+ vp k))]
-                      (if (>= c 128) (return 1))
-                      (set h (sl-step h c))
+                      (if (>= c 128)
+                        (set wide 1)
+                        (set h (sl-step h c)))
                       (set k (+ k 1))))
-                  (if (and (> vn 0) (== (cells-at table (rem h 65536)) 1)) (return 1))))))
+                  (if (== wide 1)
+                    (sl-memo-put memo r 6 1)
+                    (if (> vn 0)
+                      (let [^I32 slot (+ (cells-at memo 3) (rem h 65536))]
+                        (cells-push memo r)
+                        (cells-push memo (cells-at memo slot))
+                        (cells-set memo slot (- (cells-len memo) 2)))))))))
           (set a (attr-at attrs a (af-next))))))
   (return 0))
 
-(defn ^I32 sl-scan [^Cells nodes ^Cells attrs ^Cells text ^I32 root ^Cells table]
-  (comment "Over `root`'s subtree: 2 when it holds an SVG `<style>`, else 1")
-  (comment "when an id in it could be named (`table` not empty), else 0.")
-  (let [^:mut ^I32 at root ^:mut ^I32 named 0]
-    (while (>= at 0)
-      (do (if (and (== (node-at nodes at (nf-kind)) (nk-element)) (== (node-at nodes at (nf-ns)) 2))
-            (do (if (== (sd-is text (node-at nodes at (nf-start)) (node-at nodes at (nf-span)) (sn-style)) 1)
-                  (return 2))
-                (if (and (== named 0) (> (cells-len table) 0))
-                  (set named (sl-id-named nodes attrs text at table)))))
-          (comment "Preorder: down, else along, else up and along, within `root`.")
-          (if (>= (node-at nodes at (nf-first)) 0)
-            (set at (node-at nodes at (nf-first)))
-            (let [^:mut ^I32 up at ^:mut ^I32 next -1]
-              (while (and (< next 0) (and (>= up 0) (!= up root)))
-                (do (set next (node-at nodes up (nf-next)))
-                    (if (< next 0) (set up (node-at nodes up (nf-parent))))))
-              (set at next)))))
-    (return named)))
+(defn ^I32 sl-memo-build [^Cells nodes ^Cells attrs ^Cells text ^:mut ^Cells memo]
+  (let [^I32 n (node-count nodes)
+        ^Cells roots (new-cells)
+        ^Cells count (new-cells)
+        ^Cells styled (new-cells)
+        ^:mut ^I32 el 0]
+    (while (< el n)
+      (do (if (== (sl-root nodes el) 1) (cells-push roots el))
+          (set el (+ el 1))))
+    (let [^I32 rn (cells-len roots) ^:mut ^I32 r 0]
+      (cells-push memo rn)
+      (cells-push memo 0)
+      (cells-push memo 0)
+      (cells-push memo 0)
+      (cells-push memo 0)
+      (while (< r rn)
+        (let [^I32 root (cells-at roots r) ^:mut ^I32 f 0]
+          (cells-push memo root)
+          (cells-push memo (sl-scope nodes root))
+          (while (< f 6) (do (cells-push memo 0) (set f (+ f 1))))
+          (set r (+ r 1))))
+      (cells-set memo 2 (cells-len memo))
+      (cells-fill memo n -1)
+      (set r 0)
+      (while (< r rn)
+        (do (cells-set memo (+ (cells-at memo 2) (cells-at roots r)) r)
+            (set r (+ r 1))))
+      (cells-set memo 3 (cells-len memo))
+      (cells-fill memo 65536 -1)
+      (set r 0)
+      (while (< r rn)
+        (let [^I32 root (cells-at roots r) ^:mut ^I32 at root]
+          (while (>= at 0)
+            (do (if (and (== (node-at nodes at (nf-kind)) (nk-element)) (== (node-at nodes at (nf-ns)) 2))
+                  (do (if (== (sd-is text (node-at nodes at (nf-start)) (node-at nodes at (nf-span)) (sn-style)) 1)
+                        (sl-memo-put memo r 2 1))
+                      (sl-memo-ids nodes attrs text at r memo)))
+                (comment "Preorder: down, else along, else up and along, within `root`.")
+                (if (>= (node-at nodes at (nf-first)) 0)
+                  (set at (node-at nodes at (nf-first)))
+                  (let [^:mut ^I32 up at ^:mut ^I32 next -1]
+                    (while (and (< next 0) (and (>= up 0) (!= up root)))
+                      (do (set next (node-at nodes up (nf-next)))
+                          (if (< next 0) (set up (node-at nodes up (nf-parent))))))
+                    (set at next)))))
+          (set r (+ r 1))))
+      (comment "Each tree's root count and whether one holds a `<style>`,")
+      (comment "through a node-indexed scratch pair.")
+      (cells-fill count n 0)
+      (cells-fill styled n 0)
+      (set r 0)
+      (while (< r rn)
+        (let [^I32 sc (sl-memo-root memo r 1)]
+          (cells-set count sc (+ (cells-at count sc) 1))
+          (if (== (sl-memo-root memo r 2) 1) (cells-set styled sc 1))
+          (set r (+ r 1))))
+      (set r 0)
+      (while (< r rn)
+        (let [^I32 sc2 (sl-memo-root memo r 1)]
+          (sl-memo-put memo r 3 (cells-at count sc2))
+          (sl-memo-put memo r 4 (cells-at styled sc2))
+          (set r (+ r 1))))
+      (cells-set memo 4 (cells-len memo))
+      (set r 0)
+      (while (< r rn)
+        (do (if (== (sl-memo-root memo r 5) 1) (cells-push memo r))
+            (set r (+ r 1))))
+      (cells-push memo -1)
+      (set r 0)
+      (while (< r rn)
+        (do (if (== (sl-memo-root memo r 6) 1) (cells-push memo r))
+            (set r (+ r 1))))
+      (cells-push memo -1)))
+  (return 0))
+
+(defn ^I32 sl-memo-skip [^Cells memo ^I32 at]
+  (comment "Past the -1 ending the root list at `at`.")
+  (let [^:mut ^I32 i at]
+    (while (>= (cells-at memo i) 0) (set i (+ i 1)))
+    (return (+ i 1))))
+
+(defn ^I32 sl-keep-root [^Cells nodes ^Cells attrs ^Cells text ^Cells style ^Cells index ^Cells cnames
+                         ^Cells ctext ^Bytes cdt ^Cells cdx ^Cells cdb ^Cells props ^I32 cascaded
+                         ^:mut ^Cells memo ^I32 scope ^I32 r ^:mut ^Cells table ^:mut ^Cells kept]
+  (comment "Root `r` kept, once, when it is in `scope`: its references join")
+  (comment "the table, as each root `sl-styled` kept added them.")
+  (if (!= (sl-memo-root memo r 1) scope) (return 0))
+  (if (== (sl-memo-root memo r 7) (cells-at memo 1)) (return 0))
+  (sl-memo-put memo r 7 (cells-at memo 1))
+  (cells-push kept r)
+  (let [^I32 root (sl-memo-root memo r 0)]
+    (sl-refs-tree nodes attrs text root table)
+    (if (> cascaded 0)
+      (sl-refs-values nodes style index cnames ctext cdt cdx cdb props root table)))
+  (return 1))
+
+(defn ^I32 sl-keep [^Cells nodes ^Cells attrs ^Cells text ^Cells style ^Cells index ^Cells cnames
+                    ^Cells ctext ^Bytes cdt ^Cells cdx ^Cells cdb ^Cells props ^I32 cascaded
+                    ^:mut ^Cells memo ^I32 scope ^:mut ^Cells table ^:mut ^Cells kept]
+  (comment "Every root of `scope` an id of which the table's references name,")
+  (comment "and theirs in turn, until none is added: the slots set since the")
+  (comment "last look, each looked up in the slot heads; every id-holding root")
+  (comment "once the escape flag (cell 65536) names them all; and the roots")
+  (comment "whose ids every reference names, first.")
+  (let [^:mut ^I32 cursor 65537
+        ^:mut ^I32 all 0
+        ^:mut ^I32 i (sl-memo-skip memo (cells-at memo 4))]
+    (while (>= (cells-at memo i) 0)
+      (do (sl-keep-root nodes attrs text style index cnames ctext cdt cdx cdb props cascaded
+                        memo scope (cells-at memo i) table kept)
+          (set i (+ i 1))))
+    (while (< cursor (cells-len table))
+      (do (if (and (== all 0) (== (cells-at table 65536) 1))
+            (let [^:mut ^I32 j (cells-at memo 4)]
+              (set all 1)
+              (while (>= (cells-at memo j) 0)
+                (do (sl-keep-root nodes attrs text style index cnames ctext cdt cdx cdb props cascaded
+                                  memo scope (cells-at memo j) table kept)
+                    (set j (+ j 1))))))
+          (if (< cursor (cells-len table))
+            (let [^:mut ^I32 e (cells-at memo (+ (cells-at memo 3) (cells-at table cursor)))]
+              (set cursor (+ cursor 1))
+              (while (>= e 0)
+                (do (sl-keep-root nodes attrs text style index cnames ctext cdt cdx cdb props cascaded
+                                  memo scope (cells-at memo e) table kept)
+                    (set e (cells-at memo (+ e 1)))))))))
+    (if (and (== all 0) (== (cells-at table 65536) 1))
+      (let [^:mut ^I32 j2 (cells-at memo 4)]
+        (while (>= (cells-at memo j2) 0)
+          (do (sl-keep-root nodes attrs text style index cnames ctext cdt cdx cdb props cascaded
+                            memo scope (cells-at memo j2) table kept)
+              (set j2 (+ j2 1)))))))
+  (return 0))
 
 (defn ^:pub ^I32 sl-attribute-text [^Cells nodes ^Cells attrs ^Cells text ^:mut ^Bytes out]
   (comment "D1432: every SVG element's attribute values, a space between, for")
@@ -274,48 +439,56 @@
       (while (< i (cells-at ss (+ at 1))) (do (bytes-push raw (cells-at sv (+ (cells-at ss at) i))) (set i (+ i 1))))
       (return (ss-profile-colour (bytes-blob raw) p)))))
 (defn ^:pub ^I32 sl-styled [^Cells nodes ^Cells attrs ^Cells text ^I32 root ^Blob base
-                             ^Cells style ^Cells index ^Cells cnames ^Cells ctext ^Bytes cdt ^Cells cdx ^Cells cdb ^:mut ^Cells out]
+                             ^Cells style ^Cells index ^Cells cnames ^Cells ctext ^Bytes cdt ^Cells cdx ^Cells cdb
+                             ^:mut ^Cells memo ^:mut ^Cells out]
+  (comment "`memo` is the document's roots (`sl-memo-build`), empty on the first")
+  (comment "copy of a resolve and kept by the caller for the rest (D1658).")
   (cells-drop out 0)
   (if (== (sl-root nodes root) 0) (return 0))
-  (let [^Cells own (new-cells) ^Cells oa (new-cells) ^Cells ot (new-cells) ^Cells selected (new-cells) ^:mut ^I32 el 0
-        ^Cells roots (new-cells) ^Cells keep (new-cells) ^:mut ^I32 styled 0 ^I32 scope (sl-scope nodes root) ^:mut ^I32 r 0
+  (comment "A root the memo does not know (the tree grew): built again.")
+  (if (> (cells-len memo) 0)
+    (if (or (>= root (- (cells-at memo 3) (cells-at memo 2)))
+            (< (cells-at memo (+ (cells-at memo 2) root)) 0))
+      (cells-drop memo 0)))
+  (if (== (cells-len memo) 0) (sl-memo-build nodes attrs text memo))
+  (cells-set memo 1 (+ (cells-at memo 1) 1))
+  (let [^Cells own (new-cells) ^Cells oa (new-cells) ^Cells ot (new-cells) ^Cells selected (new-cells)
+        ^Cells kept (new-cells) ^I32 me (cells-at memo (+ (cells-at memo 2) root))
+        ^I32 scope (sl-memo-root memo me 1) ^:mut ^I32 r 0
         ^Cells props (new-cells) ^I32 cascaded (cells-len style)]
     (new-node own (nk-document) 0 0) (cells-push selected -1)
     (sl-props props)
-    (while (< el (node-count nodes))
-      (do (if (and (== (sl-root nodes el) 1) (== (sl-scope nodes el) scope))
-            (do (cells-push roots el)
-                (if (and (== styled 0) (== (sl-scan nodes attrs text el (new-cells)) 2)) (set styled 1))))
-          (set el (+ el 1))))
-    (cells-fill keep (cells-len roots) 1)
-    (if (and (== styled 0) (> (cells-len roots) 1))
-      (let [^Cells table (new-cells) ^:mut ^I32 grew 1 ^:mut ^I32 up (node-at nodes root (nf-parent))]
-        (cells-fill table 65537 0)
-        (while (>= up 0)
-          (do (if (== (node-at nodes up (nf-kind)) (nk-element)) (sl-refs-attrs nodes attrs text up table))
-              (set up (node-at nodes up (nf-parent)))))
-        (sl-refs-tree nodes attrs text root table)
-        (if (> cascaded 0) (sl-refs-values nodes style index cnames ctext cdt cdx cdb props root table))
-        (while (< r (cells-len roots))
-          (do (if (!= (cells-at roots r) root) (cells-set keep r 0)) (set r (+ r 1))))
-        (while (== grew 1)
-          (do (set grew 0)
-              (set r 0)
-              (while (< r (cells-len roots))
-                (do (if (== (cells-at keep r) 0)
-                      (if (== (sl-scan nodes attrs text (cells-at roots r) table) 1)
-                        (do (cells-set keep r 1)
-                            (sl-refs-tree nodes attrs text (cells-at roots r) table)
-                            (if (> cascaded 0)
-                              (sl-refs-values nodes style index cnames ctext cdt cdx cdb props (cells-at roots r) table))
-                            (set grew 1))))
-                    (set r (+ r 1))))))))
+    (comment "A tree with an SVG `<style>` copies every root of it; one root")
+    (comment "alone copies itself; else the roots its references reach.")
+    (if (== (sl-memo-root memo me 4) 1)
+      (while (< r (cells-at memo 0))
+        (do (if (== (sl-memo-root memo r 1) scope) (cells-push kept r))
+            (set r (+ r 1))))
+      (if (== (sl-memo-root memo me 3) 1)
+        (cells-push kept me)
+        (let [^Cells table (new-cells) ^:mut ^I32 up (node-at nodes root (nf-parent))]
+          (cells-fill table 65537 0)
+          (while (>= up 0)
+            (do (if (== (node-at nodes up (nf-kind)) (nk-element)) (sl-refs-attrs nodes attrs text up table))
+                (set up (node-at nodes up (nf-parent)))))
+          (sl-keep-root nodes attrs text style index cnames ctext cdt cdx cdb props cascaded
+                        memo scope me table kept)
+          (sl-keep nodes attrs text style index cnames ctext cdt cdx cdb props cascaded
+                   memo scope table kept))))
+    (comment "In document order, as the roots are numbered.")
+    (let [^:mut ^I32 a 1]
+      (while (< a (cells-len kept))
+        (let [^I32 v (cells-at kept a) ^:mut ^I32 b a]
+          (while (and (> b 0) (> (cells-at kept (- b 1)) v))
+            (do (cells-set kept b (cells-at kept (- b 1)))
+                (set b (- b 1))))
+          (cells-set kept b v)
+          (set a (+ a 1)))))
     (set r 0)
-    (while (< r (cells-len roots))
-      (do (if (== (cells-at keep r) 1)
-            (let [^I32 copied (sl-copy nodes attrs text (cells-at roots r) root 0 own oa ot selected)]
-              (if (< copied 0) (return 0)) (append-child own 0 copied)))
-          (set r (+ r 1))))
+    (while (< r (cells-len kept))
+      (let [^I32 copied (sl-copy nodes attrs text (sl-memo-root memo (cells-at kept r) 0) root 0 own oa ot selected)]
+        (if (< copied 0) (return 0)) (append-child own 0 copied)
+        (set r (+ r 1))))
     (if (< (cells-at selected 0) 0) (return 0))
     (if (== (sa-pack own oa ot (cells-at selected 0) out) 0) (return 0))
     (if (> (cells-len style) 0)
@@ -359,4 +532,4 @@
     (return (sa-context-set out 1 base (new-cells) (new-cells) (new-cells)))))
 
 (defn ^:pub ^I32 sl-inline [^Cells nodes ^Cells attrs ^Cells text ^I32 root ^Blob base ^:mut ^Cells out]
-  (return (sl-styled nodes attrs text root base (new-cells) (new-cells) (new-cells) (new-cells) (new-bytes) (new-cells) (new-cells) out)))
+  (return (sl-styled nodes attrs text root base (new-cells) (new-cells) (new-cells) (new-cells) (new-bytes) (new-cells) (new-cells) (new-cells) out)))

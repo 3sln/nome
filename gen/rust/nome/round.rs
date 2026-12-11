@@ -3660,6 +3660,20 @@ pub(crate) fn rd_flex_kid(boxes: &mut crate::port::Cells, kids: &mut crate::port
     }
     return -1;
 }
+pub(crate) fn rd_flow_kids(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, b: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // Container `b`'s in-flow children in order, `rd-flex-kid`'s numbering,
+    // for a loop over all of them: one walk, not one a child (D1656).
+    let count: i32 = bx_at(boxes, b, bf_count());
+    let mut k: i32 = 0;
+    while k < count {
+        let kid: i32 = bx_kid(boxes, kids, b, k);
+        if af_at(facts, kid, af_flow()) == 1 {
+            crate::port::cells_push(out, kid);
+        }
+        k += 1;
+    }
+    return crate::port::cells_len(out);
+}
 pub(crate) fn rd_flex_lines(mut model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, items: &mut crate::port::Cells, mut target: &mut crate::port::Cells, mut frozen: &mut crate::port::Cells, mut viol: &mut crate::port::Cells, mut fitems: &mut crate::port::Cells, mut flines: &mut crate::port::Cells, mut lineitems: &mut crate::port::Cells, b: i32, width: i32) -> i32 {
     // Container `b`'s items, `nome.flexline`'s seven-cell rows in
     // `items`, collected into lines and resolved one line at a time
@@ -4692,10 +4706,12 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
             }
             if got > 0 {
                 let cols: i32 = gp_columns(gpitems, gpout, explicit);
+                let gflow: &mut crate::port::Cells = &mut crate::port::Cells::new();
                 let mut vis: i32 = cols;
                 let mut free: i32 = 0;
                 let mut line: i32 = crate::port::cells_at(widths, b);
                 let mut i: i32 = 0;
+                rd_flow_kids(boxes, kids, facts, b, gflow);
                 // AN IMPLICIT COLUMN IS `grid-auto-columns` (D975), the
                 // host's under `-2000000 - b`, or `auto` with none --
                 // the pattern cycled from its first track (D1320).
@@ -4718,7 +4734,7 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                 gt_resolve(tracks, line, gt_definite(), rtracks);
                 crate::port::cells_drop(gitems, 0);
                 while i < got {
-                    let kid: i32 = rd_flex_kid(boxes, kids, facts, b, i);
+                    let kid: i32 = crate::port::cells_at(gflow, i);
                     let mut edge: i32 = (bm_at(model, kid, bm_edges_inline_start()) + bm_at(model, kid, bm_edges_inline_end())) + (bl_margin(bm_at(model, kid, bm_margin_inline_start())) + bl_margin(bm_at(model, kid, bm_margin_inline_end())));
                     let mut lo: i32 = bl_in_at(intr, kid, bl_in_min());
                     let mut hi: i32 = bl_in_at(intr, kid, bl_in_max());
@@ -4782,7 +4798,7 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                 free = line - tsum;
                 i = 0;
                 while i < got {
-                    let kid: i32 = rd_flex_kid(boxes, kids, facts, b, i);
+                    let kid: i32 = crate::port::cells_at(gflow, i);
                     let col: i32 = gp_placed_col(gpout, i) - 1;
                     let span: i32 = gp_col_span(gpitems, i);
                     let mut vcol: i32 = col;
@@ -4990,6 +5006,7 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                         crate::port::cells_push(model, crate::port::cells_at(sizes, fc));
                         fc += 1;
                     }
+                    bl_gx_build(model, boxes, kids, facts, b);
                 }
                 // AND ITS ITEMS ARE PLACED (D1053): `bl-grid` reads
                 // their cells as an area from now on.

@@ -191,9 +191,10 @@ func RsDiscoverAsset(info *port.Cells, raw []byte, base []byte, rows *port.Cells
 	return 0
 }
 
-func RsInlineAsset(nodes *port.Cells, attrs *port.Cells, text *port.Cells, rows *port.Cells, i int32, base []byte, style *port.Cells, index *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, info *port.Cells, kind *port.Bytes) int32 {
+func RsInlineAsset(nodes *port.Cells, attrs *port.Cells, text *port.Cells, rows *port.Cells, i int32, base []byte, style *port.Cells, index *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, memo *port.Cells, info *port.Cells, kind *port.Bytes) int32 {
 	rowsV := rows.V
-	if svginline.SlStyled(nodes, attrs, text, rowsV[i*7], base, style, index, cnames, ctext, cdt, cdx, cdb, info) == 1 {
+	// `memo`: one per resolve, empty at its start (`sl-styled`, D1658).
+	if svginline.SlStyled(nodes, attrs, text, rowsV[i*7], base, style, index, cnames, ctext, cdt, cdx, cdb, memo, info) == 1 {
 		port.BytesPush(kind, 115)
 		port.BytesPush(kind, 118)
 		port.BytesPush(kind, 103)

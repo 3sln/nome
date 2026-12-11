@@ -8836,6 +8836,171 @@
           (set r (+ r 1))))
     (return 0)))
 
+;; D1656 (B21 ST28): A GRID'S ITEM INDEX. Every page of a long grid asked its
+;; questions of every item -- which rows a band reaches (`bl-grid-reach`),
+;; whether an item spans into a row (`bl-grid-carries`), what the items after
+;; one reach (`bl-grid-rest`), which items start in a row (`bl-grid-split`),
+;; and where the page's first item is -- each a walk of the children, so a
+;; grid of n items over n/k pages was n^2/k. `rd-grid-widths` places the items
+;; and then writes this after the grid's row table, from the same cells
+;; `bl-grid-cell` reads:
+;;
+;;   [tag, n children, R rows the items reach]
+;;   n: the furthest row line an in-flow child at or before each reaches (-1)
+;;   n: the first row an in-flow child at or after each starts in (2^31-1)
+;;   n: the furthest row line an in-flow child at or after each reaches (0)
+;;   R: the furthest row line an item starting in or above each row reaches
+;;   R+1, then one a child: the in-flow children by the row they start in,
+;;   in child order within a row.
+;;
+;; Each answer is the walk's own: a max, a min or the children of one row in
+;; the order the walk met them. A grid with no table (not yet placed, a row
+;; subgrid) or a table from before its children changed (another count) has
+;; no index, and walks.
+
+(defn ^:pub ^I32 bl-gx-tag [] (return -1656))
+
+(defn ^:pub ^I32 bl-gx [^Cells boxes ^Cells model ^I32 box]
+  (comment "Where `box`'s item index starts, or -1.")
+  (let [^I32 gtab (bm-at model box (bm-grid-rowtab))]
+    (if (< gtab 0) (return -1))
+    (if (>= gtab (cells-len model)) (return -1))
+    (let [^I32 nr (cells-at model gtab)
+          ^I32 at (+ (+ gtab 5) (* nr 5))]
+      (if (< nr 0) (return -1))
+      (if (>= (+ at 2) (cells-len model)) (return -1))
+      (if (!= (cells-at model at) (bl-gx-tag)) (return -1))
+      (if (!= (cells-at model (+ at 1)) (bx-at boxes box (bf-count))) (return -1))
+      (return at))))
+
+(defn ^:pub ^I32 bl-gx-build [^:mut ^Cells model ^Cells boxes ^Cells kids ^Cells facts ^I32 b]
+  (comment "Grid `b`'s item index, pushed right after its row table by")
+  (comment "`rd-grid-widths` (kin/round.kin) from the cells it just placed.")
+  (comment "None for an item above the first row, or no item.")
+  (let [^I32 n (bx-at boxes b (bf-count))
+        ^:mut ^I32 rows 0
+        ^:mut ^I32 k 0]
+    (while (< k n)
+      (do (let [^I32 kid (bx-kid boxes kids b k)]
+            (if (== (af-at facts kid (af-flow)) 1)
+              (let [^I32 r (bm-at model kid (bm-grid-row))
+                    ^I32 e (+ r (bm-at model kid (bm-grid-rows)))]
+                (if (< r 0) (return 0))
+                (if (<= e r) (return 0))
+                (if (> e rows) (set rows e)))))
+          (set k (+ k 1))))
+    (if (== rows 0) (return 0))
+    (cells-push model (bl-gx-tag))
+    (cells-push model n)
+    (cells-push model rows)
+    (let [^I32 pbase (cells-len model)
+          ^I32 sbase (+ pbase n)
+          ^I32 xbase (+ sbase n)
+          ^I32 rbase (+ xbase n)
+          ^I32 obase (+ rbase rows)
+          ^I32 ibase (+ obase (+ rows 1))
+          ^Cells cursor (new-cells)
+          ^:mut ^I32 run -1
+          ^:mut ^I32 first 2147483647
+          ^:mut ^I32 far 0
+          ^:mut ^I32 j 0]
+      (set k 0)
+      (while (< k n)
+        (do (let [^I32 kid2 (bx-kid boxes kids b k)]
+              (if (== (af-at facts kid2 (af-flow)) 1)
+                (let [^I32 e2 (+ (bm-at model kid2 (bm-grid-row)) (bm-at model kid2 (bm-grid-rows)))]
+                  (if (> e2 run) (set run e2)))))
+            (cells-push model run)
+            (set k (+ k 1))))
+      (cells-fill model (+ (* 2 n) (+ (* 2 rows) 1)) 0)
+      (set k (- n 1))
+      (while (>= k 0)
+        (do (let [^I32 kid3 (bx-kid boxes kids b k)]
+              (if (== (af-at facts kid3 (af-flow)) 1)
+                (let [^I32 r3 (bm-at model kid3 (bm-grid-row))
+                      ^I32 e3 (+ r3 (bm-at model kid3 (bm-grid-rows)))]
+                  (if (< r3 first) (set first r3))
+                  (if (> e3 far) (set far e3))
+                  (if (> e3 (cells-at model (+ rbase r3))) (cells-set model (+ rbase r3) e3))
+                  (let [^I32 c3 (cells-at model (+ (+ obase r3) 1))]
+                    (cells-set model (+ (+ obase r3) 1) (+ c3 1))))))
+            (cells-set model (+ sbase k) first)
+            (cells-set model (+ xbase k) far)
+            (set k (- k 1))))
+      (comment "The row maxima carried down; the row counts summed into starts.")
+      (while (< j rows)
+        (let [^I32 here (cells-at model (+ rbase j))
+              ^I32 start (cells-at model (+ obase j))
+              ^I32 many (cells-at model (+ (+ obase j) 1))]
+          (if (> j 0)
+            (let [^I32 above (cells-at model (+ rbase (- j 1)))]
+              (if (< here above)
+                (cells-set model (+ rbase j) above))))
+          (cells-set model (+ (+ obase j) 1) (+ many start))
+          (cells-push cursor start)
+          (set j (+ j 1))))
+      (let [^I32 items (cells-at model (+ obase rows))]
+        (cells-fill model items 0))
+      (set k 0)
+      (while (< k n)
+        (do (let [^I32 kid4 (bx-kid boxes kids b k)]
+              (if (== (af-at facts kid4 (af-flow)) 1)
+                (let [^I32 r4 (bm-at model kid4 (bm-grid-row))
+                      ^I32 slot (cells-at cursor r4)]
+                  (cells-set model (+ ibase slot) k)
+                  (cells-set cursor r4 (+ slot 1)))))
+            (set k (+ k 1)))))
+    (return 1)))
+
+(defn ^I32 bl-gx-rows [^Cells model ^I32 gx] (return (cells-at model (+ gx 2))))
+
+(defn ^I32 bl-gx-part [^Cells model ^I32 gx ^I32 part]
+  (comment "Where part 0-5 of the index starts (see above).")
+  (let [^I32 n (cells-at model (+ gx 1)) ^I32 rows (cells-at model (+ gx 2))]
+    (if (<= part 2) (return (+ (+ gx 3) (* part n))))
+    (if (== part 3) (return (+ (+ gx 3) (* 3 n))))
+    (if (== part 4) (return (+ (+ (+ gx 3) (* 3 n)) rows)))
+    (return (+ (+ (+ (+ gx 3) (* 3 n)) rows) (+ rows 1)))))
+
+(defn ^:pub ^I32 bl-gx-cell [^Cells model ^I32 gx ^I32 part ^I32 i]
+  (comment "Cell `i` of part `part` (bound first: Rust refuses `model` twice).")
+  (let [^I32 at (+ (bl-gx-part model gx part) i)]
+    (return (cells-at model at))))
+
+(defn ^I32 bl-gx-reach-of [^Cells model ^I32 gx ^I32 row]
+  (comment "The furthest row line an item starting in or above `row` reaches.")
+  (let [^I32 rows (bl-gx-rows model gx)]
+    (if (< row 0) (return 0))
+    (if (>= row rows) (return (bl-gx-cell model gx 3 (- rows 1))))
+    (return (bl-gx-cell model gx 3 row))))
+
+(defn ^:pub ^I32 bl-gx-first [^Cells model ^I32 gx ^I32 r0]
+  (comment "The first child whose in-flow prefix reaches past row line `r0`")
+  (comment "(the prefix maxima ascend): every in-flow child before it ends")
+  (comment "at or above `r0`.")
+  (let [^I32 base (bl-gx-part model gx 0)
+        ^:mut ^I32 lo 0
+        ^:mut ^I32 hi (cells-at model (+ gx 1))]
+    (while (< lo hi)
+      (let [^I32 mid (quot (+ lo hi) 2)]
+        (if (> (cells-at model (+ base mid)) r0)
+          (set hi mid)
+          (set lo (+ mid 1)))))
+    (return lo)))
+
+(defn ^:pub ^I32 bl-gx-starting [^Cells model ^I32 gx ^I32 row]
+  (comment "The first child after which every in-flow child starts in `row`")
+  (comment "or below (the suffix minima ascend).")
+  (let [^I32 base (bl-gx-part model gx 1)
+        ^:mut ^I32 lo 0
+        ^:mut ^I32 hi (cells-at model (+ gx 1))]
+    (while (< lo hi)
+      (let [^I32 mid (quot (+ lo hi) 2)]
+        (if (>= (cells-at model (+ base mid)) row)
+          (set hi mid)
+          (set lo (+ mid 1)))))
+    (return lo)))
+
 ;; D1350 (B2): a BAND of spanned grid rows no page holds, split as one row is.
 (defn ^I32 bl-grid-start-in [^Cells model ^I32 box ^I32 kid ^I32 from ^I32 carried]
   (comment "The row an item is placed in -- its own, or `from` for an item a")
@@ -8848,8 +9013,8 @@
           (return from))))
     (return r)))
 
-(defn ^I32 bl-grid-reach [^Cells boxes ^Cells kids ^Cells facts ^Cells model
-                          ^I32 box ^I32 start ^I32 end0]
+(defn ^:pub ^I32 bl-grid-reach-walk [^Cells boxes ^Cells kids ^Cells facts ^Cells model
+                                    ^I32 box ^I32 start ^I32 end0]
   (comment "The band of rows from `start` that reaches at least `end0`: every")
   (comment "row an item starting in it -- or, `start` below the item's own")
   (comment "row, carried into it -- spans, joined until none reaches further.")
@@ -8872,8 +9037,28 @@
                   (set k (+ k 1)))))))
     (return end)))
 
-(defn ^I32 bl-grid-carries [^Cells boxes ^Cells kids ^Cells facts ^Cells model
-                            ^I32 box ^I32 from]
+(defn ^:pub ^I32 bl-grid-reach [^Cells boxes ^Cells kids ^Cells facts ^Cells model
+                          ^I32 box ^I32 start ^I32 end0]
+  (comment "`bl-grid-reach-walk`'s answer, from the item index where there is one.")
+  (let [^:mut ^I32 end end0
+        ^:mut ^I32 changed 1
+        ^I32 gx (bl-gx boxes model box)]
+    (comment "D1656: indexed, the rows above `end` reach as far as their")
+    (comment "furthest item; one that ends at or above `start` reaches no")
+    (comment "further than `end` already does.")
+    (if (>= gx 0)
+      (do (while (== changed 1)
+            (let [^I32 far (bl-gx-reach-of model gx (- end 1))]
+              (set changed 0)
+              (if (> end 0)
+                (if (> far end)
+                  (do (set end far)
+                      (set changed 1))))))
+          (return end)))
+    (return (bl-grid-reach-walk boxes kids facts model box start end0))))
+
+(defn ^:pub ^I32 bl-grid-carries-walk [^Cells boxes ^Cells kids ^Cells facts ^Cells model
+                                      ^I32 box ^I32 from]
   (comment "Whether an item starts above row `from` and spans into it.")
   (let [^I32 n (bx-at boxes box (bf-count))
         ^:mut ^I32 k 0]
@@ -8885,6 +9070,17 @@
                 (return 1))))
           (set k (+ k 1))))
     (return 0)))
+
+(defn ^:pub ^I32 bl-grid-carries [^Cells boxes ^Cells kids ^Cells facts ^Cells model
+                            ^I32 box ^I32 from]
+  (comment "`bl-grid-carries-walk`'s answer, from the item index where there is one.")
+  (let [^I32 gx (bl-gx boxes model box)]
+    (comment "D1656: indexed, an item above `from` reaches past it.")
+    (if (>= gx 0)
+      (do (if (<= from 0) (return 0))
+          (if (> (bl-gx-reach-of model gx (- from 1)) from) (return 1))
+          (return 0)))
+    (return (bl-grid-carries-walk boxes kids facts model box from))))
 
 (defn ^I32 bl-grid-off [^Cells sizes ^I32 base ^I32 from ^I32 to ^I32 rgap]
   (comment "How far row `to` starts below row `from`: the rows between and a")
@@ -9036,12 +9232,24 @@
         ^:mut ^I32 gslice 0
         ^:mut ^I32 gbad 0
         ^:mut ^I32 gc 0
-        ^:mut ^I32 gk2 0]
+        ^:mut ^I32 gk2 0
+        ^:mut ^I32 gq 0
+        ^:mut ^I32 gqend gn
+        ^I32 gx (bl-gx boxes model box)]
     (while (< gc gncands)
       (do (cells-push kidbuf (cells-at cands gc))
           (set gc (+ gc 1))))
-    (while (< gk2 gn)
-      (do (let [^I32 gkid (bx-kid boxes kids box gk2)]
+    (comment "D1656: indexed, only the children that start in `row`.")
+    (if (>= gx 0)
+      (if (and (>= row 0) (< row (bl-gx-rows model gx)))
+        (do (set gq (bl-gx-cell model gx 4 row))
+            (set gqend (bl-gx-cell model gx 4 (+ row 1))))
+        (set gqend 0)))
+    (while (< gq gqend)
+      (do (set gk2 gq)
+          (if (>= gx 0)
+            (set gk2 (bl-gx-cell model gx 5 gq)))
+          (let [^I32 gkid (bx-kid boxes kids box gk2)]
             (if (== (af-at facts gkid (af-flow)) 1)
               (if (== (bl-grid-cell model box gkid (bm-grid-row)) row)
                 (let [^I32 gtop (bl-margin (bm-at model gkid (bm-margin-block-start)))
@@ -9070,7 +9278,7 @@
                   (if (== (bl-row-stops frags gpf) 1)
                     (set gslice 1))
                   (if (> gouter gtall) (set gtall gouter))))))
-          (set gk2 (+ gk2 1))))
+          (set gq (+ gq 1))))
     (cells-drop frags gmark-f)
     (cells-drop links gmark-l)
     (cells-drop results gmark-r)
@@ -9487,8 +9695,8 @@
         (return -1)))
     (return mcap)))
 
-(defn ^I32 bl-grid-rest [^Cells boxes ^Cells kids ^Cells facts ^Cells model
-                         ^I32 box ^I32 k ^I32 from]
+(defn ^:pub ^I32 bl-grid-rest-walk [^Cells boxes ^Cells kids ^Cells facts ^Cells model
+                                   ^I32 box ^I32 k ^I32 from]
   (comment "The furthest row line the in-flow items from child `k` on reach,")
   (comment "or -1 when one of them starts above row `from`.")
   (let [^I32 n (bx-at boxes box (bf-count))
@@ -9505,6 +9713,20 @@
                   (set end re)))))
           (set j (+ j 1))))
     (return end)))
+
+(defn ^:pub ^I32 bl-grid-rest [^Cells boxes ^Cells kids ^Cells facts ^Cells model
+                         ^I32 box ^I32 k ^I32 from]
+  (comment "`bl-grid-rest-walk`'s answer, from the item index where there is one.")
+  (let [^I32 n (bx-at boxes box (bf-count))
+        ^:mut ^I32 j k
+        ^I32 gx (bl-gx boxes model box)]
+    (comment "D1656: indexed, the suffix's first start and furthest end.")
+    (if (>= gx 0)
+      (do (if (>= k n) (return 0))
+          (if (< k 0) (set j 0))
+          (if (< (bl-gx-cell model gx 1 j) from) (return -1))
+          (return (bl-gx-cell model gx 2 j))))
+    (return (bl-grid-rest-walk boxes kids facts model box k from))))
 
 (defn ^I32 bl-grid-cuts [^I32 lim ^I32 row ^I32 r0 ^I32 erow ^I32 maxend
                          ^I32 est]
@@ -9965,6 +10187,19 @@
         (set lim (- (bl-clone-room model brk box room) ebs))
         (if (>= gcap 0)
           (set lim (- gcap ebs)))))
+    (comment "D1656: THE WINDOW'S FIRST ITEM, from the index: every in-flow")
+    (comment "child before it ends at or above `r0`, so the walk would only")
+    (comment "count its rows and leave it out.")
+    (if (== bound 1)
+      (let [^I32 gxw (bl-gx boxes model box)]
+        (if (>= gxw 0)
+          (let [^I32 kfirst (bl-gx-first model gxw r0)]
+            (if (> kfirst 0)
+              (let [^I32 gxabove (bl-gx-cell model gxw 0 (- kfirst 1))]
+                (if (>= gxabove 0)
+                  (do (if (> gxabove nrows) (set nrows gxabove))
+                      (set partial 1)))))
+            (set k kfirst)))))
     (while (< k n)
       (do (let [^I32 kid (bx-kid boxes kids box k)]
             (if (== (af-at facts kid (af-flow)) 1)
@@ -10720,7 +10955,15 @@
       (if (== windowed 1)
         (let [^I32 ncands (cells-len cands)
               ^:mut ^I32 ci 0
-              ^:mut ^I32 wk 0]
+              ^:mut ^I32 wk 0
+              ^:mut ^I32 wend n
+              ^I32 gxv (bl-gx boxes model box)]
+          (comment "D1656: indexed, from the window's first item to the last")
+          (comment "that starts above `stop`: the rest end above `r0` or start")
+          (comment "at or below `stop`, which the walk leaves out.")
+          (if (>= gxv 0)
+            (do (set wk (bl-gx-first model gxv r0))
+                (set wend (bl-gx-starting model gxv stop))))
           (cells-drop frags emark-f)
           (cells-drop links emark-l)
           (cells-drop results emark-r)
@@ -10730,7 +10973,7 @@
                 (set ci (+ ci 1))))
           (set ibase (cells-len kidbuf))
           (set linked 0)
-          (while (< wk n)
+          (while (< wk wend)
             (do (let [^I32 wkid (bx-kid boxes kids box wk)]
                   (if (== (af-at facts wkid (af-flow)) 1)
                     (let [^I32 wrow (bl-grid-start-in model box wkid r0 gcarry)]

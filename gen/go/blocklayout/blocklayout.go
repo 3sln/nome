@@ -9239,6 +9239,222 @@ func blGridSpanApply(cands *port.Cells, nrows int32) int32 {
 	return 0
 }
 
+func BlGxTag() int32 {
+	return -1656
+}
+
+func BlGx(boxes *port.Cells, model *port.Cells, box int32) int32 {
+	modelV := model.V
+	// Where `box`'s item index starts, or -1.
+	var gtab int32 = BmAt(model, box, BmGridRowtab())
+	if gtab < 0 {
+		return -1
+	}
+	if gtab >= int32(len(modelV)) {
+		return -1
+	}
+	var nr int32 = modelV[gtab]
+	var at int32 = (gtab + 5) + (nr * 5)
+	if nr < 0 {
+		return -1
+	}
+	if (at + 2) >= int32(len(modelV)) {
+		return -1
+	}
+	if modelV[at] != BlGxTag() {
+		return -1
+	}
+	if modelV[at+1] != boxtree.BxAt(boxes, box, boxtree.BfCount()) {
+		return -1
+	}
+	return at
+}
+
+func BlGxBuild(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, b int32) int32 {
+	// Grid `b`'s item index, pushed right after its row table by
+	// `rd-grid-widths` (kin/round.kin) from the cells it just placed.
+	// None for an item above the first row, or no item.
+	var n int32 = boxtree.BxAt(boxes, b, boxtree.BfCount())
+	var rows int32 = 0
+	var k int32 = 0
+	for k < n {
+		var kid int32 = boxtree.BxKid(boxes, kids, b, k)
+		if adjoin.AfAt(facts, kid, adjoin.AfFlow()) == 1 {
+			var r int32 = BmAt(model, kid, BmGridRow())
+			var e int32 = r + BmAt(model, kid, BmGridRows())
+			if r < 0 {
+				return 0
+			}
+			if e <= r {
+				return 0
+			}
+			if e > rows {
+				rows = e
+			}
+		}
+		k += 1
+	}
+	if rows == 0 {
+		return 0
+	}
+	port.CellsPush(model, BlGxTag())
+	port.CellsPush(model, n)
+	port.CellsPush(model, rows)
+	var pbase int32 = port.CellsLen(model)
+	var sbase int32 = pbase + n
+	var xbase int32 = sbase + n
+	var rbase int32 = xbase + n
+	var obase int32 = rbase + rows
+	var ibase int32 = obase + (rows + 1)
+	var cursor *port.Cells = port.NewCells()
+	var run int32 = -1
+	var first int32 = 2147483647
+	var far int32 = 0
+	var j int32 = 0
+	k = 0
+	for k < n {
+		var kid2 int32 = boxtree.BxKid(boxes, kids, b, k)
+		if adjoin.AfAt(facts, kid2, adjoin.AfFlow()) == 1 {
+			var e2 int32 = BmAt(model, kid2, BmGridRow()) + BmAt(model, kid2, BmGridRows())
+			if e2 > run {
+				run = e2
+			}
+		}
+		port.CellsPush(model, run)
+		k += 1
+	}
+	port.CellsFill(model, (2*n)+((2*rows)+1), 0)
+	k = n - 1
+	for k >= 0 {
+		var kid3 int32 = boxtree.BxKid(boxes, kids, b, k)
+		if adjoin.AfAt(facts, kid3, adjoin.AfFlow()) == 1 {
+			var r3 int32 = BmAt(model, kid3, BmGridRow())
+			var e3 int32 = r3 + BmAt(model, kid3, BmGridRows())
+			if r3 < first {
+				first = r3
+			}
+			if e3 > far {
+				far = e3
+			}
+			if e3 > port.CellsAt(model, rbase+r3) {
+				port.CellsSet(model, rbase+r3, e3)
+			}
+			var c3 int32 = port.CellsAt(model, (obase+r3)+1)
+			port.CellsSet(model, (obase+r3)+1, c3+1)
+		}
+		port.CellsSet(model, sbase+k, first)
+		port.CellsSet(model, xbase+k, far)
+		k -= 1
+	}
+	// The row maxima carried down; the row counts summed into starts.
+	for j < rows {
+		var here int32 = port.CellsAt(model, rbase+j)
+		var start int32 = port.CellsAt(model, obase+j)
+		var many int32 = port.CellsAt(model, (obase+j)+1)
+		if j > 0 {
+			var above int32 = port.CellsAt(model, rbase+(j-1))
+			if here < above {
+				port.CellsSet(model, rbase+j, above)
+			}
+		}
+		port.CellsSet(model, (obase+j)+1, many+start)
+		port.CellsPush(cursor, start)
+		j += 1
+	}
+	var items int32 = port.CellsAt(model, obase+rows)
+	port.CellsFill(model, items, 0)
+	k = 0
+	for k < n {
+		var kid4 int32 = boxtree.BxKid(boxes, kids, b, k)
+		if adjoin.AfAt(facts, kid4, adjoin.AfFlow()) == 1 {
+			var r4 int32 = BmAt(model, kid4, BmGridRow())
+			var slot int32 = port.CellsAt(cursor, r4)
+			port.CellsSet(model, ibase+slot, k)
+			port.CellsSet(cursor, r4, slot+1)
+		}
+		k += 1
+	}
+	return 1
+}
+
+func blGxRows(model *port.Cells, gx int32) int32 {
+	modelV := model.V
+	return modelV[gx+2]
+}
+
+func blGxPart(model *port.Cells, gx int32, part int32) int32 {
+	modelV := model.V
+	// Where part 0-5 of the index starts (see above).
+	var n int32 = modelV[gx+1]
+	var rows int32 = modelV[gx+2]
+	if part <= 2 {
+		return (gx + 3) + (part * n)
+	}
+	if part == 3 {
+		return (gx + 3) + (3 * n)
+	}
+	if part == 4 {
+		return ((gx + 3) + (3 * n)) + rows
+	}
+	return (((gx + 3) + (3 * n)) + rows) + (rows + 1)
+}
+
+func BlGxCell(model *port.Cells, gx int32, part int32, i int32) int32 {
+	modelV := model.V
+	// Cell `i` of part `part` (bound first: Rust refuses `model` twice).
+	var at int32 = blGxPart(model, gx, part) + i
+	return modelV[at]
+}
+
+func blGxReachOf(model *port.Cells, gx int32, row int32) int32 {
+	// The furthest row line an item starting in or above `row` reaches.
+	var rows int32 = blGxRows(model, gx)
+	if row < 0 {
+		return 0
+	}
+	if row >= rows {
+		return BlGxCell(model, gx, 3, rows-1)
+	}
+	return BlGxCell(model, gx, 3, row)
+}
+
+func BlGxFirst(model *port.Cells, gx int32, r0 int32) int32 {
+	modelV := model.V
+	// The first child whose in-flow prefix reaches past row line `r0`
+	// (the prefix maxima ascend): every in-flow child before it ends
+	// at or above `r0`.
+	var base int32 = blGxPart(model, gx, 0)
+	var lo int32 = 0
+	var hi int32 = modelV[gx+1]
+	for lo < hi {
+		var mid int32 = (lo + hi) / 2
+		if modelV[base+mid] > r0 {
+			hi = mid
+		} else {
+			lo = mid + 1
+		}
+	}
+	return lo
+}
+
+func BlGxStarting(model *port.Cells, gx int32, row int32) int32 {
+	modelV := model.V
+	// The first child after which every in-flow child starts in `row`
+	// or below (the suffix minima ascend).
+	var base int32 = blGxPart(model, gx, 1)
+	var lo int32 = 0
+	var hi int32 = modelV[gx+1]
+	for lo < hi {
+		var mid int32 = (lo + hi) / 2
+		if modelV[base+mid] >= row {
+			hi = mid
+		} else {
+			lo = mid + 1
+		}
+	}
+	return lo
+}
+
 func blGridStartIn(model *port.Cells, box int32, kid int32, from int32, carried int32) int32 {
 	// The row an item is placed in -- its own, or `from` for an item a
 	// continuation carries (`carried` 1) that starts above it and spans
@@ -9254,7 +9470,7 @@ func blGridStartIn(model *port.Cells, box int32, kid int32, from int32, carried 
 	return r
 }
 
-func blGridReach(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, box int32, start int32, end0 int32) int32 {
+func BlGridReachWalk(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, box int32, start int32, end0 int32) int32 {
 	// The band of rows from `start` that reaches at least `end0`: every
 	// row an item starting in it -- or, `start` below the item's own
 	// row, carried into it -- spans, joined until none reaches further.
@@ -9284,7 +9500,31 @@ func blGridReach(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *
 	return end
 }
 
-func blGridCarries(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, box int32, from int32) int32 {
+func BlGridReach(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, box int32, start int32, end0 int32) int32 {
+	// `bl-grid-reach-walk`'s answer, from the item index where there is one.
+	var end int32 = end0
+	var changed int32 = 1
+	var gx int32 = BlGx(boxes, model, box)
+	// D1656: indexed, the rows above `end` reach as far as their
+	// furthest item; one that ends at or above `start` reaches no
+	// further than `end` already does.
+	if gx >= 0 {
+		for changed == 1 {
+			var far int32 = blGxReachOf(model, gx, end-1)
+			changed = 0
+			if end > 0 {
+				if far > end {
+					end = far
+					changed = 1
+				}
+			}
+		}
+		return end
+	}
+	return BlGridReachWalk(boxes, kids, facts, model, box, start, end0)
+}
+
+func BlGridCarriesWalk(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, box int32, from int32) int32 {
 	// Whether an item starts above row `from` and spans into it.
 	var n int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
 	var k int32 = 0
@@ -9298,6 +9538,22 @@ func blGridCarries(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model
 		k += 1
 	}
 	return 0
+}
+
+func BlGridCarries(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, box int32, from int32) int32 {
+	// `bl-grid-carries-walk`'s answer, from the item index where there is one.
+	var gx int32 = BlGx(boxes, model, box)
+	// D1656: indexed, an item above `from` reaches past it.
+	if gx >= 0 {
+		if from <= 0 {
+			return 0
+		}
+		if blGxReachOf(model, gx, from-1) > from {
+			return 1
+		}
+		return 0
+	}
+	return BlGridCarriesWalk(boxes, kids, facts, model, box, from)
 }
 
 func blGridOff(sizes *port.Cells, base int32, from int32, to int32, rgap int32) int32 {
@@ -9388,7 +9644,7 @@ func blGridForcedBand(boxes *port.Cells, kids *port.Cells, facts *port.Cells, br
 		if ((grow >= r0) && (grow < stop)) && (grows > 1) {
 			if (best < 0) || (grow < best) {
 				if blInnerForced(boxes, kids, facts, brk, gk, 0) == 1 {
-					if blGridCarries(boxes, kids, facts, model, box, grow) == 0 {
+					if BlGridCarries(boxes, kids, facts, model, box, grow) == 0 {
 						best = grow
 					}
 				}
@@ -9456,11 +9712,27 @@ func blGridSplit(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 	var gbad int32 = 0
 	var gc int32 = 0
 	var gk2 int32 = 0
+	var gq int32 = 0
+	var gqend int32 = gn
+	var gx int32 = BlGx(boxes, model, box)
 	for gc < gncands {
 		port.CellsPush(kidbuf, port.CellsAt(cands, gc))
 		gc += 1
 	}
-	for gk2 < gn {
+	// D1656: indexed, only the children that start in `row`.
+	if gx >= 0 {
+		if (row >= 0) && (row < blGxRows(model, gx)) {
+			gq = BlGxCell(model, gx, 4, row)
+			gqend = BlGxCell(model, gx, 4, row+1)
+		} else {
+			gqend = 0
+		}
+	}
+	for gq < gqend {
+		gk2 = gq
+		if gx >= 0 {
+			gk2 = BlGxCell(model, gx, 5, gq)
+		}
 		var gkid int32 = boxtree.BxKid(boxes, kids, box, gk2)
 		if adjoin.AfAt(facts, gkid, adjoin.AfFlow()) == 1 {
 			if BlGridCell(model, box, gkid, BmGridRow()) == row {
@@ -9493,7 +9765,7 @@ func blGridSplit(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 				}
 			}
 		}
-		gk2 += 1
+		gq += 1
 	}
 	port.CellsDrop(frags, gmarkF)
 	port.CellsDrop(links, gmarkL)
@@ -9951,7 +10223,7 @@ func blGridCap(model *port.Cells, box int32, room int32, upto int32) int32 {
 	return mcap
 }
 
-func blGridRest(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, box int32, k int32, from int32) int32 {
+func BlGridRestWalk(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, box int32, k int32, from int32) int32 {
 	// The furthest row line the in-flow items from child `k` on reach,
 	// or -1 when one of them starts above row `from`.
 	var n int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
@@ -9972,6 +10244,27 @@ func blGridRest(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *p
 		j += 1
 	}
 	return end
+}
+
+func BlGridRest(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, box int32, k int32, from int32) int32 {
+	// `bl-grid-rest-walk`'s answer, from the item index where there is one.
+	var n int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
+	var j int32 = k
+	var gx int32 = BlGx(boxes, model, box)
+	// D1656: indexed, the suffix's first start and furthest end.
+	if gx >= 0 {
+		if k >= n {
+			return 0
+		}
+		if k < 0 {
+			j = 0
+		}
+		if BlGxCell(model, gx, 1, j) < from {
+			return -1
+		}
+		return BlGxCell(model, gx, 2, j)
+	}
+	return BlGridRestWalk(boxes, kids, facts, model, box, k, from)
 }
 
 func blGridCuts(lim int32, row int32, r0 int32, erow int32, maxend int32, est int32) int32 {
@@ -10394,8 +10687,8 @@ func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	// that row's own items -- started on the earlier page -- are laid
 	// out from their own tokens (`bl-row-item`), sizing the rows.
 	if ginside == 1 {
-		gbend = blGridReach(boxes, kids, facts, model, box, r0, r0+1)
-		if (gbend > (r0 + 1)) || (blGridCarries(boxes, kids, facts, model, box, r0) == 1) {
+		gbend = BlGridReach(boxes, kids, facts, model, box, r0, r0+1)
+		if (gbend > (r0 + 1)) || (BlGridCarries(boxes, kids, facts, model, box, r0) == 1) {
 			gcarry = 1
 		}
 	}
@@ -10406,6 +10699,25 @@ func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 			lim = blCloneRoom(model, brk, box, room) - ebs
 		} else if gcap >= 0 {
 			lim = gcap - ebs
+		}
+	}
+	// D1656: THE WINDOW'S FIRST ITEM, from the index: every in-flow
+	// child before it ends at or above `r0`, so the walk would only
+	// count its rows and leave it out.
+	if bound == 1 {
+		var gxw int32 = BlGx(boxes, model, box)
+		if gxw >= 0 {
+			var kfirst int32 = BlGxFirst(model, gxw, r0)
+			if kfirst > 0 {
+				var gxabove int32 = BlGxCell(model, gxw, 0, kfirst-1)
+				if gxabove >= 0 {
+					if gxabove > nrows {
+						nrows = gxabove
+					}
+					partial = 1
+				}
+			}
+			k = kfirst
 		}
 	}
 	for k < n {
@@ -10430,7 +10742,7 @@ func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 				}
 				if lay == 1 {
 					if blGridCuts(lim, brow, r0, erow, maxend, eacc+emax) == 1 {
-						var brest int32 = blGridRest(boxes, kids, facts, model, box, k, brow)
+						var brest int32 = BlGridRest(boxes, kids, facts, model, box, k, brow)
 						if brest >= 0 {
 							cutat = brow
 							partial = 1
@@ -10778,7 +11090,7 @@ func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	// laid out in the window against what is left below their row.
 	if r0 < nrows {
 		if gcarry == 0 {
-			gbend = blGridReach(boxes, kids, facts, model, box, r0, r0+1)
+			gbend = BlGridReach(boxes, kids, facts, model, box, r0, r0+1)
 		}
 	}
 	if room != lu.LuNone() {
@@ -10969,7 +11281,7 @@ func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 			var gfr int32 = gfr0
 			// D1551: a band before it is split as D1350's band.
 			if (gfb >= 0) && ((gfr0 < 0) || (gfb < gfr0)) {
-				var gfbend int32 = blGridReach(boxes, kids, facts, model, box, gfb, gfb+1)
+				var gfbend int32 = BlGridReach(boxes, kids, facts, model, box, gfb, gfb+1)
 				var gfboff int32 = blGridOff(cands, 0, r0, gfb, rgap)
 				gfr = -1
 				if (rowroom - gfboff) > 0 {
@@ -11012,7 +11324,7 @@ func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 			if stop == natural {
 				if stop > r0 {
 					if stop < nrows {
-						var gbend2 int32 = blGridReach(boxes, kids, facts, model, box, stop, stop+1)
+						var gbend2 int32 = BlGridReach(boxes, kids, facts, model, box, stop, stop+1)
 						if gbend2 > (stop + 1) {
 							if pageroom != lu.LuNone() {
 								var gbneed int32 = blGridOff(cands, 0, stop, gbend2, rgap) - rgap
@@ -11219,6 +11531,15 @@ func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 		var ncands int32 = port.CellsLen(cands)
 		var ci int32 = 0
 		var wk int32 = 0
+		var wend int32 = n
+		var gxv int32 = BlGx(boxes, model, box)
+		// D1656: indexed, from the window's first item to the last
+		// that starts above `stop`: the rest end above `r0` or start
+		// at or below `stop`, which the walk leaves out.
+		if gxv >= 0 {
+			wk = BlGxFirst(model, gxv, r0)
+			wend = BlGxStarting(model, gxv, stop)
+		}
 		port.CellsDrop(frags, emarkF)
 		port.CellsDrop(links, emarkL)
 		port.CellsDrop(results, emarkR)
@@ -11229,7 +11550,7 @@ func blGridRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 		}
 		ibase = port.CellsLen(kidbuf)
 		linked = 0
-		for wk < n {
+		for wk < wend {
 			var wkid int32 = boxtree.BxKid(boxes, kids, box, wk)
 			if adjoin.AfAt(facts, wkid, adjoin.AfFlow()) == 1 {
 				var wrow int32 = blGridStartIn(model, box, wkid, r0, gcarry)

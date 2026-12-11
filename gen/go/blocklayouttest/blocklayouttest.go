@@ -12,6 +12,7 @@ import (
 	"nome/floats"
 	"nome/fragment"
 	"nome/lu"
+	"nome/modelmeta"
 	"nome/multicol"
 	"nome/pagecol"
 	"nome/port"
@@ -2195,6 +2196,107 @@ func layGrid(frags *port.Cells, links *port.Cells, results *port.Cells, boxes *p
 	var kidbuf *port.Cells = port.NewCells()
 	var flts *port.Cells = port.NewCells()
 	return blocklayout.BlGrid(frags, links, results, struts, kidbuf, boxes, kids, facts, port.NewCells(), model, flts, port.NewCells(), port.NewCells(), tokens, port.NewCells(), port.NewCells(), 0, 12800, room, wm.WmHorizontalTb(), wm.WmLtr())
+}
+
+func gxNext(seed *port.Cells, m int32) int32 {
+	seedV := seed.V
+	var v int32 = ((seedV[0] * 1103) + 12345) % 1000003
+	seedV[0] = v
+	return v % m
+}
+
+func TestAGridsItemIndexAnswersAsTheWalksDo(t *testing.T) {
+	var seed *port.Cells = port.NewCells()
+	var trial int32 = 0
+	var asked int32 = 0
+	port.CellsPush(seed, 1656)
+	for trial < 150 {
+		var boxes *port.Cells = port.NewCells()
+		var kids *port.Cells = port.NewCells()
+		var facts *port.Cells = port.NewCells()
+		var model *port.Cells = port.NewCells()
+		var n int32 = 1 + gxNext(seed, 40)
+		var i int32 = 0
+		var row int32 = 0
+		var rows int32 = 0
+		pushGrid(boxes, facts, model, kids, n, 640)
+		for i < n {
+			var back int32 = gxNext(seed, 5)
+			var span int32 = 1 + gxNext(seed, 4)
+			var at int32 = row
+			if back == 0 {
+				at = gxNext(seed, row+1)
+			}
+			if gxNext(seed, 3) == 0 {
+				row += 1
+			}
+			blocklayout.BmSetGridLines(model, i+1, 0, at, span, 6400)
+			if (at + span) > rows {
+				rows = at + span
+			}
+			i += 1
+		}
+		modelmeta.MmSetBaseAt(model, (0*blocklayout.BmStride())+blocklayout.BmGridRowtab(), port.CellsLen(model))
+		port.CellsPush(model, 0)
+		port.CellsPush(model, 0)
+		port.CellsPush(model, 0)
+		port.CellsPush(model, 0)
+		port.CellsPush(model, 0)
+		port.AssertEq(t, blocklayout.BlGxBuild(model, boxes, kids, facts, 0), 1, "an index")
+		var gx int32 = blocklayout.BlGx(boxes, model, 0)
+		var a int32 = 0
+		port.AssertThat(t, gx >= 0, "found after the row table")
+		for a <= (rows + 1) {
+			var e int32 = a + 1
+			var k int32 = 0
+			for e <= (a + 3) {
+				port.AssertEq(t, blocklayout.BlGridReach(boxes, kids, facts, model, 0, a, e), blocklayout.BlGridReachWalk(boxes, kids, facts, model, 0, a, e), "the band a row reaches")
+				e += 1
+			}
+			port.AssertEq(t, blocklayout.BlGridCarries(boxes, kids, facts, model, 0, a), blocklayout.BlGridCarriesWalk(boxes, kids, facts, model, 0, a), "an item spans into the row")
+			for k <= n {
+				port.AssertEq(t, blocklayout.BlGridRest(boxes, kids, facts, model, 0, k, a), blocklayout.BlGridRestWalk(boxes, kids, facts, model, 0, k, a), "what the items after one reach")
+				k += 1
+			}
+			// The window's first item: the first ending below `a`.
+			var first int32 = n
+			var q int32 = n - 1
+			var after int32 = n
+			var lead int32 = 0
+			for q >= 0 {
+				if (blocklayout.BmAt(model, q+1, blocklayout.BmGridRow()) + blocklayout.BmAt(model, q+1, blocklayout.BmGridRows())) > a {
+					first = q
+				}
+				if (lead == 0) && (blocklayout.BmAt(model, q+1, blocklayout.BmGridRow()) < a) {
+					lead = 1
+				}
+				if lead == 0 {
+					after = q
+				}
+				q -= 1
+			}
+			port.AssertEq(t, blocklayout.BlGxFirst(model, gx, a), first, "the window's first item")
+			port.AssertEq(t, blocklayout.BlGxStarting(model, gx, a), after, "all after it start at the row or below")
+			// The items starting in row `a`, in child order.
+			var q2 int32 = 0
+			var slot int32 = 0
+			var lo int32 = blocklayout.BlGxCell(model, gx, 4, a)
+			if a < rows {
+				for q2 < n {
+					if blocklayout.BmAt(model, q2+1, blocklayout.BmGridRow()) == a {
+						port.AssertEq(t, blocklayout.BlGxCell(model, gx, 5, lo+slot), q2, "a row's items in order")
+						slot += 1
+					}
+					q2 += 1
+				}
+				port.AssertEq(t, blocklayout.BlGxCell(model, gx, 4, a+1)-lo, slot, "and no others")
+			}
+			asked += 1
+			a += 1
+		}
+		trial += 1
+	}
+	port.AssertThat(t, asked > 1000, "enough rows asked about")
 }
 
 func TestAnUnplacedGridReadsRowZeroSpanOne(t *testing.T) {

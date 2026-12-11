@@ -596,32 +596,36 @@ final class Pdfprofile {
         Pdfwrite.pwSpace(out);
         return 0;
     }
+    public static int pmIdPush(Port.Cells id, long hash) {
+        Port.cellsPush(id, (int) (hash / ((long) 16777216)));
+        Port.cellsPush(id, (int) ((hash / ((long) 65536)) % ((long) 256)));
+        Port.cellsPush(id, (int) ((hash / ((long) 256)) % ((long) 256)));
+        Port.cellsPush(id, (int) (hash % ((long) 256)));
+        return 0;
+    }
     public static int pmId(Port.Cells source, Port.Cells id) {
+        // D1657: the four hashes in one pass over the file, not four -- it
+        // is the whole held PDF, 3.8x a section of the PDF/A book's time at
+        // 3,200 sections while its pages named every image (ST26).
         Port.cellsDrop(id, 0);
-        int round = 0;
-        while (round < 4) {
-            long hash = (long) 1;
-            long base = (long) 31;
-            int i = 0;
-            if (round == 1) {
-                base = (long) 257;
-            }
-            if (round == 2) {
-                base = (long) 65599;
-            }
-            if (round == 3) {
-                base = (long) 131071;
-            }
-            while (i < Port.cellsLen(source)) {
-                hash = ((hash * base) + ((long) Port.cellsAt(source, i))) % ((long) 2147483647);
-                i += 1;
-            }
-            Port.cellsPush(id, (int) (hash / ((long) 16777216)));
-            Port.cellsPush(id, (int) ((hash / ((long) 65536)) % ((long) 256)));
-            Port.cellsPush(id, (int) ((hash / ((long) 256)) % ((long) 256)));
-            Port.cellsPush(id, (int) (hash % ((long) 256)));
-            round += 1;
+        long h0 = (long) 1;
+        long h1 = (long) 1;
+        long h2 = (long) 1;
+        long h3 = (long) 1;
+        int n = Port.cellsLen(source);
+        int i = 0;
+        while (i < n) {
+            long v = (long) Port.cellsAt(source, i);
+            h0 = ((h0 * ((long) 31)) + v) % ((long) 2147483647);
+            h1 = ((h1 * ((long) 257)) + v) % ((long) 2147483647);
+            h2 = ((h2 * ((long) 65599)) + v) % ((long) 2147483647);
+            h3 = ((h3 * ((long) 131071)) + v) % ((long) 2147483647);
+            i += 1;
         }
+        pmIdPush(id, h0);
+        pmIdPush(id, h1);
+        pmIdPush(id, h2);
+        pmIdPush(id, h3);
         return 0;
     }
     public static int pmTrailerKeys(Port.Cells out, int metadata, Port.Cells id) {

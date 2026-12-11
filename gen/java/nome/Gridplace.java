@@ -108,25 +108,67 @@ final class Gridplace {
         // is. Steps 1 and 2 have no right-hand edge -- the column count is
         // not decided until step 3, and step 3 counts what step 2 did -- so
         // the array has to be wide enough for any placement those steps
-        // could make: every definite position, plus every span end to end.
+        // could make, and no wider (D1656, B21 ST28: every span end to end
+        // made it items x items / columns cells for an auto-placed grid).
+        // Step 1 reaches the furthest definite column line `far`. A step-2
+        // item fits once its search passes every cell taken so far, so the
+        // k-th one ends by `far` plus the spans of the step-2 items before
+        // it and its own: `far` plus every step-2 span bounds them all.
+        // Step 4 is inside the edge step 3 gives, which is the explicit
+        // columns, those ends, and the widest span of an item with no
+        // column.
         int n = gpCount(items);
-        int wide = explicit;
+        int far = explicit;
+        int locked = 0;
+        int widest = 0;
         int i = 0;
         while (i < n) {
             int c = gpCol(items, i);
             int span = gpColSpan(items, i);
-            wide += span;
             if (c != gpAuto()) {
-                if (((c + span) - 1) > wide) {
-                    wide = (c + span) - 1;
+                if (((c + span) - 1) > far) {
+                    far = (c + span) - 1;
+                }
+            }
+            if (c == gpAuto()) {
+                if (span > widest) {
+                    widest = span;
+                }
+                if (gpRow(items, i) != gpAuto()) {
+                    locked += span;
                 }
             }
             i += 1;
+        }
+        int wide = far + locked;
+        if (widest > wide) {
+            wide = widest;
         }
         if (wide < 1) {
             return 1;
         }
         return wide;
+    }
+    public static int gpFreeFrom(Port.Cells grid, int stride, int cols, Port.Cells at) {
+        // D1656: move the cursor `at` (row, column) on to the first cell
+        // inside `cols` that nothing covers, in reading order. Every cell
+        // before it is taken, so DENSE packing, which searches from the
+        // grid's first cell for every item, finds nothing there and may
+        // start here instead -- the same answer, without walking every full
+        // row again for each item. It only moves forwards: cells are taken,
+        // never freed. A cell past the array's end is free, so it stops.
+        int r = Port.cellsAt(at, 0);
+        int c = Port.cellsAt(at, 1);
+        while (gpOccupied(grid, stride, r, c) == 1) {
+            c += 1;
+            if (c > cols) {
+                r += 1;
+                c = 1;
+            }
+        }
+        Port.cellsSet(at, 0, r);
+        Port.cellsSet(at, 1, c);
+        return 0;
     }
     public static int gpColumns(Port.Cells items, Port.Cells out, int explicit) {
         // §8.5 step 3: how wide the implicit grid is, once steps 1 and 2
@@ -228,14 +270,20 @@ final class Gridplace {
         int f = 0;
         int curRow = 1;
         int curCol = 1;
+        Port.Cells first = Port.newCells();
+        Port.cellsPush(first, 1);
+        Port.cellsPush(first, 1);
         while (f < n) {
             if (gpRow(items, f) == gpAuto()) {
                 int rspan = gpRowSpan(items, f);
                 int cspan = gpColSpan(items, f);
                 int named = gpCol(items, f);
+                // DENSE STARTS FROM THE BEGINNING, which is the first
+                // free cell: nothing fits on a taken one (D1656).
                 if (dense == 1) {
-                    curRow = 1;
-                    curCol = 1;
+                    gpFreeFrom(grid, stride, cols, first);
+                    curRow = Port.cellsAt(first, 0);
+                    curCol = Port.cellsAt(first, 1);
                 }
                 if (named != gpAuto()) {
                     if (named < curCol) {

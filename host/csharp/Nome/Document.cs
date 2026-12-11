@@ -442,7 +442,7 @@ public sealed class Document {
     private int ResolveStage(Nome.Engine e) {
         Nome.Resources res = ExpandResources();
         res.ChargeFrom(resBytes);
-        Nome.Port.Cells st=Nome.Port.NewCells(), cache=Nome.Port.NewCells(), rows=Nome.Port.NewCells(), pending=Nome.Port.NewCells(), pendingIndex=Nome.Port.NewCells(), svgSources=Nome.Port.NewCells();
+        Nome.Port.Cells st=Nome.Port.NewCells(), cache=Nome.Port.NewCells(), rows=Nome.Port.NewCells(), pending=Nome.Port.NewCells(), pendingIndex=Nome.Port.NewCells(), svgSources=Nome.Port.NewCells(), svgMemo=Nome.Port.NewCells();
         Nome.Port.Bytes cached=Nome.Port.NewBytes(), names=Nome.Port.NewBytes(), url=Nome.Port.NewBytes();
         byte[] baseData=Utf8(BaseURL());
         System.Collections.Generic.List<byte[]> raw=new System.Collections.Generic.List<byte[]>();
@@ -508,7 +508,7 @@ public sealed class Document {
                 result=Nome.Resolveloop.RsDiscoverAsset(im.Info,im.Bytes,Nome.Port.BytesBlob(url),rows,names,i,svgSources);
             } else if (cmd==Nome.Resolveloop.RsBuildInline()) {
                 Nome.Port.Cells info=Nome.Port.NewCells(); Nome.Port.Bytes kind=Nome.Port.NewBytes();
-                Nome.Resolveloop.RsInlineAsset(Nodes,Attrs,Text,rows,i,baseData,Style,StyleIndex,Cnames,Ctext,cdt,cw[3],cw[4],info,kind); im=BindImage(info,kind); imgByURL[u]=im;
+                Nome.Resolveloop.RsInlineAsset(Nodes,Attrs,Text,rows,i,baseData,Style,StyleIndex,Cnames,Ctext,cdt,cw[3],cw[4],svgMemo,info,kind); im=BindImage(info,kind); imgByURL[u]=im;
             } else if (cmd==Nome.Resolveloop.RsLinkImages()) {
                 foreach (Nome.Image picture in imgByURL.Values) if (picture!=null) Nome.Resolveloop.RsLinkAsset(picture.Info,svgSources);
             } else if (cmd==Nome.Resolveloop.RsAttachImage()) {
