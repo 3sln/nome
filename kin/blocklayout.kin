@@ -3424,6 +3424,75 @@
     (return 0))
   (return (cells-at tokens (bl-consumed-cell boxes box))))
 
+;; D1632 (B25 leftovers (8)'s rest, mhv): AN `auto` BOX WITH A DEFINITE
+;; `max-height` IS NO TALLER ACROSS ALL ITS FRAGMENTS THAN ITS MAXIMUM
+;; (css-break-3 4.4 consumes a box's size across fragments; CSS 2.1 10.7 clamps
+;; that size). Each fragment was clamped by the whole maximum again, as
+;; nothing it consumed was recorded (`bl-size-box` carries a definite size or
+;; a minimum only): a `max-height: 120px` box whose content broke after 50px
+;; was 120px more on the next page, what follows 50px low (local headless
+;; Chrome 70px). A stopped fragment of such a box writes its consumed content
+;; extent (`bl-consumed-out`), and a continuation is clamped by what is left
+;; of the maximum (`bl-max-left`). The extent is not a definite size's or a
+;; minimum's to `bl-size-less`, `bl-size-floor` and the rest: for a box with
+;; no minimum `bl-size-carried` answers 0, its own channel being
+;; `bl-max-carried`.
+(defn ^I32 bl-max-clamped [^Cells facts ^Cells model ^I32 box]
+  (comment "Whether `box` is an `auto` box a definite `max-height` clamps.")
+  (if (< box 0) (return 0))
+  (if (>= box (bm-count model)) (return 0))
+  (if (== (af-at facts box (af-height-auto)) 0) (return 0))
+  (if (== (sz-is-auto (bm-at model box (bm-block-size))) 0) (return 0))
+  (let [^I32 hi (bm-block-max-of model box)]
+    (if (== hi (sz-no-max)) (return 0))
+    (if (== (sz-is-auto hi) 1) (return 0))
+    (if (< hi 0) (return 0)))
+  (return 1))
+
+(defn ^I32 bl-max-only [^Cells facts ^Cells model ^I32 box]
+  (comment "And with no minimum, whose consumed extent is this channel's alone.")
+  (if (== (bl-max-clamped facts model box) 0) (return 0))
+  (if (> (bm-at model box (bm-min-block)) 0) (return 0))
+  (return 1))
+
+(defn ^I32 bl-max-carried [^Cells tokens ^Cells boxes ^Cells facts ^Cells model
+                           ^I32 box]
+  (comment "What earlier fragments of a resumed `bl-max-clamped` box consumed.")
+  (if (< (bl-token-at tokens box) 0) (return 0))
+  (if (== (bl-max-clamped facts model box) 0) (return 0))
+  (return (bl-consumed-at tokens boxes box)))
+
+(defn ^I32 bl-max-left [^Cells facts ^Cells model ^I32 box ^I32 sized
+                        ^I32 carried ^I32 top ^I32 end ^I32 stopped
+                        ^I32 pageroom]
+  (comment "Fragment size `sized` no taller than what is left of the maximum")
+  (comment "past `carried`, with this fragment's edges `top` and `end`.")
+  (comment "Only on the fragment its content finishes in, and content a page")
+  (comment "holds: one whose content goes on past a spent maximum would end")
+  (comment "the box there, its parent keep the measure whole, and the rest of")
+  (comment "its content be cut at the page's foot (local headless Chrome")
+  (comment "carries it on as overflow, a parallel flow nome has for a definite")
+  (comment "size only, D1218; m3 keeps main's taller box).")
+  (if (!= stopped (fr-complete)) (return sized))
+  (if (<= carried 0) (return sized))
+  (if (!= pageroom (lu-none))
+    (if (> sized pageroom) (return sized)))
+  (if (== (bl-max-clamped facts model box) 0) (return sized))
+  (comment "Nor one an earlier fragment already took past its maximum, which")
+  (comment "ends where its content does, as on main.")
+  (if (>= carried (bm-block-max-of model box)) (return sized))
+  (let [^I32 rest (- (bm-block-max-of model box) carried)
+        ^I32 most (+ (+ top end) rest)]
+    (if (> sized most) (return most))
+    (return sized)))
+
+(defn ^I32 bl-max-stops [^I32 maxonly ^I32 stopped]
+  (comment "Whether a `bl-max-only` box's fragment carries its extent on:")
+  (comment "it stopped inside.")
+  (if (== maxonly 0) (return 0))
+  (if (== stopped (fr-complete)) (return 0))
+  (return 1))
+
 (defn ^:pub ^I32 bl-size-carried [^Cells tokens ^Cells boxes ^I32 box]
   (comment "The content extent earlier fragments of a resumed box consumed,")
   (comment "or 0 for a box that is not being resumed.")
@@ -3478,6 +3547,52 @@
   (if (== (af-at facts box (af-height-auto)) 1) (return 1))
   (if (== (sz-is-auto (bm-at model box (bm-block-size))) 1) (return 1))
   (return (bm-content-block model box)))
+
+;; D1631 (B25 leftovers (63)): A B8 SECOND PASS NEEDS A BREAK POINT OF THE
+;; CHILD'S OWN. css-break-3 4.1's class A and C points are between children
+;; and between line boxes; an empty box has none, and the space a definite
+;; size leaves below its content (D1216's class C slack) is cut at the room,
+;; not chosen as a latest point. An INSIDE pass over a box without one broke
+;; it in its slack one unit short of its end (an empty `height: 30px` p before
+;; a `break-after: avoid`, its last unit alone on the next page) where the
+;; class A break before it is the one to take. So a block-flow box is worth
+;; the pass only with an `auto` size and two in-flow children past its resume
+;; point, or one that is itself worth it; a paragraph only with an `auto`
+;; size (and two lines left, `bl-inside-worth`); no box with a definite one.
+;; Local headless Chrome the
+;; same: it moves an empty, sized or single-empty-child box whole with what
+;; follows, and breaks between two children of an `auto` box
+;; (docs/research/data/d1631/chrome.txt e1-e36). Any other inner display
+;; (table, flex, grid) of an `auto` size keeps the pass.
+(defn ^I32 bl-inside-points [^Cells boxes ^Cells kids ^Cells facts
+                             ^Cells model ^Cells brk ^Cells lines
+                             ^Cells tokens ^I32 kid ^I32 kind]
+  (let [^:mut ^I32 b kid
+        ^:mut ^I32 depth 0]
+    (while (< depth 4096)
+      (do (if (== (bl-inside-worth brk lines tokens b kind) 0) (return 0))
+          (if (> (bl-line-count lines b) 0)
+            (return (bl-para-auto facts model b)))
+          (if (== (sz-is-auto (bm-at model b (bm-block-size))) 0)
+            (if (== (af-at facts b (af-height-auto)) 0) (return 0)))
+          (if (and (!= (bx-at boxes b (bf-inner)) (it-flow))
+                   (!= (bx-at boxes b (bf-inner)) (it-flow-root)))
+            (return 1))
+          (let [^I32 n (bx-at boxes b (bf-count))
+                ^:mut ^I32 k (bl-resume tokens b)
+                ^:mut ^I32 found 0
+                ^:mut ^I32 only -1]
+            (while (< k n)
+              (do (let [^I32 c (bx-kid boxes kids b k)]
+                    (if (== (af-at facts c (af-flow)) 1)
+                      (do (set found (+ found 1))
+                          (set only c))))
+                  (set k (+ k 1))))
+            (if (== found 0) (return 0))
+            (if (>= found 2) (return 1))
+            (set b only))
+          (set depth (+ depth 1))))
+    (return 1)))
 
 (defn ^I32 bl-min-sized [^Cells model ^I32 box]
   (if (> (bm-at model box (bm-min-block)) 0)
@@ -13060,20 +13175,31 @@
           (set j (+ j 1)))))
   (return 0))
 (defn ^I32 bl-table-own [^Cells model ^Cells tokens ^Cells boxes ^I32 box ^I32 row
-                         ^I32 from ^I32 inside]
+                         ^I32 from ^I32 inside ^Cells rh ^I32 stretch]
   (comment "D1581: the height row `row` has of its own on this fragment: what")
   (comment "an earlier fragment left of it (`inside`, the row it continues),")
   (comment "else its `height`.")
+  (comment "D1632 (B25 leftovers (64)): OR ITS SHARE OF ITS TABLE'S OWN HEIGHT.")
+  (comment "A table with a `height` (or since D1627 a stretched one) gives the")
+  (comment "rows what its rows leave of it (CSS 2.1 17.5.3, `bl-table-height`,")
+  (comment "`stretch` its extra): each row's used height is then its own as a")
+  (comment "row `height` is, and the part past its cells' content is slack the")
+  (comment "row breaks in. It moved whole to the next page (a `height: 145px`")
+  (comment "table crossing a page, alone or as a flex item); local headless")
+  (comment "Chrome breaks it there.")
   (if (and (== inside 1) (== row from))
     (let [^I32 rest (bl-consumed-at tokens boxes box)]
       (if (> rest 0) (return rest))
       (return 0)))
   (let [^I32 rp (td-at model box (td-rows))
         ^I32 rb (cells-at model (+ rp row))
-        ^I32 h (bm-at model rb (bm-block-size))]
-    (if (== (sz-is-auto h) 1) (return 0))
-    (if (< h 0) (return 0))
-    (return h)))
+        ^I32 h (bm-at model rb (bm-block-size))
+        ^:mut ^I32 own 0]
+    (if (and (== (sz-is-auto h) 0) (>= h 0)) (set own h))
+    (if (> stretch 0)
+      (let [^I32 shared (bl-rh rh row)]
+        (if (> shared own) (set own shared))))
+    (return own)))
 (defn ^I32 bl-table-row-natural [^Cells lines ^Cells heights ^Cells facts ^Cells brk
                                  ^Cells model ^Cells frags ^Cells links ^Cells results
                                  ^Cells cellboxes ^Cells cellfrags ^Cells wholefrags
@@ -13240,7 +13366,8 @@
                                  ^Cells lines ^:mut ^Cells tokens ^Cells intr
                                  ^Cells heights ^Cells cellboxes ^Cells cellfrags
                                  ^Cells rh ^I32 box ^I32 from ^I32 bend ^I32 hmax ^I32 sy
-                                 ^I32 room ^I32 fresh ^I32 fcap ^I32 slack ^I32 mode ^I32 dir]
+                                 ^I32 room ^I32 fresh ^I32 fcap ^I32 slack ^I32 stretch
+                                 ^I32 mode ^I32 dir]
   (comment "D1577: whether rows `from` to `bend` of table `box`, which pass")
   (comment "the `hmax` left for them but which a fresh page holds (`fresh`,")
   (comment "the caller's `bl-split-fresh`), are split here: none of them says")
@@ -13257,7 +13384,7 @@
           (set r (+ r 1)))))
   ;; Bound first: Rust refuses `model` and `tokens` borrowed again inside a
   ;; call that takes them mutably (E0499).
-  (let [^I32 town (bl-table-own model tokens boxes box from from 0)]
+  (let [^I32 town (bl-table-own model tokens boxes box from from 0 rh stretch)]
     (return (bl-table-breaks frags links results struts kidbuf boxes kids facts cands
                              model flts brk lines tokens intr heights cellboxes cellfrags
                              rh from bend hmax sy fcap slack town mode dir))))
@@ -13422,7 +13549,10 @@
             (do (let [^I32 had (bl-rh rh r) ^:mut ^I32 add share]
                   (if (< r rest) (set add (+ add 1)))
                   (bl-rh-set rh r (+ had add)))
-                (set r (+ r 1))))))))
+                (set r (+ r 1))))
+          (comment "D1632: the extra, which makes each row's height its own")
+          (comment "(`bl-table-own`).")
+          (return extra)))))
   (return 0))
 
 ;; Column boxes are table children (possibly inside a column group).
@@ -13530,6 +13660,7 @@
         ^:mut ^I32 tfirst 1 ^:mut ^I32 top0 (+ ebs sy)
         ^:mut ^I32 trest 0
         ^:mut ^I32 tslack 0
+        ^:mut ^I32 tstretch 0
         ^I32 t0-f (cells-len frags) ^I32 t0-l (cells-len links)
         ^I32 t0-r (cells-len results) ^I32 t0-s (cells-len struts)
         ^I32 t0-k (cells-len kidbuf) ^I32 t0-t (cells-len tokens)]
@@ -13681,7 +13812,7 @@
     (comment "left of its own height or its slack cells' sizes.")
     (if (== inside 1)
       (if (< from body-end)
-        (let [^I32 trest0 (bl-table-own model tokens boxes box from from inside)]
+        (let [^I32 trest0 (bl-table-own model tokens boxes box from from inside rh tstretch)]
           (if (> trest0 (bl-rh rh from)) (bl-rh-set rh from trest0)))))
     (let [^I32 span-count (cells-len cellboxes) ^:mut ^I32 span-cell 0]
       (while (< span-cell span-count)
@@ -13708,7 +13839,7 @@
         (do (if (== (ar-collapsed model (cells-at model (+ rp cr))) 1)
               (bl-rh-set rh cr 0))
             (set cr (bl-table-next-row rh cr)))))
-    (bl-table-height model box nr sy rh)
+    (set tstretch (bl-table-height model box nr sy rh))
     (comment "B1 (D1296): A ROW NO PAGE HOLDS IS SPLIT, its cells parallel")
     (comment "flows (`bl-split-wants`), and a row this fragment continues is")
     (comment "laid out from its cells' tokens. Its cells are laid out against")
@@ -13736,7 +13867,7 @@
                                            facts cands model flts brk lines tokens intr
                                            heights cellboxes cellfrags rh box from bend
                                            bmax sy room bfresh (- page-room bframe)
-                                           tslack mode dir)))
+                                           tslack tstretch mode dir)))
           (comment "D1591: else between its rows, above the one the room ends in,")
           (comment "where the cells crossing that cut break against the whole room.")
           (if (and (== bgo 0) (and (== carry 0) (> bneed bmax)))
@@ -13746,7 +13877,7 @@
                                               facts cands model flts brk lines tokens intr
                                               heights cellboxes cellfrags rh box from bbrc
                                               bmax sy room bfresh (- page-room bframe)
-                                              0 mode dir)
+                                              0 tstretch mode dir)
                         1)
                   (do (bl-table-save cellfrags savedfrags)
                       (let [^I32 bbans (bl-table-band-split frags links results struts kidbuf
@@ -13806,7 +13937,7 @@
                                            facts cands model flts brk lines tokens intr
                                            heights cellboxes cellfrags rh box from
                                            (+ from 1) hmax sy room tfresh
-                                           (- page-room tframe) tslack mode dir)))
+                                           (- page-room tframe) tslack tstretch mode dir)))
           (if (>= tgo 1)
             (if (or (== room (lu-none)) (> hmax 0))
               (do
@@ -13815,7 +13946,7 @@
                                                 kids facts cands model flts brk lines tokens
                                                 intr heights cellboxes cellfrags from hmax
                                                 inside mode dir)
-                      ^I32 town (bl-table-own model tokens boxes box from from inside)
+                      ^I32 town (bl-table-own model tokens boxes box from from inside rh tstretch)
                       ^I32 tnat (bl-table-row-natural lines heights facts brk model frags
                                                       links results cellboxes cellfrags savedfrags
                                                       from hmax town)]
@@ -13910,7 +14041,7 @@
                                                         brk lines tokens intr heights
                                                         cellboxes cellfrags rh box stop
                                                         tbend hmax2 sy room 1
-                                                        (- page-room tframe2) tslack mode dir))))
+                                                        (- page-room tframe2) tslack tstretch mode dir))))
                    (comment "D1591: and a band below them between its rows, as the")
                    (comment "window's first band (tspan3b).")
                    (if (and (== tlate 0) (and (> tbend (+ stop 1)) (and (> tspan hmax2) (> hmax2 0))))
@@ -13921,7 +14052,7 @@
                                                        brk lines tokens intr heights
                                                        cellboxes cellfrags rh box stop
                                                        lbrc hmax2 sy room 1
-                                                       (- page-room tframe2) 0 mode dir)
+                                                       (- page-room tframe2) 0 tstretch mode dir)
                                  1)
                            (do (bl-table-save cellfrags savedfrags)
                                (let [^I32 lbans (bl-table-band-split frags links results struts
@@ -13956,7 +14087,7 @@
                                                            brk lines tokens intr heights
                                                            cellboxes cellfrags stop hmax2 0
                                                            mode dir)
-                                ^I32 lown (bl-table-own model tokens boxes box stop from 0)
+                                ^I32 lown (bl-table-own model tokens boxes box stop from 0 rh tstretch)
                                 ^I32 lnat (bl-table-row-natural lines heights facts brk model
                                                                 frags links results cellboxes cellfrags
                                                                 savedfrags stop hmax2 lown)]
@@ -15461,8 +15592,15 @@
                                   (let [^I32 topflags (bl-top-flags tokens boxes kid)]
                                     (bl-tok-set tokens (+ (bx-count boxes) 2) topflags)))
                                 (comment "D1547: AN END RETREAT's child is told so")
-                                (comment "(`bl-end-pass`).")
-                                (if (and (== (bl-inside-target upto) k) (== (bl-inside-end upto) 1))
+                                (comment "(`bl-end-pass`). D1631: and a B8 INSIDE")
+                                (comment "one's: its room is cut one unit short of")
+                                (comment "its size to find its last break point")
+                                (comment "(`bl-inside-left`), and a sized descendant")
+                                (comment "crossing that room has none there; it")
+                                (comment "moves past the class A break before it")
+                                (comment "(e22, e30: local headless Chrome breaks")
+                                (comment "between an `auto` box's two sized children).")
+                                (if (== (bl-inside-target upto) k)
                                   (if (< (+ (bx-count boxes) 2) (cells-len tokens))
                                     (let [^I32 endflags (bit-or (cells-at tokens (+ (bx-count boxes) 2)) 128)]
                                       (bl-tok-set tokens (+ (bx-count boxes) 2) endflags))))
@@ -15567,8 +15705,9 @@
                               (if (< upto 0)
                                 (if (== prevk (- k 1))
                                   (if (>= prevk (bl-resume tokens box))
-                                    (if (== (bl-inside-worth brk lines tokens
-                                                             prev kind)
+                                    (if (== (bl-inside-points boxes kids facts
+                                                              model brk lines
+                                                              tokens prev kind)
                                             1)
                                       (set retreat (+ (bl-inside-base)
                                                       prevk)))))))
@@ -16057,7 +16196,11 @@
                                                (quot emark-q 5)))
           ;; D1214: what is left of a definite size, and whether it still
           ;; passes this fragment's room. D1215: whatever stopped it.
-          ^I32 carried (bl-size-carried tokens boxes box)
+          ^I32 carried0 (bl-size-carried tokens boxes box)
+          ;; D1632: a `max-height` box's consumed extent is its own channel.
+          ^I32 maxonly (bl-max-only facts model box)
+          ^I32 carried (* carried0 (- 1 maxonly))
+          ^I32 maxcarried (bl-max-carried tokens boxes facts model box)
           ^I32 sized-less (bl-size-less bsize0
                                         (lu-clamp (bm-at model box
                                                          (bm-edges-block-start)))
@@ -16066,8 +16209,10 @@
                                           lastborder lastbottom end-edge
                                           escaping attached sized-less
                                           carried)
-          ^I32 sized (bl-para-floor lines heights facts model box whole sized-floor
-                                    parafrom paralines top-edge end-edge)
+          ^I32 sized-para (bl-para-floor lines heights facts model box whole sized-floor
+                                         parafrom paralines top-edge end-edge)
+          ^I32 sized (bl-max-left facts model box sized-para maxcarried top-edge
+                                  end-edge stopped (bl-page-room tokens boxes))
           ^I32 splits (bl-size-splits boxes lines heights facts model tokens
                                       box room walking cut stopped pending
                                       content sized kind)
@@ -16088,8 +16233,9 @@
                                      stopped pending kind (+ (+ splits broken) spent)
                                      bsize)
           ^I32 consumed (bl-consumed-out model brk box
-                                         (+ (+ splits broken) spent)
-                                         bsize top-edge carried)
+                                         (+ (+ (+ splits broken) spent)
+                                            (bl-max-stops maxonly stopped))
+                                         bsize top-edge (lu-max carried maxcarried))
           ^I32 fstop (bl-split-pick splits (+ (bl-end-token boxes lines box) 1)
                                     (bl-cut-token cut (bl-final-stop boxes lines box
                                                                      stopped pending)))

@@ -3335,7 +3335,34 @@ final class Round {
             Port.cellsPush(done, 0);
             b += 1;
         }
-        return rdStWalk(model, boxes, kids, parents, sfrags, slinks, rf, done);
+        int grown = rdStWalk(model, boxes, kids, parents, sfrags, slinks, rf, done);
+        // D1631 (B25 leftovers (60)'s rest): AND ONE INSIDE AN ATOMIC
+        // INLINE (an `inline-flex` or `inline-grid` container's table
+        // item, s11), whose contents the line's inline-block layout
+        // places and the root's walk does not reach: its nearest atomic
+        // inline ancestor is laid out on its own, at its used width,
+        // and walked the same.
+        b = 0;
+        while (b < n) {
+            if (Port.cellsAt(done, b) == 0) {
+                if (rdStCandidate(model, boxes, kids, parents, b) >= 0) {
+                    int a = Port.cellsAt(parents, b);
+                    int atom = -1;
+                    while ((a >= 0) && (atom < 0)) {
+                        if ((Boxtree.bxAt(boxes, a, Boxtree.bfOuter()) == Display.otInline()) && (Boxtree.bxAt(boxes, a, Boxtree.bfInner()) != Display.itFlow())) {
+                            atom = a;
+                        }
+                        a = Port.cellsAt(parents, a);
+                    }
+                    if (atom >= 0) {
+                        int af = Blocklayout.blLayout(sfrags, slinks, sresults, sstruts, skidbuf, boxes, kids, facts, scands, model, sflts, brk, lines, stokens, intr, heights, atom, inline, Lu.luNone(), -1, Breaks.bkTypePage(), mode, dir);
+                        grown += rdStWalk(model, boxes, kids, parents, sfrags, slinks, af, done);
+                    }
+                }
+            }
+            b += 1;
+        }
+        return grown;
     }
     public static int rdAbsWidths(Port.Cells model, Port.Cells boxes, Port.Cells kids, Port.Cells intr, Port.Cells rows, Port.Cells posn, Port.Cells parents, Port.Cells widths, Port.Cells poi, int fixed, int root, int inline, int dir) {
         int count = rdFxCount(rows);

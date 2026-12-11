@@ -1,0 +1,18 @@
+D1631/D1632 mutants (mutate.py, mutrun.sh): each baked into the tree, a remote `engine` snapshot pushed, the tree restored (and re-emitted); the restored tree's Go driver rendered every data/d1631 fixture byte-identical to the pre-mutation build.
+engine: passing rows on the snapshot (Linux; the external-tool rows skip there).
+
+m1-empty-worth           run 48729996299  survived 6809 of 6809  EQUIVALENT: an empty box's inside pass now runs under bl-end-pass (m4's mechanism), which refuses the slack cut, so the pass yields no break and the retreat stands; the early 0 only saves the pass (e37-e39 probe the same: no form tells them apart)
+m2-sized-worth           run 48730544988  survived 6809 of 6809  (before r63j existed: the end-pass flag covered every sized form then pinned)
+m2-sized-worth           run 48735553357  RED      6809 of 6811  (a sized box whose children overflow it: the pass breaks between them; Chrome moves it whole)
+m3-one-child-worth       run 48730987114  survived 6809 of 6809  (before r63k existed)
+m3-one-child-worth       run 48736018717  RED      6810 of 6811  (an auto box whose one child is such a sized box)
+m4-inside-not-end-pass   run 48731392340  RED      6808 of 6809  (an auto box's two sized children: the second cut in its slack)
+m5-no-share-own          run 48731861296  RED      6804 of 6809  (a row's share of its table's height not its own)
+m6-height-no-extra       run 48732244869  RED      6806 of 6811  (bl-table-height answers 0)
+m7-no-inline-stretch     run 48732626711  RED      6807 of 6811  (tl-stretch-want not asked)
+m8-no-max-width          run 48733000656  survived 6811 of 6811  EQUIVALENT on r60k: the table's max-width still caps its used width without this cap (another stage applies it; not traced), so the cap is kept as the rule's statement, not as a tested branch
+m9-no-atomic-walk        run 48733403915  RED      6810 of 6811  (an inline-flex container's table item not reached)
+m10-no-max-left          run 48733886164  RED      6806 of 6811  (the continuation not clamped by what is left of the maximum)
+m11-no-max-carry         run 48734323615  RED      6807 of 6811  (the stopped fragment writes nothing consumed)
+m12-max-carried-as-size  run 48734708061  survived 6811 of 6811  EQUIVALENT on every form nome gets right: read as a definite size's carry, `bl-size-less` and `bl-size-floor` give the content height, which `bl-max-left` then clamps the same; it differs only where the cap is not applied (content past a page or a spent maximum, m3/m10/m11, B25 leftovers (8)'s kept rest, no Chrome value to pin)
+m13-no-margin-check      run 48735110097  survived 6811 of 6811  EQUIVALENT: a wrapper with an `auto` inline margin is already its fit-content width in `cb` (`rd-flex-column-widths`, D948), so the stretch writes that width again; r60n pins the result

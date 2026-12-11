@@ -495,7 +495,83 @@ internal static class Tablelayout {
         }
         return 0;
     }
-    internal static int TlOneWidth(Port.Cells boxes, Port.Cells kids, Port.Cells intr, Port.Cells objects, int grid, int cb, Port.Cells model) {
+    internal static int TlStretchWant(Port.Cells boxes, Port.Cells model, Port.Cells parents, int grid, int wrap, int cb) {
+        if (wrap < 0) {
+            return Tableauto.TaAuto();
+        }
+        if (wrap >= Port.CellsLen(parents)) {
+            return Tableauto.TaAuto();
+        }
+        int up = Port.CellsAt(parents, wrap);
+        if (up < 0) {
+            return Tableauto.TaAuto();
+        }
+        if (Sizing.SzIsAuto(Blocklayout.BmAt(model, wrap, Blocklayout.BmMarginInlineStart())) == 1) {
+            return Tableauto.TaAuto();
+        }
+        if (Sizing.SzIsAuto(Blocklayout.BmAt(model, wrap, Blocklayout.BmMarginInlineEnd())) == 1) {
+            return Tableauto.TaAuto();
+        }
+        if (Blocklayout.BmOrthoMode(model, wrap) >= 0) {
+            return Tableauto.TaAuto();
+        }
+        if (Blocklayout.BmOrthoMode(model, grid) >= 0) {
+            return Tableauto.TaAuto();
+        }
+        if (Boxtree.BxAt(boxes, up, Boxtree.BfInner()) == Display.ItFlex()) {
+            if (Blocklayout.BmAt(model, up, Blocklayout.BmFlexDir()) < 2) {
+                return Tableauto.TaAuto();
+            }
+            if (Blocklayout.BmAt(model, up, Blocklayout.BmFlexWrap()) != 0) {
+                return Tableauto.TaAuto();
+            }
+            if (Blocklayout.BmAt(model, wrap, Blocklayout.BmAlignSelf()) != Flexcross.CaStretch()) {
+                return Tableauto.TaAuto();
+            }
+        } else if (Boxtree.BxAt(boxes, up, Boxtree.BfInner()) == Display.ItGrid()) {
+            if (Blocklayout.BmAt(model, wrap, Blocklayout.BmJustifySelf()) != Flexcross.CaStretch()) {
+                return Tableauto.TaAuto();
+            }
+        } else {
+            return Tableauto.TaAuto();
+        }
+        int w = cb;
+        int hi = Blocklayout.BmMaxOf(model, grid);
+        if (hi != Sizing.SzNoMax()) {
+            if (Sizing.SzIsAuto(hi) == 0) {
+                int wcap = hi + (Blocklayout.BmAt(model, grid, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, grid, Blocklayout.BmEdgesInlineEnd()));
+                if (wcap < w) {
+                    w = wcap;
+                }
+            }
+        }
+        if (w <= 0) {
+            return Tableauto.TaAuto();
+        }
+        return w;
+    }
+    internal static int TlParents(Port.Cells boxes, Port.Cells kids, Port.Cells @out) {
+        // Each box's parent, -1 for the root.
+        int n = Boxtree.BxCount(boxes);
+        int b = 0;
+        Port.CellsDrop(@out, 0);
+        while (b < n) {
+            Port.CellsPush(@out, -1);
+            b += 1;
+        }
+        b = 0;
+        while (b < n) {
+            int kn = Boxtree.BxAt(boxes, b, Boxtree.BfCount());
+            int k = 0;
+            while (k < kn) {
+                Port.CellsSet(@out, Boxtree.BxKid(boxes, kids, b, k), b);
+                k += 1;
+            }
+            b += 1;
+        }
+        return 0;
+    }
+    internal static int TlOneWidth(Port.Cells boxes, Port.Cells kids, Port.Cells intr, Port.Cells objects, int grid, int cb, Port.Cells parents, Port.Cells model) {
         int want = TlWant(model, grid, cb, 0);
         int outerEdges = Blocklayout.BmAt(model, grid, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, grid, Blocklayout.BmEdgesInlineEnd());
         int innerRoom = cb - outerEdges;
@@ -509,6 +585,9 @@ internal static class Tablelayout {
         Port.Cells cells = Port.NewCells();
         Port.Cells first = Port.NewCells();
         Port.Cells result = Port.NewCells();
+        if (want < 0) {
+            want = TlStretchWant(boxes, model, parents, grid, wrap, cb);
+        }
         if (want >= 0) {
             want -= outerEdges;
             basis = want;
@@ -621,8 +700,10 @@ internal static class Tablelayout {
         Port.Cells availables = Port.NewCells();
         Port.Cells members = Port.NewCells();
         Port.Cells objects = Port.NewCells();
+        Port.Cells parents = Port.NewCells();
         int b = 0;
         int changed = 0;
+        TlParents(boxes, kids, parents);
         while (b < n) {
             Port.CellsPush(widths, 0);
             Port.CellsPush(availables, 0);
@@ -639,7 +720,7 @@ internal static class Tablelayout {
                     cb = Port.CellsAt(widths, wrap);
                 }
                 Tableedges.TeObjectList(members, b, objects);
-                TlOneWidth(boxes, kids, intr, objects, b, cb, model);
+                TlOneWidth(boxes, kids, intr, objects, b, cb, parents, model);
                 changed += 1;
                 // Only the solved table/wrapper and its descendants changed.
                 // The cached incoming width includes any multicol ancestor;

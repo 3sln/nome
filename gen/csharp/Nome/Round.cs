@@ -3335,7 +3335,34 @@ internal static class Round {
             Port.CellsPush(done, 0);
             b += 1;
         }
-        return RdStWalk(model, boxes, kids, parents, sfrags, slinks, rf, done);
+        int grown = RdStWalk(model, boxes, kids, parents, sfrags, slinks, rf, done);
+        // D1631 (B25 leftovers (60)'s rest): AND ONE INSIDE AN ATOMIC
+        // INLINE (an `inline-flex` or `inline-grid` container's table
+        // item, s11), whose contents the line's inline-block layout
+        // places and the root's walk does not reach: its nearest atomic
+        // inline ancestor is laid out on its own, at its used width,
+        // and walked the same.
+        b = 0;
+        while (b < n) {
+            if (Port.CellsAt(done, b) == 0) {
+                if (RdStCandidate(model, boxes, kids, parents, b) >= 0) {
+                    int a = Port.CellsAt(parents, b);
+                    int atom = -1;
+                    while ((a >= 0) && (atom < 0)) {
+                        if ((Boxtree.BxAt(boxes, a, Boxtree.BfOuter()) == Display.OtInline()) && (Boxtree.BxAt(boxes, a, Boxtree.BfInner()) != Display.ItFlow())) {
+                            atom = a;
+                        }
+                        a = Port.CellsAt(parents, a);
+                    }
+                    if (atom >= 0) {
+                        int af = Blocklayout.BlLayout(sfrags, slinks, sresults, sstruts, skidbuf, boxes, kids, facts, scands, model, sflts, brk, lines, stokens, intr, heights, atom, inline, Lu.LuNone(), -1, Breaks.BkTypePage(), mode, dir);
+                        grown += RdStWalk(model, boxes, kids, parents, sfrags, slinks, af, done);
+                    }
+                }
+            }
+            b += 1;
+        }
+        return grown;
     }
     public static int RdAbsWidths(Port.Cells model, Port.Cells boxes, Port.Cells kids, Port.Cells intr, Port.Cells rows, Port.Cells posn, Port.Cells parents, Port.Cells widths, Port.Cells poi, int @fixed, int root, int inline, int dir) {
         int count = RdFxCount(rows);

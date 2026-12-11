@@ -4,7 +4,8 @@
  (:require [nome.lang :refer [I32 Blob Cells new-cells]]
            [nome.port :refer [cells-at cells-len cells-push cells-set cells-drop]]
            [nome.boxtree :refer [bx-at bx-kid bx-count bf-inner bf-count bf-el]]
-           [nome.display :refer [it-table it-table-cell it-table-row
+           [nome.flexcross :refer [ca-stretch]]
+           [nome.display :refer [it-flex it-grid it-table it-table-cell it-table-row
                                  it-table-row-group it-table-header-group it-table-footer-group
                                  it-table-column it-table-column-group it-table-caption]]
            [nome.tablegrid :refer [tg-build tg-group]]
@@ -24,8 +25,10 @@
                                      bm-border-block-start bm-border-block-end
                                      bm-border-inline-start bm-border-inline-end
                                      bm-float bm-used-inline bl-content-inline bl-content-inline-cache
-                                     bl-in-at bl-in-min bl-in-max bm-ortho-mode]]
-           [nome.sizing :refer [sz-auto sz-is-auto]]
+                                     bl-in-at bl-in-min bl-in-max bm-ortho-mode
+                                     bm-align-self bm-justify-self bm-flex-dir bm-flex-wrap
+                                     bm-max-of]]
+           [nome.sizing :refer [sz-auto sz-is-auto sz-no-max]]
            [nome.lu :refer [lu-scale]]
            [kin.lang :refer [defn return let set while if do comment
                              + - * < > <= >= == != and or]]))
@@ -339,8 +342,59 @@
               (cells-set pcts c pct) (set left (- left pct)))
             (set c (+ c 1))))))
   (return 0))
+;; D1631 (B25 leftovers (60)'s rest, the inline axis): A TABLE WRAPPER THAT
+;; IS A STRETCHED ITEM ACROSS ITS INLINE AXIS -- a column flex container's
+;; (css-flexbox-1 9.4 step 11) or a grid area's (css-grid-2 11.3, css-align-3
+;; 6.1 `normal`/`stretch`) -- is as wide as its line or area, and its table
+;; with it: css-flexbox-1 4 makes the wrapper the item, and CSS 2.1 17.4 sizes
+;; the table box from the wrapper's width. The table kept its shrink-to-fit
+;; width (a 20px table in a 200px column; local headless Chrome 200px). The
+;; stretched width is taken as the table's specified one (CSS 2.1 17.5.2: the
+;; used width is still at least the columns' minimum), no wider than its
+;; `max-width`. Not a wrapping column, whose line is not the container's
+;; width (D972), nor a wrapper with an `auto` inline margin, which takes the
+;; item's fit-content width. Answers the border-box width or `ta-auto`.
+(defn ^I32 tl-stretch-want [^Cells boxes ^Cells model ^Cells parents ^I32 grid
+                            ^I32 wrap ^I32 cb]
+  (if (< wrap 0) (return (ta-auto)))
+  (if (>= wrap (cells-len parents)) (return (ta-auto)))
+  (let [^I32 up (cells-at parents wrap)]
+    (if (< up 0) (return (ta-auto)))
+    (if (== (sz-is-auto (bm-at model wrap (bm-margin-inline-start))) 1) (return (ta-auto)))
+    (if (== (sz-is-auto (bm-at model wrap (bm-margin-inline-end))) 1) (return (ta-auto)))
+    (if (>= (bm-ortho-mode model wrap) 0) (return (ta-auto)))
+    (if (>= (bm-ortho-mode model grid) 0) (return (ta-auto)))
+    (if (== (bx-at boxes up (bf-inner)) (it-flex))
+      (do (if (< (bm-at model up (bm-flex-dir)) 2) (return (ta-auto)))
+          (if (!= (bm-at model up (bm-flex-wrap)) 0) (return (ta-auto)))
+          (if (!= (bm-at model wrap (bm-align-self)) (ca-stretch)) (return (ta-auto))))
+      (if (== (bx-at boxes up (bf-inner)) (it-grid))
+        (if (!= (bm-at model wrap (bm-justify-self)) (ca-stretch)) (return (ta-auto)))
+        (return (ta-auto))))
+    (let [^:mut ^I32 w cb
+          ^I32 hi (bm-max-of model grid)]
+      (if (!= hi (sz-no-max))
+        (if (== (sz-is-auto hi) 0)
+          (let [^I32 wcap (+ hi (+ (bm-at model grid (bm-edges-inline-start))
+                                  (bm-at model grid (bm-edges-inline-end))))]
+            (if (< wcap w) (set w wcap)))))
+      (if (<= w 0) (return (ta-auto)))
+      (return w))))
+(defn ^I32 tl-parents [^Cells boxes ^Cells kids ^:mut ^Cells out]
+  (comment "Each box's parent, -1 for the root.")
+  (let [^I32 n (bx-count boxes) ^:mut ^I32 b 0]
+    (cells-drop out 0)
+    (while (< b n) (do (cells-push out -1) (set b (+ b 1))))
+    (set b 0)
+    (while (< b n)
+      (do (let [^I32 kn (bx-at boxes b (bf-count)) ^:mut ^I32 k 0]
+            (while (< k kn)
+              (do (cells-set out (bx-kid boxes kids b k) b)
+                  (set k (+ k 1)))))
+          (set b (+ b 1)))))
+  (return 0))
 (defn ^I32 tl-one-width [^Cells boxes ^Cells kids ^Cells intr ^Cells objects ^I32 grid
-                           ^I32 cb ^:mut ^Cells model]
+                           ^I32 cb ^Cells parents ^:mut ^Cells model]
   (let [^:mut ^I32 want (tl-want model grid cb 0)
         ^I32 outer-edges (+ (bm-at model grid (bm-edges-inline-start))
                             (bm-at model grid (bm-edges-inline-end)))
@@ -349,6 +403,7 @@
         ^:mut ^I32 basis inner-room ^:mut ^I32 capmin 0 ^:mut ^I32 fixed 0
         ^:mut ^I32 used 0 ^Cells cols (new-cells) ^Cells cells (new-cells)
         ^Cells first (new-cells) ^Cells result (new-cells)]
+    (if (< want 0) (set want (tl-stretch-want boxes model parents grid wrap cb)))
     (if (>= want 0) (do (set want (- want outer-edges)) (set basis want)))
     (if (and (== (td-at model grid (td-fixed)) 1) (>= want 0)) (set fixed 1))
     (if (>= wrap 0)
@@ -436,8 +491,9 @@
 (defn ^:pub ^I32 tl-widths [^Cells boxes ^Cells kids ^Cells facts ^Cells intr
                              ^I32 rootbox ^I32 avail ^I32 dir ^:mut ^Cells model]
   (let [^I32 n (bx-count boxes) ^Cells widths (new-cells) ^Cells availables (new-cells)
-        ^Cells members (new-cells) ^Cells objects (new-cells)
+        ^Cells members (new-cells) ^Cells objects (new-cells) ^Cells parents (new-cells)
         ^:mut ^I32 b 0 ^:mut ^I32 changed 0]
+    (tl-parents boxes kids parents)
     (while (< b n) (do (cells-push widths 0) (cells-push availables 0) (set b (+ b 1))))
     (bl-content-inline-cache model boxes kids rootbox avail dir widths availables)
     (te-grid-index boxes model members)
@@ -448,7 +504,7 @@
                   ^:mut ^I32 cb (cells-at widths b)]
               (if (>= wrap 0) (set cb (cells-at widths wrap)))
               (te-object-list members b objects)
-              (tl-one-width boxes kids intr objects b cb model)
+              (tl-one-width boxes kids intr objects b cb parents model)
               (set changed (+ changed 1))
               (comment "Only the solved table/wrapper and its descendants changed.")
               (comment "The cached incoming width includes any multicol ancestor;")

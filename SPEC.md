@@ -1107,8 +1107,14 @@ This stage owns:
   is a flex or grid item, the document is laid out once, unpaginated, and a
   wrapper fragment taller than its captions and table gives the table that
   much more `height` (clamped by its `max-height`), which its rows share
-  (CSS 2.1 17.5.3). Not yet: the inline axis (a column's or grid area's
-  width) or an `inline-flex` container's item. An ATOMIC INLINE child
+  (CSS 2.1 17.5.3). An item inside an atomic inline (an `inline-flex` or
+  `inline-grid` container's) is reached by laying out its nearest atomic
+  inline ancestor on its own (D1631). Across the INLINE axis (D1631,
+  `tl-stretch-want`): a wrapper stretched in a column flex container (not a
+  wrapping one) or a grid area (`justify-self` `normal`/`stretch`), with no
+  `auto` inline margin, gives its table its width as a specified one (CSS
+  2.1 17.5.2: still at least the columns' minimum), no wider than the
+  table's `max-width`. An ATOMIC INLINE child
   (an inline-block, an inline flex or grid container) is such a child too
   (D1584): a size the text pass wrote for a box holding lines is its
   content's, not a definite one, so a percentage under it stays kept; once
@@ -2773,7 +2779,14 @@ broken one grew past it and showed what it clips. It is laid out whole at
 its clamped size, moved to a page that holds it or sliced where none does,
 also where its content is shorter than the maximum (Chrome breaks such a
 box; nome keeps the one rule a definite height has). A `visible` box with a
-`max-height` still breaks and is clamped per fragment (B25 leftovers (8)).
+`max-height` still breaks; since D1632 an `auto` one carries what its
+stopped fragments consumed (`bl-max-carried`, its own channel: for a box
+with no minimum `bl-size-carried` stays 0, so nothing reads it as a definite
+size's or a minimum's) and the fragment its content finishes in is clamped
+by what is left of the maximum (`bl-max-left`), where a page holds that
+content and the maximum is not already spent. Content that goes on past a
+spent maximum still widens the box (Chrome carries it on as overflow, a
+parallel flow nome has for a definite size only; B25 leftovers (8)).
 
 **And monolithic content taller than its page is sliced, never lost**
 (css-break-3 §4.4, D1296). A block child that no rule may break and that
@@ -2893,7 +2906,12 @@ part. It still moves whole where a row of it, or the table, says
 through), where a crossing cell says it, begins with a picture a fresh page
 holds (`bl-first-mono`) or cannot break before its first content (orphans);
 a row whose height is its own or a cell's definite `height` breaks in its
-slack (D1581). A band whose LOWER row the room ends in and cannot break there
+slack (D1581), and since D1632 so does a row of a table with a height of its
+own (a `height`, or a flex or grid item's stretch): the rows' shares of it
+(CSS 2.1 17.5.3, `bl-table-height`'s extra) make each row's used height its
+own (`bl-table-own`), so a `height: 145px` table crossing a page, alone or
+as a flex item, breaks in its slack rather than moving whole (local
+headless Chrome the same). A band whose LOWER row the room ends in and cannot break there
 (its cell could place one line, orphans, or says `break-inside: avoid`)
 breaks BETWEEN its rows (D1591, `bl-table-room-row`): the rows above that row
 stay, the cells crossing the cut break against the whole room and reach its
@@ -7262,7 +7280,16 @@ Carried into `ROADMAP.md` rather than guessed at here.
    the child before the refused point (B8, css-break-3 3.2's class B points:
    a `break-after: avoid` paragraph at a column's or page's foot leaves its
    last lines to the next one rather than moving whole) and moves the child
-   whole only where nothing inside it may break. A block's own `avoid` is
+   whole only where nothing inside it may break. The inside pass is tried
+   only on a child with a break point of its own (D1631, `bl-inside-points`):
+   a paragraph of an `auto` height with two lines left, or an `auto` block
+   with two in-flow children past its resume point (or one that has one); an
+   empty box, a box with a definite height, and one whose only in-flow child
+   has none move whole, with what follows (an empty `height: 30px` box
+   before a `break-after: avoid` was broken in its slack one unit short of
+   its end). The pass's child is laid out under `bl-end-pass` too, so a
+   sized descendant crossing its cut room moves past the class A break
+   before it instead of being cut in its slack. A block's own `avoid` is
    not lost to its children's `auto` (§3.1.1 carries forced values only).
    **Overflow columns** (B8, css-multicol-1 8.2): where the container's
    `height` or `max-height`, and not the page, bounds the columns, content

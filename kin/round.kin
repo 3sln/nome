@@ -3499,7 +3499,32 @@
                              inline (lu-none) -1 (bk-type-page) mode dir)]
       (set b 0)
       (while (< b n) (do (cells-push done 0) (set b (+ b 1))))
-      (return (rd-st-walk model boxes kids parents sfrags slinks rf done)))))
+      (let [^:mut ^I32 grown (rd-st-walk model boxes kids parents sfrags slinks rf done)]
+        (comment "D1631 (B25 leftovers (60)'s rest): AND ONE INSIDE AN ATOMIC")
+        (comment "INLINE (an `inline-flex` or `inline-grid` container's table")
+        (comment "item, s11), whose contents the line's inline-block layout")
+        (comment "places and the root's walk does not reach: its nearest atomic")
+        (comment "inline ancestor is laid out on its own, at its used width,")
+        (comment "and walked the same.")
+        (set b 0)
+        (while (< b n)
+          (do (if (== (cells-at done b) 0)
+                (if (>= (rd-st-candidate model boxes kids parents b) 0)
+                  (let [^:mut ^I32 a (cells-at parents b) ^:mut ^I32 atom -1]
+                    (while (and (>= a 0) (< atom 0))
+                      (do (if (and (== (bx-at boxes a (bf-outer)) (ot-inline))
+                                   (!= (bx-at boxes a (bf-inner)) (it-flow)))
+                            (set atom a))
+                          (set a (cells-at parents a))))
+                    (if (>= atom 0)
+                      (let [^I32 af (bl-layout sfrags slinks sresults sstruts skidbuf boxes kids
+                                               facts scands model sflts brk lines stokens intr
+                                               heights atom inline (lu-none) -1 (bk-type-page)
+                                               mode dir)]
+                        (set grown (+ grown (rd-st-walk model boxes kids parents sfrags
+                                                        slinks af done))))))))
+              (set b (+ b 1))))
+        (return grown)))))
 
 ;; AN ABSOLUTELY POSITIONED BOX'S LINES ARE BROKEN AT ITS OWN WIDTH (D1240).
 ;; CSS 2.1 10.3.7: with `width: auto`, `left` and `right` both given make the

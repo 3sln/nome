@@ -8,6 +8,7 @@ import (
 	"nome/blocklayout"
 	"nome/boxtree"
 	"nome/display"
+	"nome/flexcross"
 	"nome/lu"
 	"nome/port"
 	"nome/sizing"
@@ -539,7 +540,86 @@ func tlAutoHints(boxes *port.Cells, objects *port.Cells, model *port.Cells, grid
 	return 0
 }
 
-func tlOneWidth(boxes *port.Cells, kids *port.Cells, intr *port.Cells, objects *port.Cells, grid int32, cb int32, model *port.Cells) int32 {
+func tlStretchWant(boxes *port.Cells, model *port.Cells, parents *port.Cells, grid int32, wrap int32, cb int32) int32 {
+	parentsV := parents.V
+	if wrap < 0 {
+		return tableauto.TaAuto()
+	}
+	if wrap >= int32(len(parentsV)) {
+		return tableauto.TaAuto()
+	}
+	var up int32 = parentsV[wrap]
+	if up < 0 {
+		return tableauto.TaAuto()
+	}
+	if sizing.SzIsAuto(blocklayout.BmAt(model, wrap, blocklayout.BmMarginInlineStart())) == 1 {
+		return tableauto.TaAuto()
+	}
+	if sizing.SzIsAuto(blocklayout.BmAt(model, wrap, blocklayout.BmMarginInlineEnd())) == 1 {
+		return tableauto.TaAuto()
+	}
+	if blocklayout.BmOrthoMode(model, wrap) >= 0 {
+		return tableauto.TaAuto()
+	}
+	if blocklayout.BmOrthoMode(model, grid) >= 0 {
+		return tableauto.TaAuto()
+	}
+	if boxtree.BxAt(boxes, up, boxtree.BfInner()) == display.ItFlex() {
+		if blocklayout.BmAt(model, up, blocklayout.BmFlexDir()) < 2 {
+			return tableauto.TaAuto()
+		}
+		if blocklayout.BmAt(model, up, blocklayout.BmFlexWrap()) != 0 {
+			return tableauto.TaAuto()
+		}
+		if blocklayout.BmAt(model, wrap, blocklayout.BmAlignSelf()) != flexcross.CaStretch() {
+			return tableauto.TaAuto()
+		}
+	} else if boxtree.BxAt(boxes, up, boxtree.BfInner()) == display.ItGrid() {
+		if blocklayout.BmAt(model, wrap, blocklayout.BmJustifySelf()) != flexcross.CaStretch() {
+			return tableauto.TaAuto()
+		}
+	} else {
+		return tableauto.TaAuto()
+	}
+	var w int32 = cb
+	var hi int32 = blocklayout.BmMaxOf(model, grid)
+	if hi != sizing.SzNoMax() {
+		if sizing.SzIsAuto(hi) == 0 {
+			var wcap int32 = hi + (blocklayout.BmAt(model, grid, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, grid, blocklayout.BmEdgesInlineEnd()))
+			if wcap < w {
+				w = wcap
+			}
+		}
+	}
+	if w <= 0 {
+		return tableauto.TaAuto()
+	}
+	return w
+}
+
+func tlParents(boxes *port.Cells, kids *port.Cells, out *port.Cells) int32 {
+	// Each box's parent, -1 for the root.
+	var n int32 = boxtree.BxCount(boxes)
+	var b int32 = 0
+	port.CellsDrop(out, 0)
+	for b < n {
+		port.CellsPush(out, -1)
+		b += 1
+	}
+	b = 0
+	for b < n {
+		var kn int32 = boxtree.BxAt(boxes, b, boxtree.BfCount())
+		var k int32 = 0
+		for k < kn {
+			port.CellsSet(out, boxtree.BxKid(boxes, kids, b, k), b)
+			k += 1
+		}
+		b += 1
+	}
+	return 0
+}
+
+func tlOneWidth(boxes *port.Cells, kids *port.Cells, intr *port.Cells, objects *port.Cells, grid int32, cb int32, parents *port.Cells, model *port.Cells) int32 {
 	objectsV := objects.V
 	var want int32 = tlWant(model, grid, cb, 0)
 	var outerEdges int32 = blocklayout.BmAt(model, grid, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, grid, blocklayout.BmEdgesInlineEnd())
@@ -554,6 +634,9 @@ func tlOneWidth(boxes *port.Cells, kids *port.Cells, intr *port.Cells, objects *
 	var cells *port.Cells = port.NewCells()
 	var first *port.Cells = port.NewCells()
 	var result *port.Cells = port.NewCells()
+	if want < 0 {
+		want = tlStretchWant(boxes, model, parents, grid, wrap, cb)
+	}
 	if want >= 0 {
 		want -= outerEdges
 		basis = want
@@ -669,8 +752,10 @@ func TlWidths(boxes *port.Cells, kids *port.Cells, facts *port.Cells, intr *port
 	var availables *port.Cells = port.NewCells()
 	var members *port.Cells = port.NewCells()
 	var objects *port.Cells = port.NewCells()
+	var parents *port.Cells = port.NewCells()
 	var b int32 = 0
 	var changed int32 = 0
+	tlParents(boxes, kids, parents)
 	for b < n {
 		port.CellsPush(widths, 0)
 		port.CellsPush(availables, 0)
@@ -687,7 +772,7 @@ func TlWidths(boxes *port.Cells, kids *port.Cells, facts *port.Cells, intr *port
 				cb = port.CellsAt(widths, wrap)
 			}
 			tableedges.TeObjectList(members, b, objects)
-			tlOneWidth(boxes, kids, intr, objects, b, cb, model)
+			tlOneWidth(boxes, kids, intr, objects, b, cb, parents, model)
 			changed += 1
 			// Only the solved table/wrapper and its descendants changed.
 			// The cached incoming width includes any multicol ancestor;

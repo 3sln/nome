@@ -3607,7 +3607,34 @@ func RdStretchTables(model *port.Cells, facts *port.Cells, boxes *port.Cells, ki
 		port.CellsPush(done, 0)
 		b += 1
 	}
-	return rdStWalk(model, boxes, kids, parents, sfrags, slinks, rf, done)
+	var grown int32 = rdStWalk(model, boxes, kids, parents, sfrags, slinks, rf, done)
+	// D1631 (B25 leftovers (60)'s rest): AND ONE INSIDE AN ATOMIC
+	// INLINE (an `inline-flex` or `inline-grid` container's table
+	// item, s11), whose contents the line's inline-block layout
+	// places and the root's walk does not reach: its nearest atomic
+	// inline ancestor is laid out on its own, at its used width,
+	// and walked the same.
+	b = 0
+	for b < n {
+		if port.CellsAt(done, b) == 0 {
+			if rdStCandidate(model, boxes, kids, parents, b) >= 0 {
+				var a int32 = port.CellsAt(parents, b)
+				var atom int32 = -1
+				for (a >= 0) && (atom < 0) {
+					if (boxtree.BxAt(boxes, a, boxtree.BfOuter()) == display.OtInline()) && (boxtree.BxAt(boxes, a, boxtree.BfInner()) != display.ItFlow()) {
+						atom = a
+					}
+					a = port.CellsAt(parents, a)
+				}
+				if atom >= 0 {
+					var af int32 = blocklayout.BlLayout(sfrags, slinks, sresults, sstruts, skidbuf, boxes, kids, facts, scands, model, sflts, brk, lines, stokens, intr, heights, atom, inline, lu.LuNone(), -1, breaks.BkTypePage(), mode, dir)
+					grown += rdStWalk(model, boxes, kids, parents, sfrags, slinks, af, done)
+				}
+			}
+		}
+		b += 1
+	}
+	return grown
 }
 
 func RdAbsWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, intr *port.Cells, rows *port.Cells, posn *port.Cells, parents *port.Cells, widths *port.Cells, poi *port.Cells, fixed int32, root int32, inline int32, dir int32) int32 {

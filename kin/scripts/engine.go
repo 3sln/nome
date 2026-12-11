@@ -4396,7 +4396,10 @@ func main() {
         check("D1567 (control) a percentage of an auto height is none: the box breaks",vis(hz,oc,p150+`<div><div class=y style="overflow:hidden;max-height:40%">`+mx+`</div></div><div class=k style="height:10px"></div>`,false),"2 p0 [B0,0,25600,9600 Y0,9600,25600,3200] p1 [Y0,0,25600,9600 R0,3200,25600,6400 K0,9600,25600,640]")
         check("D1567 (control) one with no max-height breaks",vis(hz,oc,p150+`<div class=y style="overflow:hidden">`+mx+`</div><div class=k style="height:10px"></div>`,false),"2 p0 [B0,0,25600,9600 Y0,9600,25600,3200] p1 [Y0,0,25600,9600 R0,3200,25600,6400 K0,9600,25600,640]")
         check("D1567 (control) max-height:none breaks",vis(hz,oc,p150+`<div class=y style="overflow:hidden;max-height:none">`+mx+`</div><div class=k style="height:10px"></div>`,false),"2 p0 [B0,0,25600,9600 Y0,9600,25600,3200] p1 [Y0,0,25600,9600 R0,3200,25600,6400 K0,9600,25600,640]")
-        check("D1567 (control) a visible box with a max-height breaks (its size across the break: B25 leftovers (8))",vis(hz,oc,p150+`<div class=y style="max-height:120px">`+mx+`</div><div class=k style="height:10px"></div>`,false),"2 p0 [B0,0,25600,9600 Y0,9600,25600,3200] p1 [Y0,0,25600,7680 R0,3200,25600,6400 K0,7680,25600,640]")
+        // D1632 (B25 leftovers (8)'s rest): and is no taller across its pages
+        // than its maximum, 50 + 70px (local headless Chrome's mhv); it was
+        // clamped by the whole maximum again on the next page (50 + 120px).
+        check("D1567 (control) a visible box with a max-height breaks, D1632 its maximum consumed across the break",vis(hz,oc,p150+`<div class=y style="max-height:120px">`+mx+`</div><div class=k style="height:10px"></div>`,false),"2 p0 [B0,0,25600,9600 Y0,9600,25600,3200] p1 [Y0,0,25600,4480 R0,3200,25600,6400 K0,4480,25600,640]")
     }
 
     // D1452 (B25, P8.1): (1) A FINISHED ITEM OF A SPLIT ROW IS NOUGHT TALL ON
@@ -4859,6 +4862,61 @@ func main() {
         check("D1627 table flex item: its rows share the stretch",orth(`<div style="display:flex">`+tgreen+`<div style="display:table;margin-top:10px"><div style="display:table-row"><div style="display:table-cell">X</div></div><div style="display:table-row"><div style="display:table-cell;background:blue">X</div></div></div></div>`),"p0 [3200,5120,1280,4480]")
         check("D1627 table flex item: its own align-self",orth(`<div style="display:flex">`+tgreen+`<div style="display:table;align-self:center;background:blue"><div>X</div></div></div>`),"p0 [3200,4160,1280,1280]")
         check("D1627 table flex item: (control) align-items flex-start",orth(`<div style="display:flex;align-items:flex-start">`+tgreen+ttb+`</div>`),"p0 [3200,0,1280,1280]")
+        // D1631 (B25 leftovers (63), css-break-3 4.1): A B8 SECOND PASS ONLY
+        // OVER A BOX WITH A BREAK POINT OF ITS OWN. A box before a refused
+        // `break-after: avoid` with none -- empty, sized, or one sized child --
+        // was cut in its slack one unit short of its end (its last unit alone
+        // on the next page); it moves with what follows. An `auto` box with
+        // two sized children breaks between them. The blue fill is the box (or
+        // its second child); local headless Chrome's
+        // (docs/research/data/d1631/chrome.txt).
+        av:=`<div style="height:40px;break-inside:avoid"></div>`
+        check("D1631 avoid retreat: an empty sized paragraph moves with what follows",orth(`<div style="height:360px"></div><p style="margin:0;height:30px;break-after:avoid;background:blue"></p>`+av),"p0 [] p1 [0,0,25600,1920]")
+        check("D1631 avoid retreat: before a one-line block",orth(`<div style="height:360px"></div><p style="margin:0;height:30px;break-after:avoid;background:blue"></p><div>X</div>`),"p0 [] p1 [0,0,25600,1920]")
+        check("D1631 avoid retreat: a sized box with two children moves whole",orth(`<div style="height:360px"></div><div style="height:30px;break-after:avoid;background:blue"><div style="height:10px"></div><div style="height:10px"></div></div>`+av),"p0 [] p1 [0,0,25600,1920]")
+        check("D1631 avoid retreat: an auto box whose one child is sized",orth(`<div style="height:360px"></div><div style="break-after:avoid"><div style="height:20px;background:blue"></div></div>`+av),"p0 [] p1 [0,0,25600,1280]")
+        check("D1631 avoid retreat: an abspos placeholder is no break point",orth(`<div style="height:360px"></div><p style="margin:0;height:30px;break-after:avoid;background:blue"><span style="position:absolute"></span></p>`+av),"p0 [] p1 [0,0,25600,1920]")
+        check("D1631 avoid retreat: a sized paragraph of four lines moves whole",orth(`<div style="height:300px"></div><p style="margin:0;height:90px;break-after:avoid;background:blue">X<br>X<br>X<br>X</p>`+av),"p0 [] p1 [0,0,25600,5760]")
+        check("D1631 avoid retreat: an auto box breaks between its two sized children",orth(`<div style="height:360px"></div><div style="break-after:avoid"><div style="height:20px"></div><div style="height:20px;background:blue"></div></div>`+av),"p0 [] p1 [0,0,25600,1280]")
+        check("D1631 avoid retreat: a sized box moves whole though its children overflow it",orth(`<div style="height:360px"></div><div style="height:30px;break-after:avoid"><div style="height:10px"></div><div style="height:25px;background:blue"></div></div>`+av),"p0 [] p1 [0,640,25600,1600]")
+        check("D1631 avoid retreat: an auto box whose one child is such a sized box",orth(`<div style="height:360px"></div><div style="break-after:avoid"><div style="height:30px"><div style="height:10px"></div><div style="height:25px;background:blue"></div></div></div>`+av),"p0 [] p1 [0,640,25600,1600]")
+        check("D1631 avoid retreat: (control) an auto paragraph breaks between its lines",orth(`<div style="height:300px"></div><p style="margin:0;break-after:avoid;background:blue">X<br>X<br>X<br>X</p>`+av),"p0 [0,19200,25600,6400] p1 [0,0,25600,2560]")
+        check("D1631 avoid retreat: (control) an empty box after it is sliced instead",orth(`<div style="height:360px"></div><p style="margin:0;height:30px;break-after:avoid;background:blue"></p><div style="height:40px"></div>`),"p0 [0,23040,25600,1920] p1 []")
+        // D1631 (B25 leftovers (60)'s rest, css-flexbox-1 9.4 step 11, css-grid-2
+        // 11.3, CSS 2.1 17.5.2): A TABLE ITEM STRETCHED ACROSS ITS INLINE AXIS
+        // -- a column flex container's, a grid area's -- is as wide as its line
+        // or area (its `max-width` still caps it, its margins still take their
+        // part), and an `inline-flex` container's table item is stretched in
+        // its block axis as a block-level one's is. Local headless Chrome's.
+        check("D1631 table item inline stretch: a column flex container's",orth(`<div style="display:flex;flex-direction:column;width:200px">`+tgreen+ttb+`</div>`),"p0 [0,9600,12800,1280]")
+        check("D1631 table item inline stretch: a grid area's",orth(`<div style="display:grid;grid-template-columns:50px 300px">`+tgreen+ttb+`</div>`),"p0 [3200,0,19200,9600]")
+        check("D1631 table item inline stretch: less its margins",orth(`<div style="display:flex;flex-direction:column;width:200px">`+tgreen+`<div style="display:table;margin:0 10px;background:blue"><div>X</div></div></div>`),"p0 [640,9600,11520,1280]")
+        check("D1631 table item inline stretch: no wider than its max-width",orth(`<div style="display:flex;flex-direction:column;width:200px">`+tgreen+`<div style="display:table;max-width:120px;background:blue"><div>X</div></div></div>`),"p0 [0,9600,7680,1280]")
+        check("D1631 table item inline stretch: an inline-flex container's, in its block axis",orth(`<div style="display:inline-flex">`+tgreen+ttb+`</div>`),"p0 [3200,0,1280,9600]")
+        check("D1631 table item inline stretch: (control) an auto margin keeps its fit-content width",orth(`<div style="display:flex;flex-direction:column;width:200px">`+tgreen+`<div style="display:table;margin-left:auto;background:blue"><div>X</div></div></div>`),"p0 [11520,9600,1280,1280]")
+        check("D1631 table item inline stretch: (control) align-items flex-start",orth(`<div style="display:flex;flex-direction:column;width:200px;align-items:flex-start">`+tgreen+ttb+`</div>`),"p0 [0,9600,1280,1280]")
+        // D1632 (B25 leftovers (64), CSS 2.1 17.5.3): A TABLE WITH A HEIGHT OF
+        // ITS OWN CROSSING THE PAGE breaks in its rows' shares of it, alone or
+        // as a flex item (with a `height`, or stretched); it moved whole (and
+        // a 900px one on a 400px page printed 20px). Local headless Chrome's.
+        td1:=`<tr><td style="padding:0">X</td></tr>`
+        check("D1632 sized table: broken in its slack",orth(`<div style="height:300px"></div><table style="height:145px;border-spacing:0;background:blue">`+td1+`</table>`),"p0 [0,19200,1280,6400] p1 [0,0,1280,2880]")
+        check("D1632 sized table: taller than two pages",orth(`<div style="height:300px"></div><table style="height:900px;border-spacing:0;background:blue">`+td1+`</table>`),"p0 [0,19200,1280,6400] p1 [0,0,1280,25600] p2 [0,0,1280,25600]")
+        check("D1632 sized table: a flex item's",orth(`<div style="height:300px"></div><div style="display:flex">`+tgreen+`<div style="display:table;height:145px;background:blue"><div>X</div></div></div>`),"p0 [3200,19200,1280,6400] p1 [3200,0,1280,2880]")
+        check("D1632 sized table: a stretched flex item's",orth(`<div style="height:300px"></div><div style="display:flex">`+tgreen+ttb+`</div>`),"p0 [3200,19200,1280,6400] p1 [3200,0,1280,3200]")
+        check("D1632 sized table: below its caption",orth(`<div style="height:300px"></div><table style="height:145px;border-spacing:0;background:blue"><caption style="height:20px">C</caption>`+td1+`</table>`),"p0 [0,20480,1280,5120] p1 [0,0,1280,4160]")
+        check("D1632 sized table: (control) a row that avoids a break moves whole",orth(`<div style="height:300px"></div><table style="height:145px;border-spacing:0;background:blue"><tr style="break-inside:avoid"><td style="padding:0">X</td></tr></table>`),"p0 [] p1 [0,0,1280,9280]")
+        // D1632 (B25 leftovers (8)'s rest, css-break-3 4.4, CSS 2.1 10.7): AN
+        // `auto` BOX'S `max-height` IS CONSUMED ACROSS ITS FRAGMENTS. A broken
+        // one was clamped by the whole maximum again on the next page, what
+        // follows (blue) 50px low. Local headless Chrome's.
+        mx:=`<div style="height:100px"></div><div style="height:100px"></div>`
+        bl10:=`<div style="height:10px;background:blue"></div>`
+        check("D1632 max-height across a break: what is left of it",orth(`<div style="height:350px"></div><div style="max-height:120px">`+mx+`</div>`+bl10),"p0 [] p1 [0,4480,25600,640]")
+        check("D1632 max-height across a break: past its padding",orth(`<div style="height:350px"></div><div style="max-height:120px;padding-top:10px">`+mx+`</div>`+bl10),"p0 [] p1 [0,5120,25600,640]")
+        check("D1632 max-height across a break: with a minimum",orth(`<div style="height:350px"></div><div style="max-height:120px;min-height:20px">`+mx+`</div>`+bl10),"p0 [] p1 [0,4480,25600,640]")
+        check("D1632 max-height across a break: nested",orth(`<div style="height:350px"></div><div><div style="max-height:120px">`+mx+`</div></div>`+bl10),"p0 [] p1 [0,4480,25600,640]")
+        check("D1632 max-height across a break: (control) content under the maximum",orth(`<div style="height:350px"></div><div style="max-height:300px">`+mx+`</div>`+bl10),"p0 [] p1 [0,9600,25600,640]")
     }
     {
         e:=mustNome(nomeapi.New(nomeapi.NewConfig()))

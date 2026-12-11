@@ -5,6 +5,7 @@ use crate::nome::adjoin::*;
 use crate::nome::blocklayout::*;
 use crate::nome::boxtree::*;
 use crate::nome::display::*;
+use crate::nome::flexcross::*;
 use crate::nome::lu::*;
 use crate::nome::sizing::*;
 use crate::nome::tableauto::*;
@@ -504,7 +505,83 @@ pub(crate) fn tl_auto_hints(boxes: &mut crate::port::Cells, objects: &mut crate:
     }
     return 0;
 }
-pub(crate) fn tl_one_width(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, intr: &mut crate::port::Cells, objects: &mut crate::port::Cells, grid: i32, cb: i32, mut model: &mut crate::port::Cells) -> i32 {
+pub(crate) fn tl_stretch_want(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, parents: &mut crate::port::Cells, grid: i32, wrap: i32, cb: i32) -> i32 {
+    if wrap < 0 {
+        return ta_auto();
+    }
+    if wrap >= crate::port::cells_len(parents) {
+        return ta_auto();
+    }
+    let up: i32 = crate::port::cells_at(parents, wrap);
+    if up < 0 {
+        return ta_auto();
+    }
+    if sz_is_auto(bm_at(model, wrap, bm_margin_inline_start())) == 1 {
+        return ta_auto();
+    }
+    if sz_is_auto(bm_at(model, wrap, bm_margin_inline_end())) == 1 {
+        return ta_auto();
+    }
+    if bm_ortho_mode(model, wrap) >= 0 {
+        return ta_auto();
+    }
+    if bm_ortho_mode(model, grid) >= 0 {
+        return ta_auto();
+    }
+    if bx_at(boxes, up, bf_inner()) == it_flex() {
+        if bm_at(model, up, bm_flex_dir()) < 2 {
+            return ta_auto();
+        }
+        if bm_at(model, up, bm_flex_wrap()) != 0 {
+            return ta_auto();
+        }
+        if bm_at(model, wrap, bm_align_self()) != ca_stretch() {
+            return ta_auto();
+        }
+    } else if bx_at(boxes, up, bf_inner()) == it_grid() {
+        if bm_at(model, wrap, bm_justify_self()) != ca_stretch() {
+            return ta_auto();
+        }
+    } else {
+        return ta_auto();
+    }
+    let mut w: i32 = cb;
+    let hi: i32 = bm_max_of(model, grid);
+    if hi != sz_no_max() {
+        if sz_is_auto(hi) == 0 {
+            let wcap: i32 = hi + (bm_at(model, grid, bm_edges_inline_start()) + bm_at(model, grid, bm_edges_inline_end()));
+            if wcap < w {
+                w = wcap;
+            }
+        }
+    }
+    if w <= 0 {
+        return ta_auto();
+    }
+    return w;
+}
+pub(crate) fn tl_parents(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // Each box's parent, -1 for the root.
+    let n: i32 = bx_count(boxes);
+    let mut b: i32 = 0;
+    crate::port::cells_drop(out, 0);
+    while b < n {
+        crate::port::cells_push(out, -1);
+        b += 1;
+    }
+    b = 0;
+    while b < n {
+        let kn: i32 = bx_at(boxes, b, bf_count());
+        let mut k: i32 = 0;
+        while k < kn {
+            crate::port::cells_set(out, bx_kid(boxes, kids, b, k), b);
+            k += 1;
+        }
+        b += 1;
+    }
+    return 0;
+}
+pub(crate) fn tl_one_width(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, intr: &mut crate::port::Cells, objects: &mut crate::port::Cells, grid: i32, cb: i32, parents: &mut crate::port::Cells, mut model: &mut crate::port::Cells) -> i32 {
     let mut want: i32 = tl_want(model, grid, cb, 0);
     let outer_edges: i32 = bm_at(model, grid, bm_edges_inline_start()) + bm_at(model, grid, bm_edges_inline_end());
     let inner_room: i32 = cb - outer_edges;
@@ -518,6 +595,9 @@ pub(crate) fn tl_one_width(boxes: &mut crate::port::Cells, kids: &mut crate::por
     let cells: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let first: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let result: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    if want < 0 {
+        want = tl_stretch_want(boxes, model, parents, grid, wrap, cb);
+    }
     if want >= 0 {
         want -= outer_edges;
         basis = want;
@@ -630,8 +710,10 @@ pub fn tl_widths(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, 
     let availables: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let members: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let objects: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let parents: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut b: i32 = 0;
     let mut changed: i32 = 0;
+    tl_parents(boxes, kids, parents);
     while b < n {
         crate::port::cells_push(widths, 0);
         crate::port::cells_push(availables, 0);
@@ -648,7 +730,7 @@ pub fn tl_widths(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, 
                 cb = crate::port::cells_at(widths, wrap);
             }
             te_object_list(members, b, objects);
-            tl_one_width(boxes, kids, intr, objects, b, cb, model);
+            tl_one_width(boxes, kids, intr, objects, b, cb, parents, model);
             changed += 1;
             // Only the solved table/wrapper and its descendants changed.
             // The cached incoming width includes any multicol ancestor;

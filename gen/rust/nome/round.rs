@@ -3365,7 +3365,34 @@ pub fn rd_stretch_tables(mut model: &mut crate::port::Cells, facts: &mut crate::
         crate::port::cells_push(done, 0);
         b += 1;
     }
-    return rd_st_walk(model, boxes, kids, parents, sfrags, slinks, rf, done);
+    let mut grown: i32 = rd_st_walk(model, boxes, kids, parents, sfrags, slinks, rf, done);
+    // D1631 (B25 leftovers (60)'s rest): AND ONE INSIDE AN ATOMIC
+    // INLINE (an `inline-flex` or `inline-grid` container's table
+    // item, s11), whose contents the line's inline-block layout
+    // places and the root's walk does not reach: its nearest atomic
+    // inline ancestor is laid out on its own, at its used width,
+    // and walked the same.
+    b = 0;
+    while b < n {
+        if crate::port::cells_at(done, b) == 0 {
+            if rd_st_candidate(model, boxes, kids, parents, b) >= 0 {
+                let mut a: i32 = crate::port::cells_at(parents, b);
+                let mut atom: i32 = -1;
+                while (a >= 0) && (atom < 0) {
+                    if (bx_at(boxes, a, bf_outer()) == ot_inline()) && (bx_at(boxes, a, bf_inner()) != it_flow()) {
+                        atom = a;
+                    }
+                    a = crate::port::cells_at(parents, a);
+                }
+                if atom >= 0 {
+                    let af: i32 = bl_layout(sfrags, slinks, sresults, sstruts, skidbuf, boxes, kids, facts, scands, model, sflts, brk, lines, stokens, intr, heights, atom, inline, lu_none(), -1, bk_type_page(), mode, dir);
+                    grown += rd_st_walk(model, boxes, kids, parents, sfrags, slinks, af, done);
+                }
+            }
+        }
+        b += 1;
+    }
+    return grown;
 }
 pub fn rd_abs_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, intr: &mut crate::port::Cells, rows: &mut crate::port::Cells, posn: &mut crate::port::Cells, mut parents: &mut crate::port::Cells, mut widths: &mut crate::port::Cells, mut poi: &mut crate::port::Cells, fixed: i32, root: i32, inline: i32, dir: i32) -> i32 {
     let count: i32 = rd_fx_count(rows);

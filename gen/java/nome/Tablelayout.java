@@ -495,7 +495,83 @@ final class Tablelayout {
         }
         return 0;
     }
-    public static int tlOneWidth(Port.Cells boxes, Port.Cells kids, Port.Cells intr, Port.Cells objects, int grid, int cb, Port.Cells model) {
+    public static int tlStretchWant(Port.Cells boxes, Port.Cells model, Port.Cells parents, int grid, int wrap, int cb) {
+        if (wrap < 0) {
+            return Tableauto.taAuto();
+        }
+        if (wrap >= Port.cellsLen(parents)) {
+            return Tableauto.taAuto();
+        }
+        int up = Port.cellsAt(parents, wrap);
+        if (up < 0) {
+            return Tableauto.taAuto();
+        }
+        if (Sizing.szIsAuto(Blocklayout.bmAt(model, wrap, Blocklayout.bmMarginInlineStart())) == 1) {
+            return Tableauto.taAuto();
+        }
+        if (Sizing.szIsAuto(Blocklayout.bmAt(model, wrap, Blocklayout.bmMarginInlineEnd())) == 1) {
+            return Tableauto.taAuto();
+        }
+        if (Blocklayout.bmOrthoMode(model, wrap) >= 0) {
+            return Tableauto.taAuto();
+        }
+        if (Blocklayout.bmOrthoMode(model, grid) >= 0) {
+            return Tableauto.taAuto();
+        }
+        if (Boxtree.bxAt(boxes, up, Boxtree.bfInner()) == Display.itFlex()) {
+            if (Blocklayout.bmAt(model, up, Blocklayout.bmFlexDir()) < 2) {
+                return Tableauto.taAuto();
+            }
+            if (Blocklayout.bmAt(model, up, Blocklayout.bmFlexWrap()) != 0) {
+                return Tableauto.taAuto();
+            }
+            if (Blocklayout.bmAt(model, wrap, Blocklayout.bmAlignSelf()) != Flexcross.caStretch()) {
+                return Tableauto.taAuto();
+            }
+        } else if (Boxtree.bxAt(boxes, up, Boxtree.bfInner()) == Display.itGrid()) {
+            if (Blocklayout.bmAt(model, wrap, Blocklayout.bmJustifySelf()) != Flexcross.caStretch()) {
+                return Tableauto.taAuto();
+            }
+        } else {
+            return Tableauto.taAuto();
+        }
+        int w = cb;
+        int hi = Blocklayout.bmMaxOf(model, grid);
+        if (hi != Sizing.szNoMax()) {
+            if (Sizing.szIsAuto(hi) == 0) {
+                int wcap = hi + (Blocklayout.bmAt(model, grid, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, grid, Blocklayout.bmEdgesInlineEnd()));
+                if (wcap < w) {
+                    w = wcap;
+                }
+            }
+        }
+        if (w <= 0) {
+            return Tableauto.taAuto();
+        }
+        return w;
+    }
+    public static int tlParents(Port.Cells boxes, Port.Cells kids, Port.Cells out) {
+        // Each box's parent, -1 for the root.
+        int n = Boxtree.bxCount(boxes);
+        int b = 0;
+        Port.cellsDrop(out, 0);
+        while (b < n) {
+            Port.cellsPush(out, -1);
+            b += 1;
+        }
+        b = 0;
+        while (b < n) {
+            int kn = Boxtree.bxAt(boxes, b, Boxtree.bfCount());
+            int k = 0;
+            while (k < kn) {
+                Port.cellsSet(out, Boxtree.bxKid(boxes, kids, b, k), b);
+                k += 1;
+            }
+            b += 1;
+        }
+        return 0;
+    }
+    public static int tlOneWidth(Port.Cells boxes, Port.Cells kids, Port.Cells intr, Port.Cells objects, int grid, int cb, Port.Cells parents, Port.Cells model) {
         int want = tlWant(model, grid, cb, 0);
         int outerEdges = Blocklayout.bmAt(model, grid, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, grid, Blocklayout.bmEdgesInlineEnd());
         int innerRoom = cb - outerEdges;
@@ -509,6 +585,9 @@ final class Tablelayout {
         Port.Cells cells = Port.newCells();
         Port.Cells first = Port.newCells();
         Port.Cells result = Port.newCells();
+        if (want < 0) {
+            want = tlStretchWant(boxes, model, parents, grid, wrap, cb);
+        }
         if (want >= 0) {
             want -= outerEdges;
             basis = want;
@@ -621,8 +700,10 @@ final class Tablelayout {
         Port.Cells availables = Port.newCells();
         Port.Cells members = Port.newCells();
         Port.Cells objects = Port.newCells();
+        Port.Cells parents = Port.newCells();
         int b = 0;
         int changed = 0;
+        tlParents(boxes, kids, parents);
         while (b < n) {
             Port.cellsPush(widths, 0);
             Port.cellsPush(availables, 0);
@@ -639,7 +720,7 @@ final class Tablelayout {
                     cb = Port.cellsAt(widths, wrap);
                 }
                 Tableedges.teObjectList(members, b, objects);
-                tlOneWidth(boxes, kids, intr, objects, b, cb, model);
+                tlOneWidth(boxes, kids, intr, objects, b, cb, parents, model);
                 changed += 1;
                 // Only the solved table/wrapper and its descendants changed.
                 // The cached incoming width includes any multicol ancestor;
