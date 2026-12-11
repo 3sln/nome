@@ -12989,6 +12989,20 @@ func BlMulticol(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 			ocol = BlMcOverflowCols()
 		}
 	}
+	// D1649 (B25 leftovers (68)): A `column-fill: auto` CONTAINER
+	// MEASURED ON A PAGE fills its columns in order to the page's
+	// height (css-multicol-1 7.1, `fill columns sequentially`; the page
+	// constrains a paginated column's height, 1), its last column
+	// taking the rest: what a page holds -- its last fragment, or all
+	// of it -- was answered balanced by the measure below and placed as
+	// measured (a 60px rest spread 20px over three columns; local
+	// headless Chrome puts it in the first).
+	if (colroom == lu.LuNone()) && (fill == pagecol.PcAuto()) {
+		if (pageroom != lu.LuNone()) && (hbind < 0) {
+			colroom = BlFragmentRoom(pageroom - ebs)
+			lastfree = 1
+		}
+	}
 	// NO ROOM AT ALL: one column's worth of everything, balanced.
 	if colroom == lu.LuNone() {
 		blMcRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, lu.LuNone(), 1, pitch, ebs, 1, -1, lu.LuNone(), mode, dir, hown)
@@ -13575,6 +13589,31 @@ func blTableMeasure(frags *port.Cells, links *port.Cells, results *port.Cells, s
 	return blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, cell, cw, lu.LuNone(), -1, breaks.BkTypePage(), mode, dir)
 }
 
+func blCellContentReach(frags *port.Cells, links *port.Cells, lines *port.Cells, heights *port.Cells, model *port.Cells, cell int32, f int32) int32 {
+	// D1648: how far cell `cell`'s fragment `f`'s content reaches below
+	// its top: its lines, or its children each at its own block size
+	// (not what overflows them).
+	var first int32 = fragment.FrAt(frags, f, fragment.FfFirst())
+	var end int32 = first + fragment.FrAt(frags, f, fragment.FfCount())
+	var nl int32 = BlLineCount(lines, cell)
+	var far int32 = 0
+	var j int32 = first
+	if nl > 0 {
+		far = lu.LuClamp(BmAt(model, cell, BmEdgesBlockStart())) + BlLinesSpan(heights, BlLineFirst(lines, cell), 0, nl)
+	}
+	for j < end {
+		var cf int32 = fragment.FlAt(links, j, fragment.FlFrag())
+		if cf >= 0 {
+			var ce int32 = fragment.FlAt(links, j, fragment.FlBlockOffset()) + fragment.FrAt(frags, cf, fragment.FfBlockSize())
+			if ce > far {
+				far = ce
+			}
+		}
+		j += 1
+	}
+	return far
+}
+
 func blTableMeasureRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, rh *port.Cells, rbases *port.Cells, rdesc *port.Cells, cellboxes *port.Cells, cellfrags *port.Cells, rowtops *port.Cells, rowfrags *port.Cells, rowci *port.Cells, rp int32, r int32, from int32, inside int32, mode int32, dir int32) int32 {
 	var rb int32 = port.CellsAt(model, rp+r)
 	var minimum int32 = BmAt(model, rb, BmBlockSize())
@@ -13597,6 +13636,17 @@ func blTableMeasureRow(frags *port.Cells, links *port.Cells, results *port.Cells
 		var f int32 = blTableMeasure(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, cell, cw, from, inside, mode, dir)
 		var h int32 = fragment.FrAt(frags, f, fragment.FfBlockSize())
 		var baseline int32 = fragment.FrAt(frags, f, fragment.FfBaselineFirst())
+		// D1648: A CELL'S `height` IS A MINIMUM (CSS 2.1 17.5.3: the
+		// row is at least the height its cells' content needs): a
+		// `height: 5px` cell of a 20px line was 5px, its line
+		// overflowing into the row below; local headless Chrome 20.
+		if adjoin.AfAt(facts, cell, adjoin.AfHeightAuto()) == 0 {
+			var cext int32 = blCellContentReach(frags, links, lines, heights, model, cell, f) + lu.LuClamp(BmAt(model, cell, BmEdgesBlockEnd()))
+			if cext > h {
+				port.CellsSet(frags, (f*fragment.FrStride())+fragment.FfBlockSize(), cext)
+				h = cext
+			}
+		}
 		port.CellsPush(cellboxes, cell)
 		port.CellsPush(cellfrags, f)
 		if tabledata.TdAt(model, cell, tabledata.TdRs()) == 1 {
@@ -14293,7 +14343,33 @@ func blTableVisible(row int32, from int32, stop int32, head int32, bodyEnd int32
 	return 0
 }
 
-func blTableHeight(model *port.Cells, box int32, nr int32, sy int32, head int32, bodyEnd int32, wrow int32, whole int32, rh *port.Cells) int32 {
+func blTableRowSized(model *port.Cells, facts *port.Cells, boxes *port.Cells, kids *port.Cells, rp int32, r int32) int32 {
+	modelV := model.V
+	// D1648 (B25 leftovers (67)): 1 where row `r` has a height of its
+	// own -- its `height`, or a cell it alone holds with one -- so is
+	// not an auto-height row (css-tables-3 3.10.5: one whose size is
+	// only determined by its content).
+	var rb int32 = modelV[rp+r]
+	var nc int32 = boxtree.BxAt(boxes, rb, boxtree.BfCount())
+	var q int32 = 0
+	// What the author said (`af-height-auto`): the text pass and the
+	// table write content and used heights into the model.
+	if adjoin.AfAt(facts, rb, adjoin.AfHeightAuto()) == 0 {
+		return 1
+	}
+	for q < nc {
+		var cell int32 = boxtree.BxKid(boxes, kids, rb, q)
+		if tabledata.TdAt(model, cell, tabledata.TdRs()) == 1 {
+			if adjoin.AfAt(facts, cell, adjoin.AfHeightAuto()) == 0 {
+				return 1
+			}
+		}
+		q += 1
+	}
+	return 0
+}
+
+func blTableHeight(model *port.Cells, facts *port.Cells, boxes *port.Cells, kids *port.Cells, box int32, nr int32, sy int32, head int32, bodyEnd int32, wrow int32, whole int32, rh *port.Cells) int32 {
 	// 17.5.3 leaves extra-height distribution unspecified; equal shares
 	// and start-side remainders preserve every row's minimum (D1129).
 	// D1639 (B25 leftovers (66)): THE SHARES GO TO THE BODY ROWS where
@@ -14322,18 +14398,43 @@ func blTableHeight(model *port.Cells, box int32, nr int32, sy int32, head int32,
 		have = (have - blRh(rh, wrow)) + whole
 	}
 	if want > have {
+		var rp int32 = tabledata.TdAt(model, box, tabledata.TdRows())
+		var autos int32 = 0
+		var ar int32 = lo
+		// D1648 (B25 leftovers (67)): THE EXTRA GOES TO THE AUTO-HEIGHT
+		// ROWS where there are any, a row with a height of its own
+		// keeping it (css-tables-3 3.10.5's second case; local headless
+		// Chrome): a `height: 300px` table of a `height: 200px` row and
+		// a one-line row gave them 240 and 60px, now 200 and 100. With
+		// none, every row takes an equal share (its third case).
+		for ar < hi {
+			if blTableRowSized(model, facts, boxes, kids, rp, ar) == 0 {
+				autos += 1
+			}
+			ar += 1
+		}
+		var takers int32 = hi - lo
+		var picky int32 = 0
+		if autos > 0 {
+			takers = autos
+			picky = 1
+		}
 		var extra int32 = want - have
-		var share int32 = extra / (hi - lo)
-		var rest int32 = extra - (share * (hi - lo))
+		var share int32 = extra / takers
+		var rest int32 = extra - (share * takers)
 		var r int32 = lo
+		var taken int32 = 0
 		for r < hi {
-			if (whole < 0) || (r != wrow) {
-				var had int32 = blRh(rh, r)
-				var add int32 = share
-				if (r - lo) < rest {
-					add += 1
+			if (picky == 0) || (blTableRowSized(model, facts, boxes, kids, rp, r) == 0) {
+				if (whole < 0) || (r != wrow) {
+					var had int32 = blRh(rh, r)
+					var add int32 = share
+					if taken < rest {
+						add += 1
+					}
+					blRhSet(rh, r, had+add)
 				}
-				blRhSet(rh, r, had+add)
+				taken += 1
 			}
 			r += 1
 		}
@@ -14735,7 +14836,7 @@ func blTable(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 			twhole = blTableRowWhole(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, rp, from, mode, dir)
 		}
 	}
-	tstretch = blTableHeight(model, box, nr, sy, headCount, bodyEnd, from, twhole, rh)
+	tstretch = blTableHeight(model, facts, boxes, kids, box, nr, sy, headCount, bodyEnd, from, twhole, rh)
 	// B1 (D1296): A ROW NO PAGE HOLDS IS SPLIT, its cells parallel
 	// flows (`bl-split-wants`), and a row this fragment continues is
 	// laid out from its cells' tokens. Its cells are laid out against

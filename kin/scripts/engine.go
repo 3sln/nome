@@ -1147,9 +1147,12 @@ func main() {
         check("B8 colnote: a body that does not fit goes to the next column with its line",blue(miss,0)+" | "+red(miss,0),"12800,3840,12800,2560 | 12800,0,12800,1542")
         // From the page's last column (180px + 170px spacers fill both, the
         // line fits at 170-194px and its body would not) to the next page,
-        // whose last fragment is balanced: line and body in column one.
+        // whose last fragment fills its columns in order to the page's
+        // height (D1649, css-multicol-1 7.1 `column-fill: auto`; it was
+        // balanced, the column as short as line and body): the line in
+        // column one, its body at that column's foot, the page's.
         last:=`<div style="columns:2;column-gap:0;column-fill:auto"><div style="height:180px"></div><div style="height:170px"></div><p class=r>a<span class=n>n<br>n</span></p></div>`
-        check("B8 colnote: from a page's last column to the next page",blue(last,0)+" | "+blue(last,1)+" | "+red(last,1)+" "+pages(last)," | 0,1542,12800,2560 | 0,0,12800,1542 2")
+        check("B8 colnote: from a page's last column to the next page",blue(last,0)+" | "+blue(last,1)+" | "+red(last,1)+" "+pages(last)," | 0,10240,12800,2560 | 0,0,12800,1542 2")
         // A call on a column's first line whose 150px body no 100px column
         // holds: placed anyway, overflowing, and b goes to column two.
         tall:=mc(`<p class=r>a<span class=n style="height:150px">n</span></p><p class=r>b</p>`)
@@ -4966,6 +4969,39 @@ func main() {
         check("D1640 flex column in multicol: a page break goes to the next page",orth(mcf+b20+`<div style="break-before:page;height:20px;background:blue"></div></div></div>`),"p0 [] p1 [0,0,12800,1280]")
         check("D1640 a table with column-span: all spans the columns, whole",orth(`<div style="columns:2;column-gap:0"><div style="height:20px"></div><table style="column-span:all;border-spacing:0;width:400px;height:10px;background:blue"><tr><td style="padding:0"></td></tr></table><div style="height:20px"></div></div>`),"p0 [0,640,25600,640]")
         check("D1640 a sized row in a balanced multicol breaks in its slack",orth(`<div style="columns:2;column-gap:0;width:400px"><div style="height:40px"></div><table style="border-spacing:0;width:200px"><tr><td style="height:20px;background:blue;padding:0"></td></tr></table><div style="height:40px"></div></div>`),"p0 [0,2560,12800,640 12800,0,12800,640]")
+        // D1648 (B25 leftovers (67), css-tables-3 3.10.5, CSS 2.1 17.5.3): A
+        // SIZED TABLE'S EXTRA HEIGHT GOES TO ITS AUTO-HEIGHT ROWS where it has
+        // any; a row with a height of its own (its `height`, or a cell it
+        // alone holds with one) keeps it. Every body row took an equal share
+        // (a 200px row and a one-line row of a 300px table were 240 and 60px).
+        // With no auto row every row takes an equal share (3.10.5's third
+        // case; local headless Chrome's are proportional, kept). And a cell's
+        // `height` is a minimum: a 5px cell of a 20px line was 5px, its line
+        // over the next row. Local headless Chrome's but the control.
+        t67s:=`<tr><td style="padding:0;height:200px">X</td></tr>`
+        t67b:=`<tr><td style="padding:0;background:blue">X</td></tr>`
+        t67x:=`<tr><td style="padding:0">X</td></tr>`
+        check("D1648 sized table: a row with a height of its own keeps it, the auto row takes the rest",orth(`<table style="height:300px;border-spacing:0">`+t67s+t67b+`</table>`),"p0 [0,12800,1280,6400]")
+        check("D1648 sized table: a row's own height, the auto row the rest",orth(`<table style="height:300px;border-spacing:0"><tr style="height:100px"><td style="padding:0">X</td></tr>`+t67b+`</table>`),"p0 [0,6400,1280,12800]")
+        check("D1648 sized table: two auto rows share the rest",orth(`<table style="height:300px;border-spacing:0">`+t67s+t67x+t67b+`</table>`),"p0 [0,16000,1280,3200]")
+        check("D1648 sized table: broken in its sized row, the auto row's share on the next page",orth(`<div style="height:300px"></div><table style="height:300px;border-spacing:0">`+t67s+t67b+`</table>`),"p0 [] p1 [0,6400,1280,6400]")
+        check("D1648 sized table: below a header row",orth(`<table style="height:300px;border-spacing:0"><thead>`+t67x+`</thead><tr style="height:100px"><td style="padding:0">X</td></tr>`+t67b+`</table>`),"p0 [0,7680,1280,11520]")
+        check("D1648 sized table: beside a cell spanning both rows",orth(`<table style="height:300px;border-spacing:0"><tr><td rowspan=2 style="padding:0;width:20px">X</td><td style="padding:0;height:100px">X</td></tr>`+t67b+`</table>`),"p0 [1280,6400,1280,12800]")
+        check("D1648 sized table: a cell's height under its content's is still its row's own",orth(`<table style="height:300px;border-spacing:0"><tr><td style="padding:0;height:5px">X</td></tr>`+t67b+`</table>`),"p0 [0,1280,1280,17920]")
+        check("D1648 sized table: (control) no auto row, equal shares",orth(`<table style="height:300px;border-spacing:0"><tr style="height:100px"><td style="padding:0">X</td></tr><tr style="height:50px"><td style="padding:0;background:blue">X</td></tr></table>`),"p0 [0,11200,1280,8000]")
+        check("D1648 a cell's height is a minimum: its line",orth(`<table style="border-spacing:0"><tr><td style="padding:0;height:5px">X</td></tr>`+t67b+`</table>`),"p0 [0,1280,1280,1280]")
+        check("D1648 a cell's height is a minimum: its block child and padding",orth(`<table style="border-spacing:0"><tr><td style="padding:5px;height:5px"><div style="height:30px"></div></td></tr>`+t67b+`</table>`),"p0 [0,2560,1280,1280]")
+        // D1649 (B25 leftovers (68), css-multicol-1 7.1): A `column-fill:
+        // auto` MULTICOL ON A PAGE fills its columns in order to the page's
+        // height: what a page held of it -- its last fragment, or all of it
+        // -- was balanced (a 60px rest 15px in each of four columns). Local
+        // headless Chrome's.
+        mc68:=`<div style="columns:4;column-gap:0;column-fill:auto">`
+        b68:=`<div style="height:60px;background:blue"></div>`
+        check("D1649 column-fill auto: the last page's rest fills the first column",orth(mc68+`<div style="height:1600px"></div>`+b68+`</div>`),"p0 [] p1 [0,0,6400,3840]")
+        check("D1649 column-fill auto: a multicol a page holds fills in order",orth(mc68+`<div style="height:100px"></div>`+b68+`</div>`),"p0 [0,6400,6400,3840]")
+        check("D1649 column-fill auto: below other content, to the page's foot",orth(`<div style="height:300px"></div>`+mc68+`<div style="height:100px"></div>`+b68+`</div>`),"p0 [6400,19200,6400,3840]")
+        check("D1649 column-fill auto: (control) balanced, the rest over the columns",orth(`<div style="columns:4;column-gap:0"><div style="height:1600px"></div>`+b68+`</div>`),"p0 [] p1 [0,0,6400,960 6400,0,6400,960 12800,0,6400,960 19200,0,6400,960]")
     }
     {
         e:=mustNome(nomeapi.New(nomeapi.NewConfig()))
@@ -9526,11 +9562,11 @@ func main() {
     // D1639: a row whose height is its own breaks in its slack in a column
     // as on a page (D1581's page-only rule kept it whole), so the second and
     // third tables cross the column ends (20 + 30px, 40 + 10px: local
-    // headless Chrome's colour runs on page one). Page two's 10px rest is
-    // spread over its three columns by nome's balancing of the last fragment
-    // under `column-fill: auto` (Chrome 10px in the first; B25 leftovers
-    // (68), as a sized block's rest at main). The widths are this row's.
-    check("B10 tables and columns: nested tracks take the used column as their basis",nestedTracks["tail"],"0:640,0,1360,3200 0:640,3200,1360,1280 0:6720,0,1360,1920 0:6720,1920,1360,2560 1:1024,0,1429,214 1:7381,0,1429,214 1:13738,0,1429,212")
+    // headless Chrome's colour runs on page one). Page two's 10px rest is in
+    // its first column (D1649, B25 leftovers (68): `column-fill: auto` fills
+    // in order on the last page too; it was spread 3.3px over three columns,
+    // local headless Chrome's 10px in the first). The widths are this row's.
+    check("B10 tables and columns: nested tracks take the used column as their basis",nestedTracks["tail"],"0:640,0,1360,3200 0:640,3200,1360,1280 0:6720,0,1360,1920 0:6720,1920,1360,2560 1:1024,0,1429,640")
 
     // Break 3 §5.1. The 100px and 50px pieces each consume one third
     // of the box's local 300% height. The last third of 600px is 200px.

@@ -12314,6 +12314,20 @@ final class Blocklayout {
                 ocol = blMcOverflowCols();
             }
         }
+        // D1649 (B25 leftovers (68)): A `column-fill: auto` CONTAINER
+        // MEASURED ON A PAGE fills its columns in order to the page's
+        // height (css-multicol-1 7.1, `fill columns sequentially`; the page
+        // constrains a paginated column's height, 1), its last column
+        // taking the rest: what a page holds -- its last fragment, or all
+        // of it -- was answered balanced by the measure below and placed as
+        // measured (a 60px rest spread 20px over three columns; local
+        // headless Chrome puts it in the first).
+        if ((colroom == Lu.luNone()) && (fill == Pagecol.pcAuto())) {
+            if ((pageroom != Lu.luNone()) && (hbind < 0)) {
+                colroom = blFragmentRoom(pageroom - ebs);
+                lastfree = 1;
+            }
+        }
         // NO ROOM AT ALL: one column's worth of everything, balanced.
         if (colroom == Lu.luNone()) {
             blMcRun(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, Lu.luNone(), 1, pitch, ebs, 1, -1, Lu.luNone(), mode, dir, hown);
@@ -12858,6 +12872,30 @@ final class Blocklayout {
         }
         return blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, cell, cw, Lu.luNone(), -1, Breaks.bkTypePage(), mode, dir);
     }
+    public static int blCellContentReach(Port.Cells frags, Port.Cells links, Port.Cells lines, Port.Cells heights, Port.Cells model, int cell, int f) {
+        // D1648: how far cell `cell`'s fragment `f`'s content reaches below
+        // its top: its lines, or its children each at its own block size
+        // (not what overflows them).
+        int first = Fragment.frAt(frags, f, Fragment.ffFirst());
+        int end = first + Fragment.frAt(frags, f, Fragment.ffCount());
+        int nl = blLineCount(lines, cell);
+        int far = 0;
+        int j = first;
+        if (nl > 0) {
+            far = Lu.luClamp(bmAt(model, cell, bmEdgesBlockStart())) + blLinesSpan(heights, blLineFirst(lines, cell), 0, nl);
+        }
+        while (j < end) {
+            int cf = Fragment.flAt(links, j, Fragment.flFrag());
+            if (cf >= 0) {
+                int ce = Fragment.flAt(links, j, Fragment.flBlockOffset()) + Fragment.frAt(frags, cf, Fragment.ffBlockSize());
+                if (ce > far) {
+                    far = ce;
+                }
+            }
+            j += 1;
+        }
+        return far;
+    }
     public static int blTableMeasureRow(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells cands, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells tokens, Port.Cells intr, Port.Cells heights, Port.Cells rh, Port.Cells rbases, Port.Cells rdesc, Port.Cells cellboxes, Port.Cells cellfrags, Port.Cells rowtops, Port.Cells rowfrags, Port.Cells rowci, int rp, int r, int from, int inside, int mode, int dir) {
         int rb = Port.cellsAt(model, rp + r);
         int minimum = bmAt(model, rb, bmBlockSize());
@@ -12880,6 +12918,17 @@ final class Blocklayout {
             int f = blTableMeasure(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, cell, cw, from, inside, mode, dir);
             int h = Fragment.frAt(frags, f, Fragment.ffBlockSize());
             int baseline = Fragment.frAt(frags, f, Fragment.ffBaselineFirst());
+            // D1648: A CELL'S `height` IS A MINIMUM (CSS 2.1 17.5.3: the
+            // row is at least the height its cells' content needs): a
+            // `height: 5px` cell of a 20px line was 5px, its line
+            // overflowing into the row below; local headless Chrome 20.
+            if (Adjoin.afAt(facts, cell, Adjoin.afHeightAuto()) == 0) {
+                int cext = blCellContentReach(frags, links, lines, heights, model, cell, f) + Lu.luClamp(bmAt(model, cell, bmEdgesBlockEnd()));
+                if (cext > h) {
+                    Port.cellsSet(frags, (f * Fragment.frStride()) + Fragment.ffBlockSize(), cext);
+                    h = cext;
+                }
+            }
             Port.cellsPush(cellboxes, cell);
             Port.cellsPush(cellfrags, f);
             if (Tabledata.tdAt(model, cell, Tabledata.tdRs()) == 1) {
@@ -13538,7 +13587,31 @@ final class Blocklayout {
         }
         return 0;
     }
-    public static int blTableHeight(Port.Cells model, int box, int nr, int sy, int head, int bodyEnd, int wrow, int whole, Port.Cells rh) {
+    public static int blTableRowSized(Port.Cells model, Port.Cells facts, Port.Cells boxes, Port.Cells kids, int rp, int r) {
+        // D1648 (B25 leftovers (67)): 1 where row `r` has a height of its
+        // own -- its `height`, or a cell it alone holds with one -- so is
+        // not an auto-height row (css-tables-3 3.10.5: one whose size is
+        // only determined by its content).
+        int rb = Port.cellsAt(model, rp + r);
+        int nc = Boxtree.bxAt(boxes, rb, Boxtree.bfCount());
+        int q = 0;
+        // What the author said (`af-height-auto`): the text pass and the
+        // table write content and used heights into the model.
+        if (Adjoin.afAt(facts, rb, Adjoin.afHeightAuto()) == 0) {
+            return 1;
+        }
+        while (q < nc) {
+            int cell = Boxtree.bxKid(boxes, kids, rb, q);
+            if (Tabledata.tdAt(model, cell, Tabledata.tdRs()) == 1) {
+                if (Adjoin.afAt(facts, cell, Adjoin.afHeightAuto()) == 0) {
+                    return 1;
+                }
+            }
+            q += 1;
+        }
+        return 0;
+    }
+    public static int blTableHeight(Port.Cells model, Port.Cells facts, Port.Cells boxes, Port.Cells kids, int box, int nr, int sy, int head, int bodyEnd, int wrow, int whole, Port.Cells rh) {
         // 17.5.3 leaves extra-height distribution unspecified; equal shares
         // and start-side remainders preserve every row's minimum (D1129).
         // D1639 (B25 leftovers (66)): THE SHARES GO TO THE BODY ROWS where
@@ -13567,18 +13640,43 @@ final class Blocklayout {
             have = (have - blRh(rh, wrow)) + whole;
         }
         if (want > have) {
+            int rp = Tabledata.tdAt(model, box, Tabledata.tdRows());
+            int autos = 0;
+            int ar = lo;
+            // D1648 (B25 leftovers (67)): THE EXTRA GOES TO THE AUTO-HEIGHT
+            // ROWS where there are any, a row with a height of its own
+            // keeping it (css-tables-3 3.10.5's second case; local headless
+            // Chrome): a `height: 300px` table of a `height: 200px` row and
+            // a one-line row gave them 240 and 60px, now 200 and 100. With
+            // none, every row takes an equal share (its third case).
+            while (ar < hi) {
+                if (blTableRowSized(model, facts, boxes, kids, rp, ar) == 0) {
+                    autos += 1;
+                }
+                ar += 1;
+            }
+            int takers = hi - lo;
+            int picky = 0;
+            if (autos > 0) {
+                takers = autos;
+                picky = 1;
+            }
             int extra = want - have;
-            int share = extra / (hi - lo);
-            int rest = extra - (share * (hi - lo));
+            int share = extra / takers;
+            int rest = extra - (share * takers);
             int r = lo;
+            int taken = 0;
             while (r < hi) {
-                if ((whole < 0) || (r != wrow)) {
-                    int had = blRh(rh, r);
-                    int add = share;
-                    if ((r - lo) < rest) {
-                        add += 1;
+                if ((picky == 0) || (blTableRowSized(model, facts, boxes, kids, rp, r) == 0)) {
+                    if ((whole < 0) || (r != wrow)) {
+                        int had = blRh(rh, r);
+                        int add = share;
+                        if (taken < rest) {
+                            add += 1;
+                        }
+                        blRhSet(rh, r, had + add);
                     }
-                    blRhSet(rh, r, had + add);
+                    taken += 1;
                 }
                 r += 1;
             }
@@ -13973,7 +14071,7 @@ final class Blocklayout {
                 twhole = blTableRowWhole(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, rp, from, mode, dir);
             }
         }
-        tstretch = blTableHeight(model, box, nr, sy, headCount, bodyEnd, from, twhole, rh);
+        tstretch = blTableHeight(model, facts, boxes, kids, box, nr, sy, headCount, bodyEnd, from, twhole, rh);
         // B1 (D1296): A ROW NO PAGE HOLDS IS SPLIT, its cells parallel
         // flows (`bl-split-wants`), and a row this fragment continues is
         // laid out from its cells' tokens. Its cells are laid out against

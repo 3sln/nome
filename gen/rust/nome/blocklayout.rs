@@ -12335,6 +12335,20 @@ pub fn bl_multicol(mut frags: &mut crate::port::Cells, mut links: &mut crate::po
             ocol = bl_mc_overflow_cols();
         }
     }
+    // D1649 (B25 leftovers (68)): A `column-fill: auto` CONTAINER
+    // MEASURED ON A PAGE fills its columns in order to the page's
+    // height (css-multicol-1 7.1, `fill columns sequentially`; the page
+    // constrains a paginated column's height, 1), its last column
+    // taking the rest: what a page holds -- its last fragment, or all
+    // of it -- was answered balanced by the measure below and placed as
+    // measured (a 60px rest spread 20px over three columns; local
+    // headless Chrome puts it in the first).
+    if (colroom == lu_none()) && (fill == pc_auto()) {
+        if (pageroom != lu_none()) && (hbind < 0) {
+            colroom = bl_fragment_room(pageroom - ebs);
+            lastfree = 1;
+        }
+    }
     // NO ROOM AT ALL: one column's worth of everything, balanced.
     if colroom == lu_none() {
         bl_mc_run(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, lu_none(), 1, pitch, ebs, 1, -1, lu_none(), mode, dir, hown);
@@ -12879,6 +12893,30 @@ pub(crate) fn bl_table_measure(mut frags: &mut crate::port::Cells, mut links: &m
     }
     return bl_isolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, cell, cw, lu_none(), -1, bk_type_page(), mode, dir);
 }
+pub(crate) fn bl_cell_content_reach(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, model: &mut crate::port::Cells, cell: i32, f: i32) -> i32 {
+    // D1648: how far cell `cell`'s fragment `f`'s content reaches below
+    // its top: its lines, or its children each at its own block size
+    // (not what overflows them).
+    let first: i32 = fr_at(frags, f, ff_first());
+    let end: i32 = first + fr_at(frags, f, ff_count());
+    let nl: i32 = bl_line_count(lines, cell);
+    let mut far: i32 = 0;
+    let mut j: i32 = first;
+    if nl > 0 {
+        far = lu_clamp(bm_at(model, cell, bm_edges_block_start())) + bl_lines_span(heights, bl_line_first(lines, cell), 0, nl);
+    }
+    while j < end {
+        let cf: i32 = fl_at(links, j, fl_frag());
+        if cf >= 0 {
+            let ce: i32 = fl_at(links, j, fl_block_offset()) + fr_at(frags, cf, ff_block_size());
+            if ce > far {
+                far = ce;
+            }
+        }
+        j += 1;
+    }
+    return far;
+}
 pub(crate) fn bl_table_measure_row(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, mut rh: &mut crate::port::Cells, mut rbases: &mut crate::port::Cells, mut rdesc: &mut crate::port::Cells, mut cellboxes: &mut crate::port::Cells, mut cellfrags: &mut crate::port::Cells, mut rowtops: &mut crate::port::Cells, mut rowfrags: &mut crate::port::Cells, mut rowci: &mut crate::port::Cells, rp: i32, r: i32, from: i32, inside: i32, mode: i32, dir: i32) -> i32 {
     let rb: i32 = crate::port::cells_at(model, rp + r);
     let mut minimum: i32 = bm_at(model, rb, bm_block_size());
@@ -12899,8 +12937,19 @@ pub(crate) fn bl_table_measure_row(mut frags: &mut crate::port::Cells, mut links
         let cell: i32 = bx_kid(boxes, kids, rb, q);
         let cw: i32 = bm_at(model, cell, bm_grid_w());
         let f: i32 = bl_table_measure(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, cell, cw, from, inside, mode, dir);
-        let h: i32 = fr_at(frags, f, ff_block_size());
+        let mut h: i32 = fr_at(frags, f, ff_block_size());
         let mut baseline: i32 = fr_at(frags, f, ff_baseline_first());
+        // D1648: A CELL'S `height` IS A MINIMUM (CSS 2.1 17.5.3: the
+        // row is at least the height its cells' content needs): a
+        // `height: 5px` cell of a 20px line was 5px, its line
+        // overflowing into the row below; local headless Chrome 20.
+        if af_at(facts, cell, af_height_auto()) == 0 {
+            let cext: i32 = bl_cell_content_reach(frags, links, lines, heights, model, cell, f) + lu_clamp(bm_at(model, cell, bm_edges_block_end()));
+            if cext > h {
+                crate::port::cells_set(frags, (f * fr_stride()) + ff_block_size(), cext);
+                h = cext;
+            }
+        }
         crate::port::cells_push(cellboxes, cell);
         crate::port::cells_push(cellfrags, f);
         if td_at(model, cell, td_rs()) == 1 {
@@ -13559,7 +13608,31 @@ pub(crate) fn bl_table_visible(row: i32, from: i32, stop: i32, head: i32, body_e
     }
     return 0;
 }
-pub(crate) fn bl_table_height(model: &mut crate::port::Cells, r#box: i32, nr: i32, sy: i32, head: i32, body_end: i32, wrow: i32, whole: i32, mut rh: &mut crate::port::Cells) -> i32 {
+pub(crate) fn bl_table_row_sized(model: &mut crate::port::Cells, facts: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, rp: i32, r: i32) -> i32 {
+    // D1648 (B25 leftovers (67)): 1 where row `r` has a height of its
+    // own -- its `height`, or a cell it alone holds with one -- so is
+    // not an auto-height row (css-tables-3 3.10.5: one whose size is
+    // only determined by its content).
+    let rb: i32 = crate::port::cells_at(model, rp + r);
+    let nc: i32 = bx_at(boxes, rb, bf_count());
+    let mut q: i32 = 0;
+    // What the author said (`af-height-auto`): the text pass and the
+    // table write content and used heights into the model.
+    if af_at(facts, rb, af_height_auto()) == 0 {
+        return 1;
+    }
+    while q < nc {
+        let cell: i32 = bx_kid(boxes, kids, rb, q);
+        if td_at(model, cell, td_rs()) == 1 {
+            if af_at(facts, cell, af_height_auto()) == 0 {
+                return 1;
+            }
+        }
+        q += 1;
+    }
+    return 0;
+}
+pub(crate) fn bl_table_height(model: &mut crate::port::Cells, facts: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, r#box: i32, nr: i32, sy: i32, head: i32, body_end: i32, wrow: i32, whole: i32, mut rh: &mut crate::port::Cells) -> i32 {
     // 17.5.3 leaves extra-height distribution unspecified; equal shares
     // and start-side remainders preserve every row's minimum (D1129).
     // D1639 (B25 leftovers (66)): THE SHARES GO TO THE BODY ROWS where
@@ -13588,18 +13661,43 @@ pub(crate) fn bl_table_height(model: &mut crate::port::Cells, r#box: i32, nr: i3
         have = (have - bl_rh(rh, wrow)) + whole;
     }
     if want > have {
+        let rp: i32 = td_at(model, r#box, td_rows());
+        let mut autos: i32 = 0;
+        let mut ar: i32 = lo;
+        // D1648 (B25 leftovers (67)): THE EXTRA GOES TO THE AUTO-HEIGHT
+        // ROWS where there are any, a row with a height of its own
+        // keeping it (css-tables-3 3.10.5's second case; local headless
+        // Chrome): a `height: 300px` table of a `height: 200px` row and
+        // a one-line row gave them 240 and 60px, now 200 and 100. With
+        // none, every row takes an equal share (its third case).
+        while ar < hi {
+            if bl_table_row_sized(model, facts, boxes, kids, rp, ar) == 0 {
+                autos += 1;
+            }
+            ar += 1;
+        }
+        let mut takers: i32 = hi - lo;
+        let mut picky: i32 = 0;
+        if autos > 0 {
+            takers = autos;
+            picky = 1;
+        }
         let extra: i32 = want - have;
-        let share: i32 = extra / (hi - lo);
-        let rest: i32 = extra - (share * (hi - lo));
+        let share: i32 = extra / takers;
+        let rest: i32 = extra - (share * takers);
         let mut r: i32 = lo;
+        let mut taken: i32 = 0;
         while r < hi {
-            if (whole < 0) || (r != wrow) {
-                let had: i32 = bl_rh(rh, r);
-                let mut add: i32 = share;
-                if (r - lo) < rest {
-                    add += 1;
+            if (picky == 0) || (bl_table_row_sized(model, facts, boxes, kids, rp, r) == 0) {
+                if (whole < 0) || (r != wrow) {
+                    let had: i32 = bl_rh(rh, r);
+                    let mut add: i32 = share;
+                    if taken < rest {
+                        add += 1;
+                    }
+                    bl_rh_set(rh, r, had + add);
                 }
-                bl_rh_set(rh, r, had + add);
+                taken += 1;
             }
             r += 1;
         }
@@ -13994,7 +14092,7 @@ pub(crate) fn bl_table(mut frags: &mut crate::port::Cells, mut links: &mut crate
             twhole = bl_table_row_whole(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, rp, from, mode, dir);
         }
     }
-    tstretch = bl_table_height(model, r#box, nr, sy, head_count, body_end, from, twhole, rh);
+    tstretch = bl_table_height(model, facts, boxes, kids, r#box, nr, sy, head_count, body_end, from, twhole, rh);
     // B1 (D1296): A ROW NO PAGE HOLDS IS SPLIT, its cells parallel
     // flows (`bl-split-wants`), and a row this fragment continues is
     // laid out from its cells' tokens. Its cells are laid out against

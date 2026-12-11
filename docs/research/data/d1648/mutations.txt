@@ -1,0 +1,18 @@
+apply m1-no-sized-rows
+restore m1-no-sized-rows
+m1-no-sized-rows 1 red-runs   engine: 20 of 27 (74.1%)   engine: 6 of 6 (100.0%) 
+apply m2-row-height-only
+restore m2-row-height-only
+m2-row-height-only 1 red-runs   engine: 22 of 27 (81.5%)   engine: 6 of 6 (100.0%) 
+apply m3-no-cell-minimum
+restore m3-no-cell-minimum
+m3-no-cell-minimum 1 red-runs   engine: 24 of 27 (88.9%)   engine: 6 of 6 (100.0%) 
+apply m4-no-cell-lines
+restore m4-no-cell-lines
+m4-no-cell-lines 1 red-runs   engine: 25 of 27 (92.6%)   engine: 6 of 6 (100.0%) 
+apply m5-auto-measure-balanced
+restore m5-auto-measure-balanced
+m5-auto-measure-balanced 2 red-runs   engine: 24 of 27 (88.9%)   engine: 5 of 6 (83.3%) 
+apply m6-auto-lastfree-off
+restore m6-auto-lastfree-off
+m6-auto-lastfree-off 2 red-runs   engine: 26 of 27 (96.3%)   engine: 3 of 6 (50.0%) 

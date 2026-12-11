@@ -1990,7 +1990,12 @@ This stage owns:
   honour `empty-cells`. An authored table height is a minimum; surplus is
   shared equally between rows with start-side integer remainders (D1129;
   §17.5.3 leaves its distribution unspecified) -- the body rows where there
-  are any, a header or footer row keeping its content's height (D1639). A collapsed row is removed
+  are any, a header or footer row keeping its content's height (D1639) --
+  and among them the AUTO-HEIGHT rows where there are any, a row with a
+  height of its own (its `height`, or a cell it alone holds with one) keeping
+  it (D1648, css-tables-3 §3.10.5's second case; with none, every row takes
+  an equal share, its third). A cell's `height` is a minimum: its row is at
+  least what the cell's lines and children need (§17.5.3). A collapsed row is removed
   (D1394). `docs/research/tables.md` records bounds and comparisons.
 
   **A spanning cell's width (D1442; css-tables-3 3.8.3, 3.9.3, 3.9.3.2).**
@@ -7418,7 +7423,8 @@ Carried into `ROADMAP.md` rather than guessed at here.
    laid out for real; where no height qualifies, the room's. Only
    the container's **last fragment** is balanced — every earlier one fills its
    page; `column-fill: auto` fills each column in turn up to a definite block
-   size. Down a column sibling margins collapse as in a block; a column's
+   size, or on a page to the page's height -- what a page holds of it, its
+   last fragment or all of it, too (D1649, §7.1). Down a column sibling margins collapse as in a block; a column's
    leading margin adjoins a break and is truncated (css-break-3 §5.2) unless
    the break was forced or there is none (the first column of the first
    fragment). A container nothing of which fits below other content moves to
