@@ -839,9 +839,12 @@ internal static class Footflow {
         Port.CellsFill(lineNext, lineCount, 0);
         FlCopy(facts, mainFacts);
         // THE PASS'S WORK (D1620, `lk-work`): two gas cells and the bound,
-        // charged the fragments of each trial layout of the main flow.
+        // charged the fragments of each trial layout of the main flow; then
+        // the page limit, read once a pass rather than once a step (D1636:
+        // a port read is a thread lookup on the Go host).
         Port.CellsFill(gas, 2, 0);
         Port.CellsPush(gas, Limits.LkBound(Limits.LkWork()));
+        Port.CellsPush(gas, Port.LimitOf(Limits.LkPages()));
         while (i < n) {
             if (Footnote.FnRecordAt(records, i, 5) > 0) {
                 shared = 1;
@@ -1113,7 +1116,7 @@ internal static class Footflow {
                 }
                 i += 1;
             }
-            if (Port.CellsLen(pagefrags) > Port.LimitOf(Limits.LkPages())) {
+            if (Port.CellsLen(pagefrags) > Port.CellsAt(gas, 3)) {
                 Port.LimitBreach(Limits.LkPages(), Port.CellsLen(pagefrags));
             }
             if (done == 0) {

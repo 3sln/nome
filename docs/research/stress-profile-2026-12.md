@@ -960,3 +960,100 @@ loop): the model 128 (74.2 used), `fg-bands`' base copy 74.2 and the frame's
 
 20,000 pages: from the live peak, ~60 GB of capacity live (was ~72); from
 the footprint, ~40 GB, 50,000 ~100 GB as before -- not under 1 MB a page.
+## 12. After D1635 and D1636 (ST20, ST13)
+
+Measured on main 4ed15355 (D1630 in) against the same tree with both
+changes, the four-host drivers (`--stage=render`, one process a document),
+1 thread, M1 Pro, load 15-25; CPU is user+sys (`/usr/bin/time -l`),
+instructions retired (G); three interleaved rounds at 250 pages and for the
+books and small documents, two at 500; every output byte-identical between
+the arms (and the four-host inventory, D1635).
+
+**ST20.** `sh-cut-free` refused every face with a legacy `kern` table under
+a CSS feature list. It now refuses only where `sh-apply-legacy` reads that
+table (`sh-solo-legacy`: `kern` on and no GPOS `kern` for the script) AND a
+pair of it names the cut glyph with a value on either side (`sh-cut-legacy`;
+a format-2 subtable or an unreadable one counts as naming it). In Arimo,
+Tinos (Cousine has no legacy table) that is `zyyy` (digits, punctuation) only; `latn`,
+`grek` and `cyrl` text is cut into words again, so the word cache runs for
+every bundled face's CSS text. The `zyyy` case stays refused because the
+legacy tables kern `A space` (-113 in Arimo Regular): a pair `(x, space)`
+moves the space, which belongs to the next unit. Carrying it as D1628
+carries a pair's delta would need the next unit's first row moved before it
+is scaled; a digit run is composed from its pairs anyway (D1628), so this
+was left.
+
+Arimo's `i` and `j` are solo now: its `ccmp` lookup 4 is a chained context
+whose first input is `i`/`j`/dotless `i` and whose lookahead is one coverage
+of GDEF marks only (combining marks above). `sh-solo-context` says a format-3
+context whose glyph after the first input (the second input, or with one
+input the first lookahead) must come from a coverage of GDEF marks never
+matches in a word of solo glyphs, and `sh-solo-free` now requires no glyph
+of a solo character's closure to be a GDEF mark -- so the glyph after `i`,
+whatever the lookup's flags skip, is never in that coverage.
+
+`bb shape`'s D1635 law: on all 65 faces, four scripts, five feature lists
+(two CSS), seeded runs of two to five words (a third with a non-solo
+character, combining marks among them) and fixed texts (`A A`, `AV  Y.`,
+`i̇ j́`), `wc-shape-run` cold and cached equals the run shaped whole
+(14,800 runs; 416 of the 1,052 cut contexts are CSS lists, 340 before);
+Arimo `latn` CSS cut and `zyyy` not; `i`/`j` solo; a synthetic face whose
+legacy table holds only `(A, space)` (cut refused under `zyyy`, `A A`
+agrees); and a synthetic face whose context `x` `y` `z` (`y` its only GDEF
+mark, no GPOS) makes `X`: `x` solo, `y` not, `xyz` agrees. Mutants (each
+RED): the pair check dropped, the narrowing reverted, every format-3 context
+blocked, marks allowed among solo glyphs, the pair check reading only the
+first glyph.
+
+**ST13.** The profile (Go harness, split 250, pprof) showed `syscall.RawSyscall`
+at 14.8% of Go samples on main: `executionThreadID`, the thread-id system
+call behind every `currentFrame` (each port read of a setting or limit, and
+`ParallelFor`'s executor lookup, snapshot, `Enter` and a lookup a unit).
+D1636 looks the frame up once a `ParallelFor` (the serial loop runs its units
+in the frame `enter` installed), and `fl-run` reads the page limit once a
+pass (`gas` cell 3) rather than once a step. RawSyscall 14.8% -> 6.5%; what
+is left is `limit-of`/`setting-of` from the DOM builder (`new-node`,
+`lk-check` a node) and `st-enabled` (a page). macOS delivers SIGPROF on
+syscall return, so these shares overstate the time; the instructions below
+are the firmer measure.
+
+Allocation: `lo-layout-facts`'s serial loop reserves the model and facts
+arenas a row a box (`bm-push-bounded` was 7.6% of Go samples, growing a
+doubling at a time), and `sh-default-features` reserves its 17 cells.
+`cells-reserve` is a Go-only hint. Go allocates 7,951 -> 7,831 MB at 250
+pages (24.1 -> 22.5 M mallocs): still ~31 MB a page. What is left is
+`tc-copy`'s text-cache copies (memmove 4.8%, the text-cache memory work's
+own) and pushes onto long-lived arenas (`cw-sheet-match`, `sv-add`).
+
+**The locked thread.** `runtime.pthread_cond_signal` (4.1-4.9%) is
+`stoplockedm`: sysmon preempts the engine goroutine every 10 ms and, locked
+to its thread, it must hand its P to another thread and be handed back.
+The lock exists because the frame is keyed by OS thread; unlocking needs a
+goroutine key, which pure Go does not give. The `getg` assembly
+(`MOVQ (TLS)` / `MOVD g`) would do it, but some forty gate scripts and
+`tools/package.py` copy `host/go/port/*.go` only, so a `.s` file breaks them
+all; and `go:linkname` into the runtime is closed from Go 1.23. Left open.
+
+| driver, CPU s (median) / instructions G | main | D1635 + D1636 |
+| --- | --- | --- |
+| split60 250 pages, Rust | 5.75 / 84.9 | 5.48 / 81.4 (-4.1%) |
+| split60 250 pages, Go | 9.86 / 145.0 | 9.41 / 139.2 (-4.0%) |
+| split60 500 pages, Rust | 12.25 / 170.1 | 11.52 / 163.1 (-4.1%) |
+| split60 500 pages, Go | 20.88 / 290.1 | 19.27 / 278.8 (-3.9%) |
+| single table 250 pages, Rust | 5.90 / 84.0 | 5.58 / 80.6 (-4.0%) |
+| single table 250 pages, Go | 9.66 / 142.9 | 9.44 / 137.2 (-4.0%) |
+| single table 500 pages, Rust | 12.59 / 172.1 | 12.21 / 165.4 (-3.9%) |
+| single table 500 pages, Go | 20.34 / 292.4 | 20.49 / 280.4 (-4.1%) |
+| `benchbook.py 24`, Rust | 0.77 / 11.0 | 0.63 / 8.7 (-20.7%) |
+| `benchbook.py 24`, Go | 1.20 / 17.7 | 1.00 / 14.1 (-20.6%) |
+| `benchbook.py 96`, Rust | 3.46 / 44.1 | 2.95 / 34.9 (-20.7%) |
+| `benchbook.py 96`, Go | 4.95 / 70.4 | 4.04 / 55.8 (-20.7%) |
+| 60 `smalldoc.py` documents, Rust | 0.60 / 6.67 | 0.60 / 6.68 |
+| 60 `smalldoc.py` documents, Go | 0.96 / 11.87 | 0.85 / 11.81 |
+
+The books gain most: their text is Arimo `latn` under the CSS feature list,
+which was never cut and is now cut and cached. **The Rust-Go gap** (CPU,
+median) is about where it was: split 250 1.71x -> 1.72x, book 24 1.56x ->
+1.59x -- both hosts gained ST20's shaping, and D1636's share of Go's gain
+is small in instructions (the system calls are a cost of time more than of
+instructions).

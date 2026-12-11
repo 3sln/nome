@@ -859,9 +859,12 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
     crate::port::cells_fill(line_next, line_count, 0);
     fl_copy(facts, main_facts);
     // THE PASS'S WORK (D1620, `lk-work`): two gas cells and the bound,
-    // charged the fragments of each trial layout of the main flow.
+    // charged the fragments of each trial layout of the main flow; then
+    // the page limit, read once a pass rather than once a step (D1636:
+    // a port read is a thread lookup on the Go host).
     crate::port::cells_fill(gas, 2, 0);
     crate::port::cells_push(gas, lk_bound(lk_work()));
+    crate::port::cells_push(gas, crate::port::limit_of(lk_pages()));
     while i < n {
         if fn_record_at(records, i, 5) > 0 {
             shared = 1;
@@ -1133,7 +1136,7 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
             }
             i += 1;
         }
-        if crate::port::cells_len(pagefrags) > crate::port::limit_of(lk_pages()) {
+        if crate::port::cells_len(pagefrags) > crate::port::cells_at(gas, 3) {
             crate::port::limit_breach(lk_pages(), crate::port::cells_len(pagefrags));
         }
         if done == 0 {

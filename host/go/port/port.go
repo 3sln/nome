@@ -390,24 +390,30 @@ func ParallelFor(n int, job func(i int)) {
 		return
 	}
 	var executor Executor
-	if frame := currentFrame(); frame != nil {
-		executor = frame.executor
+	// ST13 (D1636): the caller's frame is looked up ONCE a call. A lookup
+	// is a system call on the thread's id (`executionThreadID`), and the
+	// serial default ran three of them and one more a unit: 5% of a Go
+	// render went to them under `ZlibEach`, `RowsEach` and `TapeEach`.
+	caller := currentFrame()
+	if caller != nil {
+		executor = caller.executor
 	}
 	// ONE UNIT IS NOT WORTH A GOROUTINE, and saying so here rather than at
 	// every call site is the point of having one runner.
+	serial := false
 	if n == 1 {
-		executor = serialExecutor
+		executor, serial = serialExecutor, true
 	} else if executor == nil {
-		executor = serialExecutor
+		executor, serial = serialExecutor, true
 		if TasksParallel() {
-			executor = Workers(runtime.GOMAXPROCS(0))
+			executor, serial = Workers(runtime.GOMAXPROCS(0)), false
 		}
 	}
-	context := snapshotExecution()
+	context := snapshotFrame(caller)
 	context.executor = nil
 	// The caller's thread runs in the units' context too, so the serial loop
 	// and a pool that uses the caller's thread take the wrapper's fast path.
-	leave := context.Enter()
+	leave, entered := context.enter()
 	defer leave()
 	failures := make([]any, n)
 	ran := make([]atomic.Int32, n)
@@ -421,7 +427,16 @@ func ParallelFor(n int, job func(i int)) {
 				failures[i] = r
 			}
 		}()
-		if frame := currentFrame(); frame != nil && frame.owner == context {
+		// THE SERIAL LOOP runs every unit on this goroutine, whose thread
+		// `enter` locked and whose frame it installed: that frame, without
+		// asking the thread again.
+		var frame *executionFrame
+		if serial {
+			frame = entered
+		} else {
+			frame = currentFrame()
+		}
+		if frame != nil && frame.owner == context {
 			// A FRESH COPY A UNIT, so no unit sees another's installs.
 			frame.settings = copyInputs(context.settings)
 			frame.limits = copyInputs(context.limits)
@@ -967,6 +982,12 @@ func currentFrame() *executionFrame {
 // Nested SDK calls on the same engine retain the current frame. Other engines,
 // workers and concurrent executions each receive independent mutable copies.
 func (c *ExecutionContext) Enter() func() {
+	leave, _ := c.enter()
+	return leave
+}
+
+// enter is `Enter`, answering the frame the calling thread now runs in.
+func (c *ExecutionContext) enter() (func(), *executionFrame) {
 	runtime.LockOSThread()
 	entered := false
 	defer func() {
@@ -978,7 +999,7 @@ func (c *ExecutionContext) Enter() func() {
 	previous, had := loadFrame(id)
 	if had && previous.owner == c {
 		entered = true
-		return runtime.UnlockOSThread
+		return runtime.UnlockOSThread, previous
 	}
 	frame := &executionFrame{owner: c, settings: copyInputs(c.settings), limits: copyInputs(c.limits), hyph: c.hyph, executor: c.executor}
 	if !had {
@@ -994,10 +1015,15 @@ func (c *ExecutionContext) Enter() func() {
 			executionFrameCount.Add(-1)
 		}
 		runtime.UnlockOSThread()
-	}
+	}, frame
 }
 func snapshotExecution() *ExecutionContext {
-	if frame := currentFrame(); frame != nil {
+	return snapshotFrame(currentFrame())
+}
+
+// snapshotFrame is `snapshotExecution` of a frame already looked up.
+func snapshotFrame(frame *executionFrame) *ExecutionContext {
+	if frame != nil {
 		return NewExecutionContext(frame.settings, frame.limits).withHyphenation(frame.hyph).WithExecutor(frame.executor)
 	}
 	installedMu.RLock()

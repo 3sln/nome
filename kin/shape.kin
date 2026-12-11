@@ -20,7 +20,7 @@
 ;; features` is HarfBuzz's list for horizontal text, and a caller that wants
 ;; something else passes its own.
 (ns nome.shape
-  (:require [nome.lang :refer [I32 Blob Cells new-cells]]
+  (:require [nome.lang :refer [I32 Blob Cells new-cells cells-reserve]]
             [nome.port :refer [blob-len cells-len cells-at cells-push cells-set cells-drop cells-append]]
             [nome.fontbytes :refer [fb-u16]]
             [nome.cmap :refer [table-offset glyph-for cmap-subtable glyph-in]]
@@ -58,6 +58,7 @@
   (comment "are in it for completeness even though this font has none of")
   (comment "them: a feature the font does not have costs one comparison.")
   (cells-drop out 0)
+  (cells-reserve out 17)
   (cells-push out 1920365166)   ; rvrn
   (cells-push out 1633842797)   ; abvm
   (cells-push out 1651275629)   ; blwm
@@ -6293,6 +6294,53 @@
           (set i (+ i 1))))
     (return 0)))
 
+(defn ^I32 sh-solo-legacy [^Blob b ^I32 script ^I32 lang ^Cells want]
+  (comment "1 when `sh-apply-legacy` reads the legacy `kern` table: a CSS")
+  (comment "feature list with `kern` on, the table, and no GPOS `kern` for")
+  (comment "the script.")
+  (if (== (cells-len want) 0) (return 0))
+  (if (!= (cells-at want 0) (sh-feature-marker)) (return 0))
+  (if (<= (sh-feature-value want 1801810542) 0) (return 0))
+  (if (< (sh-table b 1801810542) 0) (return 0))
+  (if (> (sh-gpos-kern-count b script lang) 0) (return 0))
+  (return 1))
+
+(defn ^I32 sh-cut-legacy [^Blob b ^I32 g]
+  (comment "1 when the legacy `kern` table may move glyph `g`: a pair of it,")
+  (comment "on either side, with a value, in a subtable `sh-legacy-value`")
+  (comment "reads. A format-2 subtable (classes may name any glyph) or one")
+  (comment "this cannot read is taken to.")
+  (let [^I32 kern (sh-table b 1801810542)
+        ^I32 bytes (blob-len b)
+        ^:mut ^I32 at (+ kern 4)
+        ^:mut ^I32 i 0]
+    (if (or (< kern 0) (> kern (- bytes 4))) (return 1))
+    (if (!= (fb-u16 b kern) 0) (return 0))
+    (let [^I32 count (fb-u16 b (+ kern 2))]
+      (while (< i count)
+        (do (if (> at (- bytes 6)) (return 1))
+            (let [^I32 length (fb-u16 b (+ at 2))
+                  ^I32 cover (fb-u16 b (+ at 4))]
+              (if (or (< length 6) (> length (- bytes at))) (return 1))
+              (if (and (== (rem cover 2) 1) (== (rem (quot cover 2) 4) 0))
+                (let [^I32 format (quot cover 256)
+                      ^I32 data (+ at 6)
+                      ^I32 end (+ at length)]
+                  (if (== format 2) (return 1))
+                  (if (== format 0)
+                    (do (if (> data (- end 8)) (return 1))
+                        (let [^I32 np (fb-u16 b data)
+                              ^:mut ^I32 p 0]
+                          (if (> np (quot (- (- end data) 8) 6)) (return 1))
+                          (while (< p np)
+                            (let [^I32 row (+ (+ data 8) (* p 6))]
+                              (if (or (== (fb-u16 b row) g) (== (fb-u16 b (+ row 2)) g))
+                                (if (!= (sh-s16 b (+ row 4)) 0) (return 1)))
+                              (set p (+ p 1)))))))))
+              (set at (+ at length))
+              (set i (+ i 1)))))))
+  (return 0))
+
 (defn ^:pub ^I32 sh-cut-free [^Blob b ^I32 script ^I32 lang ^Cells want
                               ^I32 g]
   (comment "1 when text shaped with this script, language and feature list")
@@ -6300,11 +6348,15 @@
   (comment "the section's rules -- else 0. A joining script's plan and masks")
   (comment "are another shaper (`sh-plan-arabic`), and a glyph the font does")
   (comment "not have is no cut at all: 0 for both.")
-  (if (> (cells-len want) 0)
-    (if (== (cells-at want 0) (sh-feature-marker))
-      (if (>= (sh-table b 1801810542) 0) (return 0))))
+  (comment "A LEGACY `kern` TABLE is read only where `sh-apply-legacy` reads")
+  (comment "it (`sh-solo-legacy`: a CSS list with `kern` on, no GPOS `kern`")
+  (comment "for the script; D1635), and there moves both glyphs of a pair,")
+  (comment "so a pair `(x, g)` would move `g` past the cut: free only where")
+  (comment "no pair of the table names `g` with a value.")
   (if (<= g 0)
     (return 0))
+  (if (== (sh-solo-legacy b script lang want) 1)
+    (if (== (sh-cut-legacy b g) 1) (return 0)))
   (if (or (== script (sh-tag-arab)) (or (== script (sh-tag-syrc)) (>= (sh-indic-modern-tag script) 0)))
     (return 0))
   (if (or (== script 1802005874) (or (== script 1952997737) (== script 1818324768)))
@@ -6396,10 +6448,62 @@
     (return 0))
   (return 1))
 
+(defn ^I32 sh-solo-marks-only [^Blob b ^I32 st ^I32 at]
+  (comment "1 when the coverage table whose offset from `st` is at `at`")
+  (comment "names only GDEF marks (class 3), and at least one, readably and")
+  (comment "within 1,024 glyphs; else 0.")
+  (let [^I32 o (sh-cut-u16 b at)]
+    (if (<= o 0)
+      (return 0))
+    (let [^I32 cov (+ st o)
+          ^I32 fmt (sh-cut-u16 b cov)
+          ^I32 n (sh-cut-u16 b (+ cov 2))
+          ^:mut ^I32 seen 0
+          ^:mut ^I32 i 0]
+      (if (<= n 0)
+        (return 0))
+      (if (== fmt 1)
+        (do (if (> (+ (+ cov 4) (* n 2)) (blob-len b))
+              (return 0))
+            (if (> n 1024)
+              (return 0))
+            (while (< i n)
+              (do (if (!= (sh-glyph-class b (fb-u16 b (+ (+ cov 4) (* i 2)))) 3)
+                    (return 0))
+                  (set i (+ i 1))))
+            (return 1)))
+      (if (== fmt 2)
+        (do (if (> (+ (+ cov 4) (* n 6)) (blob-len b))
+              (return 0))
+            (while (< i n)
+              (do (let [^I32 rec (+ (+ cov 4) (* i 6))
+                        ^I32 lo (fb-u16 b rec)
+                        ^I32 hi (fb-u16 b (+ rec 2))
+                        ^:mut ^I32 x lo]
+                    (if (> hi lo)
+                      (set seen (+ seen (- hi lo))))
+                    (set seen (+ seen 1))
+                    (if (> seen 1024)
+                      (return 0))
+                    (while (<= x hi)
+                      (do (if (!= (sh-glyph-class b x) 3)
+                            (return 0))
+                          (set x (+ x 1)))))
+                  (set i (+ i 1))))
+            (return 1)))
+      (return 0))))
+
 (defn ^I32 sh-solo-context [^Blob b ^I32 chained ^I32 st ^I32 g]
   (comment "1 when a context (`chained` 0) or chained context (1) subtable")
   (comment "may start at `g`: formats 1 and 2 at their coverage, format 3 at")
   (comment "its first input coverage. Another format is never applied.")
+  (comment "")
+  (comment "A FORMAT 3 WHOSE NEXT GLYPH MUST BE A MARK never matches in a word")
+  (comment "of solo glyphs (D1635): when the coverage after the first input --")
+  (comment "the second input, or with one input the first lookahead -- names")
+  (comment "only GDEF marks, and no solo glyph is a mark (`sh-solo-free`), the")
+  (comment "glyph after `g`, whatever the lookup's flags skip, is never in it.")
+  (comment "Arimo's `ccmp` turns `i` and `j` dotless before a mark above so.")
   (let [^I32 fmt (sh-cut-u16 b st)]
     (if (< fmt 0)
       (return 1))
@@ -6411,7 +6515,12 @@
       (let [^I32 plain-input (sh-cut-u16 b (+ st 2))]
         (if (<= plain-input 0)
           (return 1))
-        (return (sh-solo-starts b st (+ st 6) g))))
+        (if (== (sh-solo-starts b st (+ st 6) g) 0)
+          (return 0))
+        (if (>= plain-input 2)
+          (if (== (sh-solo-marks-only b st (+ st 8)) 1)
+            (return 0)))
+        (return 1)))
     (let [^I32 back (sh-cut-u16 b (+ st 2))]
       (if (< back 0)
         (return 1))
@@ -6419,7 +6528,19 @@
             ^I32 input (sh-cut-u16 b in-off)]
         (if (<= input 0)
           (return 1))
-        (return (sh-solo-starts b st (+ in-off 2) g))))))
+        (if (== (sh-solo-starts b st (+ in-off 2) g) 0)
+          (return 0))
+        (if (>= input 2)
+          (if (== (sh-solo-marks-only b st (+ in-off 4)) 1)
+            (return 0))
+          (let [^I32 ahead-off (+ (+ in-off 2) (* input 2))
+                ^I32 ahead (sh-cut-u16 b ahead-off)]
+            (if (< ahead 0)
+              (return 1))
+            (if (>= ahead 1)
+              (if (== (sh-solo-marks-only b st (+ ahead-off 2)) 1)
+                (return 0)))))
+        (return 1)))))
 
 (defn ^I32 sh-solo-single [^Blob b ^I32 ty ^I32 st ^I32 ci ^I32 g
                            ^:mut ^Cells clo]
@@ -6551,17 +6672,6 @@
 
 (defn ^:pub ^I32 sh-solo-max [] (return 64))
 
-(defn ^I32 sh-solo-legacy [^Blob b ^I32 script ^I32 lang ^Cells want]
-  (comment "1 when `sh-apply-legacy` reads the legacy `kern` table: a CSS")
-  (comment "feature list with `kern` on, the table, and no GPOS `kern` for")
-  (comment "the script.")
-  (if (== (cells-len want) 0) (return 0))
-  (if (!= (cells-at want 0) (sh-feature-marker)) (return 0))
-  (if (<= (sh-feature-value want 1801810542) 0) (return 0))
-  (if (< (sh-table b 1801810542) 0) (return 0))
-  (if (> (sh-gpos-kern-count b script lang) 0) (return 0))
-  (return 1))
-
 (defn ^:pub ^I32 sh-solo-free [^Blob b ^I32 script ^I32 lang ^Cells want
                                ^I32 cp]
   (comment "1 when code point `cp` is SOLO under this script, language and")
@@ -6611,6 +6721,13 @@
                   (if (> (cells-len clo) (sh-solo-max))
                     (return 0))
                   (set at (+ at 1))))))
+      (comment "NO SOLO GLYPH IS A MARK (D1635), which is what lets a context")
+      (comment "whose next glyph must be one start at a solo glyph.")
+      (let [^:mut ^I32 m 0]
+        (while (< m (cells-len clo))
+          (do (if (== (sh-glyph-class b (cells-at clo m)) 3)
+                (return 0))
+              (set m (+ m 1)))))
       (if (== legacy 1)
         (let [^:mut ^I32 q 0]
           (while (< q (cells-len clo))

@@ -1723,10 +1723,15 @@
                            parents names text toks root-box root (lo-fact-boxes) 1
                            facts model)
             0)
-      (while (< b n)
-        (do (lo-facts-box boxes kids nodes source present t rows sizes lens imgs wmd
-                          parents names text toks b 0 root-box root facts model)
-            (set b (+ b 1)))))
+      (do (comment "D1636: both arenas sized once, a row a box, not grown a")
+          (comment "doubling at a time (7.6% of a Go render's samples were")
+          (comment "`bm-push-bounded`'s pushes onto a growing model).")
+          (cells-reserve model (+ (cells-len model) (* n (bm-stride))))
+          (cells-reserve facts (+ (cells-len facts) (* n (af-stride))))
+          (while (< b n)
+            (do (lo-facts-box boxes kids nodes source present t rows sizes lens imgs wmd
+                              parents names text toks b 0 root-box root facts model)
+                (set b (+ b 1))))))
     (lo-orthogonal boxes nodes imgs t rows lens wmd parents root-box facts model)
     (lo-table-dirs t rows wmd boxes parents facts)
     (lo-cell-pct-blocks t rows imgs boxes parents facts model)

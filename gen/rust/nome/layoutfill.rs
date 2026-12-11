@@ -1946,6 +1946,9 @@ pub fn lo_layout_facts(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
     // PP5 (D1501): every `lo-fact-boxes` boxes an independent job when
     // the host would run them; else the loop, one box after another.
     if lo_facts_units(boxes, kids, nodes, source, t, rows, sizes, lens, imgs, wmd, present, parents, names, text, toks, root_box, root, lo_fact_boxes(), 1, facts, model) == 0 {
+        // D1636: both arenas sized once, a row a box, not grown a
+        // doubling at a time (7.6% of a Go render's samples were
+        // `bm-push-bounded`'s pushes onto a growing model).
         while b < n {
             lo_facts_box(boxes, kids, nodes, source, present, t, rows, sizes, lens, imgs, wmd, parents, names, text, toks, b, 0, root_box, root, facts, model);
             b += 1;

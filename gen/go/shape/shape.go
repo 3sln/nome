@@ -68,6 +68,7 @@ func ShDefaultFeatures(out *port.Cells) int32 {
 	// are in it for completeness even though this font has none of
 	// them: a feature the font does not have costs one comparison.
 	port.CellsDrop(out, 0)
+	port.CellsReserve(out, 17)
 	port.CellsPush(out, 1920365166)
 	port.CellsPush(out, 1633842797)
 	port.CellsPush(out, 1651275629)
@@ -8541,21 +8542,105 @@ func shCutTable(b []byte, tbl int32, script int32, lang int32, want *port.Cells,
 	return 0
 }
 
+func shSoloLegacy(b []byte, script int32, lang int32, want *port.Cells) int32 {
+	wantV := want.V
+	// 1 when `sh-apply-legacy` reads the legacy `kern` table: a CSS
+	// feature list with `kern` on, the table, and no GPOS `kern` for
+	// the script.
+	if int32(len(wantV)) == 0 {
+		return 0
+	}
+	if wantV[0] != ShFeatureMarker() {
+		return 0
+	}
+	if ShFeatureValue(want, 1801810542) <= 0 {
+		return 0
+	}
+	if ShTable(b, 1801810542) < 0 {
+		return 0
+	}
+	if shGposKernCount(b, script, lang) > 0 {
+		return 0
+	}
+	return 1
+}
+
+func shCutLegacy(b []byte, g int32) int32 {
+	// 1 when the legacy `kern` table may move glyph `g`: a pair of it,
+	// on either side, with a value, in a subtable `sh-legacy-value`
+	// reads. A format-2 subtable (classes may name any glyph) or one
+	// this cannot read is taken to.
+	var kern int32 = ShTable(b, 1801810542)
+	var bytes int32 = port.BlobLen(b)
+	var at int32 = kern + 4
+	var i int32 = 0
+	if (kern < 0) || (kern > (bytes - 4)) {
+		return 1
+	}
+	if fontbytes.FbU16(b, kern) != 0 {
+		return 0
+	}
+	var count int32 = fontbytes.FbU16(b, kern+2)
+	for i < count {
+		if at > (bytes - 6) {
+			return 1
+		}
+		var length int32 = fontbytes.FbU16(b, at+2)
+		var cover int32 = fontbytes.FbU16(b, at+4)
+		if (length < 6) || (length > (bytes - at)) {
+			return 1
+		}
+		if ((cover % 2) == 1) && (((cover / 2) % 4) == 0) {
+			var format int32 = cover / 256
+			var data int32 = at + 6
+			var end int32 = at + length
+			if format == 2 {
+				return 1
+			}
+			if format == 0 {
+				if data > (end - 8) {
+					return 1
+				}
+				var np int32 = fontbytes.FbU16(b, data)
+				var p int32 = 0
+				if np > (((end - data) - 8) / 6) {
+					return 1
+				}
+				for p < np {
+					var row int32 = (data + 8) + (p * 6)
+					if (fontbytes.FbU16(b, row) == g) || (fontbytes.FbU16(b, row+2) == g) {
+						if shS16(b, row+4) != 0 {
+							return 1
+						}
+					}
+					p += 1
+				}
+			}
+		}
+		at += length
+		i += 1
+	}
+	return 0
+}
+
 func ShCutFree(b []byte, script int32, lang int32, want *port.Cells, g int32) int32 {
 	// 1 when text shaped with this script, language and feature list
 	// may be cut in front of glyph `g` and the pieces shaped apart --
 	// the section's rules -- else 0. A joining script's plan and masks
 	// are another shaper (`sh-plan-arabic`), and a glyph the font does
 	// not have is no cut at all: 0 for both.
-	if port.CellsLen(want) > 0 {
-		if port.CellsAt(want, 0) == ShFeatureMarker() {
-			if ShTable(b, 1801810542) >= 0 {
-				return 0
-			}
-		}
-	}
+	// A LEGACY `kern` TABLE is read only where `sh-apply-legacy` reads
+	// it (`sh-solo-legacy`: a CSS list with `kern` on, no GPOS `kern`
+	// for the script; D1635), and there moves both glyphs of a pair,
+	// so a pair `(x, g)` would move `g` past the cut: free only where
+	// no pair of the table names `g` with a value.
 	if g <= 0 {
 		return 0
+	}
+	if shSoloLegacy(b, script, lang, want) == 1 {
+		if shCutLegacy(b, g) == 1 {
+			return 0
+		}
 	}
 	if (script == ShTagArab()) || ((script == ShTagSyrc()) || (ShIndicModernTag(script) >= 0)) {
 		return 0
@@ -8619,10 +8704,77 @@ func shSoloStarts(b []byte, st int32, at int32, g int32) int32 {
 	return 1
 }
 
+func shSoloMarksOnly(b []byte, st int32, at int32) int32 {
+	// 1 when the coverage table whose offset from `st` is at `at`
+	// names only GDEF marks (class 3), and at least one, readably and
+	// within 1,024 glyphs; else 0.
+	var o int32 = shCutU16(b, at)
+	if o <= 0 {
+		return 0
+	}
+	var cov int32 = st + o
+	var fmt int32 = shCutU16(b, cov)
+	var n int32 = shCutU16(b, cov+2)
+	var seen int32 = 0
+	var i int32 = 0
+	if n <= 0 {
+		return 0
+	}
+	if fmt == 1 {
+		if ((cov + 4) + (n * 2)) > port.BlobLen(b) {
+			return 0
+		}
+		if n > 1024 {
+			return 0
+		}
+		for i < n {
+			if ShGlyphClass(b, fontbytes.FbU16(b, (cov+4)+(i*2))) != 3 {
+				return 0
+			}
+			i += 1
+		}
+		return 1
+	}
+	if fmt == 2 {
+		if ((cov + 4) + (n * 6)) > port.BlobLen(b) {
+			return 0
+		}
+		for i < n {
+			var rec int32 = (cov + 4) + (i * 6)
+			var lo int32 = fontbytes.FbU16(b, rec)
+			var hi int32 = fontbytes.FbU16(b, rec+2)
+			var x int32 = lo
+			if hi > lo {
+				seen += hi - lo
+			}
+			seen += 1
+			if seen > 1024 {
+				return 0
+			}
+			for x <= hi {
+				if ShGlyphClass(b, x) != 3 {
+					return 0
+				}
+				x += 1
+			}
+			i += 1
+		}
+		return 1
+	}
+	return 0
+}
+
 func shSoloContext(b []byte, chained int32, st int32, g int32) int32 {
 	// 1 when a context (`chained` 0) or chained context (1) subtable
 	// may start at `g`: formats 1 and 2 at their coverage, format 3 at
 	// its first input coverage. Another format is never applied.
+	//
+	// A FORMAT 3 WHOSE NEXT GLYPH MUST BE A MARK never matches in a word
+	// of solo glyphs (D1635): when the coverage after the first input --
+	// the second input, or with one input the first lookahead -- names
+	// only GDEF marks, and no solo glyph is a mark (`sh-solo-free`), the
+	// glyph after `g`, whatever the lookup's flags skip, is never in it.
+	// Arimo's `ccmp` turns `i` and `j` dotless before a mark above so.
 	var fmt int32 = shCutU16(b, st)
 	if fmt < 0 {
 		return 1
@@ -8638,7 +8790,15 @@ func shSoloContext(b []byte, chained int32, st int32, g int32) int32 {
 		if plainInput <= 0 {
 			return 1
 		}
-		return shSoloStarts(b, st, st+6, g)
+		if shSoloStarts(b, st, st+6, g) == 0 {
+			return 0
+		}
+		if plainInput >= 2 {
+			if shSoloMarksOnly(b, st, st+8) == 1 {
+				return 0
+			}
+		}
+		return 1
 	}
 	var back int32 = shCutU16(b, st+2)
 	if back < 0 {
@@ -8649,7 +8809,26 @@ func shSoloContext(b []byte, chained int32, st int32, g int32) int32 {
 	if input <= 0 {
 		return 1
 	}
-	return shSoloStarts(b, st, inOff+2, g)
+	if shSoloStarts(b, st, inOff+2, g) == 0 {
+		return 0
+	}
+	if input >= 2 {
+		if shSoloMarksOnly(b, st, inOff+4) == 1 {
+			return 0
+		}
+	} else {
+		var aheadOff int32 = (inOff + 2) + (input * 2)
+		var ahead int32 = shCutU16(b, aheadOff)
+		if ahead < 0 {
+			return 1
+		}
+		if ahead >= 1 {
+			if shSoloMarksOnly(b, st, aheadOff+2) == 1 {
+				return 0
+			}
+		}
+	}
+	return 1
 }
 
 func shSoloSingle(b []byte, ty int32, st int32, ci int32, g int32, clo *port.Cells) int32 {
@@ -8826,29 +9005,6 @@ func ShSoloMax() int32 {
 	return 64
 }
 
-func shSoloLegacy(b []byte, script int32, lang int32, want *port.Cells) int32 {
-	wantV := want.V
-	// 1 when `sh-apply-legacy` reads the legacy `kern` table: a CSS
-	// feature list with `kern` on, the table, and no GPOS `kern` for
-	// the script.
-	if int32(len(wantV)) == 0 {
-		return 0
-	}
-	if wantV[0] != ShFeatureMarker() {
-		return 0
-	}
-	if ShFeatureValue(want, 1801810542) <= 0 {
-		return 0
-	}
-	if ShTable(b, 1801810542) < 0 {
-		return 0
-	}
-	if shGposKernCount(b, script, lang) > 0 {
-		return 0
-	}
-	return 1
-}
-
 func ShSoloFree(b []byte, script int32, lang int32, want *port.Cells, cp int32) int32 {
 	// 1 when code point `cp` is SOLO under this script, language and
 	// feature list -- the section's rules -- else 0.
@@ -8911,6 +9067,15 @@ func ShSoloFree(b []byte, script int32, lang int32, want *port.Cells, cp int32) 
 			}
 			at += 1
 		}
+	}
+	// NO SOLO GLYPH IS A MARK (D1635), which is what lets a context
+	// whose next glyph must be one start at a solo glyph.
+	var m int32 = 0
+	for m < port.CellsLen(clo) {
+		if ShGlyphClass(b, port.CellsAt(clo, m)) == 3 {
+			return 0
+		}
+		m += 1
 	}
 	if legacy == 1 {
 		var q int32 = 0

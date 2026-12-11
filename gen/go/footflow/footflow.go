@@ -938,9 +938,12 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 	port.CellsFill(lineNext, lineCount, 0)
 	flCopy(facts, mainFacts)
 	// THE PASS'S WORK (D1620, `lk-work`): two gas cells and the bound,
-	// charged the fragments of each trial layout of the main flow.
+	// charged the fragments of each trial layout of the main flow; then
+	// the page limit, read once a pass rather than once a step (D1636:
+	// a port read is a thread lookup on the Go host).
 	port.CellsFill(gas, 2, 0)
 	port.CellsPush(gas, limits.LkBound(limits.LkWork()))
+	port.CellsPush(gas, port.LimitOf(limits.LkPages()))
 	for i < n {
 		if footnote.FnRecordAt(records, i, 5) > 0 {
 			shared = 1
@@ -1212,7 +1215,7 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 			}
 			i += 1
 		}
-		if port.CellsLen(pagefrags) > port.LimitOf(limits.LkPages()) {
+		if port.CellsLen(pagefrags) > port.CellsAt(gas, 3) {
 			port.LimitBreach(limits.LkPages(), port.CellsLen(pagefrags))
 		}
 		if done == 0 {

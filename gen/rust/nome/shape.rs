@@ -8140,21 +8140,102 @@ pub(crate) fn sh_cut_table(b: &[u8], tbl: i32, script: i32, lang: i32, want: &mu
     }
     return 0;
 }
+pub(crate) fn sh_solo_legacy(b: &[u8], script: i32, lang: i32, want: &mut crate::port::Cells) -> i32 {
+    // 1 when `sh-apply-legacy` reads the legacy `kern` table: a CSS
+    // feature list with `kern` on, the table, and no GPOS `kern` for
+    // the script.
+    if crate::port::cells_len(want) == 0 {
+        return 0;
+    }
+    if crate::port::cells_at(want, 0) != sh_feature_marker() {
+        return 0;
+    }
+    if sh_feature_value(want, 1801810542) <= 0 {
+        return 0;
+    }
+    if sh_table(b, 1801810542) < 0 {
+        return 0;
+    }
+    if sh_gpos_kern_count(b, script, lang) > 0 {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn sh_cut_legacy(b: &[u8], g: i32) -> i32 {
+    // 1 when the legacy `kern` table may move glyph `g`: a pair of it,
+    // on either side, with a value, in a subtable `sh-legacy-value`
+    // reads. A format-2 subtable (classes may name any glyph) or one
+    // this cannot read is taken to.
+    let kern: i32 = sh_table(b, 1801810542);
+    let bytes: i32 = crate::port::blob_len(b);
+    let mut at: i32 = kern + 4;
+    let mut i: i32 = 0;
+    if (kern < 0) || (kern > (bytes - 4)) {
+        return 1;
+    }
+    if fb_u16(b, kern) != 0 {
+        return 0;
+    }
+    let count: i32 = fb_u16(b, kern + 2);
+    while i < count {
+        if at > (bytes - 6) {
+            return 1;
+        }
+        let length: i32 = fb_u16(b, at + 2);
+        let cover: i32 = fb_u16(b, at + 4);
+        if (length < 6) || (length > (bytes - at)) {
+            return 1;
+        }
+        if ((cover % 2) == 1) && (((cover / 2) % 4) == 0) {
+            let format: i32 = cover / 256;
+            let data: i32 = at + 6;
+            let end: i32 = at + length;
+            if format == 2 {
+                return 1;
+            }
+            if format == 0 {
+                if data > (end - 8) {
+                    return 1;
+                }
+                let np: i32 = fb_u16(b, data);
+                let mut p: i32 = 0;
+                if np > (((end - data) - 8) / 6) {
+                    return 1;
+                }
+                while p < np {
+                    let row: i32 = (data + 8) + (p * 6);
+                    if (fb_u16(b, row) == g) || (fb_u16(b, row + 2) == g) {
+                        if sh_s16(b, row + 4) != 0 {
+                            return 1;
+                        }
+                    }
+                    p += 1;
+                }
+            }
+        }
+        at += length;
+        i += 1;
+    }
+    return 0;
+}
 pub fn sh_cut_free(b: &[u8], script: i32, lang: i32, want: &mut crate::port::Cells, g: i32) -> i32 {
     // 1 when text shaped with this script, language and feature list
     // may be cut in front of glyph `g` and the pieces shaped apart --
     // the section's rules -- else 0. A joining script's plan and masks
     // are another shaper (`sh-plan-arabic`), and a glyph the font does
     // not have is no cut at all: 0 for both.
-    if crate::port::cells_len(want) > 0 {
-        if crate::port::cells_at(want, 0) == sh_feature_marker() {
-            if sh_table(b, 1801810542) >= 0 {
-                return 0;
-            }
-        }
-    }
+    // A LEGACY `kern` TABLE is read only where `sh-apply-legacy` reads
+    // it (`sh-solo-legacy`: a CSS list with `kern` on, no GPOS `kern`
+    // for the script; D1635), and there moves both glyphs of a pair,
+    // so a pair `(x, g)` would move `g` past the cut: free only where
+    // no pair of the table names `g` with a value.
     if g <= 0 {
         return 0;
+    }
+    if sh_solo_legacy(b, script, lang, want) == 1 {
+        if sh_cut_legacy(b, g) == 1 {
+            return 0;
+        }
     }
     if (script == sh_tag_arab()) || ((script == sh_tag_syrc()) || (sh_indic_modern_tag(script) >= 0)) {
         return 0;
@@ -8214,10 +8295,76 @@ pub(crate) fn sh_solo_starts(b: &[u8], st: i32, at: i32, g: i32) -> i32 {
     }
     return 1;
 }
+pub(crate) fn sh_solo_marks_only(b: &[u8], st: i32, at: i32) -> i32 {
+    // 1 when the coverage table whose offset from `st` is at `at`
+    // names only GDEF marks (class 3), and at least one, readably and
+    // within 1,024 glyphs; else 0.
+    let o: i32 = sh_cut_u16(b, at);
+    if o <= 0 {
+        return 0;
+    }
+    let cov: i32 = st + o;
+    let fmt: i32 = sh_cut_u16(b, cov);
+    let n: i32 = sh_cut_u16(b, cov + 2);
+    let mut seen: i32 = 0;
+    let mut i: i32 = 0;
+    if n <= 0 {
+        return 0;
+    }
+    if fmt == 1 {
+        if ((cov + 4) + (n * 2)) > crate::port::blob_len(b) {
+            return 0;
+        }
+        if n > 1024 {
+            return 0;
+        }
+        while i < n {
+            if sh_glyph_class(b, fb_u16(b, (cov + 4) + (i * 2))) != 3 {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    if fmt == 2 {
+        if ((cov + 4) + (n * 6)) > crate::port::blob_len(b) {
+            return 0;
+        }
+        while i < n {
+            let rec: i32 = (cov + 4) + (i * 6);
+            let lo: i32 = fb_u16(b, rec);
+            let hi: i32 = fb_u16(b, rec + 2);
+            let mut x: i32 = lo;
+            if hi > lo {
+                seen += hi - lo;
+            }
+            seen += 1;
+            if seen > 1024 {
+                return 0;
+            }
+            while x <= hi {
+                if sh_glyph_class(b, x) != 3 {
+                    return 0;
+                }
+                x += 1;
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    return 0;
+}
 pub(crate) fn sh_solo_context(b: &[u8], chained: i32, st: i32, g: i32) -> i32 {
     // 1 when a context (`chained` 0) or chained context (1) subtable
     // may start at `g`: formats 1 and 2 at their coverage, format 3 at
     // its first input coverage. Another format is never applied.
+    // 
+    // A FORMAT 3 WHOSE NEXT GLYPH MUST BE A MARK never matches in a word
+    // of solo glyphs (D1635): when the coverage after the first input --
+    // the second input, or with one input the first lookahead -- names
+    // only GDEF marks, and no solo glyph is a mark (`sh-solo-free`), the
+    // glyph after `g`, whatever the lookup's flags skip, is never in it.
+    // Arimo's `ccmp` turns `i` and `j` dotless before a mark above so.
     let fmt: i32 = sh_cut_u16(b, st);
     if fmt < 0 {
         return 1;
@@ -8233,7 +8380,15 @@ pub(crate) fn sh_solo_context(b: &[u8], chained: i32, st: i32, g: i32) -> i32 {
         if plain_input <= 0 {
             return 1;
         }
-        return sh_solo_starts(b, st, st + 6, g);
+        if sh_solo_starts(b, st, st + 6, g) == 0 {
+            return 0;
+        }
+        if plain_input >= 2 {
+            if sh_solo_marks_only(b, st, st + 8) == 1 {
+                return 0;
+            }
+        }
+        return 1;
     }
     let back: i32 = sh_cut_u16(b, st + 2);
     if back < 0 {
@@ -8244,7 +8399,26 @@ pub(crate) fn sh_solo_context(b: &[u8], chained: i32, st: i32, g: i32) -> i32 {
     if input <= 0 {
         return 1;
     }
-    return sh_solo_starts(b, st, in_off + 2, g);
+    if sh_solo_starts(b, st, in_off + 2, g) == 0 {
+        return 0;
+    }
+    if input >= 2 {
+        if sh_solo_marks_only(b, st, in_off + 4) == 1 {
+            return 0;
+        }
+    } else {
+        let ahead_off: i32 = (in_off + 2) + (input * 2);
+        let ahead: i32 = sh_cut_u16(b, ahead_off);
+        if ahead < 0 {
+            return 1;
+        }
+        if ahead >= 1 {
+            if sh_solo_marks_only(b, st, ahead_off + 2) == 1 {
+                return 0;
+            }
+        }
+    }
+    return 1;
 }
 pub(crate) fn sh_solo_single(b: &[u8], ty: i32, st: i32, ci: i32, g: i32, mut clo: &mut crate::port::Cells) -> i32 {
     // What a single (`ty` 1) or alternate (3) substitution covering
@@ -8416,27 +8590,6 @@ pub(crate) fn sh_solo_lookup(b: &[u8], tbl: i32, idx: i32, g: i32, pos: i32, mut
 pub fn sh_solo_max() -> i32 {
     return 64;
 }
-pub(crate) fn sh_solo_legacy(b: &[u8], script: i32, lang: i32, want: &mut crate::port::Cells) -> i32 {
-    // 1 when `sh-apply-legacy` reads the legacy `kern` table: a CSS
-    // feature list with `kern` on, the table, and no GPOS `kern` for
-    // the script.
-    if crate::port::cells_len(want) == 0 {
-        return 0;
-    }
-    if crate::port::cells_at(want, 0) != sh_feature_marker() {
-        return 0;
-    }
-    if sh_feature_value(want, 1801810542) <= 0 {
-        return 0;
-    }
-    if sh_table(b, 1801810542) < 0 {
-        return 0;
-    }
-    if sh_gpos_kern_count(b, script, lang) > 0 {
-        return 0;
-    }
-    return 1;
-}
 pub fn sh_solo_free(b: &[u8], script: i32, lang: i32, want: &mut crate::port::Cells, cp: i32) -> i32 {
     // 1 when code point `cp` is SOLO under this script, language and
     // feature list -- the section's rules -- else 0.
@@ -8499,6 +8652,15 @@ pub fn sh_solo_free(b: &[u8], script: i32, lang: i32, want: &mut crate::port::Ce
             }
             at += 1;
         }
+    }
+    // NO SOLO GLYPH IS A MARK (D1635), which is what lets a context
+    // whose next glyph must be one start at a solo glyph.
+    let mut m: i32 = 0;
+    while m < crate::port::cells_len(clo) {
+        if sh_glyph_class(b, crate::port::cells_at(clo, m)) == 3 {
+            return 0;
+        }
+        m += 1;
     }
     if legacy == 1 {
         let mut q: i32 = 0;

@@ -839,9 +839,12 @@ final class Footflow {
         Port.cellsFill(lineNext, lineCount, 0);
         flCopy(facts, mainFacts);
         // THE PASS'S WORK (D1620, `lk-work`): two gas cells and the bound,
-        // charged the fragments of each trial layout of the main flow.
+        // charged the fragments of each trial layout of the main flow; then
+        // the page limit, read once a pass rather than once a step (D1636:
+        // a port read is a thread lookup on the Go host).
         Port.cellsFill(gas, 2, 0);
         Port.cellsPush(gas, Limits.lkBound(Limits.lkWork()));
+        Port.cellsPush(gas, Port.limitOf(Limits.lkPages()));
         while (i < n) {
             if (Footnote.fnRecordAt(records, i, 5) > 0) {
                 shared = 1;
@@ -1113,7 +1116,7 @@ final class Footflow {
                 }
                 i += 1;
             }
-            if (Port.cellsLen(pagefrags) > Port.limitOf(Limits.lkPages())) {
+            if (Port.cellsLen(pagefrags) > Port.cellsAt(gas, 3)) {
                 Port.limitBreach(Limits.lkPages(), Port.cellsLen(pagefrags));
             }
             if (done == 0) {

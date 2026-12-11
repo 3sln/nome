@@ -452,6 +452,158 @@ func pairFont(base []byte) []byte {
 	return append(out, g...)
 }
 
+// cssWant is `wanted`, and for a list named `css...` the CSS form of it
+// (`ff-*`): the marker, then tag and value pairs, `tnum` on, `kern` off for
+// `css-kern` -- the form under which a legacy `kern` table is read (D1628).
+func cssWant(feats string, out *port.Cells) {
+	wanted(feats, out)
+	if !strings.HasPrefix(feats, "css") {
+		return
+	}
+	var tags []int32
+	for i := int32(0); i < port.CellsLen(out); i++ {
+		tags = append(tags, port.CellsAt(out, i))
+	}
+	port.CellsDrop(out, 0)
+	port.CellsPush(out, shape.ShFeatureMarker())
+	for _, t := range append(tags, tag("tnum")) {
+		v := int32(1)
+		if t == tag("kern") && feats == "css-kern" {
+			v = 0
+		}
+		port.CellsPush(out, t)
+		port.CellsPush(out, v)
+	}
+}
+
+// replaceTables is `base` with each named table's directory entry pointed at
+// new bytes appended to the file (checksums are not read).
+func replaceTables(base []byte, tables map[string][]byte) []byte {
+	out := append([]byte{}, base...)
+	n := int(out[4])<<8 | int(out[5])
+	for _, name := range []string{"GDEF", "GSUB", "GPOS", "kern"} {
+		t, ok := tables[name]
+		if !ok {
+			continue
+		}
+		for len(out)%4 != 0 {
+			out = append(out, 0)
+		}
+		at := len(out)
+		for i := 0; i < n; i++ {
+			rec := 12 + 16*i
+			if string(out[rec:rec+4]) == name {
+				for k, v := range []int{at, len(t)} {
+					out[rec+8+4*k] = byte(v >> 24)
+					out[rec+9+4*k] = byte(v >> 16)
+					out[rec+10+4*k] = byte(v >> 8)
+					out[rec+11+4*k] = byte(v)
+				}
+			}
+		}
+		out = append(out, t...)
+	}
+	return out
+}
+
+// markContextFont is a face (Arimo) whose GSUB is one `latn` `ccmp` chained
+// context, format 3 -- input `x`, lookahead `y` then `z`, `x` made `X` by a
+// single substitution -- and whose GDEF makes `y` its only mark (D1635).
+// `x` starts a context whose next glyph must be a mark, as Arimo's `i` does,
+// but this one reaches a glyph further: put together from `xy` and `yz`,
+// neither of which fires, `xyz` would keep its `x`.
+func markContextFont(base []byte) []byte {
+	gx, gy, gz := int(cmapGlyph(base, 'x')), int(cmapGlyph(base, 'y')), int(cmapGlyph(base, 'z'))
+	gX := int(cmapGlyph(base, 'X'))
+	var g []byte
+	u16 := func(v int) { g = append(g, byte(v>>8), byte(v)) }
+	tag4 := func(t string) { g = append(g, t...) }
+	u16(1)
+	u16(0)
+	u16(10)
+	u16(30)
+	u16(44)
+	// 10: ScriptList `latn` -> 18: Script -> 22: LangSys, feature 0.
+	u16(1)
+	tag4("latn")
+	u16(8)
+	u16(4)
+	u16(0)
+	u16(0)
+	u16(0xFFFF)
+	u16(1)
+	u16(0)
+	// 30: FeatureList `ccmp` -> 38: Feature, lookup 0.
+	u16(1)
+	tag4("ccmp")
+	u16(8)
+	u16(0)
+	u16(1)
+	u16(0)
+	// 44: LookupList, two lookups at 50 and 96.
+	u16(2)
+	u16(6)
+	u16(52)
+	// 50: Lookup 0, chained context, one subtable at 58.
+	u16(6)
+	u16(0)
+	u16(1)
+	u16(8)
+	// 58: ChainContextSubst 3: no backtrack, input `x` (78), lookahead `y`
+	// (84) and `z` (90), lookup 1 at input 0.
+	u16(3)
+	u16(0)
+	u16(1)
+	u16(20)
+	u16(2)
+	u16(26)
+	u16(32)
+	u16(1)
+	u16(0)
+	u16(1)
+	for _, c := range []int{gx, gy, gz} {
+		u16(1)
+		u16(1)
+		u16(c)
+	}
+	// 96: Lookup 1, single substitution, one subtable at 104.
+	u16(1)
+	u16(0)
+	u16(1)
+	u16(8)
+	// 104: SingleSubst 2: coverage at +8, `x` -> `X`.
+	u16(2)
+	u16(8)
+	u16(1)
+	u16(gX)
+	u16(1)
+	u16(1)
+	u16(gx)
+	var d []byte
+	for _, v := range []int{1, 0, 12, 0, 0, 0, 1, gy, 1, 3} {
+		d = append(d, byte(v>>8), byte(v))
+	}
+	// An empty GPOS (no script, feature or lookup), so no positioning
+	// lookup's flags skip `y` and only its being a mark keeps it from solo.
+	var p []byte
+	for _, v := range []int{1, 0, 10, 12, 14, 0, 0, 0} {
+		p = append(p, byte(v>>8), byte(v))
+	}
+	return replaceTables(base, map[string][]byte{"GSUB": g, "GDEF": d, "GPOS": p})
+}
+
+// legacyFont is a face (Arimo) whose legacy `kern` table is one format-0
+// pair, `A space` by -100 (D1635): the space is only ever a pair's SECOND
+// glyph, which is what moves it past a cut.
+func legacyFont(base []byte) []byte {
+	ga, gs := int(cmapGlyph(base, 'A')), int(cmapGlyph(base, ' '))
+	var k []byte
+	for _, v := range []int{0, 1, 0, 20, 1, 1, 6, 0, 0, ga, gs, 0x10000 - 100} {
+		k = append(k, byte(v>>8), byte(v))
+	}
+	return replaceTables(base, map[string][]byte{"kern": k})
+}
+
 func main() {
 	repo := os.Args[1]
 	verbose := len(os.Args) > 3 && os.Args[3] == "-v"
@@ -1294,6 +1446,246 @@ func main() {
 		}
 		fmt.Printf("  %d solo words composed from their pairs and %d near misses shaped whole, "+
 			"over %d faces (%d solo verdicts; D1628)\n", composed, misses, faceN, solos)
+	}
+
+	// D1635 (B21 ST20): A CSS RUN IS CUT WHERE THE LEGACY `kern` TABLE IS NOT
+	// READ. `sh-cut-free` refused every face with a legacy `kern` table under
+	// a CSS feature list; it now refuses only where `sh-apply-legacy` reads
+	// the table (`kern` on, no GPOS `kern` for the script) and a pair of it
+	// names the cut glyph with a value. And a format-3 context whose next
+	// glyph must be a GDEF mark no longer stops its first glyph being solo
+	// (Arimo's `ccmp`: `i` and `j` turn dotless before a mark above).
+	//
+	// THE ROWS: on every face of the repo, four scripts, five feature lists
+	// (two CSS lists, `kern` on and off), seeded runs of two to five words
+	// of the face's solo characters -- a third of them with one character
+	// that is not solo put in, combining marks among those -- separated by
+	// one or two spaces, and fixed texts that kern against the space (`A A`,
+	// `AV  Y.`) or put a mark after `i`/`j`: `wc-shape-run`, cold and through
+	// the cache it filled, must equal the run shaped whole. Then the
+	// verdicts the change exists for, read off the fonts (a GPOS `kern` for
+	// `latn` and none for `zyyy` in Arimo, whose legacy table kerns
+	// `A space` by -113), and a font whose context reaches two glyphs past
+	// a solo glyph through a mark.
+	{
+		var faces []string
+		for _, dir := range []string{filepath.Join(repo, "test", "fonts"),
+			filepath.Join(repo, "host", "go", "resources", "fonts")} {
+			ents, _ := os.ReadDir(dir)
+			for _, e := range ents {
+				n := e.Name()
+				if strings.HasSuffix(n, ".ttf") || strings.HasSuffix(n, ".otf") {
+					faces = append(faces, filepath.Join(dir, n))
+				}
+			}
+		}
+		sort.Strings(faces)
+		var sweep []int32
+		for _, r := range [][2]int32{{0x21, 0x7E}, {0xA1, 0x17F}, {0x300, 0x36F},
+			{0x391, 0x3C9}, {0x410, 0x44F}, {0x2010, 0x2027}} {
+			for c := r[0]; c <= r[1]; c++ {
+				sweep = append(sweep, c)
+			}
+		}
+		seed := uint32(1635)
+		rnd := func(n int) int {
+			seed = seed*1664525 + 1013904223
+			return int((seed >> 8) % uint32(n))
+		}
+		rbuf2, ubuf3, unit3 := port.NewCells(), port.NewCells(), port.NewCells()
+		swant := port.NewCells()
+		agreed, cutCtx, cssCut, cached := 0, 0, 0, 0
+		fixed := []string{"A A", "AV  Y. T", "1 A 2", "i̇ j́", "ij i j", " Ta  ."}
+		shapeAgree := func(b []byte, name, sc, feats string, w *port.Cells, wc *port.Cells, pd *port.Cells) bool {
+			shape.ShShapeLogicalX(b, w, tag(sc), shape.ShTagDfltLang(), swant, buf, norm, work, plan, 0, pd, 0)
+			exp := rowsOf(buf)
+			for round := 0; round < 2; round++ {
+				before := wordcache.WcUnits(wc)
+				wordcache.WcShapeRun(b, 0, w, tag(sc), shape.ShTagDfltLang(), swant, rbuf2, norm, work, plan, 0, pd, wc, 0x20, unit3, ubuf3)
+				if got := rowsOf(rbuf2); got != exp {
+					var cs []int32
+					for i := int32(0); i < port.CellsLen(w); i++ {
+						cs = append(cs, port.CellsAt(w, i))
+					}
+					note(fmt.Sprintf("D1635 %s %s %s: %q %s word by word %s, whole %s", name, sc, feats,
+						string(runesOf(cs)), []string{"cold", "cached"}[round], got, exp))
+					return false
+				}
+				if round == 1 && before > 0 && wordcache.WcUnits(wc) == before {
+					cached++
+				}
+			}
+			return true
+		}
+		for _, path := range faces {
+			b, err := os.ReadFile(path)
+			if err != nil {
+				fmt.Printf("  FAIL cannot read %s: %v\n", path, err)
+				os.Exit(1)
+			}
+			name := filepath.Base(path)
+			for _, sc := range []string{"latn", "grek", "cyrl", "zyyy"} {
+				for _, feats := range []string{"-", "tnum", "frac,-kern", "css", "css-kern"} {
+					cssWant(feats, swant)
+					if shape.ShCutFree(b, tag(sc), shape.ShTagDfltLang(), swant, cmapGlyph(b, 0x20)) == 1 {
+						cutCtx++
+						if strings.HasPrefix(feats, "css") {
+							cssCut++
+						}
+					}
+					pd, wc := port.NewCells(), port.NewCells()
+					shape.ShPosDigestStart(pd, 1)
+					var safe, unsafe []int32
+					for _, c := range sweep {
+						if cmapGlyph(b, c) <= 0 {
+							continue
+						}
+						if shape.ShSoloFree(b, tag(sc), shape.ShTagDfltLang(), swant, c) == 1 {
+							safe = append(safe, c)
+						} else {
+							unsafe = append(unsafe, c)
+						}
+					}
+					var texts [][]int32
+					for _, t := range fixed {
+						texts = append(texts, []rune(t))
+					}
+					for i := 0; len(safe) > 0 && i < 10; i++ {
+						var cs []int32
+						words := 2 + rnd(4)
+						for k := 0; k < words; k++ {
+							if k > 0 || rnd(4) == 0 {
+								for s := 0; s < 1+rnd(2); s++ {
+									cs = append(cs, 0x20)
+								}
+							}
+							for c := 0; c < 1+rnd(6); c++ {
+								cs = append(cs, safe[rnd(len(safe))])
+							}
+						}
+						if len(unsafe) > 0 && rnd(3) == 0 {
+							at := 1 + rnd(len(cs)-1)
+							cs = append(cs[:at], append([]int32{unsafe[rnd(len(unsafe))]}, cs[at:]...)...)
+						}
+						texts = append(texts, cs)
+					}
+					for _, cs := range texts {
+						w := port.NewCells()
+						for _, c := range cs {
+							port.CellsPush(w, c)
+						}
+						if shapeAgree(b, name, sc, feats, w, wc, pd) {
+							agreed++
+							pass++
+						}
+					}
+				}
+			}
+		}
+		// What the change is for: a bundled face's CSS text in a script with
+		// a GPOS `kern` is cut, and in one without, where the legacy table
+		// kerns the space, is not.
+		arimo, err := os.ReadFile(filepath.Join(repo, "host", "go", "resources", "fonts", "Arimo-Regular.ttf"))
+		if err != nil {
+			fmt.Printf("  FAIL %v\n", err)
+			os.Exit(1)
+		}
+		for _, v := range []struct {
+			sc, feats string
+			want      int32
+		}{{"latn", "css", 1}, {"zyyy", "css", 0}} {
+			cssWant(v.feats, swant)
+			if got := shape.ShCutFree(arimo, tag(v.sc), shape.ShTagDfltLang(), swant, cmapGlyph(arimo, 0x20)); got != v.want {
+				note(fmt.Sprintf("D1635 sh-cut-free Arimo %s %s space: %d, want %d", v.sc, v.feats, got, v.want))
+				continue
+			}
+			pass++
+		}
+		// Arimo's `ccmp` lookup 4: `i`/`j` (and dotless `i`) then a glyph of
+		// a lookahead whose every glyph is a GDEF mark.
+		for _, feats := range []string{"-", "css"} {
+			cssWant(feats, swant)
+			for _, c := range []int32{'i', 'j'} {
+				if got := shape.ShSoloFree(arimo, tag("latn"), shape.ShTagDfltLang(), swant, c); got != 1 {
+					note(fmt.Sprintf("D1635 sh-solo-free Arimo latn %s %c: %d, want 1", feats, c, got))
+					continue
+				}
+				pass++
+			}
+		}
+		// A context two glyphs long behind a mark: `x` then `y` (made a GDEF
+		// mark) then `z` turns `x` into `X`. `x` stays solo -- its next glyph
+		// must be a mark -- and `y`, a mark, is not, or `xyz` would be put
+		// together from `xy` and `yz`, neither of which fires.
+		mf := markContextFont(arimo)
+		dflt := port.NewCells()
+		shape.ShDefaultFeatures(dflt)
+		swant = dflt
+		for _, v := range []struct {
+			cp   int32
+			want int32
+		}{{'x', 1}, {'y', 0}, {'z', 1}} {
+			if got := shape.ShSoloFree(mf, tag("latn"), shape.ShTagDfltLang(), dflt, v.cp); got != v.want {
+				note(fmt.Sprintf("D1635 sh-solo-free, a mark context, %c: %d, want %d", v.cp, got, v.want))
+				continue
+			}
+			pass++
+		}
+		for _, text := range []string{"xyz", "xy z", "zxyzx", "xyzxyz xyz"} {
+			pd, wc := port.NewCells(), port.NewCells()
+			shape.ShPosDigestStart(pd, 1)
+			w := port.NewCells()
+			for _, c := range text {
+				port.CellsPush(w, int32(c))
+			}
+			if shapeAgree(mf, "markContextFont", "latn", "-", w, wc, pd) {
+				pass++
+			}
+		}
+		xyz, xpd := port.NewCells(), port.NewCells()
+		shape.ShPosDigestStart(xpd, 1)
+		for _, c := range "xyz" {
+			port.CellsPush(xyz, int32(c))
+		}
+		shape.ShShapeLogicalX(mf, xyz, tag("latn"), shape.ShTagDfltLang(), dflt, buf, norm, work, plan, 0, xpd, 0)
+		if shape.ShGlyphAt(buf, 0) != cmapGlyph(mf, 'X') {
+			note("D1635 a mark context: `xyz` did not make `X` -- the fixture no longer fires")
+		} else {
+			pass++
+		}
+		// The space only ever second in the legacy table: under `zyyy`, where
+		// the table is read, a pair `(A, space)` moves the space, so it is no
+		// cut; under `latn` Arimo's GPOS `kern` means the table is not read.
+		lf := legacyFont(arimo)
+		for _, v := range []struct {
+			sc   string
+			want int32
+		}{{"zyyy", 0}, {"latn", 1}} {
+			cssWant("css", swant)
+			if got := shape.ShCutFree(lf, tag(v.sc), shape.ShTagDfltLang(), swant, cmapGlyph(lf, 0x20)); got != v.want {
+				note(fmt.Sprintf("D1635 sh-cut-free, a legacy (A, space), %s: %d, want %d", v.sc, got, v.want))
+				continue
+			}
+			pass++
+			for _, text := range []string{"A A", "AA  BA A", "xA yA"} {
+				pd, wc := port.NewCells(), port.NewCells()
+				shape.ShPosDigestStart(pd, 1)
+				w := port.NewCells()
+				for _, c := range text {
+					port.CellsPush(w, int32(c))
+				}
+				if shapeAgree(lf, "legacyFont", v.sc, "css", w, wc, pd) {
+					pass++
+				}
+			}
+		}
+		if cssCut == 0 {
+			note("D1635 no face's space is cut under a CSS feature list")
+		} else {
+			pass++
+		}
+		fmt.Printf("  %d runs cut a word at a time against whole over five feature lists, two CSS "+
+			"(%d contexts cut, %d of them CSS; %d runs wholly cached; D1635)\n", agreed, cutCtx, cssCut, cached)
 	}
 
 	// D1104: `tf-covers-memo`, the text pass's per-character coverage

@@ -8132,21 +8132,102 @@ internal static class Shape {
         }
         return 0;
     }
+    internal static int ShSoloLegacy(byte[] b, int script, int lang, Port.Cells want) {
+        // 1 when `sh-apply-legacy` reads the legacy `kern` table: a CSS
+        // feature list with `kern` on, the table, and no GPOS `kern` for
+        // the script.
+        if (Port.CellsLen(want) == 0) {
+            return 0;
+        }
+        if (Port.CellsAt(want, 0) != ShFeatureMarker()) {
+            return 0;
+        }
+        if (ShFeatureValue(want, 1801810542) <= 0) {
+            return 0;
+        }
+        if (ShTable(b, 1801810542) < 0) {
+            return 0;
+        }
+        if (ShGposKernCount(b, script, lang) > 0) {
+            return 0;
+        }
+        return 1;
+    }
+    internal static int ShCutLegacy(byte[] b, int g) {
+        // 1 when the legacy `kern` table may move glyph `g`: a pair of it,
+        // on either side, with a value, in a subtable `sh-legacy-value`
+        // reads. A format-2 subtable (classes may name any glyph) or one
+        // this cannot read is taken to.
+        int kern = ShTable(b, 1801810542);
+        int bytes = Port.BlobLen(b);
+        int at = kern + 4;
+        int i = 0;
+        if ((kern < 0) || (kern > (bytes - 4))) {
+            return 1;
+        }
+        if (Fontbytes.FbU16(b, kern) != 0) {
+            return 0;
+        }
+        int count = Fontbytes.FbU16(b, kern + 2);
+        while (i < count) {
+            if (at > (bytes - 6)) {
+                return 1;
+            }
+            int length = Fontbytes.FbU16(b, at + 2);
+            int cover = Fontbytes.FbU16(b, at + 4);
+            if ((length < 6) || (length > (bytes - at))) {
+                return 1;
+            }
+            if (((cover % 2) == 1) && (((cover / 2) % 4) == 0)) {
+                int format = cover / 256;
+                int data = at + 6;
+                int end = at + length;
+                if (format == 2) {
+                    return 1;
+                }
+                if (format == 0) {
+                    if (data > (end - 8)) {
+                        return 1;
+                    }
+                    int np = Fontbytes.FbU16(b, data);
+                    int p = 0;
+                    if (np > (((end - data) - 8) / 6)) {
+                        return 1;
+                    }
+                    while (p < np) {
+                        int row = (data + 8) + (p * 6);
+                        if ((Fontbytes.FbU16(b, row) == g) || (Fontbytes.FbU16(b, row + 2) == g)) {
+                            if (ShS16(b, row + 4) != 0) {
+                                return 1;
+                            }
+                        }
+                        p += 1;
+                    }
+                }
+            }
+            at += length;
+            i += 1;
+        }
+        return 0;
+    }
     public static int ShCutFree(byte[] b, int script, int lang, Port.Cells want, int g) {
         // 1 when text shaped with this script, language and feature list
         // may be cut in front of glyph `g` and the pieces shaped apart --
         // the section's rules -- else 0. A joining script's plan and masks
         // are another shaper (`sh-plan-arabic`), and a glyph the font does
         // not have is no cut at all: 0 for both.
-        if (Port.CellsLen(want) > 0) {
-            if (Port.CellsAt(want, 0) == ShFeatureMarker()) {
-                if (ShTable(b, 1801810542) >= 0) {
-                    return 0;
-                }
-            }
-        }
+        // A LEGACY `kern` TABLE is read only where `sh-apply-legacy` reads
+        // it (`sh-solo-legacy`: a CSS list with `kern` on, no GPOS `kern`
+        // for the script; D1635), and there moves both glyphs of a pair,
+        // so a pair `(x, g)` would move `g` past the cut: free only where
+        // no pair of the table names `g` with a value.
         if (g <= 0) {
             return 0;
+        }
+        if (ShSoloLegacy(b, script, lang, want) == 1) {
+            if (ShCutLegacy(b, g) == 1) {
+                return 0;
+            }
         }
         if ((script == ShTagArab()) || ((script == ShTagSyrc()) || (ShIndicModernTag(script) >= 0))) {
             return 0;
@@ -8206,10 +8287,76 @@ internal static class Shape {
         }
         return 1;
     }
+    internal static int ShSoloMarksOnly(byte[] b, int st, int at) {
+        // 1 when the coverage table whose offset from `st` is at `at`
+        // names only GDEF marks (class 3), and at least one, readably and
+        // within 1,024 glyphs; else 0.
+        int o = ShCutU16(b, at);
+        if (o <= 0) {
+            return 0;
+        }
+        int cov = st + o;
+        int fmt = ShCutU16(b, cov);
+        int n = ShCutU16(b, cov + 2);
+        int seen = 0;
+        int i = 0;
+        if (n <= 0) {
+            return 0;
+        }
+        if (fmt == 1) {
+            if (((cov + 4) + (n * 2)) > Port.BlobLen(b)) {
+                return 0;
+            }
+            if (n > 1024) {
+                return 0;
+            }
+            while (i < n) {
+                if (ShGlyphClass(b, Fontbytes.FbU16(b, (cov + 4) + (i * 2))) != 3) {
+                    return 0;
+                }
+                i += 1;
+            }
+            return 1;
+        }
+        if (fmt == 2) {
+            if (((cov + 4) + (n * 6)) > Port.BlobLen(b)) {
+                return 0;
+            }
+            while (i < n) {
+                int rec = (cov + 4) + (i * 6);
+                int lo = Fontbytes.FbU16(b, rec);
+                int hi = Fontbytes.FbU16(b, rec + 2);
+                int x = lo;
+                if (hi > lo) {
+                    seen += hi - lo;
+                }
+                seen += 1;
+                if (seen > 1024) {
+                    return 0;
+                }
+                while (x <= hi) {
+                    if (ShGlyphClass(b, x) != 3) {
+                        return 0;
+                    }
+                    x += 1;
+                }
+                i += 1;
+            }
+            return 1;
+        }
+        return 0;
+    }
     internal static int ShSoloContext(byte[] b, int chained, int st, int g) {
         // 1 when a context (`chained` 0) or chained context (1) subtable
         // may start at `g`: formats 1 and 2 at their coverage, format 3 at
         // its first input coverage. Another format is never applied.
+        // 
+        // A FORMAT 3 WHOSE NEXT GLYPH MUST BE A MARK never matches in a word
+        // of solo glyphs (D1635): when the coverage after the first input --
+        // the second input, or with one input the first lookahead -- names
+        // only GDEF marks, and no solo glyph is a mark (`sh-solo-free`), the
+        // glyph after `g`, whatever the lookup's flags skip, is never in it.
+        // Arimo's `ccmp` turns `i` and `j` dotless before a mark above so.
         int fmt = ShCutU16(b, st);
         if (fmt < 0) {
             return 1;
@@ -8225,7 +8372,15 @@ internal static class Shape {
             if (plainInput <= 0) {
                 return 1;
             }
-            return ShSoloStarts(b, st, st + 6, g);
+            if (ShSoloStarts(b, st, st + 6, g) == 0) {
+                return 0;
+            }
+            if (plainInput >= 2) {
+                if (ShSoloMarksOnly(b, st, st + 8) == 1) {
+                    return 0;
+                }
+            }
+            return 1;
         }
         int back = ShCutU16(b, st + 2);
         if (back < 0) {
@@ -8236,7 +8391,26 @@ internal static class Shape {
         if (input <= 0) {
             return 1;
         }
-        return ShSoloStarts(b, st, inOff + 2, g);
+        if (ShSoloStarts(b, st, inOff + 2, g) == 0) {
+            return 0;
+        }
+        if (input >= 2) {
+            if (ShSoloMarksOnly(b, st, inOff + 4) == 1) {
+                return 0;
+            }
+        } else {
+            int aheadOff = (inOff + 2) + (input * 2);
+            int ahead = ShCutU16(b, aheadOff);
+            if (ahead < 0) {
+                return 1;
+            }
+            if (ahead >= 1) {
+                if (ShSoloMarksOnly(b, st, aheadOff + 2) == 1) {
+                    return 0;
+                }
+            }
+        }
+        return 1;
     }
     internal static int ShSoloSingle(byte[] b, int ty, int st, int ci, int g, Port.Cells clo) {
         // What a single (`ty` 1) or alternate (3) substitution covering
@@ -8408,27 +8582,6 @@ internal static class Shape {
     public static int ShSoloMax() {
         return 64;
     }
-    internal static int ShSoloLegacy(byte[] b, int script, int lang, Port.Cells want) {
-        // 1 when `sh-apply-legacy` reads the legacy `kern` table: a CSS
-        // feature list with `kern` on, the table, and no GPOS `kern` for
-        // the script.
-        if (Port.CellsLen(want) == 0) {
-            return 0;
-        }
-        if (Port.CellsAt(want, 0) != ShFeatureMarker()) {
-            return 0;
-        }
-        if (ShFeatureValue(want, 1801810542) <= 0) {
-            return 0;
-        }
-        if (ShTable(b, 1801810542) < 0) {
-            return 0;
-        }
-        if (ShGposKernCount(b, script, lang) > 0) {
-            return 0;
-        }
-        return 1;
-    }
     public static int ShSoloFree(byte[] b, int script, int lang, Port.Cells want, int cp) {
         // 1 when code point `cp` is SOLO under this script, language and
         // feature list -- the section's rules -- else 0.
@@ -8491,6 +8644,15 @@ internal static class Shape {
                 }
                 at += 1;
             }
+        }
+        // NO SOLO GLYPH IS A MARK (D1635), which is what lets a context
+        // whose next glyph must be one start at a solo glyph.
+        int m = 0;
+        while (m < Port.CellsLen(clo)) {
+            if (ShGlyphClass(b, Port.CellsAt(clo, m)) == 3) {
+                return 0;
+            }
+            m += 1;
         }
         if (legacy == 1) {
             int q = 0;

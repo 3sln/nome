@@ -1911,6 +1911,9 @@ internal static class Layoutfill {
         // PP5 (D1501): every `lo-fact-boxes` boxes an independent job when
         // the host would run them; else the loop, one box after another.
         if (LoFactsUnits(boxes, kids, nodes, source, t, rows, sizes, lens, imgs, wmd, present, parents, names, text, toks, rootBox, root, LoFactBoxes(), 1, facts, model) == 0) {
+            // D1636: both arenas sized once, a row a box, not grown a
+            // doubling at a time (7.6% of a Go render's samples were
+            // `bm-push-bounded`'s pushes onto a growing model).
             while (b < n) {
                 LoFactsBox(boxes, kids, nodes, source, present, t, rows, sizes, lens, imgs, wmd, parents, names, text, toks, b, 0, rootBox, root, facts, model);
                 b += 1;
