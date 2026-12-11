@@ -1495,6 +1495,85 @@ pub(crate) fn st_ref(mut out: &mut crate::port::Cells, tree: &mut crate::port::C
     crate::port::cells_push(out, 32);
     return 0;
 }
+pub(crate) fn st_mark_key(tree: &mut crate::port::Cells, m: i32, pages: i32) -> i32 {
+    // A mark's ParentTree key: its page, or its form after the pages.
+    let fm: i32 = crate::port::cells_at(tree, m + 3);
+    if fm >= 0 {
+        return pages + fm;
+    }
+    return crate::port::cells_at(tree, m + 1);
+}
+pub fn st_parent_nums(mut out: &mut crate::port::Cells, tree: &mut crate::port::Cells, pages: i32, forms: i32, base: i32) -> i32 {
+    // The ParentTree's number tree entries for the pages and forms: for
+    // each key, its marked-content ids' structure elements in id order,
+    // `null` for a gap.
+    // BG1c (D1638): THE MARKS BUCKETED BY THEIR KEY ONCE (a counting
+    // sort, each key's marks in tree order), so the ParentTree is
+    // O(keys + marks); it scanned every mark for every page and form.
+    let nk: i32 = pages + forms;
+    let kstart: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kfill: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let korder: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut key: i32 = 0;
+    let mut m0: i32 = crate::port::cells_at(tree, 4);
+    while key <= nk {
+        crate::port::cells_push(kstart, 0);
+        key += 1;
+    }
+    while m0 < crate::port::cells_len(tree) {
+        let s0: i32 = st_mark_key(tree, m0, pages);
+        if (crate::port::cells_at(tree, m0 + 2) >= 0) && ((s0 >= 0) && (s0 < nk)) {
+            crate::port::cells_set(kstart, s0 + 1, crate::port::cells_at(kstart, s0 + 1) + 1);
+        }
+        m0 += 5;
+    }
+    key = 0;
+    while key < nk {
+        crate::port::cells_set(kstart, key + 1, crate::port::cells_at(kstart, key + 1) + crate::port::cells_at(kstart, key));
+        crate::port::cells_push(kfill, crate::port::cells_at(kstart, key));
+        key += 1;
+    }
+    while crate::port::cells_len(korder) < crate::port::cells_at(kstart, nk) {
+        crate::port::cells_push(korder, 0);
+    }
+    m0 = crate::port::cells_at(tree, 4);
+    while m0 < crate::port::cells_len(tree) {
+        let s1: i32 = st_mark_key(tree, m0, pages);
+        if (crate::port::cells_at(tree, m0 + 2) >= 0) && ((s1 >= 0) && (s1 < nk)) {
+            crate::port::cells_set(korder, crate::port::cells_at(kfill, s1), m0);
+            crate::port::cells_set(kfill, s1, crate::port::cells_at(kfill, s1) + 1);
+        }
+        m0 += 5;
+    }
+    key = 0;
+    while key < nk {
+        pw_int(out, key);
+        crate::port::cells_push(out, 32);
+        crate::port::cells_push(out, 91);
+        let mut j: i32 = crate::port::cells_at(kstart, key);
+        let mut prev: i32 = -1;
+        while j < crate::port::cells_at(kstart, key + 1) {
+            let m: i32 = crate::port::cells_at(korder, j);
+            let id: i32 = crate::port::cells_at(tree, m + 2);
+            while (prev + 1) < id {
+                crate::port::cells_push(out, 110);
+                crate::port::cells_push(out, 117);
+                crate::port::cells_push(out, 108);
+                crate::port::cells_push(out, 108);
+                crate::port::cells_push(out, 32);
+                prev += 1;
+            }
+            let who: i32 = crate::port::cells_at(tree, m);
+            st_ref(out, tree, who, base);
+            prev = id;
+            j += 1;
+        }
+        crate::port::cells_push(out, 93);
+        crate::port::cells_push(out, 32);
+        key += 1;
+    }
+    return 0;
+}
 pub fn st_write(mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, tree: &mut crate::port::Cells, pages: i32, pagetree: i32, ffirst: i32, forms: i32, afirst: i32) -> i32 {
     if crate::port::cells_len(tree) == 0 {
         return -1;
@@ -1525,40 +1604,7 @@ pub fn st_write(mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Ce
     crate::port::cells_push(out, 60);
     crate::port::cells_push(out, 60);
     st_nums_open(out);
-    let mut key: i32 = 0;
-    while key < (pages + forms) {
-        pw_int(out, key);
-        crate::port::cells_push(out, 32);
-        crate::port::cells_push(out, 91);
-        let mut m: i32 = crate::port::cells_at(tree, 4);
-        let mut prev: i32 = -1;
-        while m < crate::port::cells_len(tree) {
-            let pg: i32 = crate::port::cells_at(tree, m + 1);
-            let fm: i32 = crate::port::cells_at(tree, m + 3);
-            let id: i32 = crate::port::cells_at(tree, m + 2);
-            let mut scope: i32 = pg;
-            if fm >= 0 {
-                scope = pages + fm;
-            }
-            if (id >= 0) && (scope == key) {
-                while (prev + 1) < id {
-                    crate::port::cells_push(out, 110);
-                    crate::port::cells_push(out, 117);
-                    crate::port::cells_push(out, 108);
-                    crate::port::cells_push(out, 108);
-                    crate::port::cells_push(out, 32);
-                    prev += 1;
-                }
-                let who: i32 = crate::port::cells_at(tree, m);
-                st_ref(out, tree, who, base);
-                prev = id;
-            }
-            m += 5;
-        }
-        crate::port::cells_push(out, 93);
-        crate::port::cells_push(out, 32);
-        key += 1;
-    }
+    st_parent_nums(out, tree, pages, forms, base);
     let mut ar: i32 = crate::port::cells_at(tree, 4);
     while ar < crate::port::cells_len(tree) {
         if crate::port::cells_at(tree, ar + 2) < 0 {

@@ -1478,6 +1478,85 @@ internal static class Tagged {
         Port.CellsPush(@out, 32);
         return 0;
     }
+    internal static int StMarkKey(Port.Cells tree, int m, int pages) {
+        // A mark's ParentTree key: its page, or its form after the pages.
+        int fm = Port.CellsAt(tree, m + 3);
+        if (fm >= 0) {
+            return pages + fm;
+        }
+        return Port.CellsAt(tree, m + 1);
+    }
+    public static int StParentNums(Port.Cells @out, Port.Cells tree, int pages, int forms, int @base) {
+        // The ParentTree's number tree entries for the pages and forms: for
+        // each key, its marked-content ids' structure elements in id order,
+        // `null` for a gap.
+        // BG1c (D1638): THE MARKS BUCKETED BY THEIR KEY ONCE (a counting
+        // sort, each key's marks in tree order), so the ParentTree is
+        // O(keys + marks); it scanned every mark for every page and form.
+        int nk = pages + forms;
+        Port.Cells kstart = Port.NewCells();
+        Port.Cells kfill = Port.NewCells();
+        Port.Cells korder = Port.NewCells();
+        int key = 0;
+        int m0 = Port.CellsAt(tree, 4);
+        while (key <= nk) {
+            Port.CellsPush(kstart, 0);
+            key += 1;
+        }
+        while (m0 < Port.CellsLen(tree)) {
+            int s0 = StMarkKey(tree, m0, pages);
+            if ((Port.CellsAt(tree, m0 + 2) >= 0) && ((s0 >= 0) && (s0 < nk))) {
+                Port.CellsSet(kstart, s0 + 1, Port.CellsAt(kstart, s0 + 1) + 1);
+            }
+            m0 += 5;
+        }
+        key = 0;
+        while (key < nk) {
+            Port.CellsSet(kstart, key + 1, Port.CellsAt(kstart, key + 1) + Port.CellsAt(kstart, key));
+            Port.CellsPush(kfill, Port.CellsAt(kstart, key));
+            key += 1;
+        }
+        while (Port.CellsLen(korder) < Port.CellsAt(kstart, nk)) {
+            Port.CellsPush(korder, 0);
+        }
+        m0 = Port.CellsAt(tree, 4);
+        while (m0 < Port.CellsLen(tree)) {
+            int s1 = StMarkKey(tree, m0, pages);
+            if ((Port.CellsAt(tree, m0 + 2) >= 0) && ((s1 >= 0) && (s1 < nk))) {
+                Port.CellsSet(korder, Port.CellsAt(kfill, s1), m0);
+                Port.CellsSet(kfill, s1, Port.CellsAt(kfill, s1) + 1);
+            }
+            m0 += 5;
+        }
+        key = 0;
+        while (key < nk) {
+            Pdfwrite.PwInt(@out, key);
+            Port.CellsPush(@out, 32);
+            Port.CellsPush(@out, 91);
+            int j = Port.CellsAt(kstart, key);
+            int prev = -1;
+            while (j < Port.CellsAt(kstart, key + 1)) {
+                int m = Port.CellsAt(korder, j);
+                int id = Port.CellsAt(tree, m + 2);
+                while ((prev + 1) < id) {
+                    Port.CellsPush(@out, 110);
+                    Port.CellsPush(@out, 117);
+                    Port.CellsPush(@out, 108);
+                    Port.CellsPush(@out, 108);
+                    Port.CellsPush(@out, 32);
+                    prev += 1;
+                }
+                int who = Port.CellsAt(tree, m);
+                StRef(@out, tree, who, @base);
+                prev = id;
+                j += 1;
+            }
+            Port.CellsPush(@out, 93);
+            Port.CellsPush(@out, 32);
+            key += 1;
+        }
+        return 0;
+    }
     public static int StWrite(Port.Cells @out, Port.Cells xref, Port.Cells tree, int pages, int pagetree, int ffirst, int forms, int afirst) {
         if (Port.CellsLen(tree) == 0) {
             return -1;
@@ -1508,40 +1587,7 @@ internal static class Tagged {
         Port.CellsPush(@out, 60);
         Port.CellsPush(@out, 60);
         StNumsOpen(@out);
-        int key = 0;
-        while (key < (pages + forms)) {
-            Pdfwrite.PwInt(@out, key);
-            Port.CellsPush(@out, 32);
-            Port.CellsPush(@out, 91);
-            int m = Port.CellsAt(tree, 4);
-            int prev = -1;
-            while (m < Port.CellsLen(tree)) {
-                int pg = Port.CellsAt(tree, m + 1);
-                int fm = Port.CellsAt(tree, m + 3);
-                int id = Port.CellsAt(tree, m + 2);
-                int scope = pg;
-                if (fm >= 0) {
-                    scope = pages + fm;
-                }
-                if ((id >= 0) && (scope == key)) {
-                    while ((prev + 1) < id) {
-                        Port.CellsPush(@out, 110);
-                        Port.CellsPush(@out, 117);
-                        Port.CellsPush(@out, 108);
-                        Port.CellsPush(@out, 108);
-                        Port.CellsPush(@out, 32);
-                        prev += 1;
-                    }
-                    int who = Port.CellsAt(tree, m);
-                    StRef(@out, tree, who, @base);
-                    prev = id;
-                }
-                m += 5;
-            }
-            Port.CellsPush(@out, 93);
-            Port.CellsPush(@out, 32);
-            key += 1;
-        }
+        StParentNums(@out, tree, pages, forms, @base);
         int ar = Port.CellsAt(tree, 4);
         while (ar < Port.CellsLen(tree)) {
             if (Port.CellsAt(tree, ar + 2) < 0) {

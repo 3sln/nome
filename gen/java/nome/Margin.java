@@ -2734,9 +2734,10 @@ final class Margin {
         }
         return 0;
     }
-    public static int mgBoxes(Port.Cells inst, Port.Cells nodes, Port.Cells text, Port.Cells attrs, Port.Cells pairs, Port.Cells dsizes, Port.Cells dlens, Port.Cells pgen, Port.Cells pimg, Port.Cells imgs, Port.Cells pictures, Port.Cells mrows, Port.Bytes mt, Port.Cells boxes, Port.Cells kids, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells uni, Port.Cells mtape, Port.Cells geo, int pages, int mode, int dir, int prog, int root, int vw, int vh, Port.Cells ins, Port.Cells mcimg, Port.Cells mbg, int rel, int docbg, Port.Cells mkeys) {
-        // The synthetic document built, laid out and painted: see
-        // `mg-pass`. Answers how many margin boxes it drew.
+    public static int mgBoxes(Port.Cells inst, Port.Cells nodes, Port.Cells text, Port.Cells attrs, Port.Cells pairs, Port.Cells dsizes, Port.Cells dlens, Port.Cells pgen, Port.Cells pimg, Port.Cells imgs, Port.Cells pictures, Port.Cells mrows, Port.Bytes mt, Port.Cells boxes, Port.Cells kids, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells uni, Port.Cells mtape, Port.Cells geo, int pages, int mode, int dir, int prog, int root, int vw, int vh, Port.Cells ins, Port.Cells mcimg, Port.Cells mbg, int rel, int docbg, Port.Cells mkeys, int p0, int p1) {
+        // The synthetic document of pages `p0` to `p1` built, laid out and
+        // painted: see `mg-pass`. Answers how many margin boxes it drew, or
+        // -1 when it painted no page.
         byte[] tb = Port.bytesBlob(mt);
         Port.Cells sizes = Port.newCells();
         Port.Cells lens = Port.newCells();
@@ -2807,7 +2808,7 @@ final class Margin {
         Layoutfill.loDisplay(nodes, attrs, text, tb, mrows, res, 1, 0, pimg, Port.newCells(), Port.newCells(), disp);
         mroot = Boxtree.btBuild(boxes, kids, Port.newCells(), Port.newCells(), Port.newCells(), nodes, Port.newCells(), text, disp, pgen, 0);
         if (mroot < 0) {
-            return 0;
+            return -1;
         }
         // D1558: a flex or grid container's items in order-modified
         // document order, as the document's (`lo-wrap-multicol`).
@@ -2849,8 +2850,8 @@ final class Margin {
         int inline = mgGeo(geo, prog, 0, 0);
         Textpass.tpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, Port.newCells(), imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, Port.newCells(), auto, links, mroot, inline, dir, root);
         Intrinsic.inFill(boxes, kids, facts, model, intr, mroot);
-        int p = 0;
-        while (p < pages) {
+        int p = p0;
+        while (p < p1) {
             mgPlaceEdge(inst, model, intr, geo, prog, p, 0, ins);
             mgPlaceEdge(inst, model, intr, geo, prog, p, 2, ins);
             p += 1;
@@ -2869,8 +2870,8 @@ final class Margin {
             }
             i += 1;
         }
-        int p2 = 0;
-        while (p2 < pages) {
+        int p2 = p0;
+        while (p2 < p1) {
             mgPlaceEdge(inst, model, intr, geo, prog, p2, 1, ins);
             mgPlaceEdge(inst, model, intr, geo, prog, p2, 3, ins);
             p2 += 1;
@@ -2949,7 +2950,7 @@ final class Margin {
         Port.Cells mbgx = Port.newCells();
         Port.Cells mbgl = Port.newCells();
         Port.Cells mbgn = Port.newCells();
-        int pg = 0;
+        int pg = p0;
         // B23: the margin boxes' background layers, from `mg-margin-cimg`.
         if (Paintfill.pfCimgCount(mcimg) > 0) {
             Paintfill.pfLayerTables(nodes, tb, mrows, mcimg, mbgx, mbgl, mbgn);
@@ -2981,13 +2982,23 @@ final class Margin {
         if (Tagged.stEnabled() == 1) {
             mgArtifactOwners(boxes, kids, inst, owners);
         }
-        Port.cellsPush(mtape, pages);
-        while (pg <= pages) {
-            Port.cellsPush(mtape, 0);
-            pg += 1;
+        // THE TAPE'S HEADER (the page count, then where each page's
+        // commands start, then where the last ends) comes with the first
+        // window that paints; the pages before it start after it, empty.
+        if (Port.cellsLen(mtape) == 0) {
+            int h = 0;
+            Port.cellsPush(mtape, pages);
+            while (h <= pages) {
+                Port.cellsPush(mtape, 0);
+                h += 1;
+            }
+            h = 0;
+            while (h < p0) {
+                Port.cellsSet(mtape, h + 1, Port.cellsLen(mtape));
+                h += 1;
+            }
         }
-        pg = 0;
-        while (pg < pages) {
+        while (pg < p1) {
             Port.cellsSet(mtape, pg + 1, Port.cellsLen(mtape));
             Port.cellsDrop(ops, 0);
             Dlbuild.dbPageIx(steps, placed, Port.newCells(), frags, colours, borders, radii, texts, runs, images, lattice, pg, mode, path, quad, ops, index);
@@ -3010,8 +3021,8 @@ final class Margin {
             }
             pg += 1;
         }
-        Port.cellsSet(mtape, pages + 1, Port.cellsLen(mtape));
-        // THE TEXT'S TOUNICODE PAIRS, beside the page area's.
+        // THE TEXT'S TOUNICODE PAIRS, beside the page area's (`mg-pass`
+        // puts the windows' tables together).
         int u = 0;
         while (u < Port.cellsLen(muni)) {
             Port.cellsPush(uni, Port.cellsAt(muni, u));
@@ -3454,37 +3465,18 @@ final class Margin {
         }
         return worst;
     }
-    public static int mgPass(Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells geo, Port.Cells mboxes, Port.Cells mkids, Port.Cells dboxes, Port.Cells dkids, Port.Cells dnodes, Port.Cells attrs, Port.Cells dtext, Port.Cells dpgen, Port.Cells dpimg, Port.Cells dimgs, Port.Cells gcx, Port.Cells state, Port.Cells dsizes, Port.Cells dlens, byte[] t, Port.Cells rows, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells uni, Port.Cells mtape, int rel, int pages, int mode, int dir, int prog, int root, int vw, int vh, Port.Cells cimg, Port.Cells mkeys, Port.Cells sp, Port.Cells lag) {
-        // Every page's margin boxes, laid out and painted into `mtape`; the
-        // ToUnicode pairs their glyphs need are appended to `uni`. `rel` is
-        // the root element (the main document's), `rows` and `t` its
-        // computed-text table, `root` the root font size. `mboxes` and
-        // `mkids` are scratch. The document's boxes, DOM, text, winning
-        // state and resolved lengths are for its running elements (D1111).
-        // Answers how many margin boxes it drew. `sp` is the run's
-        // `lo-sparse` index, or empty (D1618).
-        // BG1b (D1637): the pages are resolved in order, each from the state
-        // the page before left -- the running elements' and named strings'
-        // cursors (`rc`, `sc`, `rn-of-cursor`) -- and `lag` comes back with
-        // how many pages an assignment reaches back: an assignment on a page
-        // before one an earlier assignment (in document order) is on is known
-        // only once the flow has reached that later page (`mg-table-lag`).
-        Port.cellsDrop(mtape, 0);
-        Port.cellsDrop(lag, 0);
-        Port.cellsPush(lag, 0);
-        if (mgFrameHasAny(cpg, geo) == 0) {
-            return 0;
-        }
-        if (Wm.wmVertical(mode) == 1) {
-            return 0;
-        }
-        if (rel < 0) {
-            return 0;
-        }
+    public static int mgWindowPages() {
+        return 64;
+    }
+    public static int mgPassWindow(Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells geo, Port.Cells dboxes, Port.Cells dkids, Port.Cells dnodes, Port.Cells attrs, Port.Cells dpgen, Port.Cells dpimg, Port.Cells dimgs, Port.Cells gcx, Port.Cells dsizes, Port.Cells dlens, byte[] t, Port.Cells rows, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells uni, Port.Cells mtape, int rel, int pages, int mode, int dir, int prog, int root, int vw, int vh, Port.Cells cimg, Port.Cells mkeys, Port.Cells pgc, Port.Cells run, Port.Cells rnames, Port.Cells str, Port.Cells snames, Port.Cells svals, Port.Cells rx, Port.Cells sx, Port.Cells rc, Port.Cells sc, Port.Cells ins, Port.Cells pictures, Port.Cells text, int dlen, Port.Cells docbg, int p0, int p1) {
+        // BG1c (D1638): pages `p0` to `p1` of `mg-pass`: their margin boxes
+        // as one synthetic document whose arenas are this call's own, laid
+        // out and painted into `mtape` (`mg-boxes`). Answers how many it drew,
+        // or -1 when it painted no page (none generated), which leaves the
+        // window's tape offsets to the caller.
+        Port.cellsDrop(text, dlen);
         Port.Cells inst = Port.newCells();
-        Port.Cells pgc = Port.newCells();
         Port.Cells nodes = Port.newCells();
-        Port.Cells text = Port.newCells();
         Port.Cells mrows = Port.newCells();
         Port.Bytes mt = Port.newBytes();
         Port.Cells icache = Port.newCells();
@@ -3492,51 +3484,19 @@ final class Margin {
         Port.Cells pcand = Port.newCells();
         Port.Bytes v = Port.newBytes();
         Port.Cells cps = Port.newCells();
-        Port.Cells run = Port.newCells();
-        Port.Cells rnames = Port.newCells();
-        Port.Cells rx = Port.newCells();
-        Port.Cells sx = Port.newCells();
         Port.Cells elems = Port.newCells();
         Port.Cells pairs = Port.newCells();
-        Port.Cells str = Port.newCells();
-        Port.Cells snames = Port.newCells();
-        Port.Cells svals = Port.newCells();
         Port.Cells pgen = Port.newCells();
         Port.Cells pimg = Port.newCells();
         Port.Cells imgs = Port.newCells();
-        Port.Cells pictures = Port.newCells();
-        Port.Cells ins = Port.newCells();
         Port.Cells mbg = Port.newCells();
-        Port.Cells rc = Port.newCells();
-        Port.Cells sc = Port.newCells();
-        int p = 0;
-        Port.cellsDrop(mkeys, 0);
-        Generated.gnPictureList(dboxes, dnodes, t, rows, dimgs, dpgen, pictures);
-        mgPageCountersFrames(cpg, cdt, cdx, cdb, geo, pages, prog, pgc);
-        mgRunningTable(dboxes, dnodes, t, rows, state, pages, sp, run, rnames);
-        mgStringTable(dboxes, dkids, dnodes, attrs, dtext, gcx, t, rows, state, pages, sp, str, snames, svals);
-        mgNameGroups(run, mgRunStride(), rnames, 0, rx);
-        mgNameGroups(str, mgStrStride(), snames, 1, sx);
-        Running.rnCursorBegin(rc, Port.cellsAt(rx, 0));
-        Running.rnCursorBegin(sc, Port.cellsAt(sx, 0));
-        int rlag = mgTableLag(run, mgRunStride());
-        int slag = mgTableLag(str, mgStrStride());
-        if (rlag > slag) {
-            Port.cellsSet(lag, 0, rlag);
-        } else {
-            Port.cellsSet(lag, 0, slag);
-        }
-        // THE TEXT ARENA STARTS AS THE DOCUMENT'S, so a clone's characters
-        // and its attributes' keep their offsets.
-        int tx = 0;
-        while (tx < Port.cellsLen(dtext)) {
-            Port.cellsPush(text, Port.cellsAt(dtext, tx));
-            tx += 1;
-        }
+        Port.Cells mboxes = Port.newCells();
+        Port.Cells mkids = Port.newCells();
+        int p = p0;
         // NODE NOUGHT IS THE ROOT'S CLONE, the margin boxes' parent.
         Dom.newElement(nodes, 0, 0, -1, 0);
         mgRootRows(mrows, mt, icache, t, rows, rel);
-        while (p < pages) {
+        while (p < p1) {
             int k = mgContext(p, prog);
             int which = 0;
             mgFrameCands(cpg, geo, p, k, pcand);
@@ -3589,24 +3549,199 @@ final class Margin {
             p += 1;
         }
         if (Port.cellsLen(inst) == 0) {
-            return 0;
+            return -1;
         }
         mgCloneGenerated(dnodes, t, rows, dpgen, dpimg, dimgs, nodes, mrows, mt, icache, pairs, pgen, pimg, imgs);
         mgCloneSparse(dnodes, t, rows, nodes, mrows, mt, pairs);
         Port.Cells mcimg = Port.newCells();
-        int docbg = 0;
+        int bgbase = 0;
         // B23: the margin boxes' pictures follow the document's own
-        // background pictures, so their ids start at that count.
+        // background pictures, so their ids start at that count (counted
+        // once a pass, by the first window that needs it).
         if (Port.cellsLen(mbg) > 0) {
             if (mgMarginCimg(cimg, mbg, rel, mcimg) > 0) {
-                Port.Cells dbgx = Port.newCells();
-                Port.Cells dbgl = Port.newCells();
-                Port.Cells dbgn = Port.newCells();
-                Port.Cells dpairs = Port.newCells();
-                Paintfill.pfLayerTables(dnodes, t, rows, cimg, dbgx, dbgl, dbgn);
-                docbg = Paintfill.pfBgPictures(dboxes, dbgx, dbgn, dpairs);
+                if (Port.cellsAt(docbg, 0) < 0) {
+                    Port.Cells dbgx = Port.newCells();
+                    Port.Cells dbgl = Port.newCells();
+                    Port.Cells dbgn = Port.newCells();
+                    Port.Cells dpairs = Port.newCells();
+                    Paintfill.pfLayerTables(dnodes, t, rows, cimg, dbgx, dbgl, dbgn);
+                    Port.cellsSet(docbg, 0, Paintfill.pfBgPictures(dboxes, dbgx, dbgn, dpairs));
+                }
+                bgbase = Port.cellsAt(docbg, 0);
             }
         }
-        return mgBoxes(inst, nodes, text, attrs, pairs, dsizes, dlens, pgen, pimg, imgs, pictures, mrows, mt, mboxes, mkids, faces, fdesc, fspan, uni, mtape, geo, pages, mode, dir, prog, root, vw, vh, ins, mcimg, mbg, rel, docbg, mkeys);
+        return mgBoxes(inst, nodes, text, attrs, pairs, dsizes, dlens, pgen, pimg, imgs, pictures, mrows, mt, mboxes, mkids, faces, fdesc, fspan, uni, mtape, geo, pages, mode, dir, prog, root, vw, vh, ins, mcimg, mbg, rel, bgbase, mkeys, p0, p1);
+    }
+    public static int mgCellsSame(Port.Cells a, Port.Cells b) {
+        if (Port.cellsLen(a) != Port.cellsLen(b)) {
+            return 0;
+        }
+        int i = 0;
+        while (i < Port.cellsLen(a)) {
+            if (Port.cellsAt(a, i) != Port.cellsAt(b, i)) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    public static int mgPassRun(Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells geo, Port.Cells dboxes, Port.Cells dkids, Port.Cells dnodes, Port.Cells attrs, Port.Cells dpgen, Port.Cells dpimg, Port.Cells dimgs, Port.Cells gcx, Port.Cells dsizes, Port.Cells dlens, byte[] t, Port.Cells rows, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells uni, Port.Cells mtape, int rel, int pages, int mode, int dir, int prog, int root, int vw, int vh, Port.Cells cimg, Port.Cells mkeys, Port.Cells pgc, Port.Cells run, Port.Cells rnames, Port.Cells str, Port.Cells snames, Port.Cells svals, Port.Cells rx, Port.Cells sx, Port.Cells rc, Port.Cells sc, Port.Cells ins, Port.Cells pictures, Port.Cells text, int dlen, int wpages) {
+        // `mg-pass`'s pages, `wpages` at a time (BG1c, D1638): the margin
+        // boxes of a window as one synthetic document (`mg-pass-window`), its
+        // arenas that call's own. Answers how many margin boxes it drew.
+        Port.Cells docbg = Port.newCells();
+        int ustart = Port.cellsLen(uni);
+        Port.Cells wuni = Port.newCells();
+        Port.Cells wspan = Port.newCells();
+        int p0 = 0;
+        int drawn = 0;
+        Port.cellsPush(docbg, -1);
+        // BG1c (D1638): ONE SYNTHETIC DOCUMENT A WINDOW of `mg-window-pages`
+        // pages, not one for the whole document: built, laid out, painted
+        // into `mtape` and dropped, so what it holds is bounded by the
+        // window and its per-box walks by the window's boxes. Nothing a
+        // margin box holds reads another page's (each is laid out at its
+        // own page's margins), the paint order is node order, which is page
+        // order, and the pictures' keys and the ToUnicode pairs carry over
+        // in that order, so the tape is the whole document's.
+        while (p0 < pages) {
+            int p1 = p0 + wpages;
+            if (p1 > pages) {
+                p1 = pages;
+            }
+            Port.cellsPush(wspan, Port.cellsLen(wuni));
+            int got = mgPassWindow(cpg, cdt, cdx, cdb, geo, dboxes, dkids, dnodes, attrs, dpgen, dpimg, dimgs, gcx, dsizes, dlens, t, rows, faces, fdesc, fspan, wuni, mtape, rel, pages, mode, dir, prog, root, vw, vh, cimg, mkeys, pgc, run, rnames, str, snames, svals, rx, sx, rc, sc, ins, pictures, text, dlen, docbg, p0, p1);
+            if (got >= 0) {
+                drawn += got;
+            } else if (Port.cellsLen(mtape) > 0) {
+                int e = p0;
+                while (e < p1) {
+                    Port.cellsSet(mtape, e + 1, Port.cellsLen(mtape));
+                    e += 1;
+                }
+            }
+            p0 = p1;
+        }
+        if (Port.cellsLen(mtape) > 0) {
+            Port.cellsSet(mtape, pages + 1, Port.cellsLen(mtape));
+        }
+        // THE TOUNICODE PAIRS AS ONE PASS OVER EVERY MARGIN BOX WRITES THEM:
+        // the text pass walks the boxes from the last number down (or in its
+        // post-order from the last), so the whole document's table is the
+        // windows' own tables from the LAST window back, each glyph's run at
+        // its first appearance there.
+        Port.cellsPush(wspan, Port.cellsLen(wuni));
+        int w = Port.cellsLen(wspan) - 2;
+        while (w >= 0) {
+            int w0 = Port.cellsAt(wspan, w) / 2;
+            int w1 = Port.cellsAt(wspan, w + 1) / 2;
+            int ui = w0;
+            while (ui < w1) {
+                int ukey = Port.cellsAt(wuni, ui * 2);
+                int ue = ui + 1;
+                int useen = 0;
+                int uj = ustart;
+                while ((ue < w1) && (Port.cellsAt(wuni, ue * 2) == ukey)) {
+                    ue += 1;
+                }
+                while ((uj < Port.cellsLen(uni)) && (useen == 0)) {
+                    if (Port.cellsAt(uni, uj) == ukey) {
+                        useen = 1;
+                    }
+                    uj += 2;
+                }
+                if (useen == 0) {
+                    Port.cellsAppend(uni, wuni, ui * 2, (ue - ui) * 2);
+                }
+                ui = ue;
+            }
+            w -= 1;
+        }
+        return drawn;
+    }
+    public static int mgPass(Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells geo, Port.Cells mboxes, Port.Cells mkids, Port.Cells dboxes, Port.Cells dkids, Port.Cells dnodes, Port.Cells attrs, Port.Cells dtext, Port.Cells dpgen, Port.Cells dpimg, Port.Cells dimgs, Port.Cells gcx, Port.Cells state, Port.Cells dsizes, Port.Cells dlens, byte[] t, Port.Cells rows, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells uni, Port.Cells mtape, int rel, int pages, int mode, int dir, int prog, int root, int vw, int vh, Port.Cells cimg, Port.Cells mkeys, Port.Cells sp, Port.Cells lag) {
+        // Every page's margin boxes, laid out and painted into `mtape`; the
+        // ToUnicode pairs their glyphs need are appended to `uni`. `rel` is
+        // the root element (the main document's), `rows` and `t` its
+        // computed-text table, `root` the root font size. `mboxes` and
+        // `mkids` are scratch. The document's boxes, DOM, text, winning
+        // state and resolved lengths are for its running elements (D1111).
+        // Answers how many margin boxes it drew. `sp` is the run's
+        // `lo-sparse` index, or empty (D1618).
+        // BG1b (D1637): the pages are resolved in order, each from the state
+        // the page before left -- the running elements' and named strings'
+        // cursors (`rc`, `sc`, `rn-of-cursor`) -- and `lag` comes back with
+        // how many pages an assignment reaches back: an assignment on a page
+        // before one an earlier assignment (in document order) is on is known
+        // only once the flow has reached that later page (`mg-table-lag`).
+        Port.cellsDrop(mtape, 0);
+        Port.cellsDrop(lag, 0);
+        Port.cellsPush(lag, 0);
+        if (mgFrameHasAny(cpg, geo) == 0) {
+            return 0;
+        }
+        if (Wm.wmVertical(mode) == 1) {
+            return 0;
+        }
+        if (rel < 0) {
+            return 0;
+        }
+        Port.Cells pgc = Port.newCells();
+        Port.Cells text = Port.newCells();
+        Port.Cells run = Port.newCells();
+        Port.Cells rnames = Port.newCells();
+        Port.Cells rx = Port.newCells();
+        Port.Cells sx = Port.newCells();
+        Port.Cells str = Port.newCells();
+        Port.Cells snames = Port.newCells();
+        Port.Cells svals = Port.newCells();
+        Port.Cells pictures = Port.newCells();
+        Port.Cells ins = Port.newCells();
+        Port.Cells rc = Port.newCells();
+        Port.Cells sc = Port.newCells();
+        int ustart = Port.cellsLen(uni);
+        Port.cellsDrop(mkeys, 0);
+        Generated.gnPictureList(dboxes, dnodes, t, rows, dimgs, dpgen, pictures);
+        mgPageCountersFrames(cpg, cdt, cdx, cdb, geo, pages, prog, pgc);
+        mgRunningTable(dboxes, dnodes, t, rows, state, pages, sp, run, rnames);
+        mgStringTable(dboxes, dkids, dnodes, attrs, dtext, gcx, t, rows, state, pages, sp, str, snames, svals);
+        mgNameGroups(run, mgRunStride(), rnames, 0, rx);
+        mgNameGroups(str, mgStrStride(), snames, 1, sx);
+        Running.rnCursorBegin(rc, Port.cellsAt(rx, 0));
+        Running.rnCursorBegin(sc, Port.cellsAt(sx, 0));
+        int rlag = mgTableLag(run, mgRunStride());
+        int slag = mgTableLag(str, mgStrStride());
+        if (rlag > slag) {
+            Port.cellsSet(lag, 0, rlag);
+        } else {
+            Port.cellsSet(lag, 0, slag);
+        }
+        // THE TEXT ARENA STARTS AS THE DOCUMENT'S, so a clone's characters
+        // and its attributes' keep their offsets; each window cuts it back
+        // to the document's length before it appends its own.
+        int tx = 0;
+        while (tx < Port.cellsLen(dtext)) {
+            Port.cellsPush(text, Port.cellsAt(dtext, tx));
+            tx += 1;
+        }
+        // BG1c (D1638): ONE SYNTHETIC DOCUMENT A WINDOW (`mg-pass-run`).
+        int drawn = mgPassRun(cpg, cdt, cdx, cdb, geo, dboxes, dkids, dnodes, attrs, dpgen, dpimg, dimgs, gcx, dsizes, dlens, t, rows, faces, fdesc, fspan, uni, mtape, rel, pages, mode, dir, prog, root, vw, vh, cimg, mkeys, pgc, run, rnames, str, snames, svals, rx, sx, rc, sc, ins, pictures, text, Port.cellsLen(dtext), mgWindowPages());
+        if (Running.rnBgOracle() == 1) {
+            Port.Cells otape = Port.newCells();
+            Port.Cells ouni = Port.newCells();
+            Port.Cells okeys = Port.newCells();
+            Port.Cells oins = Port.newCells();
+            Port.Cells orc = Port.newCells();
+            Port.Cells osc = Port.newCells();
+            Port.cellsAppend(ouni, uni, 0, ustart);
+            Running.rnCursorBegin(orc, Port.cellsAt(rx, 0));
+            Running.rnCursorBegin(osc, Port.cellsAt(sx, 0));
+            mgPassRun(cpg, cdt, cdx, cdb, geo, dboxes, dkids, dnodes, attrs, dpgen, dpimg, dimgs, gcx, dsizes, dlens, t, rows, faces, fdesc, fspan, ouni, otape, rel, pages, mode, dir, prog, root, vw, vh, cimg, okeys, pgc, run, rnames, str, snames, svals, rx, sx, orc, osc, oins, pictures, text, Port.cellsLen(dtext), pages + 1);
+            if ((mgCellsSame(otape, mtape) == 0) || ((mgCellsSame(ouni, uni) == 0) || (mgCellsSame(okeys, mkeys) == 0))) {
+                throw new IllegalArgumentException("BG1c oracle: the windowed margin boxes differ from the whole document's");
+            }
+        }
+        return drawn;
     }
 }

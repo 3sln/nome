@@ -440,6 +440,8 @@
   wspace {:doc "White space, collapsed -- css-text-3 4.1"
           :task (apply shell "kin/scripts/wspace" (concat *command-line-args* ["" ""]))}
 
+  bg-stream {:doc "BG1d (D1645): is the streaming render the held one on four hosts, every page form its whole form, and memory and CPU linear in the output?"
+             :task (shell "kin/scripts/bg-stream")}
   running {:doc "Which value of a named string a page gets"
            :task (apply shell "kin/scripts/running" (concat *command-line-args* ["" ""]))}
 

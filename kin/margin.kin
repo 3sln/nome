@@ -38,7 +38,7 @@
             [nome.footpayload :refer [fpd-page-name]]
             [nome.tagged :refer [st-enabled]]
             [nome.displaylist :refer [dl-op dl-next dl-owner dl-arg dl-srgb]]
-            [nome.port :refer [cells-at cells-len cells-push cells-drop
+            [nome.port :refer [cells-at cells-len cells-push cells-drop cells-append
                                cells-set blob-u8]]
             [nome.dom :refer [node-at node-put node-count new-node new-element
                               append-child first-child nk-text nk-element
@@ -65,7 +65,7 @@
             [nome.sheet :refer [ref-decode]]
             [nome.counters :refer [ct-page-value ct-pages-value ct-pg-has-reset ct-pg-reset
                                    ct-pg-has-increment ct-pg-by]]
-            [nome.running :refer [rn-of rn-default rn-none rn-sorted rn-of-sorted rn-stride rn-of-cursor rn-cursor-begin]]
+            [nome.running :refer [rn-of rn-default rn-none rn-sorted rn-of-sorted rn-stride rn-of-cursor rn-cursor-begin rn-bg-oracle]]
             [nome.counterstyle :refer [cs-predefined cs-text cs-name-none]]
             [nome.counterdata :refer [cr-lookup]]
             [nome.counterformat :refer [cf-text]]
@@ -121,7 +121,7 @@
             [nome.lu :refer [lu-none lu-max lu-from-px lu-scale lu-add]]
             [nome.breaks :refer [bk-type-page]]
             [nome.wm :refer [wm-vertical]]
-            [kin.lang :refer [defn return let set while if do comment quot rem
+            [kin.lang :refer [defn return let set while if do comment quot rem panic
                               + - * < > <= >= == != and or]]))
 
 ;; ------------------------------------------------------------ the tape
@@ -2300,9 +2300,11 @@
                      ^Cells fspan ^:mut ^Cells uni ^:mut ^Cells mtape
                      ^Cells geo ^I32 pages ^I32 mode ^I32 dir ^I32 prog
                      ^I32 root ^I32 vw ^I32 vh ^Cells ins
-                     ^Cells mcimg ^Cells mbg ^I32 rel ^I32 docbg ^:mut ^Cells mkeys]
-  (comment "The synthetic document built, laid out and painted: see")
-  (comment "`mg-pass`. Answers how many margin boxes it drew.")
+                     ^Cells mcimg ^Cells mbg ^I32 rel ^I32 docbg ^:mut ^Cells mkeys
+                     ^I32 p0 ^I32 p1]
+  (comment "The synthetic document of pages `p0` to `p1` built, laid out and")
+  (comment "painted: see `mg-pass`. Answers how many margin boxes it drew, or")
+  (comment "-1 when it painted no page.")
   (let [^Blob tb (bytes-blob mt)
         ^Cells sizes (new-cells)
         ^Cells lens (new-cells)
@@ -2368,7 +2370,7 @@
     (set mroot (bt-build boxes kids (new-cells) (new-cells) (new-cells) nodes
                          (new-cells) text disp pgen 0))
     (if (< mroot 0)
-      (return 0))
+      (return -1))
     (comment "D1558: a flex or grid container's items in order-modified")
     (comment "document order, as the document's (`lo-wrap-multicol`).")
     (lo-order-items boxes kids tb mrows)
@@ -2409,8 +2411,8 @@
                     heights texts runs muni atomics intr (new-cells) auto links
                     mroot inline dir root)
       (in-fill boxes kids facts model intr mroot)
-      (let [^:mut ^I32 p 0]
-        (while (< p pages)
+      (let [^:mut ^I32 p p0]
+        (while (< p p1)
           (do (mg-place-edge inst model intr geo prog p 0 ins)
               (mg-place-edge inst model intr geo prog p 2 ins)
               (set p (+ p 1)))))
@@ -2434,8 +2436,8 @@
                               (mg-model model bc (bm-edges-block-start)))
                            (mg-model model bc (bm-edges-block-end)))))))
           (set i (+ i 1))))
-    (let [^:mut ^I32 p2 0]
-      (while (< p2 pages)
+    (let [^:mut ^I32 p2 p0]
+      (while (< p2 p1)
         (do (mg-place-edge inst model intr geo prog p2 1 ins)
             (mg-place-edge inst model intr geo prog p2 3 ins)
             (set p2 (+ p2 1)))))
@@ -2508,7 +2510,7 @@
           ^Cells path (new-cells)
           ^Cells quad (new-cells)
           ^Cells mbgx (new-cells) ^Cells mbgl (new-cells) ^Cells mbgn (new-cells)
-          ^:mut ^I32 pg 0]
+          ^:mut ^I32 pg p0]
       (comment "B23: the margin boxes' background layers, from `mg-margin-cimg`.")
       (if (> (pf-cimg-count mcimg) 0) (pf-layer-tables nodes tb mrows mcimg mbgx mbgl mbgn))
       (ep-paint-inputs boxes kids nodes tb mrows sizes lens imgs
@@ -2530,12 +2532,20 @@
                   (set q (+ q 1))))
             (set ib (+ ib 1)))))
       (if (== (st-enabled) 1) (mg-artifact-owners boxes kids inst owners))
-      (cells-push mtape pages)
-      (while (<= pg pages)
-        (do (cells-push mtape 0)
-            (set pg (+ pg 1))))
-      (set pg 0)
-      (while (< pg pages)
+      (comment "THE TAPE'S HEADER (the page count, then where each page's")
+      (comment "commands start, then where the last ends) comes with the first")
+      (comment "window that paints; the pages before it start after it, empty.")
+      (if (== (cells-len mtape) 0)
+        (let [^:mut ^I32 h 0]
+          (cells-push mtape pages)
+          (while (<= h pages)
+            (do (cells-push mtape 0)
+                (set h (+ h 1))))
+          (set h 0)
+          (while (< h p0)
+            (do (cells-set mtape (+ h 1) (cells-len mtape))
+                (set h (+ h 1))))))
+      (while (< pg p1)
         (do (cells-set mtape (+ pg 1) (cells-len mtape))
             (cells-drop ops 0)
             (db-page-ix steps placed (new-cells) frags colours borders radii texts
@@ -2552,9 +2562,9 @@
               (while (< q (cells-len ops))
                 (do (cells-push mtape (cells-at ops q))
                     (set q (+ q 1)))))
-            (set pg (+ pg 1))))
-      (cells-set mtape (+ pages 1) (cells-len mtape)))
-    (comment "THE TEXT'S TOUNICODE PAIRS, beside the page area's.")
+            (set pg (+ pg 1)))))
+    (comment "THE TEXT'S TOUNICODE PAIRS, beside the page area's (`mg-pass`")
+    (comment "puts the windows' tables together).")
     (let [^:mut ^I32 u 0]
       (while (< u (cells-len muni))
         (do (cells-push uni (cells-at muni u))
@@ -2888,45 +2898,29 @@
           (set i (+ i 1))))
     (return worst)))
 
-(defn ^:pub ^I32 mg-pass [^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
-                          ^Cells geo ^Cells mboxes ^Cells mkids
-                          ^Cells dboxes ^Cells dkids ^Cells dnodes ^Cells attrs
-                          ^:mut ^Cells dtext ^Cells dpgen ^Cells dpimg ^Cells dimgs
-                          ^Cells gcx ^Cells state
-                          ^Cells dsizes
-                          ^Cells dlens ^Blob t
-                          ^Cells rows ^Blobs faces ^Blob fdesc ^Cells fspan
-                          ^:mut ^Cells uni ^:mut ^Cells mtape ^I32 rel
-                          ^I32 pages ^I32 mode ^I32 dir ^I32 prog
-                          ^I32 root ^I32 vw ^I32 vh ^Cells cimg ^:mut ^Cells mkeys
-                          ^Cells sp ^:mut ^Cells lag]
-  (comment "Every page's margin boxes, laid out and painted into `mtape`; the")
-  (comment "ToUnicode pairs their glyphs need are appended to `uni`. `rel` is")
-  (comment "the root element (the main document's), `rows` and `t` its")
-  (comment "computed-text table, `root` the root font size. `mboxes` and")
-  (comment "`mkids` are scratch. The document's boxes, DOM, text, winning")
-  (comment "state and resolved lengths are for its running elements (D1111).")
-  (comment "Answers how many margin boxes it drew. `sp` is the run's")
-  (comment "`lo-sparse` index, or empty (D1618).")
-  (comment "BG1b (D1637): the pages are resolved in order, each from the state")
-  (comment "the page before left -- the running elements' and named strings'")
-  (comment "cursors (`rc`, `sc`, `rn-of-cursor`) -- and `lag` comes back with")
-  (comment "how many pages an assignment reaches back: an assignment on a page")
-  (comment "before one an earlier assignment (in document order) is on is known")
-  (comment "only once the flow has reached that later page (`mg-table-lag`).")
-  (cells-drop mtape 0)
-  (cells-drop lag 0)
-  (cells-push lag 0)
-  (if (== (mg-frame-has-any cpg geo) 0)
-    (return 0))
-  (if (== (wm-vertical mode) 1)
-    (return 0))
-  (if (< rel 0)
-    (return 0))
+(defn ^:pub ^I32 mg-window-pages [] (return 64))
+
+(defn ^I32 mg-pass-window [^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
+                           ^Cells geo ^Cells dboxes ^Cells dkids ^Cells dnodes ^Cells attrs
+                           ^Cells dpgen ^Cells dpimg ^Cells dimgs ^Cells gcx
+                           ^Cells dsizes ^Cells dlens ^Blob t ^Cells rows
+                           ^Blobs faces ^Blob fdesc ^Cells fspan
+                           ^:mut ^Cells uni ^:mut ^Cells mtape ^I32 rel
+                           ^I32 pages ^I32 mode ^I32 dir ^I32 prog
+                           ^I32 root ^I32 vw ^I32 vh ^Cells cimg ^:mut ^Cells mkeys
+                           ^Cells pgc ^Cells run ^Cells rnames ^Cells str
+                           ^Cells snames ^Cells svals ^Cells rx ^Cells sx
+                           ^:mut ^Cells rc ^:mut ^Cells sc ^:mut ^Cells ins
+                           ^Cells pictures ^:mut ^Cells text ^I32 dlen
+                           ^:mut ^Cells docbg ^I32 p0 ^I32 p1]
+  (comment "BG1c (D1638): pages `p0` to `p1` of `mg-pass`: their margin boxes")
+  (comment "as one synthetic document whose arenas are this call's own, laid")
+  (comment "out and painted into `mtape` (`mg-boxes`). Answers how many it drew,")
+  (comment "or -1 when it painted no page (none generated), which leaves the")
+  (comment "window's tape offsets to the caller.")
+  (cells-drop text dlen)
   (let [^Cells inst (new-cells)
-        ^Cells pgc (new-cells)
         ^Cells nodes (new-cells)
-        ^Cells text (new-cells)
         ^Cells mrows (new-cells)
         ^Bytes mt (new-bytes)
         ^Cells icache (new-cells)
@@ -2934,43 +2928,17 @@
         ^Cells pcand (new-cells)
         ^Bytes v (new-bytes)
         ^Cells cps (new-cells)
-        ^Cells run (new-cells)
-        ^Cells rnames (new-cells)
-        ^Cells rx (new-cells)
-        ^Cells sx (new-cells)
         ^Cells elems (new-cells)
         ^Cells pairs (new-cells)
-        ^Cells str (new-cells)
-        ^Cells snames (new-cells)
-        ^Cells svals (new-cells)
         ^Cells pgen (new-cells) ^Cells pimg (new-cells)
-        ^Cells imgs (new-cells) ^Cells pictures (new-cells)
-        ^Cells ins (new-cells) ^Cells mbg (new-cells)
-        ^Cells rc (new-cells) ^Cells sc (new-cells)
-        ^:mut ^I32 p 0]
-    (cells-drop mkeys 0)
-    (gn-picture-list dboxes dnodes t rows dimgs dpgen pictures)
-    (mg-page-counters-frames cpg cdt cdx cdb geo pages prog pgc)
-    (mg-running-table dboxes dnodes t rows state pages sp run rnames)
-    (mg-string-table dboxes dkids dnodes attrs dtext gcx t rows state pages sp str
-                     snames svals)
-    (mg-name-groups run (mg-run-stride) rnames 0 rx)
-    (mg-name-groups str (mg-str-stride) snames 1 sx)
-    (rn-cursor-begin rc (cells-at rx 0))
-    (rn-cursor-begin sc (cells-at sx 0))
-    (let [^I32 rlag (mg-table-lag run (mg-run-stride))
-          ^I32 slag (mg-table-lag str (mg-str-stride))]
-      (if (> rlag slag) (cells-set lag 0 rlag) (cells-set lag 0 slag)))
-    (comment "THE TEXT ARENA STARTS AS THE DOCUMENT'S, so a clone's characters")
-    (comment "and its attributes' keep their offsets.")
-    (let [^:mut ^I32 tx 0]
-      (while (< tx (cells-len dtext))
-        (do (cells-push text (cells-at dtext tx))
-            (set tx (+ tx 1)))))
+        ^Cells imgs (new-cells)
+        ^Cells mbg (new-cells)
+        ^Cells mboxes (new-cells) ^Cells mkids (new-cells)
+        ^:mut ^I32 p p0]
     (comment "NODE NOUGHT IS THE ROOT'S CLONE, the margin boxes' parent.")
     (new-element nodes 0 0 -1 0)
     (mg-root-rows mrows mt icache t rows rel)
-    (while (< p pages)
+    (while (< p p1)
       (let [^I32 k (mg-context p prog)
             ^:mut ^I32 which 0]
         (mg-frame-cands cpg geo p k pcand)
@@ -3018,18 +2986,191 @@
               (set which (+ which 1))))
         (set p (+ p 1))))
     (if (== (cells-len inst) 0)
-      (return 0))
+      (return -1))
     (mg-clone-generated dnodes t rows dpgen dpimg dimgs nodes mrows mt icache
                         pairs pgen pimg imgs)
     (mg-clone-sparse dnodes t rows nodes mrows mt pairs)
-    (let [^Cells mcimg (new-cells) ^:mut ^I32 docbg 0]
+    (let [^Cells mcimg (new-cells) ^:mut ^I32 bgbase 0]
       (comment "B23: the margin boxes' pictures follow the document's own")
-      (comment "background pictures, so their ids start at that count.")
+      (comment "background pictures, so their ids start at that count (counted")
+      (comment "once a pass, by the first window that needs it).")
       (if (> (cells-len mbg) 0)
         (if (> (mg-margin-cimg cimg mbg rel mcimg) 0)
-          (let [^Cells dbgx (new-cells) ^Cells dbgl (new-cells) ^Cells dbgn (new-cells) ^Cells dpairs (new-cells)]
-            (pf-layer-tables dnodes t rows cimg dbgx dbgl dbgn)
-            (set docbg (pf-bg-pictures dboxes dbgx dbgn dpairs)))))
+          (do (if (< (cells-at docbg 0) 0)
+                (let [^Cells dbgx (new-cells) ^Cells dbgl (new-cells) ^Cells dbgn (new-cells) ^Cells dpairs (new-cells)]
+                  (pf-layer-tables dnodes t rows cimg dbgx dbgl dbgn)
+                  (cells-set docbg 0 (pf-bg-pictures dboxes dbgx dbgn dpairs))))
+              (set bgbase (cells-at docbg 0)))))
       (return (mg-boxes inst nodes text attrs pairs dsizes dlens pgen pimg imgs pictures mrows mt mboxes
                         mkids faces fdesc fspan uni mtape geo pages mode dir prog
-                        root vw vh ins mcimg mbg rel docbg mkeys)))))
+                        root vw vh ins mcimg mbg rel bgbase mkeys p0 p1)))))
+
+(defn ^I32 mg-cells-same [^Cells a ^Cells b]
+  (if (!= (cells-len a) (cells-len b)) (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len a))
+      (do (if (!= (cells-at a i) (cells-at b i)) (return 0))
+          (set i (+ i 1)))))
+  (return 1))
+
+(defn ^I32 mg-pass-run [^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
+                        ^Cells geo ^Cells dboxes ^Cells dkids ^Cells dnodes ^Cells attrs
+                        ^Cells dpgen ^Cells dpimg ^Cells dimgs ^Cells gcx
+                        ^Cells dsizes ^Cells dlens ^Blob t ^Cells rows
+                        ^Blobs faces ^Blob fdesc ^Cells fspan
+                        ^:mut ^Cells uni ^:mut ^Cells mtape ^I32 rel
+                        ^I32 pages ^I32 mode ^I32 dir ^I32 prog
+                        ^I32 root ^I32 vw ^I32 vh ^Cells cimg ^:mut ^Cells mkeys
+                        ^Cells pgc ^Cells run ^Cells rnames ^Cells str
+                        ^Cells snames ^Cells svals ^Cells rx ^Cells sx
+                        ^:mut ^Cells rc ^:mut ^Cells sc ^:mut ^Cells ins
+                        ^Cells pictures ^:mut ^Cells text ^I32 dlen ^I32 wpages]
+  (comment "`mg-pass`'s pages, `wpages` at a time (BG1c, D1638): the margin")
+  (comment "boxes of a window as one synthetic document (`mg-pass-window`), its")
+  (comment "arenas that call's own. Answers how many margin boxes it drew.")
+  (let [^Cells docbg (new-cells)
+        ^I32 ustart (cells-len uni)
+        ^Cells wuni (new-cells) ^Cells wspan (new-cells)
+        ^:mut ^I32 p0 0 ^:mut ^I32 drawn 0]
+    (cells-push docbg -1)
+    (comment "BG1c (D1638): ONE SYNTHETIC DOCUMENT A WINDOW of `mg-window-pages`")
+    (comment "pages, not one for the whole document: built, laid out, painted")
+    (comment "into `mtape` and dropped, so what it holds is bounded by the")
+    (comment "window and its per-box walks by the window's boxes. Nothing a")
+    (comment "margin box holds reads another page's (each is laid out at its")
+    (comment "own page's margins), the paint order is node order, which is page")
+    (comment "order, and the pictures' keys and the ToUnicode pairs carry over")
+    (comment "in that order, so the tape is the whole document's.")
+    (while (< p0 pages)
+      (let [^:mut ^I32 p1 (+ p0 wpages)]
+        (if (> p1 pages) (set p1 pages))
+        (cells-push wspan (cells-len wuni))
+        (let [^I32 got (mg-pass-window cpg cdt cdx cdb geo dboxes dkids dnodes attrs
+                                       dpgen dpimg dimgs gcx dsizes dlens t rows faces fdesc
+                                       fspan wuni mtape rel pages mode dir prog root vw vh
+                                       cimg mkeys pgc run rnames str snames svals rx sx rc sc
+                                       ins pictures text dlen docbg p0 p1)]
+          (if (>= got 0)
+            (set drawn (+ drawn got))
+            (if (> (cells-len mtape) 0)
+              (let [^:mut ^I32 e p0]
+                (while (< e p1)
+                  (do (cells-set mtape (+ e 1) (cells-len mtape)) (set e (+ e 1))))))))
+        (set p0 p1)))
+    (if (> (cells-len mtape) 0)
+      (cells-set mtape (+ pages 1) (cells-len mtape)))
+    (comment "THE TOUNICODE PAIRS AS ONE PASS OVER EVERY MARGIN BOX WRITES THEM:")
+    (comment "the text pass walks the boxes from the last number down (or in its")
+    (comment "post-order from the last), so the whole document's table is the")
+    (comment "windows' own tables from the LAST window back, each glyph's run at")
+    (comment "its first appearance there.")
+    (cells-push wspan (cells-len wuni))
+    (let [^:mut ^I32 w (- (cells-len wspan) 2)]
+      (while (>= w 0)
+        (let [^I32 w0 (quot (cells-at wspan w) 2)
+              ^I32 w1 (quot (cells-at wspan (+ w 1)) 2)
+              ^:mut ^I32 ui w0]
+          (while (< ui w1)
+            (let [^I32 ukey (cells-at wuni (* ui 2)) ^:mut ^I32 ue (+ ui 1)
+                  ^:mut ^I32 useen 0 ^:mut ^I32 uj ustart]
+              (while (and (< ue w1) (== (cells-at wuni (* ue 2)) ukey)) (set ue (+ ue 1)))
+              (while (and (< uj (cells-len uni)) (== useen 0))
+                (do (if (== (cells-at uni uj) ukey) (set useen 1))
+                    (set uj (+ uj 2))))
+              (if (== useen 0)
+                (cells-append uni wuni (* ui 2) (* (- ue ui) 2)))
+              (set ui ue)))
+          (set w (- w 1)))))
+    (return drawn)))
+
+(defn ^:pub ^I32 mg-pass [^Cells cpg ^Bytes cdt ^Cells cdx ^Cells cdb
+                          ^Cells geo ^Cells mboxes ^Cells mkids
+                          ^Cells dboxes ^Cells dkids ^Cells dnodes ^Cells attrs
+                          ^:mut ^Cells dtext ^Cells dpgen ^Cells dpimg ^Cells dimgs
+                          ^Cells gcx ^Cells state
+                          ^Cells dsizes
+                          ^Cells dlens ^Blob t
+                          ^Cells rows ^Blobs faces ^Blob fdesc ^Cells fspan
+                          ^:mut ^Cells uni ^:mut ^Cells mtape ^I32 rel
+                          ^I32 pages ^I32 mode ^I32 dir ^I32 prog
+                          ^I32 root ^I32 vw ^I32 vh ^Cells cimg ^:mut ^Cells mkeys
+                          ^Cells sp ^:mut ^Cells lag]
+  (comment "Every page's margin boxes, laid out and painted into `mtape`; the")
+  (comment "ToUnicode pairs their glyphs need are appended to `uni`. `rel` is")
+  (comment "the root element (the main document's), `rows` and `t` its")
+  (comment "computed-text table, `root` the root font size. `mboxes` and")
+  (comment "`mkids` are scratch. The document's boxes, DOM, text, winning")
+  (comment "state and resolved lengths are for its running elements (D1111).")
+  (comment "Answers how many margin boxes it drew. `sp` is the run's")
+  (comment "`lo-sparse` index, or empty (D1618).")
+  (comment "BG1b (D1637): the pages are resolved in order, each from the state")
+  (comment "the page before left -- the running elements' and named strings'")
+  (comment "cursors (`rc`, `sc`, `rn-of-cursor`) -- and `lag` comes back with")
+  (comment "how many pages an assignment reaches back: an assignment on a page")
+  (comment "before one an earlier assignment (in document order) is on is known")
+  (comment "only once the flow has reached that later page (`mg-table-lag`).")
+  (cells-drop mtape 0)
+  (cells-drop lag 0)
+  (cells-push lag 0)
+  (if (== (mg-frame-has-any cpg geo) 0)
+    (return 0))
+  (if (== (wm-vertical mode) 1)
+    (return 0))
+  (if (< rel 0)
+    (return 0))
+  (let [^Cells pgc (new-cells)
+        ^Cells text (new-cells)
+        ^Cells run (new-cells)
+        ^Cells rnames (new-cells)
+        ^Cells rx (new-cells)
+        ^Cells sx (new-cells)
+        ^Cells str (new-cells)
+        ^Cells snames (new-cells)
+        ^Cells svals (new-cells)
+        ^Cells pictures (new-cells)
+        ^Cells ins (new-cells)
+        ^Cells rc (new-cells) ^Cells sc (new-cells)
+        ^I32 ustart (cells-len uni)]
+    (cells-drop mkeys 0)
+    (gn-picture-list dboxes dnodes t rows dimgs dpgen pictures)
+    (mg-page-counters-frames cpg cdt cdx cdb geo pages prog pgc)
+    (mg-running-table dboxes dnodes t rows state pages sp run rnames)
+    (mg-string-table dboxes dkids dnodes attrs dtext gcx t rows state pages sp str
+                     snames svals)
+    (mg-name-groups run (mg-run-stride) rnames 0 rx)
+    (mg-name-groups str (mg-str-stride) snames 1 sx)
+    (rn-cursor-begin rc (cells-at rx 0))
+    (rn-cursor-begin sc (cells-at sx 0))
+    (let [^I32 rlag (mg-table-lag run (mg-run-stride))
+          ^I32 slag (mg-table-lag str (mg-str-stride))]
+      (if (> rlag slag) (cells-set lag 0 rlag) (cells-set lag 0 slag)))
+    (comment "THE TEXT ARENA STARTS AS THE DOCUMENT'S, so a clone's characters")
+    (comment "and its attributes' keep their offsets; each window cuts it back")
+    (comment "to the document's length before it appends its own.")
+    (let [^:mut ^I32 tx 0]
+      (while (< tx (cells-len dtext))
+        (do (cells-push text (cells-at dtext tx))
+            (set tx (+ tx 1)))))
+    (comment "BG1c (D1638): ONE SYNTHETIC DOCUMENT A WINDOW (`mg-pass-run`).")
+    (let [^I32 drawn (mg-pass-run cpg cdt cdx cdb geo dboxes dkids dnodes attrs
+                                  dpgen dpimg dimgs gcx dsizes dlens t rows faces fdesc
+                                  fspan uni mtape rel pages mode dir prog root vw vh
+                                  cimg mkeys pgc run rnames str snames svals rx sx rc sc
+                                  ins pictures text (cells-len dtext) (mg-window-pages))]
+      (if (== (rn-bg-oracle) 1)
+        (let [^Cells otape (new-cells) ^Cells ouni (new-cells) ^Cells okeys (new-cells)
+              ^Cells oins (new-cells) ^Cells orc (new-cells) ^Cells osc (new-cells)]
+          (cells-append ouni uni 0 ustart)
+          (rn-cursor-begin orc (cells-at rx 0))
+          (rn-cursor-begin osc (cells-at sx 0))
+          (mg-pass-run cpg cdt cdx cdb geo dboxes dkids dnodes attrs
+                       dpgen dpimg dimgs gcx dsizes dlens t rows faces fdesc
+                       fspan ouni otape rel pages mode dir prog root vw vh
+                       cimg okeys pgc run rnames str snames svals rx sx orc osc
+                       oins pictures text (cells-len dtext) (+ pages 1))
+          (if (or (== (mg-cells-same otape mtape) 0)
+                  (or (== (mg-cells-same ouni uni) 0) (== (mg-cells-same okeys mkeys) 0)))
+            (panic "BG1c oracle: the windowed margin boxes differ from the whole document's"))))
+      (return drawn))))
+
+

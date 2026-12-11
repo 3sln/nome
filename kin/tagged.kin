@@ -1113,6 +1113,58 @@
   (cells-push out 32)
   (return 0))
 
+(defn ^I32 st-mark-key [^Cells tree ^I32 m ^I32 pages]
+  (comment "A mark's ParentTree key: its page, or its form after the pages.")
+  (let [^I32 fm (cells-at tree (+ m 3))]
+    (if (>= fm 0) (return (+ pages fm)))
+    (return (cells-at tree (+ m 1)))))
+
+(defn ^:pub ^I32 st-parent-nums [^:mut ^Cells out ^Cells tree ^I32 pages ^I32 forms ^I32 base]
+  (comment "The ParentTree's number tree entries for the pages and forms: for")
+  (comment "each key, its marked-content ids' structure elements in id order,")
+  (comment "`null` for a gap.")
+  (comment "BG1c (D1638): THE MARKS BUCKETED BY THEIR KEY ONCE (a counting")
+  (comment "sort, each key's marks in tree order), so the ParentTree is")
+  (comment "O(keys + marks); it scanned every mark for every page and form.")
+  (let [^I32 nk (+ pages forms)
+        ^Cells kstart (new-cells) ^Cells kfill (new-cells) ^Cells korder (new-cells)
+        ^:mut ^I32 key 0 ^:mut ^I32 m0 (cells-at tree 4)]
+    (while (<= key nk) (do (cells-push kstart 0) (set key (+ key 1))))
+    (while (< m0 (cells-len tree))
+      (let [^I32 s0 (st-mark-key tree m0 pages)]
+        (if (and (>= (cells-at tree (+ m0 2)) 0) (and (>= s0 0) (< s0 nk)))
+          (cells-set kstart (+ s0 1) (+ (cells-at kstart (+ s0 1)) 1)))
+        (set m0 (+ m0 5))))
+    (set key 0)
+    (while (< key nk)
+      (do (cells-set kstart (+ key 1) (+ (cells-at kstart (+ key 1)) (cells-at kstart key)))
+          (cells-push kfill (cells-at kstart key))
+          (set key (+ key 1))))
+    (while (< (cells-len korder) (cells-at kstart nk)) (cells-push korder 0))
+    (set m0 (cells-at tree 4))
+    (while (< m0 (cells-len tree))
+      (let [^I32 s1 (st-mark-key tree m0 pages)]
+        (if (and (>= (cells-at tree (+ m0 2)) 0) (and (>= s1 0) (< s1 nk)))
+          (do (cells-set korder (cells-at kfill s1) m0)
+              (cells-set kfill s1 (+ (cells-at kfill s1) 1))))
+        (set m0 (+ m0 5))))
+    (set key 0)
+    (while (< key nk)
+      (do (pw-int out key) (cells-push out 32) (cells-push out 91)
+          (let [^:mut ^I32 j (cells-at kstart key) ^:mut ^I32 prev -1]
+            (while (< j (cells-at kstart (+ key 1)))
+              (let [^I32 m (cells-at korder j)
+                    ^I32 id (cells-at tree (+ m 2))]
+                (while (< (+ prev 1) id)
+                  (do (cells-push out 110) (cells-push out 117)
+                      (cells-push out 108) (cells-push out 108)
+                      (cells-push out 32) (set prev (+ prev 1))))
+                (let [^I32 who (cells-at tree m)] (st-ref out tree who base))
+                (set prev id)
+                (set j (+ j 1)))))
+          (cells-push out 93) (cells-push out 32) (set key (+ key 1)))))
+  (return 0))
+
 (defn ^:pub ^I32 st-write [^:mut ^Cells out ^:mut ^Cells xref ^Cells tree
                             ^I32 pages ^I32 pagetree ^I32 ffirst ^I32 forms ^I32 afirst]
   (if (== (cells-len tree) 0) (return -1))
@@ -1128,25 +1180,7 @@
     (cells-push out 62) (cells-push out 62) (pw-close out)
     (pw-open out xref)
     (cells-push out 60) (cells-push out 60) (st-nums-open out)
-    (let [^:mut ^I32 key 0]
-      (while (< key (+ pages forms))
-        (do (pw-int out key) (cells-push out 32) (cells-push out 91)
-            (let [^:mut ^I32 m (cells-at tree 4) ^:mut ^I32 prev -1]
-              (while (< m (cells-len tree))
-                (do (let [^I32 pg (cells-at tree (+ m 1))
-                          ^I32 fm (cells-at tree (+ m 3))
-                          ^I32 id (cells-at tree (+ m 2))
-                          ^:mut ^I32 scope pg]
-                      (if (>= fm 0) (set scope (+ pages fm)))
-                      (if (and (>= id 0) (== scope key))
-                        (do (while (< (+ prev 1) id)
-                              (do (cells-push out 110) (cells-push out 117)
-                                  (cells-push out 108) (cells-push out 108)
-                                  (cells-push out 32) (set prev (+ prev 1))))
-                            (let [^I32 who (cells-at tree m)] (st-ref out tree who base))
-                            (set prev id))))
-                    (set m (+ m 5)))))
-            (cells-push out 93) (cells-push out 32) (set key (+ key 1)))))
+    (st-parent-nums out tree pages forms base)
     (let [^:mut ^I32 ar (cells-at tree 4)]
       (while (< ar (cells-len tree))
         (do (if (< (cells-at tree (+ ar 2)) 0)

@@ -3352,7 +3352,17 @@ own (`nome.margin`'s `mg-pass`): each generated box an element of a small
 synthetic document with its own computed-text rows, box tree, text pass and
 block layout, its `content` resolved for its page (`counter(page)`,
 `counter(pages)`), its rectangle css-page-3 5.3's, and its glyphs painted after
-the page's own contents (3.1). The state vector does not see them; a running
+the page's own contents (3.1). **One synthetic document a window of 64 pages**
+(`mg-window-pages`, BG1c, D1638), not one for the whole document: a window's
+margin boxes are built, laid out, painted into the tape and dropped before the
+next window's, so what the pass holds is bounded by the window and its walks
+over the boxes are the window's. Nothing a margin box holds reads another
+page's, the paint order is node order (page order), the margin pictures' keys
+are numbered across windows in the same order, and the ToUnicode pairs are the
+windows' tables from the last window back -- the text pass walks the boxes from
+the last number down -- each glyph at its first appearance, so the tape, the
+picture keys and the pairs are the whole document's (an oracle build compares
+them on every render). The state vector does not see them; a running
 head that grew could not change a page's area, so it cannot make a round
 differ either. **A running element** (css-gcpm-3 1.2, D1111) is the same
 argument from the other side: `position: running(<name>)` is a computed value,
@@ -3394,9 +3404,11 @@ a page before one an earlier assignment is on. The worst of these, dependency
 less paint page, is the document's LAG (`pj-layout-lag`), and a streaming
 emitter holds `pj-lag-window` pages (64, one emission window; the inventory
 needs at most the number D1637 records) behind the flow. A document whose lag
-is beyond the window is not streamed: its pages are held to the end as every
-document's are before BG1c, the same bytes either way, decided from the
-winner's own layout and so the same on every host. An oracle build
+is beyond the window is not streamed: its pages are held to the end, the same
+bytes either way, decided from the winner's own layout and so the same on
+every host. Today every document's projection is held to the end and then
+emitted (BG1c's speculative emission is not built; D1638 records why and what
+it waits for); the lag is the rule a streaming emitter will read. An oracle build
 (`rn-bg-oracle` 1) checks each page form against its whole-document form
 (`rd-line-windows-whole`, `rd-table-repeat-windows-whole`, `rd-absolute`,
 `rn-of-sorted`) on every document it renders.
@@ -3675,7 +3687,11 @@ are additions rather than rewrites.
   walks the box tree in document order, retaining semantic ancestors through
   anonymous boxes, `display: contents` and split inline boxes. Each content
   run has a logical owner and a per-page MCID; opacity forms have their own
-  ParentTree scopes and MCR `/Stm` references. TJ segmentation stays inside
+  ParentTree scopes and MCR `/Stm` references. The ParentTree's number tree
+  is written from the marks bucketed once by their key -- the page, or the
+  form after the pages -- each key's marks in tree order (`st-parent-nums`,
+  BG1c, D1638): O(keys + marks), where it scanned every mark for every page
+  and form. TJ segmentation stays inside
   each owner's marked-content sequence. Tagged output packs the structure
   dictionaries into deterministic Flate-compressed PDF 1.5 object streams,
   at most 200 dictionaries per stream, and uses a cross-reference stream.
@@ -4993,6 +5009,29 @@ is the gate), and render-to-bytes is the same path into a buffer.
   written only if it is the last; a later attempt checks (FNV-1a) that it
   makes the bytes the sink already took instead of writing them again, and
   is `emit-incomplete` if not.
+
+#### What streams when, and speculative emission (BG1c, D1638)
+
+The projection runs to its winner and is held; emission then hands the file
+to the sink in the order above: the header and each 64-page window's content
+streams as the window is deflated, the rest as 64 KiB gathers and at the
+end. Before the first byte the emitter builds the whole document's paint
+inputs (`ep-table-paint-inputs`: the paint order, background, border,
+radius, picture and lattice rows of every box, and the tables' paint rows)
+and paints and deflates the first window.
+
+SPECULATIVE EMISSION -- painting and emitting each round's pages as the round
+places them, into the spill, kept when the round settles and dropped
+otherwise -- is not built, and D1638 measured why it would not pay yet: a
+round's peak is its own per-box scratch over the per-node tables, emitting
+inside it adds the emission's transient to that peak, and the arenas push
+only, so the fragments of the first pages, at the arenas' starts, cannot be
+given back while later pages are laid out (that needs BG2's per-host marks).
+What streaming emission does need first, the paint inputs built a window at a
+time, is the emission peak's largest holder (about 1 MB a page in Go on the
+split stress report, the projection's peak a little above it). The margin
+boxes (§2.2) and the ParentTree (§2.3's structure) are already a window and
+an index.
 
 #### The file's object order (D1630)
 

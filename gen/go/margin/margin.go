@@ -2930,14 +2930,15 @@ func mgMarginIds(boxes *port.Cells, bgx *port.Cells, bgn *port.Cells, mbg *port.
 	return 0
 }
 
-func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.Cells, pairs *port.Cells, dsizes *port.Cells, dlens *port.Cells, pgen *port.Cells, pimg *port.Cells, imgs *port.Cells, pictures *port.Cells, mrows *port.Cells, mt *port.Bytes, boxes *port.Cells, kids *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, uni *port.Cells, mtape *port.Cells, geo *port.Cells, pages int32, mode int32, dir int32, prog int32, root int32, vw int32, vh int32, ins *port.Cells, mcimg *port.Cells, mbg *port.Cells, rel int32, docbg int32, mkeys *port.Cells) int32 {
+func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.Cells, pairs *port.Cells, dsizes *port.Cells, dlens *port.Cells, pgen *port.Cells, pimg *port.Cells, imgs *port.Cells, pictures *port.Cells, mrows *port.Cells, mt *port.Bytes, boxes *port.Cells, kids *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, uni *port.Cells, mtape *port.Cells, geo *port.Cells, pages int32, mode int32, dir int32, prog int32, root int32, vw int32, vh int32, ins *port.Cells, mcimg *port.Cells, mbg *port.Cells, rel int32, docbg int32, mkeys *port.Cells, p0 int32, p1 int32) int32 {
 	instV := inst.V
 	pairsV := pairs.V
 	dsizesV := dsizes.V
 	dlensV := dlens.V
 	picturesV := pictures.V
-	// The synthetic document built, laid out and painted: see
-	// `mg-pass`. Answers how many margin boxes it drew.
+	// The synthetic document of pages `p0` to `p1` built, laid out and
+	// painted: see `mg-pass`. Answers how many margin boxes it drew, or
+	// -1 when it painted no page.
 	var tb []byte = port.BytesBlob(mt)
 	var sizes *port.Cells = port.NewCells()
 	var lens *port.Cells = port.NewCells()
@@ -3008,7 +3009,7 @@ func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.
 	layoutfill.LoDisplay(nodes, attrs, text, tb, mrows, res, 1, 0, pimg, port.NewCells(), port.NewCells(), disp)
 	mroot = boxtree.BtBuild(boxes, kids, port.NewCells(), port.NewCells(), port.NewCells(), nodes, port.NewCells(), text, disp, pgen, 0)
 	if mroot < 0 {
-		return 0
+		return -1
 	}
 	// D1558: a flex or grid container's items in order-modified
 	// document order, as the document's (`lo-wrap-multicol`).
@@ -3050,8 +3051,8 @@ func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.
 	var inline int32 = mgGeo(geo, prog, 0, 0)
 	textpass.TpTextPass(boxes, kids, nodes, attrs, text, tb, mrows, sizes, lens, port.NewCells(), imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, muni, atomics, intr, port.NewCells(), auto, links, mroot, inline, dir, root)
 	intrinsic.InFill(boxes, kids, facts, model, intr, mroot)
-	var p int32 = 0
-	for p < pages {
+	var p int32 = p0
+	for p < p1 {
 		mgPlaceEdge(inst, model, intr, geo, prog, p, 0, ins)
 		mgPlaceEdge(inst, model, intr, geo, prog, p, 2, ins)
 		p += 1
@@ -3070,8 +3071,8 @@ func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.
 		}
 		i += 1
 	}
-	var p2 int32 = 0
-	for p2 < pages {
+	var p2 int32 = p0
+	for p2 < p1 {
 		mgPlaceEdge(inst, model, intr, geo, prog, p2, 1, ins)
 		mgPlaceEdge(inst, model, intr, geo, prog, p2, 3, ins)
 		p2 += 1
@@ -3150,7 +3151,7 @@ func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.
 	var mbgx *port.Cells = port.NewCells()
 	var mbgl *port.Cells = port.NewCells()
 	var mbgn *port.Cells = port.NewCells()
-	var pg int32 = 0
+	var pg int32 = p0
 	// B23: the margin boxes' background layers, from `mg-margin-cimg`.
 	if paintfill.PfCimgCount(mcimg) > 0 {
 		paintfill.PfLayerTables(nodes, tb, mrows, mcimg, mbgx, mbgl, mbgn)
@@ -3182,13 +3183,23 @@ func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.
 	if tagged.StEnabled() == 1 {
 		mgArtifactOwners(boxes, kids, inst, owners)
 	}
-	port.CellsPush(mtape, pages)
-	for pg <= pages {
-		port.CellsPush(mtape, 0)
-		pg += 1
+	// THE TAPE'S HEADER (the page count, then where each page's
+	// commands start, then where the last ends) comes with the first
+	// window that paints; the pages before it start after it, empty.
+	if port.CellsLen(mtape) == 0 {
+		var h int32 = 0
+		port.CellsPush(mtape, pages)
+		for h <= pages {
+			port.CellsPush(mtape, 0)
+			h += 1
+		}
+		h = 0
+		for h < p0 {
+			port.CellsSet(mtape, h+1, port.CellsLen(mtape))
+			h += 1
+		}
 	}
-	pg = 0
-	for pg < pages {
+	for pg < p1 {
 		port.CellsSet(mtape, pg+1, port.CellsLen(mtape))
 		port.CellsDrop(ops, 0)
 		dlbuild.DbPageIx(steps, placed, port.NewCells(), frags, colours, borders, radii, texts, runs, images, lattice, pg, mode, path, quad, ops, index)
@@ -3211,8 +3222,8 @@ func mgBoxes(inst *port.Cells, nodes *port.Cells, text *port.Cells, attrs *port.
 		}
 		pg += 1
 	}
-	port.CellsSet(mtape, pages+1, port.CellsLen(mtape))
-	// THE TEXT'S TOUNICODE PAIRS, beside the page area's.
+	// THE TEXT'S TOUNICODE PAIRS, beside the page area's (`mg-pass`
+	// puts the windows' tables together).
 	var u int32 = 0
 	for u < port.CellsLen(muni) {
 		port.CellsPush(uni, port.CellsAt(muni, u))
@@ -3671,37 +3682,20 @@ func MgTableLag(rows *port.Cells, stride int32) int32 {
 	return worst
 }
 
-func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, geo *port.Cells, mboxes *port.Cells, mkids *port.Cells, dboxes *port.Cells, dkids *port.Cells, dnodes *port.Cells, attrs *port.Cells, dtext *port.Cells, dpgen *port.Cells, dpimg *port.Cells, dimgs *port.Cells, gcx *port.Cells, state *port.Cells, dsizes *port.Cells, dlens *port.Cells, t []byte, rows *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, uni *port.Cells, mtape *port.Cells, rel int32, pages int32, mode int32, dir int32, prog int32, root int32, vw int32, vh int32, cimg *port.Cells, mkeys *port.Cells, sp *port.Cells, lag *port.Cells) int32 {
-	// Every page's margin boxes, laid out and painted into `mtape`; the
-	// ToUnicode pairs their glyphs need are appended to `uni`. `rel` is
-	// the root element (the main document's), `rows` and `t` its
-	// computed-text table, `root` the root font size. `mboxes` and
-	// `mkids` are scratch. The document's boxes, DOM, text, winning
-	// state and resolved lengths are for its running elements (D1111).
-	// Answers how many margin boxes it drew. `sp` is the run's
-	// `lo-sparse` index, or empty (D1618).
-	// BG1b (D1637): the pages are resolved in order, each from the state
-	// the page before left -- the running elements' and named strings'
-	// cursors (`rc`, `sc`, `rn-of-cursor`) -- and `lag` comes back with
-	// how many pages an assignment reaches back: an assignment on a page
-	// before one an earlier assignment (in document order) is on is known
-	// only once the flow has reached that later page (`mg-table-lag`).
-	port.CellsDrop(mtape, 0)
-	port.CellsDrop(lag, 0)
-	port.CellsPush(lag, 0)
-	if mgFrameHasAny(cpg, geo) == 0 {
-		return 0
-	}
-	if wm.WmVertical(mode) == 1 {
-		return 0
-	}
-	if rel < 0 {
-		return 0
-	}
+func MgWindowPages() int32 {
+	return 64
+}
+
+func mgPassWindow(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, geo *port.Cells, dboxes *port.Cells, dkids *port.Cells, dnodes *port.Cells, attrs *port.Cells, dpgen *port.Cells, dpimg *port.Cells, dimgs *port.Cells, gcx *port.Cells, dsizes *port.Cells, dlens *port.Cells, t []byte, rows *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, uni *port.Cells, mtape *port.Cells, rel int32, pages int32, mode int32, dir int32, prog int32, root int32, vw int32, vh int32, cimg *port.Cells, mkeys *port.Cells, pgc *port.Cells, run *port.Cells, rnames *port.Cells, str *port.Cells, snames *port.Cells, svals *port.Cells, rx *port.Cells, sx *port.Cells, rc *port.Cells, sc *port.Cells, ins *port.Cells, pictures *port.Cells, text *port.Cells, dlen int32, docbg *port.Cells, p0 int32, p1 int32) int32 {
+	docbgV := docbg.V
+	// BG1c (D1638): pages `p0` to `p1` of `mg-pass`: their margin boxes
+	// as one synthetic document whose arenas are this call's own, laid
+	// out and painted into `mtape` (`mg-boxes`). Answers how many it drew,
+	// or -1 when it painted no page (none generated), which leaves the
+	// window's tape offsets to the caller.
+	port.CellsDrop(text, dlen)
 	var inst *port.Cells = port.NewCells()
-	var pgc *port.Cells = port.NewCells()
 	var nodes *port.Cells = port.NewCells()
-	var text *port.Cells = port.NewCells()
 	var mrows *port.Cells = port.NewCells()
 	var mt *port.Bytes = port.NewBytes()
 	var icache *port.Cells = port.NewCells()
@@ -3709,51 +3703,19 @@ func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, 
 	var pcand *port.Cells = port.NewCells()
 	var v *port.Bytes = port.NewBytes()
 	var cps *port.Cells = port.NewCells()
-	var run *port.Cells = port.NewCells()
-	var rnames *port.Cells = port.NewCells()
-	var rx *port.Cells = port.NewCells()
-	var sx *port.Cells = port.NewCells()
 	var elems *port.Cells = port.NewCells()
 	var pairs *port.Cells = port.NewCells()
-	var str *port.Cells = port.NewCells()
-	var snames *port.Cells = port.NewCells()
-	var svals *port.Cells = port.NewCells()
 	var pgen *port.Cells = port.NewCells()
 	var pimg *port.Cells = port.NewCells()
 	var imgs *port.Cells = port.NewCells()
-	var pictures *port.Cells = port.NewCells()
-	var ins *port.Cells = port.NewCells()
 	var mbg *port.Cells = port.NewCells()
-	var rc *port.Cells = port.NewCells()
-	var sc *port.Cells = port.NewCells()
-	var p int32 = 0
-	port.CellsDrop(mkeys, 0)
-	generated.GnPictureList(dboxes, dnodes, t, rows, dimgs, dpgen, pictures)
-	MgPageCountersFrames(cpg, cdt, cdx, cdb, geo, pages, prog, pgc)
-	MgRunningTable(dboxes, dnodes, t, rows, state, pages, sp, run, rnames)
-	MgStringTable(dboxes, dkids, dnodes, attrs, dtext, gcx, t, rows, state, pages, sp, str, snames, svals)
-	MgNameGroups(run, MgRunStride(), rnames, 0, rx)
-	MgNameGroups(str, MgStrStride(), snames, 1, sx)
-	running.RnCursorBegin(rc, port.CellsAt(rx, 0))
-	running.RnCursorBegin(sc, port.CellsAt(sx, 0))
-	var rlag int32 = MgTableLag(run, MgRunStride())
-	var slag int32 = MgTableLag(str, MgStrStride())
-	if rlag > slag {
-		port.CellsSet(lag, 0, rlag)
-	} else {
-		port.CellsSet(lag, 0, slag)
-	}
-	// THE TEXT ARENA STARTS AS THE DOCUMENT'S, so a clone's characters
-	// and its attributes' keep their offsets.
-	var tx int32 = 0
-	for tx < port.CellsLen(dtext) {
-		port.CellsPush(text, port.CellsAt(dtext, tx))
-		tx += 1
-	}
+	var mboxes *port.Cells = port.NewCells()
+	var mkids *port.Cells = port.NewCells()
+	var p int32 = p0
 	// NODE NOUGHT IS THE ROOT'S CLONE, the margin boxes' parent.
 	dom.NewElement(nodes, 0, 0, -1, 0)
 	MgRootRows(mrows, mt, icache, t, rows, rel)
-	for p < pages {
+	for p < p1 {
 		var k int32 = MgContext(p, prog)
 		var which int32 = 0
 		mgFrameCands(cpg, geo, p, k, pcand)
@@ -3806,23 +3768,203 @@ func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, 
 		p += 1
 	}
 	if port.CellsLen(inst) == 0 {
-		return 0
+		return -1
 	}
 	mgCloneGenerated(dnodes, t, rows, dpgen, dpimg, dimgs, nodes, mrows, mt, icache, pairs, pgen, pimg, imgs)
 	mgCloneSparse(dnodes, t, rows, nodes, mrows, mt, pairs)
 	var mcimg *port.Cells = port.NewCells()
-	var docbg int32 = 0
+	var bgbase int32 = 0
 	// B23: the margin boxes' pictures follow the document's own
-	// background pictures, so their ids start at that count.
+	// background pictures, so their ids start at that count (counted
+	// once a pass, by the first window that needs it).
 	if port.CellsLen(mbg) > 0 {
 		if mgMarginCimg(cimg, mbg, rel, mcimg) > 0 {
-			var dbgx *port.Cells = port.NewCells()
-			var dbgl *port.Cells = port.NewCells()
-			var dbgn *port.Cells = port.NewCells()
-			var dpairs *port.Cells = port.NewCells()
-			paintfill.PfLayerTables(dnodes, t, rows, cimg, dbgx, dbgl, dbgn)
-			docbg = paintfill.PfBgPictures(dboxes, dbgx, dbgn, dpairs)
+			if docbgV[0] < 0 {
+				var dbgx *port.Cells = port.NewCells()
+				var dbgl *port.Cells = port.NewCells()
+				var dbgn *port.Cells = port.NewCells()
+				var dpairs *port.Cells = port.NewCells()
+				paintfill.PfLayerTables(dnodes, t, rows, cimg, dbgx, dbgl, dbgn)
+				docbgV[0] = paintfill.PfBgPictures(dboxes, dbgx, dbgn, dpairs)
+			}
+			bgbase = docbgV[0]
 		}
 	}
-	return mgBoxes(inst, nodes, text, attrs, pairs, dsizes, dlens, pgen, pimg, imgs, pictures, mrows, mt, mboxes, mkids, faces, fdesc, fspan, uni, mtape, geo, pages, mode, dir, prog, root, vw, vh, ins, mcimg, mbg, rel, docbg, mkeys)
+	return mgBoxes(inst, nodes, text, attrs, pairs, dsizes, dlens, pgen, pimg, imgs, pictures, mrows, mt, mboxes, mkids, faces, fdesc, fspan, uni, mtape, geo, pages, mode, dir, prog, root, vw, vh, ins, mcimg, mbg, rel, bgbase, mkeys, p0, p1)
+}
+
+func mgCellsSame(a *port.Cells, b *port.Cells) int32 {
+	aV := a.V
+	bV := b.V
+	if int32(len(aV)) != int32(len(bV)) {
+		return 0
+	}
+	var i int32 = 0
+	for i < int32(len(aV)) {
+		if aV[i] != bV[i] {
+			return 0
+		}
+		i += 1
+	}
+	return 1
+}
+
+func mgPassRun(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, geo *port.Cells, dboxes *port.Cells, dkids *port.Cells, dnodes *port.Cells, attrs *port.Cells, dpgen *port.Cells, dpimg *port.Cells, dimgs *port.Cells, gcx *port.Cells, dsizes *port.Cells, dlens *port.Cells, t []byte, rows *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, uni *port.Cells, mtape *port.Cells, rel int32, pages int32, mode int32, dir int32, prog int32, root int32, vw int32, vh int32, cimg *port.Cells, mkeys *port.Cells, pgc *port.Cells, run *port.Cells, rnames *port.Cells, str *port.Cells, snames *port.Cells, svals *port.Cells, rx *port.Cells, sx *port.Cells, rc *port.Cells, sc *port.Cells, ins *port.Cells, pictures *port.Cells, text *port.Cells, dlen int32, wpages int32) int32 {
+	// `mg-pass`'s pages, `wpages` at a time (BG1c, D1638): the margin
+	// boxes of a window as one synthetic document (`mg-pass-window`), its
+	// arenas that call's own. Answers how many margin boxes it drew.
+	var docbg *port.Cells = port.NewCells()
+	var ustart int32 = port.CellsLen(uni)
+	var wuni *port.Cells = port.NewCells()
+	var wspan *port.Cells = port.NewCells()
+	var p0 int32 = 0
+	var drawn int32 = 0
+	port.CellsPush(docbg, -1)
+	// BG1c (D1638): ONE SYNTHETIC DOCUMENT A WINDOW of `mg-window-pages`
+	// pages, not one for the whole document: built, laid out, painted
+	// into `mtape` and dropped, so what it holds is bounded by the
+	// window and its per-box walks by the window's boxes. Nothing a
+	// margin box holds reads another page's (each is laid out at its
+	// own page's margins), the paint order is node order, which is page
+	// order, and the pictures' keys and the ToUnicode pairs carry over
+	// in that order, so the tape is the whole document's.
+	for p0 < pages {
+		var p1 int32 = p0 + wpages
+		if p1 > pages {
+			p1 = pages
+		}
+		port.CellsPush(wspan, port.CellsLen(wuni))
+		var got int32 = mgPassWindow(cpg, cdt, cdx, cdb, geo, dboxes, dkids, dnodes, attrs, dpgen, dpimg, dimgs, gcx, dsizes, dlens, t, rows, faces, fdesc, fspan, wuni, mtape, rel, pages, mode, dir, prog, root, vw, vh, cimg, mkeys, pgc, run, rnames, str, snames, svals, rx, sx, rc, sc, ins, pictures, text, dlen, docbg, p0, p1)
+		if got >= 0 {
+			drawn += got
+		} else if port.CellsLen(mtape) > 0 {
+			var e int32 = p0
+			for e < p1 {
+				port.CellsSet(mtape, e+1, port.CellsLen(mtape))
+				e += 1
+			}
+		}
+		p0 = p1
+	}
+	if port.CellsLen(mtape) > 0 {
+		port.CellsSet(mtape, pages+1, port.CellsLen(mtape))
+	}
+	// THE TOUNICODE PAIRS AS ONE PASS OVER EVERY MARGIN BOX WRITES THEM:
+	// the text pass walks the boxes from the last number down (or in its
+	// post-order from the last), so the whole document's table is the
+	// windows' own tables from the LAST window back, each glyph's run at
+	// its first appearance there.
+	port.CellsPush(wspan, port.CellsLen(wuni))
+	var w int32 = port.CellsLen(wspan) - 2
+	for w >= 0 {
+		var w0 int32 = port.CellsAt(wspan, w) / 2
+		var w1 int32 = port.CellsAt(wspan, w+1) / 2
+		var ui int32 = w0
+		for ui < w1 {
+			var ukey int32 = port.CellsAt(wuni, ui*2)
+			var ue int32 = ui + 1
+			var useen int32 = 0
+			var uj int32 = ustart
+			for (ue < w1) && (port.CellsAt(wuni, ue*2) == ukey) {
+				ue += 1
+			}
+			for (uj < port.CellsLen(uni)) && (useen == 0) {
+				if port.CellsAt(uni, uj) == ukey {
+					useen = 1
+				}
+				uj += 2
+			}
+			if useen == 0 {
+				port.CellsAppend(uni, wuni, ui*2, (ue-ui)*2)
+			}
+			ui = ue
+		}
+		w -= 1
+	}
+	return drawn
+}
+
+func MgPass(cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, geo *port.Cells, mboxes *port.Cells, mkids *port.Cells, dboxes *port.Cells, dkids *port.Cells, dnodes *port.Cells, attrs *port.Cells, dtext *port.Cells, dpgen *port.Cells, dpimg *port.Cells, dimgs *port.Cells, gcx *port.Cells, state *port.Cells, dsizes *port.Cells, dlens *port.Cells, t []byte, rows *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, uni *port.Cells, mtape *port.Cells, rel int32, pages int32, mode int32, dir int32, prog int32, root int32, vw int32, vh int32, cimg *port.Cells, mkeys *port.Cells, sp *port.Cells, lag *port.Cells) int32 {
+	// Every page's margin boxes, laid out and painted into `mtape`; the
+	// ToUnicode pairs their glyphs need are appended to `uni`. `rel` is
+	// the root element (the main document's), `rows` and `t` its
+	// computed-text table, `root` the root font size. `mboxes` and
+	// `mkids` are scratch. The document's boxes, DOM, text, winning
+	// state and resolved lengths are for its running elements (D1111).
+	// Answers how many margin boxes it drew. `sp` is the run's
+	// `lo-sparse` index, or empty (D1618).
+	// BG1b (D1637): the pages are resolved in order, each from the state
+	// the page before left -- the running elements' and named strings'
+	// cursors (`rc`, `sc`, `rn-of-cursor`) -- and `lag` comes back with
+	// how many pages an assignment reaches back: an assignment on a page
+	// before one an earlier assignment (in document order) is on is known
+	// only once the flow has reached that later page (`mg-table-lag`).
+	port.CellsDrop(mtape, 0)
+	port.CellsDrop(lag, 0)
+	port.CellsPush(lag, 0)
+	if mgFrameHasAny(cpg, geo) == 0 {
+		return 0
+	}
+	if wm.WmVertical(mode) == 1 {
+		return 0
+	}
+	if rel < 0 {
+		return 0
+	}
+	var pgc *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var run *port.Cells = port.NewCells()
+	var rnames *port.Cells = port.NewCells()
+	var rx *port.Cells = port.NewCells()
+	var sx *port.Cells = port.NewCells()
+	var str *port.Cells = port.NewCells()
+	var snames *port.Cells = port.NewCells()
+	var svals *port.Cells = port.NewCells()
+	var pictures *port.Cells = port.NewCells()
+	var ins *port.Cells = port.NewCells()
+	var rc *port.Cells = port.NewCells()
+	var sc *port.Cells = port.NewCells()
+	var ustart int32 = port.CellsLen(uni)
+	port.CellsDrop(mkeys, 0)
+	generated.GnPictureList(dboxes, dnodes, t, rows, dimgs, dpgen, pictures)
+	MgPageCountersFrames(cpg, cdt, cdx, cdb, geo, pages, prog, pgc)
+	MgRunningTable(dboxes, dnodes, t, rows, state, pages, sp, run, rnames)
+	MgStringTable(dboxes, dkids, dnodes, attrs, dtext, gcx, t, rows, state, pages, sp, str, snames, svals)
+	MgNameGroups(run, MgRunStride(), rnames, 0, rx)
+	MgNameGroups(str, MgStrStride(), snames, 1, sx)
+	running.RnCursorBegin(rc, port.CellsAt(rx, 0))
+	running.RnCursorBegin(sc, port.CellsAt(sx, 0))
+	var rlag int32 = MgTableLag(run, MgRunStride())
+	var slag int32 = MgTableLag(str, MgStrStride())
+	if rlag > slag {
+		port.CellsSet(lag, 0, rlag)
+	} else {
+		port.CellsSet(lag, 0, slag)
+	}
+	// THE TEXT ARENA STARTS AS THE DOCUMENT'S, so a clone's characters
+	// and its attributes' keep their offsets; each window cuts it back
+	// to the document's length before it appends its own.
+	var tx int32 = 0
+	for tx < port.CellsLen(dtext) {
+		port.CellsPush(text, port.CellsAt(dtext, tx))
+		tx += 1
+	}
+	// BG1c (D1638): ONE SYNTHETIC DOCUMENT A WINDOW (`mg-pass-run`).
+	var drawn int32 = mgPassRun(cpg, cdt, cdx, cdb, geo, dboxes, dkids, dnodes, attrs, dpgen, dpimg, dimgs, gcx, dsizes, dlens, t, rows, faces, fdesc, fspan, uni, mtape, rel, pages, mode, dir, prog, root, vw, vh, cimg, mkeys, pgc, run, rnames, str, snames, svals, rx, sx, rc, sc, ins, pictures, text, port.CellsLen(dtext), MgWindowPages())
+	if running.RnBgOracle() == 1 {
+		var otape *port.Cells = port.NewCells()
+		var ouni *port.Cells = port.NewCells()
+		var okeys *port.Cells = port.NewCells()
+		var oins *port.Cells = port.NewCells()
+		var orc *port.Cells = port.NewCells()
+		var osc *port.Cells = port.NewCells()
+		port.CellsAppend(ouni, uni, 0, ustart)
+		running.RnCursorBegin(orc, port.CellsAt(rx, 0))
+		running.RnCursorBegin(osc, port.CellsAt(sx, 0))
+		mgPassRun(cpg, cdt, cdx, cdb, geo, dboxes, dkids, dnodes, attrs, dpgen, dpimg, dimgs, gcx, dsizes, dlens, t, rows, faces, fdesc, fspan, ouni, otape, rel, pages, mode, dir, prog, root, vw, vh, cimg, okeys, pgc, run, rnames, str, snames, svals, rx, sx, orc, osc, oins, pictures, text, port.CellsLen(dtext), pages+1)
+		if (mgCellsSame(otape, mtape) == 0) || ((mgCellsSame(ouni, uni) == 0) || (mgCellsSame(okeys, mkeys) == 0)) {
+			panic("BG1c oracle: the windowed margin boxes differ from the whole document's")
+		}
+	}
+	return drawn
 }

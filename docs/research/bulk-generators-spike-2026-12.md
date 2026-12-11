@@ -577,3 +577,70 @@ against a copy of `host/go` with a two-function shim), `chunk.py`,
     python3 bg0/chunk.py split100.html 25 id100 --ident id100whole.html
     ./nome-go-base id100whole.html whole.pdf; ./nome-go-base -chunks id100 out-id100
     python3 bg0/pagestreams.py whole.pdf -- out-id100/c*.pdf
+
+## 8. BG1c and BG1d measured (D1638, D1645)
+
+**What landed (D1638).** The margin boxes are laid out one synthetic
+document a 64-page window (`mg-pass-run`, `mg-pass-window`), its arenas
+the call's own, instead of one synthetic document for the whole output;
+the windows' ToUnicode tables are put together from the last window back
+(the text pass walks the boxes from the last number down, so that is the
+whole pass's first-appearance order), the margin pictures' keys carry over,
+and an oracle build lays the whole document out as well and panics on any
+difference. The structure tree's ParentTree buckets the marks by key once
+(`st-parent-nums`, O(keys + marks); it scanned every mark for every page
+and form). Byte-identical (remote four-host inventory; Rust and Go
+`cmp` on the stress inputs below).
+
+**What did not, and why: speculative emission per round.** Go live heap
+(GOGC=5, a 20 ms poller, forced GC between phases), split report 250 pages:
+
+| phase | live MB | MB/page |
+| --- | ---: | ---: |
+| projection peak | 625-640 | 2.5 |
+| held after the projection (document + projection) | 225.6 | 0.90 |
+| emission peak | 605-609 | 2.4 |
+| of it, the whole document's paint inputs (`ep-table-paint-inputs`) | 266 | 1.06 |
+
+The emission's transient is now nearly the projection's peak (the spike
+measured 1.7 MB a page of it before ST4/ST14), and its largest holder is
+the paint inputs, built for every box before the first page is painted
+(the tables' paint rows 175 MB, with a whole-model copy in `tp-page-begin`
+of 75 MB; the box rows 89 MB). Speculative emission would paint inside the
+rounds, adding that transient to the rounds' own peak, and the arenas only
+push, so the first pages' fragments -- at the start of `frags` -- cannot be
+given back while later pages are laid out (BG2's per-host marks are what
+make truncation possible). So: **BG1c's remaining parts lower the run's
+peak by 0% today.** Paint inputs built a window at a time would bring the
+emission peak to about 410 MB at 250 pages, under the projection's; the
+run's peak stays the projection's until the per-node tables and the rounds'
+per-box scratch shrink (BG2, ST).
+
+**Peak footprint, Rust CLI** (one thread, `/usr/bin/time -l`, interleaved,
+loaded machine): split 250 455-539 MB (main) / 507-530 (D1638), 500
+925-1,079 / 923-959, 1,000 1,808-1,815 / 1,876-1,935 -- about 1.9 MB a
+page at every length, linear, not flat: the remaining growth is the
+input-shaped tables (BG2). Instructions retired equal (81.0, 162.1, 324.6
+G either way). The margin windows save CPU where margin boxes are many:
+`bgpages.py --kind running` at 877 pages 26.6 -> 25.8 G instructions (-3%;
+Go projection 2.35-2.67 -> 2.28 s); book 24 and 40 small documents (no
+margin boxes) unchanged.
+
+**Time to first byte.** Go, split 250: the first byte reaches the writer at
+8.3 of 9.1 s CPU, 1.07-1.13 s after the projection ends (the paint inputs,
+0.58 s, then the first window painted and deflated); Rust CLI, the output
+file's first byte at 5.2-5.5 of 5.8-6.0 s wall (90%). Unchanged by D1638:
+what precedes the first byte is the whole projection and the whole
+document's paint inputs.
+
+**The gate (D1645).** `bb bg-stream` (kin/scripts/bg-stream): an oracle Go
+build (`rn-bg-oracle` 1: every BG1b page form and the margin windows checked
+against their whole-document forms) renders the stress inputs (five
+`bgpages.py` shapes at 24 and 150 pages, the split report at 100 pages,
+two documents with margin boxes on some windows only, the driver's report
+documents) to a writer and to bytes, which must be equal, a document past
+64 pages reaching the writer in more than one piece; the Go driver built
+the same way must print each input's file as the Go, Rust, Java and C#
+drivers do; and the split report at 64, 128 and 256 pages must keep its
+footprint a page within 1.25x and its CPU within 2.6x of linear (Rust
+driver), with MB a page and the CPU to the first byte printed.

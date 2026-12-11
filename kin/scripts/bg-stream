@@ -1,0 +1,193 @@
+#!/bin/sh
+# Is the streaming render the held render, byte for byte, on four hosts, and
+# does its memory stay linear in the output? (BG1d, D1645)
+#
+#     kin/scripts/bg-stream          everything
+#
+# A gate: it exits non-zero on any failure.
+#
+# THE HELD RENDER IS THE ORACLE BUILD'S OWN. The Go arm is built in a tree
+# whose `rn-bg-oracle` answers 1, so every render it makes also runs each
+# page-at-a-time form -- the passes after the projection loop (BG1b: line
+# windows, repeated table groups, fixed and absolute boxes, the running
+# elements' and named strings' cursors) and the margin boxes laid out a
+# window of pages at a time (BG1c) -- in its whole-document form, and panics
+# on any difference. Each input is rendered to a writer (the file handed
+# over as it is made) and to bytes; the two must be equal, and a document
+# past one emission window (64 pages) must reach the writer in more than one
+# piece.
+#
+# FOUR HOSTS: the Go driver built with the oracle on prints, for every input,
+# the file the Go, Rust, Java and C# drivers print (`--stage=render`, the
+# drivers' own configuration).
+#
+# THE INPUTS ARE THE STRESS INPUTS: `bench/stress/bgpages.py`'s five shapes
+# (absolute boxes painting back, fixed boxes with a static position, running
+# heads and strings, repeated table groups, all of them) at 24 and 150 pages,
+# `bench/stress/financial.py`'s split report at 100 pages (running heads,
+# named strings, page X of Y), and the driver's own report documents. The
+# four-host inventory (every tracked test input) is the remote inventory
+# run, `kin/scripts/remote-gates --inventory`, cited in the D row.
+#
+# MEMORY AND TIME, LINEAR IN THE OUTPUT: the split report at 64, 128 and 256
+# pages through the Rust driver, one process each; its peak resident set and
+# CPU a page are printed with the Go arm's live heap peak and the CPU to the
+# first byte the writer took. The gate fails when the largest's footprint a
+# page is more than 1.25x the middle one's or its CPU more than 2.6x (what a
+# term quadratic in the pages does); the footprint is not flat -- the
+# per-node and per-box tables grow with the input (BG2's work).
+
+nome_cap="$(cd "$(dirname "$0")" && pwd)/cap"
+set -e
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+
+command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
+command -v python3 > /dev/null || { echo "  SKIP python3 not on PATH"; exit 0; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-bg-stream.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+fails=0
+
+./kin/scripts/emit > /dev/null
+mkdir -p "$work/in" "$work/oracle" "$work/plain"
+
+# --- the inputs ----------------------------------------------------------
+for k in abs fixed running table mixed; do
+  for n in 24 150; do
+    python3 bench/stress/bgpages.py --kind $k --pages $n -o "$work/in/bg-$k-$n.html"
+  done
+done
+python3 bench/stress/financial.py --pages 100 --variant split --table-rows 60 -o "$work/in/split-100.html"
+# MARGIN BOXES ON SOME WINDOWS ONLY: on the first ten pages and from page 131
+# (`margins-early-late`), or from page 131 only (`margins-late`), so a window
+# of 64 pages may paint none before, between or after windows that do.
+python3 - "$work/in" <<'PY'
+import sys
+for name, early in (('margins-early-late', True), ('margins-late', False)):
+    css = ['@page { size: 200px 200px; margin: 30px; }',
+           '@page late { @top-center { content: "late " counter(page) " of " counter(pages); }'
+           ' @bottom-left { content: string(s, last); } }']
+    if early:
+        css.append('@page early { @top-center { content: "early " counter(page); }'
+                   ' @bottom-right { content: "e" string(s); } }')
+    body = []
+    for i in range(170):
+        page = 'late' if i >= 130 else ('early' if early and i < 10 else 'auto')
+        body.append('<div style="page: %s; break-after: page"><h2 style="string-set: s content()">S%d</h2>'
+                    'Section %d.</div>' % (page, i, i))
+    with open('%s/%s.html' % (sys.argv[1], name), 'w') as f:
+        f.write('<!doctype html><style>%s</style>%s' % (' '.join(css), ''.join(body)))
+PY
+for d in report table-report footnote-report page-groups; do
+  cp "test/driver/render/$d.html" "$work/in/driver-$d.html"
+done
+
+# --- the Go arm, oracle on and off ----------------------------------------
+tree() {                        # tree <dir> <oracle 0|1>
+  for m in $(ls gen/go); do
+    if [ -f "gen/go/$m/$m.go" ]; then mkdir -p "$1/$m"; cp "gen/go/$m/$m.go" "$1/$m/"; fi
+  done
+  for h in host/go/*/; do n=$(basename "$h"); mkdir -p "$1/$n"; cp -R "$h". "$1/$n/"; done
+  rm -f "$1"/*/*_test.go
+  printf 'module nome\n\ngo 1.21\n' > "$1/go.mod"
+  cp kin/scripts/bgstream.go "$1/main.go"
+  if [ "$2" = 1 ]; then
+    perl -0pi -e 's/func RnBgOracle\(\) int32 \{\n\treturn 0/func RnBgOracle() int32 {\n\treturn 1/' "$1/running/running.go"
+    grep -q 'return 1' "$1/running/running.go" || { echo "  FAIL the oracle switch is not where it was"; exit 1; }
+  fi
+}
+tree "$work/go-oracle" 1
+tree "$work/go-plain" 0
+(cd "$work/go-oracle" && "$nome_cap" 900 go build -o "$work/bg-oracle" .)
+(cd "$work/go-plain" && "$nome_cap" 900 go build -o "$work/bg-plain" .)
+
+if "$nome_cap" 1800 "$work/bg-oracle" "$work/oracle" "$work"/in/*.html > "$work/oracle.txt" 2>&1; then
+  n=$(grep -cv '^  ' "$work/oracle.txt" || true)
+  echo "  ok   oracle: $n inputs streamed equal to held, every page form equal to its whole form"
+else
+  echo "  FAIL oracle: a streamed render differs from the held one"
+  sed 's/^/    /' "$work/oracle.txt" | grep -v '^    [a-z0-9-]* [0-9]* [0-9a-f]\{16\} ' | head -20
+  fails=$((fails+1))
+fi
+grep -q '^  FAIL' "$work/oracle.txt" && fails=$((fails+1))
+
+# --- four hosts ----------------------------------------------------------
+drv=$("$nome_cap" 1800 kin/scripts/driver build | tail -1 | sed 's/.* in\(to\)* //')
+[ -x "$drv/driver-go" ] || { echo "  FAIL no driver build ($drv)"; exit 1; }
+# the Go driver again, oracle on: its file must be every host's (with the
+# drivers' own base and root, as `kin/scripts/driver` runs them)
+dbase="https://example.org/d/"
+tree "$work/drv-oracle" 1
+cp kin/scripts/driver.go "$work/drv-oracle/main.go"
+(cd "$work/drv-oracle" && "$nome_cap" 900 go build -o "$work/driver-oracle" .)
+for f in "$work"/in/*.html; do
+  name=$(basename "$f" .html)
+  if ! "$nome_cap" 900 "$work/driver-oracle" --base="$dbase" --root="$repo/test" --stage=render "$f" > "$work/want.txt" 2> "$work/err.txt"; then
+    echo "  FAIL $name: the oracle driver refused or panicked"
+    head -c 400 "$work/err.txt" | sed 's/^/    /'
+    fails=$((fails+1))
+    continue
+  fi
+  for a in go rust csharp java; do
+    bin="$drv/driver-$a"; [ "$a" = java ] && bin="$drv/render-java"
+    [ -x "$bin" ] || { echo "  SKIP $name: no $a driver"; continue; }
+    "$nome_cap" 900 "$bin" --base="$dbase" --root="$repo/test" --stage=render "$f" > "$work/got.txt" 2> "$work/err.txt" || true
+    if cmp -s "$work/want.txt" "$work/got.txt"; then :; else
+      echo "  FAIL $name: $a's PDF is not the oracle driver's"
+      head -c 400 "$work/err.txt" | sed 's/^/    /'
+      fails=$((fails+1))
+    fi
+  done
+done
+echo "  ok   four hosts: each host's file for every input checked against the oracle driver's (failures above)"
+
+# --- memory and time, linear in the output -------------------------------
+for n in 64 128 256; do
+  python3 bench/stress/financial.py --pages $n --variant split --table-rows 60 -o "$work/in/series-$n.html" 2> /dev/null
+done
+"$nome_cap" 1800 "$work/bg-plain" "$work/plain" "$work"/in/series-*.html > "$work/plain.txt" 2>&1 || {
+  echo "  FAIL series: the plain Go arm failed"; sed 's/^/    /' "$work/plain.txt" | head -5; fails=$((fails+1)); }
+python3 - "$drv/driver-rust" "$work" <<'PY' || fails=$((fails+1))
+import os, subprocess, sys
+drv, work = sys.argv[1:3]
+go = {}
+for line in open(os.path.join(work, 'plain.txt')):
+    f = line.split()
+    if len(f) == 8 and f[0].startswith('series-'):
+        go[int(f[0][7:])] = f
+rows = {}
+for n in (64, 128, 256):
+    doc = os.path.join(work, 'in', 'series-%d.html' % n)
+    with open(os.path.join(work, 'rust-%d.txt' % n), 'wb') as out:
+        p = subprocess.Popen([drv, '--stage=render', doc], stdout=out)
+        _, status, ru = os.wait4(p.pid, 0)
+    if status != 0:
+        print('  FAIL series-%d: the Rust driver exited %d' % (n, status)); sys.exit(1)
+    rss = ru.ru_maxrss / (1048576.0 if sys.platform == 'darwin' else 1024.0)
+    cpu = ru.ru_utime + ru.ru_stime
+    pages = int(go[n][4]) if n in go else n
+    rows[n] = (rss, cpu, pages)
+    g = go.get(n)
+    extra = ''
+    if g:
+        extra = '; Go live peak %.2f MB/page, first byte after %.2f of %.2f s CPU (%.0f%%)' % (
+            float(g[7]) / pages, float(g[5]), float(g[6]), 100 * float(g[5]) / max(float(g[6]), 1e-9))
+    print('  ok   series-%d: %d pages, Rust peak RSS %.0f MB (%.2f MB/page), CPU %.2f s (%.1f ms/page)%s' % (
+        n, pages, rss, rss / pages, cpu, 1000 * cpu / pages, extra))
+(r1, c1, p1), (r2, c2, p2) = rows[128], rows[256]
+bad = 0
+if (r2 / p2) > 1.25 * (r1 / p1):
+    print('  FAIL series: footprint a page grew %.2fx from %d to %d pages (more than 1.25x)' % ((r2 / p2) / (r1 / p1), p1, p2)); bad = 1
+if c2 > 2.6 * c1:
+    print('  FAIL series: CPU grew %.2fx from %d to %d pages (more than 2.6x)' % (c2 / c1, p1, p2)); bad = 1
+if not bad:
+    print('  ok   series: footprint a page %.2fx and CPU %.2fx from %d to %d pages' % ((r2 / p2) / (r1 / p1), c2 / c1, p1, p2))
+sys.exit(bad)
+PY
+
+if [ "$fails" -gt 0 ]; then
+  echo "  FAIL bg-stream: $fails"
+  exit 1
+fi
+echo "  ok   bg-stream"

@@ -1575,6 +1575,89 @@ func stRef(out *port.Cells, tree *port.Cells, el int32, base int32) int32 {
 	return 0
 }
 
+func stMarkKey(tree *port.Cells, m int32, pages int32) int32 {
+	treeV := tree.V
+	// A mark's ParentTree key: its page, or its form after the pages.
+	var fm int32 = treeV[m+3]
+	if fm >= 0 {
+		return pages + fm
+	}
+	return treeV[m+1]
+}
+
+func StParentNums(out *port.Cells, tree *port.Cells, pages int32, forms int32, base int32) int32 {
+	treeV := tree.V
+	// The ParentTree's number tree entries for the pages and forms: for
+	// each key, its marked-content ids' structure elements in id order,
+	// `null` for a gap.
+	// BG1c (D1638): THE MARKS BUCKETED BY THEIR KEY ONCE (a counting
+	// sort, each key's marks in tree order), so the ParentTree is
+	// O(keys + marks); it scanned every mark for every page and form.
+	var nk int32 = pages + forms
+	var kstart *port.Cells = port.NewCells()
+	var kfill *port.Cells = port.NewCells()
+	var korder *port.Cells = port.NewCells()
+	var key int32 = 0
+	var m0 int32 = treeV[4]
+	for key <= nk {
+		port.CellsPush(kstart, 0)
+		key += 1
+	}
+	for m0 < int32(len(treeV)) {
+		var s0 int32 = stMarkKey(tree, m0, pages)
+		if (treeV[m0+2] >= 0) && ((s0 >= 0) && (s0 < nk)) {
+			port.CellsSet(kstart, s0+1, port.CellsAt(kstart, s0+1)+1)
+		}
+		m0 += 5
+	}
+	key = 0
+	for key < nk {
+		port.CellsSet(kstart, key+1, port.CellsAt(kstart, key+1)+port.CellsAt(kstart, key))
+		port.CellsPush(kfill, port.CellsAt(kstart, key))
+		key += 1
+	}
+	for port.CellsLen(korder) < port.CellsAt(kstart, nk) {
+		port.CellsPush(korder, 0)
+	}
+	m0 = treeV[4]
+	for m0 < int32(len(treeV)) {
+		var s1 int32 = stMarkKey(tree, m0, pages)
+		if (treeV[m0+2] >= 0) && ((s1 >= 0) && (s1 < nk)) {
+			port.CellsSet(korder, port.CellsAt(kfill, s1), m0)
+			port.CellsSet(kfill, s1, port.CellsAt(kfill, s1)+1)
+		}
+		m0 += 5
+	}
+	key = 0
+	for key < nk {
+		pdfwrite.PwInt(out, key)
+		port.CellsPush(out, 32)
+		port.CellsPush(out, 91)
+		var j int32 = port.CellsAt(kstart, key)
+		var prev int32 = -1
+		for j < port.CellsAt(kstart, key+1) {
+			var m int32 = port.CellsAt(korder, j)
+			var id int32 = treeV[m+2]
+			for (prev + 1) < id {
+				port.CellsPush(out, 110)
+				port.CellsPush(out, 117)
+				port.CellsPush(out, 108)
+				port.CellsPush(out, 108)
+				port.CellsPush(out, 32)
+				prev += 1
+			}
+			var who int32 = treeV[m]
+			stRef(out, tree, who, base)
+			prev = id
+			j += 1
+		}
+		port.CellsPush(out, 93)
+		port.CellsPush(out, 32)
+		key += 1
+	}
+	return 0
+}
+
 func StWrite(out *port.Cells, xref *port.Cells, tree *port.Cells, pages int32, pagetree int32, ffirst int32, forms int32, afirst int32) int32 {
 	treeV := tree.V
 	if int32(len(treeV)) == 0 {
@@ -1606,40 +1689,7 @@ func StWrite(out *port.Cells, xref *port.Cells, tree *port.Cells, pages int32, p
 	port.CellsPush(out, 60)
 	port.CellsPush(out, 60)
 	StNumsOpen(out)
-	var key int32 = 0
-	for key < (pages + forms) {
-		pdfwrite.PwInt(out, key)
-		port.CellsPush(out, 32)
-		port.CellsPush(out, 91)
-		var m int32 = treeV[4]
-		var prev int32 = -1
-		for m < int32(len(treeV)) {
-			var pg int32 = treeV[m+1]
-			var fm int32 = treeV[m+3]
-			var id int32 = treeV[m+2]
-			var scope int32 = pg
-			if fm >= 0 {
-				scope = pages + fm
-			}
-			if (id >= 0) && (scope == key) {
-				for (prev + 1) < id {
-					port.CellsPush(out, 110)
-					port.CellsPush(out, 117)
-					port.CellsPush(out, 108)
-					port.CellsPush(out, 108)
-					port.CellsPush(out, 32)
-					prev += 1
-				}
-				var who int32 = treeV[m]
-				stRef(out, tree, who, base)
-				prev = id
-			}
-			m += 5
-		}
-		port.CellsPush(out, 93)
-		port.CellsPush(out, 32)
-		key += 1
-	}
+	StParentNums(out, tree, pages, forms, base)
 	var ar int32 = treeV[4]
 	for ar < int32(len(treeV)) {
 		if treeV[ar+2] < 0 {

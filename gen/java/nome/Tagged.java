@@ -1478,6 +1478,85 @@ final class Tagged {
         Port.cellsPush(out, 32);
         return 0;
     }
+    public static int stMarkKey(Port.Cells tree, int m, int pages) {
+        // A mark's ParentTree key: its page, or its form after the pages.
+        int fm = Port.cellsAt(tree, m + 3);
+        if (fm >= 0) {
+            return pages + fm;
+        }
+        return Port.cellsAt(tree, m + 1);
+    }
+    public static int stParentNums(Port.Cells out, Port.Cells tree, int pages, int forms, int base) {
+        // The ParentTree's number tree entries for the pages and forms: for
+        // each key, its marked-content ids' structure elements in id order,
+        // `null` for a gap.
+        // BG1c (D1638): THE MARKS BUCKETED BY THEIR KEY ONCE (a counting
+        // sort, each key's marks in tree order), so the ParentTree is
+        // O(keys + marks); it scanned every mark for every page and form.
+        int nk = pages + forms;
+        Port.Cells kstart = Port.newCells();
+        Port.Cells kfill = Port.newCells();
+        Port.Cells korder = Port.newCells();
+        int key = 0;
+        int m0 = Port.cellsAt(tree, 4);
+        while (key <= nk) {
+            Port.cellsPush(kstart, 0);
+            key += 1;
+        }
+        while (m0 < Port.cellsLen(tree)) {
+            int s0 = stMarkKey(tree, m0, pages);
+            if ((Port.cellsAt(tree, m0 + 2) >= 0) && ((s0 >= 0) && (s0 < nk))) {
+                Port.cellsSet(kstart, s0 + 1, Port.cellsAt(kstart, s0 + 1) + 1);
+            }
+            m0 += 5;
+        }
+        key = 0;
+        while (key < nk) {
+            Port.cellsSet(kstart, key + 1, Port.cellsAt(kstart, key + 1) + Port.cellsAt(kstart, key));
+            Port.cellsPush(kfill, Port.cellsAt(kstart, key));
+            key += 1;
+        }
+        while (Port.cellsLen(korder) < Port.cellsAt(kstart, nk)) {
+            Port.cellsPush(korder, 0);
+        }
+        m0 = Port.cellsAt(tree, 4);
+        while (m0 < Port.cellsLen(tree)) {
+            int s1 = stMarkKey(tree, m0, pages);
+            if ((Port.cellsAt(tree, m0 + 2) >= 0) && ((s1 >= 0) && (s1 < nk))) {
+                Port.cellsSet(korder, Port.cellsAt(kfill, s1), m0);
+                Port.cellsSet(kfill, s1, Port.cellsAt(kfill, s1) + 1);
+            }
+            m0 += 5;
+        }
+        key = 0;
+        while (key < nk) {
+            Pdfwrite.pwInt(out, key);
+            Port.cellsPush(out, 32);
+            Port.cellsPush(out, 91);
+            int j = Port.cellsAt(kstart, key);
+            int prev = -1;
+            while (j < Port.cellsAt(kstart, key + 1)) {
+                int m = Port.cellsAt(korder, j);
+                int id = Port.cellsAt(tree, m + 2);
+                while ((prev + 1) < id) {
+                    Port.cellsPush(out, 110);
+                    Port.cellsPush(out, 117);
+                    Port.cellsPush(out, 108);
+                    Port.cellsPush(out, 108);
+                    Port.cellsPush(out, 32);
+                    prev += 1;
+                }
+                int who = Port.cellsAt(tree, m);
+                stRef(out, tree, who, base);
+                prev = id;
+                j += 1;
+            }
+            Port.cellsPush(out, 93);
+            Port.cellsPush(out, 32);
+            key += 1;
+        }
+        return 0;
+    }
     public static int stWrite(Port.Cells out, Port.Cells xref, Port.Cells tree, int pages, int pagetree, int ffirst, int forms, int afirst) {
         if (Port.cellsLen(tree) == 0) {
             return -1;
@@ -1508,40 +1587,7 @@ final class Tagged {
         Port.cellsPush(out, 60);
         Port.cellsPush(out, 60);
         stNumsOpen(out);
-        int key = 0;
-        while (key < (pages + forms)) {
-            Pdfwrite.pwInt(out, key);
-            Port.cellsPush(out, 32);
-            Port.cellsPush(out, 91);
-            int m = Port.cellsAt(tree, 4);
-            int prev = -1;
-            while (m < Port.cellsLen(tree)) {
-                int pg = Port.cellsAt(tree, m + 1);
-                int fm = Port.cellsAt(tree, m + 3);
-                int id = Port.cellsAt(tree, m + 2);
-                int scope = pg;
-                if (fm >= 0) {
-                    scope = pages + fm;
-                }
-                if ((id >= 0) && (scope == key)) {
-                    while ((prev + 1) < id) {
-                        Port.cellsPush(out, 110);
-                        Port.cellsPush(out, 117);
-                        Port.cellsPush(out, 108);
-                        Port.cellsPush(out, 108);
-                        Port.cellsPush(out, 32);
-                        prev += 1;
-                    }
-                    int who = Port.cellsAt(tree, m);
-                    stRef(out, tree, who, base);
-                    prev = id;
-                }
-                m += 5;
-            }
-            Port.cellsPush(out, 93);
-            Port.cellsPush(out, 32);
-            key += 1;
-        }
+        stParentNums(out, tree, pages, forms, base);
         int ar = Port.cellsAt(tree, 4);
         while (ar < Port.cellsLen(tree)) {
             if (Port.cellsAt(tree, ar + 2) < 0) {

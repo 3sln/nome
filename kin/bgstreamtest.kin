@@ -1,0 +1,105 @@
+;; BG1c (D1638): what streaming emission reads is built from small, indexed
+;; records rather than whole-document scans.
+;;
+;; - the structure tree's ParentTree (`st-parent-nums`) buckets the marks by
+;;   their key (page, or form after the pages) once and writes each key's
+;;   marks in tree order; it equals the scan of every mark for every key it
+;;   replaced, written out here the slow way, on seeded trees with gaps in
+;;   the ids, marks on forms, annotation marks (id -1) and marks of no page.
+(ns nome.bgstreamtest
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.test :refer [deftest assert-eq assert-that new-cells]]
+            [nome.port :refer [cells-push cells-len cells-at cells-drop cells-set]]
+            [nome.tagged :refer [st-parent-nums st-stride]]
+            [nome.pdfwrite :refer [pw-int pw-ref]]
+            [kin.lang :refer [defn return let set while if do comment
+                              + - * < > <= >= == != and or rem]]))
+
+(defn ^I32 next-rand [^I32 x]
+  (return (rem (+ (* x 75) 74) 65537)))
+
+(defn ^I32 slow-nums [^:mut ^Cells out ^Cells tree ^I32 pages ^I32 forms ^I32 base]
+  (comment "Every mark scanned for every key, as `st-write` did before D1638.")
+  (let [^:mut ^I32 key 0]
+    (while (< key (+ pages forms))
+      (do (pw-int out key) (cells-push out 32) (cells-push out 91)
+          (let [^:mut ^I32 m (cells-at tree 4) ^:mut ^I32 prev -1]
+            (while (< m (cells-len tree))
+              (do (let [^I32 pg (cells-at tree (+ m 1))
+                        ^I32 fm (cells-at tree (+ m 3))
+                        ^I32 id (cells-at tree (+ m 2))
+                        ^:mut ^I32 scope pg]
+                    (if (>= fm 0) (set scope (+ pages fm)))
+                    (if (and (>= id 0) (== scope key))
+                      (do (while (< (+ prev 1) id)
+                            (do (cells-push out 110) (cells-push out 117)
+                                (cells-push out 108) (cells-push out 108)
+                                (cells-push out 32) (set prev (+ prev 1))))
+                          (pw-ref out (+ base (cells-at tree (+ (+ 5 (* (cells-at tree m) (st-stride))) 5))))
+                          (cells-push out 32)
+                          (set prev id))))
+                  (set m (+ m 5)))))
+          (cells-push out 93) (cells-push out 32) (set key (+ key 1)))))
+  (return 0))
+
+(defn ^I32 tree-of [^:mut ^Cells tree ^I32 seed ^I32 nn ^I32 pages ^I32 forms ^I32 marks]
+  (comment "A header, `nn` elements (each its own object index in field 5,")
+  (comment "reversed so a mark's reference shows which element it named), then")
+  (comment "`marks` marks [who page id form next] whose ids rise within a page")
+  (comment "with gaps; one in five on a form, one in nine an annotation (id")
+  (comment "-1), one in eleven on no page (-1).")
+  (cells-drop tree 0)
+  (cells-push tree nn) (cells-push tree 0) (cells-push tree nn) (cells-push tree 0)
+  (cells-push tree (+ 5 (* nn (st-stride))))
+  (let [^:mut ^I32 e 0 ^:mut ^I32 x seed ^:mut ^I32 m 0 ^Cells ids (new-cells)]
+    (while (< e nn)
+      (let [^:mut ^I32 f 0]
+        (while (< f (st-stride))
+          (do (if (== f 5) (cells-push tree (- (- nn 1) e)) (cells-push tree -1))
+              (set f (+ f 1))))
+        (set e (+ e 1))))
+    (set e 0)
+    (while (< e (+ pages forms)) (do (cells-push ids 0) (set e (+ e 1))))
+    (while (< m marks)
+      (let [^:mut ^I32 pg 0 ^:mut ^I32 fm -1 ^:mut ^I32 id 0 ^:mut ^I32 key 0]
+        (set x (next-rand x))
+        (set pg (rem x pages))
+        (set key pg)
+        (set x (next-rand x))
+        (if (and (> forms 0) (== (rem x 5) 0))
+          (do (set x (next-rand x)) (set fm (rem x forms)) (set key (+ pages fm))))
+        (set x (next-rand x))
+        (set id (+ (cells-at ids key) (rem x 3)))
+        (cells-set ids key (+ id 1))
+        (set x (next-rand x))
+        (if (== (rem x 9) 0) (set id -1))
+        (set x (next-rand x))
+        (if (== (rem x 11) 0) (do (set pg -1) (set fm -1)))
+        (set x (next-rand x))
+        (cells-push tree (rem x nn))
+        (cells-push tree pg) (cells-push tree id) (cells-push tree fm) (cells-push tree -1)
+        (set m (+ m 1)))))
+  (return (cells-len tree)))
+
+(deftest test-the-parent-tree-is-the-scan-of-every-mark-for-every-key
+  (let [^Cells tree (new-cells) ^Cells fast (new-cells) ^Cells slow (new-cells)
+        ^:mut ^I32 seed 1 ^:mut ^I32 wrong 0 ^:mut ^I32 cells 0 ^:mut ^I32 nulls 0]
+    (while (<= seed 24)
+      (let [^I32 pages (+ 1 (rem (* seed 5) 9))
+            ^I32 forms (rem seed 4)
+            ^I32 marks (* seed 6)]
+        (tree-of tree (* seed 31) (+ 3 (rem seed 7)) pages forms marks)
+        (cells-drop fast 0) (cells-drop slow 0)
+        (st-parent-nums fast tree pages forms 40)
+        (slow-nums slow tree pages forms 40)
+        (if (!= (cells-len fast) (cells-len slow)) (set wrong (+ wrong 1))
+          (let [^:mut ^I32 i 0]
+            (while (< i (cells-len fast))
+              (do (if (!= (cells-at fast i) (cells-at slow i)) (set wrong (+ wrong 1)))
+                  (if (== (cells-at slow i) 110) (set nulls (+ nulls 1)))
+                  (set i (+ i 1))))))
+        (set cells (+ cells (cells-len slow)))
+        (set seed (+ seed 1))))
+    (assert-eq wrong 0 "the bucketed ParentTree writes the scan's bytes")
+    (assert-that (> cells 3000) "over trees big enough to mean it")
+    (assert-that (> nulls 20) "with gaps in the ids written as null")))
