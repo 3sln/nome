@@ -284,7 +284,7 @@ final class Cq {
             return -1;
         }
         int nn = Port.cellsAt(cq, 3);
-        int a = Dom.nodeAt(nodes, el, Dom.nfParent());
+        int a = Dom.flatParent(nodes, el);
         while (a >= 0) {
             if (a < nn) {
                 int row = cqHead() + (a * cqStride());
@@ -303,7 +303,7 @@ final class Cq {
                     }
                 }
             }
-            a = Dom.nodeAt(nodes, a, Dom.nfParent());
+            a = Dom.flatParent(nodes, a);
         }
         return -1;
     }
@@ -561,7 +561,7 @@ final class Cq {
         // `el`'s style container: its parent, or the nearest ancestor whose
         // `container-name` lists the name. Its node, or -1.
         int s = cqStyleStart(cq);
-        int a = Dom.nodeAt(nodes, el, Dom.nfParent());
+        int a = Dom.flatParent(nodes, el);
         if (s < 0) {
             return -1;
         }
@@ -582,7 +582,7 @@ final class Cq {
                     k += 1;
                 }
             }
-            a = Dom.nodeAt(nodes, a, Dom.nfParent());
+            a = Dom.flatParent(nodes, a);
         }
         return -1;
     }

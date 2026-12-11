@@ -118,7 +118,7 @@ final class Flat {
         // and the nodes themselves, mixed -- so four languages have to
         // agree about the ORDER a slot's assignments come back in and not
         // only about how many there are.
-        int n = Port.cellsLen(nodes) / 13;
+        int n = Dom.nodeCount(nodes);
         int acc = 0;
         int i = 0;
         while (i < n) {

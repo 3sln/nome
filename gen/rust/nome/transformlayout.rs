@@ -17,7 +17,7 @@ pub(crate) fn tl_filter(boxes: &mut crate::port::Cells, nodes: &mut crate::port:
     if el < 0 {
         return 0;
     }
-    let parent: i32 = node_at(nodes, el, nf_parent());
+    let parent: i32 = flat_parent(nodes, el);
     if (parent >= 0) && (node_at(nodes, parent, nf_kind()) == nk_document()) {
         return 0;
     }
@@ -111,7 +111,7 @@ pub(crate) fn tl_split_cb(boxes: &mut crate::port::Cells, kids: &mut crate::port
     if el < 0 {
         return -1;
     }
-    let mut a: i32 = node_at(nodes, el, nf_parent());
+    let mut a: i32 = flat_parent(nodes, el);
     while a >= 0 {
         if node_at(nodes, a, nf_kind()) != nk_element() {
             return -1;
@@ -137,7 +137,7 @@ pub(crate) fn tl_split_cb(boxes: &mut crate::port::Cells, kids: &mut crate::port
                 return ab;
             }
         }
-        a = node_at(nodes, a, nf_parent());
+        a = flat_parent(nodes, a);
     }
     return -1;
 }

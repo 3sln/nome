@@ -393,7 +393,7 @@ pub fn ul_root_el(nodes: &mut crate::port::Cells) -> i32 {
     let n: i32 = node_count(nodes);
     while e < n {
         if node_at(nodes, e, nf_kind()) == nk_element() {
-            let p: i32 = node_at(nodes, e, nf_parent());
+            let p: i32 = flat_parent(nodes, e);
             if p < 0 {
                 return e;
             }
@@ -424,7 +424,7 @@ pub fn ul_cq_ctx(mut ctx: &mut crate::port::Cells, cqv: &mut crate::port::Cells,
         return 0;
     }
     let nn: i32 = crate::port::cells_at(cqv, b + 3);
-    let mut a: i32 = node_at(nodes, el, nf_parent());
+    let mut a: i32 = flat_parent(nodes, el);
     let mut got_i: i32 = 0;
     let mut got_b: i32 = 0;
     while (a >= 0) && ((got_i * got_b) == 0) {
@@ -441,7 +441,7 @@ pub fn ul_cq_ctx(mut ctx: &mut crate::port::Cells, cqv: &mut crate::port::Cells,
                 crate::port::cells_set(ctx, cx_cqb(), crate::port::cells_at(cqv, row + 2));
             }
         }
-        a = node_at(nodes, a, nf_parent());
+        a = flat_parent(nodes, a);
     }
     return got_i + got_b;
 }
@@ -521,7 +521,7 @@ pub(crate) fn ul_size_get(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut c
         crate::port::cells_set(sizes, el, inherited);
         return inherited;
     }
-    let parent: i32 = node_at(nodes, el, nf_parent());
+    let parent: i32 = flat_parent(nodes, el);
     let base: i32 = ul_size_get(t, rows, nodes, sizes, toks, prog, ops, stack, ctx, um, cqv, lens, lhs, root, vw, vh, parent);
     let i: i32 = ut_at(rows, el, us_font_size());
     let mut size: i32 = base;
@@ -615,7 +615,7 @@ pub(crate) fn ul_lh_eval(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut cr
         let wsize: i32 = ul_size_get(t, rows, nodes, sizes, toks, prog, ops, stack, ctx, um, cqv, lens, lhs, root, vw, vh, w);
         let from: i32 = ul_from(t, rows, i);
         let to: i32 = ul_to(t, rows, i);
-        let wparent: i32 = node_at(nodes, w, nf_parent());
+        let wparent: i32 = flat_parent(nodes, w);
         let mut plh: i32 = 0;
         let mut prlh: i32 = 0;
         if ul_has_lh_at(t, from, to) == 1 {
@@ -668,7 +668,7 @@ pub(crate) fn ul_lh_for(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut cra
     // `line-height` or `font-size`.
     if selfref == 1 {
         if w >= 0 {
-            let up: i32 = node_at(nodes, w, nf_parent());
+            let up: i32 = flat_parent(nodes, w);
             return ul_lh_get(t, rows, nodes, sizes, lens, lhs, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, up);
         }
     }
@@ -942,7 +942,7 @@ pub fn ul_mixed_text(t: &[u8], mx: i32, lw: i32, nodes: &mut crate::port::Cells,
         let mut w: i32 = lw;
         let mut u: i32 = 0;
         while (u < crate::port::cells_at(ws, q)) && (w >= 0) {
-            w = node_at(nodes, w, nf_parent());
+            w = flat_parent(nodes, w);
             u += 1;
         }
         if w < 0 {

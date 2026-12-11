@@ -319,7 +319,7 @@ func cqContainerOf(cq *port.Cells, nodes *port.Cells, el int32, named int32, nam
 		return -1
 	}
 	var nn int32 = cqV[3]
-	var a int32 = dom.NodeAt(nodes, el, dom.NfParent())
+	var a int32 = dom.FlatParent(nodes, el)
 	for a >= 0 {
 		if a < nn {
 			var row int32 = CqHead() + (a * CqStride())
@@ -338,7 +338,7 @@ func cqContainerOf(cq *port.Cells, nodes *port.Cells, el int32, named int32, nam
 				}
 			}
 		}
-		a = dom.NodeAt(nodes, a, dom.NfParent())
+		a = dom.FlatParent(nodes, a)
 	}
 	return -1
 }
@@ -612,7 +612,7 @@ func cqStyleContainer(cq *port.Cells, nodes *port.Cells, el int32, named int32, 
 	// `el`'s style container: its parent, or the nearest ancestor whose
 	// `container-name` lists the name. Its node, or -1.
 	var s int32 = CqStyleStart(cq)
-	var a int32 = dom.NodeAt(nodes, el, dom.NfParent())
+	var a int32 = dom.FlatParent(nodes, el)
 	if s < 0 {
 		return -1
 	}
@@ -633,7 +633,7 @@ func cqStyleContainer(cq *port.Cells, nodes *port.Cells, el int32, named int32, 
 				k += 1
 			}
 		}
-		a = dom.NodeAt(nodes, a, dom.NfParent())
+		a = dom.FlatParent(nodes, a)
 	}
 	return -1
 }

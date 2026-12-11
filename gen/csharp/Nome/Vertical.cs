@@ -159,7 +159,7 @@ internal static class Vertical {
         // lays every one down as `sideways-rl` does, turned the other way.
         int mode = Usedtext.UtWritingMode(t, rows, el);
         int root = el;
-        int up = Dom.NodeAt(nodes, el, Dom.NfParent());
+        int up = Dom.FlatParent(nodes, el);
         if (((mode != Wm.WmVerticalRl()) && (mode != Wm.WmSidewaysRl())) && ((mode != Wm.WmVerticalLr()) && (mode != Wm.WmSidewaysLr()))) {
             return 0;
         }
@@ -174,7 +174,7 @@ internal static class Vertical {
             int kind = Dom.NodeAt(nodes, up, Dom.NfKind());
             if (kind == Dom.NkElement()) {
                 root = up;
-                up = Dom.NodeAt(nodes, up, Dom.NfParent());
+                up = Dom.FlatParent(nodes, up);
             } else {
                 up = -1;
             }

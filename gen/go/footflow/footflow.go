@@ -31,7 +31,7 @@ import (
 )
 
 func FlInColumns(nodes *port.Cells, t []byte, rows *port.Cells, el int32) int32 {
-	var n int32 = dom.NodeAt(nodes, el, dom.NfParent())
+	var n int32 = dom.FlatParent(nodes, el)
 	for n >= 0 {
 		if dom.NodeAt(nodes, n, dom.NfKind()) == dom.NkElement() {
 			if usedtext.UtWord(t, rows, n, usedtext.UsColumnSpan(), kwtable.KwtColumnSpan()) == 1 {
@@ -49,7 +49,7 @@ func FlInColumns(nodes *port.Cells, t []byte, rows *port.Cells, el int32) int32 
 				}
 			}
 		}
-		n = dom.NodeAt(nodes, n, dom.NfParent())
+		n = dom.FlatParent(nodes, n)
 	}
 	return 0
 }
@@ -158,7 +158,7 @@ func flBindOwner(records *port.Cells, bound *port.Cells, heads *port.Cells, next
 			}
 			i = nextV[i]
 		}
-		at = dom.NodeAt(nodes, at, dom.NfParent())
+		at = dom.FlatParent(nodes, at)
 	}
 	return 0
 }

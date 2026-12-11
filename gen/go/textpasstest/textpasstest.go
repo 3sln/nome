@@ -50,6 +50,7 @@ func dnode(nodes *port.Cells, kind int32, start int32, span int32, parent int32,
 	port.CellsPush(nodes, 0)
 	port.CellsPush(nodes, -1)
 	port.CellsPush(nodes, -1)
+	port.CellsPush(nodes, -1)
 	return 0
 }
 

@@ -233,13 +233,13 @@ public static class Cssbreaktest {
     public static void TestNearestCommonAncestorIsNotAlwaysTheParagraph() {
         Port.Cells nodes = Port.NewCells();
         int i = 0;
-        while (i < 52) {
+        while (i < 56) {
             Port.CellsPush(nodes, -1);
             i += 1;
         }
-        Port.CellsSet(nodes, 16, 0);
-        Port.CellsSet(nodes, 29, 1);
-        Port.CellsSet(nodes, 42, 1);
+        Port.CellsSet(nodes, 17, 0);
+        Port.CellsSet(nodes, 31, 1);
+        Port.CellsSet(nodes, 45, 1);
         Port.AssertEq(Cssbreak.CbCommonEl(nodes, 2, 3, 0), 1, "siblings use their innermost shared inline");
         Port.AssertEq(Cssbreak.CbCommonEl(nodes, 2, 0, 0), 0, "the enclosing paragraph controls an outer boundary");
         Port.AssertEq(Cssbreak.CbCommonEl(nodes, 1, 2, 0), 1, "an ancestor can itself own the preceding character");

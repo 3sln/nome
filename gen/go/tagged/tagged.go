@@ -614,12 +614,36 @@ func stChild(tree *port.Cells, el int32, parent int32, role int32) int32 {
 	return el
 }
 
-func stDefinitionParent(nodes *port.Cells, el int32, parent int32, tree *port.Cells) int32 {
+func stIsSlot(nodes *port.Cells, n int32) int32 {
+	if n < 0 {
+		return 0
+	}
+	if dom.NodeAt(nodes, n, dom.NfKind()) != dom.NkElement() {
+		return 0
+	}
+	if dom.NodeAt(nodes, n, dom.NfTag()) == tags.TagSlot() {
+		return 1
+	}
+	return 0
+}
+
+func stPrev(nodes *port.Cells, fprev *port.Cells, n int32) int32 {
+	fprevV := fprev.V
+	// D1647: the sibling before `n` -- the FLAT tree's, a slot seen
+	// through (`fprev`, made by `st-build` where the document has a
+	// shadow root), else the DOM's.
+	if n < int32(len(fprevV)) {
+		return fprevV[n]
+	}
+	return dom.NodeAt(nodes, n, dom.NfPrev())
+}
+
+func stDefinitionParent(nodes *port.Cells, fprev *port.Cells, el int32, parent int32, tree *port.Cells) int32 {
 	if StAt(tree, parent, 1) != roles.RoL() {
 		return parent
 	}
 	var tag int32 = dom.NodeAt(nodes, el, dom.NfTag())
-	var prev int32 = dom.NodeAt(nodes, el, dom.NfPrev())
+	var prev int32 = stPrev(nodes, fprev, el)
 	if (tag != tags.TagDt()) && (tag != tags.TagDd()) {
 		return parent
 	}
@@ -638,7 +662,7 @@ func stDefinitionParent(nodes *port.Cells, el int32, parent int32, tree *port.Ce
 			}
 		}
 		if prev >= 0 {
-			prev = dom.NodeAt(nodes, prev, dom.NfPrev())
+			prev = stPrev(nodes, fprev, prev)
 		}
 	}
 	var item int32 = dom.NodeCount(nodes) + el
@@ -801,7 +825,7 @@ func stTableBody(tree *port.Cells, table int32) int32 {
 	return 1
 }
 
-func stEnsure(nodes *port.Cells, attrs *port.Cells, text *port.Cells, xroles *port.Cells, el int32, fallback int32, tree *port.Cells, fpar *port.Cells) int32 {
+func stEnsure(nodes *port.Cells, attrs *port.Cells, text *port.Cells, xroles *port.Cells, el int32, fallback int32, tree *port.Cells, fpar *port.Cells, fprev *port.Cells) int32 {
 	var doc int32 = port.CellsAt(tree, 0) - 1
 	if el < 0 {
 		return fallback
@@ -826,7 +850,7 @@ func stEnsure(nodes *port.Cells, attrs *port.Cells, text *port.Cells, xroles *po
 		up = -1
 	}
 	if up >= 0 {
-		parent = stEnsure(nodes, attrs, text, xroles, up, doc, tree, fpar)
+		parent = stEnsure(nodes, attrs, text, xroles, up, doc, tree, fpar, fprev)
 	}
 	if StAt(tree, parent, 14) >= 0 {
 		parent = StAt(tree, parent, 14)
@@ -923,7 +947,7 @@ func stEnsure(nodes *port.Cells, attrs *port.Cells, text *port.Cells, xroles *po
 		return parent
 	}
 	if kind == dom.NkElement() {
-		parent = stDefinitionParent(nodes, el, parent, tree)
+		parent = stDefinitionParent(nodes, fprev, el, parent, tree)
 	}
 	// D1416: a dt or dd outside a dl's item is no Lbl or LBody
 	// (PDF/UA-1 7.2: an LBody sits in an LI) but the Div it reads as.
@@ -1174,7 +1198,7 @@ func StContents(out *port.Cells, tree *port.Cells, el int32) int32 {
 	return 1
 }
 
-func stSvgLinks(nodes *port.Cells, attrs *port.Cells, text *port.Cells, xroles *port.Cells, tree *port.Cells, fpar *port.Cells) int32 {
+func stSvgLinks(nodes *port.Cells, attrs *port.Cells, text *port.Cells, xroles *port.Cells, tree *port.Cells, fpar *port.Cells, fprev *port.Cells) int32 {
 	var i int32 = 0
 	var made int32 = 0
 	for i < dom.NodeCount(nodes) {
@@ -1185,7 +1209,7 @@ func stSvgLinks(nodes *port.Cells, attrs *port.Cells, text *port.Cells, xroles *
 				if StAt(tree, root, 1) >= 0 {
 					if StAt(tree, i, 1) < 0 {
 						var up int32 = dom.NodeAt(nodes, i, dom.NfParent())
-						var owner int32 = stEnsure(nodes, attrs, text, xroles, up, root, tree, fpar)
+						var owner int32 = stEnsure(nodes, attrs, text, xroles, up, root, tree, fpar, fprev)
 						stChild(tree, i, owner, roles.RoLink())
 						made += 1
 					}
@@ -1197,6 +1221,41 @@ func stSvgLinks(nodes *port.Cells, attrs *port.Cells, text *port.Cells, xroles *
 	return made
 }
 
+func stFlatPrev(fprev *port.Cells, nodes *port.Cells, forder *port.Cells, fpar *port.Cells) int32 {
+	forderV := forder.V
+	fparV := fpar.V
+	// D1647: every node's sibling before it in the FLAT tree, a slot
+	// seen through -- its assigned nodes (or its fallback) are its
+	// parent's children there, as a `display: contents` slot's are in the
+	// box tree and the accessibility tree -- so a `dd` slotted after a
+	// shadow `dt` follows it, and a light `dt` and `dd` with a slot between
+	// them in the DOM are not apart. -1 for none. `forder` is pre-order, so
+	// a parent's children are met in order.
+	port.CellsDrop(fprev, 0)
+	var n int32 = dom.NodeCount(nodes)
+	var lastc *port.Cells = port.NewCells()
+	var k int32 = 0
+	for k < n {
+		port.CellsPush(fprev, -1)
+		port.CellsPush(lastc, -1)
+		k += 1
+	}
+	k = 0
+	for k < int32(len(forderV)) {
+		var c int32 = forderV[k]
+		var p int32 = fparV[c]
+		for (p >= 0) && (stIsSlot(nodes, p) == 1) {
+			p = fparV[p]
+		}
+		if (p >= 0) && (stIsSlot(nodes, c) == 0) {
+			port.CellsSet(fprev, c, port.CellsAt(lastc, p))
+			port.CellsSet(lastc, p, c)
+		}
+		k += 1
+	}
+	return n
+}
+
 func StBuild(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, tree *port.Cells) int32 {
 	port.CellsDrop(tree, 0)
 	if StEnabled() == 0 {
@@ -1205,6 +1264,7 @@ func StBuild(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port
 	var xroles *port.Cells = port.NewCells()
 	var forder *port.Cells = port.NewCells()
 	var fpar *port.Cells = port.NewCells()
+	var fprev *port.Cells = port.NewCells()
 	var nb int32 = boxtree.BxCount(boxes)
 	var nn int32 = ((dom.NodeCount(nodes) * 3) + (nb * 2)) + 1
 	var stack *port.Cells = port.NewCells()
@@ -1214,8 +1274,9 @@ func StBuild(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port
 	// are built from), so a document with shadow roots has it walked.
 	if flat.FlHasShadow(nodes) == 1 {
 		var slotof *port.Cells = port.NewCells()
-		slots.Assign(slotof, nodes, attrs, text)
+		slots.AssignSlots(slotof, nodes, attrs, text)
 		flat.FlWalk(forder, fpar, nodes, slotof, 0)
+		stFlatPrev(fprev, nodes, forder, fpar)
 	}
 	port.CellsPush(tree, nn)
 	port.CellsPush(tree, nb)
@@ -1249,7 +1310,7 @@ func StBuild(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port
 		}
 		if decorative == 0 {
 			if el >= 0 {
-				owner = stEnsure(nodes, attrs, text, xroles, el, owner, tree, fpar)
+				owner = stEnsure(nodes, attrs, text, xroles, el, owner, tree, fpar, fprev)
 			}
 		}
 		// D1416: an element of no type of its own laid out as a list
@@ -1345,7 +1406,7 @@ func StBuild(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port
 			kid -= 1
 		}
 	}
-	stSvgLinks(nodes, attrs, text, xroles, tree, fpar)
+	stSvgLinks(nodes, attrs, text, xroles, tree, fpar, fprev)
 	StLogicalOrder(nodes, tree, forder)
 	i = 0
 	for i < nn {

@@ -189,7 +189,7 @@ func VtActive(nodes *port.Cells, t []byte, rows *port.Cells, el int32, flow int3
 	// lays every one down as `sideways-rl` does, turned the other way.
 	var mode int32 = usedtext.UtWritingMode(t, rows, el)
 	var root int32 = el
-	var up int32 = dom.NodeAt(nodes, el, dom.NfParent())
+	var up int32 = dom.FlatParent(nodes, el)
 	if ((mode != wm.WmVerticalRl()) && (mode != wm.WmSidewaysRl())) && ((mode != wm.WmVerticalLr()) && (mode != wm.WmSidewaysLr())) {
 		return 0
 	}
@@ -204,7 +204,7 @@ func VtActive(nodes *port.Cells, t []byte, rows *port.Cells, el int32, flow int3
 		var kind int32 = dom.NodeAt(nodes, up, dom.NfKind())
 		if kind == dom.NkElement() {
 			root = up
-			up = dom.NodeAt(nodes, up, dom.NfParent())
+			up = dom.FlatParent(nodes, up)
 		} else {
 			up = -1
 		}

@@ -29,6 +29,7 @@ import (
 	"strings"
 
 	"nome/csstokens"
+	"nome/dom"
 	"nome/port"
 	"nome/stringset"
 	"nome/tree"
@@ -195,7 +196,7 @@ func main() {
 			port.NewCells(), port.NewCells(), port.NewCells(),
 			port.NewCells())
 		found := int32(-1)
-		for i := int32(0); i < port.CellsLen(n2)/13; i++ {
+		for i := int32(0); i < dom.NodeCount(n2); i++ {
 			if xref.XrIdOf(n2, a2, t2, i) >= 0 {
 				found = i
 			}

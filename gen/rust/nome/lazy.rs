@@ -433,7 +433,7 @@ pub fn lz_hosts(mut out: &mut crate::port::Cells, xr: &mut crate::port::Cells, n
     let seen: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let nn: i32 = node_count(nodes);
     let mut i: i32 = 0;
-    assign(slotof, nodes, attrs, text);
+    assign_slots(slotof, nodes, attrs, text);
     fl_walk(order, fpar, nodes, slotof, 0);
     crate::port::cells_fill(seen, nn, 0);
     while i < crate::port::cells_len(xr) {

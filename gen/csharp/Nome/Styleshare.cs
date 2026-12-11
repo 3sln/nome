@@ -240,7 +240,7 @@ internal static class Styleshare {
     internal static int SyClassifyOne(Port.Cells style, Port.Cells nodes, Port.Cells byel, Port.Cells nodesSy, Port.Cells classes, Port.Cells buckets, int e) {
         // Node `e`'s class, its parent already classified (or a root):
         // found, or made.
-        int p = Dom.NodeAt(nodes, e, Dom.NfParent());
+        int p = Dom.FlatParent(nodes, e);
         int pc = SyClassOf(nodesSy, p);
         int kind = Dom.NodeAt(nodes, e, Dom.NfKind());
         int from = SyRowsFrom(byel, e);
@@ -333,7 +333,7 @@ internal static class Styleshare {
                         x = -1;
                     } else {
                         Port.CellsPush(chain, x);
-                        x = Dom.NodeAt(nodes, x, Dom.NfParent());
+                        x = Dom.FlatParent(nodes, x);
                     }
                 }
                 int k = Port.CellsLen(chain) - 1;
@@ -367,7 +367,7 @@ internal static class Styleshare {
                 if (x == w) {
                     x = -1;
                 } else {
-                    x = Dom.NodeAt(nodes, x, Dom.NfParent());
+                    x = Dom.FlatParent(nodes, x);
                     d += 1;
                     if (d > Dom.NodeCount(nodes)) {
                         x = -1;
@@ -378,7 +378,7 @@ internal static class Styleshare {
             int k = 0;
             while (k < d) {
                 if (y >= 0) {
-                    y = Dom.NodeAt(nodes, y, Dom.NfParent());
+                    y = Dom.FlatParent(nodes, y);
                 }
                 k += 1;
             }
@@ -438,7 +438,7 @@ internal static class Styleshare {
             Port.CellsPush(rows, 0);
             while (q0 < n) {
                 Port.CellsPush(rows, -1);
-                Port.CellsPush(rows, Dom.NodeAt(nodes, q0, Dom.NfParent()));
+                Port.CellsPush(rows, Dom.FlatParent(nodes, q0));
                 q0 += 1;
             }
             return n;
@@ -464,7 +464,7 @@ internal static class Styleshare {
         while (e < n) {
             int at = Usedtext.UtIndexBase() + (2 * e);
             Port.CellsSet(rows, at, -1);
-            Port.CellsSet(rows, at + 1, Dom.NodeAt(nodes, e, Dom.NfParent()));
+            Port.CellsSet(rows, at + 1, Dom.FlatParent(nodes, e));
             e += 1;
         }
         Port.CellsSet(rows, 1, n);
@@ -493,7 +493,7 @@ internal static class Styleshare {
         int x = el;
         int k = 0;
         while ((k < steps) && (x >= 0)) {
-            int p = Dom.NodeAt(nodes, x, Dom.NfParent());
+            int p = Dom.FlatParent(nodes, x);
             if (Usedtext.UtNodeParent(rows, x) != p) {
                 return 0;
             }
@@ -536,7 +536,7 @@ internal static class Styleshare {
             int w = el;
             int k = 0;
             while (k < d) {
-                w = Dom.NodeAt(nodes, w, Dom.NfParent());
+                w = Dom.FlatParent(nodes, w);
                 k += 1;
             }
             int code = Usedtext.UtWriterCode(rows, el, w);
@@ -575,7 +575,7 @@ internal static class Styleshare {
             int w = el;
             int k = 0;
             while (k < d) {
-                w = Dom.NodeAt(nodes, w, Dom.NfParent());
+                w = Dom.FlatParent(nodes, w);
                 k += 1;
             }
             Port.CellsSet(rows, o, Port.CellsAt(rows, i));

@@ -244,13 +244,13 @@ func TestWhitespaceAtInlineBoundariesUsesTheCommonAncestor(t *testing.T) {
 func TestNearestCommonAncestorIsNotAlwaysTheParagraph(t *testing.T) {
 	var nodes *port.Cells = port.NewCells()
 	var i int32 = 0
-	for i < 52 {
+	for i < 56 {
 		port.CellsPush(nodes, -1)
 		i += 1
 	}
-	port.CellsSet(nodes, 16, 0)
-	port.CellsSet(nodes, 29, 1)
-	port.CellsSet(nodes, 42, 1)
+	port.CellsSet(nodes, 17, 0)
+	port.CellsSet(nodes, 31, 1)
+	port.CellsSet(nodes, 45, 1)
 	port.AssertEq(t, cssbreak.CbCommonEl(nodes, 2, 3, 0), 1, "siblings use their innermost shared inline")
 	port.AssertEq(t, cssbreak.CbCommonEl(nodes, 2, 0, 0), 0, "the enclosing paragraph controls an outer boundary")
 	port.AssertEq(t, cssbreak.CbCommonEl(nodes, 1, 2, 0), 1, "an ancestor can itself own the preceding character")

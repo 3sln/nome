@@ -6,7 +6,7 @@
             [nome.usedtext :refer [ut-sparse-count ut-white-space ut-word ut-cjk-region ut-region-jp ut-region-kr
                                    us-word-break us-overflow-wrap us-line-break]]
             [nome.kwtable :refer [kwt-word-break kwt-overflow-wrap kwt-line-break]]
-            [nome.dom :refer [node-at nf-parent]]
+            [nome.dom :refer [node-at flat-parent nf-parent]]
             [nome.para :refer [pa-owner-el]]
             [nome.wspace :refer [ws-normal ws-pre-wrap ws-break-spaces ws-wraps ws-spacing ws-other-separator]]
             [nome.linebreak :refer [lb-tailor lb-break-at-t lb-prepare lb-tailor-strict lb-anywhere]]
@@ -19,15 +19,15 @@
       (let [^:mut ^I32 right b]
         (while (>= right 0)
           (do (if (== left right) (return left))
-              (set right (node-at nodes right (nf-parent)))))
-        (set left (node-at nodes left (nf-parent))))))
+              (set right (flat-parent nodes right))))
+        (set left (flat-parent nodes left)))))
   (return fallback))
 
 (defn ^:pub ^I32 cb-chain-needed [^Blob t ^Cells rows ^Cells nodes ^I32 el ^I32 stop]
   (let [^:mut ^I32 at el]
     (while (and (>= at 0) (!= at stop))
       (do (if (!= (ut-white-space t rows at) 0) (return 1))
-          (set at (node-at nodes at (nf-parent))))))
+          (set at (flat-parent nodes at)))))
   (return 0))
 
 (defn ^:pub ^I32 cb-optional [^Cells rows]

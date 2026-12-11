@@ -288,9 +288,11 @@ final class Slots {
         }
         return count;
     }
-    public static int assign(Port.Cells slotof, Port.Cells nodes, Port.Cells attrs, Port.Cells text) {
-        // Assign every shadow host's children in the document. Answers how
-        // many slottables found a slot.
+    public static int assignSlots(Port.Cells slotof, Port.Cells nodes, Port.Cells attrs, Port.Cells text) {
+        // Assign every shadow host's children in the document into
+        // `slotof`, leaving the nodes as they are. Answers how many
+        // slottables found a slot. `assign` is this and the nodes' own
+        // record of it.
         // 
         // ONE PASS OVER THE ARENA rather than a walk from the root: a
         // shadow root is not reachable through `first-child`, by design
@@ -319,6 +321,35 @@ final class Slots {
             i += 1;
         }
         return count;
+    }
+    public static int assign(Port.Cells slotof, Port.Cells nodes, Port.Cells attrs, Port.Cells text) {
+        // Assign every shadow host's children in the document, and record
+        // the flat tree's parent where it is not the DOM's in each node's
+        // `nf-flat-parent` (D1646), the cell `dom/flat-parent` reads and
+        // every reader of an inherited value climbs: an assigned node's
+        // slot, and a shadow root's own child's host. Every node's cell is
+        // written, -1 where the two parents agree, so a second assignment
+        // after the tree changed leaves nothing stale behind. Answers how
+        // many slottables found a slot.
+        int base = Port.cellsLen(slotof);
+        int got = assignSlots(slotof, nodes, attrs, text);
+        int n = Dom.nodeCount(nodes);
+        int i = 0;
+        while (i < n) {
+            int s = Port.cellsAt(slotof, base + i);
+            int p = Dom.nodeAt(nodes, i, Dom.nfParent());
+            int up = s;
+            if (s < 0) {
+                if (p >= 0) {
+                    if (Dom.nodeAt(nodes, p, Dom.nfKind()) == Dom.nkShadow()) {
+                        up = Dom.nodeAt(nodes, p, Dom.nfParent());
+                    }
+                }
+            }
+            Dom.nodePut(nodes, i, Dom.nfFlatParent(), up);
+            i += 1;
+        }
+        return got;
     }
     public static int slotOf(Port.Cells slotof, int n) {
         // The slot `n` was assigned to, or -1.
@@ -365,7 +396,7 @@ final class Slots {
         // mixed with which slot each one went to, so that four languages
         // have to agree about the ORDER a shadow tree is walked in and
         // not merely about the count.
-        int got = assign(slotof, nodes, attrs, text);
+        int got = assignSlots(slotof, nodes, attrs, text);
         int n = Port.cellsLen(slotof);
         int acc = got;
         int i = 0;

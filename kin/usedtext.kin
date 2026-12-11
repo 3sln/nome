@@ -107,7 +107,7 @@
                                   kwt-legacy-box kwt-box-orient kwt-continue kwt-block-ellipsis
                                   kwt-visual-box kwt-overflow]]
             [nome.tags :refer [tag-html tag-body]]
-            [nome.dom :refer [node-at nf-parent nf-tag nf-kind nk-element nf-attrs nf-start utf8-cp
+            [nome.dom :refer [node-at nf-parent flat-parent nf-tag nf-kind nk-element nf-attrs nf-start utf8-cp
                               attr-at af-next af-name af-name-span af-value
                               af-value-span af-ns an-xml an-none]]
             [nome.para :refer [pa-align-pack pa-ws-mode pa-ub-normal pa-ub-embed
@@ -1365,7 +1365,7 @@
   (while (== word 6)
    (do (let [^I32 writer (ut-writer rows at slot)]
         (if (< writer 0) (return 0))
-        (set at (node-at nodes writer (nf-parent))))
+        (set at (flat-parent nodes writer)))
        (if (< at 0) (return 0))
        (if (!= (node-at nodes at (nf-kind)) (nk-element)) (return 0))
        (set word (ut-word t rows at slot (kwt-text-align)))
@@ -1893,7 +1893,7 @@
     (return 0))
   (if (== (ut-out-of-flow t rows nodes el) 1)
     (return 0))
-  (let [^I32 p (node-at nodes el (nf-parent))]
+  (let [^I32 p (flat-parent nodes el)]
     (if (>= p 0)
       (if (== (node-at nodes p (nf-kind)) (nk-element))
         (if (>= (ut-word t rows p (us-display) (kwt-flex-or-grid)) 0)
@@ -1999,7 +1999,7 @@
       (return (ut-flex-align-word own)))
     (if (== (ut-ends-in-baseline t rows el (us-align-self)) 1)
       (return (ca-baseline)))
-    (let [^I32 p (node-at nodes el (nf-parent))]
+    (let [^I32 p (flat-parent nodes el)]
       (if (>= p 0)
         (if (== (node-at nodes p (nf-kind)) (nk-element))
           (return (ut-items-align t rows p))))

@@ -138,7 +138,7 @@ pub fn lo_flex_cells(t: &[u8], rows: &mut crate::port::Cells, lens: &mut crate::
     // B24: A LEGACY BOX'S ITEMS NEITHER GROW NOR SHRINK -- their
     // `-webkit-box-flex` is nought, which nome does not read -- and
     // its own `flex-direction` and `flex-wrap` are not its orient's.
-    if ut_legacy_flexbox(t, rows, node_at(nodes, el, nf_parent())) == 1 {
+    if ut_legacy_flexbox(t, rows, flat_parent(nodes, el)) == 1 {
         bm_set_flex_item(model, row, 0, 0, basis, ut_flex_align(t, rows, nodes, el));
     } else {
         bm_set_flex_item(model, row, lo_number(t, rows, el, us_flex_grow(), 0), lo_number(t, rows, el, us_flex_shrink(), 1000), basis, ut_flex_align(t, rows, nodes, el));
@@ -924,14 +924,14 @@ pub(crate) fn lo_side(w: i32, used: i32) -> i32 {
 pub(crate) fn lo_item_parent(nodes: &mut crate::port::Cells, present: &mut crate::port::Cells, el: i32) -> i32 {
     // Nearest ancestor with a generated box; display:contents must not
     // hide an item's flex/grid container. The public host API is unchanged.
-    let mut p: i32 = node_at(nodes, el, nf_parent());
+    let mut p: i32 = flat_parent(nodes, el);
     while p >= 0 {
         if node_at(nodes, p, nf_kind()) == nk_element() {
             if crate::port::cells_at(present, p) == 1 {
                 return p;
             }
         }
-        p = node_at(nodes, p, nf_parent());
+        p = flat_parent(nodes, p);
     }
     return -1;
 }
@@ -1218,7 +1218,7 @@ pub(crate) fn lo_facts_row(boxes: &mut crate::port::Cells, nodes: &mut crate::po
     let ce: i32 = lo_grid_line(t, rows, toks, names, text, el, us_grid_column_end(), 1);
     let rs: i32 = lo_grid_line(t, rows, toks, names, text, el, us_grid_row_start(), 0);
     let re: i32 = lo_grid_line(t, rows, toks, names, text, el, us_grid_row_end(), 1);
-    let parent: i32 = node_at(nodes, el, nf_parent());
+    let parent: i32 = flat_parent(nodes, el);
     let mut pel: i32 = -1;
     let mut js: i32 = ut_word(t, rows, el, us_justify_self(), kwt_justify());
     bm_set_grid_lines(model, row, cs, ce, rs, re);
@@ -2321,7 +2321,7 @@ pub(crate) fn lo_display_one(nodes: &mut crate::port::Cells, attrs: &mut crate::
     // base's line and pushed what followed below it. A float or an
     // absolutely positioned child is not in flow and stays as it is.
     if crate::port::cells_at(disp, base) == ot_block() {
-        let pa: i32 = node_at(nodes, el, nf_parent());
+        let pa: i32 = flat_parent(nodes, el);
         if (pa >= 0) && (((pa * dp_size()) + dp_size()) < (crate::port::cells_len(disp) + 1)) {
             let pin: i32 = crate::port::cells_at(disp, (pa * dp_size()) + dp_inner());
             if ((node_at(nodes, pa, nf_kind()) == nk_element()) && (crate::port::cells_at(disp, pa * dp_size()) != ot_none())) && ((pin == it_ruby()) || (it_ruby_internal(pin) == 1)) {

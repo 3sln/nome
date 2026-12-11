@@ -170,7 +170,7 @@ pub fn vt_active(nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::por
     // lays every one down as `sideways-rl` does, turned the other way.
     let mode: i32 = ut_writing_mode(t, rows, el);
     let mut root: i32 = el;
-    let mut up: i32 = node_at(nodes, el, nf_parent());
+    let mut up: i32 = flat_parent(nodes, el);
     if ((mode != wm_vertical_rl()) && (mode != wm_sideways_rl())) && ((mode != wm_vertical_lr()) && (mode != wm_sideways_lr())) {
         return 0;
     }
@@ -185,7 +185,7 @@ pub fn vt_active(nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::por
         let kind: i32 = node_at(nodes, up, nf_kind());
         if kind == nk_element() {
             root = up;
-            up = node_at(nodes, up, nf_parent());
+            up = flat_parent(nodes, up);
         } else {
             up = -1;
         }

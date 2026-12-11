@@ -103,7 +103,7 @@ final class Layoutfill {
         // B24: A LEGACY BOX'S ITEMS NEITHER GROW NOR SHRINK -- their
         // `-webkit-box-flex` is nought, which nome does not read -- and
         // its own `flex-direction` and `flex-wrap` are not its orient's.
-        if (Usedtext.utLegacyFlexbox(t, rows, Dom.nodeAt(nodes, el, Dom.nfParent())) == 1) {
+        if (Usedtext.utLegacyFlexbox(t, rows, Dom.flatParent(nodes, el)) == 1) {
             Blocklayout.bmSetFlexItem(model, row, 0, 0, basis, Usedtext.utFlexAlign(t, rows, nodes, el));
         } else {
             Blocklayout.bmSetFlexItem(model, row, loNumber(t, rows, el, Usedtext.usFlexGrow(), 0), loNumber(t, rows, el, Usedtext.usFlexShrink(), 1000), basis, Usedtext.utFlexAlign(t, rows, nodes, el));
@@ -889,14 +889,14 @@ final class Layoutfill {
     public static int loItemParent(Port.Cells nodes, Port.Cells present, int el) {
         // Nearest ancestor with a generated box; display:contents must not
         // hide an item's flex/grid container. The public host API is unchanged.
-        int p = Dom.nodeAt(nodes, el, Dom.nfParent());
+        int p = Dom.flatParent(nodes, el);
         while (p >= 0) {
             if (Dom.nodeAt(nodes, p, Dom.nfKind()) == Dom.nkElement()) {
                 if (Port.cellsAt(present, p) == 1) {
                     return p;
                 }
             }
-            p = Dom.nodeAt(nodes, p, Dom.nfParent());
+            p = Dom.flatParent(nodes, p);
         }
         return -1;
     }
@@ -1183,7 +1183,7 @@ final class Layoutfill {
         int ce = loGridLine(t, rows, toks, names, text, el, Usedtext.usGridColumnEnd(), 1);
         int rs = loGridLine(t, rows, toks, names, text, el, Usedtext.usGridRowStart(), 0);
         int re = loGridLine(t, rows, toks, names, text, el, Usedtext.usGridRowEnd(), 1);
-        int parent = Dom.nodeAt(nodes, el, Dom.nfParent());
+        int parent = Dom.flatParent(nodes, el);
         int pel = -1;
         int js = Usedtext.utWord(t, rows, el, Usedtext.usJustifySelf(), Kwtable.kwtJustify());
         Blocklayout.bmSetGridLines(model, row, cs, ce, rs, re);
@@ -2286,7 +2286,7 @@ final class Layoutfill {
         // base's line and pushed what followed below it. A float or an
         // absolutely positioned child is not in flow and stays as it is.
         if (Port.cellsAt(disp, base) == Display.otBlock()) {
-            int pa = Dom.nodeAt(nodes, el, Dom.nfParent());
+            int pa = Dom.flatParent(nodes, el);
             if ((pa >= 0) && (((pa * Display.dpSize()) + Display.dpSize()) < (Port.cellsLen(disp) + 1))) {
                 int pin = Port.cellsAt(disp, (pa * Display.dpSize()) + Display.dpInner());
                 if (((Dom.nodeAt(nodes, pa, Dom.nfKind()) == Dom.nkElement()) && (Port.cellsAt(disp, pa * Display.dpSize()) != Display.otNone())) && ((pin == Display.itRuby()) || (Display.itRubyInternal(pin) == 1))) {

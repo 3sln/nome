@@ -252,7 +252,7 @@ internal static class Substitute {
         // inherits -- the custom test first, a custom key being negative --
         // else a registered initial value, else the initial value (0).
         if ((Custom.CpIsCustom(row) == 1) || (Propname.Inherits(row) == 1)) {
-            int p = Dom.NodeAt(nodes, el, Dom.NfParent());
+            int p = Dom.FlatParent(nodes, el);
             if (p >= 0) {
                 return SuValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, p, row, depth + 1, @out, info);
             }
@@ -400,7 +400,7 @@ internal static class Substitute {
         return 0;
     }
     internal static int SuIsRoot(Port.Cells nodes, int el) {
-        int p = Dom.NodeAt(nodes, el, Dom.NfParent());
+        int p = Dom.FlatParent(nodes, el);
         if (p < 0) {
             return 1;
         }
@@ -526,7 +526,7 @@ internal static class Substitute {
             return 0;
         }
         if (SuThRule(style, nodes, r, row) == 1) {
-            int up = Dom.NodeAt(nodes, Computed.SvAt(style, r, Computed.VfEl()), Dom.NfParent());
+            int up = Dom.FlatParent(nodes, Computed.SvAt(style, r, Computed.VfEl()));
             if (up >= 0) {
                 if (SuValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, up, row, depth + 1, @out, info) == 1) {
                     if (Kwtable.KwIndex(Port.BytesBlob(@out), 0, Port.BytesLen(@out), Kwtable.KwtTextAlign()) != 0) {
@@ -609,7 +609,7 @@ internal static class Substitute {
                     ok = 0;
                 }
                 if (wide == Values.WkInherit()) {
-                    int parent = Dom.NodeAt(nodes, at, Dom.NfParent());
+                    int parent = Dom.FlatParent(nodes, at);
                     if (parent >= 0) {
                         return SuValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, parent, row, depth + 1, @out, info);
                     }
@@ -1019,7 +1019,7 @@ internal static class Substitute {
                 SuAppend(v, @out);
                 return writer;
             }
-            int up = Dom.NodeAt(nodes, at, Dom.NfParent());
+            int up = Dom.FlatParent(nodes, at);
             if ((Propname.Inherits(row) == 1) && (up >= 0)) {
                 at = up;
                 writer = up;
@@ -1071,7 +1071,7 @@ internal static class Substitute {
                 int up = 0;
                 int a = @base;
                 while ((a >= 0) && (a != Port.CellsAt(info, q))) {
-                    a = Dom.NodeAt(nodes, a, Dom.NfParent());
+                    a = Dom.FlatParent(nodes, a);
                     up += 1;
                 }
                 if (a < 0) {
@@ -1186,7 +1186,7 @@ internal static class Substitute {
             int q = 0;
             Port.Bytes body = Port.NewBytes();
             while ((a >= 0) && (a != Port.CellsAt(info, 0))) {
-                a = Dom.NodeAt(nodes, a, Dom.NfParent());
+                a = Dom.FlatParent(nodes, a);
                 up += 1;
             }
             if (a < 0) {

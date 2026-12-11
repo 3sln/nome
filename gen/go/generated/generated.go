@@ -1420,7 +1420,7 @@ func gnFlat(ftree *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.
 	var order *port.Cells = port.NewCells()
 	var fpar *port.Cells = port.NewCells()
 	var i int32 = 0
-	slots.Assign(slotof, nodes, attrs, text)
+	slots.AssignSlots(slotof, nodes, attrs, text)
 	flat.FlWalk(order, fpar, nodes, slotof, 0)
 	port.CellsPush(ftree, port.CellsLen(order))
 	for i < port.CellsLen(order) {

@@ -460,7 +460,7 @@ final class Computed {
                 if (inh == 0) {
                     return cvInitial();
                 }
-                at = Dom.nodeAt(nodes, at, Dom.nfParent());
+                at = Dom.flatParent(nodes, at);
                 ceiling = -1;
                 lrank = -1;
             } else {
@@ -484,7 +484,7 @@ final class Computed {
                             if (inh == 0) {
                                 return cvInitial();
                             }
-                            at = Dom.nodeAt(nodes, at, Dom.nfParent());
+                            at = Dom.flatParent(nodes, at);
                             ceiling = -1;
                             lrank = -1;
                         }
@@ -499,7 +499,7 @@ final class Computed {
                         if (inh == 0) {
                             return cvInitial();
                         }
-                        at = Dom.nodeAt(nodes, at, Dom.nfParent());
+                        at = Dom.flatParent(nodes, at);
                         ceiling = -1;
                         lrank = -1;
                     }
@@ -509,7 +509,7 @@ final class Computed {
                             return cvInitial();
                         }
                     }
-                    at = Dom.nodeAt(nodes, at, Dom.nfParent());
+                    at = Dom.flatParent(nodes, at);
                     ceiling = -1;
                     lrank = -1;
                 }

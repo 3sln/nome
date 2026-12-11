@@ -108,8 +108,11 @@ pub fn nf_tag() -> i32 {
 pub fn nf_shadow() -> i32 {
     return 12;
 }
-pub fn node_stride() -> i32 {
+pub fn nf_flat_parent() -> i32 {
     return 13;
+}
+pub fn node_stride() -> i32 {
+    return 14;
 }
 pub fn nf_public() -> i32 {
     return 4;
@@ -189,6 +192,19 @@ pub fn node_count(nodes: &mut crate::port::Cells) -> i32 {
 pub fn node_at(nodes: &mut crate::port::Cells, i: i32, f: i32) -> i32 {
     return crate::port::cells_at(nodes, (i * node_stride()) + f);
 }
+pub fn flat_parent(nodes: &mut crate::port::Cells, n: i32) -> i32 {
+    // The parent `n` INHERITS from and its box is laid out in
+    // (D1646): the flat tree's (CSS Scoping 1 2.2) -- the slot it was
+    // assigned to, the host for a shadow root's own child, and its DOM
+    // parent otherwise. A node no slot took keeps its DOM parent, the
+    // host, and is never laid out. A document with no shadow root has
+    // no such node, so this IS `nf-parent` there.
+    let s: i32 = node_at(nodes, n, nf_flat_parent());
+    if s >= 0 {
+        return s;
+    }
+    return node_at(nodes, n, nf_parent());
+}
 pub fn first_child(nodes: &mut crate::port::Cells, n: i32) -> i32 {
     // The first child -- and -1 for every kind whose fields 4 and 5 are
     // THE UNION: a doctype's public identifier, a processing
@@ -234,6 +250,7 @@ pub fn new_node(mut nodes: &mut crate::port::Cells, kind: i32, start: i32, span:
     crate::port::cells_push(nodes, -1);
     crate::port::cells_push(nodes, -1);
     crate::port::cells_push(nodes, ns_html());
+    crate::port::cells_push(nodes, -1);
     crate::port::cells_push(nodes, -1);
     crate::port::cells_push(nodes, -1);
     let idx: i32 = at / node_stride();

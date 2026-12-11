@@ -389,7 +389,7 @@ final class Textfaces {
                 return Port.cellsAt(memo, slot);
             }
         }
-        int up = Dom.nodeAt(nodes, el, Dom.nfParent());
+        int up = Dom.flatParent(nodes, el);
         int inherited = tfWeightOf(t, rows, nodes, memo, up);
         Port.Cells toks = Port.newCells();
         int i = Usedtext.utAt(rows, el, Usedtext.usFontWeight());
@@ -430,7 +430,7 @@ final class Textfaces {
         // The face an element's family, weight, style and stretch
         // match (D898) -- before any derived face stands in for it.
         Port.Cells toks = Port.newCells();
-        int up = Dom.nodeAt(nodes, el, Dom.nfParent());
+        int up = Dom.flatParent(nodes, el);
         int inherited = tfWeightOf(t, rows, nodes, memo, up);
         int base = tfMemoBase(memo);
         int h = inherited;
@@ -964,7 +964,7 @@ final class Textfaces {
             j += 1;
         }
         Port.Cells toks = Port.newCells();
-        int up = Dom.nodeAt(nodes, el, Dom.nfParent());
+        int up = Dom.flatParent(nodes, el);
         int inherited = tfWeightOf(t, rows, nodes, memo, up);
         int f = -1;
         int region = -1;
@@ -1252,7 +1252,7 @@ final class Textfaces {
         }
         while (node < n) {
             if (Dom.nodeAt(nodes, node, Dom.nfKind()) == Dom.nkText()) {
-                int el = Dom.nodeAt(nodes, node, Dom.nfParent());
+                int el = Dom.flatParent(nodes, node);
                 if (el >= 0) {
                     if (Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement()) {
                         int f = Port.cellsAt(bases, el);
@@ -1367,7 +1367,7 @@ final class Textfaces {
             }
             if (el >= 0) {
                 if (Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkText()) {
-                    el = Dom.nodeAt(nodes, el, Dom.nfParent());
+                    el = Dom.flatParent(nodes, el);
                 }
             }
             // ONE ELEMENT, ONE ANSWER (D1098): everything above the

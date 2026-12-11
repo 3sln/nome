@@ -2705,7 +2705,7 @@ func utAlignWord(t []byte, rows *port.Cells, nodes *port.Cells, el int32, slot i
 		if writer < 0 {
 			return 0
 		}
-		at = dom.NodeAt(nodes, writer, dom.NfParent())
+		at = dom.FlatParent(nodes, writer)
 		if at < 0 {
 			return 0
 		}
@@ -3460,7 +3460,7 @@ func UtFloatEligible(t []byte, rows *port.Cells, nodes *port.Cells, el int32) in
 	if UtOutOfFlow(t, rows, nodes, el) == 1 {
 		return 0
 	}
-	var p int32 = dom.NodeAt(nodes, el, dom.NfParent())
+	var p int32 = dom.FlatParent(nodes, el)
 	if p >= 0 {
 		if dom.NodeAt(nodes, p, dom.NfKind()) == dom.NkElement() {
 			if UtWord(t, rows, p, UsDisplay(), kwtable.KwtFlexOrGrid()) >= 0 {
@@ -3621,7 +3621,7 @@ func UtFlexAlign(t []byte, rows *port.Cells, nodes *port.Cells, el int32) int32 
 	if utEndsInBaseline(t, rows, el, UsAlignSelf()) == 1 {
 		return flexcross.CaBaseline()
 	}
-	var p int32 = dom.NodeAt(nodes, el, dom.NfParent())
+	var p int32 = dom.FlatParent(nodes, el)
 	if p >= 0 {
 		if dom.NodeAt(nodes, p, dom.NfKind()) == dom.NkElement() {
 			return UtItemsAlign(t, rows, p)

@@ -6,7 +6,7 @@ package com._3sln.nome;
 
 final class Footflow {
     public static int flInColumns(Port.Cells nodes, byte[] t, Port.Cells rows, int el) {
-        int n = Dom.nodeAt(nodes, el, Dom.nfParent());
+        int n = Dom.flatParent(nodes, el);
         while (n >= 0) {
             if (Dom.nodeAt(nodes, n, Dom.nfKind()) == Dom.nkElement()) {
                 if (Usedtext.utWord(t, rows, n, Usedtext.usColumnSpan(), Kwtable.kwtColumnSpan()) == 1) {
@@ -24,7 +24,7 @@ final class Footflow {
                     }
                 }
             }
-            n = Dom.nodeAt(nodes, n, Dom.nfParent());
+            n = Dom.flatParent(nodes, n);
         }
         return 0;
     }
@@ -123,7 +123,7 @@ final class Footflow {
                 }
                 i = Port.cellsAt(next, i);
             }
-            at = Dom.nodeAt(nodes, at, Dom.nfParent());
+            at = Dom.flatParent(nodes, at);
         }
         return 0;
     }

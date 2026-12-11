@@ -11,7 +11,7 @@
             [nome.valuelist :refer [vl-item vl-count]]
             [nome.lang :refer [I32 I64 Blob Cells new-cells i32 i64]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop cells-set cells-fill blob-u8]]
-            [nome.dom :refer [node-at nf-kind nk-element nk-text nf-start nf-span nf-parent nf-tag]]
+            [nome.dom :refer [node-at flat-parent nf-kind nk-element nk-text nf-start nf-span nf-parent nf-tag]]
             [nome.tags :refer [tag-html]]
             [nome.boxtree :refer [bx-count bx-at bf-el bf-outer bf-inner bf-count bx-kid bx-wrapper-grid]]
             [nome.display :refer [ot-block it-table it-table-caption]]
@@ -65,7 +65,7 @@
       (do (if (== (ut-has-byte t rows at slot 37) 0) (return 0))
           (if (== (lb-root nodes at) 1) (return 0))
           (if (>= (ut-word t rows at (us-position) (kwt-out-of-flow)) 0) (return 0))
-          (let [^I32 up (node-at nodes at (nf-parent))]
+          (let [^I32 up (flat-parent nodes at)]
             (if (< up 0) (return 0))
             (if (!= (node-at nodes up (nf-kind)) (nk-element)) (return 0))
             (if (>= (ut-word t rows up (us-display) (kwt-flex-or-grid)) 0) (return 0))
@@ -133,7 +133,7 @@
     (comment "so the walk is D1524's from the parent's `height`.")
     (if (== (ut-has-byte t rows el slot 37) 0) (return 1))
     (if (>= (ut-word t rows el (us-position) (kwt-out-of-flow)) 0) (return 1))
-    (let [^I32 up (node-at nodes el (nf-parent))]
+    (let [^I32 up (flat-parent nodes el)]
       (if (< up 0) (return 0))
       (if (!= (node-at nodes up (nf-kind)) (nk-element)) (return 0))
       (if (== (lb-root nodes up) 1) (return 1))
@@ -364,7 +364,7 @@
   (let [^I32 el (bx-at boxes b (bf-el))]
     (if (< el 0) (return 0))
     (if (!= (node-at nodes el (nf-kind)) (nk-text)) (return 0))
-    (let [^I32 mode (ut-white-space t rows (node-at nodes el (nf-parent)))
+    (let [^I32 mode (ut-white-space t rows (flat-parent nodes el))
           ^I32 at (node-at nodes el (nf-start)) ^I32 span (node-at nodes el (nf-span))
           ^:mut ^I32 i 0]
       (if (== (ws-collapses mode) 0) (return 0))

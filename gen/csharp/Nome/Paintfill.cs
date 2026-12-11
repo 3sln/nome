@@ -17,7 +17,7 @@ internal static class Paintfill {
         }
         int at = el;
         if (Dom.NodeAt(nodes, at, Dom.NfKind()) == Dom.NkText()) {
-            at = Dom.NodeAt(nodes, at, Dom.NfParent());
+            at = Dom.FlatParent(nodes, at);
         }
         if (at < 0) {
             return 0;
@@ -34,7 +34,7 @@ internal static class Paintfill {
         }
         int at = el;
         if (Dom.NodeAt(nodes, at, Dom.NfKind()) == Dom.NkText()) {
-            at = Dom.NodeAt(nodes, at, Dom.NfParent());
+            at = Dom.FlatParent(nodes, at);
         }
         if (at < 0) {
             return 0;

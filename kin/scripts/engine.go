@@ -6014,6 +6014,14 @@ func main() {
         // first). The light items hold a paragraph, so the order shows; the
         // expected tree is the same list written without a shadow root.
         check("D1641 lists: slotted items are the shadow list's, at their slot",tree(`<x-l><template shadowrootmode=open><ol><li>a</li><slot></slot><li>d</li></ol></template><li><p>b</p></li><li><p>c</p></li></x-l>`),tree(`<x-l><ol><li>a</li><li><p>b</p></li><li><p>c</p></li><li>d</li></ol></x-l>`))
+        // D1647: A `dt`/`dd` GROUP IS MADE OF FLAT SIBLINGS, a slot seen through
+        // (it is `display: contents`, and no structure element): a `dd` slotted
+        // after a shadow `dt` is that term's definition. Until D1647 the grouping
+        // read `nf-prev` (the DOM), where a slotted `dd` has no `dt` before it
+        // and began a group of its own. Expected: the same lists written with no
+        // shadow root.
+        check("D1647 lists: a slotted dd joins the shadow dt before it",tree(`<x-d><template shadowrootmode=open><dl><dt>t</dt><slot></slot></dl></template><dd>d</dd></x-d>`),tree(`<x-d><dl><dt>t</dt><dd>d</dd></dl></x-d>`))
+        check("D1647 lists: groups follow the flat order a named slot gives",tree(`<x-d><template shadowrootmode=open><dl><slot name=a></slot><dd>s</dd><slot></slot></dl></template><dd>d2</dd><dt slot=a>t</dt></x-d>`),tree(`<x-d><dl><dt>t</dt><dd>s</dd><dd>d2</dd></dl></x-d>`))
         check("D1416 lists: a dt or dd outside a dl is a Div",tree(`<dd>loose def</dd><dt>loose term</dt>`),"Document(Div(Span) Div(Span))")
         check("D1416 lists: a list in a list, an item's own list and a dl stay as they were",tree(`<ol><ol><li>x</li></ol><li>y<ul><li>z</li></ul></li></ol><dl><dt>a</dt><dd>b</dd></dl>`),"Document(L(L(LI(Lbl(Span) LBody(Span))) LI(Lbl(Span) LBody(Span L(LI(Lbl(Span) LBody(Span)))))) L(LI(Lbl(Span) LBody(Span))))")
         check("D1416 tables: a head with no body is the body",tree(`<table><thead><tr><th>h</th></tr></thead></table><table><tfoot><tr><td>f</td></tr></tfoot></table>`),"Document(Table(TBody(TR(TH(Span)))) Table(TBody(TR(TD(Span)))))")
@@ -18012,8 +18020,9 @@ func main() {
 	// `nf-prev`): the shadow tree's items first, then the host's light
 	// children, outside the shadow `<ol>`'s scope. Chrome (headless, this
 	// machine, 2026-12-11) numbers every case below as these rows expect.
-	// The light items name `decimal` themselves: they inherit from the DOM
-	// parent today, not the slot (D1641's finding, ROADMAP BG2a).
+	// The light items name `decimal` themselves, which D1641 needed: they
+	// inherited from the DOM parent, not the slot, until D1646 (whose rows
+	// check the same list with no author `li` rule).
 	flatLi := `li{list-style-type:decimal}`
 	check("D1641 counters: a slotted li is numbered at its slot, after a named slot reorders",
 		gtext(flatLi, `<x-l id=h><template shadowrootmode=open><ol><li id=s1>a</li>`+
@@ -18053,6 +18062,127 @@ func main() {
 				`<q id=i>b</q></x-q>`,
 			"o:before", "i:before", "i:after", "o:after"),
 		"\"\u201c\" \"\u2018\" \"\u2019\" \"\u201d\"")
+	// INHERITANCE FOLLOWS THE FLAT TREE (BG2a, D1646): CSS Scoping 1 2.2 and
+	// CSS Cascade 4 7.2 -- a slotted element inherits from its slot, a slot
+	// from its shadow tree's chain up to the host, a shadow root's own child
+	// from the host. Until D1646 every reader of an inherited value climbed
+	// `nf-parent` (the DOM): a slotted element inherited from its HOST, past
+	// the shadow tree that wraps it. Every expected value below is headless
+	// Chrome's (this machine, 2026-12-11, getComputedStyle; Chrome spells
+	// `rgb(0, 128, 0)` with spaces, nome without), and on main c0e953b2c (the
+	// tree D1646 began from) nome gave the HOST's value in every one but
+	// `host` (whose `x-h` rule wins over `:host` in both).
+	flatV := func(css, body string, asks ...string) string {
+		doc := mustNome(mustNome(nomeapi.New(nomeapi.NewConfig())).Expand(
+			`<!DOCTYPE html><html><head><style>` + css + `</style></head><body>` +
+				body + `</body></html>`))
+		var out []string
+		for _, a := range asks {
+			ip := strings.SplitN(a, ":", 2)
+			out = append(out, doc.Value(byID(doc, ip[0]), ip[1]))
+		}
+		return strings.Join(out, " ")
+	}
+	check("D1646 inherit: a slotted li takes its shadow ol's list-style-type, not its host's",
+		flatV(``, `<x-l style="list-style-type:disc"><template shadowrootmode=open><ol>`+
+			`<li id=s1>a</li><slot></slot></ol></template><li id=l1>b</li></x-l>`,
+			"s1:list-style-type", "l1:list-style-type"), "decimal decimal")
+	check("D1646 inherit: and its marker is the ol's (no author li rule)",
+		gtext(``, `<x-l style="list-style-type:disc"><template shadowrootmode=open><ol>`+
+			`<li id=s1>a</li><slot></slot></ol></template><li id=l1>b</li></x-l>`,
+			"s1:marker", "l1:marker"), `"1. " "2. "`)
+	check("D1646 inherit: color and font-size from the shadow wrapper around the slot",
+		flatV(`x-h{color:rgb(255,0,0);font-size:10px}`, `<x-h><template shadowrootmode=open>`+
+			`<div style="color:rgb(0,128,0);font-size:20px"><slot></slot></div></template>`+
+			`<span id=a>a</span></x-h>`, "a:color", "a:font-size"), "rgb(0,128,0) 20px")
+	check("D1646 inherit: a custom property and var() from the flat parent",
+		flatV(`x-h{--c:rgb(255,0,0)}`, `<x-h><template shadowrootmode=open>`+
+			`<div style="--c:rgb(0,128,0)"><slot></slot></div></template>`+
+			`<span id=a style="color:var(--c)">a</span><span id=b style="--d:var(--c)">b</span></x-h>`,
+			"a:color", "b:--d"), "rgb(0,128,0) rgb(0,128,0)")
+	check("D1646 inherit: `inherit` on a ::slotted rule takes the slot's value",
+		flatV(`x-h{padding-left:3px}`, `<x-h><template shadowrootmode=open><style>`+
+			`slot{padding-left:7px}::slotted(span){padding-left:inherit}</style><slot></slot>`+
+			`</template><span id=a>a</span></x-h>`, "a:padding-left"), "7px")
+	check("D1646 inherit: `unset` inherits from the flat parent",
+		flatV(`x-h{color:rgb(255,0,0)}`, `<x-h><template shadowrootmode=open><style>`+
+			`div{color:rgb(0,0,255)}</style><div><slot></slot></div></template>`+
+			`<span id=a style="color:unset">a</span></x-h>`, "a:color"), "rgb(0,0,255)")
+	check("D1646 inherit: through two hosts, a slot assigned to a slot",
+		flatV(`x-o{color:rgb(255,0,0)}`, `<x-o><template shadowrootmode=open><x-i>`+
+			`<template shadowrootmode=open><div style="color:rgb(0,0,255)"><slot></slot></div>`+
+			`</template><b style="color:rgb(0,128,0)"><slot></slot></b></x-i></template>`+
+			`<span id=a>a</span></x-o>`, "a:color"), "rgb(0,128,0)")
+	check("D1646 inherit: a :host rule loses to the host's own and still reaches through the slot",
+		flatV(`x-h{color:rgb(255,0,0)}`, `<x-h><template shadowrootmode=open><style>`+
+			`:host{color:rgb(0,0,255)}div{font-style:italic}</style><div><slot></slot></div>`+
+			`</template><span id=a>a</span></x-h>`, "a:color", "a:font-style"),
+		"rgb(255,0,0) italic")
+	check("D1646 inherit: direction and writing-mode from the shadow wrapper",
+		flatV(`x-h{direction:ltr;writing-mode:horizontal-tb}`, `<x-h><template shadowrootmode=open>`+
+			`<div style="direction:rtl;writing-mode:vertical-rl"><slot></slot></div></template>`+
+			`<p id=p>p</p></x-h>`, "p:direction", "p:writing-mode"), "rtl vertical-rl")
+	check("D1646 inherit: font-family, letter-spacing and line-height from the wrapper",
+		flatV(`x-h{font-family:serif}`, `<x-h><template shadowrootmode=open>`+
+			`<div style="font-family:monospace;letter-spacing:2px;line-height:30px"><slot></slot></div>`+
+			`</template><span id=a>a</span></x-h>`, "a:font-family", "a:letter-spacing", "a:line-height"),
+		"monospace 2px 30px")
+	// AND THE USED VALUES, which other readers resolve (the computed-text
+	// rows, style sharing, the used lengths): what the page draws. 128/255
+	// is 0.502; 30px is 22.5pt and 20px 15pt.
+	flatPDF := func(css, body string) []byte {
+		return renderText(`<!DOCTYPE html><html><head><style>` + fontCSS + css +
+			`</style></head><body>` + body + `</body></html>`)
+	}
+	flatHas := func(pdf []byte, ops ...string) string {
+		var out []string
+		for _, o := range ops {
+			out = append(out, fmt.Sprint(bytes.Contains(pdf, []byte(o))))
+		}
+		return strings.Join(out, " ")
+	}
+	check("D1646 used: slotted text is drawn in the wrapper's colour and size",
+		flatHas(flatPDF(`x-h{color:rgb(255,0,0);font-size:10px}`, `<x-h><template shadowrootmode=open>`+
+			`<div style="color:rgb(0,128,0);font-size:20px"><slot></slot></div></template>`+
+			`<span>a</span></x-h>`), "0 0.502 0 rg", " 15 Tf", "1 0 0 rg"), "true true false")
+	check("D1646 used: an em is of the flat parent's font-size (10px x 2 x 1.5)",
+		flatHas(flatPDF(`x-h{font-size:10px}`, `<x-h><template shadowrootmode=open>`+
+			`<div style="font-size:2em"><slot></slot></div></template>`+
+			`<p style="font-size:1.5em">p</p></x-h>`), " 22.5 Tf", " 11.25 Tf"), "true false")
+	// STYLE SHARING (D1616) KEYS A CLASS BY ITS PARENT'S CLASS: two light
+	// siblings with the same rules share one under their DOM parent, but
+	// their slots sit in different wrappers, so they may not.
+	check("D1646 used: two slotted siblings in different slots share no style",
+		flatHas(flatPDF(`x-h{color:rgb(255,0,0)}`, `<x-h><template shadowrootmode=open>`+
+			`<div style="color:rgb(0,128,0)"><slot name=a></slot></div>`+
+			`<div style="color:rgb(0,0,255)"><slot name=b></slot></div></template>`+
+			`<span slot=a>a</span><span slot=b>b</span></x-h>`),
+			"0 0.502 0 rg", "0 0 1 rg", "1 0 0 rg"), "true true false")
+	check("D1646 used: currentcolor is the colour inherited through the slot",
+		flatHas(flatPDF(`x-h{color:rgb(255,0,0)}`, `<x-h><template shadowrootmode=open>`+
+			`<div style="color:rgb(0,128,0)"><slot></slot></div></template>`+
+			`<span style="border:1px solid currentcolor">a</span></x-h>`),
+			"0 0.502 0 rg", "1 0 0 rg"), "true false")
+	// A SHADOW ROOT'S OWN CHILD INHERITS FROM THE HOST, which the cascade's
+	// writing-mode fold (D561) read as nothing until D1646 -- its parent was
+	// the shadow root, no element -- so a logical margin in a vertical host's
+	// shadow tree folded as horizontal. Chrome: margin-right 5px, top 0.
+	check("D1646 inherit: a shadow root's child folds logical margins in the host's writing mode",
+		flatV(`x-h{display:block;writing-mode:vertical-rl}`, `<x-h><template shadowrootmode=open>`+
+			`<div id=d style="margin-block-start:5px">d</div></template></x-h>`,
+			"d:margin-right", "d:margin-top"), "5px 0")
+	// A DECORATION PROPAGATES THROUGH THE BOX TREE, the flat one: slotted
+	// text under a shadow `div` with an underline is underlined, as Chrome
+	// draws it; the text pass climbed `nf-parent` to the host until D1646.
+	// The expected page is the same text written with no shadow root.
+	decoFills := func(pdf []byte) int { return bytes.Count(pdf, []byte("\nf\n")) }
+	check("D1646 used: an underline reaches slotted text through the slot",
+		fmt.Sprint(decoFills(flatPDF(`x-h{display:block}`, `<x-h><template shadowrootmode=open>`+
+			`<div style="text-decoration:underline"><slot></slot></div></template>light</x-h>`)),
+			decoFills(flatPDF(`x-h{display:block}`,
+				`<x-h><div style="text-decoration:underline">light</div></x-h>`)) > 0),
+		fmt.Sprint(decoFills(flatPDF(`x-h{display:block}`,
+			`<x-h><div style="text-decoration:underline">light</div></x-h>`)), true))
 	// THE QUOTE DEPTH RUNS OVER THE DOCUMENT IN TREE ORDER (2.4.2): the inner
 	// `q` opens at depth 1 and takes the second pair, and each closer the pair
 	// its opener took.

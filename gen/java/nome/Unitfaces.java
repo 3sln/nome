@@ -59,7 +59,7 @@ final class Unitfaces {
             if (w != el) {
                 return 0;
             }
-            w = Dom.nodeAt(nodes, el, Dom.nfParent());
+            w = Dom.flatParent(nodes, el);
         }
         if (w < 0) {
             return 0;
@@ -68,10 +68,10 @@ final class Unitfaces {
         // D1451: a value whose registered lengths carry their writers
         // (`ut-mixed-at`) measures in theirs too: every ancestor.
         if (Usedtext.utMixedAt(t, rows, i) >= 0) {
-            int a = Dom.nodeAt(nodes, w, Dom.nfParent());
+            int a = Dom.flatParent(nodes, w);
             while (a >= 0) {
                 Port.cellsPush(marks, a);
-                a = Dom.nodeAt(nodes, a, Dom.nfParent());
+                a = Dom.flatParent(nodes, a);
             }
         }
         return 1;

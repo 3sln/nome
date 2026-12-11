@@ -328,7 +328,7 @@
   (cells-push nodes parent) (cells-push nodes first) (cells-push nodes last)
   (cells-push nodes next) (cells-push nodes prev) (cells-push nodes attrs)
   (cells-push nodes attrs) (cells-push nodes 0) (cells-push nodes -1)
-  (cells-push nodes -1)
+  (cells-push nodes -1) (cells-push nodes -1)
   (return 0))
 
 (defn ^I32 dtext [^:mut ^Cells text]

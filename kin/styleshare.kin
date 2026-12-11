@@ -19,7 +19,7 @@
 ;; the host's resolution reads is a function of it:
 ;;
 ;;   * `cv-specified` reads the node's own rows, then its parent's, up the
-;;     tree (`nf-parent`) -- the chain;
+;;     tree (`flat-parent`, D1646: the flat tree's) -- the chain;
 ;;   * a declaration's text is its (sheet, declaration), a row field;
 ;;   * `var()` substitution reads custom properties where the declaration was
 ;;     written, the node or an ancestor -- the chain again;
@@ -55,7 +55,7 @@
   (:require [nome.lang :refer [I32 Cells new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-set
                                cells-drop cells-fill]]
-            [nome.dom :refer [node-at node-count nf-parent nf-kind]]
+            [nome.dom :refer [node-at node-count flat-parent nf-kind]]
             [nome.computed :refer [sv-count sv-at sv-row-base vf-el vf-prop vf-rank]]
             [nome.usedtext :refer [ut-slot-count ut-stride ut-at ut-writer
                                    ut-indexed ut-index-magic ut-index-base
@@ -278,7 +278,7 @@
                             ^:mut ^Cells buckets ^I32 e]
   (comment "Node `e`'s class, its parent already classified (or a root):")
   (comment "found, or made.")
-  (let [^I32 p (node-at nodes e (nf-parent))
+  (let [^I32 p (flat-parent nodes e)
         ^I32 pc (sy-class-of nodes-sy p)
         ^I32 kind (node-at nodes e (nf-kind))
         ^I32 from (sy-rows-from byel e)
@@ -367,7 +367,7 @@
                 (do (if (>= (sy-class-of nodes-sy x) 0)
                       (set x -1)
                       (do (cells-push chain x)
-                          (set x (node-at nodes x (nf-parent)))))))
+                          (set x (flat-parent nodes x))))))
               (let [^:mut ^I32 k (- (cells-len chain) 1)]
                 (while (>= k 0)
                   (do (sy-classify-one style nodes byel nodes-sy classes
@@ -397,7 +397,7 @@
             (while (>= x 0)
               (do (if (== x w)
                     (set x -1)
-                    (do (set x (node-at nodes x (nf-parent)))
+                    (do (set x (flat-parent nodes x))
                         (set d (+ d 1))
                         (if (> d (node-count nodes))
                           (set x -1))))))
@@ -405,7 +405,7 @@
                   ^:mut ^I32 k 0]
               (while (< k d)
                 (do (if (>= y 0)
-                      (set y (node-at nodes y (nf-parent))))
+                      (set y (flat-parent nodes y)))
                     (set k (+ k 1))))
               (if (!= y w)
                 (set ok 0)))
@@ -456,7 +456,7 @@
         (cells-push rows 0)
         (while (< q0 n)
           (do (cells-push rows -1)
-              (cells-push rows (node-at nodes q0 (nf-parent)))
+              (cells-push rows (flat-parent nodes q0))
               (set q0 (+ q0 1))))
         (return n)))
     (if (== (ut-indexed rows) 0) (return -1))
@@ -475,7 +475,7 @@
         (while (< e n)
           (let [^I32 at (+ (ut-index-base) (* 2 e))]
             (cells-set rows at -1)
-            (cells-set rows (+ at 1) (node-at nodes e (nf-parent)))
+            (cells-set rows (+ at 1) (flat-parent nodes e))
             (set e (+ e 1))))
         (cells-set rows 1 n)
         (set e 0)
@@ -500,7 +500,7 @@
   (comment "1 when the index's parents above `el` are the tree's, `steps` up.")
   (let [^:mut ^I32 x el ^:mut ^I32 k 0]
     (while (and (< k steps) (>= x 0))
-      (let [^I32 p (node-at nodes x (nf-parent))]
+      (let [^I32 p (flat-parent nodes x)]
         (if (!= (ut-node-parent rows x) p) (return 0))
         (set x p)
         (set k (+ k 1))))
@@ -540,7 +540,7 @@
                   ^:mut ^I32 w el
                   ^:mut ^I32 k 0]
               (while (< k d)
-                (do (set w (node-at nodes w (nf-parent)))
+                (do (set w (flat-parent nodes w))
                     (set k (+ k 1))))
               (let [^I32 code (ut-writer-code rows el w)]
                 (if (>= code 0) (set flags (bit-or flags (ut-bf-absolute))))
@@ -575,7 +575,7 @@
                 ^:mut ^I32 w el
                 ^:mut ^I32 k 0]
             (while (< k d)
-              (do (set w (node-at nodes w (nf-parent)))
+              (do (set w (flat-parent nodes w))
                   (set k (+ k 1))))
             (cells-set rows o (cells-at rows i))
             (cells-set rows (+ o 1) (cells-at rows (+ i 1)))

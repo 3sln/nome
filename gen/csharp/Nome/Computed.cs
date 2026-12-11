@@ -460,7 +460,7 @@ internal static class Computed {
                 if (inh == 0) {
                     return CvInitial();
                 }
-                at = Dom.NodeAt(nodes, at, Dom.NfParent());
+                at = Dom.FlatParent(nodes, at);
                 ceiling = -1;
                 lrank = -1;
             } else {
@@ -484,7 +484,7 @@ internal static class Computed {
                             if (inh == 0) {
                                 return CvInitial();
                             }
-                            at = Dom.NodeAt(nodes, at, Dom.NfParent());
+                            at = Dom.FlatParent(nodes, at);
                             ceiling = -1;
                             lrank = -1;
                         }
@@ -499,7 +499,7 @@ internal static class Computed {
                         if (inh == 0) {
                             return CvInitial();
                         }
-                        at = Dom.NodeAt(nodes, at, Dom.NfParent());
+                        at = Dom.FlatParent(nodes, at);
                         ceiling = -1;
                         lrank = -1;
                     }
@@ -509,7 +509,7 @@ internal static class Computed {
                             return CvInitial();
                         }
                     }
-                    at = Dom.NodeAt(nodes, at, Dom.NfParent());
+                    at = Dom.FlatParent(nodes, at);
                     ceiling = -1;
                     lrank = -1;
                 }

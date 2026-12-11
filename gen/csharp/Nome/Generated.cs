@@ -1291,7 +1291,7 @@ internal static class Generated {
         Port.Cells order = Port.NewCells();
         Port.Cells fpar = Port.NewCells();
         int i = 0;
-        Slots.Assign(slotof, nodes, attrs, text);
+        Slots.AssignSlots(slotof, nodes, attrs, text);
         Flat.FlWalk(order, fpar, nodes, slotof, 0);
         Port.CellsPush(ftree, Port.CellsLen(order));
         while (i < Port.CellsLen(order)) {

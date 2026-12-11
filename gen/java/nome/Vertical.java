@@ -159,7 +159,7 @@ final class Vertical {
         // lays every one down as `sideways-rl` does, turned the other way.
         int mode = Usedtext.utWritingMode(t, rows, el);
         int root = el;
-        int up = Dom.nodeAt(nodes, el, Dom.nfParent());
+        int up = Dom.flatParent(nodes, el);
         if (((mode != Wm.wmVerticalRl()) && (mode != Wm.wmSidewaysRl())) && ((mode != Wm.wmVerticalLr()) && (mode != Wm.wmSidewaysLr()))) {
             return 0;
         }
@@ -174,7 +174,7 @@ final class Vertical {
             int kind = Dom.nodeAt(nodes, up, Dom.nfKind());
             if (kind == Dom.nkElement()) {
                 root = up;
-                up = Dom.nodeAt(nodes, up, Dom.nfParent());
+                up = Dom.flatParent(nodes, up);
             } else {
                 up = -1;
             }

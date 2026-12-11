@@ -118,7 +118,7 @@ pub fn probe(mut out: &mut crate::port::Cells, mut stack: &mut crate::port::Cell
     // and the nodes themselves, mixed -- so four languages have to
     // agree about the ORDER a slot's assignments come back in and not
     // only about how many there are.
-    let n: i32 = crate::port::cells_len(nodes) / 13;
+    let n: i32 = node_count(nodes);
     let mut acc: i32 = 0;
     let mut i: i32 = 0;
     while i < n {

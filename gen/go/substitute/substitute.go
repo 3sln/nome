@@ -287,7 +287,7 @@ func SuUnset(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *po
 	// inherits -- the custom test first, a custom key being negative --
 	// else a registered initial value, else the initial value (0).
 	if (custom.CpIsCustom(row) == 1) || (propname.Inherits(row) == 1) {
-		var p int32 = dom.NodeAt(nodes, el, dom.NfParent())
+		var p int32 = dom.FlatParent(nodes, el)
 		if p >= 0 {
 			return SuValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, p, row, depth+1, out, info)
 		}
@@ -442,7 +442,7 @@ func suFontUnit(raw *port.Bytes, toks *port.Cells, k int32, lhOnly int32, root i
 }
 
 func suIsRoot(nodes *port.Cells, el int32) int32 {
-	var p int32 = dom.NodeAt(nodes, el, dom.NfParent())
+	var p int32 = dom.FlatParent(nodes, el)
 	if p < 0 {
 		return 1
 	}
@@ -572,7 +572,7 @@ func SuValue(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *po
 		return 0
 	}
 	if suThRule(style, nodes, r, row) == 1 {
-		var up int32 = dom.NodeAt(nodes, computed.SvAt(style, r, computed.VfEl()), dom.NfParent())
+		var up int32 = dom.FlatParent(nodes, computed.SvAt(style, r, computed.VfEl()))
 		if up >= 0 {
 			if SuValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, up, row, depth+1, out, info) == 1 {
 				if kwtable.KwIndex(port.BytesBlob(out), 0, port.BytesLen(out), kwtable.KwtTextAlign()) != 0 {
@@ -655,7 +655,7 @@ func SuValue(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *po
 				ok = 0
 			}
 			if wide == values.WkInherit() {
-				var parent int32 = dom.NodeAt(nodes, at, dom.NfParent())
+				var parent int32 = dom.FlatParent(nodes, at)
 				if parent >= 0 {
 					return SuValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, parent, row, depth+1, out, info)
 				}
@@ -1077,7 +1077,7 @@ func suProfiled(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames 
 			SuAppend(v, out)
 			return writer
 		}
-		var up int32 = dom.NodeAt(nodes, at, dom.NfParent())
+		var up int32 = dom.FlatParent(nodes, at)
 		if (propname.Inherits(row) == 1) && (up >= 0) {
 			at = up
 			writer = up
@@ -1134,7 +1134,7 @@ func suMarkSuffix(style *port.Cells, index *port.Cells, nodes *port.Cells, cname
 			var up int32 = 0
 			var a int32 = base
 			for (a >= 0) && (a != infoV[q]) {
-				a = dom.NodeAt(nodes, a, dom.NfParent())
+				a = dom.FlatParent(nodes, a)
 				up += 1
 			}
 			if a < 0 {
@@ -1250,7 +1250,7 @@ func SuValueMarked(style *port.Cells, index *port.Cells, nodes *port.Cells, cnam
 		var q int32 = 0
 		var body *port.Bytes = port.NewBytes()
 		for (a >= 0) && (a != port.CellsAt(info, 0)) {
-			a = dom.NodeAt(nodes, a, dom.NfParent())
+			a = dom.FlatParent(nodes, a)
 			up += 1
 		}
 		if a < 0 {

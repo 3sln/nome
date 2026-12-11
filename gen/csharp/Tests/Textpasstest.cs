@@ -39,6 +39,7 @@ public static class Textpasstest {
         Port.CellsPush(nodes, 0);
         Port.CellsPush(nodes, -1);
         Port.CellsPush(nodes, -1);
+        Port.CellsPush(nodes, -1);
         return 0;
     }
     [Xunit.Fact]

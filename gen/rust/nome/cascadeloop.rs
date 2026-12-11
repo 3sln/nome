@@ -1495,8 +1495,11 @@ pub fn cw_gather(cmt: &mut crate::port::Cells, cdr: &mut crate::port::Cells, cor
 pub fn cw_modes(cel: &mut crate::port::Cells, cmt: &mut crate::port::Cells, cdr: &mut crate::port::Cells, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, cor: &mut crate::port::Cells, mut cwm: &mut crate::port::Cells, nodes: &mut crate::port::Cells, lo: i32, hi: i32) -> i32 {
     // Each element's writing mode and direction, positions `lo` to
     // `hi` IN ORDER: its own winning declaration's keyword, else its
-    // parent's (both inherit; a parent that is not an element, or a
-    // shadow root, reads 0). THE ONE TOP-DOWN STEP of the cascade, and
+    // FLAT parent's (both inherit, D1646: a slotted element's slot's, a
+    // shadow root's own child's host's; a parent that is not an element
+    // reads 0). The element list puts a host before its shadow tree
+    // and a slot before the light children it takes, so the parent is
+    // always done first. THE ONE TOP-DOWN STEP of the cascade, and
     // it runs between the match and the winners because the fold needs
     // it before any winner is asked for (D561). The winner is
     // `cc-winner`'s over the element's candidates for that property
@@ -1505,7 +1508,7 @@ pub fn cw_modes(cel: &mut crate::port::Cells, cmt: &mut crate::port::Cells, cdr:
     let mut p: i32 = lo;
     while p < hi {
         let el: i32 = cw_el_at(cel, p);
-        let parent: i32 = node_at(nodes, el, nf_parent());
+        let parent: i32 = flat_parent(nodes, el);
         let mut mode: i32 = 0;
         let mut dir: i32 = 0;
         if parent >= 0 {

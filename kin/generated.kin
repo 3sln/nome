@@ -46,7 +46,7 @@
                                     name-next]]
             [nome.counterrules :refer [cp-build]]
             [nome.flat :refer [fl-has-shadow fl-walk]]
-            [nome.slots :refer [assign]]
+            [nome.slots :refer [assign-slots]]
             [nome.counterwords :refer [ck-decode]]
             [nome.counterdata :refer [cr-count cr-scope cr-sheet-scope cr-lookup cr-attach cr-detach]]
             [nome.counterformat :refer [cf-text cf-marker]]
@@ -1176,7 +1176,7 @@
         ^Cells order (new-cells)
         ^Cells fpar (new-cells)
         ^:mut ^I32 i 0]
-    (assign slotof nodes attrs text)
+    (assign-slots slotof nodes attrs text)
     (fl-walk order fpar nodes slotof 0)
     (cells-push ftree (cells-len order))
     (while (< i (cells-len order))

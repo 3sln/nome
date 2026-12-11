@@ -30,7 +30,7 @@
                                cells-set cells-append blob-u8 rows-each]]
             [nome.boxtree :refer [bx-count bx-at bx-kid bf-el bf-outer
                                   bf-count bf-inner]]
-            [nome.dom :refer [node-at node-count nf-kind nf-parent nk-text
+            [nome.dom :refer [node-at flat-parent node-count nf-kind nf-parent nk-text
                               nk-element nf-tag nf-ns ns-html]]
             [nome.tags :refer [tag-html tag-body tag-iframe tag-video]]
             [nome.mathdata :refer [md-math]]
@@ -91,7 +91,7 @@
     (return 0))
   (let [^:mut ^I32 at el]
     (if (== (node-at nodes at (nf-kind)) (nk-text))
-      (set at (node-at nodes at (nf-parent))))
+      (set at (flat-parent nodes at)))
     (if (< at 0)
       (return 0))
     (if (>= (ut-word t rows at (us-visibility) (kwt-visibility)) 0)
@@ -104,7 +104,7 @@
     (return 0))
   (let [^:mut ^I32 at el]
     (if (== (node-at nodes at (nf-kind)) (nk-text))
-      (set at (node-at nodes at (nf-parent))))
+      (set at (flat-parent nodes at)))
     (if (< at 0)
       (return 0))
     (if (>= (ut-word-memo t rows at (us-visibility) (kwt-visibility) memo) 0)

@@ -30,7 +30,7 @@
   (:require [nome.lang :refer [I32 I64 Cells new-cells i64 i32 mul64 shr64]]
             [nome.port :refer [cells-len cells-at cells-push cells-set
                                cells-drop cells-append cells-fill]]
-            [nome.dom :refer [nf-parent node-at node-stride]]
+            [nome.dom :refer [nf-parent node-at node-stride flat-parent]]
             [nome.propname :refer [inherits]]
             [nome.cascade :refer [cc-rank-layer cc-rank-above]]
             [nome.custom :refer [cp-is-custom cn-inherits]]
@@ -512,7 +512,7 @@
             (if (< row 0)
               (do (if (== inh 0)
                     (return (cv-initial)))
-                  (set at (node-at nodes at (nf-parent)))
+                  (set at (flat-parent nodes at))
                   (set ceiling -1)
                   (set lrank -1))
               (let [^I32 w (sv-at style row (vf-wide))]
@@ -540,7 +540,7 @@
                               (set lrank -1))
                           (do (if (== inh 0)
                                 (return (cv-initial)))
-                              (set at (node-at nodes at (nf-parent)))
+                              (set at (flat-parent nodes at))
                               (set ceiling -1)
                               (set lrank -1)))))))
                 (if (== w (wk-revert))
@@ -563,7 +563,7 @@
                           (set lrank -1))
                       (do (if (== inh 0)
                             (return (cv-initial)))
-                          (set at (node-at nodes at (nf-parent)))
+                          (set at (flat-parent nodes at))
                           (set ceiling -1)
                           (set lrank -1))))
                   ;; AND `revert-layer` FALLS THROUGH TO HERE HAVING ALREADY
@@ -574,7 +574,7 @@
                     (do (if (== w (wk-unset))
                           (if (== inh 0)
                             (return (cv-initial))))
-                        (set at (node-at nodes at (nf-parent)))
+                        (set at (flat-parent nodes at))
                         (set ceiling -1)
                         (set lrank -1)))))))))
     (return (cv-initial))))

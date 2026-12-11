@@ -553,12 +553,33 @@ final class Tagged {
         stSet(tree, parent, 3, el);
         return el;
     }
-    public static int stDefinitionParent(Port.Cells nodes, int el, int parent, Port.Cells tree) {
+    public static int stIsSlot(Port.Cells nodes, int n) {
+        if (n < 0) {
+            return 0;
+        }
+        if (Dom.nodeAt(nodes, n, Dom.nfKind()) != Dom.nkElement()) {
+            return 0;
+        }
+        if (Dom.nodeAt(nodes, n, Dom.nfTag()) == Tags.tagSlot()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int stPrev(Port.Cells nodes, Port.Cells fprev, int n) {
+        // D1647: the sibling before `n` -- the FLAT tree's, a slot seen
+        // through (`fprev`, made by `st-build` where the document has a
+        // shadow root), else the DOM's.
+        if (n < Port.cellsLen(fprev)) {
+            return Port.cellsAt(fprev, n);
+        }
+        return Dom.nodeAt(nodes, n, Dom.nfPrev());
+    }
+    public static int stDefinitionParent(Port.Cells nodes, Port.Cells fprev, int el, int parent, Port.Cells tree) {
         if (stAt(tree, parent, 1) != Roles.roL()) {
             return parent;
         }
         int tag = Dom.nodeAt(nodes, el, Dom.nfTag());
-        int prev = Dom.nodeAt(nodes, el, Dom.nfPrev());
+        int prev = stPrev(nodes, fprev, el);
         if ((tag != Tags.tagDt()) && (tag != Tags.tagDd())) {
             return parent;
         }
@@ -577,7 +598,7 @@ final class Tagged {
                 }
             }
             if (prev >= 0) {
-                prev = Dom.nodeAt(nodes, prev, Dom.nfPrev());
+                prev = stPrev(nodes, fprev, prev);
             }
         }
         int item = Dom.nodeCount(nodes) + el;
@@ -729,7 +750,7 @@ final class Tagged {
         }
         return 1;
     }
-    public static int stEnsure(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells xroles, int el, int fallback, Port.Cells tree, Port.Cells fpar) {
+    public static int stEnsure(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells xroles, int el, int fallback, Port.Cells tree, Port.Cells fpar, Port.Cells fprev) {
         int doc = Port.cellsAt(tree, 0) - 1;
         if (el < 0) {
             return fallback;
@@ -754,7 +775,7 @@ final class Tagged {
             up = -1;
         }
         if (up >= 0) {
-            parent = stEnsure(nodes, attrs, text, xroles, up, doc, tree, fpar);
+            parent = stEnsure(nodes, attrs, text, xroles, up, doc, tree, fpar, fprev);
         }
         if (stAt(tree, parent, 14) >= 0) {
             parent = stAt(tree, parent, 14);
@@ -851,7 +872,7 @@ final class Tagged {
             return parent;
         }
         if (kind == Dom.nkElement()) {
-            parent = stDefinitionParent(nodes, el, parent, tree);
+            parent = stDefinitionParent(nodes, fprev, el, parent, tree);
         }
         // D1416: a dt or dd outside a dl's item is no Lbl or LBody
         // (PDF/UA-1 7.2: an LBody sits in an LI) but the Div it reads as.
@@ -1088,7 +1109,7 @@ final class Tagged {
         stString(out, tree, nameAt, nameN);
         return 1;
     }
-    public static int stSvgLinks(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells xroles, Port.Cells tree, Port.Cells fpar) {
+    public static int stSvgLinks(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells xroles, Port.Cells tree, Port.Cells fpar, Port.Cells fprev) {
         int i = 0;
         int made = 0;
         while (i < Dom.nodeCount(nodes)) {
@@ -1099,7 +1120,7 @@ final class Tagged {
                     if (stAt(tree, root, 1) >= 0) {
                         if (stAt(tree, i, 1) < 0) {
                             int up = Dom.nodeAt(nodes, i, Dom.nfParent());
-                            int owner = stEnsure(nodes, attrs, text, xroles, up, root, tree, fpar);
+                            int owner = stEnsure(nodes, attrs, text, xroles, up, root, tree, fpar, fprev);
                             stChild(tree, i, owner, Roles.roLink());
                             made += 1;
                         }
@@ -1110,6 +1131,38 @@ final class Tagged {
         }
         return made;
     }
+    public static int stFlatPrev(Port.Cells fprev, Port.Cells nodes, Port.Cells forder, Port.Cells fpar) {
+        // D1647: every node's sibling before it in the FLAT tree, a slot
+        // seen through -- its assigned nodes (or its fallback) are its
+        // parent's children there, as a `display: contents` slot's are in the
+        // box tree and the accessibility tree -- so a `dd` slotted after a
+        // shadow `dt` follows it, and a light `dt` and `dd` with a slot between
+        // them in the DOM are not apart. -1 for none. `forder` is pre-order, so
+        // a parent's children are met in order.
+        Port.cellsDrop(fprev, 0);
+        int n = Dom.nodeCount(nodes);
+        Port.Cells lastc = Port.newCells();
+        int k = 0;
+        while (k < n) {
+            Port.cellsPush(fprev, -1);
+            Port.cellsPush(lastc, -1);
+            k += 1;
+        }
+        k = 0;
+        while (k < Port.cellsLen(forder)) {
+            int c = Port.cellsAt(forder, k);
+            int p = Port.cellsAt(fpar, c);
+            while ((p >= 0) && (stIsSlot(nodes, p) == 1)) {
+                p = Port.cellsAt(fpar, p);
+            }
+            if ((p >= 0) && (stIsSlot(nodes, c) == 0)) {
+                Port.cellsSet(fprev, c, Port.cellsAt(lastc, p));
+                Port.cellsSet(lastc, p, c);
+            }
+            k += 1;
+        }
+        return n;
+    }
     public static int stBuild(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells tree) {
         Port.cellsDrop(tree, 0);
         if (stEnabled() == 0) {
@@ -1118,6 +1171,7 @@ final class Tagged {
         Port.Cells xroles = Port.newCells();
         Port.Cells forder = Port.newCells();
         Port.Cells fpar = Port.newCells();
+        Port.Cells fprev = Port.newCells();
         int nb = Boxtree.bxCount(boxes);
         int nn = ((Dom.nodeCount(nodes) * 3) + (nb * 2)) + 1;
         Port.Cells stack = Port.newCells();
@@ -1127,8 +1181,9 @@ final class Tagged {
         // are built from), so a document with shadow roots has it walked.
         if (Flat.flHasShadow(nodes) == 1) {
             Port.Cells slotof = Port.newCells();
-            Slots.assign(slotof, nodes, attrs, text);
+            Slots.assignSlots(slotof, nodes, attrs, text);
             Flat.flWalk(forder, fpar, nodes, slotof, 0);
+            stFlatPrev(fprev, nodes, forder, fpar);
         }
         Port.cellsPush(tree, nn);
         Port.cellsPush(tree, nb);
@@ -1162,7 +1217,7 @@ final class Tagged {
             }
             if (decorative == 0) {
                 if (el >= 0) {
-                    owner = stEnsure(nodes, attrs, text, xroles, el, owner, tree, fpar);
+                    owner = stEnsure(nodes, attrs, text, xroles, el, owner, tree, fpar, fprev);
                 }
             }
             // D1416: an element of no type of its own laid out as a list
@@ -1258,7 +1313,7 @@ final class Tagged {
                 kid -= 1;
             }
         }
-        stSvgLinks(nodes, attrs, text, xroles, tree, fpar);
+        stSvgLinks(nodes, attrs, text, xroles, tree, fpar, fprev);
         stLogicalOrder(nodes, tree, forder);
         i = 0;
         while (i < nn) {

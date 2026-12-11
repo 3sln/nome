@@ -69,9 +69,9 @@ pub(crate) fn tp_justify_ancestor(nodes: &mut crate::port::Cells, left: i32, rig
             if a == b {
                 return a;
             }
-            b = node_at(nodes, b, nf_parent());
+            b = flat_parent(nodes, b);
         }
-        a = node_at(nodes, a, nf_parent());
+        a = flat_parent(nodes, a);
     }
     return left;
 }
@@ -491,7 +491,7 @@ pub fn tp_decorations(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate
     let ctx: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let col: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut got: i32 = 0;
-    let mut e: i32 = node_at(nodes, text, nf_parent());
+    let mut e: i32 = flat_parent(nodes, text);
     while e >= 0 {
         if node_at(nodes, e, nf_kind()) == nk_element() {
             let bits: i32 = tp_decoration_lines(t, rows, e);
@@ -537,7 +537,7 @@ pub fn tp_decorations(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate
                 got += 1;
             }
         }
-        e = node_at(nodes, e, nf_parent());
+        e = flat_parent(nodes, e);
     }
     return got;
 }
@@ -635,7 +635,7 @@ pub fn tp_link_of(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells
     // the attribute name are compared EXACTLY over the document's text,
     // as every host's string compare did; the `href` must hold
     // something other than ASCII white space. Every host's `linkOf`.
-    let mut el: i32 = node_at(nodes, tel, nf_parent());
+    let mut el: i32 = flat_parent(nodes, tel);
     while el >= 0 {
         if node_at(nodes, el, nf_kind()) != nk_element() {
             return -1;
@@ -668,7 +668,7 @@ pub fn tp_link_of(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells
         if el == stop {
             return -1;
         }
-        el = node_at(nodes, el, nf_parent());
+        el = flat_parent(nodes, el);
     }
     return -1;
 }
@@ -1007,7 +1007,7 @@ pub(crate) fn tp_para_text_of(boxes: &mut crate::port::Cells, kids: &mut crate::
             if (oe >= 0) && (oe != el) {
                 mode = ut_white_space(t, rows, oe);
                 if controlled == 0 {
-                    let guard_parent: i32 = node_at(nodes, oe, nf_parent());
+                    let guard_parent: i32 = flat_parent(nodes, oe);
                     controlled = cb_chain_needed(t, rows, nodes, guard_parent, el);
                 }
             }
@@ -2131,7 +2131,7 @@ pub(crate) fn tp_inline_rel(nodes: &mut crate::port::Cells, t: &[u8], rows: &mut
     // are the containing block's physical content width and height (-1
     // indefinite) a percentage is of: the box holding the lines, the
     // nearest block container (CSS 2.1 10.1 item 2).
-    let mut at: i32 = node_at(nodes, tel, nf_parent());
+    let mut at: i32 = flat_parent(nodes, tel);
     let mut sum: i32 = 0;
     let mut hops: i32 = 0;
     while (at >= 0) && ((at != el) && (hops < 4096)) {
@@ -2139,7 +2139,7 @@ pub(crate) fn tp_inline_rel(nodes: &mut crate::port::Cells, t: &[u8], rows: &mut
             let flip: i32 = ut_rtl(t, rows, at);
             sum += lo_rel_shift(t, rows, lens, at, axis, flip, cw, ch);
         }
-        at = node_at(nodes, at, nf_parent());
+        at = flat_parent(nodes, at);
         hops += 1;
     }
     if at < 0 {
@@ -2383,7 +2383,7 @@ pub fn tp_para_runs(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cel
                 shown = 0;
             }
             if shown == 1 {
-                let pe: i32 = node_at(nodes, tel, nf_parent());
+                let pe: i32 = flat_parent(nodes, tel);
                 let mut tcolour: i32 = colour;
                 let mut tspace: i32 = dl_srgb();
                 let mut tsize: i32 = size;

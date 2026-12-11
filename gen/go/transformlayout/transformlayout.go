@@ -22,7 +22,7 @@ func tlFilter(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, 
 	if el < 0 {
 		return 0
 	}
-	var parent int32 = dom.NodeAt(nodes, el, dom.NfParent())
+	var parent int32 = dom.FlatParent(nodes, el)
 	if (parent >= 0) && (dom.NodeAt(nodes, parent, dom.NfKind()) == dom.NkDocument()) {
 		return 0
 	}
@@ -125,7 +125,7 @@ func tlSplitCb(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte,
 	if el < 0 {
 		return -1
 	}
-	var a int32 = dom.NodeAt(nodes, el, dom.NfParent())
+	var a int32 = dom.FlatParent(nodes, el)
 	for a >= 0 {
 		if dom.NodeAt(nodes, a, dom.NfKind()) != dom.NkElement() {
 			return -1
@@ -151,7 +151,7 @@ func tlSplitCb(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte,
 				return ab
 			}
 		}
-		a = dom.NodeAt(nodes, a, dom.NfParent())
+		a = dom.FlatParent(nodes, a)
 	}
 	return -1
 }

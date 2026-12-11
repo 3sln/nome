@@ -45,7 +45,7 @@
   (cells-push nodes parent) (cells-push nodes -1) (cells-push nodes -1)
   (cells-push nodes -1) (cells-push nodes -1) (cells-push nodes attrs)
   (cells-push nodes attrs) (cells-push nodes 0) (cells-push nodes -1)
-  (cells-push nodes -1)
+  (cells-push nodes -1) (cells-push nodes -1)
   (return 0))
 
 ;; "UNDERLINE  line-throughoverlineunderlined": node 0 the first 23 bytes,

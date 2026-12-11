@@ -462,7 +462,7 @@ pub fn cv_specified(style: &mut crate::port::Cells, index: &mut crate::port::Cel
             if inh == 0 {
                 return cv_initial();
             }
-            at = node_at(nodes, at, nf_parent());
+            at = flat_parent(nodes, at);
             ceiling = -1;
             lrank = -1;
         } else {
@@ -486,7 +486,7 @@ pub fn cv_specified(style: &mut crate::port::Cells, index: &mut crate::port::Cel
                         if inh == 0 {
                             return cv_initial();
                         }
-                        at = node_at(nodes, at, nf_parent());
+                        at = flat_parent(nodes, at);
                         ceiling = -1;
                         lrank = -1;
                     }
@@ -501,7 +501,7 @@ pub fn cv_specified(style: &mut crate::port::Cells, index: &mut crate::port::Cel
                     if inh == 0 {
                         return cv_initial();
                     }
-                    at = node_at(nodes, at, nf_parent());
+                    at = flat_parent(nodes, at);
                     ceiling = -1;
                     lrank = -1;
                 }
@@ -511,7 +511,7 @@ pub fn cv_specified(style: &mut crate::port::Cells, index: &mut crate::port::Cel
                         return cv_initial();
                     }
                 }
-                at = node_at(nodes, at, nf_parent());
+                at = flat_parent(nodes, at);
                 ceiling = -1;
                 lrank = -1;
             }

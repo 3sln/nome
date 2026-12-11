@@ -35,7 +35,7 @@
                                add64 shr64]]
             [nome.port :refer [cells-len cells-at cells-push cells-set
                                cells-drop blob-u8 blob-len]]
-            [nome.dom :refer [node-count node-at nf-parent]]
+            [nome.dom :refer [node-count node-at flat-parent nf-parent]]
             [nome.boxtree :refer [bx-count bx-at bf-el]]
             [nome.fragment :refer [fr-stride ff-box ff-inline-size
                                    ff-block-size ff-mode ff-flow ff-padding ff-border]]
@@ -289,7 +289,7 @@
   (if (< (cells-len cq) (cq-head))
     (return -1))
   (let [^I32 nn (cells-at cq 3)
-        ^:mut ^I32 a (node-at nodes el (nf-parent))]
+        ^:mut ^I32 a (flat-parent nodes el)]
     (while (>= a 0)
       (do (if (< a nn)
             (let [^I32 row (+ (cq-head) (* a (cq-stride)))]
@@ -303,7 +303,7 @@
                         (do (if (== (cells-at cq (+ from k)) name)
                               (return a))
                             (set k (+ k 1)))))))))
-          (set a (node-at nodes a (nf-parent)))))
+          (set a (flat-parent nodes a))))
     (return -1)))
 
 ;; ------------------------------------------------- style queries (D1400)
@@ -516,7 +516,7 @@
   (comment "`el`'s style container: its parent, or the nearest ancestor whose")
   (comment "`container-name` lists the name. Its node, or -1.")
   (let [^I32 s (cq-style-start cq)
-        ^:mut ^I32 a (node-at nodes el (nf-parent))]
+        ^:mut ^I32 a (flat-parent nodes el)]
     (if (< s 0)
       (return -1))
     (let [^I32 nw (cells-at cq s)]
@@ -532,7 +532,7 @@
                         (do (if (== (cells-at cq (+ nf k)) name)
                               (return a))
                             (set k (+ k 1))))))))
-            (set a (node-at nodes a (nf-parent)))))
+            (set a (flat-parent nodes a))))
       (return -1))))
 
 (defn ^I32 cq-tv [^I32 v]

@@ -148,8 +148,12 @@ func NfShadow() int32 {
 	return 12
 }
 
-func NodeStride() int32 {
+func NfFlatParent() int32 {
 	return 13
+}
+
+func NodeStride() int32 {
+	return 14
 }
 
 func NfPublic() int32 {
@@ -258,6 +262,20 @@ func NodeAt(nodes *port.Cells, i int32, f int32) int32 {
 	return nodesV[(i*NodeStride())+f]
 }
 
+func FlatParent(nodes *port.Cells, n int32) int32 {
+	// The parent `n` INHERITS from and its box is laid out in
+	// (D1646): the flat tree's (CSS Scoping 1 2.2) -- the slot it was
+	// assigned to, the host for a shadow root's own child, and its DOM
+	// parent otherwise. A node no slot took keeps its DOM parent, the
+	// host, and is never laid out. A document with no shadow root has
+	// no such node, so this IS `nf-parent` there.
+	var s int32 = NodeAt(nodes, n, NfFlatParent())
+	if s >= 0 {
+		return s
+	}
+	return NodeAt(nodes, n, NfParent())
+}
+
 func FirstChild(nodes *port.Cells, n int32) int32 {
 	nodesV := nodes.V
 	// The first child -- and -1 for every kind whose fields 4 and 5 are
@@ -307,6 +325,7 @@ func NewNode(nodes *port.Cells, kind int32, start int32, span int32) int32 {
 	port.CellsPush(nodes, -1)
 	port.CellsPush(nodes, -1)
 	port.CellsPush(nodes, NsHtml())
+	port.CellsPush(nodes, -1)
 	port.CellsPush(nodes, -1)
 	port.CellsPush(nodes, -1)
 	var idx int32 = at / NodeStride()

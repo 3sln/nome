@@ -283,7 +283,7 @@ func syClassifyOne(style *port.Cells, nodes *port.Cells, byel *port.Cells, nodes
 	nodesSyV := nodesSy.V
 	// Node `e`'s class, its parent already classified (or a root):
 	// found, or made.
-	var p int32 = dom.NodeAt(nodes, e, dom.NfParent())
+	var p int32 = dom.FlatParent(nodes, e)
 	var pc int32 = SyClassOf(nodesSy, p)
 	var kind int32 = dom.NodeAt(nodes, e, dom.NfKind())
 	var from int32 = syRowsFrom(byel, e)
@@ -378,7 +378,7 @@ func SyClassify(style *port.Cells, nodes *port.Cells, rows *port.Cells, byel *po
 					x = -1
 				} else {
 					port.CellsPush(chain, x)
-					x = dom.NodeAt(nodes, x, dom.NfParent())
+					x = dom.FlatParent(nodes, x)
 				}
 			}
 			var k int32 = port.CellsLen(chain) - 1
@@ -413,7 +413,7 @@ func syDists(classes *port.Cells, rows *port.Cells, nodes *port.Cells, c int32) 
 			if x == w {
 				x = -1
 			} else {
-				x = dom.NodeAt(nodes, x, dom.NfParent())
+				x = dom.FlatParent(nodes, x)
 				d += 1
 				if d > dom.NodeCount(nodes) {
 					x = -1
@@ -424,7 +424,7 @@ func syDists(classes *port.Cells, rows *port.Cells, nodes *port.Cells, c int32) 
 		var k int32 = 0
 		for k < d {
 			if y >= 0 {
-				y = dom.NodeAt(nodes, y, dom.NfParent())
+				y = dom.FlatParent(nodes, y)
 			}
 			k += 1
 		}
@@ -487,7 +487,7 @@ func SyIndexGrow(rows *port.Cells, nodes *port.Cells) int32 {
 		port.CellsPush(rows, 0)
 		for q0 < n {
 			port.CellsPush(rows, -1)
-			port.CellsPush(rows, dom.NodeAt(nodes, q0, dom.NfParent()))
+			port.CellsPush(rows, dom.FlatParent(nodes, q0))
 			q0 += 1
 		}
 		return n
@@ -513,7 +513,7 @@ func SyIndexGrow(rows *port.Cells, nodes *port.Cells) int32 {
 	for e < n {
 		var at int32 = usedtext.UtIndexBase() + (2 * e)
 		port.CellsSet(rows, at, -1)
-		port.CellsSet(rows, at+1, dom.NodeAt(nodes, e, dom.NfParent()))
+		port.CellsSet(rows, at+1, dom.FlatParent(nodes, e))
 		e += 1
 	}
 	port.CellsSet(rows, 1, n)
@@ -544,7 +544,7 @@ func syChainSame(rows *port.Cells, nodes *port.Cells, el int32, steps int32) int
 	var x int32 = el
 	var k int32 = 0
 	for (k < steps) && (x >= 0) {
-		var p int32 = dom.NodeAt(nodes, x, dom.NfParent())
+		var p int32 = dom.FlatParent(nodes, x)
 		if usedtext.UtNodeParent(rows, x) != p {
 			return 0
 		}
@@ -588,7 +588,7 @@ func syCopyIndexed(rows *port.Cells, nodesSy *port.Cells, classes *port.Cells, n
 		var w int32 = el
 		var k int32 = 0
 		for k < d {
-			w = dom.NodeAt(nodes, w, dom.NfParent())
+			w = dom.FlatParent(nodes, w)
 			k += 1
 		}
 		var code int32 = usedtext.UtWriterCode(rows, el, w)
@@ -628,7 +628,7 @@ func SyCopy(rows *port.Cells, nodesSy *port.Cells, classes *port.Cells, nodes *p
 		var w int32 = el
 		var k int32 = 0
 		for k < d {
-			w = dom.NodeAt(nodes, w, dom.NfParent())
+			w = dom.FlatParent(nodes, w)
 			k += 1
 		}
 		port.CellsSet(rows, o, port.CellsAt(rows, i))

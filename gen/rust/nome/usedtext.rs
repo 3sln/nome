@@ -2405,7 +2405,7 @@ pub(crate) fn ut_align_word(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut
         if writer < 0 {
             return 0;
         }
-        at = node_at(nodes, writer, nf_parent());
+        at = flat_parent(nodes, writer);
         if at < 0 {
             return 0;
         }
@@ -3119,7 +3119,7 @@ pub fn ut_float_eligible(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut cr
     if ut_out_of_flow(t, rows, nodes, el) == 1 {
         return 0;
     }
-    let p: i32 = node_at(nodes, el, nf_parent());
+    let p: i32 = flat_parent(nodes, el);
     if p >= 0 {
         if node_at(nodes, p, nf_kind()) == nk_element() {
             if ut_word(t, rows, p, us_display(), kwt_flex_or_grid()) >= 0 {
@@ -3271,7 +3271,7 @@ pub fn ut_flex_align(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate:
     if ut_ends_in_baseline(t, rows, el, us_align_self()) == 1 {
         return ca_baseline();
     }
-    let p: i32 = node_at(nodes, el, nf_parent());
+    let p: i32 = flat_parent(nodes, el);
     if p >= 0 {
         if node_at(nodes, p, nf_kind()) == nk_element() {
             return ut_items_align(t, rows, p);

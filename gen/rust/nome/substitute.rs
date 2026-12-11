@@ -266,7 +266,7 @@ pub fn su_unset(style: &mut crate::port::Cells, index: &mut crate::port::Cells, 
     // inherits -- the custom test first, a custom key being negative --
     // else a registered initial value, else the initial value (0).
     if (cp_is_custom(row) == 1) || (inherits(row) == 1) {
-        let p: i32 = node_at(nodes, el, nf_parent());
+        let p: i32 = flat_parent(nodes, el);
         if p >= 0 {
             return su_value(style, index, nodes, cnames, ctext, cdt, cdx, cdb, p, row, depth + 1, out, info);
         }
@@ -414,7 +414,7 @@ pub(crate) fn su_font_unit(raw: &mut Vec<u8>, toks: &mut crate::port::Cells, k: 
     return 0;
 }
 pub(crate) fn su_is_root(nodes: &mut crate::port::Cells, el: i32) -> i32 {
-    let p: i32 = node_at(nodes, el, nf_parent());
+    let p: i32 = flat_parent(nodes, el);
     if p < 0 {
         return 1;
     }
@@ -540,7 +540,7 @@ pub fn su_value(style: &mut crate::port::Cells, index: &mut crate::port::Cells, 
         return 0;
     }
     if su_th_rule(style, nodes, r, row) == 1 {
-        let up: i32 = node_at(nodes, sv_at(style, r, vf_el()), nf_parent());
+        let up: i32 = flat_parent(nodes, sv_at(style, r, vf_el()));
         if up >= 0 {
             if su_value(style, index, nodes, cnames, ctext, cdt, cdx, cdb, up, row, depth + 1, out, info) == 1 {
                 if kw_index(&(out)[..], 0, (out).len() as i32, kwt_text_align()) != 0 {
@@ -623,7 +623,7 @@ pub fn su_value(style: &mut crate::port::Cells, index: &mut crate::port::Cells, 
                 ok = 0;
             }
             if wide == wk_inherit() {
-                let parent: i32 = node_at(nodes, at, nf_parent());
+                let parent: i32 = flat_parent(nodes, at);
                 if parent >= 0 {
                     return su_value(style, index, nodes, cnames, ctext, cdt, cdx, cdb, parent, row, depth + 1, out, info);
                 }
@@ -1033,7 +1033,7 @@ pub(crate) fn su_profiled(style: &mut crate::port::Cells, index: &mut crate::por
             su_append(v, out);
             return writer;
         }
-        let up: i32 = node_at(nodes, at, nf_parent());
+        let up: i32 = flat_parent(nodes, at);
         if (inherits(row) == 1) && (up >= 0) {
             at = up;
             writer = up;
@@ -1085,7 +1085,7 @@ pub(crate) fn su_mark_suffix(style: &mut crate::port::Cells, index: &mut crate::
             let mut up: i32 = 0;
             let mut a: i32 = base;
             while (a >= 0) && (a != crate::port::cells_at(info, q)) {
-                a = node_at(nodes, a, nf_parent());
+                a = flat_parent(nodes, a);
                 up += 1;
             }
             if a < 0 {
@@ -1200,7 +1200,7 @@ pub fn su_value_marked(style: &mut crate::port::Cells, index: &mut crate::port::
         let mut q: i32 = 0;
         let body: &mut Vec<u8> = &mut Vec::<u8>::new();
         while (a >= 0) && (a != crate::port::cells_at(info, 0)) {
-            a = node_at(nodes, a, nf_parent());
+            a = flat_parent(nodes, a);
             up += 1;
         }
         if a < 0 {

@@ -19,7 +19,7 @@
                               nk-element nk-text nk-shadow
                               node-at node-count attr-at af-name af-name-span
                               af-value af-value-span first-child
-                              new-node new-element append-child add-attr
+                              new-node new-element append-child add-attr nf-flat-parent
                               text-push node-put nf-shadow-mode sr-closed
                               sr-ua-details ns-html]]
             [nome.tags :refer [tag-slot tag-details tag-summary tag-style]]
@@ -295,10 +295,12 @@
           (set c (node-at nodes c (nf-next)))))
     (return count)))
 
-(defn ^:pub ^I32 assign [^:mut ^Cells slotof ^Cells nodes ^Cells attrs
-                         ^Cells text]
-  (comment "Assign every shadow host's children in the document. Answers how")
-  (comment "many slottables found a slot.")
+(defn ^:pub ^I32 assign-slots [^:mut ^Cells slotof ^Cells nodes ^Cells attrs
+                               ^Cells text]
+  (comment "Assign every shadow host's children in the document into")
+  (comment "`slotof`, leaving the nodes as they are. Answers how many")
+  (comment "slottables found a slot. `assign` is this and the nodes' own")
+  (comment "record of it.")
   (comment "")
   (comment "ONE PASS OVER THE ARENA rather than a walk from the root: a")
   (comment "shadow root is not reachable through `first-child`, by design")
@@ -333,6 +335,32 @@
                                                  i sh)))))))))
           (set i (+ i 1))))
     (return count)))
+
+(defn ^:pub ^I32 assign [^:mut ^Cells slotof ^:mut ^Cells nodes ^Cells attrs
+                         ^Cells text]
+  (comment "Assign every shadow host's children in the document, and record")
+  (comment "the flat tree's parent where it is not the DOM's in each node's")
+  (comment "`nf-flat-parent` (D1646), the cell `dom/flat-parent` reads and")
+  (comment "every reader of an inherited value climbs: an assigned node's")
+  (comment "slot, and a shadow root's own child's host. Every node's cell is")
+  (comment "written, -1 where the two parents agree, so a second assignment")
+  (comment "after the tree changed leaves nothing stale behind. Answers how")
+  (comment "many slottables found a slot.")
+  (let [^I32 base (cells-len slotof)
+        ^I32 got (assign-slots slotof nodes attrs text)
+        ^I32 n (node-count nodes)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (let [^I32 s (cells-at slotof (+ base i))
+            ^I32 p (node-at nodes i (nf-parent))
+            ^:mut ^I32 up s]
+        (if (< s 0)
+          (if (>= p 0)
+            (if (== (node-at nodes p (nf-kind)) (nk-shadow))
+              (set up (node-at nodes p (nf-parent))))))
+        (node-put nodes i (nf-flat-parent) up)
+        (set i (+ i 1))))
+    (return got)))
 
 (defn ^:pub ^I32 slot-of [^Cells slotof ^I32 n]
   (comment "The slot `n` was assigned to, or -1.")
@@ -373,7 +401,7 @@
   (comment "mixed with which slot each one went to, so that four languages")
   (comment "have to agree about the ORDER a shadow tree is walked in and")
   (comment "not merely about the count.")
-  (let [^I32 got (assign slotof nodes attrs text)
+  (let [^I32 got (assign-slots slotof nodes attrs text)
         ^I32 n (cells-len slotof)
         ^:mut ^I32 acc got
         ^:mut ^I32 i 0]

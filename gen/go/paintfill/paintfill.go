@@ -47,7 +47,7 @@ func PfHidden(t []byte, rows *port.Cells, nodes *port.Cells, el int32) int32 {
 	}
 	var at int32 = el
 	if dom.NodeAt(nodes, at, dom.NfKind()) == dom.NkText() {
-		at = dom.NodeAt(nodes, at, dom.NfParent())
+		at = dom.FlatParent(nodes, at)
 	}
 	if at < 0 {
 		return 0
@@ -65,7 +65,7 @@ func PfHiddenMemo(t []byte, rows *port.Cells, nodes *port.Cells, el int32, memo 
 	}
 	var at int32 = el
 	if dom.NodeAt(nodes, at, dom.NfKind()) == dom.NkText() {
-		at = dom.NodeAt(nodes, at, dom.NfParent())
+		at = dom.FlatParent(nodes, at)
 	}
 	if at < 0 {
 		return 0

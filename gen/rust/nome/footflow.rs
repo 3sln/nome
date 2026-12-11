@@ -26,7 +26,7 @@ use crate::nome::textfaces::*;
 use crate::nome::usedtext::*;
 
 pub fn fl_in_columns(nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, el: i32) -> i32 {
-    let mut n: i32 = node_at(nodes, el, nf_parent());
+    let mut n: i32 = flat_parent(nodes, el);
     while n >= 0 {
         if node_at(nodes, n, nf_kind()) == nk_element() {
             if ut_word(t, rows, n, us_column_span(), kwt_column_span()) == 1 {
@@ -44,7 +44,7 @@ pub fn fl_in_columns(nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate:
                 }
             }
         }
-        n = node_at(nodes, n, nf_parent());
+        n = flat_parent(nodes, n);
     }
     return 0;
 }
@@ -143,7 +143,7 @@ pub(crate) fn fl_bind_owner(mut records: &mut crate::port::Cells, mut bound: &mu
             }
             i = crate::port::cells_at(next, i);
         }
-        at = node_at(nodes, at, nf_parent());
+        at = flat_parent(nodes, at);
     }
     return 0;
 }

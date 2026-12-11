@@ -16,7 +16,7 @@
       "file": "seeds/HTMLTree/empty.bin",
       "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "origin": "seed",
-      "answer_sha256": "fc77d31218a94c91fd6b6e355a2f5cd26d0c67ff85662aad440baa3e5bd89edd"
+      "answer_sha256": "391cf6f23bb4e97b61eac0a5a68c37a1103c6ebae77a00c3635e354e597893f9"
     },
     {
       "kind": 2,
@@ -184,7 +184,7 @@
       "file": "seeds/HTMLTree/tree.bin",
       "sha256": "6aeda791286929d794964ac8261996eb2a1c76f1c6a83a96ae2c2021056951b3",
       "origin": "seed",
-      "answer_sha256": "325837f41bc9a4d6ca65dba5d06e30aedcc6fb32592693aa75c8e88c8c53e0d3"
+      "answer_sha256": "9f83443609a2070c6a05a69dfeaf2d97be5d771a80769dc2d07a03613db8fae6"
     },
     {
       "kind": 2,
@@ -392,7 +392,7 @@
       "file": "seeds/SVG/svg.bin",
       "sha256": "15465ff661dbeb9aca9ab28f548671903b25fb7431ef5da760b6632def570218",
       "origin": "seed",
-      "answer_sha256": "9a29ca9422053b6b3a0b12c9f72fc965daf1b2d25d1e88458387fc7a63267c0d"
+      "answer_sha256": "5aafc2f1b6ea7a24e449ee1570e81ae3ac98309d20305ad5e3f583fca31f2961"
     },
     {
       "kind": 17,

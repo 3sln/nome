@@ -287,9 +287,11 @@ pub(crate) fn assign_details(mut slotof: &mut crate::port::Cells, nodes: &mut cr
     }
     return count;
 }
-pub fn assign(mut slotof: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells) -> i32 {
-    // Assign every shadow host's children in the document. Answers how
-    // many slottables found a slot.
+pub fn assign_slots(mut slotof: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells) -> i32 {
+    // Assign every shadow host's children in the document into
+    // `slotof`, leaving the nodes as they are. Answers how many
+    // slottables found a slot. `assign` is this and the nodes' own
+    // record of it.
     // 
     // ONE PASS OVER THE ARENA rather than a walk from the root: a
     // shadow root is not reachable through `first-child`, by design
@@ -318,6 +320,35 @@ pub fn assign(mut slotof: &mut crate::port::Cells, nodes: &mut crate::port::Cell
         i += 1;
     }
     return count;
+}
+pub fn assign(mut slotof: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells) -> i32 {
+    // Assign every shadow host's children in the document, and record
+    // the flat tree's parent where it is not the DOM's in each node's
+    // `nf-flat-parent` (D1646), the cell `dom/flat-parent` reads and
+    // every reader of an inherited value climbs: an assigned node's
+    // slot, and a shadow root's own child's host. Every node's cell is
+    // written, -1 where the two parents agree, so a second assignment
+    // after the tree changed leaves nothing stale behind. Answers how
+    // many slottables found a slot.
+    let base: i32 = crate::port::cells_len(slotof);
+    let got: i32 = assign_slots(slotof, nodes, attrs, text);
+    let n: i32 = node_count(nodes);
+    let mut i: i32 = 0;
+    while i < n {
+        let s: i32 = crate::port::cells_at(slotof, base + i);
+        let p: i32 = node_at(nodes, i, nf_parent());
+        let mut up: i32 = s;
+        if s < 0 {
+            if p >= 0 {
+                if node_at(nodes, p, nf_kind()) == nk_shadow() {
+                    up = node_at(nodes, p, nf_parent());
+                }
+            }
+        }
+        node_put(nodes, i, nf_flat_parent(), up);
+        i += 1;
+    }
+    return got;
 }
 pub fn slot_of(slotof: &mut crate::port::Cells, n: i32) -> i32 {
     // The slot `n` was assigned to, or -1.
@@ -364,7 +395,7 @@ pub fn probe(mut slotof: &mut crate::port::Cells, nodes: &mut crate::port::Cells
     // mixed with which slot each one went to, so that four languages
     // have to agree about the ORDER a shadow tree is walked in and
     // not merely about the count.
-    let got: i32 = assign(slotof, nodes, attrs, text);
+    let got: i32 = assign_slots(slotof, nodes, attrs, text);
     let n: i32 = crate::port::cells_len(slotof);
     let mut acc: i32 = got;
     let mut i: i32 = 0;

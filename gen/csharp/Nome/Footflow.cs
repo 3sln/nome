@@ -6,7 +6,7 @@ namespace Nome;
 
 internal static class Footflow {
     public static int FlInColumns(Port.Cells nodes, byte[] t, Port.Cells rows, int el) {
-        int n = Dom.NodeAt(nodes, el, Dom.NfParent());
+        int n = Dom.FlatParent(nodes, el);
         while (n >= 0) {
             if (Dom.NodeAt(nodes, n, Dom.NfKind()) == Dom.NkElement()) {
                 if (Usedtext.UtWord(t, rows, n, Usedtext.UsColumnSpan(), Kwtable.KwtColumnSpan()) == 1) {
@@ -24,7 +24,7 @@ internal static class Footflow {
                     }
                 }
             }
-            n = Dom.NodeAt(nodes, n, Dom.NfParent());
+            n = Dom.FlatParent(nodes, n);
         }
         return 0;
     }
@@ -123,7 +123,7 @@ internal static class Footflow {
                 }
                 i = Port.CellsAt(next, i);
             }
-            at = Dom.NodeAt(nodes, at, Dom.NfParent());
+            at = Dom.FlatParent(nodes, at);
         }
         return 0;
     }

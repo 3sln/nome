@@ -10,7 +10,7 @@ final class Transformlayout {
         if (el < 0) {
             return 0;
         }
-        int parent = Dom.nodeAt(nodes, el, Dom.nfParent());
+        int parent = Dom.flatParent(nodes, el);
         if ((parent >= 0) && (Dom.nodeAt(nodes, parent, Dom.nfKind()) == Dom.nkDocument())) {
             return 0;
         }
@@ -104,7 +104,7 @@ final class Transformlayout {
         if (el < 0) {
             return -1;
         }
-        int a = Dom.nodeAt(nodes, el, Dom.nfParent());
+        int a = Dom.flatParent(nodes, el);
         while (a >= 0) {
             if (Dom.nodeAt(nodes, a, Dom.nfKind()) != Dom.nkElement()) {
                 return -1;
@@ -130,7 +130,7 @@ final class Transformlayout {
                     return ab;
                 }
             }
-            a = Dom.nodeAt(nodes, a, Dom.nfParent());
+            a = Dom.flatParent(nodes, a);
         }
         return -1;
     }

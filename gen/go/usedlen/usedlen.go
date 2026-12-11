@@ -456,7 +456,7 @@ func UlRootEl(nodes *port.Cells) int32 {
 	var n int32 = dom.NodeCount(nodes)
 	for e < n {
 		if dom.NodeAt(nodes, e, dom.NfKind()) == dom.NkElement() {
-			var p int32 = dom.NodeAt(nodes, e, dom.NfParent())
+			var p int32 = dom.FlatParent(nodes, e)
 			if p < 0 {
 				return e
 			}
@@ -493,7 +493,7 @@ func UlCqCtx(ctx *port.Cells, cqv *port.Cells, nodes *port.Cells, el int32) int3
 		return 0
 	}
 	var nn int32 = cqvV[b+3]
-	var a int32 = dom.NodeAt(nodes, el, dom.NfParent())
+	var a int32 = dom.FlatParent(nodes, el)
 	var gotI int32 = 0
 	var gotB int32 = 0
 	for (a >= 0) && ((gotI * gotB) == 0) {
@@ -510,7 +510,7 @@ func UlCqCtx(ctx *port.Cells, cqv *port.Cells, nodes *port.Cells, el int32) int3
 				ctxV[cssvalues.CxCqb()] = cqvV[row+2]
 			}
 		}
-		a = dom.NodeAt(nodes, a, dom.NfParent())
+		a = dom.FlatParent(nodes, a)
 	}
 	return gotI + gotB
 }
@@ -592,7 +592,7 @@ func ulSizeGet(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells,
 		port.CellsSet(sizes, el, inherited)
 		return inherited
 	}
-	var parent int32 = dom.NodeAt(nodes, el, dom.NfParent())
+	var parent int32 = dom.FlatParent(nodes, el)
 	var base int32 = ulSizeGet(t, rows, nodes, sizes, toks, prog, ops, stack, ctx, um, cqv, lens, lhs, root, vw, vh, parent)
 	var i int32 = usedtext.UtAt(rows, el, usedtext.UsFontSize())
 	var size int32 = base
@@ -691,7 +691,7 @@ func ulLhEval(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, 
 		var wsize int32 = ulSizeGet(t, rows, nodes, sizes, toks, prog, ops, stack, ctx, um, cqv, lens, lhs, root, vw, vh, w)
 		var from int32 = ulFrom(t, rows, i)
 		var to int32 = ulTo(t, rows, i)
-		var wparent int32 = dom.NodeAt(nodes, w, dom.NfParent())
+		var wparent int32 = dom.FlatParent(nodes, w)
 		var plh int32 = 0
 		var prlh int32 = 0
 		if ulHasLhAt(t, from, to) == 1 {
@@ -746,7 +746,7 @@ func ulLhFor(t []byte, rows *port.Cells, nodes *port.Cells, sizes *port.Cells, l
 	// `line-height` or `font-size`.
 	if selfref == 1 {
 		if w >= 0 {
-			var up int32 = dom.NodeAt(nodes, w, dom.NfParent())
+			var up int32 = dom.FlatParent(nodes, w)
 			return ulLhGet(t, rows, nodes, sizes, lens, lhs, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, up)
 		}
 	}
@@ -1035,7 +1035,7 @@ func UlMixedText(t []byte, mx int32, lw int32, nodes *port.Cells, sizes *port.Ce
 		var w int32 = lw
 		var u int32 = 0
 		for (u < port.CellsAt(ws, q)) && (w >= 0) {
-			w = dom.NodeAt(nodes, w, dom.NfParent())
+			w = dom.FlatParent(nodes, w)
 			u += 1
 		}
 		if w < 0 {

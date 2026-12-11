@@ -77,7 +77,7 @@
             [nome.port :refer [blob-u8 blob-len cells-len cells-at cells-push
                                cells-set cells-drop]]
             [nome.dom :refer [node-count node-at first-child nf-kind nf-next
-                              nf-parent nf-shadow nf-ns ns-html nk-element name-folds doc-xml
+                              nf-parent flat-parent nf-shadow nf-ns ns-html nk-element name-folds doc-xml
                               nf-tag nk-document]]
             [nome.tags :refer [tag-html tag-body]]
             [nome.sheet :refer [url-ref rule-count rule-at rf-kind rf-first-kid
@@ -1525,8 +1525,11 @@
                            ^I32 lo ^I32 hi]
   (comment "Each element's writing mode and direction, positions `lo` to")
   (comment "`hi` IN ORDER: its own winning declaration's keyword, else its")
-  (comment "parent's (both inherit; a parent that is not an element, or a")
-  (comment "shadow root, reads 0). THE ONE TOP-DOWN STEP of the cascade, and")
+  (comment "FLAT parent's (both inherit, D1646: a slotted element's slot's, a")
+  (comment "shadow root's own child's host's; a parent that is not an element")
+  (comment "reads 0). The element list puts a host before its shadow tree")
+  (comment "and a slot before the light children it takes, so the parent is")
+  (comment "always done first. THE ONE TOP-DOWN STEP of the cascade, and")
   (comment "it runs between the match and the winners because the fold needs")
   (comment "it before any winner is asked for (D561). The winner is")
   (comment "`cc-winner`'s over the element's candidates for that property")
@@ -1535,7 +1538,7 @@
         ^:mut ^I32 p lo]
     (while (< p hi)
       (let [^I32 el (cw-el-at cel p)
-            ^I32 parent (node-at nodes el (nf-parent))
+            ^I32 parent (flat-parent nodes el)
             ^:mut ^I32 mode 0
             ^:mut ^I32 dir 0]
         (if (>= parent 0)

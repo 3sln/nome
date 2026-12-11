@@ -56,7 +56,7 @@ pub(crate) fn lb_pct_auto(nodes: &mut crate::port::Cells, t: &[u8], rows: &mut c
         if ut_word(t, rows, at, us_position(), kwt_out_of_flow()) >= 0 {
             return 0;
         }
-        let up: i32 = node_at(nodes, at, nf_parent());
+        let up: i32 = flat_parent(nodes, at);
         if up < 0 {
             return 0;
         }
@@ -123,7 +123,7 @@ pub(crate) fn lb_max_sized(nodes: &mut crate::port::Cells, t: &[u8], rows: &mut 
     if ut_word(t, rows, el, us_position(), kwt_out_of_flow()) >= 0 {
         return 1;
     }
-    let up: i32 = node_at(nodes, el, nf_parent());
+    let up: i32 = flat_parent(nodes, el);
     if up < 0 {
         return 0;
     }
@@ -415,7 +415,7 @@ pub(crate) fn lb_blank_text(boxes: &mut crate::port::Cells, nodes: &mut crate::p
     if node_at(nodes, el, nf_kind()) != nk_text() {
         return 0;
     }
-    let mode: i32 = ut_white_space(t, rows, node_at(nodes, el, nf_parent()));
+    let mode: i32 = ut_white_space(t, rows, flat_parent(nodes, el));
     let at: i32 = node_at(nodes, el, nf_start());
     let span: i32 = node_at(nodes, el, nf_span());
     let mut i: i32 = 0;

@@ -54,7 +54,7 @@
                               af-value-span af-next]]
             [nome.tags :refer [tag-link tag-style tag-a]]
             [nome.flat :refer [fl-walk]]
-            [nome.slots :refer [assign]]
+            [nome.slots :refer [assign-slots]]
             [nome.display :refer [dp-outer dp-inner dp-size ot-none ot-contents
                                   ot-block ot-inline it-flow it-flow-root
                                   it-table-cell it-table-caption]]
@@ -405,7 +405,7 @@
         ^Cells seen (new-cells)
         ^I32 nn (node-count nodes)
         ^:mut ^I32 i 0]
-    (assign slotof nodes attrs text)
+    (assign-slots slotof nodes attrs text)
     (fl-walk order fpar nodes slotof 0)
     (cells-fill seen nn 0)
     (while (< i (cells-len xr))

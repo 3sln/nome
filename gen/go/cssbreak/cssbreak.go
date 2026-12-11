@@ -22,9 +22,9 @@ func CbCommonEl(nodes *port.Cells, a int32, b int32, fallback int32) int32 {
 			if left == right {
 				return left
 			}
-			right = dom.NodeAt(nodes, right, dom.NfParent())
+			right = dom.FlatParent(nodes, right)
 		}
-		left = dom.NodeAt(nodes, left, dom.NfParent())
+		left = dom.FlatParent(nodes, left)
 	}
 	return fallback
 }
@@ -35,7 +35,7 @@ func CbChainNeeded(t []byte, rows *port.Cells, nodes *port.Cells, el int32, stop
 		if usedtext.UtWhiteSpace(t, rows, at) != 0 {
 			return 1
 		}
-		at = dom.NodeAt(nodes, at, dom.NfParent())
+		at = dom.FlatParent(nodes, at)
 	}
 	return 0
 }

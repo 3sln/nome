@@ -324,9 +324,11 @@ func assignDetails(slotof *port.Cells, nodes *port.Cells, host int32, shadow int
 	return count
 }
 
-func Assign(slotof *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells) int32 {
-	// Assign every shadow host's children in the document. Answers how
-	// many slottables found a slot.
+func AssignSlots(slotof *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells) int32 {
+	// Assign every shadow host's children in the document into
+	// `slotof`, leaving the nodes as they are. Answers how many
+	// slottables found a slot. `assign` is this and the nodes' own
+	// record of it.
 	//
 	// ONE PASS OVER THE ARENA rather than a walk from the root: a
 	// shadow root is not reachable through `first-child`, by design
@@ -355,6 +357,36 @@ func Assign(slotof *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port
 		i += 1
 	}
 	return count
+}
+
+func Assign(slotof *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells) int32 {
+	// Assign every shadow host's children in the document, and record
+	// the flat tree's parent where it is not the DOM's in each node's
+	// `nf-flat-parent` (D1646), the cell `dom/flat-parent` reads and
+	// every reader of an inherited value climbs: an assigned node's
+	// slot, and a shadow root's own child's host. Every node's cell is
+	// written, -1 where the two parents agree, so a second assignment
+	// after the tree changed leaves nothing stale behind. Answers how
+	// many slottables found a slot.
+	var base int32 = port.CellsLen(slotof)
+	var got int32 = AssignSlots(slotof, nodes, attrs, text)
+	var n int32 = dom.NodeCount(nodes)
+	var i int32 = 0
+	for i < n {
+		var s int32 = port.CellsAt(slotof, base+i)
+		var p int32 = dom.NodeAt(nodes, i, dom.NfParent())
+		var up int32 = s
+		if s < 0 {
+			if p >= 0 {
+				if dom.NodeAt(nodes, p, dom.NfKind()) == dom.NkShadow() {
+					up = dom.NodeAt(nodes, p, dom.NfParent())
+				}
+			}
+		}
+		dom.NodePut(nodes, i, dom.NfFlatParent(), up)
+		i += 1
+	}
+	return got
 }
 
 func SlotOf(slotof *port.Cells, n int32) int32 {
@@ -406,7 +438,7 @@ func Probe(slotof *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.
 	// mixed with which slot each one went to, so that four languages
 	// have to agree about the ORDER a shadow tree is walked in and
 	// not merely about the count.
-	var got int32 = Assign(slotof, nodes, attrs, text)
+	var got int32 = AssignSlots(slotof, nodes, attrs, text)
 	var n int32 = port.CellsLen(slotof)
 	var acc int32 = got
 	var i int32 = 0

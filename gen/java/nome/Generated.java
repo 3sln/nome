@@ -1291,7 +1291,7 @@ final class Generated {
         Port.Cells order = Port.newCells();
         Port.Cells fpar = Port.newCells();
         int i = 0;
-        Slots.assign(slotof, nodes, attrs, text);
+        Slots.assignSlots(slotof, nodes, attrs, text);
         Flat.flWalk(order, fpar, nodes, slotof, 0);
         Port.cellsPush(ftree, Port.cellsLen(order));
         while (i < Port.cellsLen(order)) {

@@ -42,7 +42,7 @@ internal static class Layoutbreak {
             if (Usedtext.UtWord(t, rows, at, Usedtext.UsPosition(), Kwtable.KwtOutOfFlow()) >= 0) {
                 return 0;
             }
-            int up = Dom.NodeAt(nodes, at, Dom.NfParent());
+            int up = Dom.FlatParent(nodes, at);
             if (up < 0) {
                 return 0;
             }
@@ -109,7 +109,7 @@ internal static class Layoutbreak {
         if (Usedtext.UtWord(t, rows, el, Usedtext.UsPosition(), Kwtable.KwtOutOfFlow()) >= 0) {
             return 1;
         }
-        int up = Dom.NodeAt(nodes, el, Dom.NfParent());
+        int up = Dom.FlatParent(nodes, el);
         if (up < 0) {
             return 0;
         }
@@ -401,7 +401,7 @@ internal static class Layoutbreak {
         if (Dom.NodeAt(nodes, el, Dom.NfKind()) != Dom.NkText()) {
             return 0;
         }
-        int mode = Usedtext.UtWhiteSpace(t, rows, Dom.NodeAt(nodes, el, Dom.NfParent()));
+        int mode = Usedtext.UtWhiteSpace(t, rows, Dom.FlatParent(nodes, el));
         int at = Dom.NodeAt(nodes, el, Dom.NfStart());
         int span = Dom.NodeAt(nodes, el, Dom.NfSpan());
         int i = 0;

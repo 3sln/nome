@@ -41,7 +41,7 @@
                                cells-set cells-append cells-fill blob-u8 text-inputs text-each]]
             [nome.boxtree :refer [ruby-mode-el bx-marker bx-count bx-at bx-kid bf-el bf-outer
                                   bf-inner bf-count]]
-            [nome.dom :refer [node-at node-count nf-kind nf-parent nf-prev nf-first nf-start nf-span
+            [nome.dom :refer [node-at flat-parent node-count nf-kind nf-parent nf-prev nf-first nf-start nf-span
                               nf-attrs nk-text nk-element attr-at af-next
                               af-name af-name-span af-value af-value-span]]
             [nome.display :refer [ot-inline it-flow it-ruby-segment it-flex it-table-cell]]
@@ -184,8 +184,8 @@
   (while (>= a 0)
    (do (let [^:mut ^I32 b right]
         (while (>= b 0)
-         (do (if (== a b) (return a)) (set b (node-at nodes b (nf-parent))))))
-       (set a (node-at nodes a (nf-parent)))))
+         (do (if (== a b) (return a)) (set b (flat-parent nodes b)))))
+       (set a (flat-parent nodes a))))
   (return left)))
 (defn ^I32 tp-justify-boundaries [^Cells boxes ^Cells nodes ^Blob t ^Cells rows
                                  ^Cells cps ^Cells owner ^I32 el ^:mut ^Cells buf]
@@ -528,7 +528,7 @@
         ^Cells ctx (new-cells)
         ^Cells col (new-cells)
         ^:mut ^I32 got 0
-        ^:mut ^I32 e (node-at nodes text (nf-parent))]
+        ^:mut ^I32 e (flat-parent nodes text)]
     (while (>= e 0)
       (do (if (== (node-at nodes e (nf-kind)) (nk-element))
             (let [^I32 bits (tp-decoration-lines t rows e)]
@@ -563,7 +563,7 @@
                   (cells-push out dbl)
                   (cells-push out ink)
                   (set got (+ got 1))))))
-          (set e (node-at nodes e (nf-parent)))))
+          (set e (flat-parent nodes e))))
     (return got)))
 
 (defn ^I32 tp-stroke [^:mut ^Cells strokes ^I32 ink ^I32 kind ^I32 lo ^I32 top
@@ -655,7 +655,7 @@
   (comment "the attribute name are compared EXACTLY over the document's text,")
   (comment "as every host's string compare did; the `href` must hold")
   (comment "something other than ASCII white space. Every host's `linkOf`.")
-  (let [^:mut ^I32 el (node-at nodes tel (nf-parent))]
+  (let [^:mut ^I32 el (flat-parent nodes tel)]
     (while (>= el 0)
       (do (if (!= (node-at nodes el (nf-kind)) (nk-element))
             (return -1))
@@ -684,7 +684,7 @@
                         (set a (attr-at attrs a (af-next)))))))))
           (if (== el stop)
             (return -1))
-          (set el (node-at nodes el (nf-parent)))))
+          (set el (flat-parent nodes el))))
     (return -1)))
 
 ;; -------------------------------------------------------------- paragraphs
@@ -966,7 +966,7 @@
                 (if (and (>= oe 0) (!= oe el))
                   (do (set mode (ut-white-space t rows oe))
                       (if (== controlled 0)
-                        (let [^I32 guard-parent (node-at nodes oe (nf-parent))]
+                        (let [^I32 guard-parent (flat-parent nodes oe)]
                           (set controlled (cb-chain-needed t rows nodes guard-parent el))))))
                 (if (!= mode 0) (set controlled 1)))))
           (if (== (pa-private-edge boxes nodes (cells-at rawown i) (cells-at raw i)) 1)
@@ -2001,12 +2001,12 @@
   (comment "are the containing block's physical content width and height (-1")
   (comment "indefinite) a percentage is of: the box holding the lines, the")
   (comment "nearest block container (CSS 2.1 10.1 item 2).")
-  (let [^:mut ^I32 at (node-at nodes tel (nf-parent)) ^:mut ^I32 sum 0 ^:mut ^I32 hops 0]
+  (let [^:mut ^I32 at (flat-parent nodes tel) ^:mut ^I32 sum 0 ^:mut ^I32 hops 0]
     (while (and (>= at 0) (and (!= at el) (< hops 4096)))
       (do (if (== (node-at nodes at (nf-kind)) (nk-element))
             (let [^I32 flip (ut-rtl t rows at)]
               (set sum (+ sum (lo-rel-shift t rows lens at axis flip cw ch)))))
-          (set at (node-at nodes at (nf-parent)))
+          (set at (flat-parent nodes at))
           (set hops (+ hops 1))))
     (if (< at 0) (return 0))
     (return sum)))
@@ -2221,7 +2221,7 @@
                       (if (== (pf-hidden t rows nodes tel) 1)
                         (set shown 0))))
                   (if (== shown 1)
-                    (let [^I32 pe (node-at nodes tel (nf-parent))
+                    (let [^I32 pe (flat-parent nodes tel)
                           ^:mut ^I32 tcolour colour ^:mut ^I32 tspace (dl-srgb)
                           ^:mut ^I32 tsize size
                           ^I32 nd (tp-decorations t rows nodes lens tel decs)

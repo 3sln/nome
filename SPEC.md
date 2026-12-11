@@ -515,7 +515,10 @@ document read back from a bundle, or expanded by an earlier engine, has none:
 its shadow roots are input, rendered eagerly. Reading the document through
 `ctx.document()` is not a `ctx.*` query and is not recorded; BG2b, which makes
 a lazy host's shadow tree absent until it is reached, decides what such a read
-sees.
+sees. (Recording the call itself was tried and refused, D1647: `ctx.document()`
+is how every expander finds the node it passes to `ctx.expand`, so it would
+make every other host of every such run `queried`. What a read can count as
+reaching in is the nodes it touches, which is BG2b's.)
 
 **The diagnostic** is `Document.LazyEligibility(engine)` (Go; Rust
 `lazy_eligibility`, Java `lazyEligibility`, C# `LazyEligibility`, C
@@ -3424,8 +3427,26 @@ of a shadow `<ol>`'s own items is numbered between them, and `target-counter()`,
 `::marker` numbers, `counter()` in generated content and the footnote counter all
 read that order (`gn-plan`, over `fl-walk`). Chrome numbers the same (D1641's
 fixtures). Before D1641 the rows walked the DOM, a host's shadow tree before its
-light children. **Inheritance does not follow it yet**: a slotted element inherits
-from its DOM parent, not its slot (ROADMAP BG2a's finding).
+light children.
+
+**Inheritance follows the flat tree too** (D1646; CSS Scoping 1 2.2, CSS
+Cascade 4 7.2): a slotted element inherits from the slot that took it, a slot
+from its own shadow-tree ancestors and so up to the host, and a shadow root's
+own child from the host. Every reader of an inherited or parent-relative value
+climbs `dom/flat-parent` -- the specified-value walk (`cv-specified`: no
+declaration, `inherit`, `unset`, `revert` past every origin), `var()` and
+custom properties, `em`/`%` font sizes and the used lengths, relative font
+weights, `match-parent`, writing mode and direction, container-query
+containers, style sharing's classes (D1616/D1624: a class is keyed by its flat
+parent's), and the text pass's climbs from a text node to the elements whose
+decoration, link, relative offset and white space it takes. The flat parent is
+a node field, `nf-flat-parent`, which `slots/assign` writes (-1 where it is
+the DOM parent, so a document with no shadow root reads exactly as before).
+Selector matching and `lang` stay on the DOM tree. Chrome computes the same
+values (D1646's fixtures: a slotted `<li>` in a shadow `<ol>` is `decimal`; a
+slotted span takes the colour, font size, `em` base, custom properties,
+`currentcolor`, direction and writing mode of the shadow element around its
+slot).
 
 **Named counter styles are resolved in Kin** (D1180, Counter Styles3). Active
 `@counter-style` definitions form one tree-scoped registry shared by list
@@ -3711,6 +3732,8 @@ are additions rather than rewrites.
   ligatures and supplementary characters independently of visual TJ order.
   Definition lists group terms and definitions into `LI` elements containing
   `Lbl` and `LBody`, including multiple terms or definitions in a group.
+  The group is made of FLAT siblings (D1647), a slot seen through: a `dd`
+  slotted after a shadow `dt` is that term's definition.
   Formatting whitespace between list items and table groups, rows or cells
   creates no semantic child; any such paint is an artifact.
   Grouping elements hold only what PDF/UA-1 7.2 lets them (D1416): an `L`

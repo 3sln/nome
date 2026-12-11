@@ -428,7 +428,7 @@ internal static class Lazy {
         Port.Cells seen = Port.NewCells();
         int nn = Dom.NodeCount(nodes);
         int i = 0;
-        Slots.Assign(slotof, nodes, attrs, text);
+        Slots.AssignSlots(slotof, nodes, attrs, text);
         Flat.FlWalk(order, fpar, nodes, slotof, 0);
         Port.CellsFill(seen, nn, 0);
         while (i < Port.CellsLen(xr)) {

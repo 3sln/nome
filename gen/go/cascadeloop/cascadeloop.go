@@ -1609,8 +1609,11 @@ func CwModes(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells,
 	cwmV := cwm.V
 	// Each element's writing mode and direction, positions `lo` to
 	// `hi` IN ORDER: its own winning declaration's keyword, else its
-	// parent's (both inherit; a parent that is not an element, or a
-	// shadow root, reads 0). THE ONE TOP-DOWN STEP of the cascade, and
+	// FLAT parent's (both inherit, D1646: a slotted element's slot's, a
+	// shadow root's own child's host's; a parent that is not an element
+	// reads 0). The element list puts a host before its shadow tree
+	// and a slot before the light children it takes, so the parent is
+	// always done first. THE ONE TOP-DOWN STEP of the cascade, and
 	// it runs between the match and the winners because the fold needs
 	// it before any winner is asked for (D561). The winner is
 	// `cc-winner`'s over the element's candidates for that property
@@ -1619,7 +1622,7 @@ func CwModes(cel *port.Cells, cmt *port.Cells, cdr *port.Cells, cdx *port.Cells,
 	var p int32 = lo
 	for p < hi {
 		var el int32 = CwElAt(cel, p)
-		var parent int32 = dom.NodeAt(nodes, el, dom.NfParent())
+		var parent int32 = dom.FlatParent(nodes, el)
 		var mode int32 = 0
 		var dir int32 = 0
 		if parent >= 0 {

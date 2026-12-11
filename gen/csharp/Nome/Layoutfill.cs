@@ -103,7 +103,7 @@ internal static class Layoutfill {
         // B24: A LEGACY BOX'S ITEMS NEITHER GROW NOR SHRINK -- their
         // `-webkit-box-flex` is nought, which nome does not read -- and
         // its own `flex-direction` and `flex-wrap` are not its orient's.
-        if (Usedtext.UtLegacyFlexbox(t, rows, Dom.NodeAt(nodes, el, Dom.NfParent())) == 1) {
+        if (Usedtext.UtLegacyFlexbox(t, rows, Dom.FlatParent(nodes, el)) == 1) {
             Blocklayout.BmSetFlexItem(model, row, 0, 0, basis, Usedtext.UtFlexAlign(t, rows, nodes, el));
         } else {
             Blocklayout.BmSetFlexItem(model, row, LoNumber(t, rows, el, Usedtext.UsFlexGrow(), 0), LoNumber(t, rows, el, Usedtext.UsFlexShrink(), 1000), basis, Usedtext.UtFlexAlign(t, rows, nodes, el));
@@ -889,14 +889,14 @@ internal static class Layoutfill {
     internal static int LoItemParent(Port.Cells nodes, Port.Cells present, int el) {
         // Nearest ancestor with a generated box; display:contents must not
         // hide an item's flex/grid container. The public host API is unchanged.
-        int p = Dom.NodeAt(nodes, el, Dom.NfParent());
+        int p = Dom.FlatParent(nodes, el);
         while (p >= 0) {
             if (Dom.NodeAt(nodes, p, Dom.NfKind()) == Dom.NkElement()) {
                 if (Port.CellsAt(present, p) == 1) {
                     return p;
                 }
             }
-            p = Dom.NodeAt(nodes, p, Dom.NfParent());
+            p = Dom.FlatParent(nodes, p);
         }
         return -1;
     }
@@ -1183,7 +1183,7 @@ internal static class Layoutfill {
         int ce = LoGridLine(t, rows, toks, names, text, el, Usedtext.UsGridColumnEnd(), 1);
         int rs = LoGridLine(t, rows, toks, names, text, el, Usedtext.UsGridRowStart(), 0);
         int re = LoGridLine(t, rows, toks, names, text, el, Usedtext.UsGridRowEnd(), 1);
-        int parent = Dom.NodeAt(nodes, el, Dom.NfParent());
+        int parent = Dom.FlatParent(nodes, el);
         int pel = -1;
         int js = Usedtext.UtWord(t, rows, el, Usedtext.UsJustifySelf(), Kwtable.KwtJustify());
         Blocklayout.BmSetGridLines(model, row, cs, ce, rs, re);
@@ -2286,7 +2286,7 @@ internal static class Layoutfill {
         // base's line and pushed what followed below it. A float or an
         // absolutely positioned child is not in flow and stays as it is.
         if (Port.CellsAt(disp, @base) == Display.OtBlock()) {
-            int pa = Dom.NodeAt(nodes, el, Dom.NfParent());
+            int pa = Dom.FlatParent(nodes, el);
             if ((pa >= 0) && (((pa * Display.DpSize()) + Display.DpSize()) < (Port.CellsLen(disp) + 1))) {
                 int pin = Port.CellsAt(disp, (pa * Display.DpSize()) + Display.DpInner());
                 if (((Dom.NodeAt(nodes, pa, Dom.NfKind()) == Dom.NkElement()) && (Port.CellsAt(disp, pa * Display.DpSize()) != Display.OtNone())) && ((pin == Display.ItRuby()) || (Display.ItRubyInternal(pin) == 1))) {

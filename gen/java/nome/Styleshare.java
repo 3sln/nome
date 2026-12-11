@@ -240,7 +240,7 @@ final class Styleshare {
     public static int syClassifyOne(Port.Cells style, Port.Cells nodes, Port.Cells byel, Port.Cells nodesSy, Port.Cells classes, Port.Cells buckets, int e) {
         // Node `e`'s class, its parent already classified (or a root):
         // found, or made.
-        int p = Dom.nodeAt(nodes, e, Dom.nfParent());
+        int p = Dom.flatParent(nodes, e);
         int pc = syClassOf(nodesSy, p);
         int kind = Dom.nodeAt(nodes, e, Dom.nfKind());
         int from = syRowsFrom(byel, e);
@@ -333,7 +333,7 @@ final class Styleshare {
                         x = -1;
                     } else {
                         Port.cellsPush(chain, x);
-                        x = Dom.nodeAt(nodes, x, Dom.nfParent());
+                        x = Dom.flatParent(nodes, x);
                     }
                 }
                 int k = Port.cellsLen(chain) - 1;
@@ -367,7 +367,7 @@ final class Styleshare {
                 if (x == w) {
                     x = -1;
                 } else {
-                    x = Dom.nodeAt(nodes, x, Dom.nfParent());
+                    x = Dom.flatParent(nodes, x);
                     d += 1;
                     if (d > Dom.nodeCount(nodes)) {
                         x = -1;
@@ -378,7 +378,7 @@ final class Styleshare {
             int k = 0;
             while (k < d) {
                 if (y >= 0) {
-                    y = Dom.nodeAt(nodes, y, Dom.nfParent());
+                    y = Dom.flatParent(nodes, y);
                 }
                 k += 1;
             }
@@ -438,7 +438,7 @@ final class Styleshare {
             Port.cellsPush(rows, 0);
             while (q0 < n) {
                 Port.cellsPush(rows, -1);
-                Port.cellsPush(rows, Dom.nodeAt(nodes, q0, Dom.nfParent()));
+                Port.cellsPush(rows, Dom.flatParent(nodes, q0));
                 q0 += 1;
             }
             return n;
@@ -464,7 +464,7 @@ final class Styleshare {
         while (e < n) {
             int at = Usedtext.utIndexBase() + (2 * e);
             Port.cellsSet(rows, at, -1);
-            Port.cellsSet(rows, at + 1, Dom.nodeAt(nodes, e, Dom.nfParent()));
+            Port.cellsSet(rows, at + 1, Dom.flatParent(nodes, e));
             e += 1;
         }
         Port.cellsSet(rows, 1, n);
@@ -493,7 +493,7 @@ final class Styleshare {
         int x = el;
         int k = 0;
         while ((k < steps) && (x >= 0)) {
-            int p = Dom.nodeAt(nodes, x, Dom.nfParent());
+            int p = Dom.flatParent(nodes, x);
             if (Usedtext.utNodeParent(rows, x) != p) {
                 return 0;
             }
@@ -536,7 +536,7 @@ final class Styleshare {
             int w = el;
             int k = 0;
             while (k < d) {
-                w = Dom.nodeAt(nodes, w, Dom.nfParent());
+                w = Dom.flatParent(nodes, w);
                 k += 1;
             }
             int code = Usedtext.utWriterCode(rows, el, w);
@@ -575,7 +575,7 @@ final class Styleshare {
             int w = el;
             int k = 0;
             while (k < d) {
-                w = Dom.nodeAt(nodes, w, Dom.nfParent());
+                w = Dom.flatParent(nodes, w);
                 k += 1;
             }
             Port.cellsSet(rows, o, Port.cellsAt(rows, i));

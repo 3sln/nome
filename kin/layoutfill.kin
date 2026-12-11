@@ -24,7 +24,7 @@
             [nome.boxtree :refer [bx-count bx-at bf-el bf-inner bf-outer
                                   bf-first bf-count bt-wrap-inline
                                   bt-column-sets bx-kid bx-marker bx-wrapper-grid]]
-            [nome.dom :refer [node-at nf-kind nf-parent nk-element nf-attrs nf-tag
+            [nome.dom :refer [node-at flat-parent nf-kind nf-parent nk-element nf-attrs nf-tag
                               nf-start nf-span nf-next nf-shadow first-child
                               node-count attr-at af-next af-name af-name-span
                               af-value-span nf-ns ns-html]]
@@ -191,7 +191,7 @@
     (comment "B24: A LEGACY BOX'S ITEMS NEITHER GROW NOR SHRINK -- their")
     (comment "`-webkit-box-flex` is nought, which nome does not read -- and")
     (comment "its own `flex-direction` and `flex-wrap` are not its orient's.")
-    (if (== (ut-legacy-flexbox t rows (node-at nodes el (nf-parent))) 1)
+    (if (== (ut-legacy-flexbox t rows (flat-parent nodes el)) 1)
       (bm-set-flex-item model row 0 0 basis (ut-flex-align t rows nodes el))
       (bm-set-flex-item model row (lo-number t rows el (us-flex-grow) 0)
                         (lo-number t rows el (us-flex-shrink) 1000) basis
@@ -895,11 +895,11 @@
 (defn ^I32 lo-item-parent [^Cells nodes ^Cells present ^I32 el]
   (comment "Nearest ancestor with a generated box; display:contents must not")
   (comment "hide an item's flex/grid container. The public host API is unchanged.")
-  (let [^:mut ^I32 p (node-at nodes el (nf-parent))]
+  (let [^:mut ^I32 p (flat-parent nodes el)]
     (while (>= p 0)
       (do (if (== (node-at nodes p (nf-kind)) (nk-element))
             (if (== (cells-at present p) 1) (return p)))
-          (set p (node-at nodes p (nf-parent))))))
+          (set p (flat-parent nodes p)))))
   (return -1))
 
 (defn ^I32 lo-row-el [^Cells nodes ^Cells present ^Cells imgs ^Cells wmd ^I32 el]
@@ -1119,7 +1119,7 @@
                                   (us-grid-row-start) 0)
             ^I32 re (lo-grid-line t rows toks names text el
                                   (us-grid-row-end) 1)
-            ^I32 parent (node-at nodes el (nf-parent))
+            ^I32 parent (flat-parent nodes el)
             ^:mut ^I32 pel -1
             ^:mut ^I32 js (ut-word t rows el (us-justify-self) (kwt-justify))]
         (bm-set-grid-lines model row cs ce rs re)
@@ -2038,7 +2038,7 @@
     (comment "base's line and pushed what followed below it. A float or an")
     (comment "absolutely positioned child is not in flow and stays as it is.")
     (if (== (cells-at disp base) (ot-block))
-      (let [^I32 pa (node-at nodes el (nf-parent))]
+      (let [^I32 pa (flat-parent nodes el)]
         (if (and (>= pa 0) (< (+ (* pa (dp-size)) (dp-size)) (+ (cells-len disp) 1)))
           (let [^I32 pin (cells-at disp (+ (* pa (dp-size)) (dp-inner)))]
             (if (and (and (== (node-at nodes pa (nf-kind)) (nk-element))

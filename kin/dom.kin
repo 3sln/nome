@@ -5,7 +5,7 @@
 ;; about an index, and a document that is three integer arrays is trivially
 ;; serializable -- which is what `Document` has to be.
 ;;
-;;   nodes   stride 11, one record per node
+;;   nodes   stride 14, one record per node
 ;;   attrs   stride 5,  one record per attribute, chained per node
 ;;   text    one codepoint per cell; every string in the DOM is a run in here
 ;;
@@ -120,7 +120,21 @@
 ;; without being its children -- which is exactly what "not in the document"
 ;; means, and why they cannot be reached through `first-child`.
 (defn ^:pub ^I32 nf-shadow [] (return 12))
-(defn ^:pub ^I32 node-stride [] (return 13))
+;; THE FLAT TREE'S PARENT WHERE IT IS NOT THE DOM'S, or -1 (D1646): the slot
+;; a node was assigned to, and the host for a shadow root's own children.
+;; Written by `nome.slots/assign` and nothing else, and read through
+;; `flat-parent`. CSS Scoping 1 2.2 builds boxes from the FLAT tree, where an
+;; assigned node is its slot's child rather than its host's, and CSS Cascade 4
+;; 7.2 says an element inherits from its parent in that tree -- so a light
+;; `<li>` slotted into a shadow `<ol>` inherits the `<ol>`'s
+;; `list-style-type`, not its host's. A FIELD AND NOT A SIDE ARENA because
+;; every reader of an inherited value -- the specified-value walk, `var()`
+;; substitution, the used lengths' `em` and `%`, style sharing, the text
+;; pass's climbs to a text node's element -- already holds `nodes` and
+;; nothing else that could carry it; threading `slotof` through each of them
+;; and every host call would be dozens of signatures for one cell per node.
+(defn ^:pub ^I32 nf-flat-parent [] (return 13))
+(defn ^:pub ^I32 node-stride [] (return 14))
 
 ;; The doctype's aliases for the four it does not use.
 (defn ^:pub ^I32 nf-public [] (return 4))
@@ -184,6 +198,18 @@
 (defn ^:pub ^I32 node-at [^Cells nodes ^I32 i ^I32 f]
   (return (cells-at nodes (+ (* i (node-stride)) f))))
 
+(defn ^:pub ^I32 flat-parent [^Cells nodes ^I32 n]
+  (comment "The parent `n` INHERITS from and its box is laid out in")
+  (comment "(D1646): the flat tree's (CSS Scoping 1 2.2) -- the slot it was")
+  (comment "assigned to, the host for a shadow root's own child, and its DOM")
+  (comment "parent otherwise. A node no slot took keeps its DOM parent, the")
+  (comment "host, and is never laid out. A document with no shadow root has")
+  (comment "no such node, so this IS `nf-parent` there.")
+  (let [^I32 s (node-at nodes n (nf-flat-parent))]
+    (if (>= s 0)
+      (return s))
+    (return (node-at nodes n (nf-parent)))))
+
 (defn ^:pub ^I32 first-child [^Cells nodes ^I32 n]
   (comment "The first child -- and -1 for every kind whose fields 4 and 5 are")
   (comment "THE UNION: a doctype's public identifier, a processing")
@@ -227,6 +253,7 @@
     (cells-push nodes (ns-html))
     (cells-push nodes -1)                ; interned name
     (cells-push nodes -1)                ; contents / shadow root
+    (cells-push nodes -1)                ; flat parent, where not the DOM's
     (let [^I32 idx (quot at (node-stride))]
       (let [^I32 most (lk-bound (lk-nodes))]
         (if (> (+ idx 1) most)

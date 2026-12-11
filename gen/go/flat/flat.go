@@ -127,12 +127,11 @@ func FlatChildren(out *port.Cells, stack *port.Cells, nodes *port.Cells, slotof 
 }
 
 func Probe(out *port.Cells, stack *port.Cells, nodes *port.Cells, slotof *port.Cells, root int32) int32 {
-	nodesV := nodes.V
 	// Through the identity gate: every node's flattened child count
 	// and the nodes themselves, mixed -- so four languages have to
 	// agree about the ORDER a slot's assignments come back in and not
 	// only about how many there are.
-	var n int32 = int32(len(nodesV)) / 13
+	var n int32 = dom.NodeCount(nodes)
 	var acc int32 = 0
 	var i int32 = 0
 	for i < n {

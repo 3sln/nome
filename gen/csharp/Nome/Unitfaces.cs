@@ -59,7 +59,7 @@ internal static class Unitfaces {
             if (w != el) {
                 return 0;
             }
-            w = Dom.NodeAt(nodes, el, Dom.NfParent());
+            w = Dom.FlatParent(nodes, el);
         }
         if (w < 0) {
             return 0;
@@ -68,10 +68,10 @@ internal static class Unitfaces {
         // D1451: a value whose registered lengths carry their writers
         // (`ut-mixed-at`) measures in theirs too: every ancestor.
         if (Usedtext.UtMixedAt(t, rows, i) >= 0) {
-            int a = Dom.NodeAt(nodes, w, Dom.NfParent());
+            int a = Dom.FlatParent(nodes, w);
             while (a >= 0) {
                 Port.CellsPush(marks, a);
-                a = Dom.NodeAt(nodes, a, Dom.NfParent());
+                a = Dom.FlatParent(nodes, a);
             }
         }
         return 1;

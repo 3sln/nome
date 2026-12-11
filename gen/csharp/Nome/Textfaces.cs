@@ -389,7 +389,7 @@ internal static class Textfaces {
                 return Port.CellsAt(memo, slot);
             }
         }
-        int up = Dom.NodeAt(nodes, el, Dom.NfParent());
+        int up = Dom.FlatParent(nodes, el);
         int inherited = TfWeightOf(t, rows, nodes, memo, up);
         Port.Cells toks = Port.NewCells();
         int i = Usedtext.UtAt(rows, el, Usedtext.UsFontWeight());
@@ -430,7 +430,7 @@ internal static class Textfaces {
         // The face an element's family, weight, style and stretch
         // match (D898) -- before any derived face stands in for it.
         Port.Cells toks = Port.NewCells();
-        int up = Dom.NodeAt(nodes, el, Dom.NfParent());
+        int up = Dom.FlatParent(nodes, el);
         int inherited = TfWeightOf(t, rows, nodes, memo, up);
         int @base = TfMemoBase(memo);
         int h = inherited;
@@ -964,7 +964,7 @@ internal static class Textfaces {
             j += 1;
         }
         Port.Cells toks = Port.NewCells();
-        int up = Dom.NodeAt(nodes, el, Dom.NfParent());
+        int up = Dom.FlatParent(nodes, el);
         int inherited = TfWeightOf(t, rows, nodes, memo, up);
         int f = -1;
         int region = -1;
@@ -1252,7 +1252,7 @@ internal static class Textfaces {
         }
         while (node < n) {
             if (Dom.NodeAt(nodes, node, Dom.NfKind()) == Dom.NkText()) {
-                int el = Dom.NodeAt(nodes, node, Dom.NfParent());
+                int el = Dom.FlatParent(nodes, node);
                 if (el >= 0) {
                     if (Dom.NodeAt(nodes, el, Dom.NfKind()) == Dom.NkElement()) {
                         int f = Port.CellsAt(bases, el);
@@ -1367,7 +1367,7 @@ internal static class Textfaces {
             }
             if (el >= 0) {
                 if (Dom.NodeAt(nodes, el, Dom.NfKind()) == Dom.NkText()) {
-                    el = Dom.NodeAt(nodes, el, Dom.NfParent());
+                    el = Dom.FlatParent(nodes, el);
                 }
             }
             // ONE ELEMENT, ONE ANSWER (D1098): everything above the

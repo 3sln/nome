@@ -42,7 +42,7 @@ final class Layoutbreak {
             if (Usedtext.utWord(t, rows, at, Usedtext.usPosition(), Kwtable.kwtOutOfFlow()) >= 0) {
                 return 0;
             }
-            int up = Dom.nodeAt(nodes, at, Dom.nfParent());
+            int up = Dom.flatParent(nodes, at);
             if (up < 0) {
                 return 0;
             }
@@ -109,7 +109,7 @@ final class Layoutbreak {
         if (Usedtext.utWord(t, rows, el, Usedtext.usPosition(), Kwtable.kwtOutOfFlow()) >= 0) {
             return 1;
         }
-        int up = Dom.nodeAt(nodes, el, Dom.nfParent());
+        int up = Dom.flatParent(nodes, el);
         if (up < 0) {
             return 0;
         }
@@ -401,7 +401,7 @@ final class Layoutbreak {
         if (Dom.nodeAt(nodes, el, Dom.nfKind()) != Dom.nkText()) {
             return 0;
         }
-        int mode = Usedtext.utWhiteSpace(t, rows, Dom.nodeAt(nodes, el, Dom.nfParent()));
+        int mode = Usedtext.utWhiteSpace(t, rows, Dom.flatParent(nodes, el));
         int at = Dom.nodeAt(nodes, el, Dom.nfStart());
         int span = Dom.nodeAt(nodes, el, Dom.nfSpan());
         int i = 0;

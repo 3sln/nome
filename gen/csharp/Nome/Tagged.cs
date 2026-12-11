@@ -553,12 +553,33 @@ internal static class Tagged {
         StSet(tree, parent, 3, el);
         return el;
     }
-    internal static int StDefinitionParent(Port.Cells nodes, int el, int parent, Port.Cells tree) {
+    internal static int StIsSlot(Port.Cells nodes, int n) {
+        if (n < 0) {
+            return 0;
+        }
+        if (Dom.NodeAt(nodes, n, Dom.NfKind()) != Dom.NkElement()) {
+            return 0;
+        }
+        if (Dom.NodeAt(nodes, n, Dom.NfTag()) == Tags.TagSlot()) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int StPrev(Port.Cells nodes, Port.Cells fprev, int n) {
+        // D1647: the sibling before `n` -- the FLAT tree's, a slot seen
+        // through (`fprev`, made by `st-build` where the document has a
+        // shadow root), else the DOM's.
+        if (n < Port.CellsLen(fprev)) {
+            return Port.CellsAt(fprev, n);
+        }
+        return Dom.NodeAt(nodes, n, Dom.NfPrev());
+    }
+    internal static int StDefinitionParent(Port.Cells nodes, Port.Cells fprev, int el, int parent, Port.Cells tree) {
         if (StAt(tree, parent, 1) != Roles.RoL()) {
             return parent;
         }
         int tag = Dom.NodeAt(nodes, el, Dom.NfTag());
-        int prev = Dom.NodeAt(nodes, el, Dom.NfPrev());
+        int prev = StPrev(nodes, fprev, el);
         if ((tag != Tags.TagDt()) && (tag != Tags.TagDd())) {
             return parent;
         }
@@ -577,7 +598,7 @@ internal static class Tagged {
                 }
             }
             if (prev >= 0) {
-                prev = Dom.NodeAt(nodes, prev, Dom.NfPrev());
+                prev = StPrev(nodes, fprev, prev);
             }
         }
         int item = Dom.NodeCount(nodes) + el;
@@ -729,7 +750,7 @@ internal static class Tagged {
         }
         return 1;
     }
-    internal static int StEnsure(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells xroles, int el, int fallback, Port.Cells tree, Port.Cells fpar) {
+    internal static int StEnsure(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells xroles, int el, int fallback, Port.Cells tree, Port.Cells fpar, Port.Cells fprev) {
         int doc = Port.CellsAt(tree, 0) - 1;
         if (el < 0) {
             return fallback;
@@ -754,7 +775,7 @@ internal static class Tagged {
             up = -1;
         }
         if (up >= 0) {
-            parent = StEnsure(nodes, attrs, text, xroles, up, doc, tree, fpar);
+            parent = StEnsure(nodes, attrs, text, xroles, up, doc, tree, fpar, fprev);
         }
         if (StAt(tree, parent, 14) >= 0) {
             parent = StAt(tree, parent, 14);
@@ -851,7 +872,7 @@ internal static class Tagged {
             return parent;
         }
         if (kind == Dom.NkElement()) {
-            parent = StDefinitionParent(nodes, el, parent, tree);
+            parent = StDefinitionParent(nodes, fprev, el, parent, tree);
         }
         // D1416: a dt or dd outside a dl's item is no Lbl or LBody
         // (PDF/UA-1 7.2: an LBody sits in an LI) but the Div it reads as.
@@ -1088,7 +1109,7 @@ internal static class Tagged {
         StString(@out, tree, nameAt, nameN);
         return 1;
     }
-    internal static int StSvgLinks(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells xroles, Port.Cells tree, Port.Cells fpar) {
+    internal static int StSvgLinks(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells xroles, Port.Cells tree, Port.Cells fpar, Port.Cells fprev) {
         int i = 0;
         int made = 0;
         while (i < Dom.NodeCount(nodes)) {
@@ -1099,7 +1120,7 @@ internal static class Tagged {
                     if (StAt(tree, root, 1) >= 0) {
                         if (StAt(tree, i, 1) < 0) {
                             int up = Dom.NodeAt(nodes, i, Dom.NfParent());
-                            int owner = StEnsure(nodes, attrs, text, xroles, up, root, tree, fpar);
+                            int owner = StEnsure(nodes, attrs, text, xroles, up, root, tree, fpar, fprev);
                             StChild(tree, i, owner, Roles.RoLink());
                             made += 1;
                         }
@@ -1110,6 +1131,38 @@ internal static class Tagged {
         }
         return made;
     }
+    internal static int StFlatPrev(Port.Cells fprev, Port.Cells nodes, Port.Cells forder, Port.Cells fpar) {
+        // D1647: every node's sibling before it in the FLAT tree, a slot
+        // seen through -- its assigned nodes (or its fallback) are its
+        // parent's children there, as a `display: contents` slot's are in the
+        // box tree and the accessibility tree -- so a `dd` slotted after a
+        // shadow `dt` follows it, and a light `dt` and `dd` with a slot between
+        // them in the DOM are not apart. -1 for none. `forder` is pre-order, so
+        // a parent's children are met in order.
+        Port.CellsDrop(fprev, 0);
+        int n = Dom.NodeCount(nodes);
+        Port.Cells lastc = Port.NewCells();
+        int k = 0;
+        while (k < n) {
+            Port.CellsPush(fprev, -1);
+            Port.CellsPush(lastc, -1);
+            k += 1;
+        }
+        k = 0;
+        while (k < Port.CellsLen(forder)) {
+            int c = Port.CellsAt(forder, k);
+            int p = Port.CellsAt(fpar, c);
+            while ((p >= 0) && (StIsSlot(nodes, p) == 1)) {
+                p = Port.CellsAt(fpar, p);
+            }
+            if ((p >= 0) && (StIsSlot(nodes, c) == 0)) {
+                Port.CellsSet(fprev, c, Port.CellsAt(lastc, p));
+                Port.CellsSet(lastc, p, c);
+            }
+            k += 1;
+        }
+        return n;
+    }
     public static int StBuild(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells tree) {
         Port.CellsDrop(tree, 0);
         if (StEnabled() == 0) {
@@ -1118,6 +1171,7 @@ internal static class Tagged {
         Port.Cells xroles = Port.NewCells();
         Port.Cells forder = Port.NewCells();
         Port.Cells fpar = Port.NewCells();
+        Port.Cells fprev = Port.NewCells();
         int nb = Boxtree.BxCount(boxes);
         int nn = ((Dom.NodeCount(nodes) * 3) + (nb * 2)) + 1;
         Port.Cells stack = Port.NewCells();
@@ -1127,8 +1181,9 @@ internal static class Tagged {
         // are built from), so a document with shadow roots has it walked.
         if (Flat.FlHasShadow(nodes) == 1) {
             Port.Cells slotof = Port.NewCells();
-            Slots.Assign(slotof, nodes, attrs, text);
+            Slots.AssignSlots(slotof, nodes, attrs, text);
             Flat.FlWalk(forder, fpar, nodes, slotof, 0);
+            StFlatPrev(fprev, nodes, forder, fpar);
         }
         Port.CellsPush(tree, nn);
         Port.CellsPush(tree, nb);
@@ -1162,7 +1217,7 @@ internal static class Tagged {
             }
             if (decorative == 0) {
                 if (el >= 0) {
-                    owner = StEnsure(nodes, attrs, text, xroles, el, owner, tree, fpar);
+                    owner = StEnsure(nodes, attrs, text, xroles, el, owner, tree, fpar, fprev);
                 }
             }
             // D1416: an element of no type of its own laid out as a list
@@ -1258,7 +1313,7 @@ internal static class Tagged {
                 kid -= 1;
             }
         }
-        StSvgLinks(nodes, attrs, text, xroles, tree, fpar);
+        StSvgLinks(nodes, attrs, text, xroles, tree, fpar, fprev);
         StLogicalOrder(nodes, tree, forder);
         i = 0;
         while (i < nn) {

@@ -13,9 +13,9 @@ final class Cssbreak {
                 if (left == right) {
                     return left;
                 }
-                right = Dom.nodeAt(nodes, right, Dom.nfParent());
+                right = Dom.flatParent(nodes, right);
             }
-            left = Dom.nodeAt(nodes, left, Dom.nfParent());
+            left = Dom.flatParent(nodes, left);
         }
         return fallback;
     }
@@ -25,7 +25,7 @@ final class Cssbreak {
             if (Usedtext.utWhiteSpace(t, rows, at) != 0) {
                 return 1;
             }
-            at = Dom.nodeAt(nodes, at, Dom.nfParent());
+            at = Dom.flatParent(nodes, at);
         }
         return 0;
     }

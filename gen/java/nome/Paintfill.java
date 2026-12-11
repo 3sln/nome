@@ -17,7 +17,7 @@ final class Paintfill {
         }
         int at = el;
         if (Dom.nodeAt(nodes, at, Dom.nfKind()) == Dom.nkText()) {
-            at = Dom.nodeAt(nodes, at, Dom.nfParent());
+            at = Dom.flatParent(nodes, at);
         }
         if (at < 0) {
             return 0;
@@ -34,7 +34,7 @@ final class Paintfill {
         }
         int at = el;
         if (Dom.nodeAt(nodes, at, Dom.nfKind()) == Dom.nkText()) {
-            at = Dom.nodeAt(nodes, at, Dom.nfParent());
+            at = Dom.flatParent(nodes, at);
         }
         if (at < 0) {
             return 0;

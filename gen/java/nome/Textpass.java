@@ -13,9 +13,9 @@ final class Textpass {
                 if (a == b) {
                     return a;
                 }
-                b = Dom.nodeAt(nodes, b, Dom.nfParent());
+                b = Dom.flatParent(nodes, b);
             }
-            a = Dom.nodeAt(nodes, a, Dom.nfParent());
+            a = Dom.flatParent(nodes, a);
         }
         return left;
     }
@@ -435,7 +435,7 @@ final class Textpass {
         Port.Cells ctx = Port.newCells();
         Port.Cells col = Port.newCells();
         int got = 0;
-        int e = Dom.nodeAt(nodes, text, Dom.nfParent());
+        int e = Dom.flatParent(nodes, text);
         while (e >= 0) {
             if (Dom.nodeAt(nodes, e, Dom.nfKind()) == Dom.nkElement()) {
                 int bits = tpDecorationLines(t, rows, e);
@@ -481,7 +481,7 @@ final class Textpass {
                     got += 1;
                 }
             }
-            e = Dom.nodeAt(nodes, e, Dom.nfParent());
+            e = Dom.flatParent(nodes, e);
         }
         return got;
     }
@@ -579,7 +579,7 @@ final class Textpass {
         // the attribute name are compared EXACTLY over the document's text,
         // as every host's string compare did; the `href` must hold
         // something other than ASCII white space. Every host's `linkOf`.
-        int el = Dom.nodeAt(nodes, tel, Dom.nfParent());
+        int el = Dom.flatParent(nodes, tel);
         while (el >= 0) {
             if (Dom.nodeAt(nodes, el, Dom.nfKind()) != Dom.nkElement()) {
                 return -1;
@@ -612,7 +612,7 @@ final class Textpass {
             if (el == stop) {
                 return -1;
             }
-            el = Dom.nodeAt(nodes, el, Dom.nfParent());
+            el = Dom.flatParent(nodes, el);
         }
         return -1;
     }
@@ -951,7 +951,7 @@ final class Textpass {
                 if ((oe >= 0) && (oe != el)) {
                     mode = Usedtext.utWhiteSpace(t, rows, oe);
                     if (controlled == 0) {
-                        int guardParent = Dom.nodeAt(nodes, oe, Dom.nfParent());
+                        int guardParent = Dom.flatParent(nodes, oe);
                         controlled = Cssbreak.cbChainNeeded(t, rows, nodes, guardParent, el);
                     }
                 }
@@ -2075,7 +2075,7 @@ final class Textpass {
         // are the containing block's physical content width and height (-1
         // indefinite) a percentage is of: the box holding the lines, the
         // nearest block container (CSS 2.1 10.1 item 2).
-        int at = Dom.nodeAt(nodes, tel, Dom.nfParent());
+        int at = Dom.flatParent(nodes, tel);
         int sum = 0;
         int hops = 0;
         while ((at >= 0) && ((at != el) && (hops < 4096))) {
@@ -2083,7 +2083,7 @@ final class Textpass {
                 int flip = Usedtext.utRtl(t, rows, at);
                 sum += Layoutfill.loRelShift(t, rows, lens, at, axis, flip, cw, ch);
             }
-            at = Dom.nodeAt(nodes, at, Dom.nfParent());
+            at = Dom.flatParent(nodes, at);
             hops += 1;
         }
         if (at < 0) {
@@ -2327,7 +2327,7 @@ final class Textpass {
                     shown = 0;
                 }
                 if (shown == 1) {
-                    int pe = Dom.nodeAt(nodes, tel, Dom.nfParent());
+                    int pe = Dom.flatParent(nodes, tel);
                     int tcolour = colour;
                     int tspace = Displaylist.dlSrgb();
                     int tsize = size;

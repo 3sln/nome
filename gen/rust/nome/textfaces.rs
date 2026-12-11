@@ -414,7 +414,7 @@ pub fn tf_weight_of(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::
             return crate::port::cells_at(memo, slot);
         }
     }
-    let up: i32 = node_at(nodes, el, nf_parent());
+    let up: i32 = flat_parent(nodes, el);
     let inherited: i32 = tf_weight_of(t, rows, nodes, memo, up);
     let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let i: i32 = ut_at(rows, el, us_font_weight());
@@ -455,7 +455,7 @@ pub(crate) fn tf_face_base(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut 
     // The face an element's family, weight, style and stretch
     // match (D898) -- before any derived face stands in for it.
     let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let up: i32 = node_at(nodes, el, nf_parent());
+    let up: i32 = flat_parent(nodes, el);
     let inherited: i32 = tf_weight_of(t, rows, nodes, memo, up);
     let base: i32 = tf_memo_base(memo);
     let mut h: i32 = inherited;
@@ -989,7 +989,7 @@ pub(crate) fn tf_drawing_base(t: &[u8], rows: &mut crate::port::Cells, nodes: &m
         j += 1;
     }
     let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let up: i32 = node_at(nodes, el, nf_parent());
+    let up: i32 = flat_parent(nodes, el);
     let inherited: i32 = tf_weight_of(t, rows, nodes, memo, up);
     let mut f: i32 = -1;
     let mut region: i32 = -1;
@@ -1277,7 +1277,7 @@ pub fn tf_derive_plan(nodes: &mut crate::port::Cells, attrs: &mut crate::port::C
     }
     while node < n {
         if node_at(nodes, node, nf_kind()) == nk_text() {
-            let el: i32 = node_at(nodes, node, nf_parent());
+            let el: i32 = flat_parent(nodes, node);
             if el >= 0 {
                 if node_at(nodes, el, nf_kind()) == nk_element() {
                     let mut f: i32 = crate::port::cells_at(bases, el);
@@ -1392,7 +1392,7 @@ pub fn tf_line_metrics(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
         }
         if el >= 0 {
             if node_at(nodes, el, nf_kind()) == nk_text() {
-                el = node_at(nodes, el, nf_parent());
+                el = flat_parent(nodes, el);
             }
         }
         // ONE ELEMENT, ONE ANSWER (D1098): everything above the

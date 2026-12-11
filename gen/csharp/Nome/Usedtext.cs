@@ -2387,7 +2387,7 @@ internal static class Usedtext {
             if (writer < 0) {
                 return 0;
             }
-            at = Dom.NodeAt(nodes, writer, Dom.NfParent());
+            at = Dom.FlatParent(nodes, writer);
             if (at < 0) {
                 return 0;
             }
@@ -3101,7 +3101,7 @@ internal static class Usedtext {
         if (UtOutOfFlow(t, rows, nodes, el) == 1) {
             return 0;
         }
-        int p = Dom.NodeAt(nodes, el, Dom.NfParent());
+        int p = Dom.FlatParent(nodes, el);
         if (p >= 0) {
             if (Dom.NodeAt(nodes, p, Dom.NfKind()) == Dom.NkElement()) {
                 if (UtWord(t, rows, p, UsDisplay(), Kwtable.KwtFlexOrGrid()) >= 0) {
@@ -3253,7 +3253,7 @@ internal static class Usedtext {
         if (UtEndsInBaseline(t, rows, el, UsAlignSelf()) == 1) {
             return Flexcross.CaBaseline();
         }
-        int p = Dom.NodeAt(nodes, el, Dom.NfParent());
+        int p = Dom.FlatParent(nodes, el);
         if (p >= 0) {
             if (Dom.NodeAt(nodes, p, Dom.NfKind()) == Dom.NkElement()) {
                 return UtItemsAlign(t, rows, p);

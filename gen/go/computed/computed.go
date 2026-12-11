@@ -503,7 +503,7 @@ func CvSpecified(style *port.Cells, index *port.Cells, reg *port.Cells, nodes *p
 			if inh == 0 {
 				return CvInitial()
 			}
-			at = dom.NodeAt(nodes, at, dom.NfParent())
+			at = dom.FlatParent(nodes, at)
 			ceiling = -1
 			lrank = -1
 		} else {
@@ -527,7 +527,7 @@ func CvSpecified(style *port.Cells, index *port.Cells, reg *port.Cells, nodes *p
 						if inh == 0 {
 							return CvInitial()
 						}
-						at = dom.NodeAt(nodes, at, dom.NfParent())
+						at = dom.FlatParent(nodes, at)
 						ceiling = -1
 						lrank = -1
 					}
@@ -542,7 +542,7 @@ func CvSpecified(style *port.Cells, index *port.Cells, reg *port.Cells, nodes *p
 					if inh == 0 {
 						return CvInitial()
 					}
-					at = dom.NodeAt(nodes, at, dom.NfParent())
+					at = dom.FlatParent(nodes, at)
 					ceiling = -1
 					lrank = -1
 				}
@@ -552,7 +552,7 @@ func CvSpecified(style *port.Cells, index *port.Cells, reg *port.Cells, nodes *p
 						return CvInitial()
 					}
 				}
-				at = dom.NodeAt(nodes, at, dom.NfParent())
+				at = dom.FlatParent(nodes, at)
 				ceiling = -1
 				lrank = -1
 			}

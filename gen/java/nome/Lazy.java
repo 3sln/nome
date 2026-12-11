@@ -428,7 +428,7 @@ final class Lazy {
         Port.Cells seen = Port.newCells();
         int nn = Dom.nodeCount(nodes);
         int i = 0;
-        Slots.assign(slotof, nodes, attrs, text);
+        Slots.assignSlots(slotof, nodes, attrs, text);
         Flat.flWalk(order, fpar, nodes, slotof, 0);
         Port.cellsFill(seen, nn, 0);
         while (i < Port.cellsLen(xr)) {

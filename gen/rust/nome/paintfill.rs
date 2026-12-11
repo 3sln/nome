@@ -42,7 +42,7 @@ pub fn pf_hidden(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate::por
     }
     let mut at: i32 = el;
     if node_at(nodes, at, nf_kind()) == nk_text() {
-        at = node_at(nodes, at, nf_parent());
+        at = flat_parent(nodes, at);
     }
     if at < 0 {
         return 0;
@@ -59,7 +59,7 @@ pub fn pf_hidden_memo(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate
     }
     let mut at: i32 = el;
     if node_at(nodes, at, nf_kind()) == nk_text() {
-        at = node_at(nodes, at, nf_parent());
+        at = flat_parent(nodes, at);
     }
     if at < 0 {
         return 0;

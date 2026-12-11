@@ -65,7 +65,7 @@ pub(crate) fn uf_mark(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate
         if w != el {
             return 0;
         }
-        w = node_at(nodes, el, nf_parent());
+        w = flat_parent(nodes, el);
     }
     if w < 0 {
         return 0;
@@ -74,10 +74,10 @@ pub(crate) fn uf_mark(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crate
     // D1451: a value whose registered lengths carry their writers
     // (`ut-mixed-at`) measures in theirs too: every ancestor.
     if ut_mixed_at(t, rows, i) >= 0 {
-        let mut a: i32 = node_at(nodes, w, nf_parent());
+        let mut a: i32 = flat_parent(nodes, w);
         while a >= 0 {
             crate::port::cells_push(marks, a);
-            a = node_at(nodes, a, nf_parent());
+            a = flat_parent(nodes, a);
         }
     }
     return 1;

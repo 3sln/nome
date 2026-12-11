@@ -300,6 +300,7 @@ pub(crate) fn dnode(mut nodes: &mut crate::port::Cells, kind: i32, start: i32, s
     crate::port::cells_push(nodes, 0);
     crate::port::cells_push(nodes, -1);
     crate::port::cells_push(nodes, -1);
+    crate::port::cells_push(nodes, -1);
     return 0;
 }
 pub(crate) fn dtext(mut text: &mut crate::port::Cells) -> i32 {

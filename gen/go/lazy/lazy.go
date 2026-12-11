@@ -486,7 +486,7 @@ func LzHosts(out *port.Cells, xr *port.Cells, nodes *port.Cells, attrs *port.Cel
 	var seen *port.Cells = port.NewCells()
 	var nn int32 = dom.NodeCount(nodes)
 	var i int32 = 0
-	slots.Assign(slotof, nodes, attrs, text)
+	slots.AssignSlots(slotof, nodes, attrs, text)
 	flat.FlWalk(order, fpar, nodes, slotof, 0)
 	port.CellsFill(seen, nn, 0)
 	for i < int32(len(xrV)) {

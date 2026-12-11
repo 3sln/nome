@@ -288,6 +288,7 @@ public static class Layoutfilltest {
         Port.CellsPush(nodes, 0);
         Port.CellsPush(nodes, -1);
         Port.CellsPush(nodes, -1);
+        Port.CellsPush(nodes, -1);
         return 0;
     }
     internal static int Dtext(Port.Cells text) {

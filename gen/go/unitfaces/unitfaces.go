@@ -73,7 +73,7 @@ func ufMark(t []byte, rows *port.Cells, nodes *port.Cells, el int32, slot int32,
 		if w != el {
 			return 0
 		}
-		w = dom.NodeAt(nodes, el, dom.NfParent())
+		w = dom.FlatParent(nodes, el)
 	}
 	if w < 0 {
 		return 0
@@ -82,10 +82,10 @@ func ufMark(t []byte, rows *port.Cells, nodes *port.Cells, el int32, slot int32,
 	// D1451: a value whose registered lengths carry their writers
 	// (`ut-mixed-at`) measures in theirs too: every ancestor.
 	if usedtext.UtMixedAt(t, rows, i) >= 0 {
-		var a int32 = dom.NodeAt(nodes, w, dom.NfParent())
+		var a int32 = dom.FlatParent(nodes, w)
 		for a >= 0 {
 			port.CellsPush(marks, a)
-			a = dom.NodeAt(nodes, a, dom.NfParent())
+			a = dom.FlatParent(nodes, a)
 		}
 	}
 	return 1

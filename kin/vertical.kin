@@ -59,7 +59,7 @@
             [nome.usedtext :refer [ut-text-orientation ut-text-combine-upright ut-writing-mode]]
             [nome.wm :refer [wm-vertical-rl wm-sideways-rl wm-vertical-lr wm-sideways-lr]]
             [nome.lu :refer [lu-scale lu-add]]
-            [nome.dom :refer [node-at nf-parent nf-kind nk-element first-child nf-next
+            [nome.dom :refer [node-at flat-parent nf-parent nf-kind nk-element first-child nf-next
                               nf-tag nf-ns ns-html]]
             [nome.tags :refer [tag-html tag-body]]
             [kin.lang :refer [defn return let set while if do comment quot rem
@@ -172,7 +172,7 @@
   (comment "lays every one down as `sideways-rl` does, turned the other way.")
   (let [^I32 mode (ut-writing-mode t rows el)
         ^:mut ^I32 root el
-        ^:mut ^I32 up (node-at nodes el (nf-parent))]
+        ^:mut ^I32 up (flat-parent nodes el)]
     (if (and (and (!= mode (wm-vertical-rl)) (!= mode (wm-sideways-rl)))
              (and (!= mode (wm-vertical-lr)) (!= mode (wm-sideways-lr))))
       (return 0))
@@ -183,7 +183,7 @@
       (let [^I32 kind (node-at nodes up (nf-kind))]
         (if (== kind (nk-element))
           (do (set root up)
-              (set up (node-at nodes up (nf-parent))))
+              (set up (flat-parent nodes up)))
           (set up -1))))
     (if (!= (vt-used-mode nodes t rows root flow) mode) (return 0))
     (if (or (== mode (wm-vertical-rl)) (== mode (wm-vertical-lr))) (return 1))

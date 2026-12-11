@@ -65,7 +65,7 @@ func lbPctAuto(nodes *port.Cells, t []byte, rows *port.Cells, el int32, slot int
 		if usedtext.UtWord(t, rows, at, usedtext.UsPosition(), kwtable.KwtOutOfFlow()) >= 0 {
 			return 0
 		}
-		var up int32 = dom.NodeAt(nodes, at, dom.NfParent())
+		var up int32 = dom.FlatParent(nodes, at)
 		if up < 0 {
 			return 0
 		}
@@ -135,7 +135,7 @@ func lbMaxSized(nodes *port.Cells, t []byte, rows *port.Cells, el int32) int32 {
 	if usedtext.UtWord(t, rows, el, usedtext.UsPosition(), kwtable.KwtOutOfFlow()) >= 0 {
 		return 1
 	}
-	var up int32 = dom.NodeAt(nodes, el, dom.NfParent())
+	var up int32 = dom.FlatParent(nodes, el)
 	if up < 0 {
 		return 0
 	}
@@ -438,7 +438,7 @@ func lbBlankText(boxes *port.Cells, nodes *port.Cells, text *port.Cells, t []byt
 	if dom.NodeAt(nodes, el, dom.NfKind()) != dom.NkText() {
 		return 0
 	}
-	var mode int32 = usedtext.UtWhiteSpace(t, rows, dom.NodeAt(nodes, el, dom.NfParent()))
+	var mode int32 = usedtext.UtWhiteSpace(t, rows, dom.FlatParent(nodes, el))
 	var at int32 = dom.NodeAt(nodes, el, dom.NfStart())
 	var span int32 = dom.NodeAt(nodes, el, dom.NfSpan())
 	var i int32 = 0

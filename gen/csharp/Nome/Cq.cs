@@ -284,7 +284,7 @@ internal static class Cq {
             return -1;
         }
         int nn = Port.CellsAt(cq, 3);
-        int a = Dom.NodeAt(nodes, el, Dom.NfParent());
+        int a = Dom.FlatParent(nodes, el);
         while (a >= 0) {
             if (a < nn) {
                 int row = CqHead() + (a * CqStride());
@@ -303,7 +303,7 @@ internal static class Cq {
                     }
                 }
             }
-            a = Dom.NodeAt(nodes, a, Dom.NfParent());
+            a = Dom.FlatParent(nodes, a);
         }
         return -1;
     }
@@ -561,7 +561,7 @@ internal static class Cq {
         // `el`'s style container: its parent, or the nearest ancestor whose
         // `container-name` lists the name. Its node, or -1.
         int s = CqStyleStart(cq);
-        int a = Dom.NodeAt(nodes, el, Dom.NfParent());
+        int a = Dom.FlatParent(nodes, el);
         if (s < 0) {
             return -1;
         }
@@ -582,7 +582,7 @@ internal static class Cq {
                     k += 1;
                 }
             }
-            a = Dom.NodeAt(nodes, a, Dom.NfParent());
+            a = Dom.FlatParent(nodes, a);
         }
         return -1;
     }

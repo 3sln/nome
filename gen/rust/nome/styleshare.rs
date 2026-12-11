@@ -240,7 +240,7 @@ pub(crate) fn sy_rehash(mut buckets: &mut crate::port::Cells, mut classes: &mut 
 pub(crate) fn sy_classify_one(style: &mut crate::port::Cells, nodes: &mut crate::port::Cells, byel: &mut crate::port::Cells, mut nodes_sy: &mut crate::port::Cells, mut classes: &mut crate::port::Cells, mut buckets: &mut crate::port::Cells, e: i32) -> i32 {
     // Node `e`'s class, its parent already classified (or a root):
     // found, or made.
-    let p: i32 = node_at(nodes, e, nf_parent());
+    let p: i32 = flat_parent(nodes, e);
     let pc: i32 = sy_class_of(nodes_sy, p);
     let kind: i32 = node_at(nodes, e, nf_kind());
     let from: i32 = sy_rows_from(byel, e);
@@ -333,7 +333,7 @@ pub fn sy_classify(style: &mut crate::port::Cells, nodes: &mut crate::port::Cell
                     x = -1;
                 } else {
                     crate::port::cells_push(chain, x);
-                    x = node_at(nodes, x, nf_parent());
+                    x = flat_parent(nodes, x);
                 }
             }
             let mut k: i32 = crate::port::cells_len(chain) - 1;
@@ -367,7 +367,7 @@ pub(crate) fn sy_dists(mut classes: &mut crate::port::Cells, rows: &mut crate::p
             if x == w {
                 x = -1;
             } else {
-                x = node_at(nodes, x, nf_parent());
+                x = flat_parent(nodes, x);
                 d += 1;
                 if d > node_count(nodes) {
                     x = -1;
@@ -378,7 +378,7 @@ pub(crate) fn sy_dists(mut classes: &mut crate::port::Cells, rows: &mut crate::p
         let mut k: i32 = 0;
         while k < d {
             if y >= 0 {
-                y = node_at(nodes, y, nf_parent());
+                y = flat_parent(nodes, y);
             }
             k += 1;
         }
@@ -438,7 +438,7 @@ pub fn sy_index_grow(mut rows: &mut crate::port::Cells, nodes: &mut crate::port:
         crate::port::cells_push(rows, 0);
         while q0 < n {
             crate::port::cells_push(rows, -1);
-            crate::port::cells_push(rows, node_at(nodes, q0, nf_parent()));
+            crate::port::cells_push(rows, flat_parent(nodes, q0));
             q0 += 1;
         }
         return n;
@@ -464,7 +464,7 @@ pub fn sy_index_grow(mut rows: &mut crate::port::Cells, nodes: &mut crate::port:
     while e < n {
         let at: i32 = ut_index_base() + (2 * e);
         crate::port::cells_set(rows, at, -1);
-        crate::port::cells_set(rows, at + 1, node_at(nodes, e, nf_parent()));
+        crate::port::cells_set(rows, at + 1, flat_parent(nodes, e));
         e += 1;
     }
     crate::port::cells_set(rows, 1, n);
@@ -493,7 +493,7 @@ pub(crate) fn sy_chain_same(rows: &mut crate::port::Cells, nodes: &mut crate::po
     let mut x: i32 = el;
     let mut k: i32 = 0;
     while (k < steps) && (x >= 0) {
-        let p: i32 = node_at(nodes, x, nf_parent());
+        let p: i32 = flat_parent(nodes, x);
         if ut_node_parent(rows, x) != p {
             return 0;
         }
@@ -536,7 +536,7 @@ pub(crate) fn sy_copy_indexed(mut rows: &mut crate::port::Cells, nodes_sy: &mut 
         let mut w: i32 = el;
         let mut k: i32 = 0;
         while k < d {
-            w = node_at(nodes, w, nf_parent());
+            w = flat_parent(nodes, w);
             k += 1;
         }
         let code: i32 = ut_writer_code(rows, el, w);
@@ -575,7 +575,7 @@ pub fn sy_copy(mut rows: &mut crate::port::Cells, nodes_sy: &mut crate::port::Ce
         let mut w: i32 = el;
         let mut k: i32 = 0;
         while k < d {
-            w = node_at(nodes, w, nf_parent());
+            w = flat_parent(nodes, w);
             k += 1;
         }
         crate::port::cells_set(rows, o, crate::port::cells_at(rows, i));

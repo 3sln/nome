@@ -381,7 +381,7 @@ final class Usedlen {
         int n = Dom.nodeCount(nodes);
         while (e < n) {
             if (Dom.nodeAt(nodes, e, Dom.nfKind()) == Dom.nkElement()) {
-                int p = Dom.nodeAt(nodes, e, Dom.nfParent());
+                int p = Dom.flatParent(nodes, e);
                 if (p < 0) {
                     return e;
                 }
@@ -412,7 +412,7 @@ final class Usedlen {
             return 0;
         }
         int nn = Port.cellsAt(cqv, b + 3);
-        int a = Dom.nodeAt(nodes, el, Dom.nfParent());
+        int a = Dom.flatParent(nodes, el);
         int gotI = 0;
         int gotB = 0;
         while ((a >= 0) && ((gotI * gotB) == 0)) {
@@ -429,7 +429,7 @@ final class Usedlen {
                     Port.cellsSet(ctx, Cssvalues.cxCqb(), Port.cellsAt(cqv, row + 2));
                 }
             }
-            a = Dom.nodeAt(nodes, a, Dom.nfParent());
+            a = Dom.flatParent(nodes, a);
         }
         return gotI + gotB;
     }
@@ -509,7 +509,7 @@ final class Usedlen {
             Port.cellsSet(sizes, el, inherited);
             return inherited;
         }
-        int parent = Dom.nodeAt(nodes, el, Dom.nfParent());
+        int parent = Dom.flatParent(nodes, el);
         int base = ulSizeGet(t, rows, nodes, sizes, toks, prog, ops, stack, ctx, um, cqv, lens, lhs, root, vw, vh, parent);
         int i = Usedtext.utAt(rows, el, Usedtext.usFontSize());
         int size = base;
@@ -603,7 +603,7 @@ final class Usedlen {
             int wsize = ulSizeGet(t, rows, nodes, sizes, toks, prog, ops, stack, ctx, um, cqv, lens, lhs, root, vw, vh, w);
             int from = ulFrom(t, rows, i);
             int to = ulTo(t, rows, i);
-            int wparent = Dom.nodeAt(nodes, w, Dom.nfParent());
+            int wparent = Dom.flatParent(nodes, w);
             int plh = 0;
             int prlh = 0;
             if (ulHasLhAt(t, from, to) == 1) {
@@ -656,7 +656,7 @@ final class Usedlen {
         // `line-height` or `font-size`.
         if (selfref == 1) {
             if (w >= 0) {
-                int up = Dom.nodeAt(nodes, w, Dom.nfParent());
+                int up = Dom.flatParent(nodes, w);
                 return ulLhGet(t, rows, nodes, sizes, lens, lhs, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, up);
             }
         }
@@ -930,7 +930,7 @@ final class Usedlen {
             int w = lw;
             int u = 0;
             while ((u < Port.cellsAt(ws, q)) && (w >= 0)) {
-                w = Dom.nodeAt(nodes, w, Dom.nfParent());
+                w = Dom.flatParent(nodes, w);
                 u += 1;
             }
             if (w < 0) {

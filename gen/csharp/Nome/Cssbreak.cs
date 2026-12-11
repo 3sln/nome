@@ -13,9 +13,9 @@ internal static class Cssbreak {
                 if (left == right) {
                     return left;
                 }
-                right = Dom.NodeAt(nodes, right, Dom.NfParent());
+                right = Dom.FlatParent(nodes, right);
             }
-            left = Dom.NodeAt(nodes, left, Dom.NfParent());
+            left = Dom.FlatParent(nodes, left);
         }
         return fallback;
     }
@@ -25,7 +25,7 @@ internal static class Cssbreak {
             if (Usedtext.UtWhiteSpace(t, rows, at) != 0) {
                 return 1;
             }
-            at = Dom.NodeAt(nodes, at, Dom.NfParent());
+            at = Dom.FlatParent(nodes, at);
         }
         return 0;
     }

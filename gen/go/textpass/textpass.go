@@ -74,9 +74,9 @@ func tpJustifyAncestor(nodes *port.Cells, left int32, right int32) int32 {
 			if a == b {
 				return a
 			}
-			b = dom.NodeAt(nodes, b, dom.NfParent())
+			b = dom.FlatParent(nodes, b)
 		}
-		a = dom.NodeAt(nodes, a, dom.NfParent())
+		a = dom.FlatParent(nodes, a)
 	}
 	return left
 }
@@ -514,7 +514,7 @@ func TpDecorations(t []byte, rows *port.Cells, nodes *port.Cells, lens *port.Cel
 	var ctx *port.Cells = port.NewCells()
 	var col *port.Cells = port.NewCells()
 	var got int32 = 0
-	var e int32 = dom.NodeAt(nodes, text, dom.NfParent())
+	var e int32 = dom.FlatParent(nodes, text)
 	for e >= 0 {
 		if dom.NodeAt(nodes, e, dom.NfKind()) == dom.NkElement() {
 			var bits int32 = TpDecorationLines(t, rows, e)
@@ -560,7 +560,7 @@ func TpDecorations(t []byte, rows *port.Cells, nodes *port.Cells, lens *port.Cel
 				got += 1
 			}
 		}
-		e = dom.NodeAt(nodes, e, dom.NfParent())
+		e = dom.FlatParent(nodes, e)
 	}
 	return got
 }
@@ -663,7 +663,7 @@ func TpLinkOf(nodes *port.Cells, attrs *port.Cells, text *port.Cells, tel int32,
 	// the attribute name are compared EXACTLY over the document's text,
 	// as every host's string compare did; the `href` must hold
 	// something other than ASCII white space. Every host's `linkOf`.
-	var el int32 = dom.NodeAt(nodes, tel, dom.NfParent())
+	var el int32 = dom.FlatParent(nodes, tel)
 	for el >= 0 {
 		if dom.NodeAt(nodes, el, dom.NfKind()) != dom.NkElement() {
 			return -1
@@ -696,7 +696,7 @@ func TpLinkOf(nodes *port.Cells, attrs *port.Cells, text *port.Cells, tel int32,
 		if el == stop {
 			return -1
 		}
-		el = dom.NodeAt(nodes, el, dom.NfParent())
+		el = dom.FlatParent(nodes, el)
 	}
 	return -1
 }
@@ -1060,7 +1060,7 @@ func tpParaTextOf(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs 
 			if (oe >= 0) && (oe != el) {
 				mode = usedtext.UtWhiteSpace(t, rows, oe)
 				if controlled == 0 {
-					var guardParent int32 = dom.NodeAt(nodes, oe, dom.NfParent())
+					var guardParent int32 = dom.FlatParent(nodes, oe)
 					controlled = cssbreak.CbChainNeeded(t, rows, nodes, guardParent, el)
 				}
 			}
@@ -2279,7 +2279,7 @@ func tpInlineRel(nodes *port.Cells, t []byte, rows *port.Cells, lens *port.Cells
 	// are the containing block's physical content width and height (-1
 	// indefinite) a percentage is of: the box holding the lines, the
 	// nearest block container (CSS 2.1 10.1 item 2).
-	var at int32 = dom.NodeAt(nodes, tel, dom.NfParent())
+	var at int32 = dom.FlatParent(nodes, tel)
 	var sum int32 = 0
 	var hops int32 = 0
 	for (at >= 0) && ((at != el) && (hops < 4096)) {
@@ -2287,7 +2287,7 @@ func tpInlineRel(nodes *port.Cells, t []byte, rows *port.Cells, lens *port.Cells
 			var flip int32 = usedtext.UtRtl(t, rows, at)
 			sum += layoutfill.LoRelShift(t, rows, lens, at, axis, flip, cw, ch)
 		}
-		at = dom.NodeAt(nodes, at, dom.NfParent())
+		at = dom.FlatParent(nodes, at)
 		hops += 1
 	}
 	if at < 0 {
@@ -2550,7 +2550,7 @@ func TpParaRuns(boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *p
 				shown = 0
 			}
 			if shown == 1 {
-				var pe int32 = dom.NodeAt(nodes, tel, dom.NfParent())
+				var pe int32 = dom.FlatParent(nodes, tel)
 				var tcolour int32 = colour
 				var tspace int32 = displaylist.DlSrgb()
 				var tsize int32 = size

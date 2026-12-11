@@ -460,7 +460,7 @@ func TfWeightOf(t []byte, rows *port.Cells, nodes *port.Cells, memo *port.Cells,
 			return port.CellsAt(memo, slot)
 		}
 	}
-	var up int32 = dom.NodeAt(nodes, el, dom.NfParent())
+	var up int32 = dom.FlatParent(nodes, el)
 	var inherited int32 = TfWeightOf(t, rows, nodes, memo, up)
 	var toks *port.Cells = port.NewCells()
 	var i int32 = usedtext.UtAt(rows, el, usedtext.UsFontWeight())
@@ -505,7 +505,7 @@ func tfFaceBase(t []byte, rows *port.Cells, nodes *port.Cells, ff *port.Cells, f
 	// The face an element's family, weight, style and stretch
 	// match (D898) -- before any derived face stands in for it.
 	var toks *port.Cells = port.NewCells()
-	var up int32 = dom.NodeAt(nodes, el, dom.NfParent())
+	var up int32 = dom.FlatParent(nodes, el)
 	var inherited int32 = TfWeightOf(t, rows, nodes, memo, up)
 	var base int32 = tfMemoBase(memo)
 	var h int32 = inherited
@@ -1065,7 +1065,7 @@ func tfDrawingBase(t []byte, rows *port.Cells, nodes *port.Cells, attrs *port.Ce
 		j += 1
 	}
 	var toks *port.Cells = port.NewCells()
-	var up int32 = dom.NodeAt(nodes, el, dom.NfParent())
+	var up int32 = dom.FlatParent(nodes, el)
 	var inherited int32 = TfWeightOf(t, rows, nodes, memo, up)
 	var f int32 = -1
 	var region int32 = -1
@@ -1371,7 +1371,7 @@ func TfDerivePlan(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []by
 	}
 	for node < n {
 		if dom.NodeAt(nodes, node, dom.NfKind()) == dom.NkText() {
-			var el int32 = dom.NodeAt(nodes, node, dom.NfParent())
+			var el int32 = dom.FlatParent(nodes, node)
 			if el >= 0 {
 				if dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement() {
 					var f int32 = port.CellsAt(bases, el)
@@ -1488,7 +1488,7 @@ func TfLineMetrics(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs
 		}
 		if el >= 0 {
 			if dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkText() {
-				el = dom.NodeAt(nodes, el, dom.NfParent())
+				el = dom.FlatParent(nodes, el)
 			}
 		}
 		// ONE ELEMENT, ONE ANSWER (D1098): everything above the

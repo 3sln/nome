@@ -34,7 +34,7 @@
                               bytes-blob]]
             [nome.port :refer [cells-len cells-at cells-push cells-set
                                cells-drop]]
-            [nome.dom :refer [node-at nf-parent node-count nf-kind nk-element nf-ns ns-mathml ns-html nf-tag]]
+            [nome.dom :refer [node-at flat-parent node-count nf-kind nk-element nf-ns ns-mathml ns-html nf-tag]]
             [nome.tags :refer [tag-th]]
             [nome.cascade :refer [or-ua]]
             [nome.kwtable :refer [kw-index kw-id-bytes kwt-text-align]]
@@ -303,7 +303,7 @@
   (comment "inherits -- the custom test first, a custom key being negative --")
   (comment "else a registered initial value, else the initial value (0).")
   (if (or (== (cp-is-custom row) 1) (== (inherits row) 1))
-    (let [^I32 p (node-at nodes el (nf-parent))]
+    (let [^I32 p (flat-parent nodes el)]
       (if (>= p 0)
         (return (su-value style index nodes cnames ctext cdt cdx cdb p row
                           (+ depth 1) out info)))))
@@ -435,7 +435,7 @@
     (return 0)))
 
 (defn ^I32 su-is-root [^Cells nodes ^I32 el]
-  (let [^I32 p (node-at nodes el (nf-parent))]
+  (let [^I32 p (flat-parent nodes el)]
     (if (< p 0) (return 1))
     (if (!= (node-at nodes p (nf-kind)) (nk-element)) (return 1))
     (return 0)))
@@ -545,7 +545,7 @@
               (return (su-answer info el -1))))
           (return 0)))
     (if (== (su-th-rule style nodes r row) 1)
-      (let [^I32 up (node-at nodes (sv-at style r (vf-el)) (nf-parent))]
+      (let [^I32 up (flat-parent nodes (sv-at style r (vf-el)))]
         (if (>= up 0)
           (if (== (su-value style index nodes cnames ctext cdt cdx cdb up row (+ depth 1) out info) 1)
             (if (!= (kw-index (bytes-blob out) 0 (bytes-len out) (kwt-text-align)) 0)
@@ -606,7 +606,7 @@
               (if (== wide (wk-initial)) (return 0))
               (if (== wide (wk-unset)) (set ok 0))
               (if (== wide (wk-inherit))
-                (let [^I32 parent (node-at nodes at (nf-parent))]
+                (let [^I32 parent (flat-parent nodes at)]
                   (if (>= parent 0)
                     (return (su-value style index nodes cnames ctext cdt cdx cdb parent row (+ depth 1) out info)))
                   (return 0))))))
@@ -918,7 +918,7 @@
         (if (== st 2) (return writer))
         (if (== st 1)
           (do (bytes-drop v 0) (su-append v out) (return writer)))
-        (let [^I32 up (node-at nodes at (nf-parent))]
+        (let [^I32 up (flat-parent nodes at)]
           (if (and (== (inherits row) 1) (>= up 0))
             (do (set at up) (set writer up)
                 (if (== (su-value style index nodes cnames ctext cdt cdx cdb up row 0 v info) 1)
@@ -963,7 +963,7 @@
             (let [^:mut ^I32 up 0
                   ^:mut ^I32 a base]
               (while (and (>= a 0) (!= a (cells-at info q)))
-                (do (set a (node-at nodes a (nf-parent)))
+                (do (set a (flat-parent nodes a))
                     (set up (+ up 1))))
               (if (< a 0) (return 0))
               (if (> (bytes-len ups) 0) (bytes-push ups 44))
@@ -1052,7 +1052,7 @@
               ^:mut ^I32 q 0
               ^Bytes body (new-bytes)]
           (while (and (>= a 0) (!= a (cells-at info 0)))
-            (do (set a (node-at nodes a (nf-parent)))
+            (do (set a (flat-parent nodes a))
                 (set up (+ up 1))))
           (if (< a 0) (return 0))
           (su-append body out)

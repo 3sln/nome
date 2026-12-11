@@ -2387,7 +2387,7 @@ final class Usedtext {
             if (writer < 0) {
                 return 0;
             }
-            at = Dom.nodeAt(nodes, writer, Dom.nfParent());
+            at = Dom.flatParent(nodes, writer);
             if (at < 0) {
                 return 0;
             }
@@ -3101,7 +3101,7 @@ final class Usedtext {
         if (utOutOfFlow(t, rows, nodes, el) == 1) {
             return 0;
         }
-        int p = Dom.nodeAt(nodes, el, Dom.nfParent());
+        int p = Dom.flatParent(nodes, el);
         if (p >= 0) {
             if (Dom.nodeAt(nodes, p, Dom.nfKind()) == Dom.nkElement()) {
                 if (utWord(t, rows, p, usDisplay(), Kwtable.kwtFlexOrGrid()) >= 0) {
@@ -3253,7 +3253,7 @@ final class Usedtext {
         if (utEndsInBaseline(t, rows, el, usAlignSelf()) == 1) {
             return Flexcross.caBaseline();
         }
-        int p = Dom.nodeAt(nodes, el, Dom.nfParent());
+        int p = Dom.flatParent(nodes, el);
         if (p >= 0) {
             if (Dom.nodeAt(nodes, p, Dom.nfKind()) == Dom.nkElement()) {
                 return utItemsAlign(t, rows, p);

@@ -10,7 +10,7 @@ internal static class Transformlayout {
         if (el < 0) {
             return 0;
         }
-        int parent = Dom.NodeAt(nodes, el, Dom.NfParent());
+        int parent = Dom.FlatParent(nodes, el);
         if ((parent >= 0) && (Dom.NodeAt(nodes, parent, Dom.NfKind()) == Dom.NkDocument())) {
             return 0;
         }
@@ -104,7 +104,7 @@ internal static class Transformlayout {
         if (el < 0) {
             return -1;
         }
-        int a = Dom.NodeAt(nodes, el, Dom.NfParent());
+        int a = Dom.FlatParent(nodes, el);
         while (a >= 0) {
             if (Dom.NodeAt(nodes, a, Dom.NfKind()) != Dom.NkElement()) {
                 return -1;
@@ -130,7 +130,7 @@ internal static class Transformlayout {
                     return ab;
                 }
             }
-            a = Dom.NodeAt(nodes, a, Dom.NfParent());
+            a = Dom.FlatParent(nodes, a);
         }
         return -1;
     }

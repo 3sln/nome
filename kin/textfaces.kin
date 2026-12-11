@@ -58,7 +58,7 @@
             [nome.boxtree :refer [bx-count bx-at bx-kid bf-el bf-count bf-inner]]
             [nome.display :refer [it-table-cell]]
             [nome.wm :refer [wm-horizontal-tb wm-vertical-rl wm-vertical-lr]]
-            [nome.dom :refer [node-at node-count nf-kind nf-parent nk-text
+            [nome.dom :refer [node-at flat-parent node-count nf-kind nf-parent nk-text
                               nk-element nf-start nf-span nf-tag]]
             [nome.tags :refer [unusual-of un-none tag-button]]
             [nome.formvalue :refer [fc-type]]
@@ -406,7 +406,7 @@
     (if (< el n)
       (if (>= (cells-at memo slot) 0)
         (return (cells-at memo slot))))
-    (let [^I32 up (node-at nodes el (nf-parent))
+    (let [^I32 up (flat-parent nodes el)
           ^I32 inherited (tf-weight-of t rows nodes memo up)
           ^Cells toks (new-cells)
           ^I32 i (ut-at rows el (us-font-weight))]
@@ -451,7 +451,7 @@
   (comment "The face an element's family, weight, style and stretch")
   (comment "match (D898) -- before any derived face stands in for it.")
   (let [^Cells toks (new-cells)
-        ^I32 up (node-at nodes el (nf-parent))
+        ^I32 up (flat-parent nodes el)
         ^I32 inherited (tf-weight-of t rows nodes memo up)
         ^I32 base (tf-memo-base memo)
         ^:mut ^I32 h inherited
@@ -815,7 +815,7 @@
               (cells-push has (tf-covers faces cover ranges j cp))))
           (set j (+ j 1))))
     (let [^Cells toks (new-cells)
-          ^I32 up (node-at nodes el (nf-parent))
+          ^I32 up (flat-parent nodes el)
           ^I32 inherited (tf-weight-of t rows nodes memo up)
           ^:mut ^I32 f -1
           ^:mut ^I32 region -1]
@@ -1015,7 +1015,7 @@
       (while (< fv nf) (do (if (== (tf-face-kind memo fv) 1) (set variable 1)) (set fv (+ fv 1)))))
     (while (< node n)
       (do (if (== (node-at nodes node (nf-kind)) (nk-text))
-            (let [^I32 el (node-at nodes node (nf-parent))]
+            (let [^I32 el (flat-parent nodes node)]
               (if (>= el 0)
                 (if (== (node-at nodes el (nf-kind)) (nk-element))
                   (let [^:mut ^I32 f (cells-at bases el)
@@ -1119,7 +1119,7 @@
               (set el (tf-ancestor-el boxes up b)))
             (if (>= el 0)
               (if (== (node-at nodes el (nf-kind)) (nk-text))
-                (set el (node-at nodes el (nf-parent)))))
+                (set el (flat-parent nodes el))))
             (comment "ONE ELEMENT, ONE ANSWER (D1098): everything above the")
             (comment "picture's box is a function of `el` alone, and a text box")
             (comment "answers for its parent -- so each element is measured once")

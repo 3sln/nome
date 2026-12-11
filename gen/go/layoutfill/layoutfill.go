@@ -147,7 +147,7 @@ func LoFlexCells(t []byte, rows *port.Cells, lens *port.Cells, nodes *port.Cells
 	// B24: A LEGACY BOX'S ITEMS NEITHER GROW NOR SHRINK -- their
 	// `-webkit-box-flex` is nought, which nome does not read -- and
 	// its own `flex-direction` and `flex-wrap` are not its orient's.
-	if usedtext.UtLegacyFlexbox(t, rows, dom.NodeAt(nodes, el, dom.NfParent())) == 1 {
+	if usedtext.UtLegacyFlexbox(t, rows, dom.FlatParent(nodes, el)) == 1 {
 		blocklayout.BmSetFlexItem(model, row, 0, 0, basis, usedtext.UtFlexAlign(t, rows, nodes, el))
 	} else {
 		blocklayout.BmSetFlexItem(model, row, LoNumber(t, rows, el, usedtext.UsFlexGrow(), 0), LoNumber(t, rows, el, usedtext.UsFlexShrink(), 1000), basis, usedtext.UtFlexAlign(t, rows, nodes, el))
@@ -965,14 +965,14 @@ func loItemParent(nodes *port.Cells, present *port.Cells, el int32) int32 {
 	presentV := present.V
 	// Nearest ancestor with a generated box; display:contents must not
 	// hide an item's flex/grid container. The public host API is unchanged.
-	var p int32 = dom.NodeAt(nodes, el, dom.NfParent())
+	var p int32 = dom.FlatParent(nodes, el)
 	for p >= 0 {
 		if dom.NodeAt(nodes, p, dom.NfKind()) == dom.NkElement() {
 			if presentV[p] == 1 {
 				return p
 			}
 		}
-		p = dom.NodeAt(nodes, p, dom.NfParent())
+		p = dom.FlatParent(nodes, p)
 	}
 	return -1
 }
@@ -1263,7 +1263,7 @@ func loFactsRow(boxes *port.Cells, nodes *port.Cells, source *port.Cells, presen
 	var ce int32 = LoGridLine(t, rows, toks, names, text, el, usedtext.UsGridColumnEnd(), 1)
 	var rs int32 = LoGridLine(t, rows, toks, names, text, el, usedtext.UsGridRowStart(), 0)
 	var re int32 = LoGridLine(t, rows, toks, names, text, el, usedtext.UsGridRowEnd(), 1)
-	var parent int32 = dom.NodeAt(nodes, el, dom.NfParent())
+	var parent int32 = dom.FlatParent(nodes, el)
 	var pel int32 = -1
 	var js int32 = usedtext.UtWord(t, rows, el, usedtext.UsJustifySelf(), kwtable.KwtJustify())
 	blocklayout.BmSetGridLines(model, row, cs, ce, rs, re)
@@ -2407,7 +2407,7 @@ func loDisplayOne(nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []by
 	// base's line and pushed what followed below it. A float or an
 	// absolutely positioned child is not in flow and stays as it is.
 	if dispV[base] == display.OtBlock() {
-		var pa int32 = dom.NodeAt(nodes, el, dom.NfParent())
+		var pa int32 = dom.FlatParent(nodes, el)
 		if (pa >= 0) && (((pa * display.DpSize()) + display.DpSize()) < (int32(len(dispV)) + 1)) {
 			var pin int32 = dispV[(pa*display.DpSize())+display.DpInner()]
 			if ((dom.NodeAt(nodes, pa, dom.NfKind()) == dom.NkElement()) && (dispV[pa*display.DpSize()] != display.OtNone())) && ((pin == display.ItRuby()) || (display.ItRubyInternal(pin) == 1)) {

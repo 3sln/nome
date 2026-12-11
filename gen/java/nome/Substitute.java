@@ -252,7 +252,7 @@ final class Substitute {
         // inherits -- the custom test first, a custom key being negative --
         // else a registered initial value, else the initial value (0).
         if ((Custom.cpIsCustom(row) == 1) || (Propname.inherits(row) == 1)) {
-            int p = Dom.nodeAt(nodes, el, Dom.nfParent());
+            int p = Dom.flatParent(nodes, el);
             if (p >= 0) {
                 return suValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, p, row, depth + 1, out, info);
             }
@@ -400,7 +400,7 @@ final class Substitute {
         return 0;
     }
     public static int suIsRoot(Port.Cells nodes, int el) {
-        int p = Dom.nodeAt(nodes, el, Dom.nfParent());
+        int p = Dom.flatParent(nodes, el);
         if (p < 0) {
             return 1;
         }
@@ -526,7 +526,7 @@ final class Substitute {
             return 0;
         }
         if (suThRule(style, nodes, r, row) == 1) {
-            int up = Dom.nodeAt(nodes, Computed.svAt(style, r, Computed.vfEl()), Dom.nfParent());
+            int up = Dom.flatParent(nodes, Computed.svAt(style, r, Computed.vfEl()));
             if (up >= 0) {
                 if (suValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, up, row, depth + 1, out, info) == 1) {
                     if (Kwtable.kwIndex(Port.bytesBlob(out), 0, Port.bytesLen(out), Kwtable.kwtTextAlign()) != 0) {
@@ -609,7 +609,7 @@ final class Substitute {
                     ok = 0;
                 }
                 if (wide == Values.wkInherit()) {
-                    int parent = Dom.nodeAt(nodes, at, Dom.nfParent());
+                    int parent = Dom.flatParent(nodes, at);
                     if (parent >= 0) {
                         return suValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, parent, row, depth + 1, out, info);
                     }
@@ -1019,7 +1019,7 @@ final class Substitute {
                 suAppend(v, out);
                 return writer;
             }
-            int up = Dom.nodeAt(nodes, at, Dom.nfParent());
+            int up = Dom.flatParent(nodes, at);
             if ((Propname.inherits(row) == 1) && (up >= 0)) {
                 at = up;
                 writer = up;
@@ -1071,7 +1071,7 @@ final class Substitute {
                 int up = 0;
                 int a = base;
                 while ((a >= 0) && (a != Port.cellsAt(info, q))) {
-                    a = Dom.nodeAt(nodes, a, Dom.nfParent());
+                    a = Dom.flatParent(nodes, a);
                     up += 1;
                 }
                 if (a < 0) {
@@ -1186,7 +1186,7 @@ final class Substitute {
             int q = 0;
             Port.Bytes body = Port.newBytes();
             while ((a >= 0) && (a != Port.cellsAt(info, 0))) {
-                a = Dom.nodeAt(nodes, a, Dom.nfParent());
+                a = Dom.flatParent(nodes, a);
                 up += 1;
             }
             if (a < 0) {

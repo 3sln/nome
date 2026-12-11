@@ -1324,7 +1324,7 @@ pub(crate) fn gn_flat(mut ftree: &mut crate::port::Cells, nodes: &mut crate::por
     let order: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let fpar: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut i: i32 = 0;
-    assign(slotof, nodes, attrs, text);
+    assign_slots(slotof, nodes, attrs, text);
     fl_walk(order, fpar, nodes, slotof, 0);
     crate::port::cells_push(ftree, crate::port::cells_len(order));
     while i < crate::port::cells_len(order) {

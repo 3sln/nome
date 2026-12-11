@@ -17,9 +17,9 @@ pub fn cb_common_el(nodes: &mut crate::port::Cells, a: i32, b: i32, fallback: i3
             if left == right {
                 return left;
             }
-            right = node_at(nodes, right, nf_parent());
+            right = flat_parent(nodes, right);
         }
-        left = node_at(nodes, left, nf_parent());
+        left = flat_parent(nodes, left);
     }
     return fallback;
 }
@@ -29,7 +29,7 @@ pub fn cb_chain_needed(t: &[u8], rows: &mut crate::port::Cells, nodes: &mut crat
         if ut_white_space(t, rows, at) != 0 {
             return 1;
         }
-        at = node_at(nodes, at, nf_parent());
+        at = flat_parent(nodes, at);
     }
     return 0;
 }

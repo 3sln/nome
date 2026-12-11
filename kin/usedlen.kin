@@ -72,7 +72,7 @@
             [nome.valuelist :refer [vl-item]]
             [nome.background :refer [bg-auto bg-length bg-percent bg-cover
                                      bg-contain bg-whole]]
-            [nome.dom :refer [node-at node-count nf-parent nf-kind nk-element]]
+            [nome.dom :refer [node-at flat-parent node-count nf-parent nf-kind nk-element]]
             [nome.linebox :refer [lb-baseline lb-sub lb-super lb-text-top
                                   lb-middle lb-text-bottom lb-top lb-bottom
                                   lb-length lb-script-shift]]
@@ -354,7 +354,7 @@
         ^I32 n (node-count nodes)]
     (while (< e n)
       (do (if (== (node-at nodes e (nf-kind)) (nk-element))
-            (let [^I32 p (node-at nodes e (nf-parent))]
+            (let [^I32 p (flat-parent nodes e)]
               (if (< p 0) (return e))
               (if (!= (node-at nodes p (nf-kind)) (nk-element)) (return e))))
           (set e (+ e 1))))
@@ -386,7 +386,7 @@
     (if (<= (cells-len cqv) (+ b (ul-cq-head)))
       (return 0))
     (let [^I32 nn (cells-at cqv (+ b 3))
-          ^:mut ^I32 a (node-at nodes el (nf-parent))
+          ^:mut ^I32 a (flat-parent nodes el)
           ^:mut ^I32 got-i 0
           ^:mut ^I32 got-b 0]
       (while (and (>= a 0) (== (* got-i got-b) 0))
@@ -400,7 +400,7 @@
                 (if (and (== kind 2) (== got-b 0))
                   (do (set got-b 1)
                       (cells-set ctx (cx-cqb) (cells-at cqv (+ row 2)))))))
-            (set a (node-at nodes a (nf-parent)))))
+            (set a (flat-parent nodes a))))
       (return (+ got-i got-b)))))
 
 (defn ^I32 ul-size-eval [^Blob b ^I32 from ^I32 to ^Cells rows ^Cells nodes
@@ -481,7 +481,7 @@
                                         stack ctx um cqv lens lhs root vw vh w)]
         (cells-set sizes el inherited)
         (return inherited))))
-  (let [^I32 parent (node-at nodes el (nf-parent))
+  (let [^I32 parent (flat-parent nodes el)
         ^I32 base (ul-size-get t rows nodes sizes toks prog ops stack ctx
                                um cqv lens lhs root vw vh parent)
         ^I32 i (ut-at rows el (us-font-size))
@@ -596,7 +596,7 @@
                                     um cqv lens lhs root vw vh w)
             ^I32 from (ul-from t rows i)
             ^I32 to (ul-to t rows i)
-            ^I32 wparent (node-at nodes w (nf-parent))
+            ^I32 wparent (flat-parent nodes w)
             ^:mut ^I32 plh 0
             ^:mut ^I32 prlh 0]
         (if (== (ul-has-lh-at t from to) 1)
@@ -650,7 +650,7 @@
   (comment "`line-height` or `font-size`.")
   (if (== selfref 1)
     (if (>= w 0)
-      (let [^I32 up (node-at nodes w (nf-parent))]
+      (let [^I32 up (flat-parent nodes w)]
         (return (ul-lh-get t rows nodes sizes lens lhs toks prog ops stack ctx
                            um cqv root vw vh up)))))
   (return (ul-lh-get t rows nodes sizes lens lhs toks prog ops stack ctx um
@@ -893,7 +893,7 @@
         (let [^:mut ^I32 w lw
               ^:mut ^I32 u 0]
           (while (and (< u (cells-at ws q)) (>= w 0))
-            (do (set w (node-at nodes w (nf-parent)))
+            (do (set w (flat-parent nodes w))
                 (set u (+ u 1))))
           (if (< w 0) (return 0))
           (cells-set ws q w)

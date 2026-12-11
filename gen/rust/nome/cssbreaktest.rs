@@ -238,13 +238,13 @@ fn test_whitespace_at_inline_boundaries_uses_the_common_ancestor() {
 fn test_nearest_common_ancestor_is_not_always_the_paragraph() {
     let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut i: i32 = 0;
-    while i < 52 {
+    while i < 56 {
         crate::port::cells_push(nodes, -1);
         i += 1;
     }
-    crate::port::cells_set(nodes, 16, 0);
-    crate::port::cells_set(nodes, 29, 1);
-    crate::port::cells_set(nodes, 42, 1);
+    crate::port::cells_set(nodes, 17, 0);
+    crate::port::cells_set(nodes, 31, 1);
+    crate::port::cells_set(nodes, 45, 1);
     crate::port::assert_eq(cb_common_el(nodes, 2, 3, 0), 1, "siblings use their innermost shared inline");
     crate::port::assert_eq(cb_common_el(nodes, 2, 0, 0), 0, "the enclosing paragraph controls an outer boundary");
     crate::port::assert_eq(cb_common_el(nodes, 1, 2, 0), 1, "an ancestor can itself own the preceding character");

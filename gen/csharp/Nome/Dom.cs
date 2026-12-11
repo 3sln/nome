@@ -110,8 +110,11 @@ internal static class Dom {
     public static int NfShadow() {
         return 12;
     }
-    public static int NodeStride() {
+    public static int NfFlatParent() {
         return 13;
+    }
+    public static int NodeStride() {
+        return 14;
     }
     public static int NfPublic() {
         return 4;
@@ -191,6 +194,19 @@ internal static class Dom {
     public static int NodeAt(Port.Cells nodes, int i, int f) {
         return Port.CellsAt(nodes, (i * NodeStride()) + f);
     }
+    public static int FlatParent(Port.Cells nodes, int n) {
+        // The parent `n` INHERITS from and its box is laid out in
+        // (D1646): the flat tree's (CSS Scoping 1 2.2) -- the slot it was
+        // assigned to, the host for a shadow root's own child, and its DOM
+        // parent otherwise. A node no slot took keeps its DOM parent, the
+        // host, and is never laid out. A document with no shadow root has
+        // no such node, so this IS `nf-parent` there.
+        int s = NodeAt(nodes, n, NfFlatParent());
+        if (s >= 0) {
+            return s;
+        }
+        return NodeAt(nodes, n, NfParent());
+    }
     public static int FirstChild(Port.Cells nodes, int n) {
         // The first child -- and -1 for every kind whose fields 4 and 5 are
         // THE UNION: a doctype's public identifier, a processing
@@ -236,6 +252,7 @@ internal static class Dom {
         Port.CellsPush(nodes, -1);
         Port.CellsPush(nodes, -1);
         Port.CellsPush(nodes, NsHtml());
+        Port.CellsPush(nodes, -1);
         Port.CellsPush(nodes, -1);
         Port.CellsPush(nodes, -1);
         int idx = at / NodeStride();

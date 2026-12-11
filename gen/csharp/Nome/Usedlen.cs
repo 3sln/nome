@@ -381,7 +381,7 @@ internal static class Usedlen {
         int n = Dom.NodeCount(nodes);
         while (e < n) {
             if (Dom.NodeAt(nodes, e, Dom.NfKind()) == Dom.NkElement()) {
-                int p = Dom.NodeAt(nodes, e, Dom.NfParent());
+                int p = Dom.FlatParent(nodes, e);
                 if (p < 0) {
                     return e;
                 }
@@ -412,7 +412,7 @@ internal static class Usedlen {
             return 0;
         }
         int nn = Port.CellsAt(cqv, b + 3);
-        int a = Dom.NodeAt(nodes, el, Dom.NfParent());
+        int a = Dom.FlatParent(nodes, el);
         int gotI = 0;
         int gotB = 0;
         while ((a >= 0) && ((gotI * gotB) == 0)) {
@@ -429,7 +429,7 @@ internal static class Usedlen {
                     Port.CellsSet(ctx, Cssvalues.CxCqb(), Port.CellsAt(cqv, row + 2));
                 }
             }
-            a = Dom.NodeAt(nodes, a, Dom.NfParent());
+            a = Dom.FlatParent(nodes, a);
         }
         return gotI + gotB;
     }
@@ -509,7 +509,7 @@ internal static class Usedlen {
             Port.CellsSet(sizes, el, inherited);
             return inherited;
         }
-        int parent = Dom.NodeAt(nodes, el, Dom.NfParent());
+        int parent = Dom.FlatParent(nodes, el);
         int @base = UlSizeGet(t, rows, nodes, sizes, toks, prog, ops, stack, ctx, um, cqv, lens, lhs, root, vw, vh, parent);
         int i = Usedtext.UtAt(rows, el, Usedtext.UsFontSize());
         int size = @base;
@@ -603,7 +603,7 @@ internal static class Usedlen {
             int wsize = UlSizeGet(t, rows, nodes, sizes, toks, prog, ops, stack, ctx, um, cqv, lens, lhs, root, vw, vh, w);
             int from = UlFrom(t, rows, i);
             int to = UlTo(t, rows, i);
-            int wparent = Dom.NodeAt(nodes, w, Dom.NfParent());
+            int wparent = Dom.FlatParent(nodes, w);
             int plh = 0;
             int prlh = 0;
             if (UlHasLhAt(t, from, to) == 1) {
@@ -656,7 +656,7 @@ internal static class Usedlen {
         // `line-height` or `font-size`.
         if (selfref == 1) {
             if (w >= 0) {
-                int up = Dom.NodeAt(nodes, w, Dom.NfParent());
+                int up = Dom.FlatParent(nodes, w);
                 return UlLhGet(t, rows, nodes, sizes, lens, lhs, toks, prog, ops, stack, ctx, um, cqv, root, vw, vh, up);
             }
         }
@@ -930,7 +930,7 @@ internal static class Usedlen {
             int w = lw;
             int u = 0;
             while ((u < Port.CellsAt(ws, q)) && (w >= 0)) {
-                w = Dom.NodeAt(nodes, w, Dom.NfParent());
+                w = Dom.FlatParent(nodes, w);
                 u += 1;
             }
             if (w < 0) {

@@ -294,7 +294,7 @@ pub(crate) fn cq_container_of(cq: &mut crate::port::Cells, nodes: &mut crate::po
         return -1;
     }
     let nn: i32 = crate::port::cells_at(cq, 3);
-    let mut a: i32 = node_at(nodes, el, nf_parent());
+    let mut a: i32 = flat_parent(nodes, el);
     while a >= 0 {
         if a < nn {
             let row: i32 = cq_head() + (a * cq_stride());
@@ -313,7 +313,7 @@ pub(crate) fn cq_container_of(cq: &mut crate::port::Cells, nodes: &mut crate::po
                 }
             }
         }
-        a = node_at(nodes, a, nf_parent());
+        a = flat_parent(nodes, a);
     }
     return -1;
 }
@@ -571,7 +571,7 @@ pub(crate) fn cq_style_container(cq: &mut crate::port::Cells, nodes: &mut crate:
     // `el`'s style container: its parent, or the nearest ancestor whose
     // `container-name` lists the name. Its node, or -1.
     let s: i32 = cq_style_start(cq);
-    let mut a: i32 = node_at(nodes, el, nf_parent());
+    let mut a: i32 = flat_parent(nodes, el);
     if s < 0 {
         return -1;
     }
@@ -592,7 +592,7 @@ pub(crate) fn cq_style_container(cq: &mut crate::port::Cells, nodes: &mut crate:
                 k += 1;
             }
         }
-        a = node_at(nodes, a, nf_parent());
+        a = flat_parent(nodes, a);
     }
     return -1;
 }

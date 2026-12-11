@@ -151,8 +151,8 @@
 
 (deftest test-nearest-common-ancestor-is-not-always-the-paragraph
   (let [^Cells nodes (new-cells) ^:mut ^I32 i 0]
-    (while (< i 52) (do (cells-push nodes -1) (set i (+ i 1))))
-    (cells-set nodes 16 0) (cells-set nodes 29 1) (cells-set nodes 42 1)
+    (while (< i 56) (do (cells-push nodes -1) (set i (+ i 1))))
+    (cells-set nodes 17 0) (cells-set nodes 31 1) (cells-set nodes 45 1)
     (assert-eq (cb-common-el nodes 2 3 0) 1 "siblings use their innermost shared inline")
     (assert-eq (cb-common-el nodes 2 0 0) 0 "the enclosing paragraph controls an outer boundary")
     (assert-eq (cb-common-el nodes 1 2 0) 1 "an ancestor can itself own the preceding character")))
