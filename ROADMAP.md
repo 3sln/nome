@@ -17564,7 +17564,7 @@ workaround and tick the row.
 | [ ] | [#8](https://github.com/3sln/kin/issues/8) | `^:mut` is not enforced (a non-mut parameter can be written through a callee) | none; `shared_view` (#6) relies on the convention, checked only by Go's race detector on the parallel jobs (D1481; D1496's paragraph jobs, which also WRITE shared arenas at their own rows, by `TestTextJobsGiveKinsBytes`; D1501's layout-facts jobs by `TestFactsJobsGiveKinsBytes`) |
 | [ ] | [#9](https://github.com/3sln/kin/issues/9) | Java/C# targets hard-code `public` class visibility for generated units | `hide-generated-classes!` in `kin/scripts/emit` rewrites the class line after emitting (D1571) |
 | [ ] | [#10](https://github.com/3sln/kin/issues/10) | Rust: a `let`'s bindings live until the enclosing function returns (no block per `let`), so an arena bound by an inner `let` holds memory to the end | `cells-release` at the end of the `let` (D1633: `rawdense` in kin/projloop.kin) |
-| [ ] | (to open, D1641) | Go: a kin local named like a module the unit requires (`flat` in `nome.generated`, which requires `nome.flat`) shadows the Go package import, and every call into that package fails to compile (`flat.FlWalk undefined (type *port.Cells ...)`) | the arena is named `ftree` in `gn-flat`/`gn-plan`/`gn-li-values`/`gn-rows`/`gn-deferred`/`gn-marker` (D1641) |
+| [ ] | [#11](https://github.com/3sln/kin/issues/11) | Go: a kin local named like a module the unit requires (`flat` in `nome.generated`, which requires `nome.flat`) shadows the Go package import, and every call into that package fails to compile (`flat.FlWalk undefined (type *port.Cells ...)`) | the arena is named `ftree` in `gn-flat`/`gn-plan`/`gn-li-values`/`gn-rows`/`gn-deferred`/`gn-marker` (D1641) |
 
 ### Older notes
 
