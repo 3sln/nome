@@ -2013,6 +2013,52 @@
     (return (fr-complete)))
   (return (cells-at tokens box)))
 
+;; THE PATH SUMMARY (B21 ST19, D1629). A flat document's body resumes at child
+;; k of thousands on every page, and two walks read every child before (the
+;; pending floats, `bl-layout-body`) or after (`rd-deepest`) k: children x
+;; pages. Both look for a child whose cell is not `fr-complete`, and almost
+;; always the only one is the child the box resumes at. So the page loop
+;; (`rd-pend-summary`, after `rd-tokens-in`) writes one cell past the consumed
+;; region: `bl-pend-clear-tag` when every box whose cell holds `fr-deferred`
+;; or a resume point is the root or the child its parent resumes at (the
+;; parent's token as a child index) -- the path and nothing beside it --
+;; else `bl-pend-unknown-tag`. A box's cell changes only through
+;; `rd-tokens-in`, which sets the cell back to unknown, and through overlays,
+;; which push past it: so the summary is read only where no overlay pushed
+;; past it is over a box's cell (`bl-pend-clear`), and anything else walks as
+;; before.
+(defn ^:pub ^I32 bl-pend-clear-tag [] (return -1629001))
+(defn ^:pub ^I32 bl-pend-unknown-tag [] (return -1629002))
+
+(defn ^:pub ^I32 bl-pend-at [^I32 nb]
+  (comment "The summary cell's index in an arena of `nb` boxes.")
+  (return (+ (* nb 2) 3)))
+
+(defn ^:pub ^I32 bl-pend-tagged [^Cells tokens ^I32 nb]
+  (comment "1 when the arena holds a summary cell (either tag).")
+  (let [^I32 at (bl-pend-at nb)]
+    (if (>= at (cells-len tokens)) (return 0))
+    (if (== (cells-at tokens at) (bl-pend-clear-tag)) (return 1))
+    (if (== (cells-at tokens at) (bl-pend-unknown-tag)) (return 1))
+    (return 0)))
+
+(defn ^:pub ^I32 bl-pend-clear [^Cells tokens ^Cells boxes]
+  (comment "1 when every box not `fr-complete` is on the resume path: the")
+  (comment "summary says so and no overlay pushed past it (`bl-tok-set`'s")
+  (comment "pairs of cell and old value) is over a box's cell -- one over a")
+  (comment "page cell, the frame flags a walk at a page's top sets, is not.")
+  (let [^I32 nb (bx-count boxes)
+        ^I32 at (bl-pend-at nb)
+        ^I32 n (cells-len tokens)]
+    (if (<= n at) (return 0))
+    (if (!= (cells-at tokens at) (bl-pend-clear-tag)) (return 0))
+    (if (!= (rem (- n (+ at 1)) 2) 0) (return 0))
+    (let [^:mut ^I32 i (+ at 1)]
+      (while (< i n)
+        (do (if (< (cells-at tokens i) nb) (return 0))
+            (set i (+ i 2)))))
+    (return 1)))
+
 (defn ^:pub ^I32 bl-resume [^Cells tokens ^I32 box]
   (comment "Which child to start at: the box's token, or the first child for a")
   (comment "fragment that is the box's first. `fr-complete` -- -1 -- is what a")
@@ -14820,8 +14866,10 @@
     ;; pending -- its token past its own end -- laid out once more to place
     ;; its own, or for a paragraph, its floats placed without it
     ;; (`bl-pend-para`). A paragraph's own are its lines' business
-    ;; (`bl-inline-floats`).
-    (if (> k 0)
+    ;; (`bl-inline-floats`). D1629: NONE WHEN THE PATH SUMMARY IS CLEAR -- a
+    ;; child before `k` not `fr-complete` would be off the path -- so a flat
+    ;; body does not read every child before its resume point on every page.
+    (if (and (> k 0) (== (bl-pend-clear tokens boxes) 0))
       (if (== (bl-line-count lines box) 0)
         (if (!= pageroom (lu-none))
           (let [^I32 pavail (bl-walk-avail model tokens boxes box isize)

@@ -27,7 +27,8 @@
             [nome.bidi :refer [bd-mirror-glyph]]
             [nome.metrics :refer [advance advance-at num-h-metrics tag-hmtx]]
             [nome.lu :refer [lu-scale]]
-            [nome.normalize :refer [nz-ccc-of nz-composite nz-decompose-one]]
+            [nome.normalize :refer [nz-ccc-of nz-composite nz-decompose-one
+                                    nz-composes-second]]
             [nome.igtable :refer [ig-range-count ig-range-at]]
             [nome.jntable :refer [jn-range-count jn-range-at]]
             [nome.ustable :refer [us-category us-next us-accepts us-script us-joins]]
@@ -6317,6 +6318,320 @@
   (if (== (sh-cut-table b (sh-table b (sh-tag-gpos)) script lang want g 1) 1)
     (return 0))
   (return 1))
+
+;; ------------------------------------------------------------- the solo glyphs
+;;
+;; A WORD SHAPED FROM ITS PAIRS (B21 ST9, D1628). A financial table's numbers
+;; are distinct words, so every one misses `nome.wordcache` and is shaped in
+;; full. But a word whose every character is SOLO -- this section's verdict,
+;; per (face, script, language, features) and code point -- is shaped exactly
+;; by putting together the shapings of its adjacent PAIRS: row `i` of the word
+;; is row 0 of the pair `(i, i+1)` plus what the pair `(i-1, i)` did to its
+;; second glyph -- row 1's advance and offsets less the character's shaped
+;; alone, and row 1's unsafe flag (`wc-compose`). The
+;; pieces come from the shaper itself; what this section proves is that
+;; nothing in the word reaches further than its neighbour:
+;;
+;;   * THE CHARACTER IS ITS OWN CLUSTER AND NORMALIZATION LEAVES IT ALONE:
+;;     the face has a glyph for it (so it does not decompose), its combining
+;;     class is 0 (no reordering), it continues no cluster (`sh-continues`),
+;;     it is not default-ignorable (hidden, and walked past by positioning),
+;;     and it is the second of no canonical composition
+;;     (`nz-composes-second`), so it never folds into the character before.
+;;   * THE DEFAULT SHAPER TAKES IT: not a joining, syllabic, Thai or Lao
+;;     shaper, whose masks and reorderings reach across a word.
+;;   * A LEGACY `kern` TABLE, where `sh-apply-legacy` reads it (a CSS feature
+;;     list with `kern` on and no GPOS `kern` for the script), walks every
+;;     adjacent pair once and moves both glyphs of it by amounts read off the
+;;     two glyph ids: local and additive, provided it skips no solo glyph
+;;     (flags 8, the marks). So a row is its pair's row 0 PLUS what row 1 of
+;;     the pair before moved, over that character shaped alone.
+;;   * NO GSUB LOOKUP BUT ONE-FOR-ONE MAY START AT ITS GLYPH -- nor at any
+;;     glyph the single and alternate substitutions of the plan may turn it
+;;     into (`tnum` is one), followed to a closure. A ligature, a multiple
+;;     substitution, a context, a chained context and a reverse chain all
+;;     START at a glyph of their primary coverage (the first component, the
+;;     first input glyph), so in a word of solo glyphs none ever starts: a
+;;     solo glyph may still be another rule's backtrack or lookahead.
+;;   * NO GPOS LOOKUP BUT A SINGLE ADJUSTMENT OR A PAIR MAY START AT IT, A
+;;     PAIR THAT MAY ONLY MOVES THE FIRST GLYPH (no second value: a second
+;;     value would skip the cursor past the second glyph, so the next pair
+;;     would depend on the one before), and NO POSITIONING LOOKUP SKIPS IT,
+;;     so a pair's second glyph is always the next one. Values add, so the
+;;     order of lookups does not matter, and a pair's unsafe flag lands on its
+;;     second glyph only (`sh-mark-unsafe`, one glyph a cluster).
+;;
+;; What is left is a function of each glyph and of each adjacent pair. A
+;; table this cannot read, a closure past 64 glyphs or a lookup type the
+;; shaper does not know answers 0: a 0 costs the full shaping, a 1 is a proof.
+
+(defn ^I32 sh-solo-add [^:mut ^Cells clo ^I32 g]
+  (comment "Glyph `g` into the closure, once; a negative one is no glyph.")
+  (if (< g 0)
+    (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len clo))
+      (do (if (== (cells-at clo i) g)
+            (return 0))
+          (set i (+ i 1)))))
+  (cells-push clo g)
+  (return 1))
+
+(defn ^I32 sh-solo-covers [^Blob b ^I32 st ^I32 at ^I32 g]
+  (comment "Glyph `g`'s index in the coverage table whose offset from `st` is")
+  (comment "at `at`: -1 when it does not name `g`, -2 when it cannot be read.")
+  (let [^I32 o (sh-cut-u16 b at)]
+    (if (< o 0)
+      (return -2))
+    (if (== (sh-cut-in-cov b (+ st o) g) 0)
+      (return -1))
+    (let [^I32 ci (sh-coverage b (+ st o) g)]
+      (if (< ci 0)
+        (return -2))
+      (return ci))))
+
+(defn ^I32 sh-solo-starts [^Blob b ^I32 st ^I32 at ^I32 g]
+  (comment "1 when the coverage at `at` may name `g`, or cannot be read.")
+  (if (== (sh-solo-covers b st at g) -1)
+    (return 0))
+  (return 1))
+
+(defn ^I32 sh-solo-context [^Blob b ^I32 chained ^I32 st ^I32 g]
+  (comment "1 when a context (`chained` 0) or chained context (1) subtable")
+  (comment "may start at `g`: formats 1 and 2 at their coverage, format 3 at")
+  (comment "its first input coverage. Another format is never applied.")
+  (let [^I32 fmt (sh-cut-u16 b st)]
+    (if (< fmt 0)
+      (return 1))
+    (if (or (== fmt 1) (== fmt 2))
+      (return (sh-solo-starts b st (+ st 2) g)))
+    (if (!= fmt 3)
+      (return 0))
+    (if (== chained 0)
+      (let [^I32 plain-input (sh-cut-u16 b (+ st 2))]
+        (if (<= plain-input 0)
+          (return 1))
+        (return (sh-solo-starts b st (+ st 6) g))))
+    (let [^I32 back (sh-cut-u16 b (+ st 2))]
+      (if (< back 0)
+        (return 1))
+      (let [^I32 in-off (+ (+ st 4) (* back 2))
+            ^I32 input (sh-cut-u16 b in-off)]
+        (if (<= input 0)
+          (return 1))
+        (return (sh-solo-starts b st (+ in-off 2) g))))))
+
+(defn ^I32 sh-solo-single [^Blob b ^I32 ty ^I32 st ^I32 ci ^I32 g
+                           ^:mut ^Cells clo]
+  (comment "What a single (`ty` 1) or alternate (3) substitution covering")
+  (comment "`g` at index `ci` may make of it, into the closure: 1 when it")
+  (comment "cannot be read.")
+  (let [^I32 fmt (sh-cut-u16 b st)]
+    (if (== ty 3)
+      (let [^I32 so (sh-cut-u16 b (+ (+ st 6) (* ci 2)))]
+        (if (< so 0)
+          (return 1))
+        (let [^I32 set-off (+ st so)
+              ^I32 count (sh-cut-u16 b set-off)
+              ^:mut ^I32 k 0]
+          (if (< count 0)
+            (return 1))
+          (while (< k count)
+            (do (let [^I32 v (sh-cut-u16 b (+ set-off (* (+ k 1) 2)))]
+                  (if (< v 0)
+                    (return 1))
+                  (sh-solo-add clo v))
+                (set k (+ k 1))))
+          (return 0))))
+    (if (== fmt 1)
+      (do (if (< (sh-cut-u16 b (+ st 4)) 0)
+            (return 1))
+          (let [^I32 sum (+ g (sh-s16 b (+ st 4)))]
+            (sh-solo-add clo (- sum (* 65536 (quot sum 65536)))))))
+    (if (== fmt 2)
+      (let [^I32 v (sh-cut-u16 b (+ (+ st 6) (* ci 2)))]
+        (if (< v 0)
+          (return 1))
+        (sh-solo-add clo v)))
+    (return 0)))
+
+(defn ^I32 sh-solo-sub [^Blob b ^I32 ty ^I32 st ^I32 g ^I32 pos
+                        ^:mut ^Cells clo]
+  (comment "1 when one subtable of lookup type `ty` (`pos` 1 for GPOS) may")
+  (comment "start at `g` and reach past it; else 0, with what a one-for-one")
+  (comment "substitution may make of `g` added to the closure `clo`.")
+  (if (< (sh-cut-u16 b st) 0)
+    (return 1))
+  (if (== pos 0)
+    (do (if (or (== ty 1) (== ty 3))
+          (let [^I32 ci (sh-solo-covers b st (+ st 2) g)]
+            (if (== ci -2)
+              (return 1))
+            (if (== ci -1)
+              (return 0))
+            (return (sh-solo-single b ty st ci g clo))))
+        (if (or (== ty 2) (== ty 4))
+          (return (sh-solo-starts b st (+ st 2) g)))
+        (if (== ty 5)
+          (return (sh-solo-context b 0 st g)))
+        (if (== ty 6)
+          (return (sh-solo-context b 1 st g)))
+        (if (== ty 8)
+          (do (if (!= (sh-cut-u16 b st) 1)
+                (return 0))
+              (return (sh-solo-starts b st (+ st 2) g))))
+        (return 1)))
+  (if (== ty 1)
+    (return 0))
+  (if (== ty 2)
+    (let [^I32 pci (sh-solo-covers b st (+ st 2) g)]
+      (if (== pci -2)
+        (return 1))
+      (if (== pci -1)
+        (return 0))
+      (let [^I32 vf2 (sh-cut-u16 b (+ st 6))]
+        (if (< vf2 0)
+          (return 1))
+        (if (> (sh-value-size vf2) 0)
+          (return 1))
+        (return 0))))
+  (if (and (>= ty 3) (<= ty 6))
+    (return (sh-solo-starts b st (+ st 2) g)))
+  (if (== ty 7)
+    (return (sh-solo-context b 0 st g)))
+  (if (== ty 8)
+    (return (sh-solo-context b 1 st g)))
+  (return 1))
+
+(defn ^I32 sh-solo-lookup [^Blob b ^I32 tbl ^I32 idx ^I32 g ^I32 pos
+                           ^:mut ^Cells clo]
+  (comment "1 when lookup `idx` of the table at `tbl` may reach past `g`: a")
+  (comment "subtable that may (`sh-solo-sub`), or for GPOS flags that skip")
+  (comment "it. Extensions are unwrapped as `sh-cut-lookup` unwraps them.")
+  (let [^I32 lo (sh-cut-u16 b (+ tbl 8))
+        ^I32 ll (+ tbl lo)
+        ^I32 count (sh-cut-u16 b ll)]
+    (if (< lo 0)
+      (return 1))
+    (if (< count 0)
+      (return 1))
+    (if (>= idx count)
+      (return 1))
+    (let [^I32 lko (sh-cut-u16 b (+ (+ ll 2) (* idx 2)))
+          ^I32 lk (+ ll lko)
+          ^I32 raw (sh-cut-u16 b lk)
+          ^I32 subs (sh-cut-u16 b (+ lk 4))
+          ^:mut ^I32 j 0]
+      (if (< lko 0)
+        (return 1))
+      (if (< raw 0)
+        (return 1))
+      (if (< subs 0)
+        (return 1))
+      (if (< (sh-cut-u16 b (+ lk 2)) 0)
+        (return 1))
+      (if (== pos 1)
+        (if (== (sh-skipped b (sh-match-flags b lk) g) 1)
+          (return 1)))
+      (while (< j subs)
+        (do (let [^I32 so (sh-cut-u16 b (+ (+ lk 6) (* j 2)))]
+              (if (< so 0)
+                (return 1))
+              (let [^:mut ^I32 ty raw
+                    ^:mut ^I32 st (+ lk so)]
+                (if (or (and (== pos 0) (== raw 7)) (and (== pos 1) (== raw 9)))
+                  (do (if (< (sh-cut-u16 b (+ st 6)) 0)
+                        (return 1))
+                      (set ty (sh-cut-u16 b (+ st 2)))
+                      (set st (+ st (sh-u32 b (+ st 4))))))
+                (if (== (sh-solo-sub b ty st g pos clo) 1)
+                  (return 1))))
+            (set j (+ j 1))))
+      (return 0))))
+
+(defn ^:pub ^I32 sh-solo-max [] (return 64))
+
+(defn ^I32 sh-solo-legacy [^Blob b ^I32 script ^I32 lang ^Cells want]
+  (comment "1 when `sh-apply-legacy` reads the legacy `kern` table: a CSS")
+  (comment "feature list with `kern` on, the table, and no GPOS `kern` for")
+  (comment "the script.")
+  (if (== (cells-len want) 0) (return 0))
+  (if (!= (cells-at want 0) (sh-feature-marker)) (return 0))
+  (if (<= (sh-feature-value want 1801810542) 0) (return 0))
+  (if (< (sh-table b 1801810542) 0) (return 0))
+  (if (> (sh-gpos-kern-count b script lang) 0) (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 sh-solo-free [^Blob b ^I32 script ^I32 lang ^Cells want
+                               ^I32 cp]
+  (comment "1 when code point `cp` is SOLO under this script, language and")
+  (comment "feature list -- the section's rules -- else 0.")
+  (let [^I32 g (glyph-for b cp)
+        ^I32 legacy (sh-solo-legacy b script lang want)
+        ^I32 gsub (sh-table b (sh-tag-gsub))
+        ^I32 gpos (sh-table b (sh-tag-gpos))]
+    (if (<= g 0)
+      (return 0))
+    (if (or (== script (sh-tag-arab)) (== script (sh-tag-syrc)))
+      (return 0))
+    (if (or (>= (sh-indic-modern-tag script) 0) (>= (sh-indic-config script 0) 0))
+      (return 0))
+    (if (or (== script 1802005874) (or (== script 1952997737) (== script 1818324768)))
+      (return 0))                                      ; khmr thai lao
+    (if (== script 1836674418)
+      (return 0))                                      ; mymr
+    (if (== (sh-joining-shaper b gsub script) 1)
+      (return 0))
+    (if (>= gsub 0)
+      (if (>= (sh-use-langsys b gsub script lang) 0)
+        (return 0)))
+    (if (!= (sh-ccc cp) 0)
+      (return 0))
+    (if (== (sh-continues cp) 1)
+      (return 0))
+    (if (== (sh-ignorable cp) 1)
+      (return 0))
+    (if (== (nz-composes-second cp) 1)
+      (return 0))
+    (let [^Cells clo (new-cells)
+          ^Cells plan (new-cells)
+          ^:mut ^I32 at 0]
+      (cells-push clo g)
+      (if (>= gsub 0)
+        (do (sh-plan b gsub script lang want plan)
+            (while (< at (cells-len clo))
+              (do (let [^:mut ^I32 i 0
+                        ^I32 sg (cells-at clo at)]
+                    (while (< i (sh-plan-len plan))
+                      (do (if (== (sh-solo-lookup b gsub (sh-plan-lookup plan i)
+                                                  sg 0 clo)
+                                  1)
+                            (return 0))
+                          (set i (+ i 1)))))
+                  (if (> (cells-len clo) (sh-solo-max))
+                    (return 0))
+                  (set at (+ at 1))))))
+      (if (== legacy 1)
+        (let [^:mut ^I32 q 0]
+          (while (< q (cells-len clo))
+            (do (if (== (sh-skipped b 8 (cells-at clo q)) 1)
+                  (return 0))
+                (set q (+ q 1))))))
+      (if (>= gpos 0)
+        (do (cells-drop plan 0)
+            (sh-plan b gpos script lang want plan)
+            (set at 0)
+            (while (< at (cells-len clo))
+              (do (let [^:mut ^I32 k 0
+                        ^I32 pg (cells-at clo at)]
+                    (while (< k (sh-plan-len plan))
+                      (do (if (== (sh-solo-lookup b gpos (sh-plan-lookup plan k)
+                                                  pg 1 clo)
+                                  1)
+                            (return 0))
+                          (set k (+ k 1)))))
+                  (set at (+ at 1))))))
+      (return 1))))
 
 ;; ------------------------------------------------------------- the probe
 

@@ -273,6 +273,212 @@ func WcTrail(wc *port.Cells, e int32) int32 {
 	return wcV[e+6]
 }
 
+func wcAuxPut(wc *port.Cells, h int32, ctx int32, followed int32, cps *port.Cells, from int32, to int32, rows *port.Cells, nrows int32, trail int32) int32 {
+	// `wc-put` of a piece, not counted among the units.
+	var e int32 = WcPut(wc, h, ctx, followed, cps, from, to, rows, nrows, trail)
+	if e >= 0 {
+		port.CellsSet(wc, 4, port.CellsAt(wc, 4)-1)
+	}
+	return e
+}
+
+func wcSolo(b []byte, f int32, cps *port.Cells, at int32, script int32, lang int32, want *port.Cells, norm *port.Cells, work *port.Cells, plan *port.Cells, rtl int32, pd *port.Cells, wc *port.Cells, ctx int32) int32 {
+	cpsV := cps.V
+	// The record of character `at` of `cps`: its trail 1 when it is
+	// solo, with its one row shaped alone; -1 where the arena is full.
+	var h int32 = WcHash(ctx, 2, cps, at, at+1)
+	var e int32 = WcFind(wc, h, ctx, 2, cps, at, at+1)
+	if e >= 0 {
+		return e
+	}
+	var free int32 = shape.ShSoloFree(b, script, lang, want, cpsV[at])
+	var rows int32 = 0
+	var one *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	if free == 1 {
+		port.CellsPush(one, cpsV[at])
+		shape.ShShapeLogicalX(b, one, script, lang, want, out, norm, work, plan, rtl, pd, f)
+		if (shape.ShBufferLen(out) == 1) && ((shape.ShClusterAt(out, 0) == 0) && (shape.ShAttachedTo(out, 0) < 0)) {
+			rows = 1
+		} else {
+			free = 0
+		}
+	}
+	return wcAuxPut(wc, h, ctx, 2, cps, at, at+1, out, rows, free)
+}
+
+func wcPair(b []byte, f int32, cps *port.Cells, at int32, script int32, lang int32, want *port.Cells, norm *port.Cells, work *port.Cells, plan *port.Cells, rtl int32, pd *port.Cells, wc *port.Cells, ctx int32) int32 {
+	cpsV := cps.V
+	// The record of characters `at` and `at + 1` of `cps`: their two
+	// rows shaped together where both are solo, else none; -1 where
+	// the arena is full.
+	var h int32 = WcHash(ctx, 3, cps, at, at+2)
+	var e int32 = WcFind(wc, h, ctx, 3, cps, at, at+2)
+	if e >= 0 {
+		return e
+	}
+	var s0 int32 = wcSolo(b, f, cps, at, script, lang, want, norm, work, plan, rtl, pd, wc, ctx)
+	var s1 int32 = wcSolo(b, f, cps, at+1, script, lang, want, norm, work, plan, rtl, pd, wc, ctx)
+	var rows int32 = 0
+	var two *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	if (s0 < 0) || (s1 < 0) {
+		return -1
+	}
+	if (WcTrail(wc, s0) == 1) && (WcTrail(wc, s1) == 1) {
+		port.CellsPush(two, cpsV[at])
+		port.CellsPush(two, cpsV[at+1])
+		shape.ShShapeLogicalX(b, two, script, lang, want, out, norm, work, plan, rtl, pd, f)
+		if (shape.ShBufferLen(out) == 2) && ((shape.ShClusterAt(out, 0) == 0) && ((shape.ShClusterAt(out, 1) == 1) && ((shape.ShAttachedTo(out, 0) < 0) && (shape.ShAttachedTo(out, 1) < 0)))) {
+			var r0 int32 = WcRowsAt(wc, s0)
+			var r1 int32 = WcRowsAt(wc, s1)
+			rows = 2
+			// EACH GLYPH IS ITS SOLO GLYPH, moved and no more.
+			if wcRowSame(out, 0, wc, r0) == 0 {
+				rows = 0
+			}
+			if wcRowSame(out, 12, wc, r1) == 0 {
+				rows = 0
+			}
+			// AND ROW 1 KEEPS ONLY WHAT THE PAIR MOVED.
+			var q int32 = 3
+			for q < 6 {
+				port.CellsSet(out, 12+q, port.CellsAt(out, 12+q)-port.CellsAt(wc, r1+q))
+				q += 1
+			}
+		}
+	}
+	return wcAuxPut(wc, h, ctx, 3, cps, at, at+2, out, rows, rows)
+}
+
+func wcRowSame(buf *port.Cells, at int32, wc *port.Cells, r int32) int32 {
+	bufV := buf.V
+	wcV := wc.V
+	// 1 when row `at` of `buf` and the solo row at `r` agree in every
+	// cell but the cluster, the three positions and the unsafe flag.
+	var k int32 = 0
+	for k < 12 {
+		if (k != 1) && (((k < 3) || (k > 5)) && (k != 11)) {
+			if bufV[at+k] != wcV[r+k] {
+				return 0
+			}
+		}
+		k += 1
+	}
+	return 1
+}
+
+func wcCopyRow(wc *port.Cells, at int32, buf *port.Cells, cluster int32) int32 {
+	wcV := wc.V
+	// Row `at` of the arena onto `buf`, its cluster `cluster`.
+	var out int32 = port.CellsLen(buf)
+	var k int32 = 0
+	for k < 12 {
+		port.CellsPush(buf, wcV[at+k])
+		k += 1
+	}
+	port.CellsSet(buf, out+1, cluster)
+	return out
+}
+
+func WcCompose(b []byte, f int32, cps *port.Cells, script int32, lang int32, want *port.Cells, buf *port.Cells, norm *port.Cells, work *port.Cells, plan *port.Cells, rtl int32, pd *port.Cells, wc *port.Cells, ctx int32) int32 {
+	cpsV := cps.V
+	// The unit `cps` (context `ctx`) put together from its pieces into
+	// `buf`, as `sh-shape-logical-x` would shape it: 1, or 0 with `buf`
+	// empty where a character is not solo or the arena is full.
+	var n int32 = int32(len(cpsV))
+	var carry int32 = 0
+	var dx int32 = 0
+	var dy int32 = 0
+	var dz int32 = 0
+	var i int32 = 0
+	port.CellsDrop(buf, 0)
+	if n == 0 {
+		return 0
+	}
+	if n == 1 {
+		var se int32 = wcSolo(b, f, cps, 0, script, lang, want, norm, work, plan, rtl, pd, wc, ctx)
+		if se < 0 {
+			return 0
+		}
+		if WcTrail(wc, se) == 0 {
+			return 0
+		}
+		var r0 int32 = WcRowsAt(wc, se)
+		wcCopyRow(wc, r0, buf, 0)
+		return 1
+	}
+	for i < (n - 1) {
+		var pe int32 = wcPair(b, f, cps, i, script, lang, want, norm, work, plan, rtl, pd, wc, ctx)
+		if pe < 0 {
+			port.CellsDrop(buf, 0)
+			return 0
+		}
+		if WcNrows(wc, pe) != 2 {
+			port.CellsDrop(buf, 0)
+			return 0
+		}
+		var pr int32 = WcRowsAt(wc, pe)
+		var prow int32 = wcCopyRow(wc, pr, buf, i)
+		wcMoved(buf, prow, dx, dy, dz, carry)
+		dx = port.CellsAt(wc, pr+15)
+		dy = port.CellsAt(wc, pr+16)
+		dz = port.CellsAt(wc, pr+17)
+		carry = port.CellsAt(wc, pr+23)
+		i += 1
+	}
+	var le int32 = wcSolo(b, f, cps, n-1, script, lang, want, norm, work, plan, rtl, pd, wc, ctx)
+	if le < 0 {
+		port.CellsDrop(buf, 0)
+		return 0
+	}
+	if WcTrail(wc, le) == 0 {
+		port.CellsDrop(buf, 0)
+		return 0
+	}
+	var lr int32 = WcRowsAt(wc, le)
+	var lrow int32 = wcCopyRow(wc, lr, buf, n-1)
+	wcMoved(buf, lrow, dx, dy, dz, carry)
+	return 1
+}
+
+func wcMoved(buf *port.Cells, row int32, dx int32, dy int32, dz int32, carry int32) int32 {
+	bufV := buf.V
+	// What the pair before moved this row's glyph by: its advance and
+	// two offsets, and its unsafe flag.
+	bufV[row+3] = (bufV[row+3] + dx)
+	bufV[row+4] = (bufV[row+4] + dy)
+	bufV[row+5] = (bufV[row+5] + dz)
+	if carry == 1 {
+		bufV[row+11] = 1
+	}
+	return 0
+}
+
+func wcContextKey(wc *port.Cells, b []byte, f int32, script int32, lang int32, rtl int32, cut int32, want *port.Cells) int32 {
+	// The id of the context's record, free or not, made as
+	// `wc-context` makes it; -1 for a right-to-left run.
+	if rtl != 0 {
+		return -1
+	}
+	WcContext(wc, b, f, script, lang, rtl, cut, want)
+	var found int32 = wcCtxFind(wc, f, script, lang, rtl, cut, want)
+	if found < 0 {
+		return -1
+	}
+	return port.CellsAt(wc, found+1)
+}
+
+func wcComposeRun(b []byte, f int32, cps *port.Cells, script int32, lang int32, want *port.Cells, buf *port.Cells, norm *port.Cells, work *port.Cells, plan *port.Cells, rtl int32, pd *port.Cells, wc *port.Cells, cut int32) int32 {
+	// `wc-compose` of a whole run in a context that is not cut: 1, or
+	// 0 with `buf` empty.
+	var key int32 = wcContextKey(wc, b, f, script, lang, rtl, cut, want)
+	if key < 0 {
+		return 0
+	}
+	return WcCompose(b, f, cps, script, lang, want, buf, norm, work, plan, rtl, pd, wc, key)
+}
+
 func WcEmit(src *port.Cells, at int32, nrows int32, buf *port.Cells, base int32, carry int32) int32 {
 	srcV := src.V
 	// `nrows` rows of `src` from cell `at` onto `buf`, as the whole
@@ -318,7 +524,9 @@ func WcShapeRun(b []byte, f int32, cps *port.Cells, script int32, lang int32, wa
 	var u0 int32 = 0
 	var carry int32 = 0
 	if ctx < 0 {
-		shape.ShShapeLogicalX(b, cps, script, lang, want, buf, norm, work, plan, rtl, pd, f)
+		if wcComposeRun(b, f, cps, script, lang, want, buf, norm, work, plan, rtl, pd, wc, cut) == 0 {
+			shape.ShShapeLogicalX(b, cps, script, lang, want, buf, norm, work, plan, rtl, pd, f)
+		}
 		return 0
 	}
 	port.CellsDrop(buf, 0)
@@ -353,7 +561,10 @@ func WcShapeRun(b []byte, f int32, cps *port.Cells, script int32, lang int32, wa
 			if followed == 1 {
 				port.CellsPush(unit, cut)
 			}
-			shape.ShShapeLogicalX(b, unit, script, lang, want, ubuf, norm, work, plan, rtl, pd, f)
+			// D1628: a unit of solo characters from its pairs.
+			if WcCompose(b, f, unit, script, lang, want, ubuf, norm, work, plan, rtl, pd, wc, ctx) == 0 {
+				shape.ShShapeLogicalX(b, unit, script, lang, want, ubuf, norm, work, plan, rtl, pd, f)
+			}
 			rows = shape.ShBufferLen(ubuf)
 			if followed == 1 {
 				// THE DROPPED SPACE is the last row and alone in
@@ -480,7 +691,9 @@ func WcShapeAppendX(b []byte, f int32, cps *port.Cells, script int32, lang int32
 	var u0 int32 = 0
 	var carry int32 = 0
 	if ctx < 0 {
-		shape.ShShapeLogicalX(b, cps, script, lang, want, part, norm, work, plan, rtl, pd, f)
+		if wcComposeRun(b, f, cps, script, lang, want, part, norm, work, plan, rtl, pd, wc, cut) == 0 {
+			shape.ShShapeLogicalX(b, cps, script, lang, want, part, norm, work, plan, rtl, pd, f)
+		}
 		var uncachedRows int32 = shape.ShBufferLen(part)
 		wcPrecision(part, 0, uncachedRows, start, sizes, den, precision)
 		shape.ShAppend(buf, part, start, sizes, den, face)
@@ -519,7 +732,10 @@ func WcShapeAppendX(b []byte, f int32, cps *port.Cells, script int32, lang int32
 			if followed == 1 {
 				port.CellsPush(unit, cut)
 			}
-			shape.ShShapeLogicalX(b, unit, script, lang, want, ubuf, norm, work, plan, rtl, pd, f)
+			// D1628: a unit of solo characters from its pairs.
+			if WcCompose(b, f, unit, script, lang, want, ubuf, norm, work, plan, rtl, pd, wc, ctx) == 0 {
+				shape.ShShapeLogicalX(b, unit, script, lang, want, ubuf, norm, work, plan, rtl, pd, f)
+			}
 			rows = shape.ShBufferLen(ubuf)
 			if followed == 1 {
 				// THE DROPPED SPACE, as `wc-shape-run` checks it.

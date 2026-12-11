@@ -1949,6 +1949,56 @@ pub fn bl_token_at(tokens: &mut crate::port::Cells, r#box: i32) -> i32 {
     }
     return crate::port::cells_at(tokens, r#box);
 }
+pub fn bl_pend_clear_tag() -> i32 {
+    return -1629001;
+}
+pub fn bl_pend_unknown_tag() -> i32 {
+    return -1629002;
+}
+pub fn bl_pend_at(nb: i32) -> i32 {
+    // The summary cell's index in an arena of `nb` boxes.
+    return (nb * 2) + 3;
+}
+pub fn bl_pend_tagged(tokens: &mut crate::port::Cells, nb: i32) -> i32 {
+    // 1 when the arena holds a summary cell (either tag).
+    let at: i32 = bl_pend_at(nb);
+    if at >= crate::port::cells_len(tokens) {
+        return 0;
+    }
+    if crate::port::cells_at(tokens, at) == bl_pend_clear_tag() {
+        return 1;
+    }
+    if crate::port::cells_at(tokens, at) == bl_pend_unknown_tag() {
+        return 1;
+    }
+    return 0;
+}
+pub fn bl_pend_clear(tokens: &mut crate::port::Cells, boxes: &mut crate::port::Cells) -> i32 {
+    // 1 when every box not `fr-complete` is on the resume path: the
+    // summary says so and no overlay pushed past it (`bl-tok-set`'s
+    // pairs of cell and old value) is over a box's cell -- one over a
+    // page cell, the frame flags a walk at a page's top sets, is not.
+    let nb: i32 = bx_count(boxes);
+    let at: i32 = bl_pend_at(nb);
+    let n: i32 = crate::port::cells_len(tokens);
+    if n <= at {
+        return 0;
+    }
+    if crate::port::cells_at(tokens, at) != bl_pend_clear_tag() {
+        return 0;
+    }
+    if ((n - (at + 1)) % 2) != 0 {
+        return 0;
+    }
+    let mut i: i32 = at + 1;
+    while i < n {
+        if crate::port::cells_at(tokens, i) < nb {
+            return 0;
+        }
+        i += 2;
+    }
+    return 1;
+}
 pub fn bl_resume(tokens: &mut crate::port::Cells, r#box: i32) -> i32 {
     // Which child to start at: the box's token, or the first child for a
     // fragment that is the box's first. `fr-complete` -- -1 -- is what a
@@ -14858,7 +14908,7 @@ pub fn bl_layout_body(mut frags: &mut crate::port::Cells, mut links: &mut crate:
     }
     st_append(struts, ostart, own_start);
     st_append(struts, oend, own_end);
-    if k > 0 {
+    if (k > 0) && (bl_pend_clear(tokens, boxes) == 0) {
         if bl_line_count(lines, r#box) == 0 {
             if pageroom != lu_none() {
                 let pavail: i32 = bl_walk_avail(model, tokens, boxes, r#box, isize);

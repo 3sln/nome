@@ -69,6 +69,7 @@ import (
 	"nome/shape"
 	"nome/textfaces"
 	"nome/resources"
+	"nome/round"
 	"nome/sizing"
 	"nome/surface"
 	"nome/srcset"
@@ -258,7 +259,7 @@ func main() {
 	// same generated input at n and 4n pages must cost about 4x, not 16x:
 	// process CPU, min of three, as D1611's row. Six is the line between the
 	// quadratic and the linear forms (measured in the D1618 row).
-	if filter == "" || strings.Contains("D1618 margin work scales linearly", filter) {
+	if filter == "" || strings.Contains("D1618 margin work scales linearly; D1629 flat body", filter) {
 		// n chapters, a page each, ten to a <div>: a running head, a chapter
 		// string and four more named strings, six margin boxes asking.
 		book := func(n int) string {
@@ -402,6 +403,97 @@ func main() {
 			search = fmt.Sprintf("%.1fx the CPU for 64x the pages (%.3f s, %.3f s)", manyPages/fewPages, fewPages, manyPages)
 		}
 		check("D1618 margin work scales linearly: margin box rows found without walking every page's", search, "searched")
+		// D1629 (B21 ST19): AND A FLAT BODY'S CHILDREN ARE NOT WALKED ON EVERY
+		// PAGE. `bl-layout-body` looked at every child before the body's
+		// resume point for a deferred float, and `rd-deepest` at every child
+		// after it for one that spans the break: children x pages. With the
+		// page loop's path summary clear (`rd-pend-summary`) neither does. A
+		// body of n chapters, each a heading that starts a page and 100 empty
+		// blocks, at 300 and 2,400 chapters (8x), projected, must cost under
+		// 11x: the walks measured 16.1x (Rust CLI, whole render), without them
+		// 8.2x.
+		flat := func(n int) string {
+			var b strings.Builder
+			b.WriteString(`<style>@page{size:300px 200px;margin:30px}body{margin:0;font:8px/10px sans-serif}` +
+				`h2{break-before:page;font-size:9px;margin:0}</style>`)
+			for i := 0; i < n; i++ {
+				fmt.Fprintf(&b, "<h2>Chapter %d</h2>%s", i, strings.Repeat("<div></div>", 100))
+			}
+			return b.String()
+		}
+		flatCost := func(n int) (float64, int) {
+			best, pages := math.Inf(1), 0
+			src := flat(n)
+			for i := 0; i < 3; i++ {
+				t0 := cpuNow()
+				e := mustNome(nomeapi.New(nomeapi.NewConfig()))
+				d := mustNome(e.Expand(src))
+				mustNome(d.Resolve(e))
+				p := mustNome(e.Project(d, nomeapi.Medium{Inline: 240 * 64, FirstRoom: 140 * 64, NextRoom: 140 * 64}))
+				pages = int(p.Pages())
+				if c := cpuNow() - t0; c < best {
+					best = c
+				}
+			}
+			return best, pages
+		}
+		fsmall, fsp := flatCost(300)
+		flarge, flp := flatCost(2400)
+		check("D1629 flat body: children not walked on every page: a page a chapter", fmt.Sprint(fsp, flp), "300 2400")
+		fverdict := "linear"
+		if flarge >= 11*fsmall {
+			fverdict = fmt.Sprintf("%.1fx the CPU for 8x the pages (%.3f s, %.3f s)", flarge/fsmall, fsmall, flarge)
+		}
+		check("D1629 flat body: children not walked on every page: 2,400 chapters cost under 11x 300", fverdict, "linear")
+		// AND THE DEEPEST SPANNING BOX (`rd-deepest`) is found by its token: a
+		// root resuming at its first of n children, which spans, asked 200,000
+		// times, must cost about the same at 64 children as at 4,096 (the walk
+		// from the end reads every child); 8x is the line.
+		deepOf := func(n int) (*port.Cells, *port.Cells, *port.Cells) {
+			boxes, kids, tokens := port.NewCells(), port.NewCells(), port.NewCells()
+			for _, v := range []int32{-1, 0, 0, 0, 0, int32(n), -1} {
+				port.CellsPush(boxes, v)
+			}
+			port.CellsPush(tokens, 0)
+			for i := 1; i <= n; i++ {
+				for _, v := range []int32{-1, 0, 0, 0, 0, 0, -1} {
+					port.CellsPush(boxes, v)
+				}
+				port.CellsPush(kids, int32(i))
+				if i == 1 {
+					port.CellsPush(tokens, 3)
+				} else {
+					port.CellsPush(tokens, -1)
+				}
+			}
+			round.RdTokenRoom(tokens, int32(n+1), 52800, 0)
+			port.CellsPush(tokens, blocklayout.BlPendClearTag())
+			return boxes, kids, tokens
+		}
+		deep := func(n int) (float64, string) {
+			boxes, kids, tokens := deepOf(n)
+			best, seen := math.Inf(1), ""
+			for r := 0; r < 3; r++ {
+				t0 := cpuNow()
+				var at int32
+				for i := 0; i < 200000; i++ {
+					at = round.RdDeepest(boxes, kids, tokens, 0)
+				}
+				if t := cpuNow() - t0; t < best {
+					best = t
+				}
+				seen = fmt.Sprint(at)
+			}
+			return best, seen
+		}
+		dfew, dfewAt := deep(64)
+		dmany, dmanyAt := deep(4096)
+		check("D1629 flat body: children not walked on every page: the deepest spanning box", dfewAt+" / "+dmanyAt, "1 / 1")
+		dverdict := "by its token"
+		if dmany >= 8*dfew {
+			dverdict = fmt.Sprintf("%.1fx the CPU for 64x the children (%.3f s, %.3f s)", dmany/dfew, dfew, dmany)
+		}
+		check("D1629 flat body: children not walked on every page: the deepest spanning box found by its token", dverdict, "by its token")
 	}
 
 	if filter == "" || strings.Contains("BA4 shaping", filter) {

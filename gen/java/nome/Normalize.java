@@ -128,6 +128,31 @@ final class Normalize {
         }
         return found;
     }
+    public static int nzComposesSecond(int cp) {
+        // 1 when `cp` is the SECOND of any pair `nz-composite` composes: a
+        // Hangul vowel or trailing consonant, or the second code point of a
+        // row of the table (D1628). A character that is none can never be
+        // folded into the one before it, whatever that one is.
+        if (cp >= nzVBase()) {
+            if (cp < (nzVBase() + nzVCount())) {
+                return 1;
+            }
+        }
+        if (cp > nzTBase()) {
+            if (cp < (nzTBase() + nzTCount())) {
+                return 1;
+            }
+        }
+        int n = 961;
+        int i = 0;
+        while (i < n) {
+            if (Nztable.NZ_COMP[i * 3 + 1] == cp) {
+                return 1;
+            }
+            i += 1;
+        }
+        return 0;
+    }
     public static int nzExpandOne(int cp, Port.Cells out, int compat) {
         // One step of decomposition, appended to `out`. Answers 1 when the
         // code point expanded into something else and 0 when it stands for

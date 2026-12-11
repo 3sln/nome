@@ -371,8 +371,25 @@ func RdDeepest(boxes *port.Cells, kids *port.Cells, tokens *port.Cells, root int
 	// EARLIER child may span too -- one that ended with a float deferred
 	// (P3.13 b-lite) carries on past its end, beside the flow and not
 	// in it.
+	// D1629: WITH THE PATH SUMMARY CLEAR (`bl-pend-clear`) the only
+	// child that can span is the one the box resumes at, so it is read
+	// and nothing after it.
 	if root < 0 {
 		return -1
+	}
+	if blocklayout.BlPendClear(tokens, boxes) == 1 {
+		var on int32 = root
+		var descending int32 = 1
+		for descending == 1 {
+			var t int32 = blocklayout.BlTokenAt(tokens, on)
+			var c int32 = boxtree.BxKid(boxes, kids, on, t)
+			if (c >= 0) && (RdSpans(tokens, c) == 1) {
+				on = c
+			} else {
+				descending = 0
+			}
+		}
+		return on
 	}
 	var at int32 = root
 	var going int32 = 1
@@ -1285,6 +1302,10 @@ func RdTokensIn(frags *port.Cells, tokens *port.Cells, prevmark int32, mark int3
 			}
 		}
 	}
+	// D1629: THE PATH SUMMARY no longer describes the arena.
+	if blocklayout.BlPendTagged(tokens, boxes) == 1 {
+		RdTokPut(tokens, blocklayout.BlPendAt(boxes), blocklayout.BlPendUnknownTag(), log, logon)
+	}
 	var u int32 = prevmark
 	for u < mark {
 		var undobox int32 = fragment.FrAt(frags, u, fragment.FfBox())
@@ -1396,7 +1417,12 @@ func RdTokenRoomIn(tokens *port.Cells, boxes int32, room int32, capped int32, lo
 	// which `rd-tokens` writes and every later page keeps: built once,
 	// the three cells rewritten in place after that.
 	if port.CellsLen(tokens) >= ((boxes * 2) + 3) {
-		port.CellsDrop(tokens, (boxes*2)+3)
+		// D1629: the path summary, where there is one, is kept.
+		if blocklayout.BlPendTagged(tokens, boxes) == 1 {
+			port.CellsDrop(tokens, blocklayout.BlPendAt(boxes)+1)
+		} else {
+			port.CellsDrop(tokens, (boxes*2)+3)
+		}
 		RdTokPut(tokens, boxes, room, log, logon)
 		RdTokPut(tokens, boxes+1, -1, log, logon)
 		RdTokPut(tokens, boxes+2, capped, log, logon)
@@ -1420,6 +1446,81 @@ func RdTokenRoomIn(tokens *port.Cells, boxes int32, room int32, capped int32, lo
 func RdTokenRoom(tokens *port.Cells, boxes int32, room int32, capped int32) int32 {
 	// `rd-token-room-in` with nothing logged.
 	return RdTokenRoomIn(tokens, boxes, room, capped, port.NewCells(), 0)
+}
+
+func RdPendMost() int32 {
+	return 65536
+}
+
+func RdPendSummary(frags *port.Cells, tokens *port.Cells, boxes *port.Cells, kids *port.Cells, mark int32, rootbox int32, log *port.Cells, logon int32) int32 {
+	// D1629: the path summary (`bl-pend-clear`) for the arena
+	// `rd-tokens-in` just wrote from rows `mark` on. Clear when every box
+	// of those rows whose cell is a resume point is the root or the
+	// child at the token of a box of those rows -- each box has one
+	// parent, so that parent's -- and none holds `fr-deferred`. Those
+	// rows are the only ones whose cells can be either (`rd-tokens-in`
+	// undoes the rest), so the check is a page's rows, not the
+	// document's boxes. Past `rd-pend-most` such boxes it is not made.
+	var nb int32 = boxtree.BxCount(boxes)
+	var at int32 = blocklayout.BlPendAt(nb)
+	var n int32 = fragment.FrCount(frags)
+	var open *port.Cells = port.NewCells()
+	var heirs *port.Cells = port.NewCells()
+	var clear int32 = 1
+	var r int32 = mark
+	if port.CellsLen(tokens) < at {
+		return 0
+	}
+	if port.CellsLen(tokens) == at {
+		port.CellsPush(tokens, blocklayout.BlPendUnknownTag())
+	}
+	if blocklayout.BlPendTagged(tokens, nb) == 0 {
+		return 0
+	}
+	for (clear == 1) && (r < n) {
+		var box int32 = fragment.FrAt(frags, r, fragment.FfBox())
+		if (box >= 0) && (box < nb) {
+			var t int32 = blocklayout.BlTokenAt(tokens, box)
+			if t == fragment.FrDeferred() {
+				clear = 0
+			}
+			if t >= 0 {
+				if box != rootbox {
+					port.CellsPush(open, box)
+				}
+				var heir int32 = boxtree.BxKid(boxes, kids, box, t)
+				if heir >= 0 {
+					port.CellsPush(heirs, heir)
+				}
+			}
+		}
+		if (port.CellsLen(open) * port.CellsLen(heirs)) > RdPendMost() {
+			clear = 0
+		}
+		r += 1
+	}
+	var i int32 = 0
+	for (clear == 1) && (i < port.CellsLen(open)) {
+		var want int32 = port.CellsAt(open, i)
+		var j int32 = 0
+		var found int32 = 0
+		for (found == 0) && (j < port.CellsLen(heirs)) {
+			if port.CellsAt(heirs, j) == want {
+				found = 1
+			}
+			j += 1
+		}
+		if found == 0 {
+			clear = 0
+		}
+		i += 1
+	}
+	if clear == 1 {
+		RdTokPut(tokens, at, blocklayout.BlPendClearTag(), log, logon)
+	} else {
+		RdTokPut(tokens, at, blocklayout.BlPendUnknownTag(), log, logon)
+	}
+	return clear
 }
 
 func rdSegmentBreak(boxes *port.Cells, kids *port.Cells, facts *port.Cells, brk *port.Cells, parent int32, slot int32) int32 {
@@ -1851,6 +1952,7 @@ func RdPagesStep(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 			going = 0
 		} else {
 			RdTokensIn(frags, tokens, prevmark, lastMark, boxtree.BxCount(boxes), pst, logon)
+			RdPendSummary(frags, tokens, boxes, kids, lastMark, rootbox, pst, logon)
 			prevmark = lastMark
 		}
 	} else {
@@ -1871,6 +1973,7 @@ func RdPagesStep(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 				going = 0
 			} else {
 				RdTokensIn(frags, tokens, prevmark, mark, boxtree.BxCount(boxes), pst, logon)
+				RdPendSummary(frags, tokens, boxes, kids, mark, rootbox, pst, logon)
 				prevmark = mark
 				// AND A SPREAD BREAK MAY WANT A BLANK PAGE FIRST
 				// (D721): `break-before: left` forces `one or two

@@ -347,8 +347,25 @@ pub fn rd_deepest(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
     // EARLIER child may span too -- one that ended with a float deferred
     // (P3.13 b-lite) carries on past its end, beside the flow and not
     // in it.
+    // D1629: WITH THE PATH SUMMARY CLEAR (`bl-pend-clear`) the only
+    // child that can span is the one the box resumes at, so it is read
+    // and nothing after it.
     if root < 0 {
         return -1;
+    }
+    if bl_pend_clear(tokens, boxes) == 1 {
+        let mut on: i32 = root;
+        let mut descending: i32 = 1;
+        while descending == 1 {
+            let t: i32 = bl_token_at(tokens, on);
+            let c: i32 = bx_kid(boxes, kids, on, t);
+            if (c >= 0) && (rd_spans(tokens, c) == 1) {
+                on = c;
+            } else {
+                descending = 0;
+            }
+        }
+        return on;
     }
     let mut at: i32 = root;
     let mut going: i32 = 1;
@@ -1215,6 +1232,10 @@ pub fn rd_tokens_in(frags: &mut crate::port::Cells, mut tokens: &mut crate::port
             }
         }
     }
+    // D1629: THE PATH SUMMARY no longer describes the arena.
+    if bl_pend_tagged(tokens, boxes) == 1 {
+        rd_tok_put(tokens, bl_pend_at(boxes), bl_pend_unknown_tag(), log, logon);
+    }
     let mut u: i32 = prevmark;
     while u < mark {
         let undobox: i32 = fr_at(frags, u, ff_box());
@@ -1321,7 +1342,12 @@ pub fn rd_token_room_in(mut tokens: &mut crate::port::Cells, boxes: i32, room: i
     // which `rd-tokens` writes and every later page keeps: built once,
     // the three cells rewritten in place after that.
     if crate::port::cells_len(tokens) >= ((boxes * 2) + 3) {
-        crate::port::cells_drop(tokens, (boxes * 2) + 3);
+        // D1629: the path summary, where there is one, is kept.
+        if bl_pend_tagged(tokens, boxes) == 1 {
+            crate::port::cells_drop(tokens, bl_pend_at(boxes) + 1);
+        } else {
+            crate::port::cells_drop(tokens, (boxes * 2) + 3);
+        }
         rd_tok_put(tokens, boxes, room, log, logon);
         rd_tok_put(tokens, boxes + 1, -1, log, logon);
         rd_tok_put(tokens, boxes + 2, capped, log, logon);
@@ -1344,6 +1370,79 @@ pub fn rd_token_room_in(mut tokens: &mut crate::port::Cells, boxes: i32, room: i
 pub fn rd_token_room(mut tokens: &mut crate::port::Cells, boxes: i32, room: i32, capped: i32) -> i32 {
     // `rd-token-room-in` with nothing logged.
     return rd_token_room_in(tokens, boxes, room, capped, &mut crate::port::Cells::new(), 0);
+}
+pub fn rd_pend_most() -> i32 {
+    return 65536;
+}
+pub fn rd_pend_summary(frags: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, mark: i32, rootbox: i32, mut log: &mut crate::port::Cells, logon: i32) -> i32 {
+    // D1629: the path summary (`bl-pend-clear`) for the arena
+    // `rd-tokens-in` just wrote from rows `mark` on. Clear when every box
+    // of those rows whose cell is a resume point is the root or the
+    // child at the token of a box of those rows -- each box has one
+    // parent, so that parent's -- and none holds `fr-deferred`. Those
+    // rows are the only ones whose cells can be either (`rd-tokens-in`
+    // undoes the rest), so the check is a page's rows, not the
+    // document's boxes. Past `rd-pend-most` such boxes it is not made.
+    let nb: i32 = bx_count(boxes);
+    let at: i32 = bl_pend_at(nb);
+    let n: i32 = fr_count(frags);
+    let open: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let heirs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut clear: i32 = 1;
+    let mut r: i32 = mark;
+    if crate::port::cells_len(tokens) < at {
+        return 0;
+    }
+    if crate::port::cells_len(tokens) == at {
+        crate::port::cells_push(tokens, bl_pend_unknown_tag());
+    }
+    if bl_pend_tagged(tokens, nb) == 0 {
+        return 0;
+    }
+    while (clear == 1) && (r < n) {
+        let r#box: i32 = fr_at(frags, r, ff_box());
+        if (r#box >= 0) && (r#box < nb) {
+            let t: i32 = bl_token_at(tokens, r#box);
+            if t == fr_deferred() {
+                clear = 0;
+            }
+            if t >= 0 {
+                if r#box != rootbox {
+                    crate::port::cells_push(open, r#box);
+                }
+                let heir: i32 = bx_kid(boxes, kids, r#box, t);
+                if heir >= 0 {
+                    crate::port::cells_push(heirs, heir);
+                }
+            }
+        }
+        if (crate::port::cells_len(open) * crate::port::cells_len(heirs)) > rd_pend_most() {
+            clear = 0;
+        }
+        r += 1;
+    }
+    let mut i: i32 = 0;
+    while (clear == 1) && (i < crate::port::cells_len(open)) {
+        let want: i32 = crate::port::cells_at(open, i);
+        let mut j: i32 = 0;
+        let mut found: i32 = 0;
+        while (found == 0) && (j < crate::port::cells_len(heirs)) {
+            if crate::port::cells_at(heirs, j) == want {
+                found = 1;
+            }
+            j += 1;
+        }
+        if found == 0 {
+            clear = 0;
+        }
+        i += 1;
+    }
+    if clear == 1 {
+        rd_tok_put(tokens, at, bl_pend_clear_tag(), log, logon);
+    } else {
+        rd_tok_put(tokens, at, bl_pend_unknown_tag(), log, logon);
+    }
+    return clear;
 }
 pub(crate) fn rd_segment_break(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, brk: &mut crate::port::Cells, parent: i32, slot: i32) -> i32 {
     let child: i32 = bx_kid(boxes, kids, parent, slot);
@@ -1736,6 +1835,7 @@ pub fn rd_pages_step(mut frags: &mut crate::port::Cells, mut links: &mut crate::
             going = 0;
         } else {
             rd_tokens_in(frags, tokens, prevmark, last_mark, bx_count(boxes), pst, logon);
+            rd_pend_summary(frags, tokens, boxes, kids, last_mark, rootbox, pst, logon);
             prevmark = last_mark;
         }
     } else {
@@ -1756,6 +1856,7 @@ pub fn rd_pages_step(mut frags: &mut crate::port::Cells, mut links: &mut crate::
                 going = 0;
             } else {
                 rd_tokens_in(frags, tokens, prevmark, mark, bx_count(boxes), pst, logon);
+                rd_pend_summary(frags, tokens, boxes, kids, mark, rootbox, pst, logon);
                 prevmark = mark;
                 // AND A SPREAD BREAK MAY WANT A BLANK PAGE FIRST
                 // (D721): `break-before: left` forces `one or two

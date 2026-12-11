@@ -317,8 +317,25 @@ internal static class Round {
         // EARLIER child may span too -- one that ended with a float deferred
         // (P3.13 b-lite) carries on past its end, beside the flow and not
         // in it.
+        // D1629: WITH THE PATH SUMMARY CLEAR (`bl-pend-clear`) the only
+        // child that can span is the one the box resumes at, so it is read
+        // and nothing after it.
         if (root < 0) {
             return -1;
+        }
+        if (Blocklayout.BlPendClear(tokens, boxes) == 1) {
+            int on = root;
+            int descending = 1;
+            while (descending == 1) {
+                int t = Blocklayout.BlTokenAt(tokens, on);
+                int c = Boxtree.BxKid(boxes, kids, on, t);
+                if ((c >= 0) && (RdSpans(tokens, c) == 1)) {
+                    on = c;
+                } else {
+                    descending = 0;
+                }
+            }
+            return on;
         }
         int at = root;
         int going = 1;
@@ -1185,6 +1202,10 @@ internal static class Round {
                 }
             }
         }
+        // D1629: THE PATH SUMMARY no longer describes the arena.
+        if (Blocklayout.BlPendTagged(tokens, boxes) == 1) {
+            RdTokPut(tokens, Blocklayout.BlPendAt(boxes), Blocklayout.BlPendUnknownTag(), log, logon);
+        }
         int u = prevmark;
         while (u < mark) {
             int undobox = Fragment.FrAt(frags, u, Fragment.FfBox());
@@ -1291,7 +1312,12 @@ internal static class Round {
         // which `rd-tokens` writes and every later page keeps: built once,
         // the three cells rewritten in place after that.
         if (Port.CellsLen(tokens) >= ((boxes * 2) + 3)) {
-            Port.CellsDrop(tokens, (boxes * 2) + 3);
+            // D1629: the path summary, where there is one, is kept.
+            if (Blocklayout.BlPendTagged(tokens, boxes) == 1) {
+                Port.CellsDrop(tokens, Blocklayout.BlPendAt(boxes) + 1);
+            } else {
+                Port.CellsDrop(tokens, (boxes * 2) + 3);
+            }
             RdTokPut(tokens, boxes, room, log, logon);
             RdTokPut(tokens, boxes + 1, -1, log, logon);
             RdTokPut(tokens, boxes + 2, capped, log, logon);
@@ -1314,6 +1340,79 @@ internal static class Round {
     public static int RdTokenRoom(Port.Cells tokens, int boxes, int room, int capped) {
         // `rd-token-room-in` with nothing logged.
         return RdTokenRoomIn(tokens, boxes, room, capped, Port.NewCells(), 0);
+    }
+    public static int RdPendMost() {
+        return 65536;
+    }
+    public static int RdPendSummary(Port.Cells frags, Port.Cells tokens, Port.Cells boxes, Port.Cells kids, int mark, int rootbox, Port.Cells log, int logon) {
+        // D1629: the path summary (`bl-pend-clear`) for the arena
+        // `rd-tokens-in` just wrote from rows `mark` on. Clear when every box
+        // of those rows whose cell is a resume point is the root or the
+        // child at the token of a box of those rows -- each box has one
+        // parent, so that parent's -- and none holds `fr-deferred`. Those
+        // rows are the only ones whose cells can be either (`rd-tokens-in`
+        // undoes the rest), so the check is a page's rows, not the
+        // document's boxes. Past `rd-pend-most` such boxes it is not made.
+        int nb = Boxtree.BxCount(boxes);
+        int at = Blocklayout.BlPendAt(nb);
+        int n = Fragment.FrCount(frags);
+        Port.Cells open = Port.NewCells();
+        Port.Cells heirs = Port.NewCells();
+        int clear = 1;
+        int r = mark;
+        if (Port.CellsLen(tokens) < at) {
+            return 0;
+        }
+        if (Port.CellsLen(tokens) == at) {
+            Port.CellsPush(tokens, Blocklayout.BlPendUnknownTag());
+        }
+        if (Blocklayout.BlPendTagged(tokens, nb) == 0) {
+            return 0;
+        }
+        while ((clear == 1) && (r < n)) {
+            int box = Fragment.FrAt(frags, r, Fragment.FfBox());
+            if ((box >= 0) && (box < nb)) {
+                int t = Blocklayout.BlTokenAt(tokens, box);
+                if (t == Fragment.FrDeferred()) {
+                    clear = 0;
+                }
+                if (t >= 0) {
+                    if (box != rootbox) {
+                        Port.CellsPush(open, box);
+                    }
+                    int heir = Boxtree.BxKid(boxes, kids, box, t);
+                    if (heir >= 0) {
+                        Port.CellsPush(heirs, heir);
+                    }
+                }
+            }
+            if ((Port.CellsLen(open) * Port.CellsLen(heirs)) > RdPendMost()) {
+                clear = 0;
+            }
+            r += 1;
+        }
+        int i = 0;
+        while ((clear == 1) && (i < Port.CellsLen(open))) {
+            int want = Port.CellsAt(open, i);
+            int j = 0;
+            int found = 0;
+            while ((found == 0) && (j < Port.CellsLen(heirs))) {
+                if (Port.CellsAt(heirs, j) == want) {
+                    found = 1;
+                }
+                j += 1;
+            }
+            if (found == 0) {
+                clear = 0;
+            }
+            i += 1;
+        }
+        if (clear == 1) {
+            RdTokPut(tokens, at, Blocklayout.BlPendClearTag(), log, logon);
+        } else {
+            RdTokPut(tokens, at, Blocklayout.BlPendUnknownTag(), log, logon);
+        }
+        return clear;
     }
     internal static int RdSegmentBreak(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells brk, int parent, int slot) {
         int child = Boxtree.BxKid(boxes, kids, parent, slot);
@@ -1706,6 +1805,7 @@ internal static class Round {
                 going = 0;
             } else {
                 RdTokensIn(frags, tokens, prevmark, lastMark, Boxtree.BxCount(boxes), pst, logon);
+                RdPendSummary(frags, tokens, boxes, kids, lastMark, rootbox, pst, logon);
                 prevmark = lastMark;
             }
         } else {
@@ -1726,6 +1826,7 @@ internal static class Round {
                     going = 0;
                 } else {
                     RdTokensIn(frags, tokens, prevmark, mark, Boxtree.BxCount(boxes), pst, logon);
+                    RdPendSummary(frags, tokens, boxes, kids, mark, rootbox, pst, logon);
                     prevmark = mark;
                     // AND A SPREAD BREAK MAY WANT A BLANK PAGE FIRST
                     // (D721): `break-before: left` forces `one or two

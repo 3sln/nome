@@ -8176,6 +8176,357 @@ pub fn sh_cut_free(b: &[u8], script: i32, lang: i32, want: &mut crate::port::Cel
     }
     return 1;
 }
+pub(crate) fn sh_solo_add(mut clo: &mut crate::port::Cells, g: i32) -> i32 {
+    // Glyph `g` into the closure, once; a negative one is no glyph.
+    if g < 0 {
+        return 0;
+    }
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(clo) {
+        if crate::port::cells_at(clo, i) == g {
+            return 0;
+        }
+        i += 1;
+    }
+    crate::port::cells_push(clo, g);
+    return 1;
+}
+pub(crate) fn sh_solo_covers(b: &[u8], st: i32, at: i32, g: i32) -> i32 {
+    // Glyph `g`'s index in the coverage table whose offset from `st` is
+    // at `at`: -1 when it does not name `g`, -2 when it cannot be read.
+    let o: i32 = sh_cut_u16(b, at);
+    if o < 0 {
+        return -2;
+    }
+    if sh_cut_in_cov(b, st + o, g) == 0 {
+        return -1;
+    }
+    let ci: i32 = sh_coverage(b, st + o, g);
+    if ci < 0 {
+        return -2;
+    }
+    return ci;
+}
+pub(crate) fn sh_solo_starts(b: &[u8], st: i32, at: i32, g: i32) -> i32 {
+    // 1 when the coverage at `at` may name `g`, or cannot be read.
+    if sh_solo_covers(b, st, at, g) == -1 {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn sh_solo_context(b: &[u8], chained: i32, st: i32, g: i32) -> i32 {
+    // 1 when a context (`chained` 0) or chained context (1) subtable
+    // may start at `g`: formats 1 and 2 at their coverage, format 3 at
+    // its first input coverage. Another format is never applied.
+    let fmt: i32 = sh_cut_u16(b, st);
+    if fmt < 0 {
+        return 1;
+    }
+    if (fmt == 1) || (fmt == 2) {
+        return sh_solo_starts(b, st, st + 2, g);
+    }
+    if fmt != 3 {
+        return 0;
+    }
+    if chained == 0 {
+        let plain_input: i32 = sh_cut_u16(b, st + 2);
+        if plain_input <= 0 {
+            return 1;
+        }
+        return sh_solo_starts(b, st, st + 6, g);
+    }
+    let back: i32 = sh_cut_u16(b, st + 2);
+    if back < 0 {
+        return 1;
+    }
+    let in_off: i32 = (st + 4) + (back * 2);
+    let input: i32 = sh_cut_u16(b, in_off);
+    if input <= 0 {
+        return 1;
+    }
+    return sh_solo_starts(b, st, in_off + 2, g);
+}
+pub(crate) fn sh_solo_single(b: &[u8], ty: i32, st: i32, ci: i32, g: i32, mut clo: &mut crate::port::Cells) -> i32 {
+    // What a single (`ty` 1) or alternate (3) substitution covering
+    // `g` at index `ci` may make of it, into the closure: 1 when it
+    // cannot be read.
+    let fmt: i32 = sh_cut_u16(b, st);
+    if ty == 3 {
+        let so: i32 = sh_cut_u16(b, (st + 6) + (ci * 2));
+        if so < 0 {
+            return 1;
+        }
+        let set_off: i32 = st + so;
+        let count: i32 = sh_cut_u16(b, set_off);
+        let mut k: i32 = 0;
+        if count < 0 {
+            return 1;
+        }
+        while k < count {
+            let v: i32 = sh_cut_u16(b, set_off + ((k + 1) * 2));
+            if v < 0 {
+                return 1;
+            }
+            sh_solo_add(clo, v);
+            k += 1;
+        }
+        return 0;
+    }
+    if fmt == 1 {
+        if sh_cut_u16(b, st + 4) < 0 {
+            return 1;
+        }
+        let sum: i32 = g + sh_s16(b, st + 4);
+        sh_solo_add(clo, sum - (65536 * (sum / 65536)));
+    }
+    if fmt == 2 {
+        let v: i32 = sh_cut_u16(b, (st + 6) + (ci * 2));
+        if v < 0 {
+            return 1;
+        }
+        sh_solo_add(clo, v);
+    }
+    return 0;
+}
+pub(crate) fn sh_solo_sub(b: &[u8], ty: i32, st: i32, g: i32, pos: i32, mut clo: &mut crate::port::Cells) -> i32 {
+    // 1 when one subtable of lookup type `ty` (`pos` 1 for GPOS) may
+    // start at `g` and reach past it; else 0, with what a one-for-one
+    // substitution may make of `g` added to the closure `clo`.
+    if sh_cut_u16(b, st) < 0 {
+        return 1;
+    }
+    if pos == 0 {
+        if (ty == 1) || (ty == 3) {
+            let ci: i32 = sh_solo_covers(b, st, st + 2, g);
+            if ci == -2 {
+                return 1;
+            }
+            if ci == -1 {
+                return 0;
+            }
+            return sh_solo_single(b, ty, st, ci, g, clo);
+        }
+        if (ty == 2) || (ty == 4) {
+            return sh_solo_starts(b, st, st + 2, g);
+        }
+        if ty == 5 {
+            return sh_solo_context(b, 0, st, g);
+        }
+        if ty == 6 {
+            return sh_solo_context(b, 1, st, g);
+        }
+        if ty == 8 {
+            if sh_cut_u16(b, st) != 1 {
+                return 0;
+            }
+            return sh_solo_starts(b, st, st + 2, g);
+        }
+        return 1;
+    }
+    if ty == 1 {
+        return 0;
+    }
+    if ty == 2 {
+        let pci: i32 = sh_solo_covers(b, st, st + 2, g);
+        if pci == -2 {
+            return 1;
+        }
+        if pci == -1 {
+            return 0;
+        }
+        let vf2: i32 = sh_cut_u16(b, st + 6);
+        if vf2 < 0 {
+            return 1;
+        }
+        if sh_value_size(vf2) > 0 {
+            return 1;
+        }
+        return 0;
+    }
+    if (ty >= 3) && (ty <= 6) {
+        return sh_solo_starts(b, st, st + 2, g);
+    }
+    if ty == 7 {
+        return sh_solo_context(b, 0, st, g);
+    }
+    if ty == 8 {
+        return sh_solo_context(b, 1, st, g);
+    }
+    return 1;
+}
+pub(crate) fn sh_solo_lookup(b: &[u8], tbl: i32, idx: i32, g: i32, pos: i32, mut clo: &mut crate::port::Cells) -> i32 {
+    // 1 when lookup `idx` of the table at `tbl` may reach past `g`: a
+    // subtable that may (`sh-solo-sub`), or for GPOS flags that skip
+    // it. Extensions are unwrapped as `sh-cut-lookup` unwraps them.
+    let lo: i32 = sh_cut_u16(b, tbl + 8);
+    let ll: i32 = tbl + lo;
+    let count: i32 = sh_cut_u16(b, ll);
+    if lo < 0 {
+        return 1;
+    }
+    if count < 0 {
+        return 1;
+    }
+    if idx >= count {
+        return 1;
+    }
+    let lko: i32 = sh_cut_u16(b, (ll + 2) + (idx * 2));
+    let lk: i32 = ll + lko;
+    let raw: i32 = sh_cut_u16(b, lk);
+    let subs: i32 = sh_cut_u16(b, lk + 4);
+    let mut j: i32 = 0;
+    if lko < 0 {
+        return 1;
+    }
+    if raw < 0 {
+        return 1;
+    }
+    if subs < 0 {
+        return 1;
+    }
+    if sh_cut_u16(b, lk + 2) < 0 {
+        return 1;
+    }
+    if pos == 1 {
+        if sh_skipped(b, sh_match_flags(b, lk), g) == 1 {
+            return 1;
+        }
+    }
+    while j < subs {
+        let so: i32 = sh_cut_u16(b, (lk + 6) + (j * 2));
+        if so < 0 {
+            return 1;
+        }
+        let mut ty: i32 = raw;
+        let mut st: i32 = lk + so;
+        if ((pos == 0) && (raw == 7)) || ((pos == 1) && (raw == 9)) {
+            if sh_cut_u16(b, st + 6) < 0 {
+                return 1;
+            }
+            ty = sh_cut_u16(b, st + 2);
+            st += sh_u32(b, st + 4);
+        }
+        if sh_solo_sub(b, ty, st, g, pos, clo) == 1 {
+            return 1;
+        }
+        j += 1;
+    }
+    return 0;
+}
+pub fn sh_solo_max() -> i32 {
+    return 64;
+}
+pub(crate) fn sh_solo_legacy(b: &[u8], script: i32, lang: i32, want: &mut crate::port::Cells) -> i32 {
+    // 1 when `sh-apply-legacy` reads the legacy `kern` table: a CSS
+    // feature list with `kern` on, the table, and no GPOS `kern` for
+    // the script.
+    if crate::port::cells_len(want) == 0 {
+        return 0;
+    }
+    if crate::port::cells_at(want, 0) != sh_feature_marker() {
+        return 0;
+    }
+    if sh_feature_value(want, 1801810542) <= 0 {
+        return 0;
+    }
+    if sh_table(b, 1801810542) < 0 {
+        return 0;
+    }
+    if sh_gpos_kern_count(b, script, lang) > 0 {
+        return 0;
+    }
+    return 1;
+}
+pub fn sh_solo_free(b: &[u8], script: i32, lang: i32, want: &mut crate::port::Cells, cp: i32) -> i32 {
+    // 1 when code point `cp` is SOLO under this script, language and
+    // feature list -- the section's rules -- else 0.
+    let g: i32 = glyph_for(b, cp);
+    let legacy: i32 = sh_solo_legacy(b, script, lang, want);
+    let gsub: i32 = sh_table(b, sh_tag_gsub());
+    let gpos: i32 = sh_table(b, sh_tag_gpos());
+    if g <= 0 {
+        return 0;
+    }
+    if (script == sh_tag_arab()) || (script == sh_tag_syrc()) {
+        return 0;
+    }
+    if (sh_indic_modern_tag(script) >= 0) || (sh_indic_config(script, 0) >= 0) {
+        return 0;
+    }
+    if (script == 1802005874) || ((script == 1952997737) || (script == 1818324768)) {
+        return 0;
+    }
+    if script == 1836674418 {
+        return 0;
+    }
+    if sh_joining_shaper(b, gsub, script) == 1 {
+        return 0;
+    }
+    if gsub >= 0 {
+        if sh_use_langsys(b, gsub, script, lang) >= 0 {
+            return 0;
+        }
+    }
+    if sh_ccc(cp) != 0 {
+        return 0;
+    }
+    if sh_continues(cp) == 1 {
+        return 0;
+    }
+    if sh_ignorable(cp) == 1 {
+        return 0;
+    }
+    if nz_composes_second(cp) == 1 {
+        return 0;
+    }
+    let clo: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let plan: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut at: i32 = 0;
+    crate::port::cells_push(clo, g);
+    if gsub >= 0 {
+        sh_plan(b, gsub, script, lang, want, plan);
+        while at < crate::port::cells_len(clo) {
+            let mut i: i32 = 0;
+            let sg: i32 = crate::port::cells_at(clo, at);
+            while i < sh_plan_len(plan) {
+                if sh_solo_lookup(b, gsub, sh_plan_lookup(plan, i), sg, 0, clo) == 1 {
+                    return 0;
+                }
+                i += 1;
+            }
+            if crate::port::cells_len(clo) > sh_solo_max() {
+                return 0;
+            }
+            at += 1;
+        }
+    }
+    if legacy == 1 {
+        let mut q: i32 = 0;
+        while q < crate::port::cells_len(clo) {
+            if sh_skipped(b, 8, crate::port::cells_at(clo, q)) == 1 {
+                return 0;
+            }
+            q += 1;
+        }
+    }
+    if gpos >= 0 {
+        crate::port::cells_drop(plan, 0);
+        sh_plan(b, gpos, script, lang, want, plan);
+        at = 0;
+        while at < crate::port::cells_len(clo) {
+            let mut k: i32 = 0;
+            let pg: i32 = crate::port::cells_at(clo, at);
+            while k < sh_plan_len(plan) {
+                if sh_solo_lookup(b, gpos, sh_plan_lookup(plan, k), pg, 1, clo) == 1 {
+                    return 0;
+                }
+                k += 1;
+            }
+            at += 1;
+        }
+    }
+    return 1;
+}
 pub fn sh_cut_safe(buf: &mut crate::port::Cells, cluster: i32) -> i32 {
     // May the text be cut in front of this cluster? 1 yes, 0 no.
     // 

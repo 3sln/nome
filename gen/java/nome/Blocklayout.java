@@ -1928,6 +1928,56 @@ final class Blocklayout {
         }
         return Port.cellsAt(tokens, box);
     }
+    public static int blPendClearTag() {
+        return -1629001;
+    }
+    public static int blPendUnknownTag() {
+        return -1629002;
+    }
+    public static int blPendAt(int nb) {
+        // The summary cell's index in an arena of `nb` boxes.
+        return (nb * 2) + 3;
+    }
+    public static int blPendTagged(Port.Cells tokens, int nb) {
+        // 1 when the arena holds a summary cell (either tag).
+        int at = blPendAt(nb);
+        if (at >= Port.cellsLen(tokens)) {
+            return 0;
+        }
+        if (Port.cellsAt(tokens, at) == blPendClearTag()) {
+            return 1;
+        }
+        if (Port.cellsAt(tokens, at) == blPendUnknownTag()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int blPendClear(Port.Cells tokens, Port.Cells boxes) {
+        // 1 when every box not `fr-complete` is on the resume path: the
+        // summary says so and no overlay pushed past it (`bl-tok-set`'s
+        // pairs of cell and old value) is over a box's cell -- one over a
+        // page cell, the frame flags a walk at a page's top sets, is not.
+        int nb = Boxtree.bxCount(boxes);
+        int at = blPendAt(nb);
+        int n = Port.cellsLen(tokens);
+        if (n <= at) {
+            return 0;
+        }
+        if (Port.cellsAt(tokens, at) != blPendClearTag()) {
+            return 0;
+        }
+        if (((n - (at + 1)) % 2) != 0) {
+            return 0;
+        }
+        int i = at + 1;
+        while (i < n) {
+            if (Port.cellsAt(tokens, i) < nb) {
+                return 0;
+            }
+            i += 2;
+        }
+        return 1;
+    }
     public static int blResume(Port.Cells tokens, int box) {
         // Which child to start at: the box's token, or the first child for a
         // fragment that is the box's first. `fr-complete` -- -1 -- is what a
@@ -14837,7 +14887,7 @@ final class Blocklayout {
         }
         Strut.stAppend(struts, ostart, ownStart);
         Strut.stAppend(struts, oend, ownEnd);
-        if (k > 0) {
+        if ((k > 0) && (blPendClear(tokens, boxes) == 0)) {
             if (blLineCount(lines, box) == 0) {
                 if (pageroom != Lu.luNone()) {
                     int pavail = blWalkAvail(model, tokens, boxes, box, isize);

@@ -364,6 +364,94 @@ func ligatureFont() []byte {
 	return append(head, g...)
 }
 
+// pairFont is LiberationSansBold with its GPOS replaced by one `latn` `kern`
+// lookup of two pair subtables (D1628): `one one` moves BOTH glyphs (a
+// second value, -100 and -50), so a pair matched there carries the cursor
+// past the second `one` and the pair after it never applies -- no font in
+// the corpus has a second value on a glyph `sh-solo-free` would pass -- and
+// `two two` moves only the first (-70, no second value).
+func pairFont(base []byte) []byte {
+	g1, g2 := int(cmapGlyph(base, '1')), int(cmapGlyph(base, '2'))
+	var g []byte
+	u16 := func(v int) { g = append(g, byte(v>>8), byte(v)) }
+	tag4 := func(t string) { g = append(g, t...) }
+	u16(1)
+	u16(0)
+	u16(10)
+	u16(30)
+	u16(44)
+	// 10: ScriptList `latn` -> 18: Script -> 22: LangSys, feature 0.
+	u16(1)
+	tag4("latn")
+	u16(8)
+	u16(4)
+	u16(0)
+	u16(0)
+	u16(0xFFFF)
+	u16(1)
+	u16(0)
+	// 30: FeatureList `kern` -> 38: Feature, lookup 0.
+	u16(1)
+	tag4("kern")
+	u16(8)
+	u16(0)
+	u16(1)
+	u16(0)
+	// 44: LookupList -> 48: Lookup type 2, two subtables at 58 and 84.
+	u16(1)
+	u16(4)
+	u16(2)
+	u16(0)
+	u16(2)
+	u16(10)
+	u16(36)
+	// 58: PairPos 1, both values: coverage at +20, the set at +12.
+	u16(1)
+	u16(20)
+	u16(4)
+	u16(4)
+	u16(1)
+	u16(12)
+	u16(1)
+	u16(g1)
+	u16(0x10000 - 100)
+	u16(0x10000 - 50)
+	u16(1)
+	u16(1)
+	u16(g1)
+	// 84: PairPos 1, the first value only: coverage at +18, the set at +12.
+	u16(1)
+	u16(18)
+	u16(4)
+	u16(0)
+	u16(1)
+	u16(12)
+	u16(1)
+	u16(g2)
+	u16(0x10000 - 70)
+	u16(1)
+	u16(1)
+	u16(g2)
+	out := append([]byte{}, base...)
+	for len(out)%4 != 0 {
+		out = append(out, 0)
+	}
+	at := len(out)
+	n := int(out[4])<<8 | int(out[5])
+	for i := 0; i < n; i++ {
+		rec := 12 + 16*i
+		if string(out[rec:rec+4]) == "GPOS" {
+			for k, v := range []int{at, len(g)} {
+				out[rec+8+4*k] = byte(v >> 24)
+				out[rec+9+4*k] = byte(v >> 16)
+				out[rec+10+4*k] = byte(v >> 8)
+				out[rec+11+4*k] = byte(v)
+			}
+		}
+	}
+	return append(out, g...)
+}
+
 func main() {
 	repo := os.Args[1]
 	verbose := len(os.Args) > 3 && os.Args[3] == "-v"
@@ -1003,6 +1091,211 @@ func main() {
 			"whole (D1104)\n", appended)
 	}
 
+	// D1628 (B21 ST9): A UNIT OF SOLO CHARACTERS PUT TOGETHER FROM ITS PAIRS
+	// (`wc-compose`) must be the unit shaped whole -- on every face the repo
+	// has (test/fonts and the bundled faces), under four scripts and five
+	// feature lists (two of them CSS lists, where a legacy `kern` table is
+	// read). Each face's solo set (`sh-solo-free` over a sweep of
+	// Latin, Greek, Cyrillic, punctuation and arrows) gives seeded words of 1
+	// to 9 of its characters, which must compose (answer 1) and agree with
+	// `sh-shape-logical-x` row for row; and NEAR MISSES -- a solo word with
+	// one character of the face that is not solo put in it -- must not
+	// compose, and `wc-shape-run` (cold and cached) must still agree with the
+	// whole. Then the verdict the analysis exists for: Inter's `frac` is a
+	// chained context whose first input is a digit (`1/2` becomes a
+	// fraction), so under `frac` its digits are not solo, while under the
+	// default features they are -- and `12/34` agrees either way.
+	{
+		var faces []string
+		for _, dir := range []string{filepath.Join(repo, "test", "fonts"),
+			filepath.Join(repo, "host", "go", "resources", "fonts")} {
+			ents, _ := os.ReadDir(dir)
+			for _, e := range ents {
+				n := e.Name()
+				if strings.HasSuffix(n, ".ttf") || strings.HasSuffix(n, ".otf") {
+					faces = append(faces, filepath.Join(dir, n))
+				}
+			}
+		}
+		sort.Strings(faces)
+		var sweep []int32
+		for _, r := range [][2]int32{{0x20, 0x7E}, {0xA0, 0x24F}, {0x370, 0x3FF},
+			{0x400, 0x45F}, {0x2010, 0x205E}, {0x2190, 0x21FF}} {
+			for c := r[0]; c <= r[1]; c++ {
+				sweep = append(sweep, c)
+			}
+		}
+		seed := uint32(1628)
+		rnd := func(n int) int {
+			seed = seed*1664525 + 1013904223
+			return int((seed >> 8) % uint32(n))
+		}
+		sbuf, wbuf2, ubuf2, unit2 := port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()
+		swant := port.NewCells()
+		composed, misses, solos, faceN := 0, 0, 0, 0
+		for _, path := range faces {
+			b, err := os.ReadFile(path)
+			if err != nil {
+				fmt.Printf("  FAIL cannot read %s: %v\n", path, err)
+				os.Exit(1)
+			}
+			faceN++
+			name := filepath.Base(path)
+			for _, sc := range []string{"latn", "grek", "cyrl", "zyyy"} {
+				for _, feats := range []string{"-", "tnum", "frac,-kern", "css", "css-kern"} {
+					wanted(feats, swant)
+					if strings.HasPrefix(feats, "css") {
+						// A CSS feature list (`ff-*`): the marker, then tag and
+						// value pairs -- where a legacy `kern` table is read.
+						var tags []int32
+						for i := int32(0); i < port.CellsLen(swant); i++ {
+							tags = append(tags, port.CellsAt(swant, i))
+						}
+						port.CellsDrop(swant, 0)
+						port.CellsPush(swant, shape.ShFeatureMarker())
+						for _, t := range append(tags, tag("tnum")) {
+							v := int32(1)
+							if t == tag("kern") && feats == "css-kern" {
+								v = 0
+							}
+							port.CellsPush(swant, t)
+							port.CellsPush(swant, v)
+						}
+					}
+					pd, wc := port.NewCells(), port.NewCells()
+					shape.ShPosDigestStart(pd, 1)
+					ctx := wordcache.WcContextOf(wc, 0, tag(sc), shape.ShTagDfltLang(), 0, 0x20, swant, 1)
+					var safe, unsafe []int32
+					for _, c := range sweep {
+						if cmapGlyph(b, c) <= 0 {
+							continue
+						}
+						if shape.ShSoloFree(b, tag(sc), shape.ShTagDfltLang(), swant, c) == 1 {
+							safe = append(safe, c)
+						} else {
+							unsafe = append(unsafe, c)
+						}
+					}
+					solos += len(safe)
+					word := func(cs []int32) *port.Cells {
+						w := port.NewCells()
+						for _, c := range cs {
+							port.CellsPush(w, c)
+						}
+						return w
+					}
+					whole := func(w *port.Cells) string {
+						shape.ShShapeLogicalX(b, w, tag(sc), shape.ShTagDfltLang(), swant, buf, norm, work, plan, 0, pd, 0)
+						return rowsOf(buf)
+					}
+					for i := 0; len(safe) > 0 && i < 24; i++ {
+						var cs []int32
+						for k := 0; k < 1+rnd(9); k++ {
+							cs = append(cs, safe[rnd(len(safe))])
+						}
+						w := word(cs)
+						exp := whole(w)
+						if wordcache.WcCompose(b, 0, w, tag(sc), shape.ShTagDfltLang(), swant, sbuf, norm, work, plan, 0, pd, wc, ctx) != 1 {
+							note(fmt.Sprintf("%s %s %s: solo word %q did not compose", name, sc, feats, string(runesOf(cs))))
+							continue
+						}
+						if got := rowsOf(sbuf); got != exp {
+							note(fmt.Sprintf("%s %s %s: %q from its pairs %s, whole %s", name, sc, feats, string(runesOf(cs)), got, exp))
+							continue
+						}
+						composed++
+						pass++
+					}
+					for i := 0; len(safe) > 0 && len(unsafe) > 0 && i < 8; i++ {
+						var cs []int32
+						for k := 0; k < 1+rnd(6); k++ {
+							cs = append(cs, safe[rnd(len(safe))])
+						}
+						at := rnd(len(cs) + 1)
+						cs = append(cs[:at], append([]int32{unsafe[rnd(len(unsafe))]}, cs[at:]...)...)
+						w := word(cs)
+						exp := whole(w)
+						if wordcache.WcCompose(b, 0, w, tag(sc), shape.ShTagDfltLang(), swant, sbuf, norm, work, plan, 0, pd, wc, ctx) != 0 {
+							note(fmt.Sprintf("%s %s %s: near miss %q composed", name, sc, feats, string(runesOf(cs))))
+							continue
+						}
+						ok := true
+						for round := 0; round < 2; round++ {
+							wordcache.WcShapeRun(b, 0, w, tag(sc), shape.ShTagDfltLang(), swant, wbuf2, norm, work, plan, 0, pd, wc, 0x20, unit2, ubuf2)
+							if got := rowsOf(wbuf2); got != exp {
+								note(fmt.Sprintf("%s %s %s: near miss %q word by word %s, whole %s", name, sc, feats, string(runesOf(cs)), got, exp))
+								ok = false
+							}
+						}
+						if ok {
+							misses++
+							pass++
+						}
+					}
+				}
+			}
+		}
+		// The verdict: a digit that IS a contextual lookup's first input.
+		inter := load("InterVariable.ttf")
+		for _, v := range []struct {
+			feats string
+			want  int32
+		}{{"-", 1}, {"frac", 0}} {
+			wanted(v.feats, swant)
+			got := shape.ShSoloFree(inter, tag("latn"), shape.ShTagDfltLang(), swant, '1')
+			if got != v.want {
+				note(fmt.Sprintf("sh-solo-free Inter %s `1`: %d, want %d", v.feats, got, v.want))
+				continue
+			}
+			pd, wc := port.NewCells(), port.NewCells()
+			shape.ShPosDigestStart(pd, 1)
+			w := port.NewCells()
+			for _, c := range "12/34" {
+				port.CellsPush(w, int32(c))
+			}
+			shape.ShShapeLogicalX(inter, w, tag("latn"), shape.ShTagDfltLang(), swant, buf, norm, work, plan, 0, pd, 0)
+			exp := rowsOf(buf)
+			wordcache.WcShapeRun(inter, 0, w, tag("latn"), shape.ShTagDfltLang(), swant, wbuf2, norm, work, plan, 0, pd, wc, 0x20, unit2, ubuf2)
+			if got := rowsOf(wbuf2); got != exp {
+				note(fmt.Sprintf("Inter %s `12/34` through the cache %s, whole %s", v.feats, got, exp))
+				continue
+			}
+			pass += 2
+		}
+		// And the pair that carries the cursor past its second glyph.
+		pf := pairFont(load("LiberationSansBold.ttf"))
+		dflt := port.NewCells()
+		shape.ShDefaultFeatures(dflt)
+		for _, v := range []struct {
+			cp   int32
+			want int32
+		}{{'1', 0}, {'2', 1}} {
+			if got := shape.ShSoloFree(pf, tag("latn"), shape.ShTagDfltLang(), dflt, v.cp); got != v.want {
+				note(fmt.Sprintf("sh-solo-free, a second value, %c: %d, want %d", v.cp, got, v.want))
+				continue
+			}
+			pass++
+		}
+		for _, text := range []string{"111", "1111 11", "222 2222", "12112"} {
+			pd, wc := port.NewCells(), port.NewCells()
+			shape.ShPosDigestStart(pd, 1)
+			w := port.NewCells()
+			for _, c := range text {
+				port.CellsPush(w, int32(c))
+			}
+			shape.ShShapeLogicalX(pf, w, tag("latn"), shape.ShTagDfltLang(), dflt, buf, norm, work, plan, 0, pd, 0)
+			exp := rowsOf(buf)
+			wordcache.WcShapeRun(pf, 0, w, tag("latn"), shape.ShTagDfltLang(), dflt, wbuf2, norm, work, plan, 0, pd, wc, 0x20, unit2, ubuf2)
+			if got := rowsOf(wbuf2); got != exp {
+				note(fmt.Sprintf("a second value, %q through the cache %s, whole %s", text, got, exp))
+				continue
+			}
+			pass++
+		}
+		fmt.Printf("  %d solo words composed from their pairs and %d near misses shaped whole, "+
+			"over %d faces (%d solo verdicts; D1628)\n", composed, misses, faceN, solos)
+	}
+
 	// D1104: `tf-covers-memo`, the text pass's per-character coverage
 	// question with an ASCII character's answer kept in the face set's memo,
 	// against `tf-covers` -- for every ASCII character in three faces whose
@@ -1156,4 +1449,13 @@ func main() {
 	if fail > 0 {
 		os.Exit(1)
 	}
+}
+
+// runesOf is a word's code points as runes, for a message.
+func runesOf(cs []int32) []rune {
+	r := make([]rune, len(cs))
+	for i, c := range cs {
+		r[i] = rune(c)
+	}
+	return r
 }

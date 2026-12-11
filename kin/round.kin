@@ -62,6 +62,8 @@
             [nome.intrinsic :refer [in-turn]]
             [nome.blocklayout :refer [bm-clamped bm-block-max-of bl-cp-base bl-cp-code bm-ortho-mode bm-set-pct bm-pct-add-of bl-band bm-content-block bm-clamp-inline bm-base-first bl-layout bl-layout-frame bl-forced br-stride bm-pending-pct bm-resolve-stretched bm-spend-pending bl-break-at bl-before bl-stride bm-pct-of bm-explicit-min bm-compressible bm-set-col-stretch
                                       bl-token-at bl-split-base bl-fragment-room
+                                      bl-pend-clear bl-pend-clear-tag bl-pend-unknown-tag
+                                      bl-pend-at bl-pend-tagged
                                       bl-root-room bl-root-block bl-root-inline bl-root-margin
                                       bm-at bm-inline-of bm-used-inline bm-block-size
                                       bm-edges-inline-start bm-edges-inline-end
@@ -528,8 +530,21 @@
   (comment "EARLIER child may span too -- one that ended with a float deferred")
   (comment "(P3.13 b-lite) carries on past its end, beside the flow and not")
   (comment "in it.")
+  (comment "D1629: WITH THE PATH SUMMARY CLEAR (`bl-pend-clear`) the only")
+  (comment "child that can span is the one the box resumes at, so it is read")
+  (comment "and nothing after it.")
   (if (< root 0)
     (return -1))
+  (if (== (bl-pend-clear tokens boxes) 1)
+    (let [^:mut ^I32 on root
+          ^:mut ^I32 descending 1]
+      (while (== descending 1)
+        (let [^I32 t (bl-token-at tokens on)
+              ^I32 c (bx-kid boxes kids on t)]
+          (if (and (>= c 0) (== (rd-spans tokens c) 1))
+            (set on c)
+            (set descending 0))))
+      (return on)))
   (let [^:mut ^I32 at root
         ^:mut ^I32 going 1]
     (while (== going 1)
@@ -1384,6 +1399,9 @@
           (cells-push tokens 0)
           (while (< (cells-len tokens) (+ (* boxes 2) 3))
             (cells-push tokens 0)))))
+  (comment "D1629: THE PATH SUMMARY no longer describes the arena.")
+  (if (== (bl-pend-tagged tokens boxes) 1)
+    (rd-tok-put tokens (bl-pend-at boxes) (bl-pend-unknown-tag) log logon))
   (let [^:mut ^I32 u prevmark]
     (while (< u mark)
       (do (let [^I32 undobox (fr-at frags u (ff-box))]
@@ -1481,7 +1499,10 @@
   (comment "which `rd-tokens` writes and every later page keeps: built once,")
   (comment "the three cells rewritten in place after that.")
   (if (>= (cells-len tokens) (+ (* boxes 2) 3))
-    (do (cells-drop tokens (+ (* boxes 2) 3))
+    (do (comment "D1629: the path summary, where there is one, is kept.")
+        (if (== (bl-pend-tagged tokens boxes) 1)
+          (cells-drop tokens (+ (bl-pend-at boxes) 1))
+          (cells-drop tokens (+ (* boxes 2) 3)))
         (rd-tok-put tokens boxes room log logon)
         (rd-tok-put tokens (+ boxes 1) -1 log logon)
         (rd-tok-put tokens (+ boxes 2) capped log logon)
@@ -1501,6 +1522,64 @@
                           ^I32 capped]
   (comment "`rd-token-room-in` with nothing logged.")
   (return (rd-token-room-in tokens boxes room capped (new-cells) 0)))
+
+(defn ^:pub ^I32 rd-pend-most [] (return 65536))
+
+(defn ^:pub ^I32 rd-pend-summary [^Cells frags ^:mut ^Cells tokens ^Cells boxes
+                                  ^Cells kids ^I32 mark ^I32 rootbox
+                                  ^:mut ^Cells log ^I32 logon]
+  (comment "D1629: the path summary (`bl-pend-clear`) for the arena")
+  (comment "`rd-tokens-in` just wrote from rows `mark` on. Clear when every box")
+  (comment "of those rows whose cell is a resume point is the root or the")
+  (comment "child at the token of a box of those rows -- each box has one")
+  (comment "parent, so that parent's -- and none holds `fr-deferred`. Those")
+  (comment "rows are the only ones whose cells can be either (`rd-tokens-in`")
+  (comment "undoes the rest), so the check is a page's rows, not the")
+  (comment "document's boxes. Past `rd-pend-most` such boxes it is not made.")
+  (let [^I32 nb (bx-count boxes)
+        ^I32 at (bl-pend-at nb)
+        ^I32 n (fr-count frags)
+        ^Cells open (new-cells)
+        ^Cells heirs (new-cells)
+        ^:mut ^I32 clear 1
+        ^:mut ^I32 r mark]
+    (if (< (cells-len tokens) at)
+      (return 0))
+    (if (== (cells-len tokens) at)
+      (cells-push tokens (bl-pend-unknown-tag)))
+    (if (== (bl-pend-tagged tokens nb) 0)
+      (return 0))
+    (while (and (== clear 1) (< r n))
+      (do (let [^I32 box (fr-at frags r (ff-box))]
+            (if (and (>= box 0) (< box nb))
+              (let [^I32 t (bl-token-at tokens box)]
+                (if (== t (fr-deferred))
+                  (set clear 0))
+                (if (>= t 0)
+                  (do (if (!= box rootbox)
+                        (cells-push open box))
+                      (let [^I32 heir (bx-kid boxes kids box t)]
+                        (if (>= heir 0)
+                          (cells-push heirs heir))))))))
+          (if (> (* (cells-len open) (cells-len heirs)) (rd-pend-most))
+            (set clear 0))
+          (set r (+ r 1))))
+    (let [^:mut ^I32 i 0]
+      (while (and (== clear 1) (< i (cells-len open)))
+        (do (let [^I32 want (cells-at open i)
+                  ^:mut ^I32 j 0
+                  ^:mut ^I32 found 0]
+              (while (and (== found 0) (< j (cells-len heirs)))
+                (do (if (== (cells-at heirs j) want)
+                      (set found 1))
+                    (set j (+ j 1))))
+              (if (== found 0)
+                (set clear 0)))
+            (set i (+ i 1)))))
+    (if (== clear 1)
+      (rd-tok-put tokens at (bl-pend-clear-tag) log logon)
+      (rd-tok-put tokens at (bl-pend-unknown-tag) log logon))
+    (return clear)))
 
 ;; Layout can resume at a forced break in the ordinary root flow. Keep the
 ;; path to that flow and the chapter of each descendant box.
@@ -1840,6 +1919,8 @@
                             (set going 0)
                             (do (rd-tokens-in frags tokens prevmark last-mark (bx-count boxes)
                                               pst logon)
+                                (rd-pend-summary frags tokens boxes kids last-mark rootbox
+                                                 pst logon)
                                 (set prevmark last-mark)))))
                     (do (set last-mark mark) (set laid (+ laid 1))
                 ;; D1385: a root block-start margin the first page cannot hold
@@ -1864,6 +1945,7 @@
                   (if (== (fr-is-complete frags frag) 1)
                     (set going 0)
                     (do (rd-tokens-in frags tokens prevmark mark (bx-count boxes) pst logon)
+                        (rd-pend-summary frags tokens boxes kids mark rootbox pst logon)
                         (set prevmark mark)
                         (comment "AND A SPREAD BREAK MAY WANT A BLANK PAGE FIRST")
                         (comment "(D721): `break-before: left` forces `one or two")

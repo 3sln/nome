@@ -8578,6 +8578,368 @@ func ShCutFree(b []byte, script int32, lang int32, want *port.Cells, g int32) in
 	return 1
 }
 
+func shSoloAdd(clo *port.Cells, g int32) int32 {
+	// Glyph `g` into the closure, once; a negative one is no glyph.
+	if g < 0 {
+		return 0
+	}
+	var i int32 = 0
+	for i < port.CellsLen(clo) {
+		if port.CellsAt(clo, i) == g {
+			return 0
+		}
+		i += 1
+	}
+	port.CellsPush(clo, g)
+	return 1
+}
+
+func shSoloCovers(b []byte, st int32, at int32, g int32) int32 {
+	// Glyph `g`'s index in the coverage table whose offset from `st` is
+	// at `at`: -1 when it does not name `g`, -2 when it cannot be read.
+	var o int32 = shCutU16(b, at)
+	if o < 0 {
+		return -2
+	}
+	if shCutInCov(b, st+o, g) == 0 {
+		return -1
+	}
+	var ci int32 = shCoverage(b, st+o, g)
+	if ci < 0 {
+		return -2
+	}
+	return ci
+}
+
+func shSoloStarts(b []byte, st int32, at int32, g int32) int32 {
+	// 1 when the coverage at `at` may name `g`, or cannot be read.
+	if shSoloCovers(b, st, at, g) == -1 {
+		return 0
+	}
+	return 1
+}
+
+func shSoloContext(b []byte, chained int32, st int32, g int32) int32 {
+	// 1 when a context (`chained` 0) or chained context (1) subtable
+	// may start at `g`: formats 1 and 2 at their coverage, format 3 at
+	// its first input coverage. Another format is never applied.
+	var fmt int32 = shCutU16(b, st)
+	if fmt < 0 {
+		return 1
+	}
+	if (fmt == 1) || (fmt == 2) {
+		return shSoloStarts(b, st, st+2, g)
+	}
+	if fmt != 3 {
+		return 0
+	}
+	if chained == 0 {
+		var plainInput int32 = shCutU16(b, st+2)
+		if plainInput <= 0 {
+			return 1
+		}
+		return shSoloStarts(b, st, st+6, g)
+	}
+	var back int32 = shCutU16(b, st+2)
+	if back < 0 {
+		return 1
+	}
+	var inOff int32 = (st + 4) + (back * 2)
+	var input int32 = shCutU16(b, inOff)
+	if input <= 0 {
+		return 1
+	}
+	return shSoloStarts(b, st, inOff+2, g)
+}
+
+func shSoloSingle(b []byte, ty int32, st int32, ci int32, g int32, clo *port.Cells) int32 {
+	// What a single (`ty` 1) or alternate (3) substitution covering
+	// `g` at index `ci` may make of it, into the closure: 1 when it
+	// cannot be read.
+	var fmt int32 = shCutU16(b, st)
+	if ty == 3 {
+		var so int32 = shCutU16(b, (st+6)+(ci*2))
+		if so < 0 {
+			return 1
+		}
+		var setOff int32 = st + so
+		var count int32 = shCutU16(b, setOff)
+		var k int32 = 0
+		if count < 0 {
+			return 1
+		}
+		for k < count {
+			var v int32 = shCutU16(b, setOff+((k+1)*2))
+			if v < 0 {
+				return 1
+			}
+			shSoloAdd(clo, v)
+			k += 1
+		}
+		return 0
+	}
+	if fmt == 1 {
+		if shCutU16(b, st+4) < 0 {
+			return 1
+		}
+		var sum int32 = g + shS16(b, st+4)
+		shSoloAdd(clo, sum-(65536*(sum/65536)))
+	}
+	if fmt == 2 {
+		var v int32 = shCutU16(b, (st+6)+(ci*2))
+		if v < 0 {
+			return 1
+		}
+		shSoloAdd(clo, v)
+	}
+	return 0
+}
+
+func shSoloSub(b []byte, ty int32, st int32, g int32, pos int32, clo *port.Cells) int32 {
+	// 1 when one subtable of lookup type `ty` (`pos` 1 for GPOS) may
+	// start at `g` and reach past it; else 0, with what a one-for-one
+	// substitution may make of `g` added to the closure `clo`.
+	if shCutU16(b, st) < 0 {
+		return 1
+	}
+	if pos == 0 {
+		if (ty == 1) || (ty == 3) {
+			var ci int32 = shSoloCovers(b, st, st+2, g)
+			if ci == -2 {
+				return 1
+			}
+			if ci == -1 {
+				return 0
+			}
+			return shSoloSingle(b, ty, st, ci, g, clo)
+		}
+		if (ty == 2) || (ty == 4) {
+			return shSoloStarts(b, st, st+2, g)
+		}
+		if ty == 5 {
+			return shSoloContext(b, 0, st, g)
+		}
+		if ty == 6 {
+			return shSoloContext(b, 1, st, g)
+		}
+		if ty == 8 {
+			if shCutU16(b, st) != 1 {
+				return 0
+			}
+			return shSoloStarts(b, st, st+2, g)
+		}
+		return 1
+	}
+	if ty == 1 {
+		return 0
+	}
+	if ty == 2 {
+		var pci int32 = shSoloCovers(b, st, st+2, g)
+		if pci == -2 {
+			return 1
+		}
+		if pci == -1 {
+			return 0
+		}
+		var vf2 int32 = shCutU16(b, st+6)
+		if vf2 < 0 {
+			return 1
+		}
+		if ShValueSize(vf2) > 0 {
+			return 1
+		}
+		return 0
+	}
+	if (ty >= 3) && (ty <= 6) {
+		return shSoloStarts(b, st, st+2, g)
+	}
+	if ty == 7 {
+		return shSoloContext(b, 0, st, g)
+	}
+	if ty == 8 {
+		return shSoloContext(b, 1, st, g)
+	}
+	return 1
+}
+
+func shSoloLookup(b []byte, tbl int32, idx int32, g int32, pos int32, clo *port.Cells) int32 {
+	// 1 when lookup `idx` of the table at `tbl` may reach past `g`: a
+	// subtable that may (`sh-solo-sub`), or for GPOS flags that skip
+	// it. Extensions are unwrapped as `sh-cut-lookup` unwraps them.
+	var lo int32 = shCutU16(b, tbl+8)
+	var ll int32 = tbl + lo
+	var count int32 = shCutU16(b, ll)
+	if lo < 0 {
+		return 1
+	}
+	if count < 0 {
+		return 1
+	}
+	if idx >= count {
+		return 1
+	}
+	var lko int32 = shCutU16(b, (ll+2)+(idx*2))
+	var lk int32 = ll + lko
+	var raw int32 = shCutU16(b, lk)
+	var subs int32 = shCutU16(b, lk+4)
+	var j int32 = 0
+	if lko < 0 {
+		return 1
+	}
+	if raw < 0 {
+		return 1
+	}
+	if subs < 0 {
+		return 1
+	}
+	if shCutU16(b, lk+2) < 0 {
+		return 1
+	}
+	if pos == 1 {
+		if ShSkipped(b, shMatchFlags(b, lk), g) == 1 {
+			return 1
+		}
+	}
+	for j < subs {
+		var so int32 = shCutU16(b, (lk+6)+(j*2))
+		if so < 0 {
+			return 1
+		}
+		var ty int32 = raw
+		var st int32 = lk + so
+		if ((pos == 0) && (raw == 7)) || ((pos == 1) && (raw == 9)) {
+			if shCutU16(b, st+6) < 0 {
+				return 1
+			}
+			ty = shCutU16(b, st+2)
+			st += shU32(b, st+4)
+		}
+		if shSoloSub(b, ty, st, g, pos, clo) == 1 {
+			return 1
+		}
+		j += 1
+	}
+	return 0
+}
+
+func ShSoloMax() int32 {
+	return 64
+}
+
+func shSoloLegacy(b []byte, script int32, lang int32, want *port.Cells) int32 {
+	wantV := want.V
+	// 1 when `sh-apply-legacy` reads the legacy `kern` table: a CSS
+	// feature list with `kern` on, the table, and no GPOS `kern` for
+	// the script.
+	if int32(len(wantV)) == 0 {
+		return 0
+	}
+	if wantV[0] != ShFeatureMarker() {
+		return 0
+	}
+	if ShFeatureValue(want, 1801810542) <= 0 {
+		return 0
+	}
+	if ShTable(b, 1801810542) < 0 {
+		return 0
+	}
+	if shGposKernCount(b, script, lang) > 0 {
+		return 0
+	}
+	return 1
+}
+
+func ShSoloFree(b []byte, script int32, lang int32, want *port.Cells, cp int32) int32 {
+	// 1 when code point `cp` is SOLO under this script, language and
+	// feature list -- the section's rules -- else 0.
+	var g int32 = cmap.GlyphFor(b, cp)
+	var legacy int32 = shSoloLegacy(b, script, lang, want)
+	var gsub int32 = ShTable(b, ShTagGsub())
+	var gpos int32 = ShTable(b, ShTagGpos())
+	if g <= 0 {
+		return 0
+	}
+	if (script == ShTagArab()) || (script == ShTagSyrc()) {
+		return 0
+	}
+	if (ShIndicModernTag(script) >= 0) || (ShIndicConfig(script, 0) >= 0) {
+		return 0
+	}
+	if (script == 1802005874) || ((script == 1952997737) || (script == 1818324768)) {
+		return 0
+	}
+	if script == 1836674418 {
+		return 0
+	}
+	if ShJoiningShaper(b, gsub, script) == 1 {
+		return 0
+	}
+	if gsub >= 0 {
+		if ShUseLangsys(b, gsub, script, lang) >= 0 {
+			return 0
+		}
+	}
+	if ShCcc(cp) != 0 {
+		return 0
+	}
+	if ShContinues(cp) == 1 {
+		return 0
+	}
+	if ShIgnorable(cp) == 1 {
+		return 0
+	}
+	if normalize.NzComposesSecond(cp) == 1 {
+		return 0
+	}
+	var clo *port.Cells = port.NewCells()
+	var plan *port.Cells = port.NewCells()
+	var at int32 = 0
+	port.CellsPush(clo, g)
+	if gsub >= 0 {
+		ShPlan(b, gsub, script, lang, want, plan)
+		for at < port.CellsLen(clo) {
+			var i int32 = 0
+			var sg int32 = port.CellsAt(clo, at)
+			for i < shPlanLen(plan) {
+				if shSoloLookup(b, gsub, shPlanLookup(plan, i), sg, 0, clo) == 1 {
+					return 0
+				}
+				i += 1
+			}
+			if port.CellsLen(clo) > ShSoloMax() {
+				return 0
+			}
+			at += 1
+		}
+	}
+	if legacy == 1 {
+		var q int32 = 0
+		for q < port.CellsLen(clo) {
+			if ShSkipped(b, 8, port.CellsAt(clo, q)) == 1 {
+				return 0
+			}
+			q += 1
+		}
+	}
+	if gpos >= 0 {
+		port.CellsDrop(plan, 0)
+		ShPlan(b, gpos, script, lang, want, plan)
+		at = 0
+		for at < port.CellsLen(clo) {
+			var k int32 = 0
+			var pg int32 = port.CellsAt(clo, at)
+			for k < shPlanLen(plan) {
+				if shSoloLookup(b, gpos, shPlanLookup(plan, k), pg, 1, clo) == 1 {
+					return 0
+				}
+				k += 1
+			}
+			at += 1
+		}
+	}
+	return 1
+}
+
 func ShCutSafe(buf *port.Cells, cluster int32) int32 {
 	// May the text be cut in front of this cluster? 1 yes, 0 no.
 	//

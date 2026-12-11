@@ -793,3 +793,75 @@ the collapsed-border edge records (`te-build-objects`) 17%, `cw-sheet-match`
 6%, `tp-para-runs` 6%, the cascade's packed arena and index 5%. The next
 step is the text cache's records: compact in place, or drop a tainted
 paragraph's record when the taint is known rather than at the pass's end.
+
+## 10. After D1628 and D1629 (ST9, ST19)
+
+Measured on main e71b460a against the same tree with both changes, Rust CLI,
+1 thread, M1 Pro, load 11-24; instructions retired (G), two interleaved rounds,
+every PDF pair `cmp`-identical.
+
+**ST9's premise was wrong, and the fix is wider than numbers.** §4 read
+`wc-shape-append-x` -> `sh-shape-native` as numbers missing the word cache.
+They never reached it: under a CSS feature list (`ff-*`, the marker first)
+`sh-cut-free` refuses every face with a legacy `kern` table, and every
+bundled face (Arimo, Tinos, Cousine) has one, so no run of the report was
+cut into words and each was shaped whole. `sh-apply-legacy` reads that table
+only when the face has no GPOS `kern` for the script -- Arimo has one for
+`latn` and none for `zyyy`, the script of a cell of digits.
+
+So D1628 puts a word together from the shapings of its adjacent PAIRS wherever
+every character of it is SOLO (`sh-solo-free`, kin/shape.kin "the solo
+glyphs"), cut or not. A solo character is its own cluster and normalization
+leaves it alone (a glyph in the face, combining class 0, no cluster
+continuation, not ignorable, the second of no composition); the default
+shaper takes it; no GSUB lookup but a single or alternate substitution may
+start at its glyph or at anything those make of it (followed to a closure);
+no GPOS lookup but a single adjustment or a pair with no second value may
+start there, and no positioning lookup skips it. Every multi-glyph lookup
+starts at a glyph of its primary coverage, so in a word of solo glyphs none
+starts; a pair moves only its first glyph and values add, so a row is row 0
+of its pair with the next character plus what the pair before did to it. A
+legacy `kern` table, where it is read, moves both glyphs of every adjacent
+pair by amounts read off the two ids: still local and additive, carried as
+row 1 of the pair before less the character shaped alone. The pieces are the
+shaper's own output on one and two characters (`wc-solo`, `wc-pair`, records
+of the word cache's arena), so what the section proves is only locality.
+In Arimo every printable ASCII character is solo but `i` and `j` (the
+`ccmp` contexts that reach a following mark start at them).
+
+| Rust CLI, instructions (G) | 250 / 500 / 1,000 pages: main | D1628 + D1629 |
+| --- | --- | --- |
+| split60 (251 / 500 / 999 pages) | 87.6 / 175.0 / 350.6 | 82.2 / 164.2 / 328.9 (-6.2%) |
+| single table (278 / 650 / 1,473 pages) | 86.4 / 177.1 / 371.3 | 81.6 / 167.1 / 351.4 (-5.5%) |
+
+At 250 pages of split60 `sh-shape-native` went from 10.9% to 4.3% of Rust CPU
+(`sample`, inclusive); `wc-compose` costs 1.0%. What is left is text with an
+`i` or a `j` in it.
+
+**ST19.** D1618 left two walks of a flat document's body on every page: the
+pending-float walk of the children before the body's resume point
+(`bl-layout-body`) and `rd-deepest`'s walk of the children after it. Both look
+for a child whose token cell is not `fr-complete`, and almost always there is
+none but the child resumed at. D1629's page loop writes one PATH SUMMARY cell
+past the token arena's consumed region after `rd-tokens-in`
+(`rd-pend-summary`): clear when every box of the page's rows whose cell is a
+resume point is the root or the child its parent resumes at, and no cell is
+`fr-deferred`. With it clear (and no overlay pushed over a box's cell,
+`bl-pend-clear`) the pend walk is skipped and `rd-deepest` descends by the
+tokens. On a generated flat book (a page a chapter, every block a child of
+`body`, a running head and chapter string):
+
+| `sample`, inclusive ms/page | 500 pages | 2,000 pages |
+| --- | --- | --- |
+| `bl-layout-body`, main / now | 0.026 / 0.014 | 0.189 / 0.022 |
+| `rd-deepest` (`rd-table-blank-before`), main / now | 0.012 / 0 | 0.068 / 0 |
+| instructions (G), main / now | 4.0 / 3.7 | 19.7 / 17.1 |
+
+The book's growth left (8.0 -> 9.9 M instructions a page on main, 7.4 -> 8.6
+now) is the margin pass (`mg-boxes`) and `pf-colour-state`. A body of
+chapters of 100 empty blocks, 300 -> 2,400 chapters: 16.1x the CPU on main,
+8.2x now (Rust CLI).
+
+**Small documents and the book**: 60 `smalldoc.py` documents, CPU median
+0.605 -> 0.605 s (1.00x); `benchbook.py 24`, 0.745 -> 0.735 s (0.99x); six
+interleaved rounds (`/usr/bin/time`, 10 ms resolution), all byte-identical.

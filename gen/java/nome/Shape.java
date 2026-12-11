@@ -8168,6 +8168,357 @@ final class Shape {
         }
         return 1;
     }
+    public static int shSoloAdd(Port.Cells clo, int g) {
+        // Glyph `g` into the closure, once; a negative one is no glyph.
+        if (g < 0) {
+            return 0;
+        }
+        int i = 0;
+        while (i < Port.cellsLen(clo)) {
+            if (Port.cellsAt(clo, i) == g) {
+                return 0;
+            }
+            i += 1;
+        }
+        Port.cellsPush(clo, g);
+        return 1;
+    }
+    public static int shSoloCovers(byte[] b, int st, int at, int g) {
+        // Glyph `g`'s index in the coverage table whose offset from `st` is
+        // at `at`: -1 when it does not name `g`, -2 when it cannot be read.
+        int o = shCutU16(b, at);
+        if (o < 0) {
+            return -2;
+        }
+        if (shCutInCov(b, st + o, g) == 0) {
+            return -1;
+        }
+        int ci = shCoverage(b, st + o, g);
+        if (ci < 0) {
+            return -2;
+        }
+        return ci;
+    }
+    public static int shSoloStarts(byte[] b, int st, int at, int g) {
+        // 1 when the coverage at `at` may name `g`, or cannot be read.
+        if (shSoloCovers(b, st, at, g) == -1) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int shSoloContext(byte[] b, int chained, int st, int g) {
+        // 1 when a context (`chained` 0) or chained context (1) subtable
+        // may start at `g`: formats 1 and 2 at their coverage, format 3 at
+        // its first input coverage. Another format is never applied.
+        int fmt = shCutU16(b, st);
+        if (fmt < 0) {
+            return 1;
+        }
+        if ((fmt == 1) || (fmt == 2)) {
+            return shSoloStarts(b, st, st + 2, g);
+        }
+        if (fmt != 3) {
+            return 0;
+        }
+        if (chained == 0) {
+            int plainInput = shCutU16(b, st + 2);
+            if (plainInput <= 0) {
+                return 1;
+            }
+            return shSoloStarts(b, st, st + 6, g);
+        }
+        int back = shCutU16(b, st + 2);
+        if (back < 0) {
+            return 1;
+        }
+        int inOff = (st + 4) + (back * 2);
+        int input = shCutU16(b, inOff);
+        if (input <= 0) {
+            return 1;
+        }
+        return shSoloStarts(b, st, inOff + 2, g);
+    }
+    public static int shSoloSingle(byte[] b, int ty, int st, int ci, int g, Port.Cells clo) {
+        // What a single (`ty` 1) or alternate (3) substitution covering
+        // `g` at index `ci` may make of it, into the closure: 1 when it
+        // cannot be read.
+        int fmt = shCutU16(b, st);
+        if (ty == 3) {
+            int so = shCutU16(b, (st + 6) + (ci * 2));
+            if (so < 0) {
+                return 1;
+            }
+            int setOff = st + so;
+            int count = shCutU16(b, setOff);
+            int k = 0;
+            if (count < 0) {
+                return 1;
+            }
+            while (k < count) {
+                int v = shCutU16(b, setOff + ((k + 1) * 2));
+                if (v < 0) {
+                    return 1;
+                }
+                shSoloAdd(clo, v);
+                k += 1;
+            }
+            return 0;
+        }
+        if (fmt == 1) {
+            if (shCutU16(b, st + 4) < 0) {
+                return 1;
+            }
+            int sum = g + shS16(b, st + 4);
+            shSoloAdd(clo, sum - (65536 * (sum / 65536)));
+        }
+        if (fmt == 2) {
+            int v = shCutU16(b, (st + 6) + (ci * 2));
+            if (v < 0) {
+                return 1;
+            }
+            shSoloAdd(clo, v);
+        }
+        return 0;
+    }
+    public static int shSoloSub(byte[] b, int ty, int st, int g, int pos, Port.Cells clo) {
+        // 1 when one subtable of lookup type `ty` (`pos` 1 for GPOS) may
+        // start at `g` and reach past it; else 0, with what a one-for-one
+        // substitution may make of `g` added to the closure `clo`.
+        if (shCutU16(b, st) < 0) {
+            return 1;
+        }
+        if (pos == 0) {
+            if ((ty == 1) || (ty == 3)) {
+                int ci = shSoloCovers(b, st, st + 2, g);
+                if (ci == -2) {
+                    return 1;
+                }
+                if (ci == -1) {
+                    return 0;
+                }
+                return shSoloSingle(b, ty, st, ci, g, clo);
+            }
+            if ((ty == 2) || (ty == 4)) {
+                return shSoloStarts(b, st, st + 2, g);
+            }
+            if (ty == 5) {
+                return shSoloContext(b, 0, st, g);
+            }
+            if (ty == 6) {
+                return shSoloContext(b, 1, st, g);
+            }
+            if (ty == 8) {
+                if (shCutU16(b, st) != 1) {
+                    return 0;
+                }
+                return shSoloStarts(b, st, st + 2, g);
+            }
+            return 1;
+        }
+        if (ty == 1) {
+            return 0;
+        }
+        if (ty == 2) {
+            int pci = shSoloCovers(b, st, st + 2, g);
+            if (pci == -2) {
+                return 1;
+            }
+            if (pci == -1) {
+                return 0;
+            }
+            int vf2 = shCutU16(b, st + 6);
+            if (vf2 < 0) {
+                return 1;
+            }
+            if (shValueSize(vf2) > 0) {
+                return 1;
+            }
+            return 0;
+        }
+        if ((ty >= 3) && (ty <= 6)) {
+            return shSoloStarts(b, st, st + 2, g);
+        }
+        if (ty == 7) {
+            return shSoloContext(b, 0, st, g);
+        }
+        if (ty == 8) {
+            return shSoloContext(b, 1, st, g);
+        }
+        return 1;
+    }
+    public static int shSoloLookup(byte[] b, int tbl, int idx, int g, int pos, Port.Cells clo) {
+        // 1 when lookup `idx` of the table at `tbl` may reach past `g`: a
+        // subtable that may (`sh-solo-sub`), or for GPOS flags that skip
+        // it. Extensions are unwrapped as `sh-cut-lookup` unwraps them.
+        int lo = shCutU16(b, tbl + 8);
+        int ll = tbl + lo;
+        int count = shCutU16(b, ll);
+        if (lo < 0) {
+            return 1;
+        }
+        if (count < 0) {
+            return 1;
+        }
+        if (idx >= count) {
+            return 1;
+        }
+        int lko = shCutU16(b, (ll + 2) + (idx * 2));
+        int lk = ll + lko;
+        int raw = shCutU16(b, lk);
+        int subs = shCutU16(b, lk + 4);
+        int j = 0;
+        if (lko < 0) {
+            return 1;
+        }
+        if (raw < 0) {
+            return 1;
+        }
+        if (subs < 0) {
+            return 1;
+        }
+        if (shCutU16(b, lk + 2) < 0) {
+            return 1;
+        }
+        if (pos == 1) {
+            if (shSkipped(b, shMatchFlags(b, lk), g) == 1) {
+                return 1;
+            }
+        }
+        while (j < subs) {
+            int so = shCutU16(b, (lk + 6) + (j * 2));
+            if (so < 0) {
+                return 1;
+            }
+            int ty = raw;
+            int st = lk + so;
+            if (((pos == 0) && (raw == 7)) || ((pos == 1) && (raw == 9))) {
+                if (shCutU16(b, st + 6) < 0) {
+                    return 1;
+                }
+                ty = shCutU16(b, st + 2);
+                st += shU32(b, st + 4);
+            }
+            if (shSoloSub(b, ty, st, g, pos, clo) == 1) {
+                return 1;
+            }
+            j += 1;
+        }
+        return 0;
+    }
+    public static int shSoloMax() {
+        return 64;
+    }
+    public static int shSoloLegacy(byte[] b, int script, int lang, Port.Cells want) {
+        // 1 when `sh-apply-legacy` reads the legacy `kern` table: a CSS
+        // feature list with `kern` on, the table, and no GPOS `kern` for
+        // the script.
+        if (Port.cellsLen(want) == 0) {
+            return 0;
+        }
+        if (Port.cellsAt(want, 0) != shFeatureMarker()) {
+            return 0;
+        }
+        if (shFeatureValue(want, 1801810542) <= 0) {
+            return 0;
+        }
+        if (shTable(b, 1801810542) < 0) {
+            return 0;
+        }
+        if (shGposKernCount(b, script, lang) > 0) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int shSoloFree(byte[] b, int script, int lang, Port.Cells want, int cp) {
+        // 1 when code point `cp` is SOLO under this script, language and
+        // feature list -- the section's rules -- else 0.
+        int g = Cmap.glyphFor(b, cp);
+        int legacy = shSoloLegacy(b, script, lang, want);
+        int gsub = shTable(b, shTagGsub());
+        int gpos = shTable(b, shTagGpos());
+        if (g <= 0) {
+            return 0;
+        }
+        if ((script == shTagArab()) || (script == shTagSyrc())) {
+            return 0;
+        }
+        if ((shIndicModernTag(script) >= 0) || (shIndicConfig(script, 0) >= 0)) {
+            return 0;
+        }
+        if ((script == 1802005874) || ((script == 1952997737) || (script == 1818324768))) {
+            return 0;
+        }
+        if (script == 1836674418) {
+            return 0;
+        }
+        if (shJoiningShaper(b, gsub, script) == 1) {
+            return 0;
+        }
+        if (gsub >= 0) {
+            if (shUseLangsys(b, gsub, script, lang) >= 0) {
+                return 0;
+            }
+        }
+        if (shCcc(cp) != 0) {
+            return 0;
+        }
+        if (shContinues(cp) == 1) {
+            return 0;
+        }
+        if (shIgnorable(cp) == 1) {
+            return 0;
+        }
+        if (Normalize.nzComposesSecond(cp) == 1) {
+            return 0;
+        }
+        Port.Cells clo = Port.newCells();
+        Port.Cells plan = Port.newCells();
+        int at = 0;
+        Port.cellsPush(clo, g);
+        if (gsub >= 0) {
+            shPlan(b, gsub, script, lang, want, plan);
+            while (at < Port.cellsLen(clo)) {
+                int i = 0;
+                int sg = Port.cellsAt(clo, at);
+                while (i < shPlanLen(plan)) {
+                    if (shSoloLookup(b, gsub, shPlanLookup(plan, i), sg, 0, clo) == 1) {
+                        return 0;
+                    }
+                    i += 1;
+                }
+                if (Port.cellsLen(clo) > shSoloMax()) {
+                    return 0;
+                }
+                at += 1;
+            }
+        }
+        if (legacy == 1) {
+            int q = 0;
+            while (q < Port.cellsLen(clo)) {
+                if (shSkipped(b, 8, Port.cellsAt(clo, q)) == 1) {
+                    return 0;
+                }
+                q += 1;
+            }
+        }
+        if (gpos >= 0) {
+            Port.cellsDrop(plan, 0);
+            shPlan(b, gpos, script, lang, want, plan);
+            at = 0;
+            while (at < Port.cellsLen(clo)) {
+                int k = 0;
+                int pg = Port.cellsAt(clo, at);
+                while (k < shPlanLen(plan)) {
+                    if (shSoloLookup(b, gpos, shPlanLookup(plan, k), pg, 1, clo) == 1) {
+                        return 0;
+                    }
+                    k += 1;
+                }
+                at += 1;
+            }
+        }
+        return 1;
+    }
     public static int shCutSafe(Port.Cells buf, int cluster) {
         // May the text be cut in front of this cluster? 1 yes, 0 no.
         // 

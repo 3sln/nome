@@ -58,9 +58,10 @@
             [nome.cmap :refer [glyph-for]]
             [nome.shape :refer [sh-cut-free sh-shape-logical-x
                                 sh-buffer-len sh-cluster-at sh-attached-to
-                                sh-unsafe-at sh-append sh-face-unit]]
+                                sh-unsafe-at sh-append sh-face-unit
+                                sh-solo-free]]
             [nome.lu :refer [lu-scale]]
-            [kin.lang :refer [defn return let set while if comment do and
+            [kin.lang :refer [defn declarefn return let set while if comment do and or
                               + - * < > <= >= == != rem quot bit-and]]))
 
 ;; ------------------------------------------------------------- the bounds
@@ -257,6 +258,229 @@
 (defn ^:pub ^I32 wc-trail [^Cells wc ^I32 e]
   (return (cells-at wc (+ e 6))))
 
+;; ------------------------------------------------------------- a word from its pairs
+;;
+;; A UNIT THE CACHE HAS NOT SEEN, made of SOLO characters (`sh-solo-free`, B21
+;; ST9, D1628), is put together from the shapings of its adjacent pairs
+;; instead of shaped in full: a financial table's numbers are all distinct
+;; units and all made of a dozen characters. Row `i` is row 0 of the pair
+;; `(i, i+1)`, its cluster `i`, plus what the pair `(i-1, i)` did to its
+;; second glyph (the advance and offsets of that pair's row 1 less the
+;; character's shaped alone -- a legacy `kern` pair moves both -- and row 1's
+;; unsafe flag); the last row is the last character shaped alone plus the
+;; same. `nome.shape`'s section on solo glyphs is why that is the whole
+;; shaping. A pair is kept only where each of its rows is its character's
+;; solo row but for those cells (`wc-row-same`), and its row 1 is kept as
+;; what moved.
+;;
+;; THE PIECES ARE RECORDS OF THE SAME ARENA, keyed as a unit is but with
+;; `followed` 2 for a character (its verdict, and its row when solo) and 3
+;; for a pair (its two rows, or none when the pair is not two clusters of a
+;; glyph each). They are not counted as units (`wc-units`). Where the arena is
+;; full a piece is not kept and the unit is shaped in full, as before.
+
+(declarefn wc-row-same)
+
+(declarefn wc-moved)
+
+(defn ^I32 wc-aux-put [^:mut ^Cells wc ^I32 h ^I32 ctx ^I32 followed
+                       ^Cells cps ^I32 from ^I32 to ^Cells rows ^I32 nrows
+                       ^I32 trail]
+  (comment "`wc-put` of a piece, not counted among the units.")
+  (let [^I32 e (wc-put wc h ctx followed cps from to rows nrows trail)]
+    (if (>= e 0)
+      (cells-set wc 4 (- (cells-at wc 4) 1)))
+    (return e)))
+
+(defn ^I32 wc-solo [^Blob b ^I32 f ^Cells cps ^I32 at ^I32 script ^I32 lang
+                    ^Cells want ^:mut ^Cells norm ^:mut ^Cells work
+                    ^:mut ^Cells plan ^I32 rtl ^:mut ^Cells pd ^:mut ^Cells wc
+                    ^I32 ctx]
+  (comment "The record of character `at` of `cps`: its trail 1 when it is")
+  (comment "solo, with its one row shaped alone; -1 where the arena is full.")
+  (let [^I32 h (wc-hash ctx 2 cps at (+ at 1))
+        ^I32 e (wc-find wc h ctx 2 cps at (+ at 1))]
+    (if (>= e 0)
+      (return e))
+    (let [^:mut ^I32 free (sh-solo-free b script lang want (cells-at cps at))
+          ^:mut ^I32 rows 0
+          ^Cells one (new-cells)
+          ^Cells out (new-cells)]
+      (if (== free 1)
+        (do (cells-push one (cells-at cps at))
+            (sh-shape-logical-x b one script lang want out norm work plan rtl
+                                pd f)
+            (if (and (== (sh-buffer-len out) 1)
+                     (and (== (sh-cluster-at out 0) 0)
+                          (< (sh-attached-to out 0) 0)))
+              (set rows 1)
+              (set free 0))))
+      (return (wc-aux-put wc h ctx 2 cps at (+ at 1) out rows free)))))
+
+(defn ^I32 wc-pair [^Blob b ^I32 f ^Cells cps ^I32 at ^I32 script ^I32 lang
+                    ^Cells want ^:mut ^Cells norm ^:mut ^Cells work
+                    ^:mut ^Cells plan ^I32 rtl ^:mut ^Cells pd ^:mut ^Cells wc
+                    ^I32 ctx]
+  (comment "The record of characters `at` and `at + 1` of `cps`: their two")
+  (comment "rows shaped together where both are solo, else none; -1 where")
+  (comment "the arena is full.")
+  (let [^I32 h (wc-hash ctx 3 cps at (+ at 2))
+        ^I32 e (wc-find wc h ctx 3 cps at (+ at 2))]
+    (if (>= e 0)
+      (return e))
+    (let [^I32 s0 (wc-solo b f cps at script lang want norm work plan rtl pd
+                           wc ctx)
+          ^I32 s1 (wc-solo b f cps (+ at 1) script lang want norm work plan
+                           rtl pd wc ctx)
+          ^:mut ^I32 rows 0
+          ^Cells two (new-cells)
+          ^Cells out (new-cells)]
+      (if (or (< s0 0) (< s1 0))
+        (return -1))
+      (if (and (== (wc-trail wc s0) 1) (== (wc-trail wc s1) 1))
+        (do (cells-push two (cells-at cps at))
+            (cells-push two (cells-at cps (+ at 1)))
+            (sh-shape-logical-x b two script lang want out norm work plan rtl
+                                pd f)
+            (if (and (== (sh-buffer-len out) 2)
+                     (and (== (sh-cluster-at out 0) 0)
+                          (and (== (sh-cluster-at out 1) 1)
+                               (and (< (sh-attached-to out 0) 0)
+                                    (< (sh-attached-to out 1) 0)))))
+              (let [^I32 r0 (wc-rows-at wc s0)
+                    ^I32 r1 (wc-rows-at wc s1)]
+                (set rows 2)
+                (comment "EACH GLYPH IS ITS SOLO GLYPH, moved and no more.")
+                (if (== (wc-row-same out 0 wc r0) 0)
+                  (set rows 0))
+                (if (== (wc-row-same out 12 wc r1) 0)
+                  (set rows 0))
+                (comment "AND ROW 1 KEEPS ONLY WHAT THE PAIR MOVED.")
+                (let [^:mut ^I32 q 3]
+                  (while (< q 6)
+                    (do (cells-set out (+ 12 q) (- (cells-at out (+ 12 q))
+                                                   (cells-at wc (+ r1 q))))
+                        (set q (+ q 1)))))))))
+      (return (wc-aux-put wc h ctx 3 cps at (+ at 2) out rows rows)))))
+
+(defn ^I32 wc-row-same [^Cells buf ^I32 at ^Cells wc ^I32 r]
+  (comment "1 when row `at` of `buf` and the solo row at `r` agree in every")
+  (comment "cell but the cluster, the three positions and the unsafe flag.")
+  (let [^:mut ^I32 k 0]
+    (while (< k 12)
+      (do (if (and (!= k 1) (and (or (< k 3) (> k 5)) (!= k 11)))
+            (if (!= (cells-at buf (+ at k)) (cells-at wc (+ r k)))
+              (return 0)))
+          (set k (+ k 1))))
+    (return 1)))
+
+(defn ^I32 wc-copy-row [^Cells wc ^I32 at ^:mut ^Cells buf ^I32 cluster]
+  (comment "Row `at` of the arena onto `buf`, its cluster `cluster`.")
+  (let [^I32 out (cells-len buf)
+        ^:mut ^I32 k 0]
+    (while (< k 12)
+      (do (cells-push buf (cells-at wc (+ at k)))
+          (set k (+ k 1))))
+    (cells-set buf (+ out 1) cluster)
+    (return out)))
+
+(defn ^:pub ^I32 wc-compose [^Blob b ^I32 f ^Cells cps ^I32 script ^I32 lang
+                             ^Cells want ^:mut ^Cells buf ^:mut ^Cells norm
+                             ^:mut ^Cells work ^:mut ^Cells plan ^I32 rtl
+                             ^:mut ^Cells pd ^:mut ^Cells wc ^I32 ctx]
+  (comment "The unit `cps` (context `ctx`) put together from its pieces into")
+  (comment "`buf`, as `sh-shape-logical-x` would shape it: 1, or 0 with `buf`")
+  (comment "empty where a character is not solo or the arena is full.")
+  (let [^I32 n (cells-len cps)
+        ^:mut ^I32 carry 0
+        ^:mut ^I32 dx 0
+        ^:mut ^I32 dy 0
+        ^:mut ^I32 dz 0
+        ^:mut ^I32 i 0]
+    (cells-drop buf 0)
+    (if (== n 0)
+      (return 0))
+    (if (== n 1)
+      (let [^I32 se (wc-solo b f cps 0 script lang want norm work plan rtl pd
+                             wc ctx)]
+        (if (< se 0)
+          (return 0))
+        (if (== (wc-trail wc se) 0)
+          (return 0))
+        (let [^I32 r0 (wc-rows-at wc se)]
+          (wc-copy-row wc r0 buf 0))
+        (return 1)))
+    (while (< i (- n 1))
+      (do (let [^I32 pe (wc-pair b f cps i script lang want norm work plan rtl
+                                 pd wc ctx)]
+            (if (< pe 0)
+              (do (cells-drop buf 0)
+                  (return 0)))
+            (if (!= (wc-nrows wc pe) 2)
+              (do (cells-drop buf 0)
+                  (return 0)))
+            (let [^I32 pr (wc-rows-at wc pe)
+                  ^I32 prow (wc-copy-row wc pr buf i)]
+              (wc-moved buf prow dx dy dz carry)
+              (set dx (cells-at wc (+ pr 15)))
+              (set dy (cells-at wc (+ pr 16)))
+              (set dz (cells-at wc (+ pr 17)))
+              (set carry (cells-at wc (+ pr 23)))))
+          (set i (+ i 1))))
+    (let [^I32 le (wc-solo b f cps (- n 1) script lang want norm work plan rtl
+                           pd wc ctx)]
+      (if (< le 0)
+        (do (cells-drop buf 0)
+            (return 0)))
+      (if (== (wc-trail wc le) 0)
+        (do (cells-drop buf 0)
+            (return 0)))
+      (let [^I32 lr (wc-rows-at wc le)
+            ^I32 lrow (wc-copy-row wc lr buf (- n 1))]
+        (wc-moved buf lrow dx dy dz carry)))
+    (return 1)))
+
+(defn ^I32 wc-moved [^:mut ^Cells buf ^I32 row ^I32 dx ^I32 dy ^I32 dz
+                     ^I32 carry]
+  (comment "What the pair before moved this row's glyph by: its advance and")
+  (comment "two offsets, and its unsafe flag.")
+  (cells-set buf (+ row 3) (+ (cells-at buf (+ row 3)) dx))
+  (cells-set buf (+ row 4) (+ (cells-at buf (+ row 4)) dy))
+  (cells-set buf (+ row 5) (+ (cells-at buf (+ row 5)) dz))
+  (if (== carry 1)
+    (cells-set buf (+ row 11) 1))
+  (return 0))
+
+;; A RUN THAT IS NOT CUT -- its space not free (`sh-cut-free`), as under a
+;; CSS feature list in a face with a legacy `kern` table, which is every
+;; bundled face -- is still put together from its pairs when every character
+;; of it is solo: the pieces need no cut, only the context's record for a key
+;; (`wc-context-key`). A right-to-left run never is.
+
+(defn ^I32 wc-context-key [^:mut ^Cells wc ^Blob b ^I32 f ^I32 script
+                           ^I32 lang ^I32 rtl ^I32 cut ^Cells want]
+  (comment "The id of the context's record, free or not, made as")
+  (comment "`wc-context` makes it; -1 for a right-to-left run.")
+  (if (!= rtl 0)
+    (return -1))
+  (wc-context wc b f script lang rtl cut want)
+  (let [^I32 found (wc-ctx-find wc f script lang rtl cut want)]
+    (if (< found 0)
+      (return -1))
+    (return (cells-at wc (+ found 1)))))
+
+(defn ^I32 wc-compose-run [^Blob b ^I32 f ^Cells cps ^I32 script ^I32 lang
+                           ^Cells want ^:mut ^Cells buf ^:mut ^Cells norm
+                           ^:mut ^Cells work ^:mut ^Cells plan ^I32 rtl
+                           ^:mut ^Cells pd ^:mut ^Cells wc ^I32 cut]
+  (comment "`wc-compose` of a whole run in a context that is not cut: 1, or")
+  (comment "0 with `buf` empty.")
+  (let [^I32 key (wc-context-key wc b f script lang rtl cut want)]
+    (if (< key 0)
+      (return 0))
+    (return (wc-compose b f cps script lang want buf norm work plan rtl pd
+                        wc key))))
+
 ;; ------------------------------------------------------------- the run
 
 (defn ^:pub ^I32 wc-emit [^Cells src ^I32 at ^I32 nrows ^:mut ^Cells buf
@@ -303,8 +527,11 @@
         ^:mut ^I32 u0 0
         ^:mut ^I32 carry 0]
     (if (< ctx 0)
-      (do (sh-shape-logical-x b cps script lang want buf norm work plan rtl pd
-                              f)
+      (do (if (== (wc-compose-run b f cps script lang want buf norm work plan
+                                  rtl pd wc cut)
+                  0)
+            (sh-shape-logical-x b cps script lang want buf norm work plan rtl
+                                pd f))
           (return 0)))
     (cells-drop buf 0)
     (while (< u0 n)
@@ -332,8 +559,12 @@
                     (set c (+ c 1))))
               (if (== followed 1)
                 (cells-push unit cut))
-              (sh-shape-logical-x b unit script lang want ubuf norm work plan
-                                  rtl pd f)
+              (comment "D1628: a unit of solo characters from its pairs.")
+              (if (== (wc-compose b f unit script lang want ubuf norm work plan
+                                  rtl pd wc ctx)
+                      0)
+                (sh-shape-logical-x b unit script lang want ubuf norm work plan
+                                    rtl pd f))
               (set rows (sh-buffer-len ubuf))
               (if (== followed 1)
                 (do (comment "THE DROPPED SPACE is the last row and alone in")
@@ -466,8 +697,11 @@
         ^:mut ^I32 u0 0
         ^:mut ^I32 carry 0]
     (if (< ctx 0)
-      (do (sh-shape-logical-x b cps script lang want part norm work plan rtl
-                              pd f)
+      (do (if (== (wc-compose-run b f cps script lang want part norm work plan
+                                  rtl pd wc cut)
+                  0)
+            (sh-shape-logical-x b cps script lang want part norm work plan rtl
+                                pd f))
           (let [^I32 uncached-rows (sh-buffer-len part)]
             (wc-precision part 0 uncached-rows start sizes den precision))
           (sh-append buf part start sizes den face)
@@ -499,8 +733,12 @@
                     (set c (+ c 1))))
               (if (== followed 1)
                 (cells-push unit cut))
-              (sh-shape-logical-x b unit script lang want ubuf norm work plan
-                                  rtl pd f)
+              (comment "D1628: a unit of solo characters from its pairs.")
+              (if (== (wc-compose b f unit script lang want ubuf norm work plan
+                                  rtl pd wc ctx)
+                      0)
+                (sh-shape-logical-x b unit script lang want ubuf norm work plan
+                                    rtl pd f))
               (set rows (sh-buffer-len ubuf))
               (if (== followed 1)
                 (do (comment "THE DROPPED SPACE, as `wc-shape-run` checks it.")

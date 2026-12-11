@@ -317,8 +317,25 @@ final class Round {
         // EARLIER child may span too -- one that ended with a float deferred
         // (P3.13 b-lite) carries on past its end, beside the flow and not
         // in it.
+        // D1629: WITH THE PATH SUMMARY CLEAR (`bl-pend-clear`) the only
+        // child that can span is the one the box resumes at, so it is read
+        // and nothing after it.
         if (root < 0) {
             return -1;
+        }
+        if (Blocklayout.blPendClear(tokens, boxes) == 1) {
+            int on = root;
+            int descending = 1;
+            while (descending == 1) {
+                int t = Blocklayout.blTokenAt(tokens, on);
+                int c = Boxtree.bxKid(boxes, kids, on, t);
+                if ((c >= 0) && (rdSpans(tokens, c) == 1)) {
+                    on = c;
+                } else {
+                    descending = 0;
+                }
+            }
+            return on;
         }
         int at = root;
         int going = 1;
@@ -1185,6 +1202,10 @@ final class Round {
                 }
             }
         }
+        // D1629: THE PATH SUMMARY no longer describes the arena.
+        if (Blocklayout.blPendTagged(tokens, boxes) == 1) {
+            rdTokPut(tokens, Blocklayout.blPendAt(boxes), Blocklayout.blPendUnknownTag(), log, logon);
+        }
         int u = prevmark;
         while (u < mark) {
             int undobox = Fragment.frAt(frags, u, Fragment.ffBox());
@@ -1291,7 +1312,12 @@ final class Round {
         // which `rd-tokens` writes and every later page keeps: built once,
         // the three cells rewritten in place after that.
         if (Port.cellsLen(tokens) >= ((boxes * 2) + 3)) {
-            Port.cellsDrop(tokens, (boxes * 2) + 3);
+            // D1629: the path summary, where there is one, is kept.
+            if (Blocklayout.blPendTagged(tokens, boxes) == 1) {
+                Port.cellsDrop(tokens, Blocklayout.blPendAt(boxes) + 1);
+            } else {
+                Port.cellsDrop(tokens, (boxes * 2) + 3);
+            }
             rdTokPut(tokens, boxes, room, log, logon);
             rdTokPut(tokens, boxes + 1, -1, log, logon);
             rdTokPut(tokens, boxes + 2, capped, log, logon);
@@ -1314,6 +1340,79 @@ final class Round {
     public static int rdTokenRoom(Port.Cells tokens, int boxes, int room, int capped) {
         // `rd-token-room-in` with nothing logged.
         return rdTokenRoomIn(tokens, boxes, room, capped, Port.newCells(), 0);
+    }
+    public static int rdPendMost() {
+        return 65536;
+    }
+    public static int rdPendSummary(Port.Cells frags, Port.Cells tokens, Port.Cells boxes, Port.Cells kids, int mark, int rootbox, Port.Cells log, int logon) {
+        // D1629: the path summary (`bl-pend-clear`) for the arena
+        // `rd-tokens-in` just wrote from rows `mark` on. Clear when every box
+        // of those rows whose cell is a resume point is the root or the
+        // child at the token of a box of those rows -- each box has one
+        // parent, so that parent's -- and none holds `fr-deferred`. Those
+        // rows are the only ones whose cells can be either (`rd-tokens-in`
+        // undoes the rest), so the check is a page's rows, not the
+        // document's boxes. Past `rd-pend-most` such boxes it is not made.
+        int nb = Boxtree.bxCount(boxes);
+        int at = Blocklayout.blPendAt(nb);
+        int n = Fragment.frCount(frags);
+        Port.Cells open = Port.newCells();
+        Port.Cells heirs = Port.newCells();
+        int clear = 1;
+        int r = mark;
+        if (Port.cellsLen(tokens) < at) {
+            return 0;
+        }
+        if (Port.cellsLen(tokens) == at) {
+            Port.cellsPush(tokens, Blocklayout.blPendUnknownTag());
+        }
+        if (Blocklayout.blPendTagged(tokens, nb) == 0) {
+            return 0;
+        }
+        while ((clear == 1) && (r < n)) {
+            int box = Fragment.frAt(frags, r, Fragment.ffBox());
+            if ((box >= 0) && (box < nb)) {
+                int t = Blocklayout.blTokenAt(tokens, box);
+                if (t == Fragment.frDeferred()) {
+                    clear = 0;
+                }
+                if (t >= 0) {
+                    if (box != rootbox) {
+                        Port.cellsPush(open, box);
+                    }
+                    int heir = Boxtree.bxKid(boxes, kids, box, t);
+                    if (heir >= 0) {
+                        Port.cellsPush(heirs, heir);
+                    }
+                }
+            }
+            if ((Port.cellsLen(open) * Port.cellsLen(heirs)) > rdPendMost()) {
+                clear = 0;
+            }
+            r += 1;
+        }
+        int i = 0;
+        while ((clear == 1) && (i < Port.cellsLen(open))) {
+            int want = Port.cellsAt(open, i);
+            int j = 0;
+            int found = 0;
+            while ((found == 0) && (j < Port.cellsLen(heirs))) {
+                if (Port.cellsAt(heirs, j) == want) {
+                    found = 1;
+                }
+                j += 1;
+            }
+            if (found == 0) {
+                clear = 0;
+            }
+            i += 1;
+        }
+        if (clear == 1) {
+            rdTokPut(tokens, at, Blocklayout.blPendClearTag(), log, logon);
+        } else {
+            rdTokPut(tokens, at, Blocklayout.blPendUnknownTag(), log, logon);
+        }
+        return clear;
     }
     public static int rdSegmentBreak(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells brk, int parent, int slot) {
         int child = Boxtree.bxKid(boxes, kids, parent, slot);
@@ -1706,6 +1805,7 @@ final class Round {
                 going = 0;
             } else {
                 rdTokensIn(frags, tokens, prevmark, lastMark, Boxtree.bxCount(boxes), pst, logon);
+                rdPendSummary(frags, tokens, boxes, kids, lastMark, rootbox, pst, logon);
                 prevmark = lastMark;
             }
         } else {
@@ -1726,6 +1826,7 @@ final class Round {
                     going = 0;
                 } else {
                     rdTokensIn(frags, tokens, prevmark, mark, Boxtree.bxCount(boxes), pst, logon);
+                    rdPendSummary(frags, tokens, boxes, kids, mark, rootbox, pst, logon);
                     prevmark = mark;
                     // AND A SPREAD BREAK MAY WANT A BLANK PAGE FIRST
                     // (D721): `break-before: left` forces `one or two

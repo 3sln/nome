@@ -2179,6 +2179,63 @@ func BlTokenAt(tokens *port.Cells, box int32) int32 {
 	return tokensV[box]
 }
 
+func BlPendClearTag() int32 {
+	return -1629001
+}
+
+func BlPendUnknownTag() int32 {
+	return -1629002
+}
+
+func BlPendAt(nb int32) int32 {
+	// The summary cell's index in an arena of `nb` boxes.
+	return (nb * 2) + 3
+}
+
+func BlPendTagged(tokens *port.Cells, nb int32) int32 {
+	tokensV := tokens.V
+	// 1 when the arena holds a summary cell (either tag).
+	var at int32 = BlPendAt(nb)
+	if at >= int32(len(tokensV)) {
+		return 0
+	}
+	if tokensV[at] == BlPendClearTag() {
+		return 1
+	}
+	if tokensV[at] == BlPendUnknownTag() {
+		return 1
+	}
+	return 0
+}
+
+func BlPendClear(tokens *port.Cells, boxes *port.Cells) int32 {
+	tokensV := tokens.V
+	// 1 when every box not `fr-complete` is on the resume path: the
+	// summary says so and no overlay pushed past it (`bl-tok-set`'s
+	// pairs of cell and old value) is over a box's cell -- one over a
+	// page cell, the frame flags a walk at a page's top sets, is not.
+	var nb int32 = boxtree.BxCount(boxes)
+	var at int32 = BlPendAt(nb)
+	var n int32 = int32(len(tokensV))
+	if n <= at {
+		return 0
+	}
+	if tokensV[at] != BlPendClearTag() {
+		return 0
+	}
+	if ((n - (at + 1)) % 2) != 0 {
+		return 0
+	}
+	var i int32 = at + 1
+	for i < n {
+		if tokensV[i] < nb {
+			return 0
+		}
+		i += 2
+	}
+	return 1
+}
+
 func BlResume(tokens *port.Cells, box int32) int32 {
 	// Which child to start at: the box's token, or the first child for a
 	// fragment that is the box's first. `fr-complete` -- -1 -- is what a
@@ -15616,7 +15673,7 @@ func BlLayoutBody(frags *port.Cells, links *port.Cells, results *port.Cells, str
 	}
 	strut.StAppend(struts, ostart, ownStart)
 	strut.StAppend(struts, oend, ownEnd)
-	if k > 0 {
+	if (k > 0) && (BlPendClear(tokens, boxes) == 0) {
 		if BlLineCount(lines, box) == 0 {
 			if pageroom != lu.LuNone() {
 				var pavail int32 = blWalkAvail(model, tokens, boxes, box, isize)

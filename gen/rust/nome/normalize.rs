@@ -126,6 +126,31 @@ pub fn nz_composite(a: i32, b: i32) -> i32 {
     }
     return found;
 }
+pub fn nz_composes_second(cp: i32) -> i32 {
+    // 1 when `cp` is the SECOND of any pair `nz-composite` composes: a
+    // Hangul vowel or trailing consonant, or the second code point of a
+    // row of the table (D1628). A character that is none can never be
+    // folded into the one before it, whatever that one is.
+    if cp >= nz_v_base() {
+        if cp < (nz_v_base() + nz_v_count()) {
+            return 1;
+        }
+    }
+    if cp > nz_t_base() {
+        if cp < (nz_t_base() + nz_t_count()) {
+            return 1;
+        }
+    }
+    let n: i32 = 961;
+    let mut i: i32 = 0;
+    while i < n {
+        if NZ_COMP[(i * 3 + 1) as usize] == cp {
+            return 1;
+        }
+        i += 1;
+    }
+    return 0;
+}
 pub(crate) fn nz_expand_one(cp: i32, mut out: &mut crate::port::Cells, compat: i32) -> i32 {
     // One step of decomposition, appended to `out`. Answers 1 when the
     // code point expanded into something else and 0 when it stands for

@@ -234,6 +234,196 @@ pub fn wc_nrows(wc: &mut crate::port::Cells, e: i32) -> i32 {
 pub fn wc_trail(wc: &mut crate::port::Cells, e: i32) -> i32 {
     return crate::port::cells_at(wc, e + 6);
 }
+pub(crate) fn wc_aux_put(mut wc: &mut crate::port::Cells, h: i32, ctx: i32, followed: i32, cps: &mut crate::port::Cells, from: i32, to: i32, rows: &mut crate::port::Cells, nrows: i32, trail: i32) -> i32 {
+    // `wc-put` of a piece, not counted among the units.
+    let e: i32 = wc_put(wc, h, ctx, followed, cps, from, to, rows, nrows, trail);
+    if e >= 0 {
+        crate::port::cells_set(wc, 4, crate::port::cells_at(wc, 4) - 1);
+    }
+    return e;
+}
+pub(crate) fn wc_solo(b: &[u8], f: i32, cps: &mut crate::port::Cells, at: i32, script: i32, lang: i32, want: &mut crate::port::Cells, mut norm: &mut crate::port::Cells, mut work: &mut crate::port::Cells, mut plan: &mut crate::port::Cells, rtl: i32, mut pd: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, ctx: i32) -> i32 {
+    // The record of character `at` of `cps`: its trail 1 when it is
+    // solo, with its one row shaped alone; -1 where the arena is full.
+    let h: i32 = wc_hash(ctx, 2, cps, at, at + 1);
+    let e: i32 = wc_find(wc, h, ctx, 2, cps, at, at + 1);
+    if e >= 0 {
+        return e;
+    }
+    let mut free: i32 = sh_solo_free(b, script, lang, want, crate::port::cells_at(cps, at));
+    let mut rows: i32 = 0;
+    let one: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    if free == 1 {
+        crate::port::cells_push(one, crate::port::cells_at(cps, at));
+        sh_shape_logical_x(b, one, script, lang, want, out, norm, work, plan, rtl, pd, f);
+        if (sh_buffer_len(out) == 1) && ((sh_cluster_at(out, 0) == 0) && (sh_attached_to(out, 0) < 0)) {
+            rows = 1;
+        } else {
+            free = 0;
+        }
+    }
+    return wc_aux_put(wc, h, ctx, 2, cps, at, at + 1, out, rows, free);
+}
+pub(crate) fn wc_pair(b: &[u8], f: i32, cps: &mut crate::port::Cells, at: i32, script: i32, lang: i32, want: &mut crate::port::Cells, mut norm: &mut crate::port::Cells, mut work: &mut crate::port::Cells, mut plan: &mut crate::port::Cells, rtl: i32, mut pd: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, ctx: i32) -> i32 {
+    // The record of characters `at` and `at + 1` of `cps`: their two
+    // rows shaped together where both are solo, else none; -1 where
+    // the arena is full.
+    let h: i32 = wc_hash(ctx, 3, cps, at, at + 2);
+    let e: i32 = wc_find(wc, h, ctx, 3, cps, at, at + 2);
+    if e >= 0 {
+        return e;
+    }
+    let s0: i32 = wc_solo(b, f, cps, at, script, lang, want, norm, work, plan, rtl, pd, wc, ctx);
+    let s1: i32 = wc_solo(b, f, cps, at + 1, script, lang, want, norm, work, plan, rtl, pd, wc, ctx);
+    let mut rows: i32 = 0;
+    let two: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    if (s0 < 0) || (s1 < 0) {
+        return -1;
+    }
+    if (wc_trail(wc, s0) == 1) && (wc_trail(wc, s1) == 1) {
+        crate::port::cells_push(two, crate::port::cells_at(cps, at));
+        crate::port::cells_push(two, crate::port::cells_at(cps, at + 1));
+        sh_shape_logical_x(b, two, script, lang, want, out, norm, work, plan, rtl, pd, f);
+        if (sh_buffer_len(out) == 2) && ((sh_cluster_at(out, 0) == 0) && ((sh_cluster_at(out, 1) == 1) && ((sh_attached_to(out, 0) < 0) && (sh_attached_to(out, 1) < 0)))) {
+            let r0: i32 = wc_rows_at(wc, s0);
+            let r1: i32 = wc_rows_at(wc, s1);
+            rows = 2;
+            // EACH GLYPH IS ITS SOLO GLYPH, moved and no more.
+            if wc_row_same(out, 0, wc, r0) == 0 {
+                rows = 0;
+            }
+            if wc_row_same(out, 12, wc, r1) == 0 {
+                rows = 0;
+            }
+            // AND ROW 1 KEEPS ONLY WHAT THE PAIR MOVED.
+            let mut q: i32 = 3;
+            while q < 6 {
+                crate::port::cells_set(out, 12 + q, crate::port::cells_at(out, 12 + q) - crate::port::cells_at(wc, r1 + q));
+                q += 1;
+            }
+        }
+    }
+    return wc_aux_put(wc, h, ctx, 3, cps, at, at + 2, out, rows, rows);
+}
+pub(crate) fn wc_row_same(buf: &mut crate::port::Cells, at: i32, wc: &mut crate::port::Cells, r: i32) -> i32 {
+    // 1 when row `at` of `buf` and the solo row at `r` agree in every
+    // cell but the cluster, the three positions and the unsafe flag.
+    let mut k: i32 = 0;
+    while k < 12 {
+        if (k != 1) && (((k < 3) || (k > 5)) && (k != 11)) {
+            if crate::port::cells_at(buf, at + k) != crate::port::cells_at(wc, r + k) {
+                return 0;
+            }
+        }
+        k += 1;
+    }
+    return 1;
+}
+pub(crate) fn wc_copy_row(wc: &mut crate::port::Cells, at: i32, mut buf: &mut crate::port::Cells, cluster: i32) -> i32 {
+    // Row `at` of the arena onto `buf`, its cluster `cluster`.
+    let out: i32 = crate::port::cells_len(buf);
+    let mut k: i32 = 0;
+    while k < 12 {
+        crate::port::cells_push(buf, crate::port::cells_at(wc, at + k));
+        k += 1;
+    }
+    crate::port::cells_set(buf, out + 1, cluster);
+    return out;
+}
+pub fn wc_compose(b: &[u8], f: i32, cps: &mut crate::port::Cells, script: i32, lang: i32, want: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut norm: &mut crate::port::Cells, mut work: &mut crate::port::Cells, mut plan: &mut crate::port::Cells, rtl: i32, mut pd: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, ctx: i32) -> i32 {
+    // The unit `cps` (context `ctx`) put together from its pieces into
+    // `buf`, as `sh-shape-logical-x` would shape it: 1, or 0 with `buf`
+    // empty where a character is not solo or the arena is full.
+    let n: i32 = crate::port::cells_len(cps);
+    let mut carry: i32 = 0;
+    let mut dx: i32 = 0;
+    let mut dy: i32 = 0;
+    let mut dz: i32 = 0;
+    let mut i: i32 = 0;
+    crate::port::cells_drop(buf, 0);
+    if n == 0 {
+        return 0;
+    }
+    if n == 1 {
+        let se: i32 = wc_solo(b, f, cps, 0, script, lang, want, norm, work, plan, rtl, pd, wc, ctx);
+        if se < 0 {
+            return 0;
+        }
+        if wc_trail(wc, se) == 0 {
+            return 0;
+        }
+        let r0: i32 = wc_rows_at(wc, se);
+        wc_copy_row(wc, r0, buf, 0);
+        return 1;
+    }
+    while i < (n - 1) {
+        let pe: i32 = wc_pair(b, f, cps, i, script, lang, want, norm, work, plan, rtl, pd, wc, ctx);
+        if pe < 0 {
+            crate::port::cells_drop(buf, 0);
+            return 0;
+        }
+        if wc_nrows(wc, pe) != 2 {
+            crate::port::cells_drop(buf, 0);
+            return 0;
+        }
+        let pr: i32 = wc_rows_at(wc, pe);
+        let prow: i32 = wc_copy_row(wc, pr, buf, i);
+        wc_moved(buf, prow, dx, dy, dz, carry);
+        dx = crate::port::cells_at(wc, pr + 15);
+        dy = crate::port::cells_at(wc, pr + 16);
+        dz = crate::port::cells_at(wc, pr + 17);
+        carry = crate::port::cells_at(wc, pr + 23);
+        i += 1;
+    }
+    let le: i32 = wc_solo(b, f, cps, n - 1, script, lang, want, norm, work, plan, rtl, pd, wc, ctx);
+    if le < 0 {
+        crate::port::cells_drop(buf, 0);
+        return 0;
+    }
+    if wc_trail(wc, le) == 0 {
+        crate::port::cells_drop(buf, 0);
+        return 0;
+    }
+    let lr: i32 = wc_rows_at(wc, le);
+    let lrow: i32 = wc_copy_row(wc, lr, buf, n - 1);
+    wc_moved(buf, lrow, dx, dy, dz, carry);
+    return 1;
+}
+pub(crate) fn wc_moved(mut buf: &mut crate::port::Cells, row: i32, dx: i32, dy: i32, dz: i32, carry: i32) -> i32 {
+    // What the pair before moved this row's glyph by: its advance and
+    // two offsets, and its unsafe flag.
+    crate::port::cells_set(buf, row + 3, crate::port::cells_at(buf, row + 3) + dx);
+    crate::port::cells_set(buf, row + 4, crate::port::cells_at(buf, row + 4) + dy);
+    crate::port::cells_set(buf, row + 5, crate::port::cells_at(buf, row + 5) + dz);
+    if carry == 1 {
+        crate::port::cells_set(buf, row + 11, 1);
+    }
+    return 0;
+}
+pub(crate) fn wc_context_key(mut wc: &mut crate::port::Cells, b: &[u8], f: i32, script: i32, lang: i32, rtl: i32, cut: i32, want: &mut crate::port::Cells) -> i32 {
+    // The id of the context's record, free or not, made as
+    // `wc-context` makes it; -1 for a right-to-left run.
+    if rtl != 0 {
+        return -1;
+    }
+    wc_context(wc, b, f, script, lang, rtl, cut, want);
+    let found: i32 = wc_ctx_find(wc, f, script, lang, rtl, cut, want);
+    if found < 0 {
+        return -1;
+    }
+    return crate::port::cells_at(wc, found + 1);
+}
+pub(crate) fn wc_compose_run(b: &[u8], f: i32, cps: &mut crate::port::Cells, script: i32, lang: i32, want: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut norm: &mut crate::port::Cells, mut work: &mut crate::port::Cells, mut plan: &mut crate::port::Cells, rtl: i32, mut pd: &mut crate::port::Cells, mut wc: &mut crate::port::Cells, cut: i32) -> i32 {
+    // `wc-compose` of a whole run in a context that is not cut: 1, or
+    // 0 with `buf` empty.
+    let key: i32 = wc_context_key(wc, b, f, script, lang, rtl, cut, want);
+    if key < 0 {
+        return 0;
+    }
+    return wc_compose(b, f, cps, script, lang, want, buf, norm, work, plan, rtl, pd, wc, key);
+}
 pub fn wc_emit(src: &mut crate::port::Cells, at: i32, nrows: i32, mut buf: &mut crate::port::Cells, base: i32, carry: i32) -> i32 {
     // `nrows` rows of `src` from cell `at` onto `buf`, as the whole
     // run's: each cluster moved by `base` (the unit's first character
@@ -277,7 +467,9 @@ pub fn wc_shape_run(b: &[u8], f: i32, cps: &mut crate::port::Cells, script: i32,
     let mut u0: i32 = 0;
     let mut carry: i32 = 0;
     if ctx < 0 {
-        sh_shape_logical_x(b, cps, script, lang, want, buf, norm, work, plan, rtl, pd, f);
+        if wc_compose_run(b, f, cps, script, lang, want, buf, norm, work, plan, rtl, pd, wc, cut) == 0 {
+            sh_shape_logical_x(b, cps, script, lang, want, buf, norm, work, plan, rtl, pd, f);
+        }
         return 0;
     }
     crate::port::cells_drop(buf, 0);
@@ -312,7 +504,10 @@ pub fn wc_shape_run(b: &[u8], f: i32, cps: &mut crate::port::Cells, script: i32,
             if followed == 1 {
                 crate::port::cells_push(unit, cut);
             }
-            sh_shape_logical_x(b, unit, script, lang, want, ubuf, norm, work, plan, rtl, pd, f);
+            // D1628: a unit of solo characters from its pairs.
+            if wc_compose(b, f, unit, script, lang, want, ubuf, norm, work, plan, rtl, pd, wc, ctx) == 0 {
+                sh_shape_logical_x(b, unit, script, lang, want, ubuf, norm, work, plan, rtl, pd, f);
+            }
             rows = sh_buffer_len(ubuf);
             if followed == 1 {
                 // THE DROPPED SPACE is the last row and alone in
@@ -432,7 +627,9 @@ pub fn wc_shape_append_x(b: &[u8], f: i32, cps: &mut crate::port::Cells, script:
     let mut u0: i32 = 0;
     let mut carry: i32 = 0;
     if ctx < 0 {
-        sh_shape_logical_x(b, cps, script, lang, want, part, norm, work, plan, rtl, pd, f);
+        if wc_compose_run(b, f, cps, script, lang, want, part, norm, work, plan, rtl, pd, wc, cut) == 0 {
+            sh_shape_logical_x(b, cps, script, lang, want, part, norm, work, plan, rtl, pd, f);
+        }
         let uncached_rows: i32 = sh_buffer_len(part);
         wc_precision(part, 0, uncached_rows, start, sizes, den, precision);
         sh_append(buf, part, start, sizes, den, face);
@@ -471,7 +668,10 @@ pub fn wc_shape_append_x(b: &[u8], f: i32, cps: &mut crate::port::Cells, script:
             if followed == 1 {
                 crate::port::cells_push(unit, cut);
             }
-            sh_shape_logical_x(b, unit, script, lang, want, ubuf, norm, work, plan, rtl, pd, f);
+            // D1628: a unit of solo characters from its pairs.
+            if wc_compose(b, f, unit, script, lang, want, ubuf, norm, work, plan, rtl, pd, wc, ctx) == 0 {
+                sh_shape_logical_x(b, unit, script, lang, want, ubuf, norm, work, plan, rtl, pd, f);
+            }
             rows = sh_buffer_len(ubuf);
             if followed == 1 {
                 // THE DROPPED SPACE, as `wc-shape-run` checks it.

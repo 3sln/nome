@@ -234,6 +234,196 @@ final class Wordcache {
     public static int wcTrail(Port.Cells wc, int e) {
         return Port.cellsAt(wc, e + 6);
     }
+    public static int wcAuxPut(Port.Cells wc, int h, int ctx, int followed, Port.Cells cps, int from, int to, Port.Cells rows, int nrows, int trail) {
+        // `wc-put` of a piece, not counted among the units.
+        int e = wcPut(wc, h, ctx, followed, cps, from, to, rows, nrows, trail);
+        if (e >= 0) {
+            Port.cellsSet(wc, 4, Port.cellsAt(wc, 4) - 1);
+        }
+        return e;
+    }
+    public static int wcSolo(byte[] b, int f, Port.Cells cps, int at, int script, int lang, Port.Cells want, Port.Cells norm, Port.Cells work, Port.Cells plan, int rtl, Port.Cells pd, Port.Cells wc, int ctx) {
+        // The record of character `at` of `cps`: its trail 1 when it is
+        // solo, with its one row shaped alone; -1 where the arena is full.
+        int h = wcHash(ctx, 2, cps, at, at + 1);
+        int e = wcFind(wc, h, ctx, 2, cps, at, at + 1);
+        if (e >= 0) {
+            return e;
+        }
+        int free = Shape.shSoloFree(b, script, lang, want, Port.cellsAt(cps, at));
+        int rows = 0;
+        Port.Cells one = Port.newCells();
+        Port.Cells out = Port.newCells();
+        if (free == 1) {
+            Port.cellsPush(one, Port.cellsAt(cps, at));
+            Shape.shShapeLogicalX(b, one, script, lang, want, out, norm, work, plan, rtl, pd, f);
+            if ((Shape.shBufferLen(out) == 1) && ((Shape.shClusterAt(out, 0) == 0) && (Shape.shAttachedTo(out, 0) < 0))) {
+                rows = 1;
+            } else {
+                free = 0;
+            }
+        }
+        return wcAuxPut(wc, h, ctx, 2, cps, at, at + 1, out, rows, free);
+    }
+    public static int wcPair(byte[] b, int f, Port.Cells cps, int at, int script, int lang, Port.Cells want, Port.Cells norm, Port.Cells work, Port.Cells plan, int rtl, Port.Cells pd, Port.Cells wc, int ctx) {
+        // The record of characters `at` and `at + 1` of `cps`: their two
+        // rows shaped together where both are solo, else none; -1 where
+        // the arena is full.
+        int h = wcHash(ctx, 3, cps, at, at + 2);
+        int e = wcFind(wc, h, ctx, 3, cps, at, at + 2);
+        if (e >= 0) {
+            return e;
+        }
+        int s0 = wcSolo(b, f, cps, at, script, lang, want, norm, work, plan, rtl, pd, wc, ctx);
+        int s1 = wcSolo(b, f, cps, at + 1, script, lang, want, norm, work, plan, rtl, pd, wc, ctx);
+        int rows = 0;
+        Port.Cells two = Port.newCells();
+        Port.Cells out = Port.newCells();
+        if ((s0 < 0) || (s1 < 0)) {
+            return -1;
+        }
+        if ((wcTrail(wc, s0) == 1) && (wcTrail(wc, s1) == 1)) {
+            Port.cellsPush(two, Port.cellsAt(cps, at));
+            Port.cellsPush(two, Port.cellsAt(cps, at + 1));
+            Shape.shShapeLogicalX(b, two, script, lang, want, out, norm, work, plan, rtl, pd, f);
+            if ((Shape.shBufferLen(out) == 2) && ((Shape.shClusterAt(out, 0) == 0) && ((Shape.shClusterAt(out, 1) == 1) && ((Shape.shAttachedTo(out, 0) < 0) && (Shape.shAttachedTo(out, 1) < 0))))) {
+                int r0 = wcRowsAt(wc, s0);
+                int r1 = wcRowsAt(wc, s1);
+                rows = 2;
+                // EACH GLYPH IS ITS SOLO GLYPH, moved and no more.
+                if (wcRowSame(out, 0, wc, r0) == 0) {
+                    rows = 0;
+                }
+                if (wcRowSame(out, 12, wc, r1) == 0) {
+                    rows = 0;
+                }
+                // AND ROW 1 KEEPS ONLY WHAT THE PAIR MOVED.
+                int q = 3;
+                while (q < 6) {
+                    Port.cellsSet(out, 12 + q, Port.cellsAt(out, 12 + q) - Port.cellsAt(wc, r1 + q));
+                    q += 1;
+                }
+            }
+        }
+        return wcAuxPut(wc, h, ctx, 3, cps, at, at + 2, out, rows, rows);
+    }
+    public static int wcRowSame(Port.Cells buf, int at, Port.Cells wc, int r) {
+        // 1 when row `at` of `buf` and the solo row at `r` agree in every
+        // cell but the cluster, the three positions and the unsafe flag.
+        int k = 0;
+        while (k < 12) {
+            if ((k != 1) && (((k < 3) || (k > 5)) && (k != 11))) {
+                if (Port.cellsAt(buf, at + k) != Port.cellsAt(wc, r + k)) {
+                    return 0;
+                }
+            }
+            k += 1;
+        }
+        return 1;
+    }
+    public static int wcCopyRow(Port.Cells wc, int at, Port.Cells buf, int cluster) {
+        // Row `at` of the arena onto `buf`, its cluster `cluster`.
+        int out = Port.cellsLen(buf);
+        int k = 0;
+        while (k < 12) {
+            Port.cellsPush(buf, Port.cellsAt(wc, at + k));
+            k += 1;
+        }
+        Port.cellsSet(buf, out + 1, cluster);
+        return out;
+    }
+    public static int wcCompose(byte[] b, int f, Port.Cells cps, int script, int lang, Port.Cells want, Port.Cells buf, Port.Cells norm, Port.Cells work, Port.Cells plan, int rtl, Port.Cells pd, Port.Cells wc, int ctx) {
+        // The unit `cps` (context `ctx`) put together from its pieces into
+        // `buf`, as `sh-shape-logical-x` would shape it: 1, or 0 with `buf`
+        // empty where a character is not solo or the arena is full.
+        int n = Port.cellsLen(cps);
+        int carry = 0;
+        int dx = 0;
+        int dy = 0;
+        int dz = 0;
+        int i = 0;
+        Port.cellsDrop(buf, 0);
+        if (n == 0) {
+            return 0;
+        }
+        if (n == 1) {
+            int se = wcSolo(b, f, cps, 0, script, lang, want, norm, work, plan, rtl, pd, wc, ctx);
+            if (se < 0) {
+                return 0;
+            }
+            if (wcTrail(wc, se) == 0) {
+                return 0;
+            }
+            int r0 = wcRowsAt(wc, se);
+            wcCopyRow(wc, r0, buf, 0);
+            return 1;
+        }
+        while (i < (n - 1)) {
+            int pe = wcPair(b, f, cps, i, script, lang, want, norm, work, plan, rtl, pd, wc, ctx);
+            if (pe < 0) {
+                Port.cellsDrop(buf, 0);
+                return 0;
+            }
+            if (wcNrows(wc, pe) != 2) {
+                Port.cellsDrop(buf, 0);
+                return 0;
+            }
+            int pr = wcRowsAt(wc, pe);
+            int prow = wcCopyRow(wc, pr, buf, i);
+            wcMoved(buf, prow, dx, dy, dz, carry);
+            dx = Port.cellsAt(wc, pr + 15);
+            dy = Port.cellsAt(wc, pr + 16);
+            dz = Port.cellsAt(wc, pr + 17);
+            carry = Port.cellsAt(wc, pr + 23);
+            i += 1;
+        }
+        int le = wcSolo(b, f, cps, n - 1, script, lang, want, norm, work, plan, rtl, pd, wc, ctx);
+        if (le < 0) {
+            Port.cellsDrop(buf, 0);
+            return 0;
+        }
+        if (wcTrail(wc, le) == 0) {
+            Port.cellsDrop(buf, 0);
+            return 0;
+        }
+        int lr = wcRowsAt(wc, le);
+        int lrow = wcCopyRow(wc, lr, buf, n - 1);
+        wcMoved(buf, lrow, dx, dy, dz, carry);
+        return 1;
+    }
+    public static int wcMoved(Port.Cells buf, int row, int dx, int dy, int dz, int carry) {
+        // What the pair before moved this row's glyph by: its advance and
+        // two offsets, and its unsafe flag.
+        Port.cellsSet(buf, row + 3, Port.cellsAt(buf, row + 3) + dx);
+        Port.cellsSet(buf, row + 4, Port.cellsAt(buf, row + 4) + dy);
+        Port.cellsSet(buf, row + 5, Port.cellsAt(buf, row + 5) + dz);
+        if (carry == 1) {
+            Port.cellsSet(buf, row + 11, 1);
+        }
+        return 0;
+    }
+    public static int wcContextKey(Port.Cells wc, byte[] b, int f, int script, int lang, int rtl, int cut, Port.Cells want) {
+        // The id of the context's record, free or not, made as
+        // `wc-context` makes it; -1 for a right-to-left run.
+        if (rtl != 0) {
+            return -1;
+        }
+        wcContext(wc, b, f, script, lang, rtl, cut, want);
+        int found = wcCtxFind(wc, f, script, lang, rtl, cut, want);
+        if (found < 0) {
+            return -1;
+        }
+        return Port.cellsAt(wc, found + 1);
+    }
+    public static int wcComposeRun(byte[] b, int f, Port.Cells cps, int script, int lang, Port.Cells want, Port.Cells buf, Port.Cells norm, Port.Cells work, Port.Cells plan, int rtl, Port.Cells pd, Port.Cells wc, int cut) {
+        // `wc-compose` of a whole run in a context that is not cut: 1, or
+        // 0 with `buf` empty.
+        int key = wcContextKey(wc, b, f, script, lang, rtl, cut, want);
+        if (key < 0) {
+            return 0;
+        }
+        return wcCompose(b, f, cps, script, lang, want, buf, norm, work, plan, rtl, pd, wc, key);
+    }
     public static int wcEmit(Port.Cells src, int at, int nrows, Port.Cells buf, int base, int carry) {
         // `nrows` rows of `src` from cell `at` onto `buf`, as the whole
         // run's: each cluster moved by `base` (the unit's first character
@@ -277,7 +467,9 @@ final class Wordcache {
         int u0 = 0;
         int carry = 0;
         if (ctx < 0) {
-            Shape.shShapeLogicalX(b, cps, script, lang, want, buf, norm, work, plan, rtl, pd, f);
+            if (wcComposeRun(b, f, cps, script, lang, want, buf, norm, work, plan, rtl, pd, wc, cut) == 0) {
+                Shape.shShapeLogicalX(b, cps, script, lang, want, buf, norm, work, plan, rtl, pd, f);
+            }
             return 0;
         }
         Port.cellsDrop(buf, 0);
@@ -312,7 +504,10 @@ final class Wordcache {
                 if (followed == 1) {
                     Port.cellsPush(unit, cut);
                 }
-                Shape.shShapeLogicalX(b, unit, script, lang, want, ubuf, norm, work, plan, rtl, pd, f);
+                // D1628: a unit of solo characters from its pairs.
+                if (wcCompose(b, f, unit, script, lang, want, ubuf, norm, work, plan, rtl, pd, wc, ctx) == 0) {
+                    Shape.shShapeLogicalX(b, unit, script, lang, want, ubuf, norm, work, plan, rtl, pd, f);
+                }
                 rows = Shape.shBufferLen(ubuf);
                 if (followed == 1) {
                     // THE DROPPED SPACE is the last row and alone in
@@ -432,7 +627,9 @@ final class Wordcache {
         int u0 = 0;
         int carry = 0;
         if (ctx < 0) {
-            Shape.shShapeLogicalX(b, cps, script, lang, want, part, norm, work, plan, rtl, pd, f);
+            if (wcComposeRun(b, f, cps, script, lang, want, part, norm, work, plan, rtl, pd, wc, cut) == 0) {
+                Shape.shShapeLogicalX(b, cps, script, lang, want, part, norm, work, plan, rtl, pd, f);
+            }
             int uncachedRows = Shape.shBufferLen(part);
             wcPrecision(part, 0, uncachedRows, start, sizes, den, precision);
             Shape.shAppend(buf, part, start, sizes, den, face);
@@ -471,7 +668,10 @@ final class Wordcache {
                 if (followed == 1) {
                     Port.cellsPush(unit, cut);
                 }
-                Shape.shShapeLogicalX(b, unit, script, lang, want, ubuf, norm, work, plan, rtl, pd, f);
+                // D1628: a unit of solo characters from its pairs.
+                if (wcCompose(b, f, unit, script, lang, want, ubuf, norm, work, plan, rtl, pd, wc, ctx) == 0) {
+                    Shape.shShapeLogicalX(b, unit, script, lang, want, ubuf, norm, work, plan, rtl, pd, f);
+                }
                 rows = Shape.shBufferLen(ubuf);
                 if (followed == 1) {
                     // THE DROPPED SPACE, as `wc-shape-run` checks it.

@@ -144,6 +144,32 @@ func NzComposite(a int32, b int32) int32 {
 	return found
 }
 
+func NzComposesSecond(cp int32) int32 {
+	// 1 when `cp` is the SECOND of any pair `nz-composite` composes: a
+	// Hangul vowel or trailing consonant, or the second code point of a
+	// row of the table (D1628). A character that is none can never be
+	// folded into the one before it, whatever that one is.
+	if cp >= NzVBase() {
+		if cp < (NzVBase() + NzVCount()) {
+			return 1
+		}
+	}
+	if cp > NzTBase() {
+		if cp < (NzTBase() + NzTCount()) {
+			return 1
+		}
+	}
+	var n int32 = 961
+	var i int32 = 0
+	for i < n {
+		if nztable.NzComp[i*3+1] == cp {
+			return 1
+		}
+		i += 1
+	}
+	return 0
+}
+
 func nzExpandOne(cp int32, out *port.Cells, compat int32) int32 {
 	// One step of decomposition, appended to `out`. Answers 1 when the
 	// code point expanded into something else and 0 when it stands for

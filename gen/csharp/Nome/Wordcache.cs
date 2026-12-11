@@ -234,6 +234,196 @@ internal static class Wordcache {
     public static int WcTrail(Port.Cells wc, int e) {
         return Port.CellsAt(wc, e + 6);
     }
+    internal static int WcAuxPut(Port.Cells wc, int h, int ctx, int followed, Port.Cells cps, int from, int to, Port.Cells rows, int nrows, int trail) {
+        // `wc-put` of a piece, not counted among the units.
+        int e = WcPut(wc, h, ctx, followed, cps, from, to, rows, nrows, trail);
+        if (e >= 0) {
+            Port.CellsSet(wc, 4, Port.CellsAt(wc, 4) - 1);
+        }
+        return e;
+    }
+    internal static int WcSolo(byte[] b, int f, Port.Cells cps, int at, int script, int lang, Port.Cells want, Port.Cells norm, Port.Cells work, Port.Cells plan, int rtl, Port.Cells pd, Port.Cells wc, int ctx) {
+        // The record of character `at` of `cps`: its trail 1 when it is
+        // solo, with its one row shaped alone; -1 where the arena is full.
+        int h = WcHash(ctx, 2, cps, at, at + 1);
+        int e = WcFind(wc, h, ctx, 2, cps, at, at + 1);
+        if (e >= 0) {
+            return e;
+        }
+        int free = Shape.ShSoloFree(b, script, lang, want, Port.CellsAt(cps, at));
+        int rows = 0;
+        Port.Cells one = Port.NewCells();
+        Port.Cells @out = Port.NewCells();
+        if (free == 1) {
+            Port.CellsPush(one, Port.CellsAt(cps, at));
+            Shape.ShShapeLogicalX(b, one, script, lang, want, @out, norm, work, plan, rtl, pd, f);
+            if ((Shape.ShBufferLen(@out) == 1) && ((Shape.ShClusterAt(@out, 0) == 0) && (Shape.ShAttachedTo(@out, 0) < 0))) {
+                rows = 1;
+            } else {
+                free = 0;
+            }
+        }
+        return WcAuxPut(wc, h, ctx, 2, cps, at, at + 1, @out, rows, free);
+    }
+    internal static int WcPair(byte[] b, int f, Port.Cells cps, int at, int script, int lang, Port.Cells want, Port.Cells norm, Port.Cells work, Port.Cells plan, int rtl, Port.Cells pd, Port.Cells wc, int ctx) {
+        // The record of characters `at` and `at + 1` of `cps`: their two
+        // rows shaped together where both are solo, else none; -1 where
+        // the arena is full.
+        int h = WcHash(ctx, 3, cps, at, at + 2);
+        int e = WcFind(wc, h, ctx, 3, cps, at, at + 2);
+        if (e >= 0) {
+            return e;
+        }
+        int s0 = WcSolo(b, f, cps, at, script, lang, want, norm, work, plan, rtl, pd, wc, ctx);
+        int s1 = WcSolo(b, f, cps, at + 1, script, lang, want, norm, work, plan, rtl, pd, wc, ctx);
+        int rows = 0;
+        Port.Cells two = Port.NewCells();
+        Port.Cells @out = Port.NewCells();
+        if ((s0 < 0) || (s1 < 0)) {
+            return -1;
+        }
+        if ((WcTrail(wc, s0) == 1) && (WcTrail(wc, s1) == 1)) {
+            Port.CellsPush(two, Port.CellsAt(cps, at));
+            Port.CellsPush(two, Port.CellsAt(cps, at + 1));
+            Shape.ShShapeLogicalX(b, two, script, lang, want, @out, norm, work, plan, rtl, pd, f);
+            if ((Shape.ShBufferLen(@out) == 2) && ((Shape.ShClusterAt(@out, 0) == 0) && ((Shape.ShClusterAt(@out, 1) == 1) && ((Shape.ShAttachedTo(@out, 0) < 0) && (Shape.ShAttachedTo(@out, 1) < 0))))) {
+                int r0 = WcRowsAt(wc, s0);
+                int r1 = WcRowsAt(wc, s1);
+                rows = 2;
+                // EACH GLYPH IS ITS SOLO GLYPH, moved and no more.
+                if (WcRowSame(@out, 0, wc, r0) == 0) {
+                    rows = 0;
+                }
+                if (WcRowSame(@out, 12, wc, r1) == 0) {
+                    rows = 0;
+                }
+                // AND ROW 1 KEEPS ONLY WHAT THE PAIR MOVED.
+                int q = 3;
+                while (q < 6) {
+                    Port.CellsSet(@out, 12 + q, Port.CellsAt(@out, 12 + q) - Port.CellsAt(wc, r1 + q));
+                    q += 1;
+                }
+            }
+        }
+        return WcAuxPut(wc, h, ctx, 3, cps, at, at + 2, @out, rows, rows);
+    }
+    internal static int WcRowSame(Port.Cells buf, int at, Port.Cells wc, int r) {
+        // 1 when row `at` of `buf` and the solo row at `r` agree in every
+        // cell but the cluster, the three positions and the unsafe flag.
+        int k = 0;
+        while (k < 12) {
+            if ((k != 1) && (((k < 3) || (k > 5)) && (k != 11))) {
+                if (Port.CellsAt(buf, at + k) != Port.CellsAt(wc, r + k)) {
+                    return 0;
+                }
+            }
+            k += 1;
+        }
+        return 1;
+    }
+    internal static int WcCopyRow(Port.Cells wc, int at, Port.Cells buf, int cluster) {
+        // Row `at` of the arena onto `buf`, its cluster `cluster`.
+        int @out = Port.CellsLen(buf);
+        int k = 0;
+        while (k < 12) {
+            Port.CellsPush(buf, Port.CellsAt(wc, at + k));
+            k += 1;
+        }
+        Port.CellsSet(buf, @out + 1, cluster);
+        return @out;
+    }
+    public static int WcCompose(byte[] b, int f, Port.Cells cps, int script, int lang, Port.Cells want, Port.Cells buf, Port.Cells norm, Port.Cells work, Port.Cells plan, int rtl, Port.Cells pd, Port.Cells wc, int ctx) {
+        // The unit `cps` (context `ctx`) put together from its pieces into
+        // `buf`, as `sh-shape-logical-x` would shape it: 1, or 0 with `buf`
+        // empty where a character is not solo or the arena is full.
+        int n = Port.CellsLen(cps);
+        int carry = 0;
+        int dx = 0;
+        int dy = 0;
+        int dz = 0;
+        int i = 0;
+        Port.CellsDrop(buf, 0);
+        if (n == 0) {
+            return 0;
+        }
+        if (n == 1) {
+            int se = WcSolo(b, f, cps, 0, script, lang, want, norm, work, plan, rtl, pd, wc, ctx);
+            if (se < 0) {
+                return 0;
+            }
+            if (WcTrail(wc, se) == 0) {
+                return 0;
+            }
+            int r0 = WcRowsAt(wc, se);
+            WcCopyRow(wc, r0, buf, 0);
+            return 1;
+        }
+        while (i < (n - 1)) {
+            int pe = WcPair(b, f, cps, i, script, lang, want, norm, work, plan, rtl, pd, wc, ctx);
+            if (pe < 0) {
+                Port.CellsDrop(buf, 0);
+                return 0;
+            }
+            if (WcNrows(wc, pe) != 2) {
+                Port.CellsDrop(buf, 0);
+                return 0;
+            }
+            int pr = WcRowsAt(wc, pe);
+            int prow = WcCopyRow(wc, pr, buf, i);
+            WcMoved(buf, prow, dx, dy, dz, carry);
+            dx = Port.CellsAt(wc, pr + 15);
+            dy = Port.CellsAt(wc, pr + 16);
+            dz = Port.CellsAt(wc, pr + 17);
+            carry = Port.CellsAt(wc, pr + 23);
+            i += 1;
+        }
+        int le = WcSolo(b, f, cps, n - 1, script, lang, want, norm, work, plan, rtl, pd, wc, ctx);
+        if (le < 0) {
+            Port.CellsDrop(buf, 0);
+            return 0;
+        }
+        if (WcTrail(wc, le) == 0) {
+            Port.CellsDrop(buf, 0);
+            return 0;
+        }
+        int lr = WcRowsAt(wc, le);
+        int lrow = WcCopyRow(wc, lr, buf, n - 1);
+        WcMoved(buf, lrow, dx, dy, dz, carry);
+        return 1;
+    }
+    internal static int WcMoved(Port.Cells buf, int row, int dx, int dy, int dz, int carry) {
+        // What the pair before moved this row's glyph by: its advance and
+        // two offsets, and its unsafe flag.
+        Port.CellsSet(buf, row + 3, Port.CellsAt(buf, row + 3) + dx);
+        Port.CellsSet(buf, row + 4, Port.CellsAt(buf, row + 4) + dy);
+        Port.CellsSet(buf, row + 5, Port.CellsAt(buf, row + 5) + dz);
+        if (carry == 1) {
+            Port.CellsSet(buf, row + 11, 1);
+        }
+        return 0;
+    }
+    internal static int WcContextKey(Port.Cells wc, byte[] b, int f, int script, int lang, int rtl, int cut, Port.Cells want) {
+        // The id of the context's record, free or not, made as
+        // `wc-context` makes it; -1 for a right-to-left run.
+        if (rtl != 0) {
+            return -1;
+        }
+        WcContext(wc, b, f, script, lang, rtl, cut, want);
+        int found = WcCtxFind(wc, f, script, lang, rtl, cut, want);
+        if (found < 0) {
+            return -1;
+        }
+        return Port.CellsAt(wc, found + 1);
+    }
+    internal static int WcComposeRun(byte[] b, int f, Port.Cells cps, int script, int lang, Port.Cells want, Port.Cells buf, Port.Cells norm, Port.Cells work, Port.Cells plan, int rtl, Port.Cells pd, Port.Cells wc, int cut) {
+        // `wc-compose` of a whole run in a context that is not cut: 1, or
+        // 0 with `buf` empty.
+        int key = WcContextKey(wc, b, f, script, lang, rtl, cut, want);
+        if (key < 0) {
+            return 0;
+        }
+        return WcCompose(b, f, cps, script, lang, want, buf, norm, work, plan, rtl, pd, wc, key);
+    }
     public static int WcEmit(Port.Cells src, int at, int nrows, Port.Cells buf, int @base, int carry) {
         // `nrows` rows of `src` from cell `at` onto `buf`, as the whole
         // run's: each cluster moved by `base` (the unit's first character
@@ -277,7 +467,9 @@ internal static class Wordcache {
         int u0 = 0;
         int carry = 0;
         if (ctx < 0) {
-            Shape.ShShapeLogicalX(b, cps, script, lang, want, buf, norm, work, plan, rtl, pd, f);
+            if (WcComposeRun(b, f, cps, script, lang, want, buf, norm, work, plan, rtl, pd, wc, cut) == 0) {
+                Shape.ShShapeLogicalX(b, cps, script, lang, want, buf, norm, work, plan, rtl, pd, f);
+            }
             return 0;
         }
         Port.CellsDrop(buf, 0);
@@ -312,7 +504,10 @@ internal static class Wordcache {
                 if (followed == 1) {
                     Port.CellsPush(unit, cut);
                 }
-                Shape.ShShapeLogicalX(b, unit, script, lang, want, ubuf, norm, work, plan, rtl, pd, f);
+                // D1628: a unit of solo characters from its pairs.
+                if (WcCompose(b, f, unit, script, lang, want, ubuf, norm, work, plan, rtl, pd, wc, ctx) == 0) {
+                    Shape.ShShapeLogicalX(b, unit, script, lang, want, ubuf, norm, work, plan, rtl, pd, f);
+                }
                 rows = Shape.ShBufferLen(ubuf);
                 if (followed == 1) {
                     // THE DROPPED SPACE is the last row and alone in
@@ -432,7 +627,9 @@ internal static class Wordcache {
         int u0 = 0;
         int carry = 0;
         if (ctx < 0) {
-            Shape.ShShapeLogicalX(b, cps, script, lang, want, part, norm, work, plan, rtl, pd, f);
+            if (WcComposeRun(b, f, cps, script, lang, want, part, norm, work, plan, rtl, pd, wc, cut) == 0) {
+                Shape.ShShapeLogicalX(b, cps, script, lang, want, part, norm, work, plan, rtl, pd, f);
+            }
             int uncachedRows = Shape.ShBufferLen(part);
             WcPrecision(part, 0, uncachedRows, start, sizes, den, precision);
             Shape.ShAppend(buf, part, start, sizes, den, face);
@@ -471,7 +668,10 @@ internal static class Wordcache {
                 if (followed == 1) {
                     Port.CellsPush(unit, cut);
                 }
-                Shape.ShShapeLogicalX(b, unit, script, lang, want, ubuf, norm, work, plan, rtl, pd, f);
+                // D1628: a unit of solo characters from its pairs.
+                if (WcCompose(b, f, unit, script, lang, want, ubuf, norm, work, plan, rtl, pd, wc, ctx) == 0) {
+                    Shape.ShShapeLogicalX(b, unit, script, lang, want, ubuf, norm, work, plan, rtl, pd, f);
+                }
                 rows = Shape.ShBufferLen(ubuf);
                 if (followed == 1) {
                     // THE DROPPED SPACE, as `wc-shape-run` checks it.

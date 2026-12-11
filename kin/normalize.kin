@@ -120,6 +120,25 @@
                         (set lo (+ hi 1))))))))))
     (return found)))
 
+(defn ^:pub ^I32 nz-composes-second [^I32 cp]
+  (comment "1 when `cp` is the SECOND of any pair `nz-composite` composes: a")
+  (comment "Hangul vowel or trailing consonant, or the second code point of a")
+  (comment "row of the table (D1628). A character that is none can never be")
+  (comment "folded into the one before it, whatever that one is.")
+  (if (>= cp (nz-v-base))
+    (if (< cp (+ (nz-v-base) (nz-v-count)))
+      (return 1)))
+  (if (> cp (nz-t-base))
+    (if (< cp (+ (nz-t-base) (nz-t-count)))
+      (return 1)))
+  (let [^I32 n (nz-comp-count 0)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (nz-comp-at 0 i 1) cp)
+            (return 1))
+          (set i (+ i 1)))))
+  (return 0))
+
 ;; ------------------------------------------------------------- decomposition
 
 (defn ^I32 nz-expand-one [^I32 cp ^:mut ^Cells out ^I32 compat]

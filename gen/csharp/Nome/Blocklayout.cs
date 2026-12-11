@@ -1928,6 +1928,56 @@ internal static class Blocklayout {
         }
         return Port.CellsAt(tokens, box);
     }
+    public static int BlPendClearTag() {
+        return -1629001;
+    }
+    public static int BlPendUnknownTag() {
+        return -1629002;
+    }
+    public static int BlPendAt(int nb) {
+        // The summary cell's index in an arena of `nb` boxes.
+        return (nb * 2) + 3;
+    }
+    public static int BlPendTagged(Port.Cells tokens, int nb) {
+        // 1 when the arena holds a summary cell (either tag).
+        int at = BlPendAt(nb);
+        if (at >= Port.CellsLen(tokens)) {
+            return 0;
+        }
+        if (Port.CellsAt(tokens, at) == BlPendClearTag()) {
+            return 1;
+        }
+        if (Port.CellsAt(tokens, at) == BlPendUnknownTag()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int BlPendClear(Port.Cells tokens, Port.Cells boxes) {
+        // 1 when every box not `fr-complete` is on the resume path: the
+        // summary says so and no overlay pushed past it (`bl-tok-set`'s
+        // pairs of cell and old value) is over a box's cell -- one over a
+        // page cell, the frame flags a walk at a page's top sets, is not.
+        int nb = Boxtree.BxCount(boxes);
+        int at = BlPendAt(nb);
+        int n = Port.CellsLen(tokens);
+        if (n <= at) {
+            return 0;
+        }
+        if (Port.CellsAt(tokens, at) != BlPendClearTag()) {
+            return 0;
+        }
+        if (((n - (at + 1)) % 2) != 0) {
+            return 0;
+        }
+        int i = at + 1;
+        while (i < n) {
+            if (Port.CellsAt(tokens, i) < nb) {
+                return 0;
+            }
+            i += 2;
+        }
+        return 1;
+    }
     public static int BlResume(Port.Cells tokens, int box) {
         // Which child to start at: the box's token, or the first child for a
         // fragment that is the box's first. `fr-complete` -- -1 -- is what a
@@ -14837,7 +14887,7 @@ internal static class Blocklayout {
         }
         Strut.StAppend(struts, ostart, ownStart);
         Strut.StAppend(struts, oend, ownEnd);
-        if (k > 0) {
+        if ((k > 0) && (BlPendClear(tokens, boxes) == 0)) {
             if (BlLineCount(lines, box) == 0) {
                 if (pageroom != Lu.LuNone()) {
                     int pavail = BlWalkAvail(model, tokens, boxes, box, isize);
