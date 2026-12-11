@@ -1,0 +1,363 @@
+# Scale hunt: one feature at a time, doubled until it bends (D1650, 2026-12)
+
+Owner request (2026-12-10): "once we pass our current scaling checks, we can
+come up with a few other interesting cases to exercise it at scale, and find
+non-linear growth points." This is B21 ST17. Measurement only: no kin
+change. Tooling: `bench/stress/scale.py` (the doubling harness) and
+`bench/stress/scalegen.py` (19 generators). `bench/stress/profile.py` gained
+`--setting` and `--limit` so a profile can carry a job setting (PDF/UA,
+PDF/A) or a raised limit.
+
+## 0. Result
+
+Of 19 features, **11 grow faster than linear** in at least one of CPU,
+memory or output size. Seven are quadratic, with exponents 1.9-2.0 per
+doubling at the largest step, so their cost per unit grows without bound:
+
+| rank | finding | exponent (last step, Rust instr.) | cost at the largest size (Rust, 1 thread) | where (kin) |
+| --- | --- | --- | --- | --- |
+| 1 | a long multicol: every column lays its content out again from the multicol's first child | 1.99 | 265 s for 661 pages (16,000 paragraphs); Go 595 s | `bl-mc-run` -> `bl-cn-column` -> `bl-layout-body` (kin/blocklayout.kin) |
+| 2 | pages that change width page to page (named pages of different sizes) re-lay the whole model each page | 1.99 | 117 s for 4,000 pages; Go 193 s | `fg-layout-model` -> `fg-rewidth` (`fg-restore` + `fg-content` from the root, kin/flowpage.kin) |
+| 3 | floats with `shape-outside`: the band table is copied whole for every paragraph beside a float | 2.01 | 173 s for 238 pages (4,000 floats) | `pj-bands-put` via `pj-bands-replace` in `pj-page-local` (kin/projloop.kin:922) |
+| 4 | one long paragraph: every line scans the paragraph's whole glyph buffer | 1.99 | 141 s for 200,000 words (182 pages) | `sh-slice-first`/`sh-slice-last` (kin/shape.kin:6789) through `pa-walk-first`/`pa-walk-last` (kin/para.kin) |
+| 5 | many absolutely positioned boxes: each finds its parent fragment by scanning every fragment | 1.94 | 67 s for 32,000 boxes (299 pages); Go 121 s | `rd-parent-frag` (kin/round.kin:6988) from `rd-carry`/`rd-cb-origin` |
+| 6 | images: every page's `/Resources` names every image of the document | PDF size 2.0 | 330 MB PDF for 64,000 uses of one 24x24 PNG (320 pages; 4.7 MB at 8,000) | `pd-pages-of` / `pd-resources-reg` (kin/pdfdl.kin) |
+| 7 | many distinct images: each URL is checked against every pending one; one image used many times: each image element against every other | 1.84 / 1.43 | 5.9 s for 16,000 images (80 pages) | `rs-apply`'s pending scan with `rs-same` (kin/resolveloop.kin:512); `gn-picture-list`'s `seen` scan (kin/generated.kin:3155) |
+| 8 | a big auto-placed grid: the occupancy array is (sum of every span) x rows, quadratic memory, and each page walks every item | 1.75 (memory 1.75) | 20 s and 1.67 GB for 48,000 items (573 pages); Go 2.2 GB at 24,000 | `gp-stride`/`gp-grow` (kin/gridplace.kin:59, :124); `bl-grid-run` per page (kin/blocklayout.kin) |
+| 9 | footnotes: a pseudo-element's value is found by scanning the whole pseudo-style arena | 1.33, rising | 6.3 s for 16,000 footnotes (1,271 pages) | `su-pseudo-resolve`'s `sv-find` with an empty index (kin/substitute.kin:760) from `gn-footnote-pseudo` |
+| 10 | many small tables (the PDF/A book): paint inputs per table scan every table's placements | 1.25 | 8.6 s for 1,247 pages (3,200 tables) | `tp-paint-inputs` (kin/tablepaint.kin) from `ep-table-paint-inputs`; `pm-id` (kin/pdfprofile.kin) |
+| 11 | inline SVG: cascade matching and the SVG subtree scan grow per SVG | 1.31 | 15 s for 2,000 SVG pairs | `cw-sheet-match` (kin/cascadeloop.kin) and `sl-scan` (kin/svginline.kin), mechanism not pinned |
+| 12 | deep nesting: each page lays out its resumed box's ancestors again | 1.59 in depth | 0.9 s at depth 120 (bounded by `tree-depth`) | `bl-layout-body` over the ancestor chain (kin/blocklayout.kin) |
+
+Linear, as they should be: contents lists of `target-counter` entries,
+headings with PDF/UA tagging (bookmarks, outline, structure tree), a
+`string-set` and `running()` change on every row, forced page breaks
+alone, a 500-column table, large stylesheets (10,000 rules; sub-linear on a
+fixed document), mixed fonts and scripts, and links and cross-references.
+`links` measured 1.19 at its first step and 1.07, 0.99 after it, so it is not
+counted.
+
+The seven quadratic cases cost more than the rest of the hunt together:
+3,056 CPU-seconds were spent on 153 renders, and 1,879 of them on
+`multicol`, `breaks` and `floats` at 4N and 8N.
+
+## 1. Method
+
+- **Generators** (`bench/stress/scalegen.py --kind K --n N`): one HTML
+  document per kind, deterministic (one PRNG seeded by kind and seed, no
+  clock). Images (24x24 PNG through zlib; 32x32 baseline JPEG from a DC-only
+  encoder, decoded by `sips` to check it) and fonts (seven faces from
+  `test/fonts`) are inlined as `data:` URLs, so every host renders the file
+  with no resolver. Each kind takes one feature to scale and holds the rest
+  of the page shape fixed; `--list` prints the kinds, units, default N and
+  job settings (`headings` runs with `pdf-ua=yes`, `pdfa` with
+  `conformance=PDF/A-2a`, `deep` with `tree-depth=256`).
+- **Harness** (`bench/stress/scale.py`): `build` reuses `profile.py build`
+  (the packaged Rust CLI with line tables and a dSYM, the Go module tree)
+  and adds a 40-line Go CLI over `Engine.Render`. `run` renders each kind at
+  N, 2N, 4N, 8N on both hosts, 1 thread, one process a render, under
+  `/usr/bin/time -l`: CPU (user+sys), wall, max RSS, peak footprint,
+  instructions retired, pages (`qpdf --show-npages`) and PDF size, one JSON
+  line a render (resumable). Limits: `nodes=100000000` and
+  `stage-ms=2000000000` as in D1613; a render the default `work` limit
+  refuses is rendered again with `work` raised and noted (none was). A step
+  is skipped when the footprint it projects passes `--cap-mb` (4,500 here:
+  only Go `grid` at 48,000 items, projected 6.4 GB). `report` gives each
+  step's exponent, log2(value at 2N / value at N), for instructions, CPU,
+  footprint and PDF size, also net of an empty document's cost, and flags a
+  step over 1.15 in instructions, footprint or PDF size. `profile --kind K`
+  profiles N and 8N with `profile.py run` (Instruments, 1 kHz, Rust; pprof
+  and the heap at its peak, Go) and `growth` ranks the kin functions by the
+  time the large run spends beyond N's per-unit rate (`b - a x 8`), with
+  their ms per 1,000 units at N and at 8N, inclusive and self.
+- **Machine**: Apple M1 Pro (10 cores), 32 GB, macOS 14.6.1, rustc 1.92.0,
+  Go 1.21.3, main 3fb98727. Load average 8.3-32.6 during the runs (other
+  workers), swap 16 of 17 GB used. Two renders at a time (`--jobs 2`).
+  Instructions decide the flags; CPU follows them within ~10% where the
+  growth is real and wanders up to 0.3 in exponent at sub-second sizes.
+- **Not a gate.** The numbers compare a feature with itself at 2x; nothing
+  is compared against history.
+
+## 2. Every case
+
+`*` marks an exponent over 1.15. Baselines: an empty document costs 0.067 G
+instructions and 6.6 MB in Rust, 0.138 G and 15.3 MB in Go.
+
+| case | host | N (unit) | pages at N..8N | CPU s at N..8N | instr. exponents | CPU exponents | footprint MB at N..8N | footprint exponents | PDF exponents | flag |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| paragraph | go | 25,000 words | 23/46/91/182 | 1.8/7.7/33.7/139.8 | 1.96* 1.97* 1.99* | 2.12 2.13 2.05 | 78/162/222/377 | 1.06 0.45 0.76 | 0.98 0.98 0.99 | CPU |
+| paragraph | rust | 25,000 words | 23/46/91/182 | 1.8/7.8/34.0/141.5 | 1.96* 1.98* 1.99* | 2.16 2.12 2.06 | 20/42/79/145 | 1.05 0.93 0.87 | 0.98 0.98 0.99 | CPU |
+| footnotes | go | 2,000 footnotes | 159/318/636/1271 | 0.9/2.0/4.6/12.3 | 1.15* 1.28* 1.44* | 1.15 1.22 1.42 | 179/334/620/1201 | 0.90 0.89 0.95 | 0.99 1.00 1.00 | CPU |
+| footnotes | rust | 2,000 footnotes | 159/318/636/1271 | 0.5/1.1/2.5/6.3 | 1.10 1.19* 1.33* | 1.10 1.16 1.31 | 71/137/256/464 | 0.95 0.90 0.86 | 0.99 1.00 1.00 | CPU |
+| toc | go | 1,000 entries | 104/206/414/825 | 0.6/1.2/2.5/5.8 | 1.00 1.03 1.07 | 1.00 1.03 1.20 | 167/256/447/1001 | 0.62 0.80 1.16* | 0.98 1.01 1.00 | memory |
+| toc | rust | 1,000 entries | 104/206/414/825 | 0.3/0.7/1.5/3.2 | 1.02 1.05 1.10 | 1.10 1.08 1.06 | 58/96/188/284 | 0.72 0.96 0.60 | 0.98 1.01 1.00 | - |
+| headings | go | 1,000 headings | 72/143/286/571 | 0.2/0.5/1.1/2.2 | 0.95 1.00 1.03 | 0.97 1.21 1.02 | 98/134/223/416 | 0.46 0.73 0.90 | 0.98 0.97 0.99 | - |
+| headings | rust | 1,000 headings | 72/143/286/571 | 0.1/0.3/0.6/1.2 | 0.97 1.01 1.06 | 0.95 1.05 1.08 | 34/51/84/170 | 0.61 0.72 1.01 | 0.98 0.97 0.99 | - |
+| running | go | 8,000 rows | 167/334/667/1334 | 2.3/4.2/8.0/16.7 | 1.02 1.00 1.03 | 0.85 0.93 1.07 | 356/702/1344/2650 | 0.98 0.94 0.98 | 1.17* 0.86 1.00 | PDF size |
+| running | rust | 8,000 rows | 167/334/667/1334 | 1.3/2.5/4.7/9.7 | 1.02 1.01 1.04 | 0.98 0.92 1.03 | 149/212/558/929 | 0.51 1.40* 0.74 | 1.17* 0.86 1.00 | memory, PDF size |
+| breaks | go | 500 sections | 500/1000/2000/4000 | 3.3/13.3/49.4/192.6 | 1.93* 1.97* 1.98* | 2.02 1.89 1.96 | 69/94/142/248 | 0.44 0.60 0.80 | 0.96 1.00 0.99 | CPU |
+| breaks | rust | 500 sections | 500/1000/2000/4000 | 1.6/6.8/29.4/116.7 | 1.93* 1.97* 1.99* | 2.05 2.10 1.99 | 24/30/50/85 | 0.34 0.71 0.78 | 0.96 1.00 0.99 | CPU |
+| multicol | go | 2,000 paragraphs | 83/165/331/661 | 9.7/37.3/147.9/594.7 | 1.95* 1.98* 1.99* | 1.95 1.99 2.01 | 136/195/311/502 | 0.51 0.67 0.69 | 0.96 0.99 0.99 | CPU |
+| multicol | rust | 2,000 paragraphs | 83/165/331/661 | 4.5/17.1/66.8/264.8 | 1.95* 1.97* 1.99* | 1.93 1.97 1.99 | 52/73/110/170 | 0.49 0.59 0.62 | 0.96 0.99 0.99 | CPU |
+| floats | go | 500 floats | 30/60/119/238 | 4.1/12.3/43.1/155.4 | 1.59* 1.78* 1.99* | 1.58 1.81 1.85 | 152/444/432/798 | 1.55* -0.04 0.88 | 0.94 0.97 0.98 | CPU, memory |
+| floats | rust | 500 floats | 30/60/119/238 | 2.9/9.7/45.7/172.7 | 1.63* 1.94* 2.01* | 1.73 2.24 1.92 | 40/73/186/265 | 0.88 1.35* 0.51 | 0.94 0.97 0.98 | CPU, memory |
+| grid | go | 6,000 items | 70/141/286 | 0.9/2.8/9.6 | 1.50* 1.65* | 1.58 1.80 | 204/736/2172 | 1.85* 1.56* | 1.00 1.00 | CPU, memory (48,000: skipped, projected 6,412 MB > cap 4,500 MB) |
+| grid | rust | 6,000 items | 70/141/286/573 | 0.5/1.4/4.5/20.4 | 1.44* 1.61* 1.75* | 1.43 1.67 2.17 | 85/178/498/1672 | 1.06 1.48* 1.75* | 1.00 1.00 1.00 | CPU, memory |
+| widetable | go | 64 columns | 2/2/2/2 | 1.1/2.5/4.9/8.9 | 0.98 1.01 1.03 | 1.17 0.97 0.86 | 217/393/769/1250 | 0.85 0.97 0.70 | 1.05 1.14 1.04 | - |
+| widetable | rust | 64 columns | 2/2/2/2 | 0.5/1.0/2.5/6.2 | 1.00 1.02 1.04 | 1.10 1.30 1.33 | 94/170/369/829 | 0.85 1.12 1.17* | 1.05 1.14 1.04 | memory |
+| deep | go | 15 levels | 17/32/63/123 | 0.1/0.2/0.5/1.8 | 0.91 1.18* 1.64* | 0.94 1.12 1.86 | 53/81/122/184 | 0.63 0.58 0.59 | 0.79 0.92 1.06 | CPU |
+| deep | rust | 15 levels | 17/32/63/123 | 0.1/0.1/0.3/0.9 | 0.91 1.16* 1.59* | 0.78 1.22 1.72 | 20/28/37/68 | 0.51 0.42 0.87 | 0.79 0.92 1.06 | CPU |
+| selectors | go | 1,250 rules | 39/39/39/39 | 0.5/0.8/1.2/1.9 | 0.52 0.63 0.74 | 0.47 0.64 0.69 | 124/146/153/162 | 0.24 0.07 0.07 | 0.13 0.12 0.11 | - |
+| selectors | rust | 1,250 rules | 39/39/39/39 | 0.3/0.5/0.7/1.2 | 0.53 0.64 0.75 | 0.52 0.63 0.72 | 48/41/57/66 | -0.21 0.46 0.22 | 0.13 0.12 0.11 | - |
+| img-reused | go | 8,000 images | 40/80/160/320 | 0.6/1.2/3.2/9.7 | 1.31* 1.49* 1.66* | 1.04 1.41 1.62 | 112/191/532/1630 | 0.77 1.48* 1.61* | 2.02* 2.11* 2.01* | CPU, memory, PDF size |
+| img-reused | rust | 8,000 images | 40/80/160/320 | 0.3/0.6/1.6/4.9 | 1.14 1.27* 1.43* | 1.22 1.33 1.63 | 40/67/105/216 | 0.74 0.66 1.04 | 2.02* 2.11* 2.01* | CPU, PDF size |
+| img-distinct | go | 2,000 images | 10/20/40/80 | 0.3/0.6/1.9/6.6 | 1.50* 1.70* 1.83* | 1.22 1.62 1.78 | 70/96/150/258 | 0.47 0.64 0.78 | 1.38* 1.57* 1.77* | CPU, PDF size |
+| img-distinct | rust | 2,000 images | 10/20/40/80 | 0.2/0.4/1.6/5.9 | 1.52* 1.71* 1.84* | 1.46 1.84 1.91 | 20/30/48/90 | 0.62 0.66 0.90 | 1.38* 1.57* 1.77* | CPU, PDF size |
+| svg | go | 250 svg pairs | 2/5/9/17 | 2.2/4.7/10.2/25.7 | 1.09 1.19* 1.32* | 1.09 1.13 1.34 | 504/963/1871/3693 | 0.93 0.96 0.98 | 0.99 1.02 1.12 | CPU |
+| svg | rust | 250 svg pairs | 2/5/9/17 | 1.3/2.8/6.2/14.9 | 1.10 1.18* 1.31* | 1.07 1.15 1.27 | 248/440/866/1661 | 0.83 0.98 0.94 | 0.99 1.02 1.12 | CPU |
+| fonts | go | 300 paragraphs | 23/47/93/185 | 3.0/5.6/12.1/22.9 | 0.96 0.99 0.98 | 0.92 1.11 0.92 | 147/226/290/355 | 0.62 0.36 0.29 | 0.64 0.79 0.88 | - |
+| fonts | rust | 300 paragraphs | 23/47/93/185 | 2.2/4.0/8.0/15.7 | 0.96 0.99 0.99 | 0.82 1.02 0.97 | 52/69/83/127 | 0.41 0.27 0.62 | 0.64 0.79 0.88 | - |
+| links | go | 2,000 paragraphs | 111/223/445/895 | 1.4/3.4/7.3/14.2 | 1.19* 1.07 0.99 | 1.21 1.12 0.96 | 235/412/769/1491 | 0.81 0.90 0.96 | 1.00 1.00 1.01 | CPU |
+| links | rust | 2,000 paragraphs | 111/223/445/895 | 0.9/2.0/4.3/9.6 | 1.19* 1.07 0.99 | 1.21 1.09 1.17 | 95/171/300/660 | 0.85 0.82 1.14 | 1.00 1.00 1.01 | CPU |
+| positioned | go | 4,000 abs boxes | 38/75/150/299 | 2.3/7.9/31.5/121.2 | 1.84* 1.91* 1.95* | 1.79 1.99 1.95 | 238/403/617/1119 | 0.76 0.61 0.86 | 0.97 1.00 1.00 | CPU |
+| positioned | rust | 4,000 abs boxes | 38/75/150/299 | 1.1/3.9/14.6/66.9 | 1.78* 1.88* 1.94* | 1.76 1.90 2.20 | 84/165/319/525 | 0.97 0.95 0.72 | 0.97 1.00 1.00 | CPU |
+| pdfa | go | 400 sections | 156/312/624/1247 | 0.9/2.0/4.4/10.6 | 1.09 1.10 1.18* | 1.10 1.17 1.26 | 234/432/908/2452 | 0.89 1.07 1.43* | 1.41* 1.61* 1.84* | CPU, memory, PDF size |
+| pdfa | rust | 400 sections | 156/312/624/1247 | 0.6/1.4/3.3/8.6 | 1.11 1.14 1.25* | 1.27 1.29 1.38 | 77/144/297/857 | 0.90 1.05 1.53* | 1.41* 1.61* 1.84* | CPU, memory, PDF size |
+
+**Noise, not findings.** A single flagged footprint step with linear steps on
+both sides and no match in the other host is macOS footprint under memory
+pressure, not growth: `toc` (Go, last step), `running` (Rust, middle step),
+`floats` (one step each host; its CPU growth is real, see ST23), `widetable`
+(Rust, 1.17 at the last step). `running`'s PDF step 1.17 is followed by 0.86
+(1.15, 2.58, 4.68, 9.35 MB). `deep`'s and `fonts`' PDF exponents under 1 are
+fixed costs (the fonts) being amortised. The `selectors` document is fixed
+(60 sections) and only the rule count doubles, so its exponents under 1 say
+that 8x the rules cost 3.8x the instructions.
+
+## 3. The flagged cases, profiled
+
+Rust, Instruments at 1 kHz, N against 8N (`scale.py profile --kind K --n N`).
+"Excess" is the large run's time beyond linear: 8 times the small run's.
+The per-unit columns are inclusive ms per 1,000 units.
+
+### 3.1 multicol (1,000 -> 8,000 paragraphs; 1.2 s -> 66.7 s, excess 57 s = 85%)
+
+| function | excess ms | at N | at 8N |
+| --- | ---: | ---: | ---: |
+| `bl-multicol` -> `bl-mc-run` | 56,675 | 1,101 | 8,185 |
+| `bl-cn-column` | 55,861 | 1,086 | 8,069 |
+| `bm-at` | 12,145 | 251 | 1,769 |
+| `mm-head-at` (self) | 8,020 | 168 | 1,171 |
+| `lu-clamp` (self) | 6,604 | 122 | 948 |
+| `bl-layout-body` (self) | 5,055 | 87 | 719 |
+
+`bl-cn-column`'s time is 94.5% `bl-layout-body`, and the self time is spread
+over cheap per-child work (`bm-at`, `lu-clamp`, `af-at`): each column walks
+or re-measures the multicol's children from the first one, not from the
+column's resume point. That is ST19's pattern (`bl-layout-body`'s `pend`
+loop and `rd-deepest` walking children before the resume point) inside
+`bl-mc-run`, where D1629's fix does not reach. The work is columns x
+children: 3 x 661 columns x 16,000 paragraphs at 8N.
+
+### 3.2 page breaks with named pages of different widths (250 -> 2,000 sections)
+
+0.44 s -> 26.8 s, excess 23.3 s (87%): `fg-layout-model` 9,758 ms per 1,000
+pages at 8N against 996 at N, of it `fg-rewidth` 9,754, `fg-adjust` 8,768,
+`fg-content` -> `bl-content-inline` 7,432, `fg-restore` 3,431 (22.6x per
+unit). Self: `mm-head-at`, `fg-restore` (27x), `fg-rcell` (17x), `fg-copy`.
+
+Forced breaks are not the cause. Variants of the 500/1,000-section inputs
+(Rust, instructions):
+
+| variant | 500 | 1,000 | exponent |
+| --- | ---: | ---: | ---: |
+| three named pages, three geometries (the kind) | 28.8 G | 110.0 G | 1.93 |
+| no named pages (same breaks) | 1.81 G | 3.61 G | 1.00 |
+| one named page, every section | 2.35 G | 4.79 G | 1.03 |
+| three names, one geometry | 2.28 G | 4.64 G | 1.03 |
+
+So the cost is a page whose inline size differs from the one before: in
+`fg-layout-model` a width other than the nominal one goes to `fg-rewidth`,
+which restores the whole raw model (`fg-restore`) and lays out the whole
+content from the root (`fg-content ... root width`) for that page. The
+document's boxes x the pages that change width.
+
+### 3.3 floats with shape-outside (250 -> 2,000 floats; 0.9 s -> 41.3 s, excess 34 s = 83%)
+
+`pj-page-local` 19,667 per 1,000 floats at 8N against 2,836; inside it
+`pj-bands-put` 15,183 against 640 (23.7x a unit), all self time. Each
+paragraph whose float bands changed (`pj-bands-replace`) builds a new copy
+of the whole band table (`out`, every other paragraph's rows appended) and
+copies it back, so replacing k paragraphs' rows costs k x the table:
+paragraphs beside floats x all band rows. The shape math itself
+(`ex-rec-take`, `ex-ellipse-half`, `lu-root`) grows 1.3x a unit, i.e.
+linearly with a little more per float. Memory: Go's footprint stepped
+1.55 then -0.04, not a trend.
+
+### 3.4 one paragraph (12,500 -> 100,000 words; 0.45 s -> 35.3 s, excess 31.7 s = 90%)
+
+| function | excess ms | at N | at 8N |
+| --- | ---: | ---: | ---: |
+| `tp-para-lines` | 31,564 | 31 | 347 |
+| `pa-layout-points` | 31,531 | 31 | 346 |
+| `pa-place-atomics-v` | 16,536 | 15 | 181 |
+| `pa-walk-first` -> `sh-slice-first` | 16,156 | 20 | 182 |
+| `pa-walk-last` -> `sh-slice-last` | 15,375 | 11 | 164 |
+| `pa-line-stretch` / `pa-line-offset` | ~15,800 each | 14-16 | 173 |
+
+Self time is 98% `sh-slice-first`, `sh-slice-last` and `sh-cluster-at`.
+`sh-slice-first`/`-last` (kin/shape.kin:6789) scan the whole buffer for the
+glyphs of clusters `from`..`to`, with no early exit, and `pa-walk-first`/
+`pa-walk-last` call them for a logical-order walk, once a line for each of
+`pa-place-atomics-v`, `pa-line-stretch`, `pa-line-offset` and the runs:
+lines x glyphs. D1103's `pa-line-slices` already finds every line's slice
+in one walk for the visual path (`pa-visual-glyphs`); the logical walks do
+not use it. Line breaking itself is linear. The paragraph is 200,000 words,
+which is unusual, but a 300-page legal or data document set as one `<pre>`
+or one `<p>` would see it at 0.35 ms a line already at 50,000 words.
+
+### 3.5 absolutely positioned boxes (2,000 -> 16,000; 0.44 s -> 15.5 s, excess 12 s = 77%)
+
+`rd-absolute-paged` -> `rd-absolute-range` 532 per 1,000 boxes at 8N
+against 70; `rd-parent-frag` 665 against 83, its self time and `fr-at`/
+`fr-child` 8-10x a unit. `rd-parent-frag` (kin/round.kin:6988) finds the
+fragment whose child `f` is by scanning every fragment's children; it is
+called for each absolute box from `rd-carry` and `rd-cb-origin`: boxes x
+fragments. A parent link written when a fragment is pushed answers it in
+O(1).
+
+### 3.6 images in the PDF: every page names every image
+
+`img-reused` writes one image XObject (the same PNG used 64,000 times) and
+the PDF grows 4.7 -> 19 -> 82 -> 330 MB for 40 -> 320 pages. In the QDF of
+the 16,000-image file every page's `/Resources /XObject` names all 16,000
+uses (`/Im0` ... `/Im15999`, all `86 0 R`); the `pdfa` book at 800 sections
+has 312 pages x 800 image names = 249,600 entries, and `img-distinct` at
+4,000 images 20 x 4,000 = 80,000 names. So the page resource dictionary
+lists the document's images, not the page's: PDF size, emission CPU
+(`pd-pages-of` -> `pw-flush-over`, `pd-resources-reg`: 17 ms per 1,000
+images at 8N against 2) and Go memory (`streamSink.put` 226 MB of the
+peak heap at 64,000) all follow. A second, smaller point: a reused image
+gets one name per use, not one per XObject.
+
+### 3.7 images in resolve and emission (CPU)
+
+`img-distinct` (2,000 -> 16,000; excess 4.2 s = 76%): `rs-apply` 281 per
+1,000 images at 8N against 37, 92% of it `rs-same`'s self time.
+`rs-apply`'s image lookup (kin/resolveloop.kin:512) compares the URL with
+every pending one, byte by byte, to drop a duplicate; data URLs share a
+long common prefix (`data:image/png;base64,iVBORw0KGgo...`), so each
+comparison runs deep. URLs x pending URLs. A hash of the URL (or the
+pending set keyed like the image cache) makes it linear.
+
+`img-reused` (8,000 -> 64,000; excess 2.4 s = 50%): `gn-picture-list`
+(kin/generated.kin:3155) 19.7 per 1,000 against 2.5, all self: for every
+element with an image it scans `out`, the list of every image box so far,
+for `seen`. It runs twice (`mg-pass`, `ef-picture-keys`). Elements x
+images. Plus 3.6's resource names.
+
+### 3.8 grid (6,000 -> 48,000 items; 0.5 s -> 18.3 s, excess 14.3 s = 78%; memory 1.75)
+
+CPU: `rd-grid-widths` 178 per 1,000 items at 8N against 17 (`gp-place`,
+`gp-fits`, `gp-occupied`: auto-placement with `grid-auto-flow: row dense`
+searches from the grid's start for each item), and `bl-grid-run` 138
+against 9 (`bl-grid-reach`, `bl-grid-cell`: every page's fragment walks
+every item of the grid). Memory (Go, 3,000 -> 24,000 items, peak heap
+49 -> 823 MB): `gp-grow` is 78% of the peak at 24,000. `gp-stride`
+(kin/gridplace.kin:124) makes the occupancy array as wide as the explicit
+columns plus every item's span end to end (~27,600 at 24,000 items, for a
+6-column grid), and `gp-grow` fills `stride x rows` cells: items x items/6.
+Bounding the stride by what placement can reach (the explicit columns plus
+the widest span, for auto-placed items) makes it items x columns. Dense
+packing is quadratic by its definition only if every search starts at the
+top; a first-free-cell cursor per row keeps it near linear.
+
+### 3.9 footnotes (2,000 -> 16,000; 0.55 s -> 6.6 s, excess 2.2 s = 34%, exponent rising 1.10, 1.19, 1.33)
+
+`gn-generate` -> `gn-footnote-pseudo` 112 per 1,000 footnotes at 8N
+against 16.5; inside, `su-pseudo-value` -> `su-pseudo-resolve` -> `sv-find`
+64 against 7.5, self `sv-packed`, `sv-at`, `sv-find`, `sv-step` 9-18x a
+unit. `su-pseudo-resolve` (kin/substitute.kin:760) calls `sv-find pstyle
+(new-cells) el row 0 1`: with an empty index `sv-first`/`sv-step` walk every
+row of the pseudo-element arena, which holds every footnote's
+`::footnote-call`/`::footnote-marker` rows. Footnotes x pseudo rows. The
+arena's index (as the element arena has) makes it a bucket walk. Also
+`fl-run`/`fl-layout` (footflow) grow 3.4x a unit: a second, smaller term.
+
+### 3.10 many small tables (the PDF/A book; 400 -> 3,200 sections, excess 3.5 s = 42%)
+
+`ep-table-paint-inputs` -> `tp-paint-inputs` 777 per 1,000 sections at 8N
+against 108, self 693 against 7.5 (92x a unit): the per-page paint inputs
+scan every table's records, though each page shows one or two tables
+(ST16 made one table's inputs per page; with thousands of tables the scan
+over tables is the term). `pm-id` (kin/pdfprofile.kin) grows 3.7x a unit.
+Memory: Go's peak heap at 3,200 is 58% `pw-put` (the held PDF, which the
+PDF/A claim keeps whole, D1623) and the PDF is quadratic by 3.6 -- the
+memory exponent 1.43-1.53 is the PDF's.
+
+### 3.11 inline SVG (250 -> 2,000 pairs; excess 3.2 s = 22%)
+
+`cw-sheet` -> `cw-sheet-match` 1,601 per 1,000 pairs at 8N against 328,
+spread over selector matching (`sel-member-spec-in`, `match-from`,
+`simple-matches`); `sl-scan` (kin/svginline.kin) 401 against 32 (12.5x a
+unit) under `rs-inline-asset` -> `sl-styled`. Mechanism not pinned: a
+candidate is a scan that leaves the SVG's subtree, and a selector whose
+match cost grows with the number of SVG elements. Footprint is linear but
+large: ~0.8 MB per SVG pair (1.66 GB at 2,000 pairs Rust, 3.7 GB Go).
+
+### 3.12 deep nesting (depth 15 -> 120; 0.08 s -> 0.84 s)
+
+`bl-layout-body`/`bl-kid` per page 2,717 per 1,000 levels at 8N against
+267: every page resumes inside a nest and lays out the resumed box's
+ancestors again, so pages x depth. The work limit's per-page allowance
+already assumes this (the tree-depth ceiling); at the 256 ceiling it is at
+most ~2x the depth-120 cost. Low.
+
+## 4. Ranked findings and the plan
+
+Ranked by the CPU (or bytes) they cost at the sizes measured and how
+plausible the document is. Each is a new B21 item (ST21-ST31).
+
+1. **ST21 multicol columns re-walk the multicol's children** -- quadratic,
+   265 s Rust / 595 s Go at 661 pages; any long multicol book. Size M.
+2. **ST22 a page width change re-lays the whole model** -- quadratic in
+   pages when named pages alternate geometry (landscape tables in a
+   portrait book, A5 inserts). 117 s at 4,000 pages. Size M.
+3. **ST23 `pj-bands-put` copies the band table per replaced paragraph** --
+   quadratic, 173 s at 238 pages of floats. Size S.
+4. **ST24 per-line full-buffer slice scans in a paragraph** -- quadratic in
+   paragraph length, 141 s at 200,000 words. Size S (use the line slices
+   `pa-line-slices` already computes, or an early exit plus a cursor).
+5. **ST25 `rd-parent-frag` scans every fragment** -- quadratic in
+   absolutely positioned boxes, 67 s at 32,000. Size S.
+6. **ST26 page resources list every image of the document** -- PDF size
+   quadratic: 330 MB for 320 pages of one reused icon; any catalogue or
+   report with a logo or icons on every page. Size S-M (pdfdl).
+7. **ST27 image dedupe and picture-list scans** -- `rs-apply`'s pending URL
+   scan, `gn-picture-list`'s `seen` scan. 1.84 / 1.43. Size S.
+8. **ST28 grid occupancy array and per-page item walks** -- quadratic
+   memory (1.67 GB at 48,000 items) and CPU 1.75. Size M.
+9. **ST29 footnote pseudo-elements resolved by an unindexed arena scan** --
+   1.33 and rising, 6.3 s at 16,000 footnotes. Size S.
+10. **ST30 paint inputs scan every table** -- 1.25 on a book of 3,200 small
+    tables (and `pm-id`). Size S.
+11. **ST31 inline SVG cascade and `sl-scan`** -- 1.31; mechanism to pin
+    first. Size S (investigation) + fix.
+
+Not an item: deep nesting (bounded by `tree-depth`, the `work` limit's
+allowance already models it).
+
+## 5. Reproduce
+
+    W=/tmp/scale; python3 bench/stress/scale.py build --work $W
+    python3 bench/stress/scale.py run --work $W --out $W/hunt.jsonl --jobs 2 --cap-mb 4500
+    python3 bench/stress/scale.py report $W/hunt.jsonl --md
+    python3 bench/stress/scale.py profile --work $W --kind multicol --n 1000      # N and 8N, then growth
+    python3 bench/stress/scale.py profile --work $W --kind grid --host go --n 3000
+    python3 bench/stress/scale.py growth $W/prof-grid-go-3000.peakheap.folded \
+        $W/prof-grid-go-24000.peakheap.folded --units-a 3000 --units-b 24000   # heap growth
+
+The hunt took ~3,060 CPU-seconds and ~1.5 hours wall at load 8-33; the
+inputs at 8N are up to 12 MB (`img-distinct`), and the work directory
+(Rust target, profiles) ~0.5 GB: delete it afterwards. The raw results are
+`docs/research/data/d1650/scale-hunt.jsonl`.

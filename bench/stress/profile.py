@@ -576,6 +576,7 @@ import (
 	"runtime/metrics"
 	"runtime/pprof"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -645,6 +646,19 @@ func main() {
 	cfg := nomeapi.NewConfig()
 	cfg.Limit("nodes", 100000000)
 	cfg.Limit("stage-ms", 2000000000)
+	// D1650: job settings and limits, "setting:NAME=VALUE;limit:NAME=N"
+	for _, kv := range strings.Split(os.Getenv("NOME_PROFILE_JOB"), ";") {
+		k, v, ok := strings.Cut(kv, "=")
+		if !ok {
+			continue
+		}
+		if strings.HasPrefix(k, "limit:") {
+			n, _ := strconv.Atoi(v)
+			cfg.Limit(k[6:], int32(n))
+		} else {
+			cfg.Setting(strings.TrimPrefix(k, "setting:"), v)
+		}
+	}
 	if threads > 1 {
 		cfg.Executor(nomeapi.Workers(threads))
 	}
@@ -756,8 +770,10 @@ def cmd_run(a):
     if a.host == 'rust':
         binary = work / 'nome'
         cmd = [str(binary), str(inp), '-o', str(pdf), '--threads', str(a.threads)]
-        for l in LIMITS:
+        for l in LIMITS + a.limit:
             cmd += ['--limit', l]
+        for v in a.setting:
+            cmd += ['--setting', v]
         if a.measure:
             # the same render unprofiled, through D1607's measure.sh
             m = subprocess.run(['sh', str(ROOT / 'bench/stress/measure.sh'), label, str(pdf)] + cmd,
@@ -820,7 +836,8 @@ def cmd_run(a):
     else:
         binary = work / 'nome-go'
         cmd = [str(binary), str(inp), str(pdf), str(prefix), str(a.threads), str(a.go_hz)]
-        genv = dict(os.environ, NOME_PROFILE_WINDOW_S=str(a.max_seconds if a.window else 0))
+        genv = dict(os.environ, NOME_PROFILE_WINDOW_S=str(a.max_seconds if a.window else 0),
+                    NOME_PROFILE_JOB=';'.join(['setting:' + v for v in a.setting] + ['limit:' + v for v in a.limit]))
         r = subprocess.run(['/usr/bin/time', '-l', '-o', str(tfile)] + cmd, capture_output=True, text=True, env=genv)
         meta['rc'] = r.returncode
         if r.returncode:
@@ -917,6 +934,8 @@ def main():
     r.add_argument('--window', action='store_true',
                    help='Rust: record --delay..--delay+--max-seconds only, then stop the render (for the cubic single table)')
     r.add_argument('--go-hz', type=int, default=500)
+    r.add_argument('--setting', action='append', default=[], help='NAME=VALUE, a job setting (D1650)')
+    r.add_argument('--limit', action='append', default=[], help='NAME=N, a limit beyond nodes/stage-ms (D1650)')
     r.add_argument('--top', type=int, default=30)
     r.add_argument('--no-inline', action='store_true', help='skip the atos -i inline expansion (Rust)')
     r.add_argument('--keep-pdf', action='store_true')
