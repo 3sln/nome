@@ -551,7 +551,7 @@ pub fn cc_slot_want(slot: i32) -> i32 {
     }
     return ps_before() + (slot - 1);
 }
-pub fn cc_sel_spec(rules: &mut crate::port::Cells, sels: &mut crate::port::Cells, mut ix: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, r: i32, sel: i32, el: i32, root: i32, slotof: &mut crate::port::Cells, reg: &mut crate::port::Cells, scope: i32, verdicts: i32) -> i32 {
+pub fn cc_sel_spec(rules: &mut crate::port::Cells, sels: &mut crate::port::Cells, mut ix: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, mut sibs: &mut crate::port::Cells, r: i32, sel: i32, el: i32, root: i32, slotof: &mut crate::port::Cells, reg: &mut crate::port::Cells, scope: i32, verdicts: i32) -> i32 {
     // One member of rule `r` -- selector row `sel` of the index -- asked
     // exactly as the pass about its own pseudo-element asked it
     // (`best-spec-ix`): passed over when its type or alternatives do not
@@ -592,7 +592,7 @@ pub fn cc_sel_spec(rules: &mut crate::port::Cells, sels: &mut crate::port::Cells
     if v == 2 {
         return -1;
     }
-    return sel_member_spec(nodes, attrs, text, b, toks, sels, bounds, at, stop, el, root, slotof, reg, scope, want);
+    return sel_member_spec_in(nodes, attrs, text, b, toks, sels, bounds, sibs, at, stop, el, root, slotof, reg, scope, want);
 }
 pub fn cc_collect_ix(mut cand: &mut crate::port::Cells, rules: &mut crate::port::Cells, decls: &mut crate::port::Cells, sels: &mut crate::port::Cells, mut ix: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, owner: &mut crate::port::Cells, ord: &mut crate::port::Cells, applies: &mut crate::port::Cells, el: i32, root: i32, slotof: &mut crate::port::Cells, reg: &mut crate::port::Cells, scope: i32, which: i32, origin: i32, ctx: i32, want: i32) -> i32 {
     // `cc-collect-as` over the sheet's index, `cc-sheet-index`: the

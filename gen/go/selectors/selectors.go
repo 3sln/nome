@@ -2385,10 +2385,78 @@ func firstElement(nodes *port.Cells, parent int32) int32 {
 	return -1
 }
 
-func siblingIndex(nodes *port.Cells, text *port.Cells, el int32, sameType int32, fromEnd int32) int32 {
+func sibMemoWidth() int32 {
+	return 9
+}
+
+func sibMemoFind(sibs *port.Cells, base int32, x int32) int32 {
+	sibsV := sibs.V
+	var e int32 = 0
+	for e < 4 {
+		if sibsV[(base+1)+(e*2)] == x {
+			return sibsV[(base+2)+(e*2)]
+		}
+		e += 1
+	}
+	return -1
+}
+
+func sibMemoKeep(sibs *port.Cells, base int32, x int32, k int32) int32 {
+	sibsV := sibs.V
+	var c int32 = sibsV[base]
+	sibsV[(base+1)+(c*2)] = x
+	sibsV[(base+2)+(c*2)] = k
+	if c == 3 {
+		sibsV[base] = 0
+	} else {
+		sibsV[base] = (c + 1)
+	}
+	return k
+}
+
+func siblingIndex(nodes *port.Cells, text *port.Cells, el int32, sameType int32, fromEnd int32, sibs *port.Cells) int32 {
 	// The element's one-based position among its siblings, counting
 	// only elements -- and only those of its own type when
-	// `same-type`. Counting from the end is `:nth-last-child`.
+	// `same-type`. Counting from the end is `:nth-last-child`. Through
+	// the memo `sibs` (ST15) above.
+	if port.CellsLen(sibs) < (4 * sibMemoWidth()) {
+		var q int32 = 0
+		port.CellsDrop(sibs, 0)
+		for q < 4 {
+			port.CellsPush(sibs, 0)
+			port.CellsFill(sibs, 8, -1)
+			q += 1
+		}
+	}
+	var base int32 = ((sameType * 2) + fromEnd) * sibMemoWidth()
+	var known int32 = sibMemoFind(sibs, base, el)
+	var s int32 = prevElement(nodes, el)
+	var j int32 = 0
+	if known >= 0 {
+		return known
+	}
+	for s >= 0 {
+		if (sameType == 0) || (SelSameName(nodes, text, el, s) == 1) {
+			var ks int32 = sibMemoFind(sibs, base, s)
+			j += 1
+			if ks >= 0 {
+				if fromEnd == 1 {
+					return sibMemoKeep(sibs, base, el, ks-j)
+				}
+				return sibMemoKeep(sibs, base, el, ks+j)
+			}
+		}
+		s = prevElement(nodes, s)
+	}
+	if fromEnd == 0 {
+		return sibMemoKeep(sibs, base, el, j+1)
+	}
+	return sibMemoKeep(sibs, base, el, siblingWalk(nodes, text, el, sameType, fromEnd))
+}
+
+func siblingWalk(nodes *port.Cells, text *port.Cells, el int32, sameType int32, fromEnd int32) int32 {
+	// The plain walk `sibling-index` remembers: every sibling on the
+	// `from-end` side counted.
 	var s int32 = startSide(nodes, el, fromEnd)
 	var k int32 = 1
 	for s >= 0 {
@@ -2464,7 +2532,7 @@ func isEmpty(nodes *port.Cells, el int32) int32 {
 	return 1
 }
 
-func pseudoMatches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, el int32, code int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32, want int32) int32 {
+func pseudoMatches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, el int32, code int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32, want int32, sibs *port.Cells) int32 {
 	// A pseudo-class with no argument.
 	//
 	// `:hover`, `:focus`, `:active`, `:target` and `:visited` answer
@@ -2519,20 +2587,20 @@ func pseudoMatches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []b
 		return 0
 	}
 	if code == PsFirstOfType() {
-		if siblingIndex(nodes, text, el, 1, 0) == 1 {
+		if siblingIndex(nodes, text, el, 1, 0, sibs) == 1 {
 			return 1
 		}
 		return 0
 	}
 	if code == PsLastOfType() {
-		if siblingIndex(nodes, text, el, 1, 1) == 1 {
+		if siblingIndex(nodes, text, el, 1, 1, sibs) == 1 {
 			return 1
 		}
 		return 0
 	}
 	if code == PsOnlyOfType() {
-		if siblingIndex(nodes, text, el, 1, 0) == 1 {
-			if siblingIndex(nodes, text, el, 1, 1) == 1 {
+		if siblingIndex(nodes, text, el, 1, 0, sibs) == 1 {
+			if siblingIndex(nodes, text, el, 1, 1, sibs) == 1 {
 				return 1
 			}
 		}
@@ -3357,6 +3425,12 @@ func ChainAnchor(nodes *port.Cells, prog *port.Cells, at int32, stop int32, slot
 }
 
 func MatchCompound(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, bounds *port.Cells, at int32, stop int32, el int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32, want int32) int32 {
+	// `match-compound-in` with a sibling memo of its own (ST15).
+	var sibs *port.Cells = port.NewCells()
+	return MatchCompoundIn(nodes, attrs, text, b, toks, prog, bounds, sibs, at, stop, el, root, slotof, reg, scope, want)
+}
+
+func MatchCompoundIn(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, bounds *port.Cells, sibs *port.Cells, at int32, stop int32, el int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32, want int32) int32 {
 	// Every simple selector of one compound. Against one element,
 	// unless the compound has a `::slotted()` -- then the rest of it
 	// is about the slot and only the argument is about the element.
@@ -3403,7 +3477,7 @@ func MatchCompound(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []b
 		// AND THE ARGUMENT CARRIES NO REQUEST. `::slotted(p)` asks
 		// whether the assigned node is a `p`, which is a question
 		// about an element and not about a generated box, so -1.
-		if MatchList(nodes, attrs, text, b, toks, prog, bounds, sl+3, (sl+3)+port.CellsAt(prog, sl+2), el, root, slotof, reg, scope, -1) == 0 {
+		if MatchListIn(nodes, attrs, text, b, toks, prog, bounds, sibs, sl+3, (sl+3)+port.CellsAt(prog, sl+2), el, root, slotof, reg, scope, -1) == 0 {
 			return 0
 		}
 	}
@@ -3423,7 +3497,7 @@ func MatchCompound(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []b
 			} else {
 				if i != sl {
 					if i != pt {
-						if simpleMatches(nodes, attrs, text, b, toks, prog, bounds, i, subject, root, slotof, reg, scope, want) == 0 {
+						if simpleMatches(nodes, attrs, text, b, toks, prog, bounds, sibs, i, subject, root, slotof, reg, scope, want) == 0 {
 							return 0
 						}
 					}
@@ -3468,7 +3542,7 @@ func nsAllows(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, 
 	return 1
 }
 
-func simpleMatches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, bounds *port.Cells, i int32, el int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32, want int32) int32 {
+func simpleMatches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, bounds *port.Cells, sibs *port.Cells, i int32, el int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32, want int32) int32 {
 	var op int32 = port.CellsAt(prog, i)
 	if (op == OpUniversal()) || (op == opImplicit()) {
 		return nsAllows(nodes, attrs, text, b, toks, el, port.CellsAt(prog, i+1))
@@ -3534,10 +3608,10 @@ func simpleMatches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []b
 		return 0
 	}
 	if op == OpPseudo() {
-		return pseudoMatches(nodes, attrs, text, b, toks, el, port.CellsAt(prog, i+1), root, slotof, reg, scope, want)
+		return pseudoMatches(nodes, attrs, text, b, toks, el, port.CellsAt(prog, i+1), root, slotof, reg, scope, want, sibs)
 	}
 	if op == OpNth() {
-		return nthOp(nodes, text, prog, i, el)
+		return nthOp(nodes, text, prog, i, el, sibs)
 	}
 	if op == OpLang() {
 		return langMatches(nodes, attrs, text, b, toks, el, port.CellsAt(prog, i+1))
@@ -3546,7 +3620,7 @@ func simpleMatches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []b
 		return levelsOp(nodes, attrs, text, prog, i, el)
 	}
 	if op == OpSub() {
-		return subMatches(nodes, attrs, text, b, toks, prog, bounds, i, el, root, slotof, reg, scope)
+		return subMatches(nodes, attrs, text, b, toks, prog, bounds, sibs, i, el, root, slotof, reg, scope)
 	}
 	return 0
 }
@@ -3579,21 +3653,21 @@ func flagFold(flag int32) int32 {
 	return 0
 }
 
-func nthOp(nodes *port.Cells, text *port.Cells, prog *port.Cells, i int32, el int32) int32 {
+func nthOp(nodes *port.Cells, text *port.Cells, prog *port.Cells, i int32, el int32, sibs *port.Cells) int32 {
 	progV := prog.V
 	var code int32 = progV[i+1]
 	var a int32 = progV[i+2]
 	var bb int32 = progV[i+3]
 	if code == PsNthChild() {
-		return NthMatches(a, bb, siblingIndex(nodes, text, el, 0, 0))
+		return NthMatches(a, bb, siblingIndex(nodes, text, el, 0, 0, sibs))
 	}
 	if code == PsNthLastChild() {
-		return NthMatches(a, bb, siblingIndex(nodes, text, el, 0, 1))
+		return NthMatches(a, bb, siblingIndex(nodes, text, el, 0, 1, sibs))
 	}
 	if code == PsNthOfType() {
-		return NthMatches(a, bb, siblingIndex(nodes, text, el, 1, 0))
+		return NthMatches(a, bb, siblingIndex(nodes, text, el, 1, 0, sibs))
 	}
-	return NthMatches(a, bb, siblingIndex(nodes, text, el, 1, 1))
+	return NthMatches(a, bb, siblingIndex(nodes, text, el, 1, 1, sibs))
 }
 
 func langAttrOn(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32) int32 {
@@ -3631,7 +3705,7 @@ func langMatches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byt
 	return 0
 }
 
-func matchFrom(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, bounds *port.Cells, base int32, k int32, stop int32, el int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32, want int32) int32 {
+func matchFrom(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, bounds *port.Cells, sibs *port.Cells, base int32, k int32, stop int32, el int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32, want int32) int32 {
 	// Compound `k` against `el`, and everything to its LEFT against
 	// whatever the combinator allows.
 	//
@@ -3641,7 +3715,7 @@ func matchFrom(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte,
 	// selector matching, and it is why the walk is a recursion rather
 	// than a loop.
 	var start int32 = port.CellsAt(bounds, base+((k*2)+1))
-	if MatchCompound(nodes, attrs, text, b, toks, prog, bounds, start, stop, el, root, slotof, reg, scope, want) == 0 {
+	if MatchCompoundIn(nodes, attrs, text, b, toks, prog, bounds, sibs, start, stop, el, root, slotof, reg, scope, want) == 0 {
 		return 0
 	}
 	if k == 0 {
@@ -3672,19 +3746,19 @@ func matchFrom(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte,
 		// sibling, and a pseudo-element may only END a selector -- the
 		// parser refuses `p::before > q` outright -- so every compound
 		// but the subject is matched as an element, which is -1.
-		return matchFrom(nodes, attrs, text, b, toks, prog, bounds, base, k-1, stop, p, root, slotof, reg, scope, -1)
+		return matchFrom(nodes, attrs, text, b, toks, prog, bounds, sibs, base, k-1, stop, p, root, slotof, reg, scope, -1)
 	}
 	if comb == OpNext() {
 		var s int32 = prevElement(nodes, anchor)
 		if s < 0 {
 			return 0
 		}
-		return matchFrom(nodes, attrs, text, b, toks, prog, bounds, base, k-1, stop, s, root, slotof, reg, scope, -1)
+		return matchFrom(nodes, attrs, text, b, toks, prog, bounds, sibs, base, k-1, stop, s, root, slotof, reg, scope, -1)
 	}
 	if comb == OpLater() {
 		var s int32 = prevElement(nodes, anchor)
 		for s >= 0 {
-			if matchFrom(nodes, attrs, text, b, toks, prog, bounds, base, k-1, stop, s, root, slotof, reg, scope, -1) == 1 {
+			if matchFrom(nodes, attrs, text, b, toks, prog, bounds, sibs, base, k-1, stop, s, root, slotof, reg, scope, -1) == 1 {
 				return 1
 			}
 			s = prevElement(nodes, s)
@@ -3694,7 +3768,7 @@ func matchFrom(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte,
 	var anc int32 = dom.NodeAt(nodes, anchor, dom.NfParent())
 	for anc >= 0 {
 		if dom.NodeAt(nodes, anc, dom.NfKind()) == dom.NkElement() {
-			if matchFrom(nodes, attrs, text, b, toks, prog, bounds, base, k-1, stop, anc, root, slotof, reg, scope, -1) == 1 {
+			if matchFrom(nodes, attrs, text, b, toks, prog, bounds, sibs, base, k-1, stop, anc, root, slotof, reg, scope, -1) == 1 {
 				return 1
 			}
 		}
@@ -3799,6 +3873,14 @@ func SelReach(nodes *port.Cells, prog *port.Cells, bounds *port.Cells, at int32,
 }
 
 func SelMemberSpec(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, bounds *port.Cells, at int32, stop int32, el int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32, want int32) int32 {
+	// `sel-member-spec-in` with a sibling memo of its own (ST15).
+	var sibs *port.Cells = port.NewCells()
+	return SelMemberSpecIn(nodes, attrs, text, b, toks, prog, bounds, sibs, at, stop, el, root, slotof, reg, scope, want)
+}
+
+func SelMemberSpecIn(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, bounds *port.Cells, sibs *port.Cells, at int32, stop int32, el int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32, want int32) int32 {
+	// AND `sibs` IS THE CALLER'S SIBLING MEMO (ST15, `sibling-index`):
+	// one arena for a pass over a DOM that does not change under it.
 	// ONE complex selector of a rule as the cascade asks it: its
 	// specificity when it is about `want` (-1 the element itself, else
 	// a generated pseudo-element, D732), can reach `el` from `scope`
@@ -3830,7 +3912,7 @@ func SelMemberSpec(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []b
 		port.CellsDrop(bounds, base)
 		return -1
 	}
-	var r int32 = matchFrom(nodes, attrs, text, b, toks, prog, bounds, base, count-1, stop, el, root, slotof, reg, scope, want)
+	var r int32 = matchFrom(nodes, attrs, text, b, toks, prog, bounds, sibs, base, count-1, stop, el, root, slotof, reg, scope, want)
 	port.CellsDrop(bounds, base)
 	if r == 1 {
 		return Specificity(prog, at)
@@ -3901,7 +3983,8 @@ func SelTypeAllows(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []b
 	// `simple-matches` itself, so a nought here is the nought
 	// `match-compound` would reach -- every simple selector of a compound
 	// must hold of its one subject -- and the selector cannot match.
-	return simpleMatches(nodes, attrs, text, b, toks, prog, bounds, typeat, el, root, slotof, reg, scope, want)
+	var sibs *port.Cells = port.NewCells()
+	return simpleMatches(nodes, attrs, text, b, toks, prog, bounds, sibs, typeat, el, root, slotof, reg, scope, want)
 }
 
 func SelCompoundType(prog *port.Cells, at int32, stop int32) int32 {
@@ -4423,11 +4506,17 @@ func SelectorNext(prog *port.Cells, at int32) int32 {
 }
 
 func MatchComplexAs(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, bounds *port.Cells, at int32, stop int32, el int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32, want int32) int32 {
+	// `match-complex-as-in` with a sibling memo of its own (ST15).
+	var sibs *port.Cells = port.NewCells()
+	return MatchComplexAsIn(nodes, attrs, text, b, toks, prog, bounds, sibs, at, stop, el, root, slotof, reg, scope, want)
+}
+
+func MatchComplexAsIn(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, bounds *port.Cells, sibs *port.Cells, at int32, stop int32, el int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32, want int32) int32 {
 	// ONE complex selector, matched as the pseudo-element `want` asks
 	// about -- see `matches-as` (D732).
 	var base int32 = port.CellsLen(bounds)
 	var count int32 = ScanCompounds(bounds, prog, at, stop)
-	var r int32 = matchFrom(nodes, attrs, text, b, toks, prog, bounds, base, count-1, stop, el, root, slotof, reg, scope, want)
+	var r int32 = matchFrom(nodes, attrs, text, b, toks, prog, bounds, sibs, base, count-1, stop, el, root, slotof, reg, scope, want)
 	port.CellsDrop(bounds, base)
 	return r
 }
@@ -4439,11 +4528,17 @@ func MatchComplex(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []by
 }
 
 func MatchList(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, bounds *port.Cells, at int32, stop int32, el int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32, want int32) int32 {
+	// `match-list-in` with a sibling memo of its own (ST15).
+	var sibs *port.Cells = port.NewCells()
+	return MatchListIn(nodes, attrs, text, b, toks, prog, bounds, sibs, at, stop, el, root, slotof, reg, scope, want)
+}
+
+func MatchListIn(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, bounds *port.Cells, sibs *port.Cells, at int32, stop int32, el int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32, want int32) int32 {
 	// A comma-separated list: any one matching is a match.
 	var i int32 = at
 	var more int32 = 1
 	for more == 1 {
-		if MatchComplexAs(nodes, attrs, text, b, toks, prog, bounds, i, stop, el, root, slotof, reg, scope, want) == 1 {
+		if MatchComplexAsIn(nodes, attrs, text, b, toks, prog, bounds, sibs, i, stop, el, root, slotof, reg, scope, want) == 1 {
 			return 1
 		}
 		var nxt int32 = nextAlternative(prog, i, stop)
@@ -4472,7 +4567,7 @@ func nextAlternative(prog *port.Cells, at int32, stop int32) int32 {
 	return -1
 }
 
-func subMatches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, bounds *port.Cells, i int32, el int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32) int32 {
+func subMatches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, bounds *port.Cells, sibs *port.Cells, i int32, el int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32) int32 {
 	// `:not(…)`, `:is(…)`, `:where(…)`, `:has(…)`. The nested program
 	// sits INLINE after its length, so this is a match against a
 	// sub-range of the same run.
@@ -4481,7 +4576,7 @@ func subMatches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte
 	var from int32 = i + 3
 	var stop int32 = (i + 3) + sublen
 	if code == PsHas() {
-		return hasMatches(nodes, attrs, text, b, toks, prog, bounds, from, stop, el, root, slotof, reg, scope)
+		return hasMatches(nodes, attrs, text, b, toks, prog, bounds, sibs, from, stop, el, root, slotof, reg, scope)
 	}
 	if code == PsHost() {
 		if scope < 0 {
@@ -4493,7 +4588,7 @@ func subMatches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte
 		// THE ARGUMENT SEES THE HOST WITH ITS FEATURES: `:host(div)`
 		// asks whether the host is a `div`, which the featureless rule
 		// would refuse -- so it is matched as from no tree (D860).
-		return MatchList(nodes, attrs, text, b, toks, prog, bounds, from, stop, el, root, slotof, reg, SelEveryTree(), -1)
+		return MatchListIn(nodes, attrs, text, b, toks, prog, bounds, sibs, from, stop, el, root, slotof, reg, SelEveryTree(), -1)
 	}
 	if code == PsSlotted() {
 		return 0
@@ -4502,7 +4597,7 @@ func subMatches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte
 	// (D732): `:is()`, `:not()`, `:where()` and `:has()` take a list
 	// about elements, and a pseudo-element inside one selects nothing --
 	// which a forgiving list drops rather than refusing. So -1.
-	var r int32 = MatchList(nodes, attrs, text, b, toks, prog, bounds, from, stop, el, root, slotof, reg, scope, -1)
+	var r int32 = MatchListIn(nodes, attrs, text, b, toks, prog, bounds, sibs, from, stop, el, root, slotof, reg, scope, -1)
 	if code == PsNot() {
 		if r == 1 {
 			return 0
@@ -4512,7 +4607,7 @@ func subMatches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte
 	return r
 }
 
-func hasMatches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, bounds *port.Cells, from int32, stop int32, el int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32) int32 {
+func hasMatches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, prog *port.Cells, bounds *port.Cells, sibs *port.Cells, from int32, stop int32, el int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32) int32 {
 	// `:has(x)` -- does any DESCENDANT match? The argument is relative,
 	// and nome reads it as a descendant search, which is the common
 	// case and the only one the corpus asks for.
@@ -4523,10 +4618,10 @@ func hasMatches(nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte
 	var c int32 = dom.FirstChild(nodes, el)
 	for c >= 0 {
 		if dom.NodeAt(nodes, c, dom.NfKind()) == dom.NkElement() {
-			if MatchList(nodes, attrs, text, b, toks, prog, bounds, from, stop, c, root, slotof, reg, scope, -1) == 1 {
+			if MatchListIn(nodes, attrs, text, b, toks, prog, bounds, sibs, from, stop, c, root, slotof, reg, scope, -1) == 1 {
 				return 1
 			}
-			if hasMatches(nodes, attrs, text, b, toks, prog, bounds, from, stop, c, root, slotof, reg, scope) == 1 {
+			if hasMatches(nodes, attrs, text, b, toks, prog, bounds, sibs, from, stop, c, root, slotof, reg, scope) == 1 {
 				return 1
 			}
 		}

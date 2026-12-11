@@ -1070,6 +1070,7 @@
         ^Cells hits (new-cells)
         ^Cells best (new-cells)
         ^Cells bounds (new-cells)
+        ^Cells sibs (new-cells)
         ^:mut ^I32 size 16
         ^:mut ^I32 added 0
         ^:mut ^I32 q (rule-at rules 0 (rf-first-kid))]
@@ -1178,7 +1179,7 @@
                 (while (and (< j2 nh) (== (cells-at orule (cells-at hits j2)) rule))
                   (let [^I32 sel (cells-at osel (cells-at hits j2))
                         ^I32 sp (cc-sel-spec rules sels ix nodes attrs text b toks
-                                             bounds rule sel el root slotof reg
+                                             bounds sibs rule sel el root slotof reg
                                              reach verdicts)]
                     (if (>= sp 0)
                       (let [^I32 slot (cc-want-slot

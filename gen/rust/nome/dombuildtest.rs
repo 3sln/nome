@@ -216,3 +216,111 @@ fn test_xml_lang_wins_over_lang() {
     crate::port::assert_eq(dt_match(dt_xhtml(), &crate::port::text_blob(":lang(en){color:red}")[..], 4), 0, "and not the lang it beats");
     crate::port::assert_eq(dt_match(0, &crate::port::text_blob(":lang(fr){color:red}")[..], 3), 1, "in an HTML document too");
 }
+pub(crate) fn dt_sib_tree(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells) -> i32 {
+    // doc 0 > html 1 > body 2 > twelve children `abacabaacbab`, a text
+    // node before each. Answers the html element.
+    let doc: i32 = db_document(nodes, 0);
+    let x: &[u8] = &crate::port::text_blob("http://www.w3.org/1999/xhtml")[..];
+    let names: &[u8] = &crate::port::text_blob("abacabaacbab")[..];
+    let h: i32 = db_element(nodes, text, &crate::port::text_blob("html")[..], db_ns_element(x));
+    let b: i32 = db_element(nodes, text, &crate::port::text_blob("body")[..], db_ns_element(x));
+    let mut i: i32 = 0;
+    db_append(nodes, doc, h);
+    db_append(nodes, h, b);
+    while i < 12 {
+        let t: i32 = db_text(nodes, text, &crate::port::text_blob(" ")[..]);
+        let c: i32 = crate::port::blob_u8(names, i);
+        let mut e: i32 = -1;
+        db_append(nodes, b, t);
+        if c == 97 {
+            e = db_element(nodes, text, &crate::port::text_blob("a")[..], db_ns_element(x));
+        }
+        if c == 98 {
+            e = db_element(nodes, text, &crate::port::text_blob("b")[..], db_ns_element(x));
+        }
+        if c == 99 {
+            e = db_element(nodes, text, &crate::port::text_blob("c")[..], db_ns_element(x));
+        }
+        db_append(nodes, b, e);
+        i += 1;
+    }
+    db_finish(nodes, attrs, text, doc);
+    return h;
+}
+pub(crate) fn dt_div12(v: i32) -> i32 {
+    let mut n: i32 = 0;
+    while (v - ((n + 1) * 12)) >= 0 {
+        n += 1;
+    }
+    return n;
+}
+pub(crate) fn dt_sib_run(order: i32, want: i32) -> i32 {
+    // Every rule against the body's twelve children in `order` (0 tree
+    // order, 1 reverse, 2 strided by 5), one memo for the whole pass.
+    // `want` 0 answers how many answers differ from a fresh memo's, 1
+    // how many (element, rule) pairs matched.
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let attrs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rules: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sels: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let bounds: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sibs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let css: &[u8] = &crate::port::text_blob(":nth-child(2n+1){} :nth-last-child(3n+1){} :nth-of-type(2){} :nth-last-of-type(2n+1){} :first-of-type{} :last-of-type{} :only-of-type{} b:nth-child(odd){}")[..];
+    let root: i32 = dt_sib_tree(nodes, attrs, text);
+    let mut c: i32 = first_child(nodes, 2);
+    let mut q: i32 = 0;
+    let mut bad: i32 = 0;
+    let mut hits: i32 = 0;
+    css_tokenize(toks, css);
+    build(rules, &mut crate::port::Cells::new(), sels, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), css, toks);
+    while c >= 0 {
+        if node_at(nodes, c, nf_kind()) != nk_text() {
+            crate::port::cells_push(kids, c);
+        }
+        c = node_at(nodes, c, nf_next());
+    }
+    while q < 12 {
+        let mut at: i32 = q;
+        let mut r: i32 = 0;
+        if order == 1 {
+            at = 11 - q;
+        }
+        if order == 2 {
+            at = (q * 5) - (12 * dt_div12(q * 5));
+        }
+        let el: i32 = crate::port::cells_at(kids, at);
+        while r < rule_count(rules) {
+            if rule_at(rules, r, rf_kind()) == rk_style() {
+                let from: i32 = rule_at(rules, r, rf_sel());
+                let stop: i32 = from + rule_at(rules, r, rf_sel_len());
+                let got: i32 = match_list_in(nodes, attrs, text, css, toks, sels, bounds, sibs, from, stop, el, root, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), -1, -1);
+                let plain: i32 = match_list(nodes, attrs, text, css, toks, sels, bounds, from, stop, el, root, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), -1, -1);
+                if got != plain {
+                    bad += 1;
+                }
+                hits += got;
+            }
+            r += 1;
+        }
+        q += 1;
+    }
+    if want == 0 {
+        return bad;
+    }
+    return hits;
+}
+#[test]
+fn test_the_sibling_memo_answers_what_the_walk_does() {
+    crate::port::assert_eq(dt_sib_run(0, 0), 0, "tree order: every answer the walk's");
+    crate::port::assert_eq(dt_sib_run(1, 0), 0, "reverse order");
+    crate::port::assert_eq(dt_sib_run(2, 0), 0, "strided order");
+    // abacabaacbab: odd positions 6; from the end 3n+1 is 12,9,6,3 -> 4;
+    // the second of each type a,b,c 3; from its type's end odd: a 3 of 6,
+    // b 2 of 4, c 1 of 2 -> 6; first and last of type 3 each; only of
+    // type none; a b at an odd position: positions 2,6,10,12 -> none.
+    crate::port::assert_eq(dt_sib_run(0, 1), ((6 + 4) + (3 + 6)) + (3 + 3), "and the answers are the counts the tree has");
+    crate::port::assert_eq(dt_sib_run(2, 1), dt_sib_run(0, 1), "whatever the order");
+}

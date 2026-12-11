@@ -1117,6 +1117,7 @@ func cwSheetMatch(cel *port.Cells, cmt *port.Cells, kept *port.Cells, rules *por
 	var hits *port.Cells = port.NewCells()
 	var best *port.Cells = port.NewCells()
 	var bounds *port.Cells = port.NewCells()
+	var sibs *port.Cells = port.NewCells()
 	var size int32 = 16
 	var added int32 = 0
 	var q int32 = sheet.RuleAt(rules, 0, sheet.RfFirstKid())
@@ -1239,7 +1240,7 @@ func cwSheetMatch(cel *port.Cells, cmt *port.Cells, kept *port.Cells, rules *por
 			}
 			for (j2 < nh) && (port.CellsAt(orule, port.CellsAt(hits, j2)) == rule) {
 				var sel int32 = port.CellsAt(osel, port.CellsAt(hits, j2))
-				var sp int32 = cascade.CcSelSpec(rules, sels, ix, nodes, attrs, text, b, toks, bounds, rule, sel, el, root, slotof, reg, reach, verdicts)
+				var sp int32 = cascade.CcSelSpec(rules, sels, ix, nodes, attrs, text, b, toks, bounds, sibs, rule, sel, el, root, slotof, reg, reach, verdicts)
 				if sp >= 0 {
 					var slot int32 = cascade.CcWantSlot(ixV[(rows0+(sel*cascade.CcIxStride()))+1])
 					if sp > port.CellsAt(best, slot) {

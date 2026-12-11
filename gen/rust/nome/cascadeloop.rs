@@ -1027,6 +1027,7 @@ pub(crate) fn cw_sheet_match(cel: &mut crate::port::Cells, mut cmt: &mut crate::
     let hits: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let best: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let bounds: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sibs: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut size: i32 = 16;
     let mut added: i32 = 0;
     let mut q: i32 = rule_at(rules, 0, rf_first_kid());
@@ -1149,7 +1150,7 @@ pub(crate) fn cw_sheet_match(cel: &mut crate::port::Cells, mut cmt: &mut crate::
             }
             while (j2 < nh) && (crate::port::cells_at(orule, crate::port::cells_at(hits, j2)) == rule) {
                 let sel: i32 = crate::port::cells_at(osel, crate::port::cells_at(hits, j2));
-                let sp: i32 = cc_sel_spec(rules, sels, ix, nodes, attrs, text, b, toks, bounds, rule, sel, el, root, slotof, reg, reach, verdicts);
+                let sp: i32 = cc_sel_spec(rules, sels, ix, nodes, attrs, text, b, toks, bounds, sibs, rule, sel, el, root, slotof, reg, reach, verdicts);
                 if sp >= 0 {
                     let slot: i32 = cc_want_slot(crate::port::cells_at(ix, (rows0 + (sel * cc_ix_stride())) + 1));
                     if sp > crate::port::cells_at(best, slot) {

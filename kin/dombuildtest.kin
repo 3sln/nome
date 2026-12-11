@@ -2,7 +2,7 @@
 ;; document's XML/HTML bit changes in selector matching and language.
 (ns nome.dombuildtest
   (:require [nome.lang :refer [I32 Blob Cells]]
-            [nome.port :refer [cells-at cells-len]]
+            [nome.port :refer [cells-at cells-len cells-push blob-u8]]
             [nome.test :refer [deftest assert-eq assert-that new-cells text-blob]]
             [nome.dombuild :refer [db-document db-element db-attr db-text db-comment db-pi
                                    db-doctype db-append db-finish db-ns-element db-ns-attr]]
@@ -11,10 +11,10 @@
                               ns-mathml ns-none ns-other an-none an-xlink an-xml an-xmlns an-other]]
             [nome.tags :refer [tag-div tag-template tag-foreignobject]]
             [nome.csstokens :refer [css-tokenize]]
-            [nome.sheet :refer [build rule-count rule-at rf-kind rf-sel rk-style]]
-            [nome.selectors :refer [matches]]
+            [nome.sheet :refer [build rule-count rule-at rf-kind rf-sel rf-sel-len rk-style]]
+            [nome.selectors :refer [matches match-list match-list-in]]
             [nome.usedtext :refer [ut-lang-attr]]
-            [kin.lang :refer [defn return let set while if do comment + - < > <= >= == != and or]]))
+            [kin.lang :refer [defn return let set while if do comment + - * < > <= >= == != and or]]))
 
 (defn ^I32 dt-xhtml [] (return 1))
 
@@ -183,3 +183,82 @@
     (assert-eq (dt-match (dt-xhtml) (text-blob ":lang(fr){color:red}") 4) 1 ":lang sees xml:lang")
     (assert-eq (dt-match (dt-xhtml) (text-blob ":lang(en){color:red}") 4) 0 "and not the lang it beats")
     (assert-eq (dt-match 0 (text-blob ":lang(fr){color:red}") 3) 1 "in an HTML document too")))
+
+;; ST15: `:nth-child` and its kind ask `sibling-index`, which remembers its
+;; answers in the caller's memo (one arena for a pass over a DOM that does not
+;; change). A memo shared across a whole pass -- in tree order, in reverse,
+;; strided, every question interleaved as the cascade asks them -- answers
+;; what a fresh memo (the plain walk) answers, element by element.
+(defn ^I32 dt-sib-tree [^Cells nodes ^Cells attrs ^Cells text]
+  (comment "doc 0 > html 1 > body 2 > twelve children `abacabaacbab`, a text")
+  (comment "node before each. Answers the html element.")
+  (let [^I32 doc (db-document nodes 0)
+        ^Blob x (text-blob "http://www.w3.org/1999/xhtml")
+        ^Blob names (text-blob "abacabaacbab")
+        ^I32 h (db-element nodes text (text-blob "html") (db-ns-element x))
+        ^I32 b (db-element nodes text (text-blob "body") (db-ns-element x))
+        ^:mut ^I32 i 0]
+    (db-append nodes doc h)
+    (db-append nodes h b)
+    (while (< i 12)
+      (do (let [^I32 t (db-text nodes text (text-blob " "))
+                ^I32 c (blob-u8 names i)
+                ^:mut ^I32 e -1]
+            (db-append nodes b t)
+            (if (== c 97) (set e (db-element nodes text (text-blob "a") (db-ns-element x))))
+            (if (== c 98) (set e (db-element nodes text (text-blob "b") (db-ns-element x))))
+            (if (== c 99) (set e (db-element nodes text (text-blob "c") (db-ns-element x))))
+            (db-append nodes b e))
+          (set i (+ i 1))))
+    (db-finish nodes attrs text doc)
+    (return h)))
+(defn ^I32 dt-div12 [^I32 v]
+  (let [^:mut ^I32 n 0]
+    (while (>= (- v (* (+ n 1) 12)) 0) (set n (+ n 1)))
+    (return n)))
+(defn ^I32 dt-sib-run [^I32 order ^I32 want]
+  (comment "Every rule against the body's twelve children in `order` (0 tree")
+  (comment "order, 1 reverse, 2 strided by 5), one memo for the whole pass.")
+  (comment "`want` 0 answers how many answers differ from a fresh memo's, 1")
+  (comment "how many (element, rule) pairs matched.")
+  (let [^Cells nodes (new-cells) ^Cells attrs (new-cells) ^Cells text (new-cells)
+        ^Cells toks (new-cells) ^Cells rules (new-cells) ^Cells sels (new-cells)
+        ^Cells kids (new-cells) ^Cells bounds (new-cells) ^Cells sibs (new-cells)
+        ^Blob css (text-blob ":nth-child(2n+1){} :nth-last-child(3n+1){} :nth-of-type(2){} :nth-last-of-type(2n+1){} :first-of-type{} :last-of-type{} :only-of-type{} b:nth-child(odd){}")
+        ^I32 root (dt-sib-tree nodes attrs text)
+        ^:mut ^I32 c (first-child nodes 2)
+        ^:mut ^I32 q 0 ^:mut ^I32 bad 0 ^:mut ^I32 hits 0]
+    (css-tokenize toks css)
+    (build rules (new-cells) sels (new-cells) (new-cells) (new-cells) css toks)
+    (while (>= c 0)
+      (do (if (!= (node-at nodes c (nf-kind)) (nk-text)) (cells-push kids c))
+          (set c (node-at nodes c (nf-next)))))
+    (while (< q 12)
+      (let [^:mut ^I32 at q ^:mut ^I32 r 0]
+        (if (== order 1) (set at (- 11 q)))
+        (if (== order 2) (set at (- (* q 5) (* 12 (dt-div12 (* q 5))))))
+        (let [^I32 el (cells-at kids at)]
+          (while (< r (rule-count rules))
+            (do (if (== (rule-at rules r (rf-kind)) (rk-style))
+                  (let [^I32 from (rule-at rules r (rf-sel))
+                        ^I32 stop (+ from (rule-at rules r (rf-sel-len)))
+                        ^I32 got (match-list-in nodes attrs text css toks sels bounds sibs from stop
+                                                el root (new-cells) (new-cells) -1 -1)
+                        ^I32 plain (match-list nodes attrs text css toks sels bounds from stop
+                                               el root (new-cells) (new-cells) -1 -1)]
+                    (if (!= got plain) (set bad (+ bad 1)))
+                    (set hits (+ hits got))))
+                (set r (+ r 1)))))
+        (set q (+ q 1))))
+    (if (== want 0) (return bad))
+    (return hits)))
+(deftest test-the-sibling-memo-answers-what-the-walk-does
+  (assert-eq (dt-sib-run 0 0) 0 "tree order: every answer the walk's")
+  (assert-eq (dt-sib-run 1 0) 0 "reverse order")
+  (assert-eq (dt-sib-run 2 0) 0 "strided order")
+  (comment "abacabaacbab: odd positions 6; from the end 3n+1 is 12,9,6,3 -> 4;")
+  (comment "the second of each type a,b,c 3; from its type's end odd: a 3 of 6,")
+  (comment "b 2 of 4, c 1 of 2 -> 6; first and last of type 3 each; only of")
+  (comment "type none; a b at an odd position: positions 2,6,10,12 -> none.")
+  (assert-eq (dt-sib-run 0 1) (+ (+ (+ 6 4) (+ 3 6)) (+ 3 3)) "and the answers are the counts the tree has")
+  (assert-eq (dt-sib-run 2 1) (dt-sib-run 0 1) "whatever the order"))

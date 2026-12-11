@@ -600,7 +600,7 @@ func CcSlotWant(slot int32) int32 {
 	return selectors.PsBefore() + (slot - 1)
 }
 
-func CcSelSpec(rules *port.Cells, sels *port.Cells, ix *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, bounds *port.Cells, r int32, sel int32, el int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32, verdicts int32) int32 {
+func CcSelSpec(rules *port.Cells, sels *port.Cells, ix *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, bounds *port.Cells, sibs *port.Cells, r int32, sel int32, el int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32, verdicts int32) int32 {
 	ixV := ix.V
 	// One member of rule `r` -- selector row `sel` of the index -- asked
 	// exactly as the pass about its own pseudo-element asked it
@@ -642,7 +642,7 @@ func CcSelSpec(rules *port.Cells, sels *port.Cells, ix *port.Cells, nodes *port.
 	if v == 2 {
 		return -1
 	}
-	return selectors.SelMemberSpec(nodes, attrs, text, b, toks, sels, bounds, at, stop, el, root, slotof, reg, scope, want)
+	return selectors.SelMemberSpecIn(nodes, attrs, text, b, toks, sels, bounds, sibs, at, stop, el, root, slotof, reg, scope, want)
 }
 
 func CcCollectIx(cand *port.Cells, rules *port.Cells, decls *port.Cells, sels *port.Cells, ix *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, bounds *port.Cells, owner *port.Cells, ord *port.Cells, applies *port.Cells, el int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32, which int32, origin int32, ctx int32, want int32) int32 {

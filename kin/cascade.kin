@@ -38,7 +38,7 @@
             ;; file's whole closure, sheets and layers and conditions, into
             ;; a module that answers one naming question. See D561.
             [nome.logical :refer [lg-of-row lg-physical-row]]
-            [nome.selectors :refer [sel-every-tree sel-member-spec
+            [nome.selectors :refer [sel-every-tree sel-member-spec sel-member-spec-in
                                     selector-next subject-pseudo
                                     pseudo-selects-element sel-subject-info
                                     sel-type-allows sel-subject-alts
@@ -594,7 +594,8 @@
 
 (defn ^:pub ^I32 cc-sel-spec [^Cells rules ^Cells sels ^:mut ^Cells ix
                               ^Cells nodes ^Cells attrs ^Cells text ^Blob b
-                              ^Cells toks ^:mut ^Cells bounds ^I32 r ^I32 sel
+                              ^Cells toks ^:mut ^Cells bounds ^:mut ^Cells sibs
+                              ^I32 r ^I32 sel
                               ^I32 el ^I32 root ^Cells slotof ^Cells reg
                               ^I32 scope ^I32 verdicts]
   (comment "One member of rule `r` -- selector row `sel` of the index -- asked")
@@ -635,7 +636,7 @@
         (cells-set ix (+ verdicts sel) v)))
     (if (== v 2)
       (return -1))
-    (return (sel-member-spec nodes attrs text b toks sels bounds at stop el root
+    (return (sel-member-spec-in nodes attrs text b toks sels bounds sibs at stop el root
                              slotof reg scope want))))
 
 (defn ^:pub ^I32 cc-collect-ix

@@ -227,3 +227,114 @@ func TestXmlLangWinsOverLang(t *testing.T) {
 	port.AssertEq(t, dtMatch(dtXhtml(), port.TextBlob(":lang(en){color:red}"), 4), 0, "and not the lang it beats")
 	port.AssertEq(t, dtMatch(0, port.TextBlob(":lang(fr){color:red}"), 3), 1, "in an HTML document too")
 }
+
+func dtSibTree(nodes *port.Cells, attrs *port.Cells, text *port.Cells) int32 {
+	// doc 0 > html 1 > body 2 > twelve children `abacabaacbab`, a text
+	// node before each. Answers the html element.
+	var doc int32 = dombuild.DbDocument(nodes, 0)
+	var x []byte = port.TextBlob("http://www.w3.org/1999/xhtml")
+	var names []byte = port.TextBlob("abacabaacbab")
+	var h int32 = dombuild.DbElement(nodes, text, port.TextBlob("html"), dombuild.DbNsElement(x))
+	var b int32 = dombuild.DbElement(nodes, text, port.TextBlob("body"), dombuild.DbNsElement(x))
+	var i int32 = 0
+	dombuild.DbAppend(nodes, doc, h)
+	dombuild.DbAppend(nodes, h, b)
+	for i < 12 {
+		var t int32 = dombuild.DbText(nodes, text, port.TextBlob(" "))
+		var c int32 = port.BlobU8(names, i)
+		var e int32 = -1
+		dombuild.DbAppend(nodes, b, t)
+		if c == 97 {
+			e = dombuild.DbElement(nodes, text, port.TextBlob("a"), dombuild.DbNsElement(x))
+		}
+		if c == 98 {
+			e = dombuild.DbElement(nodes, text, port.TextBlob("b"), dombuild.DbNsElement(x))
+		}
+		if c == 99 {
+			e = dombuild.DbElement(nodes, text, port.TextBlob("c"), dombuild.DbNsElement(x))
+		}
+		dombuild.DbAppend(nodes, b, e)
+		i += 1
+	}
+	dombuild.DbFinish(nodes, attrs, text, doc)
+	return h
+}
+
+func dtDiv12(v int32) int32 {
+	var n int32 = 0
+	for (v - ((n + 1) * 12)) >= 0 {
+		n += 1
+	}
+	return n
+}
+
+func dtSibRun(order int32, want int32) int32 {
+	// Every rule against the body's twelve children in `order` (0 tree
+	// order, 1 reverse, 2 strided by 5), one memo for the whole pass.
+	// `want` 0 answers how many answers differ from a fresh memo's, 1
+	// how many (element, rule) pairs matched.
+	var nodes *port.Cells = port.NewCells()
+	var attrs *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var toks *port.Cells = port.NewCells()
+	var rules *port.Cells = port.NewCells()
+	var sels *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var bounds *port.Cells = port.NewCells()
+	var sibs *port.Cells = port.NewCells()
+	var css []byte = port.TextBlob(":nth-child(2n+1){} :nth-last-child(3n+1){} :nth-of-type(2){} :nth-last-of-type(2n+1){} :first-of-type{} :last-of-type{} :only-of-type{} b:nth-child(odd){}")
+	var root int32 = dtSibTree(nodes, attrs, text)
+	var c int32 = dom.FirstChild(nodes, 2)
+	var q int32 = 0
+	var bad int32 = 0
+	var hits int32 = 0
+	csstokens.CssTokenize(toks, css)
+	sheet.Build(rules, port.NewCells(), sels, port.NewCells(), port.NewCells(), port.NewCells(), css, toks)
+	for c >= 0 {
+		if dom.NodeAt(nodes, c, dom.NfKind()) != dom.NkText() {
+			port.CellsPush(kids, c)
+		}
+		c = dom.NodeAt(nodes, c, dom.NfNext())
+	}
+	for q < 12 {
+		var at int32 = q
+		var r int32 = 0
+		if order == 1 {
+			at = 11 - q
+		}
+		if order == 2 {
+			at = (q * 5) - (12 * dtDiv12(q*5))
+		}
+		var el int32 = port.CellsAt(kids, at)
+		for r < sheet.RuleCount(rules) {
+			if sheet.RuleAt(rules, r, sheet.RfKind()) == sheet.RkStyle() {
+				var from int32 = sheet.RuleAt(rules, r, sheet.RfSel())
+				var stop int32 = from + sheet.RuleAt(rules, r, sheet.RfSelLen())
+				var got int32 = selectors.MatchListIn(nodes, attrs, text, css, toks, sels, bounds, sibs, from, stop, el, root, port.NewCells(), port.NewCells(), -1, -1)
+				var plain int32 = selectors.MatchList(nodes, attrs, text, css, toks, sels, bounds, from, stop, el, root, port.NewCells(), port.NewCells(), -1, -1)
+				if got != plain {
+					bad += 1
+				}
+				hits += got
+			}
+			r += 1
+		}
+		q += 1
+	}
+	if want == 0 {
+		return bad
+	}
+	return hits
+}
+
+func TestTheSiblingMemoAnswersWhatTheWalkDoes(t *testing.T) {
+	port.AssertEq(t, dtSibRun(0, 0), 0, "tree order: every answer the walk's")
+	port.AssertEq(t, dtSibRun(1, 0), 0, "reverse order")
+	port.AssertEq(t, dtSibRun(2, 0), 0, "strided order")
+	// abacabaacbab: odd positions 6; from the end 3n+1 is 12,9,6,3 -> 4;
+	// the second of each type a,b,c 3; from its type's end odd: a 3 of 6,
+	// b 2 of 4, c 1 of 2 -> 6; first and last of type 3 each; only of
+	// type none; a b at an odd position: positions 2,6,10,12 -> none.
+	port.AssertEq(t, dtSibRun(0, 1), ((6+4)+(3+6))+(3+3), "and the answers are the counts the tree has")
+	port.AssertEq(t, dtSibRun(2, 1), dtSibRun(0, 1), "whatever the order")
+}

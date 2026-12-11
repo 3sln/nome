@@ -1002,6 +1002,7 @@ internal static class Cascadeloop {
         Port.Cells hits = Port.NewCells();
         Port.Cells best = Port.NewCells();
         Port.Cells bounds = Port.NewCells();
+        Port.Cells sibs = Port.NewCells();
         int size = 16;
         int added = 0;
         int q = Sheet.RuleAt(rules, 0, Sheet.RfFirstKid());
@@ -1124,7 +1125,7 @@ internal static class Cascadeloop {
                 }
                 while ((j2 < nh) && (Port.CellsAt(orule, Port.CellsAt(hits, j2)) == rule)) {
                     int sel = Port.CellsAt(osel, Port.CellsAt(hits, j2));
-                    int sp = Cascade.CcSelSpec(rules, sels, ix, nodes, attrs, text, b, toks, bounds, rule, sel, el, root, slotof, reg, reach, verdicts);
+                    int sp = Cascade.CcSelSpec(rules, sels, ix, nodes, attrs, text, b, toks, bounds, sibs, rule, sel, el, root, slotof, reg, reach, verdicts);
                     if (sp >= 0) {
                         int slot = Cascade.CcWantSlot(Port.CellsAt(ix, (rows0 + (sel * Cascade.CcIxStride())) + 1));
                         if (sp > Port.CellsAt(best, slot)) {

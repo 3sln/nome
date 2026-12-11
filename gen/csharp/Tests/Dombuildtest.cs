@@ -212,4 +212,112 @@ public static class Dombuildtest {
         Port.AssertEq(DtMatch(DtXhtml(), Port.TextBlob(":lang(en){color:red}"), 4), 0, "and not the lang it beats");
         Port.AssertEq(DtMatch(0, Port.TextBlob(":lang(fr){color:red}"), 3), 1, "in an HTML document too");
     }
+    internal static int DtSibTree(Port.Cells nodes, Port.Cells attrs, Port.Cells text) {
+        // doc 0 > html 1 > body 2 > twelve children `abacabaacbab`, a text
+        // node before each. Answers the html element.
+        int doc = Dombuild.DbDocument(nodes, 0);
+        byte[] x = Port.TextBlob("http://www.w3.org/1999/xhtml");
+        byte[] names = Port.TextBlob("abacabaacbab");
+        int h = Dombuild.DbElement(nodes, text, Port.TextBlob("html"), Dombuild.DbNsElement(x));
+        int b = Dombuild.DbElement(nodes, text, Port.TextBlob("body"), Dombuild.DbNsElement(x));
+        int i = 0;
+        Dombuild.DbAppend(nodes, doc, h);
+        Dombuild.DbAppend(nodes, h, b);
+        while (i < 12) {
+            int t = Dombuild.DbText(nodes, text, Port.TextBlob(" "));
+            int c = Port.BlobU8(names, i);
+            int e = -1;
+            Dombuild.DbAppend(nodes, b, t);
+            if (c == 97) {
+                e = Dombuild.DbElement(nodes, text, Port.TextBlob("a"), Dombuild.DbNsElement(x));
+            }
+            if (c == 98) {
+                e = Dombuild.DbElement(nodes, text, Port.TextBlob("b"), Dombuild.DbNsElement(x));
+            }
+            if (c == 99) {
+                e = Dombuild.DbElement(nodes, text, Port.TextBlob("c"), Dombuild.DbNsElement(x));
+            }
+            Dombuild.DbAppend(nodes, b, e);
+            i += 1;
+        }
+        Dombuild.DbFinish(nodes, attrs, text, doc);
+        return h;
+    }
+    internal static int DtDiv12(int v) {
+        int n = 0;
+        while ((v - ((n + 1) * 12)) >= 0) {
+            n += 1;
+        }
+        return n;
+    }
+    internal static int DtSibRun(int order, int want) {
+        // Every rule against the body's twelve children in `order` (0 tree
+        // order, 1 reverse, 2 strided by 5), one memo for the whole pass.
+        // `want` 0 answers how many answers differ from a fresh memo's, 1
+        // how many (element, rule) pairs matched.
+        Port.Cells nodes = Port.NewCells();
+        Port.Cells attrs = Port.NewCells();
+        Port.Cells text = Port.NewCells();
+        Port.Cells toks = Port.NewCells();
+        Port.Cells rules = Port.NewCells();
+        Port.Cells sels = Port.NewCells();
+        Port.Cells kids = Port.NewCells();
+        Port.Cells bounds = Port.NewCells();
+        Port.Cells sibs = Port.NewCells();
+        byte[] css = Port.TextBlob(":nth-child(2n+1){} :nth-last-child(3n+1){} :nth-of-type(2){} :nth-last-of-type(2n+1){} :first-of-type{} :last-of-type{} :only-of-type{} b:nth-child(odd){}");
+        int root = DtSibTree(nodes, attrs, text);
+        int c = Dom.FirstChild(nodes, 2);
+        int q = 0;
+        int bad = 0;
+        int hits = 0;
+        Csstokens.CssTokenize(toks, css);
+        Sheet.Build(rules, Port.NewCells(), sels, Port.NewCells(), Port.NewCells(), Port.NewCells(), css, toks);
+        while (c >= 0) {
+            if (Dom.NodeAt(nodes, c, Dom.NfKind()) != Dom.NkText()) {
+                Port.CellsPush(kids, c);
+            }
+            c = Dom.NodeAt(nodes, c, Dom.NfNext());
+        }
+        while (q < 12) {
+            int at = q;
+            int r = 0;
+            if (order == 1) {
+                at = 11 - q;
+            }
+            if (order == 2) {
+                at = (q * 5) - (12 * DtDiv12(q * 5));
+            }
+            int el = Port.CellsAt(kids, at);
+            while (r < Sheet.RuleCount(rules)) {
+                if (Sheet.RuleAt(rules, r, Sheet.RfKind()) == Sheet.RkStyle()) {
+                    int from = Sheet.RuleAt(rules, r, Sheet.RfSel());
+                    int stop = from + Sheet.RuleAt(rules, r, Sheet.RfSelLen());
+                    int got = Selectors.MatchListIn(nodes, attrs, text, css, toks, sels, bounds, sibs, from, stop, el, root, Port.NewCells(), Port.NewCells(), -1, -1);
+                    int plain = Selectors.MatchList(nodes, attrs, text, css, toks, sels, bounds, from, stop, el, root, Port.NewCells(), Port.NewCells(), -1, -1);
+                    if (got != plain) {
+                        bad += 1;
+                    }
+                    hits += got;
+                }
+                r += 1;
+            }
+            q += 1;
+        }
+        if (want == 0) {
+            return bad;
+        }
+        return hits;
+    }
+    [Xunit.Fact]
+    public static void TestTheSiblingMemoAnswersWhatTheWalkDoes() {
+        Port.AssertEq(DtSibRun(0, 0), 0, "tree order: every answer the walk's");
+        Port.AssertEq(DtSibRun(1, 0), 0, "reverse order");
+        Port.AssertEq(DtSibRun(2, 0), 0, "strided order");
+        // abacabaacbab: odd positions 6; from the end 3n+1 is 12,9,6,3 -> 4;
+        // the second of each type a,b,c 3; from its type's end odd: a 3 of 6,
+        // b 2 of 4, c 1 of 2 -> 6; first and last of type 3 each; only of
+        // type none; a b at an odd position: positions 2,6,10,12 -> none.
+        Port.AssertEq(DtSibRun(0, 1), ((6 + 4) + (3 + 6)) + (3 + 3), "and the answers are the counts the tree has");
+        Port.AssertEq(DtSibRun(2, 1), DtSibRun(0, 1), "whatever the order");
+    }
 }

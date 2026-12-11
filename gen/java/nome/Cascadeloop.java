@@ -1002,6 +1002,7 @@ final class Cascadeloop {
         Port.Cells hits = Port.newCells();
         Port.Cells best = Port.newCells();
         Port.Cells bounds = Port.newCells();
+        Port.Cells sibs = Port.newCells();
         int size = 16;
         int added = 0;
         int q = Sheet.ruleAt(rules, 0, Sheet.rfFirstKid());
@@ -1124,7 +1125,7 @@ final class Cascadeloop {
                 }
                 while ((j2 < nh) && (Port.cellsAt(orule, Port.cellsAt(hits, j2)) == rule)) {
                     int sel = Port.cellsAt(osel, Port.cellsAt(hits, j2));
-                    int sp = Cascade.ccSelSpec(rules, sels, ix, nodes, attrs, text, b, toks, bounds, rule, sel, el, root, slotof, reg, reach, verdicts);
+                    int sp = Cascade.ccSelSpec(rules, sels, ix, nodes, attrs, text, b, toks, bounds, sibs, rule, sel, el, root, slotof, reg, reach, verdicts);
                     if (sp >= 0) {
                         int slot = Cascade.ccWantSlot(Port.cellsAt(ix, (rows0 + (sel * Cascade.ccIxStride())) + 1));
                         if (sp > Port.cellsAt(best, slot)) {

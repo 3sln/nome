@@ -549,7 +549,7 @@ final class Cascade {
         }
         return Selectors.psBefore() + (slot - 1);
     }
-    public static int ccSelSpec(Port.Cells rules, Port.Cells sels, Port.Cells ix, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] b, Port.Cells toks, Port.Cells bounds, int r, int sel, int el, int root, Port.Cells slotof, Port.Cells reg, int scope, int verdicts) {
+    public static int ccSelSpec(Port.Cells rules, Port.Cells sels, Port.Cells ix, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] b, Port.Cells toks, Port.Cells bounds, Port.Cells sibs, int r, int sel, int el, int root, Port.Cells slotof, Port.Cells reg, int scope, int verdicts) {
         // One member of rule `r` -- selector row `sel` of the index -- asked
         // exactly as the pass about its own pseudo-element asked it
         // (`best-spec-ix`): passed over when its type or alternatives do not
@@ -590,7 +590,7 @@ final class Cascade {
         if (v == 2) {
             return -1;
         }
-        return Selectors.selMemberSpec(nodes, attrs, text, b, toks, sels, bounds, at, stop, el, root, slotof, reg, scope, want);
+        return Selectors.selMemberSpecIn(nodes, attrs, text, b, toks, sels, bounds, sibs, at, stop, el, root, slotof, reg, scope, want);
     }
     public static int ccCollectIx(Port.Cells cand, Port.Cells rules, Port.Cells decls, Port.Cells sels, Port.Cells ix, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] b, Port.Cells toks, Port.Cells bounds, Port.Cells owner, Port.Cells ord, Port.Cells applies, int el, int root, Port.Cells slotof, Port.Cells reg, int scope, int which, int origin, int ctx, int want) {
         // `cc-collect-as` over the sheet's index, `cc-sheet-index`: the
