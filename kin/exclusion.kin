@@ -2290,6 +2290,58 @@
                            (cells-at shapes (+ at (ex-rec-count))))))))
     (return -1)))
 
+(defn ^:pub ^I32 ex-rec-index [^Cells shapes ^:mut ^Cells ix]
+  (comment "D1669 (B21 ST35): `ex-rec-find`'s answers, made once. `ix` is a")
+  (comment "mark, the record count, then (box, where its record begins) for")
+  (comment "every record in the arena's order: mark 1 when the boxes ascend,")
+  (comment "so a box's first record is found by halving; 2 when they do not,")
+  (comment "and the reader scans as before. `rd-para-bands-at` asked")
+  (comment "`ex-rec-find` for each float it kept, and a refit asks again each")
+  (comment "page, so a document of 4,000 shape-outside floats walked the 4,000")
+  (comment "records each time. A reader may keep its own cells after the")
+  (comment "pairs (`rd-strips-memo`).")
+  (cells-drop ix 0)
+  (cells-push ix 1)
+  (cells-push ix 0)
+  (let [^I32 n (cells-len shapes)
+        ^:mut ^I32 at 0
+        ^:mut ^I32 last -1
+        ^:mut ^I32 got 0]
+    (while (< (+ at (ex-rec-head)) (+ n 1))
+      (let [^I32 b (cells-at shapes at)]
+        (if (< b last) (cells-set ix 0 2))
+        (set last b)
+        (cells-push ix b)
+        (cells-push ix at)
+        (set got (+ got 1))
+        (set at (+ at (+ (ex-rec-head) (cells-at shapes (+ at (ex-rec-count))))))))
+    (cells-set ix 1 got)
+    (return got)))
+
+(defn ^:pub ^I32 ex-rec-ord-ix [^Cells shapes ^:mut ^Cells ix ^I32 box]
+  (comment "Which record of `ex-rec-index`'s pairs is box `box`'s first, by")
+  (comment "halving (the index made on the first question an empty `ix` is")
+  (comment "asked), or -1: none, a negative box, or boxes that do not ascend.")
+  (if (== (cells-len ix) 0) (ex-rec-index shapes ix))
+  (if (or (!= (cells-at ix 0) 1) (< box 0)) (return -1))
+  (let [^I32 nrec (cells-at ix 1) ^:mut ^I32 lo 0 ^:mut ^I32 hi nrec]
+    (while (< lo hi)
+      (let [^I32 mid (quot (+ lo hi) 2)]
+        (if (< (cells-at ix (+ 2 (* mid 2))) box) (set lo (+ mid 1)) (set hi mid))))
+    (if (>= lo nrec) (return -1))
+    (if (!= (cells-at ix (+ 2 (* lo 2))) box) (return -1))
+    (return lo)))
+
+(defn ^:pub ^I32 ex-rec-find-ix [^Cells shapes ^:mut ^Cells ix ^I32 box]
+  (comment "`ex-rec-find` through `ex-rec-index` (D1669): the same record the")
+  (comment "scan meets first. A negative box, or an arena whose boxes do not")
+  (comment "ascend, is scanned.")
+  (if (== (cells-len ix) 0) (ex-rec-index shapes ix))
+  (if (or (!= (cells-at ix 0) 1) (< box 0)) (return (ex-rec-find shapes box)))
+  (let [^I32 k (ex-rec-ord-ix shapes ix box)]
+    (if (< k 0) (return -1))
+    (return (cells-at ix (+ 3 (* k 2))))))
+
 (defn ^:pub ^I32 ex-rec-at [^Cells shapes ^I32 at ^I32 field]
   (return (cells-at shapes (+ at field))))
 

@@ -2446,6 +2446,82 @@ internal static class Exclusion {
         }
         return -1;
     }
+    public static int ExRecIndex(Port.Cells shapes, Port.Cells ix) {
+        // D1669 (B21 ST35): `ex-rec-find`'s answers, made once. `ix` is a
+        // mark, the record count, then (box, where its record begins) for
+        // every record in the arena's order: mark 1 when the boxes ascend,
+        // so a box's first record is found by halving; 2 when they do not,
+        // and the reader scans as before. `rd-para-bands-at` asked
+        // `ex-rec-find` for each float it kept, and a refit asks again each
+        // page, so a document of 4,000 shape-outside floats walked the 4,000
+        // records each time. A reader may keep its own cells after the
+        // pairs (`rd-strips-memo`).
+        Port.CellsDrop(ix, 0);
+        Port.CellsPush(ix, 1);
+        Port.CellsPush(ix, 0);
+        int n = Port.CellsLen(shapes);
+        int at = 0;
+        int last = -1;
+        int got = 0;
+        while ((at + ExRecHead()) < (n + 1)) {
+            int b = Port.CellsAt(shapes, at);
+            if (b < last) {
+                Port.CellsSet(ix, 0, 2);
+            }
+            last = b;
+            Port.CellsPush(ix, b);
+            Port.CellsPush(ix, at);
+            got += 1;
+            at += ExRecHead() + Port.CellsAt(shapes, at + ExRecCount());
+        }
+        Port.CellsSet(ix, 1, got);
+        return got;
+    }
+    public static int ExRecOrdIx(Port.Cells shapes, Port.Cells ix, int box) {
+        // Which record of `ex-rec-index`'s pairs is box `box`'s first, by
+        // halving (the index made on the first question an empty `ix` is
+        // asked), or -1: none, a negative box, or boxes that do not ascend.
+        if (Port.CellsLen(ix) == 0) {
+            ExRecIndex(shapes, ix);
+        }
+        if ((Port.CellsAt(ix, 0) != 1) || (box < 0)) {
+            return -1;
+        }
+        int nrec = Port.CellsAt(ix, 1);
+        int lo = 0;
+        int hi = nrec;
+        while (lo < hi) {
+            int mid = (lo + hi) / 2;
+            if (Port.CellsAt(ix, 2 + (mid * 2)) < box) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        if (lo >= nrec) {
+            return -1;
+        }
+        if (Port.CellsAt(ix, 2 + (lo * 2)) != box) {
+            return -1;
+        }
+        return lo;
+    }
+    public static int ExRecFindIx(Port.Cells shapes, Port.Cells ix, int box) {
+        // `ex-rec-find` through `ex-rec-index` (D1669): the same record the
+        // scan meets first. A negative box, or an arena whose boxes do not
+        // ascend, is scanned.
+        if (Port.CellsLen(ix) == 0) {
+            ExRecIndex(shapes, ix);
+        }
+        if ((Port.CellsAt(ix, 0) != 1) || (box < 0)) {
+            return ExRecFind(shapes, box);
+        }
+        int k = ExRecOrdIx(shapes, ix, box);
+        if (k < 0) {
+            return -1;
+        }
+        return Port.CellsAt(ix, 3 + (k * 2));
+    }
     public static int ExRecAt(Port.Cells shapes, int at, int field) {
         return Port.CellsAt(shapes, at + field);
     }

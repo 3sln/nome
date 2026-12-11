@@ -284,4 +284,250 @@ public static class Pagelocaltest {
         Port.AssertEq(kept, steps, "a table in paragraph order keeps its index through every refit");
         Port.AssertEq(flts, kept, "each paragraph's floats through the index are the scan's");
     }
+    [Xunit.Fact]
+    public static void TestAnAppendedTableIsTheTablePutIn() {
+        Port.Cells tbands = Port.NewCells();
+        Port.Cells plain = Port.NewCells();
+        Port.Cells nb = Port.NewCells();
+        Port.Cells rowsof = Port.NewCells();
+        Port.Cells ix = Port.NewCells();
+        Port.Cells rl = Port.NewCells();
+        Port.Cells a = Port.NewCells();
+        Port.Cells b = Port.NewCells();
+        int s = 97;
+        int tr = 0;
+        int steps = 0;
+        int rowsok = 0;
+        int scanok = 0;
+        int closed = 0;
+        int grew = 0;
+        int refused = 0;
+        while (tr < 40) {
+            int nbx = 4 + PlPick(tr, 12);
+            int p = 0;
+            Port.CellsDrop(tbands, 0);
+            Port.CellsDrop(rowsof, 0);
+            Port.CellsFill(rowsof, nbx, 0);
+            while (p < nbx) {
+                s = PlNext(s);
+                int k = PlPick(s, 4);
+                while (k > 0) {
+                    s = PlNext(s);
+                    Row(tbands, p, PlPick(s, 50), 50 + PlPick(s, 90));
+                    k -= 1;
+                }
+                p += 1;
+            }
+            Port.CellsDrop(plain, 0);
+            Port.CellsAppend(plain, tbands, 0, Port.CellsLen(tbands));
+            Port.AssertThat(Textpass.TpBandIndexSorted(tbands, nbx, ix, rl) >= 0, "a table in paragraph order opens");
+            int step = 0;
+            while (step < 6) {
+                Port.CellsDrop(nb, 0);
+                s = PlNext(s);
+                int m = 1 + PlPick(s, 4);
+                while (m > 0) {
+                    s = PlNext(s);
+                    int q = PlPick(s, nbx);
+                    int cnt = PlPick(PlNext(s), 4);
+                    int c = 0;
+                    Port.CellsPush(nb, q);
+                    Port.CellsPush(nb, cnt * 6);
+                    while (c < cnt) {
+                        s = PlNext(s);
+                        Row(nb, q, PlPick(s, 40), 40 + PlPick(s, 99));
+                        c += 1;
+                    }
+                    m -= 1;
+                }
+                int before = Port.CellsLen(tbands);
+                Port.AssertEq(Projloop.PjXtPutNb(tbands, nb, rowsof, nbx, ix, rl), 1, "rows all their box's go in");
+                if (Port.CellsLen(tbands) > before) {
+                    grew += 1;
+                }
+                int at2 = 0;
+                Port.Cells one = Port.NewCells();
+                while (at2 < Port.CellsLen(nb)) {
+                    int cnt2 = Port.CellsAt(nb, at2 + 1);
+                    Port.CellsDrop(one, 0);
+                    Port.CellsAppend(one, nb, at2 + 2, cnt2);
+                    Projloop.PjBandsPut(plain, Port.CellsAt(nb, at2), one);
+                    at2 += 2 + cnt2;
+                }
+                steps += 1;
+                int box = 0;
+                int same = 1;
+                int sc = 1;
+                while (box < nbx) {
+                    Projloop.PjXtRows(tbands, ix, rl, box, a);
+                    Projloop.PjRowsFor(plain, box, b);
+                    if (PlSame(a, b) == 0) {
+                        same = 0;
+                    }
+                    Round.RdParaFlts(plain, box, 1, 500, b);
+                    Round.RdParaFltsIx(tbands, ix, rl, box, 1, 500, a);
+                    if (PlSame(a, b) == 0) {
+                        sc = 0;
+                    }
+                    Round.RdParaFlts(tbands, box, 0, 500, a);
+                    Round.RdParaFlts(plain, box, 0, 500, b);
+                    if (PlSame(a, b) == 0) {
+                        sc = 0;
+                    }
+                    box += 1;
+                }
+                rowsok += same;
+                scanok += sc;
+                step += 1;
+            }
+            Projloop.PjXtClose(tbands, ix, rl, nbx);
+            if (PlSame(tbands, plain) == 1) {
+                closed += 1;
+            }
+            // A put whose rows are not all its box's is refused, nothing written.
+            Port.CellsDrop(nb, 0);
+            Port.CellsPush(nb, 1);
+            Port.CellsPush(nb, 6);
+            Row(nb, 2, 0, 10);
+            Textpass.TpBandIndexSorted(tbands, nbx, ix, rl);
+            Port.CellsDrop(a, 0);
+            Port.CellsAppend(a, tbands, 0, Port.CellsLen(tbands));
+            if ((Projloop.PjXtPutNb(tbands, nb, rowsof, nbx, ix, rl) == 0) && (PlSame(a, tbands) == 1)) {
+                refused += 1;
+            }
+            tr += 1;
+        }
+        Port.AssertEq(rowsok, steps, "every box's rows through the index are the table put in alone's");
+        Port.AssertEq(scanok, steps, "the text pass reads each paragraph's floats as on that table");
+        Port.AssertEq(closed, 40, "closed, the table is the table put in alone");
+        Port.AssertEq(refused, 40, "rows not their box's are refused");
+        Port.AssertThat(grew > (steps / 2), "over puts that append");
+    }
+    internal static int PlShape(Port.Cells a, int box, int extra) {
+        // One record: box, function, reference box, margin, count, then
+        // `extra` cells.
+        Port.CellsPush(a, box);
+        Port.CellsPush(a, 2);
+        Port.CellsPush(a, 0);
+        Port.CellsPush(a, 0);
+        Port.CellsPush(a, extra);
+        int k = 0;
+        while (k < extra) {
+            Port.CellsPush(a, box + k);
+            k += 1;
+        }
+        return Port.CellsLen(a);
+    }
+    [Xunit.Fact]
+    public static void TestTheShapeRecordIndexAnswersTheScan() {
+        Port.Cells up = Port.NewCells();
+        Port.Cells down = Port.NewCells();
+        Port.Cells ix = Port.NewCells();
+        Port.Cells ix2 = Port.NewCells();
+        int s = 7;
+        int tr = 0;
+        int wrong = 0;
+        int asked = 0;
+        int found = 0;
+        int halved = 0;
+        while (tr < 30) {
+            int nrec = PlPick(tr, 9);
+            int r = 0;
+            int box = 0;
+            int hi = 0;
+            Port.CellsDrop(up, 0);
+            Port.CellsDrop(down, 0);
+            Port.CellsDrop(ix, 0);
+            Port.CellsDrop(ix2, 0);
+            while (r < nrec) {
+                s = PlNext(s);
+                box += PlPick(s, 3);
+                PlShape(up, box, PlPick(PlNext(s), 5));
+                r += 1;
+            }
+            hi = box + 3;
+            // The same boxes, falling.
+            int b2 = hi;
+            while (b2 > 0) {
+                b2 -= 1;
+                if (PlPick(b2, 2) == 0) {
+                    PlShape(down, b2, 1);
+                }
+            }
+            int q = -2;
+            while (q <= hi) {
+                if (Exclusion.ExRecFindIx(up, ix, q) != Exclusion.ExRecFind(up, q)) {
+                    wrong += 1;
+                }
+                if (Exclusion.ExRecFindIx(down, ix2, q) != Exclusion.ExRecFind(down, q)) {
+                    wrong += 1;
+                }
+                if (Exclusion.ExRecFind(up, q) >= 0) {
+                    found += 1;
+                }
+                asked += 1;
+                q += 1;
+            }
+            if ((nrec > 1) && (Port.CellsAt(ix, 0) == 1)) {
+                halved += 1;
+            }
+            tr += 1;
+        }
+        Port.AssertEq(wrong, 0, "every box's record is the scan's");
+        Port.AssertThat((found > 50) && (found < (asked - 50)), "boxes with records and boxes without");
+        Port.AssertThat(halved > 20, "found by halving where the boxes ascend");
+    }
+    [Xunit.Fact]
+    public static void TestTheOwnerChainIsTheScan() {
+        Port.Cells placed = Port.NewCells();
+        Port.Cells head = Port.NewCells();
+        Port.Cells nxt = Port.NewCells();
+        int s = 11;
+        int tr = 0;
+        int wrong = 0;
+        int visits = 0;
+        while (tr < 30) {
+            int n = PlPick(PlNext(tr), 40);
+            int i = 0;
+            Port.CellsDrop(placed, 0);
+            while (i < n) {
+                s = PlNext(s);
+                Port.CellsPush(placed, PlPick(s, 5));
+                Port.CellsPush(placed, PlPick(PlNext(s), 9) - 1);
+                Port.CellsPush(placed, i);
+                Port.CellsPush(placed, 0);
+                Port.CellsPush(placed, 0);
+                i += 1;
+            }
+            s = PlNext(s);
+            int from = PlPick(s, n + 1);
+            int to = n;
+            int box = -1;
+            Round.RdOwnerChain(placed, from, to, head, nxt);
+            while (box < 10) {
+                Port.Cells walk = Port.NewCells();
+                Port.Cells scan = Port.NewCells();
+                int p = Round.RdOwnerFirst(head, box, from, to);
+                int q = from;
+                while (p < to) {
+                    Port.CellsPush(walk, p);
+                    p = Round.RdOwnerNext(nxt, box, from, p, to);
+                }
+                while (q < to) {
+                    if ((box < 0) || (Port.CellsAt(placed, (q * 5) + 1) == box)) {
+                        Port.CellsPush(scan, q);
+                    }
+                    q += 1;
+                }
+                if (PlSame(walk, scan) == 0) {
+                    wrong += 1;
+                }
+                visits += Port.CellsLen(walk);
+                box += 1;
+            }
+            tr += 1;
+        }
+        Port.AssertEq(wrong, 0, "each box's walk is the scan's, in order");
+        Port.AssertThat(visits > 200, "over enough placements to mean it");
+    }
 }

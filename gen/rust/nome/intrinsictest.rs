@@ -421,3 +421,168 @@ fn test_intrinsic_refold_visits_the_dirty_paragraph_and_its_parent() {
     crate::port::assert_eq(in_at(intr, 0, in_max()), 25600, "the parent sees the new paragraph");
     crate::port::assert_eq(in_at(intr, 2, in_min()), 3200, "the clean sibling keeps its width");
 }
+pub(crate) fn kf_next(s: i32) -> i32 {
+    let m: i32 = (s * 75) + 74;
+    return m - ((m / 65537) * 65537);
+}
+pub(crate) fn kf_pick(s: i32, n: i32) -> i32 {
+    return s - ((s / n) * n);
+}
+pub(crate) fn if_zero(v: i32) -> i32 {
+    if v == 0 {
+        return 1;
+    }
+    return 0;
+}
+#[test]
+fn test_the_kept_fold_is_the_whole_fold() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let intr: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let intr2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let raw: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let dirty: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let dirty2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let dl: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fc: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let changed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let isflt: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let parents: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let css: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let css_bytes: &mut Vec<u8> = &mut Vec::<u8>::new();
+    let empty_css: &[u8] = &(css_bytes)[..];
+    let n: i32 = 100;
+    let mut s: i32 = 5;
+    let mut i: i32 = 0;
+    let mut same: i32 = 0;
+    let mut rounds: i32 = 0;
+    // Boxes: el outer inner marker first count split.
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, ot_block());
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, n);
+    crate::port::cells_push(boxes, -1);
+    i = 1;
+    while i <= n {
+        crate::port::cells_push(kids, i);
+        crate::port::cells_push(boxes, 0);
+        crate::port::cells_push(boxes, ot_block());
+        crate::port::cells_push(boxes, 0);
+        crate::port::cells_push(boxes, 0);
+        crate::port::cells_push(boxes, (n - 1) + i);
+        crate::port::cells_push(boxes, 1);
+        crate::port::cells_push(boxes, -1);
+        i += 1;
+    }
+    i = 1;
+    while i <= n {
+        crate::port::cells_push(kids, n + i);
+        crate::port::cells_push(boxes, 0);
+        crate::port::cells_push(boxes, ot_inline());
+        crate::port::cells_push(boxes, 0);
+        crate::port::cells_push(boxes, 0);
+        crate::port::cells_push(boxes, 0);
+        crate::port::cells_push(boxes, 0);
+        crate::port::cells_push(boxes, -1);
+        i += 1;
+    }
+    // Facts: the root, each paragraph (a float a third of the time, a
+    // clear a fifth), each inline box.
+    af_push(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, 1, 0);
+    i = 1;
+    while i <= n {
+        s = kf_next(s);
+        let flt: i32 = if_zero(kf_pick(s, 3));
+        let clr: i32 = if_zero(kf_pick(kf_next(s), 5));
+        crate::port::cells_push(isflt, flt);
+        af_push(facts, 1 - flt, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, clr);
+        i += 1;
+    }
+    i = 1;
+    while i <= n {
+        af_push(facts, 1, 0, 0, 0, 0, 1, 0, 1, 0, 1, 0, 0);
+        i += 1;
+    }
+    // Model: mbs mbe mis mie ebs ebe eis eie bsize isize.
+    bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, sz_auto(), sz_auto());
+    i = 1;
+    while i <= n {
+        s = kf_next(s);
+        let mi: i32 = kf_pick(s, 900) - 300;
+        let ei: i32 = kf_pick(kf_next(s), 400);
+        bm_push(model, 0, 0, mi, 0 - (mi / 2), 0, 0, ei, ei, sz_auto(), sz_auto());
+        if crate::port::cells_at(isflt, i - 1) == 1 {
+            bm_set_float(model, i, 1 + kf_pick(s, 2));
+        }
+        i += 1;
+    }
+    i = 1;
+    while i <= n {
+        bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, sz_auto(), sz_auto());
+        i += 1;
+    }
+    // Rows, and the parents.
+    in_push(intr, 0, 0);
+    in_push(raw, 0, 0);
+    crate::port::cells_push(parents, -1);
+    i = 1;
+    while i <= n {
+        s = kf_next(s);
+        let a: i32 = kf_pick(s, 6400);
+        let b: i32 = kf_pick(s, 6400) + kf_pick(kf_next(s), 30000);
+        in_push(intr, a, b);
+        in_push(raw, a, b);
+        crate::port::cells_push(parents, 0);
+        i += 1;
+    }
+    i = 1;
+    while i <= n {
+        in_push(intr, 0, 0);
+        in_push(raw, 0, 0);
+        crate::port::cells_push(parents, i);
+        i += 1;
+    }
+    in_fill(boxes, kids, facts, model, intr, 0);
+    crate::port::cells_append(intr2, intr, 0, crate::port::cells_len(intr));
+    while rounds < 42 {
+        crate::port::cells_drop(changed, 0);
+        s = kf_next(s);
+        let mut m: i32 = 1 + kf_pick(s, 4);
+        while m > 0 {
+            s = kf_next(s);
+            let p: i32 = 1 + kf_pick(s, n);
+            let lo: i32 = kf_pick(kf_next(s), 6400);
+            let mut hi: i32 = lo + kf_pick(s, 40000);
+            if rounds >= 40 {
+                hi = 1100000000;
+            }
+            crate::port::cells_set(raw, p * 2, lo);
+            crate::port::cells_set(raw, (p * 2) + 1, hi);
+            crate::port::cells_push(changed, p);
+            m -= 1;
+        }
+        in_replace_changed(parents, raw, changed, intr2, dirty2);
+        in_fill_changed(boxes, kids, facts, model, intr2, empty_css, css, dirty2, 0);
+        in_replace_changed_x(parents, raw, changed, intr, dirty, dl);
+        in_fill_changed_x(boxes, kids, facts, model, intr, empty_css, css, dirty, dl, parents, fc, 0);
+        let mut c: i32 = 0;
+        let mut ok: i32 = 1;
+        if crate::port::cells_len(intr) != crate::port::cells_len(intr2) {
+            ok = 0;
+        }
+        while (ok == 1) && (c < crate::port::cells_len(intr)) {
+            if crate::port::cells_at(intr, c) != crate::port::cells_at(intr2, c) {
+                ok = 0;
+            }
+            c += 1;
+        }
+        same += ok;
+        rounds += 1;
+    }
+    crate::port::assert_eq(same, 42, "every row the whole fold's, through refits and saturation");
+    crate::port::assert_that(crate::port::cells_len(fc) > (1 + (2 * ((2 * n) + 1))), "and the root kept a tree");
+}

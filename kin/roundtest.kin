@@ -79,7 +79,7 @@
                                 rd-pages-open rd-pages-step rd-pages-close
                                 rd-page-start-state rd-page-rewind
                                 rd-page-starts-same rd-page-bands-in
-                                rd-bix-parents rd-para-bands-of
+                                rd-bix-parents rd-para-bands-of rd-para-bands-x
                                 rd-pst-prevmark rd-pst-log
                                 rd-tok-put rd-tokens-in rd-page-mark
                                 rd-page-unwind]]
@@ -3483,6 +3483,57 @@
     (assert-eq (fl-band-end scratch 2560 3840 25600) 19200 "300px at the middle")
     (assert-eq (rd-bands-at out 0 (rd-bands-side)) 1 "the end side")
     (assert-eq (rd-bands-at out 0 (rd-bands-inline-end)) 25600 "the far edge")))
+
+;; D1669 (B21 ST35): A KEPT SHAPE CACHE ANSWERS AS A FRESH ONE. `rd-para-bands-x`
+;; keeps each shape-outside float's last cut (`rd-strips-memo`) in a cache the
+;; projection holds across pages and rounds, keyed by everything the cut
+;; reads. One cache, kept across a float on either side, at three places,
+;; with and without padding (a content-box circle, so the padding moves it),
+;; and the paragraph at three heights against it --
+;; each asked twice, so once a cut and once a kept one -- gives every row the
+;; fresh computation gives.
+(deftest test-a-kept-shape-cache-answers-as-a-fresh-one
+  (let [^Cells shix (new-cells) ^Cells fresh (new-cells) ^Cells kept (new-cells)
+        ^:mut ^I32 trials 0 ^:mut ^I32 same 0 ^:mut ^I32 rows 0 ^:mut ^I32 side 1]
+    (while (<= side 2)
+      (let [^:mut ^I32 xi 0]
+        (while (< xi 3)
+          (let [^:mut ^I32 edges 0]
+            (while (<= edges 640)
+              (let [^:mut ^I32 yi 0]
+                (while (< yi 3)
+                  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+                        ^Cells facts (new-cells) ^Cells model (new-cells)
+                        ^Cells frags (new-cells) ^Cells placed (new-cells)
+                        ^Cells lines (new-cells) ^Cells nowin (new-cells)
+                        ^Cells shapes (new-cells) ^:mut ^I32 rep 0]
+                    (rsh-fixture boxes kids facts model frags placed lines side (* xi 9600) edges)
+                    (cells-set placed 9 (- (* yi 1900) 1280))
+                    (comment "A circle of the CONTENT box, so the padding moves it.")
+                    (rsh-head shapes (ex-fn-circle) (ex-ref-content) 0 7)
+                    (cells-push shapes (ex-radius-length))
+                    (rsh-pair shapes 3200 0)
+                    (rsh-pair shapes 3200 0)
+                    (rsh-pair shapes 3200 0)
+                    (rd-para-bands frags placed boxes kids facts model lines nowin shapes fresh)
+                    (while (< rep 2)
+                      (do (rd-para-bands-x frags placed boxes kids facts model lines nowin shapes shix kept)
+                          (set trials (+ trials 1))
+                          (set rows (+ rows (rd-bands-count kept)))
+                          (if (== (cells-len kept) (cells-len fresh))
+                            (let [^:mut ^I32 c 0 ^:mut ^I32 ok 1]
+                              (while (< c (cells-len kept))
+                                (do (if (!= (cells-at kept c) (cells-at fresh c)) (set ok 0))
+                                    (set c (+ c 1))))
+                              (set same (+ same ok))))
+                          (set rep (+ rep 1))))
+                    (set yi (+ yi 1))))
+                (set edges (+ edges 640))))
+            (set xi (+ xi 1))))
+        (set side (+ side 1))))
+    (assert-eq same trials "every row the fresh computation's")
+    (assert-that (> rows (* trials 5)) "over floats cut into strips")
+    (assert-that (> (cells-len shix) 30) "and the cache kept them")))
 
 ;; THE NEXT PAGE'S TOKEN IS EACH BOX'S LAST ROW ON THIS ONE (D1013): a paragraph
 ;; that stopped at the foot of one column and finished in the next has both rows

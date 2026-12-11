@@ -3217,6 +3217,70 @@ fn test_rd_para_bands_shapes_on_the_end_side() {
     crate::port::assert_eq(rd_bands_at(out, 0, rd_bands_inline_end()), 25600, "the far edge");
 }
 #[test]
+fn test_a_kept_shape_cache_answers_as_a_fresh_one() {
+    let shix: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fresh: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kept: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut trials: i32 = 0;
+    let mut same: i32 = 0;
+    let mut rows: i32 = 0;
+    let mut side: i32 = 1;
+    while side <= 2 {
+        let mut xi: i32 = 0;
+        while xi < 3 {
+            let mut edges: i32 = 0;
+            while edges <= 640 {
+                let mut yi: i32 = 0;
+                while yi < 3 {
+                    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                    let placed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                    let lines: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                    let nowin: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                    let shapes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                    let mut rep: i32 = 0;
+                    rsh_fixture(boxes, kids, facts, model, frags, placed, lines, side, xi * 9600, edges);
+                    crate::port::cells_set(placed, 9, (yi * 1900) - 1280);
+                    // A circle of the CONTENT box, so the padding moves it.
+                    rsh_head(shapes, ex_fn_circle(), ex_ref_content(), 0, 7);
+                    crate::port::cells_push(shapes, ex_radius_length());
+                    rsh_pair(shapes, 3200, 0);
+                    rsh_pair(shapes, 3200, 0);
+                    rsh_pair(shapes, 3200, 0);
+                    rd_para_bands(frags, placed, boxes, kids, facts, model, lines, nowin, shapes, fresh);
+                    while rep < 2 {
+                        rd_para_bands_x(frags, placed, boxes, kids, facts, model, lines, nowin, shapes, shix, kept);
+                        trials += 1;
+                        rows += rd_bands_count(kept);
+                        if crate::port::cells_len(kept) == crate::port::cells_len(fresh) {
+                            let mut c: i32 = 0;
+                            let mut ok: i32 = 1;
+                            while c < crate::port::cells_len(kept) {
+                                if crate::port::cells_at(kept, c) != crate::port::cells_at(fresh, c) {
+                                    ok = 0;
+                                }
+                                c += 1;
+                            }
+                            same += ok;
+                        }
+                        rep += 1;
+                    }
+                    yi += 1;
+                }
+                edges += 640;
+            }
+            xi += 1;
+        }
+        side += 1;
+    }
+    crate::port::assert_eq(same, trials, "every row the fresh computation's");
+    crate::port::assert_that(rows > (trials * 5), "over floats cut into strips");
+    crate::port::assert_that(crate::port::cells_len(shix) > 30, "and the cache kept them");
+}
+#[test]
 fn test_a_finished_row_undoes_an_earlier_stop_on_the_same_page() {
     let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();

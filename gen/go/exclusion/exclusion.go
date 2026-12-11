@@ -2578,6 +2578,86 @@ func ExRecFind(shapes *port.Cells, box int32) int32 {
 	return -1
 }
 
+func ExRecIndex(shapes *port.Cells, ix *port.Cells) int32 {
+	shapesV := shapes.V
+	// D1669 (B21 ST35): `ex-rec-find`'s answers, made once. `ix` is a
+	// mark, the record count, then (box, where its record begins) for
+	// every record in the arena's order: mark 1 when the boxes ascend,
+	// so a box's first record is found by halving; 2 when they do not,
+	// and the reader scans as before. `rd-para-bands-at` asked
+	// `ex-rec-find` for each float it kept, and a refit asks again each
+	// page, so a document of 4,000 shape-outside floats walked the 4,000
+	// records each time. A reader may keep its own cells after the
+	// pairs (`rd-strips-memo`).
+	port.CellsDrop(ix, 0)
+	port.CellsPush(ix, 1)
+	port.CellsPush(ix, 0)
+	var n int32 = int32(len(shapesV))
+	var at int32 = 0
+	var last int32 = -1
+	var got int32 = 0
+	for (at + ExRecHead()) < (n + 1) {
+		var b int32 = shapesV[at]
+		if b < last {
+			port.CellsSet(ix, 0, 2)
+		}
+		last = b
+		port.CellsPush(ix, b)
+		port.CellsPush(ix, at)
+		got += 1
+		at += ExRecHead() + shapesV[at+ExRecCount()]
+	}
+	port.CellsSet(ix, 1, got)
+	return got
+}
+
+func ExRecOrdIx(shapes *port.Cells, ix *port.Cells, box int32) int32 {
+	// Which record of `ex-rec-index`'s pairs is box `box`'s first, by
+	// halving (the index made on the first question an empty `ix` is
+	// asked), or -1: none, a negative box, or boxes that do not ascend.
+	if port.CellsLen(ix) == 0 {
+		ExRecIndex(shapes, ix)
+	}
+	if (port.CellsAt(ix, 0) != 1) || (box < 0) {
+		return -1
+	}
+	var nrec int32 = port.CellsAt(ix, 1)
+	var lo int32 = 0
+	var hi int32 = nrec
+	for lo < hi {
+		var mid int32 = (lo + hi) / 2
+		if port.CellsAt(ix, 2+(mid*2)) < box {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	if lo >= nrec {
+		return -1
+	}
+	if port.CellsAt(ix, 2+(lo*2)) != box {
+		return -1
+	}
+	return lo
+}
+
+func ExRecFindIx(shapes *port.Cells, ix *port.Cells, box int32) int32 {
+	// `ex-rec-find` through `ex-rec-index` (D1669): the same record the
+	// scan meets first. A negative box, or an arena whose boxes do not
+	// ascend, is scanned.
+	if port.CellsLen(ix) == 0 {
+		ExRecIndex(shapes, ix)
+	}
+	if (port.CellsAt(ix, 0) != 1) || (box < 0) {
+		return ExRecFind(shapes, box)
+	}
+	var k int32 = ExRecOrdIx(shapes, ix, box)
+	if k < 0 {
+		return -1
+	}
+	return port.CellsAt(ix, 3+(k*2))
+}
+
 func ExRecAt(shapes *port.Cells, at int32, field int32) int32 {
 	shapesV := shapes.V
 	return shapesV[at+field]

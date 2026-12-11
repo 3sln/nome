@@ -4,6 +4,7 @@
 package pagelocaltest
 
 import (
+	"nome/exclusion"
 	"nome/port"
 	"nome/projloop"
 	"nome/round"
@@ -297,4 +298,251 @@ func TestTheKeptBandIndexIsTheIndexBuiltAgain(t *testing.T) {
 	port.AssertEq(t, holds, steps+kept, "the table is each paragraph's put alone, and the kept index the one built again")
 	port.AssertEq(t, kept, steps, "a table in paragraph order keeps its index through every refit")
 	port.AssertEq(t, flts, kept, "each paragraph's floats through the index are the scan's")
+}
+
+func TestAnAppendedTableIsTheTablePutIn(t *testing.T) {
+	var tbands *port.Cells = port.NewCells()
+	var plain *port.Cells = port.NewCells()
+	var nb *port.Cells = port.NewCells()
+	var rowsof *port.Cells = port.NewCells()
+	var ix *port.Cells = port.NewCells()
+	var rl *port.Cells = port.NewCells()
+	var a *port.Cells = port.NewCells()
+	var b *port.Cells = port.NewCells()
+	var s int32 = 97
+	var tr int32 = 0
+	var steps int32 = 0
+	var rowsok int32 = 0
+	var scanok int32 = 0
+	var closed int32 = 0
+	var grew int32 = 0
+	var refused int32 = 0
+	for tr < 40 {
+		var nbx int32 = 4 + plPick(tr, 12)
+		var p int32 = 0
+		port.CellsDrop(tbands, 0)
+		port.CellsDrop(rowsof, 0)
+		port.CellsFill(rowsof, nbx, 0)
+		for p < nbx {
+			s = plNext(s)
+			var k int32 = plPick(s, 4)
+			for k > 0 {
+				s = plNext(s)
+				row(tbands, p, plPick(s, 50), 50+plPick(s, 90))
+				k -= 1
+			}
+			p += 1
+		}
+		port.CellsDrop(plain, 0)
+		port.CellsAppend(plain, tbands, 0, port.CellsLen(tbands))
+		port.AssertThat(t, textpass.TpBandIndexSorted(tbands, nbx, ix, rl) >= 0, "a table in paragraph order opens")
+		var step int32 = 0
+		for step < 6 {
+			port.CellsDrop(nb, 0)
+			s = plNext(s)
+			var m int32 = 1 + plPick(s, 4)
+			for m > 0 {
+				s = plNext(s)
+				var q int32 = plPick(s, nbx)
+				var cnt int32 = plPick(plNext(s), 4)
+				var c int32 = 0
+				port.CellsPush(nb, q)
+				port.CellsPush(nb, cnt*6)
+				for c < cnt {
+					s = plNext(s)
+					row(nb, q, plPick(s, 40), 40+plPick(s, 99))
+					c += 1
+				}
+				m -= 1
+			}
+			var before int32 = port.CellsLen(tbands)
+			port.AssertEq(t, projloop.PjXtPutNb(tbands, nb, rowsof, nbx, ix, rl), 1, "rows all their box's go in")
+			if port.CellsLen(tbands) > before {
+				grew += 1
+			}
+			var at2 int32 = 0
+			var one *port.Cells = port.NewCells()
+			for at2 < port.CellsLen(nb) {
+				var cnt2 int32 = port.CellsAt(nb, at2+1)
+				port.CellsDrop(one, 0)
+				port.CellsAppend(one, nb, at2+2, cnt2)
+				projloop.PjBandsPut(plain, port.CellsAt(nb, at2), one)
+				at2 += 2 + cnt2
+			}
+			steps += 1
+			var box int32 = 0
+			var same int32 = 1
+			var sc int32 = 1
+			for box < nbx {
+				projloop.PjXtRows(tbands, ix, rl, box, a)
+				projloop.PjRowsFor(plain, box, b)
+				if plSame(a, b) == 0 {
+					same = 0
+				}
+				round.RdParaFlts(plain, box, 1, 500, b)
+				round.RdParaFltsIx(tbands, ix, rl, box, 1, 500, a)
+				if plSame(a, b) == 0 {
+					sc = 0
+				}
+				round.RdParaFlts(tbands, box, 0, 500, a)
+				round.RdParaFlts(plain, box, 0, 500, b)
+				if plSame(a, b) == 0 {
+					sc = 0
+				}
+				box += 1
+			}
+			rowsok += same
+			scanok += sc
+			step += 1
+		}
+		projloop.PjXtClose(tbands, ix, rl, nbx)
+		if plSame(tbands, plain) == 1 {
+			closed += 1
+		}
+		// A put whose rows are not all its box's is refused, nothing written.
+		port.CellsDrop(nb, 0)
+		port.CellsPush(nb, 1)
+		port.CellsPush(nb, 6)
+		row(nb, 2, 0, 10)
+		textpass.TpBandIndexSorted(tbands, nbx, ix, rl)
+		port.CellsDrop(a, 0)
+		port.CellsAppend(a, tbands, 0, port.CellsLen(tbands))
+		if (projloop.PjXtPutNb(tbands, nb, rowsof, nbx, ix, rl) == 0) && (plSame(a, tbands) == 1) {
+			refused += 1
+		}
+		tr += 1
+	}
+	port.AssertEq(t, rowsok, steps, "every box's rows through the index are the table put in alone's")
+	port.AssertEq(t, scanok, steps, "the text pass reads each paragraph's floats as on that table")
+	port.AssertEq(t, closed, 40, "closed, the table is the table put in alone")
+	port.AssertEq(t, refused, 40, "rows not their box's are refused")
+	port.AssertThat(t, grew > (steps/2), "over puts that append")
+}
+
+func plShape(a *port.Cells, box int32, extra int32) int32 {
+	// One record: box, function, reference box, margin, count, then
+	// `extra` cells.
+	port.CellsPush(a, box)
+	port.CellsPush(a, 2)
+	port.CellsPush(a, 0)
+	port.CellsPush(a, 0)
+	port.CellsPush(a, extra)
+	var k int32 = 0
+	for k < extra {
+		port.CellsPush(a, box+k)
+		k += 1
+	}
+	return port.CellsLen(a)
+}
+
+func TestTheShapeRecordIndexAnswersTheScan(t *testing.T) {
+	var up *port.Cells = port.NewCells()
+	var down *port.Cells = port.NewCells()
+	var ix *port.Cells = port.NewCells()
+	var ix2 *port.Cells = port.NewCells()
+	var s int32 = 7
+	var tr int32 = 0
+	var wrong int32 = 0
+	var asked int32 = 0
+	var found int32 = 0
+	var halved int32 = 0
+	for tr < 30 {
+		var nrec int32 = plPick(tr, 9)
+		var r int32 = 0
+		var box int32 = 0
+		var hi int32 = 0
+		port.CellsDrop(up, 0)
+		port.CellsDrop(down, 0)
+		port.CellsDrop(ix, 0)
+		port.CellsDrop(ix2, 0)
+		for r < nrec {
+			s = plNext(s)
+			box += plPick(s, 3)
+			plShape(up, box, plPick(plNext(s), 5))
+			r += 1
+		}
+		hi = box + 3
+		// The same boxes, falling.
+		var b2 int32 = hi
+		for b2 > 0 {
+			b2 -= 1
+			if plPick(b2, 2) == 0 {
+				plShape(down, b2, 1)
+			}
+		}
+		var q int32 = -2
+		for q <= hi {
+			if exclusion.ExRecFindIx(up, ix, q) != exclusion.ExRecFind(up, q) {
+				wrong += 1
+			}
+			if exclusion.ExRecFindIx(down, ix2, q) != exclusion.ExRecFind(down, q) {
+				wrong += 1
+			}
+			if exclusion.ExRecFind(up, q) >= 0 {
+				found += 1
+			}
+			asked += 1
+			q += 1
+		}
+		if (nrec > 1) && (port.CellsAt(ix, 0) == 1) {
+			halved += 1
+		}
+		tr += 1
+	}
+	port.AssertEq(t, wrong, 0, "every box's record is the scan's")
+	port.AssertThat(t, (found > 50) && (found < (asked-50)), "boxes with records and boxes without")
+	port.AssertThat(t, halved > 20, "found by halving where the boxes ascend")
+}
+
+func TestTheOwnerChainIsTheScan(t *testing.T) {
+	var placed *port.Cells = port.NewCells()
+	var head *port.Cells = port.NewCells()
+	var nxt *port.Cells = port.NewCells()
+	var s int32 = 11
+	var tr int32 = 0
+	var wrong int32 = 0
+	var visits int32 = 0
+	for tr < 30 {
+		var n int32 = plPick(plNext(tr), 40)
+		var i int32 = 0
+		port.CellsDrop(placed, 0)
+		for i < n {
+			s = plNext(s)
+			port.CellsPush(placed, plPick(s, 5))
+			port.CellsPush(placed, plPick(plNext(s), 9)-1)
+			port.CellsPush(placed, i)
+			port.CellsPush(placed, 0)
+			port.CellsPush(placed, 0)
+			i += 1
+		}
+		s = plNext(s)
+		var from int32 = plPick(s, n+1)
+		var to int32 = n
+		var box int32 = -1
+		round.RdOwnerChain(placed, from, to, head, nxt)
+		for box < 10 {
+			var walk *port.Cells = port.NewCells()
+			var scan *port.Cells = port.NewCells()
+			var p int32 = round.RdOwnerFirst(head, box, from, to)
+			var q int32 = from
+			for p < to {
+				port.CellsPush(walk, p)
+				p = round.RdOwnerNext(nxt, box, from, p, to)
+			}
+			for q < to {
+				if (box < 0) || (port.CellsAt(placed, (q*5)+1) == box) {
+					port.CellsPush(scan, q)
+				}
+				q += 1
+			}
+			if plSame(walk, scan) == 0 {
+				wrong += 1
+			}
+			visits += port.CellsLen(walk)
+			box += 1
+		}
+		tr += 1
+	}
+	port.AssertEq(t, wrong, 0, "each box's walk is the scan's, in order")
+	port.AssertThat(t, visits > 200, "over enough placements to mean it")
 }

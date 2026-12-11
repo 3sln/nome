@@ -171,6 +171,15 @@ public static class Bgpagetest {
         Port.CellsSet(placed, 10, 4);
         Port.AssertEq(Round.RdPageOrder(placed, perm, starts), 1, "and once it does not");
         Port.AssertEq(Port.CellsAt(perm, 2), 2, "page 4's row last");
+        // D1669: THE SAME BOXES LATE IN A DOCUMENT (a page-local refit's
+        // placements): box 2002 on page 3, then on page 1, still falls.
+        Port.CellsSet(placed, 1, 2001);
+        Port.CellsSet(placed, 6, 2002);
+        Port.CellsSet(placed, 11, 2002);
+        Port.CellsSet(placed, 10, 1);
+        Port.AssertEq(Round.RdPageOrder(placed, perm, starts), 0, "a late box falls too");
+        Port.CellsSet(placed, 6, 2003);
+        Port.AssertEq(Round.RdPageOrder(placed, perm, starts), 1, "and two late boxes do not");
     }
     [Xunit.Fact]
     public static void TestAnOutOfFlowBoxSSourcePage() {

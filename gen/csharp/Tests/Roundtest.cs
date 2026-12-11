@@ -3202,6 +3202,70 @@ public static class Roundtest {
         Port.AssertEq(Round.RdBandsAt(@out, 0, Round.RdBandsInlineEnd()), 25600, "the far edge");
     }
     [Xunit.Fact]
+    public static void TestAKeptShapeCacheAnswersAsAFreshOne() {
+        Port.Cells shix = Port.NewCells();
+        Port.Cells fresh = Port.NewCells();
+        Port.Cells kept = Port.NewCells();
+        int trials = 0;
+        int same = 0;
+        int rows = 0;
+        int side = 1;
+        while (side <= 2) {
+            int xi = 0;
+            while (xi < 3) {
+                int edges = 0;
+                while (edges <= 640) {
+                    int yi = 0;
+                    while (yi < 3) {
+                        Port.Cells boxes = Port.NewCells();
+                        Port.Cells kids = Port.NewCells();
+                        Port.Cells facts = Port.NewCells();
+                        Port.Cells model = Port.NewCells();
+                        Port.Cells frags = Port.NewCells();
+                        Port.Cells placed = Port.NewCells();
+                        Port.Cells lines = Port.NewCells();
+                        Port.Cells nowin = Port.NewCells();
+                        Port.Cells shapes = Port.NewCells();
+                        int rep = 0;
+                        RshFixture(boxes, kids, facts, model, frags, placed, lines, side, xi * 9600, edges);
+                        Port.CellsSet(placed, 9, (yi * 1900) - 1280);
+                        // A circle of the CONTENT box, so the padding moves it.
+                        RshHead(shapes, Exclusion.ExFnCircle(), Exclusion.ExRefContent(), 0, 7);
+                        Port.CellsPush(shapes, Exclusion.ExRadiusLength());
+                        RshPair(shapes, 3200, 0);
+                        RshPair(shapes, 3200, 0);
+                        RshPair(shapes, 3200, 0);
+                        Round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, shapes, fresh);
+                        while (rep < 2) {
+                            Round.RdParaBandsX(frags, placed, boxes, kids, facts, model, lines, nowin, shapes, shix, kept);
+                            trials += 1;
+                            rows += Round.RdBandsCount(kept);
+                            if (Port.CellsLen(kept) == Port.CellsLen(fresh)) {
+                                int c = 0;
+                                int ok = 1;
+                                while (c < Port.CellsLen(kept)) {
+                                    if (Port.CellsAt(kept, c) != Port.CellsAt(fresh, c)) {
+                                        ok = 0;
+                                    }
+                                    c += 1;
+                                }
+                                same += ok;
+                            }
+                            rep += 1;
+                        }
+                        yi += 1;
+                    }
+                    edges += 640;
+                }
+                xi += 1;
+            }
+            side += 1;
+        }
+        Port.AssertEq(same, trials, "every row the fresh computation's");
+        Port.AssertThat(rows > (trials * 5), "over floats cut into strips");
+        Port.AssertThat(Port.CellsLen(shix) > 30, "and the cache kept them");
+    }
+    [Xunit.Fact]
     public static void TestAFinishedRowUndoesAnEarlierStopOnTheSamePage() {
         Port.Cells frags = Port.NewCells();
         Port.Cells tokens = Port.NewCells();

@@ -171,6 +171,15 @@ fn test_each_page_s_placements_in_row_order() {
     crate::port::cells_set(placed, 10, 4);
     crate::port::assert_eq(rd_page_order(placed, perm, starts), 1, "and once it does not");
     crate::port::assert_eq(crate::port::cells_at(perm, 2), 2, "page 4's row last");
+    // D1669: THE SAME BOXES LATE IN A DOCUMENT (a page-local refit's
+    // placements): box 2002 on page 3, then on page 1, still falls.
+    crate::port::cells_set(placed, 1, 2001);
+    crate::port::cells_set(placed, 6, 2002);
+    crate::port::cells_set(placed, 11, 2002);
+    crate::port::cells_set(placed, 10, 1);
+    crate::port::assert_eq(rd_page_order(placed, perm, starts), 0, "a late box falls too");
+    crate::port::cells_set(placed, 6, 2003);
+    crate::port::assert_eq(rd_page_order(placed, perm, starts), 1, "and two late boxes do not");
 }
 #[test]
 fn test_an_out_of_flow_box_s_source_page() {

@@ -179,6 +179,15 @@ func TestEachPageSPlacementsInRowOrder(t *testing.T) {
 	port.CellsSet(placed, 10, 4)
 	port.AssertEq(t, round.RdPageOrder(placed, perm, starts), 1, "and once it does not")
 	port.AssertEq(t, port.CellsAt(perm, 2), 2, "page 4's row last")
+	// D1669: THE SAME BOXES LATE IN A DOCUMENT (a page-local refit's
+	// placements): box 2002 on page 3, then on page 1, still falls.
+	port.CellsSet(placed, 1, 2001)
+	port.CellsSet(placed, 6, 2002)
+	port.CellsSet(placed, 11, 2002)
+	port.CellsSet(placed, 10, 1)
+	port.AssertEq(t, round.RdPageOrder(placed, perm, starts), 0, "a late box falls too")
+	port.CellsSet(placed, 6, 2003)
+	port.AssertEq(t, round.RdPageOrder(placed, perm, starts), 1, "and two late boxes do not")
 }
 
 func TestAnOutOfFlowBoxSSourcePage(t *testing.T) {

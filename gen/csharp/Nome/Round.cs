@@ -2473,6 +2473,7 @@ internal static class Round {
         Port.Cells last = Port.NewCells();
         int np = 0;
         int nbx = 0;
+        int blo = -1;
         int ok = 1;
         int i = 0;
         while (i < n) {
@@ -2487,23 +2488,34 @@ internal static class Round {
             if (bx >= nbx) {
                 nbx = bx + 1;
             }
+            if (bx >= 0) {
+                if ((blo < 0) || (bx < blo)) {
+                    blo = bx;
+                }
+            }
             i += 1;
         }
         if (ok == 0) {
             return 0;
         }
+        // D1669: each box's last page over the boxes placed, `blo` on, not
+        // from box nought: a page-local refit asks this of a page's
+        // placements, whose boxes are late in a long document.
+        if (blo < 0) {
+            blo = 0;
+        }
         Port.CellsFill(starts, np + 1, 0);
-        Port.CellsFill(last, nbx, -1);
+        Port.CellsFill(last, nbx - blo, -1);
         i = 0;
         while (i < n) {
             int pg = RdFpAt(placed, i, RdFpPage());
             int bx = RdFpAt(placed, i, RdFpBox());
             Port.CellsSet(starts, pg + 1, Port.CellsAt(starts, pg + 1) + 1);
             if (bx >= 0) {
-                if (pg < Port.CellsAt(last, bx)) {
+                if (pg < Port.CellsAt(last, bx - blo)) {
                     ok = 0;
                 }
-                Port.CellsSet(last, bx, pg);
+                Port.CellsSet(last, bx - blo, pg);
             }
             i += 1;
         }
@@ -5235,6 +5247,60 @@ internal static class Round {
         }
         return Wm.WmVertical(Port.CellsAt(wmd, el * 2));
     }
+    public static int RdOwnerChain(Port.Cells placed, int from, int to, Port.Cells head, Port.Cells nxt) {
+        // D1670 (ST34): placements `from`..`to` chained by box, in row order:
+        // `head` cell b is box b's first such placement (-1: none, or past
+        // the end), `nxt` cell p - `from` the next of p's box after p (-1:
+        // none). `rd-place-atomics-wm` scanned every placement from
+        // `from` for each atomic inline's owner (64,000 pictures in 3,200
+        // paragraphs: each picture read every paragraph's placement); the
+        // chain visits the owner's own placements, in the scan's order.
+        Port.CellsDrop(head, 0);
+        Port.CellsDrop(nxt, 0);
+        if (to <= from) {
+            return 0;
+        }
+        Port.CellsFill(nxt, to - from, -1);
+        int p = to - 1;
+        while (p >= from) {
+            int b = RdFpAt(placed, p, RdFpBox());
+            if (b >= 0) {
+                if (b >= Port.CellsLen(head)) {
+                    Port.CellsFill(head, (b + 1) - Port.CellsLen(head), -1);
+                }
+                Port.CellsSet(nxt, p - from, Port.CellsAt(head, b));
+                Port.CellsSet(head, b, p);
+            }
+            p -= 1;
+        }
+        return 0;
+    }
+    public static int RdOwnerFirst(Port.Cells head, int box, int from, int to) {
+        // Box `box`'s first chained placement, or `to` for none (D1670).
+        // A negative box is not chained: its walk is every placement.
+        if (box < 0) {
+            return from;
+        }
+        if (box >= Port.CellsLen(head)) {
+            return to;
+        }
+        int p = Port.CellsAt(head, box);
+        if (p < 0) {
+            return to;
+        }
+        return p;
+    }
+    public static int RdOwnerNext(Port.Cells nxt, int box, int from, int p, int to) {
+        // The chained placement after `p`, or `to` for none (D1670).
+        if (box < 0) {
+            return p + 1;
+        }
+        int q = Port.CellsAt(nxt, p - from);
+        if (q < 0) {
+            return to;
+        }
+        return q;
+    }
     public static int RdPlaceAtomicsWm(Port.Cells frags, Port.Cells placed, Port.Cells atomics, Port.Cells boxes, Port.Cells model, Port.Cells windows, int firstOwner, Port.Cells wmd) {
         // An atomic inline's own fragment and placement (D927). Block
         // layout never sees an inline box -- a paragraph is one fragment and
@@ -5249,15 +5315,23 @@ internal static class Round {
         // THE SIZE IS PHYSICAL and the fragment says `horizontal-tb`, so
         // `gm-width` reads it back as written whatever the document's mode;
         // a turned line's row is turned to it below (D1402).
+        // D1670: each row visits its owner's placements through
+        // `rd-owner-chain` (built once over `first-owner`..`n0`, which this
+        // loop only appends past), not every placement from `first-owner`.
         int n0 = RdFpCount(placed);
         int rows = Port.CellsLen(atomics) / RdAtomicStride();
+        Port.Cells ohead = Port.NewCells();
+        Port.Cells onext = Port.NewCells();
         int r = 0;
         int got = 0;
+        if (rows > 0) {
+            RdOwnerChain(placed, firstOwner, n0, ohead, onext);
+        }
         while (r < rows) {
             int at = r * RdAtomicStride();
             int box = Port.CellsAt(atomics, at);
             int owner = Port.CellsAt(atomics, at + 1);
-            int p = firstOwner;
+            int p = RdOwnerFirst(ohead, owner, firstOwner, n0);
             // AN INLINE-BLOCK IS `rd-inline-blocks`' (D944).
             if (RdIsInlineBlock(boxes, model, box) == 1) {
                 p = n0;
@@ -5313,7 +5387,7 @@ internal static class Round {
                         got += 1;
                     }
                 }
-                p += 1;
+                p = RdOwnerNext(onext, owner, firstOwner, p, n0);
             }
             r += 1;
         }
@@ -5882,7 +5956,149 @@ internal static class Round {
         }
         return 0;
     }
-    internal static int RdParaBandsAt(Port.Cells frags, Port.Cells placed, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells windows, Port.Cells shapes, int para, int pp, int pbfc, Port.Cells ix, Port.Cells @out) {
+    public static int RdSmKeyLen() {
+        return 22;
+    }
+    public static int RdSmDepth() {
+        return 4;
+    }
+    internal static int RdSmReady(Port.Cells shix) {
+        // The heads and live count after the pairs, made once. Answers
+        // where the heads start.
+        int nrec = Port.CellsAt(shix, 1);
+        int @base = 2 + (nrec * 2);
+        if (Port.CellsLen(shix) == @base) {
+            Port.CellsFill(shix, nrec, -1);
+            Port.CellsPush(shix, 0);
+        }
+        return @base;
+    }
+    internal static int RdSmSize(Port.Cells shix, int e) {
+        // Entry `e`'s cells: next, key, row count, rows.
+        return (RdSmKeyLen() + 2) + (Port.CellsAt(shix, (e + 1) + RdSmKeyLen()) * 6);
+    }
+    internal static int RdSmCompact(Port.Cells shix, int @base) {
+        // The live entries written again after the live count, each
+        // record's newest first, the heads and nexts moved with them.
+        int nrec = Port.CellsAt(shix, 1);
+        int ds = (@base + nrec) + 1;
+        Port.Cells keep = Port.NewCells();
+        int k = 0;
+        while (k < nrec) {
+            int e = Port.CellsAt(shix, @base + k);
+            int prev = -1;
+            while (e >= 0) {
+                int pos = ds + Port.CellsLen(keep);
+                int nxt = Port.CellsAt(shix, e);
+                int esize = RdSmSize(shix, e);
+                if (prev < 0) {
+                    Port.CellsSet(shix, @base + k, pos);
+                } else {
+                    Port.CellsSet(keep, prev - ds, pos);
+                }
+                Port.CellsAppend(keep, shix, e, esize);
+                Port.CellsSet(keep, pos - ds, -1);
+                prev = pos;
+                e = nxt;
+            }
+            k += 1;
+        }
+        Port.CellsDrop(shix, ds);
+        Port.CellsAppend(shix, keep, 0, Port.CellsLen(keep));
+        return Port.CellsLen(keep);
+    }
+    internal static int RdStripsMemo(Port.Cells shapes, Port.Cells shix, int ord, int at, Port.Cells model, Port.Cells facts, int f, int para, int side, int @is, int ie, int fbs, int fbe, int bs, int be, int bx, int by, int fw, int fh, int pwidth, Port.Cells @out) {
+        // `rd-shape-strips`, or the rows one of record `ord`'s kept cuts
+        // gave for the same key. A record `ex-rec-ord-ix` did not find
+        // (-1) is cut every time.
+        if (ord < 0) {
+            return RdShapeStrips(shapes, at, model, facts, f, para, side, @is, ie, fbs, fbe, bs, be, bx, by, fw, fh, pwidth, @out);
+        }
+        int @base = RdSmReady(shix);
+        int nrec = Port.CellsAt(shix, 1);
+        int kl = RdSmKeyLen();
+        Port.Cells key = Port.NewCells();
+        int e = Port.CellsAt(shix, @base + ord);
+        int depth = 0;
+        Port.CellsPush(key, at);
+        Port.CellsPush(key, side);
+        Port.CellsPush(key, @is);
+        Port.CellsPush(key, ie);
+        Port.CellsPush(key, fbs);
+        Port.CellsPush(key, fbe);
+        Port.CellsPush(key, bs);
+        Port.CellsPush(key, be);
+        Port.CellsPush(key, bx);
+        Port.CellsPush(key, by);
+        Port.CellsPush(key, fw);
+        Port.CellsPush(key, fh);
+        Port.CellsPush(key, pwidth);
+        Port.CellsPush(key, IfRtl(facts, f));
+        Port.CellsPush(key, Blocklayout.BmAt(model, f, Blocklayout.BmBorderInlineStart()));
+        Port.CellsPush(key, Blocklayout.BmAt(model, f, Blocklayout.BmBorderInlineEnd()));
+        Port.CellsPush(key, Blocklayout.BmAt(model, f, Blocklayout.BmBorderBlockStart()));
+        Port.CellsPush(key, Blocklayout.BmAt(model, f, Blocklayout.BmBorderBlockEnd()));
+        Port.CellsPush(key, Blocklayout.BmAt(model, f, Blocklayout.BmEdgesInlineStart()));
+        Port.CellsPush(key, Blocklayout.BmAt(model, f, Blocklayout.BmEdgesInlineEnd()));
+        Port.CellsPush(key, Blocklayout.BmAt(model, f, Blocklayout.BmEdgesBlockStart()));
+        Port.CellsPush(key, Blocklayout.BmAt(model, f, Blocklayout.BmEdgesBlockEnd()));
+        while ((e >= 0) && (depth < RdSmDepth())) {
+            int c = 0;
+            int same = 1;
+            while ((same == 1) && (c < kl)) {
+                if (Port.CellsAt(shix, (e + 1) + c) != Port.CellsAt(key, c)) {
+                    same = 0;
+                }
+                c += 1;
+            }
+            if (same == 1) {
+                int nrows = Port.CellsAt(shix, (e + 1) + kl);
+                int r = 0;
+                while (r < nrows) {
+                    Port.CellsPush(@out, para);
+                    Port.CellsAppend(@out, shix, ((e + kl) + 3) + (r * 6), 5);
+                    r += 1;
+                }
+                return 0;
+            }
+            e = Port.CellsAt(shix, e);
+            depth += 1;
+        }
+        Port.Cells rows = Port.NewCells();
+        int lp = @base + nrec;
+        RdShapeStrips(shapes, at, model, facts, f, para, side, @is, ie, fbs, fbe, bs, be, bx, by, fw, fh, pwidth, rows);
+        Port.CellsAppend(@out, rows, 0, Port.CellsLen(rows));
+        if ((Port.CellsLen(shix) - (lp + 1)) > ((2 * Port.CellsAt(shix, lp)) + 65536)) {
+            RdSmCompact(shix, @base);
+        }
+        int pos = Port.CellsLen(shix);
+        int was = Port.CellsAt(shix, @base + ord);
+        Port.CellsPush(shix, was);
+        Port.CellsAppend(shix, key, 0, kl);
+        Port.CellsPush(shix, Port.CellsLen(rows) / 6);
+        Port.CellsAppend(shix, rows, 0, Port.CellsLen(rows));
+        Port.CellsSet(shix, @base + ord, pos);
+        int psize = RdSmSize(shix, pos);
+        int live = Port.CellsAt(shix, lp);
+        Port.CellsSet(shix, lp, live + psize);
+        // The fifth and later dropped from the chain, and the live count.
+        int q = pos;
+        int d = 1;
+        while ((Port.CellsAt(shix, q) >= 0) && (d < RdSmDepth())) {
+            q = Port.CellsAt(shix, q);
+            d += 1;
+        }
+        int gone = Port.CellsAt(shix, q);
+        Port.CellsSet(shix, q, -1);
+        while (gone >= 0) {
+            int gsize = RdSmSize(shix, gone);
+            int glive = Port.CellsAt(shix, lp);
+            Port.CellsSet(shix, lp, glive - gsize);
+            gone = Port.CellsAt(shix, gone);
+        }
+        return 0;
+    }
+    internal static int RdParaBandsAt(Port.Cells frags, Port.Cells placed, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells windows, Port.Cells shapes, Port.Cells shix, int para, int pp, int pbfc, Port.Cells ix, Port.Cells @out) {
         // The rows one PLACEMENT `pp` of paragraph `para` contributes: the
         // floats on its own page, read in its own frame and translated into
         // the WHOLE paragraph's content box, where its text was broken.
@@ -5973,7 +6189,8 @@ internal static class Round {
                                 }
                             }
                             if (keep == 1) {
-                                int shaped = Exclusion.ExRecFind(shapes, f);
+                                int shaped = Exclusion.ExRecFindIx(shapes, shix, f);
+                                int sord = Exclusion.ExRecOrdIx(shapes, shix, f);
                                 if (shaped < 0) {
                                     Port.CellsPush(@out, para);
                                     Port.CellsPush(@out, side);
@@ -5982,7 +6199,7 @@ internal static class Round {
                                     Port.CellsPush(@out, bs);
                                     Port.CellsPush(@out, be);
                                 } else {
-                                    RdShapeStrips(shapes, shaped, model, facts, f, para, side, @is, ie, (fby - mbs) - pcy, ((fby + fh) + mbe) - pcy, bs, be, fbx - pcx, fby - pcy, fw, fh, pwidth, @out);
+                                    RdStripsMemo(shapes, shix, sord, shaped, model, facts, f, para, side, @is, ie, (fby - mbs) - pcy, ((fby + fh) + mbe) - pcy, bs, be, fbx - pcx, fby - pcy, fw, fh, pwidth, @out);
                                 }
                             }
                         }
@@ -5993,7 +6210,7 @@ internal static class Round {
         }
         return 0;
     }
-    internal static int RdParaBandsOne(Port.Cells frags, Port.Cells placed, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells windows, Port.Cells shapes, int para, Port.Cells ix, Port.Cells @out) {
+    internal static int RdParaBandsOne(Port.Cells frags, Port.Cells placed, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells windows, Port.Cells shapes, Port.Cells shix, int para, Port.Cells ix, Port.Cells @out) {
         // One paragraph's rows, appended to `out` -- see `rd-para-bands`
         // for the arena `out` ends up holding.
         // 
@@ -6032,9 +6249,9 @@ internal static class Round {
         while (pm < phi) {
             int pp = RdBixPlaced(ix, pm);
             if (seen == 0) {
-                RdParaBandsAt(frags, placed, boxes, kids, facts, model, windows, shapes, para, pp, pbfc, ix, @out);
+                RdParaBandsAt(frags, placed, boxes, kids, facts, model, windows, shapes, shix, para, pp, pbfc, ix, @out);
             } else if (RdLwAt(windows, pp, RdLwTo()) >= 0) {
-                RdParaBandsAt(frags, placed, boxes, kids, facts, model, windows, shapes, para, pp, pbfc, ix, @out);
+                RdParaBandsAt(frags, placed, boxes, kids, facts, model, windows, shapes, shix, para, pp, pbfc, ix, @out);
             }
             seen = 1;
             pm += 1;
@@ -6115,7 +6332,7 @@ internal static class Round {
         }
         return 0;
     }
-    public static int RdFrameBands(Port.Cells frags, Port.Cells placed, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells lines, Port.Cells heights, Port.Cells windows, Port.Cells shapes, Port.Cells widths, Port.Cells budget, int round, Port.Cells origins, Port.Cells @out) {
+    public static int RdFrameBandsX(Port.Cells frags, Port.Cells placed, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells lines, Port.Cells heights, Port.Cells windows, Port.Cells shapes, Port.Cells shix, Port.Cells widths, Port.Cells budget, int round, Port.Cells origins, Port.Cells @out) {
         // All feedback rows in paragraph order. Hard frame edges follow
         // each paragraph's float rows, sharing their placement index.
         // Empty widths select the ordinary float-only path.
@@ -6127,7 +6344,7 @@ internal static class Round {
         RdBandIndex(boxes, kids, facts, model, placed, ix);
         while (p < n) {
             if (Blocklayout.BlLineCount(lines, p) > 0) {
-                RdParaBandsOne(frags, placed, boxes, kids, facts, model, windows, shapes, p, ix, @out);
+                RdParaBandsOne(frags, placed, boxes, kids, facts, model, windows, shapes, shix, p, ix, @out);
                 if (framed > 0) {
                     RdFrameBandsOne(frags, placed, boxes, facts, model, lines, heights, windows, widths, budget, ix, p, round, origins, @out);
                 }
@@ -6135,6 +6352,16 @@ internal static class Round {
             p += 1;
         }
         return RdBandsCount(@out);
+    }
+    public static int RdFrameBands(Port.Cells frags, Port.Cells placed, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells lines, Port.Cells heights, Port.Cells windows, Port.Cells shapes, Port.Cells widths, Port.Cells budget, int round, Port.Cells origins, Port.Cells @out) {
+        // `rd-frame-bands-x` with a shape cache of its own (D1669).
+        Port.Cells shix = Port.NewCells();
+        return RdFrameBandsX(frags, placed, boxes, kids, facts, model, lines, heights, windows, shapes, shix, widths, budget, round, origins, @out);
+    }
+    public static int RdParaBandsX(Port.Cells frags, Port.Cells placed, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells lines, Port.Cells windows, Port.Cells shapes, Port.Cells shix, Port.Cells @out) {
+        // `rd-para-bands` with the shape cache `shix` (`ex-rec-index`, then
+        // `rd-strips-memo`'s cells) a caller keeps across rounds (D1669).
+        return RdFrameBandsX(frags, placed, boxes, kids, facts, model, lines, Port.NewCells(), windows, shapes, shix, Port.NewCells(), Port.NewCells(), 0, Port.NewCells(), @out);
     }
     public static int RdParaBands(Port.Cells frags, Port.Cells placed, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells lines, Port.Cells windows, Port.Cells shapes, Port.Cells @out) {
         // Every paragraph's float bands, in box order, through its line
@@ -6164,10 +6391,12 @@ internal static class Round {
         }
         return n;
     }
-    public static int RdParaBandsOf(Port.Cells frags, Port.Cells placed, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells lines, Port.Cells windows, Port.Cells shapes, Port.Cells parents, Port.Cells paras, Port.Cells mark, Port.Cells ix, Port.Cells @out) {
+    public static int RdParaBandsOfX(Port.Cells frags, Port.Cells placed, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells lines, Port.Cells windows, Port.Cells shapes, Port.Cells shix, Port.Cells parents, Port.Cells paras, Port.Cells mark, Port.Cells ix, Port.Cells @out) {
         // `rd-para-bands` over `placed`, for the paragraphs in `paras`
         // (ascending) alone: the same rows, in the same order. `mark` is
         // 1 for each box of `paras` and nought elsewhere. Answers the rows.
+        // `shix` is `ex-rec-index`'s answer for `shapes`, kept by a caller
+        // across calls, or empty to be made on the first question (D1669).
         Port.CellsDrop(@out, 0);
         Port.CellsDrop(ix, 0);
         int n = Boxtree.BxCount(boxes);
@@ -6295,12 +6524,18 @@ internal static class Round {
             int para = Port.CellsAt(paras, q);
             if ((para >= lo) && (para <= hi)) {
                 if (Blocklayout.BlLineCount(lines, para) > 0) {
-                    RdParaBandsOne(frags, placed, boxes, kids, facts, model, windows, shapes, para, ix, @out);
+                    RdParaBandsOne(frags, placed, boxes, kids, facts, model, windows, shapes, shix, para, ix, @out);
                 }
             }
             q += 1;
         }
         return RdBandsCount(@out);
+    }
+    public static int RdParaBandsOf(Port.Cells frags, Port.Cells placed, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells lines, Port.Cells windows, Port.Cells shapes, Port.Cells parents, Port.Cells paras, Port.Cells mark, Port.Cells ix, Port.Cells @out) {
+        // `rd-para-bands-of-x` with a shape-record index of its own (D1669):
+        // a caller that asks once a page keeps one across pages.
+        Port.Cells shix = Port.NewCells();
+        return RdParaBandsOfX(frags, placed, boxes, kids, facts, model, lines, windows, shapes, shix, parents, paras, mark, ix, @out);
     }
     public static int RdPlacedOnPage(Port.Cells placed, int page, Port.Cells @out) {
         // The placements on page `page`, in order (D1469). Answers how many.

@@ -1062,7 +1062,118 @@ pub(crate) fn pj_page_hist_push(mut hent: &mut crate::port::Cells, mut hrows: &m
     crate::port::cells_append(hrows, rows, 0, crate::port::cells_len(rows));
     return crate::port::cells_len(hent) / 3;
 }
-pub fn pj_page_cands(list: &mut crate::port::Cells, pbands: &mut crate::port::Cells, tbands: &mut crate::port::Cells, mut picked: &mut crate::port::Cells, rnd: i32, mut pins: &mut crate::port::Cells, mut hent: &mut crate::port::Cells, mut hrows: &mut crate::port::Cells, mut cand: &mut crate::port::Cells, mut nb: &mut crate::port::Cells) -> i32 {
+pub fn pj_xt_rows(table: &mut crate::port::Cells, ix: &mut crate::port::Cells, list: &mut crate::port::Cells, r#box: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // Box `box`'s rows of an appended table, in order, into `out`.
+    crate::port::cells_drop(out, 0);
+    if (r#box < 0) || (((r#box * 2) + 1) >= crate::port::cells_len(ix)) {
+        return 0;
+    }
+    let w: i32 = rd_bands_stride();
+    let lo: i32 = crate::port::cells_at(ix, r#box * 2);
+    let cnt: i32 = crate::port::cells_at(ix, (r#box * 2) + 1);
+    let mut k: i32 = 0;
+    while k < cnt {
+        crate::port::cells_append(out, table, crate::port::cells_at(list, lo + k) * w, w);
+        k += 1;
+    }
+    return crate::port::cells_len(out);
+}
+pub fn pj_xt_ok(rows: &mut crate::port::Cells, from: i32, cnt: i32, r#box: i32, n: i32) -> i32 {
+    // 1 when `cnt` cells of `rows` from `from` are whole rows that all
+    // name `box`, a box of the index's 0..n-1.
+    let w: i32 = rd_bands_stride();
+    let mut r: i32 = 0;
+    if (r#box < 0) || (r#box >= n) {
+        return 0;
+    }
+    if (cnt % w) != 0 {
+        return 0;
+    }
+    while r < cnt {
+        if crate::port::cells_at(rows, from + r) != r#box {
+            return 0;
+        }
+        r += w;
+    }
+    return 1;
+}
+pub fn pj_xt_put(mut table: &mut crate::port::Cells, mut ix: &mut crate::port::Cells, mut list: &mut crate::port::Cells, r#box: i32, rows: &mut crate::port::Cells, from: i32, cnt: i32) -> i32 {
+    // Box `box`'s rows of an appended table replaced by `cnt` cells of
+    // `rows` from `from` (`pj-xt-ok`): the old ones marked no one's, the
+    // new ones appended and indexed. Answers the box's row count.
+    let w: i32 = rd_bands_stride();
+    let lo: i32 = crate::port::cells_at(ix, r#box * 2);
+    let old: i32 = crate::port::cells_at(ix, (r#box * 2) + 1);
+    let nr: i32 = crate::port::cells_len(table) / w;
+    let at: i32 = crate::port::cells_len(list);
+    let many: i32 = cnt / w;
+    let mut k: i32 = 0;
+    while k < old {
+        crate::port::cells_set(table, crate::port::cells_at(list, lo + k) * w, -1);
+        k += 1;
+    }
+    crate::port::cells_append(table, rows, from, cnt);
+    k = 0;
+    while k < many {
+        crate::port::cells_push(list, nr + k);
+        k += 1;
+    }
+    crate::port::cells_set(ix, r#box * 2, at);
+    crate::port::cells_set(ix, (r#box * 2) + 1, many);
+    return many;
+}
+pub fn pj_xt_close(mut table: &mut crate::port::Cells, ix: &mut crate::port::Cells, list: &mut crate::port::Cells, n: i32) -> i32 {
+    // An appended table written back in paragraph order: each box's
+    // rows, ascending by box, in their order. Answers the row count.
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let w: i32 = rd_bands_stride();
+    let mut b: i32 = 0;
+    while b < n {
+        let lo: i32 = crate::port::cells_at(ix, b * 2);
+        let cnt: i32 = crate::port::cells_at(ix, (b * 2) + 1);
+        let mut k: i32 = 0;
+        while k < cnt {
+            crate::port::cells_append(out, table, crate::port::cells_at(list, lo + k) * w, w);
+            k += 1;
+        }
+        b += 1;
+    }
+    crate::port::cells_drop(table, 0);
+    crate::port::cells_append(table, out, 0, crate::port::cells_len(out));
+    return crate::port::cells_len(out) / w;
+}
+pub fn pj_xt_put_nb(mut tbands: &mut crate::port::Cells, nb: &mut crate::port::Cells, mut rowsof: &mut crate::port::Cells, n: i32, mut ix: &mut crate::port::Cells, mut list: &mut crate::port::Cells) -> i32 {
+    // `pj-bands-replace` on an appended table: each entry of `nb`
+    // (box, count, rows) put in, in order, so a box's last entry wins.
+    // Nought, and nothing written, when an entry's rows are not all its
+    // box's: the caller closes the table and takes the old path.
+    let mut at: i32 = 0;
+    while at < crate::port::cells_len(nb) {
+        if pj_xt_ok(nb, at + 2, crate::port::cells_at(nb, at + 1), crate::port::cells_at(nb, at), n) == 0 {
+            return 0;
+        }
+        at += 2 + crate::port::cells_at(nb, at + 1);
+    }
+    at = 0;
+    while at < crate::port::cells_len(nb) {
+        let r#box: i32 = crate::port::cells_at(nb, at);
+        let cnt: i32 = crate::port::cells_at(nb, at + 1);
+        pj_xt_put(tbands, ix, list, r#box, nb, at + 2, cnt);
+        crate::port::cells_set(rowsof, r#box, 0);
+        if cnt > 0 {
+            crate::port::cells_set(rowsof, r#box, 1);
+        }
+        at += 2 + cnt;
+    }
+    return 1;
+}
+pub(crate) fn pj_xt_mode(mode: &mut crate::port::Cells) -> i32 {
+    if crate::port::cells_len(mode) == 0 {
+        return 0;
+    }
+    return crate::port::cells_at(mode, 0);
+}
+pub fn pj_page_cands_x(list: &mut crate::port::Cells, pbands: &mut crate::port::Cells, tbands: &mut crate::port::Cells, mut picked: &mut crate::port::Cells, rnd: i32, mut pins: &mut crate::port::Cells, mut hent: &mut crate::port::Cells, mut hrows: &mut crate::port::Cells, mut cand: &mut crate::port::Cells, mut nb: &mut crate::port::Cells, tix: &mut crate::port::Cells, tlist: &mut crate::port::Cells, tmode: i32, mut pix: &mut crate::port::Cells, mut plist: &mut crate::port::Cells, mut pmode: &mut crate::port::Cells) -> i32 {
     // Of the paragraphs in `list` -- each whole by the end of this page --
     // those whose rows from the floats beside them, in the round's own
     // form (a pinned paragraph's pin first, `rd-bands-merge`), are not
@@ -1083,12 +1194,22 @@ pub fn pj_page_cands(list: &mut crate::port::Cells, pbands: &mut crate::port::Ce
     while i < n {
         let r#box: i32 = crate::port::cells_at(list, i);
         pj_rows_for(pbands, r#box, a);
-        if pj_rows_for(pins, r#box, pin) > 0 {
+        // D1669: an appended table's rows through its index.
+        if pj_xt_mode(pmode) == 1 {
+            pj_xt_rows(pins, pix, plist, r#box, pin);
+        } else {
+            pj_rows_for(pins, r#box, pin);
+        }
+        if crate::port::cells_len(pin) > 0 {
             rd_bands_merge(a, pin, grown);
             crate::port::cells_drop(a, 0);
             crate::port::cells_append(a, grown, 0, crate::port::cells_len(grown));
         }
-        pj_rows_for(tbands, r#box, b);
+        if tmode == 1 {
+            pj_xt_rows(tbands, tix, tlist, r#box, b);
+        } else {
+            pj_rows_for(tbands, r#box, b);
+        }
         if pj_cells_same(a, b) == 0 {
             if crate::port::cells_at(picked, r#box) != rnd {
                 crate::port::cells_set(picked, r#box, rnd);
@@ -1110,7 +1231,17 @@ pub fn pj_page_cands(list: &mut crate::port::Cells, pbands: &mut crate::port::Ce
                 pj_rows_union(un, a);
                 crate::port::cells_drop(a, 0);
                 crate::port::cells_append(a, un, 0, crate::port::cells_len(un));
-                pj_bands_put(pins, r#box, a);
+                if pj_xt_mode(pmode) == 1 {
+                    if pj_xt_ok(a, 0, crate::port::cells_len(a), r#box, crate::port::cells_len(pix) / 2) == 1 {
+                        pj_xt_put(pins, pix, plist, r#box, a, 0, crate::port::cells_len(a));
+                    } else {
+                        pj_xt_close(pins, pix, plist, crate::port::cells_len(pix) / 2);
+                        crate::port::cells_set(pmode, 0, 0);
+                        pj_bands_put(pins, r#box, a);
+                    }
+                } else {
+                    pj_bands_put(pins, r#box, a);
+                }
             }
             if pj_cells_same(a, b) == 0 {
                 pj_page_hist_push(hent, hrows, r#box, a);
@@ -1123,6 +1254,15 @@ pub fn pj_page_cands(list: &mut crate::port::Cells, pbands: &mut crate::port::Ce
         i += 1;
     }
     return crate::port::cells_len(cand);
+}
+pub fn pj_page_cands(list: &mut crate::port::Cells, pbands: &mut crate::port::Cells, tbands: &mut crate::port::Cells, mut picked: &mut crate::port::Cells, rnd: i32, mut pins: &mut crate::port::Cells, mut hent: &mut crate::port::Cells, mut hrows: &mut crate::port::Cells, mut cand: &mut crate::port::Cells, mut nb: &mut crate::port::Cells) -> i32 {
+    // `pj-page-cands-x` over tables in paragraph order (no index).
+    let tix: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tlist: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pix: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let plist: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pmode: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    return pj_page_cands_x(list, pbands, tbands, picked, rnd, pins, hent, hrows, cand, nb, tix, tlist, 0, pix, plist, pmode);
 }
 pub(crate) fn pj_run_at(bands: &mut crate::port::Cells, para: i32) -> i32 {
     // The first row of `bands` (paragraph order) at or past `para`.
@@ -1458,8 +1598,9 @@ pub(crate) fn pj_sort_cells(mut a: &mut crate::port::Cells) -> i32 {
     }
     return crate::port::cells_len(a);
 }
-pub(crate) fn pj_page_local(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut pagefrags: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, mut pages: &mut crate::port::Cells, mut state: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, mut lines: &mut crate::port::Cells, psizes: &mut crate::port::Cells, broot: i32, inline: i32, room: i32, mode: i32, dir: i32, shapes: &mut crate::port::Cells, mut tbands: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, faces: &[&[u8]], mut auto: &mut crate::port::Cells, mut tc: &mut crate::port::Cells, mut tdata: &mut crate::port::Cells, mut tdirty: &mut crate::port::Cells, mut tstat: &mut crate::port::Cells, mut tff: &mut crate::port::Cells, mut tfnm: &mut crate::port::Cells, mut tftx: &mut crate::port::Cells, mut tcover: &mut crate::port::Cells, mut tranges: &mut crate::port::Cells, mut tmemo: &mut crate::port::Cells, mut tpd: &mut crate::port::Cells, mut twc: &mut crate::port::Cells, root: i32, tkept: &mut crate::port::Cells, mut tlmpost: &mut crate::port::Cells, mut tlbpost: &mut crate::port::Cells, mut trtexts: &mut crate::port::Cells, mut round_intr: &mut crate::port::Cells, mut intr_parents: &mut crate::port::Cells, mut intr_dirty: &mut crate::port::Cells, mut pins: &mut crate::port::Cells, rnd: i32) -> i32 {
+pub(crate) fn pj_page_local(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut pagefrags: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, mut pages: &mut crate::port::Cells, mut state: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, mut lines: &mut crate::port::Cells, psizes: &mut crate::port::Cells, broot: i32, inline: i32, room: i32, mode: i32, dir: i32, shapes: &mut crate::port::Cells, mut tbands: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, faces: &[&[u8]], mut auto: &mut crate::port::Cells, mut tc: &mut crate::port::Cells, mut tdata: &mut crate::port::Cells, mut tdirty: &mut crate::port::Cells, mut tstat: &mut crate::port::Cells, mut tff: &mut crate::port::Cells, mut tfnm: &mut crate::port::Cells, mut tftx: &mut crate::port::Cells, mut tcover: &mut crate::port::Cells, mut tranges: &mut crate::port::Cells, mut tmemo: &mut crate::port::Cells, mut tpd: &mut crate::port::Cells, mut twc: &mut crate::port::Cells, root: i32, tkept: &mut crate::port::Cells, mut tlmpost: &mut crate::port::Cells, mut tlbpost: &mut crate::port::Cells, mut trtexts: &mut crate::port::Cells, mut round_intr: &mut crate::port::Cells, mut intr_parents: &mut crate::port::Cells, mut intr_dirty: &mut crate::port::Cells, mut pins: &mut crate::port::Cells, rnd: i32, mut shix: &mut crate::port::Cells) -> i32 {
     // Answers how many times it went back to lay pages out again.
+    // `shix` is the projection's shape cache (D1669, `rd-strips-memo`).
     let nbx: i32 = bx_count(boxes);
     let pst: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let ps: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -1500,6 +1641,13 @@ pub(crate) fn pj_page_local(mut frags: &mut crate::port::Cells, mut links: &mut 
     let rw_bix: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let rw_blist: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut ixok: i32 = 0;
+    let pins_ix: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pins_list: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pmode: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fdl: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ffc: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut tmode: i32 = 0;
+    let mut tlive: i32 = 0;
     let mut sbase: i32 = 0;
     let mut stamp: i32 = 0;
     let mut going: i32 = 1;
@@ -1522,6 +1670,17 @@ pub(crate) fn pj_page_local(mut frags: &mut crate::port::Cells, mut links: &mut 
             crate::port::cells_set(rowsof, rp, 1);
         }
         r += 1;
+    }
+    // D1669: both tables appended to through their indexes while the
+    // pages are fitted, written back in paragraph order at the end.
+    if tp_band_index_sorted(tbands, nbx, rw_bix, rw_blist) >= 0 {
+        tmode = 1;
+        ixok = 1;
+        tlive = crate::port::cells_len(tbands);
+    }
+    crate::port::cells_push(pmode, 0);
+    if tp_band_index_sorted(pins, nbx, pins_ix, pins_list) >= 0 {
+        crate::port::cells_set(pmode, 0, 1);
     }
     if crate::port::cells_len(intr_parents) == 0 {
         tf_box_parents(boxes, kids, intr_parents);
@@ -1680,7 +1839,7 @@ pub(crate) fn pj_page_local(mut frags: &mut crate::port::Cells, mut links: &mut 
                         j2 += 1;
                     }
                     rd_line_windows(frags, sub, lines, heights, model, brk, pnext, pw);
-                    rd_para_bands_of(frags, sub, boxes, kids, facts, model, lines, pw, shapes, parents, plist, pmark, pix, pb);
+                    rd_para_bands_of_x(frags, sub, boxes, kids, facts, model, lines, pw, shapes, shix, parents, plist, pmark, pix, pb);
                     j2 = 0;
                     while j2 < crate::port::cells_len(plist) {
                         crate::port::cells_set(pmark, crate::port::cells_at(plist, j2), 0);
@@ -1689,8 +1848,24 @@ pub(crate) fn pj_page_local(mut frags: &mut crate::port::Cells, mut links: &mut 
                 } else {
                     crate::port::cells_drop(pb, 0);
                 }
-                if pj_page_cands(plist, pb, tbands, picked, rnd, pins, hent, hrows, pcand, nb) > 0 {
-                    ixok = pj_ix_replace(tbands, nb, rowsof, nbx, rw_bix, rw_blist, ixok);
+                if pj_page_cands_x(plist, pb, tbands, picked, rnd, pins, hent, hrows, pcand, nb, rw_bix, rw_blist, tmode, pins_ix, pins_list, pmode) > 0 {
+                    if tmode == 1 {
+                        if pj_xt_put_nb(tbands, nb, rowsof, nbx, rw_bix, rw_blist) == 0 {
+                            pj_xt_close(tbands, rw_bix, rw_blist, nbx);
+                            tmode = 0;
+                            ixok = pj_ix_replace(tbands, nb, rowsof, nbx, rw_bix, rw_blist, 0);
+                        } else {
+                            // Written back once the dead rows pass the live ones
+                            // (and 4,096 rows), the index made again: memory.
+                            if crate::port::cells_len(tbands) > ((2 * tlive) + 24576) {
+                                pj_xt_close(tbands, rw_bix, rw_blist, nbx);
+                                tp_band_index_sorted(tbands, nbx, rw_bix, rw_blist);
+                                tlive = crate::port::cells_len(tbands);
+                            }
+                        }
+                    } else {
+                        ixok = pj_ix_replace(tbands, nb, rowsof, nbx, rw_bix, rw_blist, ixok);
+                    }
                     if ixok == 0 {
                         if tp_band_index_sorted(tbands, nbx, rw_bix, rw_blist) >= 0 {
                             ixok = 1;
@@ -1712,8 +1887,24 @@ pub(crate) fn pj_page_local(mut frags: &mut crate::port::Cells, mut links: &mut 
                             }
                             c += 1;
                         }
-                        in_replace_changed(intr_parents, round_intr, pchanged, intr, intr_dirty);
-                        in_fill_changed(boxes, kids, facts, model, intr, t, rows, intr_dirty, broot);
+                        // D1669: the body folded by its changed children
+                        // (`in-fill-changed-x`); under the BG oracle, checked
+                        // against the whole fold, cell for cell.
+                        if rn_bg_oracle() == 1 {
+                            let ointr: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                            let odirty: &mut crate::port::Cells = &mut crate::port::Cells::new();
+                            crate::port::cells_append(ointr, intr, 0, crate::port::cells_len(intr));
+                            in_replace_changed(intr_parents, round_intr, pchanged, ointr, odirty);
+                            in_fill_changed(boxes, kids, facts, model, ointr, t, rows, odirty, broot);
+                            in_replace_changed_x(intr_parents, round_intr, pchanged, intr, intr_dirty, fdl);
+                            in_fill_changed_x(boxes, kids, facts, model, intr, t, rows, intr_dirty, fdl, intr_parents, ffc, broot);
+                            if pj_cells_same(intr, ointr) == 0 {
+                                panic!("{}", "D1669 oracle: the kept intrinsic fold differs from the whole one");
+                            }
+                        } else {
+                            in_replace_changed_x(intr_parents, round_intr, pchanged, intr, intr_dirty, fdl);
+                            in_fill_changed_x(boxes, kids, facts, model, intr, t, rows, intr_dirty, fdl, intr_parents, ffc, broot);
+                        }
                         // BACK TO THE PAGE BEFORE THE FIRST PAGE OF ANY PARAGRAPH
                         // FITTED AGAIN: where that page breaks depends on the
                         // paragraph after its last line (orphans, widows, a
@@ -1733,6 +1924,12 @@ pub(crate) fn pj_page_local(mut frags: &mut crate::port::Cells, mut links: &mut 
                 }
             }
         }
+    }
+    if tmode == 1 {
+        pj_xt_close(tbands, rw_bix, rw_blist, nbx);
+    }
+    if pj_xt_mode(pmode) == 1 {
+        pj_xt_close(pins, pins_ix, pins_list, nbx);
     }
     rd_pages_close(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, room, mode, dir, 1, -1, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), prec, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), work, pst);
     // A PARAGRAPH FITTED AGAIN OUTSIDE NORMAL BLOCK FLOW -- in a flex
@@ -1859,6 +2056,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     let hist: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let hix: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let pins: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let shcache: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let next: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let frame_cycles: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let origins: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -2175,7 +2373,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
             let note_prog: i32 = rd_projection_progression(brk, broot, mode, dir);
             fl_run(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, cuts, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, praw, pcache, &(ptext)[..], pnames, pused, pgroups, pframes, pbudget, gridcols, track_intr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, note_prog, broot, inline, next_room, mode, dir, atomics, fcalled);
         } else if ((pj_page_local_on() == 1) && ((flow == 0) && (rounds >= 1))) && (tp_refit_can(boxes, faces, tkept, tlmpost, tlbpost, tmemo) == 1) {
-            pj_page_local(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, next_room, mode, dir, shapes, tbands, nodes, attrs, text, t, rows, sizes, lens, wmd, faces, auto, tc, tdata, tdirty, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, root, tkept, tlmpost, tlbpost, trtexts, round_intr, intr_parents, intr_dirty, pins, rounds);
+            pj_page_local(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, next_room, mode, dir, shapes, tbands, nodes, attrs, text, t, rows, sizes, lens, wmd, faces, auto, tc, tdata, tdirty, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, root, tkept, tlmpost, tlbpost, trtexts, round_intr, intr_parents, intr_dirty, pins, rounds, shcache);
         } else if section_root >= 0 {
             rd_printed_frags_reusing(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, next_room, mode, dir, section_root, section_path, section_starts, section_dirty, section_records, prior_sections, prior_frags, prior_links, prior_results, prior_roots, layout_work);
             rd_token_pages(frags, links, pagefrags, pages);
@@ -2191,7 +2389,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
             fg_bands(boxes, kids, facts, praw, model, pframes, pbudget, rplaced, frags, lines, heights, brk, shapes, track_intr, gridcols, tracks, tables, pinsets, band_prog, broot, inline, mode, dir, rounds + 1, rwindows, origins, bands);
         } else {
             rd_line_windows(frags, rplaced, lines, heights, model, brk, rnext, rwindows);
-            rd_para_bands(frags, rplaced, boxes, kids, facts, model, lines, rwindows, shapes, bands);
+            rd_para_bands_x(frags, rplaced, boxes, kids, facts, model, lines, rwindows, shapes, shcache, bands);
         }
         // THE BANDS THE NEXT ROUND READS (D1069), with every pin;
         // the state's digest is of these.

@@ -10,12 +10,13 @@ PDF/A) or a raised limit.
 
 ## 0. Result
 
-**Since fixed (§6, D1652-D1655; §8, D1664-D1666; pictures and footnotes §7):** the multicol (1.99 ->
+**Since fixed (§6, D1652-D1655; §8, D1664-D1666; pictures and footnotes §7; §10, D1669-D1670):** the multicol (1.99 ->
 1.02, 265 s -> 2.8 s), the absolute boxes (1.94 -> 1.00, 67 s -> 3.1 s),
 alternating page geometry (1.99 -> 1.29 -> 1.03, 117 s -> 1.4 s), one long
-paragraph (1.99 -> 1.11, 141 s -> 1.0 s at 200,000 words), and part of the
-shape-outside floats (2.01 -> 1.82 -> 1.56, 173 s -> 25 s; the rest is
-ST35).
+paragraph (1.99 -> 1.11, 141 s -> 1.0 s at 200,000 words), the
+shape-outside floats (2.01 -> 1.82 -> 1.56 -> 1.33, 173 s -> 25 s -> 5.3 s;
+the last step's rest is two more rounds of the band loop, ST37), and one
+picture used 64,000 times (1.43 -> 1.12 -> 1.00).
 
 Of 19 features, **11 grow faster than linear** in at least one of CPU,
 memory or output size. Seven are quadratic, with exponents 1.9-2.0 per
@@ -694,3 +695,109 @@ implementation does and bounds an auto-placed grid's array by its columns x
 rows; a kin law (`blocklayouttest`) answers every page question from the
 index and from the walks on 150 random grids; `cascadelooptest` keys a
 value selector and an element alike. Data: `docs/research/data/d1656/`.
+
+## 10. Fixes: ST35 and ST33's rest, ST34 (D1669, D1670)
+
+Instructions retired per doubling (`scale.py run`, the same kinds and sizes,
+1 thread; base main 2f4e6df0, after the final tree; one process a render,
+M1 Pro, load 16-37; `docs/research/data/d1669/scale-{base,after}.jsonl`):
+
+| case | host | before (§8) | after | instructions at 8N before -> after | CPU at 8N |
+| --- | --- | --- | --- | --- | --- |
+| floats (500 -> 4,000 floats) | rust | 1.11 1.18 1.55 | 1.00 1.10 1.33 | 220 G -> 70 G | 24.3 s -> 5.3 s |
+| floats | go | 1.09 1.18 1.57 | 0.98 1.11 1.38 | 350 G -> 129 G | 34.8 s -> 9.2 s |
+| img-reused (8,000 -> 64,000 uses) | rust | 1.02 1.06 1.12 | 0.99 0.99 1.00 | 38.5 G -> 32.1 G | 2.47 s -> 2.04 s |
+| img-reused | go | 1.02 1.08 1.16 | 0.98 0.99 1.00 | 63.4 G -> 50.2 G | 4.18 s -> 3.18 s |
+
+**ST35 (D1669), shape-outside floats.** Five terms, the first three named
+by §8, the last two found once those were gone:
+
+- *The band table and the pins, page-local.* Inside the page loop every
+  reader of the two document-wide tables reads a box's rows through the
+  index `tp-band-index-sorted` makes (the text pass through `bix`/`blist`
+  since D1665; `pj-page-cands` now through `pj-xt-rows`), so a box put in has
+  its new rows appended at the table's end and its index pointed at them, its
+  old rows marked no one's (paragraph -1, which the scanning readers skip),
+  and `pj-xt-close` writes the table back in paragraph order when the loop
+  ends -- the table `pj-bands-replace` and `pj-bands-put` leave, since a box's
+  rows were one run and every put replaced the run whole. A refit moved every
+  row after the page's first paragraph (memmove-speed) and each pin copied
+  the whole pins table; now a refit costs its own rows. A table not in
+  paragraph order going in, or rows not all their box's, take the old path.
+- *`ex-rec-find`'s scan*: `ex-rec-index` writes (box, record) pairs once, the
+  first record of a box found by halving (`ex-rec-ord-ix`); an arena whose
+  boxes do not ascend is scanned as before.
+- *The strips.* `rd-shape-strips` -- a one-pixel strip a bisection or a root
+  -- was three quarters of the run, and the same float is cut against the
+  same paragraphs again and again: each refit bands its page's paragraphs,
+  a page laid out again bands them again, every round bands the document.
+  Its rows are a function of what it reads: the record (fixed for the
+  projection), twelve geometry arguments, the float's eight border and edge
+  cells and its direction. `rd-strips-memo` keeps each float's last four cuts
+  keyed by all 22 (`pj-run` holds the cache across pages and rounds, in the
+  same arena as the record index); a hit gives the kept rows with the
+  paragraph's number. One entry a float was not enough: a float bands the
+  paragraph after it and the one after that, and one entry thrashed (3% of
+  the instructions at 2,000 floats saved; four entries, 54%).
+- *`in-fill-changed`* folded the body's every child each refit (the chain of
+  a changed paragraph ends at the body). The fold over a box's children is
+  two folds, min the largest outer min and max a run of floats summed and
+  reset by an in-flow child or a `clear`; written as what a run of children
+  does to (wmax, run) -- no break: `run += S`; a break: `(max(w, r + P, B),
+  S)` -- both compose, so a box of 64 or more children keeps a tree of run
+  summaries (`in-fill-changed-x`) and a refit puts in its changed children's
+  leaves and reads the root. Exact where the sums are: `lu-add` saturates, so
+  the tree answers only while the children's contributions sum, in
+  magnitude, to the limit or less (the root keeps that sum), and the box is
+  folded child by child past it. Children not changed are not read again:
+  their rows are the last fold's (only this pass writes them in the page
+  loop) and their inline margins, edges and flow are the cascade's. Under the
+  BG oracle (`rn-bg-oracle`) `pj-page-local` folds the whole box too and
+  panics on a difference: an oracle Go build rendered all 1,526 tracked test
+  inputs and the floats inputs at 500 and 1,000 with no difference.
+  `in-replace-changed-x` clears the last call's marks through its list
+  rather than the whole arena.
+- `rd-page-order`'s last-page table started at box 0, so a refit's
+  placements (late boxes in a long document) filled the document's width;
+  it spans the placed boxes now.
+
+**What is left (ST37).** The last step's 1.33 is mostly two more rounds of
+the band loop: 500-2,000 floats settle in three rounds, 4,000 in five
+(`--limit rounds=3` refuses it, and 4), and each round bands and lays out
+the whole document; and per refit `tp-refit-in` still clears five box-sized
+arenas, the layout's page walk 1.4x a unit. Memory grows by the kept cuts and
+the appended tables (each written back once its dead rows pass its live
+ones): Rust footprint 280 -> 313 MB at 4,000 floats (38 -> 50 MB at 500),
+still linear.
+
+**ST34 (D1670), one picture 64,000 times.** `rd-place-atomics-wm` scanned the
+placements from its window's first owner for each atomic row's owner: 64,000
+pictures in 3,200 paragraphs, each reading every paragraph's placement.
+`rd-owner-chain` chains the placements of `first-owner`..`n0` by box once a
+call (the loop only appends past `n0`), and each row walks its owner's
+placements in the scan's order (`rd-owner-first`, `rd-owner-next`; a negative
+owner walks them all, as the scan matched).
+
+**Byte identity.** The floats inputs at 500-4,000 and img-reused at
+8,000-64,000 `cmp`-identical against main on the Rust CLI; 60 small documents
+and book 24 identical; the four-host inventory: see the D rows.
+
+**Small documents and the book** (60 `smalldoc.py` documents, benchbook 24;
+Rust CLI, interleaved base/after, two rounds): instructions 7,314/7,318 ->
+7,362/7,326 M (small documents, +0.4%, within the run-to-run spread of the
+same binary, 0.5%), 7,971/7,976 -> 7,998/7,972 M (book, +0.1%); CPU equal at
+the clock's resolution (small 0.60-0.61 s, book 0.59-0.61 s).
+
+**Guards.** No `bb engine` CPU row: at sizes the gate affords the two forms
+differ by 12% (floats 500 -> 2,000: 4.9x before, 4.3x after; img-reused
+8,000 -> 32,000: 4.25x, 3.94x), which is load noise. Laws instead, each the
+indexed answer against the scan it replaces: `pagelocaltest`
+test-an-appended-table-is-the-table-put-in (40 random tables x 6 random puts:
+each box's rows through the index, the text pass's two readers, the closed
+table, a refused put), test-the-shape-record-index-answers-the-scan,
+test-the-owner-chain-is-the-scan; `roundtest`
+test-a-kept-shape-cache-answers-as-a-fresh-one (one cache across 36
+geometries, each asked twice); `intrinsictest`
+test-the-kept-fold-is-the-whole-fold (100 paragraphs, 42 refits, the last two
+past the saturation guard); `bgpagetest`'s late boxes for `rd-page-order`;
+and the oracle above.

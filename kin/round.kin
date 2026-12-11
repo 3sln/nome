@@ -92,7 +92,7 @@
                                       bm-edge-pct bm-mc-width bm-mc-count]]
             [nome.breakprop :refer [pr-propagate pr-no-context]]
             [nome.multicol :refer [mu-is-multicol]]
-            [nome.exclusion :refer [ex-rec-find ex-rec-at ex-rec-ref
+            [nome.exclusion :refer [ex-rec-find ex-rec-find-ix ex-rec-ord-ix ex-rec-at ex-rec-ref
                                     ex-rec-take ex-rec-prepare ex-ref-margin ex-ref-border
                                     ex-ref-padding]]
             [nome.flexcross :refer [ca-stretch ca-flex-start ca-flex-end ca-center]]
@@ -2738,6 +2738,7 @@
         ^Cells last (new-cells)
         ^:mut ^I32 np 0
         ^:mut ^I32 nbx 0
+        ^:mut ^I32 blo -1
         ^:mut ^I32 ok 1
         ^:mut ^I32 i 0]
     (while (< i n)
@@ -2745,20 +2746,26 @@
                 ^I32 bx (rd-fp-at placed i (rd-fp-box))]
             (if (< pg 0) (set ok 0))
             (if (>= pg np) (set np (+ pg 1)))
-            (if (>= bx nbx) (set nbx (+ bx 1))))
+            (if (>= bx nbx) (set nbx (+ bx 1)))
+            (if (>= bx 0)
+              (if (or (< blo 0) (< bx blo)) (set blo bx))))
           (set i (+ i 1))))
     (if (== ok 0)
       (return 0))
+    (comment "D1669: each box's last page over the boxes placed, `blo` on, not")
+    (comment "from box nought: a page-local refit asks this of a page's")
+    (comment "placements, whose boxes are late in a long document.")
+    (if (< blo 0) (set blo 0))
     (cells-fill starts (+ np 1) 0)
-    (cells-fill last nbx -1)
+    (cells-fill last (- nbx blo) -1)
     (set i 0)
     (while (< i n)
       (do (let [^I32 pg (rd-fp-at placed i (rd-fp-page))
                 ^I32 bx (rd-fp-at placed i (rd-fp-box))]
             (cells-set starts (+ pg 1) (+ (cells-at starts (+ pg 1)) 1))
             (if (>= bx 0)
-              (do (if (< pg (cells-at last bx)) (set ok 0))
-                  (cells-set last bx pg))))
+              (do (if (< pg (cells-at last (- bx blo))) (set ok 0))
+                  (cells-set last (- bx blo) pg))))
           (set i (+ i 1))))
     (let [^:mut ^I32 q 0]
       (while (< q np)
@@ -5298,6 +5305,46 @@
     (if (>= (+ (* el 2) 1) (cells-len wmd)) (return 0))
     (return (wm-vertical (cells-at wmd (* el 2))))))
 
+(defn ^:pub ^I32 rd-owner-chain [^Cells placed ^I32 from ^I32 to ^:mut ^Cells head
+                                 ^:mut ^Cells nxt]
+  (comment "D1670 (ST34): placements `from`..`to` chained by box, in row order:")
+  (comment "`head` cell b is box b's first such placement (-1: none, or past")
+  (comment "the end), `nxt` cell p - `from` the next of p's box after p (-1:")
+  (comment "none). `rd-place-atomics-wm` scanned every placement from")
+  (comment "`from` for each atomic inline's owner (64,000 pictures in 3,200")
+  (comment "paragraphs: each picture read every paragraph's placement); the")
+  (comment "chain visits the owner's own placements, in the scan's order.")
+  (cells-drop head 0)
+  (cells-drop nxt 0)
+  (if (<= to from) (return 0))
+  (cells-fill nxt (- to from) -1)
+  (let [^:mut ^I32 p (- to 1)]
+    (while (>= p from)
+      (do (let [^I32 b (rd-fp-at placed p (rd-fp-box))]
+            (if (>= b 0)
+              (do (if (>= b (cells-len head))
+                    (cells-fill head (- (+ b 1) (cells-len head)) -1))
+                  (cells-set nxt (- p from) (cells-at head b))
+                  (cells-set head b p))))
+          (set p (- p 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 rd-owner-first [^Cells head ^I32 box ^I32 from ^I32 to]
+  (comment "Box `box`'s first chained placement, or `to` for none (D1670).")
+  (comment "A negative box is not chained: its walk is every placement.")
+  (if (< box 0) (return from))
+  (if (>= box (cells-len head)) (return to))
+  (let [^I32 p (cells-at head box)]
+    (if (< p 0) (return to))
+    (return p)))
+
+(defn ^:pub ^I32 rd-owner-next [^Cells nxt ^I32 box ^I32 from ^I32 p ^I32 to]
+  (comment "The chained placement after `p`, or `to` for none (D1670).")
+  (if (< box 0) (return (+ p 1)))
+  (let [^I32 q (cells-at nxt (- p from))]
+    (if (< q 0) (return to))
+    (return q)))
+
 (defn ^:pub ^I32 rd-place-atomics-wm [^:mut ^Cells frags ^:mut ^Cells placed
                                    ^Cells atomics ^Cells boxes ^Cells model
                                    ^Cells windows ^I32 first-owner ^Cells wmd]
@@ -5314,15 +5361,22 @@
   (comment "THE SIZE IS PHYSICAL and the fragment says `horizontal-tb`, so")
   (comment "`gm-width` reads it back as written whatever the document's mode;")
   (comment "a turned line's row is turned to it below (D1402).")
+  (comment "D1670: each row visits its owner's placements through")
+  (comment "`rd-owner-chain` (built once over `first-owner`..`n0`, which this")
+  (comment "loop only appends past), not every placement from `first-owner`.")
   (let [^I32 n0 (rd-fp-count placed)
         ^I32 rows (quot (cells-len atomics) (rd-atomic-stride))
+        ^Cells ohead (new-cells)
+        ^Cells onext (new-cells)
         ^:mut ^I32 r 0
         ^:mut ^I32 got 0]
+    (if (> rows 0)
+      (rd-owner-chain placed first-owner n0 ohead onext))
     (while (< r rows)
       (let [^I32 at (* r (rd-atomic-stride))
             ^I32 box (cells-at atomics at)
             ^I32 owner (cells-at atomics (+ at 1))
-            ^:mut ^I32 p first-owner]
+            ^:mut ^I32 p (rd-owner-first ohead owner first-owner n0)]
         (comment "AN INLINE-BLOCK IS `rd-inline-blocks`' (D944).")
         (if (== (rd-is-inline-block boxes model box) 1) (set p n0))
         (if (and (>= owner 0) (< owner (bx-count boxes)))
@@ -5372,7 +5426,7 @@
                   (cells-push placed x)
                   (cells-push placed y)
                   (set got (+ got 1))))))
-              (set p (+ p 1))))
+              (set p (rd-owner-next onext owner first-owner p n0))))
         (set r (+ r 1))))
     (return got)))
 
@@ -5890,9 +5944,132 @@
           (set s (+ s (lu-one)))))
     (return 0)))
 
+;; D1669 (B21 ST35): A FLOAT'S STRIPS, KEPT. `rd-shape-strips` cuts a
+;; shape-outside float into one-pixel strips, each a bisection or a root, and
+;; is three quarters of a shape-outside document's run; the same float is cut
+;; against the same paragraphs again and again -- each refit bands its page's
+;; paragraphs again, a page laid out again bands them again, and every round
+;; bands the document. The rows are a function of what the function reads:
+;; the record (fixed for the projection), the float's twelve geometry
+;; arguments and the eight border and edge cells and the direction it reads
+;; of the float. So each float's last four cuts are kept, keyed by all of
+;; them, after `ex-rec-index`'s pairs in the same arena (`shix`): a head a
+;; record, the live count, then entries (next, key, row count, rows), newest
+;; first. A key that matches gives the kept rows with this paragraph's
+;; number; none that does cuts again and keeps the new rows in front, the
+;; fifth dropped. The entries are written again from the heads when the dead
+;; ones pass the live.
+
+(defn ^:pub ^I32 rd-sm-key-len [] (return 22))
+(defn ^:pub ^I32 rd-sm-depth [] (return 4))
+
+(defn ^I32 rd-sm-ready [^:mut ^Cells shix]
+  (comment "The heads and live count after the pairs, made once. Answers")
+  (comment "where the heads start.")
+  (let [^I32 nrec (cells-at shix 1) ^I32 base (+ 2 (* nrec 2))]
+    (if (== (cells-len shix) base)
+      (do (cells-fill shix nrec -1)
+          (cells-push shix 0)))
+    (return base)))
+
+(defn ^I32 rd-sm-size [^Cells shix ^I32 e]
+  (comment "Entry `e`'s cells: next, key, row count, rows.")
+  (return (+ (+ (rd-sm-key-len) 2) (* (cells-at shix (+ (+ e 1) (rd-sm-key-len))) 6))))
+
+(defn ^I32 rd-sm-compact [^:mut ^Cells shix ^I32 base]
+  (comment "The live entries written again after the live count, each")
+  (comment "record's newest first, the heads and nexts moved with them.")
+  (let [^I32 nrec (cells-at shix 1) ^I32 ds (+ (+ base nrec) 1) ^Cells keep (new-cells)
+        ^:mut ^I32 k 0]
+    (while (< k nrec)
+      (let [^:mut ^I32 e (cells-at shix (+ base k)) ^:mut ^I32 prev -1]
+        (while (>= e 0)
+          (let [^I32 pos (+ ds (cells-len keep)) ^I32 nxt (cells-at shix e)
+                ^I32 esize (rd-sm-size shix e)]
+            (if (< prev 0)
+              (cells-set shix (+ base k) pos)
+              (cells-set keep (- prev ds) pos))
+            (cells-append keep shix e esize)
+            (cells-set keep (- pos ds) -1)
+            (set prev pos)
+            (set e nxt)))
+        (set k (+ k 1))))
+    (cells-drop shix ds)
+    (cells-append shix keep 0 (cells-len keep))
+    (return (cells-len keep))))
+
+(defn ^I32 rd-strips-memo [^Cells shapes ^:mut ^Cells shix ^I32 ord ^I32 at ^Cells model ^Cells facts
+                           ^I32 f ^I32 para ^I32 side ^I32 is ^I32 ie
+                           ^I32 fbs ^I32 fbe ^I32 bs ^I32 be ^I32 bx ^I32 by
+                           ^I32 fw ^I32 fh ^I32 pwidth ^:mut ^Cells out]
+  (comment "`rd-shape-strips`, or the rows one of record `ord`'s kept cuts")
+  (comment "gave for the same key. A record `ex-rec-ord-ix` did not find")
+  (comment "(-1) is cut every time.")
+  (if (< ord 0)
+    (return (rd-shape-strips shapes at model facts f para side is ie fbs fbe bs be bx by
+                             fw fh pwidth out)))
+  (let [^I32 base (rd-sm-ready shix)
+        ^I32 nrec (cells-at shix 1)
+        ^I32 kl (rd-sm-key-len)
+        ^Cells key (new-cells)
+        ^:mut ^I32 e (cells-at shix (+ base ord))
+        ^:mut ^I32 depth 0]
+    (cells-push key at) (cells-push key side) (cells-push key is) (cells-push key ie)
+    (cells-push key fbs) (cells-push key fbe) (cells-push key bs) (cells-push key be)
+    (cells-push key bx) (cells-push key by) (cells-push key fw) (cells-push key fh)
+    (cells-push key pwidth) (cells-push key (if-rtl facts f))
+    (cells-push key (bm-at model f (bm-border-inline-start)))
+    (cells-push key (bm-at model f (bm-border-inline-end)))
+    (cells-push key (bm-at model f (bm-border-block-start)))
+    (cells-push key (bm-at model f (bm-border-block-end)))
+    (cells-push key (bm-at model f (bm-edges-inline-start)))
+    (cells-push key (bm-at model f (bm-edges-inline-end)))
+    (cells-push key (bm-at model f (bm-edges-block-start)))
+    (cells-push key (bm-at model f (bm-edges-block-end)))
+    (while (and (>= e 0) (< depth (rd-sm-depth)))
+      (let [^:mut ^I32 c 0 ^:mut ^I32 same 1]
+        (while (and (== same 1) (< c kl))
+          (do (if (!= (cells-at shix (+ (+ e 1) c)) (cells-at key c)) (set same 0))
+              (set c (+ c 1))))
+        (if (== same 1)
+          (let [^I32 nrows (cells-at shix (+ (+ e 1) kl)) ^:mut ^I32 r 0]
+            (while (< r nrows)
+              (do (cells-push out para)
+                  (cells-append out shix (+ (+ (+ e kl) 3) (* r 6)) 5)
+                  (set r (+ r 1))))
+            (return 0)))
+        (set e (cells-at shix e))
+        (set depth (+ depth 1))))
+    (let [^Cells rows (new-cells) ^I32 lp (+ base nrec)]
+      (rd-shape-strips shapes at model facts f para side is ie fbs fbe bs be bx by
+                       fw fh pwidth rows)
+      (cells-append out rows 0 (cells-len rows))
+      (if (> (- (cells-len shix) (+ lp 1)) (+ (* 2 (cells-at shix lp)) 65536))
+        (rd-sm-compact shix base))
+      (let [^I32 pos (cells-len shix) ^I32 was (cells-at shix (+ base ord))]
+        (cells-push shix was)
+        (cells-append shix key 0 kl)
+        (cells-push shix (quot (cells-len rows) 6))
+        (cells-append shix rows 0 (cells-len rows))
+        (cells-set shix (+ base ord) pos)
+        (let [^I32 psize (rd-sm-size shix pos) ^I32 live (cells-at shix lp)]
+          (cells-set shix lp (+ live psize)))
+        (comment "The fifth and later dropped from the chain, and the live count.")
+        (let [^:mut ^I32 q pos ^:mut ^I32 d 1]
+          (while (and (>= (cells-at shix q) 0) (< d (rd-sm-depth)))
+            (do (set q (cells-at shix q))
+                (set d (+ d 1))))
+          (let [^:mut ^I32 gone (cells-at shix q)]
+            (cells-set shix q -1)
+            (while (>= gone 0)
+              (let [^I32 gsize (rd-sm-size shix gone) ^I32 glive (cells-at shix lp)]
+                (cells-set shix lp (- glive gsize))
+                (set gone (cells-at shix gone)))))))))
+  (return 0))
+
 (defn ^I32 rd-para-bands-at [^Cells frags ^Cells placed ^Cells boxes
                             ^Cells kids ^Cells facts ^Cells model
-                            ^Cells windows ^Cells shapes ^I32 para ^I32 pp
+                            ^Cells windows ^Cells shapes ^:mut ^Cells shix ^I32 para ^I32 pp
                             ^I32 pbfc ^Cells ix ^:mut ^Cells out]
   (comment "The rows one PLACEMENT `pp` of paragraph `para` contributes: the")
   (comment "floats on its own page, read in its own frame and translated into")
@@ -5978,7 +6155,8 @@
                             (if (>= bs be)
                               (set keep 0)))))
                       (if (== keep 1)
-                        (let [^I32 shaped (ex-rec-find shapes f)]
+                        (let [^I32 shaped (ex-rec-find-ix shapes shix f)
+                              ^I32 sord (ex-rec-ord-ix shapes shix f)]
                           (if (< shaped 0)
                             (do (cells-push out para)
                                 (cells-push out side)
@@ -5986,7 +6164,7 @@
                                 (cells-push out ie)
                                 (cells-push out bs)
                                 (cells-push out be))
-                            (rd-shape-strips shapes shaped model facts f para
+                            (rd-strips-memo shapes shix sord shaped model facts f para
                                              side is ie
                                              (- (- fby mbs) pcy)
                                              (- (+ (+ fby fh) mbe) pcy)
@@ -5997,7 +6175,7 @@
 
 (defn ^I32 rd-para-bands-one [^Cells frags ^Cells placed ^Cells boxes
                              ^Cells kids ^Cells facts ^Cells model
-                             ^Cells windows ^Cells shapes ^I32 para
+                             ^Cells windows ^Cells shapes ^:mut ^Cells shix ^I32 para
                              ^Cells ix ^:mut ^Cells out]
   (comment "One paragraph's rows, appended to `out` -- see `rd-para-bands`")
   (comment "for the arena `out` ends up holding.")
@@ -6037,10 +6215,10 @@
       (do (let [^I32 pp (rd-bix-placed ix pm)]
             (do (if (== seen 0)
                   (rd-para-bands-at frags placed boxes kids facts model windows
-                                    shapes para pp pbfc ix out)
+                                    shapes shix para pp pbfc ix out)
                   (if (>= (rd-lw-at windows pp (rd-lw-to)) 0)
                     (rd-para-bands-at frags placed boxes kids facts model
-                                      windows shapes para pp pbfc ix out)))
+                                      windows shapes shix para pp pbfc ix out)))
                 (set seen 1)))
           (set pm (+ pm 1))))
     (return 0)))
@@ -6115,9 +6293,10 @@
           (set m (+ m 1)))))
   (return 0))
 
-(defn ^:pub ^I32 rd-frame-bands [^Cells frags ^Cells placed ^Cells boxes ^Cells kids
+(defn ^:pub ^I32 rd-frame-bands-x [^Cells frags ^Cells placed ^Cells boxes ^Cells kids
                                  ^Cells facts ^Cells model ^Cells lines ^Cells heights
-                                 ^Cells windows ^Cells shapes ^Cells widths ^Cells budget ^I32 round
+                                 ^Cells windows ^Cells shapes ^:mut ^Cells shix
+                                 ^Cells widths ^Cells budget ^I32 round
                                  ^:mut ^Cells origins ^:mut ^Cells out]
   (comment "All feedback rows in paragraph order. Hard frame edges follow")
   (comment "each paragraph's float rows, sharing their placement index.")
@@ -6131,12 +6310,30 @@
     (while (< p n)
       (do (if (> (bl-line-count lines p) 0)
             (do (rd-para-bands-one frags placed boxes kids facts model windows
-                                   shapes p ix out)
+                                   shapes shix p ix out)
                 (if (> framed 0)
                   (rd-frame-bands-one frags placed boxes facts model lines heights windows
                                       widths budget ix p round origins out))))
           (set p (+ p 1))))
     (return (rd-bands-count out))))
+
+(defn ^:pub ^I32 rd-frame-bands [^Cells frags ^Cells placed ^Cells boxes ^Cells kids
+                                 ^Cells facts ^Cells model ^Cells lines ^Cells heights
+                                 ^Cells windows ^Cells shapes ^Cells widths ^Cells budget ^I32 round
+                                 ^:mut ^Cells origins ^:mut ^Cells out]
+  (comment "`rd-frame-bands-x` with a shape cache of its own (D1669).")
+  (let [^Cells shix (new-cells)]
+    (return (rd-frame-bands-x frags placed boxes kids facts model lines heights windows shapes shix
+                              widths budget round origins out))))
+
+(defn ^:pub ^I32 rd-para-bands-x [^Cells frags ^Cells placed ^Cells boxes
+                                  ^Cells kids ^Cells facts ^Cells model
+                                  ^Cells lines ^Cells windows ^Cells shapes
+                                  ^:mut ^Cells shix ^:mut ^Cells out]
+  (comment "`rd-para-bands` with the shape cache `shix` (`ex-rec-index`, then")
+  (comment "`rd-strips-memo`'s cells) a caller keeps across rounds (D1669).")
+  (return (rd-frame-bands-x frags placed boxes kids facts model lines (new-cells)
+                            windows shapes shix (new-cells) (new-cells) 0 (new-cells) out)))
 
 (defn ^:pub ^I32 rd-para-bands [^Cells frags ^Cells placed ^Cells boxes
                                 ^Cells kids ^Cells facts ^Cells model
@@ -6174,14 +6371,17 @@
           (set i (+ i 1))))
     (return n)))
 
-(defn ^:pub ^I32 rd-para-bands-of [^Cells frags ^Cells placed ^Cells boxes
+(defn ^:pub ^I32 rd-para-bands-of-x [^Cells frags ^Cells placed ^Cells boxes
                                    ^Cells kids ^Cells facts ^Cells model
                                    ^Cells lines ^Cells windows ^Cells shapes
+                                   ^:mut ^Cells shix
                                    ^Cells parents ^Cells paras ^Cells mark
                                    ^:mut ^Cells ix ^:mut ^Cells out]
   (comment "`rd-para-bands` over `placed`, for the paragraphs in `paras`")
   (comment "(ascending) alone: the same rows, in the same order. `mark` is")
   (comment "1 for each box of `paras` and nought elsewhere. Answers the rows.")
+  (comment "`shix` is `ex-rec-index`'s answer for `shapes`, kept by a caller")
+  (comment "across calls, or empty to be made on the first question (D1669).")
   (cells-drop out 0)
   (cells-drop ix 0)
   (let [^I32 n (bx-count boxes) ^I32 m (rd-fp-count placed)
@@ -6271,9 +6471,20 @@
               (if (and (>= para lo) (<= para hi))
                 (if (> (bl-line-count lines para) 0)
                   (rd-para-bands-one frags placed boxes kids facts model windows
-                                     shapes para ix out))))
+                                     shapes shix para ix out))))
             (set q (+ q 1)))))
     (return (rd-bands-count out))))
+
+(defn ^:pub ^I32 rd-para-bands-of [^Cells frags ^Cells placed ^Cells boxes
+                                   ^Cells kids ^Cells facts ^Cells model
+                                   ^Cells lines ^Cells windows ^Cells shapes
+                                   ^Cells parents ^Cells paras ^Cells mark
+                                   ^:mut ^Cells ix ^:mut ^Cells out]
+  (comment "`rd-para-bands-of-x` with a shape-record index of its own (D1669):")
+  (comment "a caller that asks once a page keeps one across pages.")
+  (let [^Cells shix (new-cells)]
+    (return (rd-para-bands-of-x frags placed boxes kids facts model lines windows shapes shix
+                                parents paras mark ix out))))
 
 (defn ^:pub ^I32 rd-placed-on-page [^Cells placed ^I32 page ^:mut ^Cells out]
   (comment "The placements on page `page`, in order (D1469). Answers how many.")

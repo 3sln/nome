@@ -336,7 +336,9 @@ final class Intrinsic {
         // `in-fill-c` with no box size-contained.
         return inFillC(boxes, kids, facts, model, intr, Port.bytesBlob(Port.newBytes()), Port.newCells(), box);
     }
-    public static int inFillRow(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells intr, byte[] t, Port.Cells rows, int box) {
+    public static int inFillPre(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells intr, byte[] t, Port.Cells rows, int box) {
+        // `in-fill-row`'s cases that are not the fold over the children:
+        // 1 when one of them wrote the row (D1669 split it out).
         // INLINE-SIZE CONTAINMENT (D1323, css-contain-3 3.2): a box that
         // is a query container is sized in its inline axis `as if it had
         // no content`, so its content size is nought at both ends -- which
@@ -351,7 +353,7 @@ final class Intrinsic {
                 if ((Usedtext.utContainerType(t, rows, el) > 0) || (Stacking.skSizeContained(boxes, t, rows, box) > 0)) {
                     if ((Sizing.szIsAuto(Blocklayout.bmInlineOf(model, box)) == 1) || (Blocklayout.bmAt(model, box, Blocklayout.bmShrunk()) == 1)) {
                         inSet(intr, box, 0, 0);
-                        return 0;
+                        return 1;
                     }
                 }
             }
@@ -360,13 +362,13 @@ final class Intrinsic {
             int ratioMin = Aspectratio.arIntrinsic(model, box, inAt(intr, box, inMin()));
             int ratioMax = Aspectratio.arIntrinsic(model, box, inAt(intr, box, inMax()));
             inSet(intr, box, ratioMin, ratioMax);
-            return 0;
+            return 1;
         }
         if (inSumsItems(boxes, model, box) == 1) {
             int flexmin = inFlex(boxes, kids, facts, model, intr, box, inMin());
             int flexmax = inFlex(boxes, kids, facts, model, intr, box, inMax());
             inSet(intr, box, flexmin, flexmax);
-            return 0;
+            return 1;
         }
         // A PICTURE WITH A PERCENTAGE `width` OR `max-width` (D1234): its
         // size cell is its natural width (D1222), which is its max-content
@@ -381,8 +383,12 @@ final class Intrinsic {
             } else {
                 inSet(intr, box, Lu.luClamp(said), Lu.luClamp(said));
             }
-            return 0;
+            return 1;
         }
+        return 0;
+    }
+    public static int inFillFold(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells intr, byte[] t, Port.Cells rows, int box) {
+        // `in-fill-row`'s fold over the children (D1669 split it out).
         int many = Boxtree.bxAt(boxes, box, Boxtree.bfCount());
         int wmin = 0;
         int wmax = 0;
@@ -411,6 +417,12 @@ final class Intrinsic {
         wmax = Lu.luMax(wmax, run);
         inSet(intr, box, Aspectratio.arIntrinsic(model, box, wmin), Aspectratio.arIntrinsic(model, box, wmax));
         return 0;
+    }
+    public static int inFillRow(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells intr, byte[] t, Port.Cells rows, int box) {
+        if (inFillPre(boxes, kids, facts, model, intr, t, rows, box) == 1) {
+            return 0;
+        }
+        return inFillFold(boxes, kids, facts, model, intr, t, rows, box);
     }
     public static int inTurn(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells intr, byte[] t, Port.Cells rows, Port.Cells parents, int box, int size) {
         // D1359, css-writing-modes-4 7.3's DEPENDENCY INVERSION: an orthogonal
@@ -469,6 +481,292 @@ final class Intrinsic {
         }
         inFillRow(boxes, kids, facts, model, intr, t, rows, box);
         return work;
+    }
+    public static int inFtWide() {
+        return 64;
+    }
+    public static int inFtNeg() {
+        return -2147483647;
+    }
+    public static int inFtNode(int r, int i) {
+        return (r + 2) + (i * 6);
+    }
+    public static int inFtReady(Port.Cells fc, int n) {
+        if ((Port.cellsLen(fc) == 0) || (Port.cellsAt(fc, 0) != n)) {
+            Port.cellsDrop(fc, 0);
+            Port.cellsPush(fc, n);
+            Port.cellsFill(fc, n, -1);
+            Port.cellsFill(fc, n, -1);
+        }
+        return n;
+    }
+    public static int inFtSum(int a, int b) {
+        // The magnitudes' sum, held one past the limit once it passes it.
+        if (a > (Lu.luLimit() - b)) {
+            return Lu.luLimit() + 1;
+        }
+        return a + b;
+    }
+    public static int inFtLeaf(Port.Cells facts, Port.Cells model, Port.Cells intr, Port.Cells fc, int at, int kid) {
+        // Child `kid`'s summary into the node at `at`: what one step of
+        // `in-fill-row`'s loop does with it.
+        if ((kid < 0) || (inCounts(facts, model, kid) == 0)) {
+            Port.cellsSet(fc, at, 0);
+            Port.cellsSet(fc, at + 1, 0);
+            Port.cellsSet(fc, at + 2, inFtNeg());
+            Port.cellsSet(fc, at + 3, 0);
+            Port.cellsSet(fc, at + 4, inFtNeg());
+            Port.cellsSet(fc, at + 5, 0);
+            return 0;
+        }
+        int kmin = inAt(intr, kid, inMin());
+        int kmax = inAt(intr, kid, inMax());
+        int cmin = inOuter(model, kid, kmin);
+        int c = inOuter(model, kid, kmax);
+        int clear = Adjoin.afAt(facts, kid, Adjoin.afClear());
+        int mag = c;
+        if (mag < 0) {
+            mag = 0 - mag;
+        }
+        Port.cellsSet(fc, at + 4, cmin);
+        Port.cellsSet(fc, at + 5, mag);
+        Port.cellsSet(fc, at + 1, 0);
+        if (inIsFloat(facts, model, kid) == 1) {
+            if (clear != 0) {
+                Port.cellsSet(fc, at, 1);
+            } else {
+                Port.cellsSet(fc, at, 0);
+            }
+            Port.cellsSet(fc, at + 2, inFtNeg());
+            Port.cellsSet(fc, at + 3, c);
+        } else {
+            Port.cellsSet(fc, at, 1);
+            if (clear != 0) {
+                Port.cellsSet(fc, at + 2, Lu.luMax(0, c));
+            } else {
+                Port.cellsSet(fc, at + 2, c);
+            }
+            Port.cellsSet(fc, at + 3, 0);
+        }
+        return 1;
+    }
+    public static int inFtJoin(Port.Cells fc, int at, int l, int r) {
+        // The node at `at` from its children at `l` then `r`.
+        int lb = Port.cellsAt(fc, l);
+        int lp = Port.cellsAt(fc, l + 1);
+        int lx = Port.cellsAt(fc, l + 2);
+        int ls = Port.cellsAt(fc, l + 3);
+        int lm = Port.cellsAt(fc, l + 4);
+        int la = Port.cellsAt(fc, l + 5);
+        int rb = Port.cellsAt(fc, r);
+        int rp = Port.cellsAt(fc, r + 1);
+        int rx = Port.cellsAt(fc, r + 2);
+        int rs = Port.cellsAt(fc, r + 3);
+        int rm = Port.cellsAt(fc, r + 4);
+        int ra = Port.cellsAt(fc, r + 5);
+        Port.cellsSet(fc, at + 4, Lu.luMax(lm, rm));
+        Port.cellsSet(fc, at + 5, inFtSum(la, ra));
+        if ((lb == 0) && (rb == 0)) {
+            Port.cellsSet(fc, at, 0);
+            Port.cellsSet(fc, at + 1, 0);
+            Port.cellsSet(fc, at + 2, inFtNeg());
+            Port.cellsSet(fc, at + 3, Lu.luAdd(ls, rs));
+            return 0;
+        }
+        Port.cellsSet(fc, at, 1);
+        if (lb == 0) {
+            Port.cellsSet(fc, at + 1, Lu.luAdd(ls, rp));
+            Port.cellsSet(fc, at + 2, rx);
+            Port.cellsSet(fc, at + 3, rs);
+            return 0;
+        }
+        if (rb == 0) {
+            Port.cellsSet(fc, at + 1, lp);
+            Port.cellsSet(fc, at + 2, lx);
+            Port.cellsSet(fc, at + 3, Lu.luAdd(ls, rs));
+            return 0;
+        }
+        Port.cellsSet(fc, at + 1, lp);
+        Port.cellsSet(fc, at + 2, Lu.luMax(lx, Lu.luMax(Lu.luAdd(ls, rp), rx)));
+        Port.cellsSet(fc, at + 3, rs);
+        return 0;
+    }
+    public static int inFtBuild(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells intr, Port.Cells parents, Port.Cells fc, int box) {
+        // Box `box`'s tree from every child as it is now, or -2 where a
+        // child is listed under another parent too.
+        int n = Port.cellsAt(fc, 0);
+        int many = Boxtree.bxAt(boxes, box, Boxtree.bfCount());
+        int size = 1;
+        int c = 0;
+        int r = Port.cellsLen(fc);
+        while (c < many) {
+            int kid = Boxtree.bxKid(boxes, kids, box, c);
+            if ((kid < 0) || (kid >= n)) {
+                return -2;
+            }
+            if ((kid >= Port.cellsLen(parents)) || (Port.cellsAt(parents, kid) != box)) {
+                return -2;
+            }
+            c += 1;
+        }
+        while (size < many) {
+            size *= 2;
+        }
+        Port.cellsPush(fc, many);
+        Port.cellsPush(fc, size);
+        Port.cellsFill(fc, (size * 2) * 6, 0);
+        c = 0;
+        while (c < size) {
+            int at = inFtNode(r, size + c);
+            if (c < many) {
+                int kid2 = Boxtree.bxKid(boxes, kids, box, c);
+                Port.cellsSet(fc, (1 + n) + kid2, c);
+                inFtLeaf(facts, model, intr, fc, at, kid2);
+            } else {
+                inFtLeaf(facts, model, intr, fc, at, -1);
+            }
+            c += 1;
+        }
+        int i = size - 1;
+        while (i >= 1) {
+            inFtJoin(fc, inFtNode(r, i), inFtNode(r, i * 2), inFtNode(r, (i * 2) + 1));
+            i -= 1;
+        }
+        return r;
+    }
+    public static int inFtPut(Port.Cells facts, Port.Cells model, Port.Cells intr, Port.Cells fc, int r, int c, int kid) {
+        // Leaf `c` from child `kid` again, and the nodes above it.
+        int size = Port.cellsAt(fc, r + 1);
+        int i = size + c;
+        inFtLeaf(facts, model, intr, fc, inFtNode(r, i), kid);
+        i = i / 2;
+        while (i >= 1) {
+            inFtJoin(fc, inFtNode(r, i), inFtNode(r, i * 2), inFtNode(r, (i * 2) + 1));
+            i = i / 2;
+        }
+        return 0;
+    }
+    public static int inFtRow(Port.Cells model, Port.Cells intr, Port.Cells fc, int r, int box) {
+        // The box's row from its tree's root, or 0 (nothing written) where
+        // the sums may have saturated.
+        int at = inFtNode(r, 1);
+        if (Port.cellsAt(fc, at + 5) > Lu.luLimit()) {
+            return 0;
+        }
+        int wmin = Lu.luMax(0, Port.cellsAt(fc, at + 4));
+        int wmax = Lu.luMax(0, Port.cellsAt(fc, at + 3));
+        if (Port.cellsAt(fc, at) == 1) {
+            wmax = Lu.luMax(wmax, Lu.luMax(Port.cellsAt(fc, at + 1), Port.cellsAt(fc, at + 2)));
+        }
+        inSet(intr, box, Aspectratio.arIntrinsic(model, box, wmin), Aspectratio.arIntrinsic(model, box, wmax));
+        return 1;
+    }
+    public static int inFillChangedX(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells intr, byte[] t, Port.Cells rows, Port.Cells dirty, Port.Cells dlist, Port.Cells parents, Port.Cells fc, int box) {
+        // `in-fill-changed`, a box of `in-ft-wide` children or more folded
+        // through its tree: only its changed children (`dlist`, the boxes
+        // `in-replace-changed-x` marked) visited and put in. The rows it
+        // writes are `in-fill-changed`'s.
+        if (Port.cellsAt(dirty, box) == 0) {
+            return 0;
+        }
+        inFtReady(fc, Boxtree.bxCount(boxes));
+        int n = Boxtree.bxAt(boxes, box, Boxtree.bfCount());
+        int head = Port.cellsAt(fc, 1 + box);
+        int work = 1;
+        if (head >= 0) {
+            int d = 0;
+            int ok = 1;
+            // Every changed child must sit where its leaf says.
+            while (d < Port.cellsLen(dlist)) {
+                int db = Port.cellsAt(dlist, d);
+                if ((db < Port.cellsLen(parents)) && (Port.cellsAt(parents, db) == box)) {
+                    int c = Port.cellsAt(fc, (1 + Port.cellsAt(fc, 0)) + db);
+                    if ((c < 0) || (c >= n)) {
+                        ok = 0;
+                    } else if (Boxtree.bxKid(boxes, kids, box, c) != db) {
+                        ok = 0;
+                    }
+                }
+                d += 1;
+            }
+            if (ok == 1) {
+                d = 0;
+                while (d < Port.cellsLen(dlist)) {
+                    int db2 = Port.cellsAt(dlist, d);
+                    if ((db2 < Port.cellsLen(parents)) && (Port.cellsAt(parents, db2) == box)) {
+                        work += inFillChangedX(boxes, kids, facts, model, intr, t, rows, dirty, dlist, parents, fc, db2);
+                    }
+                    d += 1;
+                }
+                if (inFillPre(boxes, kids, facts, model, intr, t, rows, box) == 1) {
+                    Port.cellsSet(fc, 1 + box, -2);
+                    return work;
+                }
+                d = 0;
+                while (d < Port.cellsLen(dlist)) {
+                    int db3 = Port.cellsAt(dlist, d);
+                    if ((db3 < Port.cellsLen(parents)) && (Port.cellsAt(parents, db3) == box)) {
+                        int leaf = Port.cellsAt(fc, (1 + Port.cellsAt(fc, 0)) + db3);
+                        inFtPut(facts, model, intr, fc, head, leaf, db3);
+                    }
+                    d += 1;
+                }
+                if (inFtRow(model, intr, fc, head, box) == 0) {
+                    inFillFold(boxes, kids, facts, model, intr, t, rows, box);
+                }
+                return work;
+            }
+            Port.cellsSet(fc, 1 + box, -2);
+        }
+        int k = 0;
+        while (k < n) {
+            int kid = Boxtree.bxKid(boxes, kids, box, k);
+            if (kid >= 0) {
+                work += inFillChangedX(boxes, kids, facts, model, intr, t, rows, dirty, dlist, parents, fc, kid);
+            }
+            k += 1;
+        }
+        if (inFillPre(boxes, kids, facts, model, intr, t, rows, box) == 1) {
+            if (n >= inFtWide()) {
+                Port.cellsSet(fc, 1 + box, -2);
+            }
+            return work;
+        }
+        inFillFold(boxes, kids, facts, model, intr, t, rows, box);
+        if ((n >= inFtWide()) && (Port.cellsAt(fc, 1 + box) == -1)) {
+            int built = inFtBuild(boxes, kids, facts, model, intr, parents, fc, box);
+            Port.cellsSet(fc, 1 + box, built);
+        }
+        return work;
+    }
+    public static int inReplaceChangedX(Port.Cells parents, Port.Cells raw, Port.Cells changes, Port.Cells folded, Port.Cells dirty, Port.Cells dlist) {
+        // `in-replace-changed`, and the boxes it marks into `dlist`; the
+        // marks of the last call cleared through the last list, not the
+        // whole arena (D1669).
+        if ((Port.cellsLen(dirty) == Port.cellsLen(parents)) && (Port.cellsLen(dlist) > 0)) {
+            int j = 0;
+            while (j < Port.cellsLen(dlist)) {
+                Port.cellsSet(dirty, Port.cellsAt(dlist, j), 0);
+                j += 1;
+            }
+        } else {
+            Port.cellsDrop(dirty, 0);
+            Port.cellsFill(dirty, Port.cellsLen(parents), 0);
+        }
+        Port.cellsDrop(dlist, 0);
+        int i = 0;
+        while (i < Port.cellsLen(changes)) {
+            int b = Port.cellsAt(changes, i);
+            int p = b;
+            while ((p >= 0) && (Port.cellsAt(dirty, p) == 0)) {
+                inSet(folded, p, inAt(raw, p, inMin()), inAt(raw, p, inMax()));
+                Port.cellsSet(dirty, p, 1);
+                Port.cellsPush(dlist, p);
+                p = Port.cellsAt(parents, p);
+            }
+            i += 1;
+        }
+        return Port.cellsLen(dlist);
     }
     public static int inReplaceChanged(Port.Cells parents, Port.Cells raw, Port.Cells changes, Port.Cells folded, Port.Cells dirty) {
         Port.cellsDrop(dirty, 0);

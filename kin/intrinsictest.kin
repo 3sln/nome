@@ -11,8 +11,8 @@
 ;; test is the geometry over a shaped buffer and not the shaper.
 (ns nome.intrinsictest
   (:require [nome.lang :refer [I32 Blob Bytes Cells new-bytes bytes-blob]]
-            [nome.test :refer [deftest assert-eq assert-eq-at new-cells]]
-            [nome.port :refer [cells-push cells-len cells-at cells-drop]]
+            [nome.test :refer [deftest assert-eq assert-eq-at assert-that new-cells]]
+            [nome.port :refer [cells-push cells-len cells-at cells-drop cells-set cells-append]]
             [nome.adjoin :refer [af-push]]
             [nome.sizing :refer [sz-auto]]
             [nome.display :refer [ot-block ot-inline]]
@@ -21,10 +21,11 @@
                                 ln-ow-break-word ln-ow-anywhere]]
             [nome.intrinsic :refer [in-stride in-min in-max in-at in-push
                                     in-fill in-fill-changed in-replace-changed in-para-min-t in-para-max-t
+                                    in-fill-changed-x in-replace-changed-x
                                     in-count in-widest in-para-min in-para-max
                                     in-outer in-inner in-min-content
                                     in-max-content in-shrink-to-fit]]
-            [kin.lang :refer [defn return let set while if do comment
+            [kin.lang :refer [defn return let set while if do comment and
                               + - * < > <= >= == != quot]]))
 
 ;; --------------------------------------------------------------- building
@@ -469,3 +470,118 @@
                "the dirty paragraph and its ancestor are the only folds")
     (assert-eq (in-at intr 0 (in-max)) 25600 "the parent sees the new paragraph")
     (assert-eq (in-at intr 2 (in-min)) 3200 "the clean sibling keeps its width")))
+
+;; D1669 (B21 ST35): THE KEPT FOLD IS THE WHOLE FOLD. `in-fill-changed-x` folds
+;; a box of 64 children or more through a tree of its children's summaries and
+;; puts in only the changed ones. A root of 100 paragraphs -- floats left and
+;; right, some clearing, in-flow blocks between, inline margins and edges
+;; negative and positive -- refitted 40 times, one to four paragraphs a time,
+;; is held cell for cell to `in-replace-changed` and `in-fill-changed` on a
+;; copy; then two paragraphs near the limit, where the sums would saturate and
+;; the box is folded child by child.
+
+(defn ^I32 kf-next [^I32 s]
+  (let [^I32 m (+ (* s 75) 74)]
+    (return (- m (* (quot m 65537) 65537)))))
+
+(defn ^I32 kf-pick [^I32 s ^I32 n]
+  (return (- s (* (quot s n) n))))
+
+(defn ^I32 if-zero [^I32 v]
+  (if (== v 0) (return 1))
+  (return 0))
+
+(deftest test-the-kept-fold-is-the-whole-fold
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells intr (new-cells) ^Cells intr2 (new-cells) ^Cells raw (new-cells)
+        ^Cells dirty (new-cells) ^Cells dirty2 (new-cells) ^Cells dl (new-cells)
+        ^Cells fc (new-cells) ^Cells changed (new-cells) ^Cells isflt (new-cells)
+        ^Cells parents (new-cells) ^Cells css (new-cells)
+        ^Bytes css-bytes (new-bytes) ^Blob empty-css (bytes-blob css-bytes)
+        ^I32 n 100 ^:mut ^I32 s 5 ^:mut ^I32 i 0 ^:mut ^I32 same 0 ^:mut ^I32 rounds 0]
+    (comment "Boxes: el outer inner marker first count split.")
+    (cells-push boxes 0) (cells-push boxes (ot-block)) (cells-push boxes 0)
+    (cells-push boxes 0) (cells-push boxes 0) (cells-push boxes n) (cells-push boxes -1)
+    (set i 1)
+    (while (<= i n)
+      (do (cells-push kids i)
+          (cells-push boxes 0) (cells-push boxes (ot-block)) (cells-push boxes 0)
+          (cells-push boxes 0) (cells-push boxes (+ (- n 1) i)) (cells-push boxes 1)
+          (cells-push boxes -1)
+          (set i (+ i 1))))
+    (set i 1)
+    (while (<= i n)
+      (do (cells-push kids (+ n i))
+          (cells-push boxes 0) (cells-push boxes (ot-inline)) (cells-push boxes 0)
+          (cells-push boxes 0) (cells-push boxes 0) (cells-push boxes 0) (cells-push boxes -1)
+          (set i (+ i 1))))
+    (comment "Facts: the root, each paragraph (a float a third of the time, a")
+    (comment "clear a fifth), each inline box.")
+    (af-push facts 1 1 0 0 0 1 0 1 0 0 1 0)
+    (set i 1)
+    (while (<= i n)
+      (do (set s (kf-next s))
+          (let [^I32 flt (if-zero (kf-pick s 3)) ^I32 clr (if-zero (kf-pick (kf-next s) 5))]
+            (cells-push isflt flt)
+            (af-push facts (- 1 flt) 1 0 0 0 1 0 1 0 0 0 clr))
+          (set i (+ i 1))))
+    (set i 1)
+    (while (<= i n)
+      (do (af-push facts 1 0 0 0 0 1 0 1 0 1 0 0)
+          (set i (+ i 1))))
+    (comment "Model: mbs mbe mis mie ebs ebe eis eie bsize isize.")
+    (bm-push model 0 0 0 0 0 0 0 0 (sz-auto) (sz-auto))
+    (set i 1)
+    (while (<= i n)
+      (do (set s (kf-next s))
+          (let [^I32 mi (- (kf-pick s 900) 300) ^I32 ei (kf-pick (kf-next s) 400)]
+            (bm-push model 0 0 mi (- 0 (quot mi 2)) 0 0 ei ei (sz-auto) (sz-auto)))
+          (if (== (cells-at isflt (- i 1)) 1)
+            (bm-set-float model i (+ 1 (kf-pick s 2))))
+          (set i (+ i 1))))
+    (set i 1)
+    (while (<= i n)
+      (do (bm-push model 0 0 0 0 0 0 0 0 (sz-auto) (sz-auto))
+          (set i (+ i 1))))
+    (comment "Rows, and the parents.")
+    (in-push intr 0 0) (in-push raw 0 0) (cells-push parents -1)
+    (set i 1)
+    (while (<= i n)
+      (do (set s (kf-next s))
+          (let [^I32 a (kf-pick s 6400) ^I32 b (+ (kf-pick s 6400) (kf-pick (kf-next s) 30000))]
+            (in-push intr a b) (in-push raw a b))
+          (cells-push parents 0)
+          (set i (+ i 1))))
+    (set i 1)
+    (while (<= i n)
+      (do (in-push intr 0 0) (in-push raw 0 0) (cells-push parents i)
+          (set i (+ i 1))))
+    (in-fill boxes kids facts model intr 0)
+    (cells-append intr2 intr 0 (cells-len intr))
+    (while (< rounds 42)
+      (do (cells-drop changed 0)
+          (set s (kf-next s))
+          (let [^:mut ^I32 m (+ 1 (kf-pick s 4))]
+            (while (> m 0)
+              (do (set s (kf-next s))
+                  (let [^I32 p (+ 1 (kf-pick s n)) ^I32 lo (kf-pick (kf-next s) 6400)
+                        ^:mut ^I32 hi (+ lo (kf-pick s 40000))]
+                    (if (>= rounds 40) (set hi 1100000000))
+                    (cells-set raw (* p 2) lo)
+                    (cells-set raw (+ (* p 2) 1) hi)
+                    (cells-push changed p))
+                  (set m (- m 1)))))
+          (in-replace-changed parents raw changed intr2 dirty2)
+          (in-fill-changed boxes kids facts model intr2 empty-css css dirty2 0)
+          (in-replace-changed-x parents raw changed intr dirty dl)
+          (in-fill-changed-x boxes kids facts model intr empty-css css dirty dl parents fc 0)
+          (let [^:mut ^I32 c 0 ^:mut ^I32 ok 1]
+            (if (!= (cells-len intr) (cells-len intr2)) (set ok 0))
+            (while (and (== ok 1) (< c (cells-len intr)))
+              (do (if (!= (cells-at intr c) (cells-at intr2 c)) (set ok 0))
+                  (set c (+ c 1))))
+            (set same (+ same ok)))
+          (set rounds (+ rounds 1))))
+    (assert-eq same 42 "every row the whole fold's, through refits and saturation")
+    (assert-that (> (cells-len fc) (+ 1 (* 2 (+ (* 2 n) 1)))) "and the root kept a tree")))

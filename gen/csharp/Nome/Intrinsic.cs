@@ -336,7 +336,9 @@ internal static class Intrinsic {
         // `in-fill-c` with no box size-contained.
         return InFillC(boxes, kids, facts, model, intr, Port.BytesBlob(Port.NewBytes()), Port.NewCells(), box);
     }
-    internal static int InFillRow(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells intr, byte[] t, Port.Cells rows, int box) {
+    internal static int InFillPre(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells intr, byte[] t, Port.Cells rows, int box) {
+        // `in-fill-row`'s cases that are not the fold over the children:
+        // 1 when one of them wrote the row (D1669 split it out).
         // INLINE-SIZE CONTAINMENT (D1323, css-contain-3 3.2): a box that
         // is a query container is sized in its inline axis `as if it had
         // no content`, so its content size is nought at both ends -- which
@@ -351,7 +353,7 @@ internal static class Intrinsic {
                 if ((Usedtext.UtContainerType(t, rows, el) > 0) || (Stacking.SkSizeContained(boxes, t, rows, box) > 0)) {
                     if ((Sizing.SzIsAuto(Blocklayout.BmInlineOf(model, box)) == 1) || (Blocklayout.BmAt(model, box, Blocklayout.BmShrunk()) == 1)) {
                         InSet(intr, box, 0, 0);
-                        return 0;
+                        return 1;
                     }
                 }
             }
@@ -360,13 +362,13 @@ internal static class Intrinsic {
             int ratioMin = Aspectratio.ArIntrinsic(model, box, InAt(intr, box, InMin()));
             int ratioMax = Aspectratio.ArIntrinsic(model, box, InAt(intr, box, InMax()));
             InSet(intr, box, ratioMin, ratioMax);
-            return 0;
+            return 1;
         }
         if (InSumsItems(boxes, model, box) == 1) {
             int flexmin = InFlex(boxes, kids, facts, model, intr, box, InMin());
             int flexmax = InFlex(boxes, kids, facts, model, intr, box, InMax());
             InSet(intr, box, flexmin, flexmax);
-            return 0;
+            return 1;
         }
         // A PICTURE WITH A PERCENTAGE `width` OR `max-width` (D1234): its
         // size cell is its natural width (D1222), which is its max-content
@@ -381,8 +383,12 @@ internal static class Intrinsic {
             } else {
                 InSet(intr, box, Lu.LuClamp(said), Lu.LuClamp(said));
             }
-            return 0;
+            return 1;
         }
+        return 0;
+    }
+    internal static int InFillFold(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells intr, byte[] t, Port.Cells rows, int box) {
+        // `in-fill-row`'s fold over the children (D1669 split it out).
         int many = Boxtree.BxAt(boxes, box, Boxtree.BfCount());
         int wmin = 0;
         int wmax = 0;
@@ -411,6 +417,12 @@ internal static class Intrinsic {
         wmax = Lu.LuMax(wmax, run);
         InSet(intr, box, Aspectratio.ArIntrinsic(model, box, wmin), Aspectratio.ArIntrinsic(model, box, wmax));
         return 0;
+    }
+    internal static int InFillRow(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells intr, byte[] t, Port.Cells rows, int box) {
+        if (InFillPre(boxes, kids, facts, model, intr, t, rows, box) == 1) {
+            return 0;
+        }
+        return InFillFold(boxes, kids, facts, model, intr, t, rows, box);
     }
     public static int InTurn(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells intr, byte[] t, Port.Cells rows, Port.Cells parents, int box, int size) {
         // D1359, css-writing-modes-4 7.3's DEPENDENCY INVERSION: an orthogonal
@@ -469,6 +481,292 @@ internal static class Intrinsic {
         }
         InFillRow(boxes, kids, facts, model, intr, t, rows, box);
         return work;
+    }
+    public static int InFtWide() {
+        return 64;
+    }
+    internal static int InFtNeg() {
+        return -2147483647;
+    }
+    internal static int InFtNode(int r, int i) {
+        return (r + 2) + (i * 6);
+    }
+    internal static int InFtReady(Port.Cells fc, int n) {
+        if ((Port.CellsLen(fc) == 0) || (Port.CellsAt(fc, 0) != n)) {
+            Port.CellsDrop(fc, 0);
+            Port.CellsPush(fc, n);
+            Port.CellsFill(fc, n, -1);
+            Port.CellsFill(fc, n, -1);
+        }
+        return n;
+    }
+    internal static int InFtSum(int a, int b) {
+        // The magnitudes' sum, held one past the limit once it passes it.
+        if (a > (Lu.LuLimit() - b)) {
+            return Lu.LuLimit() + 1;
+        }
+        return a + b;
+    }
+    internal static int InFtLeaf(Port.Cells facts, Port.Cells model, Port.Cells intr, Port.Cells fc, int at, int kid) {
+        // Child `kid`'s summary into the node at `at`: what one step of
+        // `in-fill-row`'s loop does with it.
+        if ((kid < 0) || (InCounts(facts, model, kid) == 0)) {
+            Port.CellsSet(fc, at, 0);
+            Port.CellsSet(fc, at + 1, 0);
+            Port.CellsSet(fc, at + 2, InFtNeg());
+            Port.CellsSet(fc, at + 3, 0);
+            Port.CellsSet(fc, at + 4, InFtNeg());
+            Port.CellsSet(fc, at + 5, 0);
+            return 0;
+        }
+        int kmin = InAt(intr, kid, InMin());
+        int kmax = InAt(intr, kid, InMax());
+        int cmin = InOuter(model, kid, kmin);
+        int c = InOuter(model, kid, kmax);
+        int clear = Adjoin.AfAt(facts, kid, Adjoin.AfClear());
+        int mag = c;
+        if (mag < 0) {
+            mag = 0 - mag;
+        }
+        Port.CellsSet(fc, at + 4, cmin);
+        Port.CellsSet(fc, at + 5, mag);
+        Port.CellsSet(fc, at + 1, 0);
+        if (InIsFloat(facts, model, kid) == 1) {
+            if (clear != 0) {
+                Port.CellsSet(fc, at, 1);
+            } else {
+                Port.CellsSet(fc, at, 0);
+            }
+            Port.CellsSet(fc, at + 2, InFtNeg());
+            Port.CellsSet(fc, at + 3, c);
+        } else {
+            Port.CellsSet(fc, at, 1);
+            if (clear != 0) {
+                Port.CellsSet(fc, at + 2, Lu.LuMax(0, c));
+            } else {
+                Port.CellsSet(fc, at + 2, c);
+            }
+            Port.CellsSet(fc, at + 3, 0);
+        }
+        return 1;
+    }
+    internal static int InFtJoin(Port.Cells fc, int at, int l, int r) {
+        // The node at `at` from its children at `l` then `r`.
+        int lb = Port.CellsAt(fc, l);
+        int lp = Port.CellsAt(fc, l + 1);
+        int lx = Port.CellsAt(fc, l + 2);
+        int ls = Port.CellsAt(fc, l + 3);
+        int lm = Port.CellsAt(fc, l + 4);
+        int la = Port.CellsAt(fc, l + 5);
+        int rb = Port.CellsAt(fc, r);
+        int rp = Port.CellsAt(fc, r + 1);
+        int rx = Port.CellsAt(fc, r + 2);
+        int rs = Port.CellsAt(fc, r + 3);
+        int rm = Port.CellsAt(fc, r + 4);
+        int ra = Port.CellsAt(fc, r + 5);
+        Port.CellsSet(fc, at + 4, Lu.LuMax(lm, rm));
+        Port.CellsSet(fc, at + 5, InFtSum(la, ra));
+        if ((lb == 0) && (rb == 0)) {
+            Port.CellsSet(fc, at, 0);
+            Port.CellsSet(fc, at + 1, 0);
+            Port.CellsSet(fc, at + 2, InFtNeg());
+            Port.CellsSet(fc, at + 3, Lu.LuAdd(ls, rs));
+            return 0;
+        }
+        Port.CellsSet(fc, at, 1);
+        if (lb == 0) {
+            Port.CellsSet(fc, at + 1, Lu.LuAdd(ls, rp));
+            Port.CellsSet(fc, at + 2, rx);
+            Port.CellsSet(fc, at + 3, rs);
+            return 0;
+        }
+        if (rb == 0) {
+            Port.CellsSet(fc, at + 1, lp);
+            Port.CellsSet(fc, at + 2, lx);
+            Port.CellsSet(fc, at + 3, Lu.LuAdd(ls, rs));
+            return 0;
+        }
+        Port.CellsSet(fc, at + 1, lp);
+        Port.CellsSet(fc, at + 2, Lu.LuMax(lx, Lu.LuMax(Lu.LuAdd(ls, rp), rx)));
+        Port.CellsSet(fc, at + 3, rs);
+        return 0;
+    }
+    internal static int InFtBuild(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells intr, Port.Cells parents, Port.Cells fc, int box) {
+        // Box `box`'s tree from every child as it is now, or -2 where a
+        // child is listed under another parent too.
+        int n = Port.CellsAt(fc, 0);
+        int many = Boxtree.BxAt(boxes, box, Boxtree.BfCount());
+        int size = 1;
+        int c = 0;
+        int r = Port.CellsLen(fc);
+        while (c < many) {
+            int kid = Boxtree.BxKid(boxes, kids, box, c);
+            if ((kid < 0) || (kid >= n)) {
+                return -2;
+            }
+            if ((kid >= Port.CellsLen(parents)) || (Port.CellsAt(parents, kid) != box)) {
+                return -2;
+            }
+            c += 1;
+        }
+        while (size < many) {
+            size *= 2;
+        }
+        Port.CellsPush(fc, many);
+        Port.CellsPush(fc, size);
+        Port.CellsFill(fc, (size * 2) * 6, 0);
+        c = 0;
+        while (c < size) {
+            int at = InFtNode(r, size + c);
+            if (c < many) {
+                int kid2 = Boxtree.BxKid(boxes, kids, box, c);
+                Port.CellsSet(fc, (1 + n) + kid2, c);
+                InFtLeaf(facts, model, intr, fc, at, kid2);
+            } else {
+                InFtLeaf(facts, model, intr, fc, at, -1);
+            }
+            c += 1;
+        }
+        int i = size - 1;
+        while (i >= 1) {
+            InFtJoin(fc, InFtNode(r, i), InFtNode(r, i * 2), InFtNode(r, (i * 2) + 1));
+            i -= 1;
+        }
+        return r;
+    }
+    internal static int InFtPut(Port.Cells facts, Port.Cells model, Port.Cells intr, Port.Cells fc, int r, int c, int kid) {
+        // Leaf `c` from child `kid` again, and the nodes above it.
+        int size = Port.CellsAt(fc, r + 1);
+        int i = size + c;
+        InFtLeaf(facts, model, intr, fc, InFtNode(r, i), kid);
+        i = i / 2;
+        while (i >= 1) {
+            InFtJoin(fc, InFtNode(r, i), InFtNode(r, i * 2), InFtNode(r, (i * 2) + 1));
+            i = i / 2;
+        }
+        return 0;
+    }
+    internal static int InFtRow(Port.Cells model, Port.Cells intr, Port.Cells fc, int r, int box) {
+        // The box's row from its tree's root, or 0 (nothing written) where
+        // the sums may have saturated.
+        int at = InFtNode(r, 1);
+        if (Port.CellsAt(fc, at + 5) > Lu.LuLimit()) {
+            return 0;
+        }
+        int wmin = Lu.LuMax(0, Port.CellsAt(fc, at + 4));
+        int wmax = Lu.LuMax(0, Port.CellsAt(fc, at + 3));
+        if (Port.CellsAt(fc, at) == 1) {
+            wmax = Lu.LuMax(wmax, Lu.LuMax(Port.CellsAt(fc, at + 1), Port.CellsAt(fc, at + 2)));
+        }
+        InSet(intr, box, Aspectratio.ArIntrinsic(model, box, wmin), Aspectratio.ArIntrinsic(model, box, wmax));
+        return 1;
+    }
+    public static int InFillChangedX(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells intr, byte[] t, Port.Cells rows, Port.Cells dirty, Port.Cells dlist, Port.Cells parents, Port.Cells fc, int box) {
+        // `in-fill-changed`, a box of `in-ft-wide` children or more folded
+        // through its tree: only its changed children (`dlist`, the boxes
+        // `in-replace-changed-x` marked) visited and put in. The rows it
+        // writes are `in-fill-changed`'s.
+        if (Port.CellsAt(dirty, box) == 0) {
+            return 0;
+        }
+        InFtReady(fc, Boxtree.BxCount(boxes));
+        int n = Boxtree.BxAt(boxes, box, Boxtree.BfCount());
+        int head = Port.CellsAt(fc, 1 + box);
+        int work = 1;
+        if (head >= 0) {
+            int d = 0;
+            int ok = 1;
+            // Every changed child must sit where its leaf says.
+            while (d < Port.CellsLen(dlist)) {
+                int db = Port.CellsAt(dlist, d);
+                if ((db < Port.CellsLen(parents)) && (Port.CellsAt(parents, db) == box)) {
+                    int c = Port.CellsAt(fc, (1 + Port.CellsAt(fc, 0)) + db);
+                    if ((c < 0) || (c >= n)) {
+                        ok = 0;
+                    } else if (Boxtree.BxKid(boxes, kids, box, c) != db) {
+                        ok = 0;
+                    }
+                }
+                d += 1;
+            }
+            if (ok == 1) {
+                d = 0;
+                while (d < Port.CellsLen(dlist)) {
+                    int db2 = Port.CellsAt(dlist, d);
+                    if ((db2 < Port.CellsLen(parents)) && (Port.CellsAt(parents, db2) == box)) {
+                        work += InFillChangedX(boxes, kids, facts, model, intr, t, rows, dirty, dlist, parents, fc, db2);
+                    }
+                    d += 1;
+                }
+                if (InFillPre(boxes, kids, facts, model, intr, t, rows, box) == 1) {
+                    Port.CellsSet(fc, 1 + box, -2);
+                    return work;
+                }
+                d = 0;
+                while (d < Port.CellsLen(dlist)) {
+                    int db3 = Port.CellsAt(dlist, d);
+                    if ((db3 < Port.CellsLen(parents)) && (Port.CellsAt(parents, db3) == box)) {
+                        int leaf = Port.CellsAt(fc, (1 + Port.CellsAt(fc, 0)) + db3);
+                        InFtPut(facts, model, intr, fc, head, leaf, db3);
+                    }
+                    d += 1;
+                }
+                if (InFtRow(model, intr, fc, head, box) == 0) {
+                    InFillFold(boxes, kids, facts, model, intr, t, rows, box);
+                }
+                return work;
+            }
+            Port.CellsSet(fc, 1 + box, -2);
+        }
+        int k = 0;
+        while (k < n) {
+            int kid = Boxtree.BxKid(boxes, kids, box, k);
+            if (kid >= 0) {
+                work += InFillChangedX(boxes, kids, facts, model, intr, t, rows, dirty, dlist, parents, fc, kid);
+            }
+            k += 1;
+        }
+        if (InFillPre(boxes, kids, facts, model, intr, t, rows, box) == 1) {
+            if (n >= InFtWide()) {
+                Port.CellsSet(fc, 1 + box, -2);
+            }
+            return work;
+        }
+        InFillFold(boxes, kids, facts, model, intr, t, rows, box);
+        if ((n >= InFtWide()) && (Port.CellsAt(fc, 1 + box) == -1)) {
+            int built = InFtBuild(boxes, kids, facts, model, intr, parents, fc, box);
+            Port.CellsSet(fc, 1 + box, built);
+        }
+        return work;
+    }
+    public static int InReplaceChangedX(Port.Cells parents, Port.Cells raw, Port.Cells changes, Port.Cells folded, Port.Cells dirty, Port.Cells dlist) {
+        // `in-replace-changed`, and the boxes it marks into `dlist`; the
+        // marks of the last call cleared through the last list, not the
+        // whole arena (D1669).
+        if ((Port.CellsLen(dirty) == Port.CellsLen(parents)) && (Port.CellsLen(dlist) > 0)) {
+            int j = 0;
+            while (j < Port.CellsLen(dlist)) {
+                Port.CellsSet(dirty, Port.CellsAt(dlist, j), 0);
+                j += 1;
+            }
+        } else {
+            Port.CellsDrop(dirty, 0);
+            Port.CellsFill(dirty, Port.CellsLen(parents), 0);
+        }
+        Port.CellsDrop(dlist, 0);
+        int i = 0;
+        while (i < Port.CellsLen(changes)) {
+            int b = Port.CellsAt(changes, i);
+            int p = b;
+            while ((p >= 0) && (Port.CellsAt(dirty, p) == 0)) {
+                InSet(folded, p, InAt(raw, p, InMin()), InAt(raw, p, InMax()));
+                Port.CellsSet(dirty, p, 1);
+                Port.CellsPush(dlist, p);
+                p = Port.CellsAt(parents, p);
+            }
+            i += 1;
+        }
+        return Port.CellsLen(dlist);
     }
     public static int InReplaceChanged(Port.Cells parents, Port.Cells raw, Port.Cells changes, Port.Cells folded, Port.Cells dirty) {
         Port.CellsDrop(dirty, 0);

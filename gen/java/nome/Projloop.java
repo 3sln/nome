@@ -1016,7 +1016,118 @@ final class Projloop {
         Port.cellsAppend(hrows, rows, 0, Port.cellsLen(rows));
         return Port.cellsLen(hent) / 3;
     }
-    public static int pjPageCands(Port.Cells list, Port.Cells pbands, Port.Cells tbands, Port.Cells picked, int rnd, Port.Cells pins, Port.Cells hent, Port.Cells hrows, Port.Cells cand, Port.Cells nb) {
+    public static int pjXtRows(Port.Cells table, Port.Cells ix, Port.Cells list, int box, Port.Cells out) {
+        // Box `box`'s rows of an appended table, in order, into `out`.
+        Port.cellsDrop(out, 0);
+        if ((box < 0) || (((box * 2) + 1) >= Port.cellsLen(ix))) {
+            return 0;
+        }
+        int w = Round.rdBandsStride();
+        int lo = Port.cellsAt(ix, box * 2);
+        int cnt = Port.cellsAt(ix, (box * 2) + 1);
+        int k = 0;
+        while (k < cnt) {
+            Port.cellsAppend(out, table, Port.cellsAt(list, lo + k) * w, w);
+            k += 1;
+        }
+        return Port.cellsLen(out);
+    }
+    public static int pjXtOk(Port.Cells rows, int from, int cnt, int box, int n) {
+        // 1 when `cnt` cells of `rows` from `from` are whole rows that all
+        // name `box`, a box of the index's 0..n-1.
+        int w = Round.rdBandsStride();
+        int r = 0;
+        if ((box < 0) || (box >= n)) {
+            return 0;
+        }
+        if ((cnt % w) != 0) {
+            return 0;
+        }
+        while (r < cnt) {
+            if (Port.cellsAt(rows, from + r) != box) {
+                return 0;
+            }
+            r += w;
+        }
+        return 1;
+    }
+    public static int pjXtPut(Port.Cells table, Port.Cells ix, Port.Cells list, int box, Port.Cells rows, int from, int cnt) {
+        // Box `box`'s rows of an appended table replaced by `cnt` cells of
+        // `rows` from `from` (`pj-xt-ok`): the old ones marked no one's, the
+        // new ones appended and indexed. Answers the box's row count.
+        int w = Round.rdBandsStride();
+        int lo = Port.cellsAt(ix, box * 2);
+        int old = Port.cellsAt(ix, (box * 2) + 1);
+        int nr = Port.cellsLen(table) / w;
+        int at = Port.cellsLen(list);
+        int many = cnt / w;
+        int k = 0;
+        while (k < old) {
+            Port.cellsSet(table, Port.cellsAt(list, lo + k) * w, -1);
+            k += 1;
+        }
+        Port.cellsAppend(table, rows, from, cnt);
+        k = 0;
+        while (k < many) {
+            Port.cellsPush(list, nr + k);
+            k += 1;
+        }
+        Port.cellsSet(ix, box * 2, at);
+        Port.cellsSet(ix, (box * 2) + 1, many);
+        return many;
+    }
+    public static int pjXtClose(Port.Cells table, Port.Cells ix, Port.Cells list, int n) {
+        // An appended table written back in paragraph order: each box's
+        // rows, ascending by box, in their order. Answers the row count.
+        Port.Cells out = Port.newCells();
+        int w = Round.rdBandsStride();
+        int b = 0;
+        while (b < n) {
+            int lo = Port.cellsAt(ix, b * 2);
+            int cnt = Port.cellsAt(ix, (b * 2) + 1);
+            int k = 0;
+            while (k < cnt) {
+                Port.cellsAppend(out, table, Port.cellsAt(list, lo + k) * w, w);
+                k += 1;
+            }
+            b += 1;
+        }
+        Port.cellsDrop(table, 0);
+        Port.cellsAppend(table, out, 0, Port.cellsLen(out));
+        return Port.cellsLen(out) / w;
+    }
+    public static int pjXtPutNb(Port.Cells tbands, Port.Cells nb, Port.Cells rowsof, int n, Port.Cells ix, Port.Cells list) {
+        // `pj-bands-replace` on an appended table: each entry of `nb`
+        // (box, count, rows) put in, in order, so a box's last entry wins.
+        // Nought, and nothing written, when an entry's rows are not all its
+        // box's: the caller closes the table and takes the old path.
+        int at = 0;
+        while (at < Port.cellsLen(nb)) {
+            if (pjXtOk(nb, at + 2, Port.cellsAt(nb, at + 1), Port.cellsAt(nb, at), n) == 0) {
+                return 0;
+            }
+            at += 2 + Port.cellsAt(nb, at + 1);
+        }
+        at = 0;
+        while (at < Port.cellsLen(nb)) {
+            int box = Port.cellsAt(nb, at);
+            int cnt = Port.cellsAt(nb, at + 1);
+            pjXtPut(tbands, ix, list, box, nb, at + 2, cnt);
+            Port.cellsSet(rowsof, box, 0);
+            if (cnt > 0) {
+                Port.cellsSet(rowsof, box, 1);
+            }
+            at += 2 + cnt;
+        }
+        return 1;
+    }
+    public static int pjXtMode(Port.Cells mode) {
+        if (Port.cellsLen(mode) == 0) {
+            return 0;
+        }
+        return Port.cellsAt(mode, 0);
+    }
+    public static int pjPageCandsX(Port.Cells list, Port.Cells pbands, Port.Cells tbands, Port.Cells picked, int rnd, Port.Cells pins, Port.Cells hent, Port.Cells hrows, Port.Cells cand, Port.Cells nb, Port.Cells tix, Port.Cells tlist, int tmode, Port.Cells pix, Port.Cells plist, Port.Cells pmode) {
         // Of the paragraphs in `list` -- each whole by the end of this page --
         // those whose rows from the floats beside them, in the round's own
         // form (a pinned paragraph's pin first, `rd-bands-merge`), are not
@@ -1037,12 +1148,22 @@ final class Projloop {
         while (i < n) {
             int box = Port.cellsAt(list, i);
             pjRowsFor(pbands, box, a);
-            if (pjRowsFor(pins, box, pin) > 0) {
+            // D1669: an appended table's rows through its index.
+            if (pjXtMode(pmode) == 1) {
+                pjXtRows(pins, pix, plist, box, pin);
+            } else {
+                pjRowsFor(pins, box, pin);
+            }
+            if (Port.cellsLen(pin) > 0) {
                 Round.rdBandsMerge(a, pin, grown);
                 Port.cellsDrop(a, 0);
                 Port.cellsAppend(a, grown, 0, Port.cellsLen(grown));
             }
-            pjRowsFor(tbands, box, b);
+            if (tmode == 1) {
+                pjXtRows(tbands, tix, tlist, box, b);
+            } else {
+                pjRowsFor(tbands, box, b);
+            }
             if (pjCellsSame(a, b) == 0) {
                 if (Port.cellsAt(picked, box) != rnd) {
                     Port.cellsSet(picked, box, rnd);
@@ -1064,7 +1185,17 @@ final class Projloop {
                     pjRowsUnion(un, a);
                     Port.cellsDrop(a, 0);
                     Port.cellsAppend(a, un, 0, Port.cellsLen(un));
-                    pjBandsPut(pins, box, a);
+                    if (pjXtMode(pmode) == 1) {
+                        if (pjXtOk(a, 0, Port.cellsLen(a), box, Port.cellsLen(pix) / 2) == 1) {
+                            pjXtPut(pins, pix, plist, box, a, 0, Port.cellsLen(a));
+                        } else {
+                            pjXtClose(pins, pix, plist, Port.cellsLen(pix) / 2);
+                            Port.cellsSet(pmode, 0, 0);
+                            pjBandsPut(pins, box, a);
+                        }
+                    } else {
+                        pjBandsPut(pins, box, a);
+                    }
                 }
                 if (pjCellsSame(a, b) == 0) {
                     pjPageHistPush(hent, hrows, box, a);
@@ -1077,6 +1208,15 @@ final class Projloop {
             i += 1;
         }
         return Port.cellsLen(cand);
+    }
+    public static int pjPageCands(Port.Cells list, Port.Cells pbands, Port.Cells tbands, Port.Cells picked, int rnd, Port.Cells pins, Port.Cells hent, Port.Cells hrows, Port.Cells cand, Port.Cells nb) {
+        // `pj-page-cands-x` over tables in paragraph order (no index).
+        Port.Cells tix = Port.newCells();
+        Port.Cells tlist = Port.newCells();
+        Port.Cells pix = Port.newCells();
+        Port.Cells plist = Port.newCells();
+        Port.Cells pmode = Port.newCells();
+        return pjPageCandsX(list, pbands, tbands, picked, rnd, pins, hent, hrows, cand, nb, tix, tlist, 0, pix, plist, pmode);
     }
     public static int pjRunAt(Port.Cells bands, int para) {
         // The first row of `bands` (paragraph order) at or past `para`.
@@ -1412,8 +1552,9 @@ final class Projloop {
         }
         return Port.cellsLen(a);
     }
-    public static int pjPageLocal(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells pagefrags, Port.Cells cands, Port.Cells tokens, Port.Cells intr, Port.Cells heights, Port.Cells pages, Port.Cells state, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells psizes, int broot, int inline, int room, int mode, int dir, Port.Cells shapes, Port.Cells tbands, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, Port.Cells wmd, byte[][] faces, Port.Cells auto, Port.Cells tc, Port.Cells tdata, Port.Cells tdirty, Port.Cells tstat, Port.Cells tff, Port.Cells tfnm, Port.Cells tftx, Port.Cells tcover, Port.Cells tranges, Port.Cells tmemo, Port.Cells tpd, Port.Cells twc, int root, Port.Cells tkept, Port.Cells tlmpost, Port.Cells tlbpost, Port.Cells trtexts, Port.Cells roundIntr, Port.Cells intrParents, Port.Cells intrDirty, Port.Cells pins, int rnd) {
+    public static int pjPageLocal(Port.Cells frags, Port.Cells links, Port.Cells results, Port.Cells struts, Port.Cells kidbuf, Port.Cells pagefrags, Port.Cells cands, Port.Cells tokens, Port.Cells intr, Port.Cells heights, Port.Cells pages, Port.Cells state, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells model, Port.Cells flts, Port.Cells brk, Port.Cells lines, Port.Cells psizes, int broot, int inline, int room, int mode, int dir, Port.Cells shapes, Port.Cells tbands, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, Port.Cells wmd, byte[][] faces, Port.Cells auto, Port.Cells tc, Port.Cells tdata, Port.Cells tdirty, Port.Cells tstat, Port.Cells tff, Port.Cells tfnm, Port.Cells tftx, Port.Cells tcover, Port.Cells tranges, Port.Cells tmemo, Port.Cells tpd, Port.Cells twc, int root, Port.Cells tkept, Port.Cells tlmpost, Port.Cells tlbpost, Port.Cells trtexts, Port.Cells roundIntr, Port.Cells intrParents, Port.Cells intrDirty, Port.Cells pins, int rnd, Port.Cells shix) {
         // Answers how many times it went back to lay pages out again.
+        // `shix` is the projection's shape cache (D1669, `rd-strips-memo`).
         int nbx = Boxtree.bxCount(boxes);
         Port.Cells pst = Port.newCells();
         Port.Cells ps = Port.newCells();
@@ -1454,6 +1595,13 @@ final class Projloop {
         Port.Cells rwBix = Port.newCells();
         Port.Cells rwBlist = Port.newCells();
         int ixok = 0;
+        Port.Cells pinsIx = Port.newCells();
+        Port.Cells pinsList = Port.newCells();
+        Port.Cells pmode = Port.newCells();
+        Port.Cells fdl = Port.newCells();
+        Port.Cells ffc = Port.newCells();
+        int tmode = 0;
+        int tlive = 0;
         int sbase = 0;
         int stamp = 0;
         int going = 1;
@@ -1476,6 +1624,17 @@ final class Projloop {
                 Port.cellsSet(rowsof, rp, 1);
             }
             r += 1;
+        }
+        // D1669: both tables appended to through their indexes while the
+        // pages are fitted, written back in paragraph order at the end.
+        if (Textpass.tpBandIndexSorted(tbands, nbx, rwBix, rwBlist) >= 0) {
+            tmode = 1;
+            ixok = 1;
+            tlive = Port.cellsLen(tbands);
+        }
+        Port.cellsPush(pmode, 0);
+        if (Textpass.tpBandIndexSorted(pins, nbx, pinsIx, pinsList) >= 0) {
+            Port.cellsSet(pmode, 0, 1);
         }
         if (Port.cellsLen(intrParents) == 0) {
             Textfaces.tfBoxParents(boxes, kids, intrParents);
@@ -1634,7 +1793,7 @@ final class Projloop {
                             j2 += 1;
                         }
                         Round.rdLineWindows(frags, sub, lines, heights, model, brk, pnext, pw);
-                        Round.rdParaBandsOf(frags, sub, boxes, kids, facts, model, lines, pw, shapes, parents, plist, pmark, pix, pb);
+                        Round.rdParaBandsOfX(frags, sub, boxes, kids, facts, model, lines, pw, shapes, shix, parents, plist, pmark, pix, pb);
                         j2 = 0;
                         while (j2 < Port.cellsLen(plist)) {
                             Port.cellsSet(pmark, Port.cellsAt(plist, j2), 0);
@@ -1643,8 +1802,24 @@ final class Projloop {
                     } else {
                         Port.cellsDrop(pb, 0);
                     }
-                    if (pjPageCands(plist, pb, tbands, picked, rnd, pins, hent, hrows, pcand, nb) > 0) {
-                        ixok = pjIxReplace(tbands, nb, rowsof, nbx, rwBix, rwBlist, ixok);
+                    if (pjPageCandsX(plist, pb, tbands, picked, rnd, pins, hent, hrows, pcand, nb, rwBix, rwBlist, tmode, pinsIx, pinsList, pmode) > 0) {
+                        if (tmode == 1) {
+                            if (pjXtPutNb(tbands, nb, rowsof, nbx, rwBix, rwBlist) == 0) {
+                                pjXtClose(tbands, rwBix, rwBlist, nbx);
+                                tmode = 0;
+                                ixok = pjIxReplace(tbands, nb, rowsof, nbx, rwBix, rwBlist, 0);
+                            } else {
+                                // Written back once the dead rows pass the live ones
+                                // (and 4,096 rows), the index made again: memory.
+                                if (Port.cellsLen(tbands) > ((2 * tlive) + 24576)) {
+                                    pjXtClose(tbands, rwBix, rwBlist, nbx);
+                                    Textpass.tpBandIndexSorted(tbands, nbx, rwBix, rwBlist);
+                                    tlive = Port.cellsLen(tbands);
+                                }
+                            }
+                        } else {
+                            ixok = pjIxReplace(tbands, nb, rowsof, nbx, rwBix, rwBlist, ixok);
+                        }
                         if (ixok == 0) {
                             if (Textpass.tpBandIndexSorted(tbands, nbx, rwBix, rwBlist) >= 0) {
                                 ixok = 1;
@@ -1666,8 +1841,24 @@ final class Projloop {
                                 }
                                 c += 1;
                             }
-                            Intrinsic.inReplaceChanged(intrParents, roundIntr, pchanged, intr, intrDirty);
-                            Intrinsic.inFillChanged(boxes, kids, facts, model, intr, t, rows, intrDirty, broot);
+                            // D1669: the body folded by its changed children
+                            // (`in-fill-changed-x`); under the BG oracle, checked
+                            // against the whole fold, cell for cell.
+                            if (Running.rnBgOracle() == 1) {
+                                Port.Cells ointr = Port.newCells();
+                                Port.Cells odirty = Port.newCells();
+                                Port.cellsAppend(ointr, intr, 0, Port.cellsLen(intr));
+                                Intrinsic.inReplaceChanged(intrParents, roundIntr, pchanged, ointr, odirty);
+                                Intrinsic.inFillChanged(boxes, kids, facts, model, ointr, t, rows, odirty, broot);
+                                Intrinsic.inReplaceChangedX(intrParents, roundIntr, pchanged, intr, intrDirty, fdl);
+                                Intrinsic.inFillChangedX(boxes, kids, facts, model, intr, t, rows, intrDirty, fdl, intrParents, ffc, broot);
+                                if (pjCellsSame(intr, ointr) == 0) {
+                                    throw new IllegalArgumentException("D1669 oracle: the kept intrinsic fold differs from the whole one");
+                                }
+                            } else {
+                                Intrinsic.inReplaceChangedX(intrParents, roundIntr, pchanged, intr, intrDirty, fdl);
+                                Intrinsic.inFillChangedX(boxes, kids, facts, model, intr, t, rows, intrDirty, fdl, intrParents, ffc, broot);
+                            }
                             // BACK TO THE PAGE BEFORE THE FIRST PAGE OF ANY PARAGRAPH
                             // FITTED AGAIN: where that page breaks depends on the
                             // paragraph after its last line (orphans, widows, a
@@ -1687,6 +1878,12 @@ final class Projloop {
                     }
                 }
             }
+        }
+        if (tmode == 1) {
+            pjXtClose(tbands, rwBix, rwBlist, nbx);
+        }
+        if (pjXtMode(pmode) == 1) {
+            pjXtClose(pins, pinsIx, pinsList, nbx);
         }
         Round.rdPagesClose(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, room, mode, dir, 1, -1, Port.newCells(), Port.newCells(), Port.newCells(), prec, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), work, pst);
         // A PARAGRAPH FITTED AGAIN OUTSIDE NORMAL BLOCK FLOW -- in a flex
@@ -1813,6 +2010,7 @@ final class Projloop {
         Port.Cells hist = Port.newCells();
         Port.Cells hix = Port.newCells();
         Port.Cells pins = Port.newCells();
+        Port.Cells shcache = Port.newCells();
         Port.Cells next = Port.newCells();
         Port.Cells frameCycles = Port.newCells();
         Port.Cells origins = Port.newCells();
@@ -2129,7 +2327,7 @@ final class Projloop {
                 int noteProg = Round.rdProjectionProgression(brk, broot, mode, dir);
                 Footflow.flRun(frags, links, pagefrags, pages, state, boxes, kids, nodes, facts, model, brk, lines, intr, heights, psizes, cuts, texts, runs, notes, noteout, arects, cpg, cdt, cdx, cdb, t, rows, attrs, text, wmd, imgs, pgen, pimg, faces, fdesc, fspan, footer, flinks, fanchors, funi, praw, pcache, Port.bytesBlob(ptext), pnames, pused, pgroups, pframes, pbudget, gridcols, trackIntr, tracks, tables, pinsets, pfirst, pvary, relem, root, vw, vh, noteProg, broot, inline, nextRoom, mode, dir, atomics, fcalled);
             } else if (((pjPageLocalOn() == 1) && ((flow == 0) && (rounds >= 1))) && (Textpass.tpRefitCan(boxes, faces, tkept, tlmpost, tlbpost, tmemo) == 1)) {
-                pjPageLocal(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, nextRoom, mode, dir, shapes, tbands, nodes, attrs, text, t, rows, sizes, lens, wmd, faces, auto, tc, tdata, tdirty, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, root, tkept, tlmpost, tlbpost, trtexts, roundIntr, intrParents, intrDirty, pins, rounds);
+                pjPageLocal(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, nextRoom, mode, dir, shapes, tbands, nodes, attrs, text, t, rows, sizes, lens, wmd, faces, auto, tc, tdata, tdirty, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, root, tkept, tlmpost, tlbpost, trtexts, roundIntr, intrParents, intrDirty, pins, rounds, shcache);
             } else if (sectionRoot >= 0) {
                 Round.rdPrintedFragsReusing(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, psizes, broot, inline, nextRoom, mode, dir, sectionRoot, sectionPath, sectionStarts, sectionDirty, sectionRecords, priorSections, priorFrags, priorLinks, priorResults, priorRoots, layoutWork);
                 Round.rdTokenPages(frags, links, pagefrags, pages);
@@ -2145,7 +2343,7 @@ final class Projloop {
                 Flowpage.fgBands(boxes, kids, facts, praw, model, pframes, pbudget, rplaced, frags, lines, heights, brk, shapes, trackIntr, gridcols, tracks, tables, pinsets, bandProg, broot, inline, mode, dir, rounds + 1, rwindows, origins, bands);
             } else {
                 Round.rdLineWindows(frags, rplaced, lines, heights, model, brk, rnext, rwindows);
-                Round.rdParaBands(frags, rplaced, boxes, kids, facts, model, lines, rwindows, shapes, bands);
+                Round.rdParaBandsX(frags, rplaced, boxes, kids, facts, model, lines, rwindows, shapes, shcache, bands);
             }
             // THE BANDS THE NEXT ROUND READS (D1069), with every pin;
             // the state's digest is of these.

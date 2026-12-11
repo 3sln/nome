@@ -1,0 +1,10 @@
+round 1 small base instr 7313921745 cpu .61
+round 1 book base instr 7971079345 cpu .59
+round 1 small after instr 7361519652 cpu .61
+round 1 book after instr 7998483511 cpu .61
+round 2 small base instr 7318165315 cpu .60
+round 2 book base instr 7976456901 cpu .59
+round 2 small after instr 7325786160 cpu .60
+round 2 book after instr 7972107348 cpu .60
+book identical
+DONE

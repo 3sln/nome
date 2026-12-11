@@ -2711,6 +2711,7 @@ func RdPageOrder(placed *port.Cells, perm *port.Cells, starts *port.Cells) int32
 	var last *port.Cells = port.NewCells()
 	var np int32 = 0
 	var nbx int32 = 0
+	var blo int32 = -1
 	var ok int32 = 1
 	var i int32 = 0
 	for i < n {
@@ -2725,23 +2726,34 @@ func RdPageOrder(placed *port.Cells, perm *port.Cells, starts *port.Cells) int32
 		if bx >= nbx {
 			nbx = bx + 1
 		}
+		if bx >= 0 {
+			if (blo < 0) || (bx < blo) {
+				blo = bx
+			}
+		}
 		i += 1
 	}
 	if ok == 0 {
 		return 0
 	}
+	// D1669: each box's last page over the boxes placed, `blo` on, not
+	// from box nought: a page-local refit asks this of a page's
+	// placements, whose boxes are late in a long document.
+	if blo < 0 {
+		blo = 0
+	}
 	port.CellsFill(starts, np+1, 0)
-	port.CellsFill(last, nbx, -1)
+	port.CellsFill(last, nbx-blo, -1)
 	i = 0
 	for i < n {
 		var pg int32 = RdFpAt(placed, i, RdFpPage())
 		var bx int32 = RdFpAt(placed, i, RdFpBox())
 		port.CellsSet(starts, pg+1, port.CellsAt(starts, pg+1)+1)
 		if bx >= 0 {
-			if pg < port.CellsAt(last, bx) {
+			if pg < port.CellsAt(last, bx-blo) {
 				ok = 0
 			}
-			port.CellsSet(last, bx, pg)
+			port.CellsSet(last, bx-blo, pg)
 		}
 		i += 1
 	}
@@ -5593,6 +5605,65 @@ func RdVerticalEl(boxes *port.Cells, wmd *port.Cells, box int32) int32 {
 	return wm.WmVertical(wmdV[el*2])
 }
 
+func RdOwnerChain(placed *port.Cells, from int32, to int32, head *port.Cells, nxt *port.Cells) int32 {
+	// D1670 (ST34): placements `from`..`to` chained by box, in row order:
+	// `head` cell b is box b's first such placement (-1: none, or past
+	// the end), `nxt` cell p - `from` the next of p's box after p (-1:
+	// none). `rd-place-atomics-wm` scanned every placement from
+	// `from` for each atomic inline's owner (64,000 pictures in 3,200
+	// paragraphs: each picture read every paragraph's placement); the
+	// chain visits the owner's own placements, in the scan's order.
+	port.CellsDrop(head, 0)
+	port.CellsDrop(nxt, 0)
+	if to <= from {
+		return 0
+	}
+	port.CellsFill(nxt, to-from, -1)
+	var p int32 = to - 1
+	for p >= from {
+		var b int32 = RdFpAt(placed, p, RdFpBox())
+		if b >= 0 {
+			if b >= port.CellsLen(head) {
+				port.CellsFill(head, (b+1)-port.CellsLen(head), -1)
+			}
+			port.CellsSet(nxt, p-from, port.CellsAt(head, b))
+			port.CellsSet(head, b, p)
+		}
+		p -= 1
+	}
+	return 0
+}
+
+func RdOwnerFirst(head *port.Cells, box int32, from int32, to int32) int32 {
+	headV := head.V
+	// Box `box`'s first chained placement, or `to` for none (D1670).
+	// A negative box is not chained: its walk is every placement.
+	if box < 0 {
+		return from
+	}
+	if box >= int32(len(headV)) {
+		return to
+	}
+	var p int32 = headV[box]
+	if p < 0 {
+		return to
+	}
+	return p
+}
+
+func RdOwnerNext(nxt *port.Cells, box int32, from int32, p int32, to int32) int32 {
+	nxtV := nxt.V
+	// The chained placement after `p`, or `to` for none (D1670).
+	if box < 0 {
+		return p + 1
+	}
+	var q int32 = nxtV[p-from]
+	if q < 0 {
+		return to
+	}
+	return q
+}
+
 func RdPlaceAtomicsWm(frags *port.Cells, placed *port.Cells, atomics *port.Cells, boxes *port.Cells, model *port.Cells, windows *port.Cells, firstOwner int32, wmd *port.Cells) int32 {
 	atomicsV := atomics.V
 	// An atomic inline's own fragment and placement (D927). Block
@@ -5608,15 +5679,23 @@ func RdPlaceAtomicsWm(frags *port.Cells, placed *port.Cells, atomics *port.Cells
 	// THE SIZE IS PHYSICAL and the fragment says `horizontal-tb`, so
 	// `gm-width` reads it back as written whatever the document's mode;
 	// a turned line's row is turned to it below (D1402).
+	// D1670: each row visits its owner's placements through
+	// `rd-owner-chain` (built once over `first-owner`..`n0`, which this
+	// loop only appends past), not every placement from `first-owner`.
 	var n0 int32 = RdFpCount(placed)
 	var rows int32 = int32(len(atomicsV)) / RdAtomicStride()
+	var ohead *port.Cells = port.NewCells()
+	var onext *port.Cells = port.NewCells()
 	var r int32 = 0
 	var got int32 = 0
+	if rows > 0 {
+		RdOwnerChain(placed, firstOwner, n0, ohead, onext)
+	}
 	for r < rows {
 		var at int32 = r * RdAtomicStride()
 		var box int32 = atomicsV[at]
 		var owner int32 = atomicsV[at+1]
-		var p int32 = firstOwner
+		var p int32 = RdOwnerFirst(ohead, owner, firstOwner, n0)
 		// AN INLINE-BLOCK IS `rd-inline-blocks`' (D944).
 		if RdIsInlineBlock(boxes, model, box) == 1 {
 			p = n0
@@ -5672,7 +5751,7 @@ func RdPlaceAtomicsWm(frags *port.Cells, placed *port.Cells, atomics *port.Cells
 					got += 1
 				}
 			}
-			p += 1
+			p = RdOwnerNext(onext, owner, firstOwner, p, n0)
 		}
 		r += 1
 	}
@@ -6285,7 +6364,156 @@ func rdShapeStrips(shapes *port.Cells, at int32, model *port.Cells, facts *port.
 	return 0
 }
 
-func rdParaBandsAt(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, windows *port.Cells, shapes *port.Cells, para int32, pp int32, pbfc int32, ix *port.Cells, out *port.Cells) int32 {
+func RdSmKeyLen() int32 {
+	return 22
+}
+
+func RdSmDepth() int32 {
+	return 4
+}
+
+func rdSmReady(shix *port.Cells) int32 {
+	// The heads and live count after the pairs, made once. Answers
+	// where the heads start.
+	var nrec int32 = port.CellsAt(shix, 1)
+	var base int32 = 2 + (nrec * 2)
+	if port.CellsLen(shix) == base {
+		port.CellsFill(shix, nrec, -1)
+		port.CellsPush(shix, 0)
+	}
+	return base
+}
+
+func rdSmSize(shix *port.Cells, e int32) int32 {
+	shixV := shix.V
+	// Entry `e`'s cells: next, key, row count, rows.
+	return (RdSmKeyLen() + 2) + (shixV[(e+1)+RdSmKeyLen()] * 6)
+}
+
+func rdSmCompact(shix *port.Cells, base int32) int32 {
+	// The live entries written again after the live count, each
+	// record's newest first, the heads and nexts moved with them.
+	var nrec int32 = port.CellsAt(shix, 1)
+	var ds int32 = (base + nrec) + 1
+	var keep *port.Cells = port.NewCells()
+	var k int32 = 0
+	for k < nrec {
+		var e int32 = port.CellsAt(shix, base+k)
+		var prev int32 = -1
+		for e >= 0 {
+			var pos int32 = ds + port.CellsLen(keep)
+			var nxt int32 = port.CellsAt(shix, e)
+			var esize int32 = rdSmSize(shix, e)
+			if prev < 0 {
+				port.CellsSet(shix, base+k, pos)
+			} else {
+				port.CellsSet(keep, prev-ds, pos)
+			}
+			port.CellsAppend(keep, shix, e, esize)
+			port.CellsSet(keep, pos-ds, -1)
+			prev = pos
+			e = nxt
+		}
+		k += 1
+	}
+	port.CellsDrop(shix, ds)
+	port.CellsAppend(shix, keep, 0, port.CellsLen(keep))
+	return port.CellsLen(keep)
+}
+
+func rdStripsMemo(shapes *port.Cells, shix *port.Cells, ord int32, at int32, model *port.Cells, facts *port.Cells, f int32, para int32, side int32, is int32, ie int32, fbs int32, fbe int32, bs int32, be int32, bx int32, by int32, fw int32, fh int32, pwidth int32, out *port.Cells) int32 {
+	// `rd-shape-strips`, or the rows one of record `ord`'s kept cuts
+	// gave for the same key. A record `ex-rec-ord-ix` did not find
+	// (-1) is cut every time.
+	if ord < 0 {
+		return rdShapeStrips(shapes, at, model, facts, f, para, side, is, ie, fbs, fbe, bs, be, bx, by, fw, fh, pwidth, out)
+	}
+	var base int32 = rdSmReady(shix)
+	var nrec int32 = port.CellsAt(shix, 1)
+	var kl int32 = RdSmKeyLen()
+	var key *port.Cells = port.NewCells()
+	var e int32 = port.CellsAt(shix, base+ord)
+	var depth int32 = 0
+	port.CellsPush(key, at)
+	port.CellsPush(key, side)
+	port.CellsPush(key, is)
+	port.CellsPush(key, ie)
+	port.CellsPush(key, fbs)
+	port.CellsPush(key, fbe)
+	port.CellsPush(key, bs)
+	port.CellsPush(key, be)
+	port.CellsPush(key, bx)
+	port.CellsPush(key, by)
+	port.CellsPush(key, fw)
+	port.CellsPush(key, fh)
+	port.CellsPush(key, pwidth)
+	port.CellsPush(key, ifRtl(facts, f))
+	port.CellsPush(key, blocklayout.BmAt(model, f, blocklayout.BmBorderInlineStart()))
+	port.CellsPush(key, blocklayout.BmAt(model, f, blocklayout.BmBorderInlineEnd()))
+	port.CellsPush(key, blocklayout.BmAt(model, f, blocklayout.BmBorderBlockStart()))
+	port.CellsPush(key, blocklayout.BmAt(model, f, blocklayout.BmBorderBlockEnd()))
+	port.CellsPush(key, blocklayout.BmAt(model, f, blocklayout.BmEdgesInlineStart()))
+	port.CellsPush(key, blocklayout.BmAt(model, f, blocklayout.BmEdgesInlineEnd()))
+	port.CellsPush(key, blocklayout.BmAt(model, f, blocklayout.BmEdgesBlockStart()))
+	port.CellsPush(key, blocklayout.BmAt(model, f, blocklayout.BmEdgesBlockEnd()))
+	for (e >= 0) && (depth < RdSmDepth()) {
+		var c int32 = 0
+		var same int32 = 1
+		for (same == 1) && (c < kl) {
+			if port.CellsAt(shix, (e+1)+c) != port.CellsAt(key, c) {
+				same = 0
+			}
+			c += 1
+		}
+		if same == 1 {
+			var nrows int32 = port.CellsAt(shix, (e+1)+kl)
+			var r int32 = 0
+			for r < nrows {
+				port.CellsPush(out, para)
+				port.CellsAppend(out, shix, ((e+kl)+3)+(r*6), 5)
+				r += 1
+			}
+			return 0
+		}
+		e = port.CellsAt(shix, e)
+		depth += 1
+	}
+	var rows *port.Cells = port.NewCells()
+	var lp int32 = base + nrec
+	rdShapeStrips(shapes, at, model, facts, f, para, side, is, ie, fbs, fbe, bs, be, bx, by, fw, fh, pwidth, rows)
+	port.CellsAppend(out, rows, 0, port.CellsLen(rows))
+	if (port.CellsLen(shix) - (lp + 1)) > ((2 * port.CellsAt(shix, lp)) + 65536) {
+		rdSmCompact(shix, base)
+	}
+	var pos int32 = port.CellsLen(shix)
+	var was int32 = port.CellsAt(shix, base+ord)
+	port.CellsPush(shix, was)
+	port.CellsAppend(shix, key, 0, kl)
+	port.CellsPush(shix, port.CellsLen(rows)/6)
+	port.CellsAppend(shix, rows, 0, port.CellsLen(rows))
+	port.CellsSet(shix, base+ord, pos)
+	var psize int32 = rdSmSize(shix, pos)
+	var live int32 = port.CellsAt(shix, lp)
+	port.CellsSet(shix, lp, live+psize)
+	// The fifth and later dropped from the chain, and the live count.
+	var q int32 = pos
+	var d int32 = 1
+	for (port.CellsAt(shix, q) >= 0) && (d < RdSmDepth()) {
+		q = port.CellsAt(shix, q)
+		d += 1
+	}
+	var gone int32 = port.CellsAt(shix, q)
+	port.CellsSet(shix, q, -1)
+	for gone >= 0 {
+		var gsize int32 = rdSmSize(shix, gone)
+		var glive int32 = port.CellsAt(shix, lp)
+		port.CellsSet(shix, lp, glive-gsize)
+		gone = port.CellsAt(shix, gone)
+	}
+	return 0
+}
+
+func rdParaBandsAt(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, windows *port.Cells, shapes *port.Cells, shix *port.Cells, para int32, pp int32, pbfc int32, ix *port.Cells, out *port.Cells) int32 {
 	// The rows one PLACEMENT `pp` of paragraph `para` contributes: the
 	// floats on its own page, read in its own frame and translated into
 	// the WHOLE paragraph's content box, where its text was broken.
@@ -6376,7 +6604,8 @@ func rdParaBandsAt(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kid
 							}
 						}
 						if keep == 1 {
-							var shaped int32 = exclusion.ExRecFind(shapes, f)
+							var shaped int32 = exclusion.ExRecFindIx(shapes, shix, f)
+							var sord int32 = exclusion.ExRecOrdIx(shapes, shix, f)
 							if shaped < 0 {
 								port.CellsPush(out, para)
 								port.CellsPush(out, side)
@@ -6385,7 +6614,7 @@ func rdParaBandsAt(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kid
 								port.CellsPush(out, bs)
 								port.CellsPush(out, be)
 							} else {
-								rdShapeStrips(shapes, shaped, model, facts, f, para, side, is, ie, (fby-mbs)-pcy, ((fby+fh)+mbe)-pcy, bs, be, fbx-pcx, fby-pcy, fw, fh, pwidth, out)
+								rdStripsMemo(shapes, shix, sord, shaped, model, facts, f, para, side, is, ie, (fby-mbs)-pcy, ((fby+fh)+mbe)-pcy, bs, be, fbx-pcx, fby-pcy, fw, fh, pwidth, out)
 							}
 						}
 					}
@@ -6397,7 +6626,7 @@ func rdParaBandsAt(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kid
 	return 0
 }
 
-func rdParaBandsOne(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, windows *port.Cells, shapes *port.Cells, para int32, ix *port.Cells, out *port.Cells) int32 {
+func rdParaBandsOne(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, windows *port.Cells, shapes *port.Cells, shix *port.Cells, para int32, ix *port.Cells, out *port.Cells) int32 {
 	// One paragraph's rows, appended to `out` -- see `rd-para-bands`
 	// for the arena `out` ends up holding.
 	//
@@ -6436,9 +6665,9 @@ func rdParaBandsOne(frags *port.Cells, placed *port.Cells, boxes *port.Cells, ki
 	for pm < phi {
 		var pp int32 = RdBixPlaced(ix, pm)
 		if seen == 0 {
-			rdParaBandsAt(frags, placed, boxes, kids, facts, model, windows, shapes, para, pp, pbfc, ix, out)
+			rdParaBandsAt(frags, placed, boxes, kids, facts, model, windows, shapes, shix, para, pp, pbfc, ix, out)
 		} else if RdLwAt(windows, pp, RdLwTo()) >= 0 {
-			rdParaBandsAt(frags, placed, boxes, kids, facts, model, windows, shapes, para, pp, pbfc, ix, out)
+			rdParaBandsAt(frags, placed, boxes, kids, facts, model, windows, shapes, shix, para, pp, pbfc, ix, out)
 		}
 		seen = 1
 		pm += 1
@@ -6526,7 +6755,7 @@ func rdFrameBandsOne(frags *port.Cells, placed *port.Cells, boxes *port.Cells, f
 	return 0
 }
 
-func RdFrameBands(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, lines *port.Cells, heights *port.Cells, windows *port.Cells, shapes *port.Cells, widths *port.Cells, budget *port.Cells, round int32, origins *port.Cells, out *port.Cells) int32 {
+func RdFrameBandsX(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, lines *port.Cells, heights *port.Cells, windows *port.Cells, shapes *port.Cells, shix *port.Cells, widths *port.Cells, budget *port.Cells, round int32, origins *port.Cells, out *port.Cells) int32 {
 	widthsV := widths.V
 	// All feedback rows in paragraph order. Hard frame edges follow
 	// each paragraph's float rows, sharing their placement index.
@@ -6539,7 +6768,7 @@ func RdFrameBands(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kids
 	RdBandIndex(boxes, kids, facts, model, placed, ix)
 	for p < n {
 		if blocklayout.BlLineCount(lines, p) > 0 {
-			rdParaBandsOne(frags, placed, boxes, kids, facts, model, windows, shapes, p, ix, out)
+			rdParaBandsOne(frags, placed, boxes, kids, facts, model, windows, shapes, shix, p, ix, out)
 			if framed > 0 {
 				rdFrameBandsOne(frags, placed, boxes, facts, model, lines, heights, windows, widths, budget, ix, p, round, origins, out)
 			}
@@ -6547,6 +6776,18 @@ func RdFrameBands(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kids
 		p += 1
 	}
 	return RdBandsCount(out)
+}
+
+func RdFrameBands(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, lines *port.Cells, heights *port.Cells, windows *port.Cells, shapes *port.Cells, widths *port.Cells, budget *port.Cells, round int32, origins *port.Cells, out *port.Cells) int32 {
+	// `rd-frame-bands-x` with a shape cache of its own (D1669).
+	var shix *port.Cells = port.NewCells()
+	return RdFrameBandsX(frags, placed, boxes, kids, facts, model, lines, heights, windows, shapes, shix, widths, budget, round, origins, out)
+}
+
+func RdParaBandsX(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, lines *port.Cells, windows *port.Cells, shapes *port.Cells, shix *port.Cells, out *port.Cells) int32 {
+	// `rd-para-bands` with the shape cache `shix` (`ex-rec-index`, then
+	// `rd-strips-memo`'s cells) a caller keeps across rounds (D1669).
+	return RdFrameBandsX(frags, placed, boxes, kids, facts, model, lines, port.NewCells(), windows, shapes, shix, port.NewCells(), port.NewCells(), 0, port.NewCells(), out)
 }
 
 func RdParaBands(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, lines *port.Cells, windows *port.Cells, shapes *port.Cells, out *port.Cells) int32 {
@@ -6579,12 +6820,14 @@ func RdBixParents(boxes *port.Cells, kids *port.Cells, out *port.Cells) int32 {
 	return n
 }
 
-func RdParaBandsOf(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, lines *port.Cells, windows *port.Cells, shapes *port.Cells, parents *port.Cells, paras *port.Cells, mark *port.Cells, ix *port.Cells, out *port.Cells) int32 {
+func RdParaBandsOfX(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, lines *port.Cells, windows *port.Cells, shapes *port.Cells, shix *port.Cells, parents *port.Cells, paras *port.Cells, mark *port.Cells, ix *port.Cells, out *port.Cells) int32 {
 	parasV := paras.V
 	markV := mark.V
 	// `rd-para-bands` over `placed`, for the paragraphs in `paras`
 	// (ascending) alone: the same rows, in the same order. `mark` is
 	// 1 for each box of `paras` and nought elsewhere. Answers the rows.
+	// `shix` is `ex-rec-index`'s answer for `shapes`, kept by a caller
+	// across calls, or empty to be made on the first question (D1669).
 	port.CellsDrop(out, 0)
 	port.CellsDrop(ix, 0)
 	var n int32 = boxtree.BxCount(boxes)
@@ -6712,12 +6955,19 @@ func RdParaBandsOf(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kid
 		var para int32 = parasV[q]
 		if (para >= lo) && (para <= hi) {
 			if blocklayout.BlLineCount(lines, para) > 0 {
-				rdParaBandsOne(frags, placed, boxes, kids, facts, model, windows, shapes, para, ix, out)
+				rdParaBandsOne(frags, placed, boxes, kids, facts, model, windows, shapes, shix, para, ix, out)
 			}
 		}
 		q += 1
 	}
 	return RdBandsCount(out)
+}
+
+func RdParaBandsOf(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, lines *port.Cells, windows *port.Cells, shapes *port.Cells, parents *port.Cells, paras *port.Cells, mark *port.Cells, ix *port.Cells, out *port.Cells) int32 {
+	// `rd-para-bands-of-x` with a shape-record index of its own (D1669):
+	// a caller that asks once a page keeps one across pages.
+	var shix *port.Cells = port.NewCells()
+	return RdParaBandsOfX(frags, placed, boxes, kids, facts, model, lines, windows, shapes, shix, parents, paras, mark, ix, out)
 }
 
 func RdPlacedOnPage(placed *port.Cells, page int32, out *port.Cells) int32 {

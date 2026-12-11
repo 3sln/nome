@@ -376,8 +376,10 @@ func InFill(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.
 	return InFillC(boxes, kids, facts, model, intr, port.BytesBlob(port.NewBytes()), port.NewCells(), box)
 }
 
-func inFillRow(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, intr *port.Cells, t []byte, rows *port.Cells, box int32) int32 {
+func inFillPre(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, intr *port.Cells, t []byte, rows *port.Cells, box int32) int32 {
 	rowsV := rows.V
+	// `in-fill-row`'s cases that are not the fold over the children:
+	// 1 when one of them wrote the row (D1669 split it out).
 	// INLINE-SIZE CONTAINMENT (D1323, css-contain-3 3.2): a box that
 	// is a query container is sized in its inline axis `as if it had
 	// no content`, so its content size is nought at both ends -- which
@@ -392,7 +394,7 @@ func inFillRow(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *po
 			if (usedtext.UtContainerType(t, rows, el) > 0) || (stacking.SkSizeContained(boxes, t, rows, box) > 0) {
 				if (sizing.SzIsAuto(blocklayout.BmInlineOf(model, box)) == 1) || (blocklayout.BmAt(model, box, blocklayout.BmShrunk()) == 1) {
 					inSet(intr, box, 0, 0)
-					return 0
+					return 1
 				}
 			}
 		}
@@ -401,13 +403,13 @@ func inFillRow(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *po
 		var ratioMin int32 = aspectratio.ArIntrinsic(model, box, InAt(intr, box, InMin()))
 		var ratioMax int32 = aspectratio.ArIntrinsic(model, box, InAt(intr, box, InMax()))
 		inSet(intr, box, ratioMin, ratioMax)
-		return 0
+		return 1
 	}
 	if inSumsItems(boxes, model, box) == 1 {
 		var flexmin int32 = inFlex(boxes, kids, facts, model, intr, box, InMin())
 		var flexmax int32 = inFlex(boxes, kids, facts, model, intr, box, InMax())
 		inSet(intr, box, flexmin, flexmax)
-		return 0
+		return 1
 	}
 	// A PICTURE WITH A PERCENTAGE `width` OR `max-width` (D1234): its
 	// size cell is its natural width (D1222), which is its max-content
@@ -422,8 +424,13 @@ func inFillRow(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *po
 		} else {
 			inSet(intr, box, lu.LuClamp(said), lu.LuClamp(said))
 		}
-		return 0
+		return 1
 	}
+	return 0
+}
+
+func inFillFold(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, intr *port.Cells, t []byte, rows *port.Cells, box int32) int32 {
+	// `in-fill-row`'s fold over the children (D1669 split it out).
 	var many int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
 	var wmin int32 = 0
 	var wmax int32 = 0
@@ -452,6 +459,13 @@ func inFillRow(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *po
 	wmax = lu.LuMax(wmax, run)
 	inSet(intr, box, aspectratio.ArIntrinsic(model, box, wmin), aspectratio.ArIntrinsic(model, box, wmax))
 	return 0
+}
+
+func inFillRow(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, intr *port.Cells, t []byte, rows *port.Cells, box int32) int32 {
+	if inFillPre(boxes, kids, facts, model, intr, t, rows, box) == 1 {
+		return 0
+	}
+	return inFillFold(boxes, kids, facts, model, intr, t, rows, box)
 }
 
 func InTurn(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, intr *port.Cells, t []byte, rows *port.Cells, parents *port.Cells, box int32, size int32) int32 {
@@ -514,6 +528,311 @@ func InFillChanged(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model
 	}
 	inFillRow(boxes, kids, facts, model, intr, t, rows, box)
 	return work
+}
+
+func InFtWide() int32 {
+	return 64
+}
+
+func inFtNeg() int32 {
+	return -2147483647
+}
+
+func inFtNode(r int32, i int32) int32 {
+	return (r + 2) + (i * 6)
+}
+
+func inFtReady(fc *port.Cells, n int32) int32 {
+	if (port.CellsLen(fc) == 0) || (port.CellsAt(fc, 0) != n) {
+		port.CellsDrop(fc, 0)
+		port.CellsPush(fc, n)
+		port.CellsFill(fc, n, -1)
+		port.CellsFill(fc, n, -1)
+	}
+	return n
+}
+
+func inFtSum(a int32, b int32) int32 {
+	// The magnitudes' sum, held one past the limit once it passes it.
+	if a > (lu.LuLimit() - b) {
+		return lu.LuLimit() + 1
+	}
+	return a + b
+}
+
+func inFtLeaf(facts *port.Cells, model *port.Cells, intr *port.Cells, fc *port.Cells, at int32, kid int32) int32 {
+	fcV := fc.V
+	// Child `kid`'s summary into the node at `at`: what one step of
+	// `in-fill-row`'s loop does with it.
+	if (kid < 0) || (inCounts(facts, model, kid) == 0) {
+		fcV[at] = 0
+		fcV[at+1] = 0
+		fcV[at+2] = inFtNeg()
+		fcV[at+3] = 0
+		fcV[at+4] = inFtNeg()
+		fcV[at+5] = 0
+		return 0
+	}
+	var kmin int32 = InAt(intr, kid, InMin())
+	var kmax int32 = InAt(intr, kid, InMax())
+	var cmin int32 = InOuter(model, kid, kmin)
+	var c int32 = InOuter(model, kid, kmax)
+	var clear int32 = adjoin.AfAt(facts, kid, adjoin.AfClear())
+	var mag int32 = c
+	if mag < 0 {
+		mag = 0 - mag
+	}
+	fcV[at+4] = cmin
+	fcV[at+5] = mag
+	fcV[at+1] = 0
+	if inIsFloat(facts, model, kid) == 1 {
+		if clear != 0 {
+			fcV[at] = 1
+		} else {
+			fcV[at] = 0
+		}
+		fcV[at+2] = inFtNeg()
+		fcV[at+3] = c
+	} else {
+		fcV[at] = 1
+		if clear != 0 {
+			fcV[at+2] = lu.LuMax(0, c)
+		} else {
+			fcV[at+2] = c
+		}
+		fcV[at+3] = 0
+	}
+	return 1
+}
+
+func inFtJoin(fc *port.Cells, at int32, l int32, r int32) int32 {
+	fcV := fc.V
+	// The node at `at` from its children at `l` then `r`.
+	var lb int32 = fcV[l]
+	var lp int32 = fcV[l+1]
+	var lx int32 = fcV[l+2]
+	var ls int32 = fcV[l+3]
+	var lm int32 = fcV[l+4]
+	var la int32 = fcV[l+5]
+	var rb int32 = fcV[r]
+	var rp int32 = fcV[r+1]
+	var rx int32 = fcV[r+2]
+	var rs int32 = fcV[r+3]
+	var rm int32 = fcV[r+4]
+	var ra int32 = fcV[r+5]
+	fcV[at+4] = lu.LuMax(lm, rm)
+	fcV[at+5] = inFtSum(la, ra)
+	if (lb == 0) && (rb == 0) {
+		fcV[at] = 0
+		fcV[at+1] = 0
+		fcV[at+2] = inFtNeg()
+		fcV[at+3] = lu.LuAdd(ls, rs)
+		return 0
+	}
+	fcV[at] = 1
+	if lb == 0 {
+		fcV[at+1] = lu.LuAdd(ls, rp)
+		fcV[at+2] = rx
+		fcV[at+3] = rs
+		return 0
+	}
+	if rb == 0 {
+		fcV[at+1] = lp
+		fcV[at+2] = lx
+		fcV[at+3] = lu.LuAdd(ls, rs)
+		return 0
+	}
+	fcV[at+1] = lp
+	fcV[at+2] = lu.LuMax(lx, lu.LuMax(lu.LuAdd(ls, rp), rx))
+	fcV[at+3] = rs
+	return 0
+}
+
+func inFtBuild(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, intr *port.Cells, parents *port.Cells, fc *port.Cells, box int32) int32 {
+	parentsV := parents.V
+	// Box `box`'s tree from every child as it is now, or -2 where a
+	// child is listed under another parent too.
+	var n int32 = port.CellsAt(fc, 0)
+	var many int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
+	var size int32 = 1
+	var c int32 = 0
+	var r int32 = port.CellsLen(fc)
+	for c < many {
+		var kid int32 = boxtree.BxKid(boxes, kids, box, c)
+		if (kid < 0) || (kid >= n) {
+			return -2
+		}
+		if (kid >= int32(len(parentsV))) || (parentsV[kid] != box) {
+			return -2
+		}
+		c += 1
+	}
+	for size < many {
+		size *= 2
+	}
+	port.CellsPush(fc, many)
+	port.CellsPush(fc, size)
+	port.CellsFill(fc, (size*2)*6, 0)
+	c = 0
+	for c < size {
+		var at int32 = inFtNode(r, size+c)
+		if c < many {
+			var kid2 int32 = boxtree.BxKid(boxes, kids, box, c)
+			port.CellsSet(fc, (1+n)+kid2, c)
+			inFtLeaf(facts, model, intr, fc, at, kid2)
+		} else {
+			inFtLeaf(facts, model, intr, fc, at, -1)
+		}
+		c += 1
+	}
+	var i int32 = size - 1
+	for i >= 1 {
+		inFtJoin(fc, inFtNode(r, i), inFtNode(r, i*2), inFtNode(r, (i*2)+1))
+		i -= 1
+	}
+	return r
+}
+
+func inFtPut(facts *port.Cells, model *port.Cells, intr *port.Cells, fc *port.Cells, r int32, c int32, kid int32) int32 {
+	fcV := fc.V
+	// Leaf `c` from child `kid` again, and the nodes above it.
+	var size int32 = fcV[r+1]
+	var i int32 = size + c
+	inFtLeaf(facts, model, intr, fc, inFtNode(r, i), kid)
+	i = i / 2
+	for i >= 1 {
+		inFtJoin(fc, inFtNode(r, i), inFtNode(r, i*2), inFtNode(r, (i*2)+1))
+		i = i / 2
+	}
+	return 0
+}
+
+func inFtRow(model *port.Cells, intr *port.Cells, fc *port.Cells, r int32, box int32) int32 {
+	fcV := fc.V
+	// The box's row from its tree's root, or 0 (nothing written) where
+	// the sums may have saturated.
+	var at int32 = inFtNode(r, 1)
+	if fcV[at+5] > lu.LuLimit() {
+		return 0
+	}
+	var wmin int32 = lu.LuMax(0, fcV[at+4])
+	var wmax int32 = lu.LuMax(0, fcV[at+3])
+	if fcV[at] == 1 {
+		wmax = lu.LuMax(wmax, lu.LuMax(fcV[at+1], fcV[at+2]))
+	}
+	inSet(intr, box, aspectratio.ArIntrinsic(model, box, wmin), aspectratio.ArIntrinsic(model, box, wmax))
+	return 1
+}
+
+func InFillChangedX(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, intr *port.Cells, t []byte, rows *port.Cells, dirty *port.Cells, dlist *port.Cells, parents *port.Cells, fc *port.Cells, box int32) int32 {
+	// `in-fill-changed`, a box of `in-ft-wide` children or more folded
+	// through its tree: only its changed children (`dlist`, the boxes
+	// `in-replace-changed-x` marked) visited and put in. The rows it
+	// writes are `in-fill-changed`'s.
+	if port.CellsAt(dirty, box) == 0 {
+		return 0
+	}
+	inFtReady(fc, boxtree.BxCount(boxes))
+	var n int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
+	var head int32 = port.CellsAt(fc, 1+box)
+	var work int32 = 1
+	if head >= 0 {
+		var d int32 = 0
+		var ok int32 = 1
+		// Every changed child must sit where its leaf says.
+		for d < port.CellsLen(dlist) {
+			var db int32 = port.CellsAt(dlist, d)
+			if (db < port.CellsLen(parents)) && (port.CellsAt(parents, db) == box) {
+				var c int32 = port.CellsAt(fc, (1+port.CellsAt(fc, 0))+db)
+				if (c < 0) || (c >= n) {
+					ok = 0
+				} else if boxtree.BxKid(boxes, kids, box, c) != db {
+					ok = 0
+				}
+			}
+			d += 1
+		}
+		if ok == 1 {
+			d = 0
+			for d < port.CellsLen(dlist) {
+				var db2 int32 = port.CellsAt(dlist, d)
+				if (db2 < port.CellsLen(parents)) && (port.CellsAt(parents, db2) == box) {
+					work += InFillChangedX(boxes, kids, facts, model, intr, t, rows, dirty, dlist, parents, fc, db2)
+				}
+				d += 1
+			}
+			if inFillPre(boxes, kids, facts, model, intr, t, rows, box) == 1 {
+				port.CellsSet(fc, 1+box, -2)
+				return work
+			}
+			d = 0
+			for d < port.CellsLen(dlist) {
+				var db3 int32 = port.CellsAt(dlist, d)
+				if (db3 < port.CellsLen(parents)) && (port.CellsAt(parents, db3) == box) {
+					var leaf int32 = port.CellsAt(fc, (1+port.CellsAt(fc, 0))+db3)
+					inFtPut(facts, model, intr, fc, head, leaf, db3)
+				}
+				d += 1
+			}
+			if inFtRow(model, intr, fc, head, box) == 0 {
+				inFillFold(boxes, kids, facts, model, intr, t, rows, box)
+			}
+			return work
+		}
+		port.CellsSet(fc, 1+box, -2)
+	}
+	var k int32 = 0
+	for k < n {
+		var kid int32 = boxtree.BxKid(boxes, kids, box, k)
+		if kid >= 0 {
+			work += InFillChangedX(boxes, kids, facts, model, intr, t, rows, dirty, dlist, parents, fc, kid)
+		}
+		k += 1
+	}
+	if inFillPre(boxes, kids, facts, model, intr, t, rows, box) == 1 {
+		if n >= InFtWide() {
+			port.CellsSet(fc, 1+box, -2)
+		}
+		return work
+	}
+	inFillFold(boxes, kids, facts, model, intr, t, rows, box)
+	if (n >= InFtWide()) && (port.CellsAt(fc, 1+box) == -1) {
+		var built int32 = inFtBuild(boxes, kids, facts, model, intr, parents, fc, box)
+		port.CellsSet(fc, 1+box, built)
+	}
+	return work
+}
+
+func InReplaceChangedX(parents *port.Cells, raw *port.Cells, changes *port.Cells, folded *port.Cells, dirty *port.Cells, dlist *port.Cells) int32 {
+	parentsV := parents.V
+	changesV := changes.V
+	// `in-replace-changed`, and the boxes it marks into `dlist`; the
+	// marks of the last call cleared through the last list, not the
+	// whole arena (D1669).
+	if (port.CellsLen(dirty) == int32(len(parentsV))) && (port.CellsLen(dlist) > 0) {
+		var j int32 = 0
+		for j < port.CellsLen(dlist) {
+			port.CellsSet(dirty, port.CellsAt(dlist, j), 0)
+			j += 1
+		}
+	} else {
+		port.CellsDrop(dirty, 0)
+		port.CellsFill(dirty, int32(len(parentsV)), 0)
+	}
+	port.CellsDrop(dlist, 0)
+	var i int32 = 0
+	for i < int32(len(changesV)) {
+		var b int32 = changesV[i]
+		var p int32 = b
+		for (p >= 0) && (port.CellsAt(dirty, p) == 0) {
+			inSet(folded, p, InAt(raw, p, InMin()), InAt(raw, p, InMax()))
+			port.CellsSet(dirty, p, 1)
+			port.CellsPush(dlist, p)
+			p = parentsV[p]
+		}
+		i += 1
+	}
+	return port.CellsLen(dlist)
 }
 
 func InReplaceChanged(parents *port.Cells, raw *port.Cells, changes *port.Cells, folded *port.Cells, dirty *port.Cells) int32 {

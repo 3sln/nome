@@ -3238,6 +3238,70 @@ func TestRdParaBandsShapesOnTheEndSide(t *testing.T) {
 	port.AssertEq(t, round.RdBandsAt(out, 0, round.RdBandsInlineEnd()), 25600, "the far edge")
 }
 
+func TestAKeptShapeCacheAnswersAsAFreshOne(t *testing.T) {
+	var shix *port.Cells = port.NewCells()
+	var fresh *port.Cells = port.NewCells()
+	var kept *port.Cells = port.NewCells()
+	var trials int32 = 0
+	var same int32 = 0
+	var rows int32 = 0
+	var side int32 = 1
+	for side <= 2 {
+		var xi int32 = 0
+		for xi < 3 {
+			var edges int32 = 0
+			for edges <= 640 {
+				var yi int32 = 0
+				for yi < 3 {
+					var boxes *port.Cells = port.NewCells()
+					var kids *port.Cells = port.NewCells()
+					var facts *port.Cells = port.NewCells()
+					var model *port.Cells = port.NewCells()
+					var frags *port.Cells = port.NewCells()
+					var placed *port.Cells = port.NewCells()
+					var lines *port.Cells = port.NewCells()
+					var nowin *port.Cells = port.NewCells()
+					var shapes *port.Cells = port.NewCells()
+					var rep int32 = 0
+					rshFixture(boxes, kids, facts, model, frags, placed, lines, side, xi*9600, edges)
+					port.CellsSet(placed, 9, (yi*1900)-1280)
+					// A circle of the CONTENT box, so the padding moves it.
+					rshHead(shapes, exclusion.ExFnCircle(), exclusion.ExRefContent(), 0, 7)
+					port.CellsPush(shapes, exclusion.ExRadiusLength())
+					rshPair(shapes, 3200, 0)
+					rshPair(shapes, 3200, 0)
+					rshPair(shapes, 3200, 0)
+					round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, shapes, fresh)
+					for rep < 2 {
+						round.RdParaBandsX(frags, placed, boxes, kids, facts, model, lines, nowin, shapes, shix, kept)
+						trials += 1
+						rows += round.RdBandsCount(kept)
+						if port.CellsLen(kept) == port.CellsLen(fresh) {
+							var c int32 = 0
+							var ok int32 = 1
+							for c < port.CellsLen(kept) {
+								if port.CellsAt(kept, c) != port.CellsAt(fresh, c) {
+									ok = 0
+								}
+								c += 1
+							}
+							same += ok
+						}
+						rep += 1
+					}
+					yi += 1
+				}
+				edges += 640
+			}
+			xi += 1
+		}
+		side += 1
+	}
+	port.AssertEq(t, same, trials, "every row the fresh computation's")
+	port.AssertThat(t, rows > (trials*5), "over floats cut into strips")
+	port.AssertThat(t, port.CellsLen(shix) > 30, "and the cache kept them")
+}
+
 func TestAFinishedRowUndoesAnEarlierStopOnTheSamePage(t *testing.T) {
 	var frags *port.Cells = port.NewCells()
 	var tokens *port.Cells = port.NewCells()

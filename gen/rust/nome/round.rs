@@ -2503,6 +2503,7 @@ pub fn rd_page_order(placed: &mut crate::port::Cells, mut perm: &mut crate::port
     let last: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut np: i32 = 0;
     let mut nbx: i32 = 0;
+    let mut blo: i32 = -1;
     let mut ok: i32 = 1;
     let mut i: i32 = 0;
     while i < n {
@@ -2517,23 +2518,34 @@ pub fn rd_page_order(placed: &mut crate::port::Cells, mut perm: &mut crate::port
         if bx >= nbx {
             nbx = bx + 1;
         }
+        if bx >= 0 {
+            if (blo < 0) || (bx < blo) {
+                blo = bx;
+            }
+        }
         i += 1;
     }
     if ok == 0 {
         return 0;
     }
+    // D1669: each box's last page over the boxes placed, `blo` on, not
+    // from box nought: a page-local refit asks this of a page's
+    // placements, whose boxes are late in a long document.
+    if blo < 0 {
+        blo = 0;
+    }
     crate::port::cells_fill(starts, np + 1, 0);
-    crate::port::cells_fill(last, nbx, -1);
+    crate::port::cells_fill(last, nbx - blo, -1);
     i = 0;
     while i < n {
         let pg: i32 = rd_fp_at(placed, i, rd_fp_page());
         let bx: i32 = rd_fp_at(placed, i, rd_fp_box());
         crate::port::cells_set(starts, pg + 1, crate::port::cells_at(starts, pg + 1) + 1);
         if bx >= 0 {
-            if pg < crate::port::cells_at(last, bx) {
+            if pg < crate::port::cells_at(last, bx - blo) {
                 ok = 0;
             }
-            crate::port::cells_set(last, bx, pg);
+            crate::port::cells_set(last, bx - blo, pg);
         }
         i += 1;
     }
@@ -5265,6 +5277,60 @@ pub fn rd_vertical_el(boxes: &mut crate::port::Cells, wmd: &mut crate::port::Cel
     }
     return wm_vertical(crate::port::cells_at(wmd, el * 2));
 }
+pub fn rd_owner_chain(placed: &mut crate::port::Cells, from: i32, to: i32, mut head: &mut crate::port::Cells, mut nxt: &mut crate::port::Cells) -> i32 {
+    // D1670 (ST34): placements `from`..`to` chained by box, in row order:
+    // `head` cell b is box b's first such placement (-1: none, or past
+    // the end), `nxt` cell p - `from` the next of p's box after p (-1:
+    // none). `rd-place-atomics-wm` scanned every placement from
+    // `from` for each atomic inline's owner (64,000 pictures in 3,200
+    // paragraphs: each picture read every paragraph's placement); the
+    // chain visits the owner's own placements, in the scan's order.
+    crate::port::cells_drop(head, 0);
+    crate::port::cells_drop(nxt, 0);
+    if to <= from {
+        return 0;
+    }
+    crate::port::cells_fill(nxt, to - from, -1);
+    let mut p: i32 = to - 1;
+    while p >= from {
+        let b: i32 = rd_fp_at(placed, p, rd_fp_box());
+        if b >= 0 {
+            if b >= crate::port::cells_len(head) {
+                crate::port::cells_fill(head, (b + 1) - crate::port::cells_len(head), -1);
+            }
+            crate::port::cells_set(nxt, p - from, crate::port::cells_at(head, b));
+            crate::port::cells_set(head, b, p);
+        }
+        p -= 1;
+    }
+    return 0;
+}
+pub fn rd_owner_first(head: &mut crate::port::Cells, r#box: i32, from: i32, to: i32) -> i32 {
+    // Box `box`'s first chained placement, or `to` for none (D1670).
+    // A negative box is not chained: its walk is every placement.
+    if r#box < 0 {
+        return from;
+    }
+    if r#box >= crate::port::cells_len(head) {
+        return to;
+    }
+    let p: i32 = crate::port::cells_at(head, r#box);
+    if p < 0 {
+        return to;
+    }
+    return p;
+}
+pub fn rd_owner_next(nxt: &mut crate::port::Cells, r#box: i32, from: i32, p: i32, to: i32) -> i32 {
+    // The chained placement after `p`, or `to` for none (D1670).
+    if r#box < 0 {
+        return p + 1;
+    }
+    let q: i32 = crate::port::cells_at(nxt, p - from);
+    if q < 0 {
+        return to;
+    }
+    return q;
+}
 pub fn rd_place_atomics_wm(mut frags: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, atomics: &mut crate::port::Cells, boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, windows: &mut crate::port::Cells, first_owner: i32, wmd: &mut crate::port::Cells) -> i32 {
     // An atomic inline's own fragment and placement (D927). Block
     // layout never sees an inline box -- a paragraph is one fragment and
@@ -5279,15 +5345,23 @@ pub fn rd_place_atomics_wm(mut frags: &mut crate::port::Cells, mut placed: &mut 
     // THE SIZE IS PHYSICAL and the fragment says `horizontal-tb`, so
     // `gm-width` reads it back as written whatever the document's mode;
     // a turned line's row is turned to it below (D1402).
+    // D1670: each row visits its owner's placements through
+    // `rd-owner-chain` (built once over `first-owner`..`n0`, which this
+    // loop only appends past), not every placement from `first-owner`.
     let n0: i32 = rd_fp_count(placed);
     let rows: i32 = crate::port::cells_len(atomics) / rd_atomic_stride();
+    let ohead: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let onext: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut r: i32 = 0;
     let mut got: i32 = 0;
+    if rows > 0 {
+        rd_owner_chain(placed, first_owner, n0, ohead, onext);
+    }
     while r < rows {
         let at: i32 = r * rd_atomic_stride();
         let r#box: i32 = crate::port::cells_at(atomics, at);
         let owner: i32 = crate::port::cells_at(atomics, at + 1);
-        let mut p: i32 = first_owner;
+        let mut p: i32 = rd_owner_first(ohead, owner, first_owner, n0);
         // AN INLINE-BLOCK IS `rd-inline-blocks`' (D944).
         if rd_is_inline_block(boxes, model, r#box) == 1 {
             p = n0;
@@ -5343,7 +5417,7 @@ pub fn rd_place_atomics_wm(mut frags: &mut crate::port::Cells, mut placed: &mut 
                     got += 1;
                 }
             }
-            p += 1;
+            p = rd_owner_next(onext, owner, first_owner, p, n0);
         }
         r += 1;
     }
@@ -5912,7 +5986,149 @@ pub(crate) fn rd_shape_strips(shapes: &mut crate::port::Cells, at: i32, model: &
     }
     return 0;
 }
-pub(crate) fn rd_para_bands_at(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, windows: &mut crate::port::Cells, shapes: &mut crate::port::Cells, para: i32, pp: i32, pbfc: i32, ix: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+pub fn rd_sm_key_len() -> i32 {
+    return 22;
+}
+pub fn rd_sm_depth() -> i32 {
+    return 4;
+}
+pub(crate) fn rd_sm_ready(mut shix: &mut crate::port::Cells) -> i32 {
+    // The heads and live count after the pairs, made once. Answers
+    // where the heads start.
+    let nrec: i32 = crate::port::cells_at(shix, 1);
+    let base: i32 = 2 + (nrec * 2);
+    if crate::port::cells_len(shix) == base {
+        crate::port::cells_fill(shix, nrec, -1);
+        crate::port::cells_push(shix, 0);
+    }
+    return base;
+}
+pub(crate) fn rd_sm_size(shix: &mut crate::port::Cells, e: i32) -> i32 {
+    // Entry `e`'s cells: next, key, row count, rows.
+    return (rd_sm_key_len() + 2) + (crate::port::cells_at(shix, (e + 1) + rd_sm_key_len()) * 6);
+}
+pub(crate) fn rd_sm_compact(mut shix: &mut crate::port::Cells, base: i32) -> i32 {
+    // The live entries written again after the live count, each
+    // record's newest first, the heads and nexts moved with them.
+    let nrec: i32 = crate::port::cells_at(shix, 1);
+    let ds: i32 = (base + nrec) + 1;
+    let keep: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut k: i32 = 0;
+    while k < nrec {
+        let mut e: i32 = crate::port::cells_at(shix, base + k);
+        let mut prev: i32 = -1;
+        while e >= 0 {
+            let pos: i32 = ds + crate::port::cells_len(keep);
+            let nxt: i32 = crate::port::cells_at(shix, e);
+            let esize: i32 = rd_sm_size(shix, e);
+            if prev < 0 {
+                crate::port::cells_set(shix, base + k, pos);
+            } else {
+                crate::port::cells_set(keep, prev - ds, pos);
+            }
+            crate::port::cells_append(keep, shix, e, esize);
+            crate::port::cells_set(keep, pos - ds, -1);
+            prev = pos;
+            e = nxt;
+        }
+        k += 1;
+    }
+    crate::port::cells_drop(shix, ds);
+    crate::port::cells_append(shix, keep, 0, crate::port::cells_len(keep));
+    return crate::port::cells_len(keep);
+}
+pub(crate) fn rd_strips_memo(shapes: &mut crate::port::Cells, mut shix: &mut crate::port::Cells, ord: i32, at: i32, model: &mut crate::port::Cells, facts: &mut crate::port::Cells, f: i32, para: i32, side: i32, is: i32, ie: i32, fbs: i32, fbe: i32, bs: i32, be: i32, bx: i32, by: i32, fw: i32, fh: i32, pwidth: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // `rd-shape-strips`, or the rows one of record `ord`'s kept cuts
+    // gave for the same key. A record `ex-rec-ord-ix` did not find
+    // (-1) is cut every time.
+    if ord < 0 {
+        return rd_shape_strips(shapes, at, model, facts, f, para, side, is, ie, fbs, fbe, bs, be, bx, by, fw, fh, pwidth, out);
+    }
+    let base: i32 = rd_sm_ready(shix);
+    let nrec: i32 = crate::port::cells_at(shix, 1);
+    let kl: i32 = rd_sm_key_len();
+    let key: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut e: i32 = crate::port::cells_at(shix, base + ord);
+    let mut depth: i32 = 0;
+    crate::port::cells_push(key, at);
+    crate::port::cells_push(key, side);
+    crate::port::cells_push(key, is);
+    crate::port::cells_push(key, ie);
+    crate::port::cells_push(key, fbs);
+    crate::port::cells_push(key, fbe);
+    crate::port::cells_push(key, bs);
+    crate::port::cells_push(key, be);
+    crate::port::cells_push(key, bx);
+    crate::port::cells_push(key, by);
+    crate::port::cells_push(key, fw);
+    crate::port::cells_push(key, fh);
+    crate::port::cells_push(key, pwidth);
+    crate::port::cells_push(key, if_rtl(facts, f));
+    crate::port::cells_push(key, bm_at(model, f, bm_border_inline_start()));
+    crate::port::cells_push(key, bm_at(model, f, bm_border_inline_end()));
+    crate::port::cells_push(key, bm_at(model, f, bm_border_block_start()));
+    crate::port::cells_push(key, bm_at(model, f, bm_border_block_end()));
+    crate::port::cells_push(key, bm_at(model, f, bm_edges_inline_start()));
+    crate::port::cells_push(key, bm_at(model, f, bm_edges_inline_end()));
+    crate::port::cells_push(key, bm_at(model, f, bm_edges_block_start()));
+    crate::port::cells_push(key, bm_at(model, f, bm_edges_block_end()));
+    while (e >= 0) && (depth < rd_sm_depth()) {
+        let mut c: i32 = 0;
+        let mut same: i32 = 1;
+        while (same == 1) && (c < kl) {
+            if crate::port::cells_at(shix, (e + 1) + c) != crate::port::cells_at(key, c) {
+                same = 0;
+            }
+            c += 1;
+        }
+        if same == 1 {
+            let nrows: i32 = crate::port::cells_at(shix, (e + 1) + kl);
+            let mut r: i32 = 0;
+            while r < nrows {
+                crate::port::cells_push(out, para);
+                crate::port::cells_append(out, shix, ((e + kl) + 3) + (r * 6), 5);
+                r += 1;
+            }
+            return 0;
+        }
+        e = crate::port::cells_at(shix, e);
+        depth += 1;
+    }
+    let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lp: i32 = base + nrec;
+    rd_shape_strips(shapes, at, model, facts, f, para, side, is, ie, fbs, fbe, bs, be, bx, by, fw, fh, pwidth, rows);
+    crate::port::cells_append(out, rows, 0, crate::port::cells_len(rows));
+    if (crate::port::cells_len(shix) - (lp + 1)) > ((2 * crate::port::cells_at(shix, lp)) + 65536) {
+        rd_sm_compact(shix, base);
+    }
+    let pos: i32 = crate::port::cells_len(shix);
+    let was: i32 = crate::port::cells_at(shix, base + ord);
+    crate::port::cells_push(shix, was);
+    crate::port::cells_append(shix, key, 0, kl);
+    crate::port::cells_push(shix, crate::port::cells_len(rows) / 6);
+    crate::port::cells_append(shix, rows, 0, crate::port::cells_len(rows));
+    crate::port::cells_set(shix, base + ord, pos);
+    let psize: i32 = rd_sm_size(shix, pos);
+    let live: i32 = crate::port::cells_at(shix, lp);
+    crate::port::cells_set(shix, lp, live + psize);
+    // The fifth and later dropped from the chain, and the live count.
+    let mut q: i32 = pos;
+    let mut d: i32 = 1;
+    while (crate::port::cells_at(shix, q) >= 0) && (d < rd_sm_depth()) {
+        q = crate::port::cells_at(shix, q);
+        d += 1;
+    }
+    let mut gone: i32 = crate::port::cells_at(shix, q);
+    crate::port::cells_set(shix, q, -1);
+    while gone >= 0 {
+        let gsize: i32 = rd_sm_size(shix, gone);
+        let glive: i32 = crate::port::cells_at(shix, lp);
+        crate::port::cells_set(shix, lp, glive - gsize);
+        gone = crate::port::cells_at(shix, gone);
+    }
+    return 0;
+}
+pub(crate) fn rd_para_bands_at(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, windows: &mut crate::port::Cells, shapes: &mut crate::port::Cells, mut shix: &mut crate::port::Cells, para: i32, pp: i32, pbfc: i32, ix: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // The rows one PLACEMENT `pp` of paragraph `para` contributes: the
     // floats on its own page, read in its own frame and translated into
     // the WHOLE paragraph's content box, where its text was broken.
@@ -6003,7 +6219,8 @@ pub(crate) fn rd_para_bands_at(frags: &mut crate::port::Cells, placed: &mut crat
                             }
                         }
                         if keep == 1 {
-                            let shaped: i32 = ex_rec_find(shapes, f);
+                            let shaped: i32 = ex_rec_find_ix(shapes, shix, f);
+                            let sord: i32 = ex_rec_ord_ix(shapes, shix, f);
                             if shaped < 0 {
                                 crate::port::cells_push(out, para);
                                 crate::port::cells_push(out, side);
@@ -6012,7 +6229,7 @@ pub(crate) fn rd_para_bands_at(frags: &mut crate::port::Cells, placed: &mut crat
                                 crate::port::cells_push(out, bs);
                                 crate::port::cells_push(out, be);
                             } else {
-                                rd_shape_strips(shapes, shaped, model, facts, f, para, side, is, ie, (fby - mbs) - pcy, ((fby + fh) + mbe) - pcy, bs, be, fbx - pcx, fby - pcy, fw, fh, pwidth, out);
+                                rd_strips_memo(shapes, shix, sord, shaped, model, facts, f, para, side, is, ie, (fby - mbs) - pcy, ((fby + fh) + mbe) - pcy, bs, be, fbx - pcx, fby - pcy, fw, fh, pwidth, out);
                             }
                         }
                     }
@@ -6023,7 +6240,7 @@ pub(crate) fn rd_para_bands_at(frags: &mut crate::port::Cells, placed: &mut crat
     }
     return 0;
 }
-pub(crate) fn rd_para_bands_one(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, windows: &mut crate::port::Cells, shapes: &mut crate::port::Cells, para: i32, ix: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn rd_para_bands_one(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, windows: &mut crate::port::Cells, shapes: &mut crate::port::Cells, mut shix: &mut crate::port::Cells, para: i32, ix: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // One paragraph's rows, appended to `out` -- see `rd-para-bands`
     // for the arena `out` ends up holding.
     // 
@@ -6062,9 +6279,9 @@ pub(crate) fn rd_para_bands_one(frags: &mut crate::port::Cells, placed: &mut cra
     while pm < phi {
         let pp: i32 = rd_bix_placed(ix, pm);
         if seen == 0 {
-            rd_para_bands_at(frags, placed, boxes, kids, facts, model, windows, shapes, para, pp, pbfc, ix, out);
+            rd_para_bands_at(frags, placed, boxes, kids, facts, model, windows, shapes, shix, para, pp, pbfc, ix, out);
         } else if rd_lw_at(windows, pp, rd_lw_to()) >= 0 {
-            rd_para_bands_at(frags, placed, boxes, kids, facts, model, windows, shapes, para, pp, pbfc, ix, out);
+            rd_para_bands_at(frags, placed, boxes, kids, facts, model, windows, shapes, shix, para, pp, pbfc, ix, out);
         }
         seen = 1;
         pm += 1;
@@ -6145,7 +6362,7 @@ pub(crate) fn rd_frame_bands_one(frags: &mut crate::port::Cells, placed: &mut cr
     }
     return 0;
 }
-pub fn rd_frame_bands(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, windows: &mut crate::port::Cells, shapes: &mut crate::port::Cells, widths: &mut crate::port::Cells, budget: &mut crate::port::Cells, round: i32, mut origins: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+pub fn rd_frame_bands_x(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, windows: &mut crate::port::Cells, shapes: &mut crate::port::Cells, mut shix: &mut crate::port::Cells, widths: &mut crate::port::Cells, budget: &mut crate::port::Cells, round: i32, mut origins: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // All feedback rows in paragraph order. Hard frame edges follow
     // each paragraph's float rows, sharing their placement index.
     // Empty widths select the ordinary float-only path.
@@ -6157,7 +6374,7 @@ pub fn rd_frame_bands(frags: &mut crate::port::Cells, placed: &mut crate::port::
     rd_band_index(boxes, kids, facts, model, placed, ix);
     while p < n {
         if bl_line_count(lines, p) > 0 {
-            rd_para_bands_one(frags, placed, boxes, kids, facts, model, windows, shapes, p, ix, out);
+            rd_para_bands_one(frags, placed, boxes, kids, facts, model, windows, shapes, shix, p, ix, out);
             if framed > 0 {
                 rd_frame_bands_one(frags, placed, boxes, facts, model, lines, heights, windows, widths, budget, ix, p, round, origins, out);
             }
@@ -6165,6 +6382,16 @@ pub fn rd_frame_bands(frags: &mut crate::port::Cells, placed: &mut crate::port::
         p += 1;
     }
     return rd_bands_count(out);
+}
+pub fn rd_frame_bands(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, windows: &mut crate::port::Cells, shapes: &mut crate::port::Cells, widths: &mut crate::port::Cells, budget: &mut crate::port::Cells, round: i32, mut origins: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // `rd-frame-bands-x` with a shape cache of its own (D1669).
+    let shix: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    return rd_frame_bands_x(frags, placed, boxes, kids, facts, model, lines, heights, windows, shapes, shix, widths, budget, round, origins, out);
+}
+pub fn rd_para_bands_x(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, lines: &mut crate::port::Cells, windows: &mut crate::port::Cells, shapes: &mut crate::port::Cells, mut shix: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // `rd-para-bands` with the shape cache `shix` (`ex-rec-index`, then
+    // `rd-strips-memo`'s cells) a caller keeps across rounds (D1669).
+    return rd_frame_bands_x(frags, placed, boxes, kids, facts, model, lines, &mut crate::port::Cells::new(), windows, shapes, shix, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, &mut crate::port::Cells::new(), out);
 }
 pub fn rd_para_bands(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, lines: &mut crate::port::Cells, windows: &mut crate::port::Cells, shapes: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // Every paragraph's float bands, in box order, through its line
@@ -6194,10 +6421,12 @@ pub fn rd_bix_parents(boxes: &mut crate::port::Cells, kids: &mut crate::port::Ce
     }
     return n;
 }
-pub fn rd_para_bands_of(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, lines: &mut crate::port::Cells, windows: &mut crate::port::Cells, shapes: &mut crate::port::Cells, parents: &mut crate::port::Cells, paras: &mut crate::port::Cells, mark: &mut crate::port::Cells, mut ix: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+pub fn rd_para_bands_of_x(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, lines: &mut crate::port::Cells, windows: &mut crate::port::Cells, shapes: &mut crate::port::Cells, mut shix: &mut crate::port::Cells, parents: &mut crate::port::Cells, paras: &mut crate::port::Cells, mark: &mut crate::port::Cells, mut ix: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // `rd-para-bands` over `placed`, for the paragraphs in `paras`
     // (ascending) alone: the same rows, in the same order. `mark` is
     // 1 for each box of `paras` and nought elsewhere. Answers the rows.
+    // `shix` is `ex-rec-index`'s answer for `shapes`, kept by a caller
+    // across calls, or empty to be made on the first question (D1669).
     crate::port::cells_drop(out, 0);
     crate::port::cells_drop(ix, 0);
     let n: i32 = bx_count(boxes);
@@ -6325,12 +6554,18 @@ pub fn rd_para_bands_of(frags: &mut crate::port::Cells, placed: &mut crate::port
         let para: i32 = crate::port::cells_at(paras, q);
         if (para >= lo) && (para <= hi) {
             if bl_line_count(lines, para) > 0 {
-                rd_para_bands_one(frags, placed, boxes, kids, facts, model, windows, shapes, para, ix, out);
+                rd_para_bands_one(frags, placed, boxes, kids, facts, model, windows, shapes, shix, para, ix, out);
             }
         }
         q += 1;
     }
     return rd_bands_count(out);
+}
+pub fn rd_para_bands_of(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, lines: &mut crate::port::Cells, windows: &mut crate::port::Cells, shapes: &mut crate::port::Cells, parents: &mut crate::port::Cells, paras: &mut crate::port::Cells, mark: &mut crate::port::Cells, mut ix: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // `rd-para-bands-of-x` with a shape-record index of its own (D1669):
+    // a caller that asks once a page keeps one across pages.
+    let shix: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    return rd_para_bands_of_x(frags, placed, boxes, kids, facts, model, lines, windows, shapes, shix, parents, paras, mark, ix, out);
 }
 pub fn rd_placed_on_page(placed: &mut crate::port::Cells, page: i32, mut out: &mut crate::port::Cells) -> i32 {
     // The placements on page `page`, in order (D1469). Answers how many.

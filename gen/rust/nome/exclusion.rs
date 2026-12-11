@@ -2451,6 +2451,82 @@ pub fn ex_rec_find(shapes: &mut crate::port::Cells, r#box: i32) -> i32 {
     }
     return -1;
 }
+pub fn ex_rec_index(shapes: &mut crate::port::Cells, mut ix: &mut crate::port::Cells) -> i32 {
+    // D1669 (B21 ST35): `ex-rec-find`'s answers, made once. `ix` is a
+    // mark, the record count, then (box, where its record begins) for
+    // every record in the arena's order: mark 1 when the boxes ascend,
+    // so a box's first record is found by halving; 2 when they do not,
+    // and the reader scans as before. `rd-para-bands-at` asked
+    // `ex-rec-find` for each float it kept, and a refit asks again each
+    // page, so a document of 4,000 shape-outside floats walked the 4,000
+    // records each time. A reader may keep its own cells after the
+    // pairs (`rd-strips-memo`).
+    crate::port::cells_drop(ix, 0);
+    crate::port::cells_push(ix, 1);
+    crate::port::cells_push(ix, 0);
+    let n: i32 = crate::port::cells_len(shapes);
+    let mut at: i32 = 0;
+    let mut last: i32 = -1;
+    let mut got: i32 = 0;
+    while (at + ex_rec_head()) < (n + 1) {
+        let b: i32 = crate::port::cells_at(shapes, at);
+        if b < last {
+            crate::port::cells_set(ix, 0, 2);
+        }
+        last = b;
+        crate::port::cells_push(ix, b);
+        crate::port::cells_push(ix, at);
+        got += 1;
+        at += ex_rec_head() + crate::port::cells_at(shapes, at + ex_rec_count());
+    }
+    crate::port::cells_set(ix, 1, got);
+    return got;
+}
+pub fn ex_rec_ord_ix(shapes: &mut crate::port::Cells, mut ix: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // Which record of `ex-rec-index`'s pairs is box `box`'s first, by
+    // halving (the index made on the first question an empty `ix` is
+    // asked), or -1: none, a negative box, or boxes that do not ascend.
+    if crate::port::cells_len(ix) == 0 {
+        ex_rec_index(shapes, ix);
+    }
+    if (crate::port::cells_at(ix, 0) != 1) || (r#box < 0) {
+        return -1;
+    }
+    let nrec: i32 = crate::port::cells_at(ix, 1);
+    let mut lo: i32 = 0;
+    let mut hi: i32 = nrec;
+    while lo < hi {
+        let mid: i32 = (lo + hi) / 2;
+        if crate::port::cells_at(ix, 2 + (mid * 2)) < r#box {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    if lo >= nrec {
+        return -1;
+    }
+    if crate::port::cells_at(ix, 2 + (lo * 2)) != r#box {
+        return -1;
+    }
+    return lo;
+}
+pub fn ex_rec_find_ix(shapes: &mut crate::port::Cells, mut ix: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // `ex-rec-find` through `ex-rec-index` (D1669): the same record the
+    // scan meets first. A negative box, or an arena whose boxes do not
+    // ascend, is scanned.
+    if crate::port::cells_len(ix) == 0 {
+        ex_rec_index(shapes, ix);
+    }
+    if (crate::port::cells_at(ix, 0) != 1) || (r#box < 0) {
+        return ex_rec_find(shapes, r#box);
+    }
+    let k: i32 = ex_rec_ord_ix(shapes, ix, r#box);
+    if k < 0 {
+        return -1;
+    }
+    return crate::port::cells_at(ix, 3 + (k * 2));
+}
 pub fn ex_rec_at(shapes: &mut crate::port::Cells, at: i32, field: i32) -> i32 {
     return crate::port::cells_at(shapes, at + field);
 }

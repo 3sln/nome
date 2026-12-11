@@ -345,7 +345,9 @@ pub fn in_fill(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, fa
     // `in-fill-c` with no box size-contained.
     return in_fill_c(boxes, kids, facts, model, intr, &(&mut Vec::<u8>::new())[..], &mut crate::port::Cells::new(), r#box);
 }
-pub(crate) fn in_fill_row(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, r#box: i32) -> i32 {
+pub(crate) fn in_fill_pre(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // `in-fill-row`'s cases that are not the fold over the children:
+    // 1 when one of them wrote the row (D1669 split it out).
     // INLINE-SIZE CONTAINMENT (D1323, css-contain-3 3.2): a box that
     // is a query container is sized in its inline axis `as if it had
     // no content`, so its content size is nought at both ends -- which
@@ -360,7 +362,7 @@ pub(crate) fn in_fill_row(boxes: &mut crate::port::Cells, kids: &mut crate::port
             if (ut_container_type(t, rows, el) > 0) || (sk_size_contained(boxes, t, rows, r#box) > 0) {
                 if (sz_is_auto(bm_inline_of(model, r#box)) == 1) || (bm_at(model, r#box, bm_shrunk()) == 1) {
                     in_set(intr, r#box, 0, 0);
-                    return 0;
+                    return 1;
                 }
             }
         }
@@ -369,13 +371,13 @@ pub(crate) fn in_fill_row(boxes: &mut crate::port::Cells, kids: &mut crate::port
         let ratio_min: i32 = ar_intrinsic(model, r#box, in_at(intr, r#box, in_min()));
         let ratio_max: i32 = ar_intrinsic(model, r#box, in_at(intr, r#box, in_max()));
         in_set(intr, r#box, ratio_min, ratio_max);
-        return 0;
+        return 1;
     }
     if in_sums_items(boxes, model, r#box) == 1 {
         let flexmin: i32 = in_flex(boxes, kids, facts, model, intr, r#box, in_min());
         let flexmax: i32 = in_flex(boxes, kids, facts, model, intr, r#box, in_max());
         in_set(intr, r#box, flexmin, flexmax);
-        return 0;
+        return 1;
     }
     // A PICTURE WITH A PERCENTAGE `width` OR `max-width` (D1234): its
     // size cell is its natural width (D1222), which is its max-content
@@ -390,8 +392,12 @@ pub(crate) fn in_fill_row(boxes: &mut crate::port::Cells, kids: &mut crate::port
         } else {
             in_set(intr, r#box, lu_clamp(said), lu_clamp(said));
         }
-        return 0;
+        return 1;
     }
+    return 0;
+}
+pub(crate) fn in_fill_fold(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // `in-fill-row`'s fold over the children (D1669 split it out).
     let many: i32 = bx_at(boxes, r#box, bf_count());
     let mut wmin: i32 = 0;
     let mut wmax: i32 = 0;
@@ -420,6 +426,12 @@ pub(crate) fn in_fill_row(boxes: &mut crate::port::Cells, kids: &mut crate::port
     wmax = lu_max(wmax, run);
     in_set(intr, r#box, ar_intrinsic(model, r#box, wmin), ar_intrinsic(model, r#box, wmax));
     return 0;
+}
+pub(crate) fn in_fill_row(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, r#box: i32) -> i32 {
+    if in_fill_pre(boxes, kids, facts, model, intr, t, rows, r#box) == 1 {
+        return 0;
+    }
+    return in_fill_fold(boxes, kids, facts, model, intr, t, rows, r#box);
 }
 pub fn in_turn(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, parents: &mut crate::port::Cells, r#box: i32, size: i32) -> i32 {
     // D1359, css-writing-modes-4 7.3's DEPENDENCY INVERSION: an orthogonal
@@ -478,6 +490,292 @@ pub fn in_fill_changed(boxes: &mut crate::port::Cells, kids: &mut crate::port::C
     }
     in_fill_row(boxes, kids, facts, model, intr, t, rows, r#box);
     return work;
+}
+pub fn in_ft_wide() -> i32 {
+    return 64;
+}
+pub(crate) fn in_ft_neg() -> i32 {
+    return -2147483647;
+}
+pub(crate) fn in_ft_node(r: i32, i: i32) -> i32 {
+    return (r + 2) + (i * 6);
+}
+pub(crate) fn in_ft_ready(mut fc: &mut crate::port::Cells, n: i32) -> i32 {
+    if (crate::port::cells_len(fc) == 0) || (crate::port::cells_at(fc, 0) != n) {
+        crate::port::cells_drop(fc, 0);
+        crate::port::cells_push(fc, n);
+        crate::port::cells_fill(fc, n, -1);
+        crate::port::cells_fill(fc, n, -1);
+    }
+    return n;
+}
+pub(crate) fn in_ft_sum(a: i32, b: i32) -> i32 {
+    // The magnitudes' sum, held one past the limit once it passes it.
+    if a > (lu_limit() - b) {
+        return lu_limit() + 1;
+    }
+    return a + b;
+}
+pub(crate) fn in_ft_leaf(facts: &mut crate::port::Cells, model: &mut crate::port::Cells, intr: &mut crate::port::Cells, mut fc: &mut crate::port::Cells, at: i32, kid: i32) -> i32 {
+    // Child `kid`'s summary into the node at `at`: what one step of
+    // `in-fill-row`'s loop does with it.
+    if (kid < 0) || (in_counts(facts, model, kid) == 0) {
+        crate::port::cells_set(fc, at, 0);
+        crate::port::cells_set(fc, at + 1, 0);
+        crate::port::cells_set(fc, at + 2, in_ft_neg());
+        crate::port::cells_set(fc, at + 3, 0);
+        crate::port::cells_set(fc, at + 4, in_ft_neg());
+        crate::port::cells_set(fc, at + 5, 0);
+        return 0;
+    }
+    let kmin: i32 = in_at(intr, kid, in_min());
+    let kmax: i32 = in_at(intr, kid, in_max());
+    let cmin: i32 = in_outer(model, kid, kmin);
+    let c: i32 = in_outer(model, kid, kmax);
+    let clear: i32 = af_at(facts, kid, af_clear());
+    let mut mag: i32 = c;
+    if mag < 0 {
+        mag = 0 - mag;
+    }
+    crate::port::cells_set(fc, at + 4, cmin);
+    crate::port::cells_set(fc, at + 5, mag);
+    crate::port::cells_set(fc, at + 1, 0);
+    if in_is_float(facts, model, kid) == 1 {
+        if clear != 0 {
+            crate::port::cells_set(fc, at, 1);
+        } else {
+            crate::port::cells_set(fc, at, 0);
+        }
+        crate::port::cells_set(fc, at + 2, in_ft_neg());
+        crate::port::cells_set(fc, at + 3, c);
+    } else {
+        crate::port::cells_set(fc, at, 1);
+        if clear != 0 {
+            crate::port::cells_set(fc, at + 2, lu_max(0, c));
+        } else {
+            crate::port::cells_set(fc, at + 2, c);
+        }
+        crate::port::cells_set(fc, at + 3, 0);
+    }
+    return 1;
+}
+pub(crate) fn in_ft_join(mut fc: &mut crate::port::Cells, at: i32, l: i32, r: i32) -> i32 {
+    // The node at `at` from its children at `l` then `r`.
+    let lb: i32 = crate::port::cells_at(fc, l);
+    let lp: i32 = crate::port::cells_at(fc, l + 1);
+    let lx: i32 = crate::port::cells_at(fc, l + 2);
+    let ls: i32 = crate::port::cells_at(fc, l + 3);
+    let lm: i32 = crate::port::cells_at(fc, l + 4);
+    let la: i32 = crate::port::cells_at(fc, l + 5);
+    let rb: i32 = crate::port::cells_at(fc, r);
+    let rp: i32 = crate::port::cells_at(fc, r + 1);
+    let rx: i32 = crate::port::cells_at(fc, r + 2);
+    let rs: i32 = crate::port::cells_at(fc, r + 3);
+    let rm: i32 = crate::port::cells_at(fc, r + 4);
+    let ra: i32 = crate::port::cells_at(fc, r + 5);
+    crate::port::cells_set(fc, at + 4, lu_max(lm, rm));
+    crate::port::cells_set(fc, at + 5, in_ft_sum(la, ra));
+    if (lb == 0) && (rb == 0) {
+        crate::port::cells_set(fc, at, 0);
+        crate::port::cells_set(fc, at + 1, 0);
+        crate::port::cells_set(fc, at + 2, in_ft_neg());
+        crate::port::cells_set(fc, at + 3, lu_add(ls, rs));
+        return 0;
+    }
+    crate::port::cells_set(fc, at, 1);
+    if lb == 0 {
+        crate::port::cells_set(fc, at + 1, lu_add(ls, rp));
+        crate::port::cells_set(fc, at + 2, rx);
+        crate::port::cells_set(fc, at + 3, rs);
+        return 0;
+    }
+    if rb == 0 {
+        crate::port::cells_set(fc, at + 1, lp);
+        crate::port::cells_set(fc, at + 2, lx);
+        crate::port::cells_set(fc, at + 3, lu_add(ls, rs));
+        return 0;
+    }
+    crate::port::cells_set(fc, at + 1, lp);
+    crate::port::cells_set(fc, at + 2, lu_max(lx, lu_max(lu_add(ls, rp), rx)));
+    crate::port::cells_set(fc, at + 3, rs);
+    return 0;
+}
+pub(crate) fn in_ft_build(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, intr: &mut crate::port::Cells, parents: &mut crate::port::Cells, mut fc: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // Box `box`'s tree from every child as it is now, or -2 where a
+    // child is listed under another parent too.
+    let n: i32 = crate::port::cells_at(fc, 0);
+    let many: i32 = bx_at(boxes, r#box, bf_count());
+    let mut size: i32 = 1;
+    let mut c: i32 = 0;
+    let r: i32 = crate::port::cells_len(fc);
+    while c < many {
+        let kid: i32 = bx_kid(boxes, kids, r#box, c);
+        if (kid < 0) || (kid >= n) {
+            return -2;
+        }
+        if (kid >= crate::port::cells_len(parents)) || (crate::port::cells_at(parents, kid) != r#box) {
+            return -2;
+        }
+        c += 1;
+    }
+    while size < many {
+        size *= 2;
+    }
+    crate::port::cells_push(fc, many);
+    crate::port::cells_push(fc, size);
+    crate::port::cells_fill(fc, (size * 2) * 6, 0);
+    c = 0;
+    while c < size {
+        let at: i32 = in_ft_node(r, size + c);
+        if c < many {
+            let kid2: i32 = bx_kid(boxes, kids, r#box, c);
+            crate::port::cells_set(fc, (1 + n) + kid2, c);
+            in_ft_leaf(facts, model, intr, fc, at, kid2);
+        } else {
+            in_ft_leaf(facts, model, intr, fc, at, -1);
+        }
+        c += 1;
+    }
+    let mut i: i32 = size - 1;
+    while i >= 1 {
+        in_ft_join(fc, in_ft_node(r, i), in_ft_node(r, i * 2), in_ft_node(r, (i * 2) + 1));
+        i -= 1;
+    }
+    return r;
+}
+pub(crate) fn in_ft_put(facts: &mut crate::port::Cells, model: &mut crate::port::Cells, intr: &mut crate::port::Cells, mut fc: &mut crate::port::Cells, r: i32, c: i32, kid: i32) -> i32 {
+    // Leaf `c` from child `kid` again, and the nodes above it.
+    let size: i32 = crate::port::cells_at(fc, r + 1);
+    let mut i: i32 = size + c;
+    in_ft_leaf(facts, model, intr, fc, in_ft_node(r, i), kid);
+    i = i / 2;
+    while i >= 1 {
+        in_ft_join(fc, in_ft_node(r, i), in_ft_node(r, i * 2), in_ft_node(r, (i * 2) + 1));
+        i = i / 2;
+    }
+    return 0;
+}
+pub(crate) fn in_ft_row(model: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, fc: &mut crate::port::Cells, r: i32, r#box: i32) -> i32 {
+    // The box's row from its tree's root, or 0 (nothing written) where
+    // the sums may have saturated.
+    let at: i32 = in_ft_node(r, 1);
+    if crate::port::cells_at(fc, at + 5) > lu_limit() {
+        return 0;
+    }
+    let wmin: i32 = lu_max(0, crate::port::cells_at(fc, at + 4));
+    let mut wmax: i32 = lu_max(0, crate::port::cells_at(fc, at + 3));
+    if crate::port::cells_at(fc, at) == 1 {
+        wmax = lu_max(wmax, lu_max(crate::port::cells_at(fc, at + 1), crate::port::cells_at(fc, at + 2)));
+    }
+    in_set(intr, r#box, ar_intrinsic(model, r#box, wmin), ar_intrinsic(model, r#box, wmax));
+    return 1;
+}
+pub fn in_fill_changed_x(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, dirty: &mut crate::port::Cells, dlist: &mut crate::port::Cells, parents: &mut crate::port::Cells, mut fc: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // `in-fill-changed`, a box of `in-ft-wide` children or more folded
+    // through its tree: only its changed children (`dlist`, the boxes
+    // `in-replace-changed-x` marked) visited and put in. The rows it
+    // writes are `in-fill-changed`'s.
+    if crate::port::cells_at(dirty, r#box) == 0 {
+        return 0;
+    }
+    in_ft_ready(fc, bx_count(boxes));
+    let n: i32 = bx_at(boxes, r#box, bf_count());
+    let head: i32 = crate::port::cells_at(fc, 1 + r#box);
+    let mut work: i32 = 1;
+    if head >= 0 {
+        let mut d: i32 = 0;
+        let mut ok: i32 = 1;
+        // Every changed child must sit where its leaf says.
+        while d < crate::port::cells_len(dlist) {
+            let db: i32 = crate::port::cells_at(dlist, d);
+            if (db < crate::port::cells_len(parents)) && (crate::port::cells_at(parents, db) == r#box) {
+                let c: i32 = crate::port::cells_at(fc, (1 + crate::port::cells_at(fc, 0)) + db);
+                if (c < 0) || (c >= n) {
+                    ok = 0;
+                } else if bx_kid(boxes, kids, r#box, c) != db {
+                    ok = 0;
+                }
+            }
+            d += 1;
+        }
+        if ok == 1 {
+            d = 0;
+            while d < crate::port::cells_len(dlist) {
+                let db2: i32 = crate::port::cells_at(dlist, d);
+                if (db2 < crate::port::cells_len(parents)) && (crate::port::cells_at(parents, db2) == r#box) {
+                    work += in_fill_changed_x(boxes, kids, facts, model, intr, t, rows, dirty, dlist, parents, fc, db2);
+                }
+                d += 1;
+            }
+            if in_fill_pre(boxes, kids, facts, model, intr, t, rows, r#box) == 1 {
+                crate::port::cells_set(fc, 1 + r#box, -2);
+                return work;
+            }
+            d = 0;
+            while d < crate::port::cells_len(dlist) {
+                let db3: i32 = crate::port::cells_at(dlist, d);
+                if (db3 < crate::port::cells_len(parents)) && (crate::port::cells_at(parents, db3) == r#box) {
+                    let leaf: i32 = crate::port::cells_at(fc, (1 + crate::port::cells_at(fc, 0)) + db3);
+                    in_ft_put(facts, model, intr, fc, head, leaf, db3);
+                }
+                d += 1;
+            }
+            if in_ft_row(model, intr, fc, head, r#box) == 0 {
+                in_fill_fold(boxes, kids, facts, model, intr, t, rows, r#box);
+            }
+            return work;
+        }
+        crate::port::cells_set(fc, 1 + r#box, -2);
+    }
+    let mut k: i32 = 0;
+    while k < n {
+        let kid: i32 = bx_kid(boxes, kids, r#box, k);
+        if kid >= 0 {
+            work += in_fill_changed_x(boxes, kids, facts, model, intr, t, rows, dirty, dlist, parents, fc, kid);
+        }
+        k += 1;
+    }
+    if in_fill_pre(boxes, kids, facts, model, intr, t, rows, r#box) == 1 {
+        if n >= in_ft_wide() {
+            crate::port::cells_set(fc, 1 + r#box, -2);
+        }
+        return work;
+    }
+    in_fill_fold(boxes, kids, facts, model, intr, t, rows, r#box);
+    if (n >= in_ft_wide()) && (crate::port::cells_at(fc, 1 + r#box) == -1) {
+        let built: i32 = in_ft_build(boxes, kids, facts, model, intr, parents, fc, r#box);
+        crate::port::cells_set(fc, 1 + r#box, built);
+    }
+    return work;
+}
+pub fn in_replace_changed_x(parents: &mut crate::port::Cells, raw: &mut crate::port::Cells, changes: &mut crate::port::Cells, mut folded: &mut crate::port::Cells, mut dirty: &mut crate::port::Cells, mut dlist: &mut crate::port::Cells) -> i32 {
+    // `in-replace-changed`, and the boxes it marks into `dlist`; the
+    // marks of the last call cleared through the last list, not the
+    // whole arena (D1669).
+    if (crate::port::cells_len(dirty) == crate::port::cells_len(parents)) && (crate::port::cells_len(dlist) > 0) {
+        let mut j: i32 = 0;
+        while j < crate::port::cells_len(dlist) {
+            crate::port::cells_set(dirty, crate::port::cells_at(dlist, j), 0);
+            j += 1;
+        }
+    } else {
+        crate::port::cells_drop(dirty, 0);
+        crate::port::cells_fill(dirty, crate::port::cells_len(parents), 0);
+    }
+    crate::port::cells_drop(dlist, 0);
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(changes) {
+        let b: i32 = crate::port::cells_at(changes, i);
+        let mut p: i32 = b;
+        while (p >= 0) && (crate::port::cells_at(dirty, p) == 0) {
+            in_set(folded, p, in_at(raw, p, in_min()), in_at(raw, p, in_max()));
+            crate::port::cells_set(dirty, p, 1);
+            crate::port::cells_push(dlist, p);
+            p = crate::port::cells_at(parents, p);
+        }
+        i += 1;
+    }
+    return crate::port::cells_len(dlist);
 }
 pub fn in_replace_changed(parents: &mut crate::port::Cells, raw: &mut crate::port::Cells, changes: &mut crate::port::Cells, mut folded: &mut crate::port::Cells, mut dirty: &mut crate::port::Cells) -> i32 {
     crate::port::cells_drop(dirty, 0);

@@ -76,7 +76,7 @@
             [nome.port :refer [cells-len cells-at cells-push cells-drop cells-fill
                                cells-set]]
             [nome.lu :refer [lu-add lu-clamp lu-limit lu-max lu-min]]
-            [nome.boxtree :refer [bx-at bx-kid bf-count]]
+            [nome.boxtree :refer [bx-at bx-kid bf-count bx-count]]
             [nome.adjoin :refer [af-at af-flow af-clear af-push]]
             [nome.blocklayout :refer [bm-at bm-inline-of bm-shrunk bm-push bm-float bm-ortho-mode
                                       bm-compressible
@@ -438,8 +438,10 @@
   (return (in-fill-c boxes kids facts model intr (bytes-blob (new-bytes))
                     (new-cells) box)))
 
-(defn ^I32 in-fill-row [^Cells boxes ^Cells kids ^Cells facts ^Cells model
-                            ^:mut ^Cells intr ^Blob t ^Cells rows ^I32 box]
+(defn ^I32 in-fill-pre [^Cells boxes ^Cells kids ^Cells facts ^Cells model
+                        ^:mut ^Cells intr ^Blob t ^Cells rows ^I32 box]
+  (comment "`in-fill-row`'s cases that are not the fold over the children:")
+  (comment "1 when one of them wrote the row (D1669 split it out).")
   (comment "INLINE-SIZE CONTAINMENT (D1323, css-contain-3 3.2): a box that")
   (comment "is a query container is sized in its inline axis `as if it had")
   (comment "no content`, so its content size is nought at both ends -- which")
@@ -456,14 +458,14 @@
           (if (or (== (sz-is-auto (bm-inline-of model box)) 1)
                   (== (bm-at model box (bm-shrunk)) 1))
             (do (in-set intr box 0 0)
-                (return 0)))))))
+                (return 1)))))))
   (if (== (pa-context boxes kids facts box) 1)
     (let [^I32 ratio-min (ar-intrinsic model box (in-at intr box (in-min)))
           ^I32 ratio-max (ar-intrinsic model box (in-at intr box (in-max)))]
-      (in-set intr box ratio-min ratio-max) (return 0)))
+      (in-set intr box ratio-min ratio-max) (return 1)))
   (if (== (in-sums-items boxes model box) 1)
     (let [^I32 flexmin (in-flex boxes kids facts model intr box (in-min)) ^I32 flexmax (in-flex boxes kids facts model intr box (in-max))]
-      (in-set intr box flexmin flexmax) (return 0)))
+      (in-set intr box flexmin flexmax) (return 1)))
   (comment "A PICTURE WITH A PERCENTAGE `width` OR `max-width` (D1234): its")
   (comment "size cell is its natural width (D1222), which is its max-content")
   (comment "contribution, but css-sizing-3 5.2.1c resolves the cyclic")
@@ -475,7 +477,12 @@
       (do (if (== (bm-compressible model box) 1)
             (in-set intr box 0 (lu-clamp said))
             (in-set intr box (lu-clamp said) (lu-clamp said)))
-          (return 0))))
+          (return 1))))
+  (return 0))
+
+(defn ^I32 in-fill-fold [^Cells boxes ^Cells kids ^Cells facts ^Cells model
+                         ^:mut ^Cells intr ^Blob t ^Cells rows ^I32 box]
+  (comment "`in-fill-row`'s fold over the children (D1669 split it out).")
   ;; `many` and `c` rather than `n` and `k`: kin's `let` does not open a block,
   ;; so C# and Java refuse a second local with a name a sibling scope already
   ;; used (CS0128) -- and the walk above this one has both.
@@ -507,6 +514,11 @@
     (set wmax (lu-max wmax run))
     (in-set intr box (ar-intrinsic model box wmin) (ar-intrinsic model box wmax)))
   (return 0))
+
+(defn ^I32 in-fill-row [^Cells boxes ^Cells kids ^Cells facts ^Cells model
+                            ^:mut ^Cells intr ^Blob t ^Cells rows ^I32 box]
+  (if (== (in-fill-pre boxes kids facts model intr t rows box) 1) (return 0))
+  (return (in-fill-fold boxes kids facts model intr t rows box)))
 
 (defn ^:pub ^I32 in-turn [^Cells boxes ^Cells kids ^Cells facts ^Cells model
                           ^:mut ^Cells intr ^Blob t ^Cells rows ^Cells parents
@@ -561,6 +573,237 @@
         (set k (+ k 1))))
     (in-fill-row boxes kids facts model intr t rows box)
     (return work)))
+
+;; D1669 (B21 ST35): A WIDE BOX FOLDED BY ITS CHANGED CHILDREN. A page-local
+;; refit folds the intrinsic sizes again up every changed paragraph's chain
+;; (`in-fill-changed`), and the chain's top is the body: every child read for
+;; every refit, so a document of 4,000 floats beside 4,000 paragraphs read
+;; 8,000 children a refit. `in-fill-row`'s fold over the children is two
+;; folds -- min the largest counted child's outer min; max the largest of a
+;; run of floats summed and an in-flow child, a `clear` closing the run -- and
+;; both are associative once written as what a run of children does to the
+;; state (wmax, run): a run with no break adds its floats' sum S to `run`; a
+;; run with one maps (w, r) to (max(w, r + P, B), S) -- P what its floats add
+;; before the first break, B the largest it reaches after, S its run at the
+;; end. So a box of 64 or more children keeps a tree of those summaries, a
+;; leaf a child, and a refit puts in the leaves of its changed children and
+;; reads the root: max(0, S) or max(0, P, B, S), and max(0, M) for min.
+;; EXACT where the sums are: `lu-add` saturates, so the tree answers only
+;; while the children's contributions sum, in magnitude, to the limit or
+;; less (the root's A); past it the box is folded child by child as before.
+;; The children not changed are not read again: their rows are what the last
+;; fold read (only this pass writes `intr` here) and their margins, edges and
+;; flow are the cascade's, which layout does not write. `pj-page-local` checks
+;; the tree against the whole fold under the BG oracle (`rn-bg-oracle`).
+;;
+;; THE CACHE, `fc`: the box count n, then n heads (-1 none yet, -2 not kept:
+;; few children, a case `in-fill-pre` answers, or a child listed elsewhere
+;; too), n leaf numbers (a child's place among its parent's), then each kept
+;; box's tree: its child count, the leaf count (a power of two), and 2 x that
+;; many nodes of six cells (broken, P, B, S, M, A), the root node 1.
+
+(defn ^:pub ^I32 in-ft-wide [] (return 64))
+(defn ^I32 in-ft-neg [] (return -2147483647))
+(defn ^I32 in-ft-node [^I32 r ^I32 i] (return (+ (+ r 2) (* i 6))))
+
+(defn ^I32 in-ft-ready [^:mut ^Cells fc ^I32 n]
+  (if (or (== (cells-len fc) 0) (!= (cells-at fc 0) n))
+    (do (cells-drop fc 0)
+        (cells-push fc n)
+        (cells-fill fc n -1)
+        (cells-fill fc n -1)))
+  (return n))
+
+(defn ^I32 in-ft-sum [^I32 a ^I32 b]
+  (comment "The magnitudes' sum, held one past the limit once it passes it.")
+  (if (> a (- (lu-limit) b)) (return (+ (lu-limit) 1)))
+  (return (+ a b)))
+
+(defn ^I32 in-ft-leaf [^Cells facts ^Cells model ^Cells intr ^:mut ^Cells fc ^I32 at ^I32 kid]
+  (comment "Child `kid`'s summary into the node at `at`: what one step of")
+  (comment "`in-fill-row`'s loop does with it.")
+  (if (or (< kid 0) (== (in-counts facts model kid) 0))
+    (do (cells-set fc at 0) (cells-set fc (+ at 1) 0) (cells-set fc (+ at 2) (in-ft-neg))
+        (cells-set fc (+ at 3) 0) (cells-set fc (+ at 4) (in-ft-neg)) (cells-set fc (+ at 5) 0)
+        (return 0)))
+  (let [^I32 kmin (in-at intr kid (in-min))
+        ^I32 kmax (in-at intr kid (in-max))
+        ^I32 cmin (in-outer model kid kmin)
+        ^I32 c (in-outer model kid kmax)
+        ^I32 clear (af-at facts kid (af-clear))
+        ^:mut ^I32 mag c]
+    (if (< mag 0) (set mag (- 0 mag)))
+    (cells-set fc (+ at 4) cmin)
+    (cells-set fc (+ at 5) mag)
+    (cells-set fc (+ at 1) 0)
+    (if (== (in-is-float facts model kid) 1)
+      (do (if (!= clear 0) (cells-set fc at 1) (cells-set fc at 0))
+          (cells-set fc (+ at 2) (in-ft-neg))
+          (cells-set fc (+ at 3) c))
+      (do (cells-set fc at 1)
+          (if (!= clear 0)
+            (cells-set fc (+ at 2) (lu-max 0 c))
+            (cells-set fc (+ at 2) c))
+          (cells-set fc (+ at 3) 0))))
+  (return 1))
+
+(defn ^I32 in-ft-join [^:mut ^Cells fc ^I32 at ^I32 l ^I32 r]
+  (comment "The node at `at` from its children at `l` then `r`.")
+  (let [^I32 lb (cells-at fc l) ^I32 lp (cells-at fc (+ l 1)) ^I32 lx (cells-at fc (+ l 2))
+        ^I32 ls (cells-at fc (+ l 3)) ^I32 lm (cells-at fc (+ l 4)) ^I32 la (cells-at fc (+ l 5))
+        ^I32 rb (cells-at fc r) ^I32 rp (cells-at fc (+ r 1)) ^I32 rx (cells-at fc (+ r 2))
+        ^I32 rs (cells-at fc (+ r 3)) ^I32 rm (cells-at fc (+ r 4)) ^I32 ra (cells-at fc (+ r 5))]
+    (cells-set fc (+ at 4) (lu-max lm rm))
+    (cells-set fc (+ at 5) (in-ft-sum la ra))
+    (if (and (== lb 0) (== rb 0))
+      (do (cells-set fc at 0) (cells-set fc (+ at 1) 0) (cells-set fc (+ at 2) (in-ft-neg))
+          (cells-set fc (+ at 3) (lu-add ls rs))
+          (return 0)))
+    (cells-set fc at 1)
+    (if (== lb 0)
+      (do (cells-set fc (+ at 1) (lu-add ls rp)) (cells-set fc (+ at 2) rx) (cells-set fc (+ at 3) rs)
+          (return 0)))
+    (if (== rb 0)
+      (do (cells-set fc (+ at 1) lp) (cells-set fc (+ at 2) lx) (cells-set fc (+ at 3) (lu-add ls rs))
+          (return 0)))
+    (cells-set fc (+ at 1) lp)
+    (cells-set fc (+ at 2) (lu-max lx (lu-max (lu-add ls rp) rx)))
+    (cells-set fc (+ at 3) rs))
+  (return 0))
+
+(defn ^I32 in-ft-build [^Cells boxes ^Cells kids ^Cells facts ^Cells model ^Cells intr
+                        ^Cells parents ^:mut ^Cells fc ^I32 box]
+  (comment "Box `box`'s tree from every child as it is now, or -2 where a")
+  (comment "child is listed under another parent too.")
+  (let [^I32 n (cells-at fc 0) ^I32 many (bx-at boxes box (bf-count)) ^:mut ^I32 size 1
+        ^:mut ^I32 c 0 ^I32 r (cells-len fc)]
+    (while (< c many)
+      (let [^I32 kid (bx-kid boxes kids box c)]
+        (if (or (< kid 0) (>= kid n)) (return -2))
+        (if (or (>= kid (cells-len parents)) (!= (cells-at parents kid) box)) (return -2))
+        (set c (+ c 1))))
+    (while (< size many) (set size (* size 2)))
+    (cells-push fc many)
+    (cells-push fc size)
+    (cells-fill fc (* (* size 2) 6) 0)
+    (set c 0)
+    (while (< c size)
+      (let [^I32 at (in-ft-node r (+ size c))]
+        (if (< c many)
+          (let [^I32 kid2 (bx-kid boxes kids box c)]
+            (cells-set fc (+ (+ 1 n) kid2) c)
+            (in-ft-leaf facts model intr fc at kid2))
+          (in-ft-leaf facts model intr fc at -1))
+        (set c (+ c 1))))
+    (let [^:mut ^I32 i (- size 1)]
+      (while (>= i 1)
+        (do (in-ft-join fc (in-ft-node r i) (in-ft-node r (* i 2)) (in-ft-node r (+ (* i 2) 1)))
+            (set i (- i 1)))))
+    (return r)))
+
+(defn ^I32 in-ft-put [^Cells facts ^Cells model ^Cells intr ^:mut ^Cells fc ^I32 r ^I32 c ^I32 kid]
+  (comment "Leaf `c` from child `kid` again, and the nodes above it.")
+  (let [^I32 size (cells-at fc (+ r 1)) ^:mut ^I32 i (+ size c)]
+    (in-ft-leaf facts model intr fc (in-ft-node r i) kid)
+    (set i (quot i 2))
+    (while (>= i 1)
+      (do (in-ft-join fc (in-ft-node r i) (in-ft-node r (* i 2)) (in-ft-node r (+ (* i 2) 1)))
+          (set i (quot i 2)))))
+  (return 0))
+
+(defn ^I32 in-ft-row [^Cells model ^:mut ^Cells intr ^Cells fc ^I32 r ^I32 box]
+  (comment "The box's row from its tree's root, or 0 (nothing written) where")
+  (comment "the sums may have saturated.")
+  (let [^I32 at (in-ft-node r 1)]
+    (if (> (cells-at fc (+ at 5)) (lu-limit)) (return 0))
+    (let [^I32 wmin (lu-max 0 (cells-at fc (+ at 4)))
+          ^:mut ^I32 wmax (lu-max 0 (cells-at fc (+ at 3)))]
+      (if (== (cells-at fc at) 1)
+        (set wmax (lu-max wmax (lu-max (cells-at fc (+ at 1)) (cells-at fc (+ at 2))))))
+      (in-set intr box (ar-intrinsic model box wmin) (ar-intrinsic model box wmax))))
+  (return 1))
+
+(defn ^:pub ^I32 in-fill-changed-x [^Cells boxes ^Cells kids ^Cells facts ^Cells model
+                                    ^:mut ^Cells intr ^Blob t ^Cells rows ^Cells dirty
+                                    ^Cells dlist ^Cells parents ^:mut ^Cells fc ^I32 box]
+  (comment "`in-fill-changed`, a box of `in-ft-wide` children or more folded")
+  (comment "through its tree: only its changed children (`dlist`, the boxes")
+  (comment "`in-replace-changed-x` marked) visited and put in. The rows it")
+  (comment "writes are `in-fill-changed`'s.")
+  (if (== (cells-at dirty box) 0) (return 0))
+  (in-ft-ready fc (bx-count boxes))
+  (let [^I32 n (bx-at boxes box (bf-count)) ^I32 head (cells-at fc (+ 1 box))
+        ^:mut ^I32 work 1]
+    (if (>= head 0)
+      (let [^:mut ^I32 d 0 ^:mut ^I32 ok 1]
+        (comment "Every changed child must sit where its leaf says.")
+        (while (< d (cells-len dlist))
+          (let [^I32 db (cells-at dlist d)]
+            (if (and (< db (cells-len parents)) (== (cells-at parents db) box))
+              (let [^I32 c (cells-at fc (+ (+ 1 (cells-at fc 0)) db))]
+                (if (or (< c 0) (>= c n)) (set ok 0)
+                  (if (!= (bx-kid boxes kids box c) db) (set ok 0)))))
+            (set d (+ d 1))))
+        (if (== ok 1)
+          (do (set d 0)
+              (while (< d (cells-len dlist))
+                (let [^I32 db2 (cells-at dlist d)]
+                  (if (and (< db2 (cells-len parents)) (== (cells-at parents db2) box))
+                    (set work (+ work (in-fill-changed-x boxes kids facts model intr t rows dirty
+                                                         dlist parents fc db2))))
+                  (set d (+ d 1))))
+              (if (== (in-fill-pre boxes kids facts model intr t rows box) 1)
+                (do (cells-set fc (+ 1 box) -2) (return work)))
+              (set d 0)
+              (while (< d (cells-len dlist))
+                (let [^I32 db3 (cells-at dlist d)]
+                  (if (and (< db3 (cells-len parents)) (== (cells-at parents db3) box))
+                    (let [^I32 leaf (cells-at fc (+ (+ 1 (cells-at fc 0)) db3))]
+                      (in-ft-put facts model intr fc head leaf db3)))
+                  (set d (+ d 1))))
+              (if (== (in-ft-row model intr fc head box) 0)
+                (in-fill-fold boxes kids facts model intr t rows box))
+              (return work)))
+        (cells-set fc (+ 1 box) -2)))
+    (let [^:mut ^I32 k 0]
+      (while (< k n)
+        (let [^I32 kid (bx-kid boxes kids box k)]
+          (if (>= kid 0)
+            (set work (+ work (in-fill-changed-x boxes kids facts model intr t rows dirty
+                                                 dlist parents fc kid))))
+          (set k (+ k 1)))))
+    (if (== (in-fill-pre boxes kids facts model intr t rows box) 1)
+      (do (if (>= n (in-ft-wide)) (cells-set fc (+ 1 box) -2))
+          (return work)))
+    (in-fill-fold boxes kids facts model intr t rows box)
+    (if (and (>= n (in-ft-wide)) (== (cells-at fc (+ 1 box)) -1))
+      (let [^I32 built (in-ft-build boxes kids facts model intr parents fc box)]
+        (cells-set fc (+ 1 box) built)))
+    (return work)))
+
+(defn ^:pub ^I32 in-replace-changed-x [^Cells parents ^Cells raw ^Cells changes
+                                       ^:mut ^Cells folded ^:mut ^Cells dirty ^:mut ^Cells dlist]
+  (comment "`in-replace-changed`, and the boxes it marks into `dlist`; the")
+  (comment "marks of the last call cleared through the last list, not the")
+  (comment "whole arena (D1669).")
+  (if (and (== (cells-len dirty) (cells-len parents)) (> (cells-len dlist) 0))
+    (let [^:mut ^I32 j 0]
+      (while (< j (cells-len dlist))
+        (do (cells-set dirty (cells-at dlist j) 0)
+            (set j (+ j 1)))))
+    (do (cells-drop dirty 0)
+        (cells-fill dirty (cells-len parents) 0)))
+  (cells-drop dlist 0)
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len changes))
+      (let [^I32 b (cells-at changes i) ^:mut ^I32 p b]
+        (while (and (>= p 0) (== (cells-at dirty p) 0))
+          (do (in-set folded p (in-at raw p (in-min)) (in-at raw p (in-max)))
+              (cells-set dirty p 1)
+              (cells-push dlist p)
+              (set p (cells-at parents p))))
+        (set i (+ i 1)))))
+  (return (cells-len dlist)))
 
 (defn ^:pub ^I32 in-replace-changed [^Cells parents ^Cells raw ^Cells changes
                                       ^:mut ^Cells folded ^:mut ^Cells dirty]

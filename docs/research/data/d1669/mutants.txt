@@ -1,0 +1,9 @@
+M1 owner chain skips the first placement: emit 0 unit-go rc 1 RED ['  FAIL go', '    --- FAIL: TestTheOwnerChainIsTheScan (0.00s)', '    FAIL', '    FAIL\tnome/pagelocaltest\t1.515s']
+M2 an appended table leaves its old rows live: emit 0 unit-go rc 1 RED ['  FAIL go', '    --- FAIL: TestAnAppendedTableIsTheTablePutIn (0.00s)', '    FAIL', '    FAIL\tnome/pagelocaltest\t1.057s']
+M3 the strips key compares only its first 14 cells: emit 0 unit-go rc 0 SURVIVED []
+M4 the kept fold drops a run carried into a break: emit 0 unit-go rc 1 RED ['  FAIL go', '    --- FAIL: TestTheKeptFoldIsTheWholeFold (0.00s)', '    FAIL', '    FAIL\tnome/intrinsictest\t1.409s']
+M5 the shape index answers the next box: emit 0 unit-go rc 1 RED ['  FAIL go', '    --- FAIL: TestTheShapeRecordIndexAnswersTheScan (0.00s)', '    FAIL', '    FAIL\tnome/pagelocaltest\t0.908s']
+M6 closing drops the last box: emit 0 unit-go rc 1 RED ['  FAIL go', '    --- FAIL: TestAnAppendedTableIsTheTablePutIn (0.00s)', '    FAIL', '    FAIL\tnome/pagelocaltest\t1.155s']
+restored
+M3 the strips key compares only its first 14 cells: emit 0 unit-go rc 1 RED ['  FAIL go', '    --- FAIL: TestAKeptShapeCacheAnswersAsAFreshOne (0.00s)', '    FAIL', '    FAIL\tnome/roundtest\t1.260s']
+restored

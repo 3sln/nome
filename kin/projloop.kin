@@ -65,7 +65,7 @@
             [nome.layoutbreak :refer [lb-fill lb-blank-blocks lb-page-floats lb-caption-pages lb-float-offset]]
             [nome.flowpage :refer [fg-declared fg-init fg-breaks fg-first fg-cache fg-root-geo fg-metrics fg-bands fg-windows fg-raw fg-raw-packed fg-raw-dense fg-inset-flow fg-insets
                                    fg-groups-init fg-nth-name fg-vgeo fg-past-frames fg-item-flags]]
-            [nome.intrinsic :refer [in-fill-c in-fill-changed in-replace-changed]]
+            [nome.intrinsic :refer [in-fill-c in-fill-changed in-replace-changed in-fill-changed-x in-replace-changed-x]]
             [nome.footflow :refer [fl-init fl-widths fl-body-mask fl-run]]
             [nome.footarea :refer [fa-style fa-tape]]
             [nome.footpara :refer [fp-tapes]]
@@ -78,7 +78,7 @@
             [nome.limits :refer [lk-rounds]]
             [nome.settle :refer [se-running se-settled se-cycling se-push
                                  se-status se-rounds se-winner se-holds se-cycle-length]]
-            [nome.round :refer [rd-block-flow-chain rd-bands-merge rd-bix-parents rd-para-bands-of rd-place-page-in rd-is-float rd-pages-open rd-pages-step rd-pages-close rd-page-mark rd-page-unwind rd-pst-log rd-bands-stride rd-wants-side rd-ortho-widths rd-ortho-turn rd-stretch-pcts rd-stretch-tables rd-stretch-atomic rd-stretch-written rd-unwritten-hide rd-unwritten-show rd-abs-widths rd-printed-break rd-printed-frags-reusing
+            [nome.round :refer [rd-block-flow-chain rd-bands-merge rd-bix-parents rd-para-bands-of rd-para-bands-of-x rd-para-bands-x rd-place-page-in rd-is-float rd-pages-open rd-pages-step rd-pages-close rd-page-mark rd-page-unwind rd-pst-log rd-bands-stride rd-wants-side rd-ortho-widths rd-ortho-turn rd-stretch-pcts rd-stretch-tables rd-stretch-atomic rd-stretch-written rd-unwritten-hide rd-unwritten-show rd-abs-widths rd-printed-break rd-printed-frags-reusing
                                 rd-segment-plan rd-token-pages rd-placements rd-placements-in rd-line-windows
                                 rd-para-bands rd-bands-begin rd-bands-step
                                 rd-bands-same rd-push-band-digests
@@ -959,10 +959,110 @@
   (cells-append hrows rows 0 (cells-len rows))
   (return (quot (cells-len hent) 3)))
 
-(defn ^:pub ^I32 pj-page-cands [^Cells list ^Cells pbands ^Cells tbands
+;; D1669 (B21 ST35): A TABLE PUT IN BY APPENDING. The band table (and the
+;; pins table) is document-wide and in paragraph order, so putting a page's
+;; paragraphs in moved every row after the first of them, once a refit: pages
+;; x rows, at memmove speed (`pj-bands-replace`, D1665's in-place write only
+;; where every count held), and the pins went in one paragraph at a time
+;; (`pj-bands-put`, the whole table each). Inside the page loop every reader
+;; of the two tables reads a box's rows through the index `tp-band-index-sorted`
+;; makes (`ix` two cells a box, first entry in `list` and count; `list` row
+;; numbers): the text pass through `bix`/`blist` since D1665, `pj-page-cands`
+;; through `pj-xt-rows`. So a box put in has its new rows appended at the
+;; table's end and its index pointed at them, its old rows marked no one's
+;; (paragraph -1, which `tc-band-index` and `rd-para-flts` skip); and when the
+;; loop ends `pj-xt-close` writes the table back in paragraph order, each box's
+;; live rows in their order -- the table `pj-bands-replace` and `pj-bands-put`
+;; leave, since a box's rows were one run and every put replaced the run
+;; whole. A table not in paragraph order going in, or a put whose rows are not
+;; all its box's, takes the old path (closed first).
+
+(defn ^:pub ^I32 pj-xt-rows [^Cells table ^Cells ix ^Cells list ^I32 box ^:mut ^Cells out]
+  (comment "Box `box`'s rows of an appended table, in order, into `out`.")
+  (cells-drop out 0)
+  (if (or (< box 0) (>= (+ (* box 2) 1) (cells-len ix))) (return 0))
+  (let [^I32 w (rd-bands-stride) ^I32 lo (cells-at ix (* box 2))
+        ^I32 cnt (cells-at ix (+ (* box 2) 1)) ^:mut ^I32 k 0]
+    (while (< k cnt)
+      (do (cells-append out table (* (cells-at list (+ lo k)) w) w)
+          (set k (+ k 1)))))
+  (return (cells-len out)))
+
+(defn ^:pub ^I32 pj-xt-ok [^Cells rows ^I32 from ^I32 cnt ^I32 box ^I32 n]
+  (comment "1 when `cnt` cells of `rows` from `from` are whole rows that all")
+  (comment "name `box`, a box of the index's 0..n-1.")
+  (let [^I32 w (rd-bands-stride) ^:mut ^I32 r 0]
+    (if (or (< box 0) (>= box n)) (return 0))
+    (if (!= (rem cnt w) 0) (return 0))
+    (while (< r cnt)
+      (do (if (!= (cells-at rows (+ from r)) box) (return 0))
+          (set r (+ r w))))
+    (return 1)))
+
+(defn ^:pub ^I32 pj-xt-put [^:mut ^Cells table ^:mut ^Cells ix ^:mut ^Cells list ^I32 box
+                            ^Cells rows ^I32 from ^I32 cnt]
+  (comment "Box `box`'s rows of an appended table replaced by `cnt` cells of")
+  (comment "`rows` from `from` (`pj-xt-ok`): the old ones marked no one's, the")
+  (comment "new ones appended and indexed. Answers the box's row count.")
+  (let [^I32 w (rd-bands-stride) ^I32 lo (cells-at ix (* box 2))
+        ^I32 old (cells-at ix (+ (* box 2) 1)) ^I32 nr (quot (cells-len table) w)
+        ^I32 at (cells-len list) ^I32 many (quot cnt w) ^:mut ^I32 k 0]
+    (while (< k old)
+      (do (cells-set table (* (cells-at list (+ lo k)) w) -1)
+          (set k (+ k 1))))
+    (cells-append table rows from cnt)
+    (set k 0)
+    (while (< k many)
+      (do (cells-push list (+ nr k))
+          (set k (+ k 1))))
+    (cells-set ix (* box 2) at)
+    (cells-set ix (+ (* box 2) 1) many)
+    (return many)))
+
+(defn ^:pub ^I32 pj-xt-close [^:mut ^Cells table ^Cells ix ^Cells list ^I32 n]
+  (comment "An appended table written back in paragraph order: each box's")
+  (comment "rows, ascending by box, in their order. Answers the row count.")
+  (let [^Cells out (new-cells) ^I32 w (rd-bands-stride) ^:mut ^I32 b 0]
+    (while (< b n)
+      (let [^I32 lo (cells-at ix (* b 2)) ^I32 cnt (cells-at ix (+ (* b 2) 1)) ^:mut ^I32 k 0]
+        (while (< k cnt)
+          (do (cells-append out table (* (cells-at list (+ lo k)) w) w)
+              (set k (+ k 1))))
+        (set b (+ b 1))))
+    (cells-drop table 0)
+    (cells-append table out 0 (cells-len out))
+    (return (quot (cells-len out) w))))
+
+(defn ^:pub ^I32 pj-xt-put-nb [^:mut ^Cells tbands ^Cells nb ^:mut ^Cells rowsof ^I32 n
+                               ^:mut ^Cells ix ^:mut ^Cells list]
+  (comment "`pj-bands-replace` on an appended table: each entry of `nb`")
+  (comment "(box, count, rows) put in, in order, so a box's last entry wins.")
+  (comment "Nought, and nothing written, when an entry's rows are not all its")
+  (comment "box's: the caller closes the table and takes the old path.")
+  (let [^:mut ^I32 at 0]
+    (while (< at (cells-len nb))
+      (do (if (== (pj-xt-ok nb (+ at 2) (cells-at nb (+ at 1)) (cells-at nb at) n) 0)
+            (return 0))
+          (set at (+ at (+ 2 (cells-at nb (+ at 1)))))))
+    (set at 0)
+    (while (< at (cells-len nb))
+      (let [^I32 box (cells-at nb at) ^I32 cnt (cells-at nb (+ at 1))]
+        (pj-xt-put tbands ix list box nb (+ at 2) cnt)
+        (cells-set rowsof box 0)
+        (if (> cnt 0) (cells-set rowsof box 1))
+        (set at (+ at (+ 2 cnt)))))
+    (return 1)))
+
+(defn ^I32 pj-xt-mode [^Cells mode]
+  (if (== (cells-len mode) 0) (return 0))
+  (return (cells-at mode 0)))
+
+(defn ^:pub ^I32 pj-page-cands-x [^Cells list ^Cells pbands ^Cells tbands
                           ^:mut ^Cells picked ^I32 rnd ^:mut ^Cells pins
                           ^:mut ^Cells hent ^:mut ^Cells hrows
-                          ^:mut ^Cells cand ^:mut ^Cells nb]
+                          ^:mut ^Cells cand ^:mut ^Cells nb
+                          ^Cells tix ^Cells tlist ^I32 tmode
+                          ^:mut ^Cells pix ^:mut ^Cells plist ^:mut ^Cells pmode]
   (comment "Of the paragraphs in `list` -- each whole by the end of this page --")
   (comment "those whose rows from the floats beside them, in the round's own")
   (comment "form (a pinned paragraph's pin first, `rd-bands-merge`), are not")
@@ -978,9 +1078,15 @@
     (while (< i n)
       (let [^I32 box (cells-at list i)]
         (pj-rows-for pbands box a)
-        (if (> (pj-rows-for pins box pin) 0)
+        (comment "D1669: an appended table's rows through its index.")
+        (if (== (pj-xt-mode pmode) 1)
+          (pj-xt-rows pins pix plist box pin)
+          (pj-rows-for pins box pin))
+        (if (> (cells-len pin) 0)
           (do (rd-bands-merge a pin grown) (cells-drop a 0) (cells-append a grown 0 (cells-len grown))))
-        (pj-rows-for tbands box b)
+        (if (== tmode 1)
+          (pj-xt-rows tbands tix tlist box b)
+          (pj-rows-for tbands box b))
         (if (== (pj-cells-same a b) 0)
           (do (if (!= (cells-at picked box) rnd)
                 (do (cells-set picked box rnd)
@@ -998,7 +1104,13 @@
                           (set f (+ f 1))))
                     (pj-rows-union un a)
                     (cells-drop a 0) (cells-append a un 0 (cells-len un))
-                    (pj-bands-put pins box a))))
+                    (if (== (pj-xt-mode pmode) 1)
+                      (if (== (pj-xt-ok a 0 (cells-len a) box (quot (cells-len pix) 2)) 1)
+                        (pj-xt-put pins pix plist box a 0 (cells-len a))
+                        (do (pj-xt-close pins pix plist (quot (cells-len pix) 2))
+                            (cells-set pmode 0 0)
+                            (pj-bands-put pins box a)))
+                      (pj-bands-put pins box a)))))
               (if (== (pj-cells-same a b) 0)
                 (do (pj-page-hist-push hent hrows box a)
                     (cells-push cand box)
@@ -1007,6 +1119,16 @@
                     (cells-append nb a 0 (cells-len a))))))
         (set i (+ i 1)))))
   (return (cells-len cand)))
+
+(defn ^:pub ^I32 pj-page-cands [^Cells list ^Cells pbands ^Cells tbands
+                          ^:mut ^Cells picked ^I32 rnd ^:mut ^Cells pins
+                          ^:mut ^Cells hent ^:mut ^Cells hrows
+                          ^:mut ^Cells cand ^:mut ^Cells nb]
+  (comment "`pj-page-cands-x` over tables in paragraph order (no index).")
+  (let [^Cells tix (new-cells) ^Cells tlist (new-cells) ^Cells pix (new-cells)
+        ^Cells plist (new-cells) ^Cells pmode (new-cells)]
+    (return (pj-page-cands-x list pbands tbands picked rnd pins hent hrows cand nb
+                             tix tlist 0 pix plist pmode))))
 
 ;; D1655b (B21 ST23): ALL OF A PAGE'S PARAGRAPHS PUT IN AT ONCE. `pj-bands-put`
 ;; copies the whole band table for each paragraph it replaces, row by row, so a
@@ -1254,8 +1376,9 @@
                           ^:mut ^Cells tranges ^:mut ^Cells tmemo ^:mut ^Cells tpd ^:mut ^Cells twc
                           ^I32 root ^Cells tkept ^:mut ^Cells tlmpost ^:mut ^Cells tlbpost
                           ^:mut ^Cells trtexts ^:mut ^Cells round-intr ^:mut ^Cells intr-parents
-                          ^:mut ^Cells intr-dirty ^:mut ^Cells pins ^I32 rnd]
+                          ^:mut ^Cells intr-dirty ^:mut ^Cells pins ^I32 rnd ^:mut ^Cells shix]
   (comment "Answers how many times it went back to lay pages out again.")
+  (comment "`shix` is the projection's shape cache (D1669, `rd-strips-memo`).")
   (let [^I32 nbx (bx-count boxes)
         ^Cells pst (new-cells) ^Cells ps (new-cells) ^Cells prec (new-cells)
         ^Cells states (new-cells) ^Cells sidx (new-cells)
@@ -1270,6 +1393,9 @@
         ^Cells rw-bparents (new-cells) ^Cells rw-bface (new-cells) ^Cells rw-seen (new-cells)
         ^Cells rw-owidths (new-cells) ^Cells rw-touched (new-cells) ^Cells rw-mark (new-cells)
         ^Cells rw-bix (new-cells) ^Cells rw-blist (new-cells) ^:mut ^I32 ixok 0
+        ^Cells pins-ix (new-cells) ^Cells pins-list (new-cells) ^Cells pmode (new-cells)
+        ^Cells fdl (new-cells) ^Cells ffc (new-cells)
+        ^:mut ^I32 tmode 0 ^:mut ^I32 tlive 0
         ^:mut ^I32 sbase 0
         ^:mut ^I32 stamp 0 ^:mut ^I32 going 1 ^:mut ^I32 p 0 ^:mut ^I32 relaid 0
         ^:mut ^I32 live 1 ^:mut ^I32 deep 0]
@@ -1285,6 +1411,13 @@
         (do (let [^I32 rp (cells-at tbands (* r w))]
               (if (and (>= rp 0) (< rp nbx)) (cells-set rowsof rp 1)))
             (set r (+ r 1)))))
+    (comment "D1669: both tables appended to through their indexes while the")
+    (comment "pages are fitted, written back in paragraph order at the end.")
+    (if (>= (tp-band-index-sorted tbands nbx rw-bix rw-blist) 0)
+      (do (set tmode 1) (set ixok 1) (set tlive (cells-len tbands))))
+    (cells-push pmode 0)
+    (if (>= (tp-band-index-sorted pins nbx pins-ix pins-list) 0)
+      (cells-set pmode 0 1))
     (if (== (cells-len intr-parents) 0) (tf-box-parents boxes kids intr-parents))
     (set going (rd-pages-open frags links results struts kidbuf pagefrags cands tokens intr heights
                               boxes kids facts model flts brk lines psizes broot inline room mode dir
@@ -1393,14 +1526,26 @@
                         (while (< j2 (cells-len plist))
                           (do (cells-set pmark (cells-at plist j2) 1) (set j2 (+ j2 1))))
                         (rd-line-windows frags sub lines heights model brk pnext pw)
-                        (rd-para-bands-of frags sub boxes kids facts model lines pw shapes
+                        (rd-para-bands-of-x frags sub boxes kids facts model lines pw shapes shix
                                           parents plist pmark pix pb)
                         (set j2 0)
                         (while (< j2 (cells-len plist))
                           (do (cells-set pmark (cells-at plist j2) 0) (set j2 (+ j2 1)))))
                       (cells-drop pb 0))
-                    (if (> (pj-page-cands plist pb tbands picked rnd pins hent hrows pcand nb) 0)
-                      (do (set ixok (pj-ix-replace tbands nb rowsof nbx rw-bix rw-blist ixok))
+                    (if (> (pj-page-cands-x plist pb tbands picked rnd pins hent hrows pcand nb
+                                            rw-bix rw-blist tmode pins-ix pins-list pmode) 0)
+                      (do (if (== tmode 1)
+                            (if (== (pj-xt-put-nb tbands nb rowsof nbx rw-bix rw-blist) 0)
+                              (do (pj-xt-close tbands rw-bix rw-blist nbx)
+                                  (set tmode 0)
+                                  (set ixok (pj-ix-replace tbands nb rowsof nbx rw-bix rw-blist 0)))
+                              (do (comment "Written back once the dead rows pass the live ones")
+                                  (comment "(and 4,096 rows), the index made again: memory.")
+                                  (if (> (cells-len tbands) (+ (* 2 tlive) 24576))
+                                    (do (pj-xt-close tbands rw-bix rw-blist nbx)
+                                        (tp-band-index-sorted tbands nbx rw-bix rw-blist)
+                                        (set tlive (cells-len tbands))))))
+                            (set ixok (pj-ix-replace tbands nb rowsof nbx rw-bix rw-blist ixok)))
                           (if (== ixok 0)
                             (if (>= (tp-band-index-sorted tbands nbx rw-bix rw-blist) 0)
                               (set ixok 1)))
@@ -1420,8 +1565,22 @@
                                     (set deep 1))
                                   (if (< (cells-at first cb) back) (set back (cells-at first cb)))
                                   (set c (+ c 1))))
-                              (in-replace-changed intr-parents round-intr pchanged intr intr-dirty)
-                              (in-fill-changed boxes kids facts model intr t rows intr-dirty broot)
+                              (comment "D1669: the body folded by its changed children")
+                              (comment "(`in-fill-changed-x`); under the BG oracle, checked")
+                              (comment "against the whole fold, cell for cell.")
+                              (if (== (rn-bg-oracle) 1)
+                                (let [^Cells ointr (new-cells) ^Cells odirty (new-cells)]
+                                  (cells-append ointr intr 0 (cells-len intr))
+                                  (in-replace-changed intr-parents round-intr pchanged ointr odirty)
+                                  (in-fill-changed boxes kids facts model ointr t rows odirty broot)
+                                  (in-replace-changed-x intr-parents round-intr pchanged intr intr-dirty fdl)
+                                  (in-fill-changed-x boxes kids facts model intr t rows intr-dirty fdl
+                                                     intr-parents ffc broot)
+                                  (if (== (pj-cells-same intr ointr) 0)
+                                    (panic "D1669 oracle: the kept intrinsic fold differs from the whole one")))
+                                (do (in-replace-changed-x intr-parents round-intr pchanged intr intr-dirty fdl)
+                                    (in-fill-changed-x boxes kids facts model intr t rows intr-dirty fdl
+                                                       intr-parents ffc broot)))
                               (comment "BACK TO THE PAGE BEFORE THE FIRST PAGE OF ANY PARAGRAPH")
                               (comment "FITTED AGAIN: where that page breaks depends on the")
                               (comment "paragraph after its last line (orphans, widows, a")
@@ -1434,6 +1593,8 @@
                                               states (cells-at sidx (- back sbase)))
                               (set going 1)
                               (set relaid (+ relaid 1))))))))))))
+    (if (== tmode 1) (pj-xt-close tbands rw-bix rw-blist nbx))
+    (if (== (pj-xt-mode pmode) 1) (pj-xt-close pins pins-ix pins-list nbx))
     (rd-pages-close frags links results struts kidbuf pagefrags cands tokens intr heights
                     boxes kids facts model flts brk lines psizes broot inline room mode dir
                     1 -1 (new-cells) (new-cells) (new-cells) prec (new-cells) (new-cells)
@@ -1560,7 +1721,7 @@
         ^Cells rnext (new-cells)
         ^Cells hist (new-cells)
         ^Cells hix (new-cells)
-        ^Cells pins (new-cells)
+        ^Cells pins (new-cells) ^Cells shcache (new-cells)
         ^Cells next (new-cells)
         ^Cells frame-cycles (new-cells) ^Cells origins (new-cells) ^Cells cuts (new-cells)
         ^Cells tc (new-cells)
@@ -1868,7 +2029,8 @@
                            pages state boxes kids facts model flts brk lines psizes broot inline
                            next-room mode dir shapes tbands nodes attrs text t rows sizes lens wmd
                            faces auto tc tdata tdirty tstat tff tfnm tftx tcover tranges tmemo tpd
-                           twc root tkept tlmpost tlbpost trtexts round-intr intr-parents intr-dirty pins rounds)
+                           twc root tkept tlmpost tlbpost trtexts round-intr intr-parents intr-dirty pins rounds
+                           shcache)
           (if (>= section-root 0)
             (do (rd-printed-frags-reusing frags links results struts kidbuf pagefrags
                                           cands tokens intr heights boxes kids facts model flts brk lines
@@ -1889,7 +2051,7 @@
                         track-intr gridcols tracks tables pinsets band-prog
                         broot inline mode dir (+ rounds 1) rwindows origins bands))
             (do (rd-line-windows frags rplaced lines heights model brk rnext rwindows)
-                (rd-para-bands frags rplaced boxes kids facts model lines rwindows shapes bands)))
+                (rd-para-bands-x frags rplaced boxes kids facts model lines rwindows shapes shcache bands)))
           (comment "THE BANDS THE NEXT ROUND READS (D1069), with every pin;")
           (comment "the state's digest is of these.")
           (rd-bands-step bands hist hix pins next frame-cycles)

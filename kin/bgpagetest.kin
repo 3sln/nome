@@ -131,7 +131,14 @@
     (assert-eq (rd-page-order placed perm starts) 0 "falls: visit in row order")
     (cells-set placed 10 4)
     (assert-eq (rd-page-order placed perm starts) 1 "and once it does not")
-    (assert-eq (cells-at perm 2) 2 "page 4's row last")))
+    (assert-eq (cells-at perm 2) 2 "page 4's row last")
+    (comment "D1669: THE SAME BOXES LATE IN A DOCUMENT (a page-local refit's")
+    (comment "placements): box 2002 on page 3, then on page 1, still falls.")
+    (cells-set placed 1 2001) (cells-set placed 6 2002) (cells-set placed 11 2002)
+    (cells-set placed 10 1)
+    (assert-eq (rd-page-order placed perm starts) 0 "a late box falls too")
+    (cells-set placed 6 2003)
+    (assert-eq (rd-page-order placed perm starts) 1 "and two late boxes do not")))
 
 (deftest test-an-out-of-flow-box-s-source-page
   (let [^Cells state (new-cells) ^Cells src (new-cells)

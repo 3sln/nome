@@ -431,3 +431,171 @@ func TestIntrinsicRefoldVisitsTheDirtyParagraphAndItsParent(t *testing.T) {
 	port.AssertEq(t, intrinsic.InAt(intr, 0, intrinsic.InMax()), 25600, "the parent sees the new paragraph")
 	port.AssertEq(t, intrinsic.InAt(intr, 2, intrinsic.InMin()), 3200, "the clean sibling keeps its width")
 }
+
+func kfNext(s int32) int32 {
+	var m int32 = (s * 75) + 74
+	return m - ((m / 65537) * 65537)
+}
+
+func kfPick(s int32, n int32) int32 {
+	return s - ((s / n) * n)
+}
+
+func ifZero(v int32) int32 {
+	if v == 0 {
+		return 1
+	}
+	return 0
+}
+
+func TestTheKeptFoldIsTheWholeFold(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var intr *port.Cells = port.NewCells()
+	var intr2 *port.Cells = port.NewCells()
+	var raw *port.Cells = port.NewCells()
+	var dirty *port.Cells = port.NewCells()
+	var dirty2 *port.Cells = port.NewCells()
+	var dl *port.Cells = port.NewCells()
+	var fc *port.Cells = port.NewCells()
+	var changed *port.Cells = port.NewCells()
+	var isflt *port.Cells = port.NewCells()
+	var parents *port.Cells = port.NewCells()
+	var css *port.Cells = port.NewCells()
+	var cssBytes *port.Bytes = port.NewBytes()
+	var emptyCss []byte = port.BytesBlob(cssBytes)
+	var n int32 = 100
+	var s int32 = 5
+	var i int32 = 0
+	var same int32 = 0
+	var rounds int32 = 0
+	// Boxes: el outer inner marker first count split.
+	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, display.OtBlock())
+	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, n)
+	port.CellsPush(boxes, -1)
+	i = 1
+	for i <= n {
+		port.CellsPush(kids, i)
+		port.CellsPush(boxes, 0)
+		port.CellsPush(boxes, display.OtBlock())
+		port.CellsPush(boxes, 0)
+		port.CellsPush(boxes, 0)
+		port.CellsPush(boxes, (n-1)+i)
+		port.CellsPush(boxes, 1)
+		port.CellsPush(boxes, -1)
+		i += 1
+	}
+	i = 1
+	for i <= n {
+		port.CellsPush(kids, n+i)
+		port.CellsPush(boxes, 0)
+		port.CellsPush(boxes, display.OtInline())
+		port.CellsPush(boxes, 0)
+		port.CellsPush(boxes, 0)
+		port.CellsPush(boxes, 0)
+		port.CellsPush(boxes, 0)
+		port.CellsPush(boxes, -1)
+		i += 1
+	}
+	// Facts: the root, each paragraph (a float a third of the time, a
+	// clear a fifth), each inline box.
+	adjoin.AfPush(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, 1, 0)
+	i = 1
+	for i <= n {
+		s = kfNext(s)
+		var flt int32 = ifZero(kfPick(s, 3))
+		var clr int32 = ifZero(kfPick(kfNext(s), 5))
+		port.CellsPush(isflt, flt)
+		adjoin.AfPush(facts, 1-flt, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, clr)
+		i += 1
+	}
+	i = 1
+	for i <= n {
+		adjoin.AfPush(facts, 1, 0, 0, 0, 0, 1, 0, 1, 0, 1, 0, 0)
+		i += 1
+	}
+	// Model: mbs mbe mis mie ebs ebe eis eie bsize isize.
+	blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, sizing.SzAuto(), sizing.SzAuto())
+	i = 1
+	for i <= n {
+		s = kfNext(s)
+		var mi int32 = kfPick(s, 900) - 300
+		var ei int32 = kfPick(kfNext(s), 400)
+		blocklayout.BmPush(model, 0, 0, mi, 0-(mi/2), 0, 0, ei, ei, sizing.SzAuto(), sizing.SzAuto())
+		if port.CellsAt(isflt, i-1) == 1 {
+			blocklayout.BmSetFloat(model, i, 1+kfPick(s, 2))
+		}
+		i += 1
+	}
+	i = 1
+	for i <= n {
+		blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, sizing.SzAuto(), sizing.SzAuto())
+		i += 1
+	}
+	// Rows, and the parents.
+	intrinsic.InPush(intr, 0, 0)
+	intrinsic.InPush(raw, 0, 0)
+	port.CellsPush(parents, -1)
+	i = 1
+	for i <= n {
+		s = kfNext(s)
+		var a int32 = kfPick(s, 6400)
+		var b int32 = kfPick(s, 6400) + kfPick(kfNext(s), 30000)
+		intrinsic.InPush(intr, a, b)
+		intrinsic.InPush(raw, a, b)
+		port.CellsPush(parents, 0)
+		i += 1
+	}
+	i = 1
+	for i <= n {
+		intrinsic.InPush(intr, 0, 0)
+		intrinsic.InPush(raw, 0, 0)
+		port.CellsPush(parents, i)
+		i += 1
+	}
+	intrinsic.InFill(boxes, kids, facts, model, intr, 0)
+	port.CellsAppend(intr2, intr, 0, port.CellsLen(intr))
+	for rounds < 42 {
+		port.CellsDrop(changed, 0)
+		s = kfNext(s)
+		var m int32 = 1 + kfPick(s, 4)
+		for m > 0 {
+			s = kfNext(s)
+			var p int32 = 1 + kfPick(s, n)
+			var lo int32 = kfPick(kfNext(s), 6400)
+			var hi int32 = lo + kfPick(s, 40000)
+			if rounds >= 40 {
+				hi = 1100000000
+			}
+			port.CellsSet(raw, p*2, lo)
+			port.CellsSet(raw, (p*2)+1, hi)
+			port.CellsPush(changed, p)
+			m -= 1
+		}
+		intrinsic.InReplaceChanged(parents, raw, changed, intr2, dirty2)
+		intrinsic.InFillChanged(boxes, kids, facts, model, intr2, emptyCss, css, dirty2, 0)
+		intrinsic.InReplaceChangedX(parents, raw, changed, intr, dirty, dl)
+		intrinsic.InFillChangedX(boxes, kids, facts, model, intr, emptyCss, css, dirty, dl, parents, fc, 0)
+		var c int32 = 0
+		var ok int32 = 1
+		if port.CellsLen(intr) != port.CellsLen(intr2) {
+			ok = 0
+		}
+		for (ok == 1) && (c < port.CellsLen(intr)) {
+			if port.CellsAt(intr, c) != port.CellsAt(intr2, c) {
+				ok = 0
+			}
+			c += 1
+		}
+		same += ok
+		rounds += 1
+	}
+	port.AssertEq(t, same, 42, "every row the whole fold's, through refits and saturation")
+	port.AssertThat(t, port.CellsLen(fc) > (1+(2*((2*n)+1))), "and the root kept a tree")
+}

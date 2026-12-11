@@ -418,4 +418,169 @@ public static class Intrinsictest {
         Port.AssertEq(Intrinsic.InAt(intr, 0, Intrinsic.InMax()), 25600, "the parent sees the new paragraph");
         Port.AssertEq(Intrinsic.InAt(intr, 2, Intrinsic.InMin()), 3200, "the clean sibling keeps its width");
     }
+    internal static int KfNext(int s) {
+        int m = (s * 75) + 74;
+        return m - ((m / 65537) * 65537);
+    }
+    internal static int KfPick(int s, int n) {
+        return s - ((s / n) * n);
+    }
+    internal static int IfZero(int v) {
+        if (v == 0) {
+            return 1;
+        }
+        return 0;
+    }
+    [Xunit.Fact]
+    public static void TestTheKeptFoldIsTheWholeFold() {
+        Port.Cells boxes = Port.NewCells();
+        Port.Cells kids = Port.NewCells();
+        Port.Cells facts = Port.NewCells();
+        Port.Cells model = Port.NewCells();
+        Port.Cells intr = Port.NewCells();
+        Port.Cells intr2 = Port.NewCells();
+        Port.Cells raw = Port.NewCells();
+        Port.Cells dirty = Port.NewCells();
+        Port.Cells dirty2 = Port.NewCells();
+        Port.Cells dl = Port.NewCells();
+        Port.Cells fc = Port.NewCells();
+        Port.Cells changed = Port.NewCells();
+        Port.Cells isflt = Port.NewCells();
+        Port.Cells parents = Port.NewCells();
+        Port.Cells css = Port.NewCells();
+        Port.Bytes cssBytes = Port.NewBytes();
+        byte[] emptyCss = Port.BytesBlob(cssBytes);
+        int n = 100;
+        int s = 5;
+        int i = 0;
+        int same = 0;
+        int rounds = 0;
+        // Boxes: el outer inner marker first count split.
+        Port.CellsPush(boxes, 0);
+        Port.CellsPush(boxes, Display.OtBlock());
+        Port.CellsPush(boxes, 0);
+        Port.CellsPush(boxes, 0);
+        Port.CellsPush(boxes, 0);
+        Port.CellsPush(boxes, n);
+        Port.CellsPush(boxes, -1);
+        i = 1;
+        while (i <= n) {
+            Port.CellsPush(kids, i);
+            Port.CellsPush(boxes, 0);
+            Port.CellsPush(boxes, Display.OtBlock());
+            Port.CellsPush(boxes, 0);
+            Port.CellsPush(boxes, 0);
+            Port.CellsPush(boxes, (n - 1) + i);
+            Port.CellsPush(boxes, 1);
+            Port.CellsPush(boxes, -1);
+            i += 1;
+        }
+        i = 1;
+        while (i <= n) {
+            Port.CellsPush(kids, n + i);
+            Port.CellsPush(boxes, 0);
+            Port.CellsPush(boxes, Display.OtInline());
+            Port.CellsPush(boxes, 0);
+            Port.CellsPush(boxes, 0);
+            Port.CellsPush(boxes, 0);
+            Port.CellsPush(boxes, 0);
+            Port.CellsPush(boxes, -1);
+            i += 1;
+        }
+        // Facts: the root, each paragraph (a float a third of the time, a
+        // clear a fifth), each inline box.
+        Adjoin.AfPush(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, 1, 0);
+        i = 1;
+        while (i <= n) {
+            s = KfNext(s);
+            int flt = IfZero(KfPick(s, 3));
+            int clr = IfZero(KfPick(KfNext(s), 5));
+            Port.CellsPush(isflt, flt);
+            Adjoin.AfPush(facts, 1 - flt, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, clr);
+            i += 1;
+        }
+        i = 1;
+        while (i <= n) {
+            Adjoin.AfPush(facts, 1, 0, 0, 0, 0, 1, 0, 1, 0, 1, 0, 0);
+            i += 1;
+        }
+        // Model: mbs mbe mis mie ebs ebe eis eie bsize isize.
+        Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, Sizing.SzAuto(), Sizing.SzAuto());
+        i = 1;
+        while (i <= n) {
+            s = KfNext(s);
+            int mi = KfPick(s, 900) - 300;
+            int ei = KfPick(KfNext(s), 400);
+            Blocklayout.BmPush(model, 0, 0, mi, 0 - (mi / 2), 0, 0, ei, ei, Sizing.SzAuto(), Sizing.SzAuto());
+            if (Port.CellsAt(isflt, i - 1) == 1) {
+                Blocklayout.BmSetFloat(model, i, 1 + KfPick(s, 2));
+            }
+            i += 1;
+        }
+        i = 1;
+        while (i <= n) {
+            Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, Sizing.SzAuto(), Sizing.SzAuto());
+            i += 1;
+        }
+        // Rows, and the parents.
+        Intrinsic.InPush(intr, 0, 0);
+        Intrinsic.InPush(raw, 0, 0);
+        Port.CellsPush(parents, -1);
+        i = 1;
+        while (i <= n) {
+            s = KfNext(s);
+            int a = KfPick(s, 6400);
+            int b = KfPick(s, 6400) + KfPick(KfNext(s), 30000);
+            Intrinsic.InPush(intr, a, b);
+            Intrinsic.InPush(raw, a, b);
+            Port.CellsPush(parents, 0);
+            i += 1;
+        }
+        i = 1;
+        while (i <= n) {
+            Intrinsic.InPush(intr, 0, 0);
+            Intrinsic.InPush(raw, 0, 0);
+            Port.CellsPush(parents, i);
+            i += 1;
+        }
+        Intrinsic.InFill(boxes, kids, facts, model, intr, 0);
+        Port.CellsAppend(intr2, intr, 0, Port.CellsLen(intr));
+        while (rounds < 42) {
+            Port.CellsDrop(changed, 0);
+            s = KfNext(s);
+            int m = 1 + KfPick(s, 4);
+            while (m > 0) {
+                s = KfNext(s);
+                int p = 1 + KfPick(s, n);
+                int lo = KfPick(KfNext(s), 6400);
+                int hi = lo + KfPick(s, 40000);
+                if (rounds >= 40) {
+                    hi = 1100000000;
+                }
+                Port.CellsSet(raw, p * 2, lo);
+                Port.CellsSet(raw, (p * 2) + 1, hi);
+                Port.CellsPush(changed, p);
+                m -= 1;
+            }
+            Intrinsic.InReplaceChanged(parents, raw, changed, intr2, dirty2);
+            Intrinsic.InFillChanged(boxes, kids, facts, model, intr2, emptyCss, css, dirty2, 0);
+            Intrinsic.InReplaceChangedX(parents, raw, changed, intr, dirty, dl);
+            Intrinsic.InFillChangedX(boxes, kids, facts, model, intr, emptyCss, css, dirty, dl, parents, fc, 0);
+            int c = 0;
+            int ok = 1;
+            if (Port.CellsLen(intr) != Port.CellsLen(intr2)) {
+                ok = 0;
+            }
+            while ((ok == 1) && (c < Port.CellsLen(intr))) {
+                if (Port.CellsAt(intr, c) != Port.CellsAt(intr2, c)) {
+                    ok = 0;
+                }
+                c += 1;
+            }
+            same += ok;
+            rounds += 1;
+        }
+        Port.AssertEq(same, 42, "every row the whole fold's, through refits and saturation");
+        Port.AssertThat(Port.CellsLen(fc) > (1 + (2 * ((2 * n) + 1))), "and the root kept a tree");
+    }
 }
