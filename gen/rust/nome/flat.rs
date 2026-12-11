@@ -134,3 +134,54 @@ pub fn probe(mut out: &mut crate::port::Cells, mut stack: &mut crate::port::Cell
     }
     return acc;
 }
+pub fn fl_has_shadow(nodes: &mut crate::port::Cells) -> i32 {
+    // Does any element host a shadow root? A document with none has a
+    // flat tree that IS its DOM tree, and its callers keep the DOM walk.
+    let n: i32 = node_count(nodes);
+    let mut i: i32 = 0;
+    while i < n {
+        if node_at(nodes, i, nf_kind()) == nk_element() {
+            let sh: i32 = node_at(nodes, i, nf_shadow());
+            if sh >= 0 {
+                if node_at(nodes, sh, nf_kind()) == nk_shadow() {
+                    return 1;
+                }
+            }
+        }
+        i += 1;
+    }
+    return 0;
+}
+pub fn fl_walk(mut order: &mut crate::port::Cells, mut fpar: &mut crate::port::Cells, nodes: &mut crate::port::Cells, slotof: &mut crate::port::Cells, root: i32) -> i32 {
+    // The flat tree from `root` in pre-order into `order`, and every
+    // node's flat parent into `fpar` (-1: the root, or a node the flat
+    // tree does not reach). Answers how many nodes it reached.
+    crate::port::cells_drop(order, 0);
+    crate::port::cells_drop(fpar, 0);
+    let n: i32 = node_count(nodes);
+    let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fstack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    while i < n {
+        crate::port::cells_push(fpar, -1);
+        i += 1;
+    }
+    crate::port::cells_push(stack, root);
+    while crate::port::cells_len(stack) > 0 {
+        let top: i32 = crate::port::cells_len(stack) - 1;
+        let node: i32 = crate::port::cells_at(stack, top);
+        crate::port::cells_drop(stack, top);
+        crate::port::cells_push(order, node);
+        crate::port::cells_drop(kids, 0);
+        let got: i32 = flat_children(kids, fstack, nodes, slotof, node);
+        let mut k: i32 = got - 1;
+        while k >= 0 {
+            let c: i32 = crate::port::cells_at(kids, k);
+            crate::port::cells_set(fpar, c, node);
+            crate::port::cells_push(stack, c);
+            k -= 1;
+        }
+    }
+    return crate::port::cells_len(order);
+}

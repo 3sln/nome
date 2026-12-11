@@ -145,6 +145,10 @@ The document input is a built DOM; `Expand(html)` is the HTML compiler and `Expa
 
 The library's version is `nome::version()` (version.edn's, as the crate was packaged; D1536).
 
+## Lazy expansion
+
+After the resolve phase, `doc.lazy_eligibility(&engine)` (a `String`) says which shadow hosts this engine expanded could be laid out lazily, as layout reaches them (BG2, ROADMAP): a line per host in the order it was expanded, its tag name, its node number and `lazy`, or `eager` and the first reason it is not (`x-ledger 12 eager intrinsic-ancestor`), and "" when the engine expanded none. The rule and the eight reasons are [SPEC 2.0.4](../../SPEC.md#204-lazy-expansion-which-hosts-may-be-laid-out-as-they-are-reached-bg2a-d1642). Every render is still eager; the report says what a later release will do.
+
 ## Supported API
 
 Only what this guide names is the supported API (D1571); anything else may change in any 0.x release. The crate also exports nome's own plumbing, because its CLI and its C, pod and Wasm facades are built from the same sources: `nome::port`, `nome::nome` (the generated modules) and `nome::nome_api`, and the layout-inspection methods its gates read (`Document::box_tree`, `box_at`, `display`, `layout_facts`, `text_pass`, `paint_boxes`, `marshal`, `unmarshal`, `Projection::display_list`, `rounds`, `uni_pairs`, `Config::setting_of` and the arena fields). They are `#[doc(hidden)]`, so they are not in the crate's documentation, and they are not part of the no-panic promise.

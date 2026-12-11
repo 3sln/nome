@@ -447,3 +447,80 @@ provider one first
 provider two second
 expander x-card hold-two one two
 <x-card>a</x-card>
+
+# --- WHICH HOSTS COULD BE LAID OUT LAZILY (BG2a, D1642; SPEC §2.0.4) -----------------
+#
+# Every arm prints a `lazy` line per shadow host the run expanded: the tag, the node
+# number and `lazy`, or `eager` and the FIRST reason it could not be laid out as it is
+# reached. The rule is one kin function (`nome.lazy`); what each host owns is the
+# RECORD it hands that function -- which answer parts it applied, and which shadow
+# trees a `ctx.expand` reached into from outside -- so a host that forgot either
+# answers a different line here. No render is lazy yet (BG2b).
+
+# A block-level host in block flow, with nothing that sizes it from its content: lazy.
+case lazy-block-host
+expander x-rows shadow <div>row</div>
+<style>x-rows{display:block}</style><x-rows></x-rows>
+
+# A custom element is `display: inline` unless styled: its box is not block-level.
+case lazy-inline-host
+expander x-rows shadow <div>row</div>
+<x-rows></x-rows>
+
+# `display: contents`: no box of its own, its children join the parent's block flow.
+case lazy-contents-host
+expander x-rows shadow <div>row</div>
+<style>x-rows{display:contents}</style><div><x-rows></x-rows></div>
+
+# An answer that replaces the light children changes OUTER nodes, which outer
+# selectors match: eager.
+case lazy-replaces-children
+expander x-rows shadow <div>row</div>
+expander x-rows children <b>k</b>
+<style>x-rows{display:block}</style><x-rows>light</x-rows>
+
+# A flex container lays its items out together: its content cannot arrive in windows.
+case lazy-flex-host
+expander x-rows shadow <div>row</div>
+<style>x-rows{display:flex}</style><x-rows></x-rows>
+
+# A float is shrink-to-fit: sized from its content.
+case lazy-floated-host
+expander x-rows shadow <div>row</div>
+<style>x-rows{display:block;float:left}</style><x-rows></x-rows>
+
+# A flex item: its parent does not lay its children out in order, one after another.
+case lazy-flex-item-host
+expander x-rows shadow <div>row</div>
+<style>x-rows{display:block}</style><div style="display:flex"><x-rows></x-rows></div>
+
+# An ancestor that sizes from its content -- an inline-block here -- needs the host's
+# min- and max-content first (BG2d's measure pass).
+case lazy-intrinsic-ancestor
+expander x-rows shadow <div>row</div>
+<style>x-rows{display:block}</style><div style="display:inline-block"><div><x-rows></x-rows></div></div>
+
+# A shadow tree that references a resource: the resolve phase must know every URL
+# before layout, and a generator cannot declare its resources yet (BG3). A `data:`
+# URL fetches nothing.
+case lazy-undeclared-resources
+expander x-rows shadow <img src="pic.png">
+expander x-data shadow <img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">
+<style>x-rows,x-data{display:block}</style><x-rows></x-rows><x-data></x-data>
+
+# A host whose shadow tree another expander reached into with `ctx.expand`: the
+# `x-note` is inside `x-rows`' shadow tree and `x-ask` is not, so `x-rows` goes eager.
+# `x-ask` answered no shadow root, so it is no host.
+case lazy-queried
+expander x-rows shadow <x-note></x-note>
+expander x-note state n
+expander x-ask ask x-note
+<style>x-rows{display:block}</style><x-rows></x-rows><x-ask></x-ask>
+
+# THE FLAT TREE'S ANCESTORS (D1641): the `x-rows` is slotted into a flex container in
+# `x-frame`'s shadow tree, so its box parent is that flex container -- though its DOM
+# parent is the inline `x-frame`. `x-frame` itself is inline.
+case lazy-slotted-into-flex
+expander x-frame shadow <div style="display:flex"><slot></slot></div>
+expander x-rows shadow <div>row</div>
+<style>x-rows{display:block}</style><x-frame><x-rows></x-rows></x-frame>

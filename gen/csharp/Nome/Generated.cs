@@ -1276,47 +1276,198 @@ internal static class Generated {
         Port.CellsPush(@out, Counters.CtListItemAmount(b, toks, dflt));
         return has;
     }
-    internal static int GnLiValues(Port.Cells style, Port.Cells index, Port.Cells nodes, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells cel, Port.Cells @out) {
+    internal static int GnFlat(Port.Cells ftree, Port.Cells nodes, Port.Cells attrs, Port.Cells text) {
+        // D1641: the flat tree for the rows (`gn-plan`) -- EMPTY for a
+        // document with no shadow root, whose flat tree is its DOM tree;
+        // otherwise how many nodes it reaches, those nodes in pre-order, then
+        // every node's flat parent (`fl-walk`). The slots are assigned again
+        // here, as the box tree's were (`assign` over the same nodes), so the
+        // rows and the boxes are one tree.
+        Port.CellsDrop(ftree, 0);
+        if (Flat.FlHasShadow(nodes) == 0) {
+            return 0;
+        }
+        Port.Cells slotof = Port.NewCells();
+        Port.Cells order = Port.NewCells();
+        Port.Cells fpar = Port.NewCells();
+        int i = 0;
+        Slots.Assign(slotof, nodes, attrs, text);
+        Flat.FlWalk(order, fpar, nodes, slotof, 0);
+        Port.CellsPush(ftree, Port.CellsLen(order));
+        while (i < Port.CellsLen(order)) {
+            Port.CellsPush(ftree, Port.CellsAt(order, i));
+            i += 1;
+        }
+        i = 0;
+        while (i < Port.CellsLen(fpar)) {
+            Port.CellsPush(ftree, Port.CellsAt(fpar, i));
+            i += 1;
+        }
+        return Port.CellsAt(ftree, 0);
+    }
+    internal static int GnFlatParent(Port.Cells ftree, int node) {
+        int at = (1 + Port.CellsAt(ftree, 0)) + node;
+        if (at >= Port.CellsLen(ftree)) {
+            return -1;
+        }
+        return Port.CellsAt(ftree, at);
+    }
+    internal static int GnPlanStride() {
+        return 4;
+    }
+    internal static int GnPlan(Port.Cells plan, Port.Cells ftree, Port.Cells nodes, Port.Cells cel) {
+        // The rows' order (D1641): per element FOUR cells -- the element,
+        // its parent and its preceding sibling (the nearest ELEMENT along
+        // each chain, -1 for none) and whether the flat tree reaches it --
+        // in TREE ORDER, which css-lists-3 4.4 resolves counters in and
+        // css-content-3 2.4.2 runs quote depth in. THE TREE IS THE FLAT
+        // TREE (CSS Scoping 1 2.2, the tree the boxes are built from): a
+        // slotted element is its slot's child, between the slot's preceding
+        // and following siblings. With no shadow root (`flat` empty) that
+        // is the DOM, walked as before. An element the flat tree does not
+        // reach -- a host's child no slot took -- makes no box, so it comes
+        // after every element that does, unboxed, with its DOM parent and
+        // sibling only where those are unreached too. Answers how many.
+        Port.CellsDrop(plan, 0);
+        int n = Cascadeloop.CwElCount(cel);
+        int nn = Dom.NodeCount(nodes);
+        if (Port.CellsLen(ftree) == 0) {
+            int p = 0;
+            while (p < n) {
+                int e = Cascadeloop.CwElAt(cel, p);
+                int parent = -1;
+                int prev = -1;
+                int up = Dom.NodeAt(nodes, e, Dom.NfParent());
+                int back = Dom.NodeAt(nodes, e, Dom.NfPrev());
+                while (up >= 0) {
+                    if (Cascadeloop.CwPosOf(cel, up) >= 0) {
+                        parent = up;
+                        up = -1;
+                    } else {
+                        up = Dom.NodeAt(nodes, up, Dom.NfParent());
+                    }
+                }
+                while (back >= 0) {
+                    if (Cascadeloop.CwPosOf(cel, back) >= 0) {
+                        prev = back;
+                        back = -1;
+                    } else {
+                        back = Dom.NodeAt(nodes, back, Dom.NfPrev());
+                    }
+                }
+                Port.CellsPush(plan, e);
+                Port.CellsPush(plan, parent);
+                Port.CellsPush(plan, prev);
+                Port.CellsPush(plan, 1);
+                p += 1;
+            }
+            return n;
+        }
+        Port.Cells seen = Port.NewCells();
+        Port.Cells lastkid = Port.NewCells();
+        int reached = Port.CellsAt(ftree, 0);
+        int i = 0;
+        Port.CellsFill(seen, nn, 0);
+        Port.CellsFill(lastkid, nn, -1);
+        while (i < reached) {
+            int node = Port.CellsAt(ftree, 1 + i);
+            if (Cascadeloop.CwPosOf(cel, node) >= 0) {
+                int fp = GnFlatParent(ftree, node);
+                int parent = -1;
+                int prev = -1;
+                int up = fp;
+                while (up >= 0) {
+                    if (Cascadeloop.CwPosOf(cel, up) >= 0) {
+                        parent = up;
+                        up = -1;
+                    } else {
+                        up = GnFlatParent(ftree, up);
+                    }
+                }
+                if (fp >= 0) {
+                    prev = Port.CellsAt(lastkid, fp);
+                    Port.CellsSet(lastkid, fp, node);
+                }
+                Port.CellsSet(seen, node, 1);
+                Port.CellsPush(plan, node);
+                Port.CellsPush(plan, parent);
+                Port.CellsPush(plan, prev);
+                Port.CellsPush(plan, 1);
+            }
+            i += 1;
+        }
+        int p2 = 0;
+        while (p2 < n) {
+            int e2 = Cascadeloop.CwElAt(cel, p2);
+            if (Port.CellsAt(seen, e2) == 0) {
+                int parent = -1;
+                int prev = -1;
+                int up = Dom.NodeAt(nodes, e2, Dom.NfParent());
+                int back = Dom.NodeAt(nodes, e2, Dom.NfPrev());
+                while (up >= 0) {
+                    if (Cascadeloop.CwPosOf(cel, up) >= 0) {
+                        if (Port.CellsAt(seen, up) == 0) {
+                            parent = up;
+                        }
+                        up = -1;
+                    } else {
+                        up = Dom.NodeAt(nodes, up, Dom.NfParent());
+                    }
+                }
+                while (back >= 0) {
+                    if (Cascadeloop.CwPosOf(cel, back) >= 0) {
+                        if (Port.CellsAt(seen, back) == 0) {
+                            prev = back;
+                        }
+                        back = -1;
+                    } else {
+                        back = Dom.NodeAt(nodes, back, Dom.NfPrev());
+                    }
+                }
+                Port.CellsPush(plan, e2);
+                Port.CellsPush(plan, parent);
+                Port.CellsPush(plan, prev);
+                Port.CellsPush(plan, 0);
+            }
+            p2 += 1;
+        }
+        return Port.CellsLen(plan) / GnPlanStride();
+    }
+    internal static int GnLiValues(Port.Cells style, Port.Cells index, Port.Cells nodes, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells cel, Port.Cells ftree, Port.Cells @out) {
         // Every element's `list-item` counter value, css-lists-3 4, by its
         // position in `cel` (`listItemValue`): every element's row in TREE
-        // ORDER -- its parent and preceding sibling (the nearest element
-        // along each chain), whether it generates a box, its three counter
+        // ORDER (`gn-plan`, the flat tree's since D1641) -- its parent and
+        // preceding sibling, whether it generates a box, its three counter
         // properties and whether it is a list item -- resolved once by
         // `ct-resolve` (D862).
         Port.CellsDrop(@out, 0);
         int n = Cascadeloop.CwElCount(cel);
+        Port.Cells plan = Port.NewCells();
+        Port.Cells rowof = Port.NewCells();
         Port.Cells tree = Port.NewCells();
         Port.Cells row = Port.NewCells();
         Port.Cells drow = Port.NewCells();
         Port.Bytes raw = Port.NewBytes();
         Port.Bytes v = Port.NewBytes();
-        int p = 0;
-        while (p < n) {
-            int e = Cascadeloop.CwElAt(cel, p);
+        int rows = GnPlan(plan, ftree, nodes, cel);
+        int q = 0;
+        Port.CellsFill(rowof, Dom.NodeCount(nodes), -1);
+        while (q < rows) {
+            int at = q * GnPlanStride();
+            int e = Port.CellsAt(plan, at);
+            int pe = Port.CellsAt(plan, at + 1);
+            int se = Port.CellsAt(plan, at + 2);
             int parent = -1;
             int prev = -1;
-            int boxed = 1;
+            int boxed = Port.CellsAt(plan, at + 3);
             int li = 0;
-            int up = Dom.NodeAt(nodes, e, Dom.NfParent());
-            int back = Dom.NodeAt(nodes, e, Dom.NfPrev());
-            while (up >= 0) {
-                int pu = Cascadeloop.CwPosOf(cel, up);
-                if (pu >= 0) {
-                    parent = pu;
-                    up = -1;
-                } else {
-                    up = Dom.NodeAt(nodes, up, Dom.NfParent());
-                }
+            if (pe >= 0) {
+                parent = Port.CellsAt(rowof, pe);
             }
-            while (back >= 0) {
-                int pb = Cascadeloop.CwPosOf(cel, back);
-                if (pb >= 0) {
-                    prev = pb;
-                    back = -1;
-                } else {
-                    back = Dom.NodeAt(nodes, back, Dom.NfPrev());
-                }
+            if (se >= 0) {
+                prev = Port.CellsAt(rowof, se);
             }
+            Port.CellsSet(rowof, e, q);
             GnValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, e, Props.PropDisplay(), raw, v);
             if (GnDisplay(v, drow) == 1) {
                 if (Port.CellsAt(drow, 0) == Display.OtNone()) {
@@ -1332,15 +1483,16 @@ internal static class Generated {
             GnValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, e, Props.PropCounterSet(), raw, v);
             GnCounterRead(v, 0, 0, row);
             Counters.CtPushRow(tree, parent, prev, boxed, Port.CellsAt(row, 0), Port.CellsAt(row, 1), Port.CellsAt(row, 2), Port.CellsAt(row, 3), Port.CellsAt(row, 4), Port.CellsAt(row, 5), li);
-            p += 1;
+            q += 1;
         }
         Port.Cells sets = Port.NewCells();
         Port.Cells idx = Port.NewCells();
-        int q = 0;
+        int r = 0;
         Counters.CtResolve(tree, Counters.CtImplicit(), sets, idx);
-        while (q < n) {
-            Port.CellsPush(@out, Counters.CtValue(idx, sets, q));
-            q += 1;
+        Port.CellsFill(@out, n, 0);
+        while (r < rows) {
+            Port.CellsSet(@out, Cascadeloop.CwPosOf(cel, Port.CellsAt(plan, r * GnPlanStride())), Counters.CtValue(idx, sets, r));
+            r += 1;
         }
         return n;
     }
@@ -1391,7 +1543,7 @@ internal static class Generated {
         Port.CellsPush(sr, 0);
         return Counterstyle.CsFormat(system, symbols, sr, nsym, value, 1, nsym, nsym + 1, @out, Port.NewCells());
     }
-    internal static int GnMarkerString(Port.Cells style, Port.Cells index, Port.Cells nodes, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells cel, byte[] t, Port.Cells rows, Port.Cells attrs, Port.Cells cimg, Port.Cells text, Port.Cells pgen, Port.Cells pimg, Port.Cells livals, Port.Cells cx, int el, int @base, Port.Cells gcx) {
+    internal static int GnMarkerString(Port.Cells style, Port.Cells index, Port.Cells nodes, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells cel, byte[] t, Port.Cells rows, Port.Cells attrs, Port.Cells cimg, Port.Cells text, Port.Cells pgen, Port.Cells pimg, Port.Cells livals, Port.Cells cx, int el, int @base, Port.Cells gcx, Port.Cells ftree) {
         // css-lists-3 3.2's THIRD condition (D862): `list-style-type` as
         // the marker's text (`markerString`). A `<string>` is itself, with
         // neither affix; a counter style is `cs-marker`'s representation of
@@ -1433,7 +1585,7 @@ internal static class Generated {
             srow = 0;
         }
         if (Port.CellsLen(livals) == 0) {
-            GnLiValues(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, livals);
+            GnLiValues(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, ftree, livals);
         }
         int rtl = Usedtext.UtRtl(t, rows, el);
         int mode = Usedtext.UtWritingMode(t, rows, el);
@@ -1626,7 +1778,7 @@ internal static class Generated {
         Port.CellsSet(pgen, @base + 2, node + 1);
         return 0;
     }
-    internal static int GnMarker(Port.Cells style, Port.Cells index, Port.Cells nodes, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells cel, Port.Cells pstyle, Port.Cells pidx, byte[] t, Port.Cells rows, Port.Cells attrs, Port.Cells cimg, Port.Cells text, Port.Cells pgen, Port.Cells pimg, Port.Cells livals, Port.Cells dfr, Port.Cells cnm, Port.Cells cno, Port.Cells cx, int el, Port.Cells gcx) {
+    internal static int GnMarker(Port.Cells style, Port.Cells index, Port.Cells nodes, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells cel, Port.Cells pstyle, Port.Cells pidx, byte[] t, Port.Cells rows, Port.Cells attrs, Port.Cells cimg, Port.Cells text, Port.Cells pgen, Port.Cells pimg, Port.Cells livals, Port.Cells dfr, Port.Cells cnm, Port.Cells cno, Port.Cells cx, int el, Port.Cells gcx, Port.Cells ftree) {
         // The `::marker`'s content (`generateMarker`): css-lists-3 3.2's
         // first condition, its own `content`; failing that the second, the
         // marker image, chained to a single space (D749, D779); failing
@@ -1673,7 +1825,7 @@ internal static class Generated {
         }
         int img = GnImageNode(nodes, text, cimg, pimg, el, Propname.RowListStyleImage(), Selectors.PsMarker(), 0);
         if (img < 0) {
-            return GnMarkerString(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, t, rows, attrs, cimg, text, pgen, pimg, livals, cx, el, @base, gcx);
+            return GnMarkerString(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, t, rows, attrs, cimg, text, pgen, pimg, livals, cx, el, @base, gcx, ftree);
         }
         Port.CellsSet(pgen, @base, Marker.MkImage() + 1);
         Port.CellsSet(pgen, @base + 2, img + 1);
@@ -1751,7 +1903,7 @@ internal static class Generated {
         Port.CellsPush(rk, li);
         return (Port.CellsLen(rk) / GnRkStride()) - 1;
     }
-    internal static int GnShutRow(Port.Cells style, Port.Cells index, Port.Cells nodes, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells pa, Port.Cells pgen, Port.Cells rk, Port.Cells erow, Port.Cells brow, Port.Cells arow, Port.Cells lastkid, Port.Bytes ptx, Port.Cells pto, int e, int notes) {
+    internal static int GnShutRow(Port.Cells style, Port.Cells index, Port.Cells nodes, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells pa, Port.Cells pgen, Port.Cells rk, Port.Cells erow, Port.Cells brow, Port.Cells arow, Port.Cells lastkid, Port.Bytes ptx, Port.Cells pto, int e, int notes, Port.Cells off) {
         // Element `e` closes: its `::after` row, when it makes a box --
         // the last child, after every descendant's row.
         if (Port.CellsAt(pgen, (e * Boxtree.PgStride()) + (Boxtree.PgAfter() * Boxtree.PgSize())) == Display.OtNone()) {
@@ -1761,19 +1913,30 @@ internal static class Generated {
         if (prev < 0) {
             prev = Port.CellsAt(brow, e);
         }
-        int r = GnPushRow(rk, e, 2, Port.CellsAt(erow, e), prev, 1, 0);
+        int boxed = 1;
+        // D1641: an element the flat tree does not reach makes no box,
+        // and neither do its pseudo-elements.
+        if (e < Port.CellsLen(off)) {
+            if (Port.CellsAt(off, e) == 1) {
+                boxed = 0;
+            }
+        }
+        int r = GnPushRow(rk, e, 2, Port.CellsAt(erow, e), prev, boxed, 0);
         Port.CellsSet(arow, e, r);
         GnRowProps(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pa, Selectors.PsAfter(), e, ptx, pto, notes, Port.NewCells());
         return r;
     }
-    public static int GnRows(Port.Cells style, Port.Cells index, Port.Cells nodes, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells cel, Port.Cells pb, Port.Cells pa, Port.Cells pgen, Port.Cells rk, Port.Cells erow, Port.Cells brow, Port.Cells arow, Port.Bytes ptx, Port.Cells pto, int notes, Port.Cells quiet) {
+    public static int GnRows(Port.Cells style, Port.Cells index, Port.Cells nodes, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells cel, Port.Cells pb, Port.Cells pa, Port.Cells pgen, Port.Cells rk, Port.Cells erow, Port.Cells brow, Port.Cells arow, Port.Bytes ptx, Port.Cells pto, int notes, Port.Cells quiet, Port.Cells ftree) {
         // The rows, in tree order, and each element's three row numbers
         // (`erow`, `brow`, `arow`; -1 for none). An element's parent and
-        // preceding sibling are the nearest ELEMENT along each chain, as
-        // `gn-li-values` reads them; the first child's preceding sibling is
-        // the parent's `::before` where it has one. Answers how many rows.
-        int n = Cascadeloop.CwElCount(cel);
+        // preceding sibling are `gn-plan`'s, as `gn-li-values` reads them
+        // (the flat tree's since D1641); the first child's preceding
+        // sibling is the parent's `::before` where it has one. Answers how
+        // many rows.
+        Port.Cells plan = Port.NewCells();
+        int n = GnPlan(plan, ftree, nodes, cel);
         int nn = Dom.NodeCount(nodes);
+        Port.Cells off = Port.NewCells();
         Port.Cells stack = Port.NewCells();
         Port.Cells lastkid = Port.NewCells();
         Port.Bytes raw = Port.NewBytes();
@@ -1793,33 +1956,26 @@ internal static class Generated {
             i += 1;
         }
         while (p < n) {
-            int el = Cascadeloop.CwElAt(cel, p);
-            int q = -1;
-            int up = Dom.NodeAt(nodes, el, Dom.NfParent());
+            int at = p * GnPlanStride();
+            int el = Port.CellsAt(plan, at);
+            int q = Port.CellsAt(plan, at + 1);
+            int back = Port.CellsAt(plan, at + 2);
             int prev = -1;
-            int back = Dom.NodeAt(nodes, el, Dom.NfPrev());
-            int boxed = 1;
+            int boxed = Port.CellsAt(plan, at + 3);
             int li = 0;
-            while (up >= 0) {
-                if (Cascadeloop.CwPosOf(cel, up) >= 0) {
-                    q = up;
-                    up = -1;
-                } else {
-                    up = Dom.NodeAt(nodes, up, Dom.NfParent());
-                }
+            if (back >= 0) {
+                prev = Port.CellsAt(erow, back);
             }
-            while (back >= 0) {
-                if (Cascadeloop.CwPosOf(cel, back) >= 0) {
-                    prev = Port.CellsAt(erow, back);
-                    back = -1;
-                } else {
-                    back = Dom.NodeAt(nodes, back, Dom.NfPrev());
+            if (boxed == 0) {
+                if (Port.CellsLen(off) == 0) {
+                    Port.CellsFill(off, nn, 0);
                 }
+                Port.CellsSet(off, el, 1);
             }
             // Close every open element that is not this one's parent.
             while ((Port.CellsLen(stack) > 0) && (Port.CellsAt(stack, Port.CellsLen(stack) - 1) != q)) {
                 int top = Port.CellsAt(stack, Port.CellsLen(stack) - 1);
-                GnShutRow(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pa, pgen, rk, erow, brow, arow, lastkid, ptx, pto, top, notes);
+                GnShutRow(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pa, pgen, rk, erow, brow, arow, lastkid, ptx, pto, top, notes, off);
                 Port.CellsDrop(stack, Port.CellsLen(stack) - 1);
             }
             if (prev < 0) {
@@ -1845,7 +2001,7 @@ internal static class Generated {
             }
             GnRowProps(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, 0, el, ptx, pto, notes, quiet);
             if (Port.CellsAt(pgen, (el * Boxtree.PgStride()) + (Boxtree.PgBefore() * Boxtree.PgSize())) != Display.OtNone()) {
-                int rb = GnPushRow(rk, el, 1, r, -1, 1, 0);
+                int rb = GnPushRow(rk, el, 1, r, -1, Port.CellsAt(plan, at + 3), 0);
                 Port.CellsSet(brow, el, rb);
                 GnRowProps(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, Selectors.PsBefore(), el, ptx, pto, notes, quiet);
             }
@@ -1854,7 +2010,7 @@ internal static class Generated {
         }
         while (Port.CellsLen(stack) > 0) {
             int top2 = Port.CellsAt(stack, Port.CellsLen(stack) - 1);
-            GnShutRow(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pa, pgen, rk, erow, brow, arow, lastkid, ptx, pto, top2, notes);
+            GnShutRow(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pa, pgen, rk, erow, brow, arow, lastkid, ptx, pto, top2, notes, off);
             Port.CellsDrop(stack, Port.CellsLen(stack) - 1);
         }
         return Port.CellsLen(rk) / GnRkStride();
@@ -2185,7 +2341,7 @@ internal static class Generated {
         }
         return 0;
     }
-    public static int GnDeferred(Port.Cells style, Port.Cells index, Port.Cells nodes, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells cel, Port.Cells pb, Port.Cells ib, Port.Cells pa, Port.Cells ia, Port.Cells pm, Port.Cells im, Port.Cells attrs, Port.Cells cimg, Port.Cells text, Port.Cells pgen, Port.Cells pimg, Port.Cells dfr, Port.Cells cnm, Port.Cells cno, Port.Cells gcx, int notes, Port.Cells quiet) {
+    public static int GnDeferred(Port.Cells style, Port.Cells index, Port.Cells nodes, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells cel, Port.Cells pb, Port.Cells ib, Port.Cells pa, Port.Cells ia, Port.Cells pm, Port.Cells im, Port.Cells attrs, Port.Cells cimg, Port.Cells text, Port.Cells pgen, Port.Cells pimg, Port.Cells dfr, Port.Cells cnm, Port.Cells cno, Port.Cells gcx, int notes, Port.Cells quiet, Port.Cells ftree) {
         // The counters resolved over the rows into `gcx`, then every
         // deferred slot's nodes in TREE ORDER: per element its `::marker`,
         // `::before` and own content where its row opens, its `::after`
@@ -2232,7 +2388,7 @@ internal static class Generated {
             Port.CellsSet(flags, de, Port.CellsAt(flags, de) + bit);
             i += 2;
         }
-        int rows = GnRows(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, pa, pgen, rk, erow, brow, arow, ptx, pto, notes, quiet);
+        int rows = GnRows(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, pa, pgen, rk, erow, brow, arow, ptx, pto, notes, quiet, ftree);
         GnResolveNames(rk, ptx, pto, cnm, cno, cidx, csets);
         GxBuild(rows, erow, cidx, csets, cnm, cno, gcx);
         Counterdata.CrAttach(gcx, registry);
@@ -2338,8 +2494,15 @@ internal static class Generated {
         Port.Cells cnm = Port.NewCells();
         Port.Cells cno = Port.NewCells();
         Port.Cells cx = Port.NewCells();
+        Port.Cells ftree = Port.NewCells();
         if (Port.CellsLen(cel) > 0) {
             n = Cascadeloop.CwElCount(cel);
+        }
+        // D1641: the flat tree the rows follow, before any pseudo-element
+        // node is made (those are detached and the flat tree never reaches
+        // them); empty for a document with no shadow root.
+        if (n > 0) {
+            GnFlat(ftree, nodes, attrs, text);
         }
         while (p < n) {
             if (Cascadeloop.CwElAt(cel, p) > max) {
@@ -2373,7 +2536,7 @@ internal static class Generated {
                 free = 0;
             }
             GnPseudo(pa, ia, nodes, cdt, cdx, cdb, attrs, cimg, text, pgen, pimg, dfr, cnm, cno, cx, el, Boxtree.PgAfter(), Selectors.PsAfter(), free, wraps);
-            GnMarker(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pm, im, t, rows, attrs, cimg, text, pgen, pimg, livals, dfr, cnm, cno, cx, el, gcx);
+            GnMarker(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pm, im, t, rows, attrs, cimg, text, pgen, pimg, livals, dfr, cnm, cno, cx, el, gcx, ftree);
             p += 1;
         }
         if (n > 0) {
@@ -2408,7 +2571,7 @@ internal static class Generated {
             }
             p += 1;
         }
-        GnDeferred(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, ib, pa, ia, pm, im, attrs, cimg, text, pgen, pimg, dfr, cnm, cno, gcx, notes, quiet);
+        GnDeferred(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, ib, pa, ia, pm, im, attrs, cimg, text, pgen, pimg, dfr, cnm, cno, gcx, notes, quiet, ftree);
         p = 0;
         while (p < n) {
             Formvalue.FcGenerate(nodes, attrs, text, pgen, Cascadeloop.CwElAt(cel, p));

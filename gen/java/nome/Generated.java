@@ -1276,47 +1276,198 @@ final class Generated {
         Port.cellsPush(out, Counters.ctListItemAmount(b, toks, dflt));
         return has;
     }
-    public static int gnLiValues(Port.Cells style, Port.Cells index, Port.Cells nodes, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells cel, Port.Cells out) {
+    public static int gnFlat(Port.Cells ftree, Port.Cells nodes, Port.Cells attrs, Port.Cells text) {
+        // D1641: the flat tree for the rows (`gn-plan`) -- EMPTY for a
+        // document with no shadow root, whose flat tree is its DOM tree;
+        // otherwise how many nodes it reaches, those nodes in pre-order, then
+        // every node's flat parent (`fl-walk`). The slots are assigned again
+        // here, as the box tree's were (`assign` over the same nodes), so the
+        // rows and the boxes are one tree.
+        Port.cellsDrop(ftree, 0);
+        if (Flat.flHasShadow(nodes) == 0) {
+            return 0;
+        }
+        Port.Cells slotof = Port.newCells();
+        Port.Cells order = Port.newCells();
+        Port.Cells fpar = Port.newCells();
+        int i = 0;
+        Slots.assign(slotof, nodes, attrs, text);
+        Flat.flWalk(order, fpar, nodes, slotof, 0);
+        Port.cellsPush(ftree, Port.cellsLen(order));
+        while (i < Port.cellsLen(order)) {
+            Port.cellsPush(ftree, Port.cellsAt(order, i));
+            i += 1;
+        }
+        i = 0;
+        while (i < Port.cellsLen(fpar)) {
+            Port.cellsPush(ftree, Port.cellsAt(fpar, i));
+            i += 1;
+        }
+        return Port.cellsAt(ftree, 0);
+    }
+    public static int gnFlatParent(Port.Cells ftree, int node) {
+        int at = (1 + Port.cellsAt(ftree, 0)) + node;
+        if (at >= Port.cellsLen(ftree)) {
+            return -1;
+        }
+        return Port.cellsAt(ftree, at);
+    }
+    public static int gnPlanStride() {
+        return 4;
+    }
+    public static int gnPlan(Port.Cells plan, Port.Cells ftree, Port.Cells nodes, Port.Cells cel) {
+        // The rows' order (D1641): per element FOUR cells -- the element,
+        // its parent and its preceding sibling (the nearest ELEMENT along
+        // each chain, -1 for none) and whether the flat tree reaches it --
+        // in TREE ORDER, which css-lists-3 4.4 resolves counters in and
+        // css-content-3 2.4.2 runs quote depth in. THE TREE IS THE FLAT
+        // TREE (CSS Scoping 1 2.2, the tree the boxes are built from): a
+        // slotted element is its slot's child, between the slot's preceding
+        // and following siblings. With no shadow root (`flat` empty) that
+        // is the DOM, walked as before. An element the flat tree does not
+        // reach -- a host's child no slot took -- makes no box, so it comes
+        // after every element that does, unboxed, with its DOM parent and
+        // sibling only where those are unreached too. Answers how many.
+        Port.cellsDrop(plan, 0);
+        int n = Cascadeloop.cwElCount(cel);
+        int nn = Dom.nodeCount(nodes);
+        if (Port.cellsLen(ftree) == 0) {
+            int p = 0;
+            while (p < n) {
+                int e = Cascadeloop.cwElAt(cel, p);
+                int parent = -1;
+                int prev = -1;
+                int up = Dom.nodeAt(nodes, e, Dom.nfParent());
+                int back = Dom.nodeAt(nodes, e, Dom.nfPrev());
+                while (up >= 0) {
+                    if (Cascadeloop.cwPosOf(cel, up) >= 0) {
+                        parent = up;
+                        up = -1;
+                    } else {
+                        up = Dom.nodeAt(nodes, up, Dom.nfParent());
+                    }
+                }
+                while (back >= 0) {
+                    if (Cascadeloop.cwPosOf(cel, back) >= 0) {
+                        prev = back;
+                        back = -1;
+                    } else {
+                        back = Dom.nodeAt(nodes, back, Dom.nfPrev());
+                    }
+                }
+                Port.cellsPush(plan, e);
+                Port.cellsPush(plan, parent);
+                Port.cellsPush(plan, prev);
+                Port.cellsPush(plan, 1);
+                p += 1;
+            }
+            return n;
+        }
+        Port.Cells seen = Port.newCells();
+        Port.Cells lastkid = Port.newCells();
+        int reached = Port.cellsAt(ftree, 0);
+        int i = 0;
+        Port.cellsFill(seen, nn, 0);
+        Port.cellsFill(lastkid, nn, -1);
+        while (i < reached) {
+            int node = Port.cellsAt(ftree, 1 + i);
+            if (Cascadeloop.cwPosOf(cel, node) >= 0) {
+                int fp = gnFlatParent(ftree, node);
+                int parent = -1;
+                int prev = -1;
+                int up = fp;
+                while (up >= 0) {
+                    if (Cascadeloop.cwPosOf(cel, up) >= 0) {
+                        parent = up;
+                        up = -1;
+                    } else {
+                        up = gnFlatParent(ftree, up);
+                    }
+                }
+                if (fp >= 0) {
+                    prev = Port.cellsAt(lastkid, fp);
+                    Port.cellsSet(lastkid, fp, node);
+                }
+                Port.cellsSet(seen, node, 1);
+                Port.cellsPush(plan, node);
+                Port.cellsPush(plan, parent);
+                Port.cellsPush(plan, prev);
+                Port.cellsPush(plan, 1);
+            }
+            i += 1;
+        }
+        int p2 = 0;
+        while (p2 < n) {
+            int e2 = Cascadeloop.cwElAt(cel, p2);
+            if (Port.cellsAt(seen, e2) == 0) {
+                int parent = -1;
+                int prev = -1;
+                int up = Dom.nodeAt(nodes, e2, Dom.nfParent());
+                int back = Dom.nodeAt(nodes, e2, Dom.nfPrev());
+                while (up >= 0) {
+                    if (Cascadeloop.cwPosOf(cel, up) >= 0) {
+                        if (Port.cellsAt(seen, up) == 0) {
+                            parent = up;
+                        }
+                        up = -1;
+                    } else {
+                        up = Dom.nodeAt(nodes, up, Dom.nfParent());
+                    }
+                }
+                while (back >= 0) {
+                    if (Cascadeloop.cwPosOf(cel, back) >= 0) {
+                        if (Port.cellsAt(seen, back) == 0) {
+                            prev = back;
+                        }
+                        back = -1;
+                    } else {
+                        back = Dom.nodeAt(nodes, back, Dom.nfPrev());
+                    }
+                }
+                Port.cellsPush(plan, e2);
+                Port.cellsPush(plan, parent);
+                Port.cellsPush(plan, prev);
+                Port.cellsPush(plan, 0);
+            }
+            p2 += 1;
+        }
+        return Port.cellsLen(plan) / gnPlanStride();
+    }
+    public static int gnLiValues(Port.Cells style, Port.Cells index, Port.Cells nodes, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells cel, Port.Cells ftree, Port.Cells out) {
         // Every element's `list-item` counter value, css-lists-3 4, by its
         // position in `cel` (`listItemValue`): every element's row in TREE
-        // ORDER -- its parent and preceding sibling (the nearest element
-        // along each chain), whether it generates a box, its three counter
+        // ORDER (`gn-plan`, the flat tree's since D1641) -- its parent and
+        // preceding sibling, whether it generates a box, its three counter
         // properties and whether it is a list item -- resolved once by
         // `ct-resolve` (D862).
         Port.cellsDrop(out, 0);
         int n = Cascadeloop.cwElCount(cel);
+        Port.Cells plan = Port.newCells();
+        Port.Cells rowof = Port.newCells();
         Port.Cells tree = Port.newCells();
         Port.Cells row = Port.newCells();
         Port.Cells drow = Port.newCells();
         Port.Bytes raw = Port.newBytes();
         Port.Bytes v = Port.newBytes();
-        int p = 0;
-        while (p < n) {
-            int e = Cascadeloop.cwElAt(cel, p);
+        int rows = gnPlan(plan, ftree, nodes, cel);
+        int q = 0;
+        Port.cellsFill(rowof, Dom.nodeCount(nodes), -1);
+        while (q < rows) {
+            int at = q * gnPlanStride();
+            int e = Port.cellsAt(plan, at);
+            int pe = Port.cellsAt(plan, at + 1);
+            int se = Port.cellsAt(plan, at + 2);
             int parent = -1;
             int prev = -1;
-            int boxed = 1;
+            int boxed = Port.cellsAt(plan, at + 3);
             int li = 0;
-            int up = Dom.nodeAt(nodes, e, Dom.nfParent());
-            int back = Dom.nodeAt(nodes, e, Dom.nfPrev());
-            while (up >= 0) {
-                int pu = Cascadeloop.cwPosOf(cel, up);
-                if (pu >= 0) {
-                    parent = pu;
-                    up = -1;
-                } else {
-                    up = Dom.nodeAt(nodes, up, Dom.nfParent());
-                }
+            if (pe >= 0) {
+                parent = Port.cellsAt(rowof, pe);
             }
-            while (back >= 0) {
-                int pb = Cascadeloop.cwPosOf(cel, back);
-                if (pb >= 0) {
-                    prev = pb;
-                    back = -1;
-                } else {
-                    back = Dom.nodeAt(nodes, back, Dom.nfPrev());
-                }
+            if (se >= 0) {
+                prev = Port.cellsAt(rowof, se);
             }
+            Port.cellsSet(rowof, e, q);
             gnValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, e, Props.propDisplay(), raw, v);
             if (gnDisplay(v, drow) == 1) {
                 if (Port.cellsAt(drow, 0) == Display.otNone()) {
@@ -1332,15 +1483,16 @@ final class Generated {
             gnValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, e, Props.propCounterSet(), raw, v);
             gnCounterRead(v, 0, 0, row);
             Counters.ctPushRow(tree, parent, prev, boxed, Port.cellsAt(row, 0), Port.cellsAt(row, 1), Port.cellsAt(row, 2), Port.cellsAt(row, 3), Port.cellsAt(row, 4), Port.cellsAt(row, 5), li);
-            p += 1;
+            q += 1;
         }
         Port.Cells sets = Port.newCells();
         Port.Cells idx = Port.newCells();
-        int q = 0;
+        int r = 0;
         Counters.ctResolve(tree, Counters.ctImplicit(), sets, idx);
-        while (q < n) {
-            Port.cellsPush(out, Counters.ctValue(idx, sets, q));
-            q += 1;
+        Port.cellsFill(out, n, 0);
+        while (r < rows) {
+            Port.cellsSet(out, Cascadeloop.cwPosOf(cel, Port.cellsAt(plan, r * gnPlanStride())), Counters.ctValue(idx, sets, r));
+            r += 1;
         }
         return n;
     }
@@ -1391,7 +1543,7 @@ final class Generated {
         Port.cellsPush(sr, 0);
         return Counterstyle.csFormat(system, symbols, sr, nsym, value, 1, nsym, nsym + 1, out, Port.newCells());
     }
-    public static int gnMarkerString(Port.Cells style, Port.Cells index, Port.Cells nodes, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells cel, byte[] t, Port.Cells rows, Port.Cells attrs, Port.Cells cimg, Port.Cells text, Port.Cells pgen, Port.Cells pimg, Port.Cells livals, Port.Cells cx, int el, int base, Port.Cells gcx) {
+    public static int gnMarkerString(Port.Cells style, Port.Cells index, Port.Cells nodes, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells cel, byte[] t, Port.Cells rows, Port.Cells attrs, Port.Cells cimg, Port.Cells text, Port.Cells pgen, Port.Cells pimg, Port.Cells livals, Port.Cells cx, int el, int base, Port.Cells gcx, Port.Cells ftree) {
         // css-lists-3 3.2's THIRD condition (D862): `list-style-type` as
         // the marker's text (`markerString`). A `<string>` is itself, with
         // neither affix; a counter style is `cs-marker`'s representation of
@@ -1433,7 +1585,7 @@ final class Generated {
             srow = 0;
         }
         if (Port.cellsLen(livals) == 0) {
-            gnLiValues(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, livals);
+            gnLiValues(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, ftree, livals);
         }
         int rtl = Usedtext.utRtl(t, rows, el);
         int mode = Usedtext.utWritingMode(t, rows, el);
@@ -1626,7 +1778,7 @@ final class Generated {
         Port.cellsSet(pgen, base + 2, node + 1);
         return 0;
     }
-    public static int gnMarker(Port.Cells style, Port.Cells index, Port.Cells nodes, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells cel, Port.Cells pstyle, Port.Cells pidx, byte[] t, Port.Cells rows, Port.Cells attrs, Port.Cells cimg, Port.Cells text, Port.Cells pgen, Port.Cells pimg, Port.Cells livals, Port.Cells dfr, Port.Cells cnm, Port.Cells cno, Port.Cells cx, int el, Port.Cells gcx) {
+    public static int gnMarker(Port.Cells style, Port.Cells index, Port.Cells nodes, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells cel, Port.Cells pstyle, Port.Cells pidx, byte[] t, Port.Cells rows, Port.Cells attrs, Port.Cells cimg, Port.Cells text, Port.Cells pgen, Port.Cells pimg, Port.Cells livals, Port.Cells dfr, Port.Cells cnm, Port.Cells cno, Port.Cells cx, int el, Port.Cells gcx, Port.Cells ftree) {
         // The `::marker`'s content (`generateMarker`): css-lists-3 3.2's
         // first condition, its own `content`; failing that the second, the
         // marker image, chained to a single space (D749, D779); failing
@@ -1673,7 +1825,7 @@ final class Generated {
         }
         int img = gnImageNode(nodes, text, cimg, pimg, el, Propname.rowListStyleImage(), Selectors.psMarker(), 0);
         if (img < 0) {
-            return gnMarkerString(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, t, rows, attrs, cimg, text, pgen, pimg, livals, cx, el, base, gcx);
+            return gnMarkerString(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, t, rows, attrs, cimg, text, pgen, pimg, livals, cx, el, base, gcx, ftree);
         }
         Port.cellsSet(pgen, base, Marker.mkImage() + 1);
         Port.cellsSet(pgen, base + 2, img + 1);
@@ -1751,7 +1903,7 @@ final class Generated {
         Port.cellsPush(rk, li);
         return (Port.cellsLen(rk) / gnRkStride()) - 1;
     }
-    public static int gnShutRow(Port.Cells style, Port.Cells index, Port.Cells nodes, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells pa, Port.Cells pgen, Port.Cells rk, Port.Cells erow, Port.Cells brow, Port.Cells arow, Port.Cells lastkid, Port.Bytes ptx, Port.Cells pto, int e, int notes) {
+    public static int gnShutRow(Port.Cells style, Port.Cells index, Port.Cells nodes, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells pa, Port.Cells pgen, Port.Cells rk, Port.Cells erow, Port.Cells brow, Port.Cells arow, Port.Cells lastkid, Port.Bytes ptx, Port.Cells pto, int e, int notes, Port.Cells off) {
         // Element `e` closes: its `::after` row, when it makes a box --
         // the last child, after every descendant's row.
         if (Port.cellsAt(pgen, (e * Boxtree.pgStride()) + (Boxtree.pgAfter() * Boxtree.pgSize())) == Display.otNone()) {
@@ -1761,19 +1913,30 @@ final class Generated {
         if (prev < 0) {
             prev = Port.cellsAt(brow, e);
         }
-        int r = gnPushRow(rk, e, 2, Port.cellsAt(erow, e), prev, 1, 0);
+        int boxed = 1;
+        // D1641: an element the flat tree does not reach makes no box,
+        // and neither do its pseudo-elements.
+        if (e < Port.cellsLen(off)) {
+            if (Port.cellsAt(off, e) == 1) {
+                boxed = 0;
+            }
+        }
+        int r = gnPushRow(rk, e, 2, Port.cellsAt(erow, e), prev, boxed, 0);
         Port.cellsSet(arow, e, r);
         gnRowProps(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pa, Selectors.psAfter(), e, ptx, pto, notes, Port.newCells());
         return r;
     }
-    public static int gnRows(Port.Cells style, Port.Cells index, Port.Cells nodes, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells cel, Port.Cells pb, Port.Cells pa, Port.Cells pgen, Port.Cells rk, Port.Cells erow, Port.Cells brow, Port.Cells arow, Port.Bytes ptx, Port.Cells pto, int notes, Port.Cells quiet) {
+    public static int gnRows(Port.Cells style, Port.Cells index, Port.Cells nodes, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells cel, Port.Cells pb, Port.Cells pa, Port.Cells pgen, Port.Cells rk, Port.Cells erow, Port.Cells brow, Port.Cells arow, Port.Bytes ptx, Port.Cells pto, int notes, Port.Cells quiet, Port.Cells ftree) {
         // The rows, in tree order, and each element's three row numbers
         // (`erow`, `brow`, `arow`; -1 for none). An element's parent and
-        // preceding sibling are the nearest ELEMENT along each chain, as
-        // `gn-li-values` reads them; the first child's preceding sibling is
-        // the parent's `::before` where it has one. Answers how many rows.
-        int n = Cascadeloop.cwElCount(cel);
+        // preceding sibling are `gn-plan`'s, as `gn-li-values` reads them
+        // (the flat tree's since D1641); the first child's preceding
+        // sibling is the parent's `::before` where it has one. Answers how
+        // many rows.
+        Port.Cells plan = Port.newCells();
+        int n = gnPlan(plan, ftree, nodes, cel);
         int nn = Dom.nodeCount(nodes);
+        Port.Cells off = Port.newCells();
         Port.Cells stack = Port.newCells();
         Port.Cells lastkid = Port.newCells();
         Port.Bytes raw = Port.newBytes();
@@ -1793,33 +1956,26 @@ final class Generated {
             i += 1;
         }
         while (p < n) {
-            int el = Cascadeloop.cwElAt(cel, p);
-            int q = -1;
-            int up = Dom.nodeAt(nodes, el, Dom.nfParent());
+            int at = p * gnPlanStride();
+            int el = Port.cellsAt(plan, at);
+            int q = Port.cellsAt(plan, at + 1);
+            int back = Port.cellsAt(plan, at + 2);
             int prev = -1;
-            int back = Dom.nodeAt(nodes, el, Dom.nfPrev());
-            int boxed = 1;
+            int boxed = Port.cellsAt(plan, at + 3);
             int li = 0;
-            while (up >= 0) {
-                if (Cascadeloop.cwPosOf(cel, up) >= 0) {
-                    q = up;
-                    up = -1;
-                } else {
-                    up = Dom.nodeAt(nodes, up, Dom.nfParent());
-                }
+            if (back >= 0) {
+                prev = Port.cellsAt(erow, back);
             }
-            while (back >= 0) {
-                if (Cascadeloop.cwPosOf(cel, back) >= 0) {
-                    prev = Port.cellsAt(erow, back);
-                    back = -1;
-                } else {
-                    back = Dom.nodeAt(nodes, back, Dom.nfPrev());
+            if (boxed == 0) {
+                if (Port.cellsLen(off) == 0) {
+                    Port.cellsFill(off, nn, 0);
                 }
+                Port.cellsSet(off, el, 1);
             }
             // Close every open element that is not this one's parent.
             while ((Port.cellsLen(stack) > 0) && (Port.cellsAt(stack, Port.cellsLen(stack) - 1) != q)) {
                 int top = Port.cellsAt(stack, Port.cellsLen(stack) - 1);
-                gnShutRow(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pa, pgen, rk, erow, brow, arow, lastkid, ptx, pto, top, notes);
+                gnShutRow(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pa, pgen, rk, erow, brow, arow, lastkid, ptx, pto, top, notes, off);
                 Port.cellsDrop(stack, Port.cellsLen(stack) - 1);
             }
             if (prev < 0) {
@@ -1845,7 +2001,7 @@ final class Generated {
             }
             gnRowProps(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, 0, el, ptx, pto, notes, quiet);
             if (Port.cellsAt(pgen, (el * Boxtree.pgStride()) + (Boxtree.pgBefore() * Boxtree.pgSize())) != Display.otNone()) {
-                int rb = gnPushRow(rk, el, 1, r, -1, 1, 0);
+                int rb = gnPushRow(rk, el, 1, r, -1, Port.cellsAt(plan, at + 3), 0);
                 Port.cellsSet(brow, el, rb);
                 gnRowProps(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, Selectors.psBefore(), el, ptx, pto, notes, quiet);
             }
@@ -1854,7 +2010,7 @@ final class Generated {
         }
         while (Port.cellsLen(stack) > 0) {
             int top2 = Port.cellsAt(stack, Port.cellsLen(stack) - 1);
-            gnShutRow(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pa, pgen, rk, erow, brow, arow, lastkid, ptx, pto, top2, notes);
+            gnShutRow(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pa, pgen, rk, erow, brow, arow, lastkid, ptx, pto, top2, notes, off);
             Port.cellsDrop(stack, Port.cellsLen(stack) - 1);
         }
         return Port.cellsLen(rk) / gnRkStride();
@@ -2185,7 +2341,7 @@ final class Generated {
         }
         return 0;
     }
-    public static int gnDeferred(Port.Cells style, Port.Cells index, Port.Cells nodes, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells cel, Port.Cells pb, Port.Cells ib, Port.Cells pa, Port.Cells ia, Port.Cells pm, Port.Cells im, Port.Cells attrs, Port.Cells cimg, Port.Cells text, Port.Cells pgen, Port.Cells pimg, Port.Cells dfr, Port.Cells cnm, Port.Cells cno, Port.Cells gcx, int notes, Port.Cells quiet) {
+    public static int gnDeferred(Port.Cells style, Port.Cells index, Port.Cells nodes, Port.Cells cnames, Port.Cells ctext, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells cel, Port.Cells pb, Port.Cells ib, Port.Cells pa, Port.Cells ia, Port.Cells pm, Port.Cells im, Port.Cells attrs, Port.Cells cimg, Port.Cells text, Port.Cells pgen, Port.Cells pimg, Port.Cells dfr, Port.Cells cnm, Port.Cells cno, Port.Cells gcx, int notes, Port.Cells quiet, Port.Cells ftree) {
         // The counters resolved over the rows into `gcx`, then every
         // deferred slot's nodes in TREE ORDER: per element its `::marker`,
         // `::before` and own content where its row opens, its `::after`
@@ -2232,7 +2388,7 @@ final class Generated {
             Port.cellsSet(flags, de, Port.cellsAt(flags, de) + bit);
             i += 2;
         }
-        int rows = gnRows(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, pa, pgen, rk, erow, brow, arow, ptx, pto, notes, quiet);
+        int rows = gnRows(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, pa, pgen, rk, erow, brow, arow, ptx, pto, notes, quiet, ftree);
         gnResolveNames(rk, ptx, pto, cnm, cno, cidx, csets);
         gxBuild(rows, erow, cidx, csets, cnm, cno, gcx);
         Counterdata.crAttach(gcx, registry);
@@ -2338,8 +2494,15 @@ final class Generated {
         Port.Cells cnm = Port.newCells();
         Port.Cells cno = Port.newCells();
         Port.Cells cx = Port.newCells();
+        Port.Cells ftree = Port.newCells();
         if (Port.cellsLen(cel) > 0) {
             n = Cascadeloop.cwElCount(cel);
+        }
+        // D1641: the flat tree the rows follow, before any pseudo-element
+        // node is made (those are detached and the flat tree never reaches
+        // them); empty for a document with no shadow root.
+        if (n > 0) {
+            gnFlat(ftree, nodes, attrs, text);
         }
         while (p < n) {
             if (Cascadeloop.cwElAt(cel, p) > max) {
@@ -2373,7 +2536,7 @@ final class Generated {
                 free = 0;
             }
             gnPseudo(pa, ia, nodes, cdt, cdx, cdb, attrs, cimg, text, pgen, pimg, dfr, cnm, cno, cx, el, Boxtree.pgAfter(), Selectors.psAfter(), free, wraps);
-            gnMarker(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pm, im, t, rows, attrs, cimg, text, pgen, pimg, livals, dfr, cnm, cno, cx, el, gcx);
+            gnMarker(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pm, im, t, rows, attrs, cimg, text, pgen, pimg, livals, dfr, cnm, cno, cx, el, gcx, ftree);
             p += 1;
         }
         if (n > 0) {
@@ -2408,7 +2571,7 @@ final class Generated {
             }
             p += 1;
         }
-        gnDeferred(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, ib, pa, ia, pm, im, attrs, cimg, text, pgen, pimg, dfr, cnm, cno, gcx, notes, quiet);
+        gnDeferred(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, ib, pa, ia, pm, im, attrs, cimg, text, pgen, pimg, dfr, cnm, cno, gcx, notes, quiet, ftree);
         p = 0;
         while (p < n) {
             Formvalue.fcGenerate(nodes, attrs, text, pgen, Cascadeloop.cwElAt(cel, p));

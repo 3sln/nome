@@ -148,3 +148,56 @@ func Probe(out *port.Cells, stack *port.Cells, nodes *port.Cells, slotof *port.C
 	}
 	return acc
 }
+
+func FlHasShadow(nodes *port.Cells) int32 {
+	// Does any element host a shadow root? A document with none has a
+	// flat tree that IS its DOM tree, and its callers keep the DOM walk.
+	var n int32 = dom.NodeCount(nodes)
+	var i int32 = 0
+	for i < n {
+		if dom.NodeAt(nodes, i, dom.NfKind()) == dom.NkElement() {
+			var sh int32 = dom.NodeAt(nodes, i, dom.NfShadow())
+			if sh >= 0 {
+				if dom.NodeAt(nodes, sh, dom.NfKind()) == dom.NkShadow() {
+					return 1
+				}
+			}
+		}
+		i += 1
+	}
+	return 0
+}
+
+func FlWalk(order *port.Cells, fpar *port.Cells, nodes *port.Cells, slotof *port.Cells, root int32) int32 {
+	// The flat tree from `root` in pre-order into `order`, and every
+	// node's flat parent into `fpar` (-1: the root, or a node the flat
+	// tree does not reach). Answers how many nodes it reached.
+	port.CellsDrop(order, 0)
+	port.CellsDrop(fpar, 0)
+	var n int32 = dom.NodeCount(nodes)
+	var stack *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var fstack *port.Cells = port.NewCells()
+	var i int32 = 0
+	for i < n {
+		port.CellsPush(fpar, -1)
+		i += 1
+	}
+	port.CellsPush(stack, root)
+	for port.CellsLen(stack) > 0 {
+		var top int32 = port.CellsLen(stack) - 1
+		var node int32 = port.CellsAt(stack, top)
+		port.CellsDrop(stack, top)
+		port.CellsPush(order, node)
+		port.CellsDrop(kids, 0)
+		var got int32 = FlatChildren(kids, fstack, nodes, slotof, node)
+		var k int32 = got - 1
+		for k >= 0 {
+			var c int32 = port.CellsAt(kids, k)
+			port.CellsSet(fpar, c, node)
+			port.CellsPush(stack, c)
+			k -= 1
+		}
+	}
+	return port.CellsLen(order)
+}

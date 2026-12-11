@@ -588,6 +588,16 @@ int main(int argc, char **argv) {
         nome_str rc = nome_registry_comment(doc);
         printf("  registry-comment %s\n", quoted(rc.ptr));
         nome_str_free(rc);
+        /* BG2a (D1642): the lazy-eligibility lines, as the Go reference
+         * prints them. */
+        nome_str lz = nome_lazy_eligibility(doc, eng);
+        for (const char *p = lz.ptr; p && *p;) {
+            const char *nl = strchr(p, '\n');
+            int len = nl ? (int)(nl - p) : (int)strlen(p);
+            if (len > 0) printf("  lazy %.*s\n", len, p);
+            p = nl ? nl + 1 : p + len;
+        }
+        nome_str_free(lz);
         printf("  resource-bytes %lld\n", (long long)nome_resource_bytes(doc));
         printf("  provider got=%d gave=%d order=%s outstanding=%d\n", got, gave,
                order, nome_outstanding(doc));
@@ -974,6 +984,17 @@ int main(int argc, char **argv) {
         }
         std::printf("  registry-comment %s\n",
                     quoted(doc.registry_comment()).c_str());
+        {
+            /* BG2a (D1642): the lazy-eligibility lines. */
+            std::string lz = eng.lazy_eligibility(doc);
+            size_t at = 0;
+            while (at < lz.size()) {
+                size_t nl = lz.find('\n', at);
+                if (nl == std::string::npos) nl = lz.size();
+                if (nl > at) std::printf("  lazy %s\n", lz.substr(at, nl - at).c_str());
+                at = nl + 1;
+            }
+        }
         std::printf("  resource-bytes %lld\n",
                     static_cast<long long>(doc.resource_bytes()));
         std::printf("  provider got=%d gave=%d order=", got, gave);

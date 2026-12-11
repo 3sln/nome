@@ -798,6 +798,13 @@ public:
         return n;
     }
 
+    /// The lazy-expansion diagnostic (BG2a, SPEC §2.0.4), asked after resolve():
+    /// a line per shadow host this engine expanded -- tag name, node number and
+    /// `lazy`, or `eager` and the reason. "" when none.
+    std::string lazy_eligibility(Document &doc) const {
+        return detail::take(nome_lazy_eligibility(doc.raw(), raw_));
+    }
+
 private:
     nome_engine *raw_;
 };

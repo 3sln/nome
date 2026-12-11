@@ -1426,6 +1426,10 @@ for (const raw of readFileSync(FIXTURES, "utf8").split("\n")) {
     continue;
   }
   out.push(`  registry-comment ${quoted(doc.registryComment())}`);
+  // BG2a (D1642): the lazy-eligibility lines, as the Go reference prints them.
+  for (const line of eng.lazyEligibility(doc).split("\n")) {
+    if (line !== "") out.push(`  lazy ${line}`);
+  }
   out.push(`  resource-bytes ${doc.resourceBytes()}`);
   out.push(`  provider got=${log.got} gave=${log.gave} ` +
            `order=${log.order.join(",")} outstanding=${doc.outstanding()}`);

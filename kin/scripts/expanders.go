@@ -335,7 +335,8 @@ func main() {
 		// lifecycle is at its most interesting exactly then: the provider's log
 		// is what says the sweep ran, and there is no document left to ask
 		// anything else of.
-		doc, why := tryExpand(mustNome(nome.New(cfg)), t)
+		eng := mustNome(nome.New(cfg))
+		doc, why := tryExpand(eng, t)
 		if why != "" {
 			// AND WHAT IT SAID, because a failed run's MESSAGE is the only
 			// thing either host answers about it -- and when the reason is the
@@ -347,6 +348,16 @@ func main() {
 			continue
 		}
 		fmt.Printf("  registry-comment %q\n", doc.RegistryComment())
+		// AND WHICH SHADOW HOSTS COULD BE LAID OUT LAZILY (BG2a, D1642): a
+		// line each, the rule the same kin function on every host and the
+		// record (what was applied, what was reached into) each host's own
+		// expansion loop's -- so a host that forgot to record a part, or a
+		// `ctx.expand` into a shadow tree, answers a different line.
+		for _, line := range strings.Split(doc.LazyEligibility(eng), "\n") {
+			if line != "" {
+				fmt.Printf("  lazy %s\n", line)
+			}
+		}
 		// AND WHAT THE DOCUMENT HAS CHARGED (SPEC §5.5), which is how these
 		// arms see that the total is the DOCUMENT'S and not any one
 		// registry's: the resolve phase builds one per ROUND and a

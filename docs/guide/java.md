@@ -136,6 +136,10 @@ The document input is a built DOM; `Expand(html)` is the HTML compiler and `Expa
 
 The library's version is `com._3sln.nome.Engine.version()` (version.edn's, as the jar was packaged; D1536).
 
+## Lazy expansion
+
+After the resolve phase, `doc.lazyEligibility(engine)` (a `String`) says which shadow hosts this engine expanded could be laid out lazily, as layout reaches them (BG2, ROADMAP): a line per host in the order it was expanded, its tag name, its node number and `lazy`, or `eager` and the first reason it is not (`x-ledger 12 eager intrinsic-ancestor`), and "" when the engine expanded none. The rule and the eight reasons are [SPEC 2.0.4](../../SPEC.md#204-lazy-expansion-which-hosts-may-be-laid-out-as-they-are-reached-bg2a-d1642). Every render is still eager; the report says what a later release will do.
+
 ## Supported API
 
 Only what this guide names is the supported API (D1571); anything else may change in any 0.x release. The generated classes and the runtime they call (`Port`) are package-private, and so are the layout-inspection methods the gates read (`Document.boxTree`, `boxAt`, `display`, `layoutFacts`, `textPass`, `paintBoxes`, `marshal`, `Projection.displayList`, `rounds`, `Engine.settingOf`, the arena fields) and the `quirksSheet`/`hintsSheet`/`encodingSheet` style sheets; nome's own harnesses compile into the package.

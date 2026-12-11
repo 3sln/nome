@@ -477,6 +477,56 @@ can fetch it concurrently. A resource discovered *after* that point — which
 should not happen, and would mean the resolve phase has a gap — is a named error
 rather than a silent synchronous fetch.
 
+#### 2.0.4 Lazy expansion: which hosts may be laid out as they are reached (BG2a, D1642)
+
+**Lazy expansion is an execution strategy, not a second meaning.** Property 1
+above stays true as a statement about what expansion MEANS: the expanded
+document is ordinary HTML, and `Engine.expand` produces it whole, exactly as
+before -- the eager form, the one to inspect, diff and cache. BG2 (ROADMAP)
+lets a render lay a shadow host's tree out when layout reaches it, window by
+window, and free it after its last page -- so a document mostly made of one
+generated table needs memory that does not grow with its length. A lazy render
+must produce the eager render's PDF byte for byte; `bb bglazy` renders every
+fixture both ways and compares the files.
+
+**Lazy is automatic wherever it is eligible, and eager otherwise** (owner,
+2026-12-10), with a diagnostic naming why a host went eager. Eligibility is a
+pure function of the expanded document -- its tree, its cascade and the run's
+EXPANSION RECORD -- in `nome.lazy` (`lz-reason`). A shadow host the run expanded
+is eligible when, asked in this order, none of these names it:
+
+| reason | the host ... |
+| --- | --- |
+| `replaces-children` | had its light children replaced by its expander: they are outer nodes, matched by outer selectors |
+| `queried` | was reached into: a `ctx.expand` or `ctx.state` from outside its shadow tree named a node inside it |
+| `not-block-level` | has an inline (or table-internal) box: `display` is not `block`, `list-item`, `flow-root`, `contents` or `none` |
+| `not-block-container` | is a flex, grid, table or ruby container, whose content is laid out as a whole |
+| `out-of-flow` | is a float or absolutely positioned: shrink-to-fit, sized from its content |
+| `parent-not-in-order` | has a nearest box ancestor (through `display: contents`) that is not a block container -- a flex, grid or table container places its items together |
+| `intrinsic-ancestor` | has an ancestor that sizes from its content: a float, an absolute box, an atomic inline, a table cell (auto layout) or a flex or grid item -- each needs the content's min- and max-content first (BG2d) |
+| `undeclared-resources` | has a shadow tree that references a resource (`src`, `srcset`, `poster`, `data`, a `link`'s or SVG `href`, a `url(` or `@import`; not a `data:` URL): the resolve phase must know every URL before layout (§2.0.3), and nothing can declare one yet (BG3) |
+
+A host with no box (`display: none`) is eligible: there is nothing to lay out.
+**The ancestors are the flat tree's** (§2.1's box tree, D1641): a slotted host's
+parent is its slot. **The record is the one fact the tree cannot keep** --
+which answer parts each element got and which shadow trees were reached into
+-- so each host's expansion loop writes it (`lz-note`, `lz-reach`) and a
+document read back from a bundle, or expanded by an earlier engine, has none:
+its shadow roots are input, rendered eagerly. Reading the document through
+`ctx.document()` is not a `ctx.*` query and is not recorded; BG2b, which makes
+a lazy host's shadow tree absent until it is reached, decides what such a read
+sees.
+
+**The diagnostic** is `Document.LazyEligibility(engine)` (Go; Rust
+`lazy_eligibility`, Java `lazyEligibility`, C# `LazyEligibility`, C
+`nome_lazy_eligibility(doc, eng)`, C++ `Engine::lazy_eligibility(doc)`, JS
+`engine.lazyEligibility(doc)`, the pod's `lazy-eligibility`, the CLI's
+`--lazy-report`), asked after the resolve phase: a line per shadow host the
+engine expanded, in the order it expanded them -- its tag name, its node number
+and `lazy`, or `eager` and the reason (`x-ledger 12 eager intrinsic-ancestor`).
+Empty when the engine expanded no host. Dart has no expansion API yet (BG3b).
+Today every render is eager whatever the line says; BG2b acts on it.
+
 #### 2.0.1 Two annotations, both comments
 
 Expansion records what it did **in the document**, so that expanded HTML is a
@@ -3338,6 +3388,20 @@ winner's own layout and so the same on every host. An oracle build
 (`rd-line-windows-whole`, `rd-table-repeat-windows-whole`, `rd-absolute`,
 `rn-of-sorted`) on every document it renders.
 
+**Counters, list numbering and quote depth follow the FLAT tree** (D1641).
+css-lists-3 4.4 resolves counters over the element tree in tree order (an
+element's counters from its parent and preceding sibling, their values from the
+element before it), and css-content-3 2.4.2 runs quote depth in the same order;
+the tree is the one boxes are built from (CSS Scoping 1 2.2): a shadow host's
+children are its shadow tree's, a slot's are what it took, and a host's child no
+slot took is in no tree and counts nothing. So a light `<li>` slotted between two
+of a shadow `<ol>`'s own items is numbered between them, and `target-counter()`,
+`::marker` numbers, `counter()` in generated content and the footnote counter all
+read that order (`gn-plan`, over `fl-walk`). Chrome numbers the same (D1641's
+fixtures). Before D1641 the rows walked the DOM, a host's shadow tree before its
+light children. **Inheritance does not follow it yet**: a slotted element inherits
+from its DOM parent, not its slot (ROADMAP BG2a's finding).
+
 **Named counter styles are resolved in Kin** (D1180, Counter Styles3). Active
 `@counter-style` definitions form one tree-scoped registry shared by list
 markers, `counter()`/`counters()`, named strings, page margins and page references.
@@ -3401,7 +3465,8 @@ are additions rather than rewrites.
   takes a RANK a box (`lo-order-ranks`, `pa-order-ranked`): the ranks each
   reordered container's item subtrees held are dealt out again in the sorted
   order. IT IS NOT THE READING ORDER (5.4.1): the structure tree stays in
-  DOM order (built by the node walk; `st-logical-order` repairs captions), so a tagged PDF, speech and text
+  TREE order -- the FLAT tree's, a slotted node at its slot (D1641) -- (built
+  by the node walk; `st-logical-order` repairs captions), so a tagged PDF, speech and text
   extraction by structure keep the source order; the content stream follows
   the paint order.
   The stacking-context triggers are CSS 2.1's two (the root; a positioned box
@@ -6504,6 +6569,8 @@ medium, and the arenas it is built from were already on this list:
                                           what the resolve phase reached
     .same_image(a, b)                     §5.3 rule 7, asked directly
     .quirks() / .registry_comment() / .registry_count()
+    .lazy_eligibility(engine)             which expanded shadow hosts could be
+                                          laid out lazily, and why not (§2.0.4)
     .marshal() / unmarshal(text)          §9.1's bundle, both ways
     .resolve(engine) / .add_sheet(…)      the resolve phase (§2.1)
 

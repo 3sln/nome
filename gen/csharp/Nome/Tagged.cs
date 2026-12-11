@@ -729,7 +729,7 @@ internal static class Tagged {
         }
         return 1;
     }
-    internal static int StEnsure(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells xroles, int el, int fallback, Port.Cells tree) {
+    internal static int StEnsure(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells xroles, int el, int fallback, Port.Cells tree, Port.Cells fpar) {
         int doc = Port.CellsAt(tree, 0) - 1;
         if (el < 0) {
             return fallback;
@@ -742,11 +742,19 @@ internal static class Tagged {
         int kind = Dom.NodeAt(nodes, el, Dom.NfKind());
         int role = -1;
         int group = 0;
+        // D1641: THE FLAT TREE'S PARENT, as the accessibility tree has it
+        // (HTML-AAM): a slotted node is its slot's child, a shadow root's
+        // own its host's. `fpar` is empty without a shadow root.
+        if (el < Port.CellsLen(fpar)) {
+            if (Port.CellsAt(fpar, el) >= 0) {
+                up = Port.CellsAt(fpar, el);
+            }
+        }
         if (Boxtree.BxGeneratedEl(nodes, text, up) < -1) {
             up = -1;
         }
         if (up >= 0) {
-            parent = StEnsure(nodes, attrs, text, xroles, up, doc, tree);
+            parent = StEnsure(nodes, attrs, text, xroles, up, doc, tree, fpar);
         }
         if (StAt(tree, parent, 14) >= 0) {
             parent = StAt(tree, parent, 14);
@@ -884,10 +892,13 @@ internal static class Tagged {
         }
         return -1;
     }
-    public static int StLogicalOrder(Port.Cells nodes, Port.Cells tree) {
+    public static int StLogicalOrder(Port.Cells nodes, Port.Cells tree, Port.Cells forder) {
         // Box repair can move a bottom caption behind its table body.
         // Sort the original children by DOM preorder, retaining synthetic
         // and detached generated children in their before/after slots.
+        // D1641: by the FLAT tree's pre-order (`forder`, `fl-walk`) where
+        // the document has a shadow root -- a slotted node ranks at its
+        // slot, not after the host's whole shadow tree.
         Port.Cells ranks = Port.NewCells();
         Port.Cells stack = Port.NewCells();
         Port.Cells all = Port.NewCells();
@@ -899,7 +910,15 @@ internal static class Tagged {
             Port.CellsPush(ranks, -1);
             i += 1;
         }
-        if (original > 0) {
+        if (Port.CellsLen(forder) > 0) {
+            while (rank < Port.CellsLen(forder)) {
+                int fnode = Port.CellsAt(forder, rank);
+                if (fnode < original) {
+                    Port.CellsSet(ranks, fnode, rank);
+                }
+                rank += 1;
+            }
+        } else if (original > 0) {
             Port.CellsPush(stack, 0);
         }
         while (Port.CellsLen(stack) > 0) {
@@ -1069,7 +1088,7 @@ internal static class Tagged {
         StString(@out, tree, nameAt, nameN);
         return 1;
     }
-    internal static int StSvgLinks(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells xroles, Port.Cells tree) {
+    internal static int StSvgLinks(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells xroles, Port.Cells tree, Port.Cells fpar) {
         int i = 0;
         int made = 0;
         while (i < Dom.NodeCount(nodes)) {
@@ -1080,7 +1099,7 @@ internal static class Tagged {
                     if (StAt(tree, root, 1) >= 0) {
                         if (StAt(tree, i, 1) < 0) {
                             int up = Dom.NodeAt(nodes, i, Dom.NfParent());
-                            int owner = StEnsure(nodes, attrs, text, xroles, up, root, tree);
+                            int owner = StEnsure(nodes, attrs, text, xroles, up, root, tree, fpar);
                             StChild(tree, i, owner, Roles.RoLink());
                             made += 1;
                         }
@@ -1097,11 +1116,20 @@ internal static class Tagged {
             return 0;
         }
         Port.Cells xroles = Port.NewCells();
+        Port.Cells forder = Port.NewCells();
+        Port.Cells fpar = Port.NewCells();
         int nb = Boxtree.BxCount(boxes);
         int nn = ((Dom.NodeCount(nodes) * 3) + (nb * 2)) + 1;
         Port.Cells stack = Port.NewCells();
         int i = 0;
         StAuthorRoles(nodes, attrs, text, t, rows, xroles);
+        // D1641: the structure follows the FLAT tree (the one the boxes
+        // are built from), so a document with shadow roots has it walked.
+        if (Flat.FlHasShadow(nodes) == 1) {
+            Port.Cells slotof = Port.NewCells();
+            Slots.Assign(slotof, nodes, attrs, text);
+            Flat.FlWalk(forder, fpar, nodes, slotof, 0);
+        }
         Port.CellsPush(tree, nn);
         Port.CellsPush(tree, nb);
         Port.CellsPush(tree, 0);
@@ -1134,7 +1162,7 @@ internal static class Tagged {
             }
             if (decorative == 0) {
                 if (el >= 0) {
-                    owner = StEnsure(nodes, attrs, text, xroles, el, owner, tree);
+                    owner = StEnsure(nodes, attrs, text, xroles, el, owner, tree, fpar);
                 }
             }
             // D1416: an element of no type of its own laid out as a list
@@ -1230,8 +1258,8 @@ internal static class Tagged {
                 kid -= 1;
             }
         }
-        StSvgLinks(nodes, attrs, text, xroles, tree);
-        StLogicalOrder(nodes, tree);
+        StSvgLinks(nodes, attrs, text, xroles, tree, fpar);
+        StLogicalOrder(nodes, tree, forder);
         i = 0;
         while (i < nn) {
             if (StAt(tree, i, 1) == Roles.RoTable()) {

@@ -887,6 +887,7 @@ public sealed class Engine {
             Nome.Port.NewCells(), Nome.Port.NewCells(), Nome.Port.NewCells(),
             Nome.Port.NewCells(), Nome.Port.NewCells(), el, flags,
             Utf8(a.Shadow), Utf8(a.Children), Utf8(a.State));
+        Nome.Lazy.LzNote(d.Xr, el, flags);
     }
 
     private static byte[] Utf8(string s) {

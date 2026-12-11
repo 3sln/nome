@@ -180,6 +180,9 @@ func (c *Context) Expand(node int32) Result {
 		r.Outcome = NotCustom
 		return r
 	}
+	// A NODE INSIDE ANOTHER HOST'S SHADOW TREE, asked from outside it, is
+	// that host reached into (BG2a, D1642): it cannot be laid out lazily.
+	d.noteReach(c.el, node)
 	at := dom.NodeAt(d.Nodes, node, dom.NfStart())
 	span := dom.NodeAt(d.Nodes, node, dom.NfSpan())
 	if dom.NodeAt(d.Nodes, node, dom.NfKind()) != dom.NkElement() ||

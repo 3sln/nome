@@ -155,6 +155,10 @@ The document input is a built DOM; `Expand(html)` is the HTML compiler and `Expa
 
 The package's version is `version` (`import {version} from "@3sln/nome"`; version.edn's, as the package was packed; D1536).
 
+## Lazy expansion
+
+After the resolve phase, `engine.lazyEligibility(doc)` (a string) says which shadow hosts this engine expanded could be laid out lazily, as layout reaches them (BG2, ROADMAP): a line per host in the order it was expanded, its tag name, its node number and `lazy`, or `eager` and the first reason it is not (`x-ledger 12 eager intrinsic-ancestor`), and "" when the engine expanded none. The rule and the eight reasons are [SPEC 2.0.4](../../SPEC.md#204-lazy-expansion-which-hosts-may-be-laid-out-as-they-are-reached-bg2a-d1642). Every render is still eager; the report says what a later release will do.
+
 ## Supported API
 
 Only what this guide names is the supported API (D1571); anything else may change in any 0.x release. Members whose names start with `_` are nome's own plumbing and not API; the gate-only pool hooks (`nome_threads_check`, `nome_threads_units`) are not in the published threaded module, so `_threadsCheck` and `_threadsUnits` answer 0 there.

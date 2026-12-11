@@ -65,6 +65,9 @@ public sealed class Context {
         if (node < 0) {
             return new Nome.Result(Nome.Outcome.NOT_CUSTOM, "", false, wasLive);
         }
+        // A NODE INSIDE ANOTHER HOST'S SHADOW TREE, asked from outside it, is
+        // that host reached into (BG2a, D1642): it cannot be laid out lazily.
+        doc.NoteReach(el, node);
         int at = Nome.Dom.NodeAt(doc.Nodes, node, Nome.Dom.NfStart());
         int span = Nome.Dom.NodeAt(doc.Nodes, node, Nome.Dom.NfSpan());
         if (Nome.Dom.NodeAt(doc.Nodes, node, Nome.Dom.NfKind())

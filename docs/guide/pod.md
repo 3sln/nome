@@ -93,6 +93,10 @@ element's `lang` as the fallback does (`zh-Hant` Han asks for cjk-tc).
 (pod.nome/config-pack-status cfg) ; {"summary" "packs: 3 requested, 2 served (1 cached), ..." "status" "<JSON snapshot>"}
 ```
 
+## Lazy expansion
+
+After the resolve phase, `(nome/lazy-eligibility eng doc)` (a string) says which shadow hosts this engine expanded could be laid out lazily, as layout reaches them (BG2, ROADMAP): a line per host in the order it was expanded, its tag name, its node number and `lazy`, or `eager` and the first reason it is not (`x-ledger 12 eager intrinsic-ancestor`), and "" when the engine expanded none. The rule and the eight reasons are [SPEC 2.0.4](../../SPEC.md#204-lazy-expansion-which-hosts-may-be-laid-out-as-they-are-reached-bg2a-d1642). Every render is still eager; the report says what a later release will do.
+
 ## Supported API
 
 Only what this guide names is the supported API (D1571); anything else may change in any 0.x release. Vars of `pod.nome` this guide does not describe are not API.

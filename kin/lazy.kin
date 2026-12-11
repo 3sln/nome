@@ -1,0 +1,500 @@
+;; BG2a (D1642): which expanded shadow hosts COULD be expanded lazily, and the
+;; named reason each one that could not would go eager.
+;;
+;; BG2 makes lazy expansion an execution strategy: a host whose shadow tree is
+;; laid out as it is reached, window by window, and freed after its last page
+;; (docs/research/bulk-generators-spike-2026-12.md, sections 3 and 6). The
+;; owner's decision (2026-12-10) is that it is AUTOMATIC WHENEVER ELIGIBLE and
+;; eager otherwise, with a diagnostic naming why a host went eager. This module
+;; is that rule and that diagnostic, and nothing lazy yet: BG2b is what acts on
+;; it. Every render is still eager, so the rule changes no byte.
+;;
+;; A PURE FUNCTION OF THE EXPANDED DOCUMENT -- its tree, its cascade (the used
+;; text rows and the display arena) and the run's EXPANSION RECORD, the one
+;; fact the tree cannot keep: which elements were expanded this run, with
+;; which answer parts, and which were reached into from outside. A host is
+;; ELIGIBLE when, in order:
+;;
+;;   1 its expander did not replace its light children (`replaces-children`):
+;;     they are outer DOM, matched by outer selectors, so they are not the
+;;     host's to defer;
+;;   2 no other expansion reached into its shadow tree (`queried`): a
+;;     `ctx.expand`/`ctx.state` from outside named a node inside it;
+;;   3 its box is block-level (`not-block-level`) and a block container
+;;     (`not-block-container`): `display` block, list-item or flow-root (or
+;;     `contents`, its children joining its parent's flow; or `none`, no box);
+;;   4 it is in flow (`out-of-flow`): not a float, not absolutely positioned --
+;;     both shrink-to-fit, sized from their content;
+;;   5 its nearest box ancestor lays its children out IN ORDER
+;;     (`parent-not-in-order`): a block container, not a flex, grid, table or
+;;     ruby container, whose items are placed and sized together;
+;;   6 no ancestor sizes from its content (`intrinsic-ancestor`): no float,
+;;     absolute box, atomic inline (`inline-block`, `inline-flex`, ...), table
+;;     cell, or flex or grid item above it -- each needs the content's min- and
+;;     max-content first (BG2d's measure pass);
+;;   7 its shadow tree references no resource (`undeclared-resources`): the
+;;     resolve phase must know every URL before layout (SPEC 2.0.3), and a
+;;     generator cannot yet declare its resources (BG3).
+;;
+;; THE ANCESTORS ARE THE FLAT TREE'S (`fl-walk`, D1641), the one boxes come
+;; from: a slotted host's parent is its slot.
+;;
+;; THE RECORD (`xr`) is pairs, appended by the host's expansion loop through
+;; `lz-note` (each applied answer: the element and its `xa-*` parts) and
+;; `lz-reach` (each `ctx.expand`/`ctx.state`: the hosts whose shadow tree the
+;; target is in and the requester is not, as the element and -1).
+(ns nome.lazy
+  (:require [nome.lang :refer [I32 Blob Bytes Cells new-cells bytes-push]]
+            [nome.port :refer [cells-len cells-at cells-push cells-set
+                               cells-fill cells-drop]]
+            [nome.dom :refer [node-at node-count nf-kind nf-parent nf-next
+                              nf-attrs nf-tag nf-ns nf-start nf-span nf-shadow
+                              nk-element nk-text nk-shadow ns-svg first-child
+                              attr-at af-name af-name-span af-value
+                              af-value-span af-next]]
+            [nome.tags :refer [tag-link tag-style tag-a]]
+            [nome.flat :refer [fl-walk]]
+            [nome.slots :refer [assign]]
+            [nome.display :refer [dp-outer dp-inner dp-size ot-none ot-contents
+                                  ot-block ot-inline it-flow it-flow-root
+                                  it-table-cell it-table-caption]]
+            [nome.usedtext :refer [ut-out-of-flow ut-word us-float]]
+            [nome.kwtable :refer [kwt-float-side]]
+            [nome.expand :refer [xa-shadow xa-children]]
+            [kin.lang :refer [defdata defn declarefn return let set while if
+                              comment do + - * < > <= >= == != quot rem and
+                              or]]))
+
+(declarefn lz-inside)
+
+;; The words the report writes and the scan reads, ASCII, back to back.
+(defdata lz-bytes
+  :emitter kin.lang/flat-array
+  :data [108 97 122 121 101 97 103 101 114 114 101 112 108 97 99 101
+         115 45 99 104 105 108 100 114 101 110 113 117 101 114 105 101
+         100 110 111 116 45 98 108 111 99 107 45 108 101 118 101 108
+         110 111 116 45 98 108 111 99 107 45 99 111 110 116 97 105
+         110 101 114 111 117 116 45 111 102 45 102 108 111 119 112 97
+         114 101 110 116 45 110 111 116 45 105 110 45 111 114 100 101
+         114 105 110 116 114 105 110 115 105 99 45 97 110 99 101 115
+         116 111 114 117 110 100 101 99 108 97 114 101 100 45 114 101
+         115 111 117 114 99 101 115 115 114 99 115 114 99 115 101 116
+         112 111 115 116 101 114 100 97 116 97 104 114 101 102 115 116
+         121 108 101 117 114 108 40 64 105 109 112 111 114 116 100 97
+         116 97 58]
+  :accessors {^I32 lz-byte-count [^I32 ignored]
+              ^I32 lz-byte [^I32 ignored ^I32 i]})
+
+;; Each word's start and length in `lz-bytes`, by number.
+(defdata lz-offsets
+  :emitter kin.lang/flat-array
+  :data [0 4 4 5 9 17 26 7 33 15 48 19 67 11 78 19 97 18 115 20
+         135 3 138 6 144 6 150 4 154 4 158 5 163 4 167 7 174 5]
+  :accessors {^I32 lz-offset-count [^I32 ignored]
+              ^I32 lz-offset [^I32 ignored ^I32 i]})
+
+(defn ^I32 lz-w-lazy [] (return 0))
+(defn ^I32 lz-w-eager [] (return 1))
+(defn ^I32 lz-w-src [] (return 10))
+(defn ^I32 lz-w-srcset [] (return 11))
+(defn ^I32 lz-w-poster [] (return 12))
+(defn ^I32 lz-w-data [] (return 13))
+(defn ^I32 lz-w-href [] (return 14))
+(defn ^I32 lz-w-style [] (return 15))
+(defn ^I32 lz-w-url [] (return 16))
+(defn ^I32 lz-w-import [] (return 17))
+(defn ^I32 lz-w-data-scheme [] (return 18))
+
+;; The reasons, in the order they are asked; a reason's word is its code + 1.
+(defn ^:pub ^I32 lz-eligible [] (return 0))
+(defn ^:pub ^I32 lz-replaces-children [] (return 1))
+(defn ^:pub ^I32 lz-queried [] (return 2))
+(defn ^:pub ^I32 lz-not-block-level [] (return 3))
+(defn ^:pub ^I32 lz-not-block-container [] (return 4))
+(defn ^:pub ^I32 lz-out-of-flow [] (return 5))
+(defn ^:pub ^I32 lz-parent-not-in-order [] (return 6))
+(defn ^:pub ^I32 lz-intrinsic-ancestor [] (return 7))
+(defn ^:pub ^I32 lz-undeclared-resources [] (return 8))
+
+(defn ^I32 lz-word-at [^I32 w] (return (lz-offset 0 (* w 2))))
+(defn ^I32 lz-word-len [^I32 w] (return (lz-offset 0 (+ (* w 2) 1))))
+
+;; ------------------------------------------------------------- the record
+
+(defn ^:pub ^I32 lz-note [^:mut ^Cells xr ^I32 el ^I32 flags]
+  (comment "An answer applied to `el` with these `xa-*` parts. Answers how")
+  (comment "many pairs the record holds.")
+  (cells-push xr el)
+  (cells-push xr flags)
+  (return (quot (cells-len xr) 2)))
+
+(defn ^I32 lz-inside [^Cells nodes ^I32 n ^I32 anc]
+  (comment "Is `anc` `n` or one of its ancestors (shadow roots included)?")
+  (let [^:mut ^I32 at n]
+    (while (>= at 0)
+      (do (if (== at anc)
+            (return 1))
+          (set at (node-at nodes at (nf-parent)))))
+    (return 0)))
+
+(defn ^:pub ^I32 lz-reach [^:mut ^Cells xr ^Cells nodes ^I32 requester
+                           ^I32 target]
+  (comment "`ctx.expand(target)` or `ctx.state(target)` asked while")
+  (comment "`requester` expands: every host whose shadow tree holds `target`")
+  (comment "and not `requester` was reached into, and is recorded as such.")
+  (comment "Asking about a HOST ITSELF is not reaching into it -- its state is")
+  (comment "recorded and kept (the spike's section 3.2). Answers how many.")
+  (if (< target 0)
+    (return 0))
+  (let [^:mut ^I32 at (node-at nodes target (nf-parent))
+        ^:mut ^I32 count 0]
+    (while (>= at 0)
+      (do (if (== (node-at nodes at (nf-kind)) (nk-shadow))
+            (if (== (lz-inside nodes requester at) 0)
+              (do (cells-push xr (node-at nodes at (nf-parent)))
+                  (cells-push xr -1)
+                  (set count (+ count 1)))))
+          (set at (node-at nodes at (nf-parent)))))
+    (return count)))
+
+;; ------------------------------------------------------------ the rule
+
+(defn ^I32 lz-outer [^Cells disp ^I32 el]
+  (let [^I32 at (* el (dp-size))]
+    (if (>= at (cells-len disp))
+      (return (ot-none)))
+    (return (cells-at disp (+ at (dp-outer))))))
+
+(defn ^I32 lz-inner [^Cells disp ^I32 el]
+  (let [^I32 at (* el (dp-size))]
+    (if (>= at (cells-len disp))
+      (return -1))
+    (return (cells-at disp (+ at (dp-inner))))))
+
+(defn ^I32 lz-flow-inner [^I32 inner]
+  (if (or (== inner (it-flow)) (== inner (it-flow-root)))
+    (return 1))
+  (return 0))
+
+(defn ^I32 lz-in-order [^I32 inner]
+  (comment "Does a box with this inner display lay its children out one after")
+  (comment "another: a block container -- `flow`, `flow-root`, or a table")
+  (comment "cell's or caption's own flow (a cell's SIZE is another question,")
+  (comment "`lz-sized-by-content`'s)?")
+  (if (== (lz-flow-inner inner) 1)
+    (return 1))
+  (if (or (== inner (it-table-cell)) (== inner (it-table-caption)))
+    (return 1))
+  (return 0))
+
+(defn ^I32 lz-floats [^Blob t ^Cells rows ^Cells nodes ^I32 el]
+  (comment "Floated left or right, or absolutely positioned: shrink-to-fit.")
+  (let [^I32 side (ut-word t rows el (us-float) (kwt-float-side))]
+    (if (or (== side 0) (== side 1))
+      (return 1)))
+  (return (ut-out-of-flow t rows nodes el)))
+
+(defn ^I32 lz-run-is [^Cells text ^I32 at ^I32 span ^I32 w ^I32 prefix]
+  (comment "Is the run word `w`, ASCII case-insensitively -- or, with")
+  (comment "`prefix` 1, does it start with it?")
+  (let [^I32 wn (lz-word-len w)
+        ^I32 wat (lz-word-at w)
+        ^:mut ^I32 i 0]
+    (if (and (== prefix 0) (!= span wn))
+      (return 0))
+    (if (< span wn)
+      (return 0))
+    (while (< i wn)
+      (let [^:mut ^I32 c (cells-at text (+ at i))]
+        (if (and (>= c 65) (<= c 90))
+          (set c (+ c 32)))
+        (if (!= c (lz-byte 0 (+ wat i)))
+          (return 0))
+        (set i (+ i 1))))
+    (return 1)))
+
+(defn ^I32 lz-run-has [^Cells text ^I32 at ^I32 span ^I32 w]
+  (comment "Does the run contain word `w` anywhere, case-insensitively?")
+  (let [^:mut ^I32 i 0]
+    (while (< i span)
+      (do (if (== (lz-run-is text (+ at i) (- span i) w 1) 1)
+            (return 1))
+          (set i (+ i 1))))
+    (return 0)))
+
+(defn ^I32 lz-fetches [^Cells nodes ^Cells attrs ^Cells text ^I32 el]
+  (comment "Does element `el` reference a resource the resolve phase would")
+  (comment "fetch: `src`, `srcset`, `poster` or `data` (not a `data:` URL),")
+  (comment "a `link`'s or an SVG element's (not an `a`'s) `href`, or a")
+  (comment "`url(` / `@import` in its `style` attribute?")
+  (let [^:mut ^I32 a (node-at nodes el (nf-attrs))
+        ^I32 tag (node-at nodes el (nf-tag))
+        ^I32 svg (node-at nodes el (nf-ns))]
+    (while (>= a 0)
+      (let [^I32 nat (attr-at attrs a (af-name))
+            ^I32 nspan (attr-at attrs a (af-name-span))
+            ^I32 vat (attr-at attrs a (af-value))
+            ^I32 vspan (attr-at attrs a (af-value-span))
+            ^:mut ^I32 hit 0]
+        (if (or (== (lz-run-is text nat nspan (lz-w-src) 0) 1)
+                (or (== (lz-run-is text nat nspan (lz-w-srcset) 0) 1)
+                    (or (== (lz-run-is text nat nspan (lz-w-poster) 0) 1)
+                        (== (lz-run-is text nat nspan (lz-w-data) 0) 1))))
+          (set hit 1))
+        (if (>= nspan 4)
+          (if (== (lz-run-is text (+ nat (- nspan 4)) 4 (lz-w-href) 0) 1)
+            (if (or (== tag (tag-link))
+                    (and (== svg (ns-svg)) (!= tag (tag-a))))
+              (set hit 1))))
+        (if (and (== hit 1) (> vspan 0))
+          (if (== (lz-run-is text vat vspan (lz-w-data-scheme) 1) 0)
+            (return 1)))
+        (if (== (lz-run-is text nat nspan (lz-w-style) 0) 1)
+          (if (or (== (lz-run-has text vat vspan (lz-w-url)) 1)
+                  (== (lz-run-has text vat vspan (lz-w-import)) 1))
+            (return 1)))
+        (set a (attr-at attrs a (af-next)))))
+    (return 0)))
+
+(defn ^I32 lz-shadow-fetches [^Cells nodes ^Cells attrs ^Cells text
+                              ^I32 host]
+  (comment "Does the host's shadow tree -- every node under its root,")
+  (comment "nested shadow trees too -- reference a resource? A `style`")
+  (comment "element's text is read for `url(` and `@import`.")
+  (let [^I32 root (node-at nodes host (nf-shadow))
+        ^Cells stack (new-cells)]
+    (if (< root 0)
+      (return 0))
+    (cells-push stack root)
+    (while (> (cells-len stack) 0)
+      (let [^I32 top (- (cells-len stack) 1)
+            ^I32 n (cells-at stack top)
+            ^I32 kind (node-at nodes n (nf-kind))]
+        (cells-drop stack top)
+        (if (== kind (nk-element))
+          (do (if (== (lz-fetches nodes attrs text n) 1)
+                (return 1))
+              (let [^I32 sh (node-at nodes n (nf-shadow))]
+                (if (>= sh 0)
+                  (if (== (node-at nodes sh (nf-kind)) (nk-shadow))
+                    (cells-push stack sh))))))
+        (if (== kind (nk-text))
+          (let [^I32 up (node-at nodes n (nf-parent))]
+            (if (>= up 0)
+              (if (and (== (node-at nodes up (nf-kind)) (nk-element))
+                       (== (node-at nodes up (nf-tag)) (tag-style)))
+                (let [^I32 at (node-at nodes n (nf-start))
+                      ^I32 span (node-at nodes n (nf-span))]
+                  (if (or (== (lz-run-has text at span (lz-w-url)) 1)
+                          (== (lz-run-has text at span (lz-w-import)) 1))
+                    (return 1)))))))
+        (let [^:mut ^I32 c (first-child nodes n)]
+          (while (>= c 0)
+            (do (cells-push stack c)
+                (set c (node-at nodes c (nf-next))))))))
+    (return 0)))
+
+(defn ^I32 lz-flat-parent [^Cells fpar ^Cells nodes ^I32 n]
+  (comment "The flat tree's parent, or the DOM's where the walk did not")
+  (comment "reach the node.")
+  (if (< n (cells-len fpar))
+    (if (>= (cells-at fpar n) 0)
+      (return (cells-at fpar n))))
+  (return (node-at nodes n (nf-parent))))
+
+(defn ^I32 lz-box-parent [^Cells fpar ^Cells nodes ^Cells disp ^I32 n]
+  (comment "The nearest flat ancestor element that makes a box of its own")
+  (comment "-- through `display: contents` -- or -1.")
+  (let [^:mut ^I32 up (lz-flat-parent fpar nodes n)]
+    (while (>= up 0)
+      (do (if (== (node-at nodes up (nf-kind)) (nk-element))
+            (if (!= (lz-outer disp up) (ot-contents))
+              (return up)))
+          (set up (lz-flat-parent fpar nodes up))))
+    (return -1)))
+
+(defn ^I32 lz-flags-of [^Cells xr ^I32 el]
+  (comment "The parts of `el`'s last applied answer (-2 when this run")
+  (comment "applied none), plus 16 when it was reached into.")
+  (let [^:mut ^I32 i 0
+        ^:mut ^I32 flags -2
+        ^:mut ^I32 reached 0]
+    (while (< i (cells-len xr))
+      (do (if (== (cells-at xr i) el)
+            (let [^I32 f (cells-at xr (+ i 1))]
+              (if (< f 0)
+                (set reached 1)
+                (set flags f))))
+          (set i (+ i 2))))
+    (if (< flags 0)
+      (return flags))
+    (return (+ flags (* reached 16)))))
+
+(defn ^I32 lz-has [^I32 flags ^I32 bit]
+  (return (rem (quot flags bit) 2)))
+
+(defn ^I32 lz-sized-by-content [^Blob t ^Cells rows ^Cells nodes ^Cells disp
+                                ^Cells fpar ^I32 a]
+  (comment "Does box `a` size from its content: a float or an absolute box,")
+  (comment "an atomic inline, a table cell (auto table layout), or a flex or")
+  (comment "grid item (its box parent no block container, `lz-in-order`)?")
+  (let [^I32 ao (lz-outer disp a)
+        ^I32 ai (lz-inner disp a)]
+    (if (or (== ao (ot-contents)) (== ao (ot-none)))
+      (return 0))
+    (if (== (lz-floats t rows nodes a) 1)
+      (return 1))
+    (if (and (== ao (ot-inline)) (!= ai (it-flow)))
+      (return 1))
+    (if (== ai (it-table-cell))
+      (return 1))
+    (let [^I32 pbox (lz-box-parent fpar nodes disp a)]
+      (if (>= pbox 0)
+        (let [^I32 pin (lz-inner disp pbox)]
+          (if (== (lz-in-order pin) 0)
+            (return 1)))))
+    (return 0)))
+
+(defn ^:pub ^I32 lz-reason [^Cells xr ^Cells nodes ^Cells attrs ^Cells text
+                            ^Blob t ^Cells rows ^Cells disp ^Cells fpar
+                            ^I32 host]
+  (comment "Host `host`'s answer: `lz-eligible`, or the first reason it is")
+  (comment "not, in the order the module's head gives them.")
+  (let [^I32 flags (lz-flags-of xr host)
+        ^I32 outer (lz-outer disp host)]
+    (if (>= flags 0)
+      (do (if (== (lz-has flags (xa-children)) 1)
+            (return (lz-replaces-children)))
+          (if (== (lz-has flags 16) 1)
+            (return (lz-queried)))))
+    (if (== outer (ot-none))
+      (return (lz-eligible)))
+    (if (!= outer (ot-contents))
+      (do (if (!= outer (ot-block))
+            (return (lz-not-block-level)))
+          (if (== (lz-flow-inner (lz-inner disp host)) 0)
+            (return (lz-not-block-container)))
+          (if (== (lz-floats t rows nodes host) 1)
+            (return (lz-out-of-flow)))))
+    (let [^I32 boxed (lz-box-parent fpar nodes disp host)]
+      (if (>= boxed 0)
+        (if (== (lz-in-order (lz-inner disp boxed)) 0)
+          (return (lz-parent-not-in-order)))))
+    (let [^:mut ^I32 a (lz-flat-parent fpar nodes host)]
+      (while (>= a 0)
+        (do (if (== (node-at nodes a (nf-kind)) (nk-element))
+              (if (== (lz-sized-by-content t rows nodes disp fpar a) 1)
+                (return (lz-intrinsic-ancestor))))
+            (set a (lz-flat-parent fpar nodes a)))))
+    (if (== (lz-shadow-fetches nodes attrs text host) 1)
+      (return (lz-undeclared-resources)))
+    (return (lz-eligible))))
+
+(defn ^:pub ^I32 lz-hosts [^:mut ^Cells out ^Cells xr ^Cells nodes
+                           ^Cells attrs ^Cells text ^Blob t ^Cells rows
+                           ^Cells disp]
+  (comment "Every host this run expanded with a shadow root, in the order")
+  (comment "they were first expanded, with its answer: pairs of the host")
+  (comment "and `lz-reason`. Answers how many hosts.")
+  (cells-drop out 0)
+  (if (== (cells-len xr) 0)
+    (return 0))
+  (let [^Cells slotof (new-cells)
+        ^Cells order (new-cells)
+        ^Cells fpar (new-cells)
+        ^Cells seen (new-cells)
+        ^I32 nn (node-count nodes)
+        ^:mut ^I32 i 0]
+    (assign slotof nodes attrs text)
+    (fl-walk order fpar nodes slotof 0)
+    (cells-fill seen nn 0)
+    (while (< i (cells-len xr))
+      (let [^I32 el (cells-at xr i)
+            ^I32 f (cells-at xr (+ i 1))]
+        (if (and (>= f 0) (and (>= el 0) (< el nn)))
+          (if (== (cells-at seen el) 0)
+            (do (cells-set seen el 1)
+                (if (== (lz-has f (xa-shadow)) 1)
+                  (let [^I32 why (lz-reason xr nodes attrs text t rows disp
+                                            fpar el)]
+                    (cells-push out el)
+                    (cells-push out why))))))
+        (set i (+ i 2))))
+    (return (quot (cells-len out) 2))))
+
+;; ------------------------------------------------------------ the report
+
+(defn ^I32 lz-say [^:mut ^Bytes out ^I32 w]
+  (let [^I32 at (lz-word-at w)
+        ^I32 n (lz-word-len w)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (bytes-push out (lz-byte 0 (+ at i)))
+          (set i (+ i 1))))
+    (return n)))
+
+(defn ^I32 lz-say-int [^:mut ^Bytes out ^I32 v]
+  (comment "A non-negative integer in decimal.")
+  (let [^Cells digits (new-cells)
+        ^:mut ^I32 x v]
+    (if (== x 0)
+      (cells-push digits 48))
+    (while (> x 0)
+      (do (cells-push digits (+ 48 (rem x 10)))
+          (set x (quot x 10))))
+    (let [^:mut ^I32 k (- (cells-len digits) 1)]
+      (while (>= k 0)
+        (do (bytes-push out (cells-at digits k))
+            (set k (- k 1)))))
+    (return (cells-len digits))))
+
+(defn ^I32 lz-say-cp [^:mut ^Bytes out ^I32 c]
+  (comment "One code point as UTF-8.")
+  (if (< c 128)
+    (do (bytes-push out c)
+        (return 1)))
+  (if (< c 2048)
+    (do (bytes-push out (+ 192 (quot c 64)))
+        (bytes-push out (+ 128 (rem c 64)))
+        (return 2)))
+  (if (< c 65536)
+    (do (bytes-push out (+ 224 (quot c 4096)))
+        (bytes-push out (+ 128 (rem (quot c 64) 64)))
+        (bytes-push out (+ 128 (rem c 64)))
+        (return 3)))
+  (bytes-push out (+ 240 (quot c 262144)))
+  (bytes-push out (+ 128 (rem (quot c 4096) 64)))
+  (bytes-push out (+ 128 (rem (quot c 64) 64)))
+  (bytes-push out (+ 128 (rem c 64)))
+  (return 4))
+
+(defn ^:pub ^I32 lz-report [^:mut ^Bytes out ^Cells xr ^Cells nodes
+                            ^Cells attrs ^Cells text ^Blob t ^Cells rows
+                            ^Cells disp]
+  (comment "The diagnostic: a line per host `lz-hosts` lists -- its tag")
+  (comment "name, its node number and `lazy`, or `eager` and the reason:")
+  (comment "`x-ledger 12 eager intrinsic-ancestor`. Empty when this run")
+  (comment "expanded no host. Answers how many hosts.")
+  (let [^Cells hosts (new-cells)
+        ^I32 n (lz-hosts hosts xr nodes attrs text t rows disp)
+        ^:mut ^I32 h 0]
+    (while (< h n)
+      (let [^I32 el (cells-at hosts (* h 2))
+            ^I32 why (cells-at hosts (+ (* h 2) 1))
+            ^I32 at (node-at nodes el (nf-start))
+            ^I32 span (node-at nodes el (nf-span))
+            ^:mut ^I32 i 0]
+        (while (< i span)
+          (do (lz-say-cp out (cells-at text (+ at i)))
+              (set i (+ i 1))))
+        (bytes-push out 32)
+        (lz-say-int out el)
+        (bytes-push out 32)
+        (if (== why (lz-eligible))
+          (lz-say out (lz-w-lazy))
+          (do (lz-say out (lz-w-eager))
+              (bytes-push out 32)
+              (lz-say out (+ why 1))))
+        (bytes-push out 10)
+        (set h (+ h 1))))
+    (return n)))

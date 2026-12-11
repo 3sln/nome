@@ -18,10 +18,11 @@
 ;; children in one go needs no such memory, and it is what a box tree wants
 ;; anyway: layout walks a node's children, not a node's successor.
 (ns nome.flat
-  (:require [nome.lang :refer [I32 Cells]]
+  (:require [nome.lang :refer [I32 Cells new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop cells-set]]
             [nome.dom :refer [nf-kind nf-parent nf-next nf-tag nf-shadow
-                              nk-element nk-shadow node-at first-child]]
+                              nk-element nk-shadow node-at node-count
+                              first-child]]
             [nome.tags :refer [tag-slot]]
             [nome.slots :refer [slot-of]]
             [kin.lang :refer [defn declarefn return let set while if comment
@@ -148,3 +149,67 @@
                   (set k (+ k 1)))))
           (set i (+ i 1))))
     (return acc)))
+
+;; ------------------------------------------------- the flat tree, walked whole
+;;
+;; BG2a (D1641): COUNTERS AND THE STRUCTURE TREE FOLLOW THE FLAT TREE, not the
+;; DOM. CSS Scoping 1 2.2 builds boxes from the flattened element tree, and
+;; css-lists-3 4.4 resolves counters over the element tree the boxes come
+;; from -- so a `<li>` slotted between two of a shadow root's own items is
+;; numbered between them, as Chrome numbers it; and the accessibility tree a
+;; tagged PDF's structure is (PDF/UA-1 7.1, HTML-AAM) is the flat tree too.
+;; Before D1641 both walked the DOM (`nf-parent`/`nf-prev`, shadow root
+;; first): a host's shadow items, then its light children, as siblings of the
+;; shadow tree rather than children of the slot that took them.
+;;
+;; `fl-walk` is the order those two need: every node the flattened tree
+;; reaches from `root`, in PRE-ORDER, and each one's FLAT PARENT -- the slot
+;; it was assigned to, the host for a shadow root's own children, the DOM
+;; parent otherwise. A node the flat tree does not reach (a host's child no
+;; slot took, a slot's fallback once something was assigned) keeps parent
+;; -1 and is not in the order.
+
+(defn ^:pub ^I32 fl-has-shadow [^Cells nodes]
+  (comment "Does any element host a shadow root? A document with none has a")
+  (comment "flat tree that IS its DOM tree, and its callers keep the DOM walk.")
+  (let [^I32 n (node-count nodes)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (node-at nodes i (nf-kind)) (nk-element))
+            (let [^I32 sh (node-at nodes i (nf-shadow))]
+              (if (>= sh 0)
+                (if (== (node-at nodes sh (nf-kind)) (nk-shadow))
+                  (return 1)))))
+          (set i (+ i 1))))
+    (return 0)))
+
+(defn ^:pub ^I32 fl-walk [^:mut ^Cells order ^:mut ^Cells fpar ^Cells nodes
+                          ^Cells slotof ^I32 root]
+  (comment "The flat tree from `root` in pre-order into `order`, and every")
+  (comment "node's flat parent into `fpar` (-1: the root, or a node the flat")
+  (comment "tree does not reach). Answers how many nodes it reached.")
+  (cells-drop order 0)
+  (cells-drop fpar 0)
+  (let [^I32 n (node-count nodes)
+        ^Cells stack (new-cells)
+        ^Cells kids (new-cells)
+        ^Cells fstack (new-cells)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (cells-push fpar -1)
+          (set i (+ i 1))))
+    (cells-push stack root)
+    (while (> (cells-len stack) 0)
+      (let [^I32 top (- (cells-len stack) 1)
+            ^I32 node (cells-at stack top)]
+        (cells-drop stack top)
+        (cells-push order node)
+        (cells-drop kids 0)
+        (let [^I32 got (flat-children kids fstack nodes slotof node)
+              ^:mut ^I32 k (- got 1)]
+          (while (>= k 0)
+            (let [^I32 c (cells-at kids k)]
+              (cells-set fpar c node)
+              (cells-push stack c)
+              (set k (- k 1)))))))
+    (return (cells-len order))))

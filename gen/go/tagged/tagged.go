@@ -9,6 +9,7 @@ import (
 	"nome/cryptwords"
 	"nome/dom"
 	"nome/extension"
+	"nome/flat"
 	"nome/formvalue"
 	"nome/genalt"
 	"nome/kwtable"
@@ -19,6 +20,7 @@ import (
 	"nome/port"
 	"nome/roles"
 	"nome/settings"
+	"nome/slots"
 	"nome/svgdata"
 	"nome/svglink"
 	"nome/tags"
@@ -799,7 +801,7 @@ func stTableBody(tree *port.Cells, table int32) int32 {
 	return 1
 }
 
-func stEnsure(nodes *port.Cells, attrs *port.Cells, text *port.Cells, xroles *port.Cells, el int32, fallback int32, tree *port.Cells) int32 {
+func stEnsure(nodes *port.Cells, attrs *port.Cells, text *port.Cells, xroles *port.Cells, el int32, fallback int32, tree *port.Cells, fpar *port.Cells) int32 {
 	var doc int32 = port.CellsAt(tree, 0) - 1
 	if el < 0 {
 		return fallback
@@ -812,11 +814,19 @@ func stEnsure(nodes *port.Cells, attrs *port.Cells, text *port.Cells, xroles *po
 	var kind int32 = dom.NodeAt(nodes, el, dom.NfKind())
 	var role int32 = -1
 	var group int32 = 0
+	// D1641: THE FLAT TREE'S PARENT, as the accessibility tree has it
+	// (HTML-AAM): a slotted node is its slot's child, a shadow root's
+	// own its host's. `fpar` is empty without a shadow root.
+	if el < port.CellsLen(fpar) {
+		if port.CellsAt(fpar, el) >= 0 {
+			up = port.CellsAt(fpar, el)
+		}
+	}
 	if boxtree.BxGeneratedEl(nodes, text, up) < -1 {
 		up = -1
 	}
 	if up >= 0 {
-		parent = stEnsure(nodes, attrs, text, xroles, up, doc, tree)
+		parent = stEnsure(nodes, attrs, text, xroles, up, doc, tree, fpar)
 	}
 	if StAt(tree, parent, 14) >= 0 {
 		parent = StAt(tree, parent, 14)
@@ -957,11 +967,15 @@ func stSourceRank(ranks *port.Cells, tree *port.Cells, item int32, original int3
 	return -1
 }
 
-func StLogicalOrder(nodes *port.Cells, tree *port.Cells) int32 {
+func StLogicalOrder(nodes *port.Cells, tree *port.Cells, forder *port.Cells) int32 {
 	treeV := tree.V
+	forderV := forder.V
 	// Box repair can move a bottom caption behind its table body.
 	// Sort the original children by DOM preorder, retaining synthetic
 	// and detached generated children in their before/after slots.
+	// D1641: by the FLAT tree's pre-order (`forder`, `fl-walk`) where
+	// the document has a shadow root -- a slotted node ranks at its
+	// slot, not after the host's whole shadow tree.
 	var ranks *port.Cells = port.NewCells()
 	var stack *port.Cells = port.NewCells()
 	var all *port.Cells = port.NewCells()
@@ -973,7 +987,15 @@ func StLogicalOrder(nodes *port.Cells, tree *port.Cells) int32 {
 		port.CellsPush(ranks, -1)
 		i += 1
 	}
-	if original > 0 {
+	if int32(len(forderV)) > 0 {
+		for rank < int32(len(forderV)) {
+			var fnode int32 = forderV[rank]
+			if fnode < original {
+				port.CellsSet(ranks, fnode, rank)
+			}
+			rank += 1
+		}
+	} else if original > 0 {
 		port.CellsPush(stack, 0)
 	}
 	for port.CellsLen(stack) > 0 {
@@ -1152,7 +1174,7 @@ func StContents(out *port.Cells, tree *port.Cells, el int32) int32 {
 	return 1
 }
 
-func stSvgLinks(nodes *port.Cells, attrs *port.Cells, text *port.Cells, xroles *port.Cells, tree *port.Cells) int32 {
+func stSvgLinks(nodes *port.Cells, attrs *port.Cells, text *port.Cells, xroles *port.Cells, tree *port.Cells, fpar *port.Cells) int32 {
 	var i int32 = 0
 	var made int32 = 0
 	for i < dom.NodeCount(nodes) {
@@ -1163,7 +1185,7 @@ func stSvgLinks(nodes *port.Cells, attrs *port.Cells, text *port.Cells, xroles *
 				if StAt(tree, root, 1) >= 0 {
 					if StAt(tree, i, 1) < 0 {
 						var up int32 = dom.NodeAt(nodes, i, dom.NfParent())
-						var owner int32 = stEnsure(nodes, attrs, text, xroles, up, root, tree)
+						var owner int32 = stEnsure(nodes, attrs, text, xroles, up, root, tree, fpar)
 						stChild(tree, i, owner, roles.RoLink())
 						made += 1
 					}
@@ -1181,11 +1203,20 @@ func StBuild(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port
 		return 0
 	}
 	var xroles *port.Cells = port.NewCells()
+	var forder *port.Cells = port.NewCells()
+	var fpar *port.Cells = port.NewCells()
 	var nb int32 = boxtree.BxCount(boxes)
 	var nn int32 = ((dom.NodeCount(nodes) * 3) + (nb * 2)) + 1
 	var stack *port.Cells = port.NewCells()
 	var i int32 = 0
 	StAuthorRoles(nodes, attrs, text, t, rows, xroles)
+	// D1641: the structure follows the FLAT tree (the one the boxes
+	// are built from), so a document with shadow roots has it walked.
+	if flat.FlHasShadow(nodes) == 1 {
+		var slotof *port.Cells = port.NewCells()
+		slots.Assign(slotof, nodes, attrs, text)
+		flat.FlWalk(forder, fpar, nodes, slotof, 0)
+	}
 	port.CellsPush(tree, nn)
 	port.CellsPush(tree, nb)
 	port.CellsPush(tree, 0)
@@ -1218,7 +1249,7 @@ func StBuild(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port
 		}
 		if decorative == 0 {
 			if el >= 0 {
-				owner = stEnsure(nodes, attrs, text, xroles, el, owner, tree)
+				owner = stEnsure(nodes, attrs, text, xroles, el, owner, tree, fpar)
 			}
 		}
 		// D1416: an element of no type of its own laid out as a list
@@ -1314,8 +1345,8 @@ func StBuild(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port
 			kid -= 1
 		}
 	}
-	stSvgLinks(nodes, attrs, text, xroles, tree)
-	StLogicalOrder(nodes, tree)
+	stSvgLinks(nodes, attrs, text, xroles, tree, fpar)
+	StLogicalOrder(nodes, tree, forder)
 	i = 0
 	for i < nn {
 		if StAt(tree, i, 1) == roles.RoTable() {

@@ -823,6 +823,14 @@ pub unsafe extern "C" fn nome_registry_comment(doc: *mut nome_api::Document)
     }
 }
 
+/// The lazy-expansion diagnostic (BG2a, D1642; SPEC 2.0.4), after `nome_resolve`.
+#[no_mangle]
+pub unsafe extern "C" fn nome_lazy_eligibility(doc: *mut nome_api::Document,
+                                               eng: *const nome_api::Engine) -> NomeStr {
+    let (Some(d), Some(e)) = (doc.as_mut(), eng.as_ref()) else { return NomeStr::empty() };
+    guard(NomeStr::empty(), || NomeStr::new(d.lazy_eligibility(e)))
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn nome_expanded(doc: *mut nome_api::Document, el: i32)
                                        -> i32 {

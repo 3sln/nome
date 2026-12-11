@@ -1,0 +1,48 @@
+#!/bin/sh
+# Does a lazy render equal the eager one, and does the lazy-eligibility rule
+# answer what each fixture says? (BG2a, D1642; SPEC 2.0.4)
+#
+#     kin/scripts/bglazy              every case in test/bglazy/cases.txt
+#     kin/scripts/bglazy ledger       only cases whose name contains that
+#     kin/scripts/bglazy ledger -v    and what they wanted
+#
+# A gate: it exits non-zero on any failure.
+#
+# THE SCAFFOLD OF BG2's LAZY == EAGER GATE. Laziness is an execution strategy
+# and must be unobservable: a lazily expanded host's PDF is the eager one byte
+# for byte (the spike, docs/research/bulk-generators-spike-2026-12.md 5.1). Each
+# case renders twice -- `Engine.Render` in one call, and the staged path the lazy
+# strategy will take (expand, resolve, ask the eligibility rule, project, emit)
+# -- and compares the files. Until BG2b both paths are eager, so what the
+# comparison proves today is that asking the rule changes nothing it reads; BG2b
+# makes the second path lazy and this comparison is then the whole claim.
+#
+# AND IT IS REAL NOW, because each case also states its eligibility report --
+# which host is lazy and which goes eager, and why -- and the report is checked
+# line for line. The fixtures name the BG3 shapes: a ledger whose shadow tree is
+# the whole table (eligible), the same ledger floated, as a flex item, as a
+# table cell, slotted into a grid, and a page of hosts of several kinds.
+nome_cap="$(cd "$(dirname "$0")" && pwd)/cap"
+set -e
+cd "$(dirname "$0")/../.."
+repo=$(pwd)
+
+command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-bglazy.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+./kin/scripts/emit > /dev/null
+for m in $(ls gen/go); do
+  mkdir -p "$work/$m"
+  cp "gen/go/$m/$m.go" "$work/$m/"
+done
+for h in host/go/*/; do
+  m=$(basename "$h")
+  mkdir -p "$work/$m"
+  cp -R "$h". "$work/$m/"
+done
+printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
+mkdir -p "$work/bglazy"
+cp kin/scripts/bglazy.go "$work/bglazy/main.go"
+cd "$work" && "$nome_cap" 1800 go run ./bglazy "$repo/test/bglazy/cases.txt" "${1:-}" "${2:-}"

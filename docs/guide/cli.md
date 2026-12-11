@@ -159,6 +159,10 @@ under the name `OUTPUT.part` beside it until the render succeeds, then renamed;
 a render that fails leaves neither. Page PNGs and SVGs are written whole, a
 file a page.
 
+## Lazy expansion
+
+`--lazy-report` writes a line per shadow host the render expanded to standard error, `nome: lazy-expansion: <tag> <node> lazy` or `... eager <reason>` ([SPEC 2.0.4](../../SPEC.md#204-lazy-expansion-which-hosts-may-be-laid-out-as-they-are-reached-bg2a-d1642)). The command registers no expanders yet (BG3b), so today it reports nothing.
+
 ## Supported API
 
 Only what this guide names is the supported API (D1571); anything else may change in any 0.x release. Flags and environment variables `nome --help` does not list are not API.

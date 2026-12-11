@@ -134,4 +134,55 @@ internal static class Flat {
         }
         return acc;
     }
+    public static int FlHasShadow(Port.Cells nodes) {
+        // Does any element host a shadow root? A document with none has a
+        // flat tree that IS its DOM tree, and its callers keep the DOM walk.
+        int n = Dom.NodeCount(nodes);
+        int i = 0;
+        while (i < n) {
+            if (Dom.NodeAt(nodes, i, Dom.NfKind()) == Dom.NkElement()) {
+                int sh = Dom.NodeAt(nodes, i, Dom.NfShadow());
+                if (sh >= 0) {
+                    if (Dom.NodeAt(nodes, sh, Dom.NfKind()) == Dom.NkShadow()) {
+                        return 1;
+                    }
+                }
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    public static int FlWalk(Port.Cells order, Port.Cells fpar, Port.Cells nodes, Port.Cells slotof, int root) {
+        // The flat tree from `root` in pre-order into `order`, and every
+        // node's flat parent into `fpar` (-1: the root, or a node the flat
+        // tree does not reach). Answers how many nodes it reached.
+        Port.CellsDrop(order, 0);
+        Port.CellsDrop(fpar, 0);
+        int n = Dom.NodeCount(nodes);
+        Port.Cells stack = Port.NewCells();
+        Port.Cells kids = Port.NewCells();
+        Port.Cells fstack = Port.NewCells();
+        int i = 0;
+        while (i < n) {
+            Port.CellsPush(fpar, -1);
+            i += 1;
+        }
+        Port.CellsPush(stack, root);
+        while (Port.CellsLen(stack) > 0) {
+            int top = Port.CellsLen(stack) - 1;
+            int node = Port.CellsAt(stack, top);
+            Port.CellsDrop(stack, top);
+            Port.CellsPush(order, node);
+            Port.CellsDrop(kids, 0);
+            int got = FlatChildren(kids, fstack, nodes, slotof, node);
+            int k = got - 1;
+            while (k >= 0) {
+                int c = Port.CellsAt(kids, k);
+                Port.CellsSet(fpar, c, node);
+                Port.CellsPush(stack, c);
+                k -= 1;
+            }
+        }
+        return Port.CellsLen(order);
+    }
 }

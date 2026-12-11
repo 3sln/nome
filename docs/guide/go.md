@@ -182,6 +182,10 @@ The document input is a built DOM; `Expand(html)` is the HTML compiler and `Expa
 
 The library's version is `nome.Version()` (version.edn's, as the module was packaged; D1536).
 
+## Lazy expansion
+
+After the resolve phase, `doc.LazyEligibility(eng)` (a `string`) says which shadow hosts this engine expanded could be laid out lazily, as layout reaches them (BG2, ROADMAP): a line per host in the order it was expanded, its tag name, its node number and `lazy`, or `eager` and the first reason it is not (`x-ledger 12 eager intrinsic-ancestor`), and "" when the engine expanded none. The rule and the eight reasons are [SPEC 2.0.4](../../SPEC.md#204-lazy-expansion-which-hosts-may-be-laid-out-as-they-are-reached-bg2a-d1642). Every render is still eager; the report says what a later release will do.
+
 ## Supported API
 
 Only what this guide names is the supported API (D1571); anything else may change in any 0.x release. The runtime package the generated code calls is `internal/port` in the published module, so nothing outside it can import it. The layout-inspection methods the gates read (`Document.Display`, `BoxTree`, `BoxAt`, `LayoutFacts`, `TextPass`, `PaintBoxes`, `Marshal`, `Unmarshal`, `Projection.DisplayList`, `LayoutWork`, `TextCache`, `Rounds`, `Config.SettingOf`) and `QuirksSheet`, `HintsSheet` and `EncodingSheet` stay exported, because nome's gates live in other packages, and say `Internal:` in their doc comments.

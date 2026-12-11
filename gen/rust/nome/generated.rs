@@ -15,6 +15,7 @@ use crate::nome::csstokens::*;
 use crate::nome::display::*;
 use crate::nome::dom::*;
 use crate::nome::firstletter::*;
+use crate::nome::flat::*;
 use crate::nome::formvalue::*;
 use crate::nome::genalt::*;
 use crate::nome::gradientname::*;
@@ -31,6 +32,7 @@ use crate::nome::props::*;
 use crate::nome::quotes::*;
 use crate::nome::selectors::*;
 use crate::nome::sheet::*;
+use crate::nome::slots::*;
 use crate::nome::substitute::*;
 use crate::nome::tags::*;
 use crate::nome::usedtext::*;
@@ -1307,47 +1309,198 @@ pub(crate) fn gn_counter_read(v: &mut Vec<u8>, reset: i32, dflt: i32, mut out: &
     crate::port::cells_push(out, ct_list_item_amount(b, toks, dflt));
     return has;
 }
-pub(crate) fn gn_li_values(style: &mut crate::port::Cells, index: &mut crate::port::Cells, nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, cel: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn gn_flat(mut ftree: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells) -> i32 {
+    // D1641: the flat tree for the rows (`gn-plan`) -- EMPTY for a
+    // document with no shadow root, whose flat tree is its DOM tree;
+    // otherwise how many nodes it reaches, those nodes in pre-order, then
+    // every node's flat parent (`fl-walk`). The slots are assigned again
+    // here, as the box tree's were (`assign` over the same nodes), so the
+    // rows and the boxes are one tree.
+    crate::port::cells_drop(ftree, 0);
+    if fl_has_shadow(nodes) == 0 {
+        return 0;
+    }
+    let slotof: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let order: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fpar: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    assign(slotof, nodes, attrs, text);
+    fl_walk(order, fpar, nodes, slotof, 0);
+    crate::port::cells_push(ftree, crate::port::cells_len(order));
+    while i < crate::port::cells_len(order) {
+        crate::port::cells_push(ftree, crate::port::cells_at(order, i));
+        i += 1;
+    }
+    i = 0;
+    while i < crate::port::cells_len(fpar) {
+        crate::port::cells_push(ftree, crate::port::cells_at(fpar, i));
+        i += 1;
+    }
+    return crate::port::cells_at(ftree, 0);
+}
+pub(crate) fn gn_flat_parent(ftree: &mut crate::port::Cells, node: i32) -> i32 {
+    let at: i32 = (1 + crate::port::cells_at(ftree, 0)) + node;
+    if at >= crate::port::cells_len(ftree) {
+        return -1;
+    }
+    return crate::port::cells_at(ftree, at);
+}
+pub(crate) fn gn_plan_stride() -> i32 {
+    return 4;
+}
+pub(crate) fn gn_plan(mut plan: &mut crate::port::Cells, ftree: &mut crate::port::Cells, nodes: &mut crate::port::Cells, cel: &mut crate::port::Cells) -> i32 {
+    // The rows' order (D1641): per element FOUR cells -- the element,
+    // its parent and its preceding sibling (the nearest ELEMENT along
+    // each chain, -1 for none) and whether the flat tree reaches it --
+    // in TREE ORDER, which css-lists-3 4.4 resolves counters in and
+    // css-content-3 2.4.2 runs quote depth in. THE TREE IS THE FLAT
+    // TREE (CSS Scoping 1 2.2, the tree the boxes are built from): a
+    // slotted element is its slot's child, between the slot's preceding
+    // and following siblings. With no shadow root (`flat` empty) that
+    // is the DOM, walked as before. An element the flat tree does not
+    // reach -- a host's child no slot took -- makes no box, so it comes
+    // after every element that does, unboxed, with its DOM parent and
+    // sibling only where those are unreached too. Answers how many.
+    crate::port::cells_drop(plan, 0);
+    let n: i32 = cw_el_count(cel);
+    let nn: i32 = node_count(nodes);
+    if crate::port::cells_len(ftree) == 0 {
+        let mut p: i32 = 0;
+        while p < n {
+            let e: i32 = cw_el_at(cel, p);
+            let mut parent: i32 = -1;
+            let mut prev: i32 = -1;
+            let mut up: i32 = node_at(nodes, e, nf_parent());
+            let mut back: i32 = node_at(nodes, e, nf_prev());
+            while up >= 0 {
+                if cw_pos_of(cel, up) >= 0 {
+                    parent = up;
+                    up = -1;
+                } else {
+                    up = node_at(nodes, up, nf_parent());
+                }
+            }
+            while back >= 0 {
+                if cw_pos_of(cel, back) >= 0 {
+                    prev = back;
+                    back = -1;
+                } else {
+                    back = node_at(nodes, back, nf_prev());
+                }
+            }
+            crate::port::cells_push(plan, e);
+            crate::port::cells_push(plan, parent);
+            crate::port::cells_push(plan, prev);
+            crate::port::cells_push(plan, 1);
+            p += 1;
+        }
+        return n;
+    }
+    let seen: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lastkid: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let reached: i32 = crate::port::cells_at(ftree, 0);
+    let mut i: i32 = 0;
+    crate::port::cells_fill(seen, nn, 0);
+    crate::port::cells_fill(lastkid, nn, -1);
+    while i < reached {
+        let node: i32 = crate::port::cells_at(ftree, 1 + i);
+        if cw_pos_of(cel, node) >= 0 {
+            let fp: i32 = gn_flat_parent(ftree, node);
+            let mut parent: i32 = -1;
+            let mut prev: i32 = -1;
+            let mut up: i32 = fp;
+            while up >= 0 {
+                if cw_pos_of(cel, up) >= 0 {
+                    parent = up;
+                    up = -1;
+                } else {
+                    up = gn_flat_parent(ftree, up);
+                }
+            }
+            if fp >= 0 {
+                prev = crate::port::cells_at(lastkid, fp);
+                crate::port::cells_set(lastkid, fp, node);
+            }
+            crate::port::cells_set(seen, node, 1);
+            crate::port::cells_push(plan, node);
+            crate::port::cells_push(plan, parent);
+            crate::port::cells_push(plan, prev);
+            crate::port::cells_push(plan, 1);
+        }
+        i += 1;
+    }
+    let mut p2: i32 = 0;
+    while p2 < n {
+        let e2: i32 = cw_el_at(cel, p2);
+        if crate::port::cells_at(seen, e2) == 0 {
+            let mut parent: i32 = -1;
+            let mut prev: i32 = -1;
+            let mut up: i32 = node_at(nodes, e2, nf_parent());
+            let mut back: i32 = node_at(nodes, e2, nf_prev());
+            while up >= 0 {
+                if cw_pos_of(cel, up) >= 0 {
+                    if crate::port::cells_at(seen, up) == 0 {
+                        parent = up;
+                    }
+                    up = -1;
+                } else {
+                    up = node_at(nodes, up, nf_parent());
+                }
+            }
+            while back >= 0 {
+                if cw_pos_of(cel, back) >= 0 {
+                    if crate::port::cells_at(seen, back) == 0 {
+                        prev = back;
+                    }
+                    back = -1;
+                } else {
+                    back = node_at(nodes, back, nf_prev());
+                }
+            }
+            crate::port::cells_push(plan, e2);
+            crate::port::cells_push(plan, parent);
+            crate::port::cells_push(plan, prev);
+            crate::port::cells_push(plan, 0);
+        }
+        p2 += 1;
+    }
+    return crate::port::cells_len(plan) / gn_plan_stride();
+}
+pub(crate) fn gn_li_values(style: &mut crate::port::Cells, index: &mut crate::port::Cells, nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, cel: &mut crate::port::Cells, ftree: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // Every element's `list-item` counter value, css-lists-3 4, by its
     // position in `cel` (`listItemValue`): every element's row in TREE
-    // ORDER -- its parent and preceding sibling (the nearest element
-    // along each chain), whether it generates a box, its three counter
+    // ORDER (`gn-plan`, the flat tree's since D1641) -- its parent and
+    // preceding sibling, whether it generates a box, its three counter
     // properties and whether it is a list item -- resolved once by
     // `ct-resolve` (D862).
     crate::port::cells_drop(out, 0);
     let n: i32 = cw_el_count(cel);
+    let plan: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rowof: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let tree: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let row: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let drow: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let raw: &mut Vec<u8> = &mut Vec::<u8>::new();
     let v: &mut Vec<u8> = &mut Vec::<u8>::new();
-    let mut p: i32 = 0;
-    while p < n {
-        let e: i32 = cw_el_at(cel, p);
+    let rows: i32 = gn_plan(plan, ftree, nodes, cel);
+    let mut q: i32 = 0;
+    crate::port::cells_fill(rowof, node_count(nodes), -1);
+    while q < rows {
+        let at: i32 = q * gn_plan_stride();
+        let e: i32 = crate::port::cells_at(plan, at);
+        let pe: i32 = crate::port::cells_at(plan, at + 1);
+        let se: i32 = crate::port::cells_at(plan, at + 2);
         let mut parent: i32 = -1;
         let mut prev: i32 = -1;
-        let mut boxed: i32 = 1;
+        let mut boxed: i32 = crate::port::cells_at(plan, at + 3);
         let mut li: i32 = 0;
-        let mut up: i32 = node_at(nodes, e, nf_parent());
-        let mut back: i32 = node_at(nodes, e, nf_prev());
-        while up >= 0 {
-            let pu: i32 = cw_pos_of(cel, up);
-            if pu >= 0 {
-                parent = pu;
-                up = -1;
-            } else {
-                up = node_at(nodes, up, nf_parent());
-            }
+        if pe >= 0 {
+            parent = crate::port::cells_at(rowof, pe);
         }
-        while back >= 0 {
-            let pb: i32 = cw_pos_of(cel, back);
-            if pb >= 0 {
-                prev = pb;
-                back = -1;
-            } else {
-                back = node_at(nodes, back, nf_prev());
-            }
+        if se >= 0 {
+            prev = crate::port::cells_at(rowof, se);
         }
+        crate::port::cells_set(rowof, e, q);
         gn_value(style, index, nodes, cnames, ctext, cdt, cdx, cdb, e, prop_display(), raw, v);
         if gn_display(v, drow) == 1 {
             if crate::port::cells_at(drow, 0) == ot_none() {
@@ -1363,15 +1516,16 @@ pub(crate) fn gn_li_values(style: &mut crate::port::Cells, index: &mut crate::po
         gn_value(style, index, nodes, cnames, ctext, cdt, cdx, cdb, e, prop_counter_set(), raw, v);
         gn_counter_read(v, 0, 0, row);
         ct_push_row(tree, parent, prev, boxed, crate::port::cells_at(row, 0), crate::port::cells_at(row, 1), crate::port::cells_at(row, 2), crate::port::cells_at(row, 3), crate::port::cells_at(row, 4), crate::port::cells_at(row, 5), li);
-        p += 1;
+        q += 1;
     }
     let sets: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let idx: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let mut q: i32 = 0;
+    let mut r: i32 = 0;
     ct_resolve(tree, ct_implicit(), sets, idx);
-    while q < n {
-        crate::port::cells_push(out, ct_value(idx, sets, q));
-        q += 1;
+    crate::port::cells_fill(out, n, 0);
+    while r < rows {
+        crate::port::cells_set(out, cw_pos_of(cel, crate::port::cells_at(plan, r * gn_plan_stride())), ct_value(idx, sets, r));
+        r += 1;
     }
     return n;
 }
@@ -1422,7 +1576,7 @@ pub fn gn_symbols_format(b: &[u8], toks: &mut crate::port::Cells, value: i32, mu
     crate::port::cells_push(sr, 0);
     return cs_format(system, symbols, sr, nsym, value, 1, nsym, nsym + 1, out, &mut crate::port::Cells::new());
 }
-pub(crate) fn gn_marker_string(style: &mut crate::port::Cells, index: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, cel: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, attrs: &mut crate::port::Cells, cimg: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut pgen: &mut crate::port::Cells, mut pimg: &mut crate::port::Cells, mut livals: &mut crate::port::Cells, mut cx: &mut crate::port::Cells, el: i32, base: i32, gcx: &mut crate::port::Cells) -> i32 {
+pub(crate) fn gn_marker_string(style: &mut crate::port::Cells, index: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, cel: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, attrs: &mut crate::port::Cells, cimg: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut pgen: &mut crate::port::Cells, mut pimg: &mut crate::port::Cells, mut livals: &mut crate::port::Cells, mut cx: &mut crate::port::Cells, el: i32, base: i32, gcx: &mut crate::port::Cells, ftree: &mut crate::port::Cells) -> i32 {
     // css-lists-3 3.2's THIRD condition (D862): `list-style-type` as
     // the marker's text (`markerString`). A `<string>` is itself, with
     // neither affix; a counter style is `cs-marker`'s representation of
@@ -1464,7 +1618,7 @@ pub(crate) fn gn_marker_string(style: &mut crate::port::Cells, index: &mut crate
         srow = 0;
     }
     if crate::port::cells_len(livals) == 0 {
-        gn_li_values(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, livals);
+        gn_li_values(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, ftree, livals);
     }
     let rtl: i32 = ut_rtl(t, rows, el);
     let mode: i32 = ut_writing_mode(t, rows, el);
@@ -1657,7 +1811,7 @@ pub(crate) fn gn_pseudo(pstyle: &mut crate::port::Cells, pidx: &mut crate::port:
     crate::port::cells_set(pgen, base + 2, node + 1);
     return 0;
 }
-pub(crate) fn gn_marker(style: &mut crate::port::Cells, index: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, cel: &mut crate::port::Cells, pstyle: &mut crate::port::Cells, pidx: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, attrs: &mut crate::port::Cells, cimg: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut pgen: &mut crate::port::Cells, mut pimg: &mut crate::port::Cells, mut livals: &mut crate::port::Cells, mut dfr: &mut crate::port::Cells, mut cnm: &mut crate::port::Cells, mut cno: &mut crate::port::Cells, mut cx: &mut crate::port::Cells, el: i32, gcx: &mut crate::port::Cells) -> i32 {
+pub(crate) fn gn_marker(style: &mut crate::port::Cells, index: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, cel: &mut crate::port::Cells, pstyle: &mut crate::port::Cells, pidx: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, attrs: &mut crate::port::Cells, cimg: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut pgen: &mut crate::port::Cells, mut pimg: &mut crate::port::Cells, mut livals: &mut crate::port::Cells, mut dfr: &mut crate::port::Cells, mut cnm: &mut crate::port::Cells, mut cno: &mut crate::port::Cells, mut cx: &mut crate::port::Cells, el: i32, gcx: &mut crate::port::Cells, ftree: &mut crate::port::Cells) -> i32 {
     // The `::marker`'s content (`generateMarker`): css-lists-3 3.2's
     // first condition, its own `content`; failing that the second, the
     // marker image, chained to a single space (D749, D779); failing
@@ -1704,7 +1858,7 @@ pub(crate) fn gn_marker(style: &mut crate::port::Cells, index: &mut crate::port:
     }
     let img: i32 = gn_image_node(nodes, text, cimg, pimg, el, row_list_style_image(), ps_marker(), 0);
     if img < 0 {
-        return gn_marker_string(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, t, rows, attrs, cimg, text, pgen, pimg, livals, cx, el, base, gcx);
+        return gn_marker_string(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, t, rows, attrs, cimg, text, pgen, pimg, livals, cx, el, base, gcx, ftree);
     }
     crate::port::cells_set(pgen, base, mk_image() + 1);
     crate::port::cells_set(pgen, base + 2, img + 1);
@@ -1782,7 +1936,7 @@ pub(crate) fn gn_push_row(mut rk: &mut crate::port::Cells, el: i32, kind: i32, p
     crate::port::cells_push(rk, li);
     return (crate::port::cells_len(rk) / gn_rk_stride()) - 1;
 }
-pub(crate) fn gn_shut_row(style: &mut crate::port::Cells, index: &mut crate::port::Cells, nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, pa: &mut crate::port::Cells, pgen: &mut crate::port::Cells, mut rk: &mut crate::port::Cells, mut erow: &mut crate::port::Cells, mut brow: &mut crate::port::Cells, mut arow: &mut crate::port::Cells, lastkid: &mut crate::port::Cells, mut ptx: &mut Vec<u8>, mut pto: &mut crate::port::Cells, e: i32, notes: i32) -> i32 {
+pub(crate) fn gn_shut_row(style: &mut crate::port::Cells, index: &mut crate::port::Cells, nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, pa: &mut crate::port::Cells, pgen: &mut crate::port::Cells, mut rk: &mut crate::port::Cells, mut erow: &mut crate::port::Cells, mut brow: &mut crate::port::Cells, mut arow: &mut crate::port::Cells, lastkid: &mut crate::port::Cells, mut ptx: &mut Vec<u8>, mut pto: &mut crate::port::Cells, e: i32, notes: i32, off: &mut crate::port::Cells) -> i32 {
     // Element `e` closes: its `::after` row, when it makes a box --
     // the last child, after every descendant's row.
     if crate::port::cells_at(pgen, (e * pg_stride()) + (pg_after() * pg_size())) == ot_none() {
@@ -1792,19 +1946,30 @@ pub(crate) fn gn_shut_row(style: &mut crate::port::Cells, index: &mut crate::por
     if prev < 0 {
         prev = crate::port::cells_at(brow, e);
     }
-    let r: i32 = gn_push_row(rk, e, 2, crate::port::cells_at(erow, e), prev, 1, 0);
+    let mut boxed: i32 = 1;
+    // D1641: an element the flat tree does not reach makes no box,
+    // and neither do its pseudo-elements.
+    if e < crate::port::cells_len(off) {
+        if crate::port::cells_at(off, e) == 1 {
+            boxed = 0;
+        }
+    }
+    let r: i32 = gn_push_row(rk, e, 2, crate::port::cells_at(erow, e), prev, boxed, 0);
     crate::port::cells_set(arow, e, r);
     gn_row_props(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pa, ps_after(), e, ptx, pto, notes, &mut crate::port::Cells::new());
     return r;
 }
-pub fn gn_rows(style: &mut crate::port::Cells, index: &mut crate::port::Cells, nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, cel: &mut crate::port::Cells, pb: &mut crate::port::Cells, pa: &mut crate::port::Cells, pgen: &mut crate::port::Cells, mut rk: &mut crate::port::Cells, mut erow: &mut crate::port::Cells, mut brow: &mut crate::port::Cells, mut arow: &mut crate::port::Cells, mut ptx: &mut Vec<u8>, mut pto: &mut crate::port::Cells, notes: i32, quiet: &mut crate::port::Cells) -> i32 {
+pub fn gn_rows(style: &mut crate::port::Cells, index: &mut crate::port::Cells, nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, cel: &mut crate::port::Cells, pb: &mut crate::port::Cells, pa: &mut crate::port::Cells, pgen: &mut crate::port::Cells, mut rk: &mut crate::port::Cells, mut erow: &mut crate::port::Cells, mut brow: &mut crate::port::Cells, mut arow: &mut crate::port::Cells, mut ptx: &mut Vec<u8>, mut pto: &mut crate::port::Cells, notes: i32, quiet: &mut crate::port::Cells, ftree: &mut crate::port::Cells) -> i32 {
     // The rows, in tree order, and each element's three row numbers
     // (`erow`, `brow`, `arow`; -1 for none). An element's parent and
-    // preceding sibling are the nearest ELEMENT along each chain, as
-    // `gn-li-values` reads them; the first child's preceding sibling is
-    // the parent's `::before` where it has one. Answers how many rows.
-    let n: i32 = cw_el_count(cel);
+    // preceding sibling are `gn-plan`'s, as `gn-li-values` reads them
+    // (the flat tree's since D1641); the first child's preceding
+    // sibling is the parent's `::before` where it has one. Answers how
+    // many rows.
+    let plan: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let n: i32 = gn_plan(plan, ftree, nodes, cel);
     let nn: i32 = node_count(nodes);
+    let off: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let lastkid: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let raw: &mut Vec<u8> = &mut Vec::<u8>::new();
@@ -1824,33 +1989,26 @@ pub fn gn_rows(style: &mut crate::port::Cells, index: &mut crate::port::Cells, n
         i += 1;
     }
     while p < n {
-        let el: i32 = cw_el_at(cel, p);
-        let mut q: i32 = -1;
-        let mut up: i32 = node_at(nodes, el, nf_parent());
+        let at: i32 = p * gn_plan_stride();
+        let el: i32 = crate::port::cells_at(plan, at);
+        let q: i32 = crate::port::cells_at(plan, at + 1);
+        let back: i32 = crate::port::cells_at(plan, at + 2);
         let mut prev: i32 = -1;
-        let mut back: i32 = node_at(nodes, el, nf_prev());
-        let mut boxed: i32 = 1;
+        let mut boxed: i32 = crate::port::cells_at(plan, at + 3);
         let mut li: i32 = 0;
-        while up >= 0 {
-            if cw_pos_of(cel, up) >= 0 {
-                q = up;
-                up = -1;
-            } else {
-                up = node_at(nodes, up, nf_parent());
-            }
+        if back >= 0 {
+            prev = crate::port::cells_at(erow, back);
         }
-        while back >= 0 {
-            if cw_pos_of(cel, back) >= 0 {
-                prev = crate::port::cells_at(erow, back);
-                back = -1;
-            } else {
-                back = node_at(nodes, back, nf_prev());
+        if boxed == 0 {
+            if crate::port::cells_len(off) == 0 {
+                crate::port::cells_fill(off, nn, 0);
             }
+            crate::port::cells_set(off, el, 1);
         }
         // Close every open element that is not this one's parent.
         while (crate::port::cells_len(stack) > 0) && (crate::port::cells_at(stack, crate::port::cells_len(stack) - 1) != q) {
             let top: i32 = crate::port::cells_at(stack, crate::port::cells_len(stack) - 1);
-            gn_shut_row(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pa, pgen, rk, erow, brow, arow, lastkid, ptx, pto, top, notes);
+            gn_shut_row(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pa, pgen, rk, erow, brow, arow, lastkid, ptx, pto, top, notes, off);
             crate::port::cells_drop(stack, crate::port::cells_len(stack) - 1);
         }
         if prev < 0 {
@@ -1876,7 +2034,7 @@ pub fn gn_rows(style: &mut crate::port::Cells, index: &mut crate::port::Cells, n
         }
         gn_row_props(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, 0, el, ptx, pto, notes, quiet);
         if crate::port::cells_at(pgen, (el * pg_stride()) + (pg_before() * pg_size())) != ot_none() {
-            let rb: i32 = gn_push_row(rk, el, 1, r, -1, 1, 0);
+            let rb: i32 = gn_push_row(rk, el, 1, r, -1, crate::port::cells_at(plan, at + 3), 0);
             crate::port::cells_set(brow, el, rb);
             gn_row_props(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, ps_before(), el, ptx, pto, notes, quiet);
         }
@@ -1885,7 +2043,7 @@ pub fn gn_rows(style: &mut crate::port::Cells, index: &mut crate::port::Cells, n
     }
     while crate::port::cells_len(stack) > 0 {
         let top2: i32 = crate::port::cells_at(stack, crate::port::cells_len(stack) - 1);
-        gn_shut_row(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pa, pgen, rk, erow, brow, arow, lastkid, ptx, pto, top2, notes);
+        gn_shut_row(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pa, pgen, rk, erow, brow, arow, lastkid, ptx, pto, top2, notes, off);
         crate::port::cells_drop(stack, crate::port::cells_len(stack) - 1);
     }
     return crate::port::cells_len(rk) / gn_rk_stride();
@@ -2216,7 +2374,7 @@ pub(crate) fn gn_bookmark_names(style: &mut crate::port::Cells, t: &[u8], rows: 
     }
     return 0;
 }
-pub fn gn_deferred(style: &mut crate::port::Cells, index: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, cel: &mut crate::port::Cells, pb: &mut crate::port::Cells, ib: &mut crate::port::Cells, pa: &mut crate::port::Cells, ia: &mut crate::port::Cells, pm: &mut crate::port::Cells, im: &mut crate::port::Cells, attrs: &mut crate::port::Cells, cimg: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut pgen: &mut crate::port::Cells, mut pimg: &mut crate::port::Cells, dfr: &mut crate::port::Cells, cnm: &mut crate::port::Cells, cno: &mut crate::port::Cells, mut gcx: &mut crate::port::Cells, notes: i32, quiet: &mut crate::port::Cells) -> i32 {
+pub fn gn_deferred(style: &mut crate::port::Cells, index: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, cel: &mut crate::port::Cells, pb: &mut crate::port::Cells, ib: &mut crate::port::Cells, pa: &mut crate::port::Cells, ia: &mut crate::port::Cells, pm: &mut crate::port::Cells, im: &mut crate::port::Cells, attrs: &mut crate::port::Cells, cimg: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut pgen: &mut crate::port::Cells, mut pimg: &mut crate::port::Cells, dfr: &mut crate::port::Cells, cnm: &mut crate::port::Cells, cno: &mut crate::port::Cells, mut gcx: &mut crate::port::Cells, notes: i32, quiet: &mut crate::port::Cells, ftree: &mut crate::port::Cells) -> i32 {
     // The counters resolved over the rows into `gcx`, then every
     // deferred slot's nodes in TREE ORDER: per element its `::marker`,
     // `::before` and own content where its row opens, its `::after`
@@ -2263,7 +2421,7 @@ pub fn gn_deferred(style: &mut crate::port::Cells, index: &mut crate::port::Cell
         crate::port::cells_set(flags, de, crate::port::cells_at(flags, de) + bit);
         i += 2;
     }
-    let rows: i32 = gn_rows(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, pa, pgen, rk, erow, brow, arow, ptx, pto, notes, quiet);
+    let rows: i32 = gn_rows(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, pa, pgen, rk, erow, brow, arow, ptx, pto, notes, quiet, ftree);
     gn_resolve_names(rk, ptx, pto, cnm, cno, cidx, csets);
     gx_build(rows, erow, cidx, csets, cnm, cno, gcx);
     cr_attach(gcx, registry);
@@ -2369,8 +2527,15 @@ pub(crate) fn gn_base(style: &mut crate::port::Cells, index: &mut crate::port::C
     let cnm: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let cno: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let cx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ftree: &mut crate::port::Cells = &mut crate::port::Cells::new();
     if crate::port::cells_len(cel) > 0 {
         n = cw_el_count(cel);
+    }
+    // D1641: the flat tree the rows follow, before any pseudo-element
+    // node is made (those are detached and the flat tree never reaches
+    // them); empty for a document with no shadow root.
+    if n > 0 {
+        gn_flat(ftree, nodes, attrs, text);
     }
     while p < n {
         if cw_el_at(cel, p) > max {
@@ -2404,7 +2569,7 @@ pub(crate) fn gn_base(style: &mut crate::port::Cells, index: &mut crate::port::C
             free = 0;
         }
         gn_pseudo(pa, ia, nodes, cdt, cdx, cdb, attrs, cimg, text, pgen, pimg, dfr, cnm, cno, cx, el, pg_after(), ps_after(), free, wraps);
-        gn_marker(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pm, im, t, rows, attrs, cimg, text, pgen, pimg, livals, dfr, cnm, cno, cx, el, gcx);
+        gn_marker(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pm, im, t, rows, attrs, cimg, text, pgen, pimg, livals, dfr, cnm, cno, cx, el, gcx, ftree);
         p += 1;
     }
     if n > 0 {
@@ -2439,7 +2604,7 @@ pub(crate) fn gn_base(style: &mut crate::port::Cells, index: &mut crate::port::C
         }
         p += 1;
     }
-    gn_deferred(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, ib, pa, ia, pm, im, attrs, cimg, text, pgen, pimg, dfr, cnm, cno, gcx, notes, quiet);
+    gn_deferred(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, ib, pa, ia, pm, im, attrs, cimg, text, pgen, pimg, dfr, cnm, cno, gcx, notes, quiet, ftree);
     p = 0;
     while p < n {
         fc_generate(nodes, attrs, text, pgen, cw_el_at(cel, p));

@@ -62,7 +62,7 @@
     (cells-set tree (+ (+ 5 (* 4 (st-stride))) 2) 3)
     (cells-set tree (+ (+ 5 (* 3 (st-stride))) 4) 2)
     (cells-set tree (+ (+ 5 (* 2 (st-stride))) 4) 1)
-    (st-logical-order nodes tree)
+    (st-logical-order nodes tree (new-cells))
     (assert-eq (st-at tree 4 2) 3 "generated before stays first")
     (assert-eq (st-at tree 3 4) 1 "source caption precedes body")
     (assert-eq (st-at tree 1 4) 2 "body follows caption")

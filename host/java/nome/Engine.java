@@ -1361,6 +1361,7 @@ public final class Engine {
             Port.newCells(), Port.newCells(), Port.newCells(),
             Port.newCells(), Port.newCells(), el, flags,
             utf8(a.shadow), utf8(a.children), utf8(a.state));
+        Lazy.lzNote(d.xr, el, flags);
     }
 
     private static byte[] utf8(String s) {

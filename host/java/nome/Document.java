@@ -25,6 +25,10 @@ public final class Document {
     final Port.Cells text;
     final Port.Cells slotOf;
     public final int root;
+    /// The expansion record (BG2a, D1642): each answer this engine applied and
+    /// each shadow tree another expansion reached into, which `Lazy.lzReport`
+    /// reads. The one fact the tree cannot keep.
+    final Port.Cells xr = Port.newCells();
 
     private final boolean quirks;
     /** See `deferred`. Per RESOLVE call and not per document. */
@@ -2403,6 +2407,31 @@ public final class Document {
      */
     public int deferred() {
         return deferredCount;
+    }
+
+    /// The lazy-expansion diagnostic (BG2a, D1642; SPEC 2.0.4): a line per
+    /// shadow host this engine expanded, in the order it expanded them -- its
+    /// tag name, its node number and `lazy`, or `eager` and the first reason
+    /// it could not be laid out as it is reached (`replaces-children`,
+    /// `queried`, `not-block-level`, `not-block-container`, `out-of-flow`,
+    /// `parent-not-in-order`, `intrinsic-ancestor`, `undeclared-resources`).
+    /// "" when none. Asked after `resolve`; every render is still eager.
+    public String lazyEligibility(Engine e) { try (var scope = e.scope()) {
+        if (Port.cellsLen(xr) == 0) {
+            return "";
+        }
+        Port.Cells d = display(e);
+        used();
+        Port.Bytes out = Port.newBytes();
+        Lazy.lzReport(out, xr, nodes, attrs, text, utText, utRows, d);
+        return rsString(out, 0, Port.bytesLen(out));
+    }}
+
+    /// A `ctx.expand`/`ctx.state` from `requester` naming `target` (BG2a,
+    /// D1642): every host whose shadow tree holds the target and not the
+    /// requester was reached into.
+    void noteReach(int requester, int target) {
+        Lazy.lzReach(xr, nodes, requester, target);
     }
 
     public String registryComment() {

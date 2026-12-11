@@ -16,6 +16,8 @@
                                   bx-generated-el]]
             [nome.roles :refer [ro-of ro-named ro-span ro-document ro-li ro-lbl ro-lbody ro-l ro-name ro-div ro-form ro-figure ro-th ro-td ro-link ro-table ro-tr ro-thead ro-tbody ro-tfoot ro-formula ro-annot ro-h ro-caption ro-toc ro-toci ro-note ro-ruby ro-rb ro-wp ro-warichu]]
             [nome.kwtable :refer [kw-space]]
+            [nome.flat :refer [fl-has-shadow fl-walk]]
+            [nome.slots :refer [assign]]
             [nome.genalt :refer [ga-image ga-alt-at ga-alt-span]]
             [nome.tags :refer [tag-input tag-select tag-textarea tag-button tag-svg tag-img tag-dt tag-dd tag-a tag-figure tag-dl tag-div]]
             [nome.settings :refer [sk-claim sk-extensions-on]]
@@ -634,7 +636,7 @@
 
 (declarefn st-ensure)
 (defn ^I32 st-ensure [^Cells nodes ^Cells attrs ^Cells text ^Cells xroles ^I32 el
-                      ^I32 fallback ^:mut ^Cells tree]
+                      ^I32 fallback ^:mut ^Cells tree ^Cells fpar]
   (let [^I32 doc (- (cells-at tree 0) 1)]
     (if (< el 0) (return fallback))
     (if (>= (st-at tree el 1) 0) (return el))
@@ -642,8 +644,13 @@
           ^:mut ^I32 parent fallback
           ^I32 kind (node-at nodes el (nf-kind))
           ^:mut ^I32 role -1 ^:mut ^I32 group 0]
+      (comment "D1641: THE FLAT TREE'S PARENT, as the accessibility tree has it")
+      (comment "(HTML-AAM): a slotted node is its slot's child, a shadow root's")
+      (comment "own its host's. `fpar` is empty without a shadow root.")
+      (if (< el (cells-len fpar))
+        (if (>= (cells-at fpar el) 0) (set up (cells-at fpar el))))
       (if (< (bx-generated-el nodes text up) -1) (set up -1))
-      (if (>= up 0) (set parent (st-ensure nodes attrs text xroles up doc tree)))
+      (if (>= up 0) (set parent (st-ensure nodes attrs text xroles up doc tree fpar)))
       (if (>= (st-at tree parent 14) 0) (set parent (st-at tree parent 14)))
       (if (== kind (nk-element))
         (do (set role (ro-of (node-at nodes el (nf-tag))))
@@ -729,15 +736,23 @@
       (return (cells-at ranks (- item original)))))
   (return -1))
 
-(defn ^:pub ^I32 st-logical-order [^Cells nodes ^:mut ^Cells tree]
+(defn ^:pub ^I32 st-logical-order [^Cells nodes ^:mut ^Cells tree ^Cells forder]
   (comment "Box repair can move a bottom caption behind its table body.")
   (comment "Sort the original children by DOM preorder, retaining synthetic")
   (comment "and detached generated children in their before/after slots.")
+  (comment "D1641: by the FLAT tree's pre-order (`forder`, `fl-walk`) where")
+  (comment "the document has a shadow root -- a slotted node ranks at its")
+  (comment "slot, not after the host's whole shadow tree.")
   (let [^Cells ranks (new-cells) ^Cells stack (new-cells)
         ^Cells all (new-cells) ^Cells regular (new-cells)
         ^I32 original (node-count nodes) ^:mut ^I32 i 0 ^:mut ^I32 rank 0]
     (while (< i original) (do (cells-push ranks -1) (set i (+ i 1))))
-    (if (> original 0) (cells-push stack 0))
+    (if (> (cells-len forder) 0)
+      (while (< rank (cells-len forder))
+        (do (let [^I32 fnode (cells-at forder rank)]
+              (if (< fnode original) (cells-set ranks fnode rank)))
+            (set rank (+ rank 1))))
+      (if (> original 0) (cells-push stack 0)))
     (while (> (cells-len stack) 0)
       (let [^I32 top (- (cells-len stack) 1) ^I32 node (cells-at stack top)
             ^:mut ^I32 child -1]
@@ -846,7 +861,8 @@
 ;; `nome.svglink`'s box. It has no box of its own, so the box walk never
 ;; reaches it: each `<a>` with an href under an inline root that is tagged
 ;; (not decorative) is ensured here, under that root's element.
-(defn ^I32 st-svg-links [^Cells nodes ^Cells attrs ^Cells text ^Cells xroles ^:mut ^Cells tree]
+(defn ^I32 st-svg-links [^Cells nodes ^Cells attrs ^Cells text ^Cells xroles ^:mut ^Cells tree
+                         ^Cells fpar]
   (let [^:mut ^I32 i 0 ^:mut ^I32 made 0]
     (while (< i (node-count nodes))
       (do (if (== (sk-is-a nodes text i) 1)
@@ -855,7 +871,7 @@
                 (if (>= (st-at tree root 1) 0)
                   (if (< (st-at tree i 1) 0)
                     (let [^I32 up (node-at nodes i (nf-parent))
-                          ^I32 owner (st-ensure nodes attrs text xroles up root tree)]
+                          ^I32 owner (st-ensure nodes attrs text xroles up root tree fpar)]
                       (st-child tree i owner (ro-link))
                       (set made (+ made 1))))))))
           (set i (+ i 1))))
@@ -866,10 +882,18 @@
   (cells-drop tree 0)
   (if (== (st-enabled) 0) (return 0))
   (let [^Cells xroles (new-cells)
+        ^Cells forder (new-cells)
+        ^Cells fpar (new-cells)
         ^I32 nb (bx-count boxes)
         ^I32 nn (+ (+ (* (node-count nodes) 3) (* nb 2)) 1)
         ^Cells stack (new-cells) ^:mut ^I32 i 0]
     (st-author-roles nodes attrs text t rows xroles)
+    (comment "D1641: the structure follows the FLAT tree (the one the boxes")
+    (comment "are built from), so a document with shadow roots has it walked.")
+    (if (== (fl-has-shadow nodes) 1)
+      (let [^Cells slotof (new-cells)]
+        (assign slotof nodes attrs text)
+        (fl-walk forder fpar nodes slotof 0)))
     (cells-push tree nn) (cells-push tree nb) (cells-push tree 0)
     (cells-push tree (+ (+ 5 (* nn (st-stride))) nb))
     (cells-push tree 0)
@@ -891,7 +915,7 @@
         (if (>= el 0)
           (if (== (st-decorative nodes attrs text el) 1) (set decorative 1)))
         (if (== decorative 0)
-          (if (>= el 0) (set owner (st-ensure nodes attrs text xroles el owner tree))))
+          (if (>= el 0) (set owner (st-ensure nodes attrs text xroles el owner tree fpar))))
         (comment "D1416: an element of no type of its own laid out as a list")
         (comment "item in a list (a custom element, `display: list-item`) is the")
         (comment "item, so its marker's Lbl and its content's LBody have one.")
@@ -947,8 +971,8 @@
               (do (set context frame-owner) (set hidden frame-decorative)))
             (cells-push stack cbox) (cells-push stack context)
             (cells-push stack hidden) (set kid (- kid 1))))))
-    (st-svg-links nodes attrs text xroles tree)
-    (st-logical-order nodes tree)
+    (st-svg-links nodes attrs text xroles tree fpar)
+    (st-logical-order nodes tree forder)
     (set i 0)
     (while (< i nn)
       (do (if (== (st-at tree i 1) (ro-table)) (st-table-body tree i))

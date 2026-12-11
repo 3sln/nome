@@ -1043,6 +1043,15 @@ export class Engine {
     this._checkStage(started);return result;
   }
 
+  // The lazy-expansion diagnostic (BG2a, D1642; SPEC 2.0.4): a line per shadow host
+  // this engine expanded in `doc`, in the order it expanded them -- its tag name, its
+  // node number and `lazy`, or `eager` and the first reason it could not be laid out
+  // as it is reached. "" when none. Asked after `resolve`; every render is still
+  // eager (BG2b acts on it).
+  lazyEligibility(doc) {
+    return this._nome._said(this._x.nome_lazy_eligibility(this._id, doc._h));
+  }
+
   // WHATEVER THE MODULE HAS DECIDED TO GIVE BACK, given back. Reading the list
   // clears it, so nothing is released twice -- which is SPEC §2.0.2's "a second
   // release is a no-op" enforced at the boundary rather than trusted.
@@ -1323,6 +1332,9 @@ export class ExpandContext {
   // careful about and so is this: `has` is the first question and the string alone
   // cannot say.
   state(node) {
+    // A NODE INSIDE ANOTHER HOST'S SHADOW TREE, asked from outside it, is that
+    // host reached into (BG2a, D1642).
+    this._eng._x.nome_note_reach(this._doc._h, this._el, node);
     const k = this._eng._x.nome_expanded(this._doc._h, node);
     return { has: k === 2, state: this._doc.expandedState(node) };
   }
@@ -1404,6 +1416,7 @@ export class ExpandContext {
     const h = this._doc._h;
     const r = { outcome: "expanded", state: "", has: false,
                 live: this.live() };
+    x.nome_note_reach(h, this._el, node);
     if (x.nome_is_custom(h, node) !== 1) {
       r.outcome = "not-custom";
       return r;

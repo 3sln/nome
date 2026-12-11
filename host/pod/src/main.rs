@@ -525,6 +525,7 @@ const VARS: &[&str] = &[
     "elements", "document-element", "quirks", "tag-name", "attr",
     "child-text", "shadow-text", "shadow-root", "value",
     "registry-comment", "expanded", "expanded-state", "resource-bytes",
+    "lazy-eligibility", "note-reach",
     "drop",
 ];
 
@@ -1108,6 +1109,24 @@ fn invoke(var: &str, a: &[Json]) -> Json {
         }
         "resource-bytes" => {
             Json::Num(with_doc(arg(0).i32(), 0i64, |d| d.resource_bytes()) as f64)
+        }
+        // The lazy-expansion diagnostic (BG2a, D1642; SPEC 2.0.4), after `resolve`.
+        "lazy-eligibility" => {
+            let (eng, h) = (arg(0).i32(), arg(1).i32());
+            Json::Str(ENGINES.with(|e| {
+                let e = e.borrow();
+                match e.get(eng as usize) {
+                    None => String::new(),
+                    Some(engine) => with_doc(h, String::new(), |d| d.lazy_eligibility(engine)),
+                }
+            }))
+        }
+        // `ctx.expand`/`ctx.state` from a requester naming a target: the client
+        // owns those two, so it says so (BG2a, D1642).
+        "note-reach" => {
+            let (h, requester, target) = (arg(0).i32(), arg(1).i32(), arg(2).i32());
+            with_doc(h, (), |d| d.note_reach(requester, target));
+            Json::Null
         }
         "drop" => {
             let h = arg(0).i32();

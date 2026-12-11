@@ -211,6 +211,8 @@ cat >> "$work/arm.clj" <<'CLJARM'
 (def ^:dynamic *eng* nil)
 (def ^:dynamic *doc* nil)
 (def ^:dynamic *dr* nil)
+;; The element whose expander is running: the requester `note-reach` is told of.
+(def ^:dynamic *el* -1)
 
 (defn- hex->str [h]
   (when h
@@ -272,6 +274,9 @@ cat >> "$work/arm.clj" <<'CLJARM'
 (declare step!)
 
 (defn- ctx-expand [node]
+  ;; A NODE INSIDE ANOTHER HOST'S SHADOW TREE, asked from outside it, is that host
+  ;; reached into (BG2a, D1642) -- the client owns `ctx.expand`, so it says so.
+  (nome/note-reach *doc* *el* node)
   (cond
     (not (nome/is-custom *doc* node)) {:outcome "not-custom" :state "" :has false
                                        :live true}
@@ -376,7 +381,7 @@ cat >> "$work/arm.clj" <<'CLJARM'
   (let [tag (nome/tag-name *doc* el)
         r (first (filter #(= tag (:tag %)) @regs))
         a (if (and r (not (:declined r)))
-            (answer-for (assoc r :el el))
+            (binding [*el* el] (answer-for (assoc r :el el)))
             {:shadow "" :children "" :state ""})
         ;; AN ANSWER FROM A DISCONNECTED EXPANDER IS DISCARDED, IN FULL (SPEC
         ;; §2.0.2), and the element is still applied with NO parts -- that is what
@@ -457,6 +462,9 @@ cat >> "$work/arm.clj" <<'CLJARM'
                       " order=" (str/join "," (:order @log))))
             (do
               (emit "  registry-comment " (quoted (nome/registry-comment doc)))
+              ;; BG2a (D1642): the lazy-eligibility lines, as the Go reference prints them.
+              (doseq [line (str/split-lines (nome/lazy-eligibility eng doc))]
+                (when (seq line) (emit "  lazy " line)))
               (emit "  resource-bytes " (nome/resource-bytes doc))
               (emit "  provider got=" (:got @log) " gave=" (:gave @log)
                     " order=" (str/join "," (:order @log))

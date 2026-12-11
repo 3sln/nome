@@ -156,6 +156,15 @@ with tempfile.TemporaryDirectory(prefix='nome-cli-prince-') as tmp:
     check(off.returncode == 0 and 'prince-compat' not in off.stderr, 'without it, nothing is reported', off.stderr)
     check(b'/PageMode /UseOutlines' in (app / 'on.pdf').read_bytes() and b'/PageMode' not in (app / 'off.pdf').read_bytes(),
           '--prince-compat carries @prince-pdf to the catalog; without it the sheet is unknown')
+    # BG2a (D1642): --lazy-report is read and changes no byte; a declarative shadow
+    # root in the INPUT was not expanded by this render, so nothing is reported.
+    (app / 'dsd.html').write_text('<!doctype html><html lang=en><title>S</title><x-a style="display:block">'
+                                  '<template shadowrootmode=open><p>in</p></template></x-a></html>')
+    lr = subprocess.run([binary, 'dsd.html', '-o', 'lr.pdf', '--lazy-report'], cwd=app, capture_output=True, text=True)
+    ln = subprocess.run([binary, 'dsd.html', '-o', 'ln.pdf'], cwd=app, capture_output=True, text=True)
+    check(lr.returncode == 0 and ln.returncode == 0 and (app / 'lr.pdf').read_bytes() == (app / 'ln.pdf').read_bytes()
+          and 'lazy-expansion' not in lr.stderr,
+          '--lazy-report changes no byte and reports no host the render did not expand', lr.stderr)
 
 # --- the catalogue -----------------------------------------------------------
 tsv = (ROOT / 'release/resources.tsv').read_text()

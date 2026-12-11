@@ -6,6 +6,7 @@ use crate::nome::conform::*;
 use crate::nome::cryptwords::*;
 use crate::nome::dom::*;
 use crate::nome::extension::*;
+use crate::nome::flat::*;
 use crate::nome::formvalue::*;
 use crate::nome::genalt::*;
 use crate::nome::kwtable::*;
@@ -15,6 +16,7 @@ use crate::nome::mathspeak::*;
 use crate::nome::pdfwrite::*;
 use crate::nome::roles::*;
 use crate::nome::settings::*;
+use crate::nome::slots::*;
 use crate::nome::svgdata::*;
 use crate::nome::svglink::*;
 use crate::nome::tags::*;
@@ -744,7 +746,7 @@ pub(crate) fn st_table_body(mut tree: &mut crate::port::Cells, table: i32) -> i3
     }
     return 1;
 }
-pub(crate) fn st_ensure(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, xroles: &mut crate::port::Cells, el: i32, fallback: i32, mut tree: &mut crate::port::Cells) -> i32 {
+pub(crate) fn st_ensure(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, xroles: &mut crate::port::Cells, el: i32, fallback: i32, mut tree: &mut crate::port::Cells, fpar: &mut crate::port::Cells) -> i32 {
     let doc: i32 = crate::port::cells_at(tree, 0) - 1;
     if el < 0 {
         return fallback;
@@ -757,11 +759,19 @@ pub(crate) fn st_ensure(nodes: &mut crate::port::Cells, attrs: &mut crate::port:
     let kind: i32 = node_at(nodes, el, nf_kind());
     let mut role: i32 = -1;
     let mut group: i32 = 0;
+    // D1641: THE FLAT TREE'S PARENT, as the accessibility tree has it
+    // (HTML-AAM): a slotted node is its slot's child, a shadow root's
+    // own its host's. `fpar` is empty without a shadow root.
+    if el < crate::port::cells_len(fpar) {
+        if crate::port::cells_at(fpar, el) >= 0 {
+            up = crate::port::cells_at(fpar, el);
+        }
+    }
     if bx_generated_el(nodes, text, up) < -1 {
         up = -1;
     }
     if up >= 0 {
-        parent = st_ensure(nodes, attrs, text, xroles, up, doc, tree);
+        parent = st_ensure(nodes, attrs, text, xroles, up, doc, tree, fpar);
     }
     if st_at(tree, parent, 14) >= 0 {
         parent = st_at(tree, parent, 14);
@@ -899,10 +909,13 @@ pub(crate) fn st_source_rank(ranks: &mut crate::port::Cells, tree: &mut crate::p
     }
     return -1;
 }
-pub fn st_logical_order(nodes: &mut crate::port::Cells, mut tree: &mut crate::port::Cells) -> i32 {
+pub fn st_logical_order(nodes: &mut crate::port::Cells, mut tree: &mut crate::port::Cells, forder: &mut crate::port::Cells) -> i32 {
     // Box repair can move a bottom caption behind its table body.
     // Sort the original children by DOM preorder, retaining synthetic
     // and detached generated children in their before/after slots.
+    // D1641: by the FLAT tree's pre-order (`forder`, `fl-walk`) where
+    // the document has a shadow root -- a slotted node ranks at its
+    // slot, not after the host's whole shadow tree.
     let ranks: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let all: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -914,7 +927,15 @@ pub fn st_logical_order(nodes: &mut crate::port::Cells, mut tree: &mut crate::po
         crate::port::cells_push(ranks, -1);
         i += 1;
     }
-    if original > 0 {
+    if crate::port::cells_len(forder) > 0 {
+        while rank < crate::port::cells_len(forder) {
+            let fnode: i32 = crate::port::cells_at(forder, rank);
+            if fnode < original {
+                crate::port::cells_set(ranks, fnode, rank);
+            }
+            rank += 1;
+        }
+    } else if original > 0 {
         crate::port::cells_push(stack, 0);
     }
     while crate::port::cells_len(stack) > 0 {
@@ -1084,7 +1105,7 @@ pub fn st_contents(mut out: &mut crate::port::Cells, tree: &mut crate::port::Cel
     st_string(out, tree, name_at, name_n);
     return 1;
 }
-pub(crate) fn st_svg_links(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, xroles: &mut crate::port::Cells, mut tree: &mut crate::port::Cells) -> i32 {
+pub(crate) fn st_svg_links(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, xroles: &mut crate::port::Cells, mut tree: &mut crate::port::Cells, fpar: &mut crate::port::Cells) -> i32 {
     let mut i: i32 = 0;
     let mut made: i32 = 0;
     while i < node_count(nodes) {
@@ -1095,7 +1116,7 @@ pub(crate) fn st_svg_links(nodes: &mut crate::port::Cells, attrs: &mut crate::po
                 if st_at(tree, root, 1) >= 0 {
                     if st_at(tree, i, 1) < 0 {
                         let up: i32 = node_at(nodes, i, nf_parent());
-                        let owner: i32 = st_ensure(nodes, attrs, text, xroles, up, root, tree);
+                        let owner: i32 = st_ensure(nodes, attrs, text, xroles, up, root, tree, fpar);
                         st_child(tree, i, owner, ro_link());
                         made += 1;
                     }
@@ -1112,11 +1133,20 @@ pub fn st_build(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, n
         return 0;
     }
     let xroles: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let forder: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fpar: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let nb: i32 = bx_count(boxes);
     let nn: i32 = ((node_count(nodes) * 3) + (nb * 2)) + 1;
     let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut i: i32 = 0;
     st_author_roles(nodes, attrs, text, t, rows, xroles);
+    // D1641: the structure follows the FLAT tree (the one the boxes
+    // are built from), so a document with shadow roots has it walked.
+    if fl_has_shadow(nodes) == 1 {
+        let slotof: &mut crate::port::Cells = &mut crate::port::Cells::new();
+        assign(slotof, nodes, attrs, text);
+        fl_walk(forder, fpar, nodes, slotof, 0);
+    }
     crate::port::cells_push(tree, nn);
     crate::port::cells_push(tree, nb);
     crate::port::cells_push(tree, 0);
@@ -1149,7 +1179,7 @@ pub fn st_build(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, n
         }
         if decorative == 0 {
             if el >= 0 {
-                owner = st_ensure(nodes, attrs, text, xroles, el, owner, tree);
+                owner = st_ensure(nodes, attrs, text, xroles, el, owner, tree, fpar);
             }
         }
         // D1416: an element of no type of its own laid out as a list
@@ -1245,8 +1275,8 @@ pub fn st_build(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, n
             kid -= 1;
         }
     }
-    st_svg_links(nodes, attrs, text, xroles, tree);
-    st_logical_order(nodes, tree);
+    st_svg_links(nodes, attrs, text, xroles, tree, fpar);
+    st_logical_order(nodes, tree, forder);
     i = 0;
     while i < nn {
         if st_at(tree, i, 1) == ro_table() {

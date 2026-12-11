@@ -1282,6 +1282,28 @@ pub extern "C" fn nome_expanded_state(h: i32, el: i32) -> i32 {
     with(h, 0, |d| said(d.expanded_state(el)))
 }
 
+// The lazy-expansion diagnostic (BG2a, D1642): a line per shadow host the engine
+// expanded -- tag, node number, `lazy` or `eager` and the reason. Asked after
+// `nome_resolve`.
+#[no_mangle]
+pub extern "C" fn nome_lazy_eligibility(eng: i32, h: i32) -> i32 {
+    ENGINES.with(|e| {
+        let e = e.borrow();
+        match e.get(eng as usize) {
+            None => 0,
+            Some(engine) => with(h, 0, |d| said(d.lazy_eligibility(engine))),
+        }
+    })
+}
+
+// `ctx.expand`/`ctx.state` from `requester` naming `target` (BG2a, D1642): the SDK
+// owns those two, so it says so, and the hosts whose shadow tree the target is in
+// and the requester is not are recorded as reached into.
+#[no_mangle]
+pub extern "C" fn nome_note_reach(h: i32, requester: i32, target: i32) {
+    with(h, (), |d| d.note_reach(requester, target))
+}
+
 #[no_mangle]
 pub extern "C" fn nome_registry_comment(h: i32) -> i32 {
     with(h, 0, |d| said(d.registry_comment()))

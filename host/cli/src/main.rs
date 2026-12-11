@@ -10,7 +10,7 @@ fn said(e: nome::Error) -> String { e.message().to_string() }
 use std::{env, fs, path::PathBuf};
 use store::{Kind, Store};
 const VERSION: &str = "0.0.0-dev";
-const USAGE: &str = "nome input.html|input.xhtml -o out.pdf|out.png|out.svg [--format pdf|png|svg] [--input-format html|xhtml] [--setting NAME=VALUE] [--impose booklet|nup=N|none] [--limit NAME=INTEGER] [--root DIR] [--allow-host HOST] [--attach FILE[,RELATIONSHIP[,MIME[,DESCRIPTION]]]] [--output-intent PROFILE.icc] [--press-profile PROFILE.icc|.zip] [--hyphenation TAG=PATH[:FORMAT]] [--segmentation TAG=PATH] [--font-pack NAME[=PATH]] [--pack NAME|PATH] [--offline] [--accept-licences] [--fetch-fonts] [--require-packs] [--cache-limit BYTES] [--mirror URL] [--lockfile PATH] [--catalogue PATH] [--prince-compat] [--threads N]\n       nome resources list|fetch|verify|pin|prune [ID|TAG...] [--all] [--offline] [--mirror URL] [--lockfile PATH] [--catalogue PATH]\n       nome migrate --from prince input.css [-o output.css]";
+const USAGE: &str = "nome input.html|input.xhtml -o out.pdf|out.png|out.svg [--format pdf|png|svg] [--input-format html|xhtml] [--setting NAME=VALUE] [--impose booklet|nup=N|none] [--limit NAME=INTEGER] [--root DIR] [--allow-host HOST] [--attach FILE[,RELATIONSHIP[,MIME[,DESCRIPTION]]]] [--output-intent PROFILE.icc] [--press-profile PROFILE.icc|.zip] [--hyphenation TAG=PATH[:FORMAT]] [--segmentation TAG=PATH] [--font-pack NAME[=PATH]] [--pack NAME|PATH] [--offline] [--accept-licences] [--fetch-fonts] [--require-packs] [--cache-limit BYTES] [--mirror URL] [--lockfile PATH] [--catalogue PATH] [--prince-compat] [--threads N] [--lazy-report]\n       nome resources list|fetch|verify|pin|prune [ID|TAG...] [--all] [--offline] [--mirror URL] [--lockfile PATH] [--catalogue PATH]\n       nome migrate --from prince input.css [-o output.css]";
 const RESOURCES_USAGE: &str = "nome resources list                 the catalogue, what is cached and what is locked
 nome resources fetch ID|TAG|PACK... download into the cache (a pack: its members; none named: the lockfile's; --all: every entry)
 nome resources verify [ID|TAG...]   re-check cached files' size and SHA-256, and that locked ones are cached
@@ -62,7 +62,7 @@ fn register(cfg: &mut Config, kind: &Kind, id: &str, tags: &[String], format: &s
 /// first render to report its errors, so compiling it again cannot fail.
 enum Input { Html(String), Xhtml(Vec<u8>) }
 
-type Rendered = (bool, Option<String>, (String, String), String, usize);
+type Rendered = (bool, Option<String>, (String, String), String, usize, String);
 
 /// Where the file is written while it is made (BG1a, D1623): beside the
 /// output, renamed onto it once the render has succeeded, so a failed render
@@ -83,6 +83,9 @@ fn render_once(cfg: &mut Config, source: &Input, packs: Option<&packs::Packs>, p
             .expect("checked before the first render"), b).map_err(said)?),
     }.map_err(said)?;
     doc.resolve(&engine).map_err(said)?;
+    // BG2a (D1642): which expanded shadow hosts could be laid out lazily, and why
+    // each other one goes eager -- printed with `--lazy-report`.
+    let lazy = doc.lazy_eligibility(&engine);
     let mut projection = engine.project(&mut doc, Medium {
         inline: 794*64, first_room: 1123*64, next_room: 1123*64, mode: 0, dir: 0,
     }).map_err(said)?;
@@ -96,7 +99,7 @@ fn render_once(cfg: &mut Config, source: &Input, packs: Option<&packs::Packs>, p
     // D1488: a render something was registered for is rendered again, so
     // this one is not emitted -- an emit could refuse what the registration
     // answered (a press profile for a CMYK job).
-    if answered > 0 { return Ok((false, glyphs, missing, prince, answered)); }
+    if answered > 0 { return Ok((false, glyphs, missing, prince, answered, lazy)); }
     let file = fs::File::create(part).map_err(|e| format!("{}: {e}", part.display()))?;
     let mut w = std::io::BufWriter::with_capacity(1 << 20, file);
     let emitted = engine.emit_to(&mut w, &mut projection, &mut doc).map_err(said)
@@ -106,7 +109,7 @@ fn render_once(cfg: &mut Config, source: &Input, packs: Option<&packs::Packs>, p
         let _ = fs::remove_file(part);
         return Err(e);
     }
-    Ok((true, glyphs, missing, prince, answered))
+    Ok((true, glyphs, missing, prince, answered, lazy))
 }
 
 /// The CLI's pack policy (D1462, B15): what nome may redistribute is
@@ -231,9 +234,13 @@ fn run() -> Result<(), String> {
     let mut mirrors: Vec<String> = Vec::new();
     let mut cache_limit: u64 = 0;
     let mut input_format: Option<String> = None;
+    let mut lazy_report = false;
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--version" => { println!("nome {VERSION}"); return Ok(()); }
+            // BG2a (D1642): a line per expanded shadow host on standard error,
+            // `lazy` or `eager` and the reason (SPEC 2.0.4).
+            "--lazy-report" => lazy_report = true,
             // D1473: a request that ends without its bytes fails the render.
             "--require-packs" => require_packs = true,
             // D1478: the cache's size cap; after a download the least
@@ -433,9 +440,14 @@ fn run() -> Result<(), String> {
         Some(cli_packs(offline, accept_licences, fetch_fonts, text, store::cache_root()?, &mirrors, cache_limit, press_profile.clone()))
     } else { None };
     let part = part_path(&output);
-    let (mut emitted, mut glyphs, mut missing, prince, answered) = render_once(&mut cfg, &source, packs.as_ref(), &part)?;
+    let (mut emitted, mut glyphs, mut missing, prince, answered, mut lazy) = render_once(&mut cfg, &source, packs.as_ref(), &part)?;
     if answered > 0 {
-        (emitted, glyphs, missing, _, _) = render_once(&mut cfg, &source, None, &part)?;
+        (emitted, glyphs, missing, _, _, lazy) = render_once(&mut cfg, &source, None, &part)?;
+    }
+    if lazy_report {
+        for line in lazy.lines() {
+            eprintln!("nome: lazy-expansion: {line}");
+        }
     }
     let _ = emitted;
     let mut hints: Vec<String> = Vec::new();

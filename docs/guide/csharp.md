@@ -123,6 +123,10 @@ The document input is a built DOM; `Expand(html)` is the HTML compiler and `Expa
 
 The library's version is `Nome.Engine.Version` (version.edn's, as the package was packed; D1536).
 
+## Lazy expansion
+
+After the resolve phase, `doc.LazyEligibility(engine)` (a `string`) says which shadow hosts this engine expanded could be laid out lazily, as layout reaches them (BG2, ROADMAP): a line per host in the order it was expanded, its tag name, its node number and `lazy`, or `eager` and the first reason it is not (`x-ledger 12 eager intrinsic-ancestor`), and "" when the engine expanded none. The rule and the eight reasons are [SPEC 2.0.4](../../SPEC.md#204-lazy-expansion-which-hosts-may-be-laid-out-as-they-are-reached-bg2a-d1642). Every render is still eager; the report says what a later release will do.
+
 ## Supported API
 
 Only what this guide names is the supported API (D1571); anything else may change in any 0.x release. The generated classes and the runtime they call (`Port`, with its `Assert*` helpers) are `internal`, and so are the layout-inspection methods the gates read (`Document.BoxTree`, `BoxAt`, `Display`, `LayoutFacts`, `TextPass`, `PaintBoxes`, `Marshal`, `Projection.DisplayList`, `Rounds`, `Engine.SettingOf`, the arena fields) and the `QuirksSheet`/`HintsSheet`/`EncodingSheet` style sheets. The namespace is `Nome`, as the package id is.

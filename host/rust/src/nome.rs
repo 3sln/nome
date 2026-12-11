@@ -24,6 +24,7 @@ use crate::nome::hyphenreg;
 use crate::nome::respack;
 use crate::nome::segreg;
 use crate::nome::prince;
+use crate::nome::lazy;
 
 // THE BUNDLED DICTIONARIES (B15): the port builds the registry through these,
 // once, when a paragraph first hyphenates; a slim build (the `slim` feature)
@@ -176,6 +177,7 @@ impl<'a> Context<'a> {
     /// Another element's recorded state, and whether it HAS one. ABSENT IS NOT
     /// EMPTY, which the annotation is careful about and so is this.
     pub fn state(&mut self, node: i32) -> (String, bool) {
+        self.d.note_reach(self.el, node);
         (self.d.expanded_state(node), self.d.expanded(node) == 2)
     }
 
@@ -216,6 +218,9 @@ impl<'a> Context<'a> {
             has_state: false,
             live: self.live(),
         };
+        // A NODE INSIDE ANOTHER HOST'S SHADOW TREE, asked from outside it, is
+        // that host reached into (BG2a, D1642): it cannot be laid out lazily.
+        self.d.note_reach(self.el, node);
         if self.d.is_custom(node) != 1 {
             r.outcome = Outcome::NotCustom;
             return r;
@@ -350,6 +355,7 @@ impl Driver {
             flags |= expand::xa_state();
         }
         self.record(d, el);
+        lazy::lz_note(&mut d.xr, el, flags);
         expand::xd_apply(
             &mut self.state,
             &mut d.nodes,
@@ -1863,6 +1869,11 @@ pub struct Document {
     pub text: port::Cells,
     #[doc(hidden)]
     pub slot_of: port::Cells,
+    /// The expansion record (BG2a, D1642): each answer this engine applied
+    /// and each shadow tree another expansion reached into, which
+    /// `lazy::lz_report` reads. The one fact the tree cannot keep, so a
+    /// document read back from a bundle has none.
+    xr: port::Cells,
     pub root: i32,
     /// Whether the tree builder found no doctype. `tree::build` writes it
     /// into `st-doc-quirks` and this reads it -- the Go half's comment says
@@ -2075,6 +2086,7 @@ impl Document {
             attrs: port::Cells::new(),
             text: port::Cells::new(),
             slot_of: port::Cells::new(),
+            xr: port::Cells::new(),
             root: 0,
             quirks: false,
             sheets: Vec::new(),
@@ -3975,6 +3987,36 @@ impl Document {
             &mut self.style, &mut self.style_index, &mut self.nodes,
             &mut self.cnames, &mut self.ctext, &mut self.cdt, cw_dx,
             cw_db, &mut self.pstyle[i].1, code, el, row, &mut out);
+        String::from_utf8_lossy(&out).into_owned()
+    }
+
+    /// A `ctx.expand`/`ctx.state` from `requester` naming `target`: every host
+    /// whose shadow tree holds the target and not the requester was reached
+    /// into (BG2a, D1642).
+    #[doc(hidden)]
+    pub fn note_reach(&mut self, requester: i32, target: i32) {
+        lazy::lz_reach(&mut self.xr, &mut self.nodes, requester, target);
+    }
+
+    /// The lazy-expansion diagnostic (BG2a, D1642; SPEC 2.0.4): a line per
+    /// shadow host this engine expanded, in the order it expanded them -- its
+    /// tag name, its node number and `lazy`, or `eager` and the first reason
+    /// it could not be laid out as it is reached (`replaces-children`,
+    /// `queried`, `not-block-level`, `not-block-container`, `out-of-flow`,
+    /// `parent-not-in-order`, `intrinsic-ancestor`, `undeclared-resources`).
+    /// Empty when this engine expanded no host. Asked after `resolve`, since
+    /// the rule reads the cascade. Every render is still eager (BG2b acts on
+    /// it).
+    pub fn lazy_eligibility(&mut self, e: &Engine) -> String {
+        let _scope=e.scope();
+        if port::cells_len(&mut self.xr) == 0 {
+            return String::new();
+        }
+        let mut disp = self.display(e);
+        self.used();
+        let mut out = Vec::new();
+        lazy::lz_report(&mut out, &mut self.xr, &mut self.nodes, &mut self.attrs,
+            &mut self.text, &self.ut_text, &mut self.ut_rows, &mut disp);
         String::from_utf8_lossy(&out).into_owned()
     }
 

@@ -18,6 +18,7 @@ import (
 	"nome/display"
 	"nome/dom"
 	"nome/firstletter"
+	"nome/flat"
 	"nome/formvalue"
 	"nome/genalt"
 	"nome/gradientname"
@@ -35,6 +36,7 @@ import (
 	"nome/quotes"
 	"nome/selectors"
 	"nome/sheet"
+	"nome/slots"
 	"nome/substitute"
 	"nome/tags"
 	"nome/usedtext"
@@ -1403,47 +1405,204 @@ func gnCounterRead(v *port.Bytes, reset int32, dflt int32, out *port.Cells) int3
 	return has
 }
 
-func gnLiValues(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, cel *port.Cells, out *port.Cells) int32 {
+func gnFlat(ftree *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells) int32 {
+	// D1641: the flat tree for the rows (`gn-plan`) -- EMPTY for a
+	// document with no shadow root, whose flat tree is its DOM tree;
+	// otherwise how many nodes it reaches, those nodes in pre-order, then
+	// every node's flat parent (`fl-walk`). The slots are assigned again
+	// here, as the box tree's were (`assign` over the same nodes), so the
+	// rows and the boxes are one tree.
+	port.CellsDrop(ftree, 0)
+	if flat.FlHasShadow(nodes) == 0 {
+		return 0
+	}
+	var slotof *port.Cells = port.NewCells()
+	var order *port.Cells = port.NewCells()
+	var fpar *port.Cells = port.NewCells()
+	var i int32 = 0
+	slots.Assign(slotof, nodes, attrs, text)
+	flat.FlWalk(order, fpar, nodes, slotof, 0)
+	port.CellsPush(ftree, port.CellsLen(order))
+	for i < port.CellsLen(order) {
+		port.CellsPush(ftree, port.CellsAt(order, i))
+		i += 1
+	}
+	i = 0
+	for i < port.CellsLen(fpar) {
+		port.CellsPush(ftree, port.CellsAt(fpar, i))
+		i += 1
+	}
+	return port.CellsAt(ftree, 0)
+}
+
+func gnFlatParent(ftree *port.Cells, node int32) int32 {
+	ftreeV := ftree.V
+	var at int32 = (1 + ftreeV[0]) + node
+	if at >= int32(len(ftreeV)) {
+		return -1
+	}
+	return ftreeV[at]
+}
+
+func gnPlanStride() int32 {
+	return 4
+}
+
+func gnPlan(plan *port.Cells, ftree *port.Cells, nodes *port.Cells, cel *port.Cells) int32 {
+	ftreeV := ftree.V
+	// The rows' order (D1641): per element FOUR cells -- the element,
+	// its parent and its preceding sibling (the nearest ELEMENT along
+	// each chain, -1 for none) and whether the flat tree reaches it --
+	// in TREE ORDER, which css-lists-3 4.4 resolves counters in and
+	// css-content-3 2.4.2 runs quote depth in. THE TREE IS THE FLAT
+	// TREE (CSS Scoping 1 2.2, the tree the boxes are built from): a
+	// slotted element is its slot's child, between the slot's preceding
+	// and following siblings. With no shadow root (`flat` empty) that
+	// is the DOM, walked as before. An element the flat tree does not
+	// reach -- a host's child no slot took -- makes no box, so it comes
+	// after every element that does, unboxed, with its DOM parent and
+	// sibling only where those are unreached too. Answers how many.
+	port.CellsDrop(plan, 0)
+	var n int32 = cascadeloop.CwElCount(cel)
+	var nn int32 = dom.NodeCount(nodes)
+	if int32(len(ftreeV)) == 0 {
+		var p int32 = 0
+		for p < n {
+			var e int32 = cascadeloop.CwElAt(cel, p)
+			var parent int32 = -1
+			var prev int32 = -1
+			var up int32 = dom.NodeAt(nodes, e, dom.NfParent())
+			var back int32 = dom.NodeAt(nodes, e, dom.NfPrev())
+			for up >= 0 {
+				if cascadeloop.CwPosOf(cel, up) >= 0 {
+					parent = up
+					up = -1
+				} else {
+					up = dom.NodeAt(nodes, up, dom.NfParent())
+				}
+			}
+			for back >= 0 {
+				if cascadeloop.CwPosOf(cel, back) >= 0 {
+					prev = back
+					back = -1
+				} else {
+					back = dom.NodeAt(nodes, back, dom.NfPrev())
+				}
+			}
+			port.CellsPush(plan, e)
+			port.CellsPush(plan, parent)
+			port.CellsPush(plan, prev)
+			port.CellsPush(plan, 1)
+			p += 1
+		}
+		return n
+	}
+	var seen *port.Cells = port.NewCells()
+	var lastkid *port.Cells = port.NewCells()
+	var reached int32 = ftreeV[0]
+	var i int32 = 0
+	port.CellsFill(seen, nn, 0)
+	port.CellsFill(lastkid, nn, -1)
+	for i < reached {
+		var node int32 = ftreeV[1+i]
+		if cascadeloop.CwPosOf(cel, node) >= 0 {
+			var fp int32 = gnFlatParent(ftree, node)
+			var parent int32 = -1
+			var prev int32 = -1
+			var up int32 = fp
+			for up >= 0 {
+				if cascadeloop.CwPosOf(cel, up) >= 0 {
+					parent = up
+					up = -1
+				} else {
+					up = gnFlatParent(ftree, up)
+				}
+			}
+			if fp >= 0 {
+				prev = port.CellsAt(lastkid, fp)
+				port.CellsSet(lastkid, fp, node)
+			}
+			port.CellsSet(seen, node, 1)
+			port.CellsPush(plan, node)
+			port.CellsPush(plan, parent)
+			port.CellsPush(plan, prev)
+			port.CellsPush(plan, 1)
+		}
+		i += 1
+	}
+	var p2 int32 = 0
+	for p2 < n {
+		var e2 int32 = cascadeloop.CwElAt(cel, p2)
+		if port.CellsAt(seen, e2) == 0 {
+			var parent int32 = -1
+			var prev int32 = -1
+			var up int32 = dom.NodeAt(nodes, e2, dom.NfParent())
+			var back int32 = dom.NodeAt(nodes, e2, dom.NfPrev())
+			for up >= 0 {
+				if cascadeloop.CwPosOf(cel, up) >= 0 {
+					if port.CellsAt(seen, up) == 0 {
+						parent = up
+					}
+					up = -1
+				} else {
+					up = dom.NodeAt(nodes, up, dom.NfParent())
+				}
+			}
+			for back >= 0 {
+				if cascadeloop.CwPosOf(cel, back) >= 0 {
+					if port.CellsAt(seen, back) == 0 {
+						prev = back
+					}
+					back = -1
+				} else {
+					back = dom.NodeAt(nodes, back, dom.NfPrev())
+				}
+			}
+			port.CellsPush(plan, e2)
+			port.CellsPush(plan, parent)
+			port.CellsPush(plan, prev)
+			port.CellsPush(plan, 0)
+		}
+		p2 += 1
+	}
+	return port.CellsLen(plan) / gnPlanStride()
+}
+
+func gnLiValues(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, cel *port.Cells, ftree *port.Cells, out *port.Cells) int32 {
 	// Every element's `list-item` counter value, css-lists-3 4, by its
 	// position in `cel` (`listItemValue`): every element's row in TREE
-	// ORDER -- its parent and preceding sibling (the nearest element
-	// along each chain), whether it generates a box, its three counter
+	// ORDER (`gn-plan`, the flat tree's since D1641) -- its parent and
+	// preceding sibling, whether it generates a box, its three counter
 	// properties and whether it is a list item -- resolved once by
 	// `ct-resolve` (D862).
 	port.CellsDrop(out, 0)
 	var n int32 = cascadeloop.CwElCount(cel)
+	var plan *port.Cells = port.NewCells()
+	var rowof *port.Cells = port.NewCells()
 	var tree *port.Cells = port.NewCells()
 	var row *port.Cells = port.NewCells()
 	var drow *port.Cells = port.NewCells()
 	var raw *port.Bytes = port.NewBytes()
 	var v *port.Bytes = port.NewBytes()
-	var p int32 = 0
-	for p < n {
-		var e int32 = cascadeloop.CwElAt(cel, p)
+	var rows int32 = gnPlan(plan, ftree, nodes, cel)
+	var q int32 = 0
+	port.CellsFill(rowof, dom.NodeCount(nodes), -1)
+	for q < rows {
+		var at int32 = q * gnPlanStride()
+		var e int32 = port.CellsAt(plan, at)
+		var pe int32 = port.CellsAt(plan, at+1)
+		var se int32 = port.CellsAt(plan, at+2)
 		var parent int32 = -1
 		var prev int32 = -1
-		var boxed int32 = 1
+		var boxed int32 = port.CellsAt(plan, at+3)
 		var li int32 = 0
-		var up int32 = dom.NodeAt(nodes, e, dom.NfParent())
-		var back int32 = dom.NodeAt(nodes, e, dom.NfPrev())
-		for up >= 0 {
-			var pu int32 = cascadeloop.CwPosOf(cel, up)
-			if pu >= 0 {
-				parent = pu
-				up = -1
-			} else {
-				up = dom.NodeAt(nodes, up, dom.NfParent())
-			}
+		if pe >= 0 {
+			parent = port.CellsAt(rowof, pe)
 		}
-		for back >= 0 {
-			var pb int32 = cascadeloop.CwPosOf(cel, back)
-			if pb >= 0 {
-				prev = pb
-				back = -1
-			} else {
-				back = dom.NodeAt(nodes, back, dom.NfPrev())
-			}
+		if se >= 0 {
+			prev = port.CellsAt(rowof, se)
 		}
+		port.CellsSet(rowof, e, q)
 		gnValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, e, props.PropDisplay(), raw, v)
 		if gnDisplay(v, drow) == 1 {
 			if port.CellsAt(drow, 0) == display.OtNone() {
@@ -1459,15 +1618,16 @@ func gnLiValues(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames 
 		gnValue(style, index, nodes, cnames, ctext, cdt, cdx, cdb, e, props.PropCounterSet(), raw, v)
 		gnCounterRead(v, 0, 0, row)
 		counters.CtPushRow(tree, parent, prev, boxed, port.CellsAt(row, 0), port.CellsAt(row, 1), port.CellsAt(row, 2), port.CellsAt(row, 3), port.CellsAt(row, 4), port.CellsAt(row, 5), li)
-		p += 1
+		q += 1
 	}
 	var sets *port.Cells = port.NewCells()
 	var idx *port.Cells = port.NewCells()
-	var q int32 = 0
+	var r int32 = 0
 	counters.CtResolve(tree, counters.CtImplicit(), sets, idx)
-	for q < n {
-		port.CellsPush(out, counters.CtValue(idx, sets, q))
-		q += 1
+	port.CellsFill(out, n, 0)
+	for r < rows {
+		port.CellsSet(out, cascadeloop.CwPosOf(cel, port.CellsAt(plan, r*gnPlanStride())), counters.CtValue(idx, sets, r))
+		r += 1
 	}
 	return n
 }
@@ -1521,7 +1681,7 @@ func GnSymbolsFormat(b []byte, toks *port.Cells, value int32, out *port.Cells) i
 	return counterstyle.CsFormat(system, symbols, sr, nsym, value, 1, nsym, nsym+1, out, port.NewCells())
 }
 
-func gnMarkerString(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, cel *port.Cells, t []byte, rows *port.Cells, attrs *port.Cells, cimg *port.Cells, text *port.Cells, pgen *port.Cells, pimg *port.Cells, livals *port.Cells, cx *port.Cells, el int32, base int32, gcx *port.Cells) int32 {
+func gnMarkerString(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, cel *port.Cells, t []byte, rows *port.Cells, attrs *port.Cells, cimg *port.Cells, text *port.Cells, pgen *port.Cells, pimg *port.Cells, livals *port.Cells, cx *port.Cells, el int32, base int32, gcx *port.Cells, ftree *port.Cells) int32 {
 	pgenV := pgen.V
 	// css-lists-3 3.2's THIRD condition (D862): `list-style-type` as
 	// the marker's text (`markerString`). A `<string>` is itself, with
@@ -1564,7 +1724,7 @@ func gnMarkerString(style *port.Cells, index *port.Cells, nodes *port.Cells, cna
 		srow = 0
 	}
 	if port.CellsLen(livals) == 0 {
-		gnLiValues(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, livals)
+		gnLiValues(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, ftree, livals)
 	}
 	var rtl int32 = usedtext.UtRtl(t, rows, el)
 	var mode int32 = usedtext.UtWritingMode(t, rows, el)
@@ -1766,7 +1926,7 @@ func gnPseudo(pstyle *port.Cells, pidx *port.Cells, nodes *port.Cells, cdt *port
 	return 0
 }
 
-func gnMarker(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, cel *port.Cells, pstyle *port.Cells, pidx *port.Cells, t []byte, rows *port.Cells, attrs *port.Cells, cimg *port.Cells, text *port.Cells, pgen *port.Cells, pimg *port.Cells, livals *port.Cells, dfr *port.Cells, cnm *port.Cells, cno *port.Cells, cx *port.Cells, el int32, gcx *port.Cells) int32 {
+func gnMarker(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, cel *port.Cells, pstyle *port.Cells, pidx *port.Cells, t []byte, rows *port.Cells, attrs *port.Cells, cimg *port.Cells, text *port.Cells, pgen *port.Cells, pimg *port.Cells, livals *port.Cells, dfr *port.Cells, cnm *port.Cells, cno *port.Cells, cx *port.Cells, el int32, gcx *port.Cells, ftree *port.Cells) int32 {
 	pgenV := pgen.V
 	// The `::marker`'s content (`generateMarker`): css-lists-3 3.2's
 	// first condition, its own `content`; failing that the second, the
@@ -1814,7 +1974,7 @@ func gnMarker(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *p
 	}
 	var img int32 = gnImageNode(nodes, text, cimg, pimg, el, propname.RowListStyleImage(), selectors.PsMarker(), 0)
 	if img < 0 {
-		return gnMarkerString(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, t, rows, attrs, cimg, text, pgen, pimg, livals, cx, el, base, gcx)
+		return gnMarkerString(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, t, rows, attrs, cimg, text, pgen, pimg, livals, cx, el, base, gcx, ftree)
 	}
 	pgenV[base] = (marker.MkImage() + 1)
 	pgenV[base+2] = (img + 1)
@@ -1899,12 +2059,13 @@ func gnPushRow(rk *port.Cells, el int32, kind int32, parent int32, prev int32, b
 	return (port.CellsLen(rk) / GnRkStride()) - 1
 }
 
-func gnShutRow(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, pa *port.Cells, pgen *port.Cells, rk *port.Cells, erow *port.Cells, brow *port.Cells, arow *port.Cells, lastkid *port.Cells, ptx *port.Bytes, pto *port.Cells, e int32, notes int32) int32 {
+func gnShutRow(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, pa *port.Cells, pgen *port.Cells, rk *port.Cells, erow *port.Cells, brow *port.Cells, arow *port.Cells, lastkid *port.Cells, ptx *port.Bytes, pto *port.Cells, e int32, notes int32, off *port.Cells) int32 {
 	pgenV := pgen.V
 	erowV := erow.V
 	browV := brow.V
 	arowV := arow.V
 	lastkidV := lastkid.V
+	offV := off.V
 	// Element `e` closes: its `::after` row, when it makes a box --
 	// the last child, after every descendant's row.
 	if pgenV[(e*boxtree.PgStride())+(boxtree.PgAfter()*boxtree.PgSize())] == display.OtNone() {
@@ -1914,21 +2075,32 @@ func gnShutRow(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *
 	if prev < 0 {
 		prev = browV[e]
 	}
-	var r int32 = gnPushRow(rk, e, 2, erowV[e], prev, 1, 0)
+	var boxed int32 = 1
+	// D1641: an element the flat tree does not reach makes no box,
+	// and neither do its pseudo-elements.
+	if e < int32(len(offV)) {
+		if offV[e] == 1 {
+			boxed = 0
+		}
+	}
+	var r int32 = gnPushRow(rk, e, 2, erowV[e], prev, boxed, 0)
 	arowV[e] = r
 	gnRowProps(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pa, selectors.PsAfter(), e, ptx, pto, notes, port.NewCells())
 	return r
 }
 
-func GnRows(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, cel *port.Cells, pb *port.Cells, pa *port.Cells, pgen *port.Cells, rk *port.Cells, erow *port.Cells, brow *port.Cells, arow *port.Cells, ptx *port.Bytes, pto *port.Cells, notes int32, quiet *port.Cells) int32 {
+func GnRows(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, cel *port.Cells, pb *port.Cells, pa *port.Cells, pgen *port.Cells, rk *port.Cells, erow *port.Cells, brow *port.Cells, arow *port.Cells, ptx *port.Bytes, pto *port.Cells, notes int32, quiet *port.Cells, ftree *port.Cells) int32 {
 	pgenV := pgen.V
 	// The rows, in tree order, and each element's three row numbers
 	// (`erow`, `brow`, `arow`; -1 for none). An element's parent and
-	// preceding sibling are the nearest ELEMENT along each chain, as
-	// `gn-li-values` reads them; the first child's preceding sibling is
-	// the parent's `::before` where it has one. Answers how many rows.
-	var n int32 = cascadeloop.CwElCount(cel)
+	// preceding sibling are `gn-plan`'s, as `gn-li-values` reads them
+	// (the flat tree's since D1641); the first child's preceding
+	// sibling is the parent's `::before` where it has one. Answers how
+	// many rows.
+	var plan *port.Cells = port.NewCells()
+	var n int32 = gnPlan(plan, ftree, nodes, cel)
 	var nn int32 = dom.NodeCount(nodes)
+	var off *port.Cells = port.NewCells()
 	var stack *port.Cells = port.NewCells()
 	var lastkid *port.Cells = port.NewCells()
 	var raw *port.Bytes = port.NewBytes()
@@ -1948,33 +2120,26 @@ func GnRows(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *por
 		i += 1
 	}
 	for p < n {
-		var el int32 = cascadeloop.CwElAt(cel, p)
-		var q int32 = -1
-		var up int32 = dom.NodeAt(nodes, el, dom.NfParent())
+		var at int32 = p * gnPlanStride()
+		var el int32 = port.CellsAt(plan, at)
+		var q int32 = port.CellsAt(plan, at+1)
+		var back int32 = port.CellsAt(plan, at+2)
 		var prev int32 = -1
-		var back int32 = dom.NodeAt(nodes, el, dom.NfPrev())
-		var boxed int32 = 1
+		var boxed int32 = port.CellsAt(plan, at+3)
 		var li int32 = 0
-		for up >= 0 {
-			if cascadeloop.CwPosOf(cel, up) >= 0 {
-				q = up
-				up = -1
-			} else {
-				up = dom.NodeAt(nodes, up, dom.NfParent())
-			}
+		if back >= 0 {
+			prev = port.CellsAt(erow, back)
 		}
-		for back >= 0 {
-			if cascadeloop.CwPosOf(cel, back) >= 0 {
-				prev = port.CellsAt(erow, back)
-				back = -1
-			} else {
-				back = dom.NodeAt(nodes, back, dom.NfPrev())
+		if boxed == 0 {
+			if port.CellsLen(off) == 0 {
+				port.CellsFill(off, nn, 0)
 			}
+			port.CellsSet(off, el, 1)
 		}
 		// Close every open element that is not this one's parent.
 		for (port.CellsLen(stack) > 0) && (port.CellsAt(stack, port.CellsLen(stack)-1) != q) {
 			var top int32 = port.CellsAt(stack, port.CellsLen(stack)-1)
-			gnShutRow(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pa, pgen, rk, erow, brow, arow, lastkid, ptx, pto, top, notes)
+			gnShutRow(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pa, pgen, rk, erow, brow, arow, lastkid, ptx, pto, top, notes, off)
 			port.CellsDrop(stack, port.CellsLen(stack)-1)
 		}
 		if prev < 0 {
@@ -2000,7 +2165,7 @@ func GnRows(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *por
 		}
 		gnRowProps(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, 0, el, ptx, pto, notes, quiet)
 		if pgenV[(el*boxtree.PgStride())+(boxtree.PgBefore()*boxtree.PgSize())] != display.OtNone() {
-			var rb int32 = gnPushRow(rk, el, 1, r, -1, 1, 0)
+			var rb int32 = gnPushRow(rk, el, 1, r, -1, port.CellsAt(plan, at+3), 0)
 			port.CellsSet(brow, el, rb)
 			gnRowProps(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pb, selectors.PsBefore(), el, ptx, pto, notes, quiet)
 		}
@@ -2009,7 +2174,7 @@ func GnRows(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *por
 	}
 	for port.CellsLen(stack) > 0 {
 		var top2 int32 = port.CellsAt(stack, port.CellsLen(stack)-1)
-		gnShutRow(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pa, pgen, rk, erow, brow, arow, lastkid, ptx, pto, top2, notes)
+		gnShutRow(style, index, nodes, cnames, ctext, cdt, cdx, cdb, pa, pgen, rk, erow, brow, arow, lastkid, ptx, pto, top2, notes, off)
 		port.CellsDrop(stack, port.CellsLen(stack)-1)
 	}
 	return port.CellsLen(rk) / GnRkStride()
@@ -2360,7 +2525,7 @@ func gnBookmarkNames(style *port.Cells, t []byte, rows *port.Cells, cnm *port.Ce
 	return 0
 }
 
-func GnDeferred(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, cel *port.Cells, pb *port.Cells, ib *port.Cells, pa *port.Cells, ia *port.Cells, pm *port.Cells, im *port.Cells, attrs *port.Cells, cimg *port.Cells, text *port.Cells, pgen *port.Cells, pimg *port.Cells, dfr *port.Cells, cnm *port.Cells, cno *port.Cells, gcx *port.Cells, notes int32, quiet *port.Cells) int32 {
+func GnDeferred(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *port.Cells, ctext *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, cel *port.Cells, pb *port.Cells, ib *port.Cells, pa *port.Cells, ia *port.Cells, pm *port.Cells, im *port.Cells, attrs *port.Cells, cimg *port.Cells, text *port.Cells, pgen *port.Cells, pimg *port.Cells, dfr *port.Cells, cnm *port.Cells, cno *port.Cells, gcx *port.Cells, notes int32, quiet *port.Cells, ftree *port.Cells) int32 {
 	dfrV := dfr.V
 	cnoV := cno.V
 	// The counters resolved over the rows into `gcx`, then every
@@ -2409,7 +2574,7 @@ func GnDeferred(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames 
 		port.CellsSet(flags, de, port.CellsAt(flags, de)+bit)
 		i += 2
 	}
-	var rows int32 = GnRows(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, pa, pgen, rk, erow, brow, arow, ptx, pto, notes, quiet)
+	var rows int32 = GnRows(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, pa, pgen, rk, erow, brow, arow, ptx, pto, notes, quiet, ftree)
 	GnResolveNames(rk, ptx, pto, cnm, cno, cidx, csets)
 	GxBuild(rows, erow, cidx, csets, cnm, cno, gcx)
 	counterdata.CrAttach(gcx, registry)
@@ -2518,8 +2683,15 @@ func gnBase(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *por
 	var cnm *port.Cells = port.NewCells()
 	var cno *port.Cells = port.NewCells()
 	var cx *port.Cells = port.NewCells()
+	var ftree *port.Cells = port.NewCells()
 	if int32(len(celV)) > 0 {
 		n = cascadeloop.CwElCount(cel)
+	}
+	// D1641: the flat tree the rows follow, before any pseudo-element
+	// node is made (those are detached and the flat tree never reaches
+	// them); empty for a document with no shadow root.
+	if n > 0 {
+		gnFlat(ftree, nodes, attrs, text)
 	}
 	for p < n {
 		if cascadeloop.CwElAt(cel, p) > max {
@@ -2553,7 +2725,7 @@ func gnBase(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *por
 			free = 0
 		}
 		gnPseudo(pa, ia, nodes, cdt, cdx, cdb, attrs, cimg, text, pgen, pimg, dfr, cnm, cno, cx, el, boxtree.PgAfter(), selectors.PsAfter(), free, wraps)
-		gnMarker(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pm, im, t, rows, attrs, cimg, text, pgen, pimg, livals, dfr, cnm, cno, cx, el, gcx)
+		gnMarker(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pm, im, t, rows, attrs, cimg, text, pgen, pimg, livals, dfr, cnm, cno, cx, el, gcx, ftree)
 		p += 1
 	}
 	if n > 0 {
@@ -2588,7 +2760,7 @@ func gnBase(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames *por
 		}
 		p += 1
 	}
-	GnDeferred(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, ib, pa, ia, pm, im, attrs, cimg, text, pgen, pimg, dfr, cnm, cno, gcx, notes, quiet)
+	GnDeferred(style, index, nodes, cnames, ctext, cdt, cdx, cdb, cel, pb, ib, pa, ia, pm, im, attrs, cimg, text, pgen, pimg, dfr, cnm, cno, gcx, notes, quiet, ftree)
 	p = 0
 	for p < n {
 		formvalue.FcGenerate(nodes, attrs, text, pgen, cascadeloop.CwElAt(cel, p))

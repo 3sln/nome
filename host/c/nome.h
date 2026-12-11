@@ -402,6 +402,13 @@ int32_t nome_shadow_root(nome_document *doc, int32_t el);
 nome_str nome_value(nome_document *doc, int32_t el, const char *prop,
                     int32_t len);
 nome_str nome_registry_comment(nome_document *doc);
+/* The lazy-expansion diagnostic (BG2a, SPEC §2.0.4), asked after nome_resolve:
+ * a line per shadow host the engine expanded -- its tag name, its node number
+ * and `lazy`, or `eager` and the first reason it could not be laid out as it
+ * is reached (`replaces-children`, `queried`, `not-block-level`,
+ * `not-block-container`, `out-of-flow`, `parent-not-in-order`,
+ * `intrinsic-ancestor`, `undeclared-resources`). "" when none. */
+nome_str nome_lazy_eligibility(nome_document *doc, const nome_engine *eng);
 /* 0 no annotation, 1 annotated with no payload, 2 annotated with one -- three
  * and not two, because SPEC §2.0.1 makes recording nothing and recording the
  * empty string different facts. */

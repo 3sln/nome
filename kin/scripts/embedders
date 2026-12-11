@@ -724,6 +724,13 @@ func main() {
 		// right answer for an engine with no registry.
 		fmt.Printf("  registry %d %s\n", doc.RegistryCount(),
 			doc.RegistryComment())
+		// AND WHICH SHADOW HOSTS COULD BE LAID OUT LAZILY (BG2a, D1642), a
+		// line each: one kin rule, each host's own expansion record.
+		for _, line := range strings.Split(doc.LazyEligibility(eng), "\n") {
+			if line != "" {
+				fmt.Printf("  lazy %s\n", line)
+			}
+		}
 		// AND THE LIFECYCLE: every acquisition released, in reverse order, by
 		// the time the run has ended.
 		fmt.Printf("  provider got=%d gave=%d order=%s\n", log.got, log.gave,
@@ -1221,6 +1228,10 @@ public class CascCheck {
             // AND WHAT THE DOCUMENT RECORDS IT WAS EXPANDED UNDER.
             out.append("  registry ").append(doc.registryCount()).append(' ')
                .append(doc.registryComment()).append('\n');
+            // AND WHICH SHADOW HOSTS COULD BE LAID OUT LAZILY (BG2a, D1642).
+            for (String lazyLine : doc.lazyEligibility(eng).split("\n")) {
+                if (!lazyLine.isEmpty()) out.append("  lazy ").append(lazyLine).append('\n');
+            }
             // AND THE LIFECYCLE: every acquisition released, in reverse order.
             out.append("  provider got=").append(log.got).append(" gave=")
                .append(log.gave).append(" order=")
@@ -1763,6 +1774,10 @@ static class CascCheck {
             // right answer for an engine with no registry.
             outp.Append("  registry ").Append(doc.RegistryCount()).Append(' ')
                 .Append(doc.RegistryComment()).Append('\n');
+            // AND WHICH SHADOW HOSTS COULD BE LAID OUT LAZILY (BG2a, D1642).
+            foreach (var lazyLine in doc.LazyEligibility(eng).Split('\n')) {
+                if (lazyLine.Length > 0) outp.Append("  lazy ").Append(lazyLine).Append('\n');
+            }
             // AND THE LIFECYCLE: every acquisition released, in reverse order, by
             // the time the run has ended.
             outp.Append("  provider got=").Append(log.Got).Append(" gave=")
@@ -1929,7 +1944,7 @@ if [ -n "$cascGo" ] && [ -n "$cascCs" ]; then
        /^case / { on = ($2 in want) }
        on && (/^case / || /^  quirks / || /^  doc-element / \
               || /^  registry-comment / || /^  face / || /^  resolved / \
-              || /^  registry / || /^  provider / \
+              || /^  registry / || /^  provider / || /^  lazy / \
               || /^  expand refused / || /^  expand refused$/ \
               || /^  disp / || /^  pgen / || /^  pgen-node / \
               || /^  pseudo-before-resolve / \

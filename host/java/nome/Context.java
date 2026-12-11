@@ -67,6 +67,9 @@ public final class Context {
         if (node < 0) {
             return new Result(com._3sln.nome.Outcome.NOT_CUSTOM, "", false, wasLive);
         }
+        // A NODE INSIDE ANOTHER HOST'S SHADOW TREE, asked from outside it, is
+        // that host reached into (BG2a, D1642): it cannot be laid out lazily.
+        doc.noteReach(el, node);
         int at = Dom.nodeAt(doc.nodes, node, Dom.nfStart());
         int span = Dom.nodeAt(doc.nodes, node, Dom.nfSpan());
         if (Dom.nodeAt(doc.nodes, node, Dom.nfKind())

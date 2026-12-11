@@ -293,6 +293,13 @@ export declare class Engine {
    * Answers how many positions were filled.
    */
   resolve(doc: Document): Promise<number>;
+  /**
+   * The lazy-expansion diagnostic (BG2a, SPEC §2.0.4): a line per shadow host this
+   * engine expanded in `doc` -- its tag name, its node number and `lazy`, or `eager`
+   * and the first reason it could not be laid out as it is reached. "" when none.
+   * Asked after `resolve`; every render is still eager.
+   */
+  lazyEligibility(doc: Document): string;
   /** The one-call path, for an engine with no expanders. */
   expandSync(source: string): Document;
   /**

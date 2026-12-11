@@ -78,7 +78,7 @@ public static class Taggedtest {
         Port.CellsSet(tree, (5 + (4 * Tagged.StStride())) + 2, 3);
         Port.CellsSet(tree, (5 + (3 * Tagged.StStride())) + 4, 2);
         Port.CellsSet(tree, (5 + (2 * Tagged.StStride())) + 4, 1);
-        Tagged.StLogicalOrder(nodes, tree);
+        Tagged.StLogicalOrder(nodes, tree, Port.NewCells());
         Port.AssertEq(Tagged.StAt(tree, 4, 2), 3, "generated before stays first");
         Port.AssertEq(Tagged.StAt(tree, 3, 4), 1, "source caption precedes body");
         Port.AssertEq(Tagged.StAt(tree, 1, 4), 2, "body follows caption");

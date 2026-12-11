@@ -45,6 +45,8 @@
                                     ct-comma ct-url ct-whitespace ct-comment name-cp
                                     name-next]]
             [nome.counterrules :refer [cp-build]]
+            [nome.flat :refer [fl-has-shadow fl-walk]]
+            [nome.slots :refer [assign]]
             [nome.counterwords :refer [ck-decode]]
             [nome.counterdata :refer [cr-count cr-scope cr-sheet-scope cr-lookup cr-attach cr-detach]]
             [nome.counterformat :refer [cf-text cf-marker]]
@@ -1160,43 +1162,169 @@
     (cells-push out (ct-list-item-amount b toks dflt))
     (return has)))
 
+(defn ^I32 gn-flat [^:mut ^Cells ftree ^Cells nodes ^Cells attrs ^Cells text]
+  (comment "D1641: the flat tree for the rows (`gn-plan`) -- EMPTY for a")
+  (comment "document with no shadow root, whose flat tree is its DOM tree;")
+  (comment "otherwise how many nodes it reaches, those nodes in pre-order, then")
+  (comment "every node's flat parent (`fl-walk`). The slots are assigned again")
+  (comment "here, as the box tree's were (`assign` over the same nodes), so the")
+  (comment "rows and the boxes are one tree.")
+  (cells-drop ftree 0)
+  (if (== (fl-has-shadow nodes) 0)
+    (return 0))
+  (let [^Cells slotof (new-cells)
+        ^Cells order (new-cells)
+        ^Cells fpar (new-cells)
+        ^:mut ^I32 i 0]
+    (assign slotof nodes attrs text)
+    (fl-walk order fpar nodes slotof 0)
+    (cells-push ftree (cells-len order))
+    (while (< i (cells-len order))
+      (do (cells-push ftree (cells-at order i))
+          (set i (+ i 1))))
+    (set i 0)
+    (while (< i (cells-len fpar))
+      (do (cells-push ftree (cells-at fpar i))
+          (set i (+ i 1))))
+    (return (cells-at ftree 0))))
+
+(defn ^I32 gn-flat-parent [^Cells ftree ^I32 node]
+  (let [^I32 at (+ (+ 1 (cells-at ftree 0)) node)]
+    (if (>= at (cells-len ftree))
+      (return -1))
+    (return (cells-at ftree at))))
+
+(defn ^I32 gn-plan-stride [] (return 4))
+
+(defn ^I32 gn-plan [^:mut ^Cells plan ^Cells ftree ^Cells nodes ^Cells cel]
+  (comment "The rows' order (D1641): per element FOUR cells -- the element,")
+  (comment "its parent and its preceding sibling (the nearest ELEMENT along")
+  (comment "each chain, -1 for none) and whether the flat tree reaches it --")
+  (comment "in TREE ORDER, which css-lists-3 4.4 resolves counters in and")
+  (comment "css-content-3 2.4.2 runs quote depth in. THE TREE IS THE FLAT")
+  (comment "TREE (CSS Scoping 1 2.2, the tree the boxes are built from): a")
+  (comment "slotted element is its slot's child, between the slot's preceding")
+  (comment "and following siblings. With no shadow root (`flat` empty) that")
+  (comment "is the DOM, walked as before. An element the flat tree does not")
+  (comment "reach -- a host's child no slot took -- makes no box, so it comes")
+  (comment "after every element that does, unboxed, with its DOM parent and")
+  (comment "sibling only where those are unreached too. Answers how many.")
+  (cells-drop plan 0)
+  (let [^I32 n (cw-el-count cel)
+        ^I32 nn (node-count nodes)]
+    (if (== (cells-len ftree) 0)
+      (let [^:mut ^I32 p 0]
+        (while (< p n)
+          (let [^I32 e (cw-el-at cel p)
+                ^:mut ^I32 parent -1
+                ^:mut ^I32 prev -1
+                ^:mut ^I32 up (node-at nodes e (nf-parent))
+                ^:mut ^I32 back (node-at nodes e (nf-prev))]
+            (while (>= up 0)
+              (if (>= (cw-pos-of cel up) 0)
+                (do (set parent up)
+                    (set up -1))
+                (set up (node-at nodes up (nf-parent)))))
+            (while (>= back 0)
+              (if (>= (cw-pos-of cel back) 0)
+                (do (set prev back)
+                    (set back -1))
+                (set back (node-at nodes back (nf-prev)))))
+            (cells-push plan e)
+            (cells-push plan parent)
+            (cells-push plan prev)
+            (cells-push plan 1)
+            (set p (+ p 1))))
+        (return n)))
+    (let [^Cells seen (new-cells)
+          ^Cells lastkid (new-cells)
+          ^I32 reached (cells-at ftree 0)
+          ^:mut ^I32 i 0]
+      (cells-fill seen nn 0)
+      (cells-fill lastkid nn -1)
+      (while (< i reached)
+        (let [^I32 node (cells-at ftree (+ 1 i))]
+          (if (>= (cw-pos-of cel node) 0)
+            (let [^I32 fp (gn-flat-parent ftree node)
+                  ^:mut ^I32 parent -1
+                  ^:mut ^I32 prev -1
+                  ^:mut ^I32 up fp]
+              (while (>= up 0)
+                (if (>= (cw-pos-of cel up) 0)
+                  (do (set parent up)
+                      (set up -1))
+                  (set up (gn-flat-parent ftree up))))
+              (if (>= fp 0)
+                (do (set prev (cells-at lastkid fp))
+                    (cells-set lastkid fp node)))
+              (cells-set seen node 1)
+              (cells-push plan node)
+              (cells-push plan parent)
+              (cells-push plan prev)
+              (cells-push plan 1)))
+          (set i (+ i 1))))
+      (let [^:mut ^I32 p2 0]
+        (while (< p2 n)
+          (let [^I32 e2 (cw-el-at cel p2)]
+            (if (== (cells-at seen e2) 0)
+              (let [^:mut ^I32 parent -1
+                    ^:mut ^I32 prev -1
+                    ^:mut ^I32 up (node-at nodes e2 (nf-parent))
+                    ^:mut ^I32 back (node-at nodes e2 (nf-prev))]
+                (while (>= up 0)
+                  (if (>= (cw-pos-of cel up) 0)
+                    (do (if (== (cells-at seen up) 0)
+                          (set parent up))
+                        (set up -1))
+                    (set up (node-at nodes up (nf-parent)))))
+                (while (>= back 0)
+                  (if (>= (cw-pos-of cel back) 0)
+                    (do (if (== (cells-at seen back) 0)
+                          (set prev back))
+                        (set back -1))
+                    (set back (node-at nodes back (nf-prev)))))
+                (cells-push plan e2)
+                (cells-push plan parent)
+                (cells-push plan prev)
+                (cells-push plan 0)))
+            (set p2 (+ p2 1)))))
+      (return (quot (cells-len plan) (gn-plan-stride))))))
+
 (defn ^I32 gn-li-values [^Cells style ^Cells index ^Cells nodes ^Cells cnames
                          ^Cells ctext ^Bytes cdt ^Cells cdx ^Cells cdb
-                         ^Cells cel ^:mut ^Cells out]
+                         ^Cells cel ^Cells ftree ^:mut ^Cells out]
   (comment "Every element's `list-item` counter value, css-lists-3 4, by its")
   (comment "position in `cel` (`listItemValue`): every element's row in TREE")
-  (comment "ORDER -- its parent and preceding sibling (the nearest element")
-  (comment "along each chain), whether it generates a box, its three counter")
+  (comment "ORDER (`gn-plan`, the flat tree's since D1641) -- its parent and")
+  (comment "preceding sibling, whether it generates a box, its three counter")
   (comment "properties and whether it is a list item -- resolved once by")
   (comment "`ct-resolve` (D862).")
   (cells-drop out 0)
   (let [^I32 n (cw-el-count cel)
+        ^Cells plan (new-cells)
+        ^Cells rowof (new-cells)
         ^Cells tree (new-cells)
         ^Cells row (new-cells)
         ^Cells drow (new-cells)
         ^Bytes raw (new-bytes)
         ^Bytes v (new-bytes)
-        ^:mut ^I32 p 0]
-    (while (< p n)
-      (let [^I32 e (cw-el-at cel p)
+        ^I32 rows (gn-plan plan ftree nodes cel)
+        ^:mut ^I32 q 0]
+    (cells-fill rowof (node-count nodes) -1)
+    (while (< q rows)
+      (let [^I32 at (* q (gn-plan-stride))
+            ^I32 e (cells-at plan at)
+            ^I32 pe (cells-at plan (+ at 1))
+            ^I32 se (cells-at plan (+ at 2))
             ^:mut ^I32 parent -1
             ^:mut ^I32 prev -1
-            ^:mut ^I32 boxed 1
-            ^:mut ^I32 li 0
-            ^:mut ^I32 up (node-at nodes e (nf-parent))
-            ^:mut ^I32 back (node-at nodes e (nf-prev))]
-        (while (>= up 0)
-          (let [^I32 pu (cw-pos-of cel up)]
-            (if (>= pu 0)
-              (do (set parent pu)
-                  (set up -1))
-              (set up (node-at nodes up (nf-parent))))))
-        (while (>= back 0)
-          (let [^I32 pb (cw-pos-of cel back)]
-            (if (>= pb 0)
-              (do (set prev pb)
-                  (set back -1))
-              (set back (node-at nodes back (nf-prev))))))
+            ^:mut ^I32 boxed (cells-at plan (+ at 3))
+            ^:mut ^I32 li 0]
+        (if (>= pe 0)
+          (set parent (cells-at rowof pe)))
+        (if (>= se 0)
+          (set prev (cells-at rowof se)))
+        (cells-set rowof e q)
         (gn-value style index nodes cnames ctext cdt cdx cdb e (prop-display)
                   raw v)
         (if (== (gn-display v drow) 1)
@@ -1216,14 +1344,16 @@
         (ct-push-row tree parent prev boxed (cells-at row 0) (cells-at row 1)
                      (cells-at row 2) (cells-at row 3) (cells-at row 4)
                      (cells-at row 5) li)
-        (set p (+ p 1))))
+        (set q (+ q 1))))
     (let [^Cells sets (new-cells)
           ^Cells idx (new-cells)
-          ^:mut ^I32 q 0]
+          ^:mut ^I32 r 0]
       (ct-resolve tree (ct-implicit) sets idx)
-      (while (< q n)
-        (do (cells-push out (ct-value idx sets q))
-            (set q (+ q 1)))))
+      (cells-fill out n 0)
+      (while (< r rows)
+        (do (cells-set out (cw-pos-of cel (cells-at plan (* r (gn-plan-stride))))
+                       (ct-value idx sets r))
+            (set r (+ r 1)))))
     (return n)))
 
 ;; ------------------------------------------------------------ the marker
@@ -1263,7 +1393,7 @@
                              ^Cells attrs ^Cells cimg ^:mut ^Cells text
                              ^:mut ^Cells pgen ^:mut ^Cells pimg
                              ^:mut ^Cells livals ^:mut ^Cells cx ^I32 el
-                             ^I32 base ^Cells gcx]
+                             ^I32 base ^Cells gcx ^Cells ftree]
   (comment "css-lists-3 3.2's THIRD condition (D862): `list-style-type` as")
   (comment "the marker's text (`markerString`). A `<string>` is itself, with")
   (comment "neither affix; a counter style is `cs-marker`'s representation of")
@@ -1301,7 +1431,7 @@
             (set srow 0))
           (if (== (cells-len livals) 0)
             (gn-li-values style index nodes cnames ctext cdt cdx cdb cel
-                          livals))
+                          ftree livals))
           (let [^I32 rtl (ut-rtl t rows el)
                 ^I32 mode (ut-writing-mode t rows el)
                 ^I32 value (cells-at livals (cw-pos-of cel el))
@@ -1499,7 +1629,7 @@
                       ^Cells rows ^Cells attrs ^Cells cimg ^:mut ^Cells text
                       ^:mut ^Cells pgen ^:mut ^Cells pimg ^:mut ^Cells livals
                       ^:mut ^Cells dfr ^:mut ^Cells cnm ^:mut ^Cells cno
-                      ^:mut ^Cells cx ^I32 el ^Cells gcx]
+                      ^:mut ^Cells cx ^I32 el ^Cells gcx ^Cells ftree]
   (comment "The `::marker`'s content (`generateMarker`): css-lists-3 3.2's")
   (comment "first condition, its own `content`; failing that the second, the")
   (comment "marker image, chained to a single space (D749, D779); failing")
@@ -1547,7 +1677,7 @@
             (if (< img 0)
               (return (gn-marker-string style index nodes cnames ctext cdt cdx
                                         cdb cel t rows attrs cimg text pgen
-                                        pimg livals cx el base gcx)))
+                                        pimg livals cx el base gcx ftree)))
             (cells-set pgen base (+ (mk-image) 1))
             (cells-set pgen (+ base 2) (+ img 1))
             (let [^I32 at (cells-len text)]
@@ -1638,7 +1768,7 @@
                          ^Cells cdb ^Cells pa ^Cells pgen ^:mut ^Cells rk
                          ^:mut ^Cells erow ^:mut ^Cells brow
                          ^:mut ^Cells arow ^Cells lastkid ^:mut ^Bytes ptx
-                         ^:mut ^Cells pto ^I32 e ^I32 notes]
+                         ^:mut ^Cells pto ^I32 e ^I32 notes ^Cells off]
   (comment "Element `e` closes: its `::after` row, when it makes a box --")
   (comment "the last child, after every descendant's row.")
   (if (== (cells-at pgen (+ (* e (pg-stride)) (* (pg-after) (pg-size))))
@@ -1647,11 +1777,17 @@
   (let [^:mut ^I32 prev (cells-at lastkid e)]
     (if (< prev 0)
       (set prev (cells-at brow e)))
-    (let [^I32 r (gn-push-row rk e 2 (cells-at erow e) prev 1 0)]
+    (let [^:mut ^I32 boxed 1]
+      (comment "D1641: an element the flat tree does not reach makes no box,")
+      (comment "and neither do its pseudo-elements.")
+      (if (< e (cells-len off))
+        (if (== (cells-at off e) 1)
+          (set boxed 0)))
+    (let [^I32 r (gn-push-row rk e 2 (cells-at erow e) prev boxed 0)]
       (cells-set arow e r)
       (gn-row-props style index nodes cnames ctext cdt cdx cdb pa (ps-after)
                     e ptx pto notes (new-cells))
-      (return r))))
+      (return r)))))
 
 (defn ^:pub ^I32 gn-rows [^Cells style ^Cells index ^Cells nodes
                           ^Cells cnames ^Cells ctext ^Bytes cdt ^Cells cdx
@@ -1659,14 +1795,17 @@
                           ^Cells pgen ^:mut ^Cells rk ^:mut ^Cells erow
                           ^:mut ^Cells brow ^:mut ^Cells arow
                           ^:mut ^Bytes ptx ^:mut ^Cells pto ^I32 notes
-                          ^Cells quiet]
+                          ^Cells quiet ^Cells ftree]
   (comment "The rows, in tree order, and each element's three row numbers")
   (comment "(`erow`, `brow`, `arow`; -1 for none). An element's parent and")
-  (comment "preceding sibling are the nearest ELEMENT along each chain, as")
-  (comment "`gn-li-values` reads them; the first child's preceding sibling is")
-  (comment "the parent's `::before` where it has one. Answers how many rows.")
-  (let [^I32 n (cw-el-count cel)
+  (comment "preceding sibling are `gn-plan`'s, as `gn-li-values` reads them")
+  (comment "(the flat tree's since D1641); the first child's preceding")
+  (comment "sibling is the parent's `::before` where it has one. Answers how")
+  (comment "many rows.")
+  (let [^Cells plan (new-cells)
+        ^I32 n (gn-plan plan ftree nodes cel)
         ^I32 nn (node-count nodes)
+        ^Cells off (new-cells)
         ^Cells stack (new-cells)
         ^Cells lastkid (new-cells)
         ^Bytes raw (new-bytes)
@@ -1685,29 +1824,25 @@
           (cells-push lastkid -1)
           (set i (+ i 1))))
     (while (< p n)
-      (let [^I32 el (cw-el-at cel p)
-            ^:mut ^I32 q -1
-            ^:mut ^I32 up (node-at nodes el (nf-parent))
+      (let [^I32 at (* p (gn-plan-stride))
+            ^I32 el (cells-at plan at)
+            ^I32 q (cells-at plan (+ at 1))
+            ^I32 back (cells-at plan (+ at 2))
             ^:mut ^I32 prev -1
-            ^:mut ^I32 back (node-at nodes el (nf-prev))
-            ^:mut ^I32 boxed 1
+            ^:mut ^I32 boxed (cells-at plan (+ at 3))
             ^:mut ^I32 li 0]
-        (while (>= up 0)
-          (if (>= (cw-pos-of cel up) 0)
-            (do (set q up)
-                (set up -1))
-            (set up (node-at nodes up (nf-parent)))))
-        (while (>= back 0)
-          (if (>= (cw-pos-of cel back) 0)
-            (do (set prev (cells-at erow back))
-                (set back -1))
-            (set back (node-at nodes back (nf-prev)))))
+        (if (>= back 0)
+          (set prev (cells-at erow back)))
+        (if (== boxed 0)
+          (do (if (== (cells-len off) 0)
+                (cells-fill off nn 0))
+              (cells-set off el 1)))
         (comment "Close every open element that is not this one's parent.")
         (while (and (> (cells-len stack) 0)
                     (!= (cells-at stack (- (cells-len stack) 1)) q))
           (let [^I32 top (cells-at stack (- (cells-len stack) 1))]
             (gn-shut-row style index nodes cnames ctext cdt cdx cdb pa pgen
-                          rk erow brow arow lastkid ptx pto top notes)
+                          rk erow brow arow lastkid ptx pto top notes off)
             (cells-drop stack (- (cells-len stack) 1))))
         (if (< prev 0)
           (if (>= q 0)
@@ -1730,7 +1865,8 @@
             (if (!= (cells-at pgen (+ (* el (pg-stride))
                                       (* (pg-before) (pg-size))))
                     (ot-none))
-              (let [^I32 rb (gn-push-row rk el 1 r -1 1 0)]
+              (let [^I32 rb (gn-push-row rk el 1 r -1
+                                         (cells-at plan (+ at 3)) 0)]
                 (cells-set brow el rb)
                 (gn-row-props style index nodes cnames ctext cdt cdx cdb pb
                               (ps-before) el ptx pto notes quiet)))))
@@ -1739,7 +1875,7 @@
     (while (> (cells-len stack) 0)
       (let [^I32 top2 (cells-at stack (- (cells-len stack) 1))]
         (gn-shut-row style index nodes cnames ctext cdt cdx cdb pa pgen rk
-                      erow brow arow lastkid ptx pto top2 notes)
+                      erow brow arow lastkid ptx pto top2 notes off)
         (cells-drop stack (- (cells-len stack) 1))))
     (return (quot (cells-len rk) (gn-rk-stride)))))
 
@@ -2025,7 +2161,7 @@
                               ^:mut ^Cells text ^:mut ^Cells pgen
                               ^:mut ^Cells pimg ^Cells dfr ^Cells cnm
                               ^Cells cno ^:mut ^Cells gcx ^I32 notes
-                              ^Cells quiet]
+                              ^Cells quiet ^Cells ftree]
   (comment "The counters resolved over the rows into `gcx`, then every")
   (comment "deferred slot's nodes in TREE ORDER: per element its `::marker`,")
   (comment "`::before` and own content where its row opens, its `::after`")
@@ -2063,7 +2199,8 @@
         (cells-set flags de (+ (cells-at flags de) bit))
         (set i (+ i 2))))
     (let [^I32 rows (gn-rows style index nodes cnames ctext cdt cdx cdb cel pb
-                             pa pgen rk erow brow arow ptx pto notes quiet)]
+                             pa pgen rk erow brow arow ptx pto notes quiet
+                             ftree)]
       (gn-resolve-names rk ptx pto cnm cno cidx csets)
       (gx-build rows erow cidx csets cnm cno gcx)
       (cr-attach gcx registry)
@@ -2170,9 +2307,15 @@
         ^Cells dfr (new-cells)
         ^Cells cnm (new-cells)
         ^Cells cno (new-cells)
-        ^Cells cx (new-cells)]
+        ^Cells cx (new-cells)
+        ^Cells ftree (new-cells)]
     (if (> (cells-len cel) 0)
       (set n (cw-el-count cel)))
+    (comment "D1641: the flat tree the rows follow, before any pseudo-element")
+    (comment "node is made (those are detached and the flat tree never reaches")
+    (comment "them); empty for a document with no shadow root.")
+    (if (> n 0)
+      (gn-flat ftree nodes attrs text))
     (while (< p n)
       (do (if (> (cw-el-at cel p) max)
             (set max (cw-el-at cel p)))
@@ -2205,7 +2348,7 @@
         (gn-pseudo pa ia nodes cdt cdx cdb attrs cimg text pgen pimg dfr cnm cno
                    cx el (pg-after) (ps-after) free wraps)
         (gn-marker style index nodes cnames ctext cdt cdx cdb cel pm im t rows
-                   attrs cimg text pgen pimg livals dfr cnm cno cx el gcx)
+                   attrs cimg text pgen pimg livals dfr cnm cno cx el gcx ftree)
         (set p (+ p 1))))
     (if (> n 0)
       (do (gn-string-set-names cel t rows cnm cno)
@@ -2232,7 +2375,8 @@
                       (cells-set quiet qe 1)))))
             (set p (+ p 1))))
       (gn-deferred style index nodes cnames ctext cdt cdx cdb cel pb ib pa ia pm
-                   im attrs cimg text pgen pimg dfr cnm cno gcx notes quiet))
+                   im attrs cimg text pgen pimg dfr cnm cno gcx notes quiet
+                   ftree))
     (set p 0)
     (while (< p n)
       (do (fc-generate nodes attrs text pgen (cw-el-at cel p))

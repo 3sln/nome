@@ -30,6 +30,7 @@ import (
 	"nome/emitloop"
 	"nome/htmlfilter"
 	"nome/expand"
+	"nome/lazy"
 	"nome/faceinstance"
 	"nome/generated"
 	"nome/hyphenreg"
@@ -85,6 +86,11 @@ type Document struct {
 	Nodes, Attrs, Text *port.Cells
 	SlotOf             *port.Cells
 	Root               int32
+	// xr is the expansion record (BG2a, D1642): each answer this engine
+	// applied and each shadow tree another expansion reached into, which
+	// `lazy/lz-report` reads. The one fact the tree cannot keep, so a
+	// document read back from a bundle has none.
+	xr *port.Cells
 
 	sheets []*Sheet
 	// inline: one per element carrying a `style` attribute, indexed PAST
@@ -491,7 +497,7 @@ func (e *Engine) expandStage(source string) *Document {
 func (e *Engine) newDocument(t *TreeBuilder) *Document {
 	d := &Document{
 		Nodes: t.nodes, Attrs: t.attrs,
-		Text: t.text, SlotOf: port.NewCells(),
+		Text: t.text, SlotOf: port.NewCells(), xr: port.NewCells(),
 		style: port.NewCells(), styleIndex: port.NewCells(),
 		cnames: port.NewCells(),
 		ctext:  port.NewCells(), cfg: e.cfg, vp: port.NewCells(),
@@ -666,7 +672,47 @@ func (r *run) step(d *Document, el int32) {
 		port.NewCells(), port.NewCells(), port.NewCells(),
 		port.NewCells(), el, flags, []byte(a.Shadow),
 		[]byte(a.Children), []byte(a.State))
+	d.noteExpansion(el, flags)
 	r.record(d, el)
+}
+
+// noteExpansion and noteReach write the expansion record (BG2a, D1642):
+// an applied answer's parts, and a `ctx.expand`/`ctx.state` that reached
+// into a shadow tree from outside it.
+func (d *Document) noteExpansion(el, flags int32) {
+	if d.xr == nil {
+		d.xr = port.NewCells()
+	}
+	lazy.LzNote(d.xr, el, flags)
+}
+
+func (d *Document) noteReach(requester, target int32) {
+	if d.xr == nil {
+		d.xr = port.NewCells()
+	}
+	lazy.LzReach(d.xr, d.Nodes, requester, target)
+}
+
+// LazyEligibility is the lazy-expansion diagnostic (BG2a, D1642; SPEC
+// 2.0.4): a line per shadow host this engine expanded, in the order it
+// expanded them -- its tag name, its node number and `lazy`, or `eager` and
+// the first reason it could not be laid out as it is reached
+// (`replaces-children`, `queried`, `not-block-level`, `not-block-container`,
+// `out-of-flow`, `parent-not-in-order`, `intrinsic-ancestor`,
+// `undeclared-resources`), e.g. `x-ledger 12 eager intrinsic-ancestor`.
+// "" when this engine expanded no host. Asked after Resolve, since the
+// rule reads the cascade. Every render is still eager (BG2b acts on it).
+func (d *Document) LazyEligibility(e *Engine) string {
+	leave := e.cfg.execution.Enter()
+	defer leave()
+	if d.xr == nil || port.CellsLen(d.xr) == 0 {
+		return ""
+	}
+	disp := d.Display(e)
+	t, r := d.used()
+	out := port.NewBytes()
+	lazy.LzReport(out, d.xr, d.Nodes, d.Attrs, d.Text, t, r, disp)
+	return string(out.V)
 }
 
 // recordedRegistry is what the document recorded it was expanded under.

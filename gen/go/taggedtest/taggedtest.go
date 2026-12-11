@@ -85,7 +85,7 @@ func TestCaptionPlacementCannotReorderLogicalChildren(t *testing.T) {
 	port.CellsSet(tree, (5+(4*tagged.StStride()))+2, 3)
 	port.CellsSet(tree, (5+(3*tagged.StStride()))+4, 2)
 	port.CellsSet(tree, (5+(2*tagged.StStride()))+4, 1)
-	tagged.StLogicalOrder(nodes, tree)
+	tagged.StLogicalOrder(nodes, tree, port.NewCells())
 	port.AssertEq(t, tagged.StAt(tree, 4, 2), 3, "generated before stays first")
 	port.AssertEq(t, tagged.StAt(tree, 3, 4), 1, "source caption precedes body")
 	port.AssertEq(t, tagged.StAt(tree, 1, 4), 2, "body follows caption")

@@ -153,6 +153,10 @@ The document input is a built DOM; `Expand(html)` is the HTML compiler and `Expa
 
 The library's version is `nome_version()` (version.edn's, as the archive was packaged).
 
+## Lazy expansion
+
+After the resolve phase, `nome_lazy_eligibility(doc, eng)` (a `nome_str`, freed with `nome_str_free`) says which shadow hosts this engine expanded could be laid out lazily, as layout reaches them (BG2, ROADMAP): a line per host in the order it was expanded, its tag name, its node number and `lazy`, or `eager` and the first reason it is not (`x-ledger 12 eager intrinsic-ancestor`), and "" when the engine expanded none. The rule and the eight reasons are [SPEC 2.0.4](../../SPEC.md#204-lazy-expansion-which-hosts-may-be-laid-out-as-they-are-reached-bg2a-d1642). Every render is still eager; the report says what a later release will do.
+
 ## Supported API
 
 Only what this guide names is the supported API (D1571); anything else may change in any 0.x release. Every `nome_*` function `nome.h` declares and this guide names is the API; the archive's library exports nothing else meant to be called.

@@ -79,7 +79,7 @@ fn test_caption_placement_cannot_reorder_logical_children() {
     crate::port::cells_set(tree, (5 + (4 * st_stride())) + 2, 3);
     crate::port::cells_set(tree, (5 + (3 * st_stride())) + 4, 2);
     crate::port::cells_set(tree, (5 + (2 * st_stride())) + 4, 1);
-    st_logical_order(nodes, tree);
+    st_logical_order(nodes, tree, &mut crate::port::Cells::new());
     crate::port::assert_eq(st_at(tree, 4, 2), 3, "generated before stays first");
     crate::port::assert_eq(st_at(tree, 3, 4), 1, "source caption precedes body");
     crate::port::assert_eq(st_at(tree, 1, 4), 2, "body follows caption");

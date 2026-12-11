@@ -5958,6 +5958,13 @@ func main() {
         check("D1416 lists: a stray element in a dl is an item",tree(`<dl><my-x>x</my-x><dt>t</dt><dd>d</dd></dl>`),"Document(L(LI(LBody(Span)) LI(Lbl(Span) LBody(Span))))")
         check("D1416 lists: an li outside a list is a list of one",tree(`<li>orphan</li>`),"Document(L(LI(Lbl(Span) LBody(Span))))")
         check("D1416 lists: menu is a list",tree(`<menu><li>m</li></menu>`),"Document(L(LI(Lbl(Span) LBody(Span))))")
+        // BG2a (D1641): THE STRUCTURE IS THE FLAT TREE, as the accessibility
+        // tree is (HTML-AAM): slotted items are the shadow list's items, at
+        // their slot. Before D1641 each light li was a list of one after the
+        // shadow list, and its two items ranked first (DOM, shadow root
+        // first). The light items hold a paragraph, so the order shows; the
+        // expected tree is the same list written without a shadow root.
+        check("D1641 lists: slotted items are the shadow list's, at their slot",tree(`<x-l><template shadowrootmode=open><ol><li>a</li><slot></slot><li>d</li></ol></template><li><p>b</p></li><li><p>c</p></li></x-l>`),tree(`<x-l><ol><li>a</li><li><p>b</p></li><li><p>c</p></li><li>d</li></ol></x-l>`))
         check("D1416 lists: a dt or dd outside a dl is a Div",tree(`<dd>loose def</dd><dt>loose term</dt>`),"Document(Div(Span) Div(Span))")
         check("D1416 lists: a list in a list, an item's own list and a dl stay as they were",tree(`<ol><ol><li>x</li></ol><li>y<ul><li>z</li></ul></li></ol><dl><dt>a</dt><dd>b</dd></dl>`),"Document(L(L(LI(Lbl(Span) LBody(Span))) LI(Lbl(Span) LBody(Span L(LI(Lbl(Span) LBody(Span)))))) L(LI(Lbl(Span) LBody(Span))))")
         check("D1416 tables: a head with no body is the body",tree(`<table><thead><tr><th>h</th></tr></thead></table><table><tfoot><tr><td>f</td></tr></tfoot></table>`),"Document(Table(TBody(TR(TH(Span)))) Table(TBody(TR(TD(Span)))))")
@@ -17941,6 +17948,55 @@ func main() {
 	check("counter: list-item in a ::before is the item's number",
 		gtext(`li::before{content:counter(list-item) ":"}`,
 			`<ol><li>x</li><li id=b>y</li></ol>`, "b:before"), `"2:"`)
+	// COUNTERS FOLLOW THE FLAT TREE (BG2a, D1641): CSS Scoping 1 2.2 builds
+	// boxes from the flattened tree, a slotted element being its slot's child,
+	// and css-lists-3 4.4 resolves counters in that tree's order -- so a light
+	// `<li>` a shadow root slots between two of its own items is numbered
+	// between them. Until D1641 the rows walked the DOM (`nf-parent`,
+	// `nf-prev`): the shadow tree's items first, then the host's light
+	// children, outside the shadow `<ol>`'s scope. Chrome (headless, this
+	// machine, 2026-12-11) numbers every case below as these rows expect.
+	// The light items name `decimal` themselves: they inherit from the DOM
+	// parent today, not the slot (D1641's finding, ROADMAP BG2a).
+	flatLi := `li{list-style-type:decimal}`
+	check("D1641 counters: a slotted li is numbered at its slot, after a named slot reorders",
+		gtext(flatLi, `<x-l id=h><template shadowrootmode=open><ol><li id=s1>a</li>`+
+			`<slot name=b></slot><slot></slot><li id=s2>e</li></ol></template>`+
+			`<li id=la>c</li><li id=lb slot=b>b</li><li id=lc>d</li></x-l>`,
+			"s1:marker", "lb:marker", "la:marker", "lc:marker", "s2:marker"),
+		`"1. " "2. " "3. " "4. " "5. "`)
+	check("D1641 counters: a named counter runs through shadow and slotted headings in flat order",
+		gtext(`body{counter-reset:s}h2.c::before{counter-increment:s;content:counter(s)}`,
+			`<x-s><template shadowrootmode=open><style>h2::before{counter-increment:s;`+
+				`content:counter(s)}</style><h2 id=s1>a</h2><slot></slot><h2 id=s2>d</h2>`+
+				`</template><h2 class=c id=l1>b</h2><h2 class=c id=l2>c</h2></x-s>`+
+				`<h2 class=c id=af>e</h2>`,
+			"s1:before", "l1:before", "l2:before", "s2:before", "af:before"),
+		`"1" "2" "3" "4" "5"`)
+	check("D1641 counters: nested shadow hosts, each slot in its place",
+		gtext(flatLi, `<x-o><template shadowrootmode=open><ol><li id=o1>a</li><x-i>`+
+			`<template shadowrootmode=open><li id=i1>b</li><slot></slot></template>`+
+			`<slot></slot></x-i><li id=o2>e</li></ol></template>`+
+			`<li id=l1>c</li><li id=l2>d</li></x-o>`,
+			"o1:marker", "i1:marker", "l1:marker", "l2:marker", "o2:marker"),
+		`"1. " "2. " "3. " "4. " "5. "`)
+	check("D1641 counters: a child no slot takes is no item",
+		gtext(flatLi, `<x-u><template shadowrootmode=open><ol><slot name=n></slot>`+
+			`<li id=af>b</li></ol></template><li id=un>x</li><li id=sl slot=n>a</li></x-u>`,
+			"sl:marker", "af:marker"),
+		`"1. " "2. "`)
+	check("D1641 counters: a reversed list counts its slotted items",
+		gtext(flatLi, `<x-r><template shadowrootmode=open><ol reversed><li id=a>a</li>`+
+			`<slot></slot><li id=c>c</li></ol></template><li id=b>b</li></x-r>`,
+			"a:marker", "b:marker", "c:marker"),
+		`"3. " "2. " "1. "`)
+	check("D1641 quotes: the depth runs through a slot in flat order",
+		gtext(`q::before{content:open-quote}q::after{content:close-quote}`,
+			`<x-q><template shadowrootmode=open><style>q::before{content:open-quote}`+
+				`q::after{content:close-quote}</style><q id=o>a<slot></slot></q></template>`+
+				`<q id=i>b</q></x-q>`,
+			"o:before", "i:before", "i:after", "o:after"),
+		"\"\u201c\" \"\u2018\" \"\u2019\" \"\u201d\"")
 	// THE QUOTE DEPTH RUNS OVER THE DOCUMENT IN TREE ORDER (2.4.2): the inner
 	// `q` opens at depth 1 and takes the second pair, and each closer the pair
 	// its opener took.

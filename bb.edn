@@ -663,6 +663,8 @@
            :task (apply shell "kin/scripts/cascade" (concat *command-line-args* ["" ""]))}
   annot {:doc "Does nome write and read the expansion annotations?"
          :task (apply shell "kin/scripts/annot" (concat *command-line-args* ["" ""]))}
+  bglazy {:doc "BG2a (D1642): is a lazy render the eager one byte for byte, and does the lazy-eligibility rule (SPEC 2.0.4) answer each fixture's report? bb bglazy [filter] [-v]"
+          :task (apply shell "kin/scripts/bglazy" (concat *command-line-args* ["" ""]))}
   selectors {:doc "How much of WPT's selectors corpus parses?"
              :task (apply shell "kin/scripts/selectors" (concat *command-line-args* ["" ""]))}
   cssparse {:doc "How much of the CSS parsing corpus passes?"

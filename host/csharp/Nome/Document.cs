@@ -31,6 +31,10 @@ public sealed class Document {
     internal readonly Nome.Port.Cells Text;
     internal readonly Nome.Port.Cells SlotOf;
     public readonly int Root;
+    /// <summary>The expansion record (BG2a, D1642): each answer this engine
+    /// applied and each shadow tree another expansion reached into, which
+    /// `LzReport` reads. The one fact the tree cannot keep.</summary>
+    internal readonly Nome.Port.Cells Xr = Nome.Port.NewCells();
 
     private readonly bool quirks;
 
@@ -2338,6 +2342,32 @@ public sealed class Document {
         int span = Nome.Annot.CommentLen(Nodes, a);
         return TextAt(Nome.Annot.PayloadAt(Text, at, span),
                       Nome.Annot.PayloadLen(span));
+    }
+
+    /// <summary>The lazy-expansion diagnostic (BG2a, D1642; SPEC 2.0.4): a
+    /// line per shadow host this engine expanded, in the order it expanded
+    /// them -- its tag name, its node number and `lazy`, or `eager` and the
+    /// first reason it could not be laid out as it is reached
+    /// (`replaces-children`, `queried`, `not-block-level`,
+    /// `not-block-container`, `out-of-flow`, `parent-not-in-order`,
+    /// `intrinsic-ancestor`, `undeclared-resources`). "" when none. Asked
+    /// after `Resolve`; every render is still eager.</summary>
+    public string LazyEligibility(Nome.Engine e) => NomeException.Guard(() => { using var scope = e.Scope();
+        if (Nome.Port.CellsLen(Xr) == 0) {
+            return "";
+        }
+        var dispArena = Display(e);
+        Used();
+        var msg = Nome.Port.NewBytes();
+        Nome.Lazy.LzReport(msg, Xr, Nodes, Attrs, Text, utText, utRows, dispArena);
+        return System.Text.Encoding.UTF8.GetString(Nome.Port.BytesBlob(msg));
+    });
+
+    /// <summary>A `ctx.expand`/`ctx.state` from `requester` naming `target`
+    /// (BG2a, D1642): every host whose shadow tree holds the target and not
+    /// the requester was reached into.</summary>
+    internal void NoteReach(int requester, int target) {
+        Nome.Lazy.LzReach(Xr, Nodes, requester, target);
     }
 
     public string RegistryComment() {
