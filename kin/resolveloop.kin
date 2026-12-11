@@ -112,6 +112,71 @@
     (while (< i n) (do (if (!= (bytes-at a (+ at i)) (blob-u8 b i)) (return 0)) (set i (+ i 1)))))
   (return 1))
 
+;; D1653 (B21 ST27): THE PENDING IMAGES' URLS, INDEXED. `rs-apply` asked
+;; whether a URL was already pending by comparing it with every pending one,
+;; byte by byte (data URLs share a long prefix): URLs x pending. `dx` is the
+;; host's arena for the index -- `pending` is three cells a task, which every
+;; host reads, and `st`'s tail is the font requests -- laid out as: how many
+;; tasks it covers, the bucket count (a power of two, 0 before the first),
+;; one chain head a bucket, then a URL hash and a next link a task. A hash
+;; only picks the candidates; each is compared whole (`rs-same`), so the
+;; answer is the scan's: whether some pending URL is the same bytes.
+(defn ^I32 rs-dx-hash [^Bytes a ^I32 at ^I32 n]
+  (let [^:mut ^I32 h n ^:mut ^I32 i 0]
+    (while (< i n) (do (set h (rem (+ (* h 31) (bytes-at a (+ at i))) 16777213)) (set i (+ i 1))))
+    (return h)))
+(defn ^I32 rs-dx-blob-hash [^Blob b]
+  (let [^I32 n (blob-len b) ^:mut ^I32 h (blob-len b) ^:mut ^I32 i 0]
+    (while (< i n) (do (set h (rem (+ (* h 31) (blob-u8 b i)) 16777213)) (set i (+ i 1))))
+    (return h)))
+(defn ^I32 rs-dx-reset [^:mut ^Cells dx]
+  (comment "No index: nothing covered, no buckets.")
+  (cells-drop dx 0)
+  (cells-push dx 0) (cells-push dx 0)
+  (return 0))
+(defn ^I32 rs-dx-link [^:mut ^Cells dx ^I32 k ^I32 h]
+  (comment "Task `k`, whose URL hashes to `h`, at the head of its chain.")
+  (let [^I32 buckets (cells-at dx 1)
+        ^I32 slot (+ 2 (rem h buckets))
+        ^I32 cell (+ (+ 2 buckets) (* k 2))]
+    (cells-set dx cell h)
+    (cells-set dx (+ cell 1) (cells-at dx slot))
+    (cells-set dx slot k))
+  (return 0))
+(defn ^I32 rs-dx-sync [^:mut ^Cells dx ^Bytes names ^Cells pending]
+  (comment "Index every pending task not yet indexed; anew, twice as wide,")
+  (comment "when the tasks outgrow the buckets, or when `pending` was cleared.")
+  (if (< (cells-len dx) 2) (rs-dx-reset dx))
+  (let [^I32 tasks (quot (cells-len pending) (rs-task-stride))]
+    (if (> (cells-at dx 0) tasks) (rs-dx-reset dx))
+    (if (> tasks (cells-at dx 1))
+      (let [^:mut ^I32 buckets 16 ^:mut ^I32 z 0]
+        (while (< buckets tasks) (set buckets (* buckets 2)))
+        (rs-dx-reset dx)
+        (cells-set dx 1 buckets)
+        (while (< z buckets) (do (cells-push dx -1) (set z (+ z 1))))))
+    (let [^:mut ^I32 k (cells-at dx 0)]
+      (while (< k tasks)
+        (let [^I32 b (* k (rs-task-stride))]
+          (cells-push dx 0) (cells-push dx -1)
+          (rs-dx-link dx k (rs-dx-hash names (cells-at pending b) (cells-at pending (+ b 1))))
+          (set k (+ k 1))))
+      (cells-set dx 0 tasks)))
+  (return 0))
+(defn ^:pub ^I32 rs-pending-has [^:mut ^Cells dx ^Bytes names ^Cells pending ^Blob url]
+  (comment "1 when some pending task's URL is `url`'s bytes.")
+  (rs-dx-sync dx names pending)
+  (let [^I32 buckets (cells-at dx 1)]
+    (if (== buckets 0) (return 0))
+    (let [^I32 h (rs-dx-blob-hash url)
+          ^:mut ^I32 k (cells-at dx (+ 2 (rem h buckets)))]
+      (while (>= k 0)
+        (let [^I32 cell (+ (+ 2 buckets) (* k 2)) ^I32 b (* k (rs-task-stride))]
+          (if (== (cells-at dx cell) h)
+            (if (== (rs-same names (cells-at pending b) (cells-at pending (+ b 1)) url) 1) (return 1)))
+          (set k (cells-at dx (+ cell 1)))))))
+  (return 0))
+
 (defn ^:pub ^I32 rs-face-wanted [^Cells st ^Cells rows ^Bytes names ^I32 i]
   (comment "R1. Whether face row `i` is fetched now: every authored and system")
   (comment "row; and a bundled one when a used family list reaches its family")
@@ -485,7 +550,7 @@
         (rs-phase st 14)))
   (return 0))
 
-(defn ^:pub ^I32 rs-apply [^:mut ^Cells st ^Cells rows ^Bytes names ^:mut ^Cells pending ^I32 result ^I32 handle]
+(defn ^:pub ^I32 rs-apply [^:mut ^Cells st ^Cells rows ^Bytes names ^:mut ^Cells pending ^:mut ^Cells dx ^I32 result ^I32 handle]
   (let [^I32 cmd (cells-at st 2) ^I32 phase (cells-at st 0) ^I32 i (rs-at st) ^:mut ^I32 dependency 0]
     (if (< (+ (* i 7) 1) (cells-len rows))
       (if (or (== (cells-at rows (+ (* i 7) 1)) -2) (== (cells-at rows (+ (* i 7) 1)) -4)) (set dependency 1)))
@@ -507,10 +572,10 @@
           (if (== phase 3) (rs-command st (rs-attach-image))
             (rs-command st (rs-lookup-css)))))
         (if (and (== phase 3) (== dependency 0)) (rs-advance st)
-          (let [^:mut ^I32 duplicate 0 ^:mut ^I32 p 0 ^Bytes url (new-bytes)]
+          (let [^:mut ^I32 duplicate 0 ^Bytes url (new-bytes)]
             (rs-url-of rows names i 7 url)
-            (while (< p (cells-len pending))
-              (do (if (== (rs-same names (cells-at pending p) (cells-at pending (+ p 1)) (bytes-blob url)) 1) (set duplicate 1)) (set p (+ p 3))))
+            (comment "D1653: through the pending URLs' index (`rs-pending-has`).")
+            (if (== phase 2) (set duplicate (rs-pending-has dx names pending (bytes-blob url))))
             (if (and (== phase 2) (== duplicate 1)) (rs-advance st) (rs-command st (rs-fetch-image)))))))
     (if (== cmd (rs-lookup-css))
       (let [^I32 density (cells-at rows (+ (* i 7) 4))]
@@ -525,7 +590,7 @@
               (do (cells-push pending (cells-at rows (+ (* i 7) 5))) (cells-push pending (cells-at rows (+ (* i 7) 6))) (cells-push pending handle) (rs-advance st))
               (rs-command st (rs-decode-image)))
             (rs-advance st))))
-    (if (== cmd (rs-batch-images)) (do (cells-drop pending 0) (rs-phase st 3)))
+    (if (== cmd (rs-batch-images)) (do (cells-drop pending 0) (rs-dx-reset dx) (rs-phase st 3)))
     (if (== cmd (rs-plan-css)) (rs-phase st 6))
     (if (== cmd (rs-decode-image))
       (if (or (== phase 3) (== dependency 1)) (do (rs-count st) (rs-command st (rs-discover-image)))

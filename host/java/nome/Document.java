@@ -432,7 +432,7 @@ public final class Document {
     private int resolveStage(Engine e) {
         Resources res = expandResources();
         res.chargeFrom(resBytes);
-        Port.Cells st=Port.newCells(), cache=Port.newCells(), rows=Port.newCells(), pending=Port.newCells(), svgSources=Port.newCells();
+        Port.Cells st=Port.newCells(), cache=Port.newCells(), rows=Port.newCells(), pending=Port.newCells(), pendingIndex=Port.newCells(), svgSources=Port.newCells();
         Port.Bytes cached=Port.newBytes(), names=Port.newBytes(), url=Port.newBytes();
         byte[] base=utf8(baseURL());
         java.util.List<byte[]> raw=new java.util.ArrayList<>();
@@ -535,7 +535,7 @@ public final class Document {
                 int b=i*Resolveloop.rsFaceStride(); Face f=new Face();
                 f.family=rsField(names,rows,b+1); f.descr=rsField(names,rows,b+3); f.url=u; f.pending=true; faces.add(f);
             }
-            Resolveloop.rsApply(st,rows,names,pending,result,handle); deferredCount=Resolveloop.rsDeferred(st);
+            Resolveloop.rsApply(st,rows,names,pending,pendingIndex,result,handle); deferredCount=Resolveloop.rsDeferred(st);
         }
         deferredCount=Resolveloop.rsDeferred(st); disp=null; boxBuilt=false; resolved=true;
         return Resolveloop.rsLoaded(st);

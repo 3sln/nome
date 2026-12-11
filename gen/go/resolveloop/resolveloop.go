@@ -273,6 +273,106 @@ func rsSame(a *port.Bytes, at int32, n int32, b []byte) int32 {
 	return 1
 }
 
+func rsDxHash(a *port.Bytes, at int32, n int32) int32 {
+	var h int32 = n
+	var i int32 = 0
+	for i < n {
+		h = ((h * 31) + port.BytesAt(a, at+i)) % 16777213
+		i += 1
+	}
+	return h
+}
+
+func rsDxBlobHash(b []byte) int32 {
+	var n int32 = port.BlobLen(b)
+	var h int32 = port.BlobLen(b)
+	var i int32 = 0
+	for i < n {
+		h = ((h * 31) + port.BlobU8(b, i)) % 16777213
+		i += 1
+	}
+	return h
+}
+
+func rsDxReset(dx *port.Cells) int32 {
+	// No index: nothing covered, no buckets.
+	port.CellsDrop(dx, 0)
+	port.CellsPush(dx, 0)
+	port.CellsPush(dx, 0)
+	return 0
+}
+
+func rsDxLink(dx *port.Cells, k int32, h int32) int32 {
+	dxV := dx.V
+	// Task `k`, whose URL hashes to `h`, at the head of its chain.
+	var buckets int32 = dxV[1]
+	var slot int32 = 2 + (h % buckets)
+	var cell int32 = (2 + buckets) + (k * 2)
+	dxV[cell] = h
+	dxV[cell+1] = dxV[slot]
+	dxV[slot] = k
+	return 0
+}
+
+func rsDxSync(dx *port.Cells, names *port.Bytes, pending *port.Cells) int32 {
+	pendingV := pending.V
+	// Index every pending task not yet indexed; anew, twice as wide,
+	// when the tasks outgrow the buckets, or when `pending` was cleared.
+	if port.CellsLen(dx) < 2 {
+		rsDxReset(dx)
+	}
+	var tasks int32 = int32(len(pendingV)) / RsTaskStride()
+	if port.CellsAt(dx, 0) > tasks {
+		rsDxReset(dx)
+	}
+	if tasks > port.CellsAt(dx, 1) {
+		var buckets int32 = 16
+		var z int32 = 0
+		for buckets < tasks {
+			buckets *= 2
+		}
+		rsDxReset(dx)
+		port.CellsSet(dx, 1, buckets)
+		for z < buckets {
+			port.CellsPush(dx, -1)
+			z += 1
+		}
+	}
+	var k int32 = port.CellsAt(dx, 0)
+	for k < tasks {
+		var b int32 = k * RsTaskStride()
+		port.CellsPush(dx, 0)
+		port.CellsPush(dx, -1)
+		rsDxLink(dx, k, rsDxHash(names, pendingV[b], pendingV[b+1]))
+		k += 1
+	}
+	port.CellsSet(dx, 0, tasks)
+	return 0
+}
+
+func RsPendingHas(dx *port.Cells, names *port.Bytes, pending *port.Cells, url []byte) int32 {
+	pendingV := pending.V
+	// 1 when some pending task's URL is `url`'s bytes.
+	rsDxSync(dx, names, pending)
+	var buckets int32 = port.CellsAt(dx, 1)
+	if buckets == 0 {
+		return 0
+	}
+	var h int32 = rsDxBlobHash(url)
+	var k int32 = port.CellsAt(dx, 2+(h%buckets))
+	for k >= 0 {
+		var cell int32 = (2 + buckets) + (k * 2)
+		var b int32 = k * RsTaskStride()
+		if port.CellsAt(dx, cell) == h {
+			if rsSame(names, pendingV[b], pendingV[b+1], url) == 1 {
+				return 1
+			}
+		}
+		k = port.CellsAt(dx, cell+1)
+	}
+	return 0
+}
+
 func RsFaceWanted(st *port.Cells, rows *port.Cells, names *port.Bytes, i int32) int32 {
 	stV := st.V
 	rowsV := rows.V
@@ -1014,7 +1114,7 @@ func RsNext(st *port.Cells, sheets int32, rows *port.Cells, names *port.Bytes, p
 	return 0
 }
 
-func RsApply(st *port.Cells, rows *port.Cells, names *port.Bytes, pending *port.Cells, result int32, handle int32) int32 {
+func RsApply(st *port.Cells, rows *port.Cells, names *port.Bytes, pending *port.Cells, dx *port.Cells, result int32, handle int32) int32 {
 	stV := st.V
 	rowsV := rows.V
 	var cmd int32 = stV[2]
@@ -1072,14 +1172,11 @@ func RsApply(st *port.Cells, rows *port.Cells, names *port.Bytes, pending *port.
 			rsAdvance(st)
 		} else {
 			var duplicate int32 = 0
-			var p int32 = 0
 			var url *port.Bytes = port.NewBytes()
 			rsUrlOf(rows, names, i, 7, url)
-			for p < port.CellsLen(pending) {
-				if rsSame(names, port.CellsAt(pending, p), port.CellsAt(pending, p+1), port.BytesBlob(url)) == 1 {
-					duplicate = 1
-				}
-				p += 3
+			// D1653: through the pending URLs' index (`rs-pending-has`).
+			if phase == 2 {
+				duplicate = RsPendingHas(dx, names, pending, port.BytesBlob(url))
 			}
 			if (phase == 2) && (duplicate == 1) {
 				rsAdvance(st)
@@ -1118,6 +1215,7 @@ func RsApply(st *port.Cells, rows *port.Cells, names *port.Bytes, pending *port.
 	}
 	if cmd == RsBatchImages() {
 		port.CellsDrop(pending, 0)
+		rsDxReset(dx)
 		rsPhase(st, 3)
 	}
 	if cmd == RsPlanCss() {

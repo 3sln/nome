@@ -587,6 +587,158 @@ func main() {
 		ratio("absolute boxes (ST25)", positioned, 500, 6)
 	}
 
+	// D1651 (B21 ST26), D1653 (B21 ST27, ST29): PICTURE AND FOOTNOTE WORK
+	// GROWS LINEARLY WITH THE DOCUMENT. Every page's `/Resources /XObject`
+	// named every picture of the document, a name a use (`pd-resources-reg`):
+	// the file was pages x pictures. `rs-apply` compared each image URL with
+	// every pending one, `gn-picture-list` scanned its list per picture, and
+	// each footnote's pseudo-element lookups scanned every earlier note's rows
+	// (`gn-generate`'s `call`/`marker` arenas). Each row compares one stage's
+	// process CPU (min of three) or the file's size for the same generated
+	// input at n and 4n (8n for the URLs), as D1611's rows: measured before
+	// (Go, scratch stage timer) 14.3x the bytes, 9.3x the emission CPU, 26x
+	// the resolve CPU (8n), 9.4x the generated-content CPU; after 3.1x,
+	// 3.8x, 5.7x, 4.4x.
+	if filter == "" || strings.Contains("D1651 D1653 picture and footnote work scales linearly", filter) {
+		pngURL := func(seed int) string {
+			img := image.NewRGBA(image.Rect(0, 0, 24, 24))
+			for y := 0; y < 24; y++ {
+				for x := 0; x < 24; x++ {
+					v := uint8((seed*131 + x*7 + y*13) % 251)
+					img.Set(x, y, color.RGBA{v, uint8(seed % 256), uint8((seed / 256) % 256), 255})
+				}
+			}
+			var b bytes.Buffer
+			png.Encode(&b, img)
+			return "data:image/png;base64," + base64pkg.StdEncoding.EncodeToString(b.Bytes())
+		}
+		const head = `<style>@page{size:A4;margin:20mm 18mm}body{font:10pt/1.4 serif;margin:0}img{width:8mm;height:8mm;margin:.5mm}` +
+			`.fn{float:footnote;font-size:8pt}::footnote-call{content:counter(footnote);vertical-align:super;font-size:7pt}` +
+			`::footnote-marker{content:counter(footnote) ". "}</style>`
+		pictures := func(n int, distinct bool) string {
+			var b strings.Builder
+			b.WriteString(head)
+			one := pngURL(1)
+			for i := 0; i < n; i += 20 {
+				b.WriteString("<p>")
+				for j := i; j < n && j < i+20; j++ {
+					u := one
+					if distinct {
+						u = pngURL(1000 + j)
+					}
+					fmt.Fprintf(&b, `<img src="%s" alt="i%d"> `, u, j)
+				}
+				b.WriteString("words of the row</p>")
+			}
+			return b.String()
+		}
+		notes := func(n int) string {
+			var b strings.Builder
+			b.WriteString(head)
+			for i := 0; i < n; i++ {
+				fmt.Fprintf(&b, `<p>A sentence of the paragraph number %d, and more of it.<span class="fn">The note %d says a little.</span> Then the rest.</p>`, i, i)
+			}
+			return b.String()
+		}
+		// stage: 0 resolve, 1 generated content, 2 emission; the min of three
+		// runs, and the file.
+		stage := func(src string, which int) (float64, []byte, int) {
+			best, pdf, pages := math.Inf(1), []byte(nil), 0
+			for r := 0; r < 3; r++ {
+				e := mustNome(nomeapi.New(nomeapi.NewConfig()))
+				d := mustNome(e.Expand(src))
+				t0 := cpuNow()
+				mustNome(d.Resolve(e))
+				c := cpuNow() - t0
+				if which == 1 {
+					t0 = cpuNow()
+					d.Generated(e)
+					c = cpuNow() - t0
+				}
+				p := mustNome(e.Project(d, nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800,
+					Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}))
+				t0 = cpuNow()
+				pdf = mustNome(e.Emit(p, d))
+				if which == 2 {
+					c = cpuNow() - t0
+				}
+				pages = int(p.Pages())
+				if c < best {
+					best = c
+				}
+			}
+			return best, pdf, pages
+		}
+		grows := func(small, large float64, line float64, what string) string {
+			if large < line*small {
+				return "linear"
+			}
+			return fmt.Sprintf("%.1fx the %s (%.3f, %.3f)", large/small, what, small, large)
+		}
+		// D1651: a page's resources name what it draws, one name an XObject.
+		// Every `/XObject << ... >>` of the file (pages and forms; one picture,
+		// so one a page) is read back: its names, and the objects they name.
+		_, rsmall, rpages := stage(pictures(2000, false), 2)
+		_, rlarge, _ := stage(pictures(8000, false), 2)
+		check("D1651 D1653 picture and footnote work scales linearly: one picture used 8,000 times, the file under 6x 2,000's",
+			grows(float64(len(rsmall)), float64(len(rlarge)), 6, "bytes"), "linear")
+		dicts := regexp.MustCompile(`/XObject << ((?:/\S+ \d+ 0 R )*)>>`).FindAllSubmatch(rsmall, -1)
+		names, objects, twice, defined := 0, map[string]bool{}, 0, map[string]bool{}
+		for _, m := range dicts {
+			entries := regexp.MustCompile(`(/\S+) (\d+) 0 R`).FindAllSubmatch(m[1], -1)
+			seen := map[string]bool{}
+			for _, x := range entries {
+				names++
+				if seen[string(x[2])] {
+					twice++
+				}
+				seen[string(x[2])] = true
+				objects[string(x[2])] = true
+				defined[string(x[1])] = true
+			}
+		}
+		check("D1651 D1653 picture and footnote work scales linearly: a page names its pictures once each",
+			fmt.Sprintf("%d pages, %d names, %d objects, %d named twice", rpages, names, len(objects), twice),
+			fmt.Sprintf("%d pages, %d names, 1 objects, 0 named twice", rpages, rpages))
+		// And every name a content stream draws (`/ImN Do`, the streams
+		// inflated) is one a resource dictionary defines: a name drawn and
+		// never defined is a page a reader refuses.
+		undefined, drawn := 0, map[string]bool{}
+		for _, at := range regexp.MustCompile(`stream\r?\n`).FindAllIndex(rsmall, -1) {
+			zr, err := zlib.NewReader(bytes.NewReader(rsmall[at[1]:]))
+			if err != nil {
+				continue
+			}
+			body, _ := io.ReadAll(zr)
+			for _, x := range regexp.MustCompile(`(/Im\d+) Do\b`).FindAllSubmatch(body, -1) {
+				drawn[string(x[1])] = true
+			}
+		}
+		for n := range drawn {
+			if !defined[n] {
+				undefined++
+			}
+		}
+		check("D1651 D1653 picture and footnote work scales linearly: every name a page draws is defined",
+			fmt.Sprintf("%d names drawn, %d undefined", len(drawn), undefined), fmt.Sprintf("%d names drawn, 0 undefined", rpages))
+		// D1653: emission's picture list (`gn-picture-list` by `ef-picture-keys`)
+		// and the resources, for the same picture 8,000 and 32,000 times.
+		esmall, _, _ := stage(pictures(8000, false), 2)
+		elarge, _, _ := stage(pictures(32000, false), 2)
+		check("D1651 D1653 picture and footnote work scales linearly: emitting 32,000 uses of one picture costs under 6x 8,000",
+			grows(esmall, elarge, 6, "CPU"), "linear")
+		// D1653: resolving distinct image URLs (`rs-apply`'s pending set).
+		usmall, _, _ := stage(pictures(1000, true), 0)
+		ularge, _, _ := stage(pictures(8000, true), 0)
+		check("D1651 D1653 picture and footnote work scales linearly: resolving 8,000 distinct pictures costs under 16x 1,000",
+			grows(usmall, ularge, 16, "CPU"), "linear")
+		// D1653: each note's pseudo-elements found among its own rows.
+		gsmall, _, _ := stage(notes(1000), 1)
+		glarge, _, _ := stage(notes(4000), 1)
+		check("D1651 D1653 picture and footnote work scales linearly: generated content for 4,000 footnotes costs under 6x 1,000",
+			grows(gsmall, glarge, 6, "CPU"), "linear")
+	}
+
 	if filter == "" || strings.Contains("BA4 shaping", filter) {
 		font, err := os.ReadFile(filepath.Join(os.Args[1], "../fonts/LiberationSansBold.ttf"))
 		if err != nil {

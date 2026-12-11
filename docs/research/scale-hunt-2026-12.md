@@ -335,14 +335,14 @@ plausible the document is. Each is a new B21 item (ST21-ST31).
    `pa-line-slices` already computes, or an early exit plus a cursor).
 5. **ST25 `rd-parent-frag` scans every fragment** -- quadratic in
    absolutely positioned boxes, 67 s at 32,000. Size S.
-6. **ST26 page resources list every image of the document** -- PDF size
+6. **ST26 page resources list every image of the document** (done, D1651; §7) -- PDF size
    quadratic: 330 MB for 320 pages of one reused icon; any catalogue or
    report with a logo or icons on every page. Size S-M (pdfdl).
-7. **ST27 image dedupe and picture-list scans** -- `rs-apply`'s pending URL
+7. **ST27 image dedupe and picture-list scans** (done, D1653; §7) -- `rs-apply`'s pending URL
    scan, `gn-picture-list`'s `seen` scan. 1.84 / 1.43. Size S.
 8. **ST28 grid occupancy array and per-page item walks** -- quadratic
    memory (1.67 GB at 48,000 items) and CPU 1.75. Size M.
-9. **ST29 footnote pseudo-elements resolved by an unindexed arena scan** --
+9. **ST29 footnote pseudo-elements resolved by an unindexed arena scan** (done, D1653; §7) --
    1.33 and rising, 6.3 s at 16,000 footnotes. Size S.
 10. **ST30 paint inputs scan every table** -- 1.25 on a book of 3,200 small
     tables (and `pm-id`). Size S.
@@ -472,3 +472,40 @@ against main on the Rust CLI.
 24, Rust CLI, interleaved base/after, two rounds: instructions 7,257 ->
 7,245 M (small documents, -0.2%) and 7,953 -> 7,961 M (book, +0.1%); CPU at
 the 10 ms clock's resolution, equal (book 0.58-0.65 s both).
+
+## 7. ST26, ST27, ST29 fixed (D1651, D1653)
+
+D1651 (ST26): a page's `/Resources /XObject` names the pictures that page
+draws, one name an XObject (`pd-pics-name`, `pd-resources-reg`, kin/pdfdl.kin);
+the file changes, what each page draws does not (the D1651 row's evidence).
+D1653 (ST27, ST29): `rs-apply`'s pending URLs are a hash index (`dx`, a host
+arena), `gn-picture-list` marks what it listed and maps the generated chains'
+owners once, `gn-generate` keeps one note's pseudo-element rows at a time,
+and `pd-same-picture`'s question and `pd-xobject-of` are answered by index and
+halving in the writer; byte-identical. Same harness, both hosts, main
+f3da16d7a against the D1651+D1653 tree, interleaved on a load of 17-25
+(`docs/research/data/d1651/scale-{before,after}.jsonl`, `.txt`):
+
+| case | host | instr. exponents before | after | CPU s at 8N before -> after | PDF at 8N before -> after |
+| --- | --- | --- | --- | --- | --- |
+| img-reused (8,000 -> 64,000 uses of one PNG) | rust | 1.14 1.27 1.43 | 1.02 1.05 1.12 | 4.95 -> 2.48 | 329.9 -> 1.21 MB (PDF exponent 2.01 -> 0.99) |
+| img-reused | go | 1.31 1.50 1.65 | 1.06 1.05 1.15 | 10.0 -> 4.35 | same file |
+| img-distinct (2,000 -> 16,000 PNG/JPEG) | rust | 1.52 1.71 1.84 | 0.96 0.99 1.02 | 5.45 -> 0.75 | 27.2 -> 5.97 MB (1.77 -> 1.00) |
+| img-distinct | go | 1.50 1.70 1.83 | 0.96 1.00 1.02 | 6.53 -> 1.37 | same file |
+| footnotes (2,000 -> 16,000) | rust | 1.10 1.20 1.33 | 1.01 1.04 1.09 | 6.71 -> 5.08 | unchanged |
+| footnotes | go | 1.15 1.29 1.43 | 1.02 1.06 1.11 | 12.44 -> 9.07 | unchanged |
+| pdfa (400 -> 3,200 sections) | rust | 1.11 1.14 1.23 | 1.09 1.11 1.21 | 9.27 -> 7.51 | 77.5 -> 14.1 MB (1.84 -> 1.00) |
+| pdfa | go | 1.09 1.10 1.17 | 1.08 1.08 1.11 | 11.42 -> 9.6 | same file |
+
+Every PDF exponent is now 0.95-1.00. What is left above 1.10: `img-reused`'s
+last step (1.12 Rust, 1.15 Go) is layout, not pictures -- the 8,000 -> 64,000
+profile (Rust) puts 8.4% of the large run beyond linear, all in projection:
+`rd-place-atomics-wm` (kin/round.kin) 0.50 -> 4.05 ms per 1,000 images, its
+`rd-fp-at` self time 10x a unit, each atomic inline scanning the placed rows
+from its window's first owner for its line box (logged as ST34). `pdfa`'s is
+ST30 (`tp-paint-inputs`, `pm-id`), unchanged here.
+
+Guards: `bb engine` "D1651 D1653 picture and footnote work scales linearly"
+-- bytes and emission CPU of one picture at n and 4n, a page's names read
+back from the file, resolve CPU of distinct pictures at n and 8n, generated
+content CPU of footnotes at n and 4n.

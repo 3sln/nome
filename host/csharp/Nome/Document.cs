@@ -436,7 +436,7 @@ public sealed class Document {
     private int ResolveStage(Nome.Engine e) {
         Nome.Resources res = ExpandResources();
         res.ChargeFrom(resBytes);
-        Nome.Port.Cells st=Nome.Port.NewCells(), cache=Nome.Port.NewCells(), rows=Nome.Port.NewCells(), pending=Nome.Port.NewCells(), svgSources=Nome.Port.NewCells();
+        Nome.Port.Cells st=Nome.Port.NewCells(), cache=Nome.Port.NewCells(), rows=Nome.Port.NewCells(), pending=Nome.Port.NewCells(), pendingIndex=Nome.Port.NewCells(), svgSources=Nome.Port.NewCells();
         Nome.Port.Bytes cached=Nome.Port.NewBytes(), names=Nome.Port.NewBytes(), url=Nome.Port.NewBytes();
         byte[] baseData=Utf8(BaseURL());
         System.Collections.Generic.List<byte[]> raw=new System.Collections.Generic.List<byte[]>();
@@ -540,7 +540,7 @@ public sealed class Document {
                 int b=i*Nome.Resolveloop.RsFaceStride(); Nome.Face f=new Nome.Face();
                 f.Family=RsField(names,rows,b+1); f.Descr=RsField(names,rows,b+3); f.Url=u; f.Pending=true; faces.Add(f);
             }
-            Nome.Resolveloop.RsApply(st,rows,names,pending,result,handle); deferredCount=Nome.Resolveloop.RsDeferred(st);
+            Nome.Resolveloop.RsApply(st,rows,names,pending,pendingIndex,result,handle); deferredCount=Nome.Resolveloop.RsDeferred(st);
         }
         deferredCount=Nome.Resolveloop.RsDeferred(st); disp=null; boxBuilt=false; resolved=true;
         return Nome.Resolveloop.RsLoaded(st);

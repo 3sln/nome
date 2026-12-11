@@ -845,7 +845,7 @@
 
 (defn ^I32 ep-form-ops [^Cells sub ^I32 x ^I32 left ^I32 bottom ^Cells imgrows ^I32 bgbase ^I32 page
                         ^:mut ^Cells patterns ^:mut ^Cells gforms ^:mut ^Cells gbytes
-                        ^Cells kseen ^:mut ^Cells fields]
+                        ^Cells kseen ^:mut ^Cells fields ^:mut ^Cells pics]
   (comment "A widget's tape as an appearance stream onto `fields`: moved left")
   (comment "by its x and flipped at its bottom, so its border box's lower-left")
   (comment "corner is the Form's origin. `left` is the page's own shift, so")
@@ -853,13 +853,15 @@
   (comment "Answers where the bytes start.")
   (let [^Cells shift (new-cells) ^Cells ops (new-cells) ^I32 start (cells-len fields)]
     (pd-shift shift (- (af-margin) x))
-    (pd-tagged-ops sub bottom imgrows bgbase page patterns ops gforms gbytes left kseen (new-cells))
+    (comment "D1651: its pictures named and recorded as the page's (`pics`):")
+    (comment "a widget's appearance streams take the page's resources.")
+    (pd-colour-ops sub bottom imgrows bgbase page patterns ops gforms gbytes left kseen (new-cells) (new-cells) pics)
     (ep-copy shift fields) (ep-copy ops fields)
     (return start)))
 
 (defn ^:pub ^I32 ep-form-aps [^Cells subs ^Cells sidx ^Cells radii ^Cells imgrows ^I32 bgbase ^I32 page ^I32 left
                               ^:mut ^Cells patterns ^:mut ^Cells gforms ^:mut ^Cells gbytes
-                              ^Cells kseen ^:mut ^Cells fields]
+                              ^Cells kseen ^:mut ^Cells fields ^:mut ^Cells pics]
   (comment "Every split widget's appearance streams, appended to `fields`: the")
   (comment "state the page drew and, for a button, its other state; and `/DA`'s")
   (comment "size and colour from the first value glyphs. Runs after the page's")
@@ -870,7 +872,7 @@
             ^I32 x (af-w fields w (afw-x)) ^I32 y (af-w fields w (afw-y))
             ^I32 wd (af-w fields w (afw-w)) ^I32 ht (af-w fields w (afw-h))]
         (cells-append sub subs (cells-at sidx (+ i 1)) (cells-at sidx (+ i 2)))
-        (let [^I32 cur (ep-form-ops sub x left (+ (+ y ht) (af-margin)) imgrows bgbase page patterns gforms gbytes kseen fields)
+        (let [^I32 cur (ep-form-ops sub x left (+ (+ y ht) (af-margin)) imgrows bgbase page patterns gforms gbytes kseen fields pics)
               ^I32 curlen (- (cells-len fields) cur)]
           (af-w-set fields w (afw-cur-at) cur)
           (af-w-set fields w (afw-cur-len) curlen)
@@ -886,7 +888,7 @@
         (if (== (af-button (af-w fields w (afw-kind))) 1)
           (let [^Cells alt (new-cells) ^Cells apath (new-cells)]
             (if (== (fp-alternate radii (af-w fields w (afw-box)) x y wd ht apath alt) 1)
-              (let [^I32 other (ep-form-ops alt x left (+ (+ y ht) (af-margin)) imgrows bgbase page patterns gforms gbytes kseen fields)
+              (let [^I32 other (ep-form-ops alt x left (+ (+ y ht) (af-margin)) imgrows bgbase page patterns gforms gbytes kseen fields pics)
                     ^I32 otherlen (- (cells-len fields) other)]
                 (af-w-set fields w (afw-alt-at) other)
                 (af-w-set fields w (afw-alt-len) otherlen)))))
@@ -971,7 +973,7 @@
   (return (ep-pages-file steps colours borders radii images lattice index placed windows
                          frags texts runs mode geo prog pages imgrows imgbytes svgprepared bgbase faces
                          streams pindex psizes patterns gforms gbytes alphas keeps kspan tags
-                         limit-budget fields xform psheet wrap (new-cells) (new-cells) 0)))
+                         limit-budget fields xform psheet wrap (new-cells) (new-cells) 0 (new-cells))))
 
 (defn ^:pub ^I32 ep-pages-file [^Cells steps ^Cells colours ^Cells borders
                            ^Cells radii ^Cells images ^Cells lattice
@@ -985,7 +987,7 @@
                            ^:mut ^Cells alphas ^:mut ^Cells keeps
                            ^:mut ^Cells kspan ^:mut ^Cells tags ^:mut ^Cells limit-budget ^:mut ^Cells fields
                            ^:mut ^Cells xform ^:mut ^Cells psheet ^I32 wrap
-                           ^:mut ^Cells out ^:mut ^Cells xref ^I32 flush]
+                           ^:mut ^Cells out ^:mut ^Cells xref ^I32 flush ^:mut ^Cells pics]
   (comment "`ep-pages-colour`, and with the file begun (`out`, `xref`; D1630) each")
   (comment "window's content streams written into it as the window flushes.")
   (comment "Every page's display list as a content stream: the area moved")
@@ -1090,9 +1092,9 @@
           (if (> (af-widgets fields) 0) (ep-form-split tape fields radii pg subs sidx))
           (pd-colour-ops tape (ep-flip geo prog pg) imgrows bgbase pg patterns ops
                   gforms gbytes (ep-page-geo geo prog pg (pcx-geo-area-left))
-                  kseen tags xform)
+                  kseen tags xform pics)
           (if (> (cells-len sidx) 0)
-            (ep-form-aps subs sidx radii imgrows bgbase pg (ep-page-geo geo prog pg (pcx-geo-area-left)) patterns gforms gbytes kseen fields)))
+            (ep-form-aps subs sidx radii imgrows bgbase pg (ep-page-geo geo prog pg (pcx-geo-area-left)) patterns gforms gbytes kseen fields pics)))
         (pd-shift shift (ep-page-geo geo prog pg (pcx-geo-area-left)))
         (comment "P6.6: A PAGE WITH MARKS OR A BLEED (css-page-3 7.2, 7.3) one-up")
         (comment "is its own sheet: its operators moved in past the bleed and")

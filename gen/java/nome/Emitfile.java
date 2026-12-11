@@ -821,9 +821,9 @@ final class Emitfile {
     }
     public static int efFileSheeted(byte[][] faces, Port.Cells keeps, Port.Cells kspan, Port.Cells uni, Port.Cells streams, Port.Cells index, Port.Cells sizes, Port.Cells alphas, Port.Cells imgbytes, Port.Cells images, Port.Cells patterns, Port.Cells gforms, Port.Cells gbytes, Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, byte[] baseurl, Port.Cells placed, Port.Cells windows, Port.Cells links, Port.Cells geo, int prog, Port.Cells tags, Port.Cells out, Port.Cells preferences, Port.Cells fields, Port.Cells job, Port.Cells kids, Port.Cells pgen, Port.Cells gcx, Port.Cells state, Port.Cells psheet, Port.Cells svgprepared, Port.Cells frags, Port.Cells paintimages, Port.Cells borders) {
         // `ef-file-job` with P6.6's sheeting rows (`ip-sheet-stride` a page).
-        return efFileEarly(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, out, preferences, fields, job, kids, pgen, gcx, state, psheet, svgprepared, frags, paintimages, borders, Port.newCells());
+        return efFileEarly(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, out, preferences, fields, job, kids, pgen, gcx, state, psheet, svgprepared, frags, paintimages, borders, Port.newCells(), Port.newCells());
     }
-    public static int efFileEarly(byte[][] faces, Port.Cells keeps, Port.Cells kspan, Port.Cells uni, Port.Cells streams, Port.Cells index, Port.Cells sizes, Port.Cells alphas, Port.Cells imgbytes, Port.Cells images, Port.Cells patterns, Port.Cells gforms, Port.Cells gbytes, Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, byte[] baseurl, Port.Cells placed, Port.Cells windows, Port.Cells links, Port.Cells geo, int prog, Port.Cells tags, Port.Cells out, Port.Cells preferences, Port.Cells fields, Port.Cells job, Port.Cells kids, Port.Cells pgen, Port.Cells gcx, Port.Cells state, Port.Cells psheet, Port.Cells svgprepared, Port.Cells frags, Port.Cells paintimages, Port.Cells borders, Port.Cells xref) {
+    public static int efFileEarly(byte[][] faces, Port.Cells keeps, Port.Cells kspan, Port.Cells uni, Port.Cells streams, Port.Cells index, Port.Cells sizes, Port.Cells alphas, Port.Cells imgbytes, Port.Cells images, Port.Cells patterns, Port.Cells gforms, Port.Cells gbytes, Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, byte[] baseurl, Port.Cells placed, Port.Cells windows, Port.Cells links, Port.Cells geo, int prog, Port.Cells tags, Port.Cells out, Port.Cells preferences, Port.Cells fields, Port.Cells job, Port.Cells kids, Port.Cells pgen, Port.Cells gcx, Port.Cells state, Port.Cells psheet, Port.Cells svgprepared, Port.Cells frags, Port.Cells paintimages, Port.Cells borders, Port.Cells xref, Port.Cells pics) {
         // `ef-file-sheeted` into a file `ep-pages-file` may have begun (D1630:
         // `xref` holds the header's object zero and the content streams).
         if (Pdfdl.pdPages(index) <= 0) {
@@ -911,7 +911,7 @@ final class Emitfile {
             efWidgets(geo, prog, fields, annots, tags);
         }
         efBookmarks(boxes, nodes, attrs, text, t, rows, placed, geo, prog, Pdfdl.pdPages(index), kids, pgen, gcx, state, marks, mbytes);
-        if (Pdfdl.pdFormsDocumentBody(streams, index, sizes, fonts, alphas, imgbytes, images, Port.newCells(), Port.newCells(), Port.newCells(), out, xref, 1, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, Port.newCells(), gforms, gbytes, annots, abytes, marks, mbytes, tags, nodes, attrs, text, preferences, fields, job, psheet, faces, fdefer, fdata) < 0) {
+        if (Pdfdl.pdFormsDocumentBody(streams, index, sizes, fonts, alphas, imgbytes, images, Port.newCells(), Port.newCells(), Port.newCells(), out, xref, 1, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, Port.newCells(), gforms, gbytes, annots, abytes, marks, mbytes, tags, nodes, attrs, text, preferences, fields, job, psheet, faces, fdefer, fdata, pics) < 0) {
             Port.cellsDrop(out, 0);
             return -1;
         }
@@ -1179,14 +1179,18 @@ final class Emitfile {
         // imposed job, `pd-early-file`), so each window's content streams are
         // the file's first objects, written -- and handed to the host's sink --
         // as the window is deflated.
+        // D1651: and the pictures each page draws (`pd-pics-begin`), which
+        // its resources name.
         Port.Cells xform = Port.newCells();
         Port.Cells fxref = Port.newCells();
+        Port.Cells pics = Port.newCells();
+        Pdfdl.pdPicsBegin(pics);
         if (Pdfdl.pdEarlyFile(job) == 1) {
             Pdfwrite.pwBegin(out, fxref);
         }
         Pdfdl.pdTransform(job, xform);
-        Emitloop.epPagesFile(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, images, imgbytes, svgprepared, bgbase, faces, streams, index, sizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, xform, psheet, efWrapOneUp(job), out, fxref, Pdfdl.pdStreamsFile(job));
-        return efFileEarly(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, out, preferences, fields, job, kids, pgen, gcx, state, psheet, svgprepared, frags, paintimages, borders, fxref);
+        Emitloop.epPagesFile(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, images, imgbytes, svgprepared, bgbase, faces, streams, index, sizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, xform, psheet, efWrapOneUp(job), out, fxref, Pdfdl.pdStreamsFile(job), pics);
+        return efFileEarly(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, out, preferences, fields, job, kids, pgen, gcx, state, psheet, svgprepared, frags, paintimages, borders, fxref, pics);
     }
     public static int efEmit(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells paintimages, Port.Cells lattice, Port.Cells paintindex, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, byte[][] pictures, Port.Cells svgprepared, int bgbase, byte[][] faces, Port.Cells uni, Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, byte[] baseurl, Port.Cells links, Port.Cells tags, Port.Cells out) {
         return efEmitBudget(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, boxes, nodes, attrs, text, t, rows, baseurl, links, tags, out, Port.newCells(), Port.newCells());

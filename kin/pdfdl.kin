@@ -915,8 +915,107 @@
   (pw-int out id)
   (return 0))
 
+;; D1651 (B21 ST26): A PAGE NAMES WHAT IT DRAWS, ONE NAME A PICTURE. Until
+;; D1651 every page's `/Resources /XObject` named every picture of the
+;; document, one name per use (`/Im0` ... `/Im15999`, all one object for a
+;; reused icon), so the file was pages x pictures. `pics` records, as the
+;; page's operators are written, the pictures each page draws: a row a
+;; distinct picture a page -- the page and the id of the page's first use,
+;; which is its name -- in page order, with a chain a bucket keyed by the
+;; picture's bytes (`pd-image-cell` 0, 1 and 5, `pd-same-picture`'s key) so a
+;; second use on the page answers the first's name. Two uses of one key are
+;; one XObject (D929), so the name stands for both. The arena is the bucket
+;; count, the row count, a head a bucket, then (page, id, next) a row; EMPTY
+;; IS NO RECORDING -- every name is the use's own id and the resources name
+;; every picture, as before (a form's tape, the tests, a caller that does
+;; not keep one). `pd-pics-begin` starts a recording.
+(defn ^:pub ^I32 pd-pics-begin [^:mut ^Cells pics]
+  (cells-drop pics 0)
+  (cells-push pics 0)
+  (cells-push pics 0)
+  (return 0))
+
+(defn ^I32 pd-pics-stride [] (return 3))
+
+(defn ^I32 pd-pic-part [^I32 h ^I32 v]
+  (let [^:mut ^I32 r (rem v 1000003)]
+    (if (< r 0) (set r (+ r 1000003)))
+    (return (rem (+ (* h 31) r) 1000003))))
+
+(defn ^I32 pd-pic-hash [^Cells images ^I32 id]
+  (return (pd-pic-part (pd-pic-part (pd-pic-part 7 (pd-image-cell images id 0))
+                                    (pd-image-cell images id 1))
+                       (pd-image-cell images id 5))))
+
+(defn ^I32 pd-pic-same [^Cells images ^I32 a ^I32 b]
+  (if (!= (pd-image-cell images a 0) (pd-image-cell images b 0)) (return 0))
+  (if (!= (pd-image-cell images a 1) (pd-image-cell images b 1)) (return 0))
+  (if (!= (pd-image-cell images a 5) (pd-image-cell images b 5)) (return 0))
+  (return 1))
+
+(defn ^I32 pd-pics-row [^Cells pics ^I32 r ^I32 f]
+  (return (cells-at pics (+ (+ (+ 2 (cells-at pics 0)) (* r (pd-pics-stride))) f))))
+
+(defn ^I32 pd-pics-rehash [^:mut ^Cells pics ^Cells images ^I32 buckets]
+  (comment "Every row again under `buckets` chains, oldest first, so each")
+  (comment "chain's head is its newest row.")
+  (let [^Cells rows (new-cells) ^I32 n (cells-at pics 1) ^:mut ^I32 r 0 ^:mut ^I32 z 0]
+    (while (< r n)
+      (do (cells-push rows (pd-pics-row pics r 0))
+          (cells-push rows (pd-pics-row pics r 1))
+          (set r (+ r 1))))
+    (cells-drop pics 0)
+    (cells-push pics buckets)
+    (cells-push pics n)
+    (while (< z buckets) (do (cells-push pics -1) (set z (+ z 1))))
+    (set r 0)
+    (while (< r n)
+      (let [^I32 id (cells-at rows (+ (* r 2) 1)) ^I32 slot (+ 2 (rem (pd-pic-hash images id) buckets))]
+        (cells-push pics (cells-at rows (* r 2)))
+        (cells-push pics id)
+        (cells-push pics (cells-at pics slot))
+        (cells-set pics slot r)
+        (set r (+ r 1)))))
+  (return 0))
+
+(defn ^:pub ^I32 pd-pics-name [^:mut ^Cells pics ^Cells images ^I32 page ^I32 id]
+  (comment "The name picture `id` is drawn by on `page`: the id of the page's")
+  (comment "first use of its bytes, recorded if this is that use. Pages come")
+  (comment "in order, so the newest row of the key is this page's or none is.")
+  (if (< (cells-len pics) 2) (return id))
+  (if (or (< id 0) (>= (* id (pd-image-stride)) (cells-len images))) (return id))
+  (let [^I32 buckets (cells-at pics 0)]
+    (if (> buckets 0)
+      (let [^:mut ^I32 r (cells-at pics (+ 2 (rem (pd-pic-hash images id) buckets)))]
+        (while (>= r 0)
+          (let [^I32 other (pd-pics-row pics r 1)]
+            (if (== (pd-pic-same images other id) 1)
+              (do (if (== (pd-pics-row pics r 0) page) (return other))
+                  (set r -1))
+              (set r (pd-pics-row pics r 2))))))))
+  (if (>= (cells-at pics 1) (cells-at pics 0))
+    (let [^:mut ^I32 grown (* (cells-at pics 0) 2)]
+      (if (< grown 16) (set grown 16))
+      (pd-pics-rehash pics images grown)))
+  (let [^I32 wide (cells-at pics 0) ^I32 slot (+ 2 (rem (pd-pic-hash images id) wide))
+        ^I32 row (cells-at pics 1)]
+    (cells-push pics page)
+    (cells-push pics id)
+    (cells-push pics (cells-at pics slot))
+    (cells-set pics slot row)
+    (cells-set pics 1 (+ row 1)))
+  (return id))
+
+(defn ^I32 pd-pics-first [^Cells pics ^I32 page]
+  (comment "The first row of `page` or a later one: rows are in page order.")
+  (let [^:mut ^I32 lo 0 ^:mut ^I32 hi (cells-at pics 1)]
+    (while (< lo hi)
+      (let [^I32 mid (quot (+ lo hi) 2)]
+        (if (< (pd-pics-row pics mid 0) page) (set lo (+ mid 1)) (set hi mid))))
+    (return lo)))
+
 (defn ^I32 pd-image [^Cells tape ^I32 at ^I32 height ^Cells index
-                     ^:mut ^Cells out]
+                     ^:mut ^Cells out ^:mut ^Cells pics ^I32 page]
   (comment "One image command as `q w 0 0 h x y cm /Im3 Do Q`. Answers 1, or")
   (comment "nought for an image that has no XObject.")
   (let [^I32 id (dl-image-id tape at)]
@@ -941,7 +1040,7 @@
       (pw-lu out (- height (+ y h)))
       (pd-sp out)
       (pd-op2 out 99 109)
-      (pd-image-name out id)
+      (pd-image-name out (pd-pics-name pics index page id))
       (pd-sp out)
       (pd-op2 out 68 111)
       (pd-op1 out 81)
@@ -1452,13 +1551,13 @@
                          ^I32 tbase ^I32 page ^:mut ^Cells patterns
                          ^:mut ^Cells out ^:mut ^Cells forms
                          ^:mut ^Cells gbytes ^I32 left ^Cells widths ^:mut ^Cells tags]
-  (return (pd-colour-ops tape height images tbase page patterns out forms gbytes left widths tags (new-cells))))
+  (return (pd-colour-ops tape height images tbase page patterns out forms gbytes left widths tags (new-cells) (new-cells))))
 
 (defn ^:pub ^I32 pd-colour-ops [^Cells tape ^I32 height ^Cells images
                          ^I32 tbase ^I32 page ^:mut ^Cells patterns
                          ^:mut ^Cells out ^:mut ^Cells forms
                          ^:mut ^Cells gbytes ^I32 left ^Cells widths ^:mut ^Cells tags
-                         ^:mut ^Cells xform]
+                         ^:mut ^Cells xform ^:mut ^Cells pics]
   (comment "One page's display list as a content stream's operators. Answers")
   (comment "how many commands it turned into operators -- which is not how")
   (comment "many the tape holds, because the ones needing a resource are")
@@ -1534,7 +1633,7 @@
                 (pw-lu out (dl-arg tape at 3)) (pd-sp out) (pw-int out 0) (pd-sp out)
                 (pw-lu out (- height (dl-arg tape at 3))) (pd-sp out) (pd-op2 out 99 109)
                 (ps-open out 1 at)
-                (pd-image-name out (dl-arg tape at 0)) (pd-sp out) (pd-op2 out 68 111)
+                (pd-image-name out (pd-pics-name pics images page (dl-arg tape at 0))) (pd-sp out) (pd-op2 out 68 111)
                 (ps-close out) (pd-op1 out 81)))
           (if (== (dl-op tape at) 31) (set wrote (+ wrote (pp-paint tape at height out))))
           (if (== (dl-op tape at) 17) (set wrote (+ wrote (pg-paint tape at height out))))
@@ -1556,7 +1655,7 @@
           (if (or (== (dl-op tape at) (dl-glyphs)) (== (dl-op tape at) 29))
             (set wrote (+ wrote (pd-text tape at height left widths out xform))))
           (if (== (dl-op tape at) (dl-image))
-            (set wrote (+ wrote (pd-image tape at height images out))))
+            (set wrote (+ wrote (pd-image tape at height images out pics page))))
           (if (or (== (dl-op tape at) (dl-tile)) (== (dl-op tape at) (dl-crop-tile)))
             (set wrote (+ wrote (pd-tile tape at height images tbase page ctm
                                          patterns out))))
@@ -2102,9 +2201,23 @@
     (pw-dict-close out) (pw-space out))
   (return 1))
 
+(defn ^I32 pd-pics-own-first [^Cells pics ^I32 page]
+  (if (< (cells-len pics) 2) (return 0))
+  (return (pd-pics-first pics page)))
+
+(defn ^I32 pd-pics-own-count [^Cells pics ^I32 page ^I32 first ^Cells xobjects]
+  (comment "How many pictures the resources name: `page`'s rows with an")
+  (comment "object, or every picture in `xobjects` without a recording.")
+  (if (< (cells-len pics) 2) (return (quot (cells-len xobjects) 2)))
+  (let [^:mut ^I32 r first ^:mut ^I32 n 0]
+    (while (and (< r (cells-at pics 1)) (== (pd-pics-row pics r 0) page))
+      (do (if (>= (pd-xobject-of xobjects (pd-pics-row pics r 1)) 0) (set n (+ n 1)))
+          (set r (+ r 1))))
+    (return n)))
+
 (defn ^I32 pd-resources-reg [^:mut ^Cells out ^Cells fonts ^Cells alphas
                          ^Cells xobjects ^Cells patterns ^Cells pobjs
-                         ^I32 page ^Cells forms ^I32 ffirst ^I32 reg]
+                         ^I32 page ^Cells forms ^I32 ffirst ^I32 reg ^Cells pics]
   (comment "A page's `/Resources`, §7.8.3's `a dictionary containing any")
   (comment "resources required by the page`. AN INLINE DICTIONARY AND NOT AN")
   (comment "INDIRECT OBJECT, which Table 30 permits -- the entry is `dictionary`")
@@ -2122,9 +2235,13 @@
   (comment "it does not use costs a few bytes, and one that fails to declare a")
   (comment "state it does use is a page a reader refuses. The per-page set is an")
   (comment "optimisation with a walk behind it and is not taken.")
+  (comment "D1651: WITH A RECORDING (`pics`), the pictures `page` drew, a name")
+  (comment "each (`pd-pics-name`); without one, every picture in `xobjects`.")
   (let [^I32 states (pd-state-count alphas)
         ^I32 faces (cells-len fonts)
-        ^I32 pictures (quot (cells-len xobjects) 2)
+        ^I32 own (cells-len pics)
+        ^I32 pfirst (pd-pics-own-first pics page)
+        ^I32 pictures (pd-pics-own-count pics page pfirst xobjects)
         ^I32 tiles (pd-page-patterns patterns page)
         ^I32 groups (pd-page-forms forms page)]
     (pd-n-resources out)
@@ -2187,13 +2304,23 @@
           (pw-space out)
           (pw-dict-open out)
           (pw-space out)
-          (let [^:mut ^I32 k 0]
-            (while (< k pictures)
-              (do (pd-image-name out (cells-at xobjects (* k 2)))
-                  (pw-space out)
-                  (pw-ref out (cells-at xobjects (+ (* k 2) 1)))
-                  (pw-space out)
-                  (set k (+ k 1)))))
+          (if (== own 0)
+            (let [^:mut ^I32 k 0]
+              (while (< k pictures)
+                (do (pd-image-name out (cells-at xobjects (* k 2)))
+                    (pw-space out)
+                    (pw-ref out (cells-at xobjects (+ (* k 2) 1)))
+                    (pw-space out)
+                    (set k (+ k 1)))))
+            (let [^:mut ^I32 r pfirst]
+              (while (and (< r (cells-at pics 1)) (== (pd-pics-row pics r 0) page))
+                (let [^I32 id (pd-pics-row pics r 1) ^I32 obj (pd-xobject-of xobjects id)]
+                  (if (>= obj 0)
+                    (do (pd-image-name out id)
+                        (pw-space out)
+                        (pw-ref out obj)
+                        (pw-space out)))
+                  (set r (+ r 1))))))
           (let [^I32 rows (quot (cells-len forms) (pd-form-stride))
                 ^:mut ^I32 fk 0]
             (while (< fk rows)
@@ -2233,8 +2360,8 @@
 
 (defn ^I32 pd-resources [^:mut ^Cells out ^Cells fonts ^Cells alphas
                          ^Cells xobjects ^Cells patterns ^Cells pobjs
-                         ^I32 page ^Cells forms ^I32 ffirst]
-  (return (pd-resources-reg out fonts alphas xobjects patterns pobjs page forms ffirst 0)))
+                         ^I32 page ^Cells forms ^I32 ffirst ^Cells pics]
+  (return (pd-resources-reg out fonts alphas xobjects patterns pobjs page forms ffirst 0 pics)))
 
 (defn ^I32 pd-n-form [^:mut ^Cells out]
   (comment "`/Type /XObject /Subtype /Form /BBox`: §8.10.2's form XObject.")
@@ -2289,7 +2416,7 @@
                            ^:mut ^Cells xref ^:mut ^Cells zout
                            ^:mut ^Cells ztmp ^:mut ^Cells zst
                            ^:mut ^Cells zhead ^:mut ^Cells zprev
-                           ^:mut ^Cells zbest ^:mut ^Cells ztoks ^Cells tags ^:mut ^Cells xform]
+                           ^:mut ^Cells zbest ^:mut ^Cells ztoks ^Cells tags ^:mut ^Cells xform ^Cells pics]
   (comment "Form row `k` as a transparency group XObject. Answers its object")
   (comment "number. ITS BOX IS ITS PAGE'S and its space is the page's, because")
   (comment "`pd-ops` wrote its operators for the page and the identity")
@@ -2321,7 +2448,7 @@
       (let [^I32 value (pd-form-alpha forms k)]
         (if (and (>= value 0) (== (bv-isolated value) 1)) (pd-group-cs out xform) (pd-n-group out)))
       (pw-space out)
-      (pd-resources out fonts alphas xobjects patterns pobjs page forms first)
+      (pd-resources out fonts alphas xobjects patterns pobjs page forms first pics)
       (if (> (cells-len tags) 0)
         (do (st-parents-key out)
             (pw-int out (+ (quot (cells-len sizes) 2) k)) (pw-space out)))
@@ -2360,6 +2487,15 @@
 
 (defn ^I32 pd-xobject-of [^Cells xobjects ^I32 id]
   (comment "The object number written for picture `id`, or -1.")
+  (comment "D1651: BY HALVING, `pd-profile-body` writing the pairs in id order")
+  (comment "(and the imposed pages theirs in page order); the scan after it")
+  (comment "answers a list in any other order as it always did.")
+  (let [^I32 count (quot (cells-len xobjects) 2)
+        ^:mut ^I32 lo 0 ^:mut ^I32 hi count]
+    (while (< lo hi)
+      (let [^I32 mid (quot (+ lo hi) 2) ^I32 key (cells-at xobjects (* mid 2))]
+        (if (== key id) (return (cells-at xobjects (+ (* mid 2) 1))))
+        (if (< key id) (set lo (+ mid 1)) (set hi mid)))))
   (let [^I32 n (quot (cells-len xobjects) 2)
         ^:mut ^I32 k 0]
     (while (< k n)
@@ -2495,7 +2631,7 @@
   (let [^Cells body (new-cells) ^I32 w (pd-image-cell images id 2) ^I32 h (pd-image-cell images id 3) ^:mut ^I32 nearest 1]
     (if (== (pd-image-cell images id 6) (pd-kind-vector-pattern)) (set nearest 0))
     (if (or (<= w 0) (<= h 0)) (return -1))
-    (pd-colour-ops tape h images 0 0 (new-cells) body (new-cells) (new-cells) 0 (new-cells) (new-cells) xform)
+    (pd-colour-ops tape h images 0 0 (new-cells) body (new-cells) (new-cells) 0 (new-cells) (new-cells) xform (new-cells))
     (let [^Cells masks (new-cells) ^Cells extra (new-cells) ^Cells pattern-refs (new-cells)]
       (if (== (pp-objects tape xobjects h out xref pattern-refs) 0) (return -1))
       (pg-colour-masks tape out xref masks xform)
@@ -3516,7 +3652,7 @@
                             ^Cells xobjects ^Cells patterns ^Cells pobjs ^Cells forms ^I32 ffirst
                             ^I32 flate ^:mut ^Cells buf ^:mut ^Cells out ^:mut ^Cells xref
                             ^:mut ^Cells zout ^:mut ^Cells ztmp ^:mut ^Cells zst
-                            ^:mut ^Cells zhead ^:mut ^Cells zprev ^:mut ^Cells zbest ^:mut ^Cells ztoks]
+                            ^:mut ^Cells zhead ^:mut ^Cells zprev ^:mut ^Cells zbest ^:mut ^Cells ztoks ^Cells pics]
   (pw-open out xref) (af-helv out (pd-form-pdfa)) (pw-close out)
   (let [^:mut ^I32 w 0]
     (while (< w (af-widgets fields))
@@ -3529,7 +3665,7 @@
             (pw-open out xref)
             (pw-dict-open out) (pw-space out)
             (af-ap-head out (af-w fields w (afw-w)) (af-w fields w (afw-h)))
-            (pd-resources out fonts alphas xobjects patterns pobjs (af-w fields w (afw-page)) forms ffirst)
+            (pd-resources out fonts alphas xobjects patterns pobjs (af-w fields w (afw-page)) forms ffirst pics)
             (pd-n-length out) (pw-space out)
             (if (== flate 1)
               (do (dz-zlib buf zout ztmp zst zhead zprev zbest ztoks)
@@ -3588,7 +3724,7 @@
                         ^:mut ^Cells ztoks ^Cells patterns ^Cells pobjs
                         ^Cells forms ^I32 ffirst ^Cells annots ^Cells abytes
                         ^Cells marks ^Cells mbytes ^Cells tags ^I32 metadata0 ^Cells meta ^Cells preferences ^Cells mapping
-                        ^Cells fields ^Cells job ^Cells pboxes ^I32 imposed ^Blobs faces ^Cells fdefer ^Cells fdata]
+                        ^Cells fields ^Cells job ^Cells pboxes ^I32 imposed ^Blobs faces ^Cells fdefer ^Cells fdata ^Cells pics]
   (comment "The content streams, the page tree and the catalog: what")
   (comment "`pd-body` writes once everything a page names is written.")
   (comment "D1630: a page's content stream WRITTEN ALREADY, at its window's flush")
@@ -3608,7 +3744,7 @@
     (if (== early 0) (set abase (+ abase n)))
     (if (> (af-widgets fields) 0)
       (pd-form-objects fields fpre abase fonts alphas xobjects patterns
-                       pobjs forms ffirst flate buf out xref zout ztmp zst zhead zprev zbest ztoks))
+                       pobjs forms ffirst flate buf out xref zout ztmp zst zhead zprev zbest ztoks pics))
     (comment "THEN THE CONTENT STREAMS, and the FIRST ONE'S NUMBER IS KEPT")
     (comment "rather than assumed to be 1: the font's five objects come before")
     (comment "them when there is a font, so a `/Contents` that counted from one")
@@ -3730,7 +3866,7 @@
                   (pd-trim-box out sizes q)))
               (if (== imposed 0)
                 (pd-resources-reg out fonts alphas xobjects patterns pobjs q forms ffirst
-                                  (rem (quot (ip-box-of pboxes q 0) 8) 2))
+                                  (rem (quot (ip-box-of pboxes q 0) 8) 2) pics)
                 (let [^Cells sheet-pictures (new-cells) ^I32 job-mode (sk-of (sk-mode))
                       ^I32 job-up (sk-of (sk-up)) ^I32 job-flip (xn-duplex-flip (xp-duplex preferences))
                       ^:mut ^I32 sheet-slot 0]
@@ -3741,7 +3877,7 @@
                                 (cells-push sheet-pictures (cells-at xobjects (+ (* sheet-page 2) 1))))))
                         (set sheet-slot (+ sheet-slot 1))))
                   (pd-resources-reg out fonts alphas sheet-pictures patterns pobjs q forms ffirst
-                                    (rem (quot (ip-box-of pboxes q 0) 8) 2))))
+                                    (rem (quot (ip-box-of pboxes q 0) 8) 2) (new-cells))))
               (pd-page-annots out annots abase q mapping)
               (if (== (cn-ua (sk-claim)) 1)
                 (do (pd-word out 47 84 97 98 115 32 47 83) (pw-space out)))
@@ -3854,7 +3990,7 @@
                            ^Cells patterns ^Cells pobjs ^Cells forms ^I32 ffirst
                            ^I32 flate ^:mut ^Cells buf ^:mut ^Cells out ^:mut ^Cells xref
                            ^:mut ^Cells zout ^:mut ^Cells ztmp ^:mut ^Cells zst
-                           ^:mut ^Cells zhead ^:mut ^Cells zprev ^:mut ^Cells zbest ^:mut ^Cells ztoks]
+                           ^:mut ^Cells zhead ^:mut ^Cells zprev ^:mut ^Cells zbest ^:mut ^Cells ztoks ^Cells pics]
  (let [^I32 lat (cells-at index (* logical (pd-index-stride)))
        ^I32 lmany (cells-at index (+ (* logical (pd-index-stride)) 1))]
   (if (< lmany 0)
@@ -3869,7 +4005,7 @@
   (pw-array-open out) (pw-lu out (- 0 bleed)) (pw-space out) (pw-lu out (- 0 bleed)) (pw-space out)
   (pw-lu out (+ (cells-at sizes (* logical 2)) bleed)) (pw-space out)
   (pw-lu out (+ (cells-at sizes (+ (* logical 2) 1)) bleed)) (pw-array-close out) (pw-space out)
-  (pd-resources out fonts alphas xobjects patterns pobjs logical forms ffirst)
+  (pd-resources out fonts alphas xobjects patterns pobjs logical forms ffirst pics)
   (pd-n-length out) (pw-space out)
   (if (== zlib 1)
    (do (pw-int out (cells-len zout)) (pw-space out) (pd-n-filter-flate out))
@@ -3887,7 +4023,7 @@
                         ^:mut ^Cells zbest ^:mut ^Cells ztoks ^Cells patterns ^Cells pobjs
                         ^Cells forms ^I32 ffirst ^Cells annots ^Cells abytes
                         ^Cells marks ^Cells mbytes ^I32 metadata ^Cells meta ^Cells preferences ^Cells job
-                        ^Cells psheet ^Blobs faces ^Cells fdefer ^Cells fdata]
+                        ^Cells psheet ^Blobs faces ^Cells fdefer ^Cells fdata ^Cells pics]
  (let [^I32 n (pd-pages index) ^I32 mode (sk-of (sk-mode)) ^I32 up (sk-of (sk-up))
        ^I32 jbleed (ip-job-bleed psheet) ^I32 jmarks (ip-job-marks psheet)
        ^Cells pboxes (new-cells)
@@ -3914,7 +4050,7 @@
                   (jb-sheet-of job 0) (jb-sheet-of job 1) mapping sheets)
   (while (< logical n)
    (do (let [^I32 page-object (pd-logical-form streams index sizes logical (pz-used-bleed jbleed jmarks) fonts alphas xobjects
-                  patterns pobjs forms ffirst flate buf out xref zout ztmp zst zhead zprev zbest ztoks)]
+                  patterns pobjs forms ffirst flate buf out xref zout ztmp zst zhead zprev zbest ztoks pics)]
         (cells-push pageobjects logical) (cells-push pageobjects page-object))
        (set logical (+ logical 1))))
   (let [^I32 side-count (quot (cells-len sheets) 2) ^:mut ^I32 side 0]
@@ -3955,7 +4091,7 @@
      (set side (+ side 1)))))
   (return (pd-pages-of physical pi sheets (new-cells) (new-cells) pageobjects buf out xref
                flate zout ztmp zst zhead zprev zbest ztoks (new-cells) (new-cells)
-               (new-cells) -1 annots abytes marks mbytes (new-cells) metadata meta preferences mapping (new-cells) job pboxes 1 faces fdefer fdata))))
+               (new-cells) -1 annots abytes marks mbytes (new-cells) metadata meta preferences mapping (new-cells) job pboxes 1 faces fdefer fdata (new-cells)))))
 
 ;; D1405: each profile a colour uses, once, as an ICC stream.
 (defn ^I32 pd-profile-objects [^Cells job ^Cells xform ^Cells alphas ^:mut ^Cells states
@@ -4024,7 +4160,7 @@
                           ^Cells patterns ^:mut ^Cells pobjs
                           ^Cells forms ^Cells gbytes ^Cells annots
                           ^Cells abytes ^Cells marks ^Cells mbytes ^Cells tags ^I32 metadata ^Cells meta ^Cells preferences
-                          ^Cells fields ^Cells job ^Cells psheet ^Blobs faces ^Cells fdefer ^Cells fdata]
+                          ^Cells fields ^Cells job ^Cells psheet ^Blobs faces ^Cells fdefer ^Cells fdata ^Cells pics]
   (comment "Everything after the fonts: images, patterns, content streams,")
   (comment "the page tree and the catalog. Answers the catalog's number, or")
   (comment "-1. `fonts` is the object number of each face `pd-font` wrote,")
@@ -4053,13 +4189,17 @@
     (comment "first and nothing refers forward. `xobjects` collects each id")
     (comment "with the number `pi-jpeg` answered, for the pages' `/Resources`.")
     (cells-drop xobjects 0)
+    (comment "D1651: `firsts` answers `pd-same-picture` by the pictures' bytes")
+    (comment "(`pd-pics-name` on one page), not by asking every earlier id.")
     (let [^I32 count (quot (cells-len images) (pd-image-stride))
+          ^Cells firsts (new-cells)
           ^:mut ^I32 id 0]
+      (pd-pics-begin firsts)
       (while (< id count)
         (do (if (== (pd-drawable images id) 1)
-              (if (>= (pd-same-picture images id) 0)
+              (if (!= (pd-pics-name firsts images 0 id) id)
                 (do (comment "ONE FILE, ONE OBJECT (D929): named again.")
-                    (let [^I32 same (pd-same-picture images id)
+                    (let [^I32 same (pd-pics-name firsts images 0 id)
                           ^I32 sobj (pd-xobject-of xobjects same)]
                       (cells-push xobjects id)
                       (cells-push xobjects sobj)))
@@ -4107,7 +4247,7 @@
         (do (let [^I32 fobj (pd-form-object forms gk gbytes sizes fonts states
                                             xobjects patterns pobjs ffirst
                                             flate buf out xref zout ztmp zst
-                                            zhead zprev zbest ztoks tags xform)]
+                                            zhead zprev zbest ztoks tags xform pics)]
               (if (< ffirst 0)
                 (set ffirst fobj)))
             (set gk (+ gk 1))))
@@ -4117,7 +4257,7 @@
       (if (or (> (sk-of (sk-up)) 1) (> (jb-sheet-of job 0) 0))
         (return (pd-imposed-pages streams index sizes fonts states xobjects buf out xref flate
                     zout ztmp zst zhead zprev zbest ztoks patterns pobjs forms ffirst annots abytes
-                    marks mbytes metadata meta preferences job psheet faces fdefer fdata)))
+                    marks mbytes metadata meta preferences job psheet faces fdefer fdata pics)))
       (comment "P6.6: ONE-UP, A SHEETED PAGE'S CONTENT SITS IN PAST ITS BLEED AND")
       (comment "BAND (`ip-sheet-open`), so its links and destinations move with")
       (comment "it -- the n-up mapping's shape, a sheet side a page -- and it")
@@ -4149,7 +4289,7 @@
         (return (pd-pages-of streams index sizes fonts states xobjects buf out
                              xref flate zout ztmp zst zhead zprev zbest ztoks
                              patterns pobjs forms ffirst annots abytes marks
-                             mbytes tags metadata meta preferences mapping fields job pboxes 0 faces fdefer fdata))))))
+                             mbytes tags metadata meta preferences mapping fields job pboxes 0 faces fdefer fdata pics))))))
 
 
 (defn ^:pub ^I32 pd-tagged-body [^Cells streams ^Cells index ^Cells sizes
@@ -4163,7 +4303,7 @@
                           ^Cells patterns ^:mut ^Cells pobjs
                           ^Cells forms ^Cells gbytes ^Cells annots
                           ^Cells abytes ^Cells marks ^Cells mbytes ^Cells tags ]
-  (return (pd-profile-body streams index sizes fonts alphas imgbytes images xobjects buf pbuf out xref flate zout ztmp zst zhead zprev zbest ztoks patterns pobjs forms gbytes annots abytes marks mbytes tags -1 (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-blobs) (new-cells) (new-cells))))
+  (return (pd-profile-body streams index sizes fonts alphas imgbytes images xobjects buf pbuf out xref flate zout ztmp zst zhead zprev zbest ztoks patterns pobjs forms gbytes annots abytes marks mbytes tags -1 (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-blobs) (new-cells) (new-cells) (new-cells))))
 
 (defn ^:pub ^I32 pd-document-body [^Cells streams ^Cells index ^Cells sizes
                           ^Cells fonts ^Cells alphas ^Cells imgbytes
@@ -4178,7 +4318,7 @@
                           ^Cells abytes ^Cells marks ^Cells mbytes ^Cells tags ^Cells nodes ^Cells attrs ^Cells text ^Cells preferences]
   (return (pd-forms-document-body streams index sizes fonts alphas imgbytes images xobjects buf pbuf out xref flate
                                   zout ztmp zst zhead zprev zbest ztoks patterns pobjs forms gbytes annots abytes
-                                  marks mbytes tags nodes attrs text preferences (new-cells) (new-cells) (new-cells) (new-blobs) (new-cells) (new-cells))))
+                                  marks mbytes tags nodes attrs text preferences (new-cells) (new-cells) (new-cells) (new-blobs) (new-cells) (new-cells) (new-cells))))
 
 (declarefn pd-x-annots)
 
@@ -4229,7 +4369,7 @@
                           ^Cells patterns ^:mut ^Cells pobjs
                           ^Cells forms ^Cells gbytes ^Cells annots
                           ^Cells abytes ^Cells marks ^Cells mbytes ^Cells tags ^Cells nodes ^Cells attrs ^Cells text ^Cells preferences
-                          ^Cells fields ^Cells job ^Cells psheet ^Blobs faces ^Cells fdefer ^Cells fdata]
+                          ^Cells fields ^Cells job ^Cells psheet ^Blobs faces ^Cells fdefer ^Cells fdata ^Cells pics]
   (pd-job-check job)
   (let [^Cells meta (new-cells) ^:mut ^I32 transparency 0 ^:mut ^I32 cmyk 0
         ^:mut ^I32 a 0 ^:mut ^I32 im 0]
@@ -4257,7 +4397,7 @@
     (comment "D1630: the metadata (-2) is written at the end, after the fonts and")
     (comment "the page tree (`pd-pages-of`).")
     (let [^Cells kept (new-cells) ^I32 kept-n (pd-x-annots annots job kept)
-          ^I32 root (pd-profile-body streams index sizes fonts alphas imgbytes images xobjects buf pbuf out xref flate zout ztmp zst zhead zprev zbest ztoks patterns pobjs forms gbytes kept abytes marks mbytes tags -2 meta preferences fields job psheet faces fdefer fdata)]
+          ^I32 root (pd-profile-body streams index sizes fonts alphas imgbytes images xobjects buf pbuf out xref flate zout ztmp zst zhead zprev zbest ztoks patterns pobjs forms gbytes kept abytes marks mbytes tags -2 meta preferences fields job psheet faces fdefer fdata pics)]
       (if (< kept-n 0) (return -1))
       (comment "B13: the finished file asked once more, of its bytes (`nome.pdfxcheck`).")
       (if (and (>= root 0) (> (jb-pdfx job) 0))

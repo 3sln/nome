@@ -3133,6 +3133,15 @@
                     (comment "matches the sheet's `::footnote-call`, so `cw-pseudo`")
                     (comment "cascaded both pseudo-elements for every element and")
                     (comment "each note then scanned all of them for its own.")
+                    (comment "D1653 (B21 ST29): AND THE ARENAS HOLD THIS NOTE'S")
+                    (comment "ROWS ALONE. Every reader of them asks for `el`")
+                    (comment "(`su-pseudo-resolve`'s `sv-find`, `cv-specified`, the")
+                    (comment "copy into `style` below), so the rows of the notes")
+                    (comment "before it answered nothing but were scanned per note:")
+                    (comment "notes x rows. `el`'s rows keep their order, so every")
+                    (comment "lookup finds the row it found before.")
+                    (cells-drop call 0)
+                    (cells-drop marker 0)
                     (cw-pseudo-at cel cmt cdr cdx cdb cpp cor cwm call (ps-footnote-call) i)
                     (cw-pseudo-at cel cmt cdr cdx cdb cpp cor cwm marker (ps-footnote-marker) i)
                     (gn-footnote-pseudo style index nodes cnames ctext cdt cdx cdb
@@ -3154,32 +3163,42 @@
 ;; through pgen before testing its ancestors.
 (defn ^:pub ^I32 gn-picture-list [^Cells boxes ^Cells nodes ^Blob t ^Cells rows
                                   ^Cells imgs ^Cells pgen ^:mut ^Cells out]
+  (comment "D1653 (B21 ST27): `listed` marks an element already in `out` and")
+  (comment "`owner` is each generated chain node's owning element, built once")
+  (comment "on the first detached picture: a picture asked `out` and walked")
+  (comment "every chain of `pgen` for itself, elements x pictures. The chains")
+  (comment "are walked in the order the scan walked them, so a node two chains")
+  (comment "hold keeps the later owner, as the scan's last match did.")
   (cells-drop out 0)
   (let [^:mut ^I32 b 0
         ^:mut ^I32 el 0
-        ^I32 n (node-count nodes)]
+        ^I32 n (node-count nodes)
+        ^Cells listed (new-cells)
+        ^Cells owner (new-cells)]
+    (cells-fill listed n 0)
     (while (< b (bx-count boxes))
       (do (let [^I32 be (bx-at boxes b (bf-el))]
             (if (>= (pf-image-width imgs be) 0)
-              (cells-push out be)))
+              (do (cells-push out be)
+                  (if (and (>= be 0) (< be n)) (cells-set listed be 1)))))
           (set b (+ b 1))))
     (while (< el n)
       (do (if (>= (pf-image-width imgs el) 0)
-            (let [^:mut ^I32 seen 0 ^:mut ^I32 j 0
-                  ^:mut ^I32 origin el]
-              (while (< j (cells-len out))
-                (do (if (== (cells-at out j) el) (set seen 1))
-                    (set j (+ j 1))))
-              (if (== seen 0)
+            (let [^:mut ^I32 origin el]
+              (if (== (cells-at listed el) 0)
                 (do (if (< (node-at nodes origin (nf-parent)) 0)
-                      (let [^:mut ^I32 at 2]
-                        (while (< at (cells-len pgen))
-                          (let [^:mut ^I32 c (- (cells-at pgen at) 1)]
-                            (while (>= c 0)
-                              (do (if (== c el)
-                                    (set origin (quot at (pg-stride))))
-                                  (set c (node-at nodes c (nf-next)))))
-                            (set at (+ at (pg-size)))))))
+                      (do (if (== (cells-len owner) 0)
+                            (let [^:mut ^I32 at 2]
+                              (cells-fill owner n -1)
+                              (while (< at (cells-len pgen))
+                                (let [^:mut ^I32 c (- (cells-at pgen at) 1)]
+                                  (while (>= c 0)
+                                    (do (if (< c n)
+                                          (cells-set owner c (quot at (pg-stride))))
+                                        (set c (node-at nodes c (nf-next)))))
+                                  (set at (+ at (pg-size)))))))
+                          (if (>= (cells-at owner el) 0)
+                            (set origin (cells-at owner el)))))
                     (while (>= origin 0)
                       (do (if (== (lo-running t rows origin) 1)
                             (do (cells-push out el) (set origin -1))

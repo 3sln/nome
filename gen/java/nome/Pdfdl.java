@@ -844,7 +844,128 @@ final class Pdfdl {
         Pdfwrite.pwInt(out, id);
         return 0;
     }
-    public static int pdImage(Port.Cells tape, int at, int height, Port.Cells index, Port.Cells out) {
+    public static int pdPicsBegin(Port.Cells pics) {
+        Port.cellsDrop(pics, 0);
+        Port.cellsPush(pics, 0);
+        Port.cellsPush(pics, 0);
+        return 0;
+    }
+    public static int pdPicsStride() {
+        return 3;
+    }
+    public static int pdPicPart(int h, int v) {
+        int r = v % 1000003;
+        if (r < 0) {
+            r += 1000003;
+        }
+        return ((h * 31) + r) % 1000003;
+    }
+    public static int pdPicHash(Port.Cells images, int id) {
+        return pdPicPart(pdPicPart(pdPicPart(7, pdImageCell(images, id, 0)), pdImageCell(images, id, 1)), pdImageCell(images, id, 5));
+    }
+    public static int pdPicSame(Port.Cells images, int a, int b) {
+        if (pdImageCell(images, a, 0) != pdImageCell(images, b, 0)) {
+            return 0;
+        }
+        if (pdImageCell(images, a, 1) != pdImageCell(images, b, 1)) {
+            return 0;
+        }
+        if (pdImageCell(images, a, 5) != pdImageCell(images, b, 5)) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int pdPicsRow(Port.Cells pics, int r, int f) {
+        return Port.cellsAt(pics, ((2 + Port.cellsAt(pics, 0)) + (r * pdPicsStride())) + f);
+    }
+    public static int pdPicsRehash(Port.Cells pics, Port.Cells images, int buckets) {
+        // Every row again under `buckets` chains, oldest first, so each
+        // chain's head is its newest row.
+        Port.Cells rows = Port.newCells();
+        int n = Port.cellsAt(pics, 1);
+        int r = 0;
+        int z = 0;
+        while (r < n) {
+            Port.cellsPush(rows, pdPicsRow(pics, r, 0));
+            Port.cellsPush(rows, pdPicsRow(pics, r, 1));
+            r += 1;
+        }
+        Port.cellsDrop(pics, 0);
+        Port.cellsPush(pics, buckets);
+        Port.cellsPush(pics, n);
+        while (z < buckets) {
+            Port.cellsPush(pics, -1);
+            z += 1;
+        }
+        r = 0;
+        while (r < n) {
+            int id = Port.cellsAt(rows, (r * 2) + 1);
+            int slot = 2 + (pdPicHash(images, id) % buckets);
+            Port.cellsPush(pics, Port.cellsAt(rows, r * 2));
+            Port.cellsPush(pics, id);
+            Port.cellsPush(pics, Port.cellsAt(pics, slot));
+            Port.cellsSet(pics, slot, r);
+            r += 1;
+        }
+        return 0;
+    }
+    public static int pdPicsName(Port.Cells pics, Port.Cells images, int page, int id) {
+        // The name picture `id` is drawn by on `page`: the id of the page's
+        // first use of its bytes, recorded if this is that use. Pages come
+        // in order, so the newest row of the key is this page's or none is.
+        if (Port.cellsLen(pics) < 2) {
+            return id;
+        }
+        if ((id < 0) || ((id * pdImageStride()) >= Port.cellsLen(images))) {
+            return id;
+        }
+        int buckets = Port.cellsAt(pics, 0);
+        if (buckets > 0) {
+            int r = Port.cellsAt(pics, 2 + (pdPicHash(images, id) % buckets));
+            while (r >= 0) {
+                int other = pdPicsRow(pics, r, 1);
+                if (pdPicSame(images, other, id) == 1) {
+                    if (pdPicsRow(pics, r, 0) == page) {
+                        return other;
+                    }
+                    r = -1;
+                } else {
+                    r = pdPicsRow(pics, r, 2);
+                }
+            }
+        }
+        if (Port.cellsAt(pics, 1) >= Port.cellsAt(pics, 0)) {
+            int grown = Port.cellsAt(pics, 0) * 2;
+            if (grown < 16) {
+                grown = 16;
+            }
+            pdPicsRehash(pics, images, grown);
+        }
+        int wide = Port.cellsAt(pics, 0);
+        int slot = 2 + (pdPicHash(images, id) % wide);
+        int row = Port.cellsAt(pics, 1);
+        Port.cellsPush(pics, page);
+        Port.cellsPush(pics, id);
+        Port.cellsPush(pics, Port.cellsAt(pics, slot));
+        Port.cellsSet(pics, slot, row);
+        Port.cellsSet(pics, 1, row + 1);
+        return id;
+    }
+    public static int pdPicsFirst(Port.Cells pics, int page) {
+        // The first row of `page` or a later one: rows are in page order.
+        int lo = 0;
+        int hi = Port.cellsAt(pics, 1);
+        while (lo < hi) {
+            int mid = (lo + hi) / 2;
+            if (pdPicsRow(pics, mid, 0) < page) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        return lo;
+    }
+    public static int pdImage(Port.Cells tape, int at, int height, Port.Cells index, Port.Cells out, Port.Cells pics, int page) {
         // One image command as `q w 0 0 h x y cm /Im3 Do Q`. Answers 1, or
         // nought for an image that has no XObject.
         int id = Displaylist.dlImageId(tape, at);
@@ -870,7 +991,7 @@ final class Pdfdl {
         Pdfwrite.pwLu(out, height - (y + h));
         pdSp(out);
         pdOp2(out, 99, 109);
-        pdImageName(out, id);
+        pdImageName(out, pdPicsName(pics, index, page, id));
         pdSp(out);
         pdOp2(out, 68, 111);
         pdOp1(out, 81);
@@ -1567,9 +1688,9 @@ final class Pdfdl {
         return 0;
     }
     public static int pdTaggedOps(Port.Cells tape, int height, Port.Cells images, int tbase, int page, Port.Cells patterns, Port.Cells out, Port.Cells forms, Port.Cells gbytes, int left, Port.Cells widths, Port.Cells tags) {
-        return pdColourOps(tape, height, images, tbase, page, patterns, out, forms, gbytes, left, widths, tags, Port.newCells());
+        return pdColourOps(tape, height, images, tbase, page, patterns, out, forms, gbytes, left, widths, tags, Port.newCells(), Port.newCells());
     }
-    public static int pdColourOps(Port.Cells tape, int height, Port.Cells images, int tbase, int page, Port.Cells patterns, Port.Cells out, Port.Cells forms, Port.Cells gbytes, int left, Port.Cells widths, Port.Cells tags, Port.Cells xform) {
+    public static int pdColourOps(Port.Cells tape, int height, Port.Cells images, int tbase, int page, Port.Cells patterns, Port.Cells out, Port.Cells forms, Port.Cells gbytes, int left, Port.Cells widths, Port.Cells tags, Port.Cells xform, Port.Cells pics) {
         // One page's display list as a content stream's operators. Answers
         // how many commands it turned into operators -- which is not how
         // many the tape holds, because the ones needing a resource are
@@ -1678,7 +1799,7 @@ final class Pdfdl {
                     pdSp(out);
                     pdOp2(out, 99, 109);
                     Pdfsvgstate.psOpen(out, 1, at);
-                    pdImageName(out, Displaylist.dlArg(tape, at, 0));
+                    pdImageName(out, pdPicsName(pics, images, page, Displaylist.dlArg(tape, at, 0)));
                     pdSp(out);
                     pdOp2(out, 68, 111);
                     Pdfsvgstate.psClose(out);
@@ -1711,7 +1832,7 @@ final class Pdfdl {
                     wrote += pdText(tape, at, height, left, widths, out, xform);
                 }
                 if (Displaylist.dlOp(tape, at) == Displaylist.dlImage()) {
-                    wrote += pdImage(tape, at, height, images, out);
+                    wrote += pdImage(tape, at, height, images, out, pics, page);
                 }
                 if ((Displaylist.dlOp(tape, at) == Displaylist.dlTile()) || (Displaylist.dlOp(tape, at) == Displaylist.dlCropTile())) {
                     wrote += pdTile(tape, at, height, images, tbase, page, ctm, patterns, out);
@@ -2432,7 +2553,29 @@ final class Pdfdl {
         Pdfwrite.pwSpace(out);
         return 1;
     }
-    public static int pdResourcesReg(Port.Cells out, Port.Cells fonts, Port.Cells alphas, Port.Cells xobjects, Port.Cells patterns, Port.Cells pobjs, int page, Port.Cells forms, int ffirst, int reg) {
+    public static int pdPicsOwnFirst(Port.Cells pics, int page) {
+        if (Port.cellsLen(pics) < 2) {
+            return 0;
+        }
+        return pdPicsFirst(pics, page);
+    }
+    public static int pdPicsOwnCount(Port.Cells pics, int page, int first, Port.Cells xobjects) {
+        // How many pictures the resources name: `page`'s rows with an
+        // object, or every picture in `xobjects` without a recording.
+        if (Port.cellsLen(pics) < 2) {
+            return Port.cellsLen(xobjects) / 2;
+        }
+        int r = first;
+        int n = 0;
+        while ((r < Port.cellsAt(pics, 1)) && (pdPicsRow(pics, r, 0) == page)) {
+            if (pdXobjectOf(xobjects, pdPicsRow(pics, r, 1)) >= 0) {
+                n += 1;
+            }
+            r += 1;
+        }
+        return n;
+    }
+    public static int pdResourcesReg(Port.Cells out, Port.Cells fonts, Port.Cells alphas, Port.Cells xobjects, Port.Cells patterns, Port.Cells pobjs, int page, Port.Cells forms, int ffirst, int reg, Port.Cells pics) {
         // A page's `/Resources`, §7.8.3's `a dictionary containing any
         // resources required by the page`. AN INLINE DICTIONARY AND NOT AN
         // INDIRECT OBJECT, which Table 30 permits -- the entry is `dictionary`
@@ -2450,9 +2593,13 @@ final class Pdfdl {
         // it does not use costs a few bytes, and one that fails to declare a
         // state it does use is a page a reader refuses. The per-page set is an
         // optimisation with a walk behind it and is not taken.
+        // D1651: WITH A RECORDING (`pics`), the pictures `page` drew, a name
+        // each (`pd-pics-name`); without one, every picture in `xobjects`.
         int states = pdStateCount(alphas);
         int faces = Port.cellsLen(fonts);
-        int pictures = Port.cellsLen(xobjects) / 2;
+        int own = Port.cellsLen(pics);
+        int pfirst = pdPicsOwnFirst(pics, page);
+        int pictures = pdPicsOwnCount(pics, page, pfirst, xobjects);
         int tiles = pdPagePatterns(patterns, page);
         int groups = pdPageForms(forms, page);
         pdNResources(out);
@@ -2523,13 +2670,28 @@ final class Pdfdl {
             Pdfwrite.pwSpace(out);
             Pdfwrite.pwDictOpen(out);
             Pdfwrite.pwSpace(out);
-            int k = 0;
-            while (k < pictures) {
-                pdImageName(out, Port.cellsAt(xobjects, k * 2));
-                Pdfwrite.pwSpace(out);
-                Pdfwrite.pwRef(out, Port.cellsAt(xobjects, (k * 2) + 1));
-                Pdfwrite.pwSpace(out);
-                k += 1;
+            if (own == 0) {
+                int k = 0;
+                while (k < pictures) {
+                    pdImageName(out, Port.cellsAt(xobjects, k * 2));
+                    Pdfwrite.pwSpace(out);
+                    Pdfwrite.pwRef(out, Port.cellsAt(xobjects, (k * 2) + 1));
+                    Pdfwrite.pwSpace(out);
+                    k += 1;
+                }
+            } else {
+                int r = pfirst;
+                while ((r < Port.cellsAt(pics, 1)) && (pdPicsRow(pics, r, 0) == page)) {
+                    int id = pdPicsRow(pics, r, 1);
+                    int obj = pdXobjectOf(xobjects, id);
+                    if (obj >= 0) {
+                        pdImageName(out, id);
+                        Pdfwrite.pwSpace(out);
+                        Pdfwrite.pwRef(out, obj);
+                        Pdfwrite.pwSpace(out);
+                    }
+                    r += 1;
+                }
             }
             int rows = Port.cellsLen(forms) / pdFormStride();
             int fk = 0;
@@ -2574,8 +2736,8 @@ final class Pdfdl {
         Pdfwrite.pwSpace(out);
         return 1;
     }
-    public static int pdResources(Port.Cells out, Port.Cells fonts, Port.Cells alphas, Port.Cells xobjects, Port.Cells patterns, Port.Cells pobjs, int page, Port.Cells forms, int ffirst) {
-        return pdResourcesReg(out, fonts, alphas, xobjects, patterns, pobjs, page, forms, ffirst, 0);
+    public static int pdResources(Port.Cells out, Port.Cells fonts, Port.Cells alphas, Port.Cells xobjects, Port.Cells patterns, Port.Cells pobjs, int page, Port.Cells forms, int ffirst, Port.Cells pics) {
+        return pdResourcesReg(out, fonts, alphas, xobjects, patterns, pobjs, page, forms, ffirst, 0, pics);
     }
     public static int pdNForm(Port.Cells out) {
         // `/Type /XObject /Subtype /Form /BBox`: §8.10.2's form XObject.
@@ -2674,7 +2836,7 @@ final class Pdfdl {
         }
         return 0;
     }
-    public static int pdFormObject(Port.Cells forms, int k, Port.Cells gbytes, Port.Cells sizes, Port.Cells fonts, Port.Cells alphas, Port.Cells xobjects, Port.Cells patterns, Port.Cells pobjs, int ffirst, int flate, Port.Cells buf, Port.Cells out, Port.Cells xref, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks, Port.Cells tags, Port.Cells xform) {
+    public static int pdFormObject(Port.Cells forms, int k, Port.Cells gbytes, Port.Cells sizes, Port.Cells fonts, Port.Cells alphas, Port.Cells xobjects, Port.Cells patterns, Port.Cells pobjs, int ffirst, int flate, Port.Cells buf, Port.Cells out, Port.Cells xref, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks, Port.Cells tags, Port.Cells xform, Port.Cells pics) {
         // Form row `k` as a transparency group XObject. Answers its object
         // number. ITS BOX IS ITS PAGE'S and its space is the page's, because
         // `pd-ops` wrote its operators for the page and the identity
@@ -2712,7 +2874,7 @@ final class Pdfdl {
             pdNGroup(out);
         }
         Pdfwrite.pwSpace(out);
-        pdResources(out, fonts, alphas, xobjects, patterns, pobjs, page, forms, first);
+        pdResources(out, fonts, alphas, xobjects, patterns, pobjs, page, forms, first, pics);
         if (Port.cellsLen(tags) > 0) {
             Tagged.stParentsKey(out);
             Pdfwrite.pwInt(out, (Port.cellsLen(sizes) / 2) + k);
@@ -2763,6 +2925,24 @@ final class Pdfdl {
     }
     public static int pdXobjectOf(Port.Cells xobjects, int id) {
         // The object number written for picture `id`, or -1.
+        // D1651: BY HALVING, `pd-profile-body` writing the pairs in id order
+        // (and the imposed pages theirs in page order); the scan after it
+        // answers a list in any other order as it always did.
+        int count = Port.cellsLen(xobjects) / 2;
+        int lo = 0;
+        int hi = count;
+        while (lo < hi) {
+            int mid = (lo + hi) / 2;
+            int key = Port.cellsAt(xobjects, mid * 2);
+            if (key == id) {
+                return Port.cellsAt(xobjects, (mid * 2) + 1);
+            }
+            if (key < id) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
         int n = Port.cellsLen(xobjects) / 2;
         int k = 0;
         while (k < n) {
@@ -2931,7 +3111,7 @@ final class Pdfdl {
         if ((w <= 0) || (h <= 0)) {
             return -1;
         }
-        pdColourOps(tape, h, images, 0, 0, Port.newCells(), body, Port.newCells(), Port.newCells(), 0, Port.newCells(), Port.newCells(), xform);
+        pdColourOps(tape, h, images, 0, 0, Port.newCells(), body, Port.newCells(), Port.newCells(), 0, Port.newCells(), Port.newCells(), xform, Port.newCells());
         Port.Cells masks = Port.newCells();
         Port.Cells extra = Port.newCells();
         Port.Cells patternRefs = Port.newCells();
@@ -4182,7 +4362,7 @@ final class Pdfdl {
         }
         return -1;
     }
-    public static int pdFormObjects(Port.Cells fields, int pre, int abase, Port.Cells fonts, Port.Cells alphas, Port.Cells xobjects, Port.Cells patterns, Port.Cells pobjs, Port.Cells forms, int ffirst, int flate, Port.Cells buf, Port.Cells out, Port.Cells xref, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks) {
+    public static int pdFormObjects(Port.Cells fields, int pre, int abase, Port.Cells fonts, Port.Cells alphas, Port.Cells xobjects, Port.Cells patterns, Port.Cells pobjs, Port.Cells forms, int ffirst, int flate, Port.Cells buf, Port.Cells out, Port.Cells xref, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks, Port.Cells pics) {
         Pdfwrite.pwOpen(out, xref);
         Acroform.afHelv(out, pdFormPdfa());
         Pdfwrite.pwClose(out);
@@ -4204,7 +4384,7 @@ final class Pdfdl {
                 Pdfwrite.pwDictOpen(out);
                 Pdfwrite.pwSpace(out);
                 Acroform.afApHead(out, Acroform.afW(fields, w, Acroform.afwW()), Acroform.afW(fields, w, Acroform.afwH()));
-                pdResources(out, fonts, alphas, xobjects, patterns, pobjs, Acroform.afW(fields, w, Acroform.afwPage()), forms, ffirst);
+                pdResources(out, fonts, alphas, xobjects, patterns, pobjs, Acroform.afW(fields, w, Acroform.afwPage()), forms, ffirst, pics);
                 pdNLength(out);
                 Pdfwrite.pwSpace(out);
                 if (flate == 1) {
@@ -4276,7 +4456,7 @@ final class Pdfdl {
         Pdfwrite.pwClose(out);
         return tree;
     }
-    public static int pdPagesOf(Port.Cells streams, Port.Cells index, Port.Cells sizes, Port.Cells fonts, Port.Cells alphas, Port.Cells xobjects, Port.Cells buf, Port.Cells out, Port.Cells xref, int flate, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks, Port.Cells patterns, Port.Cells pobjs, Port.Cells forms, int ffirst, Port.Cells annots, Port.Cells abytes, Port.Cells marks, Port.Cells mbytes, Port.Cells tags, int metadata0, Port.Cells meta, Port.Cells preferences, Port.Cells mapping, Port.Cells fields, Port.Cells job, Port.Cells pboxes, int imposed, byte[][] faces, Port.Cells fdefer, Port.Cells fdata) {
+    public static int pdPagesOf(Port.Cells streams, Port.Cells index, Port.Cells sizes, Port.Cells fonts, Port.Cells alphas, Port.Cells xobjects, Port.Cells buf, Port.Cells out, Port.Cells xref, int flate, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks, Port.Cells patterns, Port.Cells pobjs, Port.Cells forms, int ffirst, Port.Cells annots, Port.Cells abytes, Port.Cells marks, Port.Cells mbytes, Port.Cells tags, int metadata0, Port.Cells meta, Port.Cells preferences, Port.Cells mapping, Port.Cells fields, Port.Cells job, Port.Cells pboxes, int imposed, byte[][] faces, Port.Cells fdefer, Port.Cells fdata, Port.Cells pics) {
         // The content streams, the page tree and the catalog: what
         // `pd-body` writes once everything a page names is written.
         // D1630: a page's content stream WRITTEN ALREADY, at its window's flush
@@ -4304,7 +4484,7 @@ final class Pdfdl {
             abase += n;
         }
         if (Acroform.afWidgets(fields) > 0) {
-            pdFormObjects(fields, fpre, abase, fonts, alphas, xobjects, patterns, pobjs, forms, ffirst, flate, buf, out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+            pdFormObjects(fields, fpre, abase, fonts, alphas, xobjects, patterns, pobjs, forms, ffirst, flate, buf, out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks, pics);
         }
         // THEN THE CONTENT STREAMS, and the FIRST ONE'S NUMBER IS KEPT
         // rather than assumed to be 1: the font's five objects come before
@@ -4446,7 +4626,7 @@ final class Pdfdl {
                 pdTrimBox(out, sizes, q);
             }
             if (imposed == 0) {
-                pdResourcesReg(out, fonts, alphas, xobjects, patterns, pobjs, q, forms, ffirst, (Sheetplan.ipBoxOf(pboxes, q, 0) / 8) % 2);
+                pdResourcesReg(out, fonts, alphas, xobjects, patterns, pobjs, q, forms, ffirst, (Sheetplan.ipBoxOf(pboxes, q, 0) / 8) % 2, pics);
             } else {
                 Port.Cells sheetPictures = Port.newCells();
                 int jobMode = Settings.skOf(Settings.skMode());
@@ -4461,7 +4641,7 @@ final class Pdfdl {
                     }
                     sheetSlot += 1;
                 }
-                pdResourcesReg(out, fonts, alphas, sheetPictures, patterns, pobjs, q, forms, ffirst, (Sheetplan.ipBoxOf(pboxes, q, 0) / 8) % 2);
+                pdResourcesReg(out, fonts, alphas, sheetPictures, patterns, pobjs, q, forms, ffirst, (Sheetplan.ipBoxOf(pboxes, q, 0) / 8) % 2, Port.newCells());
             }
             pdPageAnnots(out, annots, abase, q, mapping);
             if (Conform.cnUa(Settings.skClaim()) == 1) {
@@ -4600,7 +4780,7 @@ final class Pdfdl {
         }
         return root;
     }
-    public static int pdLogicalForm(Port.Cells streams, Port.Cells index, Port.Cells sizes, int logical, int bleed, Port.Cells fonts, Port.Cells alphas, Port.Cells xobjects, Port.Cells patterns, Port.Cells pobjs, Port.Cells forms, int ffirst, int flate, Port.Cells buf, Port.Cells out, Port.Cells xref, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks) {
+    public static int pdLogicalForm(Port.Cells streams, Port.Cells index, Port.Cells sizes, int logical, int bleed, Port.Cells fonts, Port.Cells alphas, Port.Cells xobjects, Port.Cells patterns, Port.Cells pobjs, Port.Cells forms, int ffirst, int flate, Port.Cells buf, Port.Cells out, Port.Cells xref, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks, Port.Cells pics) {
         int lat = Port.cellsAt(index, logical * pdIndexStride());
         int lmany = Port.cellsAt(index, (logical * pdIndexStride()) + 1);
         if (lmany < 0) {
@@ -4632,7 +4812,7 @@ final class Pdfdl {
         Pdfwrite.pwLu(out, Port.cellsAt(sizes, (logical * 2) + 1) + bleed);
         Pdfwrite.pwArrayClose(out);
         Pdfwrite.pwSpace(out);
-        pdResources(out, fonts, alphas, xobjects, patterns, pobjs, logical, forms, ffirst);
+        pdResources(out, fonts, alphas, xobjects, patterns, pobjs, logical, forms, ffirst, pics);
         pdNLength(out);
         Pdfwrite.pwSpace(out);
         if (zlib == 1) {
@@ -4653,7 +4833,7 @@ final class Pdfdl {
         Pdfwrite.pwClose(out);
         return object;
     }
-    public static int pdImposedPages(Port.Cells streams, Port.Cells index, Port.Cells sizes, Port.Cells fonts, Port.Cells alphas, Port.Cells xobjects, Port.Cells buf, Port.Cells out, Port.Cells xref, int flate, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks, Port.Cells patterns, Port.Cells pobjs, Port.Cells forms, int ffirst, Port.Cells annots, Port.Cells abytes, Port.Cells marks, Port.Cells mbytes, int metadata, Port.Cells meta, Port.Cells preferences, Port.Cells job, Port.Cells psheet, byte[][] faces, Port.Cells fdefer, Port.Cells fdata) {
+    public static int pdImposedPages(Port.Cells streams, Port.Cells index, Port.Cells sizes, Port.Cells fonts, Port.Cells alphas, Port.Cells xobjects, Port.Cells buf, Port.Cells out, Port.Cells xref, int flate, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks, Port.Cells patterns, Port.Cells pobjs, Port.Cells forms, int ffirst, Port.Cells annots, Port.Cells abytes, Port.Cells marks, Port.Cells mbytes, int metadata, Port.Cells meta, Port.Cells preferences, Port.Cells job, Port.Cells psheet, byte[][] faces, Port.Cells fdefer, Port.Cells fdata, Port.Cells pics) {
         int n = pdPages(index);
         int mode = Settings.skOf(Settings.skMode());
         int up = Settings.skOf(Settings.skUp());
@@ -4691,7 +4871,7 @@ final class Pdfdl {
         logical = 0;
         Sheetplan.ipPlanTurned(placed, turns, mode, up, flip, jbleed, jmarks, Pdfjob.jbSignatureOf(job), Pdfjob.jbCreepOf(job), Pdfjob.jbSheetOf(job, 0), Pdfjob.jbSheetOf(job, 1), mapping, sheets);
         while (logical < n) {
-            int pageObject = pdLogicalForm(streams, index, sizes, logical, Pagesize.pzUsedBleed(jbleed, jmarks), fonts, alphas, xobjects, patterns, pobjs, forms, ffirst, flate, buf, out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+            int pageObject = pdLogicalForm(streams, index, sizes, logical, Pagesize.pzUsedBleed(jbleed, jmarks), fonts, alphas, xobjects, patterns, pobjs, forms, ffirst, flate, buf, out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks, pics);
             Port.cellsPush(pageobjects, logical);
             Port.cellsPush(pageobjects, pageObject);
             logical += 1;
@@ -4748,7 +4928,7 @@ final class Pdfdl {
             Port.cellsPush(pi, Port.cellsLen(physical) - start);
             side += 1;
         }
-        return pdPagesOf(physical, pi, sheets, Port.newCells(), Port.newCells(), pageobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, Port.newCells(), Port.newCells(), Port.newCells(), -1, annots, abytes, marks, mbytes, Port.newCells(), metadata, meta, preferences, mapping, Port.newCells(), job, pboxes, 1, faces, fdefer, fdata);
+        return pdPagesOf(physical, pi, sheets, Port.newCells(), Port.newCells(), pageobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, Port.newCells(), Port.newCells(), Port.newCells(), -1, annots, abytes, marks, mbytes, Port.newCells(), metadata, meta, preferences, mapping, Port.newCells(), job, pboxes, 1, faces, fdefer, fdata, Port.newCells());
     }
     public static int pdProfileObjects(Port.Cells job, Port.Cells xform, Port.Cells alphas, Port.Cells states, Port.Cells out, Port.Cells xref, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks) {
         // `alphas` into `states`, and -- when the document has profile
@@ -4866,7 +5046,7 @@ final class Pdfdl {
         Port.cellsPush(states, -7406);
         return 0;
     }
-    public static int pdProfileBody(Port.Cells streams, Port.Cells index, Port.Cells sizes, Port.Cells fonts, Port.Cells alphas, Port.Cells imgbytes, Port.Cells images, Port.Cells xobjects, Port.Cells buf, Port.Cells pbuf, Port.Cells out, Port.Cells xref, int flate, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks, Port.Cells patterns, Port.Cells pobjs, Port.Cells forms, Port.Cells gbytes, Port.Cells annots, Port.Cells abytes, Port.Cells marks, Port.Cells mbytes, Port.Cells tags, int metadata, Port.Cells meta, Port.Cells preferences, Port.Cells fields, Port.Cells job, Port.Cells psheet, byte[][] faces, Port.Cells fdefer, Port.Cells fdata) {
+    public static int pdProfileBody(Port.Cells streams, Port.Cells index, Port.Cells sizes, Port.Cells fonts, Port.Cells alphas, Port.Cells imgbytes, Port.Cells images, Port.Cells xobjects, Port.Cells buf, Port.Cells pbuf, Port.Cells out, Port.Cells xref, int flate, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks, Port.Cells patterns, Port.Cells pobjs, Port.Cells forms, Port.Cells gbytes, Port.Cells annots, Port.Cells abytes, Port.Cells marks, Port.Cells mbytes, Port.Cells tags, int metadata, Port.Cells meta, Port.Cells preferences, Port.Cells fields, Port.Cells job, Port.Cells psheet, byte[][] faces, Port.Cells fdefer, Port.Cells fdata, Port.Cells pics) {
         // Everything after the fonts: images, patterns, content streams,
         // the page tree and the catalog. Answers the catalog's number, or
         // -1. `fonts` is the object number of each face `pd-font` wrote,
@@ -4910,13 +5090,17 @@ final class Pdfdl {
         // first and nothing refers forward. `xobjects` collects each id
         // with the number `pi-jpeg` answered, for the pages' `/Resources`.
         Port.cellsDrop(xobjects, 0);
+        // D1651: `firsts` answers `pd-same-picture` by the pictures' bytes
+        // (`pd-pics-name` on one page), not by asking every earlier id.
         int count = Port.cellsLen(images) / pdImageStride();
+        Port.Cells firsts = Port.newCells();
         int id = 0;
+        pdPicsBegin(firsts);
         while (id < count) {
             if (pdDrawable(images, id) == 1) {
-                if (pdSamePicture(images, id) >= 0) {
+                if (pdPicsName(firsts, images, 0, id) != id) {
                     // ONE FILE, ONE OBJECT (D929): named again.
-                    int same = pdSamePicture(images, id);
+                    int same = pdPicsName(firsts, images, 0, id);
                     int sobj = pdXobjectOf(xobjects, same);
                     Port.cellsPush(xobjects, id);
                     Port.cellsPush(xobjects, sobj);
@@ -4971,7 +5155,7 @@ final class Pdfdl {
         int ffirst = -1;
         int gk = 0;
         while (gk < groups) {
-            int fobj = pdFormObject(forms, gk, gbytes, sizes, fonts, states, xobjects, patterns, pobjs, ffirst, flate, buf, out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks, tags, xform);
+            int fobj = pdFormObject(forms, gk, gbytes, sizes, fonts, states, xobjects, patterns, pobjs, ffirst, flate, buf, out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks, tags, xform, pics);
             if (ffirst < 0) {
                 ffirst = fobj;
             }
@@ -4983,7 +5167,7 @@ final class Pdfdl {
             throw new IllegalArgumentException("imposition-tagged-pdf");
         }
         if ((Settings.skOf(Settings.skUp()) > 1) || (Pdfjob.jbSheetOf(job, 0) > 0)) {
-            return pdImposedPages(streams, index, sizes, fonts, states, xobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, metadata, meta, preferences, job, psheet, faces, fdefer, fdata);
+            return pdImposedPages(streams, index, sizes, fonts, states, xobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, metadata, meta, preferences, job, psheet, faces, fdefer, fdata, pics);
         }
         // P6.6: ONE-UP, A SHEETED PAGE'S CONTENT SITS IN PAST ITS BLEED AND
         // BAND (`ip-sheet-open`), so its links and destinations move with
@@ -5035,13 +5219,13 @@ final class Pdfdl {
         if ((any == 0) && (turned == 0)) {
             Port.cellsDrop(pboxes, 0);
         }
-        return pdPagesOf(streams, index, sizes, fonts, states, xobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, tags, metadata, meta, preferences, mapping, fields, job, pboxes, 0, faces, fdefer, fdata);
+        return pdPagesOf(streams, index, sizes, fonts, states, xobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, tags, metadata, meta, preferences, mapping, fields, job, pboxes, 0, faces, fdefer, fdata, pics);
     }
     public static int pdTaggedBody(Port.Cells streams, Port.Cells index, Port.Cells sizes, Port.Cells fonts, Port.Cells alphas, Port.Cells imgbytes, Port.Cells images, Port.Cells xobjects, Port.Cells buf, Port.Cells pbuf, Port.Cells out, Port.Cells xref, int flate, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks, Port.Cells patterns, Port.Cells pobjs, Port.Cells forms, Port.Cells gbytes, Port.Cells annots, Port.Cells abytes, Port.Cells marks, Port.Cells mbytes, Port.Cells tags) {
-        return pdProfileBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, tags, -1, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), new byte[0][], Port.newCells(), Port.newCells());
+        return pdProfileBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, tags, -1, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), new byte[0][], Port.newCells(), Port.newCells(), Port.newCells());
     }
     public static int pdDocumentBody(Port.Cells streams, Port.Cells index, Port.Cells sizes, Port.Cells fonts, Port.Cells alphas, Port.Cells imgbytes, Port.Cells images, Port.Cells xobjects, Port.Cells buf, Port.Cells pbuf, Port.Cells out, Port.Cells xref, int flate, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks, Port.Cells patterns, Port.Cells pobjs, Port.Cells forms, Port.Cells gbytes, Port.Cells annots, Port.Cells abytes, Port.Cells marks, Port.Cells mbytes, Port.Cells tags, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells preferences) {
-        return pdFormsDocumentBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, tags, nodes, attrs, text, preferences, Port.newCells(), Port.newCells(), Port.newCells(), new byte[0][], Port.newCells(), Port.newCells());
+        return pdFormsDocumentBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, tags, nodes, attrs, text, preferences, Port.newCells(), Port.newCells(), Port.newCells(), new byte[0][], Port.newCells(), Port.newCells(), Port.newCells());
     }
     public static int pdXPreflight(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells meta, Port.Cells alphas, Port.Cells forms, Port.Cells images, Port.Cells imgbytes, Port.Cells job) {
         // B13: what a PDF/X claim forbids of the DOCUMENT, by name, before
@@ -5104,7 +5288,7 @@ final class Pdfdl {
         }
         return 0;
     }
-    public static int pdFormsDocumentBody(Port.Cells streams, Port.Cells index, Port.Cells sizes, Port.Cells fonts, Port.Cells alphas, Port.Cells imgbytes, Port.Cells images, Port.Cells xobjects, Port.Cells buf, Port.Cells pbuf, Port.Cells out, Port.Cells xref, int flate, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks, Port.Cells patterns, Port.Cells pobjs, Port.Cells forms, Port.Cells gbytes, Port.Cells annots, Port.Cells abytes, Port.Cells marks, Port.Cells mbytes, Port.Cells tags, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells preferences, Port.Cells fields, Port.Cells job, Port.Cells psheet, byte[][] faces, Port.Cells fdefer, Port.Cells fdata) {
+    public static int pdFormsDocumentBody(Port.Cells streams, Port.Cells index, Port.Cells sizes, Port.Cells fonts, Port.Cells alphas, Port.Cells imgbytes, Port.Cells images, Port.Cells xobjects, Port.Cells buf, Port.Cells pbuf, Port.Cells out, Port.Cells xref, int flate, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks, Port.Cells patterns, Port.Cells pobjs, Port.Cells forms, Port.Cells gbytes, Port.Cells annots, Port.Cells abytes, Port.Cells marks, Port.Cells mbytes, Port.Cells tags, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells preferences, Port.Cells fields, Port.Cells job, Port.Cells psheet, byte[][] faces, Port.Cells fdefer, Port.Cells fdata, Port.Cells pics) {
         pdJobCheck(job);
         Port.Cells meta = Port.newCells();
         int transparency = 0;
@@ -5162,7 +5346,7 @@ final class Pdfdl {
         // the page tree (`pd-pages-of`).
         Port.Cells kept = Port.newCells();
         int keptN = pdXAnnots(annots, job, kept);
-        int root = pdProfileBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, kept, abytes, marks, mbytes, tags, -2, meta, preferences, fields, job, psheet, faces, fdefer, fdata);
+        int root = pdProfileBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, kept, abytes, marks, mbytes, tags, -2, meta, preferences, fields, job, psheet, faces, fdefer, fdata, pics);
         if (keptN < 0) {
             return -1;
         }

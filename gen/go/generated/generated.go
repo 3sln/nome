@@ -3759,6 +3759,15 @@ func GnGenerate(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames 
 			// matches the sheet's `::footnote-call`, so `cw-pseudo`
 			// cascaded both pseudo-elements for every element and
 			// each note then scanned all of them for its own.
+			// D1653 (B21 ST29): AND THE ARENAS HOLD THIS NOTE'S
+			// ROWS ALONE. Every reader of them asks for `el`
+			// (`su-pseudo-resolve`'s `sv-find`, `cv-specified`, the
+			// copy into `style` below), so the rows of the notes
+			// before it answered nothing but were scanned per note:
+			// notes x rows. `el`'s rows keep their order, so every
+			// lookup finds the row it found before.
+			port.CellsDrop(call, 0)
+			port.CellsDrop(marker, 0)
 			cascadeloop.CwPseudoAt(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, call, selectors.PsFootnoteCall(), i)
 			cascadeloop.CwPseudoAt(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, marker, selectors.PsFootnoteMarker(), i)
 			gnFootnotePseudo(style, index, nodes, cnames, ctext, cdt, cdx, cdb, call, attrs, cimg, text, pgen, pimg, gcx, el, boxtree.PgFootnoteCall(), selectors.PsFootnoteCall(), cascadeloop.CwDocEl(cel), paged)
@@ -3776,40 +3785,50 @@ func GnGenerate(style *port.Cells, index *port.Cells, nodes *port.Cells, cnames 
 
 func GnPictureList(boxes *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, imgs *port.Cells, pgen *port.Cells, out *port.Cells) int32 {
 	pgenV := pgen.V
+	// D1653 (B21 ST27): `listed` marks an element already in `out` and
+	// `owner` is each generated chain node's owning element, built once
+	// on the first detached picture: a picture asked `out` and walked
+	// every chain of `pgen` for itself, elements x pictures. The chains
+	// are walked in the order the scan walked them, so a node two chains
+	// hold keeps the later owner, as the scan's last match did.
 	port.CellsDrop(out, 0)
 	var b int32 = 0
 	var el int32 = 0
 	var n int32 = dom.NodeCount(nodes)
+	var listed *port.Cells = port.NewCells()
+	var owner *port.Cells = port.NewCells()
+	port.CellsFill(listed, n, 0)
 	for b < boxtree.BxCount(boxes) {
 		var be int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
 		if paintfill.PfImageWidth(imgs, be) >= 0 {
 			port.CellsPush(out, be)
+			if (be >= 0) && (be < n) {
+				port.CellsSet(listed, be, 1)
+			}
 		}
 		b += 1
 	}
 	for el < n {
 		if paintfill.PfImageWidth(imgs, el) >= 0 {
-			var seen int32 = 0
-			var j int32 = 0
 			var origin int32 = el
-			for j < port.CellsLen(out) {
-				if port.CellsAt(out, j) == el {
-					seen = 1
-				}
-				j += 1
-			}
-			if seen == 0 {
+			if port.CellsAt(listed, el) == 0 {
 				if dom.NodeAt(nodes, origin, dom.NfParent()) < 0 {
-					var at int32 = 2
-					for at < int32(len(pgenV)) {
-						var c int32 = pgenV[at] - 1
-						for c >= 0 {
-							if c == el {
-								origin = at / boxtree.PgStride()
+					if port.CellsLen(owner) == 0 {
+						var at int32 = 2
+						port.CellsFill(owner, n, -1)
+						for at < int32(len(pgenV)) {
+							var c int32 = pgenV[at] - 1
+							for c >= 0 {
+								if c < n {
+									port.CellsSet(owner, c, at/boxtree.PgStride())
+								}
+								c = dom.NodeAt(nodes, c, dom.NfNext())
 							}
-							c = dom.NodeAt(nodes, c, dom.NfNext())
+							at += boxtree.PgSize()
 						}
-						at += boxtree.PgSize()
+					}
+					if port.CellsAt(owner, el) >= 0 {
+						origin = port.CellsAt(owner, el)
 					}
 				}
 				for origin >= 0 {

@@ -1056,7 +1056,7 @@ func EpFormSplit(tape *port.Cells, fields *port.Cells, radii *port.Cells, page i
 	return count
 }
 
-func epFormOps(sub *port.Cells, x int32, left int32, bottom int32, imgrows *port.Cells, bgbase int32, page int32, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, kseen *port.Cells, fields *port.Cells) int32 {
+func epFormOps(sub *port.Cells, x int32, left int32, bottom int32, imgrows *port.Cells, bgbase int32, page int32, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, kseen *port.Cells, fields *port.Cells, pics *port.Cells) int32 {
 	// A widget's tape as an appearance stream onto `fields`: moved left
 	// by its x and flipped at its bottom, so its border box's lower-left
 	// corner is the Form's origin. `left` is the page's own shift, so
@@ -1066,13 +1066,15 @@ func epFormOps(sub *port.Cells, x int32, left int32, bottom int32, imgrows *port
 	var ops *port.Cells = port.NewCells()
 	var start int32 = port.CellsLen(fields)
 	pdfdl.PdShift(shift, acroform.AfMargin()-x)
-	pdfdl.PdTaggedOps(sub, bottom, imgrows, bgbase, page, patterns, ops, gforms, gbytes, left, kseen, port.NewCells())
+	// D1651: its pictures named and recorded as the page's (`pics`):
+	// a widget's appearance streams take the page's resources.
+	pdfdl.PdColourOps(sub, bottom, imgrows, bgbase, page, patterns, ops, gforms, gbytes, left, kseen, port.NewCells(), port.NewCells(), pics)
 	EpCopy(shift, fields)
 	EpCopy(ops, fields)
 	return start
 }
 
-func EpFormAps(subs *port.Cells, sidx *port.Cells, radii *port.Cells, imgrows *port.Cells, bgbase int32, page int32, left int32, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, kseen *port.Cells, fields *port.Cells) int32 {
+func EpFormAps(subs *port.Cells, sidx *port.Cells, radii *port.Cells, imgrows *port.Cells, bgbase int32, page int32, left int32, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, kseen *port.Cells, fields *port.Cells, pics *port.Cells) int32 {
 	sidxV := sidx.V
 	// Every split widget's appearance streams, appended to `fields`: the
 	// state the page drew and, for a button, its other state; and `/DA`'s
@@ -1088,7 +1090,7 @@ func EpFormAps(subs *port.Cells, sidx *port.Cells, radii *port.Cells, imgrows *p
 		var wd int32 = acroform.AfW(fields, w, acroform.AfwW())
 		var ht int32 = acroform.AfW(fields, w, acroform.AfwH())
 		port.CellsAppend(sub, subs, sidxV[i+1], sidxV[i+2])
-		var cur int32 = epFormOps(sub, x, left, (y+ht)+acroform.AfMargin(), imgrows, bgbase, page, patterns, gforms, gbytes, kseen, fields)
+		var cur int32 = epFormOps(sub, x, left, (y+ht)+acroform.AfMargin(), imgrows, bgbase, page, patterns, gforms, gbytes, kseen, fields, pics)
 		var curlen int32 = port.CellsLen(fields) - cur
 		acroform.AfWSet(fields, w, acroform.AfwCurAt(), cur)
 		acroform.AfWSet(fields, w, acroform.AfwCurLen(), curlen)
@@ -1108,7 +1110,7 @@ func EpFormAps(subs *port.Cells, sidx *port.Cells, radii *port.Cells, imgrows *p
 			var alt *port.Cells = port.NewCells()
 			var apath *port.Cells = port.NewCells()
 			if formpaint.FpAlternate(radii, acroform.AfW(fields, w, acroform.AfwBox()), x, y, wd, ht, apath, alt) == 1 {
-				var other int32 = epFormOps(alt, x, left, (y+ht)+acroform.AfMargin(), imgrows, bgbase, page, patterns, gforms, gbytes, kseen, fields)
+				var other int32 = epFormOps(alt, x, left, (y+ht)+acroform.AfMargin(), imgrows, bgbase, page, patterns, gforms, gbytes, kseen, fields, pics)
 				var otherlen int32 = port.CellsLen(fields) - other
 				acroform.AfWSet(fields, w, acroform.AfwAltAt(), other)
 				acroform.AfWSet(fields, w, acroform.AfwAltLen(), otherlen)
@@ -1176,10 +1178,10 @@ func EpPagesFields(steps *port.Cells, colours *port.Cells, borders *port.Cells, 
 }
 
 func EpPagesColour(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, images *port.Cells, lattice *port.Cells, index *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, imgrows *port.Cells, imgbytes *port.Cells, svgprepared *port.Cells, bgbase int32, faces [][]byte, streams *port.Cells, pindex *port.Cells, psizes *port.Cells, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, alphas *port.Cells, keeps *port.Cells, kspan *port.Cells, tags *port.Cells, limitBudget *port.Cells, fields *port.Cells, xform *port.Cells, psheet *port.Cells, wrap int32) int32 {
-	return EpPagesFile(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, xform, psheet, wrap, port.NewCells(), port.NewCells(), 0)
+	return EpPagesFile(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, xform, psheet, wrap, port.NewCells(), port.NewCells(), 0, port.NewCells())
 }
 
-func EpPagesFile(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, images *port.Cells, lattice *port.Cells, index *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, imgrows *port.Cells, imgbytes *port.Cells, svgprepared *port.Cells, bgbase int32, faces [][]byte, streams *port.Cells, pindex *port.Cells, psizes *port.Cells, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, alphas *port.Cells, keeps *port.Cells, kspan *port.Cells, tags *port.Cells, limitBudget *port.Cells, fields *port.Cells, xform *port.Cells, psheet *port.Cells, wrap int32, out *port.Cells, xref *port.Cells, flush int32) int32 {
+func EpPagesFile(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, images *port.Cells, lattice *port.Cells, index *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, imgrows *port.Cells, imgbytes *port.Cells, svgprepared *port.Cells, bgbase int32, faces [][]byte, streams *port.Cells, pindex *port.Cells, psizes *port.Cells, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, alphas *port.Cells, keeps *port.Cells, kspan *port.Cells, tags *port.Cells, limitBudget *port.Cells, fields *port.Cells, xform *port.Cells, psheet *port.Cells, wrap int32, out *port.Cells, xref *port.Cells, flush int32, pics *port.Cells) int32 {
 	// `ep-pages-colour`, and with the file begun (`out`, `xref`; D1630) each
 	// window's content streams written into it as the window flushes.
 	// Every page's display list as a content stream: the area moved
@@ -1311,9 +1313,9 @@ func EpPagesFile(steps *port.Cells, colours *port.Cells, borders *port.Cells, ra
 		if acroform.AfWidgets(fields) > 0 {
 			EpFormSplit(tape, fields, radii, pg, subs, sidx)
 		}
-		pdfdl.PdColourOps(tape, EpFlip(geo, prog, pg), imgrows, bgbase, pg, patterns, ops, gforms, gbytes, EpPageGeo(geo, prog, pg, pagectx.PcxGeoAreaLeft()), kseen, tags, xform)
+		pdfdl.PdColourOps(tape, EpFlip(geo, prog, pg), imgrows, bgbase, pg, patterns, ops, gforms, gbytes, EpPageGeo(geo, prog, pg, pagectx.PcxGeoAreaLeft()), kseen, tags, xform, pics)
 		if port.CellsLen(sidx) > 0 {
-			EpFormAps(subs, sidx, radii, imgrows, bgbase, pg, EpPageGeo(geo, prog, pg, pagectx.PcxGeoAreaLeft()), patterns, gforms, gbytes, kseen, fields)
+			EpFormAps(subs, sidx, radii, imgrows, bgbase, pg, EpPageGeo(geo, prog, pg, pagectx.PcxGeoAreaLeft()), patterns, gforms, gbytes, kseen, fields, pics)
 		}
 		pdfdl.PdShift(shift, EpPageGeo(geo, prog, pg, pagectx.PcxGeoAreaLeft()))
 		// P6.6: A PAGE WITH MARKS OR A BLEED (css-page-3 7.2, 7.3) one-up

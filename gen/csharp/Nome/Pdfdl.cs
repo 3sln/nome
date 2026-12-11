@@ -844,7 +844,128 @@ internal static class Pdfdl {
         Pdfwrite.PwInt(@out, id);
         return 0;
     }
-    internal static int PdImage(Port.Cells tape, int at, int height, Port.Cells index, Port.Cells @out) {
+    public static int PdPicsBegin(Port.Cells pics) {
+        Port.CellsDrop(pics, 0);
+        Port.CellsPush(pics, 0);
+        Port.CellsPush(pics, 0);
+        return 0;
+    }
+    internal static int PdPicsStride() {
+        return 3;
+    }
+    internal static int PdPicPart(int h, int v) {
+        int r = v % 1000003;
+        if (r < 0) {
+            r += 1000003;
+        }
+        return ((h * 31) + r) % 1000003;
+    }
+    internal static int PdPicHash(Port.Cells images, int id) {
+        return PdPicPart(PdPicPart(PdPicPart(7, PdImageCell(images, id, 0)), PdImageCell(images, id, 1)), PdImageCell(images, id, 5));
+    }
+    internal static int PdPicSame(Port.Cells images, int a, int b) {
+        if (PdImageCell(images, a, 0) != PdImageCell(images, b, 0)) {
+            return 0;
+        }
+        if (PdImageCell(images, a, 1) != PdImageCell(images, b, 1)) {
+            return 0;
+        }
+        if (PdImageCell(images, a, 5) != PdImageCell(images, b, 5)) {
+            return 0;
+        }
+        return 1;
+    }
+    internal static int PdPicsRow(Port.Cells pics, int r, int f) {
+        return Port.CellsAt(pics, ((2 + Port.CellsAt(pics, 0)) + (r * PdPicsStride())) + f);
+    }
+    internal static int PdPicsRehash(Port.Cells pics, Port.Cells images, int buckets) {
+        // Every row again under `buckets` chains, oldest first, so each
+        // chain's head is its newest row.
+        Port.Cells rows = Port.NewCells();
+        int n = Port.CellsAt(pics, 1);
+        int r = 0;
+        int z = 0;
+        while (r < n) {
+            Port.CellsPush(rows, PdPicsRow(pics, r, 0));
+            Port.CellsPush(rows, PdPicsRow(pics, r, 1));
+            r += 1;
+        }
+        Port.CellsDrop(pics, 0);
+        Port.CellsPush(pics, buckets);
+        Port.CellsPush(pics, n);
+        while (z < buckets) {
+            Port.CellsPush(pics, -1);
+            z += 1;
+        }
+        r = 0;
+        while (r < n) {
+            int id = Port.CellsAt(rows, (r * 2) + 1);
+            int slot = 2 + (PdPicHash(images, id) % buckets);
+            Port.CellsPush(pics, Port.CellsAt(rows, r * 2));
+            Port.CellsPush(pics, id);
+            Port.CellsPush(pics, Port.CellsAt(pics, slot));
+            Port.CellsSet(pics, slot, r);
+            r += 1;
+        }
+        return 0;
+    }
+    public static int PdPicsName(Port.Cells pics, Port.Cells images, int page, int id) {
+        // The name picture `id` is drawn by on `page`: the id of the page's
+        // first use of its bytes, recorded if this is that use. Pages come
+        // in order, so the newest row of the key is this page's or none is.
+        if (Port.CellsLen(pics) < 2) {
+            return id;
+        }
+        if ((id < 0) || ((id * PdImageStride()) >= Port.CellsLen(images))) {
+            return id;
+        }
+        int buckets = Port.CellsAt(pics, 0);
+        if (buckets > 0) {
+            int r = Port.CellsAt(pics, 2 + (PdPicHash(images, id) % buckets));
+            while (r >= 0) {
+                int other = PdPicsRow(pics, r, 1);
+                if (PdPicSame(images, other, id) == 1) {
+                    if (PdPicsRow(pics, r, 0) == page) {
+                        return other;
+                    }
+                    r = -1;
+                } else {
+                    r = PdPicsRow(pics, r, 2);
+                }
+            }
+        }
+        if (Port.CellsAt(pics, 1) >= Port.CellsAt(pics, 0)) {
+            int grown = Port.CellsAt(pics, 0) * 2;
+            if (grown < 16) {
+                grown = 16;
+            }
+            PdPicsRehash(pics, images, grown);
+        }
+        int wide = Port.CellsAt(pics, 0);
+        int slot = 2 + (PdPicHash(images, id) % wide);
+        int row = Port.CellsAt(pics, 1);
+        Port.CellsPush(pics, page);
+        Port.CellsPush(pics, id);
+        Port.CellsPush(pics, Port.CellsAt(pics, slot));
+        Port.CellsSet(pics, slot, row);
+        Port.CellsSet(pics, 1, row + 1);
+        return id;
+    }
+    internal static int PdPicsFirst(Port.Cells pics, int page) {
+        // The first row of `page` or a later one: rows are in page order.
+        int lo = 0;
+        int hi = Port.CellsAt(pics, 1);
+        while (lo < hi) {
+            int mid = (lo + hi) / 2;
+            if (PdPicsRow(pics, mid, 0) < page) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        return lo;
+    }
+    internal static int PdImage(Port.Cells tape, int at, int height, Port.Cells index, Port.Cells @out, Port.Cells pics, int page) {
         // One image command as `q w 0 0 h x y cm /Im3 Do Q`. Answers 1, or
         // nought for an image that has no XObject.
         int id = Displaylist.DlImageId(tape, at);
@@ -870,7 +991,7 @@ internal static class Pdfdl {
         Pdfwrite.PwLu(@out, height - (y + h));
         PdSp(@out);
         PdOp2(@out, 99, 109);
-        PdImageName(@out, id);
+        PdImageName(@out, PdPicsName(pics, index, page, id));
         PdSp(@out);
         PdOp2(@out, 68, 111);
         PdOp1(@out, 81);
@@ -1567,9 +1688,9 @@ internal static class Pdfdl {
         return 0;
     }
     public static int PdTaggedOps(Port.Cells tape, int height, Port.Cells images, int tbase, int page, Port.Cells patterns, Port.Cells @out, Port.Cells forms, Port.Cells gbytes, int left, Port.Cells widths, Port.Cells tags) {
-        return PdColourOps(tape, height, images, tbase, page, patterns, @out, forms, gbytes, left, widths, tags, Port.NewCells());
+        return PdColourOps(tape, height, images, tbase, page, patterns, @out, forms, gbytes, left, widths, tags, Port.NewCells(), Port.NewCells());
     }
-    public static int PdColourOps(Port.Cells tape, int height, Port.Cells images, int tbase, int page, Port.Cells patterns, Port.Cells @out, Port.Cells forms, Port.Cells gbytes, int left, Port.Cells widths, Port.Cells tags, Port.Cells xform) {
+    public static int PdColourOps(Port.Cells tape, int height, Port.Cells images, int tbase, int page, Port.Cells patterns, Port.Cells @out, Port.Cells forms, Port.Cells gbytes, int left, Port.Cells widths, Port.Cells tags, Port.Cells xform, Port.Cells pics) {
         // One page's display list as a content stream's operators. Answers
         // how many commands it turned into operators -- which is not how
         // many the tape holds, because the ones needing a resource are
@@ -1678,7 +1799,7 @@ internal static class Pdfdl {
                     PdSp(@out);
                     PdOp2(@out, 99, 109);
                     Pdfsvgstate.PsOpen(@out, 1, at);
-                    PdImageName(@out, Displaylist.DlArg(tape, at, 0));
+                    PdImageName(@out, PdPicsName(pics, images, page, Displaylist.DlArg(tape, at, 0)));
                     PdSp(@out);
                     PdOp2(@out, 68, 111);
                     Pdfsvgstate.PsClose(@out);
@@ -1711,7 +1832,7 @@ internal static class Pdfdl {
                     wrote += PdText(tape, at, height, left, widths, @out, xform);
                 }
                 if (Displaylist.DlOp(tape, at) == Displaylist.DlImage()) {
-                    wrote += PdImage(tape, at, height, images, @out);
+                    wrote += PdImage(tape, at, height, images, @out, pics, page);
                 }
                 if ((Displaylist.DlOp(tape, at) == Displaylist.DlTile()) || (Displaylist.DlOp(tape, at) == Displaylist.DlCropTile())) {
                     wrote += PdTile(tape, at, height, images, tbase, page, ctm, patterns, @out);
@@ -2432,7 +2553,29 @@ internal static class Pdfdl {
         Pdfwrite.PwSpace(@out);
         return 1;
     }
-    internal static int PdResourcesReg(Port.Cells @out, Port.Cells fonts, Port.Cells alphas, Port.Cells xobjects, Port.Cells patterns, Port.Cells pobjs, int page, Port.Cells forms, int ffirst, int reg) {
+    internal static int PdPicsOwnFirst(Port.Cells pics, int page) {
+        if (Port.CellsLen(pics) < 2) {
+            return 0;
+        }
+        return PdPicsFirst(pics, page);
+    }
+    internal static int PdPicsOwnCount(Port.Cells pics, int page, int first, Port.Cells xobjects) {
+        // How many pictures the resources name: `page`'s rows with an
+        // object, or every picture in `xobjects` without a recording.
+        if (Port.CellsLen(pics) < 2) {
+            return Port.CellsLen(xobjects) / 2;
+        }
+        int r = first;
+        int n = 0;
+        while ((r < Port.CellsAt(pics, 1)) && (PdPicsRow(pics, r, 0) == page)) {
+            if (PdXobjectOf(xobjects, PdPicsRow(pics, r, 1)) >= 0) {
+                n += 1;
+            }
+            r += 1;
+        }
+        return n;
+    }
+    internal static int PdResourcesReg(Port.Cells @out, Port.Cells fonts, Port.Cells alphas, Port.Cells xobjects, Port.Cells patterns, Port.Cells pobjs, int page, Port.Cells forms, int ffirst, int reg, Port.Cells pics) {
         // A page's `/Resources`, §7.8.3's `a dictionary containing any
         // resources required by the page`. AN INLINE DICTIONARY AND NOT AN
         // INDIRECT OBJECT, which Table 30 permits -- the entry is `dictionary`
@@ -2450,9 +2593,13 @@ internal static class Pdfdl {
         // it does not use costs a few bytes, and one that fails to declare a
         // state it does use is a page a reader refuses. The per-page set is an
         // optimisation with a walk behind it and is not taken.
+        // D1651: WITH A RECORDING (`pics`), the pictures `page` drew, a name
+        // each (`pd-pics-name`); without one, every picture in `xobjects`.
         int states = PdStateCount(alphas);
         int faces = Port.CellsLen(fonts);
-        int pictures = Port.CellsLen(xobjects) / 2;
+        int own = Port.CellsLen(pics);
+        int pfirst = PdPicsOwnFirst(pics, page);
+        int pictures = PdPicsOwnCount(pics, page, pfirst, xobjects);
         int tiles = PdPagePatterns(patterns, page);
         int groups = PdPageForms(forms, page);
         PdNResources(@out);
@@ -2523,13 +2670,28 @@ internal static class Pdfdl {
             Pdfwrite.PwSpace(@out);
             Pdfwrite.PwDictOpen(@out);
             Pdfwrite.PwSpace(@out);
-            int k = 0;
-            while (k < pictures) {
-                PdImageName(@out, Port.CellsAt(xobjects, k * 2));
-                Pdfwrite.PwSpace(@out);
-                Pdfwrite.PwRef(@out, Port.CellsAt(xobjects, (k * 2) + 1));
-                Pdfwrite.PwSpace(@out);
-                k += 1;
+            if (own == 0) {
+                int k = 0;
+                while (k < pictures) {
+                    PdImageName(@out, Port.CellsAt(xobjects, k * 2));
+                    Pdfwrite.PwSpace(@out);
+                    Pdfwrite.PwRef(@out, Port.CellsAt(xobjects, (k * 2) + 1));
+                    Pdfwrite.PwSpace(@out);
+                    k += 1;
+                }
+            } else {
+                int r = pfirst;
+                while ((r < Port.CellsAt(pics, 1)) && (PdPicsRow(pics, r, 0) == page)) {
+                    int id = PdPicsRow(pics, r, 1);
+                    int obj = PdXobjectOf(xobjects, id);
+                    if (obj >= 0) {
+                        PdImageName(@out, id);
+                        Pdfwrite.PwSpace(@out);
+                        Pdfwrite.PwRef(@out, obj);
+                        Pdfwrite.PwSpace(@out);
+                    }
+                    r += 1;
+                }
             }
             int rows = Port.CellsLen(forms) / PdFormStride();
             int fk = 0;
@@ -2574,8 +2736,8 @@ internal static class Pdfdl {
         Pdfwrite.PwSpace(@out);
         return 1;
     }
-    internal static int PdResources(Port.Cells @out, Port.Cells fonts, Port.Cells alphas, Port.Cells xobjects, Port.Cells patterns, Port.Cells pobjs, int page, Port.Cells forms, int ffirst) {
-        return PdResourcesReg(@out, fonts, alphas, xobjects, patterns, pobjs, page, forms, ffirst, 0);
+    internal static int PdResources(Port.Cells @out, Port.Cells fonts, Port.Cells alphas, Port.Cells xobjects, Port.Cells patterns, Port.Cells pobjs, int page, Port.Cells forms, int ffirst, Port.Cells pics) {
+        return PdResourcesReg(@out, fonts, alphas, xobjects, patterns, pobjs, page, forms, ffirst, 0, pics);
     }
     internal static int PdNForm(Port.Cells @out) {
         // `/Type /XObject /Subtype /Form /BBox`: §8.10.2's form XObject.
@@ -2674,7 +2836,7 @@ internal static class Pdfdl {
         }
         return 0;
     }
-    internal static int PdFormObject(Port.Cells forms, int k, Port.Cells gbytes, Port.Cells sizes, Port.Cells fonts, Port.Cells alphas, Port.Cells xobjects, Port.Cells patterns, Port.Cells pobjs, int ffirst, int flate, Port.Cells buf, Port.Cells @out, Port.Cells xref, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks, Port.Cells tags, Port.Cells xform) {
+    internal static int PdFormObject(Port.Cells forms, int k, Port.Cells gbytes, Port.Cells sizes, Port.Cells fonts, Port.Cells alphas, Port.Cells xobjects, Port.Cells patterns, Port.Cells pobjs, int ffirst, int flate, Port.Cells buf, Port.Cells @out, Port.Cells xref, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks, Port.Cells tags, Port.Cells xform, Port.Cells pics) {
         // Form row `k` as a transparency group XObject. Answers its object
         // number. ITS BOX IS ITS PAGE'S and its space is the page's, because
         // `pd-ops` wrote its operators for the page and the identity
@@ -2712,7 +2874,7 @@ internal static class Pdfdl {
             PdNGroup(@out);
         }
         Pdfwrite.PwSpace(@out);
-        PdResources(@out, fonts, alphas, xobjects, patterns, pobjs, page, forms, first);
+        PdResources(@out, fonts, alphas, xobjects, patterns, pobjs, page, forms, first, pics);
         if (Port.CellsLen(tags) > 0) {
             Tagged.StParentsKey(@out);
             Pdfwrite.PwInt(@out, (Port.CellsLen(sizes) / 2) + k);
@@ -2763,6 +2925,24 @@ internal static class Pdfdl {
     }
     internal static int PdXobjectOf(Port.Cells xobjects, int id) {
         // The object number written for picture `id`, or -1.
+        // D1651: BY HALVING, `pd-profile-body` writing the pairs in id order
+        // (and the imposed pages theirs in page order); the scan after it
+        // answers a list in any other order as it always did.
+        int count = Port.CellsLen(xobjects) / 2;
+        int lo = 0;
+        int hi = count;
+        while (lo < hi) {
+            int mid = (lo + hi) / 2;
+            int key = Port.CellsAt(xobjects, mid * 2);
+            if (key == id) {
+                return Port.CellsAt(xobjects, (mid * 2) + 1);
+            }
+            if (key < id) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
         int n = Port.CellsLen(xobjects) / 2;
         int k = 0;
         while (k < n) {
@@ -2931,7 +3111,7 @@ internal static class Pdfdl {
         if ((w <= 0) || (h <= 0)) {
             return -1;
         }
-        PdColourOps(tape, h, images, 0, 0, Port.NewCells(), body, Port.NewCells(), Port.NewCells(), 0, Port.NewCells(), Port.NewCells(), xform);
+        PdColourOps(tape, h, images, 0, 0, Port.NewCells(), body, Port.NewCells(), Port.NewCells(), 0, Port.NewCells(), Port.NewCells(), xform, Port.NewCells());
         Port.Cells masks = Port.NewCells();
         Port.Cells extra = Port.NewCells();
         Port.Cells patternRefs = Port.NewCells();
@@ -4182,7 +4362,7 @@ internal static class Pdfdl {
         }
         return -1;
     }
-    internal static int PdFormObjects(Port.Cells fields, int pre, int abase, Port.Cells fonts, Port.Cells alphas, Port.Cells xobjects, Port.Cells patterns, Port.Cells pobjs, Port.Cells forms, int ffirst, int flate, Port.Cells buf, Port.Cells @out, Port.Cells xref, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks) {
+    internal static int PdFormObjects(Port.Cells fields, int pre, int abase, Port.Cells fonts, Port.Cells alphas, Port.Cells xobjects, Port.Cells patterns, Port.Cells pobjs, Port.Cells forms, int ffirst, int flate, Port.Cells buf, Port.Cells @out, Port.Cells xref, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks, Port.Cells pics) {
         Pdfwrite.PwOpen(@out, xref);
         Acroform.AfHelv(@out, PdFormPdfa());
         Pdfwrite.PwClose(@out);
@@ -4204,7 +4384,7 @@ internal static class Pdfdl {
                 Pdfwrite.PwDictOpen(@out);
                 Pdfwrite.PwSpace(@out);
                 Acroform.AfApHead(@out, Acroform.AfW(fields, w, Acroform.AfwW()), Acroform.AfW(fields, w, Acroform.AfwH()));
-                PdResources(@out, fonts, alphas, xobjects, patterns, pobjs, Acroform.AfW(fields, w, Acroform.AfwPage()), forms, ffirst);
+                PdResources(@out, fonts, alphas, xobjects, patterns, pobjs, Acroform.AfW(fields, w, Acroform.AfwPage()), forms, ffirst, pics);
                 PdNLength(@out);
                 Pdfwrite.PwSpace(@out);
                 if (flate == 1) {
@@ -4276,7 +4456,7 @@ internal static class Pdfdl {
         Pdfwrite.PwClose(@out);
         return tree;
     }
-    internal static int PdPagesOf(Port.Cells streams, Port.Cells index, Port.Cells sizes, Port.Cells fonts, Port.Cells alphas, Port.Cells xobjects, Port.Cells buf, Port.Cells @out, Port.Cells xref, int flate, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks, Port.Cells patterns, Port.Cells pobjs, Port.Cells forms, int ffirst, Port.Cells annots, Port.Cells abytes, Port.Cells marks, Port.Cells mbytes, Port.Cells tags, int metadata0, Port.Cells meta, Port.Cells preferences, Port.Cells mapping, Port.Cells fields, Port.Cells job, Port.Cells pboxes, int imposed, byte[][] faces, Port.Cells fdefer, Port.Cells fdata) {
+    internal static int PdPagesOf(Port.Cells streams, Port.Cells index, Port.Cells sizes, Port.Cells fonts, Port.Cells alphas, Port.Cells xobjects, Port.Cells buf, Port.Cells @out, Port.Cells xref, int flate, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks, Port.Cells patterns, Port.Cells pobjs, Port.Cells forms, int ffirst, Port.Cells annots, Port.Cells abytes, Port.Cells marks, Port.Cells mbytes, Port.Cells tags, int metadata0, Port.Cells meta, Port.Cells preferences, Port.Cells mapping, Port.Cells fields, Port.Cells job, Port.Cells pboxes, int imposed, byte[][] faces, Port.Cells fdefer, Port.Cells fdata, Port.Cells pics) {
         // The content streams, the page tree and the catalog: what
         // `pd-body` writes once everything a page names is written.
         // D1630: a page's content stream WRITTEN ALREADY, at its window's flush
@@ -4304,7 +4484,7 @@ internal static class Pdfdl {
             abase += n;
         }
         if (Acroform.AfWidgets(fields) > 0) {
-            PdFormObjects(fields, fpre, abase, fonts, alphas, xobjects, patterns, pobjs, forms, ffirst, flate, buf, @out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+            PdFormObjects(fields, fpre, abase, fonts, alphas, xobjects, patterns, pobjs, forms, ffirst, flate, buf, @out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks, pics);
         }
         // THEN THE CONTENT STREAMS, and the FIRST ONE'S NUMBER IS KEPT
         // rather than assumed to be 1: the font's five objects come before
@@ -4446,7 +4626,7 @@ internal static class Pdfdl {
                 PdTrimBox(@out, sizes, q);
             }
             if (imposed == 0) {
-                PdResourcesReg(@out, fonts, alphas, xobjects, patterns, pobjs, q, forms, ffirst, (Sheetplan.IpBoxOf(pboxes, q, 0) / 8) % 2);
+                PdResourcesReg(@out, fonts, alphas, xobjects, patterns, pobjs, q, forms, ffirst, (Sheetplan.IpBoxOf(pboxes, q, 0) / 8) % 2, pics);
             } else {
                 Port.Cells sheetPictures = Port.NewCells();
                 int jobMode = Settings.SkOf(Settings.SkMode());
@@ -4461,7 +4641,7 @@ internal static class Pdfdl {
                     }
                     sheetSlot += 1;
                 }
-                PdResourcesReg(@out, fonts, alphas, sheetPictures, patterns, pobjs, q, forms, ffirst, (Sheetplan.IpBoxOf(pboxes, q, 0) / 8) % 2);
+                PdResourcesReg(@out, fonts, alphas, sheetPictures, patterns, pobjs, q, forms, ffirst, (Sheetplan.IpBoxOf(pboxes, q, 0) / 8) % 2, Port.NewCells());
             }
             PdPageAnnots(@out, annots, abase, q, mapping);
             if (Conform.CnUa(Settings.SkClaim()) == 1) {
@@ -4600,7 +4780,7 @@ internal static class Pdfdl {
         }
         return root;
     }
-    internal static int PdLogicalForm(Port.Cells streams, Port.Cells index, Port.Cells sizes, int logical, int bleed, Port.Cells fonts, Port.Cells alphas, Port.Cells xobjects, Port.Cells patterns, Port.Cells pobjs, Port.Cells forms, int ffirst, int flate, Port.Cells buf, Port.Cells @out, Port.Cells xref, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks) {
+    internal static int PdLogicalForm(Port.Cells streams, Port.Cells index, Port.Cells sizes, int logical, int bleed, Port.Cells fonts, Port.Cells alphas, Port.Cells xobjects, Port.Cells patterns, Port.Cells pobjs, Port.Cells forms, int ffirst, int flate, Port.Cells buf, Port.Cells @out, Port.Cells xref, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks, Port.Cells pics) {
         int lat = Port.CellsAt(index, logical * PdIndexStride());
         int lmany = Port.CellsAt(index, (logical * PdIndexStride()) + 1);
         if (lmany < 0) {
@@ -4632,7 +4812,7 @@ internal static class Pdfdl {
         Pdfwrite.PwLu(@out, Port.CellsAt(sizes, (logical * 2) + 1) + bleed);
         Pdfwrite.PwArrayClose(@out);
         Pdfwrite.PwSpace(@out);
-        PdResources(@out, fonts, alphas, xobjects, patterns, pobjs, logical, forms, ffirst);
+        PdResources(@out, fonts, alphas, xobjects, patterns, pobjs, logical, forms, ffirst, pics);
         PdNLength(@out);
         Pdfwrite.PwSpace(@out);
         if (zlib == 1) {
@@ -4653,7 +4833,7 @@ internal static class Pdfdl {
         Pdfwrite.PwClose(@out);
         return @object;
     }
-    internal static int PdImposedPages(Port.Cells streams, Port.Cells index, Port.Cells sizes, Port.Cells fonts, Port.Cells alphas, Port.Cells xobjects, Port.Cells buf, Port.Cells @out, Port.Cells xref, int flate, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks, Port.Cells patterns, Port.Cells pobjs, Port.Cells forms, int ffirst, Port.Cells annots, Port.Cells abytes, Port.Cells marks, Port.Cells mbytes, int metadata, Port.Cells meta, Port.Cells preferences, Port.Cells job, Port.Cells psheet, byte[][] faces, Port.Cells fdefer, Port.Cells fdata) {
+    internal static int PdImposedPages(Port.Cells streams, Port.Cells index, Port.Cells sizes, Port.Cells fonts, Port.Cells alphas, Port.Cells xobjects, Port.Cells buf, Port.Cells @out, Port.Cells xref, int flate, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks, Port.Cells patterns, Port.Cells pobjs, Port.Cells forms, int ffirst, Port.Cells annots, Port.Cells abytes, Port.Cells marks, Port.Cells mbytes, int metadata, Port.Cells meta, Port.Cells preferences, Port.Cells job, Port.Cells psheet, byte[][] faces, Port.Cells fdefer, Port.Cells fdata, Port.Cells pics) {
         int n = PdPages(index);
         int mode = Settings.SkOf(Settings.SkMode());
         int up = Settings.SkOf(Settings.SkUp());
@@ -4691,7 +4871,7 @@ internal static class Pdfdl {
         logical = 0;
         Sheetplan.IpPlanTurned(placed, turns, mode, up, flip, jbleed, jmarks, Pdfjob.JbSignatureOf(job), Pdfjob.JbCreepOf(job), Pdfjob.JbSheetOf(job, 0), Pdfjob.JbSheetOf(job, 1), mapping, sheets);
         while (logical < n) {
-            int pageObject = PdLogicalForm(streams, index, sizes, logical, Pagesize.PzUsedBleed(jbleed, jmarks), fonts, alphas, xobjects, patterns, pobjs, forms, ffirst, flate, buf, @out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+            int pageObject = PdLogicalForm(streams, index, sizes, logical, Pagesize.PzUsedBleed(jbleed, jmarks), fonts, alphas, xobjects, patterns, pobjs, forms, ffirst, flate, buf, @out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks, pics);
             Port.CellsPush(pageobjects, logical);
             Port.CellsPush(pageobjects, pageObject);
             logical += 1;
@@ -4748,7 +4928,7 @@ internal static class Pdfdl {
             Port.CellsPush(pi, Port.CellsLen(physical) - start);
             side += 1;
         }
-        return PdPagesOf(physical, pi, sheets, Port.NewCells(), Port.NewCells(), pageobjects, buf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, Port.NewCells(), Port.NewCells(), Port.NewCells(), -1, annots, abytes, marks, mbytes, Port.NewCells(), metadata, meta, preferences, mapping, Port.NewCells(), job, pboxes, 1, faces, fdefer, fdata);
+        return PdPagesOf(physical, pi, sheets, Port.NewCells(), Port.NewCells(), pageobjects, buf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, Port.NewCells(), Port.NewCells(), Port.NewCells(), -1, annots, abytes, marks, mbytes, Port.NewCells(), metadata, meta, preferences, mapping, Port.NewCells(), job, pboxes, 1, faces, fdefer, fdata, Port.NewCells());
     }
     internal static int PdProfileObjects(Port.Cells job, Port.Cells xform, Port.Cells alphas, Port.Cells states, Port.Cells @out, Port.Cells xref, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks) {
         // `alphas` into `states`, and -- when the document has profile
@@ -4866,7 +5046,7 @@ internal static class Pdfdl {
         Port.CellsPush(states, -7406);
         return 0;
     }
-    internal static int PdProfileBody(Port.Cells streams, Port.Cells index, Port.Cells sizes, Port.Cells fonts, Port.Cells alphas, Port.Cells imgbytes, Port.Cells images, Port.Cells xobjects, Port.Cells buf, Port.Cells pbuf, Port.Cells @out, Port.Cells xref, int flate, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks, Port.Cells patterns, Port.Cells pobjs, Port.Cells forms, Port.Cells gbytes, Port.Cells annots, Port.Cells abytes, Port.Cells marks, Port.Cells mbytes, Port.Cells tags, int metadata, Port.Cells meta, Port.Cells preferences, Port.Cells fields, Port.Cells job, Port.Cells psheet, byte[][] faces, Port.Cells fdefer, Port.Cells fdata) {
+    internal static int PdProfileBody(Port.Cells streams, Port.Cells index, Port.Cells sizes, Port.Cells fonts, Port.Cells alphas, Port.Cells imgbytes, Port.Cells images, Port.Cells xobjects, Port.Cells buf, Port.Cells pbuf, Port.Cells @out, Port.Cells xref, int flate, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks, Port.Cells patterns, Port.Cells pobjs, Port.Cells forms, Port.Cells gbytes, Port.Cells annots, Port.Cells abytes, Port.Cells marks, Port.Cells mbytes, Port.Cells tags, int metadata, Port.Cells meta, Port.Cells preferences, Port.Cells fields, Port.Cells job, Port.Cells psheet, byte[][] faces, Port.Cells fdefer, Port.Cells fdata, Port.Cells pics) {
         // Everything after the fonts: images, patterns, content streams,
         // the page tree and the catalog. Answers the catalog's number, or
         // -1. `fonts` is the object number of each face `pd-font` wrote,
@@ -4910,13 +5090,17 @@ internal static class Pdfdl {
         // first and nothing refers forward. `xobjects` collects each id
         // with the number `pi-jpeg` answered, for the pages' `/Resources`.
         Port.CellsDrop(xobjects, 0);
+        // D1651: `firsts` answers `pd-same-picture` by the pictures' bytes
+        // (`pd-pics-name` on one page), not by asking every earlier id.
         int count = Port.CellsLen(images) / PdImageStride();
+        Port.Cells firsts = Port.NewCells();
         int id = 0;
+        PdPicsBegin(firsts);
         while (id < count) {
             if (PdDrawable(images, id) == 1) {
-                if (PdSamePicture(images, id) >= 0) {
+                if (PdPicsName(firsts, images, 0, id) != id) {
                     // ONE FILE, ONE OBJECT (D929): named again.
-                    int same = PdSamePicture(images, id);
+                    int same = PdPicsName(firsts, images, 0, id);
                     int sobj = PdXobjectOf(xobjects, same);
                     Port.CellsPush(xobjects, id);
                     Port.CellsPush(xobjects, sobj);
@@ -4971,7 +5155,7 @@ internal static class Pdfdl {
         int ffirst = -1;
         int gk = 0;
         while (gk < groups) {
-            int fobj = PdFormObject(forms, gk, gbytes, sizes, fonts, states, xobjects, patterns, pobjs, ffirst, flate, buf, @out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks, tags, xform);
+            int fobj = PdFormObject(forms, gk, gbytes, sizes, fonts, states, xobjects, patterns, pobjs, ffirst, flate, buf, @out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks, tags, xform, pics);
             if (ffirst < 0) {
                 ffirst = fobj;
             }
@@ -4983,7 +5167,7 @@ internal static class Pdfdl {
             throw new System.ArgumentException("imposition-tagged-pdf");
         }
         if ((Settings.SkOf(Settings.SkUp()) > 1) || (Pdfjob.JbSheetOf(job, 0) > 0)) {
-            return PdImposedPages(streams, index, sizes, fonts, states, xobjects, buf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, metadata, meta, preferences, job, psheet, faces, fdefer, fdata);
+            return PdImposedPages(streams, index, sizes, fonts, states, xobjects, buf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, metadata, meta, preferences, job, psheet, faces, fdefer, fdata, pics);
         }
         // P6.6: ONE-UP, A SHEETED PAGE'S CONTENT SITS IN PAST ITS BLEED AND
         // BAND (`ip-sheet-open`), so its links and destinations move with
@@ -5035,13 +5219,13 @@ internal static class Pdfdl {
         if ((any == 0) && (turned == 0)) {
             Port.CellsDrop(pboxes, 0);
         }
-        return PdPagesOf(streams, index, sizes, fonts, states, xobjects, buf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, tags, metadata, meta, preferences, mapping, fields, job, pboxes, 0, faces, fdefer, fdata);
+        return PdPagesOf(streams, index, sizes, fonts, states, xobjects, buf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, tags, metadata, meta, preferences, mapping, fields, job, pboxes, 0, faces, fdefer, fdata, pics);
     }
     public static int PdTaggedBody(Port.Cells streams, Port.Cells index, Port.Cells sizes, Port.Cells fonts, Port.Cells alphas, Port.Cells imgbytes, Port.Cells images, Port.Cells xobjects, Port.Cells buf, Port.Cells pbuf, Port.Cells @out, Port.Cells xref, int flate, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks, Port.Cells patterns, Port.Cells pobjs, Port.Cells forms, Port.Cells gbytes, Port.Cells annots, Port.Cells abytes, Port.Cells marks, Port.Cells mbytes, Port.Cells tags) {
-        return PdProfileBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, tags, -1, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), new byte[0][], Port.NewCells(), Port.NewCells());
+        return PdProfileBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, tags, -1, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), new byte[0][], Port.NewCells(), Port.NewCells(), Port.NewCells());
     }
     public static int PdDocumentBody(Port.Cells streams, Port.Cells index, Port.Cells sizes, Port.Cells fonts, Port.Cells alphas, Port.Cells imgbytes, Port.Cells images, Port.Cells xobjects, Port.Cells buf, Port.Cells pbuf, Port.Cells @out, Port.Cells xref, int flate, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks, Port.Cells patterns, Port.Cells pobjs, Port.Cells forms, Port.Cells gbytes, Port.Cells annots, Port.Cells abytes, Port.Cells marks, Port.Cells mbytes, Port.Cells tags, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells preferences) {
-        return PdFormsDocumentBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, tags, nodes, attrs, text, preferences, Port.NewCells(), Port.NewCells(), Port.NewCells(), new byte[0][], Port.NewCells(), Port.NewCells());
+        return PdFormsDocumentBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, tags, nodes, attrs, text, preferences, Port.NewCells(), Port.NewCells(), Port.NewCells(), new byte[0][], Port.NewCells(), Port.NewCells(), Port.NewCells());
     }
     internal static int PdXPreflight(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells meta, Port.Cells alphas, Port.Cells forms, Port.Cells images, Port.Cells imgbytes, Port.Cells job) {
         // B13: what a PDF/X claim forbids of the DOCUMENT, by name, before
@@ -5104,7 +5288,7 @@ internal static class Pdfdl {
         }
         return 0;
     }
-    public static int PdFormsDocumentBody(Port.Cells streams, Port.Cells index, Port.Cells sizes, Port.Cells fonts, Port.Cells alphas, Port.Cells imgbytes, Port.Cells images, Port.Cells xobjects, Port.Cells buf, Port.Cells pbuf, Port.Cells @out, Port.Cells xref, int flate, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks, Port.Cells patterns, Port.Cells pobjs, Port.Cells forms, Port.Cells gbytes, Port.Cells annots, Port.Cells abytes, Port.Cells marks, Port.Cells mbytes, Port.Cells tags, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells preferences, Port.Cells fields, Port.Cells job, Port.Cells psheet, byte[][] faces, Port.Cells fdefer, Port.Cells fdata) {
+    public static int PdFormsDocumentBody(Port.Cells streams, Port.Cells index, Port.Cells sizes, Port.Cells fonts, Port.Cells alphas, Port.Cells imgbytes, Port.Cells images, Port.Cells xobjects, Port.Cells buf, Port.Cells pbuf, Port.Cells @out, Port.Cells xref, int flate, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks, Port.Cells patterns, Port.Cells pobjs, Port.Cells forms, Port.Cells gbytes, Port.Cells annots, Port.Cells abytes, Port.Cells marks, Port.Cells mbytes, Port.Cells tags, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells preferences, Port.Cells fields, Port.Cells job, Port.Cells psheet, byte[][] faces, Port.Cells fdefer, Port.Cells fdata, Port.Cells pics) {
         PdJobCheck(job);
         Port.Cells meta = Port.NewCells();
         int transparency = 0;
@@ -5162,7 +5346,7 @@ internal static class Pdfdl {
         // the page tree (`pd-pages-of`).
         Port.Cells kept = Port.NewCells();
         int keptN = PdXAnnots(annots, job, kept);
-        int root = PdProfileBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, kept, abytes, marks, mbytes, tags, -2, meta, preferences, fields, job, psheet, faces, fdefer, fdata);
+        int root = PdProfileBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, kept, abytes, marks, mbytes, tags, -2, meta, preferences, fields, job, psheet, faces, fdefer, fdata, pics);
         if (keptN < 0) {
             return -1;
         }

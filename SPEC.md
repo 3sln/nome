@@ -5073,8 +5073,9 @@ before what only the last page settles (owner, 2026-12-10):
    them in the spill and writes them as those forms instead);
 3. the graphics-state and colour-profile objects, the pictures, patterns and
    group forms, the interactive form's objects;
-4. the annotations, then the page objects (each names every face, alpha and
-   picture of the document, so it is final only after the last page);
+4. the annotations, then the page objects (each names every face and alpha
+   of the document, so it is final only after the last page, and the
+   pictures it draws -- see below);
 5. the fonts -- a face's subset, widths and ToUnicode need every page's
    glyphs -- each Type 0 font at the number pages already name
    (`pw-reserve`, written by `pw-open-at`), its descendant, descriptor,
@@ -5092,6 +5093,15 @@ made once, on its own (D1630): every inventory input's file is the same
 object graph as before (objects matched by their path from the trailer),
 with the same pages, text and rasters; only object numbers, offsets and the
 file identifier that hashes the file moved.
+
+A page's `/Resources /XObject` names the pictures that page draws, ONE NAME
+AN XOBJECT (D1651): the name is the picture's first use on the page
+(`/Im<id>`), and a later use of the same bytes on the page -- one XObject
+since D929 -- is drawn by that name. A group form, a widget's appearance
+stream and an imposed job's page form take their page's dictionary. Until
+D1651 every page named every picture of the document, a name a use, so a
+320-page catalogue showing one icon 64,000 times was a 330 MB file; it is
+1.2 MB. Pictures are still written whether or not a page draws them.
 
 
 ---

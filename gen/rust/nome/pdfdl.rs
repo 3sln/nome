@@ -882,7 +882,128 @@ pub(crate) fn pd_image_name(mut out: &mut crate::port::Cells, id: i32) -> i32 {
     pw_int(out, id);
     return 0;
 }
-pub(crate) fn pd_image(tape: &mut crate::port::Cells, at: i32, height: i32, index: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+pub fn pd_pics_begin(mut pics: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_drop(pics, 0);
+    crate::port::cells_push(pics, 0);
+    crate::port::cells_push(pics, 0);
+    return 0;
+}
+pub(crate) fn pd_pics_stride() -> i32 {
+    return 3;
+}
+pub(crate) fn pd_pic_part(h: i32, v: i32) -> i32 {
+    let mut r: i32 = v % 1000003;
+    if r < 0 {
+        r += 1000003;
+    }
+    return ((h * 31) + r) % 1000003;
+}
+pub(crate) fn pd_pic_hash(images: &mut crate::port::Cells, id: i32) -> i32 {
+    return pd_pic_part(pd_pic_part(pd_pic_part(7, pd_image_cell(images, id, 0)), pd_image_cell(images, id, 1)), pd_image_cell(images, id, 5));
+}
+pub(crate) fn pd_pic_same(images: &mut crate::port::Cells, a: i32, b: i32) -> i32 {
+    if pd_image_cell(images, a, 0) != pd_image_cell(images, b, 0) {
+        return 0;
+    }
+    if pd_image_cell(images, a, 1) != pd_image_cell(images, b, 1) {
+        return 0;
+    }
+    if pd_image_cell(images, a, 5) != pd_image_cell(images, b, 5) {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn pd_pics_row(pics: &mut crate::port::Cells, r: i32, f: i32) -> i32 {
+    return crate::port::cells_at(pics, ((2 + crate::port::cells_at(pics, 0)) + (r * pd_pics_stride())) + f);
+}
+pub(crate) fn pd_pics_rehash(mut pics: &mut crate::port::Cells, images: &mut crate::port::Cells, buckets: i32) -> i32 {
+    // Every row again under `buckets` chains, oldest first, so each
+    // chain's head is its newest row.
+    let rows: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let n: i32 = crate::port::cells_at(pics, 1);
+    let mut r: i32 = 0;
+    let mut z: i32 = 0;
+    while r < n {
+        crate::port::cells_push(rows, pd_pics_row(pics, r, 0));
+        crate::port::cells_push(rows, pd_pics_row(pics, r, 1));
+        r += 1;
+    }
+    crate::port::cells_drop(pics, 0);
+    crate::port::cells_push(pics, buckets);
+    crate::port::cells_push(pics, n);
+    while z < buckets {
+        crate::port::cells_push(pics, -1);
+        z += 1;
+    }
+    r = 0;
+    while r < n {
+        let id: i32 = crate::port::cells_at(rows, (r * 2) + 1);
+        let slot: i32 = 2 + (pd_pic_hash(images, id) % buckets);
+        crate::port::cells_push(pics, crate::port::cells_at(rows, r * 2));
+        crate::port::cells_push(pics, id);
+        crate::port::cells_push(pics, crate::port::cells_at(pics, slot));
+        crate::port::cells_set(pics, slot, r);
+        r += 1;
+    }
+    return 0;
+}
+pub fn pd_pics_name(mut pics: &mut crate::port::Cells, images: &mut crate::port::Cells, page: i32, id: i32) -> i32 {
+    // The name picture `id` is drawn by on `page`: the id of the page's
+    // first use of its bytes, recorded if this is that use. Pages come
+    // in order, so the newest row of the key is this page's or none is.
+    if crate::port::cells_len(pics) < 2 {
+        return id;
+    }
+    if (id < 0) || ((id * pd_image_stride()) >= crate::port::cells_len(images)) {
+        return id;
+    }
+    let buckets: i32 = crate::port::cells_at(pics, 0);
+    if buckets > 0 {
+        let mut r: i32 = crate::port::cells_at(pics, 2 + (pd_pic_hash(images, id) % buckets));
+        while r >= 0 {
+            let other: i32 = pd_pics_row(pics, r, 1);
+            if pd_pic_same(images, other, id) == 1 {
+                if pd_pics_row(pics, r, 0) == page {
+                    return other;
+                }
+                r = -1;
+            } else {
+                r = pd_pics_row(pics, r, 2);
+            }
+        }
+    }
+    if crate::port::cells_at(pics, 1) >= crate::port::cells_at(pics, 0) {
+        let mut grown: i32 = crate::port::cells_at(pics, 0) * 2;
+        if grown < 16 {
+            grown = 16;
+        }
+        pd_pics_rehash(pics, images, grown);
+    }
+    let wide: i32 = crate::port::cells_at(pics, 0);
+    let slot: i32 = 2 + (pd_pic_hash(images, id) % wide);
+    let row: i32 = crate::port::cells_at(pics, 1);
+    crate::port::cells_push(pics, page);
+    crate::port::cells_push(pics, id);
+    crate::port::cells_push(pics, crate::port::cells_at(pics, slot));
+    crate::port::cells_set(pics, slot, row);
+    crate::port::cells_set(pics, 1, row + 1);
+    return id;
+}
+pub(crate) fn pd_pics_first(pics: &mut crate::port::Cells, page: i32) -> i32 {
+    // The first row of `page` or a later one: rows are in page order.
+    let mut lo: i32 = 0;
+    let mut hi: i32 = crate::port::cells_at(pics, 1);
+    while lo < hi {
+        let mid: i32 = (lo + hi) / 2;
+        if pd_pics_row(pics, mid, 0) < page {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    return lo;
+}
+pub(crate) fn pd_image(tape: &mut crate::port::Cells, at: i32, height: i32, index: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut pics: &mut crate::port::Cells, page: i32) -> i32 {
     // One image command as `q w 0 0 h x y cm /Im3 Do Q`. Answers 1, or
     // nought for an image that has no XObject.
     let id: i32 = dl_image_id(tape, at);
@@ -908,7 +1029,7 @@ pub(crate) fn pd_image(tape: &mut crate::port::Cells, at: i32, height: i32, inde
     pw_lu(out, height - (y + h));
     pd_sp(out);
     pd_op2(out, 99, 109);
-    pd_image_name(out, id);
+    pd_image_name(out, pd_pics_name(pics, index, page, id));
     pd_sp(out);
     pd_op2(out, 68, 111);
     pd_op1(out, 81);
@@ -1605,9 +1726,9 @@ pub fn pd_draws_nothing(tape: &mut crate::port::Cells, at: i32) -> i32 {
     return 0;
 }
 pub fn pd_tagged_ops(tape: &mut crate::port::Cells, height: i32, images: &mut crate::port::Cells, tbase: i32, page: i32, mut patterns: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut forms: &mut crate::port::Cells, mut gbytes: &mut crate::port::Cells, left: i32, widths: &mut crate::port::Cells, mut tags: &mut crate::port::Cells) -> i32 {
-    return pd_colour_ops(tape, height, images, tbase, page, patterns, out, forms, gbytes, left, widths, tags, &mut crate::port::Cells::new());
+    return pd_colour_ops(tape, height, images, tbase, page, patterns, out, forms, gbytes, left, widths, tags, &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
 }
-pub fn pd_colour_ops(tape: &mut crate::port::Cells, height: i32, images: &mut crate::port::Cells, tbase: i32, page: i32, mut patterns: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut forms: &mut crate::port::Cells, mut gbytes: &mut crate::port::Cells, left: i32, widths: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, mut xform: &mut crate::port::Cells) -> i32 {
+pub fn pd_colour_ops(tape: &mut crate::port::Cells, height: i32, images: &mut crate::port::Cells, tbase: i32, page: i32, mut patterns: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut forms: &mut crate::port::Cells, mut gbytes: &mut crate::port::Cells, left: i32, widths: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, mut xform: &mut crate::port::Cells, mut pics: &mut crate::port::Cells) -> i32 {
     // One page's display list as a content stream's operators. Answers
     // how many commands it turned into operators -- which is not how
     // many the tape holds, because the ones needing a resource are
@@ -1716,7 +1837,7 @@ pub fn pd_colour_ops(tape: &mut crate::port::Cells, height: i32, images: &mut cr
                 pd_sp(out);
                 pd_op2(out, 99, 109);
                 ps_open(out, 1, at);
-                pd_image_name(out, dl_arg(tape, at, 0));
+                pd_image_name(out, pd_pics_name(pics, images, page, dl_arg(tape, at, 0)));
                 pd_sp(out);
                 pd_op2(out, 68, 111);
                 ps_close(out);
@@ -1749,7 +1870,7 @@ pub fn pd_colour_ops(tape: &mut crate::port::Cells, height: i32, images: &mut cr
                 wrote += pd_text(tape, at, height, left, widths, out, xform);
             }
             if dl_op(tape, at) == dl_image() {
-                wrote += pd_image(tape, at, height, images, out);
+                wrote += pd_image(tape, at, height, images, out, pics, page);
             }
             if (dl_op(tape, at) == dl_tile()) || (dl_op(tape, at) == dl_crop_tile()) {
                 wrote += pd_tile(tape, at, height, images, tbase, page, ctm, patterns, out);
@@ -2470,7 +2591,29 @@ pub(crate) fn pd_colour_spaces(mut out: &mut crate::port::Cells, alphas: &mut cr
     pw_space(out);
     return 1;
 }
-pub(crate) fn pd_resources_reg(mut out: &mut crate::port::Cells, fonts: &mut crate::port::Cells, alphas: &mut crate::port::Cells, xobjects: &mut crate::port::Cells, patterns: &mut crate::port::Cells, pobjs: &mut crate::port::Cells, page: i32, forms: &mut crate::port::Cells, ffirst: i32, reg: i32) -> i32 {
+pub(crate) fn pd_pics_own_first(pics: &mut crate::port::Cells, page: i32) -> i32 {
+    if crate::port::cells_len(pics) < 2 {
+        return 0;
+    }
+    return pd_pics_first(pics, page);
+}
+pub(crate) fn pd_pics_own_count(pics: &mut crate::port::Cells, page: i32, first: i32, xobjects: &mut crate::port::Cells) -> i32 {
+    // How many pictures the resources name: `page`'s rows with an
+    // object, or every picture in `xobjects` without a recording.
+    if crate::port::cells_len(pics) < 2 {
+        return crate::port::cells_len(xobjects) / 2;
+    }
+    let mut r: i32 = first;
+    let mut n: i32 = 0;
+    while (r < crate::port::cells_at(pics, 1)) && (pd_pics_row(pics, r, 0) == page) {
+        if pd_xobject_of(xobjects, pd_pics_row(pics, r, 1)) >= 0 {
+            n += 1;
+        }
+        r += 1;
+    }
+    return n;
+}
+pub(crate) fn pd_resources_reg(mut out: &mut crate::port::Cells, fonts: &mut crate::port::Cells, alphas: &mut crate::port::Cells, xobjects: &mut crate::port::Cells, patterns: &mut crate::port::Cells, pobjs: &mut crate::port::Cells, page: i32, forms: &mut crate::port::Cells, ffirst: i32, reg: i32, pics: &mut crate::port::Cells) -> i32 {
     // A page's `/Resources`, §7.8.3's `a dictionary containing any
     // resources required by the page`. AN INLINE DICTIONARY AND NOT AN
     // INDIRECT OBJECT, which Table 30 permits -- the entry is `dictionary`
@@ -2488,9 +2631,13 @@ pub(crate) fn pd_resources_reg(mut out: &mut crate::port::Cells, fonts: &mut cra
     // it does not use costs a few bytes, and one that fails to declare a
     // state it does use is a page a reader refuses. The per-page set is an
     // optimisation with a walk behind it and is not taken.
+    // D1651: WITH A RECORDING (`pics`), the pictures `page` drew, a name
+    // each (`pd-pics-name`); without one, every picture in `xobjects`.
     let states: i32 = pd_state_count(alphas);
     let faces: i32 = crate::port::cells_len(fonts);
-    let pictures: i32 = crate::port::cells_len(xobjects) / 2;
+    let own: i32 = crate::port::cells_len(pics);
+    let pfirst: i32 = pd_pics_own_first(pics, page);
+    let pictures: i32 = pd_pics_own_count(pics, page, pfirst, xobjects);
     let tiles: i32 = pd_page_patterns(patterns, page);
     let groups: i32 = pd_page_forms(forms, page);
     pd_n_resources(out);
@@ -2561,13 +2708,28 @@ pub(crate) fn pd_resources_reg(mut out: &mut crate::port::Cells, fonts: &mut cra
         pw_space(out);
         pw_dict_open(out);
         pw_space(out);
-        let mut k: i32 = 0;
-        while k < pictures {
-            pd_image_name(out, crate::port::cells_at(xobjects, k * 2));
-            pw_space(out);
-            pw_ref(out, crate::port::cells_at(xobjects, (k * 2) + 1));
-            pw_space(out);
-            k += 1;
+        if own == 0 {
+            let mut k: i32 = 0;
+            while k < pictures {
+                pd_image_name(out, crate::port::cells_at(xobjects, k * 2));
+                pw_space(out);
+                pw_ref(out, crate::port::cells_at(xobjects, (k * 2) + 1));
+                pw_space(out);
+                k += 1;
+            }
+        } else {
+            let mut r: i32 = pfirst;
+            while (r < crate::port::cells_at(pics, 1)) && (pd_pics_row(pics, r, 0) == page) {
+                let id: i32 = pd_pics_row(pics, r, 1);
+                let obj: i32 = pd_xobject_of(xobjects, id);
+                if obj >= 0 {
+                    pd_image_name(out, id);
+                    pw_space(out);
+                    pw_ref(out, obj);
+                    pw_space(out);
+                }
+                r += 1;
+            }
         }
         let rows: i32 = crate::port::cells_len(forms) / pd_form_stride();
         let mut fk: i32 = 0;
@@ -2612,8 +2774,8 @@ pub(crate) fn pd_resources_reg(mut out: &mut crate::port::Cells, fonts: &mut cra
     pw_space(out);
     return 1;
 }
-pub(crate) fn pd_resources(mut out: &mut crate::port::Cells, fonts: &mut crate::port::Cells, alphas: &mut crate::port::Cells, xobjects: &mut crate::port::Cells, patterns: &mut crate::port::Cells, pobjs: &mut crate::port::Cells, page: i32, forms: &mut crate::port::Cells, ffirst: i32) -> i32 {
-    return pd_resources_reg(out, fonts, alphas, xobjects, patterns, pobjs, page, forms, ffirst, 0);
+pub(crate) fn pd_resources(mut out: &mut crate::port::Cells, fonts: &mut crate::port::Cells, alphas: &mut crate::port::Cells, xobjects: &mut crate::port::Cells, patterns: &mut crate::port::Cells, pobjs: &mut crate::port::Cells, page: i32, forms: &mut crate::port::Cells, ffirst: i32, pics: &mut crate::port::Cells) -> i32 {
+    return pd_resources_reg(out, fonts, alphas, xobjects, patterns, pobjs, page, forms, ffirst, 0, pics);
 }
 pub(crate) fn pd_n_form(mut out: &mut crate::port::Cells) -> i32 {
     // `/Type /XObject /Subtype /Form /BBox`: §8.10.2's form XObject.
@@ -2712,7 +2874,7 @@ pub(crate) fn pd_group_cs(mut out: &mut crate::port::Cells, mut xform: &mut crat
     }
     return 0;
 }
-pub(crate) fn pd_form_object(forms: &mut crate::port::Cells, k: i32, gbytes: &mut crate::port::Cells, sizes: &mut crate::port::Cells, fonts: &mut crate::port::Cells, alphas: &mut crate::port::Cells, xobjects: &mut crate::port::Cells, patterns: &mut crate::port::Cells, pobjs: &mut crate::port::Cells, ffirst: i32, flate: i32, mut buf: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells, tags: &mut crate::port::Cells, mut xform: &mut crate::port::Cells) -> i32 {
+pub(crate) fn pd_form_object(forms: &mut crate::port::Cells, k: i32, gbytes: &mut crate::port::Cells, sizes: &mut crate::port::Cells, fonts: &mut crate::port::Cells, alphas: &mut crate::port::Cells, xobjects: &mut crate::port::Cells, patterns: &mut crate::port::Cells, pobjs: &mut crate::port::Cells, ffirst: i32, flate: i32, mut buf: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells, tags: &mut crate::port::Cells, mut xform: &mut crate::port::Cells, pics: &mut crate::port::Cells) -> i32 {
     // Form row `k` as a transparency group XObject. Answers its object
     // number. ITS BOX IS ITS PAGE'S and its space is the page's, because
     // `pd-ops` wrote its operators for the page and the identity
@@ -2750,7 +2912,7 @@ pub(crate) fn pd_form_object(forms: &mut crate::port::Cells, k: i32, gbytes: &mu
         pd_n_group(out);
     }
     pw_space(out);
-    pd_resources(out, fonts, alphas, xobjects, patterns, pobjs, page, forms, first);
+    pd_resources(out, fonts, alphas, xobjects, patterns, pobjs, page, forms, first, pics);
     if crate::port::cells_len(tags) > 0 {
         st_parents_key(out);
         pw_int(out, (crate::port::cells_len(sizes) / 2) + k);
@@ -2801,6 +2963,24 @@ pub fn pd_same_picture(images: &mut crate::port::Cells, id: i32) -> i32 {
 }
 pub(crate) fn pd_xobject_of(xobjects: &mut crate::port::Cells, id: i32) -> i32 {
     // The object number written for picture `id`, or -1.
+    // D1651: BY HALVING, `pd-profile-body` writing the pairs in id order
+    // (and the imposed pages theirs in page order); the scan after it
+    // answers a list in any other order as it always did.
+    let count: i32 = crate::port::cells_len(xobjects) / 2;
+    let mut lo: i32 = 0;
+    let mut hi: i32 = count;
+    while lo < hi {
+        let mid: i32 = (lo + hi) / 2;
+        let key: i32 = crate::port::cells_at(xobjects, mid * 2);
+        if key == id {
+            return crate::port::cells_at(xobjects, (mid * 2) + 1);
+        }
+        if key < id {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
     let n: i32 = crate::port::cells_len(xobjects) / 2;
     let mut k: i32 = 0;
     while k < n {
@@ -2969,7 +3149,7 @@ pub(crate) fn pd_vector_form(fonts: &mut crate::port::Cells, images: &mut crate:
     if (w <= 0) || (h <= 0) {
         return -1;
     }
-    pd_colour_ops(tape, h, images, 0, 0, &mut crate::port::Cells::new(), body, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), xform);
+    pd_colour_ops(tape, h, images, 0, 0, &mut crate::port::Cells::new(), body, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), xform, &mut crate::port::Cells::new());
     let masks: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let extra: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let pattern_refs: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -4220,7 +4400,7 @@ pub(crate) fn pd_form_face(fonts: &mut crate::port::Cells) -> i32 {
     }
     return -1;
 }
-pub(crate) fn pd_form_objects(fields: &mut crate::port::Cells, pre: i32, abase: i32, fonts: &mut crate::port::Cells, alphas: &mut crate::port::Cells, xobjects: &mut crate::port::Cells, patterns: &mut crate::port::Cells, pobjs: &mut crate::port::Cells, forms: &mut crate::port::Cells, ffirst: i32, flate: i32, mut buf: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells) -> i32 {
+pub(crate) fn pd_form_objects(fields: &mut crate::port::Cells, pre: i32, abase: i32, fonts: &mut crate::port::Cells, alphas: &mut crate::port::Cells, xobjects: &mut crate::port::Cells, patterns: &mut crate::port::Cells, pobjs: &mut crate::port::Cells, forms: &mut crate::port::Cells, ffirst: i32, flate: i32, mut buf: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells, pics: &mut crate::port::Cells) -> i32 {
     pw_open(out, xref);
     af_helv(out, pd_form_pdfa());
     pw_close(out);
@@ -4242,7 +4422,7 @@ pub(crate) fn pd_form_objects(fields: &mut crate::port::Cells, pre: i32, abase: 
             pw_dict_open(out);
             pw_space(out);
             af_ap_head(out, af_w(fields, w, afw_w()), af_w(fields, w, afw_h()));
-            pd_resources(out, fonts, alphas, xobjects, patterns, pobjs, af_w(fields, w, afw_page()), forms, ffirst);
+            pd_resources(out, fonts, alphas, xobjects, patterns, pobjs, af_w(fields, w, afw_page()), forms, ffirst, pics);
             pd_n_length(out);
             pw_space(out);
             if flate == 1 {
@@ -4314,7 +4494,7 @@ pub(crate) fn pd_tree_object(mut out: &mut crate::port::Cells, mut xref: &mut cr
     pw_close(out);
     return tree;
 }
-pub(crate) fn pd_pages_of(streams: &mut crate::port::Cells, index: &mut crate::port::Cells, sizes: &mut crate::port::Cells, fonts: &mut crate::port::Cells, alphas: &mut crate::port::Cells, xobjects: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, flate: i32, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells, patterns: &mut crate::port::Cells, pobjs: &mut crate::port::Cells, forms: &mut crate::port::Cells, ffirst: i32, annots: &mut crate::port::Cells, abytes: &mut crate::port::Cells, marks: &mut crate::port::Cells, mbytes: &mut crate::port::Cells, tags: &mut crate::port::Cells, metadata0: i32, meta: &mut crate::port::Cells, preferences: &mut crate::port::Cells, mapping: &mut crate::port::Cells, fields: &mut crate::port::Cells, job: &mut crate::port::Cells, pboxes: &mut crate::port::Cells, imposed: i32, faces: &[&[u8]], fdefer: &mut crate::port::Cells, fdata: &mut crate::port::Cells) -> i32 {
+pub(crate) fn pd_pages_of(streams: &mut crate::port::Cells, index: &mut crate::port::Cells, sizes: &mut crate::port::Cells, fonts: &mut crate::port::Cells, alphas: &mut crate::port::Cells, xobjects: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, flate: i32, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells, patterns: &mut crate::port::Cells, pobjs: &mut crate::port::Cells, forms: &mut crate::port::Cells, ffirst: i32, annots: &mut crate::port::Cells, abytes: &mut crate::port::Cells, marks: &mut crate::port::Cells, mbytes: &mut crate::port::Cells, tags: &mut crate::port::Cells, metadata0: i32, meta: &mut crate::port::Cells, preferences: &mut crate::port::Cells, mapping: &mut crate::port::Cells, fields: &mut crate::port::Cells, job: &mut crate::port::Cells, pboxes: &mut crate::port::Cells, imposed: i32, faces: &[&[u8]], fdefer: &mut crate::port::Cells, fdata: &mut crate::port::Cells, pics: &mut crate::port::Cells) -> i32 {
     // The content streams, the page tree and the catalog: what
     // `pd-body` writes once everything a page names is written.
     // D1630: a page's content stream WRITTEN ALREADY, at its window's flush
@@ -4342,7 +4522,7 @@ pub(crate) fn pd_pages_of(streams: &mut crate::port::Cells, index: &mut crate::p
         abase += n;
     }
     if af_widgets(fields) > 0 {
-        pd_form_objects(fields, fpre, abase, fonts, alphas, xobjects, patterns, pobjs, forms, ffirst, flate, buf, out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+        pd_form_objects(fields, fpre, abase, fonts, alphas, xobjects, patterns, pobjs, forms, ffirst, flate, buf, out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks, pics);
     }
     // THEN THE CONTENT STREAMS, and the FIRST ONE'S NUMBER IS KEPT
     // rather than assumed to be 1: the font's five objects come before
@@ -4484,7 +4664,7 @@ pub(crate) fn pd_pages_of(streams: &mut crate::port::Cells, index: &mut crate::p
             pd_trim_box(out, sizes, q);
         }
         if imposed == 0 {
-            pd_resources_reg(out, fonts, alphas, xobjects, patterns, pobjs, q, forms, ffirst, (ip_box_of(pboxes, q, 0) / 8) % 2);
+            pd_resources_reg(out, fonts, alphas, xobjects, patterns, pobjs, q, forms, ffirst, (ip_box_of(pboxes, q, 0) / 8) % 2, pics);
         } else {
             let sheet_pictures: &mut crate::port::Cells = &mut crate::port::Cells::new();
             let job_mode: i32 = sk_of(sk_mode());
@@ -4499,7 +4679,7 @@ pub(crate) fn pd_pages_of(streams: &mut crate::port::Cells, index: &mut crate::p
                 }
                 sheet_slot += 1;
             }
-            pd_resources_reg(out, fonts, alphas, sheet_pictures, patterns, pobjs, q, forms, ffirst, (ip_box_of(pboxes, q, 0) / 8) % 2);
+            pd_resources_reg(out, fonts, alphas, sheet_pictures, patterns, pobjs, q, forms, ffirst, (ip_box_of(pboxes, q, 0) / 8) % 2, &mut crate::port::Cells::new());
         }
         pd_page_annots(out, annots, abase, q, mapping);
         if cn_ua(sk_claim()) == 1 {
@@ -4638,7 +4818,7 @@ pub(crate) fn pd_pages_of(streams: &mut crate::port::Cells, index: &mut crate::p
     }
     return root;
 }
-pub(crate) fn pd_logical_form(streams: &mut crate::port::Cells, index: &mut crate::port::Cells, sizes: &mut crate::port::Cells, logical: i32, bleed: i32, fonts: &mut crate::port::Cells, alphas: &mut crate::port::Cells, xobjects: &mut crate::port::Cells, patterns: &mut crate::port::Cells, pobjs: &mut crate::port::Cells, forms: &mut crate::port::Cells, ffirst: i32, flate: i32, mut buf: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells) -> i32 {
+pub(crate) fn pd_logical_form(streams: &mut crate::port::Cells, index: &mut crate::port::Cells, sizes: &mut crate::port::Cells, logical: i32, bleed: i32, fonts: &mut crate::port::Cells, alphas: &mut crate::port::Cells, xobjects: &mut crate::port::Cells, patterns: &mut crate::port::Cells, pobjs: &mut crate::port::Cells, forms: &mut crate::port::Cells, ffirst: i32, flate: i32, mut buf: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells, pics: &mut crate::port::Cells) -> i32 {
     let lat: i32 = crate::port::cells_at(index, logical * pd_index_stride());
     let lmany: i32 = crate::port::cells_at(index, (logical * pd_index_stride()) + 1);
     if lmany < 0 {
@@ -4670,7 +4850,7 @@ pub(crate) fn pd_logical_form(streams: &mut crate::port::Cells, index: &mut crat
     pw_lu(out, crate::port::cells_at(sizes, (logical * 2) + 1) + bleed);
     pw_array_close(out);
     pw_space(out);
-    pd_resources(out, fonts, alphas, xobjects, patterns, pobjs, logical, forms, ffirst);
+    pd_resources(out, fonts, alphas, xobjects, patterns, pobjs, logical, forms, ffirst, pics);
     pd_n_length(out);
     pw_space(out);
     if zlib == 1 {
@@ -4691,7 +4871,7 @@ pub(crate) fn pd_logical_form(streams: &mut crate::port::Cells, index: &mut crat
     pw_close(out);
     return object;
 }
-pub(crate) fn pd_imposed_pages(streams: &mut crate::port::Cells, index: &mut crate::port::Cells, sizes: &mut crate::port::Cells, fonts: &mut crate::port::Cells, alphas: &mut crate::port::Cells, xobjects: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, flate: i32, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells, patterns: &mut crate::port::Cells, pobjs: &mut crate::port::Cells, forms: &mut crate::port::Cells, ffirst: i32, annots: &mut crate::port::Cells, abytes: &mut crate::port::Cells, marks: &mut crate::port::Cells, mbytes: &mut crate::port::Cells, metadata: i32, meta: &mut crate::port::Cells, preferences: &mut crate::port::Cells, job: &mut crate::port::Cells, psheet: &mut crate::port::Cells, faces: &[&[u8]], fdefer: &mut crate::port::Cells, fdata: &mut crate::port::Cells) -> i32 {
+pub(crate) fn pd_imposed_pages(streams: &mut crate::port::Cells, index: &mut crate::port::Cells, sizes: &mut crate::port::Cells, fonts: &mut crate::port::Cells, alphas: &mut crate::port::Cells, xobjects: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, flate: i32, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells, patterns: &mut crate::port::Cells, pobjs: &mut crate::port::Cells, forms: &mut crate::port::Cells, ffirst: i32, annots: &mut crate::port::Cells, abytes: &mut crate::port::Cells, marks: &mut crate::port::Cells, mbytes: &mut crate::port::Cells, metadata: i32, meta: &mut crate::port::Cells, preferences: &mut crate::port::Cells, job: &mut crate::port::Cells, psheet: &mut crate::port::Cells, faces: &[&[u8]], fdefer: &mut crate::port::Cells, fdata: &mut crate::port::Cells, pics: &mut crate::port::Cells) -> i32 {
     let n: i32 = pd_pages(index);
     let mode: i32 = sk_of(sk_mode());
     let up: i32 = sk_of(sk_up());
@@ -4729,7 +4909,7 @@ pub(crate) fn pd_imposed_pages(streams: &mut crate::port::Cells, index: &mut cra
     logical = 0;
     ip_plan_turned(placed, turns, mode, up, flip, jbleed, jmarks, jb_signature_of(job), jb_creep_of(job), jb_sheet_of(job, 0), jb_sheet_of(job, 1), mapping, sheets);
     while logical < n {
-        let page_object: i32 = pd_logical_form(streams, index, sizes, logical, pz_used_bleed(jbleed, jmarks), fonts, alphas, xobjects, patterns, pobjs, forms, ffirst, flate, buf, out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+        let page_object: i32 = pd_logical_form(streams, index, sizes, logical, pz_used_bleed(jbleed, jmarks), fonts, alphas, xobjects, patterns, pobjs, forms, ffirst, flate, buf, out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks, pics);
         crate::port::cells_push(pageobjects, logical);
         crate::port::cells_push(pageobjects, page_object);
         logical += 1;
@@ -4786,7 +4966,7 @@ pub(crate) fn pd_imposed_pages(streams: &mut crate::port::Cells, index: &mut cra
         crate::port::cells_push(pi, crate::port::cells_len(physical) - start);
         side += 1;
     }
-    return pd_pages_of(physical, pi, sheets, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), pageobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), -1, annots, abytes, marks, mbytes, &mut crate::port::Cells::new(), metadata, meta, preferences, mapping, &mut crate::port::Cells::new(), job, pboxes, 1, faces, fdefer, fdata);
+    return pd_pages_of(physical, pi, sheets, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), pageobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), -1, annots, abytes, marks, mbytes, &mut crate::port::Cells::new(), metadata, meta, preferences, mapping, &mut crate::port::Cells::new(), job, pboxes, 1, faces, fdefer, fdata, &mut crate::port::Cells::new());
 }
 pub(crate) fn pd_profile_objects(job: &mut crate::port::Cells, xform: &mut crate::port::Cells, alphas: &mut crate::port::Cells, mut states: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells) -> i32 {
     // `alphas` into `states`, and -- when the document has profile
@@ -4904,7 +5084,7 @@ pub(crate) fn pd_profile_objects(job: &mut crate::port::Cells, xform: &mut crate
     crate::port::cells_push(states, -7406);
     return 0;
 }
-pub(crate) fn pd_profile_body(streams: &mut crate::port::Cells, index: &mut crate::port::Cells, sizes: &mut crate::port::Cells, fonts: &mut crate::port::Cells, alphas: &mut crate::port::Cells, imgbytes: &mut crate::port::Cells, images: &mut crate::port::Cells, mut xobjects: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut pbuf: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, flate: i32, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells, patterns: &mut crate::port::Cells, mut pobjs: &mut crate::port::Cells, forms: &mut crate::port::Cells, gbytes: &mut crate::port::Cells, annots: &mut crate::port::Cells, abytes: &mut crate::port::Cells, marks: &mut crate::port::Cells, mbytes: &mut crate::port::Cells, tags: &mut crate::port::Cells, metadata: i32, meta: &mut crate::port::Cells, preferences: &mut crate::port::Cells, fields: &mut crate::port::Cells, job: &mut crate::port::Cells, psheet: &mut crate::port::Cells, faces: &[&[u8]], fdefer: &mut crate::port::Cells, fdata: &mut crate::port::Cells) -> i32 {
+pub(crate) fn pd_profile_body(streams: &mut crate::port::Cells, index: &mut crate::port::Cells, sizes: &mut crate::port::Cells, fonts: &mut crate::port::Cells, alphas: &mut crate::port::Cells, imgbytes: &mut crate::port::Cells, images: &mut crate::port::Cells, mut xobjects: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut pbuf: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, flate: i32, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells, patterns: &mut crate::port::Cells, mut pobjs: &mut crate::port::Cells, forms: &mut crate::port::Cells, gbytes: &mut crate::port::Cells, annots: &mut crate::port::Cells, abytes: &mut crate::port::Cells, marks: &mut crate::port::Cells, mbytes: &mut crate::port::Cells, tags: &mut crate::port::Cells, metadata: i32, meta: &mut crate::port::Cells, preferences: &mut crate::port::Cells, fields: &mut crate::port::Cells, job: &mut crate::port::Cells, psheet: &mut crate::port::Cells, faces: &[&[u8]], fdefer: &mut crate::port::Cells, fdata: &mut crate::port::Cells, pics: &mut crate::port::Cells) -> i32 {
     // Everything after the fonts: images, patterns, content streams,
     // the page tree and the catalog. Answers the catalog's number, or
     // -1. `fonts` is the object number of each face `pd-font` wrote,
@@ -4948,13 +5128,17 @@ pub(crate) fn pd_profile_body(streams: &mut crate::port::Cells, index: &mut crat
     // first and nothing refers forward. `xobjects` collects each id
     // with the number `pi-jpeg` answered, for the pages' `/Resources`.
     crate::port::cells_drop(xobjects, 0);
+    // D1651: `firsts` answers `pd-same-picture` by the pictures' bytes
+    // (`pd-pics-name` on one page), not by asking every earlier id.
     let count: i32 = crate::port::cells_len(images) / pd_image_stride();
+    let firsts: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut id: i32 = 0;
+    pd_pics_begin(firsts);
     while id < count {
         if pd_drawable(images, id) == 1 {
-            if pd_same_picture(images, id) >= 0 {
+            if pd_pics_name(firsts, images, 0, id) != id {
                 // ONE FILE, ONE OBJECT (D929): named again.
-                let same: i32 = pd_same_picture(images, id);
+                let same: i32 = pd_pics_name(firsts, images, 0, id);
                 let sobj: i32 = pd_xobject_of(xobjects, same);
                 crate::port::cells_push(xobjects, id);
                 crate::port::cells_push(xobjects, sobj);
@@ -5009,7 +5193,7 @@ pub(crate) fn pd_profile_body(streams: &mut crate::port::Cells, index: &mut crat
     let mut ffirst: i32 = -1;
     let mut gk: i32 = 0;
     while gk < groups {
-        let fobj: i32 = pd_form_object(forms, gk, gbytes, sizes, fonts, states, xobjects, patterns, pobjs, ffirst, flate, buf, out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks, tags, xform);
+        let fobj: i32 = pd_form_object(forms, gk, gbytes, sizes, fonts, states, xobjects, patterns, pobjs, ffirst, flate, buf, out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks, tags, xform, pics);
         if ffirst < 0 {
             ffirst = fobj;
         }
@@ -5021,7 +5205,7 @@ pub(crate) fn pd_profile_body(streams: &mut crate::port::Cells, index: &mut crat
         panic!("{}", "imposition-tagged-pdf");
     }
     if (sk_of(sk_up()) > 1) || (jb_sheet_of(job, 0) > 0) {
-        return pd_imposed_pages(streams, index, sizes, fonts, states, xobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, metadata, meta, preferences, job, psheet, faces, fdefer, fdata);
+        return pd_imposed_pages(streams, index, sizes, fonts, states, xobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, metadata, meta, preferences, job, psheet, faces, fdefer, fdata, pics);
     }
     // P6.6: ONE-UP, A SHEETED PAGE'S CONTENT SITS IN PAST ITS BLEED AND
     // BAND (`ip-sheet-open`), so its links and destinations move with
@@ -5073,13 +5257,13 @@ pub(crate) fn pd_profile_body(streams: &mut crate::port::Cells, index: &mut crat
     if (any == 0) && (turned == 0) {
         crate::port::cells_drop(pboxes, 0);
     }
-    return pd_pages_of(streams, index, sizes, fonts, states, xobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, tags, metadata, meta, preferences, mapping, fields, job, pboxes, 0, faces, fdefer, fdata);
+    return pd_pages_of(streams, index, sizes, fonts, states, xobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, tags, metadata, meta, preferences, mapping, fields, job, pboxes, 0, faces, fdefer, fdata, pics);
 }
 pub fn pd_tagged_body(streams: &mut crate::port::Cells, index: &mut crate::port::Cells, sizes: &mut crate::port::Cells, fonts: &mut crate::port::Cells, alphas: &mut crate::port::Cells, imgbytes: &mut crate::port::Cells, images: &mut crate::port::Cells, mut xobjects: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut pbuf: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, flate: i32, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells, patterns: &mut crate::port::Cells, mut pobjs: &mut crate::port::Cells, forms: &mut crate::port::Cells, gbytes: &mut crate::port::Cells, annots: &mut crate::port::Cells, abytes: &mut crate::port::Cells, marks: &mut crate::port::Cells, mbytes: &mut crate::port::Cells, tags: &mut crate::port::Cells) -> i32 {
-    return pd_profile_body(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, tags, -1, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &[], &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+    return pd_profile_body(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, tags, -1, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &[], &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
 }
 pub fn pd_document_body(streams: &mut crate::port::Cells, index: &mut crate::port::Cells, sizes: &mut crate::port::Cells, fonts: &mut crate::port::Cells, alphas: &mut crate::port::Cells, imgbytes: &mut crate::port::Cells, images: &mut crate::port::Cells, mut xobjects: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut pbuf: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, flate: i32, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells, patterns: &mut crate::port::Cells, mut pobjs: &mut crate::port::Cells, forms: &mut crate::port::Cells, gbytes: &mut crate::port::Cells, annots: &mut crate::port::Cells, abytes: &mut crate::port::Cells, marks: &mut crate::port::Cells, mbytes: &mut crate::port::Cells, tags: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, preferences: &mut crate::port::Cells) -> i32 {
-    return pd_forms_document_body(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, tags, nodes, attrs, text, preferences, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &[], &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+    return pd_forms_document_body(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, tags, nodes, attrs, text, preferences, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &[], &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
 }
 pub(crate) fn pd_x_preflight(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, mut meta: &mut crate::port::Cells, alphas: &mut crate::port::Cells, forms: &mut crate::port::Cells, images: &mut crate::port::Cells, imgbytes: &mut crate::port::Cells, job: &mut crate::port::Cells) -> i32 {
     // B13: what a PDF/X claim forbids of the DOCUMENT, by name, before
@@ -5142,7 +5326,7 @@ pub(crate) fn pd_x_preflight(nodes: &mut crate::port::Cells, attrs: &mut crate::
     }
     return 0;
 }
-pub fn pd_forms_document_body(streams: &mut crate::port::Cells, index: &mut crate::port::Cells, sizes: &mut crate::port::Cells, fonts: &mut crate::port::Cells, alphas: &mut crate::port::Cells, imgbytes: &mut crate::port::Cells, images: &mut crate::port::Cells, mut xobjects: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut pbuf: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, flate: i32, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells, patterns: &mut crate::port::Cells, mut pobjs: &mut crate::port::Cells, forms: &mut crate::port::Cells, gbytes: &mut crate::port::Cells, annots: &mut crate::port::Cells, abytes: &mut crate::port::Cells, marks: &mut crate::port::Cells, mbytes: &mut crate::port::Cells, tags: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, preferences: &mut crate::port::Cells, fields: &mut crate::port::Cells, job: &mut crate::port::Cells, psheet: &mut crate::port::Cells, faces: &[&[u8]], fdefer: &mut crate::port::Cells, fdata: &mut crate::port::Cells) -> i32 {
+pub fn pd_forms_document_body(streams: &mut crate::port::Cells, index: &mut crate::port::Cells, sizes: &mut crate::port::Cells, fonts: &mut crate::port::Cells, alphas: &mut crate::port::Cells, imgbytes: &mut crate::port::Cells, images: &mut crate::port::Cells, mut xobjects: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut pbuf: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, flate: i32, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells, patterns: &mut crate::port::Cells, mut pobjs: &mut crate::port::Cells, forms: &mut crate::port::Cells, gbytes: &mut crate::port::Cells, annots: &mut crate::port::Cells, abytes: &mut crate::port::Cells, marks: &mut crate::port::Cells, mbytes: &mut crate::port::Cells, tags: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, preferences: &mut crate::port::Cells, fields: &mut crate::port::Cells, job: &mut crate::port::Cells, psheet: &mut crate::port::Cells, faces: &[&[u8]], fdefer: &mut crate::port::Cells, fdata: &mut crate::port::Cells, pics: &mut crate::port::Cells) -> i32 {
     pd_job_check(job);
     let meta: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut transparency: i32 = 0;
@@ -5200,7 +5384,7 @@ pub fn pd_forms_document_body(streams: &mut crate::port::Cells, index: &mut crat
     // the page tree (`pd-pages-of`).
     let kept: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let kept_n: i32 = pd_x_annots(annots, job, kept);
-    let root: i32 = pd_profile_body(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, kept, abytes, marks, mbytes, tags, -2, meta, preferences, fields, job, psheet, faces, fdefer, fdata);
+    let root: i32 = pd_profile_body(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, kept, abytes, marks, mbytes, tags, -2, meta, preferences, fields, job, psheet, faces, fdefer, fdata, pics);
     if kept_n < 0 {
         return -1;
     }

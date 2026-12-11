@@ -1,0 +1,7 @@
+M1: RED (emit 0, engine 1) M1 a use is its own name (no same-page lookup)
+M2: SURVIVED (emit 0, engine 0) M2 the resources name every picture (no recording read)
+M3: RED (emit 0, engine 1) M3 the page rows start at row nought
+M4: RED (emit 0, engine 1) M4 the pending index rebuilt at every lookup
+M5: RED (emit 0, engine 1) M5 the footnote arenas keep every note
+M6: RED (emit 0, engine 1) M6 the picture list scans for listed
+M2: RED (emit 0, engine 1) M2 the resources name every picture (no recording read)

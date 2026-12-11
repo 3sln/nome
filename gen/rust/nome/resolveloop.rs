@@ -216,6 +216,97 @@ pub(crate) fn rs_same(a: &mut Vec<u8>, at: i32, n: i32, b: &[u8]) -> i32 {
     }
     return 1;
 }
+pub(crate) fn rs_dx_hash(a: &mut Vec<u8>, at: i32, n: i32) -> i32 {
+    let mut h: i32 = n;
+    let mut i: i32 = 0;
+    while i < n {
+        h = ((h * 31) + ((a)[(at + i) as usize] as i32)) % 16777213;
+        i += 1;
+    }
+    return h;
+}
+pub(crate) fn rs_dx_blob_hash(b: &[u8]) -> i32 {
+    let n: i32 = crate::port::blob_len(b);
+    let mut h: i32 = crate::port::blob_len(b);
+    let mut i: i32 = 0;
+    while i < n {
+        h = ((h * 31) + crate::port::blob_u8(b, i)) % 16777213;
+        i += 1;
+    }
+    return h;
+}
+pub(crate) fn rs_dx_reset(mut dx: &mut crate::port::Cells) -> i32 {
+    // No index: nothing covered, no buckets.
+    crate::port::cells_drop(dx, 0);
+    crate::port::cells_push(dx, 0);
+    crate::port::cells_push(dx, 0);
+    return 0;
+}
+pub(crate) fn rs_dx_link(mut dx: &mut crate::port::Cells, k: i32, h: i32) -> i32 {
+    // Task `k`, whose URL hashes to `h`, at the head of its chain.
+    let buckets: i32 = crate::port::cells_at(dx, 1);
+    let slot: i32 = 2 + (h % buckets);
+    let cell: i32 = (2 + buckets) + (k * 2);
+    crate::port::cells_set(dx, cell, h);
+    crate::port::cells_set(dx, cell + 1, crate::port::cells_at(dx, slot));
+    crate::port::cells_set(dx, slot, k);
+    return 0;
+}
+pub(crate) fn rs_dx_sync(mut dx: &mut crate::port::Cells, names: &mut Vec<u8>, pending: &mut crate::port::Cells) -> i32 {
+    // Index every pending task not yet indexed; anew, twice as wide,
+    // when the tasks outgrow the buckets, or when `pending` was cleared.
+    if crate::port::cells_len(dx) < 2 {
+        rs_dx_reset(dx);
+    }
+    let tasks: i32 = crate::port::cells_len(pending) / rs_task_stride();
+    if crate::port::cells_at(dx, 0) > tasks {
+        rs_dx_reset(dx);
+    }
+    if tasks > crate::port::cells_at(dx, 1) {
+        let mut buckets: i32 = 16;
+        let mut z: i32 = 0;
+        while buckets < tasks {
+            buckets *= 2;
+        }
+        rs_dx_reset(dx);
+        crate::port::cells_set(dx, 1, buckets);
+        while z < buckets {
+            crate::port::cells_push(dx, -1);
+            z += 1;
+        }
+    }
+    let mut k: i32 = crate::port::cells_at(dx, 0);
+    while k < tasks {
+        let b: i32 = k * rs_task_stride();
+        crate::port::cells_push(dx, 0);
+        crate::port::cells_push(dx, -1);
+        rs_dx_link(dx, k, rs_dx_hash(names, crate::port::cells_at(pending, b), crate::port::cells_at(pending, b + 1)));
+        k += 1;
+    }
+    crate::port::cells_set(dx, 0, tasks);
+    return 0;
+}
+pub fn rs_pending_has(mut dx: &mut crate::port::Cells, names: &mut Vec<u8>, pending: &mut crate::port::Cells, url: &[u8]) -> i32 {
+    // 1 when some pending task's URL is `url`'s bytes.
+    rs_dx_sync(dx, names, pending);
+    let buckets: i32 = crate::port::cells_at(dx, 1);
+    if buckets == 0 {
+        return 0;
+    }
+    let h: i32 = rs_dx_blob_hash(url);
+    let mut k: i32 = crate::port::cells_at(dx, 2 + (h % buckets));
+    while k >= 0 {
+        let cell: i32 = (2 + buckets) + (k * 2);
+        let b: i32 = k * rs_task_stride();
+        if crate::port::cells_at(dx, cell) == h {
+            if rs_same(names, crate::port::cells_at(pending, b), crate::port::cells_at(pending, b + 1), url) == 1 {
+                return 1;
+            }
+        }
+        k = crate::port::cells_at(dx, cell + 1);
+    }
+    return 0;
+}
 pub fn rs_face_wanted(st: &mut crate::port::Cells, rows: &mut crate::port::Cells, names: &mut Vec<u8>, i: i32) -> i32 {
     // R1. Whether face row `i` is fetched now: every authored and system
     // row; and a bundled one when a used family list reaches its family
@@ -906,7 +997,7 @@ pub fn rs_next(mut st: &mut crate::port::Cells, sheets: i32, mut rows: &mut crat
     }
     return 0;
 }
-pub fn rs_apply(mut st: &mut crate::port::Cells, rows: &mut crate::port::Cells, names: &mut Vec<u8>, mut pending: &mut crate::port::Cells, result: i32, handle: i32) -> i32 {
+pub fn rs_apply(mut st: &mut crate::port::Cells, rows: &mut crate::port::Cells, names: &mut Vec<u8>, mut pending: &mut crate::port::Cells, mut dx: &mut crate::port::Cells, result: i32, handle: i32) -> i32 {
     let cmd: i32 = crate::port::cells_at(st, 2);
     let phase: i32 = crate::port::cells_at(st, 0);
     let i: i32 = rs_at(st);
@@ -962,14 +1053,11 @@ pub fn rs_apply(mut st: &mut crate::port::Cells, rows: &mut crate::port::Cells, 
             rs_advance(st);
         } else {
             let mut duplicate: i32 = 0;
-            let mut p: i32 = 0;
             let url: &mut Vec<u8> = &mut Vec::<u8>::new();
             rs_url_of(rows, names, i, 7, url);
-            while p < crate::port::cells_len(pending) {
-                if rs_same(names, crate::port::cells_at(pending, p), crate::port::cells_at(pending, p + 1), &(url)[..]) == 1 {
-                    duplicate = 1;
-                }
-                p += 3;
+            // D1653: through the pending URLs' index (`rs-pending-has`).
+            if phase == 2 {
+                duplicate = rs_pending_has(dx, names, pending, &(url)[..]);
             }
             if (phase == 2) && (duplicate == 1) {
                 rs_advance(st);
@@ -1008,6 +1096,7 @@ pub fn rs_apply(mut st: &mut crate::port::Cells, rows: &mut crate::port::Cells, 
     }
     if cmd == rs_batch_images() {
         crate::port::cells_drop(pending, 0);
+        rs_dx_reset(dx);
         rs_phase(st, 3);
     }
     if cmd == rs_plan_css() {

@@ -191,6 +191,97 @@ internal static class Resolveloop {
         }
         return 1;
     }
+    internal static int RsDxHash(Port.Bytes a, int at, int n) {
+        int h = n;
+        int i = 0;
+        while (i < n) {
+            h = ((h * 31) + Port.BytesAt(a, at + i)) % 16777213;
+            i += 1;
+        }
+        return h;
+    }
+    internal static int RsDxBlobHash(byte[] b) {
+        int n = Port.BlobLen(b);
+        int h = Port.BlobLen(b);
+        int i = 0;
+        while (i < n) {
+            h = ((h * 31) + Port.BlobU8(b, i)) % 16777213;
+            i += 1;
+        }
+        return h;
+    }
+    internal static int RsDxReset(Port.Cells dx) {
+        // No index: nothing covered, no buckets.
+        Port.CellsDrop(dx, 0);
+        Port.CellsPush(dx, 0);
+        Port.CellsPush(dx, 0);
+        return 0;
+    }
+    internal static int RsDxLink(Port.Cells dx, int k, int h) {
+        // Task `k`, whose URL hashes to `h`, at the head of its chain.
+        int buckets = Port.CellsAt(dx, 1);
+        int slot = 2 + (h % buckets);
+        int cell = (2 + buckets) + (k * 2);
+        Port.CellsSet(dx, cell, h);
+        Port.CellsSet(dx, cell + 1, Port.CellsAt(dx, slot));
+        Port.CellsSet(dx, slot, k);
+        return 0;
+    }
+    internal static int RsDxSync(Port.Cells dx, Port.Bytes names, Port.Cells pending) {
+        // Index every pending task not yet indexed; anew, twice as wide,
+        // when the tasks outgrow the buckets, or when `pending` was cleared.
+        if (Port.CellsLen(dx) < 2) {
+            RsDxReset(dx);
+        }
+        int tasks = Port.CellsLen(pending) / RsTaskStride();
+        if (Port.CellsAt(dx, 0) > tasks) {
+            RsDxReset(dx);
+        }
+        if (tasks > Port.CellsAt(dx, 1)) {
+            int buckets = 16;
+            int z = 0;
+            while (buckets < tasks) {
+                buckets *= 2;
+            }
+            RsDxReset(dx);
+            Port.CellsSet(dx, 1, buckets);
+            while (z < buckets) {
+                Port.CellsPush(dx, -1);
+                z += 1;
+            }
+        }
+        int k = Port.CellsAt(dx, 0);
+        while (k < tasks) {
+            int b = k * RsTaskStride();
+            Port.CellsPush(dx, 0);
+            Port.CellsPush(dx, -1);
+            RsDxLink(dx, k, RsDxHash(names, Port.CellsAt(pending, b), Port.CellsAt(pending, b + 1)));
+            k += 1;
+        }
+        Port.CellsSet(dx, 0, tasks);
+        return 0;
+    }
+    public static int RsPendingHas(Port.Cells dx, Port.Bytes names, Port.Cells pending, byte[] url) {
+        // 1 when some pending task's URL is `url`'s bytes.
+        RsDxSync(dx, names, pending);
+        int buckets = Port.CellsAt(dx, 1);
+        if (buckets == 0) {
+            return 0;
+        }
+        int h = RsDxBlobHash(url);
+        int k = Port.CellsAt(dx, 2 + (h % buckets));
+        while (k >= 0) {
+            int cell = (2 + buckets) + (k * 2);
+            int b = k * RsTaskStride();
+            if (Port.CellsAt(dx, cell) == h) {
+                if (RsSame(names, Port.CellsAt(pending, b), Port.CellsAt(pending, b + 1), url) == 1) {
+                    return 1;
+                }
+            }
+            k = Port.CellsAt(dx, cell + 1);
+        }
+        return 0;
+    }
     public static int RsFaceWanted(Port.Cells st, Port.Cells rows, Port.Bytes names, int i) {
         // R1. Whether face row `i` is fetched now: every authored and system
         // row; and a bundled one when a used family list reaches its family
@@ -881,7 +972,7 @@ internal static class Resolveloop {
         }
         return 0;
     }
-    public static int RsApply(Port.Cells st, Port.Cells rows, Port.Bytes names, Port.Cells pending, int result, int handle) {
+    public static int RsApply(Port.Cells st, Port.Cells rows, Port.Bytes names, Port.Cells pending, Port.Cells dx, int result, int handle) {
         int cmd = Port.CellsAt(st, 2);
         int phase = Port.CellsAt(st, 0);
         int i = RsAt(st);
@@ -937,14 +1028,11 @@ internal static class Resolveloop {
                 RsAdvance(st);
             } else {
                 int duplicate = 0;
-                int p = 0;
                 Port.Bytes url = Port.NewBytes();
                 RsUrlOf(rows, names, i, 7, url);
-                while (p < Port.CellsLen(pending)) {
-                    if (RsSame(names, Port.CellsAt(pending, p), Port.CellsAt(pending, p + 1), Port.BytesBlob(url)) == 1) {
-                        duplicate = 1;
-                    }
-                    p += 3;
+                // D1653: through the pending URLs' index (`rs-pending-has`).
+                if (phase == 2) {
+                    duplicate = RsPendingHas(dx, names, pending, Port.BytesBlob(url));
                 }
                 if ((phase == 2) && (duplicate == 1)) {
                     RsAdvance(st);
@@ -983,6 +1071,7 @@ internal static class Resolveloop {
         }
         if (cmd == RsBatchImages()) {
             Port.CellsDrop(pending, 0);
+            RsDxReset(dx);
             RsPhase(st, 3);
         }
         if (cmd == RsPlanCss()) {

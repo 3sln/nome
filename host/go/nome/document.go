@@ -981,7 +981,7 @@ func (d *Document) resolveStage(e *Engine) int {
 	res := d.expandResources()
 	res.ChargeFrom(d.resBytes)
 	defer func() { d.resBytes = res.Charged() }()
-	st, cache, rows, pending := port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()
+	st, cache, rows, pending, pendingIndex := port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()
 	svgSources := port.NewCells()
 	cached, names, url := port.NewBytes(), port.NewBytes(), port.NewBytes()
 	base := []byte(d.baseURL())
@@ -1193,7 +1193,7 @@ func (d *Document) resolveStage(e *Engine) int {
 				Descr:  text(port.CellsAt(rows, b+3), port.CellsAt(rows, b+4)),
 				url:    string(url.V), pending: true})
 		}
-		resolveloop.RsApply(st, rows, names, pending, result, handle)
+		resolveloop.RsApply(st, rows, names, pending, pendingIndex, result, handle)
 		d.deferred = int(resolveloop.RsDeferred(st))
 	}
 	d.deferred = int(resolveloop.RsDeferred(st))

@@ -957,7 +957,7 @@ internal static class Emitloop {
         }
         return count;
     }
-    internal static int EpFormOps(Port.Cells sub, int x, int left, int bottom, Port.Cells imgrows, int bgbase, int page, Port.Cells patterns, Port.Cells gforms, Port.Cells gbytes, Port.Cells kseen, Port.Cells fields) {
+    internal static int EpFormOps(Port.Cells sub, int x, int left, int bottom, Port.Cells imgrows, int bgbase, int page, Port.Cells patterns, Port.Cells gforms, Port.Cells gbytes, Port.Cells kseen, Port.Cells fields, Port.Cells pics) {
         // A widget's tape as an appearance stream onto `fields`: moved left
         // by its x and flipped at its bottom, so its border box's lower-left
         // corner is the Form's origin. `left` is the page's own shift, so
@@ -967,12 +967,14 @@ internal static class Emitloop {
         Port.Cells ops = Port.NewCells();
         int start = Port.CellsLen(fields);
         Pdfdl.PdShift(shift, Acroform.AfMargin() - x);
-        Pdfdl.PdTaggedOps(sub, bottom, imgrows, bgbase, page, patterns, ops, gforms, gbytes, left, kseen, Port.NewCells());
+        // D1651: its pictures named and recorded as the page's (`pics`):
+        // a widget's appearance streams take the page's resources.
+        Pdfdl.PdColourOps(sub, bottom, imgrows, bgbase, page, patterns, ops, gforms, gbytes, left, kseen, Port.NewCells(), Port.NewCells(), pics);
         EpCopy(shift, fields);
         EpCopy(ops, fields);
         return start;
     }
-    public static int EpFormAps(Port.Cells subs, Port.Cells sidx, Port.Cells radii, Port.Cells imgrows, int bgbase, int page, int left, Port.Cells patterns, Port.Cells gforms, Port.Cells gbytes, Port.Cells kseen, Port.Cells fields) {
+    public static int EpFormAps(Port.Cells subs, Port.Cells sidx, Port.Cells radii, Port.Cells imgrows, int bgbase, int page, int left, Port.Cells patterns, Port.Cells gforms, Port.Cells gbytes, Port.Cells kseen, Port.Cells fields, Port.Cells pics) {
         // Every split widget's appearance streams, appended to `fields`: the
         // state the page drew and, for a button, its other state; and `/DA`'s
         // size and colour from the first value glyphs. Runs after the page's
@@ -987,7 +989,7 @@ internal static class Emitloop {
             int wd = Acroform.AfW(fields, w, Acroform.AfwW());
             int ht = Acroform.AfW(fields, w, Acroform.AfwH());
             Port.CellsAppend(sub, subs, Port.CellsAt(sidx, i + 1), Port.CellsAt(sidx, i + 2));
-            int cur = EpFormOps(sub, x, left, (y + ht) + Acroform.AfMargin(), imgrows, bgbase, page, patterns, gforms, gbytes, kseen, fields);
+            int cur = EpFormOps(sub, x, left, (y + ht) + Acroform.AfMargin(), imgrows, bgbase, page, patterns, gforms, gbytes, kseen, fields, pics);
             int curlen = Port.CellsLen(fields) - cur;
             Acroform.AfWSet(fields, w, Acroform.AfwCurAt(), cur);
             Acroform.AfWSet(fields, w, Acroform.AfwCurLen(), curlen);
@@ -1007,7 +1009,7 @@ internal static class Emitloop {
                 Port.Cells alt = Port.NewCells();
                 Port.Cells apath = Port.NewCells();
                 if (Formpaint.FpAlternate(radii, Acroform.AfW(fields, w, Acroform.AfwBox()), x, y, wd, ht, apath, alt) == 1) {
-                    int other = EpFormOps(alt, x, left, (y + ht) + Acroform.AfMargin(), imgrows, bgbase, page, patterns, gforms, gbytes, kseen, fields);
+                    int other = EpFormOps(alt, x, left, (y + ht) + Acroform.AfMargin(), imgrows, bgbase, page, patterns, gforms, gbytes, kseen, fields, pics);
                     int otherlen = Port.CellsLen(fields) - other;
                     Acroform.AfWSet(fields, w, Acroform.AfwAltAt(), other);
                     Acroform.AfWSet(fields, w, Acroform.AfwAltLen(), otherlen);
@@ -1069,9 +1071,9 @@ internal static class Emitloop {
         return EpPagesColour(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, Port.NewCells(), Port.NewCells(), EpOneUp());
     }
     public static int EpPagesColour(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells images, Port.Cells lattice, Port.Cells index, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, Port.Cells imgrows, Port.Cells imgbytes, Port.Cells svgprepared, int bgbase, byte[][] faces, Port.Cells streams, Port.Cells pindex, Port.Cells psizes, Port.Cells patterns, Port.Cells gforms, Port.Cells gbytes, Port.Cells alphas, Port.Cells keeps, Port.Cells kspan, Port.Cells tags, Port.Cells limitBudget, Port.Cells fields, Port.Cells xform, Port.Cells psheet, int wrap) {
-        return EpPagesFile(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, xform, psheet, wrap, Port.NewCells(), Port.NewCells(), 0);
+        return EpPagesFile(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, xform, psheet, wrap, Port.NewCells(), Port.NewCells(), 0, Port.NewCells());
     }
-    public static int EpPagesFile(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells images, Port.Cells lattice, Port.Cells index, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, Port.Cells imgrows, Port.Cells imgbytes, Port.Cells svgprepared, int bgbase, byte[][] faces, Port.Cells streams, Port.Cells pindex, Port.Cells psizes, Port.Cells patterns, Port.Cells gforms, Port.Cells gbytes, Port.Cells alphas, Port.Cells keeps, Port.Cells kspan, Port.Cells tags, Port.Cells limitBudget, Port.Cells fields, Port.Cells xform, Port.Cells psheet, int wrap, Port.Cells @out, Port.Cells xref, int flush) {
+    public static int EpPagesFile(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells images, Port.Cells lattice, Port.Cells index, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, Port.Cells imgrows, Port.Cells imgbytes, Port.Cells svgprepared, int bgbase, byte[][] faces, Port.Cells streams, Port.Cells pindex, Port.Cells psizes, Port.Cells patterns, Port.Cells gforms, Port.Cells gbytes, Port.Cells alphas, Port.Cells keeps, Port.Cells kspan, Port.Cells tags, Port.Cells limitBudget, Port.Cells fields, Port.Cells xform, Port.Cells psheet, int wrap, Port.Cells @out, Port.Cells xref, int flush, Port.Cells pics) {
         // `ep-pages-colour`, and with the file begun (`out`, `xref`; D1630) each
         // window's content streams written into it as the window flushes.
         // Every page's display list as a content stream: the area moved
@@ -1203,9 +1205,9 @@ internal static class Emitloop {
             if (Acroform.AfWidgets(fields) > 0) {
                 EpFormSplit(tape, fields, radii, pg, subs, sidx);
             }
-            Pdfdl.PdColourOps(tape, EpFlip(geo, prog, pg), imgrows, bgbase, pg, patterns, ops, gforms, gbytes, EpPageGeo(geo, prog, pg, Pagectx.PcxGeoAreaLeft()), kseen, tags, xform);
+            Pdfdl.PdColourOps(tape, EpFlip(geo, prog, pg), imgrows, bgbase, pg, patterns, ops, gforms, gbytes, EpPageGeo(geo, prog, pg, Pagectx.PcxGeoAreaLeft()), kseen, tags, xform, pics);
             if (Port.CellsLen(sidx) > 0) {
-                EpFormAps(subs, sidx, radii, imgrows, bgbase, pg, EpPageGeo(geo, prog, pg, Pagectx.PcxGeoAreaLeft()), patterns, gforms, gbytes, kseen, fields);
+                EpFormAps(subs, sidx, radii, imgrows, bgbase, pg, EpPageGeo(geo, prog, pg, Pagectx.PcxGeoAreaLeft()), patterns, gforms, gbytes, kseen, fields, pics);
             }
             Pdfdl.PdShift(shift, EpPageGeo(geo, prog, pg, Pagectx.PcxGeoAreaLeft()));
             // P6.6: A PAGE WITH MARKS OR A BLEED (css-page-3 7.2, 7.3) one-up

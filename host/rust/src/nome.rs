@@ -3488,7 +3488,7 @@ impl Document {
         let mut res=self.res.take().unwrap();
         let base=self.base_url().into_bytes();
         let mut st=port::Cells::new(); let mut cache=port::Cells::new();
-        let mut rows=port::Cells::new(); let mut pending=port::Cells::new();
+        let mut rows=port::Cells::new(); let mut pending=port::Cells::new(); let mut pending_index=port::Cells::new();
         let mut svg_sources=port::Cells::new();
         let mut cached=Vec::new(); let mut names=Vec::new(); let mut url=Vec::new();
         let mut raw:Vec<Vec<u8>>=Vec::new(); let mut fetched=Vec::new(); let mut image=0usize;
@@ -3612,7 +3612,7 @@ impl Document {
                 let b=i as i32*resolveloop::rs_face_stride();
                 self.faces.push(Face{family:rs_field(&names,&rows,b+1),descr:rs_field(&names,&rows,b+3),sfnt:std::borrow::Cow::Borrowed(&[]),kind:String::new(),units_per_em:0,url:u,pending:true});
             }
-            resolveloop::rs_apply(&mut st,&mut rows,&mut names,&mut pending,result,handle); self.deferred=resolveloop::rs_deferred(&mut st);
+            resolveloop::rs_apply(&mut st,&mut rows,&mut names,&mut pending,&mut pending_index,result,handle); self.deferred=resolveloop::rs_deferred(&mut st);
         }
         self.deferred=resolveloop::rs_deferred(&mut st); self.disp=None; self.boxes=None; self.resolved=true;
         self.res_bytes=res.charged(); self.res=Some(res); resolveloop::rs_loaded(&mut st)

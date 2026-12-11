@@ -3536,6 +3536,15 @@ final class Generated {
                 // matches the sheet's `::footnote-call`, so `cw-pseudo`
                 // cascaded both pseudo-elements for every element and
                 // each note then scanned all of them for its own.
+                // D1653 (B21 ST29): AND THE ARENAS HOLD THIS NOTE'S
+                // ROWS ALONE. Every reader of them asks for `el`
+                // (`su-pseudo-resolve`'s `sv-find`, `cv-specified`, the
+                // copy into `style` below), so the rows of the notes
+                // before it answered nothing but were scanned per note:
+                // notes x rows. `el`'s rows keep their order, so every
+                // lookup finds the row it found before.
+                Port.cellsDrop(call, 0);
+                Port.cellsDrop(marker, 0);
                 Cascadeloop.cwPseudoAt(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, call, Selectors.psFootnoteCall(), i);
                 Cascadeloop.cwPseudoAt(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, marker, Selectors.psFootnoteMarker(), i);
                 gnFootnotePseudo(style, index, nodes, cnames, ctext, cdt, cdx, cdb, call, attrs, cimg, text, pgen, pimg, gcx, el, Boxtree.pgFootnoteCall(), Selectors.psFootnoteCall(), Cascadeloop.cwDocEl(cel), paged);
@@ -3551,40 +3560,50 @@ final class Generated {
         return Cascadeloop.cwElCount(cel);
     }
     public static int gnPictureList(Port.Cells boxes, Port.Cells nodes, byte[] t, Port.Cells rows, Port.Cells imgs, Port.Cells pgen, Port.Cells out) {
+        // D1653 (B21 ST27): `listed` marks an element already in `out` and
+        // `owner` is each generated chain node's owning element, built once
+        // on the first detached picture: a picture asked `out` and walked
+        // every chain of `pgen` for itself, elements x pictures. The chains
+        // are walked in the order the scan walked them, so a node two chains
+        // hold keeps the later owner, as the scan's last match did.
         Port.cellsDrop(out, 0);
         int b = 0;
         int el = 0;
         int n = Dom.nodeCount(nodes);
+        Port.Cells listed = Port.newCells();
+        Port.Cells owner = Port.newCells();
+        Port.cellsFill(listed, n, 0);
         while (b < Boxtree.bxCount(boxes)) {
             int be = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
             if (Paintfill.pfImageWidth(imgs, be) >= 0) {
                 Port.cellsPush(out, be);
+                if ((be >= 0) && (be < n)) {
+                    Port.cellsSet(listed, be, 1);
+                }
             }
             b += 1;
         }
         while (el < n) {
             if (Paintfill.pfImageWidth(imgs, el) >= 0) {
-                int seen = 0;
-                int j = 0;
                 int origin = el;
-                while (j < Port.cellsLen(out)) {
-                    if (Port.cellsAt(out, j) == el) {
-                        seen = 1;
-                    }
-                    j += 1;
-                }
-                if (seen == 0) {
+                if (Port.cellsAt(listed, el) == 0) {
                     if (Dom.nodeAt(nodes, origin, Dom.nfParent()) < 0) {
-                        int at = 2;
-                        while (at < Port.cellsLen(pgen)) {
-                            int c = Port.cellsAt(pgen, at) - 1;
-                            while (c >= 0) {
-                                if (c == el) {
-                                    origin = at / Boxtree.pgStride();
+                        if (Port.cellsLen(owner) == 0) {
+                            int at = 2;
+                            Port.cellsFill(owner, n, -1);
+                            while (at < Port.cellsLen(pgen)) {
+                                int c = Port.cellsAt(pgen, at) - 1;
+                                while (c >= 0) {
+                                    if (c < n) {
+                                        Port.cellsSet(owner, c, at / Boxtree.pgStride());
+                                    }
+                                    c = Dom.nodeAt(nodes, c, Dom.nfNext());
                                 }
-                                c = Dom.nodeAt(nodes, c, Dom.nfNext());
+                                at += Boxtree.pgSize();
                             }
-                            at += Boxtree.pgSize();
+                        }
+                        if (Port.cellsAt(owner, el) >= 0) {
+                            origin = Port.cellsAt(owner, el);
                         }
                     }
                     while (origin >= 0) {

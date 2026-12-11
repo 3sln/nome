@@ -3536,6 +3536,15 @@ internal static class Generated {
                 // matches the sheet's `::footnote-call`, so `cw-pseudo`
                 // cascaded both pseudo-elements for every element and
                 // each note then scanned all of them for its own.
+                // D1653 (B21 ST29): AND THE ARENAS HOLD THIS NOTE'S
+                // ROWS ALONE. Every reader of them asks for `el`
+                // (`su-pseudo-resolve`'s `sv-find`, `cv-specified`, the
+                // copy into `style` below), so the rows of the notes
+                // before it answered nothing but were scanned per note:
+                // notes x rows. `el`'s rows keep their order, so every
+                // lookup finds the row it found before.
+                Port.CellsDrop(call, 0);
+                Port.CellsDrop(marker, 0);
                 Cascadeloop.CwPseudoAt(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, call, Selectors.PsFootnoteCall(), i);
                 Cascadeloop.CwPseudoAt(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, marker, Selectors.PsFootnoteMarker(), i);
                 GnFootnotePseudo(style, index, nodes, cnames, ctext, cdt, cdx, cdb, call, attrs, cimg, text, pgen, pimg, gcx, el, Boxtree.PgFootnoteCall(), Selectors.PsFootnoteCall(), Cascadeloop.CwDocEl(cel), paged);
@@ -3551,40 +3560,50 @@ internal static class Generated {
         return Cascadeloop.CwElCount(cel);
     }
     public static int GnPictureList(Port.Cells boxes, Port.Cells nodes, byte[] t, Port.Cells rows, Port.Cells imgs, Port.Cells pgen, Port.Cells @out) {
+        // D1653 (B21 ST27): `listed` marks an element already in `out` and
+        // `owner` is each generated chain node's owning element, built once
+        // on the first detached picture: a picture asked `out` and walked
+        // every chain of `pgen` for itself, elements x pictures. The chains
+        // are walked in the order the scan walked them, so a node two chains
+        // hold keeps the later owner, as the scan's last match did.
         Port.CellsDrop(@out, 0);
         int b = 0;
         int el = 0;
         int n = Dom.NodeCount(nodes);
+        Port.Cells listed = Port.NewCells();
+        Port.Cells owner = Port.NewCells();
+        Port.CellsFill(listed, n, 0);
         while (b < Boxtree.BxCount(boxes)) {
             int be = Boxtree.BxAt(boxes, b, Boxtree.BfEl());
             if (Paintfill.PfImageWidth(imgs, be) >= 0) {
                 Port.CellsPush(@out, be);
+                if ((be >= 0) && (be < n)) {
+                    Port.CellsSet(listed, be, 1);
+                }
             }
             b += 1;
         }
         while (el < n) {
             if (Paintfill.PfImageWidth(imgs, el) >= 0) {
-                int seen = 0;
-                int j = 0;
                 int origin = el;
-                while (j < Port.CellsLen(@out)) {
-                    if (Port.CellsAt(@out, j) == el) {
-                        seen = 1;
-                    }
-                    j += 1;
-                }
-                if (seen == 0) {
+                if (Port.CellsAt(listed, el) == 0) {
                     if (Dom.NodeAt(nodes, origin, Dom.NfParent()) < 0) {
-                        int at = 2;
-                        while (at < Port.CellsLen(pgen)) {
-                            int c = Port.CellsAt(pgen, at) - 1;
-                            while (c >= 0) {
-                                if (c == el) {
-                                    origin = at / Boxtree.PgStride();
+                        if (Port.CellsLen(owner) == 0) {
+                            int at = 2;
+                            Port.CellsFill(owner, n, -1);
+                            while (at < Port.CellsLen(pgen)) {
+                                int c = Port.CellsAt(pgen, at) - 1;
+                                while (c >= 0) {
+                                    if (c < n) {
+                                        Port.CellsSet(owner, c, at / Boxtree.PgStride());
+                                    }
+                                    c = Dom.NodeAt(nodes, c, Dom.NfNext());
                                 }
-                                c = Dom.NodeAt(nodes, c, Dom.NfNext());
+                                at += Boxtree.PgSize();
                             }
-                            at += Boxtree.PgSize();
+                        }
+                        if (Port.CellsAt(owner, el) >= 0) {
+                            origin = Port.CellsAt(owner, el);
                         }
                     }
                     while (origin >= 0) {

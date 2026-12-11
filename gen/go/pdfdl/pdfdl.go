@@ -950,7 +950,140 @@ func pdImageName(out *port.Cells, id int32) int32 {
 	return 0
 }
 
-func pdImage(tape *port.Cells, at int32, height int32, index *port.Cells, out *port.Cells) int32 {
+func PdPicsBegin(pics *port.Cells) int32 {
+	port.CellsDrop(pics, 0)
+	port.CellsPush(pics, 0)
+	port.CellsPush(pics, 0)
+	return 0
+}
+
+func pdPicsStride() int32 {
+	return 3
+}
+
+func pdPicPart(h int32, v int32) int32 {
+	var r int32 = v % 1000003
+	if r < 0 {
+		r += 1000003
+	}
+	return ((h * 31) + r) % 1000003
+}
+
+func pdPicHash(images *port.Cells, id int32) int32 {
+	return pdPicPart(pdPicPart(pdPicPart(7, pdImageCell(images, id, 0)), pdImageCell(images, id, 1)), pdImageCell(images, id, 5))
+}
+
+func pdPicSame(images *port.Cells, a int32, b int32) int32 {
+	if pdImageCell(images, a, 0) != pdImageCell(images, b, 0) {
+		return 0
+	}
+	if pdImageCell(images, a, 1) != pdImageCell(images, b, 1) {
+		return 0
+	}
+	if pdImageCell(images, a, 5) != pdImageCell(images, b, 5) {
+		return 0
+	}
+	return 1
+}
+
+func pdPicsRow(pics *port.Cells, r int32, f int32) int32 {
+	picsV := pics.V
+	return picsV[((2+picsV[0])+(r*pdPicsStride()))+f]
+}
+
+func pdPicsRehash(pics *port.Cells, images *port.Cells, buckets int32) int32 {
+	// Every row again under `buckets` chains, oldest first, so each
+	// chain's head is its newest row.
+	var rows *port.Cells = port.NewCells()
+	var n int32 = port.CellsAt(pics, 1)
+	var r int32 = 0
+	var z int32 = 0
+	for r < n {
+		port.CellsPush(rows, pdPicsRow(pics, r, 0))
+		port.CellsPush(rows, pdPicsRow(pics, r, 1))
+		r += 1
+	}
+	port.CellsDrop(pics, 0)
+	port.CellsPush(pics, buckets)
+	port.CellsPush(pics, n)
+	for z < buckets {
+		port.CellsPush(pics, -1)
+		z += 1
+	}
+	r = 0
+	for r < n {
+		var id int32 = port.CellsAt(rows, (r*2)+1)
+		var slot int32 = 2 + (pdPicHash(images, id) % buckets)
+		port.CellsPush(pics, port.CellsAt(rows, r*2))
+		port.CellsPush(pics, id)
+		port.CellsPush(pics, port.CellsAt(pics, slot))
+		port.CellsSet(pics, slot, r)
+		r += 1
+	}
+	return 0
+}
+
+func PdPicsName(pics *port.Cells, images *port.Cells, page int32, id int32) int32 {
+	imagesV := images.V
+	// The name picture `id` is drawn by on `page`: the id of the page's
+	// first use of its bytes, recorded if this is that use. Pages come
+	// in order, so the newest row of the key is this page's or none is.
+	if port.CellsLen(pics) < 2 {
+		return id
+	}
+	if (id < 0) || ((id * PdImageStride()) >= int32(len(imagesV))) {
+		return id
+	}
+	var buckets int32 = port.CellsAt(pics, 0)
+	if buckets > 0 {
+		var r int32 = port.CellsAt(pics, 2+(pdPicHash(images, id)%buckets))
+		for r >= 0 {
+			var other int32 = pdPicsRow(pics, r, 1)
+			if pdPicSame(images, other, id) == 1 {
+				if pdPicsRow(pics, r, 0) == page {
+					return other
+				}
+				r = -1
+			} else {
+				r = pdPicsRow(pics, r, 2)
+			}
+		}
+	}
+	if port.CellsAt(pics, 1) >= port.CellsAt(pics, 0) {
+		var grown int32 = port.CellsAt(pics, 0) * 2
+		if grown < 16 {
+			grown = 16
+		}
+		pdPicsRehash(pics, images, grown)
+	}
+	var wide int32 = port.CellsAt(pics, 0)
+	var slot int32 = 2 + (pdPicHash(images, id) % wide)
+	var row int32 = port.CellsAt(pics, 1)
+	port.CellsPush(pics, page)
+	port.CellsPush(pics, id)
+	port.CellsPush(pics, port.CellsAt(pics, slot))
+	port.CellsSet(pics, slot, row)
+	port.CellsSet(pics, 1, row+1)
+	return id
+}
+
+func pdPicsFirst(pics *port.Cells, page int32) int32 {
+	picsV := pics.V
+	// The first row of `page` or a later one: rows are in page order.
+	var lo int32 = 0
+	var hi int32 = picsV[1]
+	for lo < hi {
+		var mid int32 = (lo + hi) / 2
+		if pdPicsRow(pics, mid, 0) < page {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	return lo
+}
+
+func pdImage(tape *port.Cells, at int32, height int32, index *port.Cells, out *port.Cells, pics *port.Cells, page int32) int32 {
 	// One image command as `q w 0 0 h x y cm /Im3 Do Q`. Answers 1, or
 	// nought for an image that has no XObject.
 	var id int32 = displaylist.DlImageId(tape, at)
@@ -976,7 +1109,7 @@ func pdImage(tape *port.Cells, at int32, height int32, index *port.Cells, out *p
 	pdfwrite.PwLu(out, height-(y+h))
 	pdSp(out)
 	pdOp2(out, 99, 109)
-	pdImageName(out, id)
+	pdImageName(out, PdPicsName(pics, index, page, id))
 	pdSp(out)
 	pdOp2(out, 68, 111)
 	pdOp1(out, 81)
@@ -1715,10 +1848,10 @@ func PdDrawsNothing(tape *port.Cells, at int32) int32 {
 }
 
 func PdTaggedOps(tape *port.Cells, height int32, images *port.Cells, tbase int32, page int32, patterns *port.Cells, out *port.Cells, forms *port.Cells, gbytes *port.Cells, left int32, widths *port.Cells, tags *port.Cells) int32 {
-	return PdColourOps(tape, height, images, tbase, page, patterns, out, forms, gbytes, left, widths, tags, port.NewCells())
+	return PdColourOps(tape, height, images, tbase, page, patterns, out, forms, gbytes, left, widths, tags, port.NewCells(), port.NewCells())
 }
 
-func PdColourOps(tape *port.Cells, height int32, images *port.Cells, tbase int32, page int32, patterns *port.Cells, out *port.Cells, forms *port.Cells, gbytes *port.Cells, left int32, widths *port.Cells, tags *port.Cells, xform *port.Cells) int32 {
+func PdColourOps(tape *port.Cells, height int32, images *port.Cells, tbase int32, page int32, patterns *port.Cells, out *port.Cells, forms *port.Cells, gbytes *port.Cells, left int32, widths *port.Cells, tags *port.Cells, xform *port.Cells, pics *port.Cells) int32 {
 	tapeV := tape.V
 	// One page's display list as a content stream's operators. Answers
 	// how many commands it turned into operators -- which is not how
@@ -1828,7 +1961,7 @@ func PdColourOps(tape *port.Cells, height int32, images *port.Cells, tbase int32
 				pdSp(out)
 				pdOp2(out, 99, 109)
 				pdfsvgstate.PsOpen(out, 1, at)
-				pdImageName(out, displaylist.DlArg(tape, at, 0))
+				pdImageName(out, PdPicsName(pics, images, page, displaylist.DlArg(tape, at, 0)))
 				pdSp(out)
 				pdOp2(out, 68, 111)
 				pdfsvgstate.PsClose(out)
@@ -1861,7 +1994,7 @@ func PdColourOps(tape *port.Cells, height int32, images *port.Cells, tbase int32
 				wrote += pdText(tape, at, height, left, widths, out, xform)
 			}
 			if displaylist.DlOp(tape, at) == displaylist.DlImage() {
-				wrote += pdImage(tape, at, height, images, out)
+				wrote += pdImage(tape, at, height, images, out, pics, page)
 			}
 			if (displaylist.DlOp(tape, at) == displaylist.DlTile()) || (displaylist.DlOp(tape, at) == displaylist.DlCropTile()) {
 				wrote += pdTile(tape, at, height, images, tbase, page, ctm, patterns, out)
@@ -2629,12 +2762,39 @@ func pdColourSpaces(out *port.Cells, alphas *port.Cells, reg int32) int32 {
 	return 1
 }
 
-func pdResourcesReg(out *port.Cells, fonts *port.Cells, alphas *port.Cells, xobjects *port.Cells, patterns *port.Cells, pobjs *port.Cells, page int32, forms *port.Cells, ffirst int32, reg int32) int32 {
+func pdPicsOwnFirst(pics *port.Cells, page int32) int32 {
+	picsV := pics.V
+	if int32(len(picsV)) < 2 {
+		return 0
+	}
+	return pdPicsFirst(pics, page)
+}
+
+func pdPicsOwnCount(pics *port.Cells, page int32, first int32, xobjects *port.Cells) int32 {
+	picsV := pics.V
+	// How many pictures the resources name: `page`'s rows with an
+	// object, or every picture in `xobjects` without a recording.
+	if int32(len(picsV)) < 2 {
+		return port.CellsLen(xobjects) / 2
+	}
+	var r int32 = first
+	var n int32 = 0
+	for (r < picsV[1]) && (pdPicsRow(pics, r, 0) == page) {
+		if pdXobjectOf(xobjects, pdPicsRow(pics, r, 1)) >= 0 {
+			n += 1
+		}
+		r += 1
+	}
+	return n
+}
+
+func pdResourcesReg(out *port.Cells, fonts *port.Cells, alphas *port.Cells, xobjects *port.Cells, patterns *port.Cells, pobjs *port.Cells, page int32, forms *port.Cells, ffirst int32, reg int32, pics *port.Cells) int32 {
 	fontsV := fonts.V
 	alphasV := alphas.V
 	patternsV := patterns.V
 	pobjsV := pobjs.V
 	formsV := forms.V
+	picsV := pics.V
 	// A page's `/Resources`, §7.8.3's `a dictionary containing any
 	// resources required by the page`. AN INLINE DICTIONARY AND NOT AN
 	// INDIRECT OBJECT, which Table 30 permits -- the entry is `dictionary`
@@ -2652,9 +2812,13 @@ func pdResourcesReg(out *port.Cells, fonts *port.Cells, alphas *port.Cells, xobj
 	// it does not use costs a few bytes, and one that fails to declare a
 	// state it does use is a page a reader refuses. The per-page set is an
 	// optimisation with a walk behind it and is not taken.
+	// D1651: WITH A RECORDING (`pics`), the pictures `page` drew, a name
+	// each (`pd-pics-name`); without one, every picture in `xobjects`.
 	var states int32 = pdStateCount(alphas)
 	var faces int32 = int32(len(fontsV))
-	var pictures int32 = port.CellsLen(xobjects) / 2
+	var own int32 = int32(len(picsV))
+	var pfirst int32 = pdPicsOwnFirst(pics, page)
+	var pictures int32 = pdPicsOwnCount(pics, page, pfirst, xobjects)
 	var tiles int32 = pdPagePatterns(patterns, page)
 	var groups int32 = pdPageForms(forms, page)
 	pdNResources(out)
@@ -2725,13 +2889,28 @@ func pdResourcesReg(out *port.Cells, fonts *port.Cells, alphas *port.Cells, xobj
 		pdfwrite.PwSpace(out)
 		pdfwrite.PwDictOpen(out)
 		pdfwrite.PwSpace(out)
-		var k int32 = 0
-		for k < pictures {
-			pdImageName(out, port.CellsAt(xobjects, k*2))
-			pdfwrite.PwSpace(out)
-			pdfwrite.PwRef(out, port.CellsAt(xobjects, (k*2)+1))
-			pdfwrite.PwSpace(out)
-			k += 1
+		if own == 0 {
+			var k int32 = 0
+			for k < pictures {
+				pdImageName(out, port.CellsAt(xobjects, k*2))
+				pdfwrite.PwSpace(out)
+				pdfwrite.PwRef(out, port.CellsAt(xobjects, (k*2)+1))
+				pdfwrite.PwSpace(out)
+				k += 1
+			}
+		} else {
+			var r int32 = pfirst
+			for (r < picsV[1]) && (pdPicsRow(pics, r, 0) == page) {
+				var id int32 = pdPicsRow(pics, r, 1)
+				var obj int32 = pdXobjectOf(xobjects, id)
+				if obj >= 0 {
+					pdImageName(out, id)
+					pdfwrite.PwSpace(out)
+					pdfwrite.PwRef(out, obj)
+					pdfwrite.PwSpace(out)
+				}
+				r += 1
+			}
 		}
 		var rows int32 = int32(len(formsV)) / PdFormStride()
 		var fk int32 = 0
@@ -2777,8 +2956,8 @@ func pdResourcesReg(out *port.Cells, fonts *port.Cells, alphas *port.Cells, xobj
 	return 1
 }
 
-func pdResources(out *port.Cells, fonts *port.Cells, alphas *port.Cells, xobjects *port.Cells, patterns *port.Cells, pobjs *port.Cells, page int32, forms *port.Cells, ffirst int32) int32 {
-	return pdResourcesReg(out, fonts, alphas, xobjects, patterns, pobjs, page, forms, ffirst, 0)
+func pdResources(out *port.Cells, fonts *port.Cells, alphas *port.Cells, xobjects *port.Cells, patterns *port.Cells, pobjs *port.Cells, page int32, forms *port.Cells, ffirst int32, pics *port.Cells) int32 {
+	return pdResourcesReg(out, fonts, alphas, xobjects, patterns, pobjs, page, forms, ffirst, 0, pics)
 }
 
 func pdNForm(out *port.Cells) int32 {
@@ -2881,7 +3060,7 @@ func pdGroupCs(out *port.Cells, xform *port.Cells) int32 {
 	return 0
 }
 
-func pdFormObject(forms *port.Cells, k int32, gbytes *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, xobjects *port.Cells, patterns *port.Cells, pobjs *port.Cells, ffirst int32, flate int32, buf *port.Cells, out *port.Cells, xref *port.Cells, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, tags *port.Cells, xform *port.Cells) int32 {
+func pdFormObject(forms *port.Cells, k int32, gbytes *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, xobjects *port.Cells, patterns *port.Cells, pobjs *port.Cells, ffirst int32, flate int32, buf *port.Cells, out *port.Cells, xref *port.Cells, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, tags *port.Cells, xform *port.Cells, pics *port.Cells) int32 {
 	sizesV := sizes.V
 	tagsV := tags.V
 	// Form row `k` as a transparency group XObject. Answers its object
@@ -2921,7 +3100,7 @@ func pdFormObject(forms *port.Cells, k int32, gbytes *port.Cells, sizes *port.Ce
 		pdNGroup(out)
 	}
 	pdfwrite.PwSpace(out)
-	pdResources(out, fonts, alphas, xobjects, patterns, pobjs, page, forms, first)
+	pdResources(out, fonts, alphas, xobjects, patterns, pobjs, page, forms, first, pics)
 	if int32(len(tagsV)) > 0 {
 		tagged.StParentsKey(out)
 		pdfwrite.PwInt(out, (int32(len(sizesV))/2)+k)
@@ -2975,6 +3154,24 @@ func PdSamePicture(images *port.Cells, id int32) int32 {
 func pdXobjectOf(xobjects *port.Cells, id int32) int32 {
 	xobjectsV := xobjects.V
 	// The object number written for picture `id`, or -1.
+	// D1651: BY HALVING, `pd-profile-body` writing the pairs in id order
+	// (and the imposed pages theirs in page order); the scan after it
+	// answers a list in any other order as it always did.
+	var count int32 = int32(len(xobjectsV)) / 2
+	var lo int32 = 0
+	var hi int32 = count
+	for lo < hi {
+		var mid int32 = (lo + hi) / 2
+		var key int32 = xobjectsV[mid*2]
+		if key == id {
+			return xobjectsV[(mid*2)+1]
+		}
+		if key < id {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
 	var n int32 = int32(len(xobjectsV)) / 2
 	var k int32 = 0
 	for k < n {
@@ -3149,7 +3346,7 @@ func pdVectorForm(fonts *port.Cells, images *port.Cells, id int32, xobjects *por
 	if (w <= 0) || (h <= 0) {
 		return -1
 	}
-	PdColourOps(tape, h, images, 0, 0, port.NewCells(), body, port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), xform)
+	PdColourOps(tape, h, images, 0, 0, port.NewCells(), body, port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), xform, port.NewCells())
 	var masks *port.Cells = port.NewCells()
 	var extra *port.Cells = port.NewCells()
 	var patternRefs *port.Cells = port.NewCells()
@@ -4444,7 +4641,7 @@ func pdFormFace(fonts *port.Cells) int32 {
 	return -1
 }
 
-func pdFormObjects(fields *port.Cells, pre int32, abase int32, fonts *port.Cells, alphas *port.Cells, xobjects *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, ffirst int32, flate int32, buf *port.Cells, out *port.Cells, xref *port.Cells, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells) int32 {
+func pdFormObjects(fields *port.Cells, pre int32, abase int32, fonts *port.Cells, alphas *port.Cells, xobjects *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, ffirst int32, flate int32, buf *port.Cells, out *port.Cells, xref *port.Cells, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, pics *port.Cells) int32 {
 	pdfwrite.PwOpen(out, xref)
 	acroform.AfHelv(out, pdFormPdfa())
 	pdfwrite.PwClose(out)
@@ -4466,7 +4663,7 @@ func pdFormObjects(fields *port.Cells, pre int32, abase int32, fonts *port.Cells
 			pdfwrite.PwDictOpen(out)
 			pdfwrite.PwSpace(out)
 			acroform.AfApHead(out, acroform.AfW(fields, w, acroform.AfwW()), acroform.AfW(fields, w, acroform.AfwH()))
-			pdResources(out, fonts, alphas, xobjects, patterns, pobjs, acroform.AfW(fields, w, acroform.AfwPage()), forms, ffirst)
+			pdResources(out, fonts, alphas, xobjects, patterns, pobjs, acroform.AfW(fields, w, acroform.AfwPage()), forms, ffirst, pics)
 			pdNLength(out)
 			pdfwrite.PwSpace(out)
 			if flate == 1 {
@@ -4540,7 +4737,7 @@ func pdTreeObject(out *port.Cells, xref *port.Cells, tree int32, n int32) int32 
 	return tree
 }
 
-func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, xobjects *port.Cells, buf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, ffirst int32, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells, tags *port.Cells, metadata0 int32, meta *port.Cells, preferences *port.Cells, mapping *port.Cells, fields *port.Cells, job *port.Cells, pboxes *port.Cells, imposed int32, faces [][]byte, fdefer *port.Cells, fdata *port.Cells) int32 {
+func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, xobjects *port.Cells, buf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, ffirst int32, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells, tags *port.Cells, metadata0 int32, meta *port.Cells, preferences *port.Cells, mapping *port.Cells, fields *port.Cells, job *port.Cells, pboxes *port.Cells, imposed int32, faces [][]byte, fdefer *port.Cells, fdata *port.Cells, pics *port.Cells) int32 {
 	indexV := index.V
 	sizesV := sizes.V
 	formsV := forms.V
@@ -4575,7 +4772,7 @@ func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts 
 		abase += n
 	}
 	if acroform.AfWidgets(fields) > 0 {
-		pdFormObjects(fields, fpre, abase, fonts, alphas, xobjects, patterns, pobjs, forms, ffirst, flate, buf, out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+		pdFormObjects(fields, fpre, abase, fonts, alphas, xobjects, patterns, pobjs, forms, ffirst, flate, buf, out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks, pics)
 	}
 	// THEN THE CONTENT STREAMS, and the FIRST ONE'S NUMBER IS KEPT
 	// rather than assumed to be 1: the font's five objects come before
@@ -4717,7 +4914,7 @@ func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts 
 			pdTrimBox(out, sizes, q)
 		}
 		if imposed == 0 {
-			pdResourcesReg(out, fonts, alphas, xobjects, patterns, pobjs, q, forms, ffirst, (sheetplan.IpBoxOf(pboxes, q, 0)/8)%2)
+			pdResourcesReg(out, fonts, alphas, xobjects, patterns, pobjs, q, forms, ffirst, (sheetplan.IpBoxOf(pboxes, q, 0)/8)%2, pics)
 		} else {
 			var sheetPictures *port.Cells = port.NewCells()
 			var jobMode int32 = settings.SkOf(settings.SkMode())
@@ -4732,7 +4929,7 @@ func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts 
 				}
 				sheetSlot += 1
 			}
-			pdResourcesReg(out, fonts, alphas, sheetPictures, patterns, pobjs, q, forms, ffirst, (sheetplan.IpBoxOf(pboxes, q, 0)/8)%2)
+			pdResourcesReg(out, fonts, alphas, sheetPictures, patterns, pobjs, q, forms, ffirst, (sheetplan.IpBoxOf(pboxes, q, 0)/8)%2, port.NewCells())
 		}
 		pdPageAnnots(out, annots, abase, q, mapping)
 		if conform.CnUa(settings.SkClaim()) == 1 {
@@ -4872,7 +5069,7 @@ func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts 
 	return root
 }
 
-func pdLogicalForm(streams *port.Cells, index *port.Cells, sizes *port.Cells, logical int32, bleed int32, fonts *port.Cells, alphas *port.Cells, xobjects *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, ffirst int32, flate int32, buf *port.Cells, out *port.Cells, xref *port.Cells, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells) int32 {
+func pdLogicalForm(streams *port.Cells, index *port.Cells, sizes *port.Cells, logical int32, bleed int32, fonts *port.Cells, alphas *port.Cells, xobjects *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, ffirst int32, flate int32, buf *port.Cells, out *port.Cells, xref *port.Cells, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, pics *port.Cells) int32 {
 	indexV := index.V
 	sizesV := sizes.V
 	var lat int32 = indexV[logical*PdIndexStride()]
@@ -4906,7 +5103,7 @@ func pdLogicalForm(streams *port.Cells, index *port.Cells, sizes *port.Cells, lo
 	pdfwrite.PwLu(out, sizesV[(logical*2)+1]+bleed)
 	pdfwrite.PwArrayClose(out)
 	pdfwrite.PwSpace(out)
-	pdResources(out, fonts, alphas, xobjects, patterns, pobjs, logical, forms, ffirst)
+	pdResources(out, fonts, alphas, xobjects, patterns, pobjs, logical, forms, ffirst, pics)
 	pdNLength(out)
 	pdfwrite.PwSpace(out)
 	if zlib == 1 {
@@ -4928,7 +5125,7 @@ func pdLogicalForm(streams *port.Cells, index *port.Cells, sizes *port.Cells, lo
 	return object
 }
 
-func pdImposedPages(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, xobjects *port.Cells, buf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, ffirst int32, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells, metadata int32, meta *port.Cells, preferences *port.Cells, job *port.Cells, psheet *port.Cells, faces [][]byte, fdefer *port.Cells, fdata *port.Cells) int32 {
+func pdImposedPages(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, xobjects *port.Cells, buf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, ffirst int32, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells, metadata int32, meta *port.Cells, preferences *port.Cells, job *port.Cells, psheet *port.Cells, faces [][]byte, fdefer *port.Cells, fdata *port.Cells, pics *port.Cells) int32 {
 	sizesV := sizes.V
 	var n int32 = PdPages(index)
 	var mode int32 = settings.SkOf(settings.SkMode())
@@ -4967,7 +5164,7 @@ func pdImposedPages(streams *port.Cells, index *port.Cells, sizes *port.Cells, f
 	logical = 0
 	sheetplan.IpPlanTurned(placed, turns, mode, up, flip, jbleed, jmarks, pdfjob.JbSignatureOf(job), pdfjob.JbCreepOf(job), pdfjob.JbSheetOf(job, 0), pdfjob.JbSheetOf(job, 1), mapping, sheets)
 	for logical < n {
-		var pageObject int32 = pdLogicalForm(streams, index, sizes, logical, pagesize.PzUsedBleed(jbleed, jmarks), fonts, alphas, xobjects, patterns, pobjs, forms, ffirst, flate, buf, out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+		var pageObject int32 = pdLogicalForm(streams, index, sizes, logical, pagesize.PzUsedBleed(jbleed, jmarks), fonts, alphas, xobjects, patterns, pobjs, forms, ffirst, flate, buf, out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks, pics)
 		port.CellsPush(pageobjects, logical)
 		port.CellsPush(pageobjects, pageObject)
 		logical += 1
@@ -5024,7 +5221,7 @@ func pdImposedPages(streams *port.Cells, index *port.Cells, sizes *port.Cells, f
 		port.CellsPush(pi, port.CellsLen(physical)-start)
 		side += 1
 	}
-	return pdPagesOf(physical, pi, sheets, port.NewCells(), port.NewCells(), pageobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, port.NewCells(), port.NewCells(), port.NewCells(), -1, annots, abytes, marks, mbytes, port.NewCells(), metadata, meta, preferences, mapping, port.NewCells(), job, pboxes, 1, faces, fdefer, fdata)
+	return pdPagesOf(physical, pi, sheets, port.NewCells(), port.NewCells(), pageobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, port.NewCells(), port.NewCells(), port.NewCells(), -1, annots, abytes, marks, mbytes, port.NewCells(), metadata, meta, preferences, mapping, port.NewCells(), job, pboxes, 1, faces, fdefer, fdata, port.NewCells())
 }
 
 func pdProfileObjects(job *port.Cells, xform *port.Cells, alphas *port.Cells, states *port.Cells, out *port.Cells, xref *port.Cells, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells) int32 {
@@ -5145,7 +5342,7 @@ func pdProfileObjects(job *port.Cells, xform *port.Cells, alphas *port.Cells, st
 	return 0
 }
 
-func pdProfileBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, gbytes *port.Cells, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells, tags *port.Cells, metadata int32, meta *port.Cells, preferences *port.Cells, fields *port.Cells, job *port.Cells, psheet *port.Cells, faces [][]byte, fdefer *port.Cells, fdata *port.Cells) int32 {
+func pdProfileBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, gbytes *port.Cells, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells, tags *port.Cells, metadata int32, meta *port.Cells, preferences *port.Cells, fields *port.Cells, job *port.Cells, psheet *port.Cells, faces [][]byte, fdefer *port.Cells, fdata *port.Cells, pics *port.Cells) int32 {
 	imagesV := images.V
 	patternsV := patterns.V
 	formsV := forms.V
@@ -5194,13 +5391,17 @@ func pdProfileBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fo
 	// first and nothing refers forward. `xobjects` collects each id
 	// with the number `pi-jpeg` answered, for the pages' `/Resources`.
 	port.CellsDrop(xobjects, 0)
+	// D1651: `firsts` answers `pd-same-picture` by the pictures' bytes
+	// (`pd-pics-name` on one page), not by asking every earlier id.
 	var count int32 = int32(len(imagesV)) / PdImageStride()
+	var firsts *port.Cells = port.NewCells()
 	var id int32 = 0
+	PdPicsBegin(firsts)
 	for id < count {
 		if PdDrawable(images, id) == 1 {
-			if PdSamePicture(images, id) >= 0 {
+			if PdPicsName(firsts, images, 0, id) != id {
 				// ONE FILE, ONE OBJECT (D929): named again.
-				var same int32 = PdSamePicture(images, id)
+				var same int32 = PdPicsName(firsts, images, 0, id)
 				var sobj int32 = pdXobjectOf(xobjects, same)
 				port.CellsPush(xobjects, id)
 				port.CellsPush(xobjects, sobj)
@@ -5255,7 +5456,7 @@ func pdProfileBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fo
 	var ffirst int32 = -1
 	var gk int32 = 0
 	for gk < groups {
-		var fobj int32 = pdFormObject(forms, gk, gbytes, sizes, fonts, states, xobjects, patterns, pobjs, ffirst, flate, buf, out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks, tags, xform)
+		var fobj int32 = pdFormObject(forms, gk, gbytes, sizes, fonts, states, xobjects, patterns, pobjs, ffirst, flate, buf, out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks, tags, xform, pics)
 		if ffirst < 0 {
 			ffirst = fobj
 		}
@@ -5267,7 +5468,7 @@ func pdProfileBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fo
 		panic("imposition-tagged-pdf")
 	}
 	if (settings.SkOf(settings.SkUp()) > 1) || (pdfjob.JbSheetOf(job, 0) > 0) {
-		return pdImposedPages(streams, index, sizes, fonts, states, xobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, metadata, meta, preferences, job, psheet, faces, fdefer, fdata)
+		return pdImposedPages(streams, index, sizes, fonts, states, xobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, metadata, meta, preferences, job, psheet, faces, fdefer, fdata, pics)
 	}
 	// P6.6: ONE-UP, A SHEETED PAGE'S CONTENT SITS IN PAST ITS BLEED AND
 	// BAND (`ip-sheet-open`), so its links and destinations move with
@@ -5319,15 +5520,15 @@ func pdProfileBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fo
 	if (any == 0) && (turned == 0) {
 		port.CellsDrop(pboxes, 0)
 	}
-	return pdPagesOf(streams, index, sizes, fonts, states, xobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, tags, metadata, meta, preferences, mapping, fields, job, pboxes, 0, faces, fdefer, fdata)
+	return pdPagesOf(streams, index, sizes, fonts, states, xobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, tags, metadata, meta, preferences, mapping, fields, job, pboxes, 0, faces, fdefer, fdata, pics)
 }
 
 func PdTaggedBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, gbytes *port.Cells, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells, tags *port.Cells) int32 {
-	return pdProfileBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, tags, -1, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), [][]byte{}, port.NewCells(), port.NewCells())
+	return pdProfileBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, tags, -1, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), [][]byte{}, port.NewCells(), port.NewCells(), port.NewCells())
 }
 
 func PdDocumentBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, gbytes *port.Cells, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells, tags *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, preferences *port.Cells) int32 {
-	return PdFormsDocumentBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, tags, nodes, attrs, text, preferences, port.NewCells(), port.NewCells(), port.NewCells(), [][]byte{}, port.NewCells(), port.NewCells())
+	return PdFormsDocumentBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, tags, nodes, attrs, text, preferences, port.NewCells(), port.NewCells(), port.NewCells(), [][]byte{}, port.NewCells(), port.NewCells(), port.NewCells())
 }
 
 func pdXPreflight(nodes *port.Cells, attrs *port.Cells, text *port.Cells, meta *port.Cells, alphas *port.Cells, forms *port.Cells, images *port.Cells, imgbytes *port.Cells, job *port.Cells) int32 {
@@ -5395,7 +5596,7 @@ func pdXPreflight(nodes *port.Cells, attrs *port.Cells, text *port.Cells, meta *
 	return 0
 }
 
-func PdFormsDocumentBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, gbytes *port.Cells, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells, tags *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, preferences *port.Cells, fields *port.Cells, job *port.Cells, psheet *port.Cells, faces [][]byte, fdefer *port.Cells, fdata *port.Cells) int32 {
+func PdFormsDocumentBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, gbytes *port.Cells, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells, tags *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, preferences *port.Cells, fields *port.Cells, job *port.Cells, psheet *port.Cells, faces [][]byte, fdefer *port.Cells, fdata *port.Cells, pics *port.Cells) int32 {
 	alphasV := alphas.V
 	imagesV := images.V
 	formsV := forms.V
@@ -5456,7 +5657,7 @@ func PdFormsDocumentBody(streams *port.Cells, index *port.Cells, sizes *port.Cel
 	// the page tree (`pd-pages-of`).
 	var kept *port.Cells = port.NewCells()
 	var keptN int32 = pdXAnnots(annots, job, kept)
-	var root int32 = pdProfileBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, kept, abytes, marks, mbytes, tags, -2, meta, preferences, fields, job, psheet, faces, fdefer, fdata)
+	var root int32 = pdProfileBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, kept, abytes, marks, mbytes, tags, -2, meta, preferences, fields, job, psheet, faces, fdefer, fdata, pics)
 	if keptN < 0 {
 		return -1
 	}

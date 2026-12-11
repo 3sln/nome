@@ -191,6 +191,97 @@ final class Resolveloop {
         }
         return 1;
     }
+    public static int rsDxHash(Port.Bytes a, int at, int n) {
+        int h = n;
+        int i = 0;
+        while (i < n) {
+            h = ((h * 31) + Port.bytesAt(a, at + i)) % 16777213;
+            i += 1;
+        }
+        return h;
+    }
+    public static int rsDxBlobHash(byte[] b) {
+        int n = Port.blobLen(b);
+        int h = Port.blobLen(b);
+        int i = 0;
+        while (i < n) {
+            h = ((h * 31) + Port.blobU8(b, i)) % 16777213;
+            i += 1;
+        }
+        return h;
+    }
+    public static int rsDxReset(Port.Cells dx) {
+        // No index: nothing covered, no buckets.
+        Port.cellsDrop(dx, 0);
+        Port.cellsPush(dx, 0);
+        Port.cellsPush(dx, 0);
+        return 0;
+    }
+    public static int rsDxLink(Port.Cells dx, int k, int h) {
+        // Task `k`, whose URL hashes to `h`, at the head of its chain.
+        int buckets = Port.cellsAt(dx, 1);
+        int slot = 2 + (h % buckets);
+        int cell = (2 + buckets) + (k * 2);
+        Port.cellsSet(dx, cell, h);
+        Port.cellsSet(dx, cell + 1, Port.cellsAt(dx, slot));
+        Port.cellsSet(dx, slot, k);
+        return 0;
+    }
+    public static int rsDxSync(Port.Cells dx, Port.Bytes names, Port.Cells pending) {
+        // Index every pending task not yet indexed; anew, twice as wide,
+        // when the tasks outgrow the buckets, or when `pending` was cleared.
+        if (Port.cellsLen(dx) < 2) {
+            rsDxReset(dx);
+        }
+        int tasks = Port.cellsLen(pending) / rsTaskStride();
+        if (Port.cellsAt(dx, 0) > tasks) {
+            rsDxReset(dx);
+        }
+        if (tasks > Port.cellsAt(dx, 1)) {
+            int buckets = 16;
+            int z = 0;
+            while (buckets < tasks) {
+                buckets *= 2;
+            }
+            rsDxReset(dx);
+            Port.cellsSet(dx, 1, buckets);
+            while (z < buckets) {
+                Port.cellsPush(dx, -1);
+                z += 1;
+            }
+        }
+        int k = Port.cellsAt(dx, 0);
+        while (k < tasks) {
+            int b = k * rsTaskStride();
+            Port.cellsPush(dx, 0);
+            Port.cellsPush(dx, -1);
+            rsDxLink(dx, k, rsDxHash(names, Port.cellsAt(pending, b), Port.cellsAt(pending, b + 1)));
+            k += 1;
+        }
+        Port.cellsSet(dx, 0, tasks);
+        return 0;
+    }
+    public static int rsPendingHas(Port.Cells dx, Port.Bytes names, Port.Cells pending, byte[] url) {
+        // 1 when some pending task's URL is `url`'s bytes.
+        rsDxSync(dx, names, pending);
+        int buckets = Port.cellsAt(dx, 1);
+        if (buckets == 0) {
+            return 0;
+        }
+        int h = rsDxBlobHash(url);
+        int k = Port.cellsAt(dx, 2 + (h % buckets));
+        while (k >= 0) {
+            int cell = (2 + buckets) + (k * 2);
+            int b = k * rsTaskStride();
+            if (Port.cellsAt(dx, cell) == h) {
+                if (rsSame(names, Port.cellsAt(pending, b), Port.cellsAt(pending, b + 1), url) == 1) {
+                    return 1;
+                }
+            }
+            k = Port.cellsAt(dx, cell + 1);
+        }
+        return 0;
+    }
     public static int rsFaceWanted(Port.Cells st, Port.Cells rows, Port.Bytes names, int i) {
         // R1. Whether face row `i` is fetched now: every authored and system
         // row; and a bundled one when a used family list reaches its family
@@ -881,7 +972,7 @@ final class Resolveloop {
         }
         return 0;
     }
-    public static int rsApply(Port.Cells st, Port.Cells rows, Port.Bytes names, Port.Cells pending, int result, int handle) {
+    public static int rsApply(Port.Cells st, Port.Cells rows, Port.Bytes names, Port.Cells pending, Port.Cells dx, int result, int handle) {
         int cmd = Port.cellsAt(st, 2);
         int phase = Port.cellsAt(st, 0);
         int i = rsAt(st);
@@ -937,14 +1028,11 @@ final class Resolveloop {
                 rsAdvance(st);
             } else {
                 int duplicate = 0;
-                int p = 0;
                 Port.Bytes url = Port.newBytes();
                 rsUrlOf(rows, names, i, 7, url);
-                while (p < Port.cellsLen(pending)) {
-                    if (rsSame(names, Port.cellsAt(pending, p), Port.cellsAt(pending, p + 1), Port.bytesBlob(url)) == 1) {
-                        duplicate = 1;
-                    }
-                    p += 3;
+                // D1653: through the pending URLs' index (`rs-pending-has`).
+                if (phase == 2) {
+                    duplicate = rsPendingHas(dx, names, pending, Port.bytesBlob(url));
                 }
                 if ((phase == 2) && (duplicate == 1)) {
                     rsAdvance(st);
@@ -983,6 +1071,7 @@ final class Resolveloop {
         }
         if (cmd == rsBatchImages()) {
             Port.cellsDrop(pending, 0);
+            rsDxReset(dx);
             rsPhase(st, 3);
         }
         if (cmd == rsPlanCss()) {

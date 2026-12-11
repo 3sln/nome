@@ -3569,6 +3569,15 @@ pub fn gn_generate(mut style: &mut crate::port::Cells, mut index: &mut crate::po
             // matches the sheet's `::footnote-call`, so `cw-pseudo`
             // cascaded both pseudo-elements for every element and
             // each note then scanned all of them for its own.
+            // D1653 (B21 ST29): AND THE ARENAS HOLD THIS NOTE'S
+            // ROWS ALONE. Every reader of them asks for `el`
+            // (`su-pseudo-resolve`'s `sv-find`, `cv-specified`, the
+            // copy into `style` below), so the rows of the notes
+            // before it answered nothing but were scanned per note:
+            // notes x rows. `el`'s rows keep their order, so every
+            // lookup finds the row it found before.
+            crate::port::cells_drop(call, 0);
+            crate::port::cells_drop(marker, 0);
             cw_pseudo_at(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, call, ps_footnote_call(), i);
             cw_pseudo_at(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, marker, ps_footnote_marker(), i);
             gn_footnote_pseudo(style, index, nodes, cnames, ctext, cdt, cdx, cdb, call, attrs, cimg, text, pgen, pimg, gcx, el, pg_footnote_call(), ps_footnote_call(), cw_doc_el(cel), paged);
@@ -3584,40 +3593,50 @@ pub fn gn_generate(mut style: &mut crate::port::Cells, mut index: &mut crate::po
     return cw_el_count(cel);
 }
 pub fn gn_picture_list(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, imgs: &mut crate::port::Cells, pgen: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // D1653 (B21 ST27): `listed` marks an element already in `out` and
+    // `owner` is each generated chain node's owning element, built once
+    // on the first detached picture: a picture asked `out` and walked
+    // every chain of `pgen` for itself, elements x pictures. The chains
+    // are walked in the order the scan walked them, so a node two chains
+    // hold keeps the later owner, as the scan's last match did.
     crate::port::cells_drop(out, 0);
     let mut b: i32 = 0;
     let mut el: i32 = 0;
     let n: i32 = node_count(nodes);
+    let listed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let owner: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_fill(listed, n, 0);
     while b < bx_count(boxes) {
         let be: i32 = bx_at(boxes, b, bf_el());
         if pf_image_width(imgs, be) >= 0 {
             crate::port::cells_push(out, be);
+            if (be >= 0) && (be < n) {
+                crate::port::cells_set(listed, be, 1);
+            }
         }
         b += 1;
     }
     while el < n {
         if pf_image_width(imgs, el) >= 0 {
-            let mut seen: i32 = 0;
-            let mut j: i32 = 0;
             let mut origin: i32 = el;
-            while j < crate::port::cells_len(out) {
-                if crate::port::cells_at(out, j) == el {
-                    seen = 1;
-                }
-                j += 1;
-            }
-            if seen == 0 {
+            if crate::port::cells_at(listed, el) == 0 {
                 if node_at(nodes, origin, nf_parent()) < 0 {
-                    let mut at: i32 = 2;
-                    while at < crate::port::cells_len(pgen) {
-                        let mut c: i32 = crate::port::cells_at(pgen, at) - 1;
-                        while c >= 0 {
-                            if c == el {
-                                origin = at / pg_stride();
+                    if crate::port::cells_len(owner) == 0 {
+                        let mut at: i32 = 2;
+                        crate::port::cells_fill(owner, n, -1);
+                        while at < crate::port::cells_len(pgen) {
+                            let mut c: i32 = crate::port::cells_at(pgen, at) - 1;
+                            while c >= 0 {
+                                if c < n {
+                                    crate::port::cells_set(owner, c, at / pg_stride());
+                                }
+                                c = node_at(nodes, c, nf_next());
                             }
-                            c = node_at(nodes, c, nf_next());
+                            at += pg_size();
                         }
-                        at += pg_size();
+                    }
+                    if crate::port::cells_at(owner, el) >= 0 {
+                        origin = crate::port::cells_at(owner, el);
                     }
                 }
                 while origin >= 0 {
