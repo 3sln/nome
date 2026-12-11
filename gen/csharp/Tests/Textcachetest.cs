@@ -978,4 +978,51 @@ public static class Textcachetest {
         Port.AssertThat((Port.CellsLen(snap) * 8) < Port.CellsLen(exact), "the hashed snapshot is under an eighth of the exact one");
         Port.AssertThat(tried > 300, "the arenas were walked");
     }
+    [Xunit.Fact]
+    public static void TestAParagraphMeasuredOnlyIsLeftForTheNextPassToBreak() {
+        // D1643: the pass before the tables are solved measures a paragraph
+        // in a table cell for its intrinsic sizes only (`tp-defer-mark`
+        // names it: a cell or a box under one). It must leave no record a
+        // later pass could replay -- its lines would be the page's width's,
+        // had it any -- and be tainted with every box above it, so the next
+        // pass breaks it and every paragraph holding it whatever their rows
+        // say. Box 1 is the cell; box 3 is under it; boxes 0 and 2 are not.
+        Port.Cells boxes = Port.NewCells();
+        Port.Cells kids = Port.NewCells();
+        Port.Cells up = Port.NewCells();
+        Port.Cells dmark = Port.NewCells();
+        Port.Cells dirty = Port.NewCells();
+        Port.Cells bands = Port.NewCells();
+        Port.Cells ix = Port.NewCells();
+        Port.Cells rl = Port.NewCells();
+        Port.Cells tc = Port.NewCells();
+        Port.Cells td = Port.NewCells();
+        Port.Cells ts = Port.NewCells();
+        CtTree(boxes, kids, up);
+        Port.CellsSet(boxes, (1 * 7) + 2, Display.ItTableCell());
+        Port.AssertEq(Textpass.TpDeferMark(boxes, Port.NewCells(), up, dmark), 2, "the cell and the box in it");
+        Port.AssertEq(Port.CellsAt(dmark, 1), 1, "the cell");
+        Port.AssertEq(Port.CellsAt(dmark, 3), 1, "the box under it");
+        Port.AssertEq(Port.CellsAt(dmark, 0), 0, "not the box holding the cell");
+        Port.AssertEq(Port.CellsAt(dmark, 2), 0, "nor its sibling");
+        Port.CellsSet(boxes, (1 * 7) + 2, 0);
+        Port.CellsSet(boxes, (3 * 7) + 2, Display.ItTableCell());
+        Port.AssertEq(Textpass.TpDeferMark(boxes, Port.NewCells(), up, dmark), 1, "a cell with no box under it");
+        Port.AssertEq(Port.CellsAt(dmark, 1), 0, "and its parent is not marked");
+        Textpass.TcBandIndex(bands, 4, ix, rl);
+        int s3 = CtRecordOne(tc, td, ts, bands, ix, rl, 3, 0, 0);
+        int s2 = CtRecordOne(tc, td, ts, bands, ix, rl, 2, 0, 0);
+        Port.AssertEq(Port.CellsAt(ts, 0), s3 + s2, "two records live");
+        CtFill(dirty, 4, 0);
+        Textpass.TcDefer(tc, ts, dirty, up, 3);
+        Port.AssertEq(Textpass.TcAt(tc, 3, Textpass.TcValid()), 0, "no record of the measured paragraph holds");
+        Port.AssertEq(Port.CellsAt(ts, 0), s2, "and its cells are garbage");
+        Port.AssertEq(Port.CellsAt(dirty, 3), 1, "it is tainted");
+        Port.AssertEq(Port.CellsAt(dirty, 1), 1, "with its parent");
+        Port.AssertEq(Port.CellsAt(dirty, 0), 1, "and the root");
+        Port.AssertEq(Port.CellsAt(dirty, 2), 0, "not a box beside it");
+        Port.AssertEq(Textpass.TcAt(tc, 2, Textpass.TcValid()), 1, "whose record still holds");
+        Textpass.TcDefer(tc, ts, dirty, up, 0);
+        Port.AssertEq(Port.CellsAt(dirty, 0), 1, "a box with no record is tainted all the same");
+    }
 }

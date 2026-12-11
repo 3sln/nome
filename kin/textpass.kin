@@ -44,7 +44,7 @@
             [nome.dom :refer [node-at node-count nf-kind nf-parent nf-prev nf-first nf-start nf-span
                               nf-attrs nk-text nk-element attr-at af-next
                               af-name af-name-span af-value af-value-span]]
-            [nome.display :refer [ot-inline it-flow it-ruby-segment it-flex]]
+            [nome.display :refer [ot-inline it-flow it-ruby-segment it-flex it-table-cell]]
             [nome.ruby :refer [rb-line-alignment rb-overhangs rb-break-tailor rb-segment rb-base-child rb-annotation
                                rb-base-block rb-base-content rb-leading-extra]]
             [nome.ellipsis :refer [el-plan el-plan-block el-restore el-magic el-hidden]]
@@ -2741,13 +2741,17 @@
                                ^:mut ^Cells owidths ^:mut ^Cells wrote
                                ^I32 b ^I32 root ^:mut ^Cells pd
                                ^:mut ^Cells wc ^Cells consumed ^:mut ^Cells trace ^:mut ^Cells rects
-                               ^I32 cut ^I32 amin ^I32 amax ^I32 lc-limit ^I32 lc-follow]
+                               ^I32 cut ^I32 amin ^I32 amax ^I32 lc-limit ^I32 lc-follow
+                               ^I32 only-intr]
   (comment "Paragraph `b`: its lines into `lines` and `heights`, its height")
   (comment "into the model where it is `auto`, its baselines, its atomics'")
   (comment "and floats' places, its intrinsic sizes, its glyph runs. Answers")
   (comment "1 when it was measured, 0 when it is not a paragraph, has no")
   (comment "font, no usable line metrics, or no line that counts. `normal`")
   (comment "uses the per-box face metrics already measured by textfaces.")
+  (comment "D1643: `only-intr` 1 stops once the intrinsic sizes are written")
+  (comment "(`tp-defer-cells`): nothing past them -- no line, height, run or")
+  (comment "model cell -- and answers nought.")
   (if (== (md-math nodes (bx-at boxes b (bf-el))) 1)
     (return (mp-paragraph boxes nodes attrs text t rows sizes faces ff fnm ftx cover ranges memo
                           model lns heights texts runs uni intr auto last-base wrote b root (cells-at widths b))))
@@ -2963,6 +2967,15 @@
             (tp-select-intrinsic boxes nodes attrs text t rows sizes faces ff
                                  fnm ftx cover ranges memo owner el pface root
                                  bface intr b)
+            (comment "D1643: AND ITS GLYPHS' CHARACTERS, as the lines would name")
+            (comment "them: a paragraph after it in the walk cuts its own table to")
+            (comment "the glyphs no paragraph before it named (D1470), so its record")
+            (comment "is the one it would be with this paragraph broken.")
+            (if (== only-intr 1)
+              (let [^Cells iuni (new-cells)]
+                (pa-unicode-faced cps buf iuni)
+                (cells-append uni iuni 0 (cells-len iuni))
+                (return 0)))
             (comment "B14: the line edges' CJK trims and gaps, which the fit")
             (comment "below tries before it gives a break up (after the")
             (comment "intrinsic sizes, which measure the paragraph unbroken).")
@@ -3098,7 +3111,7 @@
                                           (ln-line-end out 0)
                                           (cells-at intr (+ (* b (in-stride)) (in-min)))
                                           (cells-at intr (+ (* b (in-stride)) (in-max)))
-                                          lc-limit lc-follow)))
+                                          lc-limit lc-follow 0)))
                   (if (and (== controlled 0) (and (== banded 0) (== hmode (ln-hy-manual))))
                     (do (ln-fit-cut-x cps buf lx avail out 0 (ln-ow-normal) indent cut)
                         (set count (ln-line-count out))))))
@@ -4351,7 +4364,7 @@
                              lns heights texts runs uni atomics intr bands
                              auto links widths lmetrics lbs last-base up
                              bparents ubidi bface seen owidths wrote b
-                             root pd wc consumed trace rects -1 -1 -1 lc-limit lc-follow)))
+                             root pd wc consumed trace rects -1 -1 -1 lc-limit lc-follow 0)))
     (do
       (comment "D1470: WHERE THE PASS KNOWS THE TABLE BEFORE IT (`known`), the")
       (comment "record keeps the runs it cut first and says how many cells: a")
@@ -4397,7 +4410,7 @@
                               lns heights texts runs uni atomics intr bands
                               auto links widths lmetrics lbs last-base up
                               bparents ubidi bface seen owidths wrote b
-                              root pd wc consumed trace rects -1 -1 -1 lc-limit lc-follow)))
+                              root pd wc consumed trace rects -1 -1 -1 lc-limit lc-follow 0)))
     (tp-uni-settle uni u0)
     (return sgot)))
 
@@ -4809,6 +4822,70 @@
         (set i (+ i 1)))))
   (return 0))
 
+;; B21 ST8 (D1643, docs/research/stress-profile-2026-12.md): A TABLE CELL'S
+;; PARAGRAPHS ARE BROKEN ONCE. The projection's first text pass runs before
+;; any table is laid out (`tl-widths` reads the intrinsic sizes it writes), so
+;; a cell had no column width yet and was broken to its table's containing
+;; block (the page's width), then broken again at its column's width once the
+;; table was solved: 1,200 breaks for a 600-cell table, `table-layout: fixed`
+;; or not, 436,107 for the 220,324 cells of the 500-page stress table, and no
+;; replay could help, the width being another one. What the table pass and
+;; every shrink pass between read from that first pass is the cells'
+;; intrinsic sizes, which do not depend on the width. So that pass
+;; (`tp-text-pass-defer`) measures a paragraph in a cell (`tp-defer-mark`)
+;; up to its intrinsic sizes only (`tp-paragraph`'s `only-intr`) and leaves
+;; it with no record and tainted, with every box above it: the pass after
+;; the table pass, which `pj-run` always runs then, breaks it and them.
+
+(defn ^:pub ^I32 tp-defer-mark [^Cells boxes ^Cells nodes ^Cells up ^:mut ^Cells dmark]
+  (comment "`dmark` a cell a box: 1 for a table cell or a box under one,")
+  (comment "neither math (`mp-paragraph` has no intrinsic-only measure). A")
+  (comment "box's answer is its parent's unless it is a cell itself, each")
+  (comment "decided once (-1 is not yet), up a bounded chain. Answers how")
+  (comment "many are marked.")
+  (let [^I32 n (bx-count boxes) ^Cells path (new-cells)
+        ^:mut ^I32 b 0 ^:mut ^I32 marked 0]
+    (cells-drop dmark 0)
+    (cells-fill dmark n -1)
+    (while (< b n)
+      (do (let [^:mut ^I32 x b ^:mut ^I32 v -1 ^:mut ^I32 steps 0]
+            (cells-drop path 0)
+            (while (and (< v 0) (and (>= x 0) (< steps n)))
+              (do (if (>= (cells-at dmark x) 0)
+                    (set v (cells-at dmark x))
+                    (if (== (bx-at boxes x (bf-inner)) (it-table-cell))
+                      (do (cells-push path x) (set v 1))
+                      (do (cells-push path x)
+                          (if (< x (cells-len up)) (set x (cells-at up x)) (set x -1)))))
+                  (set steps (+ steps 1))))
+            (if (< v 0) (set v 0))
+            (let [^:mut ^I32 i 0]
+              (while (< i (cells-len path))
+                (do (cells-set dmark (cells-at path i) v)
+                    (set i (+ i 1))))))
+          (set b (+ b 1))))
+    (set b 0)
+    (while (< b n)
+      (do (if (== (cells-at dmark b) 1)
+            (if (== (md-math nodes (bx-at boxes b (bf-el))) 1)
+              (cells-set dmark b 0)
+              (set marked (+ marked 1))))
+          (set b (+ b 1))))
+    (return marked)))
+
+(defn ^:pub ^I32 tc-defer [^:mut ^Cells tc ^:mut ^Cells tstat ^:mut ^Cells tdirty
+                           ^Cells up ^I32 b]
+  (comment "Paragraph `b`, measured for its intrinsic sizes only: no record")
+  (comment "of it holds, and it is tainted with every box above it, so the")
+  (comment "next pass with the cache breaks it whatever its rows say, and")
+  (comment "every paragraph holding it after it.")
+  (if (== (tc-at tc b (tc-valid)) 1)
+    (do (tc-bump tstat (tc-stat-live) (- 0 (tc-record-size tc b)))
+        (cells-set tc (+ (* b (tc-stride)) (tc-valid)) 0)))
+  (if (< b (cells-len tdirty)) (cells-set tdirty b 1))
+  (tc-taint up tdirty b)
+  (return 0))
+
 ;; B21 PP4 (D1496, docs/research/parallel-pages.md §11): THE TEXT PASS BY
 ;; PARAGRAPH. Before the walk, the paragraphs it is about to break that are
 ;; LEAVES of its dependencies -- nothing below them is a paragraph, an atomic
@@ -4860,7 +4937,7 @@
                                ^Cells model ^Cells tc ^Cells tdata ^Cells tdirty
                                ^Cells bands ^Cells bix ^Cells blist ^Cells lcmap
                                ^I32 clamps ^I32 keep ^I32 rmode ^Cells order
-                               ^I32 start ^:mut ^Cells lifted]
+                               ^I32 start ^:mut ^Cells lifted ^Cells dmark]
   (comment "The paragraphs the walk from `start` down will break that are")
   (comment "leaves (`tp-lift-leaf`), into `lifted` in the walk's order: what")
   (comment "the walk decides at each, decided here, which holds because")
@@ -4876,6 +4953,9 @@
           (if (or (>= (lc-start lcmap pb) 0) (>= (lc-owner lcmap pb) 0)) (set takes 0)))
         (if (== takes 1)
           (if (!= (pa-context boxes kids facts pb) 1) (set takes 0)))
+        (comment "D1643: nor one the walk measures only (`tp-defer-mark`).")
+        (if (and (== takes 1) (< pb (cells-len dmark)))
+          (if (== (cells-at dmark pb) 1) (set takes 0)))
         (if (and (== takes 1) (>= keep 0))
           (if (and (and (== (tc-at tc pb (tc-valid)) 1) (== (cells-at tdirty pb) 0))
                    (and (== (tc-bands-same tc tdata pb bands bix blist) 1)
@@ -4929,7 +5009,7 @@
                                      lns jheights texts jruns juni jatomics intr bands
                                      auto jlinks widths lmetrics jlbs last-base up
                                      bparents ubidi bface seen owidths jwrote b
-                                     root wpd wwc jconsumed jtrace jrects -1 -1 -1 -1 0)
+                                     root wpd wwc jconsumed jtrace jrects -1 -1 -1 -1 0 0)
               ^I32 l0 (cells-at lns lrow) ^I32 l1 (cells-at lns (+ lrow 1))
               ^:mut ^I32 w 0]
           (cells-set lns lrow pre0)
@@ -5038,9 +5118,13 @@
                                    ^:mut ^Cells pd
                                    ^:mut ^Cells wc ^I32 broot ^I32 inline ^I32 dir ^I32 root
                                    ^I32 reuse ^:mut ^Cells changes ^:mut ^Cells kept
-                                   ^:mut ^Cells lmpost ^:mut ^Cells lbpost ^I32 lift]
+                                   ^:mut ^Cells lmpost ^:mut ^Cells lbpost ^I32 lift
+                                   ^I32 defer-cells]
   (comment "SPEC 2.2.1's text stage over the whole box tree -- every host's")
   (comment "`TextPass`. Answers how many paragraphs it measured.")
+  (comment "`defer-cells` 1 (D1643, `tp-text-pass-defer`): a paragraph in a table")
+  (comment "cell is measured for its intrinsic sizes only and left for the")
+  (comment "next pass; answers how many were.")
   (comment "")
   (comment "`reuse` 1 keeps the cache above (CP P6c): a paragraph whose key")
   (comment "holds is replayed and every other one broken and recorded; -1")
@@ -5079,6 +5163,7 @@
         ^:mut ^I32 measured 0
         ^:mut ^I32 has-math 0
         ^Cells lcmap (new-cells) ^Cells lcplan (new-cells) ^:mut ^I32 clamps 0
+        ^Cells dmark (new-cells) ^:mut ^I32 deferred 0
         ^I32 kload (tp-kept-ready kept n reuse (blobs-len faces))
         ^I32 kwant (tp-kept-wanted kept)
         ^:mut ^I32 b 0]
@@ -5207,10 +5292,15 @@
     (comment "the walk's, nor for a handful of paragraphs.")
     (comment "The host is asked first (`units` -1) whether it would run jobs,")
     (comment "so a serial render does not even plan them.")
+    (comment "D1643: THE PARAGRAPHS IN TABLE CELLS, where this pass measures")
+    (comment "them only (`tp-text-pass-defer`): only with the cache kept, whose")
+    (comment "taint the next pass breaks them by.")
+    (if (and (and (== defer-cells 1) (== keep 1)) (and (== reuse 1) (>= b 0)))
+      (tp-defer-mark boxes nodes up dmark))
     (if (and (> lift 0) (and (>= b 0) (== cursor-active 0)))
       (if (or (== lift 2) (== (text-each lifted t faces root rmode -1 lout lat) 1))
        (if (>= (tp-lift-plan boxes kids nodes facts model tc tdata tdirty bands bix blist
-                            lcmap clamps keep rmode box-order b lifted)
+                            lcmap clamps keep rmode box-order b lifted dmark)
               (tp-lift-least))
         (tp-lift-run boxes kids nodes attrs text t rows sizes lens faces ff fnm ftx
                      cover ranges memo facts model lns texts intr bands auto widths
@@ -5249,6 +5339,18 @@
                                              lbs last-base up bparents ubidi
                                              bface seen owidths wrote b root
                                              pd wc consumed trace rects -1 0 lout lat)))
+              (if (and (== (pa-context boxes kids facts b) 1)
+                       (and (< b (cells-len dmark)) (== (cells-at dmark b) 1)))
+                (let [^I32 defer-u0 (cells-len uni)]
+                    (tp-paragraph boxes kids nodes attrs text t rows sizes lens
+                                  faces ff fnm ftx cover ranges memo facts model
+                                  lns heights texts runs uni atomics intr bands
+                                  auto links widths lmetrics lbs last-base up
+                                  bparents ubidi bface seen owidths wrote b
+                                  root pd wc consumed trace rects -1 -1 -1 -1 0 1)
+                    (tp-uni-settle uni defer-u0)
+                    (tc-defer tc tstat tdirty up b)
+                    (set deferred (+ deferred 1)))
               (if (== (pa-context boxes kids facts b) 1)
                 (if (and (== (tc-at tc b (tc-valid)) 1)
                          (== (cells-at tdirty b) 0)
@@ -5269,7 +5371,7 @@
                                                  facts model lns heights texts runs uni atomics
                                                  intr bands auto links widths lmetrics lbs last-base
                                                  up bparents ubidi bface seen owidths wrote tc tdata
-                                                 tdirty tstat bix blist b root pd wc consumed trace rects -1 0 1 lout lat))))))))
+                                                 tdirty tstat bix blist b root pd wc consumed trace rects -1 0 1 lout lat)))))))))
           (set previous b) (set cursor (- cursor 1))))
     (if (>= keep 0)
       (do (if (< reuse 3) (tc-snap tsnap model facts auto up))
@@ -5287,6 +5389,7 @@
           (cells-drop lbpost 0) (cells-append lbpost last-base 0 (cells-len last-base))
           (cells-set kept 8 (tp-refit-ok clamps cursor-active image-inline has-math
                                          (cells-len box-order)))))
+    (if (== defer-cells 1) (return deferred))
     (return measured)))
 
 
@@ -5317,7 +5420,7 @@
                              faces fdesc fspan facts model lns heights texts runs uni
                              atomics intr bands auto links tc tdata tdirty tsnap tstat
                              ff fnm ftx cover ranges memo lmemo pd wc broot inline dir
-                             root reuse changes kept lmpost lbpost 1)))
+                             root reuse changes kept lmpost lbpost 1 0)))
 
 ;; B21 BA10a' (D1470, docs/research/break-in-layout.md §8.6): A ROUND'S TEXT
 ;; RE-FITS ONLY WHAT CHANGED. A round after the first on the page path
@@ -5529,6 +5632,36 @@
             intr bands auto links tc tdata tdirty tsnap tstat ff fnm
             ftx cover ranges memo lmemo pd wc broot inline dir root reuse (new-cells) (new-cells)
             (new-cells) (new-cells))))
+
+(defn ^:pub ^I32 tp-text-pass-defer [^Cells boxes ^Cells kids ^Cells nodes
+                                     ^Cells attrs ^Cells text ^Blob t
+                                     ^Cells rows ^Cells sizes ^Cells lens
+                                     ^Cells wmd ^Cells imgs ^Blobs faces
+                                     ^Blob fdesc ^Cells fspan
+                                     ^:mut ^Cells facts ^:mut ^Cells model
+                                     ^:mut ^Cells lns ^:mut ^Cells heights
+                                     ^:mut ^Cells texts ^:mut ^Cells runs
+                                     ^:mut ^Cells uni ^:mut ^Cells atomics
+                                     ^:mut ^Cells intr ^Cells bands
+                                     ^:mut ^Cells auto ^:mut ^Cells links
+                                     ^:mut ^Cells tc ^:mut ^Cells tdata
+                                     ^:mut ^Cells tdirty ^:mut ^Cells tsnap
+                                     ^:mut ^Cells tstat ^:mut ^Cells ff
+                                     ^:mut ^Cells fnm ^:mut ^Cells ftx
+                                     ^:mut ^Cells cover ^:mut ^Cells ranges
+                                     ^:mut ^Cells memo ^:mut ^Cells lmemo
+                                     ^:mut ^Cells pd
+                                     ^:mut ^Cells wc ^I32 broot ^I32 inline ^I32 dir ^I32 root]
+  (comment "D1643: `tp-text-pass-inc` with the cache kept (`reuse` 1), where")
+  (comment "a paragraph in a table cell is measured for its intrinsic sizes")
+  (comment "only and left tainted, with no record, for the next pass -- for a")
+  (comment "caller that runs one after the tables are solved. Answers how")
+  (comment "many paragraphs it left.")
+  (return (tp-text-pass-lift boxes kids nodes attrs text t rows sizes lens wmd imgs
+                             faces fdesc fspan facts model lns heights texts runs uni
+                             atomics intr bands auto links tc tdata tdirty tsnap tstat
+                             ff fnm ftx cover ranges memo lmemo pd wc broot inline dir
+                             root 1 (new-cells) (new-cells) (new-cells) (new-cells) 1 1)))
 
 (defn ^:pub ^I32 tp-pack-text [^Cells boxes ^Cells kids ^Cells nodes
                                 ^Blob t ^Cells rows ^Cells lens ^Cells imgs

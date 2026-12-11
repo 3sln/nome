@@ -3,6 +3,7 @@
 
 use crate::nome::adjoin::*;
 use crate::nome::blocklayout::*;
+use crate::nome::display::*;
 use crate::nome::dlbuild::*;
 use crate::nome::inlinerect::*;
 use crate::nome::textpass::*;
@@ -979,4 +980,51 @@ fn test_the_hashed_snapshot_taints_what_the_exact_one_does() {
     crate::port::assert_eq(bad, 0, "every move taints what the exact snapshot taints");
     crate::port::assert_that((crate::port::cells_len(snap) * 8) < crate::port::cells_len(exact), "the hashed snapshot is under an eighth of the exact one");
     crate::port::assert_that(tried > 300, "the arenas were walked");
+}
+#[test]
+fn test_a_paragraph_measured_only_is_left_for_the_next_pass_to_break() {
+    // D1643: the pass before the tables are solved measures a paragraph
+    // in a table cell for its intrinsic sizes only (`tp-defer-mark`
+    // names it: a cell or a box under one). It must leave no record a
+    // later pass could replay -- its lines would be the page's width's,
+    // had it any -- and be tainted with every box above it, so the next
+    // pass breaks it and every paragraph holding it whatever their rows
+    // say. Box 1 is the cell; box 3 is under it; boxes 0 and 2 are not.
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let up: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let dmark: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let dirty: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let bands: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ix: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rl: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tc: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let td: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    ct_tree(boxes, kids, up);
+    crate::port::cells_set(boxes, (1 * 7) + 2, it_table_cell());
+    crate::port::assert_eq(tp_defer_mark(boxes, &mut crate::port::Cells::new(), up, dmark), 2, "the cell and the box in it");
+    crate::port::assert_eq(crate::port::cells_at(dmark, 1), 1, "the cell");
+    crate::port::assert_eq(crate::port::cells_at(dmark, 3), 1, "the box under it");
+    crate::port::assert_eq(crate::port::cells_at(dmark, 0), 0, "not the box holding the cell");
+    crate::port::assert_eq(crate::port::cells_at(dmark, 2), 0, "nor its sibling");
+    crate::port::cells_set(boxes, (1 * 7) + 2, 0);
+    crate::port::cells_set(boxes, (3 * 7) + 2, it_table_cell());
+    crate::port::assert_eq(tp_defer_mark(boxes, &mut crate::port::Cells::new(), up, dmark), 1, "a cell with no box under it");
+    crate::port::assert_eq(crate::port::cells_at(dmark, 1), 0, "and its parent is not marked");
+    tc_band_index(bands, 4, ix, rl);
+    let s3: i32 = ct_record_one(tc, td, ts, bands, ix, rl, 3, 0, 0);
+    let s2: i32 = ct_record_one(tc, td, ts, bands, ix, rl, 2, 0, 0);
+    crate::port::assert_eq(crate::port::cells_at(ts, 0), s3 + s2, "two records live");
+    ct_fill(dirty, 4, 0);
+    tc_defer(tc, ts, dirty, up, 3);
+    crate::port::assert_eq(tc_at(tc, 3, tc_valid()), 0, "no record of the measured paragraph holds");
+    crate::port::assert_eq(crate::port::cells_at(ts, 0), s2, "and its cells are garbage");
+    crate::port::assert_eq(crate::port::cells_at(dirty, 3), 1, "it is tainted");
+    crate::port::assert_eq(crate::port::cells_at(dirty, 1), 1, "with its parent");
+    crate::port::assert_eq(crate::port::cells_at(dirty, 0), 1, "and the root");
+    crate::port::assert_eq(crate::port::cells_at(dirty, 2), 0, "not a box beside it");
+    crate::port::assert_eq(tc_at(tc, 2, tc_valid()), 1, "whose record still holds");
+    tc_defer(tc, ts, dirty, up, 0);
+    crate::port::assert_eq(crate::port::cells_at(dirty, 0), 1, "a box with no record is tainted all the same");
 }

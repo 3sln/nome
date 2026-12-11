@@ -104,7 +104,7 @@
             [nome.pagesize :refer [pz-used-bleed]]
             [nome.cascadeloop :refer [cw-page-geometry-progression cw-root-el]]
             [nome.wm :refer [wm-vertical]]
-            [nome.textpass :refer [tp-text-pass-inc tp-text-pass-inc-changes tp-refit tp-refit-in tp-refit-can tp-pack-text tp-plain-clusters tc-stat-broken
+            [nome.textpass :refer [tp-text-pass-inc tp-text-pass-defer tp-text-pass-inc-changes tp-refit tp-refit-in tp-refit-can tp-pack-text tp-plain-clusters tc-stat-broken
                                    tc-stat-replayed tc-stat-forgot]]
             [kin.lang :refer [defn return let set while if do comment quot panic
                               + - * < > <= >= == != and or]]))
@@ -1387,6 +1387,7 @@
         ^Cells pview (new-cells) ^:mut ^I32 pfirst 0 ^:mut ^I32 pvary 0 ^:mut ^I32 pwidth 0
         ^Cells gridcols (new-cells) ^Cells track-intr (new-cells) ^:mut ^I32 tracks 0
         ^:mut ^I32 tables 0
+        ^:mut ^I32 deferred 0
         ^:mut ^I32 flow 0
         ^:mut ^I32 pack-text 0
         ^Cells changed-paragraphs (new-cells)
@@ -1474,11 +1475,21 @@
       (comment "whole copy was held to the end of the projection there (a model's")
       (comment "worth at the peak, 62 MB of the 250-page stress input).")
       (cells-release rawdense))
-    (tp-text-pass-inc boxes kids nodes attrs text t rows sizes lens wmd imgs
-                      faces fdesc fspan facts model lines heights texts runs uni
-                      atomics intr tbands auto tlinks tc tdata tdirty tsnap
-                      tstat tff tfnm tftx tcover tranges tmemo tlmemo tpd twc broot
-                      inline dir root 1)
+    (comment "D1643: WITH A TABLE TO SOLVE, a paragraph in a cell is measured")
+    (comment "for its intrinsic sizes only (`tp-text-pass-defer`): its column")
+    (comment "has no width yet, and the pass after `tl-widths` below, which")
+    (comment "`deferred` makes sure of, breaks it once at the width it has.")
+    (if (and (>= broot 0) (> tables 0))
+      (set deferred (tp-text-pass-defer boxes kids nodes attrs text t rows sizes lens wmd imgs
+                                        faces fdesc fspan facts model lines heights texts runs uni
+                                        atomics intr tbands auto tlinks tc tdata tdirty tsnap
+                                        tstat tff tfnm tftx tcover tranges tmemo tlmemo tpd twc broot
+                                        inline dir root))
+      (tp-text-pass-inc boxes kids nodes attrs text t rows sizes lens wmd imgs
+                        faces fdesc fspan facts model lines heights texts runs uni
+                        atomics intr tbands auto tlinks tc tdata tdirty tsnap
+                        tstat tff tfnm tftx tcover tranges tmemo tlmemo tpd twc broot
+                        inline dir root 1))
     (if (>= broot 0)
       (let [^Cells pfixed (new-cells) ^Cells pabs (new-cells) ^Cells pposn (new-cells) ^Cells prel (new-cells)
             ^:mut ^I32 moved 0
@@ -1561,7 +1572,8 @@
           (if (== flow 1) (set tracks (+ (+ flexed gridded) gridflexed)))
           (let [^:mut ^I32 tabled 0]
             (if (> tables 0) (set tabled (tl-widths boxes kids facts intr broot inline dir model)))
-            (set moved (+ (+ (+ (+ (+ (+ (+ shrunk absw) flexed) gridded) gridflexed) tabled) legends) orthow))))
+            (set moved (+ (+ (+ (+ (+ (+ (+ (+ shrunk absw) flexed) gridded) gridflexed) tabled) legends) orthow)
+                          deferred))))
         (while (and (> moved 0) (< pass 4))
           (do (pj-clear-text lines heights texts runs uni atomics)
               (tp-text-pass-inc boxes kids nodes attrs text t rows sizes lens

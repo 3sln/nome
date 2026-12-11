@@ -1562,6 +1562,7 @@ internal static class Projloop {
         Port.Cells trackIntr = Port.NewCells();
         int tracks = 0;
         int tables = 0;
+        int deferred = 0;
         int flow = 0;
         int packText = 0;
         Port.Cells changedParagraphs = Port.NewCells();
@@ -1678,7 +1679,15 @@ internal static class Projloop {
         // whole copy was held to the end of the projection there (a model's
         // worth at the peak, 62 MB of the 250-page stress input).
         Port.CellsRelease(rawdense);
-        Textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1);
+        // D1643: WITH A TABLE TO SOLVE, a paragraph in a cell is measured
+        // for its intrinsic sizes only (`tp-text-pass-defer`): its column
+        // has no width yet, and the pass after `tl-widths` below, which
+        // `deferred` makes sure of, breaks it once at the width it has.
+        if ((broot >= 0) && (tables > 0)) {
+            deferred = Textpass.TpTextPassDefer(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root);
+        } else {
+            Textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1);
+        }
         if (broot >= 0) {
             Port.Cells pfixed = Port.NewCells();
             Port.Cells pabs = Port.NewCells();
@@ -1753,7 +1762,7 @@ internal static class Projloop {
             if (tables > 0) {
                 tabled = Tablelayout.TlWidths(boxes, kids, facts, intr, broot, inline, dir, model);
             }
-            moved = ((((((shrunk + absw) + flexed) + gridded) + gridflexed) + tabled) + legends) + orthow;
+            moved = (((((((shrunk + absw) + flexed) + gridded) + gridflexed) + tabled) + legends) + orthow) + deferred;
             while ((moved > 0) && (pass < 4)) {
                 PjClearText(lines, heights, texts, runs, uni, atomics);
                 Textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1);

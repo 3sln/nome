@@ -1608,6 +1608,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     let track_intr: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut tracks: i32 = 0;
     let mut tables: i32 = 0;
+    let mut deferred: i32 = 0;
     let mut flow: i32 = 0;
     let mut pack_text: i32 = 0;
     let changed_paragraphs: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -1724,7 +1725,15 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     // whole copy was held to the end of the projection there (a model's
     // worth at the peak, 62 MB of the 250-page stress input).
     crate::port::cells_release(rawdense);
-    tp_text_pass_inc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1);
+    // D1643: WITH A TABLE TO SOLVE, a paragraph in a cell is measured
+    // for its intrinsic sizes only (`tp-text-pass-defer`): its column
+    // has no width yet, and the pass after `tl-widths` below, which
+    // `deferred` makes sure of, breaks it once at the width it has.
+    if (broot >= 0) && (tables > 0) {
+        deferred = tp_text_pass_defer(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root);
+    } else {
+        tp_text_pass_inc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1);
+    }
     if broot >= 0 {
         let pfixed: &mut crate::port::Cells = &mut crate::port::Cells::new();
         let pabs: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -1799,7 +1808,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         if tables > 0 {
             tabled = tl_widths(boxes, kids, facts, intr, broot, inline, dir, model);
         }
-        moved = ((((((shrunk + absw) + flexed) + gridded) + gridflexed) + tabled) + legends) + orthow;
+        moved = (((((((shrunk + absw) + flexed) + gridded) + gridflexed) + tabled) + legends) + orthow) + deferred;
         while (moved > 0) && (pass < 4) {
             pj_clear_text(lines, heights, texts, runs, uni, atomics);
             tp_text_pass_inc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1);

@@ -3175,13 +3175,16 @@ func tpOrthoAtomics(boxes *port.Cells, model *port.Cells, owidths *port.Cells, a
 	return 0
 }
 
-func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, faces [][]byte, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, intr *port.Cells, bands *port.Cells, auto *port.Cells, links *port.Cells, widths *port.Cells, lmetrics *port.Cells, lbs *port.Cells, lastBase *port.Cells, up *port.Cells, bparents *port.Cells, ubidi *port.Cells, bface *port.Cells, seen *port.Cells, owidths *port.Cells, wrote *port.Cells, b int32, root int32, pd *port.Cells, wc *port.Cells, consumed *port.Cells, trace *port.Cells, rects *port.Cells, cut int32, amin int32, amax int32, lcLimit int32, lcFollow int32) int32 {
+func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, faces [][]byte, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, intr *port.Cells, bands *port.Cells, auto *port.Cells, links *port.Cells, widths *port.Cells, lmetrics *port.Cells, lbs *port.Cells, lastBase *port.Cells, up *port.Cells, bparents *port.Cells, ubidi *port.Cells, bface *port.Cells, seen *port.Cells, owidths *port.Cells, wrote *port.Cells, b int32, root int32, pd *port.Cells, wc *port.Cells, consumed *port.Cells, trace *port.Cells, rects *port.Cells, cut int32, amin int32, amax int32, lcLimit int32, lcFollow int32, onlyIntr int32) int32 {
 	// Paragraph `b`: its lines into `lines` and `heights`, its height
 	// into the model where it is `auto`, its baselines, its atomics'
 	// and floats' places, its intrinsic sizes, its glyph runs. Answers
 	// 1 when it was measured, 0 when it is not a paragraph, has no
 	// font, no usable line metrics, or no line that counts. `normal`
 	// uses the per-box face metrics already measured by textfaces.
+	// D1643: `only-intr` 1 stops once the intrinsic sizes are written
+	// (`tp-defer-cells`): nothing past them -- no line, height, run or
+	// model cell -- and answers nought.
 	if mathdata.MdMath(nodes, boxtree.BxAt(boxes, b, boxtree.BfEl())) == 1 {
 		return mathpass.MpParagraph(boxes, nodes, attrs, text, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, model, lns, heights, texts, runs, uni, intr, auto, lastBase, wrote, b, root, port.CellsAt(widths, b))
 	}
@@ -3472,6 +3475,16 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	lines.LnRefine(cps, buf, precision, lx, painted)
 	TpIntrinsicRefined(intr, cps, lx, painted, minlines, maxlines, b)
 	tpSelectIntrinsic(boxes, nodes, attrs, text, t, rows, sizes, faces, ff, fnm, ftx, cover, ranges, memo, owner, el, pface, root, bface, intr, b)
+	// D1643: AND ITS GLYPHS' CHARACTERS, as the lines would name
+	// them: a paragraph after it in the walk cuts its own table to
+	// the glyphs no paragraph before it named (D1470), so its record
+	// is the one it would be with this paragraph broken.
+	if onlyIntr == 1 {
+		var iuni *port.Cells = port.NewCells()
+		para.PaUnicodeFaced(cps, buf, iuni)
+		port.CellsAppend(uni, iuni, 0, port.CellsLen(iuni))
+		return 0
+	}
 	// B14: the line edges' CJK trims and gaps, which the fit
 	// below tries before it gives a break up (after the
 	// intrinsic sizes, which measure the paragraph unbroken).
@@ -3625,7 +3638,7 @@ func TpParagraph(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *
 	if (gathered & 8) != 0 {
 		if cut < 0 {
 			if count > 1 {
-				return TpParagraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, b, root, pd, wc, consumed, trace, rects, lines.LnLineEnd(out, 0), port.CellsAt(intr, (b*intrinsic.InStride())+intrinsic.InMin()), port.CellsAt(intr, (b*intrinsic.InStride())+intrinsic.InMax()), lcLimit, lcFollow)
+				return TpParagraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, b, root, pd, wc, consumed, trace, rects, lines.LnLineEnd(out, 0), port.CellsAt(intr, (b*intrinsic.InStride())+intrinsic.InMin()), port.CellsAt(intr, (b*intrinsic.InStride())+intrinsic.InMax()), lcLimit, lcFollow, 0)
 			}
 		} else if (controlled == 0) && ((banded == 0) && (hmode == lines.LnHyManual())) {
 			lines.LnFitCutX(cps, buf, lx, avail, out, 0, lines.LnOwNormal(), indent, cut)
@@ -5093,7 +5106,7 @@ func tpParagraphKept(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, att
 	if (b < int32(len(latV))) && (latV[b] >= 0) {
 		got = TpLiftAdopt(lout, latV[b], lns, heights, runs, uni, atomics, links, rects, texts, wrote, b)
 	} else {
-		got = TpParagraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, b, root, pd, wc, consumed, trace, rects, -1, -1, -1, lcLimit, lcFollow)
+		got = TpParagraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, b, root, pd, wc, consumed, trace, rects, -1, -1, -1, lcLimit, lcFollow, 0)
 	}
 	// D1470: WHERE THE PASS KNOWS THE TABLE BEFORE IT (`known`), the
 	// record keeps the runs it cut first and says how many cells: a
@@ -5122,7 +5135,7 @@ func tpParagraphSettled(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, 
 	if (b < int32(len(latV))) && (latV[b] >= 0) {
 		sgot = TpLiftAdopt(lout, latV[b], lns, heights, runs, uni, atomics, links, rects, texts, wrote, b)
 	} else {
-		sgot = TpParagraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, b, root, pd, wc, consumed, trace, rects, -1, -1, -1, lcLimit, lcFollow)
+		sgot = TpParagraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, b, root, pd, wc, consumed, trace, rects, -1, -1, -1, lcLimit, lcFollow, 0)
 	}
 	TpUniSettle(uni, u0)
 	return sgot
@@ -5603,6 +5616,82 @@ func tpTextsReset(texts *port.Cells, wrote *port.Cells) int32 {
 	return 0
 }
 
+func TpDeferMark(boxes *port.Cells, nodes *port.Cells, up *port.Cells, dmark *port.Cells) int32 {
+	upV := up.V
+	// `dmark` a cell a box: 1 for a table cell or a box under one,
+	// neither math (`mp-paragraph` has no intrinsic-only measure). A
+	// box's answer is its parent's unless it is a cell itself, each
+	// decided once (-1 is not yet), up a bounded chain. Answers how
+	// many are marked.
+	var n int32 = boxtree.BxCount(boxes)
+	var path *port.Cells = port.NewCells()
+	var b int32 = 0
+	var marked int32 = 0
+	port.CellsDrop(dmark, 0)
+	port.CellsFill(dmark, n, -1)
+	for b < n {
+		var x int32 = b
+		var v int32 = -1
+		var steps int32 = 0
+		port.CellsDrop(path, 0)
+		for (v < 0) && ((x >= 0) && (steps < n)) {
+			if port.CellsAt(dmark, x) >= 0 {
+				v = port.CellsAt(dmark, x)
+			} else if boxtree.BxAt(boxes, x, boxtree.BfInner()) == display.ItTableCell() {
+				port.CellsPush(path, x)
+				v = 1
+			} else {
+				port.CellsPush(path, x)
+				if x < int32(len(upV)) {
+					x = upV[x]
+				} else {
+					x = -1
+				}
+			}
+			steps += 1
+		}
+		if v < 0 {
+			v = 0
+		}
+		var i int32 = 0
+		for i < port.CellsLen(path) {
+			port.CellsSet(dmark, port.CellsAt(path, i), v)
+			i += 1
+		}
+		b += 1
+	}
+	b = 0
+	for b < n {
+		if port.CellsAt(dmark, b) == 1 {
+			if mathdata.MdMath(nodes, boxtree.BxAt(boxes, b, boxtree.BfEl())) == 1 {
+				port.CellsSet(dmark, b, 0)
+			} else {
+				marked += 1
+			}
+		}
+		b += 1
+	}
+	return marked
+}
+
+func TcDefer(tc *port.Cells, tstat *port.Cells, tdirty *port.Cells, up *port.Cells, b int32) int32 {
+	tcV := tc.V
+	tdirtyV := tdirty.V
+	// Paragraph `b`, measured for its intrinsic sizes only: no record
+	// of it holds, and it is tainted with every box above it, so the
+	// next pass with the cache breaks it whatever its rows say, and
+	// every paragraph holding it after it.
+	if TcAt(tc, b, TcValid()) == 1 {
+		tcBump(tstat, TcStatLive(), 0-tcRecordSize(tc, b))
+		tcV[(b*TcStride())+TcValid()] = 0
+	}
+	if b < int32(len(tdirtyV)) {
+		tdirtyV[b] = 1
+	}
+	TcTaint(up, tdirty, b)
+	return 0
+}
+
 func TpUnitParas() int32 {
 	return 32
 }
@@ -5661,9 +5750,10 @@ func TpLiftLeaf(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, facts *p
 	return 1
 }
 
-func TpLiftPlan(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, facts *port.Cells, model *port.Cells, tc *port.Cells, tdata *port.Cells, tdirty *port.Cells, bands *port.Cells, bix *port.Cells, blist *port.Cells, lcmap *port.Cells, clamps int32, keep int32, rmode int32, order *port.Cells, start int32, lifted *port.Cells) int32 {
+func TpLiftPlan(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, facts *port.Cells, model *port.Cells, tc *port.Cells, tdata *port.Cells, tdirty *port.Cells, bands *port.Cells, bix *port.Cells, blist *port.Cells, lcmap *port.Cells, clamps int32, keep int32, rmode int32, order *port.Cells, start int32, lifted *port.Cells, dmark *port.Cells) int32 {
 	tdirtyV := tdirty.V
 	orderV := order.V
+	dmarkV := dmark.V
 	// The paragraphs the walk from `start` down will break that are
 	// leaves (`tp-lift-leaf`), into `lifted` in the walk's order: what
 	// the walk decides at each, decided here, which holds because
@@ -5686,6 +5776,12 @@ func TpLiftPlan(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, facts *p
 		}
 		if takes == 1 {
 			if para.PaContext(boxes, kids, facts, pb) != 1 {
+				takes = 0
+			}
+		}
+		// D1643: nor one the walk measures only (`tp-defer-mark`).
+		if (takes == 1) && (pb < int32(len(dmarkV))) {
+			if dmarkV[pb] == 1 {
 				takes = 0
 			}
 		}
@@ -5747,7 +5843,7 @@ func TpLiftJob(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 		}
 		port.CellsSet(lns, lrow, 0)
 		port.CellsSet(lns, lrow+1, -1)
-		var got int32 = TpParagraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, wmemo, facts, model, lns, jheights, texts, jruns, juni, jatomics, intr, bands, auto, jlinks, widths, lmetrics, jlbs, lastBase, up, bparents, ubidi, bface, seen, owidths, jwrote, b, root, wpd, wwc, jconsumed, jtrace, jrects, -1, -1, -1, -1, 0)
+		var got int32 = TpParagraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, wmemo, facts, model, lns, jheights, texts, jruns, juni, jatomics, intr, bands, auto, jlinks, widths, lmetrics, jlbs, lastBase, up, bparents, ubidi, bface, seen, owidths, jwrote, b, root, wpd, wwc, jconsumed, jtrace, jrects, -1, -1, -1, -1, 0, 0)
 		var l0 int32 = port.CellsAt(lns, lrow)
 		var l1 int32 = port.CellsAt(lns, lrow+1)
 		var w int32 = 0
@@ -5838,9 +5934,12 @@ func TpLiftRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *po
 	return units
 }
 
-func TpTextPassLift(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, imgs *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, intr *port.Cells, bands *port.Cells, auto *port.Cells, links *port.Cells, tc *port.Cells, tdata *port.Cells, tdirty *port.Cells, tsnap *port.Cells, tstat *port.Cells, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, lmemo *port.Cells, pd *port.Cells, wc *port.Cells, broot int32, inline int32, dir int32, root int32, reuse int32, changes *port.Cells, kept *port.Cells, lmpost *port.Cells, lbpost *port.Cells, lift int32) int32 {
+func TpTextPassLift(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, imgs *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, intr *port.Cells, bands *port.Cells, auto *port.Cells, links *port.Cells, tc *port.Cells, tdata *port.Cells, tdirty *port.Cells, tsnap *port.Cells, tstat *port.Cells, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, lmemo *port.Cells, pd *port.Cells, wc *port.Cells, broot int32, inline int32, dir int32, root int32, reuse int32, changes *port.Cells, kept *port.Cells, lmpost *port.Cells, lbpost *port.Cells, lift int32, deferCells int32) int32 {
 	// SPEC 2.2.1's text stage over the whole box tree -- every host's
 	// `TextPass`. Answers how many paragraphs it measured.
+	// `defer-cells` 1 (D1643, `tp-text-pass-defer`): a paragraph in a table
+	// cell is measured for its intrinsic sizes only and left for the
+	// next pass; answers how many were.
 	//
 	// `reuse` 1 keeps the cache above (CP P6c): a paragraph whose key
 	// holds is replayed and every other one broken and recorded; -1
@@ -5888,6 +5987,8 @@ func TpTextPassLift(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attr
 	var lcmap *port.Cells = port.NewCells()
 	var lcplan *port.Cells = port.NewCells()
 	var clamps int32 = 0
+	var dmark *port.Cells = port.NewCells()
+	var deferred int32 = 0
 	var kload int32 = TpKeptReady(kept, n, reuse, int32(len(faces)))
 	var kwant int32 = TpKeptWanted(kept)
 	var b int32 = 0
@@ -6047,9 +6148,15 @@ func TpTextPassLift(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attr
 	// the walk's, nor for a handful of paragraphs.
 	// The host is asked first (`units` -1) whether it would run jobs,
 	// so a serial render does not even plan them.
+	// D1643: THE PARAGRAPHS IN TABLE CELLS, where this pass measures
+	// them only (`tp-text-pass-defer`): only with the cache kept, whose
+	// taint the next pass breaks them by.
+	if ((deferCells == 1) && (keep == 1)) && ((reuse == 1) && (b >= 0)) {
+		TpDeferMark(boxes, nodes, up, dmark)
+	}
 	if (lift > 0) && ((b >= 0) && (cursorActive == 0)) {
 		if (lift == 2) || (port.TextEach(lifted, t, faces, root, rmode, -1, lout, lat) == 1) {
-			if TpLiftPlan(boxes, kids, nodes, facts, model, tc, tdata, tdirty, bands, bix, blist, lcmap, clamps, keep, rmode, boxOrder, b, lifted) >= TpLiftLeast() {
+			if TpLiftPlan(boxes, kids, nodes, facts, model, tc, tdata, tdirty, bands, bix, blist, lcmap, clamps, keep, rmode, boxOrder, b, lifted, dmark) >= TpLiftLeast() {
 				TpLiftRun(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, texts, intr, bands, auto, widths, lmetrics, lastBase, up, bparents, ubidi, bface, seen, owidths, lifted, root, rmode, lift, lout, lat)
 			}
 		}
@@ -6077,6 +6184,12 @@ func TpTextPassLift(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attr
 		if b >= 0 {
 			if keep == -1 {
 				measured += tpParagraphSettled(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, b, root, pd, wc, consumed, trace, rects, -1, 0, lout, lat)
+			} else if (para.PaContext(boxes, kids, facts, b) == 1) && ((b < port.CellsLen(dmark)) && (port.CellsAt(dmark, b) == 1)) {
+				var deferU0 int32 = port.CellsLen(uni)
+				TpParagraph(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, faces, ff, fnm, ftx, cover, ranges, memo, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, widths, lmetrics, lbs, lastBase, up, bparents, ubidi, bface, seen, owidths, wrote, b, root, pd, wc, consumed, trace, rects, -1, -1, -1, -1, 0, 1)
+				TpUniSettle(uni, deferU0)
+				TcDefer(tc, tstat, tdirty, up, b)
+				deferred += 1
 			} else if para.PaContext(boxes, kids, facts, b) == 1 {
 				if (TcAt(tc, b, TcValid()) == 1) && (port.CellsAt(tdirty, b) == 0) && (TcBandsSame(tc, tdata, b, bands, bix, blist) == 1) && (TcAt(tc, b, TcRectsOn()) == rmode) {
 					if reuse >= 2 {
@@ -6123,13 +6236,16 @@ func TpTextPassLift(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attr
 		port.CellsAppend(lbpost, lastBase, 0, port.CellsLen(lastBase))
 		port.CellsSet(kept, 8, TpRefitOk(clamps, cursorActive, imageInline, hasMath, port.CellsLen(boxOrder)))
 	}
+	if deferCells == 1 {
+		return deferred
+	}
 	return measured
 }
 
 func TpTextPassIncChanges(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, imgs *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, intr *port.Cells, bands *port.Cells, auto *port.Cells, links *port.Cells, tc *port.Cells, tdata *port.Cells, tdirty *port.Cells, tsnap *port.Cells, tstat *port.Cells, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, lmemo *port.Cells, pd *port.Cells, wc *port.Cells, broot int32, inline int32, dir int32, root int32, reuse int32, changes *port.Cells, kept *port.Cells, lmpost *port.Cells, lbpost *port.Cells) int32 {
 	// `tp-text-pass-lift` with the host's paragraph jobs, where it has
 	// them (PP4).
-	return TpTextPassLift(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, tc, tdata, tdirty, tsnap, tstat, ff, fnm, ftx, cover, ranges, memo, lmemo, pd, wc, broot, inline, dir, root, reuse, changes, kept, lmpost, lbpost, 1)
+	return TpTextPassLift(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, tc, tdata, tdirty, tsnap, tstat, ff, fnm, ftx, cover, ranges, memo, lmemo, pd, wc, broot, inline, dir, root, reuse, changes, kept, lmpost, lbpost, 1, 0)
 }
 
 func TpBandIndexSorted(bands *port.Cells, n int32, ix *port.Cells, rowlist *port.Cells) int32 {
@@ -6318,6 +6434,15 @@ func TpRefit(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port
 
 func TpTextPassInc(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, imgs *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, intr *port.Cells, bands *port.Cells, auto *port.Cells, links *port.Cells, tc *port.Cells, tdata *port.Cells, tdirty *port.Cells, tsnap *port.Cells, tstat *port.Cells, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, lmemo *port.Cells, pd *port.Cells, wc *port.Cells, broot int32, inline int32, dir int32, root int32, reuse int32) int32 {
 	return TpTextPassIncChanges(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, tc, tdata, tdirty, tsnap, tstat, ff, fnm, ftx, cover, ranges, memo, lmemo, pd, wc, broot, inline, dir, root, reuse, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+}
+
+func TpTextPassDefer(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, imgs *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, facts *port.Cells, model *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, intr *port.Cells, bands *port.Cells, auto *port.Cells, links *port.Cells, tc *port.Cells, tdata *port.Cells, tdirty *port.Cells, tsnap *port.Cells, tstat *port.Cells, ff *port.Cells, fnm *port.Cells, ftx *port.Cells, cover *port.Cells, ranges *port.Cells, memo *port.Cells, lmemo *port.Cells, pd *port.Cells, wc *port.Cells, broot int32, inline int32, dir int32, root int32) int32 {
+	// D1643: `tp-text-pass-inc` with the cache kept (`reuse` 1), where
+	// a paragraph in a table cell is measured for its intrinsic sizes
+	// only and left tainted, with no record, for the next pass -- for a
+	// caller that runs one after the tables are solved. Answers how
+	// many paragraphs it left.
+	return TpTextPassLift(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lns, heights, texts, runs, uni, atomics, intr, bands, auto, links, tc, tdata, tdirty, tsnap, tstat, ff, fnm, ftx, cover, ranges, memo, lmemo, pd, wc, broot, inline, dir, root, 1, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 1, 1)
 }
 
 func TpPackText(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, t []byte, rows *port.Cells, lens *port.Cells, imgs *port.Cells, model *port.Cells, faces [][]byte, tc *port.Cells, tdata *port.Cells, tstat *port.Cells, lns *port.Cells, heights *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, atomics *port.Cells, links *port.Cells) int32 {

@@ -1708,6 +1708,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	var trackIntr *port.Cells = port.NewCells()
 	var tracks int32 = 0
 	var tables int32 = 0
+	var deferred int32 = 0
 	var flow int32 = 0
 	var packText int32 = 0
 	var changedParagraphs *port.Cells = port.NewCells()
@@ -1824,7 +1825,15 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	// whole copy was held to the end of the projection there (a model's
 	// worth at the peak, 62 MB of the 250-page stress input).
 	port.CellsRelease(rawdense)
-	textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1)
+	// D1643: WITH A TABLE TO SOLVE, a paragraph in a cell is measured
+	// for its intrinsic sizes only (`tp-text-pass-defer`): its column
+	// has no width yet, and the pass after `tl-widths` below, which
+	// `deferred` makes sure of, breaks it once at the width it has.
+	if (broot >= 0) && (tables > 0) {
+		deferred = textpass.TpTextPassDefer(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root)
+	} else {
+		textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1)
+	}
 	if broot >= 0 {
 		var pfixed *port.Cells = port.NewCells()
 		var pabs *port.Cells = port.NewCells()
@@ -1899,7 +1908,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		if tables > 0 {
 			tabled = tablelayout.TlWidths(boxes, kids, facts, intr, broot, inline, dir, model)
 		}
-		moved = ((((((shrunk + absw) + flexed) + gridded) + gridflexed) + tabled) + legends) + orthow
+		moved = (((((((shrunk + absw) + flexed) + gridded) + gridflexed) + tabled) + legends) + orthow) + deferred
 		for (moved > 0) && (pass < 4) {
 			pjClearText(lines, heights, texts, runs, uni, atomics)
 			textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1)

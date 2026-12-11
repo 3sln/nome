@@ -6,6 +6,7 @@ package textcachetest
 import (
 	"nome/adjoin"
 	"nome/blocklayout"
+	"nome/display"
 	"nome/dlbuild"
 	"nome/inlinerect"
 	"nome/port"
@@ -996,4 +997,51 @@ func TestTheHashedSnapshotTaintsWhatTheExactOneDoes(t *testing.T) {
 	port.AssertEq(t, bad, 0, "every move taints what the exact snapshot taints")
 	port.AssertThat(t, (port.CellsLen(snap)*8) < port.CellsLen(exact), "the hashed snapshot is under an eighth of the exact one")
 	port.AssertThat(t, tried > 300, "the arenas were walked")
+}
+
+func TestAParagraphMeasuredOnlyIsLeftForTheNextPassToBreak(t *testing.T) {
+	// D1643: the pass before the tables are solved measures a paragraph
+	// in a table cell for its intrinsic sizes only (`tp-defer-mark`
+	// names it: a cell or a box under one). It must leave no record a
+	// later pass could replay -- its lines would be the page's width's,
+	// had it any -- and be tainted with every box above it, so the next
+	// pass breaks it and every paragraph holding it whatever their rows
+	// say. Box 1 is the cell; box 3 is under it; boxes 0 and 2 are not.
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var up *port.Cells = port.NewCells()
+	var dmark *port.Cells = port.NewCells()
+	var dirty *port.Cells = port.NewCells()
+	var bands *port.Cells = port.NewCells()
+	var ix *port.Cells = port.NewCells()
+	var rl *port.Cells = port.NewCells()
+	var tc *port.Cells = port.NewCells()
+	var td *port.Cells = port.NewCells()
+	var ts *port.Cells = port.NewCells()
+	ctTree(boxes, kids, up)
+	port.CellsSet(boxes, (1*7)+2, display.ItTableCell())
+	port.AssertEq(t, textpass.TpDeferMark(boxes, port.NewCells(), up, dmark), 2, "the cell and the box in it")
+	port.AssertEq(t, port.CellsAt(dmark, 1), 1, "the cell")
+	port.AssertEq(t, port.CellsAt(dmark, 3), 1, "the box under it")
+	port.AssertEq(t, port.CellsAt(dmark, 0), 0, "not the box holding the cell")
+	port.AssertEq(t, port.CellsAt(dmark, 2), 0, "nor its sibling")
+	port.CellsSet(boxes, (1*7)+2, 0)
+	port.CellsSet(boxes, (3*7)+2, display.ItTableCell())
+	port.AssertEq(t, textpass.TpDeferMark(boxes, port.NewCells(), up, dmark), 1, "a cell with no box under it")
+	port.AssertEq(t, port.CellsAt(dmark, 1), 0, "and its parent is not marked")
+	textpass.TcBandIndex(bands, 4, ix, rl)
+	var s3 int32 = ctRecordOne(tc, td, ts, bands, ix, rl, 3, 0, 0)
+	var s2 int32 = ctRecordOne(tc, td, ts, bands, ix, rl, 2, 0, 0)
+	port.AssertEq(t, port.CellsAt(ts, 0), s3+s2, "two records live")
+	ctFill(dirty, 4, 0)
+	textpass.TcDefer(tc, ts, dirty, up, 3)
+	port.AssertEq(t, textpass.TcAt(tc, 3, textpass.TcValid()), 0, "no record of the measured paragraph holds")
+	port.AssertEq(t, port.CellsAt(ts, 0), s2, "and its cells are garbage")
+	port.AssertEq(t, port.CellsAt(dirty, 3), 1, "it is tainted")
+	port.AssertEq(t, port.CellsAt(dirty, 1), 1, "with its parent")
+	port.AssertEq(t, port.CellsAt(dirty, 0), 1, "and the root")
+	port.AssertEq(t, port.CellsAt(dirty, 2), 0, "not a box beside it")
+	port.AssertEq(t, textpass.TcAt(tc, 2, textpass.TcValid()), 1, "whose record still holds")
+	textpass.TcDefer(tc, ts, dirty, up, 0)
+	port.AssertEq(t, port.CellsAt(dirty, 0), 1, "a box with no record is tainted all the same")
 }

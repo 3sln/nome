@@ -467,6 +467,9 @@ Confirm the cause first.
   6.5 ms a page, 85-130 s at 20k. Go saves about the same.
 - **Size and risk**: S-M. The engine's text-cache rows count operations, and
   they would change by design.
+- **Done (D1643, §13)**, by another mechanism: the cause was not the
+  rounds. Both breaks are in the projection's prelude, before and after the
+  table pass, and the width moves between them.
 
 **ST9: per-glyph shaping for context-free numeric words.** Every cell holds
 a different number, so the word cache misses. `cs-direct` ->
@@ -1057,3 +1060,94 @@ median) is about where it was: split 250 1.71x -> 1.72x, book 24 1.56x ->
 1.59x -- both hosts gained ST20's shaping, and D1636's share of Go's gain
 is small in instructions (the system calls are a cost of time more than of
 instructions).
+
+## 13. After D1643 (ST8: a table cell is broken once)
+
+**The cause.** Not the rounds, and not the snapshot's taint. A probe on
+`tcBump`'s broken counter (Go harness) put every second break of a cell in
+`pj-run`'s prelude: the first in the projection's first text pass, the
+second in the shrink loop's pass after `tl-widths`. The first pass runs
+before any table is solved -- `tl-widths` reads the intrinsic sizes it
+writes -- so a cell has no column width yet, and `bl-content-inline` gives
+it its table's containing block: on a 300-row two-column table, all 600
+cells were broken at 49,664 (the page's content width) and then at 8,108
+and 2,816 (auto layout), or 24,576 each (`table-layout: fixed; width:
+100%`). The width moves, so no replay could serve the second break; a plain
+paragraph's width does not, and the same pass replays it. The rounds after
+the prelude broke nothing (7 replays in the stress run are the headings).
+
+**The change.** The prelude's first pass is `tp-text-pass-defer` when the
+document has a table (`pj-run`: a box tree and `tl-prepare` found one). A
+paragraph in a table cell, or under one, and not math (`tp-defer-mark`),
+is measured up to its intrinsic sizes only (`tp-paragraph`'s `only-intr`:
+shaping, the line index, `tp-para-intrinsic`, the refinement and the select
+widths, then a return before any line, height, run or model cell), and
+`tc-defer` leaves it with no record and tainted, with every box above it.
+The pass after the table pass -- which `deferred` now forces, though
+`tl-widths` already did -- breaks it once at its column's width; a
+paragraph holding it (an inline-table's) is tainted by that break and
+broken after it in the same walk, as before. Nothing between the two passes
+reads a cell's lines: the shrink, flex, grid, orthogonal and table passes
+read the intrinsic rows. The parallel lift (PP4) skips a deferred
+paragraph.
+
+One thing a deferred paragraph still writes: its glyphs' characters
+(`pa-unicode-faced` over the shaped buffer, cut by `tp-uni-settle`). A
+paragraph later in the walk records only the glyphs no paragraph before it
+named (D1470's cut), and its record is replayed in the next pass; without
+the deferred cells' glyphs in the table, a heading after a table kept
+glyphs the cells name, and the final ToUnicode CMap had them twice (the
+first build changed both stress PDFs, `<0026> <00430043>`).
+
+**Counts** (Go harness, `Projection.TextCache`, broken / replayed):
+
+| input | before | after |
+| --- | ---: | ---: |
+| a 2-column table, 300 rows (600 cells) | 1,200 / 0 | 600 / 0 |
+| the same, `table-layout: fixed` | 1,200 / 0 | 600 / 0 |
+| split60, 250 pages | 218,053 / 7 | 109,167 / 7 |
+| split60, 500 pages | 436,107 / 7 | 218,331 / 7 |
+| single table, 250 pages | 211,527 / 7 | 105,767 / 7 |
+| single table, 500 pages | 422,983 / 7 | 211,495 / 7 |
+
+**CPU** (main 820e0861 against the same tree with D1643; the four-host
+drivers' Rust and Go arms, `--stage=render` with the inventory's
+`--base`/`--root`, one process a document, 1 thread, interleaved, median of
+three rounds -- two at 500 pages -- load 7-21; CPU is user+sys, instructions
+retired in G):
+
+| driver | main | D1643 |
+| --- | --- | --- |
+| split60 250, Rust | 5.54 / 81.5 | 5.37 / 77.8 (-4.5%) |
+| split60 250, Go | 9.84 / 139.0 | 8.93 / 132.9 (-4.3%) |
+| split60 500, Rust | 11.59 / 163.1 | 11.11 / 155.8 (-4.5%) |
+| split60 500, Go | 20.20 / 278.1 | 19.20 / 266.1 (-4.3%) |
+| single table 250, Rust | 5.84 / 80.6 | 5.44 / 77.0 (-4.4%) |
+| single table 250, Go | 9.65 / 137.3 | 9.48 / 131.4 (-4.3%) |
+| single table 500, Rust | 12.21 / 165.1 | 11.55 / 158.0 (-4.3%) |
+| single table 500, Go | 19.61 / 279.4 | 19.50 / 268.1 (-4.1%) |
+| `benchbook.py 24`, Rust | 0.64 / 8.7 | 0.64 / 8.7 (-0.5%) |
+| `benchbook.py 24`, Go | 1.01 / 14.1 | 1.02 / 14.1 (-0.4%) |
+| `benchbook.py 96`, Rust | 2.79 / 34.9 | 2.74 / 34.8 (-0.3%) |
+| `benchbook.py 96`, Go | 4.39 / 55.9 | 4.34 / 55.6 (-0.5%) |
+| 60 `smalldoc.py` documents, Rust | 0.64 / 7.6 | 0.64 / 7.5 (-0.8%) |
+| 60 `smalldoc.py` documents, Go | 1.11 / 13.3 | 1.15 / 13.2 (-0.5%) |
+
+About 0.3 ms a page of Rust CPU (~6 s at 20,000 pages), not §6's 4.2-6.5
+ms: the first break was cheaper than §6 assumed. Shaping, the line index
+and the two intrinsic fits stay in the first pass (the table needs their
+answer), the word cache made the second shaping cheap already, and what is
+saved is one fit, the line rows and the record. The per-page share is the
+same at 250 and 500 pages (constant, as §6 classed it).
+
+**Byte-identical.** The four-host inventory (1,833 inputs, 0 changed;
+run 48759518617, and run 48764202530 rebased on D1637); the Rust and Go drivers on split60 250, the single table
+250, both books and the 60 small documents (`cmp` of the PDFs); the Go
+harness on the stress inputs at 250 and 500 pages, the 154 tracked inputs
+that hold a table, and 21 scratch cases aimed at what the first pass's
+writes could have fed: an inline-table in a paragraph, a table in a float,
+in an inline-block, in a flex and a grid item, a nested table, an
+inline-block, a float, an absolute box, a list, a line clamp, a percentage
+height and an aspect ratio in a cell, `::first-line`, `hyphens: auto` and
+`text-overflow: ellipsis` in a cell, a vertical cell, math in a cell, a
+caption, a named page.

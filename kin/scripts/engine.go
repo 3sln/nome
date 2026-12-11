@@ -18563,6 +18563,47 @@ func main() {
 			check("R2: nor an inline border",
 				cache(`code{border:1px solid #000}`), plain)
 		}
+		// B21 ST8 (D1643): A TABLE CELL'S PARAGRAPH IS BROKEN ONCE. The
+		// projection's first text pass runs before the table is solved, so a
+		// cell had no column width yet: it was broken at the page's width and
+		// again at its column's once `tl-widths` had run -- 2 breaks a cell,
+		// `table-layout: fixed` or not, which no replay could save (the width
+		// moved). Now that pass measures a cell's intrinsic sizes only and the
+		// pass after the table pass breaks it once. Here one paragraph and a
+		// 2 x 6 table: the paragraph broken once and replayed in the pass after
+		// the table pass (nothing of it moved), each of the 12 cells broken
+		// once -- 13 breaks, where there were 25. That the output is the
+		// one two breaks gave is the four-host inventory's (D1643: byte for
+		// byte); this counts the work.
+		{
+			cache := func(css string) string {
+				cfg := nomeapi.NewConfig()
+				cfg.BaseURL = "https://example.org/t/"
+				cfg.Resolver("https", func(u string) resources.Outcome {
+					return resources.Outcome{Kind: resources.Found, Bytes: realFont}
+				})
+				g := mustNome(nomeapi.New(cfg))
+				rows := ""
+				for i := 0; i < 6; i++ {
+					rows += `<tr><td>ab cd ef gh ij</td><td>` + long + `</td></tr>`
+				}
+				d := mustNome(g.Expand(`<html><head><style>` + fontCSS +
+					`body{margin:0}p,td{font:16px A;line-height:20px}` + css +
+					`</style></head><body><p>` + long + `</p><table>` + rows +
+					`</table></body></html>`))
+				mustNome(d.Resolve(g))
+				pr := mustNome(g.Project(d, nomeapi.Medium{
+					Inline: 40800, FirstRoom: 528000, NextRoom: 528000,
+					Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr(),
+				}))
+				broken, replayed := pr.TextCache()
+				return fmt.Sprint("broken ", broken, " replayed ", replayed)
+			}
+			check("ST8: a table cell's paragraph is broken once, after the table is solved",
+				cache(``), "broken 13 replayed 1")
+			check("ST8: and a fixed table's too",
+				cache(`table{table-layout:fixed;width:100%}`), "broken 13 replayed 1")
+		}
 		// AND A DOCUMENT THAT CYCLES IS DRAWN FROM ITS WINNER'S ROUND (D1067).
 		// A paragraph whose float band depends on its own page break: banded
 		// over four lines it takes five and splits 3|2, so the band is clipped
