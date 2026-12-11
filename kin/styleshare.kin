@@ -56,7 +56,7 @@
             [nome.port :refer [cells-len cells-at cells-push cells-set
                                cells-drop cells-fill]]
             [nome.dom :refer [node-at node-count nf-parent nf-kind]]
-            [nome.computed :refer [sv-count sv-at vf-el vf-prop vf-rank]]
+            [nome.computed :refer [sv-count sv-at sv-row-base vf-el vf-prop vf-rank]]
             [nome.usedtext :refer [ut-slot-count ut-stride ut-at ut-writer
                                    ut-indexed ut-index-magic ut-index-base
                                    ut-block-size ut-node-block ut-node-parent
@@ -214,9 +214,10 @@
     (set h (sy-fold h (- to from)))
     (while (< i to)
       (do (let [^I32 r (cells-at byel i)
+                ^I32 rb (sv-row-base style r)
                 ^:mut ^I32 f (vf-prop)]
             (while (<= f (vf-rank))
-              (do (set h (sy-fold h (sv-at style r f)))
+              (do (set h (sy-fold h (cells-at style (+ rb (- f (vf-prop))))))
                   (set f (+ f 1)))))
           (set i (+ i 1))))
     (return h)))
@@ -232,11 +233,11 @@
       (return 0))
     (let [^:mut ^I32 i 0]
       (while (< i (- at af))
-        (do (let [^I32 ra (cells-at byel (+ af i))
-                  ^I32 rb (cells-at byel (+ bf i))
-                  ^:mut ^I32 f (vf-prop)]
-              (while (<= f (vf-rank))
-                (do (if (!= (sv-at style ra f) (sv-at style rb f))
+        (do (let [^I32 ra (sv-row-base style (cells-at byel (+ af i)))
+                  ^I32 rb (sv-row-base style (cells-at byel (+ bf i)))
+                  ^:mut ^I32 f 0]
+              (while (<= f (- (vf-rank) (vf-prop)))
+                (do (if (!= (cells-at style (+ ra f)) (cells-at style (+ rb f)))
                       (return 0))
                     (set f (+ f 1)))))
             (set i (+ i 1)))))

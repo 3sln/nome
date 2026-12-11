@@ -176,9 +176,10 @@ internal static class Styleshare {
         h = SyFold(h, to - from);
         while (i < to) {
             int r = Port.CellsAt(byel, i);
+            int rb = Computed.SvRowBase(style, r);
             int f = Computed.VfProp();
             while (f <= Computed.VfRank()) {
-                h = SyFold(h, Computed.SvAt(style, r, f));
+                h = SyFold(h, Port.CellsAt(style, rb + (f - Computed.VfProp())));
                 f += 1;
             }
             i += 1;
@@ -197,11 +198,11 @@ internal static class Styleshare {
         }
         int i = 0;
         while (i < (at - af)) {
-            int ra = Port.CellsAt(byel, af + i);
-            int rb = Port.CellsAt(byel, bf + i);
-            int f = Computed.VfProp();
-            while (f <= Computed.VfRank()) {
-                if (Computed.SvAt(style, ra, f) != Computed.SvAt(style, rb, f)) {
+            int ra = Computed.SvRowBase(style, Port.CellsAt(byel, af + i));
+            int rb = Computed.SvRowBase(style, Port.CellsAt(byel, bf + i));
+            int f = 0;
+            while (f <= (Computed.VfRank() - Computed.VfProp())) {
+                if (Port.CellsAt(style, ra + f) != Port.CellsAt(style, rb + f)) {
                     return 0;
                 }
                 f += 1;

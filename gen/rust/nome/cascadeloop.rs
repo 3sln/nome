@@ -1788,17 +1788,17 @@ pub fn cw_styles(cel: &mut crate::port::Cells, cmt: &mut crate::port::Cells, cdr
 pub fn cw_cascade(cel: &mut crate::port::Cells, cmt: &mut crate::port::Cells, cdr: &mut crate::port::Cells, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, mut cpp: &mut crate::port::Cells, mut cor: &mut crate::port::Cells, mut cwm: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut style: &mut crate::port::Cells, mut index: &mut crate::port::Cells) -> i32 {
     // The element cascade, once every sheet and attribute is in: the
     // property order finished, the matches ordered, the writing modes
-    // folded, the style arena written for every element and indexed
-    // (`sv-index`). Answers how many rows.
+    // folded, the style arena written for every element and packed
+    // (`sv-pack`, D1624: written dense into a scratch arena, so the
+    // host's never holds the dense rows). Answers how many rows.
     let n: i32 = cw_el_count(cel);
+    let dense: &mut crate::port::Cells = &mut crate::port::Cells::new();
     cw_props_final(cpp);
     cw_order(cmt, cor, 0, n);
     cw_modes(cel, cmt, cdr, cdx, cdb, cor, cwm, nodes, 0, n);
     cw_principal(cwm, nodes);
-    crate::port::cells_drop(style, 0);
-    crate::port::cells_drop(index, 0);
-    let rows: i32 = cw_styles(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, style, 0, n, -1);
-    sv_index(style, index);
+    let rows: i32 = cw_styles(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, dense, 0, n, -1);
+    sv_pack(dense, style, index);
     return rows;
 }
 pub fn cw_pseudo(cel: &mut crate::port::Cells, cmt: &mut crate::port::Cells, cdr: &mut crate::port::Cells, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, cpp: &mut crate::port::Cells, cor: &mut crate::port::Cells, cwm: &mut crate::port::Cells, mut style: &mut crate::port::Cells, want: i32) -> i32 {

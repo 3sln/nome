@@ -176,9 +176,10 @@ pub(crate) fn sy_hash(style: &mut crate::port::Cells, byel: &mut crate::port::Ce
     h = sy_fold(h, to - from);
     while i < to {
         let r: i32 = crate::port::cells_at(byel, i);
+        let rb: i32 = sv_row_base(style, r);
         let mut f: i32 = vf_prop();
         while f <= vf_rank() {
-            h = sy_fold(h, sv_at(style, r, f));
+            h = sy_fold(h, crate::port::cells_at(style, rb + (f - vf_prop())));
             f += 1;
         }
         i += 1;
@@ -197,11 +198,11 @@ pub fn sy_rows_same(style: &mut crate::port::Cells, byel: &mut crate::port::Cell
     }
     let mut i: i32 = 0;
     while i < (at - af) {
-        let ra: i32 = crate::port::cells_at(byel, af + i);
-        let rb: i32 = crate::port::cells_at(byel, bf + i);
-        let mut f: i32 = vf_prop();
-        while f <= vf_rank() {
-            if sv_at(style, ra, f) != sv_at(style, rb, f) {
+        let ra: i32 = sv_row_base(style, crate::port::cells_at(byel, af + i));
+        let rb: i32 = sv_row_base(style, crate::port::cells_at(byel, bf + i));
+        let mut f: i32 = 0;
+        while f <= (vf_rank() - vf_prop()) {
+            if crate::port::cells_at(style, ra + f) != crate::port::cells_at(style, rb + f) {
                 return 0;
             }
             f += 1;

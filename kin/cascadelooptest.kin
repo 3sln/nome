@@ -66,7 +66,8 @@
             [nome.cascade :refer [cc-add cc-rank cc-winner cc-winner-in
                                   cc-winner-at cand-count cand-at cf-prop
                                   cf-rank cf-origin or-ua or-user or-author]]
-            [nome.computed :refer [sv-add sv-count sv-at vf-prop]]
+            [nome.computed :refer [sv-add sv-count sv-at vf-prop sv-pack sv-unpack sv-index
+                                   sv-find sv-stride sv-packed]]
             [nome.values :refer [wk-revert wk-revert-layer]]
             [nome.cascadeloop :refer [cw-begin cw-el-at cw-doc-el
                                       cw-pos-of cw-prop-add cw-prop-pos
@@ -82,7 +83,7 @@
             [nome.layers :refer [ly-scan ly-order]]
 
             [kin.lang :refer [defn return let set while if do comment or
-                              + - * < > <= >= == !=]]))
+                              + - * < > <= >= == != quot]]))
 
 (defn ^I32 lt-doc [^Cells nodes]
   (comment "0 document > 1 comment, 2 html > 3 body > 4 p, 5 text, 6 div;")
@@ -889,3 +890,69 @@
   (while (< i (cells-len fast-facts))
    (do (assert-eq (cells-at fast-facts i) (cells-at eager-facts i) "keywords, offsets, var/shorthand and resource flags") (set i (+ i 1))))
   (assert-eq (cells-at fast-base 1) (cells-at eager-base 1) "prefix offset")))
+
+(defn ^I32 lt-pack-fixture [^:mut ^Cells dense]
+  (comment "Forty elements: the even ones one style of five rows, the odd")
+  (comment "ones another of three, every fifth one more declaration -- runs")
+  (comment "of four shapes, each repeated.")
+  (let [^:mut ^I32 el 0]
+    (while (< el 40)
+      (do (let [^I32 odd (- el (* (quot el 2) 2))
+                ^:mut ^I32 p 0]
+            (while (< p (- 5 (* odd 2)))
+              (do (sv-add dense el (+ p (* odd 10)) 2 1 0 (+ 100 p) -1 7180)
+                  (set p (+ p 1))))
+            (if (== (- el (* (quot el 5) 5)) 0)
+              (sv-add dense el 40 2 1 1 200 -1 7180)))
+          (set el (+ el 1)))))
+  (return (sv-count dense)))
+
+(deftest test-a-packed-style-arena-answers-what-the-dense-one-did
+  (comment "D1624: `sv-pack` keeps a run of rows equal to an earlier one's")
+  (comment "but for the element once; every row answers every field as the")
+  (comment "dense arena did, every lookup finds the same row, a row pushed")
+  (comment "after packing (a pseudo-element's) is read too, and the arena")
+  (comment "holds under half the dense cells (two a row and a block a style,")
+  (comment "against `sv-stride` a row).")
+  (let [^Cells dense (new-cells) ^Cells didx (new-cells)
+        ^Cells style (new-cells) ^Cells index (new-cells)
+        ^Cells back (new-cells)
+        ^I32 n (lt-pack-fixture dense)
+        ^:mut ^I32 bad 0 ^:mut ^I32 r 0]
+    (sv-index dense didx)
+    (sv-pack dense style index)
+    (assert-eq (sv-packed style) 1 "packed")
+    (assert-eq (sv-count style) n "as many rows")
+    (while (< r n)
+      (let [^:mut ^I32 f 0]
+        (while (< f (sv-stride))
+          (do (if (!= (sv-at style r f) (sv-at dense r f)) (set bad (+ bad 1)))
+              (set f (+ f 1))))
+        (set r (+ r 1))))
+    (assert-eq bad 0 "every field of every row")
+    (let [^:mut ^I32 el 0]
+      (while (< el 42)
+        (let [^:mut ^I32 p 0]
+          (while (< p 45)
+            (do (if (!= (sv-find style index el p 2 1) (sv-find dense didx el p 2 1))
+                  (set bad (+ bad 1)))
+                (set p (+ p 1))))
+          (set el (+ el 1)))))
+    (assert-eq bad 0 "every lookup finds the dense arena's row")
+    (assert-that (< (* (cells-len style) 2) (* n (sv-stride)))
+                 "under half the dense cells")
+    (sv-unpack style back)
+    (assert-eq (cells-len back) (cells-len dense) "unpacked, as long")
+    (set r 0)
+    (while (< r (cells-len dense))
+      (do (if (!= (cells-at back r) (cells-at dense r)) (set bad (+ bad 1)))
+          (set r (+ r 1))))
+    (assert-eq bad 0 "unpacked, cell for cell")
+    (comment "A pseudo-element's row pushed after packing: read and found.")
+    (sv-add style 50 7 2 1 0 300 -1 7180)
+    (sv-index style index)
+    (assert-eq (sv-count style) (+ n 1) "the pushed row counts")
+    (assert-eq (sv-at style n 5) 300 "and reads")
+    (assert-eq (sv-find style index 50 7 2 1) n "and is found")
+    (assert-eq (sv-find style index 4 2 2 1) (sv-find dense didx 4 2 2 1)
+               "the packed rows still are")))

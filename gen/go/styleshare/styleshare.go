@@ -202,6 +202,7 @@ func syFold(h int32, v int32) int32 {
 }
 
 func syHash(style *port.Cells, byel *port.Cells, pc int32, kind int32, from int32, to int32) int32 {
+	styleV := style.V
 	byelV := byel.V
 	// The hash of a key: the parent class, the kind, and every field
 	// of every row in [from, to) of `byel` but the element's.
@@ -210,9 +211,10 @@ func syHash(style *port.Cells, byel *port.Cells, pc int32, kind int32, from int3
 	h = syFold(h, to-from)
 	for i < to {
 		var r int32 = byelV[i]
+		var rb int32 = computed.SvRowBase(style, r)
 		var f int32 = computed.VfProp()
 		for f <= computed.VfRank() {
-			h = syFold(h, computed.SvAt(style, r, f))
+			h = syFold(h, styleV[rb+(f-computed.VfProp())])
 			f += 1
 		}
 		i += 1
@@ -221,6 +223,7 @@ func syHash(style *port.Cells, byel *port.Cells, pc int32, kind int32, from int3
 }
 
 func SyRowsSame(style *port.Cells, byel *port.Cells, a int32, b int32) int32 {
+	styleV := style.V
 	byelV := byel.V
 	// Do elements `a` and `b` have the same rows, field for field but
 	// the element, in the same order? 1 for yes.
@@ -233,11 +236,11 @@ func SyRowsSame(style *port.Cells, byel *port.Cells, a int32, b int32) int32 {
 	}
 	var i int32 = 0
 	for i < (at - af) {
-		var ra int32 = byelV[af+i]
-		var rb int32 = byelV[bf+i]
-		var f int32 = computed.VfProp()
-		for f <= computed.VfRank() {
-			if computed.SvAt(style, ra, f) != computed.SvAt(style, rb, f) {
+		var ra int32 = computed.SvRowBase(style, byelV[af+i])
+		var rb int32 = computed.SvRowBase(style, byelV[bf+i])
+		var f int32 = 0
+		for f <= (computed.VfRank() - computed.VfProp()) {
+			if styleV[ra+f] != styleV[rb+f] {
 				return 0
 			}
 			f += 1

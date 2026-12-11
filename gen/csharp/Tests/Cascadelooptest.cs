@@ -845,4 +845,85 @@ public static class Cascadelooptest {
         }
         Port.AssertEq(Port.CellsAt(fastBase, 1), Port.CellsAt(eagerBase, 1), "prefix offset");
     }
+    internal static int LtPackFixture(Port.Cells dense) {
+        // Forty elements: the even ones one style of five rows, the odd
+        // ones another of three, every fifth one more declaration -- runs
+        // of four shapes, each repeated.
+        int el = 0;
+        while (el < 40) {
+            int odd = el - ((el / 2) * 2);
+            int p = 0;
+            while (p < (5 - (odd * 2))) {
+                Computed.SvAdd(dense, el, p + (odd * 10), 2, 1, 0, 100 + p, -1, 7180);
+                p += 1;
+            }
+            if ((el - ((el / 5) * 5)) == 0) {
+                Computed.SvAdd(dense, el, 40, 2, 1, 1, 200, -1, 7180);
+            }
+            el += 1;
+        }
+        return Computed.SvCount(dense);
+    }
+    [Xunit.Fact]
+    public static void TestAPackedStyleArenaAnswersWhatTheDenseOneDid() {
+        // D1624: `sv-pack` keeps a run of rows equal to an earlier one's
+        // but for the element once; every row answers every field as the
+        // dense arena did, every lookup finds the same row, a row pushed
+        // after packing (a pseudo-element's) is read too, and the arena
+        // holds under half the dense cells (two a row and a block a style,
+        // against `sv-stride` a row).
+        Port.Cells dense = Port.NewCells();
+        Port.Cells didx = Port.NewCells();
+        Port.Cells style = Port.NewCells();
+        Port.Cells index = Port.NewCells();
+        Port.Cells back = Port.NewCells();
+        int n = LtPackFixture(dense);
+        int bad = 0;
+        int r = 0;
+        Computed.SvIndex(dense, didx);
+        Computed.SvPack(dense, style, index);
+        Port.AssertEq(Computed.SvPacked(style), 1, "packed");
+        Port.AssertEq(Computed.SvCount(style), n, "as many rows");
+        while (r < n) {
+            int f = 0;
+            while (f < Computed.SvStride()) {
+                if (Computed.SvAt(style, r, f) != Computed.SvAt(dense, r, f)) {
+                    bad += 1;
+                }
+                f += 1;
+            }
+            r += 1;
+        }
+        Port.AssertEq(bad, 0, "every field of every row");
+        int el = 0;
+        while (el < 42) {
+            int p = 0;
+            while (p < 45) {
+                if (Computed.SvFind(style, index, el, p, 2, 1) != Computed.SvFind(dense, didx, el, p, 2, 1)) {
+                    bad += 1;
+                }
+                p += 1;
+            }
+            el += 1;
+        }
+        Port.AssertEq(bad, 0, "every lookup finds the dense arena's row");
+        Port.AssertThat((Port.CellsLen(style) * 2) < (n * Computed.SvStride()), "under half the dense cells");
+        Computed.SvUnpack(style, back);
+        Port.AssertEq(Port.CellsLen(back), Port.CellsLen(dense), "unpacked, as long");
+        r = 0;
+        while (r < Port.CellsLen(dense)) {
+            if (Port.CellsAt(back, r) != Port.CellsAt(dense, r)) {
+                bad += 1;
+            }
+            r += 1;
+        }
+        Port.AssertEq(bad, 0, "unpacked, cell for cell");
+        // A pseudo-element's row pushed after packing: read and found.
+        Computed.SvAdd(style, 50, 7, 2, 1, 0, 300, -1, 7180);
+        Computed.SvIndex(style, index);
+        Port.AssertEq(Computed.SvCount(style), n + 1, "the pushed row counts");
+        Port.AssertEq(Computed.SvAt(style, n, 5), 300, "and reads");
+        Port.AssertEq(Computed.SvFind(style, index, 50, 7, 2, 1), n, "and is found");
+        Port.AssertEq(Computed.SvFind(style, index, 4, 2, 2, 1), Computed.SvFind(dense, didx, 4, 2, 2, 1), "the packed rows still are");
+    }
 }

@@ -52,14 +52,68 @@ func VfRank() int32 {
 	return 7
 }
 
+func SvPkMagic() int32 {
+	return -1624001
+}
+
+func SvPkHead() int32 {
+	return 4
+}
+
+func SvPkWidth() int32 {
+	return SvStride() - 1
+}
+
+func SvPacked(style *port.Cells) int32 {
+	styleV := style.V
+	// 1 when `style` is packed. A dense arena's first cell is an
+	// element, never negative.
+	if int32(len(styleV)) < SvPkHead() {
+		return 0
+	}
+	if styleV[0] == SvPkMagic() {
+		return 1
+	}
+	return 0
+}
+
 func SvCount(style *port.Cells) int32 {
 	styleV := style.V
+	if SvPacked(style) == 1 {
+		return styleV[1] + ((int32(len(styleV)) - styleV[2]) / SvStride())
+	}
 	return int32(len(styleV)) / SvStride()
 }
 
 func SvAt(style *port.Cells, r int32, f int32) int32 {
 	styleV := style.V
+	if SvPacked(style) == 1 {
+		var n int32 = styleV[1]
+		if r >= n {
+			return styleV[(styleV[2]+((r-n)*SvStride()))+f]
+		}
+		var at int32 = SvPkHead() + (r * 2)
+		if f == VfEl() {
+			return styleV[at]
+		}
+		return styleV[styleV[at+1]+(f-1)]
+	}
 	return styleV[(r*SvStride())+f]
+}
+
+func SvRowBase(style *port.Cells, r int32) int32 {
+	styleV := style.V
+	// Where row r's `vf-prop` cell is: field f of the row is the cell
+	// f - `vf-prop` after it, packed or dense -- for a reader that walks
+	// every field of every row (`nome.styleshare`).
+	if SvPacked(style) == 1 {
+		var n int32 = styleV[1]
+		if r >= n {
+			return (styleV[2] + ((r - n) * SvStride())) + VfProp()
+		}
+		return styleV[(SvPkHead()+(r*2))+1]
+	}
+	return (r * SvStride()) + VfProp()
 }
 
 func SvAdd(style *port.Cells, el int32, prop int32, origin int32, overall int32, which int32, decl int32, wide int32, rank int32) int32 {
@@ -189,6 +243,141 @@ func SvFind(style *port.Cells, index *port.Cells, el int32, prop int32, origin i
 		r = svStep(style, index, r)
 	}
 	return -1
+}
+
+func svPkSame(style *port.Cells, block int32, dense *port.Cells, start int32, k int32) int32 {
+	styleV := style.V
+	denseV := dense.V
+	// 1 when the block at `block` holds `dense`'s rows start..start+k.
+	var w int32 = SvPkWidth()
+	var j int32 = 0
+	for j < k {
+		var from int32 = ((start + j) * SvStride()) + 1
+		var to int32 = block + (j * w)
+		var f int32 = 0
+		for f < w {
+			if styleV[to+f] != denseV[from+f] {
+				return 0
+			}
+			f += 1
+		}
+		j += 1
+	}
+	return 1
+}
+
+func SvPack(dense *port.Cells, style *port.Cells, index *port.Cells) int32 {
+	// `dense`'s rows into `style` (cleared first), packed, and
+	// indexed into `index`. Two runs of an element's rows that match
+	// cell for cell but for the element share one block; a hash only
+	// finds candidates. An arena already packed is copied as it is.
+	// Answers how many blocks.
+	port.CellsDrop(style, 0)
+	var n int32 = SvCount(dense)
+	var s int32 = SvStride()
+	var w int32 = SvPkWidth()
+	var runs int32 = 0
+	var kept int32 = 0
+	var r int32 = 0
+	if SvPacked(dense) == 1 {
+		port.CellsAppend(style, dense, 0, port.CellsLen(dense))
+		SvIndex(style, index)
+		return 0
+	}
+	port.CellsPush(style, SvPkMagic())
+	port.CellsPush(style, n)
+	port.CellsPush(style, 0)
+	port.CellsPush(style, 0)
+	for r < n {
+		port.CellsPush(style, port.CellsAt(dense, r*s))
+		port.CellsPush(style, -1)
+		if (r == 0) || (port.CellsAt(dense, r*s) != port.CellsAt(dense, (r-1)*s)) {
+			runs += 1
+		}
+		r += 1
+	}
+	// THE BLOCKS, a run at a time. `chain` holds, a block kept, its
+	// address, its row count and the next block of its bucket.
+	var buckets int32 = 16
+	var g int32 = 0
+	var heads *port.Cells = port.NewCells()
+	var chain *port.Cells = port.NewCells()
+	for (buckets < runs) && (g < 20) {
+		buckets *= 2
+		g += 1
+	}
+	port.CellsFill(heads, buckets, -1)
+	r = 0
+	for r < n {
+		var e int32 = port.CellsAt(dense, r*s)
+		var k int32 = 1
+		var h int64 = int64(17)
+		var found int32 = -1
+		for ((r + k) < n) && (port.CellsAt(dense, (r+k)*s) == e) {
+			k += 1
+		}
+		var j int32 = 0
+		for j < k {
+			var row int32 = (r + j) * s
+			var f int32 = 1
+			for f < s {
+				h = (h ^ int64(port.CellsAt(dense, row+f))) * int64(-1640531527)
+				f += 1
+			}
+			j += 1
+		}
+		var b int32 = int32(int64(uint64(h)>>uint(32))) & (buckets - 1)
+		var c int32 = port.CellsAt(heads, b)
+		for (c >= 0) && (found < 0) {
+			if port.CellsAt(chain, c+1) == k {
+				if svPkSame(style, port.CellsAt(chain, c), dense, r, k) == 1 {
+					found = port.CellsAt(chain, c)
+				}
+			}
+			c = port.CellsAt(chain, c+2)
+		}
+		if found < 0 {
+			found = port.CellsLen(style)
+			kept += 1
+			var j2 int32 = 0
+			for j2 < k {
+				port.CellsAppend(style, dense, ((r+j2)*s)+1, w)
+				j2 += 1
+			}
+			var link int32 = port.CellsLen(chain)
+			port.CellsPush(chain, found)
+			port.CellsPush(chain, k)
+			port.CellsPush(chain, port.CellsAt(heads, b))
+			port.CellsSet(heads, b, link)
+		}
+		var j3 int32 = 0
+		for j3 < k {
+			port.CellsSet(style, (SvPkHead()+((r+j3)*2))+1, found+(j3*w))
+			j3 += 1
+		}
+		r += k
+	}
+	var tail int32 = port.CellsLen(style)
+	port.CellsSet(style, 2, tail)
+	SvIndex(style, index)
+	return kept
+}
+
+func SvUnpack(style *port.Cells, dense *port.Cells) int32 {
+	// `style`'s rows, dense, into `dense` (cleared first): the arena
+	// `sv-pack` was given, cell for cell. Answers how many rows.
+	port.CellsDrop(dense, 0)
+	var n int32 = SvCount(style)
+	var r int32 = 0
+	for r < n {
+		var f int32 = 0
+		for f < SvStride() {
+			port.CellsPush(dense, SvAt(style, r, f))
+			f += 1
+		}
+		r += 1
+	}
+	return n
 }
 
 func layerBelow(style *port.Cells, index *port.Cells, el int32, prop int32, rank int32) int32 {

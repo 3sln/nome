@@ -27,9 +27,9 @@
 ;; That also means the CSS-wide keyword is decoded once, when the row is
 ;; added, and this file never sees a `Blob`.
 (ns nome.computed
-  (:require [nome.lang :refer [I32 Cells]]
+  (:require [nome.lang :refer [I32 I64 Cells new-cells i64 i32 mul64 shr64]]
             [nome.port :refer [cells-len cells-at cells-push cells-set
-                               cells-drop]]
+                               cells-drop cells-append cells-fill]]
             [nome.dom :refer [nf-parent node-at node-stride]]
             [nome.propname :refer [inherits]]
             [nome.cascade :refer [cc-rank-layer cc-rank-above]]
@@ -37,7 +37,8 @@
             [nome.values :refer [wk-inherit wk-initial wk-unset wk-revert
                                  wk-revert-layer]]
             [kin.lang :refer [defn declarefn return let set while if comment do
-                              + - * < > <= >= == != quot bit-and]]))
+                              + - * < > <= >= == != quot bit-and bit-xor
+                              and or]]))
 
 (declarefn sv-at)
 (declarefn sv-count)
@@ -87,11 +88,70 @@
 ;; `nome.cascade`'s and one file should own it.
 (defn ^:pub ^I32 vf-rank [] (return 7))
 
+;; ------------------------------------------------------------ the packing
+;;
+;; D1624 (B21 ST14 (a)): THE ELEMENT CASCADE'S ARENA IS PACKED -- the seven
+;; cells of a row past its element kept once a DISTINCT ELEMENT STYLE, not
+;; once a row. Most elements of a long document repeat a few styles (a
+;; table's cells, its rows, its paragraphs) and their runs of rows differ in
+;; the element cell alone, so a row keeps its element and where its seven
+;; cells are, and a run equal cell for cell to an earlier one's points into
+;; that one's block:
+;;
+;;     [magic R T 0]   R packed rows; T, where the dense tail starts
+;;     R x 2 cells     each packed row's element and where its seven cells are
+;;     the blocks      a distinct run's rows, `sv-pk-width` cells each
+;;     the tail        rows appended after packing, `sv-stride` cells each,
+;;                     dense (`gn-generate`'s pseudo-elements push them)
+;;
+;; A ROW KEEPS ITS NUMBER: row r answers every field the dense row r did
+;; (`sv-at`), so a row handed out (the specified value of `cv-specified`) is
+;; the same row, and the chain index (`sv-index`) is built over it as over a
+;; dense arena. The cascade (`cw-cascade`) writes its rows dense into a
+;; scratch arena and packs them into the host's (`sv-pack`), so the host's
+;; arena never holds the dense rows (a cleared arena keeps its capacity in
+;; every host).
+
+(defn ^:pub ^I32 sv-pk-magic [] (return -1624001))
+(defn ^:pub ^I32 sv-pk-head [] (return 4))
+(defn ^:pub ^I32 sv-pk-width [] (return (- (sv-stride) 1)))
+
+(defn ^:pub ^I32 sv-packed [^Cells style]
+  (comment "1 when `style` is packed. A dense arena's first cell is an")
+  (comment "element, never negative.")
+  (if (< (cells-len style) (sv-pk-head))
+    (return 0))
+  (if (== (cells-at style 0) (sv-pk-magic))
+    (return 1))
+  (return 0))
+
 (defn ^:pub ^I32 sv-count [^Cells style]
+  (if (== (sv-packed style) 1)
+    (return (+ (cells-at style 1)
+               (quot (- (cells-len style) (cells-at style 2)) (sv-stride)))))
   (return (quot (cells-len style) (sv-stride))))
 
 (defn ^:pub ^I32 sv-at [^Cells style ^I32 r ^I32 f]
+  (if (== (sv-packed style) 1)
+    (let [^I32 n (cells-at style 1)]
+      (if (>= r n)
+        (return (cells-at style (+ (+ (cells-at style 2) (* (- r n) (sv-stride))) f))))
+      (let [^I32 at (+ (sv-pk-head) (* r 2))]
+        (if (== f (vf-el))
+          (return (cells-at style at)))
+        (return (cells-at style (+ (cells-at style (+ at 1)) (- f 1)))))))
   (return (cells-at style (+ (* r (sv-stride)) f))))
+
+(defn ^:pub ^I32 sv-row-base [^Cells style ^I32 r]
+  (comment "Where row r's `vf-prop` cell is: field f of the row is the cell")
+  (comment "f - `vf-prop` after it, packed or dense -- for a reader that walks")
+  (comment "every field of every row (`nome.styleshare`).")
+  (if (== (sv-packed style) 1)
+    (let [^I32 n (cells-at style 1)]
+      (if (>= r n)
+        (return (+ (+ (cells-at style 2) (* (- r n) (sv-stride))) (vf-prop))))
+      (return (cells-at style (+ (+ (sv-pk-head) (* r 2)) 1)))))
+  (return (+ (* r (sv-stride)) (vf-prop))))
 
 (defn ^:pub ^I32 sv-add [^:mut ^Cells style ^I32 el ^I32 prop ^I32 origin
                          ^I32 overall ^I32 which ^I32 decl ^I32 wide
@@ -224,6 +284,119 @@
                     (return r))))))
           (set r (sv-step style index r))))
     (return -1)))
+
+(defn ^I32 sv-pk-same [^Cells style ^I32 block ^Cells dense ^I32 start ^I32 k]
+  (comment "1 when the block at `block` holds `dense`'s rows start..start+k.")
+  (let [^I32 w (sv-pk-width)
+        ^:mut ^I32 j 0]
+    (while (< j k)
+      (let [^I32 from (+ (* (+ start j) (sv-stride)) 1)
+            ^I32 to (+ block (* j w))
+            ^:mut ^I32 f 0]
+        (while (< f w)
+          (do (if (!= (cells-at style (+ to f)) (cells-at dense (+ from f)))
+                (return 0))
+              (set f (+ f 1))))
+        (set j (+ j 1))))
+    (return 1)))
+
+(defn ^:pub ^I32 sv-pack [^Cells dense ^:mut ^Cells style ^:mut ^Cells index]
+  (comment "`dense`'s rows into `style` (cleared first), packed, and")
+  (comment "indexed into `index`. Two runs of an element's rows that match")
+  (comment "cell for cell but for the element share one block; a hash only")
+  (comment "finds candidates. An arena already packed is copied as it is.")
+  (comment "Answers how many blocks.")
+  (cells-drop style 0)
+  (let [^I32 n (sv-count dense)
+        ^I32 s (sv-stride)
+        ^I32 w (sv-pk-width)
+        ^:mut ^I32 runs 0
+        ^:mut ^I32 kept 0
+        ^:mut ^I32 r 0]
+    (if (== (sv-packed dense) 1)
+      (do (cells-append style dense 0 (cells-len dense))
+          (sv-index style index)
+          (return 0)))
+    (cells-push style (sv-pk-magic))
+    (cells-push style n)
+    (cells-push style 0)
+    (cells-push style 0)
+    (while (< r n)
+      (do (cells-push style (cells-at dense (* r s)))
+          (cells-push style -1)
+          (if (or (== r 0) (!= (cells-at dense (* r s)) (cells-at dense (* (- r 1) s))))
+            (set runs (+ runs 1)))
+          (set r (+ r 1))))
+    (comment "THE BLOCKS, a run at a time. `chain` holds, a block kept, its")
+    (comment "address, its row count and the next block of its bucket.")
+    (let [^:mut ^I32 buckets 16
+          ^:mut ^I32 g 0
+          ^Cells heads (new-cells)
+          ^Cells chain (new-cells)]
+      (while (and (< buckets runs) (< g 20))
+        (do (set buckets (* buckets 2))
+            (set g (+ g 1))))
+      (cells-fill heads buckets -1)
+      (set r 0)
+      (while (< r n)
+        (let [^I32 e (cells-at dense (* r s))
+              ^:mut ^I32 k 1
+              ^:mut ^I64 h (i64 17)
+              ^:mut ^I32 found -1]
+          (while (and (< (+ r k) n) (== (cells-at dense (* (+ r k) s)) e))
+            (set k (+ k 1)))
+          (let [^:mut ^I32 j 0]
+            (while (< j k)
+              (let [^I32 row (* (+ r j) s)
+                    ^:mut ^I32 f 1]
+                (while (< f s)
+                  (do (set h (mul64 (bit-xor h (i64 (cells-at dense (+ row f))))
+                                    (i64 -1640531527)))
+                      (set f (+ f 1))))
+                (set j (+ j 1)))))
+          (let [^I32 b (bit-and (i32 (shr64 h 32)) (- buckets 1))
+                ^:mut ^I32 c (cells-at heads b)]
+            (while (and (>= c 0) (< found 0))
+              (do (if (== (cells-at chain (+ c 1)) k)
+                    (if (== (sv-pk-same style (cells-at chain c) dense r k) 1)
+                      (set found (cells-at chain c))))
+                  (set c (cells-at chain (+ c 2)))))
+            (if (< found 0)
+              (do (set found (cells-len style))
+                  (set kept (+ kept 1))
+                  (let [^:mut ^I32 j2 0]
+                    (while (< j2 k)
+                      (do (cells-append style dense (+ (* (+ r j2) s) 1) w)
+                          (set j2 (+ j2 1)))))
+                  (let [^I32 link (cells-len chain)]
+                    (cells-push chain found)
+                    (cells-push chain k)
+                    (cells-push chain (cells-at heads b))
+                    (cells-set heads b link)))))
+          (let [^:mut ^I32 j3 0]
+            (while (< j3 k)
+              (do (cells-set style (+ (+ (sv-pk-head) (* (+ r j3) 2)) 1)
+                             (+ found (* j3 w)))
+                  (set j3 (+ j3 1)))))
+          (set r (+ r k)))))
+    (let [^I32 tail (cells-len style)]
+      (cells-set style 2 tail))
+    (sv-index style index)
+    (return kept)))
+
+(defn ^:pub ^I32 sv-unpack [^Cells style ^:mut ^Cells dense]
+  (comment "`style`'s rows, dense, into `dense` (cleared first): the arena")
+  (comment "`sv-pack` was given, cell for cell. Answers how many rows.")
+  (cells-drop dense 0)
+  (let [^I32 n (sv-count style)
+        ^:mut ^I32 r 0]
+    (while (< r n)
+      (let [^:mut ^I32 f 0]
+        (while (< f (sv-stride))
+          (do (cells-push dense (sv-at style r f))
+              (set f (+ f 1))))
+        (set r (+ r 1))))
+    (return n)))
 
 ;; --------------------------------------------------------------- the walk
 

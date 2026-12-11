@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"nome/adjoin"
 	"nome/blocklayout"
+	"nome/bundle"
+	"nome/computed"
 	"nome/dom"
 	"nome/expand"
 	"nome/fixpoint"
@@ -23,6 +25,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 )
 
@@ -413,6 +416,30 @@ func memoryScenario() string {
 		runtime.KeepAlive(d)
 		runtime.KeepAlive(p)
 		return ms.HeapAlloc - before, n
+	}
+	// D1624: the cascade's arena, as the document holds it, is packed -- two
+	// cells a row and a block a distinct style, against the dense
+	// `sv-stride` a row -- read back out of the document's bundle.
+	{
+		e := mustNome(nome.New(nome.NewConfig().Setting("pdf-ua", "no")))
+		d := mustNome(e.Expand(doc(800)))
+		if _, err := d.Resolve(e); err != nil {
+			panic(err)
+		}
+		in := port.NewCells()
+		for _, f := range strings.Fields(d.Marshal()) {
+			v, err := strconv.Atoi(f)
+			if err != nil {
+				panic(err)
+			}
+			port.CellsPush(in, int32(v))
+		}
+		st := port.NewCells()
+		bundle.BnLoad(st, in, bundle.ScStyle(), 0)
+		rows, cells := computed.SvCount(st), port.CellsLen(st)
+		if rows == 0 || 2*int64(cells) >= int64(rows)*int64(computed.SvStride()) {
+			return fmt.Sprintf("dense style: %d cells for %d rows, half the dense arena is %d", cells, rows, int64(rows)*int64(computed.SvStride())/2)
+		}
 	}
 	small, ns := retained(200)
 	large, nl := retained(800)

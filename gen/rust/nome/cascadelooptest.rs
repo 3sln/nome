@@ -855,3 +855,84 @@ fn test_declaration_function_guard_equals_eager_tokenization() {
     }
     crate::port::assert_eq(crate::port::cells_at(fast_base, 1), crate::port::cells_at(eager_base, 1), "prefix offset");
 }
+pub(crate) fn lt_pack_fixture(mut dense: &mut crate::port::Cells) -> i32 {
+    // Forty elements: the even ones one style of five rows, the odd
+    // ones another of three, every fifth one more declaration -- runs
+    // of four shapes, each repeated.
+    let mut el: i32 = 0;
+    while el < 40 {
+        let odd: i32 = el - ((el / 2) * 2);
+        let mut p: i32 = 0;
+        while p < (5 - (odd * 2)) {
+            sv_add(dense, el, p + (odd * 10), 2, 1, 0, 100 + p, -1, 7180);
+            p += 1;
+        }
+        if (el - ((el / 5) * 5)) == 0 {
+            sv_add(dense, el, 40, 2, 1, 1, 200, -1, 7180);
+        }
+        el += 1;
+    }
+    return sv_count(dense);
+}
+#[test]
+fn test_a_packed_style_arena_answers_what_the_dense_one_did() {
+    // D1624: `sv-pack` keeps a run of rows equal to an earlier one's
+    // but for the element once; every row answers every field as the
+    // dense arena did, every lookup finds the same row, a row pushed
+    // after packing (a pseudo-element's) is read too, and the arena
+    // holds under half the dense cells (two a row and a block a style,
+    // against `sv-stride` a row).
+    let dense: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let didx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let style: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let index: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let back: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let n: i32 = lt_pack_fixture(dense);
+    let mut bad: i32 = 0;
+    let mut r: i32 = 0;
+    sv_index(dense, didx);
+    sv_pack(dense, style, index);
+    crate::port::assert_eq(sv_packed(style), 1, "packed");
+    crate::port::assert_eq(sv_count(style), n, "as many rows");
+    while r < n {
+        let mut f: i32 = 0;
+        while f < sv_stride() {
+            if sv_at(style, r, f) != sv_at(dense, r, f) {
+                bad += 1;
+            }
+            f += 1;
+        }
+        r += 1;
+    }
+    crate::port::assert_eq(bad, 0, "every field of every row");
+    let mut el: i32 = 0;
+    while el < 42 {
+        let mut p: i32 = 0;
+        while p < 45 {
+            if sv_find(style, index, el, p, 2, 1) != sv_find(dense, didx, el, p, 2, 1) {
+                bad += 1;
+            }
+            p += 1;
+        }
+        el += 1;
+    }
+    crate::port::assert_eq(bad, 0, "every lookup finds the dense arena's row");
+    crate::port::assert_that((crate::port::cells_len(style) * 2) < (n * sv_stride()), "under half the dense cells");
+    sv_unpack(style, back);
+    crate::port::assert_eq(crate::port::cells_len(back), crate::port::cells_len(dense), "unpacked, as long");
+    r = 0;
+    while r < crate::port::cells_len(dense) {
+        if crate::port::cells_at(back, r) != crate::port::cells_at(dense, r) {
+            bad += 1;
+        }
+        r += 1;
+    }
+    crate::port::assert_eq(bad, 0, "unpacked, cell for cell");
+    // A pseudo-element's row pushed after packing: read and found.
+    sv_add(style, 50, 7, 2, 1, 0, 300, -1, 7180);
+    sv_index(style, index);
+    crate::port::assert_eq(sv_count(style), n + 1, "the pushed row counts");
+    crate::port::assert_eq(sv_at(style, n, 5), 300, "and reads");
+    crate::port::assert_eq(sv_find(style, index, 50, 7, 2, 1), n, "and is found");
+    crate::port::assert_eq(sv_find(style, index, 4, 2, 2, 1), sv_find(dense, didx, 4, 2, 2, 1), "the packed rows still are");
+}

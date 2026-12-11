@@ -1763,17 +1763,17 @@ final class Cascadeloop {
     public static int cwCascade(Port.Cells cel, Port.Cells cmt, Port.Cells cdr, Port.Cells cdx, Port.Cells cdb, Port.Cells cpp, Port.Cells cor, Port.Cells cwm, Port.Cells nodes, Port.Cells style, Port.Cells index) {
         // The element cascade, once every sheet and attribute is in: the
         // property order finished, the matches ordered, the writing modes
-        // folded, the style arena written for every element and indexed
-        // (`sv-index`). Answers how many rows.
+        // folded, the style arena written for every element and packed
+        // (`sv-pack`, D1624: written dense into a scratch arena, so the
+        // host's never holds the dense rows). Answers how many rows.
         int n = cwElCount(cel);
+        Port.Cells dense = Port.newCells();
         cwPropsFinal(cpp);
         cwOrder(cmt, cor, 0, n);
         cwModes(cel, cmt, cdr, cdx, cdb, cor, cwm, nodes, 0, n);
         cwPrincipal(cwm, nodes);
-        Port.cellsDrop(style, 0);
-        Port.cellsDrop(index, 0);
-        int rows = cwStyles(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, style, 0, n, -1);
-        Computed.svIndex(style, index);
+        int rows = cwStyles(cel, cmt, cdr, cdx, cdb, cpp, cor, cwm, dense, 0, n, -1);
+        Computed.svPack(dense, style, index);
         return rows;
     }
     public static int cwPseudo(Port.Cells cel, Port.Cells cmt, Port.Cells cdr, Port.Cells cdx, Port.Cells cdb, Port.Cells cpp, Port.Cells cor, Port.Cells cwm, Port.Cells style, int want) {

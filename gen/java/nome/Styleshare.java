@@ -176,9 +176,10 @@ final class Styleshare {
         h = syFold(h, to - from);
         while (i < to) {
             int r = Port.cellsAt(byel, i);
+            int rb = Computed.svRowBase(style, r);
             int f = Computed.vfProp();
             while (f <= Computed.vfRank()) {
-                h = syFold(h, Computed.svAt(style, r, f));
+                h = syFold(h, Port.cellsAt(style, rb + (f - Computed.vfProp())));
                 f += 1;
             }
             i += 1;
@@ -197,11 +198,11 @@ final class Styleshare {
         }
         int i = 0;
         while (i < (at - af)) {
-            int ra = Port.cellsAt(byel, af + i);
-            int rb = Port.cellsAt(byel, bf + i);
-            int f = Computed.vfProp();
-            while (f <= Computed.vfRank()) {
-                if (Computed.svAt(style, ra, f) != Computed.svAt(style, rb, f)) {
+            int ra = Computed.svRowBase(style, Port.cellsAt(byel, af + i));
+            int rb = Computed.svRowBase(style, Port.cellsAt(byel, bf + i));
+            int f = 0;
+            while (f <= (Computed.vfRank() - Computed.vfProp())) {
+                if (Port.cellsAt(style, ra + f) != Port.cellsAt(style, rb + f)) {
                     return 0;
                 }
                 f += 1;
