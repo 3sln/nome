@@ -2035,7 +2035,15 @@ This stage owns:
   height of its own (its `height`, or a cell it alone holds with one) keeping
   it (D1648, css-tables-3 §3.10.5's second case; with none, every row takes
   an equal share, its third). A cell's `height` is a minimum: its row is at
-  least what the cell's lines and children need (§17.5.3). A collapsed row is removed
+  least what the cell's lines and children need (§17.5.3). A row's percentage
+  `height` is resolved against the table's height less its two outer
+  spacings (D1662, css-tables-3 §3.10.5; its row group has no height): no
+  part of its minimum (§3.10.1), it is the row's reference size and makes it
+  a row with a height of its own; where the reference sizes outgrow the
+  table each such row takes its base and its part of the gap (§3.10.5's
+  weighted mean). A table's own percentage `height` resolves against its
+  wrapper's containing block (D1663, §2.2.1, CSS 2.1 §9.2.1.1), its
+  captions' against the wrapper's. A collapsed row is removed
   (D1394). `docs/research/tables.md` records bounds and comparisons.
 
   **A spanning cell's width (D1442; css-tables-3 3.8.3, 3.9.3, 3.9.3.2).**

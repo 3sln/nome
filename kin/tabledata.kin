@@ -7,7 +7,7 @@
             [kin.lang :refer [defn return let while set if do comment + - * < >= == and]]))
 (defn ^:pub ^I32 td-model-stride [] (return 69))
 (defn ^:pub ^I32 td-slot [] (return 57))
-(defn ^:pub ^I32 td-stride [] (return 25))
+(defn ^:pub ^I32 td-stride [] (return 26))
 (defn ^:pub ^I32 td-grid [] (return 0))
 (defn ^:pub ^I32 td-row [] (return 1))
 (defn ^:pub ^I32 td-col [] (return 2))
@@ -43,6 +43,11 @@
 ;; fragment's window of rows on that bound; 0 (never set) or past the rows,
 ;; it lays out every row, as before.
 (defn ^:pub ^I32 td-maxrs [] (return 24))
+;; D1662 (B25 leftovers (69)): on a row, its percentage `height` as written
+;; (6400 = 100%), kept past `bm-resolve-blocks` -- whose containing block,
+;; the row group, has no height -- for `bl-table-height` to resolve against
+;; the table's (css-tables-3 3.10.5); 0 where it has none.
+(defn ^:pub ^I32 td-bpct [] (return 25))
 (defn ^:pub ^I32 td-edge-stride [] (return 7))
 (defn ^:pub ^I32 td-base [^Cells model ^I32 box]
   (if (< box 0) (return -1))

@@ -10,7 +10,7 @@ pub fn td_slot() -> i32 {
     return 57;
 }
 pub fn td_stride() -> i32 {
-    return 25;
+    return 26;
 }
 pub fn td_grid() -> i32 {
     return 0;
@@ -86,6 +86,9 @@ pub fn td_vcollapse() -> i32 {
 }
 pub fn td_maxrs() -> i32 {
     return 24;
+}
+pub fn td_bpct() -> i32 {
+    return 25;
 }
 pub fn td_edge_stride() -> i32 {
     return 7;

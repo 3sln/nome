@@ -5450,6 +5450,43 @@ func main() {
         check("D1649 column-fill auto: a multicol a page holds fills in order",orth(mc68+`<div style="height:100px"></div>`+b68+`</div>`),"p0 [0,6400,6400,3840]")
         check("D1649 column-fill auto: below other content, to the page's foot",orth(`<div style="height:300px"></div>`+mc68+`<div style="height:100px"></div>`+b68+`</div>`),"p0 [6400,19200,6400,3840]")
         check("D1649 column-fill auto: (control) balanced, the rest over the columns",orth(`<div style="columns:4;column-gap:0"><div style="height:1600px"></div>`+b68+`</div>`),"p0 [] p1 [0,0,6400,960 6400,0,6400,960 12800,0,6400,960 19200,0,6400,960]")
+        // D1662 (B25 leftovers (69), css-tables-3 3.10.5): A ROW'S
+        // PERCENTAGE `height` IS RESOLVED AGAINST THE TABLE'S HEIGHT (less its
+        // outer spacings) for its reference size: its containing block, the
+        // row group, has none, so it was `auto` (a 20% row of a 300px table
+        // and an auto row 150 and 150, now 60 and 240). It is no part of the
+        // row's minimum (3.10.1); where the reference sizes outgrow the table
+        // each row takes its base and its part of the gap (3.10.5's weighted
+        // mean). Local headless Chrome's but the header row (Chrome resolves
+        // against the body group's height, 56px) and the control.
+        r69:=func(h,c string) string { return `<tr style="height:`+h+`"><td style="padding:0;background:`+c+`">X</td></tr>` }
+        b69:=`<tr><td style="padding:0;background:blue">X</td></tr>`
+        t69:=`<table style="height:300px;border-spacing:0">`
+        check("D1662 percentage row: 20% of a 300px table, the auto row the rest",orth(t69+r69("20%","red")+b69+`</table>`),"p0 [0,3840,1280,15360]")
+        check("D1662 percentage row: two of them",orth(t69+r69("20%","red")+r69("30%","lime")+b69+`</table>`),"p0 [0,9600,1280,9600]")
+        check("D1662 percentage row: against the table less its outer spacings",orth(`<table style="height:300px;border-spacing:10px">`+r69("20%","red")+b69+`</table>`),"p0 [640,4864,1280,13696]")
+        check("D1662 percentage row: against the table's content box",orth(`<table style="height:300px;border-spacing:0;padding:10px;border:5px solid black">`+r69("20%","red")+b69+`</table>`),"p0 [960,4416,1280,13824]")
+        check("D1662 percentage row: under its content, its content",orth(t69+r69("1%","red")+b69+`</table>`),"p0 [0,1280,1280,17920]")
+        check("D1662 percentage row: broken over a page",orth(`<div style="height:300px"></div>`+t69+r69("20%","red")+b69+`</table>`),"p0 [0,23040,1280,2560] p1 [0,0,1280,12800]")
+        check("D1662 percentage rows past the table: base and their part of the gap",orth(t69+r69("50%","red")+r69("50%","lime")+b69+`</table>`),"p0 [0,17920,1280,1280]")
+        check("D1662 percentage row: below a header row",orth(t69+`<thead>`+r69("20%","lime")+`</thead>`+r69("20%","red")+b69+`</table>`),"p0 [0,5120,1280,14080]")
+        check("D1662 percentage row: (control) an auto-height table ignores it",orth(`<table style="border-spacing:0">`+r69("20%","red")+b69+`</table>`),"p0 [0,1280,1280,1280]")
+        // D1663: A TABLE'S PERCENTAGE `height` resolves against its wrapper's
+        // containing block (css-tables-3 2.2.1, CSS 2.1 9.2.1.1: the wrapper is
+        // anonymous): it read the wrapper's `auto` and was `auto` (a
+        // `height: 100%` table in a 300px block was its rows' 40px). Its
+        // captions keep the wrapper's `auto`. Local headless Chrome's.
+        d63:=`<div style="height:300px">`
+        rb63:=`<tr><td style="padding:0">X</td></tr>`+b69
+        check("D1663 percentage table: 100% of a 300px block",orth(d63+`<table style="height:100%;border-spacing:0">`+rb63+`</table></div>`),"p0 [0,9600,1280,9600]")
+        check("D1663 percentage table: 50%, display: table",orth(d63+`<div style="display:table;height:50%"><div style="display:table-row"><div style="display:table-cell">X</div></div><div style="display:table-row"><div style="display:table-cell;background:blue">X</div></div></div></div>`),"p0 [0,4800,1280,4800]")
+        check("D1663 percentage table: a calc() with a length",orth(d63+`<table style="height:calc(50% + 20px);border-spacing:0">`+rb63+`</table></div>`),"p0 [0,5440,1280,5440]")
+        check("D1663 percentage table: its padding and border inside it",orth(d63+`<table style="height:100%;border-spacing:0;padding:10px;border:5px solid black">`+rb63+`</table></div>`),"p0 [960,9600,1280,8640]")
+        check("D1663 percentage table: a caption outside it",orth(d63+`<table style="height:100%;border-spacing:0"><caption>X</caption>`+rb63+`</table></div>`),"p0 [0,10880,1280,9600]")
+        check("D1663 percentage table: a caption's percentage stays auto",orth(d63+`<table style="height:50%;border-spacing:0"><caption style="height:50%">X</caption>`+rb63+`</table></div>`),"p0 [0,6080,1280,4800]")
+        check("D1663 percentage table: broken over a page",orth(`<div style="height:200px"></div>`+d63+`<table style="height:100%;border-spacing:0">`+rb63+`</table></div>`),"p0 [0,22400,1280,3200] p1 [0,0,1280,6400]")
+        check("D1663 percentage table: its percentage row",orth(d63+`<table style="height:100%;border-spacing:0">`+r69("20%","red")+b69+`</table></div>`),"p0 [0,3840,1280,15360]")
+        check("D1663 percentage table: (control) in an auto-height block, auto",orth(`<div><table style="height:50%;border-spacing:0">`+rb63+`</table></div>`),"p0 [0,1280,1280,1280]")
     }
     {
         e:=mustNome(nomeapi.New(nomeapi.NewConfig()))

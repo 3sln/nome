@@ -855,6 +855,22 @@ func bmResolveBlocksIn(model *port.Cells, facts *port.Cells, boxes *port.Cells, 
 	var row int32 = box * BmStride()
 	var pct int32 = port.CellsAt(model, row+BmBlockPct())
 	var kept int32 = 0
+	// D1662 (B25 leftovers (69)): A ROW'S PERCENTAGE `height` IS THE
+	// TABLE'S TO RESOLVE (css-tables-3 3.10.5: `percentages used in
+	// rowgroups/rows/cells' specified heights were resolved according
+	// to the table height`), not its row group's, whose height is
+	// `auto` (and ignored, 3.10.2), so it read `auto`: kept on the row
+	// (`td-bpct`) for `bl-table-height`, its block size `auto` here --
+	// a percentage is no part of the row's minimum (3.10.1: `percentages
+	// being considered 0px`). A `calc()` with a length stays `auto`,
+	// as before.
+	if (boxtree.BxAt(boxes, box, boxtree.BfInner()) == display.ItTableRow()) && ((sizing.SzIsAuto(pct) == 0) && (pct > 0)) {
+		if (port.CellsAt(model, row+BmBlockPctAdd()) == 0) && (tabledata.TdBase(model, box) >= 0) {
+			tabledata.TdSet(model, box, tabledata.TdBpct(), pct)
+			port.CellsSet(model, row+BmBlockPct(), sizing.SzAuto())
+			pct = sizing.SzAuto()
+		}
+	}
 	if (sizing.SzIsAuto(pct) == 0) && ((sizing.SzIsAuto(cblock) == 1) && ((pend & 5) == 5)) {
 		kept = 1
 	}
@@ -985,7 +1001,20 @@ func bmResolveBlocksIn(model *port.Cells, facts *port.Cells, boxes *port.Cells, 
 	}
 	for k < n {
 		var kid int32 = boxtree.BxKid(boxes, kids, box, k)
-		bmResolveBlocksIn(model, facts, boxes, kids, kid, inner, kstretch, kpend)
+		var kcb int32 = inner
+		// D1663: A TABLE BOX'S CONTAINING BLOCK FOR ITS PERCENTAGE
+		// `height` IS ITS WRAPPER'S (css-tables-3 2.2.1: the wrapper is
+		// anonymous, `bf-el` -1, `td-wrapper`; CSS 2.1 9.2.1.1: the
+		// closest non-anonymous ancestor is used): a `height: 100%`
+		// table in a 300px block read the wrapper's `auto` and was its
+		// rows' 40px (local headless Chrome 300px). Its captions keep
+		// the wrapper's `auto`, as Chrome's.
+		if boxtree.BxAt(boxes, kid, boxtree.BfInner()) == display.ItTable() {
+			if (tabledata.TdAt(model, kid, tabledata.TdWrapper()) == box) && (boxtree.BxAt(boxes, box, boxtree.BfEl()) == -1) {
+				kcb = cblock
+			}
+		}
+		bmResolveBlocksIn(model, facts, boxes, kids, kid, kcb, kstretch, kpend)
 		k += 1
 	}
 	return 0
@@ -14809,6 +14838,10 @@ func blTableRowSized(model *port.Cells, facts *port.Cells, boxes *port.Cells, ki
 	if adjoin.AfAt(facts, rb, adjoin.AfHeightAuto()) == 0 {
 		return 1
 	}
+	// D1662: or a percentage `height` the table resolves (`td-bpct`).
+	if tabledata.TdAt(model, rb, tabledata.TdBpct()) > 0 {
+		return 1
+	}
 	for q < nc {
 		var cell int32 = boxtree.BxKid(boxes, kids, rb, q)
 		if tabledata.TdAt(model, cell, tabledata.TdRs()) == 1 {
@@ -14822,6 +14855,7 @@ func blTableRowSized(model *port.Cells, facts *port.Cells, boxes *port.Cells, ki
 }
 
 func blTableHeight(model *port.Cells, facts *port.Cells, boxes *port.Cells, kids *port.Cells, box int32, nr int32, sy int32, head int32, bodyEnd int32, wrow int32, whole int32, rh *port.Cells) int32 {
+	modelV := model.V
 	// 17.5.3 leaves extra-height distribution unspecified; equal shares
 	// and start-side remainders preserve every row's minimum (D1129).
 	// D1639 (B25 leftovers (66)): THE SHARES GO TO THE BODY ROWS where
@@ -14842,12 +14876,67 @@ func blTableHeight(model *port.Cells, facts *port.Cells, boxes *port.Cells, kids
 	var have int32 = blTableSpan(rh, 0, nr, sy) + (sy * 2)
 	var lo int32 = 0
 	var hi int32 = nr
+	var pgive int32 = 0
 	if bodyEnd > head {
 		lo = head
 		hi = bodyEnd
 	}
 	if whole >= 0 {
 		have = (have - blRh(rh, wrow)) + whole
+	}
+	var pcRp int32 = tabledata.TdAt(model, box, tabledata.TdRows())
+	var pcRoom int32 = want - (sy * 2)
+	var pcMore int32 = 0
+	var pcR int32 = lo
+	// D1662 (B25 leftovers (69)): A ROW'S PERCENTAGE `height` IS
+	// RESOLVED AGAINST THE TABLE'S HEIGHT (css-tables-3 3.10.5) --
+	// the room its rows share, less its two outer spacings -- for
+	// its reference size, at least its content's (`rh`, its base).
+	// Where the table holds every reference size the rows take them
+	// and the rest is shared below; where it does not, each such row
+	// gets its base and the part of the gap its reference adds
+	// (3.10.5's first case, the weighted mean; local headless Chrome
+	// fills them in order -- three 50% rows of a 300px table 140,
+	// 140, 20 -- KEPT). A `height: 20%` row of a 300px table beside
+	// an auto row was `auto` (150 and 150), now 60 and 240 (local
+	// headless Chrome's).
+	for pcR < hi {
+		if (whole < 0) || (pcR != wrow) {
+			var pcP int32 = tabledata.TdAt(model, modelV[pcRp+pcR], tabledata.TdBpct())
+			var pcRef int32 = lu.LuScale(pcRoom, pcP, 6400)
+			if (pcP > 0) && (pcRef > blRh(rh, pcR)) {
+				pcMore += pcRef - blRh(rh, pcR)
+			}
+		}
+		pcR += 1
+	}
+	if (pcMore > 0) && (want > have) {
+		var pcGive int32 = want - have
+		var pcCum int32 = 0
+		var pcQ int32 = lo
+		if pcGive > pcMore {
+			pcGive = pcMore
+		}
+		// Cumulative rounding: the parts sum to the gap exactly.
+		for pcQ < hi {
+			if (whole < 0) || (pcQ != wrow) {
+				var pcQp int32 = tabledata.TdAt(model, modelV[pcRp+pcQ], tabledata.TdBpct())
+				var pcQref int32 = lu.LuScale(pcRoom, pcQp, 6400)
+				var pcBase int32 = blRh(rh, pcQ)
+				if (pcQp > 0) && (pcQref > pcBase) {
+					var pcWas int32 = lu.LuScale(pcGive, pcCum, pcMore)
+					var pcNow int32 = lu.LuScale(pcGive, pcCum+(pcQref-pcBase), pcMore)
+					blRhSet(rh, pcQ, pcBase+(pcNow-pcWas))
+					pcCum += pcQref - pcBase
+				}
+			}
+			pcQ += 1
+		}
+		pgive = pcGive
+		have += pcGive
+	}
+	if (pgive > 0) && (want <= have) {
+		return pgive
 	}
 	if want > have {
 		var rp int32 = tabledata.TdAt(model, box, tabledata.TdRows())
@@ -14891,8 +14980,8 @@ func blTableHeight(model *port.Cells, facts *port.Cells, boxes *port.Cells, kids
 			r += 1
 		}
 		// D1632: the extra, which makes each row's height its own
-		// (`bl-table-own`).
-		return extra
+		// (`bl-table-own`), with what the percentage rows took.
+		return extra + pgive
 	}
 	return 0
 }

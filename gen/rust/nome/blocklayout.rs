@@ -718,8 +718,24 @@ pub(crate) fn bm_resolve_blocks_in(mut model: &mut crate::port::Cells, mut facts
         return 0;
     }
     let row: i32 = r#box * bm_stride();
-    let pct: i32 = crate::port::cells_at(model, row + bm_block_pct());
+    let mut pct: i32 = crate::port::cells_at(model, row + bm_block_pct());
     let mut kept: i32 = 0;
+    // D1662 (B25 leftovers (69)): A ROW'S PERCENTAGE `height` IS THE
+    // TABLE'S TO RESOLVE (css-tables-3 3.10.5: `percentages used in
+    // rowgroups/rows/cells' specified heights were resolved according
+    // to the table height`), not its row group's, whose height is
+    // `auto` (and ignored, 3.10.2), so it read `auto`: kept on the row
+    // (`td-bpct`) for `bl-table-height`, its block size `auto` here --
+    // a percentage is no part of the row's minimum (3.10.1: `percentages
+    // being considered 0px`). A `calc()` with a length stays `auto`,
+    // as before.
+    if (bx_at(boxes, r#box, bf_inner()) == it_table_row()) && ((sz_is_auto(pct) == 0) && (pct > 0)) {
+        if (crate::port::cells_at(model, row + bm_block_pct_add()) == 0) && (td_base(model, r#box) >= 0) {
+            td_set(model, r#box, td_bpct(), pct);
+            crate::port::cells_set(model, row + bm_block_pct(), sz_auto());
+            pct = sz_auto();
+        }
+    }
     if (sz_is_auto(pct) == 0) && ((sz_is_auto(cblock) == 1) && ((pend & 5) == 5)) {
         kept = 1;
     }
@@ -850,7 +866,20 @@ pub(crate) fn bm_resolve_blocks_in(mut model: &mut crate::port::Cells, mut facts
     }
     while k < n {
         let kid: i32 = bx_kid(boxes, kids, r#box, k);
-        bm_resolve_blocks_in(model, facts, boxes, kids, kid, inner, kstretch, kpend);
+        let mut kcb: i32 = inner;
+        // D1663: A TABLE BOX'S CONTAINING BLOCK FOR ITS PERCENTAGE
+        // `height` IS ITS WRAPPER'S (css-tables-3 2.2.1: the wrapper is
+        // anonymous, `bf-el` -1, `td-wrapper`; CSS 2.1 9.2.1.1: the
+        // closest non-anonymous ancestor is used): a `height: 100%`
+        // table in a 300px block read the wrapper's `auto` and was its
+        // rows' 40px (local headless Chrome 300px). Its captions keep
+        // the wrapper's `auto`, as Chrome's.
+        if bx_at(boxes, kid, bf_inner()) == it_table() {
+            if (td_at(model, kid, td_wrapper()) == r#box) && (bx_at(boxes, r#box, bf_el()) == -1) {
+                kcb = cblock;
+            }
+        }
+        bm_resolve_blocks_in(model, facts, boxes, kids, kid, kcb, kstretch, kpend);
         k += 1;
     }
     return 0;
@@ -14053,6 +14082,10 @@ pub(crate) fn bl_table_row_sized(model: &mut crate::port::Cells, facts: &mut cra
     if af_at(facts, rb, af_height_auto()) == 0 {
         return 1;
     }
+    // D1662: or a percentage `height` the table resolves (`td-bpct`).
+    if td_at(model, rb, td_bpct()) > 0 {
+        return 1;
+    }
     while q < nc {
         let cell: i32 = bx_kid(boxes, kids, rb, q);
         if td_at(model, cell, td_rs()) == 1 {
@@ -14085,12 +14118,67 @@ pub(crate) fn bl_table_height(model: &mut crate::port::Cells, facts: &mut crate:
     let mut have: i32 = bl_table_span(rh, 0, nr, sy) + (sy * 2);
     let mut lo: i32 = 0;
     let mut hi: i32 = nr;
+    let mut pgive: i32 = 0;
     if body_end > head {
         lo = head;
         hi = body_end;
     }
     if whole >= 0 {
         have = (have - bl_rh(rh, wrow)) + whole;
+    }
+    let pc_rp: i32 = td_at(model, r#box, td_rows());
+    let pc_room: i32 = want - (sy * 2);
+    let mut pc_more: i32 = 0;
+    let mut pc_r: i32 = lo;
+    // D1662 (B25 leftovers (69)): A ROW'S PERCENTAGE `height` IS
+    // RESOLVED AGAINST THE TABLE'S HEIGHT (css-tables-3 3.10.5) --
+    // the room its rows share, less its two outer spacings -- for
+    // its reference size, at least its content's (`rh`, its base).
+    // Where the table holds every reference size the rows take them
+    // and the rest is shared below; where it does not, each such row
+    // gets its base and the part of the gap its reference adds
+    // (3.10.5's first case, the weighted mean; local headless Chrome
+    // fills them in order -- three 50% rows of a 300px table 140,
+    // 140, 20 -- KEPT). A `height: 20%` row of a 300px table beside
+    // an auto row was `auto` (150 and 150), now 60 and 240 (local
+    // headless Chrome's).
+    while pc_r < hi {
+        if (whole < 0) || (pc_r != wrow) {
+            let pc_p: i32 = td_at(model, crate::port::cells_at(model, pc_rp + pc_r), td_bpct());
+            let pc_ref: i32 = lu_scale(pc_room, pc_p, 6400);
+            if (pc_p > 0) && (pc_ref > bl_rh(rh, pc_r)) {
+                pc_more += pc_ref - bl_rh(rh, pc_r);
+            }
+        }
+        pc_r += 1;
+    }
+    if (pc_more > 0) && (want > have) {
+        let mut pc_give: i32 = want - have;
+        let mut pc_cum: i32 = 0;
+        let mut pc_q: i32 = lo;
+        if pc_give > pc_more {
+            pc_give = pc_more;
+        }
+        // Cumulative rounding: the parts sum to the gap exactly.
+        while pc_q < hi {
+            if (whole < 0) || (pc_q != wrow) {
+                let pc_qp: i32 = td_at(model, crate::port::cells_at(model, pc_rp + pc_q), td_bpct());
+                let pc_qref: i32 = lu_scale(pc_room, pc_qp, 6400);
+                let pc_base: i32 = bl_rh(rh, pc_q);
+                if (pc_qp > 0) && (pc_qref > pc_base) {
+                    let pc_was: i32 = lu_scale(pc_give, pc_cum, pc_more);
+                    let pc_now: i32 = lu_scale(pc_give, pc_cum + (pc_qref - pc_base), pc_more);
+                    bl_rh_set(rh, pc_q, pc_base + (pc_now - pc_was));
+                    pc_cum += pc_qref - pc_base;
+                }
+            }
+            pc_q += 1;
+        }
+        pgive = pc_give;
+        have += pc_give;
+    }
+    if (pgive > 0) && (want <= have) {
+        return pgive;
     }
     if want > have {
         let rp: i32 = td_at(model, r#box, td_rows());
@@ -14134,8 +14222,8 @@ pub(crate) fn bl_table_height(model: &mut crate::port::Cells, facts: &mut crate:
             r += 1;
         }
         // D1632: the extra, which makes each row's height its own
-        // (`bl-table-own`).
-        return extra;
+        // (`bl-table-own`), with what the percentage rows took.
+        return extra + pgive;
     }
     return 0;
 }

@@ -699,6 +699,22 @@ final class Blocklayout {
         int row = box * bmStride();
         int pct = Port.cellsAt(model, row + bmBlockPct());
         int kept = 0;
+        // D1662 (B25 leftovers (69)): A ROW'S PERCENTAGE `height` IS THE
+        // TABLE'S TO RESOLVE (css-tables-3 3.10.5: `percentages used in
+        // rowgroups/rows/cells' specified heights were resolved according
+        // to the table height`), not its row group's, whose height is
+        // `auto` (and ignored, 3.10.2), so it read `auto`: kept on the row
+        // (`td-bpct`) for `bl-table-height`, its block size `auto` here --
+        // a percentage is no part of the row's minimum (3.10.1: `percentages
+        // being considered 0px`). A `calc()` with a length stays `auto`,
+        // as before.
+        if ((Boxtree.bxAt(boxes, box, Boxtree.bfInner()) == Display.itTableRow()) && ((Sizing.szIsAuto(pct) == 0) && (pct > 0))) {
+            if ((Port.cellsAt(model, row + bmBlockPctAdd()) == 0) && (Tabledata.tdBase(model, box) >= 0)) {
+                Tabledata.tdSet(model, box, Tabledata.tdBpct(), pct);
+                Port.cellsSet(model, row + bmBlockPct(), Sizing.szAuto());
+                pct = Sizing.szAuto();
+            }
+        }
         if ((Sizing.szIsAuto(pct) == 0) && ((Sizing.szIsAuto(cblock) == 1) && ((pend & 5) == 5))) {
             kept = 1;
         }
@@ -829,7 +845,20 @@ final class Blocklayout {
         }
         while (k < n) {
             int kid = Boxtree.bxKid(boxes, kids, box, k);
-            bmResolveBlocksIn(model, facts, boxes, kids, kid, inner, kstretch, kpend);
+            int kcb = inner;
+            // D1663: A TABLE BOX'S CONTAINING BLOCK FOR ITS PERCENTAGE
+            // `height` IS ITS WRAPPER'S (css-tables-3 2.2.1: the wrapper is
+            // anonymous, `bf-el` -1, `td-wrapper`; CSS 2.1 9.2.1.1: the
+            // closest non-anonymous ancestor is used): a `height: 100%`
+            // table in a 300px block read the wrapper's `auto` and was its
+            // rows' 40px (local headless Chrome 300px). Its captions keep
+            // the wrapper's `auto`, as Chrome's.
+            if (Boxtree.bxAt(boxes, kid, Boxtree.bfInner()) == Display.itTable()) {
+                if ((Tabledata.tdAt(model, kid, Tabledata.tdWrapper()) == box) && (Boxtree.bxAt(boxes, box, Boxtree.bfEl()) == -1)) {
+                    kcb = cblock;
+                }
+            }
+            bmResolveBlocksIn(model, facts, boxes, kids, kid, kcb, kstretch, kpend);
             k += 1;
         }
         return 0;
@@ -14032,6 +14061,10 @@ final class Blocklayout {
         if (Adjoin.afAt(facts, rb, Adjoin.afHeightAuto()) == 0) {
             return 1;
         }
+        // D1662: or a percentage `height` the table resolves (`td-bpct`).
+        if (Tabledata.tdAt(model, rb, Tabledata.tdBpct()) > 0) {
+            return 1;
+        }
         while (q < nc) {
             int cell = Boxtree.bxKid(boxes, kids, rb, q);
             if (Tabledata.tdAt(model, cell, Tabledata.tdRs()) == 1) {
@@ -14064,12 +14097,67 @@ final class Blocklayout {
         int have = blTableSpan(rh, 0, nr, sy) + (sy * 2);
         int lo = 0;
         int hi = nr;
+        int pgive = 0;
         if (bodyEnd > head) {
             lo = head;
             hi = bodyEnd;
         }
         if (whole >= 0) {
             have = (have - blRh(rh, wrow)) + whole;
+        }
+        int pcRp = Tabledata.tdAt(model, box, Tabledata.tdRows());
+        int pcRoom = want - (sy * 2);
+        int pcMore = 0;
+        int pcR = lo;
+        // D1662 (B25 leftovers (69)): A ROW'S PERCENTAGE `height` IS
+        // RESOLVED AGAINST THE TABLE'S HEIGHT (css-tables-3 3.10.5) --
+        // the room its rows share, less its two outer spacings -- for
+        // its reference size, at least its content's (`rh`, its base).
+        // Where the table holds every reference size the rows take them
+        // and the rest is shared below; where it does not, each such row
+        // gets its base and the part of the gap its reference adds
+        // (3.10.5's first case, the weighted mean; local headless Chrome
+        // fills them in order -- three 50% rows of a 300px table 140,
+        // 140, 20 -- KEPT). A `height: 20%` row of a 300px table beside
+        // an auto row was `auto` (150 and 150), now 60 and 240 (local
+        // headless Chrome's).
+        while (pcR < hi) {
+            if ((whole < 0) || (pcR != wrow)) {
+                int pcP = Tabledata.tdAt(model, Port.cellsAt(model, pcRp + pcR), Tabledata.tdBpct());
+                int pcRef = Lu.luScale(pcRoom, pcP, 6400);
+                if ((pcP > 0) && (pcRef > blRh(rh, pcR))) {
+                    pcMore += pcRef - blRh(rh, pcR);
+                }
+            }
+            pcR += 1;
+        }
+        if ((pcMore > 0) && (want > have)) {
+            int pcGive = want - have;
+            int pcCum = 0;
+            int pcQ = lo;
+            if (pcGive > pcMore) {
+                pcGive = pcMore;
+            }
+            // Cumulative rounding: the parts sum to the gap exactly.
+            while (pcQ < hi) {
+                if ((whole < 0) || (pcQ != wrow)) {
+                    int pcQp = Tabledata.tdAt(model, Port.cellsAt(model, pcRp + pcQ), Tabledata.tdBpct());
+                    int pcQref = Lu.luScale(pcRoom, pcQp, 6400);
+                    int pcBase = blRh(rh, pcQ);
+                    if ((pcQp > 0) && (pcQref > pcBase)) {
+                        int pcWas = Lu.luScale(pcGive, pcCum, pcMore);
+                        int pcNow = Lu.luScale(pcGive, pcCum + (pcQref - pcBase), pcMore);
+                        blRhSet(rh, pcQ, pcBase + (pcNow - pcWas));
+                        pcCum += pcQref - pcBase;
+                    }
+                }
+                pcQ += 1;
+            }
+            pgive = pcGive;
+            have += pcGive;
+        }
+        if ((pgive > 0) && (want <= have)) {
+            return pgive;
         }
         if (want > have) {
             int rp = Tabledata.tdAt(model, box, Tabledata.tdRows());
@@ -14113,8 +14201,8 @@ final class Blocklayout {
                 r += 1;
             }
             // D1632: the extra, which makes each row's height its own
-            // (`bl-table-own`).
-            return extra;
+            // (`bl-table-own`), with what the percentage rows took.
+            return extra + pgive;
         }
         return 0;
     }

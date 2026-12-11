@@ -12,7 +12,7 @@ internal static class Tabledata {
         return 57;
     }
     public static int TdStride() {
-        return 25;
+        return 26;
     }
     public static int TdGrid() {
         return 0;
@@ -88,6 +88,9 @@ internal static class Tabledata {
     }
     public static int TdMaxrs() {
         return 24;
+    }
+    public static int TdBpct() {
+        return 25;
     }
     public static int TdEdgeStride() {
         return 7;

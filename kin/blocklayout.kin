@@ -44,7 +44,7 @@
             [nome.tabledata :refer [td-model-stride td-slot td-at td-base
                                     td-head td-foot td-grid td-row td-col td-rs td-cs td-group
                                     td-align td-collapse td-sx td-sy td-nrows td-ncols
-                                    td-rows td-cols td-vcollapse td-visible-span td-maxrs td-wrapper]]
+                                    td-rows td-cols td-vcollapse td-visible-span td-maxrs td-wrapper td-bpct td-set]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set cells-fill cells-append]]
             [nome.lu :refer [lu-add lu-sub lu-mul lu-clamp lu-none lu-scale lu-max lu-one]]
@@ -754,8 +754,23 @@
   (if (>= box (bm-count model))
     (return 0))
   (let [^I32 row (* box (bm-stride))
-        ^I32 pct (cells-at model (+ row (bm-block-pct)))
+        ^:mut ^I32 pct (cells-at model (+ row (bm-block-pct)))
         ^:mut ^I32 kept 0]
+    (comment "D1662 (B25 leftovers (69)): A ROW'S PERCENTAGE `height` IS THE")
+    (comment "TABLE'S TO RESOLVE (css-tables-3 3.10.5: `percentages used in")
+    (comment "rowgroups/rows/cells' specified heights were resolved according")
+    (comment "to the table height`), not its row group's, whose height is")
+    (comment "`auto` (and ignored, 3.10.2), so it read `auto`: kept on the row")
+    (comment "(`td-bpct`) for `bl-table-height`, its block size `auto` here --")
+    (comment "a percentage is no part of the row's minimum (3.10.1: `percentages")
+    (comment "being considered 0px`). A `calc()` with a length stays `auto`,")
+    (comment "as before.")
+    (if (and (== (bx-at boxes box (bf-inner)) (it-table-row))
+             (and (== (sz-is-auto pct) 0) (> pct 0)))
+      (if (and (== (cells-at model (+ row (bm-block-pct-add))) 0) (>= (td-base model box) 0))
+        (do (td-set model box (td-bpct) pct)
+            (cells-set model (+ row (bm-block-pct)) (sz-auto))
+            (set pct (sz-auto)))))
     (if (and (== (sz-is-auto pct) 0) (and (== (sz-is-auto cblock) 1) (== (bit-and pend 5) 5)))
       (set kept 1))
     (if (and (== (sz-is-auto pct) 0) (== kept 0))
@@ -858,8 +873,18 @@
         (if (== (bit-and kpend 4) 4)
           (set kpend (bit-or kpend (bm-pend-row model boxes box kstretch))))
         (while (< k n)
-          (do (let [^I32 kid (bx-kid boxes kids box k)]
-                (bm-resolve-blocks-in model facts boxes kids kid inner kstretch kpend))
+          (do (let [^I32 kid (bx-kid boxes kids box k) ^:mut ^I32 kcb inner]
+                (comment "D1663: A TABLE BOX'S CONTAINING BLOCK FOR ITS PERCENTAGE")
+                (comment "`height` IS ITS WRAPPER'S (css-tables-3 2.2.1: the wrapper is")
+                (comment "anonymous, `bf-el` -1, `td-wrapper`; CSS 2.1 9.2.1.1: the")
+                (comment "closest non-anonymous ancestor is used): a `height: 100%`")
+                (comment "table in a 300px block read the wrapper's `auto` and was its")
+                (comment "rows' 40px (local headless Chrome 300px). Its captions keep")
+                (comment "the wrapper's `auto`, as Chrome's.")
+                (if (== (bx-at boxes kid (bf-inner)) (it-table))
+                  (if (and (== (td-at model kid (td-wrapper)) box) (== (bx-at boxes box (bf-el)) -1))
+                    (set kcb cblock)))
+                (bm-resolve-blocks-in model facts boxes kids kid kcb kstretch kpend))
               (set k (+ k 1)))))))
   (return 0))
 
@@ -14039,6 +14064,8 @@
     (comment "What the author said (`af-height-auto`): the text pass and the")
     (comment "table write content and used heights into the model.")
     (if (== (af-at facts rb (af-height-auto)) 0) (return 1))
+    (comment "D1662: or a percentage `height` the table resolves (`td-bpct`).")
+    (if (> (td-at model rb (td-bpct)) 0) (return 1))
     (while (< q nc)
       (do (let [^I32 cell (bx-kid boxes kids rb q)]
             (if (== (td-at model cell (td-rs)) 1)
@@ -14063,9 +14090,48 @@
     (if (== (sz-is-auto want) 1) (return 0))
     (if (<= nr 0) (return 0))
     (let [^:mut ^I32 have (+ (bl-table-span rh 0 nr sy) (* sy 2))
-          ^:mut ^I32 lo 0 ^:mut ^I32 hi nr]
+          ^:mut ^I32 lo 0 ^:mut ^I32 hi nr ^:mut ^I32 pgive 0]
       (if (> body-end head) (do (set lo head) (set hi body-end)))
       (if (>= whole 0) (set have (+ (- have (bl-rh rh wrow)) whole)))
+      (let [^I32 pc-rp (td-at model box (td-rows))
+            ^I32 pc-room (- want (* sy 2)) ^:mut ^I32 pc-more 0 ^:mut ^I32 pc-r lo]
+        (comment "D1662 (B25 leftovers (69)): A ROW'S PERCENTAGE `height` IS")
+        (comment "RESOLVED AGAINST THE TABLE'S HEIGHT (css-tables-3 3.10.5) --")
+        (comment "the room its rows share, less its two outer spacings -- for")
+        (comment "its reference size, at least its content's (`rh`, its base).")
+        (comment "Where the table holds every reference size the rows take them")
+        (comment "and the rest is shared below; where it does not, each such row")
+        (comment "gets its base and the part of the gap its reference adds")
+        (comment "(3.10.5's first case, the weighted mean; local headless Chrome")
+        (comment "fills them in order -- three 50% rows of a 300px table 140,")
+        (comment "140, 20 -- KEPT). A `height: 20%` row of a 300px table beside")
+        (comment "an auto row was `auto` (150 and 150), now 60 and 240 (local")
+        (comment "headless Chrome's).")
+        (while (< pc-r hi)
+          (do (if (or (< whole 0) (!= pc-r wrow))
+                (let [^I32 pc-p (td-at model (cells-at model (+ pc-rp pc-r)) (td-bpct))
+                      ^I32 pc-ref (lu-scale pc-room pc-p 6400)]
+                  (if (and (> pc-p 0) (> pc-ref (bl-rh rh pc-r)))
+                    (set pc-more (+ pc-more (- pc-ref (bl-rh rh pc-r)))))))
+              (set pc-r (+ pc-r 1))))
+        (if (and (> pc-more 0) (> want have))
+          (let [^:mut ^I32 pc-give (- want have) ^:mut ^I32 pc-cum 0 ^:mut ^I32 pc-q lo]
+            (if (> pc-give pc-more) (set pc-give pc-more))
+            (comment "Cumulative rounding: the parts sum to the gap exactly.")
+            (while (< pc-q hi)
+              (do (if (or (< whole 0) (!= pc-q wrow))
+                    (let [^I32 pc-qp (td-at model (cells-at model (+ pc-rp pc-q)) (td-bpct))
+                          ^I32 pc-qref (lu-scale pc-room pc-qp 6400)
+                          ^I32 pc-base (bl-rh rh pc-q)]
+                      (if (and (> pc-qp 0) (> pc-qref pc-base))
+                        (let [^I32 pc-was (lu-scale pc-give pc-cum pc-more)
+                              ^I32 pc-now (lu-scale pc-give (+ pc-cum (- pc-qref pc-base)) pc-more)]
+                          (bl-rh-set rh pc-q (+ pc-base (- pc-now pc-was)))
+                          (set pc-cum (+ pc-cum (- pc-qref pc-base)))))))
+                  (set pc-q (+ pc-q 1))))
+            (set pgive pc-give)
+            (set have (+ have pc-give))))
+        (if (and (> pgive 0) (<= want have)) (return pgive)))
       (if (> want have)
         (let [^I32 rp (td-at model box (td-rows))
               ^:mut ^I32 autos 0 ^:mut ^I32 ar lo]
@@ -14093,8 +14159,8 @@
                           (set taken (+ taken 1))))
                     (set r (+ r 1))))
               (comment "D1632: the extra, which makes each row's height its own")
-              (comment "(`bl-table-own`).")
-              (return extra)))))))
+              (comment "(`bl-table-own`), with what the percentage rows took.")
+              (return (+ extra pgive))))))))
   (return 0))
 (defn ^I32 bl-table-row-whole [^:mut ^Cells frags ^:mut ^Cells links
                                ^:mut ^Cells results ^:mut ^Cells struts
