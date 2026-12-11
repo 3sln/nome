@@ -61,6 +61,68 @@
         (if-let [base (:sha found)]
           (plan {:base base :head head})
           (println (json/generate-string (assoc (matrix true) :base nil :mode "scoped"))))))))
+;; ---------------------------------------------------------------------------------------------------- kin module -> module gates (D1659)
+;; `bb cascade` and `bb computed` sat red from D1616 to D1659 because no worker's list named them: the heavy set never does, and
+;; "the module gates the change touches" was each worker's guess. A module gate's reach is not a guess: its harness is Go that imports
+;; the generated packages it drives. So a gate reaches a changed kin module when the module is in the import closure of the Go files
+;; its task's script names (gen/go's own imports, transitively); a harness that imports the host (`nome/nome`) reaches every module
+;; and is the usual set's business, so it is reported apart. Nothing here is a list: it is read from bb.edn, the scripts and gen/go.
+(defn- go-imports [file] (set (map second (re-seq #"\"nome/([a-z0-9]+)\"" (slurp file)))))
+(defn- go-graph []
+  (into {} (for [d (.listFiles (java.io.File. "gen/go")) :when (.isDirectory d)]
+             [(.getName d) (apply clojure.set/union #{} (for [f (.listFiles d) :when (str/ends-with? (.getName f) ".go")] (go-imports f)))])))
+(defn- closure [graph roots]
+  (loop [seen #{} todo (vec roots)]
+    (if-let [m (peek todo)]
+      (if (seen m) (recur seen (pop todo)) (recur (conj seen m) (into (pop todo) (get graph m))))
+      seen)))
+(defn- task-files
+  "The repository files a gate's bb.edn task names (its script), and the Go files those scripts name, one level."
+  [task]
+  (let [named (filter #(.isFile (java.io.File. %)) (map second (re-seq #"\"((?:kin/scripts|tools|test)/[^\" ]+)\"" (pr-str (:task task)))))
+        gos (mapcat #(re-seq #"(?:kin/scripts|test|tools)/[A-Za-z0-9_./-]+\.go" (slurp %)) named)]
+    (distinct (filter #(.isFile (java.io.File. %)) (concat named gos)))))
+(defn harness-imports
+  "gate -> the nome packages its harness's Go files import directly, for every gate in ci/gate-map.edn. `nome/nome` is the host
+   unless the harness brings its own `package nome` (`bb computed` copies `kin/scripts/substitute.go` there)."
+  []
+  (let [tasks (:tasks (edn/read-string (slurp "bb.edn")))]
+    (into {} (for [g (:gates (config)) :let [t (get tasks (symbol g))] :when (map? t)
+                   :let [gos (filter #(str/ends-with? % ".go") (task-files t))
+                         own-nome? (some #(re-find #"(?m)^package nome$" (slurp %)) gos)
+                         im (apply clojure.set/union #{} (map go-imports gos))]]
+               [g (if own-nome? (disj im "nome") im)]))))
+(defn kin-modules "The generated modules a set of changed paths changes: kin/<m>.kin with a gen/go/<m>." [paths]
+  (set (for [p paths :let [[_ m] (re-matches #"kin/([a-z0-9]+)\.kin" p)] :when (and m (.isDirectory (java.io.File. (str "gen/go/" m))))] m)))
+(defn reach
+  "{:direct gates whose harness imports a changed module, :closure gates that reach one through gen/go's imports, :engine gates
+   whose harness imports the host and so reach every module}."
+  [modules]
+  (let [graph (go-graph) hi (harness-imports)
+        engine (set (for [[g im] hi :when (im "nome")] g))
+        hits (fn [f] (set (for [[g im] hi :when (and (not (engine g)) (seq (clojure.set/intersection modules (f im))))] g)))
+        direct (hits identity)]
+    {:modules (vec (sort modules))
+     :direct (vec (sort direct))
+     :closure (vec (sort (clojure.set/difference (hits #(closure graph %)) direct)))
+     :engine (vec (sort engine))}))
+(defn- worktree-changed [base]
+  (let [r (p/shell {:out :string :err :string :continue true} "git" "diff" "--name-only" base)]
+    (when-not (zero? (:exit r)) (throw (ex-info (str "git diff failed: " (:err r)) {})))
+    (vec (remove str/blank? (str/split-lines (:out r))))))
+(defn reach-cmd
+  "bb ci reach [--base REF] [kin/x.kin ...]: the module gates the changed kin modules reach (default: the working tree against main)."
+  [args]
+  (let [[base paths] (if (= "--base" (first args)) [(second args) (drop 2 args)] [nil args])
+        r (reach (kin-modules (if (seq paths) paths (worktree-changed (or base "main")))))]
+    (println "changed kin modules:" (str/join " " (:modules r)))
+    (println "gates whose harness imports one:" (str/join " " (:direct r)))
+    (println "gates that reach one through gen/go's imports:" (str/join " " (:closure r)))
+    (println "gates that render through the host (reach every module; the brief's change-kind rows pick among them):"
+             (str/join " " (:engine r)))
+    (when (seq (:modules r))
+      (println (str "run: the usual set, the change-kind rows, and bb "
+                    (str/join ", bb " (concat (:direct r) (:closure r))))))))
 (defn pr-plan [{:keys [base head]}]
   (let [paths (changed base (or head "HEAD")) gates (pr-gates (:pr (config)) paths)]
     (println (json/generate-string {:heavy gates :gates (str/join " " gates) :has_heavy (boolean (seq gates)) :paths (count paths)}))))
@@ -88,7 +150,14 @@
                          ["an unknown path requests every heavy gate" (= heavy (pr-gates pr ["tools/package.py" "docs/a.md"]))]
                          ["docs-only diff plans no verify gate" (docs-only? ["docs/a.md" "docs/research/b.md"])]
                          ["docs/snippets is not docs-only (docs --check compiles it)" (not (docs-only? ["docs/snippets/go.go"]))]
-                         ["an empty diff is not docs-only" (not (docs-only? []))]]]
+                         ["an empty diff is not docs-only" (not (docs-only? []))]
+                         ;; D1659: D1616 and D1624 changed kin/cascadeloop.kin and left these two red, unrun.
+                         ["a cascade-loop change reaches bb cascade and bb computed"
+                          (every? (set (:direct (reach (kin-modules ["kin/cascadeloop.kin"])))) ["cascade" "computed"])]
+                         ["a styleshare change reaches them through gen/go's imports"
+                          (every? (set (:closure (reach (kin-modules ["kin/styleshare.kin"])))) ["cascade" "computed"])]
+                         ["a host-rendering harness is not mistaken for a module gate"
+                          (not-any? (set (:engine (reach #{}))) ["cascade" "computed"])]]]
       (assert ok? label) (println "ok" label))
     (println "ci self-test ok")))
 
@@ -98,6 +167,7 @@
     "plan" (plan (opts more))
     "verify-plan" (verify-plan (opts more))
     "pr-plan" (pr-plan (opts more))
+    "reach" (reach-cmd more)
     "cheap" (cheap)
     "--self-test" (self-test)
     "core" (do (coverage)

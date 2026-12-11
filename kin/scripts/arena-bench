@@ -96,7 +96,15 @@ pub fn arena_report(pages:i32,rounds:i32) {
         ('go', w/'go/round/round.go', 'func RdPrintedBreak(', 'port.ArenaBoundary'),
         ('rust', w/'rust/nome/round.rs', 'pub fn rd_printed_break(', 'crate::port::arena_boundary'),
         ('java', w/'java/nome/Round.java', 'public static int rdPrintedBreak(', 'Port.arenaBoundary'),
-        ('csharp', w/'cs/Round.cs', 'public static int RdPrintedBreak(', 'Port.ArenaBoundary')]:
+        ('csharp', w/'cs/Round.cs', 'public static int RdPrintedBreak(', 'Port.ArenaBoundary'),
+        # D1659: SINCE D1475 A ROUND PAST THE FIRST IS THE PAGE-LOCAL FIT
+        # (`pj-page-local`, `pj-page-local-on` 1), which opens its own page
+        # loop over the same nine arenas and never calls `rd-printed-break`:
+        # hooked there alone, retain mode found nothing to retain from D1475 on.
+        ('go', w/'go/projloop/projloop.go', 'func pjPageLocal(', 'port.ArenaBoundary'),
+        ('rust', w/'rust/nome/projloop.rs', 'fn pj_page_local(', 'crate::port::arena_boundary'),
+        ('java', w/'java/nome/Projloop.java', 'public static int pjPageLocal(', 'Port.arenaBoundary'),
+        ('csharp', w/'cs/Projloop.cs', 'static int PjPageLocal(', 'Port.ArenaBoundary')]:
         s = path.read_text(); at = s.index('{', s.index(fn))+1
         path.write_text(s[:at]+'\n'+''.join(f'{call}({a});\n' for a in ARENAS)+s[at:])
     # A projection-only transcript avoids timing the separate PDF emitter.

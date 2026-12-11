@@ -148,16 +148,19 @@ func cwFullWalk(sheets, inline []cwSheet, inlineEl []int32,
 	wmRow := propname.PropertyRow([]byte("writing-mode"), 0, 12)
 	dirRow := propname.PropertyRow([]byte("direction"), 0, 9)
 	wmOf, dirOf := map[int32]int32{}, map[int32]int32{}
+	wideOf := func(w int32, cand *port.Cells) int32 {
+		decl := cascade.CandAt(cand, w, cascade.CfDecl())
+		s := all[cascade.CandAt(cand, w, cascade.CfSheet())]
+		return values.DeclWide(s.src, s.toks,
+			sheet.DeclAt(s.decls, decl, sheet.DfValue()),
+			sheet.DeclAt(s.decls, decl, sheet.DfValueEnd()),
+			sheet.DeclAt(s.decls, decl, sheet.DfProp()))
+	}
 	add := func(style *port.Cells, el, row, origin, overall, w int32,
 		cand *port.Cells) {
-		which := cascade.CandAt(cand, w, cascade.CfSheet())
-		decl := cascade.CandAt(cand, w, cascade.CfDecl())
-		s := all[which]
-		computed.SvAdd(style, el, row, origin, overall, which, decl,
-			values.DeclWide(s.src, s.toks,
-				sheet.DeclAt(s.decls, decl, sheet.DfValue()),
-				sheet.DeclAt(s.decls, decl, sheet.DfValueEnd()),
-				sheet.DeclAt(s.decls, decl, sheet.DfProp())),
+		computed.SvAdd(style, el, row, origin, overall,
+			cascade.CandAt(cand, w, cascade.CfSheet()),
+			cascade.CandAt(cand, w, cascade.CfDecl()), wideOf(w, cand),
 			cascade.CandAt(cand, w, cascade.CfRank()))
 	}
 	collect := func(el, want int32) *port.Cells {
@@ -174,26 +177,24 @@ func cwFullWalk(sheets, inline []cwSheet, inlineEl []int32,
 		}
 		return cand
 	}
-	els := cwElements(nodes, root)
-	style := port.NewCells()
-	for _, el := range els {
-		cand := collect(el, -1)
-		parent := dom.NodeAt(nodes, el, dom.NfParent())
-		mode, dir := wmOf[parent], dirOf[parent]
-		if w := cascade.CcWinner(cand, wmRow); w >= 0 {
-			mode = wmCode(cwDeclText(all[cascade.CandAt(cand, w,
-				cascade.CfSheet())], cascade.CandAt(cand, w, cascade.CfDecl())))
-		}
-		if w := cascade.CcWinner(cand, dirRow); w >= 0 {
-			dir = dirCode(cwDeclText(all[cascade.CandAt(cand, w,
-				cascade.CfSheet())], cascade.CandAt(cand, w, cascade.CfDecl())))
-		}
-		wmOf[el], dirOf[el] = mode, dir
-		cascade.CcFoldLogical(cand, mode, dir)
+	// winners writes one element's rows: each declared property's overall
+	// winner, and its per-origin and per-layer winners when they can be read.
+	// D1616 (B21 ST4 (b)): `cv-specified` reads past the overall winner only
+	// when that winner is `revert` or `revert-layer`, so the cascade writes
+	// the origin and rank rows of that (element, property) alone. The wide
+	// keyword is read here off the winning declaration's own tokens
+	// (`decl-wide`), not off anything `nome.cascadeloop` wrote.
+	winners := func(style *port.Cells, el int32, cand *port.Cells) {
 		for _, row := range props {
-			if w := cascade.CcWinner(cand, row); w >= 0 {
-				add(style, el, row, cascade.CandAt(cand, w, cascade.CfOrigin()),
-					1, w, cand)
+			w := cascade.CcWinner(cand, row)
+			if w < 0 {
+				continue
+			}
+			add(style, el, row, cascade.CandAt(cand, w, cascade.CfOrigin()),
+				1, w, cand)
+			if wk := wideOf(w, cand); wk != values.WkRevert() &&
+				wk != values.WkRevertLayer() {
+				continue
 			}
 			for o := int32(0); o <= cascade.OrAuthor(); o++ {
 				if w := cascade.CcWinnerIn(cand, row, o); w >= 0 {
@@ -213,6 +214,28 @@ func cwFullWalk(sheets, inline []cwSheet, inlineEl []int32,
 			}
 		}
 	}
+	els := cwElements(nodes, root)
+	style := port.NewCells()
+	for _, el := range els {
+		cand := collect(el, -1)
+		// The FLAT parent's mode and direction (D1646, CSS Scoping 1 2.2):
+		// a slotted element inherits from its slot, a shadow root's own
+		// child from its host. `cwElements` walks a shadow tree before the
+		// light children its slots take, so the parent is folded first.
+		parent := dom.FlatParent(nodes, el)
+		mode, dir := wmOf[parent], dirOf[parent]
+		if w := cascade.CcWinner(cand, wmRow); w >= 0 {
+			mode = wmCode(cwDeclText(all[cascade.CandAt(cand, w,
+				cascade.CfSheet())], cascade.CandAt(cand, w, cascade.CfDecl())))
+		}
+		if w := cascade.CcWinner(cand, dirRow); w >= 0 {
+			dir = dirCode(cwDeclText(all[cascade.CandAt(cand, w,
+				cascade.CfSheet())], cascade.CandAt(cand, w, cascade.CfDecl())))
+		}
+		wmOf[el], dirOf[el] = mode, dir
+		cascade.CcFoldLogical(cand, mode, dir)
+		winners(style, el, cand)
+	}
 	pseudo := map[int32]*port.Cells{}
 	for _, code := range cwPseudos {
 		ps := port.NewCells()
@@ -221,28 +244,7 @@ func cwFullWalk(sheets, inline []cwSheet, inlineEl []int32,
 			cascade.CcFoldLogical(cand, wmOf[el], dirOf[el])
 			// AND ITS PER-ORIGIN AND PER-LAYER WINNERS (B5), which a
 			// `revert` on the pseudo-element rolls back through.
-			for _, row := range props {
-				if w := cascade.CcWinner(cand, row); w >= 0 {
-					add(ps, el, row, cascade.CandAt(cand, w, cascade.CfOrigin()),
-						1, w, cand)
-				}
-				for o := int32(0); o <= cascade.OrAuthor(); o++ {
-					if w := cascade.CcWinnerIn(cand, row, o); w >= 0 {
-						add(ps, el, row, o, 0, w, cand)
-					}
-				}
-				for i := int32(0); i < cascade.CandCount(cand); i++ {
-					if cascade.CandAt(cand, i, cascade.CfProp()) != row {
-						continue
-					}
-					k := cascade.CandAt(cand, i, cascade.CfRank())
-					if cascade.CcWinnerAt(cand, row, k) != i {
-						continue
-					}
-					add(ps, el, row, cascade.CandAt(cand, i, cascade.CfOrigin()),
-						2, i, cand)
-				}
-			}
+			winners(ps, el, cand)
 		}
 		pseudo[code] = ps
 	}
@@ -335,7 +337,14 @@ func cwCompare(sheets []cwSheet, ords map[int32]*port.Cells,
 		l := cwLoopFrom(prev, sheets, inline, inlineEl, ords, nodes, attrs, text,
 			slotof, reg, root)
 		prev = &l
-		if d := cwDiff(fs, l.style); d != "" {
+		// THE ROWS THE ARENA ENCODES, NOT ITS LAYOUT (D1624): the loop packs
+		// the element arena (`sv-pack`, a row its element and where its seven
+		// other cells are), so it is read back row by row through `sv-at`,
+		// the one reader every host uses, and held to the full walk's dense
+		// rows, field for field, in the same row order.
+		dense := port.NewCells()
+		computed.SvUnpack(l.style, dense)
+		if d := cwDiff(fs, dense); d != "" {
 			return fmt.Sprintf("pass %d, the element arena: %s", pass+1, d)
 		}
 		for _, code := range cwPseudos {
