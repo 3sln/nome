@@ -79,8 +79,9 @@ The default is serial and is the byte reference; **any thread count gives the sa
 ## Writing to a stream
 
 `RenderTo` writes the PDF to a `Stream` as it is made (BG1a, D1623): the same
-bytes as `Render`, without the whole file in memory. Each 64-page window's
-deflated page streams wait in an `ISpill` (default `Spill.Memory()`); the
+bytes as `Render`, without the whole file in memory. Pages reach the stream as
+their 64-page window is deflated; fonts and the page tree come last (D1630). An
+imposed job's page streams wait in an `ISpill` (default `Spill.Memory()`); the
 library never writes to disk itself.
 
 ```csharp unverified: bb limits' sink scenario runs these calls in every host

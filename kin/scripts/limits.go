@@ -458,12 +458,15 @@ func sinkScenario() string {
 	same("same-held", mustNome(nome.New(nome.NewConfig().Setting("pdf-ua", "yes"))), sinkDoc(true))
 	out = append(out, word(plain.RenderTo(&failingWriter{left: 1000}, sinkDoc(false), m)))
 	broken := &countingSpill{fail: true}
-	failing := mustNome(nome.New(nome.NewConfig().Setting("pdf-ua", "no").Spill(func() (nome.Spill, error) { return broken, nil })))
+	// D1630: only an imposed job's page streams wait in the spill.
+	twoUp := mustNome(nome.New(nome.NewConfig().Setting("pdf-ua", "no").Setting("n-up", "2")))
+	twoUpFirst := mustNome(twoUp.Render(sinkDoc(false), m))
+	failing := mustNome(nome.New(nome.NewConfig().Setting("pdf-ua", "no").Setting("n-up", "2").Spill(func() (nome.Spill, error) { return broken, nil })))
 	_, err := failing.Render(sinkDoc(false), m)
 	out = append(out, word(err))
 	mine := &countingSpill{}
-	spilled := mustNome(nome.New(nome.NewConfig().Setting("pdf-ua", "no").Spill(func() (nome.Spill, error) { return mine, nil })))
-	if got, err := spilled.Render(sinkDoc(false), m); err == nil && bytes.Equal(got, first) && mine.writes >= 2 && mine.reads >= 80 {
+	spilled := mustNome(nome.New(nome.NewConfig().Setting("pdf-ua", "no").Setting("n-up", "2").Spill(func() (nome.Spill, error) { return mine, nil })))
+	if got, err := spilled.Render(sinkDoc(false), m); err == nil && bytes.Equal(got, twoUpFirst) && mine.writes >= 2 && mine.reads >= 80 {
 		out = append(out, "spilled")
 	} else {
 		out = append(out, fmt.Sprintf("not-spilled(%v writes=%d reads=%d)", err, mine.writes, mine.reads))

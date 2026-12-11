@@ -12161,14 +12161,19 @@ func main() {
 		fmt.Sprint(bytes.Contains(textPDF,
 			[]byte("/Resources << /Font << /F0 "))), "true")
 	// AND THE PAGE'S `/Contents` NAMES THE CONTENT STREAM AND NOT A FONT OBJECT,
-	// which a surviving mutation asked for: the font's FIVE objects come before
-	// the streams, so a `/Contents` counting from one would name the `FontFile2`.
-	// With one page and one font the stream is object six.
-	check("and its contents name the stream past the font's five objects",
-		fmt.Sprint(bytes.Contains(textPDF, []byte("/Contents 6 0 R"))), "true")
-	// AND WITH NO TEXT THE STREAM IS OBJECT ONE, which is the other half: the
-	// same reference is a different number, so the row above is about the shift
-	// rather than about the constant six.
+	// which a surviving mutation asked for. Since D1630 the streams come FIRST,
+	// written as their window is deflated, and the font's number is reserved
+	// after them (`pw-reserve`), its five objects written at the end: with one
+	// page and one font the stream is object one and the Type 0 font object two,
+	// which the page names before the font's bytes exist.
+	check("and its contents name the stream, written before the font",
+		fmt.Sprint(bytes.Contains(textPDF, []byte("/Contents 1 0 R"))), "true")
+	check("and its resources name the font by the number reserved after it",
+		fmt.Sprint(bytes.Contains(textPDF, []byte("/Font << /F0 2 0 R"))), "true")
+	check("whose objects follow the page",
+		fmt.Sprint(bytes.Index(textPDF, []byte("/Type /Page ")) < bytes.Index(textPDF, []byte("/FontFile2"))), "true")
+	// AND WITH NO TEXT THE STREAM IS OBJECT ONE TOO: with the font's objects
+	// after the pages (D1630) nothing shifts the first stream's number.
 	check("where a document with no text names object one",
 		fmt.Sprint(bytes.Contains(pdf, []byte("/Contents 1 0 R"))), "true")
 	// AND THE FONT PROGRAM IS A SUBSET, which it was not until D852: the whole

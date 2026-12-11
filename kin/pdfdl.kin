@@ -41,7 +41,7 @@
             [nome.pdfxcheck :refer [xc-check xc-clean xc-rgb-name xc-rgb-operator xc-icc-1a]]
             [nome.cms :refer [cm-word cm-build-intent cm-ok cm-not-icc cm-not-cmyk cm-no-table cm-converting cm-input-cmyk cm-white
                               cm-relative cm-absolute cm-compensate cm-input-compensate]]
-            [nome.lang :refer [I32 I64 Cells Blob i64 i32 new-cells]]
+            [nome.lang :refer [I32 I64 Cells Blob Blobs i64 i32 new-cells new-blobs blobs-len blobs-at]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set cells-append blob-u8 blob-len spill-get]]
             [nome.displaylist :refer [dl-mask-push dl-mask-pop dl-op dl-len dl-next dl-fill dl-glyphs
@@ -82,7 +82,7 @@
             [nome.conform :refer [cn-part cn-ua cn-requires cn-req-unicode cn-allows cn-jpx]]
             [nome.tagged :refer [st-enabled st-begin st-artifact st-emc st-write st-root-key st-mark-info
                                  st-parents-key st-lang-key st-string st-at st-annotation-owner st-contents]]
-            [nome.pdffont :refer [pf-embed-set pf-compact pf-cmap]]
+            [nome.pdffont :refer [pf-embed-set-at pf-embed-set pf-compact pf-cmap]]
             [nome.fontsubset :refer [sb-keep-none sb-ask sb-close sb-ready
                                      sb-subset sb-ok sb-table-len]]
             [nome.cffsubset :refer [cf-subset cf-ok]]
@@ -100,7 +100,7 @@
                                    pw-array-open pw-array-close pw-space
                                    pw-line pw-stream pw-xref pw-trailer
                                    pw-string pw-hex-string pw-objects pw-offset pw-digits
-                                   pw-at pw-flushed pw-flush pw-flush-over]]
+                                   pw-at pw-flushed pw-flush pw-flush-over pw-reserve pw-open-at]]
             [nome.link :refer [lk-tagged-annot lk-tagged-annot-goto lk-tagged-annot-goto-at lk-goto lk-widget lk-number]]
             [nome.acroform :refer [af-widgets af-w af-nodes af-n af-objects af-states af-helv af-ap-head
                                    af-node-dict af-widget-dict af-acroform af-catalog-key
@@ -1963,7 +1963,7 @@
   (cells-push out 100) (cells-push out 101)
   (return 0))
 
-(defn ^I32 pd-stream-dict [^:mut ^Cells out ^I32 many ^I32 flate]
+(defn ^:pub ^I32 pd-stream-dict [^:mut ^Cells out ^I32 many ^I32 flate]
   (comment "A content stream's dictionary. Written by the caller because")
   (comment "§7.3.8 says so -- `the caller writes the dictionary; it is the")
   (comment "caller who knows what filters and what subtype the stream has`")
@@ -2009,6 +2009,16 @@
   (if (> (jb-pdfx job) 0) (return 0))
   (if (== (jb-encrypting job) 1) (return 0))
   (if (== (jb-packed job) 1) (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 pd-early-file [^Cells job]
+  (comment "D1630: 1 when each page's content stream is written into the file")
+  (comment "as its window is deflated (`ep-flush-window-file`), the file's first")
+  (comment "objects after the header. 0 for an imposed job (n-up, or a chosen")
+  (comment "sheet), whose pages become Form XObjects on sheets and are read back")
+  (comment "from the spill.")
+  (if (> (sk-of (sk-up)) 1) (return 0))
+  (if (> (jb-sheet-of job 0) 0) (return 0))
   (return 1))
 
 (defn ^:pub ^I32 pd-flush-most [] (comment "Bytes `out` gathers before a flush inside a loop.") (return 65536))
@@ -2907,11 +2917,21 @@
           (pd-font-record sub flate flags uni rec lo dir zout ztmp zst zhead zprev zbest ztoks))))
   (return 0))
 
+(declarefn pd-font-write-at)
+
 (defn ^:pub ^I32 pd-font-write [^Blob face ^Cells fname ^Cells uni ^I32 flate
                                 ^Cells rec ^:mut ^Cells out ^:mut ^Cells xref
                                 ^:mut ^Cells base ^:mut ^Cells tmp
                                 ^:mut ^Cells flags ^:mut ^Cells prog
                                 ^:mut ^Cells cmapz]
+  (return (pd-font-write-at face fname uni flate rec out xref base tmp flags prog cmapz -1)))
+
+(defn ^:pub ^I32 pd-font-write-at [^Blob face ^Cells fname ^Cells uni ^I32 flate
+                                ^Cells rec ^:mut ^Cells out ^:mut ^Cells xref
+                                ^:mut ^Cells base ^:mut ^Cells tmp
+                                ^:mut ^Cells flags ^:mut ^Cells prog
+                                ^:mut ^Cells cmapz ^I32 at]
+  (comment "D1630: `at` is the Type 0 font's reserved number, or -1.")
   (comment "ONE FACE's five objects from its `pd-font-prepare` record, written")
   (comment "where `pd-font` would have written them. Answers what `pd-font`")
   (comment "answers: the Type 0 font's object number, or -1. A recorded")
@@ -2930,8 +2950,38 @@
     (cells-append flags rec 3 nf)
     (cells-append prog rec (+ pat 1) np)
     (cells-append cmapz rec (+ cat 1) nc)
-    (return (pf-embed-set face prog len1 flate flags fname uni 0 out xref base tmp
-                          cmapz (pd-pdfa-1)))))
+    (return (pf-embed-set-at face prog len1 flate flags fname uni 0 out xref base tmp
+                          cmapz (pd-pdfa-1) at))))
+
+(defn ^:pub ^I32 pd-defer-stride [] (return 8))
+
+(defn ^:pub ^I32 pd-fonts-deferred [^Blobs faces ^Cells fdefer ^Cells fdata
+                                    ^:mut ^Cells out ^:mut ^Cells xref ^Cells job]
+  (comment "D1630: THE FONTS AT THE END. A face's subset is final only after the")
+  (comment "last page drew its glyphs, so its objects follow the pages. Every page,")
+  (comment "form and widget already named its Type 0 font by the number")
+  (comment "`pw-reserve` gave (`ef-file-early`); here it is written there, the")
+  (comment "descendant, descriptor, program and ToUnicode objects taking new numbers")
+  (comment "before it. `fdefer` is a row a face (`pd-defer-stride`): the face,")
+  (comment "the reserved number, and where its name, its glyph-to-character pairs")
+  (comment "and its prepared record (`ep-font-records`) are in `fdata`. Answers -1")
+  (comment "when a face is refused, else 0.")
+  (let [^I32 k (quot (cells-len fdefer) (pd-defer-stride)) ^:mut ^I32 i 0
+        ^Cells fname (new-cells) ^Cells funi (new-cells) ^Cells rec (new-cells)
+        ^Cells base (new-cells) ^Cells tmp (new-cells) ^Cells flags (new-cells)
+        ^Cells prog (new-cells) ^Cells cmapz (new-cells)]
+    (while (< i k)
+      (let [^I32 row (* i (pd-defer-stride))]
+        (cells-drop fname 0) (cells-drop funi 0) (cells-drop rec 0)
+        (cells-append fname fdata (cells-at fdefer (+ row 2)) (cells-at fdefer (+ row 3)))
+        (cells-append funi fdata (cells-at fdefer (+ row 4)) (cells-at fdefer (+ row 5)))
+        (cells-append rec fdata (cells-at fdefer (+ row 6)) (cells-at fdefer (+ row 7)))
+        (if (< (pd-font-write-at (blobs-at faces (cells-at fdefer row)) fname funi 1 rec out xref
+                                 base tmp flags prog cmapz (cells-at fdefer (+ row 1))) 0)
+          (return -1))
+        (if (== (pd-streams-file job) 1) (pw-flush-over out xref (pd-flush-most)))
+        (set i (+ i 1))))
+    (return 0)))
 
 (defn ^:pub ^I32 pd-file [^Cells streams ^Cells index ^Cells sizes
                           ^Blob face ^Cells sub ^Cells keep ^Cells fname
@@ -3498,6 +3548,37 @@
   (let [^I32 face (pd-form-face fonts)] (pw-open out xref) (af-acroform out fields pre abase fonts (pd-form-pdfa) face) (pw-close out))
   (return 0))
 
+(defn ^I32 pd-tree-object [^:mut ^Cells out ^:mut ^Cells xref ^I32 tree ^I32 n]
+  (comment "D1630: the `Pages` node at the number its pages name (`pw-reserve`),")
+  (comment "written after them and the fonts: `/Kids` is pages tree+1 .. tree+n.")
+  (pw-open-at out xref tree)
+  (pw-dict-open out)
+  (pd-n-type out)
+  (pw-space out)
+  (pd-n-pages out)
+  (pw-space out)
+  (pd-n-count out)
+  (pw-space out)
+  (comment "§7.7.3.3's `/Count` is `the number of LEAF NODES that are")
+  (comment "descendants of this node`, and a flat tree's leaves are its")
+  (comment "kids -- which is the one case where the two numbers agree.")
+  (pw-int out n)
+  (pw-space out)
+  (pd-n-kids out)
+  (pw-space out)
+  (pw-array-open out)
+  (let [^:mut ^I32 k 0]
+    (while (< k n)
+      (do (if (> k 0)
+            (pw-space out))
+          (pw-ref out (+ (+ tree 1) k))
+          (set k (+ k 1)))))
+  (pw-array-close out)
+  (pw-space out)
+  (pw-dict-close out)
+  (pw-close out)
+  (return tree))
+
 (defn ^I32 pd-pages-of [^Cells streams ^Cells index ^Cells sizes
                         ^Cells fonts ^Cells alphas ^Cells xobjects
                         ^:mut ^Cells buf ^:mut ^Cells out ^:mut ^Cells xref
@@ -3506,19 +3587,28 @@
                         ^:mut ^Cells zprev ^:mut ^Cells zbest
                         ^:mut ^Cells ztoks ^Cells patterns ^Cells pobjs
                         ^Cells forms ^I32 ffirst ^Cells annots ^Cells abytes
-                        ^Cells marks ^Cells mbytes ^Cells tags ^I32 metadata ^Cells meta ^Cells preferences ^Cells mapping
-                        ^Cells fields ^Cells job ^Cells pboxes ^I32 imposed]
+                        ^Cells marks ^Cells mbytes ^Cells tags ^I32 metadata0 ^Cells meta ^Cells preferences ^Cells mapping
+                        ^Cells fields ^Cells job ^Cells pboxes ^I32 imposed ^Blobs faces ^Cells fdefer ^Cells fdata]
   (comment "The content streams, the page tree and the catalog: what")
   (comment "`pd-body` writes once everything a page names is written.")
-  (let [^I32 n (pd-pages index) ^I32 fpre (pw-objects xref)]
+  (comment "D1630: a page's content stream WRITTEN ALREADY, at its window's flush")
+  (comment "(`ep-flush-window-file`), says so by a negative place in `index`,")
+  (comment "-1 - its object number; then the annotations follow the interactive")
+  (comment "form's objects directly. `metadata0` -2 is the XMP metadata written")
+  (comment "here, after the fonts and the page tree (`pm-write`).")
+  (let [^I32 n (pd-pages index) ^I32 fpre (pw-objects xref) ^:mut ^I32 early 0]
+    (if (and (== imposed 0) (> n 0))
+      (if (< (cells-at index 0) 0) (set early 1)))
     (comment "THE INTERACTIVE FORM'S OWN OBJECTS FIRST (`nome.acroform`), so the")
     (comment "streams after them count from the number they leave: `pw-objects`")
     (comment "is the next number, the run is `af-objects` long, and the widget")
     (comment "annotations will be the first stream's number plus `n` plus a row.")
+    (let [^:mut ^I32 abase fpre]
+    (if (> (af-widgets fields) 0) (set abase (+ abase (af-objects fields))))
+    (if (== early 0) (set abase (+ abase n)))
     (if (> (af-widgets fields) 0)
-      (let [^I32 fabase (+ (+ fpre (af-objects fields)) n)]
-        (pd-form-objects fields fpre fabase fonts alphas xobjects patterns
-                         pobjs forms ffirst flate buf out xref zout ztmp zst zhead zprev zbest ztoks)))
+      (pd-form-objects fields fpre abase fonts alphas xobjects patterns
+                       pobjs forms ffirst flate buf out xref zout ztmp zst zhead zprev zbest ztoks))
     (comment "THEN THE CONTENT STREAMS, and the FIRST ONE'S NUMBER IS KEPT")
     (comment "rather than assumed to be 1: the font's five objects come before")
     (comment "them when there is a font, so a `/Contents` that counted from one")
@@ -3526,6 +3616,9 @@
     (comment "which is the only reliable way to know.")
     (let [^:mut ^I32 first-stream -1
           ^:mut ^I32 p 0]
+      (if (== early 1)
+        (do (set first-stream (- -1 (cells-at index 0)))
+            (set p n)))
       (while (< p n)
         (do (let [^I32 num (pw-open out xref)]
               (if (< first-stream 0)
@@ -3588,9 +3681,9 @@
                 (comment "is `tree + 1 + page` -- the tree being the next object")
                 (comment "after these.")
                 (if (== (cells-at annots (+ at 1)) (lk-widget))
-                  (af-widget-dict out fields tstart mapped-rect structure-parent fpre (+ first-stream n) (pd-form-pdfa) (pd-form-face fonts))
+                  (af-widget-dict out fields tstart mapped-rect structure-parent fpre abase (pd-form-pdfa) (pd-form-face fonts))
                 (if (== (cells-at annots (+ at 1)) (lk-goto))
-                  (let [^I32 target-page (+ (+ (+ first-stream n) an) (+ 1 (ip-page mapping tstart)))
+                  (let [^I32 target-page (+ (+ abase an) (+ 1 (ip-page mapping tstart)))
                         ^I32 target-top (ip-py mapping tstart 0 tlen)]
                     (if (== (cells-len mapping) 0)
                       (lk-tagged-annot-goto out mapped-rect target-page target-top structure-parent contents)
@@ -3601,32 +3694,7 @@
               (set r (+ r 1)))))
       (comment "n+1: the `Pages` node. BEFORE THE PAGES, so `/Kids` is the only")
     (comment "forward reference in the file rather than one per page.")
-    (let [^I32 tree (pw-open out xref)]
-      (pw-dict-open out)
-      (pd-n-type out)
-      (pw-space out)
-      (pd-n-pages out)
-      (pw-space out)
-      (pd-n-count out)
-      (pw-space out)
-      (comment "§7.7.3.3's `/Count` is `the number of LEAF NODES that are")
-      (comment "descendants of this node`, and a flat tree's leaves are its")
-      (comment "kids -- which is the one case where the two numbers agree.")
-      (pw-int out n)
-      (pw-space out)
-      (pd-n-kids out)
-      (pw-space out)
-      (pw-array-open out)
-      (let [^:mut ^I32 k 0]
-        (while (< k n)
-          (do (if (> k 0)
-                (pw-space out))
-              (pw-ref out (+ (+ tree 1) k))
-              (set k (+ k 1)))))
-      (pw-array-close out)
-      (pw-space out)
-      (pw-dict-close out)
-      (pw-close out)
+    (let [^I32 tree (pw-reserve xref)]
       (comment "n+2..2n+1: the pages.")
       (let [^:mut ^I32 q 0]
         (while (< q n)
@@ -3674,7 +3742,7 @@
                         (set sheet-slot (+ sheet-slot 1))))
                   (pd-resources-reg out fonts alphas sheet-pictures patterns pobjs q forms ffirst
                                     (rem (quot (ip-box-of pboxes q 0) 8) 2))))
-              (pd-page-annots out annots (+ first-stream n) q mapping)
+              (pd-page-annots out annots abase q mapping)
               (if (== (cn-ua (sk-claim)) 1)
                 (do (pd-word out 47 84 97 98 115 32 47 83) (pw-space out)))
               (if (> (cells-len tags) 0)
@@ -3690,14 +3758,21 @@
               (pw-close out)
               (if (== (pd-streams-file job) 1) (pw-flush-over out xref (pd-flush-most)))
               (set q (+ q 1)))))
+      (comment "D1630: THEN WHAT IS FINAL ONLY AFTER THE LAST PAGE -- the fonts, the")
+      (comment "page tree, the metadata -- at the numbers the pages already name.")
+      (if (< (pd-fonts-deferred faces fdefer fdata out xref job) 0) (return -1))
+      (pd-tree-object out xref tree n)
       (comment "BG1a: the last flush, before the structure tree that `pd-pack`")
       (comment "reads back.")
       (if (== (pd-streams-file job) 1) (pw-flush out xref))
       (comment "AND THE OUTLINE (D958), after the pages and before the")
       (comment "catalog that names it -- every reference in it is to a page or")
       (comment "to another of its own objects, all numbered by then.")
+      (let [^:mut ^I32 metadata metadata0]
+      (if (== metadata0 -2)
+        (set metadata (pm-write out xref meta zout ztmp zst zhead zprev zbest ztoks job)))
       (let [^I32 sroot (st-write out xref tags n tree ffirst
-                                      (quot (cells-len forms) (pd-form-stride)) (+ first-stream n))]
+                                      (quot (cells-len forms) (pd-form-stride)) abase)]
         (comment "PDF/A-1 is PDF 1.4: no object stream, no cross-reference")
         (comment "stream (ISO 19005-1 6.1.4; B4).")
         (if (and (>= sroot 0) (== (pd-pdfa-1) 0))
@@ -3770,7 +3845,7 @@
               (pd-xref-stream out xref root zout ztmp zst zhead zprev zbest ztoks metadata file-id encrypt)
               (let [^I32 table-at (pw-xref out xref)]
                 (pw-trailer out xref root table-at)))))
-        (return root))))))))
+        (return root))))))))))
 
 ;; Original logical-page programs become self-contained Form XObjects. Their
 ;; dictionaries retain page-local pattern/group resources and BBox clipping.
@@ -3812,7 +3887,7 @@
                         ^:mut ^Cells zbest ^:mut ^Cells ztoks ^Cells patterns ^Cells pobjs
                         ^Cells forms ^I32 ffirst ^Cells annots ^Cells abytes
                         ^Cells marks ^Cells mbytes ^I32 metadata ^Cells meta ^Cells preferences ^Cells job
-                        ^Cells psheet]
+                        ^Cells psheet ^Blobs faces ^Cells fdefer ^Cells fdata]
  (let [^I32 n (pd-pages index) ^I32 mode (sk-of (sk-mode)) ^I32 up (sk-of (sk-up))
        ^I32 jbleed (ip-job-bleed psheet) ^I32 jmarks (ip-job-marks psheet)
        ^Cells pboxes (new-cells)
@@ -3880,7 +3955,7 @@
      (set side (+ side 1)))))
   (return (pd-pages-of physical pi sheets (new-cells) (new-cells) pageobjects buf out xref
                flate zout ztmp zst zhead zprev zbest ztoks (new-cells) (new-cells)
-               (new-cells) -1 annots abytes marks mbytes (new-cells) metadata meta preferences mapping (new-cells) job pboxes 1))))
+               (new-cells) -1 annots abytes marks mbytes (new-cells) metadata meta preferences mapping (new-cells) job pboxes 1 faces fdefer fdata))))
 
 ;; D1405: each profile a colour uses, once, as an ICC stream.
 (defn ^I32 pd-profile-objects [^Cells job ^Cells xform ^Cells alphas ^:mut ^Cells states
@@ -3949,7 +4024,7 @@
                           ^Cells patterns ^:mut ^Cells pobjs
                           ^Cells forms ^Cells gbytes ^Cells annots
                           ^Cells abytes ^Cells marks ^Cells mbytes ^Cells tags ^I32 metadata ^Cells meta ^Cells preferences
-                          ^Cells fields ^Cells job ^Cells psheet]
+                          ^Cells fields ^Cells job ^Cells psheet ^Blobs faces ^Cells fdefer ^Cells fdata]
   (comment "Everything after the fonts: images, patterns, content streams,")
   (comment "the page tree and the catalog. Answers the catalog's number, or")
   (comment "-1. `fonts` is the object number of each face `pd-font` wrote,")
@@ -4042,7 +4117,7 @@
       (if (or (> (sk-of (sk-up)) 1) (> (jb-sheet-of job 0) 0))
         (return (pd-imposed-pages streams index sizes fonts states xobjects buf out xref flate
                     zout ztmp zst zhead zprev zbest ztoks patterns pobjs forms ffirst annots abytes
-                    marks mbytes metadata meta preferences job psheet)))
+                    marks mbytes metadata meta preferences job psheet faces fdefer fdata)))
       (comment "P6.6: ONE-UP, A SHEETED PAGE'S CONTENT SITS IN PAST ITS BLEED AND")
       (comment "BAND (`ip-sheet-open`), so its links and destinations move with")
       (comment "it -- the n-up mapping's shape, a sheet side a page -- and it")
@@ -4074,7 +4149,7 @@
         (return (pd-pages-of streams index sizes fonts states xobjects buf out
                              xref flate zout ztmp zst zhead zprev zbest ztoks
                              patterns pobjs forms ffirst annots abytes marks
-                             mbytes tags metadata meta preferences mapping fields job pboxes 0))))))
+                             mbytes tags metadata meta preferences mapping fields job pboxes 0 faces fdefer fdata))))))
 
 
 (defn ^:pub ^I32 pd-tagged-body [^Cells streams ^Cells index ^Cells sizes
@@ -4088,7 +4163,7 @@
                           ^Cells patterns ^:mut ^Cells pobjs
                           ^Cells forms ^Cells gbytes ^Cells annots
                           ^Cells abytes ^Cells marks ^Cells mbytes ^Cells tags ]
-  (return (pd-profile-body streams index sizes fonts alphas imgbytes images xobjects buf pbuf out xref flate zout ztmp zst zhead zprev zbest ztoks patterns pobjs forms gbytes annots abytes marks mbytes tags -1 (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))))
+  (return (pd-profile-body streams index sizes fonts alphas imgbytes images xobjects buf pbuf out xref flate zout ztmp zst zhead zprev zbest ztoks patterns pobjs forms gbytes annots abytes marks mbytes tags -1 (new-cells) (new-cells) (new-cells) (new-cells) (new-cells) (new-blobs) (new-cells) (new-cells))))
 
 (defn ^:pub ^I32 pd-document-body [^Cells streams ^Cells index ^Cells sizes
                           ^Cells fonts ^Cells alphas ^Cells imgbytes
@@ -4103,7 +4178,7 @@
                           ^Cells abytes ^Cells marks ^Cells mbytes ^Cells tags ^Cells nodes ^Cells attrs ^Cells text ^Cells preferences]
   (return (pd-forms-document-body streams index sizes fonts alphas imgbytes images xobjects buf pbuf out xref flate
                                   zout ztmp zst zhead zprev zbest ztoks patterns pobjs forms gbytes annots abytes
-                                  marks mbytes tags nodes attrs text preferences (new-cells) (new-cells) (new-cells))))
+                                  marks mbytes tags nodes attrs text preferences (new-cells) (new-cells) (new-cells) (new-blobs) (new-cells) (new-cells))))
 
 (declarefn pd-x-annots)
 
@@ -4154,7 +4229,7 @@
                           ^Cells patterns ^:mut ^Cells pobjs
                           ^Cells forms ^Cells gbytes ^Cells annots
                           ^Cells abytes ^Cells marks ^Cells mbytes ^Cells tags ^Cells nodes ^Cells attrs ^Cells text ^Cells preferences
-                          ^Cells fields ^Cells job ^Cells psheet]
+                          ^Cells fields ^Cells job ^Cells psheet ^Blobs faces ^Cells fdefer ^Cells fdata]
   (pd-job-check job)
   (let [^Cells meta (new-cells) ^:mut ^I32 transparency 0 ^:mut ^I32 cmyk 0
         ^:mut ^I32 a 0 ^:mut ^I32 im 0]
@@ -4179,9 +4254,10 @@
                 (set im (+ im 1))))
           (let [^I32 issue (pm-issue (sk-claim) meta tags transparency cmyk)]
             (if (== issue 6) (pm-refuse (pm-figure-issue nodes text tags)) (pm-refuse issue)))))
-    (let [^I32 metadata (pm-write out xref meta zout ztmp zst zhead zprev zbest ztoks job)
-          ^Cells kept (new-cells) ^I32 kept-n (pd-x-annots annots job kept)
-          ^I32 root (pd-profile-body streams index sizes fonts alphas imgbytes images xobjects buf pbuf out xref flate zout ztmp zst zhead zprev zbest ztoks patterns pobjs forms gbytes kept abytes marks mbytes tags metadata meta preferences fields job psheet)]
+    (comment "D1630: the metadata (-2) is written at the end, after the fonts and")
+    (comment "the page tree (`pd-pages-of`).")
+    (let [^Cells kept (new-cells) ^I32 kept-n (pd-x-annots annots job kept)
+          ^I32 root (pd-profile-body streams index sizes fonts alphas imgbytes images xobjects buf pbuf out xref flate zout ztmp zst zhead zprev zbest ztoks patterns pobjs forms gbytes kept abytes marks mbytes tags -2 meta preferences fields job psheet faces fdefer fdata)]
       (if (< kept-n 0) (return -1))
       (comment "B13: the finished file asked once more, of its bytes (`nome.pdfxcheck`).")
       (if (and (>= root 0) (> (jb-pdfx job) 0))

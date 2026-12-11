@@ -833,12 +833,13 @@
     (assert-that (>= (find-bytes out want 0) 0)
                  "the media box is the page's size in PDF units")))
 
-;; AND THE TREE COMES BEFORE THE PAGES IN THE FILE, which is the numbering's whole
-;; reason: `/Kids` is one forward reference and `/Parent` is n backward ones, so
-;; writing the pages first would make every one of them name an object that does
-;; not exist yet. The order is observable because `/Count` is in the tree and
-;; `/MediaBox` is in a page.
-(deftest test-the-tree-is-written-before-the-pages
+;; AND THE TREE COMES AFTER THE PAGES IN THE FILE (D1630; it came first until
+;; then). Its NUMBER still comes first -- `pw-reserve` gives it before the pages
+;; are numbered, so page q is still tree + 1 + q and every `/Parent` names it --
+;; but its bytes are written once the pages and the fonts are, at the end with
+;; everything else that is final only after the last page. The order is
+;; observable because `/Count` is in the tree and `/MediaBox` is in a page.
+(deftest test-the-tree-is-written-after-the-pages
   (let [^Cells streams (new-cells) ^Cells index (new-cells)
         ^Cells sizes (new-cells) ^Cells buf (new-cells)
         ^Cells out (new-cells) ^Cells xref (new-cells)
@@ -867,7 +868,7 @@
           ^I32 page-at (find-bytes out media-key 0)]
       (assert-that (>= tree-at 0) "the tree has a `/Count`")
       (assert-that (>= page-at 0) "and a page has a `/MediaBox`")
-      (assert-that (< tree-at page-at) "and the tree comes first"))))
+      (assert-that (> tree-at page-at) "and the tree comes after them"))))
 
 ;; AND AN OPAQUE COLOUR IS A NEGATIVE WORD, which is the law my other colour law
 ;; could not be: its fixture was `0x8000FF`, an alpha of NOUGHT, which is positive

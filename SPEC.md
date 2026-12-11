@@ -4822,12 +4822,14 @@ SPILL (an append-and-read-back store); kin reaches both through the port
 always had, in today's object order (fonts first; the four-host inventory
 is the gate), and render-to-bytes is the same path into a buffer.
 
-* **The spill holds the page streams until the file reaches them.** Each
-  64-page window's deflated content streams (PP1) are handed to the spill
-  when the window flushes, a byte a byte, and the page index says where
-  (`-1 - offset`, negative, so a stream kin kept in its own arena still
-  reads as before); the writer reads each back in page order after the
-  fonts, which need every page's glyphs and so come first. Content streams
+* **The page streams go into the file as their window flushes** (D1630,
+  below): each 64-page window's deflated content streams (PP1) are written
+  as objects then and handed to the sink, and the page index holds each
+  one's object number (`-1 - number`, negative). Only an IMPOSED job, whose
+  pages become Form XObjects on its sheets, parks them in the SPILL instead,
+  a byte a byte, the index saying where (`-1 - offset`), and the writer
+  reads each back for its form. (D1623 spilled every job's streams: fonts
+  came first then and need every page's glyphs.) Content streams
   name no object number and no subset glyph id (Identity-H,
   `/CIDToGIDMap /Identity`, faces by `/Fn` index), so a stream is final the
   moment it is deflated. Offsets are 32-bit: a spill past 2 GiB of deflated
@@ -4838,9 +4840,10 @@ is the gate), and render-to-bytes is the same path into a buffer.
   Java `Config.spill`, C# `Config.Spill`): opened once an emission, closed
   (dropped, disposed) when it ends. Later BG slices park more there
   (memoised generator chunks, per-page records).
-* **The file goes to the sink in pieces**, each a byte a byte: the header
-  and the fonts at once, then the images, content streams, annotations and
-  page objects once 64 KiB have gathered, then everything after (structure
+* **The file goes to the sink in pieces**, each a byte a byte, in the
+  object order below: the header and the content streams as the windows
+  flush, then the pictures, annotations, page objects and fonts once 64 KiB
+  have gathered, then everything after (page tree, metadata, structure
   tree, outline, catalog, cross-reference table and trailer) at the end.
   A byte offset is the bytes already handed over plus the arena's length
   (`pw-at`; the count lives in object zero's offset cell, which no entry
@@ -4858,8 +4861,44 @@ is the gate), and render-to-bytes is the same path into a buffer.
   refuses after its first bytes went out (a picture its writer refuses) is
   `emit-incomplete` on the writer path; the bytes path still answers no
   bytes, as it always did.
-* **A document still fetching faces (R1) may run the stage more than once**,
-  so its attempts are buffered and only the last reaches the sink.
+* **A document still fetching faces (R1) may run the stage more than once**:
+  an attempt streams until a face is wanted and is held from then on,
+  written only if it is the last; a later attempt checks (FNV-1a) that it
+  makes the bytes the sink already took instead of writing them again, and
+  is `emit-incomplete` if not.
+
+#### The file's object order (D1630)
+
+The file is written in the order its parts become final, so pages leave
+before what only the last page settles (owner, 2026-12-10):
+
+1. the header;
+2. each page's content stream, in page order, written as its 64-page window
+   is deflated -- while later pages are still being painted -- and handed to
+   the sink (an imposed job, whose pages become Form XObjects on sheets, keeps
+   them in the spill and writes them as those forms instead);
+3. the graphics-state and colour-profile objects, the pictures, patterns and
+   group forms, the interactive form's objects;
+4. the annotations, then the page objects (each names every face, alpha and
+   picture of the document, so it is final only after the last page);
+5. the fonts -- a face's subset, widths and ToUnicode need every page's
+   glyphs -- each Type 0 font at the number pages already name
+   (`pw-reserve`, written by `pw-open-at`), its descendant, descriptor,
+   program and CMap objects before it;
+6. the page tree (also at a reserved number), the XMP metadata and output
+   intent, the structure tree, the outline, the attachments and the catalog;
+7. the cross-reference table or stream and the trailer.
+
+Nothing reads a PDF in file order: every reference is by object number, the
+cross-reference table gives every offset, and nome writes no linearized
+file, no incremental update and no hint stream. PDF/A, PDF/UA and PDF/X
+constrain the objects, not their order. A forward reference -- a page to its
+fonts and its tree -- is ordinary PDF (ISO 32000-1 7.3.10). The change was
+made once, on its own (D1630): every inventory input's file is the same
+object graph as before (objects matched by their path from the trailer),
+with the same pages, text and rasters; only object numbers, offsets and the
+file identifier that hashes the file moved.
+
 
 ---
 

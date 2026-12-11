@@ -17,6 +17,23 @@ for name,duplex in [('one',0),('long',2),('short',1)]:plans[name]=dict(up=1,mode
 def run(args,env=None):return subprocess.run([str(v) for v in args],env=env,check=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=180).stdout
 def pdf_json(file):
  run(['qpdf','--check',file]);return json.loads(run(['qpdf','--json','--json-stream-data=inline','--decode-level=all',file]))
+def canon_resources(res,objects):
+ # D1630: a resource is compared by WHAT it names, not by its object number: a
+ # font by its /BaseFont (subset tag and name), a stream by its data's digest.
+ # An imposed job writes its Forms before its fonts' reserved numbers and a
+ # one-up job its content streams first, so the same font has two numbers.
+ out={}
+ for kind,names in res.items():
+  if not isinstance(names,dict):out[kind]=names;continue
+  row={}
+  for name,ref in names.items():
+   o=objects.get('obj:'+ref,{}) if isinstance(ref,str) else {}
+   v=o.get('value')
+   if isinstance(v,dict) and '/BaseFont' in v:row[name]='/BaseFont '+v['/BaseFont']
+   elif 'stream' in o:row[name]='stream '+hashlib.sha256(base64.b64decode(o['stream'].get('data') or '')).hexdigest()
+   else:row[name]=ref
+  out[kind]=row
+ return out
 def verify(x,plan):
  objects=x['qpdf'][1];pages=x['pages'];refs={p['object']:i for i,p in enumerate(pages)};mapping=plan['mapping'];up=plan['up']
  def value(ref):return objects['obj:'+ref]['value']
@@ -45,7 +62,7 @@ def verify(x,plan):
     assert d['/Type']=='/XObject' and d['/Subtype']=='/Form'
     digest=hashlib.sha256(base64.b64decode(form['data'])).hexdigest();logical=content_ids[digest];old=oracle['pages'][logical]
     assert d['/BBox']==old['media'],('logical clipping box',logical)
-    assert d['/Resources']==old['resources'],('logical page resources',logical)
+    assert canon_resources(d['/Resources'],objects)==old['resources'],('logical page resources',logical)
     assert d.get('/Matrix',[1,0,0,1,0,0])==[1,0,0,1,0,0]
     wanted=mapping[logical];assert [side,int(sx),float(tx),float(ty)]==wanted,('placement matrix',logical,m.groups(),wanted)
     assert int(sx)==int(sy);order.append(logical);seen.append(logical)
@@ -79,17 +96,24 @@ def render(drivers,host,plan,tmp,name):
     binary=drivers/('render-java' if host=='java' else 'driver-'+host)
     raw=run([binary,'--stage=render','--base=https://example.org/d/','--root='+str(repo/'test'),source],env).split();pdf=bytes(map(int,raw[1:]));assert int(raw[0])==len(pdf)
     file=Path(tmp)/(name+'-'+host+'.pdf');file.write_bytes(pdf);return pdf,file
-def rebaseline(drivers):
+def rebaseline(drivers,renumbered=False):
     with tempfile.TemporaryDirectory(prefix='nome-imposition-rebaseline-') as tmp:
-     digests={};programs=None
+     digests={};programs=None;resources=None
      for host in ['go','rust','java','csharp']:
       pdf,file=render(drivers,host,plans['one'],tmp,'one');x=pdf_json(file);verify(x,plans['one'])
       objects=x['qpdf'][1]
+      # D1630: --renumbered also takes each page's /Resources from the one-up file,
+      # by what they name (`canon_resources`), for a change that moved object
+      # NUMBERS (the fonts written after the pages); the four hosts must agree.
+      got_resources=[canon_resources(objects['obj:'+page['object']]['value']['/Resources'],objects) for page in x['pages']]
+      assert resources is None or got_resources==resources,('hosts disagree on page resources',host);resources=got_resources
       got=[hashlib.sha256(b''.join(base64.b64decode(objects['obj:'+r]['stream']['data']) for r in page['contents'])).hexdigest() for page in x['pages']]
       assert programs is None or got==programs,('hosts disagree on page programs',host);programs=got
       digests[host]=hashlib.sha256(pdf).hexdigest()
      assert len(set(digests.values()))==1,digests;assert len(set(programs))==5,programs
     for row,digest in zip(oracle['pages'],programs):row['program_sha256']=digest
+    if renumbered:
+     for row,res in zip(oracle['pages'],resources):row['resources']=res
     baseline['before']=digests
     (repo/'docs/research/data/d1199/one-up-oracle.json').write_text(json.dumps(oracle,indent=2)+'\n')
     (repo/'docs/research/data/d1199/one-up-baseline.json').write_text(json.dumps(baseline,indent=2)+'\n')
@@ -102,8 +126,8 @@ def main():
     # they agree and that the oracle's media, resources, links and outlines still hold,
     # then rewrites only the digests; the normal run then proves n-up against them. The
     # caller shows the content change is the intended one (D1416 used D1408's colourdiff).
-    p.add_argument('--rebaseline',action='store_true');a=p.parse_args()
-    if a.rebaseline:rebaseline(a.drivers);return
+    p.add_argument('--rebaseline',action='store_true');p.add_argument('--renumbered',action='store_true');a=p.parse_args()
+    if a.rebaseline:rebaseline(a.drivers,a.renumbered);return
     results={}
     with tempfile.TemporaryDirectory(prefix='nome-imposition-proof-') as tmp:
      for name,plan in plans.items():

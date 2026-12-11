@@ -57,12 +57,13 @@
             [nome.imagecodec :refer [ic-image-row ic-image-row-plain]]
             [nome.svgimage :refer [si-project si-needed]]
             [nome.svgasset :refer [sa-decode sa-copy]]
-            [nome.pdfdl :refer [pd-kind-svg-source pd-image-stride pd-kind-jpeg pd-png-decode pd-pages pd-font-write pd-forms-document-body pd-transform pd-streams-file]]
-            [nome.pdfwrite :refer [pw-begin pw-flush]]
+            [nome.pdfdl :refer [pd-kind-svg-source pd-image-stride pd-kind-jpeg pd-png-decode pd-pages pd-forms-document-body pd-transform pd-streams-file pd-early-file]]
+            [nome.pdfwrite :refer [pw-begin pw-flush pw-reserve]]
+            [nome.pdfprofile :refer [pm-refuse]]
             [nome.round :refer [rd-place-links rd-place-link-rows rd-link-stride rd-anchor-places rd-fp-at rd-fp-page rd-fp-block rd-first-placement]]
             [nome.link :refer [lk-flip lk-clip lk-clip-bleed lk-goto lk-uri lk-widget]]
             [nome.url :refer [clean parse field serialize uf-valid]]
-            [nome.emitloop :refer [ep-page-bg-keys ep-page-bg-images ep-tagged-page-tape ep-lower-page ep-pages ep-pages-fields ep-pages-colour ep-one-up ep-copy ep-font-inputs ep-font-records ep-keep-count ep-link-row ep-bookmark-row ep-flip ep-page-geo]]
+            [nome.emitloop :refer [ep-page-bg-keys ep-page-bg-images ep-tagged-page-tape ep-lower-page ep-pages ep-pages-fields ep-pages-colour ep-pages-file ep-one-up ep-copy ep-font-inputs ep-font-records ep-keep-count ep-link-row ep-bookmark-row ep-flip ep-page-geo]]
             [nome.footpayload :refer [fpd-links fpd-anchor]]
             [nome.pagectx :refer [pcx-page-sheet pcx-geo-area-left pcx-geo-area-top pcx-geo-box-width pcx-geo-box-height
                                   pcx-page-counter]]
@@ -710,6 +711,8 @@
                            boxes nodes attrs text t rows baseurl placed windows links geo prog tags out preferences
                            fields job kids pgen gcx state (new-cells) (new-cells) (new-cells) (new-cells) (new-cells))))
 
+(declarefn ef-file-early)
+
 (defn ^:pub ^I32 ef-file-sheeted [^Blobs faces ^Cells keeps ^Cells kspan ^Cells uni
                           ^Cells streams ^Cells index ^Cells sizes ^Cells alphas
                           ^Cells imgbytes ^Cells images ^Cells patterns ^Cells gforms ^Cells gbytes
@@ -719,20 +722,36 @@
                           ^Cells job ^Cells kids ^Cells pgen ^Cells gcx ^Cells state ^Cells psheet ^Cells svgprepared
                           ^Cells frags ^Cells paintimages ^Cells borders]
   (comment "`ef-file-job` with P6.6's sheeting rows (`ip-sheet-stride` a page).")
+  (return (ef-file-early faces keeps kspan uni streams index sizes alphas imgbytes images patterns gforms gbytes
+                         boxes nodes attrs text t rows baseurl placed windows links geo prog tags out preferences
+                         fields job kids pgen gcx state psheet svgprepared frags paintimages borders (new-cells))))
+
+(defn ^:pub ^I32 ef-file-early [^Blobs faces ^Cells keeps ^Cells kspan ^Cells uni
+                          ^Cells streams ^Cells index ^Cells sizes ^Cells alphas
+                          ^Cells imgbytes ^Cells images ^Cells patterns ^Cells gforms ^Cells gbytes
+                          ^Cells boxes ^Cells nodes ^Cells attrs ^:mut ^Cells text ^Blob t ^Cells rows
+                          ^Blob baseurl ^Cells placed ^Cells windows ^Cells links ^Cells geo ^I32 prog
+                          ^:mut ^Cells tags ^:mut ^Cells out ^Cells preferences ^:mut ^Cells fields
+                          ^Cells job ^Cells kids ^Cells pgen ^Cells gcx ^Cells state ^Cells psheet ^Cells svgprepared
+                          ^Cells frags ^Cells paintimages ^Cells borders ^:mut ^Cells xref]
+  (comment "`ef-file-sheeted` into a file `ep-pages-file` may have begun (D1630:")
+  (comment "`xref` holds the header's object zero and the content streams).")
   (if (<= (pd-pages index) 0) (return -1))
-  (let [^Cells xref (new-cells) ^Cells base (new-cells) ^Cells tmp (new-cells)
-        ^Cells flags (new-cells) ^Cells fbytes (new-cells)
-        ^Cells dir (new-cells) ^Cells zout (new-cells) ^Cells ztmp (new-cells)
+  (let [^Cells zout (new-cells) ^Cells ztmp (new-cells)
         ^Cells zst (new-cells) ^Cells zhead (new-cells) ^Cells zprev (new-cells)
         ^Cells zbest (new-cells) ^Cells ztoks (new-cells) ^Cells fonts (new-cells)
         ^Cells annots (new-cells) ^Cells abytes (new-cells)
         ^Cells marks (new-cells) ^Cells mbytes (new-cells) ^:mut ^I32 f 0
-        ^Cells recs (new-cells) ^Cells rspans (new-cells) ^Cells rec (new-cells)]
-    (pw-begin out xref)
+        ^Cells recs (new-cells) ^Cells rspans (new-cells) ^Cells rec (new-cells)
+        ^Cells fdefer (new-cells) ^Cells fdata (new-cells)]
+    (if (== (cells-len xref) 0) (pw-begin out xref))
     (comment "PP3 (D1481): each face's subset and streams are prepared first, as")
-    (comment "independent jobs (`ep-font-records`), and its objects are then")
-    (comment "written here in face order, so every object number is the one")
-    (comment "`pd-font` face after face gave.")
+    (comment "independent jobs (`ep-font-records`). D1630: ITS OBJECTS COME AT THE")
+    (comment "END OF THE FILE, after the pages (`pd-fonts-deferred`): here each")
+    (comment "kept face is given the number its Type 0 font will have")
+    (comment "(`pw-reserve`), which pages, forms and widgets name, and a row of")
+    (comment "`fdefer` with its name, its glyph-to-character pairs and its record.")
+    (comment "A face's recorded refusal is raised here, in face order, as before.")
     (ep-font-records faces keeps kspan uni 1 recs rspans rec)
     (while (< f (blobs-len faces))
       (do (if (== (ep-keep-count kspan f) 0)
@@ -742,8 +761,21 @@
               (ep-font-inputs face keeps kspan uni f keep sub name funi)
               (cells-drop rec 0)
               (cells-append rec recs (cells-at rspans (* 2 f)) (cells-at rspans (+ (* 2 f) 1)))
-              (let [^I32 obj (pd-font-write face name funi 1 rec out xref base tmp flags fbytes dir)]
-                (if (< obj 0) (do (cells-drop out 0) (return -1)))
+              (let [^I32 status (cells-at rec 0)]
+                (if (> status 0) (pm-refuse status))
+                (if (< status 0) (do (cells-drop out 0) (return -1))))
+              (let [^I32 obj (pw-reserve xref)]
+                (cells-push fdefer f)
+                (cells-push fdefer obj)
+                (cells-push fdefer (cells-len fdata))
+                (cells-push fdefer (cells-len name))
+                (cells-append fdata name 0 (cells-len name))
+                (cells-push fdefer (cells-len fdata))
+                (cells-push fdefer (cells-len funi))
+                (cells-append fdata funi 0 (cells-len funi))
+                (cells-push fdefer (cells-len fdata))
+                (cells-push fdefer (cells-len rec))
+                (cells-append fdata rec 0 (cells-len rec))
                 (cells-push fonts obj))))
           (set f (+ f 1))))
     (while (and (> (cells-len fonts) 0) (< (cells-at fonts (- (cells-len fonts) 1)) 0))
@@ -760,7 +792,8 @@
                   kids pgen gcx state marks mbytes)
     (if (< (pd-forms-document-body streams index sizes fonts alphas imgbytes images
                 (new-cells) (new-cells) (new-cells) out xref 1 zout ztmp zst zhead zprev zbest ztoks
-                patterns (new-cells) gforms gbytes annots abytes marks mbytes tags nodes attrs text preferences fields job psheet) 0)
+                patterns (new-cells) gforms gbytes annots abytes marks mbytes tags nodes attrs text preferences fields job psheet
+                faces fdefer fdata) 0)
       (do (cells-drop out 0) (return -1))))
   (return (cells-len out)))
 
@@ -985,16 +1018,21 @@
     (let [^Cells plain (new-cells)]
       (ef-plain-pictures boxes t rows paintimages lattice bgbase (quot (blobs-len pictures) 3) plain)
       (ef-image-rows pictures plain imgbytes images))
-    (let [^Cells xform (new-cells)]
+    (comment "D1630: THE FILE IS BEGUN BEFORE THE PAGES ARE PAINTED (but for an")
+    (comment "imposed job, `pd-early-file`), so each window's content streams are")
+    (comment "the file's first objects, written -- and handed to the host's sink --")
+    (comment "as the window is deflated.")
+    (let [^Cells xform (new-cells) ^Cells fxref (new-cells)]
+      (if (== (pd-early-file job) 1) (pw-begin out fxref))
       (pd-transform job xform)
-      (ep-pages-colour steps colours borders radii paintimages lattice paintindex placed windows
+      (ep-pages-file steps colours borders radii paintimages lattice paintindex placed windows
                 frags texts runs mode geo prog pages images imgbytes svgprepared bgbase faces streams index sizes
                 patterns gforms gbytes alphas keeps kspan tags limit-budget fields xform psheet
-                (ef-wrap-one-up job)))
-    (return (ef-file-sheeted faces keeps kspan uni streams index sizes alphas imgbytes images patterns
-                    gforms gbytes boxes nodes attrs text t rows baseurl placed windows links
-                    geo prog tags out preferences fields job kids pgen gcx state psheet svgprepared frags
-                    paintimages borders))))
+                (ef-wrap-one-up job) out fxref (pd-streams-file job))
+      (return (ef-file-early faces keeps kspan uni streams index sizes alphas imgbytes images patterns
+                      gforms gbytes boxes nodes attrs text t rows baseurl placed windows links
+                      geo prog tags out preferences fields job kids pgen gcx state psheet svgprepared frags
+                      paintimages borders fxref)))))
 
 (defn ^:pub ^I32 ef-emit [^Cells steps ^Cells colours ^Cells borders ^Cells radii
                           ^Cells paintimages ^Cells lattice ^Cells paintindex

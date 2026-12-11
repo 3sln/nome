@@ -49,7 +49,7 @@
             [nome.outline :refer [og-y-max]]
             [nome.cmap :refer [table-offset]]
             [nome.cff :refer [cz-tag-cff]]
-            [nome.pdfwrite :refer [pw-int pw-name pw-ref pw-open pw-close pw-begin
+            [nome.pdfwrite :refer [pw-int pw-name pw-ref pw-open pw-open-at pw-close pw-begin
                                    pw-dict-open pw-dict-close pw-array-open
                                    pw-array-close pw-space pw-line
                                    pw-stream pw-string]]
@@ -668,8 +668,9 @@
     (return n)))
 
 (defn ^I32 pf-type0 [^:mut ^Cells out ^:mut ^Cells xref ^Cells base
-                     ^I32 cid ^I32 uni ^I32 vertical]
-  (let [^I32 n (pw-open out xref)]
+                     ^I32 cid ^I32 uni ^I32 vertical ^I32 at]
+  (comment "D1630: `at` is the number pages already name (`pw-reserve`), or -1.")
+  (let [^I32 n (pw-open-at out xref at)]
     (pw-dict-open out)
     (pw-space out)
     (fw-key out (fw-type))
@@ -727,11 +728,20 @@
                            ^:mut ^Cells base ^:mut ^Cells tmp ^Cells unz]
   (return (pf-embed-set b sub len1 flate keep name uni vertical out xref base tmp unz 0)))
 
+(declarefn pf-embed-set-at)
+
 (defn ^:pub ^I32 pf-embed-set [^Blob b ^Cells sub ^I32 len1 ^I32 flate
                            ^Cells keep ^Cells name ^Cells uni
                            ^I32 vertical
                            ^:mut ^Cells out ^:mut ^Cells xref
                            ^:mut ^Cells base ^:mut ^Cells tmp ^Cells unz ^I32 with-cidset]
+  (return (pf-embed-set-at b sub len1 flate keep name uni vertical out xref base tmp unz with-cidset -1)))
+
+(defn ^:pub ^I32 pf-embed-set-at [^Blob b ^Cells sub ^I32 len1 ^I32 flate
+                           ^Cells keep ^Cells name ^Cells uni
+                           ^I32 vertical
+                           ^:mut ^Cells out ^:mut ^Cells xref
+                           ^:mut ^Cells base ^:mut ^Cells tmp ^Cells unz ^I32 with-cidset ^I32 at]
   (comment "`pf-embed`, and with `with-cidset` 1 a `/CIDSet` stream before the")
   (comment "descriptor (PDF/A-1, B4).")
   (comment "All five objects, in the order a reader never needs and a")
@@ -766,7 +776,7 @@
       (pf-cmap uni tmp)
       (let [^I32 text (pf-cmap-object out xref tmp unz)]
         (let [^I32 cid (pf-cidfont b keep vertical out xref base desc tmp)]
-          (return (pf-type0 out xref base cid text vertical)))))))
+          (return (pf-type0 out xref base cid text vertical at)))))))
 
 ;; ------------------------------------------------------------- the probe
 

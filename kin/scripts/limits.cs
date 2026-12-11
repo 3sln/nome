@@ -88,12 +88,14 @@ static string Sink() {
     byte[] first = same("same", plain);
     same("same-held", new Nome.Engine(Nome.Engine.NewConfig().Setting("pdf-ua", "yes")));
     output.Add(word(() => plain.RenderTo(SinkDoc(false), m, new FailingStream(1000))));
-    var failing = new Nome.Engine(Nome.Engine.NewConfig().Setting("pdf-ua", "no").Spill(() => new CountingSpill(true)));
+    // D1630: only an imposed job's page streams wait in the spill.
+    byte[] twoUpFirst = new Nome.Engine(Nome.Engine.NewConfig().Setting("pdf-ua", "no").Setting("n-up", "2")).Render(SinkDoc(false), m);
+    var failing = new Nome.Engine(Nome.Engine.NewConfig().Setting("pdf-ua", "no").Setting("n-up", "2").Spill(() => new CountingSpill(true)));
     output.Add(word(() => failing.Render(SinkDoc(false), m)));
     var mine = new CountingSpill(false);
-    var spilled = new Nome.Engine(Nome.Engine.NewConfig().Setting("pdf-ua", "no").Spill(() => mine));
+    var spilled = new Nome.Engine(Nome.Engine.NewConfig().Setting("pdf-ua", "no").Setting("n-up", "2").Spill(() => mine));
     byte[] got2 = spilled.Render(SinkDoc(false), m);
-    output.Add(System.Linq.Enumerable.SequenceEqual(got2, first) && mine.Writes >= 2 && mine.Reads >= 80 ? "spilled"
+    output.Add(System.Linq.Enumerable.SequenceEqual(got2, twoUpFirst) && mine.Writes >= 2 && mine.Reads >= 80 ? "spilled"
                : "not-spilled(" + mine.Writes + " " + mine.Reads + ")");
     output.Add(System.Linq.Enumerable.SequenceEqual(plain.Render(SinkDoc(false), m), first) ? "reused" : "not-reused");
     return string.Join(" ", output);

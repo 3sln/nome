@@ -546,6 +546,18 @@ pub fn pw_begin(mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Ce
     crate::port::cells_push(xref, 0);
     return 0;
 }
+pub(crate) fn pw_obj_head(mut out: &mut crate::port::Cells, n: i32) -> i32 {
+    // `N 0 obj` and its line end; answers `n`.
+    pw_number(out, n, 0);
+    pw_put(out, 32);
+    pw_put(out, 48);
+    pw_put(out, 32);
+    pw_put(out, 111);
+    pw_put(out, 98);
+    pw_put(out, 106);
+    pw_eol(out);
+    return n;
+}
 pub fn pw_open(mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells) -> i32 {
     // Start an indirect object and answer its number. §7.3.10: `the
     // definition of an indirect object ... shall consist of its
@@ -562,15 +574,26 @@ pub fn pw_open(mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cel
     let at: i32 = pw_at(out, xref);
     crate::port::cells_push(xref, 1);
     crate::port::cells_push(xref, at);
-    pw_number(out, n, 0);
-    pw_put(out, 32);
-    pw_put(out, 48);
-    pw_put(out, 32);
-    pw_put(out, 111);
-    pw_put(out, 98);
-    pw_put(out, 106);
-    pw_eol(out);
+    return pw_obj_head(out, n);
+}
+pub fn pw_reserve(mut xref: &mut crate::port::Cells) -> i32 {
+    // D1630: an object NUMBER now, its bytes later (`pw-open-at`): what a
+    // page names before the object is final -- a font, the page tree --
+    // is written after the pages. The offset is set when it is opened;
+    // a number reserved and never opened is a caller's bug.
+    let n: i32 = pw_objects(xref);
+    crate::port::cells_push(xref, 1);
+    crate::port::cells_push(xref, 0);
     return n;
+}
+pub fn pw_open_at(mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, n: i32) -> i32 {
+    // `pw-open` for a number `pw-reserve` gave; -1 is a new number.
+    if n < 0 {
+        return pw_open(out, xref);
+    }
+    let at: i32 = pw_at(out, xref);
+    crate::port::cells_set(xref, (n * 2) + 1, at);
+    return pw_obj_head(out, n);
 }
 pub fn pw_close(mut out: &mut crate::port::Cells) -> i32 {
     pw_eol(out);

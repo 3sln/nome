@@ -836,6 +836,10 @@ func EpPageWindow(shift *port.Cells, ops *port.Cells, win *port.Cells, wspans *p
 }
 
 func EpFlushWindow(win *port.Cells, wspans *port.Cells, streams *port.Cells, pindex *port.Cells, whole *port.Cells, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells) int32 {
+	return EpFlushWindowFile(win, wspans, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks, port.NewCells(), port.NewCells(), 0)
+}
+
+func EpFlushWindowFile(win *port.Cells, wspans *port.Cells, streams *port.Cells, pindex *port.Cells, whole *port.Cells, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, out *port.Cells, xref *port.Cells, flush int32) int32 {
 	// PP1 (D1479): the window's pages, each deflated by `dz-zlib` AS AN
 	// INDEPENDENT JOB, appended to `streams` IN PAGE ORDER, with `pindex`
 	// as `ep-page-stream` writes it. The jobs run through the host's
@@ -857,6 +861,37 @@ func EpFlushWindow(win *port.Cells, wspans *port.Cells, streams *port.Cells, pin
 			EpCopy(zout, streams)
 			i += 1
 		}
+	}
+	// D1630: WITH THE FILE BEGUN (`xref` not empty: `pd-early-file`), each
+	// page's stream is its content stream object NOW, in page order, the
+	// file's first objects after the header, and its place in `pindex` is
+	// -1 - its object number; the bytes leave `streams` and, with `flush`,
+	// go to the host's sink. Nothing a content stream says waits on a later
+	// page: it names faces, pictures and forms by resource name, never by
+	// object number, and its glyph ids are the face's own (Identity-H).
+	if port.CellsLen(xref) > 0 {
+		var firstWritten int32 = pos
+		i = 0
+		for i < n {
+			var slen int32 = port.CellsAt(olens, i)
+			var obj int32 = pdfwrite.PwOpen(out, xref)
+			port.CellsDrop(whole, 0)
+			port.CellsAppend(whole, streams, pos, slen)
+			pdfdl.PdStreamDict(out, slen, 1)
+			pdfwrite.PwStream(out, whole)
+			pdfwrite.PwClose(out)
+			if flush == 1 {
+				pdfwrite.PwFlushOver(out, xref, pdfdl.PdFlushMost())
+			}
+			port.CellsPush(pindex, -1-obj)
+			port.CellsPush(pindex, pdfdl.PdIndexZlib(slen))
+			pos += slen
+			i += 1
+		}
+		port.CellsDrop(streams, firstWritten)
+		port.CellsDrop(win, 0)
+		port.CellsDrop(wspans, 0)
+		return n
 	}
 	// BG1a (D1623): the window's streams then go to the host's spill
 	// (`spill-put`: a memory buffer by default, the embedder's store if
@@ -1141,6 +1176,12 @@ func EpPagesFields(steps *port.Cells, colours *port.Cells, borders *port.Cells, 
 }
 
 func EpPagesColour(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, images *port.Cells, lattice *port.Cells, index *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, imgrows *port.Cells, imgbytes *port.Cells, svgprepared *port.Cells, bgbase int32, faces [][]byte, streams *port.Cells, pindex *port.Cells, psizes *port.Cells, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, alphas *port.Cells, keeps *port.Cells, kspan *port.Cells, tags *port.Cells, limitBudget *port.Cells, fields *port.Cells, xform *port.Cells, psheet *port.Cells, wrap int32) int32 {
+	return EpPagesFile(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, xform, psheet, wrap, port.NewCells(), port.NewCells(), 0)
+}
+
+func EpPagesFile(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, images *port.Cells, lattice *port.Cells, index *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, imgrows *port.Cells, imgbytes *port.Cells, svgprepared *port.Cells, bgbase int32, faces [][]byte, streams *port.Cells, pindex *port.Cells, psizes *port.Cells, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, alphas *port.Cells, keeps *port.Cells, kspan *port.Cells, tags *port.Cells, limitBudget *port.Cells, fields *port.Cells, xform *port.Cells, psheet *port.Cells, wrap int32, out *port.Cells, xref *port.Cells, flush int32) int32 {
+	// `ep-pages-colour`, and with the file begun (`out`, `xref`; D1630) each
+	// window's content streams written into it as the window flushes.
 	// Every page's display list as a content stream: the area moved
 	// right by the left margin ahead of the page's operators (D959),
 	// flipped against the box less the top margin, one entry of
@@ -1297,13 +1338,13 @@ func EpPagesColour(steps *port.Cells, colours *port.Cells, borders *port.Cells, 
 			EpCopy(shift, pre)
 			sheetplan.IpSheetClose(ops, bw, bh, sbleed, smarks)
 			if EpPageWindow(pre, ops, win, wspans) >= EpWindowPages() {
-				EpFlushWindow(win, wspans, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+				EpFlushWindowFile(win, wspans, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks, out, xref, flush)
 			}
 			port.CellsPush(psizes, impose.ImSheetWidth(impose.ImCut(), 1, bw, sbleed, smarks))
 			port.CellsPush(psizes, impose.ImSheetHeight(impose.ImCut(), 1, bh, sbleed, smarks))
 		} else {
 			if EpPageWindow(shift, ops, win, wspans) >= EpWindowPages() {
-				EpFlushWindow(win, wspans, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+				EpFlushWindowFile(win, wspans, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks, out, xref, flush)
 			}
 			port.CellsPush(psizes, bw)
 			port.CellsPush(psizes, bh)
@@ -1311,7 +1352,7 @@ func EpPagesColour(steps *port.Cells, colours *port.Cells, borders *port.Cells, 
 		pg += 1
 	}
 	if port.CellsLen(wspans) > 0 {
-		EpFlushWindow(win, wspans, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+		EpFlushWindowFile(win, wspans, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks, out, xref, flush)
 	}
 	if svg == 1 {
 		svgimage.SiDropUnused(imgrows, imgbytes, bgbase, live, patterns, pdfdl.PdPatternStride())

@@ -35,6 +35,7 @@ import (
 	"nome/paintfill"
 	"nome/pdfdl"
 	"nome/pdfjob"
+	"nome/pdfprofile"
 	"nome/pdfwrite"
 	"nome/png"
 	"nome/port"
@@ -916,15 +917,15 @@ func EfFileJob(faces [][]byte, keeps *port.Cells, kspan *port.Cells, uni *port.C
 
 func EfFileSheeted(faces [][]byte, keeps *port.Cells, kspan *port.Cells, uni *port.Cells, streams *port.Cells, index *port.Cells, sizes *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, baseurl []byte, placed *port.Cells, windows *port.Cells, links *port.Cells, geo *port.Cells, prog int32, tags *port.Cells, out *port.Cells, preferences *port.Cells, fields *port.Cells, job *port.Cells, kids *port.Cells, pgen *port.Cells, gcx *port.Cells, state *port.Cells, psheet *port.Cells, svgprepared *port.Cells, frags *port.Cells, paintimages *port.Cells, borders *port.Cells) int32 {
 	// `ef-file-job` with P6.6's sheeting rows (`ip-sheet-stride` a page).
+	return EfFileEarly(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, out, preferences, fields, job, kids, pgen, gcx, state, psheet, svgprepared, frags, paintimages, borders, port.NewCells())
+}
+
+func EfFileEarly(faces [][]byte, keeps *port.Cells, kspan *port.Cells, uni *port.Cells, streams *port.Cells, index *port.Cells, sizes *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, patterns *port.Cells, gforms *port.Cells, gbytes *port.Cells, boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, baseurl []byte, placed *port.Cells, windows *port.Cells, links *port.Cells, geo *port.Cells, prog int32, tags *port.Cells, out *port.Cells, preferences *port.Cells, fields *port.Cells, job *port.Cells, kids *port.Cells, pgen *port.Cells, gcx *port.Cells, state *port.Cells, psheet *port.Cells, svgprepared *port.Cells, frags *port.Cells, paintimages *port.Cells, borders *port.Cells, xref *port.Cells) int32 {
+	// `ef-file-sheeted` into a file `ep-pages-file` may have begun (D1630:
+	// `xref` holds the header's object zero and the content streams).
 	if pdfdl.PdPages(index) <= 0 {
 		return -1
 	}
-	var xref *port.Cells = port.NewCells()
-	var base *port.Cells = port.NewCells()
-	var tmp *port.Cells = port.NewCells()
-	var flags *port.Cells = port.NewCells()
-	var fbytes *port.Cells = port.NewCells()
-	var dir *port.Cells = port.NewCells()
 	var zout *port.Cells = port.NewCells()
 	var ztmp *port.Cells = port.NewCells()
 	var zst *port.Cells = port.NewCells()
@@ -941,11 +942,18 @@ func EfFileSheeted(faces [][]byte, keeps *port.Cells, kspan *port.Cells, uni *po
 	var recs *port.Cells = port.NewCells()
 	var rspans *port.Cells = port.NewCells()
 	var rec *port.Cells = port.NewCells()
-	pdfwrite.PwBegin(out, xref)
+	var fdefer *port.Cells = port.NewCells()
+	var fdata *port.Cells = port.NewCells()
+	if port.CellsLen(xref) == 0 {
+		pdfwrite.PwBegin(out, xref)
+	}
 	// PP3 (D1481): each face's subset and streams are prepared first, as
-	// independent jobs (`ep-font-records`), and its objects are then
-	// written here in face order, so every object number is the one
-	// `pd-font` face after face gave.
+	// independent jobs (`ep-font-records`). D1630: ITS OBJECTS COME AT THE
+	// END OF THE FILE, after the pages (`pd-fonts-deferred`): here each
+	// kept face is given the number its Type 0 font will have
+	// (`pw-reserve`), which pages, forms and widgets name, and a row of
+	// `fdefer` with its name, its glyph-to-character pairs and its record.
+	// A face's recorded refusal is raised here, in face order, as before.
 	emitloop.EpFontRecords(faces, keeps, kspan, uni, 1, recs, rspans, rec)
 	for f < int32(len(faces)) {
 		if emitloop.EpKeepCount(kspan, f) == 0 {
@@ -959,11 +967,26 @@ func EfFileSheeted(faces [][]byte, keeps *port.Cells, kspan *port.Cells, uni *po
 			emitloop.EpFontInputs(face, keeps, kspan, uni, f, keep, sub, name, funi)
 			port.CellsDrop(rec, 0)
 			port.CellsAppend(rec, recs, port.CellsAt(rspans, 2*f), port.CellsAt(rspans, (2*f)+1))
-			var obj int32 = pdfdl.PdFontWrite(face, name, funi, 1, rec, out, xref, base, tmp, flags, fbytes, dir)
-			if obj < 0 {
+			var status int32 = port.CellsAt(rec, 0)
+			if status > 0 {
+				pdfprofile.PmRefuse(status)
+			}
+			if status < 0 {
 				port.CellsDrop(out, 0)
 				return -1
 			}
+			var obj int32 = pdfwrite.PwReserve(xref)
+			port.CellsPush(fdefer, f)
+			port.CellsPush(fdefer, obj)
+			port.CellsPush(fdefer, port.CellsLen(fdata))
+			port.CellsPush(fdefer, port.CellsLen(name))
+			port.CellsAppend(fdata, name, 0, port.CellsLen(name))
+			port.CellsPush(fdefer, port.CellsLen(fdata))
+			port.CellsPush(fdefer, port.CellsLen(funi))
+			port.CellsAppend(fdata, funi, 0, port.CellsLen(funi))
+			port.CellsPush(fdefer, port.CellsLen(fdata))
+			port.CellsPush(fdefer, port.CellsLen(rec))
+			port.CellsAppend(fdata, rec, 0, port.CellsLen(rec))
 			port.CellsPush(fonts, obj)
 		}
 		f += 1
@@ -985,7 +1008,7 @@ func EfFileSheeted(faces [][]byte, keeps *port.Cells, kspan *port.Cells, uni *po
 		EfWidgets(geo, prog, fields, annots, tags)
 	}
 	EfBookmarks(boxes, nodes, attrs, text, t, rows, placed, geo, prog, pdfdl.PdPages(index), kids, pgen, gcx, state, marks, mbytes)
-	if pdfdl.PdFormsDocumentBody(streams, index, sizes, fonts, alphas, imgbytes, images, port.NewCells(), port.NewCells(), port.NewCells(), out, xref, 1, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, port.NewCells(), gforms, gbytes, annots, abytes, marks, mbytes, tags, nodes, attrs, text, preferences, fields, job, psheet) < 0 {
+	if pdfdl.PdFormsDocumentBody(streams, index, sizes, fonts, alphas, imgbytes, images, port.NewCells(), port.NewCells(), port.NewCells(), out, xref, 1, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, port.NewCells(), gforms, gbytes, annots, abytes, marks, mbytes, tags, nodes, attrs, text, preferences, fields, job, psheet, faces, fdefer, fdata) < 0 {
 		port.CellsDrop(out, 0)
 		return -1
 	}
@@ -1262,10 +1285,18 @@ func efEmitHeld(steps *port.Cells, colours *port.Cells, borders *port.Cells, rad
 	var plain *port.Cells = port.NewCells()
 	EfPlainPictures(boxes, t, rows, paintimages, lattice, bgbase, int32(len(pictures))/3, plain)
 	EfImageRows(pictures, plain, imgbytes, images)
+	// D1630: THE FILE IS BEGUN BEFORE THE PAGES ARE PAINTED (but for an
+	// imposed job, `pd-early-file`), so each window's content streams are
+	// the file's first objects, written -- and handed to the host's sink --
+	// as the window is deflated.
 	var xform *port.Cells = port.NewCells()
+	var fxref *port.Cells = port.NewCells()
+	if pdfdl.PdEarlyFile(job) == 1 {
+		pdfwrite.PwBegin(out, fxref)
+	}
 	pdfdl.PdTransform(job, xform)
-	emitloop.EpPagesColour(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, images, imgbytes, svgprepared, bgbase, faces, streams, index, sizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, xform, psheet, efWrapOneUp(job))
-	return EfFileSheeted(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, out, preferences, fields, job, kids, pgen, gcx, state, psheet, svgprepared, frags, paintimages, borders)
+	emitloop.EpPagesFile(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, images, imgbytes, svgprepared, bgbase, faces, streams, index, sizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, xform, psheet, efWrapOneUp(job), out, fxref, pdfdl.PdStreamsFile(job))
+	return EfFileEarly(faces, keeps, kspan, uni, streams, index, sizes, alphas, imgbytes, images, patterns, gforms, gbytes, boxes, nodes, attrs, text, t, rows, baseurl, placed, windows, links, geo, prog, tags, out, preferences, fields, job, kids, pgen, gcx, state, psheet, svgprepared, frags, paintimages, borders, fxref)
 }
 
 func EfEmit(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, pictures [][]byte, svgprepared *port.Cells, bgbase int32, faces [][]byte, uni *port.Cells, boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, baseurl []byte, links *port.Cells, tags *port.Cells, out *port.Cells) int32 {

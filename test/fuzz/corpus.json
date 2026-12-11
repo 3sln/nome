@@ -160,7 +160,7 @@
       "file": "seeds/Render/empty.bin",
       "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "origin": "seed",
-      "answer_sha256": "3e56148559f0a20f344c7c8efbdbbcd884da0400b43261c1da4f867f69f95e4d"
+      "answer_sha256": "262e69fa92fa92419da6ebdff5b5f6444fc1fefb92a650c8d898649a1f54bbaa"
     },
     {
       "kind": 20,
@@ -168,7 +168,7 @@
       "file": "seeds/FontRender/empty.bin",
       "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "origin": "seed",
-      "answer_sha256": "b9ce1227b4e7153e48ad91bfcc1ed0120d9c52fb51b0a7b52f2f2c5e8879b438"
+      "answer_sha256": "50c672d50fda63b77f844ca48a47d5b2a3ab2f1a08e44c4c946810d375210216"
     },
     {
       "kind": 0,
@@ -352,7 +352,7 @@
       "file": "seeds/FontRender/latin.bin",
       "sha256": "2f0546ee7056d8ab6f0e4bdbbf16e3d8f355939cb5ed64959ecf0755ed4d2e7d",
       "origin": "seed",
-      "answer_sha256": "2949e8dc43860bf6e7c4e4ef72071910fe183a4fb851383d826c64bbe4e441e3"
+      "answer_sha256": "b4c8b5a3464ef1d6c88f586030eea8a137f96d76fec65cb1428d8a4bda71818c"
     },
     {
       "kind": 20,
@@ -360,7 +360,7 @@
       "file": "seeds/FontRender/lookups.bin",
       "sha256": "168c7b9b89d2a34f22166d91331c83e175b98e2cd8fbfdaa70b8c1740b473838",
       "origin": "seed",
-      "answer_sha256": "e949f0765897df88973ef27d00db457a82f021c6dd9f609e9b5d42ead2bdc3ea"
+      "answer_sha256": "3fa8d307047cb1896887a48ef8bad56f25c2097eaaa27f4e9848b25ab4e39bbb"
     },
     {
       "kind": 20,
@@ -368,7 +368,7 @@
       "file": "seeds/FontRender/cff.bin",
       "sha256": "8c8379da33296c41e2cc46b009cd5fe1ff88d334ae7fc08baf6a56b311851836",
       "origin": "seed",
-      "answer_sha256": "bee2ac07b9e41b79158bd2355c416577f8d10c210f3531db619ca134bc55ef69"
+      "answer_sha256": "fc0d22bdf4d5a84c9f4498facfb7cce97c616a0c8cabbd080027ef8900cf3a61"
     },
     {
       "kind": 4,
@@ -416,7 +416,7 @@
       "file": "seeds/Render/render.bin",
       "sha256": "b32f9abe89aa2397392a304d74704a745284138f85183c0b00d8e0bd15dbe83f",
       "origin": "seed",
-      "answer_sha256": "34d50334c6670ff2998bee9276925632449f9d596a1d097ac68778a1a77a81bf"
+      "answer_sha256": "76e8f1ad0545766a7522243eb618ac394fdb9acc70629a6c0c50fbcc447e71f3"
     },
     {
       "kind": 19,
@@ -504,7 +504,7 @@
       "file": "seeds/Render/font.bin",
       "sha256": "83a1eeefe75df54b58f18eb10bcddfc5a3fea6369debdf484ad067a32c3e7d13",
       "origin": "seed",
-      "answer_sha256": "0bc92c64695b6e55888cce66a6d552160bd7e774ae4ab0f005ff663e3c965337"
+      "answer_sha256": "7a44ff37ea190cba1c11c346e428d26f8cefee0e8c847a4dbaefbbafa5466002"
     },
     {
       "kind": 20,
@@ -513,7 +513,7 @@
       "sha256": "a31cc11fd8e7f94dace8012889e9222fa1d02b4f2b5a733a70c371addd9a259b",
       "origin": "native-fuzz-crasher",
       "note": "native: 6 bytes of the CFF seed changed; a CharStrings INDEX of count 65169, offSize 252 made cf-subset write 14 M cells with a negative one, and the PDF deflate indexed by it",
-      "answer_sha256": "6fa0e13af523bb8888930229a6df7e70584441fd0e65eb49c872abc1f8edb5e0"
+      "answer_sha256": "ddb4f886e021b2edd16698da7464160b03e166afac019aaf60348b9554747f50"
     },
     {
       "kind": 4,
@@ -531,7 +531,7 @@
       "sha256": "47f872cfe17fb4ca6847835a19f82875c117761bf2b8abcb7f9760d1c7530327",
       "origin": "native-fuzz-crasher",
       "note": "the same four bytes as an @font-face data URL end the whole render with an index panic before fa-admit",
-      "answer_sha256": "f3b0b948f0dd37c5af1932dbde84aa5d3a8ab085d356dfa8e7b5df269c4dbe2f"
+      "answer_sha256": "d588adb74ac16e146372559cd2a9ef2dad2864b3c4563daacbb146de5ee93f3c"
     },
     {
       "kind": 6,
@@ -585,7 +585,7 @@
       "sha256": "4192d044f7248d93df8ce3605eba337cfc4400cf932aa1cfb5420351f2e99730",
       "origin": "review-crasher",
       "note": "the self-nesting GSUB face rendered: production reaches the overflow",
-      "answer_sha256": "fce5ac89f318b8f751c1b378ca74a04edfb2f928e59cd295052be42521a00cb2"
+      "answer_sha256": "61d97a7d016695d955fae11f678b362b60d6495d3b355e2d913e2aa4856c56d5"
     },
     {
       "kind": 18,
@@ -603,7 +603,7 @@
       "sha256": "2a4c78985ad3c1334f2736ba357e5832ed93126b3c6fb090b3fcebcb5fff2b87",
       "origin": "review-crasher",
       "note": "span 50 overflowed the I32 growable-track bitmask: integer divide by zero",
-      "answer_sha256": "d52c721024ddc77ba27f897f47ef6f38e9003acdd3af65db1e4095c9b15e9c1a"
+      "answer_sha256": "a258c7fc242d2eaa16883cc689a27e03095bd8830fbc910f322b5151930b137e"
     },
     {
       "kind": 19,
@@ -621,7 +621,7 @@
       "sha256": "81bd1d0d52f31b74b824b44bca6ae3a790862f7eb10cda618cb6e7235b2555fb",
       "origin": "review-crasher",
       "note": "twenty thousand CM-class controls: line breaking re-walked the mark run per position (cubic)",
-      "answer_sha256": "8c0b5c16cf08d35aecc745cfde9a3693491e65ed7b45f44808098e9721cfd46b"
+      "answer_sha256": "3cd5a3cfa213f45f757be532fec50e3a0d5f88c6c7351510ce0dca126c729ae8"
     },
     {
       "kind": 19,
@@ -630,7 +630,7 @@
       "sha256": "d46b0e580975c287b9f83e61cc386e261a994f079673fda993dd3b8730b3cfdc",
       "origin": "review-crasher",
       "note": "thirty thousand combining marks: mark-to-base searched back over the whole run per mark",
-      "answer_sha256": "1cef3076287a035f28617815ffb10d4c10bc875d79b4c0d2aeee503470bf96c1"
+      "answer_sha256": "067d4901d1af8ea9ed56c0e43dfd3ad4b135e912ae948fc2cd9a4e38caef8a64"
     },
     {
       "kind": 19,
@@ -657,7 +657,7 @@
       "sha256": "072d3d9448ef65b91dfcc244fcab3d9749786c9f82cca5b1602558958b0b2e6b",
       "origin": "review-crasher",
       "note": "five levels of ten <use>: every instance copied and unpacked the whole SVG",
-      "answer_sha256": "3e56148559f0a20f344c7c8efbdbbcd884da0400b43261c1da4f867f69f95e4d"
+      "answer_sha256": "262e69fa92fa92419da6ebdff5b5f6444fc1fefb92a650c8d898649a1f54bbaa"
     },
     {
       "kind": 19,
@@ -666,7 +666,7 @@
       "sha256": "824f419f8f975e55c5203b621310e0be6b154893713e37ddfe1c9fbdda35b39e",
       "origin": "review-crasher",
       "note": "eight hundred rects sharing presentation attributes: one identical hint rule per element, each matching every element (cubic cascade)",
-      "answer_sha256": "46363149bb62e57a5f2c92e7cb7461765419525f28985130fafe23b02fee947f"
+      "answer_sha256": "e060ed649d00353aaeb4329828554c067e17b7b9c1be40b8ced5ea0e28561858"
     },
     {
       "kind": 19,
@@ -675,7 +675,7 @@
       "sha256": "c90a7651069a194771676385a42bb7523c1665ffc6731d316832658165b5584b",
       "origin": "review-crasher",
       "note": "<use> fan-out over a large SVG: every instance copied the packed asset and its computed styles",
-      "answer_sha256": "1adc76f8578078ef1998b4e959d042e6ff869a7f128ad54265964548a025df39"
+      "answer_sha256": "9460b1802e03b157f93d51c4b8d55c47b993b50560de69a81042b18fafc722c7"
     },
     {
       "kind": 6,
@@ -720,7 +720,7 @@
       "sha256": "6934a04fff28fb42011fde33c19214548f008af9797d5d1e0d52e185eabafd80",
       "origin": "chromediff-crasher",
       "note": "P8.9 CD30: a universal ::first-letter beside text-overflow cells: the first letter's span had no used-value row and its dense index fell in the sparse tail (index out of range in UtWord)",
-      "answer_sha256": "a34ad1ca1730cd83a1f199a35afe49e50c580f2db5fa40e87a4bad781dacf17b"
+      "answer_sha256": "096ede52fb9e10ff50792490c697f8b1465d8f3e9c1c573aac85a710b61875fc"
     }
   ]
 }

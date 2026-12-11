@@ -1,0 +1,9 @@
+d1623 split250 footprint_mb=1626 ins_g=148.1 {"first_byte_s": 13.35, "first_byte_cpu_s": 10.41, "total_s": 13.38, "total_cpu_s": 10.44, "writes": 86, "bytes": 6522903}
+d1630 split250 footprint_mb=1685 ins_g=147.9 {"first_byte_s": 11.36, "first_byte_cpu_s": 9.57, "total_s": 12.38, "total_cpu_s": 10.37, "writes": 87, "bytes": 6523653}
+d1623 split500 footprint_mb=3235 ins_g=296.0 {"first_byte_s": 24.66, "first_byte_cpu_s": 20.62, "total_s": 24.75, "total_cpu_s": 20.68, "writes": 170, "bytes": 12996986}
+d1630 split500 footprint_mb=3335 ins_g=295.8 {"first_byte_s": 18.90, "first_byte_cpu_s": 18.37, "total_s": 20.78, "total_cpu_s": 20.18, "writes": 170, "bytes": 12998483}
+d1623 split250 footprint_mb=1626 ins_g=147.9 {"first_byte_s": 10.32, "first_byte_cpu_s": 10.16, "total_s": 10.35, "total_cpu_s": 10.18, "writes": 86, "bytes": 6522903}
+d1630 split250 footprint_mb=1599 ins_g=147.8 {"first_byte_s": 12.12, "first_byte_cpu_s": 9.51, "total_s": 14.61, "total_cpu_s": 10.35, "writes": 87, "bytes": 6523653}
+d1623 split500 footprint_mb=3204 ins_g=296.2 {"first_byte_s": 26.79, "first_byte_cpu_s": 20.88, "total_s": 26.85, "total_cpu_s": 20.94, "writes": 170, "bytes": 12996986}
+d1630 split500 footprint_mb=3205 ins_g=295.6 {"first_byte_s": 18.39, "first_byte_cpu_s": 18.30, "total_s": 20.13, "total_cpu_s": 20.04, "writes": 170, "bytes": 12998483}
+done

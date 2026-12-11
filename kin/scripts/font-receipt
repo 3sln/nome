@@ -41,17 +41,19 @@ if __name__=='__main__':
         case='settings-base' if name=='one' else 'settings-'+name
         module.verify(parsed(indices[case]),plan)
     assert settings['settings-base']==module.baseline['before']['rust'],'one-up control differs from D1198'
+    # D1630: resources compared by what they name (imposition-proof's canon_resources): an
+    # imposed file and a one-up one number the same font and image differently.
     before=parsed(indices['invoice-services']);after=parsed(indices['settings-invoice-two'])
     oldobjects=before['qpdf'][1];objects=after['qpdf'][1];expected=[];actual=[]
     def program(table,ref):return base64.b64decode(table['obj:'+ref]['stream']['data'])
     for page in before['pages']:
         value=oldobjects['obj:'+page['object']]['value']
-        expected.append((hashlib.sha256(b''.join(program(oldobjects,r) for r in page['contents'])).hexdigest(),value['/Resources'],value['/MediaBox']))
+        expected.append((hashlib.sha256(b''.join(program(oldobjects,r) for r in page['contents'])).hexdigest(),module.canon_resources(value['/Resources'],oldobjects),value['/MediaBox']))
     for page in after['pages']:
         value=objects['obj:'+page['object']]['value']
         for ref in value['/Resources'].get('/XObject',{}).values():
             form=objects['obj:'+ref]['stream'];d=form['dict'];assert d['/Subtype']=='/Form'
-            actual.append((hashlib.sha256(base64.b64decode(form['data'])).hexdigest(),d['/Resources'],d['/BBox']))
+            actual.append((hashlib.sha256(base64.b64decode(form['data'])).hexdigest(),module.canon_resources(d['/Resources'],objects),d['/BBox']))
     assert actual==expected,'invoice n-up must retain image/font resources and original programs'
     print('  ok   settings oracle: original page programs/resources, physical order, mapped links/outlines and invoice images')
 

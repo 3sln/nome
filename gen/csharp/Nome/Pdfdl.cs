@@ -2218,7 +2218,7 @@ internal static class Pdfdl {
         Port.CellsPush(@out, 101);
         return 0;
     }
-    internal static int PdStreamDict(Port.Cells @out, int many, int flate) {
+    public static int PdStreamDict(Port.Cells @out, int many, int flate) {
         // A content stream's dictionary. Written by the caller because
         // §7.3.8 says so -- `the caller writes the dictionary; it is the
         // caller who knows what filters and what subtype the stream has`
@@ -2272,6 +2272,20 @@ internal static class Pdfdl {
             return 0;
         }
         if (Pdfjob.JbPacked(job) == 1) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int PdEarlyFile(Port.Cells job) {
+        // D1630: 1 when each page's content stream is written into the file
+        // as its window is deflated (`ep-flush-window-file`), the file's first
+        // objects after the header. 0 for an imposed job (n-up, or a chosen
+        // sheet), whose pages become Form XObjects on sheets and are read back
+        // from the spill.
+        if (Settings.SkOf(Settings.SkUp()) > 1) {
+            return 0;
+        }
+        if (Pdfjob.JbSheetOf(job, 0) > 0) {
             return 0;
         }
         return 1;
@@ -3469,6 +3483,10 @@ internal static class Pdfdl {
         return 0;
     }
     public static int PdFontWrite(byte[] face, Port.Cells fname, Port.Cells uni, int flate, Port.Cells rec, Port.Cells @out, Port.Cells xref, Port.Cells @base, Port.Cells tmp, Port.Cells flags, Port.Cells prog, Port.Cells cmapz) {
+        return PdFontWriteAt(face, fname, uni, flate, rec, @out, xref, @base, tmp, flags, prog, cmapz, -1);
+    }
+    public static int PdFontWriteAt(byte[] face, Port.Cells fname, Port.Cells uni, int flate, Port.Cells rec, Port.Cells @out, Port.Cells xref, Port.Cells @base, Port.Cells tmp, Port.Cells flags, Port.Cells prog, Port.Cells cmapz, int at) {
+        // D1630: `at` is the Type 0 font's reserved number, or -1.
         // ONE FACE's five objects from its `pd-font-prepare` record, written
         // where `pd-font` would have written them. Answers what `pd-font`
         // answers: the Type 0 font's object number, or -1. A recorded
@@ -3494,7 +3512,48 @@ internal static class Pdfdl {
         Port.CellsAppend(flags, rec, 3, nf);
         Port.CellsAppend(prog, rec, pat + 1, np);
         Port.CellsAppend(cmapz, rec, cat + 1, nc);
-        return Pdffont.PfEmbedSet(face, prog, len1, flate, flags, fname, uni, 0, @out, xref, @base, tmp, cmapz, PdPdfa1());
+        return Pdffont.PfEmbedSetAt(face, prog, len1, flate, flags, fname, uni, 0, @out, xref, @base, tmp, cmapz, PdPdfa1(), at);
+    }
+    public static int PdDeferStride() {
+        return 8;
+    }
+    public static int PdFontsDeferred(byte[][] faces, Port.Cells fdefer, Port.Cells fdata, Port.Cells @out, Port.Cells xref, Port.Cells job) {
+        // D1630: THE FONTS AT THE END. A face's subset is final only after the
+        // last page drew its glyphs, so its objects follow the pages. Every page,
+        // form and widget already named its Type 0 font by the number
+        // `pw-reserve` gave (`ef-file-early`); here it is written there, the
+        // descendant, descriptor, program and ToUnicode objects taking new numbers
+        // before it. `fdefer` is a row a face (`pd-defer-stride`): the face,
+        // the reserved number, and where its name, its glyph-to-character pairs
+        // and its prepared record (`ep-font-records`) are in `fdata`. Answers -1
+        // when a face is refused, else 0.
+        int k = Port.CellsLen(fdefer) / PdDeferStride();
+        int i = 0;
+        Port.Cells fname = Port.NewCells();
+        Port.Cells funi = Port.NewCells();
+        Port.Cells rec = Port.NewCells();
+        Port.Cells @base = Port.NewCells();
+        Port.Cells tmp = Port.NewCells();
+        Port.Cells flags = Port.NewCells();
+        Port.Cells prog = Port.NewCells();
+        Port.Cells cmapz = Port.NewCells();
+        while (i < k) {
+            int row = i * PdDeferStride();
+            Port.CellsDrop(fname, 0);
+            Port.CellsDrop(funi, 0);
+            Port.CellsDrop(rec, 0);
+            Port.CellsAppend(fname, fdata, Port.CellsAt(fdefer, row + 2), Port.CellsAt(fdefer, row + 3));
+            Port.CellsAppend(funi, fdata, Port.CellsAt(fdefer, row + 4), Port.CellsAt(fdefer, row + 5));
+            Port.CellsAppend(rec, fdata, Port.CellsAt(fdefer, row + 6), Port.CellsAt(fdefer, row + 7));
+            if (PdFontWriteAt((faces)[Port.CellsAt(fdefer, row)], fname, funi, 1, rec, @out, xref, @base, tmp, flags, prog, cmapz, Port.CellsAt(fdefer, row + 1)) < 0) {
+                return -1;
+            }
+            if (PdStreamsFile(job) == 1) {
+                Pdfwrite.PwFlushOver(@out, xref, PdFlushMost());
+            }
+            i += 1;
+        }
+        return 0;
     }
     public static int PdFile(Port.Cells streams, Port.Cells index, Port.Cells sizes, byte[] face, Port.Cells sub, Port.Cells keep, Port.Cells fname, Port.Cells uni, Port.Cells alphas, Port.Cells imgbytes, Port.Cells images, Port.Cells xobjects, Port.Cells buf, Port.Cells pbuf, Port.Cells @out, Port.Cells xref, Port.Cells @base, Port.Cells tmp, Port.Cells flags, Port.Cells fbytes, Port.Cells lo, Port.Cells dir, int flate, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks, Port.Cells patterns, Port.Cells pobjs, Port.Cells forms, Port.Cells gbytes, Port.Cells annots, Port.Cells abytes, Port.Cells marks, Port.Cells mbytes) {
         // A whole PDF from one content stream a page. Answers the CATALOG's
@@ -4184,18 +4243,68 @@ internal static class Pdfdl {
         Pdfwrite.PwClose(@out);
         return 0;
     }
-    internal static int PdPagesOf(Port.Cells streams, Port.Cells index, Port.Cells sizes, Port.Cells fonts, Port.Cells alphas, Port.Cells xobjects, Port.Cells buf, Port.Cells @out, Port.Cells xref, int flate, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks, Port.Cells patterns, Port.Cells pobjs, Port.Cells forms, int ffirst, Port.Cells annots, Port.Cells abytes, Port.Cells marks, Port.Cells mbytes, Port.Cells tags, int metadata, Port.Cells meta, Port.Cells preferences, Port.Cells mapping, Port.Cells fields, Port.Cells job, Port.Cells pboxes, int imposed) {
+    internal static int PdTreeObject(Port.Cells @out, Port.Cells xref, int tree, int n) {
+        // D1630: the `Pages` node at the number its pages name (`pw-reserve`),
+        // written after them and the fonts: `/Kids` is pages tree+1 .. tree+n.
+        Pdfwrite.PwOpenAt(@out, xref, tree);
+        Pdfwrite.PwDictOpen(@out);
+        PdNType(@out);
+        Pdfwrite.PwSpace(@out);
+        PdNPages(@out);
+        Pdfwrite.PwSpace(@out);
+        PdNCount(@out);
+        Pdfwrite.PwSpace(@out);
+        // §7.7.3.3's `/Count` is `the number of LEAF NODES that are
+        // descendants of this node`, and a flat tree's leaves are its
+        // kids -- which is the one case where the two numbers agree.
+        Pdfwrite.PwInt(@out, n);
+        Pdfwrite.PwSpace(@out);
+        PdNKids(@out);
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwArrayOpen(@out);
+        int k = 0;
+        while (k < n) {
+            if (k > 0) {
+                Pdfwrite.PwSpace(@out);
+            }
+            Pdfwrite.PwRef(@out, (tree + 1) + k);
+            k += 1;
+        }
+        Pdfwrite.PwArrayClose(@out);
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwDictClose(@out);
+        Pdfwrite.PwClose(@out);
+        return tree;
+    }
+    internal static int PdPagesOf(Port.Cells streams, Port.Cells index, Port.Cells sizes, Port.Cells fonts, Port.Cells alphas, Port.Cells xobjects, Port.Cells buf, Port.Cells @out, Port.Cells xref, int flate, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks, Port.Cells patterns, Port.Cells pobjs, Port.Cells forms, int ffirst, Port.Cells annots, Port.Cells abytes, Port.Cells marks, Port.Cells mbytes, Port.Cells tags, int metadata0, Port.Cells meta, Port.Cells preferences, Port.Cells mapping, Port.Cells fields, Port.Cells job, Port.Cells pboxes, int imposed, byte[][] faces, Port.Cells fdefer, Port.Cells fdata) {
         // The content streams, the page tree and the catalog: what
         // `pd-body` writes once everything a page names is written.
+        // D1630: a page's content stream WRITTEN ALREADY, at its window's flush
+        // (`ep-flush-window-file`), says so by a negative place in `index`,
+        // -1 - its object number; then the annotations follow the interactive
+        // form's objects directly. `metadata0` -2 is the XMP metadata written
+        // here, after the fonts and the page tree (`pm-write`).
         int n = PdPages(index);
         int fpre = Pdfwrite.PwObjects(xref);
+        int early = 0;
+        if ((imposed == 0) && (n > 0)) {
+            if (Port.CellsAt(index, 0) < 0) {
+                early = 1;
+            }
+        }
         // THE INTERACTIVE FORM'S OWN OBJECTS FIRST (`nome.acroform`), so the
         // streams after them count from the number they leave: `pw-objects`
         // is the next number, the run is `af-objects` long, and the widget
         // annotations will be the first stream's number plus `n` plus a row.
+        int abase = fpre;
         if (Acroform.AfWidgets(fields) > 0) {
-            int fabase = (fpre + Acroform.AfObjects(fields)) + n;
-            PdFormObjects(fields, fpre, fabase, fonts, alphas, xobjects, patterns, pobjs, forms, ffirst, flate, buf, @out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+            abase += Acroform.AfObjects(fields);
+        }
+        if (early == 0) {
+            abase += n;
+        }
+        if (Acroform.AfWidgets(fields) > 0) {
+            PdFormObjects(fields, fpre, abase, fonts, alphas, xobjects, patterns, pobjs, forms, ffirst, flate, buf, @out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
         }
         // THEN THE CONTENT STREAMS, and the FIRST ONE'S NUMBER IS KEPT
         // rather than assumed to be 1: the font's five objects come before
@@ -4204,6 +4313,10 @@ internal static class Pdfdl {
         // which is the only reliable way to know.
         int firstStream = -1;
         int p = 0;
+        if (early == 1) {
+            firstStream = -1 - Port.CellsAt(index, 0);
+            p = n;
+        }
         while (p < n) {
             int num = Pdfwrite.PwOpen(@out, xref);
             if (firstStream < 0) {
@@ -4277,9 +4390,9 @@ internal static class Pdfdl {
             // is `tree + 1 + page` -- the tree being the next object
             // after these.
             if (Port.CellsAt(annots, at + 1) == Link.LkWidget()) {
-                Acroform.AfWidgetDict(@out, fields, tstart, mappedRect, structureParent, fpre, firstStream + n, PdFormPdfa(), PdFormFace(fonts));
+                Acroform.AfWidgetDict(@out, fields, tstart, mappedRect, structureParent, fpre, abase, PdFormPdfa(), PdFormFace(fonts));
             } else if (Port.CellsAt(annots, at + 1) == Link.LkGoto()) {
-                int targetPage = ((firstStream + n) + an) + (1 + Sheetplan.IpPage(mapping, tstart));
+                int targetPage = (abase + an) + (1 + Sheetplan.IpPage(mapping, tstart));
                 int targetTop = Sheetplan.IpPy(mapping, tstart, 0, tlen);
                 if (Port.CellsLen(mapping) == 0) {
                     Link.LkTaggedAnnotGoto(@out, mappedRect, targetPage, targetTop, structureParent, contents);
@@ -4297,34 +4410,7 @@ internal static class Pdfdl {
         }
         // n+1: the `Pages` node. BEFORE THE PAGES, so `/Kids` is the only
         // forward reference in the file rather than one per page.
-        int tree = Pdfwrite.PwOpen(@out, xref);
-        Pdfwrite.PwDictOpen(@out);
-        PdNType(@out);
-        Pdfwrite.PwSpace(@out);
-        PdNPages(@out);
-        Pdfwrite.PwSpace(@out);
-        PdNCount(@out);
-        Pdfwrite.PwSpace(@out);
-        // §7.7.3.3's `/Count` is `the number of LEAF NODES that are
-        // descendants of this node`, and a flat tree's leaves are its
-        // kids -- which is the one case where the two numbers agree.
-        Pdfwrite.PwInt(@out, n);
-        Pdfwrite.PwSpace(@out);
-        PdNKids(@out);
-        Pdfwrite.PwSpace(@out);
-        Pdfwrite.PwArrayOpen(@out);
-        int k = 0;
-        while (k < n) {
-            if (k > 0) {
-                Pdfwrite.PwSpace(@out);
-            }
-            Pdfwrite.PwRef(@out, (tree + 1) + k);
-            k += 1;
-        }
-        Pdfwrite.PwArrayClose(@out);
-        Pdfwrite.PwSpace(@out);
-        Pdfwrite.PwDictClose(@out);
-        Pdfwrite.PwClose(@out);
+        int tree = Pdfwrite.PwReserve(xref);
         // n+2..2n+1: the pages.
         int q = 0;
         while (q < n) {
@@ -4377,7 +4463,7 @@ internal static class Pdfdl {
                 }
                 PdResourcesReg(@out, fonts, alphas, sheetPictures, patterns, pobjs, q, forms, ffirst, (Sheetplan.IpBoxOf(pboxes, q, 0) / 8) % 2);
             }
-            PdPageAnnots(@out, annots, firstStream + n, q, mapping);
+            PdPageAnnots(@out, annots, abase, q, mapping);
             if (Conform.CnUa(Settings.SkClaim()) == 1) {
                 PdWord(@out, 47, 84, 97, 98, 115, 32, 47, 83);
                 Pdfwrite.PwSpace(@out);
@@ -4401,6 +4487,12 @@ internal static class Pdfdl {
             }
             q += 1;
         }
+        // D1630: THEN WHAT IS FINAL ONLY AFTER THE LAST PAGE -- the fonts, the
+        // page tree, the metadata -- at the numbers the pages already name.
+        if (PdFontsDeferred(faces, fdefer, fdata, @out, xref, job) < 0) {
+            return -1;
+        }
+        PdTreeObject(@out, xref, tree, n);
         // BG1a: the last flush, before the structure tree that `pd-pack`
         // reads back.
         if (PdStreamsFile(job) == 1) {
@@ -4409,7 +4501,11 @@ internal static class Pdfdl {
         // AND THE OUTLINE (D958), after the pages and before the
         // catalog that names it -- every reference in it is to a page or
         // to another of its own objects, all numbered by then.
-        int sroot = Tagged.StWrite(@out, xref, tags, n, tree, ffirst, Port.CellsLen(forms) / PdFormStride(), firstStream + n);
+        int metadata = metadata0;
+        if (metadata0 == -2) {
+            metadata = Pdfprofile.PmWrite(@out, xref, meta, zout, ztmp, zst, zhead, zprev, zbest, ztoks, job);
+        }
+        int sroot = Tagged.StWrite(@out, xref, tags, n, tree, ffirst, Port.CellsLen(forms) / PdFormStride(), abase);
         // PDF/A-1 is PDF 1.4: no object stream, no cross-reference
         // stream (ISO 19005-1 6.1.4; B4).
         if ((sroot >= 0) && (PdPdfa1() == 0)) {
@@ -4557,7 +4653,7 @@ internal static class Pdfdl {
         Pdfwrite.PwClose(@out);
         return @object;
     }
-    internal static int PdImposedPages(Port.Cells streams, Port.Cells index, Port.Cells sizes, Port.Cells fonts, Port.Cells alphas, Port.Cells xobjects, Port.Cells buf, Port.Cells @out, Port.Cells xref, int flate, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks, Port.Cells patterns, Port.Cells pobjs, Port.Cells forms, int ffirst, Port.Cells annots, Port.Cells abytes, Port.Cells marks, Port.Cells mbytes, int metadata, Port.Cells meta, Port.Cells preferences, Port.Cells job, Port.Cells psheet) {
+    internal static int PdImposedPages(Port.Cells streams, Port.Cells index, Port.Cells sizes, Port.Cells fonts, Port.Cells alphas, Port.Cells xobjects, Port.Cells buf, Port.Cells @out, Port.Cells xref, int flate, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks, Port.Cells patterns, Port.Cells pobjs, Port.Cells forms, int ffirst, Port.Cells annots, Port.Cells abytes, Port.Cells marks, Port.Cells mbytes, int metadata, Port.Cells meta, Port.Cells preferences, Port.Cells job, Port.Cells psheet, byte[][] faces, Port.Cells fdefer, Port.Cells fdata) {
         int n = PdPages(index);
         int mode = Settings.SkOf(Settings.SkMode());
         int up = Settings.SkOf(Settings.SkUp());
@@ -4652,7 +4748,7 @@ internal static class Pdfdl {
             Port.CellsPush(pi, Port.CellsLen(physical) - start);
             side += 1;
         }
-        return PdPagesOf(physical, pi, sheets, Port.NewCells(), Port.NewCells(), pageobjects, buf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, Port.NewCells(), Port.NewCells(), Port.NewCells(), -1, annots, abytes, marks, mbytes, Port.NewCells(), metadata, meta, preferences, mapping, Port.NewCells(), job, pboxes, 1);
+        return PdPagesOf(physical, pi, sheets, Port.NewCells(), Port.NewCells(), pageobjects, buf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, Port.NewCells(), Port.NewCells(), Port.NewCells(), -1, annots, abytes, marks, mbytes, Port.NewCells(), metadata, meta, preferences, mapping, Port.NewCells(), job, pboxes, 1, faces, fdefer, fdata);
     }
     internal static int PdProfileObjects(Port.Cells job, Port.Cells xform, Port.Cells alphas, Port.Cells states, Port.Cells @out, Port.Cells xref, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks) {
         // `alphas` into `states`, and -- when the document has profile
@@ -4770,7 +4866,7 @@ internal static class Pdfdl {
         Port.CellsPush(states, -7406);
         return 0;
     }
-    internal static int PdProfileBody(Port.Cells streams, Port.Cells index, Port.Cells sizes, Port.Cells fonts, Port.Cells alphas, Port.Cells imgbytes, Port.Cells images, Port.Cells xobjects, Port.Cells buf, Port.Cells pbuf, Port.Cells @out, Port.Cells xref, int flate, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks, Port.Cells patterns, Port.Cells pobjs, Port.Cells forms, Port.Cells gbytes, Port.Cells annots, Port.Cells abytes, Port.Cells marks, Port.Cells mbytes, Port.Cells tags, int metadata, Port.Cells meta, Port.Cells preferences, Port.Cells fields, Port.Cells job, Port.Cells psheet) {
+    internal static int PdProfileBody(Port.Cells streams, Port.Cells index, Port.Cells sizes, Port.Cells fonts, Port.Cells alphas, Port.Cells imgbytes, Port.Cells images, Port.Cells xobjects, Port.Cells buf, Port.Cells pbuf, Port.Cells @out, Port.Cells xref, int flate, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks, Port.Cells patterns, Port.Cells pobjs, Port.Cells forms, Port.Cells gbytes, Port.Cells annots, Port.Cells abytes, Port.Cells marks, Port.Cells mbytes, Port.Cells tags, int metadata, Port.Cells meta, Port.Cells preferences, Port.Cells fields, Port.Cells job, Port.Cells psheet, byte[][] faces, Port.Cells fdefer, Port.Cells fdata) {
         // Everything after the fonts: images, patterns, content streams,
         // the page tree and the catalog. Answers the catalog's number, or
         // -1. `fonts` is the object number of each face `pd-font` wrote,
@@ -4887,7 +4983,7 @@ internal static class Pdfdl {
             throw new System.ArgumentException("imposition-tagged-pdf");
         }
         if ((Settings.SkOf(Settings.SkUp()) > 1) || (Pdfjob.JbSheetOf(job, 0) > 0)) {
-            return PdImposedPages(streams, index, sizes, fonts, states, xobjects, buf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, metadata, meta, preferences, job, psheet);
+            return PdImposedPages(streams, index, sizes, fonts, states, xobjects, buf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, metadata, meta, preferences, job, psheet, faces, fdefer, fdata);
         }
         // P6.6: ONE-UP, A SHEETED PAGE'S CONTENT SITS IN PAST ITS BLEED AND
         // BAND (`ip-sheet-open`), so its links and destinations move with
@@ -4939,13 +5035,13 @@ internal static class Pdfdl {
         if ((any == 0) && (turned == 0)) {
             Port.CellsDrop(pboxes, 0);
         }
-        return PdPagesOf(streams, index, sizes, fonts, states, xobjects, buf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, tags, metadata, meta, preferences, mapping, fields, job, pboxes, 0);
+        return PdPagesOf(streams, index, sizes, fonts, states, xobjects, buf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes, tags, metadata, meta, preferences, mapping, fields, job, pboxes, 0, faces, fdefer, fdata);
     }
     public static int PdTaggedBody(Port.Cells streams, Port.Cells index, Port.Cells sizes, Port.Cells fonts, Port.Cells alphas, Port.Cells imgbytes, Port.Cells images, Port.Cells xobjects, Port.Cells buf, Port.Cells pbuf, Port.Cells @out, Port.Cells xref, int flate, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks, Port.Cells patterns, Port.Cells pobjs, Port.Cells forms, Port.Cells gbytes, Port.Cells annots, Port.Cells abytes, Port.Cells marks, Port.Cells mbytes, Port.Cells tags) {
-        return PdProfileBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, tags, -1, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells());
+        return PdProfileBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, tags, -1, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), new byte[0][], Port.NewCells(), Port.NewCells());
     }
     public static int PdDocumentBody(Port.Cells streams, Port.Cells index, Port.Cells sizes, Port.Cells fonts, Port.Cells alphas, Port.Cells imgbytes, Port.Cells images, Port.Cells xobjects, Port.Cells buf, Port.Cells pbuf, Port.Cells @out, Port.Cells xref, int flate, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks, Port.Cells patterns, Port.Cells pobjs, Port.Cells forms, Port.Cells gbytes, Port.Cells annots, Port.Cells abytes, Port.Cells marks, Port.Cells mbytes, Port.Cells tags, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells preferences) {
-        return PdFormsDocumentBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, tags, nodes, attrs, text, preferences, Port.NewCells(), Port.NewCells(), Port.NewCells());
+        return PdFormsDocumentBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes, tags, nodes, attrs, text, preferences, Port.NewCells(), Port.NewCells(), Port.NewCells(), new byte[0][], Port.NewCells(), Port.NewCells());
     }
     internal static int PdXPreflight(Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells meta, Port.Cells alphas, Port.Cells forms, Port.Cells images, Port.Cells imgbytes, Port.Cells job) {
         // B13: what a PDF/X claim forbids of the DOCUMENT, by name, before
@@ -5008,7 +5104,7 @@ internal static class Pdfdl {
         }
         return 0;
     }
-    public static int PdFormsDocumentBody(Port.Cells streams, Port.Cells index, Port.Cells sizes, Port.Cells fonts, Port.Cells alphas, Port.Cells imgbytes, Port.Cells images, Port.Cells xobjects, Port.Cells buf, Port.Cells pbuf, Port.Cells @out, Port.Cells xref, int flate, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks, Port.Cells patterns, Port.Cells pobjs, Port.Cells forms, Port.Cells gbytes, Port.Cells annots, Port.Cells abytes, Port.Cells marks, Port.Cells mbytes, Port.Cells tags, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells preferences, Port.Cells fields, Port.Cells job, Port.Cells psheet) {
+    public static int PdFormsDocumentBody(Port.Cells streams, Port.Cells index, Port.Cells sizes, Port.Cells fonts, Port.Cells alphas, Port.Cells imgbytes, Port.Cells images, Port.Cells xobjects, Port.Cells buf, Port.Cells pbuf, Port.Cells @out, Port.Cells xref, int flate, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks, Port.Cells patterns, Port.Cells pobjs, Port.Cells forms, Port.Cells gbytes, Port.Cells annots, Port.Cells abytes, Port.Cells marks, Port.Cells mbytes, Port.Cells tags, Port.Cells nodes, Port.Cells attrs, Port.Cells text, Port.Cells preferences, Port.Cells fields, Port.Cells job, Port.Cells psheet, byte[][] faces, Port.Cells fdefer, Port.Cells fdata) {
         PdJobCheck(job);
         Port.Cells meta = Port.NewCells();
         int transparency = 0;
@@ -5062,10 +5158,11 @@ internal static class Pdfdl {
                 Pdfprofile.PmRefuse(issue);
             }
         }
-        int metadata = Pdfprofile.PmWrite(@out, xref, meta, zout, ztmp, zst, zhead, zprev, zbest, ztoks, job);
+        // D1630: the metadata (-2) is written at the end, after the fonts and
+        // the page tree (`pd-pages-of`).
         Port.Cells kept = Port.NewCells();
         int keptN = PdXAnnots(annots, job, kept);
-        int root = PdProfileBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, kept, abytes, marks, mbytes, tags, metadata, meta, preferences, fields, job, psheet);
+        int root = PdProfileBody(streams, index, sizes, fonts, alphas, imgbytes, images, xobjects, buf, pbuf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, kept, abytes, marks, mbytes, tags, -2, meta, preferences, fields, job, psheet, faces, fdefer, fdata);
         if (keptN < 0) {
             return -1;
         }

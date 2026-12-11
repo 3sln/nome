@@ -123,8 +123,10 @@ The default is serial and is the byte reference; **any thread count gives the sa
 
 `RenderTo` writes the PDF to an `io.Writer` as it is made instead of answering
 it (BG1a, D1623): the same bytes as `Render`, without the whole file in memory.
-Each 64-page window's deflated page streams wait in a `Spill` until the fonts
-are written; the default is memory, and the library never writes to disk itself.
+Each page's content stream reaches the writer as its 64-page window is deflated,
+before later pages are painted; the fonts and the page tree come last (D1630).
+An imposed job's page streams wait in a `Spill` for their sheets; the default is
+memory, and the library never writes to disk itself.
 
 ```go unverified: bb limits' sink scenario runs these calls in every host
 f, _ := os.Create("out.pdf")

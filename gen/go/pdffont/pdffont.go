@@ -660,8 +660,9 @@ func pfCidfont(b []byte, keep *port.Cells, vertical int32, out *port.Cells, xref
 	return n
 }
 
-func pfType0(out *port.Cells, xref *port.Cells, base *port.Cells, cid int32, uni int32, vertical int32) int32 {
-	var n int32 = pdfwrite.PwOpen(out, xref)
+func pfType0(out *port.Cells, xref *port.Cells, base *port.Cells, cid int32, uni int32, vertical int32, at int32) int32 {
+	// D1630: `at` is the number pages already name (`pw-reserve`), or -1.
+	var n int32 = pdfwrite.PwOpenAt(out, xref, at)
 	pdfwrite.PwDictOpen(out)
 	pdfwrite.PwSpace(out)
 	pdfwords.FwKey(out, pdfwords.FwType())
@@ -723,6 +724,10 @@ func PfEmbed(b []byte, sub *port.Cells, len1 int32, flate int32, keep *port.Cell
 }
 
 func PfEmbedSet(b []byte, sub *port.Cells, len1 int32, flate int32, keep *port.Cells, name *port.Cells, uni *port.Cells, vertical int32, out *port.Cells, xref *port.Cells, base *port.Cells, tmp *port.Cells, unz *port.Cells, withCidset int32) int32 {
+	return PfEmbedSetAt(b, sub, len1, flate, keep, name, uni, vertical, out, xref, base, tmp, unz, withCidset, -1)
+}
+
+func PfEmbedSetAt(b []byte, sub *port.Cells, len1 int32, flate int32, keep *port.Cells, name *port.Cells, uni *port.Cells, vertical int32, out *port.Cells, xref *port.Cells, base *port.Cells, tmp *port.Cells, unz *port.Cells, withCidset int32, at int32) int32 {
 	// `pf-embed`, and with `with-cidset` 1 a `/CIDSet` stream before the
 	// descriptor (PDF/A-1, B4).
 	// All five objects, in the order a reader never needs and a
@@ -761,7 +766,7 @@ func PfEmbedSet(b []byte, sub *port.Cells, len1 int32, flate int32, keep *port.C
 	PfCmap(uni, tmp)
 	var text int32 = pfCmapObject(out, xref, tmp, unz)
 	var cid int32 = pfCidfont(b, keep, vertical, out, xref, base, desc, tmp)
-	return pfType0(out, xref, base, cid, text, vertical)
+	return pfType0(out, xref, base, cid, text, vertical, at)
 }
 
 func Probe(b []byte, sub *port.Cells, keep *port.Cells, name *port.Cells, uni *port.Cells, out *port.Cells, xref *port.Cells, base *port.Cells, tmp *port.Cells, unz *port.Cells) int32 {

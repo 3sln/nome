@@ -993,7 +993,7 @@ func TestThePageSizeReachesTheMediabox(t *testing.T) {
 	port.AssertThat(t, findBytes(out, want, 0) >= 0, "the media box is the page's size in PDF units")
 }
 
-func TestTheTreeIsWrittenBeforeThePages(t *testing.T) {
+func TestTheTreeIsWrittenAfterThePages(t *testing.T) {
 	var streams *port.Cells = port.NewCells()
 	var index *port.Cells = port.NewCells()
 	var sizes *port.Cells = port.NewCells()
@@ -1032,7 +1032,7 @@ func TestTheTreeIsWrittenBeforeThePages(t *testing.T) {
 	var pageAt int32 = findBytes(out, mediaKey, 0)
 	port.AssertThat(t, treeAt >= 0, "the tree has a `/Count`")
 	port.AssertThat(t, pageAt >= 0, "and a page has a `/MediaBox`")
-	port.AssertThat(t, treeAt < pageAt, "and the tree comes first")
+	port.AssertThat(t, treeAt > pageAt, "and the tree comes after them")
 }
 
 func TestAnOpaqueColourIsANegativeWord(t *testing.T) {

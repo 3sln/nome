@@ -100,9 +100,10 @@ The default is serial and is the byte reference; **any thread count gives the sa
 ## Writing to a stream
 
 `render_to` writes the PDF to any `std::io::Write` as it is made (BG1a, D1623):
-the same bytes as `render`, without the whole file in memory. Each 64-page
-window's deflated page streams wait in a `Spill` (the default `MemorySpill`);
-the library never writes to disk itself.
+the same bytes as `render`, without the whole file in memory. Pages reach the
+writer as their 64-page window is deflated; fonts and the page tree come last
+(D1630). An imposed job's page streams wait in a `Spill` (the default
+`MemorySpill`); the library never writes to disk itself.
 
 ```rust unverified: bb limits' sink scenario runs these calls in every host
 let mut w = std::io::BufWriter::new(std::fs::File::create("out.pdf")?);

@@ -607,8 +607,9 @@ internal static class Pdffont {
         Pdfwrite.PwClose(@out);
         return n;
     }
-    internal static int PfType0(Port.Cells @out, Port.Cells xref, Port.Cells @base, int cid, int uni, int vertical) {
-        int n = Pdfwrite.PwOpen(@out, xref);
+    internal static int PfType0(Port.Cells @out, Port.Cells xref, Port.Cells @base, int cid, int uni, int vertical, int at) {
+        // D1630: `at` is the number pages already name (`pw-reserve`), or -1.
+        int n = Pdfwrite.PwOpenAt(@out, xref, at);
         Pdfwrite.PwDictOpen(@out);
         Pdfwrite.PwSpace(@out);
         Pdfwords.FwKey(@out, Pdfwords.FwType());
@@ -665,6 +666,9 @@ internal static class Pdffont {
         return PfEmbedSet(b, sub, len1, flate, keep, name, uni, vertical, @out, xref, @base, tmp, unz, 0);
     }
     public static int PfEmbedSet(byte[] b, Port.Cells sub, int len1, int flate, Port.Cells keep, Port.Cells name, Port.Cells uni, int vertical, Port.Cells @out, Port.Cells xref, Port.Cells @base, Port.Cells tmp, Port.Cells unz, int withCidset) {
+        return PfEmbedSetAt(b, sub, len1, flate, keep, name, uni, vertical, @out, xref, @base, tmp, unz, withCidset, -1);
+    }
+    public static int PfEmbedSetAt(byte[] b, Port.Cells sub, int len1, int flate, Port.Cells keep, Port.Cells name, Port.Cells uni, int vertical, Port.Cells @out, Port.Cells xref, Port.Cells @base, Port.Cells tmp, Port.Cells unz, int withCidset, int at) {
         // `pf-embed`, and with `with-cidset` 1 a `/CIDSet` stream before the
         // descriptor (PDF/A-1, B4).
         // All five objects, in the order a reader never needs and a
@@ -703,7 +707,7 @@ internal static class Pdffont {
         PfCmap(uni, tmp);
         int text = PfCmapObject(@out, xref, tmp, unz);
         int cid = PfCidfont(b, keep, vertical, @out, xref, @base, desc, tmp);
-        return PfType0(@out, xref, @base, cid, text, vertical);
+        return PfType0(@out, xref, @base, cid, text, vertical, at);
     }
     public static int Probe(byte[] b, Port.Cells sub, Port.Cells keep, Port.Cells name, Port.Cells uni, Port.Cells @out, Port.Cells xref, Port.Cells @base, Port.Cells tmp, Port.Cells unz) {
         // Through the identity gate: five objects for a font with a

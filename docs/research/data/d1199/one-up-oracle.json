@@ -11,7 +11,7 @@
       ],
       "resources": {
         "/Font": {
-          "/F4": "5 0 R"
+          "/F4": "/BaseFont /NPAUAA+Nome4"
         }
       },
       "program_sha256": "c196b04d96624da108bcc912ec3fd77b2777dc5b66f469187882fa7721250102",
@@ -74,7 +74,7 @@
       ],
       "resources": {
         "/Font": {
-          "/F4": "5 0 R"
+          "/F4": "/BaseFont /NPAUAA+Nome4"
         }
       },
       "program_sha256": "22a97debdddbd2d389f5c4cb95b030bbf1d6f02b1135ee7a303fab2c88887f00",
@@ -137,7 +137,7 @@
       ],
       "resources": {
         "/Font": {
-          "/F4": "5 0 R"
+          "/F4": "/BaseFont /NPAUAA+Nome4"
         }
       },
       "program_sha256": "a1c45d0104fede1d19b62520e2ff0aea745441a82cd166abe0958942480e3aa9",
@@ -200,7 +200,7 @@
       ],
       "resources": {
         "/Font": {
-          "/F4": "5 0 R"
+          "/F4": "/BaseFont /NPAUAA+Nome4"
         }
       },
       "program_sha256": "cdf2fd8c75da4c08fac15abfec07d697b172c7c8e866f0a24b1045c4a2f51155",
@@ -263,7 +263,7 @@
       ],
       "resources": {
         "/Font": {
-          "/F4": "5 0 R"
+          "/F4": "/BaseFont /NPAUAA+Nome4"
         }
       },
       "program_sha256": "d15abb3174b91f8cf111f70a4afd208dae8a42ae0edac7bb1867e3f1d867e661",

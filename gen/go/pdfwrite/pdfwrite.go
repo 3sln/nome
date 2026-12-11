@@ -590,6 +590,19 @@ func PwBegin(out *port.Cells, xref *port.Cells) int32 {
 	return 0
 }
 
+func pwObjHead(out *port.Cells, n int32) int32 {
+	// `N 0 obj` and its line end; answers `n`.
+	pwNumber(out, n, 0)
+	pwPut(out, 32)
+	pwPut(out, 48)
+	pwPut(out, 32)
+	pwPut(out, 111)
+	pwPut(out, 98)
+	pwPut(out, 106)
+	pwEol(out)
+	return n
+}
+
 func PwOpen(out *port.Cells, xref *port.Cells) int32 {
 	// Start an indirect object and answer its number. §7.3.10: `the
 	// definition of an indirect object ... shall consist of its
@@ -606,15 +619,28 @@ func PwOpen(out *port.Cells, xref *port.Cells) int32 {
 	var at int32 = PwAt(out, xref)
 	port.CellsPush(xref, 1)
 	port.CellsPush(xref, at)
-	pwNumber(out, n, 0)
-	pwPut(out, 32)
-	pwPut(out, 48)
-	pwPut(out, 32)
-	pwPut(out, 111)
-	pwPut(out, 98)
-	pwPut(out, 106)
-	pwEol(out)
+	return pwObjHead(out, n)
+}
+
+func PwReserve(xref *port.Cells) int32 {
+	// D1630: an object NUMBER now, its bytes later (`pw-open-at`): what a
+	// page names before the object is final -- a font, the page tree --
+	// is written after the pages. The offset is set when it is opened;
+	// a number reserved and never opened is a caller's bug.
+	var n int32 = PwObjects(xref)
+	port.CellsPush(xref, 1)
+	port.CellsPush(xref, 0)
 	return n
+}
+
+func PwOpenAt(out *port.Cells, xref *port.Cells, n int32) int32 {
+	// `pw-open` for a number `pw-reserve` gave; -1 is a new number.
+	if n < 0 {
+		return PwOpen(out, xref)
+	}
+	var at int32 = PwAt(out, xref)
+	port.CellsSet(xref, (n*2)+1, at)
+	return pwObjHead(out, n)
 }
 
 func PwClose(out *port.Cells) int32 {

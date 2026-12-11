@@ -1,0 +1,2 @@
+equivalent 1528, different 0, refused both 0
+exit 0

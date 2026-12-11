@@ -612,8 +612,9 @@ pub(crate) fn pf_cidfont(b: &[u8], keep: &mut crate::port::Cells, vertical: i32,
     pw_close(out);
     return n;
 }
-pub(crate) fn pf_type0(mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, base: &mut crate::port::Cells, cid: i32, uni: i32, vertical: i32) -> i32 {
-    let n: i32 = pw_open(out, xref);
+pub(crate) fn pf_type0(mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, base: &mut crate::port::Cells, cid: i32, uni: i32, vertical: i32, at: i32) -> i32 {
+    // D1630: `at` is the number pages already name (`pw-reserve`), or -1.
+    let n: i32 = pw_open_at(out, xref, at);
     pw_dict_open(out);
     pw_space(out);
     fw_key(out, fw_type());
@@ -670,6 +671,9 @@ pub fn pf_embed(b: &[u8], sub: &mut crate::port::Cells, len1: i32, flate: i32, k
     return pf_embed_set(b, sub, len1, flate, keep, name, uni, vertical, out, xref, base, tmp, unz, 0);
 }
 pub fn pf_embed_set(b: &[u8], sub: &mut crate::port::Cells, len1: i32, flate: i32, keep: &mut crate::port::Cells, name: &mut crate::port::Cells, uni: &mut crate::port::Cells, vertical: i32, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, mut base: &mut crate::port::Cells, mut tmp: &mut crate::port::Cells, unz: &mut crate::port::Cells, with_cidset: i32) -> i32 {
+    return pf_embed_set_at(b, sub, len1, flate, keep, name, uni, vertical, out, xref, base, tmp, unz, with_cidset, -1);
+}
+pub fn pf_embed_set_at(b: &[u8], sub: &mut crate::port::Cells, len1: i32, flate: i32, keep: &mut crate::port::Cells, name: &mut crate::port::Cells, uni: &mut crate::port::Cells, vertical: i32, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, mut base: &mut crate::port::Cells, mut tmp: &mut crate::port::Cells, unz: &mut crate::port::Cells, with_cidset: i32, at: i32) -> i32 {
     // `pf-embed`, and with `with-cidset` 1 a `/CIDSet` stream before the
     // descriptor (PDF/A-1, B4).
     // All five objects, in the order a reader never needs and a
@@ -708,7 +712,7 @@ pub fn pf_embed_set(b: &[u8], sub: &mut crate::port::Cells, len1: i32, flate: i3
     pf_cmap(uni, tmp);
     let text: i32 = pf_cmap_object(out, xref, tmp, unz);
     let cid: i32 = pf_cidfont(b, keep, vertical, out, xref, base, desc, tmp);
-    return pf_type0(out, xref, base, cid, text, vertical);
+    return pf_type0(out, xref, base, cid, text, vertical, at);
 }
 pub fn probe(b: &[u8], mut sub: &mut crate::port::Cells, mut keep: &mut crate::port::Cells, mut name: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, mut base: &mut crate::port::Cells, mut tmp: &mut crate::port::Cells, mut unz: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: five objects for a font with a

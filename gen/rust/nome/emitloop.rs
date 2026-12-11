@@ -784,6 +784,9 @@ pub fn ep_page_window(shift: &mut crate::port::Cells, ops: &mut crate::port::Cel
     return crate::port::cells_len(wspans) / 2;
 }
 pub fn ep_flush_window(mut win: &mut crate::port::Cells, mut wspans: &mut crate::port::Cells, mut streams: &mut crate::port::Cells, mut pindex: &mut crate::port::Cells, mut whole: &mut crate::port::Cells, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells) -> i32 {
+    return ep_flush_window_file(win, wspans, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0);
+}
+pub fn ep_flush_window_file(mut win: &mut crate::port::Cells, mut wspans: &mut crate::port::Cells, mut streams: &mut crate::port::Cells, mut pindex: &mut crate::port::Cells, mut whole: &mut crate::port::Cells, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, flush: i32) -> i32 {
     // PP1 (D1479): the window's pages, each deflated by `dz-zlib` AS AN
     // INDEPENDENT JOB, appended to `streams` IN PAGE ORDER, with `pindex`
     // as `ep-page-stream` writes it. The jobs run through the host's
@@ -805,6 +808,37 @@ pub fn ep_flush_window(mut win: &mut crate::port::Cells, mut wspans: &mut crate:
             ep_copy(zout, streams);
             i += 1;
         }
+    }
+    // D1630: WITH THE FILE BEGUN (`xref` not empty: `pd-early-file`), each
+    // page's stream is its content stream object NOW, in page order, the
+    // file's first objects after the header, and its place in `pindex` is
+    // -1 - its object number; the bytes leave `streams` and, with `flush`,
+    // go to the host's sink. Nothing a content stream says waits on a later
+    // page: it names faces, pictures and forms by resource name, never by
+    // object number, and its glyph ids are the face's own (Identity-H).
+    if crate::port::cells_len(xref) > 0 {
+        let first_written: i32 = pos;
+        i = 0;
+        while i < n {
+            let slen: i32 = crate::port::cells_at(olens, i);
+            let obj: i32 = pw_open(out, xref);
+            crate::port::cells_drop(whole, 0);
+            crate::port::cells_append(whole, streams, pos, slen);
+            pd_stream_dict(out, slen, 1);
+            pw_stream(out, whole);
+            pw_close(out);
+            if flush == 1 {
+                pw_flush_over(out, xref, pd_flush_most());
+            }
+            crate::port::cells_push(pindex, -1 - obj);
+            crate::port::cells_push(pindex, pd_index_zlib(slen));
+            pos += slen;
+            i += 1;
+        }
+        crate::port::cells_drop(streams, first_written);
+        crate::port::cells_drop(win, 0);
+        crate::port::cells_drop(wspans, 0);
+        return n;
     }
     // BG1a (D1623): the window's streams then go to the host's spill
     // (`spill-put`: a memory buffer by default, the embedder's store if
@@ -1074,6 +1108,11 @@ pub fn ep_pages_fields(steps: &mut crate::port::Cells, colours: &mut crate::port
     return ep_pages_colour(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limit_budget, fields, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), ep_one_up());
 }
 pub fn ep_pages_colour(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, images: &mut crate::port::Cells, lattice: &mut crate::port::Cells, index: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mode: i32, geo: &mut crate::port::Cells, prog: i32, pages: i32, mut imgrows: &mut crate::port::Cells, mut imgbytes: &mut crate::port::Cells, svgprepared: &mut crate::port::Cells, bgbase: i32, faces: &[&[u8]], mut streams: &mut crate::port::Cells, mut pindex: &mut crate::port::Cells, mut psizes: &mut crate::port::Cells, mut patterns: &mut crate::port::Cells, mut gforms: &mut crate::port::Cells, mut gbytes: &mut crate::port::Cells, mut alphas: &mut crate::port::Cells, mut keeps: &mut crate::port::Cells, mut kspan: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells, mut fields: &mut crate::port::Cells, mut xform: &mut crate::port::Cells, mut psheet: &mut crate::port::Cells, wrap: i32) -> i32 {
+    return ep_pages_file(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limit_budget, fields, xform, psheet, wrap, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0);
+}
+pub fn ep_pages_file(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, images: &mut crate::port::Cells, lattice: &mut crate::port::Cells, index: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mode: i32, geo: &mut crate::port::Cells, prog: i32, pages: i32, mut imgrows: &mut crate::port::Cells, mut imgbytes: &mut crate::port::Cells, svgprepared: &mut crate::port::Cells, bgbase: i32, faces: &[&[u8]], mut streams: &mut crate::port::Cells, mut pindex: &mut crate::port::Cells, mut psizes: &mut crate::port::Cells, mut patterns: &mut crate::port::Cells, mut gforms: &mut crate::port::Cells, mut gbytes: &mut crate::port::Cells, mut alphas: &mut crate::port::Cells, mut keeps: &mut crate::port::Cells, mut kspan: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells, mut fields: &mut crate::port::Cells, mut xform: &mut crate::port::Cells, mut psheet: &mut crate::port::Cells, wrap: i32, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, flush: i32) -> i32 {
+    // `ep-pages-colour`, and with the file begun (`out`, `xref`; D1630) each
+    // window's content streams written into it as the window flushes.
     // Every page's display list as a content stream: the area moved
     // right by the left margin ahead of the page's operators (D959),
     // flipped against the box less the top margin, one entry of
@@ -1230,13 +1269,13 @@ pub fn ep_pages_colour(steps: &mut crate::port::Cells, colours: &mut crate::port
             ep_copy(shift, pre);
             ip_sheet_close(ops, bw, bh, sbleed, smarks);
             if ep_page_window(pre, ops, win, wspans) >= ep_window_pages() {
-                ep_flush_window(win, wspans, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+                ep_flush_window_file(win, wspans, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks, out, xref, flush);
             }
             crate::port::cells_push(psizes, im_sheet_width(im_cut(), 1, bw, sbleed, smarks));
             crate::port::cells_push(psizes, im_sheet_height(im_cut(), 1, bh, sbleed, smarks));
         } else {
             if ep_page_window(shift, ops, win, wspans) >= ep_window_pages() {
-                ep_flush_window(win, wspans, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+                ep_flush_window_file(win, wspans, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks, out, xref, flush);
             }
             crate::port::cells_push(psizes, bw);
             crate::port::cells_push(psizes, bh);
@@ -1244,7 +1283,7 @@ pub fn ep_pages_colour(steps: &mut crate::port::Cells, colours: &mut crate::port
         pg += 1;
     }
     if crate::port::cells_len(wspans) > 0 {
-        ep_flush_window(win, wspans, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+        ep_flush_window_file(win, wspans, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks, out, xref, flush);
     }
     if svg == 1 {
         si_drop_unused(imgrows, imgbytes, bgbase, live, patterns, pd_pattern_stride());

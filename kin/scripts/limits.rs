@@ -380,15 +380,18 @@ fn sink_scenario() -> String {
     let mut uc = Config::new(); uc.setting("pdf-ua", "yes").unwrap();
     same(&mut out, "same-held", &Engine::new(&uc), &sink_doc(true));
     out.push(word(plain.render_to(&mut FailingWriter { left: 1000 }, &sink_doc(false), m())));
-    let mut fc = Config::new(); fc.setting("pdf-ua", "no").unwrap();
+    // D1630: only an imposed job's page streams wait in the spill.
+    let mut tc = Config::new(); tc.setting("pdf-ua", "no").unwrap(); tc.setting("n-up", "2").unwrap();
+    let two_up_first = Engine::new(&tc).render(&sink_doc(false), m()).unwrap_or_default();
+    let mut fc = Config::new(); fc.setting("pdf-ua", "no").unwrap(); fc.setting("n-up", "2").unwrap();
     fc.spill(|| Ok(Box::new(CountingSpill { fail: true, ..Default::default() }) as Box<dyn nome_api::Spill>));
     out.push(word(Engine::new(&fc).render(&sink_doc(false), m()).map(|_| ())));
     let counts = std::rc::Rc::new(std::cell::Cell::new((0usize, 0usize)));
-    let mut sc = Config::new(); sc.setting("pdf-ua", "no").unwrap();
+    let mut sc = Config::new(); sc.setting("pdf-ua", "no").unwrap(); sc.setting("n-up", "2").unwrap();
     let c2 = counts.clone();
     sc.spill(move || Ok(Box::new(CountingSpill { counts: c2.clone(), ..Default::default() }) as Box<dyn nome_api::Spill>));
     match Engine::new(&sc).render(&sink_doc(false), m()) {
-        Ok(got) if got == first && counts.get().0 >= 2 && counts.get().1 >= 80 => out.push("spilled".to_string()),
+        Ok(got) if got == two_up_first && counts.get().0 >= 2 && counts.get().1 >= 80 => out.push("spilled".to_string()),
         r => out.push(format!("not-spilled({:?} {:?})", r.err().map(|e| e.to_string()), counts.get())),
     }
     match plain.render(&sink_doc(false), m()) {

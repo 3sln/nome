@@ -972,7 +972,7 @@ public static class Pdfdltest {
         Port.AssertThat(FindBytes(@out, want, 0) >= 0, "the media box is the page's size in PDF units");
     }
     [Xunit.Fact]
-    public static void TestTheTreeIsWrittenBeforeThePages() {
+    public static void TestTheTreeIsWrittenAfterThePages() {
         Port.Cells streams = Port.NewCells();
         Port.Cells index = Port.NewCells();
         Port.Cells sizes = Port.NewCells();
@@ -1011,7 +1011,7 @@ public static class Pdfdltest {
         int pageAt = FindBytes(@out, mediaKey, 0);
         Port.AssertThat(treeAt >= 0, "the tree has a `/Count`");
         Port.AssertThat(pageAt >= 0, "and a page has a `/MediaBox`");
-        Port.AssertThat(treeAt < pageAt, "and the tree comes first");
+        Port.AssertThat(treeAt > pageAt, "and the tree comes after them");
     }
     [Xunit.Fact]
     public static void TestAnOpaqueColourIsANegativeWord() {

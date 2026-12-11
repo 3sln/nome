@@ -549,6 +549,18 @@ final class Pdfwrite {
         Port.cellsPush(xref, 0);
         return 0;
     }
+    public static int pwObjHead(Port.Cells out, int n) {
+        // `N 0 obj` and its line end; answers `n`.
+        pwNumber(out, n, 0);
+        pwPut(out, 32);
+        pwPut(out, 48);
+        pwPut(out, 32);
+        pwPut(out, 111);
+        pwPut(out, 98);
+        pwPut(out, 106);
+        pwEol(out);
+        return n;
+    }
     public static int pwOpen(Port.Cells out, Port.Cells xref) {
         // Start an indirect object and answer its number. §7.3.10: `the
         // definition of an indirect object ... shall consist of its
@@ -565,15 +577,26 @@ final class Pdfwrite {
         int at = pwAt(out, xref);
         Port.cellsPush(xref, 1);
         Port.cellsPush(xref, at);
-        pwNumber(out, n, 0);
-        pwPut(out, 32);
-        pwPut(out, 48);
-        pwPut(out, 32);
-        pwPut(out, 111);
-        pwPut(out, 98);
-        pwPut(out, 106);
-        pwEol(out);
+        return pwObjHead(out, n);
+    }
+    public static int pwReserve(Port.Cells xref) {
+        // D1630: an object NUMBER now, its bytes later (`pw-open-at`): what a
+        // page names before the object is final -- a font, the page tree --
+        // is written after the pages. The offset is set when it is opened;
+        // a number reserved and never opened is a caller's bug.
+        int n = pwObjects(xref);
+        Port.cellsPush(xref, 1);
+        Port.cellsPush(xref, 0);
         return n;
+    }
+    public static int pwOpenAt(Port.Cells out, Port.Cells xref, int n) {
+        // `pw-open` for a number `pw-reserve` gave; -1 is a new number.
+        if (n < 0) {
+            return pwOpen(out, xref);
+        }
+        int at = pwAt(out, xref);
+        Port.cellsSet(xref, (n * 2) + 1, at);
+        return pwObjHead(out, n);
     }
     public static int pwClose(Port.Cells out) {
         pwEol(out);

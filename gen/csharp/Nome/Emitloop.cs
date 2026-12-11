@@ -745,6 +745,9 @@ internal static class Emitloop {
         return Port.CellsLen(wspans) / 2;
     }
     public static int EpFlushWindow(Port.Cells win, Port.Cells wspans, Port.Cells streams, Port.Cells pindex, Port.Cells whole, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks) {
+        return EpFlushWindowFile(win, wspans, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks, Port.NewCells(), Port.NewCells(), 0);
+    }
+    public static int EpFlushWindowFile(Port.Cells win, Port.Cells wspans, Port.Cells streams, Port.Cells pindex, Port.Cells whole, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks, Port.Cells @out, Port.Cells xref, int flush) {
         // PP1 (D1479): the window's pages, each deflated by `dz-zlib` AS AN
         // INDEPENDENT JOB, appended to `streams` IN PAGE ORDER, with `pindex`
         // as `ep-page-stream` writes it. The jobs run through the host's
@@ -766,6 +769,37 @@ internal static class Emitloop {
                 EpCopy(zout, streams);
                 i += 1;
             }
+        }
+        // D1630: WITH THE FILE BEGUN (`xref` not empty: `pd-early-file`), each
+        // page's stream is its content stream object NOW, in page order, the
+        // file's first objects after the header, and its place in `pindex` is
+        // -1 - its object number; the bytes leave `streams` and, with `flush`,
+        // go to the host's sink. Nothing a content stream says waits on a later
+        // page: it names faces, pictures and forms by resource name, never by
+        // object number, and its glyph ids are the face's own (Identity-H).
+        if (Port.CellsLen(xref) > 0) {
+            int firstWritten = pos;
+            i = 0;
+            while (i < n) {
+                int slen = Port.CellsAt(olens, i);
+                int obj = Pdfwrite.PwOpen(@out, xref);
+                Port.CellsDrop(whole, 0);
+                Port.CellsAppend(whole, streams, pos, slen);
+                Pdfdl.PdStreamDict(@out, slen, 1);
+                Pdfwrite.PwStream(@out, whole);
+                Pdfwrite.PwClose(@out);
+                if (flush == 1) {
+                    Pdfwrite.PwFlushOver(@out, xref, Pdfdl.PdFlushMost());
+                }
+                Port.CellsPush(pindex, -1 - obj);
+                Port.CellsPush(pindex, Pdfdl.PdIndexZlib(slen));
+                pos += slen;
+                i += 1;
+            }
+            Port.CellsDrop(streams, firstWritten);
+            Port.CellsDrop(win, 0);
+            Port.CellsDrop(wspans, 0);
+            return n;
         }
         // BG1a (D1623): the window's streams then go to the host's spill
         // (`spill-put`: a memory buffer by default, the embedder's store if
@@ -1035,6 +1069,11 @@ internal static class Emitloop {
         return EpPagesColour(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, Port.NewCells(), Port.NewCells(), EpOneUp());
     }
     public static int EpPagesColour(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells images, Port.Cells lattice, Port.Cells index, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, Port.Cells imgrows, Port.Cells imgbytes, Port.Cells svgprepared, int bgbase, byte[][] faces, Port.Cells streams, Port.Cells pindex, Port.Cells psizes, Port.Cells patterns, Port.Cells gforms, Port.Cells gbytes, Port.Cells alphas, Port.Cells keeps, Port.Cells kspan, Port.Cells tags, Port.Cells limitBudget, Port.Cells fields, Port.Cells xform, Port.Cells psheet, int wrap) {
+        return EpPagesFile(steps, colours, borders, radii, images, lattice, index, placed, windows, frags, texts, runs, mode, geo, prog, pages, imgrows, imgbytes, svgprepared, bgbase, faces, streams, pindex, psizes, patterns, gforms, gbytes, alphas, keeps, kspan, tags, limitBudget, fields, xform, psheet, wrap, Port.NewCells(), Port.NewCells(), 0);
+    }
+    public static int EpPagesFile(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells images, Port.Cells lattice, Port.Cells index, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, Port.Cells imgrows, Port.Cells imgbytes, Port.Cells svgprepared, int bgbase, byte[][] faces, Port.Cells streams, Port.Cells pindex, Port.Cells psizes, Port.Cells patterns, Port.Cells gforms, Port.Cells gbytes, Port.Cells alphas, Port.Cells keeps, Port.Cells kspan, Port.Cells tags, Port.Cells limitBudget, Port.Cells fields, Port.Cells xform, Port.Cells psheet, int wrap, Port.Cells @out, Port.Cells xref, int flush) {
+        // `ep-pages-colour`, and with the file begun (`out`, `xref`; D1630) each
+        // window's content streams written into it as the window flushes.
         // Every page's display list as a content stream: the area moved
         // right by the left margin ahead of the page's operators (D959),
         // flipped against the box less the top margin, one entry of
@@ -1191,13 +1230,13 @@ internal static class Emitloop {
                 EpCopy(shift, pre);
                 Sheetplan.IpSheetClose(ops, bw, bh, sbleed, smarks);
                 if (EpPageWindow(pre, ops, win, wspans) >= EpWindowPages()) {
-                    EpFlushWindow(win, wspans, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+                    EpFlushWindowFile(win, wspans, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks, @out, xref, flush);
                 }
                 Port.CellsPush(psizes, Impose.ImSheetWidth(Impose.ImCut(), 1, bw, sbleed, smarks));
                 Port.CellsPush(psizes, Impose.ImSheetHeight(Impose.ImCut(), 1, bh, sbleed, smarks));
             } else {
                 if (EpPageWindow(shift, ops, win, wspans) >= EpWindowPages()) {
-                    EpFlushWindow(win, wspans, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+                    EpFlushWindowFile(win, wspans, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks, @out, xref, flush);
                 }
                 Port.CellsPush(psizes, bw);
                 Port.CellsPush(psizes, bh);
@@ -1205,7 +1244,7 @@ internal static class Emitloop {
             pg += 1;
         }
         if (Port.CellsLen(wspans) > 0) {
-            EpFlushWindow(win, wspans, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+            EpFlushWindowFile(win, wspans, streams, pindex, whole, zout, ztmp, zst, zhead, zprev, zbest, ztoks, @out, xref, flush);
         }
         if (svg == 1) {
             Svgimage.SiDropUnused(imgrows, imgbytes, bgbase, live, patterns, Pdfdl.PdPatternStride());

@@ -975,7 +975,7 @@ fn test_the_page_size_reaches_the_mediabox() {
     crate::port::assert_that(find_bytes(out, want, 0) >= 0, "the media box is the page's size in PDF units");
 }
 #[test]
-fn test_the_tree_is_written_before_the_pages() {
+fn test_the_tree_is_written_after_the_pages() {
     let streams: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let index: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let sizes: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -1014,7 +1014,7 @@ fn test_the_tree_is_written_before_the_pages() {
     let page_at: i32 = find_bytes(out, media_key, 0);
     crate::port::assert_that(tree_at >= 0, "the tree has a `/Count`");
     crate::port::assert_that(page_at >= 0, "and a page has a `/MediaBox`");
-    crate::port::assert_that(tree_at < page_at, "and the tree comes first");
+    crate::port::assert_that(tree_at > page_at, "and the tree comes after them");
 }
 #[test]
 fn test_an_opaque_colour_is_a_negative_word() {

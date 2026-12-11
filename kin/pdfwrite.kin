@@ -505,6 +505,16 @@
   (cells-push xref 0)
   (return 0))
 
+(defn ^I32 pw-obj-head [^:mut ^Cells out ^I32 n]
+  (comment "`N 0 obj` and its line end; answers `n`.")
+  (pw-number out n 0)
+  (pw-put out 32)
+  (pw-put out 48)
+  (pw-put out 32)
+  (pw-put out 111) (pw-put out 98) (pw-put out 106)
+  (pw-eol out)
+  (return n))
+
 (defn ^:pub ^I32 pw-open [^:mut ^Cells out ^:mut ^Cells xref]
   (comment "Start an indirect object and answer its number. §7.3.10: `the")
   (comment "definition of an indirect object ... shall consist of its")
@@ -520,13 +530,24 @@
   (let [^I32 n (pw-objects xref) ^I32 at (pw-at out xref)]
     (cells-push xref 1)
     (cells-push xref at)
-    (pw-number out n 0)
-    (pw-put out 32)
-    (pw-put out 48)
-    (pw-put out 32)
-    (pw-put out 111) (pw-put out 98) (pw-put out 106)
-    (pw-eol out)
+    (return (pw-obj-head out n))))
+
+(defn ^:pub ^I32 pw-reserve [^:mut ^Cells xref]
+  (comment "D1630: an object NUMBER now, its bytes later (`pw-open-at`): what a")
+  (comment "page names before the object is final -- a font, the page tree --")
+  (comment "is written after the pages. The offset is set when it is opened;")
+  (comment "a number reserved and never opened is a caller's bug.")
+  (let [^I32 n (pw-objects xref)]
+    (cells-push xref 1)
+    (cells-push xref 0)
     (return n)))
+
+(defn ^:pub ^I32 pw-open-at [^:mut ^Cells out ^:mut ^Cells xref ^I32 n]
+  (comment "`pw-open` for a number `pw-reserve` gave; -1 is a new number.")
+  (if (< n 0) (return (pw-open out xref)))
+  (let [^I32 at (pw-at out xref)]
+    (cells-set xref (+ (* n 2) 1) at))
+  (return (pw-obj-head out n)))
 
 (defn ^:pub ^I32 pw-close [^:mut ^Cells out]
   (pw-eol out)

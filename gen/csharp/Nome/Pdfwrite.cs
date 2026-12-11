@@ -549,6 +549,18 @@ internal static class Pdfwrite {
         Port.CellsPush(xref, 0);
         return 0;
     }
+    internal static int PwObjHead(Port.Cells @out, int n) {
+        // `N 0 obj` and its line end; answers `n`.
+        PwNumber(@out, n, 0);
+        PwPut(@out, 32);
+        PwPut(@out, 48);
+        PwPut(@out, 32);
+        PwPut(@out, 111);
+        PwPut(@out, 98);
+        PwPut(@out, 106);
+        PwEol(@out);
+        return n;
+    }
     public static int PwOpen(Port.Cells @out, Port.Cells xref) {
         // Start an indirect object and answer its number. §7.3.10: `the
         // definition of an indirect object ... shall consist of its
@@ -565,15 +577,26 @@ internal static class Pdfwrite {
         int at = PwAt(@out, xref);
         Port.CellsPush(xref, 1);
         Port.CellsPush(xref, at);
-        PwNumber(@out, n, 0);
-        PwPut(@out, 32);
-        PwPut(@out, 48);
-        PwPut(@out, 32);
-        PwPut(@out, 111);
-        PwPut(@out, 98);
-        PwPut(@out, 106);
-        PwEol(@out);
+        return PwObjHead(@out, n);
+    }
+    public static int PwReserve(Port.Cells xref) {
+        // D1630: an object NUMBER now, its bytes later (`pw-open-at`): what a
+        // page names before the object is final -- a font, the page tree --
+        // is written after the pages. The offset is set when it is opened;
+        // a number reserved and never opened is a caller's bug.
+        int n = PwObjects(xref);
+        Port.CellsPush(xref, 1);
+        Port.CellsPush(xref, 0);
         return n;
+    }
+    public static int PwOpenAt(Port.Cells @out, Port.Cells xref, int n) {
+        // `pw-open` for a number `pw-reserve` gave; -1 is a new number.
+        if (n < 0) {
+            return PwOpen(@out, xref);
+        }
+        int at = PwAt(@out, xref);
+        Port.CellsSet(xref, (n * 2) + 1, at);
+        return PwObjHead(@out, n);
     }
     public static int PwClose(Port.Cells @out) {
         PwEol(@out);

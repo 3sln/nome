@@ -77,12 +77,14 @@ public class Main {
                 left -= len;
             }
         })));
-        var failing = new Engine(Engine.newConfig().setting("pdf-ua", "no").spill(() -> new CountingSpill(true)));
+        // D1630: only an imposed job's page streams wait in the spill.
+        byte[] twoUpFirst = new Engine(Engine.newConfig().setting("pdf-ua", "no").setting("n-up", "2")).render(sinkDoc(false), m);
+        var failing = new Engine(Engine.newConfig().setting("pdf-ua", "no").setting("n-up", "2").spill(() -> new CountingSpill(true)));
         out.add(sinkWord(() -> failing.render(sinkDoc(false), m)));
         var mine = new CountingSpill(false);
-        var spilled = new Engine(Engine.newConfig().setting("pdf-ua", "no").spill(() -> mine));
+        var spilled = new Engine(Engine.newConfig().setting("pdf-ua", "no").setting("n-up", "2").spill(() -> mine));
         byte[] got = spilled.render(sinkDoc(false), m);
-        out.add(java.util.Arrays.equals(got, first) && mine.writes >= 2 && mine.reads >= 80 ? "spilled"
+        out.add(java.util.Arrays.equals(got, twoUpFirst) && mine.writes >= 2 && mine.reads >= 80 ? "spilled"
                 : "not-spilled(" + mine.writes + " " + mine.reads + ")");
         out.add(java.util.Arrays.equals(plain.render(sinkDoc(false), m), first) ? "reused" : "not-reused");
         return String.join(" ", out);

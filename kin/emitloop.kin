@@ -60,12 +60,12 @@
                                       dl-glyph-count dl-glyph-id dl-glyph-size dl-owner dl-arg dl-put-fill dl-put-tile
                                       dl-clip-push dl-clip-pop dl-curve-clip dl-transform dl-untransform]]
             [nome.raster :refer [ra-nonzero]]
-            [nome.pdfdl :refer [pd-draws-nothing pd-image-stride pd-kind-vector pd-vector-kind pd-tagged-ops pd-colour-ops pd-shift pd-alpha pd-width-span pd-annot-stride pd-index-zlib pd-pattern-stride pd-font-prepare]]
+            [nome.pdfdl :refer [pd-draws-nothing pd-image-stride pd-kind-vector pd-vector-kind pd-tagged-ops pd-colour-ops pd-shift pd-alpha pd-width-span pd-annot-stride pd-index-zlib pd-pattern-stride pd-font-prepare pd-stream-dict pd-flush-most]]
             [nome.deflate :refer [dz-zlib]]
             [nome.pdffont :refer [pf-width]]
             [nome.tagged :refer [st-build st-owner st-annotation st-enabled]]
             [nome.para :refer [pa-uni-face]]
-            [nome.pdfwrite :refer [pw-int]]
+            [nome.pdfwrite :refer [pw-int pw-open pw-close pw-stream pw-flush-over]]
             [nome.pagectx :refer [pcx-geo-stride pcx-geo-box-width
                                   pcx-geo-box-height pcx-geo-area-left
                                   pcx-geo-area-top pcx-geo-area-width pcx-geo-area-height pcx-footnote-tape-marker
@@ -82,6 +82,7 @@
 
 (declarefn ep-pages-fields)
 (declarefn ep-pages-colour)
+(declarefn ep-pages-file)
 
 (defn ^:pub ^I32 ep-page-geo [^Cells geo ^I32 prog ^I32 page ^I32 field]
   (comment "One cell of the geometry row a page reads: the first page's, else")
@@ -653,11 +654,22 @@
     (cells-push wspans (- (cells-len win) start))
     (return (quot (cells-len wspans) 2))))
 
+(declarefn ep-flush-window-file)
+
 (defn ^:pub ^I32 ep-flush-window [^:mut ^Cells win ^:mut ^Cells wspans
                                   ^:mut ^Cells streams ^:mut ^Cells pindex
                                   ^:mut ^Cells whole ^:mut ^Cells zout ^:mut ^Cells ztmp
                                   ^:mut ^Cells zst ^:mut ^Cells zhead ^:mut ^Cells zprev
                                   ^:mut ^Cells zbest ^:mut ^Cells ztoks]
+  (return (ep-flush-window-file win wspans streams pindex whole zout ztmp zst zhead zprev zbest ztoks
+                                (new-cells) (new-cells) 0)))
+
+(defn ^:pub ^I32 ep-flush-window-file [^:mut ^Cells win ^:mut ^Cells wspans
+                                  ^:mut ^Cells streams ^:mut ^Cells pindex
+                                  ^:mut ^Cells whole ^:mut ^Cells zout ^:mut ^Cells ztmp
+                                  ^:mut ^Cells zst ^:mut ^Cells zhead ^:mut ^Cells zprev
+                                  ^:mut ^Cells zbest ^:mut ^Cells ztoks
+                                  ^:mut ^Cells out ^:mut ^Cells xref ^I32 flush]
   (comment "PP1 (D1479): the window's pages, each deflated by `dz-zlib` AS AN")
   (comment "INDEPENDENT JOB, appended to `streams` IN PAGE ORDER, with `pindex`")
   (comment "as `ep-page-stream` writes it. The jobs run through the host's")
@@ -676,6 +688,32 @@
             (cells-push olens (cells-len zout))
             (ep-copy zout streams)
             (set i (+ i 1)))))
+    (comment "D1630: WITH THE FILE BEGUN (`xref` not empty: `pd-early-file`), each")
+    (comment "page's stream is its content stream object NOW, in page order, the")
+    (comment "file's first objects after the header, and its place in `pindex` is")
+    (comment "-1 - its object number; the bytes leave `streams` and, with `flush`,")
+    (comment "go to the host's sink. Nothing a content stream says waits on a later")
+    (comment "page: it names faces, pictures and forms by resource name, never by")
+    (comment "object number, and its glyph ids are the face's own (Identity-H).")
+    (if (> (cells-len xref) 0)
+      (let [^I32 first-written pos]
+        (set i 0)
+        (while (< i n)
+          (let [^I32 slen (cells-at olens i) ^I32 obj (pw-open out xref)]
+            (cells-drop whole 0)
+            (cells-append whole streams pos slen)
+            (pd-stream-dict out slen 1)
+            (pw-stream out whole)
+            (pw-close out)
+            (if (== flush 1) (pw-flush-over out xref (pd-flush-most)))
+            (cells-push pindex (- -1 obj))
+            (cells-push pindex (pd-index-zlib slen))
+            (set pos (+ pos slen))
+            (set i (+ i 1))))
+        (cells-drop streams first-written)
+        (cells-drop win 0)
+        (cells-drop wspans 0)
+        (return n)))
     (comment "BG1a (D1623): the window's streams then go to the host's spill")
     (comment "(`spill-put`: a memory buffer by default, the embedder's store if")
     (comment "it gave one), and each page's place is said as a NEGATIVE offset,")
@@ -930,6 +968,26 @@
                            ^:mut ^Cells alphas ^:mut ^Cells keeps
                            ^:mut ^Cells kspan ^:mut ^Cells tags ^:mut ^Cells limit-budget ^:mut ^Cells fields
                            ^:mut ^Cells xform ^:mut ^Cells psheet ^I32 wrap]
+  (return (ep-pages-file steps colours borders radii images lattice index placed windows
+                         frags texts runs mode geo prog pages imgrows imgbytes svgprepared bgbase faces
+                         streams pindex psizes patterns gforms gbytes alphas keeps kspan tags
+                         limit-budget fields xform psheet wrap (new-cells) (new-cells) 0)))
+
+(defn ^:pub ^I32 ep-pages-file [^Cells steps ^Cells colours ^Cells borders
+                           ^Cells radii ^Cells images ^Cells lattice
+                           ^Cells index ^Cells placed ^Cells windows
+                           ^Cells frags ^Cells texts ^Cells runs ^I32 mode
+                           ^Cells geo ^I32 prog ^I32 pages ^:mut ^Cells imgrows ^:mut ^Cells imgbytes ^Cells svgprepared
+                           ^I32 bgbase ^Blobs faces
+                           ^:mut ^Cells streams ^:mut ^Cells pindex
+                           ^:mut ^Cells psizes ^:mut ^Cells patterns
+                           ^:mut ^Cells gforms ^:mut ^Cells gbytes
+                           ^:mut ^Cells alphas ^:mut ^Cells keeps
+                           ^:mut ^Cells kspan ^:mut ^Cells tags ^:mut ^Cells limit-budget ^:mut ^Cells fields
+                           ^:mut ^Cells xform ^:mut ^Cells psheet ^I32 wrap
+                           ^:mut ^Cells out ^:mut ^Cells xref ^I32 flush]
+  (comment "`ep-pages-colour`, and with the file begun (`out`, `xref`; D1630) each")
+  (comment "window's content streams written into it as the window flushes.")
   (comment "Every page's display list as a content stream: the area moved")
   (comment "right by the left margin ahead of the page's operators (D959),")
   (comment "flipped against the box less the top margin, one entry of")
@@ -1054,16 +1112,16 @@
               (ep-copy shift pre)
               (ip-sheet-close ops bw bh sbleed smarks)
               (if (>= (ep-page-window pre ops win wspans) (ep-window-pages))
-                (ep-flush-window win wspans streams pindex whole zout ztmp zst zhead zprev zbest ztoks))
+                (ep-flush-window-file win wspans streams pindex whole zout ztmp zst zhead zprev zbest ztoks out xref flush))
               (cells-push psizes (im-sheet-width (im-cut) 1 bw sbleed smarks))
               (cells-push psizes (im-sheet-height (im-cut) 1 bh sbleed smarks)))
             (do (if (>= (ep-page-window shift ops win wspans) (ep-window-pages))
-                  (ep-flush-window win wspans streams pindex whole zout ztmp zst zhead zprev zbest ztoks))
+                  (ep-flush-window-file win wspans streams pindex whole zout ztmp zst zhead zprev zbest ztoks out xref flush))
                 (cells-push psizes bw)
                 (cells-push psizes bh))))
         (set pg (+ pg 1))))
     (if (> (cells-len wspans) 0)
-      (ep-flush-window win wspans streams pindex whole zout ztmp zst zhead zprev zbest ztoks))
+      (ep-flush-window-file win wspans streams pindex whole zout ztmp zst zhead zprev zbest ztoks out xref flush))
     ;; D1401: a picture only a filter scope reaches is not written.
     (if (== svg 1) (si-drop-unused imgrows imgbytes bgbase live patterns (pd-pattern-stride)))
     ;; SVG Forms are prepared before emission and can be the only users of a
