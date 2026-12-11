@@ -856,6 +856,21 @@ func dbFeatureText(runs *port.Cells, lines int32, start int32, metaStart int32, 
 		if shown == 1 {
 			aside = dbLineOwner(windows, p, line, owner, aside, tape)
 		}
+		// ST24 (D1666): A LINE THE WINDOW DOES NOT HOLD IS STEPPED OVER --
+		// its glyphs' metadata only, which is where the next line's
+		// starts -- and the lines past the window not read at all: each
+		// page's fragment of one long paragraph walked every glyph of it.
+		if shown == 0 {
+			if line >= to {
+				line = lines
+				g = count
+			} else {
+				for g < count {
+					meta = dbMetaNext(runs, meta)
+					g += 1
+				}
+			}
+		}
 		for g < count {
 			var code int32 = runsV[meta]
 			var key int32 = runsV[(at+1)+(g*3)]
@@ -2904,6 +2919,14 @@ func DbIxNext(ix *port.Cells, placed *port.Cells, page int32, box int32, after i
 	// walk asks again past each one it painted -- in placement order,
 	// which is the columns' order, and which `rd-line-windows` leans on
 	// to give each its own lines.
+	//
+	// ST32 (D1664): AND WHERE EVERY BOX'S PLACEMENTS ARE IN PAGE ORDER
+	// (cell 5), the first past `after` on `page` is found by halving: a
+	// box on every page -- the root, a long section -- was scanned from
+	// its first placement for each page, pages x pages. Both tests are
+	// monotone along the list (placements ascending, pages not
+	// descending), so the first member passing both is the later of the
+	// two first members, and it is the answer when it is on `page`.
 	var at int32 = DbIxPlacements(ix, box)
 	if at < 0 {
 		return -1
@@ -2912,6 +2935,39 @@ func DbIxNext(ix *port.Cells, placed *port.Cells, page int32, box int32, after i
 	var mem int32 = (ixV[2] + nb) + 1
 	var hi int32 = ixV[at+1]
 	var m int32 = ixV[at]
+	if ixV[5] == 1 {
+		var lo1 int32 = m
+		var hi1 int32 = hi
+		var lo2 int32 = m
+		var hi2 int32 = hi
+		for lo1 < hi1 {
+			var mid int32 = lo1 + ((hi1 - lo1) / 2)
+			if round.RdFpAt(placed, ixV[mem+mid], round.RdFpPage()) < page {
+				lo1 = mid + 1
+			} else {
+				hi1 = mid
+			}
+		}
+		for lo2 < hi2 {
+			var mid2 int32 = lo2 + ((hi2 - lo2) / 2)
+			if ixV[mem+mid2] <= after {
+				lo2 = mid2 + 1
+			} else {
+				hi2 = mid2
+			}
+		}
+		if lo1 < lo2 {
+			lo1 = lo2
+		}
+		if lo1 >= hi {
+			return -1
+		}
+		var q int32 = ixV[mem+lo1]
+		if round.RdFpAt(placed, q, round.RdFpPage()) == page {
+			return q
+		}
+		return -1
+	}
 	for m < hi {
 		var p int32 = ixV[mem+m]
 		if p > after {
@@ -3016,12 +3072,13 @@ func DbIndex(order *port.Cells, placed *port.Cells, texts *port.Cells, ix *port.
 	}
 	port.CellsPush(ix, nb)
 	port.CellsPush(ix, np)
-	port.CellsPush(ix, 5)
+	port.CellsPush(ix, 6)
+	port.CellsPush(ix, 0)
 	port.CellsPush(ix, 0)
 	port.CellsPush(ix, 0)
 	// The per-box offsets, the placements, the cursors.
 	dbIxPushZeros(ix, (nb+1)+(n+nb))
-	var boff int32 = 5
+	var boff int32 = 6
 	var bmem int32 = boff + (nb + 1)
 	var bcur int32 = bmem + n
 	i = 0
@@ -3047,6 +3104,21 @@ func DbIndex(order *port.Cells, placed *port.Cells, texts *port.Cells, ix *port.
 		}
 		i += 1
 	}
+	// Cell 5: is every box's list in page order (`db-ix-next`)?
+	var sorted int32 = 1
+	var bb int32 = 0
+	for (sorted == 1) && (bb < nb) {
+		var mm int32 = port.CellsAt(ix, boff+bb) + 1
+		var mhi int32 = port.CellsAt(ix, (boff+bb)+1)
+		for mm < mhi {
+			if round.RdFpAt(placed, port.CellsAt(ix, bmem+mm), round.RdFpPage()) < round.RdFpAt(placed, port.CellsAt(ix, bmem+(mm-1)), round.RdFpPage()) {
+				sorted = 0
+			}
+			mm += 1
+		}
+		bb += 1
+	}
+	port.CellsSet(ix, 5, sorted)
 	// The per-page offsets, then the marks and cursors, counted;
 	// then the step list, filled.
 	var poff int32 = port.CellsLen(ix)

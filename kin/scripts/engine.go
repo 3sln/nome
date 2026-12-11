@@ -739,6 +739,120 @@ func main() {
 			grows(gsmall, glarge, 6, "CPU"), "linear")
 	}
 
+	// D1664, D1665, D1666 (B21 ST32, ST33, ST24; docs/research/scale-hunt-2026-12.md
+	// §8): WHAT STILL GREW. Pages of alternating geometry copied the token
+	// arena and carried progress over every box (`fl-tok-sync`,
+	// `fl-progress-carry-rows`), walked every child after the resumed one in
+	// the named-page flow (the path summary there too) and scanned a long box's
+	// placements from its first for each page (`db-ix-next` halving); one
+	// long paragraph scanned its whole glyph buffer for each line's stretch
+	// (`pa-line-stretch-s`) and drew every line of itself on every page
+	// (`db-feature-text`). Each at n and 4n as D1652's rows; the limits sit
+	// between the two forms measured (Go render CLI, this machine, min of
+	// three): see each call. ST33's floats (D1665) have no row: at a size
+	// the gate can afford the fixed forms differ by under 15% (scalegen's
+	// floats at 125 and 500, Go: 6.3x before, 5.7x after), which is noise;
+	// `nome.pagelocaltest` holds its index to the one built again instead.
+	if filter == "" || strings.Contains("D1664 scale hunt: page geometry, one long paragraph scale linearly", filter) {
+		lex := []string{"ledger", "account", "balance", "quarter", "forecast", "budget", "the", "of", "and", "margin"}
+		words := func(i, n int) string {
+			var b strings.Builder
+			for k := 0; k < n; k++ {
+				if k > 0 {
+					b.WriteByte(' ')
+				}
+				b.WriteString(lex[(i*7+k*3)%len(lex)])
+			}
+			return b.String()
+		}
+		base := `@page{size:400px 300px;margin:20px}body{margin:0;font:10px/14px sans-serif}`
+		// A page a section, each page's geometry not the last's, and next to
+		// nothing on it: what a page costs beyond its own content is what grew.
+		breaks := func(n int) string {
+			var b strings.Builder
+			b.WriteString(`<style>` + base + `@page wide{size:500px 300px}@page narrow{size:300px 400px}` +
+				`section{break-before:page}.w{page:wide}.n{page:narrow}</style>`)
+			cls := []string{"w", "n"}
+			for i := 0; i < n; i++ {
+				fmt.Fprintf(&b, "<section class=%s>%d</section>", cls[i%2], i)
+			}
+			return b.String()
+		}
+		paragraph := func(n int) string {
+			return `<style>` + base + `p{text-align:justify}</style><p>` + words(1, n) + `</p>`
+		}
+		cost := func(src string) (float64, int) {
+			best, pages := math.Inf(1), 0
+			for i := 0; i < 3; i++ {
+				t0 := cpuNow()
+				e := mustNome(nomeapi.New(nomeapi.NewConfig()))
+				d := mustNome(e.Expand(src))
+				mustNome(d.Resolve(e))
+				p := mustNome(e.Project(d, nomeapi.Medium{Inline: 360 * 64, FirstRoom: 260 * 64, NextRoom: 260 * 64}))
+				mustNome(e.Emit(p, d))
+				pages = int(p.Pages())
+				if c := cpuNow() - t0; c < best {
+					best = c
+				}
+			}
+			return best, pages
+		}
+		ratio := func(name string, gen func(int) string, n int, limit float64) {
+			small, sp := cost(gen(n))
+			large, lp := cost(gen(4 * n))
+			pagesOK := "4x the pages"
+			if lp*8 < sp*4*7 || lp*8 > sp*4*9 {
+				pagesOK = fmt.Sprintf("%d and %d pages", sp, lp)
+			}
+			check("D1664 scale hunt: "+name+": n and 4n", pagesOK, "4x the pages")
+			verdict := "linear"
+			if large >= limit*small {
+				verdict = fmt.Sprintf("%.1fx the CPU for 4x the input (%.3f s, %.3f s)", large/small, small, large)
+			}
+			check(fmt.Sprintf("D1664 scale hunt: %s: 4n costs under %.1fx n", name, limit), verdict, "linear")
+		}
+		// Before 5.9x, after 3.5x (1,500 and 6,000 pages).
+		ratio("alternating page geometry, its rest (ST32)", breaks, 1500, 4.7)
+		// Before 10.4x, after 2.6x (3,000 and 12,000 words).
+		ratio("one long paragraph (ST24)", paragraph, 3000, 5)
+	}
+
+	// D1664: D1652'S BOUND, HELD FROM ABOVE. `bl-mc-cut` answers a multicol
+	// measure that does not fit when `ncol x hi >= tp - (ncol - 1) x mp` passes
+	// the cap; a bound that over-estimated `hi` would call a multicol that fits
+	// too tall, and a `break-inside: avoid` one would move to the next page.
+	// Six one-line paragraphs (14px lines), 40px margins, the first's top
+	// margin none, in two columns: one column is 6 x 14 + 5 x 40 = 284 (`tp`),
+	// and balanced, three a column with the margin at the break truncated
+	// (css-break-3 5.2), each column 3 x 14 + 2 x 40 = 122 -- exactly the
+	// bound (284 - 40) / 2. With 126px left on the page it fits there (a
+	// bound of tp / ncol = 142, the margins not taken off, would not); with
+	// 121px it does not, and goes whole to the next page.
+	if filter == "" || strings.Contains("D1664 multicol measure: the cut's bound never over-estimates the balanced height", filter) {
+		e := mustNome(nomeapi.New(nomeapi.NewConfig()))
+		pageOfSection := func(left int) string {
+			src := fmt.Sprintf(`<style>body{margin:0;font:10px/14px sans-serif}.pre{height:%dpx}`+
+				`section{columns:2;column-gap:10px;column-fill:balance;break-inside:avoid}`+
+				`section p{margin:40px 0}section p:first-child{margin-top:0}</style>`+
+				`<div class=pre></div><section><p>alpha</p><p>bravo</p><p>charlie</p><p>delta</p>`+
+				`<p>echo</p><p>foxtrot</p></section><p>after</p>`, 260-left)
+			d := mustNome(e.Expand(src))
+			mustNome(d.Resolve(e))
+			pr := mustNome(e.Project(d, nomeapi.Medium{Inline: 360 * 64, FirstRoom: 260 * 64, NextRoom: 260 * 64}))
+			var out []string
+			for b := int32(0); b < d.BoxCount(e); b++ {
+				if el := d.BoxAt(e, b, boxtree.BfEl()); el >= 0 && d.TagName(el) == "section" {
+					out = append(out, fmt.Sprint(pr.PageOf(b)))
+				}
+			}
+			return strings.Join(out, " ")
+		}
+		check("D1664 multicol measure: the cut's bound never over-estimates the balanced height: 122px of columns in 126px stay on the page",
+			pageOfSection(126), "0")
+		check("D1664 multicol measure: the cut's bound never over-estimates the balanced height: and in 121px go to the next",
+			pageOfSection(121), "1")
+	}
+
 	if filter == "" || strings.Contains("BA4 shaping", filter) {
 		font, err := os.ReadFile(filepath.Join(os.Args[1], "../fonts/LiberationSansBold.ttf"))
 		if err != nil {

@@ -6344,6 +6344,22 @@ pub(crate) fn rd_mirror_band_side(side: i32) -> i32 {
     }
     return 1 - side;
 }
+pub(crate) fn rd_para_flt_row(bands: &mut crate::port::Cells, i: i32, rtl: i32, avail: i32, mut scratch: &mut crate::port::Cells) -> i32 {
+    // Row `i` of `bands` as `nome.floats`' five cells, in the
+    // paragraph's direction (`rd-para-flts`).
+    if rtl == 0 {
+        crate::port::cells_push(scratch, rd_bands_at(bands, i, rd_bands_side()));
+        crate::port::cells_push(scratch, rd_bands_at(bands, i, rd_bands_inline_start()));
+        crate::port::cells_push(scratch, rd_bands_at(bands, i, rd_bands_inline_end()));
+    } else {
+        crate::port::cells_push(scratch, rd_mirror_band_side(rd_bands_at(bands, i, rd_bands_side())));
+        crate::port::cells_push(scratch, avail - rd_bands_at(bands, i, rd_bands_inline_end()));
+        crate::port::cells_push(scratch, avail - rd_bands_at(bands, i, rd_bands_inline_start()));
+    }
+    crate::port::cells_push(scratch, rd_bands_at(bands, i, rd_bands_block_start()));
+    crate::port::cells_push(scratch, rd_bands_at(bands, i, rd_bands_block_end()));
+    return 0;
+}
 pub fn rd_para_flts(bands: &mut crate::port::Cells, r#box: i32, rtl: i32, avail: i32, mut scratch: &mut crate::port::Cells) -> i32 {
     // One paragraph's float arena, filtered out of `rd-para-bands`'
     // rows by box id -- `nome.floats`' own five cells per row, ready
@@ -6366,22 +6382,34 @@ pub fn rd_para_flts(bands: &mut crate::port::Cells, r#box: i32, rtl: i32, avail:
     let mut got: i32 = 0;
     while i < n {
         if rd_bands_at(bands, i, rd_bands_para()) == r#box {
-            if rtl == 0 {
-                crate::port::cells_push(scratch, rd_bands_at(bands, i, rd_bands_side()));
-                crate::port::cells_push(scratch, rd_bands_at(bands, i, rd_bands_inline_start()));
-                crate::port::cells_push(scratch, rd_bands_at(bands, i, rd_bands_inline_end()));
-            } else {
-                crate::port::cells_push(scratch, rd_mirror_band_side(rd_bands_at(bands, i, rd_bands_side())));
-                crate::port::cells_push(scratch, avail - rd_bands_at(bands, i, rd_bands_inline_end()));
-                crate::port::cells_push(scratch, avail - rd_bands_at(bands, i, rd_bands_inline_start()));
-            }
-            crate::port::cells_push(scratch, rd_bands_at(bands, i, rd_bands_block_start()));
-            crate::port::cells_push(scratch, rd_bands_at(bands, i, rd_bands_block_end()));
+            rd_para_flt_row(bands, i, rtl, avail, scratch);
             got += 1;
         }
         i += 1;
     }
     return got;
+}
+pub fn rd_para_flts_ix(bands: &mut crate::port::Cells, ix: &mut crate::port::Cells, rowlist: &mut crate::port::Cells, r#box: i32, rtl: i32, avail: i32, mut scratch: &mut crate::port::Cells) -> i32 {
+    // ST33 (D1665): `rd-para-flts` read through `tc-band-index`'s answer
+    // for these `bands` -- `ix` two cells a box (first entry in
+    // `rowlist`, count), `rowlist` each box's rows in row order -- so a
+    // paragraph costs its own rows, not the table's: the filter was a
+    // scan of every row for each paragraph, paragraphs x rows. The same
+    // rows in the same order, since the list holds exactly the rows
+    // naming `box`, ascending. An index too short for `box` (none
+    // built) scans as before.
+    if (r#box < 0) || (((r#box * 2) + 1) >= crate::port::cells_len(ix)) {
+        return rd_para_flts(bands, r#box, rtl, avail, scratch);
+    }
+    crate::port::cells_drop(scratch, 0);
+    let lo: i32 = crate::port::cells_at(ix, r#box * 2);
+    let cnt: i32 = crate::port::cells_at(ix, (r#box * 2) + 1);
+    let mut k: i32 = 0;
+    while k < cnt {
+        rd_para_flt_row(bands, crate::port::cells_at(rowlist, lo + k), rtl, avail, scratch);
+        k += 1;
+    }
+    return cnt;
 }
 pub fn rd_bands_same(a: &mut crate::port::Cells, b: &mut crate::port::Cells) -> i32 {
     // 1 when two band arenas hold the same rows in the same order --

@@ -769,6 +769,21 @@ pub(crate) fn db_feature_text(runs: &mut crate::port::Cells, lines: i32, start: 
         if shown == 1 {
             aside = db_line_owner(windows, p, line, owner, aside, tape);
         }
+        // ST24 (D1666): A LINE THE WINDOW DOES NOT HOLD IS STEPPED OVER --
+        // its glyphs' metadata only, which is where the next line's
+        // starts -- and the lines past the window not read at all: each
+        // page's fragment of one long paragraph walked every glyph of it.
+        if shown == 0 {
+            if line >= to {
+                line = lines;
+                g = count;
+            } else {
+                while g < count {
+                    meta = db_meta_next(runs, meta);
+                    g += 1;
+                }
+            }
+        }
         while g < count {
             let code: i32 = crate::port::cells_at(runs, meta);
             let key: i32 = crate::port::cells_at(runs, (at + 1) + (g * 3));
@@ -2743,6 +2758,14 @@ pub fn db_ix_next(ix: &mut crate::port::Cells, placed: &mut crate::port::Cells, 
     // walk asks again past each one it painted -- in placement order,
     // which is the columns' order, and which `rd-line-windows` leans on
     // to give each its own lines.
+    // 
+    // ST32 (D1664): AND WHERE EVERY BOX'S PLACEMENTS ARE IN PAGE ORDER
+    // (cell 5), the first past `after` on `page` is found by halving: a
+    // box on every page -- the root, a long section -- was scanned from
+    // its first placement for each page, pages x pages. Both tests are
+    // monotone along the list (placements ascending, pages not
+    // descending), so the first member passing both is the later of the
+    // two first members, and it is the answer when it is on `page`.
     let at: i32 = db_ix_placements(ix, r#box);
     if at < 0 {
         return -1;
@@ -2751,6 +2774,39 @@ pub fn db_ix_next(ix: &mut crate::port::Cells, placed: &mut crate::port::Cells, 
     let mem: i32 = (crate::port::cells_at(ix, 2) + nb) + 1;
     let hi: i32 = crate::port::cells_at(ix, at + 1);
     let mut m: i32 = crate::port::cells_at(ix, at);
+    if crate::port::cells_at(ix, 5) == 1 {
+        let mut lo1: i32 = m;
+        let mut hi1: i32 = hi;
+        let mut lo2: i32 = m;
+        let mut hi2: i32 = hi;
+        while lo1 < hi1 {
+            let mid: i32 = lo1 + ((hi1 - lo1) / 2);
+            if rd_fp_at(placed, crate::port::cells_at(ix, mem + mid), rd_fp_page()) < page {
+                lo1 = mid + 1;
+            } else {
+                hi1 = mid;
+            }
+        }
+        while lo2 < hi2 {
+            let mid2: i32 = lo2 + ((hi2 - lo2) / 2);
+            if crate::port::cells_at(ix, mem + mid2) <= after {
+                lo2 = mid2 + 1;
+            } else {
+                hi2 = mid2;
+            }
+        }
+        if lo1 < lo2 {
+            lo1 = lo2;
+        }
+        if lo1 >= hi {
+            return -1;
+        }
+        let q: i32 = crate::port::cells_at(ix, mem + lo1);
+        if rd_fp_at(placed, q, rd_fp_page()) == page {
+            return q;
+        }
+        return -1;
+    }
     while m < hi {
         let p: i32 = crate::port::cells_at(ix, mem + m);
         if p > after {
@@ -2844,12 +2900,13 @@ pub fn db_index(order: &mut crate::port::Cells, placed: &mut crate::port::Cells,
     }
     crate::port::cells_push(ix, nb);
     crate::port::cells_push(ix, np);
-    crate::port::cells_push(ix, 5);
+    crate::port::cells_push(ix, 6);
+    crate::port::cells_push(ix, 0);
     crate::port::cells_push(ix, 0);
     crate::port::cells_push(ix, 0);
     // The per-box offsets, the placements, the cursors.
     db_ix_push_zeros(ix, (nb + 1) + (n + nb));
-    let boff: i32 = 5;
+    let boff: i32 = 6;
     let bmem: i32 = boff + (nb + 1);
     let bcur: i32 = bmem + n;
     i = 0;
@@ -2875,6 +2932,21 @@ pub fn db_index(order: &mut crate::port::Cells, placed: &mut crate::port::Cells,
         }
         i += 1;
     }
+    // Cell 5: is every box's list in page order (`db-ix-next`)?
+    let mut sorted: i32 = 1;
+    let mut bb: i32 = 0;
+    while (sorted == 1) && (bb < nb) {
+        let mut mm: i32 = crate::port::cells_at(ix, boff + bb) + 1;
+        let mhi: i32 = crate::port::cells_at(ix, (boff + bb) + 1);
+        while mm < mhi {
+            if rd_fp_at(placed, crate::port::cells_at(ix, bmem + mm), rd_fp_page()) < rd_fp_at(placed, crate::port::cells_at(ix, bmem + (mm - 1)), rd_fp_page()) {
+                sorted = 0;
+            }
+            mm += 1;
+        }
+        bb += 1;
+    }
+    crate::port::cells_set(ix, 5, sorted);
     // The per-page offsets, then the marks and cursors, counted;
     // then the step list, filled.
     let poff: i32 = crate::port::cells_len(ix);

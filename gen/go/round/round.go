@@ -6734,6 +6734,23 @@ func rdMirrorBandSide(side int32) int32 {
 	return 1 - side
 }
 
+func rdParaFltRow(bands *port.Cells, i int32, rtl int32, avail int32, scratch *port.Cells) int32 {
+	// Row `i` of `bands` as `nome.floats`' five cells, in the
+	// paragraph's direction (`rd-para-flts`).
+	if rtl == 0 {
+		port.CellsPush(scratch, RdBandsAt(bands, i, RdBandsSide()))
+		port.CellsPush(scratch, RdBandsAt(bands, i, RdBandsInlineStart()))
+		port.CellsPush(scratch, RdBandsAt(bands, i, RdBandsInlineEnd()))
+	} else {
+		port.CellsPush(scratch, rdMirrorBandSide(RdBandsAt(bands, i, RdBandsSide())))
+		port.CellsPush(scratch, avail-RdBandsAt(bands, i, RdBandsInlineEnd()))
+		port.CellsPush(scratch, avail-RdBandsAt(bands, i, RdBandsInlineStart()))
+	}
+	port.CellsPush(scratch, RdBandsAt(bands, i, RdBandsBlockStart()))
+	port.CellsPush(scratch, RdBandsAt(bands, i, RdBandsBlockEnd()))
+	return 0
+}
+
 func RdParaFlts(bands *port.Cells, box int32, rtl int32, avail int32, scratch *port.Cells) int32 {
 	// One paragraph's float arena, filtered out of `rd-para-bands`'
 	// rows by box id -- `nome.floats`' own five cells per row, ready
@@ -6756,22 +6773,37 @@ func RdParaFlts(bands *port.Cells, box int32, rtl int32, avail int32, scratch *p
 	var got int32 = 0
 	for i < n {
 		if RdBandsAt(bands, i, RdBandsPara()) == box {
-			if rtl == 0 {
-				port.CellsPush(scratch, RdBandsAt(bands, i, RdBandsSide()))
-				port.CellsPush(scratch, RdBandsAt(bands, i, RdBandsInlineStart()))
-				port.CellsPush(scratch, RdBandsAt(bands, i, RdBandsInlineEnd()))
-			} else {
-				port.CellsPush(scratch, rdMirrorBandSide(RdBandsAt(bands, i, RdBandsSide())))
-				port.CellsPush(scratch, avail-RdBandsAt(bands, i, RdBandsInlineEnd()))
-				port.CellsPush(scratch, avail-RdBandsAt(bands, i, RdBandsInlineStart()))
-			}
-			port.CellsPush(scratch, RdBandsAt(bands, i, RdBandsBlockStart()))
-			port.CellsPush(scratch, RdBandsAt(bands, i, RdBandsBlockEnd()))
+			rdParaFltRow(bands, i, rtl, avail, scratch)
 			got += 1
 		}
 		i += 1
 	}
 	return got
+}
+
+func RdParaFltsIx(bands *port.Cells, ix *port.Cells, rowlist *port.Cells, box int32, rtl int32, avail int32, scratch *port.Cells) int32 {
+	ixV := ix.V
+	rowlistV := rowlist.V
+	// ST33 (D1665): `rd-para-flts` read through `tc-band-index`'s answer
+	// for these `bands` -- `ix` two cells a box (first entry in
+	// `rowlist`, count), `rowlist` each box's rows in row order -- so a
+	// paragraph costs its own rows, not the table's: the filter was a
+	// scan of every row for each paragraph, paragraphs x rows. The same
+	// rows in the same order, since the list holds exactly the rows
+	// naming `box`, ascending. An index too short for `box` (none
+	// built) scans as before.
+	if (box < 0) || (((box * 2) + 1) >= int32(len(ixV))) {
+		return RdParaFlts(bands, box, rtl, avail, scratch)
+	}
+	port.CellsDrop(scratch, 0)
+	var lo int32 = ixV[box*2]
+	var cnt int32 = ixV[(box*2)+1]
+	var k int32 = 0
+	for k < cnt {
+		rdParaFltRow(bands, rowlistV[lo+k], rtl, avail, scratch)
+		k += 1
+	}
+	return cnt
 }
 
 func RdBandsSame(a *port.Cells, b *port.Cells) int32 {

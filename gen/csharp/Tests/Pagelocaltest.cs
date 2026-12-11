@@ -129,4 +129,159 @@ public static class Pagelocaltest {
         Port.AssertEq(Projloop.PjPageCands(list, pbands, tbands, picked, 1, pins, hent, hrows, cand, nb), 1, "its rows are gone");
         Port.AssertEq(Port.CellsAt(nb, 1), 0, "to none");
     }
+    internal static int PlNext(int s) {
+        int m = (s * 75) + 74;
+        return m - ((m / 65537) * 65537);
+    }
+    internal static int PlPick(int s, int n) {
+        return s - ((s / n) * n);
+    }
+    internal static int PlSame(Port.Cells a, Port.Cells b) {
+        if (Port.CellsLen(a) != Port.CellsLen(b)) {
+            return 0;
+        }
+        int i = 0;
+        while (i < Port.CellsLen(a)) {
+            if (Port.CellsAt(a, i) != Port.CellsAt(b, i)) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    internal static int PlFltsHold(Port.Cells bands, Port.Cells ix, Port.Cells rl, int nbx) {
+        // 1 when every box's floats through the index are the scan's, both
+        // directions.
+        Port.Cells a = Port.NewCells();
+        Port.Cells b = Port.NewCells();
+        int box = 0;
+        while (box < nbx) {
+            int rtl = 0;
+            while (rtl < 2) {
+                if (Round.RdParaFlts(bands, box, rtl, 500, a) != Round.RdParaFltsIx(bands, ix, rl, box, rtl, 500, b)) {
+                    return 0;
+                }
+                if (PlSame(a, b) == 0) {
+                    return 0;
+                }
+                rtl += 1;
+            }
+            box += 1;
+        }
+        return 1;
+    }
+    [Xunit.Fact]
+    public static void TestTheKeptBandIndexIsTheIndexBuiltAgain() {
+        Port.Cells tbands = Port.NewCells();
+        Port.Cells plain = Port.NewCells();
+        Port.Cells nb = Port.NewCells();
+        Port.Cells rowsof = Port.NewCells();
+        Port.Cells rowsof2 = Port.NewCells();
+        Port.Cells ix = Port.NewCells();
+        Port.Cells rl = Port.NewCells();
+        Port.Cells ix2 = Port.NewCells();
+        Port.Cells rl2 = Port.NewCells();
+        int s = 41;
+        int tr = 0;
+        int kept = 0;
+        int holds = 0;
+        int flts = 0;
+        int steps = 0;
+        int inplace = 0;
+        while (tr < 40) {
+            int nbx = 4 + PlPick(tr, 12);
+            int ok = 1;
+            int p = 0;
+            Port.CellsDrop(tbands, 0);
+            Port.CellsDrop(rowsof, 0);
+            Port.CellsDrop(rowsof2, 0);
+            Port.CellsFill(rowsof, nbx, 0);
+            Port.CellsFill(rowsof2, nbx, 0);
+            // A table in paragraph order: each box none to three rows.
+            while (p < nbx) {
+                s = PlNext(s);
+                int k = PlPick(s, 4);
+                while (k > 0) {
+                    s = PlNext(s);
+                    Row(tbands, p, PlPick(s, 50), 50 + PlPick(s, 90));
+                    k -= 1;
+                }
+                p += 1;
+            }
+            Port.CellsDrop(plain, 0);
+            Port.CellsAppend(plain, tbands, 0, Port.CellsLen(tbands));
+            if (Textpass.TpBandIndexSorted(tbands, nbx, ix, rl) < 0) {
+                ok = 0;
+            }
+            // Five refits, each putting in one to three paragraphs at or
+            // past a random one, the rest of their rows new.
+            int step = 0;
+            while (step < 5) {
+                Port.CellsDrop(nb, 0);
+                s = PlNext(s);
+                int q = PlPick(s, nbx);
+                int m = 1 + PlPick(s, 3);
+                while ((m > 0) && (q < nbx)) {
+                    s = PlNext(s);
+                    int cnt = PlPick(s, 3);
+                    int c = 0;
+                    Port.CellsPush(nb, q);
+                    Port.CellsPush(nb, cnt * 6);
+                    while (c < cnt) {
+                        s = PlNext(s);
+                        Row(nb, q, PlPick(s, 40), 40 + PlPick(s, 99));
+                        c += 1;
+                    }
+                    s = PlNext(s);
+                    q += PlPick(s, 3);
+                    m -= 1;
+                }
+                // Whether every paragraph keeps its count of rows: the
+                // replace then writes in place.
+                int at = 0;
+                int same = 1;
+                Port.Cells had = Port.NewCells();
+                while (at < Port.CellsLen(nb)) {
+                    if (Projloop.PjRowsFor(tbands, Port.CellsAt(nb, at), had) != Port.CellsAt(nb, at + 1)) {
+                        same = 0;
+                    }
+                    at += 2 + Port.CellsAt(nb, at + 1);
+                }
+                if (same == 1) {
+                    inplace += 1;
+                }
+                ok = Projloop.PjIxReplace(tbands, nb, rowsof, nbx, ix, rl, ok);
+                // The reference: each paragraph put in alone (`pj-bands-put`).
+                int at2 = 0;
+                Port.Cells one = Port.NewCells();
+                while (at2 < Port.CellsLen(nb)) {
+                    int cnt2 = Port.CellsAt(nb, at2 + 1);
+                    Port.CellsDrop(one, 0);
+                    Port.CellsAppend(one, nb, at2 + 2, cnt2);
+                    Projloop.PjBandsPut(plain, Port.CellsAt(nb, at2), one);
+                    at2 += 2 + cnt2;
+                }
+                steps += 1;
+                if (PlSame(tbands, plain) == 1) {
+                    holds += 1;
+                }
+                if (ok == 1) {
+                    kept += 1;
+                    Textpass.TpBandIndexSorted(plain, nbx, ix2, rl2);
+                    if ((PlSame(ix, ix2) == 1) && (PlSame(rl, rl2) == 1)) {
+                        holds += 1;
+                    } else {
+                        holds -= 1000;
+                    }
+                    flts += PlFltsHold(tbands, ix, rl, nbx);
+                }
+                step += 1;
+            }
+            tr += 1;
+        }
+        Port.AssertThat((inplace > 10) && (inplace < (steps - 10)), "refits in place and refits that move rows, both");
+        Port.AssertEq(holds, steps + kept, "the table is each paragraph's put alone, and the kept index the one built again");
+        Port.AssertEq(kept, steps, "a table in paragraph order keeps its index through every refit");
+        Port.AssertEq(flts, kept, "each paragraph's floats through the index are the scan's");
+    }
 }

@@ -760,6 +760,75 @@ func flProgressCarry(boxes *port.Cells, model *port.Cells, extents *port.Cells, 
 	return 0
 }
 
+func flProgressCarryRows(frags *port.Cells, from int32, boxes *port.Cells, model *port.Cells, extents *port.Cells, tokens *port.Cells, stamp *port.Cells, page int32, dirty *port.Cells) int32 {
+	extentsV := extents.V
+	tokensV := tokens.V
+	// ST32 (D1664): `fl-progress-carry` over the boxes of rows `from`
+	// on, each once (`stamp`), not over every box. A box's cell is a
+	// resume point only where `rd-tokens` set it from the last accepted
+	// page's rows -- it undoes every earlier row's -- so the boxes past
+	// those carry nothing; and each box's carry reads and writes its own
+	// cells alone, so the order is not the answer's. `dirty` gets each
+	// cell written (`fl-tok-sync`).
+	var n int32 = int32(len(extentsV))
+	var r int32 = from
+	for port.CellsLen(stamp) < n {
+		port.CellsPush(stamp, -1)
+	}
+	for r < fragment.FrCount(frags) {
+		var box int32 = fragment.FrAt(frags, r, fragment.FfBox())
+		if (box >= 0) && (box < n) {
+			if port.CellsAt(stamp, box) != page {
+				port.CellsSet(stamp, box, page)
+				if blocklayout.BlTokenAt(tokens, box) >= 0 {
+					var before int32 = extentsV[box]
+					var used int32 = blocklayout.BlConsumedAt(tokens, boxes, box)
+					var extent int32 = flProgressExtent(model, box)
+					if (before > 0) && ((used > 0) && (before != extent)) {
+						tokensV[blocklayout.BlConsumedCell(boxes, box)] = lu.LuScale(used, extent, before)
+						port.CellsPush(dirty, blocklayout.BlConsumedCell(boxes, box))
+					}
+				}
+			}
+		}
+		r += 1
+	}
+	return 0
+}
+
+func flTokSync(tokens *port.Cells, current *port.Cells, nb int32, dirty *port.Cells, tlog *port.Cells, whole int32) int32 {
+	// ST32 (D1664): `current` made `tokens` again, as `fl-copy` does,
+	// by the cells that can differ: those `dirty` and `tlog` (cell and
+	// old value pairs, `rd-tok-put`) name, written into one and not the
+	// other since the last sync, and the page cells the layout writes
+	// (`rd-token-room`; its overlays are undone before it answers). A
+	// length that differs, or `whole`, copies the lot.
+	if (whole > 0) || (port.CellsLen(tokens) != port.CellsLen(current)) {
+		flCopy(tokens, current)
+	} else {
+		var i int32 = 0
+		for i < port.CellsLen(dirty) {
+			var at int32 = port.CellsAt(dirty, i)
+			port.CellsSet(current, at, port.CellsAt(tokens, at))
+			i += 1
+		}
+		i = 0
+		for i < port.CellsLen(tlog) {
+			var at2 int32 = port.CellsAt(tlog, i)
+			port.CellsSet(current, at2, port.CellsAt(tokens, at2))
+			i += 2
+		}
+		i = nb
+		for (i < (nb + 3)) && (i < port.CellsLen(tokens)) {
+			port.CellsSet(current, i, port.CellsAt(tokens, i))
+			i += 1
+		}
+	}
+	port.CellsDrop(dirty, 0)
+	port.CellsDrop(tlog, 0)
+	return 0
+}
+
 func flBoxInk(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, text *port.Cells, imgs *port.Cells, b int32, depth int32) int32 {
 	// D1430: whether box `b`'s subtree holds printable content other
 	// than backgrounds and borders (css-page-3 3.2): a text box with a
@@ -954,6 +1023,9 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 	var progressExtents *port.Cells = port.NewCells()
 	var acceptedWidth int32 = -1
 	var acceptedHeight int32 = -1
+	var cstamp *port.Cells = port.NewCells()
+	var tdirty *port.Cells = port.NewCells()
+	var tlog *port.Cells = port.NewCells()
 	var gas *port.Cells = port.NewCells()
 	var consumed *port.Cells = port.NewCells()
 	var parents *port.Cells = port.NewCells()
@@ -1064,13 +1136,19 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 			}
 			if (tracks > 0) || (((pw != acceptedWidth) || (ph != acceptedHeight)) || (side != acceptedSide)) {
 				transformed = 1
-				flCopy(tokens, currentTokens)
+				// ST32 (D1664): the cells that differ, not the arena;
+				// the carry over the last page's boxes, not every box.
+				flTokSync(tokens, currentTokens, boxtree.BxCount(boxes), tdirty, tlog, tracks)
 				if tracks > 0 {
 					flCopy(facts, mainFacts)
 					flSizeContinuation(boxes, kids, mainModel, tokens, consumed, previous, regrouped, mainFacts, currentTokens)
 				}
 				if ((pw != acceptedWidth) || (ph != acceptedHeight)) || (side != acceptedSide) {
-					flProgressCarry(boxes, mainModel, progressExtents, currentTokens)
+					if tracks > 0 {
+						flProgressCarry(boxes, mainModel, progressExtents, currentTokens)
+					} else {
+						flProgressCarryRows(frags, prevmark, boxes, mainModel, progressExtents, currentTokens, cstamp, page, tdirty)
+					}
 				}
 			}
 		}
@@ -1166,9 +1244,20 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 						var trialCount int32 = fragment.FrCount(trialFrags)
 						var trialLinksN int32 = fragment.FlCount(trialLinks)
 						rootfrag = fragment.FrAppend(frags, links, trialFrags, trialLinks, 0, trialCount, 0, trialLinksN, frag)
-						round.RdTokens(frags, tokens, prevmark, mark, boxtree.BxCount(boxes))
+						// ST32 (D1664): logged where `current-tokens` is
+						// made again from it (`fl-tok-sync`), and with the
+						// path summary (D1629) where no grid moves an item's
+						// cell, so `rd-deepest` and the layout's pending
+						// walk read the path, not every child after it.
+						round.RdTokensIn(frags, tokens, prevmark, mark, boxtree.BxCount(boxes), tlog, transformed)
+						if tracks == 0 {
+							round.RdPendSummary(frags, tokens, boxes, kids, mark, root, tlog, transformed)
+						}
 						if transformed == 0 {
 							round.RdTokens(frags, currentTokens, prevmark, mark, boxtree.BxCount(boxes))
+							if tracks == 0 {
+								round.RdPendSummary(frags, currentTokens, boxes, kids, mark, root, port.NewCells(), 0)
+							}
 						}
 						if done == 0 {
 							flProgressSave(frags, boxes, mainModel, mark, progressExtents)
@@ -1186,7 +1275,7 @@ func FlRun(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, pages *p
 			}
 		}
 		if transformed == 1 {
-			flCopy(tokens, currentTokens)
+			flTokSync(tokens, currentTokens, boxtree.BxCount(boxes), tdirty, tlog, tracks)
 		}
 		if (mainroom == 0) || ((rootfrag >= 0) && (fragment.FrAt(frags, rootfrag, fragment.FfBlockSize()) == 0)) {
 			var prefix int32 = FlCalledPrefix(called, from)

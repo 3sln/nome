@@ -21,10 +21,13 @@
 ;; block end.
 (ns nome.pagelocaltest
   (:require [nome.lang :refer [I32 Cells]]
-            [nome.test :refer [deftest assert-eq new-cells]]
-            [nome.port :refer [cells-push cells-drop cells-at cells-len cells-fill]]
-            [nome.projloop :refer [pj-rows-for pj-bands-put pj-page-cands pj-bands-replace]]
-            [kin.lang :refer [defn return let set while if do comment
+            [nome.test :refer [deftest assert-eq assert-that new-cells]]
+            [nome.port :refer [cells-push cells-drop cells-at cells-len cells-fill cells-append]]
+            [nome.projloop :refer [pj-rows-for pj-bands-put pj-page-cands pj-bands-replace
+                                   pj-ix-replace]]
+            [nome.textpass :refer [tp-band-index-sorted tc-band-index]]
+            [nome.round :refer [rd-para-flts rd-para-flts-ix]]
+            [kin.lang :refer [defn return let set while if do comment and
                               + - * < > <= >= == != quot]]))
 
 (defn ^I32 row [^:mut ^Cells a ^I32 para ^I32 bs ^I32 be]
@@ -122,3 +125,111 @@
     (assert-eq (pj-page-cands list pbands tbands picked 1 pins hent hrows cand nb) 1
                "its rows are gone")
     (assert-eq (cells-at nb 1) 0 "to none")))
+
+;; ST33 (D1665): THE INDEX KEPT ACROSS REFITS. `pj-ix-replace` puts a page's
+;; paragraphs in as `pj-bands-replace` does and keeps `tp-band-index-sorted`'s
+;; answer by the rows it rewrote; `rd-para-flts-ix` reads a paragraph's floats
+;; through such an index. On random tables in paragraph order and random
+;; replacements, both are held to the whole computations, cell for cell.
+
+(defn ^I32 pl-next [^I32 s]
+  (let [^I32 m (+ (* s 75) 74)]
+    (return (- m (* (quot m 65537) 65537)))))
+
+(defn ^I32 pl-pick [^I32 s ^I32 n]
+  (return (- s (* (quot s n) n))))
+
+(defn ^I32 pl-same [^Cells a ^Cells b]
+  (if (!= (cells-len a) (cells-len b)) (return 0))
+  (let [^:mut ^I32 i 0]
+    (while (< i (cells-len a))
+      (do (if (!= (cells-at a i) (cells-at b i)) (return 0))
+          (set i (+ i 1)))))
+  (return 1))
+
+(defn ^I32 pl-flts-hold [^Cells bands ^Cells ix ^Cells rl ^I32 nbx]
+  (comment "1 when every box's floats through the index are the scan's, both")
+  (comment "directions.")
+  (let [^Cells a (new-cells) ^Cells b (new-cells) ^:mut ^I32 box 0]
+    (while (< box nbx)
+      (do (let [^:mut ^I32 rtl 0]
+            (while (< rtl 2)
+              (do (if (!= (rd-para-flts bands box rtl 500 a) (rd-para-flts-ix bands ix rl box rtl 500 b))
+                    (return 0))
+                  (if (== (pl-same a b) 0) (return 0))
+                  (set rtl (+ rtl 1)))))
+          (set box (+ box 1)))))
+  (return 1))
+
+(deftest test-the-kept-band-index-is-the-index-built-again
+  (let [^Cells tbands (new-cells) ^Cells plain (new-cells) ^Cells nb (new-cells)
+        ^Cells rowsof (new-cells) ^Cells rowsof2 (new-cells)
+        ^Cells ix (new-cells) ^Cells rl (new-cells)
+        ^Cells ix2 (new-cells) ^Cells rl2 (new-cells)
+        ^:mut ^I32 s 41 ^:mut ^I32 tr 0 ^:mut ^I32 kept 0 ^:mut ^I32 holds 0
+        ^:mut ^I32 flts 0 ^:mut ^I32 steps 0 ^:mut ^I32 inplace 0]
+    (while (< tr 40)
+      (let [^I32 nbx (+ 4 (pl-pick tr 12)) ^:mut ^I32 ok 1 ^:mut ^I32 p 0]
+        (cells-drop tbands 0) (cells-drop rowsof 0) (cells-drop rowsof2 0)
+        (cells-fill rowsof nbx 0) (cells-fill rowsof2 nbx 0)
+        (comment "A table in paragraph order: each box none to three rows.")
+        (while (< p nbx)
+          (do (set s (pl-next s))
+              (let [^:mut ^I32 k (pl-pick s 4)]
+                (while (> k 0)
+                  (do (set s (pl-next s))
+                      (row tbands p (pl-pick s 50) (+ 50 (pl-pick s 90)))
+                      (set k (- k 1)))))
+              (set p (+ p 1))))
+        (cells-drop plain 0) (cells-append plain tbands 0 (cells-len tbands))
+        (if (< (tp-band-index-sorted tbands nbx ix rl) 0) (set ok 0))
+        (comment "Five refits, each putting in one to three paragraphs at or")
+        (comment "past a random one, the rest of their rows new.")
+        (let [^:mut ^I32 step 0]
+          (while (< step 5)
+            (do (cells-drop nb 0)
+                (set s (pl-next s))
+                (let [^:mut ^I32 q (pl-pick s nbx) ^:mut ^I32 m (+ 1 (pl-pick s 3))]
+                  (while (and (> m 0) (< q nbx))
+                    (do (set s (pl-next s))
+                        (let [^I32 cnt (pl-pick s 3) ^:mut ^I32 c 0]
+                          (cells-push nb q) (cells-push nb (* cnt 6))
+                          (while (< c cnt)
+                            (do (set s (pl-next s))
+                                (row nb q (pl-pick s 40) (+ 40 (pl-pick s 99)))
+                                (set c (+ c 1)))))
+                        (set s (pl-next s))
+                        (set q (+ q (pl-pick s 3)))
+                        (set m (- m 1)))))
+                (comment "Whether every paragraph keeps its count of rows: the")
+                (comment "replace then writes in place.")
+                (let [^:mut ^I32 at 0 ^:mut ^I32 same 1 ^Cells had (new-cells)]
+                  (while (< at (cells-len nb))
+                    (do (if (!= (pj-rows-for tbands (cells-at nb at) had) (cells-at nb (+ at 1)))
+                          (set same 0))
+                        (set at (+ at (+ 2 (cells-at nb (+ at 1)))))))
+                  (if (== same 1) (set inplace (+ inplace 1))))
+                (set ok (pj-ix-replace tbands nb rowsof nbx ix rl ok))
+                (comment "The reference: each paragraph put in alone (`pj-bands-put`).")
+                (let [^:mut ^I32 at2 0 ^Cells one (new-cells)]
+                  (while (< at2 (cells-len nb))
+                    (let [^I32 cnt2 (cells-at nb (+ at2 1))]
+                      (cells-drop one 0)
+                      (cells-append one nb (+ at2 2) cnt2)
+                      (pj-bands-put plain (cells-at nb at2) one)
+                      (set at2 (+ at2 (+ 2 cnt2))))))
+                (set steps (+ steps 1))
+                (if (== (pl-same tbands plain) 1) (set holds (+ holds 1)))
+                (if (== ok 1)
+                  (do (set kept (+ kept 1))
+                      (tp-band-index-sorted plain nbx ix2 rl2)
+                      (if (and (== (pl-same ix ix2) 1) (== (pl-same rl rl2) 1))
+                        (set holds (+ holds 1))
+                        (set holds (- holds 1000)))
+                      (set flts (+ flts (pl-flts-hold tbands ix rl nbx)))))
+                (set step (+ step 1)))))
+        (set tr (+ tr 1))))
+    (assert-that (and (> inplace 10) (< inplace (- steps 10))) "refits in place and refits that move rows, both")
+    (assert-eq holds (+ steps kept) "the table is each paragraph's put alone, and the kept index the one built again")
+    (assert-eq kept steps "a table in paragraph order keeps its index through every refit")
+    (assert-eq flts kept "each paragraph's floats through the index are the scan's")))

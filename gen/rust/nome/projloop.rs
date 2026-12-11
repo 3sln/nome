@@ -1139,6 +1139,58 @@ pub(crate) fn pj_run_at(bands: &mut crate::port::Cells, para: i32) -> i32 {
     }
     return lo;
 }
+pub(crate) fn pj_nb_in_place(tbands: &mut crate::port::Cells, nb: &mut crate::port::Cells) -> i32 {
+    // 1 when every entry of `nb` (box, count, rows) holds as many rows
+    // as its paragraph's run in `tbands`, each row that paragraph's:
+    // `pj-bands-replace` then overwrites the runs where they are, and
+    // the table's paragraph of every row, so its index, is unchanged.
+    let w: i32 = rd_bands_stride();
+    let mut at: i32 = 0;
+    while at < crate::port::cells_len(nb) {
+        let r#box: i32 = crate::port::cells_at(nb, at);
+        let cnt: i32 = crate::port::cells_at(nb, at + 1);
+        let lo: i32 = pj_run_at(tbands, r#box);
+        let mut hi: i32 = lo;
+        let mut r: i32 = 0;
+        while ((hi * w) < crate::port::cells_len(tbands)) && (crate::port::cells_at(tbands, hi * w) == r#box) {
+            hi += 1;
+        }
+        if ((hi - lo) * w) != cnt {
+            return 0;
+        }
+        while r < cnt {
+            if crate::port::cells_at(nb, (at + 2) + r) != r#box {
+                return 0;
+            }
+            r += w;
+        }
+        at += 2 + cnt;
+    }
+    return 1;
+}
+pub(crate) fn pj_ents_ordered(tbands: &mut crate::port::Cells, ents: &mut crate::port::Cells) -> i32 {
+    // 1 when the runs of `ents`' boxes (ascending) lie in the table in
+    // that order, none before the last one's end -- as they do in a
+    // table in paragraph order, where the in-place write and the copy
+    // are the same table.
+    let w: i32 = rd_bands_stride();
+    let mut e: i32 = 0;
+    let mut prev: i32 = 0;
+    while e < crate::port::cells_len(ents) {
+        let r#box: i32 = crate::port::cells_at(ents, e);
+        let lo: i32 = pj_run_at(tbands, r#box);
+        let mut hi: i32 = lo;
+        if lo < prev {
+            return 0;
+        }
+        while ((hi * w) < crate::port::cells_len(tbands)) && (crate::port::cells_at(tbands, hi * w) == r#box) {
+            hi += 1;
+        }
+        prev = hi;
+        e += 3;
+    }
+    return 1;
+}
 pub fn pj_bands_replace(mut tbands: &mut crate::port::Cells, nb: &mut crate::port::Cells, mut rowsof: &mut crate::port::Cells) -> i32 {
     // `tbands` with each paragraph's rows in `nb` (box, count, rows) put
     // in; `rowsof` says which paragraphs have rows.
@@ -1209,8 +1261,32 @@ pub fn pj_bands_replace(mut tbands: &mut crate::port::Cells, nb: &mut crate::por
         }
         return got;
     }
+    // ST33 (D1665): IN PLACE where each paragraph's new rows are as
+    // many as its run (the floats beside it the same, moved): the copy
+    // below would write the same rows around them. Else FROM THE FIRST
+    // PARAGRAPH PUT IN, NOT FROM THE TABLE'S START: the rows before its
+    // run are the table's as they are.
+    if crate::port::cells_len(ents) == 0 {
+        return got;
+    }
+    if (pj_nb_in_place(tbands, nb) == 1) && (pj_ents_ordered(tbands, ents) == 1) {
+        let mut ie: i32 = 0;
+        while ie < crate::port::cells_len(ents) {
+            let ilo: i32 = pj_run_at(tbands, crate::port::cells_at(ents, ie));
+            let ifrom: i32 = crate::port::cells_at(ents, ie + 1);
+            let icnt: i32 = crate::port::cells_at(ents, ie + 2);
+            let mut ic: i32 = 0;
+            while ic < icnt {
+                crate::port::cells_set(tbands, (ilo * w) + ic, crate::port::cells_at(nb, ifrom + ic));
+                ic += 1;
+            }
+            ie += 3;
+        }
+        return got;
+    }
     let mut me: i32 = 0;
-    let mut from: i32 = 0;
+    let start: i32 = pj_run_at(tbands, crate::port::cells_at(ents, 0));
+    let mut from: i32 = start;
     while me < crate::port::cells_len(ents) {
         let mbox: i32 = crate::port::cells_at(ents, me);
         let lo: i32 = pj_run_at(tbands, mbox);
@@ -1224,8 +1300,148 @@ pub fn pj_bands_replace(mut tbands: &mut crate::port::Cells, nb: &mut crate::por
         me += 3;
     }
     crate::port::cells_append(out, tbands, from * w, crate::port::cells_len(tbands) - (from * w));
-    crate::port::cells_swap(tbands, out);
+    crate::port::cells_drop(tbands, start * w);
+    crate::port::cells_append(tbands, out, 0, crate::port::cells_len(out));
     return got;
+}
+pub(crate) fn pj_nb_start(tbands: &mut crate::port::Cells, nb: &mut crate::port::Cells) -> i32 {
+    // The row `pj-bands-replace` rewrites the table from: the run of
+    // the smallest paragraph `nb` puts in (each entry box, count,
+    // rows), or -1 for none. Rows before it are kept as they are, the
+    // table being in paragraph order (`pj-ix-replace`).
+    let mut at: i32 = 0;
+    let mut least: i32 = -1;
+    while at < crate::port::cells_len(nb) {
+        let r#box: i32 = crate::port::cells_at(nb, at);
+        if (least < 0) || (r#box < least) {
+            least = r#box;
+        }
+        at += 2 + crate::port::cells_at(nb, at + 1);
+    }
+    if least < 0 {
+        return -1;
+    }
+    return pj_run_at(tbands, least);
+}
+pub fn pj_ix_replace(mut tbands: &mut crate::port::Cells, nb: &mut crate::port::Cells, mut rowsof: &mut crate::port::Cells, nbx: i32, mut bix: &mut crate::port::Cells, mut blist: &mut crate::port::Cells, ixok: i32) -> i32 {
+    // ST33 (D1665): `pj-bands-replace`, and `bix`/`blist` kept
+    // `tp-band-index-sorted`'s answer for the table it leaves, where
+    // `ixok` says they were that for the table before. In a table in
+    // paragraph order the list is the rows themselves, so the index is
+    // each box's first row and count: the replace writes only from
+    // `pj-nb-start` on, each paragraph put in taking its run's place
+    // and every other run there moved whole. So the boxes put in are
+    // cleared, the runs from the start walked -- a box put in counted
+    // again, any other keeping its count at its new first row -- and the
+    // list cut or grown at its end: the runs past the page's, not their
+    // rows (a shape-outside float's paragraph has a few hundred). A
+    // row not its entry's paragraph, or a run not where its count says,
+    // answers 0 and the refit builds its own as before. A refit built
+    // `tp-band-index-sorted` over every row and box once a refit: pages
+    // x rows. Answers whether the index holds.
+    let w: i32 = rd_bands_stride();
+    let start: i32 = pj_nb_start(tbands, nb);
+    let ents: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut at: i32 = 0;
+    if (start >= 0) && (pj_nb_in_place(tbands, nb) == 1) {
+        pj_bands_replace(tbands, nb, rowsof);
+        return ixok;
+    }
+    if (ixok == 0) || (start < 0) {
+        pj_bands_replace(tbands, nb, rowsof);
+        if start < 0 {
+            return ixok;
+        }
+        return 0;
+    }
+    // The boxes put in, ascending and once each.
+    while at < crate::port::cells_len(nb) {
+        let r#box: i32 = crate::port::cells_at(nb, at);
+        let cnt: i32 = crate::port::cells_at(nb, at + 1);
+        let mut k: i32 = 0;
+        let mut j: i32 = crate::port::cells_len(ents);
+        if ((r#box < 0) || (r#box >= nbx)) || ((cnt % w) != 0) {
+            pj_bands_replace(tbands, nb, rowsof);
+            return 0;
+        }
+        while k < cnt {
+            if crate::port::cells_at(nb, (at + 2) + k) != r#box {
+                pj_bands_replace(tbands, nb, rowsof);
+                return 0;
+            }
+            k += w;
+        }
+        let mut seen: i32 = 0;
+        let mut q: i32 = 0;
+        while q < crate::port::cells_len(ents) {
+            if crate::port::cells_at(ents, q) == r#box {
+                seen = 1;
+            }
+            q += 1;
+        }
+        if seen == 0 {
+            crate::port::cells_push(ents, r#box);
+            while (j > 0) && (crate::port::cells_at(ents, j - 1) > r#box) {
+                crate::port::cells_set(ents, j, crate::port::cells_at(ents, j - 1));
+                crate::port::cells_set(ents, j - 1, r#box);
+                j -= 1;
+            }
+        }
+        at += 2 + cnt;
+    }
+    let mut e: i32 = 0;
+    while e < crate::port::cells_len(ents) {
+        crate::port::cells_set(bix, crate::port::cells_at(ents, e) * 2, 0);
+        crate::port::cells_set(bix, (crate::port::cells_at(ents, e) * 2) + 1, 0);
+        e += 1;
+    }
+    pj_bands_replace(tbands, nb, rowsof);
+    let nr: i32 = crate::port::cells_len(tbands) / w;
+    let mut r: i32 = start;
+    let mut ei: i32 = 0;
+    let mut last: i32 = -1;
+    if start > 0 {
+        last = crate::port::cells_at(tbands, (start - 1) * w);
+    }
+    while r < nr {
+        let rb: i32 = crate::port::cells_at(tbands, r * w);
+        let mut cnt2: i32 = 0;
+        if (rb <= last) || (rb >= nbx) {
+            return 0;
+        }
+        while (ei < crate::port::cells_len(ents)) && (crate::port::cells_at(ents, ei) < rb) {
+            ei += 1;
+        }
+        if (ei < crate::port::cells_len(ents)) && (crate::port::cells_at(ents, ei) == rb) {
+            while ((r + cnt2) < nr) && (crate::port::cells_at(tbands, (r + cnt2) * w) == rb) {
+                cnt2 += 1;
+            }
+        } else {
+            cnt2 = crate::port::cells_at(bix, (rb * 2) + 1);
+        }
+        if (cnt2 <= 0) || ((r + cnt2) > nr) {
+            return 0;
+        }
+        if crate::port::cells_at(tbands, ((r + cnt2) - 1) * w) != rb {
+            return 0;
+        }
+        if (r + cnt2) < nr {
+            if crate::port::cells_at(tbands, (r + cnt2) * w) == rb {
+                return 0;
+            }
+        }
+        crate::port::cells_set(bix, rb * 2, r);
+        crate::port::cells_set(bix, (rb * 2) + 1, cnt2);
+        last = rb;
+        r += cnt2;
+    }
+    if crate::port::cells_len(blist) > nr {
+        crate::port::cells_drop(blist, nr);
+    }
+    while crate::port::cells_len(blist) < nr {
+        crate::port::cells_push(blist, crate::port::cells_len(blist));
+    }
+    return 1;
 }
 pub(crate) fn pj_sort_cells(mut a: &mut crate::port::Cells) -> i32 {
     // `a` in ascending order, in place: a page's few paragraphs.
@@ -1283,6 +1499,7 @@ pub(crate) fn pj_page_local(mut frags: &mut crate::port::Cells, mut links: &mut 
     let rw_mark: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let rw_bix: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let rw_blist: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut ixok: i32 = 0;
     let mut sbase: i32 = 0;
     let mut stamp: i32 = 0;
     let mut going: i32 = 1;
@@ -1473,8 +1690,13 @@ pub(crate) fn pj_page_local(mut frags: &mut crate::port::Cells, mut links: &mut 
                     crate::port::cells_drop(pb, 0);
                 }
                 if pj_page_cands(plist, pb, tbands, picked, rnd, pins, hent, hrows, pcand, nb) > 0 {
-                    pj_bands_replace(tbands, nb, rowsof);
-                    if tp_refit_in(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, faces, facts, model, lines, heights, round_intr, tbands, auto, tc, tdata, tdirty, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, root, tkept, tlmpost, tlbpost, trtexts, pchanged, pcand, rw_widths, rw_ubidi, rw_up, rw_bparents, rw_bface, rw_seen, rw_owidths, rw_touched, rw_mark, rw_bix, rw_blist) < 0 {
+                    ixok = pj_ix_replace(tbands, nb, rowsof, nbx, rw_bix, rw_blist, ixok);
+                    if ixok == 0 {
+                        if tp_band_index_sorted(tbands, nbx, rw_bix, rw_blist) >= 0 {
+                            ixok = 1;
+                        }
+                    }
+                    if tp_refit_in(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, faces, facts, model, lines, heights, round_intr, tbands, auto, tc, tdata, tdirty, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, root, tkept, tlmpost, tlbpost, trtexts, pchanged, pcand, rw_widths, rw_ubidi, rw_up, rw_bparents, rw_bface, rw_seen, rw_owidths, rw_touched, rw_mark, rw_bix, rw_blist, ixok) < 0 {
                         live = 0;
                     } else {
                         let mut back: i32 = p;

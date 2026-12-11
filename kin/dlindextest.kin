@@ -17,13 +17,13 @@
 (ns nome.dlindextest
   (:require [nome.lang :refer [I32 Cells]]
             [nome.test :refer [deftest assert-eq assert-that new-cells]]
-            [nome.port :refer [cells-push cells-len cells-at cells-drop]]
+            [nome.port :refer [cells-push cells-len cells-at cells-drop cells-set]]
             [nome.dlbuild :refer [db-index db-ix-next db-ix-lo db-ix-hi
                                   db-ix-step db-ix-pages db-answers
                                   db-target]]
             [nome.paint :refer [pa-steps pa-box-at pa-phase-at]]
             [nome.round :refer [rd-fp-count rd-fp-at rd-fp-page rd-fp-box]]
-            [kin.lang :refer [defn return let set while if do comment
+            [kin.lang :refer [defn return let set while if do comment and
                               + - * < > <= >= == != quot]]))
 
 (defn ^I32 di-next [^I32 s]
@@ -134,6 +134,36 @@
             (set holds (+ holds (di-next-holds placed ix boxes pages))))
           (set tr (+ tr 1))))
     (assert-eq holds 120 "db-ix-next answers what a scan of every placement does")))
+
+(deftest test-the-next-placement-in-page-order-is-the-scan
+  (comment "ST32 (D1664): placements laid out page by page, as a projection")
+  (comment "writes them, so every box's list is in page order and `db-ix-next`")
+  (comment "halves instead of scanning (cell 5); the answers are the scan's.")
+  (let [^Cells placed (new-cells)
+        ^Cells order (new-cells)
+        ^Cells ix (new-cells)
+        ^:mut ^I32 s 7
+        ^:mut ^I32 tr 0
+        ^:mut ^I32 halved 0
+        ^:mut ^I32 holds 0]
+    (while (< tr 120)
+      (do (let [^I32 boxes (+ 1 (di-pick tr 9))
+                ^I32 pages (+ 1 (di-pick tr 7))
+                ^I32 n (di-pick (* tr 7) 60)
+                ^:mut ^I32 i 0 ^:mut ^I32 pg 0]
+            (set s (di-fixture placed order s boxes pages n 20))
+            (comment "Pages made ascending: each placement on its page or the next.")
+            (while (< i n)
+              (do (set s (di-next s))
+                  (if (and (== (di-pick s 3) 0) (< (+ pg 1) pages)) (set pg (+ pg 1)))
+                  (cells-set placed (* i 5) pg)
+                  (set i (+ i 1))))
+            (db-index order placed (new-cells) ix)
+            (if (== (cells-at ix 5) 1) (set halved (+ halved 1)))
+            (set holds (+ holds (di-next-holds placed ix boxes pages))))
+          (set tr (+ tr 1))))
+    (assert-eq halved 120 "placements in page order are halved")
+    (assert-eq holds 120 "db-ix-next in page order answers what a scan does")))
 
 (deftest test-a-pages-steps-are-the-scan
   (let [^Cells placed (new-cells)

@@ -10,10 +10,12 @@ PDF/A) or a raised limit.
 
 ## 0. Result
 
-**Since fixed (§6, D1652-D1655):** the multicol (1.99 -> 1.02, 265 s -> 2.8 s),
-the absolute boxes (1.94 -> 1.00, 67 s -> 3.1 s), and most of alternating
-page geometry (1.99 -> 1.29, 117 s -> 2.1 s; the rest is ST32) and of the
-shape-outside floats (2.01 -> 1.82, 173 s -> 45 s; the rest is ST33).
+**Since fixed (§6, D1652-D1655; §8, D1664-D1666; pictures and footnotes §7):** the multicol (1.99 ->
+1.02, 265 s -> 2.8 s), the absolute boxes (1.94 -> 1.00, 67 s -> 3.1 s),
+alternating page geometry (1.99 -> 1.29 -> 1.03, 117 s -> 1.4 s), one long
+paragraph (1.99 -> 1.11, 141 s -> 1.0 s at 200,000 words), and part of the
+shape-outside floats (2.01 -> 1.82 -> 1.56, 173 s -> 25 s; the rest is
+ST35).
 
 Of 19 features, **11 grow faster than linear** in at least one of CPU,
 memory or output size. Seven are quadratic, with exponents 1.9-2.0 per
@@ -509,3 +511,103 @@ Guards: `bb engine` "D1651 D1653 picture and footnote work scales linearly"
 -- bytes and emission CPU of one picture at n and 4n, a page's names read
 back from the file, resolve CPU of distinct pictures at n and 8n, generated
 content CPU of footnotes at n and 4n.
+
+## 8. Fixes: ST32, ST33 in part, ST24 (D1664, D1665, D1666)
+
+Rust instruction exponents per doubling (`scale.py`'s kinds and sizes, Rust
+CLI, 1 thread; base main ed0286c5, after the final tree; numbers in
+`docs/research/data/d1664/scale-fix.json`):
+
+| case | before (§6) | after | Rust instructions at 8N before -> after | Rust CPU at 8N |
+| --- | --- | --- | --- | --- |
+| breaks (500 -> 4,000 sections) | 1.05 1.17 1.29 | 0.98 1.01 1.03 | 32.8 G -> 21.9 G | 2.1 s -> 1.4 s |
+| paragraph (25,000 -> 200,000 words) | 1.96 1.98 1.99 | 0.97 1.04 1.11 | 1,104 G -> 9.0 G | 112 s -> 1.0 s |
+| floats (500 -> 4,000 floats) | 1.35 1.53 1.82 | 1.11 1.18 1.56 | 492 G -> 220 G | 46 s -> 25 s |
+
+**ST32, page geometry's rest (D1664).** Four terms, each a page times the
+document:
+
+- `fl-run` (the named-page flow) made `current-tokens` the accepted tokens
+  again with `fl-copy` (the whole arena) twice a page whose geometry moved,
+  and carried progress over every box (`fl-progress-carry`). Now
+  `fl-tok-sync` writes back only the cells that can differ: those the
+  carry wrote, those `rd-tokens-in` wrote into the accepted arena (its log,
+  D1490's `rd-tok-put`), and the three page cells the layout rewrites (its
+  overlays are undone before it answers); a length that differs, or grid
+  tracks (`fl-size-continuation` moves item cells), copies the lot. The
+  carry (`fl-progress-carry-rows`) visits the boxes of the last accepted
+  page's rows, once each: a box's cell is a resume point only where
+  `rd-tokens` set it from those rows.
+- `rd-deepest` (asked by `rd-table-blank-before`) and the layout's pending
+  walk read every child after the resumed one, since `fl-run` never wrote
+  D1629's path summary. It writes it now after each accepted page
+  (`rd-pend-summary`, both arenas), where no grid track moves a cell.
+- `db-ix-next` scanned a box's placements from its first for each page, and
+  the root and a long section have one a page. `db-index` notes (cell 5)
+  when every box's placements are in page order, as a projection writes
+  them, and the next placement is then found by halving: both tests
+  (placement past `after`, page at least `page`) are monotone along the
+  list, so the answer is the later of the two first members, if it is on
+  the page.
+
+**ST33, shape-outside floats, in part (D1665).** A paragraph's float rows
+were filtered out of the whole band table (`rd-para-flts`); the text pass
+held an index of it (`tc-band-index`, or `tp-band-index-sorted`) and now
+reads it (`rd-para-flts-ix`, threaded into `tp-paragraph`; a path with none
+scans as before). The refit built that index over every row and box each
+refit; `pj-page-local` now keeps it across refits (`pj-ix-replace`): in a
+table in paragraph order the index is each box's first row and count, the
+replace rewrites only from the run of its smallest paragraph, each
+paragraph put in takes its run's place and every other run there moves
+whole, so the runs past the page's are walked (not their rows -- a
+shape-outside paragraph has a few hundred), and the row list, the rows
+themselves, is cut or grown at its end. `pj-bands-replace` copies from that
+first run, not from the table's start, and writes in place where each
+paragraph keeps its count of rows. LEFT (ST35): the band table is
+document-wide and a page's refit still moves everything after its first
+paragraph (`pj-bands-replace`, memmove-speed, 1.6 s of excess at 4,000);
+`rd-para-bands-of`'s strips grow 1.5x a unit (a paragraph banded by more
+floats as the document grows, `ex-rec-take`), `ex-rec-find` scans every
+shape record for each float (5x), `in-fill-changed` folds the body's every
+child a refit (5x), and the pins table is put one paragraph at a time
+(`pj-bands-put`, 5.7x).
+
+**ST24, one long paragraph (D1666).** Two terms. Each line's stretch and
+offset (`pa-line-stretch`, `pa-line-offset` -> `pa-line-target` ->
+`pa-layout-points`/`pa-shaped-points-way`) found its slice by scanning the
+whole glyph buffer (`sh-slice-first`/`-last`); `pa-line-stretch-s` and
+`pa-line-offset-s` take the slice `pa-line-slices` (D1103) already computes
+in one walk, and the two callers that run once a line and box
+(`tp-para-runs`, `pa-place-atomics-v`) hand it over (-2: scan, where the
+slices overlap). Then emission drew a text box's whole run on every page
+its paragraph is on, showing only the window's lines
+(`db-feature-text`); it now steps over a line before the window by its
+glyphs' metadata alone and stops at the window's end. The step-over is what
+is left (1.11 at the last doubling): a line's metadata has no index, so
+reaching the window costs the glyphs before it, a few instructions each.
+
+**Guards.** `bb engine` "D1664 scale hunt": alternating geometry at 1,500 and
+6,000 one-line pages, 4n under 4.7x n (before 5.9x, after 3.5x, Go render
+CLI, min of three), and a justified paragraph of 3,000 and 12,000 words,
+under 5x (before 10.4x, after 2.6x). ST33 has no CPU row: at a size the
+gate can afford the two forms differ by under 15% (scalegen floats at 125
+and 500 in Go: 6.3x, 5.7x). Laws: `dlindextest` (placements in page order,
+halved, against the scan), `pagelocaltest` (random tables in paragraph
+order and random refits: the kept index cell for cell the one built again,
+the table the one each paragraph put in alone gives, each paragraph's floats
+through the index the scan's; refits in place and refits that move rows
+both). And D1652's open risk, its bound from above: "D1664 multicol
+measure" -- six one-line paragraphs, 40px margins, the first's top margin
+none, two columns: `tp` = 6 x 14 + 5 x 40 = 284, balanced 3 x 14 + 2 x 40 =
+122 a column, exactly (284 - 40) / 2; a `break-inside: avoid` multicol stays
+in 126px and moves in 121px. A bound of `tp / ncol` (142) moves it.
+
+**Byte identity.** The scale inputs above (breaks, paragraph, floats at every
+size) `cmp`-identical against main on the Rust CLI; 60 small documents and
+book 24 identical; four-host inventory: see the D rows.
+
+**Small documents and the book.** 60 `smalldoc.py` documents and benchbook
+24, Rust CLI, interleaved base/after, two rounds: instructions 7,257/7,258 ->
+7,240/7,280 M (small documents, within 0.3%), 7,960/7,958 -> 7,961/7,966 M
+(book, +0.1%); CPU equal at the clock's resolution (small 0.60-0.65 s, book
+0.57-0.64 s both).

@@ -792,7 +792,10 @@ func PaStretchWay(stretch int32) int32 {
 	return 0
 }
 
-func paLineTarget(text *port.Cells, buf *port.Cells, out *port.Cells, i int32, align int32, avail int32, indent int32, actual int32) int32 {
+func paLineTarget(text *port.Cells, buf *port.Cells, out *port.Cells, i int32, align int32, avail int32, indent int32, actual int32, sf int32, sl int32) int32 {
+	// `sf`/`sl` are the line's slice, `sh-slice-first`/`-last` of its
+	// start up to its visible end, where the caller has them from
+	// `pa-line-slices` (ST24, D1666), or -2 for the scans.
 	if actual != lines.LnJustify() {
 		return -1
 	}
@@ -811,9 +814,9 @@ func paLineTarget(text *port.Cells, buf *port.Cells, out *port.Cells, i int32, a
 	}
 	points = lines.LnStretchPoints(text, from, to, kind)
 	if kind == 3 {
-		points = PaShapedPointsWay(text, buf, out, i, way)
+		points = PaShapedPointsAt(text, buf, out, i, way, sf, sl)
 	}
-	var mixed int32 = paLayoutPoints(text, buf, out, i)
+	var mixed int32 = paLayoutPointsAt(text, buf, out, i, sf, sl)
 	if mixed >= 0 {
 		points = mixed
 		if points == 0 {
@@ -848,12 +851,21 @@ func paLineTarget(text *port.Cells, buf *port.Cells, out *port.Cells, i int32, a
 	return width
 }
 
-func PaLineStretch(text *port.Cells, buf *port.Cells, out *port.Cells, i int32, align int32, avail int32, indent int32) int32 {
+func PaLineStretchS(text *port.Cells, buf *port.Cells, out *port.Cells, i int32, align int32, avail int32, indent int32, sf int32, sl int32) int32 {
+	// `pa-line-stretch` with the line's slice known (`pa-line-target`).
 	var actual int32 = PaLineAlign(text, out, i, align)
-	return paLineTarget(text, buf, out, i, align, avail, indent, actual)
+	return paLineTarget(text, buf, out, i, align, avail, indent, actual, sf, sl)
+}
+
+func PaLineStretch(text *port.Cells, buf *port.Cells, out *port.Cells, i int32, align int32, avail int32, indent int32) int32 {
+	return PaLineStretchS(text, buf, out, i, align, avail, indent, -2, -2)
 }
 
 func PaLineOffset(text *port.Cells, buf *port.Cells, out *port.Cells, i int32, align int32, rtl int32, avail int32, indent int32) int32 {
+	return PaLineOffsetS(text, buf, out, i, align, rtl, avail, indent, -2, -2)
+}
+
+func PaLineOffsetS(text *port.Cells, buf *port.Cells, out *port.Cells, i int32, align int32, rtl int32, avail int32, indent int32, sf int32, sl int32) int32 {
 	// How far right of the content box's left edge line `i` starts:
 	// css-text-3 §7's `text-align`, for a paragraph whose `align` is
 	// already logical (`ln-start`, `ln-end`, `ln-center` or
@@ -868,7 +880,7 @@ func PaLineOffset(text *port.Cells, buf *port.Cells, out *port.Cells, i int32, a
 	// last line defaults to start. An unexpandable line uses its last
 	// policy, or center when that policy is justify (Text3 6.4.3).
 	var a int32 = PaLineAlign(text, out, i, align)
-	var stretched int32 = paLineTarget(text, buf, out, i, align, avail, indent, a)
+	var stretched int32 = paLineTarget(text, buf, out, i, align, avail, indent, a, sf, sl)
 	// A LINE TOO LONG FOR ITS BOX IS START-ALIGNED (css-text-3 7.1,
 	// D1614): `any content that doesn't fit overflows the line box's
 	// end edge` -- under every alignment, not only `justify` and the
@@ -2370,15 +2382,36 @@ func paStretchCount(text *port.Cells, buf *port.Cells, vis *port.Cells, ordered 
 	return n
 }
 
-func PaShapedPointsWay(text *port.Cells, buf *port.Cells, out *port.Cells, line int32, way int32) int32 {
+func paSliceOrFirst(buf *port.Cells, from int32, to int32, out *port.Cells, known int32) int32 {
+	// ST24 (D1666): a slice end the caller has (`pa-line-slices`), or
+	// -2 for the scan -- which reads the paragraph's whole buffer, once
+	// a line: lines x glyphs.
+	if known >= -1 {
+		return known
+	}
+	return paWalkFirst(buf, from, to, out, 0)
+}
+
+func paSliceOrLast(buf *port.Cells, from int32, to int32, out *port.Cells, known int32) int32 {
+	if known >= -1 {
+		return known
+	}
+	return paWalkLast(buf, from, to, out, 0)
+}
+
+func PaShapedPointsAt(text *port.Cells, buf *port.Cells, out *port.Cells, line int32, way int32, sf int32, sl int32) int32 {
 	var from int32 = lines.LnLineStart(out, line)
 	var to int32 = lines.LnVisibleLineEnd(text, out, line)
-	var first int32 = paWalkFirst(buf, from, to, out, 0)
-	var last int32 = paWalkLast(buf, from, to, out, 0)
+	var first int32 = paSliceOrFirst(buf, from, to, out, sf)
+	var last int32 = paSliceOrLast(buf, from, to, out, sl)
 	if first < 0 {
 		return 0
 	}
 	return paStretchCount(text, buf, out, 0, first, last, from, to, PaCharStretch(0, way))
+}
+
+func PaShapedPointsWay(text *port.Cells, buf *port.Cells, out *port.Cells, line int32, way int32) int32 {
+	return PaShapedPointsAt(text, buf, out, line, way, -2, -2)
 }
 
 func PaShapedPoints(text *port.Cells, buf *port.Cells, out *port.Cells, line int32) int32 {
@@ -2386,10 +2419,14 @@ func PaShapedPoints(text *port.Cells, buf *port.Cells, out *port.Cells, line int
 }
 
 func paLayoutPoints(text *port.Cells, buf *port.Cells, out *port.Cells, line int32) int32 {
+	return paLayoutPointsAt(text, buf, out, line, -2, -2)
+}
+
+func paLayoutPointsAt(text *port.Cells, buf *port.Cells, out *port.Cells, line int32, sf int32, sl int32) int32 {
 	var from int32 = lines.LnLineStart(out, line)
 	var to int32 = lines.LnVisibleLineEnd(text, out, line)
-	var first int32 = paWalkFirst(buf, from, to, out, 0)
-	var last int32 = paWalkLast(buf, from, to, out, 0)
+	var first int32 = paSliceOrFirst(buf, from, to, out, sf)
+	var last int32 = paSliceOrLast(buf, from, to, out, sl)
 	if first < 0 {
 		return -1
 	}
@@ -3565,10 +3602,23 @@ func PaPlaceAtomicsV(text *port.Cells, buf *port.Cells, out *port.Cells, owner *
 			sliced = 1
 		}
 	}
+	if sliced == 0 {
+		if PaLineSlices(buf, text, out, count, cline, sfirst, slast) == 1 {
+			sliced = 2
+		}
+	}
 	for i < count {
 		var lavail int32 = bandAvailV[i]
-		var lx int32 = (x0 + bandStartV[i]) + PaLineOffset(text, buf, out, i, align, rtl, lavail, indent)
-		var stretch int32 = PaLineStretch(text, buf, out, i, align, lavail, indent)
+		var sf int32 = -2
+		var sl int32 = -2
+		// ST24 (D1666): the line's slice for its stretch, from the one
+		// walk, also where the glyphs are reordered (`sliced` 2).
+		if sliced > 0 {
+			sf = port.CellsAt(sfirst, i)
+			sl = port.CellsAt(slast, i)
+		}
+		var lx int32 = (x0 + bandStartV[i]) + PaLineOffsetS(text, buf, out, i, align, rtl, lavail, indent, sf, sl)
+		var stretch int32 = PaLineStretchS(text, buf, out, i, align, lavail, indent, sf, sl)
 		if sliced == 1 {
 			var q int32 = port.CellsAt(sfirst, i)
 			port.CellsDrop(vis, 0)

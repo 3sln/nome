@@ -1229,6 +1229,64 @@ func pjRunAt(bands *port.Cells, para int32) int32 {
 	return lo
 }
 
+func pjNbInPlace(tbands *port.Cells, nb *port.Cells) int32 {
+	tbandsV := tbands.V
+	nbV := nb.V
+	// 1 when every entry of `nb` (box, count, rows) holds as many rows
+	// as its paragraph's run in `tbands`, each row that paragraph's:
+	// `pj-bands-replace` then overwrites the runs where they are, and
+	// the table's paragraph of every row, so its index, is unchanged.
+	var w int32 = round.RdBandsStride()
+	var at int32 = 0
+	for at < int32(len(nbV)) {
+		var box int32 = nbV[at]
+		var cnt int32 = nbV[at+1]
+		var lo int32 = pjRunAt(tbands, box)
+		var hi int32 = lo
+		var r int32 = 0
+		for ((hi * w) < int32(len(tbandsV))) && (tbandsV[hi*w] == box) {
+			hi += 1
+		}
+		if ((hi - lo) * w) != cnt {
+			return 0
+		}
+		for r < cnt {
+			if nbV[(at+2)+r] != box {
+				return 0
+			}
+			r += w
+		}
+		at += 2 + cnt
+	}
+	return 1
+}
+
+func pjEntsOrdered(tbands *port.Cells, ents *port.Cells) int32 {
+	tbandsV := tbands.V
+	entsV := ents.V
+	// 1 when the runs of `ents`' boxes (ascending) lie in the table in
+	// that order, none before the last one's end -- as they do in a
+	// table in paragraph order, where the in-place write and the copy
+	// are the same table.
+	var w int32 = round.RdBandsStride()
+	var e int32 = 0
+	var prev int32 = 0
+	for e < int32(len(entsV)) {
+		var box int32 = entsV[e]
+		var lo int32 = pjRunAt(tbands, box)
+		var hi int32 = lo
+		if lo < prev {
+			return 0
+		}
+		for ((hi * w) < int32(len(tbandsV))) && (tbandsV[hi*w] == box) {
+			hi += 1
+		}
+		prev = hi
+		e += 3
+	}
+	return 1
+}
+
 func PjBandsReplace(tbands *port.Cells, nb *port.Cells, rowsof *port.Cells) int32 {
 	rowsofV := rowsof.V
 	// `tbands` with each paragraph's rows in `nb` (box, count, rows) put
@@ -1300,8 +1358,32 @@ func PjBandsReplace(tbands *port.Cells, nb *port.Cells, rowsof *port.Cells) int3
 		}
 		return got
 	}
+	// ST33 (D1665): IN PLACE where each paragraph's new rows are as
+	// many as its run (the floats beside it the same, moved): the copy
+	// below would write the same rows around them. Else FROM THE FIRST
+	// PARAGRAPH PUT IN, NOT FROM THE TABLE'S START: the rows before its
+	// run are the table's as they are.
+	if port.CellsLen(ents) == 0 {
+		return got
+	}
+	if (pjNbInPlace(tbands, nb) == 1) && (pjEntsOrdered(tbands, ents) == 1) {
+		var ie int32 = 0
+		for ie < port.CellsLen(ents) {
+			var ilo int32 = pjRunAt(tbands, port.CellsAt(ents, ie))
+			var ifrom int32 = port.CellsAt(ents, ie+1)
+			var icnt int32 = port.CellsAt(ents, ie+2)
+			var ic int32 = 0
+			for ic < icnt {
+				port.CellsSet(tbands, (ilo*w)+ic, port.CellsAt(nb, ifrom+ic))
+				ic += 1
+			}
+			ie += 3
+		}
+		return got
+	}
 	var me int32 = 0
-	var from int32 = 0
+	var start int32 = pjRunAt(tbands, port.CellsAt(ents, 0))
+	var from int32 = start
 	for me < port.CellsLen(ents) {
 		var mbox int32 = port.CellsAt(ents, me)
 		var lo int32 = pjRunAt(tbands, mbox)
@@ -1315,8 +1397,152 @@ func PjBandsReplace(tbands *port.Cells, nb *port.Cells, rowsof *port.Cells) int3
 		me += 3
 	}
 	port.CellsAppend(out, tbands, from*w, port.CellsLen(tbands)-(from*w))
-	port.CellsSwap(tbands, out)
+	port.CellsDrop(tbands, start*w)
+	port.CellsAppend(tbands, out, 0, port.CellsLen(out))
 	return got
+}
+
+func pjNbStart(tbands *port.Cells, nb *port.Cells) int32 {
+	nbV := nb.V
+	// The row `pj-bands-replace` rewrites the table from: the run of
+	// the smallest paragraph `nb` puts in (each entry box, count,
+	// rows), or -1 for none. Rows before it are kept as they are, the
+	// table being in paragraph order (`pj-ix-replace`).
+	var at int32 = 0
+	var least int32 = -1
+	for at < int32(len(nbV)) {
+		var box int32 = nbV[at]
+		if (least < 0) || (box < least) {
+			least = box
+		}
+		at += 2 + nbV[at+1]
+	}
+	if least < 0 {
+		return -1
+	}
+	return pjRunAt(tbands, least)
+}
+
+func PjIxReplace(tbands *port.Cells, nb *port.Cells, rowsof *port.Cells, nbx int32, bix *port.Cells, blist *port.Cells, ixok int32) int32 {
+	bixV := bix.V
+	// ST33 (D1665): `pj-bands-replace`, and `bix`/`blist` kept
+	// `tp-band-index-sorted`'s answer for the table it leaves, where
+	// `ixok` says they were that for the table before. In a table in
+	// paragraph order the list is the rows themselves, so the index is
+	// each box's first row and count: the replace writes only from
+	// `pj-nb-start` on, each paragraph put in taking its run's place
+	// and every other run there moved whole. So the boxes put in are
+	// cleared, the runs from the start walked -- a box put in counted
+	// again, any other keeping its count at its new first row -- and the
+	// list cut or grown at its end: the runs past the page's, not their
+	// rows (a shape-outside float's paragraph has a few hundred). A
+	// row not its entry's paragraph, or a run not where its count says,
+	// answers 0 and the refit builds its own as before. A refit built
+	// `tp-band-index-sorted` over every row and box once a refit: pages
+	// x rows. Answers whether the index holds.
+	var w int32 = round.RdBandsStride()
+	var start int32 = pjNbStart(tbands, nb)
+	var ents *port.Cells = port.NewCells()
+	var at int32 = 0
+	if (start >= 0) && (pjNbInPlace(tbands, nb) == 1) {
+		PjBandsReplace(tbands, nb, rowsof)
+		return ixok
+	}
+	if (ixok == 0) || (start < 0) {
+		PjBandsReplace(tbands, nb, rowsof)
+		if start < 0 {
+			return ixok
+		}
+		return 0
+	}
+	// The boxes put in, ascending and once each.
+	for at < port.CellsLen(nb) {
+		var box int32 = port.CellsAt(nb, at)
+		var cnt int32 = port.CellsAt(nb, at+1)
+		var k int32 = 0
+		var j int32 = port.CellsLen(ents)
+		if ((box < 0) || (box >= nbx)) || ((cnt % w) != 0) {
+			PjBandsReplace(tbands, nb, rowsof)
+			return 0
+		}
+		for k < cnt {
+			if port.CellsAt(nb, (at+2)+k) != box {
+				PjBandsReplace(tbands, nb, rowsof)
+				return 0
+			}
+			k += w
+		}
+		var seen int32 = 0
+		var q int32 = 0
+		for q < port.CellsLen(ents) {
+			if port.CellsAt(ents, q) == box {
+				seen = 1
+			}
+			q += 1
+		}
+		if seen == 0 {
+			port.CellsPush(ents, box)
+			for (j > 0) && (port.CellsAt(ents, j-1) > box) {
+				port.CellsSet(ents, j, port.CellsAt(ents, j-1))
+				port.CellsSet(ents, j-1, box)
+				j -= 1
+			}
+		}
+		at += 2 + cnt
+	}
+	var e int32 = 0
+	for e < port.CellsLen(ents) {
+		bixV[port.CellsAt(ents, e)*2] = 0
+		bixV[(port.CellsAt(ents, e)*2)+1] = 0
+		e += 1
+	}
+	PjBandsReplace(tbands, nb, rowsof)
+	var nr int32 = port.CellsLen(tbands) / w
+	var r int32 = start
+	var ei int32 = 0
+	var last int32 = -1
+	if start > 0 {
+		last = port.CellsAt(tbands, (start-1)*w)
+	}
+	for r < nr {
+		var rb int32 = port.CellsAt(tbands, r*w)
+		var cnt2 int32 = 0
+		if (rb <= last) || (rb >= nbx) {
+			return 0
+		}
+		for (ei < port.CellsLen(ents)) && (port.CellsAt(ents, ei) < rb) {
+			ei += 1
+		}
+		if (ei < port.CellsLen(ents)) && (port.CellsAt(ents, ei) == rb) {
+			for ((r + cnt2) < nr) && (port.CellsAt(tbands, (r+cnt2)*w) == rb) {
+				cnt2 += 1
+			}
+		} else {
+			cnt2 = bixV[(rb*2)+1]
+		}
+		if (cnt2 <= 0) || ((r + cnt2) > nr) {
+			return 0
+		}
+		if port.CellsAt(tbands, ((r+cnt2)-1)*w) != rb {
+			return 0
+		}
+		if (r + cnt2) < nr {
+			if port.CellsAt(tbands, (r+cnt2)*w) == rb {
+				return 0
+			}
+		}
+		bixV[rb*2] = r
+		bixV[(rb*2)+1] = cnt2
+		last = rb
+		r += cnt2
+	}
+	if port.CellsLen(blist) > nr {
+		port.CellsDrop(blist, nr)
+	}
+	for port.CellsLen(blist) < nr {
+		port.CellsPush(blist, port.CellsLen(blist))
+	}
+	return 1
 }
 
 func pjSortCells(a *port.Cells) int32 {
@@ -1377,6 +1603,7 @@ func pjPageLocal(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 	var rwMark *port.Cells = port.NewCells()
 	var rwBix *port.Cells = port.NewCells()
 	var rwBlist *port.Cells = port.NewCells()
+	var ixok int32 = 0
 	var sbase int32 = 0
 	var stamp int32 = 0
 	var going int32 = 1
@@ -1567,8 +1794,13 @@ func pjPageLocal(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 					port.CellsDrop(pb, 0)
 				}
 				if PjPageCands(plist, pb, tbands, picked, rnd, pins, hent, hrows, pcand, nb) > 0 {
-					PjBandsReplace(tbands, nb, rowsof)
-					if textpass.TpRefitIn(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, faces, facts, model, lines, heights, roundIntr, tbands, auto, tc, tdata, tdirty, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, root, tkept, tlmpost, tlbpost, trtexts, pchanged, pcand, rwWidths, rwUbidi, rwUp, rwBparents, rwBface, rwSeen, rwOwidths, rwTouched, rwMark, rwBix, rwBlist) < 0 {
+					ixok = PjIxReplace(tbands, nb, rowsof, nbx, rwBix, rwBlist, ixok)
+					if ixok == 0 {
+						if textpass.TpBandIndexSorted(tbands, nbx, rwBix, rwBlist) >= 0 {
+							ixok = 1
+						}
+					}
+					if textpass.TpRefitIn(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, faces, facts, model, lines, heights, roundIntr, tbands, auto, tc, tdata, tdirty, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, root, tkept, tlmpost, tlbpost, trtexts, pchanged, pcand, rwWidths, rwUbidi, rwUp, rwBparents, rwBface, rwSeen, rwOwidths, rwTouched, rwMark, rwBix, rwBlist, ixok) < 0 {
 						live = 0
 					} else {
 						var back int32 = p

@@ -132,6 +132,44 @@ fn test_the_next_placement_is_the_scan() {
     crate::port::assert_eq(holds, 120, "db-ix-next answers what a scan of every placement does");
 }
 #[test]
+fn test_the_next_placement_in_page_order_is_the_scan() {
+    // ST32 (D1664): placements laid out page by page, as a projection
+    // writes them, so every box's list is in page order and `db-ix-next`
+    // halves instead of scanning (cell 5); the answers are the scan's.
+    let placed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let order: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ix: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut s: i32 = 7;
+    let mut tr: i32 = 0;
+    let mut halved: i32 = 0;
+    let mut holds: i32 = 0;
+    while tr < 120 {
+        let boxes: i32 = 1 + di_pick(tr, 9);
+        let pages: i32 = 1 + di_pick(tr, 7);
+        let n: i32 = di_pick(tr * 7, 60);
+        let mut i: i32 = 0;
+        let mut pg: i32 = 0;
+        s = di_fixture(placed, order, s, boxes, pages, n, 20);
+        // Pages made ascending: each placement on its page or the next.
+        while i < n {
+            s = di_next(s);
+            if (di_pick(s, 3) == 0) && ((pg + 1) < pages) {
+                pg += 1;
+            }
+            crate::port::cells_set(placed, i * 5, pg);
+            i += 1;
+        }
+        db_index(order, placed, &mut crate::port::Cells::new(), ix);
+        if crate::port::cells_at(ix, 5) == 1 {
+            halved += 1;
+        }
+        holds += di_next_holds(placed, ix, boxes, pages);
+        tr += 1;
+    }
+    crate::port::assert_eq(halved, 120, "placements in page order are halved");
+    crate::port::assert_eq(holds, 120, "db-ix-next in page order answers what a scan does");
+}
+#[test]
 fn test_a_pages_steps_are_the_scan() {
     let placed: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let order: &mut crate::port::Cells = &mut crate::port::Cells::new();

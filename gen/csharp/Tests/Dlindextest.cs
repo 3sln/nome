@@ -132,6 +132,44 @@ public static class Dlindextest {
         Port.AssertEq(holds, 120, "db-ix-next answers what a scan of every placement does");
     }
     [Xunit.Fact]
+    public static void TestTheNextPlacementInPageOrderIsTheScan() {
+        // ST32 (D1664): placements laid out page by page, as a projection
+        // writes them, so every box's list is in page order and `db-ix-next`
+        // halves instead of scanning (cell 5); the answers are the scan's.
+        Port.Cells placed = Port.NewCells();
+        Port.Cells order = Port.NewCells();
+        Port.Cells ix = Port.NewCells();
+        int s = 7;
+        int tr = 0;
+        int halved = 0;
+        int holds = 0;
+        while (tr < 120) {
+            int boxes = 1 + DiPick(tr, 9);
+            int pages = 1 + DiPick(tr, 7);
+            int n = DiPick(tr * 7, 60);
+            int i = 0;
+            int pg = 0;
+            s = DiFixture(placed, order, s, boxes, pages, n, 20);
+            // Pages made ascending: each placement on its page or the next.
+            while (i < n) {
+                s = DiNext(s);
+                if ((DiPick(s, 3) == 0) && ((pg + 1) < pages)) {
+                    pg += 1;
+                }
+                Port.CellsSet(placed, i * 5, pg);
+                i += 1;
+            }
+            Dlbuild.DbIndex(order, placed, Port.NewCells(), ix);
+            if (Port.CellsAt(ix, 5) == 1) {
+                halved += 1;
+            }
+            holds += DiNextHolds(placed, ix, boxes, pages);
+            tr += 1;
+        }
+        Port.AssertEq(halved, 120, "placements in page order are halved");
+        Port.AssertEq(holds, 120, "db-ix-next in page order answers what a scan does");
+    }
+    [Xunit.Fact]
     public static void TestAPagesStepsAreTheScan() {
         Port.Cells placed = Port.NewCells();
         Port.Cells order = Port.NewCells();

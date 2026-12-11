@@ -667,6 +667,71 @@ final class Footflow {
         }
         return 0;
     }
+    public static int flProgressCarryRows(Port.Cells frags, int from, Port.Cells boxes, Port.Cells model, Port.Cells extents, Port.Cells tokens, Port.Cells stamp, int page, Port.Cells dirty) {
+        // ST32 (D1664): `fl-progress-carry` over the boxes of rows `from`
+        // on, each once (`stamp`), not over every box. A box's cell is a
+        // resume point only where `rd-tokens` set it from the last accepted
+        // page's rows -- it undoes every earlier row's -- so the boxes past
+        // those carry nothing; and each box's carry reads and writes its own
+        // cells alone, so the order is not the answer's. `dirty` gets each
+        // cell written (`fl-tok-sync`).
+        int n = Port.cellsLen(extents);
+        int r = from;
+        while (Port.cellsLen(stamp) < n) {
+            Port.cellsPush(stamp, -1);
+        }
+        while (r < Fragment.frCount(frags)) {
+            int box = Fragment.frAt(frags, r, Fragment.ffBox());
+            if ((box >= 0) && (box < n)) {
+                if (Port.cellsAt(stamp, box) != page) {
+                    Port.cellsSet(stamp, box, page);
+                    if (Blocklayout.blTokenAt(tokens, box) >= 0) {
+                        int before = Port.cellsAt(extents, box);
+                        int used = Blocklayout.blConsumedAt(tokens, boxes, box);
+                        int extent = flProgressExtent(model, box);
+                        if ((before > 0) && ((used > 0) && (before != extent))) {
+                            Port.cellsSet(tokens, Blocklayout.blConsumedCell(boxes, box), Lu.luScale(used, extent, before));
+                            Port.cellsPush(dirty, Blocklayout.blConsumedCell(boxes, box));
+                        }
+                    }
+                }
+            }
+            r += 1;
+        }
+        return 0;
+    }
+    public static int flTokSync(Port.Cells tokens, Port.Cells current, int nb, Port.Cells dirty, Port.Cells tlog, int whole) {
+        // ST32 (D1664): `current` made `tokens` again, as `fl-copy` does,
+        // by the cells that can differ: those `dirty` and `tlog` (cell and
+        // old value pairs, `rd-tok-put`) name, written into one and not the
+        // other since the last sync, and the page cells the layout writes
+        // (`rd-token-room`; its overlays are undone before it answers). A
+        // length that differs, or `whole`, copies the lot.
+        if ((whole > 0) || (Port.cellsLen(tokens) != Port.cellsLen(current))) {
+            flCopy(tokens, current);
+        } else {
+            int i = 0;
+            while (i < Port.cellsLen(dirty)) {
+                int at = Port.cellsAt(dirty, i);
+                Port.cellsSet(current, at, Port.cellsAt(tokens, at));
+                i += 1;
+            }
+            i = 0;
+            while (i < Port.cellsLen(tlog)) {
+                int at2 = Port.cellsAt(tlog, i);
+                Port.cellsSet(current, at2, Port.cellsAt(tokens, at2));
+                i += 2;
+            }
+            i = nb;
+            while ((i < (nb + 3)) && (i < Port.cellsLen(tokens))) {
+                Port.cellsSet(current, i, Port.cellsAt(tokens, i));
+                i += 1;
+            }
+        }
+        Port.cellsDrop(dirty, 0);
+        Port.cellsDrop(tlog, 0);
+        return 0;
+    }
     public static int flBoxInk(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells text, Port.Cells imgs, int b, int depth) {
         // D1430: whether box `b`'s subtree holds printable content other
         // than backgrounds and borders (css-page-3 3.2): a text box with a
@@ -851,6 +916,9 @@ final class Footflow {
         Port.Cells progressExtents = Port.newCells();
         int acceptedWidth = -1;
         int acceptedHeight = -1;
+        Port.Cells cstamp = Port.newCells();
+        Port.Cells tdirty = Port.newCells();
+        Port.Cells tlog = Port.newCells();
         Port.Cells gas = Port.newCells();
         Port.Cells consumed = Port.newCells();
         Port.Cells parents = Port.newCells();
@@ -961,13 +1029,19 @@ final class Footflow {
                 }
                 if ((tracks > 0) || (((pw != acceptedWidth) || (ph != acceptedHeight)) || (side != acceptedSide))) {
                     transformed = 1;
-                    flCopy(tokens, currentTokens);
+                    // ST32 (D1664): the cells that differ, not the arena;
+                    // the carry over the last page's boxes, not every box.
+                    flTokSync(tokens, currentTokens, Boxtree.bxCount(boxes), tdirty, tlog, tracks);
                     if (tracks > 0) {
                         flCopy(facts, mainFacts);
                         flSizeContinuation(boxes, kids, mainModel, tokens, consumed, previous, regrouped, mainFacts, currentTokens);
                     }
                     if (((pw != acceptedWidth) || (ph != acceptedHeight)) || (side != acceptedSide)) {
-                        flProgressCarry(boxes, mainModel, progressExtents, currentTokens);
+                        if (tracks > 0) {
+                            flProgressCarry(boxes, mainModel, progressExtents, currentTokens);
+                        } else {
+                            flProgressCarryRows(frags, prevmark, boxes, mainModel, progressExtents, currentTokens, cstamp, page, tdirty);
+                        }
                     }
                 }
             }
@@ -1063,9 +1137,20 @@ final class Footflow {
                             int trialCount = Fragment.frCount(trialFrags);
                             int trialLinksN = Fragment.flCount(trialLinks);
                             rootfrag = Fragment.frAppend(frags, links, trialFrags, trialLinks, 0, trialCount, 0, trialLinksN, frag);
-                            Round.rdTokens(frags, tokens, prevmark, mark, Boxtree.bxCount(boxes));
+                            // ST32 (D1664): logged where `current-tokens` is
+                            // made again from it (`fl-tok-sync`), and with the
+                            // path summary (D1629) where no grid moves an item's
+                            // cell, so `rd-deepest` and the layout's pending
+                            // walk read the path, not every child after it.
+                            Round.rdTokensIn(frags, tokens, prevmark, mark, Boxtree.bxCount(boxes), tlog, transformed);
+                            if (tracks == 0) {
+                                Round.rdPendSummary(frags, tokens, boxes, kids, mark, root, tlog, transformed);
+                            }
                             if (transformed == 0) {
                                 Round.rdTokens(frags, currentTokens, prevmark, mark, Boxtree.bxCount(boxes));
+                                if (tracks == 0) {
+                                    Round.rdPendSummary(frags, currentTokens, boxes, kids, mark, root, Port.newCells(), 0);
+                                }
                             }
                             if (done == 0) {
                                 flProgressSave(frags, boxes, mainModel, mark, progressExtents);
@@ -1083,7 +1168,7 @@ final class Footflow {
                 }
             }
             if (transformed == 1) {
-                flCopy(tokens, currentTokens);
+                flTokSync(tokens, currentTokens, Boxtree.bxCount(boxes), tdirty, tlog, tracks);
             }
             if ((mainroom == 0) || ((rootfrag >= 0) && (Fragment.frAt(frags, rootfrag, Fragment.ffBlockSize()) == 0))) {
                 int prefix = flCalledPrefix(called, from);

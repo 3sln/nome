@@ -742,6 +742,21 @@ internal static class Dlbuild {
             if (shown == 1) {
                 aside = DbLineOwner(windows, p, line, owner, aside, tape);
             }
+            // ST24 (D1666): A LINE THE WINDOW DOES NOT HOLD IS STEPPED OVER --
+            // its glyphs' metadata only, which is where the next line's
+            // starts -- and the lines past the window not read at all: each
+            // page's fragment of one long paragraph walked every glyph of it.
+            if (shown == 0) {
+                if (line >= to) {
+                    line = lines;
+                    g = count;
+                } else {
+                    while (g < count) {
+                        meta = DbMetaNext(runs, meta);
+                        g += 1;
+                    }
+                }
+            }
             while (g < count) {
                 int code = Port.CellsAt(runs, meta);
                 int key = Port.CellsAt(runs, (at + 1) + (g * 3));
@@ -2716,6 +2731,14 @@ internal static class Dlbuild {
         // walk asks again past each one it painted -- in placement order,
         // which is the columns' order, and which `rd-line-windows` leans on
         // to give each its own lines.
+        // 
+        // ST32 (D1664): AND WHERE EVERY BOX'S PLACEMENTS ARE IN PAGE ORDER
+        // (cell 5), the first past `after` on `page` is found by halving: a
+        // box on every page -- the root, a long section -- was scanned from
+        // its first placement for each page, pages x pages. Both tests are
+        // monotone along the list (placements ascending, pages not
+        // descending), so the first member passing both is the later of the
+        // two first members, and it is the answer when it is on `page`.
         int at = DbIxPlacements(ix, box);
         if (at < 0) {
             return -1;
@@ -2724,6 +2747,39 @@ internal static class Dlbuild {
         int mem = (Port.CellsAt(ix, 2) + nb) + 1;
         int hi = Port.CellsAt(ix, at + 1);
         int m = Port.CellsAt(ix, at);
+        if (Port.CellsAt(ix, 5) == 1) {
+            int lo1 = m;
+            int hi1 = hi;
+            int lo2 = m;
+            int hi2 = hi;
+            while (lo1 < hi1) {
+                int mid = lo1 + ((hi1 - lo1) / 2);
+                if (Round.RdFpAt(placed, Port.CellsAt(ix, mem + mid), Round.RdFpPage()) < page) {
+                    lo1 = mid + 1;
+                } else {
+                    hi1 = mid;
+                }
+            }
+            while (lo2 < hi2) {
+                int mid2 = lo2 + ((hi2 - lo2) / 2);
+                if (Port.CellsAt(ix, mem + mid2) <= after) {
+                    lo2 = mid2 + 1;
+                } else {
+                    hi2 = mid2;
+                }
+            }
+            if (lo1 < lo2) {
+                lo1 = lo2;
+            }
+            if (lo1 >= hi) {
+                return -1;
+            }
+            int q = Port.CellsAt(ix, mem + lo1);
+            if (Round.RdFpAt(placed, q, Round.RdFpPage()) == page) {
+                return q;
+            }
+            return -1;
+        }
         while (m < hi) {
             int p = Port.CellsAt(ix, mem + m);
             if (p > after) {
@@ -2817,12 +2873,13 @@ internal static class Dlbuild {
         }
         Port.CellsPush(ix, nb);
         Port.CellsPush(ix, np);
-        Port.CellsPush(ix, 5);
+        Port.CellsPush(ix, 6);
+        Port.CellsPush(ix, 0);
         Port.CellsPush(ix, 0);
         Port.CellsPush(ix, 0);
         // The per-box offsets, the placements, the cursors.
         DbIxPushZeros(ix, (nb + 1) + (n + nb));
-        int boff = 5;
+        int boff = 6;
         int bmem = boff + (nb + 1);
         int bcur = bmem + n;
         i = 0;
@@ -2848,6 +2905,21 @@ internal static class Dlbuild {
             }
             i += 1;
         }
+        // Cell 5: is every box's list in page order (`db-ix-next`)?
+        int sorted = 1;
+        int bb = 0;
+        while ((sorted == 1) && (bb < nb)) {
+            int mm = Port.CellsAt(ix, boff + bb) + 1;
+            int mhi = Port.CellsAt(ix, (boff + bb) + 1);
+            while (mm < mhi) {
+                if (Round.RdFpAt(placed, Port.CellsAt(ix, bmem + mm), Round.RdFpPage()) < Round.RdFpAt(placed, Port.CellsAt(ix, bmem + (mm - 1)), Round.RdFpPage())) {
+                    sorted = 0;
+                }
+                mm += 1;
+            }
+            bb += 1;
+        }
+        Port.CellsSet(ix, 5, sorted);
         // The per-page offsets, then the marks and cursors, counted;
         // then the step list, filled.
         int poff = Port.CellsLen(ix);

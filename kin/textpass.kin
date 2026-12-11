@@ -101,7 +101,7 @@
                                pa-line-box-height pa-line-boxes
                                pa-owner-of pa-chain-len pa-metric-stride pa-emph-over pa-emph-under pa-cluster-walk-v
                                pa-unicode-faced pa-visual-glyphs
-                               pa-align-main pa-line-offset pa-line-stretch pa-run-of-v
+                               pa-align-main pa-line-offset pa-line-stretch pa-line-offset-s pa-line-stretch-s pa-run-of-v
                                pa-run-pieces-v pa-metric-at pa-ub-normal
                                pa-ub-plaintext pa-ub-bidi-override
                                pa-ub-isolate-override]]
@@ -132,7 +132,7 @@
                                     in-para-min-x in-para-max-x
                                     in-widest]]
             [nome.round :refer [rd-is-inline-block rd-ib-layout
-                                rd-last-baseline rd-para-flts rd-bands-count
+                                rd-last-baseline rd-para-flts rd-para-flts-ix rd-bands-count
                                 rd-bands-at rd-bands-para rd-bands-stride]]
             [nome.fragment :refer [fr-at ff-block-size ff-inline-size fr-child fr-child-block ff-count ff-baseline-first fr-no-baseline]]
             [nome.adjoin :refer [af-stride af-at af-flow]]
@@ -1855,6 +1855,12 @@
           (set k (+ k 1))))
     (return 0)))
 
+(defn ^I32 tp-slice-or [^I32 sliced ^Cells ends ^I32 i]
+  (comment "Line `i`'s slice end from `tp-line-slices`, or -2 (scan) where")
+  (comment "it answered 0 (ST24, D1666).")
+  (if (== sliced 1) (return (cells-at ends i)))
+  (return -2))
+
 (defn ^:pub ^I32 tp-line-slices [^Cells buf ^Cells text ^Cells out
                                  ^I32 count ^:mut ^Cells cline
                                  ^:mut ^Cells sfirst ^:mut ^Cells slast]
@@ -2075,6 +2081,7 @@
         ^Cells cline (new-cells)
         ^Cells sfirst (new-cells)
         ^Cells slast (new-cells)
+        ^:mut ^I32 sliced 0
         ^Cells lheight (new-cells)
         ^Cells lbase (new-cells)
         ^Cells lbat (new-cells)
@@ -2103,8 +2110,10 @@
     (comment "is the slice's own, and every line's slice is found in one walk")
     (comment "of the buffer (D1103).")
     (tp-line-owners out owner count lown lownat)
-    (if (and (== (cells-len levels) 0)
-             (== (tp-line-slices buf cps out count cline sfirst slast) 1))
+    (comment "ST24 (D1666): and the slices serve each line's stretch and")
+    (comment "offset below, which scanned the whole buffer a line otherwise.")
+    (set sliced (tp-line-slices buf cps out count cline sfirst slast))
+    (if (and (== (cells-len levels) 0) (== sliced 1))
       (while (< li count)
         (do (cells-push vstart (cells-len visall))
             (let [^:mut ^I32 q (cells-at sfirst li)
@@ -2293,17 +2302,19 @@
                               (cells-push runs 0)
                               (let [^I32 band-s (cells-at bstart i)
                                     ^I32 band-a (cells-at bavail i)
+                                    ^I32 sf (tp-slice-or sliced sfirst i)
+                                    ^I32 sl (tp-slice-or sliced slast i)
                                     ^I32 lx (+ (+ (+ x0 band-s) tdx)
-                                               (pa-line-offset cps buf out i align
-                                                               rtl band-a
-                                                               indent))
+                                               (pa-line-offset-s cps buf out i align
+                                                                 rtl band-a
+                                                                 indent sf sl))
                                     ^I32 top (cells-at ltop i)
                                     ^I32 bl (tp-line-baseline lbase lbat lbw lbv i tb)
                                     ^:mut ^I32 ly (+ (+ (+ (+ y0 top) bl) tdy)
                                                      (cells-at cum i))
-                                    ^I32 stretch (pa-line-stretch cps buf out i
-                                                                  align band-a
-                                                                  indent)
+                                    ^I32 stretch (pa-line-stretch-s cps buf out i
+                                                                    align band-a
+                                                                    indent sf sl)
                                     ^I32 vfrom (cells-at vstart i)
                                     ^I32 vto (cells-at vstart (+ i 1))
                                     ^:mut ^I32 nn 0]
@@ -2742,7 +2753,7 @@
                                ^I32 b ^I32 root ^:mut ^Cells pd
                                ^:mut ^Cells wc ^Cells consumed ^:mut ^Cells trace ^:mut ^Cells rects
                                ^I32 cut ^I32 amin ^I32 amax ^I32 lc-limit ^I32 lc-follow
-                               ^I32 only-intr]
+                               ^I32 only-intr ^Cells bix ^Cells blist]
   (comment "Paragraph `b`: its lines into `lines` and `heights`, its height")
   (comment "into the model where it is `auto`, its baselines, its atomics'")
   (comment "and floats' places, its intrinsic sizes, its glyph runs. Answers")
@@ -2929,7 +2940,8 @@
                 ^:mut ^I32 tabw 0
                 ^:mut ^I32 half 0
                 ^I32 space (pa-space-advance (blobs-at faces pface) psize upem)]
-            (rd-para-flts bands b frtl avail flts)
+            (comment "ST33 (D1665): through the band index where the pass has one.")
+            (rd-para-flts-ix bands bix blist b frtl avail flts)
             (comment "`text-indent` (D888): a length, or a percentage of")
             (comment "the paragraph's own width.")
             (if (!= ipct (sz-auto))
@@ -3111,7 +3123,7 @@
                                           (ln-line-end out 0)
                                           (cells-at intr (+ (* b (in-stride)) (in-min)))
                                           (cells-at intr (+ (* b (in-stride)) (in-max)))
-                                          lc-limit lc-follow 0)))
+                                          lc-limit lc-follow 0 bix blist)))
                   (if (and (== controlled 0) (and (== banded 0) (== hmode (ln-hy-manual))))
                     (do (ln-fit-cut-x cps buf lx avail out 0 (ln-ow-normal) indent cut)
                         (set count (ln-line-count out))))))
@@ -4364,7 +4376,7 @@
                              lns heights texts runs uni atomics intr bands
                              auto links widths lmetrics lbs last-base up
                              bparents ubidi bface seen owidths wrote b
-                             root pd wc consumed trace rects -1 -1 -1 lc-limit lc-follow 0)))
+                             root pd wc consumed trace rects -1 -1 -1 lc-limit lc-follow 0 bix blist)))
     (do
       (comment "D1470: WHERE THE PASS KNOWS THE TABLE BEFORE IT (`known`), the")
       (comment "record keeps the runs it cut first and says how many cells: a")
@@ -4410,7 +4422,8 @@
                               lns heights texts runs uni atomics intr bands
                               auto links widths lmetrics lbs last-base up
                               bparents ubidi bface seen owidths wrote b
-                              root pd wc consumed trace rects -1 -1 -1 lc-limit lc-follow 0)))
+                              root pd wc consumed trace rects -1 -1 -1 lc-limit lc-follow 0
+                              (new-cells) (new-cells))))
     (tp-uni-settle uni u0)
     (return sgot)))
 
@@ -5009,7 +5022,8 @@
                                      lns jheights texts jruns juni jatomics intr bands
                                      auto jlinks widths lmetrics jlbs last-base up
                                      bparents ubidi bface seen owidths jwrote b
-                                     root wpd wwc jconsumed jtrace jrects -1 -1 -1 -1 0 0)
+                                     root wpd wwc jconsumed jtrace jrects -1 -1 -1 -1 0 0
+                                     (new-cells) (new-cells))
               ^I32 l0 (cells-at lns lrow) ^I32 l1 (cells-at lns (+ lrow 1))
               ^:mut ^I32 w 0]
           (cells-set lns lrow pre0)
@@ -5347,7 +5361,7 @@
                                   lns heights texts runs uni atomics intr bands
                                   auto links widths lmetrics lbs last-base up
                                   bparents ubidi bface seen owidths wrote b
-                                  root pd wc consumed trace rects -1 -1 -1 -1 0 1)
+                                  root pd wc consumed trace rects -1 -1 -1 -1 0 1 bix blist)
                     (tp-uni-settle uni defer-u0)
                     (tc-defer tc tstat tdirty up b)
                     (set deferred (+ deferred 1)))
@@ -5494,7 +5508,7 @@
                               ^:mut ^Cells widths ^:mut ^Cells ubidi ^:mut ^Cells up
                               ^:mut ^Cells bparents ^:mut ^Cells bface ^:mut ^Cells seen
                               ^:mut ^Cells owidths ^:mut ^Cells touched ^:mut ^Cells mark
-                              ^:mut ^Cells bix ^:mut ^Cells blist]
+                              ^:mut ^Cells bix ^:mut ^Cells blist ^I32 ixready]
   (comment "`tp-refit` with its per-box rows in arenas a caller keeps across")
   (comment "calls (BA10c', D1471): the kept rows are taken only into empty")
   (comment "ones. `only`, when not empty, is the paragraphs a page found")
@@ -5524,10 +5538,13 @@
     (cells-drop touched 0) (cells-fill touched n 0)
     (while (< (cells-len tdirty) n) (cells-push tdirty 0))
     (while (< (cells-len auto) n) (cells-push auto 0))
-    (if (> (cells-len only) 0)
-      (if (< (tp-band-index-sorted bands n bix blist) 0)
-        (tc-band-index bands n bix blist))
-      (tc-band-index bands n bix blist))
+    (comment "`ixready` 1: the caller kept `bix`/`blist` `tp-band-index-sorted`'s")
+    (comment "answer for these bands (ST33, D1665, `pj-ix-replace`).")
+    (if (== ixready 0)
+      (if (> (cells-len only) 0)
+        (if (< (tp-band-index-sorted bands n bix blist) 0)
+          (tc-band-index bands n bix blist))
+        (tc-band-index bands n bix blist)))
     (sh-pos-digest-start pd nf)
     (if (== rmode 1) (cells-push rects (ir-image-marker)))
     (if (> (cells-len only) 0)
@@ -5605,7 +5622,7 @@
                        ff fnm ftx cover ranges memo pd wc root kept lmpost lbpost rtexts
                        changes (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)
                        (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)
-                       (new-cells) (new-cells))))
+                       (new-cells) (new-cells) 0)))
 
 (defn ^:pub ^I32 tp-text-pass-inc [^Cells boxes ^Cells kids ^Cells nodes
                                    ^Cells attrs ^Cells text ^Blob t

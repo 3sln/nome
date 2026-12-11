@@ -6,6 +6,8 @@ package pagelocaltest
 import (
 	"nome/port"
 	"nome/projloop"
+	"nome/round"
+	"nome/textpass"
 	"testing"
 )
 
@@ -134,4 +136,165 @@ func TestAParagraphWhoseRowsHoldIsLeftAlone(t *testing.T) {
 	port.CellsDrop(pbands, 0)
 	port.AssertEq(t, projloop.PjPageCands(list, pbands, tbands, picked, 1, pins, hent, hrows, cand, nb), 1, "its rows are gone")
 	port.AssertEq(t, port.CellsAt(nb, 1), 0, "to none")
+}
+
+func plNext(s int32) int32 {
+	var m int32 = (s * 75) + 74
+	return m - ((m / 65537) * 65537)
+}
+
+func plPick(s int32, n int32) int32 {
+	return s - ((s / n) * n)
+}
+
+func plSame(a *port.Cells, b *port.Cells) int32 {
+	aV := a.V
+	bV := b.V
+	if int32(len(aV)) != int32(len(bV)) {
+		return 0
+	}
+	var i int32 = 0
+	for i < int32(len(aV)) {
+		if aV[i] != bV[i] {
+			return 0
+		}
+		i += 1
+	}
+	return 1
+}
+
+func plFltsHold(bands *port.Cells, ix *port.Cells, rl *port.Cells, nbx int32) int32 {
+	// 1 when every box's floats through the index are the scan's, both
+	// directions.
+	var a *port.Cells = port.NewCells()
+	var b *port.Cells = port.NewCells()
+	var box int32 = 0
+	for box < nbx {
+		var rtl int32 = 0
+		for rtl < 2 {
+			if round.RdParaFlts(bands, box, rtl, 500, a) != round.RdParaFltsIx(bands, ix, rl, box, rtl, 500, b) {
+				return 0
+			}
+			if plSame(a, b) == 0 {
+				return 0
+			}
+			rtl += 1
+		}
+		box += 1
+	}
+	return 1
+}
+
+func TestTheKeptBandIndexIsTheIndexBuiltAgain(t *testing.T) {
+	var tbands *port.Cells = port.NewCells()
+	var plain *port.Cells = port.NewCells()
+	var nb *port.Cells = port.NewCells()
+	var rowsof *port.Cells = port.NewCells()
+	var rowsof2 *port.Cells = port.NewCells()
+	var ix *port.Cells = port.NewCells()
+	var rl *port.Cells = port.NewCells()
+	var ix2 *port.Cells = port.NewCells()
+	var rl2 *port.Cells = port.NewCells()
+	var s int32 = 41
+	var tr int32 = 0
+	var kept int32 = 0
+	var holds int32 = 0
+	var flts int32 = 0
+	var steps int32 = 0
+	var inplace int32 = 0
+	for tr < 40 {
+		var nbx int32 = 4 + plPick(tr, 12)
+		var ok int32 = 1
+		var p int32 = 0
+		port.CellsDrop(tbands, 0)
+		port.CellsDrop(rowsof, 0)
+		port.CellsDrop(rowsof2, 0)
+		port.CellsFill(rowsof, nbx, 0)
+		port.CellsFill(rowsof2, nbx, 0)
+		// A table in paragraph order: each box none to three rows.
+		for p < nbx {
+			s = plNext(s)
+			var k int32 = plPick(s, 4)
+			for k > 0 {
+				s = plNext(s)
+				row(tbands, p, plPick(s, 50), 50+plPick(s, 90))
+				k -= 1
+			}
+			p += 1
+		}
+		port.CellsDrop(plain, 0)
+		port.CellsAppend(plain, tbands, 0, port.CellsLen(tbands))
+		if textpass.TpBandIndexSorted(tbands, nbx, ix, rl) < 0 {
+			ok = 0
+		}
+		// Five refits, each putting in one to three paragraphs at or
+		// past a random one, the rest of their rows new.
+		var step int32 = 0
+		for step < 5 {
+			port.CellsDrop(nb, 0)
+			s = plNext(s)
+			var q int32 = plPick(s, nbx)
+			var m int32 = 1 + plPick(s, 3)
+			for (m > 0) && (q < nbx) {
+				s = plNext(s)
+				var cnt int32 = plPick(s, 3)
+				var c int32 = 0
+				port.CellsPush(nb, q)
+				port.CellsPush(nb, cnt*6)
+				for c < cnt {
+					s = plNext(s)
+					row(nb, q, plPick(s, 40), 40+plPick(s, 99))
+					c += 1
+				}
+				s = plNext(s)
+				q += plPick(s, 3)
+				m -= 1
+			}
+			// Whether every paragraph keeps its count of rows: the
+			// replace then writes in place.
+			var at int32 = 0
+			var same int32 = 1
+			var had *port.Cells = port.NewCells()
+			for at < port.CellsLen(nb) {
+				if projloop.PjRowsFor(tbands, port.CellsAt(nb, at), had) != port.CellsAt(nb, at+1) {
+					same = 0
+				}
+				at += 2 + port.CellsAt(nb, at+1)
+			}
+			if same == 1 {
+				inplace += 1
+			}
+			ok = projloop.PjIxReplace(tbands, nb, rowsof, nbx, ix, rl, ok)
+			// The reference: each paragraph put in alone (`pj-bands-put`).
+			var at2 int32 = 0
+			var one *port.Cells = port.NewCells()
+			for at2 < port.CellsLen(nb) {
+				var cnt2 int32 = port.CellsAt(nb, at2+1)
+				port.CellsDrop(one, 0)
+				port.CellsAppend(one, nb, at2+2, cnt2)
+				projloop.PjBandsPut(plain, port.CellsAt(nb, at2), one)
+				at2 += 2 + cnt2
+			}
+			steps += 1
+			if plSame(tbands, plain) == 1 {
+				holds += 1
+			}
+			if ok == 1 {
+				kept += 1
+				textpass.TpBandIndexSorted(plain, nbx, ix2, rl2)
+				if (plSame(ix, ix2) == 1) && (plSame(rl, rl2) == 1) {
+					holds += 1
+				} else {
+					holds -= 1000
+				}
+				flts += plFltsHold(tbands, ix, rl, nbx)
+			}
+			step += 1
+		}
+		tr += 1
+	}
+	port.AssertThat(t, (inplace > 10) && (inplace < (steps-10)), "refits in place and refits that move rows, both")
+	port.AssertEq(t, holds, steps+kept, "the table is each paragraph's put alone, and the kept index the one built again")
+	port.AssertEq(t, kept, steps, "a table in paragraph order keeps its index through every refit")
+	port.AssertEq(t, flts, kept, "each paragraph's floats through the index are the scan's")
 }

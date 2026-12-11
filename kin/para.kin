@@ -91,8 +91,10 @@
 
 (declarefn pa-shaped-points)
 (declarefn pa-shaped-points-way)
+(declarefn pa-shaped-points-at)
 (declarefn pa-has-cjk)
 (declarefn pa-layout-points)
+(declarefn pa-layout-points-at)
 
 (defn ^:pub ^I32 pa-inline-box [^Cells boxes ^I32 box]
   (comment "Whether this box is an inline box. A TEXT BOX IS ONE: `bt-build`")
@@ -702,7 +704,11 @@
  (return (- -2 (+ (* width 2) way))))
 (defn ^:pub ^I32 pa-stretch-way [^I32 stretch]
  (if (< stretch -1) (return (rem (- (- 0 stretch) 2) 2))) (return 0))
-(defn ^I32 pa-line-target [^Cells text ^Cells buf ^Cells out ^I32 i ^I32 align ^I32 avail ^I32 indent ^I32 actual]
+(defn ^I32 pa-line-target [^Cells text ^Cells buf ^Cells out ^I32 i ^I32 align ^I32 avail ^I32 indent ^I32 actual
+                           ^I32 sf ^I32 sl]
+ (comment "`sf`/`sl` are the line's slice, `sh-slice-first`/`-last` of its")
+ (comment "start up to its visible end, where the caller has them from")
+ (comment "`pa-line-slices` (ST24, D1666), or -2 for the scans.")
  (if (!= actual (ln-justify)) (return -1))
  (let [^I32 from (ln-line-start out i) ^I32 to (ln-visible-line-end text out i)
        ^I32 words (ln-opportunities text from to)
@@ -714,8 +720,8 @@
   (if (and (== (pa-align-justify align) 0) (== (pa-has-cjk text from to) 1))
    (do (set kind 3) (set way 1)))
   (set points (ln-stretch-points text from to kind))
-  (if (== kind 3) (set points (pa-shaped-points-way text buf out i way)))
-  (let [^I32 mixed (pa-layout-points text buf out i)]
+  (if (== kind 3) (set points (pa-shaped-points-at text buf out i way sf sl)))
+  (let [^I32 mixed (pa-layout-points-at text buf out i sf sl)]
    (if (>= mixed 0)
     (do (set points mixed) (if (== points 0) (return -1))
         (if (== i 0) (set width (- width indent)))
@@ -730,12 +736,22 @@
   (if (== kind 3) (return (pa-char-stretch width way)))
   (return width)))
 
-(defn ^:pub ^I32 pa-line-stretch [^Cells text ^Cells buf ^Cells out ^I32 i ^I32 align ^I32 avail ^I32 indent]
+(defn ^:pub ^I32 pa-line-stretch-s [^Cells text ^Cells buf ^Cells out ^I32 i ^I32 align ^I32 avail ^I32 indent
+                                    ^I32 sf ^I32 sl]
+ (comment "`pa-line-stretch` with the line's slice known (`pa-line-target`).")
  (let [^I32 actual (pa-line-align text out i align)]
-  (return (pa-line-target text buf out i align avail indent actual))))
+  (return (pa-line-target text buf out i align avail indent actual sf sl))))
 
+(defn ^:pub ^I32 pa-line-stretch [^Cells text ^Cells buf ^Cells out ^I32 i ^I32 align ^I32 avail ^I32 indent]
+ (return (pa-line-stretch-s text buf out i align avail indent -2 -2)))
+
+(declarefn pa-line-offset-s)
 (defn ^:pub ^I32 pa-line-offset [^Cells text ^Cells buf ^Cells out ^I32 i ^I32 align
                                  ^I32 rtl ^I32 avail ^I32 indent]
+  (return (pa-line-offset-s text buf out i align rtl avail indent -2 -2)))
+
+(defn ^:pub ^I32 pa-line-offset-s [^Cells text ^Cells buf ^Cells out ^I32 i ^I32 align
+                                   ^I32 rtl ^I32 avail ^I32 indent ^I32 sf ^I32 sl]
   (comment "How far right of the content box's left edge line `i` starts:")
   (comment "css-text-3 §7's `text-align`, for a paragraph whose `align` is")
   (comment "already logical (`ln-start`, `ln-end`, `ln-center` or")
@@ -750,7 +766,7 @@
   (comment "last line defaults to start. An unexpandable line uses its last")
   (comment "policy, or center when that policy is justify (Text3 6.4.3).")
   (let [^:mut ^I32 a (pa-line-align text out i align)
-        ^I32 stretched (pa-line-target text buf out i align avail indent a)]
+        ^I32 stretched (pa-line-target text buf out i align avail indent a sf sl)]
     (comment "A LINE TOO LONG FOR ITS BOX IS START-ALIGNED (css-text-3 7.1,")
     (comment "D1614): `any content that doesn't fit overflows the line box's")
     (comment "end edge` -- under every alignment, not only `justify` and the")
@@ -2004,17 +2020,30 @@
   (while (< k (- last first))
    (do (set n (+ n (pa-character-point text buf vis ordered first k last words way))) (set k (+ k 1))))
   (return n)))
-(defn ^:pub ^I32 pa-shaped-points-way [^Cells text ^Cells buf ^Cells out ^I32 line ^I32 way]
+(defn ^I32 pa-slice-or-first [^Cells buf ^I32 from ^I32 to ^Cells out ^I32 known]
+ (comment "ST24 (D1666): a slice end the caller has (`pa-line-slices`), or")
+ (comment "-2 for the scan -- which reads the paragraph's whole buffer, once")
+ (comment "a line: lines x glyphs.")
+ (if (>= known -1) (return known))
+ (return (pa-walk-first buf from to out 0)))
+(defn ^I32 pa-slice-or-last [^Cells buf ^I32 from ^I32 to ^Cells out ^I32 known]
+ (if (>= known -1) (return known))
+ (return (pa-walk-last buf from to out 0)))
+(defn ^:pub ^I32 pa-shaped-points-at [^Cells text ^Cells buf ^Cells out ^I32 line ^I32 way ^I32 sf ^I32 sl]
  (let [^I32 from (ln-line-start out line) ^I32 to (ln-visible-line-end text out line)
-       ^I32 first (pa-walk-first buf from to out 0) ^I32 last (pa-walk-last buf from to out 0)]
+       ^I32 first (pa-slice-or-first buf from to out sf) ^I32 last (pa-slice-or-last buf from to out sl)]
   (if (< first 0) (return 0))
   (return (pa-stretch-count text buf out 0 first last from to (pa-char-stretch 0 way)))))
+(defn ^:pub ^I32 pa-shaped-points-way [^Cells text ^Cells buf ^Cells out ^I32 line ^I32 way]
+ (return (pa-shaped-points-at text buf out line way -2 -2)))
 (defn ^:pub ^I32 pa-shaped-points [^Cells text ^Cells buf ^Cells out ^I32 line]
  (return (pa-shaped-points-way text buf out line 0)))
 
 (defn ^I32 pa-layout-points [^Cells text ^Cells buf ^Cells out ^I32 line]
+ (return (pa-layout-points-at text buf out line -2 -2)))
+(defn ^I32 pa-layout-points-at [^Cells text ^Cells buf ^Cells out ^I32 line ^I32 sf ^I32 sl]
  (let [^I32 from (ln-line-start out line) ^I32 to (ln-visible-line-end text out line)
-       ^I32 first (pa-walk-first buf from to out 0) ^I32 last (pa-walk-last buf from to out 0)]
+       ^I32 first (pa-slice-or-first buf from to out sf) ^I32 last (pa-slice-or-last buf from to out sl)]
   (if (< first 0) (return -1))
   (if (== (sh-layout-flags buf first) 0) (return -1))
   (return (pa-stretch-count text buf out 0 first last from to -2))))
@@ -3141,11 +3170,19 @@
     (if (== (cells-len levels) 0)
       (if (== (pa-line-slices buf text out count cline sfirst slast) 1)
         (set sliced 1)))
+    (if (== sliced 0)
+      (if (== (pa-line-slices buf text out count cline sfirst slast) 1)
+        (set sliced 2)))
     (while (< i count)
       (let [^I32 lavail (cells-at band-avail i)
-            ^I32 lx (+ (+ x0 (cells-at band-start i))
-                       (pa-line-offset text buf out i align rtl lavail indent))
-            ^I32 stretch (pa-line-stretch text buf out i align lavail indent)]
+            ^:mut ^I32 sf -2 ^:mut ^I32 sl -2]
+       (comment "ST24 (D1666): the line's slice for its stretch, from the one")
+       (comment "walk, also where the glyphs are reordered (`sliced` 2).")
+       (if (> sliced 0)
+         (do (set sf (cells-at sfirst i)) (set sl (cells-at slast i))))
+       (let [^I32 lx (+ (+ x0 (cells-at band-start i))
+                       (pa-line-offset-s text buf out i align rtl lavail indent sf sl))
+            ^I32 stretch (pa-line-stretch-s text buf out i align lavail indent sf sl)]
         (if (== sliced 1)
           (let [^:mut ^I32 q (cells-at sfirst i)]
             (cells-drop vis 0)
@@ -3157,7 +3194,7 @@
         (set got (+ got (pa-place-line text buf out owner metrics boxes model
                                        box y0 i lx stretch cum vis 1 lbs ext
                                        atomics)))
-        (set i (+ i 1))))
+        (set i (+ i 1)))))
     (return got)))
 
 ;; ------------------------------------------ where an inline float is anchored

@@ -718,7 +718,10 @@ internal static class Para {
         }
         return 0;
     }
-    internal static int PaLineTarget(Port.Cells text, Port.Cells buf, Port.Cells @out, int i, int align, int avail, int indent, int actual) {
+    internal static int PaLineTarget(Port.Cells text, Port.Cells buf, Port.Cells @out, int i, int align, int avail, int indent, int actual, int sf, int sl) {
+        // `sf`/`sl` are the line's slice, `sh-slice-first`/`-last` of its
+        // start up to its visible end, where the caller has them from
+        // `pa-line-slices` (ST24, D1666), or -2 for the scans.
         if (actual != Lines.LnJustify()) {
             return -1;
         }
@@ -737,9 +740,9 @@ internal static class Para {
         }
         points = Lines.LnStretchPoints(text, from, to, kind);
         if (kind == 3) {
-            points = PaShapedPointsWay(text, buf, @out, i, way);
+            points = PaShapedPointsAt(text, buf, @out, i, way, sf, sl);
         }
-        int mixed = PaLayoutPoints(text, buf, @out, i);
+        int mixed = PaLayoutPointsAt(text, buf, @out, i, sf, sl);
         if (mixed >= 0) {
             points = mixed;
             if (points == 0) {
@@ -773,11 +776,18 @@ internal static class Para {
         }
         return width;
     }
-    public static int PaLineStretch(Port.Cells text, Port.Cells buf, Port.Cells @out, int i, int align, int avail, int indent) {
+    public static int PaLineStretchS(Port.Cells text, Port.Cells buf, Port.Cells @out, int i, int align, int avail, int indent, int sf, int sl) {
+        // `pa-line-stretch` with the line's slice known (`pa-line-target`).
         int actual = PaLineAlign(text, @out, i, align);
-        return PaLineTarget(text, buf, @out, i, align, avail, indent, actual);
+        return PaLineTarget(text, buf, @out, i, align, avail, indent, actual, sf, sl);
+    }
+    public static int PaLineStretch(Port.Cells text, Port.Cells buf, Port.Cells @out, int i, int align, int avail, int indent) {
+        return PaLineStretchS(text, buf, @out, i, align, avail, indent, -2, -2);
     }
     public static int PaLineOffset(Port.Cells text, Port.Cells buf, Port.Cells @out, int i, int align, int rtl, int avail, int indent) {
+        return PaLineOffsetS(text, buf, @out, i, align, rtl, avail, indent, -2, -2);
+    }
+    public static int PaLineOffsetS(Port.Cells text, Port.Cells buf, Port.Cells @out, int i, int align, int rtl, int avail, int indent, int sf, int sl) {
         // How far right of the content box's left edge line `i` starts:
         // css-text-3 §7's `text-align`, for a paragraph whose `align` is
         // already logical (`ln-start`, `ln-end`, `ln-center` or
@@ -792,7 +802,7 @@ internal static class Para {
         // last line defaults to start. An unexpandable line uses its last
         // policy, or center when that policy is justify (Text3 6.4.3).
         int a = PaLineAlign(text, @out, i, align);
-        int stretched = PaLineTarget(text, buf, @out, i, align, avail, indent, a);
+        int stretched = PaLineTarget(text, buf, @out, i, align, avail, indent, a, sf, sl);
         // A LINE TOO LONG FOR ITS BOX IS START-ALIGNED (css-text-3 7.1,
         // D1614): `any content that doesn't fit overflows the line box's
         // end edge` -- under every alignment, not only `justify` and the
@@ -2201,24 +2211,45 @@ internal static class Para {
         }
         return n;
     }
-    public static int PaShapedPointsWay(Port.Cells text, Port.Cells buf, Port.Cells @out, int line, int way) {
+    internal static int PaSliceOrFirst(Port.Cells buf, int from, int to, Port.Cells @out, int known) {
+        // ST24 (D1666): a slice end the caller has (`pa-line-slices`), or
+        // -2 for the scan -- which reads the paragraph's whole buffer, once
+        // a line: lines x glyphs.
+        if (known >= -1) {
+            return known;
+        }
+        return PaWalkFirst(buf, from, to, @out, 0);
+    }
+    internal static int PaSliceOrLast(Port.Cells buf, int from, int to, Port.Cells @out, int known) {
+        if (known >= -1) {
+            return known;
+        }
+        return PaWalkLast(buf, from, to, @out, 0);
+    }
+    public static int PaShapedPointsAt(Port.Cells text, Port.Cells buf, Port.Cells @out, int line, int way, int sf, int sl) {
         int from = Lines.LnLineStart(@out, line);
         int to = Lines.LnVisibleLineEnd(text, @out, line);
-        int first = PaWalkFirst(buf, from, to, @out, 0);
-        int last = PaWalkLast(buf, from, to, @out, 0);
+        int first = PaSliceOrFirst(buf, from, to, @out, sf);
+        int last = PaSliceOrLast(buf, from, to, @out, sl);
         if (first < 0) {
             return 0;
         }
         return PaStretchCount(text, buf, @out, 0, first, last, from, to, PaCharStretch(0, way));
     }
+    public static int PaShapedPointsWay(Port.Cells text, Port.Cells buf, Port.Cells @out, int line, int way) {
+        return PaShapedPointsAt(text, buf, @out, line, way, -2, -2);
+    }
     public static int PaShapedPoints(Port.Cells text, Port.Cells buf, Port.Cells @out, int line) {
         return PaShapedPointsWay(text, buf, @out, line, 0);
     }
     internal static int PaLayoutPoints(Port.Cells text, Port.Cells buf, Port.Cells @out, int line) {
+        return PaLayoutPointsAt(text, buf, @out, line, -2, -2);
+    }
+    internal static int PaLayoutPointsAt(Port.Cells text, Port.Cells buf, Port.Cells @out, int line, int sf, int sl) {
         int from = Lines.LnLineStart(@out, line);
         int to = Lines.LnVisibleLineEnd(text, @out, line);
-        int first = PaWalkFirst(buf, from, to, @out, 0);
-        int last = PaWalkLast(buf, from, to, @out, 0);
+        int first = PaSliceOrFirst(buf, from, to, @out, sf);
+        int last = PaSliceOrLast(buf, from, to, @out, sl);
         if (first < 0) {
             return -1;
         }
@@ -3319,10 +3350,23 @@ internal static class Para {
                 sliced = 1;
             }
         }
+        if (sliced == 0) {
+            if (PaLineSlices(buf, text, @out, count, cline, sfirst, slast) == 1) {
+                sliced = 2;
+            }
+        }
         while (i < count) {
             int lavail = Port.CellsAt(bandAvail, i);
-            int lx = (x0 + Port.CellsAt(bandStart, i)) + PaLineOffset(text, buf, @out, i, align, rtl, lavail, indent);
-            int stretch = PaLineStretch(text, buf, @out, i, align, lavail, indent);
+            int sf = -2;
+            int sl = -2;
+            // ST24 (D1666): the line's slice for its stretch, from the one
+            // walk, also where the glyphs are reordered (`sliced` 2).
+            if (sliced > 0) {
+                sf = Port.CellsAt(sfirst, i);
+                sl = Port.CellsAt(slast, i);
+            }
+            int lx = (x0 + Port.CellsAt(bandStart, i)) + PaLineOffsetS(text, buf, @out, i, align, rtl, lavail, indent, sf, sl);
+            int stretch = PaLineStretchS(text, buf, @out, i, align, lavail, indent, sf, sl);
             if (sliced == 1) {
                 int q = Port.CellsAt(sfirst, i);
                 Port.CellsDrop(vis, 0);

@@ -6314,6 +6314,22 @@ final class Round {
         }
         return 1 - side;
     }
+    public static int rdParaFltRow(Port.Cells bands, int i, int rtl, int avail, Port.Cells scratch) {
+        // Row `i` of `bands` as `nome.floats`' five cells, in the
+        // paragraph's direction (`rd-para-flts`).
+        if (rtl == 0) {
+            Port.cellsPush(scratch, rdBandsAt(bands, i, rdBandsSide()));
+            Port.cellsPush(scratch, rdBandsAt(bands, i, rdBandsInlineStart()));
+            Port.cellsPush(scratch, rdBandsAt(bands, i, rdBandsInlineEnd()));
+        } else {
+            Port.cellsPush(scratch, rdMirrorBandSide(rdBandsAt(bands, i, rdBandsSide())));
+            Port.cellsPush(scratch, avail - rdBandsAt(bands, i, rdBandsInlineEnd()));
+            Port.cellsPush(scratch, avail - rdBandsAt(bands, i, rdBandsInlineStart()));
+        }
+        Port.cellsPush(scratch, rdBandsAt(bands, i, rdBandsBlockStart()));
+        Port.cellsPush(scratch, rdBandsAt(bands, i, rdBandsBlockEnd()));
+        return 0;
+    }
     public static int rdParaFlts(Port.Cells bands, int box, int rtl, int avail, Port.Cells scratch) {
         // One paragraph's float arena, filtered out of `rd-para-bands`'
         // rows by box id -- `nome.floats`' own five cells per row, ready
@@ -6336,22 +6352,34 @@ final class Round {
         int got = 0;
         while (i < n) {
             if (rdBandsAt(bands, i, rdBandsPara()) == box) {
-                if (rtl == 0) {
-                    Port.cellsPush(scratch, rdBandsAt(bands, i, rdBandsSide()));
-                    Port.cellsPush(scratch, rdBandsAt(bands, i, rdBandsInlineStart()));
-                    Port.cellsPush(scratch, rdBandsAt(bands, i, rdBandsInlineEnd()));
-                } else {
-                    Port.cellsPush(scratch, rdMirrorBandSide(rdBandsAt(bands, i, rdBandsSide())));
-                    Port.cellsPush(scratch, avail - rdBandsAt(bands, i, rdBandsInlineEnd()));
-                    Port.cellsPush(scratch, avail - rdBandsAt(bands, i, rdBandsInlineStart()));
-                }
-                Port.cellsPush(scratch, rdBandsAt(bands, i, rdBandsBlockStart()));
-                Port.cellsPush(scratch, rdBandsAt(bands, i, rdBandsBlockEnd()));
+                rdParaFltRow(bands, i, rtl, avail, scratch);
                 got += 1;
             }
             i += 1;
         }
         return got;
+    }
+    public static int rdParaFltsIx(Port.Cells bands, Port.Cells ix, Port.Cells rowlist, int box, int rtl, int avail, Port.Cells scratch) {
+        // ST33 (D1665): `rd-para-flts` read through `tc-band-index`'s answer
+        // for these `bands` -- `ix` two cells a box (first entry in
+        // `rowlist`, count), `rowlist` each box's rows in row order -- so a
+        // paragraph costs its own rows, not the table's: the filter was a
+        // scan of every row for each paragraph, paragraphs x rows. The same
+        // rows in the same order, since the list holds exactly the rows
+        // naming `box`, ascending. An index too short for `box` (none
+        // built) scans as before.
+        if ((box < 0) || (((box * 2) + 1) >= Port.cellsLen(ix))) {
+            return rdParaFlts(bands, box, rtl, avail, scratch);
+        }
+        Port.cellsDrop(scratch, 0);
+        int lo = Port.cellsAt(ix, box * 2);
+        int cnt = Port.cellsAt(ix, (box * 2) + 1);
+        int k = 0;
+        while (k < cnt) {
+            rdParaFltRow(bands, Port.cellsAt(rowlist, lo + k), rtl, avail, scratch);
+            k += 1;
+        }
+        return cnt;
     }
     public static int rdBandsSame(Port.Cells a, Port.Cells b) {
         // 1 when two band arenas hold the same rows in the same order --

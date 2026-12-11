@@ -6287,6 +6287,21 @@
   (if (>= side 3) (return (- 7 side)))
   (return (- 1 side)))
 
+(defn ^I32 rd-para-flt-row [^Cells bands ^I32 i ^I32 rtl ^I32 avail
+                           ^:mut ^Cells scratch]
+  (comment "Row `i` of `bands` as `nome.floats`' five cells, in the")
+  (comment "paragraph's direction (`rd-para-flts`).")
+  (if (== rtl 0)
+    (do (cells-push scratch (rd-bands-at bands i (rd-bands-side)))
+        (cells-push scratch (rd-bands-at bands i (rd-bands-inline-start)))
+        (cells-push scratch (rd-bands-at bands i (rd-bands-inline-end))))
+    (do (cells-push scratch (rd-mirror-band-side (rd-bands-at bands i (rd-bands-side))))
+        (cells-push scratch (- avail (rd-bands-at bands i (rd-bands-inline-end))))
+        (cells-push scratch (- avail (rd-bands-at bands i (rd-bands-inline-start))))))
+  (cells-push scratch (rd-bands-at bands i (rd-bands-block-start)))
+  (cells-push scratch (rd-bands-at bands i (rd-bands-block-end)))
+  (return 0))
+
 (defn ^:pub ^I32 rd-para-flts [^Cells bands ^I32 box ^I32 rtl ^I32 avail
                                ^:mut ^Cells scratch]
   (comment "One paragraph's float arena, filtered out of `rd-para-bands`'")
@@ -6310,27 +6325,31 @@
         ^:mut ^I32 got 0]
     (while (< i n)
       (do (if (== (rd-bands-at bands i (rd-bands-para)) box)
-            (do (if (== rtl 0)
-                  (do (cells-push scratch (rd-bands-at bands i (rd-bands-side)))
-                      (cells-push scratch
-                                  (rd-bands-at bands i (rd-bands-inline-start)))
-                      (cells-push scratch
-                                  (rd-bands-at bands i (rd-bands-inline-end))))
-                  (do (cells-push scratch
-                                  (rd-mirror-band-side (rd-bands-at bands i (rd-bands-side))))
-                      (cells-push scratch
-                                  (- avail (rd-bands-at bands i
-                                                        (rd-bands-inline-end))))
-                      (cells-push scratch
-                                  (- avail (rd-bands-at bands i
-                                                        (rd-bands-inline-start))))))
-                (cells-push scratch
-                            (rd-bands-at bands i (rd-bands-block-start)))
-                (cells-push scratch
-                            (rd-bands-at bands i (rd-bands-block-end)))
+            (do (rd-para-flt-row bands i rtl avail scratch)
                 (set got (+ got 1))))
           (set i (+ i 1))))
     (return got)))
+
+(defn ^:pub ^I32 rd-para-flts-ix [^Cells bands ^Cells ix ^Cells rowlist ^I32 box
+                                  ^I32 rtl ^I32 avail ^:mut ^Cells scratch]
+  (comment "ST33 (D1665): `rd-para-flts` read through `tc-band-index`'s answer")
+  (comment "for these `bands` -- `ix` two cells a box (first entry in")
+  (comment "`rowlist`, count), `rowlist` each box's rows in row order -- so a")
+  (comment "paragraph costs its own rows, not the table's: the filter was a")
+  (comment "scan of every row for each paragraph, paragraphs x rows. The same")
+  (comment "rows in the same order, since the list holds exactly the rows")
+  (comment "naming `box`, ascending. An index too short for `box` (none")
+  (comment "built) scans as before.")
+  (if (or (< box 0) (>= (+ (* box 2) 1) (cells-len ix)))
+    (return (rd-para-flts bands box rtl avail scratch)))
+  (cells-drop scratch 0)
+  (let [^I32 lo (cells-at ix (* box 2))
+        ^I32 cnt (cells-at ix (+ (* box 2) 1))
+        ^:mut ^I32 k 0]
+    (while (< k cnt)
+      (do (rd-para-flt-row bands (cells-at rowlist (+ lo k)) rtl avail scratch)
+          (set k (+ k 1))))
+    (return cnt)))
 
 ;; THE LOOP'S HALF (S4): `Project` compares one round's bands with the ones
 ;; its text was broken against, and pushes a digest of them per box onto the

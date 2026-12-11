@@ -43,7 +43,7 @@
             [nome.round :refer [rd-place-page-in rd-line-windows-trial rd-fp-count rd-fp-at
                                 rd-fp-page rd-fp-box rd-fp-frag rd-fp-block
                                 rd-lw-at rd-lw-from rd-lw-to rd-lw-shift
-                                rd-tokens rd-token-room rd-margins-safe-count
+                                rd-tokens rd-tokens-in rd-pend-summary rd-token-room rd-margins-safe-count
                                 rd-page-avail rd-page-room rd-progression
                                 rd-lead-blanks rd-table-blank-before rd-place-out
                                 rd-token-pages rd-out-pages]]
@@ -626,6 +626,61 @@
           (set box (+ box 1)))))
   (return 0))
 
+(defn ^I32 fl-progress-carry-rows [^Cells frags ^I32 from ^Cells boxes ^Cells model
+                                   ^Cells extents ^:mut ^Cells tokens ^:mut ^Cells stamp
+                                   ^I32 page ^:mut ^Cells dirty]
+  (comment "ST32 (D1664): `fl-progress-carry` over the boxes of rows `from`")
+  (comment "on, each once (`stamp`), not over every box. A box's cell is a")
+  (comment "resume point only where `rd-tokens` set it from the last accepted")
+  (comment "page's rows -- it undoes every earlier row's -- so the boxes past")
+  (comment "those carry nothing; and each box's carry reads and writes its own")
+  (comment "cells alone, so the order is not the answer's. `dirty` gets each")
+  (comment "cell written (`fl-tok-sync`).")
+  (let [^I32 n (cells-len extents) ^:mut ^I32 r from]
+    (while (< (cells-len stamp) n) (cells-push stamp -1))
+    (while (< r (fr-count frags))
+      (do (let [^I32 box (fr-at frags r (ff-box))]
+            (if (and (>= box 0) (< box n))
+              (if (!= (cells-at stamp box) page)
+                (do (cells-set stamp box page)
+                    (if (>= (bl-token-at tokens box) 0)
+                      (let [^I32 before (cells-at extents box)
+                            ^I32 used (bl-consumed-at tokens boxes box)
+                            ^I32 extent (fl-progress-extent model box)]
+                        (if (and (> before 0) (and (> used 0) (!= before extent)))
+                          (do (cells-set tokens (bl-consumed-cell boxes box) (lu-scale used extent before))
+                              (cells-push dirty (bl-consumed-cell boxes box))))))))))
+          (set r (+ r 1)))))
+  (return 0))
+
+(defn ^I32 fl-tok-sync [^Cells tokens ^:mut ^Cells current ^I32 nb ^:mut ^Cells dirty
+                        ^:mut ^Cells tlog ^I32 whole]
+  (comment "ST32 (D1664): `current` made `tokens` again, as `fl-copy` does,")
+  (comment "by the cells that can differ: those `dirty` and `tlog` (cell and")
+  (comment "old value pairs, `rd-tok-put`) name, written into one and not the")
+  (comment "other since the last sync, and the page cells the layout writes")
+  (comment "(`rd-token-room`; its overlays are undone before it answers). A")
+  (comment "length that differs, or `whole`, copies the lot.")
+  (if (or (> whole 0) (!= (cells-len tokens) (cells-len current)))
+    (fl-copy tokens current)
+    (do (let [^:mut ^I32 i 0]
+          (while (< i (cells-len dirty))
+            (let [^I32 at (cells-at dirty i)]
+              (cells-set current at (cells-at tokens at))
+              (set i (+ i 1))))
+          (set i 0)
+          (while (< i (cells-len tlog))
+            (let [^I32 at2 (cells-at tlog i)]
+              (cells-set current at2 (cells-at tokens at2))
+              (set i (+ i 2))))
+          (set i nb)
+          (while (and (< i (+ nb 3)) (< i (cells-len tokens)))
+            (do (cells-set current i (cells-at tokens i))
+                (set i (+ i 1)))))))
+  (cells-drop dirty 0)
+  (cells-drop tlog 0)
+  (return 0))
+
 (defn ^I32 fl-box-ink [^Cells boxes ^Cells kids ^Cells nodes ^Cells text ^Cells imgs
                       ^I32 b ^I32 depth]
   (comment "D1430: whether box `b`'s subtree holds printable content other")
@@ -784,6 +839,7 @@
         ^:mut ^I32 model-side -1 ^:mut ^I32 accepted-side -1
         ^Cells main-facts (new-cells) ^Cells current-tokens (new-cells)
         ^Cells progress-extents (new-cells) ^:mut ^I32 accepted-width -1 ^:mut ^I32 accepted-height -1
+        ^Cells cstamp (new-cells) ^Cells tdirty (new-cells) ^Cells tlog (new-cells)
         ^Cells gas (new-cells)
         ^Cells consumed (new-cells) ^Cells parents (new-cells)
         ^Cells previous (new-cells) ^Cells regrouped (new-cells)
@@ -864,13 +920,18 @@
                 (set model-width pw) (set model-height ph) (set model-side side)))
             (if (or (> tracks 0) (or (or (!= pw accepted-width) (!= ph accepted-height)) (!= side accepted-side)))
               (do (set transformed 1)
-                  (fl-copy tokens current-tokens)
+                  (comment "ST32 (D1664): the cells that differ, not the arena;")
+                  (comment "the carry over the last page's boxes, not every box.")
+                  (fl-tok-sync tokens current-tokens (bx-count boxes) tdirty tlog tracks)
                   (if (> tracks 0)
                     (do (fl-copy facts main-facts)
                         (fl-size-continuation boxes kids main-model tokens consumed previous
                                               regrouped main-facts current-tokens)))
                   (if (or (or (!= pw accepted-width) (!= ph accepted-height)) (!= side accepted-side))
-                    (fl-progress-carry boxes main-model progress-extents current-tokens))))))
+                    (if (> tracks 0)
+                      (fl-progress-carry boxes main-model progress-extents current-tokens)
+                      (fl-progress-carry-rows frags prevmark boxes main-model progress-extents
+                                              current-tokens cstamp page tdirty)))))))
         (cells-push sizes pw) (cells-push sizes ph)
         (fg-vframe cpg pcache vcache name page prog pframes)
         (let [^:mut ^I32 want 0]
@@ -963,16 +1024,25 @@
                                 ^I32 trial-links-n (fl-count trial-links)]
                             (set rootfrag (fr-append frags links trial-frags trial-links 0
                                                      trial-count 0 trial-links-n frag))
-                            (rd-tokens frags tokens prevmark mark (bx-count boxes))
+                            (comment "ST32 (D1664): logged where `current-tokens` is")
+                            (comment "made again from it (`fl-tok-sync`), and with the")
+                            (comment "path summary (D1629) where no grid moves an item's")
+                            (comment "cell, so `rd-deepest` and the layout's pending")
+                            (comment "walk read the path, not every child after it.")
+                            (rd-tokens-in frags tokens prevmark mark (bx-count boxes) tlog transformed)
+                            (if (== tracks 0)
+                              (rd-pend-summary frags tokens boxes kids mark root tlog transformed))
                             (if (== transformed 0)
-                              (rd-tokens frags current-tokens prevmark mark (bx-count boxes)))
+                              (do (rd-tokens frags current-tokens prevmark mark (bx-count boxes))
+                                  (if (== tracks 0)
+                                    (rd-pend-summary frags current-tokens boxes kids mark root (new-cells) 0))))
                             (if (== done 0) (fl-progress-save frags boxes main-model mark progress-extents))
                             (set accepted-width pw) (set accepted-height ph) (set accepted-side side)
                             (set prevmark mark)))
                       (do (bl-tok-undo line-next line-count)
                           (set count keep)
                           (set area (fn-area-height overhead (fn-placed-height costs from count) count))))))))))
-        (if (== transformed 1) (fl-copy tokens current-tokens))
+        (if (== transformed 1) (fl-tok-sync tokens current-tokens (bx-count boxes) tdirty tlog tracks))
         ;; A held paragraph can wait while earlier called bodies advance.
         ;; A note-only page ignores the area cap and retains the main token.
         (if (or (== mainroom 0)

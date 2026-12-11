@@ -1,0 +1,8 @@
+{"note": "D1664-D1666 (B21 ST32, ST33 in part, ST24): Rust CLI (scale.py builds), 1 thread, instructions retired (G) and CPU (s); base = main ed0286c5, after = the D1664-D1666 tree; every PDF cmp-identical to base. Machine: M1 Pro, load 20-45.",
+ "breaks":    {"n": [500, 1000, 2000, 4000],       "base_g": [2.88, 5.98, 13.43, 32.76],      "after_g": [2.68, 5.31, 10.71, 21.88], "base_cpu_8n": 2.09, "after_cpu_8n": 1.36},
+ "paragraph": {"n": [25000, 50000, 100000, 200000], "base_g": [18.07, 70.51, 277.22, 1104.20], "after_g": [1.04, 2.04, 4.19, 9.02], "base_cpu_8n": 111.9, "after_cpu_8n": 0.99},
+ "floats":    {"n": [500, 1000, 2000, 4000],       "base_g": [19.02, 48.53, 139.82, 492.31],   "after_g": [15.37, 33.10, 74.76, 219.96], "base_cpu_8n": 45.9, "after_cpu_8n": 24.6},
+ "smalldocs_60_instr_m": {"base": [7257, 7258], "after": [7240, 7280]},
+ "book24_instr_m": {"base": [7960, 7958], "after": [7961, 7966]},
+ "engine_rows_go_cpu_ratio_4n_over_n": {"alternating geometry 1500/6000 pages": {"base": 5.91, "after": 3.50, "limit": 4.7},
+                                         "justified paragraph 3000/12000 words": {"base": 10.38, "after": 2.56, "limit": 5}}}

@@ -813,6 +813,16 @@
       (let [^I32 count (cells-at runs at) ^:mut ^I32 g 0 ^:mut ^I32 shown 1]
         (if (>= to 0) (if (or (< line from) (>= line to)) (set shown 0)))
         (if (== shown 1) (set aside (db-line-owner windows p line owner aside tape)))
+        (comment "ST24 (D1666): A LINE THE WINDOW DOES NOT HOLD IS STEPPED OVER --")
+        (comment "its glyphs' metadata only, which is where the next line's")
+        (comment "starts -- and the lines past the window not read at all: each")
+        (comment "page's fragment of one long paragraph walked every glyph of it.")
+        (if (== shown 0)
+          (if (>= line to)
+            (do (set line lines) (set g count))
+            (do (while (< g count)
+                  (do (set meta (db-meta-next runs meta))
+                      (set g (+ g 1)))))))
         (while (< g count)
           (let [^I32 code (cells-at runs meta)
                 ^I32 key (cells-at runs (+ (+ at 1) (* g 3)))
@@ -2298,7 +2308,8 @@
 ;;     2  where the per-box offsets start (nb+1 cells), the placements after
 ;;     3  where the per-page offsets start (np+1 cells)
 ;;     4  where the page's steps start
-;;     5.. the lists, and scratch cursors and marks beside them
+;;     5  1 when every box's placements are in page order (ST32, D1664)
+;;     6.. the lists, and scratch cursors and marks beside them
 
 (defn ^I32 db-ix-push-zeros [^:mut ^Cells ix ^I32 n]
   (let [^:mut ^I32 i 0]
@@ -2338,6 +2349,14 @@
   (comment "walk asks again past each one it painted -- in placement order,")
   (comment "which is the columns' order, and which `rd-line-windows` leans on")
   (comment "to give each its own lines.")
+  (comment "")
+  (comment "ST32 (D1664): AND WHERE EVERY BOX'S PLACEMENTS ARE IN PAGE ORDER")
+  (comment "(cell 5), the first past `after` on `page` is found by halving: a")
+  (comment "box on every page -- the root, a long section -- was scanned from")
+  (comment "its first placement for each page, pages x pages. Both tests are")
+  (comment "monotone along the list (placements ascending, pages not")
+  (comment "descending), so the first member passing both is the later of the")
+  (comment "two first members, and it is the answer when it is on `page`.")
   (let [^I32 at (db-ix-placements ix box)]
     (if (< at 0)
       (return -1))
@@ -2345,6 +2364,24 @@
           ^I32 mem (+ (+ (cells-at ix 2) nb) 1)
           ^I32 hi (cells-at ix (+ at 1))
           ^:mut ^I32 m (cells-at ix at)]
+      (if (== (cells-at ix 5) 1)
+        (let [^:mut ^I32 lo1 m ^:mut ^I32 hi1 hi ^:mut ^I32 lo2 m ^:mut ^I32 hi2 hi]
+          (while (< lo1 hi1)
+            (let [^I32 mid (+ lo1 (quot (- hi1 lo1) 2))]
+              (if (< (rd-fp-at placed (cells-at ix (+ mem mid)) (rd-fp-page)) page)
+                (set lo1 (+ mid 1))
+                (set hi1 mid))))
+          (while (< lo2 hi2)
+            (let [^I32 mid2 (+ lo2 (quot (- hi2 lo2) 2))]
+              (if (<= (cells-at ix (+ mem mid2)) after)
+                (set lo2 (+ mid2 1))
+                (set hi2 mid2))))
+          (if (< lo1 lo2) (set lo1 lo2))
+          (if (>= lo1 hi) (return -1))
+          (let [^I32 q (cells-at ix (+ mem lo1))]
+            (if (== (rd-fp-at placed q (rd-fp-page)) page)
+              (return q))
+            (return -1))))
       (while (< m hi)
         (do (let [^I32 p (cells-at ix (+ mem m))]
               (if (> p after)
@@ -2427,10 +2464,10 @@
             (set np (+ (rd-fp-at placed i (rd-fp-page)) 1)))
           (set i (+ i 1))))
     (cells-push ix nb) (cells-push ix np)
-    (cells-push ix 5) (cells-push ix 0) (cells-push ix 0)
+    (cells-push ix 6) (cells-push ix 0) (cells-push ix 0) (cells-push ix 0)
     (comment "The per-box offsets, the placements, the cursors.")
     (db-ix-push-zeros ix (+ (+ nb 1) (+ n nb)))
-    (let [^I32 boff 5
+    (let [^I32 boff 6
           ^I32 bmem (+ boff (+ nb 1))
           ^I32 bcur (+ bmem n)]
       (set i 0)
@@ -2450,7 +2487,19 @@
               (if (>= b2 0)
                 (do (cells-set ix (+ bmem (cells-at ix (+ bcur b2))) i)
                     (db-ix-bump ix (+ bcur b2)))))
-            (set i (+ i 1)))))
+            (set i (+ i 1))))
+      (comment "Cell 5: is every box's list in page order (`db-ix-next`)?")
+      (let [^:mut ^I32 sorted 1 ^:mut ^I32 bb 0]
+        (while (and (== sorted 1) (< bb nb))
+          (let [^:mut ^I32 mm (+ (cells-at ix (+ boff bb)) 1)
+                ^I32 mhi (cells-at ix (+ (+ boff bb) 1))]
+            (while (< mm mhi)
+              (do (if (< (rd-fp-at placed (cells-at ix (+ bmem mm)) (rd-fp-page))
+                         (rd-fp-at placed (cells-at ix (+ bmem (- mm 1))) (rd-fp-page)))
+                    (set sorted 0))
+                  (set mm (+ mm 1))))
+            (set bb (+ bb 1))))
+        (cells-set ix 5 sorted)))
     (comment "The per-page offsets, then the marks and cursors, counted;")
     (comment "then the step list, filled.")
     (let [^I32 poff (cells-len ix)]

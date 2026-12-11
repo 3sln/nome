@@ -143,6 +143,44 @@ func TestTheNextPlacementIsTheScan(t *testing.T) {
 	port.AssertEq(t, holds, 120, "db-ix-next answers what a scan of every placement does")
 }
 
+func TestTheNextPlacementInPageOrderIsTheScan(t *testing.T) {
+	// ST32 (D1664): placements laid out page by page, as a projection
+	// writes them, so every box's list is in page order and `db-ix-next`
+	// halves instead of scanning (cell 5); the answers are the scan's.
+	var placed *port.Cells = port.NewCells()
+	var order *port.Cells = port.NewCells()
+	var ix *port.Cells = port.NewCells()
+	var s int32 = 7
+	var tr int32 = 0
+	var halved int32 = 0
+	var holds int32 = 0
+	for tr < 120 {
+		var boxes int32 = 1 + diPick(tr, 9)
+		var pages int32 = 1 + diPick(tr, 7)
+		var n int32 = diPick(tr*7, 60)
+		var i int32 = 0
+		var pg int32 = 0
+		s = diFixture(placed, order, s, boxes, pages, n, 20)
+		// Pages made ascending: each placement on its page or the next.
+		for i < n {
+			s = diNext(s)
+			if (diPick(s, 3) == 0) && ((pg + 1) < pages) {
+				pg += 1
+			}
+			port.CellsSet(placed, i*5, pg)
+			i += 1
+		}
+		dlbuild.DbIndex(order, placed, port.NewCells(), ix)
+		if port.CellsAt(ix, 5) == 1 {
+			halved += 1
+		}
+		holds += diNextHolds(placed, ix, boxes, pages)
+		tr += 1
+	}
+	port.AssertEq(t, halved, 120, "placements in page order are halved")
+	port.AssertEq(t, holds, 120, "db-ix-next in page order answers what a scan does")
+}
+
 func TestAPagesStepsAreTheScan(t *testing.T) {
 	var placed *port.Cells = port.NewCells()
 	var order *port.Cells = port.NewCells()

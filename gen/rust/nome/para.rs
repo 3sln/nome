@@ -735,7 +735,10 @@ pub fn pa_stretch_way(stretch: i32) -> i32 {
     }
     return 0;
 }
-pub(crate) fn pa_line_target(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, i: i32, align: i32, avail: i32, indent: i32, actual: i32) -> i32 {
+pub(crate) fn pa_line_target(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, i: i32, align: i32, avail: i32, indent: i32, actual: i32, sf: i32, sl: i32) -> i32 {
+    // `sf`/`sl` are the line's slice, `sh-slice-first`/`-last` of its
+    // start up to its visible end, where the caller has them from
+    // `pa-line-slices` (ST24, D1666), or -2 for the scans.
     if actual != ln_justify() {
         return -1;
     }
@@ -754,9 +757,9 @@ pub(crate) fn pa_line_target(text: &mut crate::port::Cells, buf: &mut crate::por
     }
     points = ln_stretch_points(text, from, to, kind);
     if kind == 3 {
-        points = pa_shaped_points_way(text, buf, out, i, way);
+        points = pa_shaped_points_at(text, buf, out, i, way, sf, sl);
     }
-    let mixed: i32 = pa_layout_points(text, buf, out, i);
+    let mixed: i32 = pa_layout_points_at(text, buf, out, i, sf, sl);
     if mixed >= 0 {
         points = mixed;
         if points == 0 {
@@ -790,11 +793,18 @@ pub(crate) fn pa_line_target(text: &mut crate::port::Cells, buf: &mut crate::por
     }
     return width;
 }
-pub fn pa_line_stretch(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, i: i32, align: i32, avail: i32, indent: i32) -> i32 {
+pub fn pa_line_stretch_s(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, i: i32, align: i32, avail: i32, indent: i32, sf: i32, sl: i32) -> i32 {
+    // `pa-line-stretch` with the line's slice known (`pa-line-target`).
     let actual: i32 = pa_line_align(text, out, i, align);
-    return pa_line_target(text, buf, out, i, align, avail, indent, actual);
+    return pa_line_target(text, buf, out, i, align, avail, indent, actual, sf, sl);
+}
+pub fn pa_line_stretch(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, i: i32, align: i32, avail: i32, indent: i32) -> i32 {
+    return pa_line_stretch_s(text, buf, out, i, align, avail, indent, -2, -2);
 }
 pub fn pa_line_offset(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, i: i32, align: i32, rtl: i32, avail: i32, indent: i32) -> i32 {
+    return pa_line_offset_s(text, buf, out, i, align, rtl, avail, indent, -2, -2);
+}
+pub fn pa_line_offset_s(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, i: i32, align: i32, rtl: i32, avail: i32, indent: i32, sf: i32, sl: i32) -> i32 {
     // How far right of the content box's left edge line `i` starts:
     // css-text-3 §7's `text-align`, for a paragraph whose `align` is
     // already logical (`ln-start`, `ln-end`, `ln-center` or
@@ -809,7 +819,7 @@ pub fn pa_line_offset(text: &mut crate::port::Cells, buf: &mut crate::port::Cell
     // last line defaults to start. An unexpandable line uses its last
     // policy, or center when that policy is justify (Text3 6.4.3).
     let mut a: i32 = pa_line_align(text, out, i, align);
-    let stretched: i32 = pa_line_target(text, buf, out, i, align, avail, indent, a);
+    let stretched: i32 = pa_line_target(text, buf, out, i, align, avail, indent, a, sf, sl);
     // A LINE TOO LONG FOR ITS BOX IS START-ALIGNED (css-text-3 7.1,
     // D1614): `any content that doesn't fit overflows the line box's
     // end edge` -- under every alignment, not only `justify` and the
@@ -2218,24 +2228,45 @@ pub(crate) fn pa_stretch_count(text: &mut crate::port::Cells, buf: &mut crate::p
     }
     return n;
 }
-pub fn pa_shaped_points_way(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, line: i32, way: i32) -> i32 {
+pub(crate) fn pa_slice_or_first(buf: &mut crate::port::Cells, from: i32, to: i32, out: &mut crate::port::Cells, known: i32) -> i32 {
+    // ST24 (D1666): a slice end the caller has (`pa-line-slices`), or
+    // -2 for the scan -- which reads the paragraph's whole buffer, once
+    // a line: lines x glyphs.
+    if known >= -1 {
+        return known;
+    }
+    return pa_walk_first(buf, from, to, out, 0);
+}
+pub(crate) fn pa_slice_or_last(buf: &mut crate::port::Cells, from: i32, to: i32, out: &mut crate::port::Cells, known: i32) -> i32 {
+    if known >= -1 {
+        return known;
+    }
+    return pa_walk_last(buf, from, to, out, 0);
+}
+pub fn pa_shaped_points_at(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, line: i32, way: i32, sf: i32, sl: i32) -> i32 {
     let from: i32 = ln_line_start(out, line);
     let to: i32 = ln_visible_line_end(text, out, line);
-    let first: i32 = pa_walk_first(buf, from, to, out, 0);
-    let last: i32 = pa_walk_last(buf, from, to, out, 0);
+    let first: i32 = pa_slice_or_first(buf, from, to, out, sf);
+    let last: i32 = pa_slice_or_last(buf, from, to, out, sl);
     if first < 0 {
         return 0;
     }
     return pa_stretch_count(text, buf, out, 0, first, last, from, to, pa_char_stretch(0, way));
 }
+pub fn pa_shaped_points_way(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, line: i32, way: i32) -> i32 {
+    return pa_shaped_points_at(text, buf, out, line, way, -2, -2);
+}
 pub fn pa_shaped_points(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, line: i32) -> i32 {
     return pa_shaped_points_way(text, buf, out, line, 0);
 }
 pub(crate) fn pa_layout_points(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, line: i32) -> i32 {
+    return pa_layout_points_at(text, buf, out, line, -2, -2);
+}
+pub(crate) fn pa_layout_points_at(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, line: i32, sf: i32, sl: i32) -> i32 {
     let from: i32 = ln_line_start(out, line);
     let to: i32 = ln_visible_line_end(text, out, line);
-    let first: i32 = pa_walk_first(buf, from, to, out, 0);
-    let last: i32 = pa_walk_last(buf, from, to, out, 0);
+    let first: i32 = pa_slice_or_first(buf, from, to, out, sf);
+    let last: i32 = pa_slice_or_last(buf, from, to, out, sl);
     if first < 0 {
         return -1;
     }
@@ -3336,10 +3367,23 @@ pub fn pa_place_atomics_v(text: &mut crate::port::Cells, buf: &mut crate::port::
             sliced = 1;
         }
     }
+    if sliced == 0 {
+        if pa_line_slices(buf, text, out, count, cline, sfirst, slast) == 1 {
+            sliced = 2;
+        }
+    }
     while i < count {
         let lavail: i32 = crate::port::cells_at(band_avail, i);
-        let lx: i32 = (x0 + crate::port::cells_at(band_start, i)) + pa_line_offset(text, buf, out, i, align, rtl, lavail, indent);
-        let stretch: i32 = pa_line_stretch(text, buf, out, i, align, lavail, indent);
+        let mut sf: i32 = -2;
+        let mut sl: i32 = -2;
+        // ST24 (D1666): the line's slice for its stretch, from the one
+        // walk, also where the glyphs are reordered (`sliced` 2).
+        if sliced > 0 {
+            sf = crate::port::cells_at(sfirst, i);
+            sl = crate::port::cells_at(slast, i);
+        }
+        let lx: i32 = (x0 + crate::port::cells_at(band_start, i)) + pa_line_offset_s(text, buf, out, i, align, rtl, lavail, indent, sf, sl);
+        let stretch: i32 = pa_line_stretch_s(text, buf, out, i, align, lavail, indent, sf, sl);
         if sliced == 1 {
             let mut q: i32 = crate::port::cells_at(sfirst, i);
             crate::port::cells_drop(vis, 0);

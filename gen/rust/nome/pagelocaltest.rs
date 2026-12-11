@@ -2,6 +2,8 @@
 // source: nome.pagelocaltest
 
 use crate::nome::projloop::*;
+use crate::nome::round::*;
+use crate::nome::textpass::*;
 
 pub(crate) fn row(mut a: &mut crate::port::Cells, para: i32, bs: i32, be: i32) -> i32 {
     // One float row for `para`: a line-left float 0..100, block `bs`..`be`.
@@ -126,4 +128,159 @@ fn test_a_paragraph_whose_rows_hold_is_left_alone() {
     crate::port::cells_drop(pbands, 0);
     crate::port::assert_eq(pj_page_cands(list, pbands, tbands, picked, 1, pins, hent, hrows, cand, nb), 1, "its rows are gone");
     crate::port::assert_eq(crate::port::cells_at(nb, 1), 0, "to none");
+}
+pub(crate) fn pl_next(s: i32) -> i32 {
+    let m: i32 = (s * 75) + 74;
+    return m - ((m / 65537) * 65537);
+}
+pub(crate) fn pl_pick(s: i32, n: i32) -> i32 {
+    return s - ((s / n) * n);
+}
+pub(crate) fn pl_same(a: &mut crate::port::Cells, b: &mut crate::port::Cells) -> i32 {
+    if crate::port::cells_len(a) != crate::port::cells_len(b) {
+        return 0;
+    }
+    let mut i: i32 = 0;
+    while i < crate::port::cells_len(a) {
+        if crate::port::cells_at(a, i) != crate::port::cells_at(b, i) {
+            return 0;
+        }
+        i += 1;
+    }
+    return 1;
+}
+pub(crate) fn pl_flts_hold(bands: &mut crate::port::Cells, ix: &mut crate::port::Cells, rl: &mut crate::port::Cells, nbx: i32) -> i32 {
+    // 1 when every box's floats through the index are the scan's, both
+    // directions.
+    let a: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let b: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut r#box: i32 = 0;
+    while r#box < nbx {
+        let mut rtl: i32 = 0;
+        while rtl < 2 {
+            if rd_para_flts(bands, r#box, rtl, 500, a) != rd_para_flts_ix(bands, ix, rl, r#box, rtl, 500, b) {
+                return 0;
+            }
+            if pl_same(a, b) == 0 {
+                return 0;
+            }
+            rtl += 1;
+        }
+        r#box += 1;
+    }
+    return 1;
+}
+#[test]
+fn test_the_kept_band_index_is_the_index_built_again() {
+    let tbands: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let plain: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let nb: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rowsof: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rowsof2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ix: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rl: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ix2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let rl2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut s: i32 = 41;
+    let mut tr: i32 = 0;
+    let mut kept: i32 = 0;
+    let mut holds: i32 = 0;
+    let mut flts: i32 = 0;
+    let mut steps: i32 = 0;
+    let mut inplace: i32 = 0;
+    while tr < 40 {
+        let nbx: i32 = 4 + pl_pick(tr, 12);
+        let mut ok: i32 = 1;
+        let mut p: i32 = 0;
+        crate::port::cells_drop(tbands, 0);
+        crate::port::cells_drop(rowsof, 0);
+        crate::port::cells_drop(rowsof2, 0);
+        crate::port::cells_fill(rowsof, nbx, 0);
+        crate::port::cells_fill(rowsof2, nbx, 0);
+        // A table in paragraph order: each box none to three rows.
+        while p < nbx {
+            s = pl_next(s);
+            let mut k: i32 = pl_pick(s, 4);
+            while k > 0 {
+                s = pl_next(s);
+                row(tbands, p, pl_pick(s, 50), 50 + pl_pick(s, 90));
+                k -= 1;
+            }
+            p += 1;
+        }
+        crate::port::cells_drop(plain, 0);
+        crate::port::cells_append(plain, tbands, 0, crate::port::cells_len(tbands));
+        if tp_band_index_sorted(tbands, nbx, ix, rl) < 0 {
+            ok = 0;
+        }
+        // Five refits, each putting in one to three paragraphs at or
+        // past a random one, the rest of their rows new.
+        let mut step: i32 = 0;
+        while step < 5 {
+            crate::port::cells_drop(nb, 0);
+            s = pl_next(s);
+            let mut q: i32 = pl_pick(s, nbx);
+            let mut m: i32 = 1 + pl_pick(s, 3);
+            while (m > 0) && (q < nbx) {
+                s = pl_next(s);
+                let cnt: i32 = pl_pick(s, 3);
+                let mut c: i32 = 0;
+                crate::port::cells_push(nb, q);
+                crate::port::cells_push(nb, cnt * 6);
+                while c < cnt {
+                    s = pl_next(s);
+                    row(nb, q, pl_pick(s, 40), 40 + pl_pick(s, 99));
+                    c += 1;
+                }
+                s = pl_next(s);
+                q += pl_pick(s, 3);
+                m -= 1;
+            }
+            // Whether every paragraph keeps its count of rows: the
+            // replace then writes in place.
+            let mut at: i32 = 0;
+            let mut same: i32 = 1;
+            let had: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            while at < crate::port::cells_len(nb) {
+                if pj_rows_for(tbands, crate::port::cells_at(nb, at), had) != crate::port::cells_at(nb, at + 1) {
+                    same = 0;
+                }
+                at += 2 + crate::port::cells_at(nb, at + 1);
+            }
+            if same == 1 {
+                inplace += 1;
+            }
+            ok = pj_ix_replace(tbands, nb, rowsof, nbx, ix, rl, ok);
+            // The reference: each paragraph put in alone (`pj-bands-put`).
+            let mut at2: i32 = 0;
+            let one: &mut crate::port::Cells = &mut crate::port::Cells::new();
+            while at2 < crate::port::cells_len(nb) {
+                let cnt2: i32 = crate::port::cells_at(nb, at2 + 1);
+                crate::port::cells_drop(one, 0);
+                crate::port::cells_append(one, nb, at2 + 2, cnt2);
+                pj_bands_put(plain, crate::port::cells_at(nb, at2), one);
+                at2 += 2 + cnt2;
+            }
+            steps += 1;
+            if pl_same(tbands, plain) == 1 {
+                holds += 1;
+            }
+            if ok == 1 {
+                kept += 1;
+                tp_band_index_sorted(plain, nbx, ix2, rl2);
+                if (pl_same(ix, ix2) == 1) && (pl_same(rl, rl2) == 1) {
+                    holds += 1;
+                } else {
+                    holds -= 1000;
+                }
+                flts += pl_flts_hold(tbands, ix, rl, nbx);
+            }
+            step += 1;
+        }
+        tr += 1;
+    }
+    crate::port::assert_that((inplace > 10) && (inplace < (steps - 10)), "refits in place and refits that move rows, both");
+    crate::port::assert_eq(holds, steps + kept, "the table is each paragraph's put alone, and the kept index the one built again");
+    crate::port::assert_eq(kept, steps, "a table in paragraph order keeps its index through every refit");
+    crate::port::assert_eq(flts, kept, "each paragraph's floats through the index are the scan's");
 }

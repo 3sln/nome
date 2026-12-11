@@ -1093,6 +1093,58 @@ internal static class Projloop {
         }
         return lo;
     }
+    internal static int PjNbInPlace(Port.Cells tbands, Port.Cells nb) {
+        // 1 when every entry of `nb` (box, count, rows) holds as many rows
+        // as its paragraph's run in `tbands`, each row that paragraph's:
+        // `pj-bands-replace` then overwrites the runs where they are, and
+        // the table's paragraph of every row, so its index, is unchanged.
+        int w = Round.RdBandsStride();
+        int at = 0;
+        while (at < Port.CellsLen(nb)) {
+            int box = Port.CellsAt(nb, at);
+            int cnt = Port.CellsAt(nb, at + 1);
+            int lo = PjRunAt(tbands, box);
+            int hi = lo;
+            int r = 0;
+            while (((hi * w) < Port.CellsLen(tbands)) && (Port.CellsAt(tbands, hi * w) == box)) {
+                hi += 1;
+            }
+            if (((hi - lo) * w) != cnt) {
+                return 0;
+            }
+            while (r < cnt) {
+                if (Port.CellsAt(nb, (at + 2) + r) != box) {
+                    return 0;
+                }
+                r += w;
+            }
+            at += 2 + cnt;
+        }
+        return 1;
+    }
+    internal static int PjEntsOrdered(Port.Cells tbands, Port.Cells ents) {
+        // 1 when the runs of `ents`' boxes (ascending) lie in the table in
+        // that order, none before the last one's end -- as they do in a
+        // table in paragraph order, where the in-place write and the copy
+        // are the same table.
+        int w = Round.RdBandsStride();
+        int e = 0;
+        int prev = 0;
+        while (e < Port.CellsLen(ents)) {
+            int box = Port.CellsAt(ents, e);
+            int lo = PjRunAt(tbands, box);
+            int hi = lo;
+            if (lo < prev) {
+                return 0;
+            }
+            while (((hi * w) < Port.CellsLen(tbands)) && (Port.CellsAt(tbands, hi * w) == box)) {
+                hi += 1;
+            }
+            prev = hi;
+            e += 3;
+        }
+        return 1;
+    }
     public static int PjBandsReplace(Port.Cells tbands, Port.Cells nb, Port.Cells rowsof) {
         // `tbands` with each paragraph's rows in `nb` (box, count, rows) put
         // in; `rowsof` says which paragraphs have rows.
@@ -1163,8 +1215,32 @@ internal static class Projloop {
             }
             return got;
         }
+        // ST33 (D1665): IN PLACE where each paragraph's new rows are as
+        // many as its run (the floats beside it the same, moved): the copy
+        // below would write the same rows around them. Else FROM THE FIRST
+        // PARAGRAPH PUT IN, NOT FROM THE TABLE'S START: the rows before its
+        // run are the table's as they are.
+        if (Port.CellsLen(ents) == 0) {
+            return got;
+        }
+        if ((PjNbInPlace(tbands, nb) == 1) && (PjEntsOrdered(tbands, ents) == 1)) {
+            int ie = 0;
+            while (ie < Port.CellsLen(ents)) {
+                int ilo = PjRunAt(tbands, Port.CellsAt(ents, ie));
+                int ifrom = Port.CellsAt(ents, ie + 1);
+                int icnt = Port.CellsAt(ents, ie + 2);
+                int ic = 0;
+                while (ic < icnt) {
+                    Port.CellsSet(tbands, (ilo * w) + ic, Port.CellsAt(nb, ifrom + ic));
+                    ic += 1;
+                }
+                ie += 3;
+            }
+            return got;
+        }
         int me = 0;
-        int from = 0;
+        int start = PjRunAt(tbands, Port.CellsAt(ents, 0));
+        int from = start;
         while (me < Port.CellsLen(ents)) {
             int mbox = Port.CellsAt(ents, me);
             int lo = PjRunAt(tbands, mbox);
@@ -1178,8 +1254,148 @@ internal static class Projloop {
             me += 3;
         }
         Port.CellsAppend(@out, tbands, from * w, Port.CellsLen(tbands) - (from * w));
-        Port.CellsSwap(tbands, @out);
+        Port.CellsDrop(tbands, start * w);
+        Port.CellsAppend(tbands, @out, 0, Port.CellsLen(@out));
         return got;
+    }
+    internal static int PjNbStart(Port.Cells tbands, Port.Cells nb) {
+        // The row `pj-bands-replace` rewrites the table from: the run of
+        // the smallest paragraph `nb` puts in (each entry box, count,
+        // rows), or -1 for none. Rows before it are kept as they are, the
+        // table being in paragraph order (`pj-ix-replace`).
+        int at = 0;
+        int least = -1;
+        while (at < Port.CellsLen(nb)) {
+            int box = Port.CellsAt(nb, at);
+            if ((least < 0) || (box < least)) {
+                least = box;
+            }
+            at += 2 + Port.CellsAt(nb, at + 1);
+        }
+        if (least < 0) {
+            return -1;
+        }
+        return PjRunAt(tbands, least);
+    }
+    public static int PjIxReplace(Port.Cells tbands, Port.Cells nb, Port.Cells rowsof, int nbx, Port.Cells bix, Port.Cells blist, int ixok) {
+        // ST33 (D1665): `pj-bands-replace`, and `bix`/`blist` kept
+        // `tp-band-index-sorted`'s answer for the table it leaves, where
+        // `ixok` says they were that for the table before. In a table in
+        // paragraph order the list is the rows themselves, so the index is
+        // each box's first row and count: the replace writes only from
+        // `pj-nb-start` on, each paragraph put in taking its run's place
+        // and every other run there moved whole. So the boxes put in are
+        // cleared, the runs from the start walked -- a box put in counted
+        // again, any other keeping its count at its new first row -- and the
+        // list cut or grown at its end: the runs past the page's, not their
+        // rows (a shape-outside float's paragraph has a few hundred). A
+        // row not its entry's paragraph, or a run not where its count says,
+        // answers 0 and the refit builds its own as before. A refit built
+        // `tp-band-index-sorted` over every row and box once a refit: pages
+        // x rows. Answers whether the index holds.
+        int w = Round.RdBandsStride();
+        int start = PjNbStart(tbands, nb);
+        Port.Cells ents = Port.NewCells();
+        int at = 0;
+        if ((start >= 0) && (PjNbInPlace(tbands, nb) == 1)) {
+            PjBandsReplace(tbands, nb, rowsof);
+            return ixok;
+        }
+        if ((ixok == 0) || (start < 0)) {
+            PjBandsReplace(tbands, nb, rowsof);
+            if (start < 0) {
+                return ixok;
+            }
+            return 0;
+        }
+        // The boxes put in, ascending and once each.
+        while (at < Port.CellsLen(nb)) {
+            int box = Port.CellsAt(nb, at);
+            int cnt = Port.CellsAt(nb, at + 1);
+            int k = 0;
+            int j = Port.CellsLen(ents);
+            if (((box < 0) || (box >= nbx)) || ((cnt % w) != 0)) {
+                PjBandsReplace(tbands, nb, rowsof);
+                return 0;
+            }
+            while (k < cnt) {
+                if (Port.CellsAt(nb, (at + 2) + k) != box) {
+                    PjBandsReplace(tbands, nb, rowsof);
+                    return 0;
+                }
+                k += w;
+            }
+            int seen = 0;
+            int q = 0;
+            while (q < Port.CellsLen(ents)) {
+                if (Port.CellsAt(ents, q) == box) {
+                    seen = 1;
+                }
+                q += 1;
+            }
+            if (seen == 0) {
+                Port.CellsPush(ents, box);
+                while ((j > 0) && (Port.CellsAt(ents, j - 1) > box)) {
+                    Port.CellsSet(ents, j, Port.CellsAt(ents, j - 1));
+                    Port.CellsSet(ents, j - 1, box);
+                    j -= 1;
+                }
+            }
+            at += 2 + cnt;
+        }
+        int e = 0;
+        while (e < Port.CellsLen(ents)) {
+            Port.CellsSet(bix, Port.CellsAt(ents, e) * 2, 0);
+            Port.CellsSet(bix, (Port.CellsAt(ents, e) * 2) + 1, 0);
+            e += 1;
+        }
+        PjBandsReplace(tbands, nb, rowsof);
+        int nr = Port.CellsLen(tbands) / w;
+        int r = start;
+        int ei = 0;
+        int last = -1;
+        if (start > 0) {
+            last = Port.CellsAt(tbands, (start - 1) * w);
+        }
+        while (r < nr) {
+            int rb = Port.CellsAt(tbands, r * w);
+            int cnt2 = 0;
+            if ((rb <= last) || (rb >= nbx)) {
+                return 0;
+            }
+            while ((ei < Port.CellsLen(ents)) && (Port.CellsAt(ents, ei) < rb)) {
+                ei += 1;
+            }
+            if ((ei < Port.CellsLen(ents)) && (Port.CellsAt(ents, ei) == rb)) {
+                while (((r + cnt2) < nr) && (Port.CellsAt(tbands, (r + cnt2) * w) == rb)) {
+                    cnt2 += 1;
+                }
+            } else {
+                cnt2 = Port.CellsAt(bix, (rb * 2) + 1);
+            }
+            if ((cnt2 <= 0) || ((r + cnt2) > nr)) {
+                return 0;
+            }
+            if (Port.CellsAt(tbands, ((r + cnt2) - 1) * w) != rb) {
+                return 0;
+            }
+            if ((r + cnt2) < nr) {
+                if (Port.CellsAt(tbands, (r + cnt2) * w) == rb) {
+                    return 0;
+                }
+            }
+            Port.CellsSet(bix, rb * 2, r);
+            Port.CellsSet(bix, (rb * 2) + 1, cnt2);
+            last = rb;
+            r += cnt2;
+        }
+        if (Port.CellsLen(blist) > nr) {
+            Port.CellsDrop(blist, nr);
+        }
+        while (Port.CellsLen(blist) < nr) {
+            Port.CellsPush(blist, Port.CellsLen(blist));
+        }
+        return 1;
     }
     internal static int PjSortCells(Port.Cells a) {
         // `a` in ascending order, in place: a page's few paragraphs.
@@ -1237,6 +1453,7 @@ internal static class Projloop {
         Port.Cells rwMark = Port.NewCells();
         Port.Cells rwBix = Port.NewCells();
         Port.Cells rwBlist = Port.NewCells();
+        int ixok = 0;
         int sbase = 0;
         int stamp = 0;
         int going = 1;
@@ -1427,8 +1644,13 @@ internal static class Projloop {
                         Port.CellsDrop(pb, 0);
                     }
                     if (PjPageCands(plist, pb, tbands, picked, rnd, pins, hent, hrows, pcand, nb) > 0) {
-                        PjBandsReplace(tbands, nb, rowsof);
-                        if (Textpass.TpRefitIn(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, faces, facts, model, lines, heights, roundIntr, tbands, auto, tc, tdata, tdirty, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, root, tkept, tlmpost, tlbpost, trtexts, pchanged, pcand, rwWidths, rwUbidi, rwUp, rwBparents, rwBface, rwSeen, rwOwidths, rwTouched, rwMark, rwBix, rwBlist) < 0) {
+                        ixok = PjIxReplace(tbands, nb, rowsof, nbx, rwBix, rwBlist, ixok);
+                        if (ixok == 0) {
+                            if (Textpass.TpBandIndexSorted(tbands, nbx, rwBix, rwBlist) >= 0) {
+                                ixok = 1;
+                            }
+                        }
+                        if (Textpass.TpRefitIn(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, faces, facts, model, lines, heights, roundIntr, tbands, auto, tc, tdata, tdirty, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tpd, twc, root, tkept, tlmpost, tlbpost, trtexts, pchanged, pcand, rwWidths, rwUbidi, rwUp, rwBparents, rwBface, rwSeen, rwOwidths, rwTouched, rwMark, rwBix, rwBlist, ixok) < 0) {
                             live = 0;
                         } else {
                             int back = p;

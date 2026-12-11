@@ -687,6 +687,71 @@ pub(crate) fn fl_progress_carry(boxes: &mut crate::port::Cells, model: &mut crat
     }
     return 0;
 }
+pub(crate) fn fl_progress_carry_rows(frags: &mut crate::port::Cells, from: i32, boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, extents: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, mut stamp: &mut crate::port::Cells, page: i32, mut dirty: &mut crate::port::Cells) -> i32 {
+    // ST32 (D1664): `fl-progress-carry` over the boxes of rows `from`
+    // on, each once (`stamp`), not over every box. A box's cell is a
+    // resume point only where `rd-tokens` set it from the last accepted
+    // page's rows -- it undoes every earlier row's -- so the boxes past
+    // those carry nothing; and each box's carry reads and writes its own
+    // cells alone, so the order is not the answer's. `dirty` gets each
+    // cell written (`fl-tok-sync`).
+    let n: i32 = crate::port::cells_len(extents);
+    let mut r: i32 = from;
+    while crate::port::cells_len(stamp) < n {
+        crate::port::cells_push(stamp, -1);
+    }
+    while r < fr_count(frags) {
+        let r#box: i32 = fr_at(frags, r, ff_box());
+        if (r#box >= 0) && (r#box < n) {
+            if crate::port::cells_at(stamp, r#box) != page {
+                crate::port::cells_set(stamp, r#box, page);
+                if bl_token_at(tokens, r#box) >= 0 {
+                    let before: i32 = crate::port::cells_at(extents, r#box);
+                    let used: i32 = bl_consumed_at(tokens, boxes, r#box);
+                    let extent: i32 = fl_progress_extent(model, r#box);
+                    if (before > 0) && ((used > 0) && (before != extent)) {
+                        crate::port::cells_set(tokens, bl_consumed_cell(boxes, r#box), lu_scale(used, extent, before));
+                        crate::port::cells_push(dirty, bl_consumed_cell(boxes, r#box));
+                    }
+                }
+            }
+        }
+        r += 1;
+    }
+    return 0;
+}
+pub(crate) fn fl_tok_sync(tokens: &mut crate::port::Cells, mut current: &mut crate::port::Cells, nb: i32, mut dirty: &mut crate::port::Cells, mut tlog: &mut crate::port::Cells, whole: i32) -> i32 {
+    // ST32 (D1664): `current` made `tokens` again, as `fl-copy` does,
+    // by the cells that can differ: those `dirty` and `tlog` (cell and
+    // old value pairs, `rd-tok-put`) name, written into one and not the
+    // other since the last sync, and the page cells the layout writes
+    // (`rd-token-room`; its overlays are undone before it answers). A
+    // length that differs, or `whole`, copies the lot.
+    if (whole > 0) || (crate::port::cells_len(tokens) != crate::port::cells_len(current)) {
+        fl_copy(tokens, current);
+    } else {
+        let mut i: i32 = 0;
+        while i < crate::port::cells_len(dirty) {
+            let at: i32 = crate::port::cells_at(dirty, i);
+            crate::port::cells_set(current, at, crate::port::cells_at(tokens, at));
+            i += 1;
+        }
+        i = 0;
+        while i < crate::port::cells_len(tlog) {
+            let at2: i32 = crate::port::cells_at(tlog, i);
+            crate::port::cells_set(current, at2, crate::port::cells_at(tokens, at2));
+            i += 2;
+        }
+        i = nb;
+        while (i < (nb + 3)) && (i < crate::port::cells_len(tokens)) {
+            crate::port::cells_set(current, i, crate::port::cells_at(tokens, i));
+            i += 1;
+        }
+    }
+    crate::port::cells_drop(dirty, 0);
+    crate::port::cells_drop(tlog, 0);
+    return 0;
+}
 pub(crate) fn fl_box_ink(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, imgs: &mut crate::port::Cells, b: i32, depth: i32) -> i32 {
     // D1430: whether box `b`'s subtree holds printable content other
     // than backgrounds and borders (css-page-3 3.2): a text box with a
@@ -871,6 +936,9 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
     let progress_extents: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut accepted_width: i32 = -1;
     let mut accepted_height: i32 = -1;
+    let cstamp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tdirty: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tlog: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let gas: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let consumed: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let parents: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -981,13 +1049,19 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
             }
             if (tracks > 0) || (((pw != accepted_width) || (ph != accepted_height)) || (side != accepted_side)) {
                 transformed = 1;
-                fl_copy(tokens, current_tokens);
+                // ST32 (D1664): the cells that differ, not the arena;
+                // the carry over the last page's boxes, not every box.
+                fl_tok_sync(tokens, current_tokens, bx_count(boxes), tdirty, tlog, tracks);
                 if tracks > 0 {
                     fl_copy(facts, main_facts);
                     fl_size_continuation(boxes, kids, main_model, tokens, consumed, previous, regrouped, main_facts, current_tokens);
                 }
                 if ((pw != accepted_width) || (ph != accepted_height)) || (side != accepted_side) {
-                    fl_progress_carry(boxes, main_model, progress_extents, current_tokens);
+                    if tracks > 0 {
+                        fl_progress_carry(boxes, main_model, progress_extents, current_tokens);
+                    } else {
+                        fl_progress_carry_rows(frags, prevmark, boxes, main_model, progress_extents, current_tokens, cstamp, page, tdirty);
+                    }
                 }
             }
         }
@@ -1083,9 +1157,20 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
                         let trial_count: i32 = fr_count(trial_frags);
                         let trial_links_n: i32 = fl_count(trial_links);
                         rootfrag = fr_append(frags, links, trial_frags, trial_links, 0, trial_count, 0, trial_links_n, frag);
-                        rd_tokens(frags, tokens, prevmark, mark, bx_count(boxes));
+                        // ST32 (D1664): logged where `current-tokens` is
+                        // made again from it (`fl-tok-sync`), and with the
+                        // path summary (D1629) where no grid moves an item's
+                        // cell, so `rd-deepest` and the layout's pending
+                        // walk read the path, not every child after it.
+                        rd_tokens_in(frags, tokens, prevmark, mark, bx_count(boxes), tlog, transformed);
+                        if tracks == 0 {
+                            rd_pend_summary(frags, tokens, boxes, kids, mark, root, tlog, transformed);
+                        }
                         if transformed == 0 {
                             rd_tokens(frags, current_tokens, prevmark, mark, bx_count(boxes));
+                            if tracks == 0 {
+                                rd_pend_summary(frags, current_tokens, boxes, kids, mark, root, &mut crate::port::Cells::new(), 0);
+                            }
                         }
                         if done == 0 {
                             fl_progress_save(frags, boxes, main_model, mark, progress_extents);
@@ -1103,7 +1188,7 @@ pub fn fl_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
             }
         }
         if transformed == 1 {
-            fl_copy(tokens, current_tokens);
+            fl_tok_sync(tokens, current_tokens, bx_count(boxes), tdirty, tlog, tracks);
         }
         if (mainroom == 0) || ((rootfrag >= 0) && (fr_at(frags, rootfrag, ff_block_size()) == 0)) {
             let prefix: i32 = fl_called_prefix(called, from);
