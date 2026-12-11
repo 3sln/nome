@@ -783,6 +783,8 @@ type executionFrame struct {
 	textInputs []*Cells
 	// factsInputs is `FactsInputs`' hand-over to the next `FactsEach` (PP5).
 	factsInputs []*Cells
+	// emission is the running emission's sink and spill (BG1a, D1623).
+	emission *Emission
 }
 
 // Hyphenation is an engine's registry blob (B15), built when a paragraph

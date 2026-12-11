@@ -2425,9 +2425,43 @@ func pdCopy(buf *port.Cells, streams *port.Cells, at int32, many int32) int32 {
 	// One page's bytes on their own. COPIED RATHER THAN SLICED, because
 	// `pw-stream` takes an arena and this one holds every page -- a slice
 	// type would be the alternative and this language has none.
+	// BG1a (D1623): a NEGATIVE `at` is a page the window flush handed
+	// to the host's spill (`ep-flush-window`), at spill offset -1 - at.
 	port.CellsDrop(buf, 0)
+	if at < 0 {
+		port.SpillGet(-1-at, many, buf)
+		return many
+	}
 	port.CellsAppend(buf, streams, at, many)
 	return many
+}
+
+func PdStreamsFile(job *port.Cells) int32 {
+	// BG1a (D1623): 1 when the file may go to the host's sink as it is
+	// written. 0 when something reads or rewrites the whole file at the
+	// end: the file identifier of a profile or of encryption hashes it
+	// (`pm-id`), object streams repack it (`pd-pack-rest`), encryption
+	// rewrites it (`pc-pass`), and PDF/X and PDF/A-1 patch the header's
+	// version byte and read it back (`xc-check`). Those files are held
+	// and handed over whole at the end -- the same bytes either way.
+	if settings.SkClaim() > 0 {
+		return 0
+	}
+	if pdfjob.JbPdfx(job) > 0 {
+		return 0
+	}
+	if pdfjob.JbEncrypting(job) == 1 {
+		return 0
+	}
+	if pdfjob.JbPacked(job) == 1 {
+		return 0
+	}
+	return 1
+}
+
+func PdFlushMost() int32 {
+	// Bytes `out` gathers before a flush inside a loop.
+	return 65536
 }
 
 func pdPagePatterns(patterns *port.Cells, page int32) int32 {
@@ -3996,19 +4030,22 @@ func pdOutlines(out *port.Cells, xref *port.Cells, marks *port.Cells, mbytes *po
 }
 
 func PdPack(out *port.Cells, xref *port.Cells, first int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells) int32 {
+	// BG1a: offsets are the file's; `out` begins `pw-flushed` bytes in,
+	// and every flush comes before the structure tree is written.
 	var last int32 = pdfwrite.PwObjects(xref)
 	var start int32 = pdfwrite.PwOffset(xref, first)
-	var end int32 = port.CellsLen(out)
+	var gone int32 = pdfwrite.PwFlushed(xref)
+	var end int32 = pdfwrite.PwAt(out, xref)
 	var source *port.Cells = port.NewCells()
 	var body *port.Cells = port.NewCells()
 	var header *port.Cells = port.NewCells()
 	var pos int32 = start
 	var obj int32 = first
 	for pos < end {
-		port.CellsPush(source, port.CellsAt(out, pos))
+		port.CellsPush(source, port.CellsAt(out, pos-gone))
 		pos += 1
 	}
-	port.CellsDrop(out, start)
+	port.CellsDrop(out, start-gone)
 	for obj < last {
 		var stream int32 = pdfwrite.PwObjects(xref)
 		var count int32 = 0
@@ -4262,7 +4299,7 @@ func pdPackRest(out *port.Cells, xref *port.Cells, zout *port.Cells, ztmp *port.
 }
 
 func pdXrefStream(out *port.Cells, xref *port.Cells, root int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, metadata int32, fileId *port.Cells, encrypt int32) int32 {
-	var offset int32 = port.CellsLen(out)
+	var offset int32 = pdfwrite.PwAt(out, xref)
 	var xrefObject int32 = pdfwrite.PwOpen(out, xref)
 	var size int32 = pdfwrite.PwObjects(xref)
 	var entries *port.Cells = port.NewCells()
@@ -4459,6 +4496,9 @@ func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts 
 			}
 		}
 		pdfwrite.PwClose(out)
+		if PdStreamsFile(job) == 1 {
+			pdfwrite.PwFlushOver(out, xref, PdFlushMost())
+		}
 		p += 1
 	}
 	// AND THE LINK ANNOTATIONS (D956), one object each, after the
@@ -4516,6 +4556,9 @@ func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts 
 			link.LkTaggedAnnot(out, mappedRect, annotsV[at+1], ztmp, structureParent, contents)
 		}
 		pdfwrite.PwClose(out)
+		if PdStreamsFile(job) == 1 {
+			pdfwrite.PwFlushOver(out, xref, PdFlushMost())
+		}
 		r += 1
 	}
 	// n+1: the `Pages` node. BEFORE THE PAGES, so `/Kids` is the only
@@ -4619,7 +4662,15 @@ func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts 
 		pdfwrite.PwSpace(out)
 		pdfwrite.PwDictClose(out)
 		pdfwrite.PwClose(out)
+		if PdStreamsFile(job) == 1 {
+			pdfwrite.PwFlushOver(out, xref, PdFlushMost())
+		}
 		q += 1
+	}
+	// BG1a: the last flush, before the structure tree that `pd-pack`
+	// reads back.
+	if PdStreamsFile(job) == 1 {
+		pdfwrite.PwFlush(out, xref)
 	}
 	// AND THE OUTLINE (D958), after the pages and before the
 	// catalog that names it -- every reference in it is to a page or
@@ -5075,6 +5126,9 @@ func pdProfileBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fo
 				port.CellsPush(xobjects, id)
 				port.CellsPush(xobjects, obj)
 			}
+		}
+		if PdStreamsFile(job) == 1 {
+			pdfwrite.PwFlushOver(out, xref, PdFlushMost())
 		}
 		id += 1
 	}

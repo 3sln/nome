@@ -87,6 +87,24 @@ cfg.executor(Executor.workers(8)); // com._3sln.nome.Executor; or Executor.of(my
 
 The default is serial and is the byte reference; **any thread count gives the same bytes**. nome wraps each unit: it runs under the engine's settings on whatever thread runs it, its failure is caught, the lowest-index one is re-raised after the join, and an executor that skips, repeats or abandons a unit is refused with `executor-contract`. Today the units are a resolve's image decodes and, 64 pages at a time, the pages' display lists and their deflated streams (PP1, PP2), each embedded face's subset and streams, the paint inputs' box rows, 2,048 boxes at a time (PP3), and, when an executor is configured, the text pass's leaf paragraphs, 32 at a time (PP4), and the layout facts' box rows, 2,048 boxes at a time (PP5); B21's later jobs join as they land ([threads](../settings.md#threads-the-executor)).
 
+## Writing to a stream
+
+`renderTo` writes the PDF to an `OutputStream` as it is made (BG1a, D1623): the
+same bytes as `render`, without the whole file in memory. Each 64-page window's
+deflated page streams wait in a `Spill` (default `Spill.memory()`); the library
+never writes to disk itself.
+
+```java unverified: bb limits' sink scenario runs these calls in every host
+try (var out = new java.io.BufferedOutputStream(new java.io.FileOutputStream("out.pdf"))) {
+    engine.renderTo(source, medium, out); // or emitTo(projection, doc, out)
+}
+```
+
+A stream that throws is the `NomeException` `sink-failed` (kind `refused`, the
+`IOException` its cause), a spill that fails `spill-failed`; the stream is not
+closed and may hold a prefix of the file. `Engine.newConfig().spill(open)`
+supplies an embedder's spill, closed after its emission.
+
 ## Pack requests
 
 A render whose warnings name a missing hyphenation dictionary, word list or

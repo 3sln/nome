@@ -929,6 +929,11 @@ pub fn ef_file_sheeted(faces: &[&[u8]], keeps: &mut crate::port::Cells, kspan: &
     while (crate::port::cells_len(fonts) > 0) && (crate::port::cells_at(fonts, crate::port::cells_len(fonts) - 1) < 0) {
         crate::port::cells_drop(fonts, crate::port::cells_len(fonts) - 1);
     }
+    // BG1a (D1623): the header and the fonts to the host's sink, when
+    // nothing reads the whole file back at the end (`pd-streams-file`).
+    if pd_streams_file(job) == 1 {
+        pw_flush(out, xref);
+    }
     let mut bleeds: i32 = 1;
     if jb_sheet_of(job, 0) > 0 {
         bleeds = 0;
@@ -1142,8 +1147,26 @@ pub(crate) fn ef_wrap_one_up(job: &mut crate::port::Cells) -> i32 {
 pub fn ef_emit_budget(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, paintimages: &mut crate::port::Cells, lattice: &mut crate::port::Cells, paintindex: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mode: i32, geo: &mut crate::port::Cells, prog: i32, pages: i32, pictures: &[&[u8]], svgprepared: &mut crate::port::Cells, bgbase: i32, faces: &[&[u8]], uni: &mut crate::port::Cells, boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, baseurl: &[u8], links: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells, preferences: &mut crate::port::Cells) -> i32 {
     return ef_emit_job(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, boxes, nodes, attrs, text, t, rows, baseurl, links, tags, out, limit_budget, preferences, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
 }
+pub(crate) fn ef_sink_rest(mut out: &mut crate::port::Cells) -> i32 {
+    // BG1a (D1623): what is left in `out` to the host's sink, if it
+    // installed one; with none the bytes stay, as before.
+    if crate::port::cells_len(out) > 0 {
+        if crate::port::sink_put(out) == 1 {
+            crate::port::cells_drop(out, 0);
+        }
+    }
+    return 0;
+}
 pub fn ef_emit_job(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, paintimages: &mut crate::port::Cells, lattice: &mut crate::port::Cells, paintindex: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mode: i32, geo: &mut crate::port::Cells, prog: i32, pages: i32, pictures: &[&[u8]], svgprepared: &mut crate::port::Cells, bgbase: i32, faces: &[&[u8]], uni: &mut crate::port::Cells, boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, baseurl: &[u8], links: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells, preferences: &mut crate::port::Cells, job: &mut crate::port::Cells, kids: &mut crate::port::Cells, pgen: &mut crate::port::Cells, gcx: &mut crate::port::Cells, state: &mut crate::port::Cells) -> i32 {
-    // `ef-emit-budget` with the job's inputs (`nome.pdfjob`).
+    // `ef-emit-budget` with the job's inputs (`nome.pdfjob`), and the
+    // file's last bytes handed to the host's sink (BG1a): a host that
+    // installed one finds `out` empty and every byte in its sink.
+    let answer: i32 = ef_emit_held(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, boxes, nodes, attrs, text, t, rows, baseurl, links, tags, out, limit_budget, preferences, job, kids, pgen, gcx, state);
+    ef_sink_rest(out);
+    return answer;
+}
+pub(crate) fn ef_emit_held(steps: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, paintimages: &mut crate::port::Cells, lattice: &mut crate::port::Cells, paintindex: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, mode: i32, geo: &mut crate::port::Cells, prog: i32, pages: i32, pictures: &[&[u8]], svgprepared: &mut crate::port::Cells, bgbase: i32, faces: &[&[u8]], uni: &mut crate::port::Cells, boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, baseurl: &[u8], links: &mut crate::port::Cells, mut tags: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut limit_budget: &mut crate::port::Cells, preferences: &mut crate::port::Cells, job: &mut crate::port::Cells, kids: &mut crate::port::Cells, pgen: &mut crate::port::Cells, gcx: &mut crate::port::Cells, state: &mut crate::port::Cells) -> i32 {
+    // `ef-emit-job`'s file, held in `out` but for what `pw-flush` handed over.
     if ef_job_setting(job, sk_output_format()) == 1 {
         return ef_raster_pages(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, ef_job_setting(job, sk_raster_dpi()), boxes, t, rows, tags, out, limit_budget);
     }

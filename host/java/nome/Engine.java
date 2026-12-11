@@ -546,6 +546,21 @@ public final class Engine {
         /// Where a render's independent units run (PP0, D1472); null is serial.
         Executor executor;
 
+        /// Opens each emission's spill (BG1a, D1623); null is memory.
+        java.util.concurrent.Callable<Spill> spill;
+
+        /**
+         * Where each emission parks its deflated page streams (BG1a, D1623):
+         * {@code open} is called once an emission and answers a fresh
+         * {@link Spill}, closed when the emission ends; a failure fails the
+         * render with {@code spill-failed}. Null, the default, is
+         * {@link Spill#memory()}: the library never writes to disk itself.
+         */
+        public Config spill(java.util.concurrent.Callable<Spill> open) {
+            this.spill = open;
+            return this;
+        }
+
         /**
          * Where this config's renders run their independent units (PP0, D1472;
          * SPEC 6): see {@link Executor}. Null, the default, runs them one
@@ -581,6 +596,7 @@ public final class Engine {
             Port.cellsAppend(n.job, job, 0, Port.cellsLen(job));
             n.entropy = entropy;
             n.executor = executor;
+            n.spill = spill;
             n.viewportWidth = viewportWidth;
             n.viewportHeight = viewportHeight;
             n.rootFontSize = rootFontSize;
@@ -673,6 +689,7 @@ public final class Engine {
         this.hyph = Port.bytesBlob(pack).clone();
         this.entropy = cfg.entropy != null ? cfg.entropy : PLATFORM_ENTROPY::nextBytes;
         this.executor = cfg.executor;
+        this.spill = cfg.spill;
         this.cfg = cfg;
     }
 
@@ -686,6 +703,9 @@ public final class Engine {
 
     /** Where this engine's stages run their independent units (PP0, D1472); null is serial. */
     final Executor executor;
+
+    /** Opens each emission's spill (BG1a); null is {@link Spill#memory()}. */
+    private final java.util.concurrent.Callable<Spill> spill;
 
     /** The Entropy port's default: the platform's CSPRNG (D1300). */
     private static final java.security.SecureRandom PLATFORM_ENTROPY = new java.security.SecureRandom();
@@ -886,25 +906,149 @@ public final class Engine {
      *
      * Kin owns emission (HK.4); this binds pictures and the existing tables.
      */
-    public byte[] emit(Projection p, Document d) { return NomeException.guard(() -> { try (var scope = scope()) { return emitTimed(p, d); } }); }
-    private byte[] emitTimed(Projection p, Document d) { Executor was=Port.installExecutor(executor); try { long started=System.nanoTime(); byte[] result=emitFaces(p,d);Limits.lkStage(System.nanoTime()-started); return result; } finally { Port.installExecutor(was); } }
-    private byte[] emitFaces(Projection p, Document d) {
-        if (d.pendingFaces()==0) return emitStage(p,d);
-        while (true) {
-            long before=Port.faceWants(); byte[] out=emitStage(p,d);
-            if (Port.faceWants()==before || !d.refillFaces(before)) return out;
+    public byte[] emit(Projection p, Document d) { return NomeException.guard(() -> { try (var scope = scope()) { return emitBytes(p, d); } }); }
+
+    /**
+     * SPEC 8's {@code emit}, the file written to {@code out} as it is made
+     * (BG1a, D1623) instead of answered: the bytes are {@link #emit}'s. A
+     * stream that throws stops the emission with the {@link NomeException}
+     * {@code sink-failed} (kind refused, the stream's exception its cause);
+     * {@code out} may then hold a prefix of the file. A file nome refuses
+     * after its first bytes reached {@code out} is {@code emit-incomplete}.
+     * The stream is not closed.
+     */
+    public void emitTo(Projection p, Document d, java.io.OutputStream out) {
+        NomeException.guard(() -> { try (var scope = scope()) { emitTimed(p, d, out, true); return null; } });
+    }
+
+    /** SPEC 8's {@code render}, the file written to {@code out} as it is made (BG1a); see {@link #emitTo}. */
+    public void renderTo(String source, Medium m, java.io.OutputStream out) {
+        NomeException.guard(() -> { try (var scope = scope()) { renderToStage(source, m, out); return null; } });
+    }
+
+    private void renderToStage(String source, Medium m, java.io.OutputStream out) {
+        Document d = expand(source);
+        d.resolve(this);
+        Projection p = project(d, m);
+        Packs ps = cfg.packsAnswer;
+        if (ps != null && (ps.mode() != Packs.NEVER || ps.required())) {
+            Config next = cfg.copy();
+            next.packsAnswer = null;
+            if (ps.answer(next, p) > 0) { new Engine(next).renderTo(source, m, out); return; }
+        }
+        emitTo(p, d, out);
+    }
+
+    /** The bytes path is the writer path into a buffer (BG1a); a refused file answers no bytes. */
+    private byte[] emitBytes(Projection p, Document d) {
+        java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+        if (emitTimed(p, d, b, false) < 0) return new byte[0];
+        return b.toByteArray();
+    }
+
+    private int emitTimed(Projection p, Document d, java.io.OutputStream out, boolean strict) { Executor was=Port.installExecutor(executor); try { long started=System.nanoTime(); int result=emitFaces(p,d,out,strict);Limits.lkStage(System.nanoTime()-started); return result; } finally { Port.installExecutor(was); } }
+
+    /**
+     * What an emission writes to (BG1a): the writer while no face has been
+     * wanted in this attempt, a held buffer after. A document still waiting
+     * on faces may run the stage more than once (R1); a later attempt does
+     * not write again what an earlier one wrote, but checks it makes the same
+     * bytes there ({@code emit-incomplete} if not). See the Go host's emitTo.
+     */
+    private static final class StreamSink extends java.io.OutputStream {
+        static final long OFFSET = 0xcbf29ce484222325L, PRIME = 0x100000001b3L;
+        final java.io.OutputStream to;
+        long written, hash = OFFSET, before, verify, vhash;
+        java.io.ByteArrayOutputStream held = new java.io.ByteArrayOutputStream();
+        boolean diverted;
+        StreamSink(java.io.OutputStream to) { this.to = to; }
+        static long fnv(long h, byte[] b, int off, int len) {
+            for (int i = 0; i < len; i++) h = (h ^ (b[off + i] & 0xff)) * PRIME;
+            return h;
+        }
+        void attempt(long before) { this.before = before; verify = written; vhash = OFFSET; held.reset(); diverted = false; }
+        @Override public void write(int x) throws java.io.IOException { write(new byte[] {(byte) x}, 0, 1); }
+        @Override public void write(byte[] b, int off, int len) throws java.io.IOException {
+            if (verify > 0) {
+                int k = (int) Math.min(len, verify);
+                vhash = fnv(vhash, b, off, k);
+                verify -= k; off += k; len -= k;
+                if (verify == 0 && vhash != hash)
+                    throw new IllegalStateException("emit-incomplete: a face fetched during emission changed bytes the writer already took; discard them");
+                if (len == 0) return;
+            }
+            if (!diverted && Port.faceWants() != before) diverted = true;
+            if (diverted) { held.write(b, off, len); return; }
+            to.write(b, off, len);
+            written += len;
+            hash = fnv(hash, b, off, len);
+        }
+        void finish(boolean ok) {
+            if (!ok) return;
+            if (verify > 0)
+                throw new IllegalStateException("emit-incomplete: a face fetched during emission changed bytes the writer already took; discard them");
+            if (held.size() > 0) {
+                try { held.writeTo(to); }
+                catch (java.io.IOException x) { throw new RuntimeException("sink-failed: the output writer refused the file's bytes after " + written + " of them: " + x.getMessage(), x); }
+                written += held.size();
+            }
         }
     }
-    private byte[] emitStage(Projection p, Document d) {
+
+    /** Stage 3 into {@code out}, answering kin's answer; see {@link StreamSink}. */
+    private int emitFaces(Projection p, Document d, java.io.OutputStream out, boolean strict) {
+        StreamSink sink = new StreamSink(out);
+        int answer;
+        while (true) {
+            long before = Port.faceWants();
+            sink.attempt(before);
+            answer = emitStage(p, d, sink);
+            if (d.pendingFaces() == 0 || Port.faceWants() == before || !d.refillFaces(before)) break;
+        }
+        sink.finish(answer >= 0);
+        if (answer < 0 && sink.written > 0 && strict)
+            throw new RuntimeException("emit-incomplete: nome refused this file after its first bytes reached the writer; discard them");
+        return answer;
+    }
+
+    private Spill openSpill() {
+        if (spill == null) return Spill.memory();
+        try {
+            Spill s = spill.call();
+            if (s == null) throw new java.io.IOException("the spill opener answered null");
+            return s;
+        } catch (Exception x) {
+            throw new RuntimeException("spill-failed: the spill could not be opened: " + x.getMessage(), x);
+        }
+    }
+
+    private int emitStage(Projection p, Document d, java.io.OutputStream sink) {
         Projection.PaintInputs paint = p.paintInputs(this, d);
         Port.Cells keys = Port.newCells(), out = Port.newCells();
         d.requireResolved();
         byte[][] pictures = d.emissionPictures(this, keys, p.geoCells());
         int bgBase = Emitfile.efBgBase(keys);
-        d.emitFile(p, paint, pictures, bgBase, out, withEntropy(job));
-        byte[] file = new byte[Port.cellsLen(out)];
-        for (int i = 0; i < file.length; i++) file[i] = (byte) Port.cellsAt(out, i);
-        return file;
+        Port.Cells emitJob = withEntropy(job);
+        Spill s = openSpill();
+        int answer;
+        try (s) {
+            Port.Emission was = Port.installEmission(new Port.Emission(sink, new SpillPort(s)));
+            try {
+                answer = d.emitFile(p, paint, pictures, bgBase, out, emitJob);
+            } finally {
+                Port.installEmission(was);
+            }
+            // Anything the port left in `out` (none while an emission is installed).
+            if (Port.cellsLen(out) > 0) {
+                byte[] file = new byte[Port.cellsLen(out)];
+                for (int i = 0; i < file.length; i++) file[i] = (byte) Port.cellsAt(out, i);
+                try { sink.write(file); }
+                catch (java.io.IOException x) { throw new RuntimeException("sink-failed: the output writer refused the file's bytes: " + x.getMessage(), x); }
+            }
+        } catch (java.io.IOException closing) {
+            throw new RuntimeException("spill-failed: the spill could not be closed: " + closing.getMessage(), closing);
+        }
+        return answer;
     }
 
     /**

@@ -2282,9 +2282,41 @@ pub(crate) fn pd_copy(mut buf: &mut crate::port::Cells, streams: &mut crate::por
     // One page's bytes on their own. COPIED RATHER THAN SLICED, because
     // `pw-stream` takes an arena and this one holds every page -- a slice
     // type would be the alternative and this language has none.
+    // BG1a (D1623): a NEGATIVE `at` is a page the window flush handed
+    // to the host's spill (`ep-flush-window`), at spill offset -1 - at.
     crate::port::cells_drop(buf, 0);
+    if at < 0 {
+        crate::port::spill_get(-1 - at, many, buf);
+        return many;
+    }
     crate::port::cells_append(buf, streams, at, many);
     return many;
+}
+pub fn pd_streams_file(job: &mut crate::port::Cells) -> i32 {
+    // BG1a (D1623): 1 when the file may go to the host's sink as it is
+    // written. 0 when something reads or rewrites the whole file at the
+    // end: the file identifier of a profile or of encryption hashes it
+    // (`pm-id`), object streams repack it (`pd-pack-rest`), encryption
+    // rewrites it (`pc-pass`), and PDF/X and PDF/A-1 patch the header's
+    // version byte and read it back (`xc-check`). Those files are held
+    // and handed over whole at the end -- the same bytes either way.
+    if sk_claim() > 0 {
+        return 0;
+    }
+    if jb_pdfx(job) > 0 {
+        return 0;
+    }
+    if jb_encrypting(job) == 1 {
+        return 0;
+    }
+    if jb_packed(job) == 1 {
+        return 0;
+    }
+    return 1;
+}
+pub fn pd_flush_most() -> i32 {
+    // Bytes `out` gathers before a flush inside a loop.
+    return 65536;
 }
 pub(crate) fn pd_page_patterns(patterns: &mut crate::port::Cells, page: i32) -> i32 {
     // How many of the document's patterns this page uses.
@@ -3788,19 +3820,22 @@ pub(crate) fn pd_outlines(mut out: &mut crate::port::Cells, mut xref: &mut crate
     return oroot;
 }
 pub fn pd_pack(mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, first: i32, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells) -> i32 {
+    // BG1a: offsets are the file's; `out` begins `pw-flushed` bytes in,
+    // and every flush comes before the structure tree is written.
     let last: i32 = pw_objects(xref);
     let start: i32 = pw_offset(xref, first);
-    let end: i32 = crate::port::cells_len(out);
+    let gone: i32 = pw_flushed(xref);
+    let end: i32 = pw_at(out, xref);
     let source: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let body: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let header: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut pos: i32 = start;
     let mut obj: i32 = first;
     while pos < end {
-        crate::port::cells_push(source, crate::port::cells_at(out, pos));
+        crate::port::cells_push(source, crate::port::cells_at(out, pos - gone));
         pos += 1;
     }
-    crate::port::cells_drop(out, start);
+    crate::port::cells_drop(out, start - gone);
     while obj < last {
         let stream: i32 = pw_objects(xref);
         let mut count: i32 = 0;
@@ -4048,7 +4083,7 @@ pub(crate) fn pd_pack_rest(mut out: &mut crate::port::Cells, mut xref: &mut crat
     return crate::port::cells_len(nums);
 }
 pub(crate) fn pd_xref_stream(mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, root: i32, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells, metadata: i32, file_id: &mut crate::port::Cells, encrypt: i32) -> i32 {
-    let offset: i32 = crate::port::cells_len(out);
+    let offset: i32 = pw_at(out, xref);
     let xref_object: i32 = pw_open(out, xref);
     let size: i32 = pw_objects(xref);
     let entries: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -4233,6 +4268,9 @@ pub(crate) fn pd_pages_of(streams: &mut crate::port::Cells, index: &mut crate::p
             }
         }
         pw_close(out);
+        if pd_streams_file(job) == 1 {
+            pw_flush_over(out, xref, pd_flush_most());
+        }
         p += 1;
     }
     // AND THE LINK ANNOTATIONS (D956), one object each, after the
@@ -4290,6 +4328,9 @@ pub(crate) fn pd_pages_of(streams: &mut crate::port::Cells, index: &mut crate::p
             lk_tagged_annot(out, mapped_rect, crate::port::cells_at(annots, at + 1), ztmp, structure_parent, contents);
         }
         pw_close(out);
+        if pd_streams_file(job) == 1 {
+            pw_flush_over(out, xref, pd_flush_most());
+        }
         r += 1;
     }
     // n+1: the `Pages` node. BEFORE THE PAGES, so `/Kids` is the only
@@ -4393,7 +4434,15 @@ pub(crate) fn pd_pages_of(streams: &mut crate::port::Cells, index: &mut crate::p
         pw_space(out);
         pw_dict_close(out);
         pw_close(out);
+        if pd_streams_file(job) == 1 {
+            pw_flush_over(out, xref, pd_flush_most());
+        }
         q += 1;
+    }
+    // BG1a: the last flush, before the structure tree that `pd-pack`
+    // reads back.
+    if pd_streams_file(job) == 1 {
+        pw_flush(out, xref);
     }
     // AND THE OUTLINE (D958), after the pages and before the
     // catalog that names it -- every reference in it is to a page or
@@ -4836,6 +4885,9 @@ pub(crate) fn pd_profile_body(streams: &mut crate::port::Cells, index: &mut crat
                 crate::port::cells_push(xobjects, id);
                 crate::port::cells_push(xobjects, obj);
             }
+        }
+        if pd_streams_file(job) == 1 {
+            pw_flush_over(out, xref, pd_flush_most());
         }
         id += 1;
     }

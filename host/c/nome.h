@@ -263,6 +263,15 @@ nome_medium nome_medium_new(int32_t inline_size, int32_t first_room,
  * On error returns NULL, clears *out_len and sets nome_last_error. */
 const uint8_t *nome_render(const nome_engine *eng, const char *source, int32_t len,
                             nome_medium medium, int32_t *out_len);
+/* BG1a (D1623): nome_render with the file handed to `write` as it is made, in
+ * order, instead of returned -- the same bytes. `write` runs on the rendering
+ * thread and answers 0 for bytes taken; anything else stops the render with
+ * the error `sink-failed` (kind refused), and the callback may then have
+ * received a prefix of the file. A file nome refuses after its first bytes went
+ * out is `emit-incomplete`. Returns 0, or -1 with nome_last_error. */
+typedef int32_t (*nome_write_fn)(void *user, const uint8_t *bytes, int32_t len);
+int32_t nome_render_to(const nome_engine *eng, const char *source, int32_t len,
+                       nome_medium medium, nome_write_fn write, void *user);
 
 /* What an expander answers. EVERY PART IS OPTIONAL and an empty part is a part
  * DECLINED (SPEC §2.0.1): a declined shadow root is not a failure, and the

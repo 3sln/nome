@@ -512,6 +512,47 @@ func PwOffset(xref *port.Cells, n int32) int32 {
 	return xrefV[(n*2)+1]
 }
 
+func PwFlushed(xref *port.Cells) int32 {
+	xrefV := xref.V
+	// How many bytes of the file have gone to the host's sink.
+	if int32(len(xrefV)) < 2 {
+		return 0
+	}
+	return xrefV[1]
+}
+
+func PwAt(out *port.Cells, xref *port.Cells) int32 {
+	outV := out.V
+	// The file offset of the next byte written to `out`.
+	return PwFlushed(xref) + int32(len(outV))
+}
+
+func PwFlush(out *port.Cells, xref *port.Cells) int32 {
+	xrefV := xref.V
+	// Hands `out` to the host's sink (`sink-put`) and empties it, counting
+	// what went in object zero's cell; answers the bytes handed over, 0
+	// when there is no sink (the bytes stay). A sink that fails stops the
+	// render in the port, by name (`sink-failed`).
+	var n int32 = port.CellsLen(out)
+	if (n == 0) || (int32(len(xrefV)) < 2) {
+		return 0
+	}
+	if port.SinkPut(out) == 1 {
+		xrefV[1] = (xrefV[1] + n)
+		port.CellsDrop(out, 0)
+		return n
+	}
+	return 0
+}
+
+func PwFlushOver(out *port.Cells, xref *port.Cells, most int32) int32 {
+	// `pw-flush` once `out` holds at least `most` bytes.
+	if port.CellsLen(out) < most {
+		return 0
+	}
+	return PwFlush(out, xref)
+}
+
 func PwBegin(out *port.Cells, xref *port.Cells) int32 {
 	// §7.5.2: `the first line of a PDF file shall be a header
 	// consisting of the 5 characters %PDF- followed by a version
@@ -562,8 +603,9 @@ func PwOpen(out *port.Cells, xref *port.Cells) int32 {
 	// `from the beginning of the file to the beginning of the
 	// object`.
 	var n int32 = PwObjects(xref)
+	var at int32 = PwAt(out, xref)
 	port.CellsPush(xref, 1)
-	port.CellsPush(xref, port.CellsLen(out))
+	port.CellsPush(xref, at)
 	pwNumber(out, n, 0)
 	pwPut(out, 32)
 	pwPut(out, 48)
@@ -712,7 +754,7 @@ func PwXref(out *port.Cells, xref *port.Cells) int32 {
 	// contain only one subsection, whose object numbering begins at
 	// 0` -- and nothing here writes an incremental update. Answers
 	// the offset of the `xref` keyword, which the trailer needs.
-	var here int32 = port.CellsLen(out)
+	var here int32 = PwAt(out, xref)
 	var n int32 = PwObjects(xref)
 	pwPut(out, 120)
 	pwPut(out, 114)

@@ -369,6 +369,46 @@ pub unsafe extern "C" fn nome_render(eng: *const nome_api::Engine,
     })
 }
 
+/// The writer `nome_render_to` hands the file to (BG1a, D1623): 0 took the
+/// bytes, anything else failed and stops the render with `sink-failed`.
+pub type NomeWriteFn = unsafe extern "C" fn(user: *mut std::ffi::c_void, bytes: *const u8, len: i32) -> i32;
+
+struct CallbackWriter { write: NomeWriteFn, user: *mut std::ffi::c_void }
+
+impl std::io::Write for CallbackWriter {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let mut done = 0;
+        while done < buf.len() {
+            let n = (buf.len() - done).min(i32::MAX as usize);
+            let rc = unsafe { (self.write)(self.user, buf[done..].as_ptr(), n as i32) };
+            if rc != 0 {
+                return Err(std::io::Error::other(format!("the write callback answered {}", rc)));
+            }
+            done += n;
+        }
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+}
+
+/// `nome_render` with the file handed to `write` as it is made; see nome.h.
+#[no_mangle]
+pub unsafe extern "C" fn nome_render_to(eng: *const nome_api::Engine,
+                                        src: *const u8, len: i32, m: NomeMedium,
+                                        write: Option<NomeWriteFn>, user: *mut std::ffi::c_void) -> i32 {
+    let Some(e) = eng.as_ref() else { return -1 };
+    let Some(write) = write else { return -1 };
+    let s = text(src, len);
+    guard(-1, || {
+        let mut w = CallbackWriter { write, user };
+        let rendered = e.render_to(&mut w, &s, nome_api::Medium {
+            inline: m.inline, first_room: m.first_room, next_room: m.next_room,
+            mode: m.mode, dir: m.dir,
+        });
+        answered(-1, rendered.map(|_| 0))
+    })
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn nome_config_setting(cfg: *mut nome_api::Config,
     name: *const u8, name_len: i32, value: *const u8, value_len: i32) -> i32 {

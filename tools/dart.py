@@ -88,7 +88,9 @@ C_TO_FFI = {'void': 'ffi.Void', 'int32_t': 'ffi.Int32', 'int64_t': 'ffi.Int64', 
             'nome_engine *': 'ffi.Pointer<nome_engine>', 'const nome_engine *': 'ffi.Pointer<nome_engine>',
             # D1488: the pack handler's callbacks, as the Dart typedefs of the same names
             'void *': 'ffi.Pointer<ffi.Void>', 'nome_pack_needed_fn': 'nome_pack_needed_fn',
-            'nome_pack_status_fn': 'nome_pack_status_fn', 'nome_pack_event_fn': 'nome_pack_event_fn'}
+            'nome_pack_status_fn': 'nome_pack_status_fn', 'nome_pack_event_fn': 'nome_pack_event_fn',
+            # D1623: nome_render_to's write callback
+            'nome_write_fn': 'nome_write_fn'}
 
 
 def binding_problems(h, dart):

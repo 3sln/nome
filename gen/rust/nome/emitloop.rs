@@ -806,12 +806,26 @@ pub fn ep_flush_window(mut win: &mut crate::port::Cells, mut wspans: &mut crate:
             i += 1;
         }
     }
+    // BG1a (D1623): the window's streams then go to the host's spill
+    // (`spill-put`: a memory buffer by default, the embedder's store if
+    // it gave one), and each page's place is said as a NEGATIVE offset,
+    // -1 - its spill offset, which `pd-copy` reads back. With no spill
+    // the streams stay in `streams` and the index is what it was.
+    let first: i32 = pos;
+    let spilled: i32 = crate::port::spill_put(streams, first, crate::port::cells_len(streams) - first);
     i = 0;
     while i < n {
-        crate::port::cells_push(pindex, pos);
+        if spilled >= 0 {
+            crate::port::cells_push(pindex, -1 - (spilled + (pos - first)));
+        } else {
+            crate::port::cells_push(pindex, pos);
+        }
         crate::port::cells_push(pindex, pd_index_zlib(crate::port::cells_at(olens, i)));
         pos += crate::port::cells_at(olens, i);
         i += 1;
+    }
+    if spilled >= 0 {
+        crate::port::cells_drop(streams, first);
     }
     crate::port::cells_drop(win, 0);
     crate::port::cells_drop(wspans, 0);

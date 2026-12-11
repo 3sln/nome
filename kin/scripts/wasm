@@ -379,6 +379,58 @@ else
   echo "  FAIL the kinds check:"; sed 's/^/    /' < "$work/kinds.err" | head -20; bad=1
 fi
 
+# BG1a (D1623): `renderTo` hands a function and a WritableStream render's
+# bytes, in more than one chunk; a sink that throws is `sink-failed` (kind
+# refused) and the engine renders the same bytes after.
+cat > "$work/sink.mjs" <<JS
+import { load, Medium } from "$repo/sdk/js/nome.mjs";
+const WASM_PATH = "$work/wasm/nome.wasm";
+JS
+cat >> "$work/sink.mjs" <<'JS'
+const nome = await load(WASM_PATH);
+const e = nome.engine();
+let html = '<!doctype html><html lang="en">';
+for (let i = 0; i < 80; i++) {
+  html += `<h1 id="p${i}" style="break-before: page">Page ${i}</h1><p><a href="#p${(i + 1) % 80}">next</a> `;
+  for (let j = 0; j < 40; j++) html += `word${i}-${j} `;
+  html += "</p>";
+}
+html += "</html>";
+const m = new Medium(19200, 12800, 16000);
+const want = await e.render(html, m);
+const same = (parts) => {
+  const got = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0; for (const p of parts) { got.set(p, at); at += p.length; }
+  return want.length > 65536 && got.length === want.length && got.every((b, i) => b === want[i]);
+};
+const out = [];
+const parts = [];
+await e.renderTo(html, m, (chunk) => { parts.push(chunk); });
+out.push(`function ${same(parts)} ${parts.length > 1}`);
+const streamed = [];
+await e.renderTo(html, m, new WritableStream({ write(chunk) { streamed.push(chunk); } }));
+out.push(`stream ${same(streamed)}`);
+try { await e.renderTo(html, m, () => { throw new Error("disk full"); }); out.push("failing none"); }
+catch (x) { out.push(`failing ${x.kind}:${x.code}`); }
+const again = await e.render(html, m);
+out.push(`reused ${again.length === want.length && again.every((b, i) => b === want[i])}`);
+console.log(out.join("\n"));
+JS
+if guarded 300 "$work/sink.out" "$work/sink.err" "$NODE" "$work/sink.mjs"; then
+  want='function true true
+stream true
+failing refused:sink-failed
+reused true'
+  if [ "$(cat "$work/sink.out")" = "$want" ]; then
+    echo "  ok   renderTo hands a function and a WritableStream render's bytes; a throwing sink is sink-failed"
+  else
+    echo "$want" > "$work/sink.want"
+    echo "  FAIL renderTo:"; diff "$work/sink.want" "$work/sink.out" | sed 's/^/    /' || true; bad=1
+  fi
+else
+  echo "  FAIL the renderTo check:"; sed 's/^/    /' < "$work/sink.err" | head -20; bad=1
+fi
+
 # --- a named error reaches the embedder --------------------------------------
 #
 # SPEC §5.5 says every bound is "reported as a named error rather than a hang" and

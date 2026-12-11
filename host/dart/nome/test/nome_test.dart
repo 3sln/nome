@@ -32,6 +32,26 @@ void main() {
     });
   }
 
+  test('renderTo hands over render\'s bytes; a writer that throws is sink-failed (BG1a)', () {
+    final nome = Nome();
+    final html = _read('examples/report/index.html');
+    final want = nome.render(html);
+    final got = BytesBuilder();
+    var chunks = 0;
+    nome.renderTo(html, (chunk) {
+      chunks++;
+      got.add(chunk);
+    });
+    expect(got.takeBytes(), want);
+    expect(chunks, greaterThan(0));
+    expect(
+      () => nome.renderTo(html, (_) => throw const FileSystemException('disk full')),
+      throwsA(isA<NomeException>().having((e) => e.message, 'message', startsWith('sink-failed:')).having((e) => e.kind, 'kind', 'refused')),
+    );
+    expect(nome.render(html), want);
+    nome.close();
+  });
+
   test('one engine renders twice, the same bytes; a closed one refuses', () {
     final nome = Nome();
     final html = _read('examples/invoice/index.html');

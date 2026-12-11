@@ -190,6 +190,8 @@ func main() {
 		msg = isolatedScenario()
 	case "errors":
 		msg = errorsScenario(os.Args[2])
+	case "sink":
+		msg = sinkScenario()
 	default:
 		msg = caught(func() {
 			root := os.Args[2]
@@ -351,6 +353,125 @@ func errorsScenario(root string) string {
 		out = append(out, "reused")
 	} else {
 		out = append(out, fmt.Sprintf("not-reused(%v %v)", err, small))
+	}
+	return strings.Join(out, " ")
+}
+
+// sinkDoc is BG1a's document: 80 forced pages (more than one 64-page window
+// of deflated streams, so the spill is written and read back twice), headings
+// (an outline), links (annotations after the streams) and enough text that
+// the file passes the 64 KiB in-loop flush several times.
+func sinkDoc(title bool) string {
+	var b strings.Builder
+	b.WriteString("<!doctype html><html lang=\"en\">")
+	if title {
+		b.WriteString("<title>Sink</title>")
+	}
+	for i := 0; i < 80; i++ {
+		fmt.Fprintf(&b, "<h1 id=\"p%d\" style=\"break-before: page\">Page %d</h1><p><a href=\"#p%d\">next</a> ", i, i, (i+1)%80)
+		for j := 0; j < 40; j++ {
+			fmt.Fprintf(&b, "word%d-%d ", i, j)
+		}
+		b.WriteString("</p>")
+	}
+	b.WriteString("</html>")
+	return b.String()
+}
+
+// chunks is a buffer that counts the writes it took.
+type chunks struct {
+	b bytes.Buffer
+	n int
+}
+
+func (c *chunks) Write(p []byte) (int, error) { c.n++; return c.b.Write(p) }
+
+// failingWriter takes `left` bytes and then fails.
+type failingWriter struct{ left int }
+
+func (w *failingWriter) Write(p []byte) (int, error) {
+	if len(p) > w.left {
+		return 0, errors.New("disk full")
+	}
+	w.left -= len(p)
+	return len(p), nil
+}
+
+// countingSpill is an embedder's spill in memory that counts its calls.
+type countingSpill struct {
+	b             []byte
+	writes, reads int
+	fail          bool
+}
+
+func (s *countingSpill) Write(p []byte) (int, error) {
+	if s.fail {
+		return 0, errors.New("spill device gone")
+	}
+	s.writes++
+	s.b = append(s.b, p...)
+	return len(p), nil
+}
+
+func (s *countingSpill) ReadAt(p []byte, off int64) (int, error) {
+	s.reads++
+	return copy(p, s.b[off:]), nil
+}
+
+// sinkScenario is BG1a (D1623): the writer path's bytes are the bytes path's,
+// streamed and held (a PDF/UA file is held whole: its identifier hashes it);
+// an embedder's spill is written and read back and changes no byte; a writer
+// or a spill that fails is a named error, not a panic; and the engine renders
+// the same bytes afterwards. The words must be the same in every host.
+func sinkScenario() string {
+	m := nome.Medium{Inline: 19200, FirstRoom: 12800, NextRoom: 16000}
+	var out []string
+	word := func(err error) string {
+		var e *nome.Error
+		if errors.As(err, &e) {
+			return string(e.Kind) + ":" + e.Name
+		}
+		return fmt.Sprintf("no-error(%v)", err)
+	}
+	same := func(label string, e *nome.Engine, src string) []byte {
+		want, err := e.Render(src, m)
+		if err != nil {
+			out = append(out, label+"-failed("+err.Error()+")")
+			return nil
+		}
+		got := &chunks{}
+		if err := e.RenderTo(got, src, m); err != nil {
+			out = append(out, label+"-failed("+err.Error()+")")
+			return nil
+		}
+		// A streamed file reaches the writer in pieces as it is made; a held
+		// one (its identifier hashes the file) in one piece at the end.
+		if bytes.Equal(want, got.b.Bytes()) && len(want) > 65536 && (got.n > 1) == (label == "same") {
+			out = append(out, label)
+		} else {
+			out = append(out, fmt.Sprintf("%s-differs(%d %d %d)", label, len(want), got.b.Len(), got.n))
+		}
+		return want
+	}
+	plain := mustNome(nome.New(nome.NewConfig().Setting("pdf-ua", "no")))
+	first := same("same", plain, sinkDoc(false))
+	same("same-held", mustNome(nome.New(nome.NewConfig().Setting("pdf-ua", "yes"))), sinkDoc(true))
+	out = append(out, word(plain.RenderTo(&failingWriter{left: 1000}, sinkDoc(false), m)))
+	broken := &countingSpill{fail: true}
+	failing := mustNome(nome.New(nome.NewConfig().Setting("pdf-ua", "no").Spill(func() (nome.Spill, error) { return broken, nil })))
+	_, err := failing.Render(sinkDoc(false), m)
+	out = append(out, word(err))
+	mine := &countingSpill{}
+	spilled := mustNome(nome.New(nome.NewConfig().Setting("pdf-ua", "no").Spill(func() (nome.Spill, error) { return mine, nil })))
+	if got, err := spilled.Render(sinkDoc(false), m); err == nil && bytes.Equal(got, first) && mine.writes >= 2 && mine.reads >= 80 {
+		out = append(out, "spilled")
+	} else {
+		out = append(out, fmt.Sprintf("not-spilled(%v writes=%d reads=%d)", err, mine.writes, mine.reads))
+	}
+	if again, err := plain.Render(sinkDoc(false), m); err == nil && bytes.Equal(again, first) {
+		out = append(out, "reused")
+	} else {
+		out = append(out, "not-reused")
 	}
 	return strings.Join(out, " ")
 }

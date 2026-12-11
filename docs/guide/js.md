@@ -111,6 +111,20 @@ pack requests must wait for a document that needs them, a `hyphens: auto` docume
 a six-script document must be Node's bytes (and differ from the same documents without
 the dictionaries and packs), and no request may leave the site.
 
+## Writing to a stream
+
+`renderTo` hands the PDF to a function or a `WritableStream`, 64 KiB at a
+time (BG1a, D1623): the same bytes as `render`. The serial module is audited to
+import nothing, so it cannot call out while it emits: it holds the file as bytes
+and hands it over once emission ends (the native hosts stream it).
+
+```js unverified: bb wasm's renderTo check runs these calls
+await engine.renderTo(source, medium, (chunk) => fs.writeSync(fd, chunk));
+await engine.renderTo(source, medium, response.body /* any WritableStream */);
+```
+
+A sink that throws or rejects is `sink-failed` (kind `refused`).
+
 ## Pack requests
 
 A render whose warnings name a missing hyphenation dictionary, word list or

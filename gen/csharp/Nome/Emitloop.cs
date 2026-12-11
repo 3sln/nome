@@ -767,12 +767,26 @@ internal static class Emitloop {
                 i += 1;
             }
         }
+        // BG1a (D1623): the window's streams then go to the host's spill
+        // (`spill-put`: a memory buffer by default, the embedder's store if
+        // it gave one), and each page's place is said as a NEGATIVE offset,
+        // -1 - its spill offset, which `pd-copy` reads back. With no spill
+        // the streams stay in `streams` and the index is what it was.
+        int first = pos;
+        int spilled = Port.SpillPut(streams, first, Port.CellsLen(streams) - first);
         i = 0;
         while (i < n) {
-            Port.CellsPush(pindex, pos);
+            if (spilled >= 0) {
+                Port.CellsPush(pindex, -1 - (spilled + (pos - first)));
+            } else {
+                Port.CellsPush(pindex, pos);
+            }
             Port.CellsPush(pindex, Pdfdl.PdIndexZlib(Port.CellsAt(olens, i)));
             pos += Port.CellsAt(olens, i);
             i += 1;
+        }
+        if (spilled >= 0) {
+            Port.CellsDrop(streams, first);
         }
         Port.CellsDrop(win, 0);
         Port.CellsDrop(wspans, 0);

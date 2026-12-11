@@ -4812,6 +4812,55 @@ thing and is not in scope here. See `ROADMAP.md`'s parking lot for why it is not
 nearly free: such a format re-lays-out text with its own line breaker, so the
 pagination nome computed is discarded on open.
 
+#### Emission to a sink, and the spill (BG1a, D1623)
+
+The file is WRITTEN TO A SINK AS IT IS MADE, not held. A host installs, for
+one emission, a byte SINK (the embedder's writer: Go's `io.Writer`, Rust's
+`Write`, Java's `OutputStream`, C#'s `Stream`, C's write callback) and a
+SPILL (an append-and-read-back store); kin reaches both through the port
+(`sink-put`, `spill-put`, `spill-get`). The bytes are the bytes the file
+always had, in today's object order (fonts first; the four-host inventory
+is the gate), and render-to-bytes is the same path into a buffer.
+
+* **The spill holds the page streams until the file reaches them.** Each
+  64-page window's deflated content streams (PP1) are handed to the spill
+  when the window flushes, a byte a byte, and the page index says where
+  (`-1 - offset`, negative, so a stream kin kept in its own arena still
+  reads as before); the writer reads each back in page order after the
+  fonts, which need every page's glyphs and so come first. Content streams
+  name no object number and no subset glyph id (Identity-H,
+  `/CIDToGIDMap /Identity`, faces by `/Fn` index), so a stream is final the
+  moment it is deflated. Offsets are 32-bit: a spill past 2 GiB of deflated
+  page streams is refused by name (`spill-failed`).
+* **The default spill is memory**; the library never writes to disk
+  unprompted (owner decision, 2026-12-10). A spill on disk is one the
+  embedder supplies on the config (Go `Config.Spill`, Rust `Config::spill`,
+  Java `Config.spill`, C# `Config.Spill`): opened once an emission, closed
+  (dropped, disposed) when it ends. Later BG slices park more there
+  (memoised generator chunks, per-page records).
+* **The file goes to the sink in pieces**, each a byte a byte: the header
+  and the fonts at once, then the images, content streams, annotations and
+  page objects once 64 KiB have gathered, then everything after (structure
+  tree, outline, catalog, cross-reference table and trailer) at the end.
+  A byte offset is the bytes already handed over plus the arena's length
+  (`pw-at`; the count lives in object zero's offset cell, which no entry
+  reads). A file whose end reads or rewrites what came before is held
+  whole and handed over at the end -- the same bytes: one under a PDF/A or
+  PDF/UA claim or a PDF/X job (its `/ID` hashes the file; PDF/X and PDF/A-1
+  patch the header's version byte and read the file back), one that is
+  encrypted or packs object streams (`pd-streams-file`). Raster and SVG
+  output is handed over at the end of the emission.
+* **Failure is a named error, never a panic.** A sink that fails is
+  `sink-failed`, a spill that fails (or cannot be opened) `spill-failed`,
+  both kind `refused`, the platform's error kept as the cause where the
+  SDK has one (Go's `Unwrap`, the JVM's and the CLR's cause). The sink may
+  then hold a prefix of the file; the embedder discards it. A file kin
+  refuses after its first bytes went out (a picture its writer refuses) is
+  `emit-incomplete` on the writer path; the bytes path still answers no
+  bytes, as it always did.
+* **A document still fetching faces (R1) may run the stage more than once**,
+  so its attempts are buffered and only the last reaches the sink.
+
 ---
 
 ## 3. Targets
@@ -6244,6 +6293,21 @@ Small, and the same shape in all four languages, allowing for spelling.
       .project(doc, medium)  → Projection
       .emit(projection)      → bytes
       .render(source, medium) → bytes    the three, composed
+      .emitTo(projection, writer)        emit, the file written as it is made (BG1a)
+      .renderTo(source, medium, writer)  render, likewise
+
+`emitTo`/`renderTo` write the bytes `emit`/`render` answer to the embedder's
+writer as kin makes them (§2.3, "Emission to a sink"): Go `Engine.RenderTo(w
+io.Writer, ...)` and `EmitTo`, Rust `render_to(&mut dyn Write, ...)` and
+`emit_to`, Java `renderTo(..., OutputStream)` and `emitTo`, C#
+`RenderTo(..., Stream)` and `EmitTo`, C `nome_render_to` with a write
+callback, C++ `render_to` to a `std::ostream` or a callback, Dart
+`renderTo(html, write)`, JavaScript `renderTo(source, medium, sink)` with a
+function or a `WritableStream` (the serial Wasm module imports nothing, so it
+hands the file over once emission ends, 64 KiB a chunk), and the CLI writes
+its PDF straight to the output file (beside it until the render succeeds). The
+bytes-returning calls are these into a buffer. The config's `spill(open)` (C#
+`Spill`) supplies where the page streams wait; the default is memory.
 
 `Document`, `Projection` and the medium are values. Every intermediate can be
 serialized and read back, which is what makes the staged API worth exposing at

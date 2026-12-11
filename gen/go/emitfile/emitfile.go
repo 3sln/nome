@@ -971,6 +971,11 @@ func EfFileSheeted(faces [][]byte, keeps *port.Cells, kspan *port.Cells, uni *po
 	for (port.CellsLen(fonts) > 0) && (port.CellsAt(fonts, port.CellsLen(fonts)-1) < 0) {
 		port.CellsDrop(fonts, port.CellsLen(fonts)-1)
 	}
+	// BG1a (D1623): the header and the fonts to the host's sink, when
+	// nothing reads the whole file back at the end (`pd-streams-file`).
+	if pdfdl.PdStreamsFile(job) == 1 {
+		pdfwrite.PwFlush(out, xref)
+	}
 	var bleeds int32 = 1
 	if pdfjob.JbSheetOf(job, 0) > 0 {
 		bleeds = 0
@@ -1195,8 +1200,28 @@ func EfEmitBudget(steps *port.Cells, colours *port.Cells, borders *port.Cells, r
 	return EfEmitJob(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, boxes, nodes, attrs, text, t, rows, baseurl, links, tags, out, limitBudget, preferences, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 }
 
+func efSinkRest(out *port.Cells) int32 {
+	// BG1a (D1623): what is left in `out` to the host's sink, if it
+	// installed one; with none the bytes stay, as before.
+	if port.CellsLen(out) > 0 {
+		if port.SinkPut(out) == 1 {
+			port.CellsDrop(out, 0)
+		}
+	}
+	return 0
+}
+
 func EfEmitJob(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, pictures [][]byte, svgprepared *port.Cells, bgbase int32, faces [][]byte, uni *port.Cells, boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, baseurl []byte, links *port.Cells, tags *port.Cells, out *port.Cells, limitBudget *port.Cells, preferences *port.Cells, job *port.Cells, kids *port.Cells, pgen *port.Cells, gcx *port.Cells, state *port.Cells) int32 {
-	// `ef-emit-budget` with the job's inputs (`nome.pdfjob`).
+	// `ef-emit-budget` with the job's inputs (`nome.pdfjob`), and the
+	// file's last bytes handed to the host's sink (BG1a): a host that
+	// installed one finds `out` empty and every byte in its sink.
+	var answer int32 = efEmitHeld(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, boxes, nodes, attrs, text, t, rows, baseurl, links, tags, out, limitBudget, preferences, job, kids, pgen, gcx, state)
+	efSinkRest(out)
+	return answer
+}
+
+func efEmitHeld(steps *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, paintimages *port.Cells, lattice *port.Cells, paintindex *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, texts *port.Cells, runs *port.Cells, mode int32, geo *port.Cells, prog int32, pages int32, pictures [][]byte, svgprepared *port.Cells, bgbase int32, faces [][]byte, uni *port.Cells, boxes *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, baseurl []byte, links *port.Cells, tags *port.Cells, out *port.Cells, limitBudget *port.Cells, preferences *port.Cells, job *port.Cells, kids *port.Cells, pgen *port.Cells, gcx *port.Cells, state *port.Cells) int32 {
+	// `ef-emit-job`'s file, held in `out` but for what `pw-flush` handed over.
 	if efJobSetting(job, settings.SkOutputFormat()) == 1 {
 		return efRasterPages(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, efJobSetting(job, settings.SkRasterDpi()), boxes, t, rows, tags, out, limitBudget)
 	}

@@ -144,6 +144,10 @@ func asError(r any) *Error {
 		msg = fmt.Sprint(v)
 	}
 	e := diagnosed(msg)
+	// BG1a: a sink's or a spill's failure keeps the writer's error as its cause.
+	if f, ok := r.(*port.PortFailure); ok && f.Err != nil {
+		e.Cause = f.Err
+	}
 	if e.Kind == KindInternal {
 		e.Stack = string(debug.Stack())
 		e.Cause = r

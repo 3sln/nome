@@ -102,6 +102,23 @@ nome_config_executor(cfg, run, pool);
 
 The default is serial and is the byte reference; **any thread count gives the same bytes**. nome wraps each unit: it runs under the engine's settings on whatever thread runs it, its failure is caught, the lowest-index one is re-raised after the join, and an executor that skips, repeats or abandons a unit is refused with `executor-contract`. Today the units are a resolve's image decodes and, 64 pages at a time, the pages' display lists and their deflated streams (PP1, PP2), each embedded face's subset and streams, the paint inputs' box rows, 2,048 boxes at a time (PP3), and, when an executor is configured, the text pass's leaf paragraphs, 32 at a time (PP4), and the layout facts' box rows, 2,048 boxes at a time (PP5); B21's later jobs join as they land ([threads](../settings.md#threads-the-executor)).
 
+## Writing to a stream
+
+`nome_render_to` hands the PDF to a write callback as it is made (BG1a, D1623):
+the same bytes as `nome_render`, without the whole file in memory.
+
+```c unverified: bb capi's sink check runs this shape
+static int32_t put(void *user, const uint8_t *bytes, int32_t len) {
+    return fwrite(bytes, 1, (size_t) len, (FILE *) user) == (size_t) len ? 0 : 1;
+}
+/* ... */
+FILE *f = fopen("out.pdf", "wb");
+if (nome_render_to(eng, html, len, medium, put, f) != 0) { /* nome_last_error(): sink-failed: ... */ }
+```
+
+A callback that answers non-zero stops the render with `sink-failed` (kind
+`refused`); it may then have received a prefix of the file.
+
 ## Pack requests
 
 A render whose warnings name a missing hyphenation dictionary, word list or

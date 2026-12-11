@@ -47,7 +47,7 @@
             [nome.lang :refer [I32 Blob Blobs Cells new-cells blobs-len new-blobs new-bytes bytes-blob
                               blobs-at]]
             [nome.port :refer [cells-at cells-len cells-push cells-drop cells-fill cells-append
-                               cells-set zlib-each tape-inputs tape-each font-each]]
+                               cells-set zlib-each tape-inputs tape-each font-each spill-put]]
             [nome.tablepaint :refer [tp-paint-inputs]]
             [nome.paint :refer [pa-parent pa-makes-context pa-count pa-order pa-order-ranked pa-group-marks pa-steps pa-box-at pa-phase-at pa-outline pa-canvas-bg-color]]
             [nome.paintfill :refer [pf-paint-boxes pf-set-rules pf-canvas-fixed
@@ -676,12 +676,22 @@
             (cells-push olens (cells-len zout))
             (ep-copy zout streams)
             (set i (+ i 1)))))
-    (set i 0)
-    (while (< i n)
-      (do (cells-push pindex pos)
-          (cells-push pindex (pd-index-zlib (cells-at olens i)))
-          (set pos (+ pos (cells-at olens i)))
-          (set i (+ i 1))))
+    (comment "BG1a (D1623): the window's streams then go to the host's spill")
+    (comment "(`spill-put`: a memory buffer by default, the embedder's store if")
+    (comment "it gave one), and each page's place is said as a NEGATIVE offset,")
+    (comment "-1 - its spill offset, which `pd-copy` reads back. With no spill")
+    (comment "the streams stay in `streams` and the index is what it was.")
+    (let [^I32 first pos
+          ^I32 spilled (spill-put streams first (- (cells-len streams) first))]
+      (set i 0)
+      (while (< i n)
+        (do (if (>= spilled 0)
+              (cells-push pindex (- -1 (+ spilled (- pos first))))
+              (cells-push pindex pos))
+            (cells-push pindex (pd-index-zlib (cells-at olens i)))
+            (set pos (+ pos (cells-at olens i)))
+            (set i (+ i 1))))
+      (if (>= spilled 0) (cells-drop streams first)))
     (cells-drop win 0)
     (cells-drop wspans 0)
     (return n)))

@@ -96,6 +96,19 @@ to keep a Flutter UI responsive. The package covers the C API's basics; expander
 custom resolvers and DOM input are the C API's
 ([C](c.md)) and not yet bound.
 
+## Writing to a stream
+
+`renderTo` hands the PDF to a callback as it is made (BG1a, D1623): the same
+bytes as `render`, without the whole file in memory. The callback runs
+synchronously on the rendering isolate; one that throws stops the render with
+the `NomeException` `sink-failed` (kind `refused`).
+
+```dart unverified: the same calls bb dart's tests make (host/dart/nome/test/nome_test.dart)
+final out = File('out.pdf').openSync(mode: FileMode.write);
+nome.renderTo(html, out.writeFromSync);
+out.closeSync();
+```
+
 ## Distribution
 
 The release (docs/releasing.md, "Dart: pub.dev") builds the C archive on every

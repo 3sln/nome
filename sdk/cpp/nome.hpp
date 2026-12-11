@@ -26,6 +26,7 @@
 
 #include <functional>
 #include <memory>
+#include <ostream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -759,6 +760,35 @@ public:
         auto free_bytes = [n](const uint8_t *b) { nome_bytes_free(b, n); };
         std::unique_ptr<const uint8_t, decltype(free_bytes)> owned(p, free_bytes);
         return std::vector<uint8_t>(p, p + n);
+    }
+
+    /// BG1a (D1623): render() with the file handed to `write` as it is made, in
+    /// order -- the same bytes. `write` answers false (or throws) to stop the
+    /// render, which then throws nome::Error `sink-failed`; it may have
+    /// received a prefix of the file. An exception `write` throws is not
+    /// carried across the C ABI: it becomes `sink-failed` too.
+    void render_to(std::string_view source, Medium medium,
+                   const std::function<bool(const uint8_t *, size_t)> &write) const {
+        struct Ctx { const std::function<bool(const uint8_t *, size_t)> *write; };
+        Ctx ctx{&write};
+        auto trampoline = [](void *user, const uint8_t *bytes, int32_t len) -> int32_t {
+            try {
+                return (*static_cast<Ctx *>(user)->write)(bytes, static_cast<size_t>(len)) ? 0 : 1;
+            } catch (...) {
+                return 2;
+            }
+        };
+        if (nome_render_to(raw_, source.data(), static_cast<int32_t>(source.size()),
+                           medium.raw(), trampoline, &ctx) != 0)
+            throw detail::last_failure();
+    }
+
+    /// render_to() into a std::ostream; a stream that goes bad stops the render.
+    void render_to(std::string_view source, Medium medium, std::ostream &out) const {
+        render_to(source, medium, [&out](const uint8_t *bytes, size_t len) {
+            out.write(reinterpret_cast<const char *>(bytes), static_cast<std::streamsize>(len));
+            return static_cast<bool>(out);
+        });
     }
 
     /// Stage 2. Throws on a breached limit.

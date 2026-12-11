@@ -2244,9 +2244,41 @@ final class Pdfdl {
         // One page's bytes on their own. COPIED RATHER THAN SLICED, because
         // `pw-stream` takes an arena and this one holds every page -- a slice
         // type would be the alternative and this language has none.
+        // BG1a (D1623): a NEGATIVE `at` is a page the window flush handed
+        // to the host's spill (`ep-flush-window`), at spill offset -1 - at.
         Port.cellsDrop(buf, 0);
+        if (at < 0) {
+            Port.spillGet(-1 - at, many, buf);
+            return many;
+        }
         Port.cellsAppend(buf, streams, at, many);
         return many;
+    }
+    public static int pdStreamsFile(Port.Cells job) {
+        // BG1a (D1623): 1 when the file may go to the host's sink as it is
+        // written. 0 when something reads or rewrites the whole file at the
+        // end: the file identifier of a profile or of encryption hashes it
+        // (`pm-id`), object streams repack it (`pd-pack-rest`), encryption
+        // rewrites it (`pc-pass`), and PDF/X and PDF/A-1 patch the header's
+        // version byte and read it back (`xc-check`). Those files are held
+        // and handed over whole at the end -- the same bytes either way.
+        if (Settings.skClaim() > 0) {
+            return 0;
+        }
+        if (Pdfjob.jbPdfx(job) > 0) {
+            return 0;
+        }
+        if (Pdfjob.jbEncrypting(job) == 1) {
+            return 0;
+        }
+        if (Pdfjob.jbPacked(job) == 1) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int pdFlushMost() {
+        // Bytes `out` gathers before a flush inside a loop.
+        return 65536;
     }
     public static int pdPagePatterns(Port.Cells patterns, int page) {
         // How many of the document's patterns this page uses.
@@ -3750,19 +3782,22 @@ final class Pdfdl {
         return oroot;
     }
     public static int pdPack(Port.Cells out, Port.Cells xref, int first, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks) {
+        // BG1a: offsets are the file's; `out` begins `pw-flushed` bytes in,
+        // and every flush comes before the structure tree is written.
         int last = Pdfwrite.pwObjects(xref);
         int start = Pdfwrite.pwOffset(xref, first);
-        int end = Port.cellsLen(out);
+        int gone = Pdfwrite.pwFlushed(xref);
+        int end = Pdfwrite.pwAt(out, xref);
         Port.Cells source = Port.newCells();
         Port.Cells body = Port.newCells();
         Port.Cells header = Port.newCells();
         int pos = start;
         int obj = first;
         while (pos < end) {
-            Port.cellsPush(source, Port.cellsAt(out, pos));
+            Port.cellsPush(source, Port.cellsAt(out, pos - gone));
             pos += 1;
         }
-        Port.cellsDrop(out, start);
+        Port.cellsDrop(out, start - gone);
         while (obj < last) {
             int stream = Pdfwrite.pwObjects(xref);
             int count = 0;
@@ -4010,7 +4045,7 @@ final class Pdfdl {
         return Port.cellsLen(nums);
     }
     public static int pdXrefStream(Port.Cells out, Port.Cells xref, int root, Port.Cells zout, Port.Cells ztmp, Port.Cells zst, Port.Cells zhead, Port.Cells zprev, Port.Cells zbest, Port.Cells ztoks, int metadata, Port.Cells fileId, int encrypt) {
-        int offset = Port.cellsLen(out);
+        int offset = Pdfwrite.pwAt(out, xref);
         int xrefObject = Pdfwrite.pwOpen(out, xref);
         int size = Pdfwrite.pwObjects(xref);
         Port.Cells entries = Port.newCells();
@@ -4195,6 +4230,9 @@ final class Pdfdl {
                 }
             }
             Pdfwrite.pwClose(out);
+            if (pdStreamsFile(job) == 1) {
+                Pdfwrite.pwFlushOver(out, xref, pdFlushMost());
+            }
             p += 1;
         }
         // AND THE LINK ANNOTATIONS (D956), one object each, after the
@@ -4252,6 +4290,9 @@ final class Pdfdl {
                 Link.lkTaggedAnnot(out, mappedRect, Port.cellsAt(annots, at + 1), ztmp, structureParent, contents);
             }
             Pdfwrite.pwClose(out);
+            if (pdStreamsFile(job) == 1) {
+                Pdfwrite.pwFlushOver(out, xref, pdFlushMost());
+            }
             r += 1;
         }
         // n+1: the `Pages` node. BEFORE THE PAGES, so `/Kids` is the only
@@ -4355,7 +4396,15 @@ final class Pdfdl {
             Pdfwrite.pwSpace(out);
             Pdfwrite.pwDictClose(out);
             Pdfwrite.pwClose(out);
+            if (pdStreamsFile(job) == 1) {
+                Pdfwrite.pwFlushOver(out, xref, pdFlushMost());
+            }
             q += 1;
+        }
+        // BG1a: the last flush, before the structure tree that `pd-pack`
+        // reads back.
+        if (pdStreamsFile(job) == 1) {
+            Pdfwrite.pwFlush(out, xref);
         }
         // AND THE OUTLINE (D958), after the pages and before the
         // catalog that names it -- every reference in it is to a page or
@@ -4798,6 +4847,9 @@ final class Pdfdl {
                     Port.cellsPush(xobjects, id);
                     Port.cellsPush(xobjects, obj);
                 }
+            }
+            if (pdStreamsFile(job) == 1) {
+                Pdfwrite.pwFlushOver(out, xref, pdFlushMost());
             }
             id += 1;
         }

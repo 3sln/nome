@@ -19,6 +19,75 @@ public class Main {
         }
     }
 
+    /** BG1a (D1623): see the Go arm's `sinkDoc`. */
+    static String sinkDoc(boolean title) {
+        StringBuilder b = new StringBuilder("<!doctype html><html lang=\"en\">");
+        if (title) b.append("<title>Sink</title>");
+        for (int i = 0; i < 80; i++) {
+            b.append("<h1 id=\"p").append(i).append("\" style=\"break-before: page\">Page ").append(i)
+             .append("</h1><p><a href=\"#p").append((i + 1) % 80).append("\">next</a> ");
+            for (int j = 0; j < 40; j++) b.append("word").append(i).append('-').append(j).append(' ');
+            b.append("</p>");
+        }
+        return b.append("</html>").toString();
+    }
+
+    static final class CountingSpill implements Spill {
+        final java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+        final boolean fail; int writes, reads;
+        CountingSpill(boolean fail) { this.fail = fail; }
+        public void write(byte[] x, int off, int len) throws java.io.IOException {
+            if (fail) throw new java.io.IOException("spill device gone");
+            writes++; b.write(x, off, len);
+        }
+        public void readAt(long at, byte[] x, int off, int len) {
+            reads++; System.arraycopy(b.toByteArray(), (int) at, x, off, len);
+        }
+    }
+
+    static String sinkWord(Body body) {
+        try { body.run(); return "no-error"; } catch (NomeException x) { return x.kind() + ":" + x.name(); }
+    }
+
+    /** BG1a (D1623): see the Go arm's `sinkScenario`; the same words. */
+    static String sink() {
+        var m = new Medium(19200, 12800, 16000, 0, 0);
+        var out = new java.util.ArrayList<String>();
+        var plain = new Engine(Engine.newConfig().setting("pdf-ua", "no"));
+        java.util.function.BiFunction<String, Engine, byte[]> same = (label, e) -> {
+            String src = sinkDoc(label.equals("same-held"));
+            byte[] want = e.render(src, m);
+            var got = new java.io.ByteArrayOutputStream();
+            int[] n = {0};
+            e.renderTo(src, m, new java.io.OutputStream() {
+                @Override public void write(int x) { n[0]++; got.write(x); }
+                @Override public void write(byte[] x, int off, int len) { n[0]++; got.write(x, off, len); }
+            });
+            if (java.util.Arrays.equals(want, got.toByteArray()) && want.length > 65536 && (n[0] > 1) == label.equals("same")) out.add(label);
+            else out.add(label + "-differs(" + want.length + " " + got.size() + " " + n[0] + ")");
+            return want;
+        };
+        byte[] first = same.apply("same", plain);
+        same.apply("same-held", new Engine(Engine.newConfig().setting("pdf-ua", "yes")));
+        out.add(sinkWord(() -> plain.renderTo(sinkDoc(false), m, new java.io.OutputStream() {
+            int left = 1000;
+            @Override public void write(int x) throws java.io.IOException { write(new byte[] {(byte) x}, 0, 1); }
+            @Override public void write(byte[] x, int off, int len) throws java.io.IOException {
+                if (len > left) throw new java.io.IOException("disk full");
+                left -= len;
+            }
+        })));
+        var failing = new Engine(Engine.newConfig().setting("pdf-ua", "no").spill(() -> new CountingSpill(true)));
+        out.add(sinkWord(() -> failing.render(sinkDoc(false), m)));
+        var mine = new CountingSpill(false);
+        var spilled = new Engine(Engine.newConfig().setting("pdf-ua", "no").spill(() -> mine));
+        byte[] got = spilled.render(sinkDoc(false), m);
+        out.add(java.util.Arrays.equals(got, first) && mine.writes >= 2 && mine.reads >= 80 ? "spilled"
+                : "not-spilled(" + mine.writes + " " + mine.reads + ")");
+        out.add(java.util.Arrays.equals(plain.render(sinkDoc(false), m), first) ? "reused" : "not-reused");
+        return String.join(" ", out);
+    }
+
     /** One failure of each kind through the public API, then renders again
      *  on the engines that failed (D1484). */
     static String errors(String root) {
@@ -260,6 +329,9 @@ public class Main {
                 break;
             case "errors":
                 msg = errors(args[1]);
+                break;
+            case "sink":
+                msg = sink();
                 break;
             default:
                 msg=caught(()->{

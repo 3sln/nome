@@ -479,6 +479,40 @@ final class Pdfwrite {
     public static int pwOffset(Port.Cells xref, int n) {
         return Port.cellsAt(xref, (n * 2) + 1);
     }
+    public static int pwFlushed(Port.Cells xref) {
+        // How many bytes of the file have gone to the host's sink.
+        if (Port.cellsLen(xref) < 2) {
+            return 0;
+        }
+        return Port.cellsAt(xref, 1);
+    }
+    public static int pwAt(Port.Cells out, Port.Cells xref) {
+        // The file offset of the next byte written to `out`.
+        return pwFlushed(xref) + Port.cellsLen(out);
+    }
+    public static int pwFlush(Port.Cells out, Port.Cells xref) {
+        // Hands `out` to the host's sink (`sink-put`) and empties it, counting
+        // what went in object zero's cell; answers the bytes handed over, 0
+        // when there is no sink (the bytes stay). A sink that fails stops the
+        // render in the port, by name (`sink-failed`).
+        int n = Port.cellsLen(out);
+        if ((n == 0) || (Port.cellsLen(xref) < 2)) {
+            return 0;
+        }
+        if (Port.sinkPut(out) == 1) {
+            Port.cellsSet(xref, 1, Port.cellsAt(xref, 1) + n);
+            Port.cellsDrop(out, 0);
+            return n;
+        }
+        return 0;
+    }
+    public static int pwFlushOver(Port.Cells out, Port.Cells xref, int most) {
+        // `pw-flush` once `out` holds at least `most` bytes.
+        if (Port.cellsLen(out) < most) {
+            return 0;
+        }
+        return pwFlush(out, xref);
+    }
     public static int pwBegin(Port.Cells out, Port.Cells xref) {
         // §7.5.2: `the first line of a PDF file shall be a header
         // consisting of the 5 characters %PDF- followed by a version
@@ -528,8 +562,9 @@ final class Pdfwrite {
         // `from the beginning of the file to the beginning of the
         // object`.
         int n = pwObjects(xref);
+        int at = pwAt(out, xref);
         Port.cellsPush(xref, 1);
-        Port.cellsPush(xref, Port.cellsLen(out));
+        Port.cellsPush(xref, at);
         pwNumber(out, n, 0);
         pwPut(out, 32);
         pwPut(out, 48);
@@ -666,7 +701,7 @@ final class Pdfwrite {
         // contain only one subsection, whose object numbering begins at
         // 0` -- and nothing here writes an incremental update. Answers
         // the offset of the `xref` keyword, which the trailer needs.
-        int here = Port.cellsLen(out);
+        int here = pwAt(out, xref);
         int n = pwObjects(xref);
         pwPut(out, 120);
         pwPut(out, 114);

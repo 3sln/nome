@@ -1000,14 +1000,14 @@ public sealed class Document {
         return output;
     }
 
-    internal void EmitFile(Nome.Projection p, Nome.Projection.PaintInputs paint, byte[][] pictures, int bgBase, Nome.Port.Cells output, Nome.Port.Cells job) {
+    internal int EmitFile(Nome.Projection p, Nome.Projection.PaintInputs paint, byte[][] pictures, int bgBase, Nome.Port.Cells output, Nome.Port.Cells job) {
         if (Nome.Port.CellsLen(profiles) > 0) {
             // D1405: the document's profiles ride in its own copy of the job.
             Nome.Port.Cells own = Nome.Port.NewCells();
             Nome.Pdfjob.JbWithProfiles(job, profiles, own);
             job = own;
         }
-        p.EmitFile(paint, pictures, bgBase, FaceBlobs(), boxes, Nodes, Attrs, Text, utText, utRows,
+        return p.EmitFile(paint, pictures, bgBase, FaceBlobs(), boxes, Nodes, Attrs, Text, utText, utRows,
             System.Text.Encoding.UTF8.GetBytes(BaseURL()), LinkRows, output, LimitCounters, cw[8], job,
             boxKids, pgen, gcx);
     }

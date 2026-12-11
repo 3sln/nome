@@ -910,4 +910,95 @@ final class Port {
         return FACE_WANT_AT.get(FACE_WANT_SLOTS) > since
             || (face >= 0 && face < FACE_WANT_SLOTS && FACE_WANT_AT.get(face) > since);
     }
+
+    // ------------------------------------------------- BG1a: sink and spill (D1623)
+    //
+    // An emission writes its file to the host's SINK as it goes (`sink-put`,
+    // from kin's `pw-flush`) and parks each 64-page window's deflated streams
+    // in a SPILL (`spill-put`) until the fonts are written, reading them back
+    // in page order (`spill-get`). Both are this thread's for one emission
+    // (`installEmission`); outside one `sinkPut` answers 0 and `spillPut` -1,
+    // and kin keeps the bytes in its arenas exactly as before.
+
+    /** The spill an emission writes to; the engine adapts its public Spill. */
+    interface SpillStore {
+        void write(byte[] b, int off, int len) throws java.io.IOException;
+        void readAt(long at, byte[] b, int off, int len) throws java.io.IOException;
+    }
+
+    /** One emission's sink and spill. */
+    static final class Emission {
+        final java.io.OutputStream sink;
+        final SpillStore spill;
+        long written;
+        long spilled;
+        byte[] buf = new byte[0];
+        Emission(java.io.OutputStream sink, SpillStore spill) { this.sink = sink; this.spill = spill; }
+        byte[] bytesOf(Cells c, int from, int n) {
+            if (buf.length < n) buf = new byte[Math.max(n, buf.length * 2)];
+            for (int i = 0; i < n; i++) buf[i] = (byte) c.v[from + i];
+            return buf;
+        }
+    }
+
+    private static final ThreadLocal<Emission> emission = new ThreadLocal<>();
+
+    /** Installs {@code e} as this thread's emission and answers the one it replaced. */
+    static Emission installEmission(Emission e) {
+        Emission was = emission.get();
+        if (e == null) emission.remove(); else emission.set(e);
+        return was;
+    }
+
+    // @kin:link:form:sink-put: {:template "Port.sinkPut({0})" :arity 1}
+    /** Every cell of {@code out}, a byte each, to the installed sink: 1, or 0 with none. */
+    public static int sinkPut(Cells out) {
+        Emission e = emission.get();
+        if (e == null || e.sink == null) return 0;
+        byte[] b = e.bytesOf(out, 0, out.n);
+        try {
+            e.sink.write(b, 0, out.n);
+        } catch (java.io.IOException | RuntimeException x) {
+            if (x.getMessage() != null && x.getMessage().startsWith("emit-incomplete:")) throw (RuntimeException) x;
+            throw new RuntimeException("sink-failed: the output writer refused the file's bytes after "
+                + e.written + " of them: " + x.getMessage(), x);
+        }
+        e.written += out.n;
+        return 1;
+    }
+
+    // @kin:link:form:spill-put: {:template "Port.spillPut({0}, {1}, {2})" :arity 3}
+    /** {@code src}'s cells from..from+n appended to the spill: the offset they start at, or -1 with none. */
+    public static int spillPut(Cells src, int from, int n) {
+        Emission e = emission.get();
+        if (e == null || e.spill == null) return -1;
+        long at = e.spilled;
+        if (at + n > Integer.MAX_VALUE)
+            throw new RuntimeException("spill-failed: the spill would pass 2 GiB of deflated page streams");
+        byte[] b = e.bytesOf(src, from, n);
+        try {
+            e.spill.write(b, 0, n);
+        } catch (java.io.IOException | RuntimeException x) {
+            throw new RuntimeException("spill-failed: the spill refused " + n + " bytes: " + x.getMessage(), x);
+        }
+        e.spilled += n;
+        return (int) at;
+    }
+
+    // @kin:link:form:spill-get: {:template "Port.spillGet({0}, {1}, {2})" :arity 3}
+    /** The spill's bytes at..at+n appended to {@code dst}, a cell each; answers n. */
+    public static int spillGet(int at, int n, Cells dst) {
+        Emission e = emission.get();
+        if (e == null || e.spill == null)
+            throw new RuntimeException("spill-failed: a page stream was spilled and no spill is installed");
+        if (e.buf.length < n) e.buf = new byte[Math.max(n, e.buf.length * 2)];
+        try {
+            e.spill.readAt(at, e.buf, 0, n);
+        } catch (java.io.IOException | RuntimeException x) {
+            throw new RuntimeException("spill-failed: the spill could not read back " + n + " bytes at " + at
+                + ": " + x.getMessage(), x);
+        }
+        for (int i = 0; i < n; i++) cellsPush(dst, e.buf[i] & 0xff);
+        return n;
+    }
 }

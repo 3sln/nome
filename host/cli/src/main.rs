@@ -62,9 +62,20 @@ fn register(cfg: &mut Config, kind: &Kind, id: &str, tags: &[String], format: &s
 /// first render to report its errors, so compiling it again cannot fail.
 enum Input { Html(String), Xhtml(Vec<u8>) }
 
-type Rendered = (Vec<u8>, Option<String>, (String, String), String, usize);
+type Rendered = (bool, Option<String>, (String, String), String, usize);
 
-fn render_once(cfg: &mut Config, source: &Input, packs: Option<&packs::Packs>) -> Result<Rendered, String> {
+/// Where the file is written while it is made (BG1a, D1623): beside the
+/// output, renamed onto it once the render has succeeded, so a failed render
+/// leaves no partial file where the output belongs.
+fn part_path(output: &std::path::Path) -> PathBuf {
+    let mut name = output.file_name().map(|n| n.to_os_string()).unwrap_or_default();
+    name.push(".part");
+    output.with_file_name(name)
+}
+
+/// Renders once; the file, when one is emitted, goes straight to `part`
+/// through `Engine::emit_to` (BG1a) and is never held whole in memory.
+fn render_once(cfg: &mut Config, source: &Input, packs: Option<&packs::Packs>, part: &std::path::Path) -> Result<Rendered, String> {
     let engine = Engine::new(cfg);
     let mut doc = match source {
         Input::Html(s) => engine.expand(s),
@@ -85,8 +96,17 @@ fn render_once(cfg: &mut Config, source: &Input, packs: Option<&packs::Packs>) -
     // D1488: a render something was registered for is rendered again, so
     // this one is not emitted -- an emit could refuse what the registration
     // answered (a press profile for a CMYK job).
-    if answered > 0 { return Ok((Vec::new(), glyphs, missing, prince, answered)); }
-    Ok((engine.emit(&mut projection, &mut doc).map_err(said)?, glyphs, missing, prince, answered))
+    if answered > 0 { return Ok((false, glyphs, missing, prince, answered)); }
+    let file = fs::File::create(part).map_err(|e| format!("{}: {e}", part.display()))?;
+    let mut w = std::io::BufWriter::with_capacity(1 << 20, file);
+    let emitted = engine.emit_to(&mut w, &mut projection, &mut doc).map_err(said)
+        .and_then(|_| std::io::Write::flush(&mut w).map_err(|e| format!("{}: {e}", part.display())));
+    if let Err(e) = emitted {
+        drop(w);
+        let _ = fs::remove_file(part);
+        return Err(e);
+    }
+    Ok((true, glyphs, missing, prince, answered))
 }
 
 /// The CLI's pack policy (D1462, B15): what nome may redistribute is
@@ -412,10 +432,12 @@ fn run() -> Result<(), String> {
         let text = match &catalogue { Some(p) => Some(fs::read(p).map_err(|e| format!("{}: {e}", p.display()))?), None => None };
         Some(cli_packs(offline, accept_licences, fetch_fonts, text, store::cache_root()?, &mirrors, cache_limit, press_profile.clone()))
     } else { None };
-    let (mut bytes, mut glyphs, mut missing, prince, answered) = render_once(&mut cfg, &source, packs.as_ref())?;
+    let part = part_path(&output);
+    let (mut emitted, mut glyphs, mut missing, prince, answered) = render_once(&mut cfg, &source, packs.as_ref(), &part)?;
     if answered > 0 {
-        (bytes, glyphs, missing, _, _) = render_once(&mut cfg, &source, None)?;
+        (emitted, glyphs, missing, _, _) = render_once(&mut cfg, &source, None, &part)?;
     }
+    let _ = emitted;
     let mut hints: Vec<String> = Vec::new();
     let mut hint_seg: Vec<String> = Vec::new();
     let notes = packs.as_ref().map(|p| p.take_notes()).unwrap_or_default();
@@ -460,10 +482,25 @@ fn run() -> Result<(), String> {
     // an error and nothing is written (the library's `required`, worded by
     // kin's `pq-required`; the CLI answers itself so its hints still print).
     if require_packs && !notes.is_empty() {
+        let _ = fs::remove_file(&part);
         let mut out = Vec::new();
         nome::nome::packreq::pq_required(notes.join("\n").as_bytes(), &mut out);
         return Err(String::from_utf8_lossy(&out).into_owned());
     }
+    // A PDF is already on disk: it becomes the output. Page PNGs and SVGs
+    // are split into one file a page, so those are read back.
+    let mut head = [0u8; 8];
+    let got = {
+        use std::io::Read;
+        let mut f = fs::File::open(&part).map_err(|e| format!("{}: {e}", part.display()))?;
+        f.read(&mut head).map_err(|e| format!("{}: {e}", part.display()))?
+    };
+    let head = &head[..got];
+    if !(head.starts_with(PNG_SIGNATURE) || head.starts_with(SVG_START)) {
+        return fs::rename(&part, &output).map_err(|e| format!("{}: {e}", output.display()));
+    }
+    let bytes = fs::read(&part).map_err(|e| format!("{}: {e}", part.display()))?;
+    let _ = fs::remove_file(&part);
     let (pages, extension) = if bytes.starts_with(PNG_SIGNATURE) {
         (png_pages(&bytes)?, "png")
     } else if bytes.starts_with(SVG_START) {

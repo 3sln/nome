@@ -72,6 +72,16 @@ cfg.threads(8); // or cfg.executor([](int32_t n, const std::function<void(int32_
 
 The default is serial and is the byte reference; **any thread count gives the same bytes**. nome wraps each unit: it runs under the engine's settings on whatever thread runs it, its failure is caught, the lowest-index one is re-raised after the join, and an executor that skips, repeats or abandons a unit is refused with `executor-contract`. Today the units are a resolve's image decodes and, 64 pages at a time, the pages' display lists and their deflated streams (PP1, PP2), each embedded face's subset and streams, the paint inputs' box rows, 2,048 boxes at a time (PP3), and, when an executor is configured, the text pass's leaf paragraphs, 32 at a time (PP4), and the layout facts' box rows, 2,048 boxes at a time (PP5); B21's later jobs join as they land ([threads](../settings.md#threads-the-executor)).
 
+## Writing to a stream
+
+`render_to` writes the PDF to a `std::ostream` (or a callback) as it is made
+(BG1a, D1623): the same bytes as `render`, without the whole file in memory.
+
+```cpp unverified: bb capi's sink check runs this shape
+std::ofstream out("out.pdf", std::ios::binary);
+engine.render_to(source, medium, out); // throws nome::Error sink-failed if the stream goes bad
+```
+
 ## Pack requests
 
 A render whose warnings name a missing hyphenation dictionary, word list or

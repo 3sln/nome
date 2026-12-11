@@ -119,6 +119,26 @@ cfg.Executor(nome.Workers(8)) // or any func(n int, job func(i int)) that runs e
 
 The default is serial and is the byte reference; **any thread count gives the same bytes**. nome wraps each unit: it runs under the engine's settings on whatever thread runs it, its failure is caught, the lowest-index one is re-raised after the join, and an executor that skips, repeats or abandons a unit is refused with `executor-contract`. Today the units are a resolve's image decodes and, 64 pages at a time, the pages' display lists and their deflated streams (PP1, PP2), each embedded face's subset and streams, the paint inputs' box rows, 2,048 boxes at a time (PP3), and, when an executor is configured, the text pass's leaf paragraphs, 32 at a time (PP4), and the layout facts' box rows, 2,048 boxes at a time (PP5); B21's later jobs join as they land ([threads](../settings.md#threads-the-executor)).
 
+## Writing to a stream
+
+`RenderTo` writes the PDF to an `io.Writer` as it is made instead of answering
+it (BG1a, D1623): the same bytes as `Render`, without the whole file in memory.
+Each 64-page window's deflated page streams wait in a `Spill` until the fonts
+are written; the default is memory, and the library never writes to disk itself.
+
+```go unverified: bb limits' sink scenario runs these calls in every host
+f, _ := os.Create("out.pdf")
+w := bufio.NewWriter(f)
+err := engine.RenderTo(w, source, medium) // or EmitTo(w, projection, doc)
+if err == nil { err = w.Flush() }
+cfg.Spill(func() (nome.Spill, error) { f, err := os.CreateTemp("", "nome-spill"); return f, err }) // optional: on disk
+```
+
+A writer that fails is the error `sink-failed` (`ErrRefused`; `errors.Unwrap`
+is the writer's error), a spill that fails `spill-failed`; the writer may then
+hold a prefix of the file. A spill that is an `io.Closer` is closed after its
+emission (remove a temporary file yourself). See [SPEC 2.3](../../SPEC.md).
+
 ## Pack requests
 
 A render whose warnings name a missing hyphenation dictionary, word list or

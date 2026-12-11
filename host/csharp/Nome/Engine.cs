@@ -517,6 +517,19 @@ public sealed class Engine {
         // Where a render's independent units run (PP0, D1472); null is serial.
         internal Nome.Executor ExecutorRun;
 
+        // Opens each emission's spill (BG1a, D1623); null is memory.
+        internal System.Func<Nome.ISpill> SpillOpen;
+
+        /// Where each emission parks its deflated page streams (BG1a, D1623):
+        /// `open` is called once an emission and answers a fresh `ISpill`,
+        /// disposed when the emission ends; an exception fails the render with
+        /// `spill-failed`. Null, the default, is `Nome.Spill.Memory()`: the
+        /// library never writes to disk itself.
+        public Config Spill(System.Func<Nome.ISpill> open) {
+            SpillOpen = open;
+            return this;
+        }
+
         /// Where this config's renders run their independent units (PP0,
         /// D1472; SPEC 6): see `Nome.Executor`, and `Nome.Executors` for the
         /// stock ones. Null, the default, runs them one after another on the
@@ -550,6 +563,7 @@ public sealed class Engine {
             Nome.Port.CellsAppend(n.Job, Job, 0, Nome.Port.CellsLen(Job));
             n.EntropySource = EntropySource;
             n.ExecutorRun = ExecutorRun;
+            n.SpillOpen = SpillOpen;
             n.ViewportWidth = ViewportWidth;
             n.ViewportHeight = ViewportHeight;
             n.RootFontSize = RootFontSize;
@@ -625,6 +639,7 @@ public sealed class Engine {
         Hyph = (byte[])Nome.Port.BytesBlob(pack).Clone();
         entropy = cfg.EntropySource ?? (b => System.Security.Cryptography.RandomNumberGenerator.Fill(b));
         Executor = cfg.ExecutorRun;
+        spillOpen = cfg.SpillOpen;
         this.cfg = cfg;
     }
 
@@ -638,6 +653,9 @@ public sealed class Engine {
 
     /// Where this engine's stages run their independent units (PP0, D1472); null is serial.
     internal readonly Nome.Executor Executor;
+
+    // Opens each emission's spill (BG1a); null is `Nome.Spill.Memory()`.
+    private readonly System.Func<Nome.ISpill> spillOpen;
 
     /// The config's random source as it was when this engine was built (D1415).
     private readonly System.Action<byte[]> entropy;
@@ -1003,25 +1021,147 @@ public sealed class Engine {
     /// <summary>SPEC 8's `emit(projection) -> bytes`, the configured PDF or page PNGs.</summary>
     ///
     /// Kin owns emission (HK.4); this binds pictures and the existing tables.
-    public byte[] Emit(Nome.Projection p, Nome.Document d) => NomeException.Guard(() => { using var scope = Scope(); return EmitTimed(p, d); });
-    private byte[] EmitTimed(Nome.Projection p, Nome.Document d) { var was=Nome.Port.InstallExecutor(Executor); try { long started=System.Diagnostics.Stopwatch.GetTimestamp(); byte[] result=EmitFaces(p,d);Nome.Limits.LkStage(System.Diagnostics.Stopwatch.GetElapsedTime(started).Ticks*100); return result; } finally { Nome.Port.InstallExecutor(was); } }
-    private byte[] EmitFaces(Nome.Projection p, Nome.Document d) {
-        if (d.PendingFaces()==0) return EmitStage(p,d);
-        while (true) {
-            long before=Nome.Port.FaceWants(); byte[] output=EmitStage(p,d);
-            if (Nome.Port.FaceWants()==before || !d.RefillFaces(before)) return output;
+    public byte[] Emit(Nome.Projection p, Nome.Document d) => NomeException.Guard(() => { using var scope = Scope(); return EmitBytes(p, d); });
+
+    /// <summary>SPEC 8's `emit`, the file written to `output` as it is made
+    /// (BG1a, D1623) instead of answered: the bytes are `Emit`'s. A stream that
+    /// throws stops the emission with the <see cref="NomeException"/>
+    /// `sink-failed` (kind refused, the stream's exception its inner one);
+    /// `output` may then hold a prefix of the file. A file nome refuses after
+    /// its first bytes reached `output` is `emit-incomplete`. The stream is not
+    /// closed.</summary>
+    public void EmitTo(Nome.Projection p, Nome.Document d, System.IO.Stream output) =>
+        NomeException.Guard(() => { using var scope = Scope(); EmitTimed(p, d, output, true); return 0; });
+
+    /// <summary>SPEC 8's `render`, the file written to `output` as it is made
+    /// (BG1a); see <see cref="EmitTo"/>.</summary>
+    public void RenderTo(string source, Nome.Medium m, System.IO.Stream output) =>
+        NomeException.Guard(() => { using var scope = Scope(); RenderToStage(source, m, output); return 0; });
+
+    private void RenderToStage(string source, Nome.Medium m, System.IO.Stream output) {
+        Nome.Document d = Expand(source);
+        d.Resolve(this);
+        Nome.Projection p = Project(d, m);
+        var ps = cfg.PacksAnswer;
+        if (ps != null && (ps.Mode() != Nome.Packs.Never || ps.Required())) {
+            var next = cfg.Copy();
+            next.PacksAnswer = null;
+            if (ps.Answer(next, p) > 0) { new Engine(next).RenderTo(source, m, output); return; }
+        }
+        EmitTo(p, d, output);
+    }
+
+    // The bytes path is the writer path into a buffer (BG1a); a refused file answers no bytes.
+    private byte[] EmitBytes(Nome.Projection p, Nome.Document d) {
+        var b = new System.IO.MemoryStream();
+        if (EmitTimed(p, d, b, false) < 0) return System.Array.Empty<byte>();
+        return b.ToArray();
+    }
+
+    private int EmitTimed(Nome.Projection p, Nome.Document d, System.IO.Stream output, bool strict) { var was=Nome.Port.InstallExecutor(Executor); try { long started=System.Diagnostics.Stopwatch.GetTimestamp(); int result=EmitFaces(p,d,output,strict);Nome.Limits.LkStage(System.Diagnostics.Stopwatch.GetElapsedTime(started).Ticks*100); return result; } finally { Nome.Port.InstallExecutor(was); } }
+
+    // What an emission writes to (BG1a): the writer while no face has been
+    // wanted in this attempt, a held buffer after. A document still waiting on
+    // faces may run the stage more than once (R1); a later attempt does not
+    // write again what an earlier one wrote, but checks it makes the same bytes
+    // there (`emit-incomplete` if not). See the Go host's emitTo.
+    private sealed class StreamSink : System.IO.Stream {
+        private const ulong Offset = 14695981039346656037UL, Prime = 1099511628211UL;
+        private readonly System.IO.Stream to;
+        internal long Written; private ulong hash = Offset, vhash; private long before, verify;
+        private readonly System.IO.MemoryStream held = new System.IO.MemoryStream();
+        private bool diverted;
+        internal StreamSink(System.IO.Stream to) { this.to = to; }
+        private static ulong Fnv(ulong h, byte[] b, int off, int len) {
+            for (int i = 0; i < len; i++) h = unchecked((h ^ b[off + i]) * Prime);
+            return h;
+        }
+        internal void Attempt(long before) { this.before = before; verify = Written; vhash = Offset; held.SetLength(0); diverted = false; }
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => throw new System.NotSupportedException();
+        public override long Position { get => throw new System.NotSupportedException(); set => throw new System.NotSupportedException(); }
+        public override void Flush() => to.Flush();
+        public override int Read(byte[] buffer, int offset, int count) => throw new System.NotSupportedException();
+        public override long Seek(long offset, System.IO.SeekOrigin origin) => throw new System.NotSupportedException();
+        public override void SetLength(long value) => throw new System.NotSupportedException();
+        public override void Write(byte[] b, int off, int len) {
+            if (verify > 0) {
+                int k = (int) System.Math.Min(len, verify);
+                vhash = Fnv(vhash, b, off, k);
+                verify -= k; off += k; len -= k;
+                if (verify == 0 && vhash != hash)
+                    throw new System.InvalidOperationException("emit-incomplete: a face fetched during emission changed bytes the writer already took; discard them");
+                if (len == 0) return;
+            }
+            if (!diverted && Nome.Port.FaceWants() != before) diverted = true;
+            if (diverted) { held.Write(b, off, len); return; }
+            to.Write(b, off, len);
+            Written += len;
+            hash = Fnv(hash, b, off, len);
+        }
+        internal void Finish(bool ok) {
+            if (!ok) return;
+            if (verify > 0)
+                throw new System.InvalidOperationException("emit-incomplete: a face fetched during emission changed bytes the writer already took; discard them");
+            if (held.Length > 0) {
+                try { held.WriteTo(to); }
+                catch (System.Exception x) { throw new System.InvalidOperationException("sink-failed: the output writer refused the file's bytes after " + Written + " of them: " + x.Message, x); }
+                Written += held.Length;
+            }
         }
     }
-    private byte[] EmitStage(Nome.Projection p, Nome.Document d) {
+
+    // Stage 3 into `output`, answering kin's answer; see `StreamSink`.
+    private int EmitFaces(Nome.Projection p, Nome.Document d, System.IO.Stream output, bool strict) {
+        var sink = new StreamSink(output);
+        int answer;
+        while (true) {
+            long before = Nome.Port.FaceWants();
+            sink.Attempt(before);
+            answer = EmitStage(p, d, sink);
+            if (d.PendingFaces() == 0 || Nome.Port.FaceWants() == before || !d.RefillFaces(before)) break;
+        }
+        sink.Finish(answer >= 0);
+        if (answer < 0 && sink.Written > 0 && strict)
+            throw new System.InvalidOperationException("emit-incomplete: nome refused this file after its first bytes reached the writer; discard them");
+        return answer;
+    }
+
+    private Nome.ISpill OpenSpill() {
+        if (spillOpen == null) return Nome.Spill.Memory();
+        Nome.ISpill s;
+        try { s = spillOpen(); }
+        catch (System.Exception x) { throw new System.InvalidOperationException("spill-failed: the spill could not be opened: " + x.Message, x); }
+        if (s == null) throw new System.InvalidOperationException("spill-failed: the spill could not be opened: the opener answered null");
+        return s;
+    }
+
+    private int EmitStage(Nome.Projection p, Nome.Document d, System.IO.Stream sink) {
         Nome.Projection.PaintInputs paint = p.PaintInputsOf(this, d);
         Nome.Port.Cells keys = Nome.Port.NewCells(), output = Nome.Port.NewCells();
         d.RequireResolved();
         byte[][] pictures = d.EmissionPictures(this, keys, p.GeoCells());
         int bgBase = Nome.Emitfile.EfBgBase(keys);
-        d.EmitFile(p, paint, pictures, bgBase, output, WithEntropy(job));
-        byte[] file = new byte[Nome.Port.CellsLen(output)];
-        for (int i = 0; i < file.Length; i++) file[i] = (byte) Nome.Port.CellsAt(output, i);
-        return file;
+        var emitJob = WithEntropy(job);
+        using var spill = OpenSpill();
+        var emission = new Nome.Port.Emission(sink, new Nome.SpillAdapter(spill));
+        var was = Nome.Port.InstallEmission(emission);
+        int answer;
+        try {
+            answer = d.EmitFile(p, paint, pictures, bgBase, output, emitJob);
+        } finally {
+            Nome.Port.InstallEmission(was);
+        }
+        // Anything the port left in `output` (none while an emission is installed).
+        if (Nome.Port.CellsLen(output) > 0) {
+            byte[] file = new byte[Nome.Port.CellsLen(output)];
+            for (int i = 0; i < file.Length; i++) file[i] = (byte) Nome.Port.CellsAt(output, i);
+            try { sink.Write(file, 0, file.Length); }
+            catch (System.Exception x) { throw new System.InvalidOperationException("sink-failed: the output writer refused the file's bytes: " + x.Message, x); }
+        }
+        return answer;
     }
 
     /// <summary>SPEC 8's `render(source, medium) -> bytes`: the whole engine in

@@ -916,14 +916,14 @@ public final class Document {
         return out;
     }
 
-    void emitFile(Projection p, Projection.PaintInputs paint, byte[][] pictures, int bgBase, Port.Cells out, Port.Cells job) {
+    int emitFile(Projection p, Projection.PaintInputs paint, byte[][] pictures, int bgBase, Port.Cells out, Port.Cells job) {
         if (Port.cellsLen(profiles) > 0) {
             // D1405: the document's profiles ride in its own copy of the job.
             Port.Cells own = Port.newCells();
             Pdfjob.jbWithProfiles(job, profiles, own);
             job = own;
         }
-        p.emitFile(paint, pictures, bgBase, faceBlobs(), boxes, nodes, attrs, text, utText, utRows,
+        return p.emitFile(paint, pictures, bgBase, faceBlobs(), boxes, nodes, attrs, text, utText, utRows,
             baseURL().getBytes(java.nio.charset.StandardCharsets.UTF_8), linkRows, out, limitCounters, cw[8], job,
             boxKids, pgen, gcx);
     }

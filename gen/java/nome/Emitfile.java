@@ -876,6 +876,11 @@ final class Emitfile {
         while ((Port.cellsLen(fonts) > 0) && (Port.cellsAt(fonts, Port.cellsLen(fonts) - 1) < 0)) {
             Port.cellsDrop(fonts, Port.cellsLen(fonts) - 1);
         }
+        // BG1a (D1623): the header and the fonts to the host's sink, when
+        // nothing reads the whole file back at the end (`pd-streams-file`).
+        if (Pdfdl.pdStreamsFile(job) == 1) {
+            Pdfwrite.pwFlush(out, xref);
+        }
         int bleeds = 1;
         if (Pdfjob.jbSheetOf(job, 0) > 0) {
             bleeds = 0;
@@ -1089,8 +1094,26 @@ final class Emitfile {
     public static int efEmitBudget(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells paintimages, Port.Cells lattice, Port.Cells paintindex, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, byte[][] pictures, Port.Cells svgprepared, int bgbase, byte[][] faces, Port.Cells uni, Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, byte[] baseurl, Port.Cells links, Port.Cells tags, Port.Cells out, Port.Cells limitBudget, Port.Cells preferences) {
         return efEmitJob(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, boxes, nodes, attrs, text, t, rows, baseurl, links, tags, out, limitBudget, preferences, Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells(), Port.newCells());
     }
+    public static int efSinkRest(Port.Cells out) {
+        // BG1a (D1623): what is left in `out` to the host's sink, if it
+        // installed one; with none the bytes stay, as before.
+        if (Port.cellsLen(out) > 0) {
+            if (Port.sinkPut(out) == 1) {
+                Port.cellsDrop(out, 0);
+            }
+        }
+        return 0;
+    }
     public static int efEmitJob(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells paintimages, Port.Cells lattice, Port.Cells paintindex, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, byte[][] pictures, Port.Cells svgprepared, int bgbase, byte[][] faces, Port.Cells uni, Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, byte[] baseurl, Port.Cells links, Port.Cells tags, Port.Cells out, Port.Cells limitBudget, Port.Cells preferences, Port.Cells job, Port.Cells kids, Port.Cells pgen, Port.Cells gcx, Port.Cells state) {
-        // `ef-emit-budget` with the job's inputs (`nome.pdfjob`).
+        // `ef-emit-budget` with the job's inputs (`nome.pdfjob`), and the
+        // file's last bytes handed to the host's sink (BG1a): a host that
+        // installed one finds `out` empty and every byte in its sink.
+        int answer = efEmitHeld(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, uni, boxes, nodes, attrs, text, t, rows, baseurl, links, tags, out, limitBudget, preferences, job, kids, pgen, gcx, state);
+        efSinkRest(out);
+        return answer;
+    }
+    public static int efEmitHeld(Port.Cells steps, Port.Cells colours, Port.Cells borders, Port.Cells radii, Port.Cells paintimages, Port.Cells lattice, Port.Cells paintindex, Port.Cells placed, Port.Cells windows, Port.Cells frags, Port.Cells texts, Port.Cells runs, int mode, Port.Cells geo, int prog, int pages, byte[][] pictures, Port.Cells svgprepared, int bgbase, byte[][] faces, Port.Cells uni, Port.Cells boxes, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, byte[] baseurl, Port.Cells links, Port.Cells tags, Port.Cells out, Port.Cells limitBudget, Port.Cells preferences, Port.Cells job, Port.Cells kids, Port.Cells pgen, Port.Cells gcx, Port.Cells state) {
+        // `ef-emit-job`'s file, held in `out` but for what `pw-flush` handed over.
         if (efJobSetting(job, Settings.skOutputFormat()) == 1) {
             return efRasterPages(steps, colours, borders, radii, paintimages, lattice, paintindex, placed, windows, frags, texts, runs, mode, geo, prog, pages, pictures, svgprepared, bgbase, faces, efJobSetting(job, Settings.skRasterDpi()), boxes, t, rows, tags, out, limitBudget);
         }

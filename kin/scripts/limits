@@ -216,6 +216,19 @@ if [ -z "$selection" ] || [ "$selection" = errors ]; then
     "limit:nodes refused:pdf-ua-title tree: config: executor:executor-contract internal:+stack refused:resolve-required refused:resolve-required resolved reused"
   [ "$fails" -eq 0 ] || exit 1
 fi
+# D1623 (BG1a): EMISSION TO A SINK. Each host's render-to-writer entry point
+# gives the bytes its render-to-bytes one gives, for a streamed file (80
+# pages: two windows of spilled streams, several 64 KiB flushes) and a held one
+# (PDF/UA, whose identifier hashes the whole file); an embedder's spill is
+# written and read back and changes no byte; a writer or a spill that fails is
+# the named error `sink-failed` / `spill-failed`, never a panic; and the engine
+# renders the same bytes after.
+if [ -z "$selection" ] || [ "$selection" = sink ]; then
+  run_all sink
+  agree "the writer path's bytes are the bytes path's, and a failing sink or spill is a named error" \
+    "same same-held refused:sink-failed refused:spill-failed spilled reused"
+  [ "$fails" -eq 0 ] || exit 1
+fi
 # D1495: AN ENGINE'S LIMITS AND SETTINGS ARE ITS OWN CALLS, not its thread's.
 # A tight `nodes` limit, then a default engine on the same thread (created after
 # it and before it), a recovered breach, and a `pdf-ua` engine beside one that

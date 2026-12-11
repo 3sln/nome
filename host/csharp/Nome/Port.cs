@@ -984,4 +984,94 @@ internal static class Port {
         return System.Threading.Interlocked.Read(ref faceWantAt[FaceWantSlots]) > since
             || (face >= 0 && face < FaceWantSlots && System.Threading.Interlocked.Read(ref faceWantAt[face]) > since);
     }
+
+    // ------------------------------------------------- BG1a: sink and spill (D1623)
+    //
+    // An emission writes its file to the host's SINK as it goes (`sink-put`,
+    // from kin's `pw-flush`) and parks each 64-page window's deflated streams
+    // in a SPILL (`spill-put`) until the fonts are written, reading them back
+    // in page order (`spill-get`). Both are this thread's for one emission
+    // (`InstallEmission`); outside one `SinkPut` answers 0 and `SpillPut` -1,
+    // and kin keeps the bytes in its arenas exactly as before.
+
+    /// The spill an emission writes to; the engine adapts its public `ISpill`.
+    internal interface ISpillStore {
+        void Write(System.ReadOnlySpan<byte> bytes);
+        void ReadAt(long at, System.Span<byte> into);
+    }
+
+    /// One emission's sink and spill.
+    internal sealed class Emission {
+        internal readonly System.IO.Stream Sink;
+        internal readonly ISpillStore Spill;
+        internal long Written;
+        internal long Spilled;
+        internal byte[] Buf = System.Array.Empty<byte>();
+        internal Emission(System.IO.Stream sink, ISpillStore spill) { Sink = sink; Spill = spill; }
+        internal byte[] BytesOf(Cells c, int from, int n) {
+            if (Buf.Length < n) Buf = new byte[System.Math.Max(n, Buf.Length * 2)];
+            for (int i = 0; i < n; i++) Buf[i] = (byte) c.V[from + i];
+            return Buf;
+        }
+    }
+
+    [System.ThreadStatic] private static Emission emission;
+
+    /// Installs `e` as this thread's emission and answers the one it replaced.
+    internal static Emission InstallEmission(Emission e) {
+        var was = emission;
+        emission = e;
+        return was;
+    }
+
+    // @kin:link:form:sink-put: {:template "Port.SinkPut({0})" :arity 1}
+    /// Every cell of `out`, a byte each, to the installed sink: 1, or 0 with none.
+    public static int SinkPut(Cells output) {
+        var e = emission;
+        if (e == null || e.Sink == null) return 0;
+        var b = e.BytesOf(output, 0, output.N);
+        try {
+            e.Sink.Write(b, 0, output.N);
+        } catch (System.Exception x) when (!(x.Message ?? "").StartsWith("emit-incomplete:", System.StringComparison.Ordinal)) {
+            throw new System.InvalidOperationException("sink-failed: the output writer refused the file's bytes after "
+                + e.Written + " of them: " + x.Message, x);
+        }
+        e.Written += output.N;
+        return 1;
+    }
+
+    // @kin:link:form:spill-put: {:template "Port.SpillPut({0}, {1}, {2})" :arity 3}
+    /// `src`'s cells from..from+n appended to the spill: the offset they start at, or -1 with none.
+    public static int SpillPut(Cells src, int from, int n) {
+        var e = emission;
+        if (e == null || e.Spill == null) return -1;
+        long at = e.Spilled;
+        if (at + n > int.MaxValue)
+            throw new System.InvalidOperationException("spill-failed: the spill would pass 2 GiB of deflated page streams");
+        var b = e.BytesOf(src, from, n);
+        try {
+            e.Spill.Write(new System.ReadOnlySpan<byte>(b, 0, n));
+        } catch (System.Exception x) {
+            throw new System.InvalidOperationException("spill-failed: the spill refused " + n + " bytes: " + x.Message, x);
+        }
+        e.Spilled += n;
+        return (int) at;
+    }
+
+    // @kin:link:form:spill-get: {:template "Port.SpillGet({0}, {1}, {2})" :arity 3}
+    /// The spill's bytes at..at+n appended to `dst`, a cell each; answers n.
+    public static int SpillGet(int at, int n, Cells dst) {
+        var e = emission;
+        if (e == null || e.Spill == null)
+            throw new System.InvalidOperationException("spill-failed: a page stream was spilled and no spill is installed");
+        if (e.Buf.Length < n) e.Buf = new byte[System.Math.Max(n, e.Buf.Length * 2)];
+        try {
+            e.Spill.ReadAt(at, new System.Span<byte>(e.Buf, 0, n));
+        } catch (System.Exception x) {
+            throw new System.InvalidOperationException("spill-failed: the spill could not read back " + n + " bytes at " + at
+                + ": " + x.Message, x);
+        }
+        for (int i = 0; i < n; i++) CellsPush(dst, e.Buf[i]);
+        return n;
+    }
 }

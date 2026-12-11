@@ -43,7 +43,7 @@
                               cm-relative cm-absolute cm-compensate cm-input-compensate]]
             [nome.lang :refer [I32 I64 Cells Blob i64 i32 new-cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
-                               cells-set cells-append blob-u8 blob-len]]
+                               cells-set cells-append blob-u8 blob-len spill-get]]
             [nome.displaylist :refer [dl-mask-push dl-mask-pop dl-op dl-len dl-next dl-fill dl-glyphs
                                       dl-image dl-tile dl-crop-tile dl-clip-push
                                       dl-clip-pop dl-fill-rule dl-fill-colour dl-fill-space dl-glyph-space dl-srgb
@@ -99,7 +99,8 @@
                                    pw-close pw-ref pw-dict-open pw-dict-close
                                    pw-array-open pw-array-close pw-space
                                    pw-line pw-stream pw-xref pw-trailer
-                                   pw-string pw-hex-string pw-objects pw-offset pw-digits]]
+                                   pw-string pw-hex-string pw-objects pw-offset pw-digits
+                                   pw-at pw-flushed pw-flush pw-flush-over]]
             [nome.link :refer [lk-tagged-annot lk-tagged-annot-goto lk-tagged-annot-goto-at lk-goto lk-widget lk-number]]
             [nome.acroform :refer [af-widgets af-w af-nodes af-n af-objects af-states af-helv af-ap-head
                                    af-node-dict af-widget-dict af-acroform af-catalog-key
@@ -1987,9 +1988,30 @@
   (comment "One page's bytes on their own. COPIED RATHER THAN SLICED, because")
   (comment "`pw-stream` takes an arena and this one holds every page -- a slice")
   (comment "type would be the alternative and this language has none.")
+  (comment "BG1a (D1623): a NEGATIVE `at` is a page the window flush handed")
+  (comment "to the host's spill (`ep-flush-window`), at spill offset -1 - at.")
   (cells-drop buf 0)
+  (if (< at 0)
+    (do (spill-get (- -1 at) many buf)
+        (return many)))
   (cells-append buf streams at many)
   (return many))
+
+(defn ^:pub ^I32 pd-streams-file [^Cells job]
+  (comment "BG1a (D1623): 1 when the file may go to the host's sink as it is")
+  (comment "written. 0 when something reads or rewrites the whole file at the")
+  (comment "end: the file identifier of a profile or of encryption hashes it")
+  (comment "(`pm-id`), object streams repack it (`pd-pack-rest`), encryption")
+  (comment "rewrites it (`pc-pass`), and PDF/X and PDF/A-1 patch the header's")
+  (comment "version byte and read it back (`xc-check`). Those files are held")
+  (comment "and handed over whole at the end -- the same bytes either way.")
+  (if (> (sk-claim) 0) (return 0))
+  (if (> (jb-pdfx job) 0) (return 0))
+  (if (== (jb-encrypting job) 1) (return 0))
+  (if (== (jb-packed job) 1) (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 pd-flush-most [] (comment "Bytes `out` gathers before a flush inside a loop.") (return 65536))
 
 ;; ---------------------------------------------------------------- the file
 
@@ -3179,13 +3201,16 @@
                          ^:mut ^Cells zout ^:mut ^Cells ztmp ^:mut ^Cells zst
                          ^:mut ^Cells zhead ^:mut ^Cells zprev
                          ^:mut ^Cells zbest ^:mut ^Cells ztoks]
+  (comment "BG1a: offsets are the file's; `out` begins `pw-flushed` bytes in,")
+  (comment "and every flush comes before the structure tree is written.")
   (let [^I32 last (pw-objects xref) ^I32 start (pw-offset xref first)
-        ^I32 end (cells-len out) ^Cells source (new-cells)
+        ^I32 gone (pw-flushed xref)
+        ^I32 end (pw-at out xref) ^Cells source (new-cells)
         ^Cells body (new-cells) ^Cells header (new-cells)
         ^:mut ^I32 pos start ^:mut ^I32 obj first]
     (while (< pos end)
-      (do (cells-push source (cells-at out pos)) (set pos (+ pos 1))))
-    (cells-drop out start)
+      (do (cells-push source (cells-at out (- pos gone))) (set pos (+ pos 1))))
+    (cells-drop out (- start gone))
     (while (< obj last)
       (do (let [^I32 stream (pw-objects xref) ^:mut ^I32 count 0]
             (cells-drop body 0) (cells-drop header 0)
@@ -3374,7 +3399,7 @@
                           ^:mut ^Cells zhead ^:mut ^Cells zprev
                           ^:mut ^Cells zbest ^:mut ^Cells ztoks ^I32 metadata ^Cells file-id
                           ^I32 encrypt]
-  (let [^I32 offset (cells-len out) ^I32 xref-object (pw-open out xref)
+  (let [^I32 offset (pw-at out xref) ^I32 xref-object (pw-open out xref)
         ^I32 size (pw-objects xref) ^Cells entries (new-cells)
         ^:mut ^I32 obj 0]
     (while (< obj size)
@@ -3523,6 +3548,7 @@
                       (do (pd-stream-dict out many 0)
                           (pw-stream out buf))))))
             (pw-close out)
+            (if (== (pd-streams-file job) 1) (pw-flush-over out xref (pd-flush-most)))
             (set p (+ p 1))))
       (comment "AND THE LINK ANNOTATIONS (D956), one object each, after the")
       (comment "streams and before the tree so that every page can name its")
@@ -3571,6 +3597,7 @@
                       (lk-tagged-annot-goto-at out mapped-rect target-page target-top structure-parent (ip-px mapping tstart 0 tlen) 1 contents)))
                   (lk-tagged-annot out mapped-rect (cells-at annots (+ at 1)) ztmp structure-parent contents))))
               (pw-close out)
+              (if (== (pd-streams-file job) 1) (pw-flush-over out xref (pd-flush-most)))
               (set r (+ r 1)))))
       (comment "n+1: the `Pages` node. BEFORE THE PAGES, so `/Kids` is the only")
     (comment "forward reference in the file rather than one per page.")
@@ -3661,7 +3688,11 @@
               (pw-space out)
               (pw-dict-close out)
               (pw-close out)
+              (if (== (pd-streams-file job) 1) (pw-flush-over out xref (pd-flush-most)))
               (set q (+ q 1)))))
+      (comment "BG1a: the last flush, before the structure tree that `pd-pack`")
+      (comment "reads back.")
+      (if (== (pd-streams-file job) 1) (pw-flush out xref))
       (comment "AND THE OUTLINE (D958), after the pages and before the")
       (comment "catalog that names it -- every reference in it is to a page or")
       (comment "to another of its own objects, all numbered by then.")
@@ -3975,6 +4006,7 @@
                     (return -1))
                   (cells-push xobjects id)
                   (cells-push xobjects obj)))))
+            (if (== (pd-streams-file job) 1) (pw-flush-over out xref (pd-flush-most)))
             (set id (+ id 1)))))
     (comment "THEN THE PATTERNS, which name the pictures and are named by the")
     (comment "pages -- so between the two. `pobjs` is each row's number.")

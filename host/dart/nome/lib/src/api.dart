@@ -258,6 +258,33 @@ class Nome implements Finalizable {
     });
   }
 
+  /// BG1a (D1623): [render], the PDF handed to [write] as it is made, in order -- the same bytes, never held whole.
+  /// [write] runs synchronously on this isolate during the render; a [write] that throws stops it with the
+  /// [NomeException] `sink-failed`, after which [write] may have received a prefix of the file.
+  void renderTo(String html, void Function(Uint8List chunk) write, {Medium medium = Medium.a4}) {
+    if (_engine == nullptr) throw StateError('this Nome is closed');
+    final callback = NativeCallable<Int32 Function(Pointer<Void>, Pointer<Uint8>, Int32)>.isolateLocal(
+        (Pointer<Void> _, Pointer<Uint8> bytes, int len) {
+      try {
+        write(Uint8List.fromList(bytes.asTypedList(len)));
+        return 0;
+      } catch (_) {
+        return 1;
+      }
+    }, exceptionalReturn: 1);
+    try {
+      using((arena) {
+        final (src, len) = _utf8(html, arena);
+        final m = c.nome_medium_new(medium.inlineSize, medium.firstRoom, medium.nextRoom, medium.mode, medium.dir);
+        if (c.nome_render_to(_engine, src, len, m, callback.nativeFunction, nullptr) != 0) {
+          throw _failure('the render wrote no PDF');
+        }
+      });
+    } finally {
+      callback.close();
+    }
+  }
+
   /// Free the engine. A closed engine refuses [render].
   void close() {
     if (_engine == nullptr) return;

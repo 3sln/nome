@@ -560,6 +560,9 @@ type Config struct {
 	// executor is where a render's independent units run (PP0, D1472,
 	// `Config.Executor`); nil is the serial default.
 	executor Executor
+	// spill opens each emission's Spill (BG1a, `Config.Spill`); nil is
+	// memory.
+	spill func() (Spill, error)
 	// err is the first setter call this config refused (D1484): `Err`
 	// answers it and `New` returns it.
 	err error

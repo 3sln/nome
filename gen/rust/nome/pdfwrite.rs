@@ -476,6 +476,40 @@ pub fn pw_in_use(xref: &mut crate::port::Cells, n: i32) -> i32 {
 pub fn pw_offset(xref: &mut crate::port::Cells, n: i32) -> i32 {
     return crate::port::cells_at(xref, (n * 2) + 1);
 }
+pub fn pw_flushed(xref: &mut crate::port::Cells) -> i32 {
+    // How many bytes of the file have gone to the host's sink.
+    if crate::port::cells_len(xref) < 2 {
+        return 0;
+    }
+    return crate::port::cells_at(xref, 1);
+}
+pub fn pw_at(out: &mut crate::port::Cells, xref: &mut crate::port::Cells) -> i32 {
+    // The file offset of the next byte written to `out`.
+    return pw_flushed(xref) + crate::port::cells_len(out);
+}
+pub fn pw_flush(mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells) -> i32 {
+    // Hands `out` to the host's sink (`sink-put`) and empties it, counting
+    // what went in object zero's cell; answers the bytes handed over, 0
+    // when there is no sink (the bytes stay). A sink that fails stops the
+    // render in the port, by name (`sink-failed`).
+    let n: i32 = crate::port::cells_len(out);
+    if (n == 0) || (crate::port::cells_len(xref) < 2) {
+        return 0;
+    }
+    if crate::port::sink_put(out) == 1 {
+        crate::port::cells_set(xref, 1, crate::port::cells_at(xref, 1) + n);
+        crate::port::cells_drop(out, 0);
+        return n;
+    }
+    return 0;
+}
+pub fn pw_flush_over(mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, most: i32) -> i32 {
+    // `pw-flush` once `out` holds at least `most` bytes.
+    if crate::port::cells_len(out) < most {
+        return 0;
+    }
+    return pw_flush(out, xref);
+}
 pub fn pw_begin(mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells) -> i32 {
     // §7.5.2: `the first line of a PDF file shall be a header
     // consisting of the 5 characters %PDF- followed by a version
@@ -525,8 +559,9 @@ pub fn pw_open(mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cel
     // `from the beginning of the file to the beginning of the
     // object`.
     let n: i32 = pw_objects(xref);
+    let at: i32 = pw_at(out, xref);
     crate::port::cells_push(xref, 1);
-    crate::port::cells_push(xref, crate::port::cells_len(out));
+    crate::port::cells_push(xref, at);
     pw_number(out, n, 0);
     pw_put(out, 32);
     pw_put(out, 48);
@@ -663,7 +698,7 @@ pub fn pw_xref(mut out: &mut crate::port::Cells, xref: &mut crate::port::Cells) 
     // contain only one subsection, whose object numbering begins at
     // 0` -- and nothing here writes an incremental update. Answers
     // the offset of the `xref` keyword, which the trailer needs.
-    let here: i32 = crate::port::cells_len(out);
+    let here: i32 = pw_at(out, xref);
     let n: i32 = pw_objects(xref);
     pw_put(out, 120);
     pw_put(out, 114);

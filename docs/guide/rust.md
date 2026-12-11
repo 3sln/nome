@@ -97,6 +97,22 @@ cfg.threads(8); // ThreadsExecutor on std::thread::scope, no crate
 
 The default is serial and is the byte reference; **any thread count gives the same bytes**. nome wraps each unit: it runs under the engine's settings on whatever thread runs it, its failure is caught, the lowest-index one is re-raised after the join, and an executor that skips, repeats or abandons a unit is refused with `executor-contract`. Today the units are a resolve's image decodes and, 64 pages at a time, the pages' display lists and their deflated streams (PP1, PP2), each embedded face's subset and streams, the paint inputs' box rows, 2,048 boxes at a time (PP3), and, when an executor is configured, the text pass's leaf paragraphs, 32 at a time (PP4), and the layout facts' box rows, 2,048 boxes at a time (PP5); B21's later jobs join as they land ([threads](../settings.md#threads-the-executor)).
 
+## Writing to a stream
+
+`render_to` writes the PDF to any `std::io::Write` as it is made (BG1a, D1623):
+the same bytes as `render`, without the whole file in memory. Each 64-page
+window's deflated page streams wait in a `Spill` (the default `MemorySpill`);
+the library never writes to disk itself.
+
+```rust unverified: bb limits' sink scenario runs these calls in every host
+let mut w = std::io::BufWriter::new(std::fs::File::create("out.pdf")?);
+engine.render_to(&mut w, &source, medium)?; // or emit_to(&mut w, &mut projection, &mut doc)
+cfg.spill(|| Ok(Box::new(nome::MemorySpill::default()) as Box<dyn nome::Spill>)); // or an embedder's own store
+```
+
+A writer that fails is the error `sink-failed` (kind `refused`), a spill that
+fails `spill-failed`; the writer may then hold a prefix of the file.
+
 ## Pack requests
 
 A render whose warnings name a missing hyphenation dictionary, word list or

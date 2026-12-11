@@ -945,6 +945,36 @@ export class Engine {
     return doc;
   }
 
+  // BG1a (D1623): `render`, the file handed to `sink` in order, 64 KiB at a
+  // time -- a function of a chunk (awaited when it answers a promise) or a
+  // WritableStream (each write awaited, so its backpressure holds; the stream
+  // is not closed). The bytes are `render`'s. The serial module is audited to
+  // import nothing, so the module cannot call out while it emits: it holds the
+  // file as bytes (one a byte, not the native hosts' former five) and this
+  // hands them over once emission ends. A sink that throws or rejects is the
+  // error `sink-failed` (kind refused), after which it may hold a prefix.
+  async renderTo(source, medium, sink) {
+    const isStream = sink && typeof sink.getWriter === "function";
+    if (!isStream && typeof sink !== "function")
+      throw kinded("renderTo: the sink is neither a function nor a WritableStream", "config", "", TypeError);
+    const file = await this.render(source, medium);
+    const CHUNK = 65536;
+    const writer = isStream ? sink.getWriter() : null;
+    let sent = 0;
+    try {
+      for (let at = 0; at < file.length; at += CHUNK) {
+        const chunk = file.slice(at, Math.min(at + CHUNK, file.length));
+        if (writer) { await writer.ready; await writer.write(chunk); }
+        else await sink(chunk);
+        sent += chunk.length;
+      }
+    } catch (e) {
+      throw kinded(`sink-failed: the output writer refused the file's bytes after ${sent} of them: ${e?.message ?? e}`, "refused", "sink-failed");
+    } finally {
+      if (writer) writer.releaseLock();
+    }
+  }
+
   // SPEC §8's stage 2: the positions a `<link>` or an `@import` reserved, filled.
   // AWAITED, in rounds -- see `resolveRounds`. Answers how many were filled, which
   // is the same number the four blocking hosts' `Resolve` answers.

@@ -56,6 +56,49 @@ static string Errors(string root) {
 }
 
 // D1495: engines on one thread each answer under their own limits and settings.
+// BG1a (D1623): see the Go arm's `sinkDoc` and `sinkScenario`; the same words.
+static string SinkDoc(bool title) {
+    var b = new System.Text.StringBuilder("<!doctype html><html lang=\"en\">");
+    if (title) b.Append("<title>Sink</title>");
+    for (int i = 0; i < 80; i++) {
+        b.Append("<h1 id=\"p").Append(i).Append("\" style=\"break-before: page\">Page ").Append(i)
+         .Append("</h1><p><a href=\"#p").Append((i + 1) % 80).Append("\">next</a> ");
+        for (int j = 0; j < 40; j++) b.Append("word").Append(i).Append('-').Append(j).Append(' ');
+        b.Append("</p>");
+    }
+    return b.Append("</html>").ToString();
+}
+
+static string Sink() {
+    var m = new Nome.Medium(19200, 12800, 16000, 0, 0);
+    var output = new System.Collections.Generic.List<string>();
+    string word(System.Action a) {
+        try { a(); return "no-error"; } catch (Nome.NomeException x) { return x.Kind + ":" + x.Name; }
+    }
+    var plain = new Nome.Engine(Nome.Engine.NewConfig().Setting("pdf-ua", "no"));
+    byte[] same(string label, Nome.Engine e) {
+        string src = SinkDoc(label == "same-held");
+        byte[] want = e.Render(src, m);
+        var got = new CountingStream();
+        e.RenderTo(src, m, got);
+        if (System.Linq.Enumerable.SequenceEqual(want, got.ToArray()) && want.Length > 65536 && (got.Writes > 1) == (label == "same")) output.Add(label);
+        else output.Add(label + "-differs(" + want.Length + " " + got.Length + " " + got.Writes + ")");
+        return want;
+    }
+    byte[] first = same("same", plain);
+    same("same-held", new Nome.Engine(Nome.Engine.NewConfig().Setting("pdf-ua", "yes")));
+    output.Add(word(() => plain.RenderTo(SinkDoc(false), m, new FailingStream(1000))));
+    var failing = new Nome.Engine(Nome.Engine.NewConfig().Setting("pdf-ua", "no").Spill(() => new CountingSpill(true)));
+    output.Add(word(() => failing.Render(SinkDoc(false), m)));
+    var mine = new CountingSpill(false);
+    var spilled = new Nome.Engine(Nome.Engine.NewConfig().Setting("pdf-ua", "no").Spill(() => mine));
+    byte[] got2 = spilled.Render(SinkDoc(false), m);
+    output.Add(System.Linq.Enumerable.SequenceEqual(got2, first) && mine.Writes >= 2 && mine.Reads >= 80 ? "spilled"
+               : "not-spilled(" + mine.Writes + " " + mine.Reads + ")");
+    output.Add(System.Linq.Enumerable.SequenceEqual(plain.Render(SinkDoc(false), m), first) ? "reused" : "not-reused");
+    return string.Join(" ", output);
+}
+
 static string Isolated() {
     var m = new Nome.Medium(19200, 12800, 16000, 0, 0);
     string big = "<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a<p>a";
@@ -248,6 +291,9 @@ switch (which) {
     case "errors":
         msg = Errors(System.Environment.GetCommandLineArgs()[2]);
         break;
+    case "sink":
+        msg = Sink();
+        break;
     default:
         msg=Caught(()=>{
          string root=System.Environment.GetCommandLineArgs()[2];string src=System.IO.File.ReadAllText(System.IO.Path.Combine(root,which+".html"));
@@ -257,3 +303,44 @@ switch (which) {
         break;
 }
 System.Console.WriteLine(msg);
+
+// BG1a (D1623): a memory stream that counts the writes it took.
+sealed class CountingStream : System.IO.MemoryStream {
+    public int Writes;
+    public override void Write(byte[] buffer, int offset, int count) { Writes++; base.Write(buffer, offset, count); }
+}
+
+// BG1a (D1623): a stream that takes `left` bytes and then throws.
+sealed class FailingStream : System.IO.Stream {
+    private int left;
+    public FailingStream(int left) { this.left = left; }
+    public override bool CanRead => false;
+    public override bool CanSeek => false;
+    public override bool CanWrite => true;
+    public override long Length => throw new System.NotSupportedException();
+    public override long Position { get => throw new System.NotSupportedException(); set => throw new System.NotSupportedException(); }
+    public override void Flush() { }
+    public override int Read(byte[] buffer, int offset, int count) => throw new System.NotSupportedException();
+    public override long Seek(long offset, System.IO.SeekOrigin origin) => throw new System.NotSupportedException();
+    public override void SetLength(long value) => throw new System.NotSupportedException();
+    public override void Write(byte[] buffer, int offset, int count) {
+        if (count > left) throw new System.IO.IOException("disk full");
+        left -= count;
+    }
+}
+
+// BG1a (D1623): an embedder's spill in memory that counts its calls.
+sealed class CountingSpill : Nome.ISpill {
+    private readonly System.IO.MemoryStream b = new();
+    private readonly bool fail;
+    public int Writes, Reads;
+    public CountingSpill(bool fail) { this.fail = fail; }
+    public void Write(System.ReadOnlySpan<byte> bytes) {
+        if (fail) throw new System.IO.IOException("spill device gone");
+        Writes++; b.Write(bytes);
+    }
+    public void ReadAt(long at, System.Span<byte> into) {
+        Reads++; new System.ReadOnlySpan<byte>(b.GetBuffer(), (int) at, into.Length).CopyTo(into);
+    }
+    public void Dispose() { }
+}

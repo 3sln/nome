@@ -1,6 +1,8 @@
 package nome
 
 import (
+	"bytes"
+	"io"
 	"nome/colorprofile"
 	"nome/pdfjob"
 	"nome/limits"
@@ -3147,17 +3149,19 @@ func (e *Engine) Emit(p *Projection, d *Document) (pdf []byte, err error) {
 	return e.emit(p, d), nil
 }
 
+// emit is emitTo into a buffer (BG1a): the bytes path is the writer path. A
+// file kin refused answers no bytes, as it always did.
 func (e *Engine) emit(p *Projection, d *Document) []byte {
-	leave := e.cfg.execution.Enter()
-	defer leave()
-	started := time.Now()
-	var result []byte
-	d.withFaces(func() { result = e.emitStage(p, d) })
-	limits.LkStage(time.Since(started).Nanoseconds())
-	return result
+	var b bytes.Buffer
+	if e.emitTo(p, d, &b, false) < 0 || b.Len() == 0 {
+		return []byte{}
+	}
+	return b.Bytes()
 }
 
-func (e *Engine) emitStage(p *Projection, d *Document) []byte {
+// emitStage runs kin's emission with `sink` installed and answers kin's
+// answer: the file is in the sink, never left in `out`.
+func (e *Engine) emitStage(p *Projection, d *Document, sink *streamSink) int32 {
 	paint := p.paintInputs(e, d)
 	t, r := d.used()
 	d.requireResolved()
@@ -3177,16 +3181,28 @@ func (e *Engine) emitStage(p *Projection, d *Document) []byte {
 		job = own
 	}
 	job = e.cfg.withEntropy(job)
-	emitfile.EfEmitJob(paint.steps, paint.colours, paint.borders, paint.radii,
+	spill, closeSpill := e.openSpill()
+	defer closeSpill()
+	emission := &port.Emission{Sink: sink.put, Spill: spill}
+	restore := port.InstallEmission(emission)
+	defer restore()
+	answer := emitfile.EfEmitJob(paint.steps, paint.colours, paint.borders, paint.radii,
 		paint.images, paint.lattice, paint.index, p.placed, p.windows, p.frags,
 		p.texts, p.runs, p.mode, p.geo, p.prog, p.Pages(), pictures, p.svg, bgBase, faces,
 		p.uni, d.boxes, d.Nodes, d.Attrs, d.Text, t, r, []byte(d.baseURL()), d.linkRows, paint.tags, out, rasterBudget, d.cw[8], job,
 		d.boxKids, d.pgen, d.gcx, p.state)
-	file := make([]byte, port.CellsLen(out))
-	for i := range file {
-		file[i] = byte(port.CellsAt(out, int32(i)))
+	// With no execution frame the port installed nothing and the file is
+	// still in `out`.
+	if n := port.CellsLen(out); n > 0 {
+		file := make([]byte, n)
+		for i := range file {
+			file[i] = byte(port.CellsAt(out, int32(i)))
+		}
+		if err := sink.put(file); err != nil {
+			panic(&port.PortFailure{Message: "sink-failed: the output writer refused the file's bytes: " + err.Error(), Err: err})
+		}
 	}
-	return file
+	return answer
 }
 
 // Render is SPEC §8's `render(source, medium) → bytes`, which is the whole engine
@@ -3391,4 +3407,203 @@ func (p *Projection) prepareSVG(e *Engine, d *Document, faces [][]byte, fdesc []
 	emitfile.EfSvgProject(paint.steps, paint.colours, paint.borders, paint.radii,
 		paint.images, paint.lattice, paint.index, p.placed, p.windows, p.frags,
 		p.texts, p.runs, p.mode, p.geo, p.Pages(), pictures, bgbase, paint.tags, faces, fdesc, fspan, p.uni, d.profileTable(), p.svg)
+}
+
+// BG1a (D1623): EMISSION TO A SINK. The file goes to an io.Writer as kin
+// writes it (header and fonts, then images, then each page's content stream,
+// then the page tree, structure and trailer), not into one int32 cell a byte
+// that a host then copies, and each 64-page window's deflated content streams
+// wait in a Spill, a byte a byte, until the fonts are written. The bytes are
+// the bytes `Render` answers: `Render` is `RenderTo` into a buffer.
+
+// Spill is where an emission parks its deflated page streams until the file
+// reaches them (BG1a): appended to with Write, read back with ReadAt at the
+// offsets earlier Writes started at. One Spill serves one emission; if it is
+// an io.Closer it is closed when the emission ends. An *os.File opened on a
+// temporary path is one; the library never opens one itself (the default is
+// memory).
+type Spill interface {
+	io.Writer
+	io.ReaderAt
+}
+
+// memorySpill is the default Spill: one growing []byte.
+type memorySpill struct{ b []byte }
+
+func (m *memorySpill) Write(p []byte) (int, error) {
+	m.b = append(m.b, p...)
+	return len(p), nil
+}
+
+func (m *memorySpill) ReadAt(p []byte, off int64) (int, error) {
+	if off < 0 || off > int64(len(m.b)) {
+		return 0, io.EOF
+	}
+	n := copy(p, m.b[off:])
+	if n < len(p) {
+		return n, io.EOF
+	}
+	return n, nil
+}
+
+// Spill sets where each emission parks its page streams (BG1a): open is called
+// once an emission and answers a fresh Spill; nil restores the default, an
+// in-memory buffer. An error from open fails the render with `spill-failed`.
+func (c *Config) Spill(open func() (Spill, error)) *Config {
+	c.spill = open
+	return c
+}
+
+// RenderTo is Render with the PDF (or the page PNGs, or SVGs) written to w as
+// it is made instead of answered (BG1a). The bytes are Render's. A writer
+// that fails stops the render with the error `sink-failed` (KindRefused),
+// whose Unwrap is the writer's error; w may then hold a prefix of the file.
+// A file nome refuses after its first bytes reached w is the error
+// `emit-incomplete`; Render answers such a file as no bytes.
+func (e *Engine) RenderTo(w io.Writer, source string, m Medium) (err error) {
+	defer recovered(&err)
+	leave := e.cfg.execution.Enter()
+	defer leave()
+	d := e.expand(source)
+	d.resolve(e)
+	p := e.project(d, m)
+	if next := e.packed(p); next != nil {
+		return next.RenderTo(w, source, m)
+	}
+	e.emitTo(p, d, w, true)
+	return nil
+}
+
+// EmitTo is Emit with the file written to w as it is made (BG1a); see RenderTo.
+func (e *Engine) EmitTo(w io.Writer, p *Projection, d *Document) (err error) {
+	defer recovered(&err)
+	e.emitTo(p, d, w, true)
+	return nil
+}
+
+// emitTo runs stage 3 into w and answers kin's answer. A document still
+// waiting on faces may run the stage more than once (R1): an attempt streams
+// to w until a face is wanted, and from then on is held, to be written only
+// if it is the last attempt; a later attempt does not write again what an
+// earlier one already wrote, but checks that it makes the same bytes there
+// (`emit-incomplete` if not). `strict` is the writer's rule for a file kin
+// refused after bytes went out; the bytes path answers none instead.
+func (e *Engine) emitTo(p *Projection, d *Document, w io.Writer, strict bool) int32 {
+	leave := e.cfg.execution.Enter()
+	defer leave()
+	started := time.Now()
+	sink := &streamSink{w: w, hash: fnvOffset}
+	var answer int32
+	for {
+		before := port.FaceWants()
+		sink.attempt(before)
+		answer = e.emitStage(p, d, sink)
+		if d.PendingFaces() == 0 || port.FaceWants() == before || !(d.fillWanted(before) || d.fillWanted(-1)) {
+			break
+		}
+	}
+	sink.finish(answer >= 0)
+	if answer < 0 && sink.written > 0 && strict {
+		panic("emit-incomplete: nome refused this file after its first bytes reached the writer; discard them")
+	}
+	limits.LkStage(time.Since(started).Nanoseconds())
+	return answer
+}
+
+const fnvOffset, fnvPrime = uint64(14695981039346656037), uint64(1099511628211)
+
+func fnv(h uint64, b []byte) uint64 {
+	for _, c := range b {
+		h = (h ^ uint64(c)) * fnvPrime
+	}
+	return h
+}
+
+// streamSink is what an emission writes to: w while no face has been wanted
+// in this attempt, a held buffer after; see emitTo.
+type streamSink struct {
+	w        io.Writer
+	written  int64  // bytes w has taken, over every attempt
+	hash     uint64 // of those bytes
+	before   int64  // the face wants when this attempt began
+	verify   int64  // bytes of this attempt still to check against w's
+	vhash    uint64
+	held     []byte
+	diverted bool
+}
+
+func (s *streamSink) attempt(before int64) {
+	s.before, s.verify, s.vhash, s.held, s.diverted = before, s.written, fnvOffset, nil, false
+}
+
+func (s *streamSink) put(b []byte) error {
+	if s.verify > 0 {
+		k := int64(len(b))
+		if k > s.verify {
+			k = s.verify
+		}
+		s.vhash = fnv(s.vhash, b[:k])
+		s.verify -= k
+		b = b[k:]
+		if s.verify == 0 && s.vhash != s.hash {
+			panic("emit-incomplete: a face fetched during emission changed bytes the writer already took; discard them")
+		}
+		if len(b) == 0 {
+			return nil
+		}
+	}
+	if !s.diverted && port.FaceWants() != s.before {
+		s.diverted = true
+	}
+	if s.diverted {
+		s.held = append(s.held, b...)
+		return nil
+	}
+	n, err := s.w.Write(b)
+	s.written += int64(n)
+	s.hash = fnv(s.hash, b[:n])
+	if err == nil && n < len(b) {
+		err = io.ErrShortWrite
+	}
+	return err
+}
+
+// finish writes the held part of the last attempt.
+func (s *streamSink) finish(ok bool) {
+	if s.verify > 0 && ok {
+		panic("emit-incomplete: a face fetched during emission changed bytes the writer already took; discard them")
+	}
+	if len(s.held) > 0 && ok {
+		if err := s.put2(s.held); err != nil {
+			panic(&port.PortFailure{Message: "sink-failed: the output writer refused the file's bytes after " +
+				strconv.FormatInt(s.written, 10) + " of them: " + err.Error(), Err: err})
+		}
+	}
+}
+
+func (s *streamSink) put2(b []byte) error {
+	n, err := s.w.Write(b)
+	s.written += int64(n)
+	if err == nil && n < len(b) {
+		err = io.ErrShortWrite
+	}
+	return err
+}
+
+// openSpill is the emission's Spill and how to close it.
+func (e *Engine) openSpill() (Spill, func()) {
+	if e.cfg.spill == nil {
+		return &memorySpill{}, func() {}
+	}
+	s, err := e.cfg.spill()
+	if err == nil && s == nil {
+		err = io.ErrClosedPipe
+	}
+	if err != nil {
+		panic(&port.PortFailure{Message: "spill-failed: the spill could not be opened: " + err.Error(), Err: err})
+	}
+	if c, ok := s.(io.Closer); ok {
+		return s, func() { c.Close() }
+	}
+	return s, func() {}
 }

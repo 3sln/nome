@@ -1447,6 +1447,130 @@ CXXTREE
   fi
 fi
 
+# --- emission to a sink (BG1a, D1623) --------------------------------------------
+#
+# `nome_render_to` hands the file to a write callback as it is made: the bytes
+# `nome_render` answers, over more than one 64-page window of spilled page
+# streams; a callback that refuses stops the render with `sink-failed` (kind
+# refused), not a crash; the engine renders the same bytes after. Then the
+# C++ `render_to` into a std::ostream and with a callback that throws.
+cat > "$work/carm/sink.c" <<'CSINK'
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "nome.h"
+typedef struct { uint8_t *b; int32_t n, cap, calls, left; } buf;
+static int32_t put(void *user, const uint8_t *bytes, int32_t len) {
+    buf *w = user;
+    if (w->left >= 0 && len > w->left) return 7;
+    if (w->left >= 0) w->left -= len;
+    if (w->n + len > w->cap) { w->cap = (w->n + len) * 2; w->b = realloc(w->b, w->cap); }
+    memcpy(w->b + w->n, bytes, len); w->n += len; w->calls++;
+    return 0;
+}
+int main(void) {
+    static char html[200000];
+    int32_t at = sprintf(html, "<!doctype html><html lang=\"en\">");
+    for (int i = 0; i < 80; i++) {
+        at += sprintf(html + at, "<h1 id=\"p%d\" style=\"break-before: page\">Page %d</h1><p><a href=\"#p%d\">next</a> ", i, i, (i + 1) % 80);
+        for (int j = 0; j < 40; j++) at += sprintf(html + at, "word%d-%d ", i, j);
+        at += sprintf(html + at, "</p>");
+    }
+    at += sprintf(html + at, "</html>");
+    nome_config *cfg = nome_config_new();
+    nome_engine *e = nome_engine_new(cfg);
+    nome_config_free(cfg);
+    nome_medium m = nome_medium_new(19200, 12800, 16000, 0, 0);
+    int32_t len = 0;
+    const uint8_t *want = nome_render(e, html, at, m, &len);
+    buf w = {0, 0, 0, 0, -1};
+    int32_t rc = nome_render_to(e, html, at, m, put, &w);
+    printf("same %d %d\n", rc, want && len > 65536 && w.n == len && memcmp(w.b, want, len) == 0);
+    printf("chunked %d\n", w.calls > 1);
+    buf f = {0, 0, 0, 0, 1000};
+    printf("failing %d\n", nome_render_to(e, html, at, m, put, &f));
+    nome_str why = nome_last_error(), kind = nome_last_error_kind();
+    printf("error %s %.12s\n", kind.ptr, why.ptr);
+    nome_str_free(why); nome_str_free(kind);
+    int32_t len2 = 0;
+    const uint8_t *again = nome_render(e, html, at, m, &len2);
+    printf("reused %d\n", again && len2 == len && memcmp(again, want, len) == 0);
+    nome_bytes_free(want, len); nome_bytes_free(again, len2);
+    free(w.b); free(f.b);
+    nome_engine_free(e);
+    return 0;
+}
+CSINK
+cat > "$work/sink.want" <<'SINKWANT'
+same 0 1
+chunked 1
+failing -1
+error refused sink-failed:
+reused 1
+SINKWANT
+if "$CC" -std=c11 -O1 -I"$repo/host/c" -o "$work/carm/sink" \
+     "$work/carm/sink.c" "$work/c/libnome.a" > "$work/sink.err" 2>&1 &&
+   guarded 600 "$work/sink.c.txt" "$work/sink.err" "$work/carm/sink" &&
+   cmp -s "$work/sink.want" "$work/sink.c.txt"; then
+  echo "  ok   nome_render_to hands the write callback nome_render's bytes; a refusing callback is sink-failed"
+else
+  echo "  FAIL nome_render_to:"
+  diff "$work/sink.want" "$work/sink.c.txt" 2>/dev/null | sed 's/^/    /' | head -12
+  sed 's/^/    /' < "$work/sink.err" | head -12
+  bad=1
+fi
+if command -v "$CXX" > /dev/null; then
+  cat > "$work/carm/sink.cpp" <<'CXXSINK'
+#include <cstdio>
+#include <sstream>
+#include <stdexcept>
+#include "nome.hpp"
+int main() {
+    std::string html = "<!doctype html><html lang=\"en\">";
+    for (int i = 0; i < 80; i++) {
+        html += "<h1 id=\"p" + std::to_string(i) + "\" style=\"break-before: page\">Page " + std::to_string(i) +
+                "</h1><p><a href=\"#p" + std::to_string((i + 1) % 80) + "\">next</a> ";
+        for (int j = 0; j < 40; j++) html += "word" + std::to_string(i) + "-" + std::to_string(j) + " ";
+        html += "</p>";
+    }
+    html += "</html>";
+    nome::Config cfg;
+    nome::Engine e(cfg);
+    nome::Medium m(19200, 12800, 16000, 0, 0);
+    std::vector<uint8_t> want = e.render(html, m);
+    std::ostringstream out;
+    e.render_to(html, m, out);
+    std::string got = out.str();
+    std::printf("same %d\n", want.size() > 65536 && got.size() == want.size() &&
+                std::equal(want.begin(), want.end(), got.begin(), [](uint8_t a, char b) { return a == static_cast<uint8_t>(b); }));
+    try {
+        e.render_to(html, m, [](const uint8_t *, size_t) -> bool { throw std::runtime_error("disk full"); });
+        std::printf("no-error\n");
+    } catch (const nome::Error &x) {
+        std::printf("error %s %.12s\n", x.kind().c_str(), x.what());
+    }
+    std::printf("reused %d\n", e.render(html, m) == want);
+    return 0;
+}
+CXXSINK
+  cat > "$work/sinkxx.want" <<'SINKXXWANT'
+same 1
+error refused sink-failed:
+reused 1
+SINKXXWANT
+  if "$CXX" -std=c++17 -O1 -I"$repo/host/c" -I"$repo/sdk/cpp" -o "$work/carm/sinkxx" \
+       "$work/carm/sink.cpp" "$work/c/libnome.a" > "$work/sinkxx.err" 2>&1 &&
+     guarded 600 "$work/sink.cc.txt" "$work/sinkxx.err" "$work/carm/sinkxx" &&
+     cmp -s "$work/sinkxx.want" "$work/sink.cc.txt"; then
+    echo "  ok   the C++ render_to writes render's bytes to an ostream; a throwing callback is sink-failed"
+  else
+    echo "  FAIL the C++ render_to:"
+    diff "$work/sinkxx.want" "$work/sink.cc.txt" 2>/dev/null | sed 's/^/    /' | head -12
+    sed 's/^/    /' < "$work/sinkxx.err" | head -12
+    bad=1
+  fi
+fi
+
 # --- the XHTML compiler, for an engine (D1534) -----------------------------------
 #
 # D1499 GAVE GO, RUST, JAVA AND C# `Engine.compile`, which runs a compiler under the

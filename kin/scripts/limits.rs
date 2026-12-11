@@ -190,6 +190,7 @@ fn main() {
         // here catches a panic, so one that escaped would end the program.
         "isolated" => isolated_scenario(),
         "errors" => errors_scenario(&std::env::args().nth(2).unwrap()),
+        "sink" => sink_scenario(),
         _ => caught(|| {
           let root=std::env::args().nth(2).unwrap();let which=std::env::args().nth(1).unwrap();
           let src=std::fs::read_to_string(format!("{root}/{which}.html")).unwrap();
@@ -311,4 +312,88 @@ fn errors_scenario(root: &str) -> String {
 #[allow(dead_code)]
 fn ok<T>(r: Result<T, nome_api::Error>) -> T {
     r.unwrap_or_else(|e| panic!("{}", e))
+}
+
+// BG1a (D1623): see the Go arm's `sinkScenario`.
+fn sink_doc(title: bool) -> String {
+    let mut b = String::from("<!doctype html><html lang=\"en\">");
+    if title { b.push_str("<title>Sink</title>"); }
+    for i in 0..80 {
+        b.push_str(&format!("<h1 id=\"p{}\" style=\"break-before: page\">Page {}</h1><p><a href=\"#p{}\">next</a> ", i, i, (i + 1) % 80));
+        for j in 0..40 { b.push_str(&format!("word{}-{} ", i, j)); }
+        b.push_str("</p>");
+    }
+    b.push_str("</html>");
+    b
+}
+
+struct Chunks { b: Vec<u8>, n: usize }
+impl std::io::Write for Chunks {
+    fn write(&mut self, p: &[u8]) -> std::io::Result<usize> { self.n += 1; self.b.extend_from_slice(p); Ok(p.len()) }
+    fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+}
+
+struct FailingWriter { left: usize }
+impl std::io::Write for FailingWriter {
+    fn write(&mut self, p: &[u8]) -> std::io::Result<usize> {
+        if p.len() > self.left { return Err(std::io::Error::other("disk full")); }
+        self.left -= p.len();
+        Ok(p.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+}
+
+#[derive(Default)]
+struct CountingSpill { b: Vec<u8>, fail: bool, counts: std::rc::Rc<std::cell::Cell<(usize, usize)>> }
+impl nome_api::Spill for CountingSpill {
+    fn write(&mut self, p: &[u8]) -> std::io::Result<()> {
+        if self.fail { return Err(std::io::Error::other("spill device gone")); }
+        let (w, r) = self.counts.get(); self.counts.set((w + 1, r));
+        self.b.extend_from_slice(p);
+        Ok(())
+    }
+    fn read_at(&mut self, at: u64, buf: &mut [u8]) -> std::io::Result<()> {
+        let (w, r) = self.counts.get(); self.counts.set((w, r + 1));
+        buf.copy_from_slice(&self.b[at as usize..at as usize + buf.len()]);
+        Ok(())
+    }
+}
+
+fn sink_scenario() -> String {
+    use nome_api::{Config, Engine, Medium};
+    let m = || Medium { inline: 19200, first_room: 12800, next_room: 16000, mode: 0, dir: 0 };
+    let mut out: Vec<String> = Vec::new();
+    fn word(r: Result<(), nome_api::Error>) -> String {
+        match r { Ok(_) => "no-error".to_string(), Err(e) => format!("{}:{}", e.kind().as_str(), e.name()) }
+    }
+    let same = |out: &mut Vec<String>, label: &str, e: &Engine, src: &str| -> Vec<u8> {
+        let want = match e.render(src, m()) { Ok(b) => b, Err(x) => { out.push(format!("{}-failed({})", label, x)); return Vec::new(); } };
+        let mut got = Chunks { b: Vec::new(), n: 0 };
+        if let Err(x) = e.render_to(&mut got, src, m()) { out.push(format!("{}-failed({})", label, x)); return Vec::new(); }
+        if want == got.b && want.len() > 65536 && (got.n > 1) == (label == "same") { out.push(label.to_string()); }
+        else { out.push(format!("{}-differs({} {} {})", label, want.len(), got.b.len(), got.n)); }
+        want
+    };
+    let mut pc = Config::new(); pc.setting("pdf-ua", "no").unwrap();
+    let plain = Engine::new(&pc);
+    let first = same(&mut out, "same", &plain, &sink_doc(false));
+    let mut uc = Config::new(); uc.setting("pdf-ua", "yes").unwrap();
+    same(&mut out, "same-held", &Engine::new(&uc), &sink_doc(true));
+    out.push(word(plain.render_to(&mut FailingWriter { left: 1000 }, &sink_doc(false), m())));
+    let mut fc = Config::new(); fc.setting("pdf-ua", "no").unwrap();
+    fc.spill(|| Ok(Box::new(CountingSpill { fail: true, ..Default::default() }) as Box<dyn nome_api::Spill>));
+    out.push(word(Engine::new(&fc).render(&sink_doc(false), m()).map(|_| ())));
+    let counts = std::rc::Rc::new(std::cell::Cell::new((0usize, 0usize)));
+    let mut sc = Config::new(); sc.setting("pdf-ua", "no").unwrap();
+    let c2 = counts.clone();
+    sc.spill(move || Ok(Box::new(CountingSpill { counts: c2.clone(), ..Default::default() }) as Box<dyn nome_api::Spill>));
+    match Engine::new(&sc).render(&sink_doc(false), m()) {
+        Ok(got) if got == first && counts.get().0 >= 2 && counts.get().1 >= 80 => out.push("spilled".to_string()),
+        r => out.push(format!("not-spilled({:?} {:?})", r.err().map(|e| e.to_string()), counts.get())),
+    }
+    match plain.render(&sink_doc(false), m()) {
+        Ok(again) if again == first => out.push("reused".to_string()),
+        _ => out.push("not-reused".to_string()),
+    }
+    out.join(" ")
 }

@@ -252,6 +252,14 @@ export declare class Engine {
   /** Expand, resolve and project, then return owned PDF bytes or a sequence of complete page PNGs. */
   render(source: string, medium: Medium): Promise<Uint8Array>;
   /**
+   * BG1a: `render`, the file handed to `sink` in order, 64 KiB at a time: a
+   * function of a chunk (awaited when it answers a promise) or a
+   * WritableStream (each write awaited; the stream is not closed). The bytes
+   * are `render`'s. A sink that throws or rejects is the error `sink-failed`.
+   */
+  renderTo(source: string, medium: Medium,
+           sink: ((chunk: Uint8Array) => void | Promise<void>) | WritableStream<Uint8Array>): Promise<void>;
+  /**
    * The last render's missing-dictionary warning (B15): the `lang` tags that
    * asked `hyphens: auto` and no dictionary answered, as `pl, cy`; empty when
    * none. A language a bundled dictionary answers is fetched with the optional

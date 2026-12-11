@@ -767,12 +767,26 @@ final class Emitloop {
                 i += 1;
             }
         }
+        // BG1a (D1623): the window's streams then go to the host's spill
+        // (`spill-put`: a memory buffer by default, the embedder's store if
+        // it gave one), and each page's place is said as a NEGATIVE offset,
+        // -1 - its spill offset, which `pd-copy` reads back. With no spill
+        // the streams stay in `streams` and the index is what it was.
+        int first = pos;
+        int spilled = Port.spillPut(streams, first, Port.cellsLen(streams) - first);
         i = 0;
         while (i < n) {
-            Port.cellsPush(pindex, pos);
+            if (spilled >= 0) {
+                Port.cellsPush(pindex, -1 - (spilled + (pos - first)));
+            } else {
+                Port.cellsPush(pindex, pos);
+            }
             Port.cellsPush(pindex, Pdfdl.pdIndexZlib(Port.cellsAt(olens, i)));
             pos += Port.cellsAt(olens, i);
             i += 1;
+        }
+        if (spilled >= 0) {
+            Port.cellsDrop(streams, first);
         }
         Port.cellsDrop(win, 0);
         Port.cellsDrop(wspans, 0);

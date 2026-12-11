@@ -858,12 +858,26 @@ func EpFlushWindow(win *port.Cells, wspans *port.Cells, streams *port.Cells, pin
 			i += 1
 		}
 	}
+	// BG1a (D1623): the window's streams then go to the host's spill
+	// (`spill-put`: a memory buffer by default, the embedder's store if
+	// it gave one), and each page's place is said as a NEGATIVE offset,
+	// -1 - its spill offset, which `pd-copy` reads back. With no spill
+	// the streams stay in `streams` and the index is what it was.
+	var first int32 = pos
+	var spilled int32 = port.SpillPut(streams, first, port.CellsLen(streams)-first)
 	i = 0
 	for i < n {
-		port.CellsPush(pindex, pos)
+		if spilled >= 0 {
+			port.CellsPush(pindex, -1-(spilled+(pos-first)))
+		} else {
+			port.CellsPush(pindex, pos)
+		}
 		port.CellsPush(pindex, pdfdl.PdIndexZlib(port.CellsAt(olens, i)))
 		pos += port.CellsAt(olens, i)
 		i += 1
+	}
+	if spilled >= 0 {
+		port.CellsDrop(streams, first)
 	}
 	port.CellsDrop(win, 0)
 	port.CellsDrop(wspans, 0)

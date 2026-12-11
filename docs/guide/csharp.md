@@ -76,6 +76,23 @@ cfg.Executor(Nome.Executors.Workers(8)); // Parallel.For, MaxDegreeOfParallelism
 
 The default is serial and is the byte reference; **any thread count gives the same bytes**. nome wraps each unit: it runs under the engine's settings on whatever thread runs it, its failure is caught, the lowest-index one is re-raised after the join, and an executor that skips, repeats or abandons a unit is refused with `executor-contract`. Today the units are a resolve's image decodes and, 64 pages at a time, the pages' display lists and their deflated streams (PP1, PP2), each embedded face's subset and streams, the paint inputs' box rows, 2,048 boxes at a time (PP3), and, when an executor is configured, the text pass's leaf paragraphs, 32 at a time (PP4), and the layout facts' box rows, 2,048 boxes at a time (PP5); B21's later jobs join as they land ([threads](../settings.md#threads-the-executor)).
 
+## Writing to a stream
+
+`RenderTo` writes the PDF to a `Stream` as it is made (BG1a, D1623): the same
+bytes as `Render`, without the whole file in memory. Each 64-page window's
+deflated page streams wait in an `ISpill` (default `Spill.Memory()`); the
+library never writes to disk itself.
+
+```csharp unverified: bb limits' sink scenario runs these calls in every host
+using var output = System.IO.File.Create("out.pdf");
+engine.RenderTo(source, medium, output); // or EmitTo(projection, doc, output)
+```
+
+A stream that throws is the `NomeException` `sink-failed` (kind `refused`, the
+exception its inner one), a spill that fails `spill-failed`; the stream is not
+closed and may hold a prefix of the file. `Config.Spill(open)` supplies an
+embedder's spill, disposed after its emission.
+
 ## Pack requests
 
 A render whose warnings name a missing hyphenation dictionary, word list or

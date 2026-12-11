@@ -83,6 +83,11 @@ external nome_medium nome_medium_new(int inlineSize, int firstRoom, int nextRoom
 @ffi.Native<ffi.Pointer<ffi.Uint8> Function(ffi.Pointer<nome_engine>, ffi.Pointer<ffi.Uint8>, ffi.Int32, nome_medium, ffi.Pointer<ffi.Int32>)>()
 external ffi.Pointer<ffi.Uint8> nome_render(ffi.Pointer<nome_engine> eng, ffi.Pointer<ffi.Uint8> source, int len, nome_medium medium, ffi.Pointer<ffi.Int32> outLen);
 
+typedef nome_write_fn = ffi.Pointer<ffi.NativeFunction<ffi.Int32 Function(ffi.Pointer<ffi.Void>, ffi.Pointer<ffi.Uint8>, ffi.Int32)>>;
+
+@ffi.Native<ffi.Int32 Function(ffi.Pointer<nome_engine>, ffi.Pointer<ffi.Uint8>, ffi.Int32, nome_medium, nome_write_fn, ffi.Pointer<ffi.Void>)>()
+external int nome_render_to(ffi.Pointer<nome_engine> eng, ffi.Pointer<ffi.Uint8> source, int len, nome_medium medium, nome_write_fn write, ffi.Pointer<ffi.Void> user);
+
 @ffi.Native<ffi.Void Function(ffi.Pointer<ffi.Uint8>, ffi.Int32)>()
 external void nome_bytes_free(ffi.Pointer<ffi.Uint8> p, int len);
 

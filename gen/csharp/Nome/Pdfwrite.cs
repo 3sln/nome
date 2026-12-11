@@ -479,6 +479,40 @@ internal static class Pdfwrite {
     public static int PwOffset(Port.Cells xref, int n) {
         return Port.CellsAt(xref, (n * 2) + 1);
     }
+    public static int PwFlushed(Port.Cells xref) {
+        // How many bytes of the file have gone to the host's sink.
+        if (Port.CellsLen(xref) < 2) {
+            return 0;
+        }
+        return Port.CellsAt(xref, 1);
+    }
+    public static int PwAt(Port.Cells @out, Port.Cells xref) {
+        // The file offset of the next byte written to `out`.
+        return PwFlushed(xref) + Port.CellsLen(@out);
+    }
+    public static int PwFlush(Port.Cells @out, Port.Cells xref) {
+        // Hands `out` to the host's sink (`sink-put`) and empties it, counting
+        // what went in object zero's cell; answers the bytes handed over, 0
+        // when there is no sink (the bytes stay). A sink that fails stops the
+        // render in the port, by name (`sink-failed`).
+        int n = Port.CellsLen(@out);
+        if ((n == 0) || (Port.CellsLen(xref) < 2)) {
+            return 0;
+        }
+        if (Port.SinkPut(@out) == 1) {
+            Port.CellsSet(xref, 1, Port.CellsAt(xref, 1) + n);
+            Port.CellsDrop(@out, 0);
+            return n;
+        }
+        return 0;
+    }
+    public static int PwFlushOver(Port.Cells @out, Port.Cells xref, int most) {
+        // `pw-flush` once `out` holds at least `most` bytes.
+        if (Port.CellsLen(@out) < most) {
+            return 0;
+        }
+        return PwFlush(@out, xref);
+    }
     public static int PwBegin(Port.Cells @out, Port.Cells xref) {
         // §7.5.2: `the first line of a PDF file shall be a header
         // consisting of the 5 characters %PDF- followed by a version
@@ -528,8 +562,9 @@ internal static class Pdfwrite {
         // `from the beginning of the file to the beginning of the
         // object`.
         int n = PwObjects(xref);
+        int at = PwAt(@out, xref);
         Port.CellsPush(xref, 1);
-        Port.CellsPush(xref, Port.CellsLen(@out));
+        Port.CellsPush(xref, at);
         PwNumber(@out, n, 0);
         PwPut(@out, 32);
         PwPut(@out, 48);
@@ -666,7 +701,7 @@ internal static class Pdfwrite {
         // contain only one subsection, whose object numbering begins at
         // 0` -- and nothing here writes an incremental update. Answers
         // the offset of the `xref` keyword, which the trailer needs.
-        int here = Port.CellsLen(@out);
+        int here = PwAt(@out, xref);
         int n = PwObjects(xref);
         PwPut(@out, 120);
         PwPut(@out, 114);

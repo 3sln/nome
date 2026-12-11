@@ -1548,3 +1548,129 @@ pub(crate) fn face_wanted_since(face: usize, since: i64) -> bool {
     FACE_WANT_AT[FACE_WANT_SLOTS].load(std::sync::atomic::Ordering::SeqCst) > since
         || (face < FACE_WANT_SLOTS && FACE_WANT_AT[face].load(std::sync::atomic::Ordering::SeqCst) > since)
 }
+
+// ------------------------------------------------- BG1a: sink and spill (D1623)
+//
+// An emission writes its file to the host's SINK as it goes (`sink-put`, from
+// kin's `pw-flush`) and parks each 64-page window's deflated streams in a
+// SPILL (`spill-put`) until the fonts are written, reading them back in page
+// order (`spill-get`). Both are this thread's for one emission
+// (`with_emission`); outside one `sink_put` answers 0 and `spill_put` -1, and
+// kin keeps the bytes in its arenas exactly as before.
+
+/// The spill a host installs: appended to, read back at the offsets earlier
+/// writes started at.
+pub trait SpillStore {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<()>;
+    fn read_at(&mut self, at: u64, buf: &mut [u8]) -> std::io::Result<()>;
+}
+
+/// One emission's sink and spill.
+pub struct Emission<'a> {
+    sink: &'a mut dyn FnMut(&[u8]) -> std::io::Result<()>,
+    spill: &'a mut dyn SpillStore,
+    written: u64,
+    spilled: u64,
+    buf: Vec<u8>,
+}
+
+impl<'a> Emission<'a> {
+    pub fn new(sink: &'a mut dyn FnMut(&[u8]) -> std::io::Result<()>, spill: &'a mut dyn SpillStore) -> Emission<'a> {
+        Emission { sink, spill, written: 0, spilled: 0, buf: Vec::new() }
+    }
+    fn bytes_of(&mut self, c: &Cells, from: i32, n: i32) {
+        self.buf.clear();
+        self.buf.extend(c.v[from as usize..(from + n) as usize].iter().map(|&v| v as u8));
+    }
+}
+
+thread_local! {
+    static EMISSION: std::cell::Cell<*mut Emission<'static>> = const { std::cell::Cell::new(std::ptr::null_mut()) };
+}
+
+/// `e` as this thread's emission until the scope drops, an unwind included,
+/// when the emission before it is restored. A guard and not a closure so the
+/// call inside borrows a document's fields one by one under every edition.
+pub struct EmissionScope<'a> {
+    prev: *mut Emission<'static>,
+    e: Box<Emission<'a>>,
+}
+
+impl<'a> EmissionScope<'a> {
+    pub fn enter(e: Emission<'a>) -> EmissionScope<'a> {
+        let mut e = Box::new(e);
+        // SAFETY: the pointer is restored when the scope drops, before the
+        // box and the borrows it holds go; nothing else reads it.
+        let p: *mut Emission<'static> = unsafe { std::mem::transmute::<*mut Emission<'_>, *mut Emission<'static>>(&mut *e) };
+        let prev = EMISSION.with(|c| c.replace(p));
+        EmissionScope { prev, e }
+    }
+    /// The bytes the sink has taken.
+    pub fn written(&self) -> u64 { self.e.written }
+}
+
+impl Drop for EmissionScope<'_> {
+    fn drop(&mut self) { EMISSION.with(|c| c.set(self.prev)); }
+}
+
+fn emission_mut<R>(f: impl FnOnce(Option<&mut Emission<'static>>) -> R) -> R {
+    let p = EMISSION.with(|c| c.get());
+    // SAFETY: set only by `with_emission`, which outlives every call here.
+    if p.is_null() { f(None) } else { f(Some(unsafe { &mut *p })) }
+}
+
+// @kin:link:form:sink-put: {:template "crate::port::sink_put({0})" :arity 1}
+//
+// Every cell of `out`, a byte each, to the installed sink. Answers 1, or 0
+// with no sink (the caller keeps the bytes); a sink that fails stops the
+// render with `sink-failed`.
+pub fn sink_put(out: &Cells) -> i32 {
+    emission_mut(|e| {
+        let Some(e) = e else { return 0 };
+        e.bytes_of(out, 0, out.v.len() as i32);
+        if let Err(err) = (e.sink)(&e.buf) {
+            panic!("sink-failed: the output writer refused the file's bytes after {} of them: {}", e.written, err);
+        }
+        e.written += e.buf.len() as u64;
+        1
+    })
+}
+
+// @kin:link:form:spill-put: {:template "crate::port::spill_put({0}, {1}, {2})" :arity 3}
+//
+// `src`'s cells from..from+n, a byte each, appended to the installed spill;
+// answers the spill offset they start at, or -1 with no spill (the caller
+// keeps them). A spill that fails, or would pass 2 GiB (offsets are cells),
+// stops the render with `spill-failed`.
+pub fn spill_put(src: &Cells, from: i32, n: i32) -> i32 {
+    emission_mut(|e| {
+        let Some(e) = e else { return -1 };
+        let at = e.spilled;
+        if at + n as u64 > i32::MAX as u64 {
+            panic!("spill-failed: the spill would pass 2 GiB of deflated page streams");
+        }
+        e.bytes_of(src, from, n);
+        if let Err(err) = e.spill.write(&e.buf) {
+            panic!("spill-failed: the spill refused {} bytes: {}", n, err);
+        }
+        e.spilled += n as u64;
+        at as i32
+    })
+}
+
+// @kin:link:form:spill-get: {:template "crate::port::spill_get({0}, {1}, {2})" :arity 3}
+//
+// The spill's bytes at..at+n appended to `dst`, a cell each; answers n. A
+// spill that fails stops the render with `spill-failed`.
+pub fn spill_get(at: i32, n: i32, dst: &mut Cells) -> i32 {
+    emission_mut(|e| {
+        let Some(e) = e else { panic!("spill-failed: a page stream was spilled and no spill is installed") };
+        e.buf.clear();
+        e.buf.resize(n as usize, 0);
+        if let Err(err) = e.spill.read_at(at as u64, &mut e.buf) {
+            panic!("spill-failed: the spill could not read back {} bytes at {}: {}", n, at, err);
+        }
+        dst.v.extend(e.buf.iter().map(|&b| b as i32));
+        n
+    })
+}

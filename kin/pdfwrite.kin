@@ -37,9 +37,9 @@
 (ns nome.pdfwrite
   (:require [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
-                               cells-set setting-of]]
+                               cells-set setting-of sink-put]]
             [kin.lang :refer [defn return let set while if comment do
-                              + - * < > <= >= == != quot rem]]))
+                              + - * < > <= >= == != quot rem or]]))
 
 (defn ^:pub ^I32 pw-free-generation []
   (comment "`A generation number of 65,535`, which object zero always has")
@@ -443,6 +443,41 @@
 (defn ^:pub ^I32 pw-offset [^Cells xref ^I32 n]
   (return (cells-at xref (+ (* n 2) 1))))
 
+;; BG1a (D1623): THE FILE NEED NOT STAY IN `out`. A host that installed a
+;; sink takes the bytes written so far (`pw-flush`), and the arena starts
+;; again; object zero's offset cell, which no entry ever reads (object zero
+;; is written `0000000000 65535 f` from literals), holds how many bytes have
+;; gone, so an offset is that count plus the arena's length (`pw-at`). With
+;; no sink installed nothing moves and the count stays 0: today's file, in
+;; `out`, byte for byte.
+
+(defn ^:pub ^I32 pw-flushed [^Cells xref]
+  (comment "How many bytes of the file have gone to the host's sink.")
+  (if (< (cells-len xref) 2) (return 0))
+  (return (cells-at xref 1)))
+
+(defn ^:pub ^I32 pw-at [^Cells out ^Cells xref]
+  (comment "The file offset of the next byte written to `out`.")
+  (return (+ (pw-flushed xref) (cells-len out))))
+
+(defn ^:pub ^I32 pw-flush [^:mut ^Cells out ^:mut ^Cells xref]
+  (comment "Hands `out` to the host's sink (`sink-put`) and empties it, counting")
+  (comment "what went in object zero's cell; answers the bytes handed over, 0")
+  (comment "when there is no sink (the bytes stay). A sink that fails stops the")
+  (comment "render in the port, by name (`sink-failed`).")
+  (let [^I32 n (cells-len out)]
+    (if (or (== n 0) (< (cells-len xref) 2)) (return 0))
+    (if (== (sink-put out) 1)
+      (do (cells-set xref 1 (+ (cells-at xref 1) n))
+          (cells-drop out 0)
+          (return n))))
+  (return 0))
+
+(defn ^:pub ^I32 pw-flush-over [^:mut ^Cells out ^:mut ^Cells xref ^I32 most]
+  (comment "`pw-flush` once `out` holds at least `most` bytes.")
+  (if (< (cells-len out) most) (return 0))
+  (return (pw-flush out xref)))
+
 (defn ^:pub ^I32 pw-begin [^:mut ^Cells out ^:mut ^Cells xref]
   (comment "§7.5.2: `the first line of a PDF file shall be a header")
   (comment "consisting of the 5 characters %PDF- followed by a version")
@@ -482,9 +517,9 @@
   (comment "offset of that object within the body of the file`, counted")
   (comment "`from the beginning of the file to the beginning of the")
   (comment "object`.")
-  (let [^I32 n (pw-objects xref)]
+  (let [^I32 n (pw-objects xref) ^I32 at (pw-at out xref)]
     (cells-push xref 1)
-    (cells-push xref (cells-len out))
+    (cells-push xref at)
     (pw-number out n 0)
     (pw-put out 32)
     (pw-put out 48)
@@ -600,7 +635,7 @@
   (comment "contain only one subsection, whose object numbering begins at")
   (comment "0` -- and nothing here writes an incremental update. Answers")
   (comment "the offset of the `xref` keyword, which the trailer needs.")
-  (let [^I32 here (cells-len out)
+  (let [^I32 here (pw-at out xref)
         ^I32 n (pw-objects xref)]
     (pw-put out 120) (pw-put out 114) (pw-put out 101) (pw-put out 102)
     (pw-eol out)

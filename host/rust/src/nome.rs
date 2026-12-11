@@ -531,6 +531,91 @@ pub struct Config {
     /// Where a render's independent units run (PP0, D1472, `executor`);
     /// `None` is the serial default.
     executor: Option<std::sync::Arc<dyn Executor>>,
+    /// Opens each emission's spill (BG1a, `spill`); `None` is memory.
+    spill: Option<Rc<dyn Fn() -> std::io::Result<Box<dyn Spill>>>>,
+}
+
+/// Where an emission parks its deflated page streams until the file reaches
+/// them (BG1a, D1623): appended to with `write`, read back with `read_at` at
+/// the offsets earlier writes started at (`read_at` fills the whole buffer
+/// or fails). One spill serves one emission and is dropped when it ends. The
+/// default is [`MemorySpill`]; the library never opens a file itself, so a
+/// spill on disk is one the embedder supplies ([`Config::spill`]).
+pub use crate::port::SpillStore as Spill;
+
+const FNV_OFFSET: u64 = 14695981039346656037;
+fn fnv(mut h: u64, b: &[u8]) -> u64 {
+    for &c in b { h = (h ^ c as u64).wrapping_mul(1099511628211); }
+    h
+}
+
+/// What an emission writes to (BG1a): the writer while no face has been
+/// wanted in this attempt, a held buffer after; see `emit_to_unguarded`.
+struct StreamSink<'w> {
+    w: &'w mut dyn std::io::Write,
+    written: u64,
+    hash: u64,
+    before: i64,
+    verify: u64,
+    vhash: u64,
+    held: Vec<u8>,
+    diverted: bool,
+}
+
+impl StreamSink<'_> {
+    fn attempt(&mut self, before: i64) {
+        self.before = before; self.verify = self.written; self.vhash = FNV_OFFSET;
+        self.held.clear(); self.diverted = false;
+    }
+    fn put(&mut self, mut b: &[u8]) -> std::io::Result<()> {
+        if self.verify > 0 {
+            let k = (b.len() as u64).min(self.verify) as usize;
+            self.vhash = fnv(self.vhash, &b[..k]);
+            self.verify -= k as u64;
+            b = &b[k..];
+            if self.verify == 0 && self.vhash != self.hash {
+                panic!("emit-incomplete: a face fetched during emission changed bytes the writer already took; discard them");
+            }
+            if b.is_empty() { return Ok(()); }
+        }
+        if !self.diverted && port::face_wants() != self.before { self.diverted = true; }
+        if self.diverted { self.held.extend_from_slice(b); return Ok(()); }
+        self.w.write_all(b)?;
+        self.written += b.len() as u64;
+        self.hash = fnv(self.hash, b);
+        Ok(())
+    }
+    fn finish(&mut self, ok: bool) {
+        if !ok { return; }
+        if self.verify > 0 {
+            panic!("emit-incomplete: a face fetched during emission changed bytes the writer already took; discard them");
+        }
+        if !self.held.is_empty() {
+            let held = std::mem::take(&mut self.held);
+            if let Err(e) = self.w.write_all(&held) {
+                panic!("sink-failed: the output writer refused the file's bytes after {} of them: {}", self.written, e);
+            }
+            self.written += held.len() as u64;
+        }
+    }
+}
+
+/// The default [`Spill`]: one growing `Vec<u8>`.
+#[derive(Default)]
+pub struct MemorySpill(Vec<u8>);
+
+impl Spill for MemorySpill {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<()> {
+        self.0.extend_from_slice(bytes);
+        Ok(())
+    }
+    fn read_at(&mut self, at: u64, buf: &mut [u8]) -> std::io::Result<()> {
+        let at = at as usize;
+        match self.0.get(at..at + buf.len()) {
+            Some(b) => { buf.copy_from_slice(b); Ok(()) }
+            None => Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "spill read past its end")),
+        }
+    }
 }
 
 pub use crate::port::{Executor, SerialExecutor, ThreadsExecutor};
@@ -932,6 +1017,7 @@ impl Default for Config {
             entropy: None,
             packs_answer: None,
             executor: None,
+            spill: None,
             expanders: Vec::new(),
             viewport_width: 800 * 64,
             viewport_height: 600 * 64,
@@ -961,6 +1047,14 @@ impl Config {
         let mut c = Config::default();
         c.sheet(&user_agent_sheet(), cascade::or_ua());
         c
+    }
+
+    /// Where each emission parks its page streams (BG1a): `open` is called
+    /// once an emission and answers a fresh [`Spill`]; an `Err` fails the
+    /// render with `spill-failed`. Unset, the default is [`MemorySpill`].
+    pub fn spill<F>(&mut self, open: F)
+    where F: Fn() -> std::io::Result<Box<dyn Spill>> + 'static {
+        self.spill = Some(Rc::new(open));
     }
 
     /// Where this config's renders run their independent units (PP0, D1472;
@@ -2315,19 +2409,72 @@ impl Engine {
         guarded(|| self.emit_unguarded(p, d))
     }
 
-    fn emit_unguarded(&self, p: &mut Projection, d: &mut Document) -> Vec<u8> {
-        let _stage_clock=StageClock::start();
-        let _scope=self.scope();
-        // R1: a stage that asked for a pending face runs again once filled.
-        if d.pending_faces()==0 { return self.emit_stage(p, d); }
-        loop {
-            let before=port::face_wants();
-            let out=self.emit_stage(p, d);
-            if port::face_wants()==before || !d.refill_faces(before) { return out; }
-        }
+    /// SPEC §8's `emit`, the file written to `w` as it is made (BG1a, D1623)
+    /// instead of answered: the bytes are `emit`'s. A writer that fails stops
+    /// the emission with the error `sink-failed` (kind `refused`); `w` may
+    /// then hold a prefix of the file. A file nome refuses after its first
+    /// bytes reached `w` is the error `emit-incomplete` (`emit` answers such
+    /// a file as no bytes).
+    pub fn emit_to(&self, w: &mut dyn std::io::Write, p: &mut Projection, d: &mut Document) -> std::result::Result<(), Error> {
+        guarded(|| { self.emit_to_unguarded(w, p, d, true); })
     }
 
-    fn emit_stage(&self, p: &mut Projection, d: &mut Document) -> Vec<u8> {
+    /// SPEC §8's `render`, the file written to `w` as it is made (BG1a);
+    /// see [`Engine::emit_to`].
+    pub fn render_to(&self, w: &mut dyn std::io::Write, source: &str, m: Medium) -> std::result::Result<(), Error> {
+        guarded(|| self.render_to_unguarded(w, source, m))
+    }
+
+    fn render_to_unguarded(&self, w: &mut dyn std::io::Write, source: &str, m: Medium) {
+        let _scope=self.scope();
+        let mut d = self.expand_unguarded(source);
+        d.resolve_unguarded(self);
+        let mut p = self.project_unguarded(&mut d, m);
+        if let Some(ps) = self.cfg.packs_answer.clone() {
+            if ps.get_mode() != packs::Mode::Never || ps.get_required() {
+                let mut next = self.cfg.clone();
+                next.packs_answer = None;
+                if ps.answer_unguarded(&mut next, &p) > 0 {
+                    return Engine::new(&next).render_to_unguarded(w, source, m);
+                }
+            }
+        }
+        self.emit_to_unguarded(w, &mut p, &mut d, true);
+    }
+
+    /// The bytes path is the writer path into a buffer (BG1a); a file kin
+    /// refused answers no bytes, as it always did.
+    fn emit_unguarded(&self, p: &mut Projection, d: &mut Document) -> Vec<u8> {
+        let mut file = Vec::new();
+        if self.emit_to_unguarded(&mut file, p, d, false) < 0 { file.clear(); }
+        file
+    }
+
+    /// Stage 3 into `w`, answering kin's answer. A document still waiting on
+    /// faces may run the stage more than once (R1): an attempt streams to `w`
+    /// until a face is wanted and is held from then on, written only if it is
+    /// the last; a later attempt does not write again what an earlier one
+    /// wrote, but checks it makes the same bytes there (`emit-incomplete` if
+    /// not). See the Go host's `emitTo`.
+    fn emit_to_unguarded(&self, w: &mut dyn std::io::Write, p: &mut Projection, d: &mut Document, strict: bool) -> i32 {
+        let _stage_clock=StageClock::start();
+        let _scope=self.scope();
+        let mut sink = StreamSink { w, written: 0, hash: FNV_OFFSET, before: 0, verify: 0, vhash: FNV_OFFSET, held: Vec::new(), diverted: false };
+        let mut answer;
+        loop {
+            let before = port::face_wants();
+            sink.attempt(before);
+            answer = self.emit_stage(p, d, &mut sink);
+            if d.pending_faces()==0 || port::face_wants()==before || !d.refill_faces(before) { break; }
+        }
+        sink.finish(answer >= 0);
+        if answer < 0 && sink.written > 0 && strict {
+            panic!("emit-incomplete: nome refused this file after its first bytes reached the writer; discard them");
+        }
+        answer
+    }
+
+    fn emit_stage(&self, p: &mut Projection, d: &mut Document, sink: &mut StreamSink) -> i32 {
         let baseurl=d.base_url();
         let mut paint = p.paint_inputs(self, d);
         d.require_resolved();
@@ -2342,17 +2489,32 @@ impl Engine {
         let mut job=self.cfg.job.clone();
         if port::cells_len(&d.profiles) > 0 { let mut own=port::Cells::new(); crate::nome::pdfjob::jb_with_profiles(&mut job,&mut d.profiles,&mut own); job=own; }
         let mut job=self.cfg.with_entropy(job);
-        emitfile::ef_emit_job(&mut paint.steps, &mut paint.colours, &mut paint.borders,
+        let mut spill: Box<dyn Spill> = match &self.cfg.spill {
+            None => Box::new(MemorySpill::default()),
+            Some(open) => match open() {
+                Ok(s) => s,
+                Err(e) => panic!("spill-failed: the spill could not be opened: {}", e),
+            },
+        };
+        let mut put = |b: &[u8]| sink.put(b);
+        let scope = port::EmissionScope::enter(port::Emission::new(&mut put, &mut *spill));
+        let answer = emitfile::ef_emit_job(&mut paint.steps, &mut paint.colours, &mut paint.borders,
             &mut paint.radii, &mut paint.images, &mut paint.lattice, &mut paint.index,
             &mut p.placed, &mut p.windows, &mut p.frags, &mut p.texts, &mut p.runs,
             p.mode, &mut p.geo, p.prog, pages, &pb, &mut p.svg, bg_base, &fb, &mut p.uni,
             &mut boxes, &mut d.nodes, &mut d.attrs, &mut d.text, &d.ut_text, &mut d.ut_rows,
             baseurl.as_bytes(), &mut d.link_rows, &mut paint.tags, &mut out, &mut raster_budget, &mut d.cw[8],
             &mut job, &mut kids, d.pgen.as_mut().unwrap(), &mut d.gcx, &mut p.state);
+        drop(scope);
         d.boxes = Some((boxes, kids, root));
-        let mut file = Vec::new();
-        for i in 0..port::cells_len(&out) { file.push(port::cells_at(&out, i) as u8); }
-        file
+        // Anything the port left in `out` (none while an emission is installed).
+        if port::cells_len(&out) > 0 {
+            let file: Vec<u8> = (0..port::cells_len(&out)).map(|i| port::cells_at(&out, i) as u8).collect();
+            if let Err(e) = put(&file) {
+                panic!("sink-failed: the output writer refused the file's bytes: {}", e);
+            }
+        }
+        answer
     }
 
     /// SPEC §8's `render(source, medium) → bytes`: the whole engine in one call.
