@@ -530,6 +530,46 @@ and `lazy`, or `eager` and the reason (`x-ledger 12 eager intrinsic-ancestor`).
 Empty when the engine expanded no host. Dart has no expansion API yet (BG3b).
 Today every render is eager whatever the line says; BG2b acts on it.
 
+**Placeholder hosts and arena marks (BG2b, in parts).** `Engine.Render` (and
+`RenderTo`) is the LAZY render -- automatic, no switch -- and the staged path
+(`expand`, `resolve`, `project`, `emit`) is the EAGER form; `bb bglazy` renders
+every fixture both ways on the Go, Rust, Java and C# hosts and requires the same
+bytes. Every arena nome keeps only pushes, so a lazy host's memory can be given
+back only by TRUNCATING each arena to the host's MARK: everything the host's
+tree made must be numbered after everything that outlives it.
+
+* **The node mark (D1660).** Expansion appends each answer's nodes as it parses
+  them, so a host's tree is a block in the middle of the arena (a `<details>`'
+  user-agent tree, a light-children replacement, a later host come after it).
+  The lazy render renumbers the arena after the fixpoint and before slot
+  assignment and the cascade (`nome.lazy`'s `lz-mark`): every CANDIDATE host's
+  shadow tree -- a shadow answer, light children not replaced, not reached
+  into, no resource, the reasons above that need no cascade -- moves to the
+  end, hosts in the order the expansion record first names them, each tree's
+  nodes and every other node keeping their order. Node numbers carry no
+  document order any reader depends on (the cascade walks the tree, the box
+  tree the flat tree), so nothing can observe it. The mark is taken before
+  generated content: `::before`/`::after`/`::marker` nodes are made after it,
+  so the truncatable suffix is the host's tree only once materialising it
+  appends it after them (below).
+* **The box mark (not yet).** Box numbers DO carry document order: an
+  element's box is numbered before its children's, anonymous boxes after their
+  contents, and readers rely on it. Moving a host's descendant boxes to the end
+  of the box arena changes the PDF of 16 of 30 fixture renders (D1660): the
+  order the display list paints them, the ToUnicode table's order (the text
+  pass walks from the last box number down) and, for a ledger in an anonymous
+  table cell, the page count. So the host's boxes either take their numbers in
+  document order or every such reader asks a document-order rank instead.
+* **Placeholders and windows (not yet).** The host is one box with no children
+  in the box tree and the whole-document passes; layout reaching it
+  materialises its shadow tree a page window at a time (its top-level children
+  that fill the window): the nodes appended above the node mark, cascaded with
+  the host's computed style as their inheritance parent, its own sheets and the
+  outer `::part` rules, their boxes above the box mark, the per-box passes run
+  for them, laid out from the entry state; after the window's last page is
+  emitted, every arena is truncated to the marks. The answer is memoised (in
+  memory, or the spill) so a later round and emission replay it.
+
 #### 2.0.1 Two annotations, both comments
 
 Expansion records what it did **in the document**, so that expanded HTML is a

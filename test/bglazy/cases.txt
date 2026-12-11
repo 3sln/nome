@@ -107,3 +107,27 @@ want x-ledger lazy
 want x-badge eager not-block-level
 want x-ledger eager intrinsic-ancestor
 <style>x-wrap{display:contents}x-ledger{display:block}</style><x-wrap><x-ledger></x-ledger></x-wrap><p>Status <x-badge></x-badge></p><div style="display:inline-block"><x-ledger></x-ledger></div>
+
+# BG2b (D1660): the lazy render numbers each candidate host's shadow tree above a
+# node mark. Here a `<details>`' user-agent tree (made after expansion) and a
+# light-children replacement come before the hosts' trees would move, and the
+# ledger's tree holds generated content, counters, a list and a link out.
+case hosts-after-details-and-replaced-children
+expander x-ledger shadow <style>:host{display:block}h2::before{content:"S" counter(sec) ". ";counter-increment:sec}li::marker{color:red}</style><h2>Inside</h2><ol><li>one</li><li>two</li></ol><p>Text <a href="#out">link</a></p>
+expander x-note shadow <style>:host{display:block;border:1px solid}</style><p id="in">note <slot></slot></p>
+expander x-loose children <i>normalised</i>
+expander x-loose shadow <style>:host{display:block}</style><slot></slot>
+want x-loose eager replaces-children
+want x-ledger lazy
+want x-note lazy
+<style>h2::before{content:"O" counter(sec) ". ";counter-increment:sec}</style><details open><summary>Sum</summary><p>Detail body</p></details><h2 id="out">Outer</h2><x-loose>loose</x-loose><x-ledger></x-ledger><x-note><b>light</b></x-note><details><summary>Two</summary>x</details><h2>After</h2><p><a href="#in">back</a></p><ul><li>a</li><li>b</li></ul>
+
+# A host inside another's shadow tree moves with it; the same tag outside moves
+# on its own.
+case nested-hosts
+expander x-outer shadow <style>:host{display:block}</style><h1>Outer</h1><x-inner></x-inner><p>after inner</p><slot></slot>
+expander x-inner shadow <style>:host{display:block}</style><h2>Inner</h2><p>inner text</p>
+want x-outer lazy
+want x-inner lazy
+want x-inner lazy
+<details open><summary>S</summary>d</details><x-outer><p>light one</p></x-outer><p>tail</p><x-inner></x-inner>

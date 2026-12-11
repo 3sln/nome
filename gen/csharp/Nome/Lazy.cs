@@ -448,6 +448,205 @@ internal static class Lazy {
         }
         return Port.CellsLen(@out) / 2;
     }
+    public static int LzCandidate(Port.Cells xr, Port.Cells nodes, Port.Cells attrs, Port.Cells text, int host) {
+        // 1 when `host` got a shadow answer this run, its light children
+        // were not replaced, nothing reached into it and its shadow tree
+        // names no resource: the reasons `lz-reason` asks that need no
+        // cascade, all clear.
+        int flags = LzFlagsOf(xr, host);
+        if (flags < 0) {
+            return 0;
+        }
+        if (LzHas(flags, Expand.XaShadow()) == 0) {
+            return 0;
+        }
+        if (LzHas(flags, Expand.XaChildren()) == 1) {
+            return 0;
+        }
+        if (LzHas(flags, 16) == 1) {
+            return 0;
+        }
+        if (Dom.NodeAt(nodes, host, Dom.NfShadow()) < 0) {
+            return 0;
+        }
+        if (LzShadowFetches(nodes, attrs, text, host) == 1) {
+            return 0;
+        }
+        return 1;
+    }
+    internal static int LzOwn(Port.Cells owner, Port.Cells nodes, int root, int k) {
+        // Every node under `root` -- shadow roots and template contents
+        // included -- that no earlier host took, given to host `k`.
+        // Answers how many.
+        Port.Cells stack = Port.NewCells();
+        int count = 0;
+        Port.CellsPush(stack, root);
+        while (Port.CellsLen(stack) > 0) {
+            int top = Port.CellsLen(stack) - 1;
+            int n = Port.CellsAt(stack, top);
+            Port.CellsDrop(stack, top);
+            if (Port.CellsAt(owner, n) < 0) {
+                Port.CellsSet(owner, n, k);
+                count += 1;
+                if (Dom.NodeAt(nodes, n, Dom.NfKind()) == Dom.NkElement()) {
+                    int sh = Dom.NodeAt(nodes, n, Dom.NfShadow());
+                    if (sh >= 0) {
+                        Port.CellsPush(stack, sh);
+                    }
+                }
+                int c = Dom.FirstChild(nodes, n);
+                while (c >= 0) {
+                    Port.CellsPush(stack, c);
+                    c = Dom.NodeAt(nodes, c, Dom.NfNext());
+                }
+            }
+        }
+        return count;
+    }
+    internal static int LzContainer(int kind) {
+        // Does a node of this kind hold children in `nf-first`/`nf-last`
+        // (a doctype and a processing instruction hold text there)?
+        if ((kind == Dom.NkElement()) || (kind == Dom.NkDocument())) {
+            return 1;
+        }
+        if ((kind == Dom.NkFragment()) || (kind == Dom.NkShadow())) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int LzRenum(Port.Cells newid, int v) {
+        if (v < 0) {
+            return v;
+        }
+        return Port.CellsAt(newid, v);
+    }
+    public static int LzMark(Port.Cells nodes, Port.Cells xr, Port.Cells attrs, Port.Cells text, Port.Cells marks) {
+        // Every candidate host's shadow tree renumbered to the end of the
+        // arena (the section's head says why and in what order), the
+        // expansion record with it. `marks` gets three cells a host moved:
+        // the host, its tree's first node and one past its last. Answers
+        // the mark -- the first moved node -- or the node count when no
+        // host is a candidate, and then nothing moved.
+        Port.CellsDrop(marks, 0);
+        // No expansion this run (every document without an expander): one
+        // length read, nothing allocated.
+        if (Port.CellsLen(xr) == 0) {
+            return Dom.NodeCount(nodes);
+        }
+        int n = Dom.NodeCount(nodes);
+        Port.Cells owner = Port.NewCells();
+        Port.Cells hosts = Port.NewCells();
+        int moved = 0;
+        int i = 0;
+        Port.CellsFill(owner, n, -1);
+        while (i < Port.CellsLen(xr)) {
+            int el = Port.CellsAt(xr, i);
+            if ((Port.CellsAt(xr, i + 1) >= 0) && ((el >= 0) && (el < n))) {
+                if (Port.CellsAt(owner, el) < 0) {
+                    if (LzCandidate(xr, nodes, attrs, text, el) == 1) {
+                        int root = Dom.NodeAt(nodes, el, Dom.NfShadow());
+                        if (Port.CellsAt(owner, root) < 0) {
+                            moved += LzOwn(owner, nodes, root, Port.CellsLen(hosts));
+                            Port.CellsPush(hosts, el);
+                        }
+                    }
+                }
+            }
+            i += 2;
+        }
+        if (moved == 0) {
+            return n;
+        }
+        // THE NEW NUMBERS by a counting sort on the owner: the unmoved
+        // nodes first, then each host's, every group in id order.
+        int h = Port.CellsLen(hosts);
+        Port.Cells start = Port.NewCells();
+        Port.Cells newid = Port.NewCells();
+        int mark = n - moved;
+        Port.CellsFill(start, h + 1, 0);
+        Port.CellsFill(newid, n, 0);
+        i = 0;
+        while (i < n) {
+            int o = Port.CellsAt(owner, i);
+            if (o >= 0) {
+                Port.CellsSet(start, o + 1, Port.CellsAt(start, o + 1) + 1);
+            }
+            i += 1;
+        }
+        Port.CellsSet(start, 0, mark);
+        i = 1;
+        while (i <= h) {
+            Port.CellsSet(start, i, Port.CellsAt(start, i) + Port.CellsAt(start, i - 1));
+            i += 1;
+        }
+        // `start` k is now where host k's tree begins.
+        int low = 0;
+        i = 0;
+        while (i < n) {
+            int o2 = Port.CellsAt(owner, i);
+            if (o2 < 0) {
+                Port.CellsSet(newid, i, low);
+                low += 1;
+            } else {
+                Port.CellsSet(newid, i, Port.CellsAt(start, o2));
+                Port.CellsSet(start, o2, Port.CellsAt(start, o2) + 1);
+            }
+            i += 1;
+        }
+        // THE ARENA REWRITTEN from a copy, every link renumbered.
+        Port.Cells old = Port.NewCells();
+        int stride = Dom.NodeStride();
+        int total = Port.CellsLen(nodes);
+        int c = 0;
+        while (c < total) {
+            Port.CellsPush(old, Port.CellsAt(nodes, c));
+            c += 1;
+        }
+        i = 0;
+        while (i < n) {
+            int from = i * stride;
+            int to = Port.CellsAt(newid, i) * stride;
+            int kind = Port.CellsAt(old, from);
+            int f = 0;
+            while (f < stride) {
+                int v = Port.CellsAt(old, from + f);
+                if ((f == Dom.NfParent()) || ((f == Dom.NfNext()) || ((f == Dom.NfPrev()) || (f == Dom.NfFlatParent())))) {
+                    v = LzRenum(newid, v);
+                }
+                if ((f == Dom.NfFirst()) || (f == Dom.NfLast())) {
+                    if (LzContainer(kind) == 1) {
+                        v = LzRenum(newid, v);
+                    }
+                }
+                if (f == Dom.NfShadow()) {
+                    if (kind == Dom.NkElement()) {
+                        v = LzRenum(newid, v);
+                    }
+                }
+                Port.CellsSet(nodes, to + f, v);
+                f += 1;
+            }
+            i += 1;
+        }
+        i = 0;
+        while (i < Port.CellsLen(xr)) {
+            Port.CellsSet(xr, i, LzRenum(newid, Port.CellsAt(xr, i)));
+            i += 2;
+        }
+        // Each host's three cells: where its tree now lies (`start` k
+        // advanced to one past host k's last node).
+        int at = mark;
+        int k = 0;
+        while (k < h) {
+            int past = Port.CellsAt(start, k);
+            Port.CellsPush(marks, Port.CellsAt(newid, Port.CellsAt(hosts, k)));
+            Port.CellsPush(marks, at);
+            Port.CellsPush(marks, past);
+            at = past;
+            k += 1;
+        }
+        return mark;
+    }
     internal static int LzSay(Port.Bytes @out, int w) {
         int at = LzWordAt(w);
         int n = LzWordLen(w);

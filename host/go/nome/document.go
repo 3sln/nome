@@ -91,6 +91,14 @@ type Document struct {
 	// `lazy/lz-report` reads. The one fact the tree cannot keep, so a
 	// document read back from a bundle has none.
 	xr *port.Cells
+	// lazyMark and lazyMarks are the lazy render's node mark (BG2b, D1660):
+	// set by Render and RenderTo, which ask for it, and nothing else --
+	// Expand is the eager form (SPEC 2.0.4). `lazy/lz-mark` numbered every
+	// candidate host's shadow tree after every other node; lazyMarks holds
+	// three cells a host it moved (the host, its tree's first node, one
+	// past its last) and lazyMark the first moved node.
+	lazyMark  int32
+	lazyMarks *port.Cells
 
 	sheets []*Sheet
 	// inline: one per element carrying a `style` attribute, indexed PAST
@@ -415,10 +423,16 @@ func (e *Engine) Expand(source string) (d *Document, err error) {
 }
 
 func (e *Engine) expand(source string) *Document {
+	return e.expandAs(source, false)
+}
+
+// expandAs is expand, and with lazily the lazy render's: the node mark taken
+// after the fixpoint (BG2b, D1660). Render and RenderTo ask for it.
+func (e *Engine) expandAs(source string, lazily bool) *Document {
 	leave := e.cfg.execution.Enter()
 	defer leave()
 	started := time.Now()
-	result := e.expandStage(source)
+	result := e.expandStage(source, lazily)
 	limits.LkStage(time.Since(started).Nanoseconds())
 	return result
 }
@@ -445,7 +459,7 @@ func (e *Engine) expandTree(t *TreeBuilder) *Document {
 	defer leave()
 	started := time.Now()
 	t.finish()
-	d := e.expandBuilt(t, false, true)
+	d := e.expandBuilt(t, false, true, false)
 	limits.LkStage(time.Since(started).Nanoseconds())
 	return d
 }
@@ -468,7 +482,7 @@ func CompilerFor(contentType string) Compiler {
 	return nil
 }
 
-func (e *Engine) expandStage(source string) *Document {
+func (e *Engine) expandStage(source string, lazily bool) *Document {
 	// THE REGISTRY COMMENT GOES INTO THE DOCUMENT, and it has to: SPEC
 	// §2.0.1 makes staleness a comparison between the registry a document
 	// WAS expanded under and the one in force now, and a document carrying
@@ -490,7 +504,7 @@ func (e *Engine) expandStage(source string) *Document {
 	// same path `ExpandTree` takes, with the registry comment parsed in
 	// rather than inserted, which is what it has always been.
 	t := compileHTML([]byte(source))
-	return e.expandBuilt(t, e.registryComment() != "", false)
+	return e.expandBuilt(t, e.registryComment() != "", false, lazily)
 }
 
 // newDocument is a Document around a built tree's arenas.
@@ -520,7 +534,7 @@ func (e *Engine) newDocument(t *TreeBuilder) *Document {
 // everything `Expand` did after its parse, unchanged. `insert` puts the
 // engine's registry comment in as the document's first child, which a
 // parsed document has instead had prepended to its source.
-func (e *Engine) expandBuilt(t *TreeBuilder, prepended, insert bool) *Document {
+func (e *Engine) expandBuilt(t *TreeBuilder, prepended, insert, lazily bool) *Document {
 	if t.used {
 		panic(treeErr(usedTree))
 	}
@@ -548,6 +562,12 @@ func (e *Engine) expandBuilt(t *TreeBuilder, prepended, insert bool) *Document {
 	// THE USER-AGENT SHADOW TREES FIRST (D859): `<details>`' §15.5.5 tree,
 	// which no markup can attach, so that assignment sees its slots.
 	slots.UaShadows(d.Nodes, d.Attrs, d.Text)
+	// THE LAZY RENDER'S NODE MARK (BG2b, D1660): every candidate host's
+	// shadow tree numbered after every other node, before anything but the
+	// expansion record has read a node number.
+	if lazily {
+		d.markLazy()
+	}
 	slots.Assign(d.SlotOf, d.Nodes, d.Attrs, d.Text)
 	// THE CONFIG'S SHEETS FIRST, so that a user-agent sheet is in the
 	// cascade before the document's own and loses to it on origin.
@@ -679,6 +699,16 @@ func (r *run) step(d *Document, el int32) {
 // noteExpansion and noteReach write the expansion record (BG2a, D1642):
 // an applied answer's parts, and a `ctx.expand`/`ctx.state` that reached
 // into a shadow tree from outside it.
+// markLazy takes the node mark (`lazy/lz-mark`, BG2b, D1660).
+func (d *Document) markLazy() {
+	d.lazyMarks = port.NewCells()
+	if d.xr == nil {
+		d.lazyMark = dom.NodeCount(d.Nodes)
+		return
+	}
+	d.lazyMark = lazy.LzMark(d.Nodes, d.xr, d.Attrs, d.Text, d.lazyMarks)
+}
+
 func (d *Document) noteExpansion(el, flags int32) {
 	if d.xr == nil {
 		d.xr = port.NewCells()
@@ -3270,7 +3300,7 @@ func (e *Engine) Render(source string, m Medium) (pdf []byte, err error) {
 func (e *Engine) render(source string, m Medium) []byte {
 	leave := e.cfg.execution.Enter()
 	defer leave()
-	d := e.expand(source)
+	d := e.expandAs(source, true)
 	d.resolve(e)
 	p := e.project(d, m)
 	// D1462: what a `Packs` obtained for this render's warnings, registered
@@ -3510,7 +3540,7 @@ func (e *Engine) RenderTo(w io.Writer, source string, m Medium) (err error) {
 	defer recovered(&err)
 	leave := e.cfg.execution.Enter()
 	defer leave()
-	d := e.expand(source)
+	d := e.expandAs(source, true)
 	d.resolve(e)
 	p := e.project(d, m)
 	if next := e.packed(p); next != nil {

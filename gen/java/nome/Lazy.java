@@ -448,6 +448,205 @@ final class Lazy {
         }
         return Port.cellsLen(out) / 2;
     }
+    public static int lzCandidate(Port.Cells xr, Port.Cells nodes, Port.Cells attrs, Port.Cells text, int host) {
+        // 1 when `host` got a shadow answer this run, its light children
+        // were not replaced, nothing reached into it and its shadow tree
+        // names no resource: the reasons `lz-reason` asks that need no
+        // cascade, all clear.
+        int flags = lzFlagsOf(xr, host);
+        if (flags < 0) {
+            return 0;
+        }
+        if (lzHas(flags, Expand.xaShadow()) == 0) {
+            return 0;
+        }
+        if (lzHas(flags, Expand.xaChildren()) == 1) {
+            return 0;
+        }
+        if (lzHas(flags, 16) == 1) {
+            return 0;
+        }
+        if (Dom.nodeAt(nodes, host, Dom.nfShadow()) < 0) {
+            return 0;
+        }
+        if (lzShadowFetches(nodes, attrs, text, host) == 1) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int lzOwn(Port.Cells owner, Port.Cells nodes, int root, int k) {
+        // Every node under `root` -- shadow roots and template contents
+        // included -- that no earlier host took, given to host `k`.
+        // Answers how many.
+        Port.Cells stack = Port.newCells();
+        int count = 0;
+        Port.cellsPush(stack, root);
+        while (Port.cellsLen(stack) > 0) {
+            int top = Port.cellsLen(stack) - 1;
+            int n = Port.cellsAt(stack, top);
+            Port.cellsDrop(stack, top);
+            if (Port.cellsAt(owner, n) < 0) {
+                Port.cellsSet(owner, n, k);
+                count += 1;
+                if (Dom.nodeAt(nodes, n, Dom.nfKind()) == Dom.nkElement()) {
+                    int sh = Dom.nodeAt(nodes, n, Dom.nfShadow());
+                    if (sh >= 0) {
+                        Port.cellsPush(stack, sh);
+                    }
+                }
+                int c = Dom.firstChild(nodes, n);
+                while (c >= 0) {
+                    Port.cellsPush(stack, c);
+                    c = Dom.nodeAt(nodes, c, Dom.nfNext());
+                }
+            }
+        }
+        return count;
+    }
+    public static int lzContainer(int kind) {
+        // Does a node of this kind hold children in `nf-first`/`nf-last`
+        // (a doctype and a processing instruction hold text there)?
+        if ((kind == Dom.nkElement()) || (kind == Dom.nkDocument())) {
+            return 1;
+        }
+        if ((kind == Dom.nkFragment()) || (kind == Dom.nkShadow())) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int lzRenum(Port.Cells newid, int v) {
+        if (v < 0) {
+            return v;
+        }
+        return Port.cellsAt(newid, v);
+    }
+    public static int lzMark(Port.Cells nodes, Port.Cells xr, Port.Cells attrs, Port.Cells text, Port.Cells marks) {
+        // Every candidate host's shadow tree renumbered to the end of the
+        // arena (the section's head says why and in what order), the
+        // expansion record with it. `marks` gets three cells a host moved:
+        // the host, its tree's first node and one past its last. Answers
+        // the mark -- the first moved node -- or the node count when no
+        // host is a candidate, and then nothing moved.
+        Port.cellsDrop(marks, 0);
+        // No expansion this run (every document without an expander): one
+        // length read, nothing allocated.
+        if (Port.cellsLen(xr) == 0) {
+            return Dom.nodeCount(nodes);
+        }
+        int n = Dom.nodeCount(nodes);
+        Port.Cells owner = Port.newCells();
+        Port.Cells hosts = Port.newCells();
+        int moved = 0;
+        int i = 0;
+        Port.cellsFill(owner, n, -1);
+        while (i < Port.cellsLen(xr)) {
+            int el = Port.cellsAt(xr, i);
+            if ((Port.cellsAt(xr, i + 1) >= 0) && ((el >= 0) && (el < n))) {
+                if (Port.cellsAt(owner, el) < 0) {
+                    if (lzCandidate(xr, nodes, attrs, text, el) == 1) {
+                        int root = Dom.nodeAt(nodes, el, Dom.nfShadow());
+                        if (Port.cellsAt(owner, root) < 0) {
+                            moved += lzOwn(owner, nodes, root, Port.cellsLen(hosts));
+                            Port.cellsPush(hosts, el);
+                        }
+                    }
+                }
+            }
+            i += 2;
+        }
+        if (moved == 0) {
+            return n;
+        }
+        // THE NEW NUMBERS by a counting sort on the owner: the unmoved
+        // nodes first, then each host's, every group in id order.
+        int h = Port.cellsLen(hosts);
+        Port.Cells start = Port.newCells();
+        Port.Cells newid = Port.newCells();
+        int mark = n - moved;
+        Port.cellsFill(start, h + 1, 0);
+        Port.cellsFill(newid, n, 0);
+        i = 0;
+        while (i < n) {
+            int o = Port.cellsAt(owner, i);
+            if (o >= 0) {
+                Port.cellsSet(start, o + 1, Port.cellsAt(start, o + 1) + 1);
+            }
+            i += 1;
+        }
+        Port.cellsSet(start, 0, mark);
+        i = 1;
+        while (i <= h) {
+            Port.cellsSet(start, i, Port.cellsAt(start, i) + Port.cellsAt(start, i - 1));
+            i += 1;
+        }
+        // `start` k is now where host k's tree begins.
+        int low = 0;
+        i = 0;
+        while (i < n) {
+            int o2 = Port.cellsAt(owner, i);
+            if (o2 < 0) {
+                Port.cellsSet(newid, i, low);
+                low += 1;
+            } else {
+                Port.cellsSet(newid, i, Port.cellsAt(start, o2));
+                Port.cellsSet(start, o2, Port.cellsAt(start, o2) + 1);
+            }
+            i += 1;
+        }
+        // THE ARENA REWRITTEN from a copy, every link renumbered.
+        Port.Cells old = Port.newCells();
+        int stride = Dom.nodeStride();
+        int total = Port.cellsLen(nodes);
+        int c = 0;
+        while (c < total) {
+            Port.cellsPush(old, Port.cellsAt(nodes, c));
+            c += 1;
+        }
+        i = 0;
+        while (i < n) {
+            int from = i * stride;
+            int to = Port.cellsAt(newid, i) * stride;
+            int kind = Port.cellsAt(old, from);
+            int f = 0;
+            while (f < stride) {
+                int v = Port.cellsAt(old, from + f);
+                if ((f == Dom.nfParent()) || ((f == Dom.nfNext()) || ((f == Dom.nfPrev()) || (f == Dom.nfFlatParent())))) {
+                    v = lzRenum(newid, v);
+                }
+                if ((f == Dom.nfFirst()) || (f == Dom.nfLast())) {
+                    if (lzContainer(kind) == 1) {
+                        v = lzRenum(newid, v);
+                    }
+                }
+                if (f == Dom.nfShadow()) {
+                    if (kind == Dom.nkElement()) {
+                        v = lzRenum(newid, v);
+                    }
+                }
+                Port.cellsSet(nodes, to + f, v);
+                f += 1;
+            }
+            i += 1;
+        }
+        i = 0;
+        while (i < Port.cellsLen(xr)) {
+            Port.cellsSet(xr, i, lzRenum(newid, Port.cellsAt(xr, i)));
+            i += 2;
+        }
+        // Each host's three cells: where its tree now lies (`start` k
+        // advanced to one past host k's last node).
+        int at = mark;
+        int k = 0;
+        while (k < h) {
+            int past = Port.cellsAt(start, k);
+            Port.cellsPush(marks, Port.cellsAt(newid, Port.cellsAt(hosts, k)));
+            Port.cellsPush(marks, at);
+            Port.cellsPush(marks, past);
+            at = past;
+            k += 1;
+        }
+        return mark;
+    }
     public static int lzSay(Port.Bytes out, int w) {
         int at = lzWordAt(w);
         int n = lzWordLen(w);

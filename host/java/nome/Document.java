@@ -29,6 +29,12 @@ public final class Document {
     /// each shadow tree another expansion reached into, which `Lazy.lzReport`
     /// reads. The one fact the tree cannot keep.
     final Port.Cells xr = Port.newCells();
+    /// The lazy render's node mark (BG2b, D1660): `Lazy.lzMark` numbered every
+    /// candidate host's shadow tree after every other node, in render and
+    /// renderTo alone. Three cells a host it moved (the host, its tree's first
+    /// node, one past its last); lazyMark is the first moved node, -1 untaken.
+    int lazyMark = -1;
+    final Port.Cells lazyMarks = Port.newCells();
 
     private final boolean quirks;
     /** See `deferred`. Per RESOLVE call and not per document. */

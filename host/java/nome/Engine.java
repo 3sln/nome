@@ -927,7 +927,7 @@ public final class Engine {
     }
 
     private void renderToStage(String source, Medium m, java.io.OutputStream out) {
-        Document d = expand(source);
+        Document d = expandLazily(source);
         d.resolve(this);
         Projection p = project(d, m);
         Packs ps = cfg.packsAnswer;
@@ -1061,7 +1061,7 @@ public final class Engine {
      */
     public byte[] render(String source, Medium m) { return NomeException.guard(() -> { try (var scope = scope()) { return renderStage(source, m); } }); }
     private byte[] renderStage(String source, Medium m) {
-        Document d = expand(source);
+        Document d = expandLazily(source);
         d.resolve(this);
         Projection p = project(d, m);
         // D1462: what the config's `Packs` obtained for this render's
@@ -1077,8 +1077,12 @@ public final class Engine {
     }
 
     public Document expand(String source) { return NomeException.guard(() -> { try (var scope = scope()) { return expandTimed(source); } }); }
-    private Document expandTimed(String source) { long started=System.nanoTime(); Document result=expandStage(source);Limits.lkStage(System.nanoTime()-started); return result; }
-    private Document expandStage(String source) {
+    private Document expandTimed(String source) { return expandTimed(source, false); }
+    // The lazy render's expansion (BG2b, D1660): render and renderTo take the
+    // node mark after the fixpoint; expand is the eager form (SPEC 2.0.4).
+    private Document expandLazily(String source) { return NomeException.guard(() -> { try (var scope = scope()) { return expandTimed(source, true); } }); }
+    private Document expandTimed(String source, boolean lazily) { long started=System.nanoTime(); Document result=expandStage(source, lazily);Limits.lkStage(System.nanoTime()-started); return result; }
+    private Document expandStage(String source, boolean lazily) {
         // THE REGISTRY COMMENT IS PREPENDED TO THE SOURCE rather than spliced
         // into the tree (P7.1 slice 5), because a comment is a NODE and building
         // one by hand is DOM surgery the parser already does correctly -- and
@@ -1090,7 +1094,7 @@ public final class Engine {
         // AN HTML DOCUMENT IS THE HTML COMPILER'S DOM, EXPANDED (D1467), with
         // the registry comment parsed in rather than inserted.
         return expandBuilt(TreeBuilder.compileHtml(b),
-                           !registryComment().isEmpty(), false);
+                           !registryComment().isEmpty(), false, lazily);
     }
 
     /**
@@ -1121,13 +1125,13 @@ public final class Engine {
     private Document expandTreeTimed(TreeBuilder t) {
         long started = System.nanoTime();
         t.finish();
-        Document result = expandBuilt(t, false, true);
+        Document result = expandBuilt(t, false, true, false);
         Limits.lkStage(System.nanoTime() - started);
         return result;
     }
 
     private Document expandBuilt(TreeBuilder t, boolean prepended,
-                                 boolean insert) {
+                                 boolean insert, boolean lazily) {
         t.take();
         Port.Cells slotOf = Port.newCells();
         Document d = new Document(t.nodes, t.attrs, t.text, slotOf, t.doc,
@@ -1167,6 +1171,10 @@ public final class Engine {
         // the same reason -- a slot's assignment is a function of the tree.
         // THE USER-AGENT SHADOW TREES FIRST (D859): `<details>`' §15.5.5.
         Slots.uaShadows(d.nodes, d.attrs, d.text);
+        // THE LAZY RENDER'S NODE MARK (BG2b, D1660): every candidate host's
+        // shadow tree numbered after every other node, before anything but the
+        // expansion record has read a node number.
+        if (lazily) d.lazyMark = Lazy.lzMark(d.nodes, d.xr, d.attrs, d.text, d.lazyMarks);
         Slots.assign(d.slotOf, d.nodes, d.attrs, d.text);
         // THE CONFIG'S SHEETS FIRST, so that a user-agent sheet is in the
         // cascade before the document's own and loses to it on origin.

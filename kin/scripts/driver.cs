@@ -1576,6 +1576,9 @@ static class Driver {
         // NOME_PACK_* (D1462): pack requests, the Go driver's knobs.
         PackSet = PacksFromEnv();
         if (PackSet != null) cfg.Packs(PackSet);
+        // NOME_EXPANDERS (BG2b, D1660): see the Go driver.
+        var expanderPath = System.Environment.GetEnvironmentVariable("NOME_EXPANDERS");
+        if (!string.IsNullOrEmpty(expanderPath)) WithExpanders(cfg, expanderPath);
         int colon = baseUrl.IndexOf(':');
         string scheme = colon < 0 ? "" : baseUrl.Substring(0, colon);
         cfg.Resolver(scheme, u => {
@@ -1596,6 +1599,38 @@ static class Driver {
         return new Nome.Engine(cfg);
     }
 
+    // NOME_EXPANDERS' lines registered (BG2b, D1660), the Go driver's
+    // withExpanders: per tag, in the order the file first names it, a shadow
+    // root, a children replacement, or an ask (ctx.expand of the first element
+    // with a tag).
+    static void WithExpanders(Nome.Engine.Config cfg, string path) {
+        var order = new System.Collections.Generic.List<string>();
+        var parts = new System.Collections.Generic.Dictionary<string, System.Collections.Generic.List<string[]>>();
+        foreach (var line in System.IO.File.ReadAllText(path).Split('\n')) {
+            var f = line.Trim().Split(' ', 3);
+            if (f.Length < 2) continue;
+            if (!parts.ContainsKey(f[0])) { order.Add(f[0]); parts[f[0]] = new System.Collections.Generic.List<string[]>(); }
+            parts[f[0]].Add(new[] { f[1], f.Length > 2 ? f[2] : "" });
+        }
+        foreach (var tag in order) {
+            var ps = parts[tag];
+            cfg.Expander(tag, (Nome.Context ctx) => {
+                var a = new Nome.Answer();
+                foreach (var p in ps) {
+                    if (p[0] == "shadow") a = a.WithShadow(p[1]);
+                    else if (p[0] == "children") a = a.WithChildren(p[1]);
+                    else if (p[0] == "ask") {
+                        var d = ctx.Document();
+                        foreach (int el in d.Elements()) {
+                            if (d.TagName(el) == p[1]) { ctx.Expand(el); break; }
+                        }
+                    }
+                }
+                return a;
+            });
+        }
+    }
+
     static int Render(string file, string baseUrl, string root) {
         var eng = Make(baseUrl, root);
         string html=Source(file);
@@ -1610,6 +1645,13 @@ static class Driver {
             hd.Resolve(eng);
             hd.Resolve(eng);
             pdf = eng.Emit(eng.Project(hd, medium), hd);
+        } else if (!string.IsNullOrEmpty(System.Environment.GetEnvironmentVariable("NOME_EXPANDERS"))
+                   && System.Environment.GetEnvironmentVariable("NOME_RENDER_LAZY") != "1") {
+            // BG2b (D1660): with expanders and without NOME_RENDER_LAZY, the
+            // staged render, the eager form; this arm's render is Engine.Render.
+            var sd = eng.Expand(html);
+            sd.Resolve(eng);
+            pdf = eng.Emit(eng.Project(sd, medium), sd);
         } else if (System.Environment.GetEnvironmentVariable("NOME_DRIVER_TREE")=="1") {
             var td = eng.ExpandTree(ReplayTree(html));
             td.Resolve(eng);

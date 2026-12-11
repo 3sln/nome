@@ -149,6 +149,13 @@ public class Render {
         java.util.List<String> packLog = new java.util.ArrayList<>();
         Packs packs = packsFromEnv(packLog);
         if (packs != null) cfg.packs(packs);
+        // NOME_EXPANDERS and NOME_RENDER_LAZY (BG2b, D1660): see the Go driver.
+        // This arm's render is `Engine.render` already; with expanders and
+        // without NOME_RENDER_LAZY it is the staged one, the eager form.
+        String expanderPath = System.getenv("NOME_EXPANDERS");
+        boolean staged = expanderPath != null && !expanderPath.isEmpty()
+                         && !"1".equals(System.getenv("NOME_RENDER_LAZY"));
+        if (expanderPath != null && !expanderPath.isEmpty()) withExpanders(cfg, expanderPath);
         int colon = base.indexOf(':');
         cfg.resolver(colon < 0 ? "" : base.substring(0, colon), u -> {
             if (!u.startsWith(b)) return Resources.Outcome.absent();
@@ -190,6 +197,10 @@ public class Render {
             hd.resolve(eng);
             hd.resolve(eng);
             pdf = eng.emit(eng.project(hd, medium), hd);
+        } else if (staged) {
+            Document sd = eng.expand(html);
+            sd.resolve(eng);
+            pdf = eng.emit(eng.project(sd, medium), sd);
         } else if ("1".equals(System.getenv("NOME_DRIVER_TREE"))) {
             Document td = eng.expandTree(replayTree(html));
             td.resolve(eng);
@@ -331,6 +342,40 @@ public class Render {
                     replayWalk(nodes, attrs, text, t, frag, made);
                 replayWalk(nodes, attrs, text, t, c, made);
             }
+        }
+    }
+
+    /// NOME_EXPANDERS' lines registered (BG2b, D1660), the Go driver's
+    /// `withExpanders`: per tag, in the order the file first names it, a shadow
+    /// root, a children replacement, or an `ask` (`ctx.expand` of the first
+    /// element with a tag).
+    static void withExpanders(Engine.Config cfg, String path) throws java.io.IOException {
+        java.util.LinkedHashMap<String, java.util.List<String[]>> parts = new java.util.LinkedHashMap<>();
+        for (String line : Files.readString(Path.of(path)).split("\n")) {
+            String[] f = line.trim().split(" ", 3);
+            if (f.length < 2) continue;
+            parts.computeIfAbsent(f[0], k -> new java.util.ArrayList<>())
+                 .add(new String[] {f[1], f.length > 2 ? f[2] : ""});
+        }
+        for (java.util.Map.Entry<String, java.util.List<String[]>> en : parts.entrySet()) {
+            final java.util.List<String[]> ps = en.getValue();
+            cfg.expander(en.getKey(), (Context ctx) -> {
+                Answer a = new Answer();
+                for (String[] p : ps) {
+                    if (p[0].equals("shadow")) a = a.withShadow(p[1]);
+                    else if (p[0].equals("children")) a = a.withChildren(p[1]);
+                    else if (p[0].equals("ask")) {
+                        Document d = ctx.document();
+                        for (int el : d.elements()) {
+                            if (d.tagName(el).equals(p[1])) {
+                                ctx.expand(el);
+                                break;
+                            }
+                        }
+                    }
+                }
+                return a;
+            });
         }
     }
 }

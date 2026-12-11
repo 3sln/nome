@@ -453,6 +453,205 @@ pub fn lz_hosts(mut out: &mut crate::port::Cells, xr: &mut crate::port::Cells, n
     }
     return crate::port::cells_len(out) / 2;
 }
+pub fn lz_candidate(xr: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, host: i32) -> i32 {
+    // 1 when `host` got a shadow answer this run, its light children
+    // were not replaced, nothing reached into it and its shadow tree
+    // names no resource: the reasons `lz-reason` asks that need no
+    // cascade, all clear.
+    let flags: i32 = lz_flags_of(xr, host);
+    if flags < 0 {
+        return 0;
+    }
+    if lz_has(flags, xa_shadow()) == 0 {
+        return 0;
+    }
+    if lz_has(flags, xa_children()) == 1 {
+        return 0;
+    }
+    if lz_has(flags, 16) == 1 {
+        return 0;
+    }
+    if node_at(nodes, host, nf_shadow()) < 0 {
+        return 0;
+    }
+    if lz_shadow_fetches(nodes, attrs, text, host) == 1 {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn lz_own(mut owner: &mut crate::port::Cells, nodes: &mut crate::port::Cells, root: i32, k: i32) -> i32 {
+    // Every node under `root` -- shadow roots and template contents
+    // included -- that no earlier host took, given to host `k`.
+    // Answers how many.
+    let stack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut count: i32 = 0;
+    crate::port::cells_push(stack, root);
+    while crate::port::cells_len(stack) > 0 {
+        let top: i32 = crate::port::cells_len(stack) - 1;
+        let n: i32 = crate::port::cells_at(stack, top);
+        crate::port::cells_drop(stack, top);
+        if crate::port::cells_at(owner, n) < 0 {
+            crate::port::cells_set(owner, n, k);
+            count += 1;
+            if node_at(nodes, n, nf_kind()) == nk_element() {
+                let sh: i32 = node_at(nodes, n, nf_shadow());
+                if sh >= 0 {
+                    crate::port::cells_push(stack, sh);
+                }
+            }
+            let mut c: i32 = first_child(nodes, n);
+            while c >= 0 {
+                crate::port::cells_push(stack, c);
+                c = node_at(nodes, c, nf_next());
+            }
+        }
+    }
+    return count;
+}
+pub(crate) fn lz_container(kind: i32) -> i32 {
+    // Does a node of this kind hold children in `nf-first`/`nf-last`
+    // (a doctype and a processing instruction hold text there)?
+    if (kind == nk_element()) || (kind == nk_document()) {
+        return 1;
+    }
+    if (kind == nk_fragment()) || (kind == nk_shadow()) {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn lz_renum(newid: &mut crate::port::Cells, v: i32) -> i32 {
+    if v < 0 {
+        return v;
+    }
+    return crate::port::cells_at(newid, v);
+}
+pub fn lz_mark(mut nodes: &mut crate::port::Cells, mut xr: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, mut marks: &mut crate::port::Cells) -> i32 {
+    // Every candidate host's shadow tree renumbered to the end of the
+    // arena (the section's head says why and in what order), the
+    // expansion record with it. `marks` gets three cells a host moved:
+    // the host, its tree's first node and one past its last. Answers
+    // the mark -- the first moved node -- or the node count when no
+    // host is a candidate, and then nothing moved.
+    crate::port::cells_drop(marks, 0);
+    // No expansion this run (every document without an expander): one
+    // length read, nothing allocated.
+    if crate::port::cells_len(xr) == 0 {
+        return node_count(nodes);
+    }
+    let n: i32 = node_count(nodes);
+    let owner: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let hosts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut moved: i32 = 0;
+    let mut i: i32 = 0;
+    crate::port::cells_fill(owner, n, -1);
+    while i < crate::port::cells_len(xr) {
+        let el: i32 = crate::port::cells_at(xr, i);
+        if (crate::port::cells_at(xr, i + 1) >= 0) && ((el >= 0) && (el < n)) {
+            if crate::port::cells_at(owner, el) < 0 {
+                if lz_candidate(xr, nodes, attrs, text, el) == 1 {
+                    let root: i32 = node_at(nodes, el, nf_shadow());
+                    if crate::port::cells_at(owner, root) < 0 {
+                        moved += lz_own(owner, nodes, root, crate::port::cells_len(hosts));
+                        crate::port::cells_push(hosts, el);
+                    }
+                }
+            }
+        }
+        i += 2;
+    }
+    if moved == 0 {
+        return n;
+    }
+    // THE NEW NUMBERS by a counting sort on the owner: the unmoved
+    // nodes first, then each host's, every group in id order.
+    let h: i32 = crate::port::cells_len(hosts);
+    let start: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let newid: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mark: i32 = n - moved;
+    crate::port::cells_fill(start, h + 1, 0);
+    crate::port::cells_fill(newid, n, 0);
+    i = 0;
+    while i < n {
+        let o: i32 = crate::port::cells_at(owner, i);
+        if o >= 0 {
+            crate::port::cells_set(start, o + 1, crate::port::cells_at(start, o + 1) + 1);
+        }
+        i += 1;
+    }
+    crate::port::cells_set(start, 0, mark);
+    i = 1;
+    while i <= h {
+        crate::port::cells_set(start, i, crate::port::cells_at(start, i) + crate::port::cells_at(start, i - 1));
+        i += 1;
+    }
+    // `start` k is now where host k's tree begins.
+    let mut low: i32 = 0;
+    i = 0;
+    while i < n {
+        let o2: i32 = crate::port::cells_at(owner, i);
+        if o2 < 0 {
+            crate::port::cells_set(newid, i, low);
+            low += 1;
+        } else {
+            crate::port::cells_set(newid, i, crate::port::cells_at(start, o2));
+            crate::port::cells_set(start, o2, crate::port::cells_at(start, o2) + 1);
+        }
+        i += 1;
+    }
+    // THE ARENA REWRITTEN from a copy, every link renumbered.
+    let old: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let stride: i32 = node_stride();
+    let total: i32 = crate::port::cells_len(nodes);
+    let mut c: i32 = 0;
+    while c < total {
+        crate::port::cells_push(old, crate::port::cells_at(nodes, c));
+        c += 1;
+    }
+    i = 0;
+    while i < n {
+        let from: i32 = i * stride;
+        let to: i32 = crate::port::cells_at(newid, i) * stride;
+        let kind: i32 = crate::port::cells_at(old, from);
+        let mut f: i32 = 0;
+        while f < stride {
+            let mut v: i32 = crate::port::cells_at(old, from + f);
+            if (f == nf_parent()) || ((f == nf_next()) || ((f == nf_prev()) || (f == nf_flat_parent()))) {
+                v = lz_renum(newid, v);
+            }
+            if (f == nf_first()) || (f == nf_last()) {
+                if lz_container(kind) == 1 {
+                    v = lz_renum(newid, v);
+                }
+            }
+            if f == nf_shadow() {
+                if kind == nk_element() {
+                    v = lz_renum(newid, v);
+                }
+            }
+            crate::port::cells_set(nodes, to + f, v);
+            f += 1;
+        }
+        i += 1;
+    }
+    i = 0;
+    while i < crate::port::cells_len(xr) {
+        crate::port::cells_set(xr, i, lz_renum(newid, crate::port::cells_at(xr, i)));
+        i += 2;
+    }
+    // Each host's three cells: where its tree now lies (`start` k
+    // advanced to one past host k's last node).
+    let mut at: i32 = mark;
+    let mut k: i32 = 0;
+    while k < h {
+        let past: i32 = crate::port::cells_at(start, k);
+        crate::port::cells_push(marks, crate::port::cells_at(newid, crate::port::cells_at(hosts, k)));
+        crate::port::cells_push(marks, at);
+        crate::port::cells_push(marks, past);
+        at = past;
+        k += 1;
+    }
+    return mark;
+}
 pub(crate) fn lz_say(mut out: &mut Vec<u8>, w: i32) -> i32 {
     let at: i32 = lz_word_at(w);
     let n: i32 = lz_word_len(w);

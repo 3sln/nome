@@ -491,6 +491,9 @@ fn main() {
     let pack_log: std::rc::Rc<std::cell::RefCell<Vec<String>>> = Default::default();
     let packs = packs_from_env(pack_log.clone());
     if packs.is_some() { cfg.packs(packs.clone()); }
+    // NOME_EXPANDERS and NOME_RENDER_LAZY (BG2b, D1660): the Go driver's.
+    let expanders = std::env::var("NOME_EXPANDERS").map(|v| !v.is_empty()).unwrap_or(false);
+    if expanders { with_expanders(&mut cfg, &std::env::var("NOME_EXPANDERS").unwrap()); }
     for (origin, path) in o.sheets.iter() {
         let css = match std::fs::read_to_string(path) {
             Ok(s) => s,
@@ -522,6 +525,13 @@ fn main() {
     }
 
     let eng = nome_api::Engine::new(&cfg);
+    if o.stage == "render" && std::env::var("NOME_RENDER_LAZY").as_deref() == Ok("1") {
+        write_pdf(&ok(eng.render(&src, nome_api::Medium {
+            inline: 40800, first_room: 52800, next_room: 52800,
+            mode: nome::wm::wm_horizontal_tb(), dir: nome::wm::wm_ltr(),
+        })));
+        return;
+    }
     // NOME_DRIVER_HISTORY=<file> (D1506): that document rendered first on this
     // engine and the input resolved twice; the Go half's comment has the rest.
     let history = std::env::var("NOME_DRIVER_HISTORY").unwrap_or_default();
@@ -539,6 +549,10 @@ fn main() {
         ok(eng.expand(&src))
     };
     let mut resolved = 0;
+    if o.root.is_empty() && expanders {
+        // The staged render resolves as `Engine::render` does (BG2b).
+        ok(d.resolve(&eng));
+    }
     if !o.root.is_empty() {
         resolved = ok(d.resolve(&eng));
         if !history.is_empty() { ok(d.resolve(&eng)); }
@@ -573,17 +587,9 @@ fn main() {
             render(&format!("{}{}",src,r#"<svg width="8" height="8"><rect width="8" height="8" fill="red"/></svg>"#));
             assert_eq!(pdf,render(&src),"reordered SVG documents changed PDF");
         }
-        // STREAMED (D1230), as the Go half says.
         drop(p);
         drop(d);
-        use std::io::Write;
-        let stdout = std::io::stdout();
-        let mut w = std::io::BufWriter::with_capacity(1 << 16, stdout.lock());
-        write!(w, "{}", pdf.len()).unwrap();
-        for c in &pdf {
-            write!(w, " {}", c).unwrap();
-        }
-        w.flush().unwrap();
+        write_pdf(&pdf);
         return;
     }
     let text = d.marshal();
@@ -2847,4 +2853,57 @@ fn replay_tree(src: &str) -> nome_api::TreeBuilder {
 #[allow(dead_code)]
 fn ok<T>(r: Result<T, nome_api::Error>) -> T {
     r.unwrap_or_else(|e| panic!("{}", e))
+}
+
+/// A render's file as its length and then its bytes. STREAMED (D1230), as the
+/// Go half says.
+fn write_pdf(pdf: &[u8]) {
+    use std::io::Write;
+    let stdout = std::io::stdout();
+    let mut w = std::io::BufWriter::with_capacity(1 << 16, stdout.lock());
+    write!(w, "{}", pdf.len()).unwrap();
+    for c in pdf {
+        write!(w, " {}", c).unwrap();
+    }
+    w.flush().unwrap();
+}
+
+/// NOME_EXPANDERS' lines registered (BG2b, D1660), the Go driver's
+/// `withExpanders`: per tag, in the order the file first names it, a shadow
+/// root, a children replacement, or an `ask` (`ctx.expand` of the first
+/// element with a tag).
+fn with_expanders(cfg: &mut nome_api::Config, path: &str) {
+    let text = std::fs::read_to_string(path).unwrap_or_else(|e| die(&format!("{}", e)));
+    let mut tags: Vec<String> = Vec::new();
+    let mut parts: std::collections::HashMap<String, Vec<(String, String)>> = Default::default();
+    for line in text.split('\n') {
+        let f: Vec<&str> = line.trim().splitn(3, ' ').collect();
+        if f.len() < 2 { continue; }
+        if !parts.contains_key(f[0]) { tags.push(f[0].to_string()); }
+        let body = if f.len() > 2 { f[2].to_string() } else { String::new() };
+        parts.entry(f[0].to_string()).or_default().push((f[1].to_string(), body));
+    }
+    for tag in tags {
+        let ps = parts.remove(&tag).unwrap();
+        cfg.expander(&tag, move |ctx: &mut nome_api::Context| {
+            let mut a = nome_api::Answer::default();
+            for (kind, body) in ps.iter() {
+                match kind.as_str() {
+                    "shadow" => a.shadow = body.clone(),
+                    "children" => a.children = body.clone(),
+                    "ask" => {
+                        let els = ctx.document().elements();
+                        for el in els {
+                            if ctx.document().tag_name(el) == *body {
+                                ctx.expand(el);
+                                break;
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            a
+        }, None);
+    }
 }

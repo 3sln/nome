@@ -14,11 +14,21 @@ statement name (`string-set`) and "Page X of Y".
                  [--seed S] [-o out.html]
     financial.py --pages P ...       # N from the calibration below
 
+    financial.py ... --shadow dsd|expander   # the tables in ONE host's shadow tree
+
 Variants:
   single    one table holding every row (the owner's case);
   split     tables of --table-rows body rows each (default 500, ~15 pages),
             each with its own caption, thead and tfoot;
   sections  six statement sections (h2), each with one table per entity (h3).
+
+--shadow puts every table in the shadow tree of one `<x-ledger>` host (BG2b,
+D1660): `dsd` as a declarative shadow root in the input (an input shadow root
+is rendered eagerly, SPEC 2.0.4), `expander` as an empty `<x-ledger>` whose
+expander answers the shadow markup, written beside the output as
+`<output>.shadow.html` (only an EXPANDED host can be laid out lazily). The
+table rules move into the shadow tree's own sheet (outer selectors do not
+reach it); the cover, the first heading and the page boxes stay outside.
 
 Same arguments, same bytes: everything comes from one seeded PRNG and no
 clock. ROWS_PER_PAGE is measured (docs/research/stress-financial-2026-12.md):
@@ -146,10 +156,18 @@ def table(rng, rows, caption=None, first_code=100000):
     return ''.join(out), code
 
 
-def document(rows, variant='single', size='A4', seed=1607, table_rows=500):
+TABLE_RULES = CSS[CSS.index('table {'):] % {}
+HOST_CSS = 'x-ledger { display: block; }\n'
+
+
+def document(rows, variant='single', size='A4', seed=1607, table_rows=500, shadow='none'):
+    """The document, and with --shadow the ledger's shadow markup (else None)."""
     rng = random.Random(seed)
+    css = CSS % {'size': size}
+    if shadow != 'none':
+        css = css[:css.index('table {')] + HOST_CSS
     parts = ['<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Example Holdings plc: consolidated ledger 2026</title>',
-             '<style>%s</style></head><body>' % (CSS % {'size': size}),
+             '<style>%s</style></head><body>' % css,
              '<section class="cover"><h1>Example Holdings plc</h1><p>Consolidated general ledger and statements</p>'
              '<p>Year ended 31 December 2026</p><p>All amounts in USD; negatives in parentheses</p></section>']
     lead = ('<p class="lead">Amounts are unaudited management figures. Variance compares the current year with '
@@ -179,8 +197,20 @@ def document(rows, variant='single', size='A4', seed=1607, table_rows=500):
                 parts.append(t)
     else:
         raise SystemExit('unknown variant %r' % variant)
-    parts.append('</body></html>\n')
-    return ''.join(parts)
+    if shadow == 'none':
+        parts.append('</body></html>\n')
+        return ''.join(parts), None
+    # single/split: the heading and its lead stay outside (parts[3]); sections:
+    # its headings go in with the tables (string-set reads the flat tree).
+    keep = 4 if variant in ('single', 'split') else 3
+    inner = '<style>%s</style>' % TABLE_RULES + ''.join(parts[keep:])
+    outer = parts[:keep]
+    if shadow == 'dsd':
+        outer.append('<x-ledger><template shadowrootmode="open">%s</template></x-ledger>' % inner)
+    else:
+        outer.append('<x-ledger></x-ledger>')
+    outer.append('</body></html>\n')
+    return ''.join(outer), inner
 
 
 def main():
@@ -192,13 +222,20 @@ def main():
     ap.add_argument('--size', choices=['A4', 'letter'], default='A4')
     ap.add_argument('--seed', type=int, default=1607)
     ap.add_argument('--table-rows', type=int, default=500, help='split: body rows per table (default 500, ~15 pages)')
+    ap.add_argument('--shadow', choices=['none', 'dsd', 'expander'], default='none',
+                    help="the tables in one <x-ledger> host's shadow tree (BG2b)")
     ap.add_argument('-o', '--output')
     a = ap.parse_args()
     rows = a.rows if a.rows is not None else max(1, int(round(a.pages * ROWS_PER_PAGE[a.size])))
-    html = document(rows, a.variant, a.size, a.seed, a.table_rows)
+    html, inner = document(rows, a.variant, a.size, a.seed, a.table_rows, a.shadow)
+    if a.shadow == 'expander' and not a.output:
+        raise SystemExit('--shadow expander writes <output>.shadow.html: give -o')
     if a.output:
         with open(a.output, 'w', encoding='utf-8') as f:
             f.write(html)
+        if a.shadow == 'expander':
+            with open(a.output + '.shadow.html', 'w', encoding='utf-8') as f:
+                f.write(inner)
     else:
         sys.stdout.write(html)
 

@@ -1,0 +1,316 @@
+;; BG2b (D1660): the lazy render's node mark (`lz-mark`, kin/lazy.kin).
+;;
+;; A document is built by hand the way expansion leaves one: outer nodes, then
+;; each answer's nodes in the order the answers were applied, with outer nodes
+;; made after some of them (a light-children replacement, a user-agent tree).
+;; Every node's `nf-start` is unique, so a node is known by it after the
+;; renumbering. The laws read the expectations off the tree BEFORE the mark:
+;;
+;;   * the tree is the same tree: its walk (children, shadow roots, template
+;;     contents) visits the same nodes in the same order, each with the same
+;;     parent, kind and span;
+;;   * every candidate's shadow tree (a nested host's with it) lies above the
+;;     mark, contiguous, hosts in the order the record first names them, each
+;;     tree in its old order -- and `marks` says where;
+;;   * every other node lies below it, in its old order;
+;;   * the expansion record names the same nodes.
+(ns nome.lazytest
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.test :refer [deftest assert-eq assert-that new-cells]]
+            [nome.port :refer [cells-push cells-len cells-at cells-drop cells-set
+                               cells-fill]]
+            [nome.dom :refer [new-node append-child node-put node-at node-count
+                              nf-shadow nf-start nf-span nf-kind nf-parent
+                              nf-next nf-prev nf-last first-child nk-element nk-text
+                              nk-document nk-shadow nk-fragment]]
+            [nome.expand :refer [xa-shadow xa-children xa-state]]
+            [nome.lazy :refer [lz-mark lz-note lz-candidate]]
+            [kin.lang :refer [defn return let set while if do comment and or
+                              + - * < > <= >= == != quot]]))
+
+(defn ^I32 rem-seven [^I32 k]
+  (return (- k (* (quot k 7) 7))))
+
+(defn ^I32 lt-node [^:mut ^Cells nodes ^I32 kind]
+  (comment "A node whose start is its creation number: unique.")
+  (let [^I32 k (node-count nodes)]
+    (return (new-node nodes kind (+ 1000 k) (rem-seven k)))))
+
+(defn ^I32 lt-shadow [^:mut ^Cells nodes ^I32 host ^I32 kids]
+  (comment "A shadow root on `host` holding `kids` elements, each with a")
+  (comment "text child. Answers the root.")
+  (let [^I32 sr (lt-node nodes (nk-shadow))
+        ^:mut ^I32 i 0]
+    (node-put nodes host (nf-shadow) sr)
+    (node-put nodes sr (nf-parent) host)
+    (while (< i kids)
+      (let [^I32 e (lt-node nodes (nk-element))
+            ^I32 tx (lt-node nodes (nk-text))]
+        (append-child nodes sr e)
+        (append-child nodes e tx)
+        (set i (+ i 1))))
+    (return sr)))
+
+;; The document, in creation order:
+;;   doc > html > body > [p, a (host), b (host), c (host), d (host), q]
+;;   a's tree (3 kids, the second holding host e, a template with contents)
+;;   c's replaced light children (made after a's tree: outer nodes)
+;;   b's tree, c's tree, d's tree, then e's tree (nested in a's)
+;; Record: a shadow; b shadow+state; c shadow+children (not a candidate);
+;; d shadow, then reached into (not a candidate); e shadow.
+(defn ^I32 lt-doc [^:mut ^Cells nodes ^:mut ^Cells xr ^:mut ^Cells hosts]
+  (let [^I32 d (lt-node nodes (nk-document))
+        ^I32 html (lt-node nodes (nk-element))
+        ^I32 body (lt-node nodes (nk-element))
+        ^I32 p (lt-node nodes (nk-element))
+        ^I32 a (lt-node nodes (nk-element))
+        ^I32 b (lt-node nodes (nk-element))
+        ^I32 c (lt-node nodes (nk-element))
+        ^I32 dh (lt-node nodes (nk-element))
+        ^I32 q (lt-node nodes (nk-element))]
+    (append-child nodes d html)
+    (append-child nodes html body)
+    (append-child nodes body p)
+    (append-child nodes body a)
+    (append-child nodes body b)
+    (append-child nodes body c)
+    (append-child nodes body dh)
+    (append-child nodes body q)
+    (let [^I32 asr (lt-shadow nodes a 3)
+          ^I32 e (lt-node nodes (nk-element))
+          ^I32 tpl (lt-node nodes (nk-element))
+          ^I32 frag (lt-node nodes (nk-fragment))
+          ^I32 inside (lt-node nodes (nk-element))]
+      (append-child nodes asr e)
+      (append-child nodes asr tpl)
+      (node-put nodes tpl (nf-shadow) frag)
+      (append-child nodes frag inside)
+      (let [^I32 l1 (lt-node nodes (nk-element))
+            ^I32 l2 (lt-node nodes (nk-text))]
+        (append-child nodes c l1)
+        (append-child nodes c l2))
+      (lt-shadow nodes b 2)
+      (lt-shadow nodes c 1)
+      (lt-shadow nodes dh 2)
+      (lt-shadow nodes e 2)
+      (lz-note xr a (xa-shadow))
+      (lz-note xr b (+ (xa-shadow) (xa-state)))
+      (lz-note xr c (+ (xa-shadow) (xa-children)))
+      (lz-note xr dh (xa-shadow))
+      (cells-push xr dh)
+      (cells-push xr -1)
+      (lz-note xr e (xa-shadow))
+      (cells-push hosts a)
+      (cells-push hosts b)
+      (cells-push hosts c)
+      (cells-push hosts dh)
+      (cells-push hosts e))
+    (return d)))
+
+(defn ^I32 lt-start-of [^Cells nodes ^I32 n]
+  (if (< n 0)
+    (return -1))
+  (return (node-at nodes n (nf-start))))
+
+(defn ^I32 lz-holds [^I32 kind]
+  (comment "The kinds whose `nf-last` is a child.")
+  (if (or (== kind (nk-element)) (or (== kind (nk-document))
+                                     (or (== kind (nk-fragment)) (== kind (nk-shadow)))))
+    (return 1))
+  (return 0))
+
+(defn ^I32 lt-walk [^:mut ^Cells out ^Cells nodes ^I32 root]
+  (comment "Pre-order through children, shadow roots and template contents:")
+  (comment "per node its start, kind, span, and the starts of its parent, its")
+  (comment "previous sibling and its last child (-1 for none).")
+  (let [^Cells stack (new-cells)
+        ^Cells kids (new-cells)]
+    (cells-drop out 0)
+    (cells-push stack root)
+    (while (> (cells-len stack) 0)
+      (let [^I32 top (- (cells-len stack) 1)
+            ^I32 n (cells-at stack top)
+            ^I32 up (node-at nodes n (nf-parent))
+            ^I32 before (node-at nodes n (nf-prev))
+            ^I32 lastkid (node-at nodes n (nf-last))]
+        (cells-drop stack top)
+        (cells-push out (node-at nodes n (nf-start)))
+        (cells-push out (node-at nodes n (nf-kind)))
+        (cells-push out (node-at nodes n (nf-span)))
+        (cells-push out (lt-start-of nodes up))
+        (cells-push out (lt-start-of nodes before))
+        (if (== (lz-holds (node-at nodes n (nf-kind))) 1)
+          (cells-push out (lt-start-of nodes lastkid))
+          (cells-push out -1))
+        (cells-drop kids 0)
+        (if (== (node-at nodes n (nf-kind)) (nk-element))
+          (if (>= (node-at nodes n (nf-shadow)) 0)
+            (cells-push kids (node-at nodes n (nf-shadow)))))
+        (let [^:mut ^I32 c (first-child nodes n)]
+          (while (>= c 0)
+            (do (cells-push kids c)
+                (set c (node-at nodes c (nf-next))))))
+        (let [^:mut ^I32 k (- (cells-len kids) 1)]
+          (while (>= k 0)
+            (do (cells-push stack (cells-at kids k))
+                (set k (- k 1)))))))
+    (return (quot (cells-len out) 6))))
+
+(defn ^I32 lt-under [^:mut ^Cells out ^Cells nodes ^I32 host]
+  (comment "Every node of `host`'s shadow tree, nested ones included: ids.")
+  (let [^Cells stack (new-cells)]
+    (cells-drop out 0)
+    (cells-push stack (node-at nodes host (nf-shadow)))
+    (while (> (cells-len stack) 0)
+      (let [^I32 top (- (cells-len stack) 1)
+            ^I32 n (cells-at stack top)]
+        (cells-drop stack top)
+        (cells-push out n)
+        (if (== (node-at nodes n (nf-kind)) (nk-element))
+          (if (>= (node-at nodes n (nf-shadow)) 0)
+            (cells-push stack (node-at nodes n (nf-shadow)))))
+        (let [^:mut ^I32 c (first-child nodes n)]
+          (while (>= c 0)
+            (do (cells-push stack c)
+                (set c (node-at nodes c (nf-next))))))))
+    (return (cells-len out))))
+
+(defn ^I32 lt-by-start [^Cells nodes ^I32 start]
+  (let [^:mut ^I32 i 0]
+    (while (< i (node-count nodes))
+      (do (if (== (node-at nodes i (nf-start)) start)
+            (return i))
+          (set i (+ i 1))))
+    (return -1)))
+
+(deftest test-the-mark-keeps-the-tree-and-puts-candidate-trees-last
+  (let [^Cells nodes (new-cells)
+        ^Cells xr (new-cells)
+        ^Cells hosts (new-cells)
+        ^Cells before (new-cells)
+        ^Cells after (new-cells)
+        ^Cells oldstart (new-cells)
+        ^Cells moving (new-cells)
+        ^Cells sub (new-cells)
+        ^Cells marks (new-cells)
+        ^Cells oldxr (new-cells)
+        ^I32 root (lt-doc nodes xr hosts)
+        ^I32 n (node-count nodes)
+        ^:mut ^I32 i 0]
+    (lt-walk before nodes root)
+    (comment "Which nodes must move, read off the tree before: the shadow")
+    (comment "trees of the hosts `lz-candidate` passes, in record order.")
+    (cells-fill moving n 0)
+    (set i 0)
+    (while (< i (cells-len hosts))
+      (let [^I32 h (cells-at hosts i)]
+        (if (== (lz-candidate xr nodes (new-cells) (new-cells) h) 1)
+          (let [^I32 m (lt-under sub nodes h)
+                ^:mut ^I32 j 0]
+            (while (< j m)
+              (do (cells-set moving (cells-at sub j) 1)
+                  (set j (+ j 1))))))
+        (set i (+ i 1))))
+    (set i 0)
+    (while (< i n)
+      (do (cells-push oldstart (node-at nodes i (nf-start)))
+          (set i (+ i 1))))
+    (set i 0)
+    (while (< i (cells-len xr))
+      (do (if (>= (cells-at xr i) 0)
+            (cells-push oldxr (node-at nodes (cells-at xr i) (nf-start)))
+            (cells-push oldxr -1))
+          (set i (+ i 2))))
+    (assert-eq (lz-candidate xr nodes (new-cells) (new-cells) (cells-at hosts 2)) 0
+               "a host whose light children were replaced is no candidate")
+    (assert-eq (lz-candidate xr nodes (new-cells) (new-cells) (cells-at hosts 3)) 0
+               "nor one reached into")
+    (let [^:mut ^I32 want 0]
+      (set i 0)
+      (while (< i n)
+        (do (set want (+ want (cells-at moving i)))
+            (set i (+ i 1))))
+      (assert-that (> want 0) "the fixture moves something")
+      (let [^I32 mark (lz-mark nodes xr (new-cells) (new-cells) marks)]
+        (assert-eq mark (- n want) "the mark is the first moved node")
+        (assert-eq (node-count nodes) n "no node made or lost")
+        (let [^I32 newroot (lt-by-start nodes (cells-at oldstart root))]
+          (lt-walk after nodes newroot))
+        (assert-eq (cells-len after) (cells-len before) "the walk is as long")
+        (set i 0)
+        (while (< i (cells-len before))
+          (do (assert-eq (cells-at after i) (cells-at before i)
+                         "the walk visits the same nodes, parents and kinds")
+              (set i (+ i 1))))
+        (comment "Below the mark: exactly the unmoved nodes, in their order.")
+        (let [^:mut ^I32 prev -1]
+          (set i 0)
+          (while (< i n)
+            (do (let [^I32 now (lt-by-start nodes (cells-at oldstart i))]
+                  (if (== (cells-at moving i) 1)
+                    (assert-that (>= now mark) "a candidate's node is above the mark")
+                    (do (assert-that (< now mark) "any other node is below it")
+                        (assert-that (> now prev) "and keeps its order")
+                        (set prev now))))
+                (set i (+ i 1)))))
+        (comment "Above it: each candidate's tree contiguous, where `marks` says.")
+        (assert-eq (quot (cells-len marks) 3) 2
+                   "two hosts moved: a (with e inside it) and b")
+        (assert-eq (cells-at marks 1) mark "the first tree starts at the mark")
+        (assert-eq (cells-at marks 5) n "the last ends at the arena's end")
+        (assert-eq (cells-at marks 4) (cells-at marks 2) "the trees abut")
+        (let [^:mut ^I32 k 0]
+          (while (< k 2)
+            (let [^I32 host (cells-at marks (* k 3))
+                  ^I32 lo (cells-at marks (+ (* k 3) 1))
+                  ^I32 hi (cells-at marks (+ (* k 3) 2))
+                  ^I32 m2 (lt-under sub nodes host)
+                  ^:mut ^I32 j2 0
+                  ^:mut ^I32 last -1]
+              (assert-eq m2 (- hi lo) "the tree is exactly its span")
+              (while (< j2 m2)
+                (do (assert-that (and (>= (cells-at sub j2) lo) (< (cells-at sub j2) hi))
+                                 "every node of the tree is inside its span")
+                    (set j2 (+ j2 1))))
+              (comment "And in its old order: by start, which grew with ids.")
+              (set j2 lo)
+              (while (< j2 hi)
+                (do (assert-that (> (node-at nodes j2 (nf-start)) last)
+                                 "the tree keeps its order")
+                    (set last (node-at nodes j2 (nf-start)))
+                    (set j2 (+ j2 1))))
+              (set k (+ k 1)))))
+        (comment "The record names the same nodes.")
+        (set i 0)
+        (while (< i (cells-len xr))
+          (do (if (>= (cells-at xr i) 0)
+                (assert-eq (node-at nodes (cells-at xr i) (nf-start))
+                           (cells-at oldxr (quot i 2))
+                           "the record follows its nodes"))
+              (set i (+ i 2))))))))
+
+(deftest test-no-candidate-moves-nothing
+  (let [^Cells nodes (new-cells)
+        ^Cells xr (new-cells)
+        ^Cells hosts (new-cells)
+        ^Cells marks (new-cells)
+        ^Cells snapshot (new-cells)
+        ^I32 root (lt-doc nodes xr hosts)
+        ^:mut ^I32 i 0]
+    (comment "Every host's answer replaced its light children: none is a candidate.")
+    (cells-drop xr 0)
+    (while (< i (cells-len hosts))
+      (do (lz-note xr (cells-at hosts i) (+ (xa-shadow) (xa-children)))
+          (set i (+ i 1))))
+    (set i 0)
+    (while (< i (cells-len nodes))
+      (do (cells-push snapshot (cells-at nodes i))
+          (set i (+ i 1))))
+    (assert-eq (lz-mark nodes xr (new-cells) (new-cells) marks) (node-count nodes)
+               "the mark is the node count")
+    (assert-eq (cells-len marks) 0 "no host listed")
+    (set i 0)
+    (while (< i (cells-len nodes))
+      (do (assert-eq (cells-at nodes i) (cells-at snapshot i) "the arena untouched")
+          (set i (+ i 1))))
+    (assert-eq root 0 "the document node")))

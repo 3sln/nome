@@ -1040,7 +1040,7 @@ public sealed class Engine {
         NomeException.Guard(() => { using var scope = Scope(); RenderToStage(source, m, output); return 0; });
 
     private void RenderToStage(string source, Nome.Medium m, System.IO.Stream output) {
-        Nome.Document d = Expand(source);
+        Nome.Document d = ExpandLazily(source);
         d.Resolve(this);
         Nome.Projection p = Project(d, m);
         var ps = cfg.PacksAnswer;
@@ -1171,7 +1171,7 @@ public sealed class Engine {
     /// kind and name say which (D1484); the engine is reusable after one.</summary>
     public byte[] Render(string source, Nome.Medium m) => NomeException.Guard(() => { using var scope = Scope(); return RenderStage(source, m); });
     private byte[] RenderStage(string source, Nome.Medium m) {
-        Nome.Document d = Expand(source);
+        Nome.Document d = ExpandLazily(source);
         d.Resolve(this);
         Nome.Projection p = Project(d, m);
         // D1462: what the config's `Packs` obtained for this render's
@@ -1187,8 +1187,12 @@ public sealed class Engine {
     }
 
     public Document Expand(string source) => NomeException.Guard(() => { using var scope = Scope(); return ExpandTimed(source); });
-    private Document ExpandTimed(string source) { long started=System.Diagnostics.Stopwatch.GetTimestamp(); Document result=ExpandStage(source);Nome.Limits.LkStage(System.Diagnostics.Stopwatch.GetElapsedTime(started).Ticks*100); return result; }
-    private Document ExpandStage(string source) {
+    private Document ExpandTimed(string source) => ExpandTimed(source, false);
+    // The lazy render's expansion (BG2b, D1660): Render and RenderTo take the
+    // node mark after the fixpoint; Expand is the eager form (SPEC 2.0.4).
+    private Document ExpandLazily(string source) => NomeException.Guard(() => { using var scope = Scope(); return ExpandTimed(source, true); });
+    private Document ExpandTimed(string source, bool lazily) { long started=System.Diagnostics.Stopwatch.GetTimestamp(); Document result=ExpandStage(source, lazily);Nome.Limits.LkStage(System.Diagnostics.Stopwatch.GetElapsedTime(started).Ticks*100); return result; }
+    private Document ExpandStage(string source, bool lazily) {
         // THE REGISTRY COMMENT IS PREPENDED TO THE SOURCE rather than spliced into
         // the tree, because a comment is a NODE and building one by hand is DOM
         // surgery the parser already does correctly -- and because the comment then
@@ -1198,7 +1202,7 @@ public sealed class Engine {
         byte[] b = System.Text.Encoding.UTF8.GetBytes(withRecord);
         // AN HTML DOCUMENT IS THE HTML COMPILER'S DOM, EXPANDED (D1467), with the
         // registry comment parsed in rather than inserted.
-        return ExpandBuilt(TreeBuilder.CompileHtml(b), RegistryComment().Length > 0, false);
+        return ExpandBuilt(TreeBuilder.CompileHtml(b), RegistryComment().Length > 0, false, lazily);
     }
 
     /// <summary>nome's own compiler for a content type (parameters ignored), or
@@ -1219,12 +1223,12 @@ public sealed class Engine {
     private Document ExpandTreeTimed(TreeBuilder t) {
         long started = System.Diagnostics.Stopwatch.GetTimestamp();
         t.Finish();
-        Document result = ExpandBuilt(t, false, true);
+        Document result = ExpandBuilt(t, false, true, false);
         Nome.Limits.LkStage(System.Diagnostics.Stopwatch.GetElapsedTime(started).Ticks * 100);
         return result;
     }
 
-    private Document ExpandBuilt(TreeBuilder t, bool prepended, bool insert) {
+    private Document ExpandBuilt(TreeBuilder t, bool prepended, bool insert, bool lazily) {
         t.Take();
         var slotOf = Nome.Port.NewCells();
         var d = new Document(t.nodes, t.attrs, t.text, slotOf, t.doc, t.quirks, cfg);
@@ -1252,6 +1256,10 @@ public sealed class Engine {
         // match nothing.
         // THE USER-AGENT SHADOW TREES FIRST (D859): `<details>`' §15.5.5.
         Nome.Slots.UaShadows(d.Nodes, d.Attrs, d.Text);
+        // THE LAZY RENDER'S NODE MARK (BG2b, D1660): every candidate host's
+        // shadow tree numbered after every other node, before anything but the
+        // expansion record has read a node number.
+        if (lazily) d.LazyMark = Nome.Lazy.LzMark(d.Nodes, d.Xr, d.Attrs, d.Text, d.LazyMarks);
         Nome.Slots.Assign(d.SlotOf, d.Nodes, d.Attrs, d.Text);
         // THE CONFIG'S SHEETS FIRST, so that a user-agent sheet is in the
         // cascade before the document's own and loses to it on origin.

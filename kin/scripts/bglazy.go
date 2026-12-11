@@ -1,7 +1,8 @@
-// The Go arm of `bb bglazy` (BG2a, D1642): every case in test/bglazy/cases.txt
-// rendered by `Engine.Render` and by the staged path a lazy render will take,
-// the two files compared byte for byte, and the eligibility report compared
-// with the case's `want` lines. See kin/scripts/bglazy.
+// The Go arm of `bb bglazy` (BG2a, D1642; BG2b, D1660): every case rendered
+// by `Engine.Render` -- the LAZY render -- and by the staged path (expand,
+// resolve, project, emit) -- the EAGER form, SPEC 2.0.4 -- the two files
+// compared byte for byte, and the eligibility report compared with the case's
+// `want` lines. See kin/scripts/bglazy.
 
 package main
 
@@ -34,7 +35,7 @@ func read(path string) []kase {
 	var out []kase
 	var cur kase
 	sc := bufio.NewScanner(fh)
-	sc.Buffer(make([]byte, 1<<20), 1<<22)
+	sc.Buffer(make([]byte, 1<<20), 1<<26)
 	for sc.Scan() {
 		t := strings.TrimSpace(sc.Text())
 		switch {
@@ -114,6 +115,7 @@ func report(s string) []string {
 }
 
 func main() {
+	// bglazy CASES[,CASES...] [filter] [-v]: every case file in turn.
 	filter, verbose := "", ""
 	if len(os.Args) > 2 {
 		filter = os.Args[2]
@@ -121,9 +123,13 @@ func main() {
 	if len(os.Args) > 3 {
 		verbose = os.Args[3]
 	}
+	var cases []kase
+	for _, path := range strings.Split(os.Args[1], ",") {
+		cases = append(cases, read(path)...)
+	}
 	m := nome.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800}
 	pass, total := 0, 0
-	for _, k := range read(os.Args[1]) {
+	for _, k := range cases {
 		if filter != "" && !strings.Contains(k.name, filter) {
 			continue
 		}
@@ -136,13 +142,13 @@ func main() {
 			fail(err.Error())
 			continue
 		}
-		eager, err := eng.Render(k.doc, m)
+		lazy, err := eng.Render(k.doc, m)
 		if err != nil {
-			fail("eager render: " + err.Error())
+			fail("lazy render: " + err.Error())
 			continue
 		}
-		// THE STAGED PATH, which BG2b makes lazy: expand, resolve, the rule
-		// asked, project, emit -- on a second engine, so nothing is shared.
+		// THE STAGED PATH, the eager form: expand, resolve, the rule asked,
+		// project, emit -- on a second engine, so nothing is shared.
 		eng2, _ := nome.New(config(k))
 		d, err := eng2.Expand(k.doc)
 		if err != nil {
@@ -159,7 +165,7 @@ func main() {
 			fail("project: " + err.Error())
 			continue
 		}
-		lazy, err := eng2.Emit(p, d)
+		eager, err := eng2.Emit(p, d)
 		if err != nil {
 			fail("emit: " + err.Error())
 			continue

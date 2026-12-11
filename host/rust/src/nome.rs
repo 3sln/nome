@@ -1874,6 +1874,13 @@ pub struct Document {
     /// `lazy::lz_report` reads. The one fact the tree cannot keep, so a
     /// document read back from a bundle has none.
     xr: port::Cells,
+    /// The lazy render's node mark (BG2b, D1660): `lazy::lz_mark` numbered
+    /// every candidate host's shadow tree after every other node. Taken by
+    /// `render` alone -- `expand` is the eager form (SPEC 2.0.4). Three
+    /// cells a host it moved: the host, its tree's first node, one past its
+    /// last; `lazy_mark` is the first moved node.
+    lazy_mark: i32,
+    lazy_marks: port::Cells,
     pub root: i32,
     /// Whether the tree builder found no doctype. `tree::build` writes it
     /// into `st-doc-quirks` and this reads it -- the Go half's comment says
@@ -2087,6 +2094,8 @@ impl Document {
             text: port::Cells::new(),
             slot_of: port::Cells::new(),
             xr: port::Cells::new(),
+            lazy_mark: -1,
+            lazy_marks: port::Cells::new(),
             root: 0,
             quirks: false,
             sheets: Vec::new(),
@@ -2439,7 +2448,7 @@ impl Engine {
 
     fn render_to_unguarded(&self, w: &mut dyn std::io::Write, source: &str, m: Medium) {
         let _scope=self.scope();
-        let mut d = self.expand_unguarded(source);
+        let mut d = self.expand_as_unguarded(source, true);
         d.resolve_unguarded(self);
         let mut p = self.project_unguarded(&mut d, m);
         if let Some(ps) = self.cfg.packs_answer.clone() {
@@ -2541,7 +2550,7 @@ impl Engine {
 
     fn render_unguarded(&self, source: &str, m: Medium) -> Vec<u8> {
         let _scope=self.scope();
-        let mut d = self.expand_unguarded(source);
+        let mut d = self.expand_as_unguarded(source, true);
         d.resolve_unguarded(self);
         let mut p = self.project_unguarded(&mut d, m);
         // D1462: what the config's `Packs` obtained for this render's
@@ -2738,6 +2747,12 @@ impl Engine {
     }
 
     fn expand_unguarded(&self, source: &str) -> Document {
+        self.expand_as_unguarded(source, false)
+    }
+
+    /// `expand`, and with `lazily` the lazy render's: the node mark taken
+    /// after the fixpoint (BG2b, D1660). `render` asks for it.
+    fn expand_as_unguarded(&self, source: &str, lazily: bool) -> Document {
         let _scope=self.scope();
         let mut d = self.parse_unguarded(source);
         // EVERY ACQUISITION RELEASED WHEN THE RUN ENDS, INCLUDING WHEN IT ENDS IN AN
@@ -2750,7 +2765,7 @@ impl Engine {
             let mut guard = ReleaseGuard { d: &mut d };
             self.run_fixpoint(guard.d);
         }
-        self.settle_unguarded(&mut d);
+        self.settle_as(&mut d, lazily);
         d
     }
 
@@ -2853,9 +2868,21 @@ impl Engine {
     }
 
     fn settle_unguarded(&self, d: &mut Document) {
+        self.settle_as(d, false)
+    }
+
+    fn settle_as(&self, d: &mut Document, lazily: bool) {
         let _scope=self.scope();
         // THE USER-AGENT SHADOW TREES FIRST (D859): `<details>`' §15.5.5.
         slots::ua_shadows(&mut d.nodes, &mut d.attrs, &mut d.text);
+        // THE LAZY RENDER'S NODE MARK (BG2b, D1660): every candidate host's
+        // shadow tree numbered after every other node, before anything but
+        // the expansion record has read a node number.
+        if lazily {
+            d.lazy_marks = port::Cells::new();
+            d.lazy_mark = lazy::lz_mark(&mut d.nodes, &mut d.xr, &mut d.attrs, &mut d.text,
+                                        &mut d.lazy_marks);
+        }
         slots::assign(&mut d.slot_of, &mut d.nodes, &mut d.attrs, &mut d.text);
         // THE CONFIG'S SHEETS FIRST, so that a user-agent sheet is in the
         // cascade before the document's own and loses to it on origin.

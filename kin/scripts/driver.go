@@ -553,6 +553,16 @@ func main() {
 	if packs != nil {
 		cfg.Packs(packs)
 	}
+	// NOME_EXPANDERS=<file> (BG2b, D1660): expanders, one a line,
+	// `<tag> shadow|children|ask <body>` -- `ask` is `ctx.expand` of the
+	// first element with that tag -- the same lines in every driver, so `bb
+	// bglazy` renders a case on four hosts. NOME_RENDER_LAZY=1 makes
+	// `--stage=render` `Engine.Render`, the lazy render; else it is the
+	// staged one (expand, resolve, project, emit), the eager form.
+	expanders := os.Getenv("NOME_EXPANDERS") != ""
+	if expanders {
+		cfg = withExpanders(cfg, os.Getenv("NOME_EXPANDERS"))
+	}
 	for _, s := range o.sheets {
 		b, err := os.ReadFile(s[1])
 		if err != nil {
@@ -568,6 +578,11 @@ func main() {
 	}
 
 	eng := mustNome(nomeapi.New(cfg))
+	if o.stage == "render" && os.Getenv("NOME_RENDER_LAZY") == "1" {
+		writePDF(mustNome(eng.Render(string(src), nomeapi.Medium{Inline: 40800, FirstRoom: 52800,
+			NextRoom: 52800, Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()})))
+		return
+	}
 	// NOME_DRIVER_HISTORY=<file> (D1506): the engine renders that document
 	// FIRST and the input's document is resolved TWICE, and the PDF printed
 	// must be the one a fresh engine prints -- a render is a function of its
@@ -588,6 +603,10 @@ func main() {
 		d = mustNome(eng.Expand(string(src)))
 	}
 	resolved := int32(0)
+	if o.root == "" && expanders {
+		// The staged render resolves as `Engine.Render` does (BG2b).
+		mustNome(d.Resolve(eng))
+	}
 	if o.root != "" {
 		resolved = int32(mustNome(d.Resolve(eng)))
 		if history != "" {
@@ -629,18 +648,7 @@ func main() {
 				die("reordered SVG documents changed PDF")
 			}
 		}
-		// STREAMED (D1230): a 44 MB PDF is a 153 MB decimal text, which
-		// built whole was the last peak of a long render's memory.
-		w := bufio.NewWriterSize(os.Stdout, 1<<16)
-		num := make([]byte, 0, 12)
-		w.Write(strconv.AppendInt(num, int64(len(pdf)), 10))
-		for _, c := range pdf {
-			w.WriteByte(' ')
-			w.Write(strconv.AppendInt(num[:0], int64(c), 10))
-		}
-		if err := w.Flush(); err != nil {
-			die(err.Error())
-		}
+		writePDF(pdf)
 		return
 	}
 	text := d.Marshal()
@@ -3259,4 +3267,70 @@ func mustNome[T any](v T, err error) T {
 		panic(err)
 	}
 	return v
+}
+
+// writePDF prints a render's file as its length and then its bytes.
+// STREAMED (D1230): a 44 MB PDF is a 153 MB decimal text, which built whole
+// was the last peak of a long render's memory.
+func writePDF(pdf []byte) {
+	w := bufio.NewWriterSize(os.Stdout, 1<<16)
+	num := make([]byte, 0, 12)
+	w.Write(strconv.AppendInt(num, int64(len(pdf)), 10))
+	for _, c := range pdf {
+		w.WriteByte(' ')
+		w.Write(strconv.AppendInt(num[:0], int64(c), 10))
+	}
+	if err := w.Flush(); err != nil {
+		die(err.Error())
+	}
+}
+
+// withExpanders registers NOME_EXPANDERS' lines (BG2b, D1660): per tag, in
+// the order the file first names it, a shadow root, a children replacement,
+// or an `ask` -- `ctx.expand` of the first element with a tag.
+func withExpanders(cfg *nomeapi.Config, path string) *nomeapi.Config {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		die(err.Error())
+	}
+	var tags []string
+	parts := map[string][][2]string{}
+	for _, line := range strings.Split(string(b), "\n") {
+		f := strings.SplitN(strings.TrimSpace(line), " ", 3)
+		if len(f) < 2 {
+			continue
+		}
+		if _, ok := parts[f[0]]; !ok {
+			tags = append(tags, f[0])
+		}
+		body := ""
+		if len(f) > 2 {
+			body = f[2]
+		}
+		parts[f[0]] = append(parts[f[0]], [2]string{f[1], body})
+	}
+	for _, tag := range tags {
+		ps := parts[tag]
+		cfg = cfg.Expander(tag, func(ctx *nomeapi.Context) nomeapi.Answer {
+			var a nomeapi.Answer
+			for _, p := range ps {
+				switch p[0] {
+				case "shadow":
+					a.Shadow = p[1]
+				case "children":
+					a.Children = p[1]
+				case "ask":
+					d := ctx.Document()
+					for _, el := range d.Elements() {
+						if d.TagName(el) == p[1] {
+							ctx.Expand(el)
+							break
+						}
+					}
+				}
+			}
+			return a
+		})
+	}
+	return cfg
 }

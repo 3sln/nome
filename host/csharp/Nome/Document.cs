@@ -35,6 +35,12 @@ public sealed class Document {
     /// applied and each shadow tree another expansion reached into, which
     /// `LzReport` reads. The one fact the tree cannot keep.</summary>
     internal readonly Nome.Port.Cells Xr = Nome.Port.NewCells();
+    /// <summary>The lazy render's node mark (BG2b, D1660): `LzMark` numbered
+    /// every candidate host's shadow tree after every other node, in Render and
+    /// RenderTo alone. Three cells a host it moved (the host, its tree's first
+    /// node, one past its last); LazyMark is the first moved node, -1 untaken.</summary>
+    internal int LazyMark = -1;
+    internal readonly Nome.Port.Cells LazyMarks = Nome.Port.NewCells();
 
     private readonly bool quirks;
 

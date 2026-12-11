@@ -1,48 +1,145 @@
 #!/bin/sh
-# Does a lazy render equal the eager one, and does the lazy-eligibility rule
-# answer what each fixture says? (BG2a, D1642; SPEC 2.0.4)
+# Does a lazy render equal the eager one on four hosts, and does the
+# lazy-eligibility rule answer what each fixture says? (BG2a, D1642; BG2b,
+# D1660; SPEC 2.0.4)
 #
-#     kin/scripts/bglazy              every case in test/bglazy/cases.txt
+#     kin/scripts/bglazy              every case, Go and the four hosts
 #     kin/scripts/bglazy ledger       only cases whose name contains that
 #     kin/scripts/bglazy ledger -v    and what they wanted
 #
 # A gate: it exits non-zero on any failure.
 #
-# THE SCAFFOLD OF BG2's LAZY == EAGER GATE. Laziness is an execution strategy
-# and must be unobservable: a lazily expanded host's PDF is the eager one byte
-# for byte (the spike, docs/research/bulk-generators-spike-2026-12.md 5.1). Each
-# case renders twice -- `Engine.Render` in one call, and the staged path the lazy
-# strategy will take (expand, resolve, ask the eligibility rule, project, emit)
-# -- and compares the files. Until BG2b both paths are eager, so what the
-# comparison proves today is that asking the rule changes nothing it reads; BG2b
-# makes the second path lazy and this comparison is then the whole claim.
+# LAZINESS IS AN EXECUTION STRATEGY and must be unobservable: a lazily laid out
+# host's PDF is the eager one byte for byte (the spike,
+# docs/research/bulk-generators-spike-2026-12.md 5.1). `Engine.Render` is the
+# LAZY render -- automatic wherever a host is eligible -- and the staged path
+# (expand, resolve, project, emit) is the EAGER form, `Engine.Expand` being the
+# expanded document whole (SPEC 2.0.4). Each case is rendered both ways and the
+# files compared. What the lazy render does differently so far is BG2b's first
+# part (D1660): every candidate host's shadow tree numbered above a node mark
+# before the cascade; the rest of BG2b (placeholders through the box tree and
+# layout, truncation) adds to the same comparison.
 #
-# AND IT IS REAL NOW, because each case also states its eligibility report --
-# which host is lazy and which goes eager, and why -- and the report is checked
-# line for line. The fixtures name the BG3 shapes: a ledger whose shadow tree is
-# the whole table (eligible), the same ledger floated, as a flex item, as a
-# table cell, slotted into a grid, and a page of hosts of several kinds.
+# THE GO ARM (kin/scripts/bglazy.go) also checks each case's eligibility report
+# -- which host is lazy and which goes eager, and why -- line for line. The
+# fixtures name the BG3 shapes: a ledger whose shadow tree is the whole table
+# (eligible), the same ledger floated, as a flex item, as a table cell, slotted
+# into a grid, a page of hosts of several kinds, nested hosts and `<details>`
+# before hosts.
+#
+# THE FOUR HOSTS (D1660): every case again through the Go, Rust, C# and Java
+# drivers (`kin/scripts/driver build`, cached), each registering the case's
+# expanders from NOME_EXPANDERS and rendering with NOME_RENDER_LAZY=1
+# (`Engine.Render`) and without (the staged path); each host's two files must
+# be equal and every host's the Go driver's. And GENERATED LEDGERS beside the
+# fixtures: `bench/stress/financial.py --shadow expander` -- the owner's report
+# with every table in one `<x-ledger>`'s shadow tree -- split into 60-row
+# tables over 30 pages, as one auto-layout table, and in sections whose
+# headings (with `string-set`) are in the shadow tree too.
 nome_cap="$(cd "$(dirname "$0")" && pwd)/cap"
 set -e
 cd "$(dirname "$0")/../.."
 repo=$(pwd)
 
 command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
+command -v python3 > /dev/null || { echo "  SKIP python3 not on PATH"; exit 0; }
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/nome-bglazy.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 ./kin/scripts/emit > /dev/null
+
+# THE GENERATED LEDGERS, as cases in the fixtures' syntax: the document and the
+# expander's answer each on one line (newlines are white space in both).
+mkdir -p "$work/gen"
+python3 bench/stress/financial.py --pages 30 --variant split --table-rows 60 --shadow expander -o "$work/gen/split.html"
+python3 bench/stress/financial.py --rows 240 --variant single --shadow expander -o "$work/gen/single.html"
+python3 bench/stress/financial.py --pages 12 --variant sections --shadow expander -o "$work/gen/sections.html"
+python3 - "$work/gen" > "$work/ledgers.txt" <<'PY'
+import sys
+gen = sys.argv[1]
+for name in ('split', 'single', 'sections'):
+    doc = open('%s/%s.html' % (gen, name), encoding='utf-8').read().replace('\n', ' ')
+    shadow = open('%s/%s.html.shadow.html' % (gen, name), encoding='utf-8').read().replace('\n', ' ')
+    print('case generated-ledger-%s' % name)
+    print('expander x-ledger shadow %s' % shadow)
+    print('want x-ledger lazy')
+    print(doc.strip())
+    print()
+PY
+
+# --- the Go arm: Render against the staged path, and the reports --------------
+mkdir -p "$work/go"
 for m in $(ls gen/go); do
-  mkdir -p "$work/$m"
-  cp "gen/go/$m/$m.go" "$work/$m/"
+  mkdir -p "$work/go/$m"
+  cp "gen/go/$m/$m.go" "$work/go/$m/"
 done
 for h in host/go/*/; do
   m=$(basename "$h")
-  mkdir -p "$work/$m"
-  cp -R "$h". "$work/$m/"
+  mkdir -p "$work/go/$m"
+  cp -R "$h". "$work/go/$m/"
 done
-printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
-mkdir -p "$work/bglazy"
-cp kin/scripts/bglazy.go "$work/bglazy/main.go"
-cd "$work" && "$nome_cap" 1800 go run ./bglazy "$repo/test/bglazy/cases.txt" "${1:-}" "${2:-}"
+printf 'module nome\n\ngo 1.21\n' > "$work/go/go.mod"
+mkdir -p "$work/go/bglazy"
+cp kin/scripts/bglazy.go "$work/go/bglazy/main.go"
+fails=0
+(cd "$work/go" && "$nome_cap" 1800 go run ./bglazy "$repo/test/bglazy/cases.txt,$work/ledgers.txt" "${1:-}" "${2:-}") \
+  || fails=$((fails+1))
+
+# --- the four hosts -------------------------------------------------------------
+drv=$("$nome_cap" 1800 kin/scripts/driver build | tail -1 | sed 's/.* in\(to\)* //')
+[ -x "$drv/driver-go" ] || { echo "  FAIL no driver build ($drv)"; exit 1; }
+mkdir -p "$work/cases"
+python3 - "$repo/test/bglazy/cases.txt" "$work/ledgers.txt" "$work/cases" "${1:-}" <<'PY'
+import sys
+out, flt = sys.argv[3], sys.argv[4]
+n = 0
+for path in sys.argv[1:3]:
+    name, exp = None, []
+    for raw in open(path, encoding='utf-8'):
+        t = raw.strip()
+        if not t or t.startswith('#') or t.startswith('want '):
+            continue
+        if t.startswith('case '):
+            name, exp = t[5:].strip(), []
+        elif t.startswith('expander '):
+            exp.append(t[9:].strip())
+        else:
+            if flt and flt not in name:
+                continue
+            with open('%s/%s.html' % (out, name), 'w', encoding='utf-8') as f:
+                f.write(t)
+            with open('%s/%s.expanders' % (out, name), 'w', encoding='utf-8') as f:
+                f.write('\n'.join(exp) + '\n')
+            n += 1
+print(n, file=sys.stderr)
+PY
+cases=0; ok=0
+for f in "$work"/cases/*.html; do
+  name=$(basename "$f" .html)
+  cases=$((cases+1))
+  bad=""
+  for a in go rust csharp java; do
+    bin="$drv/driver-$a"; [ "$a" = java ] && bin="$drv/render-java"
+    [ -x "$bin" ] || { echo "  SKIP $name: no $a driver"; continue; }
+    for mode in lazy eager; do
+      lz=""; [ "$mode" = lazy ] && lz=1
+      if ! NOME_EXPANDERS="$work/cases/$name.expanders" NOME_RENDER_LAZY="$lz" \
+           "$nome_cap" 900 "$bin" --stage=render "$f" > "$work/$name.$a.$mode" 2> "$work/$name.$a.$mode.err"; then
+        bad="$bad $a-$mode-refused"
+        head -3 "$work/$name.$a.$mode.err" | sed 's/^/      /'
+      fi
+    done
+    cmp -s "$work/$name.$a.lazy" "$work/$name.$a.eager" || bad="$bad $a-lazy-not-eager"
+    cmp -s "$work/$name.$a.lazy" "$work/$name.go.lazy" || bad="$bad $a-not-go"
+  done
+  if [ -n "$bad" ]; then
+    echo "  FAIL $name:$bad"
+  else
+    ok=$((ok+1))
+    echo "  ok   $name: four hosts, lazy == eager, every host the Go driver's"
+  fi
+done
+echo "  bglazy four hosts: $ok of $cases"
+[ "$ok" = "$cases" ] && [ "$cases" -gt 0 ] || fails=$((fails+1))
+[ "$fails" = 0 ]

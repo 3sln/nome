@@ -507,6 +507,214 @@ func LzHosts(out *port.Cells, xr *port.Cells, nodes *port.Cells, attrs *port.Cel
 	return port.CellsLen(out) / 2
 }
 
+func LzCandidate(xr *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, host int32) int32 {
+	// 1 when `host` got a shadow answer this run, its light children
+	// were not replaced, nothing reached into it and its shadow tree
+	// names no resource: the reasons `lz-reason` asks that need no
+	// cascade, all clear.
+	var flags int32 = lzFlagsOf(xr, host)
+	if flags < 0 {
+		return 0
+	}
+	if lzHas(flags, expand.XaShadow()) == 0 {
+		return 0
+	}
+	if lzHas(flags, expand.XaChildren()) == 1 {
+		return 0
+	}
+	if lzHas(flags, 16) == 1 {
+		return 0
+	}
+	if dom.NodeAt(nodes, host, dom.NfShadow()) < 0 {
+		return 0
+	}
+	if lzShadowFetches(nodes, attrs, text, host) == 1 {
+		return 0
+	}
+	return 1
+}
+
+func lzOwn(owner *port.Cells, nodes *port.Cells, root int32, k int32) int32 {
+	ownerV := owner.V
+	// Every node under `root` -- shadow roots and template contents
+	// included -- that no earlier host took, given to host `k`.
+	// Answers how many.
+	var stack *port.Cells = port.NewCells()
+	var count int32 = 0
+	port.CellsPush(stack, root)
+	for port.CellsLen(stack) > 0 {
+		var top int32 = port.CellsLen(stack) - 1
+		var n int32 = port.CellsAt(stack, top)
+		port.CellsDrop(stack, top)
+		if ownerV[n] < 0 {
+			ownerV[n] = k
+			count += 1
+			if dom.NodeAt(nodes, n, dom.NfKind()) == dom.NkElement() {
+				var sh int32 = dom.NodeAt(nodes, n, dom.NfShadow())
+				if sh >= 0 {
+					port.CellsPush(stack, sh)
+				}
+			}
+			var c int32 = dom.FirstChild(nodes, n)
+			for c >= 0 {
+				port.CellsPush(stack, c)
+				c = dom.NodeAt(nodes, c, dom.NfNext())
+			}
+		}
+	}
+	return count
+}
+
+func lzContainer(kind int32) int32 {
+	// Does a node of this kind hold children in `nf-first`/`nf-last`
+	// (a doctype and a processing instruction hold text there)?
+	if (kind == dom.NkElement()) || (kind == dom.NkDocument()) {
+		return 1
+	}
+	if (kind == dom.NkFragment()) || (kind == dom.NkShadow()) {
+		return 1
+	}
+	return 0
+}
+
+func lzRenum(newid *port.Cells, v int32) int32 {
+	newidV := newid.V
+	if v < 0 {
+		return v
+	}
+	return newidV[v]
+}
+
+func LzMark(nodes *port.Cells, xr *port.Cells, attrs *port.Cells, text *port.Cells, marks *port.Cells) int32 {
+	nodesV := nodes.V
+	xrV := xr.V
+	// Every candidate host's shadow tree renumbered to the end of the
+	// arena (the section's head says why and in what order), the
+	// expansion record with it. `marks` gets three cells a host moved:
+	// the host, its tree's first node and one past its last. Answers
+	// the mark -- the first moved node -- or the node count when no
+	// host is a candidate, and then nothing moved.
+	port.CellsDrop(marks, 0)
+	// No expansion this run (every document without an expander): one
+	// length read, nothing allocated.
+	if int32(len(xrV)) == 0 {
+		return dom.NodeCount(nodes)
+	}
+	var n int32 = dom.NodeCount(nodes)
+	var owner *port.Cells = port.NewCells()
+	var hosts *port.Cells = port.NewCells()
+	var moved int32 = 0
+	var i int32 = 0
+	port.CellsFill(owner, n, -1)
+	for i < int32(len(xrV)) {
+		var el int32 = xrV[i]
+		if (xrV[i+1] >= 0) && ((el >= 0) && (el < n)) {
+			if port.CellsAt(owner, el) < 0 {
+				if LzCandidate(xr, nodes, attrs, text, el) == 1 {
+					var root int32 = dom.NodeAt(nodes, el, dom.NfShadow())
+					if port.CellsAt(owner, root) < 0 {
+						moved += lzOwn(owner, nodes, root, port.CellsLen(hosts))
+						port.CellsPush(hosts, el)
+					}
+				}
+			}
+		}
+		i += 2
+	}
+	if moved == 0 {
+		return n
+	}
+	// THE NEW NUMBERS by a counting sort on the owner: the unmoved
+	// nodes first, then each host's, every group in id order.
+	var h int32 = port.CellsLen(hosts)
+	var start *port.Cells = port.NewCells()
+	var newid *port.Cells = port.NewCells()
+	var mark int32 = n - moved
+	port.CellsFill(start, h+1, 0)
+	port.CellsFill(newid, n, 0)
+	i = 0
+	for i < n {
+		var o int32 = port.CellsAt(owner, i)
+		if o >= 0 {
+			port.CellsSet(start, o+1, port.CellsAt(start, o+1)+1)
+		}
+		i += 1
+	}
+	port.CellsSet(start, 0, mark)
+	i = 1
+	for i <= h {
+		port.CellsSet(start, i, port.CellsAt(start, i)+port.CellsAt(start, i-1))
+		i += 1
+	}
+	// `start` k is now where host k's tree begins.
+	var low int32 = 0
+	i = 0
+	for i < n {
+		var o2 int32 = port.CellsAt(owner, i)
+		if o2 < 0 {
+			port.CellsSet(newid, i, low)
+			low += 1
+		} else {
+			port.CellsSet(newid, i, port.CellsAt(start, o2))
+			port.CellsSet(start, o2, port.CellsAt(start, o2)+1)
+		}
+		i += 1
+	}
+	// THE ARENA REWRITTEN from a copy, every link renumbered.
+	var old *port.Cells = port.NewCells()
+	var stride int32 = dom.NodeStride()
+	var total int32 = int32(len(nodesV))
+	var c int32 = 0
+	for c < total {
+		port.CellsPush(old, nodesV[c])
+		c += 1
+	}
+	i = 0
+	for i < n {
+		var from int32 = i * stride
+		var to int32 = port.CellsAt(newid, i) * stride
+		var kind int32 = port.CellsAt(old, from)
+		var f int32 = 0
+		for f < stride {
+			var v int32 = port.CellsAt(old, from+f)
+			if (f == dom.NfParent()) || ((f == dom.NfNext()) || ((f == dom.NfPrev()) || (f == dom.NfFlatParent()))) {
+				v = lzRenum(newid, v)
+			}
+			if (f == dom.NfFirst()) || (f == dom.NfLast()) {
+				if lzContainer(kind) == 1 {
+					v = lzRenum(newid, v)
+				}
+			}
+			if f == dom.NfShadow() {
+				if kind == dom.NkElement() {
+					v = lzRenum(newid, v)
+				}
+			}
+			nodesV[to+f] = v
+			f += 1
+		}
+		i += 1
+	}
+	i = 0
+	for i < int32(len(xrV)) {
+		xrV[i] = lzRenum(newid, xrV[i])
+		i += 2
+	}
+	// Each host's three cells: where its tree now lies (`start` k
+	// advanced to one past host k's last node).
+	var at int32 = mark
+	var k int32 = 0
+	for k < h {
+		var past int32 = port.CellsAt(start, k)
+		port.CellsPush(marks, port.CellsAt(newid, port.CellsAt(hosts, k)))
+		port.CellsPush(marks, at)
+		port.CellsPush(marks, past)
+		at = past
+		k += 1
+	}
+	return mark
+}
+
 func lzSay(out *port.Bytes, w int32) int32 {
 	var at int32 = lzWordAt(w)
 	var n int32 = lzWordLen(w)

@@ -47,9 +47,11 @@
   (:require [nome.lang :refer [I32 Blob Bytes Cells new-cells bytes-push]]
             [nome.port :refer [cells-len cells-at cells-push cells-set
                                cells-fill cells-drop]]
-            [nome.dom :refer [node-at node-count nf-kind nf-parent nf-next
+            [nome.dom :refer [node-at node-count node-stride nf-kind nf-parent
+                              nf-next nf-prev nf-first nf-last nf-flat-parent
                               nf-attrs nf-tag nf-ns nf-start nf-span nf-shadow
-                              nk-element nk-text nk-shadow ns-svg first-child
+                              nk-element nk-text nk-shadow nk-document
+                              nk-fragment ns-svg first-child
                               attr-at af-name af-name-span af-value
                               af-value-span af-next]]
             [nome.tags :refer [tag-link tag-style tag-a]]
@@ -421,6 +423,208 @@
                     (cells-push out why))))))
         (set i (+ i 2))))
     (return (quot (cells-len out) 2))))
+
+;; ------------------------------------------------------------ the node mark
+;;
+;; BG2b (D1660): A LAZY HOST'S NODES SIT ABOVE A MARK. Every per-node arena
+;; nome keeps -- the DOM itself, the computed-text table (`su-fill` fills the
+;; nodes it has no rows for, in id order), the style classes -- only pushes,
+;; and is indexed by node number. Freeing a host's tree after its last page is
+;; therefore truncating each of them to the host's MARK, which works only when
+;; every node of the host's shadow tree is numbered after every node that
+;; outlives it. Expansion appends each answer's nodes as it parses them, so a
+;; host's tree is a block somewhere in the arena, not a suffix: a `<details>`'
+;; user-agent tree, a light-children replacement or a host expanded later all
+;; come after it.
+;;
+;; `lz-mark` renumbers the arena so that it is: every CANDIDATE host's shadow
+;; tree (nested shadow trees and template contents with it) moves to the end,
+;; hosts in the order they were first expanded, each tree's nodes in their own
+;; order, and every other node keeps its order before them. It runs after the
+;; fixpoint and before slot assignment and the cascade -- nothing has read a
+;; node number yet but the expansion record, which it renumbers too. A
+;; CANDIDATE is a host `lz-reason` cannot yet rule out without the cascade: an
+;; expanded shadow root, light children not replaced, not reached into, no
+;; resource. Which candidates are ELIGIBLE needs the cascade (display, floats,
+;; ancestors), so the mark is taken for every candidate; one that turns out
+;; eager is a tree numbered last, which nothing can observe.
+;;
+;; NOTHING CAN, AND THAT WAS MEASURED, not assumed (D1660): the 13 `bb
+;; bglazy` fixtures and two of nested hosts and `<details>` before hosts,
+;; rendered plain and PDF/UA, with every expanded host's shadow tree moved to
+;; the end of the arena, give the same bytes, 30 renders of 30 -- node numbers
+;; carry no document order a reader depends on (the cascade walks the tree,
+;; the box tree the flat tree). BOX numbers do: the same move made of a host's
+;; descendant BOXES changes 16 of the 30 (paint order, the ToUnicode table's
+;; order, and the page count of a ledger in an anonymous table cell), which is
+;; why the box half of the mark is not taken here (ROADMAP BG2b).
+
+(defn ^:pub ^I32 lz-candidate [^Cells xr ^Cells nodes ^Cells attrs
+                               ^Cells text ^I32 host]
+  (comment "1 when `host` got a shadow answer this run, its light children")
+  (comment "were not replaced, nothing reached into it and its shadow tree")
+  (comment "names no resource: the reasons `lz-reason` asks that need no")
+  (comment "cascade, all clear.")
+  (let [^I32 flags (lz-flags-of xr host)]
+    (if (< flags 0)
+      (return 0))
+    (if (== (lz-has flags (xa-shadow)) 0)
+      (return 0))
+    (if (== (lz-has flags (xa-children)) 1)
+      (return 0))
+    (if (== (lz-has flags 16) 1)
+      (return 0))
+    (if (< (node-at nodes host (nf-shadow)) 0)
+      (return 0))
+    (if (== (lz-shadow-fetches nodes attrs text host) 1)
+      (return 0))
+    (return 1)))
+
+(defn ^I32 lz-own [^:mut ^Cells owner ^Cells nodes ^I32 root ^I32 k]
+  (comment "Every node under `root` -- shadow roots and template contents")
+  (comment "included -- that no earlier host took, given to host `k`.")
+  (comment "Answers how many.")
+  (let [^Cells stack (new-cells)
+        ^:mut ^I32 count 0]
+    (cells-push stack root)
+    (while (> (cells-len stack) 0)
+      (let [^I32 top (- (cells-len stack) 1)
+            ^I32 n (cells-at stack top)]
+        (cells-drop stack top)
+        (if (< (cells-at owner n) 0)
+          (do (cells-set owner n k)
+              (set count (+ count 1))
+              (if (== (node-at nodes n (nf-kind)) (nk-element))
+                (let [^I32 sh (node-at nodes n (nf-shadow))]
+                  (if (>= sh 0)
+                    (cells-push stack sh))))
+              (let [^:mut ^I32 c (first-child nodes n)]
+                (while (>= c 0)
+                  (do (cells-push stack c)
+                      (set c (node-at nodes c (nf-next))))))))))
+    (return count)))
+
+(defn ^I32 lz-container [^I32 kind]
+  (comment "Does a node of this kind hold children in `nf-first`/`nf-last`")
+  (comment "(a doctype and a processing instruction hold text there)?")
+  (if (or (== kind (nk-element)) (== kind (nk-document)))
+    (return 1))
+  (if (or (== kind (nk-fragment)) (== kind (nk-shadow)))
+    (return 1))
+  (return 0))
+
+(defn ^I32 lz-renum [^Cells newid ^I32 v]
+  (if (< v 0)
+    (return v))
+  (return (cells-at newid v)))
+
+(defn ^:pub ^I32 lz-mark [^:mut ^Cells nodes ^:mut ^Cells xr ^Cells attrs
+                          ^Cells text ^:mut ^Cells marks]
+  (comment "Every candidate host's shadow tree renumbered to the end of the")
+  (comment "arena (the section's head says why and in what order), the")
+  (comment "expansion record with it. `marks` gets three cells a host moved:")
+  (comment "the host, its tree's first node and one past its last. Answers")
+  (comment "the mark -- the first moved node -- or the node count when no")
+  (comment "host is a candidate, and then nothing moved.")
+  (cells-drop marks 0)
+  (comment "No expansion this run (every document without an expander): one")
+  (comment "length read, nothing allocated.")
+  (if (== (cells-len xr) 0)
+    (return (node-count nodes)))
+  (let [^I32 n (node-count nodes)
+        ^Cells owner (new-cells)
+        ^Cells hosts (new-cells)
+        ^:mut ^I32 moved 0
+        ^:mut ^I32 i 0]
+    (cells-fill owner n -1)
+    (while (< i (cells-len xr))
+      (let [^I32 el (cells-at xr i)]
+        (if (and (>= (cells-at xr (+ i 1)) 0) (and (>= el 0) (< el n)))
+          (if (< (cells-at owner el) 0)
+            (if (== (lz-candidate xr nodes attrs text el) 1)
+              (let [^I32 root (node-at nodes el (nf-shadow))]
+                (if (< (cells-at owner root) 0)
+                  (do (set moved (+ moved (lz-own owner nodes root
+                                                   (cells-len hosts))))
+                      (cells-push hosts el))))))))
+      (set i (+ i 2)))
+    (if (== moved 0)
+      (return n))
+    (comment "THE NEW NUMBERS by a counting sort on the owner: the unmoved")
+    (comment "nodes first, then each host's, every group in id order.")
+    (let [^I32 h (cells-len hosts)
+          ^Cells start (new-cells)
+          ^Cells newid (new-cells)
+          ^I32 mark (- n moved)]
+      (cells-fill start (+ h 1) 0)
+      (cells-fill newid n 0)
+      (set i 0)
+      (while (< i n)
+        (let [^I32 o (cells-at owner i)]
+          (if (>= o 0)
+            (cells-set start (+ o 1) (+ (cells-at start (+ o 1)) 1)))
+          (set i (+ i 1))))
+      (cells-set start 0 mark)
+      (set i 1)
+      (while (<= i h)
+        (do (cells-set start i (+ (cells-at start i) (cells-at start (- i 1))))
+            (set i (+ i 1))))
+      (comment "`start` k is now where host k's tree begins.")
+      (let [^:mut ^I32 low 0]
+        (set i 0)
+        (while (< i n)
+          (let [^I32 o2 (cells-at owner i)]
+            (if (< o2 0)
+              (do (cells-set newid i low)
+                  (set low (+ low 1)))
+              (do (cells-set newid i (cells-at start o2))
+                  (cells-set start o2 (+ (cells-at start o2) 1))))
+            (set i (+ i 1)))))
+      (comment "THE ARENA REWRITTEN from a copy, every link renumbered.")
+      (let [^Cells old (new-cells)
+            ^I32 stride (node-stride)
+            ^I32 total (cells-len nodes)
+            ^:mut ^I32 c 0]
+        (while (< c total)
+          (do (cells-push old (cells-at nodes c))
+              (set c (+ c 1))))
+        (set i 0)
+        (while (< i n)
+          (let [^I32 from (* i stride)
+                ^I32 to (* (cells-at newid i) stride)
+                ^I32 kind (cells-at old from)
+                ^:mut ^I32 f 0]
+            (while (< f stride)
+              (let [^:mut ^I32 v (cells-at old (+ from f))]
+                (if (or (== f (nf-parent))
+                        (or (== f (nf-next))
+                            (or (== f (nf-prev)) (== f (nf-flat-parent)))))
+                  (set v (lz-renum newid v)))
+                (if (or (== f (nf-first)) (== f (nf-last)))
+                  (if (== (lz-container kind) 1)
+                    (set v (lz-renum newid v))))
+                (if (== f (nf-shadow))
+                  (if (== kind (nk-element))
+                    (set v (lz-renum newid v))))
+                (cells-set nodes (+ to f) v)
+                (set f (+ f 1))))
+            (set i (+ i 1)))))
+      (set i 0)
+      (while (< i (cells-len xr))
+        (do (cells-set xr i (lz-renum newid (cells-at xr i)))
+            (set i (+ i 2))))
+      (comment "Each host's three cells: where its tree now lies (`start` k")
+      (comment "advanced to one past host k's last node).")
+      (let [^:mut ^I32 at mark
+            ^:mut ^I32 k 0]
+        (while (< k h)
+          (let [^I32 past (cells-at start k)]
+            (cells-push marks (cells-at newid (cells-at hosts k)))
+            (cells-push marks at)
+            (cells-push marks past)
+            (set at past)
+            (set k (+ k 1)))))
+      (return mark))))
 
 ;; ------------------------------------------------------------ the report
 

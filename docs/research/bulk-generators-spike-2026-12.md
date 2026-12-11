@@ -644,3 +644,88 @@ the same way must print each input's file as the Go, Rust, Java and C#
 drivers do; and the split report at 64, 128 and 256 pages must keep its
 footprint a page within 1.25x and its CPU within 2.6x of linear (Rust
 driver), with MB a page and the CPU to the first byte printed.
+
+## 9. BG2b, first part: the node mark, the oracle on four hosts, the box finding (D1660)
+
+**Why BG2b is not one slice.** Reading the projection against section 6's
+plan: every pass of `pj-run` before the rounds (`tp-text-pass-*`,
+`in-fill-c`, the shrink/flex/grid width passes, `tl-prepare`,
+`rd-segment-plan`, `pj-page-geometry`, `xp-*`) and every pass of a round
+(`rd-printed-break`, `rd-placements-in`, `rd-line-windows`,
+`rd-para-bands`) walks every box of the document, and emission runs after the
+loop over all of them. A host's tree can only be given back once those passes
+take it a window at a time AND its pages are emitted inside the settling
+round (BG1c's speculative emission) or replayed at emission from the memo.
+Everything short of that keeps the memory it has now, so "placeholder +
+materialise without truncation" is a byte-identical restructuring with no
+memory to show; its value is being the right shape for the windows.
+
+**Push-only arenas need marks, and marks need numbering that carries no
+order.** Two experiments (scratch builds of the Go host; the 13 `bb bglazy`
+fixtures plus a `<details>`-before-hosts and a nested-hosts document, each
+rendered plain and PDF/UA, 30 renders):
+
+| moved to the end of its arena | renders whose PDF changed |
+| --- | --- |
+| every expanded host's shadow-tree NODES (after the fixpoint, before slots and cascade) | 0 of 30 |
+| every expanded host's descendant BOXES (after `bt-build`) | 16 of 30 |
+
+Node numbers carry no document order anything reads (the cascade walks the
+tree, the box tree the flat tree). Box numbers do: an element box is numbered
+before its children and anonymous boxes after their contents, and (decoded
+with qpdf) the moved boxes changed the content stream's paint order, the
+ToUnicode CMap's pair order (the text pass walks from the last box number
+down) and, for `ledger-in-a-lone-table-cell`, the layout (2 pages became 4).
+~300 loops walk box numbers in 43 modules (round 48, blocklayout 31,
+paintfill 19, footflow 19, textpass 14, layoutfill 13, flowpage 13, ...).
+
+**What landed (D1660).** The node mark: `Engine.Render`/`RenderTo` (Go,
+Rust, Java, C#) call `lz-mark` after the fixpoint, which moves every
+candidate host's shadow tree to the end of the node arena (`lz-candidate`:
+shadow answer, children not replaced, not reached into, no resource -- the
+cascade-free reasons), and keeps the marks on the `Document`. `Engine.Expand`
+stays the eager form. Laws in kin/lazytest.kin; `bb bglazy` now compares
+`Render` (lazy) with the staged path (eager) in the Go arm and, through the
+four drivers (`NOME_EXPANDERS`, `NOME_RENDER_LAZY`), on Go, Rust, Java and C#,
+over the fixtures (15 now) and three generated ledgers
+(`financial.py --shadow expander`: split 30 pages, one 240-row table,
+sections with `string-set` headings inside the host). The mark is taken
+before generated content, whose nodes come after it; the truncatable suffix
+is the host's tree only when materialising appends it after them.
+
+**Memory today, the baseline BG2b must flatten** (one host holding every
+table, split 60-row tables; Rust driver on the `dsd` input, Go harness with
+the `x-ledger` expander and GOGC=25; `/usr/bin/time -l` peak footprint, CPU
+user+sys, loaded machine):
+
+| pages | Rust MB (MB/page) | Rust CPU s | Go MB (MB/page) | Go CPU s |
+| ---: | ---: | ---: | ---: | ---: |
+| 250 | 501 (2.0) | 3.56 | 831 (3.3) | 10.8 |
+| 500 | 1,056 (2.1) | 7.08 | 1,732 (3.5) | 21.6 |
+| 1,000 | 2,191 (2.2) | 14.2 | 3,271 (3.3) | 44.3 |
+
+Linear, as section 1 says it must be until the windows exist; the lazy
+render's numbers are the same within noise (Go 872 / 1,721 / 3,324 MB against 882 / 1,647 / 3,268 eager, instructions +0.2-0.4%, identical PDFs; Rust with the expander 392 / 1,016 / 1,687 against 430 / 829 / 1,673 MB, instructions equal). The expander form costs Rust 75 G instructions at 250 pages against the declarative form's 44 G -- applying one 2.6 MB answer, linear, to profile under BG3.
+
+**What is left, in order** (ROADMAP BG2b):
+
+1. Box numbers without document order (M-L): a document-order rank the box
+   tree writes, read by every walk that means tree order (paint, the text
+   pass's walk, table anonymous boxes, ...), the box-renumbering experiment
+   kept as a `bb bglazy` mode that must not move a byte. The alternative --
+   numbering a host's boxes in place by reserving their range -- needs every
+   per-box arena (facts, model, lines, heights, state, ...) windowed with a
+   base offset, which is larger.
+2. Placeholder boxes and materialisation (L): `bt-build` leaves an eligible
+   host childless and answers it; the host's loop (as expansion's) appends its
+   tree above the node mark from the memoised answer, extends the cascade's
+   element list (`cel`'s position table is sized at `cw-begin` today), matches
+   the new range against every sheet, fills the used tables, display and
+   generated content for it, and builds its boxes above the box mark.
+3. Windows and truncation (L+): `pj-run`'s passes and the round take a host's
+   boxes a window at a time; after a window's pages are emitted (needs
+   BG1c's emission inside the settling round) every arena is cut to the
+   marks; a later round and emission re-materialise from the memo (BG2c
+   skips unchanged hosts). This is where memory goes flat.
+4. `ctx.document()` (S): reads during expansion see the eager tree, which
+   expansion keeps; nothing to record until (3) drops trees.
