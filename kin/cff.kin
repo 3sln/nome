@@ -685,6 +685,11 @@
           ^:mut ^I32 width (cz-default-width st)
           ^:mut ^I32 wdone 0
           ^:mut ^I32 going 1]
+      (comment "A GLYPH THE INDEX DOES NOT HAVE IS REFUSED AS ONE FIRST")
+      (comment "(D1659): a CID-keyed font's FDSelect has no entry for it")
+      (comment "either, and reading that first answered `cz-truncated`.")
+      (if (< p 0)
+        (return (cz-bad-glyph)))
       (if (== fd -2) (return (cz-truncated)))
       (if (>= fd 0)
         (do (set lsub (cz-fd-private b st fd 0))
@@ -692,8 +697,6 @@
             (set width (cz-fd-private b st fd 2))
             (if (or (== lsub -2) (or (== nominal -2) (== width -2)))
               (return (cz-truncated)))))
-      (if (< p 0)
-        (return (cz-bad-glyph)))
       (set end (+ p (cz-index-size b cs g)))
       (if (== (cz-fits b p (- end p)) 0)
         (return (cz-truncated)))

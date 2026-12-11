@@ -140,7 +140,22 @@ for g in $gates; do
   # because teaching the checker two formats is smaller than rewriting two gates'
   # reports, and a checker that cannot read a gate's answer reports the opposite
   # of the truth -- which is what this one did for four gates at once.
-  out=$("./kin/scripts/$g" "" 2>&1)
+  # THROUGH ITS bb TASK, AS EVERY OTHER CALLER RUNS IT (D1659), not as
+  # `kin/scripts/<gate> ""`: a task hands its script the arguments the script
+  # takes (`["" ""]` to a filter-and-flag shell gate, nothing to an argparse
+  # one), and `wpt` and `resvg` refuse a "" they were never meant to get.
+  # AND A GATE THAT EXITS NON-ZERO IS REPORTED, NOT FATAL. Under `set -e` this
+  # assignment ended the whole run with the gate's exit code and no line
+  # saying which gate: from D1394 (wpt's first claim) every gate after wpt in
+  # bb.edn went unchecked.
+  gexit=0
+  out=$(bb "$g" 2>&1) || gexit=$?
+  if [ "$gexit" -ne 0 ]; then
+    printf '  FAIL %-12s exited %d: %s\n' "$g" "$gexit" \
+      "$(printf '%s\n' "$out" | tail -1)"
+    fail=$((fail + 1))
+    continue
+  fi
   # AND THE GATE'S OWN LABEL WINS WHEN IT HAS ONE, which `tail -1` alone got
   # wrong. `bb selectors` prints TWO totals -- `selectors: 392 of 392` and then
   # `specificity: 13 of 13` for a second section -- so the last line is a

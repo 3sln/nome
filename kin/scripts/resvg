@@ -235,6 +235,10 @@ def main():
         areas.setdefault(area, {'pass': 0, 'fail': 0})[r['actual']] += 1
     for area, c in sorted(areas.items()):
         print(f"{area}: {c['pass']}/{c['pass'] + c['fail']} match", flush=True)
+    # THE TOTAL IN THE SHAPE `bb scores` READS (D1659): ROADMAP records this
+    # gate's matches as `bb resvg` N of M, and with only per-area lines the
+    # claim was never checked ("printed no score") once scores reached it.
+    print(f"resvg: {sum(c['pass'] for c in areas.values())} of {len(results)}", flush=True)
     if a.output:
         a.output.parent.mkdir(parents=True, exist_ok=True)
         a.output.write_text(json.dumps(dict(upstream_commit=manifest['commit'], rasterizer=version, tolerance=tol,

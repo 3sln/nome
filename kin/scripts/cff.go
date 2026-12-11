@@ -255,7 +255,19 @@ func main() {
 
 	// AND THE THINGS IT MUST REFUSE. A glyph index past the CharStrings
 	// INDEX, a negative one, and a font with no `CFF ` table at all.
-	for _, b := range fonts {
+	// EVERY FONT, IN NAME ORDER (D1659). This took the first font of a Go
+	// map and stopped, so which font it asked was random; once D1383 added
+	// the CID-keyed font, one run in three asked it, and its refusals
+	// answered `cz-truncated` (its FDSelect was read before the glyph was
+	// found to be past the INDEX), so the gate failed now and then and
+	// passed on a rerun.
+	keys := make([]string, 0, len(fonts))
+	for k := range fonts {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		b := fonts[key]
 		if _, _, code := run(b, 1<<20); code != cff.CzBadGlyph() {
 			note(fmt.Sprintf("a glyph past the end gave error %d and should "+
 				"give %d", code, cff.CzBadGlyph()))
@@ -328,7 +340,6 @@ func main() {
 		if cuts == (len(b)+28)/29 {
 			pass++
 		}
-		break
 	}
 
 	// THE INDEX AND DICT PRIMITIVES AGAINST HAND-BUILT BYTES, because no

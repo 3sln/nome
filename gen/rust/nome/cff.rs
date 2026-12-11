@@ -705,6 +705,12 @@ pub fn cz_glyph(b: &[u8], st: &mut crate::port::Cells, g: i32, mut segs: &mut cr
     let mut width: i32 = cz_default_width(st);
     let mut wdone: i32 = 0;
     let mut going: i32 = 1;
+    // A GLYPH THE INDEX DOES NOT HAVE IS REFUSED AS ONE FIRST
+    // (D1659): a CID-keyed font's FDSelect has no entry for it
+    // either, and reading that first answered `cz-truncated`.
+    if p < 0 {
+        return cz_bad_glyph();
+    }
     if fd == -2 {
         return cz_truncated();
     }
@@ -715,9 +721,6 @@ pub fn cz_glyph(b: &[u8], st: &mut crate::port::Cells, g: i32, mut segs: &mut cr
         if (lsub == -2) || ((nominal == -2) || (width == -2)) {
             return cz_truncated();
         }
-    }
-    if p < 0 {
-        return cz_bad_glyph();
     }
     end = p + cz_index_size(b, cs, g);
     if cz_fits(b, p, end - p) == 0 {

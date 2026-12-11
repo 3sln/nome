@@ -707,6 +707,12 @@ final class Cff {
         int width = czDefaultWidth(st);
         int wdone = 0;
         int going = 1;
+        // A GLYPH THE INDEX DOES NOT HAVE IS REFUSED AS ONE FIRST
+        // (D1659): a CID-keyed font's FDSelect has no entry for it
+        // either, and reading that first answered `cz-truncated`.
+        if (p < 0) {
+            return czBadGlyph();
+        }
         if (fd == -2) {
             return czTruncated();
         }
@@ -717,9 +723,6 @@ final class Cff {
             if ((lsub == -2) || ((nominal == -2) || (width == -2))) {
                 return czTruncated();
             }
-        }
-        if (p < 0) {
-            return czBadGlyph();
         }
         end = p + czIndexSize(b, cs, g);
         if (czFits(b, p, end - p) == 0) {

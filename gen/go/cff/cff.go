@@ -774,6 +774,12 @@ func CzGlyph(b []byte, st *port.Cells, g int32, segs *port.Cells, stack *port.Ce
 	var width int32 = CzDefaultWidth(st)
 	var wdone int32 = 0
 	var going int32 = 1
+	// A GLYPH THE INDEX DOES NOT HAVE IS REFUSED AS ONE FIRST
+	// (D1659): a CID-keyed font's FDSelect has no entry for it
+	// either, and reading that first answered `cz-truncated`.
+	if p < 0 {
+		return CzBadGlyph()
+	}
 	if fd == -2 {
 		return CzTruncated()
 	}
@@ -784,9 +790,6 @@ func CzGlyph(b []byte, st *port.Cells, g int32, segs *port.Cells, stack *port.Ce
 		if (lsub == -2) || ((nominal == -2) || (width == -2)) {
 			return CzTruncated()
 		}
-	}
-	if p < 0 {
-		return CzBadGlyph()
 	}
 	end = p + CzIndexSize(b, cs, g)
 	if czFits(b, p, end-p) == 0 {
