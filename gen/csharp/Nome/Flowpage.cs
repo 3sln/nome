@@ -824,19 +824,15 @@ internal static class Flowpage {
         if ((address < 0) || (address >= n)) {
             return -1;
         }
-        int p = FgRawCell(raw, address);
-        if ((p < 0) || (p > (n - 6))) {
+        int v = FgRawCell(raw, address);
+        if (v > Modelmeta.MmHeadMax()) {
+            return -1;
+        }
+        int p = -2 - v;
+        if (p > (n - 6)) {
             return -1;
         }
         if (FgRawCell(raw, p) != Modelmeta.MmTag()) {
-            return -1;
-        }
-        int ns = FgRawCell(raw, p + 4);
-        int np = FgRawCell(raw, p + 5);
-        if ((ns < 0) || (np < 0)) {
-            return -1;
-        }
-        if ((p + (6 + ((ns * 2) + (np * 3)))) > n) {
             return -1;
         }
         return p;

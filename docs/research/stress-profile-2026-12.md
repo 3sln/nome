@@ -1151,3 +1151,72 @@ inline-block, a float, an absolute box, a list, a line clamp, a percentage
 height and an aspect ratio in a cell, `::first-line`, `hyphens: auto` and
 `text-overflow: ellipsis` in a cell, a vertical cell, math in a cell, a
 caption, a named page.
+
+## 14. After D1644 (ST10: model reads without the head indirection)
+
+**The change.** A box's table/grid/replaced slot (field 57 of its model
+row) held either its plain base -- a pointer to a table, grid or replaced
+record, -1 for none, a grid's -2 -- or, once `mm-create-at` had wrapped it
+in a length-plan head (D1179), the head's address. `mm-head-at` told them
+apart by loading the cell the value named and testing it for the header
+tag, so every `td-at`, `td-base` and `bm-at` read of the slot paid a second
+dependent load, almost always to learn there was no head. Now a value above
+`mm-head-max` (-3) is the plain base, answered after one load and one
+compare; `mm-create-at` stores a head at p as -p-2 (p >= 1: a head is
+pushed after the slot), and a value at or below -3 is a head only when cell
+-v-2 holds the tag with its six header cells inside the model -- otherwise
+it reads as itself. The old reader's style/plan count and length tests are
+gone: the one writer pushes a head whole, and the one tail cut
+(`tl-drop-edges`) takes only edge records that are exactly the tail, so the
+tests could not fail on a head a slot names. `fg-raw-head`, the packed raw
+copy's reader (flowpage), decodes the same way.
+
+**`bm-count` is not hoisted.** D1643 suggested taking it out of `bm-at`
+(it reads box 0's head on every call). With the encoding it is one decode
+and a tag test on a planned box 0; a `sample` of the Rust driver on split60
+500 pages after the change puts `bm_at` (with `bm-count` inlined) at 0.9%
+of samples and `td_base` at 2.5% (its record-tag load, `-17021`, is the
+table vocabulary's own and stays). Hoisting would change every caller.
+
+**CPU** (main 64962845 against the same tree with D1644; the four-host
+drivers' Rust and Go arms, `--stage=render`, one process a document, 1
+thread, interleaved, median of three rounds -- two at 500 pages -- load
+7-14; CPU is user+sys s, instructions retired in G):
+
+| driver | main | D1644 |
+| --- | --- | --- |
+| split60 250, Rust | 5.36 / 78.0 | 5.15 / 74.0 (-5.1%) |
+| split60 250, Go | 9.12 / 133.0 | 8.82 / 127.0 (-4.5%) |
+| split60 500, Rust | 11.68 / 155.9 | 10.33 / 147.9 (-5.2%) |
+| split60 500, Go | 19.01 / 266.4 | 18.30 / 253.8 (-4.7%) |
+| single table 250, Rust | 5.67 / 77.1 | 5.41 / 73.3 (-5.0%) |
+| single table 250, Go | 9.36 / 131.3 | 9.23 / 125.2 (-4.6%) |
+| single table 500, Rust | 11.50 / 158.0 | 11.05 / 150.4 (-4.8%) |
+| single table 500, Go | 19.02 / 267.8 | 18.68 / 255.9 (-4.4%) |
+| `benchbook.py 24`, Rust | 0.65 / 8.7 | 0.62 / 8.5 (-2.4%) |
+| `benchbook.py 24`, Go | 1.06 / 14.2 | 1.03 / 13.9 (-2.3%) |
+| `benchbook.py 96`, Rust | 2.84 / 34.9 | 2.75 / 34.1 (-2.2%) |
+| `benchbook.py 96`, Go | 4.03 / 55.9 | 4.03 / 54.9 (-1.7%) |
+| 60 `smalldoc.py` documents, Rust | 0.60 / 7.6 | 0.60 / 7.5 (-0.7%) |
+| 60 `smalldoc.py` documents, Go | 1.08 / 13.2 | 1.14 / 13.1 (-0.8%) |
+
+About 0.2 G instructions a page on the stress tables, the same share at 250
+and 500 pages (constant a read, as §6 classed it). §6's estimate (4.4% of
+Rust CPU) is about what came off; CPU moves with the instructions on the
+stress inputs and is within noise on the small documents.
+
+**Byte-identical.** The four-host inventory (1,833 inputs, 0 changed; run
+48772741967, and runs 48779160825 and 48785807185 on the rebased tree,
+`docs/research/data/d1644/inventory-summary.json`); the Rust and
+Go drivers on split60 250, the single table 250, both books, the 60 small
+documents and the two 300-row tables (`cmp` of the PDFs).
+
+**Guard.** `kin/modelmetatest.kin` keeps D1179's reader and writers as the
+reference and builds a twin model with them beside one built with
+modelmeta's: 150 random models of 1-12 boxes, 14 random steps each (heads
+with random row counts, flags, styles and plans; base writes; tail cells;
+plain values -1, -2, pointers and negatives below -2 whose decoded cell is
+not a header), comparing every slot's head, base, row count, flags, a style
+and a plan, `bm-count`, and the packed copy's flags and count after every
+step. Four mutants (the head stored as -p-1, the tag test dropped, the
+head's base read from p, `fg-raw-head` decoding -v-1) all fail it.

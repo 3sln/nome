@@ -8,35 +8,42 @@ internal static class Modelmeta {
     public static int MmTag() {
         return -1179002;
     }
+    public static int MmHeadMax() {
+        return -3;
+    }
     public static int MmHeadAt(Port.Cells model, int address) {
         int n = Port.CellsLen(model);
         if ((address < 0) || (address >= n)) {
             return -1;
         }
-        int p = Port.CellsAt(model, address);
-        if ((p < 0) || (p > (n - 6))) {
+        int v = Port.CellsAt(model, address);
+        if (v > MmHeadMax()) {
+            return -1;
+        }
+        int p = -2 - v;
+        if (p > (n - 6)) {
             return -1;
         }
         if (Port.CellsAt(model, p) != MmTag()) {
             return -1;
         }
-        int ns = Port.CellsAt(model, p + 4);
-        int np = Port.CellsAt(model, p + 5);
-        if ((ns < 0) || (np < 0)) {
-            return -1;
-        }
-        if ((p + (6 + ((ns * 2) + (np * 3)))) > n) {
-            return -1;
-        }
         return p;
     }
     public static int MmBaseAt(Port.Cells model, int address) {
-        if ((address < 0) || (address >= Port.CellsLen(model))) {
+        int n = Port.CellsLen(model);
+        if ((address < 0) || (address >= n)) {
             return -1;
         }
-        int p = MmHeadAt(model, address);
-        if (p < 0) {
-            return Port.CellsAt(model, address);
+        int v = Port.CellsAt(model, address);
+        if (v > MmHeadMax()) {
+            return v;
+        }
+        int p = -2 - v;
+        if (p > (n - 6)) {
+            return v;
+        }
+        if (Port.CellsAt(model, p) != MmTag()) {
+            return v;
         }
         return Port.CellsAt(model, p + 1);
     }
@@ -164,7 +171,7 @@ internal static class Modelmeta {
             Port.CellsPush(model, Port.CellsAt(plans, q));
             q += 1;
         }
-        Port.CellsSet(model, address, at);
+        Port.CellsSet(model, address, -2 - at);
         return at;
     }
 }

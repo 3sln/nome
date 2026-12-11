@@ -824,19 +824,15 @@ final class Flowpage {
         if ((address < 0) || (address >= n)) {
             return -1;
         }
-        int p = fgRawCell(raw, address);
-        if ((p < 0) || (p > (n - 6))) {
+        int v = fgRawCell(raw, address);
+        if (v > Modelmeta.mmHeadMax()) {
+            return -1;
+        }
+        int p = -2 - v;
+        if (p > (n - 6)) {
             return -1;
         }
         if (fgRawCell(raw, p) != Modelmeta.mmTag()) {
-            return -1;
-        }
-        int ns = fgRawCell(raw, p + 4);
-        int np = fgRawCell(raw, p + 5);
-        if ((ns < 0) || (np < 0)) {
-            return -1;
-        }
-        if ((p + (6 + ((ns * 2) + (np * 3)))) > n) {
             return -1;
         }
         return p;

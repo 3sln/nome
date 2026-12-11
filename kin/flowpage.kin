@@ -9,7 +9,7 @@
             [nome.display :refer [ot-block it-flow it-flow-root it-flex it-grid it-table it-table-row
                                   it-table-row-group it-table-header-group it-table-footer-group]]
             [nome.layoutplans :refer [mp-address mp-flags]]
-            [nome.modelmeta :refer [mm-set-flag-at mm-tag]]
+            [nome.modelmeta :refer [mm-set-flag-at mm-tag mm-head-max]]
             [nome.adjoin :refer [af-at af-flow af-dir]]
             [nome.textfaces :refer [tf-box-parents]]
             [nome.substitute :refer [su-text]]
@@ -730,12 +730,11 @@
   (comment "`fg-raw-cell`: the same tests in the same order.")
   (let [^I32 n (fg-raw-len raw)]
     (if (or (< address 0) (>= address n)) (return -1))
-    (let [^I32 p (fg-raw-cell raw address)]
-      (if (or (< p 0) (> p (- n 6))) (return -1))
-      (if (!= (fg-raw-cell raw p) (mm-tag)) (return -1))
-      (let [^I32 ns (fg-raw-cell raw (+ p 4)) ^I32 np (fg-raw-cell raw (+ p 5))]
-        (if (or (< ns 0) (< np 0)) (return -1))
-        (if (> (+ p (+ 6 (+ (* ns 2) (* np 3)))) n) (return -1))
+    (let [^I32 v (fg-raw-cell raw address)]
+      (if (> v (mm-head-max)) (return -1))
+      (let [^I32 p (- -2 v)]
+        (if (> p (- n 6)) (return -1))
+        (if (!= (fg-raw-cell raw p) (mm-tag)) (return -1))
         (return p)))))
 
 (defn ^:pub ^I32 fg-raw-count [^Cells raw]

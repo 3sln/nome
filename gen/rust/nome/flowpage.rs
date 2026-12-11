@@ -850,19 +850,15 @@ pub(crate) fn fg_raw_head(raw: &mut crate::port::Cells, address: i32) -> i32 {
     if (address < 0) || (address >= n) {
         return -1;
     }
-    let p: i32 = fg_raw_cell(raw, address);
-    if (p < 0) || (p > (n - 6)) {
+    let v: i32 = fg_raw_cell(raw, address);
+    if v > mm_head_max() {
+        return -1;
+    }
+    let p: i32 = -2 - v;
+    if p > (n - 6) {
         return -1;
     }
     if fg_raw_cell(raw, p) != mm_tag() {
-        return -1;
-    }
-    let ns: i32 = fg_raw_cell(raw, p + 4);
-    let np: i32 = fg_raw_cell(raw, p + 5);
-    if (ns < 0) || (np < 0) {
-        return -1;
-    }
-    if (p + (6 + ((ns * 2) + (np * 3)))) > n {
         return -1;
     }
     return p;

@@ -8,35 +8,42 @@ final class Modelmeta {
     public static int mmTag() {
         return -1179002;
     }
+    public static int mmHeadMax() {
+        return -3;
+    }
     public static int mmHeadAt(Port.Cells model, int address) {
         int n = Port.cellsLen(model);
         if ((address < 0) || (address >= n)) {
             return -1;
         }
-        int p = Port.cellsAt(model, address);
-        if ((p < 0) || (p > (n - 6))) {
+        int v = Port.cellsAt(model, address);
+        if (v > mmHeadMax()) {
+            return -1;
+        }
+        int p = -2 - v;
+        if (p > (n - 6)) {
             return -1;
         }
         if (Port.cellsAt(model, p) != mmTag()) {
             return -1;
         }
-        int ns = Port.cellsAt(model, p + 4);
-        int np = Port.cellsAt(model, p + 5);
-        if ((ns < 0) || (np < 0)) {
-            return -1;
-        }
-        if ((p + (6 + ((ns * 2) + (np * 3)))) > n) {
-            return -1;
-        }
         return p;
     }
     public static int mmBaseAt(Port.Cells model, int address) {
-        if ((address < 0) || (address >= Port.cellsLen(model))) {
+        int n = Port.cellsLen(model);
+        if ((address < 0) || (address >= n)) {
             return -1;
         }
-        int p = mmHeadAt(model, address);
-        if (p < 0) {
-            return Port.cellsAt(model, address);
+        int v = Port.cellsAt(model, address);
+        if (v > mmHeadMax()) {
+            return v;
+        }
+        int p = -2 - v;
+        if (p > (n - 6)) {
+            return v;
+        }
+        if (Port.cellsAt(model, p) != mmTag()) {
+            return v;
         }
         return Port.cellsAt(model, p + 1);
     }
@@ -164,7 +171,7 @@ final class Modelmeta {
             Port.cellsPush(model, Port.cellsAt(plans, q));
             q += 1;
         }
-        Port.cellsSet(model, address, at);
+        Port.cellsSet(model, address, -2 - at);
         return at;
     }
 }

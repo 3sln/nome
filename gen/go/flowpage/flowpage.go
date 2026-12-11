@@ -921,19 +921,15 @@ func fgRawHead(raw *port.Cells, address int32) int32 {
 	if (address < 0) || (address >= n) {
 		return -1
 	}
-	var p int32 = FgRawCell(raw, address)
-	if (p < 0) || (p > (n - 6)) {
+	var v int32 = FgRawCell(raw, address)
+	if v > modelmeta.MmHeadMax() {
+		return -1
+	}
+	var p int32 = -2 - v
+	if p > (n - 6) {
 		return -1
 	}
 	if FgRawCell(raw, p) != modelmeta.MmTag() {
-		return -1
-	}
-	var ns int32 = FgRawCell(raw, p+4)
-	var np int32 = FgRawCell(raw, p+5)
-	if (ns < 0) || (np < 0) {
-		return -1
-	}
-	if (p + (6 + ((ns * 2) + (np * 3)))) > n {
 		return -1
 	}
 	return p

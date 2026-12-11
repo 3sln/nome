@@ -9,21 +9,34 @@
            [nome.lengthplans :refer [lp-eval]]
            [kin.lang :refer [defn return let set while if do + - * quot < > <= >= == != and or bit-and bit-or]]))
 (defn ^:pub ^I32 mm-tag [] (return -1179002))
+;; D1644 (ST10): the slot keeps a plain base inline -- any value above
+;; `mm-head-max` (a pointer, -1 for none, -2 for a grid's no-table mark) --
+;; and holds a head at p as -p-2 (p >= 1: a head is pushed after the slot),
+;; so the common read is one load and one compare, not a load of the cell
+;; the slot names and a tag test there. A slot v at or below
+;; `mm-head-max` is a head only when cell -v-2 is a header (the tag, its six
+;; cells inside the model); otherwise it reads as the plain value it is. `mm-create-at` is
+;; the one writer of a head and pushes it whole, so the old reader's
+;; count and length tests (D1179) cannot fail on a head it names.
+(defn ^:pub ^I32 mm-head-max [] (return -3))
 (defn ^:pub ^I32 mm-head-at [^Cells model ^I32 address]
  (let [^I32 n (cells-len model)]
   (if (or (< address 0) (>= address n)) (return -1))
-  (let [^I32 p (cells-at model address)]
-   (if (or (< p 0) (> p (- n 6))) (return -1))
-   (if (!= (cells-at model p) (mm-tag)) (return -1))
-   (let [^I32 ns (cells-at model (+ p 4)) ^I32 np (cells-at model (+ p 5))]
-    (if (or (< ns 0) (< np 0)) (return -1))
-    (if (> (+ p (+ 6 (+ (* ns 2) (* np 3)))) n) (return -1))
+  (let [^I32 v (cells-at model address)]
+   (if (> v (mm-head-max)) (return -1))
+   (let [^I32 p (- -2 v)]
+    (if (> p (- n 6)) (return -1))
+    (if (!= (cells-at model p) (mm-tag)) (return -1))
     (return p)))))
 (defn ^:pub ^I32 mm-base-at [^Cells model ^I32 address]
- (if (or (< address 0) (>= address (cells-len model))) (return -1))
- (let [^I32 p (mm-head-at model address)]
-  (if (< p 0) (return (cells-at model address)))
-  (return (cells-at model (+ p 1)))))
+ (let [^I32 n (cells-len model)]
+  (if (or (< address 0) (>= address n)) (return -1))
+  (let [^I32 v (cells-at model address)]
+   (if (> v (mm-head-max)) (return v))
+   (let [^I32 p (- -2 v)]
+    (if (> p (- n 6)) (return v))
+    (if (!= (cells-at model p) (mm-tag)) (return v))
+    (return (cells-at model (+ p 1)))))))
 (defn ^:pub ^I32 mm-set-base-at [^:mut ^Cells model ^I32 address ^I32 value]
  (let [^I32 p (mm-head-at model address)]
   (if (< p 0) (cells-set model address value)
@@ -90,5 +103,5 @@
   (while (< q ns) (do (cells-push model (cells-at styles q)) (set q (+ q 1))))
   (set q 0)
   (while (< q np) (do (cells-push model (cells-at plans q)) (set q (+ q 1))))
-  (cells-set model address at)
+  (cells-set model address (- -2 at))
   (return at)))

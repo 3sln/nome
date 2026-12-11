@@ -1,0 +1,197 @@
+;; D1644 (ST10): a model slot holds a plan head at p as -p-2, not p. The law
+;; keeps D1179's reader and writers (a head at p held as p) as the
+;; reference, builds one model with them and its twin with modelmeta's, the
+;; same random rows, plain slot values, heads, base writes and tail cells,
+;; and asks every slot of both the same questions after every step.
+(ns nome.modelmetatest
+ (:require [nome.lang :refer [I32 Cells new-cells]]
+           [nome.port :refer [cells-at cells-len cells-push cells-set]]
+           [nome.test :refer [deftest assert-eq assert-that]]
+           [nome.modelmeta :refer [mm-tag mm-head-at mm-base-at mm-set-base-at mm-create-at
+                                   mm-row-count mm-flags-at mm-style-at mm-plan-at]]
+           [nome.blocklayout :refer [bm-count bm-stride]]
+           [nome.flowpage :refer [fg-raw-packed fg-raw-flags fg-raw-count]]
+           [nome.layoutplans :refer [mp-address]]
+           [kin.lang :refer [defn return let set while if do comment + - * quot < > <= >= == != and or]]))
+
+(defn ^I32 ot-head-at [^Cells model ^I32 address]
+ (comment "D1179's `mm-head-at`: the slot holds the head's address itself.")
+ (let [^I32 n (cells-len model)]
+  (if (or (< address 0) (>= address n)) (return -1))
+  (let [^I32 p (cells-at model address)]
+   (if (or (< p 0) (> p (- n 6))) (return -1))
+   (if (!= (cells-at model p) (mm-tag)) (return -1))
+   (let [^I32 ns (cells-at model (+ p 4)) ^I32 np (cells-at model (+ p 5))]
+    (if (or (< ns 0) (< np 0)) (return -1))
+    (if (> (+ p (+ 6 (+ (* ns 2) (* np 3)))) n) (return -1))
+    (return p)))))
+
+(defn ^I32 ot-base-at [^Cells model ^I32 address]
+ (if (or (< address 0) (>= address (cells-len model))) (return -1))
+ (let [^I32 p (ot-head-at model address)]
+  (if (< p 0) (return (cells-at model address)))
+  (return (cells-at model (+ p 1)))))
+
+(defn ^I32 ot-set-base-at [^:mut ^Cells model ^I32 address ^I32 value]
+ (let [^I32 p (ot-head-at model address)]
+  (if (< p 0) (cells-set model address value)
+   (cells-set model (+ p 1) value)))
+ (return value))
+
+(defn ^I32 ot-at [^Cells model ^I32 address ^I32 field ^I32 fallback]
+ (comment "Header cell `field` of the slot's head, or `fallback`.")
+ (let [^I32 p (ot-head-at model address)]
+  (if (< p 0) (return fallback))
+  (return (cells-at model (+ p field)))))
+
+(defn ^I32 ot-create-at [^:mut ^Cells model ^I32 address ^I32 rows ^I32 flags
+                         ^Cells styles ^Cells plans]
+ (let [^I32 old (ot-base-at model address) ^I32 at (cells-len model)
+       ^I32 ns (cells-len styles) ^I32 np (cells-len plans) ^:mut ^I32 q 0]
+  (cells-push model (mm-tag)) (cells-push model old) (cells-push model rows)
+  (cells-push model flags) (cells-push model (quot ns 2)) (cells-push model (quot np 3))
+  (while (< q ns) (do (cells-push model (cells-at styles q)) (set q (+ q 1))))
+  (set q 0)
+  (while (< q np) (do (cells-push model (cells-at plans q)) (set q (+ q 1))))
+  (cells-set model address at)
+  (return at)))
+
+(defn ^I32 ot-count [^Cells model]
+ (comment "D1179's `bm-count`: box 0's head's row count, else whole rows.")
+ (let [^I32 exact (ot-at model (mp-address 0) 2 0)]
+  (if (> exact 0) (return exact)))
+ (return (quot (cells-len model) (bm-stride))))
+
+(defn ^I32 ot-next [^:mut ^Cells rng]
+ (let [^I32 s (cells-at rng 0)
+       ^I32 m (+ (* s 75) 74)
+       ^I32 v (- m (* (quot m 65537) 65537))]
+  (cells-set rng 0 v)
+  (return v)))
+
+(defn ^I32 ot-pick [^:mut ^Cells rng ^I32 n]
+ (let [^I32 v (ot-next rng)]
+  (return (- v (* (quot v n) n)))))
+
+(defn ^I32 ot-plain [^:mut ^Cells rng ^Cells model]
+ (comment "A plain slot value, as the vocabularies write one: -1, a grid's")
+ (comment "-2, a pointer into the model, or a negative below the encoding's")
+ (comment "bound whose decoded cell is not a header (no writer makes one;")
+ (comment "it must still read as itself). A pointer never names a header cell,")
+ (comment "which the old reader would have taken for a head: no table, grid")
+ (comment "or replaced record starts with the tag.")
+ (let [^I32 n (cells-len model) ^I32 k (ot-pick rng 10)]
+  (if (< k 3) (return -1))
+  (if (== k 3) (return -2))
+  (if (< n 2) (return -1))
+  (if (< k 8)
+   (let [^I32 q (ot-pick rng n)]
+    (if (== (cells-at model q) (mm-tag)) (return -1))
+    (return q)))
+  (let [^I32 p (+ 1 (ot-pick rng (- n 1)))]
+   (if (== (cells-at model p) (mm-tag)) (return -1))
+   (return (- -2 p)))))
+
+(defn ^I32 ot-junk [^:mut ^Cells rng]
+ (return (- (ot-pick rng 1000) 500)))
+
+(defn ^I32 ot-compare [^Cells old ^Cells model ^I32 boxes ^:mut ^Cells tally]
+ (comment "Every slot's (and two addresses outside the model's) head, base,")
+ (comment "row count, flags, a style and a plan, and the box count. Tally:")
+ (comment "0 mismatches, 1 slots read, 2 heads seen, 3 plain negatives seen.")
+ (let [^:mut ^I32 b -1 ^:mut ^I32 bad 0]
+  (while (<= b boxes)
+   (let [^:mut ^I32 a (mp-address b)]
+    (if (< b 0) (set a -1))
+    (if (== b boxes) (set a (cells-len model)))
+    (let [^I32 oh (ot-head-at old a) ^I32 nh (mm-head-at model a)
+          ^I32 ob (ot-base-at old a) ^I32 nb (mm-base-at model a)
+          ^I32 orc (ot-at old a 2 0) ^I32 nrc (mm-row-count model a)
+          ^I32 ofl (ot-at old a 3 0) ^I32 nfl (mm-flags-at model a)
+          ^I32 nst (mm-style-at model a 7 -9) ^I32 npl (mm-plan-at model a 7)]
+     (if (!= oh nh) (set bad (+ bad 1)))
+     (if (!= ob nb) (set bad (+ bad 1)))
+     (if (!= orc nrc) (set bad (+ bad 1)))
+     (if (!= ofl nfl) (set bad (+ bad 1)))
+     (if (>= oh 0)
+      (do (let [^I32 ns (cells-at old (+ oh 4)) ^:mut ^I32 i 0 ^:mut ^I32 want -9]
+           (while (< i ns)
+            (do (if (and (== want -9) (== (cells-at old (+ oh (+ 6 (* i 2)))) 7))
+                 (set want (cells-at old (+ oh (+ 7 (* i 2))))))
+                (set i (+ i 1))))
+           (if (!= want nst) (set bad (+ bad 1))))
+          (let [^I32 ns2 (cells-at old (+ oh 4)) ^I32 np (cells-at old (+ oh 5))
+                ^I32 first (+ oh (+ 6 (* ns2 2))) ^:mut ^I32 j 0 ^:mut ^I32 plan -1]
+           (while (< j np)
+            (do (if (and (== plan -1) (== (cells-at old (+ first (* j 3))) 7))
+                 (set plan (cells-at old (+ first (+ (* j 3) 1)))))
+                (set j (+ j 1))))
+           (if (!= plan npl) (set bad (+ bad 1))))
+          (cells-set tally 2 (+ (cells-at tally 2) 1)))
+      (if (or (!= nst -9) (!= npl -1)) (set bad (+ bad 1))))
+     (if (and (< oh 0) (< ob -2)) (cells-set tally 3 (+ (cells-at tally 3) 1)))
+     (cells-set tally 1 (+ (cells-at tally 1) 1)))
+    (set b (+ b 1))))
+  (let [^I32 oc (ot-count old) ^I32 nc (bm-count model)]
+   (if (!= oc nc) (set bad (+ bad 1))))
+  (cells-set tally 0 (+ (cells-at tally 0) bad))
+  (return bad)))
+
+(defn ^I32 ot-compare-packed [^Cells old ^Cells model ^I32 boxes ^:mut ^Cells tally]
+ (comment "`fg-raw-packed`'s reads of the same slots: flags and box count.")
+ (let [^Cells packed (new-cells) ^:mut ^I32 b 0 ^:mut ^I32 bad 0]
+  (fg-raw-packed model boxes packed)
+  (while (< b boxes)
+   (do (let [^I32 want (ot-at old (mp-address b) 3 0) ^I32 got (fg-raw-flags packed b)]
+        (if (!= want got) (set bad (+ bad 1))))
+       (set b (+ b 1))))
+  (let [^I32 oc (ot-count old) ^I32 pc (fg-raw-count packed)]
+   (if (!= oc pc) (set bad (+ bad 1))))
+  (cells-set tally 0 (+ (cells-at tally 0) bad))
+  (return bad)))
+
+(deftest test-an-encoded-head-answers-every-read-as-the-head-pointer-did
+ (let [^Cells rng (new-cells) ^Cells tally (new-cells) ^:mut ^I32 trial 0]
+  (cells-push rng 1644)
+  (cells-push tally 0) (cells-push tally 0) (cells-push tally 0) (cells-push tally 0)
+  (while (< trial 150)
+   (let [^Cells old (new-cells) ^Cells model (new-cells)
+         ^I32 boxes (+ 1 (ot-pick rng 12)) ^I32 s (bm-stride) ^:mut ^I32 i 0 ^:mut ^I32 step 0]
+    (while (< i (* boxes s))
+     (let [^I32 v1 (ot-junk rng)]
+      (cells-push old v1) (cells-push model v1) (set i (+ i 1))))
+    (set i 0)
+    (while (< i boxes)
+     (let [^I32 v2 (ot-plain rng model) ^I32 a0 (mp-address i)]
+      (cells-set old a0 v2) (cells-set model a0 v2) (set i (+ i 1))))
+    (ot-compare old model boxes tally)
+    (while (< step 14)
+     (let [^I32 op (ot-pick rng 10) ^I32 a (mp-address (ot-pick rng boxes))]
+      (if (< op 4)
+       (let [^Cells styles (new-cells) ^Cells plans (new-cells)
+             ^I32 ns (ot-pick rng 4) ^I32 np (ot-pick rng 3)
+             ^I32 rows (ot-pick rng (+ boxes 2)) ^I32 flags (ot-pick rng 64) ^:mut ^I32 k 0]
+        (while (< k ns)
+         (do (cells-push styles (+ 5 (ot-pick rng 4))) (cells-push styles (ot-junk rng))
+             (set k (+ k 1))))
+        (set k 0)
+        (while (< k np)
+         (do (cells-push plans (+ 5 (ot-pick rng 4))) (cells-push plans (ot-pick rng 900))
+             (cells-push plans (ot-pick rng 3))
+             (set k (+ k 1))))
+        (ot-create-at old a rows flags styles plans)
+        (mm-create-at model a rows flags styles plans))
+       (if (< op 7)
+        (let [^I32 v3 (ot-plain rng model)]
+         (ot-set-base-at old a v3) (mm-set-base-at model a v3))
+        (let [^I32 m (+ 1 (ot-pick rng 5)) ^:mut ^I32 k2 0]
+         (while (< k2 m)
+          (let [^I32 v4 (ot-junk rng)]
+           (cells-push old v4) (cells-push model v4) (set k2 (+ k2 1)))))))
+      (ot-compare old model boxes tally)
+      (ot-compare-packed old model boxes tally)
+      (set step (+ step 1))))
+    (set trial (+ trial 1))))
+  (assert-eq (cells-at tally 0) 0 "every slot reads as it did with the head's address in it")
+  (assert-that (> (cells-at tally 2) 0) "heads were read")
+  (assert-that (> (cells-at tally 3) 0) "plain values below the bound were read")))

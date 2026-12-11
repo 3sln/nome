@@ -6,35 +6,42 @@ use crate::nome::lengthplans::*;
 pub fn mm_tag() -> i32 {
     return -1179002;
 }
+pub fn mm_head_max() -> i32 {
+    return -3;
+}
 pub fn mm_head_at(model: &mut crate::port::Cells, address: i32) -> i32 {
     let n: i32 = crate::port::cells_len(model);
     if (address < 0) || (address >= n) {
         return -1;
     }
-    let p: i32 = crate::port::cells_at(model, address);
-    if (p < 0) || (p > (n - 6)) {
+    let v: i32 = crate::port::cells_at(model, address);
+    if v > mm_head_max() {
+        return -1;
+    }
+    let p: i32 = -2 - v;
+    if p > (n - 6) {
         return -1;
     }
     if crate::port::cells_at(model, p) != mm_tag() {
         return -1;
     }
-    let ns: i32 = crate::port::cells_at(model, p + 4);
-    let np: i32 = crate::port::cells_at(model, p + 5);
-    if (ns < 0) || (np < 0) {
-        return -1;
-    }
-    if (p + (6 + ((ns * 2) + (np * 3)))) > n {
-        return -1;
-    }
     return p;
 }
 pub fn mm_base_at(model: &mut crate::port::Cells, address: i32) -> i32 {
-    if (address < 0) || (address >= crate::port::cells_len(model)) {
+    let n: i32 = crate::port::cells_len(model);
+    if (address < 0) || (address >= n) {
         return -1;
     }
-    let p: i32 = mm_head_at(model, address);
-    if p < 0 {
-        return crate::port::cells_at(model, address);
+    let v: i32 = crate::port::cells_at(model, address);
+    if v > mm_head_max() {
+        return v;
+    }
+    let p: i32 = -2 - v;
+    if p > (n - 6) {
+        return v;
+    }
+    if crate::port::cells_at(model, p) != mm_tag() {
+        return v;
     }
     return crate::port::cells_at(model, p + 1);
 }
@@ -162,6 +169,6 @@ pub fn mm_create_at(mut model: &mut crate::port::Cells, address: i32, rows: i32,
         crate::port::cells_push(model, crate::port::cells_at(plans, q));
         q += 1;
     }
-    crate::port::cells_set(model, address, at);
+    crate::port::cells_set(model, address, -2 - at);
     return at;
 }

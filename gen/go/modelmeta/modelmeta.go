@@ -12,25 +12,25 @@ func MmTag() int32 {
 	return -1179002
 }
 
+func MmHeadMax() int32 {
+	return -3
+}
+
 func MmHeadAt(model *port.Cells, address int32) int32 {
 	modelV := model.V
 	var n int32 = int32(len(modelV))
 	if (address < 0) || (address >= n) {
 		return -1
 	}
-	var p int32 = modelV[address]
-	if (p < 0) || (p > (n - 6)) {
+	var v int32 = modelV[address]
+	if v > MmHeadMax() {
+		return -1
+	}
+	var p int32 = -2 - v
+	if p > (n - 6) {
 		return -1
 	}
 	if modelV[p] != MmTag() {
-		return -1
-	}
-	var ns int32 = modelV[p+4]
-	var np int32 = modelV[p+5]
-	if (ns < 0) || (np < 0) {
-		return -1
-	}
-	if (p + (6 + ((ns * 2) + (np * 3)))) > n {
 		return -1
 	}
 	return p
@@ -38,12 +38,20 @@ func MmHeadAt(model *port.Cells, address int32) int32 {
 
 func MmBaseAt(model *port.Cells, address int32) int32 {
 	modelV := model.V
-	if (address < 0) || (address >= int32(len(modelV))) {
+	var n int32 = int32(len(modelV))
+	if (address < 0) || (address >= n) {
 		return -1
 	}
-	var p int32 = MmHeadAt(model, address)
-	if p < 0 {
-		return modelV[address]
+	var v int32 = modelV[address]
+	if v > MmHeadMax() {
+		return v
+	}
+	var p int32 = -2 - v
+	if p > (n - 6) {
+		return v
+	}
+	if modelV[p] != MmTag() {
+		return v
 	}
 	return modelV[p+1]
 }
@@ -193,6 +201,6 @@ func MmCreateAt(model *port.Cells, address int32, rows int32, flags int32, style
 		port.CellsPush(model, plansV[q])
 		q += 1
 	}
-	port.CellsSet(model, address, at)
+	port.CellsSet(model, address, -2-at)
 	return at
 }
