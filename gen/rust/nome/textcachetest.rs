@@ -284,7 +284,7 @@ fn test_a_moved_model_row_taints_above_and_below_not_beside() {
     ct_fill(model, 4 * bm_stride(), 0);
     ct_fill(facts, 4 * af_stride(), 0);
     ct_fill(auto, 4, 0);
-    tc_snap(snap, model, facts, auto);
+    tc_snap(snap, model, facts, auto, up);
     crate::port::assert_eq(tc_snap_taint(snap, model, facts, auto, boxes, kids, up, dirty), 0, "nothing moved, nothing tainted");
     crate::port::assert_eq((crate::port::cells_at(dirty, 0) + crate::port::cells_at(dirty, 1)) + (crate::port::cells_at(dirty, 2) + crate::port::cells_at(dirty, 3)), 0, "none");
     crate::port::cells_set(model, bm_stride() + 5, 9);
@@ -329,7 +329,7 @@ fn test_a_cleared_block_pending_bit_taints_the_box_and_above_not_below() {
     ct_fill(facts, 4 * af_stride(), 0);
     ct_fill(auto, 4, 0);
     crate::port::cells_set(model, bm_stride() + bm_border_box(), 3);
-    tc_snap(snap, model, facts, auto);
+    tc_snap(snap, model, facts, auto, up);
     crate::port::cells_set(model, bm_stride() + bm_border_box(), 1);
     crate::port::assert_eq(tc_snap_taint(snap, model, facts, auto, boxes, kids, up, dirty), 1, "box 1's block bit cleared");
     crate::port::assert_eq(crate::port::cells_at(dirty, 1), 1, "box 1 itself, whose paragraph reads it");
@@ -802,4 +802,126 @@ fn test_a_lifted_record_that_wrote_no_lines_leaves_the_row() {
     tp_lift_adopt(out, 0, lns, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), ltexts, &mut crate::port::Cells::new(), 1);
     crate::port::assert_eq(crate::port::cells_at(lns, 2), 0, "no count written");
     crate::port::assert_eq(crate::port::cells_at(lns, 3), 9, "nor an offset");
+}
+pub(crate) fn ct_agree(snap: &mut crate::port::Cells, exact: &mut crate::port::Cells, model: &mut crate::port::Cells, facts: &mut crate::port::Cells, auto: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, up: &mut crate::port::Cells) -> i32 {
+    // 1 when the hashed snapshot and the exact one answer the same
+    // count and taint the same boxes.
+    let d1: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let d2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    ct_fill(d1, 4, 0);
+    ct_fill(d2, 4, 0);
+    if tc_snap_taint(snap, model, facts, auto, boxes, kids, up, d1) != tc_snap_taint_exact(exact, model, facts, auto, boxes, kids, up, d2) {
+        return 0;
+    }
+    while i < 4 {
+        if crate::port::cells_at(d1, i) != crate::port::cells_at(d2, i) {
+            return 0;
+        }
+        i += 1;
+    }
+    return 1;
+}
+pub(crate) fn ct_bump(snap: &mut crate::port::Cells, exact: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut auto: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, up: &mut crate::port::Cells, which: i32, i: i32, by: i32) -> i32 {
+    // Cell i of the model (`which` 0), the facts (1) or `auto` (2)
+    // moved by `by` and back: 1 when both snapshots agreed while it was.
+    if which == 0 {
+        crate::port::cells_set(model, i, crate::port::cells_at(model, i) + by);
+    }
+    if which == 1 {
+        crate::port::cells_set(facts, i, crate::port::cells_at(facts, i) + by);
+    }
+    if which == 2 {
+        crate::port::cells_set(auto, i, crate::port::cells_at(auto, i) + by);
+    }
+    let ok: i32 = ct_agree(snap, exact, model, facts, auto, boxes, kids, up);
+    if which == 0 {
+        crate::port::cells_set(model, i, crate::port::cells_at(model, i) - by);
+    }
+    if which == 1 {
+        crate::port::cells_set(facts, i, crate::port::cells_at(facts, i) - by);
+    }
+    if which == 2 {
+        crate::port::cells_set(auto, i, crate::port::cells_at(auto, i) - by);
+    }
+    return ok;
+}
+#[test]
+fn test_the_hashed_snapshot_taints_what_the_exact_one_does() {
+    // D1625: the snapshot is a 128-bit hash a box (owner decision);
+    // a bug in the hashing, not a collision, shows here: every cell of
+    // every row, the tails past the rows and `auto`, moved one at a
+    // time (and the border-box cell's block bit alone), taint exactly
+    // what `tc-snap-taint-exact` taints.
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let up: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let auto: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let snap: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let exact: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut i: i32 = 0;
+    let mut bad: i32 = 0;
+    let mut tried: i32 = 0;
+    ct_tree(boxes, kids, up);
+    while i < ((4 * bm_stride()) + 7) {
+        crate::port::cells_push(model, (i * 37) - 500);
+        i += 1;
+    }
+    i = 0;
+    while i < ((4 * af_stride()) + 3) {
+        crate::port::cells_push(facts, (i * 11) % 7);
+        i += 1;
+    }
+    ct_fill(auto, 5, 0);
+    crate::port::cells_set(model, bm_stride() + bm_border_box(), 3);
+    tc_snap(snap, model, facts, auto, up);
+    tc_snap_exact(exact, model, facts, auto);
+    crate::port::assert_eq(ct_agree(snap, exact, model, facts, auto, boxes, kids, up), 1, "nothing moved");
+    i = 0;
+    while i < crate::port::cells_len(model) {
+        if ct_bump(snap, exact, model, facts, auto, boxes, kids, up, 0, i, 1) == 0 {
+            bad += 1;
+        }
+        if ct_bump(snap, exact, model, facts, auto, boxes, kids, up, 0, i, 1000000) == 0 {
+            bad += 1;
+        }
+        tried += 2;
+        i += 1;
+    }
+    i = 0;
+    while i < crate::port::cells_len(facts) {
+        if ct_bump(snap, exact, model, facts, auto, boxes, kids, up, 1, i, 1) == 0 {
+            bad += 1;
+        }
+        tried += 1;
+        i += 1;
+    }
+    i = 0;
+    while i < crate::port::cells_len(auto) {
+        if ct_bump(snap, exact, model, facts, auto, boxes, kids, up, 2, i, 1) == 0 {
+            bad += 1;
+        }
+        tried += 1;
+        i += 1;
+    }
+    // The block-pending bit alone, then with another cell of its row.
+    i = 0;
+    while i < 4 {
+        let at: i32 = (i * bm_stride()) + bm_border_box();
+        if ct_bump(snap, exact, model, facts, auto, boxes, kids, up, 0, at, 2) == 0 {
+            bad += 1;
+        }
+        crate::port::cells_set(model, (i * bm_stride()) + 3, 99);
+        if ct_bump(snap, exact, model, facts, auto, boxes, kids, up, 0, at, 2) == 0 {
+            bad += 1;
+        }
+        crate::port::cells_set(model, (i * bm_stride()) + 3, (((i * bm_stride()) + 3) * 37) - 500);
+        tried += 2;
+        i += 1;
+    }
+    crate::port::assert_eq(bad, 0, "every move taints what the exact snapshot taints");
+    crate::port::assert_that((crate::port::cells_len(snap) * 8) < crate::port::cells_len(exact), "the hashed snapshot is under an eighth of the exact one");
+    crate::port::assert_that(tried > 300, "the arenas were walked");
 }

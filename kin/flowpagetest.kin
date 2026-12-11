@@ -1,11 +1,14 @@
 (ns nome.flowpagetest
   (:require [nome.lang :refer [I32 Cells]]
-            [nome.test :refer [deftest assert-eq new-cells]]
-            [nome.port :refer [cells-push cells-at cells-set]]
-            [nome.flowpage :refer [fg-cell fg-frame fg-raw fg-rewidth fg-apply-insets fg-page-side]]
+            [nome.test :refer [deftest assert-eq assert-that new-cells]]
+            [nome.port :refer [cells-push cells-at cells-set cells-len]]
+            [nome.flowpage :refer [fg-cell fg-frame fg-raw fg-rewidth fg-apply-insets fg-page-side
+                                   fg-raw-packed fg-raw-dense fg-raw-cell fg-raw-count fg-raw-flags
+                                   fg-raw-len fg-packed]]
             [nome.footpayload :refer [fpd-frame-stride]]
             [nome.blocklayout :refer [bm-push bm-set-edge-pct bm-set-pct bm-set-border-box bm-set-bound-pct bm-set-block-bound-pct
-                                      bm-used-inline bm-margin-inline-start bm-margin-inline-end bm-edge-pct bm-block-size bm-max-inline-size bm-min-block bm-border-box bm-resolve-blocks bm-at bm-edges-block-start bm-edges-inline-start bm-inline-size bl-content-inline]]
+                                      bm-used-inline bm-margin-inline-start bm-margin-inline-end bm-edge-pct bm-block-size bm-max-inline-size bm-min-block bm-border-box bm-resolve-blocks bm-at bm-edges-block-start bm-edges-inline-start bm-inline-size bl-content-inline
+                                      bm-count bm-stride]]
             [nome.boxtree :refer [box-stride bf-outer bf-inner]]
             [nome.display :refer [ot-block it-flow]]
             [nome.sizing :refer [sz-auto]]
@@ -13,7 +16,9 @@
             [nome.pagectx :refer [pcx-geo-stride]]
             [nome.floats :refer [fl-side-frame-start fl-side-frame-end fl-band-start fl-band-end fl-next-bottom]]
             [nome.round :refer [rd-para-flts rd-lw-inline rd-lw-width rd-lw-stride]]
-            [kin.lang :refer [defn return let set while if do + * <]]))
+            [nome.layoutplans :refer [mp-address mp-flags]]
+            [nome.modelmeta :refer [mm-create-at]]
+            [kin.lang :refer [defn return let set while if do comment + - * < != quot]]))
 
 (deftest test-page-geometry-cache-distinguishes-name-first-and-parity
   (let [^Cells cache (new-cells) ^Cells frames (new-cells) ^:mut ^I32 i 0]
@@ -160,3 +165,41 @@
     (assert-eq (fg-page-side (new-cells) 1 0) 0 "no insets, no side")
     (assert-eq (fg-page-side insets 1 0) 1 "a left-to-right document's second page is a left page")
     (assert-eq (fg-page-side insets 0 0) 0 "and its first a right one")))
+
+(deftest test-a-packed-raw-model-answers-every-cell-of-the-model
+  (comment "D1625: `fg-raw-packed` keeps each distinct box row once; every")
+  (comment "cell, the box count, a plan's flags (through the tail the slot")
+  (comment "points into) answer as the model did, `fg-raw-dense` gives the")
+  (comment "model back cell for cell, and thirty boxes of three rows hold")
+  (comment "under half the model's cells.")
+  (let [^Cells model (new-cells) ^Cells packed (new-cells) ^Cells back (new-cells)
+        ^Cells styles (new-cells) ^Cells plans (new-cells)
+        ^I32 s (bm-stride)
+        ^:mut ^I32 b 0 ^:mut ^I32 bad 0 ^:mut ^I32 i 0]
+    (while (< b 30)
+      (let [^:mut ^I32 f 0]
+        (while (< f s)
+          (do (cells-push model (+ (* (- b (* (quot b 3) 3)) 1000) f))
+              (set f (+ f 1))))
+        (set b (+ b 1))))
+    (comment "Box 4's slot points at a plan record with flags 5 in the tail.")
+    (mm-create-at model (mp-address 4) 30 5 styles plans)
+    (fg-raw-packed model 30 packed)
+    (assert-eq (fg-packed packed) 1 "packed")
+    (assert-eq (fg-raw-len packed) (cells-len model) "as long")
+    (while (< i (cells-len model))
+      (do (if (!= (fg-raw-cell packed i) (cells-at model i)) (set bad (+ bad 1)))
+          (set i (+ i 1))))
+    (assert-eq bad 0 "every cell")
+    (assert-eq (fg-raw-count packed) (bm-count model) "the box count")
+    (assert-eq (fg-raw-flags packed 4) (mp-flags model 4) "the plan's flags")
+    (assert-eq (fg-raw-flags packed 4) 5 "which the tail holds")
+    (assert-eq (fg-raw-flags packed 7) (mp-flags model 7) "and a box without one")
+    (fg-raw-dense packed back)
+    (set i 0)
+    (while (< i (cells-len model))
+      (do (if (!= (cells-at back i) (cells-at model i)) (set bad (+ bad 1)))
+          (set i (+ i 1))))
+    (assert-eq (cells-len back) (cells-len model) "whole again, as long")
+    (assert-eq bad 0 "whole again, cell for cell")
+    (assert-that (< (* (cells-len packed) 2) (cells-len model)) "under half the cells")))

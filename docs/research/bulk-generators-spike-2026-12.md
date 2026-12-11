@@ -159,6 +159,9 @@ Transients:
   not remove**: the per-node tables (4.35 MB a page today) and the rounds'
   per-box scratch (2.5 MB a page) -- the peak. ST4/ST14 shrink the first to
   ~1 MB a page (D1613 section 5); only BG2 frees it per host.
+  (Update, D1624/D1625: the cascade's arena is packed, the text cache's
+  snapshot hashed and the raw model packed; the Rust peak is ~2.0-2.1 MB a
+  page, ~41 GB at 20,000 pages and ~103 GB at 50,000; stress-profile §9.)
 
 ## 2. The prototype
 

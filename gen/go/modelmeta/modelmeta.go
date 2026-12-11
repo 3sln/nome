@@ -8,7 +8,7 @@ import (
 	"nome/port"
 )
 
-func mmTag() int32 {
+func MmTag() int32 {
 	return -1179002
 }
 
@@ -22,7 +22,7 @@ func MmHeadAt(model *port.Cells, address int32) int32 {
 	if (p < 0) || (p > (n - 6)) {
 		return -1
 	}
-	if modelV[p] != mmTag() {
+	if modelV[p] != MmTag() {
 		return -1
 	}
 	var ns int32 = modelV[p+4]
@@ -178,7 +178,7 @@ func MmCreateAt(model *port.Cells, address int32, rows int32, flags int32, style
 	var ns int32 = int32(len(stylesV))
 	var np int32 = int32(len(plansV))
 	var q int32 = 0
-	port.CellsPush(model, mmTag())
+	port.CellsPush(model, MmTag())
 	port.CellsPush(model, old)
 	port.CellsPush(model, rows)
 	port.CellsPush(model, flags)

@@ -8,7 +8,7 @@
            [nome.port :refer [cells-at cells-len cells-push cells-set]]
            [nome.lengthplans :refer [lp-eval]]
            [kin.lang :refer [defn return let set while if do + - * quot < > <= >= == != and or bit-and bit-or]]))
-(defn ^I32 mm-tag [] (return -1179002))
+(defn ^:pub ^I32 mm-tag [] (return -1179002))
 (defn ^:pub ^I32 mm-head-at [^Cells model ^I32 address]
  (let [^I32 n (cells-len model)]
   (if (or (< address 0) (>= address n)) (return -1))

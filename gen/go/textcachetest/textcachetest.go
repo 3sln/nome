@@ -293,7 +293,7 @@ func TestAMovedModelRowTaintsAboveAndBelowNotBeside(t *testing.T) {
 	ctFill(model, 4*blocklayout.BmStride(), 0)
 	ctFill(facts, 4*adjoin.AfStride(), 0)
 	ctFill(auto, 4, 0)
-	textpass.TcSnap(snap, model, facts, auto)
+	textpass.TcSnap(snap, model, facts, auto, up)
 	port.AssertEq(t, textpass.TcSnapTaint(snap, model, facts, auto, boxes, kids, up, dirty), 0, "nothing moved, nothing tainted")
 	port.AssertEq(t, (port.CellsAt(dirty, 0)+port.CellsAt(dirty, 1))+(port.CellsAt(dirty, 2)+port.CellsAt(dirty, 3)), 0, "none")
 	port.CellsSet(model, blocklayout.BmStride()+5, 9)
@@ -338,7 +338,7 @@ func TestAClearedBlockPendingBitTaintsTheBoxAndAboveNotBelow(t *testing.T) {
 	ctFill(facts, 4*adjoin.AfStride(), 0)
 	ctFill(auto, 4, 0)
 	port.CellsSet(model, blocklayout.BmStride()+blocklayout.BmBorderBox(), 3)
-	textpass.TcSnap(snap, model, facts, auto)
+	textpass.TcSnap(snap, model, facts, auto, up)
 	port.CellsSet(model, blocklayout.BmStride()+blocklayout.BmBorderBox(), 1)
 	port.AssertEq(t, textpass.TcSnapTaint(snap, model, facts, auto, boxes, kids, up, dirty), 1, "box 1's block bit cleared")
 	port.AssertEq(t, port.CellsAt(dirty, 1), 1, "box 1 itself, whose paragraph reads it")
@@ -814,4 +814,131 @@ func TestALiftedRecordThatWroteNoLinesLeavesTheRow(t *testing.T) {
 	textpass.TpLiftAdopt(out, 0, lns, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), ltexts, port.NewCells(), 1)
 	port.AssertEq(t, port.CellsAt(lns, 2), 0, "no count written")
 	port.AssertEq(t, port.CellsAt(lns, 3), 9, "nor an offset")
+}
+
+func ctAgree(snap *port.Cells, exact *port.Cells, model *port.Cells, facts *port.Cells, auto *port.Cells, boxes *port.Cells, kids *port.Cells, up *port.Cells) int32 {
+	// 1 when the hashed snapshot and the exact one answer the same
+	// count and taint the same boxes.
+	var d1 *port.Cells = port.NewCells()
+	var d2 *port.Cells = port.NewCells()
+	var i int32 = 0
+	ctFill(d1, 4, 0)
+	ctFill(d2, 4, 0)
+	if textpass.TcSnapTaint(snap, model, facts, auto, boxes, kids, up, d1) != textpass.TcSnapTaintExact(exact, model, facts, auto, boxes, kids, up, d2) {
+		return 0
+	}
+	for i < 4 {
+		if port.CellsAt(d1, i) != port.CellsAt(d2, i) {
+			return 0
+		}
+		i += 1
+	}
+	return 1
+}
+
+func ctBump(snap *port.Cells, exact *port.Cells, model *port.Cells, facts *port.Cells, auto *port.Cells, boxes *port.Cells, kids *port.Cells, up *port.Cells, which int32, i int32, by int32) int32 {
+	modelV := model.V
+	factsV := facts.V
+	autoV := auto.V
+	// Cell i of the model (`which` 0), the facts (1) or `auto` (2)
+	// moved by `by` and back: 1 when both snapshots agreed while it was.
+	if which == 0 {
+		modelV[i] = (modelV[i] + by)
+	}
+	if which == 1 {
+		factsV[i] = (factsV[i] + by)
+	}
+	if which == 2 {
+		autoV[i] = (autoV[i] + by)
+	}
+	var ok int32 = ctAgree(snap, exact, model, facts, auto, boxes, kids, up)
+	if which == 0 {
+		modelV[i] = (modelV[i] - by)
+	}
+	if which == 1 {
+		factsV[i] = (factsV[i] - by)
+	}
+	if which == 2 {
+		autoV[i] = (autoV[i] - by)
+	}
+	return ok
+}
+
+func TestTheHashedSnapshotTaintsWhatTheExactOneDoes(t *testing.T) {
+	// D1625: the snapshot is a 128-bit hash a box (owner decision);
+	// a bug in the hashing, not a collision, shows here: every cell of
+	// every row, the tails past the rows and `auto`, moved one at a
+	// time (and the border-box cell's block bit alone), taint exactly
+	// what `tc-snap-taint-exact` taints.
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var up *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var auto *port.Cells = port.NewCells()
+	var snap *port.Cells = port.NewCells()
+	var exact *port.Cells = port.NewCells()
+	var i int32 = 0
+	var bad int32 = 0
+	var tried int32 = 0
+	ctTree(boxes, kids, up)
+	for i < ((4 * blocklayout.BmStride()) + 7) {
+		port.CellsPush(model, (i*37)-500)
+		i += 1
+	}
+	i = 0
+	for i < ((4 * adjoin.AfStride()) + 3) {
+		port.CellsPush(facts, (i*11)%7)
+		i += 1
+	}
+	ctFill(auto, 5, 0)
+	port.CellsSet(model, blocklayout.BmStride()+blocklayout.BmBorderBox(), 3)
+	textpass.TcSnap(snap, model, facts, auto, up)
+	textpass.TcSnapExact(exact, model, facts, auto)
+	port.AssertEq(t, ctAgree(snap, exact, model, facts, auto, boxes, kids, up), 1, "nothing moved")
+	i = 0
+	for i < port.CellsLen(model) {
+		if ctBump(snap, exact, model, facts, auto, boxes, kids, up, 0, i, 1) == 0 {
+			bad += 1
+		}
+		if ctBump(snap, exact, model, facts, auto, boxes, kids, up, 0, i, 1000000) == 0 {
+			bad += 1
+		}
+		tried += 2
+		i += 1
+	}
+	i = 0
+	for i < port.CellsLen(facts) {
+		if ctBump(snap, exact, model, facts, auto, boxes, kids, up, 1, i, 1) == 0 {
+			bad += 1
+		}
+		tried += 1
+		i += 1
+	}
+	i = 0
+	for i < port.CellsLen(auto) {
+		if ctBump(snap, exact, model, facts, auto, boxes, kids, up, 2, i, 1) == 0 {
+			bad += 1
+		}
+		tried += 1
+		i += 1
+	}
+	// The block-pending bit alone, then with another cell of its row.
+	i = 0
+	for i < 4 {
+		var at int32 = (i * blocklayout.BmStride()) + blocklayout.BmBorderBox()
+		if ctBump(snap, exact, model, facts, auto, boxes, kids, up, 0, at, 2) == 0 {
+			bad += 1
+		}
+		port.CellsSet(model, (i*blocklayout.BmStride())+3, 99)
+		if ctBump(snap, exact, model, facts, auto, boxes, kids, up, 0, at, 2) == 0 {
+			bad += 1
+		}
+		port.CellsSet(model, (i*blocklayout.BmStride())+3, (((i*blocklayout.BmStride())+3)*37)-500)
+		tried += 2
+		i += 1
+	}
+	port.AssertEq(t, bad, 0, "every move taints what the exact snapshot taints")
+	port.AssertThat(t, (port.CellsLen(snap)*8) < port.CellsLen(exact), "the hashed snapshot is under an eighth of the exact one")
+	port.AssertThat(t, tried > 300, "the arenas were walked")
 }

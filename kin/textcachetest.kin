@@ -9,11 +9,12 @@
 (ns nome.textcachetest
   (:require [nome.dlbuild :refer [tx-stride]]
             [nome.lang :refer [I32 Cells]]
-            [nome.test :refer [deftest assert-eq new-cells]]
+            [nome.test :refer [deftest assert-eq assert-that new-cells]]
             [nome.port :refer [cells-push cells-len cells-at cells-set
                                cells-drop]]
             [nome.textpass :refer [tc-band-index tc-bands-same tc-taint
                                    tc-record tc-replay tc-snap tc-snap-taint
+                                   tc-snap-exact tc-snap-taint-exact
                                    tc-compact tc-forget tc-at tc-valid
                                    tc-stat-broken tc-stat-replayed tc-texts-at
                                    tc-rects-on tc-rects-len
@@ -24,7 +25,7 @@
             [nome.blocklayout :refer [bm-stride bm-border-box]]
             [nome.adjoin :refer [af-stride]]
             [kin.lang :refer [defn return let set while if do comment
-                              + - * < > <= >= == != quot]]))
+                              + - * < > <= >= == != quot rem]]))
 
 (defn ^I32 ct-row [^:mut ^Cells a ^I32 para ^I32 bs ^I32 be]
   (comment "A start float 100 wide beside `para` over block offsets bs..be.")
@@ -260,7 +261,7 @@
     (ct-fill model (* 4 (bm-stride)) 0)
     (ct-fill facts (* 4 (af-stride)) 0)
     (ct-fill auto 4 0)
-    (tc-snap snap model facts auto)
+    (tc-snap snap model facts auto up)
     (assert-eq (tc-snap-taint snap model facts auto boxes kids up dirty) 0
                "nothing moved, nothing tainted")
     (assert-eq (+ (+ (cells-at dirty 0) (cells-at dirty 1))
@@ -307,7 +308,7 @@
     (ct-fill facts (* 4 (af-stride)) 0)
     (ct-fill auto 4 0)
     (cells-set model (+ (bm-stride) (bm-border-box)) 3)
-    (tc-snap snap model facts auto)
+    (tc-snap snap model facts auto up)
     (cells-set model (+ (bm-stride) (bm-border-box)) 1)
     (assert-eq (tc-snap-taint snap model facts auto boxes kids up dirty) 1
                "box 1's block bit cleared")
@@ -655,3 +656,90 @@
                    (new-cells) (new-cells) ltexts (new-cells) 1)
     (assert-eq (cells-at lns 2) 0 "no count written")
     (assert-eq (cells-at lns 3) 9 "nor an offset")))
+
+(defn ^I32 ct-agree [^Cells snap ^Cells exact ^Cells model ^Cells facts ^Cells auto
+                     ^Cells boxes ^Cells kids ^Cells up]
+  (comment "1 when the hashed snapshot and the exact one answer the same")
+  (comment "count and taint the same boxes.")
+  (let [^Cells d1 (new-cells) ^Cells d2 (new-cells) ^:mut ^I32 i 0]
+    (ct-fill d1 4 0)
+    (ct-fill d2 4 0)
+    (if (!= (tc-snap-taint snap model facts auto boxes kids up d1)
+            (tc-snap-taint-exact exact model facts auto boxes kids up d2))
+      (return 0))
+    (while (< i 4)
+      (do (if (!= (cells-at d1 i) (cells-at d2 i)) (return 0))
+          (set i (+ i 1))))
+    (return 1)))
+
+(defn ^I32 ct-bump [^Cells snap ^Cells exact ^:mut ^Cells model ^:mut ^Cells facts
+                    ^:mut ^Cells auto ^Cells boxes ^Cells kids ^Cells up
+                    ^I32 which ^I32 i ^I32 by]
+  (comment "Cell i of the model (`which` 0), the facts (1) or `auto` (2)")
+  (comment "moved by `by` and back: 1 when both snapshots agreed while it was.")
+  (if (== which 0) (cells-set model i (+ (cells-at model i) by)))
+  (if (== which 1) (cells-set facts i (+ (cells-at facts i) by)))
+  (if (== which 2) (cells-set auto i (+ (cells-at auto i) by)))
+  (let [^I32 ok (ct-agree snap exact model facts auto boxes kids up)]
+    (if (== which 0) (cells-set model i (- (cells-at model i) by)))
+    (if (== which 1) (cells-set facts i (- (cells-at facts i) by)))
+    (if (== which 2) (cells-set auto i (- (cells-at auto i) by)))
+    (return ok)))
+
+(deftest test-the-hashed-snapshot-taints-what-the-exact-one-does
+  (comment "D1625: the snapshot is a 128-bit hash a box (owner decision);")
+  (comment "a bug in the hashing, not a collision, shows here: every cell of")
+  (comment "every row, the tails past the rows and `auto`, moved one at a")
+  (comment "time (and the border-box cell's block bit alone), taint exactly")
+  (comment "what `tc-snap-taint-exact` taints.")
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells) ^Cells up (new-cells)
+        ^Cells model (new-cells) ^Cells facts (new-cells) ^Cells auto (new-cells)
+        ^Cells snap (new-cells) ^Cells exact (new-cells)
+        ^:mut ^I32 i 0 ^:mut ^I32 bad 0 ^:mut ^I32 tried 0]
+    (ct-tree boxes kids up)
+    (while (< i (+ (* 4 (bm-stride)) 7))
+      (do (cells-push model (- (* i 37) 500)) (set i (+ i 1))))
+    (set i 0)
+    (while (< i (+ (* 4 (af-stride)) 3))
+      (do (cells-push facts (rem (* i 11) 7)) (set i (+ i 1))))
+    (ct-fill auto 5 0)
+    (cells-set model (+ (bm-stride) (bm-border-box)) 3)
+    (tc-snap snap model facts auto up)
+    (tc-snap-exact exact model facts auto)
+    (assert-eq (ct-agree snap exact model facts auto boxes kids up) 1 "nothing moved")
+    (set i 0)
+    (while (< i (cells-len model))
+      (do (if (== (ct-bump snap exact model facts auto boxes kids up 0 i 1) 0)
+            (set bad (+ bad 1)))
+          (if (== (ct-bump snap exact model facts auto boxes kids up 0 i 1000000) 0)
+            (set bad (+ bad 1)))
+          (set tried (+ tried 2))
+          (set i (+ i 1))))
+    (set i 0)
+    (while (< i (cells-len facts))
+      (do (if (== (ct-bump snap exact model facts auto boxes kids up 1 i 1) 0)
+            (set bad (+ bad 1)))
+          (set tried (+ tried 1))
+          (set i (+ i 1))))
+    (set i 0)
+    (while (< i (cells-len auto))
+      (do (if (== (ct-bump snap exact model facts auto boxes kids up 2 i 1) 0)
+            (set bad (+ bad 1)))
+          (set tried (+ tried 1))
+          (set i (+ i 1))))
+    (comment "The block-pending bit alone, then with another cell of its row.")
+    (set i 0)
+    (while (< i 4)
+      (let [^I32 at (+ (* i (bm-stride)) (bm-border-box))]
+        (if (== (ct-bump snap exact model facts auto boxes kids up 0 at 2) 0)
+          (set bad (+ bad 1)))
+        (cells-set model (+ (* i (bm-stride)) 3) 99)
+        (if (== (ct-bump snap exact model facts auto boxes kids up 0 at 2) 0)
+          (set bad (+ bad 1)))
+        (cells-set model (+ (* i (bm-stride)) 3) (- (* (+ (* i (bm-stride)) 3) 37) 500))
+        (set tried (+ tried 2))
+        (set i (+ i 1))))
+    (assert-eq bad 0 "every move taints what the exact snapshot taints")
+    (assert-that (< (* (cells-len snap) 8) (cells-len exact))
+                 "the hashed snapshot is under an eighth of the exact one")
+    (assert-that (> tried 300) "the arenas were walked")))

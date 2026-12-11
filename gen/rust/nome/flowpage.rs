@@ -799,23 +799,240 @@ pub(crate) fn fg_content(mut model: &mut crate::port::Cells, boxes: &mut crate::
 pub fn fg_raw(source: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     return fg_copy(source, out);
 }
+pub fn fg_pk_magic() -> i32 {
+    return -1625001;
+}
+pub fn fg_pk_head() -> i32 {
+    return 6;
+}
+pub fn fg_packed(raw: &mut crate::port::Cells) -> i32 {
+    if crate::port::cells_len(raw) < fg_pk_head() {
+        return 0;
+    }
+    if crate::port::cells_at(raw, 0) == fg_pk_magic() {
+        return 1;
+    }
+    return 0;
+}
+pub fn fg_raw_len(raw: &mut crate::port::Cells) -> i32 {
+    // How many cells the model it stands for has.
+    if fg_packed(raw) == 1 {
+        return crate::port::cells_at(raw, 2);
+    }
+    return crate::port::cells_len(raw);
+}
+pub fn fg_raw_cell(raw: &mut crate::port::Cells, i: i32) -> i32 {
+    // Cell `i` of the model it stands for.
+    if fg_packed(raw) == 0 {
+        return crate::port::cells_at(raw, i);
+    }
+    let n: i32 = crate::port::cells_at(raw, 1);
+    let s: i32 = bm_stride();
+    if i < (n * s) {
+        return crate::port::cells_at(raw, crate::port::cells_at(raw, fg_pk_head() + (i / s)) + (i % s));
+    }
+    return crate::port::cells_at(raw, crate::port::cells_at(raw, 3) + (i - (n * s)));
+}
+pub(crate) fn fg_raw_field(raw: &mut crate::port::Cells, r#box: i32, field: i32) -> i32 {
+    // Field `field` of box `box`'s row: `fg-raw-cell` without the
+    // division for a box the packing holds a row of.
+    if fg_packed(raw) == 1 {
+        if (r#box >= 0) && (r#box < crate::port::cells_at(raw, 1)) {
+            return crate::port::cells_at(raw, crate::port::cells_at(raw, fg_pk_head() + r#box) + field);
+        }
+    }
+    return fg_raw_cell(raw, (r#box * bm_stride()) + field);
+}
+pub(crate) fn fg_raw_head(raw: &mut crate::port::Cells, address: i32) -> i32 {
+    // `mm-head-at` of the model it stands for, read through
+    // `fg-raw-cell`: the same tests in the same order.
+    let n: i32 = fg_raw_len(raw);
+    if (address < 0) || (address >= n) {
+        return -1;
+    }
+    let p: i32 = fg_raw_cell(raw, address);
+    if (p < 0) || (p > (n - 6)) {
+        return -1;
+    }
+    if fg_raw_cell(raw, p) != mm_tag() {
+        return -1;
+    }
+    let ns: i32 = fg_raw_cell(raw, p + 4);
+    let np: i32 = fg_raw_cell(raw, p + 5);
+    if (ns < 0) || (np < 0) {
+        return -1;
+    }
+    if (p + (6 + ((ns * 2) + (np * 3)))) > n {
+        return -1;
+    }
+    return p;
+}
+pub fn fg_raw_count(raw: &mut crate::port::Cells) -> i32 {
+    // `bm-count` of the model it stands for.
+    if fg_packed(raw) == 1 {
+        return crate::port::cells_at(raw, 4);
+    }
+    return bm_count(raw);
+}
+pub fn fg_raw_flags(raw: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // `mp-flags` of the model it stands for.
+    if fg_packed(raw) == 0 {
+        return mp_flags(raw, r#box);
+    }
+    let p: i32 = fg_raw_head(raw, mp_address(r#box));
+    if p < 0 {
+        return 0;
+    }
+    return fg_raw_cell(raw, p + 3);
+}
+pub fn fg_raw_packed(model: &mut crate::port::Cells, boxes: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // `model` packed into `out` (cleared first), its first `boxes`
+    // rows (as many as it holds) a row each, the rest its tail. Two
+    // rows equal cell for cell are one; a hash only finds candidates.
+    // Answers how many distinct rows.
+    crate::port::cells_drop(out, 0);
+    let mlen: i32 = crate::port::cells_len(model);
+    let s: i32 = bm_stride();
+    let mut n: i32 = boxes;
+    let mut kept: i32 = 0;
+    let mut buckets: i32 = 16;
+    let mut g: i32 = 0;
+    let heads: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let chain: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    if n < 0 {
+        n = 0;
+    }
+    if (n * s) > mlen {
+        n = mlen / s;
+    }
+    crate::port::cells_push(out, fg_pk_magic());
+    crate::port::cells_push(out, n);
+    crate::port::cells_push(out, mlen);
+    crate::port::cells_push(out, 0);
+    crate::port::cells_push(out, bm_count(model));
+    crate::port::cells_push(out, 0);
+    crate::port::cells_fill(out, n, 0);
+    let tail: i32 = crate::port::cells_len(out);
+    crate::port::cells_set(out, 3, tail);
+    crate::port::cells_append(out, model, n * s, mlen - (n * s));
+    while (buckets < n) && (g < 20) {
+        buckets *= 2;
+        g += 1;
+    }
+    crate::port::cells_fill(heads, buckets, -1);
+    let mut b: i32 = 0;
+    while b < n {
+        let row: i32 = b * s;
+        let mut h: i64 = 17 as i64;
+        let mut f: i32 = 0;
+        let mut found: i32 = -1;
+        while f < s {
+            h = (h ^ (crate::port::cells_at(model, row + f) as i64)).wrapping_mul(-1640531527 as i64);
+            f += 1;
+        }
+        let k: i32 = (((((h) as u64) >> (32)) as i64) as i32) & (buckets - 1);
+        let mut c: i32 = crate::port::cells_at(heads, k);
+        while (c >= 0) && (found < 0) {
+            let at: i32 = crate::port::cells_at(chain, c);
+            let mut q: i32 = 0;
+            let mut same: i32 = 1;
+            while (q < s) && (same == 1) {
+                if crate::port::cells_at(out, at + q) != crate::port::cells_at(model, row + q) {
+                    same = 0;
+                }
+                q += 1;
+            }
+            if same == 1 {
+                found = at;
+            }
+            c = crate::port::cells_at(chain, c + 1);
+        }
+        if found < 0 {
+            found = crate::port::cells_len(out);
+            crate::port::cells_append(out, model, row, s);
+            kept += 1;
+            let link: i32 = crate::port::cells_len(chain);
+            crate::port::cells_push(chain, found);
+            crate::port::cells_push(chain, crate::port::cells_at(heads, k));
+            crate::port::cells_set(heads, k, link);
+        }
+        crate::port::cells_set(out, fg_pk_head() + b, found);
+        b += 1;
+    }
+    return kept;
+}
+pub fn fg_raw_dense(raw: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // The model `raw` stands for, whole, into `out` (cleared first).
+    crate::port::cells_drop(out, 0);
+    if fg_packed(raw) == 0 {
+        crate::port::cells_append(out, raw, 0, crate::port::cells_len(raw));
+        return crate::port::cells_len(out);
+    }
+    let n: i32 = crate::port::cells_at(raw, 1);
+    let s: i32 = bm_stride();
+    let mut b: i32 = 0;
+    while b < n {
+        crate::port::cells_append(out, raw, crate::port::cells_at(raw, fg_pk_head() + b), s);
+        b += 1;
+    }
+    crate::port::cells_append(out, raw, crate::port::cells_at(raw, 3), crate::port::cells_at(raw, 2) - (n * s));
+    return crate::port::cells_len(out);
+}
 pub(crate) fn fg_at(model: &mut crate::port::Cells, n: i32, r#box: i32, field: i32) -> i32 {
     if (r#box < 0) || (r#box >= n) {
         return 0;
+    }
+    if fg_packed(model) == 1 {
+        // `bm-at`'s answer for the slot: `mm-base-at`'s pointer.
+        if field == bm_grid_rowtab() {
+            let p: i32 = fg_raw_head(model, (r#box * bm_stride()) + field);
+            if p >= 0 {
+                return fg_raw_cell(model, p + 1);
+            }
+        }
+        return fg_raw_field(model, r#box, field);
     }
     if field == bm_grid_rowtab() {
         return bm_at(model, r#box, field);
     }
     return crate::port::cells_at(model, (r#box * bm_stride()) + field);
 }
-pub(crate) fn fg_style_cell(raw: &mut crate::port::Cells, rn: i32, b: i32, field: i32, mut out: &mut crate::port::Cells) -> i32 {
-    let v: i32 = fg_at(raw, rn, b, field);
+pub(crate) fn fg_raw_base(raw: &mut crate::port::Cells, b: i32) -> i32 {
+    // Where box b's row starts in `raw` -- its own cells, dense, or the
+    // packed row it names -- or -1 for a box the packing has no row of.
+    if fg_packed(raw) == 1 {
+        if (b >= 0) && (b < crate::port::cells_at(raw, 1)) {
+            return crate::port::cells_at(raw, fg_pk_head() + b);
+        }
+        return -1;
+    }
+    return b * bm_stride();
+}
+pub(crate) fn fg_at_row(raw: &mut crate::port::Cells, rb: i32, rn: i32, b: i32, field: i32) -> i32 {
+    // `fg-at raw rn b field` with box b's row at `rb` (`fg-raw-base`).
+    if (b < 0) || (b >= rn) {
+        return 0;
+    }
+    if (rb < 0) || (field == bm_grid_rowtab()) {
+        return fg_at(raw, rn, b, field);
+    }
+    return crate::port::cells_at(raw, rb + field);
+}
+pub(crate) fn fg_rcell(raw: &mut crate::port::Cells, rb: i32, b: i32, field: i32) -> i32 {
+    // Cell `field` of box b's row, unbounded as the dense read was.
+    if rb < 0 {
+        return fg_raw_field(raw, b, field);
+    }
+    return crate::port::cells_at(raw, rb + field);
+}
+pub(crate) fn fg_style_cell(raw: &mut crate::port::Cells, rb: i32, rn: i32, b: i32, field: i32, mut out: &mut crate::port::Cells) -> i32 {
+    let v: i32 = fg_at_row(raw, rb, rn, b, field);
     crate::port::cells_set(out, (b * bm_stride()) + field, v);
     return 0;
 }
-pub(crate) fn fg_style_size(raw: &mut crate::port::Cells, rn: i32, source: &mut crate::port::Cells, sn: i32, b: i32, field: i32, pct: i32, before: i32, after: i32, mut out: &mut crate::port::Cells) -> i32 {
-    let mut v: i32 = fg_at(raw, rn, b, field);
-    if (v == sz_auto()) && (fg_at(raw, rn, b, pct) == sz_auto()) {
+pub(crate) fn fg_style_size(raw: &mut crate::port::Cells, rb: i32, rn: i32, source: &mut crate::port::Cells, sn: i32, b: i32, field: i32, pct: i32, before: i32, after: i32, mut out: &mut crate::port::Cells) -> i32 {
+    let mut v: i32 = fg_at_row(raw, rb, rn, b, field);
+    if (v == sz_auto()) && (fg_at_row(raw, rb, rn, b, pct) == sz_auto()) {
         if fg_at(source, sn, b, field) != sz_auto() {
             v = (fg_at(source, sn, b, field) + fg_at(source, sn, b, before)) + fg_at(source, sn, b, after);
         }
@@ -938,38 +1155,39 @@ pub fn fg_apply_insets(insets: &mut crate::port::Cells, side: i32, facts: &mut c
 pub(crate) fn fg_restore(raw: &mut crate::port::Cells, source: &mut crate::port::Cells, boxes: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     fg_copy(source, out);
     let mut b: i32 = 0;
-    let rn: i32 = bm_count(raw);
+    let rn: i32 = fg_raw_count(raw);
     let sn: i32 = bm_count(source);
     while b < bx_count(boxes) {
         let mut k: i32 = 0;
         let row: i32 = b * bm_stride();
-        let flags: i32 = fg_at(raw, rn, b, bm_border_box());
+        let rb: i32 = fg_raw_base(raw, b);
+        let flags: i32 = fg_at_row(raw, rb, rn, b, bm_border_box());
         while k < 8 {
-            crate::port::cells_set(out, row + k, crate::port::cells_at(raw, row + k));
-            crate::port::cells_set(out, (row + bm_edge_pct()) + k, crate::port::cells_at(raw, (row + bm_edge_pct()) + k));
+            crate::port::cells_set(out, row + k, fg_rcell(raw, rb, b, k));
+            crate::port::cells_set(out, (row + bm_edge_pct()) + k, fg_rcell(raw, rb, b, bm_edge_pct() + k));
             k += 1;
         }
         if (flags & 1) == 1 {
-            fg_style_size(raw, rn, source, sn, b, bm_inline_size(), bm_inline_pct(), bm_edges_inline_start(), bm_edges_inline_end(), out);
-            fg_style_cell(raw, rn, b, bm_inline_pct(), out);
-            fg_style_cell(raw, rn, b, bm_inline_pct_add(), out);
+            fg_style_size(raw, rb, rn, source, sn, b, bm_inline_size(), bm_inline_pct(), bm_edges_inline_start(), bm_edges_inline_end(), out);
+            fg_style_cell(raw, rb, rn, b, bm_inline_pct(), out);
+            fg_style_cell(raw, rb, rn, b, bm_inline_pct_add(), out);
         }
         if (flags & 2) == 2 {
-            fg_style_size(raw, rn, source, sn, b, bm_block_size(), bm_block_pct(), bm_edges_block_start(), bm_edges_block_end(), out);
+            fg_style_size(raw, rb, rn, source, sn, b, bm_block_size(), bm_block_pct(), bm_edges_block_start(), bm_edges_block_end(), out);
         }
-        if ((flags & 2) == 2) || (fg_at(raw, rn, b, bm_block_pct()) != sz_auto()) {
-            fg_style_cell(raw, rn, b, bm_block_pct(), out);
-            fg_style_cell(raw, rn, b, bm_block_pct_add(), out);
+        if ((flags & 2) == 2) || (fg_at_row(raw, rb, rn, b, bm_block_pct()) != sz_auto()) {
+            fg_style_cell(raw, rb, rn, b, bm_block_pct(), out);
+            fg_style_cell(raw, rb, rn, b, bm_block_pct_add(), out);
         }
         k = 0;
         while k < 2 {
-            if ((flags & 1) == 1) || (fg_at(raw, rn, b, bm_bound_pct() + k) != sz_auto()) {
-                fg_style_cell(raw, rn, b, bm_min_inline_size() + k, out);
-                fg_style_cell(raw, rn, b, bm_bound_pct() + k, out);
+            if ((flags & 1) == 1) || (fg_at_row(raw, rb, rn, b, bm_bound_pct() + k) != sz_auto()) {
+                fg_style_cell(raw, rb, rn, b, bm_min_inline_size() + k, out);
+                fg_style_cell(raw, rb, rn, b, bm_bound_pct() + k, out);
             }
-            if ((flags & 2) == 2) || (fg_at(raw, rn, b, bm_block_bound_pct() + k) != sz_auto()) {
-                fg_style_cell(raw, rn, b, bm_min_block() + k, out);
-                fg_style_cell(raw, rn, b, bm_block_bound_pct() + k, out);
+            if ((flags & 2) == 2) || (fg_at_row(raw, rb, rn, b, bm_block_bound_pct() + k) != sz_auto()) {
+                fg_style_cell(raw, rb, rn, b, bm_min_block() + k, out);
+                fg_style_cell(raw, rb, rn, b, bm_block_bound_pct() + k, out);
             }
             k += 1;
         }
@@ -988,9 +1206,27 @@ pub fn fg_rewidth(raw: &mut crate::port::Cells, source: &mut crate::port::Cells,
     bm_resolve_blocks(out, local_facts, boxes, kids, root, height);
     return 0;
 }
+pub(crate) fn fg_restore_widths(boxes: &mut crate::port::Cells, raw: &mut crate::port::Cells, mut model: &mut crate::port::Cells) -> i32 {
+    let mut b: i32 = 0;
+    let rn: i32 = fg_raw_count(raw);
+    let s: i32 = bm_stride();
+    while b < bx_count(boxes) {
+        if bx_at(boxes, b, bf_inner()) == it_table() {
+            let wrap: i32 = td_at(model, b, td_wrapper());
+            crate::port::cells_set(model, (b * s) + bm_inline_size(), sz_auto());
+            crate::port::cells_set(model, (b * s) + bm_inline_pct(), sz_auto());
+            if wrap >= 0 {
+                crate::port::cells_set(model, (wrap * s) + bm_inline_size(), fg_at(raw, rn, wrap, bm_inline_size()));
+                crate::port::cells_set(model, (wrap * s) + bm_inline_pct(), fg_at(raw, rn, wrap, bm_inline_pct()));
+            }
+        }
+        b += 1;
+    }
+    return 0;
+}
 pub(crate) fn fg_track_inputs(raw: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     let mut b: i32 = 0;
-    let rn: i32 = bm_count(raw);
+    let rn: i32 = fg_raw_count(raw);
     while b < bx_count(boxes) {
         let inner: i32 = bx_at(boxes, b, bf_inner());
         if (inner == it_flex()) || (inner == it_grid()) {
@@ -999,17 +1235,18 @@ pub(crate) fn fg_track_inputs(raw: &mut crate::port::Cells, boxes: &mut crate::p
                 let item: i32 = bx_kid(boxes, kids, b, k);
                 if af_at(facts, item, af_flow()) == 1 {
                     let address: i32 = mp_address(item);
-                    fg_style_cell(raw, rn, item, bm_inline_size(), out);
-                    fg_style_cell(raw, rn, item, bm_inline_pct(), out);
-                    fg_style_cell(raw, rn, item, bm_inline_pct_add(), out);
+                    let rb: i32 = fg_raw_base(raw, item);
+                    fg_style_cell(raw, rb, rn, item, bm_inline_size(), out);
+                    fg_style_cell(raw, rb, rn, item, bm_inline_pct(), out);
+                    fg_style_cell(raw, rb, rn, item, bm_inline_pct_add(), out);
                     if inner == it_grid() {
-                        fg_style_cell(raw, rn, item, bm_grid_x(), out);
-                        fg_style_cell(raw, rn, item, bm_grid_row(), out);
-                        fg_style_cell(raw, rn, item, bm_grid_rows(), out);
-                        fg_style_cell(raw, rn, item, bm_grid_w(), out);
+                        fg_style_cell(raw, rb, rn, item, bm_grid_x(), out);
+                        fg_style_cell(raw, rb, rn, item, bm_grid_row(), out);
+                        fg_style_cell(raw, rb, rn, item, bm_grid_rows(), out);
+                        fg_style_cell(raw, rb, rn, item, bm_grid_w(), out);
                     }
                     mm_set_flag_at(out, address, 32, 0);
-                    mm_set_flag_at(out, address, 128, (mp_flags(raw, item) & 128) / 128);
+                    mm_set_flag_at(out, address, 128, (fg_raw_flags(raw, item) & 128) / 128);
                 }
                 k += 1;
             }
@@ -1026,7 +1263,7 @@ pub fn fg_layout_model(raw: &mut crate::port::Cells, source: &mut crate::port::C
     fg_restore(raw, source, boxes, out);
     fg_apply_insets(insets, side, facts, out);
     if tables > 0 {
-        tl_restore_widths(boxes, raw, out);
+        fg_restore_widths(boxes, raw, out);
     }
     fg_copy(facts, local_facts);
     if tracks > 0 {

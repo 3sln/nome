@@ -282,7 +282,7 @@ public static class Textcachetest {
         CtFill(model, 4 * Blocklayout.BmStride(), 0);
         CtFill(facts, 4 * Adjoin.AfStride(), 0);
         CtFill(auto, 4, 0);
-        Textpass.TcSnap(snap, model, facts, auto);
+        Textpass.TcSnap(snap, model, facts, auto, up);
         Port.AssertEq(Textpass.TcSnapTaint(snap, model, facts, auto, boxes, kids, up, dirty), 0, "nothing moved, nothing tainted");
         Port.AssertEq((Port.CellsAt(dirty, 0) + Port.CellsAt(dirty, 1)) + (Port.CellsAt(dirty, 2) + Port.CellsAt(dirty, 3)), 0, "none");
         Port.CellsSet(model, Blocklayout.BmStride() + 5, 9);
@@ -327,7 +327,7 @@ public static class Textcachetest {
         CtFill(facts, 4 * Adjoin.AfStride(), 0);
         CtFill(auto, 4, 0);
         Port.CellsSet(model, Blocklayout.BmStride() + Blocklayout.BmBorderBox(), 3);
-        Textpass.TcSnap(snap, model, facts, auto);
+        Textpass.TcSnap(snap, model, facts, auto, up);
         Port.CellsSet(model, Blocklayout.BmStride() + Blocklayout.BmBorderBox(), 1);
         Port.AssertEq(Textpass.TcSnapTaint(snap, model, facts, auto, boxes, kids, up, dirty), 1, "box 1's block bit cleared");
         Port.AssertEq(Port.CellsAt(dirty, 1), 1, "box 1 itself, whose paragraph reads it");
@@ -800,5 +800,127 @@ public static class Textcachetest {
         Textpass.TpLiftAdopt(@out, 0, lns, Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), Port.NewCells(), ltexts, Port.NewCells(), 1);
         Port.AssertEq(Port.CellsAt(lns, 2), 0, "no count written");
         Port.AssertEq(Port.CellsAt(lns, 3), 9, "nor an offset");
+    }
+    internal static int CtAgree(Port.Cells snap, Port.Cells exact, Port.Cells model, Port.Cells facts, Port.Cells auto, Port.Cells boxes, Port.Cells kids, Port.Cells up) {
+        // 1 when the hashed snapshot and the exact one answer the same
+        // count and taint the same boxes.
+        Port.Cells d1 = Port.NewCells();
+        Port.Cells d2 = Port.NewCells();
+        int i = 0;
+        CtFill(d1, 4, 0);
+        CtFill(d2, 4, 0);
+        if (Textpass.TcSnapTaint(snap, model, facts, auto, boxes, kids, up, d1) != Textpass.TcSnapTaintExact(exact, model, facts, auto, boxes, kids, up, d2)) {
+            return 0;
+        }
+        while (i < 4) {
+            if (Port.CellsAt(d1, i) != Port.CellsAt(d2, i)) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    internal static int CtBump(Port.Cells snap, Port.Cells exact, Port.Cells model, Port.Cells facts, Port.Cells auto, Port.Cells boxes, Port.Cells kids, Port.Cells up, int which, int i, int by) {
+        // Cell i of the model (`which` 0), the facts (1) or `auto` (2)
+        // moved by `by` and back: 1 when both snapshots agreed while it was.
+        if (which == 0) {
+            Port.CellsSet(model, i, Port.CellsAt(model, i) + by);
+        }
+        if (which == 1) {
+            Port.CellsSet(facts, i, Port.CellsAt(facts, i) + by);
+        }
+        if (which == 2) {
+            Port.CellsSet(auto, i, Port.CellsAt(auto, i) + by);
+        }
+        int ok = CtAgree(snap, exact, model, facts, auto, boxes, kids, up);
+        if (which == 0) {
+            Port.CellsSet(model, i, Port.CellsAt(model, i) - by);
+        }
+        if (which == 1) {
+            Port.CellsSet(facts, i, Port.CellsAt(facts, i) - by);
+        }
+        if (which == 2) {
+            Port.CellsSet(auto, i, Port.CellsAt(auto, i) - by);
+        }
+        return ok;
+    }
+    [Xunit.Fact]
+    public static void TestTheHashedSnapshotTaintsWhatTheExactOneDoes() {
+        // D1625: the snapshot is a 128-bit hash a box (owner decision);
+        // a bug in the hashing, not a collision, shows here: every cell of
+        // every row, the tails past the rows and `auto`, moved one at a
+        // time (and the border-box cell's block bit alone), taint exactly
+        // what `tc-snap-taint-exact` taints.
+        Port.Cells boxes = Port.NewCells();
+        Port.Cells kids = Port.NewCells();
+        Port.Cells up = Port.NewCells();
+        Port.Cells model = Port.NewCells();
+        Port.Cells facts = Port.NewCells();
+        Port.Cells auto = Port.NewCells();
+        Port.Cells snap = Port.NewCells();
+        Port.Cells exact = Port.NewCells();
+        int i = 0;
+        int bad = 0;
+        int tried = 0;
+        CtTree(boxes, kids, up);
+        while (i < ((4 * Blocklayout.BmStride()) + 7)) {
+            Port.CellsPush(model, (i * 37) - 500);
+            i += 1;
+        }
+        i = 0;
+        while (i < ((4 * Adjoin.AfStride()) + 3)) {
+            Port.CellsPush(facts, (i * 11) % 7);
+            i += 1;
+        }
+        CtFill(auto, 5, 0);
+        Port.CellsSet(model, Blocklayout.BmStride() + Blocklayout.BmBorderBox(), 3);
+        Textpass.TcSnap(snap, model, facts, auto, up);
+        Textpass.TcSnapExact(exact, model, facts, auto);
+        Port.AssertEq(CtAgree(snap, exact, model, facts, auto, boxes, kids, up), 1, "nothing moved");
+        i = 0;
+        while (i < Port.CellsLen(model)) {
+            if (CtBump(snap, exact, model, facts, auto, boxes, kids, up, 0, i, 1) == 0) {
+                bad += 1;
+            }
+            if (CtBump(snap, exact, model, facts, auto, boxes, kids, up, 0, i, 1000000) == 0) {
+                bad += 1;
+            }
+            tried += 2;
+            i += 1;
+        }
+        i = 0;
+        while (i < Port.CellsLen(facts)) {
+            if (CtBump(snap, exact, model, facts, auto, boxes, kids, up, 1, i, 1) == 0) {
+                bad += 1;
+            }
+            tried += 1;
+            i += 1;
+        }
+        i = 0;
+        while (i < Port.CellsLen(auto)) {
+            if (CtBump(snap, exact, model, facts, auto, boxes, kids, up, 2, i, 1) == 0) {
+                bad += 1;
+            }
+            tried += 1;
+            i += 1;
+        }
+        // The block-pending bit alone, then with another cell of its row.
+        i = 0;
+        while (i < 4) {
+            int at = (i * Blocklayout.BmStride()) + Blocklayout.BmBorderBox();
+            if (CtBump(snap, exact, model, facts, auto, boxes, kids, up, 0, at, 2) == 0) {
+                bad += 1;
+            }
+            Port.CellsSet(model, (i * Blocklayout.BmStride()) + 3, 99);
+            if (CtBump(snap, exact, model, facts, auto, boxes, kids, up, 0, at, 2) == 0) {
+                bad += 1;
+            }
+            Port.CellsSet(model, (i * Blocklayout.BmStride()) + 3, (((i * Blocklayout.BmStride()) + 3) * 37) - 500);
+            tried += 2;
+            i += 1;
+        }
+        Port.AssertEq(bad, 0, "every move taints what the exact snapshot taints");
+        Port.AssertThat((Port.CellsLen(snap) * 8) < Port.CellsLen(exact), "the hashed snapshot is under an eighth of the exact one");
+        Port.AssertThat(tried > 300, "the arenas were walked");
     }
 }

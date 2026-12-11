@@ -4242,7 +4242,7 @@ final class Textpass {
         }
         return seen;
     }
-    public static int tcSnapTaint(Port.Cells tsnap, Port.Cells model, Port.Cells facts, Port.Cells auto, Port.Cells boxes, Port.Cells kids, Port.Cells up, Port.Cells tdirty) {
+    public static int tcSnapTaintExact(Port.Cells tsnap, Port.Cells model, Port.Cells facts, Port.Cells auto, Port.Cells boxes, Port.Cells kids, Port.Cells up, Port.Cells tdirty) {
         // Every box whose model row, facts row or `auto` cell is not the
         // snapshot's is tainted, with every box above it and every box
         // under it: a paragraph reads its own rows, its ancestors' (its
@@ -4314,8 +4314,10 @@ final class Textpass {
         }
         return changed;
     }
-    public static int tcSnap(Port.Cells tsnap, Port.Cells model, Port.Cells facts, Port.Cells auto) {
-        // The model, the facts and `auto` as they are, for the next pass.
+    public static int tcSnapExact(Port.Cells tsnap, Port.Cells model, Port.Cells facts, Port.Cells auto) {
+        // The model, the facts and `auto` as they are, for the next pass:
+        // the whole copy `tc-snap` hashes (D1625). Kept as the reference
+        // textcachetest holds the hashed snapshot to, taint for taint.
         Port.cellsDrop(tsnap, 0);
         Port.cellsPush(tsnap, Port.cellsLen(model));
         Port.cellsPush(tsnap, Port.cellsLen(facts));
@@ -4324,6 +4326,259 @@ final class Textpass {
         tcCopy(facts, 0, Port.cellsLen(facts), tsnap);
         tcCopy(auto, 0, Port.cellsLen(auto), tsnap);
         return 0;
+    }
+    public static int tcSnHead() {
+        return 8;
+    }
+    public static int tcSnStride() {
+        return 6;
+    }
+    public static long tcU32(int lo) {
+        return (((long) lo) << 32) >>> 32;
+    }
+    public static long tcK64(int hi, int lo) {
+        return (((long) hi) << 32) + tcU32(lo);
+    }
+    public static long tcWord(int a, int b) {
+        // Two cells as one 64-bit word.
+        return (((long) a) << 32) + tcU32(b);
+    }
+    public static long tcKa() {
+        return tcK64(-1640531527, 2135587861);
+    }
+    public static long tcKb() {
+        return tcK64(-1084733587, 484763065);
+    }
+    public static long tcLane(long h, long w, long k, int sh) {
+        // One word into a lane: xor, multiply, xor-shift.
+        long x = (h ^ w) * k;
+        return x ^ (x >>> sh);
+    }
+    public static long tcFinal(long z0) {
+        // SplitMix64's finaliser, so every input bit reaches every output bit.
+        long z1 = (z0 ^ (z0 >>> 30)) * tcK64(-1084733587, 484763065);
+        long z2 = (z1 ^ (z1 >>> 27)) * tcK64(-1798288965, 321982955);
+        return z2 ^ (z2 >>> 31);
+    }
+    public static int tcPutLanes(Port.Cells out, int at, long a, long b) {
+        // Two lanes, four cells, at `at`.
+        long fa = tcFinal(a);
+        long fb = tcFinal(b);
+        Port.cellsSet(out, at, (int) (fa >>> 32));
+        Port.cellsSet(out, at + 1, (int) fa);
+        Port.cellsSet(out, at + 2, (int) (fb >>> 32));
+        Port.cellsSet(out, at + 3, (int) fb);
+        return 0;
+    }
+    public static int tcHashBox(Port.Cells model, Port.Cells facts, int x, Port.Cells out, int at) {
+        // Box `x`'s model row (border-box's bit 2 cleared) and facts row,
+        // two cells a word, hashed into out's cells at..at+3.
+        int ms = Blocklayout.bmStride();
+        int fs = Adjoin.afStride();
+        int m0 = x * ms;
+        int f0 = x * fs;
+        int bb = m0 + Blocklayout.bmBorderBox();
+        long ka = tcKa();
+        long kb = tcKb();
+        long a = tcK64(1779033703, -205731576);
+        long b = tcK64(-1150833019, -2067093701);
+        int i = 0;
+        int pend = 0;
+        int have = 0;
+        while ((i + 1) < ms) {
+            int c0 = Port.cellsAt(model, m0 + i);
+            int c1 = Port.cellsAt(model, (m0 + i) + 1);
+            if ((m0 + i) == bb) {
+                c0 -= c0 & 2;
+            }
+            if (((m0 + i) + 1) == bb) {
+                c1 -= c1 & 2;
+            }
+            long w = tcWord(c0, c1);
+            a = tcLane(a, w, ka, 29);
+            b = tcLane(b, w, kb, 31);
+            i += 2;
+        }
+        if (i < ms) {
+            int c2 = Port.cellsAt(model, m0 + i);
+            if ((m0 + i) == bb) {
+                c2 -= c2 & 2;
+            }
+            pend = c2;
+            have = 1;
+        }
+        i = 0;
+        while (i < fs) {
+            int v = Port.cellsAt(facts, f0 + i);
+            if (have == 0) {
+                pend = v;
+                have = 1;
+            } else {
+                long w2 = tcWord(pend, v);
+                a = tcLane(a, w2, ka, 29);
+                b = tcLane(b, w2, kb, 31);
+                have = 0;
+            }
+            i += 1;
+        }
+        if (have == 1) {
+            long w3 = tcWord(pend, -1);
+            a = tcLane(a, w3, ka, 29);
+            b = tcLane(b, w3, kb, 31);
+        }
+        return tcPutLanes(out, at, a, b);
+    }
+    public static int tcHashTail(Port.Cells model, int m0, Port.Cells facts, int f0, Port.Cells out, int at) {
+        // The cells of `model` from m0 and of `facts` from f0, hashed.
+        int nm = Port.cellsLen(model);
+        int nf = Port.cellsLen(facts);
+        long ka = tcKa();
+        long kb = tcKb();
+        long a = tcK64(1013904242, -23791573);
+        long b = tcK64(1359893119, -1521486534);
+        int i = m0;
+        while (i < nm) {
+            long w = tcWord(i, Port.cellsAt(model, i));
+            a = tcLane(a, w, ka, 29);
+            b = tcLane(b, w, kb, 31);
+            i += 1;
+        }
+        i = f0;
+        while (i < nf) {
+            long w2 = tcWord(-1 - i, Port.cellsAt(facts, i));
+            a = tcLane(a, w2, ka, 29);
+            b = tcLane(b, w2, kb, 31);
+            i += 1;
+        }
+        return tcPutLanes(out, at, a, b);
+    }
+    public static int tcSnap(Port.Cells tsnap, Port.Cells model, Port.Cells facts, Port.Cells auto, Port.Cells up) {
+        // The model, the facts and `auto` as they are, hashed a box, for
+        // the next pass (`tc-snap-taint`). `up` is a cell a box.
+        int nm = Port.cellsLen(model);
+        int nf = Port.cellsLen(facts);
+        int na = Port.cellsLen(auto);
+        int n = Port.cellsLen(up);
+        int ms = Blocklayout.bmStride();
+        int fs = Adjoin.afStride();
+        int sw = tcSnStride();
+        int x = 0;
+        Port.cellsDrop(tsnap, 0);
+        Port.cellsPush(tsnap, nm);
+        Port.cellsPush(tsnap, nf);
+        Port.cellsPush(tsnap, na);
+        Port.cellsPush(tsnap, n);
+        Port.cellsFill(tsnap, 4, 0);
+        Port.cellsAppend(tsnap, auto, 0, na);
+        // A snapshot whose rows do not fit its arenas is never laid
+        // against (the taint answers -1): its boxes are not hashed.
+        if ((nm < (n * ms)) || (nf < (n * fs))) {
+            return 0;
+        }
+        tcHashTail(model, n * ms, facts, n * fs, tsnap, 4);
+        int base = Port.cellsLen(tsnap);
+        Port.cellsFill(tsnap, n * sw, 0);
+        while (x < n) {
+            int at = base + (x * sw);
+            tcHashBox(model, facts, x, tsnap, at);
+            Port.cellsSet(tsnap, at + 4, Port.cellsAt(model, (x * ms) + Blocklayout.bmBorderBox()));
+            x += 1;
+        }
+        return 0;
+    }
+    public static int tcSnapTaint(Port.Cells tsnap, Port.Cells model, Port.Cells facts, Port.Cells auto, Port.Cells boxes, Port.Cells kids, Port.Cells up, Port.Cells tdirty) {
+        // `tc-snap-taint-exact` against the hashed snapshot: every box
+        // whose model row, facts row or `auto` cell is not the snapshot's
+        // is tainted, with every box above it and every box under it; one
+        // whose only change is the block-pending bit, itself alone. Answers
+        // how many boxes differed, or -1 when the snapshot cannot be laid
+        // against the arenas, which only forgetting answers.
+        int nm = Port.cellsLen(model);
+        int nf = Port.cellsLen(facts);
+        int na = Port.cellsLen(auto);
+        int n = Port.cellsLen(up);
+        int ms = Blocklayout.bmStride();
+        int fs = Adjoin.afStride();
+        int sw = tcSnStride();
+        int abase = tcSnHead();
+        int base = tcSnHead() + na;
+        Port.Cells now = Port.newCells();
+        Port.Cells down = Port.newCells();
+        int changed = 0;
+        int x = 0;
+        if (Port.cellsLen(tsnap) < tcSnHead()) {
+            return -1;
+        }
+        if ((Port.cellsAt(tsnap, 0) != nm) || (Port.cellsAt(tsnap, 1) != nf)) {
+            return -1;
+        }
+        if ((Port.cellsAt(tsnap, 2) != na) || (Port.cellsAt(tsnap, 3) != n)) {
+            return -1;
+        }
+        // CELLS PAST THE LAST BOX'S ROW are nobody's: any change forgets.
+        if (nm < (n * ms)) {
+            return -1;
+        }
+        if (nf < (n * fs)) {
+            return -1;
+        }
+        if (Port.cellsLen(tsnap) != (base + (n * sw))) {
+            return -1;
+        }
+        Port.cellsFill(now, 4, 0);
+        tcHashTail(model, n * ms, facts, n * fs, now, 0);
+        int q = 0;
+        while (q < 4) {
+            if (Port.cellsAt(now, q) != Port.cellsAt(tsnap, 4 + q)) {
+                return -1;
+            }
+            q += 1;
+        }
+        while (Port.cellsLen(down) < n) {
+            Port.cellsPush(down, 0);
+        }
+        while (x < n) {
+            int at = base + (x * sw);
+            int hashed = 0;
+            int bb = 0;
+            int av = 0;
+            int q2 = 0;
+            tcHashBox(model, facts, x, now, 0);
+            while (q2 < 4) {
+                if (Port.cellsAt(now, q2) != Port.cellsAt(tsnap, at + q2)) {
+                    hashed = 1;
+                }
+                q2 += 1;
+            }
+            if (Port.cellsAt(model, (x * ms) + Blocklayout.bmBorderBox()) != Port.cellsAt(tsnap, at + 4)) {
+                bb = 1;
+            }
+            if (x < na) {
+                if (Port.cellsAt(auto, x) != Port.cellsAt(tsnap, abase + x)) {
+                    av = 1;
+                }
+            }
+            if (((hashed == 1) || (bb == 1)) || (av == 1)) {
+                changed += 1;
+                tcTaint(up, tdirty, x);
+                if (((hashed == 0) && (bb == 1)) && (av == 0)) {
+                    Port.cellsSet(tdirty, x, 1);
+                } else if (Port.cellsAt(down, x) == 0) {
+                    tcTaintDown(boxes, kids, tdirty, down, x);
+                }
+            }
+            x += 1;
+        }
+        if (na > n) {
+            int y = n;
+            while (y < na) {
+                if (Port.cellsAt(auto, y) != Port.cellsAt(tsnap, abase + y)) {
+                    return -1;
+                }
+                y += 1;
+            }
+        }
+        return changed;
     }
     public static int tpLiftHead() {
         return 12;
@@ -5357,7 +5612,7 @@ final class Textpass {
         }
         if (keep >= 0) {
             if (reuse < 3) {
-                tcSnap(tsnap, model, facts, auto);
+                tcSnap(tsnap, model, facts, auto, up);
             }
             tcCompact(tc, tdata, tstat, n);
         }

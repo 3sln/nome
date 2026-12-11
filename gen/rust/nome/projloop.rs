@@ -1443,6 +1443,11 @@ pub(crate) fn pj_page_local(mut frags: &mut crate::port::Cells, mut links: &mut 
     }
     return relaid;
 }
+pub(crate) fn pj_raw_intrinsic(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, praw: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, root: i32) -> i32 {
+    let dense: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    fg_raw_dense(praw, dense);
+    return in_fill_c(boxes, kids, facts, dense, intr, t, rows, root);
+}
 pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, t: &[u8], rows: &mut crate::port::Cells, sizes: &mut crate::port::Cells, lens: &mut crate::port::Cells, wmd: &mut crate::port::Cells, imgs: &mut crate::port::Cells, faces: &[&[u8]], fdesc: &[u8], fspan: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut brk: &mut crate::port::Cells, shapes: &mut crate::port::Cells, mut gnames: &mut crate::port::Cells, mut gtext: &mut crate::port::Cells, mut auto: &mut crate::port::Cells, mut tlinks: &mut crate::port::Cells, mut frags: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut windows: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut info: &mut crate::port::Cells, cpg: &mut crate::port::Cells, cdt: &mut Vec<u8>, cdx: &mut crate::port::Cells, cdb: &mut crate::port::Cells, pgen: &mut crate::port::Cells, pimg: &mut crate::port::Cells, gcx: &mut crate::port::Cells, style: &mut crate::port::Cells, sindex: &mut crate::port::Cells, cnames: &mut crate::port::Cells, ctext: &mut crate::port::Cells, mut geo: &mut crate::port::Cells, broot: i32, mut inline: i32, mut first_room: i32, mut next_room: i32, mode: i32, dir: i32, root: i32, vw: i32, vh: i32, cimg: &mut crate::port::Cells) -> i32 {
     // SPEC 2.2's loop over a document already cascaded and boxed:
     // the text, the shrink passes, then rounds until `nome.settle`
@@ -1586,8 +1591,12 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     crate::port::cells_drop(auto, 0);
     // AND THE PAGE REFERENCES' TEXT (D1113), round 0's from no pages:
     // every target on the first (SPEC 13, question 9).
+    // D1625: the raw copy is whole only until the table pass has
+    // rewritten its parts, then packed (`fg-raw-packed`); the whole
+    // copy is this block's and goes with it.
+    let rawdense: &mut crate::port::Cells = &mut crate::port::Cells::new();
     if flow == 1 {
-        fg_raw(model, praw);
+        fg_raw(model, rawdense);
     }
     // D1412: the binding-relative insets each frame's model takes.
     if flow == 1 {
@@ -1625,7 +1634,10 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     // from it, so a table's margins left its wrapper and a collapsed
     // cell's borders were whole again on every page.
     if (flow == 1) && (tables > 0) {
-        tl_raw_parts(model, boxes, praw);
+        tl_raw_parts(model, boxes, rawdense);
+    }
+    if flow == 1 {
+        fg_raw_packed(rawdense, bx_count(boxes), praw);
     }
     tp_text_pass_inc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1);
     if broot >= 0 {
@@ -1651,7 +1663,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
         // (D967) -- capped, as every loop over passes is.
         if flow == 1 {
             fg_raw(intr, track_intr);
-            in_fill_c(boxes, kids, facts, praw, track_intr, t, rows, broot);
+            pj_raw_intrinsic(boxes, kids, facts, praw, track_intr, t, rows, broot);
         }
         in_fill_c(boxes, kids, facts, model, intr, t, rows, broot);
         // B9 (D1357): AN ORTHOGONAL FLOW ROOT'S INLINE SIZE first, which
@@ -1906,7 +1918,7 @@ pub(crate) fn pj_run(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
                 if (broot >= 0) && ((flow == 1) || (rounds == 1)) {
                     if ((tracks > 0) || (tables > 0)) && (xchanged > 0) {
                         fg_raw(intr, track_intr);
-                        in_fill_c(boxes, kids, facts, praw, track_intr, t, rows, broot);
+                        pj_raw_intrinsic(boxes, kids, facts, praw, track_intr, t, rows, broot);
                     }
                     in_fill_c(boxes, kids, facts, model, intr, t, rows, broot);
                 }

@@ -2501,6 +2501,20 @@ document arena may alias an arena whose logical contents a round resets.
 The measured page sweep and the distinction between arena allocation counts
 and process RSS are recorded in [arena lifetime](docs/research/arena-lifetime.md).
 
+**The text cache's change test is a 128-bit hash a box (D1625, owner
+decision 2026-12-10).** Between two text passes the cache decides which
+paragraphs to break again by comparing each box's layout-model row, facts
+row and `auto` cell with the last pass's. It keeps, per box, two 64-bit
+lanes of a fixed integer hash (wrapping multiplies and logical shifts on
+fixed constants, the same number in every host) over the model row with its
+block-pending bit cleared and the facts row, plus the border-box cell and the
+`auto` cell exactly; the cells past the last box's rows are one more hash. A
+row that changed but hashes alike would be replayed from the record broken
+against the old row instead of broken again: an accepted risk of about
+2^-64 a comparison, in exchange for six cells a box instead of a whole copy
+of three arenas. `tc-snap-exact`/`tc-snap-taint-exact` remain the reference,
+and textcachetest holds the hashed test to it, taint for taint.
+
 ##### 2.2.1 The iteration order, and the state a round is compared on
 
 This section exists because the list above promised a specification and the

@@ -10,6 +10,8 @@ import (
 	"nome/display"
 	"nome/floats"
 	"nome/flowpage"
+	"nome/layoutplans"
+	"nome/modelmeta"
 	"nome/pagectx"
 	"nome/port"
 	"nome/round"
@@ -241,4 +243,56 @@ func TestBindingInsetsSwapWithThePageSide(t *testing.T) {
 	port.AssertEq(t, flowpage.FgPageSide(port.NewCells(), 1, 0), 0, "no insets, no side")
 	port.AssertEq(t, flowpage.FgPageSide(insets, 1, 0), 1, "a left-to-right document's second page is a left page")
 	port.AssertEq(t, flowpage.FgPageSide(insets, 0, 0), 0, "and its first a right one")
+}
+
+func TestAPackedRawModelAnswersEveryCellOfTheModel(t *testing.T) {
+	// D1625: `fg-raw-packed` keeps each distinct box row once; every
+	// cell, the box count, a plan's flags (through the tail the slot
+	// points into) answer as the model did, `fg-raw-dense` gives the
+	// model back cell for cell, and thirty boxes of three rows hold
+	// under half the model's cells.
+	var model *port.Cells = port.NewCells()
+	var packed *port.Cells = port.NewCells()
+	var back *port.Cells = port.NewCells()
+	var styles *port.Cells = port.NewCells()
+	var plans *port.Cells = port.NewCells()
+	var s int32 = blocklayout.BmStride()
+	var b int32 = 0
+	var bad int32 = 0
+	var i int32 = 0
+	for b < 30 {
+		var f int32 = 0
+		for f < s {
+			port.CellsPush(model, ((b-((b/3)*3))*1000)+f)
+			f += 1
+		}
+		b += 1
+	}
+	// Box 4's slot points at a plan record with flags 5 in the tail.
+	modelmeta.MmCreateAt(model, layoutplans.MpAddress(4), 30, 5, styles, plans)
+	flowpage.FgRawPacked(model, 30, packed)
+	port.AssertEq(t, flowpage.FgPacked(packed), 1, "packed")
+	port.AssertEq(t, flowpage.FgRawLen(packed), port.CellsLen(model), "as long")
+	for i < port.CellsLen(model) {
+		if flowpage.FgRawCell(packed, i) != port.CellsAt(model, i) {
+			bad += 1
+		}
+		i += 1
+	}
+	port.AssertEq(t, bad, 0, "every cell")
+	port.AssertEq(t, flowpage.FgRawCount(packed), blocklayout.BmCount(model), "the box count")
+	port.AssertEq(t, flowpage.FgRawFlags(packed, 4), layoutplans.MpFlags(model, 4), "the plan's flags")
+	port.AssertEq(t, flowpage.FgRawFlags(packed, 4), 5, "which the tail holds")
+	port.AssertEq(t, flowpage.FgRawFlags(packed, 7), layoutplans.MpFlags(model, 7), "and a box without one")
+	flowpage.FgRawDense(packed, back)
+	i = 0
+	for i < port.CellsLen(model) {
+		if port.CellsAt(back, i) != port.CellsAt(model, i) {
+			bad += 1
+		}
+		i += 1
+	}
+	port.AssertEq(t, port.CellsLen(back), port.CellsLen(model), "whole again, as long")
+	port.AssertEq(t, bad, 0, "whole again, cell for cell")
+	port.AssertThat(t, (port.CellsLen(packed)*2) < port.CellsLen(model), "under half the cells")
 }

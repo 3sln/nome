@@ -5,7 +5,7 @@ namespace Nome;
 
 
 internal static class Modelmeta {
-    internal static int MmTag() {
+    public static int MmTag() {
         return -1179002;
     }
     public static int MmHeadAt(Port.Cells model, int address) {

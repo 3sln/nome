@@ -773,23 +773,240 @@ internal static class Flowpage {
     public static int FgRaw(Port.Cells source, Port.Cells @out) {
         return FgCopy(source, @out);
     }
+    public static int FgPkMagic() {
+        return -1625001;
+    }
+    public static int FgPkHead() {
+        return 6;
+    }
+    public static int FgPacked(Port.Cells raw) {
+        if (Port.CellsLen(raw) < FgPkHead()) {
+            return 0;
+        }
+        if (Port.CellsAt(raw, 0) == FgPkMagic()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int FgRawLen(Port.Cells raw) {
+        // How many cells the model it stands for has.
+        if (FgPacked(raw) == 1) {
+            return Port.CellsAt(raw, 2);
+        }
+        return Port.CellsLen(raw);
+    }
+    public static int FgRawCell(Port.Cells raw, int i) {
+        // Cell `i` of the model it stands for.
+        if (FgPacked(raw) == 0) {
+            return Port.CellsAt(raw, i);
+        }
+        int n = Port.CellsAt(raw, 1);
+        int s = Blocklayout.BmStride();
+        if (i < (n * s)) {
+            return Port.CellsAt(raw, Port.CellsAt(raw, FgPkHead() + (i / s)) + (i % s));
+        }
+        return Port.CellsAt(raw, Port.CellsAt(raw, 3) + (i - (n * s)));
+    }
+    internal static int FgRawField(Port.Cells raw, int box, int field) {
+        // Field `field` of box `box`'s row: `fg-raw-cell` without the
+        // division for a box the packing holds a row of.
+        if (FgPacked(raw) == 1) {
+            if ((box >= 0) && (box < Port.CellsAt(raw, 1))) {
+                return Port.CellsAt(raw, Port.CellsAt(raw, FgPkHead() + box) + field);
+            }
+        }
+        return FgRawCell(raw, (box * Blocklayout.BmStride()) + field);
+    }
+    internal static int FgRawHead(Port.Cells raw, int address) {
+        // `mm-head-at` of the model it stands for, read through
+        // `fg-raw-cell`: the same tests in the same order.
+        int n = FgRawLen(raw);
+        if ((address < 0) || (address >= n)) {
+            return -1;
+        }
+        int p = FgRawCell(raw, address);
+        if ((p < 0) || (p > (n - 6))) {
+            return -1;
+        }
+        if (FgRawCell(raw, p) != Modelmeta.MmTag()) {
+            return -1;
+        }
+        int ns = FgRawCell(raw, p + 4);
+        int np = FgRawCell(raw, p + 5);
+        if ((ns < 0) || (np < 0)) {
+            return -1;
+        }
+        if ((p + (6 + ((ns * 2) + (np * 3)))) > n) {
+            return -1;
+        }
+        return p;
+    }
+    public static int FgRawCount(Port.Cells raw) {
+        // `bm-count` of the model it stands for.
+        if (FgPacked(raw) == 1) {
+            return Port.CellsAt(raw, 4);
+        }
+        return Blocklayout.BmCount(raw);
+    }
+    public static int FgRawFlags(Port.Cells raw, int box) {
+        // `mp-flags` of the model it stands for.
+        if (FgPacked(raw) == 0) {
+            return Layoutplans.MpFlags(raw, box);
+        }
+        int p = FgRawHead(raw, Layoutplans.MpAddress(box));
+        if (p < 0) {
+            return 0;
+        }
+        return FgRawCell(raw, p + 3);
+    }
+    public static int FgRawPacked(Port.Cells model, int boxes, Port.Cells @out) {
+        // `model` packed into `out` (cleared first), its first `boxes`
+        // rows (as many as it holds) a row each, the rest its tail. Two
+        // rows equal cell for cell are one; a hash only finds candidates.
+        // Answers how many distinct rows.
+        Port.CellsDrop(@out, 0);
+        int mlen = Port.CellsLen(model);
+        int s = Blocklayout.BmStride();
+        int n = boxes;
+        int kept = 0;
+        int buckets = 16;
+        int g = 0;
+        Port.Cells heads = Port.NewCells();
+        Port.Cells chain = Port.NewCells();
+        if (n < 0) {
+            n = 0;
+        }
+        if ((n * s) > mlen) {
+            n = mlen / s;
+        }
+        Port.CellsPush(@out, FgPkMagic());
+        Port.CellsPush(@out, n);
+        Port.CellsPush(@out, mlen);
+        Port.CellsPush(@out, 0);
+        Port.CellsPush(@out, Blocklayout.BmCount(model));
+        Port.CellsPush(@out, 0);
+        Port.CellsFill(@out, n, 0);
+        int tail = Port.CellsLen(@out);
+        Port.CellsSet(@out, 3, tail);
+        Port.CellsAppend(@out, model, n * s, mlen - (n * s));
+        while ((buckets < n) && (g < 20)) {
+            buckets *= 2;
+            g += 1;
+        }
+        Port.CellsFill(heads, buckets, -1);
+        int b = 0;
+        while (b < n) {
+            int row = b * s;
+            long h = (long) 17;
+            int f = 0;
+            int found = -1;
+            while (f < s) {
+                h = unchecked((h ^ ((long) Port.CellsAt(model, row + f))) * ((long) -1640531527));
+                f += 1;
+            }
+            int k = ((int) ((long)((ulong)(h) >> 32))) & (buckets - 1);
+            int c = Port.CellsAt(heads, k);
+            while ((c >= 0) && (found < 0)) {
+                int at = Port.CellsAt(chain, c);
+                int q = 0;
+                int same = 1;
+                while ((q < s) && (same == 1)) {
+                    if (Port.CellsAt(@out, at + q) != Port.CellsAt(model, row + q)) {
+                        same = 0;
+                    }
+                    q += 1;
+                }
+                if (same == 1) {
+                    found = at;
+                }
+                c = Port.CellsAt(chain, c + 1);
+            }
+            if (found < 0) {
+                found = Port.CellsLen(@out);
+                Port.CellsAppend(@out, model, row, s);
+                kept += 1;
+                int link = Port.CellsLen(chain);
+                Port.CellsPush(chain, found);
+                Port.CellsPush(chain, Port.CellsAt(heads, k));
+                Port.CellsSet(heads, k, link);
+            }
+            Port.CellsSet(@out, FgPkHead() + b, found);
+            b += 1;
+        }
+        return kept;
+    }
+    public static int FgRawDense(Port.Cells raw, Port.Cells @out) {
+        // The model `raw` stands for, whole, into `out` (cleared first).
+        Port.CellsDrop(@out, 0);
+        if (FgPacked(raw) == 0) {
+            Port.CellsAppend(@out, raw, 0, Port.CellsLen(raw));
+            return Port.CellsLen(@out);
+        }
+        int n = Port.CellsAt(raw, 1);
+        int s = Blocklayout.BmStride();
+        int b = 0;
+        while (b < n) {
+            Port.CellsAppend(@out, raw, Port.CellsAt(raw, FgPkHead() + b), s);
+            b += 1;
+        }
+        Port.CellsAppend(@out, raw, Port.CellsAt(raw, 3), Port.CellsAt(raw, 2) - (n * s));
+        return Port.CellsLen(@out);
+    }
     internal static int FgAt(Port.Cells model, int n, int box, int field) {
         if ((box < 0) || (box >= n)) {
             return 0;
+        }
+        if (FgPacked(model) == 1) {
+            // `bm-at`'s answer for the slot: `mm-base-at`'s pointer.
+            if (field == Blocklayout.BmGridRowtab()) {
+                int p = FgRawHead(model, (box * Blocklayout.BmStride()) + field);
+                if (p >= 0) {
+                    return FgRawCell(model, p + 1);
+                }
+            }
+            return FgRawField(model, box, field);
         }
         if (field == Blocklayout.BmGridRowtab()) {
             return Blocklayout.BmAt(model, box, field);
         }
         return Port.CellsAt(model, (box * Blocklayout.BmStride()) + field);
     }
-    internal static int FgStyleCell(Port.Cells raw, int rn, int b, int field, Port.Cells @out) {
-        int v = FgAt(raw, rn, b, field);
+    internal static int FgRawBase(Port.Cells raw, int b) {
+        // Where box b's row starts in `raw` -- its own cells, dense, or the
+        // packed row it names -- or -1 for a box the packing has no row of.
+        if (FgPacked(raw) == 1) {
+            if ((b >= 0) && (b < Port.CellsAt(raw, 1))) {
+                return Port.CellsAt(raw, FgPkHead() + b);
+            }
+            return -1;
+        }
+        return b * Blocklayout.BmStride();
+    }
+    internal static int FgAtRow(Port.Cells raw, int rb, int rn, int b, int field) {
+        // `fg-at raw rn b field` with box b's row at `rb` (`fg-raw-base`).
+        if ((b < 0) || (b >= rn)) {
+            return 0;
+        }
+        if ((rb < 0) || (field == Blocklayout.BmGridRowtab())) {
+            return FgAt(raw, rn, b, field);
+        }
+        return Port.CellsAt(raw, rb + field);
+    }
+    internal static int FgRcell(Port.Cells raw, int rb, int b, int field) {
+        // Cell `field` of box b's row, unbounded as the dense read was.
+        if (rb < 0) {
+            return FgRawField(raw, b, field);
+        }
+        return Port.CellsAt(raw, rb + field);
+    }
+    internal static int FgStyleCell(Port.Cells raw, int rb, int rn, int b, int field, Port.Cells @out) {
+        int v = FgAtRow(raw, rb, rn, b, field);
         Port.CellsSet(@out, (b * Blocklayout.BmStride()) + field, v);
         return 0;
     }
-    internal static int FgStyleSize(Port.Cells raw, int rn, Port.Cells source, int sn, int b, int field, int pct, int before, int after, Port.Cells @out) {
-        int v = FgAt(raw, rn, b, field);
-        if ((v == Sizing.SzAuto()) && (FgAt(raw, rn, b, pct) == Sizing.SzAuto())) {
+    internal static int FgStyleSize(Port.Cells raw, int rb, int rn, Port.Cells source, int sn, int b, int field, int pct, int before, int after, Port.Cells @out) {
+        int v = FgAtRow(raw, rb, rn, b, field);
+        if ((v == Sizing.SzAuto()) && (FgAtRow(raw, rb, rn, b, pct) == Sizing.SzAuto())) {
             if (FgAt(source, sn, b, field) != Sizing.SzAuto()) {
                 v = (FgAt(source, sn, b, field) + FgAt(source, sn, b, before)) + FgAt(source, sn, b, after);
             }
@@ -912,38 +1129,39 @@ internal static class Flowpage {
     internal static int FgRestore(Port.Cells raw, Port.Cells source, Port.Cells boxes, Port.Cells @out) {
         FgCopy(source, @out);
         int b = 0;
-        int rn = Blocklayout.BmCount(raw);
+        int rn = FgRawCount(raw);
         int sn = Blocklayout.BmCount(source);
         while (b < Boxtree.BxCount(boxes)) {
             int k = 0;
             int row = b * Blocklayout.BmStride();
-            int flags = FgAt(raw, rn, b, Blocklayout.BmBorderBox());
+            int rb = FgRawBase(raw, b);
+            int flags = FgAtRow(raw, rb, rn, b, Blocklayout.BmBorderBox());
             while (k < 8) {
-                Port.CellsSet(@out, row + k, Port.CellsAt(raw, row + k));
-                Port.CellsSet(@out, (row + Blocklayout.BmEdgePct()) + k, Port.CellsAt(raw, (row + Blocklayout.BmEdgePct()) + k));
+                Port.CellsSet(@out, row + k, FgRcell(raw, rb, b, k));
+                Port.CellsSet(@out, (row + Blocklayout.BmEdgePct()) + k, FgRcell(raw, rb, b, Blocklayout.BmEdgePct() + k));
                 k += 1;
             }
             if ((flags & 1) == 1) {
-                FgStyleSize(raw, rn, source, sn, b, Blocklayout.BmInlineSize(), Blocklayout.BmInlinePct(), Blocklayout.BmEdgesInlineStart(), Blocklayout.BmEdgesInlineEnd(), @out);
-                FgStyleCell(raw, rn, b, Blocklayout.BmInlinePct(), @out);
-                FgStyleCell(raw, rn, b, Blocklayout.BmInlinePctAdd(), @out);
+                FgStyleSize(raw, rb, rn, source, sn, b, Blocklayout.BmInlineSize(), Blocklayout.BmInlinePct(), Blocklayout.BmEdgesInlineStart(), Blocklayout.BmEdgesInlineEnd(), @out);
+                FgStyleCell(raw, rb, rn, b, Blocklayout.BmInlinePct(), @out);
+                FgStyleCell(raw, rb, rn, b, Blocklayout.BmInlinePctAdd(), @out);
             }
             if ((flags & 2) == 2) {
-                FgStyleSize(raw, rn, source, sn, b, Blocklayout.BmBlockSize(), Blocklayout.BmBlockPct(), Blocklayout.BmEdgesBlockStart(), Blocklayout.BmEdgesBlockEnd(), @out);
+                FgStyleSize(raw, rb, rn, source, sn, b, Blocklayout.BmBlockSize(), Blocklayout.BmBlockPct(), Blocklayout.BmEdgesBlockStart(), Blocklayout.BmEdgesBlockEnd(), @out);
             }
-            if (((flags & 2) == 2) || (FgAt(raw, rn, b, Blocklayout.BmBlockPct()) != Sizing.SzAuto())) {
-                FgStyleCell(raw, rn, b, Blocklayout.BmBlockPct(), @out);
-                FgStyleCell(raw, rn, b, Blocklayout.BmBlockPctAdd(), @out);
+            if (((flags & 2) == 2) || (FgAtRow(raw, rb, rn, b, Blocklayout.BmBlockPct()) != Sizing.SzAuto())) {
+                FgStyleCell(raw, rb, rn, b, Blocklayout.BmBlockPct(), @out);
+                FgStyleCell(raw, rb, rn, b, Blocklayout.BmBlockPctAdd(), @out);
             }
             k = 0;
             while (k < 2) {
-                if (((flags & 1) == 1) || (FgAt(raw, rn, b, Blocklayout.BmBoundPct() + k) != Sizing.SzAuto())) {
-                    FgStyleCell(raw, rn, b, Blocklayout.BmMinInlineSize() + k, @out);
-                    FgStyleCell(raw, rn, b, Blocklayout.BmBoundPct() + k, @out);
+                if (((flags & 1) == 1) || (FgAtRow(raw, rb, rn, b, Blocklayout.BmBoundPct() + k) != Sizing.SzAuto())) {
+                    FgStyleCell(raw, rb, rn, b, Blocklayout.BmMinInlineSize() + k, @out);
+                    FgStyleCell(raw, rb, rn, b, Blocklayout.BmBoundPct() + k, @out);
                 }
-                if (((flags & 2) == 2) || (FgAt(raw, rn, b, Blocklayout.BmBlockBoundPct() + k) != Sizing.SzAuto())) {
-                    FgStyleCell(raw, rn, b, Blocklayout.BmMinBlock() + k, @out);
-                    FgStyleCell(raw, rn, b, Blocklayout.BmBlockBoundPct() + k, @out);
+                if (((flags & 2) == 2) || (FgAtRow(raw, rb, rn, b, Blocklayout.BmBlockBoundPct() + k) != Sizing.SzAuto())) {
+                    FgStyleCell(raw, rb, rn, b, Blocklayout.BmMinBlock() + k, @out);
+                    FgStyleCell(raw, rb, rn, b, Blocklayout.BmBlockBoundPct() + k, @out);
                 }
                 k += 1;
             }
@@ -962,9 +1180,27 @@ internal static class Flowpage {
         Blocklayout.BmResolveBlocks(@out, localFacts, boxes, kids, root, height);
         return 0;
     }
+    internal static int FgRestoreWidths(Port.Cells boxes, Port.Cells raw, Port.Cells model) {
+        int b = 0;
+        int rn = FgRawCount(raw);
+        int s = Blocklayout.BmStride();
+        while (b < Boxtree.BxCount(boxes)) {
+            if (Boxtree.BxAt(boxes, b, Boxtree.BfInner()) == Display.ItTable()) {
+                int wrap = Tabledata.TdAt(model, b, Tabledata.TdWrapper());
+                Port.CellsSet(model, (b * s) + Blocklayout.BmInlineSize(), Sizing.SzAuto());
+                Port.CellsSet(model, (b * s) + Blocklayout.BmInlinePct(), Sizing.SzAuto());
+                if (wrap >= 0) {
+                    Port.CellsSet(model, (wrap * s) + Blocklayout.BmInlineSize(), FgAt(raw, rn, wrap, Blocklayout.BmInlineSize()));
+                    Port.CellsSet(model, (wrap * s) + Blocklayout.BmInlinePct(), FgAt(raw, rn, wrap, Blocklayout.BmInlinePct()));
+                }
+            }
+            b += 1;
+        }
+        return 0;
+    }
     internal static int FgTrackInputs(Port.Cells raw, Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells @out) {
         int b = 0;
-        int rn = Blocklayout.BmCount(raw);
+        int rn = FgRawCount(raw);
         while (b < Boxtree.BxCount(boxes)) {
             int inner = Boxtree.BxAt(boxes, b, Boxtree.BfInner());
             if ((inner == Display.ItFlex()) || (inner == Display.ItGrid())) {
@@ -973,17 +1209,18 @@ internal static class Flowpage {
                     int item = Boxtree.BxKid(boxes, kids, b, k);
                     if (Adjoin.AfAt(facts, item, Adjoin.AfFlow()) == 1) {
                         int address = Layoutplans.MpAddress(item);
-                        FgStyleCell(raw, rn, item, Blocklayout.BmInlineSize(), @out);
-                        FgStyleCell(raw, rn, item, Blocklayout.BmInlinePct(), @out);
-                        FgStyleCell(raw, rn, item, Blocklayout.BmInlinePctAdd(), @out);
+                        int rb = FgRawBase(raw, item);
+                        FgStyleCell(raw, rb, rn, item, Blocklayout.BmInlineSize(), @out);
+                        FgStyleCell(raw, rb, rn, item, Blocklayout.BmInlinePct(), @out);
+                        FgStyleCell(raw, rb, rn, item, Blocklayout.BmInlinePctAdd(), @out);
                         if (inner == Display.ItGrid()) {
-                            FgStyleCell(raw, rn, item, Blocklayout.BmGridX(), @out);
-                            FgStyleCell(raw, rn, item, Blocklayout.BmGridRow(), @out);
-                            FgStyleCell(raw, rn, item, Blocklayout.BmGridRows(), @out);
-                            FgStyleCell(raw, rn, item, Blocklayout.BmGridW(), @out);
+                            FgStyleCell(raw, rb, rn, item, Blocklayout.BmGridX(), @out);
+                            FgStyleCell(raw, rb, rn, item, Blocklayout.BmGridRow(), @out);
+                            FgStyleCell(raw, rb, rn, item, Blocklayout.BmGridRows(), @out);
+                            FgStyleCell(raw, rb, rn, item, Blocklayout.BmGridW(), @out);
                         }
                         Modelmeta.MmSetFlagAt(@out, address, 32, 0);
-                        Modelmeta.MmSetFlagAt(@out, address, 128, (Layoutplans.MpFlags(raw, item) & 128) / 128);
+                        Modelmeta.MmSetFlagAt(@out, address, 128, (FgRawFlags(raw, item) & 128) / 128);
                     }
                     k += 1;
                 }
@@ -1000,7 +1237,7 @@ internal static class Flowpage {
         FgRestore(raw, source, boxes, @out);
         FgApplyInsets(insets, side, facts, @out);
         if (tables > 0) {
-            Tablelayout.TlRestoreWidths(boxes, raw, @out);
+            FgRestoreWidths(boxes, raw, @out);
         }
         FgCopy(facts, localFacts);
         if (tracks > 0) {

@@ -3,7 +3,7 @@
 
 use crate::nome::lengthplans::*;
 
-pub(crate) fn mm_tag() -> i32 {
+pub fn mm_tag() -> i32 {
     return -1179002;
 }
 pub fn mm_head_at(model: &mut crate::port::Cells, address: i32) -> i32 {

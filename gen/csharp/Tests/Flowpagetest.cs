@@ -231,4 +231,56 @@ public static class Flowpagetest {
         Port.AssertEq(Flowpage.FgPageSide(insets, 1, 0), 1, "a left-to-right document's second page is a left page");
         Port.AssertEq(Flowpage.FgPageSide(insets, 0, 0), 0, "and its first a right one");
     }
+    [Xunit.Fact]
+    public static void TestAPackedRawModelAnswersEveryCellOfTheModel() {
+        // D1625: `fg-raw-packed` keeps each distinct box row once; every
+        // cell, the box count, a plan's flags (through the tail the slot
+        // points into) answer as the model did, `fg-raw-dense` gives the
+        // model back cell for cell, and thirty boxes of three rows hold
+        // under half the model's cells.
+        Port.Cells model = Port.NewCells();
+        Port.Cells packed = Port.NewCells();
+        Port.Cells back = Port.NewCells();
+        Port.Cells styles = Port.NewCells();
+        Port.Cells plans = Port.NewCells();
+        int s = Blocklayout.BmStride();
+        int b = 0;
+        int bad = 0;
+        int i = 0;
+        while (b < 30) {
+            int f = 0;
+            while (f < s) {
+                Port.CellsPush(model, ((b - ((b / 3) * 3)) * 1000) + f);
+                f += 1;
+            }
+            b += 1;
+        }
+        // Box 4's slot points at a plan record with flags 5 in the tail.
+        Modelmeta.MmCreateAt(model, Layoutplans.MpAddress(4), 30, 5, styles, plans);
+        Flowpage.FgRawPacked(model, 30, packed);
+        Port.AssertEq(Flowpage.FgPacked(packed), 1, "packed");
+        Port.AssertEq(Flowpage.FgRawLen(packed), Port.CellsLen(model), "as long");
+        while (i < Port.CellsLen(model)) {
+            if (Flowpage.FgRawCell(packed, i) != Port.CellsAt(model, i)) {
+                bad += 1;
+            }
+            i += 1;
+        }
+        Port.AssertEq(bad, 0, "every cell");
+        Port.AssertEq(Flowpage.FgRawCount(packed), Blocklayout.BmCount(model), "the box count");
+        Port.AssertEq(Flowpage.FgRawFlags(packed, 4), Layoutplans.MpFlags(model, 4), "the plan's flags");
+        Port.AssertEq(Flowpage.FgRawFlags(packed, 4), 5, "which the tail holds");
+        Port.AssertEq(Flowpage.FgRawFlags(packed, 7), Layoutplans.MpFlags(model, 7), "and a box without one");
+        Flowpage.FgRawDense(packed, back);
+        i = 0;
+        while (i < Port.CellsLen(model)) {
+            if (Port.CellsAt(back, i) != Port.CellsAt(model, i)) {
+                bad += 1;
+            }
+            i += 1;
+        }
+        Port.AssertEq(Port.CellsLen(back), Port.CellsLen(model), "whole again, as long");
+        Port.AssertEq(bad, 0, "whole again, cell for cell");
+        Port.AssertThat((Port.CellsLen(packed) * 2) < Port.CellsLen(model), "under half the cells");
+    }
 }

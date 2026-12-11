@@ -66,6 +66,12 @@ and ranks the remaining opportunities by what they would save on a
   only where a `revert` can read them. Rust: 2.91 MB a page (58 GB at
   20,000 pages); Go peak in-use 2.6 MB a page. The text cache's model
   snapshot, the edge records and flowpage's model copies lead what is left.
+
+  **Update (D1624, D1625; §9):** the cascade's arena is packed, the text
+  cache's snapshot is a 128-bit hash a box and flowpage's raw model keeps
+  each distinct row once: Rust 2.6 -> 2.0-2.1 MB a page (41 GB at 20,000
+  pages, 103 GB at 50,000), Go peak in-use 2.1-2.2 MB a page. The text
+  cache's records and the edge records lead what is left.
 - **The single table is all ST1 and ST2.** At 62 pages (2,000 rows):
   - Rust: ST1 77.3%, ST2 19.3%, everything else 3.4%;
   - Go: ST1 82.5%, ST2 10.1%, the rest 7.4%.
@@ -729,3 +735,61 @@ ST19). The guard's input (six assignments a page, ten chapters a `div`):
 **Small documents and the book**: 60 `smalldoc.py` documents, CPU median
 1.131 -> 1.093 s (0.97x); `benchbook.py 24`, 0.908 -> 0.897 s (0.99x); six
 interleaved rounds, all byte-identical.
+
+## 9. After D1624 and D1625 (ST14 (a), (c), (d))
+
+Three per-box/per-row copies held through the projection are packed or
+hashed; output is byte-identical (four-host inventory 1,833 inputs, 0
+changed, runs 48717402160 and 48725362946; Rust split 250/500, book 24 and 40 small
+documents `cmp`-equal).
+
+- **(a) D1624, the cascade's arena.** A row keeps its element and the
+  address of its seven other cells; an element's run of rows equal cell for
+  cell to an earlier element's points into that one's block; rows pushed
+  after packing (pseudo-elements) stay dense in a tail. The chain index
+  stays: a first version without it scanned each element's run in
+  `sv-first` and cost the split variant 4.5 G instructions (Go), mostly
+  `cv-specified` and styleshare. `sv-add` + `sv-index` were 11.2% of the Go
+  peak at 250 pages; `sv-pack` + `sv-index` are 6%.
+- **(d) D1625, the text cache's snapshot** (owner decision: "Wide hash is
+  fine"). Six cells a box instead of 85: a 128-bit hash of the model row
+  (block-pending bit cleared) and facts row, the border-box cell and the
+  `auto` cell exact, and one hash for the cells past the rows. The exact
+  snapshot stays as textcachetest's reference.
+- **(c) D1625, flowpage's raw model.** Before layout a long document's boxes
+  have a handful of distinct rows (13 among 56,859 at 60 pages), so `praw`
+  keeps one cell a box naming its row, the tail verbatim and each distinct
+  row once.
+
+**Measured** (Rust CLI peak footprint, 1 thread, interleaved; base main
+42dbe626, which has D1611/D1612):
+
+| run | before | after | MB/page before -> after |
+| --- | ---: | ---: | ---: |
+| split 250 | 637-670 MB | 529-533 MB | 2.60 -> 2.12 |
+| split 500 | 1,243-1,273 MB | 975-1,069 MB | 2.52 -> 2.04 |
+| book 24 | 85-88 MB | 76-85 MB | |
+
+Go peak in-use (pprof, on the tree before D1611): split 250 678 MB ->
+623 MB with (a) -> 528 MB (2.70 -> 2.10 MB/page); split 500 1,314 ->
+1,119 MB (2.63 -> 2.24).
+
+**At 20,000 pages** the Rust footprint is now ~41 GB (was ~50), at 50,000
+~103 GB (was ~126): still about twice the "under 1 MB a page" ST4 aims at.
+
+**CPU** (Rust, user+sys, interleaved, loaded machine): split 250 min
+5.83 -> 5.92 s (medians 5.98 -> 6.05), split 500 12.46/12.75 -> 12.29/12.18 s,
+book 24 min 0.69 -> 0.71 s (medians 0.76 either way), 40 small documents
+0.40 s either way. Instructions +2.6% on the split variant, +1.9% on the
+book, +0.9% on small documents: the hash (about 1 G of Go's 150 G at 250
+pages) and the packed reads, against fewer pages touched.
+
+**What the Go peak holds now** (500 pages, 1,119 MB): the text cache's
+records 30% (`tc-record`: every paragraph's lines, kept for a replay the
+split variant's second round makes 7 times in 218,053 breaks; and
+`tc-compact` copies the live records into a fresh arena before copying
+them back, so the compaction moment holds about three times the records),
+the collapsed-border edge records (`te-build-objects`) 17%, `cw-sheet-match`
+6%, `tp-para-runs` 6%, the cascade's packed arena and index 5%. The next
+step is the text cache's records: compact in place, or drop a tainted
+paragraph's record when the taint is known rather than at the pass's end.

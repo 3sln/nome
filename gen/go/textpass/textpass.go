@@ -4587,7 +4587,7 @@ func tcOnlyBlockPending(model *port.Cells, facts *port.Cells, snap *port.Cells, 
 	return seen
 }
 
-func TcSnapTaint(tsnap *port.Cells, model *port.Cells, facts *port.Cells, auto *port.Cells, boxes *port.Cells, kids *port.Cells, up *port.Cells, tdirty *port.Cells) int32 {
+func TcSnapTaintExact(tsnap *port.Cells, model *port.Cells, facts *port.Cells, auto *port.Cells, boxes *port.Cells, kids *port.Cells, up *port.Cells, tdirty *port.Cells) int32 {
 	tsnapV := tsnap.V
 	modelV := model.V
 	factsV := facts.V
@@ -4665,8 +4665,10 @@ func TcSnapTaint(tsnap *port.Cells, model *port.Cells, facts *port.Cells, auto *
 	return changed
 }
 
-func TcSnap(tsnap *port.Cells, model *port.Cells, facts *port.Cells, auto *port.Cells) int32 {
-	// The model, the facts and `auto` as they are, for the next pass.
+func TcSnapExact(tsnap *port.Cells, model *port.Cells, facts *port.Cells, auto *port.Cells) int32 {
+	// The model, the facts and `auto` as they are, for the next pass:
+	// the whole copy `tc-snap` hashes (D1625). Kept as the reference
+	// textcachetest holds the hashed snapshot to, taint for taint.
 	port.CellsDrop(tsnap, 0)
 	port.CellsPush(tsnap, port.CellsLen(model))
 	port.CellsPush(tsnap, port.CellsLen(facts))
@@ -4675,6 +4677,286 @@ func TcSnap(tsnap *port.Cells, model *port.Cells, facts *port.Cells, auto *port.
 	tcCopy(facts, 0, port.CellsLen(facts), tsnap)
 	tcCopy(auto, 0, port.CellsLen(auto), tsnap)
 	return 0
+}
+
+func TcSnHead() int32 {
+	return 8
+}
+
+func TcSnStride() int32 {
+	return 6
+}
+
+func tcU32(lo int32) int64 {
+	return int64(uint64(int64(uint64(int64(lo))<<uint(32))) >> uint(32))
+}
+
+func tcK64(hi int32, lo int32) int64 {
+	return int64(uint64(int64(hi))<<uint(32)) + tcU32(lo)
+}
+
+func tcWord(a int32, b int32) int64 {
+	// Two cells as one 64-bit word.
+	return int64(uint64(int64(a))<<uint(32)) + tcU32(b)
+}
+
+func tcKa() int64 {
+	return tcK64(-1640531527, 2135587861)
+}
+
+func tcKb() int64 {
+	return tcK64(-1084733587, 484763065)
+}
+
+func tcLane(h int64, w int64, k int64, sh int32) int64 {
+	// One word into a lane: xor, multiply, xor-shift.
+	var x int64 = (h ^ w) * k
+	return x ^ int64(uint64(x)>>uint(sh))
+}
+
+func tcFinal(z0 int64) int64 {
+	// SplitMix64's finaliser, so every input bit reaches every output bit.
+	var z1 int64 = (z0 ^ int64(uint64(z0)>>uint(30))) * tcK64(-1084733587, 484763065)
+	var z2 int64 = (z1 ^ int64(uint64(z1)>>uint(27))) * tcK64(-1798288965, 321982955)
+	return z2 ^ int64(uint64(z2)>>uint(31))
+}
+
+func tcPutLanes(out *port.Cells, at int32, a int64, b int64) int32 {
+	outV := out.V
+	// Two lanes, four cells, at `at`.
+	var fa int64 = tcFinal(a)
+	var fb int64 = tcFinal(b)
+	outV[at] = int32(int64(uint64(fa) >> uint(32)))
+	outV[at+1] = int32(fa)
+	outV[at+2] = int32(int64(uint64(fb) >> uint(32)))
+	outV[at+3] = int32(fb)
+	return 0
+}
+
+func tcHashBox(model *port.Cells, facts *port.Cells, x int32, out *port.Cells, at int32) int32 {
+	modelV := model.V
+	factsV := facts.V
+	// Box `x`'s model row (border-box's bit 2 cleared) and facts row,
+	// two cells a word, hashed into out's cells at..at+3.
+	var ms int32 = blocklayout.BmStride()
+	var fs int32 = adjoin.AfStride()
+	var m0 int32 = x * ms
+	var f0 int32 = x * fs
+	var bb int32 = m0 + blocklayout.BmBorderBox()
+	var ka int64 = tcKa()
+	var kb int64 = tcKb()
+	var a int64 = tcK64(1779033703, -205731576)
+	var b int64 = tcK64(-1150833019, -2067093701)
+	var i int32 = 0
+	var pend int32 = 0
+	var have int32 = 0
+	for (i + 1) < ms {
+		var c0 int32 = modelV[m0+i]
+		var c1 int32 = modelV[(m0+i)+1]
+		if (m0 + i) == bb {
+			c0 -= c0 & 2
+		}
+		if ((m0 + i) + 1) == bb {
+			c1 -= c1 & 2
+		}
+		var w int64 = tcWord(c0, c1)
+		a = tcLane(a, w, ka, 29)
+		b = tcLane(b, w, kb, 31)
+		i += 2
+	}
+	if i < ms {
+		var c2 int32 = modelV[m0+i]
+		if (m0 + i) == bb {
+			c2 -= c2 & 2
+		}
+		pend = c2
+		have = 1
+	}
+	i = 0
+	for i < fs {
+		var v int32 = factsV[f0+i]
+		if have == 0 {
+			pend = v
+			have = 1
+		} else {
+			var w2 int64 = tcWord(pend, v)
+			a = tcLane(a, w2, ka, 29)
+			b = tcLane(b, w2, kb, 31)
+			have = 0
+		}
+		i += 1
+	}
+	if have == 1 {
+		var w3 int64 = tcWord(pend, -1)
+		a = tcLane(a, w3, ka, 29)
+		b = tcLane(b, w3, kb, 31)
+	}
+	return tcPutLanes(out, at, a, b)
+}
+
+func tcHashTail(model *port.Cells, m0 int32, facts *port.Cells, f0 int32, out *port.Cells, at int32) int32 {
+	modelV := model.V
+	factsV := facts.V
+	// The cells of `model` from m0 and of `facts` from f0, hashed.
+	var nm int32 = int32(len(modelV))
+	var nf int32 = int32(len(factsV))
+	var ka int64 = tcKa()
+	var kb int64 = tcKb()
+	var a int64 = tcK64(1013904242, -23791573)
+	var b int64 = tcK64(1359893119, -1521486534)
+	var i int32 = m0
+	for i < nm {
+		var w int64 = tcWord(i, modelV[i])
+		a = tcLane(a, w, ka, 29)
+		b = tcLane(b, w, kb, 31)
+		i += 1
+	}
+	i = f0
+	for i < nf {
+		var w2 int64 = tcWord(-1-i, factsV[i])
+		a = tcLane(a, w2, ka, 29)
+		b = tcLane(b, w2, kb, 31)
+		i += 1
+	}
+	return tcPutLanes(out, at, a, b)
+}
+
+func TcSnap(tsnap *port.Cells, model *port.Cells, facts *port.Cells, auto *port.Cells, up *port.Cells) int32 {
+	modelV := model.V
+	factsV := facts.V
+	upV := up.V
+	// The model, the facts and `auto` as they are, hashed a box, for
+	// the next pass (`tc-snap-taint`). `up` is a cell a box.
+	var nm int32 = int32(len(modelV))
+	var nf int32 = int32(len(factsV))
+	var na int32 = port.CellsLen(auto)
+	var n int32 = int32(len(upV))
+	var ms int32 = blocklayout.BmStride()
+	var fs int32 = adjoin.AfStride()
+	var sw int32 = TcSnStride()
+	var x int32 = 0
+	port.CellsDrop(tsnap, 0)
+	port.CellsPush(tsnap, nm)
+	port.CellsPush(tsnap, nf)
+	port.CellsPush(tsnap, na)
+	port.CellsPush(tsnap, n)
+	port.CellsFill(tsnap, 4, 0)
+	port.CellsAppend(tsnap, auto, 0, na)
+	// A snapshot whose rows do not fit its arenas is never laid
+	// against (the taint answers -1): its boxes are not hashed.
+	if (nm < (n * ms)) || (nf < (n * fs)) {
+		return 0
+	}
+	tcHashTail(model, n*ms, facts, n*fs, tsnap, 4)
+	var base int32 = port.CellsLen(tsnap)
+	port.CellsFill(tsnap, n*sw, 0)
+	for x < n {
+		var at int32 = base + (x * sw)
+		tcHashBox(model, facts, x, tsnap, at)
+		port.CellsSet(tsnap, at+4, modelV[(x*ms)+blocklayout.BmBorderBox()])
+		x += 1
+	}
+	return 0
+}
+
+func TcSnapTaint(tsnap *port.Cells, model *port.Cells, facts *port.Cells, auto *port.Cells, boxes *port.Cells, kids *port.Cells, up *port.Cells, tdirty *port.Cells) int32 {
+	tsnapV := tsnap.V
+	modelV := model.V
+	factsV := facts.V
+	autoV := auto.V
+	upV := up.V
+	// `tc-snap-taint-exact` against the hashed snapshot: every box
+	// whose model row, facts row or `auto` cell is not the snapshot's
+	// is tainted, with every box above it and every box under it; one
+	// whose only change is the block-pending bit, itself alone. Answers
+	// how many boxes differed, or -1 when the snapshot cannot be laid
+	// against the arenas, which only forgetting answers.
+	var nm int32 = int32(len(modelV))
+	var nf int32 = int32(len(factsV))
+	var na int32 = int32(len(autoV))
+	var n int32 = int32(len(upV))
+	var ms int32 = blocklayout.BmStride()
+	var fs int32 = adjoin.AfStride()
+	var sw int32 = TcSnStride()
+	var abase int32 = TcSnHead()
+	var base int32 = TcSnHead() + na
+	var now *port.Cells = port.NewCells()
+	var down *port.Cells = port.NewCells()
+	var changed int32 = 0
+	var x int32 = 0
+	if int32(len(tsnapV)) < TcSnHead() {
+		return -1
+	}
+	if (tsnapV[0] != nm) || (tsnapV[1] != nf) {
+		return -1
+	}
+	if (tsnapV[2] != na) || (tsnapV[3] != n) {
+		return -1
+	}
+	// CELLS PAST THE LAST BOX'S ROW are nobody's: any change forgets.
+	if nm < (n * ms) {
+		return -1
+	}
+	if nf < (n * fs) {
+		return -1
+	}
+	if int32(len(tsnapV)) != (base + (n * sw)) {
+		return -1
+	}
+	port.CellsFill(now, 4, 0)
+	tcHashTail(model, n*ms, facts, n*fs, now, 0)
+	var q int32 = 0
+	for q < 4 {
+		if port.CellsAt(now, q) != tsnapV[4+q] {
+			return -1
+		}
+		q += 1
+	}
+	for port.CellsLen(down) < n {
+		port.CellsPush(down, 0)
+	}
+	for x < n {
+		var at int32 = base + (x * sw)
+		var hashed int32 = 0
+		var bb int32 = 0
+		var av int32 = 0
+		var q2 int32 = 0
+		tcHashBox(model, facts, x, now, 0)
+		for q2 < 4 {
+			if port.CellsAt(now, q2) != tsnapV[at+q2] {
+				hashed = 1
+			}
+			q2 += 1
+		}
+		if modelV[(x*ms)+blocklayout.BmBorderBox()] != tsnapV[at+4] {
+			bb = 1
+		}
+		if x < na {
+			if autoV[x] != tsnapV[abase+x] {
+				av = 1
+			}
+		}
+		if ((hashed == 1) || (bb == 1)) || (av == 1) {
+			changed += 1
+			TcTaint(up, tdirty, x)
+			if ((hashed == 0) && (bb == 1)) && (av == 0) {
+				port.CellsSet(tdirty, x, 1)
+			} else if port.CellsAt(down, x) == 0 {
+				tcTaintDown(boxes, kids, tdirty, down, x)
+			}
+		}
+		x += 1
+	}
+	if na > n {
+		var y int32 = n
+		for y < na {
+			if autoV[y] != tsnapV[abase+y] {
+				return -1
+			}
+			y += 1
+		}
+	}
+	return changed
 }
 
 func TpLiftHead() int32 {
@@ -5761,7 +6043,7 @@ func TpTextPassLift(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attr
 	}
 	if keep >= 0 {
 		if reuse < 3 {
-			TcSnap(tsnap, model, facts, auto)
+			TcSnap(tsnap, model, facts, auto, up)
 		}
 		TcCompact(tc, tdata, tstat, n)
 	}

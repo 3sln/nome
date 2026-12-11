@@ -4242,7 +4242,7 @@ internal static class Textpass {
         }
         return seen;
     }
-    public static int TcSnapTaint(Port.Cells tsnap, Port.Cells model, Port.Cells facts, Port.Cells auto, Port.Cells boxes, Port.Cells kids, Port.Cells up, Port.Cells tdirty) {
+    public static int TcSnapTaintExact(Port.Cells tsnap, Port.Cells model, Port.Cells facts, Port.Cells auto, Port.Cells boxes, Port.Cells kids, Port.Cells up, Port.Cells tdirty) {
         // Every box whose model row, facts row or `auto` cell is not the
         // snapshot's is tainted, with every box above it and every box
         // under it: a paragraph reads its own rows, its ancestors' (its
@@ -4314,8 +4314,10 @@ internal static class Textpass {
         }
         return changed;
     }
-    public static int TcSnap(Port.Cells tsnap, Port.Cells model, Port.Cells facts, Port.Cells auto) {
-        // The model, the facts and `auto` as they are, for the next pass.
+    public static int TcSnapExact(Port.Cells tsnap, Port.Cells model, Port.Cells facts, Port.Cells auto) {
+        // The model, the facts and `auto` as they are, for the next pass:
+        // the whole copy `tc-snap` hashes (D1625). Kept as the reference
+        // textcachetest holds the hashed snapshot to, taint for taint.
         Port.CellsDrop(tsnap, 0);
         Port.CellsPush(tsnap, Port.CellsLen(model));
         Port.CellsPush(tsnap, Port.CellsLen(facts));
@@ -4324,6 +4326,259 @@ internal static class Textpass {
         TcCopy(facts, 0, Port.CellsLen(facts), tsnap);
         TcCopy(auto, 0, Port.CellsLen(auto), tsnap);
         return 0;
+    }
+    public static int TcSnHead() {
+        return 8;
+    }
+    public static int TcSnStride() {
+        return 6;
+    }
+    internal static long TcU32(int lo) {
+        return (long)((ulong)(unchecked((long)((ulong)((long) lo) << 32))) >> 32);
+    }
+    internal static long TcK64(int hi, int lo) {
+        return unchecked(unchecked((long)((ulong)((long) hi) << 32)) + TcU32(lo));
+    }
+    internal static long TcWord(int a, int b) {
+        // Two cells as one 64-bit word.
+        return unchecked(unchecked((long)((ulong)((long) a) << 32)) + TcU32(b));
+    }
+    internal static long TcKa() {
+        return TcK64(-1640531527, 2135587861);
+    }
+    internal static long TcKb() {
+        return TcK64(-1084733587, 484763065);
+    }
+    internal static long TcLane(long h, long w, long k, int sh) {
+        // One word into a lane: xor, multiply, xor-shift.
+        long x = unchecked((h ^ w) * k);
+        return x ^ ((long)((ulong)(x) >> sh));
+    }
+    internal static long TcFinal(long z0) {
+        // SplitMix64's finaliser, so every input bit reaches every output bit.
+        long z1 = unchecked((z0 ^ ((long)((ulong)(z0) >> 30))) * TcK64(-1084733587, 484763065));
+        long z2 = unchecked((z1 ^ ((long)((ulong)(z1) >> 27))) * TcK64(-1798288965, 321982955));
+        return z2 ^ ((long)((ulong)(z2) >> 31));
+    }
+    internal static int TcPutLanes(Port.Cells @out, int at, long a, long b) {
+        // Two lanes, four cells, at `at`.
+        long fa = TcFinal(a);
+        long fb = TcFinal(b);
+        Port.CellsSet(@out, at, (int) ((long)((ulong)(fa) >> 32)));
+        Port.CellsSet(@out, at + 1, (int) fa);
+        Port.CellsSet(@out, at + 2, (int) ((long)((ulong)(fb) >> 32)));
+        Port.CellsSet(@out, at + 3, (int) fb);
+        return 0;
+    }
+    internal static int TcHashBox(Port.Cells model, Port.Cells facts, int x, Port.Cells @out, int at) {
+        // Box `x`'s model row (border-box's bit 2 cleared) and facts row,
+        // two cells a word, hashed into out's cells at..at+3.
+        int ms = Blocklayout.BmStride();
+        int fs = Adjoin.AfStride();
+        int m0 = x * ms;
+        int f0 = x * fs;
+        int bb = m0 + Blocklayout.BmBorderBox();
+        long ka = TcKa();
+        long kb = TcKb();
+        long a = TcK64(1779033703, -205731576);
+        long b = TcK64(-1150833019, -2067093701);
+        int i = 0;
+        int pend = 0;
+        int have = 0;
+        while ((i + 1) < ms) {
+            int c0 = Port.CellsAt(model, m0 + i);
+            int c1 = Port.CellsAt(model, (m0 + i) + 1);
+            if ((m0 + i) == bb) {
+                c0 -= c0 & 2;
+            }
+            if (((m0 + i) + 1) == bb) {
+                c1 -= c1 & 2;
+            }
+            long w = TcWord(c0, c1);
+            a = TcLane(a, w, ka, 29);
+            b = TcLane(b, w, kb, 31);
+            i += 2;
+        }
+        if (i < ms) {
+            int c2 = Port.CellsAt(model, m0 + i);
+            if ((m0 + i) == bb) {
+                c2 -= c2 & 2;
+            }
+            pend = c2;
+            have = 1;
+        }
+        i = 0;
+        while (i < fs) {
+            int v = Port.CellsAt(facts, f0 + i);
+            if (have == 0) {
+                pend = v;
+                have = 1;
+            } else {
+                long w2 = TcWord(pend, v);
+                a = TcLane(a, w2, ka, 29);
+                b = TcLane(b, w2, kb, 31);
+                have = 0;
+            }
+            i += 1;
+        }
+        if (have == 1) {
+            long w3 = TcWord(pend, -1);
+            a = TcLane(a, w3, ka, 29);
+            b = TcLane(b, w3, kb, 31);
+        }
+        return TcPutLanes(@out, at, a, b);
+    }
+    internal static int TcHashTail(Port.Cells model, int m0, Port.Cells facts, int f0, Port.Cells @out, int at) {
+        // The cells of `model` from m0 and of `facts` from f0, hashed.
+        int nm = Port.CellsLen(model);
+        int nf = Port.CellsLen(facts);
+        long ka = TcKa();
+        long kb = TcKb();
+        long a = TcK64(1013904242, -23791573);
+        long b = TcK64(1359893119, -1521486534);
+        int i = m0;
+        while (i < nm) {
+            long w = TcWord(i, Port.CellsAt(model, i));
+            a = TcLane(a, w, ka, 29);
+            b = TcLane(b, w, kb, 31);
+            i += 1;
+        }
+        i = f0;
+        while (i < nf) {
+            long w2 = TcWord(-1 - i, Port.CellsAt(facts, i));
+            a = TcLane(a, w2, ka, 29);
+            b = TcLane(b, w2, kb, 31);
+            i += 1;
+        }
+        return TcPutLanes(@out, at, a, b);
+    }
+    public static int TcSnap(Port.Cells tsnap, Port.Cells model, Port.Cells facts, Port.Cells auto, Port.Cells up) {
+        // The model, the facts and `auto` as they are, hashed a box, for
+        // the next pass (`tc-snap-taint`). `up` is a cell a box.
+        int nm = Port.CellsLen(model);
+        int nf = Port.CellsLen(facts);
+        int na = Port.CellsLen(auto);
+        int n = Port.CellsLen(up);
+        int ms = Blocklayout.BmStride();
+        int fs = Adjoin.AfStride();
+        int sw = TcSnStride();
+        int x = 0;
+        Port.CellsDrop(tsnap, 0);
+        Port.CellsPush(tsnap, nm);
+        Port.CellsPush(tsnap, nf);
+        Port.CellsPush(tsnap, na);
+        Port.CellsPush(tsnap, n);
+        Port.CellsFill(tsnap, 4, 0);
+        Port.CellsAppend(tsnap, auto, 0, na);
+        // A snapshot whose rows do not fit its arenas is never laid
+        // against (the taint answers -1): its boxes are not hashed.
+        if ((nm < (n * ms)) || (nf < (n * fs))) {
+            return 0;
+        }
+        TcHashTail(model, n * ms, facts, n * fs, tsnap, 4);
+        int @base = Port.CellsLen(tsnap);
+        Port.CellsFill(tsnap, n * sw, 0);
+        while (x < n) {
+            int at = @base + (x * sw);
+            TcHashBox(model, facts, x, tsnap, at);
+            Port.CellsSet(tsnap, at + 4, Port.CellsAt(model, (x * ms) + Blocklayout.BmBorderBox()));
+            x += 1;
+        }
+        return 0;
+    }
+    public static int TcSnapTaint(Port.Cells tsnap, Port.Cells model, Port.Cells facts, Port.Cells auto, Port.Cells boxes, Port.Cells kids, Port.Cells up, Port.Cells tdirty) {
+        // `tc-snap-taint-exact` against the hashed snapshot: every box
+        // whose model row, facts row or `auto` cell is not the snapshot's
+        // is tainted, with every box above it and every box under it; one
+        // whose only change is the block-pending bit, itself alone. Answers
+        // how many boxes differed, or -1 when the snapshot cannot be laid
+        // against the arenas, which only forgetting answers.
+        int nm = Port.CellsLen(model);
+        int nf = Port.CellsLen(facts);
+        int na = Port.CellsLen(auto);
+        int n = Port.CellsLen(up);
+        int ms = Blocklayout.BmStride();
+        int fs = Adjoin.AfStride();
+        int sw = TcSnStride();
+        int abase = TcSnHead();
+        int @base = TcSnHead() + na;
+        Port.Cells now = Port.NewCells();
+        Port.Cells down = Port.NewCells();
+        int changed = 0;
+        int x = 0;
+        if (Port.CellsLen(tsnap) < TcSnHead()) {
+            return -1;
+        }
+        if ((Port.CellsAt(tsnap, 0) != nm) || (Port.CellsAt(tsnap, 1) != nf)) {
+            return -1;
+        }
+        if ((Port.CellsAt(tsnap, 2) != na) || (Port.CellsAt(tsnap, 3) != n)) {
+            return -1;
+        }
+        // CELLS PAST THE LAST BOX'S ROW are nobody's: any change forgets.
+        if (nm < (n * ms)) {
+            return -1;
+        }
+        if (nf < (n * fs)) {
+            return -1;
+        }
+        if (Port.CellsLen(tsnap) != (@base + (n * sw))) {
+            return -1;
+        }
+        Port.CellsFill(now, 4, 0);
+        TcHashTail(model, n * ms, facts, n * fs, now, 0);
+        int q = 0;
+        while (q < 4) {
+            if (Port.CellsAt(now, q) != Port.CellsAt(tsnap, 4 + q)) {
+                return -1;
+            }
+            q += 1;
+        }
+        while (Port.CellsLen(down) < n) {
+            Port.CellsPush(down, 0);
+        }
+        while (x < n) {
+            int at = @base + (x * sw);
+            int hashed = 0;
+            int bb = 0;
+            int av = 0;
+            int q2 = 0;
+            TcHashBox(model, facts, x, now, 0);
+            while (q2 < 4) {
+                if (Port.CellsAt(now, q2) != Port.CellsAt(tsnap, at + q2)) {
+                    hashed = 1;
+                }
+                q2 += 1;
+            }
+            if (Port.CellsAt(model, (x * ms) + Blocklayout.BmBorderBox()) != Port.CellsAt(tsnap, at + 4)) {
+                bb = 1;
+            }
+            if (x < na) {
+                if (Port.CellsAt(auto, x) != Port.CellsAt(tsnap, abase + x)) {
+                    av = 1;
+                }
+            }
+            if (((hashed == 1) || (bb == 1)) || (av == 1)) {
+                changed += 1;
+                TcTaint(up, tdirty, x);
+                if (((hashed == 0) && (bb == 1)) && (av == 0)) {
+                    Port.CellsSet(tdirty, x, 1);
+                } else if (Port.CellsAt(down, x) == 0) {
+                    TcTaintDown(boxes, kids, tdirty, down, x);
+                }
+            }
+            x += 1;
+        }
+        if (na > n) {
+            int y = n;
+            while (y < na) {
+                if (Port.CellsAt(auto, y) != Port.CellsAt(tsnap, abase + y)) {
+                    return -1;
+                }
+                y += 1;
+            }
+        }
+        return changed;
     }
     public static int TpLiftHead() {
         return 12;
@@ -5357,7 +5612,7 @@ internal static class Textpass {
         }
         if (keep >= 0) {
             if (reuse < 3) {
-                TcSnap(tsnap, model, facts, auto);
+                TcSnap(tsnap, model, facts, auto, up);
             }
             TcCompact(tc, tdata, tstat, n);
         }

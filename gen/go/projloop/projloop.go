@@ -1536,6 +1536,12 @@ func pjPageLocal(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 	return relaid
 }
 
+func pjRawIntrinsic(boxes *port.Cells, kids *port.Cells, facts *port.Cells, praw *port.Cells, intr *port.Cells, t []byte, rows *port.Cells, root int32) int32 {
+	var dense *port.Cells = port.NewCells()
+	flowpage.FgRawDense(praw, dense)
+	return intrinsic.InFillC(boxes, kids, facts, dense, intr, t, rows, root)
+}
+
 func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, t []byte, rows *port.Cells, sizes *port.Cells, lens *port.Cells, wmd *port.Cells, imgs *port.Cells, faces [][]byte, fdesc []byte, fspan *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, shapes *port.Cells, gnames *port.Cells, gtext *port.Cells, auto *port.Cells, tlinks *port.Cells, frags *port.Cells, placed *port.Cells, windows *port.Cells, texts *port.Cells, runs *port.Cells, uni *port.Cells, out *port.Cells, info *port.Cells, cpg *port.Cells, cdt *port.Bytes, cdx *port.Cells, cdb *port.Cells, pgen *port.Cells, pimg *port.Cells, gcx *port.Cells, style *port.Cells, sindex *port.Cells, cnames *port.Cells, ctext *port.Cells, geo *port.Cells, broot int32, inline int32, firstRoom int32, nextRoom int32, mode int32, dir int32, root int32, vw int32, vh int32, cimg *port.Cells) int32 {
 	// SPEC 2.2's loop over a document already cascaded and boxed:
 	// the text, the shrink passes, then rounds until `nome.settle`
@@ -1679,8 +1685,12 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	port.CellsDrop(auto, 0)
 	// AND THE PAGE REFERENCES' TEXT (D1113), round 0's from no pages:
 	// every target on the first (SPEC 13, question 9).
+	// D1625: the raw copy is whole only until the table pass has
+	// rewritten its parts, then packed (`fg-raw-packed`); the whole
+	// copy is this block's and goes with it.
+	var rawdense *port.Cells = port.NewCells()
 	if flow == 1 {
-		flowpage.FgRaw(model, praw)
+		flowpage.FgRaw(model, rawdense)
 	}
 	// D1412: the binding-relative insets each frame's model takes.
 	if flow == 1 {
@@ -1718,7 +1728,10 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 	// from it, so a table's margins left its wrapper and a collapsed
 	// cell's borders were whole again on every page.
 	if (flow == 1) && (tables > 0) {
-		tablelayout.TlRawParts(model, boxes, praw)
+		tablelayout.TlRawParts(model, boxes, rawdense)
+	}
+	if flow == 1 {
+		flowpage.FgRawPacked(rawdense, boxtree.BxCount(boxes), praw)
 	}
 	textpass.TpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1)
 	if broot >= 0 {
@@ -1744,7 +1757,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 		// (D967) -- capped, as every loop over passes is.
 		if flow == 1 {
 			flowpage.FgRaw(intr, trackIntr)
-			intrinsic.InFillC(boxes, kids, facts, praw, trackIntr, t, rows, broot)
+			pjRawIntrinsic(boxes, kids, facts, praw, trackIntr, t, rows, broot)
 		}
 		intrinsic.InFillC(boxes, kids, facts, model, intr, t, rows, broot)
 		// B9 (D1357): AN ORTHOGONAL FLOW ROOT'S INLINE SIZE first, which
@@ -1999,7 +2012,7 @@ func pjRun(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, attrs *port.C
 				if (broot >= 0) && ((flow == 1) || (rounds == 1)) {
 					if ((tracks > 0) || (tables > 0)) && (xchanged > 0) {
 						flowpage.FgRaw(intr, trackIntr)
-						intrinsic.InFillC(boxes, kids, facts, praw, trackIntr, t, rows, broot)
+						pjRawIntrinsic(boxes, kids, facts, praw, trackIntr, t, rows, broot)
 					}
 					intrinsic.InFillC(boxes, kids, facts, model, intr, t, rows, broot)
 				}

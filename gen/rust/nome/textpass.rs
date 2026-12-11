@@ -4298,7 +4298,7 @@ pub(crate) fn tc_only_block_pending(model: &mut crate::port::Cells, facts: &mut 
     }
     return seen;
 }
-pub fn tc_snap_taint(tsnap: &mut crate::port::Cells, model: &mut crate::port::Cells, facts: &mut crate::port::Cells, auto: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, up: &mut crate::port::Cells, mut tdirty: &mut crate::port::Cells) -> i32 {
+pub fn tc_snap_taint_exact(tsnap: &mut crate::port::Cells, model: &mut crate::port::Cells, facts: &mut crate::port::Cells, auto: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, up: &mut crate::port::Cells, mut tdirty: &mut crate::port::Cells) -> i32 {
     // Every box whose model row, facts row or `auto` cell is not the
     // snapshot's is tainted, with every box above it and every box
     // under it: a paragraph reads its own rows, its ancestors' (its
@@ -4370,8 +4370,10 @@ pub fn tc_snap_taint(tsnap: &mut crate::port::Cells, model: &mut crate::port::Ce
     }
     return changed;
 }
-pub fn tc_snap(mut tsnap: &mut crate::port::Cells, model: &mut crate::port::Cells, facts: &mut crate::port::Cells, auto: &mut crate::port::Cells) -> i32 {
-    // The model, the facts and `auto` as they are, for the next pass.
+pub fn tc_snap_exact(mut tsnap: &mut crate::port::Cells, model: &mut crate::port::Cells, facts: &mut crate::port::Cells, auto: &mut crate::port::Cells) -> i32 {
+    // The model, the facts and `auto` as they are, for the next pass:
+    // the whole copy `tc-snap` hashes (D1625). Kept as the reference
+    // textcachetest holds the hashed snapshot to, taint for taint.
     crate::port::cells_drop(tsnap, 0);
     crate::port::cells_push(tsnap, crate::port::cells_len(model));
     crate::port::cells_push(tsnap, crate::port::cells_len(facts));
@@ -4380,6 +4382,259 @@ pub fn tc_snap(mut tsnap: &mut crate::port::Cells, model: &mut crate::port::Cell
     tc_copy(facts, 0, crate::port::cells_len(facts), tsnap);
     tc_copy(auto, 0, crate::port::cells_len(auto), tsnap);
     return 0;
+}
+pub fn tc_sn_head() -> i32 {
+    return 8;
+}
+pub fn tc_sn_stride() -> i32 {
+    return 6;
+}
+pub(crate) fn tc_u32(lo: i32) -> i64 {
+    return ((((((lo as i64) as u64) << (32)) as i64) as u64) >> (32)) as i64;
+}
+pub(crate) fn tc_k64(hi: i32, lo: i32) -> i64 {
+    return ((((hi as i64) as u64) << (32)) as i64).wrapping_add(tc_u32(lo));
+}
+pub(crate) fn tc_word(a: i32, b: i32) -> i64 {
+    // Two cells as one 64-bit word.
+    return ((((a as i64) as u64) << (32)) as i64).wrapping_add(tc_u32(b));
+}
+pub(crate) fn tc_ka() -> i64 {
+    return tc_k64(-1640531527, 2135587861);
+}
+pub(crate) fn tc_kb() -> i64 {
+    return tc_k64(-1084733587, 484763065);
+}
+pub(crate) fn tc_lane(h: i64, w: i64, k: i64, sh: i32) -> i64 {
+    // One word into a lane: xor, multiply, xor-shift.
+    let x: i64 = (h ^ w).wrapping_mul(k);
+    return x ^ ((((x) as u64) >> (sh)) as i64);
+}
+pub(crate) fn tc_final(z0: i64) -> i64 {
+    // SplitMix64's finaliser, so every input bit reaches every output bit.
+    let z1: i64 = (z0 ^ ((((z0) as u64) >> (30)) as i64)).wrapping_mul(tc_k64(-1084733587, 484763065));
+    let z2: i64 = (z1 ^ ((((z1) as u64) >> (27)) as i64)).wrapping_mul(tc_k64(-1798288965, 321982955));
+    return z2 ^ ((((z2) as u64) >> (31)) as i64);
+}
+pub(crate) fn tc_put_lanes(mut out: &mut crate::port::Cells, at: i32, a: i64, b: i64) -> i32 {
+    // Two lanes, four cells, at `at`.
+    let fa: i64 = tc_final(a);
+    let fb: i64 = tc_final(b);
+    crate::port::cells_set(out, at, ((((fa) as u64) >> (32)) as i64) as i32);
+    crate::port::cells_set(out, at + 1, fa as i32);
+    crate::port::cells_set(out, at + 2, ((((fb) as u64) >> (32)) as i64) as i32);
+    crate::port::cells_set(out, at + 3, fb as i32);
+    return 0;
+}
+pub(crate) fn tc_hash_box(model: &mut crate::port::Cells, facts: &mut crate::port::Cells, x: i32, mut out: &mut crate::port::Cells, at: i32) -> i32 {
+    // Box `x`'s model row (border-box's bit 2 cleared) and facts row,
+    // two cells a word, hashed into out's cells at..at+3.
+    let ms: i32 = bm_stride();
+    let fs: i32 = af_stride();
+    let m0: i32 = x * ms;
+    let f0: i32 = x * fs;
+    let bb: i32 = m0 + bm_border_box();
+    let ka: i64 = tc_ka();
+    let kb: i64 = tc_kb();
+    let mut a: i64 = tc_k64(1779033703, -205731576);
+    let mut b: i64 = tc_k64(-1150833019, -2067093701);
+    let mut i: i32 = 0;
+    let mut pend: i32 = 0;
+    let mut have: i32 = 0;
+    while (i + 1) < ms {
+        let mut c0: i32 = crate::port::cells_at(model, m0 + i);
+        let mut c1: i32 = crate::port::cells_at(model, (m0 + i) + 1);
+        if (m0 + i) == bb {
+            c0 -= c0 & 2;
+        }
+        if ((m0 + i) + 1) == bb {
+            c1 -= c1 & 2;
+        }
+        let w: i64 = tc_word(c0, c1);
+        a = tc_lane(a, w, ka, 29);
+        b = tc_lane(b, w, kb, 31);
+        i += 2;
+    }
+    if i < ms {
+        let mut c2: i32 = crate::port::cells_at(model, m0 + i);
+        if (m0 + i) == bb {
+            c2 -= c2 & 2;
+        }
+        pend = c2;
+        have = 1;
+    }
+    i = 0;
+    while i < fs {
+        let v: i32 = crate::port::cells_at(facts, f0 + i);
+        if have == 0 {
+            pend = v;
+            have = 1;
+        } else {
+            let w2: i64 = tc_word(pend, v);
+            a = tc_lane(a, w2, ka, 29);
+            b = tc_lane(b, w2, kb, 31);
+            have = 0;
+        }
+        i += 1;
+    }
+    if have == 1 {
+        let w3: i64 = tc_word(pend, -1);
+        a = tc_lane(a, w3, ka, 29);
+        b = tc_lane(b, w3, kb, 31);
+    }
+    return tc_put_lanes(out, at, a, b);
+}
+pub(crate) fn tc_hash_tail(model: &mut crate::port::Cells, m0: i32, facts: &mut crate::port::Cells, f0: i32, mut out: &mut crate::port::Cells, at: i32) -> i32 {
+    // The cells of `model` from m0 and of `facts` from f0, hashed.
+    let nm: i32 = crate::port::cells_len(model);
+    let nf: i32 = crate::port::cells_len(facts);
+    let ka: i64 = tc_ka();
+    let kb: i64 = tc_kb();
+    let mut a: i64 = tc_k64(1013904242, -23791573);
+    let mut b: i64 = tc_k64(1359893119, -1521486534);
+    let mut i: i32 = m0;
+    while i < nm {
+        let w: i64 = tc_word(i, crate::port::cells_at(model, i));
+        a = tc_lane(a, w, ka, 29);
+        b = tc_lane(b, w, kb, 31);
+        i += 1;
+    }
+    i = f0;
+    while i < nf {
+        let w2: i64 = tc_word(-1 - i, crate::port::cells_at(facts, i));
+        a = tc_lane(a, w2, ka, 29);
+        b = tc_lane(b, w2, kb, 31);
+        i += 1;
+    }
+    return tc_put_lanes(out, at, a, b);
+}
+pub fn tc_snap(mut tsnap: &mut crate::port::Cells, model: &mut crate::port::Cells, facts: &mut crate::port::Cells, auto: &mut crate::port::Cells, up: &mut crate::port::Cells) -> i32 {
+    // The model, the facts and `auto` as they are, hashed a box, for
+    // the next pass (`tc-snap-taint`). `up` is a cell a box.
+    let nm: i32 = crate::port::cells_len(model);
+    let nf: i32 = crate::port::cells_len(facts);
+    let na: i32 = crate::port::cells_len(auto);
+    let n: i32 = crate::port::cells_len(up);
+    let ms: i32 = bm_stride();
+    let fs: i32 = af_stride();
+    let sw: i32 = tc_sn_stride();
+    let mut x: i32 = 0;
+    crate::port::cells_drop(tsnap, 0);
+    crate::port::cells_push(tsnap, nm);
+    crate::port::cells_push(tsnap, nf);
+    crate::port::cells_push(tsnap, na);
+    crate::port::cells_push(tsnap, n);
+    crate::port::cells_fill(tsnap, 4, 0);
+    crate::port::cells_append(tsnap, auto, 0, na);
+    // A snapshot whose rows do not fit its arenas is never laid
+    // against (the taint answers -1): its boxes are not hashed.
+    if (nm < (n * ms)) || (nf < (n * fs)) {
+        return 0;
+    }
+    tc_hash_tail(model, n * ms, facts, n * fs, tsnap, 4);
+    let base: i32 = crate::port::cells_len(tsnap);
+    crate::port::cells_fill(tsnap, n * sw, 0);
+    while x < n {
+        let at: i32 = base + (x * sw);
+        tc_hash_box(model, facts, x, tsnap, at);
+        crate::port::cells_set(tsnap, at + 4, crate::port::cells_at(model, (x * ms) + bm_border_box()));
+        x += 1;
+    }
+    return 0;
+}
+pub fn tc_snap_taint(tsnap: &mut crate::port::Cells, model: &mut crate::port::Cells, facts: &mut crate::port::Cells, auto: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, up: &mut crate::port::Cells, mut tdirty: &mut crate::port::Cells) -> i32 {
+    // `tc-snap-taint-exact` against the hashed snapshot: every box
+    // whose model row, facts row or `auto` cell is not the snapshot's
+    // is tainted, with every box above it and every box under it; one
+    // whose only change is the block-pending bit, itself alone. Answers
+    // how many boxes differed, or -1 when the snapshot cannot be laid
+    // against the arenas, which only forgetting answers.
+    let nm: i32 = crate::port::cells_len(model);
+    let nf: i32 = crate::port::cells_len(facts);
+    let na: i32 = crate::port::cells_len(auto);
+    let n: i32 = crate::port::cells_len(up);
+    let ms: i32 = bm_stride();
+    let fs: i32 = af_stride();
+    let sw: i32 = tc_sn_stride();
+    let abase: i32 = tc_sn_head();
+    let base: i32 = tc_sn_head() + na;
+    let now: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let down: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut changed: i32 = 0;
+    let mut x: i32 = 0;
+    if crate::port::cells_len(tsnap) < tc_sn_head() {
+        return -1;
+    }
+    if (crate::port::cells_at(tsnap, 0) != nm) || (crate::port::cells_at(tsnap, 1) != nf) {
+        return -1;
+    }
+    if (crate::port::cells_at(tsnap, 2) != na) || (crate::port::cells_at(tsnap, 3) != n) {
+        return -1;
+    }
+    // CELLS PAST THE LAST BOX'S ROW are nobody's: any change forgets.
+    if nm < (n * ms) {
+        return -1;
+    }
+    if nf < (n * fs) {
+        return -1;
+    }
+    if crate::port::cells_len(tsnap) != (base + (n * sw)) {
+        return -1;
+    }
+    crate::port::cells_fill(now, 4, 0);
+    tc_hash_tail(model, n * ms, facts, n * fs, now, 0);
+    let mut q: i32 = 0;
+    while q < 4 {
+        if crate::port::cells_at(now, q) != crate::port::cells_at(tsnap, 4 + q) {
+            return -1;
+        }
+        q += 1;
+    }
+    while crate::port::cells_len(down) < n {
+        crate::port::cells_push(down, 0);
+    }
+    while x < n {
+        let at: i32 = base + (x * sw);
+        let mut hashed: i32 = 0;
+        let mut bb: i32 = 0;
+        let mut av: i32 = 0;
+        let mut q2: i32 = 0;
+        tc_hash_box(model, facts, x, now, 0);
+        while q2 < 4 {
+            if crate::port::cells_at(now, q2) != crate::port::cells_at(tsnap, at + q2) {
+                hashed = 1;
+            }
+            q2 += 1;
+        }
+        if crate::port::cells_at(model, (x * ms) + bm_border_box()) != crate::port::cells_at(tsnap, at + 4) {
+            bb = 1;
+        }
+        if x < na {
+            if crate::port::cells_at(auto, x) != crate::port::cells_at(tsnap, abase + x) {
+                av = 1;
+            }
+        }
+        if ((hashed == 1) || (bb == 1)) || (av == 1) {
+            changed += 1;
+            tc_taint(up, tdirty, x);
+            if ((hashed == 0) && (bb == 1)) && (av == 0) {
+                crate::port::cells_set(tdirty, x, 1);
+            } else if crate::port::cells_at(down, x) == 0 {
+                tc_taint_down(boxes, kids, tdirty, down, x);
+            }
+        }
+        x += 1;
+    }
+    if na > n {
+        let mut y: i32 = n;
+        while y < na {
+            if crate::port::cells_at(auto, y) != crate::port::cells_at(tsnap, abase + y) {
+                return -1;
+            }
+            y += 1;
+        }
+    }
+    return changed;
 }
 pub fn tp_lift_head() -> i32 {
     return 12;
@@ -5413,7 +5668,7 @@ pub fn tp_text_pass_lift(boxes: &mut crate::port::Cells, kids: &mut crate::port:
     }
     if keep >= 0 {
         if reuse < 3 {
-            tc_snap(tsnap, model, facts, auto);
+            tc_snap(tsnap, model, facts, auto, up);
         }
         tc_compact(tc, tdata, tstat, n);
     }

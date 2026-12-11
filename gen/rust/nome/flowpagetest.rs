@@ -7,6 +7,8 @@ use crate::nome::boxtree::*;
 use crate::nome::display::*;
 use crate::nome::floats::*;
 use crate::nome::flowpage::*;
+use crate::nome::layoutplans::*;
+use crate::nome::modelmeta::*;
 use crate::nome::pagectx::*;
 use crate::nome::round::*;
 use crate::nome::sizing::*;
@@ -236,4 +238,56 @@ fn test_binding_insets_swap_with_the_page_side() {
     crate::port::assert_eq(fg_page_side(&mut crate::port::Cells::new(), 1, 0), 0, "no insets, no side");
     crate::port::assert_eq(fg_page_side(insets, 1, 0), 1, "a left-to-right document's second page is a left page");
     crate::port::assert_eq(fg_page_side(insets, 0, 0), 0, "and its first a right one");
+}
+#[test]
+fn test_a_packed_raw_model_answers_every_cell_of_the_model() {
+    // D1625: `fg-raw-packed` keeps each distinct box row once; every
+    // cell, the box count, a plan's flags (through the tail the slot
+    // points into) answer as the model did, `fg-raw-dense` gives the
+    // model back cell for cell, and thirty boxes of three rows hold
+    // under half the model's cells.
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let packed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let back: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let styles: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let plans: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let s: i32 = bm_stride();
+    let mut b: i32 = 0;
+    let mut bad: i32 = 0;
+    let mut i: i32 = 0;
+    while b < 30 {
+        let mut f: i32 = 0;
+        while f < s {
+            crate::port::cells_push(model, ((b - ((b / 3) * 3)) * 1000) + f);
+            f += 1;
+        }
+        b += 1;
+    }
+    // Box 4's slot points at a plan record with flags 5 in the tail.
+    mm_create_at(model, mp_address(4), 30, 5, styles, plans);
+    fg_raw_packed(model, 30, packed);
+    crate::port::assert_eq(fg_packed(packed), 1, "packed");
+    crate::port::assert_eq(fg_raw_len(packed), crate::port::cells_len(model), "as long");
+    while i < crate::port::cells_len(model) {
+        if fg_raw_cell(packed, i) != crate::port::cells_at(model, i) {
+            bad += 1;
+        }
+        i += 1;
+    }
+    crate::port::assert_eq(bad, 0, "every cell");
+    crate::port::assert_eq(fg_raw_count(packed), bm_count(model), "the box count");
+    crate::port::assert_eq(fg_raw_flags(packed, 4), mp_flags(model, 4), "the plan's flags");
+    crate::port::assert_eq(fg_raw_flags(packed, 4), 5, "which the tail holds");
+    crate::port::assert_eq(fg_raw_flags(packed, 7), mp_flags(model, 7), "and a box without one");
+    fg_raw_dense(packed, back);
+    i = 0;
+    while i < crate::port::cells_len(model) {
+        if crate::port::cells_at(back, i) != crate::port::cells_at(model, i) {
+            bad += 1;
+        }
+        i += 1;
+    }
+    crate::port::assert_eq(crate::port::cells_len(back), crate::port::cells_len(model), "whole again, as long");
+    crate::port::assert_eq(bad, 0, "whole again, cell for cell");
+    crate::port::assert_that((crate::port::cells_len(packed) * 2) < crate::port::cells_len(model), "under half the cells");
 }

@@ -1398,6 +1398,11 @@ final class Projloop {
         }
         return relaid;
     }
+    public static int pjRawIntrinsic(Port.Cells boxes, Port.Cells kids, Port.Cells facts, Port.Cells praw, Port.Cells intr, byte[] t, Port.Cells rows, int root) {
+        Port.Cells dense = Port.newCells();
+        Flowpage.fgRawDense(praw, dense);
+        return Intrinsic.inFillC(boxes, kids, facts, dense, intr, t, rows, root);
+    }
     public static int pjRun(Port.Cells boxes, Port.Cells kids, Port.Cells nodes, Port.Cells attrs, Port.Cells text, byte[] t, Port.Cells rows, Port.Cells sizes, Port.Cells lens, Port.Cells wmd, Port.Cells imgs, byte[][] faces, byte[] fdesc, Port.Cells fspan, Port.Cells facts, Port.Cells model, Port.Cells brk, Port.Cells shapes, Port.Cells gnames, Port.Cells gtext, Port.Cells auto, Port.Cells tlinks, Port.Cells frags, Port.Cells placed, Port.Cells windows, Port.Cells texts, Port.Cells runs, Port.Cells uni, Port.Cells out, Port.Cells info, Port.Cells cpg, Port.Bytes cdt, Port.Cells cdx, Port.Cells cdb, Port.Cells pgen, Port.Cells pimg, Port.Cells gcx, Port.Cells style, Port.Cells sindex, Port.Cells cnames, Port.Cells ctext, Port.Cells geo, int broot, int inline, int firstRoom, int nextRoom, int mode, int dir, int root, int vw, int vh, Port.Cells cimg) {
         // SPEC 2.2's loop over a document already cascaded and boxed:
         // the text, the shrink passes, then rounds until `nome.settle`
@@ -1541,8 +1546,12 @@ final class Projloop {
         Port.cellsDrop(auto, 0);
         // AND THE PAGE REFERENCES' TEXT (D1113), round 0's from no pages:
         // every target on the first (SPEC 13, question 9).
+        // D1625: the raw copy is whole only until the table pass has
+        // rewritten its parts, then packed (`fg-raw-packed`); the whole
+        // copy is this block's and goes with it.
+        Port.Cells rawdense = Port.newCells();
         if (flow == 1) {
-            Flowpage.fgRaw(model, praw);
+            Flowpage.fgRaw(model, rawdense);
         }
         // D1412: the binding-relative insets each frame's model takes.
         if (flow == 1) {
@@ -1580,7 +1589,10 @@ final class Projloop {
         // from it, so a table's margins left its wrapper and a collapsed
         // cell's borders were whole again on every page.
         if ((flow == 1) && (tables > 0)) {
-            Tablelayout.tlRawParts(model, boxes, praw);
+            Tablelayout.tlRawParts(model, boxes, rawdense);
+        }
+        if (flow == 1) {
+            Flowpage.fgRawPacked(rawdense, Boxtree.bxCount(boxes), praw);
         }
         Textpass.tpTextPassInc(boxes, kids, nodes, attrs, text, t, rows, sizes, lens, wmd, imgs, faces, fdesc, fspan, facts, model, lines, heights, texts, runs, uni, atomics, intr, tbands, auto, tlinks, tc, tdata, tdirty, tsnap, tstat, tff, tfnm, tftx, tcover, tranges, tmemo, tlmemo, tpd, twc, broot, inline, dir, root, 1);
         if (broot >= 0) {
@@ -1606,7 +1618,7 @@ final class Projloop {
             // (D967) -- capped, as every loop over passes is.
             if (flow == 1) {
                 Flowpage.fgRaw(intr, trackIntr);
-                Intrinsic.inFillC(boxes, kids, facts, praw, trackIntr, t, rows, broot);
+                pjRawIntrinsic(boxes, kids, facts, praw, trackIntr, t, rows, broot);
             }
             Intrinsic.inFillC(boxes, kids, facts, model, intr, t, rows, broot);
             // B9 (D1357): AN ORTHOGONAL FLOW ROOT'S INLINE SIZE first, which
@@ -1861,7 +1873,7 @@ final class Projloop {
                     if ((broot >= 0) && ((flow == 1) || (rounds == 1))) {
                         if (((tracks > 0) || (tables > 0)) && (xchanged > 0)) {
                             Flowpage.fgRaw(intr, trackIntr);
-                            Intrinsic.inFillC(boxes, kids, facts, praw, trackIntr, t, rows, broot);
+                            pjRawIntrinsic(boxes, kids, facts, praw, trackIntr, t, rows, broot);
                         }
                         Intrinsic.inFillC(boxes, kids, facts, model, intr, t, rows, broot);
                     }

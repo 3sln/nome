@@ -63,7 +63,7 @@
             [nome.boxtree :refer [bx-count bx-at bf-el]]
             [nome.pagefloat :refer [pf-style-stride]]
             [nome.layoutbreak :refer [lb-fill lb-blank-blocks lb-page-floats lb-caption-pages lb-float-offset]]
-            [nome.flowpage :refer [fg-declared fg-init fg-breaks fg-first fg-cache fg-root-geo fg-metrics fg-bands fg-windows fg-raw fg-inset-flow fg-insets
+            [nome.flowpage :refer [fg-declared fg-init fg-breaks fg-first fg-cache fg-root-geo fg-metrics fg-bands fg-windows fg-raw fg-raw-packed fg-raw-dense fg-inset-flow fg-insets
                                    fg-groups-init fg-nth-name fg-vgeo fg-past-frames fg-item-flags]]
             [nome.intrinsic :refer [in-fill-c in-fill-changed in-replace-changed]]
             [nome.footflow :refer [fl-init fl-widths fl-body-mask fl-run]]
@@ -1241,6 +1241,15 @@
           (fr-box-state frags pages (bx-count boxes) state)))
     (return relaid)))
 
+;; D1625: the named-page flow's raw model is held packed (`fg-raw-packed`);
+;; the intrinsic pass, which reads it whole, takes it whole for the call, in a
+;; scratch arena freed when the call returns.
+(defn ^I32 pj-raw-intrinsic [^Cells boxes ^Cells kids ^Cells facts ^Cells praw
+                             ^:mut ^Cells intr ^Blob t ^Cells rows ^I32 root]
+  (let [^Cells dense (new-cells)]
+    (fg-raw-dense praw dense)
+    (return (in-fill-c boxes kids facts dense intr t rows root))))
+
 (defn ^I32 pj-run [^Cells boxes ^Cells kids ^:mut ^Cells nodes
                              ^Cells attrs ^:mut ^Cells text ^Blob t ^Cells rows
                              ^Cells sizes ^Cells lens ^Cells wmd ^Cells imgs
@@ -1371,33 +1380,38 @@
     (cells-drop auto 0)
     (comment "AND THE PAGE REFERENCES' TEXT (D1113), round 0's from no pages:")
     (comment "every target on the first (SPEC 13, question 9).")
-    (if (== flow 1) (fg-raw model praw))
-    (comment "D1412: the binding-relative insets each frame's model takes.")
-    (if (== flow 1) (fg-insets boxes kids t rows lens wmd mode pinsets))
-    (if (== flow 1)
-      (fl-widths notes (cells-at pmetrics 2) model))
-    (let [^Cells xfirst (new-cells)]
-      (if (> (xp-begin-indexed nodes text boxes xsave xfirst) 0)
-        (do (xp-prepare boxes kids nodes attrs text xsave relem gcx xfirst xup xplan (new-cells))
-            (mg-page-counters cpg cdt cdx cdb 1 (rd-projection-progression brk broot mode dir) xpgc)
-            (xp-footnote-values nodes text notes fcalled fresets fvals)
-            (xp-apply-plan boxes kids nodes text xsave xplan xup (new-cells) xpgc 1
-                           tdirty (new-cells) gcx fvals))))
-    (comment "AND AN INLINE-BLOCK'S PERCENTAGE HEIGHT (D1220), which the")
-    (comment "text pass reads to measure its line.")
-    (if (or (> (mm-row-count model 57) 0) (== (bm-atomic-pct-blocks model boxes) 1))
-      (let [^Cells prewidths (new-cells) ^:mut ^I32 pi 0 ^:mut ^I32 pp 0]
-        (while (< pi (bx-count boxes)) (do (cells-push prewidths 0) (set pi (+ pi 1))))
-        (while (< pp 2)
-          (do (bl-content-inline model boxes kids broot inline dir prewidths)
-              (bm-resolve-blocks-keep model facts boxes kids broot first-room)
-              (set pp (+ pp 1))))))
-    (set tables (tl-prepare boxes kids nodes attrs text t rows sizes lens root vw vh facts model))
-    (comment "AND THE SAME TO THE NAMED-PAGE FLOW'S RAW COPY (P8.9 CD43), taken")
-    (comment "before it: `fg-rewidth` restores each page's margins and edges")
-    (comment "from it, so a table's margins left its wrapper and a collapsed")
-    (comment "cell's borders were whole again on every page.")
-    (if (and (== flow 1) (> tables 0)) (tl-raw-parts model boxes praw))
+    (comment "D1625: the raw copy is whole only until the table pass has")
+    (comment "rewritten its parts, then packed (`fg-raw-packed`); the whole")
+    (comment "copy is this block's and goes with it.")
+    (let [^Cells rawdense (new-cells)]
+      (if (== flow 1) (fg-raw model rawdense))
+      (comment "D1412: the binding-relative insets each frame's model takes.")
+      (if (== flow 1) (fg-insets boxes kids t rows lens wmd mode pinsets))
+      (if (== flow 1)
+        (fl-widths notes (cells-at pmetrics 2) model))
+      (let [^Cells xfirst (new-cells)]
+        (if (> (xp-begin-indexed nodes text boxes xsave xfirst) 0)
+          (do (xp-prepare boxes kids nodes attrs text xsave relem gcx xfirst xup xplan (new-cells))
+              (mg-page-counters cpg cdt cdx cdb 1 (rd-projection-progression brk broot mode dir) xpgc)
+              (xp-footnote-values nodes text notes fcalled fresets fvals)
+              (xp-apply-plan boxes kids nodes text xsave xplan xup (new-cells) xpgc 1
+                             tdirty (new-cells) gcx fvals))))
+      (comment "AND AN INLINE-BLOCK'S PERCENTAGE HEIGHT (D1220), which the")
+      (comment "text pass reads to measure its line.")
+      (if (or (> (mm-row-count model 57) 0) (== (bm-atomic-pct-blocks model boxes) 1))
+        (let [^Cells prewidths (new-cells) ^:mut ^I32 pi 0 ^:mut ^I32 pp 0]
+          (while (< pi (bx-count boxes)) (do (cells-push prewidths 0) (set pi (+ pi 1))))
+          (while (< pp 2)
+            (do (bl-content-inline model boxes kids broot inline dir prewidths)
+                (bm-resolve-blocks-keep model facts boxes kids broot first-room)
+                (set pp (+ pp 1))))))
+      (set tables (tl-prepare boxes kids nodes attrs text t rows sizes lens root vw vh facts model))
+      (comment "AND THE SAME TO THE NAMED-PAGE FLOW'S RAW COPY (P8.9 CD43), taken")
+      (comment "before it: `fg-rewidth` restores each page's margins and edges")
+      (comment "from it, so a table's margins left its wrapper and a collapsed")
+      (comment "cell's borders were whole again on every page.")
+      (if (and (== flow 1) (> tables 0)) (tl-raw-parts model boxes rawdense))
+      (if (== flow 1) (fg-raw-packed rawdense (bx-count boxes) praw)))
     (tp-text-pass-inc boxes kids nodes attrs text t rows sizes lens wmd imgs
                       faces fdesc fspan facts model lines heights texts runs uni
                       atomics intr tbands auto tlinks tc tdata tdirty tsnap
@@ -1421,7 +1435,7 @@
         (comment "(D967) -- capped, as every loop over passes is.")
         (if (== flow 1)
           (do (fg-raw intr track-intr)
-              (in-fill-c boxes kids facts praw track-intr t rows broot)))
+              (pj-raw-intrinsic boxes kids facts praw track-intr t rows broot)))
         (in-fill-c boxes kids facts model intr t rows broot)
         (comment "B9 (D1357): AN ORTHOGONAL FLOW ROOT'S INLINE SIZE first, which")
         (comment "reads its own intrinsic sizes and its parent's block size only.")
@@ -1712,7 +1726,7 @@
                 (if (and (>= broot 0) (or (== flow 1) (== rounds 1)))
                   (do (if (and (or (> tracks 0) (> tables 0)) (> xchanged 0))
                         (do (fg-raw intr track-intr)
-                            (in-fill-c boxes kids facts praw track-intr t rows broot)))
+                            (pj-raw-intrinsic boxes kids facts praw track-intr t rows broot)))
                       (in-fill-c boxes kids facts model intr t rows broot)))
                 (if (>= section-root 0)
                   (pj-segment-dirty section-starts section-owner changed-paragraphs section-dirty)))))))

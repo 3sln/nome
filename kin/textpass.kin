@@ -34,8 +34,9 @@
             [nome.inlinerect :refer [ir-build ir-image-needed ir-image-marker ir-image-finish]]
             [nome.textcursor :refer [tcx-filter tcx-trace tcx-state-begin tcx-state-load
                                      tcx-state-finish tcx-state-read]]
-            [nome.lang :refer [I32 Blob Blobs Cells Bytes new-bytes bytes-blob blobs-len blobs-at
-                               new-cells let-scratch cells-reserve]]
+            [nome.lang :refer [I32 I64 Blob Blobs Cells Bytes new-bytes bytes-blob blobs-len blobs-at
+                               new-cells let-scratch cells-reserve i64 i32 mul64 add64
+                               shl64 shr64]]
             [nome.port :refer [hyphenation-pack cells-at cells-len cells-push cells-drop
                                cells-set cells-append cells-fill blob-u8 text-inputs text-each]]
             [nome.boxtree :refer [ruby-mode-el bx-marker bx-count bx-at bx-kid bf-el bf-outer
@@ -166,7 +167,7 @@
                                   dk-through dk-dotted dk-dashed dk-wavy]]
             [nome.displaylist :refer [dl-srgb]]
             [kin.lang :refer [defn declarefn return let set while if do
-                              comment quot rem bit-or bit-and + - * < > <=
+                              comment quot rem bit-or bit-and bit-xor + - * < > <=
                               >= == != and or]]))
 
 (declarefn tp-para-lines)
@@ -3926,7 +3927,7 @@
         (set i (+ i 1))))
     (return seen)))
 
-(defn ^:pub ^I32 tc-snap-taint [^Cells tsnap ^Cells model ^Cells facts
+(defn ^:pub ^I32 tc-snap-taint-exact [^Cells tsnap ^Cells model ^Cells facts
                                 ^Cells auto ^Cells boxes ^Cells kids
                                 ^Cells up ^:mut ^Cells tdirty]
   (comment "Every box whose model row, facts row or `auto` cell is not the")
@@ -3987,9 +3988,11 @@
         (return -1)))
     (return changed)))
 
-(defn ^:pub ^I32 tc-snap [^:mut ^Cells tsnap ^Cells model ^Cells facts
+(defn ^:pub ^I32 tc-snap-exact [^:mut ^Cells tsnap ^Cells model ^Cells facts
                           ^Cells auto]
-  (comment "The model, the facts and `auto` as they are, for the next pass.")
+  (comment "The model, the facts and `auto` as they are, for the next pass:")
+  (comment "the whole copy `tc-snap` hashes (D1625). Kept as the reference")
+  (comment "textcachetest holds the hashed snapshot to, taint for taint.")
   (cells-drop tsnap 0)
   (cells-push tsnap (cells-len model))
   (cells-push tsnap (cells-len facts))
@@ -3998,6 +4001,219 @@
   (tc-copy facts 0 (cells-len facts) tsnap)
   (tc-copy auto 0 (cells-len auto) tsnap)
   (return 0))
+
+;; D1625 (B21 ST14 (d), owner decision 2026-12-10, SPEC 2.2): THE SNAPSHOT
+;; IS A 128-BIT HASH A BOX, not a copy of three arenas. `tc-snap-exact` kept
+;; the model (`bm-stride` cells a box), the facts (`af-stride`) and `auto`
+;; whole for one comparison; the largest single holder at a long document's
+;; peak. Now a box keeps six cells: two 64-bit lanes over its model row (the
+;; `bm-border-box` cell with its block-pending bit, 2, cleared) and its facts
+;; row, that cell exact, and its `auto` cell exact; the cells past the last
+;; box's rows are one more hash. `tc-snap-taint` answers what
+;; `tc-snap-taint-exact` answered unless two different rows hash alike,
+;; which the owner accepted (odds about 2^-64 a comparison; a missed taint
+;; would replay a paragraph broken against the old row). The hash is
+;; integer arithmetic on fixed constants (wrapping multiplies, logical
+;; shifts), so it is the same number in every host; textcachetest holds it
+;; to the exact snapshot, taint for taint, over rows that differ in each
+;; cell in turn.
+;;
+;;     [nm nf na n  tail x 4]   the arenas' lengths, the box count, the tail
+;;     na cells                  `auto`
+;;     n x 6 cells               a box: its hash (4), border-box, 0
+
+(defn ^:pub ^I32 tc-sn-head [] (return 8))
+(defn ^:pub ^I32 tc-sn-stride [] (return 6))
+
+(defn ^I64 tc-u32 [^I32 lo]
+  (return (shr64 (shl64 (i64 lo) 32) 32)))
+
+(defn ^I64 tc-k64 [^I32 hi ^I32 lo]
+  (return (add64 (shl64 (i64 hi) 32) (tc-u32 lo))))
+
+(defn ^I64 tc-word [^I32 a ^I32 b]
+  (comment "Two cells as one 64-bit word.")
+  (return (add64 (shl64 (i64 a) 32) (tc-u32 b))))
+
+(defn ^I64 tc-ka [] (return (tc-k64 -1640531527 2135587861)))
+(defn ^I64 tc-kb [] (return (tc-k64 -1084733587 484763065)))
+
+(defn ^I64 tc-lane [^I64 h ^I64 w ^I64 k ^I32 sh]
+  (comment "One word into a lane: xor, multiply, xor-shift.")
+  (let [^I64 x (mul64 (bit-xor h w) k)]
+    (return (bit-xor x (shr64 x sh)))))
+
+(defn ^I64 tc-final [^I64 z0]
+  (comment "SplitMix64's finaliser, so every input bit reaches every output bit.")
+  (let [^I64 z1 (mul64 (bit-xor z0 (shr64 z0 30)) (tc-k64 -1084733587 484763065))
+        ^I64 z2 (mul64 (bit-xor z1 (shr64 z1 27)) (tc-k64 -1798288965 321982955))]
+    (return (bit-xor z2 (shr64 z2 31)))))
+
+(defn ^I32 tc-put-lanes [^:mut ^Cells out ^I32 at ^I64 a ^I64 b]
+  (comment "Two lanes, four cells, at `at`.")
+  (let [^I64 fa (tc-final a) ^I64 fb (tc-final b)]
+    (cells-set out at (i32 (shr64 fa 32)))
+    (cells-set out (+ at 1) (i32 fa))
+    (cells-set out (+ at 2) (i32 (shr64 fb 32)))
+    (cells-set out (+ at 3) (i32 fb))
+    (return 0)))
+
+(defn ^I32 tc-hash-box [^Cells model ^Cells facts ^I32 x ^:mut ^Cells out ^I32 at]
+  (comment "Box `x`'s model row (border-box's bit 2 cleared) and facts row,")
+  (comment "two cells a word, hashed into out's cells at..at+3.")
+  (let [^I32 ms (bm-stride) ^I32 fs (af-stride)
+        ^I32 m0 (* x ms) ^I32 f0 (* x fs)
+        ^I32 bb (+ m0 (bm-border-box))
+        ^I64 ka (tc-ka) ^I64 kb (tc-kb)
+        ^:mut ^I64 a (tc-k64 1779033703 -205731576)
+        ^:mut ^I64 b (tc-k64 -1150833019 -2067093701)
+        ^:mut ^I32 i 0
+        ^:mut ^I32 pend 0 ^:mut ^I32 have 0]
+    (while (< (+ i 1) ms)
+      (let [^:mut ^I32 c0 (cells-at model (+ m0 i))
+            ^:mut ^I32 c1 (cells-at model (+ (+ m0 i) 1))]
+        (if (== (+ m0 i) bb) (set c0 (- c0 (bit-and c0 2))))
+        (if (== (+ (+ m0 i) 1) bb) (set c1 (- c1 (bit-and c1 2))))
+        (let [^I64 w (tc-word c0 c1)]
+          (set a (tc-lane a w ka 29))
+          (set b (tc-lane b w kb 31)))
+        (set i (+ i 2))))
+    (if (< i ms)
+      (let [^:mut ^I32 c2 (cells-at model (+ m0 i))]
+        (if (== (+ m0 i) bb) (set c2 (- c2 (bit-and c2 2))))
+        (set pend c2)
+        (set have 1)))
+    (set i 0)
+    (while (< i fs)
+      (let [^I32 v (cells-at facts (+ f0 i))]
+        (if (== have 0)
+          (do (set pend v) (set have 1))
+          (let [^I64 w2 (tc-word pend v)]
+            (set a (tc-lane a w2 ka 29))
+            (set b (tc-lane b w2 kb 31))
+            (set have 0)))
+        (set i (+ i 1))))
+    (if (== have 1)
+      (let [^I64 w3 (tc-word pend -1)]
+        (set a (tc-lane a w3 ka 29))
+        (set b (tc-lane b w3 kb 31))))
+    (return (tc-put-lanes out at a b))))
+
+(defn ^I32 tc-hash-tail [^Cells model ^I32 m0 ^Cells facts ^I32 f0 ^:mut ^Cells out ^I32 at]
+  (comment "The cells of `model` from m0 and of `facts` from f0, hashed.")
+  (let [^I32 nm (cells-len model) ^I32 nf (cells-len facts)
+        ^I64 ka (tc-ka) ^I64 kb (tc-kb)
+        ^:mut ^I64 a (tc-k64 1013904242 -23791573)
+        ^:mut ^I64 b (tc-k64 1359893119 -1521486534)
+        ^:mut ^I32 i m0]
+    (while (< i nm)
+      (let [^I64 w (tc-word i (cells-at model i))]
+        (set a (tc-lane a w ka 29))
+        (set b (tc-lane b w kb 31))
+        (set i (+ i 1))))
+    (set i f0)
+    (while (< i nf)
+      (let [^I64 w2 (tc-word (- -1 i) (cells-at facts i))]
+        (set a (tc-lane a w2 ka 29))
+        (set b (tc-lane b w2 kb 31))
+        (set i (+ i 1))))
+    (return (tc-put-lanes out at a b))))
+
+(defn ^:pub ^I32 tc-snap [^:mut ^Cells tsnap ^Cells model ^Cells facts
+                          ^Cells auto ^Cells up]
+  (comment "The model, the facts and `auto` as they are, hashed a box, for")
+  (comment "the next pass (`tc-snap-taint`). `up` is a cell a box.")
+  (let [^I32 nm (cells-len model) ^I32 nf (cells-len facts)
+        ^I32 na (cells-len auto) ^I32 n (cells-len up)
+        ^I32 ms (bm-stride) ^I32 fs (af-stride)
+        ^I32 sw (tc-sn-stride)
+        ^:mut ^I32 x 0]
+    (cells-drop tsnap 0)
+    (cells-push tsnap nm)
+    (cells-push tsnap nf)
+    (cells-push tsnap na)
+    (cells-push tsnap n)
+    (cells-fill tsnap 4 0)
+    (cells-append tsnap auto 0 na)
+    (comment "A snapshot whose rows do not fit its arenas is never laid")
+    (comment "against (the taint answers -1): its boxes are not hashed.")
+    (if (or (< nm (* n ms)) (< nf (* n fs)))
+      (return 0))
+    (tc-hash-tail model (* n ms) facts (* n fs) tsnap 4)
+    (let [^I32 base (cells-len tsnap)]
+      (cells-fill tsnap (* n sw) 0)
+      (while (< x n)
+        (let [^I32 at (+ base (* x sw))]
+          (tc-hash-box model facts x tsnap at)
+          (cells-set tsnap (+ at 4) (cells-at model (+ (* x ms) (bm-border-box))))
+          (set x (+ x 1)))))
+    (return 0)))
+
+(defn ^:pub ^I32 tc-snap-taint [^Cells tsnap ^Cells model ^Cells facts
+                                ^Cells auto ^Cells boxes ^Cells kids
+                                ^Cells up ^:mut ^Cells tdirty]
+  (comment "`tc-snap-taint-exact` against the hashed snapshot: every box")
+  (comment "whose model row, facts row or `auto` cell is not the snapshot's")
+  (comment "is tainted, with every box above it and every box under it; one")
+  (comment "whose only change is the block-pending bit, itself alone. Answers")
+  (comment "how many boxes differed, or -1 when the snapshot cannot be laid")
+  (comment "against the arenas, which only forgetting answers.")
+  (let [^I32 nm (cells-len model)
+        ^I32 nf (cells-len facts)
+        ^I32 na (cells-len auto)
+        ^I32 n (cells-len up)
+        ^I32 ms (bm-stride)
+        ^I32 fs (af-stride)
+        ^I32 sw (tc-sn-stride)
+        ^I32 abase (tc-sn-head)
+        ^I32 base (+ (tc-sn-head) na)
+        ^Cells now (new-cells)
+        ^Cells down (new-cells)
+        ^:mut ^I32 changed 0
+        ^:mut ^I32 x 0]
+    (if (< (cells-len tsnap) (tc-sn-head)) (return -1))
+    (if (or (!= (cells-at tsnap 0) nm) (!= (cells-at tsnap 1) nf)) (return -1))
+    (if (or (!= (cells-at tsnap 2) na) (!= (cells-at tsnap 3) n)) (return -1))
+    (comment "CELLS PAST THE LAST BOX'S ROW are nobody's: any change forgets.")
+    (if (< nm (* n ms)) (return -1))
+    (if (< nf (* n fs)) (return -1))
+    (if (!= (cells-len tsnap) (+ base (* n sw))) (return -1))
+    (cells-fill now 4 0)
+    (tc-hash-tail model (* n ms) facts (* n fs) now 0)
+    (let [^:mut ^I32 q 0]
+      (while (< q 4)
+        (do (if (!= (cells-at now q) (cells-at tsnap (+ 4 q))) (return -1))
+            (set q (+ q 1)))))
+    (while (< (cells-len down) n)
+      (cells-push down 0))
+    (while (< x n)
+      (let [^I32 at (+ base (* x sw))
+            ^:mut ^I32 hashed 0
+            ^:mut ^I32 bb 0
+            ^:mut ^I32 av 0
+            ^:mut ^I32 q2 0]
+        (tc-hash-box model facts x now 0)
+        (while (< q2 4)
+          (do (if (!= (cells-at now q2) (cells-at tsnap (+ at q2))) (set hashed 1))
+              (set q2 (+ q2 1))))
+        (if (!= (cells-at model (+ (* x ms) (bm-border-box))) (cells-at tsnap (+ at 4)))
+          (set bb 1))
+        (if (< x na)
+          (if (!= (cells-at auto x) (cells-at tsnap (+ abase x))) (set av 1)))
+        (if (or (or (== hashed 1) (== bb 1)) (== av 1))
+          (do (set changed (+ changed 1))
+              (tc-taint up tdirty x)
+              (if (and (and (== hashed 0) (== bb 1)) (== av 0))
+                (cells-set tdirty x 1)
+                (if (== (cells-at down x) 0)
+                  (tc-taint-down boxes kids tdirty down x)))))
+        (set x (+ x 1))))
+    (if (> na n)
+      (let [^:mut ^I32 y n]
+        (while (< y na)
+          (do (if (!= (cells-at auto y) (cells-at tsnap (+ abase y))) (return -1))
+              (set y (+ y 1))))))
+    (return changed)))
 
 ;; ---------------------------------------------------------------- the pass
 
@@ -5008,7 +5224,7 @@
                                                  tdirty tstat bix blist b root pd wc consumed trace rects -1 0 1 lout lat))))))))
           (set previous b) (set cursor (- cursor 1))))
     (if (>= keep 0)
-      (do (if (< reuse 3) (tc-snap tsnap model facts auto))
+      (do (if (< reuse 3) (tc-snap tsnap model facts auto up))
           (tc-compact tc tdata tstat n)))
     (if (== cursor-active 1) (tcx-state-finish tstat trace rects)
       (if (== image-inline 1) (ir-image-finish rects boxes nodes t rows lens model tstat)))
